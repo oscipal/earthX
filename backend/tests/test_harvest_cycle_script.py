@@ -74,7 +74,7 @@ def test_every_service_it_runs_exists_under_the_profile_harvest() -> None:
     services = yaml.safe_load((REPO / "docker-compose.yml").read_text(encoding="utf-8"))["services"]
     named = set(re.findall(r"'(harvest(?:-[a-z]+)?)'", CODE))
     assert named == {"harvest", "harvest-report", "harvest-grants", "harvest-linkcheck", "harvest-propose",
-                     "harvest-spellings", "harvest-cycle"}
+                     "harvest-spellings", "harvest-cycle", "harvest-tick"}
     for name in named:
         assert services[name]["profiles"] == ["harvest"], name
 
@@ -123,6 +123,16 @@ def test_a_failed_link_check_does_not_stop_the_run_and_the_summary_runs_once() -
     link = CODE[CODE.index("$Step = 'Linkpruefung'") : CODE.index("$Step = 'Freigabe'")]
     assert "throw" not in link and "linkpruefung-fehler.txt" in link
     assert "if ($Summary -and -not $SummaryDone)" in CODE
+
+
+def test_one_pass_of_the_schedule_runs_after_the_start_and_never_stops_the_run() -> None:
+    """M5-24 plan section 3.8: health check and materialize before the harvest; a failure is a note, not an error."""
+    takt = CODE[CODE.index("$Step = 'Takt'") : CODE.index("$Step = 'Aufraeumen'")]
+    assert CODE.index("@('up', '-d', '--build')") < CODE.index("$Step = 'Takt'")
+    assert "'run', '--build', '--rm'" in takt and "'harvest-tick', '--json', '/run/takt.json'" in takt
+    assert "(Join-Path $RunDir 'takt.txt')" in takt
+    assert "throw" not in takt and "takt-fehler.txt" in takt
+    assert "Say ($Message + $TaktNote)" in CODE
 
 
 def test_the_candidates_run_after_the_link_check_for_the_harvested_sources_and_never_stop_the_run() -> None:
