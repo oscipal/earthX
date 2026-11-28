@@ -60,7 +60,6 @@ from earthx.catalog.registry import (
     ItemHolding,
 )
 from earthx.discovery.materialize import MATERIALIZE_SPECS
-from earthx.discovery.meteoswiss_grid import PRODUCTS
 from earthx.gateway import Gateway
 from earthx.processing import RunResult, run
 from earthx.processing.operators import REGISTRY as OPERATORS
@@ -73,7 +72,7 @@ from tests.catalog.synthetic_zarr import SYNTHETIC_ZARR, TEST_ENTRIES
 from tests.catalog.test_onboarding_checklist import CHECKED_ELSEWHERE, CHECKLIST
 from tests.earthx.discovery import mini_archive
 from tests.earthx.processing import sources
-from tests.earthx.readers import mini_netcdf, mini_zarr, mini_zarr_cf
+from tests.earthx.readers import mini_zarr, mini_zarr_cf
 
 #: The entries without a profile, which no onboarding by profile adds (Q14): band math for the Sentinel-2 entry and the
 #: Zarr test entry; a stretch of the TPS raster for Sentinel-1 GRD (DS-04 plan §4.7, Checkliste Punkt 9); reprojection
@@ -196,8 +195,6 @@ def build(config: DatasetConfig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
         return _cog_pair(config, tmp_path, monkeypatch)
     if config.format is DataFormat.ZARR:
         return _zarr_pair(config, tmp_path, monkeypatch)
-    if config.format is DataFormat.NETCDF_REFS:
-        return _netcdf_day(config, tmp_path, monkeypatch)
     raise UnsupportedFormat(f"no synthetic store for format {config.format.value!r}")
 
 
@@ -280,37 +277,13 @@ def _described(config: DatasetConfig, tmp_path: Path, monkeypatch: pytest.Monkey
         assets=[asset],
         aoi=chain.aoi,
         step={"op": op, "op_version": op_version, "params": check_params(config, op)},
-        scaling="none",
+        # The values of a NetCDF file carry their scaling in the file (the CF attributes of its array).
+        scaling="store-cf" if config.format is DataFormat.NETCDF_REFS else "none",
         gateway=chain.gateway,
         result_bands=[asset],
         tile=None,
         # Version 2 keeps the layer of a mask (NM4-43c): the map is the data and its own mask at once.
         output_bands=[asset] if op == "mask" else None,
-    )
-
-
-def _netcdf_day(config: DatasetConfig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Scenario:
-    """One day of the entry's default quantity in an annual file of the archive, reprojected out of LV95 (M5-11 PR 2)."""
-    sources.serve({}, monkeypatch)  # the resolver; the file is served below
-    assert config.default_render is not None
-    quantity = config.default_render.assets[0]
-    body = mini_archive.annual_file(tmp_path, 2024, days=[0])
-    archive = mini_archive.Archive({mini_archive.name(quantity, PRODUCTS[quantity].grid, 2024): body})
-    mini_netcdf.Source(body).serve_readers(monkeypatch)
-    synthetic = mini_archive.entry(config)
-    west, south = mini_netcdf.WEST, mini_netcdf.SOUTH
-    east, north = west + mini_netcdf.COLUMNS * mini_netcdf.CELL, south + mini_netcdf.ROWS * mini_netcdf.CELL
-    return Scenario(
-        config=synthetic,
-        registry=registry_of(synthetic),
-        item={"id": f"{config.dataset_id}-20240101"},
-        assets=[quantity],
-        aoi=synthetic_chain.aoi_wgs84(transform_bounds("EPSG:2056", WGS84_CRS, west, south, east, north)),
-        step={"op": "reproject", "op_version": 2, "params": REPROJECT},
-        scaling="store-cf",
-        gateway=archive.gateway(),
-        result_bands=[quantity],
-        tile=None,
     )
 
 

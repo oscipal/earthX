@@ -4,6 +4,10 @@ A full entry brings a description of its synthetic raster, ``backend/tests/fixtu
 data type, nodata, values and the tile the adapter names. The raster is written from it when a test runs, so the
 repository holds no pixels and a new entry needs no Python module of its own (docs/plans/m5/v3-allgemeine-pruefungen.md
 §3). Every value is invented: the tile lies outside the real grid, the heights and classes are random.
+
+Two layouts, by the keys of ``raster``: ``size``, ``blocksize`` and ``compress`` describe a tiled COG (the entries of
+format ``cog``); ``columns`` and ``rows`` describe the grid of one day of a NetCDF file read through its chunk
+references (the entries of format ``netcdf-refs``; docs/plans/m5/v8-meteo-grid.md §4).
 """
 
 from __future__ import annotations
@@ -25,16 +29,24 @@ from rio_cogeo.cogeo import cog_translate
 from rio_cogeo.profiles import cog_profiles
 
 from earthx.catalog.entry_files import EntryFileError, read_yaml
-from earthx.catalog.registry import DatasetConfig
+from earthx.catalog.registry import DataFormat, DatasetConfig
+from tests.earthx.readers import mini_netcdf
 
 FIXTURES_DIR = Path(__file__).resolve().parents[1] / "fixtures" / "synthetic"
 
 _FILE_KEYS = {"dataset_id", "item", "raster", "assets"}
 _ITEM_KEYS = {"id", "tile", "datetime"}
-_RASTER_KEYS = {"crs", "bounds", "size", "blocksize", "compress", "seed"}
+_RASTER_KEYS = {"crs", "bounds", "seed"}
+_TILED_KEYS = {"size", "blocksize", "compress"}
+_GRID_KEYS = {"columns", "rows"}
 _ASSET_KEYS = {"dtype", "nodata", "values", "classes", "nodata_corner", "scale", "offset", "area_or_point"}
 _DTYPES = ("uint8", "uint16", "int16", "uint32", "int32", "float32", "float64")
 _COMPRESSIONS = ("deflate", "lzw")
+#: The layout of the raster of each format a description can stand for.
+TILED, GRID = "tiled", "grid"
+LAYOUT_OF = {DataFormat.COG: TILED, DataFormat.NETCDF_REFS: GRID}
+#: The grid of a NetCDF file is the LV95 grid of the sources it imitates (`mini_netcdf.build`), in cells of equal size.
+_GRID_CRS = "EPSG:2056"
 
 
 class DescriptionError(Exception):
@@ -66,11 +78,17 @@ class Description:
     datetime: datetime | None
     crs: str
     bounds: tuple[float, float, float, float]
-    size: int
-    blocksize: int
-    compress: str
+    columns: int
+    rows: int
+    #: Only the tiled layout has blocks and a compression.
+    blocksize: int | None
+    compress: str | None
     seed: int
     assets: Mapping[str, AssetDescription]
+
+    @property
+    def layout(self) -> str:
+        return TILED if self.blocksize is not None else GRID
 
     @property
     def bounds_wgs84(self) -> tuple[float, float, float, float]:
@@ -84,7 +102,7 @@ class Description:
 
     @property
     def resolution(self) -> float:
-        return (self.bounds[2] - self.bounds[0]) / self.size
+        return (self.bounds[2] - self.bounds[0]) / self.columns
 
 
 def _mapping(data: Any, keys: set[str], where: str, *, required: set[str]) -> Mapping[str, Any]:
@@ -168,7 +186,9 @@ def read_description(path: Path) -> Description:
             raise DescriptionError(f"{name}: item.datetime is a timestamp of ISO 8601") from None
         if when.tzinfo is None:
             raise DescriptionError(f"{name}: item.datetime names its time zone")
-    raster = _mapping(data["raster"], _RASTER_KEYS, f"{name}: raster", required=_RASTER_KEYS)
+    layout = _layout_of(data["raster"], name)
+    keys = _RASTER_KEYS | (_TILED_KEYS if layout == TILED else _GRID_KEYS)
+    raster = _mapping(data["raster"], keys, f"{name}: raster", required=keys)
     try:
         crs = CRS.from_user_input(raster["crs"])
     except (CRSError, TypeError):
@@ -179,15 +199,31 @@ def read_description(path: Path) -> Description:
     west, south, east, north = (_number(value, f"{name}: raster.bounds") for value in bounds)
     if not (west < east and south < north):
         raise DescriptionError(f"{name}: raster.bounds is [west, south, east, north]")
-    size = _whole(raster["size"], f"{name}: raster.size", least=2)
-    blocksize = _whole(raster["blocksize"], f"{name}: raster.blocksize", least=16)
-    if blocksize % 16:
-        raise DescriptionError(f"{name}: raster.blocksize is a multiple of 16")
-    if raster["compress"] not in _COMPRESSIONS:
-        raise DescriptionError(f"{name}: raster.compress is one of {', '.join(_COMPRESSIONS)}")
+    blocksize = compress = None
+    if layout == TILED:
+        columns = rows = _whole(raster["size"], f"{name}: raster.size", least=2)
+        blocksize = _whole(raster["blocksize"], f"{name}: raster.blocksize", least=16)
+        if blocksize % 16:
+            raise DescriptionError(f"{name}: raster.blocksize is a multiple of 16")
+        compress = raster["compress"]
+        if compress not in _COMPRESSIONS:
+            raise DescriptionError(f"{name}: raster.compress is one of {', '.join(_COMPRESSIONS)}")
+    else:
+        columns = _whole(raster["columns"], f"{name}: raster.columns", least=2)
+        rows = _whole(raster["rows"], f"{name}: raster.rows", least=2)
+        if crs != CRS.from_user_input(_GRID_CRS):
+            raise DescriptionError(f"{name}: the raster of a grid is in {_GRID_CRS}")
+        if abs((east - west) / columns - (north - south) / rows) > 1e-6 * (east - west) / columns:
+            raise DescriptionError(f"{name}: raster.bounds hold columns and rows of cells of one size")
+        if when is None:
+            raise DescriptionError(f"{name}: item.datetime is the first day of the file of a grid")
     assets = data["assets"]
     if not isinstance(assets, Mapping) or not assets:
         raise DescriptionError(f"{name}: assets maps each asset key to its description")
+    described = {key: _asset(key, value, f"{name}: assets.{key}") for key, value in assets.items()}
+    if layout == GRID:
+        for asset in described.values():
+            _grid_asset(asset, f"{name}: assets.{asset.key}")
     return Description(
         dataset_id=data["dataset_id"],
         item_id=item.get("id"),
@@ -195,12 +231,34 @@ def read_description(path: Path) -> Description:
         datetime=when,
         crs=crs.to_string(),
         bounds=(west, south, east, north),
-        size=size,
+        columns=columns,
+        rows=rows,
         blocksize=blocksize,
-        compress=raster["compress"],
+        compress=compress,
         seed=_whole(raster["seed"], f"{name}: raster.seed", least=0),
-        assets={key: _asset(key, value, f"{name}: assets.{key}") for key, value in assets.items()},
+        assets=described,
     )
+
+
+def _layout_of(raster: Any, name: str) -> str:
+    """The layout the keys of ``raster`` name: ``size`` a tiled COG, ``columns`` the grid of a NetCDF file."""
+    if not isinstance(raster, Mapping):
+        raise DescriptionError(f"{name}: raster is a mapping")
+    if "size" in raster and "columns" not in raster:
+        return TILED
+    if "columns" in raster and "size" not in raster:
+        return GRID
+    raise DescriptionError(f"{name}: raster holds either size (a tiled COG) or columns and rows (a grid)")
+
+
+def _grid_asset(asset: AssetDescription, where: str) -> None:
+    """What the writer of a NetCDF file takes: one array of float32 with a range of values and a fill value."""
+    if asset.dtype != "float32":
+        raise DescriptionError(f"{where}.dtype of a grid is float32")
+    if asset.values is None or asset.nodata is None:
+        raise DescriptionError(f"{where} of a grid holds values and nodata")
+    if asset.scale is not None or asset.offset is not None or asset.area_or_point is not None:
+        raise DescriptionError(f"{where} of a grid has no scale, offset or area_or_point")
 
 
 def read_descriptions(directory: Path = FIXTURES_DIR) -> dict[str, Description]:
@@ -240,6 +298,12 @@ def check_description(description: Description, config: DatasetConfig) -> list[s
     for asset in description.assets.values():
         if asset.classes is not None and not set(asset.classes) <= legend:
             found.append(f"{config.dataset_id}: assets.{asset.key}.classes holds classes outside mask.classes")
+    expected = LAYOUT_OF.get(config.format)
+    if expected is None or description.layout != expected:
+        found.append(
+            f"{config.dataset_id}: the raster is described as {description.layout}, which does not fit the format"
+            f" {config.format.value}"
+        )
     west, south, east, north = description.bounds_wgs84
     ewest, esouth, eeast, enorth = config.spatial_extent.bbox
     if not (ewest <= west and esouth <= south and east <= eeast and north <= enorth):
@@ -249,7 +313,7 @@ def check_description(description: Description, config: DatasetConfig) -> list[s
 
 def _data(description: Description, asset: AssetDescription) -> numpy.ndarray:
     generator = numpy.random.default_rng(seed=description.seed)
-    shape = (1, description.size, description.size)
+    shape = (1, description.rows, description.columns)
     if asset.classes is not None:
         data = generator.choice(asset.classes, size=shape)
     elif numpy.issubdtype(numpy.dtype(asset.dtype), numpy.integer):
@@ -265,6 +329,8 @@ def _data(description: Description, asset: AssetDescription) -> numpy.ndarray:
 
 def write_asset(description: Description, key: str, path: Path) -> Path:
     """Write ``key`` of ``description`` as a tiled single-band COG with overviews, and return its path."""
+    if description.layout != TILED:
+        raise DescriptionError(f"{description.dataset_id}: the raster of a grid is a NetCDF file, see write_grid")
     asset = description.assets[key]
     west, _, _, north = description.bounds
     resolution = description.resolution
@@ -272,10 +338,10 @@ def write_asset(description: Description, key: str, path: Path) -> Path:
         "driver": "GTiff",
         "dtype": asset.dtype,
         "count": 1,
-        "height": description.size,
-        "width": description.size,
+        "height": description.rows,
+        "width": description.columns,
         "crs": description.crs,
-        "transform": from_origin(west, north, resolution, (north - description.bounds[1]) / description.size),
+        "transform": from_origin(west, north, resolution, (north - description.bounds[1]) / description.rows),
         "nodata": asset.nodata,
     }
     plain = path.with_suffix(".plain.tif")
@@ -291,6 +357,34 @@ def write_asset(description: Description, key: str, path: Path) -> Path:
     cog_translate(plain, path, cog_profile, overview_resampling="nearest", quiet=True)
     plain.unlink()
     return path
+
+
+def write_grid(description: Description, key: str, path: Path) -> Path:
+    """Write ``key`` of ``description`` as a NetCDF-4 file of the one day ``item.datetime`` names, and return its path.
+
+    The layout is that of the files of MeteoSwiss (`mini_netcdf.build`): rows stored south to north, the fill value as
+    ``_FillValue``, one chunk for the day. The array is named like the asset; the item takes its unit from the entry,
+    not from the file, so the file's own ``units`` stay the writer's.
+    """
+    if description.layout != GRID:
+        raise DescriptionError(f"{description.dataset_id}: the raster of a tiled COG is no NetCDF file, see write_asset")
+    asset = description.assets[key]
+    assert description.datetime is not None and asset.nodata is not None  # `read_description` holds both for a grid
+    west, south, _, _ = description.bounds
+    # Generated north first, like the pixels of a COG, so that `nodata_corner` lies north-west in both layouts.
+    stored = numpy.ascontiguousarray(_data(description, asset)[:, ::-1, :])
+    return mini_netcdf.build(
+        path,
+        stored,
+        time_units=f"days since {description.datetime.date().isoformat()} 00:00:00",
+        time_values=numpy.zeros(1),
+        variable=key,
+        fill=asset.nodata,
+        west=west,
+        south=south,
+        cell=description.resolution,
+        chunks=(1, description.rows, description.columns),
+    )
 
 
 def serve(local: Path, monkeypatch: pytest.MonkeyPatch) -> list[str]:
