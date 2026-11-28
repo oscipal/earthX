@@ -9,25 +9,35 @@ from __future__ import annotations
 import dataclasses
 from pathlib import Path
 
+import h5py
 import numpy
 import pytest
 import rasterio
 from rio_cogeo.cogeo import cog_validate
 
 from earthx.catalog.entry_files import dump_yaml, read_yaml
-from earthx.catalog.registry import DatasetConfig
+from earthx.catalog.registry import AdapterKind, DatasetConfig
 from tests.catalog.entries import REGISTRY, SWISSALTI3D
+from tests.catalog.synthetic_chain import UnsupportedFormat, build, grid_archive
 from tests.catalog.synthetic_raster import (
     FIXTURES_DIR,
+    GRID,
+    TILED,
     DescriptionError,
     check_description,
     read_description,
     read_descriptions,
     write_asset,
+    write_grid,
 )
+from tests.catalog.synthetic_zarr import SYNTHETIC_ZARR
 
 DESCRIPTIONS = read_descriptions()
 DESCRIBED = sorted(DESCRIPTIONS)
+TILED_IDS = [dataset_id for dataset_id in DESCRIBED if DESCRIPTIONS[dataset_id].layout == TILED]
+GRID_IDS = [dataset_id for dataset_id in DESCRIBED if DESCRIPTIONS[dataset_id].layout == GRID]
+#: The grid the error cases change; each of them names its key `TabsD`.
+GRID_ID = "meteoswiss-daily-1km"
 
 
 def _data(dataset_id: str = "swissalti3d") -> dict:
@@ -62,7 +72,12 @@ def test_every_description_names_an_entry_and_fits_it(dataset_id: str) -> None:
     assert check_description(DESCRIPTIONS[dataset_id], REGISTRY.get(dataset_id)) == []
 
 
-@pytest.mark.parametrize("dataset_id", DESCRIBED)
+def test_both_layouts_are_described() -> None:
+    """A guard on the guards: the checks below run once for each layout, so neither list may fall empty."""
+    assert TILED_IDS and GRID_IDS and GRID_ID in GRID_IDS
+
+
+@pytest.mark.parametrize("dataset_id", TILED_IDS)
 def test_the_raster_is_what_the_description_says(dataset_id: str, tmp_path: Path) -> None:
     description = DESCRIPTIONS[dataset_id]
     for key, asset in description.assets.items():
@@ -71,7 +86,7 @@ def test_the_raster_is_what_the_description_says(dataset_id: str, tmp_path: Path
         assert is_valid, errors
         with rasterio.open(path) as dataset:
             assert dataset.crs.to_string() == description.crs
-            assert (dataset.width, dataset.height, dataset.count) == (description.size, description.size, 1)
+            assert (dataset.width, dataset.height, dataset.count) == (description.columns, description.rows, 1)
             assert dataset.dtypes[0] == asset.dtype and dataset.nodata == asset.nodata
             assert dataset.block_shapes[0] == (description.blocksize, description.blocksize)
             assert dataset.overviews(1)
@@ -86,6 +101,40 @@ def test_the_raster_is_what_the_description_says(dataset_id: str, tmp_path: Path
             assert low <= valid.min() and valid.max() <= high
         if asset.nodata is not None and asset.nodata_corner:
             assert data.mask[: asset.nodata_corner, : asset.nodata_corner].all()
+
+
+@pytest.mark.parametrize("dataset_id", GRID_IDS)
+def test_the_grid_is_what_the_description_says(dataset_id: str, tmp_path: Path) -> None:
+    description = DESCRIPTIONS[dataset_id]
+    west, south, east, north = description.bounds
+    for key, asset in description.assets.items():
+        path = write_grid(description, key, tmp_path / f"{key}.nc")
+        with h5py.File(path) as hdf:
+            array = hdf[key]
+            assert array.shape == (1, description.rows, description.columns)
+            assert array.dtype == numpy.dtype(asset.dtype) and array.attrs["_FillValue"] == asset.nodata
+            # Rows are stored south to north, as the files of the source have them.
+            northing, easting = hdf["N"][:], hdf["E"][:]
+            assert northing[0] < northing[-1]
+            assert (easting[0] - west, northing[0] - south) == pytest.approx((description.resolution / 2,) * 2)
+            assert (easting[-1] + description.resolution / 2, northing[-1] + description.resolution / 2) == pytest.approx(
+                (east, north)
+            )
+            assert hdf["time"].attrs["units"] == f"days since {description.datetime.date().isoformat()} 00:00:00"
+            data = array[0]
+        corner = data[-asset.nodata_corner :, : asset.nodata_corner]
+        assert (corner == asset.nodata).all(), "the nodata square lies in the north-west corner"
+        valid = data[data != numpy.float32(asset.nodata)]
+        assert valid.size == data.size - asset.nodata_corner**2
+        low, high = asset.values
+        assert low <= valid.min() and valid.max() <= high
+
+
+def test_the_same_grid_description_writes_the_same_bytes(tmp_path: Path) -> None:
+    description = DESCRIPTIONS[GRID_ID]
+    (key,) = description.assets
+    first, second = (write_grid(description, key, tmp_path / f"{name}.nc").read_bytes() for name in ("a", "b"))
+    assert first == second
 
 
 def test_the_same_description_writes_the_same_pixels(tmp_path: Path) -> None:
@@ -144,6 +193,50 @@ def test_bounds_outside_the_extent_of_the_entry_are_found(tmp_path: Path) -> Non
     assert "outside spatial_extent.bbox" in finding
 
 
+def test_a_raster_of_the_wrong_layout_for_the_format_is_found() -> None:
+    """A tiled description of a NetCDF entry and the other way round: the writer would write a file the entry never reads."""
+    grid, tiled = GRID_ID, TILED_IDS[0]
+    findings = check_description(DESCRIPTIONS[tiled], REGISTRY.get(grid))
+    assert any("described as tiled, which does not fit the format netcdf-refs" in finding for finding in findings)
+    findings = check_description(DESCRIPTIONS[grid], REGISTRY.get(tiled))
+    assert any("described as grid, which does not fit the format cog" in finding for finding in findings)
+
+
+def test_the_writer_of_one_layout_refuses_the_other(tmp_path: Path) -> None:
+    with pytest.raises(DescriptionError, match="see write_grid"):
+        write_asset(DESCRIPTIONS[GRID_ID], "TabsD", tmp_path / "a.tif")
+    with pytest.raises(DescriptionError, match="see write_asset"):
+        write_grid(DESCRIPTIONS["swissalti3d"], "dtm", tmp_path / "a.nc")
+
+
+def test_a_grid_described_for_a_format_without_a_layout_is_found() -> None:
+    (finding,) = [f for f in check_description(DESCRIPTIONS[GRID_ID], SYNTHETIC_ZARR) if "raster is described as" in f]
+    assert "does not fit the format zarr" in finding
+
+
+# --- the chain over a description that does not fit its source --------------------------------------------------------
+
+
+def test_the_archive_of_a_grid_refuses_another_adapter_and_a_quantity_it_cannot_serve(tmp_path: Path) -> None:
+    config, description = REGISTRY.get(GRID_ID), DESCRIPTIONS[GRID_ID]
+    elsewhere = dataclasses.replace(config, source=dataclasses.replace(config.source, adapter=AdapterKind.COP_DEM_BUCKET))
+    with pytest.raises(UnsupportedFormat, match="no synthetic source"):
+        grid_archive(elsewhere, description, "TabsD", tmp_path)
+    with pytest.raises(UnsupportedFormat, match="does not describe 'TminD'"):
+        grid_archive(config, description, "TminD", tmp_path)
+    foreign = dataclasses.replace(description, assets={"NoSuchQuantity": description.assets["TabsD"]})
+    with pytest.raises(UnsupportedFormat, match="no quantity of MeteoSwiss"):
+        grid_archive(config, foreign, "NoSuchQuantity", tmp_path)
+
+
+def test_a_materialized_entry_without_a_description_is_unsupported_not_skipped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    nameless = dataclasses.replace(REGISTRY.get(GRID_ID), dataset_id="no-description")
+    with pytest.raises(UnsupportedFormat, match="no fixture description"):
+        build(nameless, tmp_path, monkeypatch)
+
+
 # --- a file that cannot be read --------------------------------------------------------------------------------------
 
 
@@ -178,6 +271,40 @@ def test_a_wrong_description_is_an_error(tmp_path: Path, change, message: str) -
     data = _data()
     change(data)
     with pytest.raises(DescriptionError, match=message):
+        read_description(_write(tmp_path, data))
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        (lambda d: d["raster"].update(size=48), "either size"),
+        (lambda d: (d["raster"].pop("columns"), d["raster"].pop("rows")), "either size"),
+        (lambda d: d["raster"].pop("rows"), "missing keys"),
+        (lambda d: d["raster"].update(blocksize=16), "unknown keys"),
+        (lambda d: d["raster"].update(columns=1), "raster.columns"),
+        (lambda d: d["raster"].update(rows=25), "cells of one size"),
+        (lambda d: d["raster"].update(crs="EPSG:32632"), "in EPSG:2056"),
+        (lambda d: d["item"].pop("datetime"), "first day"),
+        (lambda d: d["item"].update(datetime="2024-01-01T00:00:00+02:00"), "00:00 UTC"),
+        (lambda d: d["item"].update(datetime="2024-01-01T12:00:00Z"), "00:00 UTC"),
+        (lambda d: d["assets"]["TabsD"].update(dtype="float64"), "float32"),
+        (lambda d: d["assets"]["TabsD"].update(nodata=None), "values and nodata"),
+        (lambda d: (d["assets"]["TabsD"].pop("values"), d["assets"]["TabsD"].update(classes=[1, 2])), "values and nodata"),
+        (lambda d: d["assets"]["TabsD"].update(scale=0.1), "no scale"),
+        (lambda d: d["assets"]["TabsD"].update(area_or_point="Point"), "no scale"),
+    ],
+)
+def test_a_wrong_grid_description_is_an_error(tmp_path: Path, change, message: str) -> None:
+    data = _data(GRID_ID)
+    change(data)
+    with pytest.raises(DescriptionError, match=message):
+        read_description(_write(tmp_path, data, GRID_ID))
+
+
+def test_a_tiled_description_with_the_keys_of_a_grid_is_an_error(tmp_path: Path) -> None:
+    data = _data()
+    data["raster"].update(columns=48, rows=48)
+    with pytest.raises(DescriptionError, match="either size"):
         read_description(_write(tmp_path, data))
 
 

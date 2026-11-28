@@ -1,0 +1,20 @@
+# Synthetic grid of meteoswiss-daily-1km (adr/0031 §5.2, V8): one day of the daily mean temperature, written as a
+# NetCDF-4 file in the layout of the source (one array of float32 over time, y and x, rows south to north, fill value
+# -999.99) on an LV95 grid of 37 × 24 cells of 1 km. The real grid is 370 × 240 cells. The cells lie in the middle of
+# Switzerland, which is the only thing they share with the source.
+dataset_id: meteoswiss-daily-1km
+item:
+  # The day the file holds, stamped 00:00 UTC.
+  datetime: 2024-01-01T00:00:00Z
+raster:
+  crs: EPSG:2056
+  bounds: [2600000.0, 1150000.0, 2637000.0, 1174000.0]
+  columns: 37
+  rows: 24
+  seed: 11
+assets:
+  TabsD:
+    dtype: float32
+    nodata: -999.99
+    values: [-10.0, 25.0]
+    nodata_corner: 3
