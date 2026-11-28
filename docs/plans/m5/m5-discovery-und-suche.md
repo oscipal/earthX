@@ -292,7 +292,7 @@ Antworten zu 8b-2 (an die Session geschickt 13.11., Umsetzung nach #345/#335): a
 
 | Punkt | Inhalt | Stand |
 |---|---|---|
-| Kalender bei 1280×360 | Der eigene Kalender der Datumsfelder (UI-12 F7) scrollt bei einem Fenster von 1280×360 (Befund aus UI-12) | offen; nächster UI-Sammellauf (von Otto bestätigt, 27.11. und 28.11.2026) |
+| Kalender bei 1280×360 | Der eigene Kalender der Datumsfelder (UI-12 F7) scrollt bei einem Fenster von 1280×360 (Befund aus UI-12) | erledigt am 28.11.2026: der Kalender weicht bei Platzmangel neben das Feld aus, statt zu scrollen (`popover.ts`, `keepWhole`); `ui-12-search-panel.cjs` bei 1280×360 hell und dunkel grün |
 | Onboarding V3–V9 nach `adr/0031` | Kandidaten des vollen Wegs liegen seit dem Lauf 27.11. unter `backend/catalog/candidates/` (45; #439); V1 und V2 sind erledigt (#411, #443); Vorgabe für V6 (Otto, 28.11.): weichen Lizenzangabe der Probe und Einstufung der Kandidaten-Datei ab, hält die Warteschlange den Kandidaten an | offen; V3 ist die nächste Aufgabe |
 | „—“ bei fehlender Ausdehnung | Zeile „Spatial extent“ eines gelisteten Eintrags ohne Fußabdruck zeigt „—“ statt des Rechtecks der Region (Log 25.11.; M5-20 A7, A40); Stufe A, Frontend | offen |
 | M5-69 | Punkt als echter Punkt; gemergt 27.11. (#422, #423) | erledigt; F1–F5 = 1 (Otto, 28.11.2026) |
