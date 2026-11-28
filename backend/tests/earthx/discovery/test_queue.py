@@ -39,7 +39,7 @@ from earthx.discovery.queue import (
     read_candidates,
     text,
 )
-from earthx.discovery.steering import CheckedLink, ConfirmedHost, Hold, Steering
+from earthx.discovery.steering import ConfirmedHost, Hold, Steering
 
 STAC_ENDPOINT = "https://stac.example.org/v1"
 LICENCE_URL = "https://licence.example.org/by"
@@ -180,7 +180,7 @@ def _entry(key: str = "dem-1", change=None, **kwargs: Any) -> QueueEntry:
     )
 
 
-CHECKED = Steering(licence_links_checked=(CheckedLink(LICENCE_URL, date(2026, 11, 28)),))
+STEERING = Steering()
 
 
 def _codes(decision) -> set[str]:
@@ -191,7 +191,7 @@ def _codes(decision) -> set[str]:
 
 
 def test_a_complete_candidate_takes_the_full_way() -> None:
-    decision = decide(_entry(), _context(steering=CHECKED))
+    decision = decide(_entry(), _context(steering=STEERING))
     assert (decision.way, decision.held, decision.reasons) == (Way.FULL, False, ())
 
 
@@ -219,7 +219,7 @@ def _named_display_profile(d: dict[str, Any]) -> None:
 )
 def test_each_row_of_section_8_keeps_the_candidate_listed(change, tier: LicenseTier, code: str) -> None:
     profiles = {**PROFILES, "map-wms": Profile("map-wms", "display", (), {"category": "elevation"})}
-    ctx = _context(steering=CHECKED, licences=_catalogue(_licence(tier)), profiles=profiles)
+    ctx = _context(steering=STEERING, licences=_catalogue(_licence(tier)), profiles=profiles)
     decision = decide(_entry(change=change), ctx)
     assert decision.way is Way.LISTED and not decision.held
     assert code in _codes(decision)
@@ -227,32 +227,32 @@ def test_each_row_of_section_8_keeps_the_candidate_listed(change, tier: LicenseT
 
 def test_a_source_without_adapter_keeps_it_listed_and_counts_it_as_waiting() -> None:
     entry = _entry(source="portal")
-    queue = build_queue([entry], _context(steering=CHECKED))
+    queue = build_queue([entry], _context(steering=STEERING))
     decision = queue.decisions[0]
     assert decision.way is Way.LISTED and "adapter" in _codes(decision)
     assert queue.summary()["waiting_for_an_adapter"] == {"portal": 1}
 
 
 def test_a_stac_source_on_an_endpoint_without_dialect_has_no_adapter() -> None:
-    decision = decide(_entry(), _context(steering=CHECKED, adapter_endpoints=frozenset()))
+    decision = decide(_entry(), _context(steering=STEERING, adapter_endpoints=frozenset()))
     assert "adapter" in _codes(decision)
 
 
 def test_an_own_profile_of_the_candidate_wins_over_its_category() -> None:
     entry = _entry(category="boundaries", change=lambda d: d["candidate"]["onboarding"].update(profile="elevation"))
-    assert decide(entry, _context(steering=CHECKED)).way is Way.FULL
+    assert decide(entry, _context(steering=STEERING)).way is Way.FULL
 
 
 def test_two_profiles_for_one_category_are_named() -> None:
     profiles = {**PROFILES, "dem-two": Profile("dem-two", "full", ("x", "y"), {"category": "elevation"})}
-    decision = decide(_entry(), _context(steering=CHECKED, profiles=profiles))
+    decision = decide(_entry(), _context(steering=STEERING, profiles=profiles))
     assert any("more than one profile" in r.note for r in decision.reasons)
 
 
 def test_a_series_keeps_its_parts_listed() -> None:
     entries = [_entry("dem-1", title="Terrain model 2017 (1 m)"), _entry("dem-2", title="Terrain model 2019 (0.5 m)"),
                _entry("dem-3", title="Lake depth 2005")]
-    queue = build_queue(entries, _context(steering=CHECKED))
+    queue = build_queue(entries, _context(steering=STEERING))
     ways = {d.entry.id: (d.way, _codes(d)) for d in queue.decisions}
     assert ways["stac.dem-1"] == (Way.LISTED, {"series"}) and ways["stac.dem-2"] == (Way.LISTED, {"series"})
     assert ways["stac.dem-3"] == (Way.FULL, set())
@@ -262,14 +262,14 @@ def test_a_series_keeps_its_parts_listed() -> None:
 
 
 def test_way_listed_keeps_a_complete_candidate_listed() -> None:
-    steering = replace(CHECKED, way={"stac.dem-1": "listed"})
+    steering = replace(STEERING, way={"stac.dem-1": "listed"})
     decision = decide(_entry(), _context(steering=steering))
     assert decision.way is Way.LISTED and _codes(decision) == {"way_listed"}
 
 
 def test_way_full_overrides_a_series_and_a_profile_with_one_model() -> None:
     entries = [_entry("dem-1", category="optical", title="Ortho 2017"), _entry("dem-2", title="Ortho 2019")]
-    steering = replace(CHECKED, way={"stac.dem-1": "full"})
+    steering = replace(STEERING, way={"stac.dem-1": "full"})
     decision = next(d for d in build_queue(entries, _context(steering=steering)).decisions if d.entry.id == "stac.dem-1")
     assert decision.way is Way.FULL and decision.position == 1
     assert [r.note for r in decision.reasons] == ["way full set by Otto, over profile_models, series"]
@@ -277,7 +277,7 @@ def test_way_full_overrides_a_series_and_a_profile_with_one_model() -> None:
 
 def test_a_candidate_forced_past_a_profile_with_one_model_goes_after_the_others() -> None:
     entries = [_entry("o", category="optical", title="Ortho one", decided_on="2026-11-01"), _entry("e", title="Dem two")]
-    steering = replace(CHECKED, way={"stac.o": "full"})
+    steering = replace(STEERING, way={"stac.o": "full"})
     assert [d.entry.proposed_id for d in build_queue(entries, _context(steering=steering)).section("go")] == ["e", "o"]
 
 
@@ -292,7 +292,7 @@ def test_a_candidate_forced_past_a_profile_with_one_model_goes_after_the_others(
 )
 def test_way_full_does_not_override_format_adapter_or_tier(source: str, change, tier: LicenseTier, code: str) -> None:
     entry = _entry(source=source, change=change)
-    ctx = _context(steering=replace(CHECKED, way={entry.id: "full"}), licences=_catalogue(_licence(tier)))
+    ctx = _context(steering=replace(STEERING, way={entry.id: "full"}), licences=_catalogue(_licence(tier)))
     decision = decide(entry, ctx)
     assert decision.way is Way.LISTED
     assert any(note == f"way full not possible: {code}" for note in decision.notes)
@@ -300,7 +300,7 @@ def test_way_full_does_not_override_format_adapter_or_tier(source: str, change, 
 
 def test_a_way_in_the_candidate_file_is_not_followed() -> None:
     entry = _entry(change=lambda d: d["candidate"]["onboarding"].update(way="listed"))
-    decision = decide(entry, _context(steering=CHECKED))
+    decision = decide(entry, _context(steering=STEERING))
     assert decision.way is Way.FULL and any("steer with onboarding.yaml" in n for n in decision.notes)
 
 
@@ -308,7 +308,7 @@ def test_a_way_in_the_candidate_file_is_not_followed() -> None:
 
 
 def test_a_hold_of_otto_holds() -> None:
-    steering = replace(CHECKED, hold=(Hold("stac.dem-1", "unit unclear", date(2026, 11, 27)),))
+    steering = replace(STEERING, hold=(Hold("stac.dem-1", "unit unclear", date(2026, 11, 27)),))
     decision = decide(_entry(), _context(steering=steering))
     assert decision.held and decision.way is Way.FULL and "hold" in _codes(decision)
 
@@ -316,13 +316,13 @@ def test_a_hold_of_otto_holds() -> None:
 @pytest.mark.parametrize("account", ["free_account", "requester_pays"])
 def test_an_account_holds_unless_otto_sets_way_listed(account: str) -> None:
     entry = _entry(change=lambda d: d["candidate"]["verify"].update(account=account))
-    assert "account" in _codes(decide(entry, _context(steering=CHECKED)))
-    listed = decide(entry, _context(steering=replace(CHECKED, way={"stac.dem-1": "listed"})))
+    assert "account" in _codes(decide(entry, _context(steering=STEERING)))
+    listed = decide(entry, _context(steering=replace(STEERING, way={"stac.dem-1": "listed"})))
     assert (listed.way, listed.held) == (Way.LISTED, False)
 
 
 def test_a_source_that_is_not_in_sources_holds() -> None:
-    decision = decide(_entry(source="elsewhere"), _context(steering=CHECKED))
+    decision = decide(_entry(source="elsewhere"), _context(steering=STEERING))
     assert decision.held and "source" in _codes(decision)
 
 
@@ -337,28 +337,28 @@ def test_a_source_that_is_not_in_sources_holds() -> None:
     ],
 )
 def test_a_licence_that_no_rule_carries_holds(change, code: str) -> None:
-    decision = decide(_entry(change=change), _context(steering=CHECKED))
+    decision = decide(_entry(change=change), _context(steering=STEERING))
     assert decision.held and code in _codes(decision)
 
 
 def test_a_licence_stop_holds_a_listed_candidate_too() -> None:
     entry = _entry(source="portal", change=lambda d: d["candidate"]["licence"].update(legal_status="unclear"))
-    decision = decide(entry, _context(steering=CHECKED))
+    decision = decide(entry, _context(steering=STEERING))
     assert decision.held and decision.way is Way.LISTED
 
 
 def test_a_new_host_holds_the_full_way_until_confirmed() -> None:
-    ctx = _context(steering=CHECKED, entry_hosts=frozenset({"stac.example.org"}))
+    ctx = _context(steering=STEERING, entry_hosts=frozenset({"stac.example.org"}))
     decision = decide(_entry(), ctx)
     assert decision.held and [r.note for r in decision.reasons] == [
         "new host data.example.org, confirm it in hosts_confirmed"
     ]
-    confirmed = replace(CHECKED, hosts_confirmed=(ConfirmedHost("data.example.org", date(2026, 11, 28)),))
+    confirmed = replace(STEERING, hosts_confirmed=(ConfirmedHost("data.example.org", date(2026, 11, 28)),))
     assert not decide(_entry(), replace(ctx, steering=confirmed)).held
 
 
 def test_a_confirmed_host_without_a_row_in_hosts_yaml_is_named() -> None:
-    confirmed = replace(CHECKED, hosts_confirmed=(ConfirmedHost("data.example.org", date(2026, 11, 28)),))
+    confirmed = replace(STEERING, hosts_confirmed=(ConfirmedHost("data.example.org", date(2026, 11, 28)),))
     ctx = _context(steering=confirmed, entry_hosts=frozenset(), limited_hosts=frozenset())
     decision = decide(_entry(), ctx)
     assert not decision.held
@@ -366,7 +366,7 @@ def test_a_confirmed_host_without_a_row_in_hosts_yaml_is_named() -> None:
 
 
 def test_a_new_host_of_a_listed_candidate_is_only_pending() -> None:
-    ctx = _context(steering=CHECKED, entry_hosts=frozenset())
+    ctx = _context(steering=STEERING, entry_hosts=frozenset())
     decision = decide(_entry(source="portal"), ctx)
     assert not decision.held and decision.way is Way.LISTED
     assert {r.code for r in decision.also_pending} == {"host"}
@@ -384,29 +384,37 @@ def test_a_new_host_of_a_listed_candidate_is_only_pending() -> None:
     ],
 )
 def test_an_incomplete_verify_holds_the_full_way(change) -> None:
-    decision = decide(_entry(change=change), _context(steering=CHECKED))
+    decision = decide(_entry(change=change), _context(steering=STEERING))
     assert decision.held and "verify" in _codes(decision)
 
 
 def test_the_crs_of_an_asset_stands_in_for_the_tiff_header() -> None:
     entry = _entry(change=lambda d: d["candidate"]["verify"]["files"][0]["format"]["tiff"].update(epsg=None))
-    assert not decide(entry, _context(steering=CHECKED)).held
+    assert not decide(entry, _context(steering=STEERING)).held
 
 
-# --- The licence statement of the probe (Otto, 28.11.2026; V6 plan §5.2) ----------------------------------------------
+# --- The licence statement of the probe (Otto, 28.11.2026, F1 = 2; V6 plan §5.2) ------------------------------------
 
 
-def test_proprietary_holds_until_the_licence_link_is_checked() -> None:
-    decision = decide(_entry(), _context())
-    assert decision.held and _codes(decision) == {"licence_probe"}
-    assert LICENCE_URL in decision.reasons[0].note
-    assert not decide(_entry(), _context(steering=CHECKED)).held
-
-
-@pytest.mark.parametrize("word", ["other", "various", "Proprietary"])
-def test_every_word_that_points_at_the_link_holds_alike(word: str) -> None:
+@pytest.mark.parametrize("word", ["proprietary", "other", "various", "Proprietary"])
+def test_a_word_that_points_at_the_licence_link_does_not_hold(word: str) -> None:
     entry = _entry(change=lambda d: d["probe"]["collection"].update(license=word))
-    assert "licence_probe" in _codes(decide(entry, _context()))
+    decision = decide(entry, _context())
+    assert (decision.way, decision.held, decision.reasons) == (Way.FULL, False, ())
+
+
+def test_proprietary_without_any_licence_link_holds() -> None:
+    entry = _entry(change=lambda d: d["probe"]["collection"].update(links=[]))
+    decision = decide(entry, _context())
+    assert decision.held and [r.note for r in decision.reasons] == ["collection states proprietary but links no licence"]
+
+
+def test_an_item_that_says_proprietary_points_at_the_link_of_its_collection() -> None:
+    entry = _entry(change=lambda d: d["probe"]["items"][0]["properties"].update(license="proprietary"))
+    assert not decide(entry, _context()).held
+    bare = _entry(change=lambda d: (d["probe"]["items"][0]["properties"].update(license="proprietary"),
+                                    d["probe"]["collection"].update(links=[])))
+    assert any(r.note == "item 1 states proprietary but links no licence" for r in decide(bare, _context()).reasons)
 
 
 def test_an_spdx_id_equal_to_the_block_does_not_hold() -> None:
@@ -431,15 +439,15 @@ def test_an_spdx_id_equal_to_the_block_does_not_hold() -> None:
         (lambda d: d["probe"]["items"][0]["properties"].update(license="CC-BY-SA-4.0"), "item 1 states licence"),
     ],
 )
-def test_a_differing_licence_of_the_probe_holds_even_with_the_link_checked(change, fragment: str) -> None:
-    decision = decide(_entry(change=change), _context(steering=CHECKED))
+def test_a_differing_licence_of_the_probe_holds(change, fragment: str) -> None:
+    decision = decide(_entry(change=change), _context(steering=STEERING))
     assert decision.held and any(fragment in r.note for r in decision.reasons if r.code == "licence_probe")
 
 
 def test_the_tier_of_the_listed_entry_is_not_a_difference() -> None:
     entry = _entry()
     assert entry.probe["collection"]["earthx:license_flags"]["tier"] == "catalog"
-    assert "licence_probe" not in _codes(decide(entry, _context(steering=CHECKED)))
+    assert "licence_probe" not in _codes(decide(entry, _context(steering=STEERING)))
 
 
 # --- What leaves the queue (adr/0031 §4.2) ----------------------------------------------------------------------------
@@ -475,7 +483,7 @@ def test_each_scope_of_the_blocklist_removes(line: BlockRule) -> None:
 
 def test_a_line_of_the_blocklist_for_others_removes_nothing() -> None:
     line = BlockRule(BlockScope.SOURCE, BlockReason.OTHER, date(2026, 11, 1), source_id="portal")
-    assert decide(_entry(), _context(blocked=(line,), steering=CHECKED)).removed is None
+    assert decide(_entry(), _context(blocked=(line,), steering=STEERING)).removed is None
 
 
 # --- Order (adr/0031 §4.3) --------------------------------------------------------------------------------------------
@@ -493,27 +501,27 @@ def test_categories_take_turns_and_the_oldest_goes_first() -> None:
         _entry("l-old", category="land_cover", decided_on="2026-11-12", title="Delta four"),
         _entry("l-new", category="land_cover", decided_on="2026-11-25", title="Epsilon five"),
     ]
-    queue = build_queue(entries, _context(steering=CHECKED, profiles=_land_cover_profiles()))
+    queue = build_queue(entries, _context(steering=STEERING, profiles=_land_cover_profiles()))
     assert [d.entry.proposed_id for d in queue.section("go")] == ["e-old", "l-old", "e-mid", "l-new", "e-new"]
 
 
 def test_pin_goes_before_the_rule_in_its_own_order() -> None:
     entries = [_entry("a", title="Alpha one", decided_on="2026-11-01"), _entry("b", title="Beta two"),
                _entry("c", title="Gamma three")]
-    steering = replace(CHECKED, pin=("stac.c", "stac.b"))
+    steering = replace(STEERING, pin=("stac.c", "stac.b"))
     queue = build_queue(entries, _context(steering=steering))
     assert [d.entry.proposed_id for d in queue.section("go")] == ["c", "b", "a"]
 
 
 def test_a_pinned_candidate_that_does_not_go_says_so() -> None:
-    steering = replace(CHECKED, pin=("portal.x",))
+    steering = replace(STEERING, pin=("portal.x",))
     queue = build_queue([_entry("x", source="portal")], _context(steering=steering))
     assert queue.decisions[0].position is None and "pinned, but it does not go" in queue.decisions[0].notes
 
 
 def test_ties_fall_back_to_the_id() -> None:
     entries = [_entry("b", title="Beta two"), _entry("a", title="Alpha one")]
-    assert [d.entry.proposed_id for d in build_queue(entries, _context(steering=CHECKED)).section("go")] == ["a", "b"]
+    assert [d.entry.proposed_id for d in build_queue(entries, _context(steering=STEERING)).section("go")] == ["a", "b"]
 
 
 # --- A further way without touching the core (adr/0039, V6 plan §8) ---------------------------------------------------
@@ -536,7 +544,7 @@ class _PictureWay(ListedWay):
 
 def test_a_way_between_full_and_listed_comes_without_touching_the_core() -> None:
     ways = (WAYS[0], _PictureWay(), WAYS[1])
-    ctx = _context(steering=CHECKED, entry_hosts=frozenset({"stac.example.org"}))
+    ctx = _context(steering=STEERING, entry_hosts=frozenset({"stac.example.org"}))
     queue = build_queue([_entry(), _entry("p", source="portal"), _entry("q", source="elsewhere")], ctx, ways=ways)
     by_id = {d.entry.id: d for d in queue.decisions}
     assert by_id["stac.dem-1"].way is Way.FULL and by_id["stac.dem-1"].held  # new host on the full way
@@ -585,7 +593,7 @@ def test_the_output_never_carries_a_file_address_or_an_item_id() -> None:
 
 
 def test_stale_steering_is_named_not_fatal() -> None:
-    steering = replace(CHECKED, pin=("stac.gone",))
+    steering = replace(STEERING, pin=("stac.gone",))
     queue = build_queue([_entry()], _context(steering=steering))
     assert queue.stale == ("stac.gone",) and "stale steering" in text(queue)
 
@@ -621,7 +629,7 @@ def test_the_compose_service_reads_the_catalogue_of_the_checkout_and_nothing_els
 
 def test_a_licence_stop_holds_even_with_way_listed() -> None:
     entry = _entry(change=lambda d: d["candidate"]["licence"].update(legal_status="unclear"))
-    decision = decide(entry, _context(steering=replace(CHECKED, way={"stac.dem-1": "listed"})))
+    decision = decide(entry, _context(steering=replace(STEERING, way={"stac.dem-1": "listed"})))
     assert decision.held and decision.way is Way.LISTED and "licence_status" in _codes(decision)
 
 
@@ -630,7 +638,7 @@ def test_a_new_host_counts_from_the_final_host_and_from_an_asset() -> None:
         d["candidate"]["verify"]["files"][0]["final_host"] = "cdn.example.net"
         d["probe"]["items"][0]["assets"]["thumb"] = {"href": "https://thumbs.example.com/t.png"}
 
-    decision = decide(_entry(change=moved), _context(steering=CHECKED))
+    decision = decide(_entry(change=moved), _context(steering=STEERING))
     assert {r.note for r in decision.reasons if r.code == "host"} == {
         "new host cdn.example.net, confirm it in hosts_confirmed",
         "new host thumbs.example.com, confirm it in hosts_confirmed",
@@ -642,7 +650,7 @@ def test_the_crs_of_another_asset_does_not_stand_in_for_this_file() -> None:
         d["candidate"]["verify"]["files"][0]["format"]["tiff"]["epsg"] = None
         d["probe"]["items"][0]["assets"]["data"]["href"] = "https://data.example.org/another.tif"
 
-    decision = decide(_entry(change=other), _context(steering=CHECKED))
+    decision = decide(_entry(change=other), _context(steering=STEERING))
     assert decision.held and any("no CRS" in r.note for r in decision.reasons)
 
 
@@ -658,24 +666,19 @@ def test_an_spdx_id_is_compared_without_case() -> None:
 def test_a_differing_terms_url_of_the_probe_holds() -> None:
     entry = _entry(change=lambda d: d["probe"]["collection"]["earthx:license_flags"].update(
         terms_url="https://terms.example.org/other"))
-    decision = decide(entry, _context(steering=CHECKED))
+    decision = decide(entry, _context(steering=STEERING))
     assert any("differs in terms_url" in r.note for r in decision.reasons)
 
 
-def test_the_note_on_a_link_names_what_the_source_said() -> None:
-    note = next(r.note for r in decide(_entry(), _context()).reasons if r.code == "licence_probe")
-    assert f"the source said: {STATEMENT}" in note
-
-
 def test_an_unknown_source_is_one_reason_not_a_licence_rule_too() -> None:
-    codes = _codes(decide(_entry(source="elsewhere"), _context(steering=CHECKED)))
+    codes = _codes(decide(_entry(source="elsewhere"), _context(steering=STEERING)))
     assert "source" in codes and "licence_rule" not in codes
 
 
 def test_a_series_counts_only_the_candidates_that_stay() -> None:
     line = BlockRule(BlockScope.ENTRY, BlockReason.QUALITY, date(2026, 11, 1), source_id="stac", source_key="dem-2")
     entries = [_entry("dem-1", title="Terrain model 2017"), _entry("dem-2", title="Terrain model 2019")]
-    queue = build_queue(entries, _context(steering=CHECKED, blocked=(line,)))
+    queue = build_queue(entries, _context(steering=STEERING, blocked=(line,)))
     assert [d.entry.id for d in queue.section("go")] == ["stac.dem-1"]
 
 
@@ -685,11 +688,11 @@ def test_a_candidate_without_a_day_goes_last() -> None:
         d["candidate"]["first_proposed"] = None
 
     entries = [_entry("a", title="Alpha one", change=no_day), _entry("b", title="Beta two")]
-    assert [d.entry.proposed_id for d in build_queue(entries, _context(steering=CHECKED)).section("go")] == ["b", "a"]
+    assert [d.entry.proposed_id for d in build_queue(entries, _context(steering=STEERING)).section("go")] == ["b", "a"]
 
 
 def test_steering_of_a_removed_candidate_is_named() -> None:
-    steering = replace(CHECKED, pin=("stac.taken-id",))
+    steering = replace(STEERING, pin=("stac.taken-id",))
     decision = build_queue([_entry("taken-id")], _context(steering=steering)).decisions[0]
     assert decision.removed is not None and decision.notes == ("onboarding.yaml names it; the line can go",)
 
@@ -722,7 +725,7 @@ def test_a_field_of_the_wrong_kind_makes_the_file_unreadable_not_the_queue(tmp_p
     _write(tmp_path, bad)
     entries, unreadable = read_candidates(tmp_path)
     assert [e.id for e in entries] == ["stac.dem-1"] and unreadable == ["stac/stac.dem-2.yaml"]
-    assert build_queue(entries, _context(steering=CHECKED), unreadable=unreadable).summary()["removed"] == 1
+    assert build_queue(entries, _context(steering=STEERING), unreadable=unreadable).summary()["removed"] == 1
 
 
 @pytest.mark.parametrize("probe", [None, "{not json", "[]"])

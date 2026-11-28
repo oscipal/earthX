@@ -11,7 +11,7 @@ from earthx.catalog.entry_files import EntryFileError
 from earthx.discovery.steering import STEERING_FILE, load_steering
 
 TODAY = date(2026, 11, 28)
-EMPTY = "pin: []\nhold: []\nway: {}\nhosts_confirmed: []\nlicence_links_checked: []\n"
+EMPTY = "pin: []\nhold: []\nway: {}\nhosts_confirmed: []\n"
 FULL = """\
 pin: [stac.alpha]
 hold:
@@ -19,8 +19,6 @@ hold:
 way: {stac.gamma: listed, stac.delta: full}
 hosts_confirmed:
 - {host: data.example.org, confirmed_on: 2026-11-28}
-licence_links_checked:
-- {url: "https://licence.example.org/by", checked_on: 2026-11-28}
 """
 
 
@@ -41,7 +39,6 @@ def test_every_key_is_read(tmp_path: Path) -> None:
     assert steering.held["portal.beta"].since == date(2026, 11, 27)
     assert steering.way == {"stac.gamma": "listed", "stac.delta": "full"}
     assert steering.confirmed_hosts == {"data.example.org"}
-    assert steering.checked_links == {"https://licence.example.org/by"}
     assert steering.ids() == {"stac.alpha", "portal.beta", "stac.gamma", "stac.delta"}
 
 
@@ -53,7 +50,7 @@ def test_nothing_steered_is_an_empty_steering(tmp_path: Path) -> None:
     ("text", "message"),
     [
         ("", "a mapping"),
-        ("pin: []\nhold: []\nway: {}\nhosts_confirmed: []\n", "licence_links_checked"),
+        ("pin: []\nhold: []\nway: {}\n", "hosts_confirmed"),
         (EMPTY + "withdraw: []\n", "withdraw"),
         (EMPTY.replace("pin: []", "pin: [stac.a, stac.a]"), "pin\\[1\\]: names the same line"),
         (EMPTY.replace("pin: []", "pin: [Not An Id]"), "pin\\[0\\]: is no listed id"),
@@ -78,12 +75,8 @@ def test_nothing_steered_is_an_empty_steering(tmp_path: Path) -> None:
             ),
             "same line",
         ),
-        (
-            EMPTY.replace("licence_links_checked: []", "licence_links_checked: [{url: 'http://x.org/l', checked_on: 2026-11-01}]"),
-            "https address",
-        ),
-        ("pin: &a []\nhold: *a\nway: {}\nhosts_confirmed: []\nlicence_links_checked: []\n", "onboarding.yaml"),
-        ("pin: []\npin: []\nhold: []\nway: {}\nhosts_confirmed: []\nlicence_links_checked: []\n", "onboarding.yaml"),
+        ("pin: &a []\nhold: *a\nway: {}\nhosts_confirmed: []\n", "onboarding.yaml"),
+        ("pin: []\npin: []\nhold: []\nway: {}\nhosts_confirmed: []\n", "onboarding.yaml"),
         ("- pin\n", "a mapping"),
     ],
 )
@@ -108,14 +101,7 @@ def test_a_missing_file_names_the_file(tmp_path: Path) -> None:
     [
         (EMPTY.replace("hosts_confirmed: []", "hosts_confirmed: [{host: x.org, confirmed_on: 2026-12-01}]"),
          "confirmed_on: is a day after today"),
-        (EMPTY.replace("licence_links_checked: []", "licence_links_checked: [{url: 'https://x.org/l', checked_on: 2026-12-01}]"),
-         "checked_on: is a day after today"),
-        (EMPTY.replace(
-            "licence_links_checked: []",
-            "licence_links_checked: [{url: 'https://x.org/l', checked_on: 2026-11-01}, {url: 'https://x.org/l', checked_on: 2026-11-02}]",
-        ), "licence_links_checked\\[1\\]: names the same line"),
-        (EMPTY.replace("licence_links_checked: []", "licence_links_checked: [{url: 'https://?', checked_on: 2026-11-01}]"),
-         "https address"),
+        (EMPTY + "licence_links_checked: []\n", "licence_links_checked"),
         (EMPTY.replace("hold: []", "hold: [{id: 'no id', reason: why, since: 2026-11-01}]"), "hold\\[0\\]: is no listed id"),
         (EMPTY.replace("way: {}", "way: {'no id': listed}"), "way\\[0\\]: is no listed id"),
     ],
