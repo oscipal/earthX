@@ -1,16 +1,16 @@
-# T-D live smoke test (docs/adr/0002-testaufteilung.md §2, M1-06).
+# T-D live smoke test (docs/adr/0002-testaufteilung.md §2, M1-06; V4, docs/plans/m5/v4-live-smoke.md).
 #
 # The one run that touches the real source. It is scheduled, never part of a pull
 # request: a PR must not turn red because a foreign service is having a bad day.
 # Cloud sessions do not run it either — `pytest` alone collects only backend/tests,
 # and this directory lies outside it.
 #
-# Small on purpose (adr/0005 §3.6): a handful of metadata requests, no assets, no
-# token. One job per source (M2-08 plan §11 F3): a red run in one never colours the
-# other, and each job's own `earthx:` dataset id is what the onboarding checklist's
-# point 10 (Fassung v1.1) reads off the `live_dataset` marker in `backend/tests_live/`.
+# One job over the whole directory (adr/0031 §6.6, F15): test_registry_smoke.py checks
+# every full entry of the registry with three requests, so neither a new entry nor a new
+# file in backend/tests_live changes this workflow (onboarding checklist point 10,
+# adr/0031 §9 case 11). A red entry ends only its own row of the job's summary.
 #
-# Each job installs from backend/requirements-dev.lock, hash-checked, like CI (M4-00b;
+# The job installs from backend/requirements-dev.lock, hash-checked, like CI (M4-00b;
 # the options and their order are explained in scripts/lock-backend.sh).
 
 name: Live smoke
@@ -20,6 +20,12 @@ on:
     # Daily, 05:17 UTC. Off the hour so the run does not join everyone else's.
     - cron: "17 5 * * *"
   workflow_dispatch:
+    inputs:
+      share:
+        description: "Entries to check: today's seventh from 100 entries on (rotation), or every one (all)"
+        type: choice
+        options: [rotation, all]
+        default: rotation
 
 permissions:
   contents: read
@@ -32,10 +38,10 @@ env:
   PYTHON_VERSION: "3.12"
 
 jobs:
-  earth-search:
-    name: Earth Search v1 still answers as recorded
+  live-smoke:
+    name: Every full entry's source still answers
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
 
     steps:
       - uses: actions/checkout@v4
@@ -52,31 +58,19 @@ jobs:
           pip install --require-hashes --only-binary :all: --no-binary version-parser \
             -r backend/requirements-dev.lock
 
-      # Named explicitly, and to its own two files: `pytest` on its own would
-      # collect backend/tests instead (the offline suite), and `backend/tests_live`
-      # on its own would pull in the eopf job's file too.
-      - name: Live smoke (pytest backend/tests_live/test_earth_search_smoke.py backend/tests_live/test_coverage_smoke.py backend/tests_live/test_search_filters_live.py backend/tests_live/test_aoi_cloud_filter_live.py)
-        run: pytest backend/tests_live/test_earth_search_smoke.py backend/tests_live/test_coverage_smoke.py backend/tests_live/test_search_filters_live.py backend/tests_live/test_aoi_cloud_filter_live.py backend/tests_live/test_sentinel_1_grd_smoke.py
+      # The directory, never a file list: `pytest` on its own would collect backend/tests
+      # instead (the offline suite).
+      - name: Live smoke (pytest backend/tests_live)
+        env:
+          EARTHX_LIVE_SMOKE_SHARE: ${{ inputs.share || 'rotation' }}
+          EARTHX_LIVE_SMOKE_REPORT: ${{ runner.temp }}/live-smoke-report.json
+        run: pytest backend/tests_live
 
-  cop-dem:
-    name: Copernicus DEM GLO-30 bucket still answers as recorded
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-python@v5
+      - name: Keep the report
+        if: always()
+        uses: actions/upload-artifact@v4
         with:
-          python-version: ${{ env.PYTHON_VERSION }}
-          cache: pip
-          cache-dependency-path: backend/requirements-dev.lock
-
-      - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install --require-hashes --only-binary :all: --no-binary version-parser \
-            -r backend/requirements-dev.lock
-
-      - name: Live smoke (pytest backend/tests_live/test_cop_dem_smoke.py)
-        run: pytest backend/tests_live/test_cop_dem_smoke.py backend/tests_live/test_worldcover_smoke.py backend/tests_live/test_swissalti3d_smoke.py backend/tests_live/test_bev_als_dgm_smoke.py
+          name: live-smoke-report
+          path: ${{ runner.temp }}/live-smoke-report.json
+          if-no-files-found: ignore
+          retention-days: 30
