@@ -4,7 +4,7 @@
   - zu F8: ein Schalter nimmt K4-Einträge vom Bild, sobald es ein kostenpflichtiges Angebot gibt (M6);
   - zu F2: die Zahl der Kartendienste ohne EPSG:3857 entscheidet, ob die Umprojektion für K1/K2 (Option 2) eine Folgeaufgabe wird.
   
-  Die Zahlen je Weg kommen aus Ottos Zählung (Anhang A) als Nachtrag zu §10.
+  Die Zahlen je Weg aus Ottos Zählung (Anhang A) vom 28.11.2026 stehen in §10.1; der Schnitt in §10.2 ist damit endgültig.
 - **Nachtrag 2026-11-28 (Otto, im PR):** Die Freigabe der Anzeige läuft wie seit M5-67 (`backend/catalog/approval_rules.yaml`, `adr/0033` §8.5) automatisch nach festen Regeln. Die Stichprobe prüft eine Maschine: Kachel abrufen, nicht leer, nicht einfarbig, richtige Lage. Otto sieht sich nichts einzeln an. Eingearbeitet in §0, §3, §8.1, §8.3–§8.6, §10, §11, §12 (F10, F11) und §13.
 - **Datum:** 2026-11-28.
 - **Aufgabe:** Auftrag von Otto vom 28.11.2026, Stufe C. Die Nummer 0039 war beim Start frei: Auf `main` endet die Reihe mit 0038, und von den offenen PRs ändert nur #437/#438 ein ADR (0026).
@@ -88,7 +88,7 @@ Belegstufen wie in `adr/0025`, `adr/0031` und `adr/0033`:
 8. **Kosten (§9) [A]:**
    - Kartendienste: kein Speicher; je angezeigter Kachel eine Anfrage an die Quelle und rund 20–80 KB eigener Egress.
    - Vektor und Raster: Speicher im einstelligen Euro-Bereich je Monat bei 10⁴ Datensätzen. Der Engpass ist die Last an den Quellen beim ersten Import, nicht Geld.
-9. **Schnitt (§10):** zehn Aufgaben. Die Reihenfolge folgt der Zahl der Einträge je Weg aus Ottos Zählung (Anhang A); vorläufig: Lizenzstufe und Anzeige-Block, dann Kartendienste, Vektor-Dateien, Raster-Wandlung, Vektor-Dienste.
+9. **Schnitt (§10, endgültig nach Ottos Zählung):** A1, A2, dann A2a Lizenzregeln (rund 14 500 Einträge mit Kartenweg ohne eingestufte Lizenz), A3 Kartendienste (10 001 sichtbare Einträge mit erlaubter Lizenz), A4 Vektor-Dateien und -Dienste (bis 20 456), A5 Stil der Quelle, A6 Raster (2 545), danach A7, A8, A10, A11. OGC API Tiles/Maps kommen im Bestand nicht vor; A9 ruht.
 
 ---
 
@@ -531,26 +531,59 @@ Die Automatik schreibt in diesen Fällen eine Notiz in den Bericht; der Eintrag 
 
 Ein Objektspeicher in der Cloud ist ein **kostenpflichtiger Dienst** (Projektplan §1.1). Lokal läuft Garage ohne Kosten (`adr/0015`); die Wahl des Anbieters bleibt M6 und Otto.
 
-## 10. Schnitt (Vorschlag)
+## 10. Schnitt (endgültig nach Ottos Zählung vom 28.11.2026)
 
-Reihenfolge nach Nutzen. **Nutzen = Zahl sichtbarer Einträge, die ein Weg zusätzlich auf die Karte bringt.** Gemeint ist die Spalte `visible` aus `kombinationen.csv`, je Weg nur die Einträge, die kein früherer Weg schon zeigt, in den Klassen, die nach F7–F9 erlaubt sind. Bis Ottos Zahlen da sind, gilt die vorläufige Reihenfolge unten [A]: Kartendienste sind bei Behörden häufig und am billigsten.
+### 10.1 Zahlen [M, Ottos Lauf]
 
-| | Aufgabe | Stufe | hängt ab von | Umfang [A] |
-|---|---|---|---|---|
-| **A0** | Zählung auf Ottos Bestand (Anhang A); Nachtrag mit den Zahlen in §10 | Otto, dann A | — | Skript liegt vor |
-| **A1** | Stufe `display` für gelistete Einträge nach Klasse (F7–F9), `display_unmodified` für K5, Schalter `paid_offer` für K4; Anzeige-Block und Zustände `display_review`, `display_hidden` in Postgres (Migration); Felder im Lesepfad der API | B | F1, F7–F9 | ~350 Zeilen |
-| **A2** | Prüfschritt `harvest-display` mit Warteschlange, Profilen, Abbruchregeln, maschineller Prüfung je Block, `display_rules.yaml`, Freigabe nach Regeln, Nachprüfung mit `display_hidden`; Allowlist aus Blöcken (F10, F11) | B | A1 | 2–3 PRs |
-| **A3** | Kartendienste: Profile `map-wms`, `map-wmts`, Reader `mapimage`, Route, Legende, Attribution; Frontend-Ebene „Map image“ | B | A1, A2 | 2 PRs (Backend, Frontend) |
-| **A4** | Vektor-Import: Spike GDAL im Image (F4) und Messung der Grenzen §5.4; Job, Ablage, Frist, MVT-Route, Frontend-Ebene, Klick | C (Spike), dann B | A1, A2, F4 | Spike + 3 PRs |
-| **A5** | Stil: Teilmenge SLD/QML nach MapLibre; automatischer Stil; Legende aus Stil | B | A4 | 1–2 PRs |
-| **A6** | Raster-Wandlung: Profil `raster-file`, Job, Kopie, Standard-Darstellung | B | A1, A2 | 2 PRs |
-| **A7** | Vektor-Dienste: WFS und OAPIF bis zur Grenze über A4; darüber live je Kachel | B | A4 | 1–2 PRs |
-| **A8** | Zuschnitt und Export für Vektoren (K1/K2) | B | A4, F12 | 1 PR |
-| **A9** | OGC API Tiles/Maps (`map-ogcapi`) | A | A3 | 1 PR |
-| **A10** | ADR „Vektoren im Rezept“ (zonale Statistik zuerst, §5.7) | C | A4 | ADR |
-| **A11** | nur bei Bedarf: Umprojektion von Kartenbildern für K1/K2 (K-c, §4.1), wenn der erste Lauf die Schwelle aus §4.1 überschreitet | C, dann B | A3, erster Lauf | offen |
+Ottos Lauf des Skripts aus Anhang A am 28.11.2026 (`lauf.txt`: 14:40, 36 Lizenzen aus `terms.yaml`). Gemessen auf Ottos Bestand; in diesem ADR stehen nur die Summen. Zustände (`zustaende.csv`): 88 061 `published`, 14 189 `link_hidden`, 650 `in_review`, 14 384 `needs_rule`; nicht gezählt 68 922 `not_geodata` und 621 Dubletten.
 
-**Anpassung nach der Zählung:** Liegt die Zahl einer späteren Zeile (z. B. A6) deutlich über der einer früheren (z. B. A3), tauschen beide, soweit die Abhängigkeiten es zulassen. A1 und A2 bleiben vorn, weil jeder Weg sie braucht.
+**Sichtbare Einträge je Weg** (`wege.csv`, Zeilen `visible`). „Erlaubt“ heißt nach F7–F9: K1–K4, K5 nur bei Kartendiensten. Ein Eintrag mit mehreren Wegen zählt in jedem.
+
+| Weg | K1 | K2 | K3 | K4 | K5 | **erlaubt** | Lizenz unbekannt (`unknown`) | dazu `link_hidden`, erlaubt |
+|---|---|---|---|---|---|---|---|---|
+| `map_service` (WMS, WMTS) | 2 938 | 6 875 | 168 | 8 | 12 | **10 001** | 6 978 | 2 955 |
+| `vector_service` (WFS, OAPIF) | 4 995 | 7 210 | 4 | — | (6) | **12 209** | 543 | 2 589 |
+| `vector_file` (SHP, GPKG, GeoJSON, KML, GeoParquet, GML, FGB) | 2 626 | 5 232 | 378 | 11 | (4) | **8 247** | 569 | 1 570 |
+| `archive` (ZIP u. a., Inhalt unbekannt) | 1 209 | 3 660 | 7 | 6 | — | **4 882** | 187 | 1 290 |
+| `raster_read` (NetCDF; COG/Zarr keine) | — | 1 761 | — | — | — | **1 761** | — | 3 |
+| `raster_convert` (TIFF, JPEG2000, ASCII-Grid) | 361 | 420 | 1 | 2 | — | **784** | 2 | 900 |
+| `download_feed` (ATOM) | 89 | 174 | 13 | — | — | 276 | 184 | 5 |
+| `raster_service` (WCS) | — | 155 | — | — | — | 155 | — | 40 |
+| `raster_cube` (HDF, GRIB) | — | 15 | 1 | — | — | 16 | — | — |
+| `rest` (nur Tabelle, Dokument, Seite, Datei …) | 20 902 | 47 246 | 423 | 52 | 19 | — | 8 281 | — |
+
+**Befunde [A aus M]:**
+
+- **OGC API Tiles und Maps kommen nicht vor** (0 in allen Zuständen); OGC API Features 12 sichtbare Einträge. A9 ruht deshalb.
+- **`http` ist kein Hindernis:** In allen Wegen außer `rest` haben alle Einträge eine `https`-Adresse (`entries_https` = `entries`). Abbruchregel 2 trifft praktisch nur Anmeldung und Schlüssel.
+- **K3–K5 sind klein:** zusammen höchstens 584 Einträge mit Kartenweg ohne ZIP; K3 vor allem Vektor-Dateien (378) und Kartendienste (168).
+- **Überschneidung:** Wie viele Einträge mit WFS auch einen WMS haben, zeigt erst `kombinationen.csv`, die nicht vorlag. Vektor (Dateien und Dienste zusammen) bringt höchstens 20 456 Einträge; ein Teil davon ist schon mit A3 als Bild sichtbar, weil Geoportale WMS und WFS oft gemeinsam anbieten [A]. Die Reihenfolge unten hängt daran nicht (Begründung bei A3).
+- **Lizenz nicht eingestuft:** Rund **14 500 Einträge mit Kartenweg, davon rund 13 400 Kartendienste** (6 978 sichtbar mit `unknown`, 6 383 in `needs_rule` ohne Lizenz), haben keine eingestufte Lizenz (Auswertung Otto). Sie kommen erst nach einer Runde Lizenzregeln auf die Karte (A2a, §14). Dass 8 289 **sichtbare** Einträge eine Lizenz tragen, die das `terms.yaml` des Checkouts nicht kennt, ist unerwartet; A2a klärt zuerst die Ursache.
+- **Im Wartestand:** Weitere bis zu rund 8 000 Einträge mit Kartenweg stehen in `link_hidden` und werden mit bestandener Linkprüfung sichtbar, ohne Zutun dieses ADR.
+
+### 10.2 Aufgaben in dieser Reihenfolge
+
+Regel (F13 = 1): A1 und A2 zuerst, dann nach Zahl. Ein Weg mit größerer Zahl rückt vor, soweit die Abhängigkeiten es zulassen.
+
+| | Aufgabe | Einträge (erlaubt, sichtbar) | Stufe | hängt ab von | Umfang [A] |
+|---|---|---|---|---|---|
+| **A0** | Zählung auf Ottos Bestand | — | erledigt (28.11.2026) | — | — |
+| **A1** | Stufe `display` für gelistete Einträge nach Klasse (F7–F9), `display_unmodified` für K5, Schalter `paid_offer` für K4; Anzeige-Block und Zustände `display_review`, `display_hidden` in Postgres (Migration); Felder im Lesepfad der API; Nachträge B11, B13 | Voraussetzung | B | — | ~350 Zeilen |
+| **A2** | Prüfschritt `harvest-display` mit Warteschlange, Profilen, Abbruchregeln, maschineller Prüfung je Block, `display_rules.yaml`, Freigabe nach Regeln, Nachprüfung mit `display_hidden`; Allowlist aus Blöcken (F10, F11) | Voraussetzung | B | A1 | 2–3 PRs |
+| **A2a** | **Lizenzregeln für die Kartenwege (Ergänzung Otto, 28.11.2026):** (1) Ursache klären, warum 8 289 sichtbare Einträge eine Lizenz tragen, die `terms.yaml` nicht kennt; (2) die wartenden Lizenzangaben aus `docs/harvest/laeufe/<Tag>/lizenzangaben.md` der Läufe, geordnet nach der Zahl der Einträge mit Kartenweg (zuerst Kartendienste); `license-checker` schlägt je Angabe Klasse und Belegstelle vor, Otto stuft in `terms.yaml` bzw. `spellings.yaml` ein. Danach nimmt der Prüfschritt diese Einträge von selbst | ~14 500 (davon ~13 400 Kartendienste) | C (Vorschlag), Einstufung Otto | A2 (Ergänzung Otto); fachlich unabhängig | Bericht + Vorschlagsliste |
+| **A3** | Kartendienste: Profile `map-wms`, `map-wmts`, Reader `mapimage`, Route, Legende, Attribution; Frontend-Ebene „Map image“; Zahl der Dienste ohne EPSG:3857 im ersten Lauf (F2, A11) | 10 001 (+2 955 aus `link_hidden`) | B | A1, A2 | 2 PRs |
+| **A4** | Vektor-Import: Spike GDAL im Image (F4) und Messung der Grenzen §5.4; Job für **Dateien und für WFS/OAPIF bis zur Grenze** (derselbe `ogr2ogr`-Weg), ZIP mit genau einem Datensatz; Ablage, Frist, MVT-Route, **automatischer Stil** (§5.5 Punkt 2), Frontend-Ebene, Klick | bis 20 456 (8 247 Dateien, 12 209 Dienste, Überschneidung offen) + bis 4 882 aus ZIP | C (Spike), dann B | A1, A2, F4 | Spike + 4 PRs |
+| **A5** | Stil der Quelle: Teilmenge SLD/QML nach MapLibre; Legende aus Stil | verbessert A4, keine neuen | B | A4 | 1–2 PRs |
+| **A6** | Raster: Profil `raster-file`, Wandlung nach COG, Kopie, Standard-Darstellung; **NetCDF direkt** über den Leseweg aus `adr/0029` (Variable und Zeitschritt der Standardansicht im Plan zu klären) | 2 545 (784 wandeln, 1 761 NetCDF) | B | A1, A2 | 2–3 PRs |
+| **A7** | Vektor-Dienste über der Grenze: live je Kachel ab `min_zoom`, wo kein Kartenbild da ist | Zahl erst aus dem ersten Lauf von A4 | B | A4 | 1 PR |
+| **A8** | Zuschnitt und Export für Vektoren (K1/K2) | Funktion für A4 | B | A4, F12 | 1 PR |
+| **A10** | ADR „Vektoren im Rezept“ (zonale Statistik zuerst, §5.7) | — | C | A4 | ADR |
+| **A11** | nur bei Bedarf: Umprojektion von Kartenbildern für K1/K2 (K-c, §4.1), wenn der erste Lauf von A3 die Schwelle aus §4.1 überschreitet | offen | C, dann B | A3, erster Lauf | offen |
+| **A9** | OGC API Tiles/Maps (`map-ogcapi`): **ruht**, keine Einträge im Bestand; wieder vorlegen, wenn eine Zählung welche zeigt | 0 | A | A3 | 1 PR |
+
+**Warum A3 vor A4, obwohl Vektor zusammen mehr Einträge hat:** A4 hängt am Spike zu GDAL (neue Abhängigkeit im Image, F4) und braucht vier PRs. A3 braucht keine neue Abhängigkeit und bringt 10 001 Einträge mit zwei PRs. Außerdem zeigt A3 einen Teil der WFS-Einträge schon als Bild (Überschneidung oben). A4 bringt danach Klick und Export.
+
+**Nicht im Schnitt:** ATOM-Feeds (276) und WCS (155) brauchen eigene Protokolle (ATOM: M5-09; WCS: Coverage-Abfrage). HDF/GRIB (16) folgen `adr/0029`. Tabellen, Dokumente und Seiten (`rest`) haben keine Karte.
 
 ## 11. Widersprüche zu bestehenden Regeln
 
@@ -687,7 +720,8 @@ Reihenfolge nach Nutzen. **Nutzen = Zahl sichtbarer Einträge, die ein Weg zusä
   - `architekturplan.md` 6.2 (Rang 4) und 3.1 (Reader `mapimage`; keine neue Importregel).
 - **M6:** Die Aufgabe, die ein kostenpflichtiges Angebot einführt, setzt `paid_offer: true` (F8, §7.2); Nachtrag im Projektplan bei M6.
 - **Nach dem ersten Lauf des Prüfschritts:** Zahl der Kartendienste ohne EPSG:3857 je Klasse; über der Schwelle aus §4.1 wird A11 angelegt.
-- Die Aufgaben A0–A11 kommen in den M5-Plan bzw. das Backlog durch die nächste Doku-Aufgabe oder durch Otto, nicht in diesem PR.
+- **Lizenzregeln für die Kartenwege (A2a, Ergänzung Otto 28.11.2026):** Rund 14 500 Einträge (davon rund 13 400 Kartendienste) haben keine eingestufte Lizenz (`unknown` bzw. `needs_rule`) und kommen erst nach einer Runde Lizenzregeln auf die Karte. Grundlage sind die wartenden Angaben in `docs/harvest/laeufe/<Tag>/lizenzangaben.md` der Läufe; die Einstufung bleibt bei Otto.
+- Die Aufgaben A1–A11 mit A2a kommen in den M5-Plan bzw. das Backlog durch die nächste Doku-Aufgabe oder durch Otto, nicht in diesem PR.
 
 ## 15. Quellen
 
