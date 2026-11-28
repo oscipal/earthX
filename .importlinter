@@ -248,6 +248,7 @@ forbidden_modules =
     earthx.catalog.geocode_cache
     earthx.catalog.glossary
     earthx.catalog.harvest_store
+    earthx.catalog.health_checks
     earthx.catalog.hosts
     earthx.catalog.licences
     earthx.catalog.link_checks

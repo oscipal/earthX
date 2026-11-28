@@ -14,22 +14,31 @@ after another; a host that failed rests for the rest of the run. Nothing names a
 
 from __future__ import annotations
 
+import argparse
+import asyncio
 import hashlib
+import json
+import sys
 import time
 from collections.abc import Awaitable, Callable, Iterable, Mapping
-from dataclasses import dataclass, field
-from datetime import date
+from dataclasses import asdict, dataclass, field
+from datetime import UTC, date, datetime
+from pathlib import Path
 from typing import Any, TypeVar
 
+import psycopg
 from defusedxml import ElementTree
 
 from earthx.adapters import UnsupportedSource, UpstreamShapeError, bev_atom, cop_dem_bucket, stac_api
 from earthx.adapters.federated_search import SearchParams
 from earthx.catalog.datasets import registry
+from earthx.catalog.health_checks import HealthResult, record_results
 from earthx.catalog.registry import AdapterKind, DataFormat, DatasetConfig
 from earthx.discovery import meteoswiss_grid
-from earthx.gateway import Gateway, GatewayError, Policy, host_of
+from earthx.discovery.source_gateway import open_source_gateway
+from earthx.gateway import Gateway, GatewayError, Policy, host_of, user_agent_from_env
 from earthx.gateway.errors import HostResting, UpstreamError, UpstreamUnreachable
+from earthx.logging import configure_logging
 
 #: From this many full entries on, a run checks one seventh of them (adr/0031 §6.6).
 ROTATION_FROM = 100
@@ -302,3 +311,83 @@ def policy_for(entries: Iterable[DatasetConfig]) -> Policy:
         host_intervals={host: limit.interval_s for host, limit in limits.items() if limit.interval_s is not None},
         host_read_timeouts={host: limit.timeout_s for host, limit in limits.items() if limit.timeout_s is not None},
     )
+
+
+def results_of(rows: Iterable[Row]) -> list[HealthResult]:
+    """The rows that were checked, as results to store; a skipped row keeps the entry's last check."""
+    return [
+        HealthResult(row.dataset_id, row.result == "ok", None if row.result == "ok" else row.reason)
+        for row in rows
+        if row.result != "skipped"
+    ]
+
+
+async def run_check(
+    conn: psycopg.Connection,
+    entries: Iterable[DatasetConfig],
+    *,
+    gateway: Gateway,
+    now: datetime,
+    share: str | None = None,
+) -> list[Row]:
+    """Check the entries due today and store their results; the caller commits."""
+    rows = await check_entries(entries, gateway=gateway, day=now.date(), share=share)
+    record_results(conn, results_of(rows), now)
+    return rows
+
+
+def describe(row: Row) -> str:
+    """One line of the run's output: the entry, its result and the time of each step; never an address."""
+    steps = ", ".join(f"{step.name} {step.status or 'ok'} {step.ms} ms" for step in row.steps)
+    reason = f": {row.reason}" if row.reason else ""
+    return f"{row.dataset_id}: {row.result}{reason}" + (f" ({steps})" if steps else "")
+
+
+def tally(rows: Iterable[Row]) -> str:
+    rows = list(rows)
+    count = {result: sum(row.result == result for row in rows) for result in ("ok", "failed", "skipped")}
+    return (
+        f"health: {count['ok'] + count['failed']} checked, {count['ok']} passed, {count['failed']} failed, "
+        f"{count['skipped']} skipped"
+    )
+
+
+def write_json(path: Path, rows: Iterable[Row], *, started: datetime) -> None:
+    report = {"started": started.isoformat(), "rows": [asdict(row) for row in rows]}
+    path.write_text(json.dumps(report, indent=2), encoding="utf-8")
+
+
+async def check_registry(*, share: str | None = None, now: datetime | None = None) -> list[Row]:
+    """The whole run against the real registry, the database of ``PGHOST`` and a gateway with places in Postgres."""
+    entries = list(registry())
+    now = now or datetime.now(UTC)
+    with psycopg.connect(autocommit=False) as conn:
+        async with open_source_gateway(policy_for(entries)) as gateway:
+            rows = await run_check(conn, entries, gateway=gateway, now=now, share=share)
+        conn.commit()
+    return rows
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Check every full entry with three requests (M5-24).")
+    parser.add_argument("--share", choices=SHARES, default="rotation", help="today's share (default) or all entries")
+    parser.add_argument("--json", type=Path, help="write the rows of the run as JSON to this file")
+    args = parser.parse_args(sys.argv[1:] if argv is None else argv)
+    configure_logging()
+    started = datetime.now(UTC)
+    try:
+        user_agent_from_env()
+        rows = asyncio.run(check_registry(share=args.share, now=started))
+    except (ValueError, psycopg.Error, GatewayError) as error:
+        print(f"health failed: {type(error).__name__}: {error}", file=sys.stderr)
+        return 1
+    for row in rows:
+        print(describe(row))
+    print(tally(rows))
+    if args.json:
+        write_json(args.json, rows, started=started)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

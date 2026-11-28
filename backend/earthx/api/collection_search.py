@@ -48,6 +48,7 @@ from stac_fastapi.types.search import APIRequest
 from stac_pydantic.api.search import Intersection
 
 from earthx.catalog.categories import load_categories
+from earthx.catalog.health_checks import health_of
 from earthx.catalog.listed_search import (
     ListedFilter,
     count_listed,
@@ -343,7 +344,20 @@ async def _collections(request: Request, ids: Sequence[str]) -> list[dict[str, A
             extra_links=collection.get("links")
         )
         collection.pop("parent_ids", None)
+    await add_health(request, collections)
     return collections
+
+
+async def add_health(request: Request, collections: Sequence[dict[str, Any]]) -> None:
+    """Add the latest health check of each full entry under ``earthx:health`` (M5-24, adr/0025 §6.6), in place."""
+    pool = getattr(request.app.state, "earthx_cache_pool", None)
+    if pool is None or not collections:
+        return
+    async with pool.connection() as conn:
+        found = await health_of(conn, [collection["id"] for collection in collections])
+    for collection in collections:
+        if collection["id"] in found:
+            collection["earthx:health"] = {**(collection.get("earthx:health") or {}), **found[collection["id"]]}
 
 
 def _next_link(request: Request, body: Mapping[str, Any] | None, name: str, value: int | str) -> dict[str, Any]:

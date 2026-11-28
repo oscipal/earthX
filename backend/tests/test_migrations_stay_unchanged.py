@@ -49,6 +49,7 @@ PINNED = {
     "033_municipality": "64b59924e020c0a9d77cf43f1fbb2b1302c0a0eabf867f5c548effe30a68849e",
     "034_delivery_page": "8def48d73d2c42cd97fba6d40b8257b77c8d689d505318cbdf50a255d11a488b",
     "039_search_embedding": "0cc39c71d53ff47c69efadf1f3397bc5e0f6f5b5bab348c28f30c58b644a69aa",
+    "040_health_check": "9d314e8d78a47828efad7c3715a2b9de4d257e0476418eada0bebfaf99116795",
 }
 
 
