@@ -2,7 +2,7 @@
 
 **Status (28.11.2026):** umgesetzt im Draft-PR [#450](https://github.com/oscipal/earthX/pull/450); Fragen F1 und F2 beantwortet (Otto, 28.11.2026: beide = 1, §8a), wie umgesetzt.
 **Aufgabe:** Vorarbeit V8 aus `adr/0031` §12, nur das Profil `meteo-grid`; Auftrag von Otto vom 28.11.2026. **Stufe A** (`adr/0031` §12, „A je Profil“), deshalb kein Plan-Zwischenschritt, sondern dieser Bericht.
-**Grundlagen:** `adr/0031` §7.1, §7.2, §8, §10.2; `docs/plans/m5/v2-profile.md` (Form, Klassen der Felder); `docs/plans/m5/v3-allgemeine-pruefungen.md` (`check_step`, Fixture-Beschreibungen); V6 (`docs/plans/m5/v6-warteschlange.md`, offener Draft-PR [#446](https://github.com/oscipal/earthX/pull/446), noch nicht auf `main`).
+**Grundlagen:** `adr/0031` §7.1, §7.2, §8, §10.2; `docs/plans/m5/v2-profile.md` (Form, Klassen der Felder); `docs/plans/m5/v3-allgemeine-pruefungen.md` (`check_step`, Fixture-Beschreibungen); V6 (`docs/plans/m5/v6-warteschlange.md`, gemergt mit [#446](https://github.com/oscipal/earthX/pull/446)).
 
 Belegstufen wie in `adr/0031`: **P** am Quelltext gelesen, **M** in dieser Sitzung gemessen (lokal, ohne Netz), **A** eigene Ableitung.
 
@@ -49,7 +49,7 @@ V3 F2 hatte die NetCDF-Einträge ausgenommen, weil der Generator nur COG schrieb
 
 ## 5. Warteschlange [M]
 
-Gerechnet mit `python -m earthx.discovery.queue` aus dem Draft-PR #446 (Kopf `31d8b10`), weil es V6 auf `main` noch nicht gibt. Dazu liegen das neue Profil und die beiden Einträge in einem Wegwerf-Checkout von #446; dessen Dateien habe ich nicht geändert. Ohne und mit dem Profil gibt die Warteschlange Zeichen für Zeichen dasselbe aus.
+Gerechnet mit `python -m earthx.discovery.queue` (V6, [#446](https://github.com/oscipal/earthX/pull/446)). Zuerst im Wegwerf-Checkout von #446 mit dem neuen Profil, nach dem Merge von #446 noch einmal auf dem Branch mit `main` (`db2f894`): dieselben Zahlen. Ohne und mit dem Profil gibt die Warteschlange Zeichen für Zeichen dasselbe aus.
 
 | | Zahl |
 |---|---|
