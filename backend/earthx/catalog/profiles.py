@@ -74,6 +74,7 @@ DATASET_FIELDS = (
     "band_classes",
     "band_looks",
     "band_scaling",
+    "sar_quantity",
     "auxiliary_assets",
     "default_render.assets",
     "mask.asset",
