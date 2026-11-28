@@ -74,13 +74,11 @@ def test_every_compose_build_of_the_backend_names_its_stage() -> None:
     services = yaml.safe_load((REPO / "docker-compose.yml").read_text())["services"]
     builds = {name: s["build"] for name, s in services.items() if "build" in s}
     backend = {name: b for name, b in builds.items() if b["context"] == "./backend"}
-    # with `measure-tiles` (M5-30b), `bev-probe` (M5-09), `harvest` (M5-19), `meteoswiss-probe` (M5-11) and
-    # `harvest-report`, `harvest-grants` and `harvest-propose` (M5-20), `harvest-linkcheck`, `harvest-spellings` and
-    # `harvest-cycle` (M5-67), `harvest-registers` and `m5-21-capture` (M5-21), one-offs under a profile like
-    # `materialize`
-    assert len(backend) == 21
     # `api` and `catalog-load` build the stage with the embedding model (M5-23), every other one the app without it.
+    # The set comes from the compose file, so a new one-off (a probe, a step of the harvest) needs no count here; that
+    # the two with the model are among it keeps the check from passing on an empty set after a rename.
     with_model = {"api", "catalog-load"}
+    assert with_model < set(backend)
     assert {name: b.get("target") for name, b in backend.items()} == {
         name: "search" if name in with_model else "app" for name in backend
     }

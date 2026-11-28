@@ -157,9 +157,9 @@ class TestTheReleasedSeed:
 
     def test_data_gv_at_is_held_until_ottos_first_run(self) -> None:
         # F7 = 1: the endpoint is not confirmed from a session.
-        # M5-21 F8 = 1: the new sources wait for Otto's capture of their answers.
+        # M5-21 F8 = 1: GeoSphere and the ATOM feed of the BEV wait for the check of their fields at the capture.
         sources = read_sources()
-        held = {"data-gv-at", "stac-index", "geosphere", "bev-atom"}
+        held = {"data-gv-at", "geosphere", "bev-atom"}
         assert not any(sources[key].enabled for key in held)
         assert all(source.enabled for key, source in sources.items() if key not in held)
 
