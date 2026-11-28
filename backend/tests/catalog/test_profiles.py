@@ -196,13 +196,13 @@ def test_a_changed_entry_is_found():
 
 
 def test_a_stale_deviation_of_an_entry_is_found():
-    entry = _deviating(BEV_ALS_DGM, ("default_render.rescale", "x."), ("maturity", "Stable as the profile."))
+    entry = _deviating(BEV_ALS_DGM, ("default_render.rescale", "x."), ("updates.cadence", "x."), ("maturity", "Stable as the profile."))
     assert check_entry(entry, PROFILES) == [Finding("bev-als-dgm", "maturity", STALE)]
 
 
 @pytest.mark.parametrize("field", ["title", "viewer.group_by", "coverage.max_geotile_level", "viewer.zoom"])
 def test_a_deviation_on_a_field_of_the_dataset_or_none_at_all_is_found(field: str):
-    entry = _deviating(BEV_ALS_DGM, ("default_render.rescale", "x."), (field, "Something."))
+    entry = _deviating(BEV_ALS_DGM, ("default_render.rescale", "x."), ("updates.cadence", "x."), (field, "Something."))
     assert check_entry(entry, PROFILES) == [Finding("bev-als-dgm", field, NOT_IN_PROFILE)]
 
 

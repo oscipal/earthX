@@ -175,7 +175,7 @@ viewer:
 health:
   status: ok
 # M5-58 PR 2 (adr/0038 §3.1, plan §11.2): new days daily; the day items are provisional, the month items and the
-# archive final. Each file is judged on its own; `materialize` runs by hand until the `harvester` (M5-24, F6).
+# archive final. Each file is judged on its own; the schedule of the `harvester` runs `materialize` daily (M5-24).
 updates:
   cadence: daily
   states: [provisional, final]

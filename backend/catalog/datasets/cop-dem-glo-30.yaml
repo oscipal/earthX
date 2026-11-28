@@ -206,6 +206,8 @@ viewer:
 health:
   status: ok
 # M5-58 (adr/0038 §3.1, plan A2): the source does not change what this entry holds; one version per run as before.
+# M5-24 (plan §3.7, F3): the schedule runs `materialize` every 28 days all the same, so that a run confirms the version
+# of the overview pyramid inside its term of 30 days (adr/0032 §5.3).
 updates:
   cadence: none
   states: [final]
