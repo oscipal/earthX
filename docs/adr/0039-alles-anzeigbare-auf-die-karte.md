@@ -1,6 +1,7 @@
 # ADR 0039 — Alles Anzeigbare auf die Karte
 
-- **Status:** **Entwurf.** Die Vorgabe ist fest (Otto, 28.11.2026). Offen sind die Fragen F1–F13 (§12). Die Zahlen je Weg fehlen noch; sie kommen aus Ottos Zählung (Anhang A) als Nachtrag.
+- **Status:** **Entwurf.** Die Vorgabe ist fest (Otto, 28.11.2026). Offen sind die Fragen F1–F10, F12 und F13 sowie die neue F11 (§12). Die Zahlen je Weg fehlen noch; sie kommen aus Ottos Zählung (Anhang A) als Nachtrag.
+- **Nachtrag 2026-11-28 (Otto, im PR):** Die Freigabe der Anzeige läuft wie seit M5-67 (`backend/catalog/approval_rules.yaml`, `adr/0033` §8.5) automatisch nach festen Regeln. Die Stichprobe prüft eine Maschine: Kachel abrufen, nicht leer, nicht einfarbig, richtige Lage. Otto sieht sich nichts einzeln an. Eingearbeitet in §0, §3, §8.1, §8.3–§8.6, §10, §11, §12 (F10, F11) und §13.
 - **Datum:** 2026-11-28.
 - **Aufgabe:** Auftrag von Otto vom 28.11.2026, Stufe C. Die Nummer 0039 war beim Start frei: Auf `main` endet die Reihe mit 0038, und von den offenen PRs ändert nur #437/#438 ein ADR (0026).
 - **Autonomiestufe:** C. Kein Produktivcode.
@@ -54,7 +55,7 @@ Belegstufen wie in `adr/0025`, `adr/0031` und `adr/0033`:
 2. **Empfehlung: ein dritter Weg „Anzeige“ (§3, F1).**
    - Der Eintrag bleibt gelistet und liegt weiter in Postgres, ohne YAML und ohne Onboarding-PR.
    - Er bekommt einen **Anzeige-Block**: Art, geprüfte Adresse, Layer, Legende, Attribution, Stil, Fassung.
-   - Den Block füllt ein Prüfschritt im Harvest-Lauf. Sichtbar wird er erst mit einer Freigabe je Lauf und einer Stichprobe auf der Karte (wie `adr/0033` §8).
+   - Den Block füllt ein Prüfschritt im Harvest-Lauf. Sichtbar wird er nach festen Regeln wie seit M5-67, ohne dass Otto etwas ansieht (Vorgabe Otto, 28.11.2026). Jeder Block besteht vorher eine maschinelle Prüfung: Kachel abrufen, nicht leer, nicht einfarbig, richtige Lage (§8.4).
    - Processing bleibt dem vollen Weg vorbehalten.
 3. **Kartendienste (§4, F2):** WMS, WMTS, OGC API Tiles und Maps werden als Bild durchgereicht.
    - Kacheln laufen über eine eigene Route und einen neuen Reader über `gateway`, unverändert, nur in EPSG:3857.
@@ -78,7 +79,8 @@ Belegstufen wie in `adr/0025`, `adr/0031` und `adr/0033`:
    - Profile je Weg statt je Datensatz.
    - Die Warteschlange wird abgeleitet: sichtbare gelistete Einträge mit passender Klasse und erkannter Form.
    - 16 Abbruchregeln.
-   - Neue Hosts nicht mehr einzeln durch Otto, sondern mit Vorgabewerten und der Lauf-Freigabe (F10).
+   - Freigabe nach Regeln in `display_rules.yaml`, mit Schutz je Host und Profil wie bei der Linkprüfung; Befunde nach Muster gruppiert in `docs/harvest/befunde.md`.
+   - Neue Hosts nicht mehr einzeln durch Otto, sondern mit Vorgabewerten und nach denselben Regeln (F10).
 8. **Kosten (§9) [A]:**
    - Kartendienste: kein Speicher; je angezeigter Kachel eine Anfrage an die Quelle und rund 20–80 KB eigener Egress.
    - Vektor und Raster: Speicher im einstelligen Euro-Bereich je Monat bei 10⁴ Datensätzen. Der Engpass ist die Last an den Quellen beim ersten Import, nicht Geld.
@@ -155,7 +157,7 @@ Ottos Vorgabe verschiebt die Grenze: **Sichtbarkeit auf der Karte hängt an der 
 | Weg | Inhalt | Ablage | Freigabe | Karte | Klick | Zuschnitt, Export | Processing |
 |---|---|---|---|---|---|---|---|
 | gelistet | Metadaten, Link | Postgres | Lauf (`adr/0033` §8) | Ausdehnung | — | — | — |
-| **Anzeige (neu)** | wie gelistet plus Anzeige-Block | Postgres; abgeleitete Dateien im Objektspeicher mit Frist | Lauf plus Anzeige-Stichprobe (F11) | Kartenbild, Vektor oder Raster | Attribute (Vektor) | Vektor: K1/K2 (F12) | — |
+| **Anzeige (neu)** | wie gelistet plus Anzeige-Block | Postgres; abgeleitete Dateien im Objektspeicher mit Frist | Lauf; Anzeige nach festen Regeln mit maschineller Prüfung jedes Blocks (§8.4) | Kartenbild, Vektor oder Raster | Attribute (Vektor) | Vektor: K1/K2 (F12) | — |
 | voll | YAML, Profil, Capabilities | Git, Image, pgstac | Onboarding-PR (`adr/0031`) | ja | Werte | ja | ja |
 
 **Warum nicht einfach den vollen Weg öffnen [A]:**
@@ -394,8 +396,9 @@ flowchart LR
   V -->|Profil passt| J[Job Import bzw. Wandlung]
   V -->|Abbruchregel| N[Notiz im Bericht, wartet]
   J --> B[Anzeige-Block, Zustand display_review]
-  B --> R[Lauf-Bericht mit Stichprobe auf der Karte]
-  R -->|Freigabedatei| S[sichtbar auf der Karte]
+  B --> M[maschinelle Prüfung je Block: Kachel, nicht leer, nicht einfarbig, Lage]
+  M -->|bestanden, Regeln erfüllt| S[Freigabedatei decided_by: rules, sichtbar]
+  M -->|nicht bestanden oder Schutz| F[unsichtbar, Befundliste nach Muster]
 ```
 
 ### 8.2 Profile je Weg
@@ -424,12 +427,40 @@ Abgeleitet, keine zweite Liste (wie `adr/0031` §4.2):
   4. älteste Freigabe zuerst.
 - **Menge je Lauf [A]:** Kartendienste brauchen nur eine Capabilities-Anfrage, bis 2 000 je Lauf. Vektor-Importe bis 200 und Raster-Wandlungen bis 50 je Lauf; nach der Messung der ersten Läufe anpassen. Abstand je Host gilt.
 
-### 8.4 Freigabe und Sichtbarkeit (F11)
+### 8.4 Freigabe nach festen Regeln (Vorgabe Otto, 28.11.2026)
 
-- Ein neuer Block steht im Zustand `display_review` und ist unsichtbar.
-- **Lauf-Bericht:** Zahlen je Profil und Abbruchregel, dazu eine **Stichprobe von 30 Einträgen**, die Otto auf der lokalen Karte ansieht. Ein Link je Eintrag öffnet die Ebene. Die Häkchen stehen in der Freigabedatei wie bei `adr/0033` §8.4.
-- **Freigabedatei** `backend/catalog/approvals/display/<Tag>-<n>.yaml` mit Fingerabdruck des Stapels. Erst der Merge macht die Blöcke sichtbar. Sie kommt in denselben täglichen PR wie die anderen Freigaben.
-- **Nach der Freigabe:** Ein Wechsel der Fassung erneuert die Dateien ohne neue Freigabe. Ein Wechsel von Lizenz, Herausgeber oder Host des Dienstes verbirgt den Block bis zur nächsten Freigabe (wie `adr/0033` §11).
+Die Anzeige wird freigegeben wie gelistete Einträge seit M5-67 (`adr/0033` §8.5, `backend/catalog/approval_rules.yaml`). **Otto sieht sich nichts einzeln an.** Grundsatz wie dort: Im Zweifel wartet ein Block; nie wird ein Bild sichtbar, das die Prüfung nicht bestanden hat. Lizenzen stuft weiter nur Otto ein; die Prüfung hier ist technisch, nicht rechtlich (Prinzip 12 betrifft die Lizenz und bleibt bei `adr/0033`).
+
+**Jeder Block wird maschinell geprüft**, nicht nur die Stichprobe (wie die Linkprüfung jedes Eintrags). Die Prüfung läuft über dieselben Wege, die später der Browser nutzt (Reader, `access`, `gateway`), also auch mit Takt und `robots.txt`.
+
+| Prüfung | Kartendienst | Vektor | Raster |
+|---|---|---|---|
+| **Kachel abrufen** | 3 Kacheln im Zoom, bei dem die Ausdehnung des Eintrags 2–4 Kacheln breit ist: Mitte und zwei Ecken der Ausdehnung | Import fertig, mindestens 1 Objekt; 3 MVT-Kacheln wie links | 3 Kacheln wie links aus Kopie bzw. Original |
+| **gültig** | `200`, Bildtyp laut Kopf und Signatur, lässt sich dekodieren, Größe wie angefragt | MVT dekodierbar, Geometrien gültig; `style.json` erfüllt das Schema der MapLibre-Stile | `200`, Datentyp wie Probe |
+| **nicht leer** | mindestens 0,5 % deckende Pixel (Alpha > 0) in mindestens einer der 3 Kacheln | mindestens 1 Objekt in mindestens einer der 3 Kacheln | mindestens 0,5 % gültige Pixel (nicht Nodata) |
+| **nicht einfarbig** | mindestens 2 Farben unter den deckenden Pixeln, Streuung über einer Schwelle (fängt einfarbige Fehlerbilder und „No data“-Kacheln mit Text ab, siehe unten) | Stil hat mindestens 1 sichtbare Ebene (Deckkraft > 0, Farbe ≠ Hintergrund) | Werte nicht konstant (Streuung > 0), außer bei Klassen-Rastern mit einer Klasse laut Metadaten |
+| **richtige Lage** | Kachel am Gegenpunkt der Ausdehnung (oder einer Stelle mindestens 10° außerhalb) ist leer oder deckt unter 0,5 %; sonst Verdacht auf Hintergrundkarte oder falschen Layer | Ausdehnung der Daten liegt zu mindestens 90 % in der Ausdehnung des Eintrags (um 10 % vergrößert); kein Haufen um 0°/0° | Ausdehnung der Datei schneidet die des Eintrags; CRS mit Transformation nach EPSG:4326 |
+| **Legende** (wenn angegeben) | Bild, gültig, höchstens 1 MB; sonst ohne Legende, kein Fehler | aus `style.json` | aus Darstellung |
+
+- **Fehlerbilder mit Text:** Viele WMS antworten bei Fehlern mit einem Bild und Text (z. B. „Layer not found“). Solche Bilder sind meist einfarbig mit wenig Text und an jeder Stelle gleich. Darum gilt zusätzlich: Sind die drei Kacheln und die Kachel außerhalb **bytegleich**, gilt die Prüfung als nicht bestanden [A].
+- **Ausdehnung ohne Fußabdruck:** Hat der Eintrag keine eigene Ausdehnung (`extent_basis` `publisher`, `catalog` oder `none`), prüft die Lage gegen die Ausdehnung der Quelle (Capabilities, Kopf der Datei) und gegen die Region des Eintrags (`regions`). Wie streng das sein soll, ist F11.
+- **Stichprobe:** 30 Blöcke je Lauf (15 zufällig, 15 gezielt: neue Hosts, neue Profile, knapp bestandene Werte) werden **tiefer** maschinell geprüft: 3 × 3 Kacheln in zwei weiteren Zoomstufen, Vergleich der Lage auch bei hohem Zoom. Das Ergebnis steht je Eintrag als `check` in der Freigabedatei, wie bei M5-67 §6. Es ist ein Messwert, keine Aufgabe für Otto.
+
+**Freigabe des Stapels** nach `backend/catalog/display_rules.yaml` (neu, Form wie `approval_rules.yaml`, Werte als Vorschlag [A]):
+
+1. Nur Blöcke mit bestandener Prüfung kommen in den Stapel; die anderen bleiben `display_review` und stehen nach Muster (Host, Profil, Grund) gruppiert in `docs/harvest/befunde.md`.
+2. **Schutz je Host und Profil** wie bei der Linkprüfung (`adr/0033` §8.5, Schwelle `linkcheck.yaml`): fallen bei einem Host oder Profil in einem Lauf mindestens 25 % von mindestens 20 Blöcken durch, wird für ihn nichts freigegeben und nichts verborgen; der Fall steht oben in der Befundliste.
+3. **Größe:** höchstens 5 000 neue Blöcke je Lauf und Quelle; ein Sprung darüber wartet auf Otto.
+4. **Stichprobe:** fällt in der tieferen Prüfung mehr als 1 von 30 durch, wird der Stapel nicht freigegeben (`pending`); der Grund steht in der Befundliste.
+5. **Wirkung:** erfüllt → Freigabedatei `backend/catalog/approvals/display/<Tag>-<n>.yaml` mit `decision: approved`, `decided_by: rules`; sie kommt in den Lauf-PR, den `scripts/harvest-cycle.ps1` öffnet und nach grünen Pflicht-Checks merged. `catalog-load` macht danach die Blöcke sichtbar. Nicht erfüllt → `pending`, nichts wird sichtbar.
+6. **Nie automatisch:** `rejected`, `revoked_on`, Sperren in `blocked.yaml`. Das bleiben Ottos Werkzeuge; ein Lauf lässt sich mit `revoked_on` ganz zurücknehmen.
+
+**Nach der Freigabe:**
+
+- Ein Wechsel der Fassung erneuert die Dateien ohne neue Freigabe, aber nur mit bestandener Prüfung der neuen Fassung; sonst bleibt die alte bis zu ihrer Frist.
+- **Rotierende Nachprüfung** etwa einmal im Monat (mit der Linkprüfung, M5-24). Nicht bestanden → Zustand `display_hidden`: das Bild ist verborgen, der Eintrag bleibt gelistet und sichtbar; bestanden → wieder sichtbar. Der Schutz je Host gilt auch hier.
+- Ein Wechsel von Lizenz, Herausgeber oder Host des Dienstes verbirgt den Block bis zur nächsten Freigabe (wie `adr/0033` §11).
+- Im Lauf-Bericht steht nur, was seit dem letzten Lauf sichtbar wurde und was verborgen ist, als Zahlen je Quelle, Profil und Grund (wie M5-67 §8).
 
 ### 8.5 Abbruchregeln
 
@@ -453,13 +484,14 @@ Die Automatik schreibt in diesen Fällen eine Notiz in den Bericht; der Eintrag 
 | 14 | Dienst ist eine allgemeine Hintergrundkarte bzw. die Ausdehnung der Kacheln widerspricht der Ausdehnung des Eintrags grob (mehr als das Zehnfache) |
 | 15 | neuer Host nach F10 = 2 (wenn Otto Hosts einzeln bestätigen will) |
 | 16 | Eine Neuerung wäre nötig: neues Profil, neuer Treiber, neue Abhängigkeit, neues Feld |
+| 17 | Maschinelle Prüfung nicht bestanden (§8.4); neuer Versuch im nächsten Lauf, nach dreimal nur noch mit neuer Fassung |
 
 ### 8.6 Hosts (F10)
 
 `adr/0031` §9 Fall 7 und M5-36 verlangen für jeden Host eines vollen Eintrags eine Zeile in `hosts.yaml`, bestätigt von Otto. Beim Anzeige-Weg wären das Tausende Hosts von Gemeinden, Landesämtern und Bundesämtern [A].
 
 - **Vorschlag:** Hosts des Anzeige-Wegs brauchen keine Zeile. Sie bekommen Vorgabewerte: 2 Verbindungen für Kacheln, 1 s Abstand bei Import und Probe, Unterbrecher wie heute.
-- Zugelassen werden sie mit der Freigabe des Laufs, in der Otto die neuen Hosts als Liste mit Zahl der Einträge sieht.
+- Zugelassen werden sie mit der Freigabe nach Regeln (§8.4). Die Laufdateien unter `docs/harvest/laeufe/` führen die neuen Hosts mit Zahl der Einträge; Otto muss sie nicht ansehen. Ein Host lässt sich jederzeit mit `blocked.yaml` (Bereich `host`) sperren.
 - Eine Zeile in `hosts.yaml` gibt es nur für Abweichungen (Fair-Use-Regeln einer Quelle).
 - Die Allowlist von `gateway` für Anzeige-Routen kommt aus den sichtbaren Blöcken in Postgres, nicht aus der Registry. Sie wird je Prozess kurz gecacht und je Anfrage am Block geprüft.
 
@@ -492,7 +524,7 @@ Reihenfolge nach Nutzen. **Nutzen = Zahl sichtbarer Einträge, die ein Weg zusä
 |---|---|---|---|---|
 | **A0** | Zählung auf Ottos Bestand (Anhang A); Nachtrag mit den Zahlen in §10 | Otto, dann A | — | Skript liegt vor |
 | **A1** | Stufe `display` für gelistete Einträge nach Klasse (F7–F9); Anzeige-Block und Zustand `display_review` in Postgres (Migration); Felder im Lesepfad der API | B | F1, F7–F9 | ~300 Zeilen |
-| **A2** | Prüfschritt `harvest-display` mit Warteschlange, Profilen, Abbruchregeln, Lauf-Bericht, Freigabedatei; Allowlist aus Blöcken (F10) | B | A1 | 2 PRs |
+| **A2** | Prüfschritt `harvest-display` mit Warteschlange, Profilen, Abbruchregeln, maschineller Prüfung je Block, `display_rules.yaml`, Freigabe nach Regeln, Nachprüfung mit `display_hidden`; Allowlist aus Blöcken (F10, F11) | B | A1 | 2–3 PRs |
 | **A3** | Kartendienste: Profile `map-wms`, `map-wmts`, Reader `mapimage`, Route, Legende, Attribution; Frontend-Ebene „Map image“ | B | A1, A2 | 2 PRs (Backend, Frontend) |
 | **A4** | Vektor-Import: Spike GDAL im Image (F4) und Messung der Grenzen §5.4; Job, Ablage, Frist, MVT-Route, Frontend-Ebene, Klick | C (Spike), dann B | A1, A2, F4 | Spike + 3 PRs |
 | **A5** | Stil: Teilmenge SLD/QML nach MapLibre; automatischer Stil; Legende aus Stil | B | A4 | 1–2 PRs |
@@ -511,6 +543,7 @@ Reihenfolge nach Nutzen. **Nutzen = Zahl sichtbarer Einträge, die ein Weg zusä
 | `terms.yaml`, Kopf: gelistete Einträge immer `catalog` | Anzeige-Weg braucht `display` | mit A1 ändern, nach F7–F9 |
 | `adr/0031` §8: Format nicht gelesen → gelistet | Anzeige ohne vollen Weg | Nachtrag: dritter Weg „Anzeige“; §8 gilt weiter für den vollen Weg |
 | `adr/0031` §9 Fall 7, M5-36: Zeile je Host von Otto | Tausende Hosts | F10 |
+| `adr/0031` §4.1 (Q1): Otto merged jeden vollen Eintrag | Anzeige ohne Blick von Otto | kein Widerspruch: gilt für den vollen Weg; der Anzeige-Weg folgt `adr/0033` §8.5 (Vorgabe Otto, 28.11.2026) |
 | `adr/0032` §5.3: Auslegung von Prinzip 1 nur für Pyramiden | Vektor- und Rasterdateien mit Frist und Verlängerung | Auslegung auf `display/` erweitern (F3) |
 | Prinzip 13, Nachtrag 15.11.: Nische (Raster) für volle Einträge | Anzeige jetzt für alle Datentypen | Nachtrag: gilt für Processing; Anzeige folgt der Lizenz (Vorgabe 28.11.) |
 | B11: ND nur Katalogeintrag | F9 = 1 ließe unveränderte Kartenbilder zu | nur mit Ottos Entscheidung; Nachtrag in B11 |
@@ -565,14 +598,16 @@ Reihenfolge nach Nutzen. **Nutzen = Zahl sichtbarer Einträge, die ein Weg zusä
 3. Auch formatgewandelte Daten (CC 4.0 §2(a)(4)), aber ohne eigenen Stil
 
 **F10 — Hosts des Anzeige-Wegs (§8.6)?**
-1. Keine Zeile in `hosts.yaml`; Vorgabewerte; Zulassung mit der Lauf-Freigabe, in der neue Hosts aufgelistet sind; Zeile nur für Abweichungen **(Empfehlung)**
+1. Keine Zeile in `hosts.yaml`; Vorgabewerte; Zulassung mit der Freigabe nach Regeln, neue Hosts stehen nur in den Laufdateien; Sperre über `blocked.yaml`; Zeile nur für Abweichungen **(Empfehlung)**
 2. Jeder neue Host einzeln durch dich wie heute (`hosts_confirmed`, Zeile in `hosts.yaml`)
-3. Wie 1, aber nur für Hosts von Behörden; andere einzeln
+3. Wie 1, aber höchstens 200 neue Hosts je Lauf; der Rest wartet auf den nächsten Lauf
 
-**F11 — Freigabe der Anzeige (§8.4)?**
-1. Eigene Freigabedatei je Lauf mit Stichprobe von 30 Einträgen auf der Karte; im selben täglichen PR **(Empfehlung)**
-2. Ohne eigene Freigabe: sichtbar, sobald der Prüfschritt grün ist (die Lauf-Freigabe des Eintrags genügt)
-3. Freigabe je Eintrag
+**Freigabe der Anzeige (§8.4): entschieden (Otto, 28.11.2026)** — nach festen Regeln wie seit M5-67, maschinelle Prüfung jedes Blocks und der Stichprobe, nichts zum Ansehen. Die frühere F11 entfällt.
+
+**F11 — Lage prüfen, wenn der Eintrag keine eigene Ausdehnung hat (§8.4)?**
+1. Gegen die Ausdehnung der Quelle (Capabilities, Kopf der Datei) und die Region des Eintrags; passt beides nicht zusammen oder fehlt beides, wartet der Block **(Empfehlung)**
+2. Ohne Lageprüfung freigeben, wenn die übrigen Prüfungen bestehen
+3. Solche Einträge nie anzeigen
 
 **F12 — Zuschnitt, Export und Processing für Vektoren (§5.6, §5.7)?**
 1. Zuschnitt und Export (GeoPackage, GeoJSON, FlatGeobuf) nur für K1/K2; Processing erst mit eigenem ADR, zonale Statistik zuerst **(Empfehlung)**
@@ -590,6 +625,7 @@ Reihenfolge nach Nutzen. **Nutzen = Zahl sichtbarer Einträge, die ein Weg zusä
 - **Personenbezug in Attributen:** Offene Vektordaten können Namen oder Adressen enthalten [A]. Die Plattform zeigt nur, was die Quelle unter offener Lizenz veröffentlicht. Ein Herausgeber, der Entfernung wünscht, nutzt die Sperrliste (`adr/0033` §9).
 - **Qualität der Metadaten:** Formatangaben in CKAN sind oft leer oder falsch. Die Zählung schätzt aus Format, Medientyp und Adresse; erst die Probe weiß es genau. Viele Ressourcen sind ZIP mit unbekanntem Inhalt (eigene Spalte `archive`).
 - **Zwei GDAL im Image** (F4): Konflikte bei Versionen und Konfiguration. Deshalb ein Spike vor dem Bau.
+- **Maschinelle Prüfung statt Blick (Vorgabe Otto):** Die Prüfung erkennt leere, einfarbige, fehlerhafte und falsch liegende Bilder, aber nicht einen falschen Inhalt an der richtigen Stelle (z. B. ein anderes Thema desselben Dienstes) [A]. Otto trägt dafür die Verantwortung wie bei `adr/0033` §8.5. Gegenmittel: Schutz je Host und Profil, Nachprüfung, Rücknahme mit `revoked_on` und `blocked.yaml`.
 - **SLD-Übersetzung:** Komplexe Stile (Muster, Signaturen) gehen verloren. Gezählt im Block, ohne Hinweistext.
 - **Recht:** §7 ist kein Rechtsrat. F7–F9 entscheidet Otto. B11 nennt für ND ausdrücklich die Rechtsberatung.
 - **Stufe C:** Alle Zeiten, Größen und Kosten in §5.4, §8.3 und §9 sind Schätzungen [A]. Die Primärdokumente zum Stand der Technik sind nicht gelesen [S].
