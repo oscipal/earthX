@@ -1,6 +1,6 @@
 // The panel "Settings" at the bottom of the rail (UI-04 part 4, Otto, 4.11.2026), in a real browser:
 //   1. The symbol is the last one of the rail, at its bottom edge, 20 px, with three rings; its tooltip "Settings" shows in the simple step.
-//   2. It opens a panel beside the rail like the other panels: the same width, from the top to the foot, a head with the title and no x (a panel
+//   2. It opens a panel beside the rail like the other panels: the same width, from the top to the status line, a head with the title and no x (a panel
 //      of the rail is opened and closed with its symbol, not with Esc); under 900 px it covers the map from the rail to the right edge, as they do. Sections Basemap,
 //      Overlays, Projection, Appearance and Tooltips; "Relief" is an overlay and no basemap.
 //   3. Every choice is a segment button (the chosen one filled), all of one size (the width of one of four columns, the height of a control), an
@@ -107,7 +107,9 @@ async function layout(browser, theme, viewport) {
   await openPanel(page);
   const dock = await box(page.locator('.dock'));
   const p = await box(panel(page));
-  expect(`${name}: the panel stands at the rail, from the top to the foot`, Math.abs(p.x - rail.right) < 1 && p.y < 1 && Math.abs(p.bottom - win.height) < 1, JSON.stringify({ p, rail }));
+  // The panels end above the status line, which no panel covers (UI-12, Otto 17.11.2026).
+  const statusTop = (await box(page.locator('.overlay.status'))).y;
+  expect(`${name}: the panel stands at the rail, from the top to the status line`, Math.abs(p.x - rail.right) < 1 && p.y < 1 && Math.abs(p.bottom - statusTop) < 1, JSON.stringify({ p, rail }));
   expect(`${name}: it is as wide as the other panels`, Math.abs(p.width - layers.width) < 1 && Math.abs(dock.width - layers.width) < 1, JSON.stringify({ p: p.width, layers: layers.width }));
   if (win.width < 900) expect(`${name}: under 900 px it covers the map to the right edge, as the others do`, Math.abs(p.right - win.width) < 1, JSON.stringify(p));
   else expect(`${name}: from 900 px it is 340 px wide`, Math.abs(p.width - 340) < 1, String(p.width));
