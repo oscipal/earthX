@@ -38,7 +38,7 @@ from tests.catalog.entries import (
     SENTINEL_2_L2A,
     SWISSALTI3D,
 )
-from tests.catalog.synthetic_chain import fsdi_feature
+from tests.catalog.synthetic_chain import DESCRIPTIONS, fsdi_feature
 from tests.catalog.synthetic_zarr import SYNTHETIC_ZARR
 from tests.earthx.discovery import mini_archive
 from tests.earthx.readers import mini_zarr
@@ -91,7 +91,7 @@ async def sentinel_1_fixture() -> dict[str, Any]:
 
 async def swissalti3d_fixture() -> dict[str, Any]:
     """An item of the FSDI by id, under the fixed asset keys of the entry (M5-08): no band names at the source."""
-    feature = fsdi_feature(SWISSALTI3D)
+    feature = fsdi_feature(SWISSALTI3D, DESCRIPTIONS[SWISSALTI3D.dataset_id])
     policy = Policy(allowed_hosts=frozenset({httpx.URL(SWISSALTI3D.source.endpoint).host}))
     gateway, _ = answering(httpx.Response(200, json=feature), policy=policy)
     async with gateway:

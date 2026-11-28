@@ -10,8 +10,9 @@ Fassung v2 (M4 Q14, adr/0014 §11) replaces the chain of v1, which stays as its 
 5. a readable result COG with transformed metadata, ``recipe.json`` and ``citation.bib``,
 6. for band math: the tile (T1) equals the job on the native level.
 
-Which operator proves the point for which entry is a decision of this test, not a property of the
-dataset (adr/0014 §11): :data:`OPERATOR_FOR`. An entry without one fails
+Which operator proves the point for which entry is a decision of the project, not a property of the
+dataset (adr/0014 §11): for an entry with a profile the ``check_step`` of its profile (adr/0031 §6.3, V3), with
+parameters derived from the entry; for the others :data:`OPERATOR_FOR`. An entry with neither fails
 :func:`test_every_registry_entry_has_an_operator`. What is synthetic is spelled out in
 `synthetic_chain.py`; here the stores additionally carry ``scale``/``offset`` or CF attributes like
 the real sources, otherwise the scaling rule of §5.4 would go unchecked.
@@ -49,8 +50,8 @@ from earthx.adapters import ADAPTER_SPECS, SearchParams, materialize_items, sear
 from earthx.api.citation import citation_bib
 from earthx.api.intake import AcceptedOrder, accept_order, job_recipe_json
 from earthx.api.tiler import build_app
+from earthx.catalog.profiles import read_profiles
 from earthx.catalog.registry import (
-    AdapterKind,
     ChangeDetection,
     DataFormat,
     DatasetConfig,
@@ -72,29 +73,23 @@ from tests.catalog.synthetic_zarr import SYNTHETIC_ZARR, TEST_ENTRIES
 from tests.catalog.test_onboarding_checklist import CHECKED_ELSEWHERE, CHECKLIST
 from tests.earthx.discovery import mini_archive
 from tests.earthx.processing import sources
-from tests.earthx.readers import mini_dem, mini_netcdf, mini_zarr, mini_zarr_cf
+from tests.earthx.readers import mini_netcdf, mini_zarr, mini_zarr_cf
 
-#: Q14: band math for the Sentinel-2 entry and the Zarr test entry, reprojection for the DEM; the mask over its own
-#: classes for ESA WorldCover (M5-07 plan §4.4, no band math there); reprojection of the TPS raster for Sentinel-1 GRD
-#: (DS-04 plan §4.7, Checkliste Punkt 9); reprojection out of LV95 for swissALTI3D (M5-08 plan §4.6 point 9) and out
-#: of LAEA for BEV ALS-DGM (M5-09 plan §4.7).
+#: The entries without a profile, which no onboarding by profile adds (Q14): band math for the Sentinel-2 entry and the
+#: Zarr test entry; a stretch of the TPS raster for Sentinel-1 GRD (DS-04 plan §4.7, Checkliste Punkt 9); reprojection
+#: out of LV95 for MeteoSwiss (M5-11 PR 2). An entry with a profile takes the check step of its profile.
 OPERATOR_FOR = {
-    "sentinel-2-c1-l2a": "band_math",
+    "sentinel-2-c1-l2a": ("band_math", 1),
     # Never reprojected (DS-04d F6): stretched in its own grid.
-    "sentinel-1-grd": "normalize",
-    "synthetic-zarr": "band_math",
-    "cop-dem-glo-30": "reproject",
-    "esa-worldcover-2020": "mask",
-    "esa-worldcover-2021": "mask",
-    "swissalti3d": "reproject",
-    "bev-als-dgm": "reproject",
-    # Out of LV95, as for swissALTI3D (M5-11 PR 2): one day of a quantity read through its chunk references.
-    "meteoswiss-daily-1km": "reproject",
-    "meteoswiss-daily-precip-1km": "reproject",
+    "sentinel-1-grd": ("normalize", 1),
+    "synthetic-zarr": ("band_math", 1),
+    # One day of a quantity read through its chunk references.
+    "meteoswiss-daily-1km": ("reproject", 2),
+    "meteoswiss-daily-precip-1km": ("reproject", 2),
 }
+PROFILES = read_profiles()
 
 ENTRIES = list(TEST_ENTRIES)
-BAND_MATH_ENTRIES = [config for config in ENTRIES if OPERATOR_FOR.get(config.dataset_id) == "band_math"]
 
 SIDE = 300  # pixels of a synthetic Sentinel-2 band
 ZOOM = 14  # a level that reads the native resolution of both stores
@@ -102,13 +97,37 @@ ZARR_ASSET = "SR_10m:b04,b08"
 REPROJECT = {"crs": "EPSG:32632", "resolution": 100.0, "resampling": "bilinear"}
 #: Stretch digital numbers onto 0..1, the panel's form of version 1.
 NORMALIZE = {"in_min": 0.0, "in_max": 1000.0, "out_min": 0.0, "out_max": 1.0, "clip": True}
-#: Hide water and built-up land in the map of classes.
-MASK = {"source": "map", "classes": [50, 80]}
 BAND = {"data_type": "uint16", "nodata": 0, "raster:scale": sources.SCALE, "raster:offset": sources.OFFSET}
 
 
-def missing_assignments(dataset_ids: Iterable[str]) -> list[str]:
-    return sorted(set(dataset_ids) - set(OPERATOR_FOR))
+def operator_of(config: DatasetConfig) -> tuple[str, int] | None:
+    """The operator and its version that prove point 9 for ``config``: its profile's check step, else its row."""
+    if config.profile is not None and config.profile in PROFILES:
+        step = PROFILES[config.profile].check_step
+        return step.op, step.op_version
+    return OPERATOR_FOR.get(config.dataset_id)
+
+
+def missing_assignments(entries: Iterable[DatasetConfig]) -> list[str]:
+    return sorted(config.dataset_id for config in entries if operator_of(config) is None)
+
+
+def check_params(config: DatasetConfig, op: str) -> dict[str, Any]:
+    """The parameters of the check step ``op``, from the entry (plan V3 §4.1): two classes of its own legend for the
+    mask, its standard stretch for a normalisation, a fixed target grid for a reprojection."""
+    if op == "reproject":
+        return REPROJECT
+    if op == "mask":
+        assert config.mask is not None, f"{config.dataset_id}: a mask needs the classes of the entry"
+        return {"source": config.mask.asset, "classes": [entry.value for entry in config.mask.classes[:2]]}
+    if op == "normalize":
+        assert config.default_render is not None and config.default_render.rescale, config.dataset_id
+        low, high = config.default_render.rescale[0]
+        return {"in_min": low, "in_max": high, "out_min": 0.0, "out_max": 1.0, "clip": True}
+    raise AssertionError(f"no parameters derived for the check step {op!r}")
+
+
+BAND_MATH_ENTRIES = [config for config in ENTRIES if (operator_of(config) or ("",))[0] == "band_math"]
 
 
 @dataclass(frozen=True)
@@ -169,12 +188,8 @@ def _central_tile(bounds: tuple[float, ...], crs: str) -> tuple[int, int, int]:
 
 def build(config: DatasetConfig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Scenario:
     """A scenario for one entry, or :class:`UnsupportedFormat` — never a quiet pass."""
-    if config.format is DataFormat.COG and config.source.adapter is AdapterKind.ESA_WORLDCOVER_BUCKET:
-        return _worldcover(config, tmp_path, monkeypatch)
-    if config.format is DataFormat.COG and config.source.adapter in (AdapterKind.FSDI_STAC_V1, AdapterKind.BEV_ATOM):
-        return _projected(config, tmp_path, monkeypatch)
-    if config.format is DataFormat.COG and config.source.item_holding is ItemHolding.MATERIALIZED:
-        return _dem(config, tmp_path, monkeypatch)
+    if config.dataset_id in synthetic_chain.DESCRIPTIONS:
+        return _described(config, tmp_path, monkeypatch)
     if config.georeferencing is Georeferencing.GCP_TPS:
         return _gcp(config, tmp_path, monkeypatch)
     if config.format is DataFormat.COG:
@@ -249,54 +264,14 @@ def _zarr_pair(config: DatasetConfig, tmp_path: Path, monkeypatch: pytest.Monkey
     )
 
 
-def _dem(config: DatasetConfig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Scenario:
-    sources.serve({}, monkeypatch)  # the resolver; the COG itself is served below
-    mini_dem.serve_dem(mini_dem.build_mini_dem(tmp_path / "mini_dem.tif"), monkeypatch)
-    synthetic_chain.resolve_from_memory(monkeypatch)
-    synthetic = replace(
-        config, source=replace(
-            config.source, endpoint=f"https://{synthetic_chain.HOST}", asset_hosts=(synthetic_chain.HOST,), asset_href_rewrites=()
-        )
-    )
-    item = synthetic_chain.dem_item(mini_dem.TILE_NAME, mini_dem.BOUNDS, config=synthetic, gsd=30.0)
-    gateway, _ = synthetic_chain.gateway_answering_materialize(synthetic, item)
-    return Scenario(
-        config=synthetic,
-        registry=registry_of(synthetic),
-        item=item,
-        assets=["data"],
-        aoi=synthetic_chain.aoi_wgs84(mini_dem.BOUNDS),
-        step={"op": "reproject", "op_version": 2, "params": REPROJECT},
-        scaling="none",
-        gateway=gateway,
-        result_bands=["data"],
-        tile=None,
-    )
-
-
-def _worldcover(config: DatasetConfig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Scenario:
+def _described(config: DatasetConfig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Scenario:
+    """An entry with a fixture description (V3): the chain's raster and item, the check step of its profile."""
     sources.serve({}, monkeypatch)  # the resolver; the COG itself is served by the chain
     chain = synthetic_chain.build(config, tmp_path, monkeypatch)
-    return Scenario(
-        config=chain.config,
-        registry=chain.registry,
-        item=chain.item,
-        assets=["map"],
-        aoi=chain.aoi,
-        # Version 2 keeps the layer (NM4-43c): the map is the data and its own mask at once.
-        step={"op": "mask", "op_version": 2, "params": MASK},
-        scaling="none",
-        gateway=chain.gateway,
-        result_bands=["map"],
-        tile=None,
-        output_bands=["map"],
-    )
-
-
-def _projected(config: DatasetConfig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Scenario:
-    """A tile in LV95 or LAEA from its materialization, reprojected to UTM (M5-08 plan §4.6 point 9, M5-09 §4.7)."""
-    sources.serve({}, monkeypatch)  # the resolver; the COG itself is served by the chain
-    chain = synthetic_chain.build(config, tmp_path, monkeypatch)
+    assignment = operator_of(config)
+    if assignment is None:
+        raise UnsupportedFormat(f"{config.dataset_id} has no profile with a check step")
+    op, op_version = assignment
     asset = chain.render_asset
     return Scenario(
         config=chain.config,
@@ -304,11 +279,13 @@ def _projected(config: DatasetConfig, tmp_path: Path, monkeypatch: pytest.Monkey
         item=chain.item,
         assets=[asset],
         aoi=chain.aoi,
-        step={"op": "reproject", "op_version": 2, "params": REPROJECT},
+        step={"op": op, "op_version": op_version, "params": check_params(config, op)},
         scaling="none",
         gateway=chain.gateway,
         result_bands=[asset],
         tile=None,
+        # Version 2 keeps the layer of a mask (NM4-43c): the map is the data and its own mask at once.
+        output_bands=[asset] if op == "mask" else None,
     )
 
 
@@ -451,20 +428,39 @@ def test_this_module_is_the_one_the_checklist_points_at() -> None:
 
 
 def test_every_registry_entry_has_an_operator() -> None:
-    assert missing_assignments(config.dataset_id for config in ENTRIES) == []
+    assert missing_assignments(ENTRIES) == []
 
 
-def test_a_fourth_entry_without_an_operator_is_found() -> None:
+def test_an_entry_without_profile_or_row_is_found(valid_config: DatasetConfig) -> None:
     """The guard names the entry; ``test_every_registry_entry_has_an_operator`` turns that into a failure."""
-    assert missing_assignments([*OPERATOR_FOR, "fourth-dataset"]) == ["fourth-dataset"]
+    stray = replace(valid_config, dataset_id="fourth-dataset", profile=None)
+    assert missing_assignments([*ENTRIES, stray]) == ["fourth-dataset"]
+
+
+def test_an_entry_with_a_profile_takes_the_check_step_of_its_profile(valid_config: DatasetConfig) -> None:
+    """A new entry by profile needs no row here (adr/0031 §9 case 11)."""
+    for name, profile in PROFILES.items():
+        assert operator_of(replace(valid_config, profile=name)) == (profile.check_step.op, profile.check_step.op_version)
 
 
 def test_every_assigned_operator_exists_and_applies_to_its_entry() -> None:
     for config in ENTRIES:
-        op = OPERATOR_FOR[config.dataset_id]
-        operator = OPERATORS.operator(op, 2 if op in ("reproject", "mask") else 1)
-        params = operator.params.model_validate({"reproject": REPROJECT, "mask": MASK, "normalize": NORMALIZE}.get(op, {"expression": "a + b"}))
+        op, op_version = operator_of(config)
+        operator = OPERATORS.operator(op, op_version)
+        if config.dataset_id in synthetic_chain.DESCRIPTIONS:
+            values = check_params(config, op)
+        else:
+            values = {"reproject": REPROJECT, "normalize": NORMALIZE}.get(op, {"expression": "a + b"})
+        params = operator.params.model_validate(values)
         assert applicable(operator, config, params) == [], config.dataset_id
+
+
+@pytest.mark.parametrize("name", sorted(PROFILES))
+def test_the_check_step_of_every_profile_is_an_operator_with_derived_parameters(name: str) -> None:
+    step = PROFILES[name].check_step
+    OPERATORS.operator(step.op, step.op_version)
+    model = next(config for config in REGISTRY if config.dataset_id in PROFILES[name].derived_from)
+    assert check_params(model, step.op)
 
 
 def _zarr_case_missing(entries: Iterable[DatasetConfig]) -> str | None:
@@ -527,7 +523,7 @@ def test_the_order_becomes_a_validated_hashed_recipe_that_carries_the_scaling_so
     assert recipe.recipe_id
     assert re.fullmatch(r"c1:[0-9a-f]{64}", recipe_hash(recipe))
     assert recipe_hash(recipe.model_copy(update={"recipe_id": "another"})) == recipe_hash(recipe)
-    assert [step.op for step in recipe.steps] == [OPERATOR_FOR[scenario.config.dataset_id]]
+    assert [step.op for step in recipe.steps] == [scenario.step["op"]]
     assert {entry.scaling for entry in recipe.inputs[0].resolved} == {scenario.scaling}
     assert walked.ref.href in {entry.asset.href for entry in recipe.inputs[0].resolved}
     if scenario.config.source.item_holding is not ItemHolding.MATERIALIZED:
