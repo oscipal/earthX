@@ -1,44 +1,34 @@
 """Every registry entry's items: an asset with band names also carries the core field ``bands`` (M4-23).
 
-One synthetic item per dataset, taken through the adapter path that item would take
-(the Earth Search pass-through, for a COG and for a Zarr item, the DEM and the WorldCover item builders, the FSDI with
-its fixed asset keys). A new
-registry entry fails ``test_every_registry_entry_is_covered`` until it is added here.
+One synthetic item per dataset, taken through the adapter path that item would take: the Earth Search pass-through
+for a COG and for a Zarr item, the MeteoSwiss archive, and for every entry with a fixture description the item its
+adapter's synthetic source writes (V3). A new entry with a description is covered without a line here; any other new
+entry fails ``test_every_registry_entry_is_covered`` until it is added.
 """
 
 from __future__ import annotations
 
 import tempfile
 from collections.abc import Mapping
-from dataclasses import replace
-from datetime import date
 from pathlib import Path
 from typing import Any
 
 import httpx
 import pytest
 
-from earthx.adapters.bev_atom import tile_item as bev_item
-from earthx.adapters.cop_dem_bucket import _item as dem_item
-from earthx.adapters.esa_worldcover_bucket import _item as worldcover_item
 from earthx.adapters.federated_search import with_core_bands
 from earthx.adapters.stac_api import get_item as earth_search_item
 from earthx.catalog.registry import DatasetConfig
 from earthx.discovery.meteoswiss_grid import PRODUCTS
 from earthx.gateway import Policy
 from tests.catalog.entries import (
-    BEV_ALS_DGM,
-    COP_DEM_GLO_30,
-    ESA_WORLDCOVER_2020,
-    ESA_WORLDCOVER_2021,
     METEOSWISS_DAILY_1KM,
     METEOSWISS_DAILY_PRECIP_1KM,
     REGISTRY,
     SENTINEL_1_GRD,
     SENTINEL_2_L2A,
-    SWISSALTI3D,
 )
-from tests.catalog.synthetic_chain import DESCRIPTIONS, fsdi_feature
+from tests.catalog.synthetic_chain import DESCRIBED_SOURCES, DESCRIPTIONS
 from tests.catalog.synthetic_zarr import SYNTHETIC_ZARR
 from tests.earthx.discovery import mini_archive
 from tests.earthx.readers import mini_zarr
@@ -89,35 +79,10 @@ async def sentinel_1_fixture() -> dict[str, Any]:
         return await earth_search_item(SENTINEL_1_GRD, item["id"], gateway=gateway)
 
 
-async def swissalti3d_fixture() -> dict[str, Any]:
-    """An item of the FSDI by id, under the fixed asset keys of the entry (M5-08): no band names at the source."""
-    feature = fsdi_feature(SWISSALTI3D, DESCRIPTIONS[SWISSALTI3D.dataset_id])
-    policy = Policy(allowed_hosts=frozenset({httpx.URL(SWISSALTI3D.source.endpoint).host}))
-    gateway, _ = answering(httpx.Response(200, json=feature), policy=policy)
-    async with gateway:
-        return await earth_search_item(SWISSALTI3D, feature["id"], gateway=gateway)
-
-
-def dem_fixture() -> dict[str, Any]:
-    config = replace(COP_DEM_GLO_30, source=replace(COP_DEM_GLO_30.source, endpoint="https://dem.example"))
-    return dem_item("Copernicus_DSM_10_N47_00_E009_00_DEM", (9.0, 47.0, 10.0, 48.0), config=config)
-
-
-def bev_fixture() -> dict[str, Any]:
-    """A tile of the ATOM service of the BEV as the materialization writes it (M5-09): one asset, no band names."""
-    href = "https://data.bev.gv.at/download/ALS/DTM/20250915/ALS_DTM_CRS3035RES50000mN2650000E4800000.tif"
-    return bev_item(
-        BEV_ALS_DGM,
-        tile="CRS3035RES50000mN2650000E4800000",
-        day=date(2025, 9, 15),
-        href=href,
-        doi="10.48677/00000000-0000-4000-8000-000000000000",
-    )
-
-
-def worldcover_fixture(entry) -> dict[str, Any]:
-    config = replace(entry, source=replace(entry.source, endpoint="https://worldcover.example"))
-    return worldcover_item("ESA_WorldCover_10m_N45E009", "map/N45E009_Map.tif", (9.0, 45.0, 12.0, 48.0), config=config)
+def described_fixture(entry: DatasetConfig) -> dict[str, Any]:
+    """The item the synthetic source of the entry's adapter writes over its fixture description."""
+    _, item, _, _ = DESCRIBED_SOURCES[entry.source.adapter](entry, DESCRIPTIONS[entry.dataset_id], min(entry.gsd))
+    return item
 
 
 async def meteoswiss_fixture(entry: DatasetConfig) -> dict[str, Any]:
@@ -134,27 +99,13 @@ async def items_by_dataset() -> dict[str, dict[str, Any]]:
         SENTINEL_2_L2A.dataset_id: await earth_search_fixture(),
         SENTINEL_1_GRD.dataset_id: await sentinel_1_fixture(),
         SYNTHETIC_ZARR.dataset_id: await zarr_fixture(),
-        COP_DEM_GLO_30.dataset_id: dem_fixture(),
-        SWISSALTI3D.dataset_id: await swissalti3d_fixture(),
-        BEV_ALS_DGM.dataset_id: bev_fixture(),
-        **{entry.dataset_id: worldcover_fixture(entry) for entry in (ESA_WORLDCOVER_2020, ESA_WORLDCOVER_2021)},
+        **{entry.dataset_id: described_fixture(entry) for entry in REGISTRY if entry.dataset_id in DESCRIPTIONS},
         **{entry.dataset_id: await meteoswiss_fixture(entry) for entry in (METEOSWISS_DAILY_1KM, METEOSWISS_DAILY_PRECIP_1KM)},
     }
 
 
-def test_every_registry_entry_is_covered() -> None:
-    covered = {
-        SENTINEL_2_L2A.dataset_id,
-        SENTINEL_1_GRD.dataset_id,
-        COP_DEM_GLO_30.dataset_id,
-        ESA_WORLDCOVER_2020.dataset_id,
-        ESA_WORLDCOVER_2021.dataset_id,
-        SWISSALTI3D.dataset_id,
-        BEV_ALS_DGM.dataset_id,
-        METEOSWISS_DAILY_1KM.dataset_id,
-        METEOSWISS_DAILY_PRECIP_1KM.dataset_id,
-    }
-    assert {entry.dataset_id for entry in REGISTRY} == covered
+async def test_every_registry_entry_is_covered() -> None:
+    assert {entry.dataset_id for entry in REGISTRY} <= set(await items_by_dataset())
 
 
 async def test_every_asset_with_bands_carries_the_core_field() -> None:

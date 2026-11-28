@@ -551,6 +551,10 @@ def test_the_result_is_a_readable_cog_with_transformed_metadata(scenario: Scenar
             # Radar geometry (DS-04d): no CRS, the GCPs of the source.
             assert crs is None and dataset.gcps[0]
     assert [band.name for band in result.meta.bands] == scenario.result_bands
+    # The statistics of the result (adr/0031 §6.3 step 4, V3 F5): every band counts valid pixels and has a range.
+    for band in result.properties["bands"]:
+        statistics = band["statistics"]
+        assert statistics["count"] > 0 and statistics["minimum"] <= statistics["maximum"], band["name"]
     assert result.properties["processing:lineage"].startswith(scenario.step["op"].replace("_", " "))
     if scenario.step["op"] == "reproject":
         assert crs == REPROJECT["crs"] and result.meta.resampled is True

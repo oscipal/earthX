@@ -225,3 +225,26 @@ Am Ende von PR 2 wiederhole ich die Messung aus §2.1 mit denselben zwei Probe-E
 ## 9a. Antworten Otto (28.11.2026)
 
 F1–F6 = 1, wie umgesetzt. Dazu: Nachtrag zu `adr/0031` §7.2 (`elevation`: `reproject` statt `normalize`) eingetragen; der Nebenbefund aus §10 wird eine eigene kleine Aufgabe (§6).
+
+---
+
+## 10. Umsetzung (28.11.2026)
+
+Umgesetzt nach den Empfehlungen F1–F6 in zwei Draft-PRs: [#444](https://github.com/oscipal/earthX/pull/444) (Teil 1) und [#447](https://github.com/oscipal/earthX/pull/447) (Teil 2, auf dem Branch von #444).
+
+**Teil 1**
+- `check_step` im Profil (`catalog/profiles.py`, beide Profile, README); der Leser verlangt `op` und `op_version`, ob der Operator existiert, prüft der Test.
+- `backend/tests/fixtures/synthetic/` mit README und den Beschreibungen der fünf Einträge; Werte und `seed` wie in den alten Modulen, die Größe teils auf ein Vielfaches der Kachelgröße gerundet (48 bzw. 64 Pixel).
+- `tests/catalog/synthetic_raster.py`: Leser, Prüfung gegen den Eintrag, Schreiben des COG, Naht zum Reader.
+- `synthetic_chain.py`: Einträge mit Beschreibung laufen über `_build_described`; je Adapter (`cop-dem-bucket`, `esa-worldcover-bucket`, `fsdi-stac-v1`, `bev-atom`) bleibt nur die synthetische Quelle (`DESCRIBED_SOURCES`). Die AOI des Zuschnitts ist allgemein (`download_aoi`, höchstens 1000 Pixel der Auflösung je Seite, statt der 2000 aus §4.1, weil das Raster der Beschreibung grob ist und mehr nur Zeit kostet).
+- `test_onboarding_processing.py`: ein Szenario `_described`; `OPERATOR_FOR` hält nur noch die fünf Einträge ohne Profil.
+- `mini_dem`, `mini_worldcover`, `mini_lv95`, `mini_laea` gelöscht.
+
+**Teil 2**
+- `tests/catalog/test_entry_checks.py`: Collection je Eintrag über `pystac`; Kachel der Standard-Visualisierung mit sichtbaren Pixeln; Kachel außerhalb des Items `404` mit der leeren Antwort statt `500`; `/statistics` mit gültigen Pixeln und, bei Beschreibung, Werten im beschriebenen Bereich; abgeschaltete Operatoren abgelehnt; `band_math` ohne Capability bzw. mit fremdem Band von `accept_order` abgelehnt; `bilinear` ohne `interpolation` abgelehnt; `datetime` ohne Zeitachse ignoriert.
+- Statistik des Job-Ergebnisses: Link 5 in `test_onboarding_processing.py` verlangt je Band `count > 0` und `minimum <= maximum`.
+- Feste ID-Listen ersetzt (§4.3): `test_asset_bands.py`, `test_source_asset_keys_and_states.py`, `test_profiles.py` (Prüfsummen-Test entfernt), `test_terrain.py`, `test_overview_build.py`, `test_startup.py`.
+
+**Nachweis Fall 11 [M] (§8):** dieselben zwei Probe-Einträge wie in §2.1, je mit eigener Fixture-Beschreibung (Kopie mit neuer ID), derselbe Testumfang (`backend/tests/catalog`, `backend/tests/earthx`, Testdateien direkt unter `backend/tests/`): 15 352 grün, 5 rot, 14,5 min. Rot sind nur `test_every_registry_entry_is_covered_by_the_live_smoke` (Punkt 10, V4) und vier Tests in `test_process_fixtures.py`, weil die erzeugte Prozess-Fixture der Probe fehlt (eigene Datei, `scripts/write-process-fixtures.py`). Keine gemeinsame Testdatei ist mehr rot; vor V3 waren es 19 Tests in neun Dateien. Die Kette prüfte die Probe dabei gegen ihr eigenes Raster. Die Probe-Dateien sind gelöscht.
+
+**Nebenbefund [M]:** Eine Kachel nur mit `asset=…`, ohne `rescale` und `colormap_name`, ist bei den float32-Höhenmodellen und MeteoSchweiz ganz durchsichtig (PNG-Wandlung ohne Streckung). Die bisherige Kette prüfte nur `200` und PNG und bemerkte das nicht. Die neue Prüfung fragt deshalb mit den Parametern der Standard-Visualisierung, wie der Viewer. Was die Kachel ohne Parameter zeigen soll, klärt eine eigene kleine Aufgabe (Otto, 28.11.2026; §6); V3 ändert am Tiler nichts.
