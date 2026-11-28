@@ -115,7 +115,45 @@ class TestRoot:
         check = check_root(API_ROOT, "api")
         assert check.result == "passed" and check.stac_version == "1.0.0" and check.root_type == "Catalog"
         assert check.conformance == tuple(sorted(API_ROOT["conformsTo"]))
-        assert check.search_methods == ("GET", "POST") and check.children is None
+        assert check.search_methods == ("GET", "POST") and check.children == 0
+
+    def test_an_api_with_only_core_and_children(self) -> None:
+        # Otto's capture (28.11.2026): an API of the index conforms only to core and holds its data as 78 children.
+        body = {**STATIC_ROOT, "conformsTo": [f"{V1}/core"], "links": [{"rel": "child", "href": "x"}] * 78}
+        check = check_root(body, "api")
+        assert (check.result, check.children, check.search_methods) == ("passed", 78, ())
+        assert capabilities(check.conformance) == {name: name == "core" for name in CAPABILITIES}
+
+    def test_the_classes_of_a_captured_api(self) -> None:
+        # The forms of root-007 of the capture: versions rc.1, rc.2 and 1.0.0 side by side, extensions with paths.
+        found = capabilities(
+            [
+                f"{CQL2}/basic-cql2",
+                f"{CQL2}/cql2-json",
+                f"{CQL2}/cql2-text",
+                "http://www.opengis.net/spec/ogcapi-features-3/1.0/conf/features-filter",
+                f"{RC}/collection-search",
+                f"{RC}/collection-search#free-text",
+                "https://api.stacspec.org/v1.0.0-rc.2/item-search#filter",
+                f"{V1}/collections/extensions/transaction",
+                f"{V1}/core",
+                f"{V1}/item-search",
+                "https://api.stacspec.org/v1.1.0/item-search#sort",
+            ]
+        )
+        assert found == {
+            "core": True,
+            "collections": False,
+            "item_search": True,
+            "filter": True,
+            "cql2_json": True,
+            "cql2_text": True,
+            "query": False,
+            "sort": True,
+            "fields": False,
+            "collection_search": True,
+            "free_text": True,
+        }
 
     def test_a_static_catalogue(self) -> None:
         check = check_root(STATIC_ROOT, "static")

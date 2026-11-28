@@ -51,7 +51,7 @@ Die Konformitätsklassen stehen nicht im Index, sondern in der Landing Page jede
 - je Lauf höchstens **25** Wurzeln (`--limit`), zuerst nie geprüfte, dann die älteste Prüfung; erneut nach **30** Tagen; nur `access: public`;
 - eine Anfrage `GET <url>` je Katalog über `gateway`: genau dieser Host; `robots.txt` streng, ohne Ausnahme; Grenzen aus `hosts.yaml`, sonst eine Verbindung und 1 s Abstand (wie die Linkprüfung); keine Weiterleitung auf einen anderen Host (`gateway` prüft jede); höchstens 1 MB;
 - die Zeiger je Host über `open_source_gateway` (M5-37), also mit allen Läufen gemeinsam;
-- **API:** `conformsTo`, `stac_version`, die Links `rel=search` (Methoden), `rel=data` (Collections); **statisch:** `stac_version`, `type` (`Catalog`/`Collection`), Zahl der Links `rel=child`;
+- **API:** `conformsTo`, `stac_version`, die Links `rel=search` (Methoden), `rel=data` (Collections); **statisch:** `stac_version`, `type` (`Catalog`/`Collection`); **beide:** Zahl der Links `rel=child`;
 - **Ergebnis je Katalog:** `passed`, `robots`, `unreachable`, `http_<code>`, `not_json`, `not_stac`, `kind_differs` (Index sagt API, die Wurzel hat kein `conformsTo`, oder umgekehrt).
 
 ### 3.3 Fähigkeiten aus den Klassen
@@ -108,7 +108,7 @@ check:
     free_text: false
   search_methods: [GET, POST]
   root_type: null          # statisch: Catalog oder Collection
-  children: null           # statisch: Zahl der Links rel=child
+  children: 0              # Zahl der Links rel=child (auch bei APIs: manche haben nur core und Kinder)
 decision: pending          # Otto: pending | accepted | rejected (mit reason)
 ```
 

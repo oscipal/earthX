@@ -181,7 +181,8 @@ def check_root(body: object, kind: str) -> RootCheck:
         conformance=conformance,
         search_methods=tuple(sorted(methods)),
         root_type=root_type,
-        children=None if is_api else children,
+        # Also for an API: one that conforms only to `core` may be a tree of children without a search (M5-21 capture).
+        children=children,
     )
 
 
