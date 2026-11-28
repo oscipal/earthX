@@ -203,6 +203,28 @@ services:
       catalog-load:
         condition: service_completed_successfully
 
+  # One pass of the schedule of the `harvester` (M5-24 plan §3.5): the health check of every full entry once a day and
+  # `materialize` per entry at its cadence, whatever is due. It asks the real sources, so it sits in the profile
+  # `harvest`; scripts/harvest-cycle.ps1 runs it at the start of a run, with its JSON in the run's folder:
+  #   docker compose run --build --rm [-v <folder>:/run] harvest-tick [--json /run/takt.json]
+  harvest-tick:
+    profiles: ["harvest"]
+    build:
+      context: ./backend
+      target: app
+    entrypoint: ["python", "-m", "earthx.discovery.schedule"]
+    environment:
+      EARTHX_USER_AGENT: ${EARTHX_USER_AGENT:-}
+      EARTHX_PROFILE: ${EARTHX_PROFILE:-}
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGUSER: ${POSTGRES_USER}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: ${POSTGRES_DB}
+    depends_on:
+      catalog-load:
+        condition: service_completed_successfully
+
   # One-off, run by hand until scripts/harvest-cycle.ps1 runs it (M5-67 plan §4, §20): checks the link of every listed
   # entry that is due through the gateway, keeps the results and hides published entries whose link failed. An entry
   # becomes visible only with a pass of its own link, so run it before an approval publishes anything. It asks the
@@ -625,6 +647,17 @@ services:
       target: app
     # M3-16: see the `api` service above — same reason for `--no-access-log`.
     command: ["uvicorn", "earthx.discovery.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
+    environment:
+      # M5-24 F1: the switch of the schedule; `off` here, `on` on the server (M6). Locally the double click
+      # "EarthX Harvest" runs one pass of it (`harvest-tick`).
+      EARTHX_HARVESTER_SCHEDULE: ${EARTHX_HARVESTER_SCHEDULE:-off}
+      EARTHX_USER_AGENT: ${EARTHX_USER_AGENT:-}
+      EARTHX_PROFILE: ${EARTHX_PROFILE:-}
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGUSER: ${POSTGRES_USER}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: ${POSTGRES_DB}
     ports:
       - "8003:8000"
     depends_on:

@@ -263,6 +263,7 @@ forbidden_modules =
     earthx.catalog.pgstac
     earthx.catalog.places
     earthx.catalog.profiles
+    earthx.catalog.schedule_runs
     earthx.catalog.schema
     earthx.catalog.search
     earthx.catalog.search_cache

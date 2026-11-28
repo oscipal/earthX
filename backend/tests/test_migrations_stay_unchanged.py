@@ -50,6 +50,7 @@ PINNED = {
     "034_delivery_page": "8def48d73d2c42cd97fba6d40b8257b77c8d689d505318cbdf50a255d11a488b",
     "039_search_embedding": "0cc39c71d53ff47c69efadf1f3397bc5e0f6f5b5bab348c28f30c58b644a69aa",
     "040_health_check": "9d314e8d78a47828efad7c3715a2b9de4d257e0476418eada0bebfaf99116795",
+    "041_schedule_run": "d7876e1ae3381009ffe4383bf9ebe0ecaa4f967dc5bd77c6d064bc4bae717041",
 }
 
 

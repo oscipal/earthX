@@ -115,6 +115,10 @@ Hauptlauf in Stapeln; eine Zeile mit neuem Text verliert ihren Vektor bis dahin.
 letzten Check (bestanden oder rot mit Schritt und Grund, nie eine Adresse) und der Zeit des letzten Erfolgs. `api`
 liefert sie unter `earthx:health` aus; das Prüfdatum steht so nie in der Registry.
 
+`041_schedule_run.sql` — der Takt des `harvester` aus M5-24: je Aufgabe (`health`, `materialize:<dataset_id>`) der letzte
+Start mit Ende und Ergebnis. Was fällig ist, folgt allein aus dieser Tabelle und der Uhr; ein Start ohne Ende gilt als
+gescheitert.
+
 Die Buchführungstabelle `earthx_migrations` gehört nicht hierher, sondern dem Läufer
 (`earthx/catalog/schema.py`) und wird von ihm angelegt. Sonst müsste jedes
 Migrationsverzeichnis sie erneut mitbringen.
