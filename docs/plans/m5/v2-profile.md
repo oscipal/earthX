@@ -1,6 +1,6 @@
 # V2 — Profile `elevation` und `land-cover`: Plan-Schritt
 
-**Status (28.11.2026):** Plan mit Fragen F1–F5 (§9); umgesetzt im selben Draft-PR [#443](https://github.com/oscipal/earthX/pull/443) nach den Empfehlungen, die als Vorschlag gelten, bis Otto widerspricht (§10).
+**Status (28.11.2026):** Plan angenommen (Otto, 28.11.2026: F1–F5 = 1, §9a); umgesetzt im selben Draft-PR [#443](https://github.com/oscipal/earthX/pull/443) nach den Empfehlungen (§10).
 **Aufgabe:** Vorarbeit V2 aus `adr/0031` §12, Auftrag von Otto vom 28.11.2026. **Stufe B.** Rahmen `docs/plans/m5/m5-discovery-und-suche.md` §6.2 (Zeile „V1–V9“). Voraussetzung M5-08 ist gemergt.
 **Grundlagen:** `adr/0031` §7.1 (Form PR1, F7 = 1), §7.2 (Arten, was ein Profil nie setzt), §10.2 Zeile 7 (Profiltreue), §13 (Fehler in Menge); `adr/0039` §3, §6, §8.2 (angenommen am 28.11.2026, gemergt mit [#441](https://github.com/oscipal/earthX/pull/441) während dieser Sitzung); `KLAERUNGEN.md` B10, B13.
 
@@ -153,7 +153,7 @@ Bestehende Profile ändern sich dabei nicht; neu kommen nur Schlüssel und eine 
 
 ## 7. Ausblick: Kandidaten für `elevation` und `land-cover`
 
-Unter `backend/catalog/candidates/` liegen **45** Kandidaten: 6 FSDI, **19** GovData, 20 opendata.swiss [M, Dateien gezählt]. Der Auftrag nennt 44 mit 18 bei GovData. Die Abweichung kann ich nicht klären (vielleicht ein späterer Nachtrag desselben Laufs).
+Unter `backend/catalog/candidates/` liegen **45** Kandidaten: 6 FSDI, **19** GovData, 20 opendata.swiss [M, Dateien gezählt]. Die 44 im Auftrag waren ein Zählfehler (Otto, 28.11.2026).
 
 Geprüft habe ich Titel, Beschreibung, Format und den TIFF-Kopf aus Verify. Ich binde nichts an.
 
@@ -169,7 +169,7 @@ Geprüft habe ich Titel, Beschreibung, Format und den TIFF-Kopf aus Verify. Ich 
 
 **Folge [A]:** Kein Kandidat passt heute auf den vollen Weg mit `elevation` oder `land-cover`, weil es für opendata.swiss keinen Adapter gibt. Am nächsten kommt `0aa745b8…`, sobald ein Adapter für Einzeldateien über HTTPS existiert und Einheit und Vorzeichen geklärt sind. Für `land-cover` gibt es keinen eindeutigen Kandidaten.
 
-**Nebenbefund, nur berichtet:** Bei 28 Kandidaten nennt die Probe als STAC-Lizenz `proprietary`, während die Kandidaten-Datei die Lizenz nach Regel als `cleared` führt. Das ist vermutlich das Feld `license` der Quelle neben der Regel je Herausgeber. Bewerten muss das Otto.
+**Nebenbefund, nur berichtet:** Bei 28 Kandidaten nennt die Probe als STAC-Lizenz `proprietary`, während die Kandidaten-Datei die Lizenz nach Regel als `cleared` führt. Das ist vermutlich das Feld `license` der Quelle neben der Regel je Herausgeber. Bewerten muss das Otto. **Nachtrag (Otto, 28.11.2026):** Bei einer solchen Abweichung hält die Warteschlange den Kandidaten mit Notiz an (`adr/0031` §9 Fall 6), bis die Lizenz über den Link geklärt ist; vermerkt als Vorgabe für V6 im M5-Plan §6.2.
 
 ---
 
@@ -212,6 +212,10 @@ Schätzung [A]: etwa 250 Zeilen Code, 150 Zeilen Profile (Daten), 300 Zeilen Tes
 **F5 — Ablage der Anzeige-Profile aus `adr/0039` (§6)?**
 1. Unterordner `profiles/display/` mit `way: display`, wie `adr/0039` §8.2 es nennt; bis A2 lehnt der Leser Unterordner ab **(Empfehlung)**
 2. eigener Ordner `display_profiles/` neben `profiles/`
+
+## 9a. Antworten Otto (28.11.2026)
+
+F1–F5 = 1, wie umgesetzt. Die Zahl der Kandidaten ist 45 (§7). Die Abweichung der Lizenzangaben wird eine Abbruchregel der Warteschlange in V6 (§7, Nachtrag).
 
 ---
 
