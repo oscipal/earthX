@@ -218,23 +218,24 @@ def _holds_its_default(value: object, field: dataclasses.Field) -> bool:
     return False
 
 
-def to_plain(value: object) -> Any:
+def to_plain(value: object, *, keep_defaults: bool = False) -> Any:
     """The plain data of an entry, field by field in the order of the dataclass: what its YAML file holds. A field that
-    may be left out (it has a default) and holds its default is left out, as the file leaves it out."""
+    may be left out (it has a default) and holds its default is left out, as the file leaves it out, unless
+    ``keep_defaults`` asks for every field (the comparison with a profile, `catalog.profiles`)."""
     if dataclasses.is_dataclass(value) and not isinstance(value, type):
         return {
-            field.name: to_plain(getattr(value, field.name))
+            field.name: to_plain(getattr(value, field.name), keep_defaults=keep_defaults)
             for field in dataclasses.fields(value)
-            if not _holds_its_default(value, field)
+            if keep_defaults or not _holds_its_default(value, field)
         }
     if isinstance(value, Enum):
         return value.value
     if isinstance(value, (datetime, date)):
         return value.isoformat()
     if isinstance(value, (frozenset, set)):
-        return sorted(to_plain(item) for item in value)
+        return sorted(to_plain(item, keep_defaults=keep_defaults) for item in value)
     if isinstance(value, (tuple, list)):
-        return [to_plain(item) for item in value]
+        return [to_plain(item, keep_defaults=keep_defaults) for item in value]
     if isinstance(value, Mapping):
-        return {key: to_plain(item) for key, item in value.items()}
+        return {key: to_plain(item, keep_defaults=keep_defaults) for key, item in value.items()}
     return value
