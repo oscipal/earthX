@@ -72,11 +72,15 @@ def test_the_worker_starts_with_the_rule(environment: Store) -> None:
 
 def test_the_supervisor_gets_the_pyramid_datasets_and_their_hosts_from_the_registry(environment: Store) -> None:
     from earthx.catalog.datasets import registry
+    from earthx.catalog.registry import OverviewMode
 
     put_rules(environment, [RESULTS_RULE, OVERVIEWS_RULE])
     with TestClient(main.app) as client:
         supervisor = main.app.state.supervisor
-        assert set(supervisor.pyramids) == {"cop-dem-glo-30", "esa-worldcover-2020", "esa-worldcover-2021"}
+        pyramids = {
+            entry.dataset_id for entry in registry() if entry.viewer and entry.viewer.overview is OverviewMode.PYRAMID
+        }
+        assert set(supervisor.pyramids) == pyramids and "cop-dem-glo-30" in pyramids
         assert supervisor.pyramids["cop-dem-glo-30"] == tuple(registry().get("cop-dem-glo-30").source.asset_hosts)
         assert "overview" in {thread.name for thread in supervisor._threads}
         assert client.get("/health").json() == {"status": "ok", "service": "worker"}

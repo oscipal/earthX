@@ -1,0 +1,18 @@
+# Synthetic raster of esa-worldcover-2020 (adr/0031 §5.2, V3): one uint8 band of the classes of the legend, nodata 0,
+# on the nominal 3° cell of the tile in geographic coordinates. The real tile is 36 000 px a side.
+dataset_id: esa-worldcover-2020
+item:
+  tile: N45E009
+raster:
+  crs: EPSG:4326
+  bounds: [9.0, 45.0, 12.0, 48.0]
+  size: 64
+  blocksize: 16
+  compress: deflate
+  seed: 20261106
+assets:
+  map:
+    dtype: uint8
+    nodata: 0
+    classes: [10, 20, 30, 40, 50, 60, 70, 80, 90, 95, 100]
+    nodata_corner: 8

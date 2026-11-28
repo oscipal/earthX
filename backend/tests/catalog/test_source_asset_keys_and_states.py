@@ -7,6 +7,7 @@ from dataclasses import replace
 import pytest
 import yaml
 
+from earthx.adapters import stac_api
 from earthx.catalog.collection import to_stac_collection
 from earthx.catalog.entry_files import EntryFileError, load_entry, to_plain
 from earthx.catalog.registry import (
@@ -44,9 +45,12 @@ def test_neither_field_has_a_default(valid_config, field) -> None:
 
 
 class TestAssetKeys:
-    def test_only_swissalti3d_renames_assets(self) -> None:
-        """No entry before swissALTI3D renames an asset (M5-08 plan §4.3)."""
-        assert [entry.dataset_id for entry in REGISTRY if entry.source.asset_keys] == ["swissalti3d"]
+    def test_only_an_entry_of_a_stac_dialect_renames_assets(self) -> None:
+        """The rules are applied by `adapters.stac_api` alone (M5-08 plan §4.3); a new entry of such a source may
+        name its own."""
+        renaming = [entry for entry in REGISTRY if entry.source.asset_keys]
+        assert SWISSALTI3D in renaming
+        assert all(entry.source.adapter in stac_api.DIALECTS for entry in renaming)
 
     def test_swissalti3d_keys_both_cogs_and_both_zips(self) -> None:
         """F2: `dtm` 0.5 m and `dtm_2m` as COGs, shown 0.5 m; the XYZ files only as originals."""
@@ -123,8 +127,10 @@ class TestAssetKeys:
 
 
 class TestItemStates:
-    def test_only_swissalti3d_chooses_a_state_per_tile(self) -> None:
-        assert [entry.dataset_id for entry in REGISTRY if entry.source.item_states] == ["swissalti3d"]
+    def test_only_an_entry_of_a_stac_dialect_chooses_a_state_per_tile(self) -> None:
+        choosing = [entry for entry in REGISTRY if entry.source.item_states]
+        assert SWISSALTI3D in choosing
+        assert all(entry.source.adapter in stac_api.DIALECTS for entry in choosing)
 
     def test_swissalti3d_loads_the_latest_state_of_the_tile_its_id_names(self) -> None:
         """F1, and the id form measured at the source (M5-08 plan §2)."""

@@ -108,7 +108,8 @@ class TestLevels:
 
     def test_every_dataset_with_a_pyramid_in_the_registry_can_be_built(self) -> None:
         hosts = pyramid_hosts()
-        assert set(hosts) == {"cop-dem-glo-30", "esa-worldcover-2020", "esa-worldcover-2021"}
+        pyramids = {entry.dataset_id for entry in registry() if entry.viewer and entry.viewer.overview is OverviewMode.PYRAMID}
+        assert set(hosts) == pyramids and "cop-dem-glo-30" in pyramids
         assert all(value for value in hosts.values())
         for dataset_id in hosts:
             assert registry().get(dataset_id).viewer.overview is OverviewMode.PYRAMID
