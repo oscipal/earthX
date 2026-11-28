@@ -17,7 +17,7 @@
   - Eine Wahrheit je Angabe (B13, `adr/0025` K2).
 - **Grundlage:**
   - `adr/0005` (föderierte Suche, Regeln I–VI), `adr/0011` (Adapter-Interface, F1, F6, §11b), `adr/0025` (Harvest, §3, §6.3), `adr/0031` (automatisches Onboarding, §4.4, §5.5, §8, §9, §12), `adr/0039` (dritter Weg „Anzeige“, angenommen 28.11.2026).
-  - `docs/plans/m5/v6-warteschlange.md` (Plan und Antworten Otto vom 28.11.2026, Draft-PR [#446](https://github.com/oscipal/earthX/pull/446), noch nicht auf `main`; gelesen vom Branch des PR).
+  - `docs/plans/m5/v6-warteschlange.md` (Plan und Antworten Otto vom 28.11.2026, PR [#446](https://github.com/oscipal/earthX/pull/446); beim Entwurf vom Branch des PR gelesen, seit 28.11.2026 auf `main`).
   - `docs/plans/m5/m5-08-stac-adapter-swissalti3d.md` §2 (Messungen FSDI), `adr/0023` §3.1, §9.1.
   - Code: `backend/earthx/adapters/stac_api.py`, `spec.py`, `federated_search.py`; `backend/earthx/discovery/stac.py`, `propose.py`, `probe.py`; `backend/catalog/sources/`.
 - **Betroffen (erst mit einer Entscheidung):** `adapters` (allgemeiner Dialekt), `catalog` (Steckbrief je STAC-Quelle, Registry-Prüfung), `discovery` (Messung im Harvest-Lauf, Probe V1, Warteschlange V6), `AdapterKind`, Tests.
@@ -583,7 +583,7 @@ Die Fragen stehen mit ihrem ursprünglichen Wortlaut da.
 - `backend/earthx/access/resolve.py` (`proj:code`, `proj:epsg`)
 - `backend/catalog/sources/*.yaml`, `backend/catalog/candidates/fsdi-stac/*.probe.json`, `backend/Dockerfile`
 - `docs/harvest/laeufe/2026-11-27/README.md`
-- Branch des Draft-PR #446: `docs/plans/m5/v6-warteschlange.md`
+- `docs/plans/m5/v6-warteschlange.md`, `backend/earthx/discovery/queue.py` (PR #446, beim Entwurf vom Branch gelesen)
 
 **Außen [P\*], abgerufen am 28.11.2026 über `raw.githubusercontent.com` (Stand `main` bzw. `master`):**
 
