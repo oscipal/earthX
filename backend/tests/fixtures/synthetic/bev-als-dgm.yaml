@@ -1,0 +1,19 @@
+# Synthetic raster of bev-als-dgm (adr/0031 §5.2, V3): one float32 band of heights with nodata -9999 in ETRS89-LAEA, one
+# cell of 50 km at 1 km inside the extent of the entry. The real cell is the same 50 km at 1 m.
+dataset_id: bev-als-dgm
+item:
+  tile: CRS3035RES50000mN2650000E4800000
+  datetime: 2025-09-15T00:00:00Z
+raster:
+  crs: EPSG:3035
+  bounds: [4800000.0, 2650000.0, 4850000.0, 2700000.0]
+  size: 48
+  blocksize: 16
+  compress: lzw
+  seed: 20261116
+assets:
+  dtm:
+    dtype: float32
+    nodata: -9999.0
+    values: [400.0, 2400.0]
+    nodata_corner: 5
