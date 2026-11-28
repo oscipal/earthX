@@ -1,0 +1,19 @@
+# Synthetic raster of swissalti3d (adr/0031 §5.2, V3): one float32 band of heights with nodata -9999 in LV95, one
+# kilometre at 20 m. The real tile is the same kilometre at 0.5 m. The tile 9999-9999 lies outside the grid of the source.
+dataset_id: swissalti3d
+item:
+  id: swissalti3d_2025_9999-9999
+  datetime: 2025-01-01T00:00:00Z
+raster:
+  crs: EPSG:2056
+  bounds: [2600000.0, 1199000.0, 2601000.0, 1200000.0]
+  size: 48
+  blocksize: 16
+  compress: lzw
+  seed: 20261109
+assets:
+  dtm:
+    dtype: float32
+    nodata: -9999.0
+    values: [500.0, 900.0]
+    nodata_corner: 5

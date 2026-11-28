@@ -10,6 +10,9 @@
 profile: land-cover
 way: full
 derived_from: [esa-worldcover-2020, esa-worldcover-2021]
+# The operator of checklist point 9 for every entry (adr/0031 §6.3, §7.2, V3 F1): the mask over two classes of the
+# entry's own legend. The parameters follow from the entry.
+check_step: {op: mask, op_version: 2}
 fields:
   category: land_cover
   data_class: raster-static

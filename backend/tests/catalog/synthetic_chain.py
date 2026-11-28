@@ -13,8 +13,10 @@ What is synthetic and what is real, precisely:
   the endpoint, the tile and download routes, the gateway allowlist, the
   ``check_url`` on every address, the readers, and the rendering.
 * **Synthetic:** the answers. The search comes back from an
-  ``httpx.MockTransport``, and the asset is a store written by
-  `mini_cog.py` or `mini_zarr_composite.py` on the spot.
+  ``httpx.MockTransport``, and the asset is a file written on the spot: from
+  the entry's fixture description under ``tests/fixtures/synthetic/`` where it
+  has one (V3), else by a module of its format (`mini_cog.py`,
+  `mini_zarr_composite.py`, …).
 * **Replaced, and only this:** ``asset_hosts`` on the entry's copy, so the
   synthetic store's host is the one the allowlist admits. The endpoint stays the
   real one, so the adapter builds the URL it really builds.
@@ -27,8 +29,10 @@ from __future__ import annotations
 
 import asyncio
 import concurrent.futures
+import math
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -49,15 +53,13 @@ from earthx.catalog.registry import (
     ViewerInfo,
 )
 from earthx.gateway import Gateway, Policy, check_url, host_of
+from tests.catalog import synthetic_raster
 from tests.catalog.entries import registry_of
+from tests.catalog.synthetic_raster import Description
 from tests.earthx.readers import (
     mini_cog,
-    mini_dem,
     mini_gcp,
-    mini_laea,
-    mini_lv95,
     mini_netcdf,
-    mini_worldcover,
     mini_zarr,
     mini_zarr_composite,
 )
@@ -77,6 +79,13 @@ CRS = mini_zarr.ITEM_CRS
 #: (`access.download.plan_outputs`, F1) falls back to its conservative worst
 #: case and refuses even this chain's small AOI.
 _Asset = tuple[str, tuple[float, ...], float, Callable[[], list[str]]]
+
+#: What the synthetic source of an adapter hands the chain: the entry's copy on the synthetic host, the item the
+#: materialization writes, and a gateway answering as the source with its request log.
+_Source = tuple[DatasetConfig, dict[str, Any], Gateway, list[httpx.Request]]
+
+#: The fixture description of every entry that has one, by dataset id (adr/0031 §5.2, V3).
+DESCRIPTIONS = synthetic_raster.read_descriptions()
 
 
 class UnsupportedFormat(Exception):
@@ -130,6 +139,10 @@ def build(config: DatasetConfig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
         # testing an asset key this module invented.
         raise UnsupportedFormat(f"{config.dataset_id} has no standard visualisation to display")
     render_asset = config.default_render.assets[0]
+
+    description = DESCRIPTIONS.get(config.dataset_id)
+    if description is not None:
+        return _build_described(config, description, render_asset, tmp_path, monkeypatch)
 
     if config.source.item_holding is ItemHolding.MATERIALIZED:
         # M3-11b F9: link 1 is *creation*, not search — a materialized entry has
@@ -335,22 +348,65 @@ def _covering_tile_wgs84(bounds: tuple[float, float, float, float], viewer: View
 
 
 # --------------------------------------------------------------------------------
-# Materialized entries (M3-11b): no search, an item built once from a tile name.
+# Entries with a fixture description (V3): the raster from the description, the answers from the adapter's source.
 # --------------------------------------------------------------------------------
+
+#: The widest side of the clipped download in pixels of the item's resolution: well under the limits of
+#: `access.download` for every data type, and still several pixels of the synthetic raster.
+DOWNLOAD_SIDE_PX = 1000
+
+
+def download_aoi(bounds: tuple[float, float, float, float], gsd: float) -> dict[str, Any]:
+    """A box in the middle of ``bounds`` (WGS84): the middle half, at most :data:`DOWNLOAD_SIDE_PX` of ``gsd`` metres a
+    side, so that a clip at the resolution of the item stays under the download limit (plan V3 §4.1)."""
+    west, south, east, north = bounds
+    centre_x, centre_y = (west + east) / 2, (south + north) / 2
+    half_m = DOWNLOAD_SIDE_PX * gsd / 2
+    half_y = min((north - south) / 4, half_m / 111_320)
+    half_x = min((east - west) / 4, half_m / (111_320 * math.cos(math.radians(centre_y))))
+    left, right, bottom, top = centre_x - half_x, centre_x + half_x, centre_y - half_y, centre_y + half_y
+    return {
+        "type": "Polygon",
+        "coordinates": [[[left, bottom], [right, bottom], [right, top], [left, top], [left, bottom]]],
+    }
+
+
+def _on_host(config: DatasetConfig, endpoint: str | None = None) -> DatasetConfig:
+    """The entry's copy whose assets lie on the synthetic host, and its endpoint there where the source is one host."""
+    source = replace(config.source, asset_hosts=(HOST,), asset_href_rewrites=())
+    if endpoint is not None:
+        source = replace(source, endpoint=endpoint)
+    return replace(config, source=source)
+
+
+async def _no_sleep(seconds: float) -> None:
+    return None
+
+
+def _answering(config: DatasetConfig, handler: Callable[[httpx.Request], httpx.Response]) -> tuple[Gateway, list[httpx.Request]]:
+    """A gateway whose every request is logged and answered by ``handler``, on the synthetic host and the endpoint."""
+    seen: list[httpx.Request] = []
+
+    def logged(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return handler(request)
+
+    policy = Policy(allowed_hosts=frozenset({HOST, host_of(config.source.endpoint)}))
+    transport = httpx.MockTransport(logged)
+    return Gateway(policy, transport=transport, resolve=mini_zarr.from_memory, sleep=_no_sleep), seen
+
+
+def _ring(bounds: tuple[float, float, float, float]) -> list[list[float]]:
+    west, south, east, north = bounds
+    return [[west, south], [east, south], [east, north], [west, north], [west, south]]
 
 
 def dem_item(
     name: str, bbox: tuple[float, float, float, float], *, config: DatasetConfig, gsd: float
 ) -> dict[str, Any]:
-    """A DEM-shaped item, hand-built like :func:`stac_item` is for a federated
-    entry: no `datetime`, a `start_/end_datetime` period instead (M3-11b F1), and
-    its geometry the tile's own *nominal* cell (F3) — large enough to contain the
-    synthetic COG's real footprint (`mini_dem.BOUNDS` is exactly that cell), which
-    is all the download route's AOI-intersection check needs; the actual pixel
-    read goes through the file's own embedded CRS and transform, not this field.
-    """
+    """A DEM-shaped item, hand-built like :func:`stac_item` is for a federated entry: no `datetime`, a
+    `start_/end_datetime` period instead (M3-11b F1), and its geometry the tile's own *nominal* cell (F3)."""
     west, south, east, north = bbox
-    ring = [[west, south], [east, south], [east, north], [west, north], [west, south]]
     href = f"{config.source.endpoint}/{name}/{name}.tif"
     return {
         "id": name,
@@ -358,7 +414,7 @@ def dem_item(
         "stac_version": "1.0.0",
         "collection": config.dataset_id,
         "bbox": [west, south, east, north],
-        "geometry": {"type": "Polygon", "coordinates": [ring]},
+        "geometry": {"type": "Polygon", "coordinates": [_ring(bbox)]},
         "properties": {
             "datetime": None,
             "start_datetime": "2010-12-01T00:00:00Z",
@@ -372,14 +428,11 @@ def dem_item(
 
 
 def gateway_answering_materialize(config: DatasetConfig, item: dict[str, Any]) -> tuple[Gateway, list[httpx.Request]]:
-    """A gateway that answers `tileList.txt`, `blacklist.txt` and the bucket
-    listing with exactly the one tile `item` names — enough for
-    `adapters.materialize_items` to build that same item for real."""
-    seen: list[httpx.Request] = []
+    """A gateway that answers `tileList.txt`, `blacklist.txt` and the bucket listing with exactly the one tile `item`
+    names — enough for `adapters.materialize_items` to build that same item for real."""
     name = item["id"]
 
     def handler(request: httpx.Request) -> httpx.Response:
-        seen.append(request)
         path = request.url.path
         if path.endswith("/tileList.txt"):
             return httpx.Response(200, content=f"{name}\r\n".encode(), headers={"etag": '"synthetic"'})
@@ -393,28 +446,33 @@ def gateway_answering_materialize(config: DatasetConfig, item: dict[str, Any]) -
         ).encode()
         return httpx.Response(200, content=body)
 
-    async def sleep(seconds: float) -> None:
-        return None
-
-    policy = Policy(allowed_hosts=frozenset({HOST, host_of(config.source.endpoint)}))
-    return (
-        Gateway(policy, transport=httpx.MockTransport(handler), resolve=mini_zarr.from_memory, sleep=sleep),
-        seen,
-    )
+    return _answering(config, handler)
 
 
-def gateway_answering_worldcover(config: DatasetConfig, tile: str) -> tuple[Gateway, list[httpx.Request]]:
+def _cop_dem_source(config: DatasetConfig, description: Description, gsd: float) -> _Source:
+    # Only the host has to match what the adapter builds an href from (`endpoint/<name>/<name>.tif`): the seam of
+    # `synthetic_raster.serve` answers every cleared address with the one file.
+    synthetic = _on_host(config, endpoint=f"https://{HOST}")
+    item = dem_item(_required(description, "id"), description.bounds_wgs84, config=synthetic, gsd=gsd)
+    return (synthetic, item, *gateway_answering_materialize(synthetic, item))
+
+
+def worldcover_key(config: DatasetConfig, tile: str) -> tuple[str, str]:
+    """The item id and the object key of the map of ``tile`` in the state of ``config``."""
+    version, year = config.source.source_collection_id.split("/")
+    return f"ESA_WorldCover_10m_{year}_{version}_{tile}", f"{version}/{year}/map/ESA_WorldCover_10m_{year}_{version}_{tile}_Map.tif"
+
+
+def gateway_answering_worldcover(
+    config: DatasetConfig, tile: str, bounds: tuple[float, float, float, float]
+) -> tuple[Gateway, list[httpx.Request]]:
     """A gateway that answers the WorldCover grid and the listing of the state's map files with exactly ``tile``
     (M5-07), enough for `adapters.materialize_items` to build its item for real."""
-    seen: list[httpx.Request] = []
-    version, year = config.source.source_collection_id.split("/")
-    key = f"{version}/{year}/map/ESA_WorldCover_10m_{year}_{version}_{tile}_Map.tif"
-    west, south, east, north = mini_worldcover.BOUNDS
-    ring = [[west, south], [east, south], [east, north], [west, north], [west, south]]
-    grid = {"type": "FeatureCollection", "features": [{"properties": {"ll_tile": tile}, "geometry": {"type": "Polygon", "coordinates": [ring]}}]}
+    _, key = worldcover_key(config, tile)
+    feature = {"properties": {"ll_tile": tile}, "geometry": {"type": "Polygon", "coordinates": [_ring(bounds)]}}
+    grid = {"type": "FeatureCollection", "features": [feature]}
 
     def handler(request: httpx.Request) -> httpx.Response:
-        seen.append(request)
         if request.url.path.endswith("/esa_worldcover_grid.geojson"):
             return httpx.Response(200, json=grid, headers={"etag": '"synthetic"'})
         body = (
@@ -424,61 +482,34 @@ def gateway_answering_worldcover(config: DatasetConfig, tile: str) -> tuple[Gate
         ).encode()
         return httpx.Response(200, content=body)
 
-    async def sleep(seconds: float) -> None:
-        return None
-
-    policy = Policy(allowed_hosts=frozenset({HOST, host_of(config.source.endpoint)}))
-    return (
-        Gateway(policy, transport=httpx.MockTransport(handler), resolve=mini_zarr.from_memory, sleep=sleep),
-        seen,
-    )
+    return _answering(config, handler)
 
 
-def _build_worldcover(config: DatasetConfig, render_asset: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Chain:
+def _worldcover_source(config: DatasetConfig, description: Description, gsd: float) -> _Source:
     from earthx.adapters.esa_worldcover_bucket import _item as worldcover_item
 
-    path = mini_worldcover.build_mini_worldcover(tmp_path / "mini_worldcover.tif")
-    read_addresses = mini_worldcover.serve_worldcover(path, monkeypatch)
-    synthetic = replace(config, source=replace(config.source, endpoint=f"https://{HOST}", asset_hosts=(HOST,), asset_href_rewrites=()))
-    version, year = config.source.source_collection_id.split("/")
-    tile = mini_worldcover.TILE
-    item = worldcover_item(
-        f"ESA_WorldCover_10m_{year}_{version}_{tile}",
-        f"{version}/{year}/map/ESA_WorldCover_10m_{year}_{version}_{tile}_Map.tif",
-        mini_worldcover.BOUNDS,
-        config=synthetic,
-    )
-    gateway, searched = gateway_answering_worldcover(synthetic, tile)
-    resolve_from_memory(monkeypatch)
-    return Chain(
-        config=synthetic,
-        registry=registry_of(synthetic),
-        item=item,
-        render_asset=render_asset,
-        # A few kilometres in the middle: half a 3° cell at the 10 m of the item is past the download limit.
-        aoi=aoi_wgs84((10.46, 46.46, 10.54, 46.54)),
-        tile=_covering_tile_wgs84(mini_worldcover.BOUNDS, config.viewer),
-        gateway=gateway,
-        searched=searched,
-        read_addresses=lambda: list(read_addresses),
-    )
+    synthetic = _on_host(config, endpoint=f"https://{HOST}")
+    tile = _required(description, "tile")
+    item_id, key = worldcover_key(synthetic, tile)
+    item = worldcover_item(item_id, key, description.bounds_wgs84, config=synthetic)
+    return (synthetic, item, *gateway_answering_worldcover(synthetic, tile, description.bounds_wgs84))
 
 
-def fsdi_feature(config: DatasetConfig) -> dict[str, Any]:
-    """One item of :mod:`mini_lv95`'s tile as the FSDI writes it (M5-08 plan §2): each asset keyed by its file name,
-    one asset per rule of ``source.asset_keys``, the COG of the first rule on the synthetic host and read from there."""
-    item_id = f"swissalti3d_2025_{mini_lv95.TILE}"
-    west, south, east, north = mini_lv95.BOUNDS
-    ring = [[west, south], [east, south], [east, north], [west, north], [west, south]]
+def fsdi_feature(config: DatasetConfig, description: Description) -> dict[str, Any]:
+    """The item of the description as the FSDI writes it (M5-08 plan §2): each asset keyed by its file name, one asset
+    per rule of ``source.asset_keys``, all on the synthetic host."""
+    item_id = _required(description, "id")
+    when = description.datetime or datetime(2025, 1, 1, tzinfo=UTC)
+    west, south, east, north = description.bounds_wgs84
+    epsg = description.epsg
     assets = {}
     for index, rule in enumerate(config.source.asset_keys):
-        name = f"{item_id}_{rule.gsd}_2056.{'tif' if 'geotiff' in rule.media_type else 'xyz.zip'}"
-        href = mini_lv95.ASSET_URL if index == 0 else f"https://{HOST}/{config.source.source_collection_id}/{name}"
+        name = f"{item_id}_{rule.gsd}_{epsg}.{'tif' if 'geotiff' in rule.media_type else 'xyz.zip'}"
         assets[name] = {
-            "href": href,
+            "href": f"https://{HOST}/{config.source.source_collection_id}/{item_id}/{name}",
             "type": rule.media_type,
             "gsd": rule.gsd,
-            "proj:epsg": 2056,
+            "proj:epsg": epsg,
             "file:checksum": f"1220{index:0>64}",
         }
     return {
@@ -487,9 +518,9 @@ def fsdi_feature(config: DatasetConfig) -> dict[str, Any]:
         "id": item_id,
         "collection": config.source.source_collection_id,
         "bbox": [west, south, east, north],
-        "geometry": {"type": "Polygon", "coordinates": [ring]},
+        "geometry": {"type": "Polygon", "coordinates": [_ring((west, south, east, north))]},
         "properties": {
-            "datetime": "2025-01-01T00:00:00Z",
+            "datetime": when.isoformat().replace("+00:00", "Z"),
             "created": "2026-01-01T00:00:00Z",
             "updated": "2026-01-01T00:00:00Z",
         },
@@ -503,10 +534,8 @@ def gateway_answering_stac_materialize(
 ) -> tuple[Gateway, list[httpx.Request]]:
     """A gateway that answers the collection with an ETag and the search with one page holding ``feature``, enough for
     `adapters.materialize_items` over a STAC API (M5-08b) to build the item for real."""
-    seen: list[httpx.Request] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
-        seen.append(request)
         path = request.url.path
         if request.method == "GET" and path.endswith(f"/collections/{config.source.source_collection_id}"):
             collection = {"id": config.source.source_collection_id, "updated": "2026-01-01T00:00:00Z"}
@@ -515,123 +544,117 @@ def gateway_answering_stac_materialize(
             return httpx.Response(200, json={"type": "FeatureCollection", "features": [feature], "links": []})
         raise AssertionError(f"the synthetic STAC API has no answer for {request.method} {request.url}")
 
-    async def sleep(seconds: float) -> None:
-        return None
-
-    policy = Policy(allowed_hosts=frozenset({HOST, host_of(config.source.endpoint)}))
-    return (
-        Gateway(policy, transport=httpx.MockTransport(handler), resolve=mini_zarr.from_memory, sleep=sleep),
-        seen,
-    )
+    return _answering(config, handler)
 
 
-def _build_fsdi(config: DatasetConfig, render_asset: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Chain:
-    """swissALTI3D (M5-08): the item as the materialization over the STAC API writes it, the tile a COG in LV95.
-
-    Link 1 of the end-to-end test runs the real materialization against the same gateway and compares its item with
-    this one, so the two cannot drift apart.
-    """
-    path = mini_lv95.build_mini_lv95(tmp_path / "mini_lv95.tif")
-    read_addresses = mini_cog.serve_cog(path, monkeypatch)
-    synthetic = replace(
-        config,
-        source=replace(
-            config.source, endpoint=f"https://{HOST}/api/stac/v1", asset_hosts=(HOST,), asset_href_rewrites=()
-        ),
-    )
-    feature = fsdi_feature(synthetic)
-    gateway, searched = gateway_answering_stac_materialize(synthetic, feature)
-    resolve_from_memory(monkeypatch)
-    # What the materialization writes (M5-08b): the fixed keys, our collection, the tile and the state.
+def _fsdi_source(config: DatasetConfig, description: Description, gsd: float) -> _Source:
+    """The item as the materialization over the STAC API writes it (M5-08b): the fixed keys, our collection, and where
+    the entry chooses a state per tile, the tile and the state. Link 1 of the end-to-end test runs the real
+    materialization against the same gateway and compares its item with this one, so the two cannot drift apart."""
+    synthetic = _on_host(config, endpoint=f"https://{HOST}/api/stac/v1")
+    feature = fsdi_feature(synthetic, description)
     item = normalize_for(dialect_of(synthetic), synthetic, feature)
-    state = synthetic.source.item_states.rule.value
-    properties = {**item["properties"], TILE_PROPERTY: mini_lv95.TILE, STATE_PROPERTY: state}
-    return Chain(
-        config=synthetic,
-        registry=registry_of(synthetic),
-        item={**item, "collection": synthetic.dataset_id, "links": [], "properties": properties},
-        render_asset=render_asset,
-        aoi=aoi_wgs84(mini_lv95.BOUNDS),
-        tile=_covering_tile_wgs84(mini_lv95.BOUNDS, config.viewer),
-        gateway=gateway,
-        searched=searched,
-        read_addresses=lambda: list(read_addresses),
-    )
+    properties = item["properties"]
+    states = synthetic.source.item_states
+    if states is not None:
+        properties = {**properties, TILE_PROPERTY: states.tile_of(feature["id"]), STATE_PROPERTY: states.rule.value}
+    item = {**item, "collection": synthetic.dataset_id, "links": [], "properties": properties}
+    return (synthetic, item, *gateway_answering_stac_materialize(synthetic, feature))
 
 
 #: The paths of the ATOM service of the BEV the synthetic source answers (M5-09).
 ATOM_SERVICE_PATH = "/geonetwork/srv/atom/describe/service"
 ATOM_DATASET_PATH = "/geonetwork/srv/atom/describe/dataset"
+#: A made-up DOI in the form the feed carries (M5-09 plan §2.4).
+ATOM_DOI = "10.48677/00000000-0000-4000-8000-000000000000"
 
 
-def gateway_answering_atom_materialize(config: DatasetConfig) -> tuple[Gateway, list[httpx.Request]]:
-    """A gateway that answers the service feed with the one tile of :mod:`mini_laea` and its dataset feed with its file,
-    enough for `adapters.materialize_items` over the ATOM service (M5-09) to build the item for real."""
-    seen: list[httpx.Request] = []
+def atom_href(config: DatasetConfig, tile: str, day: date) -> str:
+    """The file of a tile as the dataset feed links it; `bev_atom.file_of` reads model, date and tile from the path."""
+    model = bev_atom._model(config)
+    return f"https://{HOST}/download/ALS/{model}/{day.strftime('%Y%m%d')}/ALS_{model}_{tile}.tif"
+
+
+def gateway_answering_atom_materialize(
+    config: DatasetConfig, tile: str, day: date
+) -> tuple[Gateway, list[httpx.Request]]:
+    """A gateway that answers the service feed with the one tile and its dataset feed with its file, enough for
+    `adapters.materialize_items` over the ATOM service (M5-09) to build the item for real."""
     namespaces = (
         'xmlns="http://www.w3.org/2005/Atom" xmlns:inspire_dls="http://inspire.ec.europa.eu/schemas/inspire_dls/1.0"'
     )
-    day = mini_laea.DAY
-    title = f"ALS DTM {mini_laea.TILE} Höhenraster 1m Stichtag {day.strftime('%d.%m.%Y')}"
+    href = atom_href(config, tile, day)
+    title = f"ALS {bev_atom._model(config)} {tile} Höhenraster 1m Stichtag {day.strftime('%d.%m.%Y')}"
     service = (
         f"<feed {namespaces}><entry><title>{title}</title><updated>2025-10-01T00:00:00Z</updated>"
         "<inspire_dls:spatial_dataset_identifier_code>"
-        f"https://doi.org/{mini_laea.DOI}</inspire_dls:spatial_dataset_identifier_code>"
+        f"https://doi.org/{ATOM_DOI}</inspire_dls:spatial_dataset_identifier_code>"
         f'<link rel="alternate" type="application/atom+xml" href="https://{HOST}{ATOM_DATASET_PATH}"/></entry></feed>'
     )
-    dataset = f'<feed {namespaces}><entry><link rel="alternate" type="image/tiff" href="{mini_laea.ASSET_URL}"/></entry></feed>'
+    dataset = f'<feed {namespaces}><entry><link rel="alternate" type="image/tiff" href="{href}"/></entry></feed>'
 
     def handler(request: httpx.Request) -> httpx.Response:
-        seen.append(request)
         if request.url.path == ATOM_SERVICE_PATH:
             return httpx.Response(200, content=service.encode())
         if request.url.path == ATOM_DATASET_PATH:
             return httpx.Response(200, content=dataset.encode())
-        if request.method == "HEAD" and request.url.path == httpx.URL(mini_laea.ASSET_URL).path:
+        if request.method == "HEAD" and request.url.path == httpx.URL(href).path:
             # The version of an input without `file:checksum` is the ETag of the file (plan §2.4).
-            return httpx.Response(200, headers={"etag": '"synthetic-laea"'})
+            return httpx.Response(200, headers={"etag": '"synthetic-atom"'})
         raise AssertionError(f"the synthetic ATOM service has no answer for {request.method} {request.url}")
 
-    async def sleep(seconds: float) -> None:
-        return None
-
-    policy = Policy(allowed_hosts=frozenset({HOST, host_of(config.source.endpoint)}))
-    return (
-        Gateway(policy, transport=httpx.MockTransport(handler), resolve=mini_zarr.from_memory, sleep=sleep),
-        seen,
-    )
+    return _answering(config, handler)
 
 
-def _build_bev(config: DatasetConfig, render_asset: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Chain:
-    """BEV ALS-DGM (M5-09): the item as the materialization over the ATOM service writes it, the tile a COG in LAEA.
+def _atom_source(config: DatasetConfig, description: Description, gsd: float) -> _Source:
+    """The item as the materialization over the ATOM service writes it (M5-09); link 1 compares the two."""
+    synthetic = _on_host(config, endpoint=f"https://{HOST}{ATOM_SERVICE_PATH}?uuid=synthetic")
+    tile = _required(description, "tile")
+    day = _required(description, "datetime").date()
+    item = bev_atom.tile_item(synthetic, tile=tile, day=day, href=atom_href(synthetic, tile, day), doi=ATOM_DOI)
+    return (synthetic, item, *gateway_answering_atom_materialize(synthetic, tile, day))
 
-    Link 1 of the end-to-end test runs the real materialization against the same gateway and compares its item with
-    this one, so the two cannot drift apart.
-    """
-    path = mini_laea.build_mini_laea(tmp_path / "mini_laea.tif")
-    read_addresses = mini_cog.serve_cog(path, monkeypatch)
-    synthetic = replace(
-        config,
-        source=replace(
-            config.source,
-            endpoint=f"https://{HOST}{ATOM_SERVICE_PATH}?uuid=synthetic",
-            asset_hosts=(HOST,),
-            asset_href_rewrites=(),
-        ),
-    )
-    gateway, searched = gateway_answering_atom_materialize(synthetic)
+
+#: The synthetic source of each adapter an entry with a description can name. A new entry of one of these adapters
+#: needs only its description; a new adapter is preparatory work, not onboarding (adr/0031 §9 case 2).
+DESCRIBED_SOURCES: dict[AdapterKind, Callable[[DatasetConfig, Description, float], _Source]] = {
+    AdapterKind.COP_DEM_BUCKET: _cop_dem_source,
+    AdapterKind.ESA_WORLDCOVER_BUCKET: _worldcover_source,
+    AdapterKind.FSDI_STAC_V1: _fsdi_source,
+    AdapterKind.BEV_ATOM: _atom_source,
+}
+
+
+def _required(description: Description, key: str) -> Any:
+    value = {"id": description.item_id, "tile": description.tile, "datetime": description.datetime}[key]
+    if value is None:
+        raise UnsupportedFormat(f"the fixture description of {description.dataset_id} names no item.{key}")
+    return value
+
+
+def _build_described(
+    config: DatasetConfig, description: Description, render_asset: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> Chain:
+    if config.format is not DataFormat.COG:
+        raise UnsupportedFormat(f"no synthetic raster from a description for format {config.format.value!r}")
+    source = DESCRIBED_SOURCES.get(config.source.adapter)
+    if source is None:
+        raise UnsupportedFormat(f"no synthetic source for adapter {config.source.adapter.value!r}")
+    if render_asset not in description.assets:
+        raise UnsupportedFormat(f"the fixture description of {config.dataset_id} does not describe {render_asset!r}")
+    path = synthetic_raster.write_asset(description, render_asset, tmp_path / f"{config.dataset_id}.tif")
+    read_addresses = synthetic_raster.serve(path, monkeypatch)
+    gsd = min(config.gsd)
+    synthetic, item, gateway, searched = source(config, description, gsd)
     resolve_from_memory(monkeypatch)
-    item = bev_atom.tile_item(
-        synthetic, tile=mini_laea.TILE, day=mini_laea.DAY, href=mini_laea.ASSET_URL, doi=mini_laea.DOI
-    )
+    bounds = description.bounds_wgs84
     return Chain(
         config=synthetic,
         registry=registry_of(synthetic),
         item=item,
         render_asset=render_asset,
-        # Five kilometres in the middle of the cell: the whole cell at 1 m would be a download of 24 GB.
-        aoi=aoi_wgs84(mini_laea.AOI_BOUNDS),
-        tile=_covering_tile_wgs84(mini_laea.AOI_BOUNDS, config.viewer),
+        aoi=download_aoi(bounds, gsd),
+        tile=_covering_tile_wgs84(bounds, config.viewer),
         gateway=gateway,
         searched=searched,
         read_addresses=lambda: list(read_addresses),
@@ -674,32 +697,7 @@ def _build_materialized(
 ) -> Chain:
     if config.format is DataFormat.NETCDF_REFS and config.source.adapter is AdapterKind.METEOSWISS_GRID:
         return _build_meteoswiss(config, render_asset, tmp_path, monkeypatch)
-    if config.format is not DataFormat.COG:
-        raise UnsupportedFormat(f"no synthetic materialize chain for format {config.format.value!r}")
-    if config.source.adapter is AdapterKind.ESA_WORLDCOVER_BUCKET:
-        return _build_worldcover(config, render_asset, tmp_path, monkeypatch)
-    if config.source.adapter is AdapterKind.FSDI_STAC_V1:
-        return _build_fsdi(config, render_asset, tmp_path, monkeypatch)
-    if config.source.adapter is AdapterKind.BEV_ATOM:
-        return _build_bev(config, render_asset, tmp_path, monkeypatch)
-    path = mini_dem.build_mini_dem(tmp_path / "mini_dem.tif")
-    read_addresses = mini_dem.serve_dem(path, monkeypatch)
-    # Only the host has to match what the real adapter builds an href from
-    # (`config.source.endpoint`/`.tif`): `vsicurl_path` is monkeypatched above to
-    # serve the local file regardless of the path it is asked for.
-    synthetic = replace(config, source=replace(config.source, endpoint=f"https://{HOST}", asset_hosts=(HOST,), asset_href_rewrites=()))
-    item = dem_item(mini_dem.TILE_NAME, mini_dem.BOUNDS, config=synthetic, gsd=30.0)
-    gateway, searched = gateway_answering_materialize(synthetic, item)
-    resolve_from_memory(monkeypatch)
-
-    return Chain(
-        config=synthetic,
-        registry=registry_of(synthetic),
-        item=item,
-        render_asset=render_asset,
-        aoi=aoi_wgs84(mini_dem.BOUNDS),
-        tile=_covering_tile_wgs84(mini_dem.BOUNDS, config.viewer),
-        gateway=gateway,
-        searched=searched,
-        read_addresses=lambda: list(read_addresses),
+    raise UnsupportedFormat(
+        f"{config.dataset_id}: no fixture description under tests/fixtures/synthetic/ and no synthetic chain for"
+        f" format {config.format.value!r}"
     )
