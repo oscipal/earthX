@@ -164,6 +164,21 @@ async def test_an_entry_with_an_unknown_adapter_fails_its_row_and_is_stored(db, 
     assert _row(db, "cop-dem-glo-30")["reason"] == "no check knows the adapter cop-dem-bucket"
 
 
+async def test_an_unexpected_error_of_one_entry_fails_its_row_and_the_others_are_stored(db, monkeypatch):
+    async def broken(probe):
+        raise KeyError("entry")
+
+    monkeypatch.setattr(
+        health, "ENTRY_CHECKS", {**health.ENTRY_CHECKS, REGISTRY.get("bev-als-dgm").source.adapter: broken}
+    )
+    async with _gateway(registry_double()) as gateway:
+        await health.run_check(db, REGISTRY, gateway=gateway, now=NOW)
+    assert _row(db, "bev-als-dgm")["reason"] == "unexpected KeyError"
+    assert db.execute("SELECT count(*) FROM public.earthx_health_check WHERE outcome = 'passed'").fetchone()[0] == (
+        len(REGISTRY) - 1
+    )
+
+
 def test_the_output_names_entry_result_and_times_only():
     row = health.Row("cop-dem-glo-30", "failed", "range: answered 200, not 206", [health.Step("catalog", 200, 12)])
     assert health.describe(row) == "cop-dem-glo-30: failed: range: answered 200, not 206 (catalog 200 12 ms)"
