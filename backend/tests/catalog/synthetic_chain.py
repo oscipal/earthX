@@ -676,8 +676,11 @@ def grid_archive(
 
     if config.source.adapter is not AdapterKind.METEOSWISS_GRID:
         raise UnsupportedFormat(f"no synthetic source for the grid of adapter {config.source.adapter.value!r}")
-    if quantity not in description.assets:
-        raise UnsupportedFormat(f"the fixture description of {config.dataset_id} does not describe {quantity!r}")
+    if quantity not in description.assets or quantity not in meteoswiss_grid.PRODUCTS:
+        raise UnsupportedFormat(
+            f"the fixture description of {config.dataset_id} does not describe {quantity!r}, or it is no quantity of"
+            " MeteoSwiss"
+        )
     day = _required(description, "datetime")
     body = synthetic_raster.write_grid(description, quantity, directory / f"{config.dataset_id}.nc").read_bytes()
     archive = mini_archive.Archive({mini_archive.name(quantity, meteoswiss_grid.PRODUCTS[quantity].grid, day.year): body})

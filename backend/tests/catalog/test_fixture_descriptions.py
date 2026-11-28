@@ -16,8 +16,9 @@ import rasterio
 from rio_cogeo.cogeo import cog_validate
 
 from earthx.catalog.entry_files import dump_yaml, read_yaml
-from earthx.catalog.registry import DatasetConfig
+from earthx.catalog.registry import AdapterKind, DatasetConfig
 from tests.catalog.entries import REGISTRY, SWISSALTI3D
+from tests.catalog.synthetic_chain import UnsupportedFormat, build, grid_archive
 from tests.catalog.synthetic_raster import (
     FIXTURES_DIR,
     GRID,
@@ -29,11 +30,14 @@ from tests.catalog.synthetic_raster import (
     write_asset,
     write_grid,
 )
+from tests.catalog.synthetic_zarr import SYNTHETIC_ZARR
 
 DESCRIPTIONS = read_descriptions()
 DESCRIBED = sorted(DESCRIPTIONS)
 TILED_IDS = [dataset_id for dataset_id in DESCRIBED if DESCRIPTIONS[dataset_id].layout == TILED]
 GRID_IDS = [dataset_id for dataset_id in DESCRIBED if DESCRIPTIONS[dataset_id].layout == GRID]
+#: The grid the error cases change; each of them names its key `TabsD`.
+GRID_ID = "meteoswiss-daily-1km"
 
 
 def _data(dataset_id: str = "swissalti3d") -> dict:
@@ -70,7 +74,7 @@ def test_every_description_names_an_entry_and_fits_it(dataset_id: str) -> None:
 
 def test_both_layouts_are_described() -> None:
     """A guard on the guards: the checks below run once for each layout, so neither list may fall empty."""
-    assert TILED_IDS and GRID_IDS
+    assert TILED_IDS and GRID_IDS and GRID_ID in GRID_IDS
 
 
 @pytest.mark.parametrize("dataset_id", TILED_IDS)
@@ -127,7 +131,7 @@ def test_the_grid_is_what_the_description_says(dataset_id: str, tmp_path: Path) 
 
 
 def test_the_same_grid_description_writes_the_same_bytes(tmp_path: Path) -> None:
-    description = DESCRIPTIONS[GRID_IDS[0]]
+    description = DESCRIPTIONS[GRID_ID]
     (key,) = description.assets
     first, second = (write_grid(description, key, tmp_path / f"{name}.nc").read_bytes() for name in ("a", "b"))
     assert first == second
@@ -189,9 +193,9 @@ def test_bounds_outside_the_extent_of_the_entry_are_found(tmp_path: Path) -> Non
     assert "outside spatial_extent.bbox" in finding
 
 
-def test_a_raster_of_the_wrong_layout_for_the_format_is_found(tmp_path: Path) -> None:
+def test_a_raster_of_the_wrong_layout_for_the_format_is_found() -> None:
     """A tiled description of a NetCDF entry and the other way round: the writer would write a file the entry never reads."""
-    grid, tiled = GRID_IDS[0], TILED_IDS[0]
+    grid, tiled = GRID_ID, TILED_IDS[0]
     findings = check_description(DESCRIPTIONS[tiled], REGISTRY.get(grid))
     assert any("described as tiled, which does not fit the format netcdf-refs" in finding for finding in findings)
     findings = check_description(DESCRIPTIONS[grid], REGISTRY.get(tiled))
@@ -199,10 +203,38 @@ def test_a_raster_of_the_wrong_layout_for_the_format_is_found(tmp_path: Path) ->
 
 
 def test_the_writer_of_one_layout_refuses_the_other(tmp_path: Path) -> None:
-    with pytest.raises(DescriptionError, match="NetCDF file"):
-        write_asset(DESCRIPTIONS[GRID_IDS[0]], "TabsD", tmp_path / "a.tif")
-    with pytest.raises(DescriptionError, match="no NetCDF file"):
+    with pytest.raises(DescriptionError, match="see write_grid"):
+        write_asset(DESCRIPTIONS[GRID_ID], "TabsD", tmp_path / "a.tif")
+    with pytest.raises(DescriptionError, match="see write_asset"):
         write_grid(DESCRIPTIONS["swissalti3d"], "dtm", tmp_path / "a.nc")
+
+
+def test_a_grid_described_for_a_format_without_a_layout_is_found() -> None:
+    (finding,) = [f for f in check_description(DESCRIPTIONS[GRID_ID], SYNTHETIC_ZARR) if "raster is described as" in f]
+    assert "does not fit the format zarr" in finding
+
+
+# --- the chain over a description that does not fit its source --------------------------------------------------------
+
+
+def test_the_archive_of_a_grid_refuses_another_adapter_and_a_quantity_it_cannot_serve(tmp_path: Path) -> None:
+    config, description = REGISTRY.get(GRID_ID), DESCRIPTIONS[GRID_ID]
+    elsewhere = dataclasses.replace(config, source=dataclasses.replace(config.source, adapter=AdapterKind.COP_DEM_BUCKET))
+    with pytest.raises(UnsupportedFormat, match="no synthetic source"):
+        grid_archive(elsewhere, description, "TabsD", tmp_path)
+    with pytest.raises(UnsupportedFormat, match="does not describe 'TminD'"):
+        grid_archive(config, description, "TminD", tmp_path)
+    foreign = dataclasses.replace(description, assets={"NoSuchQuantity": description.assets["TabsD"]})
+    with pytest.raises(UnsupportedFormat, match="no quantity of MeteoSwiss"):
+        grid_archive(config, foreign, "NoSuchQuantity", tmp_path)
+
+
+def test_a_materialized_entry_without_a_description_is_unsupported_not_skipped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    nameless = dataclasses.replace(REGISTRY.get(GRID_ID), dataset_id="no-description")
+    with pytest.raises(UnsupportedFormat, match="no fixture description"):
+        build(nameless, tmp_path, monkeypatch)
 
 
 # --- a file that cannot be read --------------------------------------------------------------------------------------
@@ -253,6 +285,8 @@ def test_a_wrong_description_is_an_error(tmp_path: Path, change, message: str) -
         (lambda d: d["raster"].update(rows=25), "cells of one size"),
         (lambda d: d["raster"].update(crs="EPSG:32632"), "in EPSG:2056"),
         (lambda d: d["item"].pop("datetime"), "first day"),
+        (lambda d: d["item"].update(datetime="2024-01-01T00:00:00+02:00"), "00:00 UTC"),
+        (lambda d: d["item"].update(datetime="2024-01-01T12:00:00Z"), "00:00 UTC"),
         (lambda d: d["assets"]["TabsD"].update(dtype="float64"), "float32"),
         (lambda d: d["assets"]["TabsD"].update(nodata=None), "values and nodata"),
         (lambda d: (d["assets"]["TabsD"].pop("values"), d["assets"]["TabsD"].update(classes=[1, 2])), "values and nodata"),
@@ -261,10 +295,10 @@ def test_a_wrong_description_is_an_error(tmp_path: Path, change, message: str) -
     ],
 )
 def test_a_wrong_grid_description_is_an_error(tmp_path: Path, change, message: str) -> None:
-    data = _data(GRID_IDS[0])
+    data = _data(GRID_ID)
     change(data)
     with pytest.raises(DescriptionError, match=message):
-        read_description(_write(tmp_path, data, GRID_IDS[0]))
+        read_description(_write(tmp_path, data, GRID_ID))
 
 
 def test_a_tiled_description_with_the_keys_of_a_grid_is_an_error(tmp_path: Path) -> None:

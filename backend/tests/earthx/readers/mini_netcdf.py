@@ -72,7 +72,6 @@ def build(
     even: bool = True,
     time_values: numpy.ndarray | None = None,
     variable: str = VARIABLE,
-    units: str = "degC",
     fill: float = FILL,
     west: float = WEST,
     south: float = SOUTH,
@@ -80,7 +79,7 @@ def build(
 ) -> Path:
     """One file at ``path``; the switches make the layouts the readers take or refuse.
 
-    ``variable``, ``units``, ``fill`` and the grid (``west``, ``south`` and ``cell`` of its south-west corner and
+    ``variable``, ``fill`` and the grid (``west``, ``south`` and ``cell`` of its south-west corner and
     cells) are what a fixture description of an entry sets (`tests/catalog/synthetic_raster.py`).
     """
     data = values() if data is None else data
@@ -121,7 +120,7 @@ def build(
         )
         array.attrs["_FillValue"] = numpy.float32(fill)
         array.attrs["grid_mapping"] = "swiss_lv95_coordinates"
-        array.attrs["units"] = units
+        array.attrs["units"] = "degC"
         for name, value in (extra_attributes or {}).items():
             array.attrs[name] = value
         for dimension, scale in enumerate((time, y, x)):

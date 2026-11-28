@@ -3,7 +3,8 @@
 A full entry brings a description of its synthetic raster, ``backend/tests/fixtures/synthetic/<id>.yaml``: grid,
 data type, nodata, values and the tile the adapter names. The raster is written from it when a test runs, so the
 repository holds no pixels and a new entry needs no Python module of its own (docs/plans/m5/v3-allgemeine-pruefungen.md
-§3). Every value is invented: the tile lies outside the real grid, the heights and classes are random.
+§3). Every value is invented: the tile of a COG lies outside the real grid, the cells of a grid are a small piece of
+it, and the heights, classes and quantities are random.
 
 Two layouts, by the keys of ``raster``: ``size``, ``blocksize`` and ``compress`` describe a tiled COG (the entries of
 format ``cog``); ``columns`` and ``rows`` describe the grid of one day of a NetCDF file read through its chunk
@@ -14,7 +15,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, time, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -217,6 +218,8 @@ def read_description(path: Path) -> Description:
             raise DescriptionError(f"{name}: raster.bounds hold columns and rows of cells of one size")
         if when is None:
             raise DescriptionError(f"{name}: item.datetime is the first day of the file of a grid")
+        if when.utcoffset() != timedelta(0) or when.time() != time(0):
+            raise DescriptionError(f"{name}: item.datetime of a grid is a day stamped 00:00 UTC")
     assets = data["assets"]
     if not isinstance(assets, Mapping) or not assets:
         raise DescriptionError(f"{name}: assets maps each asset key to its description")

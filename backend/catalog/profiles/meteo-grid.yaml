@@ -7,7 +7,7 @@
 # source, quantities, units …) never stand here (docs/plans/m5/v2-profile.md §3).
 #
 # Both models are grids of one producer, MeteoSwiss, read by one adapter; where an entry of another producer departs
-# (the day, the update cadence, the zoom levels), it names that as a deviation. How a quantity is drawn follows the
+# (the update cadence, the zoom levels), it names that as a deviation. How a quantity is drawn follows the
 # quantity: the title, the stretch and the colours of `default_render` are those of the daily mean temperature, and an
 # entry of another quantity names all three as deviations.
 profile: meteo-grid

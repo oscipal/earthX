@@ -27,7 +27,7 @@ Alle Profil-Felder der beiden Einträge nebeneinandergelegt (`catalog.profiles.e
 
 - Alles andere ist in beiden gleich und steht deshalb im Profil: `capabilities` (Zeitachse, `band_math`, `value_masking`, `interpolation`, `reprojection`, `normalization`; kein `masking`, kein `terrain`), `viewer` (Zoom 0 bis 12, eigene Pyramide), `updates` (täglich, vorläufig und final), `coverage.provider: fixed-grid`, `data_class: raster-time-series`, `format: netcdf-refs`.
 - Bei zwei Vorbildern gilt wie in V2: Jeder Profilwert wird von mindestens einem Vorbild ohne Abweichung gehalten. Die drei Werte oben stammen vom Temperatureintrag, weil er in `derived_from` zuerst steht.
-- **Grenze der Ableitung [A]:** Beide Vorbilder sind Gitter derselben Quelle (MeteoSchweiz, ein Adapter, ein Host), wie bei `land-cover` zwei Fassungen eines Produkts. Ein Gitter eines anderen Herausgebers wird bei Zoom, Takt und Tageszeit vermutlich abweichen; das zeigt dann seine Abweichungsliste. Das Profil ist eine Vorlage für diese Art, nicht ihr Beleg.
+- **Grenze der Ableitung [A]:** Beide Vorbilder sind Gitter derselben Quelle (MeteoSchweiz, ein Adapter, ein Host), wie bei `land-cover` zwei Fassungen eines Produkts. Ein Gitter eines anderen Herausgebers wird bei Zoom und Takt vermutlich abweichen; das zeigt dann seine Abweichungsliste. Das Profil ist eine Vorlage für diese Art, nicht ihr Beleg.
 - **Verhalten unverändert [M]:** SHA-256 der Collection-JSON, der einfachen Daten ohne `profile` und `deviations` und des Suchtexts beider Einträge, gemessen auf `main` (0bbc104) und auf dem Branch: gleich.
 
 ## 3. Prüfschritt (`check_step`)
@@ -42,10 +42,10 @@ V3 F2 hatte die NetCDF-Einträge ausgenommen, weil der Generator nur COG schrieb
 
 - **Form:** `raster` hat entweder `size`, `blocksize`, `compress` (gekacheltes COG) oder `columns` und `rows` (Gitter). Beides zugleich, keins davon oder ein Schlüssel der anderen Form ist ein Fehler. `item.datetime` ist der Tag der Datei und beim Gitter Pflicht.
 - **Beschränkungen des Gitters:** LV95, Zellen gleicher Größe, Datentyp `float32`, `values` und `nodata` gesetzt, kein `scale`, `offset`, `area_or_point`, keine Klassen. Das sind die Dateien von MeteoSchweiz (`adr/0029` §3), nicht mehr.
-- **Schreiben:** `synthetic_raster.write_grid` ruft `mini_netcdf.build` mit Variablenname (der Asset-Schlüssel), Füllwert, Südwestecke und Zellgröße aus der Beschreibung auf. Dafür bekam `build` sechs neue Parameter mit den bisherigen Werten als Vorgabe. Mit den Vorgaben schreibt es dieselben Bytes wie auf `main` [M, SHA-256 dreier Aufrufe: einfach, mit zlib und Shuffle, mit `time_bnds`].
+- **Schreiben:** `synthetic_raster.write_grid` ruft `mini_netcdf.build` mit Variablenname (der Asset-Schlüssel), Füllwert, Südwestecke und Zellgröße aus der Beschreibung auf. Dafür bekam `build` fünf neue Parameter mit den bisherigen Werten als Vorgabe. Mit den Vorgaben schreibt es dieselben Bytes wie auf `main` [M, SHA-256 dreier Aufrufe: einfach, mit zlib und Shuffle, mit `time_bnds`].
 - **Prüfung gegen den Eintrag:** Die Form des Rasters muss zum Format des Eintrags passen (`cog` gekachelt, `netcdf-refs` Gitter); sonst Befund.
 - **Kette und Job:** `synthetic_chain` schreibt die Datei aus der Beschreibung in ein Archiv (`mini_archive`), und das Item entsteht durch die echte Materialisierung, wie bisher. `_netcdf_day` und `_build_meteoswiss` mit festem Gitter entfallen; `test_asset_bands.py` baut das Item jedes beschriebenen Eintrags über dieselbe Funktion, ohne die beiden Einträge beim Namen zu nennen.
-- Die Prüfungen aus V3 (Kachel mit sichtbaren Pixeln, `/statistics` innerhalb von `values`, abgeschaltete Operatoren, fremdes Band, `bilinear`, `datetime`) laufen damit für beide Einträge über ihre Beschreibung. Ein dritter Eintrag dieser Art braucht keine Änderung an gemeinsamen Dateien, solange er den Adapter `meteoswiss-grid` nutzt; ein anderer Adapter ist Vorarbeit (`adr/0031` §9 Fall 2).
+- Die Prüfungen aus V3, die ein Raster brauchen (Kachel mit sichtbaren Pixeln, `/statistics` innerhalb von `values`, Job, fremdes Band, `bilinear`), laufen damit für beide Einträge über ihre Beschreibung; die zu abgeschalteten Operatoren und zu `datetime` lesen nur den Eintrag. Ein dritter Eintrag dieser Art braucht keine Änderung an gemeinsamen Dateien, solange er den Adapter `meteoswiss-grid` nutzt und seine Größe schon in `meteoswiss_grid.PRODUCTS` (Produktivcode) steht; eine neue Größe oder ein anderer Adapter ist Vorarbeit (`adr/0031` §9 Fall 2).
 
 ## 5. Warteschlange [M]
 
@@ -89,13 +89,12 @@ Nacheinander gelaufen, nie zwei zugleich; die volle Suite prüft die CI.
 
 | Lauf | Ergebnis |
 |---|---|
-| `pytest backend/tests/catalog` und `backend/tests/earthx/adapters/test_asset_bands.py` | 3163 grün |
-| alle Testdateien, die `mini_netcdf` nutzen (Reader, Discovery, API, Processing, Probe) | 237 grün |
-| `backend/tests/integration/test_materialize_meteoswiss.py` (Postgres) | 13 grün |
+| `pytest backend/tests/catalog` und `backend/tests/earthx/adapters/test_asset_bands.py` | 3168 grün |
+| alle Testdateien, die `mini_netcdf` nutzen (Reader, Discovery, API, Processing, Probe), dazu `integration/test_materialize_meteoswiss.py` (Postgres), `test_decision_log_format.py`, `test_plans_layout.py`, `test_module_boundaries.py`, `test_image_catalog_entries.py` | 350 grün |
 | `ruff check backend` | ohne Befund |
 | `lint-imports` (mit `PYTHONPATH=backend`) | 17 Verträge eingehalten |
 
-Die Tests der Doku (`test_decision_log_format.py`, `test_plans_layout.py`) stehen im PR-Text.
+`reviewer` ist über den Diff gelaufen: keine Blocker; seine Befunde (toter Parameter `units`, veraltete Sätze, fehlende Fehlerfälle, Zeitzone von `item.datetime`, zwei falsche Aussagen im Profilkommentar und hier) sind eingearbeitet. Der PR liegt mit rund 560 geänderten Zeilen außerhalb der Doku über dem Richtwert von 400; davon sind 85 Zeilen Profil und 40 Zeilen Beschreibungen Daten, und die Löschungen des Szenarios `_netcdf_day` stehen dagegen.
 
 ## 8. Fragen an Otto
 

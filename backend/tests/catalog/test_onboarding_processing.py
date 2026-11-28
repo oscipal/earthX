@@ -260,7 +260,7 @@ def _zarr_pair(config: DatasetConfig, tmp_path: Path, monkeypatch: pytest.Monkey
 
 def _described(config: DatasetConfig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Scenario:
     """An entry with a fixture description (V3): the chain's raster and item, the check step of its profile."""
-    sources.serve({}, monkeypatch)  # the resolver; the COG itself is served by the chain
+    sources.serve({}, monkeypatch)  # the resolver; the raster itself is served by the chain
     chain = synthetic_chain.build(config, tmp_path, monkeypatch)
     assignment = operator_of(config)
     if assignment is None:
