@@ -1,6 +1,10 @@
 # ADR 0039 — Alles Anzeigbare auf die Karte
 
-- **Status:** **Entwurf.** Die Vorgabe ist fest (Otto, 28.11.2026). Offen sind die Fragen F1–F10, F12 und F13 sowie die neue F11 (§12). Die Zahlen je Weg fehlen noch; sie kommen aus Ottos Zählung (Anhang A) als Nachtrag.
+- **Status:** **Angenommen** von Otto am 2026-11-28: F1–F13 jeweils Option 1 (Empfehlung), mit zwei Ergänzungen (§12):
+  - zu F8: ein Schalter nimmt K4-Einträge vom Bild, sobald es ein kostenpflichtiges Angebot gibt (M6);
+  - zu F2: die Zahl der Kartendienste ohne EPSG:3857 entscheidet, ob die Umprojektion für K1/K2 (Option 2) eine Folgeaufgabe wird.
+  
+  Die Zahlen je Weg kommen aus Ottos Zählung (Anhang A) als Nachtrag zu §10.
 - **Nachtrag 2026-11-28 (Otto, im PR):** Die Freigabe der Anzeige läuft wie seit M5-67 (`backend/catalog/approval_rules.yaml`, `adr/0033` §8.5) automatisch nach festen Regeln. Die Stichprobe prüft eine Maschine: Kachel abrufen, nicht leer, nicht einfarbig, richtige Lage. Otto sieht sich nichts einzeln an. Eingearbeitet in §0, §3, §8.1, §8.3–§8.6, §10, §11, §12 (F10, F11) und §13.
 - **Datum:** 2026-11-28.
 - **Aufgabe:** Auftrag von Otto vom 28.11.2026, Stufe C. Die Nummer 0039 war beim Start frei: Auf `main` endet die Reihe mit 0038, und von den offenen PRs ändert nur #437/#438 ein ADR (0026).
@@ -70,10 +74,10 @@ Belegstufen wie in `adr/0025`, `adr/0031` und `adr/0033`:
    - Gekachelte GeoTIFFs mit Übersichten werden direkt gelesen.
    - GeoTIFF in Streifen, JPEG2000, ASCII-Grid und ERDAS IMG werden **beim Laden verlustfrei nach COG gewandelt**, mit Frist und Verlängerung wie oben.
    - ECW nie (proprietäres SDK).
-6. **Lizenz (§7, F7–F9):** Anzeige ohne Frage für K1 und K2. Für K3, K4 und K5 ist eine Stufe „nur Anzeige“ vertretbar, aber Ottos Entscheidung:
+6. **Lizenz (§7, F7–F9 = 1, Otto 28.11.2026):** Anzeige für K1 und K2; für K3, K4 und K5 eine Stufe „nur Anzeige“:
    - K3: Anzeige ja, kein Export.
-   - K4: Anzeige ja, solange es kein kostenpflichtiges Angebot gibt.
-   - K5: nur das unveränderte Kartenbild der Quelle. Das widerspricht dem Wortlaut von B11, deshalb als Frage.
+   - K4: Anzeige ja, solange es kein kostenpflichtiges Angebot gibt; ein Schalter nimmt sie dann vom Bild (F8, Ergänzung Otto).
+   - K5: nur das unveränderte Kartenbild der Quelle; dafür braucht B11 einen Nachtrag (§11).
    - K6 und K7 nie.
 7. **Onboarding in Menge (§8, F10, F11):**
    - Profile je Weg statt je Datensatz.
@@ -191,7 +195,13 @@ Ottos Vorgabe verschiebt die Grenze: **Sichtbarkeit auf der Karte hängt an der 
 | K-b | Browser lädt direkt bei der Quelle | verletzt „ausgehende Requests nur über `gateway`“ (fester Rahmen); jede Quelle bräuchte CORS; die IP der Nutzer ginge an Dritte. **Scheidet aus** |
 | K-c | wie K-a, aber der Server projiziert um (Dienste ohne EPSG:3857) | Umprojektion ist Bearbeitung (B11), kostet Rechenzeit je Kachel und verwischt Text in Kartenbildern [A]; höchstens für K1/K2 und später |
 
-**Empfehlung K-a (F2).** Dienste ohne EPSG:3857 bleiben gelistet, Abbruchregel 4.
+**Empfehlung K-a (F2), entschieden (Otto, 28.11.2026).** Dienste ohne EPSG:3857 bleiben gelistet, Abbruchregel 4.
+
+**Folgeaufgabe K-c nach Zahl (Ergänzung Otto zu F2):** Sind es viele, wird die Umprojektion für K1/K2 eine eigene Aufgabe.
+
+- **Woher die Zahl kommt:** Welche Koordinatensysteme ein Dienst anbietet, steht nur in seinen Capabilities, nicht in den Metadaten des Katalogs. Die Zählung aus Anhang A ruft keine Quelle ab und kann es deshalb nicht zeigen. Sie zählt die Kartendienste insgesamt.
+- Die Zahl ohne EPSG:3857 liefert der **erste Lauf des Prüfschritts** (A2 mit A3): Abbruchregel 4 je Lauf, nach Klasse getrennt, in den Laufdateien.
+- **Schwelle [A]:** Liegt der Anteil bei K1/K2 über 10 % der geprüften Kartendienste oder über 500 Einträgen, legt der Bericht des Laufs die Folgeaufgabe als Befund an (A11 in §10).
 
 ### 4.2 Ablauf einer Kachel
 
@@ -370,9 +380,9 @@ Nicht sinnvoll in dieser Plattform: Topologie-Korrektur, Netzwerkanalyse, Geokod
 |---|---|---|---|
 | K1 offen ohne Namensnennung | J/J/J/N/N | **ja** | B11: Weitergabe und Bearbeitung erlaubt |
 | K2 offen mit Namensnennung | J/J/J/N/J | **ja**, mit Vermerk; bei Bearbeitung „modified“ | wie K1 |
-| K3 gleiche Bedingungen (BY-SA, ODbL) | J/J/J/J/J | **Frage F7** | Anzeige und Bearbeitung erlaubt. Die Pflicht zur gleichen Lizenz trifft geteilte Bearbeitungen: Kacheln und Bilder müssten unter derselben Lizenz stehen. Für die Anzeige lässt sich das mit dem Vermerk erfüllen; für Ergebnisse von Processing nicht (Grund der Entscheidung vom 25.11.) |
-| K4 nicht kommerziell (BY-NC, `terms_ask`) | J/N/J/N/J | **Frage F8** | Anzeige ist Weitergabe. Ob die Plattform kommerziell ist, hängt am Geschäftsmodell (`projektuebersicht.md` §11); B11 erlaubt NC „nur im Gratis-Tier“ |
-| K5 keine Bearbeitung (BY-ND) | J/J/N/N/J | **Frage F9** | B11: „nur Katalogeintrag mit Link, solange keine Rechtsberatung etwas anderes ergibt“. Ein unverändert durchgereichtes Kartenbild ist keine Bearbeitung [A]; Umprojektion und eigener Stil wären es |
+| K3 gleiche Bedingungen (BY-SA, ODbL) | J/J/J/J/J | **ja, ohne Export** (F7 = 1) | Anzeige und Bearbeitung erlaubt. Die Pflicht zur gleichen Lizenz trifft geteilte Bearbeitungen: Kacheln und Bilder müssten unter derselben Lizenz stehen. Für die Anzeige lässt sich das mit dem Vermerk erfüllen; für Ergebnisse von Processing nicht (Grund der Entscheidung vom 25.11.) |
+| K4 nicht kommerziell (BY-NC, `terms_ask`) | J/N/J/N/J | **ja, bis zu einem kostenpflichtigen Angebot** (F8 = 1, Schalter `paid_offer`) | Anzeige ist Weitergabe. Ob die Plattform kommerziell ist, hängt am Geschäftsmodell (`projektuebersicht.md` §11); B11 erlaubt NC „nur im Gratis-Tier“ |
+| K5 keine Bearbeitung (BY-ND) | J/J/N/N/J | **nur unverändertes Kartenbild** (F9 = 1) | B11: „nur Katalogeintrag mit Link, solange keine Rechtsberatung etwas anderes ergibt“. Ein unverändert durchgereichtes Kartenbild ist keine Bearbeitung [A]; Umprojektion und eigener Stil wären es |
 | K6 unbekannt oder geschlossen | N/N/N/N/N | **nein** | keine Weitergabe erlaubt |
 | K7 keine Lizenz | — | **nein** | nie sichtbar |
 
@@ -380,7 +390,12 @@ Nicht sinnvoll in dieser Plattform: Topologie-Korrektur, Netzwerkanalyse, Geokod
 
 - Gelistete Einträge der erlaubten Klassen bekommen die Stufe `display`; der Satz „A listed entry is always in tier catalog“ in `terms.yaml` ändert sich (A1).
 - Der Lader prüft Klasse gegen Stufe, wie heute für `processing` (`CLASSES_ABOVE_CATALOG`).
-- Für K5 nach F9 = 1 gäbe es eine engere Stufe `display_unmodified`, die nur Kartenbilder zulässt.
+- Für K5 nach F9 = 1 gibt es eine engere Stufe `display_unmodified`, die nur Kartenbilder zulässt.
+- **Schalter für K4 (F8, Ergänzung Otto 28.11.2026):** In `backend/catalog/display_rules.yaml` steht `paid_offer: false`.
+  - Setzt Otto ihn auf `true`, sobald die Plattform ein kostenpflichtiges Angebot hat, verlieren alle K4-Einträge ihr Bild: Zustand `display_hidden` mit Grund `licence_switch`. Die Einträge bleiben gelistet; der Anzeige-Block und die Dateien bleiben bis zu ihrer Frist, damit `false` sie ohne neuen Import zurückbringt.
+  - Wirkung beim nächsten `catalog-load`, ohne Lauf und ohne Anfrage an die Quellen. `api` prüft den Schalter zusätzlich je Kachelanfrage; die Allowlist für Anzeige-Routen enthält dann keine K4-Hosts mehr (§8.6).
+  - Zeitpunkt: mit M6 (Mehrnutzerbetrieb; Quotas und Bezahl-Tiers nach `architekturplan.md` 9). Die Aufgabe, die in M6 ein kostenpflichtiges Angebot einführt, setzt den Schalter als Teil ihrer Abnahme; vermerkt als Folge in §14.
+  - Ein Test prüft beide Stellungen: K4 sichtbar bei `false`, bei `true` weder Kachel noch Legende (`404`) und kein K4-Host in der Allowlist.
 - Ottos Einstufung je Lizenz bleibt unberührt. Neu ist nur die Regel, welche Klasse welche Stufe trägt.
 
 ## 8. Onboarding in Menge
@@ -468,7 +483,7 @@ Die Automatik schreibt in diesen Fällen eine Notiz in den Bericht; der Eintrag 
 
 | # | Fall |
 |---|---|
-| 1 | Klasse erlaubt die Anzeige nicht (K6, K7; K3–K5 je nach F7–F9) |
+| 1 | Klasse erlaubt die Anzeige nicht (K6, K7; K5 nur Kartenbild nach F9; K4 bei `paid_offer: true`) |
 | 2 | Ressource nur über `http` oder mit Anmeldung, Schlüssel bzw. Token |
 | 3 | Capabilities bzw. Kopf nicht lesbar, größer als 2 MB oder kein gültiges XML/JSON |
 | 4 | Kartendienst ohne EPSG:3857 bzw. `GoogleMapsCompatible`/`WebMercatorQuad` |
@@ -523,7 +538,7 @@ Reihenfolge nach Nutzen. **Nutzen = Zahl sichtbarer Einträge, die ein Weg zusä
 | | Aufgabe | Stufe | hängt ab von | Umfang [A] |
 |---|---|---|---|---|
 | **A0** | Zählung auf Ottos Bestand (Anhang A); Nachtrag mit den Zahlen in §10 | Otto, dann A | — | Skript liegt vor |
-| **A1** | Stufe `display` für gelistete Einträge nach Klasse (F7–F9); Anzeige-Block und Zustand `display_review` in Postgres (Migration); Felder im Lesepfad der API | B | F1, F7–F9 | ~300 Zeilen |
+| **A1** | Stufe `display` für gelistete Einträge nach Klasse (F7–F9), `display_unmodified` für K5, Schalter `paid_offer` für K4; Anzeige-Block und Zustände `display_review`, `display_hidden` in Postgres (Migration); Felder im Lesepfad der API | B | F1, F7–F9 | ~350 Zeilen |
 | **A2** | Prüfschritt `harvest-display` mit Warteschlange, Profilen, Abbruchregeln, maschineller Prüfung je Block, `display_rules.yaml`, Freigabe nach Regeln, Nachprüfung mit `display_hidden`; Allowlist aus Blöcken (F10, F11) | B | A1 | 2–3 PRs |
 | **A3** | Kartendienste: Profile `map-wms`, `map-wmts`, Reader `mapimage`, Route, Legende, Attribution; Frontend-Ebene „Map image“ | B | A1, A2 | 2 PRs (Backend, Frontend) |
 | **A4** | Vektor-Import: Spike GDAL im Image (F4) und Messung der Grenzen §5.4; Job, Ablage, Frist, MVT-Route, Frontend-Ebene, Klick | C (Spike), dann B | A1, A2, F4 | Spike + 3 PRs |
@@ -533,6 +548,7 @@ Reihenfolge nach Nutzen. **Nutzen = Zahl sichtbarer Einträge, die ein Weg zusä
 | **A8** | Zuschnitt und Export für Vektoren (K1/K2) | B | A4, F12 | 1 PR |
 | **A9** | OGC API Tiles/Maps (`map-ogcapi`) | A | A3 | 1 PR |
 | **A10** | ADR „Vektoren im Rezept“ (zonale Statistik zuerst, §5.7) | C | A4 | ADR |
+| **A11** | nur bei Bedarf: Umprojektion von Kartenbildern für K1/K2 (K-c, §4.1), wenn der erste Lauf die Schwelle aus §4.1 überschreitet | C, dann B | A3, erster Lauf | offen |
 
 **Anpassung nach der Zählung:** Liegt die Zahl einer späteren Zeile (z. B. A6) deutlich über der einer früheren (z. B. A3), tauschen beide, soweit die Abhängigkeiten es zulassen. A1 und A2 bleiben vorn, weil jeder Weg sie braucht.
 
@@ -546,61 +562,86 @@ Reihenfolge nach Nutzen. **Nutzen = Zahl sichtbarer Einträge, die ein Weg zusä
 | `adr/0031` §4.1 (Q1): Otto merged jeden vollen Eintrag | Anzeige ohne Blick von Otto | kein Widerspruch: gilt für den vollen Weg; der Anzeige-Weg folgt `adr/0033` §8.5 (Vorgabe Otto, 28.11.2026) |
 | `adr/0032` §5.3: Auslegung von Prinzip 1 nur für Pyramiden | Vektor- und Rasterdateien mit Frist und Verlängerung | Auslegung auf `display/` erweitern (F3) |
 | Prinzip 13, Nachtrag 15.11.: Nische (Raster) für volle Einträge | Anzeige jetzt für alle Datentypen | Nachtrag: gilt für Processing; Anzeige folgt der Lizenz (Vorgabe 28.11.) |
-| B11: ND nur Katalogeintrag | F9 = 1 ließe unveränderte Kartenbilder zu | nur mit Ottos Entscheidung; Nachtrag in B11 |
+| B11: ND nur Katalogeintrag | F9 = 1 lässt unveränderte Kartenbilder zu | entschieden (Otto, 28.11.2026); Nachtrag in B11 mit A1 |
 | `adr/0032` §5.1 P4: fremde Pyramide (WMTS) verworfen | Kartendienste werden angezeigt | kein Widerspruch: P4 betraf die Werte eines vollen Eintrags; hier ist das Bild der einzige Inhalt |
 | `architekturplan.md` 6.2, Rang 4: „Altformat ohne Range-Zugriff: nur Katalogeintrag“ | Wandlung nach COG | Nachtrag: Rang 4 gilt nur noch für Formate, die weder gewandelt noch gelesen werden (ECW) |
 
-## 12. Fragen an Otto
+## 12. Fragen an Otto — beantwortet am 2026-11-28
+
+**Antworten (Otto, 28.11.2026):** F1–F13 jeweils **Option 1** (Empfehlung), mit zwei Ergänzungen:
+
+1. **Zu F8:** ein Schalter, der K4-Einträge vom Bild nimmt, sobald es ein kostenpflichtiges Angebot gibt, mit Verweis auf M6. Eingetragen in §0, §7.2, §8.5, §10 (A1), §14.
+2. **Zu F2:** Wie viele Kartendienste kein EPSG:3857 anbieten, soll die Zählung zeigen; bei vielen wird Option 2 (Umprojektion für K1/K2) eine Folgeaufgabe. Die Zählung aus Anhang A kann das nicht zeigen, weil sie keine Capabilities abruft; die Zahl kommt aus dem ersten Lauf des Prüfschritts. Eingetragen in §4.1, §10 (A11), §14.
 
 **F1 — Dritter Weg „Anzeige“ (§3)?**
 1. Gelistete Einträge bekommen einen Anzeige-Block in Postgres, ohne YAML und ohne Onboarding-PR; Processing bleibt beim vollen Weg **(Empfehlung)**
 2. Anzeige nur über den vollen Weg (YAML je Datensatz)
 3. Kein neuer Weg; die Vorgabe wartet auf mehr Formate im vollen Weg
 
+**Antwort F1 (Otto, 2026-11-28): 1.**
+
 **F2 — Kartendienste (§4)?**
 1. Proxy über `gateway`, Bild unverändert, nur EPSG:3857, Legende und Attribution aus den Capabilities; ohne EPSG:3857 bleibt gelistet **(Empfehlung)**
 2. Wie 1, zusätzlich Umprojektion auf dem Server für K1/K2
 3. Nur WMTS (kachelbar), kein WMS
+
+**Antwort F2 (Otto, 2026-11-28): 1.** Ergänzung: Die Zahl der Kartendienste ohne EPSG:3857 entscheidet über Option 2 als Folgeaufgabe (§4.1, A11).
 
 **F3 — Vektoren live oder vorab (§5.1, §5.2)?**
 1. Vorab als FlatGeobuf und PMTiles im Objektspeicher, 30 Tage mit Verlängerung nach Prüfung der Fassung (Auslegung von Prinzip 1 wie bei Pyramiden); große Dienste als Kartenbild, sonst live ab Mindestzoom **(Empfehlung)**
 2. Alles live je Kachel, nichts gespeichert (Dateien wie SHP im ZIP dann nicht anzeigbar)
 3. Import in PostGIS mit Live-Kacheln (Martin o. ä.)
 
+**Antwort F3 (Otto, 2026-11-28): 1.**
+
 **F4 — Werkzeug für Vektoren (§5.3)?**
 1. GDAL ≥ 3.8 als `ogr2ogr` im Image mit den nötigen Treibern; Quelle (Debian-Paket oder eigener Bau) klärt ein Spike; tippecanoe erst bei Bedarf **(Empfehlung)**
 2. `pyogrio` als Python-Abhängigkeit plus tippecanoe
 3. Nur eigene Leser in Python (wie `pyshp`), Formate schrittweise
+
+**Antwort F4 (Otto, 2026-11-28): 1.**
 
 **F5 — Stil (§5.5)?**
 1. Stil der Quelle (SLD/QML, Teilmenge), sonst automatisch nach Klassenspalte bzw. Geometrie aus der festen Palette; keine Farben von Hand **(Empfehlung)**
 2. Immer automatisch, Stil der Quelle nie
 3. Nur Stil der Quelle, ohne Stil keine Anzeige
 
+**Antwort F5 (Otto, 2026-11-28): 1.**
+
 **F6 — Weitere Raster (§6)?**
 1. Nach Probe: gekachelt mit Übersichten direkt, sonst verlustfrei nach COG wandeln, Frist wie F3; ECW nie **(Empfehlung)**
 2. Immer wandeln
 3. Nur direkt lesen, nie wandeln
+
+**Antwort F6 (Otto, 2026-11-28): 1.**
 
 **F7 — K3 (gleiche Bedingungen) auf der Karte (§7.2)?**
 1. Anzeige ja, mit Vermerk der Lizenz; kein Export, kein Processing **(Empfehlung)**
 2. Anzeige und Export unter derselben Lizenz
 3. Nein, bleibt `catalog`
 
+**Antwort F7 (Otto, 2026-11-28): 1.**
+
 **F8 — K4 (nicht kommerziell) auf der Karte (§7.2)?**
 1. Anzeige ja, solange die Plattform kein kostenpflichtiges Angebot hat; Wiedervorlage mit dem Geschäftsmodell; kein Export **(Empfehlung)**
 2. Nein, bleibt `catalog`
 3. Anzeige ja, unabhängig vom Geschäftsmodell
+
+**Antwort F8 (Otto, 2026-11-28): 1.** Ergänzung: Schalter `paid_offer`, der K4-Einträge vom Bild nimmt, sobald es ein kostenpflichtiges Angebot gibt (§7.2, M6).
 
 **F9 — K5 (keine Bearbeitung) auf der Karte (§7.2)?**
 1. Nur das unveränderte Kartenbild der Quelle (Stufe `display_unmodified`); keine Kopie, kein eigener Stil; Nachtrag in B11 **(Empfehlung)**
 2. Nein, bleibt `catalog`, bis eine Rechtsberatung vorliegt (B11 wie heute)
 3. Auch formatgewandelte Daten (CC 4.0 §2(a)(4)), aber ohne eigenen Stil
 
+**Antwort F9 (Otto, 2026-11-28): 1.**
+
 **F10 — Hosts des Anzeige-Wegs (§8.6)?**
 1. Keine Zeile in `hosts.yaml`; Vorgabewerte; Zulassung mit der Freigabe nach Regeln, neue Hosts stehen nur in den Laufdateien; Sperre über `blocked.yaml`; Zeile nur für Abweichungen **(Empfehlung)**
 2. Jeder neue Host einzeln durch dich wie heute (`hosts_confirmed`, Zeile in `hosts.yaml`)
 3. Wie 1, aber höchstens 200 neue Hosts je Lauf; der Rest wartet auf den nächsten Lauf
+
+**Antwort F10 (Otto, 2026-11-28): 1.**
 
 **Freigabe der Anzeige (§8.4): entschieden (Otto, 28.11.2026)** — nach festen Regeln wie seit M5-67, maschinelle Prüfung jedes Blocks und der Stichprobe, nichts zum Ansehen. Die frühere F11 entfällt.
 
@@ -609,15 +650,21 @@ Reihenfolge nach Nutzen. **Nutzen = Zahl sichtbarer Einträge, die ein Weg zusä
 2. Ohne Lageprüfung freigeben, wenn die übrigen Prüfungen bestehen
 3. Solche Einträge nie anzeigen
 
+**Antwort F11 (Otto, 2026-11-28): 1.**
+
 **F12 — Zuschnitt, Export und Processing für Vektoren (§5.6, §5.7)?**
 1. Zuschnitt und Export (GeoPackage, GeoJSON, FlatGeobuf) nur für K1/K2; Processing erst mit eigenem ADR, zonale Statistik zuerst **(Empfehlung)**
 2. Nur Anzeige und Klick, kein Export
 3. Export auch für K3 unter derselben Lizenz
 
+**Antwort F12 (Otto, 2026-11-28): 1.**
+
 **F13 — Reihenfolge (§10)?**
 1. A1 und A2 zuerst, dann nach deiner Zählung (Anhang A); vorläufig Kartendienste, Vektor-Dateien, Raster, Vektor-Dienste **(Empfehlung)**
 2. Feste Reihenfolge wie in §10, unabhängig von der Zählung
 3. Erst die Zählung, dann ein neuer Schnitt in einem Nachtrag
+
+**Antwort F13 (Otto, 2026-11-28): 1.**
 
 ## 13. Risiken und Grenzen
 
@@ -632,13 +679,15 @@ Reihenfolge nach Nutzen. **Nutzen = Zahl sichtbarer Einträge, die ein Weg zusä
 
 ## 14. Folgen
 
-- **Entscheidungslog:** eine Zeile für die Vorgabe vom 28.11.2026 und diesen Entwurf; nach Ottos Antworten eine Zeile für die Annahme.
+- **Entscheidungslog:** Zeilen für die Vorgabe vom 28.11.2026 mit Entwurf, für die Freigabe nach festen Regeln und für die Annahme (alle 28.11.2026).
 - **Nach Annahme:**
   - Nachträge in `adr/0031` §8 (dritter Weg), `adr/0032` §5.3 (Auslegung für `display/`), `adr/0033` §4 (Anzeige-Block, Freigabe);
   - `KLAERUNGEN` B11 (Stufe je Klasse und Weg) und B13 (Anzeige-Block in Postgres);
   - `projektuebersicht.md` Prinzip 13;
   - `architekturplan.md` 6.2 (Rang 4) und 3.1 (Reader `mapimage`; keine neue Importregel).
-- Die Aufgaben A0–A10 kommen in den M5-Plan bzw. das Backlog durch die nächste Doku-Aufgabe oder durch Otto, nicht in diesem PR.
+- **M6:** Die Aufgabe, die ein kostenpflichtiges Angebot einführt, setzt `paid_offer: true` (F8, §7.2); Nachtrag im Projektplan bei M6.
+- **Nach dem ersten Lauf des Prüfschritts:** Zahl der Kartendienste ohne EPSG:3857 je Klasse; über der Schwelle aus §4.1 wird A11 angelegt.
+- Die Aufgaben A0–A11 kommen in den M5-Plan bzw. das Backlog durch die nächste Doku-Aufgabe oder durch Otto, nicht in diesem PR.
 
 ## 15. Quellen
 
