@@ -1,0 +1,74 @@
+# Profile `land-cover` (adr/0031 §7.2, V2): one static map of classes in COG, a value per class with its legend.
+#
+# The onboarding copies `fields` into a new entry and writes every field out (KLAERUNGEN B10); the entry names
+# `profile: land-cover` and lists each field it changes under `deviations`, with its reason. `catalog.profiles` and
+# `tests/catalog/test_profiles.py` hold every entry to this file. Fields of the dataset (title, extents, licence,
+# source, bands, classes …) never stand here (docs/plans/m5/v2-profile.md §3).
+#
+# Both models are vintages of one product, ESA WorldCover: `colormap_name` names its colours, and a land cover of
+# another producer names its own as a deviation.
+profile: land-cover
+way: full
+derived_from: [esa-worldcover-2020, esa-worldcover-2021]
+fields:
+  category: land_cover
+  data_class: raster-static
+  format: cog
+  georeferencing: geotransform
+  line_times: null
+  # adr/0031 §7.2: masking, value masking and reprojection; a class is no quantity, so no band math, interpolation or
+  # normalisation.
+  capabilities:
+    roi: true
+    time_range: false
+    band_math: false
+    interpolation: false
+    reprojection: true
+    masking: true
+    value_masking: true
+    normalization: false
+    ml_processing: false
+    quad_pol: false
+    terrain: false
+    single_coverage_product: true
+  coverage:
+    provider: local-sql
+  # A colour table and `nearest`: a class has no neighbour to blend with.
+  default_render:
+    title: Land cover
+    rescale: null
+    colormap_name: esa-worldcover
+    expression: null
+    resampling: nearest
+    asset_selection: all
+  # Below `min_zoom` the pyramid of the worker, by the most frequent class (adr/0032 §5.2).
+  viewer:
+    min_zoom: 5
+    max_zoom: 15
+    browse: full_resolution
+    quicklook_nodata_max: null
+    overview: pyramid
+    overview_resampling: mode
+    overview_substitute: null
+  health:
+    status: ok
+  updates:
+    cadence: none
+    states: [final]
+    detect: whole
+  maturity: stable
+  zarr: null
+  # The classes, the band and the legend of the source are fields of the dataset; no class is a cloud.
+  mask:
+    suggested: []
+    cloud_classes: []
+    cloud_note: ''
+    share_classes: []
+  search_filters: []
+  search_capabilities:
+    evaluate: false
+    aoi_coverage: true
+  index_presets: []
+  true_color: []
+  composite_presets: []
+  step_presets: []

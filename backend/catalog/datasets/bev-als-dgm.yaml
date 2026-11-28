@@ -34,6 +34,12 @@ keywords:
 - Laserscanning
 - Österreich
 category: elevation
+# The onboarding profile this entry follows (adr/0031 §7.1, V2): every field still stands in this file (B10); the
+# fields in which it departs from `catalog/profiles/elevation.yaml` are listed with their reason.
+profile: elevation
+deviations:
+- field: default_render.rescale
+  reason: Austria's highest summit is 3 798 m, so 0 to 4000 m.
 # The office produces, licenses and serves the data from its own server (M5-09 plan §2.1).
 providers:
 - name: BEV – Bundesamt für Eich- und Vermessungswesen
