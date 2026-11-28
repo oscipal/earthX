@@ -43,7 +43,7 @@ export function listedSourceOf(collection: Collection): string | null {
 export const FIRST_VISIT_DATASETS = 6;
 
 export const NONE = '—';
-// "Last checked" stays "—" until M5-24 adds the date of the health checks under `earthx:health` (`adr/0025` §6.6).
+// Behind "—" of "Last checked", where `earthx:health` carries no check yet (M5-24).
 export const NOT_CHECKED = 'Not checked yet';
 
 export interface CatalogueGroup {
@@ -118,6 +118,8 @@ export interface CatalogueRow {
   values: LinkText[];
   // An explanation behind an (i) beside the value.
   tip?: string;
+  // Draw the tip as a warning instead of the (i).
+  warn?: boolean;
   // The bands of a dataset as the lines of a table Band | Description | Unit (M5-59), instead of `values`.
   bands?: BandLine[];
   // Under the bands, the classes of each band of classes as a table Value | Class | Colour headed by the band (M5-62).
@@ -270,6 +272,23 @@ export function limitationsOf(collection: Collection): string[] {
   return Array.isArray(limitations) ? limitations.filter((text): text is string => typeof text === 'string' && text.trim() !== '') : [];
 }
 
+// "Last checked" (M5-24, Abnahme §7 Punkt 6): the UTC day of the latest health check under `earthx:health`. A red check
+// says "failed" beside the day, with a warning whose tooltip names the reason and the last pass; the dataset stays.
+export function lastCheckedRow(collection: Collection): CatalogueRow {
+  const health = collection['earthx:health'];
+  const day = typeof health?.checked_at === 'string' ? utcDay(health.checked_at) : null;
+  if (!day) return { label: 'Last checked', values: plain(NONE), tip: NOT_CHECKED };
+  if (health?.result !== 'failed') return { label: 'Last checked', values: plain(day) };
+  const passed = typeof health.last_passed_at === 'string' ? utcDay(health.last_passed_at) : null;
+  const reason = typeof health.reason === 'string' && health.reason.trim() !== '' ? health.reason : 'Check failed';
+  return {
+    label: 'Last checked',
+    values: plain(`${day} · failed`),
+    tip: `${reason}\n${passed ? `Last passed ${passed}` : 'Never passed'}`,
+    warn: true,
+  };
+}
+
 // The rows of the details of one dataset (UI-05 §4.3), in the order of a STAC browser.
 export function catalogueRows(dataset: DatasetOption): CatalogueRow[] {
   const c = dataset.collection;
@@ -293,7 +312,7 @@ export function catalogueRows(dataset: DatasetOption): CatalogueRow[] {
     ...(c['earthx:mask'] ? [{ label: 'Mask', values: plain(c['earthx:mask'].asset) }] : []),
     { label: 'Data region', values: plain(typeof region === 'string' && region !== '' ? region : NONE) },
     doiRow(c),
-    { label: 'Last checked', values: plain(NONE), tip: NOT_CHECKED },
+    lastCheckedRow(c),
     {
       label: 'Maturity',
       values: plain(maturity ?? (c['earthx:maturity'] === 'stable' ? 'stable' : NONE)),

@@ -198,7 +198,7 @@ function Details({ dataset, onBack }: { dataset: DatasetOption; onBack: () => vo
           <div key={row.label} className="catalogue-row-pair">
             <dt>
               {row.label}
-              {row.tip && <Tip text={row.tip} />}
+              {row.tip && <Tip text={row.tip} tone={row.warn ? 'warn' : undefined} />}
             </dt>
             <dd>
               {row.bands ? <BandTable bands={row.bands} /> : <Links values={row.values} />}

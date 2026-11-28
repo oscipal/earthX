@@ -17,6 +17,8 @@
 //   - "Add" does not put the dataset into "Search and area" and turn the pages to it, or "Remove" does not take it out;
 //   - in a narrow window the details are not a stage of their own with "Back";
 //   - a value of the details runs out of its column;
+//   - "Last checked" does not show the day of a passed health check, or a red one without "failed" and a warning, or
+//     hides the entry with the red check (M5-24);
 // and writes a screenshot per step.
 //
 //   cd frontend && npm run dev &            # the dev server; no backend is needed, the answers are made up here
@@ -47,9 +49,11 @@ const collection = (id, title, category, extra = {}) => ({
   ...extra,
 });
 const MADE_UP = [
-  collection('relief', 'Relief (made up)', 'elevation'),
+  collection('relief', 'Relief (made up)', 'elevation', {
+    'earthx:health': { status: 'ok', checked_at: '2026-11-28T06:15:00Z', result: 'failed', reason: 'range: answered 200, not 206', last_passed_at: '2026-11-27T06:14:00Z' },
+  }),
   collection('optical-b', 'Optical B (made up)', 'optical'),
-  collection('optical-a', 'Optical A (made up)', 'optical'),
+  collection('optical-a', 'Optical A (made up)', 'optical', { 'earthx:health': { status: 'ok', checked_at: '2026-11-28T06:15:00Z', result: 'passed' } }),
   collection('landcover', 'Land cover (made up)', 'land_cover'),
   collection('closed', 'Closed radar (made up)', 'radar', { 'earthx:access': { cors: null, account: 'free_account' } }),
   collection('proto', 'Prototype radar (made up)', 'radar', { 'earthx:legal_status': 'unclear', 'earthx:legal_note': 'No terms published (made up)' }),
@@ -303,6 +307,21 @@ async function check(browser, { theme, viewport }) {
     [...document.querySelectorAll('.catalogue-row-pair dd')].filter((dd) => dd.scrollWidth > dd.clientWidth + 1).map((dd) => dd.textContent.slice(0, 40)),
   );
   expect('no value runs out of its column', overflow.length === 0, overflow.join(' | '));
+
+  // "Last checked" (M5-24): the day of a passed check; a red one says "failed" beside it with a warning.
+  const lastChecked = async (title) => {
+    if (await win.locator('.catalogue-back').isVisible()) await win.locator('.catalogue-back').click();
+    const entry = win.locator('.catalogue-entry', { hasText: title });
+    expect(`"${title}" stays in the list`, (await entry.count()) === 1);
+    await entry.locator('.catalogue-entry-name').click();
+    const row = win.locator('.catalogue-row-pair').filter({ has: page.locator('dt', { hasText: 'Last checked' }) });
+    return { text: (await row.locator('dd').textContent()).trim(), warn: await row.locator('.tip.warn').count() };
+  };
+  const passed = await lastChecked('Optical A (made up)');
+  expect('a passed check shows its day', passed.text === '2026-11-28' && passed.warn === 0, JSON.stringify(passed));
+  const red = await lastChecked('Relief (made up)');
+  expect('a red check shows "failed" and a warning', red.text === '2026-11-28 · failed' && red.warn === 1, JSON.stringify(red));
+  await shot('4b-last-checked');
 
   await win.locator('.catalogue-head .close-x').click();
   expect('the red x closes the window', !(await win.isVisible()));

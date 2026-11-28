@@ -253,11 +253,7 @@ function AoiExtras() {
 // something a user finds out only once the source disappears): a warning at the
 // label "Datasets", not a paragraph (UI-05, Otto 06.11.2026); the chip on the button stays.
 //
-// No "last checked" date is shown next to it: `earthx:health` carries only
-// `status` (M2-08-3, 2026-09-23) — the field it used to carry alongside dated only
-// the onboarding check, not an actual health check, and stating that would claim
-// something the platform does not know. A real check date comes with the health
-// checks in M5.
+// The date of the latest health check is not shown here but in the Data catalogue ("Last checked", M5-24).
 function MaturityTip() {
   const datasets = useAppStore((s) => s.datasets);
   const selectedDatasetIds = useAppStore((s) => s.selectedDatasetIds);
