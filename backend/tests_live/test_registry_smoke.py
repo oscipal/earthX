@@ -136,7 +136,11 @@ class Probe:
 
     async def range(self, href: str) -> None:
         """16 bytes of the asset: ``206``, and the first bytes are a file of the entry's format."""
-        if not href.startswith("https://") or host_of(href) not in self.config.source.asset_hosts:
+        try:
+            on_asset_host = href.startswith("https://") and host_of(href) in self.config.source.asset_hosts
+        except GatewayError:
+            on_asset_host = False
+        if not on_asset_host:
             raise SmokeFailure("item", "the asset lies on no asset host of the entry")
         part = await self.get("range", href, headers={"range": RANGE})
         if part.status_code != 206:

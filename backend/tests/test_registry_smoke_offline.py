@@ -294,6 +294,20 @@ async def test_an_asset_off_the_asset_hosts_is_refused_before_it_is_read() -> No
     assert len(log) == 2
 
 
+async def test_an_asset_address_the_gateway_refuses_fails_the_row_not_the_run() -> None:
+    config = REGISTRY.get("sentinel-2-c1-l2a")
+    item = _stac_item(config)
+    item["assets"]["visual"]["href"] = "https://[::1]/visual.tif"
+    handler = _answering(
+        lambda r: r.method == "POST" and b"sentinel-2" in r.content, lambda r: _json({"features": [item], "links": []})
+    )
+    rows = await _check(handler, [config, REGISTRY.get("swissalti3d")])
+    assert [(row.result, row.reason) for row in rows] == [
+        ("failed", "item: the asset lies on no asset host of the entry"),
+        ("ok", ""),
+    ]
+
+
 async def test_bytes_of_another_format_fail_the_range() -> None:
     handler = _answering(
         lambda r: "range" in r.headers, lambda r: httpx.Response(206, content=b"PK\x03\x04" + b"\x00" * 12)
