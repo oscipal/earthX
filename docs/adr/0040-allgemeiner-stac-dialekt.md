@@ -1,11 +1,14 @@
 # ADR 0040 — Allgemeiner STAC-Dialekt
 
-- **Status:** **Entwurf**, Fragen an Otto in §12.
-- **Datum:** 2026-11-28.
+- **Status:** **Angenommen** von Otto am 2026-11-28: F1–F6 und F8 jeweils Option 1 (Empfehlung); **F7 anders** (§12a):
+  - V9 gilt für M5 mit diesem ADR als erledigt;
+  - die Umsetzung S1–S4 (§11) kommt nach der Abnahme von M5, zusammen mit dem Block zu `adr/0039`;
+  - zu F2 ergänzt: Platzbedarf in Postgres je 100 000 Items und für rund 20 neue Quellen (§10.1).
+- **Datum:** 2026-11-28 (Entwurf, Draft-PR [#449](https://github.com/oscipal/earthX/pull/449)); 2026-11-28 angenommen.
 - **Aufgabe:** Vorarbeit V9, Teil 1, aus `adr/0031` §5.5 und §12; Auftrag von Otto vom 28.11.2026. Die Nummer 0040 war beim Start frei: Auf `main` endet die Reihe mit 0039, und der einzige offene PR (#446, V6) legt kein ADR an.
 - **Autonomiestufe:** C. Kein Produktivcode.
-  - Geändert sind nur dieses ADR und eine Zeile im Entscheidungslog.
-  - Unverändert bleiben `backend/`, `frontend/`, `scripts/`, Registry, Quellen, Kandidaten, Fixtures, M5-Plan, `.importlinter`, `.github/`, `.claude/`, `CODEOWNERS` und `CLAUDE.md`.
+  - Geändert sind nur dieses ADR, zwei Zeilen im Entscheidungslog und die Zeilen „Noch offen in M5“ und „V3–V9“ des M5-Plans (§6.2, nach Ottos Antwort zu F7).
+  - Unverändert bleiben `backend/`, `frontend/`, `scripts/`, Registry, Quellen, Kandidaten, Fixtures, `.importlinter`, `.github/`, `.claude/`, `CODEOWNERS` und `CLAUDE.md`.
 - **Ziel (Auftrag):** Neue STAC-Quellen brauchen keinen eigenen Dialekt bzw. Adapter mehr. Der Dialekt wird aus den Konformitätsklassen der API (`/conformance`, `conformsTo`) und den Collection-Metadaten abgeleitet (`adr/0011` F6).
 - **Fester Rahmen:**
   - Ausgehende Requests nur über `gateway` (KLAERUNGEN B8); `pystac_client` bleibt draußen (`adr/0005` Regel IV).
@@ -35,7 +38,10 @@ Belegstufen wie in `adr/0031`:
 
 - **Proben der 6 FSDI-Kandidaten** (`backend/catalog/candidates/fsdi-stac/*.probe.json`, zusammen 12 Items) mit einem kurzen Python-Skript ausgewertet: STAC-Version, `stac_extensions`, Asset-Schlüssel, Medientypen, Rollen, Projektion, Prüfsumme. Ergebnisse in §2.3.
 - **Zählabfragen aus Anhang A** in einer Wegwerf-Datenbank mit den Migrationen bis 039 gegen neun synthetische gelistete Zeilen und drei synthetische Rohantworten geprüft (darunter eine kaputte). Jede Zahl kam wie erwartet heraus. PowerShell gibt es in der Sitzung nicht; das Skript um die Abfragen ist deshalb **nicht gelaufen**.
+- **Platzbedarf in pgstac (zu F2, nach der Annahme):** 100 000 synthetische Items in der Form eines materialisierten FSDI-Items (4 Assets mit Prüfsumme, Polygon mit 5 Punkten, `earthx:tile`/`earthx:state`) in eine Wegwerf-Datenbank mit pgstac 0.9.12 geladen, über `pgstac.upsert_items` in Stapeln zu 1 000 wie `catalog/pgstac.py`, danach `VACUUM ANALYZE`. Ergebnis in §10.1.
 - **Keine Quelle abgerufen** (Auftrag: „Echte Quellen nicht abrufen“). Keine STAC-API, kein `/conformance`, keine Datenpixel.
+
+**Gemessen bei Otto am 28.11.2026 [M]:** Zählskript aus Anhang A auf Ottos Bestand (`lauf.txt`: 18:18 Uhr, 36 Lizenzen aus `terms.yaml`, STAC-Quellen `earth-search` und `fsdi-stac`). Geliefert: `stac_verweise.csv`, `stac_hosts.csv`, `stac_je_eintrag.csv`, `stac_merkmale.csv`, `lauf.txt`; `stac_quellen.csv` fehlt. Ergebnisse in §2.4 und §9.1.
 - **Stand der Technik:** Recherche eines Hilfsagenten (`researcher`) am 28.11.2026, rund 50 Abrufe von Spezifikationen und Quelltext über `raw.githubusercontent.com`, keine Datenquelle und kein STAC-Endpunkt. `cloudnativegeo.org` und `stac-utils.github.io` waren aus der Sitzung gesperrt. Belege in §3, Adressen in §15.
 
 ---
@@ -51,8 +57,11 @@ Belegstufen wie in `adr/0031`:
 3. **Empfehlung (§5):** ein allgemeiner Dialekt `stac-api-v1` ohne eigene Werte im Code. Seine Fähigkeiten stehen in einem **Steckbrief je STAC-Quelle** (`backend/catalog/stac_profiles/<source>.yaml`), den der Harvest-Lauf aus Konformität und einer kleinen Messreihe (höchstens 8 Anfragen je Quelle und Lauf) schreibt. Die Laufzeit liest nur den Steckbrief, fragt nie selbst nach der Konformität. Einträge des allgemeinen Dialekts sind **materialisiert** (Coverage aus eigenen Items); föderiert bleibt, was einen handgeschriebenen Dialekt hat. Earth Search bleibt handgeschrieben (Aggregation, Query); die FSDI wechselt, sobald ein Vergleichstest den allgemeinen Dialekt mit ihrem Steckbrief bitgleich zeigt.
 4. **Voller Eintrag (§7):** zehn Pflichtpunkte aus STAC-Sicht, zusätzlich zu `adr/0031` §8. **Gelistet trotz STAC** bleiben u. a. statische Kataloge, Suchen mit Login oder signierten Adressen, Requester Pays, Assets ohne `https`, Collections über der Grenze von 250 000 Items, kaputtes Paging, nicht trennbare Asset-Varianten und mehrere Stände je Kachel.
 5. **Probe und Warteschlange (§8):** Die Probe (V1) bekommt die Rohfassung der Collection der Quelle und die Konformität; heute enthält sie den gelisteten Eintrag aus Postgres, nicht die Antwort der Quelle (`v6-warteschlange.md` §2.1). Die Regel „Adapter“ der Warteschlange (V6) liest den Steckbrief statt der Liste `DIALECTS`; aus einem Grund `adapter` werden genaue Gründe (`stac_static`, `stac_paging`, `stac_auth` …).
-6. **Ehrliche Wirkung (§9) [M]:** Von den 45 Kandidaten vom 27.11. bringt V9 **keinen** in den vollen Weg. 39 kommen aus CKAN und sind einzelne Dateien, keine STAC-Quelle; die 6 der FSDI haben schon einen Dialekt und warten auf Profil, Format und Reihe. V9 zahlt sich erst mit neuen STAC-Quellen aus: den 65 APIs aus dem STAC Index (`adr/0025` §3, Register in M5-21) und weiteren aus `adr/0023` (EODC, CDSE, DLR, JAXA). Die Zählung aus Anhang A zeigt, wie viele gelistete Einträge auf eine STAC-API zeigen.
-7. **Schnitt (§11):** vier Aufgaben der Stufe B, je unter dem Richtwert: Steckbrief und Ableitung (rein, offline), Messreihe im Harvest, allgemeiner Dialekt, Probe und Warteschlange. Empfehlung F7: die ersten beiden jetzt (sie prüfen sich an den zwei bekannten Dialekten selbst), den Dialekt mit der ersten neuen STAC-Quelle.
+6. **Ehrliche Wirkung (§9) [M]:** Von den 45 Kandidaten vom 27.11. bringt V9 **keinen** in den vollen Weg. 39 kommen aus CKAN und sind einzelne Dateien, keine STAC-Quelle; die 6 der FSDI haben schon einen Dialekt und warten auf Profil, Format und Reihe. V9 zahlt sich erst mit neuen STAC-Quellen aus: den 65 APIs aus dem STAC Index (`adr/0025` §3, Register in M5-21) und weiteren aus `adr/0023` (EODC, CDSE, DLR, JAXA).
+   - **Zählung bei Otto (§9.1):** Außer den bekannten Quellen zeigen gelistete Einträge auf genau eine fremde STAC-API: `geoservice.dlr.de` mit 30 Einträgen aus GovData, davon 25 sichtbar, alle K2. Die DLR ist damit der mögliche erste Kandidat für S3 nach M5.
+   - **Statische Kataloge:** ein Host (Kanton Bern) mit 205 Einträgen, alle mit verborgenem Link.
+   - **Merkmale:** Keine der 515 Collections der FSDI hat `item_assets` oder erklärt eine Erweiterung, 484 nennen die Projektion in `summaries`. Alle 9 von Earth Search haben `item_assets` mit Rollen.
+7. **Schnitt (§11):** vier Aufgaben der Stufe B, je unter dem Richtwert: Steckbrief und Ableitung (rein, offline), Messreihe im Harvest, allgemeiner Dialekt, Probe und Warteschlange. **Entschieden (F7, Otto 28.11.2026):** V9 ist für M5 mit diesem ADR erledigt; S1–S4 kommen nach der Abnahme von M5, zusammen mit dem Block zu `adr/0039`.
 
 ---
 
@@ -120,6 +129,28 @@ Ausgewertet: 6 Proben, 12 Items, alle `stac_version: 1.0.0`.
 - **Varianten nur über ein Herstellerfeld:** Eine Collection hat je Item drei COG mit gleichem Medientyp und gleichem `gsd`; sie unterscheiden sich nur in `geoadmin:variant`. Eine Regel nach Medientyp und `gsd` (G6) kann sie nicht trennen.
 - **Mischformate:** Neben COG stehen GeoPackage, ZIP und NetCDF im selben Item. Die Wahl des Assets ist je Collection zu treffen, nicht je Quelle.
 - **Die Collection der Probe ist nicht die der Quelle:** Sie ist der gelistete Eintrag aus Postgres (`v6-warteschlange.md` §2.1). `item_assets`, `summaries` und die Konformität der API fehlen darin; die Probe kann den Dialekt so nicht ableiten (§8.1).
+
+### 2.4 Was die geernteten Collections zeigen (Zählung bei Otto) [M]
+
+Aus `stac_merkmale.csv`, je Collection der Rohantwort, die der Harvest behält:
+
+| Merkmal | FSDI (515) | Earth Search (9) |
+|---|---|---|
+| `stac_version` | 1.0.0: 515 | 1.0.0: 9 |
+| erklärte Erweiterungen (`stac_extensions`) | keine | `item-assets` 9, `raster` 6, `eo` 5, `scientific` 6, `view` 5, `storage` (v1) 1, `sar` 1, `sat` 1 |
+| `item_assets` | 0 | 9, alle mit Rollen; Daten-Assets COG 8, JPEG 2000 2 |
+| Assets an der Collection | 40 (CSV 20, ZIP 13, GeoPackage 6, GRIB 3, PDF 3); 37 davon ohne Rollen; kein COG | 0 |
+| `summaries` | `proj` 484, `gsd` 33 | `gsd` 8, `platform` 8, `eo` 6, `instruments` 5, `storage` 3, `proj` 2 |
+| `license` | `proprietary` 492, eine Kennung 23 | `proprietary` 9 |
+| Link `rel=license` | 432 ja, 83 nein | 9 ja |
+| Zeitraum ohne Ende | 0 | 6 |
+
+**Folgen [A]:**
+
+- **Die Ableitung aus `item_assets` trägt bei der FSDI nie**, bei Earth Search immer. Für die FSDI kommen Asset-Schlüssel und Medientypen nur aus den Items der Probe (§2.3, §8.1). Die Probe muss also Items mitbringen; das tut sie bei STAC-Quellen schon (`adr/0031` §4.4, Nachtrag M5-20).
+- **Projektion an der Collection** steht bei der FSDI fast überall in `summaries` (484 von 515), obwohl keine Collection die Projection-Extension erklärt. Das bestätigt §2.3: Felder lesen, nicht `stac_extensions`.
+- **83 FSDI-Collections mit `proprietary` ohne Lizenz-Link** halten nach V6 (F1 = 2) an, sobald sie Kandidaten werden. Das ist eine Frage der Lizenz, nicht des Dialekts; V9 ändert daran nichts.
+- **Storage v1** kommt bei Earth Search vor (eine Collection, Requester Pays). Der Nebenbefund zu Storage v2 (§3.2) betrifft also heute keine geerntete Collection.
 
 ## 3. Stand der Technik
 
@@ -396,6 +427,27 @@ Die Weg-Regeln von V6 bleiben ein Tupel; nur `FullWay.blockers()` liest zusätzl
 - **Gelistete Einträge, die auf eine STAC-API zeigen:** Zahl unbekannt; Anhang A zählt sie je Host.
 - **Rückwirkend die FSDI:** 209 Collections lagen am 27.11. über dem Verify-Budget, 53 ohne lesbares Format (`docs/harvest/laeufe/2026-11-27/README.md`). Für die FSDI ändert V9 nichts am Adapter, aber die Pflichtpunkte aus §7.1 werden für sie dieselben wie für jede STAC-Quelle.
 
+### 9.1 Zählung bei Otto: gelistete Einträge mit STAC-Verweis [M]
+
+Aus `stac_hosts.csv`, `stac_verweise.csv` und `stac_je_eintrag.csv` (28.11.2026). Bezugsgröße: GovData 169 973 Einträge, davon 81 250 sichtbar; opendata.swiss 16 328, davon 6 402 sichtbar.
+
+| Host | Art | Einträge | davon sichtbar | Lizenz | Quelle der Einträge | bekannte STAC-Quelle? |
+|---|---|---|---|---|---|---|
+| `data.geo.admin.ch` | STAC Browser | 566 | 5 | K1, K2 | fast nur opendata.swiss, meist `duplicate` | ja (FSDI) |
+| `geofiles.be.ch` | statischer Katalog (`catalog.json`, `collection.json`) | 205 | 0 (alle Link verborgen) | K1 | opendata.swiss; 15 Raster, 190 Vektor | nein |
+| `data.geo.admin.ch` | Collection der API | 32 | 0 | K1, K2 | opendata.swiss, 30 `duplicate`, 2 in Prüfung | ja (FSDI) |
+| `geoservice.dlr.de` | Collection der API | 30 | 25 | K2 | GovData | **nein** |
+
+**Lesart [A]:**
+
+- **Nur eine fremde STAC-API:** Unter rund 186 000 gelisteten Einträgen aus CKAN zeigen 30 auf eine STAC-API, die keine Quelle ist, alle auf die DLR. Die übrigen Verweise zeigen auf die FSDI, die schon direkt geerntet wird; die Dublettenerkennung hat sie fast alle als `duplicate` erkannt.
+- **DLR als möglicher erster Kandidat für S3 nach M5:**
+  - 30 Einträge, 25 sichtbar, alle K2 (Lizenzstufe `processing` möglich nach B11, Nachtrag 27.11.).
+  - Die 25 sichtbaren sind nach Datenart 14 Raster, 8 Dienst und 3 sonstige.
+  - Vor der Aufnahme als Quelle: Zugang und Login (`adr/0023` §5.4, Belegstufe S: „Der Download braucht dort möglicherweise ein Login.“), Hosts der Assets, Lizenz der Collections. Die Messreihe aus S2 zeigt Konformität und Paging, Verify zeigt den Zugang (`stac_auth`, §7.2). Die Aufnahme unter `backend/catalog/sources/` entscheidet Otto (neuer Host).
+- **Statische Kataloge (F5):** ein Host mit 205 Einträgen, keiner sichtbar. Das stützt F5 = 1: eine eigene Aufgabe lohnt heute nicht.
+- **Folge für die Reihenfolge nach M5:** Der Nutzen von S3 hängt an neuen Quellen: der DLR, den APIs aus dem STAC Index (M5-21) und denen aus `adr/0023`. Aus dem heutigen Bestand allein kommt kein weiterer STAC-Kandidat.
+
 ## 10. Kosten und Risiken
 
 **Kosten [A]:**
@@ -403,7 +455,7 @@ Die Weg-Regeln von V6 bleiben ein Tupel; nur `FullWay.blockers()` liest zusätzl
 - Bau: vier PRs der Stufe B (§11), zusammen rund 1 200–1 500 Zeilen Code und Tests.
 - Quellen: höchstens 8 Anfragen je STAC-Quelle und Lauf zusätzlich; bei 10 Quellen 80 Anfragen je Lauf.
 - Laufzeit: Materialisieren bis 250 000 Items rund 45 Minuten je Collection beim ersten Lauf; danach bedingt (`ETag`, `updated`) oder voll, wo die Quelle keine Validatoren hat.
-- Speicher: Items in pgstac; 100 000 Items rund 280 MB Metadaten (M5-08 §2).
+- Speicher: rund 150 MB in Postgres je 100 000 Items in der Form der FSDI (§10.1); übertragen werden dafür rund 280 MB (M5-08 §2).
 
 **Risiken:**
 
@@ -418,6 +470,34 @@ Die Weg-Regeln von V6 bleiben ein Tupel; nur `FullWay.blockers()` liest zusätzl
 | Ein Fehler im allgemeinen Dialekt trifft alle Quellen | Vergleichstest gegen die FSDI-Fixtures (§5.4), Golden-Test Earth Search bleibt; Fixtures synthetisch je Paging-Form |
 | Ableitung aus `stac_extensions` übersieht Felder | Felder selbst lesen (§2.3) |
 
+### 10.1 Platzbedarf in Postgres (zu F2)
+
+**Gemessen [M]** (Methode oben): 100 000 synthetische Items in der Form eines materialisierten FSDI-Items.
+
+| Größe | Wert |
+|---|---|
+| JSON der Items, wie sie in pgstac gehen | 222 MB, rund 2 200 Bytes je Item |
+| Zuwachs der Datenbank nach `VACUUM ANALYZE` | **150 MB, rund 1 500 Bytes je Item** |
+| davon Tabelle der Items (Partition) | 137 MB |
+| davon Indizes | 13 MB |
+| davon TOAST | 1 MB |
+| Dauer des Ladens in der Sitzung | 7 min (417 s) |
+
+pgstac legt das Item als `jsonb` ab; das ist kleiner als der JSON-Text. Die Items der Probe der FSDI (§2.3) haben 1–39 Assets; das Muster mit 4 Assets liegt im üblichen Bereich.
+
+**Schätzung für rund 20 neue Quellen [A]:**
+
+| Annahme | Items | Platz bei 1 500 B je Item | Platz bei 3fach größeren Items |
+|---|---|---|---|
+| klein: je Quelle 2 Collections mit 20 000 Items | 0,8 Mio. | rund 1,2 GB | rund 3,6 GB |
+| mittel: je Quelle 5 Collections mit 50 000 Items | 5 Mio. | rund 7,5 GB | rund 22 GB |
+| obere Grenze: je Quelle 10 Collections an der Grenze von 250 000 Items | 50 Mio. | rund 75 GB | rund 225 GB |
+
+- **„3fach größere Items“** steht für Satellitenszenen mit vielen Bändern und Metadaten-Assets, etwa im Stil von Sentinel-2 bei Earth Search (viele Bänder als eigene Assets, `eo`, `raster`, `view`). Der Faktor ist geschätzt, nicht gemessen.
+- **Wahrscheinlich ist der mittlere Fall oder darunter [A]:** Die FSDI hat 515 Collections, von denen 6 Kandidaten wurden (§9). Bei der DLR sind es nach §9.1 rund 25 Collections mit Verweis aus GovData; wie viele Items sie haben, zeigt erst S2.
+- **Dazu kommen:** WAL und Sicherungen (je nach Betrieb noch einmal etwa die Größe der Daten), der Index der Suche über gelistete Einträge ist davon nicht berührt (gelistete Einträge liegen nicht in pgstac, B13).
+- **Stellschrauben, falls es eng wird:** die Grenze aus F2 senken; `item_states: latest` lädt nur den jüngsten Stand je Kachel (M5-08); Metadaten-Assets (Rollen `metadata`, `thumbnail`) beim Materialisieren weglassen, eine Entscheidung im Plan von S3.
+
 ## 11. Schnitt in Umsetzungsaufgaben (V9 Teil 2)
 
 | | Inhalt | Stufe | Größe [A] | hängt ab von |
@@ -428,9 +508,13 @@ Die Weg-Regeln von V6 bleiben ein Tupel; nur `FullWay.blockers()` liest zusätzl
 | **S4** | Probe mit Rohfassung der Collection und Verweis auf den Steckbrief (V1); Regel „Adapter“ und neue Gründe in `queue` (V6); Nachträge an `adr/0031` §8, §9 und `adr/0011` §11b | B | ~300 | S1, V6 gemergt |
 
 - Jede Aufgabe unter dem Richtwert von etwa 400 Zeilen ohne erzeugte Dateien.
-- **Empfehlung (F7):** S1, S2 und S4 jetzt; sie liefern in jedem Lauf Steckbriefe für Earth Search und die FSDI und prüfen die Ableitung an zwei bekannten Antworten. S3 mit der ersten neuen STAC-Quelle, die Otto aufnimmt, oder mit dem Wechsel der FSDI.
+- **Entschieden (F7, Otto 28.11.2026):** V9 gilt für M5 mit diesem ADR als erledigt. S1–S4 kommen nach der Abnahme von M5, zusammen mit dem Block zu `adr/0039` (Projektplan §4, Anzeige-Block). Die Reihenfolge innerhalb bleibt S1 → S2 → S3, S4 nach S1; S1 und S2 prüfen die Ableitung zuerst an Earth Search und der FSDI.
+- Vorgeschlagen war: S1, S2 und S4 sofort, S3 mit der ersten neuen STAC-Quelle.
+- **Möglicher erster Kandidat für S3 nach M5:** die STAC-API der DLR (`geoservice.dlr.de`; 30 gelistete Einträge aus GovData, 25 sichtbar, alle K2; §9.1). Vorher entscheidet Otto die Aufnahme als Quelle; Zugang und Login prüft S2 bzw. Verify.
 
-## 12. Fragen an Otto
+## 12. Fragen an Otto — beantwortet am 2026-11-28 (§12a)
+
+Die Fragen stehen mit ihrem ursprünglichen Wortlaut da.
 
 **F1 — Wo stehen die abgeleiteten Fähigkeiten (§5.1)?**
 1. Steckbrief je Quelle `backend/catalog/stac_profiles/<source>.yaml`, vom Harvest-Lauf gemessen, im Image, Diff im Lauf-PR **(Empfehlung)**
@@ -469,17 +553,25 @@ Die Weg-Regeln von V6 bleiben ein Tupel; nur `FullWay.blockers()` liest zusätzl
 1. Du lässt das Skript laufen und schickst die CSV-Dateien; die Zahlen kommen als Nachtrag in §9 und entscheiden F5 und F7 mit **(Empfehlung)**
 2. nicht nötig, entscheide ohne Zahlen
 
+## 12a. Antworten Otto (28.11.2026)
+
+- **F1–F6 = 1**, wie empfohlen: Steckbrief je Quelle als Datei (F1); immer materialisiert, höchstens 250 000 Items je Collection (F2); Earth Search bleibt handgeschrieben, die FSDI wechselt nach bitgleichem Vergleichstest (F3); keine Filter an der Quelle (F4); statische Kataloge bleiben gelistet (F5); eine Änderung am Steckbrief einer Quelle mit vollen Einträgen hält den automatischen Merge an (F6).
+- **Zu F2 ergänzt:** Schätzung des Platzbedarfs in Postgres je 100 000 Items und für rund 20 neue Quellen. Eingetragen als §10.1.
+- **F7 anders:** V9 gilt für M5 mit diesem ADR als erledigt. S1–S4 kommen nach der Abnahme von M5, zusammen mit dem Block zu `adr/0039`. Eingetragen in §0, §11, im M5-Plan §6.2 (Zeilen „Noch offen in M5“ und „V3–V9“) und im Entscheidungslog.
+- **F8 = 1:** Die Zählung aus Anhang A lief am 28.11.2026 bei Otto; eingetragen in §0, §2.4 und §9.1.
+- **Nachtrag (Otto, 28.11.2026):** Die DLR (`geoservice.dlr.de`, 30 Einträge, 25 sichtbar, K2) ist der mögliche erste Kandidat für S3 nach M5 (§9.1, §11).
+
 ## 13. Folgen
 
-- Mit der Annahme: Nachträge an `adr/0031` §8 und §9 (Fall 2 nach §8.3), an `adr/0011` §11b (allgemeiner Dialekt neben den handgeschriebenen) und an `KLAERUNGEN` B13 (Steckbriefe als gemessene Dateien im Image, keine Kuratierung).
-- Aufgaben S1–S4 in den M5-Plan §6.2 (Zeile „V3–V9“) durch die nächste Doku-Runde oder Otto, nicht in diesem PR.
+- Mit der Umsetzung (S4): Nachträge an `adr/0031` §8 und §9 (Fall 2 nach §8.3), an `adr/0011` §11b (allgemeiner Dialekt neben den handgeschriebenen) und an `KLAERUNGEN` B13 (Steckbriefe als gemessene Dateien im Image, keine Kuratierung).
+- M5-Plan §6.2: V9 als für M5 erledigt vermerkt, S1–S4 nach der Abnahme mit dem Block zu `adr/0039` (in diesem PR). Ein Eintrag der Aufgaben in den Projektplan beim Anzeige-Block folgt mit der nächsten Doku-Runde.
 - Neue STAC-Quellen bleiben je eine Entscheidung von Otto (neuer Host, Lizenz der Quelle); V9 nimmt keine Quelle auf.
 
 ## 14. Risiken und Grenzen dieses Entwurfs
 
 - **Stufe C:** Größen, Zeiten und die Grenze von 250 000 Items sind Schätzungen [A].
 - **Keine Messung an einer Quelle:** Alle Aussagen zu fremden Servern stammen aus Spezifikation und Quelltext (§3); ob sie sich so verhalten, zeigt erst S2.
-- **Zählung offen:** Anhang A ist an einer Wegwerf-Datenbank geprüft, das PowerShell drumherum nicht.
+- **Zählung:** am 28.11.2026 bei Otto gelaufen (§2.4, §9.1); `stac_quellen.csv` kam nicht mit, die Zahl der gelisteten Einträge der STAC-Quellen steht deshalb nicht im ADR. Die Erkennung von STAC-Verweisen geht über die Form der Adresse; Verweise ohne `stac` im Pfad zählt sie nicht.
 
 ## 15. Quellen
 
@@ -510,6 +602,8 @@ Die Weg-Regeln von V6 bleiben ein Tupel; nur `FullWay.blockers()` liest zusätzl
 ---
 
 ## Anhang A — Zählung aus Ottos Bestand
+
+**Gelaufen bei Otto am 28.11.2026;** Ergebnisse in §2.4 und §9.1.
 
 **Wozu:** F5, F7 und §9 brauchen zwei Zahlen, die nur Ottos Datenbank hat:
 
