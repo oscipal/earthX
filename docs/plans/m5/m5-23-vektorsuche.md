@@ -118,8 +118,21 @@ Bester Wert je Modell, bei dem Filter- und Negativfragen bestehen; die Schwelle 
 
 ### 4.2a Bauzeit mit dem Modell [M]
 
-- **CI, Job `compose-topology`, Schritt „Build images“** (`docker compose build`, alle Dienste): auf `main` 69 s (Lauf 2166), mit der Stufe `model-files` 86 s (Lauf 2170, PR 1); der ganze Job 2:23 gegen 2:46 min. Der Job hat keinen Cache über Läufe hinweg; jeder Lauf baut die Stufe kalt und lädt das Modell (415 MB) neu. Innerhalb des Laufs nutzt der folgende Bau des Runners die Schichten (1–2 s wie auf `main`). Die vier Test-Teile bauen nur das Postgres-Image und sind nicht betroffen.
-- **Mit Cache** gibt es in der CI also heute nicht. Gemessen in der Sitzung, nur die Stufe `model-files`: kalt 47 s, aus dem Cache 0,3 s. Ein Cache vom Typ `gha` für `compose-topology` (wie bei Postgres in M5-43) hieße eine Änderung an `.github/workflows/ci.yml`; nicht in diesem PR, nur mit Erlaubnis.
+- **CI, Job `compose-topology`, Schritt „Build images“** (`docker compose build`, alle Dienste): auf `main` 69 s (Lauf 2166), mit der Stufe `model-files` 86 s (Lauf 2170, PR 1); der ganze Job 2:23 gegen 2:46 min. Der Job hatte bis PR #442 keinen Cache über Läufe hinweg; jeder Lauf baute die Stufe kalt und lud das Modell (415 MB) neu. Innerhalb des Laufs nutzt der folgende Bau des Runners die Schichten (1–2 s wie auf `main`). Die vier Test-Teile bauen nur das Postgres-Image und sind nicht betroffen.
+- **Mit Cache (28.11.2026, PR [#442](https://github.com/oscipal/earthX/pull/442)) [M]:** Die Stufe `model-files` kommt in `compose-topology` aus dem GitHub-Actions-Cache (buildx, `type=gha`, `mode=max`); Hugging Face wird nur bei einem Fehltreffer abgerufen. Der Cache-Schlüssel ist `model-<Revision, 12 Zeichen>-<Hash der vier Modell-ARG-Zeilen>`; Revision und Prüfsummen im Dockerfile sind unverändert. Gecacht wird nur diese Stufe (Schätzung ~0,5 GB, nicht gemessen) von 10 GB je Repo, der Postgres-Cache aus M5-43 bleibt unberührt.
+- **Gemessen** (CI, Lauf 2197 kalt, 2195 und 2198 warm; der Cache lag vorher schon vor, „kalt“ heißt `no-cache` im Schritt der Modell-Stufe):
+
+| | „Build the model stage“ | „Build images“ | ganzer Job |
+|---|---|---|---|
+| `main` ohne Modell (Lauf 2166) | — | 69 s | 2:23 |
+| `main` mit Modell, kalt (Lauf 2170) | — | 86 s | 2:46 |
+| PR kalt (2197) | 35 s | 72 s | 3:14 |
+| PR warm 1 (2195) | 11 s | 116 s | 3:49 |
+| PR warm 2 (2198) | 19 s | 112 s | ≈4:10 |
+
+- **Ergebnis:** Hugging Face wird in warmen Läufen nicht mehr gefragt („Build images“ zeigt die Modell-Stufe als `CACHED`). **Schneller wird die CI dadurch nicht, sondern langsamer:** Der Job braucht mit dem Builder `docker-container` (nötig für `type=gha`) 40–100 s mehr als auf `main`, auch im warmen Lauf. Gründe, soweit am Log zu sehen: `setup-buildx` 6–8 s, der Export jedes der acht Images in den lokalen Docker (je 15–19 s, parallel) und `pip install` der App-Stufe, die weiter jedes Mal läuft (~30 s). Die Streuung zwischen Läufen ist groß (Build images 72 s kalt gegen 112–116 s warm); die Ursache der langsameren warmen Läufe ist nicht geklärt, drei Läufe reichen nicht für eine Aussage über Mittelwerte.
+- **Dafür war nötig** (Fehlschläge auf dem Weg, alle behoben): ein benannter Builder für `docker compose build` und `docker build` (`BUILDX_BUILDER`), sonst baut der Runner-Stufe `pip install` neu und die Layer-Prüfung „Runner image carries the same layers“ scheitert; `--load` beim Runner-Bau; die Modell-Stufe wird im Vorschritt mit `type=tar,dest=/dev/null` ausgegeben, weil ein reiner Cache-Import nur ein Verweis bleibt und Compose die Stufe sonst neu baut.
+- **Offen für Otto:** Der Nutzen ist die Unabhängigkeit von Hugging Face in warmen Läufen, nicht die Bauzeit. Soll die Änderung bleiben, ließe sich die Zeit nur senken, wenn auch die App-Stufe (`pip install`, ~1 GB, mit Gefahr für die 10 GB) gecacht oder `compose-topology` ganz auf `docker/bake-action` umgestellt wird; beides wäre ein eigener PR.
 - **Bei Otto:** Der erste `docker compose build` lädt das Modell einmal; danach liegt die Stufe im lokalen Cache und kostet nichts, solange Revision und Prüfsummen gleich bleiben.
 
 ### 4.3 Einbetten in `catalog-load`

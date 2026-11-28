@@ -1866,6 +1866,20 @@ MAX_LISTING_IDENTIFIER_CHARS = 300
 _LISTING_KEY = re.compile(r"[a-z][a-z0-9-]{1,62}:[^\s\x00-\x1f\x7f]{1,%d}" % MAX_LISTING_IDENTIFIER_CHARS)
 
 
+#: The name of an onboarding profile (adr/0031 §7.1), the stem of its file under ``backend/catalog/profiles/``.
+PROFILE_NAME = re.compile(r"[a-z][a-z0-9-]{0,62}")
+#: A field of an entry by its path, the names of nested fields joined by dots (``viewer.min_zoom``).
+_FIELD_PATH = re.compile(r"[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*")
+
+
+@dataclass(frozen=True, slots=True)
+class ProfileDeviation:
+    """A field in which an entry departs from its profile, and why (adr/0031 §7.1): what the onboarding report shows."""
+
+    field: str
+    reason: str
+
+
 @dataclass(frozen=True, slots=True)
 class DatasetConfig:
     """One dataset, everything the platform decides about it before asking the source."""
@@ -1990,6 +2004,12 @@ class DatasetConfig:
     # factor 20 or 10 of ``sar_db``. Empty by default like ``band_classes``; an entry with ``sar_backscatter`` names every
     # radar band here (DS-05a A3).
     sar_quantity: Mapping[str, SarQuantity] = field(default_factory=dict)
+    # The profile the entry was written from and the fields in which it departs from it, each with its reason (adr/0031
+    # §7.1, V2). Every field still stands in the entry (B10); `tests/catalog/test_profiles.py` holds each field of the
+    # profile equal to it or named here. Nothing else reads the two. Empty by default: an entry from before the profiles,
+    # or of a kind without one, names none.
+    profile: str | None = None
+    deviations: tuple[ProfileDeviation, ...] = ()
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "band_units", MappingProxyType(dict(self.band_units)))
@@ -2020,6 +2040,7 @@ class DatasetConfig:
         self._check_band_descriptions()
         self._check_band_classes()
         self._check_also_listed_as()
+        self._check_profile()
         self._check_band_scaling()
         self._check_sar_quantity()
         self._check_band_looks()
@@ -2048,6 +2069,29 @@ class DatasetConfig:
                 )
         if len(set(self.also_listed_as)) != len(self.also_listed_as):
             raise ConfigError(f"{self.dataset_id}: also_listed_as names a listing twice")
+
+    def _check_profile(self) -> None:
+        """A profile by its name, deviations only with one, each field once and none below another, each reason one line.
+        Whether the profile exists and the fields are fields of it is for `catalog.profiles`."""
+        if self.profile is not None and (not isinstance(self.profile, str) or not PROFILE_NAME.fullmatch(self.profile)):
+            raise ConfigError(f"{self.dataset_id}: profile is the name of a profile, lower case with hyphens")
+        if not isinstance(self.deviations, tuple):
+            raise ConfigError(f"{self.dataset_id}: deviations is a list of field and reason")
+        if self.deviations and self.profile is None:
+            raise ConfigError(f"{self.dataset_id}: deviations need a profile to deviate from")
+        paths = []
+        for deviation in self.deviations:
+            if not isinstance(deviation.field, str) or not _FIELD_PATH.fullmatch(deviation.field):
+                raise ConfigError(f"{self.dataset_id}: the field of a deviation is a path of names joined by dots")
+            reason = deviation.reason
+            if not isinstance(reason, str) or not reason.strip() or reason != reason.strip() or "\n" in reason:
+                raise ConfigError(f"{self.dataset_id}: the reason of deviation {deviation.field} is one line of text")
+            paths.append(deviation.field)
+        if len(set(paths)) != len(paths):
+            raise ConfigError(f"{self.dataset_id}: deviations name a field twice")
+        for path in paths:
+            if any(other.startswith(f"{path}.") for other in paths):
+                raise ConfigError(f"{self.dataset_id}: deviation {path} already covers the fields below it")
 
     def _check_limitations(self) -> None:
         """Each limitation one sentence of one line, each once."""
@@ -3115,6 +3159,7 @@ for _entry_part in (
     StepPreset,
     Notice,
     LineTimes,
+    ProfileDeviation,
     DatasetConfig,
     RetiredDataset,
 ):

@@ -34,6 +34,14 @@ keywords:
 - Höhe
 - Schweiz
 category: elevation
+# The onboarding profile this entry follows (adr/0031 §7.1, V2): every field still stands in this file (B10); the
+# fields in which it departs from `catalog/profiles/elevation.yaml` are listed with their reason.
+profile: elevation
+deviations:
+- field: viewer.min_zoom
+  reason: With tiles of 1 km, z13 is the first level whose tile reads at most 32 files.
+- field: viewer.max_zoom
+  reason: Two levels past z18, the level of the native 0.5 m.
 # The one provider of the collection with its roles and url (measured 09.11.2026): the collection names no host
 # role, though the same office runs the FSDI.
 providers:
