@@ -290,6 +290,8 @@ jobs:
     # Gates every PR (M1-02): the target package backend/earthx/ exists now,
     # so a violation of architekturplan.md 3.1 has something to be caught in.
     runs-on: ubuntu-latest
+    env:
+      BUILDX_BUILDER: earthx-ci
     steps:
       - uses: actions/checkout@v4
         with:
@@ -330,6 +332,8 @@ jobs:
     # object store is Garage now, and the name no longer names a product, so
     # a future replacement does not need a second rename here.
     runs-on: ubuntu-latest
+    env:
+      BUILDX_BUILDER: earthx-ci
     steps:
       - uses: actions/checkout@v4
         with:
@@ -363,8 +367,13 @@ jobs:
       # the old one ages out. Only this stage is cached (about 0.5 GB of the 10 GB per repository),
       # so the Postgres cache of M5-43 is not pushed out. The build below uses the builder this
       # step fills (setup-buildx makes it the default one).
+      # One named builder for every build of the job (BUILDX_BUILDER below): `docker compose build` and
+      # `docker build` must share its cache, or the runner image would be built a second time from
+      # scratch and its layers would differ from the worker's.
       - uses: docker/setup-buildx-action@v3
         if: steps.scope.outputs.docs_only != 'true'
+        with:
+          name: earthx-ci
 
       - name: Scope of the model cache (from the pinned model)
         if: steps.scope.outputs.docs_only != 'true'
@@ -389,14 +398,6 @@ jobs:
       - name: Build images
         if: steps.scope.outputs.docs_only != 'true'
         run: docker compose build
-
-      - name: Diagnose builders
-        if: steps.scope.outputs.docs_only != 'true'
-        run: |
-          docker buildx ls
-          docker buildx du | head -30
-          env | grep -iE 'BUILDX|COMPOSE|DOCKER' || true
-          docker compose version
 
       # M4-16b (adr/0016 F7 Teil 2, §12b): the runner stage of backend/Dockerfile
       # on the layers the build above left in the cache. The checks run with the
