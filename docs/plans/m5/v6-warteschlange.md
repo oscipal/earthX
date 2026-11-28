@@ -1,6 +1,6 @@
 # V6 — Warteschlange des Onboardings: Plan-Schritt
 
-**Status (28.11.2026):** Plan mit Fragen F1–F6 an Otto (§13). Gebaut wird im selben Draft-PR nach den Empfehlungen; bei F1 nach Ottos Vorgabe (§13, F1).
+**Status (28.11.2026):** Plan mit Fragen F1–F6 an Otto (§13), umgesetzt im selben Draft-PR [#446](https://github.com/oscipal/earthX/pull/446) nach den Empfehlungen (§14). Ausnahme ist F1: Dort ist Ottos Vorgabe gebaut, empfohlen ist Option 2.
 **Aufgabe:** Vorarbeit V6 aus `adr/0031` §12, Auftrag von Otto vom 28.11.2026. **Stufe B.** Rahmen ist `docs/plans/m5/m5-discovery-und-suche.md` §6.2 (Zeile „V1–V9“ mit der Vorgabe für V6 zu abweichenden Lizenzangaben), Grundlage `docs/plans/m5/v2-profile.md`.
 **Grundlagen:**
 - `adr/0031` §4 (Warteschlange), §8 (zwei Wege), §9 (Abbruchregeln), §12 (V6), mit den Nachträgen aus `adr/0033`;
@@ -221,10 +221,10 @@ python -m earthx.discovery.queue [--json] [--exclude <id> ...] [--catalog <ordne
 
 ### 7.3 `docker compose` für Otto
 
-Neuer Dienst `onboarding-queue` im Profil `onboarding`, ohne Datenbank und ohne Netz (`network_mode: none`). Er bindet `./backend/catalog` des Checkouts **nur lesend** an `/app/catalog`. So rechnet er auf Ottos Stand, auch mit Kandidaten und Profilen, die nie im Image liegen. Befehl für PowerShell 5.1 aus dem Repo-Wurzelverzeichnis:
+Neuer Dienst `onboarding-queue` im Profil `harvest` (wie die übrigen Werkzeuge des Harvest-Laufs bei Otto; so prüft ihn auch `test_harvest_container_files.py`), ohne Datenbank und ohne Netz (`network_mode: none`). Er bindet `./backend/catalog` des Checkouts **nur lesend** an `/app/catalog`. So rechnet er auf Ottos Stand, auch mit Kandidaten und Profilen, die nie im Image liegen. Befehl für PowerShell 5.1 aus dem Repo-Wurzelverzeichnis:
 
 ```powershell
-docker compose --profile onboarding run --build --rm onboarding-queue
+docker compose run --build --rm onboarding-queue
 ```
 
 ---
@@ -267,7 +267,7 @@ Folgen:
 
 - **Abzug:** 0. Kein Kandidat ist voll angebunden oder gesperrt, alle sind `published`.
 - **Voll:** 0.
-- **Gehalten:** 28 wegen der Lizenzangabe (§5.2), mit 5 zu prüfenden Links. Ohne die Vorgabe wären sie gelistet (F1, Option 2).
+- **Gehalten:** 28 wegen der Lizenzangabe (§5.2), mit 4 zu prüfenden Links. Ohne die Vorgabe wären sie gelistet (F1, Option 2).
 - **Gelistet:** 17, alle `govdata` (Adapter; dazu Format und Profil).
 - **Gelistet ohne die Vorgabe:** von den 28 die 20 aus `opendata-swiss` (Adapter) und die 6 aus `fsdi-stac` (Profil; zwei dazu Format), außerdem die beiden BSH-Kandidaten aus `govdata` (Adapter).
 
@@ -317,7 +317,7 @@ Schätzung [A]: etwa 450 Zeilen Code, 450 Zeilen Tests, 30 Zeilen Daten und Comp
 ## 13. Fragen an Otto
 
 **F1 — Abweichende Lizenzangabe der Probe (§2.1, §5.2)?**
-1. Deine Vorgabe wörtlich: `proprietary`/`other` in der Probe hält an, bis du die Lizenz-URL unter `licence_links_checked` einträgst; dazu SPDX, Link, Regel und Flags (heute 28 gehalten, 5 Links) **(gebaut)**
+1. Deine Vorgabe wörtlich: `proprietary`/`other` in der Probe hält an, bis du die Lizenz-URL unter `licence_links_checked` einträgst; dazu SPDX, Link, Regel und Flags (heute 28 gehalten, 4 Links) **(gebaut)**
 2. Nach STAC gelesen: `proprietary`/`other` heißt „siehe Link“; es hält nur an, wenn SPDX, Link, Regel oder Flags abweichen oder der Link fehlt (heute 0 gehalten) **(Empfehlung)**: `proprietary` schreibt unser eigener Code aus derselben Lizenz, und den Link hast du in `terms.yaml` schon eingestuft
 3. Wie 1, aber ohne Freigabe-Schlüssel; die 28 warten, bis sich der Harvest ändert
 
@@ -341,5 +341,29 @@ Schätzung [A]: etwa 450 Zeilen Code, 450 Zeilen Tests, 30 Zeilen Daten und Comp
 2. `queue` liest die lokalen Refs `origin/harvest/*` mit `git` und gibt sie zuerst aus
 
 **F6 — Aufruf für dich (§7.3)?**
-1. eigener Compose-Dienst `onboarding-queue` (Profil `onboarding`, Katalog nur lesend, kein Netz) **(Empfehlung)**
+1. eigener Compose-Dienst `onboarding-queue` (Profil `harvest`, Katalog nur lesend, kein Netz) **(Empfehlung)**
 2. kein neuer Dienst; ein längerer `docker compose run` mit `--entrypoint` und `-v`
+
+---
+
+## 14. Umsetzung (28.11.2026)
+
+Gebaut nach den Empfehlungen F2–F6; bei F1 Option 1, also Ottos Vorgabe. Eine andere Antwort auf F1 ändert nur `_probe_licence` in `queue.py` und deren Tests; die Antworten auf F3 und F4 ändern nur `FullWay.overridable` bzw. `series_key`.
+
+- **Code:**
+  - `discovery/steering.py`: Lader für `onboarding.yaml`;
+  - `discovery/queue.py`: Warteschlange, Weg-Regeln `FullWay` und `ListedWay` als Tupel `WAYS`, Befehl;
+  - `discovery/propose.py`: Die Hilfsfunktion für den Lizenzblock heißt jetzt öffentlich `licence_document`, weil `queue` den Block mit dem Ergebnis der heutigen Regel vergleicht.
+- **Daten:** `backend/catalog/onboarding.yaml` mit leeren Listen.
+- **Compose:** Dienst `onboarding-queue`.
+- **Auslegung beim Bau:**
+  - `urllib` ist außerhalb von `gateway` verboten (B8). Den Host einer Adresse liest deshalb `gateway.host_of`, wie in `propose`.
+  - Die Profilzeile der Textausgabe zeigt nur ein im Kandidaten gesetztes Profil, nicht das über die Kategorie gefundene.
+  - Den Bestandstest auf den echten Kandidaten habe ich ohne feste Zahlen gebaut. Ein Harvest-Lauf ändert die Kandidaten, und der Lauf-PR soll davon nicht rot werden.
+- **Ergebnis auf den 45 Kandidaten [M]**, gleich §10:
+  - Abzug 0, voll 0;
+  - gehalten 28 (`licence_probe`), 4 Links: opendata.swiss `terms_by` (4), `terms_open` (20), swisstopo (1) und Creative Commons (3, MeteoSchweiz und BSH);
+  - gelistet 17.
+  - Gründe über alle 45: `profile` 45, `adapter` 39 (19 `govdata`, 20 `opendata-swiss`), `series` 33, `format` 21 (je Datei: 20 HDF5, 1 GeoTIFF, 1 unbekannt).
+  - Hinweise („also pending“): neuer Host `ge.ch` bzw. `gdi.bsh.de` bei allen 39 CKAN-Kandidaten; fehlendes CRS bei den HDF5-Dateien und bei einer COG-Datei aus Genf.
+- **Umfang:** rund 730 Zeilen Code (davon etwa ein Drittel Docstrings und Kommentare), 690 Zeilen Tests, 30 Zeilen Daten und Compose. Das liegt deutlich über der Schätzung aus §12 und über dem Richtwert; begründet in §12.
