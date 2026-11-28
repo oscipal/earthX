@@ -143,13 +143,16 @@ async function count(page, [r, g, b]) {
 }
 
 // The map over the scenes. In a narrow window the bar of the selection (`.overlay.bottom`) lies over the middle of the map, where a
-// fit to the scenes puts them, and a pixel under it is not counted: the scenes are put in the free part above it instead.
-async function frame(page, viewport) {
-  await page.evaluate(async ({ narrow }) => {
+// fit to the scenes puts them, and a pixel under it is not counted: the scenes are put in the free part above it instead. `tiles`: the
+// flow draws tiles of the scenes, which Sentinel-2 does from zoom 8 only (a layer shows nothing below its start zoom); a fit to the
+// scenes in a window 360 px high is zoom 7.5, so the low window is set to zoom 8.2.
+async function frame(page, viewport, { tiles = false } = {}) {
+  await page.evaluate(async ({ narrow, low }) => {
     const { useAppStore } = await import('/src/store.ts');
     if (narrow) useAppStore.setState({ flyToView: { center: [10.56, 44.56], zoom: 6 } });
+    else if (low) useAppStore.setState({ flyToView: { center: [10.5, 47.5], zoom: 8.2 } });
     else useAppStore.getState().flyTo([9.2, 46.6, 12.2, 48.4]);
-  }, { narrow: viewport === 'narrow' });
+  }, { narrow: viewport === 'narrow', low: tiles && viewport === 'low' });
 }
 
 let lastPage = null;
@@ -212,11 +215,8 @@ async function check(browser, { name, theme, viewport }) {
   await page.waitForSelector('.dataset-toggle');
   // The thumbnails of the list have the colour of the quicklooks; the count is of the map.
   await page.addStyleTag({ content: '.result-thumb { visibility: hidden !important; }' });
-  await page.evaluate(async ({ aoi }) => {
-    const { useAppStore } = await import('/src/store.ts');
-    useAppStore.getState().setAoi(aoi);
-    useAppStore.getState().flyTo([9.2, 46.6, 12.2, 48.4]);
-  }, { aoi: AOI });
+  await page.evaluate(async ({ aoi }) => (await import('/src/store.ts')).useAppStore.getState().setAoi(aoi), { aoi: AOI });
+  await frame(page, viewport, { tiles: true });
   await page.getByRole('button', { name: new RegExp(spec.title) }).first().click();
   await page.getByRole('button', { name: 'Search', exact: true }).click();
   await page.waitForSelector('.results-panel');
