@@ -1,9 +1,9 @@
 """Every registry entry's items: an asset with band names also carries the core field ``bands`` (M4-23).
 
 One synthetic item per dataset, taken through the adapter path that item would take: the Earth Search pass-through
-for a COG and for a Zarr item, the MeteoSwiss archive, and for every entry with a fixture description the item its
-adapter's synthetic source writes (V3). A new entry with a description is covered without a line here; any other new
-entry fails ``test_every_registry_entry_is_covered`` until it is added.
+for a COG and for a Zarr item, and for every entry with a fixture description the item its adapter's synthetic source
+writes (V3), for a grid the day of the MeteoSwiss archive (V8). A new entry with a description is covered without a
+line here; any other new entry fails ``test_every_registry_entry_is_covered`` until it is added.
 """
 
 from __future__ import annotations
@@ -18,17 +18,10 @@ import pytest
 
 from earthx.adapters.federated_search import with_core_bands
 from earthx.adapters.stac_api import get_item as earth_search_item
-from earthx.catalog.registry import DatasetConfig
-from earthx.discovery.meteoswiss_grid import PRODUCTS
+from earthx.catalog.registry import DataFormat, DatasetConfig
 from earthx.gateway import Policy
-from tests.catalog.entries import (
-    METEOSWISS_DAILY_1KM,
-    METEOSWISS_DAILY_PRECIP_1KM,
-    REGISTRY,
-    SENTINEL_1_GRD,
-    SENTINEL_2_L2A,
-)
-from tests.catalog.synthetic_chain import DESCRIBED_SOURCES, DESCRIPTIONS
+from tests.catalog.entries import REGISTRY, SENTINEL_1_GRD, SENTINEL_2_L2A
+from tests.catalog.synthetic_chain import DESCRIBED_SOURCES, DESCRIPTIONS, grid_archive
 from tests.catalog.synthetic_zarr import SYNTHETIC_ZARR
 from tests.earthx.discovery import mini_archive
 from tests.earthx.readers import mini_zarr
@@ -79,19 +72,16 @@ async def sentinel_1_fixture() -> dict[str, Any]:
         return await earth_search_item(SENTINEL_1_GRD, item["id"], gateway=gateway)
 
 
-def described_fixture(entry: DatasetConfig) -> dict[str, Any]:
-    """The item the synthetic source of the entry's adapter writes over its fixture description."""
-    _, item, _, _ = DESCRIBED_SOURCES[entry.source.adapter](entry, DESCRIPTIONS[entry.dataset_id], min(entry.gsd))
+async def described_fixture(entry: DatasetConfig) -> dict[str, Any]:
+    """The item the synthetic source of the entry's adapter writes over its fixture description: for a grid, a day of
+    the archive as `discovery` writes it (M5-11), `raster:bands` per quantity and no band names."""
+    description = DESCRIPTIONS[entry.dataset_id]
+    if entry.format is DataFormat.NETCDF_REFS:
+        with tempfile.TemporaryDirectory() as directory:
+            archive, _, synthetic = grid_archive(entry, description, next(iter(description.assets)), Path(directory))
+        return (await mini_archive.materialized_items(archive, synthetic))[0]
+    _, item, _, _ = DESCRIBED_SOURCES[entry.source.adapter](entry, description, min(entry.gsd))
     return item
-
-
-async def meteoswiss_fixture(entry: DatasetConfig) -> dict[str, Any]:
-    """A day of the archive as `discovery` writes it (M5-11): `raster:bands` per quantity, no band names."""
-    quantity = next(iter(entry.band_units))
-    with tempfile.TemporaryDirectory() as directory:
-        body = mini_archive.annual_file(Path(directory), 2024, days=[0])
-    archive = mini_archive.Archive({mini_archive.name(quantity, PRODUCTS[quantity].grid, 2024): body})
-    return (await mini_archive.materialized_items(archive, mini_archive.entry(entry)))[0]
 
 
 async def items_by_dataset() -> dict[str, dict[str, Any]]:
@@ -99,8 +89,7 @@ async def items_by_dataset() -> dict[str, dict[str, Any]]:
         SENTINEL_2_L2A.dataset_id: await earth_search_fixture(),
         SENTINEL_1_GRD.dataset_id: await sentinel_1_fixture(),
         SYNTHETIC_ZARR.dataset_id: await zarr_fixture(),
-        **{entry.dataset_id: described_fixture(entry) for entry in REGISTRY if entry.dataset_id in DESCRIPTIONS},
-        **{entry.dataset_id: await meteoswiss_fixture(entry) for entry in (METEOSWISS_DAILY_1KM, METEOSWISS_DAILY_PRECIP_1KM)},
+        **{entry.dataset_id: await described_fixture(entry) for entry in REGISTRY if entry.dataset_id in DESCRIPTIONS},
     }
 
 

@@ -39,6 +39,9 @@ keywords:
 - Sonnenscheindauer
 - Schweiz
 category: weather_climate
+# The onboarding profile this entry follows (adr/0031 §7.1, V8): every field still stands in this file (B10); the
+# fields in which it departs from `catalog/profiles/meteo-grid.yaml` would stand under `deviations`; none.
+profile: meteo-grid
 providers:
 - name: Federal Office of Meteorology and Climatology MeteoSwiss
   roles: [producer, licensor]
