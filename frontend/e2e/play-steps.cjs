@@ -5,7 +5,7 @@
 //   2. One step takes 3 s: the picture before it stays until it is there, the slider says "Loading…".
 //   3. One step never loads: it is skipped after the timeout with a notice, the picture stays, and playing goes on.
 // Each step is one solid colour, and the pixel in the middle of the map is read every 40 ms: any other colour is the
-// basemap (or a step half drawn). Light and dark theme, a wide and a narrow window; a screenshot per case.
+// basemap (or a step half drawn). Light and dark theme, a wide, a narrow and a low window; a screenshot per case.
 // SLOW_BASEMAP=<ms> makes the answers for everything outside the page slow; DEBUG=1 prints the samples around a gap;
 // CASE='<name> <theme> <viewport>' runs one case; SECONDS=<s> plays longer.
 //
@@ -22,7 +22,7 @@ const zlib = require('node:zlib');
 const BASE = process.env.BASE ?? 'http://localhost:5173';
 const OUT = process.env.OUT ?? path.join(require('node:os').tmpdir(), 'earthx-play-steps');
 const THEMES = { light: 'normal', dark: 'tech' };
-const VIEWPORTS = { wide: { width: 1280, height: 800 }, narrow: { width: 360, height: 740 } };
+const VIEWPORTS = { wide: { width: 1280, height: 800 }, narrow: { width: 360, height: 740 }, low: { width: 1280, height: 360 } };
 // Newest first, as the groups are; the slider plays from the oldest, so the colours run from the last to the first.
 const COLOURS = [
   [230, 40, 40],
@@ -101,6 +101,9 @@ async function run(browser, { theme, viewport, name: caseName, delays, seconds, 
       return route.abort();
     }
     if (/^\/(src|@|node_modules|assets)/.test(url.pathname) || url.pathname === '/' || url.pathname.endsWith('.svg')) return route.continue();
+    // The app asks for the catalogue when it opens; a failing answer would stand in the status line as an error, and an error hides a notice.
+    if (url.pathname === '/catalogue/categories') return route.fulfill({ status: 200, contentType: 'application/json', body: '{"categories":[]}' });
+    if (url.pathname === '/stac/collections') return route.fulfill({ status: 200, contentType: 'application/json', body: '{"collections":[],"links":[],"numberMatched":0}' });
     return route.fulfill({ status: 404, contentType: 'application/json', body: '{"detail":"not made up"}' });
   });
   await page.goto(BASE);
@@ -244,8 +247,6 @@ async function run(browser, { theme, viewport, name: caseName, delays, seconds, 
   for (const theme of Object.keys(THEMES)) {
     for (const viewport of Object.keys(VIEWPORTS)) {
       for (const c of cases) {
-        // The stuck step takes long: once per theme, in the wide window.
-        if (c.name === 'stuck' && viewport === 'narrow') continue;
         if (process.env.CASE && !`${c.name} ${theme} ${viewport}`.startsWith(process.env.CASE)) continue;
         const { name, problems } = await run(browser, { theme, viewport, ...c });
         console.log(`${problems.length === 0 ? 'ok  ' : 'FAIL'} ${name}`);
