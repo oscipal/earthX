@@ -1,0 +1,21 @@
+# The INSPIRE ATOM download service "ALS EL Höhendaten" of the BEV (seed adr/0025 F6, M5-21 plan §5): the service feed
+# the entry bev-als-dgm reads its tiles from. One request a run; no ETag (M5-09 §2.4), the hash per find decides.
+# Entries with the same dataset identifier are one find with its states (adr/0025 §9). Held until Otto's capture shows
+# whether the tiles carry identifiers of their own (plan F7, F8).
+source_id: bev-atom
+protocol: inspire-atom
+endpoint: https://data.bev.gv.at/geonetwork/srv/atom
+# The record of a dataset in the GeoNetwork of the BEV, {id} the identifier code [S]: the link check decides per entry.
+catalog_page: https://data.bev.gv.at/geonetwork/srv/api/records/{id}
+filter:
+  service_feed: https://data.bev.gv.at/geonetwork/srv/atom/describe/service?uuid=208cff7a-c8aa-42fe-bf4f-2b8156e37528
+  publisher: BEV
+max_requests_per_run: 5
+max_pages_per_run: null
+rows_per_page: null
+full_every_days: 1
+robots_exception: null
+maturity: stable
+enabled: false
+country: AT
+dedupe_rank: 1
