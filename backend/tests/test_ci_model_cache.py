@@ -103,3 +103,13 @@ def test_an_unpinned_or_missing_model_stops_the_job(tmp_path: Path, broken) -> N
     result = run_scope_step(broken(DOCKERFILE.read_text()), tmp_path)
     assert result.returncode != 0
     assert not (tmp_path / "out.txt").exists() or scope_of(tmp_path) == ""
+
+
+def test_the_runner_image_is_loaded_and_built_on_the_shared_builder() -> None:
+    text = CI.read_text()
+    job = yaml.safe_load(text)["jobs"]["compose-topology"]
+    assert job["env"]["BUILDX_BUILDER"] == "earthx-ci"
+    setup = next(s for s in job["steps"] if str(s.get("uses", "")).startswith("docker/setup-buildx-action@"))
+    assert setup["with"]["name"] == "earthx-ci", "the builder of BUILDX_BUILDER must be the one that is created"
+    assert "docker build --load --target runner" in step("Build the runner image")["run"], \
+        "a container builder does not load the image into the local Docker on its own"
