@@ -1,6 +1,6 @@
 # V6 — Warteschlange des Onboardings: Plan-Schritt
 
-**Status (28.11.2026):** Plan mit Fragen F1–F7 an Otto (§13), umgesetzt im selben Draft-PR [#446](https://github.com/oscipal/earthX/pull/446) nach den Empfehlungen (§14). Ausnahme ist F1: Dort ist Ottos Vorgabe gebaut, empfohlen ist Option 2.
+**Status (28.11.2026):** Plan angenommen (Otto, 28.11.2026: F1 = 2, F2–F7 = 1, §13a), umgesetzt im selben Draft-PR [#446](https://github.com/oscipal/earthX/pull/446) (§14, §14.2).
 **Aufgabe:** Vorarbeit V6 aus `adr/0031` §12, Auftrag von Otto vom 28.11.2026. **Stufe B.** Rahmen ist `docs/plans/m5/m5-discovery-und-suche.md` §6.2 (Zeile „V1–V9“ mit der Vorgabe für V6 zu abweichenden Lizenzangaben), Grundlage `docs/plans/m5/v2-profile.md`.
 **Grundlagen:**
 - `adr/0031` §4 (Warteschlange), §8 (zwei Wege), §9 (Abbruchregeln), §12 (V6), mit den Nachträgen aus `adr/0033`;
@@ -17,7 +17,7 @@ Belegstufen wie in `adr/0031`:
 
 ## 1. Ziel
 
-1. **`backend/catalog/onboarding.yaml`:** Ottos Steuerung mit `pin`, `hold`, `way` und `hosts_confirmed` (`adr/0031` §4.2). Dazu kommt `licence_links_checked` für die Vorgabe zu Lizenzangaben (F1). Die Datei liegt nie im Image und wird streng gelesen.
+1. **`backend/catalog/onboarding.yaml`:** Ottos Steuerung mit `pin`, `hold`, `way` und `hosts_confirmed` (`adr/0031` §4.2). Die Datei liegt nie im Image und wird streng gelesen.
 2. **`python -m earthx.discovery.queue`:** liest nur Dateien und braucht kein Netz und keine Datenbank. Je Kandidat rechnet das Skript:
    - den Weg nach §8 (`full` oder `listed`) mit Grund;
    - die Abbruchregeln nach §9, soweit sie aus Dateien folgen, dazu die Vorgabe zu Lizenzangaben;
@@ -81,9 +81,6 @@ way:                              # Weg erzwingen (§4.3)
 hosts_confirmed:                  # neue Hosts, von Otto bestätigt (adr/0031 §9 Fall 7, F11)
 - host: ge.ch
   confirmed_on: 2026-11-28
-licence_links_checked:            # Lizenz über den Link geklärt (Vorgabe Otto, F1)
-- url: https://opendata.swiss/en/terms-of-use#terms_open
-  checked_on: 2026-11-28
 ```
 
 - **Lesen:**
@@ -168,17 +165,17 @@ Ein bestätigter Host ohne Zeile in `hosts.yaml` ist kein Stopp. Die Ausgabe mel
 
 ### 5.2 Vorgabe: abweichende Lizenzangabe der Probe
 
-Gebaut ist die Vorgabe, wie Otto sie gesetzt hat (F1, Option 1). Verglichen wird, was die Probe über die Lizenz sagt, mit dem Block der Kandidaten-Datei:
+Gebaut nach F1 = 2 (Otto, 28.11.2026): nach STAC gelesen. `proprietary`, `other` und `various` nennen keine Lizenz, sondern verweisen auf den Link `rel=license`; der Link ist die Angabe und kein Widerspruch zur Einstufung aus `terms.yaml`. Verglichen wird, was die Probe über die Lizenz sagt, mit dem Block der Kandidaten-Datei:
 
 | Angabe der Probe | weicht ab, wenn |
 |---|---|
-| `collection.license` und `properties.license` jedes Items | eine SPDX-ID, die nicht der `spdx_id` des Blocks gleicht; **oder** `proprietary`, `other` bzw. `various` (Lizenz nur über den Link), solange `licence.license.url` nicht in `licence_links_checked` steht |
+| `collection.license` und `properties.license` jedes Items | eine SPDX-ID, die nicht der `spdx_id` des Blocks gleicht (ohne Rücksicht auf Groß- und Kleinschreibung); **oder** `proprietary`, `other` bzw. `various` ohne einen Link `rel=license`, den man prüfen könnte (ein Item ohne eigenen Link verweist auf den der Collection) |
 | Links `rel=license` der Collection und der Items | ein Link, der weder `license.url` noch `terms_url` des Blocks ist (verglichen nach `normal_statement`) |
 | `earthx:listing.license_rule` | ungleich `license_rule` des Blocks |
 | `earthx:license_flags` | ein Flag, Name, URL oder Vermerk ungleich dem Block; `tier` ausgenommen (§2.1) |
 | `earthx:legal_status` | nicht `cleared` |
 
-Notiz je Kandidat: welche Angabe, in welchem Wert, und welcher Link zu prüfen ist. Den Wortlaut der Quelle (`harvested.licence_statements`) nennt sie mit. **Freigabe:** Otto trägt die URL der Lizenz unter `licence_links_checked` ein, sobald er die Lizenz über den Link geklärt hat. Eine Zeile gibt alle Kandidaten mit derselben Lizenz frei. Andere Abweichungen (SPDX, Regel, Flags) gibt keine Zeile frei; sie verlangen einen neuen Lauf von `propose` nach einer Korrektur in `terms.yaml`.
+Notiz je Kandidat: welche Angabe abweicht. Eine Abweichung gibt keine Zeile in `onboarding.yaml` frei; sie verlangt eine Korrektur in `terms.yaml` bzw. an der Quelle und einen neuen Lauf von `propose`. (Fassung vor F1 = 2: Freigabe je Link über `licence_links_checked`; entfallen.)
 
 ---
 
@@ -267,9 +264,8 @@ Folgen:
 
 - **Abzug:** 0. Kein Kandidat ist voll angebunden oder gesperrt, alle sind `published`.
 - **Voll:** 0.
-- **Gehalten:** 28 wegen der Lizenzangabe (§5.2), mit 4 zu prüfenden Links. Ohne die Vorgabe wären sie gelistet (F1, Option 2).
-- **Gelistet:** 17, alle `govdata` (Adapter; dazu Format und Profil).
-- **Gelistet ohne die Vorgabe:** von den 28 die 20 aus `opendata-swiss` (Adapter) und die 6 aus `fsdi-stac` (Profil; zwei dazu Format), außerdem die beiden BSH-Kandidaten aus `govdata` (Adapter).
+- **Gehalten:** mit F1 = 1 wären es 28 wegen der Lizenzangabe gewesen; mit F1 = 2 keiner.
+- **Gelistet:** alle 45; die 20 aus `opendata-swiss` und die 19 aus `govdata` wegen Adapter, die 6 aus `fsdi-stac` wegen Profil (zwei dazu Format).
 
 ---
 
@@ -283,7 +279,7 @@ Neu sind `backend/tests/earthx/discovery/test_queue.py` und `test_steering.py`. 
 | Steuerung, Fehlerfälle | fehlender oder fremder Schlüssel, leere Datei, doppelte ID, ID in `pin` und `hold`, Grund leer oder mehrzeilig, Datum in der Zukunft, Host mit Schema, URL mit `http`, `way: display` (Hinweis A2), `way: anything`; der Fehlertext nennt keinen Wert |
 | je §8-Zeile | genau dieser Grund führt zu `listed`; `way: listed` und `way: full` (nur `series`, `profile_models`) |
 | je §9-Fall | Konto, Lizenzblock leer, Regel geändert, neuer Host (nur bei vollem Weg, sonst `also_pending`), `hosts_confirmed` hebt ihn auf, Verify unvollständig, Quelle unbekannt |
-| Lizenzangabe | SPDX ungleich; `proprietary` ohne und mit `licence_links_checked`; Link fremd; Regel bzw. Flag ungleich; `tier` ungleich zählt nicht; Item mit Lizenz |
+| Lizenzangabe | SPDX ungleich; `proprietary`, `other`, `various` mit Link (hält nicht) und ohne Link (hält); Link fremd; Regel bzw. Flag ungleich; `tier` ungleich zählt nicht; Item mit Lizenz |
 | Abzug | Schlüssel eines vollen Eintrags, ID vergeben, `blocked.yaml` je Bereich, `listed_state`, `--exclude`, unlesbare Datei |
 | Reihenfolge | `pin` zuerst, Kategorien im Wechsel, älteste Freigabe, ID als letzter Schlüssel |
 | Ausgabe | Text und JSON enthalten kein `href` der Dateien und keine Item-ID; Zusammenfassung „waiting for an adapter“ |
@@ -317,7 +313,7 @@ Schätzung [A]: etwa 450 Zeilen Code, 450 Zeilen Tests, 30 Zeilen Daten und Comp
 ## 13. Fragen an Otto
 
 **F1 — Abweichende Lizenzangabe der Probe (§2.1, §5.2)?**
-1. Deine Vorgabe wörtlich: `proprietary`/`other` in der Probe hält an, bis du die Lizenz-URL unter `licence_links_checked` einträgst; dazu SPDX, Link, Regel und Flags (heute 28 gehalten, 4 Links) **(gebaut)**
+1. Deine Vorgabe wörtlich: `proprietary`/`other` in der Probe hält an, bis du die Lizenz-URL unter `licence_links_checked` einträgst; dazu SPDX, Link, Regel und Flags (heute 28 gehalten, 4 Links); zuerst gebaut, nach F1 = 2 ersetzt
 2. Nach STAC gelesen: `proprietary`/`other` heißt „siehe Link“; es hält nur an, wenn SPDX, Link, Regel oder Flags abweichen oder der Link fehlt (heute 0 gehalten) **(Empfehlung)**: `proprietary` schreibt unser eigener Code aus derselben Lizenz, und den Link hast du in `terms.yaml` schon eingestuft
 3. Wie 1, aber ohne Freigabe-Schlüssel; die 28 warten, bis sich der Harvest ändert
 
@@ -347,6 +343,11 @@ Schätzung [A]: etwa 450 Zeilen Code, 450 Zeilen Tests, 30 Zeilen Daten und Comp
 **F6 — Aufruf für dich (§7.3)?**
 1. eigener Compose-Dienst `onboarding-queue` (Profil `harvest`, Katalog nur lesend, kein Netz) **(Empfehlung)**
 2. kein neuer Dienst; ein längerer `docker compose run` mit `--entrypoint` und `-v`
+
+## 13a. Antworten Otto (28.11.2026)
+
+- **F1 = 2:** nach STAC gelesen; `proprietary` heißt „siehe Link“ und ist kein Widerspruch zur Einstufung aus `terms.yaml`. Der Schlüssel `licence_links_checked` entfällt.
+- **F2–F7 = 1**, wie gebaut.
 
 ---
 
@@ -391,3 +392,14 @@ Bewusst so gelassen:
 - `queue` importiert `licence_document` aus `propose` und damit `psycopg`, ohne es zu benutzen. Eine Verlegung nach `catalog` wäre ein Umbau von `propose` und `report` außerhalb von V6.
 - `_full_keys` und die Prüfung der Sperrliste wiederholen je wenige Zeilen aus `report` bzw. `listed_store`. Deren Fassungen lesen die Registry des Prozesses bzw. Postgres, `queue` braucht sie für einen beliebigen `catalog/`-Ordner.
 - Die Sperre nach Host trifft wie bei gelisteten Einträgen den Host des Links zur Quelle (F7).
+
+### 14.2 Umbau nach den Antworten (28.11.2026)
+
+- `_probe_licence` liest die Probe nach STAC (F1 = 2). Ein Wort, das auf den Link verweist, hält nur an, wenn es keinen Lizenz-Link gibt.
+- `licence_links_checked` ist aus `onboarding.yaml`, dem Lader und den Tests entfernt. Ein solcher Schlüssel ist jetzt ein Fehler wie jeder fremde Schlüssel.
+- **Ergebnis auf den 45 Kandidaten [M]:**
+  - voll 0, angehalten 0, gelistet 45, Abzug 0;
+  - wartet auf Adapter: 39 (19 `govdata`, 20 `opendata-swiss`);
+  - die 6 aus `fsdi-stac` haben einen Adapter, aber kein Profil (Kategorie `other`); zwei davon auch ein Format, das ein voller Eintrag nicht liest (GeoTIFF ohne COG-Aufbau, HDF5);
+  - Gründe über alle 45: `profile` 45, `adapter` 39, `series` 33, `format` 21;
+  - Hinweise („also pending“, nur relevant, sobald ein Adapter kommt): neuer Host bei 39 (`ge.ch`, `gdi.bsh.de`), Verify unvollständig (fehlendes CRS) bei 21.
