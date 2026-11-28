@@ -1,6 +1,6 @@
 # V3 — Allgemeine Prüfungen je Eintrag: Plan-Schritt
 
-**Status (28.11.2026):** Plan mit Fragen F1–F6 an Otto (§9). Umgesetzt nach den Empfehlungen (§10), solange Otto nicht widerspricht.
+**Status (28.11.2026):** Plan mit Fragen F1–F6 an Otto (§9). Umgesetzt nach den Empfehlungen (§10), solange Otto nicht widerspricht, in den Draft-PRs [#444](https://github.com/oscipal/earthX/pull/444) (Teil 1) und [#447](https://github.com/oscipal/earthX/pull/447) (Teil 2, auf #444).
 **Aufgabe:** Vorarbeit V3 aus `adr/0031` §12, Auftrag von Otto vom 28.11.2026. **Stufe B.** Rahmen `docs/plans/m5/m5-discovery-und-suche.md` §6.2 (Zeile „V1–V9“). Voraussetzung V2 ist gemergt ([#443](https://github.com/oscipal/earthX/pull/443)).
 **Grundlagen:** `adr/0031` §5.2 (eigene Dateien je Datensatz), §6.3 (Schritte des Prüflaufs), §7.2 (Prüfschritt je Profil), §9 Fall 11, §10.2 (Pflichttests je Datensatz, Fehlerfälle, Fixtures); `docs/plans/m5/v2-profile.md`; `CLAUDE.md` (Fixtures nur synthetisch, Tests ohne Netz).
 
