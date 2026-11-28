@@ -28,6 +28,7 @@ fields:
     ml_processing: true
     quad_pol: false
     terrain: true
+    sar_backscatter: false
     single_coverage_product: true
   coverage:
     provider: local-sql
@@ -68,7 +69,7 @@ fields:
   true_color: []
   composite_presets: []
   # M5-14: hillshade, slope and aspect with the defaults of `gdaldem`. The band each preset reads is the entry's
-  # (`params.bands`, a field of the dataset).
+  # (`params.bands`, a field of the dataset). No tooltip: the title and the band say what they are (DS-05a).
   step_presets:
   - name: hillshade
     title: Hillshade
@@ -76,15 +77,18 @@ fields:
     op_version: 1
     params: {product: hillshade, method: horn, azimuth: 315.0, altitude: 45.0, z_factor: 1.0, multidirectional: false}
     adjustable: [azimuth, altitude]
+    tooltip: null
   - name: slope
     title: Slope
     op: terrain
     op_version: 1
     params: {product: slope, method: horn, slope_unit: degrees}
     adjustable: [slope_unit]
+    tooltip: null
   - name: aspect
     title: Aspect
     op: terrain
     op_version: 1
     params: {product: aspect, method: horn}
     adjustable: []
+    tooltip: null

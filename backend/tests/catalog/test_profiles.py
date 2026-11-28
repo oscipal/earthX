@@ -50,30 +50,33 @@ PROFILED = [entry for entry in ENTRIES if entry.profile is not None]
 # sha256 of the collection JSON, of the plain data without `profile` and `deviations` and of the search text of each
 # entry V2 put on a profile, measured on `main` f0b6d31 before V2 (plan §5, F3). A deliberate change to one of these
 # entries renews its line: print `_fingerprints(REGISTRY.get("<id>"))` and copy it here.
+# Renewed by DS-05a: the collection and the plain data gained `capabilities.sar_backscatter: false` and, at the step
+# presets of the elevation models, `tooltip: null`; without those two they are the values of f0b6d31, the search text
+# unchanged.
 BEFORE_PROFILES = {
     "cop-dem-glo-30": (
-        "ff8ce19d536abb1dbf84adc9d64eacc46888abb1ee45110fcbbf3d260908f616",
-        "14bcd6b09cd0416d43a39e5a5d740da35f8becd878bdd02ab6bc8ac4e58d848f",
+        "67babb1bf4ebabb699ff19267523036095e5a2a5091bf28039b4e5a55ef13595",
+        "9297cd1d4b811bca898cf02b91c85aab263f3af73152f707766506c7b558e8ea",
         "fdf8e8207a98807643096844803066f1d53f6d88480a324a26475d6732328cb5",
     ),
     "swissalti3d": (
-        "e6e5e57061b316a40ac064184c1e6809d20ac3634bfe8f92b76c801395b6137c",
-        "2a4ef8d07080ed956019761ea06b855a53e5b2cb135ef3f4362d05f0c82a41e6",
+        "b7b6d930d36e34fa078922d402c2ea7ffa8d64a07f00239bf098d2987d0a217d",
+        "149d18ff8c236283446955b2ac87b1e35cc9d7add2f434d28aa7c5e46cf31cf0",
         "ae9bf70140587e6be40d3ecae499dde96561f7dcd5fbad2263758269df121522",
     ),
     "bev-als-dgm": (
-        "50223e2f7a1787bdfa03c49434028461b9e29457bfa7a6da094f3e670a11c7bb",
-        "0c3c2d36c3d7e752ea2bf65b716f0de82f4d79f808ffe1f20cb4ec3cfb90ebd8",
+        "24c04735af1b7ebae8a9633911ef7bc614afdb1b73c4c1dd06554d44047b56af",
+        "bed1f2ea06f717fa6e2ef0e2cef74b8dd66dd2ba5f817906c413c32e221aab67",
         "058ceace81db5b763dcf52b9a68149fcdd8b927cca27318620d387ea15804c81",
     ),
     "esa-worldcover-2020": (
-        "f9d306b70be02f08cb477716f96738bf629d3d7a0de5186e0e04a810b29fd0d2",
-        "59e7d55e7df857b0002f5b7a5585ea73990e168dd9c138564412c8c62e46d174",
+        "9bba110d2d5f295362893831edae51ddee77c35abcf01c7fc5ff1bd728a0ab1f",
+        "c2d24eb6c1d1cdf821b007911c0235091d482204ff6cf8f34a6b705f35d384f5",
         "6726421824714ec0e5072c9cc2888326ad6f55afa34c8c9ca933522e11233713",
     ),
     "esa-worldcover-2021": (
-        "86ba281d67b490c9520484df0881b0e23567cb8e40b7257617484cd51dfff309",
-        "4096613625aac5f4cfedefb4ad3a35566bf5c717ab558ef9146dc9ac78209999",
+        "d57d72e2b5b4bf59d3f6e99b4fddad5a1819e11ade2c79580df4d20278837c9c",
+        "45693cb12ccb59e248cc781a33b11755e1c463986a06d20626b50e659fa25d88",
         "af240a60c622c243a031f61ed05b17311c43c7ea8e503e597087220680f87ef6",
     ),
 }

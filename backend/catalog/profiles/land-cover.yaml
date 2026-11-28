@@ -30,6 +30,7 @@ fields:
     ml_processing: false
     quad_pol: false
     terrain: false
+    sar_backscatter: false
     single_coverage_product: true
   coverage:
     provider: local-sql
