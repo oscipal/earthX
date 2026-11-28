@@ -328,6 +328,7 @@ Heute nennt `live-smoke.yml` jede Testdatei einzeln, und jeder neue Datensatz be
 - **Checkliste Punkt 10, Fassung v1.1** („vom T-D-Smoke abgedeckt“, Marker in `tests_live`) [P] ist damit für jeden Eintrag erfüllt.
 - Bis M5-24 ist das die einzige Prüfung nach dem Merge, die ohne Otto läuft (§10.1).
 - **Nachtrag 2026-11-15 (`adr/0033` §14, M5-40):** Gelistete Einträge sind nicht im Smoke (sie haben keinen Leseweg); ihre Links prüft der rotierende Health-Check (`adr/0033` §13, M5-24).
+- **Nachtrag 2026-11-28 (V4):** umgesetzt als `backend/tests_live/test_registry_smoke.py` und ein Job über das ganze Verzeichnis `backend/tests_live`; die Smokes je Datensatz sind darin aufgegangen. Plan, Abweichungen (ein Test mit einer Zeile je Eintrag, Unterbrecher je Host) und Fragen zu Takt und „Last checked“: `docs/plans/m5/v4-live-smoke.md`.
 
 ## 7. Profile
 

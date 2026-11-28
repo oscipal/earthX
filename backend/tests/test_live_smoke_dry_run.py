@@ -16,6 +16,7 @@ from __future__ import annotations
 import importlib.util
 import inspect
 import json
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from types import ModuleType
@@ -28,18 +29,13 @@ import pytest
 from earthx.catalog.registry import FilterKind
 from earthx.gateway import Gateway
 from tests.catalog.entries import REGISTRY, SENTINEL_2_L2A
+from tests.test_registry_smoke_offline import registry_double
 
 pytestmark = pytest.mark.anyio
 
 TESTS = Path(__file__).resolve().parent
 LIVE = TESTS.parent / "tests_live"
 SMOKE_FILES = sorted(LIVE.glob("test_*.py"))
-
-# A minimal TIFF header and a bucket listing, written by hand: there is no recording of
-# the DEM bucket (plans/m3/m3-11b-dem-adapter.md §2 measured it by hand).
-TIFF_HEADER = b"II*\x00\x08\x00\x00\x00" + b"\x00" * 8
-BUCKET_LISTING = b"<ListBucketResult><Prefix></Prefix><CommonPrefixes><Prefix>Copernicus_DSM_COG_10_N00_00_E006_00_DEM/</Prefix></CommonPrefixes></ListBucketResult>"
-
 
 def _fixture(directory: str, name: str) -> dict[str, Any]:
     return json.loads((TESTS / "fixtures" / directory / f"{name}.json").read_text(encoding="utf-8"))
@@ -49,47 +45,9 @@ def _json(payload: dict[str, Any]) -> httpx.Response:
     return httpx.Response(200, json=payload)
 
 
-def _stac_double(directory: str) -> Callable[[httpx.Request], httpx.Response]:
-    def handler(request: httpx.Request) -> httpx.Response:
-        path = request.url.path
-        if request.method == "POST" and path.endswith("/search"):
-            return _json(_fixture(directory, "search_page_1"))
-        if request.method == "GET" and "/items/" in path:
-            # The live test asks for the id the search just returned; the recorded item has its own.
-            return _json({**_fixture(directory, "item"), "id": path.rsplit("/", 1)[-1]})
-        raise AssertionError(f"the double has no answer for {request.method} {request.url}")
-
-    return handler
-
-
 def _coverage_double(request: httpx.Request) -> httpx.Response:
     if request.method == "GET" and request.url.path.endswith("/aggregate"):
         return _json(_fixture("earth_search", "aggregate_complete"))
-    raise AssertionError(f"the double has no answer for {request.method} {request.url}")
-
-
-def _dem_double(request: httpx.Request) -> httpx.Response:
-    path = request.url.path
-    if path.endswith("/tileList.txt"):
-        return httpx.Response(304, headers={"etag": request.headers.get("if-none-match", "")})
-    if path.endswith(".tif"):
-        return httpx.Response(206, content=TIFF_HEADER[:16])
-    if request.url.params.get("list-type"):
-        return httpx.Response(200, content=BUCKET_LISTING)
-    raise AssertionError(f"the double has no answer for {request.method} {request.url}")
-
-
-def _worldcover_double(request: httpx.Request) -> httpx.Response:
-    """The WorldCover bucket as M5-07 measured it, by hand like the DEM's: grid unchanged, a listing, a TIFF head."""
-    if request.url.path.endswith("/esa_worldcover_grid.geojson"):
-        return httpx.Response(304, headers={"etag": request.headers.get("if-none-match", "")})
-    if request.url.path.endswith(".tif"):
-        return httpx.Response(206, content=TIFF_HEADER[:16])
-    if request.url.params.get("list-type"):
-        prefix = request.url.params["prefix"]
-        version, year = prefix.split("/")[:2]
-        key = f"{prefix}ESA_WorldCover_10m_{year}_{version}_N45E009_Map.tif"
-        return httpx.Response(200, content=f"<ListBucketResult><Contents><Key>{key}</Key></Contents></ListBucketResult>".encode())
     raise AssertionError(f"the double has no answer for {request.method} {request.url}")
 
 
@@ -177,138 +135,6 @@ def _scl_double(request: httpx.Request) -> httpx.Response:
     raise AssertionError(f"the double has no answer for {request.method} {request.url}")
 
 
-def _sentinel_1_double(request: httpx.Request) -> httpx.Response:
-    """Earth Search and the bucket of Sentinel-1 GRD as DS-04 measured them, from the synthetic search of the fixtures."""
-    # The gateway connects to the address it resolved; the name stays in the Host header.
-    if request.headers["host"].endswith("amazonaws.com"):
-        if request.url.query == b"requestPayment":
-            return httpx.Response(200, content=b"<RequestPaymentConfiguration><Payer>BucketOwner</Payer></RequestPaymentConfiguration>")
-        if request.method == "HEAD":
-            # Measured 10.11.2026: only objects written since early 2025 carry the checksum, and only when asked.
-            headers = {"etag": '"00112233445566778899aabbccddeeff"'}
-            year = int(request.url.path.split("/GRD/")[1].split("/")[0])
-            if year >= 2025 and request.headers.get("x-amz-checksum-mode") == "ENABLED":
-                headers |= {"x-amz-checksum-type": "FULL_OBJECT", "x-amz-checksum-crc64nvme": "AAECAwQFBgc="}
-            return httpx.Response(200, headers=headers)
-        return httpx.Response(206, content=TIFF_HEADER[:16])
-    search = _fixture("earth_search", "sentinel_1_search")
-    if request.method == "POST" and request.url.path.endswith("/search"):
-        # The recorded scenes lie in 2026; a search in another year finds them under that year's prefix.
-        year = json.loads(request.content).get("datetime", "2026")[:4]
-        return httpx.Response(200, text=json.dumps(search).replace("/GRD/2026/", f"/GRD/{year}/"))
-    if request.method == "GET" and "/items/" in request.url.path:
-        return _json(search["features"][0])
-    if request.method == "GET" and request.url.path.endswith("/collections/sentinel-1-grd"):
-        return _json({"type": "Collection", "id": "sentinel-1-grd"})
-    raise AssertionError(f"the double has no answer for {request.method} {request.url}")
-
-
-SWISSALTI3D = REGISTRY.get("swissalti3d")
-#: Collection and items of the FSDI double; the tests below change one value each.
-FSDI_UPDATED = "2026-01-01T00:00:00Z"
-
-
-def _swissalti3d_item(index: int, *, year: int = 2025, updated: str = FSDI_UPDATED) -> dict[str, Any]:
-    """A synthetic item in the shape M5-08 measured at the FSDI: four assets keyed by their file name. The tile lies
-    outside the LV95 grid, so the id is never a real one."""
-    source = SWISSALTI3D.source
-    item_id = f"swissalti3d_{year}_9999-{9900 + index}"
-    base = f"{source.endpoint.rsplit('/api/', 1)[0]}/{source.source_collection_id}/{item_id}"
-    assets = {}
-    for rule in source.asset_keys:
-        name = f"{item_id}_{rule.gsd}_2056.{'tif' if 'geotiff' in rule.media_type else 'xyz.zip'}"
-        checksum = "1220" + "00" * 32
-        assets[name] = {"href": f"{base}/{name}", "type": rule.media_type, "gsd": rule.gsd, "file:checksum": checksum}
-    ring = [[7.5, 46.7], [7.51, 46.7], [7.51, 46.71], [7.5, 46.71], [7.5, 46.7]]
-    return {
-        "type": "Feature",
-        "stac_version": "1.0.0",
-        "id": item_id,
-        "collection": source.source_collection_id,
-        "geometry": {"type": "Polygon", "coordinates": [ring]},
-        "properties": {"datetime": f"{year}-01-01T00:00:00Z", "updated": updated},
-        "assets": assets,
-        "links": [],
-    }
-
-
-def _fsdi_double(
-    *, newest_year: int = 2025, newest_update: str = FSDI_UPDATED, etag: str | None = '"synthetic"'
-) -> Callable[[httpx.Request], httpx.Response]:
-    """The STAC API of the FSDI as M5-08 measured it: ETag and `updated`, `cursor` with `merge: true`, assets on the host.
-
-    A search sorted by a property (the smoke's question for the newest state) answers with an item of ``newest_year``
-    updated at ``newest_update``.
-    """
-    collection_path = f"/collections/{SWISSALTI3D.source.source_collection_id}"
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        path = request.url.path
-        if request.method == "GET" and path.endswith(".tif"):
-            return httpx.Response(206, content=TIFF_HEADER[:16])
-        if request.method == "GET" and "/items/" in path:
-            return _json({**_swissalti3d_item(0), "id": path.rsplit("/", 1)[-1]})
-        if request.method == "GET" and path.endswith(collection_path):
-            assert "if-none-match" not in request.headers, "the smoke asks without a condition, as the run does"
-            collection = {"id": SWISSALTI3D.source.source_collection_id, "updated": FSDI_UPDATED}
-            return httpx.Response(200, json=collection, headers={"etag": etag} if etag else {})
-        if request.method == "POST" and path.endswith("/search"):
-            body = json.loads(request.content)
-            if "bbox" not in body:
-                newest = _swissalti3d_item(0, year=newest_year, updated=newest_update)
-                return _json({"type": "FeatureCollection", "features": [newest], "links": []})
-            first = 2 if "cursor" in body else 0
-            features = [_swissalti3d_item(first + index) for index in range(body["limit"])]
-            links = [] if first else [{"rel": "next", "method": "POST", "merge": True, "body": {"cursor": "synthetic"}}]
-            return _json({"type": "FeatureCollection", "features": features, "links": links})
-        raise AssertionError(f"the double has no answer for {request.method} {request.url}")
-
-    return handler
-
-
-BEV = REGISTRY.get("bev-als-dgm")
-BEV_ATOM = 'xmlns="http://www.w3.org/2005/Atom" xmlns:inspire_dls="http://inspire.ec.europa.eu/schemas/inspire_dls/1.0"'
-
-
-def _bev_entry(row: int, year: int) -> str:
-    """One tile of the BEV service feed in the shape M5-09 measured (plan §2.4); the cells and DOIs are made up."""
-    tile = f"CRS3035RES50000mN{2_550_000 + 50_000 * (row // 11)}E{4_300_000 + 50_000 * (row % 11)}"
-    feed = f"https://data.bev.gv.at/geonetwork/srv/atom/describe/dataset?tile={tile}&amp;day={year}0915"
-    return (
-        f"<entry><title>ALS DTM {tile} Höhenraster 1m Stichtag 15.09.{year}</title>"
-        "<inspire_dls:spatial_dataset_identifier_code>"
-        f"https://doi.org/10.48677/{row:08x}-0000-4000-8000-{year:012x}</inspire_dls:spatial_dataset_identifier_code>"
-        f'<link rel="alternate" type="application/atom+xml" href="{feed}"/></entry>'
-    )
-
-
-def _bev_double(*, newest_year: int | None = None, tiles: int = 55, etag: str | None = '"synthetic"'):
-    """The ATOM service of the BEV: the service feed at two dates, one dataset feed per tile, the file on the host.
-
-    The newest date is the entry's own unless a test names another, so following the entry up keeps the replay green.
-    """
-    newest_year = newest_year or BEV.temporal_extent.start.year
-    entries = "".join(_bev_entry(row, year) for year in (newest_year - 1, newest_year) for row in range(tiles))
-    service = f"<feed {BEV_ATOM}>{entries}</feed>".encode()
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        path = request.url.path
-        if path.endswith("/atom/describe/service"):
-            return httpx.Response(200, content=service)
-        if path.endswith("/atom/describe/dataset"):
-            tile, day = request.url.params["tile"], request.url.params["day"]
-            href = f"https://data.bev.gv.at/download/ALS/DTM/{day}/ALS_DTM_{tile}.tif"
-            body = f'<feed {BEV_ATOM}><entry><link rel="alternate" type="image/tiff" href="{href}"/></entry></feed>'
-            return httpx.Response(200, content=body.encode())
-        if path.startswith("/download/") and request.method == "HEAD":
-            return httpx.Response(200, headers={"etag": etag} if etag else {})
-        if path.startswith("/download/") and request.method == "GET":
-            return httpx.Response(206, content=TIFF_HEADER[:16])
-        raise AssertionError(f"the double has no answer for {request.method} {request.url}")
-
-    return handler
-
-
 def _replay_rasters(module: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
     """The reading of a raster does not go through the gateway: stand a synthetic classification in its place."""
     from earthx.access.aoi_clouds import AoiClouds
@@ -337,80 +163,17 @@ def _replay_rasters(module: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None
     monkeypatch.setattr(module, "open_asset_ref", lambda ref, policy, resolver, **kwargs: str(ref.href))
 
 
-def _meteoswiss_double() -> Callable[[httpx.Request], httpx.Response]:
-    """The item list of the MeteoSwiss grids (M5-11, M5-58 PR 2): the archive with annual files, an item of one month
-    and one of one day; behind each kind one synthetic NetCDF-4 file from `mini_netcdf` with the days that kind holds,
-    answered by range with an ETag and Last-Modified, as the FSDI does."""
-    import tempfile
-
-    import numpy
-
-    from earthx.discovery import meteoswiss_grid
-    from tests.earthx.readers import mini_netcdf
-
-    with tempfile.TemporaryDirectory() as directory:
-        bodies = {
-            kind: mini_netcdf.build(
-                Path(directory) / f"{kind}.nc",
-                mini_netcdf.values(steps=steps),
-                time_units=f"days since {first} 00:00:00",
-                time_values=numpy.arange(steps, dtype="f8"),
-            ).read_bytes()
-            for kind, first, steps in (("archive", "2025-01-01", 3), ("last", "2026-10-01", 2), ("day", "2026-11-16", 1))
-        }
-    first_years = {"TabsD": 1961, "RhiresD": 1961, "TminD": 1971, "TmaxD": 1971, "SrelD": 1971}
-    archive, month, day = {}, {}, {}
-    for quantity, first in first_years.items():
-        grid = meteoswiss_grid.PRODUCTS[quantity].grid
-        for year in range(first, 2026):
-            archive[f"ogd-surface-derived-grid-archive.{quantity.lower()}_{grid}.swiss.lv95_{year}0101000000_{year}1231235959.nc"] = {}
-        month[f"ogd-surface-derived-grid-last.{quantity.lower()}_{grid}.swiss.lv95_20261001000000_20261031000000.nc"] = {}
-        provisional = "rprelimd" if quantity == "RhiresD" else quantity.lower()
-        day[f"ogd-surface-derived-grid.{provisional}_{grid}.swiss.lv95_20261116000000_20261116000000.nc"] = {}
-
-    def feature(item_id: str, assets: dict[str, Any]) -> dict[str, Any]:
-        listed = {
-            name: {"href": f"https://data.geo.admin.ch/files/{name}", "file:checksum": "1220" + "0" * 64, "updated": "2026-11-17T08:00:00Z"}
-            for name in assets
-        }
-        return {"type": "Feature", "id": item_id, "properties": {}, "assets": listed}
-
-    features = [feature("archive-ch", archive), feature("month", month), feature("day", day)]
-    list_path = httpx.URL(REGISTRY.get("meteoswiss-daily-1km").source.endpoint).path
-    headers = {"etag": '"synthetic"', "last-modified": "Wed, 12 Feb 2025 08:00:00 GMT"}
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        if request.url.path == list_path:
-            return _json({"type": "FeatureCollection", "features": features, "links": []})
-        if request.url.path.startswith("/files/") and "range" in request.headers:
-            name = request.url.path.removeprefix("/files/")
-            body = bodies["archive" if name in archive else "last" if name in month else "day"]
-            first, _, last = request.headers["range"].removeprefix("bytes=").partition("-")
-            start, end = int(first), min(int(last), len(body) - 1)
-            return httpx.Response(
-                206, content=body[start : end + 1], headers={**headers, "content-range": f"bytes {start}-{end}/{len(body)}"}
-            )
-        raise AssertionError(f"the double has no answer for {request.method} {request.url}")
-
-    return handler
-
-
 # Where a smoke test also reads a raster, the replay patches that step as well.
 RASTER_REPLAYS: dict[str, Callable[[ModuleType, pytest.MonkeyPatch], None]] = {
     "test_aoi_cloud_filter_live": _replay_rasters,
 }
 
 DOUBLES: dict[str, Callable[[httpx.Request], httpx.Response]] = {
-    "test_earth_search_smoke": _stac_double("earth_search"),
     "test_coverage_smoke": _coverage_double,
-    "test_cop_dem_smoke": _dem_double,
-    "test_worldcover_smoke": _worldcover_double,
     "test_search_filters_live": _filtering_double,
     "test_aoi_cloud_filter_live": _scl_double,
-    "test_sentinel_1_grd_smoke": _sentinel_1_double,
-    "test_swissalti3d_smoke": _fsdi_double(),
-    "test_bev_als_dgm_smoke": _bev_double(),
-    "test_meteoswiss_grid_smoke": _meteoswiss_double(),
+    # The general smoke over every full entry (V4); its own failure cases are in test_registry_smoke_offline.py.
+    "test_registry_smoke": registry_double(),
 }
 
 
@@ -418,6 +181,8 @@ def _load(path: Path) -> ModuleType:
     spec = importlib.util.spec_from_file_location(f"tests_live_dry_run.{path.stem}", path)
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
+    # A smoke's dataclasses look their module up by name.
+    sys.modules[spec.name] = module
     spec.loader.exec_module(module)
     return module
 
@@ -457,6 +222,9 @@ def test_every_smoke_file_has_a_double() -> None:
 async def test_the_live_smoke_replays_against_the_recorded_fixtures(
     path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # A smoke that writes a summary or a report must not write into the CI job's own.
+    for name in ("GITHUB_STEP_SUMMARY", "EARTHX_LIVE_SMOKE_REPORT", "EARTHX_LIVE_SMOKE_SHARE"):
+        monkeypatch.delenv(name, raising=False)
     module = _load(path)
     tests = _smoke_tests(module)
     assert tests, f"{path.name} holds no smoke test"
@@ -512,74 +280,3 @@ async def test_the_filter_smoke_names_a_value_the_registry_lacks() -> None:
     with pytest.raises(AssertionError, match="a new value of s2:processing_baseline"):
         await _replay_filters(newer)
 
-
-async def _replay_swissalti3d(test: str, handler: Callable[[httpx.Request], httpx.Response]) -> None:
-    path = next(path for path in SMOKE_FILES if path.stem == "test_swissalti3d_smoke")
-    module = _load(path)
-    _replaying(module, handler)
-    async with module.open_gateway() as gateway:
-        await getattr(module, test)(gateway=gateway)
-
-
-async def test_the_swissalti3d_smoke_fails_on_a_state_after_the_entrys_period() -> None:
-    """A new survey year at the source is what asks for a new `temporal_extent.end` (M5-08 plan §13)."""
-    year = SWISSALTI3D.temporal_extent.end.year + 1
-    with pytest.raises(AssertionError, match=f"a state of {year} is newer"):
-        await _replay_swissalti3d(
-            "test_the_newest_state_lies_in_the_period_and_under_the_collection_updated", _fsdi_double(newest_year=year)
-        )
-
-
-async def test_the_swissalti3d_smoke_fails_on_an_item_updated_after_its_collection() -> None:
-    """R1: a collection whose `updated` stays behind its items would hide a change from the version of a run."""
-    with pytest.raises(AssertionError, match="updated after the collection"):
-        await _replay_swissalti3d(
-            "test_the_newest_state_lies_in_the_period_and_under_the_collection_updated",
-            _fsdi_double(newest_update="2026-06-01T00:00:00Z"),
-        )
-
-
-async def test_the_swissalti3d_smoke_fails_on_a_collection_without_etag() -> None:
-    """Without an ETag a later run could not compare its version."""
-    with pytest.raises(AssertionError, match="without an ETag"):
-        await _replay_swissalti3d(
-            "test_the_collection_carries_what_the_version_of_a_run_is_made_of", _fsdi_double(etag=None)
-        )
-
-
-async def _replay_bev(test: str, handler: Callable[[httpx.Request], httpx.Response]) -> None:
-    path = next(path for path in SMOKE_FILES if path.stem == "test_bev_als_dgm_smoke")
-    module = _load(path)
-    _replaying(module, handler)
-    async with module.open_gateway() as gateway:
-        await getattr(module, test)(gateway=gateway)
-
-
-async def test_the_bev_smoke_fails_on_a_reference_date_after_the_entrys() -> None:
-    """A new reference date at the source is what asks for a new `temporal_extent` and attribution year (M5-09 A2)."""
-    year = BEV.temporal_extent.end.year + 1
-    with pytest.raises(AssertionError, match=f"the newest reference date is {year}-09-15"):
-        await _replay_bev(
-            "test_the_newest_reference_date_is_the_entrys_and_has_its_tiles", _bev_double(newest_year=year)
-        )
-
-
-async def test_the_bev_smoke_fails_on_another_count_of_tiles() -> None:
-    with pytest.raises(AssertionError, match="has 54 tiles"):
-        await _replay_bev("test_the_newest_reference_date_is_the_entrys_and_has_its_tiles", _bev_double(tiles=54))
-
-
-async def test_the_bev_smoke_fails_on_a_dataset_feed_without_the_file_of_its_tile() -> None:
-    def handler(request: httpx.Request) -> httpx.Response:
-        if request.url.path.endswith("/atom/describe/dataset"):
-            return httpx.Response(200, content=f"<feed {BEV_ATOM}><entry/></feed>".encode())
-        return _bev_double()(request)
-
-    with pytest.raises(AssertionError, match="no longer holds exactly one file"):
-        await _replay_bev("test_one_dataset_feed_holds_its_one_file_read_anonymously", handler)
-
-
-async def test_the_bev_smoke_fails_on_a_file_without_etag() -> None:
-    """Without an ETag the version of an input would be empty and no result cached."""
-    with pytest.raises(AssertionError, match="carries no ETag"):
-        await _replay_bev("test_one_dataset_feed_holds_its_one_file_read_anonymously", _bev_double(etag=None))
