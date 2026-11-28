@@ -1,6 +1,6 @@
 # V3 — Allgemeine Prüfungen je Eintrag: Plan-Schritt
 
-**Status (28.11.2026):** Plan mit Fragen F1–F6 an Otto (§9). Umgesetzt nach den Empfehlungen (§10), solange Otto nicht widerspricht, in den Draft-PRs [#444](https://github.com/oscipal/earthX/pull/444) (Teil 1) und [#447](https://github.com/oscipal/earthX/pull/447) (Teil 2, auf #444).
+**Status (28.11.2026):** Plan angenommen (Otto, 28.11.2026: F1–F6 = 1, §9a); umgesetzt nach den Empfehlungen (§10) in den Draft-PRs [#444](https://github.com/oscipal/earthX/pull/444) (Teil 1) und [#447](https://github.com/oscipal/earthX/pull/447) (Teil 2, auf #444).
 **Aufgabe:** Vorarbeit V3 aus `adr/0031` §12, Auftrag von Otto vom 28.11.2026. **Stufe B.** Rahmen `docs/plans/m5/m5-discovery-und-suche.md` §6.2 (Zeile „V1–V9“). Voraussetzung V2 ist gemergt ([#443](https://github.com/oscipal/earthX/pull/443)).
 **Grundlagen:** `adr/0031` §5.2 (eigene Dateien je Datensatz), §6.3 (Schritte des Prüflaufs), §7.2 (Prüfschritt je Profil), §9 Fall 11, §10.2 (Pflichttests je Datensatz, Fehlerfälle, Fixtures); `docs/plans/m5/v2-profile.md`; `CLAUDE.md` (Fixtures nur synthetisch, Tests ohne Netz).
 
@@ -168,9 +168,10 @@ Eine Prüfung, die nie rot werden kann, prüft nichts. Je neue Prüfung ein Gege
 ## 6. Folgen für andere Dokumente
 
 - `adr/0031` §5.2 und §10.2 bleiben gültig; die Fixture-Beschreibung hat die dort genannte Form.
-- `adr/0031` §7.2, Spalte „Prüfschritt“: `elevation` nennt dort `normalize`; nach F1 = 1 gilt `reproject`. Ein Nachtrag im ADR kommt mit Ottos Antwort.
+- `adr/0031` §7.2, Spalte „Prüfschritt“: `elevation` nannte dort `normalize`; nach F1 = 1 gilt `reproject`. Nachtrag im ADR eingetragen (28.11.2026).
 - `backend/catalog/profiles/README.md` nennt den neuen Schlüssel `check_step`.
 - M5-Plan §6.2, Zeile V1–V9: V3 mit Draft-PR.
+- **Neue kleine Aufgabe aus dem Nebenbefund (Otto, 28.11.2026):** Eine Kachel nur mit `asset=…`, ohne `rescale` und `colormap_name`, ist bei float32-Rastern (Höhenmodelle, MeteoSchweiz) ganz durchsichtig: Die Wandlung nach PNG streckt nicht, und die Maske wird leer (§10, gemessen am 28.11.2026). Zu klären und zu beheben in einer eigenen Aufgabe: was eine Kachel ohne Darstellungsparameter zeigen soll (z. B. die Standard-Visualisierung des Eintrags) und ob die Maske dabei verloren gehen darf. Die Prüfungen von V3 fragen bis dahin mit den Parametern der Standard-Visualisierung, wie der Viewer.
 
 ---
 
@@ -220,3 +221,7 @@ Am Ende von PR 2 wiederhole ich die Messung aus §2.1 mit denselben zwei Probe-E
 **F6 — Fehlerfälle je Eintrag aus `adr/0031` §10.2 schon in V3 (§4.2)?**
 1. ja, alle fünf, offline **(Empfehlung)**
 2. nur Kette, Job, Statistik; Fehlerfälle als eigene Aufgabe
+
+## 9a. Antworten Otto (28.11.2026)
+
+F1–F6 = 1, wie umgesetzt. Dazu: Nachtrag zu `adr/0031` §7.2 (`elevation`: `reproject` statt `normalize`) eingetragen; der Nebenbefund aus §10 wird eine eigene kleine Aufgabe (§6).
