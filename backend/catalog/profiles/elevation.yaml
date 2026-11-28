@@ -7,6 +7,9 @@
 profile: elevation
 way: full
 derived_from: [cop-dem-glo-30, swissalti3d, bev-als-dgm]
+# The operator of checklist point 9 for every entry (adr/0031 §6.3, V3 F1): out of the national grid (LV95, LAEA)
+# into UTM, the step a new national model most likely gets wrong. The parameters follow from the entry.
+check_step: {op: reproject, op_version: 2}
 fields:
   category: elevation
   # One model, not a stream of acquisitions: extent, not density (adr/0004 §5).
