@@ -44,7 +44,23 @@ from earthx.discovery.propose import licence_document
 from earthx.discovery.steering import Steering, load_steering
 from earthx.gateway import host_of
 
-__all__ = ["WAYS", "Context", "Decision", "QueueEntry", "Reason", "Way", "WayRule", "build_queue", "main"]
+__all__ = [
+    "WAYS",
+    "Context",
+    "Decision",
+    "Queue",
+    "QueueEntry",
+    "Reason",
+    "Way",
+    "WayRule",
+    "build_queue",
+    "decide",
+    "main",
+    "order",
+    "read_candidate",
+    "read_candidates",
+    "text",
+]
 
 #: The formats a full entry reads from a file of a candidate (adr/0031 §8): NetCDF and HDF5 only through the chunk
 #: references of an adapter of their own (adr/0029, M5-11), a GeoTIFF without the COG layout not at all.
@@ -54,7 +70,7 @@ SEE_LINK = frozenset({"proprietary", "other", "various"})
 #: The flags of a licence block compared with the probe; ``tier`` is not: a listed entry is always ``catalog``.
 _COMPARED_FLAGS = (
     "spdx_id", "name", "url", "commercial_use", "distribution", "derivatives", "share_alike", "attribution_required",
-    "attribution_modified", "attribution_unmodified",
+    "attribution_modified", "attribution_unmodified", "terms_url",
 )
 _TIER_RANK = {LicenseTier.CATALOG.value: 0, LicenseTier.DISPLAY.value: 1, LicenseTier.PROCESSING.value: 2}
 _WORDS = re.compile(r"[^\W\d_]+")
@@ -104,7 +120,8 @@ class QueueEntry:
 
     @property
     def decided_on(self) -> str:
-        return str(self.licence.get("decided_on") or self.first_proposed)
+        # A candidate without a day goes last, never first.
+        return str(self.licence.get("decided_on") or self.first_proposed or "9999-12-31")
 
     @property
     def licence_url(self) -> str | None:
@@ -227,7 +244,9 @@ def _profile(entry: QueueEntry, ctx: Context) -> tuple[Profile | None, str | Non
     named = _profile_name(entry)
     if named is not None:
         found = ctx.profiles.get(named)
-        return (found, None) if found is not None else (None, f"onboarding.profile names no profile ({named})")
+        if found is None or found.way != Way.FULL.value:
+            return None, f"onboarding.profile names no profile of the full way ({named})"
+        return found, None
     fitting = [p for p in ctx.profiles.values() if p.way == Way.FULL.value and p.fields.get("category") == entry.category]
     if not fitting:
         return None, f"no profile for category {entry.category}"
@@ -307,15 +326,16 @@ def _format(check: Mapping[str, Any]) -> str | None:
 
 
 def _crs_known(entry: QueueEntry, check: Mapping[str, Any]) -> bool:
+    """Whether the CRS of this file is known: from its TIFF header, or from the item asset with its address."""
     tiff = (check.get("format") or {}).get("tiff") or {}
     if tiff.get("epsg"):
         return True
     for item in entry.items:
+        properties = item.get("properties") or {}
         for asset in (item.get("assets") or {}).values():
-            if isinstance(asset, Mapping) and (asset.get("proj:epsg") or asset.get("proj:code")):
-                return True
-        if (item.get("properties") or {}).get("proj:epsg") or (item.get("properties") or {}).get("proj:code"):
-            return True
+            if isinstance(asset, Mapping) and asset.get("href") == check.get("href"):
+                if any(source.get(key) for source in (asset, properties) for key in ("proj:epsg", "proj:code")):
+                    return True
     return False
 
 
@@ -361,6 +381,9 @@ def _licence_stops(entry: QueueEntry, ctx: Context) -> list[Reason]:
     found = []
     if entry.licence.get("legal_status") != "cleared":
         found.append(Reason("licence_status", rule, "legal_status is not cleared"))
+    if entry.source_id not in ctx.sources:
+        # Stopped as an unknown source already; no rule of the catalogue can grant it.
+        return found + _probe_licence(entry, block, ctx)
     match = ctx.licences.match(entry.source_id, entry.publisher, entry.statements)
     if match.license is None or match.rule != entry.licence.get("license_rule"):
         found.append(Reason("licence_rule", rule, "the rule of the licence catalogue no longer gives this licence"))
@@ -386,13 +409,16 @@ def _probe_licence(entry: QueueEntry, block: Mapping[str, Any], ctx: Context) ->
     for where, value, links in stated:
         if isinstance(value, str) and value.strip():
             if value.strip().lower() in SEE_LINK:
-                if entry.licence_url not in ctx.steering.checked_links:
+                if entry.licence_url is None:
+                    found.append(Reason("licence_probe", rule, f"{where} states the licence only by its link, and the"
+                                        " block names no licence url"))
+                elif entry.licence_url not in ctx.steering.checked_links:
                     found.append(Reason(
                         "licence_probe", rule,
                         f"{where} states the licence only as {value.strip()} (by its link); check {entry.licence_url}"
-                        " and list it under licence_links_checked",
+                        f" and list it under licence_links_checked (the source said: {'; '.join(entry.statements)})",
                     ))
-            elif value.strip() != block.get("spdx_id"):
+            elif value.strip().casefold() != str(block.get("spdx_id") or "").casefold():
                 found.append(Reason("licence_probe", rule, f"{where} states licence {value.strip()}, the block "
                                     f"{block.get('spdx_id') or 'no SPDX id'}"))
         for link in links or ():
@@ -448,7 +474,8 @@ def _removed(entry: QueueEntry, ctx: Context) -> Reason | None:
 def decide(entry: QueueEntry, ctx: Context, ways: Sequence[WayRule] = WAYS) -> Decision:
     removed = _removed(entry, ctx)
     if removed is not None:
-        return Decision(entry, removed=removed)
+        steered = ("onboarding.yaml names it; the line can go",) if entry.id in ctx.steering.ids() else ()
+        return Decision(entry, removed=removed, notes=steered)
     forced = ctx.steering.way.get(entry.id)
     notes = []
     if entry.onboarding.get("way"):
@@ -460,11 +487,13 @@ def decide(entry: QueueEntry, ctx: Context, ways: Sequence[WayRule] = WAYS) -> D
     blocked: list[Reason] = []
     pending: list[Reason] = []
     ranks = [rule.way.value for rule in ways]
+    overridden: list[str] = []
     for rule in ways:
         if forced in ranks and ranks.index(rule.way.value) < ranks.index(forced):
             continue
         blockers = rule.blockers(entry, ctx)
         if forced == rule.way.value:
+            overridden = sorted({b.code for b in blockers if b.code in rule.overridable})
             if rest := [b for b in blockers if b.code not in rule.overridable]:
                 notes.append(f"way {forced} not possible: {', '.join(sorted({b.code for b in rest}))}")
             blockers = rest
@@ -475,8 +504,9 @@ def decide(entry: QueueEntry, ctx: Context, ways: Sequence[WayRule] = WAYS) -> D
         stops = rule.stops(entry, ctx) + (_host_stops(entry, ctx) if rule.confirms_hosts else [])
         if rule.confirms_hosts:
             notes += _host_notes(entry, ctx)
-        if forced in ranks and ranks.index(forced) > 0 and rule.way.value == forced:
-            blocked.append(Reason(f"way_{forced}", "onboarding.yaml", f"way {forced} set by Otto"))
+        if rule.way.value == forced:
+            over = f", over {', '.join(overridden)}" if overridden else ""
+            blocked.append(Reason(f"way_{forced}", "onboarding.yaml", f"way {forced} set by Otto{over}"))
         return Decision(
             entry,
             way=rule.way,
@@ -527,38 +557,83 @@ def order(decisions: Sequence[Decision], ctx: Context, ways: Sequence[WayRule] =
 # --- Reading ----------------------------------------------------------------------------------------------------------
 
 
+_TEXT = (str, type(None))
+_MAP = (Mapping, type(None))
+_LIST = (list, type(None))
+#: The fields the queue reads, by path, and the kinds each may have (``*`` stands for every element of a list).
+_SHAPE: tuple[tuple[str, tuple[type, ...]], ...] = (
+    ("listed_id", (str,)), ("source_id", (str,)), ("source_key", (str,)), ("proposed_id", (str,)),
+    ("listed_state", (str,)), ("first_proposed", _TEXT), ("harvested", (Mapping,)), ("harvested.title", _TEXT),
+    ("harvested.publisher", _TEXT), ("harvested.source_url", _TEXT), ("harvested.licence_statements", _LIST),
+    ("harvested.licence_statements.*", (str,)), ("takeover", _MAP), ("takeover.key", _TEXT), ("licence", (Mapping,)),
+    ("licence.license", _MAP), ("licence.license_rule", _TEXT), ("licence.legal_status", _TEXT),
+    ("licence.decided_on", _TEXT), ("verify", (Mapping,)), ("verify.files", _LIST), ("verify.files.*", (Mapping,)),
+    ("verify.files.*.href", _TEXT), ("verify.files.*.final_host", _TEXT), ("verify.files.*.format", _MAP),
+    ("verify.files.*.format.format", _TEXT), ("verify.files.*.format.tiff", _MAP), ("onboarding", _MAP),
+    ("onboarding.profile", _TEXT), ("probe.collection", (Mapping,)), ("probe.collection.earthx:category", _TEXT),
+    ("probe.collection.links", _LIST), ("probe.collection.links.*", (Mapping,)),
+    ("probe.collection.earthx:license_flags", _MAP), ("probe.collection.earthx:listing", _MAP),
+    ("probe.items", _LIST), ("probe.items.*", (Mapping,)), ("probe.items.*.properties", _MAP),
+    ("probe.items.*.links", _LIST), ("probe.items.*.links.*", (Mapping,)), ("probe.items.*.assets", _MAP),
+)
+
+
+def _values(data: object, parts: list[str]) -> list[object]:
+    """The values at a path below ``data``; nothing where a part above is absent or ``None``."""
+    if not parts:
+        return [data]
+    head, rest = parts[0], parts[1:]
+    if head == "*":
+        return [v for element in data for v in _values(element, rest)] if isinstance(data, list) else []
+    if isinstance(data, Mapping) and data.get(head) is not None:
+        return _values(data[head], rest)
+    if isinstance(data, Mapping) and not rest:
+        return [data.get(head)]
+    return []
+
+
+def _wrong_field(document: Mapping[str, Any]) -> str | None:
+    """The first path of :data:`_SHAPE` whose value has another kind, ``None`` where all fit."""
+    for path, kinds in _SHAPE:
+        if any(not isinstance(value, kinds) for value in _values(document, path.split("."))):
+            return path
+    for item in _values(document, "probe.items.*.assets".split(".")):
+        if isinstance(item, Mapping) and any(not isinstance(asset, Mapping) for asset in item.values()):
+            return "probe.items.*.assets"
+    return None
+
+
 def read_candidate(path: Path) -> QueueEntry:
-    """One candidate from its YAML file and the probe beside it; :class:`EntryFileError` where either is unreadable."""
+    """One candidate from its YAML file and the probe beside it; :class:`EntryFileError` where either is unreadable or
+    a field the queue reads has the wrong kind, so that one spoilt file never stops the queue (V6 plan §7.1)."""
     data = read_yaml(path)
     probe_path = path.with_name(path.name.removesuffix(".yaml") + ".probe.json")
     try:
-        probe = json.loads(probe_path.read_text(encoding="utf-8")) if probe_path.exists() else {}
+        probe = json.loads(probe_path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError):
-        raise EntryFileError(f"{probe_path.name}: not readable as JSON") from None
+        raise EntryFileError(f"{probe_path.name}: missing or not readable as JSON") from None
     if not isinstance(data, Mapping) or not isinstance(probe, Mapping):
-        raise EntryFileError(f"{path.name}: a candidate is a mapping")
-    try:
-        harvested = data.get("harvested") or {}
-        takeover = data.get("takeover") or {}
-        entry = QueueEntry(
-            id=str(data["listed_id"]),
-            source_id=str(data["source_id"]),
-            source_key=str(data["source_key"]),
-            publisher=harvested.get("publisher"),
-            title=str(harvested.get("title") or ""),
-            proposed_id=str(data["proposed_id"]),
-            listed_state=str(data.get("listed_state")),
-            first_proposed=str(data.get("first_proposed") or ""),
-            takeover_key=takeover.get("key"),
-            source_url=harvested.get("source_url"),
-            licence=data.get("licence") or {},
-            statements=tuple(str(s) for s in harvested.get("licence_statements") or ()),
-            verify=data.get("verify") or {},
-            probe=probe,
-            onboarding=data.get("onboarding") or {},
-        )
-    except (KeyError, AttributeError, TypeError):
-        raise EntryFileError(f"{path.name}: a field of a candidate is missing or of the wrong kind") from None
+        raise EntryFileError(f"{path.name}: a candidate and its probe are mappings")
+    if (wrong := _wrong_field({**data, "probe": probe})) is not None:
+        raise EntryFileError(f"{path.name}: {wrong} is missing or of the wrong kind")
+    harvested = data["harvested"]
+    entry = QueueEntry(
+        id=data["listed_id"],
+        source_id=data["source_id"],
+        source_key=data["source_key"],
+        publisher=harvested.get("publisher"),
+        title=harvested.get("title") or "",
+        proposed_id=data["proposed_id"],
+        listed_state=data["listed_state"],
+        first_proposed=data.get("first_proposed") or "",
+        takeover_key=(data.get("takeover") or {}).get("key"),
+        source_url=harvested.get("source_url"),
+        licence=data["licence"],
+        statements=tuple(harvested.get("licence_statements") or ()),
+        verify=data["verify"],
+        probe=probe,
+        onboarding=data.get("onboarding") or {},
+    )
     if path.name != f"{entry.id}.yaml":
         raise EntryFileError(f"{path.name}: the file of a candidate is named <listed id>.yaml")
     return entry
@@ -633,7 +708,9 @@ class Queue:
             return [d for d in self.decisions if d.removed is None and d.held]
         if name == "listed":
             return [d for d in self.decisions if d.removed is None and not d.held and d.way is Way.LISTED]
-        return [d for d in self.decisions if d.removed is not None]
+        if name == "removed":
+            return [d for d in self.decisions if d.removed is not None]
+        raise ValueError(f"no section {name}")
 
     def summary(self) -> dict[str, Any]:
         live = [d for d in self.decisions if d.removed is None]
@@ -665,7 +742,8 @@ class Queue:
 
 def build_queue(entries: Sequence[QueueEntry], ctx: Context, *, unreadable: Sequence[str] = (),
                 ways: Sequence[WayRule] = WAYS) -> Queue:
-    series: dict[str, str] = {e.id: series_key(e) for e in entries}
+    staying = [e for e in entries if _removed(e, ctx) is None]
+    series: dict[str, str] = {e.id: series_key(e) for e in staying}
     counts = Counter(series.values())
     ctx = replace(ctx, series={i: key for i, key in series.items() if counts[key] > 1})
     decisions = order([decide(e, ctx, ways) for e in sorted(entries, key=lambda e: e.id)], ctx, ways)
@@ -696,10 +774,11 @@ def text(queue: Queue) -> str:
         lines += ["", "stale steering (no candidate of that id): " + ", ".join(queue.stale)]
     lines += ["", "summary"]
     lines += [f"  {key}: {summary[key]}" for key in ("go", "held", "listed", "removed")]
-    for key in ("reasons", "waiting_for_an_adapter", "waiting_for_a_format"):
-        counts = summary[key]
-        lines.append(f"  {key.replace('_', ' ')}: {sum(counts.values()) if key != 'reasons' else ''}".rstrip())
-        lines += [f"    {name}: {count}" for name, count in counts.items()]
+    lines.append("  reasons:")
+    lines += [f"    {name}: {count}" for name, count in summary["reasons"].items()]
+    for key in ("waiting_for_an_adapter", "waiting_for_a_format"):
+        lines.append(f"  {key.replace('_', ' ')}: {sum(summary[key].values())}")
+        lines += [f"    {name}: {count}" for name, count in summary[key].items()]
     return "\n".join(lines) + "\n"
 
 

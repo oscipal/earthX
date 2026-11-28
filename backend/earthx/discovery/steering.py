@@ -24,17 +24,16 @@ from pathlib import Path
 
 from earthx.catalog.datasets import CATALOG_DIR
 from earthx.catalog.entry_files import EntryFileError, _validate, read_yaml
+from earthx.catalog.listed import _HOST, _HTTPS_URL
 from earthx.catalog.registry import ENTRY_FILE_CONFIG
 
-__all__ = ["STEERING_FILE", "WAYS", "CheckedLink", "ConfirmedHost", "Hold", "Steering", "load_steering"]
+__all__ = ["STEERABLE_WAYS", "STEERING_FILE", "CheckedLink", "ConfirmedHost", "Hold", "Steering", "load_steering"]
 
 STEERING_FILE = CATALOG_DIR / "onboarding.yaml"
 #: The ways ``way`` may force today. ``display`` is adr/0039 A2's: read then, refused before.
-WAYS = ("full", "listed")
+STEERABLE_WAYS = ("full", "listed")
 _LATER_WAYS = {"display": "the display way comes with adr/0039 A2"}
 _ID = re.compile(r"[a-z0-9][a-z0-9-]*\.[A-Za-z0-9][A-Za-z0-9._:@-]{0,254}")
-_HOST = re.compile(r"(?=.{1,253}\Z)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+")
-_URL = re.compile(r"https://[^\s]+")
 
 
 @dataclass(frozen=True, slots=True)
@@ -95,50 +94,50 @@ for _part in (Hold, ConfirmedHost, CheckedLink, _File):
 del _part
 
 
-def _bad(where: str, problem: str) -> EntryFileError:
-    return EntryFileError(f"{STEERING_FILE.name}: {where}: {problem}")
+def _bad(name: str, where: str, problem: str) -> EntryFileError:
+    return EntryFileError(f"{name}: {where}: {problem}")
 
 
-def _once(values: list[str], where: str) -> None:
+def _once(name: str, values: list[str], where: str) -> None:
     seen: set[str] = set()
     for index, value in enumerate(values):
         if value in seen:
-            raise _bad(f"{where}[{index}]", "names the same line as one before it")
+            raise _bad(name, f"{where}[{index}]", "names the same line as one before it")
         seen.add(value)
 
 
-def _past(day: date, where: str, today: date) -> None:
+def _past(name: str, day: date, where: str, today: date) -> None:
     if day > today:
-        raise _bad(where, "is a day after today")
+        raise _bad(name, where, "is a day after today")
 
 
-def _check(steering: _File, today: date) -> None:
+def _check(name: str, steering: _File, today: date) -> None:
     for where, ids in (("pin", steering.pin), ("hold", [h.id for h in steering.hold]), ("way", list(steering.way))):
         for index, value in enumerate(ids):
             if not _ID.fullmatch(value):
-                raise _bad(f"{where}[{index}]", "is no listed id (<source id>.<key at the source>)")
-        _once(ids, where)
+                raise _bad(name, f"{where}[{index}]", "is no listed id (<source id>.<key at the source>)")
+        _once(name, ids, where)
     if both := sorted(set(steering.pin) & {h.id for h in steering.hold}):
-        raise _bad("pin", f"{len(both)} id(s) stand in pin and in hold at once")
+        raise _bad(name, "pin", f"{len(both)} id(s) stand in pin and in hold at once")
     for index, line in enumerate(steering.hold):
         if not line.reason.strip() or "\n" in line.reason or line.reason != line.reason.strip():
-            raise _bad(f"hold[{index}].reason", "is one sentence on one line")
-        _past(line.since, f"hold[{index}].since", today)
+            raise _bad(name, f"hold[{index}].reason", "is one sentence on one line")
+        _past(name, line.since, f"hold[{index}].since", today)
     for key, way in steering.way.items():
         if way in _LATER_WAYS:
-            raise _bad(f"way.{key}", _LATER_WAYS[way])
-        if way not in WAYS:
-            raise _bad(f"way.{key}", f"is one of {', '.join(WAYS)}")
+            raise _bad(name, f"way.{key}", _LATER_WAYS[way])
+        if way not in STEERABLE_WAYS:
+            raise _bad(name, f"way.{key}", f"is one of {', '.join(STEERABLE_WAYS)}")
     for index, line in enumerate(steering.hosts_confirmed):
         if not _HOST.fullmatch(line.host):
-            raise _bad(f"hosts_confirmed[{index}].host", "is a lower-case host name, without scheme, port or path")
-        _past(line.confirmed_on, f"hosts_confirmed[{index}].confirmed_on", today)
-    _once([line.host for line in steering.hosts_confirmed], "hosts_confirmed")
+            raise _bad(name, f"hosts_confirmed[{index}].host", "is a lower-case host name, without scheme, port or path")
+        _past(name, line.confirmed_on, f"hosts_confirmed[{index}].confirmed_on", today)
+    _once(name, [line.host for line in steering.hosts_confirmed], "hosts_confirmed")
     for index, line in enumerate(steering.licence_links_checked):
-        if not _URL.fullmatch(line.url):
-            raise _bad(f"licence_links_checked[{index}].url", "is an https address")
-        _past(line.checked_on, f"licence_links_checked[{index}].checked_on", today)
-    _once([line.url for line in steering.licence_links_checked], "licence_links_checked")
+        if not _HTTPS_URL.fullmatch(line.url):
+            raise _bad(name, f"licence_links_checked[{index}].url", "is an https address")
+        _past(name, line.checked_on, f"licence_links_checked[{index}].checked_on", today)
+    _once(name, [line.url for line in steering.licence_links_checked], "licence_links_checked")
 
 
 def load_steering(path: Path = STEERING_FILE, *, today: date | None = None) -> Steering:
@@ -147,7 +146,7 @@ def load_steering(path: Path = STEERING_FILE, *, today: date | None = None) -> S
     if not isinstance(data, Mapping):
         raise EntryFileError(f"{path.name}: a mapping of pin, hold, way, hosts_confirmed and licence_links_checked")
     parsed = _validate(_File, data, path.name)
-    _check(parsed, today or date.today())
+    _check(path.name, parsed, today or date.today())
     return Steering(
         pin=tuple(parsed.pin),
         hold=tuple(parsed.hold),
