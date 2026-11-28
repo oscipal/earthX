@@ -290,6 +290,8 @@ jobs:
     # Gates every PR (M1-02): the target package backend/earthx/ exists now,
     # so a violation of architekturplan.md 3.1 has something to be caught in.
     runs-on: ubuntu-latest
+    env:
+      BUILDX_BUILDER: earthx-ci
     steps:
       - uses: actions/checkout@v4
         with:
@@ -330,6 +332,8 @@ jobs:
     # object store is Garage now, and the name no longer names a product, so
     # a future replacement does not need a second rename here.
     runs-on: ubuntu-latest
+    env:
+      BUILDX_BUILDER: earthx-ci
     steps:
       - uses: actions/checkout@v4
         with:
@@ -356,6 +360,43 @@ jobs:
           POSTGRES_DB=earthx
           EOF
 
+      # The stage `model-files` of backend/Dockerfile fetches the embedding model (415 MB) from
+      # Hugging Face (M5-23). Its layers come from the GitHub Actions cache, so Hugging Face is
+      # asked only on a miss: when revision, repository or checksums change. The scope names the
+      # revision and a hash of the four ARG lines, so a new revision starts a cache of its own and
+      # the old one ages out. Only this stage is cached (about 0.5 GB of the 10 GB per repository),
+      # so the Postgres cache of M5-43 is not pushed out. The build below uses the builder this
+      # step fills (setup-buildx makes it the default one).
+      # One named builder for every build of the job (BUILDX_BUILDER below): `docker compose build` and
+      # `docker build` must share its cache, or the runner image would be built a second time from
+      # scratch and its layers would differ from the worker's.
+      - uses: docker/setup-buildx-action@v3
+        if: steps.scope.outputs.docs_only != 'true'
+        with:
+          name: earthx-ci
+
+      - name: Scope of the model cache (from the pinned model)
+        if: steps.scope.outputs.docs_only != 'true'
+        id: model
+        run: |
+          lines="$(grep -E '^ARG (MODEL_REPOSITORY|MODEL_REVISION|MODEL_ONNX_SHA256|TOKENIZER_SHA256)=' backend/Dockerfile)"
+          [ "$(echo "$lines" | wc -l)" = "4" ] || { echo "expected four model ARG lines, got: $lines"; exit 1; }
+          revision="$(echo "$lines" | sed -n 's/^ARG MODEL_REVISION=//p')"
+          echo "$revision" | grep -Eq '^[0-9a-f]{40}$' || { echo "MODEL_REVISION is not a full commit hash"; exit 1; }
+          echo "scope=model-${revision:0:12}-$(echo "$lines" | sha256sum | cut -c1-8)" >> "$GITHUB_OUTPUT"
+
+      - name: Build the model stage (layer cache)
+        if: steps.scope.outputs.docs_only != 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: backend
+          target: model-files
+          # Exporting the stage makes BuildKit fetch its layers into the builder's own cache; with
+          # `cacheonly` they stay a lazy reference that the build of the next step cannot use.
+          outputs: type=tar,dest=/dev/null
+          cache-from: type=gha,scope=${{ steps.model.outputs.scope }}
+          cache-to: type=gha,scope=${{ steps.model.outputs.scope }},mode=max
+
       - name: Build images
         if: steps.scope.outputs.docs_only != 'true'
         run: docker compose build
@@ -367,7 +408,7 @@ jobs:
       - name: Build the runner image
         if: steps.scope.outputs.docs_only != 'true'
         run: |
-          docker build --target runner \
+          docker build --load --target runner \
             --build-arg "EARTHX_COMMIT=${GITHUB_SHA::7}" \
             -t earthx-runner:ci backend
 
