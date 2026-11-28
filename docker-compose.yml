@@ -281,6 +281,22 @@ services:
       catalog-load:
         condition: service_completed_successfully
 
+  # The onboarding queue (adr/0031 §4, V6 plan docs/plans/m5/v6-warteschlange.md): reads the catalog of the checkout,
+  # read-only, with its candidates, profiles and onboarding.yaml, and prints the way and order of every candidate. No
+  # database, no network. Run it with:
+  #   docker compose run --build --rm onboarding-queue [--json] [--exclude <listed id>...]
+  onboarding-queue:
+    profiles: ["harvest"]
+    build:
+      context: ./backend
+      target: app
+    entrypoint: ["python", "-m", "earthx.discovery.queue"]
+    network_mode: none
+    volumes:
+      - ./backend/catalog:/app/catalog:ro
+    environment:
+      HOME: /tmp
+
   # One-off, run by hand until scripts/harvest-cycle.ps1 runs it (M5-67 plan §7): writes
   # backend/catalog/licenses/spellings.yaml with new spellings of graded standard licences, never a grade. Asks no source.
   #   docker compose run --build --rm harvest-spellings

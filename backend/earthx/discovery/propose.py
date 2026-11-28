@@ -84,6 +84,7 @@ __all__ = [
     "ProposeRun",
     "Takeover",
     "declared_files",
+    "licence_document",
     "proposed_id",
     "run_propose",
     "takeover_of",
@@ -442,7 +443,8 @@ def _states(conn: psycopg.Connection, ids: Sequence[str]) -> dict[str, str]:
 # --- The candidate file -----------------------------------------------------------------------------------------------
 
 
-def _licence_document(licence: LicenseInfo, publisher: str | None) -> dict[str, Any]:
+def licence_document(licence: LicenseInfo, publisher: str | None) -> dict[str, Any]:
+    """The licence block of a candidate file: the licence with the attribution for ``publisher``."""
     name = publisher or ""
     return {
         "spdx_id": licence.spdx_id,
@@ -513,7 +515,7 @@ def candidate_document(
         "licence": {
             "license_ref": list(refs),
             "license_rule": row.license_rule,
-            "license": _licence_document(licence, row.publisher),
+            "license": licence_document(licence, row.publisher),
             # F15 = 1: decided by the rules that made the listed entry visible; the trial run decides nothing (A39).
             "legal_status": None if trial else "cleared",
             "decided_by": None if trial else "rules",
