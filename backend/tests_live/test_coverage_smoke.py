@@ -8,8 +8,8 @@ measurements of the plan's §3 are the evidence for this PR; this test is what t
 that evidence into something CI checks on every scheduled run from here on.
 
 One request only (adr/0005 §3.6, K5: rücksichtsvoll gegenüber der Quelle): a
-filtered aggregation over a historic window, the same corner of the archive
-`test_earth_search_smoke.py` already uses, so a surprise here is comparable with it.
+filtered aggregation over a historic window, the corner of the archive adr/0005 §3
+measured, so a surprise here is comparable with it.
 """
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ from earthx.gateway.client import Gateway
 
 SENTINEL_2_L2A = registry().get("sentinel-2-c1-l2a")
 
-pytestmark = [pytest.mark.anyio, pytest.mark.live_dataset("sentinel-2-c1-l2a")]
+pytestmark = pytest.mark.anyio
 
 # The same box and window as adr/0004 §3.2 and §3.1 of the plan measured.
 BBOX = (5.0, 45.0, 15.0, 55.0)

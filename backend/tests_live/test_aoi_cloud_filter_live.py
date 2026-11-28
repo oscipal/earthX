@@ -50,7 +50,7 @@ from earthx.gateway.gdal import gdal_options
 REGISTRY = registry()
 SENTINEL_2_L2A = registry().get("sentinel-2-c1-l2a")
 
-pytestmark = [pytest.mark.anyio, pytest.mark.live_dataset("sentinel-2-c1-l2a")]
+pytestmark = pytest.mark.anyio
 
 # The box and month of the plan's measurement (DS-02 §6.2): 42 scenes of mixed sky, in a window long closed.
 BBOX = (10.0, 47.0, 11.0, 48.0)
