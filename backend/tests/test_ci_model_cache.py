@@ -35,7 +35,7 @@ def test_the_model_stage_is_built_with_a_cache_before_compose_builds() -> None:
     build = step("Build the model stage (layer cache)")
     assert build["uses"].startswith("docker/build-push-action@")
     assert build["with"]["target"] == "model-files"
-    assert build["with"]["outputs"] == "type=cacheonly", "nothing is loaded or pushed"
+    assert build["with"]["outputs"] == "type=tar,dest=/dev/null", "layers must reach the local cache, nothing is kept"
 
 
 def test_read_and_write_use_the_same_scope_from_the_model_step() -> None:

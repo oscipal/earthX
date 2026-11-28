@@ -391,7 +391,9 @@ jobs:
         with:
           context: backend
           target: model-files
-          outputs: type=cacheonly
+          # Exporting the stage makes BuildKit fetch its layers into the builder's own cache; with
+          # `cacheonly` they stay a lazy reference that the build of the next step cannot use.
+          outputs: type=tar,dest=/dev/null
           cache-from: type=gha,scope=${{ steps.model.outputs.scope }}
           cache-to: type=gha,scope=${{ steps.model.outputs.scope }},mode=max
 
