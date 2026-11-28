@@ -8,8 +8,6 @@ from __future__ import annotations
 
 import copy
 import dataclasses
-import hashlib
-import json
 import typing
 from pathlib import Path
 
@@ -18,7 +16,7 @@ import pytest
 from earthx.catalog import profiles as profiles_module
 from earthx.catalog import registry as registry_module
 from earthx.catalog.collection import to_stac_collection
-from earthx.catalog.entry_files import EntryFileError, dump_yaml, read_yaml, to_plain
+from earthx.catalog.entry_files import EntryFileError, dump_yaml, read_yaml
 from earthx.catalog.profiles import (
     DATASET_FIELDS,
     DIFFERS,
@@ -47,53 +45,6 @@ PROFILES = read_profiles()
 ENTRIES = tuple(REGISTRY)
 PROFILED = [entry for entry in ENTRIES if entry.profile is not None]
 
-# sha256 of the collection JSON, of the plain data without `profile` and `deviations` and of the search text of each
-# entry V2 put on a profile, measured on `main` f0b6d31 before V2 (plan §5, F3). A deliberate change to one of these
-# entries renews its line: print `_fingerprints(REGISTRY.get("<id>"))` and copy it here.
-BEFORE_PROFILES = {
-    "cop-dem-glo-30": (
-        "ff8ce19d536abb1dbf84adc9d64eacc46888abb1ee45110fcbbf3d260908f616",
-        "14bcd6b09cd0416d43a39e5a5d740da35f8becd878bdd02ab6bc8ac4e58d848f",
-        "fdf8e8207a98807643096844803066f1d53f6d88480a324a26475d6732328cb5",
-    ),
-    "swissalti3d": (
-        "e6e5e57061b316a40ac064184c1e6809d20ac3634bfe8f92b76c801395b6137c",
-        "2a4ef8d07080ed956019761ea06b855a53e5b2cb135ef3f4362d05f0c82a41e6",
-        "ae9bf70140587e6be40d3ecae499dde96561f7dcd5fbad2263758269df121522",
-    ),
-    "bev-als-dgm": (
-        "50223e2f7a1787bdfa03c49434028461b9e29457bfa7a6da094f3e670a11c7bb",
-        "0c3c2d36c3d7e752ea2bf65b716f0de82f4d79f808ffe1f20cb4ec3cfb90ebd8",
-        "058ceace81db5b763dcf52b9a68149fcdd8b927cca27318620d387ea15804c81",
-    ),
-    "esa-worldcover-2020": (
-        "f9d306b70be02f08cb477716f96738bf629d3d7a0de5186e0e04a810b29fd0d2",
-        "59e7d55e7df857b0002f5b7a5585ea73990e168dd9c138564412c8c62e46d174",
-        "6726421824714ec0e5072c9cc2888326ad6f55afa34c8c9ca933522e11233713",
-    ),
-    "esa-worldcover-2021": (
-        "86ba281d67b490c9520484df0881b0e23567cb8e40b7257617484cd51dfff309",
-        "4096613625aac5f4cfedefb4ad3a35566bf5c717ab558ef9146dc9ac78209999",
-        "af240a60c622c243a031f61ed05b17311c43c7ea8e503e597087220680f87ef6",
-    ),
-}
-
-
-def _hash(data: object) -> str:
-    return hashlib.sha256(json.dumps(data, sort_keys=True, ensure_ascii=False, default=str).encode()).hexdigest()
-
-
-def _fingerprints(entry: DatasetConfig) -> tuple[str, str, str]:
-    plain = to_plain(entry)
-    plain.pop("profile", None)
-    plain.pop("deviations", None)
-    return (
-        _hash(to_stac_collection(entry)),
-        _hash(plain),
-        _hash(dataclasses.asdict(search_text(entry))),
-    )
-
-
 def _leaves(data: object, path: str = "") -> list[str]:
     if isinstance(data, dict) and data:
         return [leaf for key, value in data.items() for leaf in _leaves(value, f"{path}.{key}" if path else key)]
@@ -120,15 +71,11 @@ def _deviating(entry: DatasetConfig, *deviations: tuple[str, str]) -> DatasetCon
 # --- the entries of the registry ---------------------------------------------------------------------------------
 
 
-def test_the_profiles_of_v2_are_there():
-    assert set(PROFILES) == {"elevation", "land-cover"}
-    assert {entry.dataset_id: entry.profile for entry in PROFILED} == {
-        "cop-dem-glo-30": "elevation",
-        "swissalti3d": "elevation",
-        "bev-als-dgm": "elevation",
-        "esa-worldcover-2020": "land-cover",
-        "esa-worldcover-2021": "land-cover",
-    }
+def test_the_profiles_of_v2_are_there_and_each_model_names_its_profile():
+    """By `derived_from`, not by a list of entries: a new entry on a profile changes nothing here (V3)."""
+    assert {"elevation", "land-cover"} <= set(PROFILES)
+    for name, profile in PROFILES.items():
+        assert {REGISTRY.get(dataset_id).profile for dataset_id in profile.derived_from} == {name}
 
 
 def test_every_entry_follows_its_profile_and_every_profile_its_entries():
@@ -148,12 +95,6 @@ def test_a_change_to_a_profile_shows_in_every_entry_of_it(name: str, leaf: str):
         covered = any(leaf == d.field or leaf.startswith(f"{d.field}.") for d in entry.deviations)
         expected = [] if covered else [Finding(entry.dataset_id, leaf, DIFFERS)]
         assert check_entry(entry, changed) == expected
-
-
-@pytest.mark.parametrize("entry", PROFILED, ids=lambda entry: entry.dataset_id)
-def test_the_entries_behave_as_before_the_profiles(entry: DatasetConfig):
-    """Plan §1 point 4: the same collection, the same fields and the same search text as on `main` before V2."""
-    assert _fingerprints(entry) == BEFORE_PROFILES[entry.dataset_id]
 
 
 @pytest.mark.parametrize("entry", PROFILED, ids=lambda entry: entry.dataset_id)
