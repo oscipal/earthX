@@ -11,8 +11,8 @@ catalog_page: https://data.hub.geosphere.at/dataset/{id}
 filter:
   # "forecast" is prerelease in the documentation of the API.
   modes: [historical, current]
-  # The API names its licence only in its documentation (adr/0023 §4.1 [P]). A statement like any other: Otto grades
-  # it in licenses/terms.yaml; until then the finds wait (plan F11).
+  # The API names its licence only in its documentation (adr/0023 §4.1 [P]). A statement like any other, graded by
+  # Otto in licenses/terms.yaml as cc-by-4.0 (K2) on 28.11.2026 (plan F11).
   licence_statement: https://github.com/Geosphere-Austria/dataset-api-docs
 # The list and one metadata request per resource (47 in the modes below, 69 in all), with room for a 429.
 max_requests_per_run: 150
