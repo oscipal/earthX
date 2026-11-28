@@ -75,16 +75,13 @@ from tests.earthx.processing import sources
 from tests.earthx.readers import mini_zarr, mini_zarr_cf
 
 #: The entries without a profile, which no onboarding by profile adds (Q14): band math for the Sentinel-2 entry and the
-#: Zarr test entry; a stretch of the TPS raster for Sentinel-1 GRD (DS-04 plan §4.7, Checkliste Punkt 9); reprojection
-#: out of LV95 for MeteoSwiss (M5-11 PR 2). An entry with a profile takes the check step of its profile.
+#: Zarr test entry; a stretch of the TPS raster for Sentinel-1 GRD (DS-04 plan §4.7, Checkliste Punkt 9). An entry with
+#: a profile takes the check step of its profile.
 OPERATOR_FOR = {
     "sentinel-2-c1-l2a": ("band_math", 1),
     # Never reprojected (DS-04d F6): stretched in its own grid.
     "sentinel-1-grd": ("normalize", 1),
     "synthetic-zarr": ("band_math", 1),
-    # One day of a quantity read through its chunk references.
-    "meteoswiss-daily-1km": ("reproject", 2),
-    "meteoswiss-daily-precip-1km": ("reproject", 2),
 }
 PROFILES = read_profiles()
 

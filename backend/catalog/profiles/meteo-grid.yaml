@@ -1,0 +1,85 @@
+# Profile `meteo-grid` (adr/0031 §7.2, V8): a meteorological quantity on a fixed grid, one field per day, read through
+# the chunk references of NetCDF files (adr/0029).
+#
+# The onboarding copies `fields` into a new entry and writes every field out (KLAERUNGEN B10); the entry names
+# `profile: meteo-grid` and lists each field it changes under `deviations`, with its reason. `catalog.profiles` and
+# `tests/catalog/test_profiles.py` hold every entry to this file. Fields of the dataset (title, extents, licence,
+# source, quantities, units …) never stand here (docs/plans/m5/v2-profile.md §3).
+#
+# Both models are grids of one producer, MeteoSwiss, read by one adapter; where an entry of another producer departs
+# (the day, the update cadence, the zoom levels), it names that as a deviation. How a quantity is drawn follows the
+# quantity: the title, the stretch and the colours of `default_render` are those of the daily mean temperature, and an
+# entry of another quantity names all three as deviations.
+profile: meteo-grid
+way: full
+derived_from: [meteoswiss-daily-1km, meteoswiss-daily-precip-1km]
+# The operator of checklist point 9 for every entry (adr/0031 §6.3, §7.2, V3 F1): out of the national grid (LV95) into
+# UTM, the step a new grid most likely gets wrong, here through the references into the NetCDF file. The parameters
+# are the fixed target grid of the test.
+check_step: {op: reproject, op_version: 2}
+fields:
+  category: weather_climate
+  # One field per day: a series, not one product.
+  data_class: raster-time-series
+  format: netcdf-refs
+  georeferencing: geotransform
+  line_times: null
+  # adr/0030 §5.6 (B0): band math, value masking, normalisation, reprojection and interpolation over days; a quantity
+  # has no classes, so no masking; no height, no radar.
+  capabilities:
+    roi: true
+    time_range: true
+    band_math: true
+    interpolation: true
+    reprojection: true
+    masking: false
+    value_masking: true
+    normalization: true
+    ml_processing: true
+    quad_pol: false
+    terrain: false
+    sar_backscatter: false
+    single_coverage_product: false
+  # The coverage is the fixed grid, not a count of acquisitions (plan M5-11 §5.4).
+  coverage:
+    provider: fixed-grid
+  # `nearest` keeps the cells visible. Title, stretch and colours are those of the first model; each quantity names
+  # its own.
+  default_render:
+    title: Daily mean temperature
+    rescale:
+    - [-20.0, 30.0]
+    colormap_name: rdbu_r
+    expression: null
+    resampling: nearest
+    asset_selection: all
+  # One item per day over the whole grid, so a tile reads one chunk at every level; the pyramid is the file's own.
+  viewer:
+    min_zoom: 0
+    max_zoom: 12
+    browse: full_resolution
+    quicklook_nodata_max: null
+    overview: own
+    overview_resampling: null
+    overview_substitute: null
+  health:
+    status: ok
+  # New days daily: the day items are provisional, the month items and the archive final; each file is judged on its own
+  # (adr/0038 §3.1).
+  updates:
+    cadence: daily
+    states: [provisional, final]
+    detect: units
+  maturity: stable
+  zarr: null
+  # No classification layer.
+  mask: null
+  search_filters: []
+  search_capabilities:
+    evaluate: false
+    aoi_coverage: true
+  # No quick processing for now (adr/0030 §5.6).
+  index_presets: []
+  true_color: []
+  composite_presets: []
+  step_presets: []
