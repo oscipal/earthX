@@ -1,5 +1,5 @@
 // The processing panel in the order of UI-03b (plan §7.6, Otto, 3.11.2026), in a real browser with made-up answers of the platform:
-//   1. Place and width: from 900 px the panel is flush at the right edge, from the top to the foot, 520 px wide at 1280 px and 640 px at
+//   1. Place and width: from 900 px the panel is flush at the right edge, from the top to the status line (UI-12), 520 px wide at 1280 px and 640 px at
 //      1920 px (`--sheet-wide-width`), the buttons at the top and the map controls left of it; under 900 px a sheet from below.
 //   2. The sections stand in one order (Selection, Bands, Processing steps, Output, Preview on the map; Review and Start at the foot), each
 //      with a heading, and nothing scrolls sideways.
@@ -119,7 +119,9 @@ async function check(browser, theme, viewport) {
     const body = root.querySelector('.pp-body');
     const steps = [...root.querySelectorAll('.pp-steps > li')];
     return {
+      // The panels end above the status line, which no panel covers (UI-12, Otto 17.11.2026).
       view: { width: window.innerWidth, height: window.innerHeight },
+      statusTop: document.querySelector('.overlay.status')?.getBoundingClientRect().top ?? null,
       sheet: box(sheet),
       topRight: document.querySelector('.overlay.top-right') ? box(document.querySelector('.overlay.top-right')) : null,
       sections: [...root.querySelectorAll('.pp-body > section')].map((s) => ({ name: s.getAttribute('aria-label'), heading: s.querySelector('h3.pp-heading')?.textContent ?? null })),
@@ -143,13 +145,15 @@ async function check(browser, theme, viewport) {
   expect('the foot', report.foot, 'Review');
   if (report.scrolls) problems.push('the panel or the page scrolls sideways');
   // 1. Place and width.
+  const foot = report.statusTop;
+  if (foot === null) problems.push('no status line');
   if (narrow) {
-    if (Math.abs(report.sheet.x - RAIL) > 1 || Math.abs(report.sheet.right - report.view.width) > 1 || Math.abs(report.sheet.bottom - report.view.height) > 1) problems.push(`the sheet is not at the foot from the rail to the edge: ${JSON.stringify(report.sheet)}`);
+    if (Math.abs(report.sheet.x - RAIL) > 1 || Math.abs(report.sheet.right - report.view.width) > 1 || Math.abs(report.sheet.bottom - foot) > 1) problems.push(`the sheet is not at the status line from the rail to the edge: ${JSON.stringify(report.sheet)}`);
     if (report.sheet.height > report.view.height * 0.6 + 1) problems.push(`the sheet is ${report.sheet.height} px high, over 60 %`);
   } else {
     const want = Math.min(640, Math.max(520, report.view.width * 0.34));
     if (Math.abs(report.sheet.width - want) > 1) problems.push(`the panel is ${report.sheet.width} px wide, not ${want}`);
-    if (Math.abs(report.sheet.right - report.view.width) > 0.5 || report.sheet.y > 0.5 || Math.abs(report.sheet.bottom - report.view.height) > 0.5) problems.push(`the panel is not flush from the top to the foot: ${JSON.stringify(report.sheet)}`);
+    if (Math.abs(report.sheet.right - report.view.width) > 0.5 || report.sheet.y > 0.5 || Math.abs(report.sheet.bottom - foot) > 0.5) problems.push(`the panel is not flush from the top to the status line: ${JSON.stringify(report.sheet)}`);
     if (report.topRight && report.topRight.right > report.sheet.x + 0.5) problems.push('the buttons at the top lie over the panel');
   }
   // 3. One grid.

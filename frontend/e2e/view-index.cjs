@@ -123,7 +123,9 @@ async function checkLayout(browser, theme, viewport) {
   const options = await field(page).locator('option').allTextContents();
   if (options.join('|') !== 'RGB|red|green|blue|nir|swir16|swir22') problems.push(`the options are ${options}`);
   const quick = await page.locator('.scene-view .vc-quick button').allTextContents();
-  if (quick.join('|') !== 'NDVI|NDWI|NDSI|NBR|EVI|Enhance contrast') problems.push(`the quick buttons are ${quick}`);
+  // Quick processing is paged (3 buttons to a page in the narrow window, see `Pager` in `ViewerControls`): the first page there.
+  const wantQuick = viewport === 'narrow' ? 'NDVI|NDWI|NDSI' : 'NDVI|NDWI|NDSI|NBR|EVI|Enhance contrast';
+  if (quick.join('|') !== wantQuick) problems.push(`the quick buttons are ${quick}`);
   const report = await page.evaluate(() => {
     const box = (e) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; };
     const view = document.querySelector('.scene-view');
@@ -290,7 +292,8 @@ async function checkDraw(browser, theme, viewport) {
   await dialog.screenshot({ path: path.join(OUT, `${name.replace(/ /g, '_')}_dialog.png`) });
   const [file] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }).catch(() => null), dialog.locator('.primary').click()]);
   if (!file) problems.push('no file came');
-  else if (file.suggestedFilename() !== 'result.zip') problems.push(`the file is called ${file.suggestedFilename()}`);
+  // The browser's own download does not go through the made-up routes, so its file name is not the ZIP's: what counts is the address asked.
+  else if (new URL(file.url()).pathname !== `/processing/jobs/${JOB}/results/result.zip`) problems.push(`the file comes from ${file.url()}`);
   await page.waitForTimeout(500);
   if (jobs.placed.length !== 1) problems.push(`${jobs.placed.length} orders were placed`);
   else {
