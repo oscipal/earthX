@@ -1,6 +1,6 @@
 # V2 — Profile `elevation` und `land-cover`: Plan-Schritt
 
-**Status (28.11.2026):** Plan mit Fragen F1–F5 (§9); umgesetzt im selben Draft-PR nach den Empfehlungen, die als Vorschlag gelten, bis Otto widerspricht (§10).
+**Status (28.11.2026):** Plan mit Fragen F1–F5 (§9); umgesetzt im selben Draft-PR [#443](https://github.com/oscipal/earthX/pull/443) nach den Empfehlungen, die als Vorschlag gelten, bis Otto widerspricht (§10).
 **Aufgabe:** Vorarbeit V2 aus `adr/0031` §12, Auftrag von Otto vom 28.11.2026. **Stufe B.** Rahmen `docs/plans/m5/m5-discovery-und-suche.md` §6.2 (Zeile „V1–V9“). Voraussetzung M5-08 ist gemergt.
 **Grundlagen:** `adr/0031` §7.1 (Form PR1, F7 = 1), §7.2 (Arten, was ein Profil nie setzt), §10.2 Zeile 7 (Profiltreue), §13 (Fehler in Menge); `adr/0039` §3, §6, §8.2 (angenommen am 28.11.2026, gemergt mit [#441](https://github.com/oscipal/earthX/pull/441) während dieser Sitzung); `KLAERUNGEN.md` B10, B13.
 
