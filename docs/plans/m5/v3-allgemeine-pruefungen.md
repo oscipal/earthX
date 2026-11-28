@@ -220,3 +220,24 @@ Am Ende von PR 2 wiederhole ich die Messung aus §2.1 mit denselben zwei Probe-E
 **F6 — Fehlerfälle je Eintrag aus `adr/0031` §10.2 schon in V3 (§4.2)?**
 1. ja, alle fünf, offline **(Empfehlung)**
 2. nur Kette, Job, Statistik; Fehlerfälle als eigene Aufgabe
+
+---
+
+## 10. Umsetzung (28.11.2026)
+
+Umgesetzt nach den Empfehlungen F1–F6 in zwei Draft-PRs: [#444](https://github.com/oscipal/earthX/pull/444) (Teil 1) und Teil 2 auf dessen Branch. Ein anderes Votum ändert nur `check_step` in den Profilen (F1), den Umfang der Beschreibungen (F2), das Zurückholen des Prüfsummen-Tests (F3), eine Zeile in `NOT_YET_CHECKED` (F4) oder einzelne Tests in `test_entry_checks.py` (F5, F6).
+
+**Teil 1**
+- `check_step` im Profil (`catalog/profiles.py`, beide Profile, README); der Leser verlangt `op` und `op_version`, ob der Operator existiert, prüft der Test.
+- `backend/tests/fixtures/synthetic/` mit README und den Beschreibungen der fünf Einträge; Werte und `seed` wie in den alten Modulen, die Größe teils auf ein Vielfaches der Kachelgröße gerundet (48 bzw. 64 Pixel).
+- `tests/catalog/synthetic_raster.py`: Leser, Prüfung gegen den Eintrag, Schreiben des COG, Naht zum Reader.
+- `synthetic_chain.py`: Einträge mit Beschreibung laufen über `_build_described`; je Adapter (`cop-dem-bucket`, `esa-worldcover-bucket`, `fsdi-stac-v1`, `bev-atom`) bleibt nur die synthetische Quelle (`DESCRIBED_SOURCES`). Die AOI des Zuschnitts ist allgemein (`download_aoi`, höchstens 1000 Pixel der Auflösung je Seite, statt der 2000 aus §4.1, weil das Raster der Beschreibung grob ist und mehr nur Zeit kostet).
+- `test_onboarding_processing.py`: ein Szenario `_described`; `OPERATOR_FOR` hält nur noch die fünf Einträge ohne Profil.
+- `mini_dem`, `mini_worldcover`, `mini_lv95`, `mini_laea` gelöscht.
+
+**Teil 2**
+- `tests/catalog/test_entry_checks.py`: Collection je Eintrag über `pystac`; Kachel der Standard-Visualisierung mit sichtbaren Pixeln; Kachel außerhalb des Items `404` mit der leeren Antwort statt `500`; `/statistics` mit gültigen Pixeln und, bei Beschreibung, Werten im beschriebenen Bereich; abgeschaltete Operatoren abgelehnt; `band_math` ohne Capability bzw. mit fremdem Band von `accept_order` abgelehnt; `bilinear` ohne `interpolation` abgelehnt; `datetime` ohne Zeitachse ignoriert.
+- Statistik des Job-Ergebnisses: Link 5 in `test_onboarding_processing.py` verlangt je Band `count > 0` und `minimum <= maximum`.
+- Feste ID-Listen ersetzt (§4.3): `test_asset_bands.py`, `test_source_asset_keys_and_states.py`, `test_profiles.py` (Prüfsummen-Test entfernt), `test_terrain.py`, `test_overview_build.py`, `test_startup.py`.
+
+**Nebenbefund [M]:** Eine Kachel nur mit `asset=…`, ohne `rescale` und `colormap_name`, ist bei den float32-Höhenmodellen und MeteoSchweiz ganz durchsichtig (PNG-Wandlung ohne Streckung). Die bisherige Kette prüfte nur `200` und PNG und bemerkte das nicht. Die neue Prüfung fragt deshalb mit den Parametern der Standard-Visualisierung, wie der Viewer. Ob die Kachel ohne Parameter etwas zeigen soll, ist nicht entschieden; ich ändere am Tiler nichts.
