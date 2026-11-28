@@ -20,7 +20,7 @@ const zlib = require('node:zlib');
 const BASE = process.env.BASE ?? 'http://localhost:5173';
 const OUT = process.env.OUT ?? path.join(require('node:os').tmpdir(), 'earthx-dem-layers');
 const THEMES = { light: 'normal', dark: 'tech' };
-const VIEWPORTS = { wide: { width: 1280, height: 800 }, narrow: { width: 360, height: 740 } };
+const VIEWPORTS = { wide: { width: 1280, height: 800 }, narrow: { width: 360, height: 740 }, low: { width: 1280, height: 360 } };
 const AOI = { type: 'Polygon', coordinates: [[[10.3, 47.3], [10.7, 47.3], [10.7, 47.7], [10.3, 47.7], [10.3, 47.3]]] };
 
 // The colour of a tile: one per dataset, and one for the colormap that is asked for.
@@ -140,6 +140,16 @@ async function count(page, [r, g, b]) {
     }
     return n;
   }, { shot, r, g, b, rects });
+}
+
+// The map over the scenes. In a narrow window the bar of the selection (`.overlay.bottom`) lies over the middle of the map, where a
+// fit to the scenes puts them, and a pixel under it is not counted: the scenes are put in the free part above it instead.
+async function frame(page, viewport) {
+  await page.evaluate(async ({ narrow }) => {
+    const { useAppStore } = await import('/src/store.ts');
+    if (narrow) useAppStore.setState({ flyToView: { center: [10.56, 44.56], zoom: 6 } });
+    else useAppStore.getState().flyTo([9.2, 46.6, 12.2, 48.4]);
+  }, { narrow: viewport === 'narrow' });
 }
 
 let lastPage = null;
@@ -345,11 +355,8 @@ async function checkTicks(browser, { theme, viewport }) {
   await page.goto(BASE);
   await page.waitForSelector('.dataset-toggle');
   await page.addStyleTag({ content: '.result-thumb { visibility: hidden !important; }' });
-  await page.evaluate(async ({ aoi }) => {
-    const { useAppStore } = await import('/src/store.ts');
-    useAppStore.getState().setAoi(aoi);
-    useAppStore.getState().flyTo([9.2, 46.6, 12.2, 48.4]);
-  }, { aoi: AOI });
+  await page.evaluate(async ({ aoi }) => (await import('/src/store.ts')).useAppStore.getState().setAoi(aoi), { aoi: AOI });
+  await frame(page, viewport);
   await page.getByLabel('Select multiple datasets').check();
   await page.getByRole('button', { name: /Sentinel-2/ }).first().click();
   await page.getByRole('button', { name: /Copernicus/ }).first().click();
@@ -433,8 +440,11 @@ async function checkOrder(browser, { theme, viewport }) {
   // other way round; the tile of the DEM spills over the quicklook, so the red pixels do not tell, the magenta ones do.
   const s2Visible = async () => {
     await page.waitForTimeout(1800);
-    // The footprint is about 85 000 px in a wide window and about 7 000 in a narrow one; hidden, no pixel of it shows.
-    return (await count(page, COLOURS.base.s2)) > (viewport === 'narrow' ? 2500 : 20000);
+    // The footprint is about 85 000 px in a wide window, 1 300 to 2 400 in a narrow or a low one (a narrow one is framed above the bar of
+    // the selection, `frame`); hidden, no pixel of it shows.
+    const px = await count(page, COLOURS.base.s2);
+    if (process.env.DEBUG) console.log(`     ${viewport}: ${px} px of the quicklook`);
+    return px > (viewport === 'wide' ? 20000 : 600);
   };
   const expectTop = async (what, top) => {
     const visible = await s2Visible();
@@ -444,11 +454,8 @@ async function checkOrder(browser, { theme, viewport }) {
   await page.goto(BASE);
   await page.waitForSelector('.dataset-toggle');
   await page.addStyleTag({ content: '.result-thumb { visibility: hidden !important; }' });
-  await page.evaluate(async ({ aoi }) => {
-    const { useAppStore } = await import('/src/store.ts');
-    useAppStore.getState().setAoi(aoi);
-    useAppStore.getState().flyTo([9.2, 46.6, 12.2, 48.4]);
-  }, { aoi: AOI });
+  await page.evaluate(async ({ aoi }) => (await import('/src/store.ts')).useAppStore.getState().setAoi(aoi), { aoi: AOI });
+  await frame(page, viewport);
   await page.getByLabel('Select multiple datasets').check();
   await page.getByRole('button', { name: /Sentinel-2/ }).first().click();
   await page.getByRole('button', { name: /Copernicus/ }).first().click();
