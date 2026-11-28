@@ -1,6 +1,6 @@
 # V8 — Profil `meteo-grid`: Bericht und Fragen
 
-**Status (28.11.2026):** umgesetzt im Draft-PR [#450](https://github.com/oscipal/earthX/pull/450); zwei Fragen an Otto (§8), beide mit Empfehlung umgesetzt.
+**Status (28.11.2026):** umgesetzt im Draft-PR [#450](https://github.com/oscipal/earthX/pull/450); Fragen F1 und F2 beantwortet (Otto, 28.11.2026: beide = 1, §8a), wie umgesetzt.
 **Aufgabe:** Vorarbeit V8 aus `adr/0031` §12, nur das Profil `meteo-grid`; Auftrag von Otto vom 28.11.2026. **Stufe A** (`adr/0031` §12, „A je Profil“), deshalb kein Plan-Zwischenschritt, sondern dieser Bericht.
 **Grundlagen:** `adr/0031` §7.1, §7.2, §8, §10.2; `docs/plans/m5/v2-profile.md` (Form, Klassen der Felder); `docs/plans/m5/v3-allgemeine-pruefungen.md` (`check_step`, Fixture-Beschreibungen); V6 (`docs/plans/m5/v6-warteschlange.md`, offener Draft-PR [#446](https://github.com/oscipal/earthX/pull/446), noch nicht auf `main`).
 
@@ -105,3 +105,7 @@ Nacheinander gelaufen, nie zwei zugleich; die volle Suite prüft die CI.
 **F2 — Titel, Stretch und Farben (`default_render.title`, `.rescale`, `.colormap_name`, §2)?**
 1. Bleiben Profil-Felder (V2 F1). Jede weitere Größe (Wind, Strahlung) führt diese drei Abweichungen **(Empfehlung: ändert V2 nicht)**
 2. Werden Datensatz-Felder, weil sie der Größe folgen (`adr/0031` §7.2: „Colormap je Größe“). Dann entfallen die Abweichung `default_render.rescale` von `bev-als-dgm` und die drei des Niederschlagseintrags, und die Profile `elevation`, `land-cover` und `meteo-grid` verlieren diese Blätter; das ändert zwei Abweichungslisten und drei Profile, nicht das Verhalten
+
+## 8a. Antworten Otto (28.11.2026)
+
+F1 = 1, F2 = 1, wie umgesetzt. Der Nachtrag in `adr/0031` §7.2 gilt damit.
