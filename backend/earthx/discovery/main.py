@@ -20,6 +20,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from earthx.discovery import schedule
+from earthx.gateway import user_agent_from_env
 from earthx.logging import RequestIdMiddleware, configure_logging
 
 SWITCH_ENV = "EARTHX_HARVESTER_SCHEDULE"
@@ -69,6 +70,9 @@ configure_logging()
 
 app = FastAPI(title="earthx-harvester", lifespan=lifespan)
 app.state.schedule_on = schedule_on()
+if app.state.schedule_on:
+    # Every process that fetches checks its User-Agent at start (M5-18 §3.1): a bad one stops it here, not each task.
+    user_agent_from_env()
 app.add_middleware(RequestIdMiddleware)
 
 

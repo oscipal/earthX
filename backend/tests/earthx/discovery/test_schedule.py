@@ -121,6 +121,16 @@ def test_a_pass_after_a_good_one_the_next_day_has_only_the_daily_tasks():
     ]
 
 
+def test_a_failed_run_of_an_entry_with_a_pyramid_is_tried_again_the_next_day():
+    """The pyramid lapses 30 days after its last confirmation (adr/0032 §5.3): a red run on day 28 must not wait 7."""
+    failed = TaskRun("materialize:cop-dem-glo-30", NOW - timedelta(days=1), "failed")
+    alti = TaskRun("materialize:swissalti3d", NOW - timedelta(days=1), "failed")
+    last = {task: TaskRun(task, NOW, "ok") for task, _ in due_tasks(REGISTRY, {}, NOW)}
+    last.update({failed.task: failed, alti.task: alti, HEALTH: TaskRun(HEALTH, NOW, "ok")})
+    due = [task for task, _ in due_tasks(REGISTRY, last, NOW + timedelta(hours=1))]
+    assert "materialize:cop-dem-glo-30" in due and "materialize:swissalti3d" not in due
+
+
 def test_the_summary_of_a_pass():
     assert schedule.summary(None) == "schedule: another pass holds the schedule, nothing run"
     assert schedule.summary([]) == "schedule: nothing due"
@@ -190,6 +200,18 @@ def test_another_value_of_the_switch_stops_the_start(value):
         harvester.schedule_on({harvester.SWITCH_ENV: value})
 
 
+def test_switched_on_a_bad_user_agent_stops_the_start(monkeypatch):
+    import importlib
+
+    monkeypatch.setenv(harvester.SWITCH_ENV, "on")
+    monkeypatch.setenv("EARTHX_USER_AGENT", "bad\nagent")
+    with pytest.raises(ValueError, match="EARTHX_USER_AGENT"):
+        importlib.reload(harvester)
+    monkeypatch.delenv(harvester.SWITCH_ENV)
+    monkeypatch.delenv("EARTHX_USER_AGENT")
+    importlib.reload(harvester)
+
+
 def test_switched_off_the_harvester_runs_nothing(monkeypatch):
     called = []
     monkeypatch.setattr(harvester, "_pulse", lambda stop: called.append(stop))
@@ -241,6 +263,7 @@ def test_compose_hands_the_harvester_its_switch_off_by_default_and_its_database(
     assert env["EARTHX_HARVESTER_SCHEDULE"] == "${EARTHX_HARVESTER_SCHEDULE:-off}"
     assert {"PGHOST", "PGUSER", "PGPASSWORD", "PGDATABASE", "EARTHX_USER_AGENT"} <= set(env)
     assert "profiles" not in SERVICES["harvester"]
+    assert SERVICES["harvester"]["depends_on"]["catalog-load"] == {"condition": "service_completed_successfully"}
 
 
 def test_compose_runs_one_pass_only_in_the_profile_harvest():

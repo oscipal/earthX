@@ -10,7 +10,7 @@ click see one schedule; a pass that finds the schedule held by another one ends 
 session, on a connection of its own).
 
 Due (one rule for every task): never run; else not when it started today (UTC); after a failed or cut-off start again
-after ``min(every, 7)`` days; else after ``every`` days. ``every`` is 1 for the health check and, for ``materialize``,
+after ``min(every, 7)`` days, the next day for an entry with an overview pyramid; else after ``every`` days. ``every`` is 1 for the health check and, for ``materialize``,
 1, 7 or 28 days for ``updates.cadence`` ``daily``, ``weekly`` or ``monthly``; an entry whose source never changes is
 run every 28 days only where it has an overview pyramid, whose version a run confirms inside its term of 30 days
 (adr/0032 §5.3). A federated entry has no items to materialize.
@@ -70,19 +70,23 @@ def materialize_every(config: DatasetConfig) -> int | None:
         return None
     if config.updates.cadence in EVERY_DAYS:
         return EVERY_DAYS[config.updates.cadence]
-    if config.viewer is not None and config.viewer.overview is OverviewMode.PYRAMID:
+    if has_pyramid(config):
         return PYRAMID_DAYS
     return None
 
 
-def is_due(last: TaskRun | None, every_days: int, now: datetime) -> bool:
+def has_pyramid(config: DatasetConfig) -> bool:
+    return config.viewer is not None and config.viewer.overview is OverviewMode.PYRAMID
+
+
+def is_due(last: TaskRun | None, every_days: int, now: datetime, *, retry_days: int = RETRY_DAYS) -> bool:
     if last is None:
         return True
     days = (now.astimezone(UTC).date() - last.started_at.astimezone(UTC).date()).days
     if days < 1:
         return False
     if last.outcome != "ok":
-        return days >= min(every_days, RETRY_DAYS)
+        return days >= min(every_days, retry_days)
     return days >= every_days
 
 
@@ -96,7 +100,9 @@ def due_tasks(
     for config in sorted(entries, key=lambda config: config.dataset_id):
         every = materialize_every(config)
         task = materialize_task(config.dataset_id)
-        if every is not None and is_due(last.get(task), every, now):
+        # A pyramid lapses 30 days after its last confirmation: a failed run of its entry is tried again the next day.
+        retry = 1 if has_pyramid(config) else RETRY_DAYS
+        if every is not None and is_due(last.get(task), every, now, retry_days=retry):
             tasks.append((task, config))
     return tasks
 
