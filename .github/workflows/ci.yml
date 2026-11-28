@@ -390,6 +390,14 @@ jobs:
         if: steps.scope.outputs.docs_only != 'true'
         run: docker compose build
 
+      - name: Diagnose builders
+        if: steps.scope.outputs.docs_only != 'true'
+        run: |
+          docker buildx ls
+          docker buildx du | head -30
+          env | grep -iE 'BUILDX|COMPOSE|DOCKER' || true
+          docker compose version
+
       # M4-16b (adr/0016 F7 Teil 2, §12b): the runner stage of backend/Dockerfile
       # on the layers the build above left in the cache. The checks run with the
       # hardening the README names for users: read-only root, no capabilities,
