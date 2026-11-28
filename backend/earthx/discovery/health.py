@@ -296,6 +296,8 @@ async def check_entries(
             row.result, row.reason = "failed", str(failure)
             if failure.resting_host:
                 resting.add(failure.resting_host)
+        except Exception as error:  # what one source hands over never drops the rows of the others
+            row.result, row.reason = "failed", f"unexpected {_describe(error)}"
         row.steps = probe.steps
     return rows
 

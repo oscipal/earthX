@@ -22,13 +22,13 @@ MAX_REASON = 200
 WITHHELD = "the reason named an address and is withheld"
 
 #: ``earthx:health`` of a listed entry, as a fragment of a query over ``earthx_listed_entry e``: the time of the pass of
-#: its current link (M5-67), which is what keeps it visible; nothing where there is none (plan F6).
+#: its current link (M5-67), not a guarded one, as ``link_checks.PASSED`` counts it; nothing where there is none (plan F6).
 LISTED_HEALTH = """
     coalesce((SELECT jsonb_build_object('earthx:health', jsonb_build_object(
                   'checked_at', to_char(c.checked_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
                   'result', 'passed'))
               FROM public.earthx_link_check c
-              WHERE c.dataset_id = e.dataset_id AND c.outcome = 'passed'
+              WHERE c.dataset_id = e.dataset_id AND c.outcome = 'passed' AND NOT c.guarded
                 AND c.url = e.content -> 'earthx:listing' ->> 'source_url'), jsonb_build_object())
 """
 
@@ -76,7 +76,7 @@ def record_results(conn: psycopg.Connection, results: Iterable[HealthResult], ch
 
 
 def _iso(value: datetime | None) -> str | None:
-    return None if value is None else value.astimezone(UTC).isoformat().replace("+00:00", "Z")
+    return None if value is None else value.astimezone(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
 async def health_of(conn: Any, ids: Sequence[str]) -> dict[str, dict[str, Any]]:

@@ -929,14 +929,15 @@ async def test_a_listed_entry_carries_its_category(client):
 
 
 async def test_a_listed_entry_carries_the_time_of_the_pass_of_its_current_link(client):
-    """M5-24 F6: "Last checked" of a listed entry is its link check (M5-67); an old or failed one is no pass."""
+    """M5-24 F6: "Last checked" of a listed entry is its link check (M5-67); a guarded, failed or old one is no pass."""
     checked = datetime(2026, 11, 27, 9, tzinfo=UTC)
 
     def work(conn: psycopg.Connection) -> None:
         for dataset_id, outcome, url in (
             ("linked-pass", "passed", "https://harvest.example.org/pass"),
-            ("linked-old", "passed", "https://harvest.example.org/older"),
+            ("linked-guarded", "passed", "https://harvest.example.org/guarded"),
             ("linked-fail", "failed", "https://harvest.example.org/fail"),
+            ("linked-moved", "passed", "https://harvest.example.org/older"),
         ):
             insert_row(conn, dataset_id, title=dataset_id)
             current = url.replace("older", "now")
@@ -952,7 +953,9 @@ async def test_a_listed_entry_carries_the_time_of_the_pass_of_its_current_link(c
     _commit(work)
     found = (await client.get("/stac/collections/linked-pass")).json()
     assert found["earthx:health"] == {"checked_at": "2026-11-27T09:00:00Z", "result": "passed"}
-    for dataset_id in ("linked-old", "linked-fail"):
+    guard = "UPDATE public.earthx_link_check SET guarded = true WHERE dataset_id = 'linked-guarded'"
+    _commit(lambda conn: conn.execute(guard))
+    for dataset_id in ("linked-guarded", "linked-fail", "linked-moved"):
         assert "earthx:health" not in (await client.get(f"/stac/collections/{dataset_id}")).json()
     page = (await client.get("/stac/collections", params={"entry": "listed", "limit": 50})).json()["collections"]
     assert next(c for c in page if c["id"] == "linked-pass")["earthx:health"]["result"] == "passed"
