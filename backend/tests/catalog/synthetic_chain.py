@@ -15,8 +15,8 @@ What is synthetic and what is real, precisely:
 * **Synthetic:** the answers. The search comes back from an
   ``httpx.MockTransport``, and the asset is a file written on the spot: from
   the entry's fixture description under ``tests/fixtures/synthetic/`` where it
-  has one (V3), else by a module of its format (`mini_cog.py`,
-  `mini_zarr_composite.py`, …).
+  has one (V3; a tiled COG, or the day of a NetCDF file, V8), else by a module
+  of its format (`mini_cog.py`, `mini_zarr_composite.py`, …).
 * **Replaced, and only this:** ``asset_hosts`` on the entry's copy, so the
   synthetic store's host is the one the allowlist admits. The endpoint stays the
   real one, so the adapter builds the URL it really builds.
@@ -34,7 +34,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
@@ -63,6 +63,9 @@ from tests.earthx.readers import (
     mini_zarr,
     mini_zarr_composite,
 )
+
+if TYPE_CHECKING:
+    from tests.earthx.discovery.mini_archive import Archive
 
 #: The one host both synthetic stores live on.
 HOST = mini_zarr.HOST
@@ -145,13 +148,12 @@ def build(config: DatasetConfig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
         return _build_described(config, description, render_asset, tmp_path, monkeypatch)
 
     if config.source.item_holding is ItemHolding.MATERIALIZED:
-        # M3-11b F9: link 1 is *creation*, not search — a materialized entry has
-        # no search API to answer one. `_build_materialized` builds `chain.item`
-        # by hand, the same way `stac_item` below does for a federated entry;
-        # the real adapter (`adapters.cop_dem_bucket.materialize_items`) is
-        # exercised separately, against a canned bucket of its own
-        # (`test_onboarding_endtoend.py`'s replacement for link 1).
-        return _build_materialized(config, render_asset, tmp_path, monkeypatch)
+        # M3-11b F9: link 1 is *creation*, not search — a materialized entry has no search API to answer one. Its item
+        # comes from the adapter over a synthetic source, which a fixture description describes.
+        raise UnsupportedFormat(
+            f"{config.dataset_id}: no fixture description under tests/fixtures/synthetic/, and no synthetic chain for"
+            " a materialized entry without one"
+        )
 
     if config.georeferencing is Georeferencing.GCP_TPS:
         href, bounds, gsd, read_addresses = _gcp_asset(tmp_path, monkeypatch)
@@ -635,6 +637,8 @@ def _required(description: Description, key: str) -> Any:
 def _build_described(
     config: DatasetConfig, description: Description, render_asset: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> Chain:
+    if config.format is DataFormat.NETCDF_REFS:
+        return _build_described_grid(config, description, render_asset, tmp_path, monkeypatch)
     if config.format is not DataFormat.COG:
         raise UnsupportedFormat(f"no synthetic raster from a description for format {config.format.value!r}")
     source = DESCRIBED_SOURCES.get(config.source.adapter)
@@ -661,43 +665,51 @@ def _build_described(
     )
 
 
-def _build_meteoswiss(config: DatasetConfig, render_asset: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Chain:
-    """A MeteoSwiss entry (M5-11 PR 2): one day of an annual file in a synthetic archive, read through its references.
-
-    The item is the one the real materialization writes from that archive, so the two cannot drift apart.
-    """
+def grid_archive(
+    config: DatasetConfig, description: Description, quantity: str, directory: Path
+) -> tuple[Archive, bytes, DatasetConfig]:
+    """The synthetic archive of a MeteoSwiss entry (M5-11 PR 2): the file of ``quantity`` written from the description
+    (V8) as the annual file of its day, behind a fake host. Returns the archive, the bytes of the file and the entry's
+    copy on that host."""
     from earthx.discovery import meteoswiss_grid
     from tests.earthx.discovery import mini_archive
 
-    body = mini_archive.annual_file(tmp_path, 2024, days=[0])
-    archive = mini_archive.Archive({mini_archive.name(render_asset, meteoswiss_grid.PRODUCTS[render_asset].grid, 2024): body})
+    if config.source.adapter is not AdapterKind.METEOSWISS_GRID:
+        raise UnsupportedFormat(f"no synthetic source for the grid of adapter {config.source.adapter.value!r}")
+    if quantity not in description.assets or quantity not in meteoswiss_grid.PRODUCTS:
+        raise UnsupportedFormat(
+            f"the fixture description of {config.dataset_id} does not describe {quantity!r}, or it is no quantity of"
+            " MeteoSwiss"
+        )
+    day = _required(description, "datetime")
+    body = synthetic_raster.write_grid(description, quantity, directory / f"{config.dataset_id}.nc").read_bytes()
+    archive = mini_archive.Archive({mini_archive.name(quantity, meteoswiss_grid.PRODUCTS[quantity].grid, day.year): body})
+    return archive, body, mini_archive.entry(config)
+
+
+def _build_described_grid(
+    config: DatasetConfig, description: Description, render_asset: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> Chain:
+    """A MeteoSwiss entry: one day of an annual file in a synthetic archive, read through its references. The item is
+    the one the real materialization writes from that archive, so the two cannot drift apart."""
+    from tests.earthx.discovery import mini_archive
+
+    archive, body, synthetic = grid_archive(config, description, render_asset, tmp_path)
     source = mini_netcdf.Source(body)
     source.serve_readers(monkeypatch)
-    synthetic = mini_archive.entry(config)
 
     with concurrent.futures.ThreadPoolExecutor(1) as pool:
         item = pool.submit(asyncio.run, mini_archive.materialized_items(archive, synthetic)).result()[0]
     archive.seen.clear()
-    west, south, east, north = item["bbox"]
+    bounds = tuple(item["bbox"])
     return Chain(
         config=synthetic,
         registry=registry_of(synthetic),
         item=item,
         render_asset=render_asset,
-        aoi=aoi_wgs84((west, south, east, north)),
-        tile=_covering_tile_wgs84((west, south, east, north), config.viewer),
+        aoi=aoi_wgs84(bounds),
+        tile=_covering_tile_wgs84(bounds, config.viewer),
         gateway=archive.gateway(),
         searched=archive.seen,
         read_addresses=lambda: [str(request.url) for request in source.seen],
-    )
-
-
-def _build_materialized(
-    config: DatasetConfig, render_asset: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> Chain:
-    if config.format is DataFormat.NETCDF_REFS and config.source.adapter is AdapterKind.METEOSWISS_GRID:
-        return _build_meteoswiss(config, render_asset, tmp_path, monkeypatch)
-    raise UnsupportedFormat(
-        f"{config.dataset_id}: no fixture description under tests/fixtures/synthetic/ and no synthetic chain for"
-        f" format {config.format.value!r}"
     )
