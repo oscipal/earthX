@@ -391,6 +391,7 @@ jobs:
         with:
           context: backend
           target: model-files
+          no-cache: true
           # Exporting the stage makes BuildKit fetch its layers into the builder's own cache; with
           # `cacheonly` they stay a lazy reference that the build of the next step cannot use.
           outputs: type=tar,dest=/dev/null
