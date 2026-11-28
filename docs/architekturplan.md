@@ -283,6 +283,8 @@ Für den Anfang ist die Review-Queue ein **Git-Workflow**: Kuratierte Datensätz
 
 Getrennt vom Harvesting läuft ein leichter, häufiger Check pro veröffentlichtem Datensatz: Erreichbarkeit der API, Stichprobe eines Assets per Range-Request, Vergleich von ETag/Last-Modified. Ergebnis: Health-Status in der UI, `stale`/`broken`-Markierung, Alarm bei Lizenz- oder Strukturänderung. Für viele parallele Header-Abfragen eignet sich ein asynchroner Leser ohne GDAL (obstore/async-geotiff).
 
+**Nachtrag 2026-11-28 (M5-24):** Umgesetzt mit den drei Anfragen des Live-Smoke je vollem Eintrag (Katalog, ein Item, ein `Range` von 16 Bytes) über `gateway`, einmal je Tag im Takt des `harvester`; Ergebnis unter `earthx:health` und als „Last checked“ im Data catalogue, ein roter Check mit Warnzeichen ohne Verstecken. `stale`/`broken` und ein Alarm sind nicht gebaut; `ETag` vergleicht `materialize` (`docs/plans/m5/m5-24-takt-und-health.md`).
+
 ---
 
 ## 5. Katalog-Ebene
