@@ -39,6 +39,22 @@ const NOTICES = [
   { code: 'uncalibrated_dn', label: 'Uncalibrated (DN)', tooltip: 'Values are the digital numbers of the GRD product, not calibrated backscatter.' },
 ];
 
+// The dataset as `/stac/collections` gives it: the search panel gets it from the store here, the Data catalogue by page.
+const RADAR = {
+  id: 'radar', title: 'Sentinel-1 GRD', 'earthx:category': 'radar', 'earthx:format': 'cog',
+  'earthx:capabilities': { roi: true, time_range: true, band_math: true, interpolation: true },
+  'earthx:default_render': { title: 'Co-polarisation (VV or HH)', assets: ['vv', 'hh'], rescale: [[90, 250], [70, 750]], colormap_name: null, expression: null, resampling: 'nearest', asset_selection: 'first_present' },
+  'earthx:viewer': { group_by: ['datetime', 's1:datatake_id'], min_zoom: 7, max_zoom: 14, browse: 'preview_tiles', quicklook_nodata_max: null, results_group_by: ['datetime', 's1:datatake_id'] },
+  'earthx:license_flags': { tier: 'processing', license: 'proprietary' },
+  'earthx:source': { asset_hosts: ['assets.example.org'] },
+  'earthx:notices': NOTICES,
+  description: 'Sentinel-1 C-band SAR, Level-1 Ground Range Detected, in radar geometry.',
+  'earthx:limitations': LIMITATIONS,
+  'sci:doi': null,
+  'sci:citation': 'Copernicus Sentinel-1 Level-1 GRD',
+  extent: { spatial: { bbox: [[-180, -90, 180, 90]] }, temporal: { interval: [['2014-10-10T00:00:00Z', null]] } },
+};
+
 async function run(browser, theme, viewport, results) {
   const name = `${theme} ${viewport}`;
   const problems = [];
@@ -59,6 +75,12 @@ async function run(browser, theme, viewport, results) {
     }
     if (url.origin !== BASE || /^\/(src|@|node_modules|assets)/.test(url.pathname) || url.pathname === '/' || url.pathname.endsWith('.svg')) return route.continue();
     if (url.pathname === '/colormaps') return json({ groups: [] });
+    if (url.pathname === '/catalogue/categories') return json({ categories: [{ id: 'radar', title: 'Radar' }] });
+    if (url.pathname === '/catalogue/regions') return json({ regions: [] });
+    if (url.pathname === '/stac/collections') {
+      const category = JSON.parse(route.request().postData() ?? '{}').category;
+      return json({ collections: category === 'radar' ? [RADAR] : [], links: [], numberMatched: category === 'radar' ? 1 : 0 });
+    }
     if (answersSelection(route, url)) return;
     if (url.pathname.includes('/mosaic/') && url.pathname.endsWith('/tilejson.json')) return json({ tilejson: '3.0.0', bounds: [9.8, 47, 13, 49.7], minzoom: 7, maxzoom: 14, 'earthx:order': [] });
     if (url.pathname.includes('/statistics')) return json({ '1': { min: 0, max: 900, percentile_2: 80, percentile_98: 260, count: 9 } });
@@ -71,7 +93,7 @@ async function run(browser, theme, viewport, results) {
   await page.goto(BASE);
   await page.waitForSelector('.maplibregl-canvas');
 
-  await page.evaluate(async ({ south, north, notices, LIMITATIONS }) => {
+  await page.evaluate(async ({ south, north, radar }) => {
     const { useAppStore } = await import('/src/store.ts');
     const { datasetsFrom } = await import('/src/datasets.ts');
     const COG = 'image/tiff; application=geotiff; profile=cloud-optimized';
@@ -88,20 +110,6 @@ async function run(browser, theme, viewport, results) {
     const pass = [radarItem('SLICE_SOUTH', south, ['vv', 'vh']), radarItem('SLICE_NORTH', north, ['vv', 'vh'])];
     const polar = [radarItem('SLICE_HH', south, ['hh', 'hv'], '2026-10-19')];
     const items = [...pass, ...polar];
-    const radar = {
-      id: 'radar', title: 'Sentinel-1 GRD', 'earthx:category': 'radar', 'earthx:format': 'cog',
-      'earthx:capabilities': { roi: true, time_range: true, band_math: true, interpolation: true },
-      'earthx:default_render': { title: 'Co-polarisation (VV or HH)', assets: ['vv', 'hh'], rescale: [[90, 250], [70, 750]], colormap_name: null, expression: null, resampling: 'nearest', asset_selection: 'first_present' },
-      'earthx:viewer': { group_by: ['datetime', 's1:datatake_id'], min_zoom: 7, max_zoom: 14, browse: 'preview_tiles', quicklook_nodata_max: null, results_group_by: ['datetime', 's1:datatake_id'] },
-      'earthx:license_flags': { tier: 'processing', license: 'proprietary' },
-      'earthx:source': { asset_hosts: ['assets.example.org'] },
-      'earthx:notices': notices,
-      description: 'Sentinel-1 C-band SAR, Level-1 Ground Range Detected, in radar geometry.',
-      'earthx:limitations': LIMITATIONS,
-      'sci:doi': null,
-      'sci:citation': 'Copernicus Sentinel-1 Level-1 GRD',
-      extent: { spatial: { bbox: [[-180, -90, 180, 90]] }, temporal: { interval: [['2014-10-10T00:00:00Z', null]] } },
-    };
     const groups = [
       { key: ['2026-10-18', '1'], label: '18 Oct 2026', items: pass },
       { key: ['2026-10-19', '2'], label: '19 Oct 2026', items: polar },
@@ -112,7 +120,7 @@ async function run(browser, theme, viewport, results) {
       resultsOnMap: true, focusMode: false, downloaded: {}, layers: [], mosaics: {}, error: null, aoi: null, dock: 'results',
       flyToView: { center: [11.4, 48.3], zoom: 7.5 },
     });
-  }, { south: SOUTH, north: NORTH, notices: NOTICES, LIMITATIONS });
+  }, { south: SOUTH, north: NORTH, radar: RADAR });
 
   const st = (expr) => page.evaluate(async (e) => { const { useAppStore } = await import('/src/store.ts'); return new Function('s', `return ${e}`)(useAppStore.getState()); }, expr);
   const set = (patch) => page.evaluate(async (p) => { const { useAppStore } = await import('/src/store.ts'); useAppStore.setState(p); }, patch);
