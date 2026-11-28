@@ -21,7 +21,7 @@ import yaml
 
 from earthx.catalog.licences import LicenceCatalogue, LicenceTerm
 from earthx.catalog.listed import BlockReason, BlockRule, BlockScope
-from earthx.catalog.profiles import Profile
+from earthx.catalog.profiles import CheckStep, Profile
 from earthx.catalog.registry import LicenseInfo, LicenseTier, Maturity
 from earthx.catalog.sources import CkanFilter, SourceConfig, SourceProtocol, StacFilter
 from earthx.discovery import queue as queue_module
@@ -87,9 +87,13 @@ def _catalogue(licence: LicenseInfo) -> LicenceCatalogue:
     )
 
 
+def _profile(name: str, way: str, derived_from: tuple[str, ...], fields: dict[str, Any]) -> Profile:
+    return Profile(name, way, derived_from, CheckStep("normalize", 1), fields)
+
+
 PROFILES = {
-    "elevation": Profile("elevation", "full", ("dem-a", "dem-b"), {"category": "elevation"}),
-    "orthophoto": Profile("orthophoto", "full", ("ortho-a",), {"category": "optical"}),
+    "elevation": _profile("elevation", "full", ("dem-a", "dem-b"), {"category": "elevation"}),
+    "orthophoto": _profile("orthophoto", "full", ("ortho-a",), {"category": "optical"}),
 }
 
 
@@ -218,7 +222,7 @@ def _named_display_profile(d: dict[str, Any]) -> None:
     ],
 )
 def test_each_row_of_section_8_keeps_the_candidate_listed(change, tier: LicenseTier, code: str) -> None:
-    profiles = {**PROFILES, "map-wms": Profile("map-wms", "display", (), {"category": "elevation"})}
+    profiles = {**PROFILES, "map-wms": _profile("map-wms", "display", (), {"category": "elevation"})}
     ctx = _context(steering=STEERING, licences=_catalogue(_licence(tier)), profiles=profiles)
     decision = decide(_entry(change=change), ctx)
     assert decision.way is Way.LISTED and not decision.held
@@ -244,7 +248,7 @@ def test_an_own_profile_of_the_candidate_wins_over_its_category() -> None:
 
 
 def test_two_profiles_for_one_category_are_named() -> None:
-    profiles = {**PROFILES, "dem-two": Profile("dem-two", "full", ("x", "y"), {"category": "elevation"})}
+    profiles = {**PROFILES, "dem-two": _profile("dem-two", "full", ("x", "y"), {"category": "elevation"})}
     decision = decide(_entry(), _context(steering=STEERING, profiles=profiles))
     assert any("more than one profile" in r.note for r in decision.reasons)
 
@@ -490,7 +494,7 @@ def test_a_line_of_the_blocklist_for_others_removes_nothing() -> None:
 
 
 def _land_cover_profiles() -> dict[str, Profile]:
-    return {**PROFILES, "land-cover": Profile("land-cover", "full", ("lc-a", "lc-b"), {"category": "land_cover"})}
+    return {**PROFILES, "land-cover": _profile("land-cover", "full", ("lc-a", "lc-b"), {"category": "land_cover"})}
 
 
 def test_categories_take_turns_and_the_oldest_goes_first() -> None:
