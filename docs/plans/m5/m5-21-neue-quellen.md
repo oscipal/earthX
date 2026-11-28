@@ -1,6 +1,6 @@
 # M5-21 — Neue Quellen: STAC Index als Register, GeoSphere Austria, INSPIRE-ATOM
 
-**Stand:** 28.11.2026, Fassung 1 (Plan mit Fragen, umgesetzt nach den Empfehlungen F1–F11 = 1, bis Otto widerspricht): STAC Index in Draft-PR [#451](https://github.com/oscipal/earthX/pull/451), GeoSphere und ATOM in Draft-PR [#452](https://github.com/oscipal/earthX/pull/452) (baut auf #451 auf).
+**Stand:** 28.11.2026, Fassung 1 (Plan mit Fragen, angenommen von Otto am 28.11.2026: F1–F11 = 1, wie gebaut): STAC Index in Draft-PR [#451](https://github.com/oscipal/earthX/pull/451), GeoSphere und ATOM in Draft-PR [#452](https://github.com/oscipal/earthX/pull/452) (baut auf #451 auf).
 **Aufgabe:** M5-21 aus `docs/plans/m5/m5-discovery-und-suche.md` §6.2, **Stufe B**, Auftrag von Otto vom 28.11.2026.
 **Grundlagen:** `adr/0025` §5.1, §5.2, §6.2, §9, §8 Schnitt 6; `adr/0031` §5.5, §8, §12 (V9); `adr/0033` §5, §6, §8.5; `docs/plans/m5/v6-warteschlange.md` (Draft-PR [#446](https://github.com/oscipal/earthX/pull/446), noch nicht auf `main`); die Extraktoren `discovery/stac.py`, `discovery/ckan.py`; `scripts/harvest-cycle.ps1`.
 
@@ -241,3 +241,5 @@ Danach die drei `.txt` in den PR kopieren. Die Rohantworten bleiben in `..\earth
 **F11 — Lizenz bei GeoSphere?**
 1. Wortlaut der Doku als `licence_statement` in der Quell-Datei; Otto stuft ihn in `terms.yaml` ein, bis dahin warten die Funde **(Empfehlung)**
 2. Ohne Lizenzangabe: alle Funde warten dauerhaft
+
+**Antworten Otto (28.11.2026):** F1–F11 = 1, wie gebaut. Offen bleibt F8: Die Quellen werden erst eingeschaltet, wenn die Fixtures aus §8 vorliegen und die Feldnamen daran geprüft sind.
