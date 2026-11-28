@@ -19,8 +19,9 @@ Point 9 needs a running chain rather than a look at the entry, so it lives in
 ``test_onboarding_processing.py``. Point 10 needs a look at the live smoke rather
 than at the entry: since V4 (adr/0031 §6.6, F15) one smoke,
 ``backend/tests_live/test_registry_smoke.py``, checks every full entry of the
-registry, so an entry is covered when that smoke has a check for its adapter and a
-signature for its format. Both live in :data:`CHECKED_ELSEWHERE`, which says where.
+registry with the checks of the health check (``earthx.discovery.health``, M5-24),
+so an entry is covered when there is a check for its adapter and a signature for
+its format. Both live in :data:`CHECKED_ELSEWHERE`, which says where.
 ``test_every_point_is_accounted_for`` makes a forgotten point a failure rather
 than a silent gap.
 
@@ -36,14 +37,9 @@ Two kinds of failure, and the difference is deliberate:
 
 from __future__ import annotations
 
-import functools
-import importlib.util
-import sys
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
-from pathlib import Path
-from types import ModuleType
 
 import pytest
 
@@ -58,6 +54,7 @@ from earthx.catalog.registry import (
     ItemHolding,
     LicenseTier,
 )
+from earthx.discovery import health
 from tests.catalog.entries import REGISTRY
 from tests.catalog.synthetic_zarr import SYNTHETIC_ZARR
 
@@ -92,28 +89,12 @@ NOT_YET_CHECKED: dict[int, str] = {}
 # Point 10: covered by the general live smoke (V4).
 # --------------------------------------------------------------------------------
 
-# backend/tests/catalog/test_onboarding_checklist.py -> parents[2] == backend/
-_REGISTRY_SMOKE = Path(__file__).resolve().parents[2] / "tests_live" / "test_registry_smoke.py"
-
-
-@functools.lru_cache(maxsize=1)
-def _registry_smoke() -> ModuleType:
-    """The live smoke as a module, loaded by path: ``tests_live`` is no package, and nothing in it runs on import."""
-    spec = importlib.util.spec_from_file_location("tests_live_checklist.test_registry_smoke", _REGISTRY_SMOKE)
-    assert spec and spec.loader
-    module = importlib.util.module_from_spec(spec)
-    # Its dataclasses look their module up by name.
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
-
 
 def _not_covered_by_the_live_smoke(entries: Iterable[DatasetConfig]) -> list[str]:
-    smoke = _registry_smoke()
     return [
         config.dataset_id
         for config in entries
-        if config.source.adapter not in smoke.ENTRY_CHECKS or config.format not in smoke.SIGNATURES
+        if config.source.adapter not in health.ENTRY_CHECKS or config.format not in health.SIGNATURES
     ]
 
 
