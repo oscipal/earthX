@@ -71,8 +71,17 @@ def build(
     extra_attributes: dict[str, object] | None = None,
     even: bool = True,
     time_values: numpy.ndarray | None = None,
+    variable: str = VARIABLE,
+    fill: float = FILL,
+    west: float = WEST,
+    south: float = SOUTH,
+    cell: float = CELL,
 ) -> Path:
-    """One file at ``path``; the switches make the layouts the readers take or refuse."""
+    """One file at ``path``; the switches make the layouts the readers take or refuse.
+
+    ``variable``, ``fill`` and the grid (``west``, ``south`` and ``cell`` of its south-west corner and
+    cells) are what a fixture description of an entry sets (`tests/catalog/synthetic_raster.py`).
+    """
     data = values() if data is None else data
     steps, rows, columns = data.shape
     with h5py.File(path, "w") as hdf:
@@ -87,13 +96,13 @@ def build(
             hdf.create_dataset("time_bnds", data=numpy.stack([numpy.arange(steps) + 0.25, numpy.arange(steps) + 1.25], axis=1))
             time.attrs["bounds"] = "time_bnds"
         time.make_scale("time")
-        north = SOUTH + CELL * (numpy.arange(rows) + 0.5)
+        north = south + cell * (numpy.arange(rows) + 0.5)
         if not even:
-            north[-1] += CELL / 2
+            north[-1] += cell / 2
         y = hdf.create_dataset("N", data=north if south_to_north else north[::-1])
         y.attrs.update({"standard_name": "projection_y_coordinate", "units": "m", "axis": "Y"})
         y.make_scale("N")
-        x = hdf.create_dataset("E", data=WEST + CELL * (numpy.arange(columns) + 0.5))
+        x = hdf.create_dataset("E", data=west + cell * (numpy.arange(columns) + 0.5))
         x.attrs.update({"standard_name": "projection_x_coordinate", "units": "m", "axis": "X"})
         x.make_scale("E")
         mapping = hdf.create_dataset("swiss_lv95_coordinates", data=numpy.int8(0))
@@ -101,15 +110,15 @@ def build(
             mapping.attrs[name] = value
         stored = data if south_to_north else data[:, ::-1, :]
         array = hdf.create_dataset(
-            VARIABLE,
+            variable,
             data=stored,
             chunks=chunks,
             shuffle=shuffle,
             compression="gzip" if zlib else None,
             fletcher32=fletcher32,
-            fillvalue=numpy.float32(FILL),
+            fillvalue=numpy.float32(fill),
         )
-        array.attrs["_FillValue"] = numpy.float32(FILL)
+        array.attrs["_FillValue"] = numpy.float32(fill)
         array.attrs["grid_mapping"] = "swiss_lv95_coordinates"
         array.attrs["units"] = "degC"
         for name, value in (extra_attributes or {}).items():

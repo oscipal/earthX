@@ -37,6 +37,16 @@ keywords:
 - Regen
 - Schweiz
 category: weather_climate
+# The onboarding profile this entry follows (adr/0031 §7.1, V8): every field still stands in this file (B10); the
+# fields in which it departs from `catalog/profiles/meteo-grid.yaml` are listed with their reason.
+profile: meteo-grid
+deviations:
+- field: default_render.title
+  reason: The quantity is the daily precipitation sum, not the mean temperature.
+- field: default_render.rescale
+  reason: A sum from dry to 50 mm a day, where the profile stretches the temperature from -20 to 30 °C.
+- field: default_render.colormap_name
+  reason: A sequential scale from dry to wet, where the profile draws a diverging one around 5 °C.
 providers:
 - name: Federal Office of Meteorology and Climatology MeteoSwiss
   roles: [producer, licensor]

@@ -7,6 +7,7 @@
   - die geplante Aufgabe richtet der Planungs-Chat nach V1–V7 ein.
 - **Nachtrag 2026-11-15 (`adr/0033`, angenommen 2026-11-14):** Gelistete Einträge liegen in Postgres und kommen nur über Lauf-Freigaben (Freigabedatei je Lauf und Quelle), nicht als Datei unter `listed/` im Tages-PR; F10 ist aufgehoben. Die Freigabedatei eines Laufs kommt, wo möglich, in den Tages-PR. Betroffen sind §4.1, §4.2, §5.1, §5.4, §6.6, §8, §9, §10.3 und §12; die Stellen tragen je einen Nachtrag. Wo ein Nachtrag und der Text davor sich widersprechen, gilt der Nachtrag.
 - **Nachtrag 2026-11-28 (V3, Otto):** §7.2, Spalte „Prüfschritt“: `elevation` prüft mit `reproject` statt `normalize`; die Stelle trägt einen Nachtrag.
+- **Nachtrag 2026-11-28 (V8):** §7.2: `meteo-grid` ist nutzbar (zwei Vorbilder); Prüfschritt `reproject` statt `value_masking` (Otto, F1 = 1); die Stelle trägt einen Nachtrag.
 - **Datum:** 2026-11-10 (Entwurf, Draft-PR [#321](https://github.com/oscipal/earthX/pull/321)); 2026-11-10 angenommen.
 - **Aufgabe:** M5-29, Auftrag von Otto vom 10.11.2026. Die Nummer 0031 war beim Start frei (auf `main` endet die Reihe mit 0030; die offenen PRs #319 und #320 legen kein ADR an).
 - **Autonomiestufe:** C. Kein Produktivcode.
@@ -361,6 +362,7 @@ Ein Profil entsteht erst, wenn es **mindestens einen** angebundenen Eintrag gibt
 - **Was ein Profil nie setzt:** Lizenz, `legal_status`, `access.account`, Hosts, `data_region` (kommt aus Enrich, `adr/0022`), `item_states` (Regel je Quelle, `adr/0023` §8.3).
 - **Ein Kandidat ohne passendes Profil** ist ein Stopp (§9, Fall 1).
 - **Nachtrag 2026-11-28 (V3 F1 = 1, Otto):** Der Prüfschritt steht als Schlüssel `check_step` (`op`, `op_version`) in der Profil-Datei; die Parameter leitet der Test aus dem Eintrag ab. Für `elevation` gilt `reproject` statt `normalize`: Er prüft den Weg aus dem Landesraster (LV95, LAEA) nach UTM, die häufigste Fehlerquelle bei Landesmodellen. `land-cover` bleibt `mask` (über zwei Klassen der eigenen Legende). Plan `docs/plans/m5/v3-allgemeine-pruefungen.md` §4.1, §9a.
+- **Nachtrag 2026-11-28 (V8, Otto F1 = 1):** `meteo-grid` hat zwei Vorbilder, `meteoswiss-daily-1km` und `meteoswiss-daily-precip-1km`, und ist damit nutzbar. Der Prüfschritt ist `reproject` (Version 2), wie ihn beide Einträge schon vor dem Profil liefen, statt `value_masking` der Tabelle; er prüft den Weg aus LV95 durch die Chunk-Referenzen der NetCDF-Datei. Plan `docs/plans/m5/v8-meteo-grid.md` §3, F1.
 
 ### 7.3 Taugen stactools-packages als Vorlage?
 
