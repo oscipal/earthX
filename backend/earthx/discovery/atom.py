@@ -8,8 +8,9 @@ nor Last-Modified, so the hash of each find decides. Nothing of a dataset feed o
 
 What this module refuses to trust: the feed's author (it may be a person; the source file names the publisher), a
 metadata link that is no page for people (CSW, XML: never the link "Source", adr/0033 §5), and any position that is no
-point on the globe. The field names follow the INSPIRE Technical Guidance for download services [S] until Otto's
-capture (plan §8).
+point on the globe. The field names follow the INSPIRE Technical Guidance for download services and were checked at
+Otto's capture of 28.11.2026 (plan §8): every entry of the BEV feed carries code, namespace, polygon, rights, summary
+and the links ``alternate`` (dataset feed) and ``describedby`` (``application/xml``); all 672 share one code.
 """
 
 from __future__ import annotations
@@ -30,7 +31,7 @@ from earthx.discovery.extract import Distribution, Extracted, Invalid, ShapeErro
 from earthx.discovery.links import LinkRank, checked_link, choose_link, link_candidates
 from earthx.discovery.stac import Fetch, StacListing
 
-__all__ = ["NS", "extract_dataset", "feed_pages", "group_entries", "title_without_dates"]
+__all__ = ["NS", "extract_dataset", "feed_pages", "group_entries", "summarize", "title_without_dates"]
 
 NS = {
     "atom": "http://www.w3.org/2005/Atom",
@@ -38,7 +39,9 @@ NS = {
     "georss": "http://www.georss.org/georss",
 }
 MAX_ENTRIES = 5000
-MAX_STATES = 50
+MAX_STATES = 200
+MAX_TITLES = 20
+MAX_RIGHTS = 10
 MAX_DISTRIBUTIONS = 20
 _CODE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,199}")
 _DATES = re.compile(r"\b(?:\d{1,2}\.\d{1,2}\.\d{4}|\d{4}-\d{2}-\d{2}(?:T[0-9:.]+Z?)?)\b")
@@ -105,32 +108,58 @@ def _entry(entry: Element) -> dict[str, Any] | None:
     }
 
 
+def _group_key(code: str | None, namespace: str | None, shared: bool, title: str) -> str:
+    if code:
+        key = code if _CODE.fullmatch(code) else "c-" + hashlib.sha256(code.encode()).hexdigest()[:20]
+        return key + "." + hashlib.sha256((namespace or "").encode()).hexdigest()[:8] if shared else key
+    return "t-" + hashlib.sha256(title_without_dates(title).lower().encode()).hexdigest()[:20]
+
+
 def group_entries(entries: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
-    """The entries by dataset: the identifier code where it is one (with a part of its namespace where one code stands
-    in two), else a hash of the title without its dates. Each group newest first."""
+    """The entries by dataset: the identifier code (a code that is no plain token, e.g. a URI, by its hash; with a part
+    of its namespace where one code stands in two), else a hash of the title without its dates. Each group newest
+    first."""
     namespaces: dict[str, set[str | None]] = {}
     for entry in entries:
-        if entry["code"] and _CODE.fullmatch(entry["code"]):
+        if entry["code"]:
             namespaces.setdefault(entry["code"], set()).add(entry["namespace"])
     groups: dict[str, list[dict[str, Any]]] = {}
     for entry in entries:
-        code = entry["code"]
-        if code and _CODE.fullmatch(code):
-            key = code
-            if len(namespaces[code]) > 1:
-                key += "." + hashlib.sha256((entry["namespace"] or "").encode()).hexdigest()[:8]
-        else:
-            key = "t-" + hashlib.sha256(title_without_dates(entry["title"]).lower().encode()).hexdigest()[:20]
-        groups.setdefault(key, []).append(entry)
+        shared = bool(entry["code"]) and len(namespaces[entry["code"]]) > 1
+        groups.setdefault(_group_key(entry["code"], entry["namespace"], shared, entry["title"]), []).append(entry)
     for group in groups.values():
         group.sort(key=lambda e: (_day_of(e["title"], e["updated"]) or "", e["updated"] or ""), reverse=True)
     return groups
 
 
+def _union(boxes: list[tuple[float, float, float, float]]) -> list[float] | None:
+    if not boxes:
+        return None
+    return [min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes)]
+
+
+def summarize(group: list[dict[str, Any]], feed_title: str | None, rights: str | None) -> dict[str, Any]:
+    """What a find keeps of its entries (newest first): the newest whole, of all the others only their titles, days,
+    boxes and rights. The BEV names one dataset in 672 entries (Otto's capture, 28.11.2026); all of them would bring
+    the raw answer near its limit of 1 MB, and only the newest names the links."""
+    titles = sorted({title_without_dates(e["title"]) for e in group})
+    return {
+        "feed_title": feed_title,
+        "rights": rights,
+        "count": len(group),
+        "titles": titles[:MAX_TITLES],
+        "titles_total": len(titles),
+        "states": sorted({day for e in group if (day := _day_of(e["title"], e["updated"]))})[:MAX_STATES],
+        "bbox": _union([e["bbox"] for e in group if e["bbox"] is not None]),
+        "rights_all": sorted({e["rights"] for e in group if e["rights"]})[:MAX_RIGHTS],
+        "newest": group[0],
+    }
+
+
 async def feed_pages(
     fetch: Fetch, source: SourceConfig, listing: StacListing
 ) -> AsyncIterator[list[tuple[str | None, Any]]]:
-    """The datasets of the service feed as one page of ``(key, {"rights": …, "entries": […]})``."""
+    """The datasets of the service feed as one page of ``(key, summary)`` (:func:`summarize`)."""
     assert isinstance(source.filter, AtomFilter)
     response = await fetch(source.filter.service_feed)
     if response.status_code != 200:
@@ -145,10 +174,11 @@ async def feed_pages(
     if len(raw) > MAX_ENTRIES:
         raise ShapeError(f"the service feed names more than {MAX_ENTRIES} entries")
     rights = (_text(root, "atom:rights") or "")[:2000] or None
+    feed_title = (_text(root, "atom:title") or "")[:500] or None
     entries = [plain for entry in raw if (plain := _entry(entry)) is not None]
     page: list[tuple[str | None, Any]] = [(None, {}) for _ in range(len(raw) - len(entries))]
     for key, group in sorted(group_entries(entries).items()):
-        page.append((key, {"rights": rights, "entries": group[:MAX_STATES]}))
+        page.append((key, summarize(group, feed_title, rights)))
     yield page
     listing.complete = True
 
@@ -157,16 +187,25 @@ def _html(link: Mapping[str, Any]) -> bool:
     return str(link.get("type") or "").split(";")[0].strip().lower() == "text/html"
 
 
+def _title(document: Mapping[str, Any], newest: Mapping[str, Any]) -> str | None:
+    """The title the entries share without their dates; where they differ (tiles, models), the feed's title: the
+    service that delivers this one dataset."""
+    if document.get("titles_total") == 1:
+        return text_of(title_without_dates(str(newest.get("title") or "")))
+    return text_of(title_without_dates(str(document.get("feed_title") or ""))) or text_of(
+        title_without_dates(str(newest.get("title") or ""))
+    )
+
+
 def extract_dataset(
     key: str, document: Mapping[str, Any], source: SourceConfig, shared: frozenset[str] = frozenset()
 ) -> Extracted:
-    """The intermediate form of one dataset of the feed, from its newest state; :class:`Invalid` with its reason."""
+    """The intermediate form of one dataset of the feed (:func:`summarize`); :class:`Invalid` with its reason."""
     assert isinstance(source.filter, AtomFilter)
-    entries = document.get("entries")
-    if not isinstance(entries, list) or not entries or not all(isinstance(e, dict) for e in entries):
+    newest = document.get("newest")
+    if not isinstance(newest, dict) or not isinstance(document.get("states"), list):
         raise Invalid("shape")
-    newest = entries[0]
-    title = text_of(title_without_dates(str(newest.get("title") or "")))
+    title = _title(document, newest)
     if title is None:
         raise Invalid("no_title")
     code = newest.get("code") if isinstance(newest.get("code"), str) and _CODE.fullmatch(newest["code"]) else None
@@ -183,18 +222,20 @@ def extract_dataset(
     chosen = choose_link(candidates, shared)
     if chosen is None:
         raise Invalid("no_link", link_candidates(candidates))
-    states = sorted({day for e in entries if (day := _day_of(str(e.get("title") or ""), e.get("updated")))})
+    states = [day for day in document["states"] if isinstance(day, str)]
     description = text_of(newest.get("summary")) or ""
+    count = document.get("count")
+    if isinstance(count, int) and count > 1:
+        description = (description + "\n\n" if description else "") + f"Entries in the download service: {count}."
     if len(states) > 1:
-        description = (description + "\n\n" if description else "") + "States: " + ", ".join(states) + "."
-    statements = [e.get("rights") for e in entries] + [document.get("rights")]
-    data_links = [link for e in entries for link in e.get("links") or () if isinstance(link, dict)]
-    bbox = bbox_of(newest.get("bbox"))
+        description += " States: " + ", ".join(states) + "."
+    statements = [*(document.get("rights_all") or ()), document.get("rights")]
+    bbox = bbox_of(document.get("bbox"))
     category = category_of(Evidence())
     return Extracted(
         source_key=key,
         title=title,
-        description=description,
+        description=description.strip(),
         publisher=source.filter.publisher,
         doi=None,
         licence_statements=tuple(dict.fromkeys(t for s in statements if (t := text_of(s)))),
@@ -203,7 +244,7 @@ def extract_dataset(
         spatial_text=None,
         extent_known=bbox is not None,
         temporal=None,
-        data_kind=data_kind_of([link.get("type") for link in data_links if not _html(link)], default="other"),
+        data_kind=data_kind_of([link.get("type") for link in links if not _html(link)], default="other"),
         delivery="download",
         account="none",
         category=category,
