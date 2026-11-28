@@ -64,6 +64,7 @@ Klassen werden ohne Version verglichen (`https://api.stacspec.org/v<x>/<pfad>`, 
 | `collections` | `…/collections` oder `ogcapi-features…/conf/core` |
 | `item_search` | `…/item-search` |
 | `filter` | `…/item-search#filter` und eine CQL2-Klasse (`cql2/…/conf/cql2-json` oder `cql2-text`) |
+| `cql2_json`, `cql2_text` | `cql2/…/conf/cql2-json` bzw. `cql2-text` (welche Schreibweise der Filter annimmt) |
 | `query` | `…/item-search#query` |
 | `sort` | `…/item-search#sort` |
 | `fields` | `…/item-search#fields` |
@@ -98,6 +99,8 @@ check:
     collections: true
     item_search: true
     filter: false
+    cql2_json: false
+    cql2_text: false
     query: true
     sort: true
     fields: false
