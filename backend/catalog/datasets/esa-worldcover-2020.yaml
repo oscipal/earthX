@@ -30,9 +30,8 @@ keywords:
 - Klassifikation
 category: land_cover
 # The onboarding profile this entry follows (adr/0031 §7.1, V2): every field still stands in this file (B10); the
-# fields in which it departs from `catalog/profiles/land-cover.yaml` are listed with their reason.
+# fields in which it departs from `catalog/profiles/land-cover.yaml` would stand under `deviations`; none.
 profile: land-cover
-deviations: []
 # The bucket has no STAC collection. The providers are those of the collection `stactools-packages/esa-worldcover`
 # builds for the product (`constants.py`, `PROVIDERS`, read 06.11.2026, UI-05 plan §5); the 10 m are the resolution in
 # the `readme.html` of the bucket.
