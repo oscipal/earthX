@@ -44,6 +44,9 @@ ENTRY: dict[str, Any] = {
     "isApi": True,
     "created": "2021-01-01T00:00:00.000Z",
     "updated": "2026-05-01T00:00:00.000Z",
+    # The two further fields of Otto's capture (28.11.2026): never kept; accessInfo is free text of the index.
+    "accessInfo": None,
+    "isPrivate": False,
     "email": "jane@example.org",
 }
 
@@ -69,7 +72,8 @@ class TestEntries:
         assert len(extracted_sha256(found)) == 64  # type: ignore[arg-type]
 
     def test_no_person_reaches_the_intermediate_form(self) -> None:
-        assert "jane" not in json.dumps(extract_catalog("x", ENTRY, SOURCE).to_document())
+        entry = _entry(accessInfo="Ask jane@example.org for a key", isPrivate=True, access="protected")
+        assert "jane" not in json.dumps(extract_catalog("x", entry, SOURCE).to_document())
 
     def test_a_static_catalogue_at_the_root_of_its_host(self) -> None:
         found = extract_catalog("s", _entry(isApi=False, url="https://data.example.org/"), SOURCE)

@@ -78,9 +78,8 @@ class TestTheReleasedSeed:
 
     def test_data_gv_at_is_held_until_ottos_first_run(self) -> None:
         # F7 = 1: the endpoint is not confirmed from a session.
-        # M5-21 F8 = 1: the STAC Index waits for Otto's capture of its answers.
         sources = read_sources()
-        held = {"data-gv-at", "stac-index"}
+        held = {"data-gv-at"}
         assert not any(sources[key].enabled for key in held)
         assert all(source.enabled for key, source in sources.items() if key not in held)
 
