@@ -1,6 +1,6 @@
 # V4 — Allgemeiner Live-Smoke: Plan-Schritt
 
-**Status (28.11.2026):** Plan mit Fragen an Otto (§8); umgesetzt nach den Empfehlungen F1–F4 (§9) im selben Draft-PR.
+**Status (28.11.2026):** Plan angenommen (Otto, 28.11.2026: F1–F4 = 1, §8a); umgesetzt nach den Empfehlungen (§9) im Draft-PR [#448](https://github.com/oscipal/earthX/pull/448).
 **Aufgabe:** Vorarbeit V4 aus `adr/0031` §12, Auftrag von Otto vom 28.11.2026. **Stufe B.** Rahmen `docs/plans/m5/m5-discovery-und-suche.md` §6.2 (Zeile „V1–V9“). Voraussetzung V3 ist gemergt ([#444](https://github.com/oscipal/earthX/pull/444), [#447](https://github.com/oscipal/earthX/pull/447)).
 **Erlaubnis (Otto, 28.11.2026):** `.github/workflows/` darf geändert werden; `CLAUDE.md`, `.claude/` und `CODEOWNERS` bleiben unberührt.
 **Grundlagen:** `adr/0031` §6.4 (Rücksicht), §6.6 (allgemeiner Live-Smoke), §9 Fall 11, §10.1, §10.2 Punkt 10, F15 = 1; `adr/0002` §2 (T-D: echte Quellen nur aus GitHub Actions, nie aus der Session, nie im PR); `adr/0005` §3.6 (klein); `adr/0025` §6.2 (Abstand je Host, `Retry-After`); M5-36 (`hosts.yaml`); `docs/plans/m5/v3-allgemeine-pruefungen.md`.
@@ -191,6 +191,10 @@ Wie oft der Smoke läuft und wie er mit „Last checked“ zusammenhängt, steht
 2. Schon jetzt als Produktivcode (z. B. `earthx.discovery.smoke`), damit M5-24 sie nur noch aufruft
 
 ---
+
+## 8a. Antworten Otto (28.11.2026)
+
+F1–F4 = 1, wie gebaut: täglich nach Zeitplan in Actions und von Hand; „Last checked“ getrennt vom Smoke, allein aus dem Health-Check von M5-24 mit denselben drei Anfragen (M5-24 hebt `ENTRY_CHECKS` dazu in Produktivcode); die Annahmen der Materialisierung entfallen mit den alten Dateien; die Prüfungen bleiben bis M5-24 in `tests_live`.
 
 ## 9. Umsetzung (28.11.2026)
 
