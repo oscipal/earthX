@@ -7,7 +7,7 @@ each candidate:
 1. whether it leaves the queue (a full entry has its key, its id is taken, a line of ``blocked.yaml`` names it, its
    listed row is no longer visible, an open onboarding pull request carries it: ``--exclude``);
 2. Otto's ``hold``, then the stops of law (licence, account, source; adr/0031 §9 cases 4–6 and Otto's rule of
-   28.11.2026 on the licence statement of the probe), whatever way follows;
+   28.11.2026 on the licence statement of the probe, read as STAC reads it: F1 = 2), whatever way follows;
 3. the way: the first way rule of :data:`WAYS` without a blocker (adr/0031 §8), and that way's own stops (a new host
    for a way that :attr:`WayRule.confirms_hosts`, an incomplete Verify);
 4. the order of the candidates that may go: ``pin``, the rank of the way, then per way its tiers, groups in turn and
@@ -383,7 +383,7 @@ def _licence_stops(entry: QueueEntry, ctx: Context) -> list[Reason]:
         found.append(Reason("licence_status", rule, "legal_status is not cleared"))
     if entry.source_id not in ctx.sources:
         # Stopped as an unknown source already; no rule of the catalogue can grant it.
-        return found + _probe_licence(entry, block, ctx)
+        return found + _probe_licence(entry, block)
     match = ctx.licences.match(entry.source_id, entry.publisher, entry.statements)
     if match.license is None or match.rule != entry.licence.get("license_rule"):
         found.append(Reason("licence_rule", rule, "the rule of the licence catalogue no longer gives this licence"))
@@ -391,17 +391,28 @@ def _licence_stops(entry: QueueEntry, ctx: Context) -> list[Reason]:
         today = licence_document(match.license, entry.publisher)
         if differing := sorted(key for key in today if today[key] != block.get(key)):
             found.append(Reason("licence_rule", rule, f"licence block differs from its rule in {', '.join(differing)}"))
-    found += _probe_licence(entry, block, ctx)
+    found += _probe_licence(entry, block)
     return found
 
 
-def _probe_licence(entry: QueueEntry, block: Mapping[str, Any], ctx: Context) -> list[Reason]:
-    """Where the licence the probe states differs from the block of the candidate file (V6 plan §5.2, F1)."""
-    rule = "Otto 28.11.2026 (adr/0031 §9 case 6)"
+def _licence_links(links: object) -> list[Mapping[str, Any]]:
+    return [link for link in links or () if isinstance(link, Mapping) and link.get("rel") == "license"]
+
+
+def _probe_licence(entry: QueueEntry, block: Mapping[str, Any]) -> list[Reason]:
+    """Where the licence the probe states differs from the block of the candidate file (V6 plan §5.2, F1 = 2).
+
+    Read as STAC reads it: ``proprietary``, ``other`` and ``various`` name no licence but say "see the link
+    ``rel=license``"; the link is the statement and must be the licence of the block. Such a word without any link to
+    look at, an SPDX id other than the block's, another link, rule, flag or status holds the candidate.
+    """
+    rule = "Otto 28.11.2026 (adr/0031 §9 case 6, F1 = 2)"
     collection = entry.probe.get("collection") or {}
-    stated: list[tuple[str, object, list[Any]]] = [("collection", collection.get("license"), collection.get("links"))]
+    stated: list[tuple[str, object, list[Mapping[str, Any]]]] = [
+        ("collection", collection.get("license"), _licence_links(collection.get("links")))
+    ]
     stated += [
-        (f"item {index}", (item.get("properties") or {}).get("license"), item.get("links"))
+        (f"item {index}", (item.get("properties") or {}).get("license"), _licence_links(item.get("links")))
         for index, item in enumerate(entry.items, 1)
     ]
     own = {normal_statement(u) for u in (block.get("url"), block.get("terms_url")) if isinstance(u, str) and u}
@@ -409,23 +420,16 @@ def _probe_licence(entry: QueueEntry, block: Mapping[str, Any], ctx: Context) ->
     for where, value, links in stated:
         if isinstance(value, str) and value.strip():
             if value.strip().lower() in SEE_LINK:
-                if entry.licence_url is None:
-                    found.append(Reason("licence_probe", rule, f"{where} states the licence only by its link, and the"
-                                        " block names no licence url"))
-                elif entry.licence_url not in ctx.steering.checked_links:
-                    found.append(Reason(
-                        "licence_probe", rule,
-                        f"{where} states the licence only as {value.strip()} (by its link); check {entry.licence_url}"
-                        f" and list it under licence_links_checked (the source said: {'; '.join(entry.statements)})",
-                    ))
+                # An item without a link of its own points at the link of its collection.
+                if not links and not (where != "collection" and stated[0][2]):
+                    found.append(Reason("licence_probe", rule, f"{where} states {value.strip()} but links no licence"))
             elif value.strip().casefold() != str(block.get("spdx_id") or "").casefold():
                 found.append(Reason("licence_probe", rule, f"{where} states licence {value.strip()}, the block "
                                     f"{block.get('spdx_id') or 'no SPDX id'}"))
-        for link in links or ():
-            if isinstance(link, Mapping) and link.get("rel") == "license":
-                href = link.get("href")
-                if not isinstance(href, str) or normal_statement(href) not in own:
-                    found.append(Reason("licence_probe", rule, f"{where} links another licence than the block"))
+        for link in links:
+            href = link.get("href")
+            if not isinstance(href, str) or normal_statement(href) not in own:
+                found.append(Reason("licence_probe", rule, f"{where} links another licence than the block"))
     flags = collection.get("earthx:license_flags")
     if isinstance(flags, Mapping) and (differing := sorted(k for k in _COMPARED_FLAGS if flags.get(k) != block.get(k))):
         found.append(Reason("licence_probe", rule, f"licence of the probe differs in {', '.join(differing)}"))

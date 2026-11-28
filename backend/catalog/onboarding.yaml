@@ -7,10 +7,7 @@
 # way:                    a way forced against the rule of adr/0031 §8: <id>: full | listed
 #                         (`full` overrides only "series" and "profile with one model"; `listed` always)
 # hosts_confirmed:        new hosts confirmed for the full way (adr/0031 §9 case 7, F11): {host, confirmed_on}
-# licence_links_checked:  licence links checked by hand, which release a probe that names its licence only by the
-#                         link (Otto, 28.11.2026): {url, checked_on}; the url is `licence.license.url` of the candidate
 pin: []
 hold: []
 way: {}
 hosts_confirmed: []
-licence_links_checked: []
