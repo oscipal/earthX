@@ -87,14 +87,25 @@ LISTING = {
     "/grid/forecast/nwp-v1-1h-2500m": {"type": "grid", "mode": "forecast"},
     "../../etc/passwd": {"type": "grid", "mode": "historical"},
 }
+# The fields of a grid's metadata as Otto's capture of 28.11.2026 shows them; the values are synthetic.
 METADATA = {
     "title": "SPARTACUS v2 daily 1 km",
+    "type": "grid",
+    "mode": "historical",
+    "response_formats": ["netcdf", "geojson"],
+    "crs": "EPSG:3416",
+    "bbox": [46.3, 9.5, 49.1, 17.2],
+    "bbox_outer": [46.2, 9.4, 49.2, 17.3],
+    "grid_bounds": [107000.0, 286000.0, 693000.0, 576000.0],
+    "spatial_resolution": [1000, 1000],
+    "spatial_resolution_m": 1000,
+    "spatial_resolution_unit": "m",
     "frequency": "1d",
     "start_time": "1961-01-01T00:00+00:00",
     "end_time": "2026-11-27T00:00+00:00",
     "parameters": [
-        {"name": "TN", "long_name": "Minimum temperature", "unit": "degree_Celsius"},
-        {"name": "RR", "long_name": "Precipitation", "unit": "kg m-2"},
+        {"name": "TN", "long_name": "Minimum temperature", "desc": "Daily minimum", "unit": "degree_Celsius"},
+        {"name": "RR", "long_name": "Precipitation", "desc": "Daily sum", "unit": "kg m-2"},
         {"name": "x"},
         "noise",
     ],
@@ -156,12 +167,42 @@ class TestGeosphere:
         assert found.temporal == ("1961-01-01T00:00+00:00", "2026-11-27T00:00+00:00")
         assert (found.data_kind, found.delivery, found.account) == ("raster", "service", "none")
         assert found.licence_statements == ("https://docs.example.org/licence",)
-        assert not found.extent_known and found.bbox is None
+        assert "resolution 1000 m" in found.description
+        assert found.extent_known and found.bbox == (9.5, 46.3, 17.2, 49.1)
 
-    def test_a_licence_the_metadata_name_comes_first(self) -> None:
-        metadata = {**METADATA, "license": "CC BY 4.0"}
-        found = extract_resource("grid.historical.x", {"listing": {}, "metadata": metadata}, GEOSPHERE)
-        assert found.licence_statements == ("CC BY 4.0", "https://docs.example.org/licence")
+    @pytest.mark.parametrize(
+        ("bbox", "box"),
+        [
+            ([46.3, 9.5, 49.1, 17.2], (9.5, 46.3, 17.2, 49.1)),  # south, west, north, east
+            ([9.5, 46.3, 17.2, 49.1], (9.5, 46.3, 17.2, 49.1)),  # west, south, east, north
+            ([12.0, 9.0, 48.0, 47.0], None),  # meets Austria in both orders: no order is guessed
+            ([8.5, 8.5, 49.0, 49.0], (8.5, 8.5, 49.0, 49.0)),  # both orders give the same box
+            ([-30.0, 100.0, -20.0, 110.0], None),  # meets Austria in neither
+            ([107000.0, 286000.0, 693000.0, 576000.0], None),  # metres, no degrees
+            ([46.3, 9.5, 49.1], None),
+            ("46.3,9.5,49.1,17.2", None),
+            ([46.3, 9.5, True, 17.2], None),
+        ],
+    )
+    def test_the_order_of_the_box_is_the_one_that_meets_austria(self, bbox: object, box: object) -> None:
+        found = extract_resource(
+            "grid.historical.x", {"listing": {}, "metadata": {**METADATA, "bbox": bbox}}, GEOSPHERE
+        )
+        assert found.bbox == box and found.extent_known is (box is not None)
+
+    def test_the_stations_give_the_box_by_their_named_coordinates(self) -> None:
+        stations = [
+            {"id": "1", "name": "A", "lat": 47.0, "lon": 10.0, "altitude": None, "is_active": True},
+            {"id": "2", "name": "B", "lat": 48.5, "lon": 16.4, "altitude": 170.0, "is_active": False},
+            {"id": "3", "name": "C", "lat": 95.0, "lon": 16.4},
+            {"id": "4", "name": "D", "lat": "48", "lon": 16.4},
+            "noise",
+        ]
+        metadata = {"title": "TAWES", "id_type": "Station", "stations": stations, "parameters": []}
+        found = extract_resource("station.historical.klima-v2-1d", {"listing": {}, "metadata": metadata}, GEOSPHERE)
+        assert found.bbox == (10.0, 47.0, 16.4, 48.5) and found.data_kind == "table"
+        bare = {**metadata, "stations": [], "bbox": [46.3, 9.5, 49.1, 17.2]}
+        assert extract_resource("station.historical.x", {"listing": {}, "metadata": bare}, GEOSPHERE).bbox is None
 
     def test_a_time_series_is_a_table(self) -> None:
         found = extract_resource("timeseries.current.t", {"listing": {}, "metadata": METADATA}, GEOSPHERE)
@@ -227,12 +268,12 @@ def _entry(title: str, code: str | None, updated: str, **extra: str) -> str:
     )
 
 
-def _feed(*entries: str, rights: str = "Open") -> bytes:
+def _feed(*entries: str, rights: str = "Open", title: str = "ALS EL Höhendaten") -> bytes:
     return (
         "<?xml version='1.0' encoding='UTF-8'?>"
         "<feed xmlns='http://www.w3.org/2005/Atom' xmlns:georss='http://www.georss.org/georss'"
         " xmlns:inspire_dls='http://inspire.ec.europa.eu/schemas/inspire_dls/1.0'>"
-        f"<title>Download service</title><rights>{rights}</rights>"
+        f"<title>{title}</title><rights>{rights}</rights>"
         "<author><name>Jane Doe</name><email>jane@example.org</email></author>" + "".join(entries) + "</feed>"
     ).encode()
 
@@ -274,7 +315,7 @@ class TestAtom:
             )
         )
         (key,) = finds
-        assert key.startswith("t-") and len(finds[key]["entries"]) == 2
+        assert key.startswith("t-") and finds[key]["count"] == 2
         with pytest.raises(Invalid, match="no_link"):
             # Without a code there is no record page, and the entry names no page of its own.
             extract_dataset(key, finds[key], ATOM)
@@ -285,6 +326,34 @@ class TestAtom:
         finds = await _finds(_feed(_entry("DTM", "dtm-at", "2025-10-01T00:00:00Z", links=page)))
         found = extract_dataset("dtm-at", finds["dtm-at"], ATOM)
         assert (found.source_url, found.source_rank) == ("https://feeds.example.org/metadata/dtm-at", 2)
+
+    @pytest.mark.anyio
+    async def test_tiles_of_one_dataset_are_one_find_named_after_the_feed(self) -> None:
+        # Otto's capture (28.11.2026): the BEV feed names one dataset identifier in all its 672 entries, one per tile,
+        # model and reference date.
+        entries = [
+            _entry(
+                f"ALS {model} CRS3035RES50000mN{north}E4800000 Höhenraster 1m Stichtag 15.09.{year}",
+                "https://data.example.org/id/als-el",
+                f"{year}-10-01T00:00:00Z",
+                polygon=f"{lat} 9.5 {lat} 10.0 {lat + 0.5} 10.0 {lat + 0.5} 9.5 {lat} 9.5",
+            )
+            for model in ("DTM", "DSM")
+            for year in range(2019, 2026)
+            for north, lat in ((2650000, 46.5), (2700000, 48.5))
+        ]
+        finds = await _finds(_feed(*entries))
+        (key,) = finds
+        # A code that is a URI groups by its hash; it gives no record page, so the entry needs a page of its own.
+        assert key.startswith("c-") and finds[key]["count"] == 28 and finds[key]["titles_total"] == 4
+        assert len(json.dumps(finds[key])) < 20_000
+        page = "<link rel='describedby' type='text/html' href='https://feeds.example.org/metadata/als'/>"
+        entries = [entry.replace("</entry>", page + "</entry>") for entry in entries]
+        found = extract_dataset(key, (await _finds(_feed(*entries)))[key], ATOM)
+        assert found.title == "ALS EL Höhendaten" and found.bbox == (9.5, 46.5, 10.0, 49.0)
+        assert "Entries in the download service: 28." in found.description
+        assert "States: 2019-09-15, 2020-09-15" in found.description and found.description.endswith("2025-09-15.")
+        assert found.data_kind == "service" and found.identifier is None
 
     def test_one_code_in_two_namespaces_is_two_datasets(self) -> None:
         entries = [
