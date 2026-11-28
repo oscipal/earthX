@@ -195,21 +195,31 @@ def test_a_complete_candidate_takes_the_full_way() -> None:
     assert (decision.way, decision.held, decision.reasons) == (Way.FULL, False, ())
 
 
+def _set_catalog_tier(d: dict[str, Any]) -> None:
+    d["candidate"]["licence"]["license"].update(tier="catalog")
+
+
+def _named_display_profile(d: dict[str, Any]) -> None:
+    d["candidate"]["onboarding"].update(profile="map-wms")
+
+
 @pytest.mark.parametrize(
-    ("change", "code"),
+    ("change", "tier", "code"),
     [
-        (lambda d: d["candidate"]["licence"]["license"].update(tier="catalog"), "tier"),
-        (lambda d: d["candidate"]["verify"]["files"][0]["format"].update(format="hdf5"), "format"),
-        (lambda d: d["candidate"]["verify"]["files"][0]["format"].update(format="geotiff"), "format"),
-        (lambda d: d["probe"]["collection"].update({"earthx:category": "radar"}), "profile"),
-        (lambda d: d["probe"]["collection"].update({"earthx:category": "optical"}), "profile_models"),
-        (lambda d: d["candidate"]["onboarding"].update(profile="no-such-profile"), "profile"),
+        (_set_catalog_tier, LicenseTier.CATALOG, "tier"),
+        (lambda d: d["candidate"]["verify"]["files"][0]["format"].update(format="hdf5"), LicenseTier.PROCESSING, "format"),
+        (lambda d: d["candidate"]["verify"]["files"][0]["format"].update(format="geotiff"), LicenseTier.PROCESSING,
+         "format"),
+        (lambda d: d["probe"]["collection"].update({"earthx:category": "radar"}), LicenseTier.PROCESSING, "profile"),
+        (lambda d: d["probe"]["collection"].update({"earthx:category": "optical"}), LicenseTier.PROCESSING,
+         "profile_models"),
+        (lambda d: d["candidate"]["onboarding"].update(profile="no-such-profile"), LicenseTier.PROCESSING, "profile"),
+        (_named_display_profile, LicenseTier.PROCESSING, "profile"),
     ],
 )
-def test_each_row_of_section_8_keeps_the_candidate_listed(change, code: str) -> None:
-    ctx = _context(steering=CHECKED, licences=_catalogue(_licence(LicenseTier.CATALOG)))
-    if code != "tier":
-        ctx = _context(steering=CHECKED)
+def test_each_row_of_section_8_keeps_the_candidate_listed(change, tier: LicenseTier, code: str) -> None:
+    profiles = {**PROFILES, "map-wms": Profile("map-wms", "display", (), {"category": "elevation"})}
+    ctx = _context(steering=CHECKED, licences=_catalogue(_licence(tier)), profiles=profiles)
     decision = decide(_entry(change=change), ctx)
     assert decision.way is Way.LISTED and not decision.held
     assert code in _codes(decision)
@@ -262,13 +272,30 @@ def test_way_full_overrides_a_series_and_a_profile_with_one_model() -> None:
     steering = replace(CHECKED, way={"stac.dem-1": "full"})
     decision = next(d for d in build_queue(entries, _context(steering=steering)).decisions if d.entry.id == "stac.dem-1")
     assert decision.way is Way.FULL and decision.position == 1
+    assert [r.note for r in decision.reasons] == ["way full set by Otto, over profile_models, series"]
 
 
-def test_way_full_does_not_override_format_adapter_or_tier() -> None:
-    entry = _entry(source="portal")
-    decision = decide(entry, _context(steering=replace(CHECKED, way={"portal.dem-1": "full"})))
+def test_a_candidate_forced_past_a_profile_with_one_model_goes_after_the_others() -> None:
+    entries = [_entry("o", category="optical", title="Ortho one", decided_on="2026-11-01"), _entry("e", title="Dem two")]
+    steering = replace(CHECKED, way={"stac.o": "full"})
+    assert [d.entry.proposed_id for d in build_queue(entries, _context(steering=steering)).section("go")] == ["e", "o"]
+
+
+@pytest.mark.parametrize(
+    ("source", "change", "tier", "code"),
+    [
+        ("portal", None, LicenseTier.PROCESSING, "adapter"),
+        ("stac", lambda d: d["candidate"]["verify"]["files"][0]["format"].update(format="hdf5"), LicenseTier.PROCESSING,
+         "format"),
+        ("stac", _set_catalog_tier, LicenseTier.CATALOG, "tier"),
+    ],
+)
+def test_way_full_does_not_override_format_adapter_or_tier(source: str, change, tier: LicenseTier, code: str) -> None:
+    entry = _entry(source=source, change=change)
+    ctx = _context(steering=replace(CHECKED, way={entry.id: "full"}), licences=_catalogue(_licence(tier)))
+    decision = decide(entry, ctx)
     assert decision.way is Way.LISTED
-    assert any(note.startswith("way full not possible: adapter") for note in decision.notes)
+    assert any(note == f"way full not possible: {code}" for note in decision.notes)
 
 
 def test_a_way_in_the_candidate_file_is_not_followed() -> None:
@@ -587,3 +614,133 @@ def test_the_compose_service_reads_the_catalogue_of_the_checkout_and_nothing_els
     assert service["volumes"] == ["./backend/catalog:/app/catalog:ro"]
     assert service["network_mode"] == "none"
     assert "depends_on" not in service and not any(key.startswith("PG") for key in service.get("environment", {}))
+
+
+# --- Review findings: edge cases ----------------------------------------------------------------------------------------
+
+
+def test_a_licence_stop_holds_even_with_way_listed() -> None:
+    entry = _entry(change=lambda d: d["candidate"]["licence"].update(legal_status="unclear"))
+    decision = decide(entry, _context(steering=replace(CHECKED, way={"stac.dem-1": "listed"})))
+    assert decision.held and decision.way is Way.LISTED and "licence_status" in _codes(decision)
+
+
+def test_a_new_host_counts_from_the_final_host_and_from_an_asset() -> None:
+    def moved(d):
+        d["candidate"]["verify"]["files"][0]["final_host"] = "cdn.example.net"
+        d["probe"]["items"][0]["assets"]["thumb"] = {"href": "https://thumbs.example.com/t.png"}
+
+    decision = decide(_entry(change=moved), _context(steering=CHECKED))
+    assert {r.note for r in decision.reasons if r.code == "host"} == {
+        "new host cdn.example.net, confirm it in hosts_confirmed",
+        "new host thumbs.example.com, confirm it in hosts_confirmed",
+    }
+
+
+def test_the_crs_of_another_asset_does_not_stand_in_for_this_file() -> None:
+    def other(d):
+        d["candidate"]["verify"]["files"][0]["format"]["tiff"]["epsg"] = None
+        d["probe"]["items"][0]["assets"]["data"]["href"] = "https://data.example.org/another.tif"
+
+    decision = decide(_entry(change=other), _context(steering=CHECKED))
+    assert decision.held and any("no CRS" in r.note for r in decision.reasons)
+
+
+def test_an_spdx_id_is_compared_without_case() -> None:
+    def change(d):
+        d["candidate"]["licence"]["license"].update(spdx_id="CC-BY-4.0")
+        d["probe"]["collection"].update(license="cc-by-4.0")
+        d["probe"]["collection"]["earthx:license_flags"].update(spdx_id="CC-BY-4.0")
+
+    assert not decide(_entry(change=change), _context(licences=_catalogue(_licence(spdx="CC-BY-4.0")))).held
+
+
+def test_a_differing_terms_url_of_the_probe_holds() -> None:
+    entry = _entry(change=lambda d: d["probe"]["collection"]["earthx:license_flags"].update(
+        terms_url="https://terms.example.org/other"))
+    decision = decide(entry, _context(steering=CHECKED))
+    assert any("differs in terms_url" in r.note for r in decision.reasons)
+
+
+def test_the_note_on_a_link_names_what_the_source_said() -> None:
+    note = next(r.note for r in decide(_entry(), _context()).reasons if r.code == "licence_probe")
+    assert f"the source said: {STATEMENT}" in note
+
+
+def test_an_unknown_source_is_one_reason_not_a_licence_rule_too() -> None:
+    codes = _codes(decide(_entry(source="elsewhere"), _context(steering=CHECKED)))
+    assert "source" in codes and "licence_rule" not in codes
+
+
+def test_a_series_counts_only_the_candidates_that_stay() -> None:
+    line = BlockRule(BlockScope.ENTRY, BlockReason.QUALITY, date(2026, 11, 1), source_id="stac", source_key="dem-2")
+    entries = [_entry("dem-1", title="Terrain model 2017"), _entry("dem-2", title="Terrain model 2019")]
+    queue = build_queue(entries, _context(steering=CHECKED, blocked=(line,)))
+    assert [d.entry.id for d in queue.section("go")] == ["stac.dem-1"]
+
+
+def test_a_candidate_without_a_day_goes_last() -> None:
+    def no_day(d):
+        d["candidate"]["licence"]["decided_on"] = None
+        d["candidate"]["first_proposed"] = None
+
+    entries = [_entry("a", title="Alpha one", change=no_day), _entry("b", title="Beta two")]
+    assert [d.entry.proposed_id for d in build_queue(entries, _context(steering=CHECKED)).section("go")] == ["b", "a"]
+
+
+def test_steering_of_a_removed_candidate_is_named() -> None:
+    steering = replace(CHECKED, pin=("stac.taken-id",))
+    decision = build_queue([_entry("taken-id")], _context(steering=steering)).decisions[0]
+    assert decision.removed is not None and decision.notes == ("onboarding.yaml names it; the line can go",)
+
+
+def test_an_unknown_section_is_an_error() -> None:
+    with pytest.raises(ValueError, match="no section"):
+        build_queue([], _context()).section("gone")
+
+
+@pytest.mark.parametrize(
+    "spoil",
+    [
+        lambda d: d["probe"].update(collection=None),
+        lambda d: d["probe"].update(collection=[]),
+        lambda d: d["candidate"]["verify"].update(files=["x"]),
+        lambda d: d["candidate"].update(licence="x"),
+        lambda d: d["candidate"]["licence"].update(license="x"),
+        lambda d: d["candidate"]["harvested"].update(publisher=5),
+        lambda d: d["candidate"]["takeover"].update(key=["a"]),
+        lambda d: d["candidate"]["harvested"].update(licence_statements=[1]),
+        lambda d: d["probe"]["items"][0].update(assets={"data": "x"}),
+        lambda d: d["probe"].update(items=["x"]),
+        lambda d: d["candidate"].pop("verify"),
+    ],
+)
+def test_a_field_of_the_wrong_kind_makes_the_file_unreadable_not_the_queue(tmp_path: Path, spoil) -> None:
+    good, bad = _document("dem-1"), _document("dem-2")
+    spoil(bad)
+    _write(tmp_path, good)
+    _write(tmp_path, bad)
+    entries, unreadable = read_candidates(tmp_path)
+    assert [e.id for e in entries] == ["stac.dem-1"] and unreadable == ["stac/stac.dem-2.yaml"]
+    assert build_queue(entries, _context(steering=CHECKED), unreadable=unreadable).summary()["removed"] == 1
+
+
+@pytest.mark.parametrize("probe", [None, "{not json", "[]"])
+def test_a_missing_or_broken_probe_makes_the_file_unreadable(tmp_path: Path, probe: str | None) -> None:
+    path = _write(tmp_path, _document("dem-1"))
+    probe_path = path.with_name("stac.dem-1.probe.json")
+    if probe is None:
+        probe_path.unlink()
+    else:
+        probe_path.write_text(probe, encoding="utf-8")
+    assert read_candidates(tmp_path) == ([], ["stac/stac.dem-1.yaml"])
+
+
+def test_exclude_and_day_reach_the_queue_through_the_command(capsys: pytest.CaptureFixture[str]) -> None:
+    entries, _ = read_candidates(queue_module.CATALOG_DIR / "candidates")
+    if not entries:
+        pytest.skip("no candidates in the checkout")
+    first = entries[0].id
+    assert queue_module.main(["--json", "--exclude", first, "--day", "2030-01-01"]) == 0
+    removed = {d["id"]: d["removed"]["code"] for d in json.loads(capsys.readouterr().out)["removed"]}
+    assert removed[first] == "open_pr"

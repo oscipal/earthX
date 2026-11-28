@@ -101,3 +101,32 @@ def test_a_message_never_carries_the_value(tmp_path: Path) -> None:
 def test_a_missing_file_names_the_file(tmp_path: Path) -> None:
     with pytest.raises(EntryFileError, match="onboarding.yaml: file not found"):
         load_steering(tmp_path / "onboarding.yaml", today=TODAY)
+
+
+@pytest.mark.parametrize(
+    ("text", "message"),
+    [
+        (EMPTY.replace("hosts_confirmed: []", "hosts_confirmed: [{host: x.org, confirmed_on: 2026-12-01}]"),
+         "confirmed_on: is a day after today"),
+        (EMPTY.replace("licence_links_checked: []", "licence_links_checked: [{url: 'https://x.org/l', checked_on: 2026-12-01}]"),
+         "checked_on: is a day after today"),
+        (EMPTY.replace(
+            "licence_links_checked: []",
+            "licence_links_checked: [{url: 'https://x.org/l', checked_on: 2026-11-01}, {url: 'https://x.org/l', checked_on: 2026-11-02}]",
+        ), "licence_links_checked\\[1\\]: names the same line"),
+        (EMPTY.replace("licence_links_checked: []", "licence_links_checked: [{url: 'https://?', checked_on: 2026-11-01}]"),
+         "https address"),
+        (EMPTY.replace("hold: []", "hold: [{id: 'no id', reason: why, since: 2026-11-01}]"), "hold\\[0\\]: is no listed id"),
+        (EMPTY.replace("way: {}", "way: {'no id': listed}"), "way\\[0\\]: is no listed id"),
+    ],
+)
+def test_further_wrong_lines_are_refused(tmp_path: Path, text: str, message: str) -> None:
+    with pytest.raises(EntryFileError, match=message):
+        _load(tmp_path, text)
+
+
+def test_a_message_names_the_file_it_read(tmp_path: Path) -> None:
+    path = tmp_path / "other.yaml"
+    path.write_text(EMPTY.replace("way: {}", "way: {stac.a: anything}"), encoding="utf-8")
+    with pytest.raises(EntryFileError, match="^other.yaml: way.stac.a"):
+        load_steering(path, today=TODAY)
