@@ -1,0 +1,13 @@
+# Otto's steering of the onboarding queue (adr/0031 §4.2; docs/plans/m5/v6-warteschlange.md §3), read by
+# `python -m earthx.discovery.queue`. Every line names a candidate by its listed id: the file name under
+# candidates/<source>/ without `.yaml`. Never in an image; never a licence grade or the limits of a host here.
+#
+# pin:                    candidates before all others, in this order
+# hold:                   candidates that wait: {id, reason (one line), since (day)}
+# way:                    a way forced against the rule of adr/0031 §8: <id>: full | listed
+#                         (`full` overrides only "series" and "profile with one model"; `listed` always)
+# hosts_confirmed:        new hosts confirmed for the full way (adr/0031 §9 case 7, F11): {host, confirmed_on}
+pin: []
+hold: []
+way: {}
+hosts_confirmed: []
