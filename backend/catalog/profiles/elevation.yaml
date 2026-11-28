@@ -1,0 +1,94 @@
+# Profile `elevation` (adr/0031 §7.2, V2): a model of heights in metres, one static product in COG.
+#
+# The onboarding copies `fields` into a new entry and writes every field out (KLAERUNGEN B10); the entry names
+# `profile: elevation` and lists each field it changes under `deviations`, with its reason. `catalog.profiles` and
+# `tests/catalog/test_profiles.py` hold every entry to this file. Fields of the dataset (title, extents, licence,
+# source, bands …) never stand here (docs/plans/m5/v2-profile.md §3).
+profile: elevation
+way: full
+derived_from: [cop-dem-glo-30, swissalti3d, bev-als-dgm]
+fields:
+  category: elevation
+  # One model, not a stream of acquisitions: extent, not density (adr/0004 §5).
+  data_class: raster-static
+  format: cog
+  georeferencing: geotransform
+  line_times: null
+  # adr/0031 §7.2: terrain, band math, value masking, normalisation, reprojection, interpolation; no layer of classes,
+  # so no masking; no complex quad-pol data (ENTSCHEIDUNGEN §3); no time window to filter by.
+  capabilities:
+    roi: true
+    time_range: false
+    band_math: true
+    interpolation: true
+    reprojection: true
+    masking: false
+    value_masking: true
+    normalization: true
+    ml_processing: true
+    quad_pol: false
+    terrain: true
+    sar_backscatter: false
+    single_coverage_product: true
+  coverage:
+    provider: local-sql
+  # 0 to 5000 m with `terrain`, as two of the three models (bev-als-dgm narrows it to its country).
+  default_render:
+    title: Elevation
+    rescale:
+    - [0.0, 5000.0]
+    colormap_name: terrain
+    expression: null
+    resampling: nearest
+    asset_selection: all
+  # The regional model of 1 m (bev-als-dgm, plan §4.4, F2): the next candidates are models of a country or a state.
+  # Below `min_zoom` the picture of Copernicus DEM GLO-30 (adr/0032 §9); `min_zoom` follows the budget of a tile and
+  # `max_zoom` the resolution, so an entry with other tiles or another grid names both as deviations.
+  viewer:
+    min_zoom: 9
+    max_zoom: 19
+    browse: full_resolution
+    quicklook_nodata_max: null
+    overview: substitute
+    overview_resampling: null
+    overview_substitute: cop-dem-glo-30
+  health:
+    status: ok
+  updates:
+    cadence: none
+    states: [final]
+    detect: whole
+  maturity: stable
+  zarr: null
+  mask: null
+  search_filters: []
+  search_capabilities:
+    evaluate: false
+    aoi_coverage: true
+  index_presets: []
+  true_color: []
+  composite_presets: []
+  # M5-14: hillshade, slope and aspect with the defaults of `gdaldem`. The band each preset reads is the entry's
+  # (`params.bands`, a field of the dataset). No tooltip: the title and the band say what they are (DS-05a).
+  step_presets:
+  - name: hillshade
+    title: Hillshade
+    op: terrain
+    op_version: 1
+    params: {product: hillshade, method: horn, azimuth: 315.0, altitude: 45.0, z_factor: 1.0, multidirectional: false}
+    adjustable: [azimuth, altitude]
+    tooltip: null
+  - name: slope
+    title: Slope
+    op: terrain
+    op_version: 1
+    params: {product: slope, method: horn, slope_unit: degrees}
+    adjustable: [slope_unit]
+    tooltip: null
+  - name: aspect
+    title: Aspect
+    op: terrain
+    op_version: 1
+    params: {product: aspect, method: horn}
+    adjustable: []
+    tooltip: null
