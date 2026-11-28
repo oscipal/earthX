@@ -7,7 +7,10 @@ source's own endpoint and the path, never from an address in the answer. The API
 host keeps 16 s between requests (``hosts.yaml``); one find per page lets the run renew its hold on the source after
 every resource. A resource without metadata (404, 410) is a find without a title, not the end of the run.
 
-The field names are [S], from the documentation (``Geosphere-Austria/dataset-api-docs``), until Otto's capture (plan §8).
+The field names were checked at Otto's capture of 28.11.2026 (plan §8): 69 resources (grid 28, timeseries 28, station
+13); the metadata of a grid carry ``title``, ``frequency``, ``start_time``, ``end_time``, ``parameters`` (``name``,
+``long_name``, ``desc``, ``unit``), ``bbox`` with ``crs``, ``spatial_resolution_m``; those of a station type
+``stations`` with ``lat`` and ``lon`` and no ``bbox``. No resource names a licence.
 """
 
 from __future__ import annotations
@@ -19,7 +22,7 @@ from typing import Any
 from earthx.catalog.categories import Evidence, category_of
 from earthx.catalog.listed import listed_keywords
 from earthx.catalog.sources import GeosphereFilter, SourceConfig
-from earthx.discovery.extract import Extracted, Invalid, ShapeError, text_of
+from earthx.discovery.extract import Extracted, Invalid, ShapeError, bbox_of, text_of
 from earthx.discovery.links import LinkRank, choose_link
 from earthx.discovery.stac import Fetch, StacListing
 from earthx.gateway import UpstreamError
@@ -31,6 +34,11 @@ _PATH = re.compile(r"/(?P<type>[a-z]+)/(?P<mode>[a-z]+)/(?P<id>[a-z0-9][a-z0-9-]
 #: Types whose resources are grids; the others (``timeseries``, ``station``) are tables of values per place.
 _GRID_TYPES = frozenset({"grid"})
 MAX_PARAMETERS = 40
+MAX_STATIONS = 5000
+#: West, south, east, north of Austria with a margin. The capture shows the four numbers of ``bbox`` but not their order;
+#: the API asks a box as south, west, north, east [S]. Of the two orders only the one whose box meets Austria is taken
+#: (the two cannot both: latitudes of Austria are no longitudes of it), else none.
+_AUSTRIA = (8.0, 45.5, 18.5, 50.0)
 MAX_KEYWORDS = 20
 
 
@@ -92,6 +100,36 @@ def _parameters(metadata: Mapping[str, Any]) -> list[tuple[str, str | None]]:
     return found
 
 
+def _meets_austria(box: tuple[float, float, float, float]) -> bool:
+    west, south, east, north = box
+    return west <= _AUSTRIA[2] and east >= _AUSTRIA[0] and south <= _AUSTRIA[3] and north >= _AUSTRIA[1]
+
+
+def _grid_box(value: object) -> tuple[float, float, float, float] | None:
+    """The box of ``bbox`` in degrees, in the one order that meets Austria; ``None`` where neither or no box."""
+    if not isinstance(value, list) or len(value) != 4:
+        return None
+    a, b, c, d = value
+    found = {box for box in (bbox_of([b, a, d, c]), bbox_of([a, b, c, d])) if box is not None and _meets_austria(box)}
+    return found.pop() if len(found) == 1 else None
+
+
+def _station_box(stations: object) -> tuple[float, float, float, float] | None:
+    """The box around the stations; ``lat`` and ``lon`` are named, so no order is guessed."""
+    if not isinstance(stations, list):
+        return None
+    points = [
+        box
+        for station in stations[:MAX_STATIONS]
+        if isinstance(station, dict) and (box := bbox_of([station.get("lon"), station.get("lat")] * 2)) is not None
+    ]
+    if not points:
+        return None
+    return bbox_of(
+        [min(p[0] for p in points), min(p[1] for p in points), max(p[2] for p in points), max(p[3] for p in points)]
+    )
+
+
 def _time(value: object) -> str | None:
     text = text_of(value)
     return text if text is not None and len(text) <= 40 else None
@@ -116,7 +154,10 @@ def extract_resource(
         raise Invalid("no_link")
     parameters = _parameters(metadata)
     frequency = text_of(metadata.get("frequency"))
+    resolution = metadata.get("spatial_resolution_m")
     facts = [f"Type {kind}", f"mode {mode}"] + ([f"frequency {frequency[:20]}"] if frequency else [])
+    if isinstance(resolution, int) and not isinstance(resolution, bool) and 0 < resolution < 10**6:
+        facts.append(f"resolution {resolution} m")
     described = ", ".join(facts) + "."
     if parameters:
         described += " Parameters: " + "; ".join(f"{n} ({u})" if u else n for n, u in parameters) + "."
@@ -124,20 +165,19 @@ def extract_resource(
     category = category_of(Evidence(keywords=tuple(raw_keywords)))
     start, end = _time(metadata.get("start_time")), _time(metadata.get("end_time"))
     statement = source.filter.licence_statement
-    licence = text_of(metadata.get("license"))
+    bbox = _grid_box(metadata.get("bbox")) if "stations" not in metadata else _station_box(metadata["stations"])
     return Extracted(
         source_key=key,
         title=title,
         description=described,
         publisher=PUBLISHER,
         doi=None,
-        licence_statements=tuple(dict.fromkeys(s for s in (licence, statement) if s)),
-        # Where the box of a grid stands in the metadata, and in which order, is not settled yet (plan §4): the state
-        # of the source is the extent until Otto's capture shows it.
-        bbox=None,
+        # The API names no licence per resource (capture): the statement of the source file, graded by Otto (F11).
+        licence_statements=(statement,) if statement else (),
+        bbox=bbox,
         geometry=None,
         spatial_text=None,
-        extent_known=False,
+        extent_known=bbox is not None,
         temporal=None if start is None and end is None else (start, end),
         data_kind="raster" if kind in _GRID_TYPES else "table",
         # A query API, no file: the data come by a request with an area and a time (adr/0023 §4.1).
