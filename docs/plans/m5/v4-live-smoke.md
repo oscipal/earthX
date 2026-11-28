@@ -1,6 +1,6 @@
 # V4 — Allgemeiner Live-Smoke: Plan-Schritt
 
-**Status (28.11.2026):** Plan mit Fragen an Otto (§8); umgesetzt nach den Empfehlungen (§9).
+**Status (28.11.2026):** Plan mit Fragen an Otto (§8); umgesetzt nach den Empfehlungen F1–F4 (§9) im selben Draft-PR.
 **Aufgabe:** Vorarbeit V4 aus `adr/0031` §12, Auftrag von Otto vom 28.11.2026. **Stufe B.** Rahmen `docs/plans/m5/m5-discovery-und-suche.md` §6.2 (Zeile „V1–V9“). Voraussetzung V3 ist gemergt ([#444](https://github.com/oscipal/earthX/pull/444), [#447](https://github.com/oscipal/earthX/pull/447)).
 **Erlaubnis (Otto, 28.11.2026):** `.github/workflows/` darf geändert werden; `CLAUDE.md`, `.claude/` und `CODEOWNERS` bleiben unberührt.
 **Grundlagen:** `adr/0031` §6.4 (Rücksicht), §6.6 (allgemeiner Live-Smoke), §9 Fall 11, §10.1, §10.2 Punkt 10, F15 = 1; `adr/0002` §2 (T-D: echte Quellen nur aus GitHub Actions, nie aus der Session, nie im PR); `adr/0005` §3.6 (klein); `adr/0025` §6.2 (Abstand je Host, `Retry-After`); M5-36 (`hosts.yaml`); `docs/plans/m5/v3-allgemeine-pruefungen.md`.
@@ -55,7 +55,7 @@ Belegstufen wie in `adr/0031`: **P** am Quelltext gelesen (Stand `main` 0bbc104)
 
 ### 3.1 Drei Anfragen je Eintrag
 
-Je Adapter eine kleine Funktion, die über dessen eigenen Lese-Code geht (wie die Plattform, nicht daran vorbei). Ein neuer Eintrag mit vorhandenem Adapter braucht nichts; ein neuer Adapter ist ohnehin Vorarbeit (`adr/0031` §9 Fall 2) und bekommt dort seine Zeile.
+Je Adapter eine kleine Funktion; wo der Adapter Lese-Code hat (STAC-Suche, ATOM-Feeds, Item-Liste von MeteoSchweiz), geht sie darüber, wie die Plattform. Die Bucket-Liste liest der Smoke selbst (wenige Zeilen XML). Ein neuer Eintrag mit vorhandenem Adapter braucht nichts; ein neuer Adapter ist ohnehin Vorarbeit (`adr/0031` §9 Fall 2) und bekommt dort seine Zeile.
 
 | Adapter | 1. Katalog | 2. Item | 3. `Range` |
 |---|---|---|---|
@@ -72,7 +72,7 @@ Nicht mehr geprüft werden die Annahmen der Materialisierung aus §2.2 (bekannte
 
 - Unter 100 vollen Einträgen: alle, jeden Lauf. Heute 9.
 - Ab 100: Ein Eintrag ist dran, wenn `sha256(id) mod 7` gleich `Tagesnummer (UTC) mod 7` ist. Die Gruppe hängt nur an der ID; ein neuer Eintrag verschiebt keine andere, jeder ist **einmal je Woche** dran [A]. Die Gruppen sind ungefähr gleich groß (bei 100 rund 14 ± 4).
-- Die übrigen Einträge erscheinen als `skipped` mit Grund („nicht heute“), so dass der Lauf zeigt, was er ausließ.
+- Die übrigen Einträge erscheinen in der Tabelle als `skipped` mit Grund („not today's share“), so dass der Lauf zeigt, was er ausließ.
 - Von Hand (`workflow_dispatch`) wählt eine Eingabe `share`: `rotation` (Standard) oder `all`.
 
 ### 3.3 Rücksicht auf die Quellen
@@ -80,7 +80,7 @@ Nicht mehr geprüft werden die Annahmen der Materialisierung aus §2.2 (bekannte
 - **Ein `gateway` für den ganzen Lauf**, Einträge nacheinander (ein Prozess, wie heute, `tests_live/conftest.py`). So gilt der Abstand je Host auch zwischen Einträgen derselben Quelle (swissALTI3D und beide MeteoSchweiz-Einträge liegen auf `data.geo.admin.ch`).
 - **Grenzen aus `hosts.yaml`** (M5-36): Verbindungen, `interval_s`, `timeout_s` je Host, wie `materialize` sie setzt. Allowlist genau die Hosts der vollen Einträge.
 - **`Retry-After` und Wiederholung** macht das `gateway` selbst (höchstens wenige Versuche, `Retry-After` bis zur Obergrenze des `gateway`); der Smoke wiederholt nichts darüber hinaus.
-- **Unterbrecher je Host:** Scheitert ein Host mit `429`, `5xx`, Zeitüberschreitung oder „Host ruht“, werden die übrigen Einträge mit diesem Host in diesem Lauf übersprungen (`skipped`, Grund nennt den Host). Der Lauf ist durch den ersten Fehler schon rot; weitere Anfragen helfen niemandem.
+- **Unterbrecher je Host:** Scheitert ein Host mit `429`, `5xx`, Zeitüberschreitung oder „Host ruht“, werden die übrigen Einträge mit diesem Host in diesem Lauf übersprungen (Zeile `skipped`, Grund nennt den Host). Ein `404` o. Ä. ist ein Fehler des Eintrags, nicht des Hosts; er sperrt nichts. Der Lauf ist durch den ersten Fehler schon rot; weitere Anfragen helfen niemandem.
 - **`User-Agent`** wie überall aus `EARTHX_USER_AGENT` bzw. dem Standard des `gateway` (Projekt und Repo, keine Person).
 - Je Eintrag 3 Anfragen (MeteoSchweiz: Item-Liste mit wenigen Seiten), 16 Bytes Nutzlast im `Range`. Bei 9 Einträgen rund 30 Anfragen je Lauf.
 
@@ -93,7 +93,8 @@ Nicht mehr geprüft werden die Annahmen der Materialisierung aus §2.2 (bekannte
 
 ### 3.5 Ergebnis
 
-- **Zusammenfassung des Jobs** (`$GITHUB_STEP_SUMMARY`): eine Tabelle, eine Zeile je Eintrag: ID · Katalog (Status, ms) · Item (Status, ms) · `Range` (Status, ms) · Ergebnis bzw. Grund. Geschrieben vom Smoke am Ende der Sitzung, nur wenn die Variable gesetzt ist.
+- **Ein Test, eine Zeile je Eintrag:** `test_every_full_entry_answers_three_requests` prüft alle fälligen Einträge nacheinander mit einem `gateway`; ein roter Eintrag beendet nur seine Zeile, am Ende schlägt der Test mit der Liste der roten Einträge fehl. (Ein Test je Eintrag bräuchte ein `gateway` über mehrere Tests und damit eine Fixture über das Modul hinweg; der Abstand je Host hinge dann an der Event-Schleife von anyio.)
+- **Zusammenfassung des Jobs** (`$GITHUB_STEP_SUMMARY`): eine Tabelle, eine Zeile je Eintrag: ID · Katalog (Status, ms) · Item (Status, ms) · `Range` (Status, ms) · Ergebnis bzw. Grund. Geschrieben vom Smoke am Ende, nur wenn die Variable gesetzt ist.
 - **Artefakt** `live-smoke-report` (JSON mit denselben Feldern und dem Zeitpunkt des Laufs), 30 Tage. Für F2, Option 2 vorbereitet; wird bis dahin von nichts gelesen.
 - Rot heißt Diagnose, nicht Löschen: Ein roter Smoke ändert nie die Registry (`adr/0031` §10.3).
 
@@ -161,7 +162,7 @@ Der Marker `live_dataset` entfällt (in `pyproject.toml` und den drei Funktions-
 |---|---|---|
 | **1** | Plan, Logzeile, `test_registry_smoke.py`, Offline-Tests, Workflow, Punkt 10 neu, Smokes je Datensatz und ihre Doubles gelöscht, Nachträge | +650 / −1 000 (davon ~200 Plan) |
 
-Ohne Löschungen und Plan rund 450 Zeilen, knapp über dem Richtwert. Ein zweiter PR nur, wenn der erste deutlich größer wird.
+Ohne Löschungen und Plan rund 450 Zeilen, knapp über dem Richtwert. Ein zweiter PR nur, wenn der erste deutlich größer wird. Gemessen: §9.
 
 ---
 
@@ -191,6 +192,15 @@ Wie oft der Smoke läuft und wie er mit „Last checked“ zusammenhängt, steht
 
 ---
 
-## 9. Umsetzung
+## 9. Umsetzung (28.11.2026)
 
-(folgt)
+Gebaut nach den Empfehlungen F1–F4 in einem Draft-PR (Branch `claude/great-keller-cb6mv8`).
+
+- **`backend/tests_live/test_registry_smoke.py`:** `ENTRY_CHECKS` je Adapter (§3.1), `SIGNATURES` je Format, `todays_share` (§3.2), `check_entries` mit Unterbrecher je Host (§3.3), `summary` und `write_report` (§3.5), `policy_for` mit den Grenzen aus `hosts.yaml`. Ein Test über alle fälligen Einträge (§3.5); das Log von `earthx.gateway` steht für ihn auf `WARNING` (§3.4).
+- **Workflow:** ein Job `live-smoke`, `pytest backend/tests_live`, Zeitplan 05:17 UTC wie bisher, `workflow_dispatch` mit `share` (`rotation`, `all`), Artefakt `live-smoke-report` (30 Tage), `timeout-minutes: 30`.
+- **Gelöscht:** die sieben Smokes je Datensatz (§2.2) und in `tests/test_live_smoke_dry_run.py` ihre Doubles und Gegenfälle. Die Wiederholung dort spielt jetzt auch den Registry-Smoke ab und leert vorher `GITHUB_STEP_SUMMARY`, damit die CI keine synthetische Tabelle in ihre eigene Zusammenfassung schreibt.
+- **Punkt 10:** `test_every_registry_entry_is_covered_by_the_live_smoke` fragt den Smoke (Prüfung für den Adapter, Signatur für das Format); Gegenfall ein Eintrag mit `zarr`. Marker `live_dataset` aus `pyproject.toml` und den drei Funktions-Smokes entfernt.
+- **Offline (`tests/test_registry_smoke_offline.py`, 26 Tests):** alle neun Einträge grün mit genau drei Anfragen je Eintrag; Fehler je Schritt (Katalog `404`, `HEAD` `403`, Dataset-Feed `410`, `Range` mit `200`, fremde ID der Collection, kein Asset der Standard-Visualisierung, Asset auf fremdem Host ohne Abruf, Adresse, die das `gateway` ablehnt (nur die Zeile rot), falsche Signatur, leerer Service-Feed, Item-Liste ohne Größe, unbekannter Adapter, Format ohne Signatur); keine Ausgabe nennt Kachel, Szene, Pfad oder `https://`; Unterbrecher (`503` sperrt den Host, `404` nicht); Auswahl (unter 100 alle, ab 100 jeder genau einmal in sieben Tagen, ein neuer Eintrag verschiebt keinen anderen, `all`, falscher Wert); der Test selbst schreibt Tabelle und Bericht; Workflow (ein Job über das Verzeichnis, nur `schedule` und `workflow_dispatch`, `contents: read`, kein `secrets.`).
+- **Gegenprobe [M]:** Mit `206`-Prüfung und Unterbrecher abgeschaltet werden genau die zugehörigen Tests rot.
+- **Umfang [M]:** +900 / −1 100 Zeilen ohne Doku (Offline-Tests rund 450, Smoke rund 370 nach `ruff format`), netto weniger Code als vorher. Mit Löschungen und ohne sie über dem Richtwert; ein Schnitt in zwei PRs hätte einen Zwischenstand mit doppelten Smokes ergeben, daher ein PR.
+- **Nicht gelaufen:** der Smoke gegen die echten Quellen (`adr/0002`: nie aus der Session). **Nach dem Merge einmal von Hand mit `share: all` starten** (§5).
