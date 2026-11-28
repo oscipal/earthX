@@ -1,6 +1,6 @@
 # V6 — Warteschlange des Onboardings: Plan-Schritt
 
-**Status (28.11.2026):** Plan mit Fragen F1–F6 an Otto (§13), umgesetzt im selben Draft-PR [#446](https://github.com/oscipal/earthX/pull/446) nach den Empfehlungen (§14). Ausnahme ist F1: Dort ist Ottos Vorgabe gebaut, empfohlen ist Option 2.
+**Status (28.11.2026):** Plan mit Fragen F1–F7 an Otto (§13), umgesetzt im selben Draft-PR [#446](https://github.com/oscipal/earthX/pull/446) nach den Empfehlungen (§14). Ausnahme ist F1: Dort ist Ottos Vorgabe gebaut, empfohlen ist Option 2.
 **Aufgabe:** Vorarbeit V6 aus `adr/0031` §12, Auftrag von Otto vom 28.11.2026. **Stufe B.** Rahmen ist `docs/plans/m5/m5-discovery-und-suche.md` §6.2 (Zeile „V1–V9“ mit der Vorgabe für V6 zu abweichenden Lizenzangaben), Grundlage `docs/plans/m5/v2-profile.md`.
 **Grundlagen:**
 - `adr/0031` §4 (Warteschlange), §8 (zwei Wege), §9 (Abbruchregeln), §12 (V6), mit den Nachträgen aus `adr/0033`;
@@ -139,7 +139,7 @@ flowchart TD
 | Lizenzstufe `catalog` | `licence.license.tier` unter `processing` | `tier` |
 | Format nicht gelesen | jede Datei aus Verify mit Format `cog` oder `zarr`. `netcdf`/`hdf5` liest ein voller Eintrag nur über Chunk-Referenzen eines eigenen Adapters (`adr/0029`, M5-11), `geotiff` ohne COG-Aufbau gar nicht | `format` |
 | Quelle ohne Adapter | die Quelle ist `stac-api`, und ihr Endpunkt ist der `source.endpoint` eines vollen Eintrags mit einem Dialekt aus `stac_api.DIALECTS`. So gibt es keine zweite Liste von Quelle zu Adapter | `adapter` |
-| kein Profil mit zwei Vorbildern | Profil = `onboarding.profile` des Kandidaten, sonst das Profil mit `fields.category` gleich der Kategorie aus der Probe; zwei Profile für eine Kategorie sind eine Notiz. Ohne Profil: `profile`; mit weniger als zwei Vorbildern (`derived_from`): `profile_models` | `profile`, `profile_models` |
+| kein Profil mit zwei Vorbildern | Profil = `onboarding.profile` des Kandidaten, sonst das Profil mit `fields.category` gleich der Kategorie aus der Probe; zwei Profile für eine Kategorie halten den Weg wie ein fehlendes Profil an (Grund `profile` mit beiden Namen); ein in `onboarding.profile` genanntes Profil muss ein Profil des vollen Wegs sein. Ohne Profil: `profile`; mit weniger als zwei Vorbildern (`derived_from`): `profile_models` | `profile`, `profile_models` |
 | Teil einer Reihe | gleiche Quelle, gleicher Herausgeber, gleiche ersten zwei Wörter des Titels ohne Ziffern und Satzzeichen, mindestens zwei Kandidaten (F4) | `series` |
 | `way: listed` von Otto | — | `way_listed` |
 
@@ -192,7 +192,7 @@ Nur Kandidaten mit Weg `full` ohne Stopp bekommen einen Platz:
 4. Kategorien im Wechsel: reihum, die Kategorie mit dem ältesten Kandidaten zuerst.
 5. Innerhalb einer Kategorie die älteste Freigabe (`licence.decided_on`) zuerst, dann `first_proposed`, dann die ID.
 
-DACH-Behörde und Satellit sind gleichrangig (Punkt 5 in `adr/0031` §4.3); dafür gibt es keinen eigenen Schlüssel. Gehaltene und gelistete Kandidaten folgen nach Grund gruppiert.
+DACH-Behörde und Satellit sind gleichrangig (Punkt 5 in `adr/0031` §4.3); dafür gibt es keinen eigenen Schlüssel. Gehaltene und gelistete Kandidaten folgen nach ID; die Zusammenfassung zählt sie je Grund.
 
 ---
 
@@ -275,7 +275,7 @@ Folgen:
 
 ## 11. Tests
 
-Neu sind `backend/tests/discovery/test_queue.py` und `test_onboarding_steering.py`. Kandidaten entstehen synthetisch in `tmp_path` aus einer Vorlage; es gibt keine Netz- und keine Datenbankzugriffe.
+Neu sind `backend/tests/earthx/discovery/test_queue.py` und `test_steering.py`. Kandidaten entstehen synthetisch in `tmp_path` aus einer Vorlage; es gibt keine Netz- und keine Datenbankzugriffe.
 
 | Test | prüft |
 |---|---|
@@ -340,6 +340,10 @@ Schätzung [A]: etwa 450 Zeilen Code, 450 Zeilen Tests, 30 Zeilen Daten und Comp
 1. entfällt: Seit M5-67 merged `harvest-cycle.ps1` die Lauf-PRs selbst; Vermerk in `adr/0031` §12 durch die nächste Doku-Runde **(Empfehlung)**
 2. `queue` liest die lokalen Refs `origin/harvest/*` mit `git` und gibt sie zuerst aus
 
+**F7 — Sperre nach Host in `blocked.yaml` (§4.1)?**
+1. wie bei gelisteten Einträgen (`adr/0033` §9): Sie trifft den Host des Links zur Quelle; ein Host der Dateien hält über §9 Fall 7 an **(Empfehlung, gebaut)**
+2. Sie trifft zusätzlich jeden Host der Dateien eines Kandidaten
+
 **F6 — Aufruf für dich (§7.3)?**
 1. eigener Compose-Dienst `onboarding-queue` (Profil `harvest`, Katalog nur lesend, kein Netz) **(Empfehlung)**
 2. kein neuer Dienst; ein längerer `docker compose run` mit `--entrypoint` und `-v`
@@ -367,3 +371,23 @@ Gebaut nach den Empfehlungen F2–F6; bei F1 Option 1, also Ottos Vorgabe. Eine 
   - Gründe über alle 45: `profile` 45, `adapter` 39 (19 `govdata`, 20 `opendata-swiss`), `series` 33, `format` 21 (je Datei: 20 HDF5, 1 GeoTIFF, 1 unbekannt).
   - Hinweise („also pending“): neuer Host `ge.ch` bzw. `gdi.bsh.de` bei allen 39 CKAN-Kandidaten; fehlendes CRS bei den HDF5-Dateien und bei einer COG-Datei aus Genf.
 - **Umfang:** rund 730 Zeilen Code (davon etwa ein Drittel Docstrings und Kommentare), 690 Zeilen Tests, 30 Zeilen Daten und Compose. Das liegt deutlich über der Schätzung aus §12 und über dem Richtwert; begründet in §12.
+
+### 14.1 Nach dem Review (`reviewer`, 28.11.2026)
+
+Behoben:
+- Eine Kandidaten-Datei mit falschem Feldtyp (etwa `probe.collection: null`, `verify.files: ["x"]`) brach die ganze Warteschlange ab. Jetzt prüft `read_candidate` jeden gelesenen Pfad auf seine Art, und die Datei zählt als `unreadable` (§7.1). Eine fehlende Probe zählt ebenso, statt still als leer zu gelten.
+- `way: full` steht jetzt in den Gründen, mit dem, was es übersteuert.
+- Eine Reihe zählt nur Kandidaten, die in der Warteschlange bleiben.
+- SPDX-IDs werden ohne Rücksicht auf Groß- und Kleinschreibung verglichen; `terms_url` gehört zum Vergleich der Flags.
+- Das CRS gilt je Datei: TIFF-Kopf oder das Asset mit derselben Adresse, nicht irgendein Asset.
+- Eine unbekannte Quelle ergibt nur den Grund `source`, nicht zusätzlich `licence_rule`.
+- Ein Kandidat ohne Datum steht zuletzt.
+- Eine Zeile der Steuerung, deren Kandidat abgezogen ist, steht als Hinweis da.
+- Ohne Lizenz-URL nennt die Notiz das, statt „check None“.
+- Die Notiz zur Lizenz über den Link nennt den Wortlaut der Quelle (§5.2).
+- Muster für Host und URL kommen aus `catalog.listed`.
+
+Bewusst so gelassen:
+- `queue` importiert `licence_document` aus `propose` und damit `psycopg`, ohne es zu benutzen. Eine Verlegung nach `catalog` wäre ein Umbau von `propose` und `report` außerhalb von V6.
+- `_full_keys` und die Prüfung der Sperrliste wiederholen je wenige Zeilen aus `report` bzw. `listed_store`. Deren Fassungen lesen die Registry des Prozesses bzw. Postgres, `queue` braucht sie für einen beliebigen `catalog/`-Ordner.
+- Die Sperre nach Host trifft wie bei gelisteten Einträgen den Host des Links zur Quelle (F7).
