@@ -1,5 +1,5 @@
 // The processing manager docked at the left (UI-03c, docked again on 3.11.2026 in #283), in a real browser:
-//   1. Width: the panel is 340 px wide from 900 px (`--dock-width`, as wide as the other panels), flush from the top to the foot beside the
+//   1. Width: the panel is 340 px wide from 900 px (`--dock-width`, as wide as the other panels), flush from the top to the status line beside the
 //      rail; under 900 px it covers the map from the rail to the right edge.
 //   2. From 900 px every row of a job is one line: title, date, then add (finished jobs), download (retry in its place for a job that failed) and
 //      more; the pencil (as in the layer manager) stands beside the title, in a place of its own; the date and its title "Expires" are
@@ -96,7 +96,7 @@ async function check(browser, theme, viewport) {
       };
     });
     return {
-      view: { width: window.innerWidth, height: window.innerHeight }, panel: box(panel), dock: box(document.querySelector('.dock')),
+      view: { width: window.innerWidth, height: window.innerHeight }, statusTop: document.querySelector('.overlay.status')?.getBoundingClientRect().top ?? null, panel: box(panel), dock: box(document.querySelector('.dock')),
       scrolls: document.documentElement.scrollWidth > window.innerWidth || panel.querySelector('.pm-list').scrollWidth > panel.querySelector('.pm-list').clientWidth + 1,
       rows,
       columns: [...panel.querySelectorAll('.pm-group')].map((g) => g.querySelector('.pm-columns')).map((c) => c ? { shown: getComputedStyle(c).display !== 'none', texts: [...c.children].map((x) => x.textContent), title: box(c.querySelector('.pm-col-title')), until: box(c.querySelector('.pm-col-until')), align: getComputedStyle(c.querySelector('.pm-col-until')).textAlign, size: getComputedStyle(c.querySelector('.pm-col-title')).fontSize, bg: getComputedStyle(c).backgroundColor, inGroup: c.previousElementSibling.className } : null),
@@ -108,8 +108,9 @@ async function check(browser, theme, viewport) {
   const narrow = size.width < 900;
   if (narrow) {
     if (Math.abs(report.dock.x - RAIL) > 1 || Math.abs(report.dock.right - report.view.width) > 1) problems.push(`the panel does not cover the map from the rail: ${JSON.stringify(report.dock)}`);
-  } else if (Math.abs(report.dock.width - 340) > 1 || Math.abs(report.dock.x - RAIL) > 1 || report.dock.y > 1 || Math.abs(report.dock.bottom - report.view.height) > 1) {
-    problems.push(`the panel is not 340 px wide and flush beside the rail: ${JSON.stringify(report.dock)}`);
+  } else if (Math.abs(report.dock.width - 340) > 1 || Math.abs(report.dock.x - RAIL) > 1 || report.dock.y > 1 || Math.abs(report.dock.bottom - report.statusTop) > 1) {
+    // The panels end above the status line, which no panel covers (UI-12, Otto 17.11.2026).
+    problems.push(`the panel is not 340 px wide and flush beside the rail, above the status line: ${JSON.stringify(report.dock)}`);
   }
   if (report.scrolls) problems.push('the panel or the page scrolls sideways');
   if (report.rows.length !== 7) problems.push(`${report.rows.length} rows, not 7`);
