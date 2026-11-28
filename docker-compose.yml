@@ -315,6 +315,23 @@ services:
       PYTHONPATH: /app
       EARTHX_USER_AGENT: ${EARTHX_USER_AGENT:-}
 
+  # One-off, run by hand (M5-21 plan §8): raw answers of the STAC Index, the GeoSphere Dataset API and the ATOM feed of
+  # the BEV through the gateway, written unchanged to ../earthx-ausgaben/m5-21/ next to the checkout; the console shows
+  # only the shape (field names, types, counts), never an address or an identifier. No database. Run it with:
+  #   docker compose run --build --rm m5-21-capture stac-index|geosphere|bev-atom [--roots N] [--resources N]
+  m5-21-capture:
+    profiles: ["measure"]
+    build:
+      context: ./backend
+      target: app
+    entrypoint: ["python", "/probe/capture.py"]
+    volumes:
+      - ./scripts/m5-21-capture:/probe:ro
+      - ../earthx-ausgaben/m5-21:/out
+    environment:
+      PYTHONPATH: /app
+      EARTHX_USER_AGENT: ${EARTHX_USER_AGENT:-}
+
   # One-off, run by hand (M5-11 plan §2.2, §7): the archive of the MeteoSwiss climate grids and the layout of its
   # files. The script stays out of the image and is mounted read-only; it needs only `earthx.gateway` and
   # `earthx.discovery`, no database. Run it with:
