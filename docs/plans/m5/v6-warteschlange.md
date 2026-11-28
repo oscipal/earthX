@@ -1,0 +1,345 @@
+# V6 — Warteschlange des Onboardings: Plan-Schritt
+
+**Status (28.11.2026):** Plan mit Fragen F1–F6 an Otto (§13). Gebaut wird im selben Draft-PR nach den Empfehlungen; bei F1 nach Ottos Vorgabe (§13, F1).
+**Aufgabe:** Vorarbeit V6 aus `adr/0031` §12, Auftrag von Otto vom 28.11.2026. **Stufe B.** Rahmen ist `docs/plans/m5/m5-discovery-und-suche.md` §6.2 (Zeile „V1–V9“ mit der Vorgabe für V6 zu abweichenden Lizenzangaben), Grundlage `docs/plans/m5/v2-profile.md`.
+**Grundlagen:**
+- `adr/0031` §4 (Warteschlange), §8 (zwei Wege), §9 (Abbruchregeln), §12 (V6), mit den Nachträgen aus `adr/0033`;
+- `adr/0039` §3, §8.2, §8.3, §8.6 (dritter Weg „Anzeige“, F10), angenommen am 28.11.2026;
+- `adr/0033` §8.4, §9; M5-20 F15 = 1 (Freigabe des vollen Wegs nach Regeln); M5-36 (`hosts.yaml`);
+- `KLAERUNGEN.md` B8, B10, B11 (Nachtrag 27.11.), B13.
+
+Belegstufen wie in `adr/0031`:
+- **P:** am Quelltext gelesen (Stand `main` 229f9e7);
+- **M:** in dieser Sitzung gemessen (lokal, ohne Netz, an den 45 Kandidaten unter `backend/catalog/candidates/`);
+- **A:** eigene Ableitung.
+
+---
+
+## 1. Ziel
+
+1. **`backend/catalog/onboarding.yaml`:** Ottos Steuerung mit `pin`, `hold`, `way` und `hosts_confirmed` (`adr/0031` §4.2). Dazu kommt `licence_links_checked` für die Vorgabe zu Lizenzangaben (F1). Die Datei liegt nie im Image und wird streng gelesen.
+2. **`python -m earthx.discovery.queue`:** liest nur Dateien und braucht kein Netz und keine Datenbank. Je Kandidat rechnet das Skript:
+   - den Weg nach §8 (`full` oder `listed`) mit Grund;
+   - die Abbruchregeln nach §9, soweit sie aus Dateien folgen, dazu die Vorgabe zu Lizenzangaben;
+   - die Reihenfolge nach §4.3.
+
+   Es gibt die Warteschlange als Text (für Otto) oder als JSON (für den Lauf) aus.
+3. **Erweiterbar für `adr/0039`:** Der Weg „Anzeige“ kommt als weitere Weg-Regel dazu, ohne Umbau von Steuerung, Reihenfolge und Ausgabe (§8).
+4. **Ein Befehl für Otto** (PowerShell 5.1, `docker compose`), der die Warteschlange auf seinem Checkout ausgibt (§7.3).
+
+**Nicht in V6:**
+- das Anbinden selbst (Lauf, V7);
+- die Probe (V1, erledigt mit M5-20);
+- allgemeine Prüfungen je Eintrag (V3);
+- der Prüfschritt `harvest-display` (`adr/0039` A2);
+- `withdraw` (`adr/0031` §10.3, gehört zum Lauf-Dokument V7).
+
+---
+
+## 2. Ausgangslage [P, M]
+
+- **Kandidaten:** 45 unter `backend/catalog/candidates/`, je `<gelistete ID>.yaml` und `.probe.json`: 6 aus `fsdi-stac`, 19 aus `govdata`, 20 aus `opendata-swiss`.
+  - Alle haben `legal_status: cleared`, `decided_by: rules`, Stufe `processing`, `account: none` und `listed_state: published`.
+  - Der Block `onboarding` (`way`, `profile`, `notes`) ist überall leer.
+- **Formate laut Verify:** 26 COG, 1 GeoTIFF ohne COG-Aufbau (`ch.are.siedlung`), 17 HDF5, 1 unbekannt.
+- **Hosts der Dateien:** `data.geo.admin.ch` (FSDI, steht schon in `swissalti3d`), `ge.ch` (20), `gdi.bsh.de` (19). Die beiden letzten stehen in keinem Eintrag.
+- **Adapter:** Voll angebunden über einen STAC-Dialekt sind die Endpunkte von Earth Search und FSDI (`adapters/stac_api.py`, `DIALECTS`). Für CKAN-Quellen (`opendata-swiss`, `govdata`, `data-gv-at`) gibt es keinen Adapter.
+- **Profile:** `elevation` (3 Vorbilder) und `land-cover` (2), seit V2 (#443) auf `main`. Die Kategorien der Kandidaten sind `infrastructure` 19, `boundaries` 16, `other` 6, `nature` 3, `population` 1. Keine trifft ein Profil.
+- **`onboarding.yaml`** gibt es noch nicht. Das `Dockerfile` kopiert aus `catalog/` nur einzelne Dateien und Ordner; eine neue Datei kommt also nicht ins Image.
+
+### 2.1 Befund zur Lizenzangabe der Probe (Anlass der Vorgabe) [P, M]
+
+- **Wer schreibt `proprietary`:** Bei genau den 28 Kandidaten, deren Lizenz keine SPDX-ID hat, steht in der Probe `collection.license: proprietary`. Bei den 17 mit `DL-DE-BY-2.0` steht in beiden dasselbe.
+  - Die Collection der Probe ist der **gelistete Eintrag aus Postgres** (`probe_document` nimmt `row.content`). Sie ist keine Antwort der Quelle.
+  - `proprietary` schreibt `discovery/report.py`, wenn die Lizenz keine SPDX-ID hat. Das ist das Wort von STAC 1.0 für „siehe Link `rel=license`“; STAC 1.1 sagt `other`. Der Link daneben ist die URL derselben Lizenz aus `terms.yaml`.
+  - Probe und Kandidaten-Datei kommen also aus demselben Eintrag in `terms.yaml`. Beim Vergleich von `proprietary` mit `cleared` steht unsere eigene Schreibweise gegen unsere eigene Entscheidung.
+- **Was die Quelle sagt:** Die Lizenzangaben der Quelle stehen wörtlich in der Kandidaten-Datei unter `harvested.licence_statements`, z. B. die URL der Nutzungsbedingungen von opendata.swiss. Genau diese Angabe hat Otto in `terms.yaml` eingestuft, und die Regel hat sie getroffen.
+  - Bei STAC-Quellen behandelt `discovery/stac.py` das Wort `proprietary` der Quelle schon heute als „siehe Link“ (Otto, 20.11.2026).
+- **Eigene Angaben der Quelle in der Probe:** Nur die Items einer STAC-Quelle. Keines der 9 Items der 6 FSDI-Kandidaten trägt eine Lizenz.
+- **Abweichung in der Stufe:** Auch `earthx:license_flags.tier` weicht bei allen 45 ab: in der Probe `catalog`, in der Kandidaten-Datei `processing`. Das ist gewollt, denn gelistete Einträge sind immer `catalog` (B11, Nachtrag 27.11.). Der Vergleich lässt die Stufe deshalb aus (§5.2).
+- **Korrektur zu `v2-profile.md` §7:** Die dortige Vermutung („vermutlich das Feld `license` der Quelle“) trifft nicht zu.
+
+### 2.2 `harvest/`-Branches (Nachtrag `adr/0033` in V6) [P]
+
+Laut `adr/0031` §12 soll `queue` offene `harvest/`-Branches mit Lauf-Freigaben vor den Kandidaten ausgeben. Seit M5-67 und M5-20 F15 öffnet `scripts/harvest-cycle.ps1` den Lauf-PR jedoch selbst und merged ihn nach grünen Pflicht-Checks. Auf `origin` liegt heute kein `harvest/`-Branch. Zudem kennt ein Skript, das nur Dateien liest, keine entfernten Branches. Siehe F5.
+
+---
+
+## 3. `onboarding.yaml`
+
+```yaml
+# Ottos Steuerung der Warteschlange (adr/0031 §4.2). Jede Zeile nennt die gelistete ID eines Kandidaten
+# (= Dateiname unter candidates/<quelle>/ ohne .yaml).
+pin:                              # vor allen anderen, in dieser Reihenfolge
+- fsdi-stac.ch.agroscope.fokuskarte-voegel
+hold:                             # wartet, mit Grund
+- id: opendata-swiss.<...>
+  reason: unit and sign of the heights unclear
+  since: 2026-11-28
+way:                              # Weg erzwingen (§4.3)
+  govdata.<...>: listed
+hosts_confirmed:                  # neue Hosts, von Otto bestätigt (adr/0031 §9 Fall 7, F11)
+- host: ge.ch
+  confirmed_on: 2026-11-28
+licence_links_checked:            # Lizenz über den Link geklärt (Vorgabe Otto, F1)
+- url: https://opendata.swiss/en/terms-of-use#terms_open
+  checked_on: 2026-11-28
+```
+
+- **Lesen:**
+  - mit dem strengen YAML-Leser der Einträge (`entry_files.read_yaml`, ohne Anker und doppelte Schlüssel) und pydantic mit `extra="forbid"` (`ENTRY_FILE_CONFIG`);
+  - ein fehlender oder unbekannter Schlüssel ist ein Fehler, ebenso eine leere Datei; wer nichts steuert, schreibt `pin: []` usw.
+- **Prüfungen:**
+  - eine ID nur einmal je Liste;
+  - eine ID nicht zugleich in `pin` und `hold`;
+  - `reason` als ein Satz in einer Zeile, nicht leer;
+  - Datumsangaben nicht in der Zukunft;
+  - Host klein geschrieben, ohne Schema und Port (`listed._HOST`);
+  - URL nur `https`;
+  - `way` nur `full` oder `listed`; `display` lehnt der Leser bis `adr/0039` A2 mit Verweis ab.
+- **Nie hier:** Lizenzstufe, `legal_status`, Werte für `hosts.yaml`. Das bleibt bei `terms.yaml` und `hosts.yaml`.
+- **ID unbekannt** (kein Kandidat mehr, etwa nach der Ablösung): kein Fehler, aber ein Hinweis „stale steering“ in der Ausgabe. Die Datei soll nicht rot werden, weil ein Kandidat voll angebunden wurde.
+- **Kandidaten-Datei, Block `onboarding`** [A]:
+  - Die Warteschlange liest daraus nur `profile`. Dort trägt der Lauf ein, nach welchem Profil er angebunden hat; so kann auch ein Kandidat mit anderer Kategorie ein Profil bekommen.
+  - Ein gesetztes `way` dort wird nicht befolgt, sondern gemeldet („steer with onboarding.yaml“). So bleibt eine Wahrheit (`adr/0031` §4.2).
+
+---
+
+## 4. Weg je Kandidat (§8)
+
+### 4.1 Ablauf
+
+```mermaid
+flowchart TD
+  K[Kandidat] --> A{Abzug?}
+  A -->|ja| R[removed, mit Grund]
+  A -->|nein| H{hold von Otto?}
+  H -->|ja| HO[held: Otto]
+  H -->|nein| L{Recht: Lizenz, Konto, Prototyp}
+  L -->|Stopp| HL[held, Notiz]
+  L -->|frei| W[Weg-Regeln in Rangfolge: full, später display, listed]
+  W -->|full möglich| S{technische Stopps: Host, Verify}
+  S -->|Stopp| HT[held, Notiz]
+  S -->|frei| F[full, in der Reihenfolge]
+  W -->|full nicht möglich| G[listed, mit Grund]
+```
+
+- **Abzug** (`adr/0031` §4.2 mit Nachtrag):
+  - ein voller Eintrag hat den Schlüssel der Ablösung schon (`takeover.key` unter den Schlüsseln der Registry, wie `propose`);
+  - `proposed_id` ist in `datasets/` oder `retired.yaml` vergeben;
+  - eine Zeile in `blocked.yaml` trifft (Bereich `entry`, `publisher`, `source` oder `host` des Links zur Quelle);
+  - `listed_state` ist nicht `published`;
+  - die ID steht in einem offenen Onboarding-PR (`--exclude <id>`; die Session gibt die IDs offener PRs mit, das Skript selbst fragt GitHub nicht).
+- **Recht vor Technik** [A]: Lizenz und Konto halten einen Kandidaten an, gleich welcher Weg danach käme, denn die Kandidaten-Datei behauptet `cleared`. Technische Stopps (Host, Verify) gelten nur, wenn der volle Weg sonst möglich wäre. Bei einem gelisteten Kandidaten stehen sie als Hinweis daneben („also pending“), damit Otto keinen Host für einen Kandidaten bestätigt, der ohnehin keinen Adapter hat.
+
+### 4.2 Regeln des vollen Wegs
+
+| §8-Zeile | Prüfung aus Dateien | Grund (`code`) |
+|---|---|---|
+| Lizenzstufe `catalog` | `licence.license.tier` unter `processing` | `tier` |
+| Format nicht gelesen | jede Datei aus Verify mit Format `cog` oder `zarr`. `netcdf`/`hdf5` liest ein voller Eintrag nur über Chunk-Referenzen eines eigenen Adapters (`adr/0029`, M5-11), `geotiff` ohne COG-Aufbau gar nicht | `format` |
+| Quelle ohne Adapter | die Quelle ist `stac-api`, und ihr Endpunkt ist der `source.endpoint` eines vollen Eintrags mit einem Dialekt aus `stac_api.DIALECTS`. So gibt es keine zweite Liste von Quelle zu Adapter | `adapter` |
+| kein Profil mit zwei Vorbildern | Profil = `onboarding.profile` des Kandidaten, sonst das Profil mit `fields.category` gleich der Kategorie aus der Probe; zwei Profile für eine Kategorie sind eine Notiz. Ohne Profil: `profile`; mit weniger als zwei Vorbildern (`derived_from`): `profile_models` | `profile`, `profile_models` |
+| Teil einer Reihe | gleiche Quelle, gleicher Herausgeber, gleiche ersten zwei Wörter des Titels ohne Ziffern und Satzzeichen, mindestens zwei Kandidaten (F4) | `series` |
+| `way: listed` von Otto | — | `way_listed` |
+
+`way: full` von Otto übersteuert nur `series` und `profile_models`. Alles andere wäre Recht (Stufe) oder fehlender Code (Format, Adapter, Profil); dort meldet die Ausgabe „way full not possible“ mit Grund (F3).
+
+### 4.3 Kein Code außerhalb von Dateien
+
+Die Warteschlange urteilt nie über Inhalt (Einheit, Vorzeichen, Thema). Das bleibt §9 Fälle 1–3 und 10–12 im Lauf. Was der Lauf dort findet, hält er mit einer `hold`-Zeile in `onboarding.yaml` fest (ein Commit im Tages-PR). Was die Warteschlange selbst rechnet, rechnet sie bei jedem Aufruf neu und braucht keine `hold`-Zeile.
+
+---
+
+## 5. Abbruchregeln (§9) in der Warteschlange
+
+### 5.1 Welche Fälle aus Dateien folgen
+
+| §9 | in `queue` | Wirkung |
+|---|---|---|
+| 4 Prototyp-Quelle | Quelle unbekannt in `catalog/sources/` | held, Recht |
+| 5 Konto | `verify.account` ist nicht `none` | held, Recht; mit `way: listed` gelistet (F11) |
+| 6 Lizenz | Block leer, `legal_status` nicht `cleared`, `license_rule` fehlt; die Regel trifft heute nicht mehr dieselbe Lizenz (`LicenceCatalogue.match` auf `harvested.licence_statements` ergibt eine andere Regel oder einen anderen Block); **Lizenzangabe der Probe weicht ab** (§5.2) | held, Recht |
+| 7 neuer Host | ein Host der Dateien (`href` und `final_host` aus Verify, Assets der Items) steht in keinem vollen Eintrag (`source.endpoint`, `asset_hosts`) und nicht in `hosts_confirmed` | held, nur beim vollen Weg |
+| 9 Verify unvollständig | eine Datei nicht `passed`, kein `206`, kein Format, kein CRS (weder EPSG im TIFF-Kopf noch `proj:epsg`/`proj:code` am Asset); STAC ohne Item | held, nur beim vollen Weg |
+| 1–3, 8, 10–12 | nur im Lauf erkennbar | — |
+
+Ein bestätigter Host ohne Zeile in `hosts.yaml` ist kein Stopp. Die Ausgabe meldet aber „hosts.yaml row missing“, weil die Registry ohne die Zeile nicht lädt (M5-36). Wie die Zeile entsteht, regelt das Lauf-Dokument (V7); `queue` schreibt nichts.
+
+### 5.2 Vorgabe: abweichende Lizenzangabe der Probe
+
+Gebaut ist die Vorgabe, wie Otto sie gesetzt hat (F1, Option 1). Verglichen wird, was die Probe über die Lizenz sagt, mit dem Block der Kandidaten-Datei:
+
+| Angabe der Probe | weicht ab, wenn |
+|---|---|
+| `collection.license` und `properties.license` jedes Items | eine SPDX-ID, die nicht der `spdx_id` des Blocks gleicht; **oder** `proprietary`, `other` bzw. `various` (Lizenz nur über den Link), solange `licence.license.url` nicht in `licence_links_checked` steht |
+| Links `rel=license` der Collection und der Items | ein Link, der weder `license.url` noch `terms_url` des Blocks ist (verglichen nach `normal_statement`) |
+| `earthx:listing.license_rule` | ungleich `license_rule` des Blocks |
+| `earthx:license_flags` | ein Flag, Name, URL oder Vermerk ungleich dem Block; `tier` ausgenommen (§2.1) |
+| `earthx:legal_status` | nicht `cleared` |
+
+Notiz je Kandidat: welche Angabe, in welchem Wert, und welcher Link zu prüfen ist. Den Wortlaut der Quelle (`harvested.licence_statements`) nennt sie mit. **Freigabe:** Otto trägt die URL der Lizenz unter `licence_links_checked` ein, sobald er die Lizenz über den Link geklärt hat. Eine Zeile gibt alle Kandidaten mit derselben Lizenz frei. Andere Abweichungen (SPDX, Regel, Flags) gibt keine Zeile frei; sie verlangen einen neuen Lauf von `propose` nach einer Korrektur in `terms.yaml`.
+
+---
+
+## 6. Reihenfolge (§4.3, F2 = 1)
+
+Nur Kandidaten mit Weg `full` ohne Stopp bekommen einen Platz:
+
+1. `pin` in seiner Reihenfolge. Ein angepinnter Kandidat, der hält oder gelistet bleibt, steht mit Hinweis bei seiner Gruppe.
+2. Weg nach Rang: `full` vor (später) `display`.
+3. Profil mit mindestens zwei Vorbildern. Heute trifft das jeder volle Kandidat, weil `profile_models` sonst zu `listed` führt; nur mit `way: full` kommt einer mit einem Vorbild durch und steht dann hinten.
+4. Kategorien im Wechsel: reihum, die Kategorie mit dem ältesten Kandidaten zuerst.
+5. Innerhalb einer Kategorie die älteste Freigabe (`licence.decided_on`) zuerst, dann `first_proposed`, dann die ID.
+
+DACH-Behörde und Satellit sind gleichrangig (Punkt 5 in `adr/0031` §4.3); dafür gibt es keinen eigenen Schlüssel. Gehaltene und gelistete Kandidaten folgen nach Grund gruppiert.
+
+---
+
+## 7. Ausgabe und Aufruf
+
+### 7.1 Befehl
+
+```text
+python -m earthx.discovery.queue [--json] [--exclude <id> ...] [--catalog <ordner>] [--day YYYY-MM-DD]
+```
+
+- `--catalog`: der Ordner `catalog/`, Vorgabe der des Pakets; Tests geben einen eigenen.
+- `--day`: Stichtag für die Datumsprüfungen; Vorgabe heute.
+- Exit `0` mit Ausgabe. Exit `1`, wenn `onboarding.yaml`, ein Profil, `terms.yaml` oder die Registry nicht lesbar ist; die Meldung nennt Datei und Stelle, nie einen Wert. Eine unlesbare Kandidaten-Datei ist kein Abbruch, sondern `removed: unreadable` (wie `propose`).
+
+### 7.2 Inhalt
+
+- **Text:**
+  - Kopf mit Zahl der Kandidaten;
+  - Abschnitte `full (in this order)`, `held`, `listed`, `removed`;
+  - je Kandidat die gelistete ID, `proposed_id`, Quelle, Profil und die Gründe;
+  - **Zusammenfassung** nach Grund, darunter „waiting for an adapter“ und „waiting for a format“ je Quelle bzw. Format (`adr/0031` Ergänzung 1, §5.4);
+  - Hinweise zur Steuerung (veraltete IDs, `way` im Kandidaten).
+- **JSON:** dieselben Felder für den Lauf (`adr/0031` §5.1). Je Kandidat stehen `way`, `held`, `position`, `reasons[]` (`code`, `rule` aus §8/§9, `note`) und `also_pending[]`.
+- **Nie in der Ausgabe:** `href` von Dateien, Item-IDs, Ausdehnungen (M5-Plan §10). Hosts und die URL der Lizenz stehen drin, denn sie sind Gegenstand der Entscheidung.
+
+### 7.3 `docker compose` für Otto
+
+Neuer Dienst `onboarding-queue` im Profil `onboarding`, ohne Datenbank und ohne Netz (`network_mode: none`). Er bindet `./backend/catalog` des Checkouts **nur lesend** an `/app/catalog`. So rechnet er auf Ottos Stand, auch mit Kandidaten und Profilen, die nie im Image liegen. Befehl für PowerShell 5.1 aus dem Repo-Wurzelverzeichnis:
+
+```powershell
+docker compose --profile onboarding run --build --rm onboarding-queue
+```
+
+---
+
+## 8. Ausbau für `adr/0039` (Weg „Anzeige“) ohne Umbau
+
+| Teil | in V6 | mit `adr/0039` A2 |
+|---|---|---|
+| Wege | `Way` mit `full`, `listed`; Rangfolge als Tupel von Weg-Regeln `(full, listed)` | `display` als Wert und als Regel zwischen beiden: `(full, display, listed)` (Daten vor Bild, „ein Eintrag zeigt genau einen Weg“, `adr/0039` §3) |
+| Weg-Regel | je Weg: `blockers()` (warum der Weg nicht geht → nächster Weg), `stops()` (warum er wartet), `order_key()`, `confirms_hosts` | neue Klasse `DisplayWay`: Stufe `display` (A1), Profil je Form aus `profiles/display/` (V2 F5), Abbruchregeln `adr/0039` §8.5, Reihenfolge nach Kosten (§8.3), `confirms_hosts = False` (F10) |
+| Eingang | Kandidaten-Dateien → `QueueEntry` (ID, Quelle, Herausgeber, Kategorie, Lizenz, Hosts, Daten) | zweiter Lader: sichtbare gelistete Einträge aus Postgres im Harvest-Lauf (`adr/0039` §8.1) → derselbe `QueueEntry` |
+| Steuerung | `onboarding.yaml`: `pin`, `hold`, `way` über gelistete IDs | dieselben Schlüssel; `way: display` wird erlaubt; `pin` gilt für beide Warteschlangen (`adr/0039` §8.3) |
+| Ausgabe | Feld `way`, Abschnitt je Weg | ein Abschnitt mehr, gleiche Felder |
+
+Kern, Steuerung, Reihenfolge und Ausgabe bleiben unverändert. Neu sind nur eine Regel, ein Lader und ein erlaubter Wert. Die gelistete ID als Schlüssel ist für beide Wege dieselbe.
+
+---
+
+## 9. Neue Hosts: `adr/0031` F11 und `adr/0039` F10
+
+**Auslegung (F2):** Die Host-Regel gehört zum **Weg**, nicht zum Host. Sie folgt daraus, wer die Last trägt und wo die Allowlist herkommt.
+
+| | voller Weg (F11) | Anzeige (F10) | gelistet |
+|---|---|---|---|
+| Was die Plattform beim Host tut | Range-Reads aus `tiler`, Jobs, `materialize`, Health; Grenzen für alle Instanzen in `hosts.yaml` | Kacheln bzw. Import über Reader und `gateway` mit Vorgabewerten (2 Verbindungen, 1 s Abstand bei Probe und Import) | nur Links, Linkprüfung |
+| Allowlist von `gateway` | aus der Registry (Git, Image) | aus den sichtbaren Blöcken in Postgres | — |
+| Zulassung | Otto: Zeile in `hosts_confirmed`, dazu die Zeile in `hosts.yaml` (M5-36) | Freigabe nach Regeln (`display_rules.yaml`), neue Hosts nur in den Laufdateien | — |
+| Sperre | `blocked.yaml`, Bereich `host` (gilt für alle Wege) | dieselbe | dieselbe |
+
+Folgen:
+
+1. **Kein Widerspruch:** F10 nimmt nur den Anzeige-Weg aus der Einzelbestätigung. F11 gilt für den vollen Weg weiter. `adr/0039` §11 sagt das schon.
+2. **Keine Vererbung von Anzeige nach voll:** Ein Host, den die Anzeige zugelassen hat, gilt für den vollen Weg nicht als bestätigt, weil die Last eine andere ist (Range-Reads ganzer Mosaike, Jobs). Umgekehrt braucht ein bestätigter Host für die Anzeige ohnehin nichts.
+3. **Ein Host, zwei Wege:** Ein Kandidat, der auf dem vollen Weg wegen eines neuen Hosts wartet, kann mit A2 über die Anzeige schon auf der Karte stehen. Sein Eintrag ist ein sichtbarer gelisteter Eintrag und damit Eingang des Anzeige-Wegs. Mit `hosts_confirmed` wird er später voll; der volle Eintrag löst die gelistete Zeile ab (`adr/0033` §11), und mit ihr den Anzeige-Block.
+4. **In `queue`:** Jede Weg-Regel trägt `confirms_hosts`. Der Stopp §9 Fall 7 entsteht nur bei `True`. Der Weg „Anzeige“ bringt mit A2 `False` mit, ohne Änderung am Kern.
+
+---
+
+## 10. Erwartetes Ergebnis auf den 45 Kandidaten [M, Abgleich nach dem Bau in §14]
+
+- **Abzug:** 0. Kein Kandidat ist voll angebunden oder gesperrt, alle sind `published`.
+- **Voll:** 0.
+- **Gehalten:** 28 wegen der Lizenzangabe (§5.2), mit 5 zu prüfenden Links. Ohne die Vorgabe wären sie gelistet (F1, Option 2).
+- **Gelistet:** 17, alle `govdata` (Adapter; dazu Format und Profil).
+- **Gelistet ohne die Vorgabe:** von den 28 die 20 aus `opendata-swiss` (Adapter) und die 6 aus `fsdi-stac` (Profil; zwei dazu Format), außerdem die beiden BSH-Kandidaten aus `govdata` (Adapter).
+
+---
+
+## 11. Tests
+
+Neu sind `backend/tests/discovery/test_queue.py` und `test_onboarding_steering.py`. Kandidaten entstehen synthetisch in `tmp_path` aus einer Vorlage; es gibt keine Netz- und keine Datenbankzugriffe.
+
+| Test | prüft |
+|---|---|
+| `onboarding.yaml` im Repo | lädt; jede ID darin ist ein Kandidat oder erzeugt nur einen Hinweis |
+| Steuerung, Fehlerfälle | fehlender oder fremder Schlüssel, leere Datei, doppelte ID, ID in `pin` und `hold`, Grund leer oder mehrzeilig, Datum in der Zukunft, Host mit Schema, URL mit `http`, `way: display` (Hinweis A2), `way: anything`; der Fehlertext nennt keinen Wert |
+| je §8-Zeile | genau dieser Grund führt zu `listed`; `way: listed` und `way: full` (nur `series`, `profile_models`) |
+| je §9-Fall | Konto, Lizenzblock leer, Regel geändert, neuer Host (nur bei vollem Weg, sonst `also_pending`), `hosts_confirmed` hebt ihn auf, Verify unvollständig, Quelle unbekannt |
+| Lizenzangabe | SPDX ungleich; `proprietary` ohne und mit `licence_links_checked`; Link fremd; Regel bzw. Flag ungleich; `tier` ungleich zählt nicht; Item mit Lizenz |
+| Abzug | Schlüssel eines vollen Eintrags, ID vergeben, `blocked.yaml` je Bereich, `listed_state`, `--exclude`, unlesbare Datei |
+| Reihenfolge | `pin` zuerst, Kategorien im Wechsel, älteste Freigabe, ID als letzter Schlüssel |
+| Ausgabe | Text und JSON enthalten kein `href` der Dateien und keine Item-ID; Zusammenfassung „waiting for an adapter“ |
+| Erweiterbarkeit | eine Test-Weg-Regel zwischen `full` und `listed` übernimmt Kandidaten, ohne Änderung am Kern (Muster für A2) |
+| Bestand | auf den echten 45 Kandidaten: läuft, die Zahlen aus §10 |
+| Compose | Dienst `onboarding-queue`: Katalog nur lesend, kein Netz, keine Datenbank |
+
+Laufen lasse ich (nacheinander):
+- `pytest backend/tests/discovery` und `backend/tests/catalog`;
+- die Tests zu Compose und Plänen (`test_harvest_container_files.py` falls betroffen, `test_plans_layout.py`, `test_decision_log_format.py`, `test_module_boundaries.py`);
+- `ruff check backend`;
+- `lint-imports`.
+
+---
+
+## 12. Umfang und Schnitt
+
+Ein Draft-PR mit Plan und Umsetzung, in Commits:
+
+1. Plan und Logzeile;
+2. Steuerung (`onboarding.yaml`, Lader);
+3. `queue`;
+4. Compose-Dienst;
+5. Tests;
+6. Nachführung M5-Plan §6.2.
+
+Schätzung [A]: etwa 450 Zeilen Code, 450 Zeilen Tests, 30 Zeilen Daten und Compose. Das liegt über dem Richtwert. Die Steuerung allein wäre ein kleiner zweiter PR, aber ohne `queue` prüft nichts, was sie bewirkt. Deshalb bleibt es wie bei V2 bei einem PR.
+
+---
+
+## 13. Fragen an Otto
+
+**F1 — Abweichende Lizenzangabe der Probe (§2.1, §5.2)?**
+1. Deine Vorgabe wörtlich: `proprietary`/`other` in der Probe hält an, bis du die Lizenz-URL unter `licence_links_checked` einträgst; dazu SPDX, Link, Regel und Flags (heute 28 gehalten, 5 Links) **(gebaut)**
+2. Nach STAC gelesen: `proprietary`/`other` heißt „siehe Link“; es hält nur an, wenn SPDX, Link, Regel oder Flags abweichen oder der Link fehlt (heute 0 gehalten) **(Empfehlung)**: `proprietary` schreibt unser eigener Code aus derselben Lizenz, und den Link hast du in `terms.yaml` schon eingestuft
+3. Wie 1, aber ohne Freigabe-Schlüssel; die 28 warten, bis sich der Harvest ändert
+
+**F2 — Neue Hosts, F11 und F10 (§9)?**
+1. Regel je Weg: voll mit deiner Bestätigung, Anzeige nach Regeln; eine Anzeige-Zulassung zählt nicht als Bestätigung für voll; `blocked.yaml` sperrt für alle Wege **(Empfehlung)**
+2. Wie 1, aber ein Host, der seit 30 Tagen über die Anzeige ohne Befund läuft, gilt auch für voll als bestätigt
+3. Auch für die Anzeige jeder neue Host einzeln (hebt `adr/0039` F10 auf)
+
+**F3 — Was übersteuert `way: full` (§4.2)?**
+1. nur „Reihe“ und „Profil mit einem Vorbild“; Stufe, Format, Adapter, fehlendes Profil und alle Stopps nicht **(Empfehlung)**
+2. alles außer Lizenz und Konto
+3. nichts; `way` dient nur dem Erzwingen von `listed`
+
+**F4 — Was ist eine Reihe (§4.2)?**
+1. gleiche Quelle, gleicher Herausgeber, gleiche ersten zwei Wörter des Titels ohne Ziffern und Satzzeichen, mindestens zwei Kandidaten **(Empfehlung)**
+2. wie 1, aber die ersten drei Wörter
+3. keine Reihen-Regel; jeder Kandidat einzeln
+
+**F5 — Offene `harvest/`-Branches (Nachtrag in V6, §2.2)?**
+1. entfällt: Seit M5-67 merged `harvest-cycle.ps1` die Lauf-PRs selbst; Vermerk in `adr/0031` §12 durch die nächste Doku-Runde **(Empfehlung)**
+2. `queue` liest die lokalen Refs `origin/harvest/*` mit `git` und gibt sie zuerst aus
+
+**F6 — Aufruf für dich (§7.3)?**
+1. eigener Compose-Dienst `onboarding-queue` (Profil `onboarding`, Katalog nur lesend, kein Netz) **(Empfehlung)**
+2. kein neuer Dienst; ein längerer `docker compose run` mit `--entrypoint` und `-v`
