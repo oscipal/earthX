@@ -107,7 +107,7 @@ Befehl `python -m earthx.discovery.schedule` (Compose-Dienst `harvest-tick` im P
 
 - nie gelaufen → fällig;
 - heute (UTC) schon gestartet → nicht fällig (höchstens ein Start je Tag und Aufgabe);
-- letzter Start rot oder abgebrochen → fällig nach `min(Takt, 7 Tage)` (F4);
+- letzter Start rot oder abgebrochen → fällig nach `min(Takt, 7 Tage)` (F4), bei einem Eintrag mit Pyramide am nächsten Tag (sonst liefe sie nach einem roten Lauf am Tag 28 ab);
 - sonst fällig, wenn seit dem letzten Start mindestens der Takt vergangen ist: `daily` 1, `weekly` 7, `monthly` 28 Tage (28 statt 30, damit eine Pyramide ihre Frist von 30 Tagen nicht verpasst, `adr/0032` §5.3).
 
 Ein roter Health-Check eines Eintrags ist ein Ergebnis, kein Fehler des Durchgangs; Exit-Code 1 nur, wenn eine Aufgabe nicht laufen konnte (Datenbank, `gateway`, Ausnahme).
@@ -280,6 +280,8 @@ Gebaut nach den Empfehlungen F1–F8, in zwei Draft-PRs; PR 2 baut auf PR 1 auf.
 - Compose: `harvester` mit Schalter (Vorgabe `off`), Postgres und `EARTHX_USER_AGENT`; neuer Dienst `harvest-tick` im Profil `harvest`; `.env.example`.
 - Registry: `swissalti3d` und `bev-als-dgm` `cadence: monthly` mit Abweichung vom Profil `elevation`; Kommentare zum Takt bei DEM, WorldCover und MeteoSchweiz.
 - `scripts/harvest-cycle.ps1`: Schritt „Takt“ nach dem Start der Plattform; README-Abschnitt.
+
+**Nach dem Review (Subagent `reviewer`):** eine unerwartete Ausnahme eines Eintrags macht nur seine Zeile rot, statt alle Ergebnisse zu verwerfen; ein „guarded“ Pass zählt bei gelisteten Einträgen nicht; Zeiten mit ganzen Sekunden; roter Lauf eines Eintrags mit Pyramide am nächsten Tag wiederholt; `harvester` wartet auf `catalog-load` und prüft mit Schalter an den `User-Agent` beim Start. Offen gelassen: Bricht die Verbindung des Locks mitten im Durchgang ab, endet der Durchgang; die laufende Aufgabe gilt dann als abgebrochen und kommt nach der Regel oben wieder.
 
 **Abweichungen vom Plan:** keine in der Sache. `ETag` vergleicht weiter `materialize` bei jedem Lauf, nicht der Health-Check (`architekturplan.md` 4.5 nennt beides; der Health-Check bleibt bei den drei Anfragen des Smoke, Vorgabe Otto). Der Grund eines roten `materialize` nennt Klasse, Status und eine Meldung ohne Adresse.
 
