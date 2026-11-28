@@ -38,7 +38,7 @@ from earthx.gateway.client import Gateway
 
 REGISTRY = registry()
 
-pytestmark = [pytest.mark.anyio, pytest.mark.live_dataset("sentinel-2-c1-l2a")]
+pytestmark = pytest.mark.anyio
 
 # The box and month of the plan's measurement (§6.2): 42 scenes, enough to narrow on every filter.
 BBOX = (10.0, 47.0, 11.0, 48.0)
