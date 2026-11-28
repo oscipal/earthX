@@ -312,7 +312,7 @@ Health-Status je Quelle ist **nicht** Teil von M3, sondern kommt mit M5.
 | Abnahme | Ein Harvest-Lauf erzeugt Review-Vorschläge als PRs; ein erneuter Lauf ohne Quelländerung kostet nur bedingte Requests; Bewertungs-Set besteht |
 | Deine Entscheidungen | welche Register und Portale; Review-Regeln; Lizenz-Freigaben (immer du) |
 | Modelle | Pipeline `opusplan`; je Protokoll ein Sonnet-Issue; `license-checker` liefert Vorschläge |
-| Umfang (Otto, 27.11.2026) | M5 ist auf die Abnahme begrenzt (`docs/plans/m5/m5-discovery-und-suche.md` §7). **In M5 bleiben:** M5-21, M5-24 (mit Schalter für den Takt: lokal aus, auf dem Server in M6 automatisch; Otto, 28.11.2026), V3–V9, M5-25, M5-16, der zweite Harvest-Lauf, M5-27. **Nach M5 verschoben:** M5-49 bis M5-54, DS-05b bis DS-05f, M5-44 bis M5-48, UI-07, M5-57, M5-63, M5-33, M5-34; ihre Reihenfolge gegenüber dem Anzeige-Block und M6 ist nicht entschieden. Die Einzelheiten stehen im M5-Plan §6.2 und §6.3 |
+| Umfang (Otto, 27.11.2026) | M5 ist auf die Abnahme begrenzt (`docs/plans/m5/m5-discovery-und-suche.md` §7). **In M5 bleiben:** M5-21, M5-24 (mit Schalter für den Takt: lokal aus, auf dem Server in M6 automatisch; Otto, 28.11.2026), V3–V9, M5-25, M5-16, der zweite Harvest-Lauf, M5-27. **Nach M5 verschoben:** M5-49 bis M5-54, DS-05b bis DS-05f, M5-44 bis M5-48, UI-07, M5-57, M5-63, M5-33, M5-34; sie laufen nach dem Anzeige-Block und vor M6, jeweils auf Ottos Auftrag (28.11.2026). Die Einzelheiten stehen im M5-Plan §6.2 und §6.3 |
 
 ### Anzeige-Block — alles Anzeigbare auf die Karte (`adr/0039`, zwischen M5 und M6)
 
@@ -322,7 +322,7 @@ Health-Status je Quelle ist **nicht** Teil von M3, sondern kommt mit M5.
 | Beginn | direkt nach der Abnahme von M5 (Otto, 28.11.2026); vorher nur, was der M5-Plan §6.2 als Voraussetzung nennt |
 | Inhalt | Die Aufgaben A1 bis A11 mit A2a aus `adr/0039` §10.2, in dessen Reihenfolge (F13 = 1: A1 und A2 zuerst, dann nach Zahl der Einträge): **A1** Stufe `display` und Anzeige-Block in Postgres; **A2** Prüfschritt `harvest-display` mit Freigabe nach festen Regeln; **A2a** Lizenzregeln für die Kartenwege (Otto stuft ein; rund 14 500 Einträge ohne eingestufte Lizenz); **A3** Kartendienste als Bild; **A4** Vektor-Import mit Spike zu GDAL; **A5** Stil der Quelle; **A6** weitere Raster, NetCDF direkt; **A7** Vektor-Dienste über der Grenze; **A8** Zuschnitt und Export für Vektoren; **A9** OGC API Tiles/Maps (ruht, keine Einträge im Bestand); **A10** ADR „Vektoren im Rezept“ (Stufe C); **A11** Umprojektion von Kartenbildern, nur bei Bedarf. Stufe, Abhängigkeit und Umfang je Aufgabe stehen im ADR |
 | Abnahme | je Aufgabe nach `adr/0039` §10.2; eine Gesamtabnahme des Blocks legt der Plan der ersten Aufgabe fest (offen) |
-| Deine Entscheidungen | Lizenz-Einstufung der wartenden Angaben (A2a, immer du); Spike-Ergebnis zu GDAL im Image (A4); Status von A9 bis A11 (Frage in M5-Plan §8a, F3) |
+| Deine Entscheidungen | Lizenz-Einstufung der wartenden Angaben (A2a, immer du); Spike-Ergebnis zu GDAL im Image (A4); Status von A9 bis A11 steht im ADR fest (A9 ruht, A10 ADR, A11 bei Bedarf; keine Pflicht, Otto 28.11.2026) |
 | Modelle | nach Stufe laut ADR: Spike und ADR (A4, A10) Stufe C mit `architect`; Umsetzung Stufe B; `license-checker` liefert die Vorschläge für A2a |
 
 ### M6 — Mehrnutzerbetrieb in der Cloud (Inkrement 6)
