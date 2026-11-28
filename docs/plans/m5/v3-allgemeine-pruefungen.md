@@ -1,6 +1,6 @@
 # V3 — Allgemeine Prüfungen je Eintrag: Plan-Schritt
 
-**Status (28.11.2026):** Plan mit Fragen F1–F6 an Otto (§9). Umgesetzt nach den Empfehlungen (§10), solange Otto nicht widerspricht, in den Draft-PRs [#444](https://github.com/oscipal/earthX/pull/444) (Teil 1) und [#447](https://github.com/oscipal/earthX/pull/447) (Teil 2, auf #444).
+**Status (28.11.2026):** Plan angenommen (Otto, 28.11.2026: F1–F6 = 1, §9a); umgesetzt nach den Empfehlungen (§10) in den Draft-PRs [#444](https://github.com/oscipal/earthX/pull/444) (Teil 1) und [#447](https://github.com/oscipal/earthX/pull/447) (Teil 2, auf #444).
 **Aufgabe:** Vorarbeit V3 aus `adr/0031` §12, Auftrag von Otto vom 28.11.2026. **Stufe B.** Rahmen `docs/plans/m5/m5-discovery-und-suche.md` §6.2 (Zeile „V1–V9“). Voraussetzung V2 ist gemergt ([#443](https://github.com/oscipal/earthX/pull/443)).
 **Grundlagen:** `adr/0031` §5.2 (eigene Dateien je Datensatz), §6.3 (Schritte des Prüflaufs), §7.2 (Prüfschritt je Profil), §9 Fall 11, §10.2 (Pflichttests je Datensatz, Fehlerfälle, Fixtures); `docs/plans/m5/v2-profile.md`; `CLAUDE.md` (Fixtures nur synthetisch, Tests ohne Netz).
 
@@ -168,9 +168,10 @@ Eine Prüfung, die nie rot werden kann, prüft nichts. Je neue Prüfung ein Gege
 ## 6. Folgen für andere Dokumente
 
 - `adr/0031` §5.2 und §10.2 bleiben gültig; die Fixture-Beschreibung hat die dort genannte Form.
-- `adr/0031` §7.2, Spalte „Prüfschritt“: `elevation` nennt dort `normalize`; nach F1 = 1 gilt `reproject`. Ein Nachtrag im ADR kommt mit Ottos Antwort.
+- `adr/0031` §7.2, Spalte „Prüfschritt“: `elevation` nannte dort `normalize`; nach F1 = 1 gilt `reproject`. Nachtrag im ADR eingetragen (28.11.2026).
 - `backend/catalog/profiles/README.md` nennt den neuen Schlüssel `check_step`.
 - M5-Plan §6.2, Zeile V1–V9: V3 mit Draft-PR.
+- **Neue kleine Aufgabe aus dem Nebenbefund (Otto, 28.11.2026):** Eine Kachel nur mit `asset=…`, ohne `rescale` und `colormap_name`, ist bei float32-Rastern (Höhenmodelle, MeteoSchweiz) ganz durchsichtig: Die Wandlung nach PNG streckt nicht, und die Maske wird leer (§10, gemessen am 28.11.2026). Zu klären und zu beheben in einer eigenen Aufgabe: was eine Kachel ohne Darstellungsparameter zeigen soll (z. B. die Standard-Visualisierung des Eintrags) und ob die Maske dabei verloren gehen darf. Die Prüfungen von V3 fragen bis dahin mit den Parametern der Standard-Visualisierung, wie der Viewer.
 
 ---
 
@@ -221,11 +222,15 @@ Am Ende von PR 2 wiederhole ich die Messung aus §2.1 mit denselben zwei Probe-E
 1. ja, alle fünf, offline **(Empfehlung)**
 2. nur Kette, Job, Statistik; Fehlerfälle als eigene Aufgabe
 
+## 9a. Antworten Otto (28.11.2026)
+
+F1–F6 = 1, wie umgesetzt. Dazu: Nachtrag zu `adr/0031` §7.2 (`elevation`: `reproject` statt `normalize`) eingetragen; der Nebenbefund aus §10 wird eine eigene kleine Aufgabe (§6).
+
 ---
 
 ## 10. Umsetzung (28.11.2026)
 
-Umgesetzt nach den Empfehlungen F1–F6 in zwei Draft-PRs: [#444](https://github.com/oscipal/earthX/pull/444) (Teil 1) und [#447](https://github.com/oscipal/earthX/pull/447) (Teil 2, auf dem Branch von #444). Ein anderes Votum ändert nur `check_step` in den Profilen (F1), den Umfang der Beschreibungen (F2), das Zurückholen des Prüfsummen-Tests (F3), eine Zeile in `NOT_YET_CHECKED` (F4) oder einzelne Tests in `test_entry_checks.py` (F5, F6).
+Umgesetzt nach den Empfehlungen F1–F6 in zwei Draft-PRs: [#444](https://github.com/oscipal/earthX/pull/444) (Teil 1) und [#447](https://github.com/oscipal/earthX/pull/447) (Teil 2, auf dem Branch von #444).
 
 **Teil 1**
 - `check_step` im Profil (`catalog/profiles.py`, beide Profile, README); der Leser verlangt `op` und `op_version`, ob der Operator existiert, prüft der Test.
@@ -242,4 +247,4 @@ Umgesetzt nach den Empfehlungen F1–F6 in zwei Draft-PRs: [#444](https://github
 
 **Nachweis Fall 11 [M] (§8):** dieselben zwei Probe-Einträge wie in §2.1, je mit eigener Fixture-Beschreibung (Kopie mit neuer ID), derselbe Testumfang (`backend/tests/catalog`, `backend/tests/earthx`, Testdateien direkt unter `backend/tests/`): 15 352 grün, 5 rot, 14,5 min. Rot sind nur `test_every_registry_entry_is_covered_by_the_live_smoke` (Punkt 10, V4) und vier Tests in `test_process_fixtures.py`, weil die erzeugte Prozess-Fixture der Probe fehlt (eigene Datei, `scripts/write-process-fixtures.py`). Keine gemeinsame Testdatei ist mehr rot; vor V3 waren es 19 Tests in neun Dateien. Die Kette prüfte die Probe dabei gegen ihr eigenes Raster. Die Probe-Dateien sind gelöscht.
 
-**Nebenbefund [M]:** Eine Kachel nur mit `asset=…`, ohne `rescale` und `colormap_name`, ist bei den float32-Höhenmodellen und MeteoSchweiz ganz durchsichtig (PNG-Wandlung ohne Streckung). Die bisherige Kette prüfte nur `200` und PNG und bemerkte das nicht. Die neue Prüfung fragt deshalb mit den Parametern der Standard-Visualisierung, wie der Viewer. Ob die Kachel ohne Parameter etwas zeigen soll, ist nicht entschieden; ich ändere am Tiler nichts.
+**Nebenbefund [M]:** Eine Kachel nur mit `asset=…`, ohne `rescale` und `colormap_name`, ist bei den float32-Höhenmodellen und MeteoSchweiz ganz durchsichtig (PNG-Wandlung ohne Streckung). Die bisherige Kette prüfte nur `200` und PNG und bemerkte das nicht. Die neue Prüfung fragt deshalb mit den Parametern der Standard-Visualisierung, wie der Viewer. Was die Kachel ohne Parameter zeigen soll, klärt eine eigene kleine Aufgabe (Otto, 28.11.2026; §6); V3 ändert am Tiler nichts.
