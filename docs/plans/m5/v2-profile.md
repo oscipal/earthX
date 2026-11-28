@@ -2,7 +2,7 @@
 
 **Status (28.11.2026):** Plan mit Fragen F1–F5 (§9); umgesetzt im selben Draft-PR nach den Empfehlungen, die als Vorschlag gelten, bis Otto widerspricht (§10).
 **Aufgabe:** Vorarbeit V2 aus `adr/0031` §12, Auftrag von Otto vom 28.11.2026. **Stufe B.** Rahmen `docs/plans/m5/m5-discovery-und-suche.md` §6.2 (Zeile „V1–V9“). Voraussetzung M5-08 ist gemergt.
-**Grundlagen:** `adr/0031` §7.1 (Form PR1, F7 = 1), §7.2 (Arten, was ein Profil nie setzt), §10.2 Zeile 7 (Profiltreue), §13 (Fehler in Menge); `adr/0039` §3, §6, §8.2 (Entwurf in PR [#441](https://github.com/oscipal/earthX/pull/441), dort am 28.11.2026 angenommen, noch nicht in `main`); `KLAERUNGEN.md` B10, B13.
+**Grundlagen:** `adr/0031` §7.1 (Form PR1, F7 = 1), §7.2 (Arten, was ein Profil nie setzt), §10.2 Zeile 7 (Profiltreue), §13 (Fehler in Menge); `adr/0039` §3, §6, §8.2 (angenommen am 28.11.2026, gemergt mit [#441](https://github.com/oscipal/earthX/pull/441) während dieser Sitzung); `KLAERUNGEN.md` B10, B13.
 
 Belegstufen wie in `adr/0031`: **P** am Quelltext gelesen (Stand `main` f0b6d31), **M** in dieser Sitzung gemessen (lokal, ohne Netz), **A** eigene Ableitung.
 
@@ -215,6 +215,21 @@ Schätzung [A]: etwa 250 Zeilen Code, 150 Zeilen Profile (Daten), 300 Zeilen Tes
 
 ---
 
-## 10. Umsetzung
+## 10. Umsetzung (28.11.2026)
 
-Siehe Draft-PR. Die Empfehlungen F1–F5 sind umgesetzt; ein anderes Votum ändert nur die Klassen-Tabelle in `catalog/profiles.py`, die Profile und die `deviations` der Einträge.
+Die Empfehlungen F1–F5 sind umgesetzt. Ein anderes Votum ändert nur die Klassen-Tabelle in `catalog/profiles.py`, die Profile und die `deviations` der Einträge.
+
+- **Code:**
+  - `registry.py`: `ProfileDeviation`, Felder `profile` und `deviations`, Prüfung `_check_profile`;
+  - `entry_files.to_plain(keep_defaults=…)`;
+  - neues Modul `catalog/profiles.py`;
+  - `.importlinter`: `earthx.catalog.profiles` in der Liste des Vertrags `runner`, wie jedes andere Modul von `catalog`. Das verschärft den Vertrag, es lockert ihn nicht.
+- **Daten:** `backend/catalog/profiles/` mit `elevation.yaml`, `land-cover.yaml` und `README.md`. Die fünf Einträge haben `profile` und die acht Abweichungen aus §4.4.
+- **Auslegung beim Bau:** Ein Eintrag ohne Abweichung lässt `deviations` weg, statt `deviations: []` zu schreiben. Die leere Liste ist der Vorgabewert, und eine Eintragsdatei schreibt keinen Vorgabewert aus (Rundlauf-Test in `test_entry_files.py`); ein Kommentar sagt, dass es keine gibt.
+- **Beleg „Verhalten unverändert“ [M]:** Vor jeder Änderung habe ich auf `main` f0b6d31 die Prüfsummen gemessen, danach erneut. Collection-JSON, Felder ohne `profile`/`deviations` und Suchtext sind für alle fünf Einträge gleich.
+- **Läufe** (nacheinander, nie zwei gleichzeitig), alle grün:
+  - `pytest backend/tests/catalog`: 2947 Tests;
+  - `test_module_boundaries.py`, `test_image_catalog_entries.py`, `test_import_linter_catches_violations.py`, `test_plans_layout.py`, `test_decision_log_format.py`;
+  - `ruff check backend`;
+  - `lint-imports` (17 Verträge eingehalten).
+- **Browser-Checks:** keine; an API, Collection und Frontend ändert sich nichts.
