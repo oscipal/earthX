@@ -29,6 +29,7 @@ __all__ = [
     "DATASET_FIELDS",
     "NEVER_FROM_PROFILE",
     "PROFILES_DIR",
+    "CheckStep",
     "Finding",
     "Profile",
     "ProfileError",
@@ -46,7 +47,7 @@ _README = "README.md"
 
 #: The ways a profile serves (adr/0039 §3); `display` comes with the profiles per form of adr/0039 §8.2 (plan §6).
 WAYS = ("full",)
-_FILE_KEYS = ("profile", "way", "derived_from", "fields")
+_FILE_KEYS = ("profile", "way", "derived_from", "check_step", "fields")
 
 #: Fields of the dataset, from the probe and never from a profile: adr/0031 §7.1, then the reading of plan §3 (F1) for
 #: band names, the legend of the source, what follows from the footprint or the adapter, texts of the source and the
@@ -108,12 +109,26 @@ class ProfileError(EntryFileError):
 
 
 @dataclass(frozen=True, slots=True)
+class CheckStep:
+    """The operator that proves checklist point 9 for every entry of a profile (adr/0031 §6.3, §7.2; V3).
+
+    Only its name and version: the parameters follow from each entry (a class of its legend, its range of values),
+    which the tests derive. Whether the operator exists is for the tests as well, since `catalog` knows no operators.
+    """
+
+    op: str
+    op_version: int
+
+
+@dataclass(frozen=True, slots=True)
 class Profile:
-    """One profile: its name, the way it serves, the entries it is derived from and the value of every profile field."""
+    """One profile: its name, the way it serves, the entries it is derived from, its check step and the value of every
+    profile field."""
 
     name: str
     way: str
     derived_from: tuple[str, ...]
+    check_step: CheckStep
     fields: Mapping[str, Any]
 
 
@@ -295,6 +310,17 @@ def read_profile(path: Path) -> Profile:
         or len(set(derived_from)) != len(derived_from)
     ):
         raise ProfileError(f"{path.name}: derived_from lists the entries the profile comes from, each once")
+    step = data["check_step"]
+    if (
+        not isinstance(step, Mapping)
+        or set(step) != {"op", "op_version"}
+        or not isinstance(step["op"], str)
+        or not step["op"]
+        or isinstance(step["op_version"], bool)
+        or not isinstance(step["op_version"], int)
+        or step["op_version"] < 1
+    ):
+        raise ProfileError(f"{path.name}: check_step names the operator of the check, op and op_version")
     fields = data["fields"]
     if not isinstance(fields, Mapping):
         raise ProfileError(f"{path.name}: fields is a mapping of the profile fields")
@@ -306,7 +332,7 @@ def read_profile(path: Path) -> Profile:
     foreign += [pattern for pattern in _excluded() if "." in pattern and _holds(fields, _parts(pattern))]
     if foreign:
         raise ProfileError(f"{path.name}: fields holds what is no profile field: {foreign}")
-    return Profile(name, data["way"], tuple(derived_from), fields)
+    return Profile(name, data["way"], tuple(derived_from), CheckStep(step["op"], step["op_version"]), fields)
 
 
 def read_profiles(directory: Path = PROFILES_DIR) -> dict[str, Profile]:

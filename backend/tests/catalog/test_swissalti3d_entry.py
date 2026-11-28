@@ -17,13 +17,14 @@ from earthx.adapters.stac_api import dialect_of, normalize_for
 from earthx.api.intake import band_sources
 from earthx.api.mosaic_tiles import TILE_FILE_BUDGET
 from tests.catalog.entries import SWISSALTI3D
-from tests.catalog.synthetic_chain import fsdi_feature
+from tests.catalog.synthetic_chain import DESCRIPTIONS, fsdi_feature
 
 TILE_M = 1000
 
 
 def _item() -> dict:
-    return normalize_for(dialect_of(SWISSALTI3D), SWISSALTI3D, fsdi_feature(SWISSALTI3D))
+    feature = fsdi_feature(SWISSALTI3D, DESCRIPTIONS[SWISSALTI3D.dataset_id])
+    return normalize_for(dialect_of(SWISSALTI3D), SWISSALTI3D, feature)
 
 
 def test_both_cogs_are_bands_and_the_zips_are_not() -> None:

@@ -1,0 +1,19 @@
+# Synthetic raster of cop-dem-glo-30 (adr/0031 §5.2, V3): one float32 band of heights without nodata, like the DEM COGs
+# of the bucket, on the nominal 1° cell the adapter derives from the tile name. The real tile is 3600 px a side.
+dataset_id: cop-dem-glo-30
+item:
+  id: Copernicus_DSM_COG_10_N51_00_E010_00_DEM
+raster:
+  crs: EPSG:4326
+  bounds: [10.0, 51.0, 11.0, 52.0]
+  size: 64
+  blocksize: 16
+  compress: deflate
+  seed: 20260926
+assets:
+  data:
+    dtype: float32
+    # The bucket's DEM COGs carry no nodata: oceans and gaps are absent tiles.
+    nodata: null
+    values: [100.0, 800.0]
+    area_or_point: Point
