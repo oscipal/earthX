@@ -76,8 +76,9 @@ def test_every_compose_build_of_the_backend_names_its_stage() -> None:
     backend = {name: b for name, b in builds.items() if b["context"] == "./backend"}
     # with `measure-tiles` (M5-30b), `bev-probe` (M5-09), `harvest` (M5-19), `meteoswiss-probe` (M5-11) and
     # `harvest-report`, `harvest-grants` and `harvest-propose` (M5-20), `harvest-linkcheck`, `harvest-spellings` and
-    # `harvest-cycle` (M5-67), one-offs under a profile like `materialize`
-    assert len(backend) == 19
+    # `harvest-cycle` (M5-67), `harvest-registers` and `m5-21-capture` (M5-21), one-offs under a profile like
+    # `materialize`
+    assert len(backend) == 21
     # `api` and `catalog-load` build the stage with the embedding model (M5-23), every other one the app without it.
     with_model = {"api", "catalog-load"}
     assert {name: b.get("target") for name, b in backend.items()} == {

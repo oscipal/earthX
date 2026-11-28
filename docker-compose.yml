@@ -256,6 +256,31 @@ services:
       catalog-load:
         condition: service_completed_successfully
 
+  # Source candidates from the registers of catalogues (M5-21 plan §3.2-§3.4): reads the root of at most 25 catalogues
+  # the STAC Index lists through the gateway (robots.txt obeyed, one request each) and writes
+  # backend/catalog/source_candidates/<register>/ of the checkout. Run by scripts/harvest-cycle.ps1; by hand:
+  #   docker compose run --build --rm harvest-registers [--limit N]
+  harvest-registers:
+    profiles: ["harvest"]
+    build:
+      context: ./backend
+      target: app
+    entrypoint: ["python", "-m", "earthx.discovery.registers"]
+    volumes:
+      # The source candidates of the checkout where the module looks for them (CANDIDATES_DIR); never in the image.
+      - ./backend/catalog/source_candidates:/app/catalog/source_candidates
+    environment:
+      HOME: /tmp
+      EARTHX_USER_AGENT: ${EARTHX_USER_AGENT:-}
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGUSER: ${POSTGRES_USER}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: ${POSTGRES_DB}
+    depends_on:
+      catalog-load:
+        condition: service_completed_successfully
+
   # One-off, run by hand until scripts/harvest-cycle.ps1 runs it (M5-67 plan §7): writes
   # backend/catalog/licenses/spellings.yaml with new spellings of graded standard licences, never a grade. Asks no source.
   #   docker compose run --build --rm harvest-spellings
