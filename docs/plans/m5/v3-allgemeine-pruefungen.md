@@ -225,7 +225,7 @@ Am Ende von PR 2 wiederhole ich die Messung aus §2.1 mit denselben zwei Probe-E
 
 ## 10. Umsetzung (28.11.2026)
 
-Umgesetzt nach den Empfehlungen F1–F6 in zwei Draft-PRs: [#444](https://github.com/oscipal/earthX/pull/444) (Teil 1) und Teil 2 auf dessen Branch. Ein anderes Votum ändert nur `check_step` in den Profilen (F1), den Umfang der Beschreibungen (F2), das Zurückholen des Prüfsummen-Tests (F3), eine Zeile in `NOT_YET_CHECKED` (F4) oder einzelne Tests in `test_entry_checks.py` (F5, F6).
+Umgesetzt nach den Empfehlungen F1–F6 in zwei Draft-PRs: [#444](https://github.com/oscipal/earthX/pull/444) (Teil 1) und [#447](https://github.com/oscipal/earthX/pull/447) (Teil 2, auf dem Branch von #444). Ein anderes Votum ändert nur `check_step` in den Profilen (F1), den Umfang der Beschreibungen (F2), das Zurückholen des Prüfsummen-Tests (F3), eine Zeile in `NOT_YET_CHECKED` (F4) oder einzelne Tests in `test_entry_checks.py` (F5, F6).
 
 **Teil 1**
 - `check_step` im Profil (`catalog/profiles.py`, beide Profile, README); der Leser verlangt `op` und `op_version`, ob der Operator existiert, prüft der Test.
