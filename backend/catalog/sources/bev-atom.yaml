@@ -1,7 +1,8 @@
 # The INSPIRE ATOM download service "ALS EL Höhendaten" of the BEV (seed adr/0025 F6, M5-21 plan §5): the service feed
 # the entry bev-als-dgm reads its tiles from. One request a run; no ETag (M5-09 §2.4), the hash per find decides.
-# Entries with the same dataset identifier are one find with its states (adr/0025 §9). Held until Otto's capture shows
-# whether the tiles carry identifiers of their own (plan F7, F8).
+# Entries with the same dataset identifier are one find with its states (adr/0025 §9). Otto's capture of 28.11.2026: all
+# 672 entries (tiles, models, reference dates) share one identifier, so the feed is one find, not tiles (plan F7);
+# switched on with that (plan F8).
 source_id: bev-atom
 protocol: inspire-atom
 endpoint: https://data.bev.gv.at/geonetwork/srv/atom
@@ -16,6 +17,6 @@ rows_per_page: null
 full_every_days: 1
 robots_exception: null
 maturity: stable
-enabled: false
+enabled: true
 country: AT
 dedupe_rank: 1
