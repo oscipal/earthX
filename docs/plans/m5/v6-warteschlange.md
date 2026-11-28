@@ -370,7 +370,7 @@ Gebaut nach den Empfehlungen F2–F6; bei F1 Option 1, also Ottos Vorgabe. Eine 
   - gelistet 17.
   - Gründe über alle 45: `profile` 45, `adapter` 39 (19 `govdata`, 20 `opendata-swiss`), `series` 33, `format` 21 (je Datei: 20 HDF5, 1 GeoTIFF, 1 unbekannt).
   - Hinweise („also pending“): neuer Host `ge.ch` bzw. `gdi.bsh.de` bei allen 39 CKAN-Kandidaten; fehlendes CRS bei den HDF5-Dateien und bei einer COG-Datei aus Genf.
-- **Umfang:** rund 730 Zeilen Code (davon etwa ein Drittel Docstrings und Kommentare), 690 Zeilen Tests, 30 Zeilen Daten und Compose. Das liegt deutlich über der Schätzung aus §12 und über dem Richtwert; begründet in §12.
+- **Umfang (nach dem Review):** rund 970 Zeilen Code (davon etwa ein Drittel Docstrings und Kommentare), 880 Zeilen Tests, 30 Zeilen Daten und Compose. Das liegt deutlich über der Schätzung aus §12 und über dem Richtwert; begründet in §12.
 
 ### 14.1 Nach dem Review (`reviewer`, 28.11.2026)
 
