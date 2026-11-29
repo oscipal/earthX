@@ -128,7 +128,6 @@ def display_grant(classes: Iterable[str | None], rules: DisplayRules) -> Display
 #: The whole numbers of ``display_rules.yaml`` and their least and largest value.
 _WHOLE = {
     "budget_minutes": (1, 24 * 60),
-    "tile_size": (256, 512),
     "max_tile_bytes": (1024, 16 * 1024 * 1024),
     "max_legend_bytes": (1024, 16 * 1024 * 1024),
     "min_colours": (2, 256),
@@ -147,18 +146,21 @@ _NUMBER = {
     "outside_max_cover_share": (0.0, 1.0),
     "guard_failed_share": (0.0, 1.0),
     "outside_min_degrees": (0.0, 90.0),
-    "min_spread": (0.0, 255.0),
+    # The spread of a brightness of 0-255 is at most 127.5.
+    "min_spread": (0.0, 127.5),
 }
 
 
 def read_display_rules(path: Path = DISPLAY_RULES_FILE) -> DisplayRules:
     """The rules of the display way, read strictly: exactly the keys of :class:`DisplayRules`, each of its kind."""
     data = read_yaml(path)
-    keys = {"paid_offer", *_WHOLE, *_NUMBER}
+    keys = {"paid_offer", "tile_size", *_WHOLE, *_NUMBER}
     if not isinstance(data, dict) or set(data) != keys:
         raise EntryFileError(f"{path.name}: holds exactly {', '.join(sorted(keys))}")
     if not isinstance(data["paid_offer"], bool):
         raise EntryFileError(f"{path.name}: paid_offer is true or false")
+    if isinstance(data["tile_size"], bool) or data["tile_size"] not in (256, 512):
+        raise EntryFileError(f"{path.name}: tile_size is 256 or 512")
     for key, (low, high) in _WHOLE.items():
         value = data[key]
         if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
@@ -167,6 +169,4 @@ def read_display_rules(path: Path = DISPLAY_RULES_FILE) -> DisplayRules:
         value = data[key]
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not low < value <= high:
             raise EntryFileError(f"{path.name}: {key} lies above {low:g} and at most {high:g}")
-    if data["tile_size"] not in (256, 512):
-        raise EntryFileError(f"{path.name}: tile_size is 256 or 512")
     return DisplayRules(**{key: float(v) if key in _NUMBER else v for key, v in data.items()})
