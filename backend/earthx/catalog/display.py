@@ -56,8 +56,30 @@ class DisplayTier(Enum):
 
 @dataclass(frozen=True, slots=True)
 class DisplayRules:
+    """``display_rules.yaml``: the switch of A1 and the rules of the check and the approval by rules (adr/0039 §8.3,
+    §8.4; A2 plan §3). The defaults are the values of the checkout, so that a caller that only needs the switch can name
+    it alone; the file names every key."""
+
     #: Set by the task that brings a paid offer (M6): K4 licences then allow no display (F8, Otto 28.11.2026).
     paid_offer: bool
+    budget_minutes: int = 60
+    tile_size: int = 256
+    max_tile_bytes: int = 2 * 1024 * 1024
+    max_legend_bytes: int = 1024 * 1024
+    min_cover_share: float = 0.005
+    outside_max_cover_share: float = 0.005
+    outside_min_degrees: float = 10.0
+    min_colours: int = 2
+    min_spread: float = 2.0
+    guard_min_checked: int = 20
+    guard_failed_share: float = 0.25
+    max_new_per_source: int = 5000
+    sample_random: int = 15
+    sample_targeted: int = 15
+    sample_max_failed: int = 1
+    retry_days: int = 7
+    max_attempts: int = 3
+    recheck_days: int = 30
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,12 +125,48 @@ def display_grant(classes: Iterable[str | None], rules: DisplayRules) -> Display
     )
 
 
+#: The whole numbers of ``display_rules.yaml`` and their least and largest value.
+_WHOLE = {
+    "budget_minutes": (1, 24 * 60),
+    "tile_size": (256, 512),
+    "max_tile_bytes": (1024, 16 * 1024 * 1024),
+    "max_legend_bytes": (1024, 16 * 1024 * 1024),
+    "min_colours": (2, 256),
+    "guard_min_checked": (1, 100_000),
+    "max_new_per_source": (1, 1_000_000),
+    "sample_random": (0, 1000),
+    "sample_targeted": (0, 1000),
+    "sample_max_failed": (0, 1000),
+    "retry_days": (1, 365),
+    "max_attempts": (1, 100),
+    "recheck_days": (1, 365),
+}
+#: The other numbers and their range (a share lies above 0 and at most 1).
+_NUMBER = {
+    "min_cover_share": (0.0, 1.0),
+    "outside_max_cover_share": (0.0, 1.0),
+    "guard_failed_share": (0.0, 1.0),
+    "outside_min_degrees": (0.0, 90.0),
+    "min_spread": (0.0, 255.0),
+}
+
+
 def read_display_rules(path: Path = DISPLAY_RULES_FILE) -> DisplayRules:
-    """The rules of the display way, read strictly: exactly the keys below, each of its kind."""
+    """The rules of the display way, read strictly: exactly the keys of :class:`DisplayRules`, each of its kind."""
     data = read_yaml(path)
-    keys = {"paid_offer"}
+    keys = {"paid_offer", *_WHOLE, *_NUMBER}
     if not isinstance(data, dict) or set(data) != keys:
         raise EntryFileError(f"{path.name}: holds exactly {', '.join(sorted(keys))}")
     if not isinstance(data["paid_offer"], bool):
         raise EntryFileError(f"{path.name}: paid_offer is true or false")
-    return DisplayRules(paid_offer=data["paid_offer"])
+    for key, (low, high) in _WHOLE.items():
+        value = data[key]
+        if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
+            raise EntryFileError(f"{path.name}: {key} is a whole number from {low} to {high}")
+    for key, (low, high) in _NUMBER.items():
+        value = data[key]
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not low < value <= high:
+            raise EntryFileError(f"{path.name}: {key} lies above {low:g} and at most {high:g}")
+    if data["tile_size"] not in (256, 512):
+        raise EntryFileError(f"{path.name}: tile_size is 256 or 512")
+    return DisplayRules(**{key: float(v) if key in _NUMBER else v for key, v in data.items()})

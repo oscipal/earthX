@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from earthx.catalog.display import (
+    DISPLAY_RULES_FILE,
     DisplayGrant,
     DisplayKind,
     DisplayRules,
@@ -68,11 +69,49 @@ def test_the_rules_of_the_checkout_have_no_paid_offer() -> None:
     assert read_display_rules() == OFF
 
 
+def _rules_file(tmp_path: Path, old: str = "", new: str = "") -> Path:
+    """The checkout's rules with one line changed."""
+    text = DISPLAY_RULES_FILE.read_text(encoding="utf-8")
+    if old:
+        assert old in text
+        text = text.replace(old, new)
+    path = tmp_path / "display_rules.yaml"
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
 @pytest.mark.parametrize("value", ["true", "false"])
 def test_the_switch_is_read_in_both_positions(tmp_path: Path, value: str) -> None:
-    path = tmp_path / "display_rules.yaml"
-    path.write_text(f"paid_offer: {value}\n", encoding="utf-8")
+    path = _rules_file(tmp_path, "paid_offer: false", f"paid_offer: {value}")
     assert read_display_rules(path) == DisplayRules(paid_offer=value == "true")
+
+
+def test_the_rules_of_the_check_are_read_as_written(tmp_path: Path) -> None:
+    rules = read_display_rules(_rules_file(tmp_path, "min_spread: 2.0", "min_spread: 3"))
+    assert rules.min_spread == 3.0 and isinstance(rules.min_spread, float)
+    assert (rules.guard_min_checked, rules.guard_failed_share) == (20, 0.25)
+    assert (rules.sample_random, rules.sample_targeted, rules.sample_max_failed) == (15, 15, 1)
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("budget_minutes: 60", "budget_minutes: 0"),
+        ("budget_minutes: 60", "budget_minutes: 60.5"),
+        ("tile_size: 256", "tile_size: 300"),
+        ("min_colours: 2", "min_colours: 1"),
+        ("min_cover_share: 0.005", "min_cover_share: 0"),
+        ("guard_failed_share: 0.25", "guard_failed_share: 1.5"),
+        ("guard_failed_share: 0.25", "guard_failed_share: true"),
+        ("max_attempts: 3", "max_attempts: '3'"),
+        ("recheck_days: 30", "recheck_days: null"),
+        ("min_spread: 2.0", "min_spread: -1"),
+        ("sample_max_failed: 1", ""),
+    ],
+)
+def test_a_rule_of_the_check_out_of_range_is_refused(tmp_path: Path, old: str, new: str) -> None:
+    with pytest.raises(EntryFileError, match="display_rules.yaml"):
+        read_display_rules(_rules_file(tmp_path, old, new))
 
 
 @pytest.mark.parametrize(
