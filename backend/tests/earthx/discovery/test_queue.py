@@ -534,13 +534,13 @@ def test_ties_fall_back_to_the_id() -> None:
 
 
 class _Picture:
-    """A value of a way that :class:`Way` does not have yet, as ``display`` will be (adr/0039 A2)."""
+    """A value of a way that :class:`Way` does not have."""
 
     value = "picture"
 
 
 class _PictureWay(ListedWay):
-    """Stands in for the display way: takes what the full way leaves for a CKAN source, confirms no host (F10)."""
+    """A further way: takes what the full way leaves for a CKAN source and confirms no host, like the display way."""
 
     way = _Picture()  # type: ignore[assignment]
 
@@ -613,6 +613,19 @@ def test_k5_shows_only_a_map_image() -> None:
     assert decision.way is Way.LISTED and "display_form" in _codes(decision)
     picture = replace(raster, display_forms={"wms": DisplayKind.MAP_WMS})
     assert decide(_entry("p", source="portal", change=_format_of("wms")), picture).way is Way.DISPLAY
+
+
+def test_way_listed_passes_over_the_display_way() -> None:
+    ctx = _context(steering=replace(STEERING, way={"portal.p": "listed"}), display_forms={"cog": DisplayKind.RASTER})
+    decision = decide(_entry("p", source="portal"), ctx)
+    assert decision.way is Way.LISTED and _codes(decision) == {"way_listed"}
+
+
+def test_a_licence_not_granted_to_the_publisher_allows_no_display() -> None:
+    licences = replace(_catalogue(_licence()), grants=MappingProxyType({}))
+    ctx = _context(steering=STEERING, licences=licences, display_forms={"cog": DisplayKind.RASTER})
+    decision = decide(_entry("p", source="portal"), ctx)
+    assert decision.way is Way.LISTED and "display_licence" in _codes(decision)
 
 
 def test_k6_and_k4_with_a_paid_offer_stay_listed() -> None:
