@@ -308,8 +308,8 @@ Der Aufgabenschnitt liegt in `docs/plans/m5/m5-discovery-und-suche.md` und ist
 maßgeblich; diese Tabelle ist nur die Kurzfassung. Die Abnahme richtet sich nach
 §7 dort (zehn Punkte, Umfang begrenzt durch Otto am 27.11.2026). **Abgenommen
 mit M5-27 (Otto, 29.11.2026);** Belege je Punkt in `docs/plans/m5/m5-27-abnahme.md`:
-sieben Punkte erfüllt, drei mit Abweichung (2, 3, 10), keiner unerfüllt; die
-Ausgabe des Takts vom 29.11. und die Anzeige „Last checked“ reicht Otto nach.
+sieben Punkte erfüllt, drei mit Abweichung (2, 3, 10), keiner unerfüllt;
+Punkt 6 belegt mit der Ausgabe des Takts vom 29.11. (Health-Check 9 von 9).
 Auswertung nach §3: Nacharbeit lag meist am Auftrag oder an der Umgebung, nie
 belegt am Modell; die Zuordnung in 3.2 bleibt (Otto, 29.11.2026), Modell und
 Effort stehen künftig im PR-Text (PR-Vorlage). Nach M5 folgt der Block unten.
