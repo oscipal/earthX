@@ -22,6 +22,7 @@ export default function Popover({
   focusOnOpen = false,
   form = false,
   minWidth = 0,
+  keepWhole = false,
   children,
 }: {
   anchorRef: RefObject<HTMLElement | null>;
@@ -38,6 +39,8 @@ export default function Popover({
   form?: boolean;
   // At least this wide (px), where the anchor is narrower and the window wide enough: the calendar of a date field.
   minWidth?: number;
+  // Never scrolls: where neither side of the anchor has room, it moves beside the anchor (`placePopover`): the calendar of a date field.
+  keepWhole?: boolean;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -59,7 +62,9 @@ export default function Popover({
           onClose();
           return;
         }
-        const next = placePopover(rect, content.scrollHeight, { width: window.innerWidth, height: window.innerHeight }, minWidth);
+        // The border is no part of `scrollHeight`, but of the height the dropdown is given: a dropdown that must not scroll needs it too.
+        const height = content.scrollHeight + (keepWhole ? content.offsetHeight - content.clientHeight : 0);
+        const next = placePopover(rect, height, { width: window.innerWidth, height: window.innerHeight }, minWidth, keepWhole);
         setPlacement((prev) => (prev && JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
       }
     };
@@ -72,7 +77,7 @@ export default function Popover({
     place();
     frame = window.requestAnimationFrame(loop);
     return () => window.cancelAnimationFrame(frame);
-  }, [open, anchorRef, onClose, minWidth]);
+  }, [open, anchorRef, onClose, minWidth, keepWhole]);
 
   // Once per opening, as soon as it is placed (a hidden entry takes no focus).
   const focused = useRef(false);

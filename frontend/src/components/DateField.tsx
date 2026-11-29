@@ -72,7 +72,7 @@ export function DateField({
         <CalendarIcon />
       </button>
       {open && (
-        <Popover anchorRef={field} open onClose={() => setOpen(false)} className="day-calendar-popup" role="dialog" ariaLabel={label} focusOnOpen form minWidth={CALENDAR_WIDTH}>
+        <Popover anchorRef={field} open onClose={() => setOpen(false)} className="day-calendar-popup" role="dialog" ariaLabel={label} focusOnOpen form minWidth={CALENDAR_WIDTH} keepWhole>
           <DayCalendar
             value={value}
             bounds={bounds}

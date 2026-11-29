@@ -107,6 +107,38 @@ def test_the_tile_of_the_standard_visualisation_shows_data(chain: Chain, client:
     assert visible_pixels(response.content) > 0, "the tile holds nodata only"
 
 
+def test_a_tile_without_a_look_is_the_tile_of_the_standard_look(chain: Chain, client: TestClient) -> None:
+    """What QGIS or a TileJSON client sends — the asset alone — is not empty and is the tile the viewer asks for (adr/0041).
+
+    Once per entry, so once per profile and for Sentinel-2: the float rasters of the elevation and meteo-grid profiles had
+    no picture without a stretch, the land cover one without its colours.
+    """
+    bare = client.get(_tile_path(chain, chain.tile), params={"asset": chain.render_asset})
+    standard = client.get(_tile_path(chain, chain.tile), params=render_params(chain.config, chain.render_asset))
+    assert bare.status_code == 200, bare.text
+    assert visible_pixels(bare.content) > 0, "the tile without a look holds nothing to see"
+    assert bare.content == standard.content
+
+
+def test_the_tilejson_without_a_look_gives_a_tile_url_with_a_picture(chain: Chain, client: TestClient) -> None:
+    """The TileJSON an outside client follows (adr/0041): its tile URL, taken as it stands, draws the standard look."""
+    path = f"/collections/{chain.dataset_id}/items/{chain.item['id']}/WebMercatorQuad/tilejson.json"
+    document = client.get(path, params={"asset": chain.render_asset})
+    assert document.status_code == 200, document.text
+    zoom, x, y = chain.tile
+    url = document.json()["tiles"][0].replace("{z}", str(zoom)).replace("{x}", str(x)).replace("{y}", str(y))
+    response = client.get(url)
+    # The URL of the document names no format, so the tile is the one the route picks for its mask; the viewer's own asks for PNG.
+    standard = client.get(
+        _tile_path(chain, chain.tile, suffix="").removesuffix("."),
+        params=[*render_params(chain.config, chain.render_asset), ("tilesize", "256")],
+    )
+    assert response.status_code == 200, response.text
+    assert response.content == standard.content
+    assert response.headers["content-type"] == standard.headers["content-type"]
+    assert visible_pixels(response.content) > 0
+
+
 def test_a_tile_beyond_the_item_is_the_empty_answer_not_an_error(chain: Chain, client: TestClient) -> None:
     zoom, x, y = chain.tile
     far = WEB_MERCATOR_TMS.tile(-170.0, -70.0, zoom)
