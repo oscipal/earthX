@@ -94,6 +94,7 @@ def test_no_kind_has_a_way_to_ask_for_tiles_before_a3() -> None:
     ("footprint", "basis", "block", "regions", "expected"),
     [
         (SWITZERLAND, "source", None, [], SWITZERLAND),
+        (SWITZERLAND, None, None, [], SWITZERLAND),
         (SWITZERLAND, "place", (0.0, 0.0, 1.0, 1.0), [], SWITZERLAND),
         (None, "publisher", (6.0, 46.0, 7.0, 47.0), [SWITZERLAND], (6.0, 46.0, 7.0, 47.0)),
         (SWITZERLAND, "catalog", (6.0, 46.0, 7.0, 47.0), [SWITZERLAND], (6.0, 46.0, 7.0, 47.0)),
