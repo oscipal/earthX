@@ -1,6 +1,6 @@
 # M5-16 — Klassenanteile in der AOI
 
-**Stand:** 29.11.2026, Plan mit Fragen an Otto (§8), gebaut nach den Empfehlungen (§9). Die CSV (F1) wartet auf Ottos Antwort.
+**Stand:** 29.11.2026, Plan **angenommen** (Otto, 29.11.2026: F1 = 1, F2 = 1, F3 = 1, Auslegungen gelten; §10), gebaut wie in §9. Keine CSV.
 **Stufe B.** Höchstens zwei Draft-PRs.
 **Aufgabe (Otto, 29.11.2026; M5-Plan §6.2, `adr/0030` F9):**
 
@@ -111,3 +111,12 @@ Nichts Neues. Die Items von WorldCover brauchen `raster:bands` mit `uint8` (seit
 - Backend: `test_statistics.py::TestValueCounts`, `test_class_shares.py` (Zählung, nodata, ausgeblendete Klasse, gröberes Raster, Punkt auf einer Klasse und auf nodata, Pixelfläche in UTM, EPSG:4326, Web Mercator und über den Antimeridian), `test_result_class_shares.py` (Ergebnis-Route).
 - Frontend: `classShares.test.ts`, `ClassHistogram.test.tsx`, `viewMeasure.test.ts` (Auftrag in `uint8`).
 - Browser-Check `frontend/e2e/class-shares.cjs` (hell und dunkel, 1280 × 800 und 360 × 740): Ansicht mit AOI (Auftrag in `uint8`, zehn Klassen nach Anteil, Farben der Registry, nichts abgeschnitten), Punkt (Klasse des Pixels), Ergebnis nach „Mask by classes“ (Tree cover fehlt). Bei 1280 × 800 passen alle Zeilen, „Other“ prüft der Komponenten-Test.
+
+## 10. Antworten von Otto (29.11.2026)
+
+> F1 = 1, F2 = 1, F3 = 1, die Auslegungen (Prozent, km², alle Bänder mit Klassen inkl. SCL) gelten. Das Scrollen des Einstellungs-Sheets bei 360×740 ist erlaubt (rechte Leiste, Otto 25.11.).
+
+- **F1 = 1:** keine CSV; die Anteile stehen nur im Panel. Der Download bleibt unverändert.
+- **F2 = 1:** Liste unter dem Klassen-Histogramm mit Zeile „Other“, wie gebaut.
+- **F3 = 1:** ohne Zuschnitt auf die AOI keine Anteile, wie gebaut.
+- **A1–A5** gelten. **A6** ist damit bestätigt: Das schmale Sheet der rechten Leiste darf scrollen, die Liste bleibt dort vollständig.
