@@ -5,7 +5,8 @@
 -- `unchecked`: the source did not answer (no answer, `429`, `5xx`, `robots.txt`). `attempts` counts the checks without a
 -- new version of the source (abort rule 17); a new version starts again at 1. `guarded`: the host or the profile failed
 -- for a large share in that run, so the result neither approves nor hides. `deep`: the block was in the run's sample;
--- `deep_outcome` is the result of the deeper check. `batch`: the stem of the approval file whose stack holds the block.
+-- `deep_outcome` is the result of the deeper check. `batch`: the stem of the approval file whose stack holds the block;
+-- it stays while the version does, whatever a later check says, so that Otto's `revoked_on` always finds the block.
 -- `license_ref` and `publisher` are those of the entry at the check: a change of either hides a visible block
 -- (`changed`) until a new approval. `margin` is the smallest distance of a passed check to a threshold (the sample aims
 -- at narrow passes). Only codes and numbers, never an address of the source or the content of a tile.
@@ -31,8 +32,7 @@ CREATE TABLE public.earthx_display_check (
     checked_at    timestamptz NOT NULL,
     CHECK ((outcome = 'passed') = (reason = 'ok')),
     CHECK (deep = (deep_outcome IS NOT NULL)),
-    CHECK (outcome IN ('passed', 'failed') OR (NOT deep AND batch IS NULL)),
-    CHECK (batch IS NULL OR outcome = 'passed')
+    CHECK (NOT deep OR outcome = 'passed')
 );
 
 -- The rotation takes the oldest checks first; the guard counts the results of one run.

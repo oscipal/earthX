@@ -39,7 +39,6 @@ def _check(conn: psycopg.Connection, dataset_id: str, **values: object) -> None:
         {"deep": True},
         {"deep_outcome": "passed"},
         {"outcome": "noted", "reason": "no_extent", "deep": True, "deep_outcome": "failed"},
-        {"outcome": "failed", "reason": "empty", "batch": "2026-11-29-1"},
         {"batch": "2026-11-29"},
         {"batch": "2026-11-29-0"},
         {"margin": -0.1},
