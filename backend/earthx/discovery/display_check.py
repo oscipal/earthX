@@ -37,7 +37,7 @@ __all__ = [
     "VERDICTS",
     "BlockCheck",
     "Fetch",
-    "TileAnswer",
+    "Answer",
     "Unanswered",
     "Verdict",
     "check_block",
@@ -47,7 +47,7 @@ __all__ = [
 
 
 @dataclass(frozen=True, slots=True)
-class TileAnswer:
+class Answer:
     status: int
     content_type: str | None
     body: bytes
@@ -62,7 +62,7 @@ class Unanswered(Exception):
 
 
 #: Fetches one address through ``gateway``; raises :class:`Unanswered` where there is no answer.
-Fetch = Callable[[str], Awaitable[TileAnswer]]
+Fetch = Callable[[str], Awaitable[Answer]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -132,7 +132,7 @@ def _colours_and_spread(images: Sequence[np.ndarray]) -> tuple[int, float]:
     return colours, float(brightness.std())
 
 
-def _image(answer: TileAnswer, size: int, max_bytes: int) -> np.ndarray | Verdict:
+def _image(answer: Answer, size: int, max_bytes: int) -> np.ndarray | Verdict:
     reason = accept_image(answer.status, answer.content_type, answer.body, max_bytes=max_bytes)
     if reason is not None:
         return Verdict("unchecked" if _transient(answer.status) else "failed", reason)
@@ -140,7 +140,7 @@ def _image(answer: TileAnswer, size: int, max_bytes: int) -> np.ndarray | Verdic
     return _UNREADABLE if image is None else image
 
 
-def judge_images(inside: Sequence[TileAnswer], outside: TileAnswer, rules: DisplayRules) -> Verdict:
+def judge_images(inside: Sequence[Answer], outside: Answer, rules: DisplayRules) -> Verdict:
     """The verdict on the tiles inside the extent and the one outside (adr/0039 §8.4)."""
     images = []
     for answer in inside:
@@ -174,7 +174,7 @@ def judge_images(inside: Sequence[TileAnswer], outside: TileAnswer, rules: Displ
 
 #: Per kind of block, how its tiles are judged. Map images here; a raster of our own tiler is PNG with alpha and is
 #: judged the same (A6); vector tiles bring their own judge with A4.
-VERDICTS: dict[DisplayKind, Callable[[Sequence[TileAnswer], TileAnswer, DisplayRules], Verdict]] = {
+VERDICTS: dict[DisplayKind, Callable[[Sequence[Answer], Answer, DisplayRules], Verdict]] = {
     DisplayKind.MAP_WMS: judge_images,
     DisplayKind.MAP_WMTS: judge_images,
     DisplayKind.MAP_OGCAPI: judge_images,
@@ -182,7 +182,7 @@ VERDICTS: dict[DisplayKind, Callable[[Sequence[TileAnswer], TileAnswer, DisplayR
 }
 
 
-async def _fetch_all(fetch: Fetch, urls: Sequence[str]) -> list[TileAnswer] | Verdict:
+async def _fetch_all(fetch: Fetch, urls: Sequence[str]) -> list[Answer] | Verdict:
     try:
         return list(await asyncio.gather(*(fetch(url) for url in urls)))
     except Unanswered as error:

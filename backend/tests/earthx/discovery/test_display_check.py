@@ -17,7 +17,7 @@ from rasterio.io import MemoryFile
 from earthx.catalog import display_tiles
 from earthx.catalog.display import DisplayKind, DisplayRules
 from earthx.catalog.display_tiles import BlockAddress, Tile
-from earthx.discovery.display_check import TileAnswer, Unanswered, check_block, decode, judge_images
+from earthx.discovery.display_check import Answer, Unanswered, check_block, decode, judge_images
 
 RULES = DisplayRules(paid_offer=False)
 SIZE = RULES.tile_size
@@ -48,8 +48,8 @@ def _map(seed: int = 0) -> np.ndarray:
     return bands
 
 
-def _png(bands: np.ndarray) -> TileAnswer:
-    return TileAnswer(200, "image/png", _encode(bands))
+def _png(bands: np.ndarray) -> Answer:
+    return Answer(200, "image/png", _encode(bands))
 
 
 EMPTY = _png(_rgba())
@@ -103,24 +103,24 @@ def test_an_error_image_with_text_everywhere_fails_as_identical() -> None:
 @pytest.mark.parametrize(
     ("answer", "outcome", "reason"),
     [
-        (TileAnswer(404, "image/png", b""), "failed", "http_404"),
-        (TileAnswer(503, "text/html", b""), "unchecked", "http_503"),
-        (TileAnswer(429, "text/plain", b""), "unchecked", "http_429"),
-        (TileAnswer(200, "application/vnd.ogc.se_xml", b"<ServiceExceptionReport/>"), "failed", "not_image"),
-        (TileAnswer(200, "image/png", b"<?xml version='1.0'?><ServiceExceptionReport/>"), "failed", "bad_signature"),
-        (TileAnswer(200, "image/png", b"\x89PNG\r\n\x1a\nbroken"), "failed", "undecodable"),
-        (TileAnswer(200, "image/png", _encode(_map()[:, :128, :128])), "failed", "undecodable"),
+        (Answer(404, "image/png", b""), "failed", "http_404"),
+        (Answer(503, "text/html", b""), "unchecked", "http_503"),
+        (Answer(429, "text/plain", b""), "unchecked", "http_429"),
+        (Answer(200, "application/vnd.ogc.se_xml", b"<ServiceExceptionReport/>"), "failed", "not_image"),
+        (Answer(200, "image/png", b"<?xml version='1.0'?><ServiceExceptionReport/>"), "failed", "bad_signature"),
+        (Answer(200, "image/png", b"\x89PNG\r\n\x1a\nbroken"), "failed", "undecodable"),
+        (Answer(200, "image/png", _encode(_map()[:, :128, :128])), "failed", "undecodable"),
     ],
 )
-def test_a_tile_that_is_no_image_of_the_source(answer: TileAnswer, outcome: str, reason: str) -> None:
+def test_a_tile_that_is_no_image_of_the_source(answer: Answer, outcome: str, reason: str) -> None:
     verdict = judge_images([_png(_map()), answer], EMPTY, RULES)
     assert (verdict.outcome, verdict.reason) == (outcome, reason)
 
 
 def test_an_error_or_nothing_outside_the_extent_is_empty() -> None:
     inside = [_png(_map(0)), _png(_map(5))]
-    assert judge_images(inside, TileAnswer(404, "text/xml", b"<TileOutOfRange/>"), RULES).outcome == "passed"
-    assert judge_images(inside, TileAnswer(502, "text/html", b""), RULES).outcome == "unchecked"
+    assert judge_images(inside, Answer(404, "text/xml", b"<TileOutOfRange/>"), RULES).outcome == "passed"
+    assert judge_images(inside, Answer(502, "text/html", b""), RULES).outcome == "unchecked"
 
 
 class _Request:
@@ -144,8 +144,8 @@ def request_wms(monkeypatch: pytest.MonkeyPatch):
     return hook
 
 
-def _fetch(asked: list[str], *, outside_x: int, legend: TileAnswer | None = None, fail: str | None = None):
-    async def fetch(url: str) -> TileAnswer:
+def _fetch(asked: list[str], *, outside_x: int, legend: Answer | None = None, fail: str | None = None):
+    async def fetch(url: str) -> Answer:
         asked.append(url)
         if fail is not None:
             raise Unanswered(fail)
@@ -174,7 +174,7 @@ def test_the_sample_is_checked_deeper(request_wms) -> None:
     asked: list[str] = []
     fetch = _fetch(asked, outside_x=tiles.outside.x)
 
-    async def both(url: str) -> TileAnswer:
+    async def both(url: str) -> Answer:
         if f"/{tiles.deep_outside.z}/{tiles.deep_outside.x}/" in url:
             return EMPTY
         return await fetch(url)
@@ -188,7 +188,7 @@ def test_the_sample_is_checked_deeper(request_wms) -> None:
 def test_a_bad_legend_is_left_out_without_failing(request_wms) -> None:
     request_wms("https://maps.example.org/legend.png")
     tiles = display_tiles.check_tiles(BOUNDS, outside_degrees=10)
-    bad = TileAnswer(200, "text/html", b"<html/>")
+    bad = Answer(200, "text/html", b"<html/>")
     result = asyncio.run(check_block(BLOCK, BOUNDS, _fetch([], outside_x=tiles.outside.x, legend=bad), RULES))
     assert result.verdict.outcome == "passed" and result.legend is False
 
