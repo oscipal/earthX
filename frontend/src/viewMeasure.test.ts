@@ -34,6 +34,26 @@ const ask = (over: Over = {}) => {
 };
 
 describe('the order for what the view draws', () => {
+  describe('of a band of classes (M5-16)', () => {
+    const CLASSES = [{ value: 10, name: 'tree_cover', title: 'Tree cover', color_hint: '006400' }];
+    const classCollection = { id: 'wc', 'earthx:format': 'cog', 'earthx:bands': [{ name: 'red', 'classification:classes': CLASSES }] } as unknown as Collection;
+    const uint8 = { data_type: 'uint8', nodata: 0 };
+
+    it('asks in the whole type of the band, so that each class is counted', () => {
+      expect(ask({ collection: classCollection, items: [item('a', uint8), item('b', uint8)] })?.order.output).toMatchObject({ dtype: 'uint8', bands: ['red'] });
+    });
+
+    it('stays at float32 where the scenes name other types, none, or one the counts do not cover', () => {
+      expect(ask({ collection: classCollection, items: [item('a', uint8), item('b', SCALED)] })?.order.output).toMatchObject({ dtype: 'float32' });
+      expect(ask({ collection: classCollection, items: [item('a', { nodata: 0 })] })?.order.output).toMatchObject({ dtype: 'float32' });
+      expect(ask({ collection: classCollection, items: [item('a', { data_type: 'int32' })] })?.order.output).toMatchObject({ dtype: 'float32' });
+    });
+
+    it('is float32 for a band without classes, whatever its type', () => {
+      expect(ask({ items: [item('a', uint8)] })?.order.output).toMatchObject({ dtype: 'float32' });
+    });
+  });
+
   it('has no step for a band, and that band as the output in float32', () => {
     const question = ask();
     expect(question?.order).toEqual({

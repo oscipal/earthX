@@ -11,6 +11,25 @@ export const HISTOGRAM_BINS = 64;
 export interface Histogram {
   counts: number[];
   edges: number[];
+  // Each whole value with its count and the area of a pixel in m² (M5-16, `value_counts`, `pixel_area_m2`), where the statistics name
+  // them: a band of few whole values measured over an area. `pixels` are all the pixels of the area, nodata too.
+  values?: ValueCounts;
+}
+
+export interface ValueCounts {
+  counts: [number, number][];
+  pixelArea: number | null;
+  pixels: number;
+}
+
+// The counts of `value_counts`, `undefined` where there are none or they do not read.
+function valueCountsOf(stats: Record<string, unknown>): ValueCounts | undefined {
+  const raw = stats.value_counts;
+  const { count, valid_percent: valid } = stats;
+  if (!Array.isArray(raw) || raw.length === 0 || !finite(count) || !finite(valid) || valid <= 0) return undefined;
+  if (!raw.every((pair) => Array.isArray(pair) && pair.length === 2 && Number.isInteger(pair[0]) && Number.isInteger(pair[1]) && pair[1] > 0)) return undefined;
+  const area = stats.pixel_area_m2;
+  return { counts: raw as [number, number][], pixelArea: finite(area) && area > 0 ? area : null, pixels: Math.round((count * 100) / valid) };
 }
 
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
@@ -24,7 +43,8 @@ export function histogramOf(stats: Record<string, unknown> | null | undefined): 
   if (!counts.every(finite) || !edges.every(finite)) return null;
   for (let i = 1; i < edges.length; i += 1) if (!(edges[i] >= edges[i - 1])) return null;
   if (!(edges[edges.length - 1] > edges[0])) return null;
-  return { counts: counts as number[], edges: edges as number[] };
+  const values = valueCountsOf(stats as Record<string, unknown>);
+  return { counts: counts as number[], edges: edges as number[], ...(values ? { values } : {}) };
 }
 
 const total = (h: Histogram) => h.counts.reduce((sum, n) => sum + Math.max(0, n), 0);

@@ -99,11 +99,14 @@ __all__ = [
     "MASK_NAME",
     "MAX_AREA_PIXELS",
     "RESULT_NAME",
+    "AUTHALIC_RADIUS_M",
     "AreaStatistics",
     "Progress",
     "RunResult",
     "area_factor",
     "area_statistics",
+    "class_figures",
+    "pixel_area_m2",
     "run",
     "worker_environment",
 ]
@@ -908,6 +911,44 @@ def _with_halo(read: Callable[[Window], ImageData], block: Window, halo: int, li
     return pad_image(image, top_row - row0, row1 - bottom_row, left_col - col0, col1 - right_col)
 
 
+#: The radius of the sphere with the area of the WGS 84 ellipsoid (authalic), for the area of a pixel (M5-16).
+AUTHALIC_RADIUS_M = 6_371_007.2
+
+
+def pixel_area_m2(transform: Affine, crs: Any, width: int, height: int) -> float | None:
+    """The area in m² of the pixel in the middle of a ``width`` × ``height`` grid, on the sphere of equal area (M5-16).
+
+    Its four corners go to EPSG:4326, so any CRS counts alike, Web Mercator too; ``None`` without a CRS (a grid placed by
+    GCPs) or where the corners do not reach EPSG:4326.
+    """
+    if crs is None:
+        return None
+    col, row = width // 2, height // 2
+    corners = [transform * (col + dx, row + dy) for dx, dy in ((0, 0), (1, 0), (1, 1), (0, 1))]
+    lons, lats = transform_coordinates(crs, "EPSG:4326", [x for x, _ in corners], [y for _, y in corners])
+    if not all(math.isfinite(value) for value in (*lons, *lats)):
+        return None
+    total = 0.0
+    for index in range(4):
+        lon1, lat1 = lons[index], math.radians(lats[index])
+        lon2, lat2 = lons[(index + 1) % 4], math.radians(lats[(index + 1) % 4])
+        step = (lon2 - lon1 + 180.0) % 360.0 - 180.0  # across the antimeridian the short way
+        total += math.radians(step) * (2.0 + math.sin(lat1) + math.sin(lat2))
+    return abs(total) * AUTHALIC_RADIUS_M**2 / 2.0
+
+
+def class_figures(statistics: BandStatistics, pixel_area: float | None) -> dict[str, Any]:
+    """What a measure adds for a band of few whole values (M5-16): the count of each, and the area of one pixel.
+
+    Empty where :meth:`~earthx.processing.statistics.BandStatistics.value_counts` lists nothing. The area is left out
+    where it is not known; the counts stand alone then.
+    """
+    counts = statistics.value_counts()
+    if not counts:
+        return {}
+    return {"value_counts": counts} | ({} if pixel_area is None else {"pixel_area_m2": pixel_area})
+
+
 def area_factor(width: int, height: int, max_pixels: int = MAX_AREA_PIXELS) -> int:
     """The smallest whole ``k`` for which a grid ``k`` times coarser than ``width`` × ``height`` holds ``max_pixels``."""
     if max_pixels < 1:
@@ -940,7 +981,8 @@ def area_statistics(
     no place in the start of the chain this measures: the numbers of such a step are the result of this very count.
 
     ``histogram`` puts the drawn histogram of a band (:meth:`BandStatistics.histogram`, 64 bins) beside its statistics
-    as the statistics of a result's tiles carry it (UI-03e); a band without a valid value has none.
+    as the statistics of a result's tiles carry it (UI-03e); a band without a valid value has none. With it, a band of few
+    whole values carries the count of each and the area of a pixel (:func:`class_figures`, M5-16).
 
     The GDAL options are the caller's (:func:`run` enters those of `readers`).
     """
@@ -978,6 +1020,7 @@ def area_statistics(
             (finest.width - int(window.col_off)) // factor + int(window.col_off) // factor,
             (finest.height - int(window.row_off)) // factor + int(window.row_off) // factor,
         )
+        pixel_area = None if finest.radar is not None else pixel_area_m2(coarse, meta.crs, width, height)
         for block in _blocks(width, height):
             if factor == 1:
                 image = _read_block(sources, finest.transform, window, block, halo, (finest.width, finest.height))
@@ -996,7 +1039,8 @@ def area_statistics(
             "name": band.name,
             **({} if band.unit is None else {"unit": band.unit}),
             "statistics": statistics.summary(max(inside_pixels, 1), extra_percentiles)
-            | ({"histogram": statistics.histogram()} if histogram and statistics.count else {}),
+            | ({"histogram": statistics.histogram()} if histogram and statistics.count else {})
+            | (class_figures(statistics, pixel_area) if histogram else {}),
         }
         for band, statistics in zip(meta.bands, area, strict=True)
     ]
