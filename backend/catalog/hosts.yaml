@@ -19,6 +19,10 @@ hosts:
   earth-search.aws.element84.com:
     connections: 6
     reason: STAC API of Element 84, no published limit; the platform's default of adr/0005 §6
+  dataset.api.hub.geosphere.at:
+    connections: 1
+    interval_s: 16.0
+    reason: GeoSphere Austria Dataset API, 240 requests an hour and 5 a second (adr/0023 §4.1); one request every 16 s (M5-21 plan F9)
   stacindex.org:
     connections: 2
     interval_s: 1.0

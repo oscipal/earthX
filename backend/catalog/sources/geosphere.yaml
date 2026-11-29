@@ -1,0 +1,27 @@
+# The Dataset API of GeoSphere Austria (adr/0023 §4.1, seed adr/0025 F6, M5-21 plan §4): one find per resource, its
+# title, time and parameters from <resource>/metadata, one request each. No ETag on the list (adr/0025 §3); the hash
+# per find decides. Otto's capture of 28.11.2026 (plan §8) confirmed the field names: 69 resources, 47 of them in the
+# modes below; switched on with that (plan F8).
+source_id: geosphere
+protocol: geosphere
+endpoint: https://dataset.api.hub.geosphere.at/v1
+# The page of a dataset in the Data Hub, {id} the last part of the resource path [S, plan F4]: the link check decides
+# per entry whether the page shows the dataset; no entry becomes visible without a pass.
+catalog_page: https://data.hub.geosphere.at/dataset/{id}
+filter:
+  # "forecast" is prerelease in the documentation of the API.
+  modes: [historical, current]
+  # The API names its licence only in its documentation (adr/0023 §4.1 [P]). A statement like any other, graded by
+  # Otto in licenses/terms.yaml as cc-by-4.0 (K2) on 28.11.2026 (plan F11).
+  licence_statement: https://github.com/Geosphere-Austria/dataset-api-docs
+# The list and one metadata request per resource (47 in the modes below, 69 in all), with room for a 429.
+max_requests_per_run: 150
+max_pages_per_run: null
+rows_per_page: null
+full_every_days: 1
+robots_exception: null
+maturity: stable
+enabled: true
+country: AT
+# The provider's own catalogue, before data.gv.at, which lists GeoSphere among others.
+dedupe_rank: 1

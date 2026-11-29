@@ -158,8 +158,12 @@ class TestTheShareOfTheRegistry:
         assert policy.max_connections_per_host == 3
 
     def test_more_instances_than_a_cap_leave_one_each_and_say_so(self, caplog: pytest.LogCaptureFixture) -> None:
-        policy = policy_from_registry(read_registry(), instances=7)
+        registry = read_registry()
+        policy = policy_from_registry(registry, instances=7)
         assert policy.connections_for("data.geo.admin.ch") == 1
         assert policy.connections_for("copernicus-dem-30m.s3.amazonaws.com") == 4
-        assert "data.geo.admin.ch, earth-search.aws.element84.com" in caplog.text
+        # The hosts whose cap in hosts.yaml is below 7, read from the file: a new host must not break the test.
+        over = sorted(host for host, limit in registry.host_limits.items() if limit.connections < 7)
+        assert "data.geo.admin.ch" in over and "copernicus-dem-30m.s3.amazonaws.com" not in over
+        assert ", ".join(over) in caplog.text
         assert "copernicus" not in caplog.text
