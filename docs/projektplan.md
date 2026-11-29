@@ -2,7 +2,7 @@
 
 > **Rangfolge:** Bei Widerspruch gilt `ENTSCHEIDUNGEN_2026-09-18.md`, danach `KLAERUNGEN.md`, danach dieses Dokument. Dieser Plan ist am 18.09.2026 an die Entscheidungen jenes Tages angepasst; die sieben Hard Constraints aus `ADDING_ESA_DATASETS.md` sind aufgehoben.
 
-Stand: 2026-11-28 · Version 1.6 (§4: Umfang von M5 auf die Abnahme begrenzt, Otto 27.11.2026; Anzeige-Block nach `adr/0039` zwischen M5 und M6, Otto 28.11.2026). Vorher 1.5 (2026-10-20: Viewer-Strang um VP3 ergänzt: UI-01 App-Rahmen und Processing-Manager, UI-02 Basemap und Projektion, direkt nach M4; Otto 12.10. und 20.10.2026). Vorher 1.4: M3 abgenommen am 30.09.2026; M2 abgenommen; M3-Tabelle nach `plans/m3/m3-dritte-quelle-und-interface.md` P1–P24 nachgezogen; Doku-Abgleich nach Fassung 2 des M3-Plans, M3-21
+Stand: 2026-11-29 · Version 1.7 (§4: Stand von M5 nach #455; der Block nach M5 umfasst `adr/0039` und `adr/0040`, Otto 28.11.2026). Vorher 1.6 (§4: Umfang von M5 auf die Abnahme begrenzt, Otto 27.11.2026; Anzeige-Block nach `adr/0039` zwischen M5 und M6, Otto 28.11.2026). Vorher 1.5 (2026-10-20: Viewer-Strang um VP3 ergänzt: UI-01 App-Rahmen und Processing-Manager, UI-02 Basemap und Projektion, direkt nach M4; Otto 12.10. und 20.10.2026). Vorher 1.4: M3 abgenommen am 30.09.2026; M2 abgenommen; M3-Tabelle nach `plans/m3/m3-dritte-quelle-und-interface.md` P1–P24 nachgezogen; Doku-Abgleich nach Fassung 2 des M3-Plans, M3-21
 
 Dieser Plan führt drei Dokumente zusammen und ergänzt, **wie** das Projekt umgesetzt wird:
 
@@ -228,11 +228,11 @@ Reihenfolge und Inhalt folgen den Architektur-Inkrementen (Architekturplan 15.1)
 | M3 | Erste Nicht-STAC-Quelle und Interface-Reflexion | M | 2 bis 3 Wochen |
 | M4 | Processing-Kern mit lokalem Runner | XL | 4 bis 6 Wochen |
 | M5 | Discovery und Suche | XL | 4 bis 6 Wochen |
-| — | Anzeige-Block (`adr/0039`), zwischen M5 und M6 | offen (Umfang je Aufgabe in `adr/0039` §10.2) | offen |
+| — | Block nach M5 (Anzeige-Block `adr/0039` und STAC-Dialekt `adr/0040`), zwischen M5 und M6 | offen (Umfang je Aufgabe in `adr/0039` §10.2) | offen |
 | M6 | Mehrnutzerbetrieb in der Cloud | XL | 4 bis 6 Wochen |
 | M7 | Ausbau in Paketen | offen | laufend |
 
-Parallel ab M2 läuft ein **Viewer-Strang** (VP1, VP2, VP3) mit Frontend-Aufgaben, die vom Kern weitgehend unabhängig sind und sich gut für parallele Sitzungen eignen. **VP3 kommt direkt nach der M4-Abnahme und vor M5** (Otto, 20.10.2026); M5 und M6 behalten ihre Nummern. Der **Anzeige-Block** (`adr/0039`) folgt direkt nach der Abnahme von M5 und liegt vor M6 (Otto, 28.11.2026); er bekommt keine Meilensteinnummer.
+Parallel ab M2 läuft ein **Viewer-Strang** (VP1, VP2, VP3) mit Frontend-Aufgaben, die vom Kern weitgehend unabhängig sind und sich gut für parallele Sitzungen eignen. **VP3 kommt direkt nach der M4-Abnahme und vor M5** (Otto, 20.10.2026); M5 und M6 behalten ihre Nummern. Der **Block nach M5** (`adr/0039` Anzeige-Block, `adr/0040` STAC-Dialekt) folgt direkt nach der Abnahme von M5 und liegt vor M6 (Otto, 28.11.2026); er bekommt keine Meilensteinnummer.
 
 ### M0 — Projekt-Setup
 
@@ -312,18 +312,18 @@ Health-Status je Quelle ist **nicht** Teil von M3, sondern kommt mit M5.
 | Abnahme | Ein Harvest-Lauf erzeugt Review-Vorschläge als PRs; ein erneuter Lauf ohne Quelländerung kostet nur bedingte Requests; Bewertungs-Set besteht |
 | Deine Entscheidungen | welche Register und Portale; Review-Regeln; Lizenz-Freigaben (immer du) |
 | Modelle | Pipeline `opusplan`; je Protokoll ein Sonnet-Issue; `license-checker` liefert Vorschläge |
-| Umfang (Otto, 27.11.2026) | M5 ist auf die Abnahme begrenzt (`docs/plans/m5/m5-discovery-und-suche.md` §7). **In M5 bleiben:** M5-21, M5-24 (mit Schalter für den Takt: lokal aus, auf dem Server in M6 automatisch; Otto, 28.11.2026), V3–V9, M5-25, M5-16, der zweite Harvest-Lauf, M5-27. **Nach M5 verschoben:** M5-49 bis M5-54, DS-05b bis DS-05f, M5-44 bis M5-48, UI-07, M5-57, M5-63, M5-33, M5-34; sie laufen nach dem Anzeige-Block und vor M6, jeweils auf Ottos Auftrag (28.11.2026). Die Einzelheiten stehen im M5-Plan §6.2 und §6.3 |
+| Umfang (Otto, 27.11.2026) | M5 ist auf die Abnahme begrenzt (`docs/plans/m5/m5-discovery-und-suche.md` §7). **In M5 bleiben:** M5-21, M5-24 (mit Schalter für den Takt: lokal aus, auf dem Server in M6 automatisch; Otto, 28.11.2026), V3–V9, M5-25, M5-16, der zweite Harvest-Lauf, M5-27. **Stand 29.11.2026 (nach #455):** erledigt V2, V3, V4, V6, V8, V9 (ADR `adr/0040`), M5-21, M5-24, Kachel-Standard-Look (`adr/0041`); es laufen V5 und M5-25; offen V7, M5-16, M5-27 (Einzelheiten im M5-Plan §6.1, §6.2). Der volle Weg wird nicht weiter mit Einzel-Onboardings gefüttert; V5 und V7 werden für M5 fertig gebaut (Otto, 28.11.2026). **Nach M5 verschoben:** M5-49 bis M5-54, DS-05b bis DS-05f, M5-44 bis M5-48, UI-07, M5-57, M5-63, M5-33, M5-34; sie laufen nach dem Anzeige-Block und vor M6, jeweils auf Ottos Auftrag (28.11.2026). Die Einzelheiten stehen im M5-Plan §6.2 und §6.3 |
 
-### Anzeige-Block — alles Anzeigbare auf die Karte (`adr/0039`, zwischen M5 und M6)
+### Block nach M5 — alles Anzeigbare auf die Karte (`adr/0039`) und allgemeiner STAC-Dialekt (`adr/0040`), zwischen M5 und M6
 
 | | |
 |---|---|
-| Ziel | Jeder Datensatz, dessen Lizenz die Anzeige erlaubt, ist auf der Karte sichtbar: Kartendienste, Vektordaten, weitere Raster; dritter Weg „Anzeige“ für gelistete Einträge nach `adr/0039` (angenommen, Otto 28.11.2026, F1–F13 je Option 1) |
+| Ziel | Jeder Datensatz, dessen Lizenz die Anzeige erlaubt, ist auf der Karte sichtbar: Kartendienste, Vektordaten, weitere Raster; dritter Weg „Anzeige“ für gelistete Einträge nach `adr/0039` (angenommen, Otto 28.11.2026, F1–F13 je Option 1). Dazu die Umsetzung des allgemeinen STAC-Dialekts nach `adr/0040` (angenommen, Otto 28.11.2026; V9 gilt für M5 mit dem ADR als erledigt) |
 | Beginn | direkt nach der Abnahme von M5 (Otto, 28.11.2026); vorher nur, was der M5-Plan §6.2 als Voraussetzung nennt |
-| Inhalt | Die Aufgaben A1 bis A11 mit A2a aus `adr/0039` §10.2, in dessen Reihenfolge (F13 = 1: A1 und A2 zuerst, dann nach Zahl der Einträge): **A1** Stufe `display` und Anzeige-Block in Postgres; **A2** Prüfschritt `harvest-display` mit Freigabe nach festen Regeln; **A2a** Lizenzregeln für die Kartenwege (Otto stuft ein; rund 14 500 Einträge ohne eingestufte Lizenz); **A3** Kartendienste als Bild; **A4** Vektor-Import mit Spike zu GDAL; **A5** Stil der Quelle; **A6** weitere Raster, NetCDF direkt; **A7** Vektor-Dienste über der Grenze; **A8** Zuschnitt und Export für Vektoren; **A9** OGC API Tiles/Maps (ruht, keine Einträge im Bestand); **A10** ADR „Vektoren im Rezept“ (Stufe C); **A11** Umprojektion von Kartenbildern, nur bei Bedarf. Stufe, Abhängigkeit und Umfang je Aufgabe stehen im ADR |
-| Abnahme | je Aufgabe nach `adr/0039` §10.2; eine Gesamtabnahme des Blocks legt der Plan der ersten Aufgabe fest (offen) |
+| Inhalt | Die Aufgaben A1 bis A11 mit A2a aus `adr/0039` §10.2, in dessen Reihenfolge (F13 = 1: A1 und A2 zuerst, dann nach Zahl der Einträge): **A1** Stufe `display` und Anzeige-Block in Postgres; **A2** Prüfschritt `harvest-display` mit Freigabe nach festen Regeln; **A2a** Lizenzregeln für die Kartenwege (Otto stuft ein; rund 14 500 Einträge ohne eingestufte Lizenz); **A3** Kartendienste als Bild; **A4** Vektor-Import mit Spike zu GDAL; **A5** Stil der Quelle; **A6** weitere Raster, NetCDF direkt; **A7** Vektor-Dienste über der Grenze; **A8** Zuschnitt und Export für Vektoren; **A9** OGC API Tiles/Maps (ruht, keine Einträge im Bestand); **A10** ADR „Vektoren im Rezept“ (Stufe C); **A11** Umprojektion von Kartenbildern, nur bei Bedarf. Stufe, Abhängigkeit und Umfang je Aufgabe stehen im ADR. **`adr/0040` §11:** **S1** Steckbrief und Ableitung (`catalog/stac_profiles.py`, rein, offline); **S2** Messreihe im Harvest-Lauf; **S3** allgemeiner Dialekt `stac-api-v1` mit Vergleichstest und Wechsel der FSDI (mit der ersten neuen STAC-Quelle, mögliche erste Quelle: `geoservice.dlr.de`); **S4** Probe und Warteschlange (Regel „Adapter“); S1 → S2 → S3, S4 nach S1 (Otto, 28.11.2026: S1–S4 kommen nach der Abnahme von M5, zusammen mit dem Block zu `adr/0039`) |
+| Abnahme | je Aufgabe nach `adr/0039` §10.2 und `adr/0040` §11; eine Gesamtabnahme des Blocks legt der Plan der ersten Aufgabe fest (offen) |
 | Deine Entscheidungen | Lizenz-Einstufung der wartenden Angaben (A2a, immer du); Spike-Ergebnis zu GDAL im Image (A4); Status von A9 bis A11 steht im ADR fest (A9 ruht, A10 ADR, A11 bei Bedarf; keine Pflicht, Otto 28.11.2026) |
-| Modelle | nach Stufe laut ADR: Spike und ADR (A4, A10) Stufe C mit `architect`; Umsetzung Stufe B; `license-checker` liefert die Vorschläge für A2a |
+| Modelle | nach Stufe laut ADR: Spike und ADR (A4, A10) Stufe C mit `architect`; Umsetzung Stufe B; `license-checker` liefert die Vorschläge für A2a; S1 bis S4 Stufe B |
 
 ### M6 — Mehrnutzerbetrieb in der Cloud (Inkrement 6)
 
