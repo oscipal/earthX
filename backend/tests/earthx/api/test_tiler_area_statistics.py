@@ -239,13 +239,15 @@ def _job_statistics(document: dict[str, Any], workdir: Path) -> list[dict[str, A
 
 
 EXTRA = {f"percentile_{percent}" for percent in MEASURE_PERCENTILES} | {"histogram"}
+#: What a measure adds for a band of few whole values (M5-16).
+CLASS_FIGURES = {"value_counts", "pixel_area_m2"}
 
 
 def _statistics(response) -> list[dict[str, Any]]:
-    """The statistics of the answer as the result carries them: without the percentiles and the histogram a measure adds."""
+    """The statistics of the answer as the result carries them: without what a measure adds."""
     assert response.status_code == 200, response.text
     return [
-        {name: value for name, value in band["statistics"].items() if name not in EXTRA}
+        {name: value for name, value in band["statistics"].items() if name not in EXTRA | CLASS_FIGURES}
         for band in response.json()["bands"]
     ]
 

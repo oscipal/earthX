@@ -6,7 +6,8 @@ AOI its result would carry. The order becomes a recipe through the job's own int
 (:func:`~earthx.api.intake.estimate_order`, no request to an asset), the recipe is read and counted
 by the job's own code (:func:`~earthx.processing.core.area_statistics`): the colour scale of the
 preview is then the one of the result. Each band carries the 64-bin histogram of its values beside its numbers, as the
-statistics of a result's tiles do (UI-03e).
+statistics of a result's tiles do (UI-03e), and a band of few whole values the count of each with the area of a pixel,
+for the shares of classes (M5-16).
 
 An order without ``aoi`` is measured too (NM4-71, adr/0014 Nachtrag NM4-71): the intake puts the union of the
 footprints of the scenes in its place, as it does for a job. The route still reads at most
@@ -77,7 +78,7 @@ def area_statistics_cache_key(recipe: Any) -> str:
     from earthx.processing.recipe import recipe_hash
 
     payload = json.dumps(
-        {"kind": "area-statistics/v4", "earthx": earthx.__version__, "recipe": recipe_hash(recipe)},
+        {"kind": "area-statistics/v5", "earthx": earthx.__version__, "recipe": recipe_hash(recipe)},
         separators=(",", ":"),
         sort_keys=True,
     )
