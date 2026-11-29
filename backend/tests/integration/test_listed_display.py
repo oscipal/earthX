@@ -76,6 +76,10 @@ def _state(conn: psycopg.Connection, dataset_id: str) -> tuple[str | None, str, 
         {"legend": "http://maps.example.org/legend.png"},
         {"artifact": "display/entry-a/abcd1234/"},  # a map image has no files of ours
         {"format": "image/tiff"},
+        {"format": None},
+        {"endpoint": "https://user:secret@maps.example.org/wms"},
+        {"endpoint": "https://maps.example.org@other.example.org/wms"},
+        {"legend": "https://user:secret@maps.example.org/legend.png"},
         {"layer": None},
         {"kind": "map_wmts"},  # without a tile matrix set
         {"kind": "vector", "format": None, "tier": "display_unmodified"},  # K5: only map images
@@ -165,6 +169,24 @@ def test_a_block_hidden_for_another_reason_stays_hidden(conn: psycopg.Connection
     assert _state(conn, "entry-a") == (None, "display_hidden", "check_failed")
     apply_display_licences(conn, TERMS, OFF)
     assert _state(conn, "entry-a") == ("display", "display_hidden", "check_failed")
+
+
+def test_a_class_that_allows_nothing_replaces_the_switch_as_reason(conn: psycopg.Connection) -> None:
+    _entry(conn, "entry-a", "lic-k4")
+    _block(conn, "entry-a")
+    apply_display_licences(conn, TERMS, ON)
+    conn.execute("UPDATE public.earthx_listed_entry SET license_ref = 'lic-k6' WHERE dataset_id = 'entry-a'")
+    apply_display_licences(conn, TERMS, OFF)
+    assert _state(conn, "entry-a") == (None, "display_hidden", "licence")
+
+
+def test_a_narrower_class_changes_only_the_tier_of_a_map_image(conn: psycopg.Connection) -> None:
+    _entry(conn, "entry-a", "lic-k1")
+    _block(conn, "entry-a")
+    conn.execute("UPDATE public.earthx_listed_entry SET license_ref = 'lic-k1+lic-k5' WHERE dataset_id = 'entry-a'")
+    changes = apply_display_licences(conn, TERMS, OFF)
+    assert _state(conn, "entry-a") == ("display_unmodified", "display_visible", None)
+    assert (changes.updated, changes.hidden) == (1, {})
 
 
 def test_a_second_run_writes_no_row(conn: psycopg.Connection) -> None:

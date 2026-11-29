@@ -17,13 +17,14 @@ CREATE TABLE public.earthx_listed_display (
     dataset_id       text        COLLATE "C" PRIMARY KEY
                                  REFERENCES public.earthx_listed_entry (dataset_id) ON DELETE CASCADE,
     kind             text        NOT NULL CHECK (kind IN ('map_wms', 'map_wmts', 'map_ogcapi', 'vector', 'raster')),
-    endpoint         text        NOT NULL CHECK (endpoint ~ '^https://[^/?#\s]+'),
+    -- An address without user or password (no `@` before the path): nothing secret is ever stored here.
+    endpoint         text        NOT NULL CHECK (endpoint ~ '^https://[^/?#\s@]+([/?#]|$)'),
     layer            text        CHECK (layer <> ''),
     style            text        CHECK (style <> ''),
     format           text        CHECK (format <> ''),
     tile_matrix_set  text        CHECK (tile_matrix_set <> ''),
     -- The address of the source's legend, or `style` for a legend made from the platform's own style.
-    legend           text        CHECK (legend ~ '^https://[^/?#\s]+' OR legend = 'style'),
+    legend           text        CHECK (legend ~ '^https://[^/?#\s@]+([/?#]|$)' OR legend = 'style'),
     attribution      text        CHECK (attribution <> ''),
     version          text        NOT NULL CHECK (version <> ''),
     -- The prefix of the derived files in the platform's object store (adr/0039 §5.2, §6.2).
@@ -38,7 +39,8 @@ CREATE TABLE public.earthx_listed_display (
     approved_on      date,
     CHECK (min_zoom <= max_zoom),
     -- A map image is the source's own: nothing of it lies in the object store, and it is PNG, JPEG or WebP.
-    CHECK (kind NOT LIKE 'map\_%' OR (artifact IS NULL AND format IN ('image/png', 'image/jpeg', 'image/webp'))),
+    CHECK (kind NOT LIKE 'map\_%' OR (artifact IS NULL AND format IS NOT NULL
+                                      AND format IN ('image/png', 'image/jpeg', 'image/webp'))),
     CHECK (kind NOT IN ('map_wms', 'map_wmts') OR layer IS NOT NULL),
     CHECK (kind <> 'map_wmts' OR tile_matrix_set IS NOT NULL),
     -- K5 (F9 = 1): only the unchanged map image of the source.
