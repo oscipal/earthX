@@ -3,7 +3,8 @@
 - **Aufgabe:** A2a aus `docs/adr/0039-alles-anzeigbare-auf-die-karte.md` §10.2 und §14, Auftrag von Otto vom 29.11.2026.
 - **Stufe:** B. Lizenzen werden nie automatisch eingestuft: Dieser Plan bereitet die Einstufung vor, Otto entscheidet (§5).
 - **Stand:** `main` bei `ef2302e`, Läufe unter `docs/harvest/laeufe/` (25., 27. und 29.11.2026), Zählung aus `adr/0039` Anhang A (Ottos Lauf vom 28.11.2026).
-- **Geändert in diesem PR bis zu Ottos Antworten:** nur dieser Plan und eine Zeile im Entscheidungslog. Sichtbarkeit, Code, `terms.yaml`, `spellings.yaml`, `not_a_licence.yaml` und Freigaben bleiben unverändert.
+- **Antworten Otto (29.11.2026):** F1–F7 jeweils Option 1. Ottos Lauf des Skripts aus §6 am selben Tag (Ergebnis in §8). Neu gefragt: F8 (Fälle `not_granted`); dazu F9 aus der Auswertung.
+- **Geändert in diesem PR:** dieser Plan; `terms.yaml` (F4, F5), `grant-to-all.yaml` (F4), `not_a_licence.yaml` (F6); Nachtrag in `adr/0039` §10.1 (F2); Entscheidungslog. Sichtbarkeit, Code und `grants/*.yaml` bleiben unverändert; die Zeilen in `grants/` schreibt `discovery grants` im nächsten Lauf.
 - **Echte Quellen:** nicht abgerufen. Die Links zu Lizenztexten in §4 sind die bekannten Adressen der Lizenzgeber, nicht neu geprüft.
 
 **Belegstufen** wie in `adr/0039`: [P] Code und Regeln im Repo, [M] gezählt aus Dateien im Repo, [A] Einschätzung.
@@ -282,3 +283,53 @@ Write-Host "Fertig: $out"
 - Tests: `backend/tests/catalog` (Lader der Lizenzdateien), `test_module_boundaries.py`, `ruff`, `lint-imports`.
 - Entscheidungslog: eine Zeile mit Ottos Antworten.
 - F1 setzt A1 um, nicht dieser PR.
+
+## 8. Ergebnis von Ottos Lauf (29.11.2026)
+
+`lauf.txt`: 36 Lizenzen aus `terms.yaml`. Die Ausgabe hat PowerShell in Codepage 850 gelesen. Umlaute stehen deshalb verschoben in den Dateien (z. B. `├ñ` für `ä`); für die Auswertung habe ich sie zurückgerechnet.
+
+- **Ursache bestätigt** (`ursache.csv`): 8 308 sichtbare Einträge mit zusammengesetzter Lizenz, bei keinem fehlt ein Teil in `terms.yaml`. Die 2 sichtbaren ohne `license_ref` sind die Handeinträge aus `backend/catalog/listed/`. Die häufigsten Paare (`zusammengesetzt.csv`): `cc0-1.0+dl-de-by-2.0` 3 205, `cc0-1.0+dl-de-zero-2.0` 2 032, `cc-by-4.0+dl-de-by-2.0` 826, `cc-by-nc-3.0-de+cc0-1.0+dl-de-zero-2.0` 803, `cc-by-nc-3.0-de+cc0-1.0` 492.
+- **Berichtigte Zahlen je Weg:** Nachtrag in `adr/0039` §10.1. Kartendienste sichtbar und erlaubt: 16 985, davon 1 305 unter K4 durch eine zusammengesetzte Lizenz mit `cc-by-nc-3.0-de`.
+- **Die 6 381 wartenden Kartendienste** (`wartend-gruende.csv`, govdata): `not_granted` 6 002, `unknown_licence` 373, `no_licence` 6. Bei fsdi-stac haben die wartenden Einträge keinen Kartenweg.
+- **Gruppen aus §4 mit Kartenweg (F7):** Von den neuen Angaben stehen nur wenige an Einträgen mit Kartenweg (Zahl mit Kartenweg / davon Kartendienst): #7 `dl-by-nc-de/1.0` 6 / 6, #8 „Rücksprache“ 7 / 7, #9 `http://dcat-ap.de/def/licenses` 2 / 2, #14 `gpl/3.0` 1 / 1, #15 CC BY-NC-SA 4 / 0, #16 ODbL 3 / 0, sonst je 1–3 ohne Kartendienst. An der Reihenfolge der Vorschläge ändert das nichts.
+- **Eingetragen nach F4–F6:** die fünf Lizenzen aus §4 (#7, #12–#15) in `terms.yaml` und `grant-to-all.yaml`, die ODbL-Angabe (#16) als `matches` von `odbl-1.0`. Dazu 21 Angaben in `not_a_licence.yaml`: 20 wörtlich, mDRONES4rivers nur mit dem Anfang (`match: prefix`), weil die Angabe danach Personen nennt.
+- **Nicht eingetragen**, weil der volle Wortlaut fehlt (in den Laufdateien gekürzt, ohne Kartenweg also nicht in `wartend.csv`): die beiden LBA-Fassungen (#17) und „AGB siehe …“ (Zeilenumbruch nicht sicher). Sie warten weiter; der nächste Lauf zeigt sie wieder.
+
+## 9. F8 — Fälle `not_granted` nach Lizenz und Herausgeber
+
+**Befund [M, `wartend.csv`, zurückgerechnet mit dem Lader]:** Alle Kennungen K1–K5 sind schon jedem Herausgeber jeder Quelle freigegeben (`grant-to-all.yaml`, Otto 20.11.2026). **K1/K2-Lizenzen zusätzlich in `grant-to-all.yaml` aufzunehmen, gäbe deshalb keinen einzigen Eintrag frei.** `not_granted` entsteht, weil im selben Fund eine Lizenz steht, die nie freigegeben wird, oder weil ein Herausgeber fehlt.
+
+| Gruppe | Einträge mit Kartenweg | davon Kartendienst | Herausgeber (Obergrenze) | was blockiert | würde frei durch |
+|---|---|---|---|---|---|
+| K1–K5 **und** K6 im selben Fund | 5 695 | **5 489** | 111 (Kartendienste) | `other-closed` bzw. `nb-gdikom-b` neben einer offenen Lizenz | nur eine neue Regel (F8) |
+| davon `cc0-1.0` + `other-closed` | 5 064 | 5 062 | 71 | | |
+| davon `cc0-1.0` + `other-closed` + `dl-de-by-2.0` | 147 | 147 | 13 | | |
+| davon `cc-by-nc-3.0-de` + `cc0-1.0` + `other-closed` + `dl-de-zero-2.0` | 96 | 96 | 1 | | |
+| davon `cc0-1.0` + `other-closed` + `dl-de-zero-2.0` | 62 | 62 | 7 | | |
+| davon `other-closed` + `dl-de-by-2.0` | 47 | 40 | 5 | | |
+| davon `cc-by-4.0` + `other-closed` | 161 | 27 | 2 | | |
+| davon `cc-by-4.0` + `nb-gdikom-b` | 23 | 23 | 1 | | |
+| nur K6 (`other-closed` 833, `other-open` 56, `other-opensource` 43, `nb-gdikom-b` 11, `andere` 2) | 945 | 431 | 102 | K6 | nichts (F3 = 1) |
+| nur K1–K5, ohne Herausgeber | 112 | 81 | 0 | keine Zeile in `grants/` möglich | nichts (§4 #2) |
+| amtliches Werk | 6 | 1 | 6 | `de-official-work` nicht freigegeben | nichts (F3 = 1) |
+
+- Die Namen der Herausgeber stehen nicht in den Ausgaben des Skripts (nur ihre Zahl). Die Warteliste des Laufs vom 29.11. (`govdata-classify.md`) nennt für `other-closed` als größte: Moers 385, Zentrale Stelle GDI-RP 382, VG Daun 344, VG Gerolstein 310, VG Rhein-Mosel 295, VG Wittlich-Land 265, Landesbetrieb Küstenschutz Schleswig-Holstein 257, VG Bitburger Land 241, Rhein-Erft-Rur 241 (alle Wege, `mixed` und `nur K6` zusammen).
+- **Warum der gemischte Fall eine echte Frage ist [P, A]:** govdata liefert eine Lizenz für den Datensatz (`license_id`) und je Ressource (`license`). `discovery/ckan.py` legt alle in eine Liste und merkt sich nicht, welche zu welcher Ressource gehört. Steht `other-closed` an der WMS-Ressource selbst, darf ihr Bild nicht angezeigt werden, auch wenn die Datei daneben CC0 ist. Steht `other-closed` an einer anderen Ressource, darf es. Heute ist das nicht zu unterscheiden.
+
+**F8 — Funde mit offener Lizenz und K6 zugleich (5 489 Kartendienste)**
+
+1. Bleiben gesperrt, bis die Lizenz je Ressource bekannt ist. Folgeaufgabe, Stufe B: `ckan.py` merkt sich die Lizenz je Ressource (`distributions[].license`). Für das Kartenbild entscheidet die Lizenz der Ressource des Dienstes, für den Eintrag bleibt es bei der engsten. Der erste Lauf danach zählt, wie viele der 5 489 frei werden. **Empfehlung:** Das ist die einzige Regel, die nicht raten muss.
+2. Die offene Lizenz gilt, `other-closed` daneben wird übergangen. Gibt sofort bis zu 5 489 Kartendienste frei; falsch, wo `other-closed` am Dienst selbst steht.
+3. Bleiben gesperrt, kein weiterer Schritt.
+
+## 10. F9 — Kennungen von RDF-Knoten als Lizenzangabe
+
+**Befund [M]:** 343 wartende Kartendienste (dazu 456 Einträge mit anderem Kartenweg) scheitern an Angaben wie `N2096d64d871f4ec3803085a35341272c`: `N` und 32 Hex-Zeichen, die Kennung eines leeren RDF-Knotens, die govdata statt einer Lizenz liefert. Bei 334 dieser Kartendienste ist alles andere K1/K2 (meist `dl-by-de/2.0`). Diese Kennungen sind je Eintrag verschieden, deshalb hilft keine Zeile in `not_a_licence.yaml`.
+
+**F9 — Wie mit solchen Kennungen umgehen?**
+
+1. Neue Regel im Lader: Eine Angabe aus genau `N` und 32 Kleinbuchstaben-Hex ist nie eine Lizenz (wie `not_a_licence.yaml`, aber als Muster). Code in `catalog/licences.py` mit Test, eigener kleiner PR, Stufe B. Danach werden rund 334 Kartendienste mit K1/K2 nach den Regeln freigegeben. **Empfehlung.**
+2. Dasselbe, aber schon beim Extrahieren in `discovery/ckan.py` verwerfen.
+3. Nichts tun; die Einträge warten weiter.
+
+Antwort am Handy z. B.: „F8 1, F9 1“.
