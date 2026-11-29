@@ -9,8 +9,13 @@ Punkte 1–10, Umfang begrenzt durch Otto am 27.11.2026), Stand `main` bei Commi
 dem Umfang vom 27.11.2026 zur Abnahme gehören (M5-21, M5-24, V3–V9, M5-25,
 M5-16, zweiter Harvest-Lauf), sind gemergt (Abschnitt 13).
 **Muster:** `docs/plans/m3/m3-15-abnahme.md`, `docs/plans/m4/m4-20-abnahme.md`.
+**Abgenommen von Otto am 29.11.2026**, mit den drei Abweichungen (Punkte 2, 3,
+10). Fragen 1–4 je Option 1 (Abschnitt 16). **Otto reicht nach:** die Ausgabe des
+Takts und was er unter „Last checked“ sieht (Abschnitt 11 A und B); beides ist
+bei der Sitzung bis zum Ende nicht angekommen.
 **Stufe C, keine Codeänderung.** Dieser PR ändert nur Dokumente (Bericht,
-Projektplan §4, Entscheidungslog).
+Projektplan §4, Entscheidungslog) und, mit Ottos Erlaubnis vom 29.11.2026, eine
+Zeile in `.github/pull_request_template.md` (Frage 4).
 
 **Material von Otto (29.11.2026), in diesem Bericht zitiert:**
 
@@ -22,10 +27,11 @@ Projektplan §4, Entscheidungslog).
 - Prüflauf aus V5 am 29.11.2026 an einem Test-PR grün.
 - „Last checked“ steht im Data catalogue; Otto prüft und bestätigt im Review.
 
-Die Ausgabe des Takts (`takt.txt`) ist mit dem Auftrag nicht bei dieser Sitzung
-angekommen und liegt nicht im Repo (sie geht nach `..\earthx-ausgaben\`,
-`m5-24-takt-und-health.md` §3.8). Die Zahlen oben stehen deshalb so, wie Otto
-sie im Auftrag nennt; die Prüfanleitung (Abschnitt 11) bittet um die Zeilen.
+Die Ausgabe des Takts (`takt.txt`) ist weder mit dem Auftrag noch mit Ottos
+Antworten bei dieser Sitzung angekommen und liegt nicht im Repo (sie geht nach
+`..\earthx-ausgaben\`, `m5-24-takt-und-health.md` §3.8). Die Zahlen oben stehen
+deshalb so, wie Otto sie im Auftrag nennt; die Zeilen reicht Otto nach
+(Abschnitt 11 B).
 
 **Was dieser Bericht nicht ersetzt:** die Sichtprüfung durch Otto (Abschnitt
 11) und die Prüfung gegen echte Quellen. Aus einer Cloud-Sitzung erreicht
@@ -40,14 +46,14 @@ in Abschnitt 12.
 |---|---|---|
 | 1 | Quellen von Hand mit vollständiger Checkliste und Eigenheiten | **erfüllt** |
 | 2 | Harvest-Lauf erzeugt Kandidaten und mit `discovery propose` einen Branch, höchstens 20 je Quelle | **mit Abweichung erfüllt:** kein Draft-PR, sondern ein PR mit Merge nach Regeln (Ottos Entscheidung in M5-67) |
-| 3 | Zweiter Lauf ohne Quelländerung: bedingt bzw. Inhalts-Hash, je Quelle im Bericht | **mit Abweichung erfüllt:** Verhalten belegt, aber die `README.md` der Läufe weist es je Quelle nicht aus (Frage 2) |
+| 3 | Zweiter Lauf ohne Quelländerung: bedingt bzw. Inhalts-Hash, je Quelle im Bericht | **mit Abweichung erfüllt:** Verhalten belegt, aber die `README.md` der Läufe weist es je Quelle nicht aus; von Otto hingenommen, Aufgabe nach M5 (Frage 2) |
 | 4 | Bewertungs-Set nach `adr/0026` F5 in der CI ohne Netz | **erfüllt** (Deutsch 0,952 / 0,849, Englisch 1,0 / 0,906) |
 | 5 | Data catalogue: Fenster, gruppiert, Suche, AOI-Schalter; gelistete mit Link und Marke für Konto-Quellen | **erfüllt**; die Marke ist das Abzeichen „Account“, das Schloss kommt mit M5-44 ff. |
-| 6 | „Last checked“ je Datensatz, aus einem echten Lauf | **erfüllt** nach Ottos Angabe (Takt 29.11.: 9/9); Sichtprüfung im Review |
+| 6 | „Last checked“ je Datensatz, aus einem echten Lauf | **erfüllt** nach Ottos Angabe (Takt 29.11.: 9/9); Ausgabe und Anzeige reicht Otto nach |
 | 7 | Startprüfung `adr/0024` durch Tests; Prototyp lädt nur lokal mit Schalter | **erfüllt** |
 | 8 | JSON-LD je Datensatz und Sitemap | **erfüllt** (nur volle Einträge, F1 = 1) |
 | 9 | Sentinel-1: DS-04 und DS-05a gemergt | **erfüllt** |
-| 10 | Skalierbarkeit: M5-35 liegt vor, jeder Befund behoben oder zurückgestellt; mehrere Instanzen ohne Mehrlast auf Quellen | **mit Abweichung erfüllt:** vier kleine Befunde (W2, W3, W4, Teil von W6) ohne ausdrückliche Entscheidung (Frage 3) |
+| 10 | Skalierbarkeit: M5-35 liegt vor, jeder Befund behoben oder zurückgestellt; mehrere Instanzen ohne Mehrlast auf Quellen | **mit Abweichung erfüllt:** vier kleine Befunde (W2, W3, W4, Teil von W6) hatten keine Entscheidung; Otto hat sie am 29.11. nach M6 zurückgestellt (Frage 3) |
 
 ---
 
@@ -177,7 +183,9 @@ govdata setzt einen vollen Durchgang fort). Ein Lauf, der „kein neuer Branch�
 zeigt, liegt damit nicht vor.
 
 **Ergebnis:** Punkt 3 mit Abweichung erfüllt. Das Verhalten ist durch Tests,
-M5-19 und den Takt belegt, der Ausweis im Lauf-Bericht fehlt (Frage 2).
+M5-19 und den Takt belegt, der Ausweis im Lauf-Bericht fehlt. Otto hat die
+Abweichung am 29.11.2026 hingenommen; der Ausweis je Quelle ist eine Aufgabe
+nach M5 (Frage 2, Abschnitt 15.2).
 
 ---
 
@@ -276,8 +284,8 @@ echten Lauf.
   catalogue zeigt. Der Live-Smoke vom 28.11. (V4) ist davon getrennt und
   schreibt nichts in die Plattform.
 
-**Ergebnis:** Punkt 6 erfüllt nach Ottos Angabe; Otto bestätigt die Anzeige im
-Review (Abschnitt 11, A).
+**Ergebnis:** Punkt 6 erfüllt nach Ottos Angabe im Auftrag. Die Ausgabe des
+Takts und die Anzeige „Last checked“ reicht Otto nach (Abschnitt 11 A, B).
 
 ---
 
@@ -372,11 +380,11 @@ dort.
 | B6 | `global_cap`/`host_cap` für den ganzen Cluster | zurückgestellt (F6 = 1) | M6 |
 | B7 | lexikalische Suche und Fläche ohne Index | behoben | M5-42 #402, M5-65 #412 (Migration 038), M5-66 #432, #433 |
 | W1 | Verbindungen zu Postgres, Pooler | zurückgestellt (§10 dort, F7 = 1) | M6 |
-| W2 | `WORKER_WORKDIR` darf nie geteilt sein | **ohne Entscheidung**; Empfehlung des Berichts „in `cloud-umgebung.md`/M6 festhalten“ nirgends umgesetzt | Frage 3 |
-| W3 | Platzmangel ohne Wiederholung auf einem anderen Worker | **ohne Entscheidung** | Frage 3 |
-| W4 | Wolkenfilter läuft nach der Antwort weiter | Empfehlung „so lassen“, **ohne ausdrückliche Entscheidung** | Frage 3 |
+| W2 | `WORKER_WORKDIR` darf nie geteilt sein | zurückgestellt nach M6 (Otto, 29.11.2026) | Frage 3 |
+| W3 | Platzmangel ohne Wiederholung auf einem anderen Worker | zurückgestellt nach M6 (Otto, 29.11.2026) | Frage 3 |
+| W4 | Wolkenfilter läuft nach der Antwort weiter | zurückgestellt nach M6 (Otto, 29.11.2026); bis dahin „so lassen“ | Frage 3 |
 | W5 | Stündliche Runden je Worker N-mal | behoben | M5-38 #353 |
-| W6 | Unterbrecher und Bündelung über Instanzen | Unterbrecher behoben (M5-37, Kacheln ausgenommen); **Bündelung gleicher Anfragen über Instanzen ohne Entscheidung** | Frage 3 |
+| W6 | Unterbrecher und Bündelung über Instanzen | Unterbrecher behoben (M5-37, Kacheln ausgenommen); Bündelung gleicher Anfragen über Instanzen zurückgestellt nach M6 (Otto, 29.11.2026) | Frage 3 |
 | W7 | Harvester ohne Sperre je Quelle | behoben: Lauf-Zeile mit Frist je Quelle (M5-19), Takt mit Sperre in Postgres (M5-24) | #375, #379, #456, #457 |
 
 **Mehrere Instanzen bei den späteren Bausteinen:**
@@ -397,7 +405,9 @@ dort.
 
 **Ergebnis:** Punkt 10 mit Abweichung erfüllt. Die Bausteine vervielfachen die
 Last auf Quellen nicht; vier kleine Befunde aus M5-35 §7 (W2, W3, W4 und die
-Bündelung aus W6) haben keine ausdrückliche Entscheidung (Frage 3).
+Bündelung aus W6) hatten keine ausdrückliche Entscheidung. Otto hat sie am
+29.11.2026 nach M6 zurückgestellt (Frage 3); damit ist jeder Befund behoben oder
+mit seiner Entscheidung zurückgestellt.
 
 ---
 
@@ -408,7 +418,8 @@ Nur was du selbst ansehen sollst. Die übrigen Punkte tragen Tests und CI.
 **A. „Last checked“ (Punkt 6).** Plattform wie gewohnt starten, Viewer öffnen,
 Data catalogue über das Symbol links. Bei jedem der neun vollen Einträge steht
 unter „Last checked“ der 29.11.2026; keiner zeigt „Not checked yet“ oder ein
-Warnzeichen. Bestätigung im Review genügt.
+Warnzeichen. Bestätigung im Review genügt. **Stand:** noch nicht bei der
+Sitzung angekommen; Otto reicht es nach, es kommt als Log-Zeile.
 
 **B. Zeilen des Laufs vom 29.11. (Punkte 3 und 6).** Aus dem Ausgabeordner des
 Laufs (`..\earthx-ausgaben\<Tag>_<Zeit>\`) bitte als Kommentar im PR:
@@ -420,7 +431,8 @@ Select-String -Path (Join-Path $lauf.FullName 'harvest-*.txt') -Pattern 'davon 3
 ```
 
 Die Zeilen nennen nur Zahlen, keine Adressen (`test_the_report_names_numbers_never_an_address`).
-Sie belegen Punkt 6 und, je nach Antwort auf Frage 2, Punkt 3.
+Sie belegen Punkt 6 und, nach Frage 2, ergänzend Punkt 3. **Stand:** noch nicht
+bei der Sitzung angekommen; Otto reicht sie nach, sie kommen als Log-Zeile.
 
 **C. Auffindbarkeit (Punkt 8), optional.** Im Browser `http://localhost:8000/sitemap.xml`
 (Port der `api` wie in deiner `.env`): ein Index mit einer Teildatei; eine der
@@ -432,7 +444,7 @@ Seiten `/datasets/<id>` zeigt Titel und den Link „Open in EarthX“.
 
 | Prüfung | Befehl | Ergebnis |
 |---|---|---|
-| Doku-Tests (Entscheidungslog, Plan-Ablage, Zeilenenden) | `pytest backend/tests/test_decision_log_format.py backend/tests/test_plans_layout.py backend/tests/test_line_endings.py` | **16 passed** (vor und nach den Änderungen dieses PR, nacheinander) |
+| Doku-Tests (Entscheidungslog, Plan-Ablage, Zeilenenden) | `pytest backend/tests/test_decision_log_format.py backend/tests/test_plans_layout.py backend/tests/test_line_endings.py` | **16 passed**, dreimal nacheinander: vor den Änderungen, nach dem Bericht, nach Ottos Antworten |
 
 Nicht gelaufen, weil dieser PR keinen Code ändert (M5-Plan §6.5): die volle
 Suite, `ruff`, `lint-imports`, Frontend-Lint und Typprüfung, Browser-Checks; sie
@@ -545,6 +557,11 @@ beschrieben im M5-Plan §6.2:
 - **Weitere:** UI-07 (Reiter im Processing-Panel), M5-57 (Gesamtzahl über
   mehrere Datensätze), M5-63 (data.gv.at), M5-33 (swissALTI3D genau verorten),
   M5-34 (Normalize mit Bereich aus den Daten).
+- **Neu aus der Abnahme (Otto, 29.11.2026, Frage 2), Stufe A:** Ausweis des
+  zweiten Laufs je Quelle. `scripts/harvest-cycle.ps1` schreibt je Quelle
+  „Anfragen, davon 304, unverändert“ aus der Ausgabe von `harvest` in die
+  `README.md` des Laufs unter `docs/harvest/laeufe/<Tag>/`, damit §7 Punkt 3 im
+  Lauf-Bericht steht. Wie die übrigen nur auf Ottos Auftrag.
 
 ### 15.3 Offene Punkte
 
@@ -565,12 +582,12 @@ Aus dem M5-Plan §6.2 (Stand 29.11.2026) und diesem Bericht:
 8. V5: offen, ob PRs der GitHub-App den Prüflauf auslösen (`adr/0031` §6.2).
 9. V7: die geplante Aufgabe wird erst eingerichtet, wenn `queue` volle
    Kandidaten zeigt (F1 = 1); heute 0 voll, 45 gelistet.
-10. **Neu aus diesem Bericht:** Lauf-Bericht weist bedingte Anfragen bzw.
-    Hash-Vergleich je Quelle nicht aus (Punkt 3, Frage 2); W2, W3, W4 und die
-    Bündelung aus W6 ohne Entscheidung (Punkt 10, Frage 3); kein Test von M5-16
-    mit dem Registry-Eintrag von WorldCover; kein Browser-Check mit
-    `?dataset=` (M5-25).
-11. Vorgemerkt ohne Termin (M5-Plan §6.2): Zeitreihen-Werkzeug mit ADR vorher;
+10. **Neu aus diesem Bericht:** kein Test von M5-16 mit dem Registry-Eintrag
+    von WorldCover; kein Browser-Check mit `?dataset=` (M5-25). Der Ausweis je
+    Quelle steht als Aufgabe in 15.2, W2, W3, W4 und die Bündelung in 15.4.
+11. **Nachzureichen von Otto:** Ausgabe des Takts vom 29.11. und die Anzeige
+    „Last checked“ (Abschnitt 11 A, B).
+12. Vorgemerkt ohne Termin (M5-Plan §6.2): Zeitreihen-Werkzeug mit ADR vorher;
     Vorschlag „Umriss eines gelisteten Eintrags auf der Karte“ (23.11., nicht
     entschieden); Tabellen-Vorschau, Punkte aus Tabellen und Vektoren (jetzt im
     Anzeige-Block).
@@ -582,6 +599,11 @@ Aus dem M5-Plan §6.2 (Stand 29.11.2026) und diesem Bericht:
   Autoskalierung (B3); Lasttest mit N Instanzen je Prozesstyp
   (`architekturplan.md` 12.4). Bekannte Grenzen von M5-36 bis M6: COG und Zarr
   vom selben Host in einer Anfrage, Datensätze mit zwei Asset-Hosts.
+- **Aus M5-35 §7, zurückgestellt (Otto, 29.11.2026):** W2 `WORKER_WORKDIR` nie
+  zwischen Workern teilen (in `cloud-umgebung.md` festhalten); W3 Platzbedarf
+  beim `claim` prüfen statt danach mit `disk_space` zu scheitern; W4 Wolkenfilter
+  nach der Antwort (bis dahin „so lassen“); Bündelung gleicher Anfragen über
+  Instanzen (W6, zusammen mit dem Egress-Proxy).
 - **Sperre des Takts (M5-24)** auf eigener Verbindung: mit dem Pooler
   transaktionsgebunden machen oder am Pooler vorbei.
 - **Modell der Vektorsuche je Instanz `api`** (rund 0,7 GB), Entscheidung mit
@@ -603,30 +625,32 @@ Aus dem M5-Plan §6.2 (Stand 29.11.2026) und diesem Bericht:
 
 ## 16. Fragen an Otto
 
-Nummeriert, Empfehlung zuerst.
+Nummeriert, Empfehlung zuerst. **Antworten von Otto am 29.11.2026: Fragen 1–4
+je Option 1**, mit dem Zusatz zu Frage 2, die Aufgabe in „Nach M5“ aufzunehmen,
+und der Erlaubnis zu Frage 4 nur für `.github/pull_request_template.md`.
 
-1. **M5 abnehmen?**
+1. **M5 abnehmen?** → **Antwort: (1), M5 abgenommen mit den drei Abweichungen.**
    - (1) **Empfehlung:** Ja, mit den Belegen in Abschnitt 1–10 und den
      Abweichungen in Punkt 2, 3 und 10, nach deiner Bestätigung von
      „Last checked“ (Abschnitt 11 A). Danach trage ich „— **abgenommen**“ in
      die Überschrift von M5 im Projektplan §4 ein, im selben PR.
    - (2) Erst nach Frage 2 und 3 und den Zeilen aus Abschnitt 11 B.
    - (3) Anders.
-2. **Punkt 3: Ausweis je Quelle im Lauf-Bericht.**
+2. **Punkt 3: Ausweis je Quelle im Lauf-Bericht.** → **Antwort: (1), hingenommen; Aufgabe in 15.2.**
    - (1) **Empfehlung:** Abweichung hinnehmen. Belege sind die Tests, die
      zweiten Läufe aus M5-19 und deine Zeilen aus Abschnitt 11 B. Nach M5 eine
      kleine Aufgabe der Stufe A: `harvest-cycle.ps1` schreibt je Quelle
      „Anfragen, davon 304, unverändert“ in die `README.md` des Laufs.
    - (2) Hinnehmen ohne Folgeaufgabe.
    - (3) Nicht abnehmen, bis ein Lauf es in der `README.md` zeigt.
-3. **Punkt 10: W2, W3, W4 und die Bündelung aus W6 (M5-35 §7).**
+3. **Punkt 10: W2, W3, W4 und die Bündelung aus W6 (M5-35 §7).** → **Antwort: (1), nach M6 zurückgestellt (15.4).**
    - (1) **Empfehlung:** Mit deiner Entscheidung nach M6 zurückstellen: W2
      („`WORKER_WORKDIR` nie geteilt“) und W3 kommen zu den Vermerken für M6,
      W4 bleibt wie empfohlen „so lassen“, die Bündelung gehört zum
      Egress-Proxy (B1, M6).
    - (2) W2 sofort in `cloud-umgebung.md` festhalten, den Rest wie (1).
    - (3) Anders.
-4. **Auswertung §3: Modell und Effort je PR.**
+4. **Auswertung §3: Modell und Effort je PR.** → **Antwort: (1), §3.2 bleibt; Zeile „Modell, Effort“ in der PR-Vorlage, in diesem PR.**
    - (1) **Empfehlung:** §3.2 bleibt unverändert. Die PR-Vorlage
      (`.github/pull_request_template.md`) bekommt eine Zeile „Modell, Effort“,
      als kleine Aufgabe mit deiner Erlaubnis für `.github/`.
@@ -640,8 +664,10 @@ Nummeriert, Empfehlung zuerst.
 Sieben der zehn Punkte aus dem M5-Plan §7 sind erfüllt, drei mit Abweichung:
 Punkt 2 (PR mit Merge nach Regeln statt Draft-PR, entschieden mit M5-67),
 Punkt 3 (Verhalten belegt, der Lauf-Bericht weist es je Quelle nicht aus) und
-Punkt 10 (vier kleine Befunde aus M5-35 ohne ausdrückliche Entscheidung). Kein
-Punkt ist unerfüllt. Punkt 6 trägt Ottos Lauf vom 29.11.2026 (Health-Check 9/9);
-Otto bestätigt die Anzeige im Review. Nach der Abnahme folgt der Block nach M5
+Punkt 10 (vier kleine Befunde aus M5-35, von Otto am 29.11. nach M6
+zurückgestellt). Kein Punkt ist unerfüllt. Punkt 6 trägt Ottos Lauf vom
+29.11.2026 (Health-Check 9/9); die Ausgabe des Takts und die Anzeige „Last
+checked“ reicht Otto nach. **Otto hat M5 am 29.11.2026 abgenommen** (Abschnitt
+16); die Log-Zeile „M5 abgenommen“ steht im Log. Nach der Abnahme folgt der Block nach M5
 (`adr/0039`, `adr/0040`), danach die verschobenen Aufgaben auf Ottos Auftrag
 und M6.
