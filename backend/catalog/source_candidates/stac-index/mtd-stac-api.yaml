@@ -1,0 +1,15 @@
+# A STAC catalogue a register lists (M5-21, docs/plans/m5/m5-21-neue-quellen.md §3.4), written by `discovery
+# registers`. A proposal, never a source: a file under sources/ is Otto's release. Otto sets `decision` to accepted
+# or rejected (with `reason`); the step keeps it and renews only what the register and the root say.
+registered_as: stac-index.mtd-stac-api
+title: MTD STAC API
+summary: Spatio Temporal Assets Catalog powered by 'Maison de la Teledetection' (aka MTD). It regroups scientific productions
+  of UMR TETIS, UMR Espace-Dev, and external collaborators. See https://www.stac.teledetection.fr
+url: https://api.stac.teledetection.fr
+host: api.stac.teledetection.fr
+kind: api
+access: public
+index_updated: '2025-09-22T13:40:53.309Z'
+known_as: null
+check: null
+decision: pending

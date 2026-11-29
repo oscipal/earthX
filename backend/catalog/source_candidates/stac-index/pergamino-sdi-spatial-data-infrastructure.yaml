@@ -1,0 +1,16 @@
+# A STAC catalogue a register lists (M5-21, docs/plans/m5/m5-21-neue-quellen.md §3.4), written by `discovery
+# registers`. A proposal, never a source: a file under sources/ is Otto's release. Otto sets `decision` to accepted
+# or rejected (with `reason`); the step keeps it and renews only what the register and the root say.
+registered_as: stac-index.pergamino-sdi-spatial-data-infrastructure
+title: 'Pergamino SDI: Spatial Data Infrastructure'
+summary: Cloud-native mirror of the Spatial Data Infrastructure (SDI) of the Municipality of Pergamino, Buenos Aires Province,
+  Argentina. Data is published by the Municipality's Directorate of Georeferenced Information Systems (DSIG) and is republished
+  here in cloud-native formats (GeoParquet, PMTiles) without altering its content.
+url: https://data.source.coop/nlebovits/pergamino-ide/catalog.json
+host: data.source.coop
+kind: static
+access: public
+index_updated: '2026-08-18T13:01:33.939Z'
+known_as: null
+check: null
+decision: pending

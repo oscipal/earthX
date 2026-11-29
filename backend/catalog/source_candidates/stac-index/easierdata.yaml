@@ -1,0 +1,15 @@
+# A STAC catalogue a register lists (M5-21, docs/plans/m5/m5-21-neue-quellen.md §3.4), written by `discovery
+# registers`. A proposal, never a source: a file under sources/ is Otto's release. Otto sets `decision` to accepted
+# or rejected (with `reason`); the step keeps it and renews only what the register and the root say.
+registered_as: stac-index.easierdata
+title: EasierData
+summary: 'Datasets: Global Ecosystem Dynamics Investigation (GEDI), Landsat C2 L1, Multi-Temporal Crop Classification (HLS
+  L30 & CDL)'
+url: https://stac.easierdata.info
+host: stac.easierdata.info
+kind: api
+access: public
+index_updated: '2026-02-26T09:50:24.587Z'
+known_as: null
+check: null
+decision: pending

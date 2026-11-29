@@ -1,0 +1,14 @@
+# A STAC catalogue a register lists (M5-21, docs/plans/m5/m5-21-neue-quellen.md §3.4), written by `discovery
+# registers`. A proposal, never a source: a file under sources/ is Otto's release. Otto sets `decision` to accepted
+# or rejected (with `reason`); the step keeps it and renews only what the register and the root say.
+registered_as: stac-index.us-ngda-transportation-theme-data
+title: 'United States : NGDA Transportation Theme Data'
+summary: 'United States : NGDA Transportation Theme : Collection'
+url: https://ngda-transportation-geoplatform.hub.arcgis.com/api/search/v1/collections/all
+host: ngda-transportation-geoplatform.hub.arcgis.com
+kind: static
+access: public
+index_updated: '2025-08-03T22:48:47.461Z'
+known_as: null
+check: null
+decision: pending

@@ -1,0 +1,46 @@
+# A STAC catalogue a register lists (M5-21, docs/plans/m5/m5-21-neue-quellen.md §3.4), written by `discovery
+# registers`. A proposal, never a source: a file under sources/ is Otto's release. Otto sets `decision` to accepted
+# or rejected (with `reason`); the step keeps it and renews only what the register and the root say.
+registered_as: stac-index.datageoadminch
+title: data.geo.admin.ch
+summary: Data Catalog of the Swiss Federal Spatial Data Infrastructure
+url: https://data.geo.admin.ch/api/stac/v1
+host: data.geo.admin.ch
+kind: api
+access: public
+index_updated: '2025-03-05T09:17:22.119Z'
+known_as: fsdi-stac
+check:
+  result: passed
+  checked_on: 2026-11-29
+  stac_version: 1.0.0
+  conformance:
+  - http://www.opengis.net/spec/ogcapi-features-1/1.0/conf/core
+  - http://www.opengis.net/spec/ogcapi-features-1/1.0/conf/geojson
+  - http://www.opengis.net/spec/ogcapi-features-1/1.0/conf/oas30
+  - http://www.opengis.net/spec/ogcapi-features-5/1.0/conf/sortables
+  - https://api.stacspec.org/v1.0.0/collections
+  - https://api.stacspec.org/v1.0.0/core
+  - https://api.stacspec.org/v1.0.0/item-search
+  - https://api.stacspec.org/v1.0.0/ogcapi-features
+  - https://api.stacspec.org/v1.1.0/item-search#sort
+  - https://api.stacspec.org/v1.1.0/item-search#sortables
+  - https://api.stacspec.org/v1.1.0/ogcapi-features#sort
+  capabilities:
+    core: true
+    collections: true
+    item_search: true
+    filter: false
+    cql2_json: false
+    cql2_text: false
+    query: false
+    sort: true
+    fields: false
+    collection_search: false
+    free_text: false
+  search_methods:
+  - GET
+  - POST
+  root_type: Catalog
+  children: 0
+decision: pending

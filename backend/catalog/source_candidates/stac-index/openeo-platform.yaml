@@ -1,0 +1,16 @@
+# A STAC catalogue a register lists (M5-21, docs/plans/m5/m5-21-neue-quellen.md §3.4), written by `discovery
+# registers`. A proposal, never a source: a file under sources/ is Otto's release. Otto sets `decision` to accepted
+# or rejected (with `reason`); the step keeps it and renews only what the register and the root say.
+registered_as: stac-index.openeo-platform
+title: openEO Platform
+summary: openEO platform provides intuitive programming libraries to process a wide variety of earth observation datasets.
+  This large-scale data access and processing is performed on multiple infrastructures, which all support the openEO and STAC
+  API.
+url: https://openeocloud.vito.be/openeo/1.0.0
+host: openeocloud.vito.be
+kind: api
+access: protected
+index_updated: '2021-10-27T21:02:47.508Z'
+known_as: null
+check: null
+decision: pending

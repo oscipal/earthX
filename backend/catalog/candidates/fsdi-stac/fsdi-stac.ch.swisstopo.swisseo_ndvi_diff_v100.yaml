@@ -1,0 +1,146 @@
+# A candidate for a full entry (M5-20 plan §14.1; adr/0031 §4.4, §8), written by `discovery propose` in a harvest run.
+# What was harvested, the proposed id and how the full entry takes over the listed row (`takeover`), the licence with
+# its decision by rules (F15 = 1) and the result of Verify. The fields under `onboarding` are for the onboarding of the
+# full entry. To take a candidate out, block its entry in backend/catalog/blocked.yaml; this file is never deleted.
+source_id: fsdi-stac
+source_key: ch.swisstopo.swisseo_ndvi_diff_v100
+listed_id: fsdi-stac.ch.swisstopo.swisseo_ndvi_diff_v100
+listed_state: published
+first_proposed: 2026-11-29
+proposed_id: ch.swisstopo.swisseo_ndvi_diff_v100
+takeover:
+  via: coll
+  key: coll:data.geo.admin.ch/ch.swisstopo.swisseo_ndvi_diff_v100
+harvested:
+  title: 'swissEO NDVIdiff: Changes in the NDVI'
+  description: Map of NDVI (Normalized Difference Vegetation Index) changes compared
+    to the previous year's period, based on satellite data (Sentinel-2) with a spatial
+    resolution of ten metres. The index indicates a change in the density and/or chlorophyll
+    content ("green") of vegetation. NDVI increases may result from growth, higher
+    productivity, or recovery after a previous decline in vitality, whereas NDVI decreases
+    are usually the result of management or natural disturbances (storm damage, drought,
+    insect damage, etc.). This dataset was developed in collaboration with BFH-HAFL
+    and the Federal Office for the Environment (FOEN) for waldmonitoring.ch and the
+    federal drought portal.The map viewer and the WMS display the data for the July/August
+    period; the dataset is updated each year at the beginning of September. Contains
+    modified Copernicus Sentinel data.
+  publisher: Federal Office of Topography swisstopo
+  keywords:
+  - other
+  doi: null
+  licence_statements:
+  - https://www.swisstopo.admin.ch/ogd-conditions
+  bbox:
+  - 5.709148667707095
+  - 45.65561003835993
+  - 10.826502873075198
+  - 47.948718315506746
+  extent_basis: source
+  temporal:
+  - '2018-07-31T23:59:59Z'
+  - '2026-08-31T23:59:59Z'
+  source_url: https://data.geo.admin.ch/browser/index.html#/collections/ch.swisstopo.swisseo_ndvi_diff_v100
+  landing_url: https://data.geo.admin.ch/browser/index.html#/collections/ch.swisstopo.swisseo_ndvi_diff_v100
+  distributions: []
+licence:
+  license_ref:
+  - swisstopo-ogd
+  license_rule: fsdi-stac/Federal Office of Topography swisstopo/swisstopo-ogd
+  license:
+    spdx_id: null
+    name: 'swisstopo: Nutzungsbedingungen für kostenlose Geodaten und Geodienste (OGD)'
+    url: https://www.swisstopo.admin.ch/ogd-conditions
+    commercial_use: true
+    distribution: true
+    derivatives: true
+    share_alike: false
+    attribution_required: true
+    tier: processing
+    attribution_modified: © swisstopo (modified)
+    attribution_unmodified: © swisstopo
+    terms_url: null
+  legal_status: cleared
+  decided_by: rules
+  decided_on: 2026-11-29
+verify:
+  checked_on: 2026-11-29
+  files:
+  - href: https://data.geo.admin.ch/ch.swisstopo.swisseo_ndvi_diff_v100/2018-07-31t235959/swisseo_ndvi_diff_v100_mosaic_2018-07-31t235959_forest-10m.tif
+    outcome: passed
+    reason: ok
+    status: 206
+    media_type: image/tiff; application=geotiff; profile=cloud-optimized
+    length: 207218284
+    partial: true
+    cors: any
+    final_host: data.geo.admin.ch
+    format:
+      format: cog
+      tiff:
+        width: 38241
+        height: 25112
+        bands: 1
+        data_type: int16
+        tiled: true
+        tile_size:
+        - 512
+        - 512
+        overviews: 7
+        epsg: 2056
+        nodata: '32701'
+      big_tiff: true
+  - href: https://data.geo.admin.ch/ch.swisstopo.swisseo_ndvi_diff_v100/2018-08-31t235959/swisseo_ndvi_diff_v100_mosaic_2018-08-31t235959_forest-10m.tif
+    outcome: passed
+    reason: ok
+    status: 206
+    media_type: image/tiff; application=geotiff; profile=cloud-optimized
+    length: 151263236
+    partial: true
+    cors: any
+    final_host: data.geo.admin.ch
+    format:
+      format: cog
+      tiff:
+        width: 38241
+        height: 25112
+        bands: 1
+        data_type: int16
+        tiled: true
+        tile_size:
+        - 512
+        - 512
+        overviews: 7
+        epsg: 2056
+        nodata: '32701'
+      big_tiff: true
+  - href: https://data.geo.admin.ch/ch.swisstopo.swisseo_ndvi_diff_v100/2018-09-30t235959/swisseo_ndvi_diff_v100_mosaic_2018-09-30t235959_forest-10m.tif
+    outcome: passed
+    reason: ok
+    status: 206
+    media_type: image/tiff; application=geotiff; profile=cloud-optimized
+    length: 137184119
+    partial: true
+    cors: any
+    final_host: data.geo.admin.ch
+    format:
+      format: cog
+      tiff:
+        width: 38241
+        height: 25112
+        bands: 1
+        data_type: int16
+        tiled: true
+        tile_size:
+        - 512
+        - 512
+        overviews: 7
+        epsg: 2056
+        nodata: '32701'
+      big_tiff: true
+  items: 3
+  account: none
+  data_region: null
+onboarding:
+  way: null
+  profile: null
+  notes: null

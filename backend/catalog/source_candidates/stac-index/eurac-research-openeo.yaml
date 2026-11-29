@@ -1,0 +1,14 @@
+# A STAC catalogue a register lists (M5-21, docs/plans/m5/m5-21-neue-quellen.md §3.4), written by `discovery
+# registers`. A proposal, never a source: a file under sources/ is Otto's release. Otto sets `decision` to accepted
+# or rejected (with `reason`); the step keeps it and renews only what the register and the root say.
+registered_as: stac-index.eurac-research-openeo
+title: Eurac Research (openEO)
+summary: The Eurac Research backend provides EO data available for processing using OGC WC(P)S and the open data cube
+url: https://openeo.eurac.edu
+host: openeo.eurac.edu
+kind: api
+access: protected
+index_updated: '2020-11-13T09:20:44.050Z'
+known_as: null
+check: null
+decision: pending

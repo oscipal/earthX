@@ -1,0 +1,16 @@
+# A STAC catalogue a register lists (M5-21, docs/plans/m5/m5-21-neue-quellen.md §3.4), written by `discovery
+# registers`. A proposal, never a source: a file under sources/ is Otto's release. Otto sets `decision` to accepted
+# or rejected (with `reason`); the step keeps it and renews only what the register and the root say.
+registered_as: stac-index.creodias
+title: CREODIAS
+summary: CREODIAS users can now benefit from the Copernicus Data Space Ecosystem SpatioTemporal Asset Catalogue (STAC) to
+  search for Earth observation products. The results of a query from the CDSE STAC catalogue share the same S3 product path
+  to /eodata repository as for the CREODIAS platform.
+url: https://datahub.creodias.eu/stac
+host: datahub.creodias.eu
+kind: api
+access: protected
+index_updated: '2026-06-27T20:14:01.686Z'
+known_as: null
+check: null
+decision: pending

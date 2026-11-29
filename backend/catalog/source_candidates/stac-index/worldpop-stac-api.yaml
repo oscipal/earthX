@@ -1,0 +1,16 @@
+# A STAC catalogue a register lists (M5-21, docs/plans/m5/m5-21-neue-quellen.md §3.4), written by `discovery
+# registers`. A proposal, never a source: a file under sources/ is Otto's release. Otto sets `decision` to accepted
+# or rejected (with `reason`); the step keeps it and renews only what the register and the root say.
+registered_as: stac-index.worldpop-stac-api
+title: WorldPop STAC API
+summary: WorldPop STAC API is a platform for accessing and analysing WorldPop geospatial data. WorldPop develops peer-reviewed
+  research and methods for the construction of open and high-resolution geospatial data on population distributions, demographic
+  and  dynamics.
+url: https://api.stac.worldpop.org
+host: api.stac.worldpop.org
+kind: api
+access: public
+index_updated: '2025-09-02T12:21:44.657Z'
+known_as: null
+check: null
+decision: pending

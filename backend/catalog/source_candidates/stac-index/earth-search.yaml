@@ -1,0 +1,14 @@
+# A STAC catalogue a register lists (M5-21, docs/plans/m5/m5-21-neue-quellen.md §3.4), written by `discovery
+# registers`. A proposal, never a source: a file under sources/ is Otto's release. Otto sets `decision` to accepted
+# or rejected (with `reason`); the step keeps it and renews only what the register and the root say.
+registered_as: stac-index.earth-search
+title: Earth Search
+summary: A STAC API of [AWS Public Datasets](https://registry.opendata.aws/).
+url: https://earth-search.aws.element84.com/v1
+host: earth-search.aws.element84.com
+kind: api
+access: public
+index_updated: '2023-03-10T19:00:00.000Z'
+known_as: earth-search
+check: null
+decision: pending

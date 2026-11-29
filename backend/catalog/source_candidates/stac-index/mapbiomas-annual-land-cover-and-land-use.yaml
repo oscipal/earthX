@@ -1,0 +1,18 @@
+# A STAC catalogue a register lists (M5-21, docs/plans/m5/m5-21-neue-quellen.md §3.4), written by `discovery
+# registers`. A proposal, never a source: a file under sources/ is Otto's release. Otto sets `decision` to accepted
+# or rejected (with `reason`); the step keeps it and renews only what the register and the root say.
+registered_as: stac-index.mapbiomas-annual-land-cover-and-land-use
+title: MapBiomas Annual Land Cover and Land Use, South America
+summary: Annual land cover and land use maps from the MapBiomas Project for ten South American countries, 2019-2024, as Cloud-Optimized
+  GeoTIFFs at 30 m. One collection per country, one item per year. Pixel values are the raw national MapBiomas class codes
+  - nothing was reclassified. Because each MapBiomas national initiative maintains its own legend, codes are not comparable
+  across borders as published; the README documents a three-tier harmonisation (exact level-1 collapse, a pan-MapBiomas legend,
+  and a corrected crosswalk onto MapBiomas Brazil Collection 10) and ships it as a machine-readable harmonization.csv.
+url: https://data.source.coop/tristangruppwri/mapbiomas/catalog.json
+host: data.source.coop
+kind: static
+access: public
+index_updated: '2026-08-18T11:17:47.966Z'
+known_as: null
+check: null
+decision: pending

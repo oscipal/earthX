@@ -1,0 +1,14 @@
+# A STAC catalogue a register lists (M5-21, docs/plans/m5/m5-21-neue-quellen.md §3.4), written by `discovery
+# registers`. A proposal, never a source: a file under sources/ is Otto's release. Otto sets `decision` to accepted
+# or rejected (with `reason`); the step keeps it and renews only what the register and the root say.
+registered_as: stac-index.panoramax
+title: Panoramax
+summary: This catalog list all geolocated pictures available in this Panoramax instance
+url: https://api.panoramax.xyz/api
+host: api.panoramax.xyz
+kind: api
+access: public
+index_updated: '2026-02-09T09:28:33.981Z'
+known_as: null
+check: null
+decision: pending

@@ -1,0 +1,436 @@
+{
+ "collection": {
+  "description": "The set of invasive alien plants shows the maps of the potential areas of 56 alien plants species present in Switzerland as well as some invasive species present in neighboring countries with the potential to reach Switzerland. The maps are the result of model-based tool to anticipate the spread of invasive alien plants listed on the Swiss Black and Watch list. The model is using occurrence data from GBIF (Global Biodiversity Information Facility), current climate data from Worldclim(1 km resolution) and occurrence data from InfoFlora combined with climate data from the WSL (100 m resolution).The maps with 100 m resolution utilize additional necessary variables including landuse and geology.",
+  "earthx:access": {
+   "account": "none",
+   "account_provider": null,
+   "delivery": "download"
+  },
+  "earthx:category": "other",
+  "earthx:coverage_states": null,
+  "earthx:data_kind": "raster",
+  "earthx:distributions": [
+   {
+    "format": null,
+    "href": "https://data.geo.admin.ch/ch.bafu.neophyten/neophyten.zip",
+    "media_type": "application/x.pdf+zip",
+    "title": "Additional Files"
+   }
+  ],
+  "earthx:entry": "listed",
+  "earthx:extent_basis": "source",
+  "earthx:legal_note": null,
+  "earthx:legal_status": "cleared",
+  "earthx:license_flags": {
+   "attribution_modified": null,
+   "attribution_required": false,
+   "attribution_unmodified": null,
+   "commercial_use": true,
+   "derivatives": true,
+   "distribution": true,
+   "name": "opendata.swiss: Freie Nutzung",
+   "share_alike": false,
+   "spdx_id": null,
+   "terms_notice": null,
+   "terms_url": null,
+   "tier": "catalog",
+   "url": "https://opendata.swiss/en/terms-of-use#terms_open"
+  },
+  "earthx:listing": {
+   "approved_on": "2026-11-27",
+   "license_rule": "fsdi-stac/Federal Office for the Environment FOEN/opendata-swiss-open",
+   "publisher": "Federal Office for the Environment FOEN",
+   "source_id": "fsdi-stac",
+   "source_key": "ch.bafu.neophyten",
+   "source_rank": 1,
+   "source_url": "https://data.geo.admin.ch/browser/index.html#/collections/ch.bafu.neophyten"
+  },
+  "earthx:maturity": "stable",
+  "extent": {
+   "spatial": {
+    "bbox": [
+     [
+      5.96,
+      45.82,
+      10.49,
+      47.81
+     ]
+    ]
+   },
+   "temporal": {
+    "interval": [
+     [
+      "2014-08-25T00:00:00Z",
+      "2015-10-07T00:00:00Z"
+     ]
+    ]
+   }
+  },
+  "id": "fsdi-stac.ch.bafu.neophyten",
+  "keywords": [
+   "other"
+  ],
+  "license": "proprietary",
+  "links": [
+   {
+    "href": "https://data.geo.admin.ch/browser/index.html#/collections/ch.bafu.neophyten",
+    "rel": "via",
+    "title": "Source"
+   },
+   {
+    "href": "https://opendata.swiss/en/terms-of-use#terms_open",
+    "rel": "license",
+    "title": "opendata.swiss: Freie Nutzung"
+   }
+  ],
+  "providers": [
+   {
+    "name": "Federal Office for the Environment FOEN",
+    "roles": [
+     "licensor"
+    ]
+   }
+  ],
+  "stac_extensions": [],
+  "stac_version": "1.0.0",
+  "title": "Invasive alien plants",
+  "type": "Collection"
+ },
+ "items": [
+  {
+   "assets": {
+    "neophyten-amerikanische_kermesbeere_2056.tif": {
+     "created": "2025-08-04T12:45:16.296909Z",
+     "file:checksum": "12204a712ab0fa2bc472a50d3b4e33dcbcc09b21c28b22fbb9d9f81c85ff621980aa",
+     "href": "https://data.geo.admin.ch/ch.bafu.neophyten/neophyten-amerikanische_kermesbeere/neophyten-amerikanische_kermesbeere_2056.tif",
+     "proj:epsg": 2056,
+     "title": "neophyten-amerikanische_kermesbeere_2056.tif",
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2025-10-29T13:07:45.309380Z"
+    }
+   },
+   "bbox": [
+    5.96,
+    45.82,
+    10.49,
+    47.81
+   ],
+   "collection": "ch.bafu.neophyten",
+   "geometry": {
+    "coordinates": [
+     [
+      [
+       5.96,
+       45.82
+      ],
+      [
+       5.96,
+       47.81
+      ],
+      [
+       10.49,
+       47.81
+      ],
+      [
+       10.49,
+       45.82
+      ],
+      [
+       5.96,
+       45.82
+      ]
+     ]
+    ],
+    "type": "Polygon"
+   },
+   "id": "neophyten-amerikanische_kermesbeere",
+   "links": [
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.bafu.neophyten/items/neophyten-amerikanische_kermesbeere",
+     "rel": "self"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/",
+     "rel": "root"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.bafu.neophyten",
+     "rel": "parent"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.bafu.neophyten",
+     "rel": "collection"
+    },
+    {
+     "href": "https://data.geo.admin.ch/browser/index.html#/collections/ch.bafu.neophyten/items/neophyten-amerikanische_kermesbeere",
+     "rel": "alternate",
+     "title": "STAC Browser",
+     "type": "text/html"
+    }
+   ],
+   "properties": {
+    "created": "2025-08-04T12:33:36.005398Z",
+    "datetime": "2015-10-07T00:00:00Z",
+    "title": "neophyten-amerikanische_kermesbeere",
+    "updated": "2025-10-29T13:07:45.309380Z"
+   },
+   "stac_version": "1.0.0",
+   "type": "Feature"
+  },
+  {
+   "assets": {
+    "neophyten-amerikanischer_stinktierkohl_2056.tif": {
+     "created": "2025-08-04T12:45:12.304712Z",
+     "file:checksum": "1220b043ce4053a2c154e30891554089095205de7103d5e6dd446f5fd609f113b4ae",
+     "href": "https://data.geo.admin.ch/ch.bafu.neophyten/neophyten-amerikanischer_stinktierkohl/neophyten-amerikanischer_stinktierkohl_2056.tif",
+     "proj:epsg": 2056,
+     "title": "neophyten-amerikanischer_stinktierkohl_2056.tif",
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2025-10-29T13:19:01.736481Z"
+    }
+   },
+   "bbox": [
+    5.96,
+    45.82,
+    10.49,
+    47.81
+   ],
+   "collection": "ch.bafu.neophyten",
+   "geometry": {
+    "coordinates": [
+     [
+      [
+       5.96,
+       45.82
+      ],
+      [
+       5.96,
+       47.81
+      ],
+      [
+       10.49,
+       47.81
+      ],
+      [
+       10.49,
+       45.82
+      ],
+      [
+       5.96,
+       45.82
+      ]
+     ]
+    ],
+    "type": "Polygon"
+   },
+   "id": "neophyten-amerikanischer_stinktierkohl",
+   "links": [
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.bafu.neophyten/items/neophyten-amerikanischer_stinktierkohl",
+     "rel": "self"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/",
+     "rel": "root"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.bafu.neophyten",
+     "rel": "parent"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.bafu.neophyten",
+     "rel": "collection"
+    },
+    {
+     "href": "https://data.geo.admin.ch/browser/index.html#/collections/ch.bafu.neophyten/items/neophyten-amerikanischer_stinktierkohl",
+     "rel": "alternate",
+     "title": "STAC Browser",
+     "type": "text/html"
+    }
+   ],
+   "properties": {
+    "created": "2025-08-04T12:33:35.480903Z",
+    "datetime": "2015-10-07T00:00:00Z",
+    "title": "neophyten-amerikanischer_stinktierkohl",
+    "updated": "2025-10-29T13:19:01.736481Z"
+   },
+   "stac_version": "1.0.0",
+   "type": "Feature"
+  },
+  {
+   "assets": {
+    "neophyten-armenische_brombeere_2056.tif": {
+     "created": "2025-08-04T12:45:23.032067Z",
+     "file:checksum": "1220040334876650b5ff4ace94d75529d3233319565d17293486d2469988163894d4",
+     "href": "https://data.geo.admin.ch/ch.bafu.neophyten/neophyten-armenische_brombeere/neophyten-armenische_brombeere_2056.tif",
+     "proj:epsg": 2056,
+     "title": "neophyten-armenische_brombeere_2056.tif",
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2025-10-29T13:20:00.709394Z"
+    }
+   },
+   "bbox": [
+    5.96,
+    45.82,
+    10.49,
+    47.81
+   ],
+   "collection": "ch.bafu.neophyten",
+   "geometry": {
+    "coordinates": [
+     [
+      [
+       5.96,
+       45.82
+      ],
+      [
+       5.96,
+       47.81
+      ],
+      [
+       10.49,
+       47.81
+      ],
+      [
+       10.49,
+       45.82
+      ],
+      [
+       5.96,
+       45.82
+      ]
+     ]
+    ],
+    "type": "Polygon"
+   },
+   "id": "neophyten-armenische_brombeere",
+   "links": [
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.bafu.neophyten/items/neophyten-armenische_brombeere",
+     "rel": "self"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/",
+     "rel": "root"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.bafu.neophyten",
+     "rel": "parent"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.bafu.neophyten",
+     "rel": "collection"
+    },
+    {
+     "href": "https://data.geo.admin.ch/browser/index.html#/collections/ch.bafu.neophyten/items/neophyten-armenische_brombeere",
+     "rel": "alternate",
+     "title": "STAC Browser",
+     "type": "text/html"
+    }
+   ],
+   "properties": {
+    "created": "2025-08-04T12:33:36.483263Z",
+    "datetime": "2015-10-07T00:00:00Z",
+    "title": "neophyten-armenische_brombeere",
+    "updated": "2025-10-29T13:20:00.709394Z"
+   },
+   "stac_version": "1.0.0",
+   "type": "Feature"
+  }
+ ],
+ "verify": {
+  "account": "none",
+  "checked_on": "2026-11-29",
+  "data_region": null,
+  "files": [
+   {
+    "accept_ranges": "bytes",
+    "cors": "any",
+    "final_host": "data.geo.admin.ch",
+    "format": {
+     "format": "cog",
+     "tiff": {
+      "bands": 1,
+      "data_type": "float64",
+      "epsg": null,
+      "height": 2207,
+      "nodata": "-9999",
+      "overviews": 2,
+      "tile_size": [
+       512,
+       512
+      ],
+      "tiled": true,
+      "width": 3481
+     }
+    },
+    "href": "https://data.geo.admin.ch/ch.bafu.neophyten/neophyten-amerikanische_kermesbeere/neophyten-amerikanische_kermesbeere_2056.tif",
+    "length": 3831166,
+    "media_type": "image/tiff; application=geotiff; profile=cloud-optimized",
+    "outcome": "passed",
+    "partial": true,
+    "reason": "ok",
+    "status": 206
+   },
+   {
+    "accept_ranges": "bytes",
+    "cors": "any",
+    "final_host": "data.geo.admin.ch",
+    "format": {
+     "format": "cog",
+     "tiff": {
+      "bands": 1,
+      "data_type": "float32",
+      "epsg": null,
+      "height": 348,
+      "nodata": "-9999",
+      "overviews": 0,
+      "tile_size": [
+       512,
+       512
+      ],
+      "tiled": true,
+      "width": 547
+     }
+    },
+    "href": "https://data.geo.admin.ch/ch.bafu.neophyten/neophyten-amerikanischer_stinktierkohl/neophyten-amerikanischer_stinktierkohl_2056.tif",
+    "length": 429791,
+    "media_type": "image/tiff; application=geotiff; profile=cloud-optimized",
+    "outcome": "passed",
+    "partial": true,
+    "reason": "ok",
+    "status": 206
+   },
+   {
+    "accept_ranges": "bytes",
+    "cors": "any",
+    "final_host": "data.geo.admin.ch",
+    "format": {
+     "format": "cog",
+     "tiff": {
+      "bands": 1,
+      "data_type": "float64",
+      "epsg": null,
+      "height": 2207,
+      "nodata": "-9999",
+      "overviews": 2,
+      "tile_size": [
+       512,
+       512
+      ],
+      "tiled": true,
+      "width": 3481
+     }
+    },
+    "href": "https://data.geo.admin.ch/ch.bafu.neophyten/neophyten-armenische_brombeere/neophyten-armenische_brombeere_2056.tif",
+    "length": 6390275,
+    "media_type": "image/tiff; application=geotiff; profile=cloud-optimized",
+    "outcome": "passed",
+    "partial": true,
+    "reason": "ok",
+    "status": 206
+   }
+  ],
+  "items": 3
+ }
+}

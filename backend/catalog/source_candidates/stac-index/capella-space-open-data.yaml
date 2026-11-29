@@ -1,0 +1,24 @@
+# A STAC catalogue a register lists (M5-21, docs/plans/m5/m5-21-neue-quellen.md §3.4), written by `discovery
+# registers`. A proposal, never a source: a file under sources/ is Otto's release. Otto sets `decision` to accepted
+# or rejected (with `reason`); the step keeps it and renews only what the register and the root say.
+registered_as: stac-index.capella-space-open-data
+title: Capella Space Open Data
+summary: "This open SAR dataset contains > 100 Capella Space scenes. \n\nImaging modes: Spotlight, Stripmap and Sliding Spotlight.\
+  \ \n\nImage product types: Single Look Complex (SLC), Geocoded Terrain Corrected (GEO), Geocoded Ellipsoid Corrected (GEC)\
+  \ and Sensor Independent Complex Data (SICD)"
+url: https://capella-open-data.s3.us-west-2.amazonaws.com/stac/catalog.json
+host: capella-open-data.s3.us-west-2.amazonaws.com
+kind: static
+access: public
+index_updated: '2022-09-28T05:32:04.142Z'
+known_as: null
+check:
+  result: passed
+  checked_on: 2026-11-29
+  stac_version: 1.0.0
+  conformance: []
+  capabilities: null
+  search_methods: []
+  root_type: Catalog
+  children: 6
+decision: pending

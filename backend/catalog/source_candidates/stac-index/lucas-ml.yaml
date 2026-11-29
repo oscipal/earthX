@@ -1,0 +1,17 @@
+# A STAC catalogue a register lists (M5-21, docs/plans/m5/m5-21-neue-quellen.md §3.4), written by `discovery
+# registers`. A proposal, never a source: a file under sources/ is Otto's release. Otto sets `decision` to accepted
+# or rejected (with `reason`); the step keeps it and renews only what the register and the root say.
+registered_as: stac-index.lucas-ml
+title: LUCAS ML
+summary: The LUCAS (Land Use/Cover Area Frame Survey) dataset supports machine learning segmentation for land-use and land-cover
+  change analysis and biodiversity measurement. This analysis-ready dataset provides segmented LUCAS survey photos with ancillary
+  information and summary statistics, supporting land-cover change validation, vegetation detection and characterization,
+  and biodiversity and landscape heterogeneity monitoring.
+url: https://data.source.coop/jrc-lucas/jrc-lucas-ml/stac/catalog.json
+host: data.source.coop
+kind: static
+access: public
+index_updated: '2026-08-18T11:35:12.465Z'
+known_as: null
+check: null
+decision: pending

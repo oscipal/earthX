@@ -1,0 +1,16 @@
+# A STAC catalogue a register lists (M5-21, docs/plans/m5/m5-21-neue-quellen.md §3.4), written by `discovery
+# registers`. A proposal, never a source: a file under sources/ is Otto's release. Otto sets `decision` to accepted
+# or rejected (with `reason`); the step keeps it and renews only what the register and the root say.
+registered_as: stac-index.iconem-stac-3d-cities-monuments-archeo-sites
+title: Iconem STAC - 3D Cities, monuments, archeo sites
+summary: Iconem 3D STAC Catalog includes datasets for 3d-scans of archeo sites, monuments and entire cities. Includes pointclouds
+  (potree, COPC las/laz), tiled meshes (OGC/Cesium 3D Tiles), orthophotos (COG, geotiff), oriented medias, gaussian splats,
+  stored in a unified CRS. Visible at app.iconem.com
+url: https://app.iconem.com/api/stac
+host: app.iconem.com
+kind: api
+access: protected
+index_updated: '2024-08-19T15:55:47.898Z'
+known_as: null
+check: null
+decision: pending

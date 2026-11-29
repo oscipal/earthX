@@ -1,0 +1,15 @@
+# A STAC catalogue a register lists (M5-21, docs/plans/m5/m5-21-neue-quellen.md §3.4), written by `discovery
+# registers`. A proposal, never a source: a file under sources/ is Otto's release. Otto sets `decision` to accepted
+# or rejected (with `reason`); the step keeps it and renews only what the register and the root say.
+registered_as: stac-index.openlandmap
+title: OpenLandMap STAC
+summary: Global layers organized / produced by OpenGeoHub and publicly available in [OpenLandMap](https://openlandmap.org)
+  including MODIS, PROBA-V and Landsat images, land cover & land use maps, soil predictions and potential natural vegetation.
+url: https://s3.eu-central-1.wasabisys.com/stac/openlandmap/catalog.json
+host: s3.eu-central-1.wasabisys.com
+kind: static
+access: public
+index_updated: '2023-11-06T14:18:20.927Z'
+known_as: null
+check: null
+decision: pending

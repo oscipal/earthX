@@ -1,0 +1,17 @@
+# A STAC catalogue a register lists (M5-21, docs/plans/m5/m5-21-neue-quellen.md §3.4), written by `discovery
+# registers`. A proposal, never a source: a file under sources/ is Otto's release. Otto sets `decision` to accepted
+# or rejected (with `reason`); the step keeps it and renews only what the register and the root say.
+registered_as: stac-index.eurosat-dataset-for-land-use-and-land-cover
+title: 'EuroSAT: Dataset for Land Use and Land Cover Classification'
+summary: 'EuroSAT is a land use and land cover classification dataset. It is based on Sentinel-2 satellite imagery covering
+  13 spectral bands and consists of 10 LULC classes with a total of 27,000 labeled and geo-referenced images. The dataset
+  is associated with the publications "Introducing EuroSAT: A Novel Dataset and Deep Learning Benchmark for Land Use and Land
+  Cover Classification" and "EuroSAT: A Novel Dataset and Deep Learning Benchmark for Land Use and Land Cover Classification".'
+url: https://data.source.coop/nlebovits/eurosat-ms/catalog.json
+host: data.source.coop
+kind: static
+access: public
+index_updated: '2026-08-18T14:52:36.135Z'
+known_as: null
+check: null
+decision: pending

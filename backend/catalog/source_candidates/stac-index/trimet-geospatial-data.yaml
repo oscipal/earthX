@@ -1,0 +1,16 @@
+# A STAC catalogue a register lists (M5-21, docs/plans/m5/m5-21-neue-quellen.md §3.4), written by `discovery
+# registers`. A proposal, never a source: a file under sources/ is Otto's release. Otto sets `decision` to accepted
+# or rejected (with `reason`); the step keeps it and renews only what the register and the root say.
+registered_as: stac-index.trimet-geospatial-data
+title: TriMet Geospatial Data
+summary: A cloud-native mirror of the eight geospatial datasets TriMet publishes at [developer.trimet.org/gis](https://developer.trimet.org/gis/)
+  — the transit district boundary, fixed-route alignments, rail lines, stops, route stops, rail stops, transit centers and
+  park and rides for the Portland, Oregon metropolitan area.
+url: https://data.source.coop/cholmes/trimet/catalog.json
+host: data.source.coop
+kind: static
+access: public
+index_updated: '2026-08-18T11:59:21.837Z'
+known_as: null
+check: null
+decision: pending

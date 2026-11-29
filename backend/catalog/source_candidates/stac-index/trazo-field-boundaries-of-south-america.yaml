@@ -1,0 +1,17 @@
+# A STAC catalogue a register lists (M5-21, docs/plans/m5/m5-21-neue-quellen.md §3.4), written by `discovery
+# registers`. A proposal, never a source: a file under sources/ is Otto's release. Otto sets `decision` to accepted
+# or rejected (with `reason`); the step keeps it and renews only what the register and the root say.
+registered_as: stac-index.trazo-field-boundaries-of-south-america
+title: Trazo Field Boundaries of South America
+summary: 10.9 million agricultural field boundaries across South America for the 2023–2024 planting season, delineated from
+  Sentinel-2 imagery by the Trazo model suite (U-Net / EfficientNet-B3, built on Fields of The World). Published as three
+  collections, one per model — trazo3-fields is recommended for most use cases. Intended to support supply chain traceability,
+  EUDR compliance workflows, and field-level deforestation monitoring.
+url: https://data.source.coop/wri-data-lab/trazofields/catalog.json
+host: data.source.coop
+kind: static
+access: public
+index_updated: '2026-08-18T11:22:07.953Z'
+known_as: null
+check: null
+decision: pending

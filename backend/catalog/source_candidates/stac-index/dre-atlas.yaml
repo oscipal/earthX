@@ -1,0 +1,24 @@
+# A STAC catalogue a register lists (M5-21, docs/plans/m5/m5-21-neue-quellen.md §3.4), written by `discovery
+# registers`. A proposal, never a source: a file under sources/ is Otto's release. Otto sets `decision` to accepted
+# or rejected (with `reason`); the step keeps it and renews only what the register and the root say.
+registered_as: stac-index.dre-atlas
+title: Distributed Renewable Energy (DRE) Atlas
+summary: This collection hosts the underlying data for the [DRE Atlas Planning Platform](https://dre.energydata.info), settlement-level
+  data for distributed renewable energy (DRE) planning, covering over 1.9 million settlements across 58 countries in Sub-Saharan
+  Africa, Asia, the Pacific, and the Americas.
+url: https://data.source.coop/vida/dre-atlas/collection.json
+host: data.source.coop
+kind: static
+access: public
+index_updated: '2026-07-22T09:16:34.699Z'
+known_as: null
+check:
+  result: passed
+  checked_on: 2026-11-29
+  stac_version: 1.1.0
+  conformance: []
+  capabilities: null
+  search_methods: []
+  root_type: Collection
+  children: 0
+decision: pending

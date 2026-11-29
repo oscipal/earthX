@@ -1,0 +1,24 @@
+# A STAC catalogue a register lists (M5-21, docs/plans/m5/m5-21-neue-quellen.md §3.4), written by `discovery
+# registers`. A proposal, never a source: a file under sources/ is Otto's release. Otto sets `decision` to accepted
+# or rejected (with `reason`); the step keeps it and renews only what the register and the root say.
+registered_as: stac-index.africa-agriculture-adaptation-atlas
+title: African Agriculture Adaptation Atlas STAC catalog
+summary: This STAC contains the data used within the Africa Agriculture Adaptation Atlas project found [here](https://adaptationatlas.cgiar.org/).
+  This includes data related to climate hazards, crop production, crop exposure to climate hazards, demographics and more
+  across Sub-Saharan Africa.
+url: https://digital-atlas.s3.amazonaws.com/stac/public_stac/catalog.json
+host: digital-atlas.s3.amazonaws.com
+kind: static
+access: public
+index_updated: '2025-04-17T13:20:19.986Z'
+known_as: null
+check:
+  result: passed
+  checked_on: 2026-11-29
+  stac_version: 1.1.0
+  conformance: []
+  capabilities: null
+  search_methods: []
+  root_type: Catalog
+  children: 8
+decision: pending

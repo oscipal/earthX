@@ -1,0 +1,103 @@
+# A candidate for a full entry (M5-20 plan §14.1; adr/0031 §4.4, §8), written by `discovery propose` in a harvest run.
+# What was harvested, the proposed id and how the full entry takes over the listed row (`takeover`), the licence with
+# its decision by rules (F15 = 1) and the result of Verify. The fields under `onboarding` are for the onboarding of the
+# full entry. To take a candidate out, block its entry in backend/catalog/blocked.yaml; this file is never deleted.
+source_id: fsdi-stac
+source_key: ch.bafu.geochemischer-bodenatlas_schweiz_magnesium
+listed_id: fsdi-stac.ch.bafu.geochemischer-bodenatlas_schweiz_magnesium
+listed_state: published
+first_proposed: 2026-11-29
+proposed_id: ch.bafu.geochemischer-bodenatlas_schweiz_magnesium
+takeover:
+  via: coll
+  key: coll:data.geo.admin.ch/ch.bafu.geochemischer-bodenatlas_schweiz_magnesium
+harvested:
+  title: 'Geochemical soil atlas of Switzerland: Magnesium'
+  description: 'Interpolated element concentrations (mg/kg fine soil) in the topsoil
+    (0-20 cm) of Switzerland. For the Ordinary Kriging interpolations (1 km x 1 km),
+    measurement data from a total of 1,201 sites of the Swiss Biodiversity Monitoring,
+    the National Soil Monitoring and the European Geochemical Soil Atlas were taken
+    into account. The element concentrations were analyzed in aqua regia digests (HNO₃:HCl:H₂O)
+    of dried (40°C), sieved (< 2 mm) and subsequently ground soil samples using inductively
+    coupled plasma mass spectrometry. Sites with known anthropogenic overprinting
+    of element concentrations (point sources) were excluded in advance. The results
+    of the geochemical soil atlas are a snapshot of the element concentrations in
+    the topsoils of Switzerland (sampling period 2011-2015). The interpolated maps
+    serve to improve the visualization of regions with elevated or low concentrations.
+    However, no plot-specific information or definitive conclusions on the geology,
+    bioavailability, percentage distribution of geogenic and anthropogenic sources
+    or soil contamination can be derived from them. Citation of the publication: J.
+    E. Reusser, M. B. Siegenthaler, L. H. E. Winkel, D. Wächter, R. Kretzschmar, R.
+    G. Meuli: Geochemischer Bodenatlas der Schweiz. Agroscope; Zürich, 2023.'
+  publisher: Federal Office for the Environment FOEN
+  keywords:
+  - other
+  doi: null
+  licence_statements:
+  - https://opendata.swiss/en/terms-of-use#terms_open
+  bbox:
+  - 5.96
+  - 45.82
+  - 10.49
+  - 47.81
+  extent_basis: source
+  temporal:
+  - '2023-06-30T00:00:00Z'
+  - '2023-06-30T00:00:00Z'
+  source_url: https://data.geo.admin.ch/browser/index.html#/collections/ch.bafu.geochemischer-bodenatlas_schweiz_magnesium
+  landing_url: https://data.geo.admin.ch/browser/index.html#/collections/ch.bafu.geochemischer-bodenatlas_schweiz_magnesium
+  distributions: []
+licence:
+  license_ref:
+  - opendata-swiss-open
+  license_rule: fsdi-stac/Federal Office for the Environment FOEN/opendata-swiss-open
+  license:
+    spdx_id: null
+    name: 'opendata.swiss: Freie Nutzung'
+    url: https://opendata.swiss/en/terms-of-use#terms_open
+    commercial_use: true
+    distribution: true
+    derivatives: true
+    share_alike: false
+    attribution_required: false
+    tier: processing
+    attribution_modified: null
+    attribution_unmodified: null
+    terms_url: null
+  legal_status: cleared
+  decided_by: rules
+  decided_on: 2026-11-29
+verify:
+  checked_on: 2026-11-29
+  files:
+  - href: https://data.geo.admin.ch/ch.bafu.geochemischer-bodenatlas_schweiz_magnesium/geochemischer-bodenatlas_schweiz_magnesium/geochemischer-bodenatlas_schweiz_magnesium_2056.tif
+    outcome: passed
+    reason: ok
+    status: 206
+    media_type: image/tiff; application=geotiff; profile=cloud-optimized
+    length: 16676
+    accept_ranges: bytes
+    partial: true
+    cors: any
+    final_host: data.geo.admin.ch
+    format:
+      format: cog
+      tiff:
+        width: 368
+        height: 237
+        bands: 1
+        data_type: int8
+        tiled: true
+        tile_size:
+        - 256
+        - 256
+        overviews: 1
+        epsg: 2056
+        nodata: '127'
+  items: 1
+  account: none
+  data_region: null
+onboarding:
+  way: null
+  profile: null
+  notes: null

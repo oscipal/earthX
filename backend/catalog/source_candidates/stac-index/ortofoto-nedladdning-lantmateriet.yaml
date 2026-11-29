@@ -1,0 +1,16 @@
+# A STAC catalogue a register lists (M5-21, docs/plans/m5/m5-21-neue-quellen.md §3.4), written by `discovery
+# registers`. A proposal, never a source: a file under sources/ is Otto's release. Otto sets `decision` to accepted
+# or rejected (with `reason`); the step keeps it and renews only what the register and the root say.
+registered_as: stac-index.ortofoto-nedladdning-lantmateriet
+title: Ortofoto Nedladdning Lantmäteriet
+summary: The catalog contains orthophotos from Lantmäteriet over Sweden that are free of charge, using Creative Commons license
+  CC BY 4.0. Your use will be subject to legal review in accordance with the General Data Protection Regulation (GDPR), you
+  will need to agree to specific terms of use.
+url: https://api.lantmateriet.se/stac-bild/v1
+host: api.lantmateriet.se
+kind: api
+access: protected
+index_updated: '2025-05-19T10:30:47.733Z'
+known_as: null
+check: null
+decision: pending

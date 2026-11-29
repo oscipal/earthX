@@ -1,0 +1,15 @@
+# A STAC catalogue a register lists (M5-21, docs/plans/m5/m5-21-neue-quellen.md §3.4), written by `discovery
+# registers`. A proposal, never a source: a file under sources/ is Otto's release. Otto sets `decision` to accepted
+# or rejected (with `reason`); the step keeps it and renews only what the register and the root say.
+registered_as: stac-index.planet-labs-stac-catalog
+title: Planet Labs STAC Catalog
+summary: This catalog serves as the main root STAC Catalog for Planet Labs. It links to 3 small static catalogs of open data,
+  including a small set of Planet Disaster Data, some CC-BY SkySat collects and the complete Spacenet 7 images and labels.
+url: https://www.planet.com/data/stac/catalog.json
+host: www.planet.com
+kind: static
+access: public
+index_updated: '2021-12-08T22:55:27.717Z'
+known_as: null
+check: null
+decision: pending

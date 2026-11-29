@@ -1,0 +1,20 @@
+# A STAC catalogue a register lists (M5-21, docs/plans/m5/m5-21-neue-quellen.md §3.4), written by `discovery
+# registers`. A proposal, never a source: a file under sources/ is Otto's release. Otto sets `decision` to accepted
+# or rejected (with `reason`); the step keeps it and renews only what the register and the root say.
+registered_as: stac-index.ghsl-population-grids-ghs-pop-r2023a
+title: GHSL Population Grids (GHS-POP R2023A)
+summary: 'A cloud-native mirror of the European Commission Joint Research Centre''s GHS-POP R2023A population grids: twelve
+  five-yearly epochs from 1975 to 2030 at 100 m in World Mollweide (ESRI:54009). The upstream rasters are stored in Deflated
+  ZIP members without internal overviews, preventing partial reads over HTTP. This mirror converts them to Cloud Optimized
+  GeoTIFFs with overviews and embedded statistics. It is a derived, lossy product: pixel values are quantized to 0.01 persons
+  per cell and are not bit-identical to JRC''s distribution. The grid, model, inputs, authors, and licence are unchanged.
+  See the [catalog agent guide](AGENTS.md) for query recipes and [why this mirror exists](https://github.com/nlebovits/ghsl/blob/main/docs/upstream-gaps.md)
+  for measurements.'
+url: https://data.source.coop/nlebovits/ghsl/catalog.json
+host: data.source.coop
+kind: static
+access: public
+index_updated: '2026-08-18T11:45:08.269Z'
+known_as: null
+check: null
+decision: pending

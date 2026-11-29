@@ -1,0 +1,17 @@
+# A STAC catalogue a register lists (M5-21, docs/plans/m5/m5-21-neue-quellen.md §3.4), written by `discovery
+# registers`. A proposal, never a source: a file under sources/ is Otto's release. Otto sets `decision` to accepted
+# or rejected (with `reason`); the step keeps it and renews only what the register and the root say.
+registered_as: stac-index.google-earth-engine-openeo
+title: Google Earth Engine (openEO)
+summary: This is the Google Earth Engine Driver for openEO. Google Earth Engine is a planetary-scale platform for Earth science
+  data & analysis. It is powered by Google's cloud infrastructure and combines a multi-petabyte catalog of satellite imagery
+  and geospatial datasets with planetary-scale analysis capabilities. Google makes it available for scientists, researchers,
+  and developers to detect changes, map trends, and quantify differences on the Earth's surface.
+url: https://earthengine.openeo.org/v1.0
+host: earthengine.openeo.org
+kind: api
+access: public
+index_updated: '2023-02-15T11:00:00.000Z'
+known_as: null
+check: null
+decision: pending

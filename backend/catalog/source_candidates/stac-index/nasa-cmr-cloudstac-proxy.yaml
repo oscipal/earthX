@@ -1,0 +1,19 @@
+# A STAC catalogue a register lists (M5-21, docs/plans/m5/m5-21-neue-quellen.md §3.4), written by `discovery
+# registers`. A proposal, never a source: a file under sources/ is Otto's release. Otto sets `decision` to accepted
+# or rejected (with `reason`); the step keeps it and renews only what the register and the root say.
+registered_as: stac-index.nasa-cmr-cloudstac-proxy
+title: NASA CMR CLOUDSTAC Proxy
+summary: 'SpatioTemporal Asset Catalog API on top of [NASA''s Common Metadata Repository](https://cmr.earthdata.nasa.gov/search/).
+  The Common Metadata Repository (CMR) is a high-performance, high-quality, continuously evolving metadata system that catalogs
+  Earth Science data and associated service metadata records.
+
+
+  This API only contains STAC Collections where the Item Assets are available "in the cloud" (i.e., on s3).'
+url: https://cmr.earthdata.nasa.gov/cloudstac
+host: cmr.earthdata.nasa.gov
+kind: api
+access: public
+index_updated: '2022-02-24T21:58:16.563Z'
+known_as: null
+check: null
+decision: pending

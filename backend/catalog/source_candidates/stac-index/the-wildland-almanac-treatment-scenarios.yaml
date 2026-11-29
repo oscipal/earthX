@@ -1,0 +1,16 @@
+# A STAC catalogue a register lists (M5-21, docs/plans/m5/m5-21-neue-quellen.md §3.4), written by `discovery
+# registers`. A proposal, never a source: a file under sources/ is Otto's release. Otto sets `decision` to accepted
+# or rejected (with `reason`); the step keeps it and renews only what the register and the root say.
+registered_as: stac-index.the-wildland-almanac-treatment-scenarios
+title: The Wildland Almanac - Treatment Scenarios
+summary: Root catalog for The Wildland Almanac - Treatment Scenarios, a 30 m Landsat-derived data cube of wildland ecosystem
+  properties for 24 BlueForest management-treatment scenarios applied to the 2024 western-CONUS baseline. Each release regenerates
+  the full treatment set from the current baseline and is published as a versioned sub-catalog; the current release is v2026.1.
+url: https://data.source.coop/wildland-almanac/treatment-scenarios/catalog.json
+host: data.source.coop
+kind: static
+access: public
+index_updated: '2026-08-18T12:20:27.552Z'
+known_as: null
+check: null
+decision: pending

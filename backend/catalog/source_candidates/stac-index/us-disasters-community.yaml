@@ -1,0 +1,15 @@
+# A STAC catalogue a register lists (M5-21, docs/plans/m5/m5-21-neue-quellen.md §3.4), written by `discovery
+# registers`. A proposal, never a source: a file under sources/ is Otto's release. Otto sets `decision` to accepted
+# or rejected (with `reason`); the step keeps it and renews only what the register and the root say.
+registered_as: stac-index.us-disasters-community
+title: 🇺🇸  United States | Disasters Community Data
+summary: This site provides a unified environment for community partners to publish, share, and access authoritative geospatial
+  data, applications, and resources related to the preparedness, response, recovery, and mitigation of disasters.
+url: https://disasters-geoplatform.hub.arcgis.com/api/search/v1/collections/all
+host: disasters-geoplatform.hub.arcgis.com
+kind: static
+access: public
+index_updated: '2025-08-03T22:59:45.433Z'
+known_as: null
+check: null
+decision: pending

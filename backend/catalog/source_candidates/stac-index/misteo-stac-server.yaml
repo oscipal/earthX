@@ -1,0 +1,14 @@
+# A STAC catalogue a register lists (M5-21, docs/plans/m5/m5-21-neue-quellen.md §3.4), written by `discovery
+# registers`. A proposal, never a source: a file under sources/ is Otto's release. Otto sets `decision` to accepted
+# or rejected (with `reason`); the step keeps it and renews only what the register and the root say.
+registered_as: stac-index.misteo-stac-server
+title: MISTEO STAC SERVER
+summary: MISTEO STAC SERVER , for geo data for selected states
+url: https://stac-server.dev2prod.co
+host: stac-server.dev2prod.co
+kind: api
+access: public
+index_updated: '2026-06-27T20:22:22.813Z'
+known_as: null
+check: null
+decision: pending

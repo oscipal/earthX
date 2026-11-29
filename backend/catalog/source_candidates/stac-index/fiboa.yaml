@@ -1,0 +1,17 @@
+# A STAC catalogue a register lists (M5-21, docs/plans/m5/m5-21-neue-quellen.md §3.4), written by `discovery
+# registers`. A proposal, never a source: a file under sources/ is Otto's release. Otto sets `decision` to accepted
+# or rejected (with `reason`); the step keeps it and renews only what the register and the root say.
+registered_as: stac-index.fiboa
+title: fiboa Field Boundaries
+summary: 'The Field Boundaries for Agriculture (fiboa) project is focused on making field boundary data openly available in
+  a unified format on a global scale.
+
+  This STAC catalog provides a collection of field boundary data from various sources, but all converted to be fiboa compliant.'
+url: https://fiboa.org/stac/catalog.json
+host: fiboa.org
+kind: static
+access: public
+index_updated: '2024-05-03T21:27:19.565Z'
+known_as: null
+check: null
+decision: pending
