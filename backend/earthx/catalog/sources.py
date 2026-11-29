@@ -27,6 +27,7 @@ __all__ = [
     "SourceConfig",
     "SourceProtocol",
     "StacFilter",
+    "StacIndexFilter",
     "read_source",
     "read_sources",
 ]
@@ -68,6 +69,17 @@ MAX_REQUESTS_PER_RUN = 10_000
 class SourceProtocol(Enum):
     STAC_API = "stac-api"
     CKAN = "ckan"
+    #: A register of catalogues (the STAC Index, adr/0025 §5.2 "Stufe 0"): its finds are sources, never listed entries.
+    STAC_INDEX = "stac-index"
+
+    @property
+    def register(self) -> bool:
+        return self is SourceProtocol.STAC_INDEX
+
+
+@dataclass(frozen=True, slots=True)
+class StacIndexFilter:
+    """The STAC Index has no filter: every catalogue it lists is a find (M5-21 plan §3.1)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -121,7 +133,7 @@ class SourceConfig:
     #: The page of a dataset in the catalogue, with ``{id}`` (STAC) or ``{name}`` (CKAN); the last rank of the link
     #: "Source" (plan §6). ``None`` where the catalogue has no page per dataset.
     catalog_page: str | None
-    filter: StacFilter | CkanFilter
+    filter: StacFilter | CkanFilter | StacIndexFilter
     max_requests_per_run: int
     #: The pages of a CKAN listing one run reads at most; ``None`` without a cap. A pass larger than it goes on in the
     #: next run (Otto, 18.11.2026: a source that keeps a quota, opendata.swiss).
@@ -191,7 +203,11 @@ def _rows(name: str, protocol: SourceProtocol, value: object) -> int | None:
     return value
 
 
-def _filter(name: str, protocol: SourceProtocol, value: object) -> StacFilter | CkanFilter:
+def _filter(name: str, protocol: SourceProtocol, value: object) -> StacFilter | CkanFilter | StacIndexFilter:
+    if protocol is SourceProtocol.STAC_INDEX:
+        if value != {}:
+            raise _bad(name, "filter of a stac-index source is {}")
+        return StacIndexFilter()
     if protocol is SourceProtocol.STAC_API:
         if not isinstance(value, dict) or set(value) != {"collection_prefixes"}:
             raise _bad(name, "filter of a stac-api source has collection_prefixes, nothing else")
@@ -216,6 +232,8 @@ def _filter(name: str, protocol: SourceProtocol, value: object) -> StacFilter | 
 def _catalog_page(name: str, protocol: SourceProtocol, value: object) -> str | None:
     if value is None:
         return None
+    if protocol.register:
+        raise _bad(name, "catalog_page of a register is null: its finds are sources, not entries")
     placeholder = "{id}" if protocol is SourceProtocol.STAC_API else "{name}"
     if not isinstance(value, str) or not _HTTPS.fullmatch(value.split("#")[0].replace(placeholder, "x")):
         raise _bad(name, "catalog_page is null or an https address")
