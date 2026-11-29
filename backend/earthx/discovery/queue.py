@@ -14,8 +14,9 @@ each candidate:
    the oldest first (adr/0031 §4.3, F2 = 1).
 
 No network, no database, no judgement on content: what only the onboarding run can see (adr/0031 §9 cases 1–3, 8,
-10–12) it records as a ``hold`` line of its own. The display way of adr/0039 comes as one more rule between ``full``
-and ``listed`` (V6 plan §8). The output never holds the address of a file, an item id or an extent (M5 plan §10).
+10–12) it records as a ``hold`` line of its own. The display way of adr/0039 is one more rule between ``full`` and
+``listed`` (V6 plan §8; A1 plan §4); the forms it shows come with the display profiles of adr/0039 A2. The output never
+holds the address of a file, an item id or an extent (M5 plan §10).
 """
 
 from __future__ import annotations
@@ -34,6 +35,7 @@ from typing import Any, Protocol
 
 from earthx.adapters.stac_api import DIALECTS
 from earthx.catalog.datasets import CATALOG_DIR, read_registry
+from earthx.catalog.display import DisplayGrant, DisplayKind, DisplayRules, display_grant, read_display_rules
 from earthx.catalog.entry_files import EntryFileError, read_yaml
 from earthx.catalog.licences import LicenceCatalogue, load_licences, normal_statement
 from earthx.catalog.listed import BlockRule, BlockScope, load_blocked
@@ -48,6 +50,7 @@ __all__ = [
     "WAYS",
     "Context",
     "Decision",
+    "DisplayWay",
     "Queue",
     "QueueEntry",
     "Reason",
@@ -67,7 +70,8 @@ __all__ = [
 FULL_FORMATS = frozenset({"cog", "zarr"})
 #: Values of STAC ``license`` that name no licence but point at the link ``rel=license`` (STAC 1.0 and 1.1).
 SEE_LINK = frozenset({"proprietary", "other", "various"})
-#: The flags of a licence block compared with the probe; ``tier`` is not: a listed entry is always ``catalog``.
+#: The flags of a licence block compared with the probe; ``tier`` is not: the block of a listed entry says ``catalog``,
+#: its display tier follows from the class (adr/0039 A1).
 _COMPARED_FLAGS = (
     "spdx_id", "name", "url", "commercial_use", "distribution", "derivatives", "share_alike", "attribution_required",
     "attribution_modified", "attribution_unmodified", "terms_url",
@@ -78,6 +82,7 @@ _WORDS = re.compile(r"[^\W\d_]+")
 
 class Way(Enum):
     FULL = "full"
+    DISPLAY = "display"
     LISTED = "listed"
 
 
@@ -159,6 +164,9 @@ class Context:
     adapter_endpoints: frozenset[str]
     series: Mapping[str, str] = field(default_factory=dict)
     excluded: frozenset[str] = frozenset()
+    display_rules: DisplayRules = DisplayRules(paid_offer=False)
+    #: The format of a file → the kind of display block a display profile makes of it (adr/0039 §8.2; empty until A2).
+    display_forms: Mapping[str, DisplayKind] = field(default_factory=dict)
 
 
 class WayRule(Protocol):
@@ -316,8 +324,57 @@ class ListedWay:
         return 0, "", (entry.id,)
 
 
-#: The ways in their rank: data before picture before list (adr/0039 §3). The display way of adr/0039 A2 goes between.
-WAYS: tuple[WayRule, ...] = (FullWay(), ListedWay())
+#: The cost of a form, the first key of the order of the display way (adr/0039 §8.3): map image, vector, raster.
+_DISPLAY_COST = {
+    DisplayKind.MAP_WMS: 0, DisplayKind.MAP_WMTS: 0, DisplayKind.MAP_OGCAPI: 0, DisplayKind.VECTOR: 1,
+    DisplayKind.RASTER: 2,
+}
+
+
+def _display_grant(entry: QueueEntry, ctx: Context) -> DisplayGrant:
+    """The display tier of the candidate's licences, as the licence catalogue grades them today."""
+    match = ctx.licences.match(entry.source_id, entry.publisher, entry.statements)
+    classes = [ctx.licences.terms[ref].licence_class for ref in match.refs] if match.license is not None else []
+    return display_grant(classes, ctx.display_rules)
+
+
+class DisplayWay:
+    """The display way (adr/0039 §3, A1 plan §4): a display tier for the candidate's licences and a file in a form a
+    display profile recognises and the tier allows (K5 only map images). Its stops, the abort rules 2–17 of adr/0039
+    §8.5, come with A2; a new host needs no confirmation (F10)."""
+
+    way = Way.DISPLAY
+    confirms_hosts = False
+    overridable: frozenset[str] = frozenset()
+
+    def _kinds(self, entry: QueueEntry, ctx: Context) -> list[DisplayKind]:
+        tier = _display_grant(entry, ctx).tier
+        found = {ctx.display_forms.get(_format(check) or "") for check in entry.verify.get("files") or ()}
+        kinds = [kind for kind in found if kind is not None and tier is not None and tier.allows(kind)]
+        return sorted(kinds, key=lambda kind: (_DISPLAY_COST[kind], kind.value))
+
+    def blockers(self, entry: QueueEntry, ctx: Context) -> list[Reason]:
+        grant = _display_grant(entry, ctx)
+        if grant.tier is None:
+            note = ("paid_offer is on: a licence of class K4 shows nothing" if grant.reason == "licence_switch"
+                    else "no graded licence of a class that allows display")
+            return [Reason("display_licence", "adr/0039 §7.2", note)]
+        if not self._kinds(entry, ctx):
+            return [Reason("display_form", "adr/0039 §8.2", f"no file in a form a display profile recognises for tier "
+                                                            f"{grant.tier.value}")]
+        return []
+
+    def stops(self, entry: QueueEntry, ctx: Context) -> list[Reason]:
+        return []
+
+    def order_key(self, entry: QueueEntry, ctx: Context) -> tuple[int, str, tuple[str, ...]]:
+        kinds = self._kinds(entry, ctx)
+        cost = _DISPLAY_COST[kinds[0]] if kinds else len(_DISPLAY_COST)
+        return cost, str(entry.category), (entry.decided_on, entry.first_proposed, entry.id)
+
+
+#: The ways in their rank: data before picture before list (adr/0039 §3).
+WAYS: tuple[WayRule, ...] = (FullWay(), DisplayWay(), ListedWay())
 
 
 def _format(check: Mapping[str, Any]) -> str | None:
@@ -693,6 +750,7 @@ def load_context(catalog: Path, *, today: date, excluded: Iterable[str] = ()) ->
         limited_hosts=frozenset(registry.host_limits),
         adapter_endpoints=frozenset(endpoints),
         excluded=frozenset(excluded),
+        display_rules=read_display_rules(catalog / "display_rules.yaml"),
     )
 
 
@@ -759,14 +817,15 @@ def text(queue: Queue) -> str:
     """The queue for people: the candidates that go in their order, then held, listed and removed, then the counts."""
     summary = queue.summary()
     lines = [f"Onboarding queue: {summary['candidates']} candidates"]
-    titles = {"go": "full, in this order", "held": "held", "listed": "listed", "removed": "removed"}
+    titles = {"go": "to go, in this order", "held": "held", "listed": "listed", "removed": "removed"}
     for name, title in titles.items():
         section = queue.section(name)
         lines += ["", f"{title}: {len(section)}"]
         for d in section:
             head = f"  {d.position:>3}. " if d.position is not None else "  - "
             profile = _profile_name(d.entry) or "-"
-            lines.append(f"{head}{d.entry.id} -> {d.entry.proposed_id} [{d.entry.source_id}, profile {profile}]")
+            way = f", way {d.way.value}" if name == "go" and d.way is not None else ""
+            lines.append(f"{head}{d.entry.id} -> {d.entry.proposed_id} [{d.entry.source_id}{way}, profile {profile}]")
             for reason in [*(r for r in [d.removed] if r), *d.reasons]:
                 lines.append(f"        {reason.code}: {reason.note}")
             for reason in d.also_pending:

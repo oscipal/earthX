@@ -119,6 +119,11 @@ liefert sie unter `earthx:health` aus; das Prüfdatum steht so nie in der Regist
 Start mit Ende und Ergebnis. Was fällig ist, folgt allein aus dieser Tabelle und der Uhr; ein Start ohne Ende gilt als
 gescheitert.
 
+`042_listed_display.sql` — der Anzeige-Block gelisteter Einträge aus `adr/0039` A1 (`docs/plans/anzeige/a1-stufe-anzeige.md`
+§3): `earthx_listed_display`, eine Zeile je Eintrag mit Block (Art, geprüfte Adresse, Layer, Legende, Attribution, Fassung,
+Anzeige-Stufe, Zustand mit Grund, Tag der Freigabe), Fremdschlüssel auf `earthx_listed_entry` mit `ON DELETE CASCADE`.
+`catalog-load` setzt Stufe und Zustand aus Lizenzklasse und `paid_offer`; `api` liest sichtbare Blöcke ohne Adresse.
+
 Die Buchführungstabelle `earthx_migrations` gehört nicht hierher, sondern dem Läufer
 (`earthx/catalog/schema.py`) und wird von ihm angelegt. Sonst müsste jedes
 Migrationsverzeichnis sie erneut mitbringen.
@@ -132,3 +137,7 @@ Migrationsverzeichnis sie erneut mitbringen.
   Stattdessen eine neue Datei schreiben.
 - Datei und Buchungszeile laufen in einer Transaktion. Eine halb angewandte Migration
   kann deshalb nicht als erledigt gelten.
+- **Rückwärts lauffähig** (ab 042; Otto, 29.11.2026, A1-Plan F3 = 1): Eine neue Migration ist additiv, sodass ein Image ohne sie auf
+  dem neuen Schema läuft, und bringt unter `down/<nnn>_<name>.sql` ihren Rückweg mit. Der löscht, was sie anlegt,
+  und ihre Buchungszeile, damit das nächste `catalog-load` sie wieder anwendet; von Hand in einer Transaktion
+  (`psql -1 -f`). Der Läufer liest `down/` nie; ein Test fährt hin, zurück und wieder hin.

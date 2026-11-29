@@ -4,8 +4,10 @@
 #
 # Fields per entry: `license_ref` (lower case, digits, '.', '-'), `licence_class` (K1-K6 of the licence list),
 # `matches`, `license` (as in a dataset file: spdx_id, name, url, the five flags, tier, attribution_modified,
-# attribution_unmodified with `{publisher}`, terms), `approved_on` (the day, ISO 8601). A listed entry is always in tier
-# catalog; the tier here is for full entries made from candidates (adr/0031 §8).
+# attribution_unmodified with `{publisher}`, terms), `approved_on` (the day, ISO 8601). The tier here is for full
+# entries made from candidates (adr/0031 §8); the licence block of a listed entry says catalog. The display tier of a
+# listed entry on the display way follows from `licence_class` and `paid_offer` of display_rules.yaml, never from this
+# file (adr/0039 §7.2, A1): display for K1-K4 (K4 only while paid_offer is false), display_unmodified for K5, none for K6.
 #
 # Graded by Otto on 20.11.2026 (M5-20 plan §13f; docs/plans/m5/m5-20-lizenzliste.md): the class of each entry is its
 # `licence_class`. Tier graded by Otto on 25.11.2026 (M5-20 plan §14.1.12, F16): processing for K1 and K2 (sharing and
