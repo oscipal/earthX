@@ -24,6 +24,7 @@ from earthx.catalog.entry_files import EntryFileError, _validate, read_yaml
 from earthx.catalog.registry import ENTRY_FILE_CONFIG, LicenseInfo, LicenseTier
 
 __all__ = [
+    "BLANK_NODE",
     "CLASSES_ABOVE_CATALOG",
     "LICENCE_CLASSES",
     "LICENSES_DIR",
@@ -53,6 +54,8 @@ LICENCE_CLASSES = ("K1", "K2", "K3", "K4", "K5", "K6")
 #: The classes whose licences may be graded above the catalogue tier (Otto, 25.11.2026): sharing and changing allowed,
 #: at most attribution. Share alike (K3) stays in the catalogue, as EarthX cannot pass a licence on to its results.
 CLASSES_ABOVE_CATALOG = frozenset({"K1", "K2"})
+#: The id of an RDF blank node as govdata gives it for a licence: "N" and 32 lower-case hex digits. Never a licence.
+BLANK_NODE = re.compile(r"N[0-9a-f]{32}")
 
 
 def normal_statement(value: str) -> str:
@@ -140,8 +143,13 @@ class LicenceCatalogue:
     not_licence_prefixes: tuple[str, ...] = ()
 
     def is_not_a_licence(self, statement: str) -> bool:
-        """Whether ``statement`` (in its normal form) is on the list of statements that are never a licence."""
-        return statement in self.not_licences or statement.startswith(self.not_licence_prefixes)
+        """Whether ``statement`` (in its normal form) is on the list of statements that are never a licence, or the id
+        of an RDF blank node that a source gives in place of a licence (Otto, 29.11.2026, A2a F9)."""
+        return (
+            statement in self.not_licences
+            or statement.startswith(self.not_licence_prefixes)
+            or BLANK_NODE.fullmatch(statement) is not None
+        )
 
     @property
     def fingerprint(self) -> str:
