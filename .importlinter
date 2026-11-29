@@ -245,6 +245,7 @@ forbidden_modules =
     earthx.catalog.display
     earthx.catalog.display_profiles
     earthx.catalog.display_store
+    earthx.catalog.display_tiles
     earthx.catalog.embedding
     earthx.catalog.entry_files
     earthx.catalog.fixed_grid_coverage
