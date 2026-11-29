@@ -1,6 +1,6 @@
 # M5-24 — Takt, Health-Checks und „Last checked“: Plan-Schritt
 
-**Status (28.11.2026):** Plan mit Fragen an Otto (§8); gebaut nach den Empfehlungen in höchstens zwei Draft-PRs (§9).
+**Status (29.11.2026):** Plan angenommen (Otto, 29.11.2026: F1–F8 = 1, §8a); gebaut nach diesen Antworten in zwei Draft-PRs, [#456](https://github.com/oscipal/earthX/pull/456) (Health) und [#457](https://github.com/oscipal/earthX/pull/457) (Takt). Erster echter Lauf: Otto nach dem Merge (§9).
 **Aufgabe:** M5-24 aus `docs/plans/m5/m5-discovery-und-suche.md` §6.2, Auftrag von Otto vom 28.11.2026. **Stufe B.** Rahmen `adr/0025` Schnitt 7 und §6.6.
 **Vorgaben Otto (28.11.2026):**
 
@@ -221,6 +221,10 @@ PR 2 baut auf PR 1 auf (Tabellen, Health-Check). Der Umzug zählt doppelt, ist a
 **F8 — Zeitlimit für `data.bev.gv.at` (§4)?**
 1. `timeout_s: 30` in `hosts.yaml`, Begründung der erste Lauf mit 13,8 s **(Empfehlung:** doppelter Abstand zum gemessenen Wert; gilt für alle Abrufe dieses Hosts, auch die Kacheln)
 2. Bei 15 s bleiben und erst nach einem roten Check ändern
+
+## 8a. Antworten Otto (29.11.2026)
+
+F1–F8 = 1, wie gebaut: Schalter `EARTHX_HARVESTER_SCHEDULE` (`on`/`off`, leer = `off`); MeteoSchweiz täglich, swissALTI3D und BEV monatlich, DEM und WorldCover nur zur Bestätigung ihrer Pyramide alle 28 Tage; ein roter Lauf nach `min(Takt, 7 Tage)`; roter Check als „failed“ mit Warnzeichen und Grund im Tooltip; gelistete Einträge mit dem Datum ihrer Linkprüfung; Health-Check einmal je Tag, ab 100 Einträgen ein Siebtel; `timeout_s: 30` für `data.bev.gv.at`.
 
 ---
 
