@@ -45,8 +45,10 @@ __all__ = [
 PROFILES_DIR = Path(earthx.__file__).resolve().parents[1] / "catalog" / "profiles"
 _README = "README.md"
 
-#: The ways a profile serves (adr/0039 §3); `display` comes with the profiles per form of adr/0039 §8.2 (plan §6).
+#: The ways a profile here serves. The display profiles per form (adr/0039 §8.2) lie in ``display/`` and are read by
+#: ``catalog.display_profiles`` (A2 plan §5).
 WAYS = ("full",)
+_DISPLAY = "display"
 _FILE_KEYS = ("profile", "way", "derived_from", "check_step", "fields")
 
 #: Fields of the dataset, from the probe and never from a profile: adr/0031 §7.1, then the reading of plan §3 (F1) for
@@ -343,12 +345,12 @@ def read_profiles(directory: Path = PROFILES_DIR) -> dict[str, Profile]:
         raise ProfileError(f"{directory.name}: the directory cannot be read ({type(error).__name__})") from None
     profiles = {}
     for path in listing:
-        if path.name == _README:
+        if path.name == _README or (path.name == _DISPLAY and path.is_dir()):
             continue
         if path.is_dir():
             raise ProfileError(
-                f"{directory.name}/{path.name}: profiles of the full way lie here directly; the display profiles of"
-                " adr/0039 §8.2 are not read yet"
+                f"{directory.name}/{path.name}: profiles of the full way lie here directly, the display profiles of"
+                f" adr/0039 §8.2 in {_DISPLAY}/"
             )
         if path.suffix != ".yaml":
             raise ProfileError(f"{directory.name}/{path.name}: only <profile>.yaml files and a README belong here")

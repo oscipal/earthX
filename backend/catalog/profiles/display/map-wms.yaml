@@ -1,0 +1,14 @@
+# A Web Map Service, 1.1.1 or 1.3.0 (adr/0039 §8.2): the probe reads GetCapabilities (version, layer, CRS, styles,
+# LegendURL, Attribution, formats, MaxWidth) and makes a block map_wms; the map image is passed on unchanged (§4).
+profile: map-wms
+way: display
+kind: map_wms
+cost: 0
+per_run: 2000
+probe_from: A3
+recognizes:
+  formats: [WMS, WMSSRVC, OGCWMS]
+  media_types: [application/vnd.ogc.wms_xml]
+  services: [wms]
+probe:
+  max_bytes: 2097152

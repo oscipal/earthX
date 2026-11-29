@@ -243,6 +243,7 @@ forbidden_modules =
     earthx.catalog.collection
     earthx.catalog.coverage
     earthx.catalog.display
+    earthx.catalog.display_profiles
     earthx.catalog.display_store
     earthx.catalog.embedding
     earthx.catalog.entry_files
