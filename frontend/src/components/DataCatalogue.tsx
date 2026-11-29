@@ -501,6 +501,15 @@ export default function DataCatalogue() {
   const [shown, setShown] = useState<DatasetOption | null>(null);
   const [loaded, setLoaded] = useState<Record<string, boolean>>({});
   const tools = useRef<HTMLDivElement>(null);
+  // `?dataset=` in the address (M5-25): the window opens at that dataset's details.
+  const showId = useAppStore((s) => s.catalogueShowId);
+  const toShow = useAppStore((s) => (showId === null ? undefined : s.datasets.find((d) => d.id === showId)));
+  const showTaken = useAppStore((s) => s.catalogueShowTaken);
+  useEffect(() => {
+    if (showId === null) return;
+    if (toShow) setShown(toShow);
+    showTaken();
+  }, [showId, toShow, showTaken]);
   if (!open) return null;
   // "Filter by search panel" holds only while the search panel has an AOI; locked, region and from/to apply again.
   const searchPanel = fields.bySearchPanel && aoi !== null;

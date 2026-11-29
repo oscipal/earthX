@@ -1857,6 +1857,9 @@ export interface AppState {
   catalogueFilter: CatalogueFilterState;
   // The text of the search field of the Data catalogue ('' for none), kept for the session like the filters.
   catalogueSearch: string;
+  // The entry the Data catalogue is to show the details of once it is open (M5-25: `?dataset=` in the address); taken
+  // by the window, `null` after.
+  catalogueShowId: string | null;
   // The *active* dataset: the one the map, time slider, heatmap, full-resolution
   // view and download follow. It is the open results section's dataset, or the
   // one picked in the heatmap legend; one of `selectedDatasetIds`, unless "Remove" in the Data catalogue unticked it and
@@ -1937,6 +1940,10 @@ export interface AppState {
   setCatalogueSearch: (text: string) => void;
   // The tile "Add dataset": the window with the filter "Addable only" on (UI-12).
   openCatalogueToAdd: () => void;
+  // The window open at the details of a dataset (M5-25).
+  showInCatalogue: (id: string) => void;
+  // The window has taken `catalogueShowId`.
+  catalogueShowTaken: () => void;
   loadCatalogueRegions: () => Promise<void>;
   // "Add" in the Data catalogue (UI-05 A5): at the end of "Search and area", which turns to its page; not ticked.
   addDataset: (id: string) => void;
@@ -2201,6 +2208,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   catalogueRegions: null,
   catalogueFilter: { bySearchPanel: false, addableOnly: false, region: '', from: '', to: '', category: '' },
   catalogueSearch: '',
+  catalogueShowId: null,
   datasetId: null,
   sections: [],
   openSectionId: null,
@@ -2300,6 +2308,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   setCatalogueFilter: (change) => set((s) => ({ catalogueFilter: { ...s.catalogueFilter, ...change } })),
   setCatalogueSearch: (text) => set({ catalogueSearch: text }),
   openCatalogueToAdd: () => set((s) => ({ catalogueOpen: true, catalogueFilter: { ...s.catalogueFilter, addableOnly: true } })),
+  showInCatalogue: (id) => set({ catalogueOpen: true, catalogueShowId: id }),
+  catalogueShowTaken: () => set({ catalogueShowId: null }),
   loadCatalogueRegions: async () => {
     if (get().catalogueRegions !== null) return;
     try {
