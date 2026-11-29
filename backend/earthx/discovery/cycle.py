@@ -385,6 +385,10 @@ def findings_of(
     return found
 
 
+#: A pattern of failed display checks this large becomes a finding of its own.
+DISPLAY_PATTERN_MIN = 5
+
+
 def display_findings(display: Mapping[str, Any] | None) -> list[Finding]:
     """The guarded hosts and profiles of the display check (rule 2) and a stack that stays pending (adr/0039 §8.4)."""
     found = []
@@ -394,9 +398,14 @@ def display_findings(display: Mapping[str, Any] | None) -> list[Finding]:
             f"{group['failed']} durchgefallen, {group['unchecked']} ohne Antwort, {group['passed']} bestanden;"
             " nichts freigegeben, nichts verborgen, liegt eher an der Prüfung.",
         ))
-    if (display or {}).get("decision") == "pending" and not (display or {}).get("trial"):
+    if (display or {}).get("file") and display["decision"] == "pending" and not display.get("trial"):
         found.append(Finding(f"ANZEIGE STAPEL {display['file']}",
                              f"bleibt pending: {'; '.join(display.get('reasons') or [])}."))
+    # The blocks that did not pass, by host, profile and reason (adr/0039 §8.4 rule 1), where a pattern is large.
+    for host, profile, reason, count in (display or {}).get("missed") or []:
+        if count >= DISPLAY_PATTERN_MIN:
+            found.append(Finding(f"ANZEIGE MUSTER {host} {profile} {reason}",
+                                 f"{count} Blöcke nicht bestanden; sie warten bzw. sind verborgen."))
     return found
 
 
@@ -412,10 +421,12 @@ def display_lines(display: Mapping[str, Any] | None) -> list[str]:
              f"Erkannt {recognised}, dran {sum((queue.get('due') or {}).values())}, mit Block {queue.get('with_block', 0)};"
              f" neue Blöcke {sum((display.get('blocks_made') or {}).values())}, geprüft {checked}; nachgeprüft verborgen"
              f" {display.get('hidden', 0)}, zurück {display.get('restored', 0)}."]
+    verdict = "freigegeben nach Regeln" if display.get("decision") == "approved" else "bleibt pending"
     if display.get("file"):
-        verdict = "freigegeben nach Regeln" if display.get("decision") == "approved" else "bleibt pending"
         lines.append(f"Stapel {stack} in `backend/catalog/approvals/display/{display['file']}`: {verdict}"
                      + (" (Probelauf)" if display.get("trial") else "") + ".")
+    elif display.get("decision"):
+        lines.append(f"Stapel {stack}, Trockenlauf ohne Datei: {verdict}.")
     else:
         lines.append("Kein Stapel.")
     return lines + ["Einzelheiten in `anzeige.md`."]
@@ -432,6 +443,8 @@ def display_file(display: Mapping[str, Any]) -> str:
     lines += [f"- {p} {r}: {n}" for p, r, n in display.get("notes") or []] or ["- keine"]
     lines += ["", "## Prüfung je Profil, Ergebnis und Grund", ""]
     lines += [f"- {p} {o} {r}: {n}" for p, o, r, n in display.get("checked") or []] or ["- keine"]
+    lines += ["", "## Nicht bestanden je Host, Profil und Grund", ""]
+    lines += [f"- {h} {p} {r}: {n}" for h, p, r, n in display.get("missed") or []] or ["- keine"]
     lines += ["", "## Geschützt (nichts freigegeben, nichts verborgen)", ""]
     lines += [f"- {g['kind']} `{g['key']}`: bestanden {g['passed']}, durchgefallen {g['failed']}, ohne Antwort"
               f" {g['unchecked']}" for g in display.get("guarded") or []] or ["- keine"]

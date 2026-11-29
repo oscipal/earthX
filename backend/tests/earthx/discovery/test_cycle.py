@@ -406,6 +406,7 @@ DISPLAY = {
               "stops": [["display_probe", "vector-file", 2]], "due": {"map-wms": 5}, "later": {}, "with_block": 1},
     "notes": [["map-wms", "no_3857", 1]], "blocks_made": {"map-wms": 4}, "due": 5,
     "checked": [["map-wms", "passed", "ok", 3], ["map-wms", "failed", "empty", 1]],
+    "missed": [["maps.example.org", "map-wms", "empty", 6], ["other.example.org", "map-wms", "empty", 1]],
     "guarded": [{"kind": "host", "key": "maps.example.org", "passed": 1, "failed": 20, "unchecked": 0}],
     "hidden": 1, "restored": 0, "stack": {"src": 3}, "new_hosts": {"maps.example.org": 3}, "decision": "pending",
     "reasons": ["2 von 3 der Stichprobe nicht bestanden, erlaubt 1"], "file": "2026-12-01-1.yaml",
@@ -422,6 +423,9 @@ def test_the_display_check_stands_in_the_files_of_a_run_as_counts() -> None:
     assert "- map-wms K2: 5" in details and "- display_probe vector-file: 2" in details
     assert "- maps.example.org: 3" in details
     keys = [finding.key for finding in display_findings(DISPLAY)]
-    assert keys == ["ANZEIGE SCHUTZ host maps.example.org", "ANZEIGE STAPEL 2026-12-01-1.yaml"]
-    assert display_findings({**DISPLAY, "trial": True, "guarded": []}) == []
-    assert display_lines(None) == [] and "Kein Stapel." in display_lines({**DISPLAY, "file": None})
+    assert keys == ["ANZEIGE SCHUTZ host maps.example.org", "ANZEIGE STAPEL 2026-12-01-1.yaml",
+                    "ANZEIGE MUSTER maps.example.org map-wms empty"]
+    assert display_findings({**DISPLAY, "trial": True, "guarded": [], "missed": []}) == []
+    assert "- other.example.org map-wms empty: 1" in details
+    assert display_lines(None) == [] and "Kein Stapel." in display_lines({**DISPLAY, "file": None, "decision": None})
+    assert "Trockenlauf ohne Datei: bleibt pending" in "\n".join(display_lines({**DISPLAY, "file": None}))

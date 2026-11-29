@@ -439,7 +439,8 @@ try {
     $display = @('run', '--rm') + $AsOwner + @('-v', $Run, 'harvest-display', '--json', '/run/display.json', '--day', $day)
     if ($Trial) { $display += '--dry-run' }
     if ((Compose 'display' $display) -ne 0) {
-        [System.IO.File]::WriteAllText((Join-Path $RunDir 'anzeige-fehler.txt'), "Die Anzeige-Pruefung ist gescheitert.$(Reason)", $Utf8)
+        # A fixed text like the link check's: the line of the container could name an address, and the finding is public.
+        [System.IO.File]::WriteAllText((Join-Path $RunDir 'anzeige-fehler.txt'), 'Die Anzeige-Pruefung ist gescheitert (protokoll.txt).', $Utf8)
     }
 
     $Step = 'Kandidaten'
