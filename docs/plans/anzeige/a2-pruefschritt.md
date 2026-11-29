@@ -72,7 +72,9 @@ Die Mengen je Lauf (2 000 Kartendienste, 200 Vektor, 50 Raster) stehen je Profil
 Eingang sind gelistete Einträge aus Postgres, nicht die Kandidaten-Dateien: `state = 'published'`, Anzeige-Stufe aus
 `license_ref` und `display_rules.yaml` (A1, `grant_of_ref`), mindestens eine Ressource aus `earthx:distributions`, die ein
 Anzeige-Profil erkennt und die Stufe zulässt (K5 nur Kartenbilder). Erkannt wird wie in der Zählung (Anhang A): Format,
-dann Medientyp, dann Adresse (`service=wms`). Die Adresse wird nur gelesen, nie ausgegeben.
+dann Medientyp, dann Adresse (`service=wms`). Die Adresse wird nur gelesen, nie ausgegeben. Die Stufe folgt der
+Lizenz des Eintrags (`license_ref`, bei mehreren die engste). Dass für ein Kartenbild die Lizenz des Dienstes
+entscheiden soll (offener Punkt aus A2a, F8 = 1, #468), setzt eine Lizenz je Ressource voraus und ist nicht Teil von A2.
 
 **Abzug:** Eintrag mit Block in unveränderter Fassung und Prüfung jünger als `recheck_days`; Notiz innerhalb von
 `retry_days` oder schon `max_attempts` Versuche ohne neue Fassung; Sperre in `blocked.yaml` (alle Bereiche, schon vor dem
