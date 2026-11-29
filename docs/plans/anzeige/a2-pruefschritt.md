@@ -231,7 +231,12 @@ flowchart LR
   Keine Adresse, kein Titel; die Liste der Einträge steht in Postgres (`batch`).
 - **Probelauf (F4):** Solange unter `approvals/display/` keine Datei liegt, bleibt der Stapel `pending` mit dem Vermerk, was
   die Regeln täten.
-- **Nie automatisch:** `rejected`, `revoked_on`, `blocked.yaml`.
+- **Nie automatisch:** `rejected`, `revoked_on`, `blocked.yaml`. Blöcke eines abgelehnten oder zurückgenommenen Stapels
+  prüft und stapelt kein Lauf von selbst neu. Blöcke einer `pending`-Datei (außer der des Probelaufs) warten
+  `retry_days`, damit Otto die Datei in dieser Zeit von Hand freigeben kann; danach prüft und stapelt sie ein Lauf neu.
+- **Stand des Stapels:** Mit der Aufnahme in den Stapel hält `earthx_display_check` Lizenz und Herausgeber des Eintrags
+  fest; gegen diesen Stand erkennt `catalog-load` einen Wechsel, auch an einem nach der Nachprüfung verborgenen Block.
+  Ein geschütztes Ergebnis gibt nichts frei und zählt nicht als Versuch.
 
 ### 6.5 `catalog-load` (Schritt `display blocks`)
 
