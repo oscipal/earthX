@@ -53,6 +53,7 @@ LOCKS = {
 INSTALL_SITES = {
     ".github/workflows/ci.yml": "backend/requirements-dev.lock",
     ".github/workflows/live-smoke.yml": "backend/requirements-dev.lock",
+    ".github/workflows/onboarding-check.yml": "backend/requirements-dev.lock",
     "backend/Dockerfile": "requirements.lock",
     "scripts/setup-cloud-session.sh": "backend/requirements-dev.lock",
 }
