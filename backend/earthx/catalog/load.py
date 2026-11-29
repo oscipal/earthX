@@ -7,7 +7,8 @@ every registry entry as a collection, removes the federated collections the regi
 no longer lists, removes the pyramid rows of prototype sources the registry does not carry (adr/0024 R6; the worker
 deletes their objects), brings the index of the dataset search in line (M5-22b), writes the region outlines and the
 hand entries of ``listed/`` into the table of listed entries and applies ``blocked.yaml`` to it (M5-40), publishes
-the stacks of the approved files under ``approvals/`` and hides again what a revoked one published (M5-20), marks the
+the stacks of the approved files under ``approvals/`` and hides again what a revoked one published (M5-20), sets the
+display tier and state of every display block from the licences and ``display_rules.yaml`` (adr/0039 A1), marks the
 listings a full entry names (``also_listed_as``) as its duplicates, brings the
 rows of the published listed entries in the search index in line, and commits. After the commit it gives every row of
 the index without a vector of the model one, a batch per transaction (M5-23), where the image has the model.
@@ -31,6 +32,8 @@ import psycopg
 
 from earthx.catalog.approvals import load_approvals, publish
 from earthx.catalog.datasets import registry
+from earthx.catalog.display import read_display_rules
+from earthx.catalog.display_store import apply_display_licences
 from earthx.catalog.embedding import MODEL_ENV, load_embedder
 from earthx.catalog.licences import load_licences
 from earthx.catalog.listed import load_blocked, load_catalog_tags, load_listed, load_regions
@@ -77,6 +80,7 @@ def main() -> int:
             load_catalog_tags()
             # Checked like every file of the image, though only the report of the harvest reads them (adr/0033 §6.2).
             licences = load_licences(read_sources())
+            display_rules = read_display_rules()
             approvals = load_approvals()
             municipalities = load_municipalities()
             embedder = load_embedder()
@@ -118,6 +122,10 @@ def main() -> int:
                 withdrawn = withdraw(conn, licences.granted)
             with step("approvals"):
                 published = publish(conn, approvals)
+            with step("display blocks"):
+                # After the approvals: a block follows the state of its entry; paid_offer takes effect here (adr/0039
+                # §7.2), without a run and without a request to a source.
+                display = apply_display_licences(conn, licences.terms, display_rules)
             with step("search index of listed entries"):
                 # Last: the listed entries of the index are the ones published now.
                 listed_index = write_listed_search_index(conn, full_ids)
@@ -161,6 +169,9 @@ def main() -> int:
         print(f"listed entries hidden again by the revoked {name}: {count}")
     for name in published.stale:
         print(f"approval not applied, its stack expired (a later report took it over): {name}")
+    print(f"display blocks removed with their entry: {display.removed}, updated: {display.updated}")
+    for reason, count in display.hidden.items():
+        print(f"display blocks hidden by the licence ({reason}): {count}")
     step.print()
     return 0
 

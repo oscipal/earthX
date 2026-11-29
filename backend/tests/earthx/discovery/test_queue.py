@@ -19,6 +19,7 @@ from typing import Any
 import pytest
 import yaml
 
+from earthx.catalog.display import DisplayKind, DisplayRules
 from earthx.catalog.licences import LicenceCatalogue, LicenceTerm
 from earthx.catalog.listed import BlockReason, BlockRule, BlockScope
 from earthx.catalog.profiles import CheckStep, Profile
@@ -258,7 +259,8 @@ def test_a_series_keeps_its_parts_listed() -> None:
                _entry("dem-3", title="Lake depth 2005")]
     queue = build_queue(entries, _context(steering=STEERING))
     ways = {d.entry.id: (d.way, _codes(d)) for d in queue.decisions}
-    assert ways["stac.dem-1"] == (Way.LISTED, {"series"}) and ways["stac.dem-2"] == (Way.LISTED, {"series"})
+    listed = (Way.LISTED, {"series", "display_form"})
+    assert ways["stac.dem-1"] == listed and ways["stac.dem-2"] == listed
     assert ways["stac.dem-3"] == (Way.FULL, set())
 
 
@@ -532,13 +534,13 @@ def test_ties_fall_back_to_the_id() -> None:
 
 
 class _Picture:
-    """A value of a way that :class:`Way` does not have yet, as ``display`` will be (adr/0039 A2)."""
+    """A value of a way that :class:`Way` does not have."""
 
     value = "picture"
 
 
 class _PictureWay(ListedWay):
-    """Stands in for the display way: takes what the full way leaves for a CKAN source, confirms no host (F10)."""
+    """A further way: takes what the full way leaves for a CKAN source and confirms no host, like the display way."""
 
     way = _Picture()  # type: ignore[assignment]
 
@@ -547,7 +549,7 @@ class _PictureWay(ListedWay):
 
 
 def test_a_way_between_full_and_listed_comes_without_touching_the_core() -> None:
-    ways = (WAYS[0], _PictureWay(), WAYS[1])
+    ways = (WAYS[0], _PictureWay(), WAYS[-1])
     ctx = _context(steering=STEERING, entry_hosts=frozenset({"stac.example.org"}))
     queue = build_queue([_entry(), _entry("p", source="portal"), _entry("q", source="elsewhere")], ctx, ways=ways)
     by_id = {d.entry.id: d for d in queue.decisions}
@@ -556,6 +558,95 @@ def test_a_way_between_full_and_listed_comes_without_touching_the_core() -> None
     assert (picture.way.value, picture.held, picture.position) == ("picture", False, 1)
     assert {r.code for r in picture.also_pending} == {"host"}
     assert by_id["elsewhere.q"].held  # law before way, whatever way follows
+
+
+# --- The display way (adr/0039 §3, A1 plan §4) ------------------------------------------------------------------------
+
+
+def _graded(licence_class: str) -> LicenceCatalogue:
+    catalogue = _catalogue(_licence())
+    term = replace(catalogue.terms["open-by"], licence_class=licence_class)
+    return replace(catalogue, terms=MappingProxyType({"open-by": term}))
+
+
+def _format_of(fmt: str):
+    def change(document: dict[str, Any]) -> None:
+        document["candidate"]["verify"]["files"][0]["format"]["format"] = fmt
+
+    return change
+
+
+def test_the_display_way_lies_between_full_and_listed() -> None:
+    assert [rule.way for rule in WAYS] == [Way.FULL, Way.DISPLAY, Way.LISTED]
+    assert not WAYS[1].confirms_hosts and not WAYS[1].overridable
+
+
+def test_without_a_display_form_a_candidate_stays_listed() -> None:
+    decision = decide(_entry("p", source="portal"), _context(steering=STEERING))
+    assert decision.way is Way.LISTED and {"adapter", "display_form"} <= _codes(decision)
+
+
+def test_a_recognised_form_takes_the_display_way_without_confirming_its_host() -> None:
+    ctx = _context(steering=STEERING, display_forms={"cog": DisplayKind.RASTER}, entry_hosts=frozenset())
+    queue = build_queue([_entry("p", source="portal")], ctx)
+    decision = queue.decisions[0]
+    assert (decision.way, decision.held, decision.position) == (Way.DISPLAY, False, 1)
+    assert "display_form" not in _codes(decision) and "host" not in _codes(decision)
+    assert "way display" in text(queue)
+
+
+def test_the_full_way_goes_first_when_it_is_open() -> None:
+    decision = decide(_entry(), _context(steering=STEERING, display_forms={"cog": DisplayKind.RASTER}))
+    assert decision.way is Way.FULL
+
+
+@pytest.mark.parametrize("licence_class", ["K1", "K2", "K3", "K4"])
+def test_the_classes_that_allow_display_take_the_way(licence_class: str) -> None:
+    ctx = _context(steering=STEERING, licences=_graded(licence_class), display_forms={"cog": DisplayKind.RASTER})
+    assert decide(_entry("p", source="portal"), ctx).way is Way.DISPLAY
+
+
+def test_k5_shows_only_a_map_image() -> None:
+    licences = _graded("K5")
+    raster = _context(steering=STEERING, licences=licences, display_forms={"cog": DisplayKind.RASTER})
+    decision = decide(_entry("p", source="portal"), raster)
+    assert decision.way is Way.LISTED and "display_form" in _codes(decision)
+    picture = replace(raster, display_forms={"wms": DisplayKind.MAP_WMS})
+    assert decide(_entry("p", source="portal", change=_format_of("wms")), picture).way is Way.DISPLAY
+
+
+def test_way_listed_passes_over_the_display_way() -> None:
+    ctx = _context(steering=replace(STEERING, way={"portal.p": "listed"}), display_forms={"cog": DisplayKind.RASTER})
+    decision = decide(_entry("p", source="portal"), ctx)
+    assert decision.way is Way.LISTED and _codes(decision) == {"way_listed"}
+
+
+def test_a_licence_not_granted_to_the_publisher_allows_no_display() -> None:
+    licences = replace(_catalogue(_licence()), grants=MappingProxyType({}))
+    ctx = _context(steering=STEERING, licences=licences, display_forms={"cog": DisplayKind.RASTER})
+    decision = decide(_entry("p", source="portal"), ctx)
+    assert decision.way is Way.LISTED and "display_licence" in _codes(decision)
+
+
+def test_k6_and_k4_with_a_paid_offer_stay_listed() -> None:
+    forms = {"cog": DisplayKind.RASTER}
+    closed = decide(_entry("p", source="portal"), _context(steering=STEERING, licences=_graded("K6"), display_forms=forms))
+    assert closed.way is Way.LISTED and "display_licence" in _codes(closed)
+    paid = _context(steering=STEERING, licences=_graded("K4"), display_forms=forms,
+                    display_rules=DisplayRules(paid_offer=True))
+    decision = decide(_entry("p", source="portal"), paid)
+    assert decision.way is Way.LISTED
+    assert [r.note for r in decision.reasons if r.code == "display_licence"] == [
+        "paid_offer is on: a licence of class K4 shows nothing"
+    ]
+
+
+def test_the_display_way_orders_map_images_before_rasters() -> None:
+    ctx = _context(steering=STEERING, display_forms={"cog": DisplayKind.RASTER, "wms": DisplayKind.MAP_WMS})
+    entries = [_entry("a", source="portal", decided_on="2026-11-01"),
+               _entry("b", source="portal", change=_format_of("wms"), decided_on="2026-11-20")]
+    queue = build_queue(entries, ctx)
+    assert [d.entry.id for d in queue.section("go")] == ["portal.b", "portal.a"]
 
 
 # --- Reading and output -----------------------------------------------------------------------------------------------

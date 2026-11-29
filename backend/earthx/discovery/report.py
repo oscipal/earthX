@@ -142,7 +142,7 @@ def _licence_block(licence: LicenseInfo | None, publisher: str | None) -> dict[s
         "derivatives": licence.derivatives,
         "share_alike": licence.share_alike,
         "attribution_required": licence.attribution_required,
-        # A listed entry is always in the catalogue tier (adr/0033 §6.2).
+        # The block of a listed entry is in the catalogue tier (adr/0033 §6.2); its display tier is derived (adr/0039 A1).
         "tier": "catalog",
         "attribution_modified": None
         if licence.attribution_modified is None

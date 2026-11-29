@@ -78,6 +78,8 @@ COPY catalog/listed ./catalog/listed
 COPY catalog/blocked.yaml ./catalog/blocked.yaml
 COPY catalog/regions.json ./catalog/regions.json
 COPY catalog/catalog_tags.yaml ./catalog/catalog_tags.yaml
+# The rules of the display way (adr/0039 §7.2): `catalog-load` works out the display tier of every block from them.
+COPY catalog/display_rules.yaml ./catalog/display_rules.yaml
 # The seed of the harvest (M5-19, adr/0025 §5.2): read by `discovery`; the registry reads only its hosts.
 COPY catalog/sources ./catalog/sources
 # The approval of harvested listed entries (M5-20, adr/0033 §6, §8): the licence catalogue and the grants per source,

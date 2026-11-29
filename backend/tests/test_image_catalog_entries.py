@@ -54,6 +54,7 @@ def test_the_released_entries_are_copied_to_where_the_loader_reads_them() -> Non
         "catalog/regions.json",
         "catalog/categories.yaml",
         "catalog/catalog_tags.yaml",
+        "catalog/display_rules.yaml",
     ],
 )
 def test_what_catalog_load_reads_for_listed_entries_is_copied(source: str) -> None:
