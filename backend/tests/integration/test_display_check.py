@@ -5,10 +5,13 @@ Invented rows under ``example.org`` on the rolled-back connections of the tests.
 
 from __future__ import annotations
 
+import json
+
 import psycopg
 import pytest
 
 from earthx.catalog.schema import MIGRATIONS_DIR, apply_migrations
+from earthx.discovery.display_queue import read_rows
 from tests.integration.listed_rows import insert_row
 
 
@@ -78,3 +81,35 @@ def test_the_migration_goes_back_and_forth(conn: psycopg.Connection) -> None:
     assert conn.execute("SELECT 1 FROM public.earthx_migrations WHERE version = '043'").fetchone() is None
     assert apply_migrations(conn) == ("043",)
     assert conn.execute(_SHAPE).fetchone() == shape
+
+
+def _resources(conn: psycopg.Connection, dataset_id: str, resources: object) -> None:
+    conn.execute(
+        "UPDATE public.earthx_listed_entry SET content = content || jsonb_build_object('earthx:distributions', %s::jsonb)"
+        " WHERE dataset_id = %s",
+        (json.dumps(resources), dataset_id),
+    )
+
+
+def test_the_queue_reads_published_entries_with_resources_their_check_and_block(conn: psycopg.Connection) -> None:
+    wms = {"format": "WMS", "href": "https://maps.example.org/wms"}
+    for name, state, resources in (
+        ("entry-a", "published", [wms, "not a mapping"]),
+        ("entry-b", "published", [wms]),
+        ("entry-c", "link_hidden", [wms]),
+        ("entry-d", "published", []),
+        ("entry-e", "published", None),
+    ):
+        insert_row(conn, name, state=state)
+        if resources is not None:
+            _resources(conn, name, resources)
+    _check(conn, "entry-b", outcome="noted", reason="no_extent", version=None, attempts=2)
+    conn.execute(
+        "INSERT INTO public.earthx_listed_display (dataset_id, kind, endpoint, layer, format, version, checked_at,"
+        " state) VALUES ('entry-b', 'map_wms', 'https://maps.example.org/wms', 'a', 'image/png', 'v1', now(),"
+        " 'display_review')"
+    )
+    rows = {row.dataset_id: row for row in read_rows(conn)}
+    assert set(rows) == {"entry-a", "entry-b"}
+    assert rows["entry-a"].resources == (wms,) and not rows["entry-a"].has_block and rows["entry-a"].outcome is None
+    assert (rows["entry-b"].outcome, rows["entry-b"].attempts, rows["entry-b"].has_block) == ("noted", 2, True)

@@ -1,0 +1,248 @@
+"""The display queue of a harvest run: which published listed entries get a probe of their display form next
+(adr/0039 §8.3, §8.5; A2 plan §4).
+
+Derived, no second list: a published entry with a resource a display profile recognises, a licence whose class allows
+that kind (``catalog.display``), and no display block yet. It leaves the queue where its resource is only ``http``
+or behind an account, its format needs a proprietary SDK, the host of the resource is blocked, Otto holds it or sends
+it ``way: listed``, or its last note or failure is younger than ``retry_days`` (or came ``max_attempts`` times and is
+younger than ``recheck_days``). A profile without a probe recognises and counts only (abort rule 16).
+
+Order: ``pin``, then the cost of the form (map image, vector file, raster, vector service), the categories in turn, the
+oldest approval first; per profile at most its amount per run. Entries with a block are not here: the step checks
+those again by rotation. Only codes and numbers leave this module; never an address or a title.
+"""
+
+from __future__ import annotations
+
+from collections import Counter, defaultdict
+from collections.abc import Collection, Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta
+from typing import Any
+
+import psycopg
+
+from earthx.catalog.display import DisplayRules
+from earthx.catalog.display_profiles import DisplayProfile, format_token, recognise
+from earthx.catalog.display_store import grant_of_ref
+from earthx.catalog.licences import LicenceTerm
+from earthx.catalog.listed import BlockRule, BlockScope
+from earthx.discovery.steering import Steering
+from earthx.gateway import host_of
+
+__all__ = ["DisplayCandidate", "DisplayQueue", "ListedRow", "build_display_queue", "read_rows"]
+
+
+@dataclass(frozen=True, slots=True)
+class ListedRow:
+    """A published listed entry as the display queue reads it, with its last check and whether it has a block."""
+
+    dataset_id: str
+    source_id: str
+    category: str | None
+    publisher: str | None
+    license_ref: str | None
+    account: str | None
+    approved_on: date | None
+    resources: tuple[Mapping[str, Any], ...]
+    outcome: str | None = None
+    attempts: int = 0
+    checked_at: datetime | None = None
+    has_block: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class DisplayCandidate:
+    """An entry with a recognised form: the profile and resource a probe takes, or why it stops."""
+
+    row: ListedRow
+    profile: DisplayProfile
+    licence_class: str
+    resource: Mapping[str, Any] | None = None
+    stop: str | None = None
+
+
+@dataclass(slots=True)
+class DisplayQueue:
+    due: list[DisplayCandidate] = field(default_factory=list)
+    #: Could go, but its profile has reached its amount for this run.
+    later: list[DisplayCandidate] = field(default_factory=list)
+    stopped: list[DisplayCandidate] = field(default_factory=list)
+    #: Entries with a recognised form that already have a block (checked by rotation).
+    with_block: int = 0
+
+    def numbers(self) -> dict[str, Any]:
+        """The queue as counts for the files of a run: per profile and licence class, per stop and profile."""
+        recognised: Counter[tuple[str, str]] = Counter()
+        for candidate in (*self.due, *self.later, *self.stopped):
+            recognised[(candidate.profile.name, candidate.licence_class)] += 1
+        stops: Counter[tuple[str, str]] = Counter((c.stop or "", c.profile.name) for c in self.stopped)
+        return {
+            "recognised": [[p, k, n] for (p, k), n in sorted(recognised.items())],
+            "stops": [[s, p, n] for (s, p), n in sorted(stops.items())],
+            "due": dict(sorted(Counter(c.profile.name for c in self.due).items())),
+            "later": dict(sorted(Counter(c.profile.name for c in self.later).items())),
+            "with_block": self.with_block,
+        }
+
+
+_ROWS = """
+    SELECT e.dataset_id, e.source_id, e.category, e.publisher, e.license_ref, e.account, e.approved_on,
+           e.content -> 'earthx:distributions', c.outcome, c.attempts, c.checked_at, d.dataset_id IS NOT NULL
+    FROM public.earthx_listed_entry e
+    LEFT JOIN public.earthx_display_check c ON c.dataset_id = e.dataset_id
+    LEFT JOIN public.earthx_listed_display d ON d.dataset_id = e.dataset_id
+    WHERE e.state = 'published' AND jsonb_typeof(e.content -> 'earthx:distributions') = 'array'
+      AND jsonb_array_length(e.content -> 'earthx:distributions') > 0
+    ORDER BY e.dataset_id
+"""
+
+
+def read_rows(conn: psycopg.Connection) -> list[ListedRow]:
+    """Every published entry with at least one resource, with its last display check and whether it has a block."""
+    with conn.cursor() as cur:
+        cur.execute(_ROWS)
+        rows = cur.fetchall()
+    return [
+        ListedRow(
+            dataset_id=row[0], source_id=row[1], category=row[2], publisher=row[3], license_ref=row[4],
+            account=row[5], approved_on=row[6],
+            resources=tuple(r for r in row[7] if isinstance(r, Mapping)),
+            outcome=row[8], attempts=row[9] or 0, checked_at=row[10], has_block=row[11],
+        )
+        for row in rows
+    ]
+
+
+def _class(license_ref: str | None, terms: Mapping[str, LicenceTerm]) -> str:
+    if not license_ref:
+        return "none"
+    classes = [term.licence_class if (term := terms.get(ref)) else None for ref in license_ref.split("+")]
+    return "unknown" if None in classes else "+".join(sorted(set(c for c in classes if c)))
+
+
+def _host(href: object) -> str | None:
+    if not isinstance(href, str):
+        return None
+    try:
+        return host_of(href.strip()) or None
+    except ValueError:
+        return None
+
+
+def _https(resource: Mapping[str, Any]) -> bool:
+    href = resource.get("href")
+    return isinstance(href, str) and href.strip().lower().startswith("https://")
+
+
+def _waits(row: ListedRow, rules: DisplayRules, now: datetime) -> str | None:
+    """Why the last note or failure keeps the entry out of this run (adr/0039 §8.3, abort rule 17)."""
+    if row.outcome not in ("noted", "failed") or row.checked_at is None:
+        return None
+    if row.attempts >= rules.max_attempts and row.checked_at > now - timedelta(days=rules.recheck_days):
+        return "attempts"
+    if row.checked_at > now - timedelta(days=rules.retry_days):
+        return "waiting"
+    return None
+
+
+def _decide(
+    row: ListedRow,
+    found: list[tuple[DisplayProfile, Mapping[str, Any]]],
+    *,
+    terms: Mapping[str, LicenceTerm],
+    rules: DisplayRules,
+    blocked_hosts: frozenset[str],
+    steering: Steering,
+    probes: Collection[str],
+    now: datetime,
+) -> DisplayCandidate:
+    cheapest = min(found, key=lambda pair: (pair[0].cost, pair[0].name))[0]
+    licence_class = _class(row.license_ref, terms)
+
+    def stop(code: str, profile: DisplayProfile = cheapest) -> DisplayCandidate:
+        return DisplayCandidate(row, profile, licence_class, stop=code)
+
+    grant = grant_of_ref(row.license_ref, terms, rules) if row.license_ref else None
+    if grant is None or grant.tier is None:
+        return stop("display_licence")
+    tier = grant.tier
+    steps: list[tuple[str, Any]] = [
+        ("display_form", lambda p, r: tier.allows(p.kind)),
+        ("proprietary", lambda p, r: format_token(r.get("format")) not in p.proprietary),
+        ("http_only", lambda p, r: _https(r)),
+        ("blocked_host", lambda p, r: _host(r.get("href")) not in blocked_hosts),
+    ]
+    for code, keep in steps:
+        found = [(p, r) for p, r in found if keep(p, r)]
+        if not found:
+            return stop(code)
+    if row.account not in (None, "none"):
+        return stop("account")
+    if row.dataset_id in steering.held:
+        return stop("hold")
+    if steering.way.get(row.dataset_id) == "listed":
+        return stop("way_listed")
+    if (why := _waits(row, rules, now)) is not None:
+        return stop(why)
+    ready = [(p, r) for p, r in found if p.name in probes]
+    if not ready:
+        return stop("display_probe", min(found, key=lambda pair: (pair[0].cost, pair[0].name))[0])
+    profile, resource = min(ready, key=lambda pair: (pair[0].cost, pair[0].name))
+    return DisplayCandidate(row, profile, licence_class, resource=resource)
+
+
+def _in_turn(candidates: Sequence[DisplayCandidate]) -> list[DisplayCandidate]:
+    """Per cost, the categories in turn (the one with the oldest approval first), the oldest approval first in each."""
+    ordered: list[DisplayCandidate] = []
+
+    def age(c: DisplayCandidate) -> tuple[date, str]:
+        return c.row.approved_on or date.max, c.row.dataset_id
+
+    for cost in sorted({c.profile.cost for c in candidates}):
+        groups: dict[str, list[DisplayCandidate]] = defaultdict(list)
+        for candidate in sorted((c for c in candidates if c.profile.cost == cost), key=age):
+            groups[candidate.row.category or ""].append(candidate)
+        queues = sorted(groups.values(), key=lambda group: age(group[0]))
+        while any(queues):
+            for group in queues:
+                if group:
+                    ordered.append(group.pop(0))
+    return ordered
+
+
+def build_display_queue(
+    rows: Iterable[ListedRow],
+    *,
+    profiles: Mapping[str, DisplayProfile],
+    terms: Mapping[str, LicenceTerm],
+    rules: DisplayRules,
+    blocked: Sequence[BlockRule],
+    steering: Steering,
+    probes: Collection[str],
+    now: datetime,
+) -> DisplayQueue:
+    """The queue of one run from the published entries (:func:`read_rows`)."""
+    queue = DisplayQueue()
+    blocked_hosts = frozenset(line.host for line in blocked if line.scope is BlockScope.HOST and line.host)
+    ready: list[DisplayCandidate] = []
+    for row in rows:
+        found = [(p, r) for r in row.resources if (p := recognise(r, profiles)) is not None]
+        if not found:
+            continue
+        if row.has_block:
+            queue.with_block += 1
+            continue
+        candidate = _decide(row, found, terms=terms, rules=rules, blocked_hosts=blocked_hosts, steering=steering,
+                            probes=probes, now=now)
+        (queue.stopped if candidate.stop else ready).append(candidate)
+    by_id = {c.row.dataset_id: c for c in ready}
+    first = [by_id.pop(i) for i in steering.pin if i in by_id]
+    taken: Counter[str] = Counter()
+    for candidate in first + _in_turn(list(by_id.values())):
+        if taken[candidate.profile.name] < candidate.profile.per_run:
+            taken[candidate.profile.name] += 1
+            queue.due.append(candidate)
+        else:
+            queue.later.append(candidate)
+    return queue

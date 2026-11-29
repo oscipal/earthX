@@ -1,0 +1,172 @@
+"""The display queue of a harvest run over published listed entries (adr/0039 §8.3, §8.5; A2 plan §4).
+
+Rows are made here; the licence classes come from a made-up catalogue, so that no grade of Otto's changes what these
+tests expect. The probes are named per test: before A3 none is hooked in.
+"""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from datetime import UTC, date, datetime, timedelta
+from types import MappingProxyType
+
+import pytest
+
+from earthx.catalog.display import DisplayRules
+from earthx.catalog.display_profiles import read_display_profiles
+from earthx.catalog.licences import LicenceTerm
+from earthx.catalog.listed import BlockReason, BlockRule, BlockScope
+from earthx.catalog.registry import LicenseInfo, LicenseTier
+from earthx.discovery.display_queue import ListedRow, build_display_queue
+from earthx.discovery.steering import Hold, Steering
+
+NOW = datetime(2026, 11, 29, 12, tzinfo=UTC)
+RULES = DisplayRules(paid_offer=False)
+PROFILES = read_display_profiles()
+ALL_PROBES = frozenset(PROFILES)
+WMS = {"format": "WMS", "href": "https://maps.example.org/wms?service=WMS"}
+SHP = {"format": "SHP", "href": "https://files.example.org/roads.zip"}
+TIF = {"format": "GeoTIFF", "href": "https://files.example.org/dem.tif"}
+WFS = {"format": "WFS", "href": "https://maps.example.org/wfs"}
+
+
+def _term(ref: str, licence_class: str) -> LicenceTerm:
+    licence = LicenseInfo(
+        spdx_id=None, name=f"Licence {ref}", url=f"https://licence.example.org/{ref}", commercial_use=True,
+        distribution=True, derivatives=True, share_alike=False, attribution_required=True, tier=LicenseTier.CATALOG,
+        attribution_modified=None, attribution_unmodified=None, terms=None,
+    )
+    return LicenceTerm(ref, licence_class, (f"statement {ref}",), licence, date(2026, 11, 1))
+
+
+TERMS = MappingProxyType({f"lic-{c.lower()}": _term(f"lic-{c.lower()}", c) for c in ("K1", "K2", "K4", "K5", "K6")})
+
+
+def _row(dataset_id: str, *resources: dict, **values: object) -> ListedRow:
+    fields = {"source_id": "src", "category": "elevation", "publisher": "Example Office", "license_ref": "lic-k1",
+              "account": "none", "approved_on": date(2026, 11, 20), **values}
+    return ListedRow(dataset_id, resources=tuple(resources), **fields)
+
+
+NO_STEERING = Steering()
+
+
+def _queue(rows, *, probes=ALL_PROBES, rules=RULES, blocked=(), steering=NO_STEERING):
+    return build_display_queue(rows, profiles=PROFILES, terms=TERMS, rules=rules, blocked=blocked,
+                               steering=steering, probes=probes, now=NOW)
+
+
+def _stops(queue) -> dict[str, str]:
+    return {c.row.dataset_id: c.stop for c in queue.stopped}
+
+
+def test_an_entry_with_a_recognised_form_and_an_open_licence_is_due() -> None:
+    queue = _queue([_row("src.a", WMS), _row("src.csv", {"format": "CSV", "href": "https://x.example.org/t.csv"})])
+    assert [(c.row.dataset_id, c.profile.name, c.licence_class) for c in queue.due] == [("src.a", "map-wms", "K1")]
+    assert queue.due[0].resource == WMS and not queue.stopped
+
+
+def test_before_a3_every_form_only_counts() -> None:
+    queue = _queue([_row("src.a", WMS), _row("src.b", TIF)], probes=frozenset())
+    assert _stops(queue) == {"src.a": "display_probe", "src.b": "display_probe"}
+    assert queue.numbers()["recognised"] == [["map-wms", "K1", 1], ["raster-file", "K1", 1]]
+
+
+@pytest.mark.parametrize(
+    ("values", "stop"),
+    [
+        ({"license_ref": None}, "display_licence"),
+        ({"license_ref": "lic-unknown"}, "display_licence"),
+        ({"license_ref": "lic-k6"}, "display_licence"),
+        ({"license_ref": "lic-k1+lic-k6"}, "display_licence"),
+        ({"account": "free_account"}, "account"),
+    ],
+)
+def test_licence_and_account_stop_an_entry(values: dict, stop: str) -> None:
+    assert _stops(_queue([_row("src.a", WMS, **values)])) == {"src.a": stop}
+
+
+def test_k4_stops_only_while_there_is_a_paid_offer() -> None:
+    row = _row("src.a", WMS, license_ref="lic-k4")
+    assert _queue([row]).due
+    assert _stops(_queue([row], rules=DisplayRules(paid_offer=True))) == {"src.a": "display_licence"}
+
+
+def test_k5_shows_only_a_map_image() -> None:
+    assert _stops(_queue([_row("src.a", SHP, license_ref="lic-k5")])) == {"src.a": "display_form"}
+    queue = _queue([_row("src.b", SHP, WMS, license_ref="lic-k5")])
+    assert [c.profile.name for c in queue.due] == ["map-wms"]
+
+
+@pytest.mark.parametrize(
+    ("resource", "stop"),
+    [
+        ({"format": "WMS", "href": "http://maps.example.org/wms"}, "http_only"),
+        ({"format": "WMS"}, "http_only"),
+        ({"format": "ECW", "href": "https://files.example.org/ortho.ecw"}, "proprietary"),
+    ],
+)
+def test_a_resource_the_map_cannot_reach_stops(resource: dict, stop: str) -> None:
+    assert _stops(_queue([_row("src.a", resource)])) == {"src.a": stop}
+    # Another resource of the entry may still go.
+    assert [c.resource for c in _queue([_row("src.b", resource, TIF)]).due] == [TIF]
+
+
+def test_a_blocked_host_of_the_resource_stops_it() -> None:
+    blocked = (BlockRule(BlockScope.HOST, BlockReason.OTHER, date(2026, 11, 1), host="maps.example.org"),)
+    assert _stops(_queue([_row("src.a", WMS)], blocked=blocked)) == {"src.a": "blocked_host"}
+
+
+def test_otto_holds_or_lists_an_entry_and_pins_one_first() -> None:
+    steering = Steering(
+        pin=("src.z",), hold=(Hold("src.a", "asked by the publisher", date(2026, 11, 1)),), way={"src.b": "listed"}
+    )
+    queue = _queue([_row("src.a", WMS), _row("src.b", WMS), _row("src.c", WMS), _row("src.z", WFS)],
+                   steering=steering)
+    assert _stops(queue) == {"src.a": "hold", "src.b": "way_listed"}
+    assert [c.row.dataset_id for c in queue.due] == ["src.z", "src.c"]
+
+
+@pytest.mark.parametrize(
+    ("outcome", "attempts", "days_ago", "stop"),
+    [
+        ("noted", 1, 2, "waiting"),
+        ("failed", 2, 6, "waiting"),
+        ("failed", 1, 8, None),
+        ("noted", 3, 8, "attempts"),
+        ("failed", 3, 31, None),
+        ("unchecked", 1, 0, None),
+    ],
+)
+def test_a_note_or_failure_waits_its_days(outcome: str, attempts: int, days_ago: int, stop: str | None) -> None:
+    row = _row("src.a", WMS, outcome=outcome, attempts=attempts, checked_at=NOW - timedelta(days=days_ago))
+    queue = _queue([row])
+    assert _stops(queue).get("src.a") == stop and bool(queue.due) == (stop is None)
+
+
+def test_an_entry_with_a_block_is_left_to_the_rotation() -> None:
+    queue = _queue([_row("src.a", WMS, has_block=True)])
+    assert (queue.due, queue.stopped, queue.with_block) == ([], [], 1)
+
+
+def test_the_order_is_cost_then_categories_in_turn_then_age() -> None:
+    rows = [
+        _row("src.old-raster", TIF, approved_on=date(2026, 1, 1)),
+        _row("src.vector", SHP),
+        _row("src.wfs", WFS, approved_on=date(2026, 1, 1)),
+        _row("src.map-b", WMS, category="land_cover", approved_on=date(2026, 11, 2)),
+        _row("src.map-a", WMS, approved_on=date(2026, 11, 1)),
+        _row("src.map-c", WMS, approved_on=date(2026, 11, 3)),
+    ]
+    assert [c.row.dataset_id for c in _queue(rows).due] == [
+        "src.map-a", "src.map-b", "src.map-c", "src.vector", "src.old-raster", "src.wfs"
+    ]
+
+
+def test_a_profile_takes_at_most_its_amount_per_run() -> None:
+    small = {**PROFILES, "raster-file": replace(PROFILES["raster-file"], per_run=2)}
+    rows = [_row(f"src.r{i}", TIF) for i in range(4)]
+    queue = build_display_queue(rows, profiles=small, terms=TERMS, rules=RULES, blocked=(), steering=Steering(),
+                                probes=ALL_PROBES, now=NOW)
+    assert [c.row.dataset_id for c in queue.due] == ["src.r0", "src.r1"]
+    assert queue.numbers()["later"] == {"raster-file": 2}
