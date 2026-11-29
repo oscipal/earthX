@@ -30,9 +30,9 @@ Von Hand optional mit dem Zusatz **„Nur lesen.“**: Der Lauf macht die Schrit
 
 ## Schritt A — Offene Onboarding-PRs abarbeiten
 
-Zuerst, bevor etwas Neues angebunden wird (`adr/0031` §5.3). Offene PRs mit einem Branch `onboarding/…` auflisten (GitHub-Werkzeuge, `state=open`). Bei keinem: weiter mit Schritt B.
+Zuerst, bevor etwas Neues angebunden wird (`adr/0031` §5.3). Offene PRs auflisten (GitHub-Werkzeuge, `state=open`), deren Titel mit `Onboarding <JJJJ-MM-TT>:` beginnt und deren Branch in diesem Repo liegt; so erkennt der Lauf seine PRs, der Branch-Name sagt nichts. Bei keinem: weiter mit Schritt B.
 
-Je offenem PR, auf **dessen Branch** (nie auf `main`, nie Force-Push, nie Merge):
+Je offenem PR, auf **dessen Branch** (nie auf `main`, nie Force-Push, nie Merge). Eine Sitzung pusht nur auf ihren eigenen Branch (Projektregel); der Branch eines offenen PR stammt aus einer früheren Sitzung. Darf die Umgebung dorthin nicht pushen, ändert der Lauf an diesem PR **nichts**, versucht keinen Umweg und nennt die offenen Punkte (Kommentare, Kästchen) in der Abschlussnachricht; der Push-Fehler ist die Antwort, kein Anlass für einen zweiten Branch (Plan §9, F6):
 
 1. **Kästchen „remove“.** Steht im PR-Text `- [x] remove <id>`, ein Commit „Remove <id> from this batch“, der löscht:
    - `backend/catalog/datasets/<id>.yaml`, `backend/tests/fixtures/synthetic/<id>.yaml`, `frontend/src/fixtures/processes/<id>.json`;
@@ -79,7 +79,7 @@ Der Lauf endet hier.
 
 ## Schritt D — Je Kandidat anbinden
 
-Zweigname und Ordnung: Branch `onboarding/<JJJJ-MM-TT>` von `origin/main` (gibt es ihn schon, `-2` anhängen). Die Kandidaten der Liste `go` **nacheinander**, je einer, nie zwei Teilaufgaben zugleich im Arbeitsbaum.
+Der Lauf arbeitet auf dem **eigenen Branch der Sitzung** (`claude/…`, von `origin/main`); einen Branch mit eigenem Namen legt er nicht an und pusht auf keinen anderen. Datum und „Onboarding“ stehen im Titel des PR, nicht im Branch-Namen. Die Kandidaten der Liste `go` **nacheinander**, je einer, nie zwei Teilaufgaben zugleich im Arbeitsbaum.
 
 1. **Auftrag an `implementer`** (Sonnet, eigener Kontext): die ID des Kandidaten, die Pfade `candidates/<quelle>/<gelistete ID>.yaml` und `.probe.json`, das Profil `backend/catalog/profiles/<profil>.yaml` mit seinen `derived_from`-Einträgen als Vorbilder, `backend/catalog/profiles/README.md`, `backend/tests/fixtures/synthetic/README.md`, dazu der Satz: „Schreibe nur die Dateien unter Punkt 2; ändere nichts sonst; committe nicht.“
 2. **Genau diese Dateien** schreibt er, sonst keine:
@@ -109,7 +109,11 @@ Zweigname und Ordnung: Branch `onboarding/<JJJJ-MM-TT>` von `origin/main` (gibt 
    So zieht ein `git revert` beider Commits den Datensatz heraus (`adr/0031` §5.2).
 7. **Rot oder Stopp:** höchstens ein zweiter Versuch mit der Fehlermeldung des ersten. Danach den Arbeitsstand **dieses** Datensatzes verwerfen (nur seine eigenen Dateien; kein `git reset --hard`, kein `git clean` über den Baum), Notiz mit Kurzfassung, `hold`-Vorschlag (`id`, `reason` in einem Satz, `since`).
 
-Ist am Ende **kein** Datensatz angebunden (alle gestoppt oder rot), öffnet der Lauf keinen PR; die Vorschläge stehen in der Abschlussnachricht wie unter „Nichts zu tun“. Sind **mindestens einer** angebunden, kommen die `hold`-Zeilen der anderen als eigener Commit `Hold <n> candidates in the onboarding queue` in denselben PR.
+Die `hold`-Vorschläge der angehaltenen oder roten Kandidaten kommen in `backend/catalog/onboarding.yaml` als **eigener Commit** `Hold <n> candidates in the onboarding queue` (F3 = Empfehlung):
+
+- **Mindestens ein Datensatz angebunden:** der Commit gehört in denselben PR.
+- **Kein Datensatz angebunden, mindestens ein `hold`-Vorschlag:** ein **kleiner Draft-PR nur mit diesem Commit** (Schritt E, Variante „nur `hold`“). Er hält fest, was angehalten ist, damit der nächste Lauf nicht jeden Tag denselben Kandidaten erneut versucht. Er ist nicht leer und zählt für den Rückstau wie jeder Onboarding-PR.
+- **Kein Datensatz, kein Vorschlag** (nichts war zu tun): kein PR, wie unter „Nichts zu tun“.
 
 ## Schritt E — Abschluss und PR
 
@@ -123,9 +127,11 @@ Ist am Ende **kein** Datensatz angebunden (alle gestoppt oder rot), öffnet der 
    Rot heißt: keinen PR öffnen, den Grund melden. Tests nie auslassen, überspringen oder abschwächen.
 3. Subagent `reviewer` über den ganzen Diff gegen `origin/main`; Blocker beheben (ein Commit), Sollte-Punkte und Hinweise in den Bericht.
 4. Aufräumen, wie `CLAUDE.md` es verlangt: keine toten Reste, keine Debug-Ausgaben.
-5. `git push -u origin onboarding/<datum>`; Netzfehler bis zu viermal mit Wartezeit wiederholen.
-6. **Draft-PR gegen `main`**, Titel `Onboarding <datum>: <n> datasets`, Text nach der Vorlage unten. Kein Merge, keine Beobachtung des PR.
+5. `git push -u origin <eigener Branch der Sitzung>`; Netzfehler bis zu viermal mit Wartezeit wiederholen. Kein anderer Branch.
+6. **Draft-PR gegen `main`**, Titel `Onboarding <JJJJ-MM-TT>: <n> datasets` (der Lauf erkennt seine PRs an diesem Titel, ändere ihn nicht), Text nach der Vorlage unten. Kein Merge, keine Beobachtung des PR.
 7. Abschlussnachricht (deutsch): Link, Zahl neu / übersprungen, Fragen an Otto.
+
+**Variante „nur `hold`“** (kein Datensatz angebunden): `git merge --no-edit origin/main`, danach `python -m earthx.discovery.queue` (Exit 0, die Kandidaten stehen unter `held`) und `pytest backend/tests/earthx/discovery/test_queue.py`; die ganze Suite und der `reviewer` entfallen, weil nur `onboarding.yaml` ändert. Push wie oben, Draft-PR mit dem Titel `Onboarding <JJJJ-MM-TT>: 0 datasets, <n> holds`, im Text nur „Summary“, „Skipped“ (je Kandidat Regel und Grund), „Fragen an Otto“ und „Checks“ der Vorlage.
 
 ## Vorlage des PR-Textes
 
@@ -174,5 +180,5 @@ Der Trockenlauf vom 29.11.2026 (Plan §3) hatte keinen vollen Kandidaten und kei
 
 1. Löst ein PR dieser Sitzung (GitHub-App) den Workflow `onboarding-check.yml` aus (`adr/0031` §6.2)?
 2. Sind die Kästchen „remove“ am Handy klickbar (Kästchen stehen in einer Liste unter der Tabelle, weil in Tabellenzellen keine entstehen)?
-3. Darf die Cloud-Sitzung auf einen Branch `onboarding/<datum>` pushen, oder erlaubt die Umgebung nur ihren eigenen Branch?
+3. Kann eine spätere Sitzung auf den Branch eines offenen Onboarding-PR pushen, damit Schritt A wirkt (Plan §9, F6)? Ohne das bleibt die Review-Schleife bei der Meldung in der Abschlussnachricht.
 4. Wie lange dauert ein Datensatz, und wie viel Kontingent kostet der Lauf (Schätzung `adr/0031` §5.5: 20–40 Minuten je Datensatz)?
