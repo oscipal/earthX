@@ -50,7 +50,6 @@ from earthx.adapters import ADAPTER_SPECS, SearchParams, materialize_items, sear
 from earthx.api.citation import citation_bib
 from earthx.api.intake import AcceptedOrder, accept_order, job_recipe_json
 from earthx.api.tiler import build_app
-from earthx.catalog.profiles import read_profiles
 from earthx.catalog.registry import (
     ChangeDetection,
     DataFormat,
@@ -67,6 +66,15 @@ from earthx.processing.operators import applicable
 from earthx.processing.recipe import recipe_hash
 from tests.catalog import synthetic_chain
 from tests.catalog.entries import REGISTRY, registry_of
+from tests.catalog.entry_checks import (
+    PROFILES,
+    REPROJECT,
+    check_params,
+    missing_assignments,
+    operator_of,
+    order_json,
+    statistics_hold,
+)
 from tests.catalog.synthetic_chain import UnsupportedFormat
 from tests.catalog.synthetic_zarr import SYNTHETIC_ZARR, TEST_ENTRIES
 from tests.catalog.test_onboarding_checklist import CHECKED_ELSEWHERE, CHECKLIST
@@ -74,53 +82,14 @@ from tests.earthx.discovery import mini_archive
 from tests.earthx.processing import sources
 from tests.earthx.readers import mini_zarr, mini_zarr_cf
 
-#: The entries without a profile, which no onboarding by profile adds (Q14): band math for the Sentinel-2 entry and the
-#: Zarr test entry; a stretch of the TPS raster for Sentinel-1 GRD (DS-04 plan §4.7, Checkliste Punkt 9). An entry with
-#: a profile takes the check step of its profile.
-OPERATOR_FOR = {
-    "sentinel-2-c1-l2a": ("band_math", 1),
-    # Never reprojected (DS-04d F6): stretched in its own grid.
-    "sentinel-1-grd": ("normalize", 1),
-    "synthetic-zarr": ("band_math", 1),
-}
-PROFILES = read_profiles()
-
 ENTRIES = list(TEST_ENTRIES)
 
 SIDE = 300  # pixels of a synthetic Sentinel-2 band
 ZOOM = 14  # a level that reads the native resolution of both stores
 ZARR_ASSET = "SR_10m:b04,b08"
-REPROJECT = {"crs": "EPSG:32632", "resolution": 100.0, "resampling": "bilinear"}
 #: Stretch digital numbers onto 0..1, the panel's form of version 1.
 NORMALIZE = {"in_min": 0.0, "in_max": 1000.0, "out_min": 0.0, "out_max": 1.0, "clip": True}
 BAND = {"data_type": "uint16", "nodata": 0, "raster:scale": sources.SCALE, "raster:offset": sources.OFFSET}
-
-
-def operator_of(config: DatasetConfig) -> tuple[str, int] | None:
-    """The operator and its version that prove point 9 for ``config``: its profile's check step, else its row."""
-    if config.profile is not None and config.profile in PROFILES:
-        step = PROFILES[config.profile].check_step
-        return step.op, step.op_version
-    return OPERATOR_FOR.get(config.dataset_id)
-
-
-def missing_assignments(entries: Iterable[DatasetConfig]) -> list[str]:
-    return sorted(config.dataset_id for config in entries if operator_of(config) is None)
-
-
-def check_params(config: DatasetConfig, op: str) -> dict[str, Any]:
-    """The parameters of the check step ``op``, from the entry (plan V3 §4.1): two classes of its own legend for the
-    mask, its standard stretch for a normalisation, a fixed target grid for a reprojection."""
-    if op == "reproject":
-        return REPROJECT
-    if op == "mask":
-        assert config.mask is not None, f"{config.dataset_id}: a mask needs the classes of the entry"
-        return {"source": config.mask.asset, "classes": [entry.value for entry in config.mask.classes[:2]]}
-    if op == "normalize":
-        assert config.default_render is not None and config.default_render.rescale, config.dataset_id
-        low, high = config.default_render.rescale[0]
-        return {"in_min": low, "in_max": high, "out_min": 0.0, "out_max": 1.0, "clip": True}
-    raise AssertionError(f"no parameters derived for the check step {op!r}")
 
 
 BAND_MATH_ENTRIES = [config for config in ENTRIES if (operator_of(config) or ("",))[0] == "band_math"]
@@ -148,21 +117,13 @@ class Scenario:
 
     @property
     def order(self) -> str:
-        output: dict[str, Any] = {"kind": "raster", "format": "cog", "dtype": "float32"}
-        if self.output_bands is not None:
-            output["bands"] = self.output_bands
-        return json.dumps(
-            {
-                "recipe_version": 1 if self.output_bands is None else 2,
-                "inputs": [
-                    # In version 2 the assets follow from output.bands and the steps (recipe.py).
-                    {"name": "input", "dataset": self.config.dataset_id, "groups": [[self.item["id"]]]}
-                    | ({"assets": self.assets} if self.output_bands is None else {})
-                ],
-                "aoi": self.aoi,
-                "steps": [self.step],
-                "output": output,
-            }
+        return order_json(
+            self.config.dataset_id,
+            self.item["id"],
+            assets=self.assets,
+            aoi=self.aoi,
+            step=self.step,
+            output_bands=self.output_bands,
         )
 
 
@@ -522,9 +483,7 @@ def test_the_result_is_a_readable_cog_with_transformed_metadata(scenario: Scenar
             assert crs is None and dataset.gcps[0]
     assert [band.name for band in result.meta.bands] == scenario.result_bands
     # The statistics of the result (adr/0031 §6.3 step 4, V3 F5): every band counts valid pixels and has a range.
-    for band in result.properties["bands"]:
-        statistics = band["statistics"]
-        assert statistics["count"] > 0 and statistics["minimum"] <= statistics["maximum"], band["name"]
+    assert statistics_hold(result.properties), result.properties["bands"]
     assert result.properties["processing:lineage"].startswith(scenario.step["op"].replace("_", " "))
     if scenario.step["op"] == "reproject":
         assert crs == REPROJECT["crs"] and result.meta.resampled is True

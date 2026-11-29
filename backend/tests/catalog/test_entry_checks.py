@@ -29,14 +29,15 @@ from earthx.api.intake import accept_order
 from earthx.api.item_source import OrderRefused
 from earthx.api.tiler import build_app
 from earthx.catalog.collection import to_stac_collection
-from earthx.catalog.registry import Capabilities, DatasetConfig
+from earthx.catalog.registry import Capabilities, DatasetConfig, DatasetRegistry
 from earthx.processing.operators import REGISTRY as OPERATORS
 from earthx.processing.operators import applicable
 from tests.catalog import synthetic_chain
 from tests.catalog.entries import REGISTRY
+from tests.catalog.entry_checks import REPROJECT, render_params, visible_pixels
 from tests.catalog.synthetic_chain import Chain
 from tests.catalog.synthetic_zarr import TEST_ENTRIES
-from tests.catalog.test_onboarding_processing import REPROJECT, Scenario, _found_and_accepted
+from tests.catalog.test_onboarding_processing import Scenario, _found_and_accepted
 from tests.catalog.test_onboarding_processing import build as build_scenario
 
 ENTRIES = list(TEST_ENTRIES)
@@ -50,16 +51,21 @@ def chain(request: pytest.FixtureRequest, tmp_path: Path, monkeypatch: pytest.Mo
 
 def client_for(chain: Chain) -> TestClient:
     """The real app over the chain's synthetic source, with no database behind it."""
+    return tiler_client(chain.registry, chain.item)
+
+
+def tiler_client(registry: DatasetRegistry, item: dict[str, Any]) -> TestClient:
+    """The real app that answers every item with ``item``, with no database behind it."""
 
     async def item_source(dataset_id: str, item_id: str) -> dict[str, Any]:
-        return chain.item
+        return item
 
     @asynccontextmanager
     async def lifespan(app):
         app.state.earthx_item_source = item_source
         yield
 
-    app = build_app(chain.registry, lifespan=lifespan)
+    app = build_app(registry, lifespan=lifespan)
     app.state.earthx_resolver = synthetic_chain.mini_zarr.from_memory
     return TestClient(app)
 
@@ -73,28 +79,6 @@ def client(chain: Chain) -> Iterator[TestClient]:
 def _tile_path(chain: Chain, tile: tuple[int, int, int], suffix: str = "png") -> str:
     zoom, x, y = tile
     return f"/collections/{chain.dataset_id}/items/{chain.item['id']}/tiles/WebMercatorQuad/{zoom}/{x}/{y}.{suffix}"
-
-
-def render_params(config: DatasetConfig, asset: str) -> list[tuple[str, str]]:
-    """The tile query of the entry's standard visualisation, as the viewer sends it (adr/0006 §5)."""
-    render = config.default_render
-    params = [("asset", asset)]
-    if render is None:
-        return params
-    params += [("rescale", f"{low},{high}") for low, high in render.rescale or ()]
-    if render.colormap_name is not None:
-        params.append(("colormap_name", render.colormap_name))
-    params.append(("resampling", render.resampling))
-    return params
-
-
-def visible_pixels(png: bytes) -> int:
-    """How many pixels of a rendered tile are not transparent: the last band of a PNG with alpha is the mask."""
-    with MemoryFile(png) as memory, memory.open() as dataset:
-        bands = dataset.read()
-    if bands.shape[0] in (2, 4):
-        return int((bands[-1] > 0).sum())
-    return int(bands[0].size)
 
 
 # --- the collection -------------------------------------------------------------------------------------------------
