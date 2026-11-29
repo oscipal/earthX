@@ -1239,6 +1239,9 @@ def main(argv: list[str] | None = None) -> int:
     if source is None:
         print(f"report failed: no source {args.source_id!r} in backend/catalog/sources/", file=sys.stderr)
         return 1
+    if source.protocol.register:
+        print(f"report failed: {args.source_id!r} is a register of catalogues, it has no listed entries", file=sys.stderr)
+        return 1
     try:
         with psycopg.connect(autocommit=True) as conn:
             result = run_report(

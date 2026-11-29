@@ -65,7 +65,8 @@ def test_it_writes_into_the_repository_only_through_its_commits() -> None:
     for paths in re.findall(r"Commit \"[^\"]+\" @\(([^)]*)\)", CODE):
         for path in re.findall(r"'([^']+)'", paths):
             assert path in {
-                "backend/catalog/licenses", "backend/catalog/approvals", "backend/catalog/candidates", "docs/harvest"
+                "backend/catalog/licenses", "backend/catalog/approvals", "backend/catalog/candidates",
+                "backend/catalog/source_candidates", "docs/harvest",
             }, path
     assert ".github" not in CODE and "CLAUDE.md" not in CODE
 
@@ -74,7 +75,7 @@ def test_every_service_it_runs_exists_under_the_profile_harvest() -> None:
     services = yaml.safe_load((REPO / "docker-compose.yml").read_text(encoding="utf-8"))["services"]
     named = set(re.findall(r"'(harvest(?:-[a-z]+)?)'", CODE))
     assert named == {"harvest", "harvest-report", "harvest-grants", "harvest-linkcheck", "harvest-propose",
-                     "harvest-spellings", "harvest-cycle"}
+                     "harvest-spellings", "harvest-cycle", "harvest-registers"}
     for name in named:
         assert services[name]["profiles"] == ["harvest"], name
 
@@ -238,7 +239,7 @@ def test_a_source_whose_harvest_failed_says_so_when_its_report_is_left_out() -> 
     harvest = _between("foreach ($source in $Sources)", "$Step = 'Lizenzen'")
     assert 'Say "Ernte $source gescheitert: $failure"' in harvest and "$(Reason)" in harvest
     reports = _between("$Step = 'Bericht'", "$Step = 'Linkpruefung'")
-    assert "foreach ($source in $Sources)" in reports and "$Harvested -notcontains $source" in reports
+    assert "foreach ($source in $Listing)" in reports and "$Harvested -notcontains $source" in reports
     skipped = reports[reports.index("-notcontains") : reports.index('Say "Bericht $source ..."')]
     assert 'Say "Bericht $source uebersprungen: Ernte gescheitert' in skipped and "continue" in skipped
     assert "throw" not in skipped  # a failed source never stops the others
@@ -272,3 +273,25 @@ def test_the_state_of_the_checks_comes_from_the_list_and_not_from_the_exit_code_
     assert "if ($Accept -notcontains $code) { return $null }" in _between("function Lines", "function Reason")
     # Every other call keeps the exit code 0 as the only success.
     assert len(re.findall(r"\) @\(0, 1, 8\)", CODE)) == 1
+
+
+# --- M5-21 (28.11.2026): registers of catalogues --------------------------------------------------------------------
+
+
+def test_a_register_has_no_report_grants_or_candidates_and_its_step_never_stops_the_run() -> None:
+    # Plan §3.1: the STAC Index lists catalogues; its finds become source candidates, never listed entries.
+    assert "'harvest-cycle', 'sources', '--listing'" in CODE
+    split = _between("$Listing = Lines", "'spellings'")
+    assert CODE.index("$Step = 'Lizenzen'") < CODE.index("$Listing = Lines")
+    assert "$Registers = @($Harvested | Where-Object { $Listing -notcontains $_ })" in split
+    assert "$Harvested = @($Harvested | Where-Object { $Listing -contains $_ })" in split
+    assert "@('harvest-grants') + $Listing" in CODE and "foreach ($source in $Listing)" in CODE
+    step = _between("$Step = 'Register'", "$Step = 'Freigabe'")
+    assert CODE.index("$Step = 'Kandidaten'") < CODE.index("$Step = 'Register'")
+    assert "throw" not in step and "register-fehler.txt" in step and "if ($Registers.Count)" in step
+    assert "Commit \"Add source candidates from the registers, harvest run $day\" @('backend/catalog/source_candidates')" in CODE
+    catch = CODE[CODE.index("} catch {\n    $ExitCode = 1") :]
+    assert "'backend/catalog/source_candidates'" in catch
+    services = yaml.safe_load((REPO / "docker-compose.yml").read_text(encoding="utf-8"))["services"]
+    assert "./backend/catalog/source_candidates:/app/catalog/source_candidates" in services["harvest-registers"]["volumes"]
+    assert (REPO / "backend" / "catalog" / "source_candidates").is_dir()
