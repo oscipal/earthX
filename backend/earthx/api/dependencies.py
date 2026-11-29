@@ -48,6 +48,8 @@ RETIRED_GEOCODER_USER_AGENT_ENV = "EARTHX_GEOCODER_USER_AGENT"
 # NM4-03: where a client reaches the tiler. The links of a results document that lead there are built from
 # this value alone, never from the `Host` header of the request (header injection).
 TILER_URL_ENV = "EARTHX_TILER_URL"
+# M5-25: the address people and crawlers reach this platform at; the sitemap and the pages of the datasets name it.
+PUBLIC_URL_ENV = "EARTHX_PUBLIC_URL"
 
 # ``http(s)://host[:port][/path]``: no credentials, query or fragment, nothing outside the URL-safe characters.
 _TILER_BASE = re.compile(
@@ -106,6 +108,22 @@ def resolve_tiler_base(environ: Mapping[str, str] | None = None) -> str | None:
     if match is None or int(match["port"] or 0) > 65535:
         LOGGER.warning(f"{TILER_URL_ENV} is set but not usable; the tiles link stays relative")
         return None
+    return raw
+
+
+def resolve_public_base(environ: Mapping[str, str] | None = None) -> str | None:
+    """The platform's public base URL (M5-25), without a trailing slash; None if unset.
+
+    The same form as :func:`resolve_tiler_base`, but an unusable value stops the start: the sitemap would otherwise
+    announce addresses the operator did not mean. The error names the variable, never its value.
+    """
+    values = environ if environ is not None else os.environ
+    raw = values.get(PUBLIC_URL_ENV, "").strip().rstrip("/")
+    if not raw:
+        return None
+    match = _TILER_BASE.fullmatch(raw)
+    if match is None or int(match["port"] or 0) > 65535:
+        raise ValueError(f"{PUBLIC_URL_ENV} is set but not an http(s) address without query, fragment or credentials")
     return raw
 
 
