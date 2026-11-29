@@ -51,6 +51,7 @@ PINNED = {
     "039_search_embedding": "0cc39c71d53ff47c69efadf1f3397bc5e0f6f5b5bab348c28f30c58b644a69aa",
     "040_health_check": "9d314e8d78a47828efad7c3715a2b9de4d257e0476418eada0bebfaf99116795",
     "041_schedule_run": "d7876e1ae3381009ffe4383bf9ebe0ecaa4f967dc5bd77c6d064bc4bae717041",
+    "042_listed_display": "8c16f7ac991ea10865724d336fa7bce41b57e83290d65f5de97dc6a8e6c944de",
 }
 
 
