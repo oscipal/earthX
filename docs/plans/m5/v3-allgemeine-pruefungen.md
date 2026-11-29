@@ -172,6 +172,8 @@ Eine Prüfung, die nie rot werden kann, prüft nichts. Je neue Prüfung ein Gege
 - `backend/catalog/profiles/README.md` nennt den neuen Schlüssel `check_step`.
 - M5-Plan §6.2, Zeile V1–V9: V3 mit Draft-PR.
 - **Neue kleine Aufgabe aus dem Nebenbefund (Otto, 28.11.2026):** Eine Kachel nur mit `asset=…`, ohne `rescale` und `colormap_name`, ist bei float32-Rastern (Höhenmodelle, MeteoSchweiz) ganz durchsichtig: Die Wandlung nach PNG streckt nicht, und die Maske wird leer (§10, gemessen am 28.11.2026). Zu klären und zu beheben in einer eigenen Aufgabe: was eine Kachel ohne Darstellungsparameter zeigen soll (z. B. die Standard-Visualisierung des Eintrags) und ob die Maske dabei verloren gehen darf. Die Prüfungen von V3 fragen bis dahin mit den Parametern der Standard-Visualisierung, wie der Viewer.
+  - **Erledigt (28.11.2026, `adr/0041`):** Eine Kachel ohne Angaben nimmt den Standard-Look der Registry; die Maske geht dabei nicht verloren.
+  - **Folge (Otto, 29.11.2026):** Bänder mit gemessenem Look (z. B. Sentinel-2 `blue`, Sentinel-1 `vh`) bleiben ohne Angaben vorerst, wie sie sind; das Lesen ihres Bereichs über die Statistik kommt mit der API in M6.
 
 ---
 

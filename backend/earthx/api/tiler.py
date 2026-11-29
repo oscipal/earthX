@@ -29,7 +29,8 @@ What is composed:
   every address still passes ``check_addresses`` on every request.
 
 The image is fully determined by the URL (adr/0001 Z4): the asset is named in it,
-the stretch travels as ``rescale``/``colormap_name``, and nothing here is
+the stretch travels as ``rescale``/``colormap_name`` (a URL without them takes
+the registry's standard look, adr/0041), and nothing here is
 remembered between two requests. Two instances answer the same URL with the same
 bytes, which is what makes the answers cacheable in front of the process.
 """
@@ -125,7 +126,7 @@ from earthx.adapters import (
     AdapterSpecs,
     check_adapter_specs,
 )
-from earthx.api import mosaic_tiles, overview_tiles
+from earthx.api import mosaic_tiles, overview_tiles, standard_look
 from earthx.api.area_statistics import AREA_STATISTICS_ROUTE, area_statistics_endpoint
 from earthx.api.citation import citation_bib
 from earthx.api.dependencies import cache_pool, policy_from_registry
@@ -717,11 +718,10 @@ async def dataset_asset_path(
     (:func:`_check_zoom_released`) — checked first, so a level nobody serves costs
     no request to the source.
 
-    ``asset`` is required rather than defaulted from the registry's standard
-    visualisation: a tile URL is supposed to say what it shows (adr/0001 Z4), and a
-    default that lives in the registry would make two releases of the platform answer
-    the same URL with two pictures. The standard visualisation travels to the client
-    on the collection (``earthx:default_render``), which is where it can be a default.
+    ``asset`` is required: a tile URL says what it shows (adr/0001 Z4). How it looks is
+    the viewer's to send as ``rescale`` and ``colormap_name``; a URL that sends neither
+    draws the look the registry starts that asset with (:mod:`earthx.api.standard_look`,
+    adr/0041), so that QGIS and a TileJSON client get a picture. What the URL says wins.
 
     With ``op``, ``op_version`` and ``params`` the URL asks for an operator over one or
     several assets of the item (M4-09, adr/0014 §6.2) — on a tile, its TileJSON or the statistics (M4-19c) only. The three
@@ -2534,6 +2534,8 @@ def build_app(
         path_dependency=dataset_asset_path,
         layer_dependency=BidxParams,
         process_dependency=operator_post_process,
+        render_dependency=standard_look.rendering_params,
+        colormap_dependency=standard_look.colormap,
         reader=_open_reader,
         environment_dependency=gdal_environment,
         stats_cache_dependency=statistics_cache,
