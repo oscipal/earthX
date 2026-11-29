@@ -561,6 +561,25 @@ Ottos Lauf des Skripts aus Anhang A am 28.11.2026 (`lauf.txt`: 14:40, 36 Lizenze
 - **Lizenz nicht eingestuft:** Rund **14 500 Einträge mit Kartenweg, davon rund 13 400 Kartendienste** (6 978 sichtbar mit `unknown`, 6 383 in `needs_rule` ohne Lizenz), haben keine eingestufte Lizenz (Auswertung Otto). Sie kommen erst nach einer Runde Lizenzregeln auf die Karte (A2a, §14). Dass 8 289 **sichtbare** Einträge eine Lizenz tragen, die das `terms.yaml` des Checkouts nicht kennt, ist unerwartet; A2a klärt zuerst die Ursache.
 - **Im Wartestand:** Weitere bis zu rund 8 000 Einträge mit Kartenweg stehen in `link_hidden` und werden mit bestandener Linkprüfung sichtbar, ohne Zutun dieses ADR.
 
+**Nachtrag 2026-11-29 (A2a, `plans/anzeige/a2a-lizenzregeln.md`, F2 = 1): berichtigte Zahlen [M, Ottos Lauf vom 29.11.2026].**
+Die Spalte „Lizenz unbekannt“ oben war ein Fehler der Zählung. Ein Eintrag mit mehreren Lizenzen trägt `license_ref` mit `+` verbunden (z. B. `cc0-1.0+dl-de-by-2.0`). Das Skript aus Anhang A hat die ganze Zeichenkette mit `terms.yaml` verglichen. Ottos Lauf des berichtigten Skripts (`ursache.csv`) zeigt 8 308 sichtbare Einträge mit zusammengesetzter Lizenz. Bei keinem fehlt ein Teil in `terms.yaml`. Die zwei sichtbaren ohne `license_ref` sind die beiden Handeinträge aus `backend/catalog/listed/`. Eine zusammengesetzte Lizenz trägt für die Anzeige die Einschränkungen aller Teile (F1 = 1, Umsetzung mit A1). Damit gilt je Weg (sichtbar; „mit K3“ heißt: ein Teil ist K3, keiner K4 oder K5; entsprechend „mit K4“ und „mit K5“):
+
+| Weg | nur K1/K2 | mit K3 | mit K4 | mit K5 | **erlaubt** | dazu `link_hidden`, erlaubt | `needs_rule` |
+|---|---|---|---|---|---|---|---|
+| `map_service` | 15 468 | 200 | 1 305 | 12 | **16 985** | 3 021 | 6 381 |
+| `vector_service` | 12 731 | 23 | 1 | (6) | **12 755** | 2 638 | 424 |
+| `vector_file` | 8 442 | 396 | 13 | (11) | **8 851** | 1 600 | 945 |
+| `archive` | 5 048 | 19 | 6 | — | **5 073** | 1 445 | 791 |
+| `raster_read` | 1 761 | — | — | — | **1 761** | 71 | 9 |
+| `raster_convert` | 817 | 2 | 2 | — | **821** | 882 | 23 |
+| `download_feed` | 450 | 13 | 1 | (7) | 464 | 5 | 41 |
+| `raster_service` | 156 | — | — | — | 156 | 39 | 1 |
+| `raster_cube` | 15 | 1 | — | — | 16 | — | — |
+
+- **A3 bringt 16 985 statt 10 001 Kartendienste.** Davon fallen 1 305 unter K4, fast alle durch eine zusammengesetzte Lizenz mit `cc-by-nc-3.0-de`. Sie verlieren ihr Bild, sobald `paid_offer` auf `true` steht (F8).
+- **Die 6 381 wartenden Kartendienste** warten fast alle nicht auf eine neue Lizenz. 6 002 sind `not_granted`. Bei 5 489 davon steht neben einer K1–K5-Lizenz `other-closed` (K6) im selben Fund, meist `cc-zero` mit `other-closed`. 431 haben nur K6. 373 sind `unknown_licence`; davon scheitern 343 nur an Kennungen von RDF-Knoten (`N` + 32 Hex-Zeichen), die die Quelle als Lizenzangabe liefert. Vorschläge in `a2a-lizenzregeln.md`, F8 und F9.
+- Die übrigen Zahlen oben (Zustände, `rest`, Befunde zu OGC API und `https`) bleiben gültig.
+
 ### 10.2 Aufgaben in dieser Reihenfolge
 
 Regel (F13 = 1): A1 und A2 zuerst, dann nach Zahl. Ein Weg mit größerer Zahl rückt vor, soweit die Abhängigkeiten es zulassen.
