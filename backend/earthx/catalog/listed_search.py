@@ -172,10 +172,10 @@ async def listed_documents(conn: Any, ids: Sequence[str]) -> dict[str, dict[str,
         await cur.execute(
             "SELECT dataset_id, content || jsonb_build_object('earthx:regions', to_jsonb(regions)) || "
             + _ALSO_AT
-        + " || "
-        + LISTED_HEALTH
-        + " || "
-        + LISTED_DISPLAY
+            + " || "
+            + LISTED_HEALTH
+            + " || "
+            + LISTED_DISPLAY
             + " FROM public.earthx_listed_entry e WHERE dataset_id = ANY(%s) AND state = 'published'",
             (list(ids),),
         )
@@ -188,10 +188,10 @@ async def listed_entry(conn: Any, dataset_id: str) -> dict[str, Any] | Gone | No
         await cur.execute(
             "SELECT state, content || jsonb_build_object('earthx:regions', to_jsonb(regions)) || "
             + _ALSO_AT
-        + " || "
-        + LISTED_HEALTH
-        + " || "
-        + LISTED_DISPLAY
+            + " || "
+            + LISTED_HEALTH
+            + " || "
+            + LISTED_DISPLAY
             + ", removed_reason FROM public.earthx_listed_entry e WHERE dataset_id = %s"
             " AND state IN ('published', 'tombstone')",
             (dataset_id,),
