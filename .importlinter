@@ -265,6 +265,7 @@ forbidden_modules =
     earthx.catalog.profiles
     earthx.catalog.schedule_runs
     earthx.catalog.schema
+    earthx.catalog.schema_org
     earthx.catalog.search
     earthx.catalog.search_cache
     earthx.catalog.search_filters
