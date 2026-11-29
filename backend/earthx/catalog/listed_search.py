@@ -21,6 +21,7 @@ from typing import Any
 
 from psycopg import sql
 
+from earthx.catalog.display_store import LISTED_DISPLAY
 from earthx.catalog.health_checks import LISTED_HEALTH
 from earthx.catalog.listed import sort_title
 
@@ -118,6 +119,8 @@ async def listed_page(conn: Any, where: ListedFilter, *, after: tuple[str, str] 
         + _ALSO_AT
         + " || "
         + LISTED_HEALTH
+        + " || "
+        + LISTED_DISPLAY
         + ", "
         "e.time_span IS NULL FROM (SELECT dataset_id FROM public.earthx_listed_entry WHERE {} "
         "ORDER BY sort_title, dataset_id LIMIT %(limit)s) AS page "
@@ -171,6 +174,8 @@ async def listed_documents(conn: Any, ids: Sequence[str]) -> dict[str, dict[str,
             + _ALSO_AT
         + " || "
         + LISTED_HEALTH
+        + " || "
+        + LISTED_DISPLAY
             + " FROM public.earthx_listed_entry e WHERE dataset_id = ANY(%s) AND state = 'published'",
             (list(ids),),
         )
@@ -185,6 +190,8 @@ async def listed_entry(conn: Any, dataset_id: str) -> dict[str, Any] | Gone | No
             + _ALSO_AT
         + " || "
         + LISTED_HEALTH
+        + " || "
+        + LISTED_DISPLAY
             + ", removed_reason FROM public.earthx_listed_entry e WHERE dataset_id = %s"
             " AND state IN ('published', 'tombstone')",
             (dataset_id,),
