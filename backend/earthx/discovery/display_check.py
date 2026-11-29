@@ -1,8 +1,9 @@
 """The machine check of one display block (adr/0039 §8.4; A2 plan §6.3): three tiles inside its extent and one far
 outside, fetched the way the map will fetch them, and judged as images.
 
-A block passes when every tile is an image of the source (``catalog.display_tiles.accept_image``) that decodes to the
-size asked for, the three tiles inside are not byte for byte the tile outside, at least one of them covers
+A block passes when every tile inside is an image of the source (``catalog.display_tiles.accept_image``) that decodes
+to the size asked for (outside, an error or no image counts as empty: a source may refuse a tile beyond its extent),
+the three tiles inside are not byte for byte the tile outside, at least one of them covers
 ``min_cover_share``, together they hold at least ``min_colours`` colours with a spread of the brightness of at least
 ``min_spread``, and the tile outside covers less than ``outside_max_cover_share``. The sample adds 3 × 3 tiles at two
 more zoom levels. A source that does not answer (``429``, ``5xx``, no answer) leaves the block ``unchecked``.
@@ -16,7 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import warnings
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 import numpy as np
@@ -32,6 +33,7 @@ from earthx.catalog.display_tiles import (
     accept_image,
     check_tiles,
 )
+from earthx.discovery.display_fetch import Answer, Fetch, Unanswered
 
 __all__ = [
     "VERDICTS",
@@ -44,25 +46,6 @@ __all__ = [
     "decode",
     "judge_images",
 ]
-
-
-@dataclass(frozen=True, slots=True)
-class Answer:
-    status: int
-    content_type: str | None
-    body: bytes
-
-
-class Unanswered(Exception):
-    """The source gave no answer to judge (no connection, ``robots.txt``, the host resting); ``reason`` is a code."""
-
-    def __init__(self, reason: str) -> None:
-        super().__init__(reason)
-        self.reason = reason
-
-
-#: Fetches one address through ``gateway``; raises :class:`Unanswered` where there is no answer.
-Fetch = Callable[[str], Awaitable[Answer]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -100,6 +83,8 @@ def decode(body: bytes, size: int) -> np.ndarray | None:
                     return None
                 bands = image.read()
                 colormap = image.colormap(1) if image.count == 1 and image.colorinterp[0].name == "palette" else None
+                # A PNG without alpha may name a transparent colour (tRNS); GDAL gives it as nodata, in the mask.
+                mask = image.dataset_mask()[None] if colormap is None and image.count in (1, 3) else None
     except (RasterioError, ValueError):
         return None
     if bands.dtype != np.uint8:
@@ -111,10 +96,10 @@ def decode(body: bytes, size: int) -> np.ndarray | None:
         return table[bands[0]]
     if bands.shape[0] in (1, 2):
         grey = np.repeat(bands[:1], 3, axis=0)
-        alpha = bands[1:2] if bands.shape[0] == 2 else np.full_like(bands[:1], 255)
-        bands = np.concatenate([grey, alpha])
+        bands = np.concatenate([grey, bands[1:2] if mask is None else mask.astype(np.uint8)])
     elif bands.shape[0] == 3:
-        bands = np.concatenate([bands, np.full_like(bands[:1], 255)])
+        alpha = np.full_like(bands[:1], 255) if mask is None else mask.astype(np.uint8)
+        bands = np.concatenate([bands, alpha])
     return np.moveaxis(bands, 0, -1)
 
 
@@ -142,6 +127,8 @@ def _image(answer: Answer, size: int, max_bytes: int) -> np.ndarray | Verdict:
 
 def judge_images(inside: Sequence[Answer], outside: Answer, rules: DisplayRules) -> Verdict:
     """The verdict on the tiles inside the extent and the one outside (adr/0039 §8.4)."""
+    if not inside:
+        return Verdict("failed", "no_tiles")
     images = []
     for answer in inside:
         image = _image(answer, rules.tile_size, rules.max_tile_bytes)
@@ -183,10 +170,13 @@ VERDICTS: dict[DisplayKind, Callable[[Sequence[Answer], Answer, DisplayRules], V
 
 
 async def _fetch_all(fetch: Fetch, urls: Sequence[str]) -> list[Answer] | Verdict:
-    try:
-        return list(await asyncio.gather(*(fetch(url) for url in urls)))
-    except Unanswered as error:
-        return Verdict("unchecked", error.reason)
+    answers = await asyncio.gather(*(fetch(url) for url in urls), return_exceptions=True)
+    for answer in answers:
+        if isinstance(answer, Unanswered):
+            return Verdict("unchecked", answer.reason)
+        if isinstance(answer, BaseException):
+            raise answer
+    return list(answers)  # type: ignore[arg-type]
 
 
 async def _judge(
@@ -215,7 +205,7 @@ async def _legend(block: BlockAddress, fetch: Fetch, rules: DisplayRules) -> boo
         try:
             with MemoryFile(answer.body) as memory, memory.open():
                 return True
-        except RasterioError:
+        except (RasterioError, ValueError):
             return False
 
 
@@ -236,7 +226,8 @@ async def check_block(
     if not deep or verdict.outcome != "passed":
         return BlockCheck(verdict, None, legend)
     deeper = Verdict("passed", "ok", verdict.margin)
-    assert tiles.deep_outside is not None
+    if tiles.deep_outside is None:
+        return BlockCheck(verdict, Verdict("unchecked", "no_outside"), legend)
     for grid in tiles.deep:
         result = await _judge(block, grid, tiles.deep_outside, fetch, rules)
         if result.outcome != "passed":

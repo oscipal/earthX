@@ -67,6 +67,41 @@ def test_tiles_of_each_type_decode_to_rgba() -> None:
     assert decode(b"\x89PNG\r\n\x1a\nbroken", SIZE) is None
 
 
+def test_a_transparent_colour_and_a_palette_are_read_as_alpha() -> None:
+    bands = np.zeros((3, SIZE, SIZE), dtype=np.uint8)
+    bands[0, :64] = 200
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        with MemoryFile() as memory:
+            with memory.open(driver="PNG", width=SIZE, height=SIZE, count=3, dtype="uint8", nodata=0) as image:
+                image.write(bands)
+            keyed = memory.read()
+        with MemoryFile() as memory:
+            with memory.open(driver="PNG", width=SIZE, height=SIZE, count=1, dtype="uint8") as image:
+                image.write((bands[:1] > 0).astype(np.uint8))
+                image.write_colormap(1, {0: (0, 0, 0, 0), 1: (255, 0, 0, 255)})
+            palette = memory.read()
+    for body in (keyed, palette):
+        image = decode(body, SIZE)
+        assert image is not None and (image[..., 3] > 0).mean() == pytest.approx(0.25)
+
+
+
+def test_a_tile_of_sixteen_bits_is_no_map_image() -> None:
+    bands = (_map()[:3].astype(np.uint16) * 256)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        with MemoryFile() as memory:
+            with memory.open(driver="PNG", width=SIZE, height=SIZE, count=3, dtype="uint16") as image:
+                image.write(bands)
+            body = memory.read()
+    assert decode(body, SIZE) is None
+
+
+def test_no_tile_inside_is_no_pass() -> None:
+    assert judge_images([], EMPTY, RULES).reason == "no_tiles"
+
+
 def test_a_map_passes_with_its_smallest_margin() -> None:
     verdict = judge_images([_png(_map(0)), _png(_map(5)), _png(_map(10))], EMPTY, RULES)
     assert (verdict.outcome, verdict.reason) == ("passed", "ok")

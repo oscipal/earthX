@@ -17,7 +17,7 @@ from typing import Any
 
 from earthx.catalog.display_profiles import DisplayProfile
 from earthx.catalog.display_tiles import BlockAddress
-from earthx.discovery.display_check import Fetch
+from earthx.discovery.display_fetch import Fetch
 
 __all__ = ["PROBES", "Draft", "Note", "Probe"]
 
