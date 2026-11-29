@@ -1,0 +1,20 @@
+# The STAC Index, a register of STAC catalogues and APIs (adr/0025 §5.2 "Stufe 0", M5-21 plan §3). Its finds are
+# sources, never listed entries: `discovery registers` reads the root of each and writes a source candidate under
+# ../source_candidates/stac-index/. /api/catalogs is one page with a weak ETag that answers 304 (adr/0025 §3); it is
+# undocumented; Otto's capture of 28.11.2026 (plan §8) confirmed its field names: 152 catalogues, 65 APIs, 87 static,
+# 128 public. Switched on with that (plan F8).
+source_id: stac-index
+protocol: stac-index
+endpoint: https://stacindex.org
+catalog_page: null
+filter: {}
+max_requests_per_run: 5
+max_pages_per_run: null
+rows_per_page: null
+full_every_days: 1
+robots_exception: null
+maturity: experimental
+enabled: true
+# A register of the world; no precedence among duplicates applies, since it lists no datasets.
+country: null
+dedupe_rank: 9

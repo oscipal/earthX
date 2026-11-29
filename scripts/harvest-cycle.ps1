@@ -55,7 +55,7 @@ $CheckMinutes = 90
 $DockerMinutes = 5
 # The exit code of `harvest` for a pause on purpose (EXIT_PAUSED in backend/earthx/discovery/harvest.py): a success.
 $PauseCode = 75
-$HarvestServices = @('harvest', 'harvest-report', 'harvest-grants', 'harvest-linkcheck', 'harvest-propose', 'harvest-spellings', 'harvest-cycle', 'harvest-tick')
+$HarvestServices = @('harvest', 'harvest-report', 'harvest-grants', 'harvest-linkcheck', 'harvest-propose', 'harvest-spellings', 'harvest-cycle', 'harvest-registers', 'harvest-tick')
 $Utf8 = New-Object System.Text.UTF8Encoding $false
 
 # On Linux (PowerShell 7) the containers write as the owner of the checkout; $IsLinux is unset in PowerShell 5.1.
@@ -399,12 +399,18 @@ try {
     }
 
     $Step = 'Lizenzen'
+    # M5-21: a register of catalogues (STAC Index) has no report, grants or candidates; its finds become source
+    # candidates in the step Register.
+    $Listing = Lines @('docker', 'compose', '--progress', 'quiet', 'run', '--rm', 'harvest-cycle', 'sources', '--listing')
+    if ($null -eq $Listing) { throw 'Lizenzen: Liste der Quellen mit gelisteten Eintraegen nicht lesbar.' }
+    $Registers = @($Harvested | Where-Object { $Listing -notcontains $_ })
+    $Harvested = @($Harvested | Where-Object { $Listing -contains $_ })
     if ((Compose 'spellings' (@('run', '--rm') + $AsOwner + @('-v', $Run, 'harvest-spellings', '--json', '/run/spellings.json'))) -ne 0) { throw "Lizenzen: Schreibweisen gescheitert.$(Reason)" }
-    if ((Compose 'grants' (@('run', '--rm') + $AsOwner + @('harvest-grants') + $Sources)) -ne 0) { throw "Lizenzen: Freigaben je Herausgeber gescheitert.$(Reason)" }
+    if ($Listing.Count -and (Compose 'grants' (@('run', '--rm') + $AsOwner + @('harvest-grants') + $Listing)) -ne 0) { throw "Lizenzen: Freigaben je Herausgeber gescheitert.$(Reason)" }
     if ((Compose 'rebuild' (@('--profile', 'harvest', 'build') + $HarvestServices)) -ne 0) { throw "Lizenzen: Die Images lassen sich nicht neu bauen.$(Reason)" }
 
     $Step = 'Bericht'
-    foreach ($source in $Sources) {
+    foreach ($source in $Listing) {
         if ($Harvested -notcontains $source) {
             Say "Bericht $source uebersprungen: Ernte gescheitert (siehe oben), der Bericht entfaellt in diesem Lauf."
             continue
@@ -433,6 +439,15 @@ try {
         [System.IO.File]::WriteAllText((Join-Path $RunDir 'kandidaten-fehler.txt'), "Die Kandidaten sind gescheitert.$(Reason)", $Utf8)
     }
 
+    $Step = 'Register'
+    if ($Registers.Count) {
+        Say 'Quellen-Kandidaten aus den Registern ...'
+        if ((Compose 'registers' (@('run', '--rm') + $AsOwner + @('harvest-registers'))) -ne 0) {
+            # Like the candidates: the run goes on without new source candidates; the finding says why.
+            [System.IO.File]::WriteAllText((Join-Path $RunDir 'register-fehler.txt'), "Die Quellen-Kandidaten sind gescheitert.$(Reason)", $Utf8)
+        }
+    }
+
     $Step = 'Freigabe'
     $new = Lines @('git', 'status', '--porcelain', '--', 'backend/catalog/approvals')
     if ($null -eq $new) { throw 'Freigabe: git status gescheitert.' }
@@ -451,6 +466,7 @@ try {
     Commit "Grant licences to new publishers and add licence spellings, harvest run $day" @('backend/catalog/licenses')
     Commit "Add the approval files of the harvest run $day" @('backend/catalog/approvals')
     Commit "Add candidates for full entries, harvest run $day" @('backend/catalog/candidates')
+    Commit "Add source candidates from the registers, harvest run $day" @('backend/catalog/source_candidates')
     Commit "Add the files of the harvest run $day and update the harvest findings" @('docs/harvest')
     $ahead = Lines @('git', 'rev-list', '--count', "main..$Branch")
     if ($null -eq $ahead -or $ahead.Count -ne 1) { throw 'Git: Zahl der Commits nicht lesbar.' }
@@ -507,7 +523,7 @@ try {
         try {
             # The files of the run once: a second summary would write a second folder and the findings twice.
             if ($Summary -and -not $SummaryDone) { Compose 'summary after error' $Summary | Out-Null }
-            Commit "Add the files of the failed harvest run $day" @('docs/harvest', 'backend/catalog/approvals', 'backend/catalog/licenses', 'backend/catalog/candidates')
+            Commit "Add the files of the failed harvest run $day" @('docs/harvest', 'backend/catalog/approvals', 'backend/catalog/licenses', 'backend/catalog/candidates', 'backend/catalog/source_candidates')
             $draft = 1
             if ((Native 'push' @('git', 'push', '-u', 'origin', $Branch)) -eq 0) {
                 $draft = Native 'draft pr' @('gh', 'pr', 'create', '--draft', '--base', 'main', '--head', $Branch, '--title', "Harvest run $Label (failed)", '--body-file', (Join-Path $RunDir 'pr-body.md'))

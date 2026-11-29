@@ -278,6 +278,31 @@ services:
       catalog-load:
         condition: service_completed_successfully
 
+  # Source candidates from the registers of catalogues (M5-21 plan §3.2-§3.4): reads the root of at most 25 catalogues
+  # the STAC Index lists through the gateway (robots.txt obeyed, one request each) and writes
+  # backend/catalog/source_candidates/<register>/ of the checkout. Run by scripts/harvest-cycle.ps1; by hand:
+  #   docker compose run --build --rm harvest-registers [--limit N]
+  harvest-registers:
+    profiles: ["harvest"]
+    build:
+      context: ./backend
+      target: app
+    entrypoint: ["python", "-m", "earthx.discovery.registers"]
+    volumes:
+      # The source candidates of the checkout where the module looks for them (CANDIDATES_DIR); never in the image.
+      - ./backend/catalog/source_candidates:/app/catalog/source_candidates
+    environment:
+      HOME: /tmp
+      EARTHX_USER_AGENT: ${EARTHX_USER_AGENT:-}
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGUSER: ${POSTGRES_USER}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: ${POSTGRES_DB}
+    depends_on:
+      catalog-load:
+        condition: service_completed_successfully
+
   # The onboarding queue (adr/0031 §4, V6 plan docs/plans/m5/v6-warteschlange.md): reads the catalog of the checkout,
   # read-only, with its candidates, profiles and onboarding.yaml, and prints the way and order of every candidate. No
   # database, no network. Run it with:
@@ -349,6 +374,23 @@ services:
     entrypoint: ["python", "/probe/probe.py"]
     volumes:
       - ./scripts/m5-09-bev:/probe:ro
+    environment:
+      PYTHONPATH: /app
+      EARTHX_USER_AGENT: ${EARTHX_USER_AGENT:-}
+
+  # One-off, run by hand (M5-21 plan §8): raw answers of the STAC Index, the GeoSphere Dataset API and the ATOM feed of
+  # the BEV through the gateway, written unchanged to ../earthx-ausgaben/m5-21/ next to the checkout; the console shows
+  # only the shape (field names, types, counts), never an address or an identifier. No database. Run it with:
+  #   docker compose run --build --rm m5-21-capture stac-index|geosphere|bev-atom [--roots N] [--resources N]
+  m5-21-capture:
+    profiles: ["measure"]
+    build:
+      context: ./backend
+      target: app
+    entrypoint: ["python", "/probe/capture.py"]
+    volumes:
+      - ./scripts/m5-21-capture:/probe:ro
+      - ../earthx-ausgaben/m5-21:/out
     environment:
       PYTHONPATH: /app
       EARTHX_USER_AGENT: ${EARTHX_USER_AGENT:-}

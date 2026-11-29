@@ -1,11 +1,13 @@
 """The steps of a harvest run that ``scripts/harvest-cycle.ps1`` hands to the container (M5-67;
 docs/plans/m5/m5-67-harvest-automatisch.md §3, §6, §8, §9; adr/0033 §8.5).
 
-    python -m earthx.discovery.cycle sources
+    python -m earthx.discovery.cycle sources [--listing]
     python -m earthx.discovery.cycle decide --run /run --approvals /approvals [--trial] <file>...
     python -m earthx.discovery.cycle summary --run /run --harvest /harvest --approvals /approvals --day <day> [--trial]
 
-- ``sources``: the enabled sources, one id a line, by precedence among duplicates (FSDI first).
+- ``sources``: the enabled sources, one id a line, by precedence among duplicates (FSDI first); with ``--listing`` only
+  those whose finds become listed entries, without the registers of catalogues (STAC Index, M5-21), which have no
+  report, grants or candidates of their own.
 - ``decide``: approval by fixed rules (Otto, 24.11.2026): each new approval file gets the link check of its sample and
   ``approved`` with ``decided_by: rules`` where the rules of ``backend/catalog/approval_rules.yaml`` hold, else it
   stays ``pending``. Licences are never graded here. In the trial run (the first, F7 = 1) every file stays pending and
@@ -668,7 +670,8 @@ def summary(conn: psycopg.Connection, run: Path, harvest: Path, approvals: Path,
 def _parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="python -m earthx.discovery.cycle", description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("sources", help="the enabled sources by precedence")
+    sources_parser = commands.add_parser("sources", help="the enabled sources by precedence")
+    sources_parser.add_argument("--listing", action="store_true", help="without the registers of catalogues")
     decide_parser = commands.add_parser("decide", help="approve the new approval files by rules")
     decide_parser.add_argument("--run", type=Path, required=True)
     decide_parser.add_argument("--approvals", type=Path, default=APPROVALS_DIR)
@@ -689,7 +692,9 @@ def main(argv: list[str] | None = None) -> int:
     configure_logging()
     try:
         if args.command == "sources":
-            enabled = [s for s in read_sources().values() if s.enabled]
+            enabled = [
+                s for s in read_sources().values() if s.enabled and not (args.listing and s.protocol.register)
+            ]
             print("\n".join(s.source_id for s in sorted(enabled, key=lambda s: (s.dedupe_rank, s.source_id))))
             return 0
         with psycopg.connect(autocommit=True) as conn:

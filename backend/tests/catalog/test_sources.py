@@ -47,10 +47,30 @@ def _write(tmp_path: Path, text: str, name: str = "example-stac.yaml") -> Path:
     return path
 
 
+class TestRegisters:
+    """M5-21 plan §3.1: the STAC Index is a register; its finds are sources, never listed entries."""
+
+    def test_the_stac_index_is_a_register_without_filter_or_page(self) -> None:
+        source = read_sources()["stac-index"]
+        assert source.protocol is SourceProtocol.STAC_INDEX and source.protocol.register
+        assert source.catalog_page is None and source.host == "stacindex.org"
+        assert not any(p.register for p in SourceProtocol if p is not SourceProtocol.STAC_INDEX)
+
+    def test_a_register_takes_no_filter_and_no_catalogue_page(self, tmp_path: Path) -> None:
+        text = STAC.replace("example-stac", "example-index").replace("protocol: stac-api", "protocol: stac-index")
+        with pytest.raises(EntryFileError, match="catalog_page of a register is null"):
+            read_source(_write(tmp_path, text, "example-index.yaml"))
+        text = text.replace("catalog_page: https://stac.example.org/browser/#/collections/{id}", "catalog_page: null")
+        with pytest.raises(EntryFileError, match=r"filter of a stac-index source is \{\}"):
+            read_source(_write(tmp_path, text, "example-index.yaml"))
+        text = text.replace("filter:\n  collection_prefixes: []", "filter: {}")
+        assert read_source(_write(tmp_path, text, "example-index.yaml")).protocol is SourceProtocol.STAC_INDEX
+
+
 class TestTheReleasedSeed:
     def test_the_five_sources_otto_released(self) -> None:
         sources = read_sources()
-        assert set(sources) == {"fsdi-stac", "earth-search", "govdata", "opendata-swiss", "data-gv-at"}
+        assert set(sources) == {"fsdi-stac", "earth-search", "govdata", "opendata-swiss", "data-gv-at", "stac-index"}
         assert {s.source_id for s in sources.values() if s.protocol is SourceProtocol.STAC_API} == {
             "fsdi-stac",
             "earth-search",
@@ -59,8 +79,9 @@ class TestTheReleasedSeed:
     def test_data_gv_at_is_held_until_ottos_first_run(self) -> None:
         # F7 = 1: the endpoint is not confirmed from a session.
         sources = read_sources()
-        assert not sources["data-gv-at"].enabled
-        assert all(source.enabled for key, source in sources.items() if key != "data-gv-at")
+        held = {"data-gv-at"}
+        assert not any(sources[key].enabled for key in held)
+        assert all(source.enabled for key, source in sources.items() if key not in held)
 
     def test_no_ckan_source_filters_on_the_spatial_field(self) -> None:
         # Otto, 17.11.2026: finds without an extent are kept, so no source drops them on the server either.
@@ -278,6 +299,8 @@ class TestCountryAndDedupeRank:
             "opendata-swiss": ("CH", 2),
             "data-gv-at": ("AT", 2),
             "govdata": ("DE", 3),
+            # M5-21: a register lists no datasets, so no precedence among duplicates applies; the lowest rank.
+            "stac-index": (None, 9),
         }
 
     def test_every_country_is_a_state_of_the_region_outlines(self) -> None:
