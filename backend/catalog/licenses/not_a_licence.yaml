@@ -38,3 +38,72 @@
   kind: disclaimer
   match: prefix
   added_on: 2026-11-25
+# A2a, Otto 29.11.2026 (docs/plans/anzeige/a2a-lizenzregeln.md F6).
+- statement: "https://www.wuppertal.de/service/impressum.php"
+  kind: page
+  added_on: 2026-11-29
+- statement: "https://www.wuppertal.de/gutachterausschuss"
+  kind: page
+  added_on: 2026-11-29
+- statement: "https://gars.nrw/impressum-wup"
+  kind: page
+  added_on: 2026-11-29
+- statement: "https://www.bezreg-koeln.nrw.de/geobasis-nrw"
+  kind: page
+  added_on: 2026-11-29
+- statement: "https://www.adv-online.de/Startseite"
+  kind: page
+  added_on: 2026-11-29
+- statement: "https://opendata.stadt-muenster.de/nutzungsbedingungen"
+  kind: page
+  added_on: 2026-11-29
+- statement: "http://dcat-ap.de/def/licenses"
+  kind: page
+  added_on: 2026-11-29
+- statement: "Die Daten werden fortlaufend aktualisiert. Trotz sorgfältiger Bereitstellung kann keine Gewähr für Vollständigkeit, Aktualität und Richtigkeit übernommen werden."
+  kind: disclaimer
+  added_on: 2026-11-29
+- statement: "Der Datensatz wird so wie er ist zur Verfügung gestellt. Weder die Cyface GmbH noch das August-Wilhelm Scheer Institut übernehmen irgendeine Form der Gewährleistung für Vollständigkeit oder Korrektheit der Daten."
+  kind: disclaimer
+  added_on: 2026-11-29
+- statement: "Bei den Daten handelt es sich um Rohdaten der RFID-Sensoren."
+  kind: note
+  added_on: 2026-11-29
+- statement: "Bei den Daten handelt es sich um Rohdaten aus der stationären Kistler-Achslastwaage."
+  kind: note
+  added_on: 2026-11-29
+- statement: "Bei den Daten handelt es sich um Rohdaten von der Weigh-in-Motion-Messstation."
+  kind: note
+  added_on: 2026-11-29
+- statement: "Die Daten wurden im Rahmen des Projektes vom Fraunhofer-Institut für Intelligente Analyse- und Informationssysteme IAIS als Projektpartner erstellt."
+  kind: note
+  added_on: 2026-11-29
+- statement: "Daten im GeoPackage Format (GPKG) zur Nutzung in GIS Systemen wie z.B. QGIS"
+  kind: note
+  added_on: 2026-11-29
+- statement: "Die Grünflächenpolygone und deren Attribute werden im offenen GeoJSON-Format angeboten und können mit verschiedenen Tools (z.B: QGIS) verarbeitet und und visualisiert werden."
+  kind: note
+  added_on: 2026-11-29
+- statement: "Datensatz unterliegt der Datenalterung und stellt nicht den Ist-Zustand dar."
+  kind: note
+  added_on: 2026-11-29
+- statement: "Die Namensnennung hat in folgender Weise zu erfolgen: \"Quelle: Toll Collect GmbH\""
+  kind: note
+  added_on: 2026-11-29
+- statement: "https://w3id.org/mdp/schema/license%23NO_LICENSE"
+  kind: note
+  added_on: 2026-11-29
+- statement: "-"
+  kind: note
+  added_on: 2026-11-29
+- statement: "Es"
+  kind: note
+  added_on: 2026-11-29
+- statement: "Keine"
+  kind: note
+  added_on: 2026-11-29
+# Only the beginning: the rest of the statement names persons.
+- statement: "This dataset results from the joint project 'mDRONES4rivers' funded by the research initiative mFUND of the German Federal Ministry for Digital and Transport"
+  kind: note
+  match: prefix
+  added_on: 2026-11-29
