@@ -1,0 +1,14 @@
+# A STAC catalogue a register lists (M5-21, docs/plans/m5/m5-21-neue-quellen.md §3.4), written by `discovery
+# registers`. A proposal, never a source: a file under sources/ is Otto's release. Otto sets `decision` to accepted
+# or rejected (with `reason`); the step keeps it and renews only what the register and the root say.
+registered_as: stac-index.usgs-landsat-collection-2-api
+title: USGS Landsat Collection 2 API
+summary: USGS authoritative source for Landsat Collection 2 data
+url: https://landsatlook.usgs.gov/stac-server
+host: landsatlook.usgs.gov
+kind: api
+access: public
+index_updated: '2023-02-15T11:00:00.000Z'
+known_as: null
+check: null
+decision: pending

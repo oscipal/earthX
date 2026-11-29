@@ -1,0 +1,17 @@
+# A STAC catalogue a register lists (M5-21, docs/plans/m5/m5-21-neue-quellen.md §3.4), written by `discovery
+# registers`. A proposal, never a source: a file under sources/ is Otto's release. Otto sets `decision` to accepted
+# or rejected (with `reason`); the step keeps it and renews only what the register and the root say.
+registered_as: stac-index.earthlab-uas-career-data-catalog
+title: Earthlab UAS Career Data Catalog
+summary: This dataset consists of high-resolution unmanned aerial system (UAS)-derived imagery and derived products collected
+  across post-fire landscapes in the Southern Rocky Mountains, USA. Data were acquired between 2023 and 2025 for 34+ transects
+  across 15+ wildfire events that burned between [1994 - 2001]. UAS imagery was collected using RGB sensors (DJI Phantom 4
+  Pro and DJI Mavic 3 platforms). This work was supported by the NSF awards (DEB-1846384, DEB-2017889).
+url: https://data.cyverse.org/dav-anon/iplant/projects/earthlab/nfs_career/stac_catalog/catalog.json
+host: data.cyverse.org
+kind: static
+access: private
+index_updated: '2026-09-02T17:18:38.753Z'
+known_as: null
+check: null
+decision: pending

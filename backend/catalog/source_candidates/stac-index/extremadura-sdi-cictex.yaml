@@ -1,0 +1,17 @@
+# A STAC catalogue a register lists (M5-21, docs/plans/m5/m5-21-neue-quellen.md §3.4), written by `discovery
+# registers`. A proposal, never a source: a file under sources/ is Otto's release. Otto sets `decision` to accepted
+# or rejected (with `reason`); the step keeps it and renews only what the register and the root say.
+registered_as: stac-index.extremadura-sdi-cictex
+title: Extremadura SDI (CICTEX)
+summary: Portolan catalog with a selection of geospatial data from the Regional Government of Extremadura (CICTEX), originally
+  distributed via the SITEX Download Centre (sitex.juntaex.es/SITEX/centrodescargas). Data has been reprojected to EPSG:4326
+  and converted to cloud-native formats (GeoParquet, PMTiles); this is not the official distribution. Licensed CC-BY 4.0 CICTEX,
+  Junta de Extremadura. This catalog is a publishing demo using Portolan and is not an official data source.
+url: https://storage.googleapis.com/carto-portolan-ide-extremadura/catalog.json
+host: storage.googleapis.com
+kind: static
+access: public
+index_updated: '2026-08-18T13:39:34.538Z'
+known_as: null
+check: null
+decision: pending

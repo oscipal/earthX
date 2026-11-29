@@ -1,0 +1,23 @@
+# A STAC catalogue a register lists (M5-21, docs/plans/m5/m5-21-neue-quellen.md §3.4), written by `discovery
+# registers`. A proposal, never a source: a file under sources/ is Otto's release. Otto sets `decision` to accepted
+# or rejected (with `reason`); the step keeps it and renews only what the register and the root say.
+registered_as: stac-index.core-stack-spatio-temporal-asset-catalog
+title: CoRE Stack Spatio Temporal Asset Catalog
+summary: This spatio temporal asset catalog contains all data layers of CoREStack (https://core-stack.org/). The data layers
+  are generated at an administrative tehsil level, and some layers are available for Pan India.
+url: https://spatio-temporal-asset-catalog.s3.ap-south-1.amazonaws.com/CorestackCatalogs_merged_collection/catalog.json
+host: spatio-temporal-asset-catalog.s3.ap-south-1.amazonaws.com
+kind: static
+access: public
+index_updated: '2026-04-21T09:37:25.974Z'
+known_as: null
+check:
+  result: passed
+  checked_on: 2026-11-29
+  stac_version: 1.1.0
+  conformance: []
+  capabilities: null
+  search_methods: []
+  root_type: Catalog
+  children: 2
+decision: pending

@@ -1,0 +1,18 @@
+# A STAC catalogue a register lists (M5-21, docs/plans/m5/m5-21-neue-quellen.md §3.4), written by `discovery
+# registers`. A proposal, never a source: a file under sources/ is Otto's release. Otto sets `decision` to accepted
+# or rejected (with `reason`); the step keeps it and renews only what the register and the root say.
+registered_as: stac-index.oie-stac-catalog
+title: PSL / Mines Paris / OIE | STAC Catalog | Renewable energy datasets
+summary: A searchable catalog of renewable energy and environmental datasets, maintained by the Observation, Impacts, Energy
+  (O.I.E.) center at MINES Paris — PSL / ARMINES. The integrated STAC (SpatioTemporal Asset Catalog) API, which follows the
+  open STAC specification, enables users to access detailed asset-level metadata, including spatial coverage, temporal extent,
+  and data specifications. This standardized interface facilitates efficient discovery and retrieval of solar radiation, in-situ
+  measurement, and other renewable energy and environmental resources.
+url: https://stac.webservice-energy.org/api
+host: stac.webservice-energy.org
+kind: api
+access: public
+index_updated: '2026-10-08T09:59:00.084Z'
+known_as: null
+check: null
+decision: pending

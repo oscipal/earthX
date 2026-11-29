@@ -1,0 +1,15 @@
+# A STAC catalogue a register lists (M5-21, docs/plans/m5/m5-21-neue-quellen.md §3.4), written by `discovery
+# registers`. A proposal, never a source: a file under sources/ is Otto's release. Otto sets `decision` to accepted
+# or rejected (with `reason`); the step keeps it and renews only what the register and the root say.
+registered_as: stac-index.us-cadastre-data-theme
+title: 🇺🇸 United States | Cadastre Data Theme
+summary: Cadastre information from the U.S. Past, current, and future rights and interests in real property including the
+  spatial information necessary to describe geographic extents.
+url: https://api.fgdc.gov/ngda/cadastre
+host: api.fgdc.gov
+kind: static
+access: public
+index_updated: '2025-08-15T22:12:27.828Z'
+known_as: null
+check: null
+decision: pending

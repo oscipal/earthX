@@ -1,0 +1,16 @@
+# A STAC catalogue a register lists (M5-21, docs/plans/m5/m5-21-neue-quellen.md §3.4), written by `discovery
+# registers`. A proposal, never a source: a file under sources/ is Otto's release. Otto sets `decision` to accepted
+# or rejected (with `reason`); the step keeps it and renews only what the register and the root say.
+registered_as: stac-index.the-wildland-almanac-conus
+title: The Wildland Almanac - CONUS
+summary: Root catalog for The Wildland Almanac - CONUS, a 30 m Landsat-derived data cube of wildland ecosystem properties
+  at decadal snapshots (water years 1990, 2000, 2010, 2020, 2024). Each release is a complete reprocessing of the full snapshot
+  set and is published as a versioned sub-catalog; the current release is v2026.1.
+url: https://data.source.coop/wildland-almanac/conus/catalog.json
+host: data.source.coop
+kind: static
+access: public
+index_updated: '2026-08-18T13:12:28.530Z'
+known_as: null
+check: null
+decision: pending

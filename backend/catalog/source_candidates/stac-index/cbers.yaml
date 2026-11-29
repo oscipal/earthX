@@ -1,0 +1,44 @@
+# A STAC catalogue a register lists (M5-21, docs/plans/m5/m5-21-neue-quellen.md §3.4), written by `discovery
+# registers`. A proposal, never a source: a file under sources/ is Otto's release. Otto sets `decision` to accepted
+# or rejected (with `reason`); the step keeps it and renews only what the register and the root say.
+registered_as: stac-index.cbers
+title: CBERS and Amazonia-1 on AWS
+summary: 'Imagery acquired by the China-Brazil Earth Resources (CBERS) and
+
+  Amazonia-1 satellites. The image files are recorded and processed by
+
+  INPE and are converted to Cloud Optimized Geotiff format in order to
+
+  optimize its use for cloud based applications. Daily updated and hosted on AWS.'
+url: https://stac.scitekno.com.br/v100
+host: stac.scitekno.com.br
+kind: api
+access: public
+index_updated: '2025-02-27T19:00:00.000Z'
+known_as: null
+check:
+  result: passed
+  checked_on: 2026-11-29
+  stac_version: 1.0.0
+  conformance:
+  - https://api.stacspec.org/v1.0.0-beta.1/core
+  - https://api.stacspec.org/v1.0.0-beta.1/item-search
+  - https://api.stacspec.org/v1.0.0-beta.1/item-search#query
+  capabilities:
+    core: true
+    collections: false
+    item_search: true
+    filter: false
+    cql2_json: false
+    cql2_text: false
+    query: true
+    sort: false
+    fields: false
+    collection_search: false
+    free_text: false
+  search_methods:
+  - GET
+  - POST
+  root_type: Catalog
+  children: 1
+decision: pending

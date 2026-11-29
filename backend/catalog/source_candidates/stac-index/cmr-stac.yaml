@@ -1,0 +1,50 @@
+# A STAC catalogue a register lists (M5-21, docs/plans/m5/m5-21-neue-quellen.md §3.4), written by `discovery
+# registers`. A proposal, never a source: a file under sources/ is Otto's release. Otto sets `decision` to accepted
+# or rejected (with `reason`); the step keeps it and renews only what the register and the root say.
+registered_as: stac-index.cmr-stac
+title: NASA CMR STAC
+summary: SpatioTemporal Asset Catalog API on top of NASA's [Common Metadata Repository](https://cmr.earthdata.nasa.gov/search/).
+  The Common Metadata Repository (CMR) is a high-performance, high-quality, continuously evolving metadata system that catalogs
+  Earth Science data and associated service metadata records.
+url: https://cmr.earthdata.nasa.gov/stac
+host: cmr.earthdata.nasa.gov
+kind: api
+access: public
+index_updated: '2023-02-15T11:00:00.000Z'
+known_as: null
+check:
+  result: passed
+  checked_on: 2026-11-29
+  stac_version: 1.0.0
+  conformance:
+  - http://www.opengis.net/spec/ogcapi-common-1/1.0/conf/simple-query
+  - http://www.opengis.net/spec/ogcapi-features-1/1.0/conf/core
+  - http://www.opengis.net/spec/ogcapi-features-1/1.0/conf/geojson
+  - http://www.opengis.net/spec/ogcapi-features-1/1.0/conf/oas30
+  - https://api.stacspec.org/v1.0.0/collection-search
+  - https://api.stacspec.org/v1.0.0/collection-search#free-text
+  - https://api.stacspec.org/v1.0.0/collection-search#sort
+  - https://api.stacspec.org/v1.0.0/core
+  - https://api.stacspec.org/v1.0.0/item-search
+  - https://api.stacspec.org/v1.0.0/item-search#context
+  - https://api.stacspec.org/v1.0.0/item-search#features
+  - https://api.stacspec.org/v1.0.0/item-search#fields
+  - https://api.stacspec.org/v1.0.0/item-search#query
+  - https://api.stacspec.org/v1.0.0/item-search#sort
+  - https://api.stacspec.org/v1.0.0/ogcapi-features
+  capabilities:
+    core: true
+    collections: true
+    item_search: true
+    filter: false
+    cql2_json: false
+    cql2_text: false
+    query: true
+    sort: true
+    fields: true
+    collection_search: true
+    free_text: true
+  search_methods: []
+  root_type: Catalog
+  children: 61
+decision: pending

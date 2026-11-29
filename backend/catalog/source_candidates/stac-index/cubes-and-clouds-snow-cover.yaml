@@ -1,0 +1,23 @@
+# A STAC catalogue a register lists (M5-21, docs/plans/m5/m5-21-neue-quellen.md §3.4), written by `discovery
+# registers`. A proposal, never a source: a file under sources/ is Otto's release. Otto sets `decision` to accepted
+# or rejected (with `reason`); the step keeps it and renews only what the register and the root say.
+registered_as: stac-index.cubes-and-clouds-snow-cover
+title: Cubes and Clouds - Snow Cover
+summary: Snow Cover Community Mapping Project of the MOOC Cubes and Clouds - Cloud Native Open Data Science for Earth Observation.
+  Every item comes from a successful participant of the online course!
+url: https://esa.pages.eox.at/cubes-and-clouds-catalog/MOOC_Cubes_and_clouds/catalog.json
+host: esa.pages.eox.at
+kind: static
+access: public
+index_updated: '2024-02-21T15:38:28.785Z'
+known_as: null
+check:
+  result: resting
+  checked_on: 2026-11-29
+  stac_version: null
+  conformance: []
+  capabilities: null
+  search_methods: []
+  root_type: null
+  children: null
+decision: pending

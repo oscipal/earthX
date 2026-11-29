@@ -1,0 +1,16 @@
+# A STAC catalogue a register lists (M5-21, docs/plans/m5/m5-21-neue-quellen.md §3.4), written by `discovery
+# registers`. A proposal, never a source: a file under sources/ is Otto's release. Otto sets `decision` to accepted
+# or rejected (with `reason`); the step keeps it and renews only what the register and the root say.
+registered_as: stac-index.kentucky-from-above-spatiotemporal-asset-catalog
+title: Kentucky From Above SpatioTemporal Asset Catalog
+summary: This API delivers the Kentucky Aerial Photography and Elevation Data (KYAPED) program data dating from 2010 - Present.  Collections
+  are divided in three phases (of collection) for each product  - leaf-off orthoimagery, LiDAR point cloud, and LiDAR-derived
+  digital elevation model.
+url: https://spved5ihrl.execute-api.us-west-2.amazonaws.com
+host: spved5ihrl.execute-api.us-west-2.amazonaws.com
+kind: api
+access: public
+index_updated: '2025-08-17T14:27:53.980Z'
+known_as: null
+check: null
+decision: pending

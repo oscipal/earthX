@@ -1,0 +1,27 @@
+# A STAC catalogue a register lists (M5-21, docs/plans/m5/m5-21-neue-quellen.md §3.4), written by `discovery
+# registers`. A proposal, never a source: a file under sources/ is Otto's release. Otto sets `decision` to accepted
+# or rejected (with `reason`); the step keeps it and renews only what the register and the root say.
+registered_as: stac-index.philadelphia-housing-and-land-use
+title: Philadelphia Housing and Land Use
+summary: 'Ten collections describing property, zoning, vacancy, and affordable housing in Philadelphia, mirrored from the
+  City of Philadelphia''s ArcGIS services via [OpenDataPhilly](https://opendataphilly.org/). Together they answer what exists
+  on a parcel, what the zoning code permits there, whether the city believes it is empty, and what publicly funded housing
+  has been built.
+
+
+  The catalog holds 1,780,845 features. Property parcels (607,957), land use (559,077), and building footprints (546,083)
+  cover the whole city. Zoning base districts (29,205) and overlays (195) record what the code allows, and a 39-row lookup
+  table decodes every zoning code. The city''s vacancy model flags 28,737 likely-vacant lots and 9,041 likely-vacant buildings.
+  Affordable housing production lists 501 DHCD-funded projects delivering 19,249 units since 1994.
+
+
+  Each collection ships as GeoParquet in the source CRS, EPSG:3857, with PMTiles for rendering and two to three verified map
+  styles. Start at the catalog [AGENTS.md]'
+url: https://data.source.coop/nlebovits/phl-housing-demo/catalog.json
+host: data.source.coop
+kind: static
+access: public
+index_updated: '2026-08-26T15:15:59.726Z'
+known_as: null
+check: null
+decision: pending

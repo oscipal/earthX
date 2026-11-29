@@ -1,0 +1,14 @@
+# A STAC catalogue a register lists (M5-21, docs/plans/m5/m5-21-neue-quellen.md §3.4), written by `discovery
+# registers`. A proposal, never a source: a file under sources/ is Otto's release. Otto sets `decision` to accepted
+# or rejected (with `reason`); the step keeps it and renews only what the register and the root say.
+registered_as: stac-index.openaerialmap-example
+title: OpenAerialMap Example
+summary: Example STAC Item for an entry on OpenAerialMap, created during the STAC Intro and Q&A.
+url: https://raw.githubusercontent.com/m-mohr/oam-example/main/catalog.json
+host: raw.githubusercontent.com
+kind: static
+access: public
+index_updated: '2023-01-10T10:44:21.672Z'
+known_as: null
+check: null
+decision: pending

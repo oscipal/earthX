@@ -1,0 +1,16 @@
+# A STAC catalogue a register lists (M5-21, docs/plans/m5/m5-21-neue-quellen.md §3.4), written by `discovery
+# registers`. A proposal, never a source: a file under sources/ is Otto's release. Otto sets `decision` to accepted
+# or rejected (with `reason`); the step keeps it and renews only what the register and the root say.
+registered_as: stac-index.super-resolved-sentinel-2-2-5m-stac-api
+title: Super-Resolved Sentinel-2 2.5m STAC API
+summary: Live search over the Copernicus Sentinel-2 L2A catalogue (STAC Core + Item Search). Every Item also exposes a paywalled
+  'sr' asset for ordering 2.5m AI super-resolved imagery over a custom AOI via the Semablu API. Free, unauthenticated browsing;
+  SR orders need an API key and credits. See [API docs](https://console.semablu.com/api-docs).
+url: https://console.semablu.com/py/stac
+host: console.semablu.com
+kind: api
+access: public
+index_updated: '2026-08-26T22:58:38.881Z'
+known_as: null
+check: null
+decision: pending

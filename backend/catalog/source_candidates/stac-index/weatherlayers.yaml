@@ -1,0 +1,16 @@
+# A STAC catalogue a register lists (M5-21, docs/plans/m5/m5-21-neue-quellen.md §3.4), written by `discovery
+# registers`. A proposal, never a source: a file under sources/ is Otto's release. Otto sets `decision` to accepted
+# or rejected (with `reason`); the step keeps it and renews only what the register and the root say.
+registered_as: stac-index.weatherlayers
+title: WeatherLayers
+summary: WeatherLayers is Weather Visualization as a Service, providing pre-processed weather data for visualization and a
+  frontend weather visualization library, which can be used with both cloud and custom self-hosted data. See [WeatherLayers](https://weatherlayers.com/)
+  for more details.
+url: https://catalog.weatherlayers.com/catalog
+host: catalog.weatherlayers.com
+kind: api
+access: protected
+index_updated: '2026-06-27T20:10:38.519Z'
+known_as: null
+check: null
+decision: pending

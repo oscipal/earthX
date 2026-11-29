@@ -1,0 +1,16 @@
+# A STAC catalogue a register lists (M5-21, docs/plans/m5/m5-21-neue-quellen.md §3.4), written by `discovery
+# registers`. A proposal, never a source: a file under sources/ is Otto's release. Otto sets `decision` to accepted
+# or rejected (with `reason`); the step keeps it and renews only what the register and the root say.
+registered_as: stac-index.nasa-iserv
+title: NASA ISERV
+summary: ISS SERVIR Environmental Research and Visualization System (ISERV) Level-0 Product. These products were created at
+  the ISERV Science Operation Center (SOC) at the National Space Science and Technology Center. ISERV is an automated system
+  designed to acquire images of the Earth's surface from the International Space Station (ISS).
+url: https://nasa-iserv.s3-us-west-2.amazonaws.com/catalog/catalog.json
+host: nasa-iserv.s3-us-west-2.amazonaws.com
+kind: static
+access: public
+index_updated: '2020-09-01T20:05:35.697Z'
+known_as: null
+check: null
+decision: pending

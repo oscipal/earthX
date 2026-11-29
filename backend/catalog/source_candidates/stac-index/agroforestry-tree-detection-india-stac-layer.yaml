@@ -1,0 +1,22 @@
+# A STAC catalogue a register lists (M5-21, docs/plans/m5/m5-21-neue-quellen.md §3.4), written by `discovery
+# registers`. A proposal, never a source: a file under sources/ is Otto's release. Otto sets `decision` to accepted
+# or rejected (with `reason`); the step keeps it and renews only what the register and the root say.
+registered_as: stac-index.agroforestry-tree-detection-india-stac-layer
+title: Agroforestry Tree Detection — India (STAC layer)
+summary: 'Separate STAC layer over the Croissant/ML dataset (files unchanged): COG + original + labels per Item.'
+url: https://data.source.coop/planet/agroforestry-individual-tree-detection-india/stac/catalog.json
+host: data.source.coop
+kind: static
+access: public
+index_updated: '2026-08-18T07:46:35.954Z'
+known_as: null
+check:
+  result: passed
+  checked_on: 2026-11-29
+  stac_version: 1.0.0
+  conformance: []
+  capabilities: null
+  search_methods: []
+  root_type: Catalog
+  children: 1
+decision: pending

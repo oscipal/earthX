@@ -1,0 +1,16 @@
+# A STAC catalogue a register lists (M5-21, docs/plans/m5/m5-21-neue-quellen.md §3.4), written by `discovery
+# registers`. A proposal, never a source: a file under sources/ is Otto's release. Otto sets `decision` to accepted
+# or rejected (with `reason`); the step keeps it and renews only what the register and the root say.
+registered_as: stac-index.igio-stac
+title: IGIO STAC
+summary: The SpatioTemporal Asset Catalog (STAC) Portal provides easy access to Indiana’s LiDAR-derived data, including DTM,
+  DSM, NDHM, point clouds, and orthoimagery. Users can browse, search, and download elevation products through an interactive
+  map or connect programmatically using STAC APIs for advanced applications.
+url: https://stac.gisdata.in.gov
+host: stac.gisdata.in.gov
+kind: api
+access: public
+index_updated: '2026-10-12T14:54:42.895Z'
+known_as: null
+check: null
+decision: pending

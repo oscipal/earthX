@@ -1,0 +1,54 @@
+# A STAC catalogue a register lists (M5-21, docs/plans/m5/m5-21-neue-quellen.md §3.4), written by `discovery
+# registers`. A proposal, never a source: a file under sources/ is Otto's release. Otto sets `decision` to accepted
+# or rejected (with `reason`); the step keeps it and renews only what the register and the root say.
+registered_as: stac-index.digital-earth-africa
+title: Digital Earth Africa
+summary: Digital Earth Africa is a platform that uses spatial data and images recorded by satellites orbiting our planet to
+  detect physical changes across Africa in unprecedented detail.
+url: https://explorer.digitalearth.africa/stac
+host: explorer.digitalearth.africa
+kind: api
+access: public
+index_updated: '2021-07-19T14:23:00.911Z'
+known_as: null
+check:
+  result: passed
+  checked_on: 2026-11-29
+  stac_version: 1.1.0
+  conformance:
+  - http://www.opengis.net/spec/cql2/1.0/conf/advanced-comparison-operators
+  - http://www.opengis.net/spec/cql2/1.0/conf/basic-cql2
+  - http://www.opengis.net/spec/cql2/1.0/conf/cql2-json
+  - http://www.opengis.net/spec/cql2/1.0/conf/cql2-text
+  - http://www.opengis.net/spec/cql2/1.0/conf/spatial-operators
+  - http://www.opengis.net/spec/ogcapi-common-2/1.0/conf/simple-query
+  - http://www.opengis.net/spec/ogcapi-features-1/1.0/conf/core
+  - http://www.opengis.net/spec/ogcapi-features-1/1.0/conf/geojson
+  - http://www.opengis.net/spec/ogcapi-features-1/1.0/conf/oas30
+  - http://www.opengis.net/spec/ogcapi-features-3/1.0/conf/filter
+  - https://api.stacspec.org/v1.0.0-rc.1/collection-search
+  - https://api.stacspec.org/v1.0.0-rc.1/collection-search#free-text
+  - https://api.stacspec.org/v1.0.0/collections
+  - https://api.stacspec.org/v1.0.0/core
+  - https://api.stacspec.org/v1.0.0/item-search
+  - https://api.stacspec.org/v1.0.0/item-search#fields
+  - https://api.stacspec.org/v1.0.0/item-search#filter
+  - https://api.stacspec.org/v1.0.0/ogcapi-features
+  - https://api.stacspec.org/v1.1.0/item-search#sort
+  capabilities:
+    core: true
+    collections: true
+    item_search: true
+    filter: true
+    cql2_json: true
+    cql2_text: true
+    query: false
+    sort: true
+    fields: true
+    collection_search: true
+    free_text: true
+  search_methods:
+  - GET
+  root_type: Catalog
+  children: 106
+decision: pending

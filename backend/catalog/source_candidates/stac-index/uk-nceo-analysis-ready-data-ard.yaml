@@ -1,0 +1,15 @@
+# A STAC catalogue a register lists (M5-21, docs/plans/m5/m5-21-neue-quellen.md §3.4), written by `discovery
+# registers`. A proposal, never a source: a file under sources/ is Otto's release. Otto sets `decision` to accepted
+# or rejected (with `reason`); the step keeps it and renews only what the register and the root say.
+registered_as: stac-index.uk-nceo-analysis-ready-data-ard
+title: UK NCEO Analysis Ready Data (ARD)
+summary: This STAC catalog contains Sentinel 2 (S2) surface reflectance over the UK from 2017 to 2019. The surface reflectance
+  have been processed by SIAC atmospheric correction method, with per pixel uncertainty information.
+url: https://gws-access.jasmin.ac.uk/public/nceo_ard/NCEO_ARD_STAC/catalog.json
+host: gws-access.jasmin.ac.uk
+kind: static
+access: public
+index_updated: '2022-08-18T12:23:01.252Z'
+known_as: null
+check: null
+decision: pending

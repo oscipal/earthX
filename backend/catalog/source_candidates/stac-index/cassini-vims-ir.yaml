@@ -1,0 +1,22 @@
+# A STAC catalogue a register lists (M5-21, docs/plans/m5/m5-21-neue-quellen.md §3.4), written by `discovery
+# registers`. A proposal, never a source: a file under sources/ is Otto's release. Otto sets `decision` to accepted
+# or rejected (with `reason`); the step keeps it and renews only what the register and the root say.
+registered_as: stac-index.cassini-vims-ir
+title: Cassini VIMS-IR STAC catalog
+summary: '[Cassini/VIMS infrared dataset](https://vims.univ-nantes.fr) hosted at the University of Nantes.'
+url: https://vims.univ-nantes.fr/stac/catalog.json
+host: vims.univ-nantes.fr
+kind: static
+access: public
+index_updated: '2023-10-02T15:35:38.860Z'
+known_as: null
+check:
+  result: http_403
+  checked_on: 2026-11-29
+  stac_version: null
+  conformance: []
+  capabilities: null
+  search_methods: []
+  root_type: null
+  children: null
+decision: pending

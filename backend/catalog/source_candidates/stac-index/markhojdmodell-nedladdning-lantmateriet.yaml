@@ -1,0 +1,15 @@
+# A STAC catalogue a register lists (M5-21, docs/plans/m5/m5-21-neue-quellen.md §3.4), written by `discovery
+# registers`. A proposal, never a source: a file under sources/ is Otto's release. Otto sets `decision` to accepted
+# or rejected (with `reason`); the step keeps it and renews only what the register and the root say.
+registered_as: stac-index.markhojdmodell-nedladdning-lantmateriet
+title: Markhöjdmodell Nedladdning Lantmäteriet
+summary: The catalog contains elevation data from Lantmäteriet over Sweden, which is free of charge and available for use
+  under the Creative Commons license CC BY 4.0.
+url: https://api.lantmateriet.se/stac-hojd/v1
+host: api.lantmateriet.se
+kind: api
+access: protected
+index_updated: '2025-05-19T10:38:43.715Z'
+known_as: null
+check: null
+decision: pending

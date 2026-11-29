@@ -1,0 +1,16 @@
+# A STAC catalogue a register lists (M5-21, docs/plans/m5/m5-21-neue-quellen.md §3.4), written by `discovery
+# registers`. A proposal, never a source: a file under sources/ is Otto's release. Otto sets `decision` to accepted
+# or rejected (with `reason`); the step keeps it and renews only what the register and the root say.
+registered_as: stac-index.inpe-stac-server
+title: INPE STAC Server
+summary: This is the landing page for the INPE STAC server. The SpatioTemporal Asset Catalogs (STAC) provide a standardized
+  way to expose collections of spatial temporal data. Here you will find collections of data provided by projects and areas
+  of INPE.
+url: https://data.inpe.br/bdc/stac/v1
+host: data.inpe.br
+kind: api
+access: public
+index_updated: '2026-06-27T20:25:52.081Z'
+known_as: null
+check: null
+decision: pending

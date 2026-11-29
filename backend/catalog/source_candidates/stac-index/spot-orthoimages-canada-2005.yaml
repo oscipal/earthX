@@ -1,0 +1,15 @@
+# A STAC catalogue a register lists (M5-21, docs/plans/m5/m5-21-neue-quellen.md §3.4), written by `discovery
+# registers`. A proposal, never a source: a file under sources/ is Otto's release. Otto sets `decision` to accepted
+# or rejected (with `reason`); the step keeps it and renews only what the register and the root say.
+registered_as: stac-index.spot-orthoimages-canada-2005
+title: SPOT Orthoimages of Canada (2005-2010)
+summary: Canada's Orthoimages 2005-2010 is the national medium-resolution imagery coverage of Canada. These digital raster
+  data acquired by the Spot4 and Spot5 satellites comprise five spectral bands.
+url: https://canada-spot-ortho.s3.amazonaws.com/canada_spot_orthoimages/catalog.json
+host: canada-spot-ortho.s3.amazonaws.com
+kind: static
+access: public
+index_updated: '2026-06-27T20:24:35.828Z'
+known_as: null
+check: null
+decision: pending

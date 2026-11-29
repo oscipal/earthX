@@ -1,0 +1,24 @@
+# A STAC catalogue a register lists (M5-21, docs/plans/m5/m5-21-neue-quellen.md §3.4), written by `discovery
+# registers`. A proposal, never a source: a file under sources/ is Otto's release. Otto sets `decision` to accepted
+# or rejected (with `reason`); the step keeps it and renews only what the register and the root say.
+registered_as: stac-index.coclico
+title: CoCliCo STAC Catalog
+summary: The funded CoCliCo project enhances coastal risk management by offering an open-source platform for assessing sea-level
+  rise impacts. It visualizes, analyzes, and contextualizes coastal risks, combining geospatial data with decision tools,
+  uniting experts in adaptation and risk communication.
+url: https://coclico.blob.core.windows.net/stac/v1/catalog.json
+host: coclico.blob.core.windows.net
+kind: static
+access: public
+index_updated: '2024-12-02T23:43:01.952Z'
+known_as: null
+check:
+  result: passed
+  checked_on: 2026-11-29
+  stac_version: 1.1.0
+  conformance: []
+  capabilities: null
+  search_methods: []
+  root_type: Catalog
+  children: 12
+decision: pending

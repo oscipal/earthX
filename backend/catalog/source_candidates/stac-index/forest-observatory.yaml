@@ -1,0 +1,16 @@
+# A STAC catalogue a register lists (M5-21, docs/plans/m5/m5-21-neue-quellen.md §3.4), written by `discovery
+# registers`. A proposal, never a source: a file under sources/ is Otto's release. Otto sets `decision` to accepted
+# or rejected (with `reason`); the step keeps it and renews only what the register and the root say.
+registered_as: stac-index.forest-observatory
+title: California Forest Observatory
+summary: The Forest Observatory is a data-driven forest monitoring system that maps the drivers of wildfire behavior across
+  the state with a focus on vegetation fuels. Data are available for non-commercial use under the Forest Observatory [terms
+  of use](https://forestobservatory.com/legal.html).
+url: https://storage.googleapis.com/cfo-public/catalog.json
+host: storage.googleapis.com
+kind: static
+access: public
+index_updated: '2021-01-14T17:33:34.176Z'
+known_as: null
+check: null
+decision: pending
