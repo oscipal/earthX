@@ -12,10 +12,21 @@ hosts:
   data.bev.gv.at:
     connections: 6
     interval_s: 1.0
+    # The service feed took 13.8 s in the first live smoke over the registry (Otto, 28.11.2026), close to the default
+    # of 15 s (M5-24 F8).
+    timeout_s: 30
     reason: BEV, one Apache server without a CDN for feeds and files; as the FSDI (M5-09 F3, plan §2.4)
   earth-search.aws.element84.com:
     connections: 6
     reason: STAC API of Element 84, no published limit; the platform's default of adr/0005 §6
+  dataset.api.hub.geosphere.at:
+    connections: 1
+    interval_s: 16.0
+    reason: GeoSphere Austria Dataset API, 240 requests an hour and 5 a second (adr/0023 §4.1); one request every 16 s (M5-21 plan F9)
+  stacindex.org:
+    connections: 2
+    interval_s: 1.0
+    reason: STAC Index, the register of STAC catalogues; one page per harvest run, no published limit (M5-21 plan F9)
   copernicus-dem-30m.s3.amazonaws.com:
     connections: 32
     reason: S3 bucket on AWS; S3 bears thousands of requests per second and prefix (M5-35 §2.2)

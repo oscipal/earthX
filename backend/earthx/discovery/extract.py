@@ -247,13 +247,22 @@ def changed_fields(old: Any, new: Any) -> list[str]:
     return names
 
 
+_EXTRACTOR_FILES = {
+    SourceProtocol.STAC_API: "stac.py",
+    SourceProtocol.CKAN: "ckan.py",
+    SourceProtocol.STAC_INDEX: "stac_index.py",
+    SourceProtocol.GEOSPHERE: "geosphere.py",
+    SourceProtocol.INSPIRE_ATOM: "atom.py",
+}
+
+
 @cache
 def _code_fingerprint(protocol: SourceProtocol) -> bytes:
     """Everything the intermediate form of a find depends on besides the find and its source's settings: the code of
     the protocol's extractor, of this module and of the link rule, and the tables of categories and catalogue tags."""
     here = Path(__file__)
     paths = (
-        here.with_name({SourceProtocol.STAC_API: "stac.py", SourceProtocol.CKAN: "ckan.py"}[protocol]),
+        here.with_name(_EXTRACTOR_FILES[protocol]),
         here,
         here.with_name("links.py"),
         Path(_categories.__file__),

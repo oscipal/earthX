@@ -99,6 +99,7 @@ Keine Marke (M5-Plan §2 Punkt 9, F1): ein Satz in `limitations` im Data catalog
 
 - `adr/0009` §7.3 („delsert“) gilt weiter für `detect: whole`; für `detect: units` ersetzt §3.4 das Löschen aller übrigen Items.
 - `adr/0029` F5 („nur abgeschlossene Jahre“) ist für MeteoSchweiz mit M5-58 PR 2 abgelöst.
+- **Nachtrag 2026-11-28 (M5-24):** Der Takt des `harvester` liest `updates.cadence`: `daily` jeden Tag, `weekly` alle 7, `monthly` alle 28 Tage; `none` nur mit Übersichtspyramide, dann alle 28 Tage zur Bestätigung ihrer Fassung (`adr/0032` §5.3). swissALTI3D und BEV haben seither `monthly` (`docs/plans/m5/m5-24-takt-und-health.md` §3.7).
 - `adr/0025` §6.6: Der `harvester` (M5-24) liest `updates.cadence`; der Zustand je Einheit liegt neben dessen Tabellen.
 - Föderierte Quellen (Sentinel-1 NRT/Fast-24h, Sentinel-2-Baselines) sind nicht erfasst: Ihre Items liegen nicht in pgstac; dafür braucht es einen eigenen Weg in der Suche (Plan §5).
 - Ein Eintrag mit `detect: units` und `overview: pyramid` ist abgelehnt, bis eine Aufgabe Pyramiden je Einheit regelt.

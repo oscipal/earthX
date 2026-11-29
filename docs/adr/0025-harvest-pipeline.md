@@ -338,6 +338,7 @@ Plan §3 legt die Health-Checks nach diesem ADR in Fassung 3. Hier nur, was die 
 - **Das Prüfdatum steht nicht in YAML.** Ein Feld, das sich täglich ändert, erzeugte täglich einen PR. Es liegt in `earthx_record_state` bzw. einer Tabelle `earthx_health_check`; `api` fügt es beim Ausliefern der Collection als eigenes Feld unter `earthx:health` an (`registry.py:726–737` sieht genau das vor) [A].
 - Ein Lizenz- oder Strukturwechsel öffnet einen Vorschlag (§5.4), nie eine stille Änderung.
 - **Nachtrag 2026-11-15 (`adr/0033` §14, M5-40):** Gelistete Einträge prüft der Health-Check nur rotierend: den Link einer Teilmenge je Tag, jeden Eintrag einmal im Monat (`adr/0033` §13, M5-24).
+- **Nachtrag 2026-11-28 (M5-24):** umgesetzt. Der Health-Check macht die drei Anfragen des Live-Smoke (Katalog, ein Item, ein `Range`; `earthx.discovery.health`) und schreibt je Eintrag den letzten Check in `earthx_health_check` (Migration 040); `api` liefert ihn unter `earthx:health` aus. Den Vergleich von `ETag` macht `materialize` bei jedem Lauf nach seinem Takt. Der Prozess `harvester` stößt Health-Check und `materialize` an, wenn `EARTHX_HARVESTER_SCHEDULE=on` (Server, M6); lokal macht der Doppelklick einen Durchgang. Plan `docs/plans/m5/m5-24-takt-und-health.md`.
 - **`source_changed` aus `adr/0029`** stößt keinen eigenen Lauf an. `jobs` meldet nichts an `discovery`; der nächste geplante Lauf erneuert die Verweise (Ergänzung 4a, §12).
 
 ### 6.7 Lizenzregeln „Herausgeber + Lizenz-URI → Stufe“ (Ergänzung 3, Otto 06.11.2026)

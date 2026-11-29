@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from datetime import date
+from datetime import UTC, date, datetime
 
 import httpx
 import psycopg
@@ -19,6 +19,8 @@ import pytest
 
 from earthx.api.federating_client import GONE_TEXT
 from earthx.api.main import app
+from earthx.catalog.link_checks import LinkResult
+from earthx.catalog.link_checks import record_results as record_link_results
 from earthx.catalog.listed import (
     HAND_SOURCE,
     BlockReason,
@@ -924,3 +926,36 @@ async def test_an_unknown_category_is_a_400(client):
 
 async def test_a_listed_entry_carries_its_category(client):
     assert (await client.get("/stac/collections/zurich-cadastral-map")).json()["earthx:category"] == "water"
+
+
+async def test_a_listed_entry_carries_the_time_of_the_pass_of_its_current_link(client):
+    """M5-24 F6: "Last checked" of a listed entry is its link check (M5-67); a guarded, failed or old one is no pass."""
+    checked = datetime(2026, 11, 27, 9, tzinfo=UTC)
+
+    def work(conn: psycopg.Connection) -> None:
+        for dataset_id, outcome, url in (
+            ("linked-pass", "passed", "https://harvest.example.org/pass"),
+            ("linked-guarded", "passed", "https://harvest.example.org/guarded"),
+            ("linked-fail", "failed", "https://harvest.example.org/fail"),
+            ("linked-moved", "passed", "https://harvest.example.org/older"),
+        ):
+            insert_row(conn, dataset_id, title=dataset_id)
+            current = url.replace("older", "now")
+            conn.execute(
+                "UPDATE public.earthx_listed_entry SET content = content || jsonb_build_object('earthx:listing',"
+                " jsonb_build_object('source_url', %s::text)) WHERE dataset_id = %s",
+                (current, dataset_id),
+            )
+            reason = "ok" if outcome == "passed" else "no_title"
+            result = LinkResult(dataset_id, url, "harvest.example.org", "p", outcome, reason, 200, "harvest.example.org")
+            record_link_results(conn, [result], checked)
+
+    _commit(work)
+    found = (await client.get("/stac/collections/linked-pass")).json()
+    assert found["earthx:health"] == {"checked_at": "2026-11-27T09:00:00Z", "result": "passed"}
+    guard = "UPDATE public.earthx_link_check SET guarded = true WHERE dataset_id = 'linked-guarded'"
+    _commit(lambda conn: conn.execute(guard))
+    for dataset_id in ("linked-guarded", "linked-fail", "linked-moved"):
+        assert "earthx:health" not in (await client.get(f"/stac/collections/{dataset_id}")).json()
+    page = (await client.get("/stac/collections", params={"entry": "listed", "limit": 50})).json()["collections"]
+    assert next(c for c in page if c["id"] == "linked-pass")["earthx:health"]["result"] == "passed"

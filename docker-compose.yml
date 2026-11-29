@@ -203,6 +203,28 @@ services:
       catalog-load:
         condition: service_completed_successfully
 
+  # One pass of the schedule of the `harvester` (M5-24 plan §3.5): the health check of every full entry once a day and
+  # `materialize` per entry at its cadence, whatever is due. It asks the real sources, so it sits in the profile
+  # `harvest`; scripts/harvest-cycle.ps1 runs it at the start of a run, with its JSON in the run's folder:
+  #   docker compose run --build --rm [-v <folder>:/run] harvest-tick [--json /run/takt.json]
+  harvest-tick:
+    profiles: ["harvest"]
+    build:
+      context: ./backend
+      target: app
+    entrypoint: ["python", "-m", "earthx.discovery.schedule"]
+    environment:
+      EARTHX_USER_AGENT: ${EARTHX_USER_AGENT:-}
+      EARTHX_PROFILE: ${EARTHX_PROFILE:-}
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGUSER: ${POSTGRES_USER}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: ${POSTGRES_DB}
+    depends_on:
+      catalog-load:
+        condition: service_completed_successfully
+
   # One-off, run by hand until scripts/harvest-cycle.ps1 runs it (M5-67 plan §4, §20): checks the link of every listed
   # entry that is due through the gateway, keeps the results and hides published entries whose link failed. An entry
   # becomes visible only with a pass of its own link, so run it before an approval publishes anything. It asks the
@@ -244,6 +266,31 @@ services:
       # Rules of the checkout the modules it loads read (tests/test_harvest_container_files.py).
       - ./backend/catalog/approval_rules.yaml:/app/catalog/approval_rules.yaml:ro
       - ./backend/catalog/flags.yaml:/app/catalog/flags.yaml:ro
+    environment:
+      HOME: /tmp
+      EARTHX_USER_AGENT: ${EARTHX_USER_AGENT:-}
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGUSER: ${POSTGRES_USER}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: ${POSTGRES_DB}
+    depends_on:
+      catalog-load:
+        condition: service_completed_successfully
+
+  # Source candidates from the registers of catalogues (M5-21 plan §3.2-§3.4): reads the root of at most 25 catalogues
+  # the STAC Index lists through the gateway (robots.txt obeyed, one request each) and writes
+  # backend/catalog/source_candidates/<register>/ of the checkout. Run by scripts/harvest-cycle.ps1; by hand:
+  #   docker compose run --build --rm harvest-registers [--limit N]
+  harvest-registers:
+    profiles: ["harvest"]
+    build:
+      context: ./backend
+      target: app
+    entrypoint: ["python", "-m", "earthx.discovery.registers"]
+    volumes:
+      # The source candidates of the checkout where the module looks for them (CANDIDATES_DIR); never in the image.
+      - ./backend/catalog/source_candidates:/app/catalog/source_candidates
     environment:
       HOME: /tmp
       EARTHX_USER_AGENT: ${EARTHX_USER_AGENT:-}
@@ -327,6 +374,23 @@ services:
     entrypoint: ["python", "/probe/probe.py"]
     volumes:
       - ./scripts/m5-09-bev:/probe:ro
+    environment:
+      PYTHONPATH: /app
+      EARTHX_USER_AGENT: ${EARTHX_USER_AGENT:-}
+
+  # One-off, run by hand (M5-21 plan §8): raw answers of the STAC Index, the GeoSphere Dataset API and the ATOM feed of
+  # the BEV through the gateway, written unchanged to ../earthx-ausgaben/m5-21/ next to the checkout; the console shows
+  # only the shape (field names, types, counts), never an address or an identifier. No database. Run it with:
+  #   docker compose run --build --rm m5-21-capture stac-index|geosphere|bev-atom [--roots N] [--resources N]
+  m5-21-capture:
+    profiles: ["measure"]
+    build:
+      context: ./backend
+      target: app
+    entrypoint: ["python", "/probe/capture.py"]
+    volumes:
+      - ./scripts/m5-21-capture:/probe:ro
+      - ../earthx-ausgaben/m5-21:/out
     environment:
       PYTHONPATH: /app
       EARTHX_USER_AGENT: ${EARTHX_USER_AGENT:-}
@@ -625,11 +689,25 @@ services:
       target: app
     # M3-16: see the `api` service above — same reason for `--no-access-log`.
     command: ["uvicorn", "earthx.discovery.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
+    environment:
+      # M5-24 F1: the switch of the schedule; `off` here, `on` on the server (M6). Locally the double click
+      # "EarthX Harvest" runs one pass of it (`harvest-tick`).
+      EARTHX_HARVESTER_SCHEDULE: ${EARTHX_HARVESTER_SCHEDULE:-off}
+      EARTHX_USER_AGENT: ${EARTHX_USER_AGENT:-}
+      EARTHX_PROFILE: ${EARTHX_PROFILE:-}
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGUSER: ${POSTGRES_USER}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: ${POSTGRES_DB}
     ports:
       - "8003:8000"
     depends_on:
       postgres:
         condition: service_healthy
+      # M5-24: the schedule reads the tables and the catalogue `catalog-load` writes.
+      catalog-load:
+        condition: service_completed_successfully
       objectstore:
         condition: service_healthy
       objectstore-init:

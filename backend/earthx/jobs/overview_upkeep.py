@@ -5,8 +5,8 @@ itself (`jobs` may import neither `adapters` nor `gateway`): an unchanged `mater
 `catalog`, and when that is later than ``checked_at``, every object of the version is copied onto itself with
 ``checked-at`` = ``confirmed_at`` (:func:`~earthx.objectstore.overviews.extend_version`, no read at the source, no byte
 sent) and ``checked_at`` follows. A changed version is a new request and a new build; a source that cannot be reached
-confirms nothing, so nothing is extended. A prototype source is never extended. Until the `harvester` takes over the
-schedule (M5-24) `materialize` runs by hand; without a run the pyramid expires, at the latest after 31 days by the bucket
+confirms nothing, so nothing is extended. A prototype source is never extended. The schedule of the `harvester`
+(M5-24) runs `materialize` at least every 28 days for an entry with a pyramid; without a run the pyramid expires, at the latest after 31 days by the bucket
 rule. The extension is only possible within the window, because the bucket rule may delete a part of the objects after it and an
 extension would make a pyramid with holes look whole. A version whose objects are gone by the time it is to be extended is
 expired like any other.

@@ -40,6 +40,8 @@ profile: elevation
 deviations:
 - field: default_render.rescale
   reason: Austria's highest summit is 3 798 m, so 0 to 4000 m.
+- field: updates.cadence
+  reason: The BEV adds a new reference date every year; the schedule asks monthly (M5-24).
 # The office produces, licenses and serves the data from its own server (M5-09 plan §2.1).
 providers:
 - name: BEV – Bundesamt für Eich- und Vermessungswesen
@@ -175,9 +177,11 @@ viewer:
   overview_substitute: cop-dem-glo-30
 health:
   status: ok
-# M5-58 (adr/0038 §3.1, plan A2): the source does not change what this entry holds; one version per run as before.
+# M5-24 (plan §3.7, F2): the BEV adds a new reference date every year; the schedule runs `materialize` monthly (every
+# 28 days), one version per run as before. A new reference date stops the run (M5-09 A2) and shows that the entry needs
+# updating.
 updates:
-  cadence: none
+  cadence: monthly
   states: [final]
   detect: whole
 # A standard product of the BEV, updated every year on 15 September.

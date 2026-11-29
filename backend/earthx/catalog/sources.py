@@ -21,12 +21,15 @@ from earthx.gateway import UrlRejected, check_robots_exception_path, host_of
 
 __all__ = [
     "SOURCES_DIR",
+    "AtomFilter",
+    "GeosphereFilter",
     "CatalogPageCheck",
     "CkanFilter",
     "RobotsException",
     "SourceConfig",
     "SourceProtocol",
     "StacFilter",
+    "StacIndexFilter",
     "read_source",
     "read_sources",
 ]
@@ -68,6 +71,44 @@ MAX_REQUESTS_PER_RUN = 10_000
 class SourceProtocol(Enum):
     STAC_API = "stac-api"
     CKAN = "ckan"
+    #: A register of catalogues (the STAC Index, adr/0025 §5.2 "Stufe 0"): its finds are sources, never listed entries.
+    STAC_INDEX = "stac-index"
+    #: The Dataset API of GeoSphere Austria (M5-21 plan §4).
+    GEOSPHERE = "geosphere"
+    #: The service feed of an INSPIRE ATOM download service (M5-21 plan §5).
+    INSPIRE_ATOM = "inspire-atom"
+
+    @property
+    def register(self) -> bool:
+        return self is SourceProtocol.STAC_INDEX
+
+
+@dataclass(frozen=True, slots=True)
+class StacIndexFilter:
+    """The STAC Index has no filter: every catalogue it lists is a find (M5-21 plan §3.1)."""
+
+
+#: The modes of the GeoSphere Dataset API (adr/0023 §4.1); ``forecast`` is "prerelease" in its documentation.
+GEOSPHERE_MODES = ("historical", "current", "forecast")
+
+
+@dataclass(frozen=True, slots=True)
+class GeosphereFilter:
+    """The modes of the resources to harvest, and the licence statement of the documentation where the API names none
+    per resource (M5-21 F11): a statement like any other, graded by Otto in ``terms.yaml``, never by the harvest."""
+
+    modes: tuple[str, ...]
+    licence_statement: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class AtomFilter:
+    """The service feed of an INSPIRE ATOM download service (M5-21 plan §5): its address, on the host of the endpoint
+    and under its path (a feed of GeoNetwork names its service by a query), and the publisher of its datasets, named in
+    the file because the feed's author may be a person (adr/0033 §5)."""
+
+    service_feed: str
+    publisher: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -121,7 +162,7 @@ class SourceConfig:
     #: The page of a dataset in the catalogue, with ``{id}`` (STAC) or ``{name}`` (CKAN); the last rank of the link
     #: "Source" (plan §6). ``None`` where the catalogue has no page per dataset.
     catalog_page: str | None
-    filter: StacFilter | CkanFilter
+    filter: StacFilter | CkanFilter | StacIndexFilter | GeosphereFilter | AtomFilter
     max_requests_per_run: int
     #: The pages of a CKAN listing one run reads at most; ``None`` without a cap. A pass larger than it goes on in the
     #: next run (Otto, 18.11.2026: a source that keeps a quota, opendata.swiss).
@@ -191,7 +232,44 @@ def _rows(name: str, protocol: SourceProtocol, value: object) -> int | None:
     return value
 
 
-def _filter(name: str, protocol: SourceProtocol, value: object) -> StacFilter | CkanFilter:
+def _geosphere_filter(name: str, value: object) -> GeosphereFilter:
+    if not isinstance(value, dict) or set(value) != {"modes", "licence_statement"}:
+        raise _bad(name, "filter of a geosphere source has modes and licence_statement, nothing else")
+    modes, statement = value["modes"], value["licence_statement"]
+    if not isinstance(modes, list) or not modes or not all(m in GEOSPHERE_MODES for m in modes):
+        raise _bad(name, f"modes is a non-empty list of {', '.join(GEOSPHERE_MODES)}")
+    if len(set(modes)) != len(modes):
+        raise _bad(name, "modes names each mode once")
+    if statement is not None and (not isinstance(statement, str) or not statement.strip() or len(statement) > 500):
+        raise _bad(name, "licence_statement is null or a non-blank text of at most 500 characters")
+    return GeosphereFilter(tuple(modes), statement)
+
+
+_FEED = re.compile(r"https://[^\s/?#@]+/[^\s?#]*(?:\?[A-Za-z0-9._~=&%-]{1,200})?")
+
+
+def _atom_filter(name: str, endpoint: str, value: object) -> AtomFilter:
+    if not isinstance(value, dict) or set(value) != {"service_feed", "publisher"}:
+        raise _bad(name, "filter of an inspire-atom source has service_feed and publisher, nothing else")
+    feed, publisher = value["service_feed"], value["publisher"]
+    if not isinstance(feed, str) or not _FEED.fullmatch(feed) or not feed.startswith(endpoint + "/"):
+        raise _bad(name, "service_feed is an https address under endpoint, with at most a plain query")
+    if not isinstance(publisher, str) or not publisher.strip() or len(publisher) > 200:
+        raise _bad(name, "publisher is a non-blank text of at most 200 characters")
+    return AtomFilter(feed, publisher.strip())
+
+
+def _filter(
+    name: str, protocol: SourceProtocol, value: object, endpoint: str = ""
+) -> StacFilter | CkanFilter | StacIndexFilter | GeosphereFilter | AtomFilter:
+    if protocol is SourceProtocol.STAC_INDEX:
+        if value != {}:
+            raise _bad(name, "filter of a stac-index source is {}")
+        return StacIndexFilter()
+    if protocol is SourceProtocol.GEOSPHERE:
+        return _geosphere_filter(name, value)
+    if protocol is SourceProtocol.INSPIRE_ATOM:
+        return _atom_filter(name, endpoint, value)
     if protocol is SourceProtocol.STAC_API:
         if not isinstance(value, dict) or set(value) != {"collection_prefixes"}:
             raise _bad(name, "filter of a stac-api source has collection_prefixes, nothing else")
@@ -216,7 +294,9 @@ def _filter(name: str, protocol: SourceProtocol, value: object) -> StacFilter | 
 def _catalog_page(name: str, protocol: SourceProtocol, value: object) -> str | None:
     if value is None:
         return None
-    placeholder = "{id}" if protocol is SourceProtocol.STAC_API else "{name}"
+    if protocol.register:
+        raise _bad(name, "catalog_page of a register is null: its finds are sources, not entries")
+    placeholder = "{name}" if protocol is SourceProtocol.CKAN else "{id}"
     if not isinstance(value, str) or not _HTTPS.fullmatch(value.split("#")[0].replace(placeholder, "x")):
         raise _bad(name, "catalog_page is null or an https address")
     if value.count(placeholder) != 1 or value.replace(placeholder, "").count("{"):
@@ -269,6 +349,8 @@ def _catalog_page_check(
         raise _bad(name, "catalog_page_check.via is page or api")
     if via == "api" and catalog_page is None:
         raise _bad(name, "catalog_page_check.via api needs a catalog_page")
+    if via == "api" and protocol not in (SourceProtocol.STAC_API, SourceProtocol.CKAN):
+        raise _bad(name, "catalog_page_check.via api is for a stac-api or ckan source, whose API the check can ask")
     if isinstance(day, str):
         try:
             day = date.fromisoformat(day)
@@ -320,7 +402,7 @@ def read_source(path: Path) -> SourceConfig:
         protocol=protocol,
         endpoint=endpoint,
         catalog_page=catalog_page,
-        filter=_filter(name, protocol, data["filter"]),
+        filter=_filter(name, protocol, data["filter"], endpoint),
         max_requests_per_run=_count(name, data, "max_requests_per_run", MAX_REQUESTS_PER_RUN),
         max_pages_per_run=_pages(name, protocol, data["max_pages_per_run"]),
         rows_per_page=_rows(name, protocol, data["rows_per_page"]),

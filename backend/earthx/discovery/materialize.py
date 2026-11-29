@@ -26,8 +26,8 @@ asked by CI or by an ordinary local start.
 A run that loaded a new source version of a dataset with ``viewer.overview: pyramid`` also asks for its overview
 pyramid (:func:`~earthx.catalog.pgstac.request_overview`), in the same transaction. An unchanged run asks for nothing but
 confirms the pyramid of that version (:func:`~earthx.catalog.pgstac.confirm_overview`): the worker then extends its term.
-Until the `harvester` takes over the schedule (M5-24) the command runs by hand; a pyramid whose version nobody confirms
-expires (adr/0032 §5.3). Any successful run, unchanged or loaded (``--force`` included), also makes a pyramid of that
+The schedule of the `harvester` (M5-24, :mod:`earthx.discovery.schedule`) runs it at the cadence of each entry, and at
+least every 28 days for an entry with a pyramid; a pyramid whose version nobody confirms expires (adr/0032 §5.3). Any successful run, unchanged or loaded (``--force`` included), also makes a pyramid of that
 version that failed for good or expired buildable again (:func:`~earthx.catalog.pgstac.rearm_overview`): "the next
 successful run builds anew" (adr/0032 §5).
 
@@ -260,7 +260,11 @@ def _policy_for(config: DatasetConfig, hosts: Mapping[str, HostLimit]) -> Policy
     )
 
 
-async def _main_async(config: DatasetConfig, hosts: Mapping[str, HostLimit], *, force: bool) -> MaterializeResult:
+async def materialize_dataset(
+    config: DatasetConfig, hosts: Mapping[str, HostLimit], *, force: bool = False
+) -> MaterializeResult:
+    """One run against the database of ``PGHOST`` and a gateway with places in Postgres, committed at the end; the
+    command and the schedule of the `harvester` (M5-24) both run it."""
     with psycopg.connect(autocommit=False) as conn:
         async with open_source_gateway(_policy_for(config, hosts)) as gateway:
             result = await run_materialize(conn, config, gateway=gateway, force=force)
@@ -291,33 +295,38 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     try:
-        result = asyncio.run(_main_async(config, datasets.host_limits, force=args.force))
+        result = asyncio.run(materialize_dataset(config, datasets.host_limits, force=args.force))
     except (PgstacError, psycopg.Error, GatewayError, UpstreamShapeError, UnsupportedSource) as error:
         print(f"materialize failed: {error}", file=sys.stderr)
         return 1
 
+    print(describe(config, result))
+    return 0
+
+
+def describe(config: DatasetConfig, result: MaterializeResult) -> str:
+    """What a run did, in the lines the command prints."""
     outcome = result.outcome
     if result.units is not None:
         units = result.units
-        print(
+        return (
             f"{config.dataset_id}: {units.status}; {units.units_new} units new, {units.units_changed} changed, "
             f"{units.units_unchanged} unchanged, {units.units_gone} gone, "
             f"{units.units_missing} not served (asked again next run); {units.items_written} items written, "
             f"{units.items_replaced} replaced by a higher state, {units.items_deleted} deleted"
         )
-        return 0
     if outcome.status == "unchanged":
-        print(f"{config.dataset_id}: unchanged (source version {outcome.source_version})")
+        lines = [f"{config.dataset_id}: unchanged (source version {outcome.source_version})"]
     else:
-        print(
+        lines = [
             f"{config.dataset_id}: loaded (source version {outcome.source_version}); "
             f"{result.items_written} items written, {result.items_deleted} deleted; "
             f"{outcome.listed} listed, {outcome.missing} missing, {outcome.withheld} withheld, "
             f"{outcome.unknown} unknown at the source"
-        )
+        ]
     if result.pyramid is not None:
-        print(f"{config.dataset_id}: overview pyramid {result.pyramid}")
-    return 0
+        lines.append(f"{config.dataset_id}: overview pyramid {result.pyramid}")
+    return "\n".join(lines)
 
 
 if __name__ == "__main__":
