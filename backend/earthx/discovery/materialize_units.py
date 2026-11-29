@@ -145,9 +145,7 @@ async def unchanged(gateway: Gateway, unit: SourceUnit, stored: StoredUnit) -> t
         etag, modified = response.headers.get("etag"), response.headers.get("last-modified")
         # A server that overhears the condition and answers 200 still tells by the validator it names.
         same = response.status_code == 304 or (
-            (etag == known.etag)
-            if known.etag and etag
-            else bool(known.last_modified and modified == known.last_modified)
+            (etag == known.etag) if known.etag and etag else bool(known.last_modified and modified == known.last_modified)
         )
         return same, replace(kept, etag=kept.etag or etag, last_modified=kept.last_modified or modified)
     body = (await gateway.get(unit.href)).content
@@ -174,9 +172,7 @@ def _check_listing(
         if unit.group not in groups or unit.group in unchanged_groups:
             raise UpstreamShapeError(f"{config.dataset_id}: a unit of a group that is not listed as changed")
         if unit.state not in config.updates.states:
-            raise UpstreamShapeError(
-                f"{config.dataset_id}: a unit in state {unit.state.value}, which the entry does not name"
-            )
+            raise UpstreamShapeError(f"{config.dataset_id}: a unit in state {unit.state.value}, which the entry does not name")
         if not unit.href.startswith("https://") or host_of(unit.href) not in config.source.asset_hosts:
             raise UpstreamShapeError(f"{config.dataset_id}: a unit lies outside the asset hosts of the entry")
 
@@ -230,9 +226,7 @@ def assemble_item(
     properties = item.setdefault("properties", {})
     if len(config.updates.states) > 1:
         states = [ItemState(asset["earthx:state"]) for asset in item["assets"].values() if "earthx:state" in asset]
-        properties["earthx:state"] = (
-            min(states, key=lambda state: state.rank).value if states else ItemState.FINAL.value
-        )
+        properties["earthx:state"] = min(states, key=lambda state: state.rank).value if states else ItemState.FINAL.value
     updated = [str(asset["updated"]) for asset in item["assets"].values() if asset.get("updated")]
     if updated:
         properties["updated"] = max(updated)
@@ -265,8 +259,8 @@ def first_items(config: DatasetConfig, units: Iterable[SourceUnit], built: Itera
 async def sample_units(
     config: DatasetConfig, *, adapters: AdapterSpecs, gateway: Gateway, limit: int
 ) -> list[dict[str, Any]]:
-    """The items of the ``limit`` youngest units of the listing, built as a first run would (the onboarding check, V5):
-    no state is read or kept."""
+    """The items of the last ``limit`` units of the listing by name, built as a first run would (the onboarding check,
+    V5): no state is read or kept. By name, not by age: a sample, not the newest data."""
     if limit < 1:
         raise ValueError("a sample holds at least one item")
     spec = adapters.get(config.source.adapter)
