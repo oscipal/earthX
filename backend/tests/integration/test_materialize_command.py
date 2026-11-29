@@ -24,7 +24,7 @@ import httpx
 import psycopg
 import pytest
 
-from earthx.adapters import NotMaterialized, UpstreamShapeError
+from earthx.adapters import NotMaterialized, UnsupportedSource, UpstreamShapeError
 from earthx.api.main import app
 from earthx.catalog.datasets import registry
 from earthx.catalog.hosts import HostLimit
@@ -47,7 +47,7 @@ from earthx.catalog.registry import (
     SearchCapabilities,
 )
 from earthx.discovery import materialize as materialize_module
-from earthx.discovery.materialize import _policy_for, main, run_materialize
+from earthx.discovery.materialize import _policy_for, main, run_materialize, sample_items
 from earthx.gateway import Policy, UpstreamError
 from earthx.gateway.client import Gateway
 from tests.catalog.entries import COP_DEM_GLO_30, SENTINEL_2_L2A
@@ -552,6 +552,33 @@ class TestRefusesAFederatedDataset:
         gateway = _bucket_gateway(tile_names=[TILE_A], etag='"v1"')
         with pytest.raises(NotMaterialized):
             await run_materialize(conn, SENTINEL_2_L2A, gateway=gateway, force=False)
+
+
+class TestSample:
+    """The sample of the onboarding check (V5): items into the throwaway database, and nothing that vouches for a run."""
+
+    async def test_a_sample_writes_its_items_and_no_run_deletes_nothing_and_asks_for_no_pyramid(
+        self, conn: psycopg.Connection
+    ) -> None:
+        load_collection(conn, PYRAMID)
+        await _run(conn, tile_names=[TILE_B], etag='"v1"', config=PYRAMID)
+        requests = _requests(conn, PYRAMID.dataset_id)
+        gateway = _bucket_gateway(tile_names=[TILE_A, TILE_B], etag='"v2"')
+
+        written = await sample_items(conn, PYRAMID, gateway=gateway, limit=1)
+
+        assert written == 1
+        assert _item_count(conn, PYRAMID.dataset_id) == 2
+        assert last_source_version(conn, PYRAMID.dataset_id) == '"v1"'
+        assert _requests(conn, PYRAMID.dataset_id) == requests
+
+    async def test_a_federated_entry_is_refused_before_any_request(self, conn: psycopg.Connection) -> None:
+        def handler(request: httpx.Request) -> httpx.Response:
+            raise AssertionError("no request for a federated entry")
+
+        gateway = Gateway(Policy(allowed_hosts=frozenset({HOST})), transport=httpx.MockTransport(handler), resolve=_public)
+        with pytest.raises(UnsupportedSource):
+            await sample_items(conn, SENTINEL_2_L2A, gateway=gateway, limit=1)
 
 
 class TestDeleteItemsExceptRefusesAFederatedEntry:

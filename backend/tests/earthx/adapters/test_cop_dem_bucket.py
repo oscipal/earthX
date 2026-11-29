@@ -398,3 +398,44 @@ class TestDispatch:
             with pytest.raises(UnsupportedSource, match="no materializer dispatch knows"):
                 await materialize_items(stranded, adapters=ADAPTER_SPECS, gateway=gateway, known_version=None)
         assert seen == []
+
+
+class TestSample:
+    """``limit`` for the onboarding check (V5): one listing page, never "unchanged", at most ``limit`` items."""
+
+    async def test_a_sample_reads_one_listing_page_and_keeps_the_first_tiles_on_it(self) -> None:
+        gateway, seen = bucket(
+            tile_list_names=[TILE_NE, TILE_NW, TILE_SE], listing_pages=[[TILE_NW, TILE_NE], [TILE_SE]]
+        )
+        async with gateway:
+            outcome = await materialize_items(
+                _config(), adapters=ADAPTER_SPECS, gateway=gateway, known_version='"synthetic-etag"', limit=1
+            )
+        assert outcome.status == "loaded"
+        assert [item["id"] for item in outcome.items] == [TILE_NE]
+        assert len(seen) == 3
+        assert all("if-none-match" not in request.headers for request in seen)
+        assert all("continuation-token" not in request.url.params for request in seen)
+
+    async def test_a_sample_leaves_out_withheld_tiles_and_skips_the_abort_threshold(self) -> None:
+        withheld = _BLACKLIST_NAME.format(coord="N46_00_E010_00")
+        gateway, _ = bucket(
+            tile_list_names=[TILE_NE, TILE_NW, TILE_SE, TILE_SW],
+            listing_pages=[[TILE_NE, TILE_NW]],
+            blacklist_names=[withheld],
+        )
+        async with gateway:
+            outcome = await materialize_items(
+                _config(), adapters=ADAPTER_SPECS, gateway=gateway, known_version=None, limit=5
+            )
+        assert [item["id"] for item in outcome.items] == [TILE_NW]
+
+    @pytest.mark.parametrize("limit", [0, -1])
+    async def test_a_sample_of_no_item_is_refused_before_any_request(self, limit: int) -> None:
+        gateway, seen = bucket(tile_list_names=[TILE_NE])
+        async with gateway:
+            with pytest.raises(ValueError, match="at least one item"):
+                await materialize_items(
+                    _config(), adapters=ADAPTER_SPECS, gateway=gateway, known_version=None, limit=limit
+                )
+        assert seen == []

@@ -145,7 +145,9 @@ async def unchanged(gateway: Gateway, unit: SourceUnit, stored: StoredUnit) -> t
         etag, modified = response.headers.get("etag"), response.headers.get("last-modified")
         # A server that overhears the condition and answers 200 still tells by the validator it names.
         same = response.status_code == 304 or (
-            (etag == known.etag) if known.etag and etag else bool(known.last_modified and modified == known.last_modified)
+            (etag == known.etag)
+            if known.etag and etag
+            else bool(known.last_modified and modified == known.last_modified)
         )
         return same, replace(kept, etag=kept.etag or etag, last_modified=kept.last_modified or modified)
     body = (await gateway.get(unit.href)).content
@@ -172,7 +174,9 @@ def _check_listing(
         if unit.group not in groups or unit.group in unchanged_groups:
             raise UpstreamShapeError(f"{config.dataset_id}: a unit of a group that is not listed as changed")
         if unit.state not in config.updates.states:
-            raise UpstreamShapeError(f"{config.dataset_id}: a unit in state {unit.state.value}, which the entry does not name")
+            raise UpstreamShapeError(
+                f"{config.dataset_id}: a unit in state {unit.state.value}, which the entry does not name"
+            )
         if not unit.href.startswith("https://") or host_of(unit.href) not in config.source.asset_hosts:
             raise UpstreamShapeError(f"{config.dataset_id}: a unit lies outside the asset hosts of the entry")
 
@@ -226,7 +230,9 @@ def assemble_item(
     properties = item.setdefault("properties", {})
     if len(config.updates.states) > 1:
         states = [ItemState(asset["earthx:state"]) for asset in item["assets"].values() if "earthx:state" in asset]
-        properties["earthx:state"] = min(states, key=lambda state: state.rank).value if states else ItemState.FINAL.value
+        properties["earthx:state"] = (
+            min(states, key=lambda state: state.rank).value if states else ItemState.FINAL.value
+        )
     updated = [str(asset["updated"]) for asset in item["assets"].values() if asset.get("updated")]
     if updated:
         properties["updated"] = max(updated)
@@ -238,6 +244,42 @@ def assemble_item(
     else:
         properties.pop("expires", None)
     return item
+
+
+def first_items(config: DatasetConfig, units: Iterable[SourceUnit], built: Iterable[BuiltUnit]) -> list[dict[str, Any]]:
+    """The items a first run writes from ``units`` and what was built of them, without a database: per item and asset
+    the contribution of the higher state, then of the younger file (the rule of the core)."""
+    best: dict[Pair, tuple[tuple[int, str], Contribution, ItemState]] = {}
+    for unit, made in zip(units, built, strict=True):
+        rank = (unit.state.rank, unit.validators.last_modified or "")
+        for contribution in made.contributions:
+            if contribution.pair not in best or rank > best[contribution.pair][0]:
+                best[contribution.pair] = (rank, contribution, unit.state)
+    changes: dict[str, dict[str, tuple[Contribution, ItemState] | None]] = defaultdict(dict)
+    for (item_id, asset_key), (_, contribution, state) in best.items():
+        changes[item_id][asset_key] = (contribution, state)
+    items = [assemble_item(config, None, changes[item_id]) for item_id in sorted(changes)]
+    return [item for item in items if item is not None]
+
+
+async def sample_units(
+    config: DatasetConfig, *, adapters: AdapterSpecs, gateway: Gateway, limit: int
+) -> list[dict[str, Any]]:
+    """The items of the ``limit`` youngest units of the listing, built as a first run would (the onboarding check, V5):
+    no state is read or kept."""
+    if limit < 1:
+        raise ValueError("a sample holds at least one item")
+    spec = adapters.get(config.source.adapter)
+    if spec is None or spec.units is None:
+        raise UnsupportedSource(f"{config.dataset_id}: {config.source.adapter} lists no units of its source")
+    listing = await spec.units.list_units(config, gateway=gateway, known_groups={})
+    chosen = sorted(listing.units, key=lambda unit: unit.key)[-limit:]
+    if not chosen:
+        return []
+    built = await spec.units.build(config, gateway=gateway, units=chosen)
+    _check_built(config, chosen, built)
+    served = [(unit, made) for unit, made in zip(chosen, built, strict=True) if not made.missing]
+    return first_items(config, (unit for unit, _ in served), (made for _, made in served))[:limit]
 
 
 async def run_units(

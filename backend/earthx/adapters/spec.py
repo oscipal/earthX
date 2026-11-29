@@ -52,7 +52,13 @@ class FetchItem(Protocol):
 
 class MaterializeItems(Protocol):
     async def __call__(
-        self, config: DatasetConfig, *, gateway: Gateway, known_version: str | None, expected_items: int | None = None
+        self,
+        config: DatasetConfig,
+        *,
+        gateway: Gateway,
+        known_version: str | None,
+        expected_items: int | None = None,
+        limit: int | None = None,
     ) -> MaterializeOutcome: ...
 
 

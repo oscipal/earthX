@@ -449,8 +449,12 @@ async def materialize_items(
     gateway: Gateway,
     known_version: str | None,
     expected_items: int | None = None,
+    limit: int | None = None,
 ) -> MaterializeOutcome:
     """Every item of the collection, read page by page and checked against the entry, or "unchanged" (M5-08 §4.2).
+
+    With ``limit`` (the onboarding check, V5): one search page of ``limit`` items, checked like any other; never
+    "unchanged".
 
     The collection is asked first, without ``If-None-Match``: the same ETag and ``updated`` as last time is
     "unchanged" without a search. A conditional request would leave the decision to the ETag alone, and whether the
@@ -475,7 +479,7 @@ async def materialize_items(
         # A 304 to a request that asked nothing conditional, or another answer without the collection in it.
         raise UpstreamShapeError(f"the collection answered {response.status_code}, not 200")
     version = _collection_version(config, response.headers.get("etag", ""), response.json())
-    if version == known_version:
+    if version == known_version and limit is None:
         return _unchanged(version)
 
     states = config.source.item_states
@@ -483,7 +487,7 @@ async def materialize_items(
     items: list[Item] = []
     seen: set[str] = set()
     listed = unknown = 0
-    async for feature in _every_item(dialect, config, gateway, expected_items):
+    async for feature in _every_item(dialect, config, gateway, expected_items, limit=limit):
         listed += 1
         item_id = feature.get("id") if isinstance(feature, dict) else None
         if isinstance(item_id, str):
@@ -554,12 +558,18 @@ def _collection_version(config: DatasetConfig, etag: str, collection: Any) -> st
 
 
 async def _every_item(
-    dialect: StacDialect, config: DatasetConfig, gateway: Gateway, expected_items: int | None = None
+    dialect: StacDialect,
+    config: DatasetConfig,
+    gateway: Gateway,
+    expected_items: int | None = None,
+    *,
+    limit: int | None = None,
 ) -> AsyncIterator[Any]:
-    """The features of every page of a search over the whole collection, page after page."""
+    """The features of every page of a search over the whole collection, page after page; with ``limit`` the features
+    of the first page of that size only."""
     body: dict[str, Any] = {
         "collections": [config.source.source_collection_id],
-        "limit": MATERIALIZE_PAGE_LIMIT,
+        "limit": MATERIALIZE_PAGE_LIMIT if limit is None else min(limit, MATERIALIZE_PAGE_LIMIT),
         "sortby": list(MATERIALIZE_SORTBY),
     }
     markers: set[str] = set()
@@ -569,8 +579,10 @@ async def _every_item(
         features = require_feature_list(payload)
         pages += 1
         items += len(features)
-        for feature in features:
+        for feature in features[:limit]:
             yield feature
+        if limit is not None:
+            return
         if pages % PROGRESS_EVERY_PAGES == 0:
             LOGGER.info(_progress(pages, items, expected_items))
         marker = _next_marker(dialect, payload)

@@ -588,3 +588,26 @@ class TestMaterialize:
             with pytest.raises(NotMaterialized):
                 await stac_api.materialize_items(FEDERATED, gateway=gateway, known_version=None)
         assert source.seen == []
+
+
+class TestSample:
+    """``limit`` for the onboarding check (V5): the collection and one search page of ``limit`` items."""
+
+    async def test_a_sample_reads_one_page_of_its_size_and_never_is_unchanged(self) -> None:
+        source = Source([[item(2019, "2600-1200"), item(2019, "2601-1200", shift=0.01)], [item(2019, "2602-1200")]])
+        version = (await materialize(source)).source_version
+        source.seen.clear()
+        async with source.gateway() as gateway:
+            outcome = await materialize_items(
+                ENTRY, adapters=ADAPTER_SPECS, gateway=gateway, known_version=version, limit=1
+            )
+        assert outcome.status == "loaded"
+        assert len(outcome.items) == 1
+        assert [search["limit"] for search in source.searches] == [1]
+        assert "cursor" not in source.searches[0]
+
+    async def test_a_sample_of_items_that_do_not_fit_the_entry_still_aborts(self) -> None:
+        stranger = {**item(2019), "collection": "another"}
+        async with Source([[stranger]]).gateway() as gateway:
+            with pytest.raises(UpstreamShapeError):
+                await materialize_items(ENTRY, adapters=ADAPTER_SPECS, gateway=gateway, known_version=None, limit=1)

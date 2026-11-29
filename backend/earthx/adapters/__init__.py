@@ -154,12 +154,17 @@ async def materialize_items(
     gateway: Gateway,
     known_version: str | None,
     expected_items: int | None = None,
+    limit: int | None = None,
 ) -> MaterializeOutcome:
     """Build the items of one materialized dataset, whichever adapter produced it.
 
     ``expected_items`` is the item count of the last run, if any; an adapter that pages through a long listing uses it
-    to say how far a run has come, the others ignore it.
+    to say how far a run has come, the others ignore it. ``limit`` asks for a sample of at most that many items from
+    the start of the source, for the onboarding check alone (V5): it is never "unchanged" and is no state to write over
+    the items of a run.
     """
+    if limit is not None and limit < 1:
+        raise ValueError("a sample holds at least one item")
     if config.source.item_holding is not ItemHolding.MATERIALIZED:
         raise NotMaterialized(
             f"{config.dataset_id} is not materialized; adapters.materialize_items does not build its items"
@@ -170,7 +175,7 @@ async def materialize_items(
             f"{config.dataset_id} is materialized by {config.source.adapter}, which no materializer dispatch knows"
         )
     return await spec.materialize(
-        config, gateway=gateway, known_version=known_version, expected_items=expected_items
+        config, gateway=gateway, known_version=known_version, expected_items=expected_items, limit=limit
     )
 
 
