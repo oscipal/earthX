@@ -124,6 +124,11 @@ gescheitert.
 Anzeige-Stufe, Zustand mit Grund, Tag der Freigabe), Fremdschlüssel auf `earthx_listed_entry` mit `ON DELETE CASCADE`.
 `catalog-load` setzt Stufe und Zustand aus Lizenzklasse und `paid_offer`; `api` liest sichtbare Blöcke ohne Adresse.
 
+`043_display_check.sql` — die Prüfung des Wegs „Anzeige“ aus `adr/0039` A2 (`docs/plans/anzeige/a2-pruefschritt.md` §6.1):
+`earthx_display_check`, je gelistetem Eintrag das letzte Ergebnis des Schritts `harvest-display` (bestanden, durchgefallen,
+Notiz einer Abbruchregel, ohne Antwort) mit Profil, Host, Fassung, Versuchen, Stichprobe, Schutz, Stapel der
+Freigabedatei und dem Stand von Lizenz und Herausgeber; wie `earthx_link_check`, nur Codes und Zahlen.
+
 Die Buchführungstabelle `earthx_migrations` gehört nicht hierher, sondern dem Läufer
 (`earthx/catalog/schema.py`) und wird von ihm angelegt. Sonst müsste jedes
 Migrationsverzeichnis sie erneut mitbringen.
