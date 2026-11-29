@@ -11,4 +11,4 @@ Erlaubnis von Otto, falls `.github/`, `CLAUDE.md`, `.claude/` oder `CODEOWNERS` 
 <!-- Nummeriert, mit einer Empfehlung, am Handy kurz beantwortbar. -->
 
 ## Merge-Art
-Merge-Commit empfohlen. **Onboarding-PRs (`onboarding/<datum>`): Merge-Commit, nie Squash**, damit die Commits je Datensatz einzeln bleiben (`docs/onboarding-lauf.md`).
+Merge-Commit empfohlen. **Onboarding-PRs (Titel `Onboarding <datum>: …`): Merge-Commit, nie Squash**, damit die Commits je Datensatz einzeln bleiben (`docs/onboarding-lauf.md`).
