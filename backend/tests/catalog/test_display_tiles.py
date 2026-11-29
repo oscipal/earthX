@@ -126,3 +126,27 @@ def test_the_extent_of_the_check(footprint, basis, block, regions, expected) -> 
 )
 def test_an_answer_is_accepted_as_an_image(status: int, content_type: str | None, body: bytes, reason: str | None) -> None:
     assert accept_image(status, content_type, body, max_bytes=100) == reason
+
+
+def test_an_extent_across_the_antimeridian_is_checked_where_it_lies() -> None:
+    pacific = (170.0, -20.0, -170.0, -10.0)
+    tiles = check_tiles(pacific, outside_degrees=10)
+    assert tiles is not None and 2 <= 20 / 360 * 2**tiles.zoom < 4
+    for tile in tiles.inside:
+        west, _, east, _ = _lon_lat(tile)
+        assert west >= 160 or east <= -160
+    west, south, east, north = _lon_lat(tiles.outside)
+    assert not (south <= -10 + 10 and north >= -20 - 10 and (west >= 160 or east <= -160))
+    assert check_bounds(None, "none", pacific, [(175.0, -30.0, 179.0, 0.0)]) == pacific
+    assert check_bounds(None, "none", pacific, [(0.0, -30.0, 10.0, 0.0)]) is None
+
+
+def test_a_block_too_coarse_for_a_tile_outside_has_none() -> None:
+    assert check_tiles(SWITZERLAND, outside_degrees=10, max_zoom=0) is None
+    coarse = check_tiles(SWITZERLAND, outside_degrees=10, max_zoom=4)
+    assert coarse is None or coarse.outside.z == 4
+
+
+def test_the_grid_of_a_low_zoom_holds_each_tile_once() -> None:
+    tiles = check_tiles((-100.0, -60.0, 100.0, 60.0), outside_degrees=10, max_zoom=8, deep=True)
+    assert tiles is not None and all(len(set(grid)) == len(grid) for grid in tiles.deep)

@@ -124,70 +124,113 @@ def tile_bounds_3857(tile: Tile) -> Bounds:
     return west, north - size, west + size, north
 
 
+def _wrap(lon: float) -> float:
+    return (lon + 180.0) % 360.0 - 180.0
+
+
+def _width(bounds: Bounds) -> float:
+    """Degrees of longitude from west to east; an extent across the antimeridian has west > east (OGC, STAC)."""
+    return (bounds[2] - bounds[0]) % 360.0 or (360.0 if bounds[2] != bounds[0] else 0.0)
+
+
+def _centre(bounds: Bounds) -> tuple[float, float]:
+    return _wrap(bounds[0] + _width(bounds) / 2), (bounds[1] + bounds[3]) / 2
+
+
+def _overlap(west: float, width: float, other_west: float, other_width: float) -> bool:
+    """Whether two ranges of longitude meet, on the circle."""
+    return (other_west - west) % 360.0 <= width or (west - other_west) % 360.0 <= other_width
+
+
+def _meets(lon_range: tuple[float, float], lat_range: tuple[float, float], bounds: Bounds, margin: float) -> bool:
+    """Whether a box of ``lon_range`` (west, width) and ``lat_range`` meets the extent widened by ``margin``."""
+    if lat_range[1] < bounds[1] - margin or lat_range[0] > bounds[3] + margin:
+        return False
+    width = _width(bounds) + 2 * margin
+    return width >= 360.0 or _overlap(bounds[0] - margin, width, *lon_range)
+
+
 def _zoom(bounds: Bounds, low: int, high: int) -> int:
     """The least zoom at which the extent is at least 2 tiles wide (so below 4), within ``low``–``high``."""
-    share = (bounds[2] - bounds[0]) / 360.0
+    share = _width(bounds) / 360.0
     if share <= 0:
         return high
     return max(low, min(high, math.ceil(math.log2(2.0 / share))))
 
 
-def _inside(lon: float, lat: float, bounds: Bounds, margin: float) -> bool:
-    return bounds[0] - margin <= lon <= bounds[2] + margin and bounds[1] - margin <= lat <= bounds[3] + margin
-
-
 def _outside_place(bounds: Bounds, degrees: float) -> tuple[float, float] | None:
-    """The antipode of the centre, else a place ``degrees`` beyond an edge, outside the extent widened by ``degrees``;
-    ``None`` where the extent leaves no such place (nearly the whole world)."""
-    lon, lat = (bounds[0] + bounds[2]) / 2, (bounds[1] + bounds[3]) / 2
-    antipode = ((lon + 360.0) % 360.0 - 180.0, -lat)
+    """The antipode of the centre, else a place ``2 × degrees`` beyond an edge, outside the extent widened by
+    ``degrees``; ``None`` where the extent leaves no such place (nearly the whole world)."""
+    lon, lat = _centre(bounds)
+    east = bounds[0] + _width(bounds)
     places = [
-        antipode,
-        (bounds[2] + 2 * degrees, lat),
-        (bounds[0] - 2 * degrees, lat),
+        (_wrap(lon + 180.0), -lat),
+        (_wrap(east + 2 * degrees), lat),
+        (_wrap(bounds[0] - 2 * degrees), lat),
         (lon, bounds[3] + 2 * degrees),
         (lon, bounds[1] - 2 * degrees),
     ]
     for place in places:
-        if -180.0 <= place[0] <= 180.0 and -MAX_LAT <= place[1] <= MAX_LAT and not _inside(*place, bounds, degrees):
+        if -MAX_LAT <= place[1] <= MAX_LAT and not _meets((place[0], 0.0), (place[1], place[1]), bounds, degrees):
             return place
     return None
 
 
+def _tile_box(tile: Tile) -> tuple[tuple[float, float], tuple[float, float]]:
+    """A tile as (west, width) of longitude and (south, north) of latitude."""
+    n = 2**tile.z
+
+    def lat(y: int) -> float:
+        return math.degrees(math.atan(math.sinh(math.pi * (1 - 2 * y / n))))
+
+    return (tile.x / n * 360.0 - 180.0, 360.0 / n), (lat(tile.y + 1), lat(tile.y))
+
+
+def _outside_tile(place: tuple[float, float], z: int, bounds: Bounds, degrees: float) -> Tile | None:
+    """The tile at ``place``, or ``None`` where it would still meet the widened extent (a block that stops below
+    :data:`OUTSIDE_ZOOM`, whose tiles are too wide to leave the extent)."""
+    tile = _tile(*place, z)
+    return None if _meets(*_tile_box(tile), bounds, degrees) else tile
+
+
 def _grid(lon: float, lat: float, z: int) -> tuple[Tile, ...]:
     centre, n = _tile(lon, lat, z), 2**z
-    return tuple(
+    return tuple(dict.fromkeys(
         Tile(z, (centre.x + dx) % n, centre.y + dy)
         for dy in (-1, 0, 1)
         for dx in (-1, 0, 1)
         if 0 <= centre.y + dy < n
-    )
+    ))
 
 
 def check_tiles(
     bounds: Bounds, *, outside_degrees: float, min_zoom: int | None = None, max_zoom: int | None = None,
     deep: bool = False,
 ) -> CheckTiles | None:
-    """The tiles to check a block with extent ``bounds`` (west, south, east, north in degrees); ``None`` where there is
-    no place far enough outside (abort rule 14)."""
+    """The tiles to check a block with extent ``bounds`` (west, south, east, north in degrees; west > east across the
+    antimeridian); ``None`` where there is no tile far enough outside (abort rule 14)."""
     low = ZOOMS[0] if min_zoom is None else min_zoom
     high = ZOOMS[1] if max_zoom is None else max_zoom
-    outside = _outside_place(bounds, outside_degrees)
-    if outside is None or low > high:
+    place = _outside_place(bounds, outside_degrees)
+    if place is None or low > high:
         return None
     z = _zoom(bounds, low, high)
-    lon, lat = (bounds[0] + bounds[2]) / 2, (bounds[1] + bounds[3]) / 2
+    lon, lat = _centre(bounds)
     inside = tuple(dict.fromkeys((_tile(lon, lat, z), _tile(bounds[0], bounds[1], z), _tile(bounds[2], bounds[3], z))))
-    tiles = CheckTiles(z, inside, _tile(*outside, min(high, max(z, OUTSIDE_ZOOM))))
+    outside = _outside_tile(place, min(high, max(z, OUTSIDE_ZOOM)), bounds, outside_degrees)
+    if outside is None:
+        return None
     if not deep:
-        return tiles
+        return CheckTiles(z, inside, outside)
     levels = [level for level in (z + 1, z + 2) if level <= high] or [z]
-    deep_outside = _tile(*outside, min(high, max(levels[-1], OUTSIDE_ZOOM)))
-    return CheckTiles(z, inside, tiles.outside, tuple(_grid(lon, lat, level) for level in levels), deep_outside)
+    deep_outside = _outside_tile(place, min(high, max(levels[-1], OUTSIDE_ZOOM)), bounds, outside_degrees)
+    if deep_outside is None:
+        return None
+    return CheckTiles(z, inside, outside, tuple(_grid(lon, lat, level) for level in levels), deep_outside)
 
 
 def _intersects(a: Bounds, b: Bounds) -> bool:
-    return a[0] <= b[2] and b[0] <= a[2] and a[1] <= b[3] and b[1] <= a[3]
+    return _meets((b[0], _width(b)), (b[1], b[3]), a, 0.0)
 
 
 def check_bounds(
