@@ -304,6 +304,15 @@ Health-Status je Quelle ist **nicht** Teil von M3, sondern kommt mit M5.
 
 ### M5 — Discovery und Suche (Inkrement 5)
 
+Der Aufgabenschnitt liegt in `docs/plans/m5/m5-discovery-und-suche.md` und ist
+maßgeblich; diese Tabelle ist nur die Kurzfassung. Die Abnahme richtet sich nach
+§7 dort (zehn Punkte, Umfang begrenzt durch Otto am 27.11.2026). **Abnahmebericht
+M5-27 (29.11.2026):** `docs/plans/m5/m5-27-abnahme.md`, Belege je Punkt; sieben
+Punkte erfüllt, drei mit Abweichung (2, 3, 10), keiner unerfüllt. Abnahme durch
+Otto offen (Fragen im Bericht §16). Auswertung nach §3: Nacharbeit lag meist am
+Auftrag oder an der Umgebung, nie belegt am Modell; Empfehlung: die Zuordnung in
+3.2 bleibt unverändert (Bericht §14, Frage 4).
+
 | | |
 |---|---|
 | Ziel | Der eigentliche "Datacrawler": Datensätze finden, prüfen, freigeben, auffindbar machen |
@@ -312,7 +321,7 @@ Health-Status je Quelle ist **nicht** Teil von M3, sondern kommt mit M5.
 | Abnahme | Ein Harvest-Lauf erzeugt Review-Vorschläge als PRs; ein erneuter Lauf ohne Quelländerung kostet nur bedingte Requests; Bewertungs-Set besteht |
 | Deine Entscheidungen | welche Register und Portale; Review-Regeln; Lizenz-Freigaben (immer du) |
 | Modelle | Pipeline `opusplan`; je Protokoll ein Sonnet-Issue; `license-checker` liefert Vorschläge |
-| Umfang (Otto, 27.11.2026) | M5 ist auf die Abnahme begrenzt (`docs/plans/m5/m5-discovery-und-suche.md` §7). **In M5 bleiben:** M5-21, M5-24 (mit Schalter für den Takt: lokal aus, auf dem Server in M6 automatisch; Otto, 28.11.2026), V3–V9, M5-25, M5-16, der zweite Harvest-Lauf, M5-27. **Stand 29.11.2026 (nach #455):** erledigt V2, V3, V4, V6, V8, V9 (ADR `adr/0040`), M5-21, M5-24, Kachel-Standard-Look (`adr/0041`); es laufen V5 und M5-25; offen V7, M5-16, M5-27 (Einzelheiten im M5-Plan §6.1, §6.2). Der volle Weg wird nicht weiter mit Einzel-Onboardings gefüttert; V5 und V7 werden für M5 fertig gebaut (Otto, 28.11.2026). **Nach M5 verschoben:** M5-49 bis M5-54, DS-05b bis DS-05f, M5-44 bis M5-48, UI-07, M5-57, M5-63, M5-33, M5-34; sie laufen nach dem Anzeige-Block und vor M6, jeweils auf Ottos Auftrag (28.11.2026). Die Einzelheiten stehen im M5-Plan §6.2 und §6.3 |
+| Umfang (Otto, 27.11.2026) | M5 ist auf die Abnahme begrenzt (`docs/plans/m5/m5-discovery-und-suche.md` §7). **In M5 bleiben:** M5-21, M5-24 (mit Schalter für den Takt: lokal aus, auf dem Server in M6 automatisch; Otto, 28.11.2026), V3–V9, M5-25, M5-16, der zweite Harvest-Lauf, M5-27. **Stand 29.11.2026 (nach #466):** erledigt V1–V9 (V9 als ADR `adr/0040`), M5-21, M5-24, M5-25, M5-16, Kachel-Standard-Look (`adr/0041`) und der Harvest-Lauf mit Takt vom 29.11. (#466); offen nur M5-27, der Abnahmebericht (Einzelheiten im M5-Plan §6.1, §6.2 und in `docs/plans/m5/m5-27-abnahme.md` §13). Der volle Weg wird nicht weiter mit Einzel-Onboardings gefüttert; V5 und V7 werden für M5 fertig gebaut (Otto, 28.11.2026). **Nach M5 verschoben:** M5-49 bis M5-54, DS-05b bis DS-05f, M5-44 bis M5-48, UI-07, M5-57, M5-63, M5-33, M5-34; sie laufen nach dem Anzeige-Block und vor M6, jeweils auf Ottos Auftrag (28.11.2026). Die Einzelheiten stehen im M5-Plan §6.2 und §6.3 |
 
 ### Block nach M5 — alles Anzeigbare auf die Karte (`adr/0039`) und allgemeiner STAC-Dialekt (`adr/0040`), zwischen M5 und M6
 
