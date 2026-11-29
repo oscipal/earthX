@@ -27,7 +27,8 @@ tile). Neither is state a second instance would miss: two instances answer a URL
 * **Its numbers.** ``GET /results/{result_id}/statistics`` answers the statistics of the result's bands as the
   results document writes them (``name``, ``data_type``, ``statistics``), with ``percentile_1`` to ``percentile_99``
   from the histogram of `processing.statistics`, and a ``histogram`` of 64 bins for the slider of the range (UI-03d,
-  ``[counts, edges]`` as rio-tiler writes one). It counts only what the tile shows: the pixels ``mask.tif`` marks, and
+  ``[counts, edges]`` as rio-tiler writes one), and for a band of few whole values the count of each with the area of a
+  pixel (``value_counts``, ``pixel_area_m2``), for the shares of classes (M5-16). It counts only what the tile shows: the pixels ``mask.tif`` marks, and
   of those the valid ones. A raster of more than :data:`STATISTICS_MAX_PIXELS` (4096 x 4096) pixels is read on a grid an
   whole factor coarser (an overview where the file has one; ``nearest`` where not), in strips, so the memory stays
   small and the numbers the same on every machine. The answer does not say so. This one route lifts the "statistics
@@ -53,6 +54,7 @@ import numpy
 import rasterio
 from fastapi import Depends, HTTPException, Path, Request
 from rasterio.enums import Resampling
+from rasterio.transform import Affine
 from rasterio.windows import Window
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import JSONResponse
@@ -267,7 +269,7 @@ def result_statistics(path: ResultPath, env: dict[str, str]) -> list[dict[str, A
     pixels are read on a grid ``k`` times coarser (``k`` the smallest whole number that fits, ``nearest``; the file's
     overview where it has one). A band without a valid pixel inside the mask has ``count`` 0 and ``valid_percent`` 0.
     """
-    from earthx.processing.core import area_factor
+    from earthx.processing.core import area_factor, class_figures, pixel_area_m2
     from earthx.processing.statistics import MEASURE_PERCENTILES, BandStatistics
 
     with rasterio.Env(**env), CogReader(path) as result, CogReader(path.mask) as mask:
@@ -285,6 +287,9 @@ def result_statistics(path: ResultPath, env: dict[str, str]) -> list[dict[str, A
         width, rows = -(-raster.width // factor), -(-raster.height // factor)
         step = max(1, _STRIP_PIXELS // width)
         inside_pixels = 0
+        # A result in radar geometry has no CRS of its pixels, only GCPs: no area then.
+        grid = None if raster.gcps[0] else raster.crs
+        pixel_area = pixel_area_m2(raster.transform * Affine.scale(factor), grid, width, rows)
         for top in range(0, rows, step):
             height = min(step, rows - top)
             window = Window(0, top * factor, raster.width, min(height * factor, raster.height - top * factor))
@@ -301,7 +306,8 @@ def result_statistics(path: ResultPath, env: dict[str, str]) -> list[dict[str, A
                 "name": name,
                 "data_type": dtype,
                 "statistics": statistics.summary(max(inside_pixels, 1), MEASURE_PERCENTILES)
-                | ({"histogram": statistics.histogram()} if statistics.count else {}),
+                | ({"histogram": statistics.histogram()} if statistics.count else {})
+                | class_figures(statistics, pixel_area),
             }
             for name, dtype, statistics in zip(names, raster.dtypes, bands, strict=True)
         ]

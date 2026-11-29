@@ -689,6 +689,38 @@ svg.lucide.icon-lead {
 .inspector .range-hist-blue {
   color: var(--channel-blue);
 }
+/* The share of each class in the AOI under its histogram (M5-16): colour, name, percent and km², one row each, the numbers in columns. */
+.inspector .class-shares {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  column-gap: var(--space-1-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-sm);
+}
+.inspector .class-shares li {
+  display: contents;
+}
+.inspector .class-shares .class-swatch,
+.inspector .class-shares .share-blank {
+  align-self: center;
+  width: var(--space-2);
+  height: var(--space-2);
+  margin-right: 0;
+}
+.inspector .share-name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.inspector .share-percent,
+.inspector .share-area,
+.inspector .share-value {
+  text-align: right;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
 .inspector .range-hist-bars {
   position: absolute;
   top: 0;

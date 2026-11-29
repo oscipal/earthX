@@ -10,6 +10,7 @@
 // into no URL, storage, log or message. Where the tiler does not take it (`413` too many files, `422` an order or area it refuses) the
 // first whole scene is measured as before, and the caller says so.
 
+import { classesOfBand } from './bandClasses';
 import { fetchStatisticsAt, HttpError, postAreaStatistics, withHistogram, withPercentiles, type AreaStatistics, type BandStatistics } from './api';
 import { significant } from './numberFormat';
 import type { QuickPreset } from './quickPresets';
@@ -51,6 +52,9 @@ export interface ViewMeasure {
 }
 
 const INPUT_NAME = 'input';
+
+// The whole types an order may ask for whose values the statistics count one by one (`processing/statistics.py`, up to 16 bits).
+const CLASS_TYPES = new Set(['uint8', 'uint16', 'int16']);
 
 // Twelve significant digits, as the registry writes a physical value (`BandScaling.physical`): 1200 · 0.0001 − 0.1 is 0.02.
 const tidy = (value: number): number => significant(value, 12);
@@ -95,7 +99,8 @@ export function scaledAssetsOf(item: StacItem): Record<string, BandScaling> | un
 // asked: scenes the page does not know, an asset of no known bands, a source that is no COG. Scenes scaled differently are no reason: the
 // answer is physical, and a physical range fits each of them (M5-68).
 //  - a preset: its steps as a job runs them (an index: the one `band_math` step of `indexOrdersOfScenes`), its band or bands as the output;
-//  - a band or the colour picture: no step, the bands of the asset as the output (`float32`, so that nothing is cut off).
+//  - a band or the colour picture: no step, the bands of the asset as the output (`float32`, so that nothing is cut off; a band of classes
+//    in its own whole type, M5-16).
 export function areaQuestionOf(args: {
   datasetId: string;
   collection: Collection | undefined;
@@ -109,19 +114,25 @@ export function areaQuestionOf(args: {
   if (items.length === 0) return { reason: 'The scenes of this image are not all known to the page.' };
   if (collection?.['earthx:format'] !== 'cog') return { reason: 'The area of this dataset cannot be measured: it is no cloud-optimized GeoTIFF.' };
   const input = { name: INPUT_NAME, dataset: datasetId, groups: [items.map((item) => item.id).sort()] };
-  const output = (bands: string[]) => ({ kind: 'raster' as const, format: 'cog' as const, dtype: 'float32', bands });
+  const output = (bands: string[], dtype = 'float32') => ({ kind: 'raster' as const, format: 'cog' as const, dtype, bands });
   if (index) {
     const steps = index.steps.map((step) => ({ op: step.op, op_version: step.opVersion, params: step.params }));
     return { datasetId, order: { recipe_version: 2, inputs: [input], aoi: orderAoi(aoi), steps, output: output(index.bands) } };
   }
   let names: string[] = [];
+  const types = new Set<string | null>();
   for (const item of items) {
     const source = bandSources(item, 'cog', null, collection).find((one) => one.asset === asset);
     if (!source || source.names.length === 0 || (names.length > 0 && names.join() !== source.names.join())) return { reason: 'The items do not describe the bands of this image.' };
     names = source.names;
+    types.add(source.dataType);
   }
   if (names.length === 0) return { reason: 'The items do not describe the bands of this image.' };
-  return { datasetId, order: { recipe_version: 2, inputs: [input], aoi: orderAoi(aoi), steps: [], output: output(names) } };
+  // A band of classes is measured in its own whole type, so that the route counts each class (M5-16); every scene must say the same one.
+  const [type] = types;
+  const classes = names.length === 1 && collection !== undefined && classesOfBand(collection, asset) !== null;
+  const dtype = classes && types.size === 1 && type !== null && CLASS_TYPES.has(type) ? type : 'float32';
+  return { datasetId, order: { recipe_version: 2, inputs: [input], aoi: orderAoi(aoi), steps: [], output: output(names, dtype) } };
 }
 
 const KEYS_OF_VALUES = /^(minimum|maximum|min|max|mean|median|percentile_\d+)$/u;
