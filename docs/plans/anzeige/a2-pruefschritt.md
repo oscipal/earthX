@@ -388,7 +388,7 @@ trägt die nächste Sitzung nach.
   korrigiert: Ausdehnungen über die Datumsgrenze, Kachel außerhalb bei grobem `max_zoom` (`no_outside`), transparente
   Farbe eines PNG (tRNS) als Alpha, alle Bereiche von `blocked.yaml` und Schlüssel in der Adresse in der
   Warteschlange, Regel 17 wörtlich (danach nur `pin`), Typen des Abrufs in `discovery/display_fetch.py`.
-- **PR 2:** `catalog/display_approvals.py` (Freigabedatei), `catalog/display_checks.py` (Ergebnis, Schutz,
+- **PR 2** ([#471](https://github.com/oscipal/earthX/pull/471)): `catalog/display_approvals.py` (Freigabedatei), `catalog/display_checks.py` (Ergebnis, Schutz,
   Nachprüfung, Stapel, Freigabe und Wechsel im `catalog-load`, `servable_blocks` und `display_hosts` mit dem Zustand des
   Eintrags), `discovery/display_run.py` (Schritt), `catalog-load`, Compose-Dienst, Schritt in `harvest-cycle.ps1`,
   Abschnitt „Anzeige“ und `anzeige.md` in den Laufdateien, Befunde. Ein leeres `extent_basis` gilt wie in Migration 032
