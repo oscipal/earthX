@@ -44,6 +44,7 @@ __all__ = [
 
 APPROVALS_DIR = CATALOG_DIR / "approvals"
 _README = "README.md"
+_DISPLAY = "display"
 #: The number of the second and every later file of a source on one day: no ``-1``, no leading zero.
 _NUMBER = r"[2-9]|[1-9][0-9]+"
 #: The shape of the name of an approval file: a source id of up to 63 characters, then a number for a later file. A
@@ -201,7 +202,8 @@ def load_approvals(directory: Path = APPROVALS_DIR) -> tuple[tuple[Approval, str
         return ()
     found = []
     for path in sorted(directory.iterdir()):
-        if path.name == _README or path.suffix == ".md":
+        if path.name == _README or path.suffix == ".md" or (path.name == _DISPLAY and path.is_dir()):
+            # The display way's files lie in their own folder (catalog.display_approvals, adr/0039 A2).
             continue
         name = f"approvals/{path.name}"
         if not path.is_file() or not is_file_name(path.name):
