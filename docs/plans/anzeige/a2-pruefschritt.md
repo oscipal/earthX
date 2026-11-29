@@ -277,8 +277,9 @@ scheitern. Die Allowlist ist leer.
 - Neuer Dienst `harvest-display` (Profil `harvest`) mit `python -m earthx.discovery.display_run`; liest `display_rules.yaml`,
   `profiles/display/`, `onboarding.yaml`, `blocked.yaml` aus dem Checkout, schreibt `approvals/display/` und `/run/display.json`.
 - In `harvest-cycle.ps1` Schritt `Anzeige` nach der Linkprüfung (`adr/0039` §8.1). Scheitert er, geht der Lauf weiter, mit
-  `anzeige-fehler.txt` wie bei der Linkprüfung; nichts wird sichtbar. Commit „Add the display approval file …“ mit den
-  übrigen Freigabedateien.
+  `anzeige-fehler.txt` wie bei der Linkprüfung; nichts wird sichtbar. Die Datei kommt mit dem Commit der übrigen
+  Freigabedateien in den Lauf-PR; der Schritt `decide` der gelisteten Freigaben lässt sie aus. Im ersten Harvest-Lauf
+  überhaupt (Probelauf von M5-67) läuft der Schritt mit `--dry-run`.
 - Laufdateien und Lauf-Bericht: nur Zahlen je Quelle, Profil und Grund; was seit dem letzten Lauf sichtbar wurde und was
   verborgen ist; neue Hosts mit Zahl der Einträge (`adr/0039` §8.6). Geschützte Hosts und Profile oben in
   `docs/harvest/befunde.md`.
@@ -373,5 +374,15 @@ eingerechnet); die Abweichung steht im PR.
 
 ## 13. Umsetzung
 
-Commits je PR in der Reihenfolge von §11, je Commit eine Sache. Nach PR 2 eine Zeile im Entscheidungslog; die Antworten
+Commits je PR in der Reihenfolge von §11, je Commit eine Sache; je PR eine Zeile im Entscheidungslog; die Antworten
 trägt die nächste Sitzung nach.
+
+- **PR 1** ([#470](https://github.com/oscipal/earthX/pull/470)): wie §11; nach dem Review (Unteragent `reviewer`)
+  korrigiert: Ausdehnungen über die Datumsgrenze, Kachel außerhalb bei grobem `max_zoom` (`no_outside`), transparente
+  Farbe eines PNG (tRNS) als Alpha, alle Bereiche von `blocked.yaml` und Schlüssel in der Adresse in der
+  Warteschlange, Regel 17 wörtlich (danach nur `pin`), Typen des Abrufs in `discovery/display_fetch.py`.
+- **PR 2:** `catalog/display_approvals.py` (Freigabedatei), `catalog/display_checks.py` (Ergebnis, Schutz,
+  Nachprüfung, Stapel, Freigabe und Wechsel im `catalog-load`, `servable_blocks` und `display_hosts` mit dem Zustand des
+  Eintrags), `discovery/display_run.py` (Schritt), `catalog-load`, Compose-Dienst, Schritt in `harvest-cycle.ps1`,
+  Abschnitt „Anzeige“ und `anzeige.md` in den Laufdateien, Befunde. Ein leeres `extent_basis` gilt wie in Migration 032
+  als `source`.
