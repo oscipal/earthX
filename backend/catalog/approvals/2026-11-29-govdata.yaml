@@ -1,0 +1,354 @@
+# Approval of a run of the harvest (adr/0033 §8; M5-20 plan §12), written by `discovery report`. Check the sample in
+# the report beside this file: open each link, compare licence, publisher, access, extent and that it is geodata; set
+# `ok: true` or `ok: false` for every entry. Then set `decision` (approved or rejected) and `decided_on` (the day).
+# `excluded_rules` takes licence rules whose entries stay out; `revoked_on` hides again what this file published.
+# `excluded_entries` are entries with a warning sign (M5-67 plan §5, in the report); they stay out and wait.
+# Only entries whose own link passed the automatic check become visible (M5-67 plan §4). Never a name, an address or the words of a request here: the repository is public.
+source_id: govdata
+batch_id: 19
+fingerprint: 394e242c8f2fbec3d3b7ec1b37c0ff2674bbb5bb30eb26f8813b4db988eda98d
+created_on: 2026-11-29
+entries: 759
+decision: approved
+decided_on: 2026-11-29
+excluded_rules: []
+revoked_on: null
+sample:
+- dataset_id: govdata.000a9216-5204-40e4-b778-667b5b697e6e
+  why: new_rule
+  title: Bathymetrie Deutsche Bucht Modellgitterpunkte (Projekt Aufmod) 2011
+  source_url: https://mobilithek.info//offers/-2358120427886250361
+  license_rule: govdata/Bundesamt für Seeschifffahrt und Hydrographie (BSH)/geonutzv
+  ok: false
+  check:
+    outcome: unchecked
+    reason: no_safe_check
+- dataset_id: govdata.00e7962e-18f3-4834-935e-dea919e90636
+  why: new_rule
+  title: Modellierte Vorhersage der Strömungen des operationellen Zirkulationsmodells
+    des BSH in der deutschen Bucht und der westlichen Ostsee (horizontale Auflösung
+    900 m) 00
+  source_url: https://mobilithek.info//offers/-8113886252199210612
+  license_rule: govdata/Bundesamt für Seeschifffahrt und Hydrographie (BSH)/cc-by+cc-by-4.0
+  ok: false
+  check:
+    outcome: unchecked
+    reason: no_safe_check
+- dataset_id: govdata.1522805f-79fb-44bd-a0d3-b9cc77e7997a
+  why: new_rule
+  title: Beleuchtete Strecken im Radverkehrsnetz Wuppertal
+  source_url: https://www.offenedaten-wuppertal.de/dataset/beleuchtete-strecken-im-radverkehrsnetz-wuppertal
+  license_rule: govdata/Stadt Wuppertal, Ressort 102 Vermessung, Katasteramt und Geodaten/cc-by-4.0+cc0-1.0
+  ok: true
+  check:
+    outcome: passed
+    reason: ok
+    status: 200
+    final_host: www.offenedaten-wuppertal.de
+- dataset_id: govdata.036ef5f3-b85b-403d-a608-a1f0f09b7fec
+  why: new_rule
+  title: Kindertageseinrichtungen
+  source_url: https://opendataportal-kreis-borken.hub.arcgis.com/maps/kreis-borken::kindertageseinrichtungen
+  license_rule: govdata/Kreis Borken/dl-de-zero-2.0
+  ok: false
+  check:
+    outcome: unchecked
+    reason: host_resting
+- dataset_id: govdata.1eb29439-85e8-4b05-a272-216157d84629
+  why: new_rule
+  title: Abfluss Pegel Schafstedt - Mühlenbach (Schafstedt)
+  source_url: https://www.govdata.de/suche/daten/abfluss-pegel-schafstedt-muhlenbach-schafstedt
+  license_rule: govdata/Landesamt für Umwelt (LfU)/cc-by-4.0
+  ok: true
+  check:
+    outcome: passed
+    reason: ok
+    status: 200
+    final_host: ckan.govdata.de
+- dataset_id: govdata.01d48b60-3385-45e3-b4ac-7dfe67655ebd
+  why: new_rule
+  title: Schiffsliegeplätze
+  source_url: https://www.opendata-hro.de/dataset/93b41a30-833b-4f65-aecd-89f02ddaea4e
+  license_rule: govdata/Hanse- und Universitätsstadt Rostock/cc0-1.0
+  ok: false
+  check:
+    outcome: unchecked
+    reason: robots
+- dataset_id: govdata.02403d76-1f33-478c-bf99-8a415b1c76be
+  why: new_rule
+  title: Anfrage Arbeitsschutzaufsicht Landkreis Ahrweiler nach Flut 2021
+  source_url: https://open.rlp.de/dataset/853579a6-6034-40b3-ab68-b409e8285a3f
+  license_rule: govdata/Struktur- und Genehmigungsdirektion Nord/dl-de-by-2.0
+  ok: false
+  check:
+    outcome: failed
+    reason: http_404
+    status: 404
+- dataset_id: govdata.00555e00-a3c5-4309-95b8-1b4cfbf233b6
+  why: new_rule
+  title: PKW im Fährverkehr im Kieler Hafen
+  source_url: https://www.kiel.de/opendata/index.php?id=de-sh-kiel_transport_verkehr_faehrverkehr_pkw_hafen
+  license_rule: govdata/Landeshauptstadt Kiel/dl-de-zero-2.0
+  ok: false
+  check:
+    outcome: unchecked
+    reason: no_safe_check
+- dataset_id: govdata.0d1401e9-7c2f-456a-8243-23e4321f424c
+  why: new_rule
+  title: Benthos, Dichte - WMS
+  source_url: https://mobilithek.info//offers/-2718454588362285194
+  license_rule: govdata/Alfred-Wegener-Institut (AWI)/geonutzv
+  ok: false
+  check:
+    outcome: unchecked
+    reason: no_safe_check
+- dataset_id: govdata.24a9bc0c-e395-48c6-a5cc-4f25730a7c1e
+  why: new_rule
+  title: Urban Digital Twin Charta Wuppertal
+  source_url: https://smart.wuppertal.de/beteiligung/charta-urbaner-digitaler-zwilling.php
+  license_rule: govdata/Stadt Wuppertal, Ressort 102 Vermessung, Katasteramt und Geodaten/cc-by-4.0
+  ok: false
+  check:
+    outcome: failed
+    reason: http_403
+    status: 403
+- dataset_id: govdata.75041573-f11f-42fd-bf34-d4d5f03415b9
+  why: new_rule
+  title: Nicht rechtsverbindliche Denkmalbereichssatzungen Wuppertal
+  source_url: https://www.offenedaten-wuppertal.de/dataset/nicht-rechtsverbindliche-denkmalbereichssatzungen-wuppertal
+  license_rule: govdata/Stadt Wuppertal, Ressort 105 Bauen und Wohnen/cc-by-nd-4.0+cc0-1.0
+  ok: true
+  check:
+    outcome: passed
+    reason: ok
+    status: 200
+    final_host: www.offenedaten-wuppertal.de
+- dataset_id: govdata.86b24c1c-6738-4177-82d1-a8d9263ad360
+  why: new_rule
+  title: XPlanung FNP Wuppertal fortlaufend aktualisiert
+  source_url: https://www.offenedaten-wuppertal.de/dataset/xplanung-fnp-wuppertal-fortlaufend-aktualisiert
+  license_rule: govdata/Stadt Wuppertal, Ressort 102 Vermessung, Katasteramt und Geodaten/cc-by-nd-4.0+cc0-1.0
+  ok: true
+  check:
+    outcome: passed
+    reason: ok
+    status: 200
+    final_host: www.offenedaten-wuppertal.de
+- dataset_id: govdata.0235ec69-803c-48c3-aa92-2902fa9ac179
+  why: new_rule
+  title: Tempo-30-Zonen Wuppertal (Flächen)
+  source_url: https://www.offenedaten-wuppertal.de/dataset/tempo-30-zonen-wuppertal-fl%C3%A4chen
+  license_rule: govdata/Stadt Wuppertal, Ressort 104 Straßen und Verkehr/cc-by-4.0+cc0-1.0
+  ok: true
+  check:
+    outcome: passed
+    reason: ok
+    status: 200
+    final_host: www.offenedaten-wuppertal.de
+- dataset_id: govdata.024b7516-d8d7-4aab-8484-d1299d57db6c
+  why: new_rule
+  title: Dichtekarte Seevögel TOPAS/MARLIN (2000–2013)
+  source_url: https://mobilithek.info//offers/-9018340152536081162
+  license_rule: govdata/Forschungs- und Technologiezentrum Westküste (FTZ)/geonutzv
+  ok: false
+  check:
+    outcome: unchecked
+    reason: no_safe_check
+- dataset_id: govdata.034bfa0b-cab3-455c-8ae9-d447e4a8b35a
+  why: new_rule
+  title: Klimaanalysekarten - Stationen
+  source_url: https://registry.gdi-de.org/id/de.nw/89f34bd1-ee75-45f4-97b7-9277e9811bf5
+  license_rule: govdata/Regionalverband Ruhr/cc-by-nc-4.0
+  ok: false
+  check:
+    outcome: unchecked
+    reason: redirect_host
+- dataset_id: govdata.32059e0c-c073-45fa-b900-5b7a7239adea
+  why: random
+  title: Windenergieanlagen
+  source_url: https://opendataportal-kreis-borken.hub.arcgis.com/maps/kreis-borken::windenergieanlagen
+  license_rule: govdata/Kreis Borken/dl-de-zero-2.0
+  ok: false
+  check:
+    outcome: unchecked
+    reason: host_resting
+- dataset_id: govdata.1d957718-daa0-4146-8ebc-4e355696f50d
+  why: random
+  title: Straßenverzeichnis der Gemeinde Simmerath
+  source_url: https://ckan.open.nrw.de/dataset/abfdeb32-1b77-4fe2-a290-d1eb52ebcfff
+  license_rule: govdata/Aachen/dl-de-by-2.0
+  ok: false
+  check:
+    outcome: unchecked
+    reason: guarded
+    status: 200
+    final_host: ckan.open.nrw.de
+- dataset_id: govdata.1fb2f435-6984-4321-a213-ff432ced5d10
+  why: random
+  title: Globalstrahlung im September
+  source_url: https://open.bydata.de/datasets/umwelt-info-govdata-5f3bc216-8290-44f2-b6d0-5f00476e39f4
+  license_rule: govdata/Bayerisches Staatsministerium für Wirtschaft, Landesentwicklung
+    und Energie/cc-by-4.0
+  ok: true
+  check:
+    outcome: passed
+    reason: ok
+    status: 200
+    final_host: open.bydata.de
+- dataset_id: govdata.f3192a63-adfd-40f1-beaf-b7d612433a0b
+  why: random
+  title: Meeresbodensedimente im Maßstab 1:10.000 im deutschen Seegebiet
+  source_url: https://mobilithek.info//offers/-4129476137979495239
+  license_rule: govdata/Bundesamt für Seeschifffahrt und Hydrographie (BSH)/geonutzv
+  ok: false
+  check:
+    outcome: unchecked
+    reason: no_safe_check
+- dataset_id: govdata.113c37b4-4a9d-4718-96e1-e46aebfbb7bf
+  why: random
+  title: Beherbergungsgewerbe nach Betriebsgröße
+  source_url: https://www.govdata.de/suche/daten/beherbergungsgewerbe-nach-betriebsgrosse
+  license_rule: govdata/Stadt Frankfurt am Main/dl-de-by-2.0
+  ok: false
+  check:
+    outcome: unchecked
+    reason: guarded
+    status: 200
+    final_host: ckan.govdata.de
+- dataset_id: govdata.666431fd-c111-48e3-b04b-9ceccc0b5002
+  why: random
+  title: Benthos, Dichte
+  source_url: https://mobilithek.info//offers/-6664179433246994649
+  license_rule: govdata/Alfred-Wegener-Institut (AWI)/geonutzv
+  ok: false
+  check:
+    outcome: unchecked
+    reason: no_safe_check
+- dataset_id: govdata.5cc90a17-ede0-4079-aa90-861f53278db5
+  why: random
+  title: Gezeitenstrom - Daten
+  source_url: https://mobilithek.info//offers/-5823464063474759819
+  license_rule: govdata/Bundesamt für Seeschifffahrt und Hydrographie (BSH)/geonutzv
+  ok: false
+  check:
+    outcome: unchecked
+    reason: no_safe_check
+- dataset_id: govdata.39d46e86-8590-4d74-82f3-caeff3d36c91
+  why: random
+  title: Schalleintrag während der Rammarbeiten pro Offshore-Windpark-Fläche (MarinEARS
+    Schallregister) - WFS
+  source_url: https://mobilithek.info//offers/-126627739737192829
+  license_rule: govdata/Bundesamt für Seeschifffahrt und Hydrographie (BSH)/geonutzv
+  ok: false
+  check:
+    outcome: unchecked
+    reason: no_safe_check
+- dataset_id: govdata.7ec1e00a-52e6-4e3d-87b1-f9c4906a1b80
+  why: random
+  title: Feuerwehren Polizei Rettungswachen
+  source_url: https://opendataportal-kreis-borken.hub.arcgis.com/maps/kreis-borken::feuerwehren-polizei-rettungswachen
+  license_rule: govdata/Kreis Borken/dl-de-zero-2.0
+  ok: false
+  check:
+    outcome: unchecked
+    reason: host_resting
+- dataset_id: govdata.2d443de5-0853-4c11-bb3f-af6b8323143d
+  why: random
+  title: Bathymetrie Deutsche Bucht Modellgitterpunkte (Projekt Aufmod) 2001
+  source_url: https://mobilithek.info//offers/-7799146730746200935
+  license_rule: govdata/Bundesamt für Seeschifffahrt und Hydrographie (BSH)/geonutzv
+  ok: false
+  check:
+    outcome: unchecked
+    reason: no_safe_check
+- dataset_id: govdata.e21e4d05-68be-4a23-b01d-774b3b52c6d9
+  why: random
+  title: Amtliche Stadtkarte Wuppertal (Raster)
+  source_url: https://www.offenedaten-wuppertal.de/dataset/amtliche-stadtkarte-wuppertal-raster
+  license_rule: govdata/Stadt Wuppertal, Ressort 102 Vermessung, Katasteramt und Geodaten/cc-by-4.0+cc0-1.0
+  ok: false
+  check:
+    outcome: unchecked
+    reason: host_resting
+- dataset_id: govdata.b70f319c-87e7-45bf-a354-a39cbf3da001
+  why: random
+  title: Infrastrukturgebieteplan für den deutschen Meeresbereich
+  source_url: https://mobilithek.info//offers/-5439944336338450565
+  license_rule: govdata/Bundesamt für Seeschifffahrt und Hydrographie (BSH)/geonutzv
+  ok: false
+  check:
+    outcome: unchecked
+    reason: no_safe_check
+- dataset_id: govdata.12491916-878f-4ded-b1bf-6d2f4558b82d
+  why: random
+  title: Einzelbaum Baumarten aus Luftbildern (2025) Remscheid und Solingen
+  source_url: https://registry.gdi-de.org/id/de.nw/WUP-GUID_564ca269-91cb-4f14-b084-99d0032819d4
+  license_rule: govdata/Stadt Wuppertal/cc-by-4.0
+  ok: false
+  check:
+    outcome: unchecked
+    reason: redirect_host
+- dataset_id: govdata.f9e45dbf-8fc0-4b33-80c0-edce4be29573
+  why: random
+  title: Blockverteilung auf dem Meeresboden - WMS
+  source_url: https://mobilithek.info//offers/-3167127446064665276
+  license_rule: govdata/Bundesamt für Seeschifffahrt und Hydrographie (BSH)/dl-de-by-2.0
+  ok: false
+  check:
+    outcome: unchecked
+    reason: no_safe_check
+- dataset_id: govdata.1642ea44-31b4-4c22-8b18-d0662938cfd1
+  why: random
+  title: Bundestagswahlkreise in Wuppertal
+  source_url: https://www.offenedaten-wuppertal.de/dataset/bundestagswahlkreise-wuppertal
+  license_rule: govdata/Stadt Wuppertal, Ressort 102 Vermessung, Katasteramt und Geodaten/cc-by-4.0+cc0-1.0
+  ok: true
+  check:
+    outcome: passed
+    reason: ok
+    status: 200
+    final_host: www.offenedaten-wuppertal.de
+excluded_entries:
+- govdata.0635b12a-281c-405d-91b7-d36c7f24d660
+- govdata.0b67e5ab-dd50-40c0-a0aa-8d0e6d917ee4
+- govdata.11a29574-214f-4b83-a569-8844eb75fd86
+- govdata.13a84b38-746f-4ec3-a279-062080740fa4
+- govdata.1783b4b8-9dfa-4b48-b03e-7fe5d49fb5e8
+- govdata.1d779077-63f6-4443-8733-5875d1979d55
+- govdata.2710cd72-a370-47d2-8941-ac6b3ff61f4d
+- govdata.3b54e819-c1d4-4544-8a17-496e6b525f3e
+- govdata.3f06a322-7f94-4af1-8cce-e9de6c4adcf3
+- govdata.413dc1d4-e9bf-4b0d-b1cc-98a2c14ac6b7
+- govdata.4781e170-a58a-4965-93ac-72a041ac067f
+- govdata.5917c15e-a940-4105-8f03-336ccacd0610
+- govdata.5d220f4d-c65c-4f28-ad61-f2ae6ac3ba9b
+- govdata.5d7e9200-a986-4c74-9533-833980b53c8a
+- govdata.5f6eb467-64a1-4312-8b4c-de85555eb998
+- govdata.67a3860c-9592-4f46-a1f2-7c8537193a15
+- govdata.712f929b-4763-4350-b009-5ed12cd8f33a
+- govdata.89277f82-8d2d-45d8-b6c8-f5e5a2e0008b
+- govdata.8f62a5ee-3895-4660-ba93-0f0d89db7bd1
+- govdata.917a3e46-9f35-44b5-b530-c5be6dec8fca
+- govdata.91c3a2b4-688a-4067-bbd5-0749b6494add
+- govdata.92d3b291-fa6a-4173-9472-25e5f9449a83
+- govdata.945813ce-c22d-4cb4-a4a3-ef11c3d21548
+- govdata.98fe38ba-ba6e-4c46-bbd3-1832766b4702
+- govdata.a22b3370-6927-49bd-890f-4ff6acfc669e
+- govdata.b03aee2d-71ab-4a88-a44f-2d55f4326603
+- govdata.b934fd1b-a721-4a60-877a-fc45dcf65b27
+- govdata.be0153b4-ec2a-49ec-990c-4e8cf3f5eb27
+- govdata.c1490805-778c-4633-a468-401477c0d549
+- govdata.d10e4e13-f99c-4601-96e1-499a8c505aa6
+- govdata.d259c514-17e3-47ed-a4b5-6983755c9dfc
+- govdata.d9a664b7-4192-4bce-9982-01eded5c76f1
+- govdata.dac13214-da54-43bd-beaf-1a0eea939698
+- govdata.db60b8c8-ee7a-47a7-b272-4d5d280fee81
+- govdata.e26d4e99-f7cd-47eb-850a-d09ccaf133d5
+- govdata.e4a57537-5b6e-47b7-9266-06d61a1f0d21
+- govdata.e904dd43-d48f-474f-aace-3e82c2b26b46
+- govdata.ed2ac728-131a-475f-98c5-321099d2a206
+- govdata.ed369f55-7e74-4a11-976e-7ed774c44d6a
+- govdata.f0d933ef-02d5-458b-9829-8ef2127260cf
+- govdata.f47a9bc3-e810-4d8f-9156-37443c1e086a
+- govdata.fc024bae-25f8-4b81-9bb2-944050e29bce
+decided_by: rules
