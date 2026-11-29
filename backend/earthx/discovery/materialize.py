@@ -47,6 +47,7 @@ import sys
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
+from typing import Any
 
 import psycopg
 
@@ -230,8 +231,10 @@ async def run_materialize(
     return MaterializeResult(outcome=outcome, items_written=written, items_deleted=deleted)
 
 
-async def sample_items(conn: psycopg.Connection, config: DatasetConfig, *, gateway: Gateway, limit: int) -> int:
-    """Write at most ``limit`` items from the start of the source and nothing else; the count written.
+async def sample_items(
+    conn: psycopg.Connection, config: DatasetConfig, *, gateway: Gateway, limit: int
+) -> tuple[dict[str, Any], ...]:
+    """Write at most ``limit`` items from the start of the source and nothing else; the items written.
 
     Only for the throwaway database of the onboarding check (V5, adr/0031 §6.3): no run is recorded, nothing is
     deleted, no pyramid is asked for or confirmed, so a sample can neither shrink a real catalogue nor vouch for a
@@ -248,7 +251,8 @@ async def sample_items(conn: psycopg.Connection, config: DatasetConfig, *, gatew
             config, adapters=MATERIALIZE_SPECS, gateway=gateway, known_version=None, limit=limit
         )
         items = list(outcome.items)
-    return upsert_items(conn, config, items)
+    upsert_items(conn, config, items)
+    return tuple(items)
 
 
 def _parse_args(argv: list[str]) -> argparse.Namespace:

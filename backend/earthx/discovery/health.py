@@ -78,9 +78,11 @@ class Row:
     result: str = "ok"
     reason: str = ""
     steps: list[Step] = field(default_factory=list)
+    #: The host that rests for the rest of the run after this row's failure, for a caller that checks on (V5).
+    resting_host: str | None = None
 
 
-def _describe(error: Exception) -> str:
+def describe_error(error: Exception) -> str:
     """Class and status only: an ``UpstreamError`` carries an excerpt of the answer, which stays out of the log."""
     if isinstance(error, UpstreamError):
         return f"{type(error).__name__} {error.status_code}"
@@ -106,9 +108,9 @@ class Probe:
         try:
             result = await call
         except GatewayError as error:
-            raise CheckFailure(step, _describe(error), resting_host=host if _rests(error) else None) from None
+            raise CheckFailure(step, describe_error(error), resting_host=host if _rests(error) else None) from None
         except (UpstreamShapeError, UnsupportedSource, ValueError) as error:
-            raise CheckFailure(step, _describe(error)) from None
+            raise CheckFailure(step, describe_error(error)) from None
         self.steps.append(Step(step, getattr(result, "status_code", None), round((time.monotonic() - started) * 1000)))
         return result
 
@@ -205,7 +207,7 @@ async def _bev_atom(probe: Probe) -> None:
     try:
         by_date, _ = bev_atom.tiles_by_date(service.content, model)
     except UpstreamShapeError as error:
-        raise CheckFailure("catalog", _describe(error)) from None
+        raise CheckFailure("catalog", describe_error(error)) from None
     newest = max(by_date)
     tile, entry = min(by_date[newest].items())
     link = bev_atom.dataset_feed_of(entry)
@@ -215,7 +217,7 @@ async def _bev_atom(probe: Probe) -> None:
     try:
         href = bev_atom.file_of(feed.content, model=model, tile=tile, day=newest, asset_hosts=config.source.asset_hosts)
     except UpstreamShapeError as error:
-        raise CheckFailure("item", _describe(error)) from None
+        raise CheckFailure("item", describe_error(error)) from None
     if href is None:
         raise CheckFailure("item", "the dataset feed holds not exactly its one file")
     await probe.range(href)
@@ -293,11 +295,11 @@ async def check_entries(
         try:
             await check(probe)
         except CheckFailure as failure:
-            row.result, row.reason = "failed", str(failure)
+            row.result, row.reason, row.resting_host = "failed", str(failure), failure.resting_host
             if failure.resting_host:
                 resting.add(failure.resting_host)
         except Exception as error:  # what one source hands over never drops the rows of the others
-            row.result, row.reason = "failed", f"unexpected {_describe(error)}"
+            row.result, row.reason = "failed", f"unexpected {describe_error(error)}"
         row.steps = probe.steps
     return rows
 

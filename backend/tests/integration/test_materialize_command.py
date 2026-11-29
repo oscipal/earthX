@@ -567,7 +567,7 @@ class TestSample:
 
         written = await sample_items(conn, PYRAMID, gateway=gateway, limit=1)
 
-        assert written == 1
+        assert [item["id"] for item in written] == [TILE_A]
         assert _item_count(conn, PYRAMID.dataset_id) == 2
         assert last_source_version(conn, PYRAMID.dataset_id) == '"v1"'
         assert _requests(conn, PYRAMID.dataset_id) == requests
