@@ -44,6 +44,25 @@ Die Datei ist nur noch Beschreibung des Code-Stands vom 13.08.2026.
 - Richtwert für PRs: unter etwa 400 geänderten Zeilen ohne generierte Dateien.
 - PRs nicht selbst beobachten und keine Check-ins planen; Otto meldet sich.
 
+## Onboarding-Läufe
+
+Der tägliche Onboarding-Lauf folgt `docs/onboarding-lauf.md` (`docs/adr/0031-automatisches-onboarding.md`). Für ihn und
+seine PRs gilt, wo es von der Arbeitsweise oben abweicht:
+
+- **Merge-Commit, nie Squash.** Ein Onboarding-PR besteht aus zwei Commits je Datensatz; nur so bleibt jeder einzeln
+  zurücknehmbar. Gemergt wird weiter nur von Otto, der PR-Text sagt es.
+- **Richtwert:** Die 400 Zeilen gelten für alles außerhalb der Dateien der Datensätze (Eintrag, Fixture-Beschreibung,
+  erzeugtes Prozess-Fixture). Otto liest die Abweichungsliste im Bericht.
+- **Review-Schleife:** Der Lauf arbeitet auf dem eigenen Branch seiner Sitzung; Datum und „Onboarding“ stehen im
+  PR-Titel (`Onboarding <datum>: <n> datasets`), nicht im Branch-Namen. Review-Punkte zu einem Onboarding-PR schickt
+  Otto wie bei allen PRs an die Sitzung, die ihn geöffnet hat. Ein neuer Lauf fasst fremde PR-Branches nie an: Er liest
+  beim Start nur seine offenen Onboarding-PRs (am Titel erkannt) und meldet offene Kommentare und „remove“-Kästchen in
+  der Abschlussnachricht. Er beobachtet nichts und plant nichts, es bleibt bei „PRs nicht selbst beobachten und keine
+  Check-ins planen“. Gibt es nichts anzubinden und nichts anzuhalten, öffnet er keinen PR.
+- **Stufe A nach Profil:** Ein Datensatz, den die Warteschlange (`python -m earthx.discovery.queue`) mit Weg „voll“ und
+  Profil meldet, ist Stufe A mit Bericht. Was der Lauf nach `docs/adr/0031-automatisches-onboarding.md` §9 anhält, bleibt
+  Stufe B oder C.
+
 ## Ohne Rückfrage nicht ändern
 
 `.github/`, `.claude/`, `CLAUDE.md`, `CODEOWNERS`, Branch-Schutz.
