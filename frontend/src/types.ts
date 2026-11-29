@@ -60,6 +60,16 @@ export interface StacItem {
 // The `earthx:` fields of a STAC Collection that the viewer reads
 // (architekturplan.md 5.1). Only what 07a uses; the rest of the shape comes
 // with the tasks that need it.
+// The latest health check of a dataset (M5-24, `adr/0025` §6.6): `api` adds it from Postgres; without a check only
+// `status` is there. A listed entry carries the pass of its link check.
+export interface EarthxHealth {
+  status?: string | null;
+  checked_at?: string | null;
+  result?: 'passed' | 'failed' | string | null;
+  reason?: string | null;
+  last_passed_at?: string | null;
+}
+
 export interface CollectionAccess {
   token_free_checked_at?: string | null;
   method?: string | null;
@@ -260,6 +270,7 @@ export interface Collection {
   'earthx:legal_status'?: string | null;
   'earthx:legal_note'?: string | null;
   'earthx:access'?: CollectionAccess;
+  'earthx:health'?: EarthxHealth | null;
   'earthx:viewer'?: EarthxViewer | null;
   'earthx:capabilities'?: EarthxCapabilities;
   'earthx:maturity'?: Maturity | string | null;

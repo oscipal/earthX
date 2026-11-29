@@ -70,7 +70,13 @@ from earthx.api.aoi_cloud_filter import (
     read_aoi_request,
     run_filter,
 )
-from earthx.api.collection_search import MAX_PAGE, CollectionsPostRequest, read_query, search_collections
+from earthx.api.collection_search import (
+    MAX_PAGE,
+    CollectionsPostRequest,
+    add_health,
+    read_query,
+    search_collections,
+)
 from earthx.api.item_source import build_item_source, item_holding_of
 from earthx.api.mixed_search import (
     REASON_TIMEOUT,
@@ -763,7 +769,7 @@ class FederatingCoreCrudClient(CoreCrudClient):
         """A full entry from pgstac; else a published listed entry; ``410`` for a removed one (adr/0033 §9); else
         pgstac's own ``404``."""
         try:
-            return await super().get_collection(collection_id, request, **kwargs)
+            collection = await super().get_collection(collection_id, request, **kwargs)
         except NotFoundError:
             found = await _listed_of(request, collection_id)
             if isinstance(found, Gone):
@@ -774,6 +780,8 @@ class FederatingCoreCrudClient(CoreCrudClient):
                 extra_links=found.get("links")
             )
             return found
+        await add_health(request, [collection])
+        return collection
 
     async def item_collection(
         self,

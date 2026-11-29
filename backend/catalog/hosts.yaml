@@ -12,6 +12,9 @@ hosts:
   data.bev.gv.at:
     connections: 6
     interval_s: 1.0
+    # The service feed took 13.8 s in the first live smoke over the registry (Otto, 28.11.2026), close to the default
+    # of 15 s (M5-24 F8).
+    timeout_s: 30
     reason: BEV, one Apache server without a CDN for feeds and files; as the FSDI (M5-09 F3, plan §2.4)
   earth-search.aws.element84.com:
     connections: 6
