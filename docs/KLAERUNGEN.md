@@ -97,6 +97,8 @@ ND-Datensätze (keine Bearbeitung) sind damit **nur als Katalogeintrag mit Link*
 
 **Nachtrag 2026-11-27 (Otto, B11 = 1; Entscheidung vom 25.11.2026, Log-Zeile „Lizenzstufe für volle Einträge“ vom 2026-11-25):** Für volle Einträge gilt die Stufe `processing` nur für Lizenzen der Klassen K1 und K2 (Weitergabe und Bearbeitung erlaubt, höchstens Namensnennung). K3 (gleiche Bedingungen), K4 (nicht kommerziell) und K5 (keine Bearbeitung) bleiben `catalog`; gelistete Einträge bleiben `catalog`. Die Tabelle oben nennt die Voraussetzungen von `processing` und `bei commercial_use = false` nur für das Gratis-Tier; sie bleibt als Rahmen, die Entscheidung vom 25.11. ist enger und geht ihr vor. Umsetzung: `licence_class` in `backend/catalog/licenses/terms.yaml`, `adr/0033` §6.2.
 
+**Nachtrag 2026-11-29 (`adr/0039` F7–F9 = 1, Otto 28.11.2026; Vorschlag aus A1, bestätigt durch Otto im PR zu A1):** Die Stufe hängt künftig an der Klasse *und* am Weg. Gelistete Einträge auf dem Weg „Anzeige“ bekommen die Stufe `display`: K1 und K2 wie bisher; K3 Anzeige ja, kein Export; K4 Anzeige ja, solange es kein kostenpflichtiges Angebot gibt (Schalter `paid_offer` in `backend/catalog/display_rules.yaml`); K6 und K7 nie. Für K5 gilt die engere Stufe `display_unmodified`: nur das unveränderte Kartenbild der Quelle, keine Kopie, kein eigener Stil. Ein unverändert durchgereichtes Kartenbild ist keine Bearbeitung [A, kein Rechtsrat]; Umprojektion und eigener Stil wären es. Der Satz oben zu ND-Datensätzen gilt damit für alles außer diesem Kartenbild. Der volle Weg bleibt beim Nachtrag vom 27.11.2026 (`processing` nur K1/K2). Umsetzung: `backend/earthx/catalog/display.py`, `docs/plans/anzeige/a1-stufe-anzeige.md` §2.
+
 ### B12. Pflichten pro Datensatz — *Festgelegt*
 
 Maßgeblich ist die Onboarding-Checkliste in `projektuebersicht.md` §5, ergänzt um Punkt 10: "Zuletzt erfolgreich geprüft" ist gesetzt und sichtbar. Die Coverage Map ist dort Pflichtpunkt (ENTSCHEIDUNGEN §5). Die Kurzliste in der Übergabe ist nur eine Zusammenfassung.
@@ -114,6 +116,8 @@ Gestuft, mit gleichbleibender Schnittstelle:
 **Nachtrag 2026-11-15 (`adr/0033` §4, §14, M5-40):** Punkt 3 heißt für gelistete Einträge: Jede Entscheidung (Quelle, Lizenzkatalog, Freigabe je Herausgeber, Lauf-Freigabe, Sperre) liegt nur in Git; der Inhalt gelisteter Einträge liegt nur in Postgres, weil Titel, Beschreibung, Ausdehnung und Links Metadaten der Quelle sind, keine Kuratierung. Postgres hält von den Entscheidungen nur eine abgeleitete Kopie, die `catalog-load` aus dem Image schreibt. Volle Einträge bleiben YAML im Image wie oben; gelistete lädt kein Prozess in die Registry.
 
 **Nachtrag 2026-11-16 (M5-36, G1 = 1):** Zur Registry gehört `backend/catalog/hosts.yaml` mit den Grenzen je Host (eine Zeile je Host, für alle Instanzen zusammen). Jeder Host eines vollen Eintrags hat genau eine Zeile, jede Zeile einen solchen Host; die Prototyp-Instanz hält die Hosts ihrer Einträge in einer eigenen `hosts.yaml` neben ihnen.
+
+**Nachtrag 2026-11-29 (`adr/0039` §3, §10.2 A1; Vorschlag aus A1, F6, bestätigt durch Otto im PR zu A1):** Der Anzeige-Block gelisteter Einträge liegt nur in Postgres (`earthx_listed_display`, Migration 042), keine Datei je Eintrag; die Regeln des Anzeige-Wegs (`backend/catalog/display_rules.yaml`) liegen in Git. Die Anzeige-Stufe je Block ist eine abgeleitete Kopie, die `catalog-load` aus `terms.yaml` und `display_rules.yaml` schreibt.
 
 ### B14. Skills — *Vorerst nicht im Repo* (Stand 19.09.2026)
 
