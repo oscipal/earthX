@@ -43,7 +43,7 @@ TERMS = MappingProxyType({f"lic-{c.lower()}": _term(f"lic-{c.lower()}", c) for c
 
 
 def _row(dataset_id: str, *resources: dict, **values: object) -> ListedRow:
-    fields = {"source_id": "src", "category": "elevation", "publisher": "Example Office", "license_ref": "lic-k1",
+    fields = {"source_id": "src", "source_key": dataset_id.split(".")[-1], "category": "elevation", "publisher": "Example Office", "license_ref": "lic-k1",
               "account": "none", "approved_on": date(2026, 11, 20), **values}
     return ListedRow(dataset_id, resources=tuple(resources), **fields)
 
@@ -117,6 +117,40 @@ def test_a_blocked_host_of_the_resource_stops_it() -> None:
     assert _stops(_queue([_row("src.a", WMS)], blocked=blocked)) == {"src.a": "blocked_host"}
 
 
+@pytest.mark.parametrize(
+    "line",
+    [
+        BlockRule(BlockScope.ENTRY, BlockReason.PROVIDER_REQUEST, date(2026, 11, 1), source_id="src", source_key="a"),
+        BlockRule(BlockScope.PUBLISHER, BlockReason.LEGAL, date(2026, 11, 1), source_id="src",
+                  publisher="Example Office"),
+        BlockRule(BlockScope.SOURCE, BlockReason.QUALITY, date(2026, 11, 1), source_id="src"),
+    ],
+)
+def test_every_scope_of_the_blocklist_stops_an_entry_before_the_next_catalog_load(line: BlockRule) -> None:
+    queue = _queue([_row("src.a", WMS), _row("other.b", WMS, source_id="other", publisher="Other Office")],
+                   blocked=(line,))
+    assert _stops(queue) == {"src.a": "blocked"} and [c.row.dataset_id for c in queue.due] == ["other.b"]
+
+
+@pytest.mark.parametrize(
+    "href",
+    [
+        "https://user:secret@maps.example.org/wms",
+        "https://maps.example.org/wms?service=WMS&apikey=abc",
+        "https://maps.example.org/wms?TOKEN=abc#x",
+    ],
+)
+def test_an_address_with_a_login_or_key_stops(href: str) -> None:
+    assert _stops(_queue([_row("src.a", {"format": "WMS", "href": href})])) == {"src.a": "credentials"}
+    assert _queue([_row("src.b", {"format": "WMS", "href": "https://maps.example.org/wms?monkey=1"})]).due
+
+
+def test_pin_brings_back_an_entry_after_its_attempts() -> None:
+    row = _row("src.a", WMS, outcome="failed", attempts=3, checked_at=NOW - timedelta(days=40))
+    assert _stops(_queue([row])) == {"src.a": "attempts"}
+    assert _queue([row], steering=Steering(pin=("src.a",))).due
+
+
 def test_otto_holds_or_lists_an_entry_and_pins_one_first() -> None:
     steering = Steering(
         pin=("src.z",), hold=(Hold("src.a", "asked by the publisher", date(2026, 11, 1)),), way={"src.b": "listed"}
@@ -134,7 +168,7 @@ def test_otto_holds_or_lists_an_entry_and_pins_one_first() -> None:
         ("failed", 2, 6, "waiting"),
         ("failed", 1, 8, None),
         ("noted", 3, 8, "attempts"),
-        ("failed", 3, 31, None),
+        ("failed", 3, 400, "attempts"),
         ("unchecked", 1, 0, None),
     ],
 )

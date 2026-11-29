@@ -2,10 +2,12 @@
 (adr/0039 §8.3, §8.5; A2 plan §4).
 
 Derived, no second list: a published entry with a resource a display profile recognises, a licence whose class allows
-that kind (``catalog.display``), and no display block yet. It leaves the queue where its resource is only ``http``
-or behind an account, its format needs a proprietary SDK, the host of the resource is blocked, Otto holds it or sends
-it ``way: listed``, or its last note or failure is younger than ``retry_days`` (or came ``max_attempts`` times and is
-younger than ``recheck_days``). A profile without a probe recognises and counts only (abort rule 16).
+that kind (``catalog.display``), and no display block yet. It leaves the queue where its resource is only ``http``,
+names a user, password or key, or lies behind an account; its format needs a proprietary SDK; a line of
+``blocked.yaml`` names it, its publisher, its source or the host of the resource; Otto holds it or sends it
+``way: listed``; or its last note or failure is younger than ``retry_days``, or came ``max_attempts`` times (then only
+``pin`` brings it back: abort rule 17 wants a new version, which only a probe could tell). A profile without a probe
+recognises and counts only (abort rule 16).
 
 Order: ``pin``, then the cost of the form (map image, vector file, raster, vector service), the categories in turn, the
 oldest approval first; per profile at most its amount per run. Entries with a block are not here: the step checks
@@ -39,6 +41,7 @@ class ListedRow:
 
     dataset_id: str
     source_id: str
+    source_key: str
     category: str | None
     publisher: str | None
     license_ref: str | None
@@ -87,7 +90,7 @@ class DisplayQueue:
 
 
 _ROWS = """
-    SELECT e.dataset_id, e.source_id, e.category, e.publisher, e.license_ref, e.account, e.approved_on,
+    SELECT e.dataset_id, e.source_id, e.source_key, e.category, e.publisher, e.license_ref, e.account, e.approved_on,
            e.content -> 'earthx:distributions', c.outcome, c.attempts, c.checked_at, d.dataset_id IS NOT NULL
     FROM public.earthx_listed_entry e
     LEFT JOIN public.earthx_display_check c ON c.dataset_id = e.dataset_id
@@ -105,10 +108,10 @@ def read_rows(conn: psycopg.Connection) -> list[ListedRow]:
         rows = cur.fetchall()
     return [
         ListedRow(
-            dataset_id=row[0], source_id=row[1], category=row[2], publisher=row[3], license_ref=row[4],
-            account=row[5], approved_on=row[6],
-            resources=tuple(r for r in row[7] if isinstance(r, Mapping)),
-            outcome=row[8], attempts=row[9] or 0, checked_at=row[10], has_block=row[11],
+            dataset_id=row[0], source_id=row[1], source_key=row[2], category=row[3], publisher=row[4],
+            license_ref=row[5], account=row[6], approved_on=row[7],
+            resources=tuple(r for r in row[8] if isinstance(r, Mapping)),
+            outcome=row[9], attempts=row[10] or 0, checked_at=row[11], has_block=row[12],
         )
         for row in rows
     ]
@@ -130,16 +133,41 @@ def _host(href: object) -> str | None:
         return None
 
 
+#: Parts of a query that carry a secret: such an address is behind a key (abort rule 2), whatever its value.
+_SECRET_KEYS = frozenset({"token", "access_token", "apikey", "api_key", "key", "auth", "password", "sig", "signature"})
+
+
 def _https(resource: Mapping[str, Any]) -> bool:
     href = resource.get("href")
     return isinstance(href, str) and href.strip().lower().startswith("https://")
+
+
+def _open(resource: Mapping[str, Any]) -> bool:
+    """No user or password in the address and no key in its query (abort rule 2: login, key or token)."""
+    href = str(resource.get("href") or "").strip()
+    authority = href.split("://", 1)[-1].split("/", 1)[0].split("?", 1)[0].split("#", 1)[0]
+    query = href.split("#", 1)[0].partition("?")[2]
+    keys = {pair.partition("=")[0].strip().lower() for pair in query.split("&")}
+    return "@" not in authority and not keys & _SECRET_KEYS
+
+
+def _blocks(line: BlockRule, row: ListedRow) -> bool:
+    """A line of ``blocked.yaml`` for the entry itself, its publisher or its source; the hosts of its resources are
+    checked per resource. Applied here too, so that a line works before the next ``catalog-load``."""
+    if line.scope is BlockScope.ENTRY:
+        return (line.source_id, line.source_key) == (row.source_id, row.source_key)
+    if line.scope is BlockScope.PUBLISHER:
+        return (line.source_id, line.publisher) == (row.source_id, row.publisher)
+    return line.scope is BlockScope.SOURCE and line.source_id == row.source_id
 
 
 def _waits(row: ListedRow, rules: DisplayRules, now: datetime) -> str | None:
     """Why the last note or failure keeps the entry out of this run (adr/0039 §8.3, abort rule 17)."""
     if row.outcome not in ("noted", "failed") or row.checked_at is None:
         return None
-    if row.attempts >= rules.max_attempts and row.checked_at > now - timedelta(days=rules.recheck_days):
+    if row.attempts >= rules.max_attempts:
+        # Abort rule 17: after that only with a new version of the source, which only a probe could tell; the
+        # entry stays out until its check row goes (a full entry, a tombstone) or Otto pins it.
         return "attempts"
     if row.checked_at > now - timedelta(days=rules.retry_days):
         return "waiting"
@@ -152,7 +180,7 @@ def _decide(
     *,
     terms: Mapping[str, LicenceTerm],
     rules: DisplayRules,
-    blocked_hosts: frozenset[str],
+    blocked: Sequence[BlockRule],
     steering: Steering,
     probes: Collection[str],
     now: datetime,
@@ -163,6 +191,7 @@ def _decide(
     def stop(code: str, profile: DisplayProfile = cheapest) -> DisplayCandidate:
         return DisplayCandidate(row, profile, licence_class, stop=code)
 
+    blocked_hosts = frozenset(line.host for line in blocked if line.scope is BlockScope.HOST and line.host)
     grant = grant_of_ref(row.license_ref, terms, rules) if row.license_ref else None
     if grant is None or grant.tier is None:
         return stop("display_licence")
@@ -171,6 +200,7 @@ def _decide(
         ("display_form", lambda p, r: tier.allows(p.kind)),
         ("proprietary", lambda p, r: format_token(r.get("format")) not in p.proprietary),
         ("http_only", lambda p, r: _https(r)),
+        ("credentials", lambda p, r: _open(r)),
         ("blocked_host", lambda p, r: _host(r.get("href")) not in blocked_hosts),
     ]
     for code, keep in steps:
@@ -179,11 +209,13 @@ def _decide(
             return stop(code)
     if row.account not in (None, "none"):
         return stop("account")
+    if any(_blocks(line, row) for line in blocked):
+        return stop("blocked")
     if row.dataset_id in steering.held:
         return stop("hold")
     if steering.way.get(row.dataset_id) == "listed":
         return stop("way_listed")
-    if (why := _waits(row, rules, now)) is not None:
+    if row.dataset_id not in steering.pin and (why := _waits(row, rules, now)) is not None:
         return stop(why)
     ready = [(p, r) for p, r in found if p.name in probes]
     if not ready:
@@ -224,7 +256,6 @@ def build_display_queue(
 ) -> DisplayQueue:
     """The queue of one run from the published entries (:func:`read_rows`)."""
     queue = DisplayQueue()
-    blocked_hosts = frozenset(line.host for line in blocked if line.scope is BlockScope.HOST and line.host)
     ready: list[DisplayCandidate] = []
     for row in rows:
         found = [(p, r) for r in row.resources if (p := recognise(r, profiles)) is not None]
@@ -233,7 +264,7 @@ def build_display_queue(
         if row.has_block:
             queue.with_block += 1
             continue
-        candidate = _decide(row, found, terms=terms, rules=rules, blocked_hosts=blocked_hosts, steering=steering,
+        candidate = _decide(row, found, terms=terms, rules=rules, blocked=blocked, steering=steering,
                             probes=probes, now=now)
         (queue.stopped if candidate.stop else ready).append(candidate)
     by_id = {c.row.dataset_id: c for c in ready}
