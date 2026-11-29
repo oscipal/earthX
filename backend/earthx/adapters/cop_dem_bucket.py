@@ -176,8 +176,9 @@ def _parse_listing_page(raw: bytes) -> tuple[list[str], str | None]:
     return prefixes, next_token
 
 
-async def _list_bucket_prefixes(config: DatasetConfig, *, gateway: Gateway) -> set[str]:
-    """Every top-level prefix of the bucket, as coordinate keys (M3-11b plan §2.2)."""
+async def _list_bucket_prefixes(config: DatasetConfig, *, gateway: Gateway, one_page: bool = False) -> set[str]:
+    """Every top-level prefix of the bucket, as coordinate keys (M3-11b plan §2.2); with ``one_page`` those of the
+    first page only."""
     prefixes: list[str] = []
     token: str | None = None
     root = f"{config.source.endpoint}/"
@@ -188,7 +189,7 @@ async def _list_bucket_prefixes(config: DatasetConfig, *, gateway: Gateway) -> s
         response = await gateway.get(root, params=params)
         page_prefixes, token = _parse_listing_page(response.content)
         prefixes.extend(page_prefixes)
-        if token is None:
+        if token is None or one_page:
             break
     return _coord_keys(prefixes)
 
@@ -243,8 +244,12 @@ async def materialize_items(
     gateway: Gateway,
     known_version: str | None,
     expected_items: int | None = None,
+    limit: int | None = None,
 ) -> MaterializeOutcome:
     """Build every DEM item this bucket currently offers, or report "unchanged".
+
+    With ``limit`` (the onboarding check, V5): the first ``limit`` tiles of the list that stand on the first page of
+    the bucket listing and are not withheld; never "unchanged", and no abort threshold, which needs the whole listing.
 
     Refuses a dataset this module does not materialize (a caller error, the
     same way :func:`earthx.adapters.get_item` refuses a materialized one —
@@ -261,7 +266,7 @@ async def materialize_items(
         raise UnsupportedSource(f"{config.dataset_id}: temporal_extent has no end; a DEM item needs one")
 
     tile_list_url = f"{config.source.endpoint}{TILE_LIST_PATH}"
-    headers = {"if-none-match": known_version} if known_version else None
+    headers = {"if-none-match": known_version} if known_version and limit is None else None
     response = await gateway.get(tile_list_url, headers=headers)
     if response.status_code == 304:
         return MaterializeOutcome(
@@ -284,12 +289,28 @@ async def materialize_items(
     blacklist_response = await gateway.get(blacklist_url)
     withheld_coords = _coord_keys(blacklist_response.content.decode("utf-8").splitlines())
 
-    bucket_coords = await _list_bucket_prefixes(config, gateway=gateway)
+    bucket_coords = await _list_bucket_prefixes(config, gateway=gateway, one_page=limit is not None)
     if not bucket_coords:
         raise UpstreamShapeError("the bucket listing came back with no prefixes at all")
 
     listed_coords = {coord for coord, _bbox in tiles.values()}
     withheld = listed_coords & withheld_coords
+    if limit is not None:
+        sample = [
+            _item(name, bbox, config=config)
+            for name, (coord, bbox) in sorted(tiles.items())
+            if coord in bucket_coords and coord not in withheld
+        ]
+        return MaterializeOutcome(
+            status="loaded",
+            source_version=new_version,
+            listed=len(listed_coords),
+            in_bucket=len(bucket_coords),
+            missing=0,
+            withheld=len(withheld),
+            unknown=0,
+            items=tuple(sample[:limit]),
+        )
     missing = listed_coords - bucket_coords - withheld
     unknown = bucket_coords - listed_coords
 

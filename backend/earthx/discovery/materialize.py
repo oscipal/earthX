@@ -47,6 +47,7 @@ import sys
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
+from typing import Any
 
 import psycopg
 
@@ -85,7 +86,7 @@ from earthx.catalog.registry import (
     UnknownDatasetError,
 )
 from earthx.discovery import meteoswiss_grid
-from earthx.discovery.materialize_units import UnitsOutcome, run_units
+from earthx.discovery.materialize_units import UnitsOutcome, run_units, sample_units
 from earthx.discovery.source_gateway import open_source_gateway
 from earthx.gateway import Gateway, GatewayError, Policy, host_of, user_agent_from_env
 from earthx.logging import configure_logging
@@ -228,6 +229,30 @@ async def run_materialize(
         pyramid = "rebuild requested" if rearmed else "requested"
         return MaterializeResult(outcome=outcome, items_written=written, items_deleted=deleted, pyramid=pyramid)
     return MaterializeResult(outcome=outcome, items_written=written, items_deleted=deleted)
+
+
+async def sample_items(
+    conn: psycopg.Connection, config: DatasetConfig, *, gateway: Gateway, limit: int
+) -> tuple[dict[str, Any], ...]:
+    """Write at most ``limit`` items from the start of the source and nothing else; the items written.
+
+    Only for the throwaway database of the onboarding check (V5, adr/0031 §6.3): no run is recorded, nothing is
+    deleted, no pyramid is asked for or confirmed, so a sample can neither shrink a real catalogue nor vouch for a
+    version of the source. The command line offers no switch for it.
+    """
+    if config.source.item_holding is not ItemHolding.MATERIALIZED:
+        raise UnsupportedSource(f"{config.dataset_id} is not a materialized dataset")
+    check_pgstac_version(conn)
+    use_pgstac_search_path(conn)
+    if config.updates.detect is ChangeDetection.UNITS:
+        items = await sample_units(config, adapters=MATERIALIZE_SPECS, gateway=gateway, limit=limit)
+    else:
+        outcome = await materialize_items(
+            config, adapters=MATERIALIZE_SPECS, gateway=gateway, known_version=None, limit=limit
+        )
+        items = list(outcome.items)
+    upsert_items(conn, config, items)
+    return tuple(items)
 
 
 def _parse_args(argv: list[str]) -> argparse.Namespace:

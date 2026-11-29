@@ -248,3 +248,26 @@ class TestMisuse:
         gateway, _ = bucket(grid(TILES), [[]])
         with pytest.raises(UnsupportedSource, match="no end"):
             await _run(gateway, config)
+
+
+class TestSample:
+    """``limit`` for the onboarding check (V5): one listing page, never "unchanged", at most ``limit`` items."""
+
+    async def test_a_sample_reads_one_listing_page_and_keeps_the_first_tiles_with_a_file_on_it(self) -> None:
+        gateway, seen = bucket(grid(TILES), [[key("N45E009"), key("S03W060")], [key("N45E006")]])
+        async with gateway:
+            outcome = await materialize_items(
+                _config(), adapters=ADAPTER_SPECS, gateway=gateway, known_version=ETAG, limit=1
+            )
+        assert outcome.status == "loaded"
+        assert [item["id"] for item in outcome.items] == ["ESA_WorldCover_10m_2021_v200_N45E009"]
+        assert len(seen) == 2
+        assert all("if-none-match" not in request.headers for request in seen)
+
+    async def test_a_sample_of_a_listing_short_of_files_is_no_abort(self) -> None:
+        gateway, _ = bucket(grid(TILES), [[key("S03W060")]])
+        async with gateway:
+            outcome = await materialize_items(
+                _config(), adapters=ADAPTER_SPECS, gateway=gateway, known_version=None, limit=5
+            )
+        assert [item["id"] for item in outcome.items] == ["ESA_WorldCover_10m_2021_v200_S03W060"]

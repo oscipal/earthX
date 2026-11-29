@@ -8,6 +8,7 @@
 - **Nachtrag 2026-11-15 (`adr/0033`, angenommen 2026-11-14):** Gelistete Einträge liegen in Postgres und kommen nur über Lauf-Freigaben (Freigabedatei je Lauf und Quelle), nicht als Datei unter `listed/` im Tages-PR; F10 ist aufgehoben. Die Freigabedatei eines Laufs kommt, wo möglich, in den Tages-PR. Betroffen sind §4.1, §4.2, §5.1, §5.4, §6.6, §8, §9, §10.3 und §12; die Stellen tragen je einen Nachtrag. Wo ein Nachtrag und der Text davor sich widersprechen, gilt der Nachtrag.
 - **Nachtrag 2026-11-28 (V3, Otto):** §7.2, Spalte „Prüfschritt“: `elevation` prüft mit `reproject` statt `normalize`; die Stelle trägt einen Nachtrag.
 - **Nachtrag 2026-11-28 (V8):** §7.2: `meteo-grid` ist nutzbar (zwei Vorbilder); Prüfschritt `reproject` statt `value_masking` (Otto, F1 = 1); die Stelle trägt einen Nachtrag.
+- **Nachtrag 2026-11-29 (V5):** §6 umgesetzt als `.github/workflows/onboarding-check.yml` mit dem Prüfcode in `backend/tests_onboarding/`; `materialize` nimmt eine Stichprobe von 5 Items statt „eine Seite bzw. 50“ (§6.3); die Stelle trägt einen Nachtrag.
 - **Datum:** 2026-11-10 (Entwurf, Draft-PR [#321](https://github.com/oscipal/earthX/pull/321)); 2026-11-10 angenommen.
 - **Aufgabe:** M5-29, Auftrag von Otto vom 10.11.2026. Die Nummer 0031 war beim Start frei (auf `main` endet die Reihe mit 0030; die offenen PRs #319 und #320 legen kein ADR an).
 - **Autonomiestufe:** C. Kein Produktivcode.
@@ -305,6 +306,8 @@ Ein Job, Einträge nacheinander (gibt den Abstand je Host von selbst und spart E
 - **Die AOI** entsteht zur Laufzeit aus dem Footprint und steht nirgends: nicht im Code, nicht im Log, nicht in der Tabelle (`CLAUDE.md`, M5-Plan §10).
 - **Tabelle:** ID · erreichbar (Status, ms) · Items (Zahl, s) · Kachel (Status, ms, Anteil gültig) · Job (Status, s, MB gelesen) · Anfragen und Bytes je Host · Hinweis. Ohne Item-IDs und `href`.
 - **Ein roter Schritt** beendet nur den Eintrag, nicht den Lauf.
+
+**Nachtrag 2026-11-29 (V5):** umgesetzt im Workflow `.github/workflows/onboarding-check.yml`; Schritt 1 ist der Health-Check aus `earthx.discovery.health` (M5-24), Kachel, Job und Statistik nutzen die Helfer der allgemeinen Prüfungen (V3). Abweichungen: Stichprobe von 5 Items je Eintrag (`limit` an `materialize`, nur in die Wegwerf-Datenbank, ohne Laufzeile, Löschen und Pyramide); „MB gelesen“ wird nicht gemessen (GDAL liest an `gateway` vorbei), die Grenze halten AOI und Zeit; der Prüfcode ist Testcode, kein Produktivmodul. Plan, Fragen F1–F5 und Probelauf: `docs/plans/m5/v5-pruef-lauf.md`.
 
 ### 6.4 Rücksicht auf die Quellen (`adr/0025` §6.2)
 

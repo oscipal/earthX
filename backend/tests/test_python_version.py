@@ -1,7 +1,7 @@
 """Every place that chooses the Python version chooses the same one (M3-03).
 
 The version is set in five files that nothing ties together: the base image in
-`backend/Dockerfile`, `PYTHON_VERSION` in both workflows, ruff's `target-version`
+`backend/Dockerfile`, `PYTHON_VERSION` in every workflow, ruff's `target-version`
 and the interpreter the SessionStart hook builds the session's venv with. A bump
 that misses one of them still passes everywhere else — CI tests one version, the
 image runs another, and the session a third.
@@ -30,6 +30,7 @@ SOURCES = {
     "backend/Dockerfile": re.compile(r"^FROM\s+python:(\d+\.\d+)-slim\b"),
     ".github/workflows/ci.yml": WORKFLOW_VERSION,
     ".github/workflows/live-smoke.yml": WORKFLOW_VERSION,
+    ".github/workflows/onboarding-check.yml": WORKFLOW_VERSION,
     "pyproject.toml": re.compile(r'^target-version\s*=\s*"py(\d)(\d+)"\s*$'),
     "scripts/setup-cloud-session.sh": re.compile(r"^PYTHON=/usr/bin/python(\d+\.\d+)\s*$"),
 }
@@ -78,7 +79,9 @@ def setup_python_steps_reading_the_env(text: str) -> int:
     return steps
 
 
-@pytest.mark.parametrize("path", [".github/workflows/ci.yml", ".github/workflows/live-smoke.yml"])
+@pytest.mark.parametrize(
+    "path", [".github/workflows/ci.yml", ".github/workflows/live-smoke.yml", ".github/workflows/onboarding-check.yml"]
+)
 def test_every_setup_python_step_reads_the_workflow_version(path: str) -> None:
     """`PYTHON_VERSION` is only one place if every `setup-python` step reads it."""
     assert setup_python_steps_reading_the_env((REPO / path).read_text(encoding="utf-8")) >= 1

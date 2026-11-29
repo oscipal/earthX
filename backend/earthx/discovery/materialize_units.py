@@ -240,6 +240,42 @@ def assemble_item(
     return item
 
 
+def first_items(config: DatasetConfig, units: Iterable[SourceUnit], built: Iterable[BuiltUnit]) -> list[dict[str, Any]]:
+    """The items a first run writes from ``units`` and what was built of them, without a database: per item and asset
+    the contribution of the higher state, then of the younger file (the rule of the core)."""
+    best: dict[Pair, tuple[tuple[int, str], Contribution, ItemState]] = {}
+    for unit, made in zip(units, built, strict=True):
+        rank = (unit.state.rank, unit.validators.last_modified or "")
+        for contribution in made.contributions:
+            if contribution.pair not in best or rank > best[contribution.pair][0]:
+                best[contribution.pair] = (rank, contribution, unit.state)
+    changes: dict[str, dict[str, tuple[Contribution, ItemState] | None]] = defaultdict(dict)
+    for (item_id, asset_key), (_, contribution, state) in best.items():
+        changes[item_id][asset_key] = (contribution, state)
+    items = [assemble_item(config, None, changes[item_id]) for item_id in sorted(changes)]
+    return [item for item in items if item is not None]
+
+
+async def sample_units(
+    config: DatasetConfig, *, adapters: AdapterSpecs, gateway: Gateway, limit: int
+) -> list[dict[str, Any]]:
+    """The items of the last ``limit`` units of the listing by name, built as a first run would (the onboarding check,
+    V5): no state is read or kept. By name, not by age: a sample, not the newest data."""
+    if limit < 1:
+        raise ValueError("a sample holds at least one item")
+    spec = adapters.get(config.source.adapter)
+    if spec is None or spec.units is None:
+        raise UnsupportedSource(f"{config.dataset_id}: {config.source.adapter} lists no units of its source")
+    listing = await spec.units.list_units(config, gateway=gateway, known_groups={})
+    chosen = sorted(listing.units, key=lambda unit: unit.key)[-limit:]
+    if not chosen:
+        return []
+    built = await spec.units.build(config, gateway=gateway, units=chosen)
+    _check_built(config, chosen, built)
+    served = [(unit, made) for unit, made in zip(chosen, built, strict=True) if not made.missing]
+    return first_items(config, (unit for unit, _ in served), (made for _, made in served))[:limit]
+
+
 async def run_units(
     conn: psycopg.Connection, config: DatasetConfig, *, adapters: AdapterSpecs, gateway: Gateway
 ) -> UnitsOutcome:

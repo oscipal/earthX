@@ -388,3 +388,23 @@ class TestRegistryErrors:
         dsm = replace(BEV, source=replace(BEV.source, source_collection_id="ALS DSM"))
         outcome = await _run(source(standard())[0], dsm)
         assert {i["id"] for i in outcome.items} == {f"ALS_DSM_20250915_{tile(c)}" for c in CELLS}
+
+
+class TestSample:
+    """``limit`` for the onboarding check (V5): the dataset feeds of the first tiles only, never "unchanged"."""
+
+    async def test_a_sample_asks_the_feeds_of_the_first_tiles_only(self) -> None:
+        first, _ = source(standard())
+        version = (await _run(first)).source_version
+        gateway, seen = source(standard())
+        outcome = await materialize_items(BEV, adapters=ADAPTER_SPECS, gateway=gateway, known_version=version, limit=1)
+        first_tile = min(tile(cell) for cell in CELLS)
+        assert outcome.status == "loaded"
+        assert [item["id"] for item in outcome.items] == [f"ALS_DTM_20250915_{first_tile}"]
+        assert len(seen) == 2
+
+    async def test_a_sample_with_a_missing_feed_is_no_abort(self) -> None:
+        first_cell = min(CELLS, key=tile)
+        gateway, _ = source(standard(), files={feed_url(first_cell, NEWEST): 404})
+        outcome = await materialize_items(BEV, adapters=ADAPTER_SPECS, gateway=gateway, known_version=None, limit=1)
+        assert (outcome.items, outcome.missing) == ((), 1)

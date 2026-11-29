@@ -240,8 +240,13 @@ async def materialize_items(
     gateway: Gateway,
     known_version: str | None,
     expected_items: int | None = None,
+    limit: int | None = None,
 ) -> MaterializeOutcome:
-    """Build an item for every tile of the newest reference date, or report "unchanged" against the hash."""
+    """Build an item for every tile of the newest reference date, or report "unchanged" against the hash.
+
+    With ``limit`` (the onboarding check, V5): the items of the first ``limit`` tiles of that date, one dataset feed
+    each; never "unchanged", and no abort threshold, which is a share of every tile.
+    """
     if config.source.item_holding is not ItemHolding.MATERIALIZED:
         raise NotMaterialized(
             f"{config.dataset_id} is not materialized; adapters.materialize_items does not build its items"
@@ -262,7 +267,9 @@ async def materialize_items(
     chosen = by_date[newest]
     withheld = sum(len(tiles) for day, tiles in by_date.items() if day != newest)
     version = _version({tile: (newest, entry) for tile, entry in chosen.items()})
-    if version == known_version:
+    if limit is not None:
+        chosen = dict(sorted(chosen.items())[:limit])
+    elif version == known_version:
         return MaterializeOutcome(
             status="unchanged",
             source_version=version,
@@ -306,7 +313,7 @@ async def materialize_items(
         items.append(item)
 
     not_loadable = len(chosen) - len(items)
-    if not_loadable / len(chosen) > MAX_NOT_LOADABLE_FRACTION:
+    if limit is None and not_loadable / len(chosen) > MAX_NOT_LOADABLE_FRACTION:
         raise UpstreamShapeError(
             f"{not_loadable} of {len(chosen)} tiles of {newest} are not loadable — over the 1% abort threshold "
             "(M5-09 plan §4.1)"

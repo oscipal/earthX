@@ -20,9 +20,8 @@ import httpx
 import numpy
 
 from earthx.catalog.registry import DatasetConfig
-from earthx.catalog.source_units import Contribution
 from earthx.discovery.materialize import MATERIALIZE_SPECS
-from earthx.discovery.materialize_units import assemble_item
+from earthx.discovery.materialize_units import first_items
 from earthx.gateway import Gateway, Policy
 from tests.earthx.readers import mini_netcdf
 
@@ -154,14 +153,4 @@ async def units_items(config: DatasetConfig, gateway: Gateway) -> list[dict[str,
     assert units is not None
     listing = await units.list_units(config, gateway=gateway, known_groups={})
     built = await units.build(config, gateway=gateway, units=listing.units)
-    best: dict[tuple[str, str], tuple[tuple[int, str], Contribution, Any]] = {}
-    for unit, made in zip(listing.units, built, strict=True):
-        rank = (unit.state.rank, unit.validators.last_modified or "")
-        for contribution in made.contributions:
-            if contribution.pair not in best or rank > best[contribution.pair][0]:
-                best[contribution.pair] = (rank, contribution, unit.state)
-    changes: dict[str, dict[str, Any]] = {}
-    for (item_id, asset_key), (_, contribution, state) in best.items():
-        changes.setdefault(item_id, {})[asset_key] = (contribution, state)
-    items = [assemble_item(config, None, changes[item_id]) for item_id in sorted(changes)]
-    return [item for item in items if item is not None]
+    return first_items(config, listing.units, built)

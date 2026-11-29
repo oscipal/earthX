@@ -22,6 +22,7 @@ from earthx.catalog.registry import DatasetConfig, ItemState, SpatialExtent
 from earthx.catalog.source_units import BuiltUnit, SourceUnit, UnitListing
 from earthx.discovery import meteoswiss_grid
 from earthx.discovery.materialize import MATERIALIZE_SPECS
+from earthx.discovery.materialize_units import sample_units
 from earthx.readers.reference_store import parse_references
 from tests.catalog.entries import METEOSWISS_DAILY_1KM, METEOSWISS_DAILY_PRECIP_1KM
 from tests.earthx.discovery.mini_archive import (
@@ -350,3 +351,20 @@ class TestBuildRefused:
         unit = listing(archive, TEMPERATURE).units[0]
         with pytest.raises(UpstreamShapeError, match="no file of the entry"):
             build(archive, TEMPERATURE, [replace(unit, key="something-else.nc")])
+
+
+class TestSample:
+    """The sample of the onboarding check (V5): the youngest units only, built as a first run would."""
+
+    def test_a_sample_of_one_builds_one_unit_and_gives_one_item(self, archive: Archive) -> None:
+        async def sample() -> list[dict[str, Any]]:
+            async with archive.gateway() as gateway:
+                return await sample_units(TEMPERATURE, adapters=MATERIALIZE_SPECS, gateway=gateway, limit=1)
+
+        items = asyncio.run(sample())
+        assert len(items) == 1
+        assert len(archive.files_read()) == 1
+
+    def test_a_sample_of_no_item_is_refused(self, archive: Archive) -> None:
+        with pytest.raises(ValueError, match="at least one item"):
+            asyncio.run(sample_units(TEMPERATURE, adapters=MATERIALIZE_SPECS, gateway=archive.gateway(), limit=0))

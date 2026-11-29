@@ -125,8 +125,8 @@ def _parse_listing_page(raw: bytes) -> tuple[list[str], str | None]:
     return keys, token
 
 
-async def _list_map_keys(config: DatasetConfig, prefix: str, *, gateway: Gateway) -> set[str]:
-    """Every key under ``<prefix>/map/``."""
+async def _list_map_keys(config: DatasetConfig, prefix: str, *, gateway: Gateway, one_page: bool = False) -> set[str]:
+    """Every key under ``<prefix>/map/``; with ``one_page`` those of the first page only."""
     keys: list[str] = []
     token: str | None = None
     while True:
@@ -136,7 +136,7 @@ async def _list_map_keys(config: DatasetConfig, prefix: str, *, gateway: Gateway
         response = await gateway.get(f"{config.source.endpoint}/", params=params)
         page, token = _parse_listing_page(response.content)
         keys.extend(page)
-        if token is None:
+        if token is None or one_page:
             return set(keys)
 
 
@@ -182,8 +182,13 @@ async def materialize_items(
     gateway: Gateway,
     known_version: str | None,
     expected_items: int | None = None,
+    limit: int | None = None,
 ) -> MaterializeOutcome:
-    """Build every item of one WorldCover state, or report "unchanged" against the ETag of the grid."""
+    """Build every item of one WorldCover state, or report "unchanged" against the ETag of the grid.
+
+    With ``limit`` (the onboarding check, V5): the first ``limit`` tiles of the grid whose file stands on the first page
+    of the bucket listing; never "unchanged", and no abort threshold, which needs the whole listing.
+    """
     if config.source.item_holding is not ItemHolding.MATERIALIZED:
         raise NotMaterialized(
             f"{config.dataset_id} is not materialized; adapters.materialize_items does not build its items"
@@ -192,7 +197,7 @@ async def materialize_items(
         raise UnsupportedSource(f"{config.dataset_id}: temporal_extent has no end; a WorldCover item needs one")
     version, year = _state(config)
 
-    headers = {"if-none-match": known_version} if known_version else None
+    headers = {"if-none-match": known_version} if known_version and limit is None else None
     response = await gateway.get(f"{config.source.endpoint}{GRID_PATH}", headers=headers)
     if response.status_code == 304:
         return MaterializeOutcome(
@@ -211,7 +216,7 @@ async def materialize_items(
     tiles = _parse_grid(response.content)
 
     prefix = f"{version}/{year}"
-    keys = await _list_map_keys(config, prefix, gateway=gateway)
+    keys = await _list_map_keys(config, prefix, gateway=gateway, one_page=limit is not None)
     if not keys:
         raise UpstreamShapeError(f"the bucket lists no file under {prefix}/map/")
 
@@ -220,6 +225,22 @@ async def materialize_items(
 
     missing = {tile for tile in tiles if key_of(tile) not in keys}
     unknown = keys - {key_of(tile) for tile in tiles}
+    if limit is not None:
+        sample = [
+            _item(f"ESA_WorldCover_10m_{year}_{version}_{tile}", key_of(tile), cell, config=config)
+            for tile, cell in sorted(tiles.items())
+            if tile not in missing
+        ]
+        return MaterializeOutcome(
+            status="loaded",
+            source_version=new_version,
+            listed=len(tiles),
+            in_bucket=len(keys),
+            missing=0,
+            withheld=0,
+            unknown=0,
+            items=tuple(sample[:limit]),
+        )
     if len(missing) / len(tiles) > MAX_NOT_LOADABLE_FRACTION:
         raise UpstreamShapeError(
             f"{len(missing)} of {len(tiles)} grid tiles have no file under {prefix}/map/ — "
