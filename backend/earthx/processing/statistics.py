@@ -38,6 +38,7 @@ __all__ = [
     "BandStatistics",
     "BlockSummary",
     "DISPLAY_BINS",
+    "MAX_VALUE_COUNTS",
     "MEASURE_PERCENTILES",
     "PERCENTILES",
     "PercentileRefinement",
@@ -54,6 +55,9 @@ MEASURE_PERCENTILES = tuple(percent for percent in range(1, 100) if percent not 
 
 #: Bins of :meth:`BandStatistics.histogram`, the one drawn under the range of a band (UI-03d).
 DISPLAY_BINS = 64
+
+#: Distinct values :meth:`BandStatistics.value_counts` lists at most: more than any list of classes in sight (M5-16).
+MAX_VALUE_COUNTS = 64
 
 #: Bins of the float histogram: the upper 16 bits of the order-preserving float32 pattern.
 _KEY_BITS = 16
@@ -386,6 +390,20 @@ class BandStatistics:
             below[:, 0], below[:, -1] = 0.0, 1.0  # the range holds every value, the minimum too
             drawn = numpy.diff(counts @ below)
         return [[round(float(count), 3) for count in drawn], [float(edge) for edge in edges]]
+
+    def value_counts(self, limit: int = MAX_VALUE_COUNTS) -> list[list[int]] | None:
+        """Each value of an integer band of up to 16 bits with how often it counts, ``[[value, count], …]`` rising (M5-16).
+
+        Read from the fixed histogram, which has one bin per value there, so the counts are exact. ``None`` for any other
+        type and for more than ``limit`` distinct values; ``[]`` for a band without a valid value.
+        """
+        if self._kind != "small":
+            return None
+        keys = numpy.flatnonzero(self._histogram)
+        if keys.size > limit:
+            return None
+        low = int(numpy.iinfo(self.dtype).min)
+        return [[int(key) + low, int(self._histogram[key])] for key in keys]
 
 
 @dataclass(slots=True)

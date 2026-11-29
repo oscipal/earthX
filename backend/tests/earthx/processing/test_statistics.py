@@ -315,3 +315,35 @@ class TestTheHistogramToDraw:
     def test_fewer_than_one_bin_is_refused(self, bins: int) -> None:
         with pytest.raises(ValueError, match="at least one bin"):
             _gathered(numpy.arange(5, dtype="uint8")).histogram(bins)
+
+
+class TestValueCounts:
+    """M5-16: the count of each value of a band of few whole values, for the shares of classes."""
+
+    @pytest.mark.parametrize("dtype", ["uint8", "uint16", "int8", "int16"])
+    def test_each_value_with_its_count_rising(self, dtype: str) -> None:
+        pool = [-5, 10, 20, 95] if dtype.startswith("int") else [10, 20, 95, 200]
+        values = RNG.choice(numpy.array(pool, dtype=dtype), 5000)
+        distinct, counts = numpy.unique(values, return_counts=True)
+        assert _gathered(values).value_counts() == [[int(v), int(c)] for v, c in zip(distinct, counts, strict=True)]
+
+    def test_the_order_of_the_blocks_does_not_matter(self) -> None:
+        values = RNG.choice(numpy.array([10, 20, 30, 40, 50], dtype="uint8"), 10_000)
+        assert _gathered(values, 333).value_counts() == _gathered(values, 777, reverse=True).value_counts()
+
+    def test_the_counts_add_up_to_the_count(self) -> None:
+        statistics = _gathered(RNG.choice(numpy.array([10, 20, 30], dtype="uint16"), 4321))
+        assert sum(count for _, count in statistics.value_counts()) == statistics.count == 4321
+
+    def test_more_distinct_values_than_the_limit_list_nothing(self) -> None:
+        values = numpy.arange(65, dtype="uint8")
+        assert _gathered(values).value_counts() is None
+        assert len(_gathered(values).value_counts(limit=65)) == 65
+        assert len(_gathered(values[:64]).value_counts()) == 64
+
+    @pytest.mark.parametrize("dtype", ["float32", "float64", "int32", "uint32"])
+    def test_other_types_list_nothing(self, dtype: str) -> None:
+        assert _gathered(numpy.array([10, 20, 20], dtype=dtype)).value_counts() is None
+
+    def test_a_band_without_a_valid_value_lists_none(self) -> None:
+        assert BandStatistics("uint8").value_counts() == []
