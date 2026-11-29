@@ -1,6 +1,6 @@
 # ADR 0041 — Kachel ohne Darstellungsangaben zeigt den Standard-Look
 
-- **Status:** Entwurf, Stufe A. Auftrag von Otto vom 28.11.2026 (Folge aus `docs/plans/m5/v3-allgemeine-pruefungen.md` §6); die Richtung, den Standard-Look zu nehmen, hat Otto im Auftrag gesetzt.
+- **Status:** **Angenommen** von Otto am 2026-11-29. Stufe A, Auftrag von Otto vom 28.11.2026 (Folge aus `docs/plans/m5/v3-allgemeine-pruefungen.md` §6). Zu Punkt 3: Die gemessenen Bänder ohne Angaben bleiben vorerst so; das Lesen über die Statistik kommt mit der API in M6.
 - **Datum:** 2026-11-28.
 - **Betroffen:** `backend/earthx/api/standard_look.py` (neu), `backend/earthx/api/tiler.py` (Verdrahtung der Kachel und ihres TileJSON), `adr/0001` Z4 (Wortlaut „Kachel-URL sagt alles“), `adr/0035`.
 
@@ -14,7 +14,7 @@ Nennt eine Kachel- oder TileJSON-Anfrage **keine** Darstellungsangabe (`rescale`
 
 1. Das Asset des Standardbilds (`default_render`) nimmt dessen Streckung (in den gespeicherten Zahlen, die die Kachel liest) und Farbtafel; bei `first_present` das Paar des erfragten Assets.
 2. Jedes andere Band nimmt den Look der Collection (`look_of`), sofern er einen **festen** Bereich hat; der Bereich wird mit `band_scaling` aus der Einheit des Bands in die gespeicherten Zahlen zurückgerechnet.
-3. Ein Band mit gemessenem Look (Streckung nach der Szene) bleibt, wie es war: Die Zahlen gäbe nur ein Lesen der Szene; der Viewer misst sie. Offen für eine Folgeaufgabe (Lesen über die Statistik mit Cache).
+3. Ein Band mit gemessenem Look (Streckung nach der Szene) bleibt, wie es war: Die Zahlen gäbe nur ein Lesen der Szene; der Viewer misst sie. Folge in M6 mit der API (Lesen über die Statistik mit Cache).
 
 **Angaben der Anfrage haben immer Vorrang.** Nennt die Anfrage irgendeinen Teil eines Looks, wird nichts ergänzt: ein `rescale` allein bleibt grau, ein `colormap_name` allein behält seine bisherige Wirkung. Der Viewer ändert sich nicht. `resampling` gehört nicht zum Look und wird nicht ergänzt.
 
