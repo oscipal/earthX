@@ -223,7 +223,8 @@ Ziel K3: Ein Datensatz besteht nur aus **eigenen Dateien**.
 
 - **Häkchen in der Tabelle** (Bericht, §5.4): je Datensatz „☐ remove“. Am Handy setzbar, ohne Kommentar [A].
 - **Review-Kommentare** an Zeilen der YAML wie heute.
-- **Wer arbeitet sie ab?** Der nächste geplante Lauf, **bevor** er Neues anbindet (Schritt A in §5.1):
+- **Nachtrag 2026-11-29 (V7, F6, Otto):** Ersetzt den Rest dieses Punkts und die beiden folgenden. Review-Punkte zu einem Onboarding-PR schickt Otto an die Sitzung, die ihn geöffnet hat (eine Sitzung pusht nur auf ihren eigenen Branch). Ein neuer Lauf fasst fremde PR-Branches nie an: Schritt A liest nur seine offenen Onboarding-PRs (am Titel erkannt) und meldet offene Kommentare und gesetzte Kästchen in der Abschlussnachricht. Das Abarbeiten (Commit „Remove <id> from this batch“, `hold` bzw. `blocked.yaml`, Antwort am Kommentar) bleibt wie unten beschrieben, aber in der Eröffnungssitzung; es steht in `docs/onboarding-lauf.md`. Der Satz zum Konflikt mit `CLAUDE.md` entfällt: Der Lauf beobachtet nichts.
+- **Wer arbeitet sie ab?** Der nächste geplante Lauf, **bevor** er Neues anbindet (Schritt A in §5.1) *(ersetzt, siehe Nachtrag)*:
   - je Kommentar ein Commit auf dem Branch des offenen PR, Antwort am Kommentar;
   - je Häkchen ein Commit „Remove <id> from this batch“, der die Dateien des Datensatzes löscht; Grund aus dem Kommentar, sonst „removed by Otto“, als `hold` in `onboarding.yaml` oder, wenn Otto „ablehnen“ schreibt, als Eintrag in `rejected.yaml`;
   - nie Force-Push, nie Merge.
@@ -288,7 +289,7 @@ Nach Projektplan §3.2: Hauptsession Opus mit mittlerem Effort (Reihenfolge ausf
 - **Nur Branches dieses Repos:** `if: github.event.pull_request.head.repo.full_name == github.repository`. Ein PR aus einem Fork bekommt keinen Lauf mit Netz zu fremden Hosts [A].
 - **Nie `pull_request_target`:** Code aus dem PR liefe mit Schreibrechten [S].
 - **Kein Pflicht-Check:** Ein PR darf nie rot werden, weil eine Quelle hustet (`adr/0002` T-D) [P]. Der Lauf ist Auskunft für Otto, nicht Tor.
-- **`permissions: contents: read`**, kein Secret. Das Ergebnis steht in der Zusammenfassung des Jobs (`$GITHUB_STEP_SUMMARY`) und als Artefakt (JSON). Die Session überträgt die Tabelle beim nächsten Lauf in den PR-Text. Ein Kommentar direkt am PR bräuchte Schreibrecht neben Code aus dem PR; der sichere Weg dafür ist ein zweiter Workflow über `workflow_run` [S]. Das ist mehr Aufwand und Option in F9.
+- **`permissions: contents: read`**, kein Secret. Das Ergebnis steht in der Zusammenfassung des Jobs (`$GITHUB_STEP_SUMMARY`) und als Artefakt (JSON). Die Session überträgt die Tabelle beim nächsten Lauf in den PR-Text. Ein Kommentar direkt am PR bräuchte Schreibrecht neben Code aus dem PR; der sichere Weg dafür ist ein zweiter Workflow über `workflow_run` [S]. Das ist mehr Aufwand und Option in F9. **Nachtrag 2026-11-29 (V7, F6, Otto):** Das Übertragen der Tabelle in den PR-Text macht die Sitzung, die den PR geöffnet hat, nicht ein späterer Lauf (§5.3).
 - **Löst ein PR der Session den Workflow aus?** Ereignisse des eingebauten `GITHUB_TOKEN` starten keine Workflows (`adr/0025` §6.5) [P\*]. Die Session öffnet PRs über die GitHub-App; deren Ereignisse lösen Workflows aus [S]. Vor dem Bau an einem Probe-PR prüfen.
 - **Ergebnis je Eintrag zwischenspeichern:** Schlüssel ist der Hash der YAML. Ein Commit, der nur einen Datensatz ändert, prüft nur diesen neu (K5).
 

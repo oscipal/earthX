@@ -1,6 +1,6 @@
 # V7 — Lauf-Dokument des Onboardings und Nachträge in `CLAUDE.md`: Plan-Schritt
 
-**Status (29.11.2026):** Plan mit Fragen F1–F5; umgesetzt im Draft-PR [#463](https://github.com/oscipal/earthX/pull/463). Antworten Otto (§9a): F1, F2, F4, F5 = 1; F3 = Empfehlung; eigener Branch der Sitzung. Offen: F6.
+**Status (29.11.2026):** Plan mit Fragen F1–F5; umgesetzt im Draft-PR [#463](https://github.com/oscipal/earthX/pull/463). Antworten Otto (§9a): F1, F2, F4, F5 = 1; F3 = Empfehlung; eigener Branch der Sitzung. F6 beantwortet: weder 1 noch 2 (§9a).
 **Aufgabe:** Vorarbeit V7 aus `adr/0031` §12 (Ergänzungen 2–4), Auftrag von Otto vom 29.11.2026. **Stufe A** (Doku und Vorlagen, kein Produktivcode); die Fragen in §9 sind Stufe-B-Entscheidungen und halten nur den jeweiligen Teil an.
 **Erlaubnis (Otto, 29.11.2026):** `CLAUDE.md` und `.github/pull_request_template.md` dürfen geändert werden. Sonst nichts unter `.github/`, `.claude/` und `CODEOWNERS`.
 **Grundlagen:** `adr/0031` §4.2, §5 (Ablauf, Commits, Review-Punkte, Bericht), §8, §9, §10.3, §11, §12, §14 (Ergänzungen 1–4); `adr/0033` §8.4 mit dem Nachtrag zum Weg des Lauf-PR; `adr/0040` §8; die Pläne `v2-profile.md`, `v3-allgemeine-pruefungen.md`, `v4-live-smoke.md`, `v5-pruef-lauf.md`, `v6-warteschlange.md`, `v8-meteo-grid.md`; Entscheidungslog 2026-11-28 „Onboarding, Umfang in M5 (Otto)“.
@@ -55,7 +55,7 @@ Stand: `main` 1217037, 29.11.2026, sauberer Checkout, kein Netz. Ich habe die Sc
 
 **Ergebnis:** `go = 0`. Der Lauf endet nach Schritt C mit „nichts zu tun“: kein Branch, kein Commit, kein PR. Das deckt sich mit dem Entscheidungslog (V6, Antworten Otto: „0 voll, 0 angehalten, 45 gelistet, 39 warten auf einen Adapter“); seitdem ist kein Kandidat hinzugekommen.
 
-**Nicht erprobt (A):** Schritt D (Anbinden) und die Review-Schleife; es gab weder einen vollen Kandidaten noch einen offenen PR. Beides erprobt erst der erste echte Lauf. Das ist die Annahme, die der Abschnitt „Erster Lauf“ des Lauf-Dokuments offen benennt (§5.3).
+**Nicht erprobt (A):** Schritt D (Anbinden) und das Lesen offener PRs in Schritt A; es gab weder einen vollen Kandidaten noch einen offenen PR. Beides erprobt erst der erste echte Lauf. Das ist die Annahme, die der Abschnitt „Erster Lauf“ des Lauf-Dokuments offen benennt (§5.3).
 
 **Was die Lage ändern würde (A):** (1) ein Profil für die Kategorie `other`, das 4 FSDI-Kandidaten sofort auf `full` brächte (heute ohne Vorbild; V8 verlangt zwei Einträge je Profil, `adr/0031` §7.2); (2) ein CKAN-Adapter plus ein Format für HDF5 (39 Kandidaten); (3) `adr/0040` S1–S4 für neue STAC-Quellen. Alles nach der Abnahme von M5 und nicht Teil dieser Aufgabe.
 
@@ -70,7 +70,7 @@ Stand: `main` 1217037, 29.11.2026, sauberer Checkout, kein Netz. Ich habe die Sc
 | Start | der **Startsatz** (§4.2), Handstart und geplante Aufgabe identisch; Modelle und Grenzen der Aufgabe (`adr/0031` §5.6, F13) |
 | Regeln | was nie geschieht (`adr/0031` §9 letzter Absatz, `CLAUDE.md`); Sprache; keine AOI, keine Item-IDs, keine `href` im Text |
 | Schritt 0 | Orientierung: `main` holen, Pflichtdokumente in der Reihenfolge von `CLAUDE.md` |
-| Schritt A | offene Onboarding-PRs: Kommentare und Häkchen abarbeiten (`adr/0031` §5.3) |
+| Schritt A | offene Onboarding-PRs **nur lesen** und in der Abschlussnachricht melden (F6, §9a); Anleitung für die Sitzung, die den PR geöffnet hat |
 | Schritt B | Rückstau-Regel: ab zwei offenen Onboarding-PRs nichts Neues |
 | Schritt C | Warteschlange: Befehl, Auswertung, **Entscheidung „nichts zu tun“** (§4.3) |
 | Schritt D | je Kandidat: `implementer`, Dateien, zwei Commits, gezielte Tests, Abbruchregeln (`adr/0031` §5.2, §9) |
@@ -88,9 +88,9 @@ Zusatz von Hand, optional: **„Nur lesen.“** Der Lauf liest PRs und Warteschl
 
 ### 4.3 „Nichts zu tun“
 
-Der Lauf endet ohne neuen PR, sobald einer dieser Fälle zutrifft; Schritt A ist dann schon erledigt:
+Der Lauf endet ohne neuen PR, sobald einer dieser Fälle zutrifft; Schritt A hat dann nur gelesen:
 
-1. **Schritt A hat Arbeit** (Kommentare oder Häkchen an einem offenen Onboarding-PR): erledigen, Commits auf dessen Branch. Das ist keine neue PR-Öffnung.
+1. **Schritt A** hat offene Review-Punkte gefunden: nur melden, nichts ändern.
 2. **Schritt B:** zwei offene Onboarding-PRs → nichts Neues.
 3. **Schritt C:** `summary.go == 0` → **nichts Neues anzubinden**: kein Branch, kein Commit, **kein PR**. Auch kein Eintrag in `onboarding.yaml`: ohne Anlass gibt es nichts festzuhalten (hält Schritt D etwas an, gilt F3, siehe unten).
 
@@ -124,7 +124,7 @@ Kein Abschnitt „Lauf-Freigaben gelisteter Einträge“: Die Übernahme der `ha
 
 ### 5.3 Erster Lauf: offen benannte Annahmen
 
-Im Lauf-Dokument unter „Erster Lauf“, damit der erste echte Bericht sie beantwortet: (1) lösen PRs der GitHub-App den Prüflauf aus (`adr/0031` §6.2; V5 offen); (2) sind die Kästchen klickbar; (3) kann eine spätere Sitzung auf den Branch eines offenen Onboarding-PR pushen (F6; der Lauf selbst nutzt seit §9a den eigenen Branch); (4) Zeit je Datensatz und Kontingent (§5.5 des ADR, Schätzung [A]). Dazu gilt für Schritt D: Er war nie mit echtem Kandidaten erprobt.
+Im Lauf-Dokument unter „Erster Lauf“, damit der erste echte Bericht sie beantwortet: (1) lösen PRs der GitHub-App den Prüflauf aus (`adr/0031` §6.2; V5 offen); (2) sind die Kästchen klickbar; (3) Zeit je Datensatz und Kontingent (§5.5 des ADR, Schätzung [A]). Dazu gilt für Schritt D: Er war nie mit echtem Kandidaten erprobt.
 
 ---
 
@@ -134,7 +134,7 @@ Ein neuer Abschnitt **„Onboarding-Läufe“** nach „Arbeitsweise“; die Sä
 
 1. **Merge-Commit, nie Squash** für Onboarding-PRs, damit die Commits je Datensatz einzeln bleiben und einzeln zurückgenommen werden können (`adr/0031` §5.2, F14). Gemergt wird nur von Otto.
 2. **Ausnahme vom Richtwert:** Der Richtwert von etwa 400 Zeilen gilt für alles außerhalb der Dateien der Datensätze (Eintrag, Fixture-Beschreibung, erzeugtes Prozess-Fixture); Otto liest die Abweichungsliste (F6).
-3. **Review-Schleife:** Der Onboarding-Lauf liest beim Start seine eigenen offenen Onboarding-PRs und arbeitet Kommentare und „remove“-Kästchen ab, mit je einem Commit auf dem Branch des PR; kein Force-Push, kein Merge (F4). Das ist die einzige Ausnahme von „PRs nicht selbst beobachten und keine Check-ins planen“: Er beobachtet nicht und plant nichts, er liest beim nächsten geplanten Start.
+3. **Review-Schleife:** Review-Punkte zu einem Onboarding-PR gehen an die Sitzung, die ihn geöffnet hat; ein neuer Lauf fasst fremde PR-Branches nie an, liest beim Start nur seine offenen Onboarding-PRs und meldet offene Kommentare und „remove“-Kästchen in der Abschlussnachricht (F6, §9a). Es bleibt bei „PRs nicht selbst beobachten und keine Check-ins planen“.
 4. **Stufe A nach Profil:** Ein Datensatz, den die Warteschlange mit Weg „voll“ und Profil meldet, ist Stufe A mit Bericht; was nach `adr/0031` §9 anhält, bleibt B oder C (F12).
 
 Dazu in „Ohne Rückfrage nicht ändern“ **nichts**: Die Liste bleibt, die Erlaubnis gilt nur für diese Aufgabe.
@@ -186,14 +186,16 @@ Heute läuft ein täglicher Lauf leer (§3): `go = 0` und keine offenen PRs. Er 
 2. Du lieferst die Werte mit der Bestätigung (neues Feld in `onboarding.yaml`)
 3. Fall 7 gilt, bis du die Zeile selbst eintragen lässt
 
-**F6 — Review-Schleife und eigener Branch (neu aus Ottos Antwort zum Branch)?** Eine Sitzung pusht nur auf ihren eigenen Branch (Projektregel). Eine spätere Sitzung kann deshalb nicht auf den Branch eines offenen Onboarding-PR pushen, und Schritt A (`adr/0031` §5.3) wirkt nicht.
-1. Du erlaubst es ausdrücklich für die geplante Aufgabe (Push auf Branches offener Onboarding-PRs, am Titel erkannt); bis dahin meldet Schritt A die offenen Punkte in der Abschlussnachricht und ändert nichts (so ist es gebaut) **(Empfehlung)**
-2. Die Review-Punkte kommen als neuer PR auf dem eigenen Branch der Sitzung, gestapelt auf den alten Branch; mehr Handarbeit beim Merge
-3. Du startest für Review-Punkte von Hand eine Sitzung auf dem Branch des PR (wie heute)
+**F6 — Review-Schleife und eigener Branch (neu aus Ottos Antwort zum Branch)?** *Antwort Otto: weder 1 noch 2, siehe §9a.* Eine Sitzung pusht nur auf ihren eigenen Branch (Projektregel); eine spätere Sitzung kann nicht auf den Branch eines offenen Onboarding-PR pushen.
+1. Du erlaubst den Push auf Branches offener Onboarding-PRs für die geplante Aufgabe
+2. Review-Punkte als gestapelter PR auf dem eigenen Branch
+3. Du startest für Review-Punkte von Hand eine Sitzung auf dem Branch des PR
 
 ## 9a. Antworten Otto (29.11.2026)
 
-F1 = 1, F2 = 1, F4 = 1, F5 = 1. **F3: Empfehlung (Option 2):** Liefert der Lauf nur `hold`-Vorschläge, öffnet er einen kleinen Draft-PR nur mit den `hold`-Zeilen. **Branch:** Eine Cloud-Sitzung pusht nur auf ihren eigenen Branch; der Lauf nutzt ihn, Datum und „Onboarding“ stehen im PR-Titel (`Onboarding <datum>: <n> datasets`), nicht im Branch-Namen. Der Lauf erkennt seine PRs am Titel. Folge F6.
+F1 = 1, F2 = 1, F4 = 1, F5 = 1. **F3: Empfehlung (Option 2):** Liefert der Lauf nur `hold`-Vorschläge, öffnet er einen kleinen Draft-PR nur mit den `hold`-Zeilen. **Branch:** Eine Cloud-Sitzung pusht nur auf ihren eigenen Branch; der Lauf nutzt ihn, Datum und „Onboarding“ stehen im PR-Titel (`Onboarding <datum>: <n> datasets`), nicht im Branch-Namen. Der Lauf erkennt seine PRs am Titel.
+
+**F6 = weder 1 noch 2 (Otto):** Review-Punkte zu einem Onboarding-PR schickt Otto wie bei allen PRs an die Sitzung, die ihn geöffnet hat (Projektregel: Rückfragen und Review-Punkte gehen in die bestehende Sitzung). Ein neuer Lauf fasst fremde PR-Branches nie an und meldet offene Kommentare nur in der Abschlussnachricht. Folgen: Schritt A liest nur; die Anleitung zum Abarbeiten steht im Lauf-Dokument für die Eröffnungssitzung; die Übernahme des Prüflauf-Ergebnisses in den PR-Text macht ebenfalls die Eröffnungssitzung (Abweichung von `adr/0031` §6.2, Punkt zu `permissions`: „Die Session überträgt die Tabelle beim nächsten Lauf in den PR-Text“).
 
 ---
 
