@@ -214,20 +214,21 @@ def test_a_client_that_hangs_up_while_its_tile_waits_takes_no_place_and_reads_no
     rig.read_s = 2.0  # the places are held for 4 s: far longer than anything the client does below
     monkeypatch.setattr(reading.TileGate, "POLL_S", 0.01)
 
-    async def scenario() -> tuple[int, float, int]:
+    async def scenario() -> tuple[int, bool, int]:
         tasks, client = await _storm(rig, 2, settle=0.0)
         await _places_taken(rig, 2)  # both places are taken, whatever the speed of the machine
         opened_before = len(rig.scenes.opened)
-        status, took = await _call(rig.app, _path(extension="npy"), hang_up_after=0.1)
+        status, _ = await _call(rig.app, _path(extension="npy"), hang_up_after=0.1)
+        places_still_held = not any(task.done() for task in tasks)  # it left before a place came, not because one did
         opened_by_it = len(rig.scenes.opened) - opened_before
         responses = await asyncio.gather(*tasks)
         assert [r.status_code for r in responses] == [200, 200]
         await client.aclose()
-        return status, took, opened_by_it
+        return status, places_still_held, opened_by_it
 
-    status, took, opened_by_it = asyncio.run(scenario())
+    status, places_still_held, opened_by_it = asyncio.run(scenario())
     assert status == 499
-    assert took < 2.0, f"it left after {took:.2f} s: not when it was noticed, but when a place came"
+    assert places_still_held, "it left when a place came, not when it was noticed"
     assert opened_by_it == 0, "nothing was read for a client that was no longer there"
     assert rig.most_reading <= reading.MAX_CONCURRENT_TILES
 
@@ -267,21 +268,21 @@ def test_a_tile_that_waited_is_read_with_its_whole_time_budget(rig: Rig, monkeyp
 def test_a_tile_of_a_pyramid_does_not_wait_behind_the_tiles_of_a_mosaic(rig: Rig) -> None:
     """The pyramid tile of a dataset takes no place: asked while the places are taken, it answers at once.
 
-    The answer here is a refusal (the process has no store), which is the point: how long it takes to say so.
+    The answer here is a refusal (the process has no store), which is the point: that it comes while the tiles of the
+    mosaic still hold every place, whatever the clock says.
     """
     rig.read_s = 2.0  # the places are held for 4 s
 
-    async def scenario() -> float:
+    async def scenario() -> bool:
         tasks, client = await _storm(rig, 6, settle=0.0)
         await _places_taken(rig, 2)
-        started = time.monotonic()
         status, _ = await _call(rig.app, "/collections/synthetic-terrain/overview/tiles/WebMercatorQuad/3/0/0.npy")
-        waited = time.monotonic() - started
         assert status in (400, 404, 503)
+        mosaic_still_reading = not any(task.done() for task in tasks)
         await _end(tasks, client)
-        return waited
+        return mosaic_still_reading
 
-    assert asyncio.run(scenario()) < 2.0, "it waited for the places of the mosaic"
+    assert asyncio.run(scenario()), "it waited for the places of the mosaic"
 
 
 # The pyramid tiles: one read of an object, and a rendering, each in a thread of the pool. A slow store must not fill it.
@@ -402,21 +403,39 @@ def test_a_client_that_hangs_up_while_its_pyramid_tile_waits_reads_nothing(slow_
 
 
 def test_a_pyramid_tile_does_not_wait_behind_the_file_reads_of_a_mosaic(slow_store: Rig) -> None:
-    """The two gates are apart: both places of the file reads taken, a pyramid tile still comes at once."""
+    """The two gates are apart: both places of the file reads taken, a pyramid tile still comes at once.
+
+    The proof is the order of the events, not a number of seconds: the pyramid tile is answered while both places of
+    the file reads are still held, and it never queues at their gate. Were the gates one, the tile would queue there and
+    the places would be given back first (the watcher below ends the wait), so the order or the queue would show it.
+    """
     from earthx.access.mosaic_tiles import TILE_GATE
 
     slow_store.read_s = 0.01
 
-    async def scenario() -> float:
+    async def scenario() -> tuple[list[str], int]:
+        events: list[str] = []
         taken = [await TILE_GATE.enter(_never_gone) for _ in range(TILE_GATE.places)]
         client = slow_store.client()
-        started = time.monotonic()
-        response = await client.get(pyramid_path(RELIEF_ID, 6))
-        took = time.monotonic() - started
+        asked = asyncio.ensure_future(client.get(pyramid_path(RELIEF_ID, 6)))
+
+        async def queued_at_the_file_reads() -> None:
+            while TILE_GATE.waiting == 0:
+                await asyncio.sleep(0.005)  # a turn of the loop between two looks, not a limit
+            events.append("the pyramid tile queued at the gate of the file reads")
+
+        watcher = asyncio.ensure_future(queued_at_the_file_reads())
+        await asyncio.wait({asked, watcher}, return_when=asyncio.FIRST_COMPLETED)
+        if asked.done():
+            events.append("the pyramid tile was answered")
+        watcher.cancel()
+        events.append("the places of the file reads were given back")
         for place in taken:
             place.release()
+        response = await asked
         await client.aclose()
-        assert response.status_code == 200
-        return took
+        return events, response.status_code
 
-    assert asyncio.run(scenario()) < 1.0
+    events, status = asyncio.run(scenario())
+    assert events == ["the pyramid tile was answered", "the places of the file reads were given back"]
+    assert status == 200
