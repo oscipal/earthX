@@ -1,6 +1,6 @@
 # V7 — Lauf-Dokument des Onboardings und Nachträge in `CLAUDE.md`: Plan-Schritt
 
-**Status (29.11.2026):** Plan mit Fragen F1–F5; Antworten Otto stehen aus. Umgesetzt wird nach den Empfehlungen im selben Draft-PR (§10); was an einer offenen Frage hängt, ist im PR-Text benannt.
+**Status (29.11.2026):** Plan mit Fragen F1–F5; umgesetzt im Draft-PR [#463](https://github.com/oscipal/earthX/pull/463). Antworten Otto (§9a): F1, F2, F4, F5 = 1; F3 = Empfehlung; eigener Branch der Sitzung. Offen: F6.
 **Aufgabe:** Vorarbeit V7 aus `adr/0031` §12 (Ergänzungen 2–4), Auftrag von Otto vom 29.11.2026. **Stufe A** (Doku und Vorlagen, kein Produktivcode); die Fragen in §9 sind Stufe-B-Entscheidungen und halten nur den jeweiligen Teil an.
 **Erlaubnis (Otto, 29.11.2026):** `CLAUDE.md` und `.github/pull_request_template.md` dürfen geändert werden. Sonst nichts unter `.github/`, `.claude/` und `CODEOWNERS`.
 **Grundlagen:** `adr/0031` §4.2, §5 (Ablauf, Commits, Review-Punkte, Bericht), §8, §9, §10.3, §11, §12, §14 (Ergänzungen 1–4); `adr/0033` §8.4 mit dem Nachtrag zum Weg des Lauf-PR; `adr/0040` §8; die Pläne `v2-profile.md`, `v3-allgemeine-pruefungen.md`, `v4-live-smoke.md`, `v5-pruef-lauf.md`, `v6-warteschlange.md`, `v8-meteo-grid.md`; Entscheidungslog 2026-11-28 „Onboarding, Umfang in M5 (Otto)“.
@@ -44,7 +44,7 @@ Stand: `main` 1217037, 29.11.2026, sauberer Checkout, kein Netz. Ich habe die Sc
 
 | Schritt | Ergebnis |
 |---|---|
-| Offene PRs (GitHub, `state=open`) | **0**; kein Branch `onboarding/…` oder `harvest/…` auf `origin` |
+| Offene PRs (GitHub, `state=open`) | **0**; kein Branch `onboarding/…` oder `harvest/…` auf `origin` (den Namen `onboarding/…` gibt es seit §9a nicht mehr; die Prüfung galt dem Stand vor der Änderung) |
 | Rückstau-Regel | 0 offene Onboarding-PRs, also kein Rückstau |
 | `python -m earthx.discovery.queue --json` | Exit 0; **45 Kandidaten: voll 0, angehalten 0, gelistet 45, abgezogen 0, unlesbar 0, veraltete Steuerung 0** |
 | Gründe (je Kandidat, mehrere möglich) | `profile` 45, `adapter` 39, `series` 33, `format` 21 (22 Nennungen: ein Kandidat hat `hdf5` und „unbekannt“) |
@@ -92,11 +92,11 @@ Der Lauf endet ohne neuen PR, sobald einer dieser Fälle zutrifft; Schritt A ist
 
 1. **Schritt A hat Arbeit** (Kommentare oder Häkchen an einem offenen Onboarding-PR): erledigen, Commits auf dessen Branch. Das ist keine neue PR-Öffnung.
 2. **Schritt B:** zwei offene Onboarding-PRs → nichts Neues.
-3. **Schritt C:** `summary.go == 0` → **nichts Neues anzubinden**: kein Branch, kein Commit, **kein PR**. Auch kein Eintrag in `onboarding.yaml`: ohne PR hat der Lauf nichts, worin er ihn festhalten könnte (F3 für den Fall, dass Schritt D etwas anhält).
+3. **Schritt C:** `summary.go == 0` → **nichts Neues anzubinden**: kein Branch, kein Commit, **kein PR**. Auch kein Eintrag in `onboarding.yaml`: ohne Anlass gibt es nichts festzuhalten (hält Schritt D etwas an, gilt F3, siehe unten).
 
 Die Abschlussnachricht (Deutsch, drei bis fünf Zeilen, F2) nennt: Datum, `main`-Stand, offene Onboarding-PRs (Zahl), Kandidaten gesamt, voll / angehalten / gelistet, **wie viele wegen fehlendem Adapter, Format oder Profil warten** (Ergänzung 1, §5.4 des ADR) und die Zeile „nichts angebunden, kein PR“. Kein „leerer“ Bericht-PR, kein Dauer-Issue.
 
-Ein Lauf mit `go > 0`, bei dem **alle** Kandidaten anhalten oder nach zwei Versuchen rot sind, bindet nichts an. Ob er dann einen kleinen PR nur mit `hold`-Zeilen öffnet, regelt F3; ohne Antwort öffnet er **keinen** (der vorsichtigere Weg), und die Vorschläge stehen in der Abschlussnachricht.
+Ein Lauf mit `go > 0`, bei dem **alle** Kandidaten anhalten oder nach zwei Versuchen rot sind, bindet nichts an. Dann öffnet er einen **kleinen Draft-PR nur mit den `hold`-Zeilen** (F3 = Empfehlung, §9a); gibt es nichts anzuhalten, öffnet er keinen.
 
 ---
 
@@ -124,7 +124,7 @@ Kein Abschnitt „Lauf-Freigaben gelisteter Einträge“: Die Übernahme der `ha
 
 ### 5.3 Erster Lauf: offen benannte Annahmen
 
-Im Lauf-Dokument unter „Erster Lauf“, damit der erste echte Bericht sie beantwortet: (1) lösen PRs der GitHub-App den Prüflauf aus (`adr/0031` §6.2; V5 offen); (2) sind die Kästchen klickbar; (3) darf die Cloud-Sitzung auf einen Branch `onboarding/<datum>` pushen, oder nur auf ihren eigenen; (4) Zeit je Datensatz und Kontingent (§5.5 des ADR, Schätzung [A]). Dazu gilt für Schritt D: Er war nie mit echtem Kandidaten erprobt.
+Im Lauf-Dokument unter „Erster Lauf“, damit der erste echte Bericht sie beantwortet: (1) lösen PRs der GitHub-App den Prüflauf aus (`adr/0031` §6.2; V5 offen); (2) sind die Kästchen klickbar; (3) kann eine spätere Sitzung auf den Branch eines offenen Onboarding-PR pushen (F6; der Lauf selbst nutzt seit §9a den eigenen Branch); (4) Zeit je Datensatz und Kontingent (§5.5 des ADR, Schätzung [A]). Dazu gilt für Schritt D: Er war nie mit echtem Kandidaten erprobt.
 
 ---
 
@@ -171,9 +171,9 @@ Heute läuft ein täglicher Lauf leer (§3): `go = 0` und keine offenen PRs. Er 
 2. Wie 1, dazu eine Push-Nachricht
 3. Als Kommentar in einem Sammel-Issue
 
-**F3 — Läuft nur `hold` an (alle Kandidaten angehalten oder rot, nichts angebunden)?**
-1. Kein PR; die `hold`-Vorschläge stehen nur in der Abschlussnachricht, du trägst sie ein oder sagst es **(vorsichtigster Weg; so ist es bis zu deiner Antwort gebaut)**
-2. Ein kleiner Draft-PR nur mit den `hold`-Zeilen in `onboarding.yaml` (kein leerer PR; hält fest, was angehalten ist, damit der nächste Lauf nicht jeden Tag denselben Kandidaten erneut versucht) **(Empfehlung)**
+**F3 — Läuft nur `hold` an (alle Kandidaten angehalten oder rot, nichts angebunden)?** *Antwort Otto: 2.*
+1. Kein PR; die `hold`-Vorschläge stehen nur in der Abschlussnachricht, du trägst sie ein oder sagst es
+2. Ein kleiner Draft-PR nur mit den `hold`-Zeilen in `onboarding.yaml` (kein leerer PR; hält fest, was angehalten ist, damit der nächste Lauf nicht jeden Tag denselben Kandidaten erneut versucht) **(Empfehlung, gebaut)**
 3. Die Zeilen in den nächsten Tages-PR legen; ohne PR bleiben sie liegen
 
 **F4 — Reichweite der PR-Vorlage?**
@@ -185,6 +185,15 @@ Heute läuft ein täglicher Lauf leer (§3): `go = 0` und keine offenen PRs. Er 
 1. Der Lauf schreibt die Zeile mit vorsichtigen Werten (`connections: 2`, `interval_s: 1.0`, `reason` mit Quelle) in den Commit des ersten Datensatzes des Hosts und führt sie im Bericht (Abschnitt 4); du liest sie beim Merge. Was die Quelle in `robots.txt` oder AGB sagt, kennt die Sitzung ohne Netz nicht **(Empfehlung)**
 2. Du lieferst die Werte mit der Bestätigung (neues Feld in `onboarding.yaml`)
 3. Fall 7 gilt, bis du die Zeile selbst eintragen lässt
+
+**F6 — Review-Schleife und eigener Branch (neu aus Ottos Antwort zum Branch)?** Eine Sitzung pusht nur auf ihren eigenen Branch (Projektregel). Eine spätere Sitzung kann deshalb nicht auf den Branch eines offenen Onboarding-PR pushen, und Schritt A (`adr/0031` §5.3) wirkt nicht.
+1. Du erlaubst es ausdrücklich für die geplante Aufgabe (Push auf Branches offener Onboarding-PRs, am Titel erkannt); bis dahin meldet Schritt A die offenen Punkte in der Abschlussnachricht und ändert nichts (so ist es gebaut) **(Empfehlung)**
+2. Die Review-Punkte kommen als neuer PR auf dem eigenen Branch der Sitzung, gestapelt auf den alten Branch; mehr Handarbeit beim Merge
+3. Du startest für Review-Punkte von Hand eine Sitzung auf dem Branch des PR (wie heute)
+
+## 9a. Antworten Otto (29.11.2026)
+
+F1 = 1, F2 = 1, F4 = 1, F5 = 1. **F3: Empfehlung (Option 2):** Liefert der Lauf nur `hold`-Vorschläge, öffnet er einen kleinen Draft-PR nur mit den `hold`-Zeilen. **Branch:** Eine Cloud-Sitzung pusht nur auf ihren eigenen Branch; der Lauf nutzt ihn, Datum und „Onboarding“ stehen im PR-Titel (`Onboarding <datum>: <n> datasets`), nicht im Branch-Namen. Der Lauf erkennt seine PRs am Titel. Folge F6.
 
 ---
 
@@ -199,6 +208,8 @@ Heute läuft ein täglicher Lauf leer (§3): `go = 0` und keine offenen PRs. Er 
 | `docs/ENTSCHEIDUNGSLOG.md`, `docs/adr/0031-…md` (Nachträge) | +4 / +4 |
 
 Nur Dokumente; der Richtwert von 400 Zeilen wird nicht überschritten, wenn das Lauf-Dokument knapp bleibt.
+
+**Seit §9a:** zusätzlich die Variante „nur `hold`“ im Lauf-Dokument; Umfang bleibt klein.
 
 **Tests (ohne Netz, nie zwei Läufe gleichzeitig):** die Doku-Tests (`test_plans_layout.py`, `test_decision_log_format.py`, `test_ci_scope.py`), `test_module_boundaries.py`, dazu `ruff check backend` und `lint-imports`. Ein neuer Test ist nicht geplant: Das Lauf-Dokument ruft nur Befehle auf, die es gibt; ich prüfe sie von Hand (Trockenlauf §3). Ein Test, der Dateinamen aus dem Lauf-Dokument gegen den Baum prüft, wäre denkbar, würde aber Prosa an Code binden; ich schlage ihn nicht vor.
 
