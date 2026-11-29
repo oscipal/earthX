@@ -1,0 +1,212 @@
+"""The machine check of a display block with synthetic tiles (adr/0039 §8.4; A2 plan §6.3, F6).
+
+No source is asked: a made-up way of asking for tiles names each tile, and the fetch answers from a table of images
+written here with ``rasterio``.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import warnings
+
+import numpy as np
+import pytest
+from rasterio.errors import NotGeoreferencedWarning
+from rasterio.io import MemoryFile
+
+from earthx.catalog import display_tiles
+from earthx.catalog.display import DisplayKind, DisplayRules
+from earthx.catalog.display_tiles import BlockAddress, Tile
+from earthx.discovery.display_check import TileAnswer, Unanswered, check_block, decode, judge_images
+
+RULES = DisplayRules(paid_offer=False)
+SIZE = RULES.tile_size
+BOUNDS = (5.9, 45.8, 10.5, 47.8)
+BLOCK = BlockAddress(DisplayKind.MAP_WMS, "https://maps.example.org/wms", "etag-1", layer="a", format="image/png")
+
+
+def _encode(bands: np.ndarray, driver: str = "PNG") -> bytes:
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", NotGeoreferencedWarning)
+        with MemoryFile() as memory:
+            with memory.open(driver=driver, width=bands.shape[2], height=bands.shape[1], count=bands.shape[0],
+                             dtype="uint8") as image:
+                image.write(bands)
+            return memory.read()
+
+
+def _rgba(colour: tuple[int, int, int, int] = (0, 0, 0, 0), size: int = SIZE) -> np.ndarray:
+    return np.stack([np.full((size, size), value, dtype=np.uint8) for value in colour])
+
+
+def _map(seed: int = 0) -> np.ndarray:
+    """A map: a ground in two colours and a band of a third, covering two thirds."""
+    bands = _rgba((240, 230, 200, 255))
+    bands[:, : SIZE // 3] = np.array([0, 0, 0, 0], dtype=np.uint8)[:, None, None]
+    bands[0, 100 + seed : 140 + seed] = 30
+    bands[2, 100 + seed : 140 + seed] = 160
+    return bands
+
+
+def _png(bands: np.ndarray) -> TileAnswer:
+    return TileAnswer(200, "image/png", _encode(bands))
+
+
+EMPTY = _png(_rgba())
+
+
+def test_tiles_of_each_type_decode_to_rgba() -> None:
+    bands = _map()
+    for driver, data, kind in (("PNG", bands, "image/png"), ("JPEG", bands[:3], "image/jpeg"),
+                               ("WEBP", bands, "image/webp")):
+        image = decode(_encode(data, driver), SIZE)
+        assert image is not None and image.shape == (SIZE, SIZE, 4), kind
+    grey = decode(_encode(bands[:1]), SIZE)
+    assert grey is not None and (grey[..., 3] == 255).all()
+    assert decode(_encode(_map()), 512) is None
+    assert decode(b"\x89PNG\r\n\x1a\nbroken", SIZE) is None
+
+
+def test_a_map_passes_with_its_smallest_margin() -> None:
+    verdict = judge_images([_png(_map(0)), _png(_map(5)), _png(_map(10))], EMPTY, RULES)
+    assert (verdict.outcome, verdict.reason) == ("passed", "ok")
+    assert verdict.margin is not None and verdict.margin >= 0
+
+
+@pytest.mark.parametrize(
+    ("inside", "outside", "reason"),
+    [
+        ([_rgba()] * 3, _rgba(), "empty"),
+        ([_rgba((255, 255, 255, 255))] * 3, _rgba(), "monochrome"),
+        ([_rgba((128, 128, 128, 255)), _rgba((128, 128, 128, 255))], _rgba(), "monochrome"),
+        ([_map(0), _map(5)], _map(9), "outside_not_empty"),
+    ],
+)
+def test_empty_one_coloured_and_misplaced_tiles_fail(inside, outside, reason: str) -> None:
+    verdict = judge_images([_png(b) for b in inside], _png(outside), RULES)
+    assert (verdict.outcome, verdict.reason) == ("failed", reason)
+
+
+def test_a_layer_of_one_colour_on_a_transparent_ground_passes() -> None:
+    bands = _rgba()
+    bands[:, 50:90] = np.array([20, 60, 200, 255], dtype=np.uint8)[:, None, None]
+    assert judge_images([_png(bands)], EMPTY, RULES).outcome == "passed"
+
+
+def test_an_error_image_with_text_everywhere_fails_as_identical() -> None:
+    error = _rgba((255, 255, 255, 255))
+    error[:3, 120:130, 20:200] = 0  # a line of "text"
+    answer = _png(error)
+    assert judge_images([answer, answer, answer], answer, RULES).reason == "identical"
+
+
+@pytest.mark.parametrize(
+    ("answer", "outcome", "reason"),
+    [
+        (TileAnswer(404, "image/png", b""), "failed", "http_404"),
+        (TileAnswer(503, "text/html", b""), "unchecked", "http_503"),
+        (TileAnswer(429, "text/plain", b""), "unchecked", "http_429"),
+        (TileAnswer(200, "application/vnd.ogc.se_xml", b"<ServiceExceptionReport/>"), "failed", "not_image"),
+        (TileAnswer(200, "image/png", b"<?xml version='1.0'?><ServiceExceptionReport/>"), "failed", "bad_signature"),
+        (TileAnswer(200, "image/png", b"\x89PNG\r\n\x1a\nbroken"), "failed", "undecodable"),
+        (TileAnswer(200, "image/png", _encode(_map()[:, :128, :128])), "failed", "undecodable"),
+    ],
+)
+def test_a_tile_that_is_no_image_of_the_source(answer: TileAnswer, outcome: str, reason: str) -> None:
+    verdict = judge_images([_png(_map()), answer], EMPTY, RULES)
+    assert (verdict.outcome, verdict.reason) == (outcome, reason)
+
+
+def test_an_error_or_nothing_outside_the_extent_is_empty() -> None:
+    inside = [_png(_map(0)), _png(_map(5))]
+    assert judge_images(inside, TileAnswer(404, "text/xml", b"<TileOutOfRange/>"), RULES).outcome == "passed"
+    assert judge_images(inside, TileAnswer(502, "text/html", b""), RULES).outcome == "unchecked"
+
+
+class _Request:
+    """Names each tile; the legend at ``legend``."""
+
+    def __init__(self, legend: str | None = None) -> None:
+        self._legend = legend
+
+    def tile(self, block: BlockAddress, tile: Tile, size: int) -> str:
+        return f"https://maps.example.org/tile/{tile.z}/{tile.x}/{tile.y}?size={size}"
+
+    def legend(self, block: BlockAddress) -> str | None:
+        return self._legend
+
+
+@pytest.fixture
+def request_wms(monkeypatch: pytest.MonkeyPatch):
+    def hook(legend: str | None = None) -> None:
+        monkeypatch.setitem(display_tiles.TILE_REQUESTS, DisplayKind.MAP_WMS, _Request(legend))
+
+    return hook
+
+
+def _fetch(asked: list[str], *, outside_x: int, legend: TileAnswer | None = None, fail: str | None = None):
+    async def fetch(url: str) -> TileAnswer:
+        asked.append(url)
+        if fail is not None:
+            raise Unanswered(fail)
+        if "legend" in url:
+            assert legend is not None
+            return legend
+        x = int(url.split("/")[-2])
+        return EMPTY if x == outside_x else _png(_map(x % 7))
+
+    return fetch
+
+
+def test_a_block_is_checked_with_three_tiles_and_one_outside(request_wms) -> None:
+    request_wms("https://maps.example.org/legend.png")
+    tiles = display_tiles.check_tiles(BOUNDS, outside_degrees=10)
+    asked: list[str] = []
+    legend = _png(_map())
+    result = asyncio.run(check_block(BLOCK, BOUNDS, _fetch(asked, outside_x=tiles.outside.x, legend=legend), RULES))
+    assert result.verdict.outcome == "passed" and result.deep is None and result.legend is True
+    assert len(asked) == 5
+
+
+def test_the_sample_is_checked_deeper(request_wms) -> None:
+    request_wms()
+    tiles = display_tiles.check_tiles(BOUNDS, outside_degrees=10, deep=True)
+    asked: list[str] = []
+    fetch = _fetch(asked, outside_x=tiles.outside.x)
+
+    async def both(url: str) -> TileAnswer:
+        if f"/{tiles.deep_outside.z}/{tiles.deep_outside.x}/" in url:
+            return EMPTY
+        return await fetch(url)
+
+    result = asyncio.run(check_block(BLOCK, BOUNDS, both, RULES, deep=True))
+    assert result.deep is not None and result.deep.outcome == "passed"
+    assert result.legend is None
+    assert len(asked) == 4 + 2 * 9  # three inside and outside, then two grids (their place outside answered above)
+
+
+def test_a_bad_legend_is_left_out_without_failing(request_wms) -> None:
+    request_wms("https://maps.example.org/legend.png")
+    tiles = display_tiles.check_tiles(BOUNDS, outside_degrees=10)
+    bad = TileAnswer(200, "text/html", b"<html/>")
+    result = asyncio.run(check_block(BLOCK, BOUNDS, _fetch([], outside_x=tiles.outside.x, legend=bad), RULES))
+    assert result.verdict.outcome == "passed" and result.legend is False
+
+
+def test_a_source_without_an_answer_leaves_the_block_unchecked(request_wms) -> None:
+    request_wms()
+    result = asyncio.run(check_block(BLOCK, BOUNDS, _fetch([], outside_x=-1, fail="robots"), RULES))
+    assert (result.verdict.outcome, result.verdict.reason) == ("unchecked", "robots")
+
+
+def test_a_kind_without_a_way_to_ask_waits_for_its_task() -> None:
+    asked: list[str] = []
+    result = asyncio.run(check_block(BLOCK, BOUNDS, _fetch(asked, outside_x=-1), RULES))
+    assert (result.verdict.outcome, result.verdict.reason) == ("noted", "no_tile_request")
+    assert asked == []
+
+
+def test_an_extent_without_a_place_outside_is_noted(request_wms) -> None:
+    request_wms()
+    result = asyncio.run(check_block(BLOCK, (-180.0, -85.0, 180.0, 85.0), _fetch([], outside_x=-1), RULES))
+    assert result.verdict.reason == "no_outside"

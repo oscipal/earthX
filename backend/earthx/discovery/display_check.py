@@ -1,0 +1,245 @@
+"""The machine check of one display block (adr/0039 §8.4; A2 plan §6.3): three tiles inside its extent and one far
+outside, fetched the way the map will fetch them, and judged as images.
+
+A block passes when every tile is an image of the source (``catalog.display_tiles.accept_image``) that decodes to the
+size asked for, the three tiles inside are not byte for byte the tile outside, at least one of them covers
+``min_cover_share``, together they hold at least ``min_colours`` colours with a spread of the brightness of at least
+``min_spread``, and the tile outside covers less than ``outside_max_cover_share``. The sample adds 3 × 3 tiles at two
+more zoom levels. A source that does not answer (``429``, ``5xx``, no answer) leaves the block ``unchecked``.
+
+Every fully transparent pixel counts as one colour, and the spread is that of the brightness on white (A2 plan F6): a
+layer in one colour on a transparent ground passes, an image of one colour does not. Tiles are decoded from memory with
+``rasterio``; nothing of them is kept or logged.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import warnings
+from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass
+
+import numpy as np
+from rasterio.errors import NotGeoreferencedWarning, RasterioError
+from rasterio.io import MemoryFile
+
+from earthx.catalog.display import DisplayKind, DisplayRules
+from earthx.catalog.display_tiles import (
+    TILE_REQUESTS,
+    BlockAddress,
+    Bounds,
+    Tile,
+    accept_image,
+    check_tiles,
+)
+
+__all__ = [
+    "VERDICTS",
+    "BlockCheck",
+    "Fetch",
+    "TileAnswer",
+    "Unanswered",
+    "Verdict",
+    "check_block",
+    "decode",
+    "judge_images",
+]
+
+
+@dataclass(frozen=True, slots=True)
+class TileAnswer:
+    status: int
+    content_type: str | None
+    body: bytes
+
+
+class Unanswered(Exception):
+    """The source gave no answer to judge (no connection, ``robots.txt``, the host resting); ``reason`` is a code."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+#: Fetches one address through ``gateway``; raises :class:`Unanswered` where there is no answer.
+Fetch = Callable[[str], Awaitable[TileAnswer]]
+
+
+@dataclass(frozen=True, slots=True)
+class Verdict:
+    """``passed``, ``failed`` or ``unchecked``, a code, and for a pass the smallest distance to a threshold."""
+
+    outcome: str
+    reason: str
+    margin: float | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class BlockCheck:
+    verdict: Verdict
+    #: The deeper check of the sample; ``None`` outside it.
+    deep: Verdict | None = None
+    #: Whether the legend of the source passed; ``None`` where the block names none.
+    legend: bool | None = None
+
+
+_UNREADABLE = Verdict("failed", "undecodable")
+
+
+def _transient(status: int) -> bool:
+    return status == 429 or status >= 500
+
+
+def decode(body: bytes, size: int) -> np.ndarray | None:
+    """The tile as ``size`` × ``size`` × 4 RGBA bytes; ``None`` where it does not decode or has another size."""
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", NotGeoreferencedWarning)
+            with MemoryFile(body) as memory, memory.open() as image:
+                if (image.width, image.height) != (size, size) or not 1 <= image.count <= 4:
+                    return None
+                bands = image.read()
+                colormap = image.colormap(1) if image.count == 1 and image.colorinterp[0].name == "palette" else None
+    except (RasterioError, ValueError):
+        return None
+    if bands.dtype != np.uint8:
+        return None
+    if colormap is not None:
+        table = np.zeros((256, 4), dtype=np.uint8)
+        for index, colour in colormap.items():
+            table[index] = colour
+        return table[bands[0]]
+    if bands.shape[0] in (1, 2):
+        grey = np.repeat(bands[:1], 3, axis=0)
+        alpha = bands[1:2] if bands.shape[0] == 2 else np.full_like(bands[:1], 255)
+        bands = np.concatenate([grey, alpha])
+    elif bands.shape[0] == 3:
+        bands = np.concatenate([bands, np.full_like(bands[:1], 255)])
+    return np.moveaxis(bands, 0, -1)
+
+
+def _cover(image: np.ndarray) -> float:
+    return float(np.count_nonzero(image[..., 3])) / (image.shape[0] * image.shape[1])
+
+
+def _colours_and_spread(images: Sequence[np.ndarray]) -> tuple[int, float]:
+    pixels = np.concatenate([image.reshape(-1, 4) for image in images]).astype(np.uint32)
+    pixels[pixels[:, 3] == 0] = 0
+    colours = len(np.unique(pixels[:, 0] << 24 | pixels[:, 1] << 16 | pixels[:, 2] << 8 | pixels[:, 3]))
+    alpha = pixels[:, 3:4] / 255.0
+    on_white = pixels[:, :3] * alpha + 255.0 * (1.0 - alpha)
+    brightness = on_white @ np.array([0.299, 0.587, 0.114])
+    return colours, float(brightness.std())
+
+
+def _image(answer: TileAnswer, size: int, max_bytes: int) -> np.ndarray | Verdict:
+    reason = accept_image(answer.status, answer.content_type, answer.body, max_bytes=max_bytes)
+    if reason is not None:
+        return Verdict("unchecked" if _transient(answer.status) else "failed", reason)
+    image = decode(answer.body, size)
+    return _UNREADABLE if image is None else image
+
+
+def judge_images(inside: Sequence[TileAnswer], outside: TileAnswer, rules: DisplayRules) -> Verdict:
+    """The verdict on the tiles inside the extent and the one outside (adr/0039 §8.4)."""
+    images = []
+    for answer in inside:
+        image = _image(answer, rules.tile_size, rules.max_tile_bytes)
+        if isinstance(image, Verdict):
+            return image
+        images.append(image)
+    far = _image(outside, rules.tile_size, rules.max_tile_bytes)
+    if isinstance(far, Verdict) and far.outcome == "unchecked":
+        return far
+    # A source that answers outside its extent with an error or no image has nothing there: that is empty.
+    far_cover = 0.0 if isinstance(far, Verdict) else _cover(far)
+    cover = max(_cover(image) for image in images)
+    if cover < rules.min_cover_share:
+        return Verdict("failed", "empty")
+    colours, spread = _colours_and_spread(images)
+    if colours < rules.min_colours or spread < rules.min_spread:
+        return Verdict("failed", "monochrome")
+    if not isinstance(far, Verdict) and all(answer.body == outside.body for answer in inside):
+        return Verdict("failed", "identical")
+    if far_cover >= rules.outside_max_cover_share:
+        return Verdict("failed", "outside_not_empty")
+    margin = min(
+        cover / rules.min_cover_share - 1,
+        colours / rules.min_colours - 1,
+        spread / rules.min_spread - 1,
+        1 - far_cover / rules.outside_max_cover_share,
+    )
+    return Verdict("passed", "ok", round(margin, 4))
+
+
+#: Per kind of block, how its tiles are judged. Map images here; a raster of our own tiler is PNG with alpha and is
+#: judged the same (A6); vector tiles bring their own judge with A4.
+VERDICTS: dict[DisplayKind, Callable[[Sequence[TileAnswer], TileAnswer, DisplayRules], Verdict]] = {
+    DisplayKind.MAP_WMS: judge_images,
+    DisplayKind.MAP_WMTS: judge_images,
+    DisplayKind.MAP_OGCAPI: judge_images,
+    DisplayKind.RASTER: judge_images,
+}
+
+
+async def _fetch_all(fetch: Fetch, urls: Sequence[str]) -> list[TileAnswer] | Verdict:
+    try:
+        return list(await asyncio.gather(*(fetch(url) for url in urls)))
+    except Unanswered as error:
+        return Verdict("unchecked", error.reason)
+
+
+async def _judge(
+    block: BlockAddress, inside: Sequence[Tile], outside: Tile, fetch: Fetch, rules: DisplayRules
+) -> Verdict:
+    request = TILE_REQUESTS[block.kind]
+    urls = [request.tile(block, tile, rules.tile_size) for tile in (*inside, outside)]
+    answers = await _fetch_all(fetch, urls)
+    if isinstance(answers, Verdict):
+        return answers
+    return VERDICTS[block.kind](answers[:-1], answers[-1], rules)
+
+
+async def _legend(block: BlockAddress, fetch: Fetch, rules: DisplayRules) -> bool | None:
+    url = TILE_REQUESTS[block.kind].legend(block)
+    if url is None:
+        return None
+    try:
+        answer = await fetch(url)
+    except Unanswered:
+        return False
+    if accept_image(answer.status, answer.content_type, answer.body, max_bytes=rules.max_legend_bytes) is not None:
+        return False
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", NotGeoreferencedWarning)
+        try:
+            with MemoryFile(answer.body) as memory, memory.open():
+                return True
+        except RasterioError:
+            return False
+
+
+async def check_block(
+    block: BlockAddress, bounds: Bounds, fetch: Fetch, rules: DisplayRules, *, deep: bool = False
+) -> BlockCheck:
+    """Check one block against the extent ``bounds`` (``catalog.display_tiles.check_bounds``). A kind without a way to
+    ask for its tiles or to judge them is ``noted`` (``no_tile_request``): the block waits for its task."""
+    if block.kind not in TILE_REQUESTS or block.kind not in VERDICTS:
+        return BlockCheck(Verdict("noted", "no_tile_request"))
+    tiles = check_tiles(
+        bounds, outside_degrees=rules.outside_min_degrees, min_zoom=block.min_zoom, max_zoom=block.max_zoom, deep=deep
+    )
+    if tiles is None:
+        return BlockCheck(Verdict("noted", "no_outside"))
+    verdict = await _judge(block, tiles.inside, tiles.outside, fetch, rules)
+    legend = await _legend(block, fetch, rules) if verdict.outcome == "passed" else None
+    if not deep or verdict.outcome != "passed":
+        return BlockCheck(verdict, None, legend)
+    deeper = Verdict("passed", "ok", verdict.margin)
+    assert tiles.deep_outside is not None
+    for grid in tiles.deep:
+        result = await _judge(block, grid, tiles.deep_outside, fetch, rules)
+        if result.outcome != "passed":
+            deeper = result
+            break
+    return BlockCheck(verdict, deeper, legend)
