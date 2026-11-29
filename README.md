@@ -731,6 +731,18 @@ meldet nur, dass er unbrauchbar ist. Ohne gültigen Wert (außerhalb von `docker
 bleibt der Link ein Pfad (`/results/…`). Der Viewer liest nur den Pfad und holt die
 Kacheln weiter über seinen eigenen Proxy.
 
+### Seiten je Datensatz und Sitemap (M5-25)
+
+Für Suchmaschinen liefert `api` je vollem Datensatz eine kleine Seite mit
+JSON-LD nach schema.org `Dataset` unter `/datasets/{id}`, dazu `/sitemap.xml`
+(Sitemap-Index, Teildateien `/sitemaps/datasets-{n}.xml` mit höchstens 50 000
+Adressen) und `/robots.txt` (`docs/plans/m5/m5-25-json-ld-sitemap.md`). Lokal
+sind sie über den Viewer erreichbar, z. B. `http://localhost:5173/sitemap.xml`.
+Die absoluten Adressen kommen allein aus `EARTHX_PUBLIC_URL` (Vorgabe in
+`docker compose`: `http://localhost:5173`), nie aus dem `Host`-Header; ohne Wert
+gibt es keine Sitemap und kein `robots.txt`, ein unbrauchbarer Wert stoppt den
+Start von `api`.
+
 ### Lokaler Runner (seit M4-16)
 
 Der Runner rechnet die `recipe.json` eines Ergebnisses noch einmal auf dem

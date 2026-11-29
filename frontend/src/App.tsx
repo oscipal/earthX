@@ -23,6 +23,7 @@ import TipLayer from './components/TipLayer';
 import { dockPanelId } from './dock';
 import { inspectorKindOf } from './inspectorKind';
 import { mapEdgeClasses } from './mapEdges';
+import { openDatasetInAddress } from './datasetLink';
 import { openPermalinkInAddress } from './permalink';
 import { forgetJobsWindow } from './preferences';
 import { useProcessingStore } from './processingStore';
@@ -49,9 +50,9 @@ export default function App() {
   const processingOpen = useProcessingStore((s) => s.open);
   const resumeJobs = useProcessingStore((s) => s.resumeJobs);
 
-  // `?permalink=` is opened once the datasets are there: loading them resets the selection.
+  // `?permalink=` and `?dataset=` are opened once the datasets are there: loading them resets the selection.
   useEffect(() => {
-    void loadDatasets().then(openPermalinkInAddress);
+    void loadDatasets().then(openPermalinkInAddress).then(openDatasetInAddress);
   }, [loadDatasets]);
 
   // "System" in the settings: the theme follows the system's colour scheme, also while the page is open.

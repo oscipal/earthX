@@ -45,10 +45,12 @@ from earthx.api.dependencies import (
     build_geocoder,
     cache_pool,
     policy_from_registry,
+    resolve_public_base,
     resolve_tiler_base,
     vector_pool,
     warn_retired_settings,
 )
+from earthx.api.discoverability_route import build_router as build_discoverability_router
 from earthx.api.federating_client import ESTIMATED_FROM, FederatingCoreCrudClient
 from earthx.api.geocode_route import router as geocode_router
 from earthx.api.item_source import build_item_source, check_item_holdings
@@ -282,6 +284,8 @@ def build_app(
     # M4-08b: the job API under its own prefix, in the form of OGC API – Processes with no
     # conformance claimed (adr/0014 §15d).
     app.include_router(processing_router)
+    # M5-25: a page with JSON-LD per dataset, the sitemap and robots.txt, for search engines; outside `/stac` as well.
+    app.include_router(build_discoverability_router(registry, resolve_public_base()))
 
     return app
 
