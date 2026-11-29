@@ -1,4 +1,5 @@
 Aufgabe und Autonomiestufe (A/B/C laut `docs/projektplan.md` 1.2):
+Modell, Effort:
 Plan, ADR oder Issue:
 Erlaubnis von Otto, falls `.github/`, `CLAUDE.md`, `.claude/` oder `CODEOWNERS` berührt sind:
 
