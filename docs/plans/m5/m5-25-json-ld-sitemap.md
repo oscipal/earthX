@@ -1,6 +1,6 @@
 # M5-25 — JSON-LD und Sitemap für die Datensätze
 
-**Stand:** 29.11.2026, Fassung 1 (Plan mit Fragen an Otto, Stufe B).
+**Stand:** 29.11.2026, Fassung 2: Antworten Otto F1–F3 = 1 (§7a), Folge zu F1 (§9). Fassung 1: Plan mit Fragen an Otto, Stufe B.
 **Grundlage:** `docs/plans/m5/m5-discovery-und-suche.md` §6.2 (M5-25), §7 Punkt 8; `architekturplan.md` §2 („EarthX bettet selbst JSON-LD ein“), §5 („Selbst auffindbar sein“); `adr/0024` K3/R7 (Prototyp-Einträge nie in Sitemap oder JSON-LD); `adr/0026` §9 (Google Dataset Search liest schema.org); `adr/0033` (gelistete Einträge, `link_hidden`).
 **Rangfolge:** ENTSCHEIDUNGEN_2026-09-18.md > KLAERUNGEN.md > `m5-discovery-und-suche.md` > dieser Plan > CLAUDE.md.
 
@@ -178,6 +178,10 @@ Keine. Volle Einträge kommen aus der Registry im Speicher, gelistete aus Postgr
 1. `/?dataset={id}` öffnet die App mit dem Data catalogue und den Details dieses Eintrags (Frontend in PR 2) **(Empfehlung)**.
 2. Nur die Startseite `/`.
 
+## 7a. Antworten Otto (29.11.2026)
+
+F1 = 1, F2 = 1, F3 = 1, wie gebaut ([#459](https://github.com/oscipal/earthX/pull/459), [#460](https://github.com/oscipal/earthX/pull/460)). Gelistete Einträge bekommen damit weder Seite noch JSON-LD noch einen Platz in der Sitemap; Folge siehe §9. Die Quellen in §3.6 müssen nicht nachbelegt werden (Otto, 29.11.2026).
+
 ## 8. Auslegungen (gelten, bis Otto widerspricht)
 
 - **A1:** Adressen wie §4.1; die Seite heißt `/datasets/{id}` und liegt in `api`, nicht im Frontend-Build.
@@ -188,3 +192,8 @@ Keine. Volle Einträge kommen aus der Registry im Speicher, gelistete aus Postgr
 - **A6:** Kennung eines Datensatzes im Pfad des Zugriffsprotokolls bleibt wie bei `/stac/collections/{id}` (§4.7).
 - **A7:** `robots.txt` sperrt die Schnittstellen (§4.5).
 - **Für M6:** der vorgeschaltete Proxy gibt `/datasets/`, `/sitemap.xml`, `/sitemaps/` und `/robots.txt` an `api`; `EARTHX_PUBLIC_URL` wird gesetzt; Anmeldung der Sitemap in der Search Console macht Otto.
+
+## 9. Folge
+
+- **Gelistete Einträge mit eigenem Kartenbild (Otto, 29.11.2026, zu F1):** Mit dem Weg „Anzeige“ aus `adr/0039` prüfen, ob Einträge mit eigenem Kartenbild in JSON-LD und Sitemap kommen. Bis dahin bleiben alle gelisteten Einträge draußen.
+
