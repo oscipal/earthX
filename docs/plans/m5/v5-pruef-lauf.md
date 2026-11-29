@@ -1,6 +1,6 @@
 # V5 — Prüflauf mit echten Daten am Sammel-PR: Plan-Schritt
 
-**Status (29.11.2026):** Plan mit Fragen an Otto (§9); umgesetzt nach den Empfehlungen im Draft-PR [#458](https://github.com/oscipal/earthX/pull/458) (§10). Jede andere Antwort ändert den betroffenen Teil im selben PR. Probelauf: §11.
+**Status (29.11.2026):** Plan angenommen (Otto, 29.11.2026: F1–F5 = 1, §9a); umgesetzt im Draft-PR [#458](https://github.com/oscipal/earthX/pull/458) (§10); Probelauf an einem Test-PR grün (§9a, §11).
 **Aufgabe:** Vorarbeit V5 aus `adr/0031` §12, Auftrag von Otto vom 29.11.2026. **Stufe B.** Rahmen `docs/plans/m5/m5-discovery-und-suche.md` §6.2 (Zeile „V1–V9“).
 **Erlaubnis (Otto, 29.11.2026):** `.github/workflows/` darf geändert werden; `CLAUDE.md`, `.claude/` und `CODEOWNERS` bleiben unberührt.
 **Grundlagen:** `adr/0031` §6 (Prüfung mit echten Daten, F9 = 1), §6.4 (Rücksicht), §9, §10.1, §11 (Wegwerf-Datenbank); `adr/0002` §2 (T-D: echte Quellen nur aus GitHub Actions, nie aus der Session); `docs/plans/m5/v3-allgemeine-pruefungen.md` (Kachel, Statistik, Prüfschritt je Profil); `docs/plans/m5/v4-live-smoke.md` (Workflow-Form, Unterbrecher je Host); `docs/plans/m5/m5-24-takt-und-health.md` (`earthx.discovery.health`); `docs/plans/m5/v6-warteschlange.md` (Sammel-PR, Lauf `onboarding/<datum>`).
@@ -207,6 +207,28 @@ Ein Test-PR, der einen bestehenden Eintrag mit einer Kommentarzeile berührt, st
 **F5 — Zwischenspeicher (§4.1)?**
 1. Nur grüne Ergebnisse übernehmen; rote laufen beim nächsten Push neu **(Empfehlung:** ein Husten der Quelle bleibt nicht kleben)
 2. Alle Ergebnisse übernehmen; neu nur über `workflow_dispatch`
+
+## 9a. Antworten Otto und Probelauf (29.11.2026)
+
+**F1–F5 = 1**, wie gebaut:
+
+- Der Prüfcode ist Testcode in `backend/tests_onboarding/`.
+- Die Stichprobe umfasst 5 Items je Eintrag.
+- Ein roter Eintrag macht den Job rot, ohne Pflicht-Check zu sein.
+- „MB gelesen“ wird nicht gemessen; die Grenze halten 1 km² und 5 min.
+- Der Zwischenspeicher übernimmt nur grüne Ergebnisse.
+
+**Probelauf (Otto, Test-PR gegen den Branch von #458):** `esa-worldcover-2021` hat alle fünf Schritte bestanden:
+
+| Schritt | Ergebnis |
+|---|---|
+| erreichbar | `ok` |
+| Items | `ok` |
+| Kachel | `ok`, Zoom 8, 19 % sichtbar |
+| Job | `ok`, `mask`, 3 KB |
+| Statistik | `ok` |
+
+Es gingen 6 Metadaten-Anfragen an `esa-worldcover.s3.eu-central-1.amazonaws.com`. Damit ist der erste echte Lauf belegt: Auslösung über `pull_request` mit Pfadfilter, Wegwerf-Datenbank, Stichprobe, `tiler`, Job im Kindprozess und Zusammenfassung. Offen bleibt, ob ein PR der GitHub-App den Workflow auslöst (`adr/0031` §6.2). Das zeigt der erste Onboarding-PR.
 
 ---
 
