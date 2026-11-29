@@ -10,9 +10,9 @@ dem Umfang vom 27.11.2026 zur Abnahme gehören (M5-21, M5-24, V3–V9, M5-25,
 M5-16, zweiter Harvest-Lauf), sind gemergt (Abschnitt 13).
 **Muster:** `docs/plans/m3/m3-15-abnahme.md`, `docs/plans/m4/m4-20-abnahme.md`.
 **Abgenommen von Otto am 29.11.2026**, mit den drei Abweichungen (Punkte 2, 3,
-10). Fragen 1–4 je Option 1 (Abschnitt 16). **Otto reicht nach:** die Ausgabe des
-Takts und was er unter „Last checked“ sieht (Abschnitt 11 A und B); beides ist
-bei der Sitzung bis zum Ende nicht angekommen.
+10). Fragen 1–4 je Option 1 (Abschnitt 16). Die Ausgabe des Takts und Ottos
+Blick auf „Last checked“ hat Otto am selben Tag nachgereicht (Abschnitt 6,
+Abschnitt 11).
 **Stufe C, keine Codeänderung.** Dieser PR ändert nur Dokumente (Bericht,
 Projektplan §4, Entscheidungslog) und, mit Ottos Erlaubnis vom 29.11.2026, eine
 Zeile in `.github/pull_request_template.md` (Frage 4).
@@ -22,16 +22,38 @@ Zeile in `.github/pull_request_template.md` (Frage 4).
 - Harvest-Lauf mit Takt vom 29.11.2026 durchgelaufen: Health-Check 9/9 ok;
   `materialize` 7/7 ok, mit „unchanged“ über die Version der Quelle und `304`
   bei bedingten Anfragen. Laufdateien unter `docs/harvest/laeufe/2026-11-29/`
-  (PR #466).
+  (PR #466). Auszug aus der Ausgabe des Takts unten.
 - Live-Smoke (V4) am 28.11.2026 von Hand grün, 9/9.
 - Prüflauf aus V5 am 29.11.2026 an einem Test-PR grün.
-- „Last checked“ steht im Data catalogue; Otto prüft und bestätigt im Review.
+- „Last checked“: Im Data catalogue steht bei allen vollen Datensätzen
+  2026-11-29 (Otto, 29.11.2026).
 
-Die Ausgabe des Takts (`takt.txt`) ist weder mit dem Auftrag noch mit Ottos
-Antworten bei dieser Sitzung angekommen und liegt nicht im Repo (sie geht nach
-`..\earthx-ausgaben\`, `m5-24-takt-und-health.md` §3.8). Die Zahlen oben stehen
-deshalb so, wie Otto sie im Auftrag nennt; die Zeilen reicht Otto nach
-(Abschnitt 11 B).
+**Ausgabe des Takts vom 29.11.2026** (`takt.txt`, Auszug, von Otto nachgereicht;
+die Datei selbst liegt unter `..\earthx-ausgaben\`, nicht im Repo,
+`m5-24-takt-und-health.md` §3.8):
+
+```text
+health: ok
+  bev-als-dgm: ok (catalog 200 12944 ms, item 200 61 ms, range 206 1024 ms)
+  cop-dem-glo-30: ok (catalog 200 182 ms, item 200 56 ms, range 206 132 ms)
+  esa-worldcover-2020: ok (catalog 200 124 ms, item 200 45 ms, range 206 190 ms)
+  esa-worldcover-2021: ok (catalog 200 68 ms, item 200 42 ms, range 206 120 ms)
+  meteoswiss-daily-1km: ok (catalog 200 312 ms, item ok 1172 ms, range 206 654 ms)
+  meteoswiss-daily-precip-1km: ok (catalog 200 905 ms, item ok 1338 ms, range 206 801 ms)
+  sentinel-1-grd: ok (catalog 200 568 ms, item ok 571 ms, range 206 236 ms)
+  sentinel-2-c1-l2a: ok (catalog 200 499 ms, item ok 672 ms, range 206 755 ms)
+  swissalti3d: ok (catalog 200 155 ms, item ok 1517 ms, range 206 490 ms)
+  health: 9 checked, 9 passed, 0 failed, 0 skipped
+materialize: bev-als-dgm, cop-dem-glo-30, esa-worldcover-2020, esa-worldcover-2021, swissalti3d: unchanged (Version der Quelle), Pyramiden bei DEM und WorldCover bestätigt
+materialize: meteoswiss-daily-1km 40 units new, 4 changed, 466 unchanged; meteoswiss-daily-precip-1km 10 new, 1 changed, 124 unchanged
+schedule: 8 tasks run, 0 failed
+bedingte Anfragen: copernicus-dem-30m tileList.txt 304, esa-worldcover grid.geojson 304 (zweimal)
+```
+
+Genau gelesen: `materialize` lief für sieben Einträge ohne Fehler; fünf waren
+unverändert, die beiden MeteoSwiss-Einträge bekamen neue bzw. geänderte Einheiten
+(laufende Daten nach `adr/0038`, so erwartet). Die Ausgabe nennt Datensätze und
+Dateinamen, keine Adressen.
 
 **Was dieser Bericht nicht ersetzt:** die Sichtprüfung durch Otto (Abschnitt
 11) und die Prüfung gegen echte Quellen. Aus einer Cloud-Sitzung erreicht
@@ -49,7 +71,7 @@ in Abschnitt 12.
 | 3 | Zweiter Lauf ohne Quelländerung: bedingt bzw. Inhalts-Hash, je Quelle im Bericht | **mit Abweichung erfüllt:** Verhalten belegt, aber die `README.md` der Läufe weist es je Quelle nicht aus; von Otto hingenommen, Aufgabe nach M5 (Frage 2) |
 | 4 | Bewertungs-Set nach `adr/0026` F5 in der CI ohne Netz | **erfüllt** (Deutsch 0,952 / 0,849, Englisch 1,0 / 0,906) |
 | 5 | Data catalogue: Fenster, gruppiert, Suche, AOI-Schalter; gelistete mit Link und Marke für Konto-Quellen | **erfüllt**; die Marke ist das Abzeichen „Account“, das Schloss kommt mit M5-44 ff. |
-| 6 | „Last checked“ je Datensatz, aus einem echten Lauf | **erfüllt** nach Ottos Angabe (Takt 29.11.: 9/9); Ausgabe und Anzeige reicht Otto nach |
+| 6 | „Last checked“ je Datensatz, aus einem echten Lauf | **erfüllt**: Takt 29.11. mit 9 checked, 9 passed; im Data catalogue bei allen vollen Datensätzen 2026-11-29 |
 | 7 | Startprüfung `adr/0024` durch Tests; Prototyp lädt nur lokal mit Schalter | **erfüllt** |
 | 8 | JSON-LD je Datensatz und Sitemap | **erfüllt** (nur volle Einträge, F1 = 1) |
 | 9 | Sentinel-1: DS-04 und DS-05a gemergt | **erfüllt** |
@@ -166,9 +188,13 @@ vor M5-27.
   mit allen Funden unverändert und ohne neue Übergänge; Earth Search mit einer
   Anfrage und `not_modified` 1. Inkrementell bei CKAN: von rund 1 300
   angefassten Paketen 25 echte Änderungen (M5-Plan §6.1, Zeile M5-19).
-- **Takt 29.11.2026** (Angabe Otto): `materialize` 7/7 ok, „unchanged“ über die
-  Version der Quelle und `304` bei bedingten Anfragen. Das betrifft die vollen
-  Einträge, nicht die Ernte der Kataloge.
+- **Takt 29.11.2026** (Ausgabe oben): bedingte Anfragen mit `304` auf
+  `tileList.txt` des Copernicus DEM und zweimal auf `grid.geojson` von WorldCover;
+  `bev-als-dgm`, `cop-dem-glo-30`, beide WorldCover und `swissalti3d` „unchanged
+  (Version der Quelle)“, Pyramiden bestätigt statt neu gebaut. Bei MeteoSwiss
+  liest `materialize` nur die geänderten Einheiten (40 neu, 4 geändert,
+  466 unverändert; 10 / 1 / 124). Das betrifft die vollen Einträge, nicht die
+  Ernte der Kataloge.
 - **Kandidaten:** Im Lauf 29.11. sind die Kandidaten des Laufs 27.11.
   „unverändert“ (govdata 19, opendata-swiss 20, fsdi-stac 5) und werden nicht neu
   geschrieben.
@@ -279,13 +305,19 @@ echten Lauf.
   `catalogue.test.ts` („show the day of a passed health check under "Last
   checked"“), `DataCatalogue.test.tsx` („Not checked yet“, roter Check mit
   Warnzeichen), Browser-Check `data-catalogue.cjs`.
-- **Echter Lauf:** Takt vom 29.11.2026 mit Health-Check 9/9 ok (Angabe Otto,
-  Ausgabe nicht im Repo). Damit schreibt ein echter Lauf das Datum, das der Data
-  catalogue zeigt. Der Live-Smoke vom 28.11. (V4) ist davon getrennt und
+- **Echter Lauf:** Takt vom 29.11.2026, Ausgabe oben: `health: 9 checked,
+  9 passed, 0 failed, 0 skipped`, je Eintrag Katalog, Item und eine
+  Bereichsanfrage (`206`) erfolgreich. Damit schreibt ein echter Lauf das Datum,
+  das der Data catalogue zeigt.
+- **Anzeige:** Im Data catalogue steht unter „Last checked“ bei allen vollen
+  Datensätzen 2026-11-29 (Otto, 29.11.2026). Der Live-Smoke vom 28.11. (V4) ist davon getrennt und
   schreibt nichts in die Plattform.
 
-**Ergebnis:** Punkt 6 erfüllt nach Ottos Angabe im Auftrag. Die Ausgabe des
-Takts und die Anzeige „Last checked“ reicht Otto nach (Abschnitt 11 A, B).
+**Ergebnis:** Punkt 6 erfüllt.
+
+**Nebenbefund:** Der Katalog von `data.bev.gv.at` brauchte im Takt wieder
+12,9 s (V4: 13,8 s); unter `timeout_s: 30`, bleibt beim offenen Punkt
+„BEV-Katalog langsam“ (15.3 Punkt 5).
 
 ---
 
@@ -418,8 +450,8 @@ Nur was du selbst ansehen sollst. Die übrigen Punkte tragen Tests und CI.
 **A. „Last checked“ (Punkt 6).** Plattform wie gewohnt starten, Viewer öffnen,
 Data catalogue über das Symbol links. Bei jedem der neun vollen Einträge steht
 unter „Last checked“ der 29.11.2026; keiner zeigt „Not checked yet“ oder ein
-Warnzeichen. Bestätigung im Review genügt. **Stand:** noch nicht bei der
-Sitzung angekommen; Otto reicht es nach, es kommt als Log-Zeile.
+Warnzeichen. **Erledigt:** Otto am 29.11.2026, bei allen vollen Datensätzen
+2026-11-29.
 
 **B. Zeilen des Laufs vom 29.11. (Punkte 3 und 6).** Aus dem Ausgabeordner des
 Laufs (`..\earthx-ausgaben\<Tag>_<Zeit>\`) bitte als Kommentar im PR:
@@ -431,8 +463,9 @@ Select-String -Path (Join-Path $lauf.FullName 'harvest-*.txt') -Pattern 'davon 3
 ```
 
 Die Zeilen nennen nur Zahlen, keine Adressen (`test_the_report_names_numbers_never_an_address`).
-Sie belegen Punkt 6 und, nach Frage 2, ergänzend Punkt 3. **Stand:** noch nicht
-bei der Sitzung angekommen; Otto reicht sie nach, sie kommen als Log-Zeile.
+Sie belegen Punkt 6 und, nach Frage 2, ergänzend Punkt 3. **Erledigt:** Otto hat
+am 29.11.2026 den Auszug aus `takt.txt` nachgereicht (oben unter „Material von
+Otto“); die Zeilen „davon 304“ der Ernte gehören zur Aufgabe aus Frage 2.
 
 **C. Auffindbarkeit (Punkt 8), optional.** Im Browser `http://localhost:8000/sitemap.xml`
 (Port der `api` wie in deiner `.env`): ein Index mit einer Teildatei; eine der
@@ -444,7 +477,7 @@ Seiten `/datasets/<id>` zeigt Titel und den Link „Open in EarthX“.
 
 | Prüfung | Befehl | Ergebnis |
 |---|---|---|
-| Doku-Tests (Entscheidungslog, Plan-Ablage, Zeilenenden) | `pytest backend/tests/test_decision_log_format.py backend/tests/test_plans_layout.py backend/tests/test_line_endings.py` | **16 passed**, dreimal nacheinander: vor den Änderungen, nach dem Bericht, nach Ottos Antworten |
+| Doku-Tests (Entscheidungslog, Plan-Ablage, Zeilenenden) | `pytest backend/tests/test_decision_log_format.py backend/tests/test_plans_layout.py backend/tests/test_line_endings.py` | **16 passed**, viermal nacheinander: vor den Änderungen, nach dem Bericht, nach Ottos Antworten, nach der Nachreichung |
 
 Nicht gelaufen, weil dieser PR keinen Code ändert (M5-Plan §6.5): die volle
 Suite, `ruff`, `lint-imports`, Frontend-Lint und Typprüfung, Browser-Checks; sie
@@ -575,7 +608,7 @@ Aus dem M5-Plan §6.2 (Stand 29.11.2026) und diesem Bericht:
    UI-Sammellauf).
 4. Sieben Browser-Checks nur in der Cloud-Umgebung rot (GPU, Basiskarte,
    Fixtures); kein Fehler im Frontend belegt.
-5. BEV-Katalog im Smoke langsam (13,8 s); beobachten.
+5. BEV-Katalog langsam (Smoke 13,8 s, Takt 29.11. 12,9 s); beobachten.
 6. Hosts `ge.ch`, `gdi.bsh.de` und 21 Kandidaten ohne CRS: erst mit einem
    CKAN-Adapter relevant.
 7. M5-64 F5: die ganze Szene „per band“ aus dem Browser hat noch keine `.qml`.
@@ -585,9 +618,7 @@ Aus dem M5-Plan §6.2 (Stand 29.11.2026) und diesem Bericht:
 10. **Neu aus diesem Bericht:** kein Test von M5-16 mit dem Registry-Eintrag
     von WorldCover; kein Browser-Check mit `?dataset=` (M5-25). Der Ausweis je
     Quelle steht als Aufgabe in 15.2, W2, W3, W4 und die Bündelung in 15.4.
-11. **Nachzureichen von Otto:** Ausgabe des Takts vom 29.11. und die Anzeige
-    „Last checked“ (Abschnitt 11 A, B).
-12. Vorgemerkt ohne Termin (M5-Plan §6.2): Zeitreihen-Werkzeug mit ADR vorher;
+11. Vorgemerkt ohne Termin (M5-Plan §6.2): Zeitreihen-Werkzeug mit ADR vorher;
     Vorschlag „Umriss eines gelisteten Eintrags auf der Karte“ (23.11., nicht
     entschieden); Tabellen-Vorschau, Punkte aus Tabellen und Vektoren (jetzt im
     Anzeige-Block).
@@ -666,8 +697,8 @@ Punkt 2 (PR mit Merge nach Regeln statt Draft-PR, entschieden mit M5-67),
 Punkt 3 (Verhalten belegt, der Lauf-Bericht weist es je Quelle nicht aus) und
 Punkt 10 (vier kleine Befunde aus M5-35, von Otto am 29.11. nach M6
 zurückgestellt). Kein Punkt ist unerfüllt. Punkt 6 trägt Ottos Lauf vom
-29.11.2026 (Health-Check 9/9); die Ausgabe des Takts und die Anzeige „Last
-checked“ reicht Otto nach. **Otto hat M5 am 29.11.2026 abgenommen** (Abschnitt
+29.11.2026 (Health-Check 9 von 9) und die Anzeige „Last checked“ mit
+2026-11-29 bei allen vollen Datensätzen. **Otto hat M5 am 29.11.2026 abgenommen** (Abschnitt
 16); die Log-Zeile „M5 abgenommen“ steht im Log. Nach der Abnahme folgt der Block nach M5
 (`adr/0039`, `adr/0040`), danach die verschobenen Aufgaben auf Ottos Auftrag
 und M6.
