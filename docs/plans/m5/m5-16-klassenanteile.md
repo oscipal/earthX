@@ -1,6 +1,6 @@
 # M5-16 — Klassenanteile in der AOI
 
-**Stand:** 29.11.2026, Plan mit Fragen an Otto (§8). Gebaut wird nach den Empfehlungen; die CSV (F1) wartet auf Ottos Antwort.
+**Stand:** 29.11.2026, Plan mit Fragen an Otto (§8), gebaut nach den Empfehlungen (§9). Die CSV (F1) wartet auf Ottos Antwort.
 **Stufe B.** Höchstens zwei Draft-PRs.
 **Aufgabe (Otto, 29.11.2026; M5-Plan §6.2, `adr/0030` F9):**
 
@@ -35,13 +35,13 @@ Belegstufen: **M** in dieser Session gemessen, **P** am Quelltext gelesen (Stand
 
 1. **Ansicht:** Ein Klassenband fragt die Fläche in seinem eigenen Ganzzahl-Typ (`raster:bands` des Items, bei WorldCover `uint8`) statt in `float32`; sonst gäbe es keine Zahl je Wert. Andere Bänder bleiben bei `float32`.
 2. **Anteile** (`classShares.ts`, rein rechnend, mit Tests): je Klasse mit mindestens einem Pixel Zahl, Anteil an den gültigen Pixeln (nodata zählt nicht) und Fläche (`count × pixel_area_m2`). Ein Wert ohne Klasse in der Registry zählt mit und erscheint mit seinem Wert als Name, ohne Farbfeld. Sortiert nach Anteil, absteigend.
-3. **Darstellung** (`ClassShares.tsx`, direkt unter dem Klassen-Histogramm, gleiche Breite, gleiche Farbfelder wie die Legende): je Zeile Farbfeld, Name, Prozent, km². Passen nicht alle Zeilen ohne Scrollen, fasst die letzte sichtbare Zeile den Rest als „Other“ zusammen; dessen Klassen stehen im Tooltip. Ermittelt wie die Zeilen von „Quick processing“ (`useQuickRows`): Höhe messen, eine Zeile weniger, bis nichts mehr überläuft.
+3. **Darstellung** (in `ClassHistogram.tsx`, direkt unter dem Klassen-Histogramm, gleiche Breite, gleiche Farbfelder wie die Legende): je Zeile Farbfeld, Name, Prozent, km². Passen nicht alle Zeilen ohne Scrollen, fasst die letzte sichtbare Zeile den Rest als „Other“ zusammen; dessen Klassen stehen im Tooltip. Ermittelt wie die Zeilen von „Quick processing“ (`useQuickRows`): Höhe messen, so viele Zeilen weniger, bis nichts mehr überläuft. Kann das Zusammenfassen den Überlauf nicht beenden, bleiben alle Zeilen (A6).
 4. **Ein Pixel** (Punkt-AOI, oder eine Fläche mit genau einem Pixel): eine Zeile mit Farbfeld, Name und Wert, ohne Prozent und km². Ist das Pixel nodata, keine Zeile.
 5. **Ohne Zuschnitt auf die AOI** (Statistik der ersten Szene): keine Anteile, das Klassen-Histogramm bleibt wie heute (F3).
 
 ### 2.3 Zahlenformat (A1)
 
-Prozent ganzzahlig, unter 1 % als „<1 %“; km² mit drei geltenden Stellen („12.3 km²“, „0.0412 km²“), ab 1000 ohne Nachkommastellen mit Tausendertrennzeichen („1,234 km²“). Englische Schreibweise, wie die übrigen Zahlen der Oberfläche.
+Nach der Zahlenregel der Oberfläche (`numberFormat.ts`, NM4-21): Prozent ganzzahlig und ohne Leerzeichen („34%“), unter einem halben Prozent „<1%“; km² mit drei geltenden Stellen und höchstens drei Nachkommastellen („12.3 km²“, „0.041 km²“, „1230 km²“), unter 0,01 km² in m² („4120 m²“), damit eine kleine Klasse nicht als „0 km²“ oder in wissenschaftlicher Schreibweise erscheint.
 
 ## 3. Was sich nicht ändert
 
@@ -57,9 +57,8 @@ Prozent ganzzahlig, unter 1 % als „<1 %“; km² mit drei geltenden Stellen (�
 
 ## 5. Schnitt
 
-- **PR 1** (Branch `claude/serene-pasteur-6dvklz`): Plan, Backend (§2.1) mit Tests, Entscheidungslog.
-- **PR 2** (Branch `claude/serene-pasteur-6dvklz-frontend`, auf PR 1 gestapelt): Frontend (§2.2), Unit-Tests, Browser-Check `frontend/e2e/class-shares.cjs` bei 1280 × 800 und 360 × 740, Plan nachgeführt.
-- **CSV** (F1): erst nach Ottos Antwort, in PR 2 oder als Nachtrag.
+- **Ein Draft-PR** ([#464](https://github.com/oscipal/earthX/pull/464), Branch `claude/serene-pasteur-6dvklz`): Plan, Backend (§2.1), Frontend (§2.2), Tests, Browser-Check `frontend/e2e/class-shares.cjs`, Entscheidungslog. Geplant waren zwei PRs. Die Sitzung durfte aber nur auf diesen einen Branch pushen, deshalb liegt alles in einem PR. Er liegt mit den Tests über dem Richtwert von 400 Zeilen; die Commits sind nach Backend und Frontend getrennt.
+- **CSV** (F1): erst nach Ottos Antwort, als zweiter PR.
 
 ## 6. Tests
 
@@ -95,3 +94,20 @@ Nichts Neues. Die Items von WorldCover brauchen `raster:bands` mit `uint8` (seit
 - **A3:** Ein Klassen-Ergebnis in `float32` (M5-62 A3, heute nur bei Items ohne Datentyp) hat keine Anteile; die Routen zählen Werte nur bei Ganzzahlen bis 16 Bit.
 - **A4:** „Ein Pixel“ heißt: die gezählte Fläche hat genau ein Pixel. Das trifft jede Punkt-AOI und eine winzige Fläche gleich.
 - **A5:** Die Anteile gelten für jedes Band mit Klassen, nicht nur für das Profil `land-cover` (z. B. SCL als Ergebnis-Band): dieselbe Regel wie Legende und Histogramm aus M5-62.
+- **A6:** Im schmalen Sheet (unter 900 px) scrollt der Inhalt der Einstellungen schon auf `main`, ohne die Anteile (gemessen bei 360 × 740: 482 px Inhalt in 241 px). Dort hilft „Other“ nicht; die Liste bleibt vollständig, statt auf eine nichtssagende Zeile „Other 100%“ zu schrumpfen.
+
+## 9. Stand der Umsetzung (29.11.2026)
+
+| Teil | Stelle |
+|---|---|
+| Zahl je Wert aus dem Histogramm | `backend/earthx/processing/statistics.py::BandStatistics.value_counts` |
+| Fläche eines Pixels, Felder der Routen | `backend/earthx/processing/core.py::pixel_area_m2`, `class_figures`; `api/area_statistics.py` (Schlüssel v5), `api/result_tiles.py::result_statistics` |
+| Lesen der Felder | `frontend/src/histogram.ts::histogramOf` (`Histogram.values`) |
+| Anteile, Format | `frontend/src/classShares.ts` |
+| Anzeige, „Other“, ein Pixel | `frontend/src/components/ClassHistogram.tsx`, `index.css` (`.class-shares`) |
+| Ansicht im Typ des Klassenbands | `frontend/src/viewMeasure.ts::areaQuestionOf` |
+
+**Gemessen [M]:**
+- Backend: `test_statistics.py::TestValueCounts`, `test_class_shares.py` (Zählung, nodata, ausgeblendete Klasse, gröberes Raster, Punkt auf einer Klasse und auf nodata, Pixelfläche in UTM, EPSG:4326, Web Mercator und über den Antimeridian), `test_result_class_shares.py` (Ergebnis-Route).
+- Frontend: `classShares.test.ts`, `ClassHistogram.test.tsx`, `viewMeasure.test.ts` (Auftrag in `uint8`).
+- Browser-Check `frontend/e2e/class-shares.cjs` (hell und dunkel, 1280 × 800 und 360 × 740): Ansicht mit AOI (Auftrag in `uint8`, zehn Klassen nach Anteil, Farben der Registry, nichts abgeschnitten), Punkt (Klasse des Pixels), Ergebnis nach „Mask by classes“ (Tree cover fehlt). Bei 1280 × 800 passen alle Zeilen, „Other“ prüft der Komponenten-Test.
