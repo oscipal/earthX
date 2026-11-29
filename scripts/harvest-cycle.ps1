@@ -1,6 +1,7 @@
 <#
 .SYNOPSIS
-    One harvest run without a terminal: harvest, report, link check, approval by rules, one pull request, merge (M5-67).
+    One harvest run without a terminal: schedule, harvest, report, link check, approval by rules, one pull request, merge
+    (M5-67, M5-24).
 
 .DESCRIPTION
     Windows PowerShell 5.1, no extra modules, no local Python: every step runs in `docker compose`. Started by a double
@@ -8,7 +9,8 @@
     rules: docs/adr/0033-freigabe-gelisteter-eintraege.md section 8.5 (Otto, 2026-11-24).
 
     A run: checks git, gh, a clean checkout and Docker (starts Docker Desktop if needed); `docker compose up -d --build`;
-    a branch harvest/<day>-<time>; per enabled source a harvest, then licence spellings and grants, the report with its
+    one pass of the schedule (M5-24: the health check of every full entry once a day and `materialize` per dataset at its
+    cadence, `harvest-tick`; locally the harvester's own schedule is off); a branch harvest/<day>-<time>; per enabled source a harvest, then licence spellings and grants, the report with its
     classify excerpt, the link check, the approval by rules and the files of the run in docs/harvest/; commits, push,
     one pull request with gh; waits for the four required checks, merges with a merge commit, pulls and starts the
     platform again. The first run is a trial: it hides nothing and approves nothing.
@@ -53,7 +55,7 @@ $CheckMinutes = 90
 $DockerMinutes = 5
 # The exit code of `harvest` for a pause on purpose (EXIT_PAUSED in backend/earthx/discovery/harvest.py): a success.
 $PauseCode = 75
-$HarvestServices = @('harvest', 'harvest-report', 'harvest-grants', 'harvest-linkcheck', 'harvest-propose', 'harvest-spellings', 'harvest-cycle', 'harvest-registers')
+$HarvestServices = @('harvest', 'harvest-report', 'harvest-grants', 'harvest-linkcheck', 'harvest-propose', 'harvest-spellings', 'harvest-cycle', 'harvest-registers', 'harvest-tick')
 $Utf8 = New-Object System.Text.UTF8Encoding $false
 
 # On Linux (PowerShell 7) the containers write as the owner of the checkout; $IsLinux is unset in PowerShell 5.1.
@@ -318,6 +320,7 @@ $Closed = @()
 $Summary = $null
 $SummaryDone = $false
 $Message = ''
+$TaktNote = ''
 $ExitCode = 0
 $Step = 'Start'
 try {
@@ -336,6 +339,19 @@ try {
     $Step = 'Docker'
     Start-Docker
     if ((Compose 'compose up' @('up', '-d', '--build')) -ne 0) { throw "Docker: Die Plattform startet nicht (docker compose up).$(Reason)" }
+
+    $Step = 'Takt'
+    # M5-24 plan section 3.8: what the schedule has due, before the harvest. A failure stops nothing; the window and
+    # takt-fehler.txt say it, takt.txt and takt.json in the folder of the run hold what each task did.
+    Say 'Takt: Health-Check und faellige materialize ...'
+    $code = Compose 'takt' (@('run', '--build', '--rm') + $AsOwner + @('-v', $Run, 'harvest-tick', '--json', '/run/takt.json')) (Join-Path $RunDir 'takt.txt')
+    $line = @($script:LastOutput | Where-Object { "$_".StartsWith('schedule:') } | Select-Object -Last 1)
+    if ($line.Count) { Say "Takt: $($line[0])" }
+    if ($code -ne 0) {
+        [System.IO.File]::WriteAllText((Join-Path $RunDir 'takt-fehler.txt'), "Der Takt endete mit Fehler (Exit-Code $code).$(Reason)", $Utf8)
+        $TaktNote = ' Takt mit Fehler (takt.txt).'
+        Say "Takt mit Fehler (Exit-Code $code), der Lauf geht weiter.$(Reason)"
+    }
 
     $Step = 'Aufraeumen'
     $Closed = Close-EarlierRuns
@@ -522,6 +538,6 @@ try {
     if ($Power) { [void]$Power::SetThreadExecutionState([uint32]2147483648) }
 }
 
-Say $Message
+Say ($Message + $TaktNote)
 if (-not $NoPause) { Read-Host 'Enter zum Schliessen' | Out-Null }
 exit $ExitCode

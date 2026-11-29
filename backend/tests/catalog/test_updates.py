@@ -46,14 +46,18 @@ class TestTheField:
             assert isinstance(config.updates, UpdatesInfo), config.dataset_id
 
     def test_the_entries_of_today_behave_as_before(self) -> None:
-        """Plan A2: nothing changes until a task gives an entry its own values; M5-58 PR 2 gave them to MeteoSwiss."""
+        """Plan A2: nothing changes until a task gives an entry its own values; M5-58 PR 2 gave them to MeteoSwiss,
+        M5-24 a monthly cadence to swissALTI3D and BEV (one version per run as before)."""
         running = {"meteoswiss-daily-1km", "meteoswiss-daily-precip-1km"}
+        monthly = {"swissalti3d", "bev-als-dgm"}
         for config in registry():
             if config.dataset_id in running:
                 assert config.updates == UpdatesInfo(
                     UpdateCadence.DAILY, (ItemState.PROVISIONAL, ItemState.FINAL), ChangeDetection.UNITS
                 )
                 assert config.temporal_extent.end is None
+            elif config.dataset_id in monthly:
+                assert config.updates == UpdatesInfo(UpdateCadence.MONTHLY, (ItemState.FINAL,), ChangeDetection.WHOLE)
             else:
                 assert config.updates == UpdatesInfo(UpdateCadence.NONE, (ItemState.FINAL,), ChangeDetection.WHOLE)
 

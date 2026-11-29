@@ -107,7 +107,7 @@ Befehl `python -m earthx.discovery.schedule` (Compose-Dienst `harvest-tick` im P
 
 - nie gelaufen → fällig;
 - heute (UTC) schon gestartet → nicht fällig (höchstens ein Start je Tag und Aufgabe);
-- letzter Start rot oder abgebrochen → fällig nach `min(Takt, 7 Tage)` (F4);
+- letzter Start rot oder abgebrochen → fällig nach `min(Takt, 7 Tage)` (F4), bei einem Eintrag mit Pyramide am nächsten Tag (sonst liefe sie nach einem roten Lauf am Tag 28 ab);
 - sonst fällig, wenn seit dem letzten Start mindestens der Takt vergangen ist: `daily` 1, `weekly` 7, `monthly` 28 Tage (28 statt 30, damit eine Pyramide ihre Frist von 30 Tagen nicht verpasst, `adr/0032` §5.3).
 
 Ein roter Health-Check eines Eintrags ist ein Ergebnis, kein Fehler des Durchgangs; Exit-Code 1 nur, wenn eine Aufgabe nicht laufen konnte (Datenbank, `gateway`, Ausnahme).
@@ -262,3 +262,33 @@ Dann im Data catalogue einen Eintrag öffnen: „Last checked“ zeigt das Datum
 - `architekturplan.md` 4.5: Nachtrag (Health-Check über die drei Anfragen des Smoke, Ergebnis unter `earthx:health`).
 - M5-Plan §6.2: M5-24 mit Draft-PRs (nächste Doku-Runde).
 - `docs/ENTSCHEIDUNGSLOG.md`: eine Zeile für Plan und Umsetzung.
+
+## 11. Umsetzung (28.11.2026)
+
+Gebaut nach den Empfehlungen F1–F8, in zwei Draft-PRs; PR 2 baut auf PR 1 auf.
+
+**PR 1 — Health** (Branch `claude/intelligent-hawking-s0hl7h`):
+
+- `earthx/discovery/health.py`: `Probe`, `ENTRY_CHECKS`, `SIGNATURES`, `todays_share`, `check_entries`, `policy_for` aus dem Smoke (Umzug, Texte ohne „smoke“), dazu `run_check` (prüfen und speichern), `describe`/`tally` für die Ausgabe und der Befehl `python -m earthx.discovery.health [--share all] [--json …]` mit `gateway` und Plätzen je Host in Postgres (M5-37).
+- `tests_live/test_registry_smoke.py` behält Tabelle, Bericht, `open_gateway` und den Test; Offline-Tests und Checklistenpunkt 10 fragen `earthx.discovery.health`.
+- Migration `040_health_check.sql` und `catalog/health_checks.py`: eine Zeile je Eintrag; ein Grund mit `://` wird durch einen festen Text ersetzt, die Tabelle lehnt ihn zusätzlich ab.
+- `api`: `earthx:health` jeder vollen Collection mit `checked_at`, `result`, `reason`, `last_passed_at` (Liste, Suche mit Text, einzelne Collection); gelistete Einträge mit dem Bestehen ihrer Linkprüfung (F6), nur für den aktuellen Link.
+- Frontend: Zeile „Last checked“ nach §3.4 (`lastCheckedRow`), Warnzeichen über die vorhandene Komponente `Tip`.
+- `hosts.yaml`: `timeout_s: 30` für `data.bev.gv.at` (F8).
+
+**PR 2 — Takt** (Branch `claude/intelligent-hawking-s0hl7h-schedule`):
+
+- Migration `041_schedule_run.sql`, `catalog/schedule_runs.py`, `earthx/discovery/schedule.py` (Fälligkeit nach §3.5, Advisory-Lock je Sitzung auf eigener Verbindung, Befehl `python -m earthx.discovery.schedule [--json …]`; Exit-Code 1 nur, wenn eine Aufgabe scheiterte).
+- `discovery/materialize.py`: `materialize_dataset` (vorher `_main_async`) und `describe` für Befehl und Takt.
+- `discovery/main.py`: Schalter `EARTHX_HARVESTER_SCHEDULE`, Faden mit eigener Schleife, stündlicher Puls; `/health` nennt den Schalter; das Log nennt nur Aufgabe und Ergebnis.
+- Compose: `harvester` mit Schalter (Vorgabe `off`), Postgres und `EARTHX_USER_AGENT`; neuer Dienst `harvest-tick` im Profil `harvest`; `.env.example`.
+- Registry: `swissalti3d` und `bev-als-dgm` `cadence: monthly` mit Abweichung vom Profil `elevation`; Kommentare zum Takt bei DEM, WorldCover und MeteoSchweiz.
+- `scripts/harvest-cycle.ps1`: Schritt „Takt“ nach dem Start der Plattform; README-Abschnitt.
+
+**Nach dem Review (Subagent `reviewer`):** eine unerwartete Ausnahme eines Eintrags macht nur seine Zeile rot, statt alle Ergebnisse zu verwerfen; ein „guarded“ Pass zählt bei gelisteten Einträgen nicht; Zeiten mit ganzen Sekunden; roter Lauf eines Eintrags mit Pyramide am nächsten Tag wiederholt; `harvester` wartet auf `catalog-load` und prüft mit Schalter an den `User-Agent` beim Start. Offen gelassen: Bricht die Verbindung des Locks mitten im Durchgang ab, endet der Durchgang; die laufende Aufgabe gilt dann als abgebrochen und kommt nach der Regel oben wieder.
+
+**Abweichungen vom Plan:** keine in der Sache. `ETag` vergleicht weiter `materialize` bei jedem Lauf, nicht der Health-Check (`architekturplan.md` 4.5 nennt beides; der Health-Check bleibt bei den drei Anfragen des Smoke, Vorgabe Otto). Der Grund eines roten `materialize` nennt Klasse, Status und eine Meldung ohne Adresse.
+
+**Umfang [M]:** PR 1 +955 / −354 Zeilen ohne `docs/` (davon rund 300 Umzug, rund 400 Tests); PR 2 +837 / −34 ohne `docs/` (rund 450 Tests). Beide über dem Richtwert von 400; ein dritter PR war nicht erlaubt, und ein Schnitt innerhalb von Health bzw. Takt hätte Zwischenstände ohne Nutzen ergeben.
+
+**Nicht gelaufen:** Health-Check, `materialize` und Takt gegen die echten Quellen (`adr/0002`: nie aus der Session); PowerShell gibt es in der Session nicht, `harvest-cycle.ps1` ist nur als Text geprüft. Erster echter Lauf nach §9.
