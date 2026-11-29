@@ -117,17 +117,18 @@ def _sample(name: str, value: object) -> tuple[SampleNote, ...]:
 def read_display_approval(path: Path) -> DisplayApproval:
     name = f"approvals/display/{path.name}"
     match = _STEM.fullmatch(path.stem)
-    data = read_yaml(path)
     if match is None or path.suffix != ".yaml":
-        raise EntryFileError(f"{name}: the name is <day>-<n>.yaml")
+        raise EntryFileError(f"{name}: only <day>-<n>.yaml files and a README belong here")
+    data = read_yaml(path)
     if not isinstance(data, dict) or set(data) != _KEYS:
         raise EntryFileError(f"{name}: holds exactly {', '.join(sorted(_KEYS))}")
     created_on = _date(name, data["created_on"], "created_on", nullable=False)
-    if (created_on.isoformat(), data["run"]) != (match[1], int(match[2])):
+    if isinstance(data["run"], bool) or (created_on.isoformat(), data["run"]) != (match[1], int(match[2])):
         raise EntryFileError(f"{name}: the name is <created_on>-<run>.yaml")
     sources = data["sources"]
-    if (not isinstance(sources, dict) or not all(isinstance(k, str) and isinstance(v, int) and v > 0
-                                                 for k, v in sources.items())
+    if (not isinstance(sources, dict)
+            or not all(isinstance(k, str) and isinstance(v, int) and not isinstance(v, bool) and v > 0
+                       for k, v in sources.items())
             or isinstance(data["entries"], bool) or data["entries"] != sum(sources.values())):
         raise EntryFileError(f"{name}: sources counts the entries per source, and entries is their sum")
     if not isinstance(data["fingerprint"], str) or not _SHA256.fullmatch(data["fingerprint"]):
@@ -143,6 +144,8 @@ def read_display_approval(path: Path) -> DisplayApproval:
         raise EntryFileError(f"{name}: decided_by is one of {', '.join(DECIDERS)}")
     if revoked_on is not None and decision != "approved":
         raise EntryFileError(f"{name}: only an approved file can be revoked")
+    if revoked_on is not None and decided_on is not None and revoked_on < decided_on:
+        raise EntryFileError(f"{name}: revoked_on lies on or after decided_on")
     reasons = data["reasons"]
     if not isinstance(reasons, list) or not all(isinstance(r, str) and r for r in reasons):
         raise EntryFileError(f"{name}: reasons is a list of sentences")
@@ -167,9 +170,11 @@ def read_display_approvals(directory: Path = DISPLAY_APPROVALS_DIR) -> tuple[Dis
     return tuple(sorted(found, key=lambda a: (a.created_on, a.run)))
 
 
-def next_stem(directory: Path, day: date) -> str:
-    """The stem of the next file of ``day``: ``<day>-1``, ``<day>-2`` …"""
-    taken = [int(m[2]) for p in directory.glob(f"{day.isoformat()}-*.yaml") if (m := _STEM.fullmatch(p.stem))]
+def next_stem(directory: Path, day: date, used: Iterable[str] = ()) -> str:
+    """The stem of the next file of ``day``: ``<day>-1``, ``<day>-2`` …, past the files of ``directory`` and the stems
+    ``used`` (rows of a run whose file lies only on an unmerged branch)."""
+    stems = [p.stem for p in directory.glob(f"{day.isoformat()}-*.yaml")] + list(used)
+    taken = [int(m[2]) for stem in stems if (m := _STEM.fullmatch(stem)) and m[1] == day.isoformat()]
     return f"{day.isoformat()}-{max(taken, default=0) + 1}"
 
 

@@ -13,7 +13,7 @@ import warnings
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field, replace
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from types import MappingProxyType
 
@@ -30,6 +30,7 @@ from earthx.catalog.display_checks import (
     apply_display_approvals,
     apply_display_changes,
     display_hosts,
+    due_blocks,
     servable_blocks,
 )
 from earthx.catalog.display_profiles import read_display_profiles
@@ -59,7 +60,7 @@ def _term(ref: str, licence_class: str) -> LicenceTerm:
     return LicenceTerm(ref, licence_class, (f"statement {ref}",), licence, date(2026, 11, 1))
 
 
-TERMS = MappingProxyType({f"lic-{c.lower()}": _term(f"lic-{c.lower()}", c) for c in ("K1", "K4")})
+TERMS = MappingProxyType({f"lic-{c.lower()}": _term(f"lic-{c.lower()}", c) for c in ("K1", "K4", "K5")})
 
 
 def _png(cover: bool, seed: int = 0) -> bytes:
@@ -150,9 +151,12 @@ def _entry(conn: psycopg.Connection, dataset_id: str, *, host: str = "maps.examp
     )
 
 
+NO_STEERING = Steering()
+
+
 def _run(conn: psycopg.Connection, tmp_path: Path, world: _World, *, day: date = DAY, rules: DisplayRules = RULES,
-         dry_run: bool = False, blocked: tuple = ()):
-    return run_display(conn, rules=rules, profiles=PROFILES, terms=TERMS, blocked=blocked, steering=Steering(),
+         dry_run: bool = False, blocked: tuple = (), steering: Steering = NO_STEERING):
+    return run_display(conn, rules=rules, profiles=PROFILES, terms=TERMS, blocked=blocked, steering=steering,
                        hosts={}, approvals=tmp_path, day=day, dry_run=dry_run, open_gateway=_open(world))
 
 
@@ -213,7 +217,7 @@ def _visible(conn: psycopg.Connection, tmp_path: Path, names, **entry: object) -
 def test_a_dry_run_keeps_nothing(conn: psycopg.Connection, tmp_path: Path, hooked: None) -> None:
     _entry(conn, "entry-a")
     run = _run(conn, tmp_path, _World(), dry_run=True)
-    assert run.file is not None and not list(tmp_path.iterdir())
+    assert run.decision == "pending" and run.file is None and not list(tmp_path.iterdir())
     assert conn.execute("SELECT count(*) FROM public.earthx_listed_display").fetchone()[0] == 0
     assert conn.execute("SELECT count(*) FROM public.earthx_display_check").fetchone()[0] == 0
 
@@ -337,3 +341,124 @@ def test_a_blocked_host_is_neither_approved_nor_served(conn: psycopg.Connection,
     line = BlockRule(BlockScope.HOST, BlockReason.OTHER, date(2026, 11, 1), host="other.example.org")
     run = _run(conn, tmp_path, _World(), day=DAY + timedelta(days=5), blocked=(line,))
     assert run.queue["stops"] == [["blocked_host", "map-wms", 1]] and run.file is None
+
+
+def _edit(path: Path, **changes: object) -> None:
+    document = yaml.safe_load(path.read_text(encoding="utf-8"))
+    document.update(changes)
+    path.write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
+
+
+def test_a_change_after_a_failed_recheck_needs_a_new_approval(
+    conn: psycopg.Connection, tmp_path: Path, hooked: None
+) -> None:
+    world = _visible(conn, tmp_path, ["entry-a"])
+    _age_checks(conn, 31)
+    world.paint = "nothing"
+    _run(conn, tmp_path, world, day=DAY + timedelta(days=32))
+    conn.execute("UPDATE public.earthx_listed_entry SET publisher = 'Another Office' WHERE dataset_id = 'entry-a'")
+    assert apply_display_changes(conn) == 1 and _states(conn)["entry-a"] == ("display_hidden", "changed")
+    _age_checks(conn, 31)
+    world.paint = "map"
+    run = _run(conn, tmp_path, world, day=DAY + timedelta(days=64))
+    assert run.restored == 0 and run.decision == "approved"  # back only through a new stack
+    assert _load(conn, tmp_path).published == {f"{DAY + timedelta(days=64)}-1": 1}
+
+
+def test_a_guarded_check_is_not_stacked_and_counts_no_attempt(
+    conn: psycopg.Connection, tmp_path: Path, hooked: None
+) -> None:
+    for name in ("entry-a", "entry-b"):
+        _entry(conn, name)
+    world = _World(paint="nothing")
+    run = _run(conn, tmp_path, world, rules=replace(RULES, guard_min_checked=2))
+    assert run.file is None and {g.key for g in run.groups if g.guarded} == {"maps.example.org", "map-wms"}
+    attempts = conn.execute("SELECT attempts, guarded FROM public.earthx_display_check").fetchall()
+    assert set(attempts) == {(1, True)}
+
+
+def test_attempts_keep_a_block_out_until_otto_pins_it(conn: psycopg.Connection, tmp_path: Path, hooked: None) -> None:
+    _entry(conn, "entry-a")
+    world = _World(paint="nothing")
+    _run(conn, tmp_path, world)
+    conn.execute("UPDATE public.earthx_display_check SET attempts = 3, checked_at = checked_at - interval '8 days'")
+    now = datetime(2026, 12, 9, tzinfo=UTC)
+    assert due_blocks(conn, RULES, now) == []
+    assert [b.dataset_id for b in due_blocks(conn, RULES, now, pinned=["entry-a"])] == ["entry-a"]
+    assert due_blocks(conn, RULES, now, pinned=["entry-a"], blocked_hosts=["maps.example.org"]) == []
+
+
+def test_a_rejected_stack_does_not_come_back_and_a_pending_one_waits(
+    conn: psycopg.Connection, tmp_path: Path, hooked: None
+) -> None:
+    for name in ("entry-a", "entry-b"):
+        _entry(conn, name)
+    world = _World()
+    _run(conn, tmp_path, world)  # the trial
+    second = _run(conn, tmp_path, world, day=DAY + timedelta(days=1), rules=replace(RULES, max_new_per_source=1))
+    assert second.decision == "pending"
+    # Otto's file stays valid while it waits: the next day stacks nothing anew.
+    assert _run(conn, tmp_path, world, day=DAY + timedelta(days=2)).decision is None
+    _edit(tmp_path / f"{DAY + timedelta(days=1)}-1.yaml", decision="rejected", decided_on=DAY + timedelta(days=2),
+          decided_by="otto")
+    assert _run(conn, tmp_path, world, day=DAY + timedelta(days=10)).decision is None
+    assert _load(conn, tmp_path).published == {}
+
+
+def test_an_approval_does_not_reach_a_blocked_host_an_unpublished_entry_or_a_guarded_check(
+    conn: psycopg.Connection, tmp_path: Path, hooked: None
+) -> None:
+    for name in ("entry-a", "entry-b", "entry-c"):
+        _entry(conn, name)
+    _entry(conn, "entry-d", host="other.example.org")
+    world = _World()
+    _run(conn, tmp_path, world)
+    _run(conn, tmp_path, world, day=DAY + timedelta(days=1))
+    conn.execute("UPDATE public.earthx_listed_entry SET state = 'link_hidden' WHERE dataset_id = 'entry-a'")
+    conn.execute("UPDATE public.earthx_display_check SET guarded = true WHERE dataset_id = 'entry-b'")
+    applied = _load(conn, tmp_path, blocked_hosts=["other.example.org"])
+    assert applied.published == {f"{DAY + timedelta(days=1)}-1": 1}
+    assert _states(conn)["entry-c"] == ("display_visible", None)
+    assert {_states(conn)[n][0] for n in ("entry-a", "entry-b", "entry-d")} == {"display_review"}
+
+
+def test_revoking_twice_and_a_block_hidden_by_its_licence(
+    conn: psycopg.Connection, tmp_path: Path, hooked: None
+) -> None:
+    _visible(conn, tmp_path, ["entry-a", "entry-b"])
+    conn.execute("UPDATE public.earthx_listed_display SET state = 'display_hidden', hidden_reason = 'licence',"
+                 " tier = NULL WHERE dataset_id = 'entry-b'")
+    path = tmp_path / f"{DAY + timedelta(days=1)}-1.yaml"
+    _edit(path, revoked_on=DAY + timedelta(days=3))
+    assert _load(conn, tmp_path).revoked == {path.stem: 2}
+    assert _states(conn) == {"entry-a": ("display_review", None), "entry-b": ("display_hidden", "licence")}
+    assert _load(conn, tmp_path).revoked == {}
+
+
+def test_k5_serves_only_a_map_image(conn: psycopg.Connection, tmp_path: Path, hooked: None) -> None:
+    _visible(conn, tmp_path, ["entry-a", "entry-b"], licence="lic-k5")
+    assert set(servable_blocks(conn, TERMS, RULES, ())) == {"entry-a", "entry-b"}
+    conn.execute("UPDATE public.earthx_listed_display SET kind = 'raster', format = NULL, tier = 'display'"
+                 " WHERE dataset_id = 'entry-b'")
+    assert set(servable_blocks(conn, TERMS, RULES, ())) == {"entry-a"}
+
+
+def test_a_legend_on_a_blocked_host_is_left_out(conn: psycopg.Connection, tmp_path: Path, hooked: None) -> None:
+    _visible(conn, tmp_path, ["entry-a"])
+    conn.execute("UPDATE public.earthx_listed_display SET legend = 'https://legends.example.org/a.png'")
+    assert servable_blocks(conn, TERMS, RULES, ())["entry-a"].legend == "https://legends.example.org/a.png"
+    blocked = ("legends.example.org",)
+    assert servable_blocks(conn, TERMS, RULES, blocked)["entry-a"].legend is None
+    assert display_hosts(conn, TERMS, RULES, blocked) == {"maps.example.org"}
+
+
+def test_a_broken_probe_or_check_ends_as_a_code_not_the_run(
+    conn: psycopg.Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, hooked: None
+) -> None:
+    async def broken(resource, profile, fetch):
+        raise ValueError("unexpected capabilities")
+
+    _entry(conn, "entry-a")
+    monkeypatch.setitem(display_probe.PROBES, "map-wms", broken)
+    run = _run(conn, tmp_path, _World())
+    assert run.notes == {("map-wms", "probe_error"): 1}

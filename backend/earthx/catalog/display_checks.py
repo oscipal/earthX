@@ -8,9 +8,11 @@
 - :func:`stack_rows` is the stack of a run; :func:`apply_display_approvals` is the step of ``catalog-load`` that makes
   the stack of an approved file visible (only with its fingerprint) and takes back a revoked one;
   :func:`apply_display_changes` hides a visible block whose entry changed licence or publisher (``changed``).
-- :func:`servable_blocks` is the one rule every way out uses (A1 plan §5): the block visible with tier and approval,
+- :func:`servable_blocks` is the one rule every way out to a browser uses (A1 plan §5): the block visible with tier and
+  approval,
   its entry ``published`` with a licence whose class allows the kind *now* (``paid_offer`` included), and the host of
-  the block not blocked. :func:`display_hosts` is the allowlist of the display routes made from it.
+  the block not blocked. :func:`display_hosts` is the allowlist of the display routes made from it. The approval asks
+  the same of a block, with the tier of the same ``catalog-load``.
 
 Nothing here fetches. Only codes and numbers are stored, never a tile or the content of an entry.
 """
@@ -19,7 +21,7 @@ from __future__ import annotations
 
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 
 import psycopg
 
@@ -48,6 +50,7 @@ __all__ = [
     "record_checks",
     "servable_blocks",
     "stack_rows",
+    "used_stems",
     "visible_hosts_and_profiles",
     "write_block",
 ]
@@ -71,9 +74,10 @@ class CheckResult:
 
 
 def record_checks(conn: psycopg.Connection, results: Iterable[CheckResult], checked_at: datetime) -> int:
-    """Keep the latest result per entry with the entry's licence and publisher of now. ``attempts`` counts notes and
-    failures of the same version (abort rule 17); a version that changes starts again, and so does a pass. The stack
-    stays while the version does."""
+    """Keep the latest result per entry. ``attempts`` counts notes and failures of the same version (abort rule 17); a
+    version that changes starts again, and so does a pass. The stack stays while the version does, and with it the
+    licence and publisher the entry had when it went into the stack (:func:`assign_batch`); before that, those of
+    now."""
     rows = [(r.dataset_id, r.profile, r.host, r.version, r.outcome, r.reason, r.margin, checked_at, r.dataset_id)
             for r in results]
     with conn.cursor() as cur:
@@ -93,7 +97,12 @@ def record_checks(conn: psycopg.Connection, results: Iterable[CheckResult], chec
                 batch = CASE WHEN c.version IS NOT DISTINCT FROM EXCLUDED.version THEN c.batch END,
                 profile = EXCLUDED.profile, host = EXCLUDED.host, version = EXCLUDED.version,
                 outcome = EXCLUDED.outcome, reason = EXCLUDED.reason, margin = EXCLUDED.margin,
-                checked_at = EXCLUDED.checked_at, license_ref = EXCLUDED.license_ref, publisher = EXCLUDED.publisher,
+                checked_at = EXCLUDED.checked_at,
+                -- The licence and publisher of the stack stay while it does: a change since is a change (changed).
+                license_ref = CASE WHEN c.batch IS NOT NULL AND c.version IS NOT DISTINCT FROM EXCLUDED.version
+                                   THEN c.license_ref ELSE EXCLUDED.license_ref END,
+                publisher = CASE WHEN c.batch IS NOT NULL AND c.version IS NOT DISTINCT FROM EXCLUDED.version
+                                 THEN c.publisher ELSE EXCLUDED.publisher END,
                 deep = false, deep_outcome = NULL, guarded = false
             """,
             rows,
@@ -135,9 +144,11 @@ def guard_checks(conn: psycopg.Connection, since: datetime, rules: DisplayRules)
         hosts = [g.key for g in groups if g.guarded and g.kind == "host"]
         profiles = [g.key for g in groups if g.guarded and g.kind == "profile"]
         if hosts or profiles:
+            # A guarded failure is more likely the check's than the block's: it counts for no attempt either.
             cur.execute(
-                "UPDATE public.earthx_display_check SET guarded = true WHERE checked_at >= %s AND outcome <> 'noted'"
-                " AND (host = ANY(%s) OR profile = ANY(%s))",
+                "UPDATE public.earthx_display_check SET guarded = true,"
+                " attempts = CASE WHEN outcome = 'failed' THEN greatest(attempts - 1, 1) ELSE attempts END"
+                " WHERE checked_at >= %s AND outcome <> 'noted' AND (host = ANY(%s) OR profile = ANY(%s))",
                 (since, hosts, profiles),
             )
     groups.sort(key=lambda g: (not g.guarded, -(g.passed + g.failed + g.unchecked), g.kind, g.key))
@@ -216,24 +227,32 @@ _DUE = """
          AND (c.dataset_id IS NULL OR c.outcome = 'unchecked' OR c.guarded
               OR c.checked_at < %(now)s - make_interval(days => %(recheck)s)))
         -- What waits for an approval: every run, unless its last failure waits its days or came max_attempts times
-        -- (abort rule 17: then only with a new version, which only a new probe brings), or Otto revoked its stack.
+        -- (abort rule 17: then only with a new version, which only a new probe brings, or pin), or Otto revoked or
+        -- rejected its stack.
         OR ((d.state = 'display_review' OR (d.state = 'display_hidden' AND d.hidden_reason = 'changed'))
             AND (c.batch IS NULL OR NOT c.batch = ANY(%(revoked)s))
-            AND NOT coalesce(c.outcome IN ('failed', 'noted')
-                             AND (c.checked_at > %(now)s - make_interval(days => %(retry)s)
-                                  OR c.attempts >= %(attempts)s), false))
+            AND (d.dataset_id = ANY(%(pinned)s) OR NOT coalesce(
+                (c.outcome IN ('failed', 'noted')
+                 AND (c.checked_at > %(now)s - make_interval(days => %(retry)s) OR c.attempts >= %(attempts)s))
+                -- A stack pending for Otto keeps its file valid for retry_days before it is checked and stacked anew.
+                OR (c.batch = ANY(%(pending)s) AND c.checked_at > %(now)s - make_interval(days => %(retry)s)),
+                false)))
       )
     ORDER BY c.checked_at NULLS FIRST, d.dataset_id
 """
 
 
 def due_blocks(
-    conn: psycopg.Connection, rules: DisplayRules, now: datetime, revoked: Collection[str] = ()
+    conn: psycopg.Connection, rules: DisplayRules, now: datetime, revoked: Collection[str] = (), *,
+    pending: Collection[str] = (), pinned: Collection[str] = (), blocked_hosts: Collection[str] = (),
 ) -> list[DueBlock]:
-    """The blocks this run checks: the rotation of visible ones, and every block waiting for an approval."""
+    """The blocks this run checks: the rotation of visible ones, and every block waiting for an approval. ``revoked``:
+    stacks Otto revoked or rejected; ``pending``: stacks waiting for Otto; ``pinned``: Otto's ``pin``. A block on a
+    blocked host is never asked for (``blocked.yaml``, scope ``host``)."""
     with conn.cursor() as cur:
         cur.execute(_DUE, {"now": now, "recheck": rules.recheck_days, "retry": rules.retry_days,
-                           "attempts": rules.max_attempts, "revoked": list(revoked)})
+                           "attempts": rules.max_attempts, "revoked": list(revoked), "pending": list(pending),
+                           "pinned": list(pinned)})
         rows = cur.fetchall()
     found = []
     for row in rows:
@@ -242,7 +261,10 @@ def due_blocks(
                                row[15], row[16])
         regions = [tuple(box) for box in row[22] or () if None not in box]
         bounds = check_bounds(_box(row[17:21]), row[21], address.bounds, regions)  # type: ignore[arg-type]
-        found.append(DueBlock(row[0], row[1], row[2] or _PROFILE_OF_KIND[kind], address, bounds, row[23]))
+        block = DueBlock(row[0], row[1], row[2] or _PROFILE_OF_KIND[kind], address, bounds, row[23])
+        legend = _host(address.legend) if address.legend and address.legend != "style" else None
+        if block.host not in blocked_hosts and legend not in blocked_hosts:
+            found.append(block)
     return found
 
 
@@ -308,8 +330,21 @@ def stack_rows(
 
 
 def assign_batch(conn: psycopg.Connection, dataset_ids: Sequence[str], stem: str) -> None:
-    conn.execute("UPDATE public.earthx_display_check SET batch = %s WHERE dataset_id = ANY(%s)",
-                 (stem, list(dataset_ids)))
+    """Put blocks in the stack of ``stem`` with the licence and publisher their entries have now: the stand that the
+    approval approves, and against which a later change is told (``changed``)."""
+    conn.execute(
+        "UPDATE public.earthx_display_check c SET batch = %s, license_ref = e.license_ref, publisher = e.publisher"
+        " FROM public.earthx_listed_entry e WHERE e.dataset_id = c.dataset_id AND c.dataset_id = ANY(%s)",
+        (stem, list(dataset_ids)),
+    )
+
+
+def used_stems(conn: psycopg.Connection, day: date) -> frozenset[str]:
+    """The stems of ``day`` that rows already carry, also of a file only on an unmerged branch of an earlier run."""
+    with conn.cursor() as cur:
+        cur.execute("SELECT DISTINCT batch FROM public.earthx_display_check WHERE batch LIKE %s",
+                    (f"{day.isoformat()}-%",))
+        return frozenset(row[0] for row in cur.fetchall())
 
 
 def mark_deep(conn: psycopg.Connection, outcomes: Mapping[str, str]) -> None:
@@ -336,13 +371,12 @@ def visible_hosts_and_profiles(conn: psycopg.Connection) -> tuple[frozenset[str]
 
 @dataclass(frozen=True, slots=True)
 class Applied:
-    """What the approval files did in one ``catalog-load``: blocks made visible and taken back per file, files whose
-    stack no longer matches their fingerprint, and blocks hidden for a change of licence or publisher."""
+    """What the approval files did in one ``catalog-load``: blocks made visible and taken back per file, and files
+    whose stack no longer matches their fingerprint."""
 
     published: Mapping[str, int]
     revoked: Mapping[str, int]
     stale: tuple[str, ...]
-    changed: int = 0
 
 
 def _batch_pairs(conn: psycopg.Connection, stem: str) -> list[tuple[str, str]]:
@@ -391,7 +425,8 @@ def apply_display_approvals(
                 SET state = 'display_visible', hidden_reason = NULL, approved_on = %s
                 FROM public.earthx_display_check c, public.earthx_listed_entry e
                 WHERE c.dataset_id = d.dataset_id AND e.dataset_id = d.dataset_id AND c.batch = %s
-                  AND c.outcome = 'passed' AND c.version = d.version AND e.state = 'published' AND d.tier IS NOT NULL
+                  AND c.outcome = 'passed' AND NOT c.guarded AND c.version = d.version AND e.state = 'published'
+                  AND d.tier IS NOT NULL
                   AND e.license_ref IS NOT DISTINCT FROM c.license_ref AND e.publisher IS NOT DISTINCT FROM c.publisher
                   AND NOT c.host = ANY(%s)
                   AND (d.state = 'display_review' OR (d.state = 'display_hidden' AND d.hidden_reason = 'changed'))
@@ -404,14 +439,16 @@ def apply_display_approvals(
 
 
 def apply_display_changes(conn: psycopg.Connection) -> int:
-    """Hide every visible block whose entry's licence or publisher is no longer that of its check (adr/0039 §8.4,
-    adr/0033 §11): ``changed``, until a new check and approval."""
+    """Hide every visible block, and turn every block hidden by a failed recheck, whose entry's licence or publisher is
+    no longer that of its stack (adr/0039 §8.4, adr/0033 §11): ``changed``, until a new check and approval; a pass of
+    the recheck alone no longer brings it back."""
     with conn.cursor() as cur:
         cur.execute(
             """
             UPDATE public.earthx_listed_display d SET state = 'display_hidden', hidden_reason = 'changed'
             FROM public.earthx_display_check c, public.earthx_listed_entry e
-            WHERE c.dataset_id = d.dataset_id AND e.dataset_id = d.dataset_id AND d.state = 'display_visible'
+            WHERE c.dataset_id = d.dataset_id AND e.dataset_id = d.dataset_id
+              AND (d.state = 'display_visible' OR (d.state = 'display_hidden' AND d.hidden_reason = 'check_failed'))
               AND (e.license_ref IS DISTINCT FROM c.license_ref OR e.publisher IS DISTINCT FROM c.publisher)
             """
         )
@@ -443,7 +480,8 @@ def servable_blocks(
 ) -> dict[str, BlockAddress]:
     """Every block that may be served, by entry (A1 plan §5): visible with tier and approval, its entry published with
     a licence whose class allows the kind under ``rules`` now, its host not blocked. With ``dataset_id`` at most that
-    one. The approval, the allowlist and, with A3, the tile and legend routes all ask here."""
+    one; a legend on a blocked host is left out. The allowlist and, with A3, the tile and legend routes ask here; the
+    approval in ``catalog-load`` asks the same of a block, with the tier the step before worked out from the rules."""
     with conn.cursor() as cur:
         cur.execute(_SERVABLE, {"id": dataset_id})
         rows = cur.fetchall()
@@ -454,7 +492,8 @@ def servable_blocks(
         host = _host(row[2])
         if tier is None or not tier.allows(kind) or host is None or host in blocked_hosts:
             continue
-        found[row[0]] = BlockAddress(kind, row[2], row[3], row[4], row[5], row[6], row[7], row[8], _box(row[9:13]),
+        legend = row[8] if row[8] == "style" or (row[8] and _host(row[8]) not in blocked_hosts) else None
+        found[row[0]] = BlockAddress(kind, row[2], row[3], row[4], row[5], row[6], row[7], legend, _box(row[9:13]),
                                      row[13], row[14])
     return found
 

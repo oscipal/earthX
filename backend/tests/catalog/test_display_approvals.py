@@ -50,16 +50,22 @@ def test_a_file_written_by_a_run_reads_back(tmp_path: Path) -> None:
     assert (second.decision, second.in_force) == ("pending", False)
     assert next_stem(tmp_path, date(2026, 12, 1)) == "2026-12-01-3"
     assert next_stem(tmp_path, date(2026, 12, 2)) == "2026-12-02-1"
+    assert next_stem(tmp_path, date(2026, 12, 1), {"2026-12-01-5", "2026-11-30-9"}) == "2026-12-01-6"
 
 
-def test_the_checkout_has_no_display_approval_yet() -> None:
-    assert read_display_approvals(DISPLAY_APPROVALS_DIR) == ()
+def test_the_files_of_the_checkout_load() -> None:
+    # Every file a harvest run commits must load here too, whatever is there (no count: the runs add files).
+    assert all(a.stem for a in read_display_approvals(DISPLAY_APPROVALS_DIR))
 
 
 @pytest.mark.parametrize(
     ("name", "changes", "match"),
     [
         ("2026-12-01", {}, "<day>-<n>.yaml"),
+        ("desktop", {}, "only <day>-<n>.yaml"),
+        ("2026-12-01-1", {"run": True}, "<created_on>-<run>"),
+        ("2026-12-01-1", {"sources": {"src": True, "other": 2}, "entries": 3}, "sources counts"),
+        ("2026-12-01-1", {"revoked_on": date(2026, 11, 30)}, "revoked_on lies on or after"),
         ("2026-12-02-1", {}, "<created_on>-<run>"),
         ("2026-12-01-1", {"entries": 4}, "sources counts"),
         ("2026-12-01-1", {"fingerprint": "A" * 64}, "fingerprint"),

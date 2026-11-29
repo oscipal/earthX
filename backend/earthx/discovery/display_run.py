@@ -17,7 +17,8 @@
 Every request goes through ``gateway`` with ``robots.txt``; tiles with two connections per host and no spacing,
 probes one connection and 1 s apart (adr/0039 §8.6), ``hosts.yaml`` where it has a line. ``--dry-run`` does all of it
 in a transaction that is rolled back and writes no file. Nothing of a tile and no address, title or id of an entry is
-logged; the summary holds counts per profile, reason, host and source.
+logged or goes into the numbers of the run; the summary holds counts per profile, reason, host and source. Only the
+approval file names entries: the ids of its sample, as the approval files of the listed way do (plan §6.4).
 """
 
 from __future__ import annotations
@@ -60,6 +61,7 @@ from earthx.catalog.display_checks import (
     mark_deep,
     record_checks,
     stack_rows,
+    used_stems,
     visible_hosts_and_profiles,
     write_block,
 )
@@ -152,6 +154,8 @@ class DisplayRun:
     blocks_made: Counter[str] = field(default_factory=Counter)
     due: int = 0
     checked: Counter[tuple[str, str, str]] = field(default_factory=Counter)
+    #: What did not pass, by host, profile and reason (adr/0039 §8.4 rule 1: findings by pattern).
+    missed: Counter[tuple[str, str, str]] = field(default_factory=Counter)
     groups: list[Group] = field(default_factory=list)
     hidden: int = 0
     restored: int = 0
@@ -226,6 +230,8 @@ async def _probe_all(
                     found = await PROBES[candidate.profile.name](candidate.resource, candidate.profile, fetch)
                 except Unanswered as error:
                     found = Note(error.reason)
+                except Exception:  # one broken document must not end the run; only a code is kept
+                    found = Note("probe_error")
                 results.append((candidate, found))
 
         await asyncio.gather(*(one(c) for c in due))
@@ -253,9 +259,12 @@ async def _check_all(
                 if clock() >= deadline:
                     return
                 assert block.bounds is not None
-                results[block.dataset_id] = await check_block(
-                    block.address, block.bounds, fetch, rules, deep=block.dataset_id in deep
-                )
+                try:
+                    results[block.dataset_id] = await check_block(
+                        block.address, block.bounds, fetch, rules, deep=block.dataset_id in deep
+                    )
+                except Exception:  # one broken answer must not end the run; only a code is kept
+                    results[block.dataset_id] = BlockCheck(Verdict("unchecked", "check_error"))
 
         await asyncio.gather(*(one(b) for b in checkable))
     return results
@@ -280,11 +289,13 @@ def run_display(
     """One run of the check step (module doc). The file is written only where the transaction commits."""
     files = read_display_approvals(approvals)
     run = DisplayRun(dry_run=dry_run, trial=not files)
-    revoked = [a.stem for a in files if a.revoked_on is not None]
+    # Otto's tools: a revoked or rejected stack never comes back on its own (adr/0039 §8.4 no. 6). A stack pending for
+    # him (not the trial, the first file) keeps its file valid for retry_days.
+    revoked = [a.stem for a in files if a.revoked_on is not None or a.decision == "rejected"]
+    pending = [a.stem for a in files[1:] if a.decision == "pending"]
     blocked_hosts = frozenset(line.host for line in blocked if line.scope is BlockScope.HOST and line.host)
     deadline = clock() + 60 * (rules.budget_minutes if minutes is None else minutes)
     started = datetime.now(UTC)
-    document: dict[str, Any] | None = None
     with conn.transaction(force_rollback=dry_run):
         queue = build_display_queue(read_rows(conn), profiles=profiles, terms=terms, rules=rules, blocked=blocked,
                                     steering=steering, probes=frozenset(PROBES), now=started)
@@ -303,7 +314,8 @@ def run_display(
             write_block(conn, candidate.row.dataset_id, found.address, found.attribution, tier.value, started)
             run.blocks_made[candidate.profile.name] += 1
         record_checks(conn, results, started)
-        blocks = due_blocks(conn, rules, started, revoked)
+        blocks = due_blocks(conn, rules, started, revoked, pending=pending, pinned=steering.pin,
+                            blocked_hosts=blocked_hosts)
         run.due = len(blocks)
         checks = asyncio.run(_check_all(blocks, frozenset(), rules, open_gateway, hosts, deadline, clock))
         by_id = {block.dataset_id: block for block in blocks}
@@ -318,6 +330,8 @@ def run_display(
                                            v.outcome, v.reason, v.margin))
         for result in results:
             run.checked[(result.profile, result.outcome, result.reason)] += 1
+            if result.outcome != "passed":
+                run.missed[(result.host, result.profile, result.reason)] += 1
         record_checks(conn, results, started)
         drop_legend(conn, [i for i, c in checks.items() if c.legend is False])
         run.groups = guard_checks(conn, started, rules)
@@ -342,10 +356,10 @@ def run_display(
                            "check": {"outcome": deep[row.dataset_id].outcome if deep[row.dataset_id].outcome != "noted"
                                      else "unchecked", "reason": deep[row.dataset_id].reason}}
                           for row, why in sample]
-            stem = next_stem(approvals, day)
+            stem = next_stem(approvals, day, used_stems(conn, day))
             assign_batch(conn, [row.dataset_id for row in stack], stem)
             approved = run.decision == "approved"
-            document = {
+            document: dict[str, Any] = {
                 "created_on": day, "run": int(stem.rsplit("-", 1)[1]), "entries": len(stack),
                 "sources": dict(sorted(run.stack.items())),
                 "fingerprint": stack_fingerprint((row.dataset_id, row.version) for row in stack),
@@ -353,11 +367,17 @@ def run_display(
                 "decided_by": "rules" if approved else None, "revoked_on": None, "reasons": run.reasons,
                 "sample": run.sample,
             }
-            run.file = f"{stem}.yaml"
-    if document is not None and not dry_run:
-        approvals.mkdir(parents=True, exist_ok=True)
-        (approvals / run.file).write_text(dump_display_approval(document), encoding="utf-8")  # type: ignore[operator]
-        read_display_approvals(approvals)  # every file written must still load
+            if not dry_run:
+                run.file = f"{stem}.yaml"
+                # Written before the commit: a file that cannot be written or read back rolls the run back with it.
+                path = approvals / run.file
+                approvals.mkdir(parents=True, exist_ok=True)
+                try:
+                    path.write_text(dump_display_approval(document), encoding="utf-8")
+                    read_display_approvals(approvals)
+                except BaseException:
+                    path.unlink(missing_ok=True)
+                    raise
     return run
 
 
@@ -371,6 +391,7 @@ def run_numbers(run: DisplayRun) -> dict[str, Any]:
         "blocks_made": dict(sorted(run.blocks_made.items())),
         "due": run.due,
         "checked": [[p, o, r, n] for (p, o, r), n in sorted(run.checked.items())],
+        "missed": [[h, p, r, n] for (h, p, r), n in sorted(run.missed.items())],
         "guarded": [{"kind": g.kind, "key": g.key, "passed": g.passed, "failed": g.failed, "unchecked": g.unchecked}
                     for g in run.groups if g.guarded],
         "hidden": run.hidden,
@@ -401,11 +422,11 @@ def summary_text(run: DisplayRun) -> str:
     lines += [f"    {g.kind} {g.key}: bestanden {g.passed}, durchgefallen {g.failed}, ohne Antwort {g.unchecked}"
               for g in guarded]
     lines.append(f"  Nachprüfung: verborgen {run.hidden}, zurückgeholt {run.restored}")
-    if run.file is None:
+    if run.decision is None:
         lines.append("  Stapel: keiner")
     else:
         lines.append(f"  Stapel: {sum(run.stack.values())} ({dict(sorted(run.stack.items()))}), neue Hosts"
-                     f" {len(run.new_hosts)}, Datei {run.file}: {run.decision}")
+                     f" {len(run.new_hosts)}, Datei {run.file or 'keine (Trockenlauf)'}: {run.decision}")
         lines += [f"    {reason}" for reason in run.reasons]
     return "\n".join(lines)
 
