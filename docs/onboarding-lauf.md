@@ -28,22 +28,30 @@ Von Hand optional mit dem Zusatz **„Nur lesen.“**: Der Lauf macht die Schrit
 1. `git fetch origin main`; der Arbeitsbaum muss sauber sein, sonst Stopp mit Meldung.
 2. Notiere den Stand von `origin/main` (Kurz-Hash) für den Bericht.
 
-## Schritt A — Offene Onboarding-PRs abarbeiten
+## Schritt A — Offene Onboarding-PRs nur lesen
 
-Zuerst, bevor etwas Neues angebunden wird (`adr/0031` §5.3). Offene PRs auflisten (GitHub-Werkzeuge, `state=open`), deren Titel mit `Onboarding <JJJJ-MM-TT>:` beginnt und deren Branch in diesem Repo liegt; so erkennt der Lauf seine PRs, der Branch-Name sagt nichts. Bei keinem: weiter mit Schritt B.
+Zuerst, bevor etwas Neues angebunden wird. Offene PRs auflisten (GitHub-Werkzeuge, `state=open`), deren Titel mit `Onboarding <JJJJ-MM-TT>:` beginnt und deren Branch in diesem Repo liegt; so erkennt der Lauf seine PRs, der Branch-Name sagt nichts. Bei keinem: weiter mit Schritt B.
 
-Je offenem PR, auf **dessen Branch** (nie auf `main`, nie Force-Push, nie Merge). Eine Sitzung pusht nur auf ihren eigenen Branch (Projektregel); der Branch eines offenen PR stammt aus einer früheren Sitzung. Darf die Umgebung dorthin nicht pushen, ändert der Lauf an diesem PR **nichts**, versucht keinen Umweg und nennt die offenen Punkte (Kommentare, Kästchen) in der Abschlussnachricht; der Push-Fehler ist die Antwort, kein Anlass für einen zweiten Branch (Plan §9, F6):
+**Ein neuer Lauf fasst den Branch eines fremden PR nie an**: kein Commit, kein Push, keine Antwort an einem Kommentar, kein Ändern des PR-Textes, kein zweiter Branch als Umweg. Eine Sitzung pusht nur auf ihren eigenen Branch (Projektregel), und Review-Punkte zu einem Onboarding-PR schickt Otto wie bei allen PRs an die Sitzung, die ihn geöffnet hat (Rückfragen und Review-Punkte gehen in die bestehende Sitzung). Der Lauf liest nur und meldet:
 
-1. **Kästchen „remove“.** Steht im PR-Text `- [x] remove <id>`, ein Commit „Remove <id> from this batch“, der löscht:
+1. **Zahl der offenen Onboarding-PRs** (für Schritt B) und die **gelisteten IDs** aus ihren Tabellen (Spalte „Candidate“; sie gehen als `--exclude` an die Warteschlange, Schritt C).
+2. **Offene Review-Punkte** je PR: Zahl der unaufgelösten Review-Threads und Kommentare, dazu die IDs der Datensätze, deren Kästchen `- [x] remove <id>` gesetzt ist. Nur Zahlen und IDs, nie der Wortlaut von Kommentaren.
+3. **Stand des Prüflaufs** (`onboarding-check.yml`) je PR: grün, rot, läuft, nicht gestartet.
+
+Alles kommt in die Abschlussnachricht (unter „Nichts zu tun“ bzw. Schritt E), nirgends sonst. Die Sitzung, die den PR geöffnet hat, arbeitet die Punkte ab, wenn Otto sie ihr schickt; die Anleitung dafür steht unten.
+
+### Review-Punkte in der Sitzung, die den PR geöffnet hat
+
+Das ist nicht Aufgabe eines neuen Laufs. Schickt Otto Review-Punkte in die Sitzung, die den PR geöffnet hat, gilt dort (auf ihrem eigenen Branch, nie Force-Push, nie Merge):
+
+1. **Kästchen oder Auftrag „remove“.** Ein Commit „Remove <id> from this batch“, der löscht:
    - `backend/catalog/datasets/<id>.yaml`, `backend/tests/fixtures/synthetic/<id>.yaml`, `frontend/src/fixtures/processes/<id>.json`;
    - die Zeile des Hosts in `backend/catalog/hosts.yaml`, wenn kein anderer Eintrag den Host nennt (die Registry verlangt beide Richtungen, M5-36).
 
-   Dazu eine Zeile `hold` in `backend/catalog/onboarding.yaml` (`id` = die gelistete ID des Kandidaten, `reason` aus Ottos Kommentar, sonst `removed by Otto`, `since` = heute) im selben Commit. Schreibt Otto „ablehnen“, statt `hold` eine Zeile in `backend/catalog/blocked.yaml` (Bereich `entry`, `source_id`, `source_key` des Kandidaten, `reason: other`, `blocked_on` heute; kein Freitext, Format im Kopf der Datei).
-2. **Kommentare an Zeilen.** Je Kommentar ein Commit auf dem Branch, dann eine Antwort am Kommentar, die den Commit nennt und mit der Fußzeile der Umgebung für GitHub-Kommentare endet. Geht der Wunsch nicht (gemeinsame Datei, neue Abhängigkeit, gegen eine Regel), antworte mit dem Grund und ändere nichts.
-3. **Prüflauf.** Ist der Lauf von `onboarding-check.yml` am PR fertig, trage sein Ergebnis in den Abschnitt „Check run“ des PR-Textes ein (Tabelle ohne Item-IDs und `href`). Ist er nicht lesbar oder nicht gestartet, schreibe `check run: not available` und frage nicht.
-4. Nach jedem Commit zielgerichtete Tests des Datensatzes (Schritt D, Punkt 5). Rot nach einem Versuch: Commit zurücknehmen (`git revert`, kein Reset) und am Kommentar sagen, was rot war.
-
-Mit „Nur lesen.“: nur auflisten, was zu tun wäre.
+   Dazu im selben Commit eine Zeile `hold` in `backend/catalog/onboarding.yaml` (`id` = die gelistete ID des Kandidaten, `reason` aus Ottos Wort, sonst `removed by Otto`, `since` = heute). Schreibt Otto „ablehnen“, statt `hold` eine Zeile in `backend/catalog/blocked.yaml` (Bereich `entry`, `source_id`, `source_key` des Kandidaten, `reason: other`, `blocked_on` heute; kein Freitext, Format im Kopf der Datei).
+2. **Kommentare an Zeilen.** Je Kommentar ein Commit, dann eine Antwort am Kommentar, die den Commit nennt und mit der Fußzeile der Umgebung für GitHub-Kommentare endet. Geht der Wunsch nicht (gemeinsame Datei, neue Abhängigkeit, gegen eine Regel), antwortet sie mit dem Grund und ändert nichts.
+3. **Prüflauf.** Ist der Lauf von `onboarding-check.yml` fertig, trägt sie sein Ergebnis in den Abschnitt „Check run“ des PR-Textes ein (Tabelle ohne Item-IDs und `href`); ist er nicht lesbar, `check run: not available`.
+4. Nach jedem Commit zielgerichtete Tests des Datensatzes (Schritt D, Punkt 5). Rot nach einem Versuch: Commit zurücknehmen (`git revert`, kein Reset) und sagen, was rot war.
 
 ## Schritt B — Rückstau
 
@@ -70,7 +78,7 @@ Auswertung, in dieser Reihenfolge:
 Ist `summary.go` 0 (oder der Rückstau aus Schritt B erreicht, oder „Nur lesen.“), gilt:
 
 - **Kein Branch, kein Commit, kein PR**, auch keiner mit leerem Bericht. Auch keine Zeile in `onboarding.yaml`.
-- Wenn Schritt A Arbeit auf einem offenen PR hatte, ist sie getan; das ist keine neue PR-Öffnung.
+- Offene Review-Punkte und der Stand des Prüflaufs offener Onboarding-PRs aus Schritt A stehen in der Abschlussnachricht (je PR eine Zeile: Nummer, Zahl offener Threads, IDs mit gesetztem Kästchen, Prüflauf). Der Lauf ändert nichts an diesen PRs.
 - Die **Abschlussnachricht** (deutsch, drei bis fünf Zeilen) nennt: Datum und Stand von `main`; offene Onboarding-PRs (Zahl); Kandidaten gesamt, davon voll / angehalten / gelistet / abgezogen; **wie viele wegen fehlendem Adapter, Format oder Profil warten** (je Quelle bzw. Format); die Zeile „Nichts angebunden, kein PR“. Beispiel:
 
   > Onboarding-Lauf 2026-11-29 (main 1217037): kein offener Onboarding-PR. 45 Kandidaten: 0 voll, 0 angehalten, 45 gelistet. Es warten: 39 auf einen Adapter (govdata 19, opendata-swiss 20), auf ein Format (hdf5 20, geotiff 1, unbekannt 1), alle 45 auf ein Profil. Nichts angebunden, kein PR.
@@ -129,7 +137,7 @@ Die `hold`-Vorschläge der angehaltenen oder roten Kandidaten kommen in `backend
 4. Aufräumen, wie `CLAUDE.md` es verlangt: keine toten Reste, keine Debug-Ausgaben.
 5. `git push -u origin <eigener Branch der Sitzung>`; Netzfehler bis zu viermal mit Wartezeit wiederholen. Kein anderer Branch.
 6. **Draft-PR gegen `main`**, Titel `Onboarding <JJJJ-MM-TT>: <n> datasets` (der Lauf erkennt seine PRs an diesem Titel, ändere ihn nicht), Text nach der Vorlage unten. Kein Merge, keine Beobachtung des PR.
-7. Abschlussnachricht (deutsch): Link, Zahl neu / übersprungen, Fragen an Otto.
+7. Abschlussnachricht (deutsch): Link, Zahl neu / übersprungen, Fragen an Otto, dazu die offenen Review-Punkte anderer Onboarding-PRs aus Schritt A (nur melden).
 
 **Variante „nur `hold`“** (kein Datensatz angebunden): `git merge --no-edit origin/main`, danach `python -m earthx.discovery.queue` (Exit 0, die Kandidaten stehen unter `held`) und `pytest backend/tests/earthx/discovery/test_queue.py`; die ganze Suite und der `reviewer` entfallen, weil nur `onboarding.yaml` ändert. Push wie oben, Draft-PR mit dem Titel `Onboarding <JJJJ-MM-TT>: 0 datasets, <n> holds`, im Text nur „Summary“, „Skipped“ (je Kandidat Regel und Grund), „Fragen an Otto“ und „Checks“ der Vorlage.
 
@@ -152,7 +160,7 @@ Onboarding run <date> on `main` <short hash>. Rules: `docs/onboarding-lauf.md`, 
 |---|---|---|---|---|---|---|---|---|
 | `<proposed_id>` | `<listed id>` | <title> | `<profile>` | full | <spdx> (`<license_rule>`) | <wording of the attribution> | <hosts> | <ok / red step / not available> |
 
-Take a dataset out of this batch; the next run removes its files and records a hold (`- [x]` it, no comment needed):
+Take a dataset out of this batch: tick it and send the session that opened this PR a short message; that session removes the files and records a hold. A later run only reads the tick and reports it, it never changes this PR:
 - [ ] remove `<proposed_id>`
 
 ## Deviations from the profile
@@ -176,9 +184,8 @@ Take a dataset out of this batch; the next run removes its files and records a h
 
 ## Erster Lauf — was noch nicht belegt ist
 
-Der Trockenlauf vom 29.11.2026 (Plan §3) hatte keinen vollen Kandidaten und keinen offenen PR, Schritt A und D sind also noch nie mit echten Daten gelaufen. Der erste Lauf mit `summary.go > 0` beantwortet im Bericht, unter „Fragen an Otto“, diese Annahmen (`adr/0031` §13):
+Der Trockenlauf vom 29.11.2026 (Plan §3) hatte keinen vollen Kandidaten und keinen offenen PR, Schritt A (nur Lesen) und D sind also noch nie mit echten Daten gelaufen. Der erste Lauf mit `summary.go > 0` beantwortet im Bericht, unter „Fragen an Otto“, diese Annahmen (`adr/0031` §13):
 
 1. Löst ein PR dieser Sitzung (GitHub-App) den Workflow `onboarding-check.yml` aus (`adr/0031` §6.2)?
-2. Sind die Kästchen „remove“ am Handy klickbar (Kästchen stehen in einer Liste unter der Tabelle, weil in Tabellenzellen keine entstehen)?
-3. Kann eine spätere Sitzung auf den Branch eines offenen Onboarding-PR pushen, damit Schritt A wirkt (Plan §9, F6)? Ohne das bleibt die Review-Schleife bei der Meldung in der Abschlussnachricht.
-4. Wie lange dauert ein Datensatz, und wie viel Kontingent kostet der Lauf (Schätzung `adr/0031` §5.5: 20–40 Minuten je Datensatz)?
+2. Sind die Kästchen „remove“ am Handy klickbar (Kästchen stehen in einer Liste unter der Tabelle, weil in Tabellenzellen keine entstehen), und liest Schritt A sie richtig?
+3. Wie lange dauert ein Datensatz, und wie viel Kontingent kostet der Lauf (Schätzung `adr/0031` §5.5: 20–40 Minuten je Datensatz)?

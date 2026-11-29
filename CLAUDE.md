@@ -54,11 +54,11 @@ seine PRs gilt, wo es von der Arbeitsweise oben abweicht:
 - **Richtwert:** Die 400 Zeilen gelten für alles außerhalb der Dateien der Datensätze (Eintrag, Fixture-Beschreibung,
   erzeugtes Prozess-Fixture). Otto liest die Abweichungsliste im Bericht.
 - **Review-Schleife:** Der Lauf arbeitet auf dem eigenen Branch seiner Sitzung; Datum und „Onboarding“ stehen im
-  PR-Titel (`Onboarding <datum>: <n> datasets`), nicht im Branch-Namen. Beim Start liest er seine offenen Onboarding-PRs
-  (am Titel erkannt) und arbeitet Kommentare und „remove“-Kästchen ab, mit je einem Commit auf dem Branch des PR, soweit
-  die Umgebung dorthin pushen darf; sonst meldet er die offenen Punkte. Kein Force-Push, kein Merge. Das ist die einzige
-  Ausnahme von „PRs nicht selbst beobachten und keine Check-ins planen“: Er beobachtet nichts und plant nichts, er liest
-  beim nächsten geplanten Start. Gibt es nichts anzubinden und nichts anzuhalten, öffnet er keinen PR.
+  PR-Titel (`Onboarding <datum>: <n> datasets`), nicht im Branch-Namen. Review-Punkte zu einem Onboarding-PR schickt
+  Otto wie bei allen PRs an die Sitzung, die ihn geöffnet hat. Ein neuer Lauf fasst fremde PR-Branches nie an: Er liest
+  beim Start nur seine offenen Onboarding-PRs (am Titel erkannt) und meldet offene Kommentare und „remove“-Kästchen in
+  der Abschlussnachricht. Er beobachtet nichts und plant nichts, es bleibt bei „PRs nicht selbst beobachten und keine
+  Check-ins planen“. Gibt es nichts anzubinden und nichts anzuhalten, öffnet er keinen PR.
 - **Stufe A nach Profil:** Ein Datensatz, den die Warteschlange (`python -m earthx.discovery.queue`) mit Weg „voll“ und
   Profil meldet, ist Stufe A mit Bericht. Was der Lauf nach `docs/adr/0031-automatisches-onboarding.md` §9 anhält, bleibt
   Stufe B oder C.
