@@ -944,7 +944,12 @@ def main(argv: list[str] | None = None) -> int:
         unknown = [s for s in args.sources if s not in known]
         if unknown:
             raise ValueError(f"no source of that id: {', '.join(unknown)}")
-        chosen = [known[s] for s in args.sources] if args.sources else [s for s in known.values() if s.enabled]
+        # A register of catalogues has no listed entries and so no candidates (M5-21 plan §3.1).
+        chosen = [known[s] for s in args.sources] if args.sources else [
+            s for s in known.values() if s.enabled and not s.protocol.register
+        ]
+        if any(s.protocol.register for s in chosen):
+            raise ValueError("a register of catalogues has no candidates for full entries")
     except (ValueError, ConfigError, EntryFileError) as error:
         print(f"propose failed: {error}", file=sys.stderr)
         return 1
