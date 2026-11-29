@@ -1,0 +1,7 @@
+# The rules of the display way for listed entries (adr/0039 §7.2, §8.4). Read by catalog-load and checked like every
+# file of the image; A2 adds the rules of the approval by rules.
+
+# Off while EarthX has no paid offer. The task of M6 that brings one sets it to true as part of its acceptance (F8,
+# Otto 28.11.2026): every display block of a K4 licence is then hidden at the next catalog-load (reason licence_switch)
+# and comes back without a new import when it is false again.
+paid_offer: false
