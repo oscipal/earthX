@@ -320,6 +320,26 @@ class TestNotALicence:
     def test_what_waits_and_how(self, tmp_path: Path, statements: list[str], reason: str | None) -> None:
         assert self._with(tmp_path).match("govdata", "Amt für Beispiele", statements).reason == reason
 
+    @pytest.mark.parametrize(
+        ("statements", "reason"),
+        [
+            (["N2096d64d871f4ec3803085a35341272c"], "no_licence"),
+            (["CC-BY-4.0", "N2096d64d871f4ec3803085a35341272c", " N42421b1656b14672b31a60259e22aa01 "], None),
+            (["CC-BY-4.0", "n2096d64d871f4ec3803085a35341272c"], "unknown_licence"),  # lower-case n
+            (["CC-BY-4.0", "N2096D64D871F4EC3803085A35341272C"], "unknown_licence"),  # upper-case hex
+            (["CC-BY-4.0", "N2096d64d871f4ec3803085a35341272"], "unknown_licence"),  # 31 digits
+            (["CC-BY-4.0", "N2096d64d871f4ec3803085a35341272cc"], "unknown_licence"),  # 33 digits
+            (["CC-BY-4.0", "2096d64d871f4ec3803085a35341272c"], "unknown_licence"),  # no N
+            (["CC-BY-4.0", "N2096d64d871f4ec3803085a35341272g"], "unknown_licence"),  # not hex
+            (["CC-BY-4.0", "Lizenz N2096d64d871f4ec3803085a35341272c"], "unknown_licence"),  # inside a text
+        ],
+    )
+    def test_the_id_of_a_blank_node_is_never_a_licence(
+        self, tmp_path: Path, statements: list[str], reason: str | None
+    ) -> None:
+        # A2a F9 (Otto, 29.11.2026): govdata gives such ids in place of a licence; the other statements decide.
+        assert self._with(tmp_path, "[]\n").match("govdata", "Amt für Beispiele", statements).reason == reason
+
     def test_the_list_changes_the_fingerprint(self, tmp_path: Path) -> None:
         (tmp_path / "a").mkdir()
         (tmp_path / "b").mkdir()
