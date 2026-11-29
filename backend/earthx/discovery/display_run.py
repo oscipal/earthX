@@ -1,0 +1,461 @@
+"""The check step of the display way in a harvest run (adr/0039 §8.1, §8.4; A2 plan §6, §8).
+
+    python -m earthx.discovery.display_run [--dry-run] [--json FILE] [--approvals DIR] [--day DAY] [--minutes N]
+
+1. The display queue (``discovery.display_queue``): for each entry due, the probe of its profile (``display_probe``)
+   makes a block in ``display_review`` or a note with the code of an abort rule. Before A3 no probe is hooked in, so
+   the queue only counts.
+2. Every block due (the rotation of visible ones and every block waiting for an approval) is checked
+   (``discovery.display_check``) within ``budget_minutes``; the results go to ``earthx_display_check``.
+3. Guard per host and per profile (rule 2); a visible block that failed unguarded is hidden (``check_failed``), one so
+   hidden that passes comes back.
+4. The stack: blocks that passed unguarded and wait for an approval. The sample (15 at random, 15 aimed at new hosts,
+   new profiles and narrow passes) is checked deeper. Rules 3 and 4 decide; the file goes to
+   ``approvals/display/<day>-<n>.yaml`` with ``decided_by: rules`` or ``pending``. Until the first file exists the
+   stack stays pending (trial, F4).
+
+Every request goes through ``gateway`` with ``robots.txt``; tiles with two connections per host and no spacing,
+probes one connection and 1 s apart (adr/0039 §8.6), ``hosts.yaml`` where it has a line. ``--dry-run`` does all of it
+in a transaction that is rolled back and writes no file. Nothing of a tile and no address, title or id of an entry is
+logged; the summary holds counts per profile, reason, host and source.
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import random
+import sys
+import time
+from collections import Counter
+from collections.abc import Callable, Mapping, Sequence
+from contextlib import AbstractAsyncContextManager
+from dataclasses import dataclass, field
+from datetime import UTC, date, datetime
+from pathlib import Path
+from typing import Any
+
+import psycopg
+
+from earthx.catalog.datasets import CATALOG_DIR, registry
+from earthx.catalog.display import DisplayRules, read_display_rules
+from earthx.catalog.display_approvals import (
+    DISPLAY_APPROVALS_DIR,
+    dump_display_approval,
+    next_stem,
+    read_display_approvals,
+    stack_fingerprint,
+)
+from earthx.catalog.display_checks import (
+    CheckResult,
+    DueBlock,
+    Group,
+    StackRow,
+    apply_rechecks,
+    assign_batch,
+    drop_legend,
+    due_blocks,
+    guard_checks,
+    mark_deep,
+    record_checks,
+    stack_rows,
+    visible_hosts_and_profiles,
+    write_block,
+)
+from earthx.catalog.display_profiles import DisplayProfile, read_display_profiles
+from earthx.catalog.display_store import grant_of_ref
+from earthx.catalog.entry_files import EntryFileError
+from earthx.catalog.hosts import HostLimit
+from earthx.catalog.licences import LicenceTerm, load_licences
+from earthx.catalog.listed import BlockRule, BlockScope, load_blocked
+from earthx.catalog.registry import ConfigError
+from earthx.catalog.sources import read_sources
+from earthx.discovery.display_check import BlockCheck, Verdict, check_block
+from earthx.discovery.display_fetch import Answer, Fetch, Unanswered
+from earthx.discovery.display_probe import PROBES, Draft, Note
+from earthx.discovery.display_queue import DisplayCandidate, build_display_queue, read_rows
+from earthx.discovery.source_gateway import open_source_gateway
+from earthx.discovery.steering import Steering, load_steering
+from earthx.gateway import (
+    Gateway,
+    GatewayError,
+    HostResting,
+    Policy,
+    RobotsDisallowed,
+    UpstreamError,
+    UpstreamUnreachable,
+    host_of,
+    user_agent_from_env,
+)
+from earthx.logging import configure_logging
+
+__all__ = ["DisplayRun", "choose_sample", "decide_stack", "main", "run_display", "summary_text"]
+
+OpenGateway = Callable[[Policy], AbstractAsyncContextManager[Gateway]]
+#: Blocks checked at the same time; each host keeps its own limits in the gateway.
+PARALLEL = 32
+
+
+def _reason(error: GatewayError) -> str:
+    if isinstance(error, RobotsDisallowed):
+        return "robots"
+    if isinstance(error, HostResting):
+        return "host_resting"
+    if isinstance(error, UpstreamUnreachable):
+        return "unreachable"
+    return "gateway"
+
+
+def gateway_fetch(gateway: Gateway) -> Fetch:
+    """A fetch through ``gateway``: an answer of the source with its status, or :class:`Unanswered` with a code."""
+
+    async def fetch(url: str) -> Answer:
+        try:
+            response = await gateway.get(url, retry=True)
+        except UpstreamError as error:
+            return Answer(error.status_code, None, b"")
+        except GatewayError as error:
+            raise Unanswered(_reason(error)) from None
+        return Answer(response.status_code, response.headers.get("content-type"), response.content)
+
+    return fetch
+
+
+def display_policy(allowed: frozenset[str], hosts: Mapping[str, HostLimit], *, probe: bool, max_bytes: int) -> Policy:
+    """Exactly ``allowed``; tiles two connections per host without spacing, probes one connection 1 s apart; a line of
+    ``hosts.yaml`` overrides; ``robots.txt`` obeyed; a ``429`` not tried again (the next run comes)."""
+    known = {host: hosts[host] for host in allowed if host in hosts}
+    return Policy(
+        allowed_hosts=allowed,
+        max_connections_per_host=1 if probe else 2,
+        host_connections={host: limit.connections for host, limit in known.items()},
+        host_intervals={host: limit.interval_s for host, limit in known.items() if limit.interval_s is not None},
+        host_read_timeouts={host: limit.timeout_s for host, limit in known.items() if limit.timeout_s is not None},
+        min_interval_s=1.0 if probe else 0.0,
+        obey_robots=True,
+        max_redirects=3,
+        max_response_bytes=max_bytes,
+        read_timeout_s=20.0,
+        retry_rate_limited=False,
+    )
+
+
+@dataclass(slots=True)
+class DisplayRun:
+    """What one run did, as counts; ``dry_run``: rolled back, no file."""
+
+    dry_run: bool
+    trial: bool
+    queue: dict[str, Any] = field(default_factory=dict)
+    notes: Counter[tuple[str, str]] = field(default_factory=Counter)
+    blocks_made: Counter[str] = field(default_factory=Counter)
+    due: int = 0
+    checked: Counter[tuple[str, str, str]] = field(default_factory=Counter)
+    groups: list[Group] = field(default_factory=list)
+    hidden: int = 0
+    restored: int = 0
+    stack: Counter[str] = field(default_factory=Counter)
+    new_hosts: Counter[str] = field(default_factory=Counter)
+    sample: list[dict[str, Any]] = field(default_factory=list)
+    decision: str | None = None
+    reasons: list[str] = field(default_factory=list)
+    file: str | None = None
+
+
+def choose_sample(
+    stack: Sequence[StackRow], rules: DisplayRules, *, known_hosts: frozenset[str], known_profiles: frozenset[str],
+    seed: int,
+) -> list[tuple[StackRow, str]]:
+    """15 aimed (new hosts, new profiles, then the narrowest passes) and 15 at random (seeded by the day), or the whole
+    stack where it is smaller."""
+    def aim(row: StackRow) -> tuple[int, float, str]:
+        rank = 0 if row.host not in known_hosts else 1 if row.profile not in known_profiles else 2
+        return rank, row.margin, row.dataset_id
+
+    aimed = sorted(stack, key=aim)[: rules.sample_targeted]
+    picked = [(row, ("new_host", "new_profile", "narrow")[aim(row)[0]]) for row in aimed]
+    taken = {row.dataset_id for row in aimed}
+    rest = [row for row in stack if row.dataset_id not in taken]
+    drawn = random.Random(seed).sample(rest, min(rules.sample_random, len(rest)))
+    return picked + [(row, "random") for row in sorted(drawn, key=lambda r: r.dataset_id)]
+
+
+def decide_stack(
+    stack: Sequence[StackRow], deep: Mapping[str, Verdict], rules: DisplayRules, *, trial: bool
+) -> list[str]:
+    """Why the stack waits for Otto, in German; empty where the rules approve it (adr/0039 §8.4 rules 3 and 4)."""
+    reasons = []
+    for source, count in sorted(Counter(row.source_id for row in stack).items()):
+        if count > rules.max_new_per_source:
+            reasons.append(f"{count} neue Blöcke von {source}, mehr als {rules.max_new_per_source}")
+    failed = sum(1 for verdict in deep.values() if verdict.outcome != "passed")
+    if failed > rules.sample_max_failed:
+        reasons.append(f"{failed} von {len(deep)} der Stichprobe nicht bestanden, erlaubt {rules.sample_max_failed}")
+    if trial:
+        reasons.append("Probelauf: die erste Datei der Anzeige wird nie freigegeben"
+                       + (" (die Regeln hätten freigegeben)" if not reasons else ""))
+    return reasons
+
+
+def _host(url: object) -> str:
+    try:
+        return (host_of(url.strip()) if isinstance(url, str) else "") or "invalid"
+    except ValueError:
+        return "invalid"
+
+
+async def _probe_all(
+    due: Sequence[DisplayCandidate], open_gateway: OpenGateway, hosts: Mapping[str, HostLimit], deadline: float,
+    clock: Callable[[], float],
+) -> list[tuple[DisplayCandidate, Draft | Note]]:
+    if not due:
+        return []
+    allowed = frozenset(_host(c.resource.get("href")) for c in due if c.resource is not None)
+    biggest = max(c.profile.max_bytes for c in due)
+    results: list[tuple[DisplayCandidate, Draft | Note]] = []
+    async with open_gateway(display_policy(allowed, hosts, probe=True, max_bytes=biggest)) as gateway:
+        fetch = gateway_fetch(gateway)
+        limit = asyncio.Semaphore(PARALLEL)
+
+        async def one(candidate: DisplayCandidate) -> None:
+            async with limit:
+                if clock() >= deadline or candidate.resource is None:
+                    return
+                try:
+                    found = await PROBES[candidate.profile.name](candidate.resource, candidate.profile, fetch)
+                except Unanswered as error:
+                    found = Note(error.reason)
+                results.append((candidate, found))
+
+        await asyncio.gather(*(one(c) for c in due))
+    return results
+
+
+async def _check_all(
+    blocks: Sequence[DueBlock], deep: frozenset[str], rules: DisplayRules, open_gateway: OpenGateway,
+    hosts: Mapping[str, HostLimit], deadline: float, clock: Callable[[], float],
+) -> dict[str, BlockCheck]:
+    checkable = [b for b in blocks if b.bounds is not None]
+    if not checkable:
+        return {}
+    allowed = frozenset(b.host for b in checkable) | frozenset(
+        _host(b.address.legend) for b in checkable if b.address.legend and b.address.legend != "style"
+    )
+    results: dict[str, BlockCheck] = {}
+    policy = display_policy(allowed, hosts, probe=False, max_bytes=2 * rules.max_tile_bytes)
+    async with open_gateway(policy) as gateway:
+        fetch = gateway_fetch(gateway)
+        limit = asyncio.Semaphore(PARALLEL)
+
+        async def one(block: DueBlock) -> None:
+            async with limit:
+                if clock() >= deadline:
+                    return
+                assert block.bounds is not None
+                results[block.dataset_id] = await check_block(
+                    block.address, block.bounds, fetch, rules, deep=block.dataset_id in deep
+                )
+
+        await asyncio.gather(*(one(b) for b in checkable))
+    return results
+
+
+def run_display(
+    conn: psycopg.Connection,
+    *,
+    rules: DisplayRules,
+    profiles: Mapping[str, DisplayProfile],
+    terms: Mapping[str, LicenceTerm],
+    blocked: Sequence[BlockRule],
+    steering: Steering,
+    hosts: Mapping[str, HostLimit],
+    approvals: Path,
+    day: date,
+    dry_run: bool,
+    minutes: float | None = None,
+    open_gateway: OpenGateway = open_source_gateway,
+    clock: Callable[[], float] = time.monotonic,
+) -> DisplayRun:
+    """One run of the check step (module doc). The file is written only where the transaction commits."""
+    files = read_display_approvals(approvals)
+    run = DisplayRun(dry_run=dry_run, trial=not files)
+    revoked = [a.stem for a in files if a.revoked_on is not None]
+    blocked_hosts = frozenset(line.host for line in blocked if line.scope is BlockScope.HOST and line.host)
+    deadline = clock() + 60 * (rules.budget_minutes if minutes is None else minutes)
+    started = datetime.now(UTC)
+    document: dict[str, Any] | None = None
+    with conn.transaction(force_rollback=dry_run):
+        queue = build_display_queue(read_rows(conn), profiles=profiles, terms=terms, rules=rules, blocked=blocked,
+                                    steering=steering, probes=frozenset(PROBES), now=started)
+        run.queue = queue.numbers()
+        results: list[CheckResult] = []
+        for candidate, found in asyncio.run(_probe_all(queue.due, open_gateway, hosts, deadline, clock)):
+            host = _host(candidate.resource.get("href") if candidate.resource else None)
+            if isinstance(found, Note):
+                run.notes[(candidate.profile.name, found.reason)] += 1
+                results.append(CheckResult(candidate.row.dataset_id, candidate.profile.name, host, None, "noted",
+                                           found.reason))
+                continue
+            tier = grant_of_ref(candidate.row.license_ref or "", terms, rules).tier
+            if tier is None or not tier.allows(found.address.kind):
+                continue
+            write_block(conn, candidate.row.dataset_id, found.address, found.attribution, tier.value, started)
+            run.blocks_made[candidate.profile.name] += 1
+        record_checks(conn, results, started)
+        blocks = due_blocks(conn, rules, started, revoked)
+        run.due = len(blocks)
+        checks = asyncio.run(_check_all(blocks, frozenset(), rules, open_gateway, hosts, deadline, clock))
+        by_id = {block.dataset_id: block for block in blocks}
+        results = []
+        for block in blocks:
+            if block.bounds is None:
+                results.append(CheckResult(block.dataset_id, block.profile, block.host, block.address.version,
+                                           "noted", "no_extent"))
+            elif (check := checks.get(block.dataset_id)) is not None:
+                v = check.verdict
+                results.append(CheckResult(block.dataset_id, block.profile, block.host, block.address.version,
+                                           v.outcome, v.reason, v.margin))
+        for result in results:
+            run.checked[(result.profile, result.outcome, result.reason)] += 1
+        record_checks(conn, results, started)
+        drop_legend(conn, [i for i, c in checks.items() if c.legend is False])
+        run.groups = guard_checks(conn, started, rules)
+        run.hidden, run.restored = apply_rechecks(conn, started)
+        stack = stack_rows(conn, started, revoked=revoked, blocked_hosts=blocked_hosts)
+        if stack:
+            known_hosts, known_profiles = visible_hosts_and_profiles(conn)
+            sample = choose_sample(stack, rules, known_hosts=known_hosts, known_profiles=known_profiles,
+                                   seed=day.toordinal())
+            deep_checks = asyncio.run(_check_all([by_id[row.dataset_id] for row, _ in sample],
+                                                 frozenset(row.dataset_id for row, _ in sample), rules, open_gateway,
+                                                 hosts, float("inf"), clock))
+            deep = {i: c.deep or c.verdict for i, c in deep_checks.items()}
+            deep.update({row.dataset_id: Verdict("unchecked", "not_checked") for row, _ in sample
+                         if row.dataset_id not in deep})
+            mark_deep(conn, {i: v.outcome if v.outcome != "noted" else "unchecked" for i, v in deep.items()})
+            run.reasons = decide_stack(stack, deep, rules, trial=run.trial)
+            run.decision = "pending" if run.reasons else "approved"
+            run.stack = Counter(row.source_id for row in stack)
+            run.new_hosts = Counter(row.host for row in stack if row.host not in known_hosts)
+            run.sample = [{"dataset_id": row.dataset_id, "profile": row.profile, "why": why,
+                           "check": {"outcome": deep[row.dataset_id].outcome if deep[row.dataset_id].outcome != "noted"
+                                     else "unchecked", "reason": deep[row.dataset_id].reason}}
+                          for row, why in sample]
+            stem = next_stem(approvals, day)
+            assign_batch(conn, [row.dataset_id for row in stack], stem)
+            approved = run.decision == "approved"
+            document = {
+                "created_on": day, "run": int(stem.rsplit("-", 1)[1]), "entries": len(stack),
+                "sources": dict(sorted(run.stack.items())),
+                "fingerprint": stack_fingerprint((row.dataset_id, row.version) for row in stack),
+                "decision": run.decision, "decided_on": day if approved else None,
+                "decided_by": "rules" if approved else None, "revoked_on": None, "reasons": run.reasons,
+                "sample": run.sample,
+            }
+            run.file = f"{stem}.yaml"
+    if document is not None and not dry_run:
+        approvals.mkdir(parents=True, exist_ok=True)
+        (approvals / run.file).write_text(dump_display_approval(document), encoding="utf-8")  # type: ignore[operator]
+        read_display_approvals(approvals)  # every file written must still load
+    return run
+
+
+def run_numbers(run: DisplayRun) -> dict[str, Any]:
+    """The run as numbers for the files of a harvest run: no id, address or title outside the sample's ids."""
+    return {
+        "dry_run": run.dry_run,
+        "trial": run.trial,
+        "queue": run.queue,
+        "notes": [[p, r, n] for (p, r), n in sorted(run.notes.items())],
+        "blocks_made": dict(sorted(run.blocks_made.items())),
+        "due": run.due,
+        "checked": [[p, o, r, n] for (p, o, r), n in sorted(run.checked.items())],
+        "guarded": [{"kind": g.kind, "key": g.key, "passed": g.passed, "failed": g.failed, "unchecked": g.unchecked}
+                    for g in run.groups if g.guarded],
+        "hidden": run.hidden,
+        "restored": run.restored,
+        "stack": dict(sorted(run.stack.items())),
+        "new_hosts": dict(sorted(run.new_hosts.items())),
+        "decision": run.decision,
+        "reasons": run.reasons,
+        "file": run.file,
+    }
+
+
+def summary_text(run: DisplayRun) -> str:
+    """The run in German for the window and the log: counts per profile, reason, host and source."""
+    lines = ["Anzeige-Prüfung" + (" (Probelauf: nichts wird freigegeben)" if run.trial else "")
+             + (" (Trockenlauf: nichts gespeichert)" if run.dry_run else "")]
+    lines.append("  Warteschlange, erkannt je Profil und Lizenzklasse:")
+    lines += [f"    {p} {k}: {n}" for p, k, n in run.queue.get("recognised", [])] or ["    keine"]
+    lines.append("  Gestoppt je Grund und Profil:")
+    lines += [f"    {s} {p}: {n}" for s, p, n in run.queue.get("stops", [])] or ["    keine"]
+    lines.append(f"  dran je Profil: {run.queue.get('due') or 'keine'}; im nächsten Lauf: {run.queue.get('later') or 'keine'};"
+                 f" mit Block: {run.queue.get('with_block', 0)}")
+    lines.append(f"  Notizen der Probe: {sum(run.notes.values())}, neue Blöcke: {sum(run.blocks_made.values())}")
+    lines.append(f"  Blöcke fällig: {run.due}, geprüft: {sum(run.checked.values())}")
+    lines += [f"    {p} {o} {r}: {n}" for (p, o, r), n in sorted(run.checked.items())]
+    guarded = [g for g in run.groups if g.guarded]
+    lines.append("  Geschützt (nichts freigegeben, nichts verborgen): " + ("keine" if not guarded else ""))
+    lines += [f"    {g.kind} {g.key}: bestanden {g.passed}, durchgefallen {g.failed}, ohne Antwort {g.unchecked}"
+              for g in guarded]
+    lines.append(f"  Nachprüfung: verborgen {run.hidden}, zurückgeholt {run.restored}")
+    if run.file is None:
+        lines.append("  Stapel: keiner")
+    else:
+        lines.append(f"  Stapel: {sum(run.stack.values())} ({dict(sorted(run.stack.items()))}), neue Hosts"
+                     f" {len(run.new_hosts)}, Datei {run.file}: {run.decision}")
+        lines += [f"    {reason}" for reason in run.reasons]
+    return "\n".join(lines)
+
+
+def _parse_args(argv: list[str]) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(prog="python -m earthx.discovery.display_run",
+                                     description=__doc__.splitlines()[0])
+    parser.add_argument("--dry-run", action="store_true", help="check and count, then roll back; no file")
+    parser.add_argument("--json", type=Path, default=None, help="also write the numbers as JSON (harvest cycle)")
+    parser.add_argument("--approvals", type=Path, default=DISPLAY_APPROVALS_DIR, help="the folder of the files")
+    parser.add_argument("--day", type=date.fromisoformat, default=None, help="the day of the run (default: today)")
+    parser.add_argument("--minutes", type=float, default=None, help="budget of this run (else display_rules.yaml)")
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _parse_args(sys.argv[1:] if argv is None else argv)
+    configure_logging()
+    day = args.day or date.today()
+    if args.minutes is not None and not 0 < args.minutes <= 24 * 60:
+        print("display check failed: --minutes lies above 0 and at most 1440", file=sys.stderr)
+        return 1
+    try:
+        user_agent_from_env()
+        rules = read_display_rules()
+        profiles = read_display_profiles()
+        licences = load_licences(read_sources())
+        blocked = load_blocked()
+        steering = load_steering(CATALOG_DIR / "onboarding.yaml", today=day)
+        hosts = registry().host_limits
+    except (ValueError, ConfigError, EntryFileError) as error:
+        print(f"display check failed: {error}", file=sys.stderr)
+        return 1
+    try:
+        with psycopg.connect(autocommit=True) as conn:
+            run = run_display(conn, rules=rules, profiles=profiles, terms=licences.terms, blocked=blocked,
+                              steering=steering, hosts=hosts, approvals=args.approvals, day=day,
+                              dry_run=args.dry_run, minutes=args.minutes)
+    except psycopg.Error as error:
+        # Only the kind: the text of a database error can quote a row of foreign content.
+        print(f"display check failed: database error {type(error).__name__}", file=sys.stderr)
+        return 1
+    except EntryFileError as error:
+        print(f"display check failed: {error}", file=sys.stderr)
+        return 1
+    if args.json is not None:
+        args.json.write_text(json.dumps(run_numbers(run), ensure_ascii=False, default=str), encoding="utf-8")
+    print(summary_text(run))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
