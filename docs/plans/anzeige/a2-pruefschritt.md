@@ -75,13 +75,16 @@ Anzeige-Profil erkennt und die Stufe zulässt (K5 nur Kartenbilder). Erkannt wir
 dann Medientyp, dann Adresse (`service=wms`). Die Adresse wird nur gelesen, nie ausgegeben.
 
 **Abzug:** Eintrag mit Block in unveränderter Fassung und Prüfung jünger als `recheck_days`; Notiz innerhalb von
-`retry_days` oder schon `max_attempts` Versuche ohne neue Fassung; Sperre in `blocked.yaml` (alle Bereiche, `host` auch
-für den Host der Ressource); `onboarding.yaml` mit `hold` oder `way: listed`. Eine Kandidaten-Datei des vollen Wegs ist
+`retry_days` oder schon `max_attempts` Versuche ohne neue Fassung; Sperre in `blocked.yaml` (alle Bereiche, schon vor dem
+nächsten `catalog-load`; `host` für den Host der Ressource); `onboarding.yaml` mit `hold` oder `way: listed`. Eine Kandidaten-Datei des vollen Wegs ist
 kein Abzug: Solange der volle Weg nicht greift, zeigt die Anzeige das Bild; der volle Eintrag löst die gelistete Zeile und
 mit ihr den Block ab (A1, V6 §9 Punkt 3).
 
-**Stopps, die aus den Daten folgen (Abbruchregeln ohne Probe):** 1 Lizenz (schon A1), 2 Ressource nur über `http` oder
-`account` ≠ `none`, 12 Format mit proprietärem SDK (ECW, MrSID), 16 Profil ohne eingehängte Probe („kommt mit A3“).
+**Stopps, die aus den Daten folgen (Abbruchregeln ohne Probe):** 1 Lizenz (schon A1), 2 Ressource nur über `http`, mit
+Nutzer oder Passwort in der Adresse, mit einem Schlüssel in der Abfrage (`token`, `apikey` …) oder `account` ≠ `none`,
+12 Format mit proprietärem SDK (ECW, MrSID), 16 Profil ohne eingehängte Probe („kommt mit A3“). Nach `max_attempts`
+Notizen oder Fehlschlägen bleibt ein Eintrag draußen (Regel 17: „nur noch mit neuer Fassung“, die erst eine Probe
+erkennen könnte); `pin` holt ihn zurück.
 Die übrigen Regeln (3–11, 13–15, 17) entstehen erst bei Probe und Prüfung und werden als Notiz mit Grund gespeichert (§6.1).
 
 **Reihenfolge:** `pin`, dann Kosten der Form (Kartenbild, Vektor-Datei, Raster, Vektor-Dienst), dann Kategorien im
@@ -102,8 +105,9 @@ er den Weg „Anzeige“. In der Warteschlange aus Postgres gelten `pin`, `hold`
 
 ## 5. Profile je Form unter `profiles/display/`
 
-Sechs Dateien nach `adr/0039` §8.2, gelesen von `catalog/display_profiles.py` (strenger Leser), ins Image wie
-`display_rules.yaml`. `catalog/profiles.py` überspringt den Ordner `display/` statt ihn abzulehnen (V2 §6).
+Sechs Dateien nach `adr/0039` §8.2, gelesen von `catalog/display_profiles.py` (strenger Leser). Wie alle Profile nicht im
+Image: Der Dienst `harvest-display` liest sie aus dem Checkout (§8). `catalog/profiles.py` überspringt den Ordner
+`display/` statt ihn abzulehnen (V2 §6).
 
 ```yaml
 profile: map-wms
@@ -115,10 +119,15 @@ probe_from: A3            # die Aufgabe, die die Probe einhängt; ohne Probe nur
 recognizes:
   formats: [WMS, WMSSRVC, OGCWMS]
   media_types: [application/vnd.ogc.wms_xml]
-  service_param: wms      # ?service=WMS in der Adresse
+  services: [wms]         # ?service=WMS in der Adresse
 probe:
   max_bytes: 2097152
 ```
+
+Weitere Schlüssel unter `recognizes`: `extensions` (Endung der Adresse) und `sniffed` (Format aus den ersten Bytes einer
+Kandidaten-Datei, `discovery/probe.py`); auf oberster Ebene `proprietary` (erkannt, nie gezeigt: Regel 12). Ein Wert steht
+in höchstens einem Profil. Wie in der Zählung entscheidet das Format vor der Adresse: Eine WFS-Ressource mit Format `GML`
+gilt als `vector-file`.
 
 | Profil | `kind` | Kosten | je Lauf | Probe von |
 |---|---|---|---|---|
@@ -193,7 +202,13 @@ flowchart LR
 - **Nicht leer:** in mindestens einer Kachel mindestens `min_cover_share` deckende Pixel (`empty`).
 - **Nicht einfarbig:** über die drei Kacheln mindestens `min_colours` Farben und Streuung der Helligkeit ≥ `min_spread`
   (`monochrome`; F6).
-- **Lage:** Kachel außerhalb deckt unter `outside_max_cover_share` (`outside_not_empty`).
+- **Lage:** Kachel außerhalb deckt unter `outside_max_cover_share` (`outside_not_empty`). Antwortet die Quelle dort mit
+  einem Fehler oder keinem Bild, gilt das als leer. Ein Dienst, der außerhalb deckend malt (z. B. weiße Kacheln eines
+  Orthofotos), fällt damit durch; das ist der Wortlaut von §8.4 („Alpha > 0“). Ausdehnungen über die Datumsgrenze
+  (West > Ost) werden dort geprüft, wo sie liegen; gibt der Block keine Zoomstufe her, in der die Kachel außerhalb die
+  Ausdehnung verlässt, ist es `no_outside`.
+- **Regel 14, zweiter Teil** (Ausdehnung der Kacheln mehr als das Zehnfache der des Eintrags): Die Ausdehnung der Quelle
+  kennt erst die Probe; A3 setzt die Notiz `extent_mismatch` in seiner Probe.
 - **Bytegleich:** sind die drei Kacheln und die Kachel außerhalb bytegleich: durchgefallen (`identical`).
 - **Legende** (wenn der Block eine Adresse hat): Bild, gültig, höchstens `max_legend_bytes`; sonst ohne Legende, kein Fehler.
 - **Tiefer (Stichprobe):** dazu je 3 × 3 Kacheln um die Mitte in zwei weiteren Zoomstufen (+1, +2, höchstens
