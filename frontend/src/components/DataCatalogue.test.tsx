@@ -9,6 +9,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import App from '../App';
+import { openDatasetInAddress } from '../datasetLink';
 import { datasetsFrom } from '../datasets';
 import { resetJobs, useProcessingStore } from '../processingStore';
 import { useAppStore } from '../store';
@@ -239,6 +240,39 @@ afterEach(() => {
   resetJobs();
   localStorage.clear();
   vi.unstubAllGlobals();
+});
+
+describe('the address `?dataset=` (M5-25)', () => {
+  afterEach(() => window.history.replaceState(null, '', '/'));
+
+  it('opens the window at the details of a known dataset and leaves the address', () => {
+    window.history.replaceState(null, '', '/?dataset=alpha');
+    act(() => openDatasetInAddress());
+    expect(catalogueWindow()).not.toBeNull();
+    expect(container.querySelector('.catalogue-details h3')?.textContent).toBe('Alpha optical');
+    expect(useAppStore.getState().catalogueShowId).toBeNull();
+    expect(window.location.search).toBe('');
+  });
+
+  it.each(['/?dataset=unknown', '/?dataset=Alpha', '/?dataset=../alpha', '/?dataset='])('opens nothing for %s', (address) => {
+    window.history.replaceState(null, '', address);
+    act(() => openDatasetInAddress());
+    expect(catalogueWindow()).toBeNull();
+    expect(window.location.search).toBe('');
+  });
+
+  it('keeps the other parameters of the address', () => {
+    window.history.replaceState(null, '', '/?dataset=alpha&other=1');
+    act(() => openDatasetInAddress());
+    expect(window.location.search).toBe('?other=1');
+  });
+
+  it('does nothing without the parameter', () => {
+    window.history.replaceState(null, '', '/?other=1');
+    act(() => openDatasetInAddress());
+    expect(catalogueWindow()).toBeNull();
+    expect(window.location.search).toBe('?other=1');
+  });
 });
 
 describe('the window', () => {

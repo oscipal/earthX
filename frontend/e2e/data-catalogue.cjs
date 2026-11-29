@@ -19,6 +19,8 @@
 //   - a value of the details runs out of its column;
 //   - "Last checked" does not show the day of a passed health check, or a red one without "failed" and a warning, or
 //     hides the entry with the red check (M5-24);
+//   - `?dataset=<id>` (the link "Open in EarthX" of a dataset's own page, M5-25) does not open the window at that
+//     dataset's details, or stays in the address;
 // and writes a screenshot per step.
 //
 //   cd frontend && npm run dev &            # the dev server; no backend is needed, the answers are made up here
@@ -328,6 +330,14 @@ async function check(browser, { theme, viewport }) {
   await symbol.click();
   await symbol.click();
   expect('a second click on the symbol closes it', !(await win.isVisible()));
+
+  // M5-25: the link of a dataset's own page.
+  await page.goto(`${BASE}/?dataset=optical-a`);
+  await win.waitFor();
+  const shownTitle = (await win.locator('.catalogue-details h3').textContent())?.trim();
+  expect('`?dataset=` opens the details of that dataset', shownTitle === 'Optical A (made up)', String(shownTitle));
+  expect('`?dataset=` leaves the address', new URL(page.url()).search === '', page.url());
+  await shot('5-dataset-link');
 
   await context.close();
   return problems;
