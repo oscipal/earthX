@@ -1,0 +1,613 @@
+{
+ "collection": {
+  "description": "Map of NDVI (Normalized Difference Vegetation Index) changes compared to the previous year's period, based on satellite data (Sentinel-2) with a spatial resolution of ten metres. The index indicates a change in the density and/or chlorophyll content (\"green\") of vegetation. NDVI increases may result from growth, higher productivity, or recovery after a previous decline in vitality, whereas NDVI decreases are usually the result of management or natural disturbances (storm damage, drought, insect damage, etc.). This dataset was developed in collaboration with BFH-HAFL and the Federal Office for the Environment (FOEN) for waldmonitoring.ch and the federal drought portal.The map viewer and the WMS display the data for the July/August period; the dataset is updated each year at the beginning of September. Contains modified Copernicus Sentinel data.",
+  "earthx:access": {
+   "account": "none",
+   "account_provider": null,
+   "delivery": "download"
+  },
+  "earthx:category": "other",
+  "earthx:coverage_states": null,
+  "earthx:data_kind": "raster",
+  "earthx:distributions": [],
+  "earthx:entry": "listed",
+  "earthx:extent_basis": "source",
+  "earthx:legal_note": null,
+  "earthx:legal_status": "cleared",
+  "earthx:license_flags": {
+   "attribution_modified": "© swisstopo (modified)",
+   "attribution_required": true,
+   "attribution_unmodified": "© swisstopo",
+   "commercial_use": true,
+   "derivatives": true,
+   "distribution": true,
+   "name": "swisstopo: Nutzungsbedingungen für kostenlose Geodaten und Geodienste (OGD)",
+   "share_alike": false,
+   "spdx_id": null,
+   "terms_notice": null,
+   "terms_url": null,
+   "tier": "catalog",
+   "url": "https://www.swisstopo.admin.ch/ogd-conditions"
+  },
+  "earthx:listing": {
+   "approved_on": "2026-11-21",
+   "license_rule": "fsdi-stac/Federal Office of Topography swisstopo/swisstopo-ogd",
+   "publisher": "Federal Office of Topography swisstopo",
+   "source_id": "fsdi-stac",
+   "source_key": "ch.swisstopo.swisseo_ndvi_diff_v100",
+   "source_rank": 1,
+   "source_url": "https://data.geo.admin.ch/browser/index.html#/collections/ch.swisstopo.swisseo_ndvi_diff_v100"
+  },
+  "earthx:maturity": "stable",
+  "extent": {
+   "spatial": {
+    "bbox": [
+     [
+      5.709148667707095,
+      45.65561003835993,
+      10.826502873075198,
+      47.948718315506746
+     ]
+    ]
+   },
+   "temporal": {
+    "interval": [
+     [
+      "2018-07-31T23:59:59Z",
+      "2026-08-31T23:59:59Z"
+     ]
+    ]
+   }
+  },
+  "id": "fsdi-stac.ch.swisstopo.swisseo_ndvi_diff_v100",
+  "keywords": [
+   "other"
+  ],
+  "license": "proprietary",
+  "links": [
+   {
+    "href": "https://data.geo.admin.ch/browser/index.html#/collections/ch.swisstopo.swisseo_ndvi_diff_v100",
+    "rel": "via",
+    "title": "Source"
+   },
+   {
+    "href": "https://www.swisstopo.admin.ch/ogd-conditions",
+    "rel": "license",
+    "title": "swisstopo: Nutzungsbedingungen für kostenlose Geodaten und Geodienste (OGD)"
+   }
+  ],
+  "providers": [
+   {
+    "name": "Federal Office of Topography swisstopo",
+    "roles": [
+     "licensor"
+    ]
+   }
+  ],
+  "stac_extensions": [],
+  "stac_version": "1.0.0",
+  "title": "swissEO NDVIdiff: Changes in the NDVI",
+  "type": "Collection"
+ },
+ "items": [
+  {
+   "assets": {
+    "swisseo_ndvi_diff_v100_2018-07-31t235959_forest-warnregions.csv": {
+     "created": "2025-10-23T15:21:58.743032Z",
+     "file:checksum": "1220820a1c5df447f1d31bb2a666525246d4eed9d108e823e5082537bb0845f50585",
+     "href": "https://data.geo.admin.ch/ch.swisstopo.swisseo_ndvi_diff_v100/2018-07-31t235959/swisseo_ndvi_diff_v100_2018-07-31t235959_forest-warnregions.csv",
+     "title": "FOREST-WARNREGIONS-CSV",
+     "type": "text/csv",
+     "updated": "2025-10-23T15:21:59.868820Z"
+    },
+    "swisseo_ndvi_diff_v100_2018-07-31t235959_forest-warnregions.geojson": {
+     "created": "2025-10-23T15:22:00.740083Z",
+     "file:checksum": "1220cfd37c59de874acde9637aeaea37b30e650acfda2e84fad2c4b762e8e70d1725",
+     "href": "https://data.geo.admin.ch/ch.swisstopo.swisseo_ndvi_diff_v100/2018-07-31t235959/swisseo_ndvi_diff_v100_2018-07-31t235959_forest-warnregions.geojson",
+     "title": "FOREST-WARNREGIONS-GEOJSON",
+     "type": "application/geo+json",
+     "updated": "2025-10-23T15:22:01.959299Z"
+    },
+    "swisseo_ndvi_diff_v100_2018-07-31t235959_forest-warnregions.parquet": {
+     "created": "2025-10-23T15:22:02.794582Z",
+     "file:checksum": "12208a9acf65d53a3d5ab13d30bc63bc27b2bd7eb6b0eebf574f1ecd638a5d5dd5a7",
+     "href": "https://data.geo.admin.ch/ch.swisstopo.swisseo_ndvi_diff_v100/2018-07-31t235959/swisseo_ndvi_diff_v100_2018-07-31t235959_forest-warnregions.parquet",
+     "title": "FOREST-WARNREGIONS-PARQUET",
+     "type": "application/vnd.apache.parquet",
+     "updated": "2025-10-23T15:22:04.031605Z"
+    },
+    "swisseo_ndvi_diff_v100_mosaic_2018-07-31t235959_forest-10m.tif": {
+     "created": "2025-10-23T15:21:53.671353Z",
+     "file:checksum": "122079279ba0125f2d45e0176c7397139ec0353c9706aea858e66406a8b00fc55606",
+     "gsd": 10.0,
+     "href": "https://data.geo.admin.ch/ch.swisstopo.swisseo_ndvi_diff_v100/2018-07-31t235959/swisseo_ndvi_diff_v100_mosaic_2018-07-31t235959_forest-10m.tif",
+     "proj:epsg": 2056,
+     "title": "FOREST-10M",
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2025-10-23T15:21:57.859212Z"
+    },
+    "swisseo_ndvi_diff_v100_mosaic_2018-07-31t235959_metadata.json": {
+     "created": "2025-10-23T15:22:04.937974Z",
+     "file:checksum": "1220832d0ff63d8f532763ce288dba9d093f6deffaddc136a69f2acdda5bb27ec314",
+     "href": "https://data.geo.admin.ch/ch.swisstopo.swisseo_ndvi_diff_v100/2018-07-31t235959/swisseo_ndvi_diff_v100_mosaic_2018-07-31t235959_metadata.json",
+     "title": "METADATA",
+     "type": "application/json",
+     "updated": "2025-10-23T15:22:06.077761Z"
+    },
+    "swisseo_ndvi_diff_v100_mosaic_2018-07-31t235959_pixelcount-10m.tif": {
+     "created": "2025-10-23T15:22:09.553204Z",
+     "file:checksum": "1220fbeb18030c76a5fd7dde5f7a3f30dca332dcb398731472c33e790a21e3852d00",
+     "gsd": 10.0,
+     "href": "https://data.geo.admin.ch/ch.swisstopo.swisseo_ndvi_diff_v100/2018-07-31t235959/swisseo_ndvi_diff_v100_mosaic_2018-07-31t235959_pixelcount-10m.tif",
+     "proj:epsg": 2056,
+     "title": "PIXELCOUNT-10M",
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2025-10-23T15:22:12.458184Z"
+    },
+    "thumbnail.jpg": {
+     "created": "2025-10-23T15:22:06.923570Z",
+     "file:checksum": "1220899b8187c6ec6fdd333bb6a646f349f1dfa7087349c163780a7d94b5be011b8c",
+     "href": "https://data.geo.admin.ch/ch.swisstopo.swisseo_ndvi_diff_v100/2018-07-31t235959/thumbnail.jpg",
+     "roles": [
+      "thumbnail"
+     ],
+     "title": "THUMBNAIL",
+     "type": "image/jpeg",
+     "updated": "2025-10-23T15:22:08.058272Z"
+    }
+   },
+   "bbox": [
+    5.709148667707095,
+    45.65561003835993,
+    10.826502873075198,
+    47.948718315506746
+   ],
+   "collection": "ch.swisstopo.swisseo_ndvi_diff_v100",
+   "geometry": {
+    "coordinates": [
+     [
+      [
+       5.780279241492164,
+       45.690477318249755
+      ],
+      [
+       10.687427435671244,
+       45.65561003835993
+      ],
+      [
+       10.826502873075198,
+       47.91237438981902
+      ],
+      [
+       5.709148667707095,
+       47.948718315506746
+      ],
+      [
+       5.780279241492164,
+       45.690477318249755
+      ]
+     ]
+    ],
+    "type": "Polygon"
+   },
+   "id": "2018-07-31t235959",
+   "links": [
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.swisstopo.swisseo_ndvi_diff_v100/items/2018-07-31t235959",
+     "rel": "self"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/",
+     "rel": "root"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.swisstopo.swisseo_ndvi_diff_v100",
+     "rel": "parent"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.swisstopo.swisseo_ndvi_diff_v100",
+     "rel": "collection"
+    },
+    {
+     "href": "https://data.geo.admin.ch/browser/index.html#/collections/ch.swisstopo.swisseo_ndvi_diff_v100/items/2018-07-31t235959",
+     "rel": "alternate",
+     "title": "STAC Browser",
+     "type": "text/html"
+    },
+    {
+     "href": "https://data.geo.admin.ch/ch.swisstopo.swisseo_ndvi_diff_v100/2018-07-31t235959/thumbnail.jpg",
+     "rel": "preview",
+     "title": "Thumbnail",
+     "type": "image/jpeg"
+    }
+   ],
+   "properties": {
+    "created": "2025-10-23T15:21:51.567356Z",
+    "datetime": "2018-07-31T23:59:59Z",
+    "title": "swisseo_ndvi_diff_v100_2018-07-31t235959",
+    "updated": "2025-10-23T15:22:12.458184Z"
+   },
+   "stac_version": "1.0.0",
+   "type": "Feature"
+  },
+  {
+   "assets": {
+    "swisseo_ndvi_diff_v100_2018-08-31t235959_forest-warnregions.csv": {
+     "created": "2025-10-23T15:22:19.806311Z",
+     "file:checksum": "122039d4feb98e822cce1f0e0d0ee4cbca3bf547f2fa72e1c48da033830fe7d6dc53",
+     "href": "https://data.geo.admin.ch/ch.swisstopo.swisseo_ndvi_diff_v100/2018-08-31t235959/swisseo_ndvi_diff_v100_2018-08-31t235959_forest-warnregions.csv",
+     "title": "FOREST-WARNREGIONS-CSV",
+     "type": "text/csv",
+     "updated": "2025-10-23T15:22:20.940288Z"
+    },
+    "swisseo_ndvi_diff_v100_2018-08-31t235959_forest-warnregions.geojson": {
+     "created": "2025-10-23T15:22:21.974159Z",
+     "file:checksum": "1220b245c7874c10ea7e4353324ca89e8e2b30f57ff853c62d4b5d2c7f778bc467a9",
+     "href": "https://data.geo.admin.ch/ch.swisstopo.swisseo_ndvi_diff_v100/2018-08-31t235959/swisseo_ndvi_diff_v100_2018-08-31t235959_forest-warnregions.geojson",
+     "title": "FOREST-WARNREGIONS-GEOJSON",
+     "type": "application/geo+json",
+     "updated": "2025-10-23T15:22:23.369164Z"
+    },
+    "swisseo_ndvi_diff_v100_2018-08-31t235959_forest-warnregions.parquet": {
+     "created": "2025-10-23T15:22:24.216646Z",
+     "file:checksum": "1220da624aceacc76056209f34117261901cc91e232a208b1f22dce1512cbcf9ea06",
+     "href": "https://data.geo.admin.ch/ch.swisstopo.swisseo_ndvi_diff_v100/2018-08-31t235959/swisseo_ndvi_diff_v100_2018-08-31t235959_forest-warnregions.parquet",
+     "title": "FOREST-WARNREGIONS-PARQUET",
+     "type": "application/vnd.apache.parquet",
+     "updated": "2025-10-23T15:22:25.352435Z"
+    },
+    "swisseo_ndvi_diff_v100_mosaic_2018-08-31t235959_forest-10m.tif": {
+     "created": "2025-10-23T15:22:14.860530Z",
+     "file:checksum": "122019122955f96298d81c642621036b0660b6c4bc7b2f91d4030c92b345127e28d5",
+     "gsd": 10.0,
+     "href": "https://data.geo.admin.ch/ch.swisstopo.swisseo_ndvi_diff_v100/2018-08-31t235959/swisseo_ndvi_diff_v100_mosaic_2018-08-31t235959_forest-10m.tif",
+     "proj:epsg": 2056,
+     "title": "FOREST-10M",
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2025-10-23T15:22:18.905790Z"
+    },
+    "swisseo_ndvi_diff_v100_mosaic_2018-08-31t235959_metadata.json": {
+     "created": "2025-10-23T15:22:28.217100Z",
+     "file:checksum": "122081bdb31b8e4bae8549f5cb0fd8c5d0b12b2798cc895e6b569a9023cea04b777d",
+     "href": "https://data.geo.admin.ch/ch.swisstopo.swisseo_ndvi_diff_v100/2018-08-31t235959/swisseo_ndvi_diff_v100_mosaic_2018-08-31t235959_metadata.json",
+     "title": "METADATA",
+     "type": "application/json",
+     "updated": "2025-10-23T15:22:29.451718Z"
+    },
+    "swisseo_ndvi_diff_v100_mosaic_2018-08-31t235959_pixelcount-10m.tif": {
+     "created": "2025-10-23T15:22:30.818043Z",
+     "file:checksum": "122065077431e51cf777902269cbeca75dac4e72bbdaf15e5eff933bb3ccceb6e437",
+     "gsd": 10.0,
+     "href": "https://data.geo.admin.ch/ch.swisstopo.swisseo_ndvi_diff_v100/2018-08-31t235959/swisseo_ndvi_diff_v100_mosaic_2018-08-31t235959_pixelcount-10m.tif",
+     "proj:epsg": 2056,
+     "title": "PIXELCOUNT-10M",
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2025-10-23T15:22:33.709533Z"
+    },
+    "thumbnail.jpg": {
+     "created": "2025-10-23T15:22:26.252331Z",
+     "file:checksum": "12205b42c6009446066b55a9fef5c51783dea8ae5dd710ccfa6b358a64dfdc466720",
+     "href": "https://data.geo.admin.ch/ch.swisstopo.swisseo_ndvi_diff_v100/2018-08-31t235959/thumbnail.jpg",
+     "roles": [
+      "thumbnail"
+     ],
+     "title": "THUMBNAIL",
+     "type": "image/jpeg",
+     "updated": "2025-10-23T15:22:27.407650Z"
+    }
+   },
+   "bbox": [
+    5.709148667707095,
+    45.65561003835993,
+    10.826502873075198,
+    47.948718315506746
+   ],
+   "collection": "ch.swisstopo.swisseo_ndvi_diff_v100",
+   "geometry": {
+    "coordinates": [
+     [
+      [
+       5.780279241492164,
+       45.690477318249755
+      ],
+      [
+       10.687427435671244,
+       45.65561003835993
+      ],
+      [
+       10.826502873075198,
+       47.91237438981902
+      ],
+      [
+       5.709148667707095,
+       47.948718315506746
+      ],
+      [
+       5.780279241492164,
+       45.690477318249755
+      ]
+     ]
+    ],
+    "type": "Polygon"
+   },
+   "id": "2018-08-31t235959",
+   "links": [
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.swisstopo.swisseo_ndvi_diff_v100/items/2018-08-31t235959",
+     "rel": "self"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/",
+     "rel": "root"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.swisstopo.swisseo_ndvi_diff_v100",
+     "rel": "parent"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.swisstopo.swisseo_ndvi_diff_v100",
+     "rel": "collection"
+    },
+    {
+     "href": "https://data.geo.admin.ch/browser/index.html#/collections/ch.swisstopo.swisseo_ndvi_diff_v100/items/2018-08-31t235959",
+     "rel": "alternate",
+     "title": "STAC Browser",
+     "type": "text/html"
+    },
+    {
+     "href": "https://map.geo.admin.ch/index.html?layers=WMS||swisseo_ndvi_diff_v100_2018-08-31t235959||https://wms.geo.admin.ch/?item=2018-08-31t235959||ch.swisstopo.swisseo_ndvi_diff_v100",
+     "rel": "visual"
+    },
+    {
+     "href": "https://data.geo.admin.ch/ch.swisstopo.swisseo_ndvi_diff_v100/2018-08-31t235959/thumbnail.jpg",
+     "rel": "preview",
+     "title": "Thumbnail",
+     "type": "image/jpeg"
+    }
+   ],
+   "properties": {
+    "created": "2025-10-23T15:22:13.579963Z",
+    "datetime": "2018-08-31T23:59:59Z",
+    "title": "swisseo_ndvi_diff_v100_2018-08-31t235959",
+    "updated": "2025-10-23T15:22:33.709533Z"
+   },
+   "stac_version": "1.0.0",
+   "type": "Feature"
+  },
+  {
+   "assets": {
+    "swisseo_ndvi_diff_v100_2018-09-30t235959_forest-warnregions.csv": {
+     "created": "2025-10-23T15:22:40.248246Z",
+     "file:checksum": "12202457a7d2a82bd26c9993bd9c966dc1fbebefa1eba02bc2c7a3427ae9efa466a0",
+     "href": "https://data.geo.admin.ch/ch.swisstopo.swisseo_ndvi_diff_v100/2018-09-30t235959/swisseo_ndvi_diff_v100_2018-09-30t235959_forest-warnregions.csv",
+     "title": "FOREST-WARNREGIONS-CSV",
+     "type": "text/csv",
+     "updated": "2025-10-23T15:22:41.360993Z"
+    },
+    "swisseo_ndvi_diff_v100_2018-09-30t235959_forest-warnregions.geojson": {
+     "created": "2025-10-23T15:22:42.237646Z",
+     "file:checksum": "12209072bbf2d2ef3b732c9d3ada172c387ce73bcfce9f0dbee95cd8a4233edf63c2",
+     "href": "https://data.geo.admin.ch/ch.swisstopo.swisseo_ndvi_diff_v100/2018-09-30t235959/swisseo_ndvi_diff_v100_2018-09-30t235959_forest-warnregions.geojson",
+     "title": "FOREST-WARNREGIONS-GEOJSON",
+     "type": "application/geo+json",
+     "updated": "2025-10-23T15:22:43.374177Z"
+    },
+    "swisseo_ndvi_diff_v100_2018-09-30t235959_forest-warnregions.parquet": {
+     "created": "2025-10-23T15:22:44.186325Z",
+     "file:checksum": "12208e2b0fc905684d99b78301a280669dcf220d922bcf64e8670105f2dc241fdd8e",
+     "href": "https://data.geo.admin.ch/ch.swisstopo.swisseo_ndvi_diff_v100/2018-09-30t235959/swisseo_ndvi_diff_v100_2018-09-30t235959_forest-warnregions.parquet",
+     "title": "FOREST-WARNREGIONS-PARQUET",
+     "type": "application/vnd.apache.parquet",
+     "updated": "2025-10-23T15:22:45.344093Z"
+    },
+    "swisseo_ndvi_diff_v100_mosaic_2018-09-30t235959_forest-10m.tif": {
+     "created": "2025-10-23T15:22:36.468298Z",
+     "file:checksum": "1220e20d56d57e46aadcb65d5bad3827e6f8994c451c3d829e3ebb2211eaf9a4b865",
+     "gsd": 10.0,
+     "href": "https://data.geo.admin.ch/ch.swisstopo.swisseo_ndvi_diff_v100/2018-09-30t235959/swisseo_ndvi_diff_v100_mosaic_2018-09-30t235959_forest-10m.tif",
+     "proj:epsg": 2056,
+     "title": "FOREST-10M",
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2025-10-23T15:22:39.381827Z"
+    },
+    "swisseo_ndvi_diff_v100_mosaic_2018-09-30t235959_metadata.json": {
+     "created": "2025-10-23T15:22:48.351613Z",
+     "file:checksum": "122058ffe00d1545f831b668e644fe85bda4af0b7ce4c454a254bfce63b1b2b564d8",
+     "href": "https://data.geo.admin.ch/ch.swisstopo.swisseo_ndvi_diff_v100/2018-09-30t235959/swisseo_ndvi_diff_v100_mosaic_2018-09-30t235959_metadata.json",
+     "title": "METADATA",
+     "type": "application/json",
+     "updated": "2025-10-23T15:22:49.526937Z"
+    },
+    "swisseo_ndvi_diff_v100_mosaic_2018-09-30t235959_pixelcount-10m.tif": {
+     "created": "2025-10-23T15:22:51.183658Z",
+     "file:checksum": "1220f320e2d26081586898ee45dab0fc80db4fb2a815064c07de7bd8875078beb2f4",
+     "gsd": 10.0,
+     "href": "https://data.geo.admin.ch/ch.swisstopo.swisseo_ndvi_diff_v100/2018-09-30t235959/swisseo_ndvi_diff_v100_mosaic_2018-09-30t235959_pixelcount-10m.tif",
+     "proj:epsg": 2056,
+     "title": "PIXELCOUNT-10M",
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2025-10-23T15:22:53.867151Z"
+    },
+    "thumbnail.jpg": {
+     "created": "2025-10-23T15:22:46.193453Z",
+     "file:checksum": "12207b31efe1b0d770e77f8546f53556eafcd5da6a04d890d04678fd918368c955be",
+     "href": "https://data.geo.admin.ch/ch.swisstopo.swisseo_ndvi_diff_v100/2018-09-30t235959/thumbnail.jpg",
+     "roles": [
+      "thumbnail"
+     ],
+     "title": "THUMBNAIL",
+     "type": "image/jpeg",
+     "updated": "2025-10-23T15:22:47.391954Z"
+    }
+   },
+   "bbox": [
+    5.709148667707095,
+    45.65561003835993,
+    10.826502873075198,
+    47.948718315506746
+   ],
+   "collection": "ch.swisstopo.swisseo_ndvi_diff_v100",
+   "geometry": {
+    "coordinates": [
+     [
+      [
+       5.780279241492164,
+       45.690477318249755
+      ],
+      [
+       10.687427435671244,
+       45.65561003835993
+      ],
+      [
+       10.826502873075198,
+       47.91237438981902
+      ],
+      [
+       5.709148667707095,
+       47.948718315506746
+      ],
+      [
+       5.780279241492164,
+       45.690477318249755
+      ]
+     ]
+    ],
+    "type": "Polygon"
+   },
+   "id": "2018-09-30t235959",
+   "links": [
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.swisstopo.swisseo_ndvi_diff_v100/items/2018-09-30t235959",
+     "rel": "self"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/",
+     "rel": "root"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.swisstopo.swisseo_ndvi_diff_v100",
+     "rel": "parent"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.swisstopo.swisseo_ndvi_diff_v100",
+     "rel": "collection"
+    },
+    {
+     "href": "https://data.geo.admin.ch/browser/index.html#/collections/ch.swisstopo.swisseo_ndvi_diff_v100/items/2018-09-30t235959",
+     "rel": "alternate",
+     "title": "STAC Browser",
+     "type": "text/html"
+    },
+    {
+     "href": "https://data.geo.admin.ch/ch.swisstopo.swisseo_ndvi_diff_v100/2018-09-30t235959/thumbnail.jpg",
+     "rel": "preview",
+     "title": "Thumbnail",
+     "type": "image/jpeg"
+    }
+   ],
+   "properties": {
+    "created": "2025-10-23T15:22:34.835417Z",
+    "datetime": "2018-09-30T23:59:59Z",
+    "title": "swisseo_ndvi_diff_v100_2018-09-30t235959",
+    "updated": "2025-10-23T15:22:53.867151Z"
+   },
+   "stac_version": "1.0.0",
+   "type": "Feature"
+  }
+ ],
+ "verify": {
+  "account": "none",
+  "checked_on": "2026-11-29",
+  "data_region": null,
+  "files": [
+   {
+    "cors": "any",
+    "final_host": "data.geo.admin.ch",
+    "format": {
+     "big_tiff": true,
+     "format": "cog",
+     "tiff": {
+      "bands": 1,
+      "data_type": "int16",
+      "epsg": 2056,
+      "height": 25112,
+      "nodata": "32701",
+      "overviews": 7,
+      "tile_size": [
+       512,
+       512
+      ],
+      "tiled": true,
+      "width": 38241
+     }
+    },
+    "href": "https://data.geo.admin.ch/ch.swisstopo.swisseo_ndvi_diff_v100/2018-07-31t235959/swisseo_ndvi_diff_v100_mosaic_2018-07-31t235959_forest-10m.tif",
+    "length": 207218284,
+    "media_type": "image/tiff; application=geotiff; profile=cloud-optimized",
+    "outcome": "passed",
+    "partial": true,
+    "reason": "ok",
+    "status": 206
+   },
+   {
+    "cors": "any",
+    "final_host": "data.geo.admin.ch",
+    "format": {
+     "big_tiff": true,
+     "format": "cog",
+     "tiff": {
+      "bands": 1,
+      "data_type": "int16",
+      "epsg": 2056,
+      "height": 25112,
+      "nodata": "32701",
+      "overviews": 7,
+      "tile_size": [
+       512,
+       512
+      ],
+      "tiled": true,
+      "width": 38241
+     }
+    },
+    "href": "https://data.geo.admin.ch/ch.swisstopo.swisseo_ndvi_diff_v100/2018-08-31t235959/swisseo_ndvi_diff_v100_mosaic_2018-08-31t235959_forest-10m.tif",
+    "length": 151263236,
+    "media_type": "image/tiff; application=geotiff; profile=cloud-optimized",
+    "outcome": "passed",
+    "partial": true,
+    "reason": "ok",
+    "status": 206
+   },
+   {
+    "cors": "any",
+    "final_host": "data.geo.admin.ch",
+    "format": {
+     "big_tiff": true,
+     "format": "cog",
+     "tiff": {
+      "bands": 1,
+      "data_type": "int16",
+      "epsg": 2056,
+      "height": 25112,
+      "nodata": "32701",
+      "overviews": 7,
+      "tile_size": [
+       512,
+       512
+      ],
+      "tiled": true,
+      "width": 38241
+     }
+    },
+    "href": "https://data.geo.admin.ch/ch.swisstopo.swisseo_ndvi_diff_v100/2018-09-30t235959/swisseo_ndvi_diff_v100_mosaic_2018-09-30t235959_forest-10m.tif",
+    "length": 137184119,
+    "media_type": "image/tiff; application=geotiff; profile=cloud-optimized",
+    "outcome": "passed",
+    "partial": true,
+    "reason": "ok",
+    "status": 206
+   }
+  ],
+  "items": 3
+ }
+}

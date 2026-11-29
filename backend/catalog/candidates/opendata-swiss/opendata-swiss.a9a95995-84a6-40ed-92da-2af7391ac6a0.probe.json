@@ -1,0 +1,145 @@
+{
+ "collection": {
+  "description": "Les données montrent la température physiologique équivalente (PET; en °C) dans le canton de Genève qui a été modélisé avec le modèle climatique urbain FITNAH-3D. La PET combine des déclarations sur la température et l'humidité de l'air, la vitesse du vent ainsi que les flux de rayonnement à ondes courtes et longues. Les modèles de bilan thermique calculent l'échange de chaleur d'une « personne standard » avec son environnement et peuvent ainsi estimer la charge thermique d'une personne. Par rapport à des indices comparables, le PET a l'avantage d'être plus facile à comprendre grâce à l'unité °C. En outre, la PET est devenue une sorte de « quasi-standard » parmi les experts, de sorte que les résultats peuvent être comparés à ceux d'autres villes. La PET se réfère aux conditions climatiques extérieures et montre une forte dépendance de la température de rayonnement. Les résultats sont basés sur une résolution spatiale horizontale de 10 m et sur une situation météorologique estivale autochtone (condition météorologique de rayonnement à vent faible). Ils sont valables pour une hauteur à 1,1 m du sol et représentent la situation de jour à 14:00 heures (charge thermique maximale). Le paramètre climatique est considéré à la fois dans sa caractéristique actuelle et future (y compris le changement climatique et le développement futur). Période climatique: P2: période future 2045-2074 (\"2060\") -> + 2,6 °C par rapport à P0 Scénario de développement: P1, P2 et P3: occupation des sols avec les projets qui devraient être réalisés d'ici 2035 Rappel : conformément aux CGU, les informations relatives à l'analyse climatique sont sans valeur juridique.",
+  "earthx:access": {
+   "account": "none",
+   "account_provider": null,
+   "delivery": "download"
+  },
+  "earthx:category": "nature",
+  "earthx:coverage_states": null,
+  "earthx:data_kind": "raster",
+  "earthx:distributions": [
+   {
+    "format": "API",
+    "href": "https://raster.sitg.ge.ch/arcgis/rest/services",
+    "media_type": null,
+    "title": "0"
+   },
+   {
+    "format": "TIFF",
+    "href": "https://ge.ch/sitg/geodata/SITG/COG-DATA/CLIMAT_PET_14H00_P2_2020.tif",
+    "media_type": "image/tiff",
+    "title": "TIFF_COG"
+   }
+  ],
+  "earthx:entry": "listed",
+  "earthx:extent_basis": "place",
+  "earthx:legal_note": null,
+  "earthx:legal_status": "cleared",
+  "earthx:license_flags": {
+   "attribution_modified": null,
+   "attribution_required": false,
+   "attribution_unmodified": null,
+   "commercial_use": true,
+   "derivatives": true,
+   "distribution": true,
+   "name": "opendata.swiss: Freie Nutzung",
+   "share_alike": false,
+   "spdx_id": null,
+   "terms_notice": null,
+   "terms_url": null,
+   "tier": "catalog",
+   "url": "https://opendata.swiss/en/terms-of-use#terms_open"
+  },
+  "earthx:listing": {
+   "approved_on": "2026-11-23",
+   "license_rule": "opendata-swiss/Kanton Genf/opendata-swiss-open",
+   "publisher": "Kanton Genf",
+   "source_id": "opendata-swiss",
+   "source_key": "a9a95995-84a6-40ed-92da-2af7391ac6a0",
+   "source_rank": 3,
+   "source_url": "https://opendata.swiss/de/dataset/analyse-climatique-2020-temperature-physiologique-equivalente-diurne-2045-2074"
+  },
+  "earthx:maturity": "stable",
+  "extent": {
+   "spatial": {
+    "bbox": [
+     [
+      5.9548,
+      46.1305,
+      6.2812,
+      46.3318
+     ]
+    ]
+   },
+   "temporal": {
+    "interval": [
+     [
+      null,
+      null
+     ]
+    ]
+   }
+  },
+  "id": "opendata-swiss.a9a95995-84a6-40ed-92da-2af7391ac6a0",
+  "keywords": [
+   "nature",
+   "environment"
+  ],
+  "license": "proprietary",
+  "links": [
+   {
+    "href": "https://opendata.swiss/de/dataset/analyse-climatique-2020-temperature-physiologique-equivalente-diurne-2045-2074",
+    "rel": "via",
+    "title": "Source"
+   },
+   {
+    "href": "https://opendata.swiss/en/terms-of-use#terms_open",
+    "rel": "license",
+    "title": "opendata.swiss: Freie Nutzung"
+   }
+  ],
+  "providers": [
+   {
+    "name": "Kanton Genf",
+    "roles": [
+     "licensor"
+    ]
+   }
+  ],
+  "stac_extensions": [],
+  "stac_version": "1.0.0",
+  "title": "Analyse climatique 2020 - Température physiologique équivalente diurne 2045-2074",
+  "type": "Collection"
+ },
+ "items": [],
+ "verify": {
+  "account": "none",
+  "checked_on": "2026-11-29",
+  "data_region": null,
+  "files": [
+   {
+    "accept_ranges": "bytes",
+    "cors": "any",
+    "final_host": "ge.ch",
+    "format": {
+     "big_tiff": true,
+     "format": "cog",
+     "tiff": {
+      "bands": 1,
+      "data_type": "float32",
+      "epsg": 2056,
+      "height": 2745,
+      "nodata": "-9999",
+      "overviews": 3,
+      "tile_size": [
+       512,
+       512
+      ],
+      "tiled": true,
+      "width": 3201
+     }
+    },
+    "href": "https://ge.ch/sitg/geodata/SITG/COG-DATA/CLIMAT_PET_14H00_P2_2020.tif",
+    "length": 44779407,
+    "media_type": "image/tiff",
+    "outcome": "passed",
+    "partial": true,
+    "reason": "ok",
+    "status": 206
+   }
+  ],
+  "items": 0
+ }
+}

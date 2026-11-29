@@ -1,0 +1,146 @@
+{
+ "collection": {
+  "description": "La carte du duché de Chablais et du Léman avec les régions voisines (Ducatus Chablasius et lacus Lemanus cum regionibus adjacentibus) était destinée à l'illustration du Theatrum Statutum Sabaudie, une description richement illustrée du duché de Savoie que devait éditer l'éditeur cartographe hollandais Johannes Blaeu (1598-1673) – auteur d'une vue de Genève – mais qui parut après sa mort en 1682. La carte se singularise de ses devancières par la sobriété et la clarté de sa présentation qui augmente considérablement sa lisibilité. Les petites localités sont désormais symbolisées par un signe conventionnel et non plus par diverses figurations de bourg et châteaux. Il est ainsi possible de mettre en valeur l'hydrographie et le réseau des voies et chemins qui n'est cependant dessiné que du côté savoyard et genevois. Auteur : Les auteurs sont identifiés par leur signature, en bas au centre de l'image : \"Th. Borgonius inv. Joannes de Broen sculp.\" et sur la stèle, en bas à droite, portant les échelles pour l'éditeur (\"Joannes Blaeu excudit cum Privilegio Ordinum Hollandiæ et Westfrisiæ\"). Johannes de Broen (1596-1673) grava donc la carte dessinée par Giovanni Tomaso Borgonio (vers 1620-vers 1691), un artiste piémontais, actif à la cour de Savoie, resté célèbre pour sa \"Carta di Madama Reale\" (1680). Broen et Borgonio ont collaboré ensemble à l'illustration du Theatrum Sabaudie, ouvrage édité par Joan Blaeu (1598-1673) pour lequel ils avaient aussi réalisé une carte de Savoie.",
+  "earthx:access": {
+   "account": "none",
+   "account_provider": null,
+   "delivery": "download"
+  },
+  "earthx:category": "boundaries",
+  "earthx:coverage_states": null,
+  "earthx:data_kind": "raster",
+  "earthx:distributions": [
+   {
+    "format": "API",
+    "href": "https://raster.sitg.ge.ch/arcgis/rest/services",
+    "media_type": null,
+    "title": "0"
+   },
+   {
+    "format": "TIFF",
+    "href": "https://ge.ch/sitg/geodata/SITG/COG-DATA/HISTO_CARTE_BLAEU_BORGONIO_1670.tif",
+    "media_type": "image/tiff",
+    "title": "TIFF_COG"
+   }
+  ],
+  "earthx:entry": "listed",
+  "earthx:extent_basis": "place",
+  "earthx:legal_note": null,
+  "earthx:legal_status": "cleared",
+  "earthx:license_flags": {
+   "attribution_modified": null,
+   "attribution_required": false,
+   "attribution_unmodified": null,
+   "commercial_use": true,
+   "derivatives": true,
+   "distribution": true,
+   "name": "opendata.swiss: Freie Nutzung",
+   "share_alike": false,
+   "spdx_id": null,
+   "terms_notice": null,
+   "terms_url": null,
+   "tier": "catalog",
+   "url": "https://opendata.swiss/en/terms-of-use#terms_open"
+  },
+  "earthx:listing": {
+   "approved_on": "2026-11-23",
+   "license_rule": "opendata-swiss/Kanton Genf/opendata-swiss-open",
+   "publisher": "Kanton Genf",
+   "source_id": "opendata-swiss",
+   "source_key": "05bc3de7-76ab-49d6-9189-e8310d9d73f4",
+   "source_rank": 3,
+   "source_url": "https://opendata.swiss/de/dataset/carte-blaeu-borgonio-1670"
+  },
+  "earthx:maturity": "stable",
+  "extent": {
+   "spatial": {
+    "bbox": [
+     [
+      5.9548,
+      46.1305,
+      6.2812,
+      46.3318
+     ]
+    ]
+   },
+   "temporal": {
+    "interval": [
+     [
+      null,
+      null
+     ]
+    ]
+   }
+  },
+  "id": "opendata-swiss.05bc3de7-76ab-49d6-9189-e8310d9d73f4",
+  "keywords": [
+   "boundaries",
+   "addresses",
+   "cadastre"
+  ],
+  "license": "proprietary",
+  "links": [
+   {
+    "href": "https://opendata.swiss/de/dataset/carte-blaeu-borgonio-1670",
+    "rel": "via",
+    "title": "Source"
+   },
+   {
+    "href": "https://opendata.swiss/en/terms-of-use#terms_open",
+    "rel": "license",
+    "title": "opendata.swiss: Freie Nutzung"
+   }
+  ],
+  "providers": [
+   {
+    "name": "Kanton Genf",
+    "roles": [
+     "licensor"
+    ]
+   }
+  ],
+  "stac_extensions": [],
+  "stac_version": "1.0.0",
+  "title": "Carte Blaeu/Borgonio 1670",
+  "type": "Collection"
+ },
+ "items": [],
+ "verify": {
+  "account": "none",
+  "checked_on": "2026-11-29",
+  "data_region": null,
+  "files": [
+   {
+    "accept_ranges": "bytes",
+    "cors": "any",
+    "final_host": "ge.ch",
+    "format": {
+     "big_tiff": true,
+     "format": "cog",
+     "tiff": {
+      "bands": 3,
+      "data_type": "uint8",
+      "epsg": 2056,
+      "height": 5263,
+      "nodata": null,
+      "overviews": 4,
+      "tile_size": [
+       512,
+       512
+      ],
+      "tiled": true,
+      "width": 6590
+     }
+    },
+    "href": "https://ge.ch/sitg/geodata/SITG/COG-DATA/HISTO_CARTE_BLAEU_BORGONIO_1670.tif",
+    "length": 17020425,
+    "media_type": "image/tiff",
+    "outcome": "passed",
+    "partial": true,
+    "reason": "ok",
+    "status": 206
+   }
+  ],
+  "items": 0
+ }
+}

@@ -1,0 +1,217 @@
+{
+ "collection": {
+  "description": "Interpolierte Vanadium-Konzentrationen (mg/kg Feinerde) in den Oberböden (0–20 cm) der Schweiz. Für die Ordinary Kriging Interpolationen (1 km x 1 km) wurden Messdaten von insgesamt 1'201 Standorten des Biodiversitätsmonitorings Schweiz, der Nationalen Bodenbeobachtung und des europäischen geochemischen Bodenatlas berücksichtigt. Die Element-Konzentrationen wurden in Königswasser Aufschlüssen (HNO₃:HCl:H₂O) von getrockneten (40°C), gesiebten (< 2 mm) und anschliessend gemahlenen Bodenproben mittels induktiv gekoppelter Plasma Massenspektrometrie analysiert. Standorte mit bekannter anthropogener Überprägung der Element-Konzentrationen (Punktquellen) wurden vorgängig ausgeschlossen. Bei den Ergebnissen des geochemischen Bodenatlas handelt es sich um eine Momentaufnahme der Element-Konzentrationen in den Oberböden der Schweiz (Probenahmezeitraum 2011–2015). Die interpolierten Karten dienen der verbesserten Visualisierung von Regionen mit erhöhten resp. tiefen Konzentrationen. Es können daraus jedoch keine parzellenscharfen Informationen oder definitive Rückschlüsse auf die Geologie, die Bioverfügbarkeit, die prozentualen Verteilung der geogenen und anthropogenen Quellen sowie die Belastung des Bodens abgeleitet werden. Zitat Publikation: J. E. Reusser, M. B. Siegenthaler, L. H. E. Winkel, D. Wächter, R. Kretzschmar, R. G. Meuli: Geochemischer Bodenatlas der Schweiz. Agroscope, Zürich, 2023.",
+  "earthx:access": {
+   "account": "none",
+   "account_provider": null,
+   "delivery": "download"
+  },
+  "earthx:category": "other",
+  "earthx:coverage_states": null,
+  "earthx:data_kind": "raster",
+  "earthx:distributions": [],
+  "earthx:entry": "listed",
+  "earthx:extent_basis": "source",
+  "earthx:legal_note": null,
+  "earthx:legal_status": "cleared",
+  "earthx:license_flags": {
+   "attribution_modified": null,
+   "attribution_required": false,
+   "attribution_unmodified": null,
+   "commercial_use": true,
+   "derivatives": true,
+   "distribution": true,
+   "name": "opendata.swiss: Freie Nutzung",
+   "share_alike": false,
+   "spdx_id": null,
+   "terms_notice": null,
+   "terms_url": null,
+   "tier": "catalog",
+   "url": "https://opendata.swiss/en/terms-of-use#terms_open"
+  },
+  "earthx:listing": {
+   "approved_on": "2026-11-27",
+   "license_rule": "fsdi-stac/Federal Office for the Environment FOEN/opendata-swiss-open",
+   "publisher": "Federal Office for the Environment FOEN",
+   "source_id": "fsdi-stac",
+   "source_key": "ch.bafu.geochemischer-bodenatlas_schweiz_vanadium",
+   "source_rank": 1,
+   "source_url": "https://data.geo.admin.ch/browser/index.html#/collections/ch.bafu.geochemischer-bodenatlas_schweiz_vanadium"
+  },
+  "earthx:maturity": "stable",
+  "extent": {
+   "spatial": {
+    "bbox": [
+     [
+      5.96,
+      45.82,
+      10.49,
+      47.81
+     ]
+    ]
+   },
+   "temporal": {
+    "interval": [
+     [
+      "2023-06-30T00:00:00Z",
+      "2023-06-30T00:00:00Z"
+     ]
+    ]
+   }
+  },
+  "id": "fsdi-stac.ch.bafu.geochemischer-bodenatlas_schweiz_vanadium",
+  "keywords": [
+   "other"
+  ],
+  "license": "proprietary",
+  "links": [
+   {
+    "href": "https://data.geo.admin.ch/browser/index.html#/collections/ch.bafu.geochemischer-bodenatlas_schweiz_vanadium",
+    "rel": "via",
+    "title": "Source"
+   },
+   {
+    "href": "https://opendata.swiss/en/terms-of-use#terms_open",
+    "rel": "license",
+    "title": "opendata.swiss: Freie Nutzung"
+   }
+  ],
+  "providers": [
+   {
+    "name": "Federal Office for the Environment FOEN",
+    "roles": [
+     "licensor"
+    ]
+   }
+  ],
+  "stac_extensions": [],
+  "stac_version": "1.0.0",
+  "title": "Geochemical soil atlas of Switzerland: Vanadium",
+  "type": "Collection"
+ },
+ "items": [
+  {
+   "assets": {
+    "geochemischer-bodenatlas_schweiz_vanadium_2056.tif": {
+     "created": "2023-12-15T09:12:26.475910Z",
+     "file:checksum": "122005c1b9c1bf174773ac54823688174dd04b269a16a4b2931b5597818bb45c8f2a",
+     "href": "https://data.geo.admin.ch/ch.bafu.geochemischer-bodenatlas_schweiz_vanadium/geochemischer-bodenatlas_schweiz_vanadium/geochemischer-bodenatlas_schweiz_vanadium_2056.tif",
+     "proj:epsg": 2056,
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2025-01-22T19:37:15.455930Z"
+    },
+    "geochemischer-bodenatlas_schweiz_vanadium_3857.tif.zip": {
+     "created": "2023-12-15T13:56:22.957907Z",
+     "file:checksum": "12201f9ee74be62ce10a603a981ca6f584048cbe6523ef5ee9e24c1dd8d6483abeea",
+     "href": "https://data.geo.admin.ch/ch.bafu.geochemischer-bodenatlas_schweiz_vanadium/geochemischer-bodenatlas_schweiz_vanadium/geochemischer-bodenatlas_schweiz_vanadium_3857.tif.zip",
+     "proj:epsg": 3857,
+     "type": "application/x.geotiff+zip",
+     "updated": "2025-01-22T19:37:16.672577Z"
+    }
+   },
+   "bbox": [
+    5.96,
+    45.82,
+    10.49,
+    47.81
+   ],
+   "collection": "ch.bafu.geochemischer-bodenatlas_schweiz_vanadium",
+   "geometry": {
+    "coordinates": [
+     [
+      [
+       5.96,
+       45.82
+      ],
+      [
+       5.96,
+       47.81
+      ],
+      [
+       10.49,
+       47.81
+      ],
+      [
+       10.49,
+       45.82
+      ],
+      [
+       5.96,
+       45.82
+      ]
+     ]
+    ],
+    "type": "Polygon"
+   },
+   "id": "geochemischer-bodenatlas_schweiz_vanadium",
+   "links": [
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.bafu.geochemischer-bodenatlas_schweiz_vanadium/items/geochemischer-bodenatlas_schweiz_vanadium",
+     "rel": "self"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/",
+     "rel": "root"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.bafu.geochemischer-bodenatlas_schweiz_vanadium",
+     "rel": "parent"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.bafu.geochemischer-bodenatlas_schweiz_vanadium",
+     "rel": "collection"
+    },
+    {
+     "href": "https://data.geo.admin.ch/browser/index.html#/collections/ch.bafu.geochemischer-bodenatlas_schweiz_vanadium/items/geochemischer-bodenatlas_schweiz_vanadium",
+     "rel": "alternate",
+     "title": "STAC Browser",
+     "type": "text/html"
+    }
+   ],
+   "properties": {
+    "created": "2023-12-15T08:59:04.820722Z",
+    "datetime": "2023-06-30T00:00:00Z",
+    "updated": "2025-01-22T19:37:16.672577Z"
+   },
+   "stac_version": "1.0.0",
+   "type": "Feature"
+  }
+ ],
+ "verify": {
+  "account": "none",
+  "checked_on": "2026-11-29",
+  "data_region": null,
+  "files": [
+   {
+    "accept_ranges": "bytes",
+    "cors": "any",
+    "final_host": "data.geo.admin.ch",
+    "format": {
+     "format": "cog",
+     "tiff": {
+      "bands": 1,
+      "data_type": "uint8",
+      "epsg": 2056,
+      "height": 331,
+      "nodata": null,
+      "overviews": 0,
+      "tile_size": [
+       256,
+       256
+      ],
+      "tiled": true,
+      "width": 516
+     }
+    },
+    "href": "https://data.geo.admin.ch/ch.bafu.geochemischer-bodenatlas_schweiz_vanadium/geochemischer-bodenatlas_schweiz_vanadium/geochemischer-bodenatlas_schweiz_vanadium_2056.tif",
+    "length": 16730,
+    "media_type": "image/tiff; application=geotiff; profile=cloud-optimized",
+    "outcome": "passed",
+    "partial": true,
+    "reason": "ok",
+    "status": 206
+   }
+  ],
+  "items": 1
+ }
+}

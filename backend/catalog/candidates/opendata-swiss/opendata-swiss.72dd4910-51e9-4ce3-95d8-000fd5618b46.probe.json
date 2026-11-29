@@ -1,0 +1,146 @@
+{
+ "collection": {
+  "description": "L'Atlas cantonal genevois de Jean Rodolphe Mayer est le premier qui donne une image détaillée du nouveau canton suisse. Il comprend une carte d'assemblage datant de 1830 (échelle 1:75.000) formant titre et vingt-cinq plans lithographiés et aquarellés des communes de la République et Canton de Genève (1: 15 000), levés par J.R. Mayer, géomètre. Publication de ces plans, numérotés de 1-25, à Genève chez J. Barbezat & Cie, imprimeurs libraires, entre 1828-1831. 1. Petit Sacconnex; 2. Plainpalais; 3. Eaux-Vives; 4. Chesne-Bougeries et Chesne-Thônex; 5. Cologny et Vandoeuvres; 6. Grand-Sacconnex et Pregny; 7. Vernier; 8. Carouge et Lancy; 9. Veirier et Troinex; 10. Presinge; 11. Meini et Choulex; 12. Collonge-Bellerive; 13. Collex-Bossy et Genthod; 14. Meirin; 15. Sattigny et Russin; 16. Bernex-Onex-Confignon; 17. Compesières et Perlier-Certhoud; 18. Jussy; 19. Hermance et Corsier; 20. Versoix; 21. Dardagny; 22. Chancy; 23. Avully, Cartigny et Aire-la-Ville; 24. Avusy-Laconnex-Soral; 25. Céligny.",
+  "earthx:access": {
+   "account": "none",
+   "account_provider": null,
+   "delivery": "download"
+  },
+  "earthx:category": "boundaries",
+  "earthx:coverage_states": null,
+  "earthx:data_kind": "raster",
+  "earthx:distributions": [
+   {
+    "format": "API",
+    "href": "https://raster.sitg.ge.ch/arcgis/rest/services",
+    "media_type": null,
+    "title": "0"
+   },
+   {
+    "format": "TIFF",
+    "href": "https://ge.ch/sitg/geodata/SITG/COG-DATA/HISTO_ATLAS_MAYER_1828_1831.tif",
+    "media_type": "image/tiff",
+    "title": "TIFF_COG"
+   }
+  ],
+  "earthx:entry": "listed",
+  "earthx:extent_basis": "place",
+  "earthx:legal_note": null,
+  "earthx:legal_status": "cleared",
+  "earthx:license_flags": {
+   "attribution_modified": null,
+   "attribution_required": false,
+   "attribution_unmodified": null,
+   "commercial_use": true,
+   "derivatives": true,
+   "distribution": true,
+   "name": "opendata.swiss: Freie Nutzung",
+   "share_alike": false,
+   "spdx_id": null,
+   "terms_notice": null,
+   "terms_url": null,
+   "tier": "catalog",
+   "url": "https://opendata.swiss/en/terms-of-use#terms_open"
+  },
+  "earthx:listing": {
+   "approved_on": "2026-11-23",
+   "license_rule": "opendata-swiss/Kanton Genf/opendata-swiss-open",
+   "publisher": "Kanton Genf",
+   "source_id": "opendata-swiss",
+   "source_key": "72dd4910-51e9-4ce3-95d8-000fd5618b46",
+   "source_rank": 3,
+   "source_url": "https://opendata.swiss/de/dataset/atlas-cantonal-de-mayer-1828-1831"
+  },
+  "earthx:maturity": "stable",
+  "extent": {
+   "spatial": {
+    "bbox": [
+     [
+      5.9548,
+      46.1305,
+      6.2812,
+      46.3318
+     ]
+    ]
+   },
+   "temporal": {
+    "interval": [
+     [
+      null,
+      null
+     ]
+    ]
+   }
+  },
+  "id": "opendata-swiss.72dd4910-51e9-4ce3-95d8-000fd5618b46",
+  "keywords": [
+   "boundaries",
+   "addresses",
+   "cadastre"
+  ],
+  "license": "proprietary",
+  "links": [
+   {
+    "href": "https://opendata.swiss/de/dataset/atlas-cantonal-de-mayer-1828-1831",
+    "rel": "via",
+    "title": "Source"
+   },
+   {
+    "href": "https://opendata.swiss/en/terms-of-use#terms_open",
+    "rel": "license",
+    "title": "opendata.swiss: Freie Nutzung"
+   }
+  ],
+  "providers": [
+   {
+    "name": "Kanton Genf",
+    "roles": [
+     "licensor"
+    ]
+   }
+  ],
+  "stac_extensions": [],
+  "stac_version": "1.0.0",
+  "title": "Atlas Cantonal De Mayer 1828-1831",
+  "type": "Collection"
+ },
+ "items": [],
+ "verify": {
+  "account": "none",
+  "checked_on": "2026-11-29",
+  "data_region": null,
+  "files": [
+   {
+    "accept_ranges": "bytes",
+    "cors": "any",
+    "final_host": "ge.ch",
+    "format": {
+     "big_tiff": true,
+     "format": "cog",
+     "tiff": {
+      "bands": 3,
+      "data_type": "uint8",
+      "epsg": 2056,
+      "height": 153186,
+      "nodata": null,
+      "overviews": 9,
+      "tile_size": [
+       512,
+       512
+      ],
+      "tiled": true,
+      "width": 161713
+     }
+    },
+    "href": "https://ge.ch/sitg/geodata/SITG/COG-DATA/HISTO_ATLAS_MAYER_1828_1831.tif",
+    "length": 4872728085,
+    "media_type": "image/tiff",
+    "outcome": "passed",
+    "partial": true,
+    "reason": "ok",
+    "status": 206
+   }
+  ],
+  "items": 0
+ }
+}

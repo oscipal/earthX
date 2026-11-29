@@ -1,0 +1,633 @@
+{
+ "collection": {
+  "description": "Notice: swissEO S2-SR v100 will be discontinued after December 2026. Users are strongly encouraged to migrate to V200 as in ch.swisstopo.swisseo_s2-sr_v200, which is available now. Optical satellite data (Sentinel-2) which, among other things, show the reflectances of the land surface for the four channels Red, Green, Blue and near Infrared in a spatial resolution of 10 metres. Switzerland is mapped by four orbits of the satellite overflight. The overlapping orbits result in a complete image of Switzerland approximately every three to five days, but the usefulness of the data is heavily dependent on meteorological conditions, as the imaging sensor cannot see through clouds. In addition to the already applied localisation of the data, a co-registration of the data optimised for Switzerland is applied for a sub-pixel positional accuracy and the data is delivered in a uniform projection. Also included are optimised quality layers with masks for clouds (and cloud shadows) and topographic shadows. Contains modified Copernicus Sentinel data.",
+  "earthx:access": {
+   "account": "none",
+   "account_provider": null,
+   "delivery": "download"
+  },
+  "earthx:category": "other",
+  "earthx:coverage_states": null,
+  "earthx:data_kind": "raster",
+  "earthx:distributions": [],
+  "earthx:entry": "listed",
+  "earthx:extent_basis": "source",
+  "earthx:legal_note": null,
+  "earthx:legal_status": "cleared",
+  "earthx:license_flags": {
+   "attribution_modified": "© swisstopo (modified)",
+   "attribution_required": true,
+   "attribution_unmodified": "© swisstopo",
+   "commercial_use": true,
+   "derivatives": true,
+   "distribution": true,
+   "name": "swisstopo: Nutzungsbedingungen für kostenlose Geodaten und Geodienste (OGD)",
+   "share_alike": false,
+   "spdx_id": null,
+   "terms_notice": null,
+   "terms_url": null,
+   "tier": "catalog",
+   "url": "https://www.swisstopo.admin.ch/ogd-conditions"
+  },
+  "earthx:listing": {
+   "approved_on": "2026-11-21",
+   "license_rule": "fsdi-stac/Federal Office of Topography swisstopo/swisstopo-ogd",
+   "publisher": "Federal Office of Topography swisstopo",
+   "source_id": "fsdi-stac",
+   "source_key": "ch.swisstopo.swisseo_s2-sr_v100",
+   "source_rank": 1,
+   "source_url": "https://data.geo.admin.ch/browser/index.html#/collections/ch.swisstopo.swisseo_s2-sr_v100"
+  },
+  "earthx:maturity": "stable",
+  "extent": {
+   "spatial": {
+    "bbox": [
+     [
+      5.753694119415687,
+      45.68611190302294,
+      10.801022199797808,
+      47.939946753823534
+     ]
+    ]
+   },
+   "temporal": {
+    "interval": [
+     [
+      "2017-04-03T10:40:21Z",
+      "2026-11-14T10:42:21Z"
+     ]
+    ]
+   }
+  },
+  "id": "fsdi-stac.ch.swisstopo.swisseo_s2-sr_v100",
+  "keywords": [
+   "other"
+  ],
+  "license": "proprietary",
+  "links": [
+   {
+    "href": "https://data.geo.admin.ch/browser/index.html#/collections/ch.swisstopo.swisseo_s2-sr_v100",
+    "rel": "via",
+    "title": "Source"
+   },
+   {
+    "href": "https://www.swisstopo.admin.ch/ogd-conditions",
+    "rel": "license",
+    "title": "swisstopo: Nutzungsbedingungen für kostenlose Geodaten und Geodienste (OGD)"
+   }
+  ],
+  "providers": [
+   {
+    "name": "Federal Office of Topography swisstopo",
+    "roles": [
+     "licensor"
+    ]
+   }
+  ],
+  "stac_extensions": [],
+  "stac_version": "1.0.0",
+  "title": "swissEO S2-SR: Optical satellite data (Sentinel-2) [Obsoleto da dic. 2026]",
+  "type": "Collection"
+ },
+ "items": [
+  {
+   "assets": {
+    "ch.swisstopo.swisseo_s2-sr_v100_mosaic_2017-04-03t104021_bands-10m.tif": {
+     "created": "2024-12-08T23:30:07.859652Z",
+     "file:checksum": "122071ca9596e2032ee3dd8c7566344930159e3aed490f8bfab40129382135e7183c",
+     "gsd": 10.0,
+     "href": "https://data.geo.admin.ch/ch.swisstopo.swisseo_s2-sr_v100/2017-04-03t104021/ch.swisstopo.swisseo_s2-sr_v100_mosaic_2017-04-03t104021_bands-10m.tif",
+     "proj:epsg": 2056,
+     "title": "BANDS-10M",
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2024-12-08T23:30:56.686304Z"
+    },
+    "ch.swisstopo.swisseo_s2-sr_v100_mosaic_2017-04-03t104021_bands-20m.tif": {
+     "created": "2024-12-08T23:32:05.887912Z",
+     "file:checksum": "122019750aa2381eb519f935892e11b7dbd65a09aa2da80fddaa7ea6648884c1f7cd",
+     "gsd": 20.0,
+     "href": "https://data.geo.admin.ch/ch.swisstopo.swisseo_s2-sr_v100/2017-04-03t104021/ch.swisstopo.swisseo_s2-sr_v100_mosaic_2017-04-03t104021_bands-20m.tif",
+     "proj:epsg": 2056,
+     "title": "BANDS-20M",
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2024-12-08T23:32:12.189494Z"
+    },
+    "ch.swisstopo.swisseo_s2-sr_v100_mosaic_2017-04-03t104021_cloudprobability-10m.tif": {
+     "created": "2024-12-08T23:33:40.122413Z",
+     "file:checksum": "1220f8677192ea3b20be90d13d0cd90e73291da3802341890656a84fd206996598d2",
+     "gsd": 10.0,
+     "href": "https://data.geo.admin.ch/ch.swisstopo.swisseo_s2-sr_v100/2017-04-03t104021/ch.swisstopo.swisseo_s2-sr_v100_mosaic_2017-04-03t104021_cloudprobability-10m.tif",
+     "proj:epsg": 2056,
+     "title": "CLOUDPROBABILITY-10M",
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2024-12-08T23:33:41.880520Z"
+    },
+    "ch.swisstopo.swisseo_s2-sr_v100_mosaic_2017-04-03t104021_masks-10m.tif": {
+     "created": "2024-12-08T23:36:38.982108Z",
+     "file:checksum": "1220a11080a8f661ea6c6434471c8a082fb5a52678cadfeb7a158a0c5382b6881d82",
+     "gsd": 10.0,
+     "href": "https://data.geo.admin.ch/ch.swisstopo.swisseo_s2-sr_v100/2017-04-03t104021/ch.swisstopo.swisseo_s2-sr_v100_mosaic_2017-04-03t104021_masks-10m.tif",
+     "proj:epsg": 2056,
+     "title": "MASKS-10M",
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2024-12-08T23:36:40.737391Z"
+    },
+    "ch.swisstopo.swisseo_s2-sr_v100_mosaic_2017-04-03t104021_metadata.json": {
+     "created": "2024-12-08T23:31:01.716713Z",
+     "file:checksum": "1220be8a61c17a282d2f8c965735121257f0b8d606b69309ef2c8b0bc0442eb2324f",
+     "href": "https://data.geo.admin.ch/ch.swisstopo.swisseo_s2-sr_v100/2017-04-03t104021/ch.swisstopo.swisseo_s2-sr_v100_mosaic_2017-04-03t104021_metadata.json",
+     "title": "METADATA",
+     "type": "application/json",
+     "updated": "2024-12-08T23:39:38.967942Z"
+    },
+    "ch.swisstopo.swisseo_s2-sr_v100_mosaic_2017-04-03t104021_registration-10m.tif": {
+     "created": "2024-12-08T23:39:32.768786Z",
+     "file:checksum": "1220962e314d93c8fb0cc33723a1d1434042237b79480c318f456372b83cadfce102",
+     "gsd": 10.0,
+     "href": "https://data.geo.admin.ch/ch.swisstopo.swisseo_s2-sr_v100/2017-04-03t104021/ch.swisstopo.swisseo_s2-sr_v100_mosaic_2017-04-03t104021_registration-10m.tif",
+     "proj:epsg": 2056,
+     "title": "REGISTRATION-10M",
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2024-12-08T23:39:34.389681Z"
+    },
+    "thumbnail.jpg": {
+     "created": "2024-12-08T23:30:57.467129Z",
+     "file:checksum": "1220778955618ffee7f27d991f2372dfd240e03b2ffb9ea4c7eb5e7f177227f07284",
+     "href": "https://data.geo.admin.ch/ch.swisstopo.swisseo_s2-sr_v100/2017-04-03t104021/thumbnail.jpg",
+     "roles": [
+      "thumbnail"
+     ],
+     "title": "THUMBNAIL",
+     "type": "image/jpeg",
+     "updated": "2024-12-08T23:30:58.271722Z"
+    }
+   },
+   "bbox": [
+    5.774785354204511,
+    45.87463894477816,
+    7.864256013410101,
+    47.666527877057916
+   ],
+   "collection": "ch.swisstopo.swisseo_s2-sr_v100",
+   "geometry": {
+    "coordinates": [
+     [
+      [
+       5.828925763475883,
+       45.87463894477816
+      ],
+      [
+       7.850440747829626,
+       45.88544415888757
+      ],
+      [
+       7.864256013410101,
+       47.666527877057916
+      ],
+      [
+       5.774785354204511,
+       47.655362476679805
+      ],
+      [
+       5.828925763475883,
+       45.87463894477816
+      ]
+     ]
+    ],
+    "type": "Polygon"
+   },
+   "id": "2017-04-03t104021",
+   "links": [
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.swisstopo.swisseo_s2-sr_v100/items/2017-04-03t104021",
+     "rel": "self"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/",
+     "rel": "root"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.swisstopo.swisseo_s2-sr_v100",
+     "rel": "parent"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.swisstopo.swisseo_s2-sr_v100",
+     "rel": "collection"
+    },
+    {
+     "href": "https://data.geo.admin.ch/browser/index.html#/collections/ch.swisstopo.swisseo_s2-sr_v100/items/2017-04-03t104021",
+     "rel": "alternate",
+     "title": "STAC Browser",
+     "type": "text/html"
+    },
+    {
+     "href": "https://map.geo.admin.ch/index.html?layers=WMS||swisseo_s2-sr_v100_2017-04-03t104021||https://wms.geo.admin.ch/?item=2017-04-03t104021||ch.swisstopo.swisseo_s2-sr_v100",
+     "rel": "visual"
+    },
+    {
+     "href": "https://data.geo.admin.ch/ch.swisstopo.swisseo_s2-sr_v100/2017-04-03t104021/thumbnail.jpg",
+     "rel": "preview"
+    }
+   ],
+   "properties": {
+    "created": "2024-12-08T23:30:07.410458Z",
+    "datetime": "2017-04-03T10:40:21Z",
+    "title": "swisseo_s2-sr_v100_2017-04-03t104021",
+    "updated": "2024-12-08T23:39:38.967942Z"
+   },
+   "stac_version": "1.0.0",
+   "type": "Feature"
+  },
+  {
+   "assets": {
+    "ch.swisstopo.swisseo_s2-sr_v100_mosaic_2017-04-20t103021_bands-10m.tif": {
+     "created": "2024-12-08T17:45:30.388623Z",
+     "file:checksum": "1220b30b4325924b4f068efe8eee96991f5da8536703a181596942c435fb6225bd15",
+     "gsd": 10.0,
+     "href": "https://data.geo.admin.ch/ch.swisstopo.swisseo_s2-sr_v100/2017-04-20t103021/ch.swisstopo.swisseo_s2-sr_v100_mosaic_2017-04-20t103021_bands-10m.tif",
+     "proj:epsg": 2056,
+     "title": "BANDS-10M",
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2024-12-08T17:47:00.832306Z"
+    },
+    "ch.swisstopo.swisseo_s2-sr_v100_mosaic_2017-04-20t103021_bands-20m.tif": {
+     "created": "2024-12-08T17:52:03.193865Z",
+     "file:checksum": "12204b399d4d4d4c85d217b5ca9e0e6e4a791a4f8cfd9c70856e065da5dfdff1af92",
+     "gsd": 20.0,
+     "href": "https://data.geo.admin.ch/ch.swisstopo.swisseo_s2-sr_v100/2017-04-20t103021/ch.swisstopo.swisseo_s2-sr_v100_mosaic_2017-04-20t103021_bands-20m.tif",
+     "proj:epsg": 2056,
+     "title": "BANDS-20M",
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2024-12-08T17:52:23.249339Z"
+    },
+    "ch.swisstopo.swisseo_s2-sr_v100_mosaic_2017-04-20t103021_cloudprobability-10m.tif": {
+     "created": "2024-12-08T17:59:51.603317Z",
+     "file:checksum": "122090850bfea578805bafd4aca74a056d1bd42e5f6a95458b585d931ae31301fcca",
+     "gsd": 10.0,
+     "href": "https://data.geo.admin.ch/ch.swisstopo.swisseo_s2-sr_v100/2017-04-20t103021/ch.swisstopo.swisseo_s2-sr_v100_mosaic_2017-04-20t103021_cloudprobability-10m.tif",
+     "proj:epsg": 2056,
+     "title": "CLOUDPROBABILITY-10M",
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2024-12-08T17:59:55.015350Z"
+    },
+    "ch.swisstopo.swisseo_s2-sr_v100_mosaic_2017-04-20t103021_masks-10m.tif": {
+     "created": "2024-12-08T18:13:07.693477Z",
+     "file:checksum": "12207212fafee49249bed43d0b338335f78d1ec28b4fda442db109c7da920c0fb9e1",
+     "gsd": 10.0,
+     "href": "https://data.geo.admin.ch/ch.swisstopo.swisseo_s2-sr_v100/2017-04-20t103021/ch.swisstopo.swisseo_s2-sr_v100_mosaic_2017-04-20t103021_masks-10m.tif",
+     "proj:epsg": 2056,
+     "title": "MASKS-10M",
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2024-12-08T18:13:14.675885Z"
+    },
+    "ch.swisstopo.swisseo_s2-sr_v100_mosaic_2017-04-20t103021_metadata.json": {
+     "created": "2024-12-08T17:47:07.534001Z",
+     "file:checksum": "1220afcd6abf2236d48e6fbd49dcb5139f0270b5a92ef6f89355b973fe252ae0344a",
+     "href": "https://data.geo.admin.ch/ch.swisstopo.swisseo_s2-sr_v100/2017-04-20t103021/ch.swisstopo.swisseo_s2-sr_v100_mosaic_2017-04-20t103021_metadata.json",
+     "title": "METADATA",
+     "type": "application/json",
+     "updated": "2024-12-08T18:29:50.339787Z"
+    },
+    "ch.swisstopo.swisseo_s2-sr_v100_mosaic_2017-04-20t103021_registration-10m.tif": {
+     "created": "2024-12-08T18:29:42.884891Z",
+     "file:checksum": "1220cbf1482f5dc026aa72c619ea63606aa186e46dcd97e25b136318be20bf8ea073",
+     "gsd": 10.0,
+     "href": "https://data.geo.admin.ch/ch.swisstopo.swisseo_s2-sr_v100/2017-04-20t103021/ch.swisstopo.swisseo_s2-sr_v100_mosaic_2017-04-20t103021_registration-10m.tif",
+     "proj:epsg": 2056,
+     "title": "REGISTRATION-10M",
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2024-12-08T18:29:46.603402Z"
+    },
+    "thumbnail.jpg": {
+     "created": "2024-12-08T17:47:02.164468Z",
+     "file:checksum": "1220374ec5b8e30be9034221966181ccd2b684aa4e2a79289ba68eb2365935641ee4",
+     "href": "https://data.geo.admin.ch/ch.swisstopo.swisseo_s2-sr_v100/2017-04-20t103021/thumbnail.jpg",
+     "roles": [
+      "thumbnail"
+     ],
+     "title": "THUMBNAIL",
+     "type": "image/jpeg",
+     "updated": "2024-12-08T17:47:02.959270Z"
+    }
+   },
+   "bbox": [
+    5.753836517148786,
+    45.69709229081918,
+    10.634406253866857,
+    47.92868558439933
+   ],
+   "collection": "ch.swisstopo.swisseo_s2-sr_v100",
+   "geometry": {
+    "coordinates": [
+     [
+      [
+       5.821426447512985,
+       45.72742802978048
+      ],
+      [
+       10.506426851265818,
+       45.69709229081918
+      ],
+      [
+       10.634406253866857,
+       47.89709796079041
+      ],
+      [
+       5.753836517148786,
+       47.92868558439933
+      ],
+      [
+       5.821426447512985,
+       45.72742802978048
+      ]
+     ]
+    ],
+    "type": "Polygon"
+   },
+   "id": "2017-04-20t103021",
+   "links": [
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.swisstopo.swisseo_s2-sr_v100/items/2017-04-20t103021",
+     "rel": "self"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/",
+     "rel": "root"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.swisstopo.swisseo_s2-sr_v100",
+     "rel": "parent"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.swisstopo.swisseo_s2-sr_v100",
+     "rel": "collection"
+    },
+    {
+     "href": "https://data.geo.admin.ch/browser/index.html#/collections/ch.swisstopo.swisseo_s2-sr_v100/items/2017-04-20t103021",
+     "rel": "alternate",
+     "title": "STAC Browser",
+     "type": "text/html"
+    },
+    {
+     "href": "https://map.geo.admin.ch/index.html?layers=WMS||swisseo_s2-sr_v100_2017-04-20t103021||https://wms.geo.admin.ch/?item=2017-04-20t103021||ch.swisstopo.swisseo_s2-sr_v100",
+     "rel": "visual"
+    },
+    {
+     "href": "https://data.geo.admin.ch/ch.swisstopo.swisseo_s2-sr_v100/2017-04-20t103021/thumbnail.jpg",
+     "rel": "preview"
+    }
+   ],
+   "properties": {
+    "created": "2024-12-08T17:45:29.963854Z",
+    "datetime": "2017-04-20T10:30:21Z",
+    "title": "swisseo_s2-sr_v100_2017-04-20t103021",
+    "updated": "2024-12-08T18:29:50.339787Z"
+   },
+   "stac_version": "1.0.0",
+   "type": "Feature"
+  },
+  {
+   "assets": {
+    "ch.swisstopo.swisseo_s2-sr_v100_mosaic_2017-04-30t103021_bands-10m.tif": {
+     "created": "2024-12-08T20:07:43.059307Z",
+     "file:checksum": "1220d7c3b2c884962353431e0ad182000a5aebc76a4ae8c39aa88cac43efc89706ee",
+     "gsd": 10.0,
+     "href": "https://data.geo.admin.ch/ch.swisstopo.swisseo_s2-sr_v100/2017-04-30t103021/ch.swisstopo.swisseo_s2-sr_v100_mosaic_2017-04-30t103021_bands-10m.tif",
+     "proj:epsg": 2056,
+     "title": "BANDS-10M",
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2024-12-08T20:09:05.150582Z"
+    },
+    "ch.swisstopo.swisseo_s2-sr_v100_mosaic_2017-04-30t103021_bands-20m.tif": {
+     "created": "2024-12-08T20:14:07.481671Z",
+     "file:checksum": "12202fb004cb20a50d624e7e6875babd62de1758f3acf8b20c7a94ec593ea72db940",
+     "gsd": 20.0,
+     "href": "https://data.geo.admin.ch/ch.swisstopo.swisseo_s2-sr_v100/2017-04-30t103021/ch.swisstopo.swisseo_s2-sr_v100_mosaic_2017-04-30t103021_bands-20m.tif",
+     "proj:epsg": 2056,
+     "title": "BANDS-20M",
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2024-12-08T20:14:23.309232Z"
+    },
+    "ch.swisstopo.swisseo_s2-sr_v100_mosaic_2017-04-30t103021_cloudprobability-10m.tif": {
+     "created": "2024-12-08T20:21:33.981993Z",
+     "file:checksum": "1220826cdac19157f830b4db3ad95141e6511de6d875d372b20b92ce95139b96d0b5",
+     "gsd": 10.0,
+     "href": "https://data.geo.admin.ch/ch.swisstopo.swisseo_s2-sr_v100/2017-04-30t103021/ch.swisstopo.swisseo_s2-sr_v100_mosaic_2017-04-30t103021_cloudprobability-10m.tif",
+     "proj:epsg": 2056,
+     "title": "CLOUDPROBABILITY-10M",
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2024-12-08T20:21:36.662277Z"
+    },
+    "ch.swisstopo.swisseo_s2-sr_v100_mosaic_2017-04-30t103021_masks-10m.tif": {
+     "created": "2024-12-08T20:33:50.355754Z",
+     "file:checksum": "1220cc4b2fc9eb2dcc696b43b066a839764e82d877226fcd1de00c0f2da0d64024a6",
+     "gsd": 10.0,
+     "href": "https://data.geo.admin.ch/ch.swisstopo.swisseo_s2-sr_v100/2017-04-30t103021/ch.swisstopo.swisseo_s2-sr_v100_mosaic_2017-04-30t103021_masks-10m.tif",
+     "proj:epsg": 2056,
+     "title": "MASKS-10M",
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2024-12-08T20:33:57.414680Z"
+    },
+    "ch.swisstopo.swisseo_s2-sr_v100_mosaic_2017-04-30t103021_metadata.json": {
+     "created": "2024-12-08T20:09:10.457326Z",
+     "file:checksum": "12208b0609e3ec424f13acc40aa85d40074062cf851dd93e5b66de2341e9e0f1c88f",
+     "href": "https://data.geo.admin.ch/ch.swisstopo.swisseo_s2-sr_v100/2017-04-30t103021/ch.swisstopo.swisseo_s2-sr_v100_mosaic_2017-04-30t103021_metadata.json",
+     "title": "METADATA",
+     "type": "application/json",
+     "updated": "2024-12-08T20:49:41.264138Z"
+    },
+    "ch.swisstopo.swisseo_s2-sr_v100_mosaic_2017-04-30t103021_registration-10m.tif": {
+     "created": "2024-12-08T20:49:32.658746Z",
+     "file:checksum": "122026664a546499d05a10cad31226873bd2121951ab48fe3ea60990035caed41de0",
+     "gsd": 10.0,
+     "href": "https://data.geo.admin.ch/ch.swisstopo.swisseo_s2-sr_v100/2017-04-30t103021/ch.swisstopo.swisseo_s2-sr_v100_mosaic_2017-04-30t103021_registration-10m.tif",
+     "proj:epsg": 2056,
+     "title": "REGISTRATION-10M",
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2024-12-08T20:49:36.997373Z"
+    },
+    "thumbnail.jpg": {
+     "created": "2024-12-08T20:09:06.376960Z",
+     "file:checksum": "122027b0bccfbbf014dbe2aba0b8e8307d0d75fa7eca76912946bcbff83ea2285162",
+     "href": "https://data.geo.admin.ch/ch.swisstopo.swisseo_s2-sr_v100/2017-04-30t103021/thumbnail.jpg",
+     "roles": [
+      "thumbnail"
+     ],
+     "title": "THUMBNAIL",
+     "type": "image/jpeg",
+     "updated": "2024-12-08T20:09:07.167519Z"
+    }
+   },
+   "bbox": [
+    5.753836517148786,
+    45.69709229081918,
+    10.634406253866857,
+    47.92868558439933
+   ],
+   "collection": "ch.swisstopo.swisseo_s2-sr_v100",
+   "geometry": {
+    "coordinates": [
+     [
+      [
+       5.821426447512985,
+       45.72742802978048
+      ],
+      [
+       10.506426851265818,
+       45.69709229081918
+      ],
+      [
+       10.634406253866857,
+       47.89709796079041
+      ],
+      [
+       5.753836517148786,
+       47.92868558439933
+      ],
+      [
+       5.821426447512985,
+       45.72742802978048
+      ]
+     ]
+    ],
+    "type": "Polygon"
+   },
+   "id": "2017-04-30t103021",
+   "links": [
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.swisstopo.swisseo_s2-sr_v100/items/2017-04-30t103021",
+     "rel": "self"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/",
+     "rel": "root"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.swisstopo.swisseo_s2-sr_v100",
+     "rel": "parent"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.swisstopo.swisseo_s2-sr_v100",
+     "rel": "collection"
+    },
+    {
+     "href": "https://data.geo.admin.ch/browser/index.html#/collections/ch.swisstopo.swisseo_s2-sr_v100/items/2017-04-30t103021",
+     "rel": "alternate",
+     "title": "STAC Browser",
+     "type": "text/html"
+    },
+    {
+     "href": "https://map.geo.admin.ch/index.html?layers=WMS||swisseo_s2-sr_v100_2017-04-30t103021||https://wms.geo.admin.ch/?item=2017-04-30t103021||ch.swisstopo.swisseo_s2-sr_v100",
+     "rel": "visual"
+    },
+    {
+     "href": "https://data.geo.admin.ch/ch.swisstopo.swisseo_s2-sr_v100/2017-04-30t103021/thumbnail.jpg",
+     "rel": "preview"
+    }
+   ],
+   "properties": {
+    "created": "2024-12-08T20:07:42.608431Z",
+    "datetime": "2017-04-30T10:30:21Z",
+    "title": "swisseo_s2-sr_v100_2017-04-30t103021",
+    "updated": "2024-12-08T20:49:41.264138Z"
+   },
+   "stac_version": "1.0.0",
+   "type": "Feature"
+  }
+ ],
+ "verify": {
+  "account": "none",
+  "checked_on": "2026-11-29",
+  "data_region": null,
+  "files": [
+   {
+    "cors": "any",
+    "final_host": "data.geo.admin.ch",
+    "format": {
+     "big_tiff": true,
+     "format": "cog",
+     "tiff": {
+      "bands": 4,
+      "data_type": "uint16",
+      "epsg": 2056,
+      "height": 19801,
+      "nodata": "9999",
+      "overviews": 6,
+      "tile_size": [
+       512,
+       512
+      ],
+      "tiled": true,
+      "width": 15696
+     }
+    },
+    "href": "https://data.geo.admin.ch/ch.swisstopo.swisseo_s2-sr_v100/2017-04-03t104021/ch.swisstopo.swisseo_s2-sr_v100_mosaic_2017-04-03t104021_bands-10m.tif",
+    "length": 299529112,
+    "media_type": "image/tiff; application=geotiff; profile=cloud-optimized",
+    "outcome": "passed",
+    "partial": true,
+    "reason": "ok",
+    "status": 206
+   },
+   {
+    "cors": "any",
+    "final_host": "data.geo.admin.ch",
+    "format": {
+     "big_tiff": true,
+     "format": "cog",
+     "tiff": {
+      "bands": 4,
+      "data_type": "uint16",
+      "epsg": 2056,
+      "height": 24478,
+      "nodata": "9999",
+      "overviews": 7,
+      "tile_size": [
+       512,
+       512
+      ],
+      "tiled": true,
+      "width": 36484
+     }
+    },
+    "href": "https://data.geo.admin.ch/ch.swisstopo.swisseo_s2-sr_v100/2017-04-20t103021/ch.swisstopo.swisseo_s2-sr_v100_mosaic_2017-04-20t103021_bands-10m.tif",
+    "length": 3191388917,
+    "media_type": "image/tiff; application=geotiff; profile=cloud-optimized",
+    "outcome": "passed",
+    "partial": true,
+    "reason": "ok",
+    "status": 206
+   },
+   {
+    "cors": "any",
+    "final_host": "data.geo.admin.ch",
+    "format": {
+     "big_tiff": true,
+     "format": "cog",
+     "tiff": {
+      "bands": 4,
+      "data_type": "uint16",
+      "epsg": 2056,
+      "height": 24478,
+      "nodata": "9999",
+      "overviews": 7,
+      "tile_size": [
+       512,
+       512
+      ],
+      "tiled": true,
+      "width": 36484
+     }
+    },
+    "href": "https://data.geo.admin.ch/ch.swisstopo.swisseo_s2-sr_v100/2017-04-30t103021/ch.swisstopo.swisseo_s2-sr_v100_mosaic_2017-04-30t103021_bands-10m.tif",
+    "length": 3159802576,
+    "media_type": "image/tiff; application=geotiff; profile=cloud-optimized",
+    "outcome": "passed",
+    "partial": true,
+    "reason": "ok",
+    "status": 206
+   }
+  ],
+  "items": 3
+ }
+}
