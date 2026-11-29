@@ -25,6 +25,11 @@ export default defineConfig({
       // M5-40: the categories and regions the filters of the Data catalogue offer.
       '/catalogue': { target: apiTarget, changeOrigin: true },
       '/processing': { target: apiTarget, changeOrigin: true },
+      // M5-25: a page with JSON-LD per dataset, the sitemap and robots.txt, for search engines.
+      '/datasets': { target: apiTarget, changeOrigin: true },
+      '/sitemap.xml': { target: apiTarget, changeOrigin: true },
+      '/sitemaps': { target: apiTarget, changeOrigin: true },
+      '/robots.txt': { target: apiTarget, changeOrigin: true },
       '/collections': { target: tilerTarget, changeOrigin: true },
       // The tiles of a finished job (M4-13c-5): read by the tiler from the object store.
       '/results': { target: tilerTarget, changeOrigin: true },
