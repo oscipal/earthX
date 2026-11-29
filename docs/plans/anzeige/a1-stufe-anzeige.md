@@ -2,6 +2,7 @@
 
 - **Aufgabe:** A1 aus `docs/adr/0039-alles-anzeigbare-auf-die-karte.md` §10.2; Auftrag von Otto vom 29.11.2026.
 - **Autonomiestufe:** B. Plan mit Fragen, danach Bau nach den Empfehlungen; Otto antwortet im PR.
+- **Antworten (Otto, 29.11.2026, #469):** F1–F7 = 1; die Nachträge B11 (K5) und B13 bestätigt (§8).
 - **Grundlage:** `adr/0039` (angenommen 28.11.2026, F1–F13 = 1, mit Schalter `paid_offer` für K4), `adr/0023` §7.2,
   `adr/0031` §8, `adr/0033` §4 und §8.5, `docs/plans/m5/v6-warteschlange.md` §8 und §9 (Wege als geordnete Regeln),
   `adr/0040`, `KLAERUNGEN.md` B11 (Nachtrag 27.11.) und B13, Entscheidungslog bis 29.11.2026. M5 ist abgenommen (#467).
@@ -185,6 +186,10 @@ Steht im PR als eigener Commit in `KLAERUNGEN.md` B11; Otto bestätigt ihn im PR
    Vorschlagsliste vorgelegt; `adr/0040` S1–S4 gemergt. A5, A7, A8, A11 zählen nicht dazu **(Empfehlung)**
 2. Keine Gesamtabnahme, nur je Aufgabe
 3. Erst mit allen Aufgaben A1–A8
+
+**Antworten (Otto, 29.11.2026, #469):** F1–F7 jeweils Option 1. Die Nachträge B11 (K5, §6) und B13 (F6) stehen
+bestätigt in `KLAERUNGEN.md`; F3 gilt als Regel für jede neue Migration (Migrations-README); die Gesamtabnahme des Blocks
+folgt F7 Option 1.
 
 ## 9. Umsetzung
 
