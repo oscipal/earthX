@@ -52,7 +52,7 @@ def test_a_spelling_that_fits_exactly_one_standard_licence(statement: str, expec
     [
         "CC BY",  # no version
         "CC BY 3.0",  # no such licence graded (only the German port)
-        "CC BY-NC-SA 4.0",  # not graded
+        "CC BY-NC-ND 4.0",  # not graded
         "https://opendata.swiss/de/terms-of-use",  # the fragment carries the meaning
         "https://creativecommons.org/licenses/by-nc/4.0/",  # NC where none is graded with this address
         "Datenlizenz Deutschland – Zero – Version 2.0. Quelle: Landkreis Leer",  # a text with an addition

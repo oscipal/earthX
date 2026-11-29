@@ -2,6 +2,7 @@
 # of terms.yaml for all publishers of every source, built from the data; official works (de-official-work, K1) and K6
 # graded but not granted; K7 not taken in. The rule stays per publisher (adr/0033 §6.2, L2): this file only feeds the
 # command that writes grants/<source>.yaml from the publishers in the database, and Otto merges what it wrote.
+# Extended by Otto on 29.11.2026 with the licences graded in A2a (docs/plans/anzeige/a2a-lizenzregeln.md, F4).
 licenses:
   - cc0-1.0
   - dl-de-zero-2.0
@@ -19,15 +20,20 @@ licenses:
   - opendata-swiss-by
   - swisstopo-ogd
   - lba-free-use
+  - bsd
+  - copernicus-sentinel-data
   - cc-by-sa-4.0
   - cc-by-sa
   - cc-by-sa-3.0-de
   - cc-by-sa-3.0
   - odbl-1.0
+  - gpl-3.0
   - cc-by-nc-4.0
   - cc-by-nc-3.0-de
   - cc-by-nc
   - opendata-swiss-by-ask
   - opendata-swiss-ask
+  - dl-de-by-nc-1.0
+  - cc-by-nc-sa-4.0
   - cc-by-nd-4.0
-approved_on: 2026-11-20
+approved_on: 2026-11-29
