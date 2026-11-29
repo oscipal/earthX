@@ -163,6 +163,10 @@
     - "Creative Commons Namensnennung – 4.0 International (CC BY 4.0) Quellenvermerk: Bundesanstalt für Wasserbau. Keine Gebühren"
     - "Lizenz: cc-by-4.0 - Namensnennung 4.0 International - https://creativecommons.org/licenses/by/4.0/deed.de - Quellenvermerk: © GDI-SL (Jahr)"
     - "Zur Einhaltung der Lizenzbedingungen und Vereinfachung der Zuordnung empfehlen wir, folgenden Text zur Angabe der Quelle zu verwenden: <b>Quelle der Daten: Bundesanstalt für Straßen- und Verkehrswesen (CC-BY 4.0) https://www.bast.de/fokusbruecken, Stand: September 2025</b>"
+    # The licence statement of the source geosphere (sources/geosphere.yaml, M5-21 F11): the documentation of the
+    # GeoSphere Dataset API says that all data reachable without authentication are under CC BY 4.0. Graded by Otto on
+    # 28.11.2026 (decision log of that day).
+    - "https://github.com/Geosphere-Austria/dataset-api-docs"
   license:
     spdx_id: CC-BY-4.0
     name: "Creative Commons Attribution 4.0 International"

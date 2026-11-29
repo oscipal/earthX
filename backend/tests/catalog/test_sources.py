@@ -67,10 +67,89 @@ class TestRegisters:
         assert read_source(_write(tmp_path, text, "example-index.yaml")).protocol is SourceProtocol.STAC_INDEX
 
 
+class TestGeosphereAndAtom:
+    """M5-21 plan §4, §5: the filters of the two new protocols."""
+
+    @staticmethod
+    def _text(protocol: str, endpoint: str, filter_text: str) -> str:
+        return (
+            STAC.replace("example-stac", "example-new")
+            .replace("protocol: stac-api", f"protocol: {protocol}")
+            .replace("endpoint: https://stac.example.org/api/v1", f"endpoint: {endpoint}")
+            .replace("catalog_page: https://stac.example.org/browser/#/collections/{id}", "catalog_page: null")
+            .replace("filter:\n  collection_prefixes: []", filter_text)
+        )
+
+    def test_the_released_files(self) -> None:
+        sources = read_sources()
+        geosphere, atom = sources["geosphere"], sources["bev-atom"]
+        assert geosphere.protocol is SourceProtocol.GEOSPHERE and geosphere.filter.modes == ("historical", "current")
+        assert geosphere.host == "dataset.api.hub.geosphere.at"
+        assert atom.protocol is SourceProtocol.INSPIRE_ATOM and atom.filter.publisher == "BEV"
+        assert atom.filter.service_feed.startswith(atom.endpoint + "/") and atom.host == "data.bev.gv.at"
+
+    @pytest.mark.parametrize(
+        ("filter_text", "message"),
+        [
+            ("filter: {}", "has modes and licence_statement"),
+            ("filter:\n  modes: []\n  licence_statement: null", "non-empty list"),
+            ("filter:\n  modes: [daily]\n  licence_statement: null", "non-empty list"),
+            ("filter:\n  modes: [current, current]\n  licence_statement: null", "each mode once"),
+            ("filter:\n  modes: [current]\n  licence_statement: '  '", "licence_statement is null or"),
+            ("filter:\n  modes: [current]\n  licence_statement: 7", "licence_statement is null or"),
+        ],
+    )
+    def test_a_wrong_geosphere_filter(self, tmp_path: Path, filter_text: str, message: str) -> None:
+        text = self._text("geosphere", "https://api.example.org/v1", filter_text)
+        with pytest.raises(EntryFileError, match=message):
+            read_source(_write(tmp_path, text, "example-new.yaml"))
+
+    @pytest.mark.parametrize(
+        ("feed", "message"),
+        [
+            ("https://feeds.example.org/atom/service?uuid=1", None),
+            ("https://other.example.org/atom/service", "under endpoint"),
+            ("http://feeds.example.org/atom/service", "under endpoint"),
+            ("https://feeds.example.org/atomic/service", "under endpoint"),
+            ("https://feeds.example.org/atom/service?a=<b>", "under endpoint"),
+            ("https://feeds.example.org/atom/service#x", "under endpoint"),
+        ],
+    )
+    def test_the_service_feed_lies_under_the_endpoint(self, tmp_path: Path, feed: str, message: str | None) -> None:
+        text = self._text(
+            "inspire-atom", "https://feeds.example.org/atom", f"filter:\n  service_feed: '{feed}'\n  publisher: Office"
+        )
+        path = _write(tmp_path, text, "example-new.yaml")
+        if message is None:
+            assert read_source(path).filter.service_feed == feed
+        else:
+            with pytest.raises(EntryFileError, match=message):
+                read_source(path)
+
+    def test_an_atom_source_names_its_publisher(self, tmp_path: Path) -> None:
+        text = self._text(
+            "inspire-atom", "https://f.example.org/atom", "filter:\n  service_feed: https://f.example.org/atom/s"
+        )
+        with pytest.raises(EntryFileError, match="has service_feed and publisher"):
+            read_source(_write(tmp_path, text, "example-new.yaml"))
+
+    def test_the_link_check_asks_an_api_only_of_stac_and_ckan(self, tmp_path: Path) -> None:
+        text = self._text(
+            "geosphere", "https://api.example.org/v1", "filter:\n  modes: [current]\n  licence_statement: null"
+        )
+        text = text.replace("catalog_page: null", "catalog_page: https://hub.example.org/dataset/{id}")
+        text += "catalog_page_check:\n  via: api\n  form_confirmed_on: null\n"
+        with pytest.raises(EntryFileError, match="via api is for a stac-api or ckan source"):
+            read_source(_write(tmp_path, text, "example-new.yaml"))
+
+
 class TestTheReleasedSeed:
     def test_the_five_sources_otto_released(self) -> None:
         sources = read_sources()
-        assert set(sources) == {"fsdi-stac", "earth-search", "govdata", "opendata-swiss", "data-gv-at", "stac-index"}
+        assert set(sources) == {
+            *("fsdi-stac", "earth-search", "govdata", "opendata-swiss", "data-gv-at"),
+            *("stac-index", "geosphere", "bev-atom"),
+        }
         assert {s.source_id for s in sources.values() if s.protocol is SourceProtocol.STAC_API} == {
             "fsdi-stac",
             "earth-search",
@@ -111,7 +190,9 @@ class TestTheReleasedSeed:
         sources = read_sources()
         # 19.11.2026: by key, a full pass of opendata.swiss fits one run; GovData reads 400 pages a run too.
         assert sources["opendata-swiss"].max_pages_per_run == sources["govdata"].max_pages_per_run == 400
-        assert all(s.max_pages_per_run is None for key, s in sources.items() if key not in ("opendata-swiss", "govdata"))
+        assert all(
+            s.max_pages_per_run is None for key, s in sources.items() if key not in ("opendata-swiss", "govdata")
+        )
 
     def test_govdata_reads_its_page_from_uri_else_guid(self) -> None:
         # F12 = 1 (Otto, 19.11.2026).
@@ -188,7 +269,10 @@ class TestReading:
         text = (
             STAC.replace("protocol: stac-api", "protocol: ckan")
             .replace("{id}", "{name}")
-            .replace("  collection_prefixes: []", "  fq: 'res_format:CSV'\n  publisher_field: organization\n  page_extras: []")
+            .replace(
+                "  collection_prefixes: []",
+                "  fq: 'res_format:CSV'\n  publisher_field: organization\n  page_extras: []",
+            )
         )
         assert read_source(_write(tmp_path, text)).filter == CkanFilter("res_format:CSV", "organization")
 
@@ -277,7 +361,9 @@ class TestRowsPerPage:
         assert all(s.rows_per_page is None for key, s in sources.items() if key not in ("opendata-swiss", "govdata"))
 
     def test_a_ckan_source_may_set_its_rows(self, tmp_path: Path) -> None:
-        assert read_source(_write(tmp_path, CKAN.replace("rows_per_page: null", "rows_per_page: 50"))).rows_per_page == 50
+        assert (
+            read_source(_write(tmp_path, CKAN.replace("rows_per_page: null", "rows_per_page: 50"))).rows_per_page == 50
+        )
 
     @pytest.mark.parametrize("value", ["0", "1001", "true", "'50'", "2.5"])
     def test_wrong_rows(self, tmp_path: Path, value: str) -> None:
@@ -301,6 +387,8 @@ class TestCountryAndDedupeRank:
             "govdata": ("DE", 3),
             # M5-21: a register lists no datasets, so no precedence among duplicates applies; the lowest rank.
             "stac-index": (None, 9),
+            "geosphere": ("AT", 1),
+            "bev-atom": ("AT", 1),
         }
 
     def test_every_country_is_a_state_of_the_region_outlines(self) -> None:

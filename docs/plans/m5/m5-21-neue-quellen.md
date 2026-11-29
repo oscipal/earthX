@@ -243,3 +243,17 @@ Danach die drei `.txt` in den PR kopieren. Die Rohantworten bleiben in `..\earth
 2. Ohne Lizenzangabe: alle Funde warten dauerhaft
 
 **Antworten Otto (28.11.2026):** F1–F11 = 1, wie gebaut. Offen bleibt F8: Die Quellen werden erst eingeschaltet, wenn die Fixtures aus §8 vorliegen und die Feldnamen daran geprüft sind.
+
+## 11. Prüfung an Ottos Fixtures (28.11.2026)
+
+Ottos Aufnahme mit `m5-21-capture` (Form der Antworten, ohne Werte). Daraus folgt:
+
+| Quelle | Befund | Änderung |
+|---|---|---|
+| STAC Index | Felder genau wie angenommen: `id`, `slug`, `url`, `title`, `summary`, `access`, `isApi`, `created`, `updated`; dazu `accessInfo` (Freitext) und `isPrivate`. 152 Kataloge (65 API, 87 statisch; 128 `public`, 19 `protected`, 5 `private`), `ETag` mit `304` | Feldnamen unverändert; `accessInfo` und `isPrivate` werden nie übernommen |
+| STAC-Wurzeln | 10 gelesen: eine `robots.txt`-Sperre, eine statische Wurzel mit `binary/octet-stream`, eine API mit nur `core` und 78 Kindern ohne Suche, zwei volle APIs mit 26/28 Klassen in den Versionen `1.0.0`, `1.0.0-rc.1`, `-rc.2`, `1.1.0` | `children` wird jetzt auch bei APIs gezählt; die Ableitung der Fähigkeiten trifft die aufgenommenen Klassen ohne Änderung |
+| GeoSphere, Liste | wie angenommen: Objekt nach Pfad mit `type`, `mode`, `response_formats`, `url`; 69 Ressourcen (grid 28, timeseries 28, station 13; historical 46, current 1, forecast 22) | keine |
+| GeoSphere, Metadaten | grid/timeseries: `title`, `frequency`, `start_time`, `end_time`, `parameters` (`name`, `long_name`, `desc`, `unit`), `bbox` (4 Zahlen), `bbox_outer`, `grid_bounds`, `crs`, `spatial_resolution(_m, _unit)`; station: `stations` mit `lat`, `lon`, `id`, `name`, `altitude`, `is_active`, `valid_from`, `valid_to`, kein `bbox`. **Keine Lizenz je Ressource.** | Ausdehnung neu: `bbox` in der Achsenfolge, deren Box Österreich trifft (die Folge zeigt die Aufnahme nicht; trifft keine oder beide, keine Box); Stationen über ihre benannten `lat`/`lon`. Auflösung in der Beschreibung. Das nie gelieferte Feld `license` wird nicht mehr gelesen |
+| BEV-ATOM | 672 Einträge, alle mit `spatial_dataset_identifier_code` und `…_namespace`, `georss:polygon`, `rights`, `summary`, Links `alternate` (`application/atom+xml`) und `describedby` (`application/xml`); **ein einziger Bezeichner für alle 672**. Kein `ETag` | Ein Fund für den ganzen Dienst statt Kacheln (F7 erledigt). Der Fund speichert eine Zusammenfassung (neuester Eintrag, alle Stichtage, Hülle aller Kacheln, Zahl der Einträge) statt 672 Einträgen (Grenze der Rohantwort 1 MB). Titel: der Feed-Titel, wo die Titel der Einträge ohne Datum auseinandergehen (Kachel, Modell). Ein Bezeichner, der kein einfaches Token ist (z. B. eine URI), gruppiert über seinen Hash |
+
+Eingeschaltet (F8): `stac-index`, `geosphere`, `bev-atom`. Ob der Link „Source“ von GeoSphere (Data-Hub-Seite) und BEV (Datensatz im GeoNetwork, nur wenn der Bezeichner ein einfaches Token ist) besteht, entscheidet die Linkprüfung im ersten Lauf; ohne Bestehen wird nichts sichtbar. Die Lizenzangabe von GeoSphere hat Otto am 28.11.2026 als CC BY 4.0 eingestuft (`cc-by-4.0`, K2); die Freigabe für den Herausgeber „GeoSphere Austria“ schreibt der nächste Lauf mit `discovery grants`.
