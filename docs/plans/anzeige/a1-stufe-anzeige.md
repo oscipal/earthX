@@ -110,6 +110,11 @@ Die Adresse bleibt beim Server (B8, `adr/0039` §3). Ohne sichtbaren Block fehlt
 - Prüfschritt, Profile je Form, Abbruchregeln 2–17, Freigabe nach Regeln und ihre Schlüssel in `display_rules.yaml`,
   Allowlist aus Blöcken, Erkennung eines Wechsels von Lizenz, Herausgeber oder Host: A2.
 - Kachel- und Legendenroute, Prüfung des Schalters je Kachelanfrage, Frontend-Ebene: A3.
+- **Für A2/A3 aus dem Review von A1:** Ein Block bleibt stehen, wenn sein Eintrag `link_hidden`, `in_review`,
+  `duplicate` oder `blocked` wird; der Lesepfad zeigt ihn dann nicht, weil er nur `published` liest. Die Allowlist aus
+  den Blöcken (A2) und die Kachelroute (A3) müssen deshalb den Zustand des Eintrags mitprüfen, sonst griffe eine Sperre
+  aus `blocked.yaml` nicht für die Anzeige. `docs/onboarding-lauf.md` liest `summary.go` heute als „voll anbinden“;
+  sobald A2 Formen bringt, stehen dort auch Kandidaten des Wegs `display` (mit `way` je Eintrag).
 - Export für K1/K2 (das Feld `export` in `DisplayGrant` liegt bereit): A8.
 - Nachträge in `adr/0031` §8, `adr/0032` §5.3, `adr/0033` §4, Prinzip 13 und `architekturplan.md` 6.2/3.1
   (`adr/0039` §14): nächste Doku-Runde, nicht A1.

@@ -137,7 +137,7 @@ Migrationsverzeichnis sie erneut mitbringen.
   Stattdessen eine neue Datei schreiben.
 - Datei und Buchungszeile laufen in einer Transaktion. Eine halb angewandte Migration
   kann deshalb nicht als erledigt gelten.
-- **Rückwärts lauffähig** (ab 042, A1-Plan F3): Eine neue Migration ist additiv, sodass ein Image ohne sie auf
+- **Rückwärts lauffähig** (ab 042; Vorschlag A1-Plan F3, bis zu Ottos Antwort): Eine neue Migration ist additiv, sodass ein Image ohne sie auf
   dem neuen Schema läuft, und bringt unter `down/<nnn>_<name>.sql` ihren Rückweg mit. Der löscht, was sie anlegt,
   und ihre Buchungszeile, damit das nächste `catalog-load` sie wieder anwendet; von Hand in einer Transaktion
   (`psql -1 -f`). Der Läufer liest `down/` nie; ein Test fährt hin, zurück und wieder hin.
