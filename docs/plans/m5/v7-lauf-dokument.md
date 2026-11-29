@@ -88,7 +88,7 @@ Zusatz von Hand, optional: **„Nur lesen.“** Der Lauf liest PRs und Warteschl
 
 ### 4.3 „Nichts zu tun“
 
-Der Lauf prüft in dieser Reihenfolge und endet beim ersten Treffer von 3:
+Der Lauf endet ohne neuen PR, sobald einer dieser Fälle zutrifft; Schritt A ist dann schon erledigt:
 
 1. **Schritt A hat Arbeit** (Kommentare oder Häkchen an einem offenen Onboarding-PR): erledigen, Commits auf dessen Branch. Das ist keine neue PR-Öffnung.
 2. **Schritt B:** zwei offene Onboarding-PRs → nichts Neues.
