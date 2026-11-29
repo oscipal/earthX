@@ -319,6 +319,8 @@ def findings_of(
     linkcheck_error: str | None = None,
     propose: Mapping[str, Any] | None = None,
     propose_error: str | None = None,
+    display: Mapping[str, Any] | None = None,
+    display_error: str | None = None,
 ) -> list[Finding]:
     """The findings of this run, the guarded hosts with their patterns first (plan §4c)."""
     found: list[Finding] = []
@@ -328,6 +330,9 @@ def findings_of(
         found.append(Finding("LINKPRUEFUNG", f"{linkcheck_error} Nichts verborgen, nichts Neues sichtbar."))
     if propose_error:
         found.append(Finding("KANDIDATEN", f"{propose_error} In diesem Lauf keine Kandidaten des vollen Wegs."))
+    if display_error:
+        found.append(Finding("ANZEIGE", f"{display_error} Nichts Neues sichtbar, nichts verborgen."))
+    found += display_findings(display)
     for source_id, count in sorted(((propose or {}).get("sources") or {}).items()) if not propose_error else ():
         if count.get("error"):
             found.append(Finding(f"KANDIDATEN {source_id}", f"Kandidaten gescheitert ({count['error']})."))
@@ -378,6 +383,64 @@ def findings_of(
     for pr in open_prs:
         found.append(Finding(f"PR {pr}", "PR eines früheren Laufs ist noch offen (nicht gemergt)."))
     return found
+
+
+def display_findings(display: Mapping[str, Any] | None) -> list[Finding]:
+    """The guarded hosts and profiles of the display check (rule 2) and a stack that stays pending (adr/0039 §8.4)."""
+    found = []
+    for group in (display or {}).get("guarded") or []:
+        found.append(Finding(
+            f"ANZEIGE SCHUTZ {group['kind']} {group['key']}",
+            f"{group['failed']} durchgefallen, {group['unchecked']} ohne Antwort, {group['passed']} bestanden;"
+            " nichts freigegeben, nichts verborgen, liegt eher an der Prüfung.",
+        ))
+    if (display or {}).get("decision") == "pending" and not (display or {}).get("trial"):
+        found.append(Finding(f"ANZEIGE STAPEL {display['file']}",
+                             f"bleibt pending: {'; '.join(display.get('reasons') or [])}."))
+    return found
+
+
+def display_lines(display: Mapping[str, Any] | None) -> list[str]:
+    """The part of the README of a run about the display check: counts only (adr/0039 §8.4)."""
+    if not display:
+        return []
+    queue = display.get("queue") or {}
+    recognised = sum(n for _, _, n in queue.get("recognised") or [])
+    checked = sum(n for *_, n in display.get("checked") or [])
+    stack = sum((display.get("stack") or {}).values())
+    lines = ["", "## Anzeige", "",
+             f"Erkannt {recognised}, dran {sum((queue.get('due') or {}).values())}, mit Block {queue.get('with_block', 0)};"
+             f" neue Blöcke {sum((display.get('blocks_made') or {}).values())}, geprüft {checked}; nachgeprüft verborgen"
+             f" {display.get('hidden', 0)}, zurück {display.get('restored', 0)}."]
+    if display.get("file"):
+        verdict = "freigegeben nach Regeln" if display.get("decision") == "approved" else "bleibt pending"
+        lines.append(f"Stapel {stack} in `backend/catalog/approvals/display/{display['file']}`: {verdict}"
+                     + (" (Probelauf)" if display.get("trial") else "") + ".")
+    else:
+        lines.append("Kein Stapel.")
+    return lines + ["Einzelheiten in `anzeige.md`."]
+
+
+def display_file(display: Mapping[str, Any]) -> str:
+    """``anzeige.md`` of a run: per profile and licence class, per stop, per check result, new hosts, guards."""
+    queue = display.get("queue") or {}
+    lines = ["# Anzeige", "", "## Erkannt je Profil und Lizenzklasse", ""]
+    lines += [f"- {p} {k}: {n}" for p, k, n in queue.get("recognised") or []] or ["- keine"]
+    lines += ["", "## Gestoppt je Grund und Profil", ""]
+    lines += [f"- {s} {p}: {n}" for s, p, n in queue.get("stops") or []] or ["- keine"]
+    lines += ["", "## Notizen der Probe", ""]
+    lines += [f"- {p} {r}: {n}" for p, r, n in display.get("notes") or []] or ["- keine"]
+    lines += ["", "## Prüfung je Profil, Ergebnis und Grund", ""]
+    lines += [f"- {p} {o} {r}: {n}" for p, o, r, n in display.get("checked") or []] or ["- keine"]
+    lines += ["", "## Geschützt (nichts freigegeben, nichts verborgen)", ""]
+    lines += [f"- {g['kind']} `{g['key']}`: bestanden {g['passed']}, durchgefallen {g['failed']}, ohne Antwort"
+              f" {g['unchecked']}" for g in display.get("guarded") or []] or ["- keine"]
+    lines += ["", "## Neue Hosts im Stapel (Einträge)", ""]
+    lines += [f"- {host}: {n}" for host, n in sorted((display.get("new_hosts") or {}).items())] or ["- keine"]
+    lines += ["", "## Stapel je Quelle", ""]
+    lines += [f"- {s}: {n}" for s, n in sorted((display.get("stack") or {}).items())] or ["- keiner"]
+    lines += [f"- Grund: {reason}" for reason in display.get("reasons") or []]
+    return "\n".join(lines) + "\n"
 
 
 # --- The files of the run ---------------------------------------------------------------------------------------------
@@ -479,6 +542,7 @@ def run_files(
     classify: Mapping[str, str],
     source_pauses: Mapping[str, str] | None = None,
     propose: Mapping[str, Any] | None = None,
+    display: Mapping[str, Any] | None = None,
 ) -> dict[str, str]:
     """The files of the run by name, in German, cleaned."""
     files: dict[str, str] = {}
@@ -527,6 +591,7 @@ def run_files(
             + ". Einzelheiten in `linkpruefung.md`.",
         ]
     lines += candidate_lines(propose)
+    lines += display_lines(display)
     lines += ["", f"Offene Befunde: `docs/harvest/befunde.md`. Dateien dieses Laufs: `{folder}/`."]
     files["README.md"] = "\n".join(lines) + "\n"
     if linkcheck:
@@ -543,6 +608,8 @@ def run_files(
             for example in (linkcheck.get("examples") or {}).get(group["key"], []) if group["kind"] == "pattern" else []:
                 link.append(f"  - {example['dataset_id']} <{example['url']}> `{example['reason']}`")
         files["linkpruefung.md"] = "\n".join(link) + "\n"
+    if display:
+        files["anzeige.md"] = display_file(display)
     flags = ["# Warnzeichen", ""]
     for source_id, numbers in sorted(reports.items()):
         for code, flagged in sorted((numbers.get("flagged") or {}).items()):
@@ -627,6 +694,8 @@ def summary(conn: psycopg.Connection, run: Path, harvest: Path, approvals: Path,
     linkcheck_error = _text(run / "linkpruefung-fehler.txt")
     propose = _load(run / "propose.json")
     propose_error = _text(run / "kandidaten-fehler.txt")
+    display = _load(run / "display.json")
+    display_error = _text(run / "anzeige-fehler.txt")
     open_prs = (run / "offene-prs.txt").read_text(encoding="utf-8").split() if (run / "offene-prs.txt").exists() else []
     classify = {path.stem.removeprefix("classify-"): path.read_text(encoding="utf-8") for path in sorted(run.glob("classify-*.txt"))}
     folder = _folder(harvest, day)
@@ -635,7 +704,7 @@ def summary(conn: psycopg.Connection, run: Path, harvest: Path, approvals: Path,
     files = run_files(
         day=day, folder=relative, trial=trial, linkcheck=linkcheck, reports=reports, decided=decided,
         spellings=spellings, source_errors=source_errors, run_error=run_error, published=published, classify=classify,
-        source_pauses=source_pauses, propose=propose,
+        source_pauses=source_pauses, propose=propose, display=display,
     )
     folder.mkdir(parents=True, exist_ok=True)
     for name, text in files.items():
@@ -643,7 +712,7 @@ def summary(conn: psycopg.Connection, run: Path, harvest: Path, approvals: Path,
     findings = findings_of(
         linkcheck=linkcheck, reports=reports, decided=decided, spellings=spellings, source_errors=source_errors,
         run_error=run_error, open_prs=open_prs, folder=relative, linkcheck_error=linkcheck_error, propose=propose,
-        propose_error=propose_error,
+        propose_error=propose_error, display=display, display_error=display_error,
     )
     befunde = harvest / "befunde.md"
     befunde.write_text(merge_findings(befunde.read_text(encoding="utf-8"), findings, day), encoding="utf-8")
