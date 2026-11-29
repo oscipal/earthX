@@ -105,6 +105,8 @@ SHIPPED_TABLES = (
     "public.earthx_harvest_run",
     "public.earthx_materialize_group",
     "public.earthx_materialize_unit",
+    "public.earthx_health_check",
+    "public.earthx_schedule_run",
 )
 
 

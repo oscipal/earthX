@@ -111,6 +111,14 @@ angewandt sein kann.
 `embedding halfvec(384)` und `embedding_model` und ein HNSW-Index. `catalog-load` schreibt die Vektoren nach dem
 Hauptlauf in Stapeln; eine Zeile mit neuem Text verliert ihren Vektor bis dahin.
 
+`040_health_check.sql` — der Health-Check je vollem Eintrag aus M5-24 (`adr/0025` §6.6): eine Zeile je Eintrag mit dem
+letzten Check (bestanden oder rot mit Schritt und Grund, nie eine Adresse) und der Zeit des letzten Erfolgs. `api`
+liefert sie unter `earthx:health` aus; das Prüfdatum steht so nie in der Registry.
+
+`041_schedule_run.sql` — der Takt des `harvester` aus M5-24: je Aufgabe (`health`, `materialize:<dataset_id>`) der letzte
+Start mit Ende und Ergebnis. Was fällig ist, folgt allein aus dieser Tabelle und der Uhr; ein Start ohne Ende gilt als
+gescheitert.
+
 Die Buchführungstabelle `earthx_migrations` gehört nicht hierher, sondern dem Läufer
 (`earthx/catalog/schema.py`) und wird von ihm angelegt. Sonst müsste jedes
 Migrationsverzeichnis sie erneut mitbringen.

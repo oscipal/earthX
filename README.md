@@ -382,6 +382,20 @@ ist. Der erste Lauf ist ein Probelauf: Er verbirgt nichts und gibt nichts frei, 
   vollen Eintrag schreibt das Onboarding. Von Hand: `docker compose run --build --rm harvest-propose [<Quelle>...]`.
   Siehe `backend/catalog/candidates/README.md`.
 
+### Takt: Health-Check und `materialize` (M5-24)
+
+Ein **Durchgang des Takts** führt aus, was fällig ist: den Health-Check jedes vollen Eintrags (Katalog, ein Item, ein
+`Range`, wie der Live-Smoke) einmal je Tag und `materialize` je Datensatz nach `updates.cadence` der Registry
+(MeteoSchweiz täglich, swissALTI3D und BEV monatlich, DEM und WorldCover alle 28 Tage für ihre Pyramide). Das Ergebnis
+des Health-Checks zeigt der Data catalogue unter „Last checked“. Plan `docs/plans/m5/m5-24-takt-und-health.md`.
+
+- **Lokal** (Schalter aus): Der Doppelklick „EarthX Harvest“ macht vor dem Harvest einen Durchgang; die Ausgabe steht in
+  `takt.txt` und `takt.json` im Ordner des Laufs. Von Hand: `docker compose run --build --rm harvest-tick`.
+- **Auf dem Server** (M6): `EARTHX_HARVESTER_SCHEDULE=on`; der Prozess `harvester` macht dann stündlich einen Durchgang.
+  Ein Durchgang, der einen anderen laufen sieht, endet sofort.
+- Nur der Health-Check: `docker compose run --build --rm --entrypoint python harvest-tick -m earthx.discovery.health
+  [--share all]`.
+
 ### Geerntete Einträge freigeben (M5-20)
 
 Aus den Funden eines Harvest-Laufs werden gelistete Einträge im „Data catalogue“, aber erst nach deiner Freigabe

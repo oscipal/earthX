@@ -329,6 +329,7 @@ Heute nennt `live-smoke.yml` jede Testdatei einzeln, und jeder neue Datensatz be
 - Bis M5-24 ist das die einzige Prüfung nach dem Merge, die ohne Otto läuft (§10.1).
 - **Nachtrag 2026-11-15 (`adr/0033` §14, M5-40):** Gelistete Einträge sind nicht im Smoke (sie haben keinen Leseweg); ihre Links prüft der rotierende Health-Check (`adr/0033` §13, M5-24).
 - **Nachtrag 2026-11-28 (V4):** umgesetzt als `backend/tests_live/test_registry_smoke.py` und ein Job über das ganze Verzeichnis `backend/tests_live`; die Smokes je Datensatz sind darin aufgegangen. Plan, Abweichungen (ein Test mit einer Zeile je Eintrag, Unterbrecher je Host) und Fragen zu Takt und „Last checked“: `docs/plans/m5/v4-live-smoke.md`.
+- **Nachtrag 2026-11-28 (M5-24):** Die Prüfungen je Adapter liegen jetzt in `earthx.discovery.health`; Smoke und Health-Check nutzen sie gemeinsam. „Last checked“ kommt allein aus dem Health-Check (V4 F2 = 1), lokal aus dem Doppelklick, auf dem Server aus dem Takt des `harvester` (`docs/plans/m5/m5-24-takt-und-health.md`).
 
 ## 7. Profile
 

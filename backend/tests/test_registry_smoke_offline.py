@@ -26,6 +26,7 @@ import pytest
 import yaml
 
 from earthx.catalog.registry import AdapterKind, DataFormat, DatasetConfig
+from earthx.discovery import health as HEALTH
 from earthx.discovery import meteoswiss_grid
 from earthx.gateway import Gateway
 from tests.catalog.entries import REGISTRY
@@ -178,7 +179,7 @@ def _gateway(handler: Handler, *, entries: Any = REGISTRY, log: list[httpx.Reque
         return handler(request)
 
     return Gateway(
-        SMOKE.policy_for(entries),
+        HEALTH.policy_for(entries),
         transport=httpx.MockTransport(logged),
         resolve=lambda host, port: ("93.184.216.34",),
         sleep=no_sleep,
@@ -187,7 +188,7 @@ def _gateway(handler: Handler, *, entries: Any = REGISTRY, log: list[httpx.Reque
 
 async def _check(handler: Handler, entries: Any = REGISTRY, **options: Any) -> list[Any]:
     async with _gateway(handler, entries=entries, log=options.pop("log", None)) as gateway:
-        return await SMOKE.check_entries(
+        return await HEALTH.check_entries(
             entries, gateway=gateway, day=date(2026, 11, 28), share=options.pop("share", None)
         )
 
@@ -216,15 +217,15 @@ async def test_every_entry_of_the_registry_passes_with_three_requests() -> None:
     }
     assert all([step.name for step in row.steps] == ["catalog", "item", "range"] for row in rows)
     assert len(log) == 3 * len(REGISTRY)
-    assert all(request.headers["host"] in SMOKE.policy_for(REGISTRY).allowed_hosts for request in log)
+    assert all(request.headers["host"] in HEALTH.policy_for(REGISTRY).allowed_hosts for request in log)
 
 
 async def test_the_gateway_keeps_the_spacing_of_hosts_yaml() -> None:
     """Courtesy as on the platform (plan §3.3): the hosts with a rule in hosts.yaml keep it in the smoke."""
-    policy = SMOKE.policy_for(REGISTRY)
+    policy = HEALTH.policy_for(REGISTRY)
     assert policy.interval_for("data.geo.admin.ch") == REGISTRY.host_limits["data.geo.admin.ch"].interval_s > 0
     assert policy.interval_for("data.bev.gv.at") == REGISTRY.host_limits["data.bev.gv.at"].interval_s > 0
-    assert policy.allowed_hosts == {host for config in REGISTRY for host in SMOKE._hosts(config)}
+    assert policy.allowed_hosts == {host for config in REGISTRY for host in HEALTH._hosts(config)}
 
 
 async def test_the_test_itself_replays_and_writes_its_summary(tmp_path, monkeypatch) -> None:
@@ -332,14 +333,14 @@ async def test_an_item_list_without_the_quantity_fails_the_item() -> None:
 async def test_an_adapter_without_a_check_and_a_format_without_a_signature_fail() -> None:
     cop = _entry(AdapterKind.COP_DEM_BUCKET)
     (row,) = await _check(registry_double(), [replace(cop, format=DataFormat.ZARR)])
-    assert row.reason == "range: the smoke knows no signature of the format zarr"
-    smoke_without = {kind: check for kind, check in SMOKE.ENTRY_CHECKS.items() if kind is not AdapterKind.BEV_ATOM}
-    original, SMOKE.ENTRY_CHECKS = SMOKE.ENTRY_CHECKS, smoke_without
+    assert row.reason == "range: no check knows a signature of the format zarr"
+    smoke_without = {kind: check for kind, check in HEALTH.ENTRY_CHECKS.items() if kind is not AdapterKind.BEV_ATOM}
+    original, HEALTH.ENTRY_CHECKS = HEALTH.ENTRY_CHECKS, smoke_without
     try:
         (row,) = await _check(registry_double(), [REGISTRY.get("bev-als-dgm")])
     finally:
-        SMOKE.ENTRY_CHECKS = original
-    assert row.reason == "the smoke has no check for the adapter bev-atom"
+        HEALTH.ENTRY_CHECKS = original
+    assert row.reason == "no check knows the adapter bev-atom"
 
 
 async def test_no_output_names_a_tile_a_scene_or_an_address() -> None:
@@ -388,45 +389,45 @@ async def test_a_refusal_that_is_no_rest_keeps_the_host_open() -> None:
 # The rotation.
 # --------------------------------------------------------------------------------
 
-MANY = [f"entry-{index:03d}" for index in range(SMOKE.ROTATION_FROM)]
+MANY = [f"entry-{index:03d}" for index in range(HEALTH.ROTATION_FROM)]
 
 
 def test_below_the_threshold_every_entry_is_due_every_day() -> None:
-    few = MANY[: SMOKE.ROTATION_FROM - 1]
-    assert SMOKE.todays_share(few, day=date(2026, 11, 28), share=None) == set(few)
+    few = MANY[: HEALTH.ROTATION_FROM - 1]
+    assert HEALTH.todays_share(few, day=date(2026, 11, 28), share=None) == set(few)
 
 
 def test_from_the_threshold_on_every_entry_is_due_once_a_week() -> None:
-    week = [date(2026, 11, 28) + timedelta(days=offset) for offset in range(SMOKE.DAYS)]
-    shares = [SMOKE.todays_share(MANY, day=day, share="rotation") for day in week]
+    week = [date(2026, 11, 28) + timedelta(days=offset) for offset in range(HEALTH.DAYS)]
+    shares = [HEALTH.todays_share(MANY, day=day, share="rotation") for day in week]
     assert Counter(entry for share in shares for entry in share) == Counter(MANY)
     assert all(0 < len(share) < len(MANY) / 3 for share in shares)
 
 
 def test_a_new_entry_moves_no_other_one() -> None:
     day = date(2026, 11, 28)
-    before = SMOKE.todays_share(MANY, day=day, share=None)
-    after = SMOKE.todays_share([*MANY, "entry-new"], day=day, share=None)
+    before = HEALTH.todays_share(MANY, day=day, share=None)
+    after = HEALTH.todays_share([*MANY, "entry-new"], day=day, share=None)
     assert after - {"entry-new"} == before
 
 
 def test_all_is_every_entry_and_another_share_is_an_error() -> None:
-    assert SMOKE.todays_share(MANY, day=date(2026, 11, 28), share="all") == set(MANY)
+    assert HEALTH.todays_share(MANY, day=date(2026, 11, 28), share="all") == set(MANY)
     with pytest.raises(ValueError, match="rotation, all"):
-        SMOKE.todays_share(MANY, day=date(2026, 11, 28), share="everything")
+        HEALTH.todays_share(MANY, day=date(2026, 11, 28), share="everything")
 
 
 async def test_an_entry_not_due_is_skipped_without_a_request(monkeypatch) -> None:
-    monkeypatch.setattr(SMOKE, "ROTATION_FROM", 1)
+    monkeypatch.setattr(HEALTH, "ROTATION_FROM", 1)
     config = REGISTRY.get("bev-als-dgm")
     day = next(
         date(2026, 11, 28) + timedelta(days=offset)
         for offset in range(7)
-        if (date(2026, 11, 28) + timedelta(days=offset)).toordinal() % 7 != SMOKE.group_of(config.dataset_id)
+        if (date(2026, 11, 28) + timedelta(days=offset)).toordinal() % 7 != HEALTH.group_of(config.dataset_id)
     )
     log: list[httpx.Request] = []
     async with _gateway(registry_double(), entries=[config], log=log) as gateway:
-        (row,) = await SMOKE.check_entries([config], gateway=gateway, day=day, share=None)
+        (row,) = await HEALTH.check_entries([config], gateway=gateway, day=day, share=None)
     assert (row.result, row.reason, log) == ("skipped", "not today's share", [])
 
 
@@ -449,7 +450,7 @@ def test_the_workflow_is_scheduled_and_manual_and_never_a_pull_request() -> None
     # PyYAML reads the key `on` as True.
     triggers = _workflow()[True]
     assert set(triggers) == {"schedule", "workflow_dispatch"}
-    assert triggers["workflow_dispatch"]["inputs"]["share"]["options"] == list(SMOKE.SHARES)
+    assert triggers["workflow_dispatch"]["inputs"]["share"]["options"] == list(HEALTH.SHARES)
 
 
 def test_the_workflow_reads_nothing_secret_and_writes_nothing() -> None:

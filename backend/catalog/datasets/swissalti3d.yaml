@@ -42,6 +42,8 @@ deviations:
   reason: With tiles of 1 km, z13 is the first level whose tile reads at most 32 files.
 - field: viewer.max_zoom
   reason: Two levels past z18, the level of the native 0.5 m.
+- field: updates.cadence
+  reason: swisstopo renews a part of the country every year; the schedule asks monthly (M5-24).
 # The one provider of the collection with its roles and url (measured 09.11.2026): the collection names no host
 # role, though the same office runs the FSDI.
 providers:
@@ -203,9 +205,11 @@ viewer:
   overview_substitute: cop-dem-glo-30
 health:
   status: ok
-# M5-58 (adr/0038 §3.1, plan A2): the source does not change what this entry holds; one version per run as before.
+# M5-24 (plan §3.7, F2): swisstopo renews a part of the country every year and replaces its tiles; the schedule runs
+# `materialize` monthly (every 28 days), one version per run as before. A state after the period stops the run (M5-08 R1)
+# and shows that the entry needs updating.
 updates:
-  cadence: none
+  cadence: monthly
   states: [final]
   detect: whole
 # A standard product of swisstopo, open government data since 2021.

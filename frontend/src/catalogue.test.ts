@@ -288,12 +288,38 @@ describe('the rows', () => {
     expect(textOf(c, 'Attribution')).toBe('Data [year] | Contains modified data [year]');
   });
 
-  it('show "—" for what the collection does not carry, and "Last checked" always "—" until the health checks come', () => {
+  it('show "—" for what the collection does not carry, "Last checked" with "Not checked yet" behind it', () => {
     const rows = rowsOf(collection('x', 'optical'));
     for (const label of ['Provider', 'Source', 'License', 'Attribution', 'Resolution', 'Data region', 'Citation', 'Last checked']) {
       expect(rows[label].values.map((v) => v.text), label).toEqual(['—']);
     }
     expect(rows['Last checked'].tip).toBe('Not checked yet');
+  });
+
+  it('show the day of a passed health check under "Last checked", without a tip (M5-24)', () => {
+    const c = collection('x', 'optical', { 'earthx:health': { status: 'ok', checked_at: '2026-11-28T06:15:00Z', result: 'passed' } });
+    const row = rowsOf(c)['Last checked'];
+    expect(row.values.map((v) => v.text)).toEqual(['2026-11-28']);
+    expect(row.tip).toBeUndefined();
+    expect(row.warn).toBeUndefined();
+  });
+
+  it('say "failed" beside the day of a red check, with the reason and the last pass behind a warning', () => {
+    const health = { status: 'ok', checked_at: '2026-11-28T06:15:00Z', result: 'failed', reason: 'range: answered 200, not 206', last_passed_at: '2026-11-27T06:14:00Z' };
+    const row = rowsOf(collection('x', 'optical', { 'earthx:health': health }))['Last checked'];
+    expect(row.values.map((v) => v.text)).toEqual(['2026-11-28 · failed']);
+    expect(row.tip).toBe('range: answered 200, not 206\nLast passed 2026-11-27');
+    expect(row.warn).toBe(true);
+    const never = rowsOf(collection('x', 'optical', { 'earthx:health': { ...health, reason: null, last_passed_at: null } }))['Last checked'];
+    expect(never.tip).toBe('Check failed\nNever passed');
+  });
+
+  it('treat a health check without a valid day as no check', () => {
+    for (const health of [{ status: 'ok' }, { checked_at: 'yesterday', result: 'failed' }, { checked_at: 42 }, null]) {
+      const row = rowsOf(collection('x', 'optical', { 'earthx:health': health as never }))['Last checked'];
+      expect(row.values.map((v) => v.text)).toEqual(['—']);
+      expect(row.tip).toBe('Not checked yet');
+    }
   });
 
   it('link the DOI and add the citation', () => {

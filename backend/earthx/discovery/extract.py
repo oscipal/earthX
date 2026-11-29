@@ -251,6 +251,8 @@ _EXTRACTOR_FILES = {
     SourceProtocol.STAC_API: "stac.py",
     SourceProtocol.CKAN: "ckan.py",
     SourceProtocol.STAC_INDEX: "stac_index.py",
+    SourceProtocol.GEOSPHERE: "geosphere.py",
+    SourceProtocol.INSPIRE_ATOM: "atom.py",
 }
 
 

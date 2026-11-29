@@ -66,6 +66,9 @@ const FULL = [
   collection('relief', 'Relief model', 'elevation', {
     'earthx:band_units': { data: 'm', raw: 'DN', ratio: '1' },
     'earthx:bands': [{ name: 'data', description: 'Surface height (DSM)' }, { name: 'raw', description: 'Raw counts', 'classification:classes': RAW_CLASSES }, { name: 'ratio', description: 'Share' }],
+    'earthx:health': {
+      status: 'ok', checked_at: '2026-11-28T06:15:00Z', result: 'failed', reason: 'range: answered 200, not 206', last_passed_at: '2026-11-27T06:14:00Z',
+    },
   }),
   collection('beta', 'Beta optical', 'optical'),
   collection('alpha', 'Alpha optical', 'optical'),
@@ -482,6 +485,14 @@ describe('the details', () => {
     click(entry('Alpha optical').querySelector('.catalogue-entry-name')!);
     const row = [...container.querySelectorAll('.catalogue-row-pair')].find((el) => el.querySelector('dt')?.textContent === 'Last checked')!;
     expect(row.querySelector('.tip')?.getAttribute('data-tip')).toBe('Not checked yet');
+  });
+
+  it('show a red health check with a warning at "Last checked", and keep the dataset in the list (M5-24)', () => {
+    click(entry('Relief model').querySelector('.catalogue-entry-name')!);
+    expect(value('Last checked')?.textContent).toBe('2026-11-28 · failed');
+    const row = [...container.querySelectorAll('.catalogue-row-pair')].find((el) => el.querySelector('dt')?.textContent === 'Last checked')!;
+    expect(row.querySelector('.tip.warn')?.getAttribute('data-tip')).toBe('range: answered 200, not 206\nLast passed 2026-11-27');
+    expect(entry('Relief model')).toBeTruthy();
   });
 
   it('put the note of a prototype source behind a warning at the title', () => {

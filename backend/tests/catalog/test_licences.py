@@ -94,10 +94,17 @@ class TestTheShippedFiles:
             ("http://dcat-ap.de/def/licenses/officialWork", "de-official-work"),
             ("http://www.gesetze-im-internet.de/urhg/__5.html", "de-official-work"),
             ("http://disclaimer.admin.ch", "admin-ch-disclaimer"),
+            # Otto, 28.11.2026 (M5-21 F11): the documentation of the GeoSphere Dataset API, CC BY 4.0.
+            ("https://github.com/Geosphere-Austria/dataset-api-docs", "cc-by-4.0"),
         ],
     )
     def test_every_spelling_of_a_licence_means_the_same_ref(self, catalogue, statement: str, ref: str) -> None:  # type: ignore[no-untyped-def]
         assert catalogue.by_statement[normal_statement(statement)] == ref
+
+    def test_the_statement_of_the_geosphere_source_is_cc_by_in_its_class(self, catalogue) -> None:  # type: ignore[no-untyped-def]
+        statement = read_sources()["geosphere"].filter.licence_statement
+        ref = catalogue.by_statement[normal_statement(statement)]
+        assert ref == "cc-by-4.0" and catalogue.terms[ref].licence_class == catalogue.terms["cc-by"].licence_class
 
     @pytest.mark.parametrize(
         "statement",

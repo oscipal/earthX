@@ -71,6 +71,7 @@ from earthx.catalog.harvest_store import (
 from earthx.catalog.hosts import HostLimit
 from earthx.catalog.registry import ConfigError
 from earthx.catalog.sources import SourceConfig, SourceProtocol, read_sources
+from earthx.discovery.atom import extract_dataset, feed_pages
 from earthx.discovery.ckan import (
     INCREMENTAL_OVERLAP,
     CkanListing,
@@ -89,6 +90,7 @@ from earthx.discovery.extract import (
     extracted_sha256,
     extractor_version,
 )
+from earthx.discovery.geosphere import extract_resource, resource_pages
 from earthx.discovery.links import LinkIndex
 from earthx.discovery.source_gateway import open_source_gateway
 from earthx.discovery.stac import StacListing, extract_collection, stac_pages
@@ -166,6 +168,8 @@ _STABLE: Mapping[SourceProtocol, Callable[[Any], Any]] = {
     SourceProtocol.STAC_API: lambda document: document,
     SourceProtocol.CKAN: stable_package,
     SourceProtocol.STAC_INDEX: lambda document: document,
+    SourceProtocol.GEOSPHERE: lambda document: document,
+    SourceProtocol.INSPIRE_ATOM: lambda document: document,
 }
 #: How many changed fields a report names.
 _REPORT_FIELDS = 8
@@ -176,6 +180,8 @@ _EXTRACTORS: Mapping[
     SourceProtocol.STAC_API: extract_collection,
     SourceProtocol.CKAN: extract_package,
     SourceProtocol.STAC_INDEX: extract_catalog,
+    SourceProtocol.GEOSPHERE: extract_resource,
+    SourceProtocol.INSPIRE_ATOM: extract_dataset,
 }
 #: What a find of a foreign shape raises while it is read; it is no find, not the end of the run.
 _SHAPE_ERRORS = (TypeError, ValueError, AttributeError, KeyError, IndexError, ArithmeticError, RecursionError)
@@ -443,6 +449,12 @@ def _listing(
     if source.protocol is SourceProtocol.STAC_INDEX:
         index = StacListing()
         return index, index_pages(fetch, source, list_validators(conn, source.source_id), index)
+    if source.protocol is SourceProtocol.GEOSPHERE:
+        resources = StacListing()
+        return resources, resource_pages(fetch, source, resources)
+    if source.protocol is SourceProtocol.INSPIRE_ATOM:
+        feed = StacListing()
+        return feed, feed_pages(fetch, source, feed)
     ckan = CkanListing(full=run.kind == "full")
     if run.pass_ is not None:
         # Where the open pass stands: a run that stopped before keeps its place (Otto, 18.11.2026).
