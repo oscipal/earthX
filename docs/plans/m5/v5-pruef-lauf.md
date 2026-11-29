@@ -1,6 +1,6 @@
 # V5 — Prüflauf mit echten Daten am Sammel-PR: Plan-Schritt
 
-**Status (29.11.2026):** Plan mit Fragen an Otto (§9). Umgesetzt wird nach den Empfehlungen; jede andere Antwort ändert den betroffenen Teil im selben PR.
+**Status (29.11.2026):** Plan mit Fragen an Otto (§9); umgesetzt nach den Empfehlungen im Draft-PR [#458](https://github.com/oscipal/earthX/pull/458) (§10). Jede andere Antwort ändert den betroffenen Teil im selben PR. Probelauf: §11.
 **Aufgabe:** Vorarbeit V5 aus `adr/0031` §12, Auftrag von Otto vom 29.11.2026. **Stufe B.** Rahmen `docs/plans/m5/m5-discovery-und-suche.md` §6.2 (Zeile „V1–V9“).
 **Erlaubnis (Otto, 29.11.2026):** `.github/workflows/` darf geändert werden; `CLAUDE.md`, `.claude/` und `CODEOWNERS` bleiben unberührt.
 **Grundlagen:** `adr/0031` §6 (Prüfung mit echten Daten, F9 = 1), §6.4 (Rücksicht), §9, §10.1, §11 (Wegwerf-Datenbank); `adr/0002` §2 (T-D: echte Quellen nur aus GitHub Actions, nie aus der Session); `docs/plans/m5/v3-allgemeine-pruefungen.md` (Kachel, Statistik, Prüfschritt je Profil); `docs/plans/m5/v4-live-smoke.md` (Workflow-Form, Unterbrecher je Host); `docs/plans/m5/m5-24-takt-und-health.md` (`earthx.discovery.health`); `docs/plans/m5/v6-warteschlange.md` (Sammel-PR, Lauf `onboarding/<datum>`).
@@ -180,7 +180,7 @@ Zusammen über dem Richtwert von 400 Zeilen; ein Schnitt in zwei PRs bräuchte e
 
 ## 8. Probelauf (Otto, von Hand)
 
-Ein Test-PR, der einen bestehenden Eintrag mit einer Kommentarzeile berührt, startet den Prüflauf über `pull_request`, auch bevor V5 gemergt ist: GitHub nimmt den Workflow aus dem PR selbst. `workflow_dispatch` geht erst, wenn der Workflow auf `main` liegt [S]. Die Schritte stehen nach dem Bau in §11 und im PR-Text.
+Ein Test-PR, der einen bestehenden Eintrag mit einer Kommentarzeile berührt, startet den Prüflauf über `pull_request`, auch bevor V5 gemergt ist: GitHub nimmt den Workflow aus dem PR selbst. `workflow_dispatch` geht erst, wenn der Workflow auf `main` liegt [S]. Die Schritte: §11.
 
 ---
 
@@ -207,3 +207,41 @@ Ein Test-PR, der einen bestehenden Eintrag mit einer Kommentarzeile berührt, st
 **F5 — Zwischenspeicher (§4.1)?**
 1. Nur grüne Ergebnisse übernehmen; rote laufen beim nächsten Push neu **(Empfehlung:** ein Husten der Quelle bleibt nicht kleben)
 2. Alle Ergebnisse übernehmen; neu nur über `workflow_dispatch`
+
+---
+
+## 10. Umsetzung (29.11.2026)
+
+Gebaut nach den Empfehlungen F1–F5 im Draft-PR [#458](https://github.com/oscipal/earthX/pull/458), Branch `claude/gifted-tesla-paitsd`.
+
+**Teil 1 — Begrenzung von `materialize` (Produktivcode):**
+
+- `limit` an `adapters.materialize_items`, am Protokoll `MaterializeItems` und an den vier Materialisierern (§3.2); `limit < 1` ist ein Fehler vor jeder Anfrage. Ohne `limit` unverändert.
+- `discovery.materialize.sample_items`: schreibt die Stichprobe mit `upsert_items` und gibt die Items zurück; keine Laufzeile, kein Löschen, keine Pyramide; ein föderierter Eintrag wird abgelehnt.
+- `discovery.materialize_units.sample_units` und `first_items`: die jüngsten Einheiten, zusammengesetzt wie beim ersten Lauf. `first_items` war bisher Testcode (`mini_archive.units_items`); der Test ruft jetzt den Produktivcode.
+- `discovery.health`: `describe_error` öffentlich (vorher `_describe`), und jede Zeile nennt den Host, der nach ihrem Fehler ruht (`resting_host`), damit der Prüflauf den Unterbrecher über den Health-Check hinaus fortführt.
+
+**Teil 2 — Prüflauf:**
+
+- `backend/tests/catalog/entry_checks.py`: `OPERATOR_FOR`, `operator_of`, `check_params`, `render_params`, `visible_pixels` aus den V3-Testmodulen verschoben, dazu `order_json` (vorher `Scenario.order`) und `statistics_hold` (vorher Teil von Link 5). Die V3-Tests importieren sie von dort.
+- `backend/tests_onboarding/`: `onboarding_check.py` (Auswahl, Zwischenspeicher, fünf Schritte mit austauschbaren Nähten, Unterbrecher, Tabelle, Bericht), `job_child.py` (Job im eigenen Prozess mit Zeitgrenze), `test_onboarding_check.py` (der eine Test), `conftest.py` (ein Prozess).
+- `.github/workflows/onboarding-check.yml` nach §4.5. Basis des Vergleichs ist `git merge-base` von Basis und Kopf des PR.
+- **Offline (`tests/test_onboarding_check_offline.py`, 27 Tests):** die fünf Schritte gegen die synthetische Kette von V3 für alle sieben Einträge mit Fixture-Beschreibung (echter `tiler`, echte Annahme und echter Kern); Gegenfälle Kachel nur Nodata, Job ohne gültige Pixel, Ergebnis ohne Statistik, Statistik ohne gültige Pixel, unerwarteter Fehler in einem Schritt; Unterbrecher (`503` sperrt den Host, `404` nicht, ein vom Health-Check gesperrter Host gilt weiter); mehr als 10 Einträge ohne Anfrage; unbekannte ID; Zwischenspeicher (grün übernommen, rot und anderer Hash neu); Auswahl über `git diff` (hinzugefügt und geändert ja, gelöscht und andere Dateien nein); Kachel und Fläche liegen im Item, Fläche rund 1 km breit; Zeitgrenze und abgelehntes Rezept des Kindprozesses; Zähler je Host hält das Log des `gateway` aus dem Log; Form des Workflows. Dazu `test_backend_lock.py` und `test_python_version.py` um den Workflow ergänzt, `limit` je Adapter in den Adaptertests, `sample_items` in `test_materialize_command.py` (T-C), `sample_units` in `test_meteoswiss_grid.py`.
+
+**Abweichungen vom Plan:** keine in der Sache. `job_area` und `tile_for` arbeiten auf der `bbox` des Items, nicht auf seiner Geometrie; bei schrägen Footprints (Sentinel-1) kann die Fläche daher teils außerhalb der Szene liegen; das zeigt der Job dann als roten Schritt mit Grund.
+
+**Nicht gelaufen:** der Prüflauf gegen die echten Quellen (`adr/0002`: nie aus der Session), und damit auch nicht die Frage aus `adr/0031` §6.2, ob ein PR der GitHub-App den Workflow auslöst. Beides zeigt der Probelauf (§11) bzw. der erste Onboarding-PR.
+
+## 11. Probelauf (Otto, von Hand, am Handy oder im Browser)
+
+Vor dem Merge, an einem Test-PR gegen den Branch dieses PR (GitHub nimmt den Workflow aus dem PR):
+
+1. Datei öffnen: `https://github.com/oscipal/earthX/blob/claude/gifted-tesla-paitsd/backend/catalog/datasets/esa-worldcover-2021.yaml`, Stift „Edit this file“.
+2. Am Ende eine Zeile anfügen: `# onboarding check trial`.
+3. „Commit changes…“ → „Create a new branch for this commit and start a pull request“, Name z. B. `trial/onboarding-check` → „Propose changes“.
+4. Auf der nächsten Seite muss als Basis `claude/gifted-tesla-paitsd` stehen (nicht `main`); „Create pull request“ (Entwurf genügt).
+5. Im PR unter „Checks“ bzw. im Reiter „Actions“ den Lauf „Onboarding check“ öffnen; die Tabelle steht in der Zusammenfassung des Laufs, der JSON-Bericht unter „Artifacts“. Erwartet: eine Zeile `esa-worldcover-2021`, fünf Schritte `ok`, Dauer geschätzt 5–8 min [A].
+6. Wer zwei Zeilen sehen will: im selben Branch dieselbe Kommentarzeile in `swissalti3d.yaml`. Ein weiterer Push ohne Änderung an der WorldCover-Datei zeigt deren Zeile als `cached`.
+7. Danach den Test-PR schließen und den Branch `trial/onboarding-check` löschen; nichts davon wird gemergt.
+
+Nach dem Merge von V5 geht zusätzlich „Actions“ → „Onboarding check“ → „Run workflow“ mit der Nummer eines PR (prüft alles neu, ohne Zwischenspeicher).
