@@ -107,12 +107,14 @@ Ein Lauf mit `go > 0`, bei dem **alle** Kandidaten anhalten oder nach zwei Versu
 Wie `adr/0031` §5.4; ein PR-Text mit diesen Abschnitten, Zahlen und Tabellen von der Session befüllt:
 
 1. **Kopf:** Titel `Onboarding <datum>: <n> datasets`; Zahl neu, übersprungen, offen; Zahl der Kandidaten, die wegen fehlendem Adapter, Format oder Profil warten; Verweis auf den Prüflauf (`onboarding-check.yml`); der Satz „Merge-Commit, nicht Squash“ (Ergänzung 2).
-2. **Tabelle neu:** ID, Titel, Profil, Weg, Lizenz mit `license_rule`, Attribution im Wortlaut (Otto bestätigt sie vor dem Merge, M5-Plan §6.5), Hosts, Ergebnis des Prüflaufs. Darunter die **Aufgabenliste zum Herausnehmen**: je Datensatz ein Kästchen `- [ ] remove <id>` (§5.2).
+2. **Tabelle neu:** ID, Kandidat (die gelistete ID; die Warteschlange braucht sie für `--exclude`), Titel, Profil, Weg, Lizenz mit `license_rule`, Attribution im Wortlaut (Otto bestätigt sie vor dem Merge, M5-Plan §6.5), Hosts, Ergebnis des Prüflaufs. Darunter die **Aufgabenliste zum Herausnehmen**: je Datensatz ein Kästchen `- [ ] remove <id>` (§5.2).
 3. **Abweichungen vom Profil** je Datensatz mit Grund und Beleg (Feld der Probe). Nur das liest Otto im Detail.
 4. **Neue Hosts und Zeilen in `hosts.yaml`** (F5): je Zeile Host, Werte, Quelle der Werte.
 5. **Übersprungen** mit Grund (Regel aus §9, rote Tests mit Kurzfassung), `hold`-Vorschläge.
 6. **Fragen F1 … Fn** auf Deutsch, nummeriert, mit Empfehlung, am Handy beantwortbar (`CLAUDE.md`).
 7. **Prüfungen:** was lief und mit welchem Ergebnis (Suite, Lint, Importregeln, `reviewer`).
+
+**Sprache:** wie `adr/0031` §5.4: der Bericht englisch, die Fragen und die Abschlussnachricht deutsch.
 
 Kein Abschnitt „Lauf-Freigaben gelisteter Einträge“: Die Übernahme der `harvest/`-Branches entfällt (§2), gelistete Einträge laufen über den eigenen Lauf-PR von `harvest-cycle.ps1` (Abweichung vom Wortlaut von `adr/0031` §12, V7 und §5.4-Nachtrag; Beleg `adr/0033` §8.3 und `v6-warteschlange.md` §2.2, F5 = 1).
 
@@ -122,7 +124,7 @@ Kein Abschnitt „Lauf-Freigaben gelisteter Einträge“: Die Übernahme der `ha
 
 ### 5.3 Erster Lauf: offen benannte Annahmen
 
-Im Lauf-Dokument unter „Erster Lauf“, damit der erste echte Bericht sie beantwortet: (1) lösen PRs der GitHub-App den Prüflauf aus (`adr/0031` §6.2; V5 offen); (2) sind die Kästchen klickbar; (3) Zeit je Datensatz und Kontingent (§5.5 des ADR, Schätzung [A]); (4) ob `queue` mit den tatsächlichen `implementer`-Dateien zusammenpasst (Schritt D war nie mit echtem Kandidaten erprobt).
+Im Lauf-Dokument unter „Erster Lauf“, damit der erste echte Bericht sie beantwortet: (1) lösen PRs der GitHub-App den Prüflauf aus (`adr/0031` §6.2; V5 offen); (2) sind die Kästchen klickbar; (3) darf die Cloud-Sitzung auf einen Branch `onboarding/<datum>` pushen, oder nur auf ihren eigenen; (4) Zeit je Datensatz und Kontingent (§5.5 des ADR, Schätzung [A]). Dazu gilt für Schritt D: Er war nie mit echtem Kandidaten erprobt.
 
 ---
 
