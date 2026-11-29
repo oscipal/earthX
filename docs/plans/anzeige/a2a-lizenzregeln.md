@@ -3,8 +3,8 @@
 - **Aufgabe:** A2a aus `docs/adr/0039-alles-anzeigbare-auf-die-karte.md` §10.2 und §14, Auftrag von Otto vom 29.11.2026.
 - **Stufe:** B. Lizenzen werden nie automatisch eingestuft: Dieser Plan bereitet die Einstufung vor, Otto entscheidet (§5).
 - **Stand:** `main` bei `ef2302e`, Läufe unter `docs/harvest/laeufe/` (25., 27. und 29.11.2026), Zählung aus `adr/0039` Anhang A (Ottos Lauf vom 28.11.2026).
-- **Antworten Otto (29.11.2026):** F1–F7 jeweils Option 1. Ottos Lauf des Skripts aus §6 am selben Tag (Ergebnis in §8). Neu gefragt: F8 (Fälle `not_granted`); dazu F9 aus der Auswertung.
-- **Geändert in diesem PR:** dieser Plan; `terms.yaml` (F4, F5), `grant-to-all.yaml` (F4), `not_a_licence.yaml` (F6); Nachtrag in `adr/0039` §10.1 (F2); Entscheidungslog. Sichtbarkeit, Code und `grants/*.yaml` bleiben unverändert; die Zeilen in `grants/` schreibt `discovery grants` im nächsten Lauf.
+- **Antworten Otto (29.11.2026):** F1–F7 jeweils Option 1; F8 = 1 und F9 = 1 (§9, §10). Ottos Lauf des Skripts aus §6 am selben Tag (Ergebnis in §8). Neu gefragt: F8 (Fälle `not_granted`); dazu F9 aus der Auswertung.
+- **Geändert in diesem PR:** dieser Plan; `terms.yaml` (F4, F5), `grant-to-all.yaml` (F4), `not_a_licence.yaml` (F6); Nachtrag in `adr/0039` §10.1 (F2); Entscheidungslog; nach F9 = 1 die Regel für Kennungen von RDF-Knoten in `catalog/licences.py` mit Test. Sichtbarkeit und `grants/*.yaml` bleiben unverändert; die Zeilen in `grants/` schreibt `discovery grants` im nächsten Lauf.
 - **Echte Quellen:** nicht abgerufen. Die Links zu Lizenztexten in §4 sind die bekannten Adressen der Lizenzgeber, nicht neu geprüft.
 
 **Belegstufen** wie in `adr/0039`: [P] Code und Regeln im Repo, [M] gezählt aus Dateien im Repo, [A] Einschätzung.
@@ -317,6 +317,10 @@ Write-Host "Fertig: $out"
 - Die Namen der Herausgeber stehen nicht in den Ausgaben des Skripts (nur ihre Zahl). Die Warteliste des Laufs vom 29.11. (`govdata-classify.md`) nennt für `other-closed` als größte: Moers 385, Zentrale Stelle GDI-RP 382, VG Daun 344, VG Gerolstein 310, VG Rhein-Mosel 295, VG Wittlich-Land 265, Landesbetrieb Küstenschutz Schleswig-Holstein 257, VG Bitburger Land 241, Rhein-Erft-Rur 241 (alle Wege, `mixed` und `nur K6` zusammen).
 - **Warum der gemischte Fall eine echte Frage ist [P, A]:** govdata liefert eine Lizenz für den Datensatz (`license_id`) und je Ressource (`license`). `discovery/ckan.py` legt alle in eine Liste und merkt sich nicht, welche zu welcher Ressource gehört. Steht `other-closed` an der WMS-Ressource selbst, darf ihr Bild nicht angezeigt werden, auch wenn die Datei daneben CC0 ist. Steht `other-closed` an einer anderen Ressource, darf es. Heute ist das nicht zu unterscheiden.
 
+**Entschieden (Otto, 29.11.2026): F8 = 1.** Die gemischten Fälle bleiben gesperrt, die 81 Kartendienste ohne Herausgeber auch. **Offener Punkt** (auch in `adr/0039` §14), Stufe B, plant Otto: `ckan.py` merkt sich die Lizenz je Ressource; für das Kartenbild entscheidet die Lizenz des Dienstes. Betroffen sind 5 489 Kartendienste (5 695 Einträge mit Kartenweg), davon 5 062 mit `cc0-1.0` und `other-closed`, 147 mit dazu `dl-de-by-2.0`, 96 mit `cc-by-nc-3.0-de`, `cc0-1.0`, `other-closed` und `dl-de-zero-2.0`, 62 mit `cc0-1.0`, `other-closed` und `dl-de-zero-2.0`, 40 mit `other-closed` und `dl-de-by-2.0`, 27 mit `cc-by-4.0` und `other-closed`, 23 mit `cc-by-4.0` und `nb-gdikom-b`. Der erste Lauf nach der Aufgabe zählt, wie viele frei werden.
+
+Die Frage, wie gestellt:
+
 **F8 — Funde mit offener Lizenz und K6 zugleich (5 489 Kartendienste)**
 
 1. Bleiben gesperrt, bis die Lizenz je Ressource bekannt ist. Folgeaufgabe, Stufe B: `ckan.py` merkt sich die Lizenz je Ressource (`distributions[].license`). Für das Kartenbild entscheidet die Lizenz der Ressource des Dienstes, für den Eintrag bleibt es bei der engsten. Der erste Lauf danach zählt, wie viele der 5 489 frei werden. **Empfehlung:** Das ist die einzige Regel, die nicht raten muss.
@@ -327,10 +331,13 @@ Write-Host "Fertig: $out"
 
 **Befund [M]:** 343 wartende Kartendienste (dazu 456 Einträge mit anderem Kartenweg) scheitern an Angaben wie `N2096d64d871f4ec3803085a35341272c`: `N` und 32 Hex-Zeichen, die Kennung eines leeren RDF-Knotens, die govdata statt einer Lizenz liefert. Bei 334 dieser Kartendienste ist alles andere K1/K2 (meist `dl-by-de/2.0`). Diese Kennungen sind je Eintrag verschieden, deshalb hilft keine Zeile in `not_a_licence.yaml`.
 
+**Entschieden (Otto, 29.11.2026): F9 = 1, in diesem PR.** `LicenceCatalogue.is_not_a_licence` erkennt die Kennung eines RDF-Knotens (`BLANK_NODE`: genau `N` und 32 Hex-Kleinbuchstaben, als ganze Angabe). Sie zählt wie eine Zeile in `not_a_licence.yaml`: Über die Lizenz entscheiden dann die übrigen Angaben; steht nur sie da, wartet der Fund als `no_licence`. Der Test in `backend/tests/catalog/test_licences.py` prüft die Grenzen (kleines `n`, Großbuchstaben, 31 und 33 Stellen, ohne `N`, kein Hex, eingebettet in einen Text). Die Regel ändert den Code-Fingerabdruck der Ableitung; der nächste Lauf leitet deshalb alle Funde neu ab. Wirkung bei den 343 Kartendiensten: 334 mit K1/K2 gehen durch die Freigabe nach Regeln, 4 bleiben wegen K6 gesperrt, 5 warten als `no_licence`. Bei den 456 Einträgen mit anderem Kartenweg: 431 mit K1–K3, 19 mit K6, 6 mit weiterer unbekannter Angabe.
+
+Die Frage, wie gestellt:
+
 **F9 — Wie mit solchen Kennungen umgehen?**
 
 1. Neue Regel im Lader: Eine Angabe aus genau `N` und 32 Kleinbuchstaben-Hex ist nie eine Lizenz (wie `not_a_licence.yaml`, aber als Muster). Code in `catalog/licences.py` mit Test, eigener kleiner PR, Stufe B. Danach werden rund 334 Kartendienste mit K1/K2 nach den Regeln freigegeben. **Empfehlung.**
 2. Dasselbe, aber schon beim Extrahieren in `discovery/ckan.py` verwerfen.
 3. Nichts tun; die Einträge warten weiter.
 
-Antwort am Handy z. B.: „F8 1, F9 1“.

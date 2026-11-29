@@ -576,8 +576,8 @@ Die Spalte „Lizenz unbekannt“ oben war ein Fehler der Zählung. Ein Eintrag 
 | `raster_service` | 156 | — | — | — | 156 | 39 | 1 |
 | `raster_cube` | 15 | 1 | — | — | 16 | — | — |
 
-- **A3 bringt 16 985 statt 10 001 Kartendienste.** Davon fallen 1 305 unter K4, fast alle durch eine zusammengesetzte Lizenz mit `cc-by-nc-3.0-de`. Sie verlieren ihr Bild, sobald `paid_offer` auf `true` steht (F8).
-- **Die 6 381 wartenden Kartendienste** warten fast alle nicht auf eine neue Lizenz. 6 002 sind `not_granted`. Bei 5 489 davon steht neben einer K1–K5-Lizenz `other-closed` (K6) im selben Fund, meist `cc-zero` mit `other-closed`. 431 haben nur K6. 373 sind `unknown_licence`; davon scheitern 343 nur an Kennungen von RDF-Knoten (`N` + 32 Hex-Zeichen), die die Quelle als Lizenzangabe liefert. Vorschläge in `a2a-lizenzregeln.md`, F8 und F9.
+- **A3 bringt 16 985 statt 10 001 Kartendienste**, nach dem nächsten Lauf rund 334 mehr (F9). Davon fallen 1 305 unter K4, fast alle durch eine zusammengesetzte Lizenz mit `cc-by-nc-3.0-de`. Sie verlieren ihr Bild, sobald `paid_offer` auf `true` steht (F8).
+- **Die 6 381 wartenden Kartendienste** warten fast alle nicht auf eine neue Lizenz. 6 002 sind `not_granted`. Bei 5 489 davon steht neben einer K1–K5-Lizenz `other-closed` (K6) im selben Fund, meist `cc-zero` mit `other-closed`. 431 haben nur K6. 373 sind `unknown_licence`; davon scheitern 343 nur an Kennungen von RDF-Knoten (`N` + 32 Hex-Zeichen), die die Quelle als Lizenzangabe liefert. Seit A2a sind solche Kennungen nie eine Lizenz (F9 = 1, `catalog/licences.py`). Ab dem nächsten Lauf gehen deshalb **334 Kartendienste mit K1/K2** durch die Freigabe nach Regeln. 4 bleiben wegen K6 gesperrt, 5 warten ohne Lizenz, 30 auf eine unbekannte Angabe. Die gemischten Fälle bleiben gesperrt (F8 = 1, Folgeaufgabe in §14), ebenso die 81 ohne Herausgeber.
 - Die übrigen Zahlen oben (Zustände, `rest`, Befunde zu OGC API und `https`) bleiben gültig.
 
 ### 10.2 Aufgaben in dieser Reihenfolge
@@ -740,6 +740,7 @@ Regel (F13 = 1): A1 und A2 zuerst, dann nach Zahl. Ein Weg mit größerer Zahl r
 - **M6:** Die Aufgabe, die ein kostenpflichtiges Angebot einführt, setzt `paid_offer: true` (F8, §7.2); Nachtrag im Projektplan bei M6.
 - **Nach dem ersten Lauf des Prüfschritts:** Zahl der Kartendienste ohne EPSG:3857 je Klasse; über der Schwelle aus §4.1 wird A11 angelegt.
 - **Lizenzregeln für die Kartenwege (A2a, Ergänzung Otto 28.11.2026):** Rund 14 500 Einträge (davon rund 13 400 Kartendienste) haben keine eingestufte Lizenz (`unknown` bzw. `needs_rule`) und kommen erst nach einer Runde Lizenzregeln auf die Karte. Grundlage sind die wartenden Angaben in `docs/harvest/laeufe/<Tag>/lizenzangaben.md` der Läufe; die Einstufung bleibt bei Otto.
+- **Offener Punkt aus A2a (F8 = 1, Otto 29.11.2026), Stufe B:** `ckan.py` merkt sich die Lizenz je Ressource; für das Kartenbild entscheidet die Lizenz des Dienstes. Betroffen sind 5 489 wartende Kartendienste bei govdata, in deren Fund eine offene Lizenz und `other-closed` zugleich stehen, davon 5 062 mit `cc-zero` und `other-closed` (Zahlen in `plans/anzeige/a2a-lizenzregeln.md` §9). Bis dahin bleiben sie gesperrt. Die Aufgabe plant Otto.
 - Die Aufgaben A1–A11 mit A2a kommen in den M5-Plan bzw. das Backlog durch die nächste Doku-Aufgabe oder durch Otto, nicht in diesem PR.
 
 ## 15. Quellen
