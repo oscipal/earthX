@@ -74,11 +74,14 @@ jobs:
         with:
           ref: ${{ steps.manual.outputs.head || github.event.pull_request.head.sha }}
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Base of the comparison
         env:
           BASE: ${{ steps.manual.outputs.base || github.event.pull_request.base.sha }}
-        run: echo "EARTHX_ONBOARDING_BASE=$(git merge-base "$BASE" HEAD)" >> "$GITHUB_ENV"
+        run: |
+          merge_base="$(git merge-base "$BASE" HEAD)"
+          echo "EARTHX_ONBOARDING_BASE=$merge_base" >> "$GITHUB_ENV"
 
       - uses: docker/setup-buildx-action@v3
 
@@ -132,21 +135,23 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/onboarding-cache
-          key: onboarding-check-${{ github.event.pull_request.number }}-${{ github.run_id }}
+          key: onboarding-check-${{ github.event.pull_request.number }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: onboarding-check-${{ github.event.pull_request.number }}-
 
+      # The table and the report are the output. No captured log, output or warning text goes into this public log:
+      # the tiler logs paths with items and tiles, GDAL names the addresses of files (adr/0031 §6.3, M5-Plan §10).
       - name: Onboarding check (pytest backend/tests_onboarding)
         env:
           EARTHX_ONBOARDING_CACHE: ${{ github.event_name == 'pull_request' && format('{0}/onboarding-cache/rows.json', runner.temp) || '' }}
           EARTHX_ONBOARDING_REPORT: ${{ runner.temp }}/onboarding-check-report.json
-        run: pytest backend/tests_onboarding
+        run: pytest backend/tests_onboarding -p no:logging --show-capture=no -W ignore --tb=short
 
       - name: Keep the passed rows
         if: always() && github.event_name == 'pull_request'
         uses: actions/cache/save@v4
         with:
           path: ${{ runner.temp }}/onboarding-cache
-          key: onboarding-check-${{ github.event.pull_request.number }}-${{ github.run_id }}
+          key: onboarding-check-${{ github.event.pull_request.number }}-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Keep the report
         if: always()

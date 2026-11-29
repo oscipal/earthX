@@ -228,6 +228,15 @@ Gebaut nach den Empfehlungen F1–F5 im Draft-PR [#458](https://github.com/oscip
 - `.github/workflows/onboarding-check.yml` nach §4.5. Basis des Vergleichs ist `git merge-base` von Basis und Kopf des PR.
 - **Offline (`tests/test_onboarding_check_offline.py`, 27 Tests):** die fünf Schritte gegen die synthetische Kette von V3 für alle sieben Einträge mit Fixture-Beschreibung (echter `tiler`, echte Annahme und echter Kern); Gegenfälle Kachel nur Nodata, Job ohne gültige Pixel, Ergebnis ohne Statistik, Statistik ohne gültige Pixel, unerwarteter Fehler in einem Schritt; Unterbrecher (`503` sperrt den Host, `404` nicht, ein vom Health-Check gesperrter Host gilt weiter); mehr als 10 Einträge ohne Anfrage; unbekannte ID; Zwischenspeicher (grün übernommen, rot und anderer Hash neu); Auswahl über `git diff` (hinzugefügt und geändert ja, gelöscht und andere Dateien nein); Kachel und Fläche liegen im Item, Fläche rund 1 km breit; Zeitgrenze und abgelehntes Rezept des Kindprozesses; Zähler je Host hält das Log des `gateway` aus dem Log; Form des Workflows. Dazu `test_backend_lock.py` und `test_python_version.py` um den Workflow ergänzt, `limit` je Adapter in den Adaptertests, `sample_items` in `test_materialize_command.py` (T-C), `sample_units` in `test_meteoswiss_grid.py`.
 
+**Nach dem Review (Subagent `reviewer`):**
+
+- **Log:** Der `tiler` loggt jede Anfrage mit Pfad (Item, Kachel), GDAL nennt Adressen. Während des Laufs erreicht deshalb kein Logeintrag einen Handler (`silenced_logs`), der Kindprozess des Jobs loggt nichts, und der Workflow ruft pytest mit `-p no:logging --show-capture=no -W ignore` auf. Ausgabe sind allein Tabelle und Bericht.
+- Umbenannte Eintragsdateien zählen als neu (`--no-renames`).
+- Der Unterbrecher sperrt nur den gescheiterten Host (den das `gateway` nennt, sonst den Endpunkt des Eintrags), nicht alle Hosts des Eintrags.
+- Nach einer abgelehnten Stichprobe rollt die Wegwerf-Datenbank zurück, damit der nächste Eintrag nicht an einer abgebrochenen Transaktion scheitert.
+- Die Antwort des Kindprozesses wird vor dem `join` gelesen; Cache-Schlüssel mit `run_attempt`; `persist-credentials: false`; kaputte Cache-Zeilen gelten als leer.
+- Bewusst so gelassen: Bei `fsdi-stac-v1` gilt die 1-%-Schwelle auch für die Stichprobe; ein Item, das nicht zum Eintrag passt, ist ein Befund. Die Stichprobe der Einheiten nimmt die letzten Dateien nach Name, nicht nach Alter.
+
 **Abweichungen vom Plan:** keine in der Sache. `job_area` und `tile_for` arbeiten auf der `bbox` des Items, nicht auf seiner Geometrie; bei schrägen Footprints (Sentinel-1) kann die Fläche daher teils außerhalb der Szene liegen; das zeigt der Job dann als roten Schritt mit Grund.
 
 **Nicht gelaufen:** der Prüflauf gegen die echten Quellen (`adr/0002`: nie aus der Session), und damit auch nicht die Frage aus `adr/0031` §6.2, ob ein PR der GitHub-App den Workflow auslöst. Beides zeigt der Probelauf (§11) bzw. der erste Onboarding-PR.

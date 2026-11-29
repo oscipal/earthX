@@ -28,7 +28,7 @@ from rio_tiler.constants import WEB_MERCATOR_TMS
 from earthx.api.intake import accept_order
 from earthx.catalog.registry import DatasetConfig, DatasetRegistry
 from earthx.discovery.health import Row as HealthRow
-from earthx.gateway import UpstreamError
+from earthx.gateway import UpstreamError, host_of
 from earthx.processing.operators import REGISTRY as OPERATORS
 from tests.catalog import synthetic_chain
 from tests.catalog.entries import REGISTRY
@@ -235,7 +235,8 @@ def test_a_host_the_health_check_rested_is_skipped_for_the_next_entry() -> None:
     first, second = _same_host_pair()
 
     async def resting(config: DatasetConfig) -> HealthRow:
-        return HealthRow(config.dataset_id, "failed", "catalog: UpstreamError 429", resting_host="example.invalid")
+        host = host_of(config.source.endpoint)
+        return HealthRow(config.dataset_id, "failed", "catalog: UpstreamError 429", resting_host=host)
 
     rows = _run([first.dataset_id, second.dataset_id], _seams(reach=resting), registry=_registry(first, second))
     assert [row.result for row in rows] == ["failed", "skipped"]
@@ -285,6 +286,29 @@ def test_a_cache_file_that_is_no_json_is_an_empty_cache(tmp_path: Path) -> None:
     broken = tmp_path / "cache.json"
     broken.write_text("{not json")
     assert check.read_cache(broken) == {} and check.read_cache(tmp_path / "missing.json") == {}
+    odd = {"x": {"sha256": "h", "result": "ok", "steps": [{"name": "reachable", "colour": "red"}]}}
+    assert check.from_cache(odd, "x", "h") is None
+
+
+def test_a_refused_sample_rolls_the_transaction_back(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[str] = []
+
+    class Conn:
+        def rollback(self) -> None:
+            calls.append("rollback")
+
+        def commit(self) -> None:
+            calls.append("commit")
+
+    async def refused(*args: Any, **kwargs: Any) -> tuple[dict[str, Any], ...]:
+        raise RuntimeError("pgstac refused an item")
+
+    monkeypatch.setattr(check, "sample_items", refused)
+    materialized = next(config for config in DESCRIBED if config.source.item_holding.value == "materialized")
+    seams = check.real_seams(Conn(), registry=REGISTRY, source_gateway=None, tiler=FakeTiler())  # type: ignore[arg-type]
+    with pytest.raises(RuntimeError):
+        asyncio.run(seams.items(materialized))
+    assert calls == ["rollback"]
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -311,6 +335,9 @@ def test_only_added_and_changed_entry_files_are_chosen(tmp_path: Path) -> None:
     _git(tmp_path, "add", "-A")
     _git(tmp_path, "commit", "-qm", "head")
     assert check.changed_entries(base, repo=tmp_path) == ["added", "changed"]
+    _git(tmp_path, "mv", f"{check.DATASETS}/kept.yaml", f"{check.DATASETS}/renamed.yaml")
+    _git(tmp_path, "commit", "-qm", "rename")
+    assert "renamed" in check.changed_entries(base, repo=tmp_path)
     assert check.file_hash(tmp_path, "added") != check.file_hash(tmp_path, "changed")
 
 
@@ -344,6 +371,27 @@ def test_the_gateway_lines_are_counted_and_kept_out_of_the_log(caplog: pytest.Lo
         logging.getLogger("earthx.gateway").info("gateway request", extra={"gateway_host": "example.invalid"})
     assert counter.hosts == {"example.invalid": 1}
     assert not [record for record in caplog.records if record.name == "earthx.gateway"]
+
+
+def test_no_record_reaches_a_handler_while_the_check_runs(capsys: pytest.CaptureFixture[str]) -> None:
+    seen: list[str] = []
+
+    class Keep(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            seen.append(record.getMessage())
+
+    root = logging.getLogger()
+    keep = Keep()
+    root.addHandler(keep)
+    try:
+        with check.silenced_logs():
+            logging.getLogger("earthx.request").warning("request handled /collections/x/items/secret-item")
+            logging.getLogger("rasterio._env").error("HTTP response code on https://example.invalid/a.tif")
+        logging.getLogger("earthx.request").warning("after the check")
+    finally:
+        root.removeHandler(keep)
+    assert seen == ["after the check"]
+    assert "secret-item" not in capsys.readouterr().err
 
 
 def test_the_summary_says_when_there_is_nothing_to_check() -> None:
@@ -382,7 +430,8 @@ def test_one_run_per_pull_request_and_the_older_one_gives_way(workflow: dict[str
 def test_the_workflow_runs_the_directory_of_the_check_and_nothing_else(workflow: dict[str, Any]) -> None:
     (job,) = workflow["jobs"].values()
     runs = [step.get("run", "") for step in job["steps"]]
-    assert any("pytest backend/tests_onboarding" in run for run in runs)
+    (check_run,) = [run for run in runs if "pytest backend/tests_onboarding" in run]
+    assert "-p no:logging" in check_run and "--show-capture=no" in check_run
     assert any("pypgstac migrate" in run for run in runs)
     assert any("python -m earthx.catalog.load" in run for run in runs)
     assert not any("tests_live" in run for run in runs)

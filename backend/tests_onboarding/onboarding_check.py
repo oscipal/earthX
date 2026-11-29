@@ -25,6 +25,7 @@ import logging
 import math
 import multiprocessing
 import os
+import queue
 import subprocess
 import tempfile
 import time
@@ -95,10 +96,11 @@ class Row:
 
 
 class StepFailed(Exception):
-    def __init__(self, note: str, *, rests: bool = False) -> None:
+    def __init__(self, note: str, *, resting_host: str | None = None) -> None:
         super().__init__(note)
         self.note = note
-        self.rests = rests
+        #: The host that rests for the rest of the run after this failure.
+        self.resting_host = resting_host
 
 
 class TileClient(Protocol):
@@ -109,9 +111,10 @@ class TileClient(Protocol):
 
 
 def changed_entries(base: str, *, repo: Path) -> list[str]:
-    """The ids of the entry files the pull request adds or changes against ``base``; deleted ones and others do not count."""
+    """The ids of the entry files the pull request adds or changes against ``base`` (a renamed file is a new one);
+    deleted ones and other files do not count."""
     listed = subprocess.run(
-        ["git", "diff", "--name-only", "--diff-filter=AM", base, "HEAD", "--", DATASETS],
+        ["git", "diff", "--name-only", "--no-renames", "--diff-filter=AM", base, "HEAD", "--", DATASETS],
         cwd=repo,
         check=True,
         capture_output=True,
@@ -139,7 +142,10 @@ def from_cache(cache: Mapping[str, Any], dataset_id: str, sha256: str) -> Row | 
     entry = cache.get(dataset_id)
     if not isinstance(entry, dict) or entry.get("sha256") != sha256 or entry.get("result") != "ok":
         return None
-    steps = [Step(**step) for step in entry.get("steps", [])]
+    try:
+        steps = [Step(**step) for step in entry.get("steps", [])]
+    except TypeError:
+        return None
     return Row(dataset_id, sha256, "cached", "passed in an earlier run of this file", steps, entry.get("requests", {}))
 
 
@@ -156,10 +162,16 @@ def hosts_of(config: DatasetConfig) -> set[str]:
     return {host_of(config.source.endpoint), *config.source.asset_hosts}
 
 
-def _rests(error: GatewayError) -> bool:
-    if isinstance(error, UpstreamError):
-        return error.status_code == 429 or error.status_code >= 500
-    return isinstance(error, (UpstreamUnreachable, HostResting))
+def _resting_host(error: GatewayError, config: DatasetConfig) -> str | None:
+    """The host to rest after ``error``: the one the gateway names, else the entry's endpoint, whose metadata the
+    gateway reads in steps 1, 2 and the intake of the job; ``None`` for an answer that is the entry's own fault."""
+    if isinstance(error, HostResting):
+        return error.host
+    if isinstance(error, UpstreamError) and (error.status_code == 429 or error.status_code >= 500):
+        return host_of(config.source.endpoint)
+    if isinstance(error, UpstreamUnreachable):
+        return host_of(config.source.endpoint)
+    return None
 
 
 def render_asset(config: DatasetConfig, item: Mapping[str, Any]) -> str:
@@ -227,13 +239,13 @@ def _timed(row: Row, name: str) -> Iterator[Step]:
         row.steps.append(step)
 
 
-async def _guarded(call: Awaitable[Any]) -> Any:
+async def _guarded(call: Awaitable[Any], config: DatasetConfig) -> Any:
     try:
         return await call
     except StepFailed:
         raise
     except GatewayError as error:
-        raise StepFailed(describe_error(error), rests=_rests(error)) from None
+        raise StepFailed(describe_error(error), resting_host=_resting_host(error, config)) from None
     except Exception as error:  # what one source hands over never ends the run of the others
         raise StepFailed(describe_error(error)) from None
 
@@ -247,10 +259,10 @@ async def check_entry(config: DatasetConfig, row: Row, seams: Seams) -> None:
     with _timed(row, "reachable") as step:
         reached = await seams.reach(config)
         if reached.result != "ok":
-            raise StepFailed(reached.reason or reached.result, rests=reached.resting_host is not None)
+            raise StepFailed(reached.reason or reached.result, resting_host=reached.resting_host)
 
     with _timed(row, "items") as step:
-        items = list(await _guarded(seams.items(config)))
+        items = list(await _guarded(seams.items(config), config))
         if not items:
             raise StepFailed("the source gave no item")
         step.note = f"{len(items)} items"
@@ -259,9 +271,13 @@ async def check_entry(config: DatasetConfig, row: Row, seams: Seams) -> None:
     path = _item_path(config, item)
 
     with _timed(row, "tile") as step:
-        first = config.viewer.min_zoom if config.viewer is not None and config.viewer.min_zoom is not None else FIRST_ZOOM
+        first = (
+            config.viewer.min_zoom if config.viewer is not None and config.viewer.min_zoom is not None else FIRST_ZOOM
+        )
         zoom, x, y = tile_for(item["bbox"], first)
-        answer = seams.tiler.get(f"{path}/tiles/WebMercatorQuad/{zoom}/{x}/{y}.png", params=render_params(config, asset))
+        answer = seams.tiler.get(
+            f"{path}/tiles/WebMercatorQuad/{zoom}/{x}/{y}.png", params=render_params(config, asset)
+        )
         if answer.status_code != 200:
             raise StepFailed(f"answered {answer.status_code}")
         visible = visible_pixels(answer.content)
@@ -288,7 +304,7 @@ async def check_entry(config: DatasetConfig, row: Row, seams: Seams) -> None:
                 step={"op": op, "op_version": op_version, "params": params},
                 output_bands=[asset] if op == "mask" else None,
             )
-            done = await _guarded(seams.job(config, item, order))
+            done = await _guarded(seams.job(config, item, order), config)
             if "error" in done:
                 raise StepFailed(str(done["error"]))
             if not done["is_cog"]:
@@ -319,6 +335,25 @@ class _RequestCounter(logging.Handler):
         host = getattr(record, "gateway_host", None)
         if host:
             self.hosts[host] += 1
+
+
+@contextmanager
+def silenced_logs() -> Iterator[None]:
+    """No log record reaches a handler while the check runs (adr/0031 §6.3, M5-Plan §10).
+
+    The tiler logs every request with its path, which names the item and the tile; GDAL's messages carry the
+    address of the file. The table and the report are the check's only output; pytest's capture and Python's last
+    resort get nothing to show.
+    """
+    root = logging.getLogger()
+    saved = root.handlers[:], logging.lastResort
+    root.handlers[:] = [logging.NullHandler()]
+    logging.lastResort = None
+    try:
+        yield
+    finally:
+        root.handlers[:] = saved[0]
+        logging.lastResort = saved[1]
 
 
 @contextmanager
@@ -371,8 +406,8 @@ async def check_all(
                 await check_entry(config, row, seams)
             except StepFailed as failure:
                 row.result, row.reason = "failed", f"{row.steps[-1].name}: {failure.note}"
-                if failure.rests:
-                    resting |= hosts_of(config)
+                if failure.resting_host:
+                    resting.add(failure.resting_host)
         row.requests = dict(sorted(counter.hosts.items()))
         reached = {step.name for step in row.steps}
         row.steps += [Step(name, "not reached") for name in STEPS if name not in reached]
@@ -391,7 +426,12 @@ def real_seams(conn: Any, *, registry: DatasetRegistry, source_gateway: Gateway,
 
     async def items(config: DatasetConfig) -> Sequence[dict[str, Any]]:
         if config.source.item_holding is ItemHolding.MATERIALIZED:
-            written = await sample_items(conn, config, gateway=source_gateway, limit=CHECK_ITEMS)
+            try:
+                written = await sample_items(conn, config, gateway=source_gateway, limit=CHECK_ITEMS)
+            except BaseException:
+                # A refused item ends the transaction; the next entry starts on a clean one.
+                conn.rollback()
+                raise
             conn.commit()
             return written
         page = await search_items(
@@ -412,20 +452,30 @@ def real_seams(conn: Any, *, registry: DatasetRegistry, source_gateway: Gateway,
 
 
 def run_with_limit(recipe: str, seconds: float) -> Mapping[str, Any]:
-    """The recipe (its JSON) in a spawned process, stopped after ``seconds``."""
+    """The recipe (its JSON) in a spawned process, stopped after ``seconds``.
+
+    The answer is taken off the queue before the process is joined: a child whose answer fills the pipe cannot end
+    until it is read.
+    """
     context = multiprocessing.get_context("spawn")
     answer = context.Queue()
     with tempfile.TemporaryDirectory(prefix="onboarding-job-") as workdir:
         process = context.Process(target=run_job, args=(recipe, workdir, answer), daemon=True)
         process.start()
-        process.join(seconds)
-        if process.is_alive():
-            process.terminate()
+        deadline = time.monotonic() + seconds
+        try:
+            while True:
+                try:
+                    return answer.get(timeout=max(0.0, min(1.0, deadline - time.monotonic())))
+                except queue.Empty:
+                    if not process.is_alive():
+                        return {"error": f"the job process ended with code {process.exitcode}"}
+                    if time.monotonic() >= deadline:
+                        return {"error": f"longer than {seconds:.0f} s"}
+        finally:
+            if process.is_alive():
+                process.terminate()
             process.join()
-            return {"error": f"longer than {seconds:.0f} s"}
-        if answer.empty():
-            return {"error": f"the job process ended with code {process.exitcode}"}
-        return answer.get()
 
 
 # --- the result ------------------------------------------------------------------------------------------------------

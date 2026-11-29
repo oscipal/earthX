@@ -5,6 +5,7 @@ Imports only the core: a spawned process starts from nothing and should not load
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 from typing import Any
 
@@ -34,5 +35,7 @@ def job_outcome(recipe: str, workdir: Path) -> dict[str, Any]:
 
 
 def run_job(recipe: str, workdir: str, answer: Any) -> None:
-    """:func:`job_outcome` in the spawned process, into ``answer`` (a queue)."""
+    """:func:`job_outcome` in the spawned process, into ``answer`` (a queue); no log record leaves the process, since
+    GDAL's messages name the address of the file."""
+    logging.disable(logging.CRITICAL)
     answer.put(job_outcome(recipe, Path(workdir)))

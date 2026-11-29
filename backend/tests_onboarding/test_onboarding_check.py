@@ -52,7 +52,8 @@ def test_every_new_or_changed_entry_passes_the_onboarding_check() -> None:
         raise AssertionError(f"{len(ids)} entries, more than {check.MAX_ENTRIES}: too many entries for one run")
     hashes = {dataset_id: check.file_hash(REPO, dataset_id) for dataset_id in ids}
     cache_path = check.env_path("EARTHX_ONBOARDING_CACHE")
-    rows = asyncio.run(_run(ids, hashes, check.read_cache(cache_path))) if ids else []
+    with check.silenced_logs():
+        rows = asyncio.run(_run(ids, hashes, check.read_cache(cache_path))) if ids else []
 
     _write_summary(check.summary(rows))
     if (report := check.env_path("EARTHX_ONBOARDING_REPORT")) is not None:
