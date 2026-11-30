@@ -495,6 +495,12 @@ Begründung **[A]**, aus §4–§6:
    S3-API angesprochen; produktspezifisch sind allein Start und Zugangsdaten im
    compose-Dienst. Die neutralen Variablennamen aus §7.1 halten das so.
 
+   **Nachtrag M6-02 (30.11.2026, `adr/0042` §9.1):** Anbieter des verwalteten
+   S3 in Produktion ist **Hetzner Object Storage** (Otto, M6-Plan F17 = 1).
+   Rechte je Schlüssel über Bucket-Policy, Object Lock vorhanden [S];
+   Lebenszyklus mit Präfix bestätigt M6-03 am Testkonto. Garage bleibt lokal
+   und in der CI. Standort des Buckets: Frage G1 in `adr/0042`.
+
 **Was gegen Garage spricht, offen benannt:** eine Konfigurationsdatei mehr im
 Repo; ein 64-stelliges `GARAGE_RPC_SECRET` mehr in `.env`; der Status `400`
 statt `403` bei abgelaufenen URLs (§4.1); keine Bucket-Policy, falls ein

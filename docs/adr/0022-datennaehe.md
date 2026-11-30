@@ -453,6 +453,8 @@ Der Rechenort bleibt austauschbar: Container, Postgres, S3-API, Kubernetes oder 
 - **CDN vor dem `tiler`** fängt warme Kacheln für Nutzer weltweit.
 - Die Messung Stufe 2 läuft vor dieser Wahl.
 
+**Nachtrag M6-02 (30.11.2026, `adr/0042`, Entwurf):** Die Shortlist ist **überholt**. Mit der Form „ein Server“ (M6-Plan F1 = 2) hat Otto einen dedizierten Hetzner-Server gewählt: AX42-1 in Falkenstein (FSN1), mit Hetzner Object Storage. Grundlage ist die Messung Stufe 2 (§8.5): FSN1 liegt 5 ms von AWS `eu-central-1`; gemessener Nachteil gegenüber Frankfurt +0,8 s bei kalten Kacheln aus Oregon, für EU-Quellen abgeleitet rund +0,1 s. Ein CDN vor dem `tiler` gehört zu M6 Teil 3 (F16 = 1). Zürich bleibt nur für den Fall aus F7.
+
 ### 7.7 Punkt 46 (eigene Daten, Projekte) und Runner
 
 - Der Objektspeicher je Projekt liegt in derselben Region wie der Rechenort. Uploads laufen über U.
