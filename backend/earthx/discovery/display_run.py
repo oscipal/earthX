@@ -158,6 +158,11 @@ class DisplayRun:
     notes: Counter[tuple[str, str]] = field(default_factory=Counter)
     #: Every probe by profile, licence class and result (``block`` or the code of the note).
     probed: Counter[tuple[str, str, str]] = field(default_factory=Counter)
+    #: What notes tell beyond their code, by profile, code and item: the CRS of ``no_3857``, the kind of
+    #: ``layer_ambiguous`` (A3 plan §13).
+    note_details: Counter[tuple[str, str, str]] = field(default_factory=Counter)
+    #: The deeper check of the sample, by profile, outcome and reason.
+    deep: Counter[tuple[str, str, str]] = field(default_factory=Counter)
     blocks_made: Counter[str] = field(default_factory=Counter)
     due: int = 0
     checked: Counter[tuple[str, str, str]] = field(default_factory=Counter)
@@ -320,6 +325,8 @@ def run_display(
             run.probed[(candidate.profile.name, candidate.licence_class, result)] += 1
             if isinstance(found, Note):
                 run.notes[(candidate.profile.name, found.reason)] += 1
+                for item in found.detail:
+                    run.note_details[(candidate.profile.name, found.reason, item)] += 1
                 results.append(CheckResult(candidate.row.dataset_id, candidate.profile.name, host, None, "noted",
                                            found.reason))
                 continue
@@ -363,6 +370,7 @@ def run_display(
             deep.update({row.dataset_id: Verdict("unchecked", "not_checked") for row, _ in sample
                          if row.dataset_id not in deep})
             mark_deep(conn, {i: v.outcome if v.outcome != "noted" else "unchecked" for i, v in deep.items()})
+            run.deep = Counter((by_id[i].profile, v.outcome, v.reason) for i, v in deep.items() if i in by_id)
             run.reasons = decide_stack(stack, deep, rules, trial=run.trial)
             run.decision = "pending" if run.reasons else "approved"
             run.stack = Counter(row.source_id for row in stack)
@@ -404,6 +412,8 @@ def run_numbers(run: DisplayRun) -> dict[str, Any]:
         "queue": run.queue,
         "notes": [[p, r, n] for (p, r), n in sorted(run.notes.items())],
         "probed": [[p, k, r, n] for (p, k, r), n in sorted(run.probed.items())],
+        "note_details": [[p, r, d, n] for (p, r, d), n in sorted(run.note_details.items())],
+        "deep": [[p, o, r, n] for (p, o, r), n in sorted(run.deep.items())],
         "blocks_made": dict(sorted(run.blocks_made.items())),
         "due": run.due,
         "checked": [[p, o, r, n] for (p, o, r), n in sorted(run.checked.items())],
@@ -433,6 +443,8 @@ def summary_text(run: DisplayRun) -> str:
     lines.append(f"  Notizen der Probe: {sum(run.notes.values())}, neue Blöcke: {sum(run.blocks_made.values())}")
     lines.append("  Probe je Profil, Lizenzklasse und Ergebnis:")
     lines += [f"    {p} {k} {r}: {n}" for (p, k, r), n in sorted(run.probed.items())] or ["    keine"]
+    lines.append("  Einzelheiten der Notizen (CRS ohne EPSG:3857, Art der mehrdeutigen Layer):")
+    lines += [f"    {p} {r} {d}: {n}" for (p, r, d), n in sorted(run.note_details.items())] or ["    keine"]
     lines.append(f"  Blöcke fällig: {run.due}, geprüft: {sum(run.checked.values())}")
     lines += [f"    {p} {o} {r}: {n}" for (p, o, r), n in sorted(run.checked.items())]
     guarded = [g for g in run.groups if g.guarded]
@@ -446,6 +458,8 @@ def summary_text(run: DisplayRun) -> str:
         lines.append(f"  Stapel: {sum(run.stack.values())} ({dict(sorted(run.stack.items()))}), neue Hosts"
                      f" {len(run.new_hosts)}, Datei {run.file or 'keine (Trockenlauf)'}: {run.decision}")
         lines += [f"    {reason}" for reason in run.reasons]
+        lines.append("  Stichprobe tiefer je Profil, Ergebnis und Grund:")
+        lines += [f"    {p} {o} {r}: {n}" for (p, o, r), n in sorted(run.deep.items())]
     return "\n".join(lines)
 
 

@@ -471,8 +471,12 @@ def display_file(display: Mapping[str, Any]) -> str:
     missing, probed = without_3857(display)
     lines.append(f"- K1/K2 zusammen: {missing} von {probed} geprobten Kartendiensten (Schwelle `adr/0039` §4.1:"
                  f" mehr als {A11_SHARE:.0%} oder mehr als {A11_ENTRIES})")
+    lines += ["", "## Einzelheiten der Notizen", ""]
+    lines += [f"- {p} {r} {d}: {n}" for p, r, d, n in display.get("note_details") or []] or ["- keine"]
     lines += ["", "## Prüfung je Profil, Ergebnis und Grund", ""]
     lines += [f"- {p} {o} {r}: {n}" for p, o, r, n in display.get("checked") or []] or ["- keine"]
+    lines += ["", "## Stichprobe tiefer je Profil, Ergebnis und Grund", ""]
+    lines += [f"- {p} {o} {r}: {n}" for p, o, r, n in display.get("deep") or []] or ["- keine"]
     lines += ["", "## Nicht bestanden je Host, Profil und Grund", ""]
     lines += [f"- {h} {p} {r}: {n}" for h, p, r, n in display.get("missed") or []] or ["- keine"]
     lines += ["", "## Geschützt (nichts freigegeben, nichts verborgen)", ""]
