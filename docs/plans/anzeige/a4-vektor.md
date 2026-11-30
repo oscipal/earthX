@@ -1,0 +1,332 @@
+# A4 — Vektor-Dateien und -Dienste über den Weg „Anzeige“: Spike und Plan
+
+- **Aufgabe:** A4 aus `docs/adr/0039-alles-anzeigbare-auf-die-karte.md` §5, §8.2, §8.4 und §10.2; Auftrag von Otto vom
+  30.11.2026.
+- **Autonomiestufe:** laut `adr/0039` §10.2 „C (Spike), dann B“. Dieser PR ist der Spike (Stufe C, `projektplan.md` 1.2:
+  Entscheidungsvorlage) mit dem Plan für den Bau und Fragen F1–F7. **Kein Produktivcode.** Gebaut wird nach deinen
+  Antworten; was vorher eine Antwort braucht, ist in §10 gekennzeichnet.
+- **Geändert:** nur dieser Plan und eine Zeile im Entscheidungslog.
+- **Grundlage:** `adr/0039` (§3, §5, §7, §8, §9, §10, §14), `docs/plans/anzeige/a2-pruefschritt.md` (§2, §5, §6),
+  `docs/plans/anzeige/a3-kartendienste.md` (§11–§17, Antworten F1–F14), `adr/0032` §5.2/§5.3, `adr/0033` §8.5,
+  `adr/0002`, `adr/0013`, `docs/lokale-pruefung.md`, `docs/ui/leitfaden.md`, Entscheidungslog ab 28.11.2026.
+- **Keine Quelle abgerufen.** Gemessen wurde nur an synthetischen Daten in einem Wegwerf-Image dieser Sitzung (§2).
+
+Belegstufen wie im ADR: **M** gemessen in dieser Sitzung, **P** im Repo gelesen, **A** eigene Ableitung.
+
+---
+
+## 1. Voraussetzungen laut `adr/0039`
+
+| Voraussetzung | Stand | Folge |
+|---|---|---|
+| A1 Stufe `display`, Anzeige-Block (Migration 042) | gemergt (#469) | Block hat `artifact` (`display/<id>/<fassung>/`) und `legend = 'style'` schon vorgesehen [P] |
+| A2 Prüfschritt, Profile, Freigabe nach Regeln | gemergt (#470, #471) | Profile `vector-file`, `vector-service` erkennen und zählen schon (Stopp 16 „kommt mit A4“) [P] |
+| F4 Werkzeug: GDAL ≥ 3.8 als `ogr2ogr` im Image | entschieden (Otto, 28.11.2026: 1) | die **Quelle** von GDAL klärt der Spike: §2, F1 |
+| Spike (Stufe C) zu GDAL und den Grenzen aus §5.4 | **fehlte**, liegt mit diesem PR vor | Bau erst nach den Antworten |
+| F3 Auslegung von Prinzip 1 auch für `display/` | entschieden (F3 = 1); **Nachtrag in `adr/0032` §5.3 fehlt** (`adr/0039` §14) | Nachtrag macht die Doku-Runde; die Regel `display-31d` im Objektspeicher kommt mit dem Bau (§3.5) |
+| A3 Kartendienste | gemergt (#473, #476) | keine Voraussetzung; Vorlage für Route, Frontend und Prüfblock |
+
+**Ergebnis:** Formal ist A4 frei (A1, A2, F4). Es fehlte der Spike, den das ADR vor den Bau setzt, und mit ihm einige
+Entscheidungen, die das ADR offen lässt oder die die Messung neu aufwirft (F1–F7). Deshalb baue ich noch nicht.
+
+## 2. Spike: GDAL im Image [M]
+
+**Verfahren:** Wegwerf-Image aus der Basis des Backend-Images (`python:3.12-slim` mit demselben Digest wie
+`backend/Dockerfile`, Debian 13 „trixie“) und `requirements.lock`, einmal ohne und einmal mit
+`apt-get install --no-install-recommends gdal-bin`. Daten: synthetische Punkte, Linien und Flächen als GeoJSON-Folge in einem
+Kasten von 2° × 2°, mit 5 bzw. 10 Spalten, davon eine Klassenspalte mit 7 Werten. Umwandlung mit `ogr2ogr` nach FlatGeobuf
+und von dort nach PMTiles (`MINZOOM=0`, `MAXZOOM` wie angegeben, sonst Vorgaben des Treibers), ohne Netz für GDAL. Rechner
+der Sitzung: 4 Kerne. Nichts davon liegt im Repo.
+
+### 2.1 Was das Debian-Paket bringt
+
+| Frage | Ergebnis |
+|---|---|
+| Version | `gdal-bin` 3.10.3 aus `trixie/main` (≥ 3.8, also mit PMTiles) |
+| Treiber, die §5.3 nennt | GPKG, ESRI Shapefile, GeoJSON, GeoJSONSeq, LIBKML, KML, FlatGeobuf, GML, WFS, OAPIF, **PMTiles**, MVT: alle da |
+| fehlt | **Parquet/Arrow** (GeoParquet): Debian baut GDAL ohne Arrow |
+| Größe | 108 Pakete; Image 255 → 362 MB komprimiert (+107 MB), 1,07 → 1,47 GB auf der Platte (+0,4 GB) |
+| zwei GDAL nebeneinander | `rasterio` bleibt bei seinem GDAL 3.12.2 (147 Treiber, ohne PMTiles), liest CRS aus seiner eigenen `proj.db`; das System-GDAL setzt keine Umgebungsvariable (`GDAL_DATA`, `PROJ_DATA`). `ogr2ogr` läuft als eigener Prozess, die beiden Bibliotheken treffen sich nie im selben Prozess |
+| Bauzeit | `apt-get` rund 10 s |
+
+**Eigener Bau** (Bau-Stufe wie pgvector, M5-43) wäre nur für GeoParquet nötig. Nicht gemessen: Bauzeit (GDAL mit Arrow
+aus den Quellen, geschätzt 20–40 min je Architektur [A]) und Pflege (Arrow-Pakete aus dem Apache-Repo, nicht aus Debian).
+Wie viele Einträge GeoParquet sind, zählt der Prüfblock in §9.
+
+### 2.2 Zeit, Speicher, Größe
+
+| Daten | Objekte | Quelle (GeoJSON) | FlatGeobuf | Zeit FGB | PMTiles | `MAXZOOM` | Zeit PMTiles | Spitze RSS |
+|---|---|---|---|---|---|---|---|---|
+| Flächen, 10 Spalten | 10 000 | 7,4 MB | 3,7 MB | 0,4 s | 8,7 MB | 14 | 7,8 s | 78 MB |
+| Flächen, 10 Spalten | 100 000 | 75 MB | 37 MB | 3,5 s | 55 MB | 14 | 98 s | 201 MB |
+| Linien (20 Punkte), 10 Spalten | 100 000 | 103 MB | 48 MB | 4,4 s | 74 MB | 14 | 177 s | 235 MB |
+| Punkte, 5 Spalten | 1 000 000 | MESS_P_SRC | MESS_P_FGB | MESS_P_TFGB | MESS_P_PMT | 14 | MESS_P_TPMT | MESS_P_RSS |
+| Flächen, 10 Spalten | 1 000 000 | MESS_F_SRC | MESS_F_FGB | MESS_F_TFGB | MESS_F_PMT | 12 | MESS_F_TPMT | MESS_F_RSS |
+
+**Befunde:**
+
+- **FlatGeobuf ist billig** (rund 30 µs je Objekt, halbe Größe des GeoJSON). Der Engpass ist PMTiles.
+- **PMTiles mit GDAL kostet rund 1–2 ms je Fläche bzw. Linie bei `MAXZOOM` 14** und wächst fast linear mit der Zahl der
+  Objekte. MESS_BEFUND_1M
+- **Speicher ist kein Engpass:** Die Spitze liegt weit unter den 4 GB aus §5.4.
+- **Größe:** PMTiles bis z14 sind das 1,2- bis 1,5-Fache der FlatGeobuf-Datei; das liegt in der Schätzung aus §9 des ADR
+  (0,5- bis 2-fach).
+- Die Messung mit synthetischen Kreisen sagt nichts über echte, verwinkelte Flächen (Flurstücke, Gewässer). Die erste echte
+  Messung liefert der erste Lauf bei Otto (Dauer je Import in den Laufdateien).
+
+### 2.3 Netz für GDAL
+
+`gateway` setzt für Raster die Konfiguration von GDAL und gibt nur geprüfte Adressen weiter (`gateway/gdal.py`) [P]. Das
+geht, weil `rasterio` im selben Prozess läuft. `ogr2ogr` ist ein eigener Prozess: Seine Anfragen sähen weder den Takt je
+Host noch `robots.txt` noch den Unterbrecher, und bei WFS und OAPIF holt GDAL die Folgeseiten selbst [A].
+
+**Folge (kein Entscheid nötig, `adr/0039` §5.3 sieht es als Rückfall vor):** Jede Anfrage an die Quelle geht über `gateway`
+in Python: die Datei als ein Download in das Arbeitsverzeichnis, ein Dienst als Folge von Seiten (eigener Seitenleser).
+`ogr2ogr` liest nur lokale Dateien. Gemessen: Mit einem toten Proxy in `GDAL_HTTP_PROXY`, `http_proxy` und `https_proxy`
+und `CPL_VSIL_CURL_ALLOWED_EXTENSIONS` auf einer Endung, die es nicht gibt, schlägt jeder Netzzugriff von `ogr2ogr` fehl
+(MESS_NETZ). Das ist eine zweite Wand; die erste ist, dass der Kern nie eine Adresse an `ogr2ogr` gibt.
+
+## 3. Ablauf und Module (Entwurf für den Bau)
+
+Keine Importregel ändert sich [P, `.importlinter`]. Neue `catalog`-Module kommen in die Verbotsliste des Vertrags `runner`.
+
+```mermaid
+flowchart LR
+  Q[Warteschlange vector-file / vector-service] --> P[Probe über gateway: HEAD bzw. Capabilities, Zahl der Objekte]
+  P -->|Abbruchregel| N[Notiz]
+  P -->|Fassung neu| R[Auftrag earthx_display_import]
+  R --> W[jobs: Kind lädt über gateway, ogr2ogr lokal, Prüfung lokal]
+  W --> U[Hülle: Upload display/, Block display_review, Ergebnis der Prüfung]
+  U --> S[nächster Lauf: Stapel, Stichprobe, Freigabe nach Regeln]
+  S --> V[Route /listed/id/vector/z/x/y.mvt]
+```
+
+### 3.1 Probe (`discovery`, in `PROBES`)
+
+| Profil | Anfrage über `gateway` | Ergebnis |
+|---|---|---|
+| `vector-file` | `HEAD` (bzw. `GET` der ersten Bytes ohne `Content-Length`): Größe, ETag, `Last-Modified`, Medientyp; bei FGB der Kopf (Zahl der Objekte, Ausdehnung) über Range | Block-Entwurf `vector`, Fassung aus ETag bzw. `Last-Modified` und Größe; sonst Notiz (Regel 2, 3, 8, 12) |
+| `vector-service` | WFS 2.0: `GetCapabilities` und `GetFeature` mit `resultType=hits`; OAPIF: `/collections/{id}` und `numberMatched` einer Seite mit `limit=1` | Block-Entwurf mit Fassung aus Zahl und `updated`; über der Grenze Notiz `too_many` (Regel 8; A7 später) |
+
+Die Probe legt keinen sichtbaren Block an. Sie schreibt einen **Auftrag** (§3.2). Die Fassung ist dieselbe Rechnung wie
+`adr/0039` §5.2; ein Eintrag mit sichtbarem Block in derselben Fassung bekommt keinen Auftrag.
+
+### 3.2 Auftrag und Job (`jobs`)
+
+- **Neue Tabelle `earthx_display_import`** (Migration 044, additiv, mit Rückweg): je Eintrag Fassung, Profil, Status
+  (`queued`, `running`, `done`, `failed`), Versuche, Lease, Ergebnis der Prüfung, Dauer, Zahlen (Objekte, Bytes), Grund.
+  Vorbild ist `earthx_overview_request`: Die Tabelle ist die Schnittstelle, `discovery` importiert `jobs` nicht [P].
+- **Hülle** `jobs/display_import.py`, ein eigener Faden wie „overview“, kein Slot eines Nutzers, nicht in der Job-Liste.
+  `jobs` schreibt per SQL ohne `catalog`, wie bei den Pyramiden [P].
+- **Kern** `processing/vector_import.py` im Kind (Aufseher, `adr/0013`), ohne Datenbank und Objektspeicher (B9):
+  1. Download über `readers/vector_source.py` (neu; `readers` darf `gateway`) ins Arbeitsverzeichnis, gedeckelt nach §4.
+     Dienste seitenweise (WFS `startIndex`/`count`, OAPIF `next`), eine Verbindung, 1 s Abstand, `robots.txt`.
+  2. ZIP: genau ein Datensatz eines bekannten Formats, Prüfungen wie `access/aoi_upload.py` (Größe je Mitglied, keine
+     Pfade nach außen); sonst Regel 9.
+  3. `ogr2ogr` ohne Netz (§2.3) mit Zeit- und Speichergrenze (`prlimit`): Quelle → `data.fgb` (EPSG:4326, Spalten nach
+     §4) → `tiles.pmtiles` (EPSG:3857).
+  4. Statistik, automatischer Stil (§5) und die lokale Prüfung (§6).
+- **Upload** durch die Hülle nach `display/{dataset_id}/{fassung}/` (`data.fgb`, `tiles.pmtiles`, `style.json`), danach Block
+  in `display_review` mit `artifact`, `bounds`, `min_zoom`/`max_zoom`, `legend = 'style'`, und das Ergebnis der Prüfung.
+- **Wo es läuft:** im Worker der lokalen Plattform bei Otto, angestoßen vom Prüfschritt im Harvest-Lauf (`adr/0039` §8.1).
+  Ein Import wird damit **einen Lauf später** freigegeben als er angestoßen wurde.
+
+### 3.3 Image
+
+Nach F1. Empfehlung: eine Stufe `worker` im `backend/Dockerfile` (`FROM app` plus `gdal-bin`), nur für den Dienst `jobs`.
+`api`, `tiler`, `catalog-load`, Harvest und der Runner bleiben ohne `ogr2ogr`.
+
+### 3.4 Frist und Verlängerung (`adr/0039` §5.2)
+
+- Regel `display-31d` im Objektspeicher (`compose/objectstore/bootstrap.py`), Prüfung beim Start von `jobs` wie
+  `results-7d` und `overviews-31d` [P]. Bei Otto heißt das: `objectstore-init` einmal neu laufen lassen (Schritt im PR).
+- Die Nachprüfung des Prüfschritts (`recheck_days` 30) fragt die Fassung neu ab. Gleich → Auftrag „verlängern“ (Kopie auf
+  sich selbst mit neuem `checked-at`, wie `extend_version` der Pyramiden); anders → neuer Import; Quelle weg → die Dateien
+  laufen ab und der Block wird `display_hidden` (`check_failed`).
+
+### 3.5 Kachel und Stil an den Browser (`api`)
+
+- `GET /listed/{id}/vector/{z}/{x}/{y}.mvt` und `GET /listed/{id}/style`: Block aus `servable_block` (Zustand des Eintrags
+  nach A1 §5: gesperrt, `link_hidden`, ohne Lizenz, K4 bei `paid_offer: true` → `404`; Grabstein `410`). K5 hat keinen
+  Vektor-Weg (Stufe `display_unmodified`).
+- Kachel aus `tiles.pmtiles` über `objectstore` mit Range: Kopf und Verzeichnis je Prozess gecacht, die Kachel unverändert
+  (`Content-Encoding` wie gespeichert), außerhalb der Stufen oder der Ausdehnung `204`.
+- **PMTiles-Leser:** eigener, rund 200 Zeilen, rein in `readers/pmtiles.py` (Kopf, Verzeichnisse, Hilbert-Kennung der
+  Kachel); keine neue Abhängigkeit [A]. Der Kern nutzt ihn für die lokale Prüfung, `api` über `access`.
+- `X-EarthX-Source: copy`, Cache-Zeit bis zur nächsten Nachprüfung, höchstens 24 h. Zugriffslog ohne Kennung wie A3.
+
+## 4. Grenzen nach der Messung
+
+`adr/0039` §5.4 schlug vor: Datei 1 GB komprimiert / 4 GB entpackt, 5 Mio. Objekte, Dienst 500 000 Objekte, Job 30 min,
+4 GB Speicher, 8 GB Platte, PMTiles bis z14. Nach §2.2 hält die Zeit die Objektzahl nicht: MESS_GRENZE
+
+Vorschlag in F2.
+
+## 5. Automatischer Stil (`adr/0039` §5.5 Punkt 2)
+
+- **Kategorien:** eine Textspalte mit 2–12 Werten, die mindestens 95 % der Objekte deckt; Namen wie `class`, `type`, `art`,
+  `kategorie`, `nutzung` haben Vorrang. Sonst einfarbig nach Geometrie (Fläche halbdurchsichtig mit Kontur, Linie, Punkt).
+- **Farben:** `docs/ui/leitfaden.md` §7 erlaubt Farben außerhalb von `tokens.css` nur für Daten, jede Ausnahme mit Grund in
+  `uiRules.test.ts`. Eine Palette für Klassen gibt es heute nicht (`tokens.css` hat UI-Farben, `colormaps.ts` stetige
+  Paletten) [P]. Wo die Palette liegt und wie `style.json` auf sie zeigt, ist F4.
+- **Startfarbe** aus dem Hash der Kennung, damit zwei Ebenen nebeneinander verschieden sind; niemand wählt Farben je
+  Datensatz.
+- **Legende** aus `style.json`: Klassen mit Farbfeld (`.class-swatch`) bzw. ein Farbfeld je Geometrie, ohne Erklärtext.
+
+## 6. Prüfung eines Vektor-Blocks (`adr/0039` §8.4)
+
+| Prüfung | Regel |
+|---|---|
+| Kachel abrufen | 3 Kacheln im Zoom, bei dem die Ausdehnung 2–4 Kacheln breit ist (Kachelwahl aus A2) |
+| gültig | MVT dekodierbar (`ogr2ogr`-Treiber MVT liest sie), Geometrien gültig; `style.json` nach seinem Schema |
+| nicht leer | mindestens 1 Objekt in mindestens einer der 3 Kacheln; Import mit mindestens 1 Objekt (sonst Regel 13) |
+| sichtbar | Stil hat mindestens eine Ebene mit Deckkraft > 0 |
+| Lage | Ausdehnung der Daten zu mindestens 90 % in der Ausdehnung des Eintrags (um 10 % vergrößert); kein Haufen um 0°/0° |
+| Stichprobe (tiefer) | 3 × 3 Kacheln in zwei weiteren Stufen, nur unter Kacheln mit Inhalt (Vorgabe aus A3) |
+
+**Wo die Prüfung läuft, ist F3:** Der Prüfschritt (`discovery`) darf den Objektspeicher nicht lesen [P, `.importlinter`].
+
+Unverändert aus A3 übernommen: Budget je Host und Lauf (F10, der eigene Takt kostet keinen Versuch), Crawl-delay über 1 s
+heißt kein Bild, `robots.txt` mit Weiterleitungen (F12), Schutz je Host und Profil (F14), Pool je Host.
+
+## 7. Frontend
+
+- „Show on map“ in der Zeile des Data catalogue wie bei A3 (`earthx:display` mit `kind: vector`).
+- Ebene aus einer MapLibre-Vektorquelle `…/listed/{id}/vector/{z}/{x}/{y}.mvt`, Stil aus `…/listed/{id}/style`. Im
+  Layer-Manager wie „Map image“: Auge, Name, Deckkraft, ▲ ▼, Zoom to layer, Entfernen; Process und Download leer (Export
+  ist A8). Marke „Vector“ als `Badge` ohne Tooltip-Erklärung.
+- Klick zeigt die Attribute (F5). Legende nach §5.
+- Texte nur Englisch, keine Hinweistexte, keine Farben von Hand, kein Panel scrollt.
+
+## 8. Last und Läufe [A]
+
+Aus dem Trockenlauf von A2 (`a2-pruefschritt.md` §7): 10 252 `vector-file`, 6 951 `vector-service` erkannt (alle
+Lizenzen; erlaubt laut `adr/0039` §10.1 Nachtrag 8 851 Dateien, 12 755 Dienste, dazu bis 5 073 ZIP).
+
+- **Je Datei:** 1 Probe (`HEAD`) und 1 Download; je Dienst 1–2 Proben und `ceil(Objekte / Seitengröße)` Seiten bei 1 s
+  Abstand. Ein Dienst mit 100 000 Objekten und Seiten zu 1 000 braucht 100 Anfragen und mindestens 100 s.
+- **`per_run` 200 je Profil** (Profile aus A2) und das Budget je Host aus A3 F10 begrenzen die Last. Bei 200 Importen je
+  Lauf und im Mittel MESS_MITTEL je Import braucht ein Lauf MESS_LAUF Rechenzeit im Worker; die Dateien brauchen rund
+  45 Läufe, die Dienste rund 65 [A].
+- Die Verteilung auf Hosts und Formate zählt der Prüfblock in §9.
+
+## 9. Prüfblock für Otto: Formate und Hosts zählen
+
+Liest nur Postgres (Stand `main`), ruft keine Quelle ab, startet keinen Dienst. Grundlage für F1 (Anteil GeoParquet) und
+§8 (Hosts). Schreibt nach `$out`: `formate.csv` (Profil, Format laut Ressource, Einträge), `hosts.csv` (Profil, Host,
+Einträge; je Profil höchstens 25 Hosts). Alle veröffentlichten Einträge, ohne Lizenzklasse (die steht nicht in Postgres).
+
+Aufruf aus dem Wurzelverzeichnis (die PR-Nummer steht nach dem Öffnen des PR hier):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr PR_NUMMER -Name a4-zaehlung
+```
+
+<!-- local-check:a4-zaehlung -->
+```powershell
+$ErrorActionPreference = 'Stop'
+foreach ($name in @('formate.csv', 'hosts.csv')) {
+    Remove-Item -LiteralPath (Join-Path $out $name) -ErrorAction SilentlyContinue
+}
+$cte = @'
+WITH r AS (
+  SELECT e.dataset_id,
+         upper(regexp_replace(coalesce(d->>'format', ''), '[^A-Za-z0-9]', '', 'g')) AS fmt,
+         lower(coalesce(d->>'href', '')) AS href
+  FROM public.earthx_listed_entry e,
+       jsonb_array_elements(CASE WHEN jsonb_typeof(e.content -> 'earthx:distributions') = 'array'
+                                 THEN e.content -> 'earthx:distributions' ELSE '[]'::jsonb END) d
+  WHERE e.state = 'published'
+), k AS (
+  SELECT dataset_id, href,
+         CASE WHEN fmt IN ('WFS', 'WFSSRVC', 'OGCWFS', 'OGCAPIFEATURES') OR href ~ '[?&]service=wfs(&|$)' THEN 'vector-service'
+              WHEN fmt IN ('SHP', 'SHAPE', 'SHAPEFILE', 'ESRISHAPEFILE', 'GPKG', 'GEOPACKAGE', 'GEOJSON', 'KML', 'KMZ',
+                           'FLATGEOBUF', 'FGB', 'GEOPARQUET', 'PARQUET', 'GML', 'ZIP') THEN 'vector-file'
+              WHEN fmt = '' AND href ~ '\.(shp|gpkg|geojson|kml|kmz|fgb|parquet|gml|zip)([?#]|$)' THEN 'vector-file'
+         END AS profile,
+         CASE WHEN fmt = '' THEN 'ext:' || coalesce(substring(href from '\.([a-z0-9]{2,8})([?#]|$)'), 'none') ELSE fmt END AS format
+  FROM r
+)
+'@
+$queries = [ordered]@{
+    'formate.csv' = $cte + 'SELECT profile, format, count(DISTINCT dataset_id) AS entries FROM k WHERE profile IS NOT NULL GROUP BY 1, 2 ORDER BY 1, 3 DESC;'
+    'hosts.csv'   = $cte + 'SELECT profile, host, entries FROM (SELECT profile, substring(href from ''^https?://([^/:?#]+)'') AS host, count(DISTINCT dataset_id) AS entries, row_number() OVER (PARTITION BY profile ORDER BY count(DISTINCT dataset_id) DESC) AS n FROM k WHERE profile IS NOT NULL GROUP BY 1, 2) t WHERE n <= 25 ORDER BY 1, 3 DESC;'
+}
+foreach ($name in $queries.Keys) {
+    Write-Host "Zaehle $name (psql) ..."
+    $lines = $queries[$name] | docker compose run --rm --no-deps -T --entrypoint sh postgres -c 'PGPASSWORD=$POSTGRES_PASSWORD psql -h postgres -X -q -v ON_ERROR_STOP=1 -U $POSTGRES_USER -d $POSTGRES_DB -A -F , -P footer=off'
+    if ($LASTEXITCODE -ne 0) { throw "psql endete mit Exit-Code $LASTEXITCODE bei $name" }
+    $lines | Out-File -Encoding utf8 (Join-Path $out $name)
+    $lines | ForEach-Object { Write-Host $_ }
+}
+foreach ($name in $queries.Keys) {
+    $path = Join-Path $out $name
+    if (-not (Test-Path -LiteralPath $path) -or @(Get-Content -LiteralPath $path).Count -lt 2) { throw "$name fehlt oder ist leer" }
+}
+Write-Host 'Fertig.'
+```
+<!-- /local-check -->
+
+Erwartet: je Profil die Formate mit Zahl (darunter `GEOPARQUET`/`PARQUET` und `ZIP`) und die 25 größten Hosts; keine
+Kennung, kein Pfad.
+
+## 10. Schnitt und Reihenfolge des Baus
+
+`adr/0039` §10.2 schätzt „Spike + 4 PRs“; je Aufgabe sind höchstens zwei Draft-PRs erlaubt. Vorschlag in F6:
+
+1. **PR 1 (dieser):** Spike und Plan. Nach deinen Antworten kommt hier der Backend-Teil für Dateien dazu: Stufe `worker`,
+   Probe `vector-file`, Migration 044, `readers/vector_source.py` (Datei), `readers/pmtiles.py`, Kern, Hülle, Frist,
+   Prüfung, Laufdateien.
+2. **PR 2** (zweiter `claude/`-Branch, gestapelt): Route, Stil, Frontend-Ebene, Klick, Legende, Browser-Check.
+3. **A4b (eigene Aufgabe):** `vector-service` (Seitenleser WFS/OAPIF, `numberMatched`), weil derselbe Kern dann nur einen
+   zweiten Leser braucht.
+
+**Braucht eine Antwort vor dem Bau:** F1 (Image), F2 (Grenzen), F3 (Ort der Prüfung). F4 und F5 brauchen eine Antwort vor
+PR 2. F6 und F7 betreffen nur Schnitt und Umfang.
+
+**Tests beim Bau:** synthetische Fixtures unter `tests/fixtures/display/` (GeoJSON, Shapefile im ZIP, GPKG, KML, kaputte
+und bösartige ZIP, leere Geometrie, falsche Lage); Kern mit echtem `ogr2ogr` nur, wo es im Image liegt (Marke wie bei
+GDAL-Treibern), sonst ein Doppel; PMTiles-Leser gegen eine von `ogr2ogr` erzeugte Datei als Fixture; Route mit jedem
+Zustand des Eintrags und `paid_offer`; Frontend Einheitstests und ein Browser-Check mit nachgestellten Antworten.
+
+## 11. Fragen an Otto
+
+**F1 — Woher kommt GDAL, und in welches Image (§2.1, §3.3)?**
+1. Debian-Paket `gdal-bin` 3.10.3 in einer eigenen Stufe `worker` (`FROM app`), nur für `jobs`; GeoParquet bekommt die
+   Notiz `driver_missing` (Regel 16) und wird gezählt **(Empfehlung)**
+2. Debian-Paket im gemeinsamen Image `app`: alle Dienste und der Runner tragen `ogr2ogr` (+0,4 GB auf der Platte)
+3. Eigener Bau von GDAL mit Arrow/Parquet in einer Bau-Stufe, damit auch GeoParquet geht; Bauzeit und Pflege kommen dazu
+
+**F2 — Grenzen für den Import (§4)?** MESS_F2_TEXT
+1. MESS_F2_O1 **(Empfehlung)**
+2. MESS_F2_O2
+3. Wie im ADR (5 Mio. Objekte, z14, 30 min); was die Zeit sprengt, scheitert zweimal und bleibt gelistet (Regel 10)
+
+**F3 — Wo wird ein Vektor-Block geprüft (§6)?** `discovery` darf den Objektspeicher nicht lesen.
+1. Im Kern direkt nach dem Import an den lokalen Dateien (dieselbe Kachelwahl, derselbe PMTiles-Leser wie die Route); die
+   Hülle liest nach dem Upload 3 Kacheln aus dem Objektspeicher zurück und vergleicht sie; der Prüfschritt übernimmt das
+   Ergebnis für Stapel und Stichprobe. Keine Importregel ändert sich **(Empfehlung)**
+2. Der Prüfschritt bekommt Lesezugriff auf den Objektspeicher (Importregel lockern; braucht deine Entscheidung)
+3. Der Prüfschritt fragt die Route von `api` im Netz der Plattform (Ausnahme von „nur über `gateway`“)
+
+**F4 — Farben des automatischen Stils (§5)?**
+1. Neue Palette für Klassen (12 Farben, hell und dunkel) als Tokens in `tokens.css`, Ausnahme in `uiRules.test.ts`;
+   `style.json` nennt nur die Nummer der Farbe, das Frontend baut daraus den MapLibre-Stil **(Empfehlung)**
+2. Palette im Backend, `style.json` mit festen Farben als MapLibre-Stil (wie im ADR wörtlich; folgt dem Thema nicht)
+3. Stufen einer vorhandenen Colormap aus `colormaps.ts` (für Klassen schlechter zu unterscheiden)
+
+**F5 — Wo stehen die Attribute nach einem Klick (§7)?** Bis zu 100 Spalten; kein Panel darf scrollen.
+1. Im Inspector unter „Attributes“, Name und Wert in der Reihenfolge der Quelle, 12 Zeilen je Seite mit ‹ › **(Empfehlung)**
+2. Als Popup an der Stelle des Klicks, ebenso mit Seiten
+3. Nur die ersten 12 Spalten, ohne Seiten
+
+**F6 — Schnitt (§10)?**
+1. Wie §10: dieser PR plus Backend für Dateien, PR 2 Route und Frontend; die Dienste (WFS/OAPIF) als eigene Aufgabe A4b
+   **(Empfehlung)**
+2. Dienste in PR 1 mit; PR 1 wird dann rund doppelt so groß
+3. Vier PRs wie im ADR, über zwei Sitzungen
+
+**F7 — ZIP mit mehreren Datensätzen (Regel 9)?** Laut ADR bleibt ein ZIP mit mehr als einem Datensatz gelistet.
+1. So lassen und im Lauf zählen, wie oft es vorkommt; danach entscheidest du **(Empfehlung)**
+2. Den größten Datensatz nehmen
+3. Alle Datensätze als eigene Ebenen in einer PMTiles-Datei
