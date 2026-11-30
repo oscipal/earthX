@@ -1,0 +1,63 @@
+# Lokale Prüfläufe mit einer Zeile
+
+Ein Plan kann einen Prüflauf für Otto mitbringen: einen PowerShell-Block, den Otto nicht aus dem Chat kopiert, sondern mit einer Zeile startet. Das Skript `scripts/local-check.ps1` holt den PR, zeigt den Block, fragt, führt ihn aus und geht zurück auf den alten Branch. Ottos Rechner: Windows PowerShell 5.1, kein lokales Python, alles läuft über `docker compose`.
+
+## Aufruf
+
+Im Wurzelverzeichnis des Repos, mit sauberem Arbeitsstand:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 480
+```
+
+`-Name <name>` wählt den Block, wenn die Plan-Dateien des PR mehrere haben. Ohne `-Name` und mit mehreren Blöcken listet das Skript sie auf und bricht ab.
+
+Was das Skript tut, in dieser Reihenfolge:
+
+1. Prüft: Repo-Wurzel, sauberer Arbeitsstand, `gh` angemeldet, kein Harvest-Lauf (weder `lauf.lock` mit lebendem Prozess noch ein Container der Dienste des Profils `harvest`). Sonst bricht es ab.
+2. Merkt sich den aktuellen Branch und holt den PR mit `gh pr checkout`.
+3. Sucht Blöcke in den Dateien `docs/plans/**/*.md`, die der PR ändert. Blöcke in anderen Dateien zählen nicht.
+4. Lehnt Blöcke ab, die gegen die Regeln unten verstoßen (Vorprüfung), zeigt den Block und fragt J/N.
+5. Setzt die Ausgabe auf UTF-8 und `$out` auf `..\earthx-ausgaben\<pr>-<name>\`. Dieser Ordner liegt neben dem Checkout, nie darin; das Skript prüft es.
+6. Führt den Block in einem eigenen PowerShell-Prozess aus und schreibt das Protokoll nach `$out\lauf.txt`. Den ausgeführten Block legt es als `$out\block.ps1` daneben.
+7. Wechselt immer zurück auf den gemerkten Branch, auch nach einem Fehler. Der lokale Branch des PR bleibt stehen.
+8. Nennt zum Schluss die Dateien in `$out` mit Pfad. Ein Block, der das Repo verändert hat, ist ein Fehler.
+
+Das Skript ruft selbst keine Quelle ab.
+
+## Marker
+
+Ein Prüflauf steht im Plan als `powershell`-Block zwischen zwei Markerzeilen, jede am Zeilenanfang:
+
+````text
+<!-- local-check:a2a-zaehlung -->
+```powershell
+# ... der Block ...
+```
+<!-- /local-check -->
+````
+
+- `<name>`: Kleinbuchstaben, Ziffern und `-`, am Anfang kein `-`.
+- Zwischen Marker und Fence dürfen Leerzeilen stehen, im Block steht kein weiterer Fence.
+- Das Skript liest nur `docs/plans/**/*.md`. Diese Datei zeigt den Marker nur als Beispiel; sie wird nie durchsucht.
+- Ein Plan, der das Format erklärt, verlinkt hierher und schreibt den Marker nicht selbst an den Zeilenanfang.
+
+Vorbild für den Aufbau eines Blocks ist `a2a-zaehlung` in `docs/plans/anzeige/a2a-lizenzregeln.md` (§6, dort noch mit dem alten Marker).
+
+## Regeln für Blöcke
+
+- **`$out` ist gesetzt.** Der Block schreibt nur dorthin und legt keine eigenen Pfade an (kein `..\earthx-ausgaben\...` im Block, kein `New-Item` für `$out`). Ins Repo schreibt er nichts; ist der Arbeitsstand danach nicht mehr sauber, meldet das Skript einen Fehler.
+- **Der Block liest die lokale Datenbank nur.** Er wendet keine Migrationen des Branches an:
+  - kein `docker compose up`, `start`, `restart`, `stop`, `down`, `create`;
+  - Container mit Code vom Branch nur mit `docker compose run --rm --no-deps <dienst> ...`, `--no-deps` in derselben Zeile wie `run`. Ohne `--no-deps` startet `run` über `depends_on` den Schritt `catalog-load`, und der wendet die Migrationen des Branches an;
+  - `catalog-load`, `pgstac-migrate`, `earthx.catalog.load` und `pypgstac` kommen im Block nicht vor;
+  - Postgres läuft schon (aus `main`); der Block liest dort mit `docker compose exec -T postgres psql ...`.
+- **Die Vorprüfung** des Skripts prüft diese Regeln zeilenweise als Hilfe für den Autor. Sie ist kein Schloss: Otto liest den Block vor dem J/N.
+- **PowerShell 5.1.** Keine Syntax erst ab PowerShell 7 (`? :`, `??`, `?.`, `&&`, `||` zwischen Befehlen, `-Parallel`). Fehler mit `throw` melden, nach jedem nativen Befehl `$LASTEXITCODE` prüfen: 5.1 stoppt bei einem Exit-Code ungleich 0 nicht von selbst. Der Block endet mit Exit-Code 0, wenn alles gelaufen ist.
+- **Keine Rückfrage im Block** (`Read-Host`): Der Block läuft ohne Eingabe.
+- **Ausgaben, die Otto weitergibt**, enthalten keine Secrets, internen URLs, Kennungen oder exakten AOIs (`CLAUDE.md`, Unverrückbar).
+- **Der Plan nennt den Aufruf** mit PR-Nummer und Namen, damit Otto ihn nur noch einfügt.
+
+## Offen
+
+- **Lokale Images.** Ein Block mit `docker compose run --build` baut das Image des Dienstes aus dem Branch und überschreibt das lokale Image gleichen Namens. Wie das Skript es danach auf den Stand von `main` zurückstellt, ist noch nicht entschieden (Frage im PR). Bis dahin: `docker compose build <dienst>` auf `main`.
