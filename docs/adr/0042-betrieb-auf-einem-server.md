@@ -145,7 +145,7 @@ Das **ersetzt** „64 GB ECC, ≥ 1 TB NVMe“ aus F3 (M6-Plan §12a).
 
 **Passt der Bedarf?** Nach M6-Plan §3 reichen 64 GB und rund 0,5 TB lokale Platte. Die Objekte (Ergebnisse, Übersichten, Anzeige-Dateien aus A4/A6, bis ~1 TB) liegen im Hetzner Object Storage (F17), nicht auf dem Server [A]. Lokal liegen Postgres (10–15 GB bei 10⁶ Einträgen), WAL, Arbeitsordner der Worker (~10 GB), Images und Ausgaben der Harvest-Läufe. „≥ 1 TB“ kam aus der ersten Fassung von F3 und hatte keinen Bedarf als Grund.
 
-**Folge für den Plan:** Die Zeilen „64 GB ECC, ≥ 1 TB“ in M6-Plan §0, §3, §4.2, §10 und §12a tragen einen Nachtrag (§14). Der Treffer „AX42-1 187,30 €“ aus M6-Plan §4.1 war der Preis des AX42-2; die Spanne „46–57 €“ ist überholt [A, Vergleich mit dem Konfigurator].
+**Folge für den Plan:** M6-Plan §4.1, §4.2, §10, §11 und §12a tragen einen Nachtrag (§14); wo §0 und §3 noch „64 GB ECC, ≥ 1 TB“ nennen, gilt der Nachtrag in §12a. Der Treffer „AX42-1 187,30 €“ aus M6-Plan §4.1 war der Preis des AX42-2; die Spanne „46–57 €“ ist überholt [A, Vergleich mit dem Konfigurator].
 
 ### 4.3 Standort FSN1 und gemessener Nachteil (M6-01)
 

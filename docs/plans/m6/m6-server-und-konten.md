@@ -119,6 +119,8 @@ Gerechnet für **10⁶ gelistete Einträge** (M5-35 F3 = 1) und die heutigen vol
 
 **Nachtrag Otto (30.11.2026), Preis der AX-Klasse:** Laut Suchtreffern kostet ein AX42 mit 64 GB rund **46–57 € je Monat netto**, CCX33 seit der Preisrunde vom 15.06.2026 rund 138 € [S; trackvps.com/hetzner-cloud-pricing, bex.co vom 17.09.2026, sideship.moritarot.com; gelesen 30.11.2026]. Die Zeile oben (AX42-1 187,30 €) stammt aus einem anderen Suchtreffer und widerspricht dem; die Recherche hatte die Dedicated-Preise schon als widersprüchlich vermerkt. **Preis vor der Bestellung auf hetzner.com prüfen.** Ob das Grundmodell schon ≥ 1 TB NVMe je Platte hat oder ein Aufpreis für größere Platten anfällt, ist offen (§11, O1).
 
+**Nachtrag M6-02 (30.11.2026, `adr/0042` §4.2, §11):** Die Preise dieses Abschnitts sind überholt. Gewählt ist der **AX42-1** in FSN1 für 97,30 € plus 1,70 € IPv4, also 99,00 € je Monat netto, einmalig 49 € Einrichtung [P, Otto, Konfigurator 30.11.2026]. Der Treffer „AX42-1 187,30 €“ war der Preis des AX42-2 (mit ECC); die Spanne 46–57 € trifft nicht zu.
+
 **Verwaltetes Postgres** gibt es mit pgvector und PostGIS bei OVH, STACKIT, Exoscale, UpCloud, IONOS und AWS [S], bei Hetzner nicht [S]. Ob pgstac (eigene Rollen, Schema, Migration) dort läuft und welche pgvector-Fassung (`halfvec` braucht ≥ 0.7, `adr/0026` §14 verlangt ≥ 0.8.4) angeboten wird, ist bei keinem Anbieter geklärt (§11). **Empfehlung [A], mit F1 = 2 ohnehin so:** Postgres selbst im Compose wie heute (eigenes Image aus M5-43), weil pgstac, pgvector-Fassung und Messwerte daran hängen; verwaltetes Postgres erst mit einem zweiten Server.
 
 **Abuse-Regeln:** Hetzner verbietet laut Suchtreffer „the scanning of foreign networks or foreign IP addresses“ und darf ohne Vorankündigung sperren [S]. Ein Harvest über HTTP mit eigenem `User-Agent`, `robots.txt` und Abstand je Host ist kein Portscan [A]; ob Hetzner das bei Tausenden Hosts genauso sieht, ist nicht belegt (§11). Für IP-Bereiche von Hetzner oder OVH als schlechter angesehen als AWS fand sich kein Beleg; Hetzner-Adressen gelten bei IP-Diensten als Rechenzentrum [S].
@@ -146,6 +148,8 @@ Die Empfehlung der Fassung 1 war CCX33 mit 32 GB und Wechsel nach Messwerten; na
 | **Ausfall heißt Wiederherstellen** | Defekte Hardware tauscht Hetzner, aber Betriebssystem und Daten stellt Otto selbst wieder her; bei Totalverlust neuer Server | RAID 1 gegen Plattenausfall; `deploy/setup.sh` und `docs/betrieb.md` (M6-05) für den Neuaufbau; Sicherung bei einem zweiten Anbieter (M6-08); RTO im Restore-Test gemessen; Objektspeicher liegt getrennt beim verwalteten S3 und überlebt den Server |
 
 Dazu [A]: Software-RAID (mdadm) und Überwachung der Platten (SMART, Zustand des RAID) gehören in M6-05 und M6-09; Firewall auf dem Rechner (nftables), weil die Cloud-Firewall entfällt.
+
+**Nachtrag M6-02 (30.11.2026, Otto 14:55; `adr/0042` §4.2, §5):** F3 ist neu entschieden: **AX42-1** in FSN1, AMD Ryzen 7 PRO 8700GE (8 Kerne/16 Threads), **64 GB DDR5 ohne ECC**, 2 × 512 GB NVMe im RAID 1 (mdadm), 1 Gbit/s, Traffic unbegrenzt. Das ersetzt „64 GB ECC, ≥ 1 TB NVMe“ hier, in §0 und in §3. Grund: ECC kostet bei Hetzner in jeder Klasse rund 90 € je Monat mehr (AX42-2 187,30 €, EX63-4 237,30 € gegen EX63-1 147,30 €) [P, Otto, Konfigurator 30.11.2026]; nach §3 reichen 64 GB und ~0,5 TB lokal, weil die Objekte im Object Storage liegen. Ausgleich: Postgres mit Daten-Prüfsummen, nächtliche Sicherung mit Object Lock (M6-08), monatlicher Restore-Test; Wiedervorlage ECC in M6-14/M6-15, vor dem ersten Konto. Der Standort hat einen gemessenen Nachteil: +0,8 s bei kalten Kacheln aus Oregon, für EU-Quellen abgeleitet rund +0,1 s (M6-01).
 
 ### 4.3 Form des Deployments (F4)
 
@@ -530,6 +534,8 @@ Zum Vergleich (Fassung 1): Hetzner Cloud CCX33 mit Volume rund 165 €, CCX43 ru
 
 Nicht enthalten: Rechtsrat (M6-12, M6-14), Teil 2 (Identity-Provider je nach M6-15; selbst betrieben ohne Lizenzkosten [A]), Umsatzsteuer.
 
+**Nachtrag M6-02 (30.11.2026, `adr/0042` §11):** Die Tabelle ist überholt. Neu gerechnet: Server AX42-1 97,30 €, IPv4 1,70 € [P, Otto, Konfigurator 30.11.2026], Object Storage 6,49 € [S], Sicherung 0,70–1,50 € [S], Domain 0,30–1,00 € [S], Überwachung und Images 0; **Summe rund 106–108 € je Monat netto**, dazu 49 € Einrichtung einmalig. Mit der A-Reihe +5–9 € für ~1 TB mehr im Object Storage [S, widersprüchlich]. ECC (AX42-2) kostete +90 € je Monat.
+
 ---
 
 ## 11. Offene Punkte, die aus der Session nicht erreichbar sind
@@ -551,6 +557,8 @@ Nicht enthalten: Rechtsrat (M6-12, M6-14), Teil 2 (Identity-Provider je nach M6-
 | O13 | Ob PRs einer GitHub-App die Pflicht-Checks auslösen (Backlog „Onboarding V5, V7“) | S: Ereignisse eines App-Tokens starten Workflows, nur die des eingebauten `GITHUB_TOKEN` nicht | M6-10 PR 2 |
 | O14 | Rechtstexte (Impressum, Datenschutzerklärung, Nutzungsbedingungen), Attribution der Basiskarte (UI-02) | offen | Otto mit Rechtsrat, M6-12 |
 | O15 | Primärtexte RFC 9309, 9110, 6585 | S | bei Bedarf; die Regeln sind in `gateway` schon umgesetzt (M5-18) |
+
+**Nachtrag M6-02 (30.11.2026, `adr/0042` §11):** **O1 ist erledigt:** Preis, Platten, Einrichtung und IPv4 stehen aus Ottos Konfigurator fest (P); Traffic des Servers unbegrenzt. Neu offen sind O-K1 (Traffic zwischen Object Storage und dediziertem Server), O-K2 (Laufzeit, Einrichtung beim Umzug), O-K3 (Preis je TB über 1 TB) und O-K4 (ECC-Varianten in Suchtreffern nicht bestätigt), siehe `adr/0042` §11. O5 ist mit M6-01 beantwortet; O-M1 hängt an M6-05, O-M2 an M6-13 (`adr/0042` §4.3).
 
 Für eine zweite Runde mit Primärquellen müssten die Hosts aus §4 (Einleitung) für die Sitzung freigegeben werden.
 
@@ -660,6 +668,8 @@ Beantwortet am 30.11.2026, siehe §12a. Die Fragen bleiben im Wortlaut der Fassu
 - **F17 = 1:** O3 gilt laut Hetzner-Doku als erfüllbar (Bucket-Policy mit freigegebenen Schlüsseln, `docs.hetzner.com/storage/object-storage/faq/s3-credentials`); Object Lock gibt es dort auch. M6-03 bestätigt den Lebenszyklus mit Präfix am Testkonto.
 
 **Folgen [A]:** Für M6-01 und den Server gilt die Freigabe der Kosten erst mit der jeweiligen Bestellung durch Otto (Projektplan §1.1). Postgres läuft selbst im Compose (kein verwaltetes Postgres bei Hetzner). Die Antworten gehen mit M6-02 in den ADR „Betrieb auf einem Server“.
+
+**Nachtrag M6-02 (30.11.2026):** Die Antworten stehen als Entscheidung in `adr/0042` (Entwurf). **F3 ist neu entschieden** (Otto, 30.11.2026, 14:55): AX42-1 in FSN1, 64 GB ohne ECC, 2 × 512 GB NVMe im RAID 1; das ersetzt den Punkt F3 oben (Begründung und Ausgleich in §4.2). Neue Fragen G1–G5 an Otto stehen in `adr/0042` §13.
 
 ---
 
