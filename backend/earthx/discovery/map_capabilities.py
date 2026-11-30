@@ -1,0 +1,535 @@
+"""The capabilities of a WMS or WMTS as a display block, or the note why the service shows nothing (adr/0039 §4, §8.2,
+§8.5; A3 plan §2, §3).
+
+Pure: the probe (``discovery.display_probe``) fetches, this module reads. A service gets a block only in EPSG:3857 (WMS
+``CRS``/``SRS``; WMTS a matrix set whose matrices are the grid of Web Mercator), with a layer the rules make
+unambiguous, an image format the map takes and an address over ``https`` without user, password or key. Nothing is
+reprojected (Otto, 30.11.2026): a service without EPSG:3857 is the note ``no_3857``, one that names only a code of the
+same projection (``EPSG:900913`` …) ``no_3857_alias`` (A3 plan F2).
+
+XML is read only with ``defusedxml`` and by local names, whatever namespace a server writes. The address of the
+resource is only read; it never leaves the block.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import re
+from collections.abc import Iterator, Mapping, Sequence
+from dataclasses import dataclass, field
+from typing import Any
+from xml.etree.ElementTree import Element
+
+from defusedxml import ElementTree as DefusedET
+from defusedxml.common import DefusedXmlException
+
+from earthx.catalog.display import DisplayKind
+from earthx.catalog.display_tiles import BlockAddress, Bounds, quote_value, split_query, unquote_value, with_query
+
+__all__ = [
+    "IMAGE_FORMATS",
+    "Found",
+    "capabilities_url",
+    "read_wms",
+    "read_wmts",
+]
+
+#: The formats a map image may have, in the order a block takes them (transparency first).
+IMAGE_FORMATS = ("image/png", "image/webp", "image/jpeg")
+#: The codes of the same projection that are not EPSG:3857 itself.
+ALIASES = frozenset({"900913", "102100", "102113", "3785"})
+#: The scale denominator of zoom 0 of Web Mercator at 256 px tiles and 0.28 mm pixels (OGC 17-083r4).
+SCALE_Z0 = 559082264.0287178
+#: Half the width of Web Mercator in metres, the corner of its grid.
+CORNER = 20037508.342789244
+TILE_SIZE = 256
+MAX_ZOOM = 24
+#: The parameters of OGC services that a probe or a tile sets itself; every other parameter of an address stays.
+_OGC_KEYS = frozenset({
+    "service", "request", "version", "acceptversions", "layers", "layer", "styles", "style", "format", "bbox", "width",
+    "height", "crs", "srs", "transparent", "bgcolor", "exceptions", "tilematrixset", "tilematrix", "tilerow", "tilecol",
+    "sections", "updatesequence",
+})
+#: As the display queue (abort rule 2): an address with such a key in its query is behind a key.
+_SECRET_KEYS = frozenset({"token", "access_token", "apikey", "api_key", "key", "auth", "password", "sig", "signature"})
+#: As migration 042 asks of an address: https, a host, nothing secret before the path.
+_ADDRESS = re.compile(r"https://[^/?#\s@]+([/?#]|$)")
+_PLACEHOLDER = re.compile(r"\{([^{}]*)\}")
+_TOKENS = frozenset({"{z}", "{zz}", "{x}", "{y}"})
+_XLINK = "{http://www.w3.org/1999/xlink}href"
+_MAX_ATTRIBUTION = 300
+
+
+@dataclass(frozen=True, slots=True)
+class Found:
+    """A block read from the capabilities and the attribution of the source."""
+
+    address: BlockAddress
+    attribution: str | None = None
+
+
+# --- Addresses ------------------------------------------------------------------------------------------------------
+
+
+def _param(href: str, key: str) -> str | None:
+    for name, value in split_query(href)[1]:
+        if name.lower() == key:
+            return unquote_value(value).strip() or None
+    return None
+
+
+def capabilities_url(href: str, service: str) -> str:
+    """The address of the capabilities: a WMTS document named ``….xml`` as it is, else the address without the OGC
+    parameters and with ``SERVICE`` and ``REQUEST=GetCapabilities``."""
+    base, pairs = split_query(href.strip())
+    if service == "WMTS" and base.lower().endswith(".xml"):
+        return with_query(base, pairs)
+    keep = [(key, value) for key, value in pairs if key.lower() not in _OGC_KEYS]
+    return with_query(base, keep, {"SERVICE": service, "REQUEST": "GetCapabilities"})
+
+
+def _unsafe(url: str) -> str | None:
+    """Why an address may not go into a block (abort rule 2): ``http_only`` or ``credentials``; ``None`` where it may."""
+    if not url.lower().startswith("https://"):
+        return "http_only"
+    if not _ADDRESS.match(url) or any(ch.isspace() for ch in url):
+        return "credentials" if "@" in url.split("/", 3)[2] else "http_only"
+    if {key.lower() for key, _ in split_query(url)[1]} & _SECRET_KEYS:
+        return "credentials"
+    return None
+
+
+def _service_base(url: str) -> tuple[str, list[tuple[str, str]]]:
+    base, pairs = split_query(url.strip())
+    return base, [(key, value) for key, value in pairs if key.lower() not in _OGC_KEYS]
+
+
+# --- XML ------------------------------------------------------------------------------------------------------------
+
+
+def _local(tag: Any) -> str:
+    return tag.rsplit("}", 1)[-1] if isinstance(tag, str) else ""
+
+
+def _kids(element: Element | None, name: str) -> list[Element]:
+    return [] if element is None else [child for child in element if _local(child.tag) == name]
+
+
+def _kid(element: Element | None, *path: str) -> Element | None:
+    for name in path:
+        if element is None:
+            return None
+        element = next(iter(_kids(element, name)), None)
+    return element
+
+
+def _text(element: Element | None, *path: str) -> str | None:
+    found = _kid(element, *path) if path else element
+    text = (found.text or "").strip() if found is not None else ""
+    return text or None
+
+
+def _href(element: Element | None) -> str | None:
+    if element is None:
+        return None
+    value = (element.get(_XLINK) or element.get("href") or "").strip()
+    return value or None
+
+
+def _parse(body: bytes) -> Element | None:
+    try:
+        return DefusedET.fromstring(body)
+    except (DefusedET.ParseError, DefusedXmlException, ValueError):
+        return None
+
+
+def _float(text: str | None) -> float | None:
+    try:
+        value = float(text) if text is not None else None
+    except ValueError:
+        return None
+    return value if value is not None and math.isfinite(value) else None
+
+
+def _bounds(west: float | None, south: float | None, east: float | None, north: float | None) -> Bounds | None:
+    if None in (west, south, east, north):
+        return None
+    assert west is not None and south is not None and east is not None and north is not None
+    if not (-180 <= west <= 180 and -180 <= east <= 180 and -90 <= south < north <= 90) or west == east:
+        return None
+    return west, south, east, north
+
+
+def _union(boxes: Sequence[Bounds | None]) -> Bounds | None:
+    found = [box for box in boxes if box is not None]
+    if len(found) != len(boxes) or not found:
+        return None
+    if len(found) == 1:
+        return found[0]
+    if any(box[0] > box[2] for box in found):
+        return None
+    return (min(b[0] for b in found), min(b[1] for b in found), max(b[2] for b in found), max(b[3] for b in found))
+
+
+def _attribution(text: str | None) -> str | None:
+    words = " ".join((text or "").split())
+    return words[:_MAX_ATTRIBUTION] or None
+
+
+def _epsg(text: str) -> str | None:
+    """The EPSG code a CRS names (``EPSG:3857``, ``urn:ogc:def:crs:EPSG::3857``, ``…/def/crs/EPSG/0/3857``)."""
+    upper = text.strip().upper()
+    if "EPSG" not in upper:
+        return None
+    found = re.search(r"(\d+)$", upper)
+    return found.group(1) if found else None
+
+
+def _projection(codes: set[str]) -> str | None:
+    """``None`` where EPSG:3857 is among the codes, else the note."""
+    if "3857" in codes:
+        return None
+    return "no_3857_alias" if codes & ALIASES else "no_3857"
+
+
+def _version(*fields: Any) -> str:
+    """The version of a block: a hash over what it would show, so that a new ``UpdateSequence`` alone is none."""
+    return hashlib.sha256(json.dumps(fields, default=str).encode("utf-8")).hexdigest()[:16]
+
+
+def _format(offered: Sequence[str]) -> str | None:
+    names = {name.strip().lower() for name in offered}
+    return next((name for name in IMAGE_FORMATS if name in names), None)
+
+
+def _legend(url: str | None) -> str | None:
+    return url if url is not None and _unsafe(url) is None else None
+
+
+# --- WMS ------------------------------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class _Layer:
+    name: str | None
+    depth: int
+    codes: frozenset[str]
+    bounds: Bounds | None
+    styles: tuple[tuple[str, str | None], ...]
+    attribution: str | None
+    zooms: tuple[int | None, int | None]
+
+
+@dataclass(frozen=True, slots=True)
+class _Inherited:
+    codes: frozenset[str] = frozenset()
+    bounds: Bounds | None = None
+    styles: tuple[tuple[str, str | None], ...] = ()
+    attribution: str | None = None
+    zooms: tuple[int | None, int | None] = (None, None)
+
+
+def _wms_bounds(layer: Element) -> Bounds | None:
+    box = _kid(layer, "EX_GeographicBoundingBox")
+    if box is not None:
+        return _bounds(*(_float(_text(box, name)) for name in (
+            "westBoundLongitude", "southBoundLatitude", "eastBoundLongitude", "northBoundLatitude")))
+    box = _kid(layer, "LatLonBoundingBox")
+    if box is not None:
+        return _bounds(*(_float(box.get(name)) for name in ("minx", "miny", "maxx", "maxy")))
+    return None
+
+
+def _wms_zooms(layer: Element, inherited: tuple[int | None, int | None]) -> tuple[int | None, int | None]:
+    """``MaxScaleDenominator`` gives the least zoom, ``MinScaleDenominator`` the greatest (WMS 1.3.0)."""
+    largest, smallest = _float(_text(layer, "MaxScaleDenominator")), _float(_text(layer, "MinScaleDenominator"))
+    if largest is None and smallest is None:
+        return inherited
+    # Shown where the scale of the zoom, SCALE_Z0 / 2^z, lies between the two.
+    low = min(MAX_ZOOM, max(0, math.ceil(math.log2(SCALE_Z0 / largest) - 1e-6))) if largest and largest > 0 else None
+    high = max(-1, min(MAX_ZOOM, math.floor(math.log2(SCALE_Z0 / smallest) + 1e-6))) if smallest and smallest > 0 else None
+    return low, high
+
+
+def _wms_layers(element: Element, inherited: _Inherited, depth: int) -> Iterator[_Layer]:
+    codes = set(inherited.codes)
+    for name in ("CRS", "SRS"):
+        for child in _kids(element, name):
+            codes.update(code for part in (child.text or "").split() if (code := _epsg(part)))
+    styles = list(inherited.styles)
+    for style in _kids(element, "Style"):
+        style_name = _text(style, "Name")
+        if style_name and all(style_name != known for known, _ in styles):
+            styles.append((style_name, _href(_kid(style, "LegendURL", "OnlineResource"))))
+    own = _Inherited(
+        frozenset(codes), _wms_bounds(element) or inherited.bounds, tuple(styles),
+        _attribution(_text(element, "Attribution", "Title")) or inherited.attribution,
+        _wms_zooms(element, inherited.zooms),
+    )
+    yield _Layer(_text(element, "Name"), depth, own.codes, own.bounds, own.styles, own.attribution, own.zooms)
+    for child in _kids(element, "Layer"):
+        yield from _wms_layers(child, own, depth + 1)
+
+
+def _choose_wms(layers: Sequence[_Layer], wanted: str | None) -> list[_Layer] | str:
+    """The layers of the block by abort rule 5: those the address names, else the one named layer, else the named
+    topmost one."""
+    named = {layer.name: layer for layer in layers if layer.name}
+    if wanted:
+        names = [name.strip() for name in wanted.split(",") if name.strip()]
+        if not names or any(name not in named for name in names):
+            return "layer_missing"
+        return [named[name] for name in names]
+    if not named:
+        return "layer_missing"
+    if len(named) == 1:
+        return list(named.values())
+    top = [layer for layer in layers if layer.depth == 0 and layer.name]
+    return top if len(top) == 1 else "layer_ambiguous"
+
+
+def _wms_size_ok(root: Element) -> bool:
+    service = _kid(root, "Service")
+    for name in ("MaxWidth", "MaxHeight"):
+        value = _float(_text(service, name))
+        if value is not None and 0 < value < TILE_SIZE:
+            return False
+    return True
+
+
+def read_wms(body: bytes, href: str) -> Found | str:
+    """The block ``map_wms`` of a WMS 1.1.1 or 1.3.0 from its capabilities, or the code of the note."""
+    root = _parse(body)
+    if root is None or _local(root.tag) not in ("WMS_Capabilities", "WMT_MS_Capabilities"):
+        return "capabilities_invalid"
+    version = (root.get("version") or "").strip() or ("1.3.0" if _local(root.tag) == "WMS_Capabilities" else "1.1.1")
+    capability = _kid(root, "Capability")
+    layers = [layer for element in _kids(capability, "Layer") for layer in _wms_layers(element, _Inherited(), 0)]
+    if not layers:
+        return "capabilities_invalid"
+    if not any("3857" in layer.codes for layer in layers):
+        return _projection({code for layer in layers for code in layer.codes}) or "no_3857"
+    chosen = _choose_wms(layers, _param(href, "layers"))
+    if isinstance(chosen, str):
+        return chosen
+    if any("3857" not in layer.codes for layer in chosen):
+        return _projection(set.intersection(*(set(layer.codes) for layer in chosen))) or "no_3857"
+    get_map = _kid(capability, "Request", "GetMap")
+    image = _format([_text(f) or "" for f in _kids(get_map, "Format")])
+    if image is None:
+        return "format"
+    if not _wms_size_ok(root):
+        return "max_size"
+    online = _href(_kid(get_map, "DCPType", "HTTP", "Get", "OnlineResource")) or href
+    if (why := _unsafe(online.strip())) is not None:
+        return why
+    base, pairs = _service_base(online)
+    axis = "CRS" if version.startswith("1.3") else "SRS"
+    endpoint = with_query(base, pairs, {"SERVICE": "WMS", "VERSION": version, "REQUEST": "GetMap", axis: "EPSG:3857"})
+    if (why := _unsafe(endpoint)) is not None:
+        return why
+    style = _param(href, "styles")
+    legend = None
+    if len(chosen) == 1 and chosen[0].styles and (style is None or "," not in style):
+        legends = dict(chosen[0].styles)
+        legend = _legend(legends.get(style) if style else chosen[0].styles[0][1])
+    lows = [layer.zooms[0] for layer in chosen]
+    highs = [layer.zooms[1] for layer in chosen]
+    low = None if None in lows else min(z for z in lows if z is not None)
+    high = None if None in highs else max(z for z in highs if z is not None)
+    if (low is not None and high is not None and low > high) or (high is not None and high < 0):
+        return "scale_range"
+    names = ",".join(layer.name or "" for layer in chosen)
+    bounds = _union([layer.bounds for layer in chosen])
+    attribution = chosen[0].attribution
+    address = BlockAddress(
+        DisplayKind.MAP_WMS, endpoint, _version(endpoint, names, style, image, legend, bounds, low, high, attribution),
+        layer=names, style=style, format=image, legend=legend, bounds=bounds, min_zoom=low, max_zoom=high,
+    )
+    return Found(address, attribution)
+
+
+# --- WMTS -----------------------------------------------------------------------------------------------------------
+
+
+@dataclass(slots=True)
+class _Grid:
+    """A matrix set read against the grid of Web Mercator: the matrix of each zoom, or why it is not that grid."""
+
+    identifier: str
+    projection: str | None
+    matrices: dict[int, str] = field(default_factory=dict)
+    problem: str | None = None
+
+
+def _matrix_zoom(matrix: Element) -> int | str:
+    scale = _float(_text(matrix, "ScaleDenominator"))
+    corner = [_float(part) for part in (_text(matrix, "TopLeftCorner") or "").split()]
+    sizes = [_float(_text(matrix, name)) for name in ("TileWidth", "TileHeight")]
+    width = _float(_text(matrix, "MatrixWidth"))
+    if scale is None or scale <= 0 or len(corner) != 2 or None in corner or None in sizes or width is None:
+        return "tile_grid"
+    z = round(math.log2(SCALE_Z0 / scale))
+    if not 0 <= z <= MAX_ZOOM or abs(SCALE_Z0 / 2**z - scale) > 1e-4 * scale:
+        return "tile_grid"
+    # The corner of the world, west and north, in either order of the axes.
+    first, second = corner
+    assert first is not None and second is not None
+    if not (abs(abs(first) - CORNER) < 1.0 and abs(abs(second) - CORNER) < 1.0 and first * second < 0):
+        return "tile_grid"
+    if sizes != [TILE_SIZE, TILE_SIZE]:
+        return "tile_size"
+    if width > 2**z:
+        return "tile_grid"
+    return z
+
+
+def _grid(element: Element) -> _Grid:
+    identifier = _text(element, "Identifier") or ""
+    known = f"{_text(element, 'WellKnownScaleSet') or ''} {identifier}".lower()
+    code = _epsg(_text(element, "SupportedCRS") or "")
+    web_mercator = code == "3857" or "googlemapscompatible" in known or "webmercatorquad" in known
+    grid = _Grid(identifier, None if web_mercator else _projection({code} if code else set()))
+    if grid.projection is not None:
+        return grid
+    for matrix in _kids(element, "TileMatrix"):
+        z = _matrix_zoom(matrix)
+        name = _text(matrix, "Identifier")
+        if isinstance(z, str) or name is None or z in grid.matrices:
+            grid.problem = z if isinstance(z, str) else "tile_grid"
+            return grid
+        grid.matrices[z] = name
+    if not grid.matrices:
+        grid.problem = "tile_grid"
+    return grid
+
+
+def _matrix_token(matrices: Mapping[int, str]) -> tuple[str, str] | None:
+    """The prefix and token of the matrix names: prefix + zoom (``{z}``) or prefix + two digits (``{zz}``)."""
+    first = min(matrices)
+    for token, form in (("{zz}", "{:02d}"), ("{z}", "{}")):
+        tail = form.format(first)
+        name = matrices[first]
+        if name.endswith(tail):
+            prefix = name[: len(name) - len(tail)]
+            if all(name == prefix + form.format(z) for z, name in matrices.items()):
+                return prefix, token
+    return None
+
+
+def _fill(template: str, values: Mapping[str, str]) -> str | None:
+    """The template with ``values`` (by name, any case) and the tokens of the tile; ``None`` where a placeholder is left."""
+    lowered = {key.lower(): value for key, value in values.items()}
+
+    def one(match: re.Match[str]) -> str:
+        whole = match.group(0)
+        if whole in _TOKENS:
+            return whole
+        value = lowered.get(match.group(1).lower())
+        return whole if value is None else value
+
+    filled = _PLACEHOLDER.sub(one, template)
+    return None if set(_PLACEHOLDER.findall(filled)) - {"z", "zz", "x", "y"} else filled
+
+
+def _kvp(root: Element) -> str | None:
+    """The address of ``GetTile`` in key-value pairs, where the service offers them."""
+    for operation in _kids(_kid(root, "OperationsMetadata"), "Operation"):
+        if operation.get("name") != "GetTile":
+            continue
+        for get in _kids(_kid(operation, "DCP", "HTTP"), "Get"):
+            encodings = [_text(value) for constraint in _kids(get, "Constraint")
+                         for value in _kids(_kid(constraint, "AllowedValues"), "Value")]
+            if not encodings or "KVP" in encodings:
+                return _href(get)
+    return None
+
+
+def read_wmts(body: bytes, href: str) -> Found | str:
+    """The block ``map_wmts`` of a WMTS 1.0.0 from its capabilities, or the code of the note."""
+    root = _parse(body)
+    if root is None or _local(root.tag) != "Capabilities":
+        return "capabilities_invalid"
+    contents = _kid(root, "Contents")
+    if contents is None:
+        return "capabilities_invalid"
+    grids = {grid.identifier: grid for grid in map(_grid, _kids(contents, "TileMatrixSet"))}
+    layers = {_text(layer, "Identifier") or "": layer for layer in _kids(contents, "Layer")}
+    layers.pop("", None)
+    if not grids:
+        return "capabilities_invalid"
+    if not layers:
+        return "layer_missing"
+    if all(grid.projection is not None for grid in grids.values()):
+        return "no_3857_alias" if any(g.projection == "no_3857_alias" for g in grids.values()) else "no_3857"
+    wanted = _param(href, "layer")
+    if wanted is not None and wanted not in layers:
+        return "layer_missing"
+    if wanted is None and len(layers) != 1:
+        return "layer_ambiguous"
+    name = wanted or next(iter(layers))
+    layer = layers[name]
+    linked = [(grids.get(_text(link, "TileMatrixSet") or ""), link) for link in _kids(layer, "TileMatrixSetLink")]
+    usable = [(grid, link) for grid, link in linked if grid is not None and grid.projection is None]
+    if not usable:
+        aliases = [grid for grid, _ in linked if grid is not None and grid.projection == "no_3857_alias"]
+        return "no_3857_alias" if aliases else "no_3857"
+    good = [(grid, link) for grid, link in usable if grid.problem is None]
+    if not good:
+        return usable[0][0].problem or "tile_grid"
+    grid, link = good[0]
+    matrices = dict(grid.matrices)
+    limits = {_text(limit, "TileMatrix") for limit in _kids(_kid(link, "TileMatrixSetLimits"), "TileMatrixLimits")}
+    if limits - {None}:
+        matrices = {z: id_ for z, id_ in matrices.items() if id_ in limits}
+    if not matrices or sorted(matrices) != list(range(min(matrices), max(matrices) + 1)):
+        return "tile_grid"
+    token = _matrix_token(matrices)
+    if token is None:
+        return "matrix_ids"
+    image = _format([_text(f) or "" for f in _kids(layer, "Format")])
+    if image is None:
+        return "format"
+    styles = _kids(layer, "Style")
+    style_name = _param(href, "style")
+    style = next((s for s in styles if _text(s, "Identifier") == style_name), None) if style_name else None
+    style = style or next((s for s in styles if (s.get("isDefault") or "").lower() == "true"), None) or next(
+        iter(styles), None)
+    style_id = _text(style, "Identifier") if style is not None else None
+    style_id = style_id or style_name or "default"
+    legend = _legend(_href(_kid(style, "LegendURL")) if style is not None else None)
+    prefix, matrix = token
+    dimensions = {(_text(d, "Identifier") or ""): (_text(d, "Default") or "") for d in _kids(layer, "Dimension")}
+    dimensions = {key: value for key, value in dimensions.items() if key and value}
+    template = next((r.get("template") for r in _kids(layer, "ResourceURL")
+                     if r.get("resourceType") == "tile" and (r.get("format") or "").strip().lower() == image), None)
+    endpoint: str | None = None
+    if template:
+        values = {key: quote_value(value) for key, value in dimensions.items()}
+        values.update({"TileMatrixSet": quote_value(grid.identifier), "Style": quote_value(style_id),
+                       "Layer": quote_value(name), "TileMatrix": quote_value(prefix) + matrix, "TileRow": "{y}",
+                       "TileCol": "{x}"})
+        endpoint = _fill(template.strip(), values)
+    elif (kvp := _kvp(root)) is not None:
+        base, pairs = _service_base(kvp)
+        fixed = with_query(base, pairs, {"SERVICE": "WMTS", "REQUEST": "GetTile", "VERSION": "1.0.0", "LAYER": name,
+                                         "STYLE": style_id, "FORMAT": image, "TILEMATRIXSET": grid.identifier,
+                                         **dimensions})
+        endpoint = f"{fixed}&TILEMATRIX={quote_value(prefix)}{matrix}&TILEROW={{y}}&TILECOL={{x}}"
+    if endpoint is None:
+        return "tile_template"
+    if (why := _unsafe(endpoint)) is not None:
+        return why
+    wgs = _kid(layer, "WGS84BoundingBox")
+    lower = [_float(v) for v in (_text(wgs, "LowerCorner") or "").split()] if wgs is not None else []
+    upper = [_float(v) for v in (_text(wgs, "UpperCorner") or "").split()] if wgs is not None else []
+    bounds = _bounds(lower[0], lower[1], upper[0], upper[1]) if len(lower) == 2 and len(upper) == 2 else None
+    low, high = min(matrices), max(matrices)
+    address = BlockAddress(
+        DisplayKind.MAP_WMTS, endpoint, _version(endpoint, name, style_id, image, legend, bounds, low, high),
+        layer=name, style=style_id, format=image, tile_matrix_set=grid.identifier, legend=legend, bounds=bounds,
+        min_zoom=low, max_zoom=high,
+    )
+    return Found(address)

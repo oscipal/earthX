@@ -234,7 +234,8 @@ def test_a_source_without_an_answer_leaves_the_block_unchecked(request_wms) -> N
     assert (result.verdict.outcome, result.verdict.reason) == ("unchecked", "robots")
 
 
-def test_a_kind_without_a_way_to_ask_waits_for_its_task() -> None:
+def test_a_kind_without_a_way_to_ask_waits_for_its_task(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delitem(display_tiles.TILE_REQUESTS, DisplayKind.MAP_WMS)
     asked: list[str] = []
     result = asyncio.run(check_block(BLOCK, BOUNDS, _fetch(asked, outside_x=-1), RULES))
     assert (result.verdict.outcome, result.verdict.reason) == ("noted", "no_tile_request")

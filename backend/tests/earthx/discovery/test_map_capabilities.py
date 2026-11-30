@@ -1,0 +1,283 @@
+"""T-A: the capabilities of a WMS or WMTS as a display block or a note (adr/0039 §4, §8.5; A3 plan §2, §3).
+
+Synthetic capabilities under ``tests/fixtures/display`` (README there); the error cases change one place by text.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from pathlib import Path
+
+import pytest
+
+from earthx.catalog.display import DisplayKind
+from earthx.catalog.display_profiles import read_display_profiles
+from earthx.catalog.display_tiles import TILE_REQUESTS, Tile, split_query, unquote_value
+from earthx.discovery.display_fetch import Answer
+from earthx.discovery.display_probe import PROBES, Draft, Note
+from earthx.discovery.map_capabilities import Found, capabilities_url, read_wms, read_wmts
+
+FIXTURES = Path(__file__).resolve().parents[2] / "fixtures" / "display"
+WMS_130 = (FIXTURES / "wms-1.3.0.xml").read_text(encoding="utf-8")
+WMS_111 = (FIXTURES / "wms-1.1.1.xml").read_text(encoding="utf-8")
+WMTS = (FIXTURES / "wmts.xml").read_text(encoding="utf-8")
+HREF = "https://maps.example.org/ows?map=/srv/water.map&SERVICE=WMS"
+WMTS_HREF = "https://tiles.example.org/wmts/1.0.0/WMTSCapabilities.xml"
+
+
+def _wms(text: str = WMS_130, href: str = HREF) -> Found | str:
+    return read_wms(text.encode("utf-8"), href)
+
+
+def _wmts(text: str = WMTS, href: str = WMTS_HREF) -> Found | str:
+    return read_wmts(text.encode("utf-8"), href)
+
+
+def _found(result: Found | str) -> Found:
+    assert isinstance(result, Found), result
+    return result
+
+
+def _query(url: str) -> dict[str, str]:
+    return {key: unquote_value(value) for key, value in split_query(url)[1]}
+
+
+# --- The address of the capabilities ---------------------------------------------------------------------------------
+
+
+def test_the_capabilities_keep_the_vendor_parameters_and_drop_the_ogc_ones() -> None:
+    url = capabilities_url("https://maps.example.org/ows?map=/srv/a.map&SERVICE=WMS&request=GetMap&LAYERS=x&bbox=1,2"
+                           "&VERSION=1.1.1#frag", "WMS")
+    assert url == "https://maps.example.org/ows?map=/srv/a.map&SERVICE=WMS&REQUEST=GetCapabilities"
+
+
+def test_a_wmts_document_is_asked_for_as_it_is() -> None:
+    assert capabilities_url(WMTS_HREF, "WMTS") == WMTS_HREF
+    assert capabilities_url("https://tiles.example.org/wmts?layer=roads", "WMTS") == (
+        "https://tiles.example.org/wmts?SERVICE=WMTS&REQUEST=GetCapabilities")
+
+
+# --- WMS ---------------------------------------------------------------------------------------------------------------
+
+
+def test_a_wms_130_gives_its_named_top_layer_with_what_it_inherits() -> None:
+    found = _found(_wms())
+    block = found.address
+    assert block.kind is DisplayKind.MAP_WMS and block.layer == "water" and block.style is None
+    assert block.endpoint == ("https://maps.example.org/ows?map=/srv/water.map&SERVICE=WMS&VERSION=1.3.0"
+                              "&REQUEST=GetMap&CRS=EPSG:3857")
+    assert block.format == "image/png" and block.bounds == (11.2, 48.2, 11.6, 48.4)
+    assert block.legend == "https://maps.example.org/legend/water.png"
+    assert (block.min_zoom, block.max_zoom) == (None, None)
+    assert found.attribution == "Synthetic Survey Office"
+
+
+def test_a_wms_111_names_srs_and_takes_its_only_named_layer() -> None:
+    block = _found(_wms(WMS_111, "https://land.example.org/cgi/wms")).address
+    assert block.layer == "parcels" and block.bounds == (9.5, 47.3, 10.5, 47.9)
+    assert _query(block.endpoint) == {"SERVICE": "WMS", "VERSION": "1.1.1", "REQUEST": "GetMap", "SRS": "EPSG:3857"}
+    assert block.legend is None
+
+
+def test_the_layer_of_the_address_wins_with_its_own_extent_scales_and_style() -> None:
+    block = _found(_wms(href=HREF + "&LAYERS=lakes&STYLES=blue")).address
+    assert block.layer == "lakes" and block.style == "blue" and block.bounds == (11.3, 48.25, 11.5, 48.35)
+    # MaxScaleDenominator 500 000 -> from zoom 11 (scale 272 989); MinScaleDenominator 1 000 -> up to zoom 19.
+    assert (block.min_zoom, block.max_zoom) == (11, 19)
+    assert block.legend is None  # only over http
+
+
+def test_several_layers_of_the_address_are_asked_together_without_a_legend() -> None:
+    block = _found(_wms(href=HREF + "&layers=rivers,lakes")).address
+    assert block.layer == "rivers,lakes" and block.legend is None and block.bounds == (11.2, 48.2, 11.6, 48.4)
+
+
+@pytest.mark.parametrize(
+    ("change", "href", "note"),
+    [
+        (("<Name>water</Name>", "<Name></Name>"), HREF, "layer_ambiguous"),
+        ((), HREF + "&LAYERS=roads", "layer_missing"),
+        (("<Name>water</Name>\n      <Title>Water</Title>", "<Title>Water</Title>"), HREF, "layer_ambiguous"),
+        (("<CRS>EPSG:3857</CRS>", "<CRS>EPSG:31467</CRS>"), HREF, "no_3857"),
+        (("<CRS>EPSG:3857</CRS>", "<CRS>EPSG:900913</CRS>"), HREF, "no_3857_alias"),
+        (("<CRS>EPSG:3857</CRS>", "<CRS>EPSG:102100</CRS>"), HREF, "no_3857_alias"),
+        (("<Format>image/png</Format>", "<Format>image/gif</Format>"), HREF, "format_jpeg_left"),
+        (("https://maps.example.org/ows?map", "http://maps.example.org/ows?map"), HREF, "http_only"),
+        (("https://maps.example.org/ows?map", "https://user:pw@maps.example.org/ows?map"), HREF, "credentials"),
+        (("ows?map=/srv/water.map&amp;", "ows?apikey=s3cret&amp;"), HREF, "credentials"),
+        (("<MaxWidth>4096</MaxWidth>", "<MaxWidth>200</MaxWidth>"), HREF, "max_size"),
+        (("<Layer>\n      <Name>water</Name>", "<Layer>\n      <Name>water</Name><MinScaleDenominator>1e12"
+          "</MinScaleDenominator>"), HREF, "scale_range"),
+        (("<WMS_Capabilities", "<ServiceExceptionReport"), HREF, "capabilities_invalid"),
+    ],
+)
+def test_a_wms_without_a_block_is_a_note(change: tuple[str, ...], href: str, note: str) -> None:
+    text = WMS_130.replace(*change) if change else WMS_130
+    if note == "format_jpeg_left":
+        assert _found(_wms(text, href)).address.format == "image/jpeg"
+        text = text.replace("<Format>image/jpeg</Format>", "<Format>image/tiff</Format>")
+        note = "format"
+    assert _wms(text, href) == note
+
+
+def test_one_child_without_3857_is_no_3857_where_the_address_names_it() -> None:
+    text = WMS_130.replace("<Name>lakes</Name>", "<Name>lakes</Name><CRS>EPSG:31467</CRS>")
+    assert isinstance(_wms(text, HREF + "&LAYERS=lakes"), Found)  # it inherits 3857 from its parent
+    lonely = WMS_111.replace("<SRS>EPSG:4326 EPSG:3857 EPSG:31468</SRS>", "<SRS>EPSG:4326</SRS>").replace(
+        "<Title>Parcels</Title>", "<Title>Parcels</Title><SRS>EPSG:3857</SRS>").replace(
+        "</Layer>\n    </Layer>", "</Layer><Layer><Name>roads</Name><Title>Roads</Title></Layer>\n    </Layer>")
+    assert isinstance(_wms(lonely, "https://land.example.org/cgi/wms?LAYERS=parcels"), Found)
+    assert _wms(lonely, "https://land.example.org/cgi/wms?LAYERS=roads") == "no_3857"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        b"",
+        b"<html><body>Service unavailable</body></html>",
+        b"<WMS_Capabilities version='1.3.0'><Capability/></WMS_Capabilities>",
+        b'<?xml version="1.0"?><!DOCTYPE x [<!ENTITY a "aaaa">]><WMS_Capabilities>&a;</WMS_Capabilities>',
+        WMS_130.encode("utf-8")[:500],
+    ],
+)
+def test_a_document_that_is_no_wms_is_invalid(body: bytes) -> None:
+    assert read_wms(body, HREF) == "capabilities_invalid"
+
+
+def test_the_version_follows_what_would_be_shown() -> None:
+    first = _found(_wms()).address.version
+    assert _found(_wms(WMS_130.replace("<Title>Water</Title>", "<Title>Wasser</Title>"))).address.version == first
+    assert _found(_wms(href=HREF + "&LAYERS=rivers")).address.version != first
+
+
+def test_the_tile_of_a_wms_block_goes_to_get_map_of_the_capabilities() -> None:
+    block = _found(_wms()).address
+    url = TILE_REQUESTS[DisplayKind.MAP_WMS].tile(block, Tile(8, 135, 88), 256)
+    assert url.startswith("https://maps.example.org/ows?map=/srv/water.map&SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap")
+    assert _query(url)["LAYERS"] == "water"
+
+
+# --- WMTS --------------------------------------------------------------------------------------------------------------
+
+
+def test_a_wmts_gives_its_web_mercator_set_and_rest_template() -> None:
+    block = _found(_wmts()).address
+    assert block.kind is DisplayKind.MAP_WMTS and block.layer == "roads" and block.style == "standard"
+    assert block.tile_matrix_set == "webmercator" and block.format == "image/png"
+    assert block.endpoint == "https://tiles.example.org/wmts/1.0.0/roads/standard/2026/webmercator/{zz}/{y}/{x}.png"
+    assert (block.min_zoom, block.max_zoom) == (0, 3) and block.bounds == (5.9, 45.8, 10.5, 47.8)
+    assert block.legend == "https://tiles.example.org/legend/roads.png"
+    assert TILE_REQUESTS[DisplayKind.MAP_WMTS].tile(block, Tile(3, 4, 2), 256).endswith("/webmercator/03/2/4.png")
+
+
+def test_a_wmts_without_a_template_asks_in_key_value_pairs() -> None:
+    text = WMTS.replace('resourceType="tile"', 'resourceType="FeatureInfo"')
+    block = _found(_wmts(text)).address
+    url = TILE_REQUESTS[DisplayKind.MAP_WMTS].tile(block, Tile(2, 1, 3), 256)
+    query = _query(url)
+    assert url.startswith("https://tiles.example.org/wmts/kvp?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0")
+    assert (query["LAYER"], query["STYLE"], query["TILEMATRIXSET"], query["Time"]) == (
+        "roads", "standard", "webmercator", "2026")
+    assert (query["TILEMATRIX"], query["TILEROW"], query["TILECOL"]) == ("02", "3", "1")
+
+
+def test_matrices_named_by_a_prefix_and_limits_of_the_layer_are_kept() -> None:
+    text = WMTS
+    for z in range(4):
+        text = text.replace(f"<ows:Identifier>0{z}</ows:Identifier>", f"<ows:Identifier>EPSG:3857:{z}</ows:Identifier>")
+    text = text.replace("<TileMatrixSet>webmercator</TileMatrixSet>", "<TileMatrixSet>webmercator</TileMatrixSet>"
+                        "<TileMatrixSetLimits><TileMatrixLimits><TileMatrix>EPSG:3857:1</TileMatrix></TileMatrixLimits>"
+                        "<TileMatrixLimits><TileMatrix>EPSG:3857:2</TileMatrix></TileMatrixLimits></TileMatrixSetLimits>")
+    block = _found(_wmts(text)).address
+    assert block.endpoint.endswith("/webmercator/EPSG:3857:{z}/{y}/{x}.png")
+    assert (block.min_zoom, block.max_zoom) == (1, 2)
+
+
+@pytest.mark.parametrize(
+    ("changes", "href", "note"),
+    [
+        ((("urn:ogc:def:crs:EPSG::3857", "urn:ogc:def:crs:EPSG::3035"),), WMTS_HREF, "no_3857"),
+        ((("urn:ogc:def:crs:EPSG::3857", "urn:ogc:def:crs:EPSG::900913"),), WMTS_HREF, "no_3857_alias"),
+        ((("<TileMatrixSet>webmercator</TileMatrixSet>", "<TileMatrixSet>utm32</TileMatrixSet>"),), WMTS_HREF,
+         "no_3857"),
+        ((("<TileWidth>256</TileWidth><TileHeight>256</TileHeight>\n        <MatrixWidth>2</MatrixWidth>",
+           "<TileWidth>512</TileWidth><TileHeight>512</TileHeight>\n        <MatrixWidth>2</MatrixWidth>"),),
+         WMTS_HREF, "tile_size"),
+        ((("279541132.0143589", "250000000"),), WMTS_HREF, "tile_grid"),
+        ((("<ows:Identifier>02</ows:Identifier>\n        <ScaleDenominator>139770566.0071794</ScaleDenominator>",
+           "<ows:Identifier>02</ows:Identifier>\n        <ScaleDenominator>69885283.00358972</ScaleDenominator>"),),
+         WMTS_HREF, "tile_grid"),
+        ((("<ows:Identifier>01</ows:Identifier>", "<ows:Identifier>one</ows:Identifier>"),), WMTS_HREF, "matrix_ids"),
+        ((("{Time}", "{Elevation}"),), WMTS_HREF, "tile_template"),
+        ((("<Format>image/png</Format>", "<Format>image/tiff</Format>"),
+          ("<Format>image/jpeg</Format>", "<Format>image/gif</Format>")), WMTS_HREF, "format"),
+        ((("template=\"https://tiles.example.org", "template=\"http://tiles.example.org"),), WMTS_HREF, "http_only"),
+        ((), "https://tiles.example.org/wmts?layer=rails", "layer_missing"),
+        ((("<Capabilities", "<WMS_Capabilities"), ("</Capabilities>", "</WMS_Capabilities>")), WMTS_HREF,
+         "capabilities_invalid"),
+    ],
+)
+def test_a_wmts_without_a_block_is_a_note(changes: tuple[tuple[str, str], ...], href: str, note: str) -> None:
+    text = WMTS
+    for old, new in changes:
+        assert old in text
+        text = text.replace(old, new)
+    assert _wmts(text, href) == note
+
+
+def test_a_wmts_with_two_layers_needs_the_layer_of_the_address() -> None:
+    second = WMTS.replace("<Layer>", "<Layer><ows:Identifier>rails</ows:Identifier></Layer><Layer>", 1)
+    assert _wmts(second) == "layer_ambiguous"
+    assert _found(_wmts(second, "https://tiles.example.org/wmts?SERVICE=WMTS&LAYER=roads")).address.layer == "roads"
+
+
+def test_a_corner_with_its_axes_swapped_is_still_web_mercator() -> None:
+    swapped = WMTS.replace("-20037508.3427892 20037508.3427892", "20037508.3427892 -20037508.3427892")
+    assert isinstance(_wmts(swapped), Found)
+    wrong = WMTS.replace("-20037508.3427892 20037508.3427892", "-20037508.3427892 -20037508.3427892")
+    assert _wmts(wrong) == "tile_grid"
+
+
+# --- The probe in PROBES -----------------------------------------------------------------------------------------------
+
+PROFILES = read_display_profiles()
+
+
+def _probe(profile: str, href: str, answer: Answer) -> tuple[Draft | Note, list[str]]:
+    asked: list[str] = []
+
+    async def fetch(url: str) -> Answer:
+        asked.append(url)
+        return answer
+
+    resource = {"href": href, "format": "WMS"}
+    return asyncio.run(PROBES[profile](resource, PROFILES[profile], fetch)), asked
+
+
+def test_the_probes_of_a3_are_hooked_in() -> None:
+    assert {"map-wms", "map-wmts"} <= set(PROBES)
+
+
+def test_the_wms_probe_asks_once_and_makes_a_draft() -> None:
+    found, asked = _probe("map-wms", HREF, Answer(200, "text/xml", WMS_130.encode("utf-8")))
+    assert isinstance(found, Draft) and found.address.layer == "water"
+    assert found.attribution == "Synthetic Survey Office"
+    assert asked == ["https://maps.example.org/ows?map=/srv/water.map&SERVICE=WMS&REQUEST=GetCapabilities"]
+
+
+def test_the_wmts_probe_makes_a_draft() -> None:
+    found, asked = _probe("map-wmts", WMTS_HREF, Answer(200, "application/xml", WMTS.encode("utf-8")))
+    assert isinstance(found, Draft) and found.address.kind is DisplayKind.MAP_WMTS and asked == [WMTS_HREF]
+
+
+@pytest.mark.parametrize(
+    ("answer", "note"),
+    [
+        (Answer(404, None, b""), "capabilities_http"),
+        (Answer(200, "text/xml", b"<x/>" + b" " * (2 * 1024 * 1024)), "too_large"),
+        (Answer(200, "text/xml", b"<ServiceExceptionReport/>"), "capabilities_invalid"),
+    ],
+)
+def test_a_probe_without_capabilities_is_a_note(answer: Answer, note: str) -> None:
+    found, _ = _probe("map-wms", HREF, answer)
+    assert found == Note(note)
