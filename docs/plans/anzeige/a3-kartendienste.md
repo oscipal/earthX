@@ -43,10 +43,10 @@ der Anfrage ist die Adresse der Ressource ohne die OGC-Parameter (`SERVICE`, `RE
 | Layer | `LAYERS` der Adresse (alle müssen benannt vorkommen); sonst genau ein benannter Layer; sonst ein benannter oberster Layer | `layer_missing`, `layer_ambiguous` (Regel 5) |
 | Koordinatensystem | `EPSG:3857` unter den geerbten `CRS`/`SRS` jedes gewählten Layers | `no_3857`; nur ein gleichwertiger Code (`EPSG:900913`, `EPSG:102100`, `EPSG:102113`, `EPSG:3785`): `no_3857_alias` (Regel 4, F2) |
 | Bildformat | `image/png`, sonst `image/webp`, sonst `image/jpeg` unter den Formaten von `GetMap` | `format` (Regel 6) |
-| Adresse von `GetMap` | `https`, ohne Nutzer oder Passwort, ohne Schlüssel in der Abfrage | `http_only`, `credentials` (Regel 2) |
+| Adresse von `GetMap` | `https`, ohne Nutzer oder Passwort, ohne Schlüssel in der Abfrage; ein Host, den `gateway` annimmt (keine IP-Adresse), kein Steuerzeichen, auch nicht in `LAYERS`/`STYLES` der Ressource | `http_only`, `credentials` (Regel 2), `address` |
 | `MaxWidth`/`MaxHeight` | mindestens 256 | `max_size` |
-| Ausdehnung | `EX_GeographicBoundingBox` bzw. `LatLonBoundingBox` (geerbt), sonst keine | — |
-| Zoomstufen | aus `Min`/`MaxScaleDenominator` (1.3.0), umgerechnet auf die Stufen von Web Mercator (256 px, 0,28 mm); ohne Angabe 0–18 | — |
+| Ausdehnung | `EX_GeographicBoundingBox` bzw. `LatLonBoundingBox` (geerbt), sonst keine; eine über die Datumsgrenze nicht (Postgres speichert die Box sortiert), dann gilt der Fußabdruck des Eintrags | — |
+| Zoomstufen | aus `Min`/`MaxScaleDenominator` (1.3.0, jede einzeln geerbt), umgerechnet auf die Stufen von Web Mercator (256 px, 0,28 mm); ohne Angabe keine Grenze im Block (die Prüfung nimmt 0–18 nach A2, die Karte bis 22) | `scale_range` |
 | Stil, Legende | `STYLES` der Adresse, sonst der Vorgabestil; `LegendURL` dieses Stils, nur `https` | — |
 | Attribution | `Attribution/Title` des Layers (geerbt) | — |
 
@@ -70,7 +70,7 @@ Capabilities über die Adresse der Ressource (endet sie auf `.xml`, wie sie ist;
 | Tile-Matrix-Set | ein verknüpftes Set in EPSG:3857 (`SupportedCRS`) oder `GoogleMapsCompatible`/`WebMercatorQuad`, dessen Matrizen das Raster von Web Mercator sind: Maßstab 559 082 264,03 / 2^z, Ecke oben links ±20 037 508,34, Kacheln 256 × 256, lückenlose Stufen | `no_3857`, `no_3857_alias`, `tile_grid`, `tile_size` (512er-Kacheln, F8) |
 | Kennung der Matrix | Präfix + Stufe, auch zweistellig (`00`, `01`); `TileMatrixSetLimits` grenzen die Stufen ein | `matrix_ids` (F8) |
 | Bildformat, Stil | wie WMS; Stil der Adresse, sonst `isDefault`, sonst der erste | `format` |
-| Adresse der Kachel | `ResourceURL` (`resourceType="tile"`, gewähltes Format), sonst `GetTile` als KVP; Platzhalter `{Style}`, `{TileMatrixSet}` und Dimensionen mit ihrem `Default` gefüllt | `tile_template`, `http_only`, `credentials` |
+| Adresse der Kachel | `ResourceURL` (`resourceType="tile"`, gewähltes Format), sonst `GetTile` als KVP; Platzhalter `{Style}`, `{TileMatrixSet}` und Dimensionen mit ihrem `Default` gefüllt; Zoom, Spalte und Zeile müssen in der Vorlage stehen | `tile_template`, `http_only`, `credentials`, `address` |
 | Ausdehnung | `WGS84BoundingBox` | — |
 
 Der Block (`map_wmts`) hält als `endpoint` die Vorlage der Kachel mit `{z}` (bzw. `{zz}` zweistellig), `{x}` und `{y}`;
@@ -111,8 +111,9 @@ Der Block (`map_wmts`) hält als `endpoint` die Vorlage der Kachel mit `{z}` (bz
 - **Einstieg:** In der Zeile eines gelisteten Eintrags im Data catalogue, der `earthx:display` trägt, steht neben „Source“
   der Knopf „Show on map“; er legt die Ebene an bzw. zeigt sie (F5).
 - **Ebene:** Rasterquelle `…/listed/{id}/map/{z}/{x}/{y}`, `tileSize` 256, `bounds`, `minzoom`/`maxzoom` aus dem Block,
-  Attribution aus `earthx:display.attribution`, sonst der Vermerk der Lizenz. Im Layer-Manager: Auge, Name, Deckkraft,
-  ▲ ▼, Zoom to layer, Entfernen; Process, Stift und Download als leere Plätze. Die Marke „Map image“ steht als `Badge`
+  Attribution aus `earthx:display.attribution`, sonst der Vermerk der Lizenz. Im Layer-Manager: Auge, Name mit Stift
+  (Umbenennen ändert nur den Namen der Ebene), Deckkraft, ▲ ▼, Zoom to layer, Entfernen; Process und Download als leere
+  Plätze. Die Marke „Map image“ steht als `Badge`
   in der Zeile, ohne Tooltip-Erklärung (`adr/0039` §4.3). Kein Klick auf Attribute.
 - **Legende:** das Bild der Quelle (`…/legend`) in „Legend“ (F6); ohne Legende nichts, kein Ersatztext.
 - **Zustand:** Nur ein Eintrag mit `earthx:display` bekommt den Knopf; das Feld liefert die API nur für bedienbare Blöcke.
@@ -268,3 +269,16 @@ Eintrags; A2 §6.3 hatte die Notiz der Probe zugedacht.
 2. Jetzt mitbauen
 </content>
 </invoke>
+
+## 12. Umsetzung
+
+- **PR 1** ([#473](https://github.com/oscipal/earthX/pull/473)): Plan, §7a im A2-Plan und Logzeile; `TILE_REQUESTS` für WMS und
+  WMTS; `PROBES` mit `discovery/map_capabilities.py`; `probed` je Profil, Lizenzklasse und Ergebnis, „Ohne EPSG:3857“ in
+  `anzeige.md`, Befund `A11 UMPROJEKTION`; `--max-per-profile`.
+- **PR 2** ([#476](https://github.com/oscipal/earthX/pull/476), gestapelt auf #473): `servable_block`/`servable_hosts`
+  async, `readers/mapimage.py`, `access/map_images.py`, `api/map_image_route.py` mit Lifespan, Zugriffslog ohne Kennung,
+  `log_paths` in `gateway`; Frontend mit „Show on map“, Ebene „Map image“, Legende als Bild; Browser-Check
+  `frontend/e2e/map-image.cjs`.
+- **Bekannt:** `earthx:display` im Lesepfad (A1) folgt `paid_offer` erst mit dem nächsten `catalog-load`; bis dahin kann
+  „Show on map“ erscheinen, die Route antwortet aber `404` (kein Bild).
+- F1 (Abbruchregel 14, Teil 2) ist nicht gebaut und wartet auf die Antwort.
