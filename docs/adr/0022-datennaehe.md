@@ -2,6 +2,7 @@
 
 - **Status:** **Angenommen** von Otto am 2026-10-30. F1–F7 jeweils nach Empfehlung (§9); die Rechtsfrage zur Datenhaltung in der Schweiz (F7) bleibt bis M6 offen. **Stufe 2 der Messung (Test-VMs, kostet Geld) läuft nur nach ausdrücklicher Freigabe durch Otto** (§8.3).
   - Nummer 0022: Am 30.10.2026 gab es weder auf `main` noch in einem offenen PR ein `adr/0022`.
+  - **Messung:** Stufe 1 lief am 30.10. und 01.11.2026, Stufe 2 am 30.11.2026 (M6-01). Ergebnis: Option 1 hält eingeschränkt (§8.5).
 - **Datum:** 2026-10-30
 - **Aufgabe:** NM4-48 laut `docs/plans/querschnitt/nm4-48-datennaehe.md` (Backlog Nr. 48).
 - **Autonomiestufe:** C. Kein Produktivcode. Es gibt keine Änderung an `backend/`, `frontend/`, `scripts/`, Fixtures, `.github/`, `.claude/` oder `CLAUDE.md`. Gemessen wurde nur lokal mit dem vorhandenen Gerüst `scripts/tile-bench/` gegen eine synthetische Quelle (§3).
@@ -695,6 +696,50 @@ Sie kippt, wenn
 
 Stufe 1 allein beantwortet: wie weit Ottos Anschluss von jeder Quelle entfernt ist, ob S2-JP2 anonym ist und wie stark die Leitung bei P1 zählt (Q3 gegen §3, Zeile 100 Mbit/s).
 
+### 8.5 Nachtrag M6-01 (30.11.2026): Ergebnis der Messung
+
+Plan und vollständige Tabellen: `docs/plans/m6/m6-01-messung-rechenort.md` §9b (PR [#477](https://github.com/oscipal/earthX/pull/477)).
+
+**Stufe 1 ist gelaufen**, am 30.10.2026 abends und am 01.11.2026 tagsüber, auf Ottos Rechner ohne VPN. Die Zahlen stehen im Backlog Nr. 48. Vom 01.11.: Q1 ES-S2 1057 ms, EU-Quellen 130–173 ms; Q3 Oregon 3,6 MB/s, EU 7,8–12 MB/s; S2-JP2 anonym lesbar (`206`); P1 kalt 6,7–7,3 s, P2 0,27 s, P3 4,3 s.
+
+**Stufe 2 lief am 30.11.2026** nach Ottos Freigabe (höchstens 6 € brutto). Drei VMs mit 4 vCPU und 16 GB, je rund 1,25 h:
+
+- R1: AWS `eu-central-1`, `m7i.xlarge`;
+- R2: AWS `us-west-2`, `m7i.xlarge`;
+- R-H: Hetzner `CCX23` in Falkenstein, am Standort des gewählten AX-Servers.
+
+R3 und R4 entfallen nach F4 = 2 und F6 = 1. Gegenüber §8.2 und §8.3 haben sich drei Dinge geändert:
+
+- **P1 ist die Summe aus Auswahl und Kachel.** Seit M5-30b legt `POST /collections/{dataset}/mosaic` die Auswahl an; die Item-Abrufe, die früher in der Kachel lagen, stecken jetzt in der Auswahl. P1 ist deshalb nicht eins zu eins mit Stufe 1 vergleichbar.
+- **Q0 ist neu:** der TCP-Aufbau, also der reine Rundlauf.
+- **P4 entfällt.**
+
+| Schwelle | Messwert | Ergebnis |
+|---|---|---|
+| S1: R1, P1 serverseitig ≤ 4 s | Mittel 4,67 s (4,37–5,09 s) | verfehlt |
+| S2: R1, Q1 zu ES-S1, DEM, EOPF ≤ 60 ms | 44 / 44 / 56 ms | erfüllt |
+| S3: R2 aus Ottos Sicht nicht schneller als R1 | R2 3,04 s gegen R1 4,79 s | verfehlt |
+| Kippt: R1 P1 > 6 s oder EU-Quelle Q2 > 100 ms | höchstens 5,09 s; Q2 15–22 ms | nicht erreicht |
+
+**Hält Option 1? Eingeschränkt.**
+
+- **EU-Quellen:** Frankfurt trägt, wie das Modell in §3 es sagt. Q1 liegt bei 41–56 ms, Q2 bei 15–22 ms, Q3 bei 75–86 MB/s.
+- **Sentinel-2 aus Oregon:** Eine kalte Kachel braucht in Frankfurt serverseitig 4,7 s statt der modellierten 3,6 s. In Oregon braucht sie 0,9 s, aus Ottos Sicht 3,0 s gegen 4,8 s. Das ist der in §6 genannte Preis von Option 1, nur höher als im Modell.
+- **Warme Kacheln:** Sie bleiben überall bei 0,24–0,29 s serverseitig.
+- **Gültigkeit der Messung:** P1–P3 messen nur Sentinel-2. Für Datensätze in `eu-central-1` ist P1 nicht gemessen; nachmessen auf dem AX-Server mit M6-05 oder M6-13.
+
+**Standort des AX-Servers (R-H, Falkenstein).** Die Serverwahl lautet AX42-1 in FSN1 (Otto, 30.11.2026; festgehalten mit M6-02).
+
+- **S4 verfehlt:** P1 serverseitig 5,45 s, also 0,78 s über R1.
+- **Ursache ist der längere Weg nach Oregon:** Q0 176 gegen 141 ms. Beide Orte zeigen dieselbe Kette von rund 25 Rundläufen je kalter Kachel. Die Auswahl ist gleich schnell, und warm rechnet R-H nicht langsamer.
+- **EU-Quellen von FSN1 aus:** Frankfurt 5 ms (Q0), Wien 10 ms, Warschau (Einstieg CDSE) 22 ms. Für eine Kachel aus einer EU-Quelle ergibt das abgeleitet rund 0,1 s mehr als in Frankfurt; gemessen ist das nicht.
+- **S2-H ist nur formal verfehlt:** Q1 zu EOPF liegt bei 205 ms, Q0 bei 10 ms und Q2 bei 13 ms. Der Mehrbetrag steckt in DNS oder TLS einer neuen Verbindung, nicht im Weg; nachmessen mit M6-05.
+
+**Folgen:**
+
+- `§7.6`: Die Shortlist ist mit der Form „ein Server“ und Ottos Serverwahl überholt. M6-02 hält die Wahl fest, mit den Zahlen oben als gemessenem Nachteil.
+- Was aus den verfehlten Schwellen folgt, ist **nicht entschieden**. Der Plan nennt die Optionen (F4 Sentinel-2, F5 Standort, §9b.5); Otto wählt.
+
 ---
 
 ## 9. Fragen an Otto — beantwortet am 2026-10-30
@@ -738,7 +783,7 @@ Stufe 1 allein beantwortet: wie weit Ottos Anschluss von jeder Quelle entfernt i
 
 ## 10. Was offen bleibt
 
-- **Messung:** Stufe 1 durch Otto; Stufe 2 erst nach seiner ausdrücklichen Freigabe (§8.3). Die Zahlen in §3 sind ein Modell.
+- **Messung:** Stufe 1 und 2 gelaufen (§8.5). Offen bleiben P1 mit einem EU-Datensatz auf dem AX-Server und die Folgen aus S1, S3 und S4 (Optionen im Plan M6-01 §9b.5).
 - **CDSE:**
   - Form der `href` im STAC;
   - Filter nach Orbit, Polarisation und MGRS;
