@@ -357,10 +357,11 @@ $Vms = @(
 $Ds = 'sentinel-2-c1-l2a'
 $Tile = '10/531/364'
 $Look = 'op=band_math&op_version=1&params=%7B%22expression%22%3A%22(nir-red)%2F(nir%2Bred)%22%7D&rescale=-1,1&colormap_name=rdylgn&tilesize=512'
-$SshOpts = @('-q', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', '-o', 'ServerAliveInterval=10', '-o', 'ServerAliveCountMax=3')
+$SshOpts = @('-n', '-q', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', '-o', 'ServerAliveInterval=10', '-o', 'ServerAliveCountMax=3')
 $Utf8 = New-Object System.Text.UTF8Encoding $false
 
 function Get-Median($v) { $s = @($v | Where-Object { $null -ne $_ } | Sort-Object); if ($s.Count) { $s[[int][math]::Floor($s.Count / 2)] } }
+# -n: ssh liest keine Konsoleneingabe; OpenSSH fuer Windows wartet sonst nach dem Ende des Befehls auf der VM.
 # Argumente an ssh ohne Leerzeichen und ohne Anfuehrungszeichen: PowerShell 5.1 gibt sie sonst verfaelscht weiter.
 function Invoke-Vm([string]$Vm, [string[]]$Command) {
   $o = & ssh @SshOpts $Vm @Command
