@@ -72,7 +72,8 @@ def _degrees(x: float, y: float) -> tuple[float, float]:
 
 
 class _Services:
-    """A WMS per host: ``water`` with EPSG:3857, ``plain`` only EPSG:25832, ``google`` only EPSG:900913."""
+    """A WMS per host: ``water`` with EPSG:3857, ``plain`` only EPSG:25832, ``google`` only EPSG:900913, ``wide`` with an
+    extent far beyond the entry's."""
 
     def __init__(self) -> None:
         self.asked: list[tuple[str, str]] = []
@@ -87,10 +88,14 @@ class _Services:
                 text = text.replace("<CRS>EPSG:3857</CRS>", "")
             if host.startswith("google"):
                 text = text.replace("<CRS>EPSG:3857</CRS>", "<CRS>EPSG:900913</CRS>")
+            if host.startswith("wide"):
+                text = text.replace("<westBoundLongitude>11.2", "<westBoundLongitude>5.0").replace(
+                    "<eastBoundLongitude>11.6", "<eastBoundLongitude>16.0")
             return GatewayResponse(200, {"content-type": "text/xml"}, text.encode("utf-8"))
         if "/legend/" in url:
             return GatewayResponse(200, {"content-type": "image/png"}, _png(True, 0))
-        assert query["REQUEST"] == "GetMap" and query["CRS"] == "EPSG:3857" and query["LAYERS"] == "water"
+        assert query["REQUEST"] == "GetMap" and query["LAYERS"] == "water"
+        assert query["CRS"] == ("EPSG:900913" if host.startswith("google") else "EPSG:3857")
         west, south, east, north = (float(v) for v in query["BBOX"].split(","))
         (lon0, lat0), (lon1, lat1) = _degrees(west, south), _degrees(east, north)
         inside = lon0 < BOX[2] + 1 and lon1 > BOX[0] - 1 and lat0 < BOX[3] + 1 and lat1 > BOX[1] - 1
@@ -130,27 +135,32 @@ def test_a_wms_with_3857_is_probed_checked_and_shown_by_the_rules(conn: psycopg.
     _entry(conn, "entry-plain", "plain.example.org", "lic-k2")
     _entry(conn, "entry-google", "google.example.org", "lic-k1+lic-k2")
     _entry(conn, "entry-shared", "plain2.example.org", "lic-k3")
+    _entry(conn, "entry-wide", "wide.example.org", "lic-k1")
     services = _Services()
     first = _run(conn, tmp_path, services)
     assert first.probed == {
         ("map-wms", "K1", "block"): 1,
         ("map-wms", "K2", "no_3857"): 1,
-        ("map-wms", "K1+K2", "no_3857_alias"): 1,
+        ("map-wms", "K1+K2", "3857_alias"): 1,
         ("map-wms", "K3", "no_3857"): 1,
+        ("map-wms", "K1", "extent_mismatch"): 1,
     }
-    assert first.trial and first.decision == "pending" and first.checked == {("map-wms", "passed", "ok"): 1}
+    assert first.trial and first.decision == "pending" and first.checked == {("map-wms", "passed", "ok"): 2}
     numbers = run_numbers(first)
     assert ["map-wms", "K2", "no_3857", 1] in numbers["probed"]
     text = summary_text(first)
-    assert "map-wms K1+K2 no_3857_alias: 1" in text
-    assert not any(host for host, request in services.asked if request == "GetMap" and host != "maps.example.org")
+    assert "map-wms K1+K2 3857_alias: 1" in text
+    asked_maps = {host for host, request in services.asked if request == "GetMap"}
+    assert asked_maps == {"maps.example.org", "google.example.org"}
 
     second = _run(conn, tmp_path, services, day=DAY + timedelta(days=1))
     assert second.decision == "approved"
     apply_display_approvals(conn, read_display_approvals(tmp_path))
     served = servable_blocks(conn, TERMS, RULES, ())
-    assert set(served) == {"entry-water"} and served["entry-water"].layer == "water"
-    row = conn.execute("SELECT kind, attribution, legend FROM public.earthx_listed_display").fetchone()
+    assert set(served) == {"entry-water", "entry-google"} and served["entry-water"].layer == "water"
+    assert "CRS=EPSG:900913" in served["entry-google"].endpoint
+    row = conn.execute("SELECT kind, attribution, legend FROM public.earthx_listed_display"
+                       " WHERE dataset_id = 'entry-water'").fetchone()
     assert row == ("map_wms", "Synthetic Survey Office", "https://maps.example.org/legend/water.png")
 
 
@@ -159,14 +169,18 @@ def test_the_report_counts_services_without_3857_per_class_and_names_a11(
 ) -> None:
     _entry(conn, "entry-water", "maps.example.org", "lic-k1")
     _entry(conn, "entry-plain", "plain.example.org", "lic-k2")
+    _entry(conn, "entry-google", "google.example.org", "lic-k2")
     numbers = run_numbers(_run(conn, tmp_path, _Services()))
     page = display_file(numbers)
     assert "## Ohne EPSG:3857 je Profil und Lizenzklasse" in page and "- map-wms K2 no_3857: 1" in page
-    assert "K1/K2 zusammen: 1 von 2" in page
+    assert "`3857_alias`" in page and "- map-wms K2: 1" in page
+    assert "K1/K2 zusammen: 1 von 3" in page
     assert [f.key for f in display_findings(numbers) if f.key.startswith("A11")] == ["A11 UMPROJEKTION"]
     one_in_twenty = {**numbers, "probed": [["map-wms", "K1", "block", 19], ["map-wms", "K2", "no_3857", 1]]}
     assert not [f for f in display_findings(one_in_twenty) if f.key.startswith("A11")]
-    many = {**numbers, "probed": [["map-wms", "K1", "block", 10_000], ["map-wmts", "K2", "no_3857_alias", 501]]}
+    many = {**numbers, "probed": [["map-wms", "K1", "block", 10_000], ["map-wmts", "K2", "no_3857", 501]]}
+    aliases = {**numbers, "probed": [["map-wms", "K1", "block", 10], ["map-wms", "K1", "3857_alias", 900]]}
+    assert not [f for f in display_findings(aliases) if f.key.startswith("A11")]
     assert [f.key for f in display_findings(many) if f.key.startswith("A11")] == ["A11 UMPROJEKTION"]
     only_k3 = {**numbers, "probed": [["map-wms", "K3", "no_3857", 900]]}
     assert not [f for f in display_findings(only_k3) if f.key.startswith("A11")]

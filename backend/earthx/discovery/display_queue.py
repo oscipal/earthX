@@ -27,6 +27,7 @@ import psycopg
 from earthx.catalog.display import DisplayRules
 from earthx.catalog.display_profiles import DisplayProfile, format_token, recognise
 from earthx.catalog.display_store import grant_of_ref
+from earthx.catalog.display_tiles import Bounds
 from earthx.catalog.licences import LicenceTerm
 from earthx.catalog.listed import BlockRule, BlockScope
 from earthx.discovery.steering import Steering
@@ -52,6 +53,9 @@ class ListedRow:
     attempts: int = 0
     checked_at: datetime | None = None
     has_block: bool = False
+    #: The entry's own extent and its basis, for abort rule 14 after the probe (``catalog.display_tiles.extent_mismatch``).
+    footprint: Bounds | None = None
+    extent_basis: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,7 +95,8 @@ class DisplayQueue:
 
 _ROWS = """
     SELECT e.dataset_id, e.source_id, e.source_key, e.category, e.publisher, e.license_ref, e.account, e.approved_on,
-           e.content -> 'earthx:distributions', c.outcome, c.attempts, c.checked_at, d.dataset_id IS NOT NULL
+           e.content -> 'earthx:distributions', c.outcome, c.attempts, c.checked_at, d.dataset_id IS NOT NULL,
+           ST_XMin(e.footprint), ST_YMin(e.footprint), ST_XMax(e.footprint), ST_YMax(e.footprint), e.extent_basis
     FROM public.earthx_listed_entry e
     LEFT JOIN public.earthx_display_check c ON c.dataset_id = e.dataset_id
     LEFT JOIN public.earthx_listed_display d ON d.dataset_id = e.dataset_id
@@ -112,6 +117,7 @@ def read_rows(conn: psycopg.Connection) -> list[ListedRow]:
             license_ref=row[5], account=row[6], approved_on=row[7],
             resources=tuple(r for r in row[8] if isinstance(r, Mapping)),
             outcome=row[9], attempts=row[10] or 0, checked_at=row[11], has_block=row[12],
+            footprint=None if None in row[13:17] else (row[13], row[14], row[15], row[16]), extent_basis=row[17],
         )
         for row in rows
     ]

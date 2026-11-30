@@ -4,8 +4,10 @@
                                            [--max-per-profile N]
 
 1. The display queue (``discovery.display_queue``): for each entry due, the probe of its profile (``display_probe``)
-   makes a block in ``display_review`` or a note with the code of an abort rule; ``probed`` counts both per profile and
-   licence class (``no_3857`` is the number A11 waits for, Otto 30.11.2026). ``--max-per-profile`` lowers the amount
+   makes a block in ``display_review`` or a note with the code of an abort rule; a block whose source names an extent
+   more than ten times the entry's own is the note ``extent_mismatch`` (abort rule 14, A3 F1). ``probed`` counts every
+   probe per profile and licence class: ``block``, ``3857_alias`` (a block of a service that names EPSG:3857 by an
+   alias, A3 F2) or the note (``no_3857`` is the number A11 waits for, Otto 30.11.2026). ``--max-per-profile`` lowers the amount
    per profile of this run, for a small trial (A3 plan §8).
 2. Every block due (the rotation of visible ones and every block waiting for an approval) is checked
    (``discovery.display_check``) within ``budget_minutes``; the results go to ``earthx_display_check``.
@@ -69,6 +71,7 @@ from earthx.catalog.display_checks import (
 )
 from earthx.catalog.display_profiles import DisplayProfile, read_display_profiles
 from earthx.catalog.display_store import grant_of_ref
+from earthx.catalog.display_tiles import extent_mismatch
 from earthx.catalog.entry_files import EntryFileError
 from earthx.catalog.hosts import HostLimit
 from earthx.catalog.licences import LicenceTerm, load_licences
@@ -310,7 +313,10 @@ def run_display(
         results: list[CheckResult] = []
         for candidate, found in asyncio.run(_probe_all(queue.due, open_gateway, hosts, deadline, clock)):
             host = _host(candidate.resource.get("href") if candidate.resource else None)
-            result = found.reason if isinstance(found, Note) else "block"
+            if isinstance(found, Draft) and extent_mismatch(found.address.bounds, candidate.row.footprint,
+                                                            candidate.row.extent_basis):
+                found = Note("extent_mismatch")
+            result = found.reason if isinstance(found, Note) else "3857_alias" if found.crs_alias else "block"
             run.probed[(candidate.profile.name, candidate.licence_class, result)] += 1
             if isinstance(found, Note):
                 run.notes[(candidate.profile.name, found.reason)] += 1

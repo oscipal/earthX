@@ -99,8 +99,7 @@ def test_several_layers_of_the_address_are_asked_together_without_a_legend() -> 
         ((), HREF + "&LAYERS=roads", "layer_missing"),
         (("<Name>water</Name>\n      <Title>Water</Title>", "<Title>Water</Title>"), HREF, "layer_ambiguous"),
         (("<CRS>EPSG:3857</CRS>", "<CRS>EPSG:31467</CRS>"), HREF, "no_3857"),
-        (("<CRS>EPSG:3857</CRS>", "<CRS>EPSG:900913</CRS>"), HREF, "no_3857_alias"),
-        (("<CRS>EPSG:3857</CRS>", "<CRS>EPSG:102100</CRS>"), HREF, "no_3857_alias"),
+        (("<CRS>EPSG:3857</CRS>", "<CRS>EPSG:3395</CRS>"), HREF, "no_3857"),
         (("<Format>image/png</Format>", "<Format>image/gif</Format>"), HREF, "format_jpeg_left"),
         (("https://maps.example.org/ows?map", "http://maps.example.org/ows?map"), HREF, "http_only"),
         (("https://maps.example.org/ows?map", "https://user:pw@maps.example.org/ows?map"), HREF, "credentials"),
@@ -118,6 +117,36 @@ def test_a_wms_without_a_block_is_a_note(change: tuple[str, ...], href: str, not
         text = text.replace("<Format>image/jpeg</Format>", "<Format>image/tiff</Format>")
         note = "format"
     assert _wms(text, href) == note
+
+
+@pytest.mark.parametrize(
+    ("offered", "asked"),
+    [
+        ("EPSG:900913", "EPSG:900913"),
+        ("EPSG:3785", "EPSG:3785"),
+        ("ESRI:102100", "ESRI:102100"),
+        ("ESRI:102113", "ESRI:102113"),
+        ("EPSG:102100", "EPSG:102100"),
+        ("urn:ogc:def:crs:EPSG::900913", "EPSG:900913"),
+        ("http://www.opengis.net/def/crs/EPSG/0/3785", "EPSG:3785"),
+    ],
+)
+def test_a_code_of_the_same_projection_counts_as_3857_and_is_asked_for_as_offered(offered: str, asked: str) -> None:
+    found = _found(_wms(WMS_130.replace("<CRS>EPSG:3857</CRS>", f"<CRS>{offered}</CRS>")))
+    assert found.alias and _query(found.address.endpoint)["CRS"] == asked
+    old = _found(_wms(WMS_111.replace("EPSG:3857", offered), "https://land.example.org/cgi/wms"))
+    assert old.alias and _query(old.address.endpoint)["SRS"] == asked
+
+
+def test_3857_itself_goes_before_an_alias_and_is_no_alias() -> None:
+    both = _found(_wms(WMS_130.replace("<CRS>EPSG:4326</CRS>", "<CRS>EPSG:900913</CRS>")))
+    assert not both.alias and _query(both.address.endpoint)["CRS"] == "EPSG:3857"
+    assert not _found(_wms()).alias and not _found(_wmts()).alias
+
+
+def test_a_wmts_set_named_by_an_alias_counts_as_3857() -> None:
+    found = _found(_wmts(WMTS.replace("urn:ogc:def:crs:EPSG::3857", "urn:ogc:def:crs:EPSG::900913")))
+    assert found.alias and found.address.tile_matrix_set == "webmercator"
 
 
 def test_one_child_without_3857_is_no_3857_where_the_address_names_it() -> None:
@@ -197,7 +226,7 @@ def test_matrices_named_by_a_prefix_and_limits_of_the_layer_are_kept() -> None:
     ("changes", "href", "note"),
     [
         ((("urn:ogc:def:crs:EPSG::3857", "urn:ogc:def:crs:EPSG::3035"),), WMTS_HREF, "no_3857"),
-        ((("urn:ogc:def:crs:EPSG::3857", "urn:ogc:def:crs:EPSG::900913"),), WMTS_HREF, "no_3857_alias"),
+        ((("urn:ogc:def:crs:EPSG::3857", "urn:ogc:def:crs:EPSG::3395"),), WMTS_HREF, "no_3857"),
         ((("<TileMatrixSet>webmercator</TileMatrixSet>", "<TileMatrixSet>utm32</TileMatrixSet>"),), WMTS_HREF,
          "no_3857"),
         ((("<TileWidth>256</TileWidth><TileHeight>256</TileHeight>\n        <MatrixWidth>2</MatrixWidth>",

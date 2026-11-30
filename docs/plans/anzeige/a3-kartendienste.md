@@ -9,6 +9,11 @@
   2. Die Ausdehnung aus den Capabilities gilt nur, wenn der Fußabdruck aus CKAN fehlt. Abbruchregel 14 bleibt
      unverändert. `check_bounds` bleibt, wie A2 sie gebaut hat.
   3. §7a im A2-Plan ist berichtigt; eine Zeile im Entscheidungslog.
+- **Antworten (Otto, 30.11.2026, im PR):** F1 = 1, F3 = 1, F5–F8 = 1. **F2 abweichend:** `EPSG:900913`, `EPSG:3785`,
+  `ESRI:102100` und `ESRI:102113` sind dieselbe Projektion wie EPSG:3857, also keine Umrechnung; die Kachel wird mit dem
+  Code angefragt, den der Dienst anbietet, und wie 3857 gewertet (die Prüfung prüft das Bild ohnehin); gezählt getrennt
+  als `3857_alias`. **F4:** `no-cache` meint nur die Kopfzeile an den Browser; einen eigenen Kachel-Cache hat die Route
+  nicht (`adr/0039` §4.2), also Option 1. Der Probelauf bei Otto ist ein Block für `scripts/local-check.ps1` (§8).
 - **Grundlage:** `adr/0039` (§4, §7.2, §8.2–§8.6, §10.2), `docs/plans/anzeige/a2-pruefschritt.md` (§2, §6, §7a),
   `docs/plans/anzeige/a1-stufe-anzeige.md` §5, `adr/0033` §8.5, `adr/0002`, `docs/ui/leitfaden.md`, Entscheidungslog bis
   30.11.2026. Keine Quelle abgerufen; alle Tests mit synthetischen Capabilities und Kacheln unter `example.org`.
@@ -41,7 +46,7 @@ der Anfrage ist die Adresse der Ressource ohne die OGC-Parameter (`SERVICE`, `RE
 |---|---|---|
 | Antwort | `200`, höchstens `probe.max_bytes` (2 MB), gültiges XML mit Wurzel `WMS_Capabilities` bzw. `WMT_MS_Capabilities` | `capabilities_http`, `capabilities_invalid` (Regel 3) |
 | Layer | `LAYERS` der Adresse (alle müssen benannt vorkommen); sonst genau ein benannter Layer; sonst ein benannter oberster Layer | `layer_missing`, `layer_ambiguous` (Regel 5) |
-| Koordinatensystem | `EPSG:3857` unter den geerbten `CRS`/`SRS` jedes gewählten Layers | `no_3857`; nur ein gleichwertiger Code (`EPSG:900913`, `EPSG:102100`, `EPSG:102113`, `EPSG:3785`): `no_3857_alias` (Regel 4, F2) |
+| Koordinatensystem | `EPSG:3857` unter den geerbten `CRS`/`SRS` jedes gewählten Layers, sonst ein Code derselben Projektion (`EPSG:900913`, `EPSG:3785`, `ESRI:102100`, `ESRI:102113`; dazu `EPSG:102100`/`EPSG:102113`, wie ArcGIS-Server die Esri-Codes schreiben); die Anfrage nennt diesen Code, der Block zählt als `3857_alias` (F2) | `no_3857` (Regel 4) |
 | Bildformat | `image/png`, sonst `image/webp`, sonst `image/jpeg` unter den Formaten von `GetMap` | `format` (Regel 6) |
 | Adresse von `GetMap` | `https`, ohne Nutzer oder Passwort, ohne Schlüssel in der Abfrage; ein Host, den `gateway` annimmt (keine IP-Adresse), kein Steuerzeichen, auch nicht in `LAYERS`/`STYLES` der Ressource | `http_only`, `credentials` (Regel 2), `address` |
 | `MaxWidth`/`MaxHeight` | mindestens 256 | `max_size` |
@@ -55,8 +60,12 @@ Der Block (`map_wms`) hält als `endpoint` die Adresse von `GetMap` samt `SERVIC
 Fassung (`version`) ist der Hash über die Felder des Blocks: Sie ändert sich, wenn sich ändert, was gezeigt würde, nicht
 bei jeder neuen `UpdateSequence`.
 
-**Abbruchregel 14, zweiter Teil** (`extent_mismatch`) setzt A3 nicht: Die Probe kennt den Fußabdruck des Eintrags nicht
-(sie bekommt nur die Ressource). Das ist F1. Den ersten Teil (allgemeine Hintergrundkarte) erkennt keine Regel der
+**Abbruchregel 14, zweiter Teil** (`extent_mismatch`, F1 = 1): Die Probe kennt den Fußabdruck des Eintrags nicht (sie
+bekommt nur die Ressource). Deshalb prüft der Lauf direkt nach der Probe: Ist die Fläche der Ausdehnung aus den
+Capabilities mehr als das Zehnfache des eigenen Fußabdrucks (`extent_basis` `source`, `place` oder leer), wird statt des
+Blocks die Notiz `extent_mismatch` geschrieben (`catalog/display_tiles.py` `extent_mismatch`; die Warteschlange liest den
+Fußabdruck mit). Fläche in Quadratgrad mal Kosinus der mittleren Breite; ein Fußabdruck zählt mindestens mit 0,01
+Quadratgrad (rund 11 × 11 km), damit ein Punkt nicht jeden Dienst zum Zehnfachen macht. Den ersten Teil (allgemeine Hintergrundkarte) erkennt keine Regel der
 Capabilities sicher; eine Hintergrundkarte malt außerhalb der Ausdehnung des Eintrags und fällt deshalb in der Lage
 durch (`outside_not_empty`).
 
@@ -67,7 +76,7 @@ Capabilities über die Adresse der Ressource (endet sie auf `.xml`, wie sie ist;
 | Schritt | Regel | Notiz |
 |---|---|---|
 | Layer | `LAYER` der Adresse; sonst genau ein Layer | `layer_missing`, `layer_ambiguous` |
-| Tile-Matrix-Set | ein verknüpftes Set in EPSG:3857 (`SupportedCRS`) oder `GoogleMapsCompatible`/`WebMercatorQuad`, dessen Matrizen das Raster von Web Mercator sind: Maßstab 559 082 264,03 / 2^z, Ecke oben links ±20 037 508,34, Kacheln 256 × 256, lückenlose Stufen | `no_3857`, `no_3857_alias`, `tile_grid`, `tile_size` (512er-Kacheln, F8) |
+| Tile-Matrix-Set | ein verknüpftes Set in EPSG:3857 (`SupportedCRS`, auch ein Code derselben Projektion wie beim WMS, dann `3857_alias`) oder `GoogleMapsCompatible`/`WebMercatorQuad`, dessen Matrizen das Raster von Web Mercator sind: Maßstab 559 082 264,03 / 2^z, Ecke oben links ±20 037 508,34, Kacheln 256 × 256, lückenlose Stufen | `no_3857`, `tile_grid`, `tile_size` (512er-Kacheln, F8) |
 | Kennung der Matrix | Präfix + Stufe, auch zweistellig (`00`, `01`); `TileMatrixSetLimits` grenzen die Stufen ein | `matrix_ids` (F8) |
 | Bildformat, Stil | wie WMS; Stil der Adresse, sonst `isDefault`, sonst der erste | `format` |
 | Adresse der Kachel | `ResourceURL` (`resourceType="tile"`, gewähltes Format), sonst `GetTile` als KVP; Platzhalter `{Style}`, `{TileMatrixSet}` und Dimensionen mit ihrem `Default` gefüllt; Zoom, Spalte und Zeile müssen in der Vorlage stehen | `tile_template`, `http_only`, `credentials`, `address` |
@@ -79,9 +88,9 @@ Der Block (`map_wmts`) hält als `endpoint` die Vorlage der Kachel mit `{z}` (bz
 ## 4. Zählung ohne EPSG:3857 (Vorgabe Otto 1, `adr/0039` §4.1)
 
 - `display.json` bekommt `probed`: je Profil, Lizenzklasse (wie in `recognised`, z. B. `K2`, `K1+K2`) und Ergebnis der
-  Probe (`block` oder die Notiz) eine Zahl. Keine Kennung, kein Host.
-- `anzeige.md` zeigt die Tabelle und darunter „Ohne EPSG:3857“ je Profil und Klasse (`no_3857` und `no_3857_alias`
-  getrennt).
+  Probe (`block`, `3857_alias` oder die Notiz) eine Zahl. Keine Kennung, kein Host.
+- `anzeige.md` zeigt die Tabelle, darunter „Ohne EPSG:3857“ je Profil und Klasse (`no_3857`) und getrennt davon die
+  Blöcke unter einem Code derselben Projektion (`3857_alias`, gezeigt wie 3857, F2). Für A11 zählt nur `no_3857`.
 - Befund in `befunde.md` nach `adr/0039` §4.1: Liegt der Anteil ohne EPSG:3857 bei K1/K2 über 10 % der geprobten
   Kartendienste dieses Laufs oder über 500 Einträgen, steht oben `A11 UMPROJEKTION` mit den Zahlen. Der Befund ist ein
   Hinweis für Otto, keine Aufgabe, die ein Lauf anlegt.
@@ -164,18 +173,30 @@ kleinen Lauf die Antwortzeiten (Dauer des Laufs je Zahl).
 Lauf 10. Nach Lauf 1 entscheidet `hosts.csv` mit den gemessenen Zeiten, ob `budget_minutes` oder `per_run` anders
 gehören.
 
-## 8. Befehle für Otto: kleiner Probelauf (Windows PowerShell 5.1, aus dem Ordner `earthX` auf dem PR-Branch)
+## 8. Kleiner Probelauf bei Otto (`scripts/local-check.ps1`)
 
-Echte Quellen nur bei Otto. `--dry-run`: Probe und Prüfung laufen über `gateway`, danach wird alles zurückgerollt, keine
-Freigabedatei; die erste Datei bleibt damit dem Probelauf im Harvest-Lauf vorbehalten. `--max-per-profile` ist die
-Obergrenze der Dienste je Profil.
+Echte Quellen nur bei Otto. Der Block folgt `docs/lokale-pruefung.md`: Er schreibt nur nach `$out`, startet keinen Dienst
+und wendet keine Migration an. **A3 bringt keine Migration** (weder #473 noch #476); die Probe braucht nur den Stand der
+Datenbank von `main` nach A2 (Migration 043), den Ottos `catalog-load` aus `main` schon hat. Das Image `harvest-display`
+baut der Block aus dem Branch (`run --build`); `local-check.ps1` baut es danach aus dem Branch zurück, auf den es
+zurückgeht.
+
+- `hosts.csv`: Einträge je Host und Profil aller veröffentlichten Kartendienste (über alle Lizenzen, Näherung für §7.2),
+  gelesen mit `psql` im laufenden Postgres.
+- `display.txt`, `display.json`: ein Trockenlauf des Prüfschritts mit höchstens 40 Diensten je Profil und 20 min Budget;
+  alles wird zurückgerollt, keine Freigabedatei. Die erste Freigabedatei bleibt damit dem Probelauf im Harvest-Lauf
+  vorbehalten (A2 F4).
+- `dauer.txt`: Dauer des Trockenlaufs, für die Zeiten in §7.2.
+
+Aufruf aus dem Wurzelverzeichnis:
 
 ```powershell
-[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-New-Item -ItemType Directory -Force ..\earthx-ausgaben\a3 | Out-Null
-$out = (Resolve-Path ..\earthx-ausgaben\a3).Path
-docker compose up -d --build postgres catalog-load
-docker compose --profile harvest build harvest-display
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 473 -Name a3-probe
+```
+
+<!-- local-check:a3-probe -->
+```powershell
+$ErrorActionPreference = 'Continue'
 $sql = @"
 SELECT lower(substring(r->>'href' from '^https?://([^/:?#]+)')) AS host,
        CASE WHEN upper(coalesce(r->>'format', '')) LIKE '%WMTS%' OR r->>'href' ~* '[?&]service=wmts' THEN 'map-wmts'
@@ -186,17 +207,23 @@ WHERE e.state = 'published'
   AND (upper(coalesce(r->>'format', '')) ~ '^(OGC)?WM(T)?S(SRVC)?$' OR r->>'href' ~* '[?&]service=wmt?s(&|$)')
 GROUP BY 1, 2 ORDER BY 3 DESC;
 "@
-$sql | docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -A -F ";" -P footer=off' > "$out\hosts.csv"
+$hosts = $sql | docker compose exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -A -F ";" -P footer=off'
+if ($LASTEXITCODE -ne 0) { throw "psql endete mit Exit-Code $LASTEXITCODE" }
+$hosts | Out-File -Encoding utf8 (Join-Path $out 'hosts.csv')
 $start = Get-Date
-docker compose --profile harvest run --rm -v "${out}:/run" harvest-display --dry-run --max-per-profile 40 --minutes 20 --json /run/display.json *> "$out\display.txt"
-"Dauer: {0:N0} s" -f ((Get-Date) - $start).TotalSeconds | Out-File -Encoding utf8 "$out\dauer.txt"
-Get-Content "$out\display.txt" -Tail 60
-Get-Content "$out\hosts.csv" -TotalCount 25
+$lines = docker compose --profile harvest run --rm --no-deps --build -v "${out}:/run" harvest-display --dry-run --max-per-profile 40 --minutes 20 --json /run/display.json 2>&1
+$code = $LASTEXITCODE
+$lines | ForEach-Object { "$_" } | Out-File -Encoding utf8 (Join-Path $out 'display.txt')
+"Dauer: {0:N0} s" -f ((Get-Date) - $start).TotalSeconds | Out-File -Encoding utf8 (Join-Path $out 'dauer.txt')
+Get-Content (Join-Path $out 'display.txt') -Tail 60
+if ($code -ne 0) { throw "harvest-display endete mit Exit-Code $code" }
+Get-Content (Join-Path $out 'hosts.csv') -TotalCount 25
 ```
+<!-- /local-check -->
 
-Erwartet: je Profil höchstens 40 Proben; unter „Probe je Profil, Lizenzklasse und Ergebnis“ Blöcke und Notizen
-(`no_3857` …); Blöcke geprüft mit `passed`/`failed`/`unchecked`; ein Stapel `pending` (Trockenlauf, keine Datei).
-`hosts.csv` zählt Einträge je Host über alle Lizenzen (Näherung für §7.2), nicht nur die anzeigbaren.
+Erwartet: je Profil höchstens 40 Proben; unter „Probe je Profil, Lizenzklasse und Ergebnis“ Blöcke (`block`,
+`3857_alias`) und Notizen (`no_3857`, `extent_mismatch` …); geprüfte Blöcke mit `passed`/`failed`/`unchecked`; ein
+Stapel `pending` (Trockenlauf, keine Datei). Die Ausgaben nennen Hosts und Zahlen, keine Kennung und keine Adresse.
 
 ## 9. Tests
 
@@ -267,8 +294,6 @@ Eintrags; A2 §6.3 hatte die Notiz der Probe zugedacht.
 **F8 — WMTS mit 512er-Kacheln oder Matrix-Kennungen ohne Muster?**
 1. Notiz `tile_size` bzw. `matrix_ids`, gezählt; bei 52 Diensten erst bauen, wenn die Zahl es lohnt **(Empfehlung)**
 2. Jetzt mitbauen
-</content>
-</invoke>
 
 ## 12. Umsetzung
 
@@ -281,4 +306,5 @@ Eintrags; A2 §6.3 hatte die Notiz der Probe zugedacht.
   `frontend/e2e/map-image.cjs`.
 - **Bekannt:** `earthx:display` im Lesepfad (A1) folgt `paid_offer` erst mit dem nächsten `catalog-load`; bis dahin kann
   „Show on map“ erscheinen, die Route antwortet aber `404` (kein Bild).
-- F1 (Abbruchregel 14, Teil 2) ist nicht gebaut und wartet auf die Antwort.
+- **Nach den Antworten:** F1 als Haken im Lauf (`extent_mismatch`), F2 Codes derselben Projektion als 3857 mit
+  `3857_alias`; §8 als Prüfblock `a3-probe` für `scripts/local-check.ps1`.

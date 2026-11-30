@@ -387,9 +387,11 @@ def findings_of(
 
 #: A pattern of failed display checks this large becomes a finding of its own.
 DISPLAY_PATTERN_MIN = 5
-#: The notes of a map service without EPSG:3857 (A3), and the threshold of adr/0039 §4.1 for A11 over the K1/K2 ones:
-#: more than this share of the map services probed, or more than this many.
-NO_3857 = ("no_3857", "no_3857_alias")
+#: The note of a map service without EPSG:3857 (A3), the result of one that names it by an alias (shown, counted apart,
+#: F2), and the threshold of adr/0039 §4.1 for A11 over the K1/K2 ones: more than this share of the map services
+#: probed, or more than this many.
+NO_3857 = ("no_3857",)
+ALIAS_3857 = "3857_alias"
 A11_SHARE = 0.10
 A11_ENTRIES = 500
 _OPEN_CLASSES = frozenset({"K1", "K2", "K1+K2"})
@@ -464,6 +466,8 @@ def display_file(display: Mapping[str, Any]) -> str:
     lines += [f"- {p} {k} {r}: {n}" for p, k, r, n in display.get("probed") or []] or ["- keine"]
     lines += ["", "## Ohne EPSG:3857 je Profil und Lizenzklasse", ""]
     lines += [f"- {p} {k} {r}: {n}" for p, k, r, n in display.get("probed") or [] if r in NO_3857] or ["- keine"]
+    lines += ["", "## EPSG:3857 unter einem anderen Code (`3857_alias`, als 3857 gewertet)", ""]
+    lines += [f"- {p} {k}: {n}" for p, k, r, n in display.get("probed") or [] if r == ALIAS_3857] or ["- keine"]
     missing, probed = without_3857(display)
     lines.append(f"- K1/K2 zusammen: {missing} von {probed} geprobten Kartendiensten (Schwelle `adr/0039` §4.1:"
                  f" mehr als {A11_SHARE:.0%} oder mehr als {A11_ENTRIES})")
