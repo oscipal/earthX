@@ -1,6 +1,6 @@
 # ADR 0042 — Betrieb auf einem Server
 
-- **Status:** **Entwurf** (Draft-PR, M6-02). Die Antworten F1–F17 aus dem M6-Plan (§12a) und die Serverwahl vom 30.11.2026 sind Ottos Entscheidungen; dieses ADR hält sie mit Gründen fest. Offen sind die Fragen in §13; angenommen ist das ADR erst mit Ottos Antworten.
+- **Status:** **Entwurf** (Draft-PR, M6-02). Die Antworten F1–F17 aus dem M6-Plan (§12a) und die Serverwahl vom 30.11.2026 sind Ottos Entscheidungen; dieses ADR hält sie mit Gründen fest. Offen sind die Fragen G1–G6 in §13; angenommen ist das ADR erst mit Ottos Antworten.
 - **Datum:** 2026-11-30
 - **Aufgabe:** M6-02 laut `docs/plans/m6/m6-server-und-konten.md` §5. Die Nummer 0042 war beim Start frei: Auf `main` endet die Reihe mit 0041, die offenen PRs ([#473](https://github.com/oscipal/earthX/pull/473), [#476](https://github.com/oscipal/earthX/pull/476)) legen kein ADR an.
 - **Autonomiestufe:** C. Kein Produktivcode.
@@ -17,7 +17,7 @@
 Belegstufen wie im M6-Plan und in `adr/0034`:
 
 - **M:** in dieser Sitzung gemessen. In diesem ADR kommt M nicht vor; die Messwerte aus M6-01 hat Otto erhoben und stehen im Repo (dort P).
-- **P:** am Primärdokument gelesen; im Repo mit Pfad. Ottos Angaben aus dem Konfigurator von Hetzner vom 30.11.2026 (Screenshots) zählen als P mit dem Zitat „Otto, Konfigurator 30.11.2026“.
+- **P:** am Primärdokument gelesen; im Repo mit Pfad. Abweichend davon zählen Ottos Angaben aus Produktseite und Konfigurator von Hetzner vom 30.11.2026 als P (Vorgabe Otto im Auftrag zu M6-02), Zitat „Otto, Konfigurator 30.11.2026“; die Screenshots liegen nicht im Repo. Der M6-Plan §10 führte frühere Preisangaben Ottos aus Suchtreffern noch als S.
 - **P\*:** Primärseite über einen Hilfsagenten oder als Rohdatei von GitHub gelesen; Zitate sinngemäß, vor einer Annahme an der Quelle prüfen.
 - **S:** Suchtreffer, Drittseite oder Vorwissen; Wortlaut nicht geprüft.
 - **A:** eigene Ableitung.
@@ -36,13 +36,13 @@ Die Seiten `hetzner.com`, `docs.hetzner.com`, `postgresql.org` und `backblaze.co
 6. **Objektspeicher:** Hetzner Object Storage als verwalteter S3 (`adr/0012` K7) (§9).
 7. **Skalierung:** in die Breite mit zustandslosen `worker` und `tiler` auf weiteren Servern, Postgres vertikal per Umzug. Wie ein dedizierter Server privat mit weiteren Servern verbunden wird, steht als Recherche in §10, ohne Entscheidung.
 8. **Kosten Teil 1:** rund **106–108 € je Monat** netto, dazu 49 € einmalig (§11). Die Werte im M6-Plan §4.1 und §10 (46–57 € für den Server) sind überholt.
-9. **Fragen an Otto:** G1–G5 (§13).
+9. **Fragen an Otto:** G1–G6 (§13).
 
 ---
 
 ## 1. Kontext und Frage
 
-M6 Teil 1 bringt die Plattform auf einen Server (M6-Plan §1). Der Plan hat siebzehn Fragen gestellt; Otto hat sie am 30.11.2026 beantwortet (M6-Plan §12a). Am selben Tag folgten die Messung M6-01 und die Wahl eines konkreten Servers. Dieses ADR fasst alles als Architekturentscheidung zusammen (`CLAUDE.md`: Architekturentscheidungen als ADR) und nennt, was offen bleibt.
+M6 Teil 1 bringt die Plattform auf einen Server (M6-Plan §1). Der Plan hat siebzehn Fragen gestellt; Otto hat sie am 30.11.2026 beantwortet (M6-Plan §12a). Am selben Tag wählte Otto einen konkreten Server (14:55) und bestätigte ihn nach der Messung M6-01 (VMs 15:26–16:40 MEZ; M6-01 F5 = 1). Dieses ADR fasst alles als Architekturentscheidung zusammen (`CLAUDE.md`: Architekturentscheidungen als ADR) und nennt, was offen bleibt.
 
 Fest vorgegeben sind:
 
@@ -56,13 +56,13 @@ Fest vorgegeben sind:
 
 | # | Kriterium |
 |---|---|
-| K1 | Eine Person betreibt alles; jeder Schritt ist im Handbuch und als Skript wiederholbar |
-| K2 | Lokal und Server gleich aufgebaut (`architekturplan.md` 12.1) |
-| K3 | Kosten im Verhältnis zum Bedarf aus M6-Plan §3 (10⁶ gelistete Einträge, A-Reihe bis ~1 TB Objekte) |
-| K4 | Nähe zu den EU-Quellen (`adr/0022` F1) |
-| K5 | Was nicht nachholbar ist, überlebt den Verlust des Servers |
-| K6 | Kein Lock-in: Umzug zu einem anderen Server oder Anbieter mit denselben Bausteinen |
-| K7 | Datenschutz: Anbieter in der EU mit AVV; keine Personendaten in Drittländern |
+| Z1 | Eine Person betreibt alles; jeder Schritt ist im Handbuch und als Skript wiederholbar |
+| Z2 | Lokal und Server gleich aufgebaut (`architekturplan.md` 12.1) |
+| Z3 | Kosten im Verhältnis zum Bedarf aus M6-Plan §3 (10⁶ gelistete Einträge, A-Reihe bis ~1 TB Objekte) |
+| Z4 | Nähe zu den EU-Quellen (`adr/0022` F1) |
+| Z5 | Was nicht nachholbar ist, überlebt den Verlust des Servers |
+| Z6 | Kein Lock-in: Umzug zu einem anderen Server oder Anbieter mit denselben Bausteinen |
+| Z7 | Datenschutz: Anbieter in der EU mit AVV; keine Personendaten in Drittländern |
 
 ---
 
@@ -73,7 +73,7 @@ Fragen im Wortlaut: M6-Plan §12. „= 1“ heißt Empfehlung angenommen.
 | Frage | Antwort (Otto, 30.11.2026) | Abschnitt |
 |---|---|---|
 | F1 Anbieter | **2:** Hetzner Dedicated (AX) mit Hetzner Object Storage | §4.1 |
-| F2 Messung | **1:** R1, R2 und R-H im Rechenzentrum des AX-Servers; gelaufen am 30.11.2026 | §4.3 |
+| F2 Messung | **1:** R1, R2 und R-H am Standort FSN1; gelaufen am 30.11.2026 | §4.3 |
 | F3 Größe | **abweichend, neu 14:55:** AX42-1, 64 GB ohne ECC, 2 × 512 GB NVMe | §4.2, §5 |
 | F4 Form | 1: Compose mit `compose.prod.yaml`, Images per Digest, systemd-Timer | §6.1 |
 | F5 Deployment | 1, mit Bedingung: Workflow erst mit dem Auftrag der Aufgabe | §6.2 |
@@ -88,7 +88,7 @@ Fragen im Wortlaut: M6-Plan §12. „= 1“ heißt Empfehlung angenommen.
 | F14 Erstbefüllung | 1: neu ernten | §8.3 |
 | F15 Vektorsuche | 1: Modell bleibt im Prozess `api` | §9.2 |
 | F16 Rest von M6 | 1: eigener Teil 3 nach Teil 2 | §12 |
-| F17 Objektspeicher | 1: Hetzner Object Storage (K7) | §9.1 |
+| F17 Objektspeicher | 1: Hetzner Object Storage (`adr/0012` K7) | §9.1 |
 
 Aus M6-01 (`m6-01-messung-rechenort.md` §9a): **F4 = 1** (Option 1 aus `adr/0022` bleibt, Sentinel-2 bis EOPF-Zarr bei Earth Search) und **F5 = 1** (AX42-1 in FSN1 bleibt, Abstand als Nachteil in dieses ADR).
 
@@ -102,7 +102,7 @@ Aus M6-01 (`m6-01-messung-rechenort.md` §9a): **F4 = 1** (Option 1 aus `adr/002
 
 **Gründe:**
 
-- Deutscher Anbieter mit AVV (K7) [S, M6-Plan §4.1].
+- Deutscher Anbieter mit AVV (Z7) [S, M6-Plan §4.1].
 - Je Euro viel mehr RAM und eigene Kerne als in der Cloud. Seit der Preisrunde vom 15.06.2026 kostet CCX33 (8 vCPU, 32 GB) rund 138 € [S, M6-Plan §4.1]; der AX42-1 hat für 99 € doppelt so viel RAM (§4.2).
 - Server und S3 beim selben Anbieter, am selben Standort möglich (§9.1, G1).
 
@@ -145,7 +145,7 @@ Das **ersetzt** „64 GB ECC, ≥ 1 TB NVMe“ aus F3 (M6-Plan §12a).
 
 **Passt der Bedarf?** Nach M6-Plan §3 reichen 64 GB und rund 0,5 TB lokale Platte. Die Objekte (Ergebnisse, Übersichten, Anzeige-Dateien aus A4/A6, bis ~1 TB) liegen im Hetzner Object Storage (F17), nicht auf dem Server [A]. Lokal liegen Postgres (10–15 GB bei 10⁶ Einträgen), WAL, Arbeitsordner der Worker (~10 GB), Images und Ausgaben der Harvest-Läufe. „≥ 1 TB“ kam aus der ersten Fassung von F3 und hatte keinen Bedarf als Grund.
 
-**Folge für den Plan:** M6-Plan §4.1, §4.2, §10, §11 und §12a tragen einen Nachtrag (§14); wo §0 und §3 noch „64 GB ECC, ≥ 1 TB“ nennen, gilt der Nachtrag in §12a. Der Treffer „AX42-1 187,30 €“ aus M6-Plan §4.1 war der Preis des AX42-2; die Spanne „46–57 €“ ist überholt [A, Vergleich mit dem Konfigurator].
+**Folge für den Plan:** M6-Plan §4.1, §4.2, §10, §11 und §12a tragen einen Nachtrag (§14); wo §0 und §3 noch „64 GB ECC, ≥ 1 TB“ nennen, gilt der Nachtrag in §4.2. Der Treffer „AX42-1 187,30 €“ aus M6-Plan §4.1 war der Preis des AX42-2; die Spanne „46–57 €“ ist überholt [A, Vergleich mit dem Konfigurator].
 
 ### 4.3 Standort FSN1 und gemessener Nachteil (M6-01)
 
@@ -160,20 +160,20 @@ Messung am 30.11.2026 mit drei Test-VMs (`m6-01-messung-rechenort.md` §9b, `adr
 | P2 warme Kachel serverseitig | 262 ms | 237 ms |
 | P3 Zuschnitt serverseitig | 2980 ms | 2961 ms |
 
-**Gemessener Nachteil des Standorts:** **+0,8 s nur bei kalten Kacheln aus Oregon** (Sentinel-2 von Earth Search). Die Kette von rund 25 Rundläufen ist an beiden Orten gleich, nur der Rundlauf nach Oregon ist von FSN1 aus 35 ms länger. Für EU-Quellen ist der Unterschied Q0 5 gegen 1 ms; abgeleitet sind das rund **+0,1 s** je kalter Kachel [A, nicht gemessen]. Warm und beim Rechnen ist FSN1 nicht langsamer.
+**Gemessener Nachteil des Standorts:** **+0,8 s nur bei kalten Kacheln aus Oregon** (Sentinel-2 von Earth Search). Die Kette von rund 25 Rundläufen ist an beiden Orten gleich, nur der Rundlauf nach Oregon ist von FSN1 aus 35 ms länger. Für EU-Quellen ist der Unterschied Q0 5 gegen 1 ms; abgeleitet sind das rund **+0,1 s** je kalter Kachel [A, nicht gemessen]. Warm und beim Rechnen ist FSN1 nicht langsamer. Formal verfehlt R-H damit S1-H (P1 ≤ 4 s) und S4 (höchstens 0,5 s über R1); S2-H nur wegen Q1 zu EOPF (205 ms, DNS oder TLS, O-M2).
 
 **Entschieden (Otto, M6-01 F5 = 1):** AX42-1 in FSN1 bleibt. **M6-01 F4 = 1:** Option 1 aus `adr/0022` bleibt ohne Änderung; Sentinel-2 bleibt bis EOPF-Zarr bei Earth Search (kalt 4,7–5,4 s), kein JP2-Lesepfad, kein Worker-Pool in Oregon.
 
-**Damit liegt der Rechenort nicht in Frankfurt selbst,** wie `adr/0022` F1 („EU im Raum Frankfurt“) und `architekturplan.md` 12.2 es nennen, sondern in Falkenstein, 5 ms von AWS Frankfurt. Die beiden Stellen bekommen einen Nachtrag (§14).
+**Damit liegt der Rechenort nicht in Frankfurt selbst,** wie `adr/0022` F1 („EU im Raum Frankfurt“) und `architekturplan.md` 12.2 es nennen, sondern in Falkenstein, 5 ms von AWS Frankfurt. Den Nachtrag tragen `architekturplan.md` 12.2 und `adr/0022` §7.6 (§14).
 
 **Offene Punkte aus der Messung**, mit diesem ADR an Aufgaben gehängt:
 
 | # | Punkt | Aufgabe |
 |---|---|---|
-| O-M1 | P1/P2 mit einem EU-Datensatz (z. B. Copernicus DEM) auf dem AX-Server nachmessen; prüft die abgeleiteten +0,1 s | **M6-05** (erste Messung nach der Einrichtung) |
+| O-M1 | P1/P2 mit einem EU-Datensatz (z. B. Copernicus DEM) auf dem AX-Server nachmessen; prüft die abgeleiteten +0,1 s und S3 für EU-Quellen | **M6-05** (erste Messung nach der Einrichtung) |
 | O-M2 | Zeiten von DNS und TLS zu EODC einzeln messen (Q1 205 ms bei Q0 10 ms); bei langsamem DNS einen anderen Resolver prüfen | **M6-13** (Abnahme Teil 1), falls M6-05 es nicht schon klärt |
 
-Das ist die Zuordnung aus dem Auftrag zu M6-02. Der Plan M6-01 §9b.6 nannte für O-M1 „M6-05 oder M6-13“ und für O-M2 „M6-05“.
+Die Zuordnung ist Ottos Vorgabe (Auftrag M6-02, 30.11.2026). Sie ersetzt „M6-05 oder M6-13“ bzw. „M6-05“ aus `m6-01-messung-rechenort.md` §9b.6 und `adr/0022` §8.5; die beiden Stellen bleiben im Wortlaut, der Nachtrag in `adr/0022` §7.6 verweist hierher.
 
 ### 4.4 Nachteile des dedizierten Servers
 
@@ -288,11 +288,13 @@ Ein Umzug ist eine Wiederherstellung nach dem Handbuch (M6-05, M6-08) plus eine 
 
 **Entscheidung:** Bis M6-12 fertig ist, Zugangssperre am Proxy; Sitemap nicht angemeldet. Danach lesen öffentlich (Katalog, Suche, Kacheln, Seiten der Datensätze) mit Grenzen je IP; Processing und Jobs nur für Otto bis zu den Kontingenten aus Teil 2.
 
-**Verworfen:** sofort öffentlich (ohne Rechtstexte); nie öffentlich bis Teil 2 (kein Nutzen aus M5-25).
+**Verworfen:** sofort öffentlich lesen (Option 2) oder alles öffentlich (Option 4), beides ohne Rechtstexte; nie öffentlich bis Teil 2 (Option 3, kein Nutzen aus M5-25).
 
 ### 7.2 Domain (F7 = 1)
 
 **Entscheidung:** Otto wählt Namen und Registrar, Anbieter in der EU mit DNSSEC; ein Ursprung ohne Subdomains, Pfade wie im Entwicklungsserver. Kein Name in Repo, Logs oder PRs.
+
+**Verworfen:** Domain beim Hoster (Bindung an den Server-Anbieter); Subdomain einer bestehenden Domain Ottos.
 
 ### 7.3 Ausgehende IP (F11 = 1)
 
@@ -313,13 +315,21 @@ Ein Umzug ist eine Wiederherstellung nach dem Handbuch (M6-05, M6-08) plus eine 
 - Rechte `contents` und `pull_requests`, Branches `harvest/*`;
 - privater Schlüssel als Secret auf dem Server (F8), kurzlebige Token;
 - dazu ein Pflicht-Check, dass PRs der App nur Datenpfade ändern (`backend/catalog/approvals/`, `candidates/`, `source_candidates/`, `licenses/`, `docs/harvest/`), weil jeder Merge nach F5 deployt wird;
-- Merge nur nach den vier Pflicht-Checks wie heute (M5-67).
+- Merge nur nach den vier Pflicht-Checks aus M5-67 und dem neuen Check auf Datenpfade.
+
+Drei Folgen [A]:
+
+- Den PR öffnet der Harvest-Lauf auf dem Server (`deploy/harvest-cycle.sh`, M6-Plan §5 M6-10), nicht der Prozess `harvester`, wie der Wortlaut von P2 in `adr/0025` §6.5 es beschreibt.
+- Der private Schlüssel der App ist ein neues Secret auf dem Server. Für den Server-Weg ersetzt das „Kein neues Secret der Plattform“ aus dem Nachtrag vom 24.11. in `adr/0025` §6.5.
+- `licenses/` steht in Ottos Liste der Datenpfade. PRs der App werden automatisch gemergt, eine Lizenz-Einstufung geht aber nie ohne Otto (`CLAUDE.md`, `adr/0033` §8.5): G5.
 
 **Verworfen:**
 
 - P2 mit fein begrenztem Token von Ottos Konto (merged als Otto);
 - P3, ein geplanter Workflow (braucht SSH zum Server; Ereignisse des eingebauten Tokens starten die CI nicht);
 - P1 bleibt (Ottos Rechner bliebe im Lauf).
+
+**Verworfen zu F13:** zweimal je Woche bzw. wöchentlich (längere Wartezeit für neue Einträge und Sperren).
 
 **Offen:** ob PRs der App die Pflicht-Checks auslösen (M6-Plan §11, O13) klärt M6-10.
 
@@ -344,7 +354,9 @@ Ein Umzug ist eine Wiederherstellung nach dem Handbuch (M6-05, M6-08) plus eine 
 - Rechte je Schlüssel über Bucket-Policy mit freigegebenen Schlüsseln, Object Lock vorhanden (Otto, laut Hetzner-Doku) [S, aus der Sitzung nicht lesbar].
 - Lebenszyklus mit Präfix und Abbruch offener Multipart-Uploads bestätigt M6-03 am Testkonto (M6-Plan §11, O3).
 
-**Verworfen:** Garage auf dem Server (ändert K7; Metadaten auf einem Knoten anfällig, M6-Plan §4.4); S3 eines anderen Anbieters (Ausgang zwischen Anbietern, zweiter Vertrag).
+**Verworfen:** Garage auf dem Server (ändert `adr/0012` K7; Metadaten auf einem Knoten anfällig, M6-Plan §4.4); S3 eines anderen Anbieters (Ausgang zwischen Anbietern, zweiter Vertrag).
+
+Bestätigt M6-03 den Lebenszyklus mit Präfix nicht, gilt `adr/0015` §9.3: Der Aufräumer trägt den Ablauf allein, `jobs` startet mit `S3_LIFECYCLE_CHECK=off`. F17 setzte O3 voraus; Otto entscheidet dann neu.
 
 **Offen:** Standort des Buckets (G1).
 
@@ -352,13 +364,15 @@ Ein Umzug ist eine Wiederherstellung nach dem Handbuch (M6-05, M6-08) plus eine 
 
 **Entscheidung:** bleibt im Prozess `api` (~0,7 GB je Instanz); auf einem Server läuft eine Instanz. Neu entscheiden mit einem zweiten Server (§10).
 
+**Verworfen:** eigener Dienst für Einbettungen (ein Dienst mehr für eine Instanz).
+
 ---
 
 ## 10. Skalierung (Recherche, keine Entscheidung)
 
 ### 10.1 Richtung
 
-Vorgabe des Auftrags; die Wege dahin sind nicht entschieden:
+Richtung nach Ottos Vorgabe (Auftrag M6-02, 30.11.2026); die Wege dahin sind nicht entschieden. Dass `worker` und `tiler` in die Breite skalieren, stand schon in `architekturplan.md` 12.2; neu ist „Postgres vertikal per Umzug“.
 
 - **In die Breite:** weitere Server mit zustandslosen `worker` und `tiler`. Sie halten keinen Zustand, der sie an eine Instanz bindet (M5-35 §4.1), und der Worker-Kern nutzt keine Plattformdienste (B9).
 - **Postgres vertikal per Umzug:** größerer dedizierter Server, Wiederherstellung nach dem Handbuch (M6-08).
@@ -416,7 +430,7 @@ Netto je Monat, Stand 30.11.2026. Die Werte im M6-Plan §4.1 und §10 (Server 46
 | Server | AX42-1, FSN1 | **97,30** | P, Otto, Konfigurator 30.11.2026; Treffer auf der Preisseite passen (S) |
 | IPv4 | eine primäre IPv4 | **1,70** | P, Otto, Konfigurator 30.11.2026; S, docs.hetzner.com/general/infrastructure-and-availability/ipv4-pricing (von der Runde 06/2026 ausgenommen) |
 | Objektspeicher | Hetzner Object Storage, Grundpreis inkl. 1 TB Speicher und 1 TB Ausgang | **6,49** | S, hetzner.com/storage/object-storage/pricing (Treffer); +30 % ab 01.04.2026, vorher 4,99 € |
-| Sicherung | ~0,1 TB rotierende Dumps beim zweiten Anbieter (G2) | **0,70–1,50** | S: Backblaze B2 6,95 $/TB (upstash.com, 2026); Scaleway ~14,6 €/TB (Preisseite, Treffer, undatiert) |
+| Sicherung | ~0,1 TB rotierende Dumps beim zweiten Anbieter (G2) | **0,70–1,50** (B2 in $, 1 : 1 gerechnet) | S: Backblaze B2 6,95 $/TB (upstash.com, 2026); Scaleway ~14,6 €/TB (Preisseite, Treffer, undatiert) |
 | Domain | eine Domain, Registrar nach F7 | **0,30–1,00** | S: .de rund 3,30 €/Jahr, .eu rund 12 €/Jahr (hetzner.com/registrationrobot, domainoffer.net, Treffer 11/2026) |
 | Überwachung | Gratis-Stufe eines externen Dienstes; Beszel | 0 | S, M6-Plan §4.8 |
 | Images | GHCR, öffentliches Repo | 0 | S, Vorwissen |
@@ -437,13 +451,15 @@ Nicht enthalten: Umsatzsteuer, Rechtsrat (M6-12, M6-14), Teil 2.
 | O-K3 | Preis je TB über 1 TB im Object Storage 2026 | S, widersprüchlich | Otto auf der Preisseite, vor A4/A6 |
 | O-K4 | ECC-Varianten: Eine FAQ von Hetzner nimmt den AX42 von den ECC-Optionen aus, die AX-Tabelle nennt ECC als RAM-Option; AX42-2, EX63-1 und EX63-4 fanden sich in keinem Treffer. Es gilt Ottos Konfigurator (P) | S gegen P | Otto, vor der Wiedervorlage §5.5 |
 
-O1 aus dem M6-Plan §11 (Preis, Platten, Einrichtung, IPv4, Traffic) ist damit erledigt.
+O1 aus dem M6-Plan §11 ist damit erledigt bis auf den Preis des Object Storage über 1 TB (O-K3); der Grundpreis bleibt S.
 
 ---
 
 ## 12. Was nicht zu Teil 1 gehört (F16 = 1)
 
 **Entscheidung:** Processing Units, Quota-Ledger, Grenzen je Nutzer, Egress-Proxy, CDN, OpenTelemetry, Lasttest, öffentliche API-Doku, Python-Client, QGIS, Datacube und `paid_offer` kommen in einen **Teil 3 von M6** nach Teil 2, mit eigenem Plan. Die Abnahme des Projektplans (Lasttest, externer Python-Client) gilt für Teil 3. B6, W1–W4 und W6 aus M5-35 ruhen, bis ein zweiter Server oder eine zweite Instanz kommt.
+
+**Verworfen:** alles in Teil 2 (Teil 2 würde zu groß); nach M7 verschieben (die Abnahme des Projektplans für M6 bliebe offen).
 
 **Weiter offen** (nicht mit diesem ADR entschieden):
 
@@ -471,8 +487,12 @@ O1 aus dem M6-Plan §11 (Preis, Platten, Einrichtung, IPv4, Traffic) ist damit e
 1. `pg_stat_database.checksum_failures` als Alarm in M6-09 (jeder Wert über 0) und `pg_amcheck` für B-Tree-Indizes im monatlichen Restore-Test (M6-08) **(Empfehlung)**
 2. Nur Prüfsummen und Sicherung wie in Ottos Vorgabe
 
-**G5 — Annahme dieses ADR?**
-1. Angenommen wie vorliegend, mit den Antworten auf G1–G4 **(Empfehlung)**
+**G5 — `licenses/` im Check auf Datenpfade (F12)?** PRs der App werden ohne Otto gemergt; eine Lizenz-Einstufung ist „nie ohne Otto“.
+1. Der Check lässt in `licenses/` nur Änderungen zu, die nach `adr/0033` §8.5 keine Einstufung sind (z. B. eine neue Schreibweise einer eingestuften Lizenz); Einstufungen kommen weiter nur über Ottos eigenen PR. Den Check baut M6-10 **(Empfehlung)**
+2. Wie Ottos Text zu F12, ohne Einschränkung
+
+**G6 — Annahme dieses ADR?**
+1. Angenommen wie vorliegend, mit den Antworten auf G1–G5 **(Empfehlung)**
 2. Mit Änderungen (bitte nennen)
 
 ---
@@ -491,6 +511,8 @@ Je ein Abschnitt „Nachtrag M6-02 (30.11.2026)“ in:
 | `docs/adr/0025-harvest-pipeline.md` | §6.5 | P2 mit eigener GitHub-App entschieden |
 | `docs/adr/0033-freigabe-gelisteter-eintraege.md` | §14 | Sicherung, Erstbefüllung neu ernten, Prüfsummen |
 | `docs/ENTSCHEIDUNGSLOG.md` | zwei Zeilen | dieses ADR; Server ohne ECC |
+
+Bewusst nicht nachgetragen, weil nicht Teil von M6-02 (M6-Plan §5, §13): `projektplan.md` §4 (Stand von M6), `docs/cloud-umgebung.md` (Vermerk W2), `m6-01-messung-rechenort.md` §9b.6 (die Zuordnung von O-M1 und O-M2 steht hier in §4.3).
 
 ---
 

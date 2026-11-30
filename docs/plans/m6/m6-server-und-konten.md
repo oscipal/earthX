@@ -119,7 +119,7 @@ Gerechnet für **10⁶ gelistete Einträge** (M5-35 F3 = 1) und die heutigen vol
 
 **Nachtrag Otto (30.11.2026), Preis der AX-Klasse:** Laut Suchtreffern kostet ein AX42 mit 64 GB rund **46–57 € je Monat netto**, CCX33 seit der Preisrunde vom 15.06.2026 rund 138 € [S; trackvps.com/hetzner-cloud-pricing, bex.co vom 17.09.2026, sideship.moritarot.com; gelesen 30.11.2026]. Die Zeile oben (AX42-1 187,30 €) stammt aus einem anderen Suchtreffer und widerspricht dem; die Recherche hatte die Dedicated-Preise schon als widersprüchlich vermerkt. **Preis vor der Bestellung auf hetzner.com prüfen.** Ob das Grundmodell schon ≥ 1 TB NVMe je Platte hat oder ein Aufpreis für größere Platten anfällt, ist offen (§11, O1).
 
-**Nachtrag M6-02 (30.11.2026, `adr/0042` §4.2, §11):** Die Preise dieses Abschnitts sind überholt. Gewählt ist der **AX42-1** in FSN1 für 97,30 € plus 1,70 € IPv4, also 99,00 € je Monat netto, einmalig 49 € Einrichtung [P, Otto, Konfigurator 30.11.2026]. Der Treffer „AX42-1 187,30 €“ war der Preis des AX42-2 (mit ECC); die Spanne 46–57 € trifft nicht zu.
+**Nachtrag M6-02 (30.11.2026, `adr/0042` §4.2, §11):** Die Preise dieses Abschnitts sind überholt. Gewählt ist der **AX42-1** in FSN1 für 97,30 € plus 1,70 € IPv4, also 99,00 € je Monat netto, einmalig 49 € Einrichtung [P, Otto, Konfigurator 30.11.2026]. Der Treffer „AX42-1 187,30 €“ war nach dem Vergleich mit dem Konfigurator der Preis des AX42-2 (mit ECC) [A]; die Spanne 46–57 € trifft nicht zu.
 
 **Verwaltetes Postgres** gibt es mit pgvector und PostGIS bei OVH, STACKIT, Exoscale, UpCloud, IONOS und AWS [S], bei Hetzner nicht [S]. Ob pgstac (eigene Rollen, Schema, Migration) dort läuft und welche pgvector-Fassung (`halfvec` braucht ≥ 0.7, `adr/0026` §14 verlangt ≥ 0.8.4) angeboten wird, ist bei keinem Anbieter geklärt (§11). **Empfehlung [A], mit F1 = 2 ohnehin so:** Postgres selbst im Compose wie heute (eigenes Image aus M5-43), weil pgstac, pgvector-Fassung und Messwerte daran hängen; verwaltetes Postgres erst mit einem zweiten Server.
 
@@ -558,7 +558,7 @@ Nicht enthalten: Rechtsrat (M6-12, M6-14), Teil 2 (Identity-Provider je nach M6-
 | O14 | Rechtstexte (Impressum, Datenschutzerklärung, Nutzungsbedingungen), Attribution der Basiskarte (UI-02) | offen | Otto mit Rechtsrat, M6-12 |
 | O15 | Primärtexte RFC 9309, 9110, 6585 | S | bei Bedarf; die Regeln sind in `gateway` schon umgesetzt (M5-18) |
 
-**Nachtrag M6-02 (30.11.2026, `adr/0042` §11):** **O1 ist erledigt:** Preis, Platten, Einrichtung und IPv4 stehen aus Ottos Konfigurator fest (P); Traffic des Servers unbegrenzt. Neu offen sind O-K1 (Traffic zwischen Object Storage und dediziertem Server), O-K2 (Laufzeit, Einrichtung beim Umzug), O-K3 (Preis je TB über 1 TB) und O-K4 (ECC-Varianten in Suchtreffern nicht bestätigt), siehe `adr/0042` §11. O5 ist mit M6-01 beantwortet; O-M1 hängt an M6-05, O-M2 an M6-13 (`adr/0042` §4.3).
+**Nachtrag M6-02 (30.11.2026, `adr/0042` §11):** **O1 ist erledigt** bis auf den Preis des Object Storage (Grundpreis weiter S, über 1 TB O-K3): Preis, Platten, Einrichtung und IPv4 stehen aus Ottos Konfigurator fest (P); Traffic des Servers unbegrenzt. Neu offen sind O-K1 (Traffic zwischen Object Storage und dediziertem Server), O-K2 (Laufzeit, Einrichtung beim Umzug), O-K3 (Preis je TB über 1 TB) und O-K4 (ECC-Varianten in Suchtreffern nicht bestätigt), siehe `adr/0042` §11. O5 ist mit M6-01 beantwortet; O-M1 hängt an M6-05, O-M2 an M6-13, falls M6-05 es nicht schon klärt (Otto, Auftrag M6-02; `adr/0042` §4.3).
 
 Für eine zweite Runde mit Primärquellen müssten die Hosts aus §4 (Einleitung) für die Sitzung freigegeben werden.
 
@@ -669,7 +669,7 @@ Beantwortet am 30.11.2026, siehe §12a. Die Fragen bleiben im Wortlaut der Fassu
 
 **Folgen [A]:** Für M6-01 und den Server gilt die Freigabe der Kosten erst mit der jeweiligen Bestellung durch Otto (Projektplan §1.1). Postgres läuft selbst im Compose (kein verwaltetes Postgres bei Hetzner). Die Antworten gehen mit M6-02 in den ADR „Betrieb auf einem Server“.
 
-**Nachtrag M6-02 (30.11.2026):** Die Antworten stehen als Entscheidung in `adr/0042` (Entwurf). **F3 ist neu entschieden** (Otto, 30.11.2026, 14:55): AX42-1 in FSN1, 64 GB ohne ECC, 2 × 512 GB NVMe im RAID 1; das ersetzt den Punkt F3 oben (Begründung und Ausgleich in §4.2). Neue Fragen G1–G5 an Otto stehen in `adr/0042` §13.
+**Nachtrag M6-02 (30.11.2026):** Die Antworten stehen als Entscheidung in `adr/0042` (Entwurf). **F3 ist neu entschieden** (Otto, 30.11.2026, 14:55): AX42-1 in FSN1, 64 GB ohne ECC, 2 × 512 GB NVMe im RAID 1; das ersetzt den Punkt F3 oben (Begründung und Ausgleich in §4.2). Neue Fragen G1–G6 an Otto stehen in `adr/0042` §13.
 
 ---
 
