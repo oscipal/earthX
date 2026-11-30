@@ -1,0 +1,276 @@
+"""compose.prod.yaml turns the topology of docker-compose.yml into the one of the server (M6-03, adr/0042 §6.1).
+
+Read as YAML; Docker never runs in the CI's test jobs (adr/0002 §1). The overlay uses Compose's merge tags `!reset`
+and `!override`, which the loader below keeps as markers, and YAML merge keys, which PyYAML resolves.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import pytest
+import yaml
+
+REPO = Path(__file__).resolve().parents[3]
+BASE_TEXT = (REPO / "docker-compose.yml").read_text(encoding="utf-8")
+PROD_TEXT = (REPO / "compose.prod.yaml").read_text(encoding="utf-8")
+
+
+@dataclass(frozen=True)
+class Reset:
+    """`!reset`: the base value is dropped; for a whole service, the service is."""
+
+    value: Any
+
+
+@dataclass(frozen=True)
+class Override:
+    """`!override`: the value replaces the base value instead of being merged into it."""
+
+    value: Any
+
+
+class _Loader(yaml.SafeLoader):
+    pass
+
+
+def _tagged(kind: type) -> Any:
+    def construct(loader: yaml.SafeLoader, node: yaml.Node) -> Any:
+        if isinstance(node, yaml.MappingNode):
+            return kind(loader.construct_mapping(node, deep=True))
+        if isinstance(node, yaml.SequenceNode):
+            return kind(loader.construct_sequence(node, deep=True))
+        return kind(loader.construct_scalar(node) or None)
+
+    return construct
+
+
+_Loader.add_constructor("!reset", _tagged(Reset))
+_Loader.add_constructor("!override", _tagged(Override))
+
+BASE = yaml.safe_load(BASE_TEXT)["services"]
+PROD_FILE = yaml.load(PROD_TEXT, Loader=_Loader)
+PROD = PROD_FILE["services"]
+
+# Services of docker-compose.yml that need no entry here, each with its reason. None today: every service is built from
+# the checkout, so each needs at least its image by digest.
+WITHOUT_ENTRY: dict[str, str] = {}
+
+# Services of this overlay that docker-compose.yml does not have. M6-04 adds the proxy, the one with ports.
+OWN_SERVICES: frozenset[str] = frozenset()
+
+# Garage is the local store only (adr/0012 K7, adr/0042 §9.1).
+REMOVED = {"objectstore", "objectstore-secrets", "objectstore-init"}
+
+# A service without an entry fails the first test below only, not every test that looks at entries.
+KEPT = sorted(name for name in BASE if name in PROD and name not in REMOVED)
+
+# The image variable for each build of docker-compose.yml: (context, target) -> variable.
+IMAGE_VARIABLES = {
+    ("./compose/postgres", None): "EARTHX_IMAGE_POSTGRES",
+    ("./backend", "app"): "EARTHX_IMAGE_APP",
+    ("./backend", "search"): "EARTHX_IMAGE_SEARCH",
+}
+
+S3_SERVICES = {"api": "s3-api", "tiler": "s3-tiler", "worker": "s3-jobs"}
+S3_ENDPOINT = "https://fsn1.your-objectstorage.com"
+
+# AX42-1: 64 GB, 16 threads (adr/0042 §4.2). The long-running services plus the largest one-off step leave this much
+# for the proxy, the system and the page cache outside the containers.
+HOST_MEMORY = 64 * 2**30
+HOST_RESERVE = 8 * 2**30
+HOST_THREADS = 16
+
+INTERPOLATION = re.compile(r"\$\{([^}]*)\}")
+REQUIRED = re.compile(r"^[A-Z][A-Z0-9_]*:\?.+$")
+SECRET_NAME = re.compile(r"(KEY|SECRET|PASSWORD|TOKEN)", re.IGNORECASE)
+
+
+def _plain(value: Any) -> Any:
+    return value.value if isinstance(value, (Reset, Override)) else value
+
+
+def _environment(name: str) -> dict[str, Any]:
+    base = dict(BASE[name].get("environment") or {})
+    prod = _plain(PROD[name].get("environment")) or {}
+    if isinstance(PROD[name].get("environment"), (Reset, Override)):
+        return dict(prod)
+    return {**base, **prod}
+
+
+def _effective(name: str, key: str, default: Any = None) -> Any:
+    """The value of ``key`` after the merge, for keys that replace rather than merge (and for `!reset`)."""
+    if key in PROD[name]:
+        return _plain(PROD[name][key])
+    return BASE[name].get(key, default)
+
+
+def _bytes(size: str) -> int:
+    number, unit = re.fullmatch(r"(\d+)([kmg]?)b?", str(size).lower()).groups()
+    return int(number) * {"": 1, "k": 2**10, "m": 2**20, "g": 2**30}[unit]
+
+
+def _limits(name: str) -> dict[str, Any]:
+    return PROD[name]["deploy"]["resources"]["limits"]
+
+
+def _postgres_settings() -> dict[str, str]:
+    command = [str(part) for part in PROD["postgres"]["command"]]
+    assert command[0] == "postgres"
+    pairs = command[1:]
+    assert pairs[::2] == ["-c"] * (len(pairs) // 2)
+    return dict(setting.split("=", 1) for setting in pairs[1::2])
+
+
+def test_the_project_name_is_fixed_on_the_server_only() -> None:
+    """H1 = 1: every checkout on the server speaks to the same project and its volumes; locally the folder names it."""
+    assert PROD_FILE["name"] == "earthx"
+    assert "name" not in yaml.safe_load(BASE_TEXT)
+
+
+def test_every_service_of_the_base_has_an_entry_or_a_reason() -> None:
+    missing = sorted(set(BASE) - set(PROD) - set(WITHOUT_ENTRY))
+    assert not missing, f"services of docker-compose.yml without an entry in compose.prod.yaml: {missing}"
+    assert all(reason.strip() for reason in WITHOUT_ENTRY.values())
+    assert not set(WITHOUT_ENTRY) & set(PROD), "a service with an entry needs no reason"
+
+
+def test_it_adds_no_service_the_base_does_not_have() -> None:
+    """A misspelt name would be a new half service, not an override."""
+    assert set(PROD) - set(BASE) == set(OWN_SERVICES)
+
+
+def test_garage_is_gone_and_nothing_waits_for_it() -> None:
+    assert {name for name, entry in PROD.items() if isinstance(entry, Reset)} == REMOVED
+    for name in KEPT:
+        depends = _effective(name, "depends_on", {}) or {}
+        assert not set(depends) & REMOVED, f"{name} still waits for {set(depends) & REMOVED}"
+        volumes = [str(v) for v in _effective(name, "volumes", []) or []]
+        assert not [v for v in volumes if v.startswith("objectstore-")], name
+
+
+@pytest.mark.parametrize("name", KEPT)
+def test_each_service_runs_its_image_by_digest_instead_of_a_build(name: str) -> None:
+    build = BASE[name]["build"]
+    variable = IMAGE_VARIABLES[(build["context"], build.get("target"))]
+    assert isinstance(PROD[name].get("build"), Reset), f"{name} would still build on the server"
+    assert re.fullmatch(rf"\$\{{{variable}:\?[^}}]+\}}", PROD[name]["image"]), name
+
+
+@pytest.mark.parametrize("name", KEPT)
+def test_no_service_publishes_a_port(name: str) -> None:
+    assert not _effective(name, "ports", []), name
+    assert _effective(name, "network_mode") in (None, "none"), name
+
+
+@pytest.mark.parametrize("name", KEPT)
+def test_each_service_has_limits_and_rotated_logs(name: str) -> None:
+    limits = _limits(name)
+    assert 0 < _bytes(limits["memory"]) <= HOST_MEMORY
+    assert 0 < float(limits["cpus"]) <= HOST_THREADS
+    logging = PROD[name]["logging"]
+    assert logging["driver"] == "local"
+    assert _bytes(logging["options"]["max-size"]) > 0 and int(logging["options"]["max-file"]) > 0
+
+
+def test_the_limits_fit_the_server() -> None:
+    long_running = [name for name in KEPT if "healthcheck" in BASE[name]]
+    one_off = [name for name in KEPT if name not in long_running]
+    total = sum(_bytes(_limits(name)["memory"]) for name in long_running)
+    total += max(_bytes(_limits(name)["memory"]) for name in one_off)
+    assert total <= HOST_MEMORY - HOST_RESERVE, f"{total / 2**30:.0f} GB of limits on a 64 GB server"
+
+
+@pytest.mark.parametrize("name", KEPT)
+def test_only_the_long_running_services_restart(name: str) -> None:
+    """A one-shot step with a restart policy would run again and again; the long-running ones have a healthcheck."""
+    restart = _effective(name, "restart")
+    if "healthcheck" in BASE[name]:
+        assert restart == "unless-stopped", name
+    else:
+        assert restart in (None, "no"), name
+
+
+@pytest.mark.parametrize("name", KEPT)
+def test_the_instance_settings_of_the_server(name: str) -> None:
+    base, env = BASE[name].get("environment") or {}, _environment(name)
+    if "EARTHX_PROFILE" in base:
+        assert env["EARTHX_PROFILE"] == "cloud", name
+    if "EARTHX_SOURCE_INSTANCES" in base:
+        assert env["EARTHX_SOURCE_INSTANCES"] == "1", name
+    if "EARTHX_HARVESTER_SCHEDULE" in base:
+        assert env["EARTHX_HARVESTER_SCHEDULE"] == "on", name
+
+
+def test_the_schedule_runs_only_in_the_harvester() -> None:
+    assert [name for name in KEPT if "EARTHX_HARVESTER_SCHEDULE" in _environment(name)] == ["harvester"]
+
+
+def test_postgres_is_set_for_64_gb_and_checks_its_pages() -> None:
+    settings = _postgres_settings()
+    shared_buffers, cache = _bytes(settings["shared_buffers"]), _bytes(settings["effective_cache_size"])
+    maintenance, work = _bytes(settings["maintenance_work_mem"]), _bytes(settings["work_mem"])
+    limit = _bytes(_limits("postgres")["memory"])
+    assert 8 * 2**30 <= shared_buffers <= 16 * 2**30, "M6 plan §3: 8-16 GB of shared buffers"
+    assert shared_buffers < cache <= limit
+    assert maintenance >= 2**30, "the HNSW graph of 10^6 rows (1.1 GB) must fit (M5-41)"
+    assert _bytes(PROD["postgres"]["shm_size"]) > maintenance, "a parallel HNSW build takes it from /dev/shm"
+    assert 16 * 2**20 <= work <= 256 * 2**20
+    assert shared_buffers + maintenance + HOST_THREADS * work < limit
+    assert _environment("postgres")["POSTGRES_INITDB_ARGS"] == "--data-checksums"
+
+
+def test_the_checksums_stay_out_of_the_base_file() -> None:
+    """G3 = 1 (adr/0042 §13a): local runs and CI keep a cluster without checksums."""
+    assert "POSTGRES_INITDB_ARGS" not in BASE_TEXT
+
+
+@pytest.mark.parametrize("name", sorted(S3_SERVICES))
+def test_the_store_is_the_providers_with_a_key_file_per_process(name: str) -> None:
+    env = _environment(name)
+    assert env["S3_ENDPOINT"] == env["S3_PUBLIC_ENDPOINT"] == S3_ENDPOINT
+    assert env["S3_REGION"] == "fsn1"
+    assert re.fullmatch(r"\$\{S3_BUCKET:\?[^}]+\}", env["S3_BUCKET"])
+    assert "S3_ACCESS_KEY" not in env and "S3_SECRET_KEY" not in env
+    assert isinstance(PROD[name]["volumes"], Reset) and not PROD[name]["volumes"].value
+    own = S3_SERVICES[name]
+    targets = {entry["source"]: entry["target"] for entry in PROD[name]["secrets"]}
+    assert targets == {
+        f"{own}-access-key": env["S3_ACCESS_KEY_FILE"],
+        f"{own}-secret-key": env["S3_SECRET_KEY_FILE"],
+    }
+
+
+def test_no_other_service_gets_a_store_key() -> None:
+    holders = sorted(name for name in KEPT if PROD[name].get("secrets"))
+    assert holders == sorted(S3_SERVICES)
+
+
+def test_the_key_files_lie_outside_the_checkout() -> None:
+    secrets = PROD_FILE["secrets"]
+    assert set(secrets) == {f"{own}-{part}" for own in S3_SERVICES.values() for part in ("access-key", "secret-key")}
+    for name, entry in secrets.items():
+        assert set(entry) == {"file"}, f"{name}: only a file, never an inline value"
+        assert re.fullmatch(r"\$\{EARTHX_SECRETS_DIR:\?[^}]+\}/[a-z0-9-]+/[a-z_]+", entry["file"]), name
+
+
+def test_it_names_no_value_of_a_secret() -> None:
+    for name in KEPT:
+        for variable in _plain(PROD[name].get("environment")) or {}:
+            if SECRET_NAME.search(variable) and not variable.endswith("_FILE"):
+                pytest.fail(f"{name}: {variable} is set in compose.prod.yaml; it belongs in a file (adr/0042 §6.3)")
+
+
+def test_every_variable_it_reads_is_required() -> None:
+    """No default: an unset value stops the command instead of falling back to a local build, Garage or a guess."""
+    found = INTERPOLATION.findall(PROD_TEXT)
+    assert found
+    assert [term for term in found if not REQUIRED.match(term)] == []
+
+
+def test_the_markers_keep_unknown_tags_out() -> None:
+    with pytest.raises(yaml.constructor.ConstructorError):
+        yaml.load("a: !nonsense 1", Loader=_Loader)
