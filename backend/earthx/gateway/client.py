@@ -15,7 +15,10 @@ not counted as a failure of the host.
 
 Redirects are followed here, not by ``httpx``, because every hop has to pass
 the same check (KLAERUNGEN B8) — that is the point where ``pystac_client``
-fails (adr/0005 §3.8).
+fails (adr/0005 §3.8). One exception to the allowlist: a ``robots.txt`` that
+redirects is followed up to five hops to any host (RFC 9309 §2.3.1.2; Otto, A3
+F12, 30.11.2026), each hop over ``https`` to a public address like every other,
+and only to read the rules; nothing of it goes to a caller.
 """
 
 from __future__ import annotations
@@ -50,7 +53,7 @@ from earthx.gateway.errors import (
     UrlRejected,
     UrlTooLong,
 )
-from earthx.gateway.policy import Policy, inspect_url, product_token
+from earthx.gateway.policy import Policy, host_of, inspect_url, product_token
 from earthx.gateway.resolver import resolve_host
 from earthx.gateway.robots import ROBOTS_PATH, RobotsRules
 from earthx.gateway.slots import ReadSlots
@@ -67,6 +70,8 @@ MAX_ATTEMPTS = 3
 BACKOFF_S = (0.5, 1.0, 2.0)
 MAX_RETRY_AFTER_S = 10.0
 EXCERPT_CHARS = 500
+#: RFC 9309 §2.3.1.2: a crawler follows at least five redirects of a robots.txt.
+MAX_ROBOTS_REDIRECTS = 5
 # RFC 9309 §2.4: a robots.txt is cached for at most 24 hours.
 ROBOTS_MAX_AGE_S = 24 * 3600.0
 # A Crawl-delay above this lets the host rest for the run instead of stalling it (M5-18 F5).
@@ -268,17 +273,28 @@ class Gateway:
         retry: bool = True,
         within: Policy | None = None,
         robots: bool = True,
+        robots_redirects: bool = False,
     ) -> GatewayResponse:
         target = self._assemble(url, params)
         redirects = 0
         misdirected = False
+        most = max(self._policy.max_redirects, MAX_ROBOTS_REDIRECTS) if robots_redirects else self._policy.max_redirects
         while True:
             if within is not None:
                 inspect_url(target, within)  # before anything is resolved
-            checked = check_url(target, self._policy, resolve=self._resolve)
+            policy = self._policy
+            if robots_redirects and redirects:
+                # A robots.txt that redirects elsewhere (module doc): this hop may reach its own host, and only it.
+                try:
+                    hop_host = host_of(target)
+                except ValueError as error:
+                    raise UrlRejected("robots.txt redirects to an address without a host") from error
+                policy = replace(self._policy, allowed_hosts=frozenset({hop_host} if hop_host else ()))
+            checked = check_url(target, policy, resolve=self._resolve)
             if robots and self._policy.obey_robots:
                 await self._check_robots(checked)
-            async with self._slots.aslot(checked.host), self._place(checked.host):
+            slot = self._slots.aslot(checked.host) if self._policy.allows_host(checked.host) else nullcontext()
+            async with slot, self._place(checked.host):
                 response = await self._attempt(
                     method, checked, headers=headers, content=content, retry=retry, redirects=redirects
                 )
@@ -299,8 +315,8 @@ class Gateway:
             if not location:
                 raise UpstreamError(response.status_code, "redirect without a location")
             redirects += 1
-            if redirects > self._policy.max_redirects:
-                raise TooManyRedirects(self._policy.max_redirects)
+            if redirects > most:
+                raise TooManyRedirects(most)
             target = str(httpx.URL(checked.url).join(location))
             if response.status_code in {301, 302, 303} and content is not None:
                 # Following this would drop the body and ask a different question:
@@ -344,7 +360,9 @@ class Gateway:
     async def _fetch_robots(self, host: str) -> RobotsRules | HostResting:
         """The rules, or why the host rests: 4xx but 429 allows all, the rest is not readable."""
         try:
-            response = await self._send("GET", f"https://{host}{ROBOTS_PATH}", retry=False, robots=False)
+            response = await self._send(
+                "GET", f"https://{host}{ROBOTS_PATH}", retry=False, robots=False, robots_redirects=True
+            )
         except UpstreamError as error:
             # A 421 is our connection, not a robots.txt that is missing: the host rests for the run instead.
             if 400 <= error.status_code < 500 and error.status_code not in (429, MISDIRECTED_STATUS):
