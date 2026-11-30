@@ -73,6 +73,11 @@ class DisplayRules:
     min_spread: float = 2.0
     guard_min_checked: int = 20
     guard_failed_share: float = 0.25
+    #: Results without an answer (not ``robots``) count for the guard only from this many in a group (A3).
+    guard_min_unanswered: int = 5
+    #: The guard of a whole profile, only on broad failure (A3, proposal; adr/0039 §8.4 rule 2 names host or profile).
+    guard_profile_min_checked: int = 200
+    guard_profile_failed_share: float = 0.5
     max_new_per_source: int = 5000
     sample_random: int = 15
     sample_targeted: int = 15
@@ -137,6 +142,8 @@ _WHOLE = {
     "max_legend_bytes": (1024, 16 * 1024 * 1024),
     "min_colours": (2, 256),
     "guard_min_checked": (1, 100_000),
+    "guard_min_unanswered": (1, 100_000),
+    "guard_profile_min_checked": (1, 1_000_000),
     "max_new_per_source": (1, 1_000_000),
     "sample_random": (0, 1000),
     "sample_targeted": (0, 1000),
@@ -151,6 +158,7 @@ _NUMBER = {
     "min_cover_share": (0.0, 1.0),
     "outside_max_cover_share": (0.0, 1.0),
     "guard_failed_share": (0.0, 1.0),
+    "guard_profile_failed_share": (0.0, 1.0),
     "outside_min_degrees": (0.0, 90.0),
     # The spread of a brightness of 0-255 is at most 127.5.
     "min_spread": (0.0, 127.5),

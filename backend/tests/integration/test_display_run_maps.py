@@ -12,7 +12,7 @@ import math
 import warnings
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from types import MappingProxyType
 
@@ -22,7 +22,7 @@ from rasterio.io import MemoryFile
 
 from earthx.catalog.display import DisplayRules
 from earthx.catalog.display_approvals import read_display_approvals
-from earthx.catalog.display_checks import apply_display_approvals, servable_blocks
+from earthx.catalog.display_checks import apply_display_approvals, guard_checks, servable_blocks
 from earthx.catalog.display_profiles import read_display_profiles
 from earthx.catalog.display_tiles import split_query, unquote_value
 from earthx.catalog.licences import LicenceTerm
@@ -243,3 +243,50 @@ def test_a_misdirected_host_is_asked_again_and_costs_no_attempt(conn: psycopg.Co
         assert _run(conn, tmp_path, _Services(), day=day).probed == {("map-wms", "K1", "misdirected"): 1}
     row = conn.execute("SELECT outcome, reason, attempts FROM public.earthx_display_check").fetchone()
     assert row == ("unchecked", "misdirected", 1)
+
+
+def _results(conn: psycopg.Connection, rows: list[tuple[str, str, str, str]], prefix: str = "g") -> datetime:
+    """Check results of this run as (host, profile, outcome, reason), each for an entry of its own."""
+    since = datetime(2026, 12, 1, 6, tzinfo=UTC)
+    for n, (host, profile, outcome, reason) in enumerate(rows):
+        insert_row(conn, f"entry-{prefix}{n}")
+        conn.execute(
+            "INSERT INTO public.earthx_display_check (dataset_id, profile, host, outcome, reason, checked_at)"
+            " VALUES (%s, %s, %s, %s, %s, %s)",
+            (f"entry-{prefix}{n}", profile, host, outcome, reason, since + timedelta(minutes=1)),
+        )
+    return since
+
+
+def _guarded(conn: psycopg.Connection, since: datetime, rules: DisplayRules = RULES) -> set[tuple[str, str]]:
+    return {(g.kind, g.key) for g in guard_checks(conn, since, rules) if g.guarded}
+
+
+def test_a_refusal_of_robots_txt_never_counts_for_the_guard(conn: psycopg.Connection) -> None:
+    rows = [("maps.example.org", "map-wms", "passed", "ok")] * 14 + [("maps.example.org", "map-wms", "unchecked", "robots")] * 10
+    assert _guarded(conn, _results(conn, rows)) == set()
+
+
+def test_results_without_an_answer_count_only_from_their_least_number(conn: psycopg.Connection) -> None:
+    few = [("a.example.org", "map-wms", "passed", "ok")] * 16 + [("a.example.org", "map-wms", "unchecked", "unreachable")] * 4
+    many = [("b.example.org", "map-wms", "passed", "ok")] * 15 + [("b.example.org", "map-wms", "unchecked", "http_503")] * 5
+    assert _guarded(conn, _results(conn, few + many)) == {("host", "b.example.org")}
+
+
+def test_otto_s_trial_run_guards_nothing(conn: psycopg.Connection) -> None:
+    rows = ([("h1.example.org", "map-wms", "passed", "ok")] * 16 + [("h2.example.org", "map-wms", "failed", "empty")]
+            + [("h3.example.org", "map-wms", "unchecked", "robots")] * 5 + [("h4.example.org", "map-wms", "unchecked",
+                                                                              "unreachable")])
+    assert _guarded(conn, _results(conn, rows)) == set()
+
+
+def test_a_whole_profile_is_guarded_only_on_broad_failure(conn: psycopg.Connection) -> None:
+    hosts = [f"h{n}.example.org" for n in range(20)]
+    narrow = [(h, "map-wms", "failed", "empty") for h in hosts[:2] for _ in range(19)] + \
+             [(h, "map-wms", "passed", "ok") for h in hosts[2:] for _ in range(10)]
+    since = _results(conn, narrow)
+    assert ("profile", "map-wms") not in _guarded(conn, since)  # 38 of 218 failed
+    broad = [(h, "map-wmts", "failed", "empty") for h in hosts for _ in range(6)] + \
+            [(h, "map-wmts", "passed", "ok") for h in hosts for _ in range(5)]
+    conn.execute("DELETE FROM public.earthx_display_check")
+    assert ("profile", "map-wmts") in _guarded(conn, _results(conn, broad, "b"))  # 120 of 220 failed

@@ -238,7 +238,7 @@ def test_the_recheck_hides_and_brings_back(conn: psycopg.Connection, tmp_path: P
 def test_a_host_that_fails_for_many_is_guarded_and_hides_nothing(
     conn: psycopg.Connection, tmp_path: Path, hooked: None
 ) -> None:
-    rules = replace(RULES, guard_min_checked=2)
+    rules = replace(RULES, guard_min_checked=2, guard_min_unanswered=1, guard_profile_min_checked=2)
     world = _visible(conn, tmp_path, ["entry-a", "entry-b"])
     _age_checks(conn, 31)
     world.paint = "error"
@@ -371,7 +371,7 @@ def test_a_guarded_check_is_not_stacked_and_counts_no_attempt(
     for name in ("entry-a", "entry-b"):
         _entry(conn, name)
     world = _World(paint="nothing")
-    run = _run(conn, tmp_path, world, rules=replace(RULES, guard_min_checked=2))
+    run = _run(conn, tmp_path, world, rules=replace(RULES, guard_min_checked=2, guard_profile_min_checked=2))
     assert run.file is None and {g.key for g in run.groups if g.guarded} == {"maps.example.org", "map-wms"}
     attempts = conn.execute("SELECT attempts, guarded FROM public.earthx_display_check").fetchall()
     assert set(attempts) == {(1, True)}

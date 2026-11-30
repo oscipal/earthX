@@ -26,6 +26,13 @@ min_spread: 2.0
 # least this share of them failed or without an answer: nothing is approved and nothing hidden for it.
 guard_min_checked: 20
 guard_failed_share: 0.25
+# Results without an answer (no connection, 429, 5xx, a resting host) count for the guard only from this many in a host
+# or profile; a refusal of robots.txt never counts: it is the provider's decision (A3, Otto 30.11.2026).
+guard_min_unanswered: 5
+# A whole profile is guarded only on broad failure (adr/0039 §8.4 rule 2 names a host or a profile): at least this many
+# results of the profile in the run, and at least this share of them failed or without an answer (A3, proposal F14).
+guard_profile_min_checked: 200
+guard_profile_failed_share: 0.5
 # Rule 3: a stack with more new blocks of one source than this waits for Otto.
 max_new_per_source: 5000
 # The sample of a run, checked deeper (3 x 3 tiles at two more zoom levels): drawn at random and aimed at new hosts,
