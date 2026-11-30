@@ -42,12 +42,15 @@ Braucht Docker Compose **2.24.4 oder neuer** (`!reset`, `!override`) [S]. Geprü
 
 `frontend/Dockerfile`, zwei Stufen:
 
-1. **Bau:** `node:22` (per Digest gepinnt), `npm ci` aus `package-lock.json`, dann `npm run build` (`tsc -b && vite build`, wie in `package.json`).
+1. **Bau:** `node:22.23.5-bookworm-slim` (per Digest gepinnt, Major wie `NODE_VERSION` der CI), `npm ci` aus `package-lock.json`, dann `vite build`.
+   - Die Typprüfung (`tsc -b`) bleibt in der CI. Die Testdateien unter `src/` importieren Fixtures aus `backend/tests/fixtures/`, die außerhalb des Build-Kontexts `frontend/` liegen.
 2. **Ausgabe:** `FROM scratch` mit nur `dist/` unter `/srv`. Kein Server im Image.
 
 Der Proxy aus M6-04 nimmt die Dateien entweder per `COPY --from=<image>` in sein eigenes Image oder als Image-Mount (`type: image`, Docker Engine 28.1+, [S]); die Wahl trifft M6-04. Die Pfade bleiben relativ, `BASE` leer (M6-Plan §2), am Quelltext ändert sich nichts.
 
-`frontend/.dockerignore` hält `node_modules/`, `dist/`, `e2e/` und Logs aus dem Build-Kontext.
+`frontend/.dockerignore` hält `node_modules/`, `dist/`, `e2e/`, `.env*`, `*.local` und Logs aus dem Build-Kontext. Vite liest `.env`-Dateien beim Bau; lokale Werte kommen so nie ins Image.
+
+`backend/tests/test_frontend_image_definition.py` hält die Definition fest: Node der CI mit Digest, ein `npm ci`, letzte Stufe nur `dist/`, `.dockerignore`.
 
 ---
 
@@ -174,7 +177,10 @@ Gegenprobe in der Sitzung: Ein entfernter Eintrag, ein Port im `harvester`, `res
   - die Grenzen, Log-Optionen und Secrets wie oben.
 - Ohne die Variablen bricht derselbe Befehl ab und nennt jede fehlende.
 - Ein Wegwerf-Container (busybox) mit `secrets:` und absolutem `target:`, `shm_size`, Treiber `local` und Grenzen. `docker inspect` zeigt die Werte, die Secret-Datei liegt am Zielpfad.
-- PR 2: Bau des Frontend-Images (Ergebnis im PR 2).
+- PR 2, Bau des Frontend-Images:
+  - Ergebnis: Image 3,7 MB, nur `/srv` mit `index.html`, zwei SVG und `assets/`.
+  - Ein Wegwerf-Container mit Image-Mount (`type: image`, `subpath: srv`) sieht die Dateien.
+  - Die CA und den Proxy der Sitzung bekam nur das Node-Image der Sitzung über `--build-context`; das Dockerfile bleibt ohne.
 
 ### 4.2 Was nicht in die Regeln der lokalen Prüfung passt
 
