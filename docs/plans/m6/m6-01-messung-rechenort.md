@@ -317,9 +317,25 @@ Erwartet [A, aus Stufe 1 und `adr/0022` §3]: `Status=206` überall, bei S2-JP2 
 
 ### 4.4 Nutzersicht von Ottos Rechner (`local-check`)
 
-Der Block misst P1–P3 aus Ottos Sicht (U + Q + R) über einen SSH-Tunnel je VM, kopiert die Ergebnisse der VMs nach `$out` und schreibt `nutzersicht.csv`. Er braucht die Einträge `m6-r1`, `m6-r2`, `m6-rh` in `~\.ssh\config` (§5, Schritt 3) und `messung.sh` muss auf jeder VM gelaufen sein. Eine VM, die nicht antwortet, überspringt er. Ausgaben liegen danach in `..\earthx-ausgaben\477-m6-01-nutzersicht\`.
+Der Block misst P1–P3 aus Ottos Sicht (U + Q + R) über je einen SSH-Tunnel, kopiert die Ergebnisse der VMs nach `$out` und schreibt `nutzersicht.csv`. Er braucht die Einträge `m6-r1`, `m6-r2`, `m6-rh` in `~\.ssh\config` (§5, Schritt 3), und `messung.sh` muss auf jeder VM gelaufen sein. Ausgaben liegen danach in `..\earthx-ausgaben\477-m6-01-nutzersicht\`.
 
-Aufruf (im Wurzelverzeichnis des Repos, sauberer Arbeitsstand):
+**Tunnel startet Otto selbst** (Befund Otto, 30.11.2026: Ein mit `Start-Process -WindowStyle Hidden` gestarteter `ssh` lief als Prozess, lauschte aber nicht; von Hand im eigenen Fenster lauschte er). Je VM ein eigenes PowerShell-Fenster mit einem eigenen lokalen Port, beide Enden auf `127.0.0.1`; die Fenster bleiben offen, bis der Block fertig ist:
+
+```powershell
+ssh -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -L 127.0.0.1:18001:127.0.0.1:8001 m6-r1
+```
+
+```powershell
+ssh -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -L 127.0.0.1:18002:127.0.0.1:8001 m6-r2
+```
+
+```powershell
+ssh -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -L 127.0.0.1:18003:127.0.0.1:8001 m6-rh
+```
+
+Der Block prüft je VM nur, ob `http://127.0.0.1:<Port>/health` antwortet (je Versuch höchstens 5 s, drei Versuche). Antwortet ein Tunnel nicht, meldet er das und geht zur nächsten VM. Jeder Schritt schreibt eine Zeile (`Write-Host`), damit der Block nie still steht; die längste Wartezeit ohne Zeile ist ein kalter Lauf (Auswahl, Kachel oder Zuschnitt, höchstens 900 s).
+
+Aufruf in einem vierten Fenster (im Wurzelverzeichnis des Repos, sauberer Arbeitsstand):
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 477 -Name m6-01-nutzersicht
@@ -327,16 +343,21 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -P
 
 <!-- local-check:m6-01-nutzersicht -->
 ```powershell
-# M6-01 Nutzersicht (adr/0022, 8.3 Schritt 4): P1-P3 von Ottos Rechner ueber einen SSH-Tunnel je VM.
+# M6-01 Nutzersicht (adr/0022, 8.3 Schritt 4): P1-P3 von Ottos Rechner ueber je einen SSH-Tunnel, den Otto selbst startet.
 # Die VMs heissen hier nur m6-r1, m6-r2, m6-rh (Eintraege in ~\.ssh\config); ihre Adressen stehen nur dort.
 # Vorher auf jeder VM: messung.sh (legt auswahl.json und zuschnitt.json an). Ausgabe nur Kuerzel, Status und ms.
 $ProgressPreference = 'SilentlyContinue'
-$Vms = [ordered]@{ 'm6-r1' = 'R1'; 'm6-r2' = 'R2'; 'm6-rh' = 'R-H' }
+# Direkt zu 127.0.0.1, nie ueber einen Proxy des Systems.
+[Net.WebRequest]::DefaultWebProxy = New-Object Net.WebProxy
+$Vms = @(
+  [pscustomobject]@{ Host = 'm6-r1'; Ort = 'R1'; Port = 18001 }
+  [pscustomobject]@{ Host = 'm6-r2'; Ort = 'R2'; Port = 18002 }
+  [pscustomobject]@{ Host = 'm6-rh'; Ort = 'R-H'; Port = 18003 }
+)
 $Ds = 'sentinel-2-c1-l2a'
 $Tile = '10/531/364'
 $Look = 'op=band_math&op_version=1&params=%7B%22expression%22%3A%22(nir-red)%2F(nir%2Bred)%22%7D&rescale=-1,1&colormap_name=rdylgn&tilesize=512'
-$Tiler = 'http://localhost:18001'
-$SshOpts = @('-q', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15')
+$SshOpts = @('-q', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', '-o', 'ServerAliveInterval=10', '-o', 'ServerAliveCountMax=3')
 $Utf8 = New-Object System.Text.UTF8Encoding $false
 
 function Get-Median($v) { $s = @($v | Where-Object { $null -ne $_ } | Sort-Object); if ($s.Count) { $s[[int][math]::Floor($s.Count / 2)] } }
@@ -346,8 +367,8 @@ function Invoke-Vm([string]$Vm, [string[]]$Command) {
   if ($LASTEXITCODE -ne 0) { throw "Befehl auf der VM fehlgeschlagen (Exit $LASTEXITCODE)" }
   ($o -join "`n")
 }
-function Time-Request([string]$Method, [string]$Url, [string]$Body, [switch]$Fresh) {
-  $a = @{ Uri = $Url; Method = $Method; UseBasicParsing = $true; TimeoutSec = 900 }
+function Time-Request([string]$Method, [string]$Url, [string]$Body, [switch]$Fresh, [int]$Timeout = 900) {
+  $a = @{ Uri = $Url; Method = $Method; UseBasicParsing = $true; TimeoutSec = $Timeout }
   if ($Body) { $a.Body = $Body; $a.ContentType = 'application/json' }
   if ($Fresh) { $a.DisableKeepAlive = $true }
   $text = $null
@@ -369,37 +390,43 @@ function Time-Request([string]$Method, [string]$Url, [string]$Body, [switch]$Fre
 
 $rows = New-Object System.Collections.ArrayList
 $failed = @()
-foreach ($vm in @($Vms.Keys)) {
-  $ort = $Vms[$vm]
-  & ssh @SshOpts $vm true
-  if ($LASTEXITCODE -ne 0) { Write-Host "${ort}: nicht erreichbar, uebersprungen"; continue }
-  $tunnel = $null
+foreach ($vm in $Vms) {
+  $ort = $vm.Ort
+  $tiler = "http://127.0.0.1:$($vm.Port)"
+  Write-Host "${ort}: SSH pruefen"
+  & ssh @SshOpts $vm.Host true
+  if ($LASTEXITCODE -ne 0) { Write-Host "${ort}: per SSH nicht erreichbar, uebersprungen"; $failed += $ort; continue }
   try {
-    $vmText = Invoke-Vm $vm @('cat', '~/m6-01/ergebnis.txt')
+    $vmText = Invoke-Vm $vm.Host @('cat', '~/m6-01/ergebnis.txt')
     [IO.File]::WriteAllText((Join-Path $out "vm-$ort.txt"), $vmText, $Utf8)
-    $sel = Invoke-Vm $vm @('cat', '~/m6-01/auswahl.json')
-    $crop = Invoke-Vm $vm @('cat', '~/m6-01/zuschnitt.json')
-    $tunnel = Start-Process -FilePath ssh -ArgumentList ($SshOpts + @('-N', '-o', 'ExitOnForwardFailure=yes', '-L', '18001:localhost:8001', $vm)) -PassThru -WindowStyle Hidden
+    $sel = Invoke-Vm $vm.Host @('cat', '~/m6-01/auswahl.json')
+    $crop = Invoke-Vm $vm.Host @('cat', '~/m6-01/zuschnitt.json')
+    Write-Host "${ort}: Ergebnis der VM kopiert, Tunnel auf Port $($vm.Port) pruefen"
     $up = $false
-    foreach ($k in 1..60) {
-      if ((Time-Request Get "$Tiler/health" -Fresh).Status -eq 200) { $up = $true; break }
-      Start-Sleep -Milliseconds 500
+    foreach ($k in 1..3) {
+      if ((Time-Request Get "$tiler/health" -Fresh -Timeout 5).Status -eq 200) { $up = $true; break }
+      Start-Sleep -Seconds 1
     }
-    if (-not $up) { throw 'Tunnel oder tiler antwortet nicht' }
-    $u = @(1..10 | ForEach-Object { (Time-Request Get "$Tiler/health").Ms })
+    if (-not $up) { throw "Tunnel auf Port $($vm.Port) antwortet nicht; Fenster mit ssh -N fuer $($vm.Host) starten (Plan 4.4)" }
+    $u = @(1..10 | ForEach-Object { (Time-Request Get "$tiler/health" -Timeout 5).Ms })
+    Write-Host "${ort}: Tunnel antwortet, U $(Get-Median ($u | Select-Object -Skip 1)) ms"
     $p1 = @()
     $url = $null
     foreach ($k in 1..3) {
-      Invoke-Vm $vm @('bash', '~/m6-01/kalt.sh') | Out-Null
-      $a = Time-Request Post "$Tiler/collections/$Ds/mosaic" $sel -Fresh
+      Write-Host "${ort}: P1 Lauf ${k}: kalt machen"
+      Invoke-Vm $vm.Host @('bash', '~/m6-01/kalt.sh') | Out-Null
+      $a = Time-Request Post "$tiler/collections/$Ds/mosaic" $sel -Fresh
       if (-not $a.Text) { throw "Auswahl nicht angelegt ($($a.Status))" }
-      $url = $Tiler + (($a.Text | ConvertFrom-Json).tiles -replace '\{z\}/\{x\}/\{y\}', $Tile) + ".png?$Look"
+      $url = $tiler + (($a.Text | ConvertFrom-Json).tiles -replace '\{z\}/\{x\}/\{y\}', $Tile) + ".png?$Look"
       $b = Time-Request Get $url -Fresh
+      Write-Host "${ort}: P1 Lauf ${k}: Auswahl $($a.Status) $($a.Ms) ms, Kachel $($b.Status) $($b.Ms) ms"
       $p1 += [pscustomobject]@{ Auswahl = $a; Kachel = $b }
     }
     $p2 = @(1..5 | ForEach-Object { Time-Request Get $url })
-    Invoke-Vm $vm @('bash', '~/m6-01/kalt.sh') | Out-Null
-    $p3 = Time-Request Post "$Tiler/collections/$Ds/download" $crop -Fresh
+    Write-Host "${ort}: P2 warm $(Get-Median ($p2 | ForEach-Object Ms)) ms; P3 kalt machen"
+    Invoke-Vm $vm.Host @('bash', '~/m6-01/kalt.sh') | Out-Null
+    $p3 = Time-Request Post "$tiler/collections/$Ds/download" $crop -Fresh
+    Write-Host "${ort}: P3 Zuschnitt $($p3.Status) $($p3.Ms) ms"
     [void]$rows.Add([pscustomobject]@{
       Ort = $ort
       U_ms = Get-Median ($u | Select-Object -Skip 1)
@@ -413,8 +440,6 @@ foreach ($vm in @($Vms.Keys)) {
   } catch {
     Write-Host "${ort}: $($_.Exception.Message)"
     $failed += $ort
-  } finally {
-    if ($tunnel) { Stop-Process -Id $tunnel.Id -ErrorAction SilentlyContinue }
   }
 }
 if ($rows.Count) {
@@ -428,13 +453,13 @@ if ($failed.Count) { throw "Nicht vollstaendig: $($failed -join ', ')" }
 
 Erwartet [A]: `P1_Status` `201/200`, `P2_Status` `200`, `P3_Status` `200`. `U_ms` ist die Rundlaufzeit Ottos zur VM samt Tunnel (`/health`, offene Verbindung).
 
-**Warum Tunnel auf Port 18001:** Ottos lokaler Stack belegt 8000 und 8001 und muss dafür nicht gestoppt werden (`adr/0022` §8.3 verlangte das noch); der Block fasst keinen lokalen Dienst an. `-Fresh` öffnet für P1 und P3 je eine neue Verbindung, weil der Neustart des `tiler` die alte schließt; das kostet einen Rundlauf zur VM mehr, wie die erste Verbindung eines Browsers [A].
+**Warum die Ports 18001–18003:** Ottos lokaler Stack belegt 8000 und 8001 und muss dafür nicht gestoppt werden (`adr/0022` §8.3 verlangte das noch); der Block fasst keinen lokalen Dienst an. Ein Port je VM, damit alle drei Tunnel gleichzeitig offen sein können und der Block ohne Rückfrage durchläuft. `-Fresh` öffnet für P1 und P3 je eine neue Verbindung, weil der Neustart des `tiler` die alte schließt; das kostet einen Rundlauf zur VM mehr, wie die erste Verbindung eines Browsers [A].
 
 ### 4.5 Wo `docs/lokale-pruefung.md` nicht ganz passt
 
 Die Regeln schützen Ottos lokale Datenbank vor Migrationen eines Branches. Der Block startet lokal nichts, liest keine lokale Datenbank und enthält kein `compose`; die Vorprüfung lässt ihn durch (in der Sitzung mit dem Test der Vorprüfung geprüft, §10). Drei Punkte liegen außerhalb dessen, was die Regeln vorsehen:
 
-1. **Netz und SSH:** Der Block öffnet SSH-Verbindungen und einen Tunnel zu Ottos eigenen VMs. Eine Quelle fragt er nicht selbst; das tun die VMs.
+1. **Netz und SSH:** Der Block öffnet SSH-Verbindungen zu Ottos eigenen VMs und nutzt die Tunnel, die Otto vorher selbst startet (§4.4). Eine Quelle fragt er nicht selbst; das tun die VMs.
 2. **Neustart und Löschen auf der VM:** `kalt.sh` startet dort den `tiler` neu und leert drei Tabellen. Die Vorprüfung sieht das nicht, weil es in `kalt.sh` steht. Es betrifft nur die Wegwerf-VM.
 3. **Voraussetzungen außerhalb des Repos:** `~\.ssh\config` mit den drei Einträgen und ein eigener Schlüssel ohne Passphrase nur für diese Messung (wegen `BatchMode`, §5).
 
@@ -472,7 +497,7 @@ Windows, PowerShell 5.1, kein Python. Konten, VMs, Schlüssel und Zahlungen mach
 
 4. **Auf jeder VM einrichten:** in der SSH-Sitzung V1 (§4.1), neu anmelden, dann V2. V2 dauert grob 15–25 min [A].
 5. **Auf jeder VM messen:** `bash ~/m6-01/messung.sh R1` (bzw. `R2`, `R-H`), §4.3.
-6. **Nutzersicht:** auf Ottos Rechner im Repo der Aufruf aus §4.4. Danach liegen `vm-R1.txt`, `vm-R2.txt`, `vm-R-H.txt`, `nutzersicht.csv` und `lauf.txt` in `..\earthx-ausgaben\477-m6-01-nutzersicht\`.
+6. **Nutzersicht:** auf Ottos Rechner drei Fenster mit je einem Tunnel (§4.4), dann im Repo in einem vierten Fenster der Aufruf aus §4.4; danach die Tunnel mit Strg+C beenden. Danach liegen `vm-R1.txt`, `vm-R2.txt`, `vm-R-H.txt`, `nutzersicht.csv` und `lauf.txt` in `..\earthx-ausgaben\477-m6-01-nutzersicht\`.
 7. **VMs und Platten löschen**, sobald Schritt 6 durch ist:
    - AWS, je Region: *Instances → Terminate*; danach unter *Volumes* prüfen, dass kein Volume übrig ist; unter *Elastic IPs* nichts (der Plan legt keine an). Die Security Group darf bleiben (kostenlos) oder weg.
    - Hetzner: *Server → Delete*; danach unter *Primary IPs* und *Volumes* prüfen, dass nichts übrig ist (eine übrig gebliebene Primäre IP kostet weiter [S]). Die Firewall darf bleiben.
@@ -594,7 +619,7 @@ Ohne Quelle, ohne Konto (`adr/0002`):
 - `docker compose config` mit der Überlagerung aus §4.1: Ports von `api`, `tiler`, `postgres`, `objectstore` auf `127.0.0.1`; `up api tiler` startet genau die acht Dienste aus §3 [M].
 - Herausziehen der drei VM-Dateien aus diesem Plan mit der Schleife aus V2; `bash -n` und `shellcheck` auf `kalt.sh` und `messung.sh` [M].
 - `messung.sh … plattform` und `kalt.sh` gegen einen Stub für `api`, `tiler` und `docker` auf dem Rechner der Sitzung: Auswahl der Szenen, Rumpf von Auswahl und Zuschnitt, Kachel-URL, Ausgabe nur mit Kürzeln und Zahlen [M]. Der Teil `quellen` ist nicht ausgeführt (er fragt echte Quellen).
-- Der `local-check`-Block mit der Vorprüfung aus `backend/tests/test_local_check_script.py` (lässt ihn durch) und dem dortigen Scanner auf Syntax erst ab PowerShell 7 (kein Fund); ASCII; kein Argument an ein natives Programm (`ssh`, `Start-Process ssh`) enthält `"` oder ein Leerzeichen (Ergänzung c) [M]. In PowerShell 5.1 ausgeführt ist er nicht; in der Sitzung gibt es kein PowerShell.
+- Der `local-check`-Block mit der Vorprüfung aus `backend/tests/test_local_check_script.py` (lässt ihn durch) und dem dortigen Scanner auf Syntax erst ab PowerShell 7 (kein Fund); ASCII; kein Argument an `ssh` enthält `"` oder ein Leerzeichen (Ergänzung c) [M]. In PowerShell 5.1 ausgeführt ist er nicht; in der Sitzung gibt es kein PowerShell.
 
 ---
 
