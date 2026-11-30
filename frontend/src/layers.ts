@@ -100,7 +100,7 @@ export interface MapLayer {
   // Set for a layer that shows a derived picture, not scenes of a dataset: a
   // preview of the processing panel, or the result of a job. It cannot be
   // processed or downloaded as scenes (the buttons of the layer manager skip it).
-  derived?: 'preview' | 'result';
+  derived?: 'preview' | 'result' | 'map_image';
   // The acquisition day of the scenes the layer shows (UTC, YYYY-MM-DD), or the span "first – last" of several; absent for
   // data without a time axis such as the elevation model (NM4-65 part 3). Set where the layer is made: it does not follow
   // the search, which moves on.
@@ -114,6 +114,8 @@ export interface MapLayer {
   note?: string;
   // Of a `result` layer (M4-13c-5).
   result?: ResultLayerInfo;
+  // Of a `map_image` layer (A3): the listed entry it shows, and the address of the source's legend on our route.
+  mapImage?: { entryId: string; legendUrl: string | null };
 }
 
 // What a layer made of a job's result knows about it. Not the tile URL (that is

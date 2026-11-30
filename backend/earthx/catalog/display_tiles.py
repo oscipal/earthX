@@ -40,6 +40,7 @@ __all__ = [
     "quote_value",
     "split_query",
     "tile_bounds_3857",
+    "tile_meets",
     "unquote_value",
     "with_query",
 ]
@@ -267,6 +268,12 @@ def _tile_box(tile: Tile) -> tuple[tuple[float, float], tuple[float, float]]:
         return math.degrees(math.atan(math.sinh(math.pi * (1 - 2 * y / n))))
 
     return (tile.x / n * 360.0 - 180.0, 360.0 / n), (lat(tile.y + 1), lat(tile.y))
+
+
+def tile_meets(tile: Tile, bounds: Bounds) -> bool:
+    """Whether a tile meets an extent in degrees (west > east across the antimeridian): a route asks the source only
+    for tiles where the block shows something."""
+    return _meets(*_tile_box(tile), bounds, 0.0)
 
 
 def _outside_tile(place: tuple[float, float], z: int, bounds: Bounds, degrees: float) -> Tile | None:

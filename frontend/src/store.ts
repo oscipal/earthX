@@ -53,6 +53,7 @@ import { buildGroups, groupIndexOfItem, groupItemIdsFor } from './grouping';
 import { datesOfIds, dateOf, knownItems } from './layerDate';
 import { flipNext, flipStart } from './layerFlip';
 import type { LayerOverlay, LayerRestore, MapLayer, ResultLayerInfo } from './layers';
+import { mapImageLayer } from './mapImage';
 import { bandLayerOf, isResultExpired, restyledTileUrl } from './resultLayer';
 import { buildTileUrl, footprintsFC } from './mapLayers';
 import { assetOfLook, bandAssetsOf, bandLookOf, fixedRangeOf, withAsset } from './viewBand';
@@ -108,7 +109,7 @@ import { downloadIndexCrop, downloadsIndexOnly, estimateIndexDownload, indexOffe
 import { indexBlockOf, indexNote, indexStatisticsUrl, viewIndexOf } from './viewIndex';
 import { canonicalJson } from './processing';
 import { areaQuestionOf, measureView, scaledAssetsOf, scalingOfAsset, type ViewMeasure } from './viewMeasure';
-import type { AppliedRender, Bbox, DownloadedInfo, StacItem, TimeStepGroup, ToolMode } from './types';
+import type { AppliedRender, Bbox, Collection, DownloadedInfo, StacItem, TimeStepGroup, ToolMode } from './types';
 import { counted } from './plural';
 import { fieldNumber } from './numberFormat';
 
@@ -1971,6 +1972,8 @@ export interface AppState {
   clearSearchResults: () => void;
   addCurrentToLayers: () => void;
   pinDerivedLayer: (layer: DerivedLayer) => void;
+  // Puts the map image of a listed entry on the map (A3): a layer of its own at the top, or the one there is, shown again.
+  showMapImage: (collection: Collection) => void;
   // Marks the result layers whose job's results are about to go (M4-13c-5).
   expireResultLayers: (now: number) => void;
   // The result layers of deleted jobs (`until`: job to the end of its day, in ms): locked while the day lasts, gone
@@ -2542,6 +2545,17 @@ export const useAppStore = create<AppState>((set, get) => ({
     );
     set({ layers: [layer, ...s.layers], resultsAt: resultsAtAfterAdding(s.resultsAt, 1), notice: `Added "${name}" to layers.` });
   },
+  showMapImage: (collection) => {
+    const s = get();
+    const present = s.layers.find((l) => l.mapImage?.entryId === collection.id);
+    if (present) {
+      set({ layers: s.layers.map((l) => (l === present ? { ...l, visible: true } : l)), notice: `"${present.name}" is in layers.` });
+      return;
+    }
+    const layer = mapImageLayer(collection, `M${nextBatchId()}0`);
+    if (!layer) return;
+    set({ layers: [layer, ...s.layers], resultsAt: resultsAtAfterAdding(s.resultsAt, 1), notice: `Added "${layer.name}" to layers.` });
+  },
   // Pins a derived picture at the top of the list.
   pinDerivedLayer: (input) => {
     const s = get();
@@ -2752,6 +2766,8 @@ export const useAppStore = create<AppState>((set, get) => ({
       set({ ...LEAVE_FOCUS, resultViewLayerId: id });
       return;
     }
+    // A map image has no scenes and no look: choosing it changes nothing of the search or the view.
+    if (l.derived === 'map_image') return;
     // Layer and search results are apart (Otto, 26.10.2026): the click shows the controls and the picture of
     // this layer and touches nothing the list holds — no tick, no open section, no choice of datasets. Only
     // what the view cannot do without follows: the dataset of its controls, and the AOI of a cropped view.

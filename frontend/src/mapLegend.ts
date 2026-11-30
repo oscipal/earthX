@@ -18,7 +18,9 @@ import { physicalOf, type BandScaling } from './viewMeasure';
 export type LegendContent =
   | { kind: 'classes'; classes: readonly BandClass[] }
   // `colormap` is the tiler's name, `_r` for a reversed one; '' is the grey scale of a band drawn without one.
-  | { kind: 'bar'; colormap: string; min: number; max: number; unit: string | null };
+  | { kind: 'bar'; colormap: string; min: number; max: number; unit: string | null }
+  // The legend a map image's source draws (A3), as it is.
+  | { kind: 'image'; url: string };
 
 export interface LegendEntry {
   // The layer's id, or `VIEW_LEGEND` for the view of the search.
@@ -70,6 +72,10 @@ function datasetUnit(dataset: DatasetOption | undefined, asset: string, tileUrl:
 
 // The legend of one layer, visible or not; `null` where it has none.
 export function layerLegend(layer: MapLayer, datasets: readonly DatasetOption[]): LegendEntry | null {
+  if (layer.derived === 'map_image') {
+    const url = layer.mapImage?.legendUrl;
+    return url ? { id: layer.id, title: layerShownName(layer), content: { kind: 'image', url } } : null;
+  }
   const tileUrl = rasterOf(layer);
   if (!tileUrl) return null;
   let content: LegendContent | null;

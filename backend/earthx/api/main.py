@@ -55,6 +55,8 @@ from earthx.api.federating_client import ESTIMATED_FROM, FederatingCoreCrudClien
 from earthx.api.geocode_route import router as geocode_router
 from earthx.api.item_source import build_item_source, check_item_holdings
 from earthx.api.job_events import JobEvents
+from earthx.api.map_image_route import open_map_images
+from earthx.api.map_image_route import router as map_image_router
 from earthx.api.processing_route import JobApi
 from earthx.api.processing_route import router as processing_router
 from earthx.catalog.datasets import registry as dataset_registry
@@ -156,6 +158,10 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
             app.state.earthx_query_vectors = query_vectors
             app.state.earthx_cache_pool = pool
             app.state.earthx_gateway = build_gateway(app.state.earthx_policy, app.state.earthx_read_slots)
+            # A3: the map images of listed entries, through a gateway of their own (adr/0039 §4.2, §8.6).
+            app.state.earthx_map_images = await vectors_stack.enter_async_context(
+                open_map_images(pool, app.state.earthx_registry.host_limits)
+            )
             # `timeout`: a request that waits for one of the four connections waits 5 s, not 30,
             # so a flood of job requests cannot hold every worker thread of the process for long
             # (the health check shares them).
@@ -284,6 +290,8 @@ def build_app(
     # M4-08b: the job API under its own prefix, in the form of OGC API – Processes with no
     # conformance claimed (adr/0014 §15d).
     app.include_router(processing_router)
+    # A3: the tiles and legend of a listed entry's map image, outside `/stac` (adr/0039 §4.2).
+    app.include_router(map_image_router)
     # M5-25: a page with JSON-LD per dataset, the sitemap and robots.txt, for search engines; outside `/stac` as well.
     app.include_router(build_discoverability_router(registry, resolve_public_base()))
 

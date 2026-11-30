@@ -22,6 +22,7 @@ from __future__ import annotations
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
+from typing import Any, Literal
 
 import psycopg
 
@@ -48,7 +49,9 @@ __all__ = [
     "guard_checks",
     "mark_deep",
     "record_checks",
+    "servable_block",
     "servable_blocks",
+    "servable_hosts",
     "stack_rows",
     "used_stems",
     "visible_hosts_and_profiles",
@@ -480,21 +483,9 @@ _SERVABLE = """
 """
 
 
-def servable_blocks(
-    conn: psycopg.Connection,
-    terms: Mapping[str, LicenceTerm],
-    rules: DisplayRules,
-    blocked_hosts: Collection[str],
-    *,
-    dataset_id: str | None = None,
+def _servable(
+    rows: Iterable[Sequence[Any]], terms: Mapping[str, LicenceTerm], rules: DisplayRules, blocked_hosts: Collection[str]
 ) -> dict[str, BlockAddress]:
-    """Every block that may be served, by entry (A1 plan §5): visible with tier and approval, its entry published with
-    a licence whose class allows the kind under ``rules`` now, its host not blocked. With ``dataset_id`` at most that
-    one; a legend on a blocked host is left out. The allowlist and, with A3, the tile and legend routes ask here; the
-    approval in ``catalog-load`` asks the same of a block, with the tier the step before worked out from the rules."""
-    with conn.cursor() as cur:
-        cur.execute(_SERVABLE, {"id": dataset_id})
-        rows = cur.fetchall()
     found = {}
     for row in rows:
         kind = DisplayKind(row[1])
@@ -508,11 +499,59 @@ def servable_blocks(
     return found
 
 
+def servable_blocks(
+    conn: psycopg.Connection,
+    terms: Mapping[str, LicenceTerm],
+    rules: DisplayRules,
+    blocked_hosts: Collection[str],
+    *,
+    dataset_id: str | None = None,
+) -> dict[str, BlockAddress]:
+    """Every block that may be served, by entry (A1 plan §5): visible with tier and approval, its entry published with
+    a licence whose class allows the kind under ``rules`` now, its host not blocked. With ``dataset_id`` at most that
+    one; a legend on a blocked host is left out. The allowlist and the tile and legend routes (:func:`servable_block`)
+    ask the same; the approval in ``catalog-load`` asks it of a block, with the tier the step before worked out."""
+    with conn.cursor() as cur:
+        cur.execute(_SERVABLE, {"id": dataset_id})
+        rows = cur.fetchall()
+    return _servable(rows, terms, rules, blocked_hosts)
+
+
+async def servable_block(
+    conn: Any, dataset_id: str, terms: Mapping[str, LicenceTerm], rules: DisplayRules, blocked_hosts: Collection[str]
+) -> BlockAddress | Literal["gone"] | None:
+    """The block of one entry for the tile and legend routes of A3, on an async connection of ``api``: by the rule of
+    :func:`servable_blocks`; ``"gone"`` for a tombstone (``410``), ``None`` where nothing may be served (``404``)."""
+    async with conn.cursor() as cur:
+        await cur.execute("SELECT state FROM public.earthx_listed_entry WHERE dataset_id = %s", (dataset_id,))
+        state = await cur.fetchone()
+        if state is not None and state[0] == "tombstone":
+            return "gone"
+        await cur.execute(_SERVABLE, {"id": dataset_id})
+        rows = await cur.fetchall()
+    return _servable(rows, terms, rules, blocked_hosts).get(dataset_id)
+
+
+async def servable_hosts(
+    conn: Any, terms: Mapping[str, LicenceTerm], rules: DisplayRules, blocked_hosts: Collection[str]
+) -> frozenset[str]:
+    """:func:`display_hosts` on an async connection of ``api``: the allowlist of the display routes."""
+    async with conn.cursor() as cur:
+        await cur.execute(_SERVABLE, {"id": None})
+        rows = await cur.fetchall()
+    return _hosts(_servable(rows, terms, rules, blocked_hosts).values(), blocked_hosts)
+
+
 def display_hosts(
     conn: psycopg.Connection, terms: Mapping[str, LicenceTerm], rules: DisplayRules, blocked_hosts: Collection[str]
 ) -> frozenset[str]:
     """The allowlist of the display routes (adr/0039 §8.6): the hosts of the servable blocks, and of their legends."""
+    return _hosts(servable_blocks(conn, terms, rules, blocked_hosts).values(), blocked_hosts)
+
+
+def _hosts(blocks: Iterable[BlockAddress], blocked_hosts: Collection[str]) -> frozenset[str]:
     hosts = set()
-    for block in servable_blocks(conn, terms, rules, blocked_hosts).values():
-        hosts.update(h for h in (_host(block.endpoint), _host(block.legend) if block.legend else None) if h)
+    for block in blocks:
+        legend = _host(block.legend) if block.legend and block.legend != "style" else None
+        hosts.update(h for h in (_host(block.endpoint), legend) if h)
     return frozenset(hosts - set(blocked_hosts))
