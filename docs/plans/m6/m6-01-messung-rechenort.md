@@ -661,7 +661,7 @@ P1 ist die Summe aus Auswahl und Kachel (§6), drei kalte Läufe. Mittel und Tei
 
 Status überall wie erwartet: Auswahl `201`, Kachel, P2 und P3 `200`; „Szenen im Ueberflug: 4“ auf allen drei VMs.
 
-**Kosten:** Otto reicht sie nach, AWS rechnet mit Verzug ab. Schätzung [A, Preise §2.2]: R1 ≈ 0,31 $, R2 ≈ 0,26 $, R-H 2 h ≈ 0,28 € netto, zusammen rund 1 € brutto. Das liegt weit unter der Freigabe von 6 €.
+**Kosten (Otto, 30.11.2026):** R-H 0,33 € laut Hetzner-Konsole (Tab Kosten). AWS zeigte am 30.11. um 16:49 0,00 $, weil die Abrechnung verzögert läuft bzw. das Startguthaben greift; erwartet werden für R1 und R2 zusammen unter 1 $ (Schätzung [A, Preise §2.2]: R1 ≈ 0,31 $, R2 ≈ 0,26 $). Summe damit deutlich unter der Freigabe von 6 €. Ein abweichender AWS-Betrag wird nur nachgetragen, wenn er über 2 $ liegt.
 
 ### 9b.3 Schwellen
 
@@ -719,7 +719,7 @@ S4 misst damit, wie das Modell es vorgesehen hat, nur den längeren Weg nach Ore
 |---|---|---|
 | O-M1 | P1/P2 mit einem EU-Datensatz (z. B. Copernicus DEM) auf dem AX-Server nachmessen; prüft die abgeleiteten +0,1 s gegen Frankfurt und S3 für EU-Quellen | M6-05 oder M6-13 |
 | O-M2 | Auf dem AX-Server die Zeiten von DNS und TLS zu EODC einzeln messen (`curl -w` mit `time_namelookup`, `time_connect`, `time_appconnect`); bei langsamem DNS einen anderen Resolver prüfen | M6-05 |
-| O-M3 | Kosten je VM aus der Abrechnung (Otto reicht sie nach) | Otto |
+| O-M3 | AWS-Betrag nur nachtragen, wenn er über 2 $ liegt (erwartet unter 1 $; R-H 0,33 € steht fest) | Otto |
 | O-M4 | Antworten auf F4 und F5 | Otto, spätestens mit M6-02 |
 
 ---
