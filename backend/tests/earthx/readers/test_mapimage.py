@@ -110,9 +110,9 @@ async def test_a_new_set_of_hosts_makes_a_new_gateway_and_closes_the_old_one_lat
     await reader.fetch("https://tiles.example.org/a/0/0/0.png", wider)
     assert [policy.allowed_hosts for policy, _ in gateways.made] == [HOSTS, wider]
     await asyncio.sleep(0.05)
-    assert gateways.made[0][1]._client.is_closed and not gateways.made[1][1]._client.is_closed
+    assert gateways.made[0][1].is_closed and not gateways.made[1][1].is_closed
     await reader.aclose()
-    assert gateways.made[1][1]._client.is_closed
+    assert gateways.made[1][1].is_closed
 
 
 async def test_shared_turns_that_fail_are_no_answer_for_this_tile() -> None:
