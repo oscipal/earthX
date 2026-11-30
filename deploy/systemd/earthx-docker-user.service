@@ -1,0 +1,16 @@
+# Rules of the iptables chain DOCKER-USER (M6-05): applied after every start of Docker, also after a restart
+# (PartOf). Installed by deploy/setup.sh.
+[Unit]
+Description=EarthX rules in the iptables chain DOCKER-USER
+Documentation=file:///srv/earthx/betrieb/docs/betrieb.md
+Requires=docker.service
+After=docker.service
+PartOf=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/earthx-docker-user
+
+[Install]
+WantedBy=docker.service
