@@ -571,3 +571,39 @@ Stapel, weil der Schutz das ganze Profil traf: „profile map-wms: bestanden 16,
 1. Ja, wie oben, höchstens 10 Layer, ohne Legende, gezählt als `whole_service` **(Empfehlung)**
 2. Ja, aber höchstens 5 Layer (weniger Last je Kachel beim Dienst, weniger Dienste)
 3. Nein, sie bleiben gelistet
+
+## 17. Vierter Probelauf (17:05, Stand 69d499a0) und Antworten F13, F14 (Otto, 30.11.2026)
+
+Kein Schutz mehr, Stapel 16 (govdata), 232 s für 80 Dienste. Die tiefere Stichprobe hätte den Stapel abgelehnt:
+`failed empty` 2, `passed` 14, erlaubt ist 1.
+
+**F13 = 1, gebaut:**
+- **Wann:** Ein WMS mit unbenannter Wurzel und 2 bis 10 obersten benannten Layern ist ein Block für den ganzen Dienst.
+- **Anfrage:** `LAYERS` in der Reihenfolge der Capabilities; ein benannter Layer innerhalb eines benannten kommt nicht dazu.
+- **Ohne Legende.** Ausdehnung und Zoomstufen aus der Vereinigung, die Attribution des ersten Layers.
+- **Zählung:** Der Lauf zählt sie als `whole_service` (unter einem Alias als `whole_service_3857_alias`).
+- **Über 10 Layer** bleibt es `layer_ambiguous`.
+- **Vermerk:** `adr/0039` §8.5 Abbruchregel 5 braucht einen Nachtrag: „… sonst höchstens 10 oberste benannte Layer
+  zusammen (A3 F13)“.
+
+**F14 = Alternative 2, gebaut:**
+- **Regel:** Ein ganzes Profil wird nur geschützt, wenn alle drei Bedingungen zutreffen:
+  - mindestens 200 Ergebnisse;
+  - mindestens 50 % durchgefallen oder ohne Antwort;
+  - Fehlschläge bei mindestens 10 Hosts (`guard_profile_min_hosts`).
+- **Folge:** Ein einzelner großer Host wie rlp sperrt nie das ganze Profil; dafür gibt es den Schutz je Host.
+- **Vermerk:** `adr/0039` §8.4 Regel 2 braucht einen Nachtrag. Der Schutz je Host bleibt bei 20 Ergebnissen und 25 %;
+  je Profil gilt die Regel oben. Ein Verbot durch `robots.txt` zählt nie, andere Ergebnisse ohne Antwort erst ab 5.
+
+**Stichprobe nur unter Kacheln mit Inhalt (gebaut):**
+- **Wie es jetzt geht:** Die tiefere Prüfung nimmt je weiterer Zoomstufe nur Kacheln, die unter einer Kachel der Stufe
+  darüber liegen, die etwas zeigt. Es sind deren Kinder, am nächsten zur Mitte zuerst, höchstens 9 wie bisher.
+- **Wann eine Stufe als leer durchfällt:** erst, wenn keine dieser Kacheln etwas zeigt.
+- **Warum:** Eine Ebene aus Punkten (Kitas, Ruinen, Parks) ist bei hohem Zoom in den meisten Kacheln zu Recht leer. Das
+  alte 3 × 3-Raster um die Mitte traf sie dort oft nicht.
+- **Was der Lauf zählt:**
+  - wie oft die Stichprobe Kacheln unter leeren Eltern ausließ (`deep_narrowed` je Profil);
+  - was in der Stichprobe nicht bestand, je Host, Profil und Grund (`deep_missed`).
+- **Welche zwei es im Lauf um 17:05 waren**, kann ich nicht sagen. Die Ausgabe dieses Laufs liegt mir nicht vor, und die
+  Gründe je Host zählte der Lauf bis jetzt nicht. Die Layer-Art steht in keiner Ausgabe; der Host steht ab jetzt in
+  `deep_missed`.
