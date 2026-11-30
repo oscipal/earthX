@@ -10,7 +10,10 @@
     current branch and checks out the pull request (`gh pr checkout`); looks for blocks in the plan files the pull request
     changes (docs/plans/*.md only), shows the one chosen and asks J/N; runs it with the variable $out set to
     ..\earthx-ausgaben\<pr>-<name>\ (next to the checkout, never inside it) and writes the log to $out\lauf.txt; and goes
-    back to the remembered branch in every case, also after an error. The script fetches no source itself.
+    back to the remembered branch in every case, also after an error. Images the block built from the branch are built
+    again from the branch it goes back to (only the services whose image changed). While it runs it holds
+    ..\earthx-ausgaben\lauf.lock, the lock of the harvest run, so that no harvest run starts under it. The script fetches
+    no source itself.
 
     Example, from the repository root:
         powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 480
@@ -59,8 +62,12 @@ $Refused = @(
        Why = 'Migrationen (catalog-load, pgstac-migrate) gehoeren nicht in einen Pruefblock' }
 )
 
+$Lock = Join-Path $OutRoot 'lauf.lock'
+
 $script:Log = $null
 $script:LastOutput = @()
+$script:LockTaken = $false
+$script:ImagesBefore = $null
 $script:Original = $null
 $script:OriginalIsBranch = $true
 
@@ -102,14 +109,14 @@ function Native-Show([string]$Label, [string[]]$Command) {
     $exe = $Command[0]
     $rest = @()
     if ($Command.Count -gt 1) { $rest = $Command[1..($Command.Count - 1)] }
-    [System.IO.File]::AppendAllText($script:Log, "== $Label`n", $Utf8)
+    if ($script:Log) { [System.IO.File]::AppendAllText($script:Log, "== $Label`n", $Utf8) }
     $previous = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
     try {
         & $exe @rest 2>&1 | ForEach-Object {
             $text = Text-Of $_
             Write-Host $text
-            [System.IO.File]::AppendAllText($script:Log, $text + "`n", $Utf8)
+            if ($script:Log) { [System.IO.File]::AppendAllText($script:Log, $text + "`n", $Utf8) }
         }
         $code = $LASTEXITCODE
     } finally {
@@ -174,20 +181,96 @@ function Find-LocalChecks([string[]]$Files) {
     }
 }
 
-# A harvest run needs the checkout on its own branch, and its containers read the repository: no check while one goes.
-function Assert-No-Harvest {
-    $lock = Join-Path $OutRoot 'lauf.lock'
-    if (Test-Path -LiteralPath $lock) {
-        $other = "$(Get-Content -LiteralPath $lock -ErrorAction SilentlyContinue)".Trim()
-        if (($other -match '^[0-9]{1,9}$') -and [bool](Get-Process -Id ([int]$other) -ErrorAction SilentlyContinue)) {
-            throw "Pruefen: Ein Harvest-Lauf laeuft (Prozess $other, $lock). Erst abwarten, bis sein Fenster zu ist."
-        }
+# The lock holds the process id; made atomically (CreateNew), like the lock of scripts/harvest-cycle.ps1, which stops
+# at a lock whose process lives ("Ein Lauf laeuft schon"). A lock whose process is gone is taken over.
+function Take-Lock {
+    try {
+        $stream = [System.IO.File]::Open($Lock, [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::Write)
+        $bytes = $Utf8.GetBytes("$PID")
+        $stream.Write($bytes, 0, $bytes.Length)
+        $stream.Close()
+        return $true
+    } catch {
+        return $false
     }
+}
+
+# A harvest run needs the checkout on its own branch, and its containers read the repository: no check while one goes,
+# and no run while this one goes (the lock). Where Docker does not answer, a run cannot be ruled out.
+function Assert-No-Harvest {
+    New-Item -ItemType Directory -Force -Path $OutRoot | Out-Null
+    if (-not (Take-Lock)) {
+        $other = "$(Get-Content -LiteralPath $Lock -ErrorAction SilentlyContinue)".Trim()
+        if (($other -match '^[0-9]{1,9}$') -and [bool](Get-Process -Id ([int]$other) -ErrorAction SilentlyContinue)) {
+            throw "Pruefen: Ein Harvest-Lauf oder eine andere lokale Pruefung laeuft (Prozess $other, $Lock). Erst abwarten, bis ihr Fenster zu ist."
+        }
+        Remove-Item -LiteralPath $Lock -ErrorAction SilentlyContinue
+        if (-not (Take-Lock)) { throw "Pruefen: $Lock ist nicht zu setzen." }
+    }
+    $script:LockTaken = $true
     $ask = @('docker', 'ps', '-q')
     foreach ($service in $HarvestServices) { $ask += @('--filter', "label=com.docker.compose.service=$service") }
     $running = Lines $ask
     if ($null -eq $running) { throw 'Pruefen: Docker antwortet nicht; ob ein Harvest-Lauf laeuft, ist nicht zu sehen.' }
     if ($running.Count) { throw "Pruefen: Ein Harvest-Container laeuft ($($running.Count)). Erst abwarten, bis der Lauf fertig ist." }
+}
+
+# The lock goes last, after the branch is back: only then may a harvest run start.
+function Release-Lock {
+    if ($script:LockTaken) {
+        Remove-Item -LiteralPath $Lock -ErrorAction SilentlyContinue
+        $script:LockTaken = $false
+    }
+}
+
+# The image id of every service that has a `build:` (docker compose config, with the compose file of the branch that is
+# checked out now), by service; '' where the image does not exist yet. $null where the state cannot be read.
+function Get-BuiltImages {
+    $json = Lines @('docker', 'compose', '--profile', 'harvest', 'config', '--format', 'json')
+    if ($null -eq $json -or -not $json.Count) { return $null }
+    try {
+        $config = ($json -join "`n") | ConvertFrom-Json
+    } catch {
+        return $null
+    }
+    $project = "$($config.name)"
+    if (-not $project) { $project = ((Split-Path -Leaf $Repo).ToLower() -replace '[^a-z0-9_-]', '') }
+    $state = @{}
+    foreach ($entry in $config.services.PSObject.Properties) {
+        if (-not $entry.Value.build) { continue }
+        $image = "$($entry.Value.image)"
+        if (-not $image) { $image = "$project-$($entry.Name)" }
+        $found = Lines @('docker', 'image', 'inspect', '--format', '{{.Id}}', $image)
+        $id = ''
+        if ($null -ne $found -and $found.Count) { $id = $found[0] }
+        $state[$entry.Name] = $id
+    }
+    return $state
+}
+
+# Images that a block built from the branch have the name of the images of the platform and would be started by the
+# next `docker compose up`. After the way back they are built again, from the branch it went back to; only the services
+# whose image id changed. Built anew means: the old image stays as an image without a name (docker image prune).
+function Restore-Images {
+    if ($null -eq $script:ImagesBefore) { return $true }
+    $now = Get-BuiltImages
+    if ($null -eq $now) {
+        Say 'WARNUNG: Der Stand der Images ist nicht zu lesen; ob der Block Images vom Branch gebaut hat, ist offen.'
+        return $false
+    }
+    $changed = @()
+    foreach ($service in @($script:ImagesBefore.Keys | Sort-Object)) {
+        $was = $script:ImagesBefore[$service]
+        if ($was -and $now.ContainsKey($service) -and $now[$service] -ne $was) { $changed += $service }
+    }
+    if (-not $changed.Count) { return $true }
+    Say "Images vom Branch gebaut: $($changed -join ', '). Sie werden aus '$($script:Original)' neu gebaut."
+    if ((Native-Show 'compose build (Images zurueck)' (@('docker', 'compose', '--profile', 'harvest', 'build') + $changed)) -ne 0) {
+        Say "WARNUNG: Der Neubau ist gescheitert. Von Hand: docker compose --profile harvest build $($changed -join ' ')"
+        return $false
+    }
+    Say 'Images sind wieder auf dem Stand des Branches, auf den es zurueckging.'
+    return $true
 }
 
 # Back to the remembered branch, in every case. Never deletes the branch of the pull request.
@@ -233,6 +316,8 @@ try {
         $script:OriginalIsBranch = $false
     }
     Say "Aktueller Stand: $($script:Original)"
+    $script:ImagesBefore = Get-BuiltImages
+    if ($null -eq $script:ImagesBefore) { throw 'Images: Der Stand der gebauten Images ist nicht zu lesen (docker compose config).' }
 
     $Step = 'Checkout'
     if ((Native 'gh pr checkout' @('gh', 'pr', 'checkout', "$Pr")) -ne 0) { throw "Checkout: gh pr checkout $Pr scheitert. $(Tail)" }
@@ -311,7 +396,14 @@ try {
     Say "FEHLER (Schritt $Step): $($_.Exception.Message)"
     $ExitCode = 1
 } finally {
-    if (-not (Restore-Branch)) { $ExitCode = 1 }
+    $branchBack = Restore-Branch
+    if (-not $branchBack) { $ExitCode = 1 }
+    if ($branchBack) {
+        if (-not (Restore-Images)) { $ExitCode = 1 }
+    } elseif ($null -ne $script:ImagesBefore) {
+        Say 'WARNUNG: Images nicht zurueckgesetzt, solange der Branch nicht zurueck ist.'
+    }
+    Release-Lock
     [Console]::OutputEncoding = $PreviousConsoleEncoding
     $OutputEncoding = $PreviousOutputEncoding
 }

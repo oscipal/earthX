@@ -312,9 +312,9 @@ def test_the_steps_come_in_the_order_of_the_task() -> None:
         "$Step = 'Pruefen'", "Assert-No-Harvest", "$Step = 'Branch'", "'git', 'branch', '--show-current'",
         "@('gh', 'pr', 'checkout', \"$Pr\")", "@('gh', 'pr', 'diff', \"$Pr\", '--name-only')", "Find-LocalChecks $changed",
         "$Refused", "Read-Host 'Diesen Block ausfuehren? (J/N)'", "Is-Inside $OutDir $Repo", "New-Item -ItemType Directory",
-        "Native-Show \"block $($block.Name)\"",
+        "Native-Show \"block $($block.Name)\"", "Restore-Branch", "Restore-Images", "Release-Lock",
     ]
-    positions = [CODE.index(item, CODE.index("$ExitCode = 1")) for item in order]
+    positions = [CODE.index(item, CODE.index("$ExitCode = 1")) for item in order]  # calls, not the definitions above
     assert positions == sorted(positions), order
 
 
@@ -328,8 +328,8 @@ def test_it_checks_root_clean_state_gh_and_a_running_harvest_before_it_touches_t
 
 
 def test_a_running_harvest_is_seen_by_its_lock_and_by_its_containers() -> None:
-    check = CODE[CODE.index("function Assert-No-Harvest") : CODE.index("function Restore-Branch")]
-    assert "Join-Path $OutRoot 'lauf.lock'" in check and "Get-Process -Id" in check
+    check = CODE[CODE.index("function Assert-No-Harvest") : CODE.index("function Release-Lock")]
+    assert "$Lock = Join-Path $OutRoot 'lauf.lock'" in CODE and "Get-Process -Id" in check
     assert "label=com.docker.compose.service=$service" in check
     # Where Docker does not answer, a harvest cannot be ruled out: that stops the check.
     assert "if ($null -eq $running) { throw" in check and "if ($running.Count) { throw" in check
@@ -345,22 +345,67 @@ def test_the_services_it_watches_are_the_services_of_the_profile_harvest() -> No
     assert set(re.findall(r"'([^']+)'", declared.group(1))) == profile
 
 
+def test_it_holds_the_lock_of_the_harvest_run_while_it_runs_and_the_harvest_run_stops_at_it() -> None:
+    harvest = (REPO / "scripts" / "harvest-cycle.ps1").read_text(encoding="utf-8")
+    take = CODE[CODE.index("function Take-Lock") : CODE.index("function Assert-No-Harvest")]
+    # The same file, the same atomic making and the same content (the process id) as in the harvest run ...
+    assert "[System.IO.FileMode]::CreateNew" in take and '$bytes = $Utf8.GetBytes("$PID")' in take
+    assert "$Lock = Join-Path $OutRoot 'lauf.lock'" in harvest and "[System.IO.FileMode]::CreateNew" in harvest
+    # ... and the harvest run stops at a lock whose process lives, so it cannot start under a check.
+    stop = harvest[harvest.index("if (-not (Take-Lock)) {") :]
+    assert "'^[0-9]+$'" in stop and "Get-Process -Id ([int]$other)" in stop
+    assert "Ein Lauf laeuft schon" in stop and stop.index("Ein Lauf laeuft schon") < stop.index("exit 1")
+    # The lock is taken before the containers are looked at (no gap between the look and the lock), a stale one is taken over.
+    check = CODE[CODE.index("function Assert-No-Harvest") : CODE.index("function Release-Lock")]
+    assert check.index("Take-Lock") < check.index("'docker', 'ps', '-q'")
+    assert "Remove-Item -LiteralPath $Lock" in check and "Get-Process -Id ([int]$other)" in check
+    assert "$script:LockTaken = $true" in check
+
+
+def test_the_lock_is_released_last_in_finally_and_only_when_it_was_taken() -> None:
+    final = CODE[CODE.rindex("} finally {") : CODE.index("exit $ExitCode")]
+    assert final.index("Restore-Branch") < final.index("Restore-Images") < final.index("Release-Lock")
+    assert final.index("Release-Lock") < final.index("[Console]::OutputEncoding = $PreviousConsoleEncoding")
+    release = CODE[CODE.index("function Release-Lock") : CODE.index("function Get-BuiltImages")]
+    assert "if ($script:LockTaken)" in release and "Remove-Item -LiteralPath $Lock" in release
+
+
+def test_images_the_block_built_are_built_again_from_the_branch_it_goes_back_to() -> None:
+    # F1 = 1 (Otto, 30.11.2026): note the image id of every built service, build again only those whose id changed.
+    before = CODE.index("$script:ImagesBefore = Get-BuiltImages")
+    assert CODE.index("$Step = 'Branch'") < before < CODE.index("@('gh', 'pr', 'checkout'")
+    assert "throw 'Images: " in CODE[before : before + 400]
+    state = CODE[CODE.index("function Get-BuiltImages") : CODE.index("function Restore-Images")]
+    assert "'docker', 'compose', '--profile', 'harvest', 'config', '--format', 'json'" in state
+    assert "if (-not $entry.Value.build) { continue }" in state
+    assert "'docker', 'image', 'inspect', '--format', '{{.Id}}', $image" in state
+    restore = CODE[CODE.index("function Restore-Images") : CODE.index("function Restore-Branch")]
+    assert "$now[$service] -ne $was" in restore and "if ($was -and" in restore
+    assert "@('docker', 'compose', '--profile', 'harvest', 'build') + $changed" in restore
+    # Nothing is built for a service that did not change, and nothing where the branch is not back.
+    assert "if (-not $changed.Count) { return $true }" in restore
+    final = CODE[CODE.rindex("} finally {") : CODE.index("exit $ExitCode")]
+    assert "if ($branchBack) {" in final and "if (-not (Restore-Images)) { $ExitCode = 1 }" in final
+
+
 def test_it_remembers_a_branch_or_a_detached_head_and_goes_back_in_finally() -> None:
     assert "'git', 'branch', '--show-current'" in CODE and "'git', 'rev-parse', 'HEAD'" in CODE
     assert "@('git', 'switch', '--detach', $script:Original)" in CODE
     assert "@('git', 'switch', $script:Original)" in CODE
-    final = CODE[CODE.index("} finally {") :]
+    final = CODE[CODE.rindex("} finally {") :]
     assert "Restore-Branch" in final.split("exit $ExitCode")[0]
-    assert "if (-not (Restore-Branch)) { $ExitCode = 1 }" in final
+    assert "$branchBack = Restore-Branch" in final and "if (-not $branchBack) { $ExitCode = 1 }" in final
     # The exit comes after the finally, not out of the try.
-    assert CODE.index("exit $ExitCode") > CODE.index("} finally {")
-    assert "exit" not in CODE[: CODE.index("} finally {")].replace("exit $ExitCode", "")
+    assert CODE.index("exit $ExitCode") > CODE.rindex("} finally {")
+    assert "exit" not in CODE[: CODE.rindex("} finally {")].replace("exit $ExitCode", "")
 
 
 def test_it_changes_nothing_but_the_branch_and_never_forces() -> None:
     for forbidden in ("'--force'", "'-f'", "'reset'", "'clean'", "'stash'", "'push'", "'commit'", "'merge'", "'add'",
-                      "'--hard'", "'-D'", "'-d'", "Remove-Item"):
+                      "'--hard'", "'-D'", "'-d'"):
         assert forbidden not in CODE, forbidden
+    # The one thing it deletes is its own lock.
+    assert set(re.findall(r"Remove-Item ([^\n]*)", CODE)) == {"-LiteralPath $Lock -ErrorAction SilentlyContinue"}
     # git: only status, branch, rev-parse and switch.
     assert set(re.findall(r"@\('git', '([a-z-]+)'", CODE)) == {"status", "branch", "rev-parse", "switch"}
 
@@ -369,8 +414,12 @@ def test_it_fetches_no_source_and_starts_no_service_itself() -> None:
     for forbidden in ("Invoke-WebRequest", "Invoke-RestMethod", "curl", "wget", "WebClient", "Start-BitsTransfer", "http://", "https://"):
         assert forbidden not in CODE, forbidden
     assert set(re.findall(r"'gh', '([a-z]+)', '([a-z-]+)'", CODE)) == {("auth", "status"), ("pr", "checkout"), ("pr", "diff")}
-    assert set(re.findall(r"'docker', '([a-z]+)'", CODE)) == {"ps"}
-    assert "'compose'" not in CODE
+    assert set(re.findall(r"'docker', '([a-z]+)'", CODE)) == {"ps", "compose", "image"}
+    # compose: read the configuration, and build again what a block overwrote; never up/start/run/exec/down.
+    verbs = set(re.findall(r"'docker', 'compose', '--profile', 'harvest', '([a-z]+)'", CODE))
+    assert verbs == {"config", "build"}
+    assert CODE.count("'build')") == 1
+    assert "'image', 'inspect'" in CODE and set(re.findall(r"'image', '([a-z]+)'", CODE)) == {"inspect"}
 
 
 def test_the_output_goes_next_to_the_checkout_and_is_proved_to_be_outside_the_repo() -> None:
@@ -378,7 +427,7 @@ def test_the_output_goes_next_to_the_checkout_and_is_proved_to_be_outside_the_re
     expression = "$OutRoot = Join-Path (Split-Path -Parent $Repo) 'earthx-ausgaben'"
     assert expression in CODE and expression in harvest
     assert '$OutDir = Join-Path $OutRoot "$Pr-$($block.Name)"' in CODE
-    assert CODE.index("if (Is-Inside $OutDir $Repo) { throw") < CODE.index("New-Item -ItemType Directory")
+    assert CODE.index("if (Is-Inside $OutDir $Repo) { throw") < CODE.index("New-Item -ItemType Directory -Force -Path $OutDir")
     for call in re.findall(r"\[System\.IO\.File\]::(?:Write|Append)All(?:Text|Lines)\(([^,]+),", CODE):
         assert call.strip().startswith(("$script:Log", "$blockFile")), call
 
@@ -402,7 +451,7 @@ def test_the_block_gets_out_and_its_own_process() -> None:
 
 
 def test_a_repo_changed_by_the_block_is_an_error() -> None:
-    after = CODE[CODE.index("$code = Native-Show") : CODE.index("} catch {")]
+    after = CODE[CODE.index("$code = Native-Show") : CODE.index("} catch {\n    Say")]
     assert "@('git', 'status', '--porcelain')" in after and "throw 'Block: " in after
     assert after.index("throw 'Block: ") < after.index("$ExitCode = 0")
 
