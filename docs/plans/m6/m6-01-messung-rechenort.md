@@ -340,8 +340,9 @@ $SshOpts = @('-q', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15')
 $Utf8 = New-Object System.Text.UTF8Encoding $false
 
 function Get-Median($v) { $s = @($v | Where-Object { $null -ne $_ } | Sort-Object); if ($s.Count) { $s[[int][math]::Floor($s.Count / 2)] } }
-function Invoke-Vm([string]$Vm, [string]$Command) {
-  $o = & ssh @SshOpts $Vm $Command
+# Argumente an ssh ohne Leerzeichen und ohne Anfuehrungszeichen: PowerShell 5.1 gibt sie sonst verfaelscht weiter.
+function Invoke-Vm([string]$Vm, [string[]]$Command) {
+  $o = & ssh @SshOpts $Vm @Command
   if ($LASTEXITCODE -ne 0) { throw "Befehl auf der VM fehlgeschlagen (Exit $LASTEXITCODE)" }
   ($o -join "`n")
 }
@@ -374,9 +375,10 @@ foreach ($vm in @($Vms.Keys)) {
   if ($LASTEXITCODE -ne 0) { Write-Host "${ort}: nicht erreichbar, uebersprungen"; continue }
   $tunnel = $null
   try {
-    [IO.File]::WriteAllText((Join-Path $out "vm-$ort.txt"), (Invoke-Vm $vm 'cat ~/m6-01/ergebnis.txt'), $Utf8)
-    $sel = Invoke-Vm $vm 'cat ~/m6-01/auswahl.json'
-    $crop = Invoke-Vm $vm 'cat ~/m6-01/zuschnitt.json'
+    $vmText = Invoke-Vm $vm @('cat', '~/m6-01/ergebnis.txt')
+    [IO.File]::WriteAllText((Join-Path $out "vm-$ort.txt"), $vmText, $Utf8)
+    $sel = Invoke-Vm $vm @('cat', '~/m6-01/auswahl.json')
+    $crop = Invoke-Vm $vm @('cat', '~/m6-01/zuschnitt.json')
     $tunnel = Start-Process -FilePath ssh -ArgumentList ($SshOpts + @('-N', '-o', 'ExitOnForwardFailure=yes', '-L', '18001:localhost:8001', $vm)) -PassThru -WindowStyle Hidden
     $up = $false
     foreach ($k in 1..60) {
@@ -388,7 +390,7 @@ foreach ($vm in @($Vms.Keys)) {
     $p1 = @()
     $url = $null
     foreach ($k in 1..3) {
-      Invoke-Vm $vm 'bash ~/m6-01/kalt.sh' | Out-Null
+      Invoke-Vm $vm @('bash', '~/m6-01/kalt.sh') | Out-Null
       $a = Time-Request Post "$Tiler/collections/$Ds/mosaic" $sel -Fresh
       if (-not $a.Text) { throw "Auswahl nicht angelegt ($($a.Status))" }
       $url = $Tiler + (($a.Text | ConvertFrom-Json).tiles -replace '\{z\}/\{x\}/\{y\}', $Tile) + ".png?$Look"
@@ -396,7 +398,7 @@ foreach ($vm in @($Vms.Keys)) {
       $p1 += [pscustomobject]@{ Auswahl = $a; Kachel = $b }
     }
     $p2 = @(1..5 | ForEach-Object { Time-Request Get $url })
-    Invoke-Vm $vm 'bash ~/m6-01/kalt.sh' | Out-Null
+    Invoke-Vm $vm @('bash', '~/m6-01/kalt.sh') | Out-Null
     $p3 = Time-Request Post "$Tiler/collections/$Ds/download" $crop -Fresh
     [void]$rows.Add([pscustomobject]@{
       Ort = $ort
@@ -437,6 +439,8 @@ Die Regeln schützen Ottos lokale Datenbank vor Migrationen eines Branches. Der 
 3. **Voraussetzungen außerhalb des Repos:** `~\.ssh\config` mit den drei Einträgen und ein eigener Schlüssel ohne Passphrase nur für diese Messung (wegen `BatchMode`, §5).
 
 **Entschieden (Otto, 30.11.2026, F3 = 1 mit Bedingungen):** Der Block bleibt so. Der Schlüssel ist ein eigener, nur für diese Messung, liegt außerhalb des Repos (`~/.ssh/earthx-messung`) und wird nach der Messung gelöscht und bei AWS und Hetzner entfernt (§5, Schritt 8). Eine Änderung an `local-check.ps1` oder den Regeln ist nicht nötig.
+
+**Argumente an native Programme (Otto, 30.11.2026, Ergänzung c):** Windows PowerShell 5.1 gibt ein Argument mit `"` an ein natives Programm verfälscht weiter. Im Block bekommt kein natives Programm ein `"`: Die JSON-Rümpfe gehen nur an `Invoke-WebRequest`; die Befehle an `ssh` stehen Wort für Wort als eigene Argumente ohne Leerzeichen (`@('bash', '~/m6-01/kalt.sh')`), und `ssh` setzt sie auf der VM mit Leerzeichen zusammen. `docker` und `sh -c` laufen nur auf der VM in Bash (`kalt.sh`), nicht in PowerShell. In der Sitzung geprüft (§10).
 
 ---
 
@@ -590,7 +594,7 @@ Ohne Quelle, ohne Konto (`adr/0002`):
 - `docker compose config` mit der Überlagerung aus §4.1: Ports von `api`, `tiler`, `postgres`, `objectstore` auf `127.0.0.1`; `up api tiler` startet genau die acht Dienste aus §3 [M].
 - Herausziehen der drei VM-Dateien aus diesem Plan mit der Schleife aus V2; `bash -n` und `shellcheck` auf `kalt.sh` und `messung.sh` [M].
 - `messung.sh … plattform` und `kalt.sh` gegen einen Stub für `api`, `tiler` und `docker` auf dem Rechner der Sitzung: Auswahl der Szenen, Rumpf von Auswahl und Zuschnitt, Kachel-URL, Ausgabe nur mit Kürzeln und Zahlen [M]. Der Teil `quellen` ist nicht ausgeführt (er fragt echte Quellen).
-- Der `local-check`-Block mit der Vorprüfung aus `backend/tests/test_local_check_script.py` (lässt ihn durch) und dem dortigen Scanner auf Syntax erst ab PowerShell 7 (kein Fund) [M]. In PowerShell 5.1 ausgeführt ist er nicht; in der Sitzung gibt es kein PowerShell.
+- Der `local-check`-Block mit der Vorprüfung aus `backend/tests/test_local_check_script.py` (lässt ihn durch) und dem dortigen Scanner auf Syntax erst ab PowerShell 7 (kein Fund); ASCII; kein Argument an ein natives Programm (`ssh`, `Start-Process ssh`) enthält `"` oder ein Leerzeichen (Ergänzung c) [M]. In PowerShell 5.1 ausgeführt ist er nicht; in der Sitzung gibt es kein PowerShell.
 
 ---
 
