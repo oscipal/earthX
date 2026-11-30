@@ -4,8 +4,9 @@
 Pure: the probe (``discovery.display_probe``) fetches, this module reads. A service gets a block only in EPSG:3857 (WMS
 ``CRS``/``SRS``; WMTS a matrix set whose matrices are the grid of Web Mercator), with a layer the rules make
 unambiguous, an image format the map takes and an address over ``https`` without user, password or key. Nothing is
-reprojected (Otto, 30.11.2026): a service without EPSG:3857 is the note ``no_3857``, one that names only a code of the
-same projection (``EPSG:900913`` …) ``no_3857_alias`` (A3 plan F2).
+reprojected (Otto, 30.11.2026): a service without EPSG:3857 is the note ``no_3857``. A code of the very same projection
+(``EPSG:900913``, ``EPSG:3785``, ``ESRI:102100``, ``ESRI:102113``) counts as EPSG:3857 and is asked for by the code
+the service names; such a block is marked, so that the run counts it apart (``3857_alias``; Otto, F2, 30.11.2026).
 
 XML is read only with ``defusedxml`` and by local names, whatever namespace a server writes. The address of the
 resource is only read; it never leaves the block.
@@ -39,8 +40,10 @@ __all__ = [
 
 #: The formats a map image may have, in the order a block takes them (transparency first).
 IMAGE_FORMATS = ("image/png", "image/webp", "image/jpeg")
-#: The codes of the same projection that are not EPSG:3857 itself.
-ALIASES = frozenset({"900913", "102100", "102113", "3785"})
+WEB_MERCATOR = "EPSG:3857"
+#: The codes of the same projection that are not EPSG:3857 itself, in the order a block takes them (Otto, F2). ArcGIS
+#: servers write the codes of Esri as ``EPSG:102100``/``EPSG:102113``; they name the same projection.
+ALIASES = ("EPSG:900913", "EPSG:3785", "ESRI:102100", "ESRI:102113", "EPSG:102100", "EPSG:102113")
 #: The scale denominator of zoom 0 of Web Mercator at 256 px tiles and 0.28 mm pixels (OGC 17-083r4).
 SCALE_Z0 = 559082264.0287178
 #: Half the width of Web Mercator in metres, the corner of its grid.
@@ -65,10 +68,12 @@ _MAX_ATTRIBUTION = 300
 
 @dataclass(frozen=True, slots=True)
 class Found:
-    """A block read from the capabilities and the attribution of the source."""
+    """A block read from the capabilities, the attribution of the source, and whether the service named EPSG:3857 by
+    one of its :data:`ALIASES`."""
 
     address: BlockAddress
     attribution: str | None = None
+    alias: bool = False
 
 
 # --- Addresses ------------------------------------------------------------------------------------------------------
@@ -192,20 +197,20 @@ def _attribution(text: str | None) -> str | None:
     return words[:_MAX_ATTRIBUTION] or None
 
 
-def _epsg(text: str) -> str | None:
-    """The EPSG code a CRS names (``EPSG:3857``, ``urn:ogc:def:crs:EPSG::3857``, ``…/def/crs/EPSG/0/3857``)."""
+def _crs(text: str) -> str | None:
+    """A CRS as ``AUTHORITY:CODE``, from ``EPSG:3857``, ``urn:ogc:def:crs:EPSG::3857`` or ``…/def/crs/EPSG/0/3857``."""
     upper = text.strip().upper()
-    if "EPSG" not in upper:
-        return None
-    found = re.search(r"(\d+)$", upper)
-    return found.group(1) if found else None
+    found = (re.fullmatch(r"URN:OGC:DEF:CRS:([A-Z]+):[^:]*:(\d+)", upper)
+             or re.fullmatch(r"HTTPS?://WWW\.OPENGIS\.NET/DEF/CRS/([A-Z]+)/[^/]*/(\d+)", upper)
+             or re.fullmatch(r"([A-Z]+):(\d+)", upper))
+    return f"{found.group(1)}:{found.group(2)}" if found else None
 
 
-def _projection(codes: set[str]) -> str | None:
-    """``None`` where EPSG:3857 is among the codes, else the note."""
-    if "3857" in codes:
-        return None
-    return "no_3857_alias" if codes & ALIASES else "no_3857"
+def _mercator(codes: frozenset[str] | set[str]) -> str | None:
+    """The code by which the service names Web Mercator: EPSG:3857 itself, else the first of its aliases."""
+    if WEB_MERCATOR in codes:
+        return WEB_MERCATOR
+    return next((code for code in ALIASES if code in codes), None)
 
 
 def _version(*fields: Any) -> str:
@@ -272,7 +277,7 @@ def _wms_layers(element: Element, inherited: _Inherited, depth: int) -> Iterator
     codes = set(inherited.codes)
     for name in ("CRS", "SRS"):
         for child in _kids(element, name):
-            codes.update(code for part in (child.text or "").split() if (code := _epsg(part)))
+            codes.update(code for part in (child.text or "").split() if (code := _crs(part)))
     styles = list(inherited.styles)
     for style in _kids(element, "Style"):
         style_name = _text(style, "Name")
@@ -324,15 +329,16 @@ def read_wms(body: bytes, href: str) -> Found | str:
     layers = [layer for element in _kids(capability, "Layer") for layer in _wms_layers(element, _Inherited(), 0)]
     if not layers:
         return "capabilities_invalid"
-    if not any("3857" in layer.codes for layer in layers):
-        return _projection({code for layer in layers for code in layer.codes}) or "no_3857"
+    if not any(_mercator(layer.codes) for layer in layers):
+        return "no_3857"
     if not (_printable(_param(href, "layers")) and _printable(_param(href, "styles"))):
         return "address"
     chosen = _choose_wms(layers, _param(href, "layers"))
     if isinstance(chosen, str):
         return chosen
-    if any("3857" not in layer.codes for layer in chosen):
-        return _projection(set.intersection(*(set(layer.codes) for layer in chosen))) or "no_3857"
+    crs = _mercator(set.intersection(*(set(layer.codes) for layer in chosen)))
+    if crs is None:
+        return "no_3857"
     get_map = _kid(capability, "Request", "GetMap")
     image = _format([_text(f) or "" for f in _kids(get_map, "Format")])
     if image is None:
@@ -344,7 +350,8 @@ def read_wms(body: bytes, href: str) -> Found | str:
         return why
     base, pairs = _service_base(online)
     axis = "CRS" if version.startswith("1.3") else "SRS"
-    endpoint = with_query(base, pairs, {"SERVICE": "WMS", "VERSION": version, "REQUEST": "GetMap", axis: "EPSG:3857"})
+    # The box of a tile is the same in every alias: metres east and north of Web Mercator.
+    endpoint = with_query(base, pairs, {"SERVICE": "WMS", "VERSION": version, "REQUEST": "GetMap", axis: crs})
     if (why := _unsafe(endpoint)) is not None:
         return why
     style = _param(href, "styles")
@@ -365,7 +372,7 @@ def read_wms(body: bytes, href: str) -> Found | str:
         DisplayKind.MAP_WMS, endpoint, _version(endpoint, names, style, image, legend, bounds, low, high, attribution),
         layer=names, style=style, format=image, legend=legend, bounds=bounds, min_zoom=low, max_zoom=high,
     )
-    return Found(address, attribution)
+    return Found(address, attribution, alias=crs != WEB_MERCATOR)
 
 
 # --- WMTS -----------------------------------------------------------------------------------------------------------
@@ -376,7 +383,8 @@ class _Grid:
     """A matrix set read against the grid of Web Mercator: the matrix of each zoom, or why it is not that grid."""
 
     identifier: str
-    projection: str | None
+    #: How the set names Web Mercator (:func:`_mercator`); ``None`` for any other projection.
+    crs: str | None
     matrices: dict[int, str] = field(default_factory=dict)
     problem: str | None = None
 
@@ -406,10 +414,10 @@ def _matrix_zoom(matrix: Element) -> int | str:
 def _grid(element: Element) -> _Grid:
     identifier = _text(element, "Identifier") or ""
     known = f"{_text(element, 'WellKnownScaleSet') or ''} {identifier}".lower()
-    code = _epsg(_text(element, "SupportedCRS") or "")
-    web_mercator = code == "3857" or "googlemapscompatible" in known or "webmercatorquad" in known
-    grid = _Grid(identifier, None if web_mercator else _projection({code} if code else set()))
-    if grid.projection is not None:
+    code = _crs(_text(element, "SupportedCRS") or "")
+    named = "googlemapscompatible" in known or "webmercatorquad" in known
+    grid = _Grid(identifier, WEB_MERCATOR if named else _mercator({code} if code else set()))
+    if grid.crs is None:
         return grid
     for matrix in _kids(element, "TileMatrix"):
         z = _matrix_zoom(matrix)
@@ -483,8 +491,8 @@ def read_wmts(body: bytes, href: str) -> Found | str:
         return "capabilities_invalid"
     if not layers:
         return "layer_missing"
-    if all(grid.projection is not None for grid in grids.values()):
-        return "no_3857_alias" if any(g.projection == "no_3857_alias" for g in grids.values()) else "no_3857"
+    if all(grid.crs is None for grid in grids.values()):
+        return "no_3857"
     wanted = _param(href, "layer")
     if not (_printable(wanted) and _printable(_param(href, "style"))):
         return "address"
@@ -495,11 +503,11 @@ def read_wmts(body: bytes, href: str) -> Found | str:
     name = wanted or next(iter(layers))
     layer = layers[name]
     linked = [(grids.get(_text(link, "TileMatrixSet") or ""), link) for link in _kids(layer, "TileMatrixSetLink")]
-    usable = [(grid, link) for grid, link in linked if grid is not None and grid.projection is None]
+    usable = [(grid, link) for grid, link in linked if grid is not None and grid.crs is not None]
     if not usable:
-        aliases = [grid for grid, _ in linked if grid is not None and grid.projection == "no_3857_alias"]
-        return "no_3857_alias" if aliases else "no_3857"
-    good = [(grid, link) for grid, link in usable if grid.problem is None]
+        return "no_3857"
+    # A set that names EPSG:3857 itself before one that names an alias; its matrices decide either way.
+    good = sorted(((grid, link) for grid, link in usable if grid.problem is None), key=lambda gl: gl[0].crs != WEB_MERCATOR)
     if not good:
         return usable[0][0].problem or "tile_grid"
     grid, link = good[0]
@@ -555,4 +563,4 @@ def read_wmts(body: bytes, href: str) -> Found | str:
         layer=name, style=style_id, format=image, tile_matrix_set=grid.identifier, legend=legend, bounds=bounds,
         min_zoom=low, max_zoom=high,
     )
-    return Found(address)
+    return Found(address, alias=grid.crs != WEB_MERCATOR)

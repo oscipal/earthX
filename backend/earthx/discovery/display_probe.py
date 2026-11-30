@@ -27,10 +27,12 @@ __all__ = ["PROBES", "Draft", "Note", "Probe"]
 @dataclass(frozen=True, slots=True)
 class Draft:
     """A block a probe made: its address, the attribution of the source (capabilities or licence) and the extent the
-    source names for it (``address.bounds``)."""
+    source names for it (``address.bounds``); ``crs_alias`` where a map service names EPSG:3857 by an alias (A3 F2),
+    counted apart."""
 
     address: BlockAddress
     attribution: str | None = None
+    crs_alias: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,7 +59,7 @@ def _map_probe(service: str, read: Callable[[bytes, str], Found | str]) -> Probe
         if len(answer.body) > profile.max_bytes:
             return Note("too_large")
         found = read(answer.body, href)
-        return Note(found) if isinstance(found, str) else Draft(found.address, found.attribution)
+        return Note(found) if isinstance(found, str) else Draft(found.address, found.attribution, found.alias)
 
     return probe
 
