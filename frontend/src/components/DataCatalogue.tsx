@@ -26,12 +26,13 @@ import {
 import type { BandClass } from '../bandClasses';
 import { datasetsFrom, maturityLabel, type DatasetOption } from '../datasets';
 import { CATALOGUE_ID } from '../dock';
+import { mapImageOf, SHOW_ON_MAP } from '../mapImage';
 import { useAppStore } from '../store';
 import Badge from './Badge';
 import ClearableInput from './ClearableInput';
 import CloseButton from './CloseButton';
 import { DateField } from './DateField';
-import { ArrowLeftIcon, ChevronDownIcon, ChevronRightIcon, ClearIcon, PlusIcon, SearchIcon, TrashIcon } from './icons';
+import { ArrowLeftIcon, ChevronDownIcon, ChevronRightIcon, ClearIcon, LayersIcon, PlusIcon, SearchIcon, TrashIcon } from './icons';
 import Popover from './Popover';
 import Tip from './Tip';
 
@@ -66,7 +67,27 @@ function Links({ values }: { values: LinkText[] }) {
   );
 }
 
-// "Add", "Remove", or the link to the source of a dataset that needs an account (W0).
+// "Show on map" for a listed entry with a map image (A3): its layer goes to the top of the layer manager.
+function ShowOnMap({ dataset }: { dataset: DatasetOption }) {
+  const showMapImage = useAppStore((s) => s.showMapImage);
+  if (!mapImageOf(dataset.collection)) return null;
+  return (
+    <button
+      type="button"
+      className="btn catalogue-action"
+      aria-label={`${SHOW_ON_MAP}: ${dataset.title}`}
+      data-tip-level="advanced"
+      data-tip="Add the map image to the layers"
+      onClick={() => showMapImage(dataset.collection)}
+    >
+      <LayersIcon lead size={14} />
+      {SHOW_ON_MAP}
+    </button>
+  );
+}
+
+// "Add", "Remove", or the link to the source of a dataset that needs an account (W0); a listed entry its source and, with a map
+// image, "Show on map".
 function RowAction({ dataset }: { dataset: DatasetOption }) {
   const added = useAppStore((s) => s.addedDatasetIds.includes(dataset.id));
   const tickedWhileBusy = useAppStore(
@@ -76,11 +97,16 @@ function RowAction({ dataset }: { dataset: DatasetOption }) {
   const removeDataset = useAppStore((s) => s.removeDataset);
   if (isListed(dataset.collection)) {
     const page = listedSourceOf(dataset.collection);
-    return page ? (
-      <a className="btn catalogue-action" href={page} target="_blank" rel="noopener noreferrer" data-tip-level="advanced" data-tip="Open at the source">
-        Source
-      </a>
-    ) : null;
+    return (
+      <>
+        <ShowOnMap dataset={dataset} />
+        {page && (
+          <a className="btn catalogue-action" href={page} target="_blank" rel="noopener noreferrer" data-tip-level="advanced" data-tip="Open at the source">
+            Source
+          </a>
+        )}
+      </>
+    );
   }
   if (added) {
     const reason = tickedWhileBusy ? 'Wait until the search is finished' : null;

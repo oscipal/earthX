@@ -568,6 +568,36 @@ describe('a listed entry in the details', () => {
   });
 });
 
+// A3: a listed entry whose map image may be shown carries `earthx:display`; "Show on map" puts its layer on the map.
+describe('a listed entry with a map image', () => {
+  const DISPLAY = { kind: 'map_wms', tier: 'display', attribution: 'Example Survey', legend: true, bounds: [6, 47, 15, 55], min_zoom: 4, max_zoom: 18 };
+
+  beforeEach(async () => {
+    vi.stubGlobal('fetch', backend([...COLLECTIONS, listed('rivers', 'Rivers map', 'water', { 'earthx:display': DISPLAY })]).fetchStub);
+    act(() => useAppStore.setState({ layers: [], resultsAt: 0 }));
+    click(symbol());
+    await act(async () => {});
+  });
+
+  const buttons = (title: string) => [...entry(title).querySelectorAll<HTMLElement>('.catalogue-action')].map((el) => el.textContent);
+
+  it('offers "Show on map" beside its source, and only there', () => {
+    expect(buttons('Rivers map')).toEqual(['Show on map', 'Source']);
+    expect(buttons('Gauges of the Danube')).toEqual(['Source']);
+  });
+
+  it('puts one layer "Map image" on the map, and shows it again rather than twice', () => {
+    click(action('Rivers map'));
+    const [layer] = useAppStore.getState().layers;
+    expect(layer.derived).toBe('map_image');
+    expect(layer.overlays[0]).toMatchObject({ kind: 'raster', tileUrl: '/listed/rivers/map/{z}/{x}/{y}', minZoom: 4, maxZoom: 18, attribution: 'Example Survey' });
+    act(() => useAppStore.getState().toggleLayerVisible(layer.id));
+    click(action('Rivers map'));
+    expect(useAppStore.getState().layers).toHaveLength(1);
+    expect(useAppStore.getState().layers[0].visible).toBe(true);
+  });
+});
+
 describe('paging', () => {
   const many = Array.from({ length: 120 }, (_, i) => listed(`entry-${String(i).padStart(3, '0')}`, `Entry ${String(i).padStart(3, '0')}`, 'nature'));
 
