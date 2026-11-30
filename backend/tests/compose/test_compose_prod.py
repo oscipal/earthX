@@ -125,6 +125,12 @@ def _postgres_settings() -> dict[str, str]:
     return dict(setting.split("=", 1) for setting in pairs[1::2])
 
 
+def test_the_project_name_is_fixed_on_the_server_only() -> None:
+    """H1 = 1: every checkout on the server speaks to the same project and its volumes; locally the folder names it."""
+    assert PROD_FILE["name"] == "earthx"
+    assert "name" not in yaml.safe_load(BASE_TEXT)
+
+
 def test_every_service_of_the_base_has_an_entry_or_a_reason() -> None:
     missing = sorted(set(BASE) - set(PROD) - set(WITHOUT_ENTRY))
     assert not missing, f"services of docker-compose.yml without an entry in compose.prod.yaml: {missing}"

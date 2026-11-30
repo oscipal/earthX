@@ -18,6 +18,10 @@
 # counts threads. The long-running services together hold 50 GB, which leaves room for one harvest step at a time,
 # the proxy, the system and the kernel's page cache.
 
+# One project for every checkout on the server (operation and harvest, M6-05, M6-10): without a fixed name the project
+# would be named after the folder, and a checkout in another folder would start on volumes of its own, empty.
+name: earthx
+
 x-logging: &logging
   # The local driver rotates by size and compresses; the 14 days of adr/0042 §6.5 are M6-09's.
   driver: local
