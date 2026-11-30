@@ -178,6 +178,9 @@ class Policy:
     # Per host, overriding ``read_timeout_s`` for the requests of the gateway, matched like ``host_intervals``: a
     # catalogue that answers slowly at times (opendata.swiss, Otto 19.11.2026; hosts.yaml ``timeout_s``).
     host_read_timeouts: Mapping[str, float] = field(default_factory=dict, hash=False)
+    # Whether a request's line in the log names its path. A map tile of a WMTS carries its zoom, row and column in the
+    # path, which tells where someone looks (A3 plan §5); its gateway logs the host alone.
+    log_paths: bool = True
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "allowed_hosts", frozenset(normalize_host(h) for h in self.allowed_hosts))

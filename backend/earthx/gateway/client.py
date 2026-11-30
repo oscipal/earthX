@@ -513,7 +513,7 @@ class Gateway:
             extra={
                 "gateway_host": checked.host,
                 "gateway_method": method,
-                "gateway_path": httpx.URL(checked.url).path,
+                "gateway_path": httpx.URL(checked.url).path if self._policy.log_paths else None,
                 "gateway_query_sha": _query_digest(checked.url),
                 "gateway_status": response.status_code if response else None,
                 "gateway_bytes": len(response.content) if response else 0,

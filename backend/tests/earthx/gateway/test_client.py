@@ -337,6 +337,17 @@ async def test_the_aoi_never_reaches_the_log(caplog: pytest.LogCaptureFixture) -
     assert caplog.records[0].gateway_query_sha
 
 
+async def test_a_policy_without_paths_logs_the_host_alone(caplog: pytest.LogCaptureFixture) -> None:
+    handler, _ = replies(httpx.Response(200, content=b"png"))
+    gateway, _ = build(handler, Policy(allowed_hosts=frozenset({HOST}), log_paths=False))
+    with caplog.at_level(logging.INFO, logger="earthx.gateway"):
+        async with gateway:
+            await gateway.get(f"https://{HOST}/wmts/roads/standard/gm/12/1420/2140.png")
+    written = " ".join(own_log_text(record) for record in caplog.records)
+    assert "1420" not in written and "2140" not in written and "/wmts" not in written
+    assert caplog.records[0].gateway_host == HOST and caplog.records[0].gateway_path is None
+
+
 class TestQueryDigestIsKeyedNotAPlainHash:
     """Review of PR #85: a bbox's four floats come off a map UI with limited
     precision over a bounded range — small enough that a plain, unsalted hash of
