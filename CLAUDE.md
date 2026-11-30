@@ -43,6 +43,8 @@ Die Datei ist nur noch Beschreibung des Code-Stands vom 13.08.2026.
   Kommentare raus, Benennung und Format an die Umgebung angleichen.
 - Richtwert für PRs: unter etwa 400 geänderten Zeilen ohne generierte Dateien.
 - PRs nicht selbst beobachten und keine Check-ins planen; Otto meldet sich.
+- Prüfläufe für Otto stehen als `local-check`-Block im Plan, nicht als Befehlsblock im Chat; Marker und Regeln in `docs/lokale-pruefung.md`.
+- Otto startet sie mit `scripts/local-check.ps1 -Pr <n>`; der Plan nennt den Aufruf mit PR-Nummer und Blocknamen.
 
 ## Onboarding-Läufe
 
