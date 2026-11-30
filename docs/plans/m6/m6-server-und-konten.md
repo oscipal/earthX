@@ -313,6 +313,7 @@ Spalten: **Stufe** nach Projektplan §1.2; **PRs** geschätzt [A]; **FE** = Fron
 - **Stufe B**, 2 PRs. **Erlaubnis für `.github/workflows/` nötig** (F5); `ci.yml` bleibt unverändert, der Workflow ist neu.
 - **Abhängigkeiten:** M6-03 bis M6-06.
 - **Frontend:** nein. **Überschneidung:** `.github/` (die A-Reihe ändert dort nichts, soweit geplant).
+- **Nachtrag M6-05 (30.11.2026):** zwei Prüfschritte nach dem ersten Start auf dem Server, vor dem ersten Harvest-Lauf: `SHOW data_checksums` = `on` (`adr/0042` §5.2; sonst Volume leeren und neu anlegen) und O-M1, P1/P2 mit `cop-dem-glo-30` über `measure-tiles` (`adr/0042` §4.3, spätestens M6-13). Einzelheiten: `docs/plans/m6/m6-05-server-einrichten.md` §6.1, §6.2.
 
 ### M6-08 — Backups und Wiederherstellung
 
