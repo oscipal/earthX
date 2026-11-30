@@ -4,7 +4,7 @@ Ein Unterordner je Meilenstein; Dateinamen tragen weiter das Präfix der Aufgabe
 
 | Ordner | Inhalt |
 |---|---|
-| `m1/` … `m4/` | Pläne des jeweiligen Meilensteins, auch Zusätze, Unteraufgaben und Abnahmeberichte (`m0/` entsteht mit dem ersten Plan) |
+| `m1/` … `m6/` | Pläne des jeweiligen Meilensteins, auch Zusätze, Unteraufgaben und Abnahmeberichte (`m0/` entsteht mit dem ersten Plan) |
 | `vp3/` | Pläne der Oberfläche (UI-01, UI-02) |
 | `querschnitt/` | Pläne ohne Meilenstein, etwa DOC-01 |
 | `anzeige/` | Pläne des Blocks nach M5 „Alles Anzeigbare auf die Karte“ (`adr/0039`, A1–A11) |
