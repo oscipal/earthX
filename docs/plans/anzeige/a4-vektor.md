@@ -5,7 +5,7 @@
 - **Autonomiestufe:** laut `adr/0039` §10.2 „C (Spike), dann B“. Dieser PR ist der Spike (Stufe C, `projektplan.md` 1.2:
   Entscheidungsvorlage) mit dem Plan für den Bau und Fragen F1–F7. **Kein Produktivcode.** Gebaut wird nach deinen
   Antworten; was vorher eine Antwort braucht, ist in §10 gekennzeichnet.
-- **Geändert:** nur dieser Plan und eine Zeile im Entscheidungslog.
+- **Geändert:** nur dieser Plan und eine Zeile im Entscheidungslog. Draft-PR [#482](https://github.com/oscipal/earthX/pull/482).
 - **Grundlage:** `adr/0039` (§3, §5, §7, §8, §9, §10, §14), `docs/plans/anzeige/a2-pruefschritt.md` (§2, §5, §6),
   `docs/plans/anzeige/a3-kartendienste.md` (§11–§17, Antworten F1–F14), `adr/0032` §5.2/§5.3, `adr/0033` §8.5,
   `adr/0002`, `adr/0013`, `docs/lokale-pruefung.md`, `docs/ui/leitfaden.md`, Entscheidungslog ab 28.11.2026.
@@ -23,7 +23,7 @@ Belegstufen wie im ADR: **M** gemessen in dieser Sitzung, **P** im Repo gelesen,
 | A2 Prüfschritt, Profile, Freigabe nach Regeln | gemergt (#470, #471) | Profile `vector-file`, `vector-service` erkennen und zählen schon (Stopp 16 „kommt mit A4“) [P] |
 | F4 Werkzeug: GDAL ≥ 3.8 als `ogr2ogr` im Image | entschieden (Otto, 28.11.2026: 1) | die **Quelle** von GDAL klärt der Spike: §2, F1 |
 | Spike (Stufe C) zu GDAL und den Grenzen aus §5.4 | **fehlte**, liegt mit diesem PR vor | Bau erst nach den Antworten |
-| F3 Auslegung von Prinzip 1 auch für `display/` | entschieden (F3 = 1); **Nachtrag in `adr/0032` §5.3 fehlt** (`adr/0039` §14) | Nachtrag macht die Doku-Runde; die Regel `display-31d` im Objektspeicher kommt mit dem Bau (§3.5) |
+| F3 Auslegung von Prinzip 1 auch für `display/` | entschieden (F3 = 1); **Nachtrag in `adr/0032` §5.3 fehlt** (`adr/0039` §14) | Nachtrag macht die Doku-Runde; die Regel `display-31d` im Objektspeicher kommt mit dem Bau (§3.4) |
 | A3 Kartendienste | gemergt (#473, #476) | keine Voraussetzung; Vorlage für Route, Frontend und Prüfblock |
 
 **Ergebnis:** Formal ist A4 frei (A1, A2, F4). Es fehlte der Spike, den das ADR vor den Bau setzt, und mit ihm einige
@@ -70,8 +70,8 @@ Wie viele Einträge GeoParquet sind, zählt der Prüfblock in §9.
   Objekte. 1 Mio. Punkte bis z14 brauchen 14 min, 1 Mio. Flächen bis z12 ebenso. In 30 min passen auf 4 Kernen also
   rund 2 Mio. Objekte, nicht 5 Mio.
 - **Speicher ist kein Engpass:** Die Spitze liegt weit unter den 4 GB aus §5.4.
-- **Größe:** PMTiles bis z14 sind das 1,2- bis 1,5-Fache der FlatGeobuf-Datei; das liegt in der Schätzung aus §9 des ADR
-  (0,5- bis 2-fach).
+- **Größe:** PMTiles bis z14 sind das 1,2- bis 2,4-Fache der FlatGeobuf-Datei (bei 10 000 Flächen das 2,4-Fache, ab
+  100 000 Objekten 1,2- bis 1,5-fach); die Schätzung im ADR (§9) lag bei 0,5- bis 2-fach.
 - **tippecanoe ist 5- bis 16-mal schneller** (§2.4).
 - Die Messung mit synthetischen Kreisen sagt nichts über echte, verwinkelte Flächen (Flurstücke, Gewässer). Die erste echte
   Messung liefert der erste Lauf bei Otto (Dauer je Import in den Laufdateien).
@@ -85,8 +85,9 @@ Host noch `robots.txt` noch den Unterbrecher, und bei WFS und OAPIF holt GDAL di
 **Folge (kein Entscheid nötig, `adr/0039` §5.3 sieht es als Rückfall vor):** Jede Anfrage an die Quelle geht über `gateway`
 in Python: die Datei als ein Download in das Arbeitsverzeichnis, ein Dienst als Folge von Seiten (eigener Seitenleser).
 `ogr2ogr` liest nur lokale Dateien. Gemessen: Mit einem toten Proxy in `GDAL_HTTP_PROXY`, `http_proxy` und `https_proxy`
-und `CPL_VSIL_CURL_ALLOWED_EXTENSIONS` auf einer Endung, die es nicht gibt, schlägt jeder Netzzugriff von `ogr2ogr` fehl
-(WFS und OAPIF scheitern am toten Proxy, `/vsicurl/` schon an der Endung, ohne Anfrage). Das ist eine zweite Wand; die erste ist, dass der Kern nie eine Adresse an `ogr2ogr` gibt.
+und `CPL_VSIL_CURL_ALLOWED_EXTENSIONS` auf einer Endung, die es nicht gibt, schlägt jeder Netzzugriff von `ogr2ogr` fehl:
+WFS und OAPIF am toten Proxy, `/vsicurl/` schon an der Endung, ohne Anfrage. Das ist eine zweite Wand; die erste ist, dass
+der Kern nie eine Adresse an `ogr2ogr` gibt.
 
 ### 2.4 Vergleich: tippecanoe für PMTiles
 
@@ -173,7 +174,8 @@ nur für den Dienst `jobs`.
 - Kachel aus `tiles.pmtiles` über `objectstore` mit Range: Kopf und Verzeichnis je Prozess gecacht, die Kachel unverändert
   (`Content-Encoding` wie gespeichert), außerhalb der Stufen oder der Ausdehnung `204`.
 - **PMTiles-Leser:** eigener, rund 200 Zeilen, rein in `readers/pmtiles.py` (Kopf, Verzeichnisse, Hilbert-Kennung der
-  Kachel); keine neue Abhängigkeit [A]. Der Kern nutzt ihn für die lokale Prüfung, `api` über `access`.
+  Kachel); keine neue Abhängigkeit [A]. Der Kern nutzt ihn für die lokale Prüfung, die Hülle von `jobs` für das Rücklesen über `processing`, `api` über
+  `access`; der Leser bekommt nur eine Funktion für Range-Anfragen und importiert weder `objectstore` noch `gateway`.
 - `X-EarthX-Source: copy`, Cache-Zeit bis zur nächsten Nachprüfung, höchstens 24 h. Zugriffslog ohne Kennung wie A3.
 
 ## 4. Grenzen nach der Messung
@@ -244,10 +246,10 @@ Liest nur Postgres (Stand `main`), ruft keine Quelle ab, startet keinen Dienst. 
 §8 (Hosts). Schreibt nach `$out`: `formate.csv` (Profil, Format laut Ressource, Einträge), `hosts.csv` (Profil, Host,
 Einträge; je Profil höchstens 25 Hosts). Alle veröffentlichten Einträge, ohne Lizenzklasse (die steht nicht in Postgres).
 
-Aufruf aus dem Wurzelverzeichnis (die PR-Nummer steht nach dem Öffnen des PR hier):
+Aufruf aus dem Wurzelverzeichnis:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr PR_NUMMER -Name a4-zaehlung
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 482 -Name a4-zaehlung
 ```
 
 <!-- local-check:a4-zaehlung -->
