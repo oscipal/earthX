@@ -160,6 +160,7 @@ def test_a_wms_with_3857_is_probed_checked_and_shown_by_the_rules(conn: psycopg.
     numbers = run_numbers(first)
     assert ["map-wms", "K2", "no_3857", 1] in numbers["probed"]
     assert ["map-wms", "passed", "ok", 2] in numbers["deep"]
+    assert numbers["deep_missed"] == [] and numbers["deep_narrowed"] == {}
     page = display_file(numbers)
     assert "- map-wms no_3857 EPSG:25832: 2" in page and "## Stichprobe tiefer je Profil, Ergebnis und Grund" in page
     text = summary_text(first)
@@ -290,3 +291,12 @@ def test_a_whole_profile_is_guarded_only_on_broad_failure(conn: psycopg.Connecti
             [(h, "map-wmts", "passed", "ok") for h in hosts for _ in range(5)]
     conn.execute("DELETE FROM public.earthx_display_check")
     assert ("profile", "map-wmts") in _guarded(conn, _results(conn, broad, "b"))  # 120 of 220 failed
+    conn.execute("DELETE FROM public.earthx_display_check")
+    # A large host failing alone: guarded as a host, never the whole profile (F14).
+    one = [("big.example.org", "map-wms", "failed", "empty")] * 150 + [(h, "map-wms", "passed", "ok") for h in hosts
+                                                                        for _ in range(5)]
+    assert _guarded(conn, _results(conn, one, "o")) == {("host", "big.example.org")}
+    nine = [(h, "map-wms", "failed", "empty") for h in hosts[:9] for _ in range(20)] + \
+           [(h, "map-wms", "passed", "ok") for h in hosts[9:] for _ in range(5)]
+    conn.execute("DELETE FROM public.earthx_display_check")
+    assert ("profile", "map-wms") not in _guarded(conn, _results(conn, nine, "n"))  # 180 of 235 failed, 9 hosts

@@ -5,8 +5,10 @@ A block passes when every tile inside is an image of the source (``catalog.displ
 to the size asked for (outside, an error or no image counts as empty: a source may refuse a tile beyond its extent),
 the three tiles inside are not byte for byte the tile outside, at least one of them covers
 ``min_cover_share``, together they hold at least ``min_colours`` colours with a spread of the brightness of at least
-``min_spread``, and the tile outside covers less than ``outside_max_cover_share``. The sample adds 3 × 3 tiles at two
-more zoom levels. A source that does not answer (``429``, ``5xx``, no answer) leaves the block ``unchecked``.
+``min_spread``, and the tile outside covers less than ``outside_max_cover_share``. The sample looks deeper at two more
+zoom levels, at up to nine tiles each that lie under a tile of the level above that showed something (A3, Otto
+30.11.2026): a layer of points is rightly empty in most tiles at a high zoom, so a level fails as empty only when none of
+the tiles under its shown parents shows anything. A source that does not answer (``429``, ``5xx``, no answer) leaves the block ``unchecked``.
 
 Every fully transparent pixel counts as one colour, and the spread is that of the brightness on white (A2 plan F6): a
 layer in one colour on a transparent ground passes, an image of one colour does not. Tiles are decoded from memory with
@@ -64,6 +66,8 @@ class BlockCheck:
     deep: Verdict | None = None
     #: Whether the legend of the source passed; ``None`` where the block names none.
     legend: bool | None = None
+    #: Whether the sample left out tiles under an empty parent (counted by the run).
+    narrowed: bool = False
 
 
 _UNREADABLE = Verdict("failed", "undecodable")
@@ -179,15 +183,33 @@ async def _fetch_all(fetch: Fetch, urls: Sequence[str]) -> list[Answer] | Verdic
     return list(answers)  # type: ignore[arg-type]
 
 
+#: Tiles of one deeper level of the sample, as the 3 × 3 grid had.
+DEEP_TILES = 9
+
+
 async def _judge(
     block: BlockAddress, inside: Sequence[Tile], outside: Tile, fetch: Fetch, rules: DisplayRules
-) -> Verdict:
+) -> tuple[Verdict, list[Answer]]:
+    """The verdict on the tiles, and their answers (inside, then outside)."""
     request = TILE_REQUESTS[block.kind]
     urls = [request.tile(block, tile, rules.tile_size) for tile in (*inside, outside)]
     answers = await _fetch_all(fetch, urls)
     if isinstance(answers, Verdict):
-        return answers
-    return VERDICTS[block.kind](answers[:-1], answers[-1], rules)
+        return answers, []
+    return VERDICTS[block.kind](answers[:-1], answers[-1], rules), answers
+
+
+def _shows(answer: Answer, rules: DisplayRules) -> bool:
+    image = _image(answer, rules.tile_size, rules.max_tile_bytes)
+    return not isinstance(image, Verdict) and _cover(image) >= rules.min_cover_share
+
+
+def _under_shown(level: Sequence[Tile], answers: Sequence[Answer], centre: Tile, rules: DisplayRules) -> list[Tile]:
+    """The tiles of the next zoom under the tiles of ``level`` that show something, nearest ``centre`` first, at most
+    :data:`DEEP_TILES`."""
+    shown = [tile for tile, answer in zip(level, answers, strict=False) if _shows(answer, rules)]
+    children = dict.fromkeys(Tile(t.z + 1, 2 * t.x + dx, 2 * t.y + dy) for t in shown for dy in (0, 1) for dx in (0, 1))
+    return sorted(children, key=lambda t: ((t.x - centre.x) ** 2 + (t.y - centre.y) ** 2, t))[:DEEP_TILES]
 
 
 async def _legend(block: BlockAddress, fetch: Fetch, rules: DisplayRules) -> bool | None:
@@ -221,16 +243,24 @@ async def check_block(
     )
     if tiles is None:
         return BlockCheck(Verdict("noted", "no_outside"))
-    verdict = await _judge(block, tiles.inside, tiles.outside, fetch, rules)
+    verdict, answers = await _judge(block, tiles.inside, tiles.outside, fetch, rules)
     legend = await _legend(block, fetch, rules) if verdict.outcome == "passed" else None
     if not deep or verdict.outcome != "passed":
         return BlockCheck(verdict, None, legend)
     deeper = Verdict("passed", "ok", verdict.margin)
     if tiles.deep_outside is None:
         return BlockCheck(verdict, Verdict("unchecked", "no_outside"), legend)
+    level, level_answers, narrowed = list(tiles.inside), answers[:-1], False
     for grid in tiles.deep:
-        result = await _judge(block, grid, tiles.deep_outside, fetch, rules)
+        centre = grid[len(grid) // 2]
+        if centre.z == level[0].z + 1:
+            chosen = _under_shown(level, level_answers, centre, rules)
+            narrowed = narrowed or any(not _shows(answer, rules) for answer in level_answers)
+        else:  # the block stops at the zoom of the check: the grid there, as before
+            chosen = list(grid)
+        result, got = await _judge(block, chosen, tiles.deep_outside, fetch, rules)
         if result.outcome != "passed":
             deeper = result
             break
-    return BlockCheck(verdict, deeper, legend)
+        level, level_answers = chosen, got[:-1]
+    return BlockCheck(verdict, deeper, legend, narrowed)
