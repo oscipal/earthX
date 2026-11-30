@@ -186,14 +186,14 @@ Heute läuft ein täglicher Lauf leer (§3): `go = 0` und keine offenen PRs. Er 
 2. Du lieferst die Werte mit der Bestätigung (neues Feld in `onboarding.yaml`)
 3. Fall 7 gilt, bis du die Zeile selbst eintragen lässt
 
-**F6 — Review-Schleife und eigener Branch (neu aus Ottos Antwort zum Branch)?** *Antwort Otto: weder 1 noch 2, siehe §9a.* Eine Sitzung pusht nur auf ihren eigenen Branch (Projektregel); eine spätere Sitzung kann nicht auf den Branch eines offenen Onboarding-PR pushen.
+**F6 — Review-Schleife und eigener Branch (neu aus Ottos Antwort zum Branch)?** *Antwort Otto: weder 1 noch 2, siehe §9a.* Eine Sitzung pusht nur auf ihre eigenen `claude/`-Branches (Projektregel; für einen zweiten PR kann sie einen weiteren anlegen, A2, #471); eine spätere Sitzung kann nicht auf den Branch eines offenen Onboarding-PR pushen.
 1. Du erlaubst den Push auf Branches offener Onboarding-PRs für die geplante Aufgabe
 2. Review-Punkte als gestapelter PR auf dem eigenen Branch
 3. Du startest für Review-Punkte von Hand eine Sitzung auf dem Branch des PR
 
 ## 9a. Antworten Otto (29.11.2026)
 
-F1 = 1, F2 = 1, F4 = 1, F5 = 1. **F3: Empfehlung (Option 2):** Liefert der Lauf nur `hold`-Vorschläge, öffnet er einen kleinen Draft-PR nur mit den `hold`-Zeilen. **Branch:** Eine Cloud-Sitzung pusht nur auf ihren eigenen Branch; der Lauf nutzt ihn, Datum und „Onboarding“ stehen im PR-Titel (`Onboarding <datum>: <n> datasets`), nicht im Branch-Namen. Der Lauf erkennt seine PRs am Titel.
+F1 = 1, F2 = 1, F4 = 1, F5 = 1. **F3: Empfehlung (Option 2):** Liefert der Lauf nur `hold`-Vorschläge, öffnet er einen kleinen Draft-PR nur mit den `hold`-Zeilen. **Branch:** Eine Cloud-Sitzung pusht nur auf ihre eigenen `claude/`-Branches, nie auf den eines fremden PR; der Lauf nutzt den Branch seiner Sitzung, Datum und „Onboarding“ stehen im PR-Titel (`Onboarding <datum>: <n> datasets`), nicht im Branch-Namen. Der Lauf erkennt seine PRs am Titel.
 
 **F6 = weder 1 noch 2 (Otto):** Review-Punkte zu einem Onboarding-PR schickt Otto wie bei allen PRs an die Sitzung, die ihn geöffnet hat (Projektregel: Rückfragen und Review-Punkte gehen in die bestehende Sitzung). Ein neuer Lauf fasst fremde PR-Branches nie an und meldet offene Kommentare nur in der Abschlussnachricht. Folgen: Schritt A liest nur; die Anleitung zum Abarbeiten steht im Lauf-Dokument für die Eröffnungssitzung; die Übernahme des Prüflauf-Ergebnisses in den PR-Text macht ebenfalls die Eröffnungssitzung (Abweichung von `adr/0031` §6.2, Punkt zu `permissions`: „Die Session überträgt die Tabelle beim nächsten Lauf in den PR-Text“).
 

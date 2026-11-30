@@ -169,7 +169,7 @@ jobs:
 
 ## 7. Umfang und Schnitt
 
-Ein Draft-PR (die Sitzung darf nur auf ihren einen Branch pushen), in zwei Teilen als getrennte Commits:
+Ein Draft-PR (die Sitzung ging davon aus, nur auf ihren einen Branch pushen zu dürfen; sie kann für einen zweiten PR einen weiteren `claude/`-Branch anlegen, A2, #471), in zwei Teilen als getrennte Commits:
 
 | Teil | Inhalt | Schätzung [A] |
 |---|---|---|
