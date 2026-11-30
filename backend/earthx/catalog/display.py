@@ -80,6 +80,11 @@ class DisplayRules:
     retry_days: int = 7
     max_attempts: int = 3
     recheck_days: int = 30
+    #: At most this many entries of one host per run (A3 F10), fewer where its spacing would not fit the budget.
+    max_per_host: int = 500
+    #: A host whose robots.txt asks for a longer Crawl-delay gets no map image (A3 F11): its map would load a tile
+    #: every few seconds.
+    max_crawl_delay: float = 1.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -139,6 +144,7 @@ _WHOLE = {
     "retry_days": (1, 365),
     "max_attempts": (1, 100),
     "recheck_days": (1, 365),
+    "max_per_host": (1, 100_000),
 }
 #: The other numbers and their range (a share lies above 0 and at most 1).
 _NUMBER = {
@@ -148,6 +154,8 @@ _NUMBER = {
     "outside_min_degrees": (0.0, 90.0),
     # The spread of a brightness of 0-255 is at most 127.5.
     "min_spread": (0.0, 127.5),
+    # gateway waits at most 30 s for a Crawl-delay (M5-18 F5).
+    "max_crawl_delay": (0.0, 30.0),
 }
 
 

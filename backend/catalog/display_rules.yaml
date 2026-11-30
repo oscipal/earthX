@@ -39,3 +39,10 @@ retry_days: 7
 max_attempts: 3
 # A visible block is checked again once its last check is older than this (rotation, about once a month; M5-24).
 recheck_days: 30
+# At most this many entries of one host per run (A3 F10, Otto 30.11.2026); fewer where the host's spacing (1 s for a
+# probe, or its line in hosts.yaml) would not fit six requests per entry into budget_minutes. The rest waits for the next
+# run without a note and without an attempt.
+max_per_host: 500
+# A host whose robots.txt asks for a Crawl-delay above this many seconds gets no map image (A3 F11, Otto 30.11.2026):
+# the probe notes crawl_delay, and a block whose tile host asks for it fails its check.
+max_crawl_delay: 1.0

@@ -348,6 +348,20 @@ async def test_a_policy_without_paths_logs_the_host_alone(caplog: pytest.LogCapt
     assert caplog.records[0].gateway_host == HOST and caplog.records[0].gateway_path is None
 
 
+async def test_the_crawl_delay_of_a_host_is_known_once_its_robots_txt_was_read() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/robots.txt":
+            return httpx.Response(200, text="User-agent: *\nCrawl-delay: 5\n")
+        return httpx.Response(200, content=b"ok")
+
+    gateway, _ = build(handler, Policy(allowed_hosts=frozenset({HOST}), obey_robots=True))
+    assert gateway.crawl_delay(HOST) is None
+    async with gateway:
+        await gateway.get(f"https://{HOST}/v1/search")
+    assert gateway.crawl_delay(HOST) == 5.0 and gateway.crawl_delay(f"{HOST.upper()}.") == 5.0
+    assert gateway.crawl_delay(OTHER) is None
+
+
 class TestQueryDigestIsKeyedNotAPlainHash:
     """Review of PR #85: a bbox's four floats come off a map UI with limited
     precision over a bounded range — small enough that a plain, unsalted hash of

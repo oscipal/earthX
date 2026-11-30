@@ -349,7 +349,7 @@ die Stichprobe (alle 7) hätte ihn mit 2 Fehlschlägen abgelehnt. Die Gateway-Ze
   also nur, was eine unbenannte Wurzel und mehrere benannte Layer hat.
 - **Vorschlag:** F9.
 
-**4. `www.geoportal.rlp.de`: 6 723 WMS, 11 Proben `host_resting`.**
+**4. `www.geoportal.rlp.de`: 6 723 WMS, 11 Proben `host_resting`.** Die Ursache unten ist falsch; berichtigt in §14.
 - **Ursache [A, aus dem Log]:** 10 Antworten, danach 11 Mal „nächster Platz mehr als eine Minute entfernt“. Bei 1 s
   Abstand wäre das nicht passiert. `gateway` hält ein `Crawl-delay` aus `robots.txt` bis 30 s ein, für jede Anfrage an
   den Host. Das Muster passt zu einem Crawl-delay von etwa 6–7 s. Bitte einmal in `https://www.geoportal.rlp.de/robots.txt`
@@ -396,3 +396,70 @@ die Stichprobe (alle 7) hätte ihn mit 2 Fehlschlägen abgelehnt. Die Gateway-Ze
 2. Bild trotzdem zeigen; Kacheln kommen so langsam, wie der Host es erlaubt
 3. Für Kacheln, die ein Mensch anfragt, Crawl-delay nicht beachten (nur `Disallow`). Das widerspricht „nie Limits eines
    Anbieters umgehen“ und braucht deine ausdrückliche Entscheidung
+
+## 14. Ursache von `host_resting`, Antworten F9–F11 (Otto, 30.11.2026)
+
+**Antworten:** F9 = 1 (erst messen), F10 = 1, F11 = 1 als allgemeine Regel. `robots.txt` von `www.geoportal.rlp.de` hat
+weder `Crawl-delay` noch eine Regel für `*` (Otto hat sie gelesen). Die Vermutung in §13 Punkt 4 war falsch.
+
+**Ursache [aus dem Log und dem Code]:**
+- **rlp lief sauber.** Die 10 Anfragen an `www.geoportal.rlp.de` gingen im Abstand von 1 s (13:07:13 bis 13:07:22), alle
+  mit `200` in 150–250 ms, ohne Wiederholung und ohne `429`.
+- **Was `host_resting` auslösen kann:** `gateway` meldet es nur an zwei Stellen.
+  - Wenn der gemeinsame Takt in Postgres den nächsten Platz mehr als 60 s entfernt sieht. Dazu führen `Retry-After` oder
+    der Unterbrecher nach Fehlschlägen (Timeout, 5xx, 429) oder eine Zeile in `hosts.yaml`.
+  - Wenn `robots.txt` des Hosts nicht lesbar ist: Status 5xx, keine Verbindung, Weiterleitung an einen Host außerhalb der
+    Allowlist oder an `http`.
+- **Was ausscheidet:** `hosts.yaml` hat keine Zeile für rlp. Fehlschläge für den Unterbrecher gab es nicht. Und mit einer
+  Verbindung je Host in einem Prozess holt sich jede Anfrage ihren Platz erst kurz vor dem Senden; mehr als 1 s Wartezeit
+  entsteht so nicht.
+- **Was bleibt:** Der einzige Host im Log mit einer auffälligen `robots.txt` ist `inspire.brandenburg.de`. Er bekam genau
+  eine Anfrage, `robots.txt` mit `302`, danach keine mehr. `gateway` folgt der Weiterleitung. Liegt das Ziel außerhalb
+  der Allowlist der Probe oder ist es `http`, gilt `robots.txt` als nicht lesbar, und der Host ruht für den ganzen Lauf.
+  Jede Probe dort endet sofort mit `host_resting`.
+- **Schluss:** `inspire.brandenburg.de` hat 423 Kartendienste (`hosts.csv`, Platz 4). Dass 11 der 40 Proben dort lagen,
+  passt; die Zuordnung je Eintrag steht nicht im Log [A].
+
+**Was A3 daran ändert (F10, gebaut):**
+- Eine Probe, deren Host ruht oder nicht antwortet, ist jetzt `unchecked` statt `noted`. Sie zählt keinen Versuch und
+  kommt im nächsten Lauf wieder. Ein Verbot durch `robots.txt` bleibt eine Notiz (Regel 7).
+- Wie mit einer weitergeleiteten `robots.txt` umzugehen ist, ist eine Sicherheitsfrage: F12.
+
+**rlp mit unserer Höflichkeit (keine Zeile in `hosts.yaml`):**
+- Je Eintrag 6 Anfragen. Die Probe geht mit einer Verbindung und 1 s Abstand, die Kacheln mit 2 Verbindungen ohne
+  Abstand, gemessen 0,15–0,25 s je Antwort.
+- **6 723 Dienste:** Proben 6 723 s ≈ 1,9 h, Kacheln und Legende 33 600 × 0,2 s / 2 ≈ 0,9 h, zusammen rund **2,8 h**
+  Anfragezeit, **40 300 Anfragen**.
+- **Mit F10** (höchstens 500 je Host und Lauf; bei 1 s Abstand passten 600 in 60 min): **14 Läufe**. Je Lauf kommen bei
+  rlp rund **3 000 Anfragen** an, verteilt auf etwa 12 min. Bei einem Lauf am Tag sind das 3 000 Anfragen am Tag.
+  Danach kommt die Nachprüfung dazu: 6 723 × 5 / 30 ≈ **1 100 am Tag**.
+- **Vorschlag: keine Zeile für rlp in `hosts.yaml`.** Die Probe geht schon mit 1 Anfrage je Sekunde, und F10 begrenzt die
+  Menge je Lauf.
+  - Eine Zeile mit 1 s Abstand für alle Anfragen hätte zwei Folgen:
+    - Die 3 000 Anfragen eines Laufs bräuchten 50 min statt 12 min.
+    - Die Zeile gälte auch für die Kachelroute (`hosts.yaml` wirkt dort ebenso): Eine Karte von rlp lüde für alle Nutzer
+      zusammen nur eine Kachel je Sekunde.
+
+**F11, gebaut:** Ein Host, dessen `robots.txt` ein `Crawl-delay` über `max_crawl_delay` (1 s, `display_rules.yaml`)
+verlangt, bekommt kein Kartenbild.
+- Die Probe schreibt die Notiz `crawl_delay`.
+- Ein Block, dessen Kachel-Host es verlangt, fällt in der Prüfung mit `crawl_delay` durch. Er kommt in keinen Stapel; ein
+  sichtbarer wird bei der Nachprüfung verborgen.
+- Die Route hält ein Crawl-delay weiter ein. rlp fällt nicht darunter.
+
+**F10, gebaut:**
+- `max_per_host: 500` in `display_rules.yaml`.
+- Je Host und Lauf höchstens so viele Einträge, wie 6 Anfragen je Eintrag bei seinem Abstand (1 s oder die Zeile in
+  `hosts.yaml`) in `budget_minutes` passen, höchstens 500.
+- Der Rest bleibt „im nächsten Lauf“, ohne Notiz.
+
+**F9, gebaut (Messung):** Der nächste Probelauf zählt bei `layer_ambiguous` Titeltreffer und Zahl der Layer (§13 Punkt 3).
+
+**F12 — Weiterleitung von `robots.txt` an einen anderen Host?** Betrifft mindestens `inspire.brandenburg.de` (423 Dienste).
+Das Ziel der Weiterleitung kannst du im Browser sehen; ich rufe es nicht ab. RFC 9309 §2.3.1.2 verlangt, mindestens fünf
+Weiterleitungen einer `robots.txt` zu folgen.
+1. `gateway` folgt bei `robots.txt` bis zu fünf Weiterleitungen auch an einen Host außerhalb der Allowlist, nur über
+   `https` und an öffentliche Adressen. Gelesen wird nur `robots.txt`, nichts geht weiter. Das lockert die Allowlist für
+   diesen einen Pfad und braucht deine Entscheidung **(Empfehlung)**
+2. Nur innerhalb derselben Domain folgen (z. B. `inspire.brandenburg.de` → `www.brandenburg.de`), sonst wie 3
+3. Wie heute: Der Host ruht, seine Dienste bleiben ohne Bild und werden jeden Lauf neu gefragt (`unchecked`)
