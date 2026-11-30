@@ -186,7 +186,8 @@ class TestGateway:
             pytest.param(httpx.ReadTimeout("slow"), id="timeout"),
             pytest.param(httpx.ConnectError("refused"), id="unreachable"),
             pytest.param(httpx.Response(302), id="redirect-without-location"),
-            pytest.param(httpx.Response(302, headers={"location": "https://elsewhere.example.com/r"}), id="off-list"),
+            pytest.param(httpx.Response(302, headers={"location": "http://elsewhere.example.com/robots.txt"}),
+                         id="off-list-over-http"),
         ],
     )
     async def test_an_unreadable_robots_txt_lets_the_host_rest(self, answer: httpx.Response | Exception) -> None:
@@ -198,6 +199,47 @@ class TestGateway:
         assert source.seen == [f"{HOST}/robots.txt"]
         assert raised.value.host == HOST
         assert "collections" not in str(raised.value)
+
+    async def test_a_robots_txt_redirected_to_another_host_is_followed_and_obeyed(self) -> None:
+        # RFC 9309 §2.3.1.2, Otto A3 F12: up to five hops, to any host, only to read the rules.
+        moved = httpx.Response(302, headers={"location": "https://rules.example.com/robots.txt"})
+        source = Source({HOST: moved, "rules.example.com": text("User-agent: *\nDisallow: /collections\n")})
+        async with source.gateway(obeying()) as gateway:
+            with pytest.raises(RobotsDisallowed):
+                await gateway.get(f"https://{HOST}/collections")
+            await gateway.get(f"https://{HOST}/items")
+        assert source.seen == [f"{HOST}/robots.txt", "rules.example.com/robots.txt", f"{HOST}/items"]
+
+    async def test_only_the_rules_are_read_off_the_allowlist(self) -> None:
+        moved = httpx.Response(302, headers={"location": "https://rules.example.com/robots.txt"})
+        source = Source({HOST: moved, "rules.example.com": text("User-agent: *\nAllow: /\n")})
+        async with source.gateway(obeying()) as gateway:
+            await gateway.get(f"https://{HOST}/items")
+            with pytest.raises(UrlRejected):
+                await gateway.get("https://rules.example.com/data")
+
+    async def test_a_robots_txt_redirected_to_a_private_address_lets_the_host_rest(self) -> None:
+        moved = httpx.Response(302, headers={"location": "https://inside.example.com/robots.txt"})
+        source = Source({HOST: moved, "inside.example.com": text("")})
+
+        def resolve(host: str, port: int) -> tuple[str, ...]:
+            return ("10.0.0.7",) if host == "inside.example.com" else ("93.184.216.34",)
+
+        gateway = Gateway(obeying(), transport=httpx.MockTransport(source.handle), resolve=resolve, sleep=source.sleep,
+                          clock=source.clock)
+        async with gateway:
+            with pytest.raises(HostResting):
+                await gateway.get(f"https://{HOST}/collections")
+        assert source.seen == [f"{HOST}/robots.txt"]
+
+    async def test_more_than_five_redirects_of_a_robots_txt_let_the_host_rest(self) -> None:
+        hops = {f"hop{n}.example.com": httpx.Response(302, headers={"location": f"https://hop{n + 1}.example.com/robots.txt"})
+                for n in range(6)}
+        source = Source({HOST: httpx.Response(302, headers={"location": "https://hop0.example.com/robots.txt"}), **hops})
+        async with source.gateway(obeying()) as gateway:
+            with pytest.raises(HostResting):
+                await gateway.get(f"https://{HOST}/collections")
+        assert len(source.seen) == 6
 
     async def test_more_redirects_than_the_limit_let_the_host_rest(self) -> None:
         loop = httpx.Response(302, headers={"location": f"https://{HOST}/robots.txt"})

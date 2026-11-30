@@ -10,7 +10,8 @@ names a user, password or key, or lies behind an account; its format needs a pro
 recognises and counts only (abort rule 16).
 
 Order: ``pin``, then the cost of the form (map image, vector file, raster, vector service), the categories in turn, the
-oldest approval first; per profile at most its amount per run. Entries with a block are not here: the step checks
+oldest approval first; per profile at most its amount per run, and per host at most what its spacing fits into the
+budget of a run, at most ``max_per_host`` (A3 F10). What is left waits for the next run, without a note. Entries with a block are not here: the step checks
 those again by rotation. Only codes and numbers leave this module; never an address or a title.
 """
 
@@ -27,12 +28,26 @@ import psycopg
 from earthx.catalog.display import DisplayRules
 from earthx.catalog.display_profiles import DisplayProfile, format_token, recognise
 from earthx.catalog.display_store import grant_of_ref
+from earthx.catalog.display_tiles import Bounds
 from earthx.catalog.licences import LicenceTerm
 from earthx.catalog.listed import BlockRule, BlockScope
 from earthx.discovery.steering import Steering
 from earthx.gateway import host_of
 
-__all__ = ["DisplayCandidate", "DisplayQueue", "ListedRow", "build_display_queue", "read_rows"]
+__all__ = ["REQUESTS_PER_ENTRY", "DisplayCandidate", "DisplayQueue", "ListedRow", "build_display_queue", "host_cap",
+           "read_rows"]
+
+#: The requests a map service costs at first: capabilities, three tiles inside, one outside, one legend.
+REQUESTS_PER_ENTRY = 6
+#: The spacing of a probe on a host without a line in ``hosts.yaml`` (adr/0039 §8.6).
+PROBE_INTERVAL_S = 1.0
+
+
+def host_cap(rules: DisplayRules, interval_s: float | None = None) -> int:
+    """How many entries of one host a run takes (A3 F10): what fits into ``budget_minutes`` at the host's spacing and
+    :data:`REQUESTS_PER_ENTRY` requests each, at most ``max_per_host``, at least one."""
+    spacing = max(PROBE_INTERVAL_S, interval_s or 0.0)
+    return max(1, min(rules.max_per_host, int(rules.budget_minutes * 60 / (REQUESTS_PER_ENTRY * spacing))))
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,6 +67,9 @@ class ListedRow:
     attempts: int = 0
     checked_at: datetime | None = None
     has_block: bool = False
+    #: The entry's own extent and its basis, for abort rule 14 after the probe (``catalog.display_tiles.extent_mismatch``).
+    footprint: Bounds | None = None
+    extent_basis: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,7 +109,8 @@ class DisplayQueue:
 
 _ROWS = """
     SELECT e.dataset_id, e.source_id, e.source_key, e.category, e.publisher, e.license_ref, e.account, e.approved_on,
-           e.content -> 'earthx:distributions', c.outcome, c.attempts, c.checked_at, d.dataset_id IS NOT NULL
+           e.content -> 'earthx:distributions', c.outcome, c.attempts, c.checked_at, d.dataset_id IS NOT NULL,
+           ST_XMin(e.footprint), ST_YMin(e.footprint), ST_XMax(e.footprint), ST_YMax(e.footprint), e.extent_basis
     FROM public.earthx_listed_entry e
     LEFT JOIN public.earthx_display_check c ON c.dataset_id = e.dataset_id
     LEFT JOIN public.earthx_listed_display d ON d.dataset_id = e.dataset_id
@@ -112,6 +131,7 @@ def read_rows(conn: psycopg.Connection) -> list[ListedRow]:
             license_ref=row[5], account=row[6], approved_on=row[7],
             resources=tuple(r for r in row[8] if isinstance(r, Mapping)),
             outcome=row[9], attempts=row[10] or 0, checked_at=row[11], has_block=row[12],
+            footprint=None if None in row[13:17] else (row[13], row[14], row[15], row[16]), extent_basis=row[17],
         )
         for row in rows
     ]
@@ -253,8 +273,10 @@ def build_display_queue(
     steering: Steering,
     probes: Collection[str],
     now: datetime,
+    host_intervals: Mapping[str, float] | None = None,
 ) -> DisplayQueue:
-    """The queue of one run from the published entries (:func:`read_rows`)."""
+    """The queue of one run from the published entries (:func:`read_rows`); ``host_intervals`` are the spacings of
+    ``hosts.yaml``, for the amount per host."""
     queue = DisplayQueue()
     ready: list[DisplayCandidate] = []
     for row in rows:
@@ -270,9 +292,14 @@ def build_display_queue(
     by_id = {c.row.dataset_id: c for c in ready}
     first = [by_id.pop(i) for i in steering.pin if i in by_id]
     taken: Counter[str] = Counter()
+    per_host: Counter[str] = Counter()
+    intervals = host_intervals or {}
     for candidate in first + _in_turn(list(by_id.values())):
-        if taken[candidate.profile.name] < candidate.profile.per_run:
+        host = _host(candidate.resource.get("href") if candidate.resource else None) or ""
+        if (taken[candidate.profile.name] < candidate.profile.per_run
+                and per_host[host] < host_cap(rules, intervals.get(host))):
             taken[candidate.profile.name] += 1
+            per_host[host] += 1
             queue.due.append(candidate)
         else:
             queue.later.append(candidate)

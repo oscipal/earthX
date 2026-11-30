@@ -7,6 +7,7 @@ written here with ``rasterio``.
 from __future__ import annotations
 
 import asyncio
+import math
 import warnings
 
 import numpy as np
@@ -17,7 +18,7 @@ from rasterio.io import MemoryFile
 from earthx.catalog import display_tiles
 from earthx.catalog.display import DisplayKind, DisplayRules
 from earthx.catalog.display_tiles import BlockAddress, Tile
-from earthx.discovery.display_check import Answer, Unanswered, check_block, decode, judge_images
+from earthx.discovery.display_check import Answer, Unanswered, Verdict, check_block, decode, judge_images
 
 RULES = DisplayRules(paid_offer=False)
 SIZE = RULES.tile_size
@@ -234,7 +235,8 @@ def test_a_source_without_an_answer_leaves_the_block_unchecked(request_wms) -> N
     assert (result.verdict.outcome, result.verdict.reason) == ("unchecked", "robots")
 
 
-def test_a_kind_without_a_way_to_ask_waits_for_its_task() -> None:
+def test_a_kind_without_a_way_to_ask_waits_for_its_task(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delitem(display_tiles.TILE_REQUESTS, DisplayKind.MAP_WMS)
     asked: list[str] = []
     result = asyncio.run(check_block(BLOCK, BOUNDS, _fetch(asked, outside_x=-1), RULES))
     assert (result.verdict.outcome, result.verdict.reason) == ("noted", "no_tile_request")
@@ -245,3 +247,67 @@ def test_an_extent_without_a_place_outside_is_noted(request_wms) -> None:
     request_wms()
     result = asyncio.run(check_block(BLOCK, (-180.0, -85.0, 180.0, 85.0), _fetch([], outside_x=-1), RULES))
     assert result.verdict.reason == "no_outside"
+
+
+# --- The sample under shown tiles (A3, Otto 30.11.2026) ----------------------------------------------------------------
+
+
+def _tile_of(lon: float, lat: float, z: int) -> Tile:
+    n = 2**z
+    y = (1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2 * n
+    return Tile(z, int((lon + 180) / 360 * n), int(y))
+
+
+def _dot() -> np.ndarray:
+    bands = _rgba()
+    bands[:, 100:124, 100:124] = np.array([200, 30, 30, 255], dtype=np.uint8)[:, None, None]
+    return bands
+
+
+def _points(asked: list[str], point: tuple[float, float], *, until: int = 30):
+    """A layer of one point near the south-west corner, drawn up to zoom ``until``; empty everywhere else."""
+
+    async def fetch(url: str) -> Answer:
+        asked.append(url)
+        z, x, y = (int(v) for v in url.split("?")[0].rsplit("/", 3)[1:])
+        return _png(_dot()) if z <= until and _tile_of(*point, z) == Tile(z, x, y) else EMPTY
+
+    return fetch
+
+
+def _zxy(url: str) -> Tile:
+    z, x, y = (int(v) for v in url.split("?")[0].rsplit("/", 3)[1:])
+    return Tile(z, x, y)
+
+
+def test_a_layer_of_points_passes_the_sample_under_its_shown_tiles(request_wms) -> None:
+    request_wms()
+    point = (6.0, 45.9)
+    asked: list[str] = []
+    result = asyncio.run(check_block(BLOCK, BOUNDS, _points(asked, point), RULES, deep=True))
+    assert result.verdict.outcome == "passed"
+    assert result.deep == Verdict("passed", "ok", result.verdict.margin) and result.narrowed
+    tiles = display_tiles.check_tiles(BOUNDS, outside_degrees=10, deep=True)
+    deeper = [_zxy(url) for url in asked if _zxy(url).z > tiles.zoom and _zxy(url) != tiles.deep_outside]
+    shown = _tile_of(*point, tiles.zoom)
+    assert all((t.x >> (t.z - shown.z), t.y >> (t.z - shown.z)) == (shown.x, shown.y) for t in deeper)
+    assert len([t for t in deeper if t.z == tiles.zoom + 1]) == 4  # the children of the one tile that showed
+
+
+def test_a_level_is_empty_only_when_nothing_under_the_shown_tiles_shows(request_wms) -> None:
+    request_wms()
+    tiles = display_tiles.check_tiles(BOUNDS, outside_degrees=10, deep=True)
+    result = asyncio.run(check_block(BLOCK, BOUNDS, _points([], (6.0, 45.9), until=tiles.zoom), RULES, deep=True))
+    assert result.verdict.outcome == "passed" and result.deep == Verdict("failed", "empty")
+
+
+def test_a_map_everywhere_is_not_narrowed(request_wms) -> None:
+    request_wms()
+    tiles = display_tiles.check_tiles(BOUNDS, outside_degrees=10, deep=True)
+    fetch = _fetch([], outside_x=tiles.outside.x)
+
+    async def both(url: str) -> Answer:
+        return EMPTY if f"/{tiles.deep_outside.z}/{tiles.deep_outside.x}/" in url else await fetch(url)
+
+    result = asyncio.run(check_block(BLOCK, BOUNDS, both, RULES, deep=True))
+    assert result.deep is not None and result.deep.outcome == "passed" and not result.narrowed

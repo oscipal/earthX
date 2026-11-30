@@ -292,21 +292,15 @@ scheitern. Die Allowlist ist leer.
 einer Ausdehnung in Grad und kennt das Koordinatensystem des Dienstes nicht. Ein Dienst ohne EPSG:3857 bekommt deshalb nie
 einen Block: Schon seine Probe endet mit der Notiz `no_3857` (Abbruchregel 4).
 
-1. **Koordinatensystem aus den Capabilities:** zuerst EPSG:3857 (bzw. `GoogleMapsCompatible`/`WebMercatorQuad`), sonst
-   eines, das wir sicher nach EPSG:3857 umrechnen können, sonst kein Bild (Notiz `no_3857`).
-2. **Ausdehnung aus den Capabilities**, wenn sie in CKAN fehlt oder abweicht.
+1. **Koordinatensystem aus den Capabilities:** EPSG:3857 (bzw. `GoogleMapsCompatible`/`WebMercatorQuad`), sonst kein
+   Bild (Notiz `no_3857`).
+2. **Ausdehnung aus den Capabilities** nur, wenn der Fußabdruck aus CKAN fehlt.
 
-**Was A3 dazu im Plan klären muss:**
-
-- **Umprojektion ist Bearbeitung** (B11, `adr/0039` §4.1 und §7.1). Für K5 (`display_unmodified`, F9 = 1) bleibt es daher
-  bei EPSG:3857. `adr/0039` §4.1 sieht die Umprojektion (K-c) „höchstens für K1/K2 und später“ vor (A11). Zu klären ist,
-  ob Vorgabe 1 die Aufgabe A11 in A3 vorzieht und ob sie für K3/K4 gilt.
-- **„Sicher umrechnen“:** welche Koordinatensysteme dazugehören (z. B. eine feste Liste mit Transformation nach PROJ ohne
-  fehlende Gitter) und wo umgerechnet wird. Kachelwahl und Annahme bleiben in EPSG:3857; die Anfrage im Koordinatensystem
-  des Dienstes baut der Eintrag in `TILE_REQUESTS`.
-- **„Abweicht“:** ab wann die Ausdehnung von CKAN als abweichend gilt, und wie sich das zur Abbruchregel 14 verhält
-  („widerspricht grob, mehr als das Zehnfache“ → bleibt gelistet). Umgesetzt wird es in `catalog/display_tiles.py`
-  `check_bounds`. Heute nimmt sie den eigenen Fußabdruck vor der Ausdehnung der Capabilities.
+**Berichtigt (Otto, 30.11.2026, mit dem Auftrag zu A3):** Es bleibt bei `adr/0039` §4.1. A3 rechnet nichts um; ein
+Dienst ohne EPSG:3857 bekommt kein Bild, sondern die Notiz `no_3857`, die der Lauf je Profil und Lizenzklasse zählt
+(Grundlage für A11). „Sicher umrechnen“ und die Frage nach K3/K4 entfallen damit. „Abweicht“ entfällt ebenso:
+`check_bounds` nimmt weiter den eigenen Fußabdruck vor der Ausdehnung der Capabilities, und Abbruchregel 14 bleibt
+unverändert. Umsetzung in `docs/plans/anzeige/a3-kartendienste.md`.
 
 ## 8. Lauf: `harvest-cycle.ps1`, Compose, Laufdateien
 

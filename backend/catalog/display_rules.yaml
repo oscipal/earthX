@@ -26,6 +26,16 @@ min_spread: 2.0
 # least this share of them failed or without an answer: nothing is approved and nothing hidden for it.
 guard_min_checked: 20
 guard_failed_share: 0.25
+# Results without an answer (no connection, 429, 5xx, a resting host) count for the guard only from this many in a host
+# or profile; a refusal of robots.txt never counts: it is the provider's decision (A3, Otto 30.11.2026).
+guard_min_unanswered: 5
+# A whole profile is guarded only on broad failure (adr/0039 §8.4 rule 2 names a host or a profile): at least this many
+# results of the profile in the run, at least this share of them failed or without an answer, and failures at this many
+# hosts at least, so that one large host never guards the profile; the guard per host does that (A3 F14, Otto
+# 30.11.2026).
+guard_profile_min_checked: 200
+guard_profile_failed_share: 0.5
+guard_profile_min_hosts: 10
 # Rule 3: a stack with more new blocks of one source than this waits for Otto.
 max_new_per_source: 5000
 # The sample of a run, checked deeper (3 x 3 tiles at two more zoom levels): drawn at random and aimed at new hosts,
@@ -39,3 +49,10 @@ retry_days: 7
 max_attempts: 3
 # A visible block is checked again once its last check is older than this (rotation, about once a month; M5-24).
 recheck_days: 30
+# At most this many entries of one host per run (A3 F10, Otto 30.11.2026); fewer where the host's spacing (1 s for a
+# probe, or its line in hosts.yaml) would not fit six requests per entry into budget_minutes. The rest waits for the next
+# run without a note and without an attempt.
+max_per_host: 500
+# A host whose robots.txt asks for a Crawl-delay above this many seconds gets no map image (A3 F11, Otto 30.11.2026):
+# the probe notes crawl_delay, and a block whose tile host asks for it fails its check.
+max_crawl_delay: 1.0

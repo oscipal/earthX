@@ -53,6 +53,7 @@ Vorbild für den Aufbau eines Blocks ist `a2a-zaehlung` in `docs/plans/anzeige/a
   - `catalog-load`, `pgstac-migrate`, `earthx.catalog.load` und `pypgstac` kommen im Block nicht vor;
   - Postgres läuft schon (aus `main`); der Block liest dort mit `docker compose exec -T postgres psql ...`.
 - **Die Vorprüfung** des Skripts prüft diese Regeln zeilenweise als Hilfe für den Autor. Sie ist kein Schloss: Otto liest den Block vor dem J/N.
+- Windows PowerShell 5.1: keine `"` innerhalb eines Arguments an native Programme (`docker`, `psql`, `sh -c`); Trenner und Werte ohne Anführungszeichen oder mit `'` im Container-Befehl.
 - **PowerShell 5.1.** Keine Syntax erst ab PowerShell 7 (`? :`, `??`, `?.`, `&&`, `||` zwischen Befehlen, `-Parallel`). Fehler mit `throw` melden, nach jedem nativen Befehl `$LASTEXITCODE` prüfen: 5.1 stoppt bei einem Exit-Code ungleich 0 nicht von selbst. Der Block endet mit Exit-Code 0, wenn alles gelaufen ist.
 - **Keine Rückfrage im Block** (`Read-Host`): Der Block läuft ohne Eingabe.
 - **Ausgaben, die Otto weitergibt**, enthalten keine Secrets, internen URLs, Kennungen oder exakten AOIs (`CLAUDE.md`, Unverrückbar).

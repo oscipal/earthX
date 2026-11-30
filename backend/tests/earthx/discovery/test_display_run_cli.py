@@ -16,6 +16,12 @@ def test_a_budget_out_of_range_is_refused(capsys: pytest.CaptureFixture[str]) ->
     assert "--minutes lies above 0" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("value", ["0", "-3", "100001"])
+def test_a_number_per_profile_out_of_range_is_refused(value: str, capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["--max-per-profile", value]) == 1
+    assert "--max-per-profile lies between 1 and 100000" in capsys.readouterr().err
+
+
 def test_a_database_error_names_only_its_kind(monkeypatch: pytest.MonkeyPatch, capsys) -> None:
     monkeypatch.setenv("EARTHX_USER_AGENT", "EarthX-test/0 (tests)")
 

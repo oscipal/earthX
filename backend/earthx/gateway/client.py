@@ -7,9 +7,18 @@ carries the TLS handshake: it goes out as SNI and as the ``Host`` header, and
 the certificate is therefore verified against the name, not the address
 (``httpcore`` passes ``sni_hostname`` on as ``server_hostname``).
 
+Each host has a connection pool of its own. A pool keys its connections by the address it connects to, and many hosts
+share one address (a provider that serves the sites of many towns): a connection opened with the name of one host as
+SNI would carry the next host's request, and the server answers ``421 Misdirected Request`` (Otto's trial run of A3,
+30.11.2026). Should a ``421`` come all the same, the host gets a fresh pool and the request is sent once more; it is
+not counted as a failure of the host.
+
 Redirects are followed here, not by ``httpx``, because every hop has to pass
 the same check (KLAERUNGEN B8) — that is the point where ``pystac_client``
-fails (adr/0005 §3.8).
+fails (adr/0005 §3.8). One exception to the allowlist: a ``robots.txt`` that
+redirects is followed up to five hops to any host (RFC 9309 §2.3.1.2; Otto, A3
+F12, 30.11.2026), each hop over ``https`` to a public address like every other,
+and only to read the rules; nothing of it goes to a caller.
 """
 
 from __future__ import annotations
@@ -44,7 +53,7 @@ from earthx.gateway.errors import (
     UrlRejected,
     UrlTooLong,
 )
-from earthx.gateway.policy import Policy, inspect_url, product_token
+from earthx.gateway.policy import Policy, host_of, inspect_url, product_token
 from earthx.gateway.resolver import resolve_host
 from earthx.gateway.robots import ROBOTS_PATH, RobotsRules
 from earthx.gateway.slots import ReadSlots
@@ -55,10 +64,14 @@ RETRY_STATUS = frozenset({429, 502, 503, 504})
 # What a shared breaker counts as a failure of the host besides no answer at all (M5-37 §4.1): every other answer is one.
 FAILURE_STATUS = frozenset({429, 500, 502, 503, 504})
 REDIRECT_STATUS = frozenset({301, 302, 303, 307, 308})
+#: A connection that carried another host's name (module doc): ours to fix, never the host's failure.
+MISDIRECTED_STATUS = 421
 MAX_ATTEMPTS = 3
 BACKOFF_S = (0.5, 1.0, 2.0)
 MAX_RETRY_AFTER_S = 10.0
 EXCERPT_CHARS = 500
+#: RFC 9309 §2.3.1.2: a crawler follows at least five redirects of a robots.txt.
+MAX_ROBOTS_REDIRECTS = 5
 # RFC 9309 §2.4: a robots.txt is cached for at most 24 hours.
 ROBOTS_MAX_AGE_S = 24 * 3600.0
 # A Crawl-delay above this lets the host rest for the run instead of stalling it (M5-18 F5).
@@ -146,16 +159,10 @@ class Gateway:
         self._crawl_delays: dict[str, float] = {}
         #: Hosts where a robots.txt Disallow was waived by the policy's exception (a harvest report names it).
         self.robots_waived: set[str] = set()
-        self._client = httpx.AsyncClient(
-            transport=transport,
-            follow_redirects=False,
-            timeout=httpx.Timeout(
-                connect=policy.connect_timeout_s,
-                read=policy.read_timeout_s,
-                write=policy.connect_timeout_s,
-                pool=policy.connect_timeout_s,
-            ),
-        )
+        self._transport = transport
+        #: One pool per host, never shared between hosts (module doc).
+        self._clients: dict[str, httpx.AsyncClient] = {}
+        self._closed = False
 
     async def __aenter__(self) -> Gateway:
         return self
@@ -163,8 +170,41 @@ class Gateway:
     async def __aexit__(self, *_: object) -> None:
         await self.aclose()
 
+    @property
+    def is_closed(self) -> bool:
+        return self._closed
+
+    def _client_for(self, host: str) -> httpx.AsyncClient:
+        client = self._clients.get(host)
+        if client is None:
+            client = self._clients[host] = httpx.AsyncClient(
+                transport=self._transport,
+                follow_redirects=False,
+                timeout=httpx.Timeout(
+                    connect=self._policy.connect_timeout_s,
+                    read=self._policy.read_timeout_s,
+                    write=self._policy.connect_timeout_s,
+                    pool=self._policy.connect_timeout_s,
+                ),
+            )
+        return client
+
+    async def _fresh_pool(self, host: str) -> None:
+        """Drop the host's pool, so that its next request opens a new connection (a ``421``)."""
+        client = self._clients.pop(host, None)
+        if client is not None and self._transport is None:
+            await client.aclose()
+
     async def aclose(self) -> None:
-        await self._client.aclose()
+        self._closed = True
+        clients, self._clients = list(self._clients.values()), {}
+        for client in clients:
+            await client.aclose()
+
+    def crawl_delay(self, host: str) -> float | None:
+        """The Crawl-delay the robots.txt of ``host`` asked for, once this object has read it; ``None`` before or
+        without one. The display step keeps a host that asks for a long one off the map (A3 F11)."""
+        return self._crawl_delays.get(host.strip().lower().rstrip("."))
 
     async def get(
         self,
@@ -233,19 +273,36 @@ class Gateway:
         retry: bool = True,
         within: Policy | None = None,
         robots: bool = True,
+        robots_redirects: bool = False,
     ) -> GatewayResponse:
         target = self._assemble(url, params)
         redirects = 0
+        misdirected = False
+        most = max(self._policy.max_redirects, MAX_ROBOTS_REDIRECTS) if robots_redirects else self._policy.max_redirects
         while True:
             if within is not None:
                 inspect_url(target, within)  # before anything is resolved
-            checked = check_url(target, self._policy, resolve=self._resolve)
+            policy = self._policy
+            if robots_redirects and redirects:
+                # A robots.txt that redirects elsewhere (module doc): this hop may reach its own host, and only it.
+                try:
+                    hop_host = host_of(target)
+                except ValueError as error:
+                    raise UrlRejected("robots.txt redirects to an address without a host") from error
+                policy = replace(self._policy, allowed_hosts=frozenset({hop_host} if hop_host else ()))
+            checked = check_url(target, policy, resolve=self._resolve)
             if robots and self._policy.obey_robots:
                 await self._check_robots(checked)
-            async with self._slots.aslot(checked.host), self._place(checked.host):
+            slot = self._slots.aslot(checked.host) if self._policy.allows_host(checked.host) else nullcontext()
+            async with slot, self._place(checked.host):
                 response = await self._attempt(
                     method, checked, headers=headers, content=content, retry=retry, redirects=redirects
                 )
+            if response.status_code == MISDIRECTED_STATUS and not misdirected:
+                # Our connection, not the host: once more on a fresh one (module doc).
+                misdirected = True
+                await self._fresh_pool(checked.host)
+                continue
             if response.status_code not in REDIRECT_STATUS:
                 if response.status_code >= 400:
                     raise UpstreamError(
@@ -258,8 +315,8 @@ class Gateway:
             if not location:
                 raise UpstreamError(response.status_code, "redirect without a location")
             redirects += 1
-            if redirects > self._policy.max_redirects:
-                raise TooManyRedirects(self._policy.max_redirects)
+            if redirects > most:
+                raise TooManyRedirects(most)
             target = str(httpx.URL(checked.url).join(location))
             if response.status_code in {301, 302, 303} and content is not None:
                 # Following this would drop the body and ask a different question:
@@ -303,9 +360,12 @@ class Gateway:
     async def _fetch_robots(self, host: str) -> RobotsRules | HostResting:
         """The rules, or why the host rests: 4xx but 429 allows all, the rest is not readable."""
         try:
-            response = await self._send("GET", f"https://{host}{ROBOTS_PATH}", retry=False, robots=False)
+            response = await self._send(
+                "GET", f"https://{host}{ROBOTS_PATH}", retry=False, robots=False, robots_redirects=True
+            )
         except UpstreamError as error:
-            if 400 <= error.status_code < 500 and error.status_code != 429:
+            # A 421 is our connection, not a robots.txt that is missing: the host rests for the run instead.
+            if 400 <= error.status_code < 500 and error.status_code not in (429, MISDIRECTED_STATUS):
                 return RobotsRules.allow_all()
             return HostResting(f"robots.txt answered {error.status_code}", host=host)
         except (UpstreamUnreachable, UrlRejected, AddressRejected, TooManyRedirects, ResponseTooLarge) as error:
@@ -449,7 +509,8 @@ class Gateway:
             name: value for name, value in (headers or {}).items() if name.lower() not in {"host", "user-agent"}
         }
         read_timeout = self._policy.read_timeout_for(checked.host)
-        request = self._client.build_request(
+        client = self._client_for(checked.host)
+        request = client.build_request(
             method,
             httpx.URL(checked.url).copy_with(host=checked.address),
             content=content,
@@ -463,7 +524,7 @@ class Gateway:
             ),
         )
         started = time.monotonic()
-        response = await self._client.send(request, stream=True)
+        response = await client.send(request, stream=True)
         try:
             body = b"" if method == "HEAD" else await self._read(response)
         finally:

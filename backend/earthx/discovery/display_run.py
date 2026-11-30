@@ -1,10 +1,14 @@
 """The check step of the display way in a harvest run (adr/0039 §8.1, §8.4; A2 plan §6, §8).
 
     python -m earthx.discovery.display_run [--dry-run] [--json FILE] [--approvals DIR] [--day DAY] [--minutes N]
+                                           [--max-per-profile N]
 
 1. The display queue (``discovery.display_queue``): for each entry due, the probe of its profile (``display_probe``)
-   makes a block in ``display_review`` or a note with the code of an abort rule. Before A3 no probe is hooked in, so
-   the queue only counts.
+   makes a block in ``display_review`` or a note with the code of an abort rule; a block whose source names an extent
+   more than ten times the entry's own is the note ``extent_mismatch`` (abort rule 14, A3 F1). ``probed`` counts every
+   probe per profile and licence class: ``block``, ``3857_alias`` (a block of a service that names EPSG:3857 by an
+   alias, A3 F2) or the note (``no_3857`` is the number A11 waits for, Otto 30.11.2026). ``--max-per-profile`` lowers the amount
+   per profile of this run, for a small trial (A3 plan §8).
 2. Every block due (the rotation of visible ones and every block waiting for an approval) is checked
    (``discovery.display_check``) within ``budget_minutes``; the results go to ``earthx_display_check``.
 3. Guard per host and per profile (rule 2); a visible block that failed unguarded is hidden (``check_failed``), one so
@@ -32,7 +36,7 @@ import time
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
@@ -67,6 +71,7 @@ from earthx.catalog.display_checks import (
 )
 from earthx.catalog.display_profiles import DisplayProfile, read_display_profiles
 from earthx.catalog.display_store import grant_of_ref
+from earthx.catalog.display_tiles import extent_mismatch
 from earthx.catalog.entry_files import EntryFileError
 from earthx.catalog.hosts import HostLimit
 from earthx.catalog.licences import LicenceTerm, load_licences
@@ -109,6 +114,17 @@ def _reason(error: GatewayError) -> str:
     return "gateway"
 
 
+#: What a probe met that says nothing of the service (A3 F10): the host rested or did not answer this run. Such a probe
+#: is ``unchecked``, counts for no attempt and comes again next run; a refusal of robots.txt stays a note (rule 7).
+TRANSIENT = frozenset({"host_resting", "unreachable", "misdirected"})
+
+
+def _crawl_delay(gateway: object, host: str) -> float:
+    """The Crawl-delay the gateway read for ``host``, 0 without one (a gateway of a test may not read robots.txt)."""
+    ask = getattr(gateway, "crawl_delay", None)
+    return (ask(host) or 0.0) if callable(ask) else 0.0
+
+
 def gateway_fetch(gateway: Gateway) -> Fetch:
     """A fetch through ``gateway``: an answer of the source with its status, or :class:`Unanswered` with a code."""
 
@@ -116,6 +132,9 @@ def gateway_fetch(gateway: Gateway) -> Fetch:
         try:
             response = await gateway.get(url, retry=True)
         except UpstreamError as error:
+            if error.status_code == 421:
+                # Misdirected even on a fresh connection: nothing the service said (Otto, 30.11.2026).
+                raise Unanswered("misdirected") from None
             return Answer(error.status_code, None, b"")
         except GatewayError as error:
             raise Unanswered(_reason(error)) from None
@@ -151,6 +170,16 @@ class DisplayRun:
     trial: bool
     queue: dict[str, Any] = field(default_factory=dict)
     notes: Counter[tuple[str, str]] = field(default_factory=Counter)
+    #: Every probe by profile, licence class and result (``block`` or the code of the note).
+    probed: Counter[tuple[str, str, str]] = field(default_factory=Counter)
+    #: What notes tell beyond their code, by profile, code and item: the CRS of ``no_3857``, the kind of
+    #: ``layer_ambiguous`` (A3 plan §13).
+    note_details: Counter[tuple[str, str, str]] = field(default_factory=Counter)
+    #: The deeper check of the sample, by profile, outcome and reason; what did not pass by host, profile and reason; and
+    #: per profile how often it left out tiles under an empty parent (A3, Otto 30.11.2026).
+    deep: Counter[tuple[str, str, str]] = field(default_factory=Counter)
+    deep_missed: Counter[tuple[str, str, str]] = field(default_factory=Counter)
+    deep_narrowed: Counter[str] = field(default_factory=Counter)
     blocks_made: Counter[str] = field(default_factory=Counter)
     due: int = 0
     checked: Counter[tuple[str, str, str]] = field(default_factory=Counter)
@@ -205,13 +234,13 @@ def decide_stack(
 def _host(url: object) -> str:
     try:
         return (host_of(url.strip()) if isinstance(url, str) else "") or "invalid"
-    except ValueError:
+    except (ValueError, GatewayError):
         return "invalid"
 
 
 async def _probe_all(
     due: Sequence[DisplayCandidate], open_gateway: OpenGateway, hosts: Mapping[str, HostLimit], deadline: float,
-    clock: Callable[[], float],
+    clock: Callable[[], float], max_crawl_delay: float,
 ) -> list[tuple[DisplayCandidate, Draft | Note]]:
     if not due:
         return []
@@ -232,6 +261,10 @@ async def _probe_all(
                     found = Note(error.reason)
                 except Exception:  # one broken document must not end the run; only a code is kept
                     found = Note("probe_error")
+                # A host that asks for a long Crawl-delay would load a tile every few seconds: no map image (F11).
+                if isinstance(found, Draft) and _crawl_delay(gateway, _host(candidate.resource.get("href"))) \
+                        > max_crawl_delay:
+                    found = Note("crawl_delay")
                 results.append((candidate, found))
 
         await asyncio.gather(*(one(c) for c in due))
@@ -242,6 +275,8 @@ async def _check_all(
     blocks: Sequence[DueBlock], deep: frozenset[str], rules: DisplayRules, open_gateway: OpenGateway,
     hosts: Mapping[str, HostLimit], deadline: float, clock: Callable[[], float],
 ) -> dict[str, BlockCheck]:
+    """The check of every block; one whose tile host asks for a Crawl-delay above ``max_crawl_delay`` fails it (F11),
+    so it is never stacked and a visible one is hidden."""
     checkable = [b for b in blocks if b.bounds is not None]
     if not checkable:
         return {}
@@ -263,6 +298,8 @@ async def _check_all(
                     results[block.dataset_id] = await check_block(
                         block.address, block.bounds, fetch, rules, deep=block.dataset_id in deep
                     )
+                    if _crawl_delay(gateway, block.host) > rules.max_crawl_delay:
+                        results[block.dataset_id] = BlockCheck(Verdict("failed", "crawl_delay"))
                 except Exception:  # one broken answer must not end the run; only a code is kept
                     results[block.dataset_id] = BlockCheck(Verdict("unchecked", "check_error"))
 
@@ -283,6 +320,7 @@ def run_display(
     day: date,
     dry_run: bool,
     minutes: float | None = None,
+    max_per_profile: int | None = None,
     open_gateway: OpenGateway = open_source_gateway,
     clock: Callable[[], float] = time.monotonic,
 ) -> DisplayRun:
@@ -296,16 +334,29 @@ def run_display(
     blocked_hosts = frozenset(line.host for line in blocked if line.scope is BlockScope.HOST and line.host)
     deadline = clock() + 60 * (rules.budget_minutes if minutes is None else minutes)
     started = datetime.now(UTC)
+    if max_per_profile is not None:
+        profiles = {name: replace(p, per_run=min(p.per_run, max_per_profile)) for name, p in profiles.items()}
     with conn.transaction(force_rollback=dry_run):
+        intervals = {host: limit.interval_s for host, limit in hosts.items() if limit.interval_s is not None}
         queue = build_display_queue(read_rows(conn), profiles=profiles, terms=terms, rules=rules, blocked=blocked,
-                                    steering=steering, probes=frozenset(PROBES), now=started)
+                                    steering=steering, probes=frozenset(PROBES), now=started, host_intervals=intervals)
         run.queue = queue.numbers()
         results: list[CheckResult] = []
-        for candidate, found in asyncio.run(_probe_all(queue.due, open_gateway, hosts, deadline, clock)):
+        for candidate, found in asyncio.run(_probe_all(queue.due, open_gateway, hosts, deadline, clock,
+                                                       rules.max_crawl_delay)):
             host = _host(candidate.resource.get("href") if candidate.resource else None)
+            if isinstance(found, Draft) and extent_mismatch(found.address.bounds, candidate.row.footprint,
+                                                            candidate.row.extent_basis):
+                found = Note("extent_mismatch")
+            result = found.reason if isinstance(found, Note) else "_".join(
+                ["whole_service"] * found.whole + ["3857_alias"] * found.crs_alias) or "block"
+            run.probed[(candidate.profile.name, candidate.licence_class, result)] += 1
             if isinstance(found, Note):
                 run.notes[(candidate.profile.name, found.reason)] += 1
-                results.append(CheckResult(candidate.row.dataset_id, candidate.profile.name, host, None, "noted",
+                for item in found.detail:
+                    run.note_details[(candidate.profile.name, found.reason, item)] += 1
+                outcome = "unchecked" if found.reason in TRANSIENT else "noted"
+                results.append(CheckResult(candidate.row.dataset_id, candidate.profile.name, host, None, outcome,
                                            found.reason))
                 continue
             tier = grant_of_ref(candidate.row.license_ref or "", terms, rules).tier
@@ -348,6 +399,10 @@ def run_display(
             deep.update({row.dataset_id: Verdict("unchecked", "not_checked") for row, _ in sample
                          if row.dataset_id not in deep})
             mark_deep(conn, {i: v.outcome if v.outcome != "noted" else "unchecked" for i, v in deep.items()})
+            run.deep = Counter((by_id[i].profile, v.outcome, v.reason) for i, v in deep.items() if i in by_id)
+            run.deep_missed = Counter((by_id[i].host, by_id[i].profile, v.reason) for i, v in deep.items()
+                                      if i in by_id and v.outcome != "passed")
+            run.deep_narrowed = Counter(by_id[i].profile for i, c in deep_checks.items() if c.narrowed and i in by_id)
             run.reasons = decide_stack(stack, deep, rules, trial=run.trial)
             run.decision = "pending" if run.reasons else "approved"
             run.stack = Counter(row.source_id for row in stack)
@@ -388,6 +443,11 @@ def run_numbers(run: DisplayRun) -> dict[str, Any]:
         "trial": run.trial,
         "queue": run.queue,
         "notes": [[p, r, n] for (p, r), n in sorted(run.notes.items())],
+        "probed": [[p, k, r, n] for (p, k, r), n in sorted(run.probed.items())],
+        "note_details": [[p, r, d, n] for (p, r, d), n in sorted(run.note_details.items())],
+        "deep": [[p, o, r, n] for (p, o, r), n in sorted(run.deep.items())],
+        "deep_missed": [[h, p, r, n] for (h, p, r), n in sorted(run.deep_missed.items())],
+        "deep_narrowed": dict(sorted(run.deep_narrowed.items())),
         "blocks_made": dict(sorted(run.blocks_made.items())),
         "due": run.due,
         "checked": [[p, o, r, n] for (p, o, r), n in sorted(run.checked.items())],
@@ -415,6 +475,10 @@ def summary_text(run: DisplayRun) -> str:
     lines.append(f"  dran je Profil: {run.queue.get('due') or 'keine'}; im nächsten Lauf: {run.queue.get('later') or 'keine'};"
                  f" mit Block: {run.queue.get('with_block', 0)}")
     lines.append(f"  Notizen der Probe: {sum(run.notes.values())}, neue Blöcke: {sum(run.blocks_made.values())}")
+    lines.append("  Probe je Profil, Lizenzklasse und Ergebnis:")
+    lines += [f"    {p} {k} {r}: {n}" for (p, k, r), n in sorted(run.probed.items())] or ["    keine"]
+    lines.append("  Einzelheiten der Notizen (CRS ohne EPSG:3857, Art der mehrdeutigen Layer):")
+    lines += [f"    {p} {r} {d}: {n}" for (p, r, d), n in sorted(run.note_details.items())] or ["    keine"]
     lines.append(f"  Blöcke fällig: {run.due}, geprüft: {sum(run.checked.values())}")
     lines += [f"    {p} {o} {r}: {n}" for (p, o, r), n in sorted(run.checked.items())]
     guarded = [g for g in run.groups if g.guarded]
@@ -428,6 +492,10 @@ def summary_text(run: DisplayRun) -> str:
         lines.append(f"  Stapel: {sum(run.stack.values())} ({dict(sorted(run.stack.items()))}), neue Hosts"
                      f" {len(run.new_hosts)}, Datei {run.file or 'keine (Trockenlauf)'}: {run.decision}")
         lines += [f"    {reason}" for reason in run.reasons]
+        lines.append("  Stichprobe tiefer je Profil, Ergebnis und Grund:")
+        lines += [f"    {p} {o} {r}: {n}" for (p, o, r), n in sorted(run.deep.items())]
+        lines += [f"    nicht bestanden {h} {p} {r}: {n}" for (h, p, r), n in sorted(run.deep_missed.items())]
+        lines.append(f"    nur unter Kacheln mit Inhalt geprüft: {dict(sorted(run.deep_narrowed.items())) or 'keine'}")
     return "\n".join(lines)
 
 
@@ -439,6 +507,8 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--approvals", type=Path, default=DISPLAY_APPROVALS_DIR, help="the folder of the files")
     parser.add_argument("--day", type=date.fromisoformat, default=None, help="the day of the run (default: today)")
     parser.add_argument("--minutes", type=float, default=None, help="budget of this run (else display_rules.yaml)")
+    parser.add_argument("--max-per-profile", type=int, default=None,
+                        help="at most this many entries per profile in this run (below per_run of the profile)")
     return parser.parse_args(argv)
 
 
@@ -448,6 +518,9 @@ def main(argv: list[str] | None = None) -> int:
     day = args.day or date.today()
     if args.minutes is not None and not 0 < args.minutes <= 24 * 60:
         print("display check failed: --minutes lies above 0 and at most 1440", file=sys.stderr)
+        return 1
+    if args.max_per_profile is not None and not 1 <= args.max_per_profile <= 100_000:
+        print("display check failed: --max-per-profile lies between 1 and 100000", file=sys.stderr)
         return 1
     try:
         user_agent_from_env()
@@ -464,7 +537,7 @@ def main(argv: list[str] | None = None) -> int:
         with psycopg.connect(autocommit=True) as conn:
             run = run_display(conn, rules=rules, profiles=profiles, terms=licences.terms, blocked=blocked,
                               steering=steering, hosts=hosts, approvals=args.approvals, day=day,
-                              dry_run=args.dry_run, minutes=args.minutes)
+                              dry_run=args.dry_run, minutes=args.minutes, max_per_profile=args.max_per_profile)
     except psycopg.Error as error:
         # Only the kind: the text of a database error can quote a row of foreign content.
         print(f"display check failed: database error {type(error).__name__}", file=sys.stderr)
