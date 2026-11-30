@@ -116,7 +116,7 @@ def _reason(error: GatewayError) -> str:
 
 #: What a probe met that says nothing of the service (A3 F10): the host rested or did not answer this run. Such a probe
 #: is ``unchecked``, counts for no attempt and comes again next run; a refusal of robots.txt stays a note (rule 7).
-TRANSIENT = frozenset({"host_resting", "unreachable"})
+TRANSIENT = frozenset({"host_resting", "unreachable", "misdirected"})
 
 
 def _crawl_delay(gateway: object, host: str) -> float:
@@ -132,6 +132,9 @@ def gateway_fetch(gateway: Gateway) -> Fetch:
         try:
             response = await gateway.get(url, retry=True)
         except UpstreamError as error:
+            if error.status_code == 421:
+                # Misdirected even on a fresh connection: nothing the service said (Otto, 30.11.2026).
+                raise Unanswered("misdirected") from None
             return Answer(error.status_code, None, b"")
         except GatewayError as error:
             raise Unanswered(_reason(error)) from None
