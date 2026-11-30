@@ -1,6 +1,6 @@
 # M6 — Server und Konten: Plan
 
-**Stand:** 30.11.2026, **Fassung 1 (Entwurf)**, Stand von `main` nach #472.
+**Stand:** 30.11.2026, **Fassung 2** (Antworten Otto vom 30.11.2026 eingearbeitet, §12a), Stand von `main` nach #474. Fassung 1 (Entwurf) im Draft-PR [#475](https://github.com/oscipal/earthX/pull/475).
 **Aufgabe:** Planung von M6 (Auftrag Otto, 30.11.2026). **Stufe C:** nur Dokumente, kein Produktivcode, ein Draft-PR.
 **Zuschnitt (Otto, 30.11.2026, Log-Zeile „Zuschnitt von M6“):** Teil 1 ist der Server-Teil und läuft parallel zur A-Reihe aus `adr/0039` (A3–A11). Teil 2 folgt nach dem Server-Teil und nach der A-Reihe: Login, Konten, Schlüssel der Nutzer (`adr/0034`, M5-44 bis M5-48), Datenschutzprüfung und die API für Bänder mit gemessenem Look (`adr/0041`).
 **Grundlage:** `projektplan.md` §1.1, §1.2, §4 (M6 und Block nach M5); `architekturplan.md` 3.1, 3.2, 6.5, 9–12; `ENTSCHEIDUNGEN_2026-09-18.md` §3, §4; `KLAERUNGEN.md` B8, B9, B13; `adr/0002`, `adr/0012` (K7), `adr/0015` §9.3, `adr/0022` §7.6, §8, `adr/0025` §6.5, §6.6, `adr/0033` §14, `adr/0034`, `adr/0039`, `adr/0041`; `plans/m5/m5-24-takt-und-health.md`, `plans/m5/m5-25-json-ld-sitemap.md`, `plans/m5/m5-27-abnahme.md` §15, `plans/m5/m5-35-skalierbarkeit.md` §7, §10, `plans/m5/m5-41-pgvector.md`, `plans/m5/m5-23-vektorsuche.md`, `plans/m5/m5-40-gelistete-in-postgres.md`, `plans/m5/m5-67-harvest-automatisch.md`, `plans/anzeige/a2-pruefschritt.md`; Backlog „Offene Punkte nach M5“; Entscheidungslog ab 28.11.2026.
@@ -16,13 +16,13 @@
 1. **Teil 1 = ein Server, auf dem die Plattform so läuft wie bei Otto lokal**, nur mit Domain, TLS, Takt und Harvest automatisch, Backups, Überwachung und Deployment aus `main`. Dreizehn Aufgaben M6-01 bis M6-13 (§5), zusammen rund 16–19 PRs.
 2. **Teil 1 fasst kaum Code an, den A3–A11 ändern.** Die Plattform bekommt eine Überlagerung (`compose.prod.yaml`), einen Proxy, Skripte unter `deploy/` und einen neuen Workflow. Kachelroute, `gateway`, `discovery` und Frontend-Quelltext bleiben unberührt; jede Berührung steht in §7. Zwei Gleichlauf-Tests fangen ab, was die A-Reihe neu hinzufügt (Pfade des Proxys, Schritte des Harvest-Laufs).
 3. **Der Harvest muss auf den Server, nicht nur der Takt** [A]: Der Inhalt gelisteter Einträge liegt nur in Postgres (B13, Nachtrag 15.11.). Ein Lauf auf Ottos PC füllt Ottos Datenbank, nie die des Servers. Damit braucht der Server einen Weg in den Git-Review; `adr/0025` §6.5 hat P2/P3 ausdrücklich für M6 offen gelassen (F12).
-4. **Empfehlung Anbieter (F1):** Hetzner Cloud mit dedizierten vCPU in Nürnberg oder Falkenstein, Hetzner Object Storage als verwalteter S3 (`adr/0012` K7), Sicherung bei einem zweiten Anbieter mit Object Lock; rund **165 € je Monat** netto (§10). Fast alle Preise sind nur Suchtreffer (Stufe S), weil die Anbieterseiten aus der Sitzung nicht erreichbar waren; vor der Bestellung prüft Otto sie (§11). Die Messung aus `adr/0022` Stufe 2 kommt vor der Wahl (M6-01, F2).
-5. **Größe (F3):** 8 dedizierte vCPU, 32 GB RAM, ≥ 0,5 TB NVMe; 64 GB, sobald die Messwerte es verlangen. Der Objektspeicher wächst mit A4/A6 bis unter 1 TB (`adr/0039` §9). Rechnung in §3.
+4. **Anbieter (F1 = 2, Otto 30.11.2026):** ein dedizierter Hetzner-Server der AX-Klasse in Falkenstein oder Nürnberg, Hetzner Object Storage als verwalteter S3 (`adr/0012` K7, F17 = 1), Sicherung bei einem zweiten Anbieter mit Object Lock; rund **55–67 € je Monat** netto plus Aufpreis für die Platten und einmalige Einrichtungsgebühr (§10). Die Preise sind Suchtreffer (Stufe S); **Preis vor der Bestellung auf hetzner.com prüfen** (§11). Die Messung aus `adr/0022` Stufe 2 kommt vor der Bestellung (M6-01, F2 = 1).
+5. **Größe (F3 abweichend, Otto 30.11.2026):** 8 Kerne, 64 GB ECC, mindestens 1 TB NVMe im RAID 1. Nachteile des dedizierten Servers in §4.2. Der Objektspeicher wächst mit A4/A6 bis unter 1 TB (`adr/0039` §9). Rechnung in §3.
 6. **Form (F4):** `docker compose` auf der VM wie lokal, mit Überlagerung für Produktion, Images aus GHCR per Digest; kein Kubernetes für einen Server.
 7. **Öffentlich erst mit Rechtstexten (F6):** Bis Impressum, Datenschutzerklärung, Quellcode-Link (AGPL §13) und Grenzen je IP stehen, läuft der Server hinter einer Zugangssperre; Processing bleibt bis zu den Kontingenten aus Teil 2 gesperrt oder nur für Otto.
 8. **Teil 2:** zuerst Datenschutzprüfung und ADR „Identität und Konten“, dann Login, dann M5-44 bis M5-48 nach `adr/0034`, dazu Logs ohne Kennungen und die API für Bänder mit gemessenem Look. Sieben eigene Aufgaben M6-14 bis M6-20 plus die fünf Schlüssel-Aufgaben (§6).
 9. **Nicht zugeordnet** sind Teile des alten M6-Inhalts (Processing Units, Quota-Ledger, CDN, OpenTelemetry, Lasttest, Python-Client, Egress-Proxy) und die Vermerke aus M5-35: F16.
-10. **Siebzehn Fragen F1–F17 (§12)**, alle mit Empfehlung. Vor M6-01 nötig: F1, F2, F3, F6; vor Kosten: Ottos Freigabe.
+10. **Siebzehn Fragen F1–F17 (§12)**, von Otto am 30.11.2026 beantwortet (§12a): F1 = 2, F3 abweichend, alle übrigen = 1; der neue Workflow unter `.github/workflows/` (F5) erst mit dem Auftrag der jeweiligen M6-Aufgabe.
 
 ---
 
@@ -89,6 +89,8 @@ Gerechnet für **10⁶ gelistete Einträge** (M5-35 F3 = 1) und die heutigen vol
 
 **Ergebnis [A]:** RAM 32 GB reichen knapp (Postgres 8 + Prozesse 10 + Seiten-Cache für Postgres und GDAL), 64 GB lassen Luft für Einbetten und Jobs neben Harvest. CPU: 8 dedizierte Kerne; die Kacheln sind der einzige Teil, der auf Nutzer wartet, und geteilte vCPUs schwanken. Platte: NVMe ≥ 0,5 TB lokal (Postgres, WAL, Arbeitsverzeichnisse, Images); der Objektspeicher liegt beim verwalteten S3 (K7) und wächst dort nach Verbrauch.
 
+**Entschieden (Otto, 30.11.2026, F3):** 8 Kerne, 64 GB ECC, ≥ 1 TB NVMe im RAID 1. Damit passt die Rechnung mit Luft: `shared_buffers` 8–16 GB, HNSW und heiße Heaps ganz im Speicher, Einbetten neben Harvest und Jobs.
+
 ---
 
 ## 4. Stand der Technik, Optionen, Empfehlung
@@ -115,24 +117,35 @@ Gerechnet für **10⁶ gelistete Einträge** (M5-35 F3 = 1) und die heutigen vol
 
 „n. g.“ = nicht gefunden.
 
-**Verwaltetes Postgres** gibt es mit pgvector und PostGIS bei OVH, STACKIT, Exoscale, UpCloud, IONOS und AWS [S], bei Hetzner nicht [S]. Ob pgstac (eigene Rollen, Schema, Migration) dort läuft und welche pgvector-Fassung (`halfvec` braucht ≥ 0.7, `adr/0026` §14 verlangt ≥ 0.8.4) angeboten wird, ist bei keinem Anbieter geklärt (§11). **Empfehlung [A]:** Postgres selbst im Compose wie heute (eigenes Image aus M5-43), weil pgstac, pgvector-Fassung und Messwerte daran hängen; verwaltetes Postgres erst mit einem zweiten Server.
+**Nachtrag Otto (30.11.2026), Preis der AX-Klasse:** Laut Suchtreffern kostet ein AX42 mit 64 GB rund **46–57 € je Monat netto**, CCX33 seit der Preisrunde vom 15.06.2026 rund 138 € [S; trackvps.com/hetzner-cloud-pricing, bex.co vom 17.09.2026, sideship.moritarot.com; gelesen 30.11.2026]. Die Zeile oben (AX42-1 187,30 €) stammt aus einem anderen Suchtreffer und widerspricht dem; die Recherche hatte die Dedicated-Preise schon als widersprüchlich vermerkt. **Preis vor der Bestellung auf hetzner.com prüfen.** Ob das Grundmodell schon ≥ 1 TB NVMe je Platte hat oder ein Aufpreis für größere Platten anfällt, ist offen (§11, O1).
+
+**Verwaltetes Postgres** gibt es mit pgvector und PostGIS bei OVH, STACKIT, Exoscale, UpCloud, IONOS und AWS [S], bei Hetzner nicht [S]. Ob pgstac (eigene Rollen, Schema, Migration) dort läuft und welche pgvector-Fassung (`halfvec` braucht ≥ 0.7, `adr/0026` §14 verlangt ≥ 0.8.4) angeboten wird, ist bei keinem Anbieter geklärt (§11). **Empfehlung [A], mit F1 = 2 ohnehin so:** Postgres selbst im Compose wie heute (eigenes Image aus M5-43), weil pgstac, pgvector-Fassung und Messwerte daran hängen; verwaltetes Postgres erst mit einem zweiten Server.
 
 **Abuse-Regeln:** Hetzner verbietet laut Suchtreffer „the scanning of foreign networks or foreign IP addresses“ und darf ohne Vorankündigung sperren [S]. Ein Harvest über HTTP mit eigenem `User-Agent`, `robots.txt` und Abstand je Host ist kein Portscan [A]; ob Hetzner das bei Tausenden Hosts genauso sieht, ist nicht belegt (§11). Für IP-Bereiche von Hetzner oder OVH als schlechter angesehen als AWS fand sich kein Beleg; Hetzner-Adressen gelten bei IP-Diensten als Rechenzentrum [S].
 
 **Optionen:**
 
-1. **Hetzner Cloud CCX in Nürnberg oder Falkenstein, Hetzner Object Storage als S3, Backups bei einem zweiten Anbieter (Empfehlung)** [A]: deutscher Anbieter mit AVV; dedizierte vCPU; stündlich abgerechnet, also dieselbe Maschine für die Messung M6-01 und eine spätere Vergrößerung ohne Umzug; S3 und Server beim selben Anbieter (Ausgang zwischen beiden laut Anbieter ohne Aufschlag, nicht geprüft); rund 200 km von Frankfurt, Latenz zu AWS `eu-central-1` laut Vorwissen wenige Millisekunden [S], M6-01 misst sie.
-2. **Hetzner Dedicated** (mehr RAM und Platte je Euro, aber Einrichtungsgebühr, kein Snapshot, RAID selbst; Preis widersprüchlich).
+1. **Hetzner Cloud CCX in Nürnberg oder Falkenstein, Hetzner Object Storage als S3, Backups bei einem zweiten Anbieter (Empfehlung der Fassung 1)** [A]: deutscher Anbieter mit AVV; dedizierte vCPU; stündlich abgerechnet, also dieselbe Maschine für die Messung M6-01 und eine spätere Vergrößerung ohne Umzug; S3 und Server beim selben Anbieter (Ausgang zwischen beiden laut Anbieter ohne Aufschlag, nicht geprüft); rund 200 km von Frankfurt, Latenz zu AWS `eu-central-1` laut Vorwissen wenige Millisekunden [S], M6-01 misst sie.
+2. **Hetzner Dedicated** (mehr RAM und Platte je Euro, aber Einrichtungsgebühr, kein Snapshot, RAID selbst; Preis widersprüchlich). **Gewählt (Otto, 30.11.2026, F1 = 2)**, mit Hetzner Object Storage (F17 = 1).
 3. **netcup Root Server** (auf dem Papier am günstigsten; Preise nach der Erhöhung 09/2026 unklar; kein S3 gefunden).
 4. **Anbieter in Frankfurt** (IONOS, UpCloud, Exoscale, AWS): Quellen am nächsten, aber 1,5- bis 2,5-fach teurer [S]; Exoscale mit Sitz in der Schweiz, AWS US-Konzern.
 
 ### 4.2 Größe (F3)
 
-Aus §3 [A]: 8 dedizierte Kerne und 32 GB tragen Teil 1; 64 GB werden nötig, wenn Einbetten großer Mengen, Jobs und Harvest gleichzeitig laufen oder wenn `shared_buffers` über 8 GB wachsen soll. Lokale Platte ≥ 0,5 TB (CCX33 hat laut Vorwissen 240 GB NVMe [S]; dazu ein Volume von 300 GB, 0,057 €/GB [S]). Der Objektspeicher wächst beim Anbieter nach Verbrauch.
+**Entschieden (Otto, 30.11.2026, abweichend von der Empfehlung):** dedizierter Hetzner-Server der AX-Klasse, 8 Kerne, 64 GB ECC, mindestens 1 TB NVMe im RAID 1, Falkenstein oder Nürnberg. Grund (Otto): Seit der Preisrunde vom 15.06.2026 kostet CCX33 (8 vCPU, 32 GB) rund 138 € netto, ein AX42 mit 64 GB laut Suchtreffern rund 46–57 € [S, §4.1].
 
-1. **CCX33 (8 vCPU, 32 GB) mit Volume 300 GB, Wechsel auf CCX43, sobald Speicher oder Kacheln knapp werden (Empfehlung):** Messgrößen in M6-09 (RAM-Druck, Cache-Treffer von Postgres, Zeit kalter Kacheln) entscheiden den Wechsel.
-2. Gleich CCX43 (16 vCPU, 64 GB): doppelter Preis, Luft für Einbetten von 10⁶ Einträgen am Stück.
-3. Kleiner (geteilte vCPU, z. B. 8 vCPU/16 GB): zu wenig RAM für Postgres mit HNSW bei 10⁶ und das Modell [A].
+Die Empfehlung der Fassung 1 war CCX33 mit 32 GB und Wechsel nach Messwerten; nach §3 trägt der AX-Server Teil 1 mit mehr Luft bei RAM und Platte.
+
+**Nachteile des dedizierten Servers** und wie der Plan sie auffängt:
+
+| Nachteil | Folge | Ausgleich im Plan |
+|---|---|---|
+| **Kein Snapshot** | Vor einem Update oder Umbau gibt es kein Zurück auf Knopfdruck | Images per Digest (Rückweg beim Deploy, M6-07); nächtliche Sicherung und monatlicher Restore-Test (M6-08); Einrichtung als Skript (M6-05) |
+| **Kein Umbau auf eine andere Größe** | Mehr RAM oder Kerne heißt neuer Server und Umzug | Größe mit Luft gewählt (§3); Umzug = Wiederherstellung nach Handbuch, geübt im Restore-Test |
+| **Einrichtungsgebühr** | einmalige Kosten je Server, auch beim Umzug | in §10 als offener Einmalposten; vor der Bestellung prüfen |
+| **Ausfall heißt Wiederherstellen** | Defekte Hardware tauscht Hetzner, aber Betriebssystem und Daten stellt Otto selbst wieder her; bei Totalverlust neuer Server | RAID 1 gegen Plattenausfall; `deploy/setup.sh` und `docs/betrieb.md` (M6-05) für den Neuaufbau; Sicherung bei einem zweiten Anbieter (M6-08); RTO im Restore-Test gemessen; Objektspeicher liegt getrennt beim verwalteten S3 und überlebt den Server |
+
+Dazu [A]: Software-RAID (mdadm) und Überwachung der Platten (SMART, Zustand des RAID) gehören in M6-05 und M6-09; Firewall auf dem Rechner (nftables), weil die Cloud-Firewall entfällt.
 
 ### 4.3 Form des Deployments (F4)
 
@@ -241,7 +254,7 @@ Spalten: **Stufe** nach Projektplan §1.2; **PRs** geschätzt [A]; **FE** = Fron
 ### M6-01 — Rechenort messen
 
 - **Ziel:** die Bedingung aus `adr/0022` F2 erfüllen („Stufe 2 vor der Wahl in M6“) und die Zahlen für F1 liefern.
-- **Umfang:** Otto startet nach Freigabe je eine kleine VM (4 vCPU, 16 GB, wenige Stunden) und führt die Befehle aus `adr/0022` §8.3 aus; Auswertung nach den Schwellen S1–S3 (§8.4) als Bericht und Nachtrag in `adr/0022`. Regionen nach F2. Ausgabe nur Kürzel und Zahlen.
+- **Umfang:** Otto startet nach Freigabe je eine kleine VM (4 vCPU, 16 GB, wenige Stunden) und führt die Befehle aus `adr/0022` §8.3 aus; Auswertung nach den Schwellen S1–S3 (§8.4) als Bericht und Nachtrag in `adr/0022`. Regionen nach F2 = 1: R1 (AWS Frankfurt), R2 (Oregon) und **R-H auf einer kleinen Hetzner-Cloud-VM im selben Rechenzentrum wie der geplante AX-Server**, vor dessen Bestellung. Ausgabe nur Kürzel und Zahlen.
 - **Stufe C**, 1 PR (Bericht). Keine Session legt Konten oder VMs an.
 - **Abhängigkeiten:** F1 (Kandidat), F2 (Regionen), Ottos Freigabe der Kosten.
 - **Frontend:** nein. **Überschneidung:** keine.
@@ -257,7 +270,7 @@ Spalten: **Stufe** nach Projektplan §1.2; **PRs** geschätzt [A]; **FE** = Fron
 ### M6-03 — Produktions-Compose und Image des Frontends
 
 - **Ziel:** dieselbe Topologie wie lokal, für einen Server tauglich, ohne die Basisdatei umzubauen.
-- **Umfang, PR 1:** `compose.prod.yaml` als Überlagerung (`docker compose -f docker-compose.yml -f compose.prod.yaml`): Images per Digest statt `build`, keine veröffentlichten Ports außer dem Proxy, `restart: unless-stopped`, Grenzen für Speicher und CPU je Dienst, Log-Treiber mit Rotation, `EARTHX_PROFILE=cloud`, `EARTHX_HARVESTER_SCHEDULE=on`, `EARTHX_SOURCE_INSTANCES=1`, Postgres-Werte nach §3 (`shared_buffers`, `effective_cache_size`, `maintenance_work_mem` für HNSW, `work_mem`), S3 des Anbieters statt Garage (K7; die Dienste `objectstore*` fallen in Produktion weg, die Schlüssel kommen aus M6-06). Test: die Überlagerung ist gültig (`docker compose config` in CI), nennt keine Werte von Secrets und veröffentlicht keinen Port außer dem Proxy.
+- **Umfang, PR 1:** `compose.prod.yaml` als Überlagerung (`docker compose -f docker-compose.yml -f compose.prod.yaml`): Images per Digest statt `build`, keine veröffentlichten Ports außer dem Proxy, `restart: unless-stopped`, Grenzen für Speicher und CPU je Dienst, Log-Treiber mit Rotation, `EARTHX_PROFILE=cloud`, `EARTHX_HARVESTER_SCHEDULE=on`, `EARTHX_SOURCE_INSTANCES=1`, Postgres-Werte für 64 GB nach §3 (`shared_buffers`, `effective_cache_size`, `maintenance_work_mem` für HNSW, `work_mem`), S3 des Anbieters statt Garage (K7; die Dienste `objectstore*` fallen in Produktion weg, die Schlüssel kommen aus M6-06). Test: die Überlagerung ist gültig (`docker compose config` in CI), nennt keine Werte von Secrets und veröffentlicht keinen Port außer dem Proxy.
 - **Umfang, PR 2:** `frontend/Dockerfile` (Build mit `npm ci` und `vite build`, Ausgabe als Dateien für den Proxy); kein Quelltext des Frontends geändert.
 - **Stufe B**, 2 PRs (~250 + ~120 Zeilen [A]).
 - **Abhängigkeiten:** M6-02 (Form und S3).
@@ -275,7 +288,7 @@ Spalten: **Stufe** nach Projektplan §1.2; **PRs** geschätzt [A]; **FE** = Fron
 ### M6-05 — Server einrichten und härten
 
 - **Ziel:** ein reproduzierbar eingerichteter Server, den Otto ohne Vorwissen wieder aufsetzen kann.
-- **Umfang:** `deploy/setup.sh` bzw. cloud-init (Benutzer ohne Root, nur SSH-Schlüssel, Firewall: eingehend nur 22 eingeschränkt, 80, 443; automatische Sicherheitsupdates; Docker aus dem Paketquellen-Repo des Herstellers; Swap; Zeitsynchronisation); Sperre ausgehender Verbindungen in private Netze und an Metadaten-Adressen auf Netzebene (nftables, Kette `DOCKER-USER`) als erster Teil von B8 Stufe 2 ohne Code; zwei Klone des Repos (Betrieb und Harvest, M6-10); `docs/betrieb.md` als Handbuch (Einrichten, Neustart, Update, Wiederherstellen, Rotation, Notfall).
+- **Umfang:** Installation des dedizierten Servers über das Rettungssystem des Hosters mit RAID 1 (mdadm); `deploy/setup.sh` (Benutzer ohne Root, nur SSH-Schlüssel, Firewall auf dem Rechner: eingehend nur 22 eingeschränkt, 80, 443; automatische Sicherheitsupdates; Docker aus dem Paketquellen-Repo des Herstellers; Swap; Zeitsynchronisation); Sperre ausgehender Verbindungen in private Netze und an Metadaten-Adressen auf Netzebene (nftables, Kette `DOCKER-USER`) als erster Teil von B8 Stufe 2 ohne Code; zwei Klone des Repos (Betrieb und Harvest, M6-10); `docs/betrieb.md` als Handbuch (Einrichten, Neustart, Update, Wiederherstellen, Rotation, Notfall).
 - **Stufe B**, 1 PR. **Ausführung durch Otto** (Konto, Zahlung, DNS).
 - **Abhängigkeiten:** M6-02, F1, F3.
 - **Frontend:** nein. **Überschneidung:** keine.
@@ -308,7 +321,7 @@ Spalten: **Stufe** nach Projektplan §1.2; **PRs** geschätzt [A]; **FE** = Fron
 ### M6-09 — Überwachung und Alarme
 
 - **Ziel:** Otto erfährt von Ausfall, voller Platte, abgelaufenem Zertifikat, ausgebliebenem Takt, Harvest oder Backup, bevor Nutzer es tun.
-- **Umfang:** Empfehlung §4.8: Prüfung von außen (Erreichbarkeit, Zertifikat), Herzschläge aus Takt, Harvest-Lauf und Sicherung, Kennzahlen des Rechners und von Postgres mit Schwellen; Alarm an Otto (Weg nach F10). Logs: Rotation und Frist nach F10.
+- **Umfang:** Empfehlung §4.8: Prüfung von außen (Erreichbarkeit, Zertifikat), Herzschläge aus Takt, Harvest-Lauf und Sicherung, Kennzahlen des Rechners und von Postgres mit Schwellen, Zustand von RAID und Platten (SMART); Alarm an Otto (Weg nach F10). Logs: Rotation und Frist nach F10.
 - **Stufe B**, 1–2 PRs.
 - **Abhängigkeiten:** M6-05, F10.
 - **Frontend:** nein. **Überschneidung:** keine; `/health` der Prozesse wird nur gelesen.
@@ -496,23 +509,24 @@ Parallel möglich [A]: M6-03 neben M6-05; M6-08, M6-09, M6-11 nebeneinander nach
 
 ## 10. Kosten je Monat
 
-Netto, laufend je Monat, für die Empfehlung aus §4. Jede Zeile **S** mit dem Stand der Quelle; Summen **A**. Vor einer Bestellung auf der Seite des Anbieters prüfen.
+Netto, laufend je Monat, nach Ottos Antworten (F1 = 2, F3, F17 = 1). Jede Zeile **S** mit dem Stand der Quelle; Summen **A**. **Preise vor der Bestellung auf hetzner.com bzw. beim jeweiligen Anbieter prüfen.**
 
-| Posten | Empfehlung | €/Monat | Stand der Quelle |
+| Posten | Wahl | €/Monat | Stand der Quelle |
 |---|---|---|---|
-| Server | Hetzner Cloud CCX33 (8 dedizierte vCPU, 32 GB) | 138,49 | Hetzner-API laut Drittseite, 05.11.2026 |
-| Feste IPv4 | eine | 0,50 | Treffer 30.11.2026; laut Pressemitteilung von der Erhöhung 15.06.2026 nicht betroffen |
-| Volume | 300 GB × 0,057 €/GB | 17,10 | Treffer 30.11.2026 |
+| Server | Hetzner Dedicated AX-Klasse (z. B. AX42), 8 Kerne, 64 GB ECC, RAID 1 | **46–57** | S: trackvps.com/hetzner-cloud-pricing, bex.co vom 17.09.2026, sideship.moritarot.com (Angabe Otto, gelesen 30.11.2026); widerspricht dem Treffer „AX42-1 187,30 €“ aus §4.1 |
+| Platten ≥ 1 TB NVMe je Platte | falls das Grundmodell kleinere Platten hat: Aufpreis | **offen** | nicht recherchiert (O1) |
+| Feste IPv4 | eine | 0–0,50 | S, Vorwissen: beim dedizierten Server eine IPv4 inklusive; prüfen |
 | Objektspeicher | Hetzner Object Storage, Grundpreis inkl. 1 TB und 1 TB Ausgang | 6,49 | Preisseite laut Treffer 30.11.2026 (Pressemitteilung 12/2024 nannte 4,99) |
 | Sicherung | Backblaze B2, ~0,1 TB × 6,95 $ | ~0,70 $ | Treffer Oktober 2026 |
 | Überwachung | Gratis-Stufe eines externen Dienstes; Beszel auf dem Server | 0 | Seiten undatiert |
 | Images | GHCR für ein öffentliches Repo | 0 [S, Vorwissen] | — |
 | Domain | eine Domain | ~1–2 [A, nicht recherchiert] | — |
-| **Summe Teil 1** | | **~165 €** | [A] |
-| Variante 64 GB | CCX43 statt CCX33 | +137,50 → **~300 €** | wie oben |
-| Variante Frankfurt | AWS m7i.2xlarge + EBS + Ausgang 0,09 $/GB | ~353 $ + Speicher + Ausgang | Aggregator, Treffer 30.11.2026 |
+| **Summe Teil 1** | | **~55–67 € plus Aufpreis Platten** | [A] |
 | Mit der A-Reihe | Objektspeicher bis ~1 TB mehr (`adr/0039` §9) | +~5 | Überschreitung ~0,0067 €/TB·h laut Treffer |
-| Einmalig | Messung M6-01 (`adr/0022` §8.3) | < 10 | Schätzung `adr/0022` (Oktober 2026) |
+| Einmalig | Einrichtungsgebühr des dedizierten Servers | **offen** | nicht recherchiert; vor der Bestellung prüfen |
+| Einmalig | Messung M6-01 (`adr/0022` §8.3) mit R1, R2 und R-H (kleine Hetzner-Cloud-VM, wenige Stunden) | < 10 | Schätzung `adr/0022` (Oktober 2026) [A] |
+
+Zum Vergleich (Fassung 1): Hetzner Cloud CCX33 mit Volume rund 165 €, CCX43 rund 300 €, AWS m7i.2xlarge rund 353 $ ohne Speicher und Ausgang (§4.1, S).
 
 Nicht enthalten: Rechtsrat (M6-12, M6-14), Teil 2 (Identity-Provider je nach M6-15; selbst betrieben ohne Lizenzkosten [A]), Umsatzsteuer.
 
@@ -522,13 +536,13 @@ Nicht enthalten: Rechtsrat (M6-12, M6-14), Teil 2 (Identity-Provider je nach M6-
 
 | # | Punkt | Belegstufe heute | Wer klärt, wie |
 |---|---|---|---|
-| O1 | Preise von Hetzner (Cloud, Dedicated, Object Storage, Volumes, Traffic der CCX) auf der Seite selbst; Widerspruch bei Dedicated | S, widersprüchlich | Otto auf der Preisseite bzw. im Konto vor F1 |
-| O2 | netcup nach der Erhöhung 09/2026; Frankfurter Anbieter für 8/32 und 16/64 | S, veraltet | Angebot, nur bei F1 ≠ 1 |
-| O3 | Hetzner Object Storage: Rechte je Schlüssel getrennt nach Lesen und Schreiben, Lebenszyklus mit Präfix, Abbruch offener Multipart-Uploads, Pfad-Stil, SigV4 (`adr/0015` §9.3); laut `adr/0012` Tabelle SigV4 und Pfad-Stil ja | P (Repo) / offen | M6-03 mit Testkonto; fehlt etwas, F17 Option 2 |
+| O1 | Preis des AX-Servers (46–57 € gegen 187,30 € in den Treffern), Aufpreis für ≥ 1 TB NVMe je Platte, Einrichtungsgebühr, IPv4 und Traffic des dedizierten Servers, Preis des Object Storage | S, widersprüchlich | Otto auf hetzner.com vor der Bestellung |
+| O2 | netcup nach der Erhöhung 09/2026; Frankfurter Anbieter für 8/32 und 16/64 | S, veraltet | entfällt mit F1 = 2 |
+| O3 | Hetzner Object Storage: Rechte je Schlüssel getrennt nach Lesen und Schreiben, Lebenszyklus mit Präfix, Abbruch offener Multipart-Uploads, Pfad-Stil, SigV4 (`adr/0015` §9.3) | laut Otto (30.11.2026) erfüllbar: Bucket-Policy mit freigegebenen Schlüsseln (docs.hetzner.com/storage/object-storage/faq/s3-credentials), Object Lock vorhanden; laut `adr/0012` Tabelle SigV4 und Pfad-Stil ja; Lebenszyklus mit Präfix nicht geprüft | M6-03 bestätigt es mit einem Testkonto |
 | O4 | Ob ein Harvest über Tausende Hosts mit den Regeln des Hosters vereinbar ist (Hetzner: „scanning … foreign IP addresses“) | S, Wortlaut nicht gelesen | Otto fragt den Support vor M6-10 |
-| O5 | Latenz vom Kandidaten zu AWS `eu-central-1`, Wien, Warschau; Schwellen S1–S3 aus `adr/0022` §8.4 | Modell (M in `adr/0022` §3) | M6-01 |
+| O5 | Latenz vom Standort des AX-Servers zu AWS `eu-central-1`, Wien, Warschau; Schwellen S1–S3 aus `adr/0022` §8.4 | Modell (M in `adr/0022` §3) | M6-01 (R-H) |
 | O6 | Ob Stufe 1 der Messung aus `adr/0022` §8.2 (Ottos Rechner) gelaufen ist; im Log steht kein Ergebnis | P (Log ohne Zeile) | Otto |
-| O7 | Backblaze B2: EU-Region, Preis nach den Erhöhungen 2026; Object Lock von Hetzner im Einzelnen | S | Otto vor M6-08 |
+| O7 | Backblaze B2: EU-Region, Preis nach den Erhöhungen 2026 | S | Otto vor M6-08 |
 | O8 | pgstac: Hinweise zu Dump und Restore (Partitionen, Rollen, `search_path`) | nicht gefunden | M6-08 im Restore-Test |
 | O9 | Frist für Zugriffslogs mit IP nach DSK bzw. Landesbehörden (Volltext der Orientierungshilfen) | S, nur Praxisquellen | M6-12, M6-14, Rechtsrat |
 | O10 | CLOUD Act bei EU-Anbietern mit US-Tochter; AVV bei netcup, UpCloud | offen | Rechtsrat, nur falls relevant |
@@ -544,7 +558,7 @@ Für eine zweite Runde mit Primärquellen müssten die Hosts aus §4 (Einleitung
 
 ## 12. Fragen an Otto
 
-Kurz beantwortbar, z. B. „F1 = 1, F2 = 1, …“. Was nicht in den Dokumenten steht, ist nicht entschieden; deshalb die vielen Fragen. **Vor M6-01 nötig:** F1, F2, F3, F6. **Vor Kosten:** Ottos Freigabe je Posten.
+Beantwortet am 30.11.2026, siehe §12a. Die Fragen bleiben im Wortlaut der Fassung 1 stehen.
 
 **F1 — Anbieter und Region?**
 1. Hetzner Cloud (CCX) in Nürnberg oder Falkenstein, Hetzner Object Storage, Sicherung bei einem zweiten Anbieter **(Empfehlung)**
@@ -633,6 +647,19 @@ Kurz beantwortbar, z. B. „F1 = 1, F2 = 1, …“. Was nicht in den Dokumenten 
 1. K7 bleibt: verwalteter S3 des Anbieters aus F1, sofern O3 bestanden ist (Rechte je Schlüssel, Lebenszyklus mit Präfix) **(Empfehlung)**
 2. Garage auf dem Server wie lokal, mit Metadaten-Snapshots und Sicherung der Objekte (ändert K7)
 3. Verwalteter S3 eines anderen Anbieters als der Server
+
+---
+
+## 12a. Antworten Otto (30.11.2026)
+
+- **F1 = 2:** dedizierter Hetzner-Server statt Hetzner Cloud (Preise §4.1, §10; Nachteile §4.2).
+- **F2 = 1,** mit der Präzisierung: R-H misst auf einer kleinen Hetzner-Cloud-VM im selben Rechenzentrum wie der geplante AX-Server (M6-01).
+- **F3 abweichend:** dedizierter Hetzner-Server der AX-Klasse, 8 Kerne, 64 GB ECC, mindestens 1 TB NVMe im RAID 1, Standort Falkenstein oder Nürnberg. Grund: Seit der Preisrunde vom 15.06.2026 kostet CCX33 rund 138 € netto, ein AX42 mit 64 GB laut Suchtreffern rund 46–57 € [S, Quellen §10]. Preis vor der Bestellung auf hetzner.com prüfen.
+- **F4–F16 = 1** (Empfehlungen wie in §12).
+- **F5 = 1 mit Bedingung:** Den neuen Workflow unter `.github/workflows/` erlaubt Otto erst mit dem Auftrag der jeweiligen M6-Aufgabe (M6-07, ggf. der Pflicht-Check aus F12 in M6-10), nicht mit diesem Plan.
+- **F17 = 1:** O3 gilt laut Hetzner-Doku als erfüllbar (Bucket-Policy mit freigegebenen Schlüsseln, `docs.hetzner.com/storage/object-storage/faq/s3-credentials`); Object Lock gibt es dort auch. M6-03 bestätigt den Lebenszyklus mit Präfix am Testkonto.
+
+**Folgen [A]:** Für M6-01 und den Server gilt die Freigabe der Kosten erst mit der jeweiligen Bestellung durch Otto (Projektplan §1.1). Postgres läuft selbst im Compose (kein verwaltetes Postgres bei Hetzner). Die Antworten gehen mit M6-02 in den ADR „Betrieb auf einem Server“.
 
 ---
 
