@@ -36,6 +36,7 @@ __all__ = [
     "accept_image",
     "check_bounds",
     "check_tiles",
+    "extent_mismatch",
     "quote_value",
     "split_query",
     "tile_bounds_3857",
@@ -327,6 +328,28 @@ def check_bounds(
     if block is None or not regions or not any(_intersects(block, region) for region in regions):
         return None
     return block
+
+
+#: Abort rule 14, part 2 (adr/0039 §8.5): the extent of a source more than this many times that of the entry.
+MISMATCH_FACTOR = 10.0
+#: The least area an entry's footprint counts with, in square degrees at the equator (about 11 km × 11 km): a point or
+#: a line of a footprint would make every service ten times larger.
+MISMATCH_FLOOR = 0.01
+
+
+def _area(bounds: Bounds) -> float:
+    """Square degrees, shrunk by the cosine of the middle latitude, so that boxes far north compare fairly."""
+    return _width(bounds) * (bounds[3] - bounds[1]) * math.cos(math.radians((bounds[1] + bounds[3]) / 2))
+
+
+def extent_mismatch(source: Bounds | None, footprint: Bounds | None, extent_basis: str | None) -> bool:
+    """Whether the extent a source names for a block is more than :data:`MISMATCH_FACTOR` times the entry's own
+    footprint (``extent_basis`` ``source``, ``place`` or empty), abort rule 14 part 2 (Otto, F1 = 1, 30.11.2026). Without
+    either, or with a footprint of the publisher or the catalogue, it is no mismatch: the check then goes by the regions
+    (:func:`check_bounds`)."""
+    if source is None or footprint is None or extent_basis not in (None, "source", "place"):
+        return False
+    return _area(source) > MISMATCH_FACTOR * max(_area(footprint), MISMATCH_FLOOR)
 
 
 def accept_image(status: int, content_type: str | None, body: bytes, *, max_bytes: int) -> str | None:

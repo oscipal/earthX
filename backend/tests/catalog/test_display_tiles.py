@@ -12,6 +12,7 @@ from earthx.catalog.display_tiles import (
     accept_image,
     check_bounds,
     check_tiles,
+    extent_mismatch,
     quote_value,
     split_query,
     tile_bounds_3857,
@@ -216,3 +217,22 @@ def test_a_query_is_read_and_written_without_urllib() -> None:
     assert split_query("https://x.example.org/p?a=1&&b=&c#frag") == ("https://x.example.org/p", [("a", "1"), ("b", ""), ("c", "")])
     assert with_query("https://x.example.org/p", [("map", "%2Fx")], {"Q": "a b"}) == "https://x.example.org/p?map=%2Fx&Q=a%20b"
     assert with_query("https://x.example.org/p", []) == "https://x.example.org/p"
+
+
+@pytest.mark.parametrize(
+    ("source", "footprint", "basis", "mismatch"),
+    [
+        ((5.0, 45.0, 16.0, 55.0), (11.2, 48.2, 11.6, 48.4), "source", True),
+        ((11.0, 48.0, 11.8, 48.6), (11.2, 48.2, 11.6, 48.4), "source", False),
+        ((5.0, 45.0, 16.0, 55.0), (11.2, 48.2, 11.6, 48.4), None, True),
+        ((5.0, 45.0, 16.0, 55.0), (11.2, 48.2, 11.6, 48.4), "place", True),
+        ((5.0, 45.0, 16.0, 55.0), (11.2, 48.2, 11.6, 48.4), "publisher", False),
+        ((5.0, 45.0, 16.0, 55.0), None, "source", False),
+        (None, (11.2, 48.2, 11.6, 48.4), "source", False),
+        # A point as footprint counts with about 11 km x 11 km: a town's service is no mismatch, a country's is.
+        ((11.35, 48.25, 11.45, 48.35), (11.4, 48.3, 11.4, 48.3), "source", False),
+        ((5.0, 45.0, 16.0, 55.0), (11.4, 48.3, 11.4, 48.3), "source", True),
+    ],
+)
+def test_abort_rule_14_part_2_a_source_ten_times_the_entry(source, footprint, basis, mismatch: bool) -> None:
+    assert extent_mismatch(source, footprint, basis) is mismatch
