@@ -1,6 +1,6 @@
 # M6-03 — Produktions-Compose und Image des Frontends
 
-**Stand:** 30.11.2026, Entwurf. **Aufgabe:** M6-03 laut `docs/plans/m6/m6-server-und-konten.md` §5. **Stufe B**, zwei Draft-PRs:
+**Stand:** 30.11.2026, **fertig** (Antworten Otto H1–H4 vom 30.11.2026, §5a). **Aufgabe:** M6-03 laut `docs/plans/m6/m6-server-und-konten.md` §5. **Stufe B**, zwei Draft-PRs:
 
 - **PR 1:** `compose.prod.yaml`, Test, dieser Plan, Nachtrag M6-03 in `adr/0042` §11, eine Zeile im Entscheidungslog.
 - **PR 2:** `frontend/Dockerfile` und `frontend/.dockerignore`, auf einem eigenen Branch.
@@ -28,6 +28,7 @@ Sie ändert nur, was auf dem Server anders ist:
 | Punkt | Umsetzung |
 |---|---|
 | Images | `image:` aus einer Pflichtvariable, `build: !reset null` (§2.1) |
+| Projekt | `name: earthx` (H1 = 1, §5a) |
 | Ports | `ports: !reset []` bei jedem Dienst; Platz für den Proxy als Kommentar am Ende von `services:` (M6-04) |
 | Neustart | `restart: unless-stopped` nur bei den Langläufern (§2.2) |
 | Grenzen | `deploy.resources.limits` je Dienst (§2.3) |
@@ -137,10 +138,9 @@ Die Werte stehen wie in der Basis auf der Kommandozeile. Ein späterer Umbau gil
 
 ### 2.6 Was die Überlagerung nicht tut
 
-- **Postgres-Passwort:** bleibt wie in der Basis eine Umgebungsvariable (H3).
+- **Postgres-Passwort:** bleibt wie in der Basis eine Umgebungsvariable; als Datei mit M6-06 (H3 = 1, §5b).
 - **`EARTHX_PUBLIC_URL`, `EARTHX_TILER_URL`:** bleiben bei den Vorgaben der Basis; sie setzt M6-04.
 - **`EARTHX_USER_AGENT`:** setzt M6-11.
-- **Projektname:** nicht festgelegt (H1).
 - **Messdienste** (`measure-tiles`, `bev-probe`, `m5-21-capture`, `meteoswiss-probe`) bekommen das Image wie alle anderen. `measure-tiles` braucht M6-05 für O-M1 auf dem Server.
 
 ---
@@ -152,6 +152,7 @@ Die Werte stehen wie in der Basis auf der Kommandozeile. Ein späterer Umbau gil
 | Test | Fehlerfall, den er fängt |
 |---|---|
 | jeder Dienst der Basis hat einen Eintrag oder steht mit Grund in `WITHOUT_ENTRY` (heute leer) | neuer Dienst der A-Reihe (A4, A6) ohne Image, Grenzen, Logs (M6-Plan §7) |
+| fester Projektname `earthx` nur in der Überlagerung | zweiter Klon auf dem Server startet auf eigenen, leeren Volumes |
 | keine Dienste, die die Basis nicht hat (`OWN_SERVICES`, M6-04 trägt dort den Proxy ein) | Tippfehler im Namen erzeugt einen halben neuen Dienst |
 | Garage entfernt, niemand hängt per `depends_on` oder Volume daran | Start scheitert am fehlenden Dienst |
 | je Dienst `build` entfernt und die Image-Variable der eigenen Bau-Stufe | Bau auf dem Server; `api` ohne Modell |
@@ -189,7 +190,7 @@ Die Regeln in `docs/lokale-pruefung.md` und der Auftrag erlauben im `local-check
 - `docker compose … config` startet keinen Container und liest keine Datenbank, ist aber kein `run`.
 - `docker build` für das Frontend-Image ist ebenfalls kein `run`.
 
-Darum hat dieser Plan **keinen** `local-check`-Block. Vorschlag in H4.
+Darum hat dieser Plan **keinen** `local-check`-Block. Beide Schritte kommen mit M6-07 als CI-Schritte (H4 = 1, §5b).
 
 ### 4.3 Lebenszyklus am echten Bucket (O3), von Otto
 
@@ -251,10 +252,25 @@ Otto führt den Schritt aus, nachdem er den Bucket in FSN1 angelegt hat (M6-06).
 2. Regel in `docs/lokale-pruefung.md` um `docker compose … config` und `docker build` erweitern (startet nichts, liest keine Datenbank) und einen Block nachreichen
 3. nur Sitzung und pytest, nichts weiter
 
+## 5a. Antworten Otto (30.11.2026)
+
+- **H1 = 1:** `name: earthx` in `compose.prod.yaml`, in PR 1 nachgetragen. Der Test `test_the_project_name_is_fixed_on_the_server_only` prüft den Namen und dass `docker-compose.yml` keinen hat; lokal benennt weiter der Ordner das Projekt. Geprüft [M]: Mit der Überlagerung heißt das Projekt auch aus einem anders benannten Ordner `earthx`, das Volume `earthx_postgres-data`.
+- **H2 = 1:** M6-07 baut und pinnt auch das Postgres-Image.
+- **H3 = 1:** das Postgres-Passwort in M6-06.
+- **H4 = 1:** `config` und Bau des Frontend-Images als CI-Schritte mit M6-07.
+
+## 5b. Offene Punkte an andere Aufgaben
+
+| # | Punkt | Aufgabe |
+|---|---|---|
+| H2 | `compose/postgres` im Workflow bauen, nach GHCR schieben und per Digest pinnen; die Referenz kommt als `EARTHX_IMAGE_POSTGRES` auf den Server, wie `app` und `search` | **M6-07** (PR 1) |
+| H3 | Postgres-Passwort in die Liste der Secrets: für `postgres` als `POSTGRES_PASSWORD_FILE`, für die App-Prozesse über `PGPASSFILE` oder einen anderen Weg ohne Wert in der Umgebung; heute steht es in `.env` und ist in `docker inspect` sichtbar (`adr/0042` §6.3) | **M6-06** |
+| H4 | als CI-Schritte: `docker compose -f docker-compose.yml -f compose.prod.yaml config` mit Platzhaltern für die Pflichtvariablen, und der Bau von `frontend/Dockerfile`; Änderung an `.github/workflows/` mit dem Auftrag von M6-07 | **M6-07** |
+
 ---
 
 ## 6. Reihenfolge
 
 1. PR 1: Plan, `compose.prod.yaml`, Test, Nachtrag in `adr/0042`, Log-Zeile.
 2. PR 2: `frontend/Dockerfile`, `.dockerignore`, Bau in der Sitzung.
-3. Nach Ottos Antworten: H1 ggf. nachtragen, Plan auf „fertig“.
+3. Nach Ottos Antworten: H1 in PR 1 nachgetragen (`name: earthx` mit Test), H2–H4 als offene Punkte an M6-06 und M6-07 (§5b), Plan auf „fertig“.
