@@ -75,9 +75,11 @@ class DisplayRules:
     guard_failed_share: float = 0.25
     #: Results without an answer (not ``robots``) count for the guard only from this many in a group (A3).
     guard_min_unanswered: int = 5
-    #: The guard of a whole profile, only on broad failure (A3, proposal; adr/0039 §8.4 rule 2 names host or profile).
+    #: The guard of a whole profile, only on broad failure (A3 F14; adr/0039 §8.4 rule 2 names host or profile).
     guard_profile_min_checked: int = 200
     guard_profile_failed_share: float = 0.5
+    #: ... and failures at this many hosts at least: one large host never guards a whole profile (F14).
+    guard_profile_min_hosts: int = 10
     max_new_per_source: int = 5000
     sample_random: int = 15
     sample_targeted: int = 15
@@ -144,6 +146,7 @@ _WHOLE = {
     "guard_min_checked": (1, 100_000),
     "guard_min_unanswered": (1, 100_000),
     "guard_profile_min_checked": (1, 1_000_000),
+    "guard_profile_min_hosts": (1, 100_000),
     "max_new_per_source": (1, 1_000_000),
     "sample_random": (0, 1000),
     "sample_targeted": (0, 1000),

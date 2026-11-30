@@ -175,8 +175,11 @@ class DisplayRun:
     #: What notes tell beyond their code, by profile, code and item: the CRS of ``no_3857``, the kind of
     #: ``layer_ambiguous`` (A3 plan §13).
     note_details: Counter[tuple[str, str, str]] = field(default_factory=Counter)
-    #: The deeper check of the sample, by profile, outcome and reason.
+    #: The deeper check of the sample, by profile, outcome and reason; what did not pass by host, profile and reason; and
+    #: per profile how often it left out tiles under an empty parent (A3, Otto 30.11.2026).
     deep: Counter[tuple[str, str, str]] = field(default_factory=Counter)
+    deep_missed: Counter[tuple[str, str, str]] = field(default_factory=Counter)
+    deep_narrowed: Counter[str] = field(default_factory=Counter)
     blocks_made: Counter[str] = field(default_factory=Counter)
     due: int = 0
     checked: Counter[tuple[str, str, str]] = field(default_factory=Counter)
@@ -345,7 +348,8 @@ def run_display(
             if isinstance(found, Draft) and extent_mismatch(found.address.bounds, candidate.row.footprint,
                                                             candidate.row.extent_basis):
                 found = Note("extent_mismatch")
-            result = found.reason if isinstance(found, Note) else "3857_alias" if found.crs_alias else "block"
+            result = found.reason if isinstance(found, Note) else "_".join(
+                ["whole_service"] * found.whole + ["3857_alias"] * found.crs_alias) or "block"
             run.probed[(candidate.profile.name, candidate.licence_class, result)] += 1
             if isinstance(found, Note):
                 run.notes[(candidate.profile.name, found.reason)] += 1
@@ -396,6 +400,9 @@ def run_display(
                          if row.dataset_id not in deep})
             mark_deep(conn, {i: v.outcome if v.outcome != "noted" else "unchecked" for i, v in deep.items()})
             run.deep = Counter((by_id[i].profile, v.outcome, v.reason) for i, v in deep.items() if i in by_id)
+            run.deep_missed = Counter((by_id[i].host, by_id[i].profile, v.reason) for i, v in deep.items()
+                                      if i in by_id and v.outcome != "passed")
+            run.deep_narrowed = Counter(by_id[i].profile for i, c in deep_checks.items() if c.narrowed and i in by_id)
             run.reasons = decide_stack(stack, deep, rules, trial=run.trial)
             run.decision = "pending" if run.reasons else "approved"
             run.stack = Counter(row.source_id for row in stack)
@@ -439,6 +446,8 @@ def run_numbers(run: DisplayRun) -> dict[str, Any]:
         "probed": [[p, k, r, n] for (p, k, r), n in sorted(run.probed.items())],
         "note_details": [[p, r, d, n] for (p, r, d), n in sorted(run.note_details.items())],
         "deep": [[p, o, r, n] for (p, o, r), n in sorted(run.deep.items())],
+        "deep_missed": [[h, p, r, n] for (h, p, r), n in sorted(run.deep_missed.items())],
+        "deep_narrowed": dict(sorted(run.deep_narrowed.items())),
         "blocks_made": dict(sorted(run.blocks_made.items())),
         "due": run.due,
         "checked": [[p, o, r, n] for (p, o, r), n in sorted(run.checked.items())],
@@ -485,6 +494,8 @@ def summary_text(run: DisplayRun) -> str:
         lines += [f"    {reason}" for reason in run.reasons]
         lines.append("  Stichprobe tiefer je Profil, Ergebnis und Grund:")
         lines += [f"    {p} {o} {r}: {n}" for (p, o, r), n in sorted(run.deep.items())]
+        lines += [f"    nicht bestanden {h} {p} {r}: {n}" for (h, p, r), n in sorted(run.deep_missed.items())]
+        lines.append(f"    nur unter Kacheln mit Inhalt geprüft: {dict(sorted(run.deep_narrowed.items())) or 'keine'}")
     return "\n".join(lines)
 
 

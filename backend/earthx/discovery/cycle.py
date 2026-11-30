@@ -467,7 +467,7 @@ def display_file(display: Mapping[str, Any]) -> str:
     lines += ["", "## Ohne EPSG:3857 je Profil und Lizenzklasse", ""]
     lines += [f"- {p} {k} {r}: {n}" for p, k, r, n in display.get("probed") or [] if r in NO_3857] or ["- keine"]
     lines += ["", "## EPSG:3857 unter einem anderen Code (`3857_alias`, als 3857 gewertet)", ""]
-    lines += [f"- {p} {k}: {n}" for p, k, r, n in display.get("probed") or [] if r == ALIAS_3857] or ["- keine"]
+    lines += [f"- {p} {k}: {n}" for p, k, r, n in display.get("probed") or [] if r.endswith(ALIAS_3857)] or ["- keine"]
     missing, probed = without_3857(display)
     lines.append(f"- K1/K2 zusammen: {missing} von {probed} geprobten Kartendiensten (Schwelle `adr/0039` §4.1:"
                  f" mehr als {A11_SHARE:.0%} oder mehr als {A11_ENTRIES})")
@@ -477,6 +477,8 @@ def display_file(display: Mapping[str, Any]) -> str:
     lines += [f"- {p} {o} {r}: {n}" for p, o, r, n in display.get("checked") or []] or ["- keine"]
     lines += ["", "## Stichprobe tiefer je Profil, Ergebnis und Grund", ""]
     lines += [f"- {p} {o} {r}: {n}" for p, o, r, n in display.get("deep") or []] or ["- keine"]
+    lines += [f"- nicht bestanden {h} {p} {r}: {n}" for h, p, r, n in display.get("deep_missed") or []]
+    lines += [f"- nur unter Kacheln mit Inhalt geprüft, {p}: {n}" for p, n in (display.get("deep_narrowed") or {}).items()]
     lines += ["", "## Nicht bestanden je Host, Profil und Grund", ""]
     lines += [f"- {h} {p} {r}: {n}" for h, p, r, n in display.get("missed") or []] or ["- keine"]
     lines += ["", "## Geschützt (nichts freigegeben, nichts verborgen)", ""]

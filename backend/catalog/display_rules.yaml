@@ -30,9 +30,12 @@ guard_failed_share: 0.25
 # or profile; a refusal of robots.txt never counts: it is the provider's decision (A3, Otto 30.11.2026).
 guard_min_unanswered: 5
 # A whole profile is guarded only on broad failure (adr/0039 §8.4 rule 2 names a host or a profile): at least this many
-# results of the profile in the run, and at least this share of them failed or without an answer (A3, proposal F14).
+# results of the profile in the run, at least this share of them failed or without an answer, and failures at this many
+# hosts at least, so that one large host never guards the profile; the guard per host does that (A3 F14, Otto
+# 30.11.2026).
 guard_profile_min_checked: 200
 guard_profile_failed_share: 0.5
+guard_profile_min_hosts: 10
 # Rule 3: a stack with more new blocks of one source than this waits for Otto.
 max_new_per_source: 5000
 # The sample of a run, checked deeper (3 x 3 tiles at two more zoom levels): drawn at random and aimed at new hosts,
