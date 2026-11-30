@@ -2499,6 +2499,10 @@ textarea:autofill {
 .layer-row.locked .lm-name {
   cursor: help;
 }
+/* The mark "Map image" of a listed entry's map image (A3), after its name. */
+.lm-name .badge {
+  margin-left: var(--space-1-5);
+}
 .lm-name {
   min-width: 0;
   text-align: left;
@@ -4488,6 +4492,14 @@ button.pm-open:hover {
   flex-direction: column;
   gap: var(--space-0);
   min-width: 160px;
+}
+/* The legend of a map image's source (A3): as it is, shrunk to the width of the legend and to a height that never makes it scroll. */
+.legend-image {
+  display: block;
+  max-width: 100%;
+  max-height: 160px;
+  object-fit: contain;
+  object-position: left top;
 }
 .legend-bar {
   display: block;

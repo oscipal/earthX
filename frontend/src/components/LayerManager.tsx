@@ -6,6 +6,7 @@ import { layerShownName } from '../layerName';
 import { layerBox } from '../layerExtent';
 import { EXPIRED_LAYER_TIP, LOCKED_LAYER_TIP, type MapLayer } from '../layers';
 import { useLegendStore } from '../legendStore';
+import { MAP_IMAGE_MARK } from '../mapImage';
 import { layerLegend, type LegendEntry } from '../mapLegend';
 import { RGB, RGB_LABEL } from '../processingBands';
 import { EXPIRED_PROCESS_TEXT, layerProcessBlock, NO_COPY_TEXT, PROCESS_LAYER_TEXT, useProcessingStore } from '../processingStore';
@@ -15,6 +16,7 @@ import { clampResultsAt } from '../resultsEntry';
 import { useAppStore } from '../store';
 import { overviewNoteOf } from '../overviewSubstitute';
 import { zoomReasonOf } from '../zoomHint';
+import Badge from './Badge';
 import BandSelect from './BandSelect';
 import EyeButton from './EyeButton';
 import { ArrowDownIcon, ArrowUpDownIcon, ArrowUpIcon, ChevronDownIcon, ChevronRightIcon, CogIcon, FocusIcon, GripVerticalIcon, PencilIcon, PlusIcon } from './icons';
@@ -204,6 +206,7 @@ function LayerRow({
           onClick={() => (flipping ? flipTo(l.id) : select(l.id))}
         >
           {layerShownName(l)}
+          {l.derived === 'map_image' && <Badge>{MAP_IMAGE_MARK}</Badge>}
         </button>
       )}
       {/* The name is renamed here as in the head of the settings (Otto, 3.11.2026). */}
@@ -229,7 +232,7 @@ function LayerRow({
       <button type="button" className="icon-btn sm" data-col="down" data-tip-level="advanced" data-tip={moveTip('down', last)} aria-label="Move down" disabled={last} onClick={() => move(l.id, 'down')}>
         <ArrowDownIcon size={14} />
       </button>
-      {l.result && processBlock === NO_COPY_TEXT ? (
+      {(l.result && processBlock === NO_COPY_TEXT) || l.derived === 'map_image' ? (
         // Without the order of its job a result cannot be processed further, and nothing the person does brings it back: the place
         // stays empty (Otto, 31.10.2026).
         <Slot col="process" />

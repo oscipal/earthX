@@ -1,6 +1,8 @@
 // What a legend shows (M5-62): classes as a list (colour, value, name) or a band with a colour scale as a bar with its ends and unit;
 // the same in the legend over the map and under a layer of the layer manager.
 
+import { useState } from 'react';
+
 import { entryOf, gradientOf, isReversed } from '../colormaps';
 import type { LegendContent } from '../mapLegend';
 import { formatNumber } from '../numberFormat';
@@ -39,7 +41,15 @@ function Classes({ content, columns }: { content: Extract<LegendContent, { kind:
   );
 }
 
+// The legend of a map image's source (A3): the picture as it is, never wider than the legend and never taller than its place, so that
+// nothing scrolls. A legend that does not load leaves nothing, no text instead.
+function Picture({ content }: { content: Extract<LegendContent, { kind: 'image' }> }) {
+  const [failed, setFailed] = useState(false);
+  return failed ? null : <img className="legend-image" src={content.url} alt="" onError={() => setFailed(true)} />;
+}
+
 // `columns`: a long list may take two columns (over the map); in the narrow layer manager it keeps one, so that no name is cut.
 export default function LegendBody({ content, columns }: { content: LegendContent; columns: boolean }) {
+  if (content.kind === 'image') return <Picture content={content} />;
   return content.kind === 'bar' ? <Bar content={content} /> : <Classes content={content} columns={columns} />;
 }
