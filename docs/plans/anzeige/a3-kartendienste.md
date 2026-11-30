@@ -512,3 +512,62 @@ Weiterleitungen einer `robots.txt` zu folgen.
 - Jeder Schritt geht nur über `https` an eine öffentliche Adresse, wie jede andere Anfrage.
 - Gelesen werden nur die Regeln; der fremde Host bleibt für jede andere Anfrage gesperrt.
 - Eine Weiterleitung an `http`, an eine private Adresse oder über fünf Schritte hinaus lässt den Host weiter ruhen.
+
+## 16. Dritter Probelauf (16:45, Stand 2ad78cbe): Schutz und mehrdeutige Layer
+
+Kein `421` und kein `host_resting` mehr; `inspire.brandenburg.de` wurde geprüft; 23 Blöcke aus 40 WMS. Es entstand kein
+Stapel, weil der Schutz das ganze Profil traf: „profile map-wms: bestanden 16, durchgefallen 1, ohne Antwort 6“.
+
+**Schutz, berichtigt (Otto, 30.11.2026):**
+- **Die Regel:** Der Schutz je Profil ist beabsichtigt. `adr/0039` §8.4 Regel 2 lautet „fallen bei einem Host oder Profil
+  in einem Lauf mindestens 25 % von mindestens 20 Blöcken durch“, und A2 hat für beide dieselbe Schwelle genommen.
+- **Das war zu streng, in drei Punkten:**
+  1. Ein Verbot durch `robots.txt` (`unchecked robots`) zählte als Fehlschlag. Es ist die Entscheidung des Anbieters und
+     zählt jetzt nie.
+  2. Andere Ergebnisse ohne Antwort (keine Verbindung, `429`, `5xx`, ruhender Host) zählen erst ab `guard_min_unanswered`
+     (5) je Host bzw. Profil.
+  3. Ein ganzes Profil wird nur bei breitem Versagen geschützt: mindestens `guard_profile_min_checked` (200) Ergebnisse im
+     Lauf, davon mindestens `guard_profile_failed_share` (50 %) durchgefallen oder ohne Antwort. Der Schutz je Host bleibt
+     bei 20 und 25 %.
+- **Folge:** Ottos dritter Lauf wäre damit nicht geschützt gewesen; ein Test bildet ihn nach.
+- **Bei 2 000 Diensten je Lauf:** Die Profilschwelle greift erst, wenn rund 1 000 durchfallen. Das sind viele Hosts
+  zugleich, also eher ein Fehler unserer Prüfung als vieler Anbieter.
+
+**F14 — Schwelle für den Schutz eines ganzen Profils?**
+1. Wie gebaut: mindestens 200 Ergebnisse und mindestens 50 % durchgefallen oder ohne Antwort **(Empfehlung)**
+2. Zusätzlich: mindestens 10 verschiedene Hosts mit Fehlschlägen, damit ein großer Host allein nie das Profil sperrt
+3. Den Schutz je Profil streichen, nur je Host (braucht einen Nachtrag zu `adr/0039` §8.4 Regel 2)
+
+**Mehrdeutige Layer im Lauf:**
+- 13 WMS waren mehrdeutig. Bei keinem trifft der Titel aus CKAN einen Layer (`no_title_match` 13), und 12 davon haben
+  höchstens 10 benannte Layer.
+
+**F13 — WMS mit unbenannter Wurzel und höchstens 10 benannten Layern als Ganzes zeigen?**
+
+*Folgen, wenn ja:*
+- **Anfrage:** `LAYERS` mit den obersten benannten Layern in der Reihenfolge der Capabilities. Ein benannter Layer, der
+  in einem benannten Layer liegt, kommt nicht dazu, sonst malte der Dienst ihn doppelt. Laut WMS liegt der erste Layer
+  der Liste zuunterst.
+- **Koordinatensystem:** Jeder dieser Layer muss EPSG:3857 (oder einen Alias) haben, sonst `no_3857` für den Dienst.
+- **Ausdehnung:** die Vereinigung der Ausdehnungen. Fehlt eine, gilt der Fußabdruck des Eintrags.
+- **Zoomstufen:** von der kleinsten Untergrenze bis zur größten Obergrenze der Layer. Bei einer Stufe, in der nur ein
+  Teil der Layer malt, zeigt das Bild eben diesen Teil.
+- **Legende:**
+  - Eine `LegendURL` gibt es nur je Layer und Stil; für das Bild als Ganzes gibt es keine. Der Block bekommt also keine
+    Legende und auch keinen Ersatztext.
+  - Mehrere Legenden untereinander zu zeigen, wäre eine eigene Erweiterung der Legende, nicht Teil von F13.
+- **Attribution:** die des ersten Layers, sonst der Vermerk der Lizenz.
+- **Probe und Prüfung:** unverändert. Das Bild wird geprüft wie jedes andere (nicht leer, nicht einfarbig, Lage,
+  Stichprobe). Ein Dienst, dessen Layer zusammen außerhalb der Ausdehnung malen, etwa mit einer Hintergrundkarte als
+  Layer, fällt in der Lage durch.
+- **Zählung:** Der Lauf zählt diese Blöcke getrennt als `whole_service`, damit du siehst, wie viele es sind und wie sie
+  durch die Prüfung kommen.
+- **Hochgerechnet [A]:** 12 von 13 mehrdeutigen, rund 90 %. Bei rund 4 200 mehrdeutigen im Bestand wären das bis zu
+  3 800 Dienste mehr; wie viele davon die Prüfung bestehen, zeigt erst ein Lauf.
+- **Regel:** Abbruchregel 5 (`adr/0039` §8.5) bekommt einen Nachtrag: „… sonst höchstens 10 oberste benannte Layer
+  zusammen“.
+
+*Optionen:*
+1. Ja, wie oben, höchstens 10 Layer, ohne Legende, gezählt als `whole_service` **(Empfehlung)**
+2. Ja, aber höchstens 5 Layer (weniger Last je Kachel beim Dienst, weniger Dienste)
+3. Nein, sie bleiben gelistet
