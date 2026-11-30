@@ -1,6 +1,6 @@
 # M6-01 — Rechenort messen (`adr/0022` Stufe 2): Plan
 
-**Stand:** 30.11.2026, Fassung 1, Stand von `main` nach #475 (`dfd9ac8`). **Wartet auf Ottos Freigabe** (§9).
+**Stand:** 30.11.2026, Fassung 2 (Antworten Otto vom 30.11.2026, §9a), Stand von `main` nach #475 (`dfd9ac8`). **Freigegeben, bereit zur Messung.**
 **Aufgabe:** M6-01 aus `docs/plans/m6/m6-server-und-konten.md` §5 (Auftrag Otto, 30.11.2026). **Stufe C:** nur Dokumente, ein Draft-PR.
 **Grundlage:** `adr/0022` §3, §8.1–§8.4; M6-Plan §4.1, §10, §11 (O5), §12a (F1 = 2, F2 = 1, F3); `projektplan.md` §1.1; `adr/0002`; `docs/lokale-pruefung.md`; Backlog Nr. 48 (Zahlen der Stufe 1).
 **Geändert in diesem PR:** nur dieser Plan. Unverändert bleiben `backend/`, `frontend/`, `scripts/`, `compose/`, `docker-compose.yml`, `.github/`, `.claude/`, `CLAUDE.md`, Backlog, ADRs und Entscheidungslog. Nachtrag in `adr/0022` und Log-Zeile folgen erst mit Ottos Ergebnissen (Teil 2, §8).
@@ -15,8 +15,8 @@
 2. **Kosten:** rund **2,20 €** brutto bei 3 h je VM, rund **4,40 €** bei 6 h (Obergrenze), Dollar 1 : 1 als Euro gerechnet; unter 10 €, keine Kürzung nötig (§2.3). Preise S, außer IPv4 und Ausgang bei AWS (P\*).
 3. **Der Block aus `adr/0022` §8.2 B läuft auf `main` nicht mehr:** Die Mosaik-Kachel braucht seit M5-30b eine Auswahl (`POST /collections/{dataset}/mosaic`), die Kachel-URL trägt nur noch deren ID. P1 misst deshalb zwei Anfragen, Auswahl und Kachel (§3).
 4. **Messung auf der VM** mit zwei Bash-Dateien, die die VM aus diesem Plan zieht (§4.2); **Nutzersicht** mit einem `local-check`-Block auf Ottos Rechner über einen SSH-Tunnel (§4.4). Der Block hält die Regeln aus `docs/lokale-pruefung.md` ein; drei Punkte passen nicht ganz, Vorschlag in §4.5.
-5. **Auswertung:** S1–S3 für R1 wie `adr/0022` §8.4; für R-H Vorschlag S1/S2 wie R1 plus S4 „R-H höchstens 0,5 s langsamer als R1“ (§6). O5 beantwortet Q0/Q1 von R-H (§7).
-6. **Drei Fragen** an Otto mit der Freigabe (§9).
+5. **Auswertung:** S1–S3 für R1 wie `adr/0022` §8.4, S1 und S3 auf die Summe aus Auswahl und Kachel; für R-H S1/S2 wie R1 plus S4 „R-H höchstens 0,5 s langsamer als R1“; verfehlt R-H S4, nennt der Bericht die Folgen als Optionen (§6). O5 beantwortet Q0/Q1 von R-H (§7).
+6. **Freigabe (Otto, 30.11.2026):** F1 = 1 (höchstens 6 € brutto), F2 = 1 ergänzt, F3 = 1 mit eigenem Wegwerf-Schlüssel (§9a).
 
 ---
 
@@ -28,8 +28,8 @@
 | Was Stufe 1 nicht sagt | wie schnell der Server selbst an den Quellen ist (Q ohne Ottos Leitung), ob Frankfurt für Sentinel-2 aus Oregon trägt (S1), ob ein Standort bei Hetzner die EU-Quellen so nah hat wie AWS Frankfurt (O5) | `adr/0022` §8.4 |
 | Umfang Stufe 2 | R1 und R2 (F2 = 1 vom 30.10.), dazu R-H im Rechenzentrum des geplanten AX-Servers (F2 = 1 mit Präzisierung, 30.11.) | `adr/0022` §9; M6-Plan §12a |
 | R3, R4 | entfallen: R3 nur mit `adr/0022` F4 = 1 (beantwortet mit 2), R4 nur mit F6 = 2 (beantwortet mit 1) | `adr/0022` §8.3, §9 |
-| Standort R-H | vorläufig Falkenstein (`fsn1`), endgültig dort, wo das AX-Modell bestellbar ist (Otto, 30.11.). AX42 laut Treffern in FSN1 und HEL1 bestellbar, NBG1 nicht belegt | Otto; S: docs.hetzner.com/general/others/order-processing (undatiert), Pressemitteilung AX42 (04/2024) |
-| Kosten | bis 10 € grundsätzlich freigegeben; die konkrete Freigabe gibt Otto erst auf diesen Plan | Otto, 30.11.; `projektplan.md` §1.1 |
+| Standort R-H | vorläufig Falkenstein (`fsn1`), endgültig dort, wo das AX-Modell bestellbar ist (Otto, 30.11.). R-H muss dort stehen, wo der AX-Server hinkommt (Otto, 30.11., Ergänzung a). AX42 laut Treffern in FSN1 und HEL1 bestellbar, NBG1 nicht belegt | Otto; S: docs.hetzner.com/general/others/order-processing (undatiert), Pressemitteilung AX42 (04/2024) |
+| Kosten | bis 10 € grundsätzlich freigegeben; auf diesen Plan freigegeben: höchstens 6 € brutto (F1 = 1, 30.11.2026) | Otto, 30.11.; `projektplan.md` §1.1 |
 
 ---
 
@@ -52,7 +52,7 @@
 - **x86-64 ist Pflicht:** Das Postgres-Image baut pgvector für x86-64 (`compose/postgres/Dockerfile:20`); ARM-Typen (Graviton, Hetzner CAX) fallen weg.
 - **R1/R2 `m7i.xlarge`:** genau 4 vCPU und 16 GB wie `adr/0022` §8.3 und wie die Rechnung im M6-Plan §4.1. `m6a.xlarge` wäre rund 15 % billiger [S], aber eine andere CPU-Familie; bei Kosten unter 1 € je VM zählt der Vergleich mit den bisherigen Zahlen mehr.
 - **R-H `CCX23` (dediziert):** Bei Hetzner Cloud gibt es 4 vCPU mit 16 GB nur als CCX23 [S, sparecores.com]. Die geteilten Typen mit 16 GB haben 8 vCPU (CX43, CPX42) [S]. Dediziert passt außerdem zum AX-Server, der eigene Kerne hat (M6-Plan §4.2): P1 misst dann den Standort und nicht die Nachbarn auf demselben Host. Der Aufpreis gegenüber CX43 liegt für 3 h bei rund 0,30 € [A].
-- **Ausweichregel für R-H**, falls Otto CCX23 in `fsn1` nicht bestellen kann (Hetzner meldet seit 26.06.2026 „Limited availability“ für manche Neukunden [S, betterstack.com, pulsetic.com]): zuerst CCX23 in `nbg1`, sonst CPX42 in `fsn1` (8 geteilte vCPU, 16 GB). Die Abweichung kommt in die Ergebnistabelle.
+- **Ausweichregel für R-H (Otto, 30.11.2026, Ergänzung a): zuerst der Standort, dann der Typ.** Hetzner meldet seit 26.06.2026 „Limited availability“ für manche Neukunden [S, betterstack.com, pulsetic.com]. Reihenfolge: CCX23 in `fsn1`, dann CPX42 in `fsn1` (8 geteilte vCPU, 16 GB). `nbg1` nur, wenn das AX-Modell dort bestellbar ist; R-H steht immer dort, wo der AX-Server hinkommt (laut Treffern FSN1 oder HEL1). Kommt der AX-Server nach HEL1, steht R-H in `hel1` mit derselben Reihenfolge der Typen. Jede Abweichung kommt in die Ergebnistabelle.
 - **Ubuntu 24.04 statt 26.04:** Das Installationsskript von Docker (`get.docker.com`) unterstützt 24.04 sicher [S, Vorwissen]; für 26.04 ist das hier nicht geprüft. Der Messwert hängt nicht an der Fassung.
 
 ### 2.2 Preise
@@ -434,9 +434,9 @@ Die Regeln schützen Ottos lokale Datenbank vor Migrationen eines Branches. Der 
 
 1. **Netz und SSH:** Der Block öffnet SSH-Verbindungen und einen Tunnel zu Ottos eigenen VMs. Eine Quelle fragt er nicht selbst; das tun die VMs.
 2. **Neustart und Löschen auf der VM:** `kalt.sh` startet dort den `tiler` neu und leert drei Tabellen. Die Vorprüfung sieht das nicht, weil es in `kalt.sh` steht. Es betrifft nur die Wegwerf-VM.
-3. **Voraussetzungen außerhalb des Repos:** `~\.ssh\config` mit den drei Einträgen und ein Schlüssel ohne Passphrase (wegen `BatchMode`, §5).
+3. **Voraussetzungen außerhalb des Repos:** `~\.ssh\config` mit den drei Einträgen und ein eigener Schlüssel ohne Passphrase nur für diese Messung (wegen `BatchMode`, §5).
 
-**Vorschlag:** den Block so lassen und die drei Punkte mit der Freigabe bestätigen (Frage F3). Eine Änderung an `local-check.ps1` oder den Regeln ist nicht nötig.
+**Entschieden (Otto, 30.11.2026, F3 = 1 mit Bedingungen):** Der Block bleibt so. Der Schlüssel ist ein eigener, nur für diese Messung, liegt außerhalb des Repos (`~/.ssh/earthx-messung`) und wird nach der Messung gelöscht und bei AWS und Hetzner entfernt (§5, Schritt 8). Eine Änderung an `local-check.ps1` oder den Regeln ist nicht nötig.
 
 ---
 
@@ -447,20 +447,20 @@ Windows, PowerShell 5.1, kein Python. Konten, VMs, Schlüssel und Zahlungen mach
 1. **Schlüssel** (einmal, PowerShell): `Get-Command ssh` muss den OpenSSH-Client finden (Teil von Windows 10/11). Dann
 
    ```powershell
-   ssh-keygen -t ed25519 -f $HOME\.ssh\earthx-m6 -C m6-01
+   ssh-keygen -t ed25519 -f $HOME\.ssh\earthx-messung -C earthx-messung
    ```
 
-   Passphrase leer lassen: Der Block läuft ohne Eingabe (`BatchMode`). Der Schlüssel ist nur für diese Messung und wird in Schritt 8 gelöscht.
+   Ein eigener Schlüssel nur für diese Messung, außerhalb des Repos (F3). Passphrase leer lassen: Der Block läuft ohne Eingabe (`BatchMode`). Schritt 8 löscht ihn wieder, auch bei AWS und Hetzner.
 
 2. **VMs anlegen** (Konsole des Anbieters; eingehend nur SSH von Ottos IPv4, sonst nichts offen):
-   - **AWS R1** (Region Frankfurt) und **R2** (Region Oregon), je: *EC2 → Key pairs → Import key pair* mit `earthx-m6.pub` (Schlüsselpaare gelten je Region, also in beiden importieren). *Launch instance:* Name `m6-r1` bzw. `m6-r2`; *Ubuntu Server 24.04 LTS (64-bit x86)*; Typ `m7i.xlarge`; Schlüsselpaar `earthx-m6`; *Network settings:* neue Security Group, nur „SSH“ mit Quelle „My IP“, keine weitere Regel; *Storage:* 30 GiB gp3, „Delete on termination“ an (Vorgabe). Optional vorher *Billing → Budgets* mit 10 $ und E-Mail-Alarm.
-   - **Hetzner R-H:** im Projekt *Security → SSH Keys* `earthx-m6.pub` hinzufügen; *Firewalls → Create*: eingehend nur TCP 22 von Ottos IPv4 mit `/32` (dieselbe Adresse, die AWS als „My IP“ zeigt), ausgehend nichts einschränken. *Add server:* Standort Falkenstein, *Ubuntu 24.04*, Typ *Dedicated vCPU → CCX23* (sonst Ausweichregel §2.1), Netz IPv4 und IPv6, SSH-Key `earthx-m6`, Firewall von eben, Name `m6-rh`.
+   - **AWS R1** (Region Frankfurt) und **R2** (Region Oregon), je: *EC2 → Key pairs → Import key pair*, Name `earthx-messung`, Datei `earthx-messung.pub` (Schlüsselpaare gelten je Region, also in beiden importieren). *Launch instance:* Name `m6-r1` bzw. `m6-r2`; *Ubuntu Server 24.04 LTS (64-bit x86)*; Typ `m7i.xlarge`; Schlüsselpaar `earthx-messung`; *Network settings:* neue Security Group, nur „SSH“ mit Quelle „My IP“, keine weitere Regel; *Storage:* 30 GiB gp3, „Delete on termination“ an (Vorgabe). Optional vorher *Billing → Budgets* mit 10 $ und E-Mail-Alarm.
+   - **Hetzner R-H:** im Projekt *Security → SSH Keys* `earthx-messung.pub` unter dem Namen `earthx-messung` hinzufügen; *Firewalls → Create*: eingehend nur TCP 22 von Ottos IPv4 mit `/32` (dieselbe Adresse, die AWS als „My IP“ zeigt), ausgehend nichts einschränken. *Add server:* Standort Falkenstein (bzw. der des AX-Servers), *Ubuntu 24.04*, Typ *Dedicated vCPU → CCX23* (sonst Ausweichregel §2.1: erst Standort, dann Typ), Netz IPv4 und IPv6, SSH-Key `earthx-messung`, Firewall von eben, Name `m6-rh`.
    - Startzeit je VM notieren.
 
 3. **SSH-Einträge** (PowerShell; `<IPv4-…>` durch die Adresse aus der Konsole ersetzen; die Datei bleibt auf Ottos Rechner):
 
    ```powershell
-   $c = "Host m6-r1`n  HostName <IPv4-R1>`n  User ubuntu`nHost m6-r2`n  HostName <IPv4-R2>`n  User ubuntu`nHost m6-rh`n  HostName <IPv4-RH>`n  User root`nHost m6-*`n  IdentityFile ~/.ssh/earthx-m6`n  IdentitiesOnly yes`n"
+   $c = "Host m6-r1`n  HostName <IPv4-R1>`n  User ubuntu`nHost m6-r2`n  HostName <IPv4-R2>`n  User ubuntu`nHost m6-rh`n  HostName <IPv4-RH>`n  User root`nHost m6-*`n  IdentityFile ~/.ssh/earthx-messung`n  IdentitiesOnly yes`n"
    Add-Content -Path $HOME\.ssh\config -Value $c -Encoding ascii
    ```
 
@@ -470,10 +470,13 @@ Windows, PowerShell 5.1, kein Python. Konten, VMs, Schlüssel und Zahlungen mach
 5. **Auf jeder VM messen:** `bash ~/m6-01/messung.sh R1` (bzw. `R2`, `R-H`), §4.3.
 6. **Nutzersicht:** auf Ottos Rechner im Repo der Aufruf aus §4.4. Danach liegen `vm-R1.txt`, `vm-R2.txt`, `vm-R-H.txt`, `nutzersicht.csv` und `lauf.txt` in `..\earthx-ausgaben\477-m6-01-nutzersicht\`.
 7. **VMs und Platten löschen**, sobald Schritt 6 durch ist:
-   - AWS, je Region: *Instances → Terminate*; danach unter *Volumes* prüfen, dass kein Volume übrig ist; unter *Elastic IPs* nichts (der Plan legt keine an). Security Group und Schlüsselpaar dürfen bleiben (kostenlos) oder weg.
-   - Hetzner: *Server → Delete*; danach unter *Primary IPs* und *Volumes* prüfen, dass nichts übrig ist (eine übrig gebliebene Primäre IP kostet weiter [S]). Firewall und SSH-Key dürfen bleiben.
+   - AWS, je Region: *Instances → Terminate*; danach unter *Volumes* prüfen, dass kein Volume übrig ist; unter *Elastic IPs* nichts (der Plan legt keine an). Die Security Group darf bleiben (kostenlos) oder weg.
+   - Hetzner: *Server → Delete*; danach unter *Primary IPs* und *Volumes* prüfen, dass nichts übrig ist (eine übrig gebliebene Primäre IP kostet weiter [S]). Die Firewall darf bleiben.
    - Endzeit je VM notieren.
-8. **Aufräumen auf Ottos Rechner:** die drei `Host`-Blöcke aus `~\.ssh\config` entfernen, `earthx-m6` und `earthx-m6.pub` löschen, die drei Zeilen der VMs aus `~\.ssh\known_hosts` entfernen.
+8. **Schlüssel entfernen** (F3, Pflicht):
+   - AWS, in **beiden** Regionen (Frankfurt und Oregon): *EC2 → Key pairs* → `earthx-messung` → *Delete*.
+   - Hetzner: im Projekt *Security → SSH Keys* → `earthx-messung` → *Delete*.
+   - Ottos Rechner: `Remove-Item $HOME\.ssh\earthx-messung, $HOME\.ssh\earthx-messung.pub`; die drei `Host`-Blöcke und den Block `Host m6-*` aus `~\.ssh\config` entfernen; die Zeilen der drei VMs aus `~\.ssh\known_hosts` entfernen.
 9. **Kosten ablesen:** AWS *Billing → Bills* (aktueller Monat, je Region; Einträge erscheinen mit bis zu einem Tag Verzug); Hetzner Cloud Console *Usage* bzw. die nächste Monatsrechnung. Je VM: Typ, Stunden laut Abrechnung, Betrag.
 10. **Ergebnisse zurück** an die Session dieses PR, nur als Tabelle (Vorlage §8): die Zeilen aus `vm-*.txt` und `nutzersicht.csv`, Kosten je VM, Abweichungen (anderer Typ oder Standort, Fehler). Vorher prüfen: keine IP, kein Hostname, keine Konto-ID, keine URL, keine Item-ID, kein Token, keine Koordinate. Die Skripte geben nichts davon aus; `lauf.txt` kann bei einem Fehler Meldungen von `ssh` enthalten und bleibt deshalb bei Otto.
 
@@ -483,24 +486,28 @@ Windows, PowerShell 5.1, kein Python. Konten, VMs, Schlüssel und Zahlungen mach
 
 **Messgrößen** wie `adr/0022` §8.1, mit zwei Änderungen [A]:
 
-- **P1** = Auswahl anlegen + erste Kachel (§3). Die Schwellen S1 und S3 gelten für die Summe; die Teile zeigen, ob die Zeit in den Item-Abrufen (Auswahl) oder in den Blöcken der COGs (Kachel) liegt. Stufe 1 maß P1 noch als eine Anfrage; die Zahlen sind nicht eins zu eins vergleichbar, deshalb messen alle drei VMs mit demselben Stand.
+- **P1** = Auswahl anlegen + erste Kachel (§3). **S1 und S3 gelten für die Summe aus Auswahl und Kachel** (Otto, 30.11.2026, Ergänzung b): Die alte Route holte die Items der Szenen in der Kachel-Anfrage selbst; heute tut das die Auswahl, und die Kachel liest sie aus dem Cache. Nur die Summe entspricht der Kachel, für die `adr/0022` §3 und §8.4 die Schwellen gesetzt haben. Die Teile zeigen, ob die Zeit in den Item-Abrufen (Auswahl) oder in den Blöcken der COGs (Kachel) liegt. **P1 ist deshalb nicht eins zu eins mit Stufe 1 vergleichbar** (30.10. und 01.11.: eine Anfrage auf dem Stand vor M5-30b); verglichen wird nur zwischen R1, R2 und R-H, die alle denselben Stand messen.
 - **Q0** (neu) = TCP-Aufbau, Median aus 3 bzw. 5: die reine Rundlaufzeit ohne TLS und ohne Antwortzeit der Quelle. Q1 enthält dazu DNS, TLS und das erste Byte. Q0 beantwortet O5 (§7) auch für CDSE, wo es ohne Konto nur die Suche gibt.
 
 **Schwellen für R1** (`adr/0022` §8.4, unverändert). Option 1 gilt, wenn alle drei zutreffen:
 
-- **S1** R1: P1 serverseitig für Sentinel-2 (Oregon) ≤ 4 s (Modell 3,6 s).
+- **S1** R1: P1 serverseitig für Sentinel-2 (Oregon), Summe aus Auswahl und Kachel, ≤ 4 s (Modell 3,6 s).
 - **S2** R1: Q1 zu ES-S1, DEM und EOPF ≤ 60 ms (Modell „EU-Nachbar“).
-- **S3** R2: P1 aus Nutzersicht bei Otto **nicht** schneller als R1 aus Nutzersicht.
+- **S3** R2: P1 aus Nutzersicht bei Otto (Summe) **nicht** schneller als R1 aus Nutzersicht.
 
 Sie kippt, wenn R1 bei P1 über 6 s liegt (dann Worker-Pool in Oregon für Sentinel-2 oder S2 aus JP2 in Frankfurt prüfen) oder eine EU-Quelle bei Q2 über 100 ms liegt.
 
-**Vorschlag für R-H** (Frage F2). Der AX-Server steht nicht in Frankfurt, sondern rund 200 km davon. Die Frage ist, ob „Rechnen im Raum Frankfurt“ (Option 1) mit diesem Standort trägt:
+**Regel für R-H** (Otto, 30.11.2026, F2 = 1, ergänzt). Der AX-Server steht nicht in Frankfurt, sondern rund 200 km davon. Die Frage ist, ob „Rechnen im Raum Frankfurt“ (Option 1) mit diesem Standort trägt:
 
 - **S1-H** R-H: P1 serverseitig ≤ 4 s, wie S1.
 - **S2-H** R-H: Q1 zu ES-S1, DEM und EOPF ≤ 60 ms, wie S2.
 - **S4** R-H gegen R1: P1 serverseitig von R-H höchstens **0,5 s** über R1 (Mittel der drei kalten Läufe). Grund: Das Modell in `adr/0022` §3 trennt „gleiche Region“ (0,7 s) und „EU-Nachbar“ (1,1 s) um 0,4 s; liegt R-H darüber, ist der Standort für die EU-Quellen messbar schlechter als Frankfurt.
 
-Halten S1-H, S2-H und S4, gilt Option 1 mit dem AX-Server. Hält S4 nicht, aber S1-H und S2-H, ist der Standort brauchbar und der Abstand kommt als Nachteil in M6-02. Fällt S1-H oder S2-H, ist der Standort für M6-02 neu zu bewerten (anderer AX-Standort, oder Anbieter in Frankfurt, M6-Plan §4.1 Option 4).
+Halten S1-H, S2-H und S4, gilt Option 1 mit dem AX-Server. **Verfehlt R-H S4 (oder S1-H, S2-H), entscheidet nichts automatisch** (Otto, F2 ergänzt): Der Bericht nennt die Folgen als nummerierte Optionen mit den gemessenen Zahlen, Otto wählt. Mögliche Optionen, je nach Ergebnis:
+
+1. AX-Server trotzdem am gemessenen Standort; der Abstand zu Frankfurt kommt als gemessener Nachteil in M6-02 (betrifft nur kalte Kacheln, warme kommen aus dem Cache).
+2. Anbieter mit Rechenzentrum in Frankfurt (M6-Plan §4.1 Option 4; 1,5- bis 2,5-facher Preis [S]).
+3. Ein anderer Standort des AX-Servers, falls dort bestellbar und gemessen.
 
 **Stufe 1 und Stufe 2 zusammen** (`adr/0022` §8.4 letzter Absatz): Q1/Q3 von R1 gegen Stufe 1 zeigen, wie viel von Ottos 6,7–7,3 s seine Leitung war; U aus §4.4 zeigt, wie viel der Weg Nutzer ↔ Server ausmacht.
 
@@ -546,6 +553,8 @@ R1  | ja                     | <h>     | <Betrag>
 
 ## 9. Fragen an Otto
 
+Beantwortet am 30.11.2026 (§9a); die Fragen bleiben im Wortlaut stehen.
+
 **F1 — Freigabe der Messung?**
 1. R1, R2, R-H wie §2.1, je geplant 3 h, Obergrenze 6 h, **höchstens 6 € brutto** zusammen **(Empfehlung)**
 2. Nur R1 und R-H (ohne Oregon; S3 entfällt), höchstens 4 €
@@ -560,6 +569,17 @@ R1  | ja                     | <h>     | <Betrag>
 1. So zulassen; Schlüssel ohne Passphrase nur für diese Messung **(Empfehlung)**
 2. Zulassen, aber mit Passphrase über `ssh-agent` (Otto startet den Dienst `ssh-agent` und lädt den Schlüssel vorher)
 3. Kein Block; Otto führt die Nutzersicht von Hand aus
+
+---
+
+## 9a. Antworten Otto (30.11.2026)
+
+- **F1 = 1:** R1, R2 und R-H, je 3 h, höchstens 6 h, zusammen höchstens 6 € brutto.
+- **F2 = 1, ergänzt:** S1-H, S2-H und S4. Verfehlt R-H S4, nennt der Bericht die Folgen als Optionen (z. B. AX trotzdem, Anbieter in Frankfurt); keine automatische Entscheidung (§6).
+- **F3 = 1 mit Bedingungen:** eigener Schlüssel nur für diese Messung, außerhalb des Repos (`~/.ssh/earthx-messung`); nach der Messung löschen und bei AWS und Hetzner entfernen (§5, Schritt 8).
+- **Ergänzungen:** (a) Ausweichen bei R-H erst Standort, dann Typ (§2.1); (b) S1 und S3 auf die Summe aus Auswahl und Kachel, P1 nicht eins zu eins mit Stufe 1 vergleichbar (§6); (c) keine `"` in Argumenten an native Programme im Block (§4.5); (d) die Länge des Plans ist in Ordnung, weil die ausführbaren Blöcke den Großteil ausmachen.
+
+Die Zeile im Entscheidungslog folgt mit Teil 2 (§8).
 
 ---
 
