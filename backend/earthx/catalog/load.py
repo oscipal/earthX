@@ -8,7 +8,9 @@ no longer lists, removes the pyramid rows of prototype sources the registry does
 deletes their objects), brings the index of the dataset search in line (M5-22b), writes the region outlines and the
 hand entries of ``listed/`` into the table of listed entries and applies ``blocked.yaml`` to it (M5-40), publishes
 the stacks of the approved files under ``approvals/`` and hides again what a revoked one published (M5-20), sets the
-display tier and state of every display block from the licences and ``display_rules.yaml`` (adr/0039 A1), marks the
+display tier and state of every display block from the licences and ``display_rules.yaml`` (adr/0039 A1), makes the
+stacks of the approved files under ``approvals/display/`` visible and hides blocks whose licence or publisher changed
+(adr/0039 A2), marks the
 listings a full entry names (``also_listed_as``) as its duplicates, brings the
 rows of the published listed entries in the search index in line, and commits. After the commit it gives every row of
 the index without a vector of the model one, a batch per transaction (M5-23), where the image has the model.
@@ -33,10 +35,12 @@ import psycopg
 from earthx.catalog.approvals import load_approvals, publish
 from earthx.catalog.datasets import registry
 from earthx.catalog.display import read_display_rules
+from earthx.catalog.display_approvals import read_display_approvals
+from earthx.catalog.display_checks import apply_display_approvals, apply_display_changes
 from earthx.catalog.display_store import apply_display_licences
 from earthx.catalog.embedding import MODEL_ENV, load_embedder
 from earthx.catalog.licences import load_licences
-from earthx.catalog.listed import load_blocked, load_catalog_tags, load_listed, load_regions
+from earthx.catalog.listed import BlockScope, load_blocked, load_catalog_tags, load_listed, load_regions
 from earthx.catalog.listed_store import apply_blocklist, supersede, write_hand_entries, write_regions
 from earthx.catalog.listing_store import mark_listings, withdraw
 from earthx.catalog.municipalities import load_municipalities, write_municipalities
@@ -82,6 +86,7 @@ def main() -> int:
             licences = load_licences(read_sources())
             display_rules = read_display_rules()
             approvals = load_approvals()
+            display_approvals = read_display_approvals()
             municipalities = load_municipalities()
             embedder = load_embedder()
     except ConfigError as error:
@@ -126,6 +131,10 @@ def main() -> int:
                 # After the approvals: a block follows the state of its entry; paid_offer takes effect here (adr/0039
                 # §7.2), without a run and without a request to a source.
                 display = apply_display_licences(conn, licences.terms, display_rules)
+                # Then the approval files of the display way and the changes of licence or publisher (adr/0039 §8.4).
+                blocked_hosts = [line.host for line in blocklist if line.scope is BlockScope.HOST and line.host]
+                display_approved = apply_display_approvals(conn, display_approvals, blocked_hosts)
+                display_changed = apply_display_changes(conn)
             with step("search index of listed entries"):
                 # Last: the listed entries of the index are the ones published now.
                 listed_index = write_listed_search_index(conn, full_ids)
@@ -172,6 +181,13 @@ def main() -> int:
     print(f"display blocks removed with their entry: {display.removed}, updated: {display.updated}")
     for reason, count in display.hidden.items():
         print(f"display blocks hidden by the licence ({reason}): {count}")
+    for name, count in sorted(display_approved.published.items()):
+        print(f"display blocks made visible by approvals/display/{name}.yaml: {count}")
+    for name, count in sorted(display_approved.revoked.items()):
+        print(f"display blocks taken back by the revoked approvals/display/{name}.yaml: {count}")
+    for name in display_approved.stale:
+        print(f"display approval not applied, its stack changed since: approvals/display/{name}.yaml")
+    print(f"display blocks hidden for a change of licence or publisher: {display_changed}")
     step.print()
     return 0
 

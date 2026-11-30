@@ -237,9 +237,10 @@ def check_bounds(
     footprint: Bounds | None, extent_basis: str | None, block: Bounds | None, regions: Sequence[Bounds]
 ) -> Bounds | None:
     """The extent a block is checked against (adr/0039 §8.4, F11 = 1): the entry's own footprint where it has one
-    (``extent_basis`` ``source`` or ``place``); else the extent of the source (the block's, from its capabilities or
-    file header) where the entry's regions meet it. ``None``: neither, or they do not meet; the block waits."""
-    if footprint is not None and extent_basis in ("source", "place"):
+    (``extent_basis`` ``source`` or ``place``; ``None`` stands for ``source``, migration 032); else the extent of the
+    source (the block's, from its capabilities or file header) where the entry's regions meet it. ``None``: neither,
+    or they do not meet; the block waits."""
+    if footprint is not None and extent_basis in (None, "source", "place"):
         return footprint
     if block is None or not regions or not any(_intersects(block, region) for region in regions):
         return None

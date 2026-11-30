@@ -11,7 +11,8 @@
     A run: checks git, gh, a clean checkout and Docker (starts Docker Desktop if needed); `docker compose up -d --build`;
     one pass of the schedule (M5-24: the health check of every full entry once a day and `materialize` per dataset at its
     cadence, `harvest-tick`; locally the harvester's own schedule is off); a branch harvest/<day>-<time>; per enabled source a harvest, then licence spellings and grants, the report with its
-    classify excerpt, the link check, the approval by rules and the files of the run in docs/harvest/; commits, push,
+    classify excerpt, the link check, the check step of the display way (adr/0039 A2), the approval by rules and the
+    files of the run in docs/harvest/; commits, push,
     one pull request with gh; waits for the four required checks, merges with a merge commit, pulls and starts the
     platform again. The first run is a trial: it hides nothing and approves nothing.
 
@@ -55,7 +56,7 @@ $CheckMinutes = 90
 $DockerMinutes = 5
 # The exit code of `harvest` for a pause on purpose (EXIT_PAUSED in backend/earthx/discovery/harvest.py): a success.
 $PauseCode = 75
-$HarvestServices = @('harvest', 'harvest-report', 'harvest-grants', 'harvest-linkcheck', 'harvest-propose', 'harvest-spellings', 'harvest-cycle', 'harvest-registers', 'harvest-tick')
+$HarvestServices = @('harvest', 'harvest-report', 'harvest-grants', 'harvest-linkcheck', 'harvest-display', 'harvest-propose', 'harvest-spellings', 'harvest-cycle', 'harvest-registers', 'harvest-tick')
 $Utf8 = New-Object System.Text.UTF8Encoding $false
 
 # On Linux (PowerShell 7) the containers write as the owner of the checkout; $IsLinux is unset in PowerShell 5.1.
@@ -430,6 +431,18 @@ try {
         [System.IO.File]::WriteAllText((Join-Path $RunDir 'linkpruefung-fehler.txt'), 'Die Linkpruefung ist gescheitert (protokoll.txt).', $Utf8)
     }
 
+    $Step = 'Anzeige'
+    # adr/0039 A2 (docs/plans/anzeige/a2-pruefschritt.md section 8): the check step of the display way after the link
+    # check. Like the link check, the run goes on where it fails; nothing becomes visible and nothing is hidden. The
+    # first display stack is a trial by itself (no file under approvals/display yet), so no -Trial flag here.
+    Say 'Anzeige-Pruefung ...'
+    $display = @('run', '--rm') + $AsOwner + @('-v', $Run, 'harvest-display', '--json', '/run/display.json', '--day', $day)
+    if ($Trial) { $display += '--dry-run' }
+    if ((Compose 'display' $display) -ne 0) {
+        # A fixed text like the link check's: the line of the container could name an address, and the finding is public.
+        [System.IO.File]::WriteAllText((Join-Path $RunDir 'anzeige-fehler.txt'), 'Die Anzeige-Pruefung ist gescheitert (protokoll.txt).', $Utf8)
+    }
+
     $Step = 'Kandidaten'
     Say 'Kandidaten des vollen Wegs ...'
     $propose = @('run', '--rm') + $AsOwner + @('-v', $Run, 'harvest-propose', '--json', '/run/propose.json', '--day', $day)
@@ -451,7 +464,8 @@ try {
     $Step = 'Freigabe'
     $new = Lines @('git', 'status', '--porcelain', '--', 'backend/catalog/approvals')
     if ($null -eq $new) { throw 'Freigabe: git status gescheitert.' }
-    $files = @($new | ForEach-Object { $_.Substring(3) } | Where-Object { $_ -like '*.yaml' } | ForEach-Object { Split-Path -Leaf $_ })
+    # The display way decides its own file (step Anzeige); only the files of the listed way go to decide.
+    $files = @($new | ForEach-Object { $_.Substring(3) } | Where-Object { $_ -like '*.yaml' -and $_ -notlike '*approvals/display/*' } | ForEach-Object { Split-Path -Leaf $_ })
     $decide = @('run', '--rm') + $AsOwner + @('-v', $Run, 'harvest-cycle', 'decide', '--run', '/run', '--approvals', '/approvals', '--day', $day)
     if ($Trial) { $decide += '--trial' }
     if ((Compose 'decide' ($decide + $files)) -ne 0) { throw "Freigabe: Die Freigabe nach Regeln ist gescheitert.$(Reason)" }

@@ -83,6 +83,10 @@ def test_the_rules_of_the_harvest_are_mounts_of_the_checkout_and_not_copies_of_t
         volumes = [text.split(":") for text in services[service]["volumes"]]
         assert [f"./backend/catalog/{name}", f"/app/catalog/{name}", "ro"] in volumes, service
     assert (REPO / "backend" / "catalog" / "flags.yaml").is_file() and COMPOSE.is_file()
+    # The display profiles stay out of the image like every profile (A2 plan §5); harvest-display mounts them.
+    assert not any("profiles" in source for source in copied)
+    volumes = [text.split(":") for text in services["harvest-display"]["volumes"]]
+    assert ["./backend/catalog/profiles/display", "/app/catalog/profiles/display", "ro"] in volumes
 
 
 def test_a_missing_rule_file_names_the_file_and_not_a_text_encoding(tmp_path: Path) -> None:

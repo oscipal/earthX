@@ -396,3 +396,36 @@ def test_a_failed_candidate_step_is_one_finding_and_a_failed_source_is_one_of_it
     assert [k for k in keys if k.startswith("KANDIDATEN")] == ["KANDIDATEN"]
     keys = [f.key for f in findings_of(**common)]
     assert [k for k in keys if k.startswith("KANDIDATEN")] == ["KANDIDATEN govdata"]
+
+
+# --- The display check in the files of a run (adr/0039 §8.4, A2) ------------------------------------------------------
+
+DISPLAY = {
+    "dry_run": False, "trial": False,
+    "queue": {"recognised": [["map-wms", "K2", 5], ["vector-file", "unknown", 2]],
+              "stops": [["display_probe", "vector-file", 2]], "due": {"map-wms": 5}, "later": {}, "with_block": 1},
+    "notes": [["map-wms", "no_3857", 1]], "blocks_made": {"map-wms": 4}, "due": 5,
+    "checked": [["map-wms", "passed", "ok", 3], ["map-wms", "failed", "empty", 1]],
+    "missed": [["maps.example.org", "map-wms", "empty", 6], ["other.example.org", "map-wms", "empty", 1]],
+    "guarded": [{"kind": "host", "key": "maps.example.org", "passed": 1, "failed": 20, "unchecked": 0}],
+    "hidden": 1, "restored": 0, "stack": {"src": 3}, "new_hosts": {"maps.example.org": 3}, "decision": "pending",
+    "reasons": ["2 von 3 der Stichprobe nicht bestanden, erlaubt 1"], "file": "2026-12-01-1.yaml",
+}
+
+
+def test_the_display_check_stands_in_the_files_of_a_run_as_counts() -> None:
+    from earthx.discovery.cycle import display_file, display_findings, display_lines
+
+    readme = "\n".join(display_lines(DISPLAY))
+    assert "Erkannt 7, dran 5, mit Block 1; neue Blöcke 4, geprüft 4; nachgeprüft verborgen 1" in readme
+    assert "`backend/catalog/approvals/display/2026-12-01-1.yaml`: bleibt pending" in readme
+    details = display_file(DISPLAY)
+    assert "- map-wms K2: 5" in details and "- display_probe vector-file: 2" in details
+    assert "- maps.example.org: 3" in details
+    keys = [finding.key for finding in display_findings(DISPLAY)]
+    assert keys == ["ANZEIGE SCHUTZ host maps.example.org", "ANZEIGE STAPEL 2026-12-01-1.yaml",
+                    "ANZEIGE MUSTER maps.example.org map-wms empty"]
+    assert display_findings({**DISPLAY, "trial": True, "guarded": [], "missed": []}) == []
+    assert "- other.example.org map-wms empty: 1" in details
+    assert display_lines(None) == [] and "Kein Stapel." in display_lines({**DISPLAY, "file": None, "decision": None})
+    assert "Trockenlauf ohne Datei: bleibt pending" in "\n".join(display_lines({**DISPLAY, "file": None}))

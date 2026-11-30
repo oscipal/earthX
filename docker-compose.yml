@@ -250,6 +250,36 @@ services:
       catalog-load:
         condition: service_completed_successfully
 
+  # The check step of the display way (adr/0039 §8.1, §8.4; docs/plans/anzeige/a2-pruefschritt.md §6, §8): the probe
+  # of the display form of the entries due, the tile check of every block due through the gateway, the guard per host
+  # and profile, the recheck, and the approval file of the run's stack by the rules of display_rules.yaml, written into
+  # the mounted backend/catalog/approvals/display of the checkout. Run by scripts/harvest-cycle.ps1 after the link
+  # check; by hand:
+  #   docker compose --profile harvest run --build --rm [-v <folder>:/run] harvest-display [--dry-run] [--json /run/display.json]
+  harvest-display:
+    profiles: ["harvest"]
+    build:
+      context: ./backend
+      target: app
+    entrypoint: ["python", "-m", "earthx.discovery.display_run"]
+    volumes:
+      - ./backend/catalog/approvals/display:/app/catalog/approvals/display
+      # The rules, the profiles per form and Otto's steering and blocklist of the checkout, read-only.
+      - ./backend/catalog/display_rules.yaml:/app/catalog/display_rules.yaml:ro
+      - ./backend/catalog/profiles/display:/app/catalog/profiles/display:ro
+      - ./backend/catalog/onboarding.yaml:/app/catalog/onboarding.yaml:ro
+      - ./backend/catalog/blocked.yaml:/app/catalog/blocked.yaml:ro
+    environment:
+      EARTHX_USER_AGENT: ${EARTHX_USER_AGENT:-}
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGUSER: ${POSTGRES_USER}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: ${POSTGRES_DB}
+    depends_on:
+      catalog-load:
+        condition: service_completed_successfully
+
   # Candidates of the full way (M5-20 plan §14.1): writes backend/catalog/candidates/<source>/ of the checkout from the
   # visible listed rasters, with Verify of up to three files each through the gateway (HEAD and the first 16 KB) and
   # the items of a STAC source. Run by scripts/harvest-cycle.ps1; by hand, for one source or every enabled one:

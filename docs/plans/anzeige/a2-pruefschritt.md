@@ -235,7 +235,12 @@ flowchart LR
   Keine Adresse, kein Titel; die Liste der Einträge steht in Postgres (`batch`).
 - **Probelauf (F4):** Solange unter `approvals/display/` keine Datei liegt, bleibt der Stapel `pending` mit dem Vermerk, was
   die Regeln täten.
-- **Nie automatisch:** `rejected`, `revoked_on`, `blocked.yaml`.
+- **Nie automatisch:** `rejected`, `revoked_on`, `blocked.yaml`. Blöcke eines abgelehnten oder zurückgenommenen Stapels
+  prüft und stapelt kein Lauf von selbst neu. Blöcke einer `pending`-Datei (außer der des Probelaufs) warten
+  `retry_days`, damit Otto die Datei in dieser Zeit von Hand freigeben kann; danach prüft und stapelt sie ein Lauf neu.
+- **Stand des Stapels:** Mit der Aufnahme in den Stapel hält `earthx_display_check` Lizenz und Herausgeber des Eintrags
+  fest; gegen diesen Stand erkennt `catalog-load` einen Wechsel, auch an einem nach der Nachprüfung verborgenen Block.
+  Ein geschütztes Ergebnis gibt nichts frei und zählt nicht als Versuch.
 
 ### 6.5 `catalog-load` (Schritt `display blocks`)
 
@@ -308,8 +313,9 @@ einen Block: Schon seine Probe endet mit der Notiz `no_3857` (Abbruchregel 4).
 - Neuer Dienst `harvest-display` (Profil `harvest`) mit `python -m earthx.discovery.display_run`; liest `display_rules.yaml`,
   `profiles/display/`, `onboarding.yaml`, `blocked.yaml` aus dem Checkout, schreibt `approvals/display/` und `/run/display.json`.
 - In `harvest-cycle.ps1` Schritt `Anzeige` nach der Linkprüfung (`adr/0039` §8.1). Scheitert er, geht der Lauf weiter, mit
-  `anzeige-fehler.txt` wie bei der Linkprüfung; nichts wird sichtbar. Commit „Add the display approval file …“ mit den
-  übrigen Freigabedateien.
+  `anzeige-fehler.txt` wie bei der Linkprüfung; nichts wird sichtbar. Die Datei kommt mit dem Commit der übrigen
+  Freigabedateien in den Lauf-PR; der Schritt `decide` der gelisteten Freigaben lässt sie aus. Im ersten Harvest-Lauf
+  überhaupt (Probelauf von M5-67) läuft der Schritt mit `--dry-run`.
 - Laufdateien und Lauf-Bericht: nur Zahlen je Quelle, Profil und Grund; was seit dem letzten Lauf sichtbar wurde und was
   verborgen ist; neue Hosts mit Zahl der Einträge (`adr/0039` §8.6). Geschützte Hosts und Profile oben in
   `docs/harvest/befunde.md`.
@@ -406,5 +412,15 @@ eingerechnet); die Abweichung steht im PR.
 
 ## 13. Umsetzung
 
-Commits je PR in der Reihenfolge von §11, je Commit eine Sache. Nach PR 2 eine Zeile im Entscheidungslog; die Antworten
+Commits je PR in der Reihenfolge von §11, je Commit eine Sache; je PR eine Zeile im Entscheidungslog; die Antworten
 trägt die nächste Sitzung nach.
+
+- **PR 1** ([#470](https://github.com/oscipal/earthX/pull/470)): wie §11; nach dem Review (Unteragent `reviewer`)
+  korrigiert: Ausdehnungen über die Datumsgrenze, Kachel außerhalb bei grobem `max_zoom` (`no_outside`), transparente
+  Farbe eines PNG (tRNS) als Alpha, alle Bereiche von `blocked.yaml` und Schlüssel in der Adresse in der
+  Warteschlange, Regel 17 wörtlich (danach nur `pin`), Typen des Abrufs in `discovery/display_fetch.py`.
+- **PR 2** ([#471](https://github.com/oscipal/earthX/pull/471)): `catalog/display_approvals.py` (Freigabedatei), `catalog/display_checks.py` (Ergebnis, Schutz,
+  Nachprüfung, Stapel, Freigabe und Wechsel im `catalog-load`, `servable_blocks` und `display_hosts` mit dem Zustand des
+  Eintrags), `discovery/display_run.py` (Schritt), `catalog-load`, Compose-Dienst, Schritt in `harvest-cycle.ps1`,
+  Abschnitt „Anzeige“ und `anzeige.md` in den Laufdateien, Befunde. Ein leeres `extent_basis` gilt wie in Migration 032
+  als `source`.

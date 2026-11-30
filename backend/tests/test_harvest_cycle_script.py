@@ -74,8 +74,8 @@ def test_it_writes_into_the_repository_only_through_its_commits() -> None:
 def test_every_service_it_runs_exists_under_the_profile_harvest() -> None:
     services = yaml.safe_load((REPO / "docker-compose.yml").read_text(encoding="utf-8"))["services"]
     named = set(re.findall(r"'(harvest(?:-[a-z]+)?)'", CODE))
-    assert named == {"harvest", "harvest-report", "harvest-grants", "harvest-linkcheck", "harvest-propose",
-                     "harvest-spellings", "harvest-cycle", "harvest-registers", "harvest-tick"}
+    assert named == {"harvest", "harvest-report", "harvest-grants", "harvest-linkcheck", "harvest-display",
+                     "harvest-propose", "harvest-spellings", "harvest-cycle", "harvest-registers", "harvest-tick"}
     for name in named:
         assert services[name]["profiles"] == ["harvest"], name
 
@@ -305,3 +305,12 @@ def test_a_register_has_no_report_grants_or_candidates_and_its_step_never_stops_
     services = yaml.safe_load((REPO / "docker-compose.yml").read_text(encoding="utf-8"))["services"]
     assert "./backend/catalog/source_candidates:/app/catalog/source_candidates" in services["harvest-registers"]["volumes"]
     assert (REPO / "backend" / "catalog" / "source_candidates").is_dir()
+
+
+def test_the_display_check_runs_after_the_link_check_and_its_file_is_not_decided_twice() -> None:
+    # adr/0039 A2 (plan §8): a failure stops nothing; the files of the display way are decided by the step itself.
+    assert CODE.index("$Step = 'Linkpruefung'") < CODE.index("$Step = 'Anzeige'") < CODE.index("$Step = 'Freigabe'")
+    assert "'harvest-display', '--json', '/run/display.json'" in CODE
+    assert "if ($Trial) { $display += '--dry-run' }" in CODE
+    assert "anzeige-fehler.txt" in CODE
+    assert "$_ -notlike '*approvals/display/*'" in CODE

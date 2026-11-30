@@ -15,3 +15,6 @@ Seit M5-67 (Otto, 24.11.2026) entscheidet ein Lauf von `scripts/harvest-cycle.ps
 automatische Linkprüfung in `check`; sonst bleibt die Datei `pending` und Otto kann sie wie bisher von Hand freigeben.
 Sichtbar werden in beiden Fällen nur Einträge, deren eigener Link die Prüfung bestanden hat. `excluded_entries` sind
 Einträge mit Warnzeichen (`backend/catalog/flags.yaml`); sie warten.
+
+Die Freigaben des Wegs „Anzeige“ (`adr/0039` A2) liegen im Unterordner `display/` mit eigener README; der Lader der
+gelisteten Freigaben überspringt ihn.
