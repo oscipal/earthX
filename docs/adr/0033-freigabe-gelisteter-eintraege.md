@@ -445,6 +445,8 @@ Nicht in diesem PR. Ausgeführt als **erster Commit von M5-40**, ohne eigene Dok
 
 **Weitere:** `adr/0027` §6.1 (`paid`, `access.delivery`, F10); `architekturplan.md` 4.4 (Warteliste und Stapel in der Datenbank, Entscheidung weiter in Git) und 10 (`license_catalog` als Datei in Git, in Postgres nur abgeleitet; Tabellen aus §13); M5-Plan §6.2 (M5-36 bis M5-42 sind dort noch nicht eingetragen).
 
+**Nachtrag M6-02 (30.11.2026, `adr/0042` §5, §6.4, §8.3):** Zu den Punkten „Sicherung der Datenbank“ und „Bestand in der Cloud neu ernten“ der Zeile „M6 oder später“ in §13. **Sicherung** (Otto, M6-Plan F9 = 1): nächtlich `pg_dump` mit den Rollen, verschlüsselt, bei einem zweiten Anbieter (Scaleway, `adr/0042` G2 = 1) mit Object Lock (30 Tage), monatlicher Restore-Test mit `pg_amcheck`; pgBackRest mit WAL erst mit Konten in M6 Teil 2. Weil der Server kein ECC-RAM hat, läuft Postgres dort mit Daten-Prüfsummen. **Erstbefüllung** (F14 = 1): Der Server erntet neu, Ottos lokale Datenbank wird nicht übertragen. Sein Cluster entsteht damit leer und bekommt die Prüfsummen schon bei `initdb` (`POSTGRES_INITDB_ARGS=--data-checksums`, wirkt nur bei leerem Datenverzeichnis), ohne Lauf von `pg_checksums`. Die Freigaben der Läufe entstehen dabei neu (§4); seit §8.5 setzt sie die Pipeline nach festen Regeln, sonst wartet ein Stapel auf Otto [A]. Linkprüfung und Anzeige-Prüfung holen über mehrere Läufe auf.
+
 ## 15. Risiken und Grenzen
 
 - **Stichprobe ist keine Vollprüfung:** Ein seltener Fehler (unter 10 % je Lauf bei N2) kann durchrutschen. Gegenmittel: Regeln sind genau (Paar wörtlich), Entfernen ist billig (§9), Fehler eines Laufs lassen sich als Ganzes zurücknehmen (`revoked_on`).
