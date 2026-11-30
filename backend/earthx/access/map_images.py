@@ -41,9 +41,9 @@ class Refused:
     reason: str
 
 
-def cache_control(source: str | None) -> str:
-    """``Cache-Control`` for a map image: never longer than the source allows, never above :data:`MAX_AGE_S`; without a
-    time from the source ``no-cache``."""
+def cache_control(source: str | None, age: str | None = None) -> str:
+    """``Cache-Control`` for a map image: never longer than the source allows, less the ``Age`` a cache in front of it
+    already spent, never above :data:`MAX_AGE_S`; without a time from the source ``no-cache``."""
     directives = {part.strip().lower().partition("=")[0]: part.strip().partition("=")[2].strip().strip('"')
                   for part in (source or "").split(",") if part.strip()}
     if "no-store" in directives:
@@ -53,8 +53,11 @@ def cache_control(source: str | None) -> str:
     value = directives.get("max-age", "")
     if not value.isascii() or not value.isdigit():
         return "no-cache"
-    age = min(int(value), MAX_AGE_S)
-    return f"private, max-age={age}" if "private" in directives else f"max-age={age}"
+    spent = int(age.strip()) if age and age.strip().isascii() and age.strip().isdigit() else 0
+    left = min(int(value) - spent, MAX_AGE_S)
+    if left <= 0:
+        return "no-cache"
+    return f"private, max-age={left}" if "private" in directives else f"max-age={left}"
 
 
 async def _image(url: str, fetch: Fetch, max_bytes: int) -> Served | Refused:
@@ -66,7 +69,7 @@ async def _image(url: str, fetch: Fetch, max_bytes: int) -> Served | Refused:
     if reason is not None:
         return Refused(502, reason)
     kind = (answer.content_type or "").split(";", 1)[0].strip().lower()
-    return Served(answer.body, kind, cache_control(answer.cache_control))
+    return Served(answer.body, kind, cache_control(answer.cache_control, answer.age))
 
 
 async def map_tile(block: BlockAddress, tile: Tile, fetch: Fetch, rules: DisplayRules) -> Served | Refused:

@@ -4,6 +4,7 @@ they came, no answer as a code."""
 from __future__ import annotations
 
 import asyncio
+import contextlib
 
 import httpx
 import pytest
@@ -112,3 +113,27 @@ async def test_a_new_set_of_hosts_makes_a_new_gateway_and_closes_the_old_one_lat
     assert gateways.made[0][1]._client.is_closed and not gateways.made[1][1]._client.is_closed
     await reader.aclose()
     assert gateways.made[1][1]._client.is_closed
+
+
+async def test_shared_turns_that_fail_are_no_answer_for_this_tile() -> None:
+    class Broken:
+        async def reserve(self, host: str, interval_s: float, max_wait_s: float) -> float:
+            raise ConnectionError("the database went away")
+
+        async def pause_left(self, host: str) -> float:
+            return 0.0
+
+        async def report(self, host: str, *, failed: bool, retry_after_s: float | None = None) -> None:
+            return None
+
+        def place(self, host: str, cap: int):
+            return contextlib.nullcontext()
+
+    def make(policy: Policy) -> Gateway:
+        return Gateway(policy, transport=httpx.MockTransport(_answer), resolve=_public, coordinator=Broken())
+
+    reader = MapImageReader(make)
+    with pytest.raises(MapImageUnavailable) as raised:
+        await reader.fetch(URL, HOSTS)
+    await reader.aclose()
+    assert raised.value.reason == "coordinator"

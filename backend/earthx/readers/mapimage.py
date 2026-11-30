@@ -37,12 +37,13 @@ LINGER_S = 60.0
 
 @dataclass(frozen=True, slots=True)
 class MapImage:
-    """What the source answered: status, type, body and its ``Cache-Control``."""
+    """What the source answered: status, type, body, its ``Cache-Control`` and ``Age``."""
 
     status: int
     content_type: str | None
     body: bytes
     cache_control: str | None = None
+    age: str | None = None
 
 
 class MapImageUnavailable(Exception):
@@ -130,8 +131,10 @@ class MapImageReader:
             return MapImage(error.status_code, None, b"")
         except GatewayError as error:
             raise MapImageUnavailable(_reason(error)) from None
+        except Exception:  # the shared turns and places (Postgres) failed: no answer for this tile, the next one asks again
+            raise MapImageUnavailable("coordinator") from None
         return MapImage(response.status_code, response.headers.get("content-type"), response.content,
-                        response.headers.get("cache-control"))
+                        response.headers.get("cache-control"), response.headers.get("age"))
 
     async def aclose(self) -> None:
         for task, gateway in list(self._closing.items()):

@@ -95,3 +95,9 @@ def test_the_legend_is_held_to_its_own_limit() -> None:
 )
 def test_a_browser_keeps_an_image_no_longer_than_the_source_allows(source: str | None, sent: str) -> None:
     assert cache_control(source) == sent
+
+
+@pytest.mark.parametrize(("age", "sent"), [("3500", "max-age=100"), ("3600", "no-cache"), ("9999", "no-cache"),
+                                           ("x", "max-age=3600"), (None, "max-age=3600")])
+def test_the_age_a_cache_before_the_source_spent_is_taken_off(age: str | None, sent: str) -> None:
+    assert cache_control("max-age=3600", age) == sent

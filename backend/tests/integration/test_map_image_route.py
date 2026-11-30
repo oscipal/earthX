@@ -8,6 +8,7 @@ a made-up catalogue.
 
 from __future__ import annotations
 
+import asyncio
 import json
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field, replace
@@ -19,7 +20,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from earthx.api.map_image_route import MapImages, router
+from earthx.api.map_image_route import MapImages, _SharedTurns, router
 from earthx.catalog.display import DisplayRules
 from earthx.catalog.licences import LicenceTerm
 from earthx.catalog.registry import LicenseInfo, LicenseTier
@@ -242,3 +243,16 @@ def test_the_route_sends_nothing_of_the_block_to_the_browser(conn: psycopg.Conne
     _shown(conn, "entry-a")
     response = _client(conn, _Reader()).get(f"/listed/entry-a/map/{INSIDE}")
     assert "maps.example.org" not in json.dumps(dict(response.headers))
+
+
+def test_the_shared_turns_open_their_connection_again_after_it_broke(conn: psycopg.Connection) -> None:
+    async def twice() -> tuple[float, float]:
+        turns = _SharedTurns()
+        first = await turns.pause_left("maps.example.org")
+        assert turns._conn is not None
+        await turns._conn.close()
+        second = await turns.pause_left("maps.example.org")
+        await turns.aclose()
+        return first, second
+
+    assert asyncio.run(twice()) == (0.0, 0.0)

@@ -80,6 +80,43 @@ class MapImages:
         return await self.reader.fetch(url, hosts)
 
 
+class _SharedTurns:
+    """The coordinator of M5-37 on a connection of its own that is opened again once it broke (a restart of Postgres, a
+    connection closed while idle): one failed tile, not every tile until ``api`` restarts."""
+
+    def __init__(self) -> None:
+        self._conn: psycopg.AsyncConnection | None = None
+        self._inner: PostgresHostCoordinator | None = None
+        self._lock = asyncio.Lock()
+
+    async def _current(self) -> PostgresHostCoordinator:
+        async with self._lock:
+            if self._inner is None or self._conn is None or self._conn.closed or self._conn.broken:
+                if self._conn is not None:
+                    await self._conn.close()
+                self._conn = await psycopg.AsyncConnection.connect(autocommit=True)
+                self._inner = PostgresHostCoordinator(self._conn)
+            return self._inner
+
+    async def reserve(self, host: str, interval_s: float, max_wait_s: float) -> float:
+        return await (await self._current()).reserve(host, interval_s, max_wait_s)
+
+    async def pause_left(self, host: str) -> float:
+        return await (await self._current()).pause_left(host)
+
+    async def report(self, host: str, *, failed: bool, retry_after_s: float | None = None) -> None:
+        await (await self._current()).report(host, failed=failed, retry_after_s=retry_after_s)
+
+    @asynccontextmanager
+    async def place(self, host: str, cap: int) -> AsyncIterator[int]:
+        async with (await self._current()).place(host, cap) as slot:
+            yield slot
+
+    async def aclose(self) -> None:
+        if self._conn is not None:
+            await self._conn.close()
+
+
 @asynccontextmanager
 async def open_map_images(pool: object, host_limits: Mapping[str, HostLimit]) -> AsyncIterator[MapImages]:
     """The map images of the process: the licences, ``display_rules.yaml`` and ``blocked.yaml`` of the image, and a
@@ -97,13 +134,13 @@ async def open_map_images(pool: object, host_limits: Mapping[str, HostLimit]) ->
             read_timeouts={h: limit.timeout_s for h, limit in host_limits.items() if limit.timeout_s is not None},
         )
 
-    async with await psycopg.AsyncConnection.connect(autocommit=True) as conn:
-        coordinator = PostgresHostCoordinator(conn)
-        reader = MapImageReader(lambda p: Gateway(p, coordinator=coordinator), policy)
-        try:
-            yield MapImages(pool, terms, rules, blocked, reader)
-        finally:
-            await reader.aclose()
+    coordinator = _SharedTurns()
+    reader = MapImageReader(lambda p: Gateway(p, coordinator=coordinator), policy)
+    try:
+        yield MapImages(pool, terms, rules, blocked, reader)
+    finally:
+        await reader.aclose()
+        await coordinator.aclose()
 
 
 def _service(request: Request) -> MapImages | None:
