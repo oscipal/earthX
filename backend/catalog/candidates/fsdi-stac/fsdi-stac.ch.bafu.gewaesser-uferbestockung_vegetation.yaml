@@ -1,0 +1,97 @@
+# A candidate for a full entry (M5-20 plan §14.1; adr/0031 §4.4, §8), written by `discovery propose` in a harvest run.
+# What was harvested, the proposed id and how the full entry takes over the listed row (`takeover`), the licence with
+# its decision by rules (F15 = 1) and the result of Verify. The fields under `onboarding` are for the onboarding of the
+# full entry. To take a candidate out, block its entry in backend/catalog/blocked.yaml; this file is never deleted.
+source_id: fsdi-stac
+source_key: ch.bafu.gewaesser-uferbestockung_vegetation
+listed_id: fsdi-stac.ch.bafu.gewaesser-uferbestockung_vegetation
+listed_state: published
+first_proposed: 2026-11-30
+proposed_id: ch.bafu.gewaesser-uferbestockung_vegetation
+takeover:
+  via: coll
+  key: coll:data.geo.admin.ch/ch.bafu.gewaesser-uferbestockung_vegetation
+harvested:
+  title: Stocking map along watercourses and lakeshores
+  description: 'For the creation of the Switzerland-wide map of riparian woody vegetation,
+    calculations were made based on available geodata. Riparian woodland was defined
+    as vegetation over 2.5 m in height. It was calculated for a 15 m wide riparian
+    strip along each of the rivers and lakes (stocking in the riparian strip) and
+    for the riparian area of the rivers (overhanging vegetation). Stocking was calculated
+    for all open water bodies with a width of 1 m or more. The following data bases
+    were used: - Vegetation height model from the National Forest Inventory. - Land
+    cover from the swisstopo topographic landscape model swissTLM3D - Water network
+    from the topographic landscape model swissTLM3D of swisstopo - Ecomorphology data
+    from the FOEN and the cantons of St. Gallen and Zug'
+  publisher: Federal Office for the Environment FOEN
+  keywords:
+  - other
+  doi: null
+  licence_statements:
+  - https://opendata.swiss/en/terms-of-use#terms_open
+  bbox:
+  - 5.96
+  - 45.82
+  - 10.49
+  - 47.81
+  extent_basis: source
+  temporal:
+  - '2021-10-31T00:00:00Z'
+  - '2021-10-31T00:00:00Z'
+  source_url: https://data.geo.admin.ch/browser/index.html#/collections/ch.bafu.gewaesser-uferbestockung_vegetation
+  landing_url: https://data.geo.admin.ch/browser/index.html#/collections/ch.bafu.gewaesser-uferbestockung_vegetation
+  distributions: []
+licence:
+  license_ref:
+  - opendata-swiss-open
+  license_rule: fsdi-stac/Federal Office for the Environment FOEN/opendata-swiss-open
+  license:
+    spdx_id: null
+    name: 'opendata.swiss: Freie Nutzung'
+    url: https://opendata.swiss/en/terms-of-use#terms_open
+    commercial_use: true
+    distribution: true
+    derivatives: true
+    share_alike: false
+    attribution_required: false
+    tier: processing
+    attribution_modified: null
+    attribution_unmodified: null
+    terms_url: null
+  legal_status: cleared
+  decided_by: rules
+  decided_on: 2026-11-30
+verify:
+  checked_on: 2026-11-30
+  files:
+  - href: https://data.geo.admin.ch/ch.bafu.gewaesser-uferbestockung_vegetation/gewaesser-uferbestockung_vegetation/gewaesser-uferbestockung_vegetation_2056.tif
+    outcome: passed
+    reason: ok
+    status: 206
+    media_type: image/tiff; application=geotiff; profile=cloud-optimized
+    length: 590842621
+    accept_ranges: bytes
+    partial: true
+    cors: any
+    final_host: data.geo.admin.ch
+    format:
+      format: cog
+      tiff:
+        width: 348551
+        height: 223507
+        bands: 1
+        data_type: int8
+        tiled: true
+        tile_size:
+        - 512
+        - 512
+        overviews: 10
+        epsg: 2056
+        nodata: '127'
+  items: 1
+  account: none
+  data_region: null
+onboarding:
+  way: null
+  profile: null
+  notes: null
