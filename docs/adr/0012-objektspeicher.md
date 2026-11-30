@@ -499,7 +499,7 @@ Begründung **[A]**, aus §4–§6:
    S3 in Produktion ist **Hetzner Object Storage** (Otto, M6-Plan F17 = 1).
    Rechte je Schlüssel über Bucket-Policy, Object Lock vorhanden [S];
    Lebenszyklus mit Präfix bestätigt M6-03 am Testkonto. Garage bleibt lokal
-   und in der CI. Standort des Buckets: Frage G1 in `adr/0042`.
+   und in der CI. Bucket in FSN1 wie der Server (`adr/0042` G1 = 1).
 
 **Was gegen Garage spricht, offen benannt:** eine Konfigurationsdatei mehr im
 Repo; ein 64-stelliges `GARAGE_RPC_SECRET` mehr in `.env`; der Status `400`

@@ -1,6 +1,10 @@
 # ADR 0042 — Betrieb auf einem Server
 
-- **Status:** **Entwurf** (Draft-PR, M6-02). Die Antworten F1–F17 aus dem M6-Plan (§12a) und die Serverwahl vom 30.11.2026 sind Ottos Entscheidungen; dieses ADR hält sie mit Gründen fest. Offen sind die Fragen G1–G6 in §13; angenommen ist das ADR erst mit Ottos Antworten.
+- **Status:** **Angenommen** von Otto am 2026-11-30 (§13a): G1–G6 jeweils Option 1 (Empfehlung), dazu drei Ergänzungen:
+  - O-M2 hängt an M6-05 (Einrichtung des Resolvers), M6-13 prüft nur nach (§4.3);
+  - O-K2 ist erledigt (§11);
+  - AX42-2 und EX63-4 sind durch Ottos Screenshots belegt (P), vor der Wiedervorlage ECC neu zu prüfen (O-K4).
+  - Die Antworten F1–F17 aus dem M6-Plan (§12a) und die Serverwahl vom 30.11.2026 sind Ottos Entscheidungen; dieses ADR hält sie mit Gründen fest.
 - **Datum:** 2026-11-30
 - **Aufgabe:** M6-02 laut `docs/plans/m6/m6-server-und-konten.md` §5. Die Nummer 0042 war beim Start frei: Auf `main` endet die Reihe mit 0041, die offenen PRs ([#473](https://github.com/oscipal/earthX/pull/473), [#476](https://github.com/oscipal/earthX/pull/476)) legen kein ADR an.
 - **Autonomiestufe:** C. Kein Produktivcode.
@@ -35,8 +39,8 @@ Die Seiten `hetzner.com`, `docs.hetzner.com`, `postgresql.org` und `backblaze.co
 5. **Harvest auf dem Server** über eine eigene GitHub-App (`adr/0025` §6.5 P2), täglich nachts; Erstbefüllung durch neues Ernten (§8).
 6. **Objektspeicher:** Hetzner Object Storage als verwalteter S3 (`adr/0012` K7) (§9).
 7. **Skalierung:** in die Breite mit zustandslosen `worker` und `tiler` auf weiteren Servern, Postgres vertikal per Umzug. Wie ein dedizierter Server privat mit weiteren Servern verbunden wird, steht als Recherche in §10, ohne Entscheidung.
-8. **Kosten Teil 1:** rund **106–108 € je Monat** netto, dazu 49 € einmalig (§11). Die Werte im M6-Plan §4.1 und §10 (46–57 € für den Server) sind überholt.
-9. **Fragen an Otto:** G1–G6 (§13).
+8. **Kosten Teil 1:** rund **107–108 € je Monat** netto, dazu 49 € einmalig (§11). Die Werte im M6-Plan §4.1 und §10 (46–57 € für den Server) sind überholt.
+9. **Antworten Otto (30.11.2026):** G1–G6 = 1 (§13a): Bucket in FSN1, Sicherung bei Scaleway, Prüfsummen nur in Produktion, Alarm auf Prüfsummenfehler und `pg_amcheck`, `licenses/` ohne Einstufungen im Check der App.
 
 ---
 
@@ -104,7 +108,7 @@ Aus M6-01 (`m6-01-messung-rechenort.md` §9a): **F4 = 1** (Option 1 aus `adr/002
 
 - Deutscher Anbieter mit AVV (Z7) [S, M6-Plan §4.1].
 - Je Euro viel mehr RAM und eigene Kerne als in der Cloud. Seit der Preisrunde vom 15.06.2026 kostet CCX33 (8 vCPU, 32 GB) rund 138 € [S, M6-Plan §4.1]; der AX42-1 hat für 99 € doppelt so viel RAM (§4.2).
-- Server und S3 beim selben Anbieter, am selben Standort möglich (§9.1, G1).
+- Server und S3 beim selben Anbieter, am selben Standort FSN1 (§9.1, G1 = 1).
 
 **Verworfen:**
 
@@ -171,9 +175,9 @@ Messung am 30.11.2026 mit drei Test-VMs (`m6-01-messung-rechenort.md` §9b, `adr
 | # | Punkt | Aufgabe |
 |---|---|---|
 | O-M1 | P1/P2 mit einem EU-Datensatz (z. B. Copernicus DEM) auf dem AX-Server nachmessen; prüft die abgeleiteten +0,1 s und S3 für EU-Quellen | **M6-05** (erste Messung nach der Einrichtung) |
-| O-M2 | Zeiten von DNS und TLS zu EODC einzeln messen (Q1 205 ms bei Q0 10 ms); bei langsamem DNS einen anderen Resolver prüfen | **M6-13** (Abnahme Teil 1), falls M6-05 es nicht schon klärt |
+| O-M2 | Zeiten von DNS und TLS zu EODC einzeln messen (Q1 205 ms bei Q0 10 ms); bei langsamem DNS einen anderen Resolver prüfen | **M6-05** (Einrichtung des Resolvers); **M6-13** prüft nur nach |
 
-Die Zuordnung ist Ottos Vorgabe (Auftrag M6-02, 30.11.2026). Sie ersetzt „M6-05 oder M6-13“ bzw. „M6-05“ aus `m6-01-messung-rechenort.md` §9b.6 und `adr/0022` §8.5; die beiden Stellen bleiben im Wortlaut, der Nachtrag in `adr/0022` §7.6 verweist hierher.
+Die Zuordnung ist Ottos Vorgabe (Auftrag M6-02, 30.11.2026; für O-M2 präzisiert in den Antworten, §13a). Sie ersetzt „M6-05 oder M6-13“ bzw. „M6-05“ aus `m6-01-messung-rechenort.md` §9b.6 und `adr/0022` §8.5; die beiden Stellen bleiben im Wortlaut, der Nachtrag in `adr/0022` §7.6 verweist hierher.
 
 ### 4.4 Nachteile des dedizierten Servers
 
@@ -206,7 +210,7 @@ Der Ausgleich verringert also das Risiko, hebt es aber nicht auf. Darum gibt es 
 
 - Das Entrypoint-Skript des offiziellen Images reicht `POSTGRES_INITDB_ARGS` an `initdb` weiter; die Doku des Images nennt genau `POSTGRES_INITDB_ARGS="--data-checksums"` als Beispiel [P\*, `docker-library/postgres` `16/trixie/docker-entrypoint.sh`, `docker-library/docs` `postgres/content.md`].
 - **Die Variable wirkt nur bei leerem Datenverzeichnis.** Ein bestehendes Volume bleibt unberührt [P\*, ebd.: „only have an effect if you start the container with a data directory that is empty“].
-- Umsetzung [A]: `POSTGRES_INITDB_ARGS: "--data-checksums"` im Dienst `postgres` von `compose.prod.yaml` (M6-03); am Image ändert sich nichts. Nach dem ersten Start prüft M6-05 `SHOW data_checksums` = `on`; M6-13 nimmt es in die Abnahme. Ob auch `docker-compose.yml` die Variable bekommt, ist G3.
+- Umsetzung [A]: `POSTGRES_INITDB_ARGS: "--data-checksums"` im Dienst `postgres` von `compose.prod.yaml` (M6-03); am Image ändert sich nichts. Nach dem ersten Start prüft M6-05 `SHOW data_checksums` = `on`; M6-13 nimmt es in die Abnahme. `docker-compose.yml` bekommt die Variable nicht (G3 = 1): Lokal und in der CI bleibt es ohne Prüfsummen.
 
 **Folge für die Erstbefüllung (F14 = 1)** [A]:
 
@@ -224,7 +228,7 @@ Ohne ECC hat das zwei zusätzliche Aufgaben [A]:
 - **Der Dump liest jede Tabellenseite.** Ist eine Seite auf der Platte beschädigt, scheitert der Dump mit einem Prüfsummenfehler, und der Herzschlag der Sicherung bleibt aus (M6-09). Indizes liest der Dump nicht; sie prüft `pg_amcheck` (B-Tree) [P\*, `ref/pg_amcheck.sgml`]. HNSW- und GIN-Indizes prüft es nicht; sie entstehen beim Restore neu.
 - **30 Tage Object Lock** heißen: Ein Fehler, der binnen 30 Tagen auffällt, lässt sich auf einen Stand davor zurücksetzen. Gelistete Einträge und Harvest-Zustand sind außerdem nachholbar (`adr/0033` §4); nicht nachholbar sind erst Konten und Keys aus Teil 2.
 
-Vorschlag als Frage G4: `checksum_failures` als Alarm in M6-09 und `pg_amcheck` im monatlichen Restore-Test.
+**Entschieden (G4 = 1):** `pg_stat_database.checksum_failures` als Alarm in M6-09 (jeder Wert über 0) und `pg_amcheck` für B-Tree-Indizes im monatlichen Restore-Test (M6-08).
 
 ### 5.4 Platten und RAID
 
@@ -242,7 +246,7 @@ M6-05 und M6-09 (M6-Plan §4.2): mdadm mit regelmäßiger Prüfung der Spiegel, 
 2. Umzug auf **EX63-4** (ECC, 237,30 €);
 3. AX42-1 behalten, mit Begründung aus den Betriebsdaten bis dahin (z. B. keine Prüfsummenfehler, Restore-Tests grün).
 
-Ein Umzug ist eine Wiederherstellung nach dem Handbuch (M6-05, M6-08) plus eine neue Einrichtungsgebühr (49 € beim AX42-1 [P]; ob sie beim Umzug wieder anfällt: O-K2 in §11). Dass es die ECC-Modelle zu diesen Preisen gibt, zeigt nur Ottos Konfigurator; Suchtreffer widersprechen teils (O-K4).
+Ein Umzug ist eine Wiederherstellung nach dem Handbuch (M6-05, M6-08) plus eine neue Einrichtungsgebühr: Sie fällt je Bestellung an, also beim Umzug erneut [A]; beim AX42-1 49 € [P]. Den Server kündigt Otto mit 30 Tagen zum Monatsende, ohne Mindestlaufzeit [S] (O-K2). AX42-2 und EX63-4 belegen Ottos Screenshots vom 30.11.2026 [P]; Suchtreffer widersprechen teils, darum prüft Otto Modelle und Preise vor der Wiedervorlage neu (O-K4).
 
 ---
 
@@ -272,7 +276,7 @@ Ein Umzug ist eine Wiederherstellung nach dem Handbuch (M6-05, M6-08) plus eine 
 
 **Verworfen:** gleich pgBackRest mit WAL (Aufwand vor dem Bedarf); Kopie der Übersichten und Anzeige-Dateien (Option 3).
 
-**Offen:** das Sicherungsziel (G2).
+**Sicherungsziel (G2 = 1):** **Scaleway Object Storage** (Paris oder Amsterdam), Sitz in der EU. Den Modus Compliance des Object Lock prüft Otto vor M6-08 [S].
 
 ### 6.5 Überwachung und Logs (F10 = 1)
 
@@ -321,7 +325,7 @@ Drei Folgen [A]:
 
 - Den PR öffnet der Harvest-Lauf auf dem Server (`deploy/harvest-cycle.sh`, M6-Plan §5 M6-10), nicht der Prozess `harvester`, wie der Wortlaut von P2 in `adr/0025` §6.5 es beschreibt.
 - Der private Schlüssel der App ist ein neues Secret auf dem Server. Für den Server-Weg ersetzt das „Kein neues Secret der Plattform“ aus dem Nachtrag vom 24.11. in `adr/0025` §6.5.
-- `licenses/` steht in Ottos Liste der Datenpfade. PRs der App werden automatisch gemergt, eine Lizenz-Einstufung geht aber nie ohne Otto (`CLAUDE.md`, `adr/0033` §8.5): G5.
+- `licenses/` steht in Ottos Liste der Datenpfade. PRs der App werden automatisch gemergt, eine Lizenz-Einstufung geht aber nie ohne Otto (`CLAUDE.md`, `adr/0033` §8.5). **Entschieden (G5 = 1):** Der Check lässt in `licenses/` nur Änderungen zu, die nach `adr/0033` §8.5 keine Einstufung sind (z. B. eine neue Schreibweise einer eingestuften Lizenz); Einstufungen kommen weiter nur über Ottos eigenen PR. Den Check baut M6-10.
 
 **Verworfen:**
 
@@ -358,7 +362,7 @@ Drei Folgen [A]:
 
 Bestätigt M6-03 den Lebenszyklus mit Präfix nicht, gilt `adr/0015` §9.3: Der Aufräumer trägt den Ablauf allein, `jobs` startet mit `S3_LIFECYCLE_CHECK=off`. F17 setzte O3 voraus; Otto entscheidet dann neu.
 
-**Offen:** Standort des Buckets (G1).
+**Standort des Buckets (G1 = 1):** FSN1, wie der Server. Ob der Traffic zwischen Bucket und dediziertem Server frei ist, fragt Otto bei Hetzner (O-K1).
 
 ### 9.2 Modell der Vektorsuche (F15 = 1)
 
@@ -430,11 +434,11 @@ Netto je Monat, Stand 30.11.2026. Die Werte im M6-Plan §4.1 und §10 (Server 46
 | Server | AX42-1, FSN1 | **97,30** | P, Otto, Konfigurator 30.11.2026; Treffer auf der Preisseite passen (S) |
 | IPv4 | eine primäre IPv4 | **1,70** | P, Otto, Konfigurator 30.11.2026; S, docs.hetzner.com/general/infrastructure-and-availability/ipv4-pricing (von der Runde 06/2026 ausgenommen) |
 | Objektspeicher | Hetzner Object Storage, Grundpreis inkl. 1 TB Speicher und 1 TB Ausgang | **6,49** | S, hetzner.com/storage/object-storage/pricing (Treffer); +30 % ab 01.04.2026, vorher 4,99 € |
-| Sicherung | ~0,1 TB rotierende Dumps beim zweiten Anbieter (G2) | **0,70–1,50** (B2 in $, 1 : 1 gerechnet) | S: Backblaze B2 6,95 $/TB (upstash.com, 2026); Scaleway ~14,6 €/TB (Preisseite, Treffer, undatiert) |
+| Sicherung | ~0,1 TB rotierende Dumps bei Scaleway (G2 = 1) | **~1,50** | S: Scaleway ~14,6 €/TB (Preisseite, Treffer, undatiert) |
 | Domain | eine Domain, Registrar nach F7 | **0,30–1,00** | S: .de rund 3,30 €/Jahr, .eu rund 12 €/Jahr (hetzner.com/registrationrobot, domainoffer.net, Treffer 11/2026) |
 | Überwachung | Gratis-Stufe eines externen Dienstes; Beszel | 0 | S, M6-Plan §4.8 |
 | Images | GHCR, öffentliches Repo | 0 | S, Vorwissen |
-| **Summe Teil 1** | | **rund 106–108** | A |
+| **Summe Teil 1** | | **rund 107–108** | A |
 | Mit der A-Reihe | Objektspeicher bis ~1 TB mehr (`adr/0039` §9) | +5–9 | S, widersprüchlich: 0,0067 €/TB·h (2024, ~4,9 €/TB) bis 8,70 €/TB (2026) |
 | Einmalig | Einrichtung AX42-1 | **49** | P, Otto, Konfigurator 30.11.2026 |
 | Einmalig | Messung M6-01 | < 1,50 | P, `m6-01-messung-rechenort.md` §9b (R-H 0,33 €, AWS erwartet unter 1 $) |
@@ -446,10 +450,10 @@ Nicht enthalten: Umsatzsteuer, Rechtsrat (M6-12, M6-14), Teil 2.
 
 | # | Punkt | Stand | Wer, wann |
 |---|---|---|---|
-| O-K1 | Ist Traffic zwischen Object Storage und einem dedizierten Server frei? Die Doku nennt internen Traffic in `eu-central` frei, sagt aber nichts zu Robot-Servern | S | Otto beim Support, vor M6-03 |
-| O-K2 | Mindestlaufzeit und Kündigungsfrist des AX42-1; fällt die Einrichtung bei einem Umzug (ECC, §5.5) wieder an? Laut Treffer kündbar zum gewählten Tag, tagesgenaue Abrechnung; die Serverbörse hat keine Einrichtung und keine Mindestlaufzeit | S | Otto, vor der Bestellung |
-| O-K3 | Preis je TB über 1 TB im Object Storage 2026 | S, widersprüchlich | Otto auf der Preisseite, vor A4/A6 |
-| O-K4 | ECC-Varianten: Eine FAQ von Hetzner nimmt den AX42 von den ECC-Optionen aus, die AX-Tabelle nennt ECC als RAM-Option; AX42-2, EX63-1 und EX63-4 fanden sich in keinem Treffer. Es gilt Ottos Konfigurator (P) | S gegen P | Otto, vor der Wiedervorlage §5.5 |
+| O-K1 | Ist Traffic zwischen Object Storage und einem dedizierten Server frei? Die Doku nennt internen Traffic in `eu-central` frei, sagt aber nichts zu Robot-Servern | S | Otto fragt bei Hetzner, vor M6-03 |
+| O-K2 | ~~Mindestlaufzeit, Kündigung, Einrichtung beim Umzug~~ **erledigt** (Otto, 30.11.2026): laut Produktseite AX42 keine Mindestlaufzeit, Kündigung 30 Tage zum Monatsende [S]; Einrichtungsgebühr je Bestellung, beim Umzug (§5.5) also erneut [A] | S, A | — |
+| O-K3 | Preis je TB über 1 TB im Object Storage 2026 | S, widersprüchlich | Otto fragt bei Hetzner, vor A4/A6 |
+| O-K4 | ECC-Varianten: Eine FAQ von Hetzner nimmt den AX42 von den ECC-Optionen aus, die AX-Tabelle nennt ECC als RAM-Option; AX42-2, EX63-1 und EX63-4 fanden sich in keinem Treffer. **Belegt** durch Ottos Konfigurator-Screenshots vom 30.11.2026: AX42-2 (ECC, 187,30 €), EX63-4 (ECC, 237,30 €) [P, Otto] | P | Otto prüft vor der Wiedervorlage §5.5 neu |
 
 O1 aus dem M6-Plan §11 ist damit erledigt bis auf den Preis des Object Storage über 1 TB (O-K3); der Grundpreis bleibt S.
 
@@ -494,6 +498,16 @@ O1 aus dem M6-Plan §11 ist damit erledigt bis auf den Preis des Object Storage 
 **G6 — Annahme dieses ADR?**
 1. Angenommen wie vorliegend, mit den Antworten auf G1–G5 **(Empfehlung)**
 2. Mit Änderungen (bitte nennen)
+
+## 13a. Antworten Otto (30.11.2026)
+
+- **G1 = 1:** Bucket in FSN1 (§9.1).
+- **G2 = 1:** Sicherung bei Scaleway Object Storage (§6.4).
+- **G3 = 1:** Prüfsummen nur in `compose.prod.yaml`; `docker-compose.yml` bleibt (§5.2).
+- **G4 = 1:** Alarm auf `checksum_failures` (M6-09), `pg_amcheck` im Restore-Test (M6-08) (§5.3).
+- **G5 = 1:** Der Check der App lässt in `licenses/` keine Einstufung durch (§8.1).
+- **G6 = 1:** ADR angenommen.
+- **Ergänzungen:** O-M2 an M6-05 (Einrichtung des Resolvers), M6-13 prüft nur nach (§4.3). O-K2 erledigt (§11). O-K4: AX42-2 und EX63-4 als P (Otto) belegt, vor der Wiedervorlage ECC neu prüfen. O-K1 und O-K3 fragt Otto bei Hetzner.
 
 ---
 

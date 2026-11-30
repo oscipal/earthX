@@ -883,7 +883,7 @@ Normalisierung folgen je als eigene Aufgabe (`plans/m4/m4-processing-kern.md`).
 | Thema | Empfehlung |
 |---|---|
 | Cloud-Anbieter | erst nach Inkrement 4 entscheiden; Kriterien: Datennähe, Egress, EU/CH, kein Lock-in |
-| Cloud-Anbieter — *Nachtrag M6-02 (30.11.2026)* | **entschieden** (Otto, 30.11.2026; `adr/0042`): Hetzner Dedicated AX42-1 in FSN1 mit Hetzner Object Storage, Sicherung bei einem zweiten Anbieter; Identity-Provider bleibt offen bis M6-15 |
+| Cloud-Anbieter — *Nachtrag M6-02 (30.11.2026)* | **entschieden** (Otto, 30.11.2026; `adr/0042`): Hetzner Dedicated AX42-1 in FSN1 mit Hetzner Object Storage in FSN1, Sicherung bei Scaleway; Identity-Provider bleibt offen bis M6-15 |
 | Identity-Provider | selbst gehostet vs. verwaltet; nach Datenschutz- und Betriebsaufwand |
 | Volle openEO-API anbieten | erst, wenn ein Partner oder Nutzer sie verlangt; Rezept bleibt übersetzbar |
 | Redis ja/nein | erst einführen, wenn Postgres als Cache messbar nicht reicht |

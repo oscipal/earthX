@@ -534,7 +534,7 @@ Zum Vergleich (Fassung 1): Hetzner Cloud CCX33 mit Volume rund 165 €, CCX43 ru
 
 Nicht enthalten: Rechtsrat (M6-12, M6-14), Teil 2 (Identity-Provider je nach M6-15; selbst betrieben ohne Lizenzkosten [A]), Umsatzsteuer.
 
-**Nachtrag M6-02 (30.11.2026, `adr/0042` §11):** Die Tabelle ist überholt. Neu gerechnet: Server AX42-1 97,30 €, IPv4 1,70 € [P, Otto, Konfigurator 30.11.2026], Object Storage 6,49 € [S], Sicherung 0,70–1,50 € [S], Domain 0,30–1,00 € [S], Überwachung und Images 0; **Summe rund 106–108 € je Monat netto**, dazu 49 € Einrichtung einmalig. Mit der A-Reihe +5–9 € für ~1 TB mehr im Object Storage [S, widersprüchlich]. ECC (AX42-2) kostete +90 € je Monat.
+**Nachtrag M6-02 (30.11.2026, `adr/0042` §11):** Die Tabelle ist überholt. Neu gerechnet: Server AX42-1 97,30 €, IPv4 1,70 € [P, Otto, Konfigurator 30.11.2026], Object Storage 6,49 € [S], Sicherung bei Scaleway ~1,50 € [S, G2 = 1], Domain 0,30–1,00 € [S], Überwachung und Images 0; **Summe rund 107–108 € je Monat netto**, dazu 49 € Einrichtung einmalig. Mit der A-Reihe +5–9 € für ~1 TB mehr im Object Storage [S, widersprüchlich]. ECC (AX42-2) kostete +90 € je Monat.
 
 ---
 
@@ -558,7 +558,7 @@ Nicht enthalten: Rechtsrat (M6-12, M6-14), Teil 2 (Identity-Provider je nach M6-
 | O14 | Rechtstexte (Impressum, Datenschutzerklärung, Nutzungsbedingungen), Attribution der Basiskarte (UI-02) | offen | Otto mit Rechtsrat, M6-12 |
 | O15 | Primärtexte RFC 9309, 9110, 6585 | S | bei Bedarf; die Regeln sind in `gateway` schon umgesetzt (M5-18) |
 
-**Nachtrag M6-02 (30.11.2026, `adr/0042` §11):** **O1 ist erledigt** bis auf den Preis des Object Storage (Grundpreis weiter S, über 1 TB O-K3): Preis, Platten, Einrichtung und IPv4 stehen aus Ottos Konfigurator fest (P); Traffic des Servers unbegrenzt. Neu offen sind O-K1 (Traffic zwischen Object Storage und dediziertem Server), O-K2 (Laufzeit, Einrichtung beim Umzug), O-K3 (Preis je TB über 1 TB) und O-K4 (ECC-Varianten in Suchtreffern nicht bestätigt), siehe `adr/0042` §11. O5 ist mit M6-01 beantwortet; O-M1 hängt an M6-05, O-M2 an M6-13, falls M6-05 es nicht schon klärt (Otto, Auftrag M6-02; `adr/0042` §4.3).
+**Nachtrag M6-02 (30.11.2026, `adr/0042` §11):** **O1 ist erledigt** bis auf den Preis des Object Storage (Grundpreis weiter S, über 1 TB O-K3): Preis, Platten, Einrichtung und IPv4 stehen aus Ottos Konfigurator fest (P); Traffic des Servers unbegrenzt. Neu offen sind O-K1 (Traffic zwischen Object Storage und dediziertem Server) und O-K3 (Preis je TB über 1 TB); Otto fragt bei Hetzner. O-K2 (keine Mindestlaufzeit, Kündigung 30 Tage zum Monatsende; Einrichtung je Bestellung) und O-K4 (ECC-Modelle als P belegt) sind erledigt, siehe `adr/0042` §11. **O7 entfällt:** Sicherungsziel ist Scaleway (G2 = 1). O5 ist mit M6-01 beantwortet; O-M1 und O-M2 hängen an M6-05 (O-M2 mit der Einrichtung des Resolvers); M6-13 prüft O-M2 nur nach (Otto, 30.11.2026; `adr/0042` §4.3).
 
 Für eine zweite Runde mit Primärquellen müssten die Hosts aus §4 (Einleitung) für die Sitzung freigegeben werden.
 
@@ -669,7 +669,7 @@ Beantwortet am 30.11.2026, siehe §12a. Die Fragen bleiben im Wortlaut der Fassu
 
 **Folgen [A]:** Für M6-01 und den Server gilt die Freigabe der Kosten erst mit der jeweiligen Bestellung durch Otto (Projektplan §1.1). Postgres läuft selbst im Compose (kein verwaltetes Postgres bei Hetzner). Die Antworten gehen mit M6-02 in den ADR „Betrieb auf einem Server“.
 
-**Nachtrag M6-02 (30.11.2026):** Die Antworten stehen als Entscheidung in `adr/0042` (Entwurf). **F3 ist neu entschieden** (Otto, 30.11.2026, 14:55): AX42-1 in FSN1, 64 GB ohne ECC, 2 × 512 GB NVMe im RAID 1; das ersetzt den Punkt F3 oben (Begründung und Ausgleich in §4.2). Neue Fragen G1–G6 an Otto stehen in `adr/0042` §13.
+**Nachtrag M6-02 (30.11.2026):** Die Antworten stehen als Entscheidung in `adr/0042` (angenommen am 30.11.2026). **F3 ist neu entschieden** (Otto, 30.11.2026, 14:55): AX42-1 in FSN1, 64 GB ohne ECC, 2 × 512 GB NVMe im RAID 1; das ersetzt den Punkt F3 oben (Begründung und Ausgleich in §4.2). Die Fragen G1–G6 aus `adr/0042` §13 hat Otto am 30.11.2026 mit je 1 beantwortet (`adr/0042` §13a).
 
 ---
 
