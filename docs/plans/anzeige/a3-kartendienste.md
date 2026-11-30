@@ -505,3 +505,10 @@ Weiterleitungen einer `robots.txt` zu folgen.
   - Ein `421` auf `robots.txt` erlaubt nicht mehr alles, der Host ruht dann für den Lauf.
   - Im Prüfschritt ist ein bleibendes `421` `unchecked` (`misdirected`), ohne Versuch und nicht als Fehler des Dienstes.
 - **Betroffen:** rund 2 450 WMS an den Brandenburger `geoportal-*.de`-Hosts (`hosts.csv`).
+
+**F12 = 1 (Otto, 30.11.2026), gebaut:**
+- `gateway` folgt einer `robots.txt`, die weiterleitet, bis zu fünf Mal, auch an einen Host außerhalb der Allowlist
+  (RFC 9309 §2.3.1.2).
+- Jeder Schritt geht nur über `https` an eine öffentliche Adresse, wie jede andere Anfrage.
+- Gelesen werden nur die Regeln; der fremde Host bleibt für jede andere Anfrage gesperrt.
+- Eine Weiterleitung an `http`, an eine private Adresse oder über fünf Schritte hinaus lässt den Host weiter ruhen.
