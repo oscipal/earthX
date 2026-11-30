@@ -14,13 +14,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -P
 
 Was das Skript tut, in dieser Reihenfolge:
 
-1. Prüft: Repo-Wurzel, sauberer Arbeitsstand, `gh` angemeldet, kein Harvest-Lauf (weder `lauf.lock` mit lebendem Prozess noch ein Container der Dienste des Profils `harvest`). Sonst bricht es ab.
-2. Merkt sich den aktuellen Branch und holt den PR mit `gh pr checkout`.
+1. Prüft: Repo-Wurzel, sauberer Arbeitsstand, `gh` angemeldet, kein Harvest-Lauf (weder `lauf.lock` mit lebendem Prozess noch ein Container der Dienste des Profils `harvest`). Sonst bricht es ab. Danach hält es selbst `..\earthx-ausgaben\lauf.lock`, das Lock des Harvest-Laufs, bis zum Schluss: Startest du währenddessen den Harvest, meldet er „Ein Lauf laeuft schon“ und bricht ab. Ein Lock, dessen Prozess nicht mehr lebt, übernimmt es.
+2. Merkt sich den aktuellen Branch und die Image-ID jedes Dienstes mit `build:`, dann holt es den PR mit `gh pr checkout`.
 3. Sucht Blöcke in den Dateien `docs/plans/**/*.md`, die der PR ändert. Blöcke in anderen Dateien zählen nicht.
 4. Lehnt Blöcke ab, die gegen die Regeln unten verstoßen (Vorprüfung), zeigt den Block und fragt J/N.
 5. Setzt die Ausgabe auf UTF-8 und `$out` auf `..\earthx-ausgaben\<pr>-<name>\`. Dieser Ordner liegt neben dem Checkout, nie darin; das Skript prüft es.
 6. Führt den Block in einem eigenen PowerShell-Prozess aus und schreibt das Protokoll nach `$out\lauf.txt`. Den ausgeführten Block legt es als `$out\block.ps1` daneben.
-7. Wechselt immer zurück auf den gemerkten Branch, auch nach einem Fehler. Der lokale Branch des PR bleibt stehen.
+7. Wechselt immer zurück auf den gemerkten Branch, auch nach einem Fehler. Der lokale Branch des PR bleibt stehen. Danach baut es die Dienste neu, deren Image-ID sich geändert hat (ein Block mit `docker compose run --build` überschreibt das Image gleichen Namens mit dem Stand des Branches), mit `docker compose --profile harvest build <dienste>` aus dem Branch, auf den es zurückgegangen ist; das ist meist `main`. Das alte Image bleibt ohne Namen übrig (`docker image prune`). Zuletzt gibt es das Lock frei.
 8. Nennt zum Schluss die Dateien in `$out` mit Pfad. Ein Block, der das Repo verändert hat, ist ein Fehler.
 
 Das Skript ruft selbst keine Quelle ab.
@@ -57,7 +57,3 @@ Vorbild für den Aufbau eines Blocks ist `a2a-zaehlung` in `docs/plans/anzeige/a
 - **Keine Rückfrage im Block** (`Read-Host`): Der Block läuft ohne Eingabe.
 - **Ausgaben, die Otto weitergibt**, enthalten keine Secrets, internen URLs, Kennungen oder exakten AOIs (`CLAUDE.md`, Unverrückbar).
 - **Der Plan nennt den Aufruf** mit PR-Nummer und Namen, damit Otto ihn nur noch einfügt.
-
-## Offen
-
-- **Lokale Images.** Ein Block mit `docker compose run --build` baut das Image des Dienstes aus dem Branch und überschreibt das lokale Image gleichen Namens. Wie das Skript es danach auf den Stand von `main` zurückstellt, ist noch nicht entschieden (Frage im PR). Bis dahin: `docker compose build <dienst>` auf `main`.
