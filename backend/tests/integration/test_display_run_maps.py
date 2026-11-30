@@ -30,7 +30,7 @@ from earthx.catalog.registry import LicenseInfo, LicenseTier
 from earthx.discovery.cycle import display_file, display_findings
 from earthx.discovery.display_run import run_display, run_numbers, summary_text
 from earthx.discovery.steering import Steering
-from earthx.gateway import GatewayResponse, RobotsDisallowed
+from earthx.gateway import GatewayResponse, HostResting, RobotsDisallowed
 from tests.integration.listed_rows import insert_row
 
 RULES = DisplayRules(paid_offer=False)
@@ -82,6 +82,8 @@ class _Services:
         host = url.split("/")[2]
         query = {key.upper(): unquote_value(value) for key, value in split_query(url)[1]}
         self.asked.append((host, query.get("REQUEST", "")))
+        if host.startswith("resting"):
+            raise HostResting("the host was paused after repeated failures", host=host)
         if query.get("REQUEST") == "GetCapabilities":
             text = WMS.replace("maps.example.org", host)
             if host.startswith("plain"):
@@ -111,6 +113,9 @@ def _open(services: _Services) -> Callable:
             async def get(self, url: str, **_: object) -> GatewayResponse:
                 assert url.split("/")[2] in policy.allowed_hosts
                 return services.answer(url)
+
+            def crawl_delay(self, host: str) -> float | None:
+                return 5.0 if host.startswith("slow") else 1.0 if host.startswith("calm") else None
 
         yield _Gateway()
 
@@ -211,3 +216,20 @@ def test_a_block_whose_tiles_robots_txt_forbids_is_never_stacked(conn: psycopg.C
     assert servable_blocks(conn, TERMS, RULES, ()) == {}
     state = conn.execute("SELECT state FROM public.earthx_listed_display WHERE dataset_id = 'entry-closed'").fetchone()
     assert state == ("display_review",)
+
+
+def test_a_host_asking_for_a_long_crawl_delay_gets_no_map_image(conn: psycopg.Connection, tmp_path: Path) -> None:
+    _entry(conn, "entry-slow", "slow.example.org", "lic-k1")
+    _entry(conn, "entry-calm", "calm.example.org", "lic-k1")
+    run = _run(conn, tmp_path, _Services())
+    assert run.probed == {("map-wms", "K1", "crawl_delay"): 1, ("map-wms", "K1", "block"): 1}
+    assert run.checked == {("map-wms", "passed", "ok"): 1}
+
+
+def test_a_resting_host_is_asked_again_next_run_without_an_attempt(conn: psycopg.Connection, tmp_path: Path) -> None:
+    _entry(conn, "entry-resting", "resting.example.org", "lic-k1")
+    for day in (DAY, DAY + timedelta(days=1), DAY + timedelta(days=2), DAY + timedelta(days=3)):
+        run = _run(conn, tmp_path, _Services(), day=day)
+        assert run.probed == {("map-wms", "K1", "host_resting"): 1}
+    row = conn.execute("SELECT outcome, reason, attempts FROM public.earthx_display_check").fetchone()
+    assert row == ("unchecked", "host_resting", 1)

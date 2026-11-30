@@ -17,7 +17,7 @@ from earthx.catalog.display_profiles import read_display_profiles
 from earthx.catalog.licences import LicenceTerm
 from earthx.catalog.listed import BlockReason, BlockRule, BlockScope
 from earthx.catalog.registry import LicenseInfo, LicenseTier
-from earthx.discovery.display_queue import ListedRow, build_display_queue
+from earthx.discovery.display_queue import ListedRow, build_display_queue, host_cap
 from earthx.discovery.steering import Hold, Steering
 
 NOW = datetime(2026, 11, 29, 12, tzinfo=UTC)
@@ -204,3 +204,30 @@ def test_a_profile_takes_at_most_its_amount_per_run() -> None:
                                 probes=ALL_PROBES, now=NOW)
     assert [c.row.dataset_id for c in queue.due] == ["src.r0", "src.r1"]
     assert queue.numbers()["later"] == {"raster-file": 2}
+
+
+@pytest.mark.parametrize(
+    ("rules", "interval", "cap"),
+    [
+        (RULES, None, 500),  # 60 min at 1 s and 6 requests would be 600; max_per_host 500
+        (RULES, 2.0, 300),
+        (RULES, 0.2, 500),  # a probe never goes faster than 1 s
+        (replace(RULES, budget_minutes=10), None, 100),
+        (replace(RULES, budget_minutes=1, max_per_host=500), 30.0, 1),
+    ],
+)
+def test_a_host_takes_what_its_spacing_fits_into_the_budget(rules: DisplayRules, interval, cap: int) -> None:
+    assert host_cap(rules, interval) == cap
+
+
+def test_a_host_takes_at_most_its_amount_per_run_and_the_rest_waits_without_a_note() -> None:
+    rules = replace(RULES, max_per_host=2)
+    other = {"format": "WMS", "href": "https://tiles.example.org/wms?service=WMS"}
+    rows = [_row(f"src.m{i}", WMS) for i in range(4)] + [_row("src.t0", other)]
+    queue = _queue(rows, rules=rules)
+    assert [c.row.dataset_id for c in queue.due] == ["src.m0", "src.m1", "src.t0"]
+    assert [c.row.dataset_id for c in queue.later] == ["src.m2", "src.m3"] and not queue.stopped
+    slow = build_display_queue(rows, profiles=PROFILES, terms=TERMS, rules=replace(RULES, budget_minutes=1),
+                               blocked=(), steering=NO_STEERING, probes=ALL_PROBES, now=NOW,
+                               host_intervals={"maps.example.org": 20.0})
+    assert [c.row.dataset_id for c in slow.due] == ["src.m0", "src.t0"]

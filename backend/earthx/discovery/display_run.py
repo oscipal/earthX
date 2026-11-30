@@ -114,6 +114,17 @@ def _reason(error: GatewayError) -> str:
     return "gateway"
 
 
+#: What a probe met that says nothing of the service (A3 F10): the host rested or did not answer this run. Such a probe
+#: is ``unchecked``, counts for no attempt and comes again next run; a refusal of robots.txt stays a note (rule 7).
+TRANSIENT = frozenset({"host_resting", "unreachable"})
+
+
+def _crawl_delay(gateway: object, host: str) -> float:
+    """The Crawl-delay the gateway read for ``host``, 0 without one (a gateway of a test may not read robots.txt)."""
+    ask = getattr(gateway, "crawl_delay", None)
+    return (ask(host) or 0.0) if callable(ask) else 0.0
+
+
 def gateway_fetch(gateway: Gateway) -> Fetch:
     """A fetch through ``gateway``: an answer of the source with its status, or :class:`Unanswered` with a code."""
 
@@ -223,7 +234,7 @@ def _host(url: object) -> str:
 
 async def _probe_all(
     due: Sequence[DisplayCandidate], open_gateway: OpenGateway, hosts: Mapping[str, HostLimit], deadline: float,
-    clock: Callable[[], float],
+    clock: Callable[[], float], max_crawl_delay: float,
 ) -> list[tuple[DisplayCandidate, Draft | Note]]:
     if not due:
         return []
@@ -244,6 +255,10 @@ async def _probe_all(
                     found = Note(error.reason)
                 except Exception:  # one broken document must not end the run; only a code is kept
                     found = Note("probe_error")
+                # A host that asks for a long Crawl-delay would load a tile every few seconds: no map image (F11).
+                if isinstance(found, Draft) and _crawl_delay(gateway, _host(candidate.resource.get("href"))) \
+                        > max_crawl_delay:
+                    found = Note("crawl_delay")
                 results.append((candidate, found))
 
         await asyncio.gather(*(one(c) for c in due))
@@ -254,6 +269,8 @@ async def _check_all(
     blocks: Sequence[DueBlock], deep: frozenset[str], rules: DisplayRules, open_gateway: OpenGateway,
     hosts: Mapping[str, HostLimit], deadline: float, clock: Callable[[], float],
 ) -> dict[str, BlockCheck]:
+    """The check of every block; one whose tile host asks for a Crawl-delay above ``max_crawl_delay`` fails it (F11),
+    so it is never stacked and a visible one is hidden."""
     checkable = [b for b in blocks if b.bounds is not None]
     if not checkable:
         return {}
@@ -275,6 +292,8 @@ async def _check_all(
                     results[block.dataset_id] = await check_block(
                         block.address, block.bounds, fetch, rules, deep=block.dataset_id in deep
                     )
+                    if _crawl_delay(gateway, block.host) > rules.max_crawl_delay:
+                        results[block.dataset_id] = BlockCheck(Verdict("failed", "crawl_delay"))
                 except Exception:  # one broken answer must not end the run; only a code is kept
                     results[block.dataset_id] = BlockCheck(Verdict("unchecked", "check_error"))
 
@@ -312,11 +331,13 @@ def run_display(
     if max_per_profile is not None:
         profiles = {name: replace(p, per_run=min(p.per_run, max_per_profile)) for name, p in profiles.items()}
     with conn.transaction(force_rollback=dry_run):
+        intervals = {host: limit.interval_s for host, limit in hosts.items() if limit.interval_s is not None}
         queue = build_display_queue(read_rows(conn), profiles=profiles, terms=terms, rules=rules, blocked=blocked,
-                                    steering=steering, probes=frozenset(PROBES), now=started)
+                                    steering=steering, probes=frozenset(PROBES), now=started, host_intervals=intervals)
         run.queue = queue.numbers()
         results: list[CheckResult] = []
-        for candidate, found in asyncio.run(_probe_all(queue.due, open_gateway, hosts, deadline, clock)):
+        for candidate, found in asyncio.run(_probe_all(queue.due, open_gateway, hosts, deadline, clock,
+                                                       rules.max_crawl_delay)):
             host = _host(candidate.resource.get("href") if candidate.resource else None)
             if isinstance(found, Draft) and extent_mismatch(found.address.bounds, candidate.row.footprint,
                                                             candidate.row.extent_basis):
@@ -327,7 +348,8 @@ def run_display(
                 run.notes[(candidate.profile.name, found.reason)] += 1
                 for item in found.detail:
                     run.note_details[(candidate.profile.name, found.reason, item)] += 1
-                results.append(CheckResult(candidate.row.dataset_id, candidate.profile.name, host, None, "noted",
+                outcome = "unchecked" if found.reason in TRANSIENT else "noted"
+                results.append(CheckResult(candidate.row.dataset_id, candidate.profile.name, host, None, outcome,
                                            found.reason))
                 continue
             tier = grant_of_ref(candidate.row.license_ref or "", terms, rules).tier
