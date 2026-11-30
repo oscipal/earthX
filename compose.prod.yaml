@@ -1,0 +1,274 @@
+# Production overlay of the compose topology (M6-03; adr/0042 §6.1; docs/plans/m6/m6-03-produktions-compose.md):
+#
+#   docker compose -f docker-compose.yml -f compose.prod.yaml <command>
+#
+# docker-compose.yml stays the one topology for local runs and CI. This file changes only what differs on the server:
+# images by digest instead of `build`, no published port, restart, limits, rotated logs, Postgres for 64 GB with data
+# checksums, and the provider's S3 instead of Garage (adr/0012 K7). Every service of docker-compose.yml has an entry
+# here; backend/tests/compose/test_compose_prod.py fails for a new service of the base file until it has one.
+#
+# Needs Docker Compose 2.24.4 or newer (`!reset`, `!override`). No value of a secret, no address of our server and no
+# domain in this file. What the server provides is a required variable: an unset or empty one stops every compose
+# command with this overlay, so nothing falls back to a local build or to Garage.
+#   EARTHX_IMAGE_POSTGRES, EARTHX_IMAGE_APP, EARTHX_IMAGE_SEARCH   image references with digest (M6-07)
+#   EARTHX_SECRETS_DIR   absolute directory outside the checkout that holds the key files (M6-06)
+#   S3_BUCKET            the bucket in the Hetzner Object Storage (M6-06)
+#
+# Limits are for the AX42-1 (8 cores, 16 threads, 64 GB; adr/0042 §4.2) after the budget of the M6 plan §3. `cpus`
+# counts threads. The long-running services together hold 50 GB, which leaves room for one harvest step at a time,
+# the proxy, the system and the kernel's page cache.
+
+x-logging: &logging
+  # The local driver rotates by size and compresses; the 14 days of adr/0042 §6.5 are M6-09's.
+  driver: local
+  options:
+    max-size: "20m"
+    max-file: "5"
+
+x-app: &app
+  image: ${EARTHX_IMAGE_APP:?the app image with digest (M6-07)}
+  build: !reset null
+  ports: !reset []
+  logging: *logging
+
+x-search: &search
+  <<: *app
+  image: ${EARTHX_IMAGE_SEARCH:?the search image with digest (M6-07)}
+
+# One step of a harvest run (M6-10 runs them one after another): I/O-bound, waits on hosts.
+x-harvest-step: &harvest-step
+  <<: *app
+  deploy:
+    resources:
+      limits: {memory: 4g, cpus: "2"}
+
+x-measure: &measure
+  <<: *app
+  deploy:
+    resources:
+      limits: {memory: 2g, cpus: "2"}
+
+# The provider's S3 (adr/0015 §9.3): the endpoint is the provider's public one, so the browser reaches signed result
+# links at the same address. Path style and the lifecycle check keep their defaults until the check on the real
+# bucket (plan §5) says otherwise.
+x-s3-env: &s3-env
+  S3_ENDPOINT: https://fsn1.your-objectstorage.com
+  S3_PUBLIC_ENDPOINT: https://fsn1.your-objectstorage.com
+  S3_REGION: fsn1
+  S3_BUCKET: ${S3_BUCKET:?the bucket in the Hetzner Object Storage (M6-06)}
+
+services:
+  postgres:
+    image: ${EARTHX_IMAGE_POSTGRES:?the postgres image with digest (M6-07)}
+    build: !reset null
+    ports: !reset []
+    logging: *logging
+    restart: unless-stopped
+    # Settings for 64 GB after the M6 plan §3 (10-15 GB of data at 10^6 listed entries):
+    # - shared_buffers 12GB: the hot heaps and the HNSW index (1.1 GB at 10^6, M5-41) stay in memory;
+    # - effective_cache_size 20GB: shared_buffers plus the page cache left inside the 28 GB limit;
+    # - maintenance_work_mem 2GB: the whole HNSW graph of 10^6 rows fits, so a rebuild does not spill (pgvector);
+    # - work_mem 64MB: wide sorts of the search stay in memory (M5-66 F7 had 16MB for a laptop).
+    command:
+      - postgres
+      - -c
+      - shared_buffers=12GB
+      - -c
+      - effective_cache_size=20GB
+      - -c
+      - maintenance_work_mem=2GB
+      - -c
+      - work_mem=64MB
+    # A parallel HNSW build and parallel queries take shared memory from /dev/shm; Docker's default is 64 MB.
+    shm_size: 3g
+    # Time for the checkpoint of a fast shutdown, so a deploy does not end in crash recovery.
+    stop_grace_period: 60s
+    environment:
+      # adr/0042 §5.2, G3 = 1: only here. Works only on an empty data directory, i.e. the first start on the server.
+      POSTGRES_INITDB_ARGS: --data-checksums
+    deploy:
+      resources:
+        limits: {memory: 28g, cpus: "8"}
+
+  pgstac-migrate:
+    <<: *app
+    deploy:
+      resources:
+        limits: {memory: 1g, cpus: "1"}
+
+  catalog-load:
+    <<: *search
+    environment:
+      EARTHX_PROFILE: cloud
+    # Embeds the new entries of the search (M5-23: 64 texts/s on 4 cores).
+    deploy:
+      resources:
+        limits: {memory: 4g, cpus: "4"}
+
+  materialize:
+    <<: *app
+    environment:
+      EARTHX_PROFILE: cloud
+    deploy:
+      resources:
+        limits: {memory: 2g, cpus: "2"}
+
+  harvest:
+    <<: *harvest-step
+    environment:
+      EARTHX_PROFILE: cloud
+
+  harvest-report:
+    <<: *harvest-step
+
+  harvest-grants:
+    <<: *harvest-step
+
+  harvest-cycle:
+    <<: *harvest-step
+
+  harvest-tick:
+    <<: *harvest-step
+    environment:
+      EARTHX_PROFILE: cloud
+
+  harvest-linkcheck:
+    <<: *harvest-step
+
+  harvest-display:
+    <<: *harvest-step
+
+  harvest-propose:
+    <<: *harvest-step
+
+  harvest-registers:
+    <<: *harvest-step
+
+  onboarding-queue:
+    <<: *app
+    deploy:
+      resources:
+        limits: {memory: 1g, cpus: "1"}
+
+  harvest-spellings:
+    <<: *harvest-step
+
+  measure-tiles:
+    <<: *measure
+    environment:
+      EARTHX_PROFILE: cloud
+
+  bev-probe:
+    <<: *measure
+
+  m5-21-capture:
+    <<: *measure
+
+  meteoswiss-probe:
+    <<: *measure
+
+  # Garage is the local store only; production uses the provider's S3 (adr/0012 K7, adr/0042 §9.1, F17 = 1).
+  objectstore-secrets: !reset null
+  objectstore: !reset null
+  objectstore-init: !reset null
+
+  api:
+    <<: *search
+    restart: unless-stopped
+    environment:
+      <<: *s3-env
+      EARTHX_PROFILE: cloud
+      EARTHX_SOURCE_INSTANCES: "1"
+    # The key files of M6-06 at the paths docker-compose.yml names in S3_*_KEY_FILE.
+    volumes: !reset []
+    secrets:
+      - source: s3-api-access-key
+        target: /run/secrets/objectstore/access_key
+      - source: s3-api-secret-key
+        target: /run/secrets/objectstore/secret_key
+    depends_on: !override
+      postgres:
+        condition: service_healthy
+      catalog-load:
+        condition: service_completed_successfully
+    # The model of the vector search, about 0.7 GB (M5-23, adr/0042 §9.2).
+    deploy:
+      resources:
+        limits: {memory: 4g, cpus: "4"}
+
+  tiler:
+    <<: *app
+    restart: unless-stopped
+    environment:
+      <<: *s3-env
+      EARTHX_PROFILE: cloud
+      EARTHX_SOURCE_INSTANCES: "1"
+    volumes: !reset []
+    secrets:
+      - source: s3-tiler-access-key
+        target: /run/secrets/objectstore/access_key
+      - source: s3-tiler-secret-key
+        target: /run/secrets/objectstore/secret_key
+    depends_on: !override
+      postgres:
+        condition: service_healthy
+      catalog-load:
+        condition: service_completed_successfully
+    # GDAL cache and threads; the only part that waits on users (M6 plan §3).
+    deploy:
+      resources:
+        limits: {memory: 6g, cpus: "6"}
+
+  worker:
+    <<: *app
+    restart: unless-stopped
+    environment:
+      <<: *s3-env
+    volumes: !reset []
+    secrets:
+      - source: s3-jobs-access-key
+        target: /run/secrets/objectstore/access_key
+      - source: s3-jobs-secret-key
+        target: /run/secrets/objectstore/secret_key
+    depends_on: !override
+      postgres:
+        condition: service_healthy
+      catalog-load:
+        condition: service_completed_successfully
+    # Two slots of at most 1.5 GB each (M5-30) plus the supervisor and the pyramid thread.
+    deploy:
+      resources:
+        limits: {memory: 8g, cpus: "4"}
+
+  harvester:
+    <<: *app
+    restart: unless-stopped
+    environment:
+      EARTHX_HARVESTER_SCHEDULE: "on"
+      EARTHX_PROFILE: cloud
+    depends_on: !override
+      postgres:
+        condition: service_healthy
+      catalog-load:
+        condition: service_completed_successfully
+    deploy:
+      resources:
+        limits: {memory: 4g, cpus: "2"}
+
+  # proxy (M6-04): the one service with published ports (80, 443). It serves the static files of the frontend image
+  # (frontend/Dockerfile) and passes the paths of frontend/vite.config.ts on to api and tiler.
+
+# The key files of each process, written by Otto (M6-06), mode 0600, outside the checkout.
+secrets:
+  s3-api-access-key:
+    file: ${EARTHX_SECRETS_DIR:?absolute directory of the key files (M6-06)}/s3-api/access_key
+  s3-api-secret-key:
+    file: ${EARTHX_SECRETS_DIR:?absolute directory of the key files (M6-06)}/s3-api/secret_key
+  s3-tiler-access-key:
+    file: ${EARTHX_SECRETS_DIR:?absolute directory of the key files (M6-06)}/s3-tiler/access_key
+  s3-tiler-secret-key:
+    file: ${EARTHX_SECRETS_DIR:?absolute directory of the key files (M6-06)}/s3-tiler/secret_key
+  s3-jobs-access-key:
+    file: ${EARTHX_SECRETS_DIR:?absolute directory of the key files (M6-06)}/s3-jobs/access_key
+  s3-jobs-secret-key:
+    file: ${EARTHX_SECRETS_DIR:?absolute directory of the key files (M6-06)}/s3-jobs/secret_key
