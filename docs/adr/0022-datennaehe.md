@@ -2,7 +2,7 @@
 
 - **Status:** **Angenommen** von Otto am 2026-10-30. F1–F7 jeweils nach Empfehlung (§9); die Rechtsfrage zur Datenhaltung in der Schweiz (F7) bleibt bis M6 offen. **Stufe 2 der Messung (Test-VMs, kostet Geld) läuft nur nach ausdrücklicher Freigabe durch Otto** (§8.3).
   - Nummer 0022: Am 30.10.2026 gab es weder auf `main` noch in einem offenen PR ein `adr/0022`.
-  - **Messung:** Stufe 1 lief am 30.10. und 01.11.2026, Stufe 2 am 30.11.2026 (M6-01). Ergebnis: Option 1 hält eingeschränkt (§8.5).
+  - **Messung:** Stufe 1 lief am 30.10. und 01.11.2026, Stufe 2 am 30.11.2026 (M6-01). Ergebnis: Option 1 hält eingeschränkt; Otto behält sie ohne Änderung, mit AX42-1 in FSN1 (§8.5).
 - **Datum:** 2026-10-30
 - **Aufgabe:** NM4-48 laut `docs/plans/querschnitt/nm4-48-datennaehe.md` (Backlog Nr. 48).
 - **Autonomiestufe:** C. Kein Produktivcode. Es gibt keine Änderung an `backend/`, `frontend/`, `scripts/`, Fixtures, `.github/`, `.claude/` oder `CLAUDE.md`. Gemessen wurde nur lokal mit dem vorhandenen Gerüst `scripts/tile-bench/` gegen eine synthetische Quelle (§3).
@@ -738,7 +738,8 @@ R3 und R4 entfallen nach F4 = 2 und F6 = 1. Gegenüber §8.2 und §8.3 haben sic
 **Folgen:**
 
 - `§7.6`: Die Shortlist ist mit der Form „ein Server“ und Ottos Serverwahl überholt. M6-02 hält die Wahl fest, mit den Zahlen oben als gemessenem Nachteil.
-- Was aus den verfehlten Schwellen folgt, ist **nicht entschieden**. Der Plan nennt die Optionen (F4 Sentinel-2, F5 Standort, §9b.5); Otto wählt.
+- **Entschieden (Otto, 30.11.2026), F4 = 1:** Option 1 bleibt ohne Änderung. Sentinel-2 bleibt bei Earth Search mit kalten Kacheln von rund 4,7–5,4 s serverseitig, bis EOPF-Zarr operativ ist (F5 = 1 dieses ADR, Wiedervorlage `adr/0017`); kein JP2-Lesepfad, kein Worker-Pool in Oregon.
+- **Entschieden (Otto, 30.11.2026), F5 = 1:** AX42-1 in FSN1 bleibt; der Abstand zu Frankfurt kommt als gemessener Nachteil in M6-02.
 
 ---
 
@@ -783,7 +784,7 @@ R3 und R4 entfallen nach F4 = 2 und F6 = 1. Gegenüber §8.2 und §8.3 haben sic
 
 ## 10. Was offen bleibt
 
-- **Messung:** Stufe 1 und 2 gelaufen (§8.5). Offen bleiben P1 mit einem EU-Datensatz auf dem AX-Server und die Folgen aus S1, S3 und S4 (Optionen im Plan M6-01 §9b.5).
+- **Messung:** Stufe 1 und 2 gelaufen (§8.5). Die Folgen aus S1, S3 und S4 sind entschieden (§8.5). Offen bleibt P1 mit einem EU-Datensatz auf dem AX-Server (M6-05 oder M6-13).
 - **CDSE:**
   - Form der `href` im STAC;
   - Filter nach Orbit, Polarisation und MGRS;

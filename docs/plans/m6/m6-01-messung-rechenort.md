@@ -17,7 +17,7 @@
 4. **Messung auf der VM** mit zwei Bash-Dateien, die die VM aus diesem Plan zieht (§4.2); **Nutzersicht** mit einem `local-check`-Block auf Ottos Rechner über einen SSH-Tunnel (§4.4). Der Block hält die Regeln aus `docs/lokale-pruefung.md` ein; drei Punkte passen nicht ganz, Vorschlag in §4.5.
 5. **Auswertung:** S1–S3 für R1 wie `adr/0022` §8.4, S1 und S3 auf die Summe aus Auswahl und Kachel; für R-H S1/S2 wie R1 plus S4 „R-H höchstens 0,5 s langsamer als R1“; verfehlt R-H S4, nennt der Bericht die Folgen als Optionen (§6). O5 beantwortet Q0/Q1 von R-H (§7).
 6. **Freigabe (Otto, 30.11.2026):** F1 = 1 (höchstens 6 € brutto), F2 = 1 ergänzt, F3 = 1 mit eigenem Wegwerf-Schlüssel (§9a).
-7. **Ergebnis (§9b):** S2 erfüllt (Q1 von Frankfurt zu ES-S1, DEM, EOPF 44–56 ms). S1 und S3 verfehlt: Kalte Sentinel-2-Kachel von Frankfurt 4,7 s, Oregon ist aus Ottos Sicht schneller (3,0 gegen 4,8 s). Die Kipp-Schwellen sind nicht erreicht, **Option 1 hält eingeschränkt**. R-H (FSN1) liegt 0,78 s über R1, ganz durch den längeren Weg nach Oregon; für EU-Quellen ist der Unterschied Q0 5 gegen 1 ms. O5: FSN1 → Frankfurt 5 ms, Wien 10 ms, Warschau 22 ms. Folgen als Optionen F4 und F5, Otto entscheidet.
+7. **Ergebnis (§9b):** S2 erfüllt (Q1 von Frankfurt zu ES-S1, DEM, EOPF 44–56 ms). S1 und S3 verfehlt: Kalte Sentinel-2-Kachel von Frankfurt 4,7 s, Oregon ist aus Ottos Sicht schneller (3,0 gegen 4,8 s). Die Kipp-Schwellen sind nicht erreicht, **Option 1 hält eingeschränkt**. R-H (FSN1) liegt 0,78 s über R1, ganz durch den längeren Weg nach Oregon; für EU-Quellen ist der Unterschied Q0 5 gegen 1 ms. O5: FSN1 → Frankfurt 5 ms, Wien 10 ms, Warschau 22 ms. Otto: F4 = 1 (Option 1 bleibt, Sentinel-2 bis EOPF bei Earth Search), F5 = 1 (AX42-1 in FSN1 bleibt, Abstand als Nachteil in M6-02).
 
 ---
 
@@ -610,7 +610,10 @@ Beantwortet am 30.11.2026 (§9a); die Fragen bleiben im Wortlaut stehen.
 - **F3 = 1 mit Bedingungen:** eigener Schlüssel nur für diese Messung, außerhalb des Repos (`~/.ssh/earthx-messung`); nach der Messung löschen und bei AWS und Hetzner entfernen (§5, Schritt 8).
 - **Ergänzungen:** (a) Ausweichen bei R-H erst Standort, dann Typ (§2.1); (b) S1 und S3 auf die Summe aus Auswahl und Kachel, P1 nicht eins zu eins mit Stufe 1 vergleichbar (§6); (c) keine `"` in Argumenten an native Programme im Block (§4.5); (d) die Länge des Plans ist in Ordnung, weil die ausführbaren Blöcke den Großteil ausmachen.
 
-Die Zeile im Entscheidungslog folgt mit Teil 2 (§8).
+- **F4 = 1 (nach der Messung, §9b.5):** Option 1 bleibt ohne Änderung; Sentinel-2 bleibt bei Earth Search, kalte Kacheln brauchen serverseitig rund 4,7 s (Frankfurt) bzw. 5,4 s (FSN1), bis EOPF-Zarr operativ ist (Wiedervorlage `adr/0017`, `adr/0022` F5 = 1). Kein JP2-Lesepfad, kein Worker-Pool in Oregon.
+- **F5 = 1 (nach der Messung, §9b.5):** AX42-1 in FSN1 bleibt; der Abstand zu Frankfurt (+0,8 s bei kalten Kacheln aus Oregon, für EU-Quellen abgeleitet rund +0,1 s) kommt als gemessener Nachteil in M6-02.
+
+Die Antworten stehen in der Log-Zeile zu M6-01 vom 30.11.2026.
 
 ---
 
@@ -703,6 +706,8 @@ S4 misst damit, wie das Modell es vorgesehen hat, nur den längeren Weg nach Ore
 
 ### 9b.5 Optionen für Otto (keine automatische Entscheidung, F2)
 
+**Beantwortet (Otto, 30.11.2026): F4 = 1, F5 = 1** (§9a). Die Optionen bleiben im Wortlaut stehen.
+
 **F4 — Sentinel-2 aus Oregon (S1 und S3 verfehlt)?**
 1. Option 1 bleibt ohne Änderung. Sentinel-2 kalt dauert serverseitig rund 4,7 s in Frankfurt bzw. 5,4 s in FSN1, bis EOPF-Zarr operativ ist (Wiedervorlage `adr/0017`, `adr/0022` F5 = 1). Warme Kacheln brauchen 0,24–0,31 s **(Empfehlung)**.
 2. Zusätzlich Sentinel-2 aus JP2 in Frankfurt prüfen. Anonym lesbar (`206`), Q1 41–45 ms von R1 und R-H. Das braucht einen eigenen Lesepfad; JP2 ist nicht cloud-optimiert (`adr/0022` F5, Option 2).
@@ -720,7 +725,7 @@ S4 misst damit, wie das Modell es vorgesehen hat, nur den längeren Weg nach Ore
 | O-M1 | P1/P2 mit einem EU-Datensatz (z. B. Copernicus DEM) auf dem AX-Server nachmessen; prüft die abgeleiteten +0,1 s gegen Frankfurt und S3 für EU-Quellen | M6-05 oder M6-13 |
 | O-M2 | Auf dem AX-Server die Zeiten von DNS und TLS zu EODC einzeln messen (`curl -w` mit `time_namelookup`, `time_connect`, `time_appconnect`); bei langsamem DNS einen anderen Resolver prüfen | M6-05 |
 | O-M3 | AWS-Betrag nur nachtragen, wenn er über 2 $ liegt (erwartet unter 1 $; R-H 0,33 € steht fest) | Otto |
-| O-M4 | Antworten auf F4 und F5 | Otto, spätestens mit M6-02 |
+| O-M4 | ~~Antworten auf F4 und F5~~ **erledigt:** F4 = 1, F5 = 1 (Otto, 30.11.2026, §9a) | — |
 
 ---
 
