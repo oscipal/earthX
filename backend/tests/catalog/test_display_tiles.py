@@ -4,13 +4,19 @@ from __future__ import annotations
 
 import pytest
 
+from earthx.catalog.display import DisplayKind
 from earthx.catalog.display_tiles import (
     TILE_REQUESTS,
+    BlockAddress,
     Tile,
     accept_image,
     check_bounds,
     check_tiles,
+    quote_value,
+    split_query,
     tile_bounds_3857,
+    unquote_value,
+    with_query,
 )
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\0" * 32
@@ -86,8 +92,8 @@ def test_the_bounds_of_a_tile_in_web_mercator() -> None:
     assert (west, south) == pytest.approx((0.0, 0.0)) and east == north
 
 
-def test_no_kind_has_a_way_to_ask_for_tiles_before_a3() -> None:
-    assert TILE_REQUESTS == {}
+def test_a3_asks_for_the_tiles_of_wms_and_wmts_only() -> None:
+    assert set(TILE_REQUESTS) == {DisplayKind.MAP_WMS, DisplayKind.MAP_WMTS}
 
 
 @pytest.mark.parametrize(
@@ -151,3 +157,62 @@ def test_a_block_too_coarse_for_a_tile_outside_has_none() -> None:
 def test_the_grid_of_a_low_zoom_holds_each_tile_once() -> None:
     tiles = check_tiles((-100.0, -60.0, 100.0, 60.0), outside_degrees=10, max_zoom=8, deep=True)
     assert tiles is not None and all(len(set(grid)) == len(grid) for grid in tiles.deep)
+
+
+# --- The tile request of A3 (A3 plan §2, §3) ---------------------------------------------------------------------------
+
+WMS = BlockAddress(DisplayKind.MAP_WMS, "https://maps.example.org/ows?map=/x.map&SERVICE=WMS&VERSION=1.3.0"
+                   "&REQUEST=GetMap&CRS=EPSG:3857", "v1", layer="roads,rivers", style=None, format="image/png",
+                   legend="https://maps.example.org/legend.png")
+
+
+def _query(url: str) -> dict[str, str]:
+    return {key: unquote_value(value) for key, value in split_query(url)[1]}
+
+
+def test_a_wms_tile_is_a_get_map_of_its_box_in_metres() -> None:
+    url = TILE_REQUESTS[DisplayKind.MAP_WMS].tile(WMS, Tile(1, 1, 0), 256)
+    query = _query(url)
+    assert url.startswith("https://maps.example.org/ows?map=/x.map&SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap")
+    assert query["CRS"] == "EPSG:3857" and query["LAYERS"] == "roads,rivers" and query["STYLES"] == ""
+    assert (query["WIDTH"], query["HEIGHT"], query["FORMAT"], query["TRANSPARENT"]) == ("256", "256", "image/png", "TRUE")
+    box = [float(v) for v in query["BBOX"].split(",")]
+    assert box == pytest.approx(list(tile_bounds_3857(Tile(1, 1, 0))), abs=1e-3)
+    assert box[0] == pytest.approx(0.0, abs=1e-3) and box[3] == pytest.approx(20037508.3428, abs=1e-3)
+
+
+def test_a_wms_tile_in_jpeg_asks_for_no_transparency_and_names_its_style() -> None:
+    block = BlockAddress(DisplayKind.MAP_WMS, "https://maps.example.org/wms?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap"
+                         "&SRS=EPSG:3857", "v", layer="Ortho Foto", style="grau", format="image/jpeg")
+    url = TILE_REQUESTS[DisplayKind.MAP_WMS].tile(block, Tile(3, 4, 2), 512)
+    query = _query(url)
+    assert query["SRS"] == "EPSG:3857" and "CRS" not in query
+    assert query["TRANSPARENT"] == "FALSE" and query["STYLES"] == "grau" and query["WIDTH"] == "512"
+    assert "LAYERS=Ortho%20Foto" in url
+
+
+def test_a_wmts_tile_fills_the_template() -> None:
+    block = BlockAddress(DisplayKind.MAP_WMTS, "https://tiles.example.org/wmts/roads/default/gm/{zz}/{y}/{x}.png", "v",
+                         layer="roads", style="default", format="image/png", tile_matrix_set="gm")
+    assert TILE_REQUESTS[DisplayKind.MAP_WMTS].tile(block, Tile(5, 17, 11), 256) == (
+        "https://tiles.example.org/wmts/roads/default/gm/05/11/17.png")
+    block = BlockAddress(DisplayKind.MAP_WMTS, "https://tiles.example.org/wmts?TILEMATRIX=EPSG:3857:{z}&TILEROW={y}"
+                         "&TILECOL={x}", "v", layer="roads", format="image/png", tile_matrix_set="EPSG:3857")
+    assert TILE_REQUESTS[DisplayKind.MAP_WMTS].tile(block, Tile(12, 2140, 1420), 256).endswith(
+        "TILEMATRIX=EPSG:3857:12&TILEROW=1420&TILECOL=2140")
+
+
+@pytest.mark.parametrize("kind", [DisplayKind.MAP_WMS, DisplayKind.MAP_WMTS])
+def test_the_legend_is_the_address_of_the_source_or_none(kind: DisplayKind) -> None:
+    request = TILE_REQUESTS[kind]
+    assert request.legend(WMS) == "https://maps.example.org/legend.png"
+    assert request.legend(BlockAddress(kind, "https://maps.example.org/x", "v", legend=None)) is None
+    assert request.legend(BlockAddress(kind, "https://maps.example.org/x", "v", legend="style")) is None
+
+
+def test_a_query_is_read_and_written_without_urllib() -> None:
+    assert unquote_value("a%20b+c%C3%A4%zz%2") == "a b cä%zz%2"
+    assert quote_value("Straßen & Wege/1:2,3") == "Stra%C3%9Fen%20%26%20Wege/1:2,3"
+    assert split_query("https://x.example.org/p?a=1&&b=&c#frag") == ("https://x.example.org/p", [("a", "1"), ("b", ""), ("c", "")])
+    assert with_query("https://x.example.org/p", [("map", "%2Fx")], {"Q": "a b"}) == "https://x.example.org/p?map=%2Fx&Q=a%20b"
+    assert with_query("https://x.example.org/p", []) == "https://x.example.org/p"

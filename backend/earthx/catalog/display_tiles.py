@@ -7,8 +7,9 @@ the route through ``readers``.
 
 - :func:`check_tiles` picks the zoom at which the extent is 2–4 tiles wide, the tiles at its centre and two corners, a
   place far outside it, and for the sample 3 × 3 tiles at two more zoom levels.
-- :data:`TILE_REQUESTS` holds per kind of block how to ask for a tile and a legend. It is empty here: A3 hooks in WMS
-  and WMTS, A9 OGC API; a block of a kind without an entry is never checked (and never shown).
+- :data:`TILE_REQUESTS` holds per kind of block how to ask for a tile and a legend: a WMS ``GetMap`` in EPSG:3857 and a
+  WMTS tile of a Web Mercator matrix set (A3); A9 adds OGC API. A block of a kind without an entry is never checked (and
+  never shown).
 - :func:`accept_image` says why an answer is no image of the source: status, type, size, signature. An error message
   of a WMS (``ServiceException``) never passes, whatever type its header names.
 """
@@ -16,7 +17,7 @@ the route through ``readers``.
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -30,10 +31,16 @@ __all__ = [
     "CheckTiles",
     "Tile",
     "TileRequest",
+    "WmsRequest",
+    "WmtsRequest",
     "accept_image",
     "check_bounds",
     "check_tiles",
+    "quote_value",
+    "split_query",
     "tile_bounds_3857",
+    "unquote_value",
+    "with_query",
 ]
 
 #: The highest latitude of Web Mercator.
@@ -85,8 +92,83 @@ class TileRequest(Protocol):
     def legend(self, block: BlockAddress) -> str | None: ...
 
 
-#: Per kind of block, how its tiles are asked for. A3 adds ``map_wms`` and ``map_wmts``; A9 ``map_ogcapi``.
-TILE_REQUESTS: dict[DisplayKind, TileRequest] = {}
+# The query of an address, read and written here: ``urllib`` is ``gateway``'s alone (KLAERUNGEN B8).
+_SAFE = frozenset(b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~,:/")
+_HEX = frozenset(b"0123456789abcdefABCDEF")
+
+
+def quote_value(text: str) -> str:
+    """A value of a query, percent-encoded as UTF-8; ``,``, ``:`` and ``/`` stay (lists of layers, codes of a CRS, media types)."""
+    return "".join(chr(b) if b in _SAFE else f"%{b:02X}" for b in text.encode("utf-8"))
+
+
+def unquote_value(text: str) -> str:
+    """A value of a query as it was meant: ``+`` a space, ``%XX`` a byte of UTF-8."""
+    raw, out, i = text.replace("+", " ").encode("utf-8"), bytearray(), 0
+    while i < len(raw):
+        if raw[i] == 0x25 and i + 2 < len(raw) and raw[i + 1] in _HEX and raw[i + 2] in _HEX:
+            out.append(int(raw[i + 1:i + 3], 16))
+            i += 3
+        else:
+            out.append(raw[i])
+            i += 1
+    return out.decode("utf-8", "replace")
+
+
+def split_query(url: str) -> tuple[str, list[tuple[str, str]]]:
+    """An address without fragment as its part before ``?`` and its pairs, each as written (not decoded)."""
+    base, _, query = url.split("#", 1)[0].partition("?")
+    pairs = [(key, value) for key, _, value in (part.partition("=") for part in query.split("&")) if key]
+    return base, pairs
+
+
+def with_query(base: str, pairs: Sequence[tuple[str, str]], values: Mapping[str, str] | None = None) -> str:
+    """``base`` with the pairs as written, then ``values`` encoded (:func:`quote_value`)."""
+    parts = [f"{key}={value}" for key, value in pairs]
+    parts += [f"{key}={quote_value(value)}" for key, value in (values or {}).items()]
+    return f"{base}?{'&'.join(parts)}" if parts else base
+
+
+class WmsRequest:
+    """A ``GetMap`` of a block ``map_wms``: its ``endpoint`` names the address with ``SERVICE``, ``VERSION``,
+    ``REQUEST`` and ``CRS`` (1.3.0) or ``SRS`` (1.1.1); the tile adds layer, style, format, size and the box in metres
+    of EPSG:3857, whose axes are east and north in either version."""
+
+    def tile(self, block: BlockAddress, tile: Tile, size: int) -> str:
+        base, pairs = split_query(block.endpoint)
+        west, south, east, north = tile_bounds_3857(tile)
+        return with_query(base, pairs, {
+            "LAYERS": block.layer or "",
+            "STYLES": block.style or "",
+            "FORMAT": block.format or "image/png",
+            "TRANSPARENT": "FALSE" if block.format == "image/jpeg" else "TRUE",
+            "WIDTH": str(size),
+            "HEIGHT": str(size),
+            "BBOX": f"{west:.4f},{south:.4f},{east:.4f},{north:.4f}",
+        })
+
+    def legend(self, block: BlockAddress) -> str | None:
+        return block.legend if block.legend and block.legend != "style" else None
+
+
+class WmtsRequest:
+    """A tile of a block ``map_wmts``: its ``endpoint`` is the template of the source with ``{z}`` (``{zz}`` where the
+    matrices are named with two digits), ``{x}`` (column) and ``{y}`` (row) of a Web Mercator matrix set of 256 px
+    tiles; the probe filled in everything else. ``size`` is that of the set."""
+
+    def tile(self, block: BlockAddress, tile: Tile, size: int) -> str:
+        return (block.endpoint.replace("{zz}", f"{tile.z:02d}").replace("{z}", str(tile.z))
+                .replace("{x}", str(tile.x)).replace("{y}", str(tile.y)))
+
+    def legend(self, block: BlockAddress) -> str | None:
+        return block.legend if block.legend and block.legend != "style" else None
+
+
+#: Per kind of block, how its tiles are asked for (A3); A9 adds ``map_ogcapi``.
+TILE_REQUESTS: dict[DisplayKind, TileRequest] = {
+    DisplayKind.MAP_WMS: WmsRequest(),
+    DisplayKind.MAP_WMTS: WmtsRequest(),
+}
 
 
 @dataclass(frozen=True, slots=True)
