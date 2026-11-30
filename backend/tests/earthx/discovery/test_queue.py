@@ -649,6 +649,34 @@ def test_the_display_way_orders_map_images_before_rasters() -> None:
     assert [d.entry.id for d in queue.section("go")] == ["portal.b", "portal.a"]
 
 
+def test_a_form_whose_probe_is_not_hooked_in_waits_for_its_task() -> None:
+    ctx = _context(steering=STEERING, display_forms={"cog": DisplayKind.RASTER}, display_waiting={"cog": "A6"})
+    decision = decide(_entry("p", source="portal"), ctx)
+    assert (decision.way, decision.held) == (Way.DISPLAY, True)
+    assert [r.note for r in decision.reasons if r.code == "display_probe"] == [
+        "the probe of its display profile comes with A6"
+    ]
+    ready = replace(ctx, display_forms={"cog": DisplayKind.RASTER, "wms": DisplayKind.MAP_WMS})
+    entry = _entry("p", source="portal", change=_format_of("wms"))
+    assert not decide(entry, ready).held
+
+
+def test_way_display_skips_the_full_way() -> None:
+    ctx = _context(steering=replace(STEERING, way={"stac.dem-1": "display"}), display_forms={"cog": DisplayKind.RASTER})
+    decision = decide(_entry(), ctx)
+    assert decision.way is Way.DISPLAY and "way_display" in _codes(decision)
+
+
+def test_the_context_takes_the_forms_from_the_display_profiles() -> None:
+    from earthx.catalog.datasets import CATALOG_DIR
+    from earthx.discovery.queue import load_context
+
+    ctx = load_context(CATALOG_DIR, today=date(2026, 11, 29))
+    assert ctx.display_forms == {"cog": DisplayKind.RASTER, "geotiff": DisplayKind.RASTER, "tiff": DisplayKind.RASTER}
+    # No probe is hooked in before A3; raster-file's comes with A6.
+    assert ctx.display_waiting == {"cog": "A6", "geotiff": "A6", "tiff": "A6"}
+
+
 # --- Reading and output -----------------------------------------------------------------------------------------------
 
 

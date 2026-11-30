@@ -1,0 +1,13 @@
+# A Web Map Tile Service 1.0.0 (adr/0039 §8.2): the probe reads the capabilities (layer, a tile matrix set
+# GoogleMapsCompatible or one of its kind, formats, styles) and makes a block map_wmts.
+profile: map-wmts
+way: display
+kind: map_wmts
+cost: 0
+per_run: 2000
+probe_from: A3
+recognizes:
+  formats: [WMTS, WMTSSRVC, OGCWMTS]
+  services: [wmts]
+probe:
+  max_bytes: 2097152

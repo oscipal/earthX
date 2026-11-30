@@ -1,7 +1,41 @@
-# The rules of the display way for listed entries (adr/0039 §7.2, §8.4). Read by catalog-load and checked like every
-# file of the image; A2 adds the rules of the approval by rules.
+# The rules of the display way for listed entries (adr/0039 §7.2, §8.3, §8.4; A2 plan §3). Read by catalog-load and the
+# check step harvest-display, and checked like every file of the image. Values as proposed in adr/0039 [A]; adjust them
+# after the first runs. Nothing here is graded by hand: a block becomes visible only by these rules (Otto, 28.11.2026).
 
 # Off while EarthX has no paid offer. The task of M6 that brings one sets it to true as part of its acceptance (F8,
 # Otto 28.11.2026): every display block of a K4 licence is then hidden at the next catalog-load (reason licence_switch)
 # and comes back without a new import when it is false again.
 paid_offer: false
+
+# Minutes of checking per run; what is left comes next run.
+budget_minutes: 60
+# Width and height of a tile asked for, in pixels (256 or 512, adr/0039 §4.2), and the largest tile and legend read.
+tile_size: 256
+max_tile_bytes: 2097152
+max_legend_bytes: 1048576
+# Not empty: at least this share of covering pixels (alpha > 0) in at least one of the three tiles.
+min_cover_share: 0.005
+# Right place: the tile at a place at least outside_min_degrees outside the extent covers less than this share.
+outside_max_cover_share: 0.005
+outside_min_degrees: 10
+# Not of one colour: at least this many colours over the three tiles (every fully transparent pixel one colour) and a
+# spread (standard deviation of the brightness on white, 0-255) of at least min_spread (A2 plan F6).
+min_colours: 2
+min_spread: 2.0
+# Guard per host and per profile in one run (rule 2, like linkcheck.yaml): at least this many blocks checked and at
+# least this share of them failed or without an answer: nothing is approved and nothing hidden for it.
+guard_min_checked: 20
+guard_failed_share: 0.25
+# Rule 3: a stack with more new blocks of one source than this waits for Otto.
+max_new_per_source: 5000
+# The sample of a run, checked deeper (3 x 3 tiles at two more zoom levels): drawn at random and aimed at new hosts,
+# new profiles and narrow passes. Rule 4: with more failures in it than sample_max_failed the stack waits.
+sample_random: 15
+sample_targeted: 15
+sample_max_failed: 1
+# A note of an abort rule waits this many days before the next attempt, at most max_attempts times without a new
+# version of the source (adr/0039 §8.3, abort rule 17).
+retry_days: 7
+max_attempts: 3
+# A visible block is checked again once its last check is older than this (rotation, about once a month; M5-24).
+recheck_days: 30

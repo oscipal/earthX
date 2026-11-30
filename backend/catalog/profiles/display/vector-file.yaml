@@ -1,0 +1,17 @@
+# A file of vector data, or a ZIP with exactly one (adr/0039 §8.2): the probe asks HEAD for size and ETag, for FGB and
+# GeoParquet the header by range; the import job (A4) makes the block vector.
+profile: vector-file
+way: display
+kind: vector
+cost: 1
+per_run: 200
+probe_from: A4
+recognizes:
+  formats: [SHP, SHAPE, SHAPEFILE, ESRISHAPEFILE, GPKG, GEOPACKAGE, GEOJSON, KML, KMZ, FLATGEOBUF, FGB, GEOPARQUET,
+            PARQUET, GML, ZIP]
+  media_types: [application/geopackage+sqlite3, application/geo+json, application/vnd.google-earth.kml+xml,
+                application/vnd.google-earth.kmz, application/flatgeobuf, application/vnd.apache.parquet,
+                application/x-parquet, application/gml+xml, application/zip]
+  extensions: [.shp, .gpkg, .geojson, .kml, .kmz, .fgb, .parquet, .gml, .zip]
+probe:
+  max_bytes: 2097152

@@ -4,8 +4,9 @@
 #
 # pin:                    candidates before all others, in this order
 # hold:                   candidates that wait: {id, reason (one line), since (day)}
-# way:                    a way forced against the rule of adr/0031 §8: <id>: full | listed
-#                         (`full` overrides only "series" and "profile with one model"; `listed` always)
+# way:                    a way forced against the rule of adr/0031 §8: <id>: full | display | listed
+#                         (`full` overrides only "series" and "profile with one model"; `display` skips the full way;
+#                         `listed` always). pin, hold and `listed` count in the display queue of a harvest run too.
 # hosts_confirmed:        new hosts confirmed for the full way (adr/0031 §9 case 7, F11): {host, confirmed_on}
 pin: []
 hold: []

@@ -330,8 +330,11 @@ def test_a_directory_of_profiles_holds_profiles_and_a_readme(tmp_path: Path):
     assert set(read_profiles(tmp_path)) == {"land-cover"}
 
 
-def test_the_display_profiles_of_adr_0039_are_not_read_yet(tmp_path: Path):
+def test_the_display_profiles_of_adr_0039_lie_apart(tmp_path: Path):
+    _write(tmp_path, _profile_data())
     (tmp_path / "display").mkdir()
+    assert set(read_profiles(tmp_path)) == {"land-cover"}
+    (tmp_path / "other").mkdir()
     with pytest.raises(ProfileError, match="adr/0039"):
         read_profiles(tmp_path)
 

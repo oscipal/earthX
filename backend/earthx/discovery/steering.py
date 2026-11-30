@@ -4,7 +4,7 @@ Every line names a candidate by its listed id (the file name under ``candidates/
 
 * ``pin``: before all others, in this order;
 * ``hold``: waits, with a reason and the day;
-* ``way``: a way forced against the rule of adr/0031 §8 (``full`` or ``listed``; ``display`` comes with adr/0039 A2);
+* ``way``: a way forced against the rule of adr/0031 §8: ``full``, ``display`` (adr/0039 §3, A2) or ``listed``;
 * ``hosts_confirmed``: new hosts Otto confirmed for the full way (adr/0031 §9 case 7, F11).
 
 Read as strictly as an entry: no anchors, no key twice, every key present, no other key. A licence grade, a legal
@@ -28,9 +28,8 @@ from earthx.catalog.registry import ENTRY_FILE_CONFIG
 __all__ = ["STEERABLE_WAYS", "STEERING_FILE", "ConfirmedHost", "Hold", "Steering", "load_steering"]
 
 STEERING_FILE = CATALOG_DIR / "onboarding.yaml"
-#: The ways ``way`` may force today. ``display`` is adr/0039 A2's: read then, refused before.
-STEERABLE_WAYS = ("full", "listed")
-_LATER_WAYS = {"display": "the display way comes with adr/0039 A2"}
+#: The ways ``way`` may force (the display way since adr/0039 A2).
+STEERABLE_WAYS = ("full", "display", "listed")
 _ID = re.compile(r"[a-z0-9][a-z0-9-]*\.[A-Za-z0-9][A-Za-z0-9._:@-]{0,254}")
 
 
@@ -110,8 +109,6 @@ def _check(name: str, steering: _File, today: date) -> None:
             raise _bad(name, f"hold[{index}].reason", "is one sentence on one line")
         _past(name, line.since, f"hold[{index}].since", today)
     for key, way in steering.way.items():
-        if way in _LATER_WAYS:
-            raise _bad(name, f"way.{key}", _LATER_WAYS[way])
         if way not in STEERABLE_WAYS:
             raise _bad(name, f"way.{key}", f"is one of {', '.join(STEERABLE_WAYS)}")
     for index, line in enumerate(steering.hosts_confirmed):

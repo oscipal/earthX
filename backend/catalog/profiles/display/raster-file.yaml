@@ -1,0 +1,18 @@
+# A raster file (adr/0039 §8.2): the TIFF header the probe already reads, else size and signature; shown directly where
+# it is tiled with overviews, else converted to a COG (A6). ECW and MrSID need a proprietary SDK: recognised and never
+# shown (abort rule 12).
+profile: raster-file
+way: display
+kind: raster
+cost: 2
+per_run: 50
+probe_from: A6
+recognizes:
+  formats: [TIFF, TIF, GEOTIFF, COG, JPEG2000, JP2, ASCIIGRID, AAIGRID, GRIDASCII, ASC, ESRIASCIIGRID, IMG, HFA,
+            ERDASIMAGINE]
+  media_types: [image/tiff, image/jp2]
+  extensions: [.tif, .tiff, .jp2, .asc, .img]
+  sniffed: [cog, geotiff, tiff]
+probe:
+  max_bytes: 2097152
+proprietary: [ECW, MRSID, SID]

@@ -1,0 +1,14 @@
+# A Web Feature Service 2.0 or OGC API Features (adr/0039 §8.2): capabilities or /collections/{id} and the number of
+# features; imported like a file up to the limit of §5.4 (A4), live above it (A7). Last in the order: the costliest.
+profile: vector-service
+way: display
+kind: vector
+cost: 3
+per_run: 200
+probe_from: A4
+recognizes:
+  formats: [WFS, WFSSRVC, OGCWFS, OGCAPIFEATURES]
+  media_types: [application/vnd.ogc.wfs_xml]
+  services: [wfs]
+probe:
+  max_bytes: 2097152

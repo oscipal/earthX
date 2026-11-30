@@ -7,5 +7,6 @@ Grund unter `deviations:`.
 `tests/catalog/test_profiles.py` hält jeden Eintrag gegen sein Profil; welches Feld wohin gehört, steht in
 `earthx/catalog/profiles.py` (Plan `docs/plans/m5/v2-profile.md` §3).
 
-Anzeige-Profile je Form aus `adr/0039` §8.2 kommen später in einen Unterordner `display/`; bis dahin ist ein
-Unterordner ein Fehler. Nichts hier kommt ins Image.
+Anzeige-Profile je Form aus `adr/0039` §8.2 liegen im Unterordner `display/` (eigene README, A2); jeder andere
+Unterordner ist ein Fehler. Nichts hier kommt ins Image; der Prüfschritt `harvest-display` liest `display/` aus dem
+Checkout.

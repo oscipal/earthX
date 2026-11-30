@@ -69,7 +69,7 @@ Ohne offene PRs ohne `--exclude`. Exit `1` heißt: eine Steuerungs-, Profil-, Li
 
 Auswertung, in dieser Reihenfolge:
 
-- `summary.go` = Zahl der Kandidaten, die der Lauf anbinden darf; die Liste `go` ist **schon in der Reihenfolge** von `adr/0031` §4.3 (`pin`, voll vor gelistet, Profil, Kategorien im Wechsel, älteste Freigabe). Der Lauf urteilt nicht über sie.
+- `summary.go` = Zahl der Kandidaten, die der Lauf anbinden darf; die Liste `go` ist **schon in der Reihenfolge** von `adr/0031` §4.3 (`pin`, voll vor gelistet, Profil, Kategorien im Wechsel, älteste Freigabe). Der Lauf urteilt nicht über sie. Er nimmt daraus nur Einträge mit `way: full`; einen Eintrag mit `way: display` zeigt der Harvest-Lauf (`adr/0039` A2), der Onboarding-Lauf nennt ihn nur im Bericht.
 - `summary.held`, `listed`, `removed`, `unreadable` und `stale_steering` gehen mit Zahlen und den Gründen (`reasons[].code`, `note`) in den Bericht. `summary.waiting_for_an_adapter` und `waiting_for_a_format` gehören **immer** hinein (Ergänzung 1 zu `adr/0031`: bis genug Adapter da sind, zählt die Zahl der Kandidaten mit Adapter).
 - **Höchstens 5 Kandidaten je Lauf** (F3 = 1, `adr/0031` §5.5); auf 10 erhöht nur Otto, nach zwei Wochen mit Messung.
 

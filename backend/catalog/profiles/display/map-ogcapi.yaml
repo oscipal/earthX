@@ -1,0 +1,12 @@
+# OGC API Tiles or Maps (adr/0039 §8.2): landing page, /conformance, a collection with WebMercatorQuad. None in the
+# count of 28.11.2026, so its probe rests with A9 (adr/0039 §10.2).
+profile: map-ogcapi
+way: display
+kind: map_ogcapi
+cost: 0
+per_run: 2000
+probe_from: A9
+recognizes:
+  formats: [OGCAPITILES, OGCAPIMAPS]
+probe:
+  max_bytes: 2097152

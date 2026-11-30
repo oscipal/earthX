@@ -36,12 +36,14 @@ from typing import Any, Protocol
 from earthx.adapters.stac_api import DIALECTS
 from earthx.catalog.datasets import CATALOG_DIR, read_registry
 from earthx.catalog.display import DisplayGrant, DisplayKind, DisplayRules, display_grant, read_display_rules
+from earthx.catalog.display_profiles import read_display_profiles
 from earthx.catalog.entry_files import EntryFileError, read_yaml
 from earthx.catalog.licences import LicenceCatalogue, load_licences, normal_statement
 from earthx.catalog.listed import BlockRule, BlockScope, load_blocked
 from earthx.catalog.profiles import Profile, read_profiles
 from earthx.catalog.registry import ConfigError, DatasetRegistry, LicenseTier, doi_name
 from earthx.catalog.sources import SourceConfig, SourceProtocol, read_sources
+from earthx.discovery.display_probe import PROBES
 from earthx.discovery.propose import licence_document
 from earthx.discovery.steering import Steering, load_steering
 from earthx.gateway import host_of
@@ -165,8 +167,10 @@ class Context:
     series: Mapping[str, str] = field(default_factory=dict)
     excluded: frozenset[str] = frozenset()
     display_rules: DisplayRules = DisplayRules(paid_offer=False)
-    #: The format of a file → the kind of display block a display profile makes of it (adr/0039 §8.2; empty until A2).
+    #: The format of a file → the kind of display block a display profile makes of it (adr/0039 §8.2).
     display_forms: Mapping[str, DisplayKind] = field(default_factory=dict)
+    #: The format of a file whose display profile has no probe yet → the task that brings it (abort rule 16).
+    display_waiting: Mapping[str, str] = field(default_factory=dict)
 
 
 class WayRule(Protocol):
@@ -347,10 +351,17 @@ class DisplayWay:
     confirms_hosts = False
     overridable: frozenset[str] = frozenset()
 
-    def _kinds(self, entry: QueueEntry, ctx: Context) -> list[DisplayKind]:
+    def _forms(self, entry: QueueEntry, ctx: Context) -> dict[str, DisplayKind]:
+        """The formats of the candidate's files a display profile recognises and the tier allows, with their kind."""
         tier = _display_grant(entry, ctx).tier
-        found = {ctx.display_forms.get(_format(check) or "") for check in entry.verify.get("files") or ()}
-        kinds = [kind for kind in found if kind is not None and tier is not None and tier.allows(kind)]
+        formats = {_format(check) or "" for check in entry.verify.get("files") or ()}
+        return {
+            fmt: kind for fmt in sorted(formats)
+            if (kind := ctx.display_forms.get(fmt)) is not None and tier is not None and tier.allows(kind)
+        }
+
+    def _kinds(self, entry: QueueEntry, ctx: Context) -> list[DisplayKind]:
+        kinds = set(self._forms(entry, ctx).values())
         return sorted(kinds, key=lambda kind: (_DISPLAY_COST[kind], kind.value))
 
     def blockers(self, entry: QueueEntry, ctx: Context) -> list[Reason]:
@@ -365,6 +376,13 @@ class DisplayWay:
         return []
 
     def stops(self, entry: QueueEntry, ctx: Context) -> list[Reason]:
+        """Abort rule 16 of adr/0039 §8.5: no recognised form has its probe yet. The other rules come with the probe
+        in the harvest run (``discovery.display_run``), not from the files of a candidate."""
+        forms = self._forms(entry, ctx)
+        tasks = sorted({task for fmt in forms if (task := ctx.display_waiting.get(fmt)) is not None})
+        if forms and all(fmt in ctx.display_waiting for fmt in forms):
+            return [Reason("display_probe", "adr/0039 §8.5 rule 16",
+                           f"the probe of its display profile comes with {', '.join(tasks)}")]
         return []
 
     def order_key(self, entry: QueueEntry, ctx: Context) -> tuple[int, str, tuple[str, ...]]:
@@ -730,6 +748,7 @@ def load_context(catalog: Path, *, today: date, excluded: Iterable[str] = ()) ->
     """The context of one ``catalog/`` folder; :class:`EntryFileError` or :class:`ConfigError` where a file is wrong."""
     registry = read_registry(catalog)
     sources = read_sources(catalog / "sources")
+    display_profiles = read_display_profiles(catalog / "profiles" / "display")
     entry_hosts, endpoints = set(), set()
     for config in registry:
         endpoint = getattr(config.source, "endpoint", None)
@@ -751,6 +770,9 @@ def load_context(catalog: Path, *, today: date, excluded: Iterable[str] = ()) ->
         adapter_endpoints=frozenset(endpoints),
         excluded=frozenset(excluded),
         display_rules=read_display_rules(catalog / "display_rules.yaml"),
+        display_forms={fmt: p.kind for p in display_profiles.values() for fmt in p.sniffed},
+        display_waiting={fmt: p.probe_from for p in display_profiles.values() for fmt in p.sniffed
+                         if p.name not in PROBES},
     )
 
 
