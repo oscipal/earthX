@@ -457,6 +457,16 @@ Nicht enthalten: Umsatzsteuer, Rechtsrat (M6-12, M6-14), Teil 2.
 
 O1 aus dem M6-Plan §11 ist damit erledigt bis auf den Preis des Object Storage über 1 TB (O-K3); der Grundpreis bleibt S.
 
+**Nachtrag M6-03 (30.11.2026):**
+
+- **O-K1 erledigt:** Traffic innerhalb der Netzwerkzone `eu-central` ist kostenlos, Eingang am dedizierten Server frei (Otto, 30.11.2026, docs.hetzner.com, Object Storage Overview) [P\*]. Der Weg zwischen Bucket in FSN1 (G1) und AX42-1 kostet also nichts.
+- **O-K3 erledigt:** Grundpreis 6,49 € je Monat inklusive 1 TB Speicher und 1 TB Ausgang; darüber 6,26 € je TB Speicher und 1,00 € je TB Ausgang, netto (Preisseite, Screenshot Otto 30.11.2026) [P].
+- **Folge für die Tabelle oben:**
+  - Die Zeile „Objektspeicher“ (6,49 €) ist jetzt P statt S.
+  - Die Zeile „Mit der A-Reihe“ wird: bis ~1 TB mehr Objekte rund **+6,26 €** je Monat [A]. Damit ist es das untere Ende der Spanne +5–9 €.
+  - Die Summe Teil 1 bleibt rund 107–108 €.
+- Umsetzung der Überlagerung: `compose.prod.yaml`, Plan `docs/plans/m6/m6-03-produktions-compose.md`. Den Lebenszyklus mit Präfix (O3, §9.1) prüft Otto am echten Bucket nach Plan §4.3.
+
 ---
 
 ## 12. Was nicht zu Teil 1 gehört (F16 = 1)
