@@ -25,8 +25,8 @@ HREF = "https://maps.example.org/ows?map=/srv/water.map&SERVICE=WMS"
 WMTS_HREF = "https://tiles.example.org/wmts/1.0.0/WMTSCapabilities.xml"
 
 
-def _wms(text: str = WMS_130, href: str = HREF) -> Found | str:
-    return read_wms(text.encode("utf-8"), href)
+def _wms(text: str = WMS_130, href: str = HREF, title: str | None = None) -> Found | str:
+    return read_wms(text.encode("utf-8"), href, title)
 
 
 def _wmts(text: str = WMTS, href: str = WMTS_HREF) -> Found | str:
@@ -359,3 +359,61 @@ def test_the_wmts_probe_makes_a_draft() -> None:
 def test_a_probe_without_capabilities_is_a_note(answer: Answer, note: str) -> None:
     found, _ = _probe("map-wms", HREF, answer)
     assert found == Note(note)
+
+
+# --- After Otto's trial run (A3 plan §13) ------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "supported",
+    [
+        "urn:ogc:def:crs:EPSG::3857",
+        "urn:ogc:def:crs:EPSG:6.18.3:3857",
+        "urn:ogc:def:crs:EPSG:6.18:3:3857",
+        "urn:x-ogc:def:crs:EPSG:3857",
+        "EPSG:3857",
+        "http://www.opengis.net/def/crs/EPSG/0/3857",
+        " urn:ogc:def:crs:EPSG::3857\n",
+    ],
+)
+def test_every_form_of_3857_in_a_matrix_set_is_recognised(supported: str) -> None:
+    found = _found(_wmts(WMTS.replace("urn:ogc:def:crs:EPSG::3857", supported)))
+    assert not found.alias and found.address.tile_matrix_set == "webmercator"
+
+
+def test_the_well_known_scale_set_is_recognised_whatever_the_crs_says() -> None:
+    text = WMTS.replace("<ows:SupportedCRS>urn:ogc:def:crs:EPSG::3857</ows:SupportedCRS>",
+                        "<ows:SupportedCRS>urn:ogc:def:crs:OGC:1.3:CRS84</ows:SupportedCRS>"
+                        "<WellKnownScaleSet>urn:ogc:def:wkss:OGC:1.0:GoogleMapsCompatible</WellKnownScaleSet>")
+    assert isinstance(_wmts(text), Found)
+
+
+def test_a_note_without_3857_names_the_crs_the_service_offers() -> None:
+    swiss = _wmts(WMTS.replace("urn:ogc:def:crs:EPSG::3857", "urn:ogc:def:crs:EPSG::2056"))
+    assert swiss == "no_3857" and swiss.detail == ("EPSG:2056", "EPSG:25832")
+    plain = _wms(WMS_130.replace("<CRS>EPSG:3857</CRS>", "<CRS>CRS:84</CRS>"))
+    assert plain == "no_3857" and plain.detail == ("EPSG:25832", "EPSG:4326")
+
+
+def test_an_ambiguous_wms_tells_whether_the_title_of_the_resource_names_a_layer() -> None:
+    nameless = WMS_130.replace("<Name>water</Name>\n      <Title>Water</Title>", "<Title>Water</Title>")
+    match = _wms(nameless, HREF, title="  LAKES ")
+    assert match == "layer_ambiguous" and match.detail == ("title_match", "named_le_10")
+    assert _wms(nameless, HREF, title="Something else").detail == ("no_title_match", "named_le_10")
+    assert _wms(nameless, HREF).detail == ("no_title_match", "named_le_10")
+
+
+def test_scale_hints_of_wms_111_become_zoom_levels() -> None:
+    # A diagonal of 0.5 m to 50 m a pixel: scales of about 1:1 263 to 1:126 269, so zoom 13 to 18.
+    hinted = WMS_111.replace("<Title>Parcels</Title>", '<Title>Parcels</Title><ScaleHint min="0.5" max="50"/>')
+    block = _found(_wms(hinted, "https://land.example.org/cgi/wms")).address
+    assert (block.min_zoom, block.max_zoom) == (13, 18)
+    broken = WMS_111.replace("<Title>Parcels</Title>", '<Title>Parcels</Title><ScaleHint min="0" max="inf"/>')
+    block = _found(_wms(broken, "https://land.example.org/cgi/wms")).address
+    assert (block.min_zoom, block.max_zoom) == (None, None)
+
+
+def test_the_probe_hands_the_details_to_the_run() -> None:
+    swiss = WMTS.replace("urn:ogc:def:crs:EPSG::3857", "urn:ogc:def:crs:EPSG::2056").encode("utf-8")
+    found, _ = _probe("map-wmts", WMTS_HREF, Answer(200, "application/xml", swiss))
+    assert found == Note("no_3857", ("EPSG:2056", "EPSG:25832"))

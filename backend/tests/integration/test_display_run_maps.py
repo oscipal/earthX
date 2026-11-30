@@ -30,7 +30,7 @@ from earthx.catalog.registry import LicenseInfo, LicenseTier
 from earthx.discovery.cycle import display_file, display_findings
 from earthx.discovery.display_run import run_display, run_numbers, summary_text
 from earthx.discovery.steering import Steering
-from earthx.gateway import GatewayResponse
+from earthx.gateway import GatewayResponse, RobotsDisallowed
 from tests.integration.listed_rows import insert_row
 
 RULES = DisplayRules(paid_offer=False)
@@ -92,6 +92,8 @@ class _Services:
                 text = text.replace("<westBoundLongitude>11.2", "<westBoundLongitude>5.0").replace(
                     "<eastBoundLongitude>11.6", "<eastBoundLongitude>16.0")
             return GatewayResponse(200, {"content-type": "text/xml"}, text.encode("utf-8"))
+        if host.startswith("closed") and query.get("REQUEST") == "GetMap":
+            raise RobotsDisallowed(host=host)
         if "/legend/" in url:
             return GatewayResponse(200, {"content-type": "image/png"}, _png(True, 0))
         assert query["REQUEST"] == "GetMap" and query["LAYERS"] == "water"
@@ -146,8 +148,13 @@ def test_a_wms_with_3857_is_probed_checked_and_shown_by_the_rules(conn: psycopg.
         ("map-wms", "K1", "extent_mismatch"): 1,
     }
     assert first.trial and first.decision == "pending" and first.checked == {("map-wms", "passed", "ok"): 2}
+    assert first.note_details == {("map-wms", "no_3857", "EPSG:25832"): 2, ("map-wms", "no_3857", "EPSG:4326"): 2}
+    assert first.deep == {("map-wms", "passed", "ok"): 2}
     numbers = run_numbers(first)
     assert ["map-wms", "K2", "no_3857", 1] in numbers["probed"]
+    assert ["map-wms", "passed", "ok", 2] in numbers["deep"]
+    page = display_file(numbers)
+    assert "- map-wms no_3857 EPSG:25832: 2" in page and "## Stichprobe tiefer je Profil, Ergebnis und Grund" in page
     text = summary_text(first)
     assert "map-wms K1+K2 3857_alias: 1" in text
     asked_maps = {host for host, request in services.asked if request == "GetMap"}
@@ -192,3 +199,15 @@ def test_a_small_run_probes_at_most_its_number_per_profile(conn: psycopg.Connect
     run = _run(conn, tmp_path, _Services(), max_per_profile=2)
     assert run.queue["due"] == {"map-wms": 2} and run.queue["later"] == {"map-wms": 1}
     assert sum(run.probed.values()) == 2
+
+
+def test_a_block_whose_tiles_robots_txt_forbids_is_never_stacked(conn: psycopg.Connection, tmp_path: Path) -> None:
+    _entry(conn, "entry-closed", "closed.example.org", "lic-k1")
+    services = _Services()
+    for day in (DAY, DAY + timedelta(days=1), DAY + timedelta(days=2)):
+        run = _run(conn, tmp_path, services, day=day)
+        assert run.checked == {("map-wms", "unchecked", "robots"): 1} and run.decision is None
+    apply_display_approvals(conn, read_display_approvals(tmp_path))
+    assert servable_blocks(conn, TERMS, RULES, ()) == {}
+    state = conn.execute("SELECT state FROM public.earthx_listed_display WHERE dataset_id = 'entry-closed'").fetchone()
+    assert state == ("display_review",)

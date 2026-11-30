@@ -18,7 +18,7 @@ import hashlib
 import json
 import math
 import re
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 from xml.etree.ElementTree import Element
@@ -33,6 +33,7 @@ from earthx.gateway import GatewayError, host_of
 __all__ = [
     "IMAGE_FORMATS",
     "Found",
+    "Refusal",
     "capabilities_url",
     "read_wms",
     "read_wmts",
@@ -74,6 +75,18 @@ class Found:
     address: BlockAddress
     attribution: str | None = None
     alias: bool = False
+
+
+class Refusal(str):
+    """The code of a note, with what the run may count of it (``detail``): the CRS a service names without EPSG:3857,
+    or how a WMS without a unique layer is made (A3 plan §13). Equal to its code; never an address or a name."""
+
+    detail: tuple[str, ...]
+
+    def __new__(cls, reason: str, detail: tuple[str, ...] = ()) -> Refusal:
+        made = super().__new__(cls, reason)
+        made.detail = detail
+        return made
 
 
 # --- Addresses ------------------------------------------------------------------------------------------------------
@@ -198,12 +211,16 @@ def _attribution(text: str | None) -> str | None:
 
 
 def _crs(text: str) -> str | None:
-    """A CRS as ``AUTHORITY:CODE``, from ``EPSG:3857``, ``urn:ogc:def:crs:EPSG::3857`` or ``…/def/crs/EPSG/0/3857``."""
-    upper = text.strip().upper()
-    found = (re.fullmatch(r"URN:OGC:DEF:CRS:([A-Z]+):[^:]*:(\d+)", upper)
-             or re.fullmatch(r"HTTPS?://WWW\.OPENGIS\.NET/DEF/CRS/([A-Z]+)/[^/]*/(\d+)", upper)
-             or re.fullmatch(r"([A-Z]+):(\d+)", upper))
+    """A CRS of EPSG or Esri as ``AUTHORITY:CODE``, in whatever form a server writes it: ``EPSG:3857``,
+    ``urn:ogc:def:crs:EPSG::3857``, ``urn:ogc:def:crs:EPSG:6.18.3:3857``, ``urn:x-ogc:def:crs:EPSG:3857``,
+    ``…/def/crs/EPSG/0/3857``. ``None`` for any other (``CRS:84``)."""
+    found = re.search(r"\b(EPSG|ESRI)\b.*?(\d+)\s*$", text.strip().upper())
     return f"{found.group(1)}:{found.group(2)}" if found else None
+
+
+def _codes(codes: Iterable[str]) -> tuple[str, ...]:
+    """The CRS a service names, as the run counts them: sorted, at most 12."""
+    return tuple(sorted(set(codes)))[:12]
 
 
 def _mercator(codes: frozenset[str] | set[str]) -> str | None:
@@ -239,6 +256,7 @@ class _Layer:
     styles: tuple[tuple[str, str | None], ...]
     attribution: str | None
     zooms: tuple[int | None, int | None]
+    title: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -262,8 +280,14 @@ def _wms_bounds(layer: Element) -> Bounds | None:
 
 
 def _wms_zooms(layer: Element, inherited: tuple[int | None, int | None]) -> tuple[int | None, int | None]:
-    """``MaxScaleDenominator`` gives the least zoom, ``MinScaleDenominator`` the greatest (WMS 1.3.0)."""
+    """``MaxScaleDenominator`` gives the least zoom, ``MinScaleDenominator`` the greatest (WMS 1.3.0); ``ScaleHint``
+    (WMS 1.1.1) the same as the diagonal of a pixel on the ground in metres, turned into a scale at 0.28 mm a pixel."""
     largest, smallest = _float(_text(layer, "MaxScaleDenominator")), _float(_text(layer, "MinScaleDenominator"))
+    hint = _kid(layer, "ScaleHint")
+    if hint is not None and largest is None and smallest is None:
+        low_hint, high_hint = _float(hint.get("min")), _float(hint.get("max"))
+        smallest = low_hint / math.sqrt(2) / 0.00028 if low_hint and low_hint > 0 else None
+        largest = high_hint / math.sqrt(2) / 0.00028 if high_hint and high_hint > 0 and math.isfinite(high_hint) else None
     # A scale under 1:1 means nothing on a map; the one a layer does not name it inherits.
     # Shown where the scale of the zoom, SCALE_Z0 / 2^z, lies between the two.
     low = (min(MAX_ZOOM, max(0, math.ceil(math.log2(SCALE_Z0 / largest) - 1e-6)))
@@ -288,12 +312,27 @@ def _wms_layers(element: Element, inherited: _Inherited, depth: int) -> Iterator
         _attribution(_text(element, "Attribution", "Title")) or inherited.attribution,
         _wms_zooms(element, inherited.zooms),
     )
-    yield _Layer(_text(element, "Name"), depth, own.codes, own.bounds, own.styles, own.attribution, own.zooms)
+    yield _Layer(_text(element, "Name"), depth, own.codes, own.bounds, own.styles, own.attribution, own.zooms,
+                 _text(element, "Title"))
     for child in _kids(element, "Layer"):
         yield from _wms_layers(child, own, depth + 1)
 
 
-def _choose_wms(layers: Sequence[_Layer], wanted: str | None) -> list[_Layer] | str:
+def _key(text: str | None) -> str:
+    return " ".join((text or "").casefold().split())
+
+
+def _ambiguous(names: Sequence[tuple[str | None, str | None]], title: str | None) -> Refusal:
+    """``layer_ambiguous`` with what tells how such services could be made unique (A3 plan §13, F9): whether the title of
+    the resource names exactly one layer (by its title or name), and how many named layers there are."""
+    wanted = _key(title)
+    hits = {name for name, layer_title in names if wanted and wanted in (_key(name), _key(layer_title))}
+    count = len(names)
+    size = "named_le_10" if count <= 10 else "named_le_50" if count <= 50 else "named_gt_50"
+    return Refusal("layer_ambiguous", ("title_match" if len(hits) == 1 else "no_title_match", size))
+
+
+def _choose_wms(layers: Sequence[_Layer], wanted: str | None, title: str | None = None) -> list[_Layer] | str:
     """The layers of the block by abort rule 5: those the address names, else the one named layer, else the named
     topmost one."""
     named = {layer.name: layer for layer in layers if layer.name}
@@ -307,7 +346,9 @@ def _choose_wms(layers: Sequence[_Layer], wanted: str | None) -> list[_Layer] | 
     if len(named) == 1:
         return list(named.values())
     top = [layer for layer in layers if layer.depth == 0 and layer.name]
-    return top if len(top) == 1 else "layer_ambiguous"
+    if len(top) == 1:
+        return top
+    return _ambiguous([(layer.name, layer.title) for layer in layers if layer.name], title)
 
 
 def _wms_size_ok(root: Element) -> bool:
@@ -319,8 +360,9 @@ def _wms_size_ok(root: Element) -> bool:
     return True
 
 
-def read_wms(body: bytes, href: str) -> Found | str:
-    """The block ``map_wms`` of a WMS 1.1.1 or 1.3.0 from its capabilities, or the code of the note."""
+def read_wms(body: bytes, href: str, title: str | None = None) -> Found | str:
+    """The block ``map_wms`` of a WMS 1.1.1 or 1.3.0 from its capabilities, or the code of the note; ``title`` is that
+    of the resource, only counted (:func:`_ambiguous`)."""
     root = _parse(body)
     if root is None or _local(root.tag) not in ("WMS_Capabilities", "WMT_MS_Capabilities"):
         return "capabilities_invalid"
@@ -330,15 +372,16 @@ def read_wms(body: bytes, href: str) -> Found | str:
     if not layers:
         return "capabilities_invalid"
     if not any(_mercator(layer.codes) for layer in layers):
-        return "no_3857"
+        return Refusal("no_3857", _codes(code for layer in layers for code in layer.codes))
     if not (_printable(_param(href, "layers")) and _printable(_param(href, "styles"))):
         return "address"
-    chosen = _choose_wms(layers, _param(href, "layers"))
+    chosen = _choose_wms(layers, _param(href, "layers"), title)
     if isinstance(chosen, str):
         return chosen
-    crs = _mercator(set.intersection(*(set(layer.codes) for layer in chosen)))
+    common = set.intersection(*(set(layer.codes) for layer in chosen))
+    crs = _mercator(common)
     if crs is None:
-        return "no_3857"
+        return Refusal("no_3857", _codes(common))
     get_map = _kid(capability, "Request", "GetMap")
     image = _format([_text(f) or "" for f in _kids(get_map, "Format")])
     if image is None:
@@ -385,6 +428,8 @@ class _Grid:
     identifier: str
     #: How the set names Web Mercator (:func:`_mercator`); ``None`` for any other projection.
     crs: str | None
+    #: What its ``SupportedCRS`` names, for the count of a note ``no_3857``.
+    code: str | None = None
     matrices: dict[int, str] = field(default_factory=dict)
     problem: str | None = None
 
@@ -416,7 +461,7 @@ def _grid(element: Element) -> _Grid:
     known = f"{_text(element, 'WellKnownScaleSet') or ''} {identifier}".lower()
     code = _crs(_text(element, "SupportedCRS") or "")
     named = "googlemapscompatible" in known or "webmercatorquad" in known
-    grid = _Grid(identifier, WEB_MERCATOR if named else _mercator({code} if code else set()))
+    grid = _Grid(identifier, WEB_MERCATOR if named else _mercator({code} if code else set()), code or "unknown")
     if grid.crs is None:
         return grid
     for matrix in _kids(element, "TileMatrix"):
@@ -476,8 +521,9 @@ def _kvp(root: Element) -> str | None:
     return None
 
 
-def read_wmts(body: bytes, href: str) -> Found | str:
-    """The block ``map_wmts`` of a WMTS 1.0.0 from its capabilities, or the code of the note."""
+def read_wmts(body: bytes, href: str, title: str | None = None) -> Found | str:
+    """The block ``map_wmts`` of a WMTS 1.0.0 from its capabilities, or the code of the note; ``title`` is that of the
+    resource, only counted."""
     root = _parse(body)
     if root is None or _local(root.tag) != "Capabilities":
         return "capabilities_invalid"
@@ -492,20 +538,20 @@ def read_wmts(body: bytes, href: str) -> Found | str:
     if not layers:
         return "layer_missing"
     if all(grid.crs is None for grid in grids.values()):
-        return "no_3857"
+        return Refusal("no_3857", _codes(grid.code or "unknown" for grid in grids.values()))
     wanted = _param(href, "layer")
     if not (_printable(wanted) and _printable(_param(href, "style"))):
         return "address"
     if wanted is not None and wanted not in layers:
         return "layer_missing"
     if wanted is None and len(layers) != 1:
-        return "layer_ambiguous"
+        return _ambiguous([(key, _text(element, "Title")) for key, element in layers.items()], title)
     name = wanted or next(iter(layers))
     layer = layers[name]
     linked = [(grids.get(_text(link, "TileMatrixSet") or ""), link) for link in _kids(layer, "TileMatrixSetLink")]
     usable = [(grid, link) for grid, link in linked if grid is not None and grid.crs is not None]
     if not usable:
-        return "no_3857"
+        return Refusal("no_3857", _codes(grid.code or "unknown" for grid, _ in linked if grid is not None))
     # A set that names EPSG:3857 itself before one that names an alias; its matrices decide either way.
     good = sorted(((grid, link) for grid, link in usable if grid.problem is None), key=lambda gl: gl[0].crs != WEB_MERCATOR)
     if not good:

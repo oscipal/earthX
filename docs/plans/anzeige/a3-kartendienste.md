@@ -309,3 +309,90 @@ Eintrags; A2 §6.3 hatte die Notiz der Probe zugedacht.
   „Show on map“ erscheinen, die Route antwortet aber `404` (kein Bild).
 - **Nach den Antworten:** F1 als Haken im Lauf (`extent_mismatch`), F2 Codes derselben Projektion als 3857 mit
   `3857_alias`; §8 als Prüfblock `a3-probe` für `scripts/local-check.ps1`.
+
+## 13. Ottos Probelauf vom 30.11.2026 (`a3-probe`, Stand e2f57b74) [M]
+
+95 s, je Profil 40 Proben. 13 Blöcke, davon 7 bestanden, 1 `empty`, 5 `unchecked robots`. Stapel 7 (Trockenlauf);
+die Stichprobe (alle 7) hätte ihn mit 2 Fehlschlägen abgelehnt. Die Gateway-Zeilen im Log nennen nur Host und Pfad.
+
+**1. WMTS: 38 von 40 `no_3857`.**
+- **Wer:** Laut den Gateway-Zeilen gingen die 40 WMTS-Proben an `isk.geobasis-bb.de` (28) und `services.geo.sg.ch`
+  (12); `www.ogd.stadt-zuerich.ch` war in diesem Lauf nicht dabei.
+- **Erkennung:** `urn:ogc:def:crs:EPSG::3857`, `urn:ogc:def:crs:EPSG:6.18.3:3857`, `EPSG:3857`, die `http`-Form und
+  `WellKnownScaleSet` `…GoogleMapsCompatible` erkannte die Probe schon. **Nicht** erkannt wurde die ältere Form
+  `urn:x-ogc:def:crs:EPSG:3857`; das ist behoben (#473, Test für alle Formen).
+- **Warum nicht mehr:** Die gezählten `SupportedCRS`-Werte kann ich nicht nennen: Der Lauf hat sie nicht festgehalten,
+  und Quellen rufe ich nicht ab. Ab jetzt zählt der Lauf sie je Profil (`note_details`, Abschnitt „Einzelheiten der
+  Notizen“ in `display.txt` und `anzeige.md`), ohne Host und Kennung.
+- **Erwartung [A]:** Brandenburg und St. Gallen bieten ihre WMTS meist nur in EPSG:25833 bzw. EPSG:2056 an; dann sind die
+  Notizen echt.
+- **Sonderfall [A]:** `wmts.geo.admin.ch` liefert die Capabilities ohne Zusatz in einem Schweizer System; das Set in
+  EPSG:3857 gibt es dort unter einer anderen Adresse der Capabilities. Das wäre eine eigene Regel je Host, nicht Teil von A3.
+
+**2. Stichprobe: 2 von 7 nicht bestanden.**
+- **Grund unbekannt:** Er stand bisher nur in der Freigabedatei, die ein Trockenlauf nicht schreibt. Ab jetzt zählt der
+  Lauf die tiefere Prüfung je Profil, Ergebnis und Grund (`deep`, Abschnitt „Stichprobe tiefer“).
+- **Lücke bei den Maßstabsgrenzen (behoben):** Die Grenzen von WMS 1.3.0 (`Min`/`MaxScaleDenominator`) waren schon
+  `min_zoom`/`max_zoom` des Blocks, und Prüfung wie Stichprobe bleiben in diesen Stufen (`check_tiles`). `ScaleHint` von
+  WMS 1.1.1 wurde aber nicht gelesen; jetzt wird es (Diagonale eines Pixels → Maßstab bei 0,28 mm). Ein WMS 1.1.1 mit
+  `ScaleHint` wurde bisher bei z+1/z+2 außerhalb seiner Stufen geprüft und fiel dort als `empty` durch.
+- **Andere mögliche Ursache [A]:** Die Gateway-Zeilen zeigen, dass bei einem Host eine tiefere Stufe abbrach. Ebenen mit
+  großen Flächen (Bebauungspläne) können bei z+2 in allen 3 × 3 Kacheln nur eine Farbe zeigen (`monochrome`). Ob das so
+  ist, zeigt der nächste Probelauf; die Regel änderte ich erst nach deiner Antwort.
+
+**3. `layer_ambiguous` bei 10 von 40 WMS (25 %).**
+- **Hochgerechnet [A]:** rund 4 200 der 16 922 Kartendienste. Bei 40 Proben liegt der Anteil mit 95 % Sicherheit
+  zwischen etwa 13 % und 41 %, also 2 200 bis 6 900.
+- **Was der nächste Lauf dazu zählt:** je mehrdeutigem Dienst, ob der Titel der Ressource aus CKAN genau einen Layer
+  nennt (Titel oder Name, ohne Groß-/Kleinschreibung), und wie viele benannte Layer er hat (≤ 10, ≤ 50, > 50).
+- **„Einziger benannter Layer“ und „Wurzel-Layer mit Name“** nimmt die Probe schon (Abbruchregel 5). Mehrdeutig ist
+  also nur, was eine unbenannte Wurzel und mehrere benannte Layer hat.
+- **Vorschlag:** F9.
+
+**4. `www.geoportal.rlp.de`: 6 723 WMS, 11 Proben `host_resting`.**
+- **Ursache [A, aus dem Log]:** 10 Antworten, danach 11 Mal „nächster Platz mehr als eine Minute entfernt“. Bei 1 s
+  Abstand wäre das nicht passiert. `gateway` hält ein `Crawl-delay` aus `robots.txt` bis 30 s ein, für jede Anfrage an
+  den Host. Das Muster passt zu einem Crawl-delay von etwa 6–7 s. Bitte einmal in `https://www.geoportal.rlp.de/robots.txt`
+  nachsehen; ich rufe es nicht ab.
+- **Anfragen für rlp, erster Durchgang:** 6 723 × (1 Capabilities + 4 Kacheln + 1 Legende) ≈ **40 300**. Danach die
+  Nachprüfung alle 30 Tage: 6 723 × 5 / 30 ≈ **1 100 je Tag**.
+- **Zeit mit unserer Höflichkeit (1 s Probe, 2 Verbindungen ohne Abstand für Kacheln, 0,25 s je Kachel laut Log):**
+  Proben 6 723 s ≈ 1,9 h, Kacheln 33 600 × 0,25 s / 2 ≈ 1,2 h, zusammen **rund 3 h**.
+- **Mit Crawl-delay 7 s:** höchstens 86 400 / 7 ≈ **12 300 Anfragen am Tag**. Der erste Durchgang braucht 40 300 × 7 s ≈
+  **78 h**. In einem Lauf von 60 min schafft rlp nur rund **85 Einträge**; das wären etwa 80 Läufe nur für rlp.
+- **Folge heute:**
+  - Jeder Lauf nimmt bis zu 2 000 Einträge, und rund 40 % davon sind von rlp. Die meisten davon enden als
+    `host_resting`. Das zählt als Notiz mit Versuch, und nach 3 Versuchen bliebe der Eintrag draußen (Regel 17), obwohl
+    nur unser eigener Takt ihn aufgehalten hat.
+  - Ein Crawl-delay gilt auch für die Kacheln der Route. Eine Karte von rlp lüde dann eine Kachel alle 7 s, für alle
+    Nutzer zusammen.
+- **Vorschlag:** F10 und F11.
+
+**5. `unchecked robots` (5).**
+- **Was es ist:** Die 5 Blöcke liegen auf einem Host, dessen `robots.txt` den Pfad von `GetMap` verbietet. Probe und
+  Prüfung beachten `robots.txt` (`obey_robots`), die Kachelroute ebenso.
+- **Was daraus folgt:** `unchecked` kommt nie in einen Stapel. Freigabe, Allowlist und Route verlangen ein bestandenes
+  Ergebnis bzw. einen sichtbaren Block. Die Blöcke bleiben `display_review` und werden in jedem Lauf neu gefragt;
+  `robots.txt` wird je Host und Lauf einmal gelesen. Ein Test belegt das über drei Läufe (`test_display_run_maps.py`).
+
+**F9 — Mehrdeutige Layer (`layer_ambiguous`, rund 4 200 [A])?**
+1. Erst messen: Der nächste Probelauf zählt Titeltreffer und Zahl der Layer; danach entscheidest du. Bei einem
+   eindeutigen Titeltreffer würde ich diesen Layer nehmen **(Empfehlung)**
+2. Titel aus CKAN gegen Layer-Titel jetzt einbauen. Meine Schätzung [A]: 20–40 % der mehrdeutigen, rund 800–1 700
+3. Dazu alle benannten Layer einer unbenannten Wurzel zusammen anfragen (`LAYERS=a,b,…`), höchstens 10. Damit würde der
+   ganze Dienst ein Bild; Schätzung [A]: rund die Hälfte der mehrdeutigen
+
+**F10 — Menge je Host?**
+1. Je Host und Lauf höchstens so viele Einträge, wie sein Takt im Budget erlaubt. Das ist Budget ÷ (6 Anfragen × Abstand,
+   mit Crawl-delay), höchstens 500. Der Rest bleibt „im nächsten Lauf“, ohne Notiz und ohne Versuch. `host_resting`, das
+   nur unser eigener Takt auslöst, zählt nicht als Versuch. Für rlp bei 1 s: 500 je Lauf, rund 14 Läufe; bei 7 s: 85 je
+   Lauf **(Empfehlung)**
+2. Nur eine feste Grenze von 500 je Host und Tag
+3. Wie heute (2 000 je Profil, ohne Grenze je Host)
+
+**F11 — Crawl-delay und Kacheln im Browser?**
+1. Ein Host mit Crawl-delay über 1 s bekommt kein Kartenbild (Notiz `crawl_delay`), weil die Karte dort unbenutzbar wäre;
+   die Route hält Crawl-delay weiter ein. So werden keine Limits eines Anbieters umgangen **(Empfehlung)**
+2. Bild trotzdem zeigen; Kacheln kommen so langsam, wie der Host es erlaubt
+3. Für Kacheln, die ein Mensch anfragt, Crawl-delay nicht beachten (nur `Disallow`). Das widerspricht „nie Limits eines
+   Anbieters umgehen“ und braucht deine ausdrückliche Entscheidung
