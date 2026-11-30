@@ -317,12 +317,12 @@ Erwartet [A, aus Stufe 1 und `adr/0022` §3]: `Status=206` überall, bei S2-JP2 
 
 ### 4.4 Nutzersicht von Ottos Rechner (`local-check`)
 
-Der Block misst P1–P3 aus Ottos Sicht (U + Q + R) über einen SSH-Tunnel je VM, kopiert die Ergebnisse der VMs nach `$out` und schreibt `nutzersicht.csv`. Er braucht die Einträge `m6-r1`, `m6-r2`, `m6-rh` in `~\.ssh\config` (§5, Schritt 3) und `messung.sh` muss auf jeder VM gelaufen sein. Eine VM, die nicht antwortet, überspringt er. Ausgaben liegen danach in `..\earthx-ausgaben\<PR>-m6-01-nutzersicht\`.
+Der Block misst P1–P3 aus Ottos Sicht (U + Q + R) über einen SSH-Tunnel je VM, kopiert die Ergebnisse der VMs nach `$out` und schreibt `nutzersicht.csv`. Er braucht die Einträge `m6-r1`, `m6-r2`, `m6-rh` in `~\.ssh\config` (§5, Schritt 3) und `messung.sh` muss auf jeder VM gelaufen sein. Eine VM, die nicht antwortet, überspringt er. Ausgaben liegen danach in `..\earthx-ausgaben\477-m6-01-nutzersicht\`.
 
-Aufruf (im Wurzelverzeichnis des Repos, sauberer Arbeitsstand; `<PR>` = Nummer dieses PR):
+Aufruf (im Wurzelverzeichnis des Repos, sauberer Arbeitsstand):
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr <PR> -Name m6-01-nutzersicht
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 477 -Name m6-01-nutzersicht
 ```
 
 <!-- local-check:m6-01-nutzersicht -->
@@ -468,7 +468,7 @@ Windows, PowerShell 5.1, kein Python. Konten, VMs, Schlüssel und Zahlungen mach
 
 4. **Auf jeder VM einrichten:** in der SSH-Sitzung V1 (§4.1), neu anmelden, dann V2. V2 dauert grob 15–25 min [A].
 5. **Auf jeder VM messen:** `bash ~/m6-01/messung.sh R1` (bzw. `R2`, `R-H`), §4.3.
-6. **Nutzersicht:** auf Ottos Rechner im Repo der Aufruf aus §4.4. Danach liegen `vm-R1.txt`, `vm-R2.txt`, `vm-R-H.txt`, `nutzersicht.csv` und `lauf.txt` in `..\earthx-ausgaben\<PR>-m6-01-nutzersicht\`.
+6. **Nutzersicht:** auf Ottos Rechner im Repo der Aufruf aus §4.4. Danach liegen `vm-R1.txt`, `vm-R2.txt`, `vm-R-H.txt`, `nutzersicht.csv` und `lauf.txt` in `..\earthx-ausgaben\477-m6-01-nutzersicht\`.
 7. **VMs und Platten löschen**, sobald Schritt 6 durch ist:
    - AWS, je Region: *Instances → Terminate*; danach unter *Volumes* prüfen, dass kein Volume übrig ist; unter *Elastic IPs* nichts (der Plan legt keine an). Security Group und Schlüsselpaar dürfen bleiben (kostenlos) oder weg.
    - Hetzner: *Server → Delete*; danach unter *Primary IPs* und *Volumes* prüfen, dass nichts übrig ist (eine übrig gebliebene Primäre IP kostet weiter [S]). Firewall und SSH-Key dürfen bleiben.
