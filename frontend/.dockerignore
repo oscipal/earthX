@@ -1,0 +1,12 @@
+# Build context of frontend/Dockerfile: the sources and the lock file, nothing installed or built on the host.
+node_modules/
+dist/
+# The browser checks run against a running app, never in the image.
+e2e/
+# Vite reads .env files; local values never reach the image.
+.env
+.env.*
+*.local
+*.log
+Dockerfile
+.dockerignore
