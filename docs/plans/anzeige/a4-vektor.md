@@ -60,8 +60,8 @@ Wie viele Einträge GeoParquet sind, zählt der Prüfblock in §9.
 | Flächen, 10 Spalten | 10 000 | 7,4 MB | 3,7 MB | 0,4 s | 8,7 MB | 14 | 7,8 s | 78 MB |
 | Flächen, 10 Spalten | 100 000 | 75 MB | 37 MB | 3,5 s | 55 MB | 14 | 98 s | 201 MB |
 | Linien (20 Punkte), 10 Spalten | 100 000 | 103 MB | 48 MB | 4,4 s | 74 MB | 14 | 177 s | 235 MB |
-| Punkte, 5 Spalten | 1 000 000 | MESS_P_SRC | MESS_P_FGB | MESS_P_TFGB | MESS_P_PMT | 14 | MESS_P_TPMT | MESS_P_RSS |
-| Flächen, 10 Spalten | 1 000 000 | MESS_F_SRC | MESS_F_FGB | MESS_F_TFGB | MESS_F_PMT | 12 | MESS_F_TPMT | MESS_F_RSS |
+| Punkte, 5 Spalten | 1 000 000 | 196 MB | 147 MB | 9,7 s | 179 MB | 14 | 837 s | 225 MB |
+| Flächen, 10 Spalten | 1 000 000 | 756 MB | 371 MB | 31 s | 205 MB | 12 | 862 s | 337 MB |
 
 **Befunde:**
 
@@ -84,7 +84,7 @@ Host noch `robots.txt` noch den Unterbrecher, und bei WFS und OAPIF holt GDAL di
 in Python: die Datei als ein Download in das Arbeitsverzeichnis, ein Dienst als Folge von Seiten (eigener Seitenleser).
 `ogr2ogr` liest nur lokale Dateien. Gemessen: Mit einem toten Proxy in `GDAL_HTTP_PROXY`, `http_proxy` und `https_proxy`
 und `CPL_VSIL_CURL_ALLOWED_EXTENSIONS` auf einer Endung, die es nicht gibt, schlägt jeder Netzzugriff von `ogr2ogr` fehl
-(MESS_NETZ). Das ist eine zweite Wand; die erste ist, dass der Kern nie eine Adresse an `ogr2ogr` gibt.
+(WFS und OAPIF scheitern am toten Proxy, `/vsicurl/` schon an der Endung, ohne Anfrage). Das ist eine zweite Wand; die erste ist, dass der Kern nie eine Adresse an `ogr2ogr` gibt.
 
 ## 3. Ablauf und Module (Entwurf für den Bau)
 
