@@ -387,6 +387,20 @@ def findings_of(
 
 #: A pattern of failed display checks this large becomes a finding of its own.
 DISPLAY_PATTERN_MIN = 5
+#: The notes of a map service without EPSG:3857 (A3), and the threshold of adr/0039 §4.1 for A11 over the K1/K2 ones:
+#: more than this share of the map services probed, or more than this many.
+NO_3857 = ("no_3857", "no_3857_alias")
+A11_SHARE = 0.10
+A11_ENTRIES = 500
+_OPEN_CLASSES = frozenset({"K1", "K2", "K1+K2"})
+
+
+def without_3857(display: Mapping[str, Any] | None) -> tuple[int, int]:
+    """Of the map services probed in this run with only K1/K2 licences: how many have no EPSG:3857, and how many were
+    probed (adr/0039 §4.1)."""
+    rows = [(k, r, n) for p, k, r, n in (display or {}).get("probed") or [] if p.startswith("map-")]
+    probed = sum(n for k, _, n in rows if k in _OPEN_CLASSES)
+    return sum(n for k, r, n in rows if k in _OPEN_CLASSES and r in NO_3857), probed
 
 
 def display_findings(display: Mapping[str, Any] | None) -> list[Finding]:
@@ -401,6 +415,11 @@ def display_findings(display: Mapping[str, Any] | None) -> list[Finding]:
     if (display or {}).get("file") and display["decision"] == "pending" and not display.get("trial"):
         found.append(Finding(f"ANZEIGE STAPEL {display['file']}",
                              f"bleibt pending: {'; '.join(display.get('reasons') or [])}."))
+    missing, probed = without_3857(display)
+    if missing > A11_ENTRIES or (probed and missing > A11_SHARE * probed):
+        found.append(Finding("A11 UMPROJEKTION",
+                             f"{missing} von {probed} geprobten Kartendiensten mit K1/K2 ohne EPSG:3857; Schwelle aus"
+                             " `adr/0039` §4.1 überschritten, A11 ist Ottos Entscheidung."))
     # The blocks that did not pass, by host, profile and reason (adr/0039 §8.4 rule 1), where a pattern is large.
     for host, profile, reason, count in (display or {}).get("missed") or []:
         if count >= DISPLAY_PATTERN_MIN:
@@ -441,6 +460,13 @@ def display_file(display: Mapping[str, Any]) -> str:
     lines += [f"- {s} {p}: {n}" for s, p, n in queue.get("stops") or []] or ["- keine"]
     lines += ["", "## Notizen der Probe", ""]
     lines += [f"- {p} {r}: {n}" for p, r, n in display.get("notes") or []] or ["- keine"]
+    lines += ["", "## Probe je Profil, Lizenzklasse und Ergebnis", ""]
+    lines += [f"- {p} {k} {r}: {n}" for p, k, r, n in display.get("probed") or []] or ["- keine"]
+    lines += ["", "## Ohne EPSG:3857 je Profil und Lizenzklasse", ""]
+    lines += [f"- {p} {k} {r}: {n}" for p, k, r, n in display.get("probed") or [] if r in NO_3857] or ["- keine"]
+    missing, probed = without_3857(display)
+    lines.append(f"- K1/K2 zusammen: {missing} von {probed} geprobten Kartendiensten (Schwelle `adr/0039` §4.1:"
+                 f" mehr als {A11_SHARE:.0%} oder mehr als {A11_ENTRIES})")
     lines += ["", "## Prüfung je Profil, Ergebnis und Grund", ""]
     lines += [f"- {p} {o} {r}: {n}" for p, o, r, n in display.get("checked") or []] or ["- keine"]
     lines += ["", "## Nicht bestanden je Host, Profil und Grund", ""]

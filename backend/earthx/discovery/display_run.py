@@ -1,10 +1,12 @@
 """The check step of the display way in a harvest run (adr/0039 §8.1, §8.4; A2 plan §6, §8).
 
     python -m earthx.discovery.display_run [--dry-run] [--json FILE] [--approvals DIR] [--day DAY] [--minutes N]
+                                           [--max-per-profile N]
 
 1. The display queue (``discovery.display_queue``): for each entry due, the probe of its profile (``display_probe``)
-   makes a block in ``display_review`` or a note with the code of an abort rule. Before A3 no probe is hooked in, so
-   the queue only counts.
+   makes a block in ``display_review`` or a note with the code of an abort rule; ``probed`` counts both per profile and
+   licence class (``no_3857`` is the number A11 waits for, Otto 30.11.2026). ``--max-per-profile`` lowers the amount
+   per profile of this run, for a small trial (A3 plan §8).
 2. Every block due (the rotation of visible ones and every block waiting for an approval) is checked
    (``discovery.display_check``) within ``budget_minutes``; the results go to ``earthx_display_check``.
 3. Guard per host and per profile (rule 2); a visible block that failed unguarded is hidden (``check_failed``), one so
@@ -32,7 +34,7 @@ import time
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
@@ -151,6 +153,8 @@ class DisplayRun:
     trial: bool
     queue: dict[str, Any] = field(default_factory=dict)
     notes: Counter[tuple[str, str]] = field(default_factory=Counter)
+    #: Every probe by profile, licence class and result (``block`` or the code of the note).
+    probed: Counter[tuple[str, str, str]] = field(default_factory=Counter)
     blocks_made: Counter[str] = field(default_factory=Counter)
     due: int = 0
     checked: Counter[tuple[str, str, str]] = field(default_factory=Counter)
@@ -283,6 +287,7 @@ def run_display(
     day: date,
     dry_run: bool,
     minutes: float | None = None,
+    max_per_profile: int | None = None,
     open_gateway: OpenGateway = open_source_gateway,
     clock: Callable[[], float] = time.monotonic,
 ) -> DisplayRun:
@@ -296,6 +301,8 @@ def run_display(
     blocked_hosts = frozenset(line.host for line in blocked if line.scope is BlockScope.HOST and line.host)
     deadline = clock() + 60 * (rules.budget_minutes if minutes is None else minutes)
     started = datetime.now(UTC)
+    if max_per_profile is not None:
+        profiles = {name: replace(p, per_run=min(p.per_run, max_per_profile)) for name, p in profiles.items()}
     with conn.transaction(force_rollback=dry_run):
         queue = build_display_queue(read_rows(conn), profiles=profiles, terms=terms, rules=rules, blocked=blocked,
                                     steering=steering, probes=frozenset(PROBES), now=started)
@@ -303,6 +310,8 @@ def run_display(
         results: list[CheckResult] = []
         for candidate, found in asyncio.run(_probe_all(queue.due, open_gateway, hosts, deadline, clock)):
             host = _host(candidate.resource.get("href") if candidate.resource else None)
+            result = found.reason if isinstance(found, Note) else "block"
+            run.probed[(candidate.profile.name, candidate.licence_class, result)] += 1
             if isinstance(found, Note):
                 run.notes[(candidate.profile.name, found.reason)] += 1
                 results.append(CheckResult(candidate.row.dataset_id, candidate.profile.name, host, None, "noted",
@@ -388,6 +397,7 @@ def run_numbers(run: DisplayRun) -> dict[str, Any]:
         "trial": run.trial,
         "queue": run.queue,
         "notes": [[p, r, n] for (p, r), n in sorted(run.notes.items())],
+        "probed": [[p, k, r, n] for (p, k, r), n in sorted(run.probed.items())],
         "blocks_made": dict(sorted(run.blocks_made.items())),
         "due": run.due,
         "checked": [[p, o, r, n] for (p, o, r), n in sorted(run.checked.items())],
@@ -415,6 +425,8 @@ def summary_text(run: DisplayRun) -> str:
     lines.append(f"  dran je Profil: {run.queue.get('due') or 'keine'}; im nächsten Lauf: {run.queue.get('later') or 'keine'};"
                  f" mit Block: {run.queue.get('with_block', 0)}")
     lines.append(f"  Notizen der Probe: {sum(run.notes.values())}, neue Blöcke: {sum(run.blocks_made.values())}")
+    lines.append("  Probe je Profil, Lizenzklasse und Ergebnis:")
+    lines += [f"    {p} {k} {r}: {n}" for (p, k, r), n in sorted(run.probed.items())] or ["    keine"]
     lines.append(f"  Blöcke fällig: {run.due}, geprüft: {sum(run.checked.values())}")
     lines += [f"    {p} {o} {r}: {n}" for (p, o, r), n in sorted(run.checked.items())]
     guarded = [g for g in run.groups if g.guarded]
@@ -439,6 +451,8 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--approvals", type=Path, default=DISPLAY_APPROVALS_DIR, help="the folder of the files")
     parser.add_argument("--day", type=date.fromisoformat, default=None, help="the day of the run (default: today)")
     parser.add_argument("--minutes", type=float, default=None, help="budget of this run (else display_rules.yaml)")
+    parser.add_argument("--max-per-profile", type=int, default=None,
+                        help="at most this many entries per profile in this run (below per_run of the profile)")
     return parser.parse_args(argv)
 
 
@@ -448,6 +462,9 @@ def main(argv: list[str] | None = None) -> int:
     day = args.day or date.today()
     if args.minutes is not None and not 0 < args.minutes <= 24 * 60:
         print("display check failed: --minutes lies above 0 and at most 1440", file=sys.stderr)
+        return 1
+    if args.max_per_profile is not None and not 1 <= args.max_per_profile <= 100_000:
+        print("display check failed: --max-per-profile lies between 1 and 100000", file=sys.stderr)
         return 1
     try:
         user_agent_from_env()
@@ -464,7 +481,7 @@ def main(argv: list[str] | None = None) -> int:
         with psycopg.connect(autocommit=True) as conn:
             run = run_display(conn, rules=rules, profiles=profiles, terms=licences.terms, blocked=blocked,
                               steering=steering, hosts=hosts, approvals=args.approvals, day=day,
-                              dry_run=args.dry_run, minutes=args.minutes)
+                              dry_run=args.dry_run, minutes=args.minutes, max_per_profile=args.max_per_profile)
     except psycopg.Error as error:
         # Only the kind: the text of a database error can quote a row of foreign content.
         print(f"display check failed: database error {type(error).__name__}", file=sys.stderr)
