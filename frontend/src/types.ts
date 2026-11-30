@@ -62,6 +62,18 @@ export interface StacItem {
 // with the tasks that need it.
 // The latest health check of a dataset (M5-24, `adr/0025` §6.6): `api` adds it from Postgres; without a check only
 // `status` is there. A listed entry carries the pass of its link check.
+// What `api` says of a listed entry's display block (A1 plan §3): its kind and tier, the attribution of the source, whether
+// it has a legend, its extent and zoom levels. The tiles come from `/listed/{id}/map/{z}/{x}/{y}`.
+export interface EarthxDisplay {
+  kind?: string | null;
+  tier?: string | null;
+  attribution?: string | null;
+  legend?: boolean | null;
+  bounds?: number[] | null;
+  min_zoom?: number | null;
+  max_zoom?: number | null;
+}
+
 export interface EarthxHealth {
   status?: string | null;
   checked_at?: string | null;
@@ -271,6 +283,8 @@ export interface Collection {
   'earthx:legal_note'?: string | null;
   'earthx:access'?: CollectionAccess;
   'earthx:health'?: EarthxHealth | null;
+  // The map image of a listed entry (adr/0039 §4, A3): only while it may be shown; never the address of the source.
+  'earthx:display'?: EarthxDisplay | null;
   'earthx:viewer'?: EarthxViewer | null;
   'earthx:capabilities'?: EarthxCapabilities;
   'earthx:maturity'?: Maturity | string | null;
