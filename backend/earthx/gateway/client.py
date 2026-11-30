@@ -166,6 +166,11 @@ class Gateway:
     async def aclose(self) -> None:
         await self._client.aclose()
 
+    def crawl_delay(self, host: str) -> float | None:
+        """The Crawl-delay the robots.txt of ``host`` asked for, once this object has read it; ``None`` before or
+        without one. The display step keeps a host that asks for a long one off the map (A3 F11)."""
+        return self._crawl_delays.get(host.strip().lower().rstrip("."))
+
     async def get(
         self,
         url: str,
