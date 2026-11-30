@@ -123,23 +123,29 @@ class Group:
 
 
 def guard_checks(conn: psycopg.Connection, since: datetime, rules: DisplayRules) -> list[Group]:
-    """Guard every result of a host or a profile with at least ``guard_min_checked`` blocks checked since ``since`` and
-    at least ``guard_failed_share`` of them failed or without an answer (rule 2). Notes count for neither. Returns
-    every group, the guarded ones first, then by size."""
+    """Guard every result of a host or a profile whose results since ``since`` failed for a large share (rule 2): a host
+    with at least ``guard_min_checked`` results and ``guard_failed_share`` of them failed or without an answer; a whole
+    profile only on broad failure, with ``guard_profile_min_checked`` and ``guard_profile_failed_share`` (A3, Otto
+    30.11.2026). A refusal of ``robots.txt`` is the provider's decision and never counts; other results without an
+    answer count only from ``guard_min_unanswered`` in a group on. Notes count for neither. Returns every group, the
+    guarded ones first, then by size."""
     groups: list[Group] = []
     with conn.cursor() as cur:
         for kind in ("host", "profile"):
             cur.execute(
                 f"""
                 SELECT {kind}, count(*) FILTER (WHERE outcome = 'passed'), count(*) FILTER (WHERE outcome = 'failed'),
-                       count(*) FILTER (WHERE outcome = 'unchecked')
+                       count(*) FILTER (WHERE outcome = 'unchecked' AND reason IS DISTINCT FROM 'robots')
                 FROM public.earthx_display_check WHERE checked_at >= %s AND outcome <> 'noted' GROUP BY {kind}
                 """,
                 (since,),
             )
+            least, share = ((rules.guard_min_checked, rules.guard_failed_share) if kind == "host"
+                            else (rules.guard_profile_min_checked, rules.guard_profile_failed_share))
             for key, passed, failed, unchecked in cur.fetchall():
-                asked = passed + failed + unchecked
-                guarded = asked >= rules.guard_min_checked and failed + unchecked >= rules.guard_failed_share * asked
+                unanswered = unchecked if unchecked >= rules.guard_min_unanswered else 0
+                asked = passed + failed + unanswered
+                guarded = asked >= least and failed + unanswered >= share * asked
                 groups.append(Group(kind, key, passed, failed, unchecked, guarded))
         hosts = [g.key for g in groups if g.guarded and g.kind == "host"]
         profiles = [g.key for g in groups if g.guarded and g.kind == "profile"]
