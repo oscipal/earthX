@@ -255,7 +255,7 @@ Spalten: **Stufe** nach Projektplan §1.2; **PRs** geschätzt [A]; **FE** = Fron
 
 - **Ziel:** die Bedingung aus `adr/0022` F2 erfüllen („Stufe 2 vor der Wahl in M6“) und die Zahlen für F1 liefern.
 - **Umfang:** Otto startet nach Freigabe je eine kleine VM (4 vCPU, 16 GB, wenige Stunden) und führt die Befehle aus `adr/0022` §8.3 aus; Auswertung nach den Schwellen S1–S3 (§8.4) als Bericht und Nachtrag in `adr/0022`. Regionen nach F2 = 1: R1 (AWS Frankfurt), R2 (Oregon) und **R-H auf einer kleinen Hetzner-Cloud-VM im selben Rechenzentrum wie der geplante AX-Server**, vor dessen Bestellung. Ausgabe nur Kürzel und Zahlen.
-- **Stufe C**, 1 PR (Bericht). Keine Session legt Konten oder VMs an.
+- **Stufe C**, 1 PR (Bericht). Keine Session legt Konten oder VMs an. Die Befehle stehen im Plan der Aufgabe als `local-check`-Block (`docs/lokale-pruefung.md`), nicht im Chat.
 - **Abhängigkeiten:** F1 (Kandidat), F2 (Regionen), Ottos Freigabe der Kosten.
 - **Frontend:** nein. **Überschneidung:** keine.
 
