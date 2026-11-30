@@ -3,7 +3,7 @@
 **Stand:** 30.11.2026, Fassung 3 (Ergebnis und Auswertung, §9b), Stand von `main` nach #475 (`dfd9ac8`). Messung am 30.11.2026 gelaufen.
 **Aufgabe:** M6-01 aus `docs/plans/m6/m6-server-und-konten.md` §5 (Auftrag Otto, 30.11.2026). **Stufe C:** nur Dokumente, ein Draft-PR.
 **Grundlage:** `adr/0022` §3, §8.1–§8.4; M6-Plan §4.1, §10, §11 (O5), §12a (F1 = 2, F2 = 1, F3); `projektplan.md` §1.1; `adr/0002`; `docs/lokale-pruefung.md`; Backlog Nr. 48 (Zahlen der Stufe 1).
-**Geändert in diesem PR:** nur dieser Plan. Unverändert bleiben `backend/`, `frontend/`, `scripts/`, `compose/`, `docker-compose.yml`, `.github/`, `.claude/`, `CLAUDE.md`, Backlog, ADRs und Entscheidungslog. Nachtrag in `adr/0022` und Log-Zeile folgen erst mit Ottos Ergebnissen (Teil 2, §8).
+**Geändert in diesem PR:** dieser Plan, „Nachtrag M6-01“ in `adr/0022` (§8.5, Statuszeile, §10) und eine Zeile im Entscheidungslog (Teil 2, §8). Unverändert bleiben `backend/`, `frontend/`, `scripts/`, `compose/`, `docker-compose.yml`, `.github/`, `.claude/`, `CLAUDE.md`, Backlog und die übrigen ADRs.
 
 **Belegstufen** wie im M6-Plan: **M** in dieser Sitzung gemessen (nur an Stubs und Konfiguration, nie an einer Quelle); **P** im Repo gelesen (mit Pfad); **P\*** Primärseite über einen Hilfsagenten gelesen; **S** Suchtreffer oder Drittseite, Wortlaut nicht geprüft; **A** eigene Ableitung. Aus der Sitzung ist keine Quelle abgefragt (`adr/0002`), kein Konto angelegt, nichts bestellt.
 
