@@ -775,6 +775,8 @@ neu bewertet (P23, `plans/m3/m3-dritte-quelle-und-interface.md` M3-20,
 **Nachtrag 2026-09-26 (M3-23):** Garage ersetzt MinIO in `docker-compose.yml`
 und CI (`adr/0012`, angenommen); Details unter `plans/m3/m3-23-garage.md`.
 
+**Nachtrag M6-02 (30.11.2026, `adr/0042`, Entwurf):** In Produktion läuft dieselbe Topologie auf **einem dedizierten Server** mit `docker compose` und der Überlagerung `compose.prod.yaml`: Images per Digest, Postgres im Compose mit Daten-Prüfsummen (kein verwaltetes Postgres), verwalteter S3 statt Garage (Hetzner Object Storage, `adr/0012` K7), Proxy mit TLS davor, ohne CDN und ohne Kubernetes. Skalierung in die Breite mit zustandslosen `worker` und `tiler` auf weiteren Servern, Postgres vertikal per Umzug (`adr/0042` §10).
+
 Dieselbe compose-Topologie (`docker compose up`) ist zugleich die Grundlage für eine mögliche selbst gehostete Ausgabe für Institute oder Behörden, die Flächen und Ergebnisse nicht aus dem Haus geben dürfen. Das ist kein Ziel, aber eine Option, die die Architektur ohne Mehraufwand offen hält. Für einzelne Nutzer ist der Runner (7.7) der richtige Weg, nicht die ganze Plattform.
 
 ### 12.2 Compute folgt den Daten
@@ -791,6 +793,8 @@ Großteil der Zeit einer kalten Kachel. Die „Clouds, in denen die
 Copernicus-Daten liegen“, sind damit kein gesetzter Kandidat mehr; CDSE dient
 nur als Katalogquelle (F4). Der zweite Worker-Pool in `us-west-2` bleibt
 Ausweichstufe, nur wenn die Messung es verlangt (`adr/0022` §8.4).
+
+**Nachtrag M6-02 (30.11.2026, `adr/0042` §4.3, Entwurf):** Der Rechenort ist ein dedizierter Hetzner-Server (AX42-1) in **Falkenstein (FSN1)**, nicht in Frankfurt selbst: 5 ms zu AWS `eu-central-1`, 10 ms nach Wien, 22 ms nach Warschau (M6-01). Gemessener Nachteil gegenüber Frankfurt: +0,8 s bei kalten Kacheln aus Oregon, für EU-Quellen abgeleitet rund +0,1 s. Kein zweiter Worker-Pool in `us-west-2` (Otto, M6-01 F4 = 1).
 
 ### 12.3 Caching-Ebenen
 
@@ -879,6 +883,7 @@ Normalisierung folgen je als eigene Aufgabe (`plans/m4/m4-processing-kern.md`).
 | Thema | Empfehlung |
 |---|---|
 | Cloud-Anbieter | erst nach Inkrement 4 entscheiden; Kriterien: Datennähe, Egress, EU/CH, kein Lock-in |
+| Cloud-Anbieter — *Nachtrag M6-02 (30.11.2026)* | **entschieden** (Otto, 30.11.2026; `adr/0042`): Hetzner Dedicated AX42-1 in FSN1 mit Hetzner Object Storage, Sicherung bei einem zweiten Anbieter; Identity-Provider bleibt offen bis M6-15 |
 | Identity-Provider | selbst gehostet vs. verwaltet; nach Datenschutz- und Betriebsaufwand |
 | Volle openEO-API anbieten | erst, wenn ein Partner oder Nutzer sie verlangt; Rezept bleibt übersetzbar |
 | Redis ja/nein | erst einführen, wenn Postgres als Cache messbar nicht reicht |
