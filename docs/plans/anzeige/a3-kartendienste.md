@@ -182,7 +182,8 @@ baut der Block aus dem Branch (`run --build`); `local-check.ps1` baut es danach 
 zurückgeht.
 
 - `hosts.csv`: Einträge je Host und Profil aller veröffentlichten Kartendienste (über alle Lizenzen, Näherung für §7.2),
-  gelesen mit `psql` im laufenden Postgres.
+  gelesen mit `psql` im laufenden Postgres, Trenner Komma. Im Befehl für `sh -c` steht kein `"`: Windows PowerShell 5.1
+  reicht es innerhalb eines Arguments nicht maskiert an `docker` weiter (Ottos erster Lauf, 30.11.2026).
 - `display.txt`, `display.json`: ein Trockenlauf des Prüfschritts mit höchstens 40 Diensten je Profil und 20 min Budget;
   alles wird zurückgerollt, keine Freigabedatei. Die erste Freigabedatei bleibt damit dem Probelauf im Harvest-Lauf
   vorbehalten (A2 F4).
@@ -207,7 +208,7 @@ WHERE e.state = 'published'
   AND (upper(coalesce(r->>'format', '')) ~ '^(OGC)?WM(T)?S(SRVC)?$' OR r->>'href' ~* '[?&]service=wmt?s(&|$)')
 GROUP BY 1, 2 ORDER BY 3 DESC;
 "@
-$hosts = $sql | docker compose exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -A -F ";" -P footer=off'
+$hosts = $sql | docker compose exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U $POSTGRES_USER -d $POSTGRES_DB -A -F , -P footer=off'
 if ($LASTEXITCODE -ne 0) { throw "psql endete mit Exit-Code $LASTEXITCODE" }
 $hosts | Out-File -Encoding utf8 (Join-Path $out 'hosts.csv')
 $start = Get-Date
