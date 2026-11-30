@@ -31,7 +31,7 @@ from earthx.catalog.display_approvals import DisplayApproval, stack_fingerprint
 from earthx.catalog.display_store import grant_of_ref
 from earthx.catalog.display_tiles import BlockAddress, Bounds, check_bounds
 from earthx.catalog.licences import LicenceTerm
-from earthx.gateway import host_of
+from earthx.gateway import GatewayError, host_of
 
 __all__ = [
     "Applied",
@@ -204,7 +204,7 @@ class DueBlock:
 def _host(url: str) -> str | None:
     try:
         return host_of(url) or None
-    except ValueError:
+    except (ValueError, GatewayError):  # a host the gateway refuses is no host either
         return None
 
 

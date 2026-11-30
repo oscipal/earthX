@@ -175,7 +175,7 @@ def test_a_wmts_without_a_template_asks_in_key_value_pairs() -> None:
     block = _found(_wmts(text)).address
     url = TILE_REQUESTS[DisplayKind.MAP_WMTS].tile(block, Tile(2, 1, 3), 256)
     query = _query(url)
-    assert url.startswith("https://tiles.example.org/wmts/kvp?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0")
+    assert url.startswith("https://tiles.example.org/wmts/kvp?Time=2026&SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0")
     assert (query["LAYER"], query["STYLE"], query["TILEMATRIXSET"], query["Time"]) == (
         "roads", "standard", "webmercator", "2026")
     assert (query["TILEMATRIX"], query["TILEROW"], query["TILECOL"]) == ("02", "3", "1")
@@ -223,6 +223,55 @@ def test_a_wmts_without_a_block_is_a_note(changes: tuple[tuple[str, str], ...], 
         assert old in text
         text = text.replace(old, new)
     assert _wmts(text, href) == note
+
+
+@pytest.mark.parametrize("host", ["203.0.113.5", "[2001:db8::1]", "a_b.example.org"])
+def test_an_address_the_gateway_would_refuse_is_a_note_not_a_block(host: str) -> None:
+    online = WMS_130.replace("https://maps.example.org/ows?map", f"https://{host}/ows?map")
+    assert _wms(online) == "address"
+    legend = WMS_130.replace("https://maps.example.org/legend/water.png", f"https://{host}/legend.png")
+    assert _found(_wms(legend)).address.legend is None
+    template = WMTS.replace('template="https://tiles.example.org', f'template="https://{host}')
+    assert _wmts(template) == "address"
+
+
+@pytest.mark.parametrize("query", ["&STYLES=%00", "&LAYERS=wa%0Ater", "&styles=a%1Fb"])
+def test_a_control_character_in_the_address_of_the_resource_is_a_note(query: str) -> None:
+    assert _wms(href=HREF + query) == "address"
+    assert _wmts(href="https://tiles.example.org/wmts?SERVICE=WMTS" + query.replace("LAYERS", "LAYER").replace(
+        "STYLES", "STYLE").replace("styles", "style")) == "address"
+
+
+def test_an_extent_across_the_antimeridian_is_left_to_the_entry() -> None:
+    text = WMS_130.replace("<westBoundLongitude>11.2</westBoundLongitude>", "<westBoundLongitude>170</westBoundLongitude>")
+    text = text.replace("<eastBoundLongitude>11.6</eastBoundLongitude>", "<eastBoundLongitude>-170</eastBoundLongitude>")
+    assert _found(_wms(text)).address.bounds is None
+
+
+def test_scales_are_inherited_one_by_one_and_tiny_ones_mean_nothing() -> None:
+    parent = WMS_130.replace("<Name>water</Name>", "<Name>water</Name><MaxScaleDenominator>500000</MaxScaleDenominator>")
+    child = parent.replace("<MinScaleDenominator>1000</MinScaleDenominator>\n        <MaxScaleDenominator>500000"
+                           "</MaxScaleDenominator>", "<MinScaleDenominator>1000</MinScaleDenominator>")
+    lakes = _found(_wms(child, HREF + "&LAYERS=lakes")).address
+    assert (lakes.min_zoom, lakes.max_zoom) == (11, 19)  # 500 000 from its parent, 1 000 of its own
+    tiny = _found(_wms(WMS_130.replace("<Name>water</Name>", "<Name>water</Name><MaxScaleDenominator>1e-310"
+                                       "</MaxScaleDenominator>"))).address
+    assert (tiny.min_zoom, tiny.max_zoom) == (None, None)
+
+
+def test_a_matrix_set_without_identifier_and_a_template_without_the_tile_are_notes() -> None:
+    nameless = WMTS.replace("<ows:Identifier>webmercator</ows:Identifier>", "").replace(
+        "<TileMatrixSet>webmercator</TileMatrixSet>", "<TileMatrixSet></TileMatrixSet>")
+    assert _wmts(nameless) == "no_3857"
+    assert _wmts(WMTS.replace("/{TileRow}/{TileCol}.png", ".png")) == "tile_template"
+    assert _wmts(WMTS.replace("/{TileMatrix}/", "/")) == "tile_template"
+
+
+def test_dimension_names_of_key_value_pairs_are_encoded() -> None:
+    text = WMTS.replace('resourceType="tile"', 'resourceType="FeatureInfo"').replace(
+        "<ows:Identifier>Time</ows:Identifier>", "<ows:Identifier>Ti#me</ows:Identifier>")
+    url = TILE_REQUESTS[DisplayKind.MAP_WMTS].tile(_found(_wmts(text)).address, Tile(1, 0, 1), 256)
+    assert "Ti%23me=2026" in url and url.endswith("TILEMATRIX=01&TILEROW=1&TILECOL=0")
 
 
 def test_a_wmts_with_two_layers_needs_the_layer_of_the_address() -> None:

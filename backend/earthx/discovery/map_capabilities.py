@@ -27,6 +27,7 @@ from defusedxml.common import DefusedXmlException
 
 from earthx.catalog.display import DisplayKind
 from earthx.catalog.display_tiles import BlockAddress, Bounds, quote_value, split_query, unquote_value, with_query
+from earthx.gateway import GatewayError, host_of
 
 __all__ = [
     "IMAGE_FORMATS",
@@ -91,14 +92,25 @@ def capabilities_url(href: str, service: str) -> str:
 
 
 def _unsafe(url: str) -> str | None:
-    """Why an address may not go into a block (abort rule 2): ``http_only`` or ``credentials``; ``None`` where it may."""
+    """Why an address may not go into a block (abort rule 2): ``http_only``, ``credentials``, or ``address`` for a host
+    the gateway would never ask (an IP literal, a name it rejects) or a control character; ``None`` where it may."""
     if not url.lower().startswith("https://"):
         return "http_only"
     if not _ADDRESS.match(url) or any(ch.isspace() for ch in url):
         return "credentials" if "@" in url.split("/", 3)[2] else "http_only"
     if {key.lower() for key, _ in split_query(url)[1]} & _SECRET_KEYS:
         return "credentials"
+    if not url.isprintable():
+        return "address"
+    try:
+        host_of(url)
+    except (GatewayError, ValueError):
+        return "address"
     return None
+
+
+def _printable(value: str | None) -> bool:
+    return value is None or value.isprintable()
 
 
 def _service_base(url: str) -> tuple[str, list[tuple[str, str]]]:
@@ -157,7 +169,9 @@ def _bounds(west: float | None, south: float | None, east: float | None, north: 
     if None in (west, south, east, north):
         return None
     assert west is not None and south is not None and east is not None and north is not None
-    if not (-180 <= west <= 180 and -180 <= east <= 180 and -90 <= south < north <= 90) or west == east:
+    # An extent across the antimeridian (west > east) is not kept: Postgres stores a box with its corners sorted. The
+    # entry's own footprint is checked against instead, or the block waits (no_extent).
+    if not (-180 <= west < east <= 180 and -90 <= south < north <= 90):
         return None
     return west, south, east, north
 
@@ -245,11 +259,12 @@ def _wms_bounds(layer: Element) -> Bounds | None:
 def _wms_zooms(layer: Element, inherited: tuple[int | None, int | None]) -> tuple[int | None, int | None]:
     """``MaxScaleDenominator`` gives the least zoom, ``MinScaleDenominator`` the greatest (WMS 1.3.0)."""
     largest, smallest = _float(_text(layer, "MaxScaleDenominator")), _float(_text(layer, "MinScaleDenominator"))
-    if largest is None and smallest is None:
-        return inherited
+    # A scale under 1:1 means nothing on a map; the one a layer does not name it inherits.
     # Shown where the scale of the zoom, SCALE_Z0 / 2^z, lies between the two.
-    low = min(MAX_ZOOM, max(0, math.ceil(math.log2(SCALE_Z0 / largest) - 1e-6))) if largest and largest > 0 else None
-    high = max(-1, min(MAX_ZOOM, math.floor(math.log2(SCALE_Z0 / smallest) + 1e-6))) if smallest and smallest > 0 else None
+    low = (min(MAX_ZOOM, max(0, math.ceil(math.log2(SCALE_Z0 / largest) - 1e-6)))
+           if largest is not None and largest >= 1 else inherited[0])
+    high = (max(-1, min(MAX_ZOOM, math.floor(math.log2(SCALE_Z0 / smallest) + 1e-6)))
+            if smallest is not None and smallest >= 1 else inherited[1])
     return low, high
 
 
@@ -311,6 +326,8 @@ def read_wms(body: bytes, href: str) -> Found | str:
         return "capabilities_invalid"
     if not any("3857" in layer.codes for layer in layers):
         return _projection({code for layer in layers for code in layer.codes}) or "no_3857"
+    if not (_printable(_param(href, "layers")) and _printable(_param(href, "styles"))):
+        return "address"
     chosen = _choose_wms(layers, _param(href, "layers"))
     if isinstance(chosen, str):
         return chosen
@@ -431,7 +448,11 @@ def _fill(template: str, values: Mapping[str, str]) -> str | None:
         return whole if value is None else value
 
     filled = _PLACEHOLDER.sub(one, template)
-    return None if set(_PLACEHOLDER.findall(filled)) - {"z", "zz", "x", "y"} else filled
+    names = set(_PLACEHOLDER.findall(filled))
+    # Every tile its own address: zoom, column and row each once in the template, nothing else left open.
+    if names - {"z", "zz", "x", "y"} or not {"x", "y"} <= names or not names & {"z", "zz"}:
+        return None
+    return filled
 
 
 def _kvp(root: Element) -> str | None:
@@ -455,7 +476,7 @@ def read_wmts(body: bytes, href: str) -> Found | str:
     contents = _kid(root, "Contents")
     if contents is None:
         return "capabilities_invalid"
-    grids = {grid.identifier: grid for grid in map(_grid, _kids(contents, "TileMatrixSet"))}
+    grids = {grid.identifier: grid for grid in map(_grid, _kids(contents, "TileMatrixSet")) if grid.identifier}
     layers = {_text(layer, "Identifier") or "": layer for layer in _kids(contents, "Layer")}
     layers.pop("", None)
     if not grids:
@@ -465,6 +486,8 @@ def read_wmts(body: bytes, href: str) -> Found | str:
     if all(grid.projection is not None for grid in grids.values()):
         return "no_3857_alias" if any(g.projection == "no_3857_alias" for g in grids.values()) else "no_3857"
     wanted = _param(href, "layer")
+    if not (_printable(wanted) and _printable(_param(href, "style"))):
+        return "address"
     if wanted is not None and wanted not in layers:
         return "layer_missing"
     if wanted is None and len(layers) != 1:
@@ -514,9 +537,9 @@ def read_wmts(body: bytes, href: str) -> Found | str:
         endpoint = _fill(template.strip(), values)
     elif (kvp := _kvp(root)) is not None:
         base, pairs = _service_base(kvp)
+        pairs += [(quote_value(key), quote_value(value)) for key, value in dimensions.items()]
         fixed = with_query(base, pairs, {"SERVICE": "WMTS", "REQUEST": "GetTile", "VERSION": "1.0.0", "LAYER": name,
-                                         "STYLE": style_id, "FORMAT": image, "TILEMATRIXSET": grid.identifier,
-                                         **dimensions})
+                                         "STYLE": style_id, "FORMAT": image, "TILEMATRIXSET": grid.identifier})
         endpoint = f"{fixed}&TILEMATRIX={quote_value(prefix)}{matrix}&TILEROW={{y}}&TILECOL={{x}}"
     if endpoint is None:
         return "tile_template"

@@ -209,7 +209,7 @@ def decide_stack(
 def _host(url: object) -> str:
     try:
         return (host_of(url.strip()) if isinstance(url, str) else "") or "invalid"
-    except ValueError:
+    except (ValueError, GatewayError):
         return "invalid"
 
 
