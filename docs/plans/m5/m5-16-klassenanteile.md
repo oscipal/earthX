@@ -57,7 +57,7 @@ Nach der Zahlenregel der Oberfläche (`numberFormat.ts`, NM4-21): Prozent ganzza
 
 ## 5. Schnitt
 
-- **Ein Draft-PR** ([#464](https://github.com/oscipal/earthX/pull/464), Branch `claude/serene-pasteur-6dvklz`): Plan, Backend (§2.1), Frontend (§2.2), Tests, Browser-Check `frontend/e2e/class-shares.cjs`, Entscheidungslog. Geplant waren zwei PRs. Die Sitzung durfte aber nur auf diesen einen Branch pushen, deshalb liegt alles in einem PR. Er liegt mit den Tests über dem Richtwert von 400 Zeilen; die Commits sind nach Backend und Frontend getrennt.
+- **Ein Draft-PR** ([#464](https://github.com/oscipal/earthX/pull/464), Branch `claude/serene-pasteur-6dvklz`): Plan, Backend (§2.1), Frontend (§2.2), Tests, Browser-Check `frontend/e2e/class-shares.cjs`, Entscheidungslog. Geplant waren zwei PRs. Die Sitzung ging davon aus, nur auf diesen einen Branch pushen zu dürfen, deshalb liegt alles in einem PR. Das stimmt nicht: Eine Sitzung kann für einen zweiten PR einen weiteren `claude/`-Branch anlegen (A2, [#471](https://github.com/oscipal/earthX/pull/471); Berichtigung Doku-Runde 30.11.2026). Er liegt mit den Tests über dem Richtwert von 400 Zeilen; die Commits sind nach Backend und Frontend getrennt.
 - **CSV** (F1): erst nach Ottos Antwort, als zweiter PR.
 
 ## 6. Tests
