@@ -7,6 +7,8 @@ unambiguous, an image format the map takes and an address over ``https`` without
 reprojected (Otto, 30.11.2026): a service without EPSG:3857 is the note ``no_3857``. A code of the very same projection
 (``EPSG:900913``, ``EPSG:3785``, ``ESRI:102100``, ``ESRI:102113``) counts as EPSG:3857 and is asked for by the code
 the service names; such a block is marked, so that the run counts it apart (``3857_alias``; Otto, F2, 30.11.2026).
+A WMS whose root has no name and that has at most :data:`MAX_WHOLE_LAYERS` topmost named layers is asked for as a
+whole, those layers together in the order of the capabilities, without a legend (``whole_service``; F13).
 
 XML is read only with ``defusedxml`` and by local names, whatever namespace a server writes. The address of the
 resource is only read; it never leaves the block.
@@ -42,6 +44,8 @@ __all__ = [
 #: The formats a map image may have, in the order a block takes them (transparency first).
 IMAGE_FORMATS = ("image/png", "image/webp", "image/jpeg")
 WEB_MERCATOR = "EPSG:3857"
+#: A WMS with an unnamed root and at most this many topmost named layers is shown as a whole (Otto, F13, 30.11.2026).
+MAX_WHOLE_LAYERS = 10
 #: The codes of the same projection that are not EPSG:3857 itself, in the order a block takes them (Otto, F2). ArcGIS
 #: servers write the codes of Esri as ``EPSG:102100``/``EPSG:102113``; they name the same projection.
 ALIASES = ("EPSG:900913", "EPSG:3785", "ESRI:102100", "ESRI:102113", "EPSG:102100", "EPSG:102113")
@@ -69,12 +73,13 @@ _MAX_ATTRIBUTION = 300
 
 @dataclass(frozen=True, slots=True)
 class Found:
-    """A block read from the capabilities, the attribution of the source, and whether the service named EPSG:3857 by
-    one of its :data:`ALIASES`."""
+    """A block read from the capabilities, the attribution of the source, whether the service named EPSG:3857 by one
+    of its :data:`ALIASES`, and whether the block is the service as a whole (F13)."""
 
     address: BlockAddress
     attribution: str | None = None
     alias: bool = False
+    whole: bool = False
 
 
 class Refusal(str):
@@ -257,6 +262,8 @@ class _Layer:
     attribution: str | None
     zooms: tuple[int | None, int | None]
     title: str | None = None
+    #: Whether a named layer encloses it: the service draws it with that layer already.
+    inside_named: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -297,7 +304,7 @@ def _wms_zooms(layer: Element, inherited: tuple[int | None, int | None]) -> tupl
     return low, high
 
 
-def _wms_layers(element: Element, inherited: _Inherited, depth: int) -> Iterator[_Layer]:
+def _wms_layers(element: Element, inherited: _Inherited, depth: int, inside_named: bool = False) -> Iterator[_Layer]:
     codes = set(inherited.codes)
     for name in ("CRS", "SRS"):
         for child in _kids(element, name):
@@ -312,10 +319,11 @@ def _wms_layers(element: Element, inherited: _Inherited, depth: int) -> Iterator
         _attribution(_text(element, "Attribution", "Title")) or inherited.attribution,
         _wms_zooms(element, inherited.zooms),
     )
-    yield _Layer(_text(element, "Name"), depth, own.codes, own.bounds, own.styles, own.attribution, own.zooms,
-                 _text(element, "Title"))
+    name = _text(element, "Name")
+    yield _Layer(name, depth, own.codes, own.bounds, own.styles, own.attribution, own.zooms, _text(element, "Title"),
+                 inside_named)
     for child in _kids(element, "Layer"):
-        yield from _wms_layers(child, own, depth + 1)
+        yield from _wms_layers(child, own, depth + 1, inside_named or name is not None)
 
 
 def _key(text: str | None) -> str:
@@ -334,7 +342,7 @@ def _ambiguous(names: Sequence[tuple[str | None, str | None]], title: str | None
 
 def _choose_wms(layers: Sequence[_Layer], wanted: str | None, title: str | None = None) -> list[_Layer] | str:
     """The layers of the block by abort rule 5: those the address names, else the one named layer, else the named
-    topmost one."""
+    topmost one, else the topmost named layers together where there are at most :data:`MAX_WHOLE_LAYERS` (F13)."""
     named = {layer.name: layer for layer in layers if layer.name}
     if wanted:
         names = [name.strip() for name in wanted.split(",") if name.strip()]
@@ -348,6 +356,9 @@ def _choose_wms(layers: Sequence[_Layer], wanted: str | None, title: str | None 
     top = [layer for layer in layers if layer.depth == 0 and layer.name]
     if len(top) == 1:
         return top
+    outer = [layer for layer in layers if layer.name and not layer.inside_named]
+    if 1 < len(outer) <= MAX_WHOLE_LAYERS:
+        return outer
     return _ambiguous([(layer.name, layer.title) for layer in layers if layer.name], title)
 
 
@@ -415,7 +426,7 @@ def read_wms(body: bytes, href: str, title: str | None = None) -> Found | str:
         DisplayKind.MAP_WMS, endpoint, _version(endpoint, names, style, image, legend, bounds, low, high, attribution),
         layer=names, style=style, format=image, legend=legend, bounds=bounds, min_zoom=low, max_zoom=high,
     )
-    return Found(address, attribution, alias=crs != WEB_MERCATOR)
+    return Found(address, attribution, alias=crs != WEB_MERCATOR, whole=_param(href, "layers") is None and len(chosen) > 1)
 
 
 # --- WMTS -----------------------------------------------------------------------------------------------------------

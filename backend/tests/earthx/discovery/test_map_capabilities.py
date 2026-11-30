@@ -95,9 +95,7 @@ def test_several_layers_of_the_address_are_asked_together_without_a_legend() -> 
 @pytest.mark.parametrize(
     ("change", "href", "note"),
     [
-        (("<Name>water</Name>", "<Name></Name>"), HREF, "layer_ambiguous"),
         ((), HREF + "&LAYERS=roads", "layer_missing"),
-        (("<Name>water</Name>\n      <Title>Water</Title>", "<Title>Water</Title>"), HREF, "layer_ambiguous"),
         (("<CRS>EPSG:3857</CRS>", "<CRS>EPSG:31467</CRS>"), HREF, "no_3857"),
         (("<CRS>EPSG:3857</CRS>", "<CRS>EPSG:3395</CRS>"), HREF, "no_3857"),
         (("<Format>image/png</Format>", "<Format>image/gif</Format>"), HREF, "format_jpeg_left"),
@@ -395,12 +393,40 @@ def test_a_note_without_3857_names_the_crs_the_service_offers() -> None:
     assert plain == "no_3857" and plain.detail == ("EPSG:25832", "EPSG:4326")
 
 
+NAMELESS = WMS_130.replace("<Name>water</Name>\n      <Title>Water</Title>", "<Title>Water</Title>")
+
+
+def _many(count: int) -> str:
+    """The capabilities with an unnamed root and ``count`` named layers under it (lakes, rivers and parks 1 …)."""
+    parks = "".join(f"<Layer><Name>park{n}</Name><Title>Park {n}</Title></Layer>" for n in range(1, count - 1))
+    return NAMELESS.replace("</Layer>\n  </Capability>", f"{parks}</Layer>\n  </Capability>")
+
+
+def test_an_unnamed_root_with_up_to_ten_named_layers_is_shown_as_a_whole() -> None:
+    found = _found(_wms(NAMELESS))
+    assert found.whole and found.address.layer == "rivers,lakes" and found.address.legend is None
+    assert found.address.bounds == (11.2, 48.2, 11.6, 48.4)  # the union of their extents
+    assert found.attribution == "Synthetic Survey Office"
+    ten = _found(_wms(_many(10)))
+    assert ten.whole and ten.address.layer.split(",") == ["rivers", "lakes"] + [f"park{n}" for n in range(1, 9)]
+    assert not _found(_wms(NAMELESS, HREF + "&LAYERS=rivers,lakes")).whole
+    assert not _found(_wms()).whole
+
+
+def test_a_named_layer_inside_a_named_layer_is_not_asked_for_twice() -> None:
+    group = NAMELESS.replace("<Layer queryable=\"1\">\n        <Name>rivers</Name>\n        <Title>Rivers</Title>\n      </Layer>",
+                             "<Layer><Name>rivers</Name><Title>Rivers</Title><Layer><Name>brooks</Name>"
+                             "<Title>Brooks</Title></Layer></Layer>")
+    assert "brooks" in group
+    assert _found(_wms(group)).address.layer == "rivers,lakes"
+
+
 def test_an_ambiguous_wms_tells_whether_the_title_of_the_resource_names_a_layer() -> None:
-    nameless = WMS_130.replace("<Name>water</Name>\n      <Title>Water</Title>", "<Title>Water</Title>")
-    match = _wms(nameless, HREF, title="  LAKES ")
-    assert match == "layer_ambiguous" and match.detail == ("title_match", "named_le_10")
-    assert _wms(nameless, HREF, title="Something else").detail == ("no_title_match", "named_le_10")
-    assert _wms(nameless, HREF).detail == ("no_title_match", "named_le_10")
+    eleven = _many(11)
+    match = _wms(eleven, HREF, title="  LAKES ")
+    assert match == "layer_ambiguous" and match.detail == ("title_match", "named_le_50")
+    assert _wms(eleven, HREF, title="Something else").detail == ("no_title_match", "named_le_50")
+    assert _wms(eleven, HREF).detail == ("no_title_match", "named_le_50")
 
 
 def test_scale_hints_of_wms_111_become_zoom_levels() -> None:
