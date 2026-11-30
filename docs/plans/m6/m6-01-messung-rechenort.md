@@ -1,6 +1,6 @@
 # M6-01 — Rechenort messen (`adr/0022` Stufe 2): Plan
 
-**Stand:** 30.11.2026, Fassung 2 (Antworten Otto vom 30.11.2026, §9a), Stand von `main` nach #475 (`dfd9ac8`). **Freigegeben, bereit zur Messung.**
+**Stand:** 30.11.2026, Fassung 3 (Ergebnis und Auswertung, §9b), Stand von `main` nach #475 (`dfd9ac8`). Messung am 30.11.2026 gelaufen.
 **Aufgabe:** M6-01 aus `docs/plans/m6/m6-server-und-konten.md` §5 (Auftrag Otto, 30.11.2026). **Stufe C:** nur Dokumente, ein Draft-PR.
 **Grundlage:** `adr/0022` §3, §8.1–§8.4; M6-Plan §4.1, §10, §11 (O5), §12a (F1 = 2, F2 = 1, F3); `projektplan.md` §1.1; `adr/0002`; `docs/lokale-pruefung.md`; Backlog Nr. 48 (Zahlen der Stufe 1).
 **Geändert in diesem PR:** nur dieser Plan. Unverändert bleiben `backend/`, `frontend/`, `scripts/`, `compose/`, `docker-compose.yml`, `.github/`, `.claude/`, `CLAUDE.md`, Backlog, ADRs und Entscheidungslog. Nachtrag in `adr/0022` und Log-Zeile folgen erst mit Ottos Ergebnissen (Teil 2, §8).
@@ -17,6 +17,7 @@
 4. **Messung auf der VM** mit zwei Bash-Dateien, die die VM aus diesem Plan zieht (§4.2); **Nutzersicht** mit einem `local-check`-Block auf Ottos Rechner über einen SSH-Tunnel (§4.4). Der Block hält die Regeln aus `docs/lokale-pruefung.md` ein; drei Punkte passen nicht ganz, Vorschlag in §4.5.
 5. **Auswertung:** S1–S3 für R1 wie `adr/0022` §8.4, S1 und S3 auf die Summe aus Auswahl und Kachel; für R-H S1/S2 wie R1 plus S4 „R-H höchstens 0,5 s langsamer als R1“; verfehlt R-H S4, nennt der Bericht die Folgen als Optionen (§6). O5 beantwortet Q0/Q1 von R-H (§7).
 6. **Freigabe (Otto, 30.11.2026):** F1 = 1 (höchstens 6 € brutto), F2 = 1 ergänzt, F3 = 1 mit eigenem Wegwerf-Schlüssel (§9a).
+7. **Ergebnis (§9b):** S2 erfüllt (Q1 von Frankfurt zu ES-S1, DEM, EOPF 44–56 ms). S1 und S3 verfehlt: Kalte Sentinel-2-Kachel von Frankfurt 4,7 s, Oregon ist aus Ottos Sicht schneller (3,0 gegen 4,8 s). Die Kipp-Schwellen sind nicht erreicht, **Option 1 hält eingeschränkt**. R-H (FSN1) liegt 0,78 s über R1, ganz durch den längeren Weg nach Oregon; für EU-Quellen ist der Unterschied Q0 5 gegen 1 ms. O5: FSN1 → Frankfurt 5 ms, Wien 10 ms, Warschau 22 ms. Folgen als Optionen F4 und F5, Otto entscheidet.
 
 ---
 
@@ -537,7 +538,7 @@ Halten S1-H, S2-H und S4, gilt Option 1 mit dem AX-Server. **Verfehlt R-H S4 (od
 
 1. AX-Server trotzdem am gemessenen Standort; der Abstand zu Frankfurt kommt als gemessener Nachteil in M6-02 (betrifft nur kalte Kacheln, warme kommen aus dem Cache).
 2. Anbieter mit Rechenzentrum in Frankfurt (M6-Plan §4.1 Option 4; 1,5- bis 2,5-facher Preis [S]).
-3. Ein anderer Standort des AX-Servers, falls dort bestellbar und gemessen.
+3. Ein anderer Standort des AX-Servers: eine neue Entscheidung Ottos, nicht gemessen.
 
 **Stufe 1 und Stufe 2 zusammen** (`adr/0022` §8.4 letzter Absatz): Q1/Q3 von R1 gegen Stufe 1 zeigen, wie viel von Ottos 6,7–7,3 s seine Leitung war; U aus §4.4 zeigt, wie viel der Weg Nutzer ↔ Server ausmacht.
 
@@ -610,6 +611,116 @@ Beantwortet am 30.11.2026 (§9a); die Fragen bleiben im Wortlaut stehen.
 - **Ergänzungen:** (a) Ausweichen bei R-H erst Standort, dann Typ (§2.1); (b) S1 und S3 auf die Summe aus Auswahl und Kachel, P1 nicht eins zu eins mit Stufe 1 vergleichbar (§6); (c) keine `"` in Argumenten an native Programme im Block (§4.5); (d) die Länge des Plans ist in Ordnung, weil die ausführbaren Blöcke den Großteil ausmachen.
 
 Die Zeile im Entscheidungslog folgt mit Teil 2 (§8).
+
+---
+
+## 9b. Ergebnis und Auswertung (Teil 2, 30.11.2026)
+
+**Durchführung (Otto, 30.11.2026):** Typ und Standort wie geplant: R1 `m7i.xlarge` in `eu-central-1`, R2 `m7i.xlarge` in `us-west-2`, R-H `CCX23` in `fsn1`. Alle VMs liefen von 15:26 bis 16:40 MEZ, rund 1,25 h; Hetzner rechnet 2 angefangene Stunden ab. Gemessen wurde auf den VMs um 14:38 UTC, die Nutzersicht um 16:37 MEZ. Stand auf allen drei VMs `main` `dfd9ac8`.
+
+**Abweichungen:** Die Nutzersicht lief erst im dritten Anlauf. Beim ersten lauschte der versteckt gestartete Tunnel nicht; behoben in `66a535e`, seitdem startet Otto die Tunnel von Hand. Beim zweiten wartete `ssh` ohne `-n` auf die Konsole; behoben in `5bfb7ba`. Die Zahlen stammen aus dem dritten Lauf.
+
+**Standort R-H:** Die Serverwahl ist entschieden (Otto, 30.11.2026): AX42-1 in FSN1, festgehalten mit M6-02. Für R-H ist `fsn1` damit bestätigt.
+
+### 9b.1 Quellen von der VM (Q0–Q4)
+
+Je Feld: Q0 / Q1 / Q2 in ms, Q3 in MB/s. Status überall `206` (Quellen) bzw. `200` (Suchen).
+
+| Quelle | R1 Frankfurt | R2 Oregon | R-H Falkenstein |
+|---|---|---|---|
+| ES-S2 (`us-west-2`) | 141 / 453 / 167 / 7,3 | 1 / 67 / 26 / 55,7 | 176 / 563 / 200 / 6,3 |
+| ES-S1 (`eu-central-1`) | 1 / 44 / 21 / 85,6 | 142 / 480 / 166 / 7,4 | 5 / 44 / 27 / 81,7 |
+| DEM (`eu-central-1`) | 1 / 44 / 19 / 85,3 | 142 / 460 / 167 / 7,3 | 5 / 53 / 27 / 81,3 |
+| S2-JP2 (`eu-central-1`) | 1 / 41 / 22 / 85,6 | 142 / 470 / 163 / 7,3 | 5 / 45 / 25 / 81,4 |
+| EOPF (Wien) | 12 / 56 / 15 / 74,8 | 158 / 638 / 161 / 6,6 | 10 / **205** / 13 / 49,5 |
+| PC (West Europe) | 8 / 58 / 15 / 31,0 | 150 / 618 / 157 / 1,9 | 14 / 82 / 21 / 40,5 |
+
+Suchen, Q0 / Q4 in ms:
+
+| Suche | R1 | R2 | R-H |
+|---|---|---|---|
+| Earth Search | 1 / 347 | 5 / 85 | 5 / 230 |
+| EOPF (Wien) | 13 / 57 | 160 / 644 | 11 / 188 |
+| PC (West Europe) | 2 / 99 | 12 / 386 | 13 / 168 |
+| CDSE (Warschau) | 32 / 408 | 178 / 1138 | 22 / 359 |
+
+### 9b.2 Plattform (P1–P3)
+
+P1 ist die Summe aus Auswahl und Kachel (§6), drei kalte Läufe. Mittel und Teile sind in der Sitzung gerechnet [A].
+
+| | R1 | R2 | R-H |
+|---|---|---|---|
+| **P1 serverseitig** (ms) | 5088 / 4547 / 4365, **Mittel 4667** | 932 / 865 / 868, **Mittel 888** | 5532 / 5611 / 5195, **Mittel 5446** |
+| davon Auswahl / Kachel (Mittel) | 397 / 4270 | 183 / 706 | 382 / 5064 |
+| P2 warm serverseitig | 262 | 292 | 237 |
+| P3 Zuschnitt serverseitig | 2980 | 628 | 2961 |
+| U (Ottos Rundlauf mit Tunnel) | 50 | 383 | 87 |
+| **P1 Nutzersicht** (ms) | 4815 / 4910 / 4635, **Mittel 4787** | 3319 / 2947 / 2843, **Mittel 3036** | 5903 / 5901 / 5384, **Mittel 5729** |
+| P2 warm Nutzersicht | 312 | 879 | 310 |
+| P3 Zuschnitt Nutzersicht | 2964 | 1476 | 3870 |
+
+Status überall wie erwartet: Auswahl `201`, Kachel, P2 und P3 `200`; „Szenen im Ueberflug: 4“ auf allen drei VMs.
+
+**Kosten:** Otto reicht sie nach, AWS rechnet mit Verzug ab. Schätzung [A, Preise §2.2]: R1 ≈ 0,31 $, R2 ≈ 0,26 $, R-H 2 h ≈ 0,28 € netto, zusammen rund 1 € brutto. Das liegt weit unter der Freigabe von 6 €.
+
+### 9b.3 Schwellen
+
+| Schwelle | Bedingung | Messwert | Ergebnis |
+|---|---|---|---|
+| S1 | R1: P1 serverseitig ≤ 4 s | 4,37–5,09 s, Mittel 4,67 s | **verfehlt** (um 0,7 s; Modell 3,6 s) |
+| S2 | R1: Q1 zu ES-S1, DEM, EOPF ≤ 60 ms | 44 / 44 / 56 ms | **erfüllt** |
+| S3 | R2: P1 Nutzersicht nicht schneller als R1 | R2 3,04 s gegen R1 4,79 s | **verfehlt** |
+| Kippt bei | R1: P1 > 6 s oder eine EU-Quelle Q2 > 100 ms | höchstens 5,09 s; Q2 EU 15–22 ms | **nicht erreicht** |
+| S1-H | R-H: P1 serverseitig ≤ 4 s | Mittel 5,45 s | **verfehlt** |
+| S2-H | R-H: Q1 zu ES-S1, DEM, EOPF ≤ 60 ms | 44 / 53 / **205** ms | **formal verfehlt** wegen EOPF (Einordnung unten) |
+| S4 | R-H: P1 serverseitig höchstens 0,5 s über R1 | +0,78 s (5,45 gegen 4,67 s) | **verfehlt** |
+
+**Option 1 hält eingeschränkt [A].** Für die EU-Quellen trägt Frankfurt, wie das Modell es sagt: S2 ist erfüllt, Q2 liegt bei 15–22 ms, Q3 bei 75–86 MB/s. Für Sentinel-2 aus Oregon verfehlt Frankfurt S1 und S3, die Kipp-Schwellen erreicht es aber nicht. Nach `adr/0022` §8.4 gilt Option 1 damit nicht ohne Einschränkung, kippt aber auch nicht. Was daraus für Sentinel-2 folgt, entscheidet Otto (F4 unten).
+
+**Zu Ottos Punkt 1 — wofür P1–P3 gelten:** P1–P3 messen nur **Sentinel-2**, dessen Quelle in `us-west-2` liegt. S3 sagt deshalb nur etwas über Datensätze aus Oregon. Für Datensätze in `eu-central-1` (S1 GRD, DEM, später S3, S5P, WorldCover) ist P1 nicht gemessen; für sie stehen nur Q0–Q3. Dass R2 aus Ottos Sicht schneller ist, liegt an der Quelle neben R2: 0,89 s serverseitig plus rund 2,1 s für Ottos 383 ms Rundlauf. Für eine EU-Quelle wäre es nach Q0 umgekehrt [A, nicht gemessen]. Warme Kacheln (P2) sind von R1 und R-H aus mit 0,31 s deutlich schneller als von R2 (0,88 s). Offener Punkt O-M1 unten.
+
+**Zu Ottos Punkt 2 — Abstand R-H gegen R1 (S4):** Der Abstand von 0,78 s liegt fast ganz in der Kachel (+0,79 s), die Auswahl ist gleich (−15 ms). Die Zahlen tragen die Erklärung mit dem längeren Weg nach Oregon [A]:
+
+- Die kalte Kachel ist eine Kette von Rundläufen (`adr/0022` §3, D1). R2 zeigt den Rest ohne Weg: 0,71 s bei Q0 1 ms.
+- Rechnet man diesen Rest ab, braucht die Kachel von R1 aus (4,27 − 0,71) s / 140 ms ≈ **25,5** Rundläufe nach Oregon, von R-H aus (5,06 − 0,71) s / 175 ms ≈ **24,9**. Beide Orte zeigen also dieselbe Kette; nur der Rundlauf ist länger (Q0 176 gegen 141 ms, Q2 200 gegen 167 ms).
+- Mit 25,5 Rundläufen und 35 ms mehr je Rundlauf ergeben sich für R-H 5,16 s; gemessen sind 5,06 s.
+- Rechnen kann R-H mindestens so schnell wie R1: P2 warm 237 gegen 262 ms, P3 2961 gegen 2980 ms.
+- Für die EU-Quellen beträgt der Unterschied nur Q0 5 gegen 1 ms. Bei gleicher Kette wären das rund 25 × 4 ms ≈ **0,1 s** mehr je kalter Kachel [A, abgeleitet, nicht gemessen; O-M1].
+
+S4 misst damit, wie das Modell es vorgesehen hat, nur den längeren Weg nach Oregon, nicht einen schlechteren Standort für die EU-Quellen.
+
+**Zu Ottos Punkt 3 — EOPF Q1 205 ms von R-H bei Q0 10 ms:** Q1 ist die Zeit bis zum ersten Byte auf einer neuen Verbindung, also DNS + TCP + TLS + Antwort. Q0 ist nur der TCP-Aufbau, ohne DNS. Die Antwortzeit des Servers scheidet als Ursache aus: Q2 auf offener Verbindung liegt bei 13 ms, gleich wie von R1 (15 ms). Damit stecken rund 190 ms in **DNS-Auflösung oder TLS-Handshake**. Welches von beiden, lässt sich mit diesen Zahlen nicht trennen, weil `messung.sh` die Zeiten von DNS und TLS nicht einzeln ausgibt. Bei der Suche bei EODC zeigt R-H dasselbe Bild: Q4 188 gegen 57 ms von R1, bei gleichem Q0. Bei einem IPv6-Fehlversuch mit Rückfall auf IPv4 läge Q0 nicht bei 10 ms; das ist also unwahrscheinlich [A]. Für Kacheln zählt das nur bei neuen Verbindungen; GDAL hält sie offen. S2-H ist deshalb nur formal verfehlt: Der Weg nach Wien ist von R-H aus so kurz wie von R1 (Q0 10 gegen 12 ms). Offener Punkt O-M2.
+
+### 9b.4 O5: Latenz vom AX-Standort (FSN1)
+
+| Ziel | von R-H (FSN1) | zum Vergleich R1 (Frankfurt) |
+|---|---|---|
+| AWS `eu-central-1` (ES-S1, DEM, S2-JP2) | Q0 **5 ms**, Q1 44–53 ms, Q2 25–27 ms, Q3 81 MB/s | Q0 1 ms, Q1 41–44 ms, Q2 19–22 ms, Q3 85 MB/s |
+| Wien (EODC, EOPF) | Q0 **10 ms**, Q2 13 ms, Q3 50 MB/s; Q1 205 ms (DNS/TLS, s. o.) | Q0 12 ms, Q2 15 ms, Q3 75 MB/s; Q1 56 ms |
+| Warschau (CDSE, nur Suche) | Q0 **22 ms**, Q4 359 ms | Q0 32 ms, Q4 408 ms |
+
+**Antwort auf O5:** Von FSN1 aus ist AWS Frankfurt 5 ms entfernt, Wien 10 ms und der Einstieg von CDSE 22 ms. Der Vorbehalt aus §7 bleibt: Q0 reicht nur bis zum ersten Server des Anbieters. Alle drei Ziele liegen damit weit unter dem Profil „EU-Nachbar“ des Modells (25 ms).
+
+### 9b.5 Optionen für Otto (keine automatische Entscheidung, F2)
+
+**F4 — Sentinel-2 aus Oregon (S1 und S3 verfehlt)?**
+1. Option 1 bleibt ohne Änderung. Sentinel-2 kalt dauert serverseitig rund 4,7 s in Frankfurt bzw. 5,4 s in FSN1, bis EOPF-Zarr operativ ist (Wiedervorlage `adr/0017`, `adr/0022` F5 = 1). Warme Kacheln brauchen 0,24–0,31 s **(Empfehlung)**.
+2. Zusätzlich Sentinel-2 aus JP2 in Frankfurt prüfen. Anonym lesbar (`206`), Q1 41–45 ms von R1 und R-H. Das braucht einen eigenen Lesepfad; JP2 ist nicht cloud-optimiert (`adr/0022` F5, Option 2).
+3. Worker-Pool in Oregon nur für Sentinel-2: serverseitig 0,9 s, aus Ottos Sicht 3,0 s. Das wäre Drittland, also nur ohne Personendaten; es braucht einen zweiten Server und ist eine Rechtsfrage (`adr/0022` Option 3).
+
+**F5 — R-H verfehlt S4 (und S1-H, S2-H formal)?**
+1. AX42-1 in FSN1 bleibt, wie am 30.11. gewählt. Der Abstand zu Frankfurt kommt als gemessener Nachteil in M6-02: +0,8 s nur bei kalten Kacheln aus Oregon, für EU-Quellen abgeleitet rund +0,1 s **(Empfehlung)**.
+2. Ein Anbieter mit Rechenzentrum in Frankfurt (M6-Plan §4.1, Option 4; 1,5- bis 2,5-facher Preis [S]). Spart rund 0,8 s bei kalten Sentinel-2-Kacheln; S1 bleibt auch in Frankfurt verfehlt.
+3. Ein anderer Standort des AX-Servers wäre eine neue Entscheidung Ottos; er ist nicht gemessen.
+
+### 9b.6 Offene Punkte aus der Messung
+
+| # | Punkt | Wann |
+|---|---|---|
+| O-M1 | P1/P2 mit einem EU-Datensatz (z. B. Copernicus DEM) auf dem AX-Server nachmessen; prüft die abgeleiteten +0,1 s gegen Frankfurt und S3 für EU-Quellen | M6-05 oder M6-13 |
+| O-M2 | Auf dem AX-Server die Zeiten von DNS und TLS zu EODC einzeln messen (`curl -w` mit `time_namelookup`, `time_connect`, `time_appconnect`); bei langsamem DNS einen anderen Resolver prüfen | M6-05 |
+| O-M3 | Kosten je VM aus der Abrechnung (Otto reicht sie nach) | Otto |
+| O-M4 | Antworten auf F4 und F5 | Otto, spätestens mit M6-02 |
 
 ---
 
