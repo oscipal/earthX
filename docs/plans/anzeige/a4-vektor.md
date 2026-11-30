@@ -67,10 +67,12 @@ Wie viele Einträge GeoParquet sind, zählt der Prüfblock in §9.
 
 - **FlatGeobuf ist billig** (rund 30 µs je Objekt, halbe Größe des GeoJSON). Der Engpass ist PMTiles.
 - **PMTiles mit GDAL kostet rund 1–2 ms je Fläche bzw. Linie bei `MAXZOOM` 14** und wächst fast linear mit der Zahl der
-  Objekte. MESS_BEFUND_1M
+  Objekte. 1 Mio. Punkte bis z14 brauchen 14 min, 1 Mio. Flächen bis z12 ebenso. In 30 min passen auf 4 Kernen also
+  rund 2 Mio. Objekte, nicht 5 Mio.
 - **Speicher ist kein Engpass:** Die Spitze liegt weit unter den 4 GB aus §5.4.
 - **Größe:** PMTiles bis z14 sind das 1,2- bis 1,5-Fache der FlatGeobuf-Datei; das liegt in der Schätzung aus §9 des ADR
   (0,5- bis 2-fach).
+- **tippecanoe ist 5- bis 16-mal schneller** (§2.4).
 - Die Messung mit synthetischen Kreisen sagt nichts über echte, verwinkelte Flächen (Flurstücke, Gewässer). Die erste echte
   Messung liefert der erste Lauf bei Otto (Dauer je Import in den Laufdateien).
 
@@ -85,6 +87,24 @@ in Python: die Datei als ein Download in das Arbeitsverzeichnis, ein Dienst als 
 `ogr2ogr` liest nur lokale Dateien. Gemessen: Mit einem toten Proxy in `GDAL_HTTP_PROXY`, `http_proxy` und `https_proxy`
 und `CPL_VSIL_CURL_ALLOWED_EXTENSIONS` auf einer Endung, die es nicht gibt, schlägt jeder Netzzugriff von `ogr2ogr` fehl
 (WFS und OAPIF scheitern am toten Proxy, `/vsicurl/` schon an der Endung, ohne Anfrage). Das ist eine zweite Wand; die erste ist, dass der Kern nie eine Adresse an `ogr2ogr` gibt.
+
+### 2.4 Vergleich: tippecanoe für PMTiles
+
+`tippecanoe` 2.53.0 gibt es als Debian-Paket in trixie (2,5 MB installiert, BSD-2) [M]. Gleiche Daten, PMTiles direkt aus der
+GeoJSON-Folge, alle Objekte behalten (`--no-feature-limit --no-tile-size-limit`), parallel lesen (`-P`):
+
+| Daten | Objekte | `MAXZOOM` | GDAL | tippecanoe | PMTiles GDAL / tippecanoe | Spitze RSS tippecanoe |
+|---|---|---|---|---|---|---|
+| Flächen | 100 000 | 14 | 98 s | 18 s | 55 / 71 MB | 356 MB |
+| Linien | 100 000 | 14 | 177 s | 25 s | 74 / 106 MB | 422 MB |
+| Punkte | 1 000 000 | 14 | 837 s | 51 s | 179 / 59 MB | 413 MB |
+| Flächen | 1 000 000 | 12 | 862 s | 140 s | 205 / 476 MB | 1 654 MB |
+
+- Die Größen sind nicht gleichwertig: GDAL hält sich an seine Vorgaben je Kachel (`MAX_SIZE` 500 000 Bytes,
+  `MAX_FEATURES` 200 000) und vereinfacht stärker; tippecanoe behielt mit den Schaltern oben alles.
+- tippecanoe braucht mehr Speicher (1,7 GB bei 1 Mio. Flächen). Bei 5 Mio. Objekten wären die 4 GB aus §5.4 knapp [A];
+  ohne `-P` sinkt der Bedarf, die Zeit steigt.
+- `adr/0039` §5.3 wollte tippecanoe „erst bei Bedarf“. Die Messung zeigt den Bedarf bei der Zeit (F2).
 
 ## 3. Ablauf und Module (Entwurf für den Bau)
 
@@ -124,7 +144,7 @@ Die Probe legt keinen sichtbaren Block an. Sie schreibt einen **Auftrag** (§3.2
   2. ZIP: genau ein Datensatz eines bekannten Formats, Prüfungen wie `access/aoi_upload.py` (Größe je Mitglied, keine
      Pfade nach außen); sonst Regel 9.
   3. `ogr2ogr` ohne Netz (§2.3) mit Zeit- und Speichergrenze (`prlimit`): Quelle → `data.fgb` (EPSG:4326, Spalten nach
-     §4) → `tiles.pmtiles` (EPSG:3857).
+     §4); daraus `tiles.pmtiles` (EPSG:3857) mit dem Werkzeug nach F2.
   4. Statistik, automatischer Stil (§5) und die lokale Prüfung (§6).
 - **Upload** durch die Hülle nach `display/{dataset_id}/{fassung}/` (`data.fgb`, `tiles.pmtiles`, `style.json`), danach Block
   in `display_review` mit `artifact`, `bounds`, `min_zoom`/`max_zoom`, `legend = 'style'`, und das Ergebnis der Prüfung.
@@ -133,7 +153,8 @@ Die Probe legt keinen sichtbaren Block an. Sie schreibt einen **Auftrag** (§3.2
 
 ### 3.3 Image
 
-Nach F1. Empfehlung: eine Stufe `worker` im `backend/Dockerfile` (`FROM app` plus `gdal-bin`), nur für den Dienst `jobs`.
+Nach F1. Empfehlung: eine Stufe `worker` im `backend/Dockerfile` (`FROM app` plus `gdal-bin`, nach F2 auch `tippecanoe`),
+nur für den Dienst `jobs`.
 `api`, `tiler`, `catalog-load`, Harvest und der Runner bleiben ohne `ogr2ogr`.
 
 ### 3.4 Frist und Verlängerung (`adr/0039` §5.2)
@@ -158,7 +179,14 @@ Nach F1. Empfehlung: eine Stufe `worker` im `backend/Dockerfile` (`FROM app` plu
 ## 4. Grenzen nach der Messung
 
 `adr/0039` §5.4 schlug vor: Datei 1 GB komprimiert / 4 GB entpackt, 5 Mio. Objekte, Dienst 500 000 Objekte, Job 30 min,
-4 GB Speicher, 8 GB Platte, PMTiles bis z14. Nach §2.2 hält die Zeit die Objektzahl nicht: MESS_GRENZE
+4 GB Speicher, 8 GB Platte, PMTiles bis z14. Nach §2.2 hält die Zeit die Objektzahl nicht:
+
+- **Nur GDAL:** In 30 min passen auf 4 Kernen rund 2 Mio. Objekte (Punkte z14, Flächen z12), Linien bis z14 rund 1 Mio.
+  Speicher und Platte sind weit unter den Grenzen.
+- **Mit tippecanoe:** 5 Mio. Objekte passen in der Zeit [A, hochgerechnet aus §2.4]; der Speicher ist dann die Grenze, die
+  der erste Lauf misst.
+- Die übrigen Werte aus §5.4 (Datei, Spalten, Werte bis 1 KB, Platte) bestätigt oder widerlegt die Messung nicht; sie
+  bleiben.
 
 Vorschlag in F2.
 
@@ -206,8 +234,8 @@ Lizenzen; erlaubt laut `adr/0039` §10.1 Nachtrag 8 851 Dateien, 12 755 Dienste,
 - **Je Datei:** 1 Probe (`HEAD`) und 1 Download; je Dienst 1–2 Proben und `ceil(Objekte / Seitengröße)` Seiten bei 1 s
   Abstand. Ein Dienst mit 100 000 Objekten und Seiten zu 1 000 braucht 100 Anfragen und mindestens 100 s.
 - **`per_run` 200 je Profil** (Profile aus A2) und das Budget je Host aus A3 F10 begrenzen die Last. Bei 200 Importen je
-  Lauf und im Mittel MESS_MITTEL je Import braucht ein Lauf MESS_LAUF Rechenzeit im Worker; die Dateien brauchen rund
-  45 Läufe, die Dienste rund 65 [A].
+  Lauf und angenommen 50 000 Flächen je Import (rund 50 s mit GDAL, rund 9 s mit tippecanoe) braucht ein Lauf
+  rund 3 h bzw. 30 min Rechenzeit im Worker. Die Dateien brauchen bei 200 je Lauf rund 45 Läufe, die Dienste rund 65 [A].
 - Die Verteilung auf Hosts und Formate zählt der Prüfblock in §9.
 
 ## 9. Prüfblock für Otto: Formate und Hosts zählen
@@ -297,9 +325,11 @@ Zustand des Eintrags und `paid_offer`; Frontend Einheitstests und ein Browser-Ch
 2. Debian-Paket im gemeinsamen Image `app`: alle Dienste und der Runner tragen `ogr2ogr` (+0,4 GB auf der Platte)
 3. Eigener Bau von GDAL mit Arrow/Parquet in einer Bau-Stufe, damit auch GeoParquet geht; Bauzeit und Pflege kommen dazu
 
-**F2 — Grenzen für den Import (§4)?** MESS_F2_TEXT
-1. MESS_F2_O1 **(Empfehlung)**
-2. MESS_F2_O2
+**F2 — Werkzeug für PMTiles und Grenzen (§2.2, §2.4, §4)?** GDAL schafft in 30 min rund 2 Mio. Objekte, tippecanoe
+5- bis 16-mal mehr.
+1. `ogr2ogr` liest und schreibt FlatGeobuf, `tippecanoe` (Debian-Paket, 2,5 MB) schreibt PMTiles; Grenzen wie im ADR
+   (5 Mio. Objekte, z14, 30 min, 4 GB), der Speicher wird im ersten Lauf gemessen **(Empfehlung)**
+2. Nur GDAL; höchstens 1 Mio. Objekte bis z14 bzw. 2 Mio. bis z12, darüber Notiz `too_many` (Regel 8)
 3. Wie im ADR (5 Mio. Objekte, z14, 30 min); was die Zeit sprengt, scheitert zweimal und bleibt gelistet (Regel 10)
 
 **F3 — Wo wird ein Vektor-Block geprüft (§6)?** `discovery` darf den Objektspeicher nicht lesen.
