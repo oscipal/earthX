@@ -301,10 +301,10 @@ Der Block löst nur die Adresse aus `~\.ssh\config` (`ssh -G earthx`, keine Verb
 
 Was nicht ganz zu `docs/lokale-pruefung.md` passt: Der Block öffnet Verbindungen zu Ottos eigenem Server, aber keine SSH-Sitzung mit Schlüssel und keinen Tunnel; er braucht weder Docker noch die lokale Datenbank. Sonst hält er die Regeln ein (nur `$out`, keine Rückfrage, PowerShell 5.1, kein `"` in Argumenten an `ssh`, `-n`).
 
-Aufruf im Repo (`<PR>` ist die Nummer dieses PR):
+Aufruf im Repo:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr <PR> -Name m6-05-von-aussen
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 481 -Name m6-05-von-aussen
 ```
 
 <!-- local-check:m6-05-von-aussen -->
@@ -364,7 +364,7 @@ if ($bad) { throw "$bad Abweichung(en)" }
 ```
 <!-- /local-check -->
 
-Danach liegen `ports.csv` und `lauf.txt` in `..\earthx-ausgaben\<PR>-m6-05-von-aussen\`. `lauf.txt` kann Meldungen von `ssh` mit der Adresse enthalten und bleibt bei Otto; zurück geht nur die Tabelle.
+Danach liegen `ports.csv` und `lauf.txt` in `..\earthx-ausgaben\481-m6-05-von-aussen\`. `lauf.txt` kann Meldungen von `ssh` mit der Adresse enthalten und bleibt bei Otto; zurück geht nur die Tabelle.
 
 IPv6 prüft der Block nicht (Ottos Anschluss hat sie vielleicht nicht). Die Regeln sind für beide Familien gleich und in der Sitzung mit Paketen geprüft (§7).
 
