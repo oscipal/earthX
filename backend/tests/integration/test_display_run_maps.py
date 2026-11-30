@@ -30,7 +30,7 @@ from earthx.catalog.registry import LicenseInfo, LicenseTier
 from earthx.discovery.cycle import display_file, display_findings
 from earthx.discovery.display_run import run_display, run_numbers, summary_text
 from earthx.discovery.steering import Steering
-from earthx.gateway import GatewayResponse, HostResting, RobotsDisallowed
+from earthx.gateway import GatewayResponse, HostResting, RobotsDisallowed, UpstreamError
 from tests.integration.listed_rows import insert_row
 
 RULES = DisplayRules(paid_offer=False)
@@ -84,6 +84,8 @@ class _Services:
         self.asked.append((host, query.get("REQUEST", "")))
         if host.startswith("resting"):
             raise HostResting("the host was paused after repeated failures", host=host)
+        if host.startswith("misdirected"):
+            raise UpstreamError(421)
         if query.get("REQUEST") == "GetCapabilities":
             text = WMS.replace("maps.example.org", host)
             if host.startswith("plain"):
@@ -233,3 +235,11 @@ def test_a_resting_host_is_asked_again_next_run_without_an_attempt(conn: psycopg
         assert run.probed == {("map-wms", "K1", "host_resting"): 1}
     row = conn.execute("SELECT outcome, reason, attempts FROM public.earthx_display_check").fetchone()
     assert row == ("unchecked", "host_resting", 1)
+
+
+def test_a_misdirected_host_is_asked_again_and_costs_no_attempt(conn: psycopg.Connection, tmp_path: Path) -> None:
+    _entry(conn, "entry-misdirected", "misdirected.example.org", "lic-k1")
+    for day in (DAY, DAY + timedelta(days=1)):
+        assert _run(conn, tmp_path, _Services(), day=day).probed == {("map-wms", "K1", "misdirected"): 1}
+    row = conn.execute("SELECT outcome, reason, attempts FROM public.earthx_display_check").fetchone()
+    assert row == ("unchecked", "misdirected", 1)

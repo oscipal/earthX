@@ -7,6 +7,12 @@ carries the TLS handshake: it goes out as SNI and as the ``Host`` header, and
 the certificate is therefore verified against the name, not the address
 (``httpcore`` passes ``sni_hostname`` on as ``server_hostname``).
 
+Each host has a connection pool of its own. A pool keys its connections by the address it connects to, and many hosts
+share one address (a provider that serves the sites of many towns): a connection opened with the name of one host as
+SNI would carry the next host's request, and the server answers ``421 Misdirected Request`` (Otto's trial run of A3,
+30.11.2026). Should a ``421`` come all the same, the host gets a fresh pool and the request is sent once more; it is
+not counted as a failure of the host.
+
 Redirects are followed here, not by ``httpx``, because every hop has to pass
 the same check (KLAERUNGEN B8) — that is the point where ``pystac_client``
 fails (adr/0005 §3.8).
@@ -55,6 +61,8 @@ RETRY_STATUS = frozenset({429, 502, 503, 504})
 # What a shared breaker counts as a failure of the host besides no answer at all (M5-37 §4.1): every other answer is one.
 FAILURE_STATUS = frozenset({429, 500, 502, 503, 504})
 REDIRECT_STATUS = frozenset({301, 302, 303, 307, 308})
+#: A connection that carried another host's name (module doc): ours to fix, never the host's failure.
+MISDIRECTED_STATUS = 421
 MAX_ATTEMPTS = 3
 BACKOFF_S = (0.5, 1.0, 2.0)
 MAX_RETRY_AFTER_S = 10.0
@@ -146,16 +154,10 @@ class Gateway:
         self._crawl_delays: dict[str, float] = {}
         #: Hosts where a robots.txt Disallow was waived by the policy's exception (a harvest report names it).
         self.robots_waived: set[str] = set()
-        self._client = httpx.AsyncClient(
-            transport=transport,
-            follow_redirects=False,
-            timeout=httpx.Timeout(
-                connect=policy.connect_timeout_s,
-                read=policy.read_timeout_s,
-                write=policy.connect_timeout_s,
-                pool=policy.connect_timeout_s,
-            ),
-        )
+        self._transport = transport
+        #: One pool per host, never shared between hosts (module doc).
+        self._clients: dict[str, httpx.AsyncClient] = {}
+        self._closed = False
 
     async def __aenter__(self) -> Gateway:
         return self
@@ -163,8 +165,36 @@ class Gateway:
     async def __aexit__(self, *_: object) -> None:
         await self.aclose()
 
+    @property
+    def is_closed(self) -> bool:
+        return self._closed
+
+    def _client_for(self, host: str) -> httpx.AsyncClient:
+        client = self._clients.get(host)
+        if client is None:
+            client = self._clients[host] = httpx.AsyncClient(
+                transport=self._transport,
+                follow_redirects=False,
+                timeout=httpx.Timeout(
+                    connect=self._policy.connect_timeout_s,
+                    read=self._policy.read_timeout_s,
+                    write=self._policy.connect_timeout_s,
+                    pool=self._policy.connect_timeout_s,
+                ),
+            )
+        return client
+
+    async def _fresh_pool(self, host: str) -> None:
+        """Drop the host's pool, so that its next request opens a new connection (a ``421``)."""
+        client = self._clients.pop(host, None)
+        if client is not None and self._transport is None:
+            await client.aclose()
+
     async def aclose(self) -> None:
-        await self._client.aclose()
+        self._closed = True
+        clients, self._clients = list(self._clients.values()), {}
+        for client in clients:
+            await client.aclose()
 
     def crawl_delay(self, host: str) -> float | None:
         """The Crawl-delay the robots.txt of ``host`` asked for, once this object has read it; ``None`` before or
@@ -241,6 +271,7 @@ class Gateway:
     ) -> GatewayResponse:
         target = self._assemble(url, params)
         redirects = 0
+        misdirected = False
         while True:
             if within is not None:
                 inspect_url(target, within)  # before anything is resolved
@@ -251,6 +282,11 @@ class Gateway:
                 response = await self._attempt(
                     method, checked, headers=headers, content=content, retry=retry, redirects=redirects
                 )
+            if response.status_code == MISDIRECTED_STATUS and not misdirected:
+                # Our connection, not the host: once more on a fresh one (module doc).
+                misdirected = True
+                await self._fresh_pool(checked.host)
+                continue
             if response.status_code not in REDIRECT_STATUS:
                 if response.status_code >= 400:
                     raise UpstreamError(
@@ -310,7 +346,8 @@ class Gateway:
         try:
             response = await self._send("GET", f"https://{host}{ROBOTS_PATH}", retry=False, robots=False)
         except UpstreamError as error:
-            if 400 <= error.status_code < 500 and error.status_code != 429:
+            # A 421 is our connection, not a robots.txt that is missing: the host rests for the run instead.
+            if 400 <= error.status_code < 500 and error.status_code not in (429, MISDIRECTED_STATUS):
                 return RobotsRules.allow_all()
             return HostResting(f"robots.txt answered {error.status_code}", host=host)
         except (UpstreamUnreachable, UrlRejected, AddressRejected, TooManyRedirects, ResponseTooLarge) as error:
@@ -454,7 +491,8 @@ class Gateway:
             name: value for name, value in (headers or {}).items() if name.lower() not in {"host", "user-agent"}
         }
         read_timeout = self._policy.read_timeout_for(checked.host)
-        request = self._client.build_request(
+        client = self._client_for(checked.host)
+        request = client.build_request(
             method,
             httpx.URL(checked.url).copy_with(host=checked.address),
             content=content,
@@ -468,7 +506,7 @@ class Gateway:
             ),
         )
         started = time.monotonic()
-        response = await self._client.send(request, stream=True)
+        response = await client.send(request, stream=True)
         try:
             body = b"" if method == "HEAD" else await self._read(response)
         finally:

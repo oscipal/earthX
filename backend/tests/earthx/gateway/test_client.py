@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import json
 import logging
@@ -12,7 +13,7 @@ from collections.abc import AsyncIterator, Callable
 import httpx
 import pytest
 
-from earthx.gateway import AddressRejected, Policy, UrlRejected, UrlTooLong, client
+from earthx.gateway import AddressRejected, HostResting, Policy, UrlRejected, UrlTooLong, client
 from earthx.gateway.client import Gateway, GatewayResponse
 from earthx.gateway.errors import ResponseTooLarge, TooManyRedirects, UpstreamError, UpstreamTimeout
 from tests.conftest import own_log_text
@@ -360,6 +361,63 @@ async def test_the_crawl_delay_of_a_host_is_known_once_its_robots_txt_was_read()
         await gateway.get(f"https://{HOST}/v1/search")
     assert gateway.crawl_delay(HOST) == 5.0 and gateway.crawl_delay(f"{HOST.upper()}.") == 5.0
     assert gateway.crawl_delay(OTHER) is None
+
+
+async def test_each_host_has_a_pool_of_its_own_even_on_one_address() -> None:
+    handler, seen = replies(httpx.Response(200, content=b"ok"))
+    gateway, _ = build(handler)  # both names resolve to the same address
+    async with gateway:
+        await gateway.get(f"https://{HOST}/a")
+        await gateway.get(f"https://{OTHER}/b")
+        assert gateway._client_for(HOST) is not gateway._client_for(OTHER)
+    assert [(r.url.host, r.headers["host"], r.extensions["sni_hostname"]) for r in seen] == [
+        ("93.184.216.34", HOST, HOST), ("93.184.216.34", OTHER, OTHER)]
+    assert gateway.is_closed
+
+
+async def test_a_misdirected_answer_is_sent_once_more_on_a_fresh_pool() -> None:
+    handler, seen = replies(httpx.Response(421), httpx.Response(200, content=b"ok"))
+    gateway, _ = build(handler)
+    async with gateway:
+        first = gateway._client_for(HOST)
+        response = await gateway.get(f"https://{HOST}/a", retry=False)
+        assert response.content == b"ok" and len(seen) == 2
+        assert gateway._client_for(HOST) is not first
+
+
+async def test_a_misdirected_answer_twice_is_raised_and_is_no_failure_of_the_host() -> None:
+    class Reports:
+        def __init__(self) -> None:
+            self.failed: list[bool] = []
+
+        async def reserve(self, host: str, interval_s: float, max_wait_s: float) -> float:
+            return 0.0
+
+        async def pause_left(self, host: str) -> float:
+            return 0.0
+
+        async def report(self, host: str, *, failed: bool, retry_after_s: float | None = None) -> None:
+            self.failed.append(failed)
+
+        def place(self, host: str, cap: int):
+            return contextlib.nullcontext()
+
+    reports = Reports()
+    handler, seen = replies(httpx.Response(421))
+    gateway = Gateway(POLICY, transport=httpx.MockTransport(handler), resolve=public, coordinator=reports)
+    async with gateway:
+        with pytest.raises(UpstreamError) as raised:
+            await gateway.get(f"https://{HOST}/a")
+    assert raised.value.status_code == 421 and len(seen) == 2 and reports.failed == [False, False]
+
+
+async def test_a_misdirected_robots_txt_lets_the_host_rest_rather_than_allow_all() -> None:
+    handler, seen = replies(httpx.Response(421))
+    gateway, _ = build(handler, Policy(allowed_hosts=frozenset({HOST}), obey_robots=True))
+    async with gateway:
+        with pytest.raises(HostResting):
+            await gateway.get(f"https://{HOST}/a")
+    assert {r.url.path for r in seen} == {"/robots.txt"}
 
 
 class TestQueryDigestIsKeyedNotAPlainHash:
