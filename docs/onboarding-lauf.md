@@ -32,7 +32,7 @@ Von Hand optional mit dem Zusatz **„Nur lesen.“**: Der Lauf macht die Schrit
 
 Zuerst, bevor etwas Neues angebunden wird. Offene PRs auflisten (GitHub-Werkzeuge, `state=open`), deren Titel mit `Onboarding <JJJJ-MM-TT>:` beginnt und deren Branch in diesem Repo liegt; so erkennt der Lauf seine PRs, der Branch-Name sagt nichts. Bei keinem: weiter mit Schritt B.
 
-**Ein neuer Lauf fasst den Branch eines fremden PR nie an**: kein Commit, kein Push, keine Antwort an einem Kommentar, kein Ändern des PR-Textes, kein zweiter Branch als Umweg. Eine Sitzung pusht nur auf ihren eigenen Branch (Projektregel), und Review-Punkte zu einem Onboarding-PR schickt Otto wie bei allen PRs an die Sitzung, die ihn geöffnet hat (Rückfragen und Review-Punkte gehen in die bestehende Sitzung). Der Lauf liest nur und meldet:
+**Ein neuer Lauf fasst den Branch eines fremden PR nie an**: kein Commit, kein Push, keine Antwort an einem Kommentar, kein Ändern des PR-Textes, kein zweiter Branch als Umweg. Eine Sitzung pusht nur auf ihre eigenen `claude/`-Branches, nie auf den eines fremden PR (Projektregel), und Review-Punkte zu einem Onboarding-PR schickt Otto wie bei allen PRs an die Sitzung, die ihn geöffnet hat (Rückfragen und Review-Punkte gehen in die bestehende Sitzung). Der Lauf liest nur und meldet:
 
 1. **Zahl der offenen Onboarding-PRs** (für Schritt B) und die **gelisteten IDs** aus ihren Tabellen (Spalte „Candidate“; sie gehen als `--exclude` an die Warteschlange, Schritt C).
 2. **Offene Review-Punkte** je PR: Zahl der unaufgelösten Review-Threads und Kommentare, dazu die IDs der Datensätze, deren Kästchen `- [x] remove <id>` gesetzt ist. Nur Zahlen und IDs, nie der Wortlaut von Kommentaren.

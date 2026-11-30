@@ -495,6 +495,32 @@ Alle übrigen Punkte sind erledigt, aufgegangen oder entfallen (je Punkt vermerk
 
 42. VP3: UI-01 (App-Rahmen, Processing-Manager, Batch, „Download all“, Layer-Manager mit den Punkten 8–12), dann UI-02 (Basemap, Projektion). Siehe `projektplan.md` v1.5. **UI-01 abgeschlossen** mit UI-01a bis UI-01g (#188, #191, #196, #202, #206, #208, #209; 26.10.2026). **UI-02a erledigt** (#211, gemergt 28.10.2026; mit Ottos Zusätzen zu Ergebnissen auf der Karte, Ansicht, festen Plätzen der Leisten). **UI-02b erledigt** (#220, gemergt 28.10.2026; Labels global, Vorgabe aus). Offen: UI-02c (Permalink), Schnitt in `vp3/ui-02-basemap-projektion.md` §6.9.
 
+## Offene Punkte nach M5 (Stand 30.11.2026)
+
+Übertragen aus dem M5-Plan §6.2 (Doku-Runde 30.11.2026, Aufgabe DOKU-2026-11-30). Otto hat die Änderung am Backlog dafür ausdrücklich erlaubt (30.11.2026); die Pflegeregel oben bleibt unverändert. Der M5-Plan ist abgeschlossen und verweist hierher. Die Zeilen übernehmen Stand und Wortlaut des M5-Plans, ergänzt um die Punkte der Abnahme (`m5/m5-27-abnahme.md` §15.3) und der Doku-Runde.
+
+| Punkt | Inhalt | Stand |
+|---|---|---|
+| Kalender bei 1280×360 | Der eigene Kalender der Datumsfelder (UI-12 F7) scrollt bei einem Fenster von 1280×360 (Befund aus UI-12) | erledigt am 28.11.2026: der Kalender weicht bei Platzmangel neben das Feld aus, statt zu scrollen (`popover.ts`, `keepWhole`); `ui-12-search-panel.cjs` bei 1280×360 hell und dunkel grün |
+| Onboarding V5, V7 nach `adr/0031` | Kandidaten des vollen Wegs liegen seit dem Lauf 27.11. unter `backend/catalog/candidates/` (45; #439); erledigt V1–V4, V6, V8, V9 (M5-Plan §6.1); Otto (28.11.2026): der volle Weg wird nicht weiter mit Einzel-Onboardings gefüttert, V5 und V7 werden für M5 fertig gebaut | V5 und V7 erledigt (#458, #463). Offen bleibt, ob PRs der GitHub-App den Prüflauf auslösen (`adr/0031` §6.2); das zeigt der erste Onboarding-PR. Die geplante Aufgabe wird erst eingerichtet, wenn `queue` volle Kandidaten zeigt (V7 F1 = 1) |
+| „—“ bei fehlender Ausdehnung | Zeile „Spatial extent“ eines gelisteten Eintrags ohne Fußabdruck zeigt „—“ statt des Rechtecks der Region (Log 25.11.; M5-20 A7, A40); Stufe A, Frontend | offen |
+| M5-69 | Punkt als echter Punkt; gemergt 27.11. (#422, #423) | erledigt; F1–F5 = 1 (Otto, 28.11.2026) |
+| F20 (govdata-Ernte, `robots`) | wurde nicht behoben (Otto 27.11.2026, F20 = 3, `m5-67-harvest-automatisch.md` §22b.3); der Stopp trat im Lauf vom 27.11. nicht wieder auf (Befund Otto, 28.11.2026); tritt er wieder auf, schickt Otto die Zeilen aus `harvest-govdata.txt` | erledigt als Beobachtung; Wiedervorlage nur bei neuem Auftreten |
+| Browser-Checks `frontend/e2e/s1-pass.cjs` und `frontend/e2e/processing-panel.cjs` | veraltet (Otto, 28.11.2026); repariert mit weiteren Skripten in #453 | erledigt (#453, 28.11.2026); der Rest steht in der Zeile „Sieben Browser-Checks“ |
+| Suche mit Region DE | seit M5-23 langsamer, 0,65–0,69 s (Otto, 28.11.2026); zum Vergleich nennt M5-66 F1 für breite Wörter mit Filter unter 0,5 s | offen; Ursache und Ziel zu klären |
+| Lizenzhinweis der OGC-Schemas | `backend/tests/fixtures/ogc-schemas/`: alle sechs Schemadateien (SLD 1.0.0, Filter 1.0.0, GML 2.1.2) tragen einen Kopfvermerk mit Verweis auf die Rechtsseite der OGC; Otto (28.11.2026): der Kopfvermerk genügt, keine Lizenzdatei nötig (`m5/m5-64-qgis-stil.md` §12.5, A10) | erledigt |
+| Suchpanel bei 1280×360 | die obere Kante („Clear AOI“) wirkt abgeschnitten; prüfen, ob das Panel scrollt (Panels scrollen nie) | offen; UI-Sammellauf |
+| Sieben Browser-Checks nur in der Cloud-Umgebung rot | `computed-every-level`, `settings-box`, `tile-size-measure`, `map-gl6`, `no-aoi-in-url`, `terrain-3d`, `zoom-layers`: dort fehlen die GPU, die Basiskarte ist gesperrt und es fehlen API-Fixtures; lokal nicht als rot gemeldet | offen; ohne Code-Fehler belegt; UI-Sammellauf |
+| Browser-Check `frontend/e2e/dem-layers.cjs` (Fälle dem und s2) im schmalen Fenster | bricht bei „Crop to AOI“ ab, auch auf `main` | offen; UI-Sammellauf |
+| Ausweis je Quelle im Lauf-Bericht | Abweichung zu M5-Plan §7 Punkt 3 (Abnahme, F2): `scripts/harvest-cycle.ps1` schreibt je Quelle „Anfragen, davon 304, unverändert“ in die `README.md` des Laufs; nur auf Ottos Auftrag | offen; Stufe A |
+| Linkprüfung: Obergrenze je Host | Obergrenze an Links je Host und Lauf, weil ein langsamer Host den ganzen Lauf bremst | offen |
+| Datenschutzprüfung des `gateway` | das `gateway` loggt Pfade mit Kennungen, deshalb eine Datenschutzprüfung | offen; M6, nach dem Server-Teil |
+| Gelistete Einträge mit eigenem Kartenbild in JSON-LD und Sitemap | Folge aus M5-25 F1 = 1 (Otto, 29.11.2026): mit dem Weg „Anzeige“ prüfen, ob Einträge mit eigenem Kartenbild in JSON-LD und Sitemap kommen | offen; steht in `adr/0039` §14 |
+| SLD mit GeoServer-Erweiterungen oder `.lyrx` | Stil-Formate über den heutigen SLD- und QML-Export hinaus | später; nur bei Bedarf |
+| BEV-Katalog im Smoke langsam | der Katalog von `data.bev.gv.at` brauchte im ersten Lauf von V4 13,8 s; `timeout_s: 30` seit M5-24 | beobachten |
+| Hosts und Kandidaten ohne CRS für einen CKAN-Adapter | die Hosts `ge.ch` und `gdi.bsh.de` stehen in keinem Eintrag, und 21 Kandidaten haben in der Probe kein CRS (`v6-warteschlange.md` §2, §9); beides ist erst relevant, sobald ein CKAN-Adapter kommt | später; wartet auf einen CKAN-Adapter (Hosts `ge.ch`, `gdi.bsh.de`) |
+| Bänder mit gemessenem Look ohne Darstellungsangaben | z. B. Sentinel-2 `blue`, Sentinel-1 `vh`: Kachel nur mit `asset` bleibt ohne Bild (Otto, 29.11.2026, `adr/0041`); Folge für die API | offen; M6: API für Bänder mit gemessenem Look ohne Darstellungsangaben (Projektplan §4) |
+
 ## Verworfen bzw. nur bei Bedarf
 
 - Zarr im Viewer generell durch COG ersetzen (Daten umwandeln): nein. Davon getrennt steht Punkt 15 (Zarr-Datensatz als Doppel entfernen). Jeder Datensatz bleibt bei seiner Quelle. Nur falls Zarr im Viewer langsam auffällt, folgt eine Messung (Stufe C) zu GeoZarr-Multiscales und Quicklooks.
