@@ -198,6 +198,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -P
 <!-- local-check:a3-probe -->
 ```powershell
 $ErrorActionPreference = 'Continue'
+foreach ($name in @('hosts.csv', 'display.txt', 'display.json', 'dauer.txt')) {
+    Remove-Item -LiteralPath (Join-Path $out $name) -ErrorAction SilentlyContinue
+}
 $sql = @"
 SELECT lower(substring(r->>'href' from '^https?://([^/:?#]+)')) AS host,
        CASE WHEN upper(coalesce(r->>'format', '')) LIKE '%WMTS%' OR r->>'href' ~* '[?&]service=wmts' THEN 'map-wmts'
@@ -208,16 +211,24 @@ WHERE e.state = 'published'
   AND (upper(coalesce(r->>'format', '')) ~ '^(OGC)?WM(T)?S(SRVC)?$' OR r->>'href' ~* '[?&]service=wmt?s(&|$)')
 GROUP BY 1, 2 ORDER BY 3 DESC;
 "@
+Write-Host 'Hosts zählen (psql) ...'
 $hosts = $sql | docker compose exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U $POSTGRES_USER -d $POSTGRES_DB -A -F , -P footer=off'
 if ($LASTEXITCODE -ne 0) { throw "psql endete mit Exit-Code $LASTEXITCODE" }
 $hosts | Out-File -Encoding utf8 (Join-Path $out 'hosts.csv')
+Write-Host 'Trockenlauf harvest-display, höchstens 40 Dienste je Profil und 20 min; die Ausgabe folgt Zeile für Zeile ...'
+$utf8 = New-Object System.Text.UTF8Encoding $false
+$log = Join-Path $out 'display.txt'
 $start = Get-Date
-$lines = docker compose --profile harvest run --rm --no-deps --build -v "${out}:/run" harvest-display --dry-run --max-per-profile 40 --minutes 20 --json /run/display.json 2>&1
+docker compose --profile harvest run --rm --no-deps -T --build -v "${out}:/run" harvest-display --dry-run --max-per-profile 40 --minutes 20 --json /run/display.json 2>&1 | ForEach-Object {
+    $text = "$_"
+    [System.IO.File]::AppendAllText($log, $text + "`n", $utf8)
+    $text
+}
 $code = $LASTEXITCODE
-$lines | ForEach-Object { "$_" } | Out-File -Encoding utf8 (Join-Path $out 'display.txt')
 "Dauer: {0:N0} s" -f ((Get-Date) - $start).TotalSeconds | Out-File -Encoding utf8 (Join-Path $out 'dauer.txt')
-Get-Content (Join-Path $out 'display.txt') -Tail 60
 if ($code -ne 0) { throw "harvest-display endete mit Exit-Code $code" }
+if (-not (Test-Path -LiteralPath $log) -or (Get-Item -LiteralPath $log).Length -eq 0) { throw 'display.txt fehlt oder ist leer' }
+if (-not (Test-Path -LiteralPath (Join-Path $out 'display.json'))) { throw 'display.json fehlt' }
 Get-Content (Join-Path $out 'hosts.csv') -TotalCount 25
 ```
 <!-- /local-check -->
@@ -463,3 +474,34 @@ Weiterleitungen einer `robots.txt` zu folgen.
    diesen einen Pfad und braucht deine Entscheidung **(Empfehlung)**
 2. Nur innerhalb derselben Domain folgen (z. B. `inspire.brandenburg.de` → `www.brandenburg.de`), sonst wie 3
 3. Wie heute: Der Host ruht, seine Dienste bleiben ohne Bild und werden jeden Lauf neu gefragt (`unchecked`)
+
+## 15. Zweiter Probelauf ohne Ausgabe, `421` (Otto, 30.11.2026)
+
+**Lauf um 14:58 ohne Ausgabe [A, aus `lauf.txt` und `scripts/local-check.ps1`]:**
+- **Was `lauf.txt` zeigt:** Weder „Block fertig.“ noch eine Zeile „FEHLER“ steht darin. `local-check.ps1` schreibt die
+  eine nach einem Block mit Exit-Code 0 und die andere nach jedem Fehler. Beide fehlen, aber der `finally`-Teil lief
+  (Rückwechsel, Images neu gebaut).
+- **Schluss:** Das passt nur zu einem Abbruch von außen, etwa Strg+C oder einem geschlossenen Fenster: Dann laufen
+  `finally`-Blöcke, `catch` nicht.
+- **Warum es nach einem Hänger aussah:** Der alte Block hielt die ganze Ausgabe von `docker compose run` in einer Variablen
+  und zeigte sie erst am Ende. Bis zu 20 min war deshalb nichts zu sehen.
+- **Der Block jetzt:**
+  - löscht am Anfang die alten Ausgaben in `$out`;
+  - schreibt die Ausgabe des Laufs Zeile für Zeile in `display.txt` und ins Fenster;
+  - ruft `run` mit `-T` auf (kein TTY);
+  - endet mit Fehler, wenn `display.txt` fehlt oder leer ist oder `display.json` fehlt.
+
+**`421 Misdirected Request` [P, `gateway/client.py`]:**
+- **Wie es dazu kam:** `gateway` verbindet zur vorab geprüften IP-Adresse und schickt den Namen als SNI und im `Host`-Kopf
+  mit. Der Verbindungspool von `httpx` hielt seine Verbindungen aber nach dieser Adresse.
+- **Folge:** Liegen mehrere Hosts auf derselben Adresse, wie die Brandenburger `geoportal-*.de`, ging die Anfrage an
+  Host B über die offene TLS-Verbindung von Host A. Der Server sah SNI A und `Host` B und antwortete `421`. Wer zuerst
+  kam, bekam eine Antwort, wie `www.geoportal-schoenwalde-glien.de`. HTTP/2 ist nicht im Spiel, `gateway` spricht
+  HTTP/1.1.
+- **Behoben (#473):**
+  - Jeder Host hat einen eigenen Pool.
+  - Kommt trotzdem ein `421`, bekommt der Host einen neuen Pool, und die Anfrage geht einmal neu. Das zählt nicht für den
+    Unterbrecher.
+  - Ein `421` auf `robots.txt` erlaubt nicht mehr alles, der Host ruht dann für den Lauf.
+  - Im Prüfschritt ist ein bleibendes `421` `unchecked` (`misdirected`), ohne Versuch und nicht als Fehler des Dienstes.
+- **Betroffen:** rund 2 450 WMS an den Brandenburger `geoportal-*.de`-Hosts (`hosts.csv`).
