@@ -17,7 +17,7 @@ FROM python:3.12-slim@sha256:a6e34c598f2467ed0e9a8d349809fcd8b5c603269512df273a0
 
 WORKDIR /app
 
-# Two system packages, and each for one stated reason:
+# Three system packages, and each for one stated reason:
 #
 # * `curl` only for the compose healthchecks (docker-compose.yml); nothing in
 #   the application itself uses it.
@@ -31,11 +31,17 @@ WORKDIR /app
 #   own expat and installed no shared one, so the library was simply absent.
 #   Naming the package here means no base image has to happen to carry it.
 #
+# * `zlib1g`, already in the base image, named so that it is brought to the
+#   current Debian version here. `libgdal…so` in the rasterio wheel loads the
+#   system `libz.so.1`, and `gdal-bin` in the stage `worker` would otherwise
+#   upgrade it there alone: the core would see another zlib in the worker than
+#   in the runner (adr/0016 §3.1, Nachtrag A4; CI compares the packages).
+#
 # Until M2-04 no process in this image imported rasterio — `tiler` was a stub —
 # so the gap never showed. It is a property of the image, not of the new
 # entrypoint: any service that reads a COG would have hit it.
 RUN apt-get update \
-    && apt-get install --no-install-recommends -y curl libexpat1 \
+    && apt-get install --no-install-recommends -y curl libexpat1 zlib1g \
     && rm -rf /var/lib/apt/lists/*
 
 # The runtime lock file, hash-checked (M4-00b): the same versions CI tests, not
@@ -126,7 +132,8 @@ ENV EARTHX_EMBEDDING_MODEL=/app/models/granite-embedding-97m-multilingual-r2 \
 # FlatGeobuf, `tippecanoe` writes the PMTiles. Both run as programs of their own in the child of an import, never as a
 # library in a process of the platform: the GDAL of the rasterio wheel and Debian's never meet in one process, and the
 # system GDAL sets no GDAL_DATA or PROJ_DATA the wheel would pick up. A stage of its own, so that `api`, `tiler`, the
-# harvest and the runner carry neither (A4 F1).
+# harvest and the runner carry neither (A4 F1). The stage only adds packages: CI fails if it changes the version of one
+# the runner carries (adr/0016, Nachtrag A4).
 FROM app AS worker
 RUN apt-get update \
     && apt-get install --no-install-recommends -y gdal-bin tippecanoe \

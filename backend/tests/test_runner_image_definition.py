@@ -93,3 +93,15 @@ def test_only_the_worker_stage_carries_the_tools_of_the_vector_import() -> None:
         # The comment above a stage belongs to the text of the stage before it; only the instructions count.
         instructions = "\n".join(line for line in _stage(stage).splitlines() if not line.lstrip().startswith("#"))
         assert "gdal-bin" not in instructions and "tippecanoe" not in instructions, stage
+
+
+def test_the_app_stage_brings_every_library_the_tool_layer_would_upgrade() -> None:
+    """adr/0016, Nachtrag A4: `gdal-bin` would upgrade `zlib1g`, which the GDAL of the rasterio wheel loads.
+
+    Named in the stage `app`, it is current in the runner as well; the CI step compares the packages of both images.
+    """
+    instructions = "\n".join(line for line in _stage("app").splitlines() if not line.lstrip().startswith("#"))
+    assert re.search(r"apt-get install --no-install-recommends -y curl libexpat1 zlib1g\b", instructions)
+    workflow = (REPO / ".github" / "workflows" / "ci.yml").read_text()
+    assert "layers differ" not in workflow
+    assert "dpkg-query" in workflow and "the tool layer changes packages of the runner" in workflow
