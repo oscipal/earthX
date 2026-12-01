@@ -252,7 +252,7 @@ describe('syncLayers: every kind of layer follows every move', () => {
     }),
     layerOf('mosaic', [raster('https://t/scene', { hideFrom: 6.5, maxZoom: 7 }), raster('https://t/mosaic')]),
   ];
-  const key = (o: LayerOverlay) => (o.kind === 'raster' ? o.tileUrl : o.url);
+  const key = (o: LayerOverlay) => (o.kind === 'image' ? o.url : o.tileUrl);
   const moves = (list: MapLayer[]) =>
     list.flatMap((l) => list.map((_, to) => ({ id: l.id, to })));
 

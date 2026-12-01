@@ -521,6 +521,32 @@ svg.lucide.icon-lead {
   text-transform: uppercase;
   color: var(--muted);
 }
+/* The attributes of a feature (A4, F5): name and value side by side, a page of rows at a time, so the bar never scrolls. */
+.inspector .attr-rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-0);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.inspector .attr-rows li {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-height-sm);
+}
+.inspector .attr-name,
+.inspector .attr-value {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: var(--text-sm);
+}
+.inspector .attr-name {
+  color: var(--muted);
+}
 .processing-panel .vc-render,
 .inspector .vc-render {
   display: flex;
@@ -4475,6 +4501,14 @@ button.pm-open:hover {
   width: var(--space-2);
   height: var(--space-2);
   margin-right: var(--space-1);
+}
+/* The swatch of a vector layer's legend takes the shape of what the layer draws (A4): a round one for points, a thin bar for lines. */
+.legend-classes .class-swatch[data-shape='point'] {
+  border-radius: var(--radius-full);
+}
+.legend-classes .class-swatch[data-shape='line'] {
+  width: var(--space-3);
+  height: var(--space-0);
 }
 .legend-value {
   flex: none;

@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { entryOf, gradientOf, isReversed } from '../colormaps';
 import type { LegendContent } from '../mapLegend';
 import { formatNumber } from '../numberFormat';
+import { dataClassToken } from '../vectorStyle';
 import { useColormapGroups } from './useColormapGroups';
 
 // From this many classes on, a list over the map takes two columns (one under 900 px, `index.css`).
@@ -41,6 +42,21 @@ function Classes({ content, columns }: { content: Extract<LegendContent, { kind:
   );
 }
 
+// The legend of a vector layer (A4): a swatch in the colour of the palette, shaped like what the layer draws, and the value of the class or the name
+// of the layer. The colour is the token itself, so that it follows the theme.
+function VectorRows({ content, columns }: { content: Extract<LegendContent, { kind: 'vector' }>; columns: boolean }) {
+  return (
+    <ul className={`legend-classes${columns && content.rows.length >= TWO_COLUMNS ? ' two-columns' : ''}`}>
+      {content.rows.map((row, n) => (
+        <li key={`${n}-${row.label}`}>
+          <span className="class-swatch" data-shape={content.geometry} style={{ background: `var(${dataClassToken(row.colour)})` }} aria-hidden="true" />
+          <span className="legend-name">{row.label}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 // The legend of a map image's source (A3): the picture as it is, never wider than the legend and never taller than its place, so that
 // nothing scrolls. A legend that does not load leaves nothing, no text instead.
 function Picture({ content }: { content: Extract<LegendContent, { kind: 'image' }> }) {
@@ -51,5 +67,6 @@ function Picture({ content }: { content: Extract<LegendContent, { kind: 'image' 
 // `columns`: a long list may take two columns (over the map); in the narrow layer manager it keeps one, so that no name is cut.
 export default function LegendBody({ content, columns }: { content: LegendContent; columns: boolean }) {
   if (content.kind === 'image') return <Picture content={content} />;
+  if (content.kind === 'vector') return <VectorRows content={content} columns={columns} />;
   return content.kind === 'bar' ? <Bar content={content} /> : <Classes content={content} columns={columns} />;
 }

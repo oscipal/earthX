@@ -30,7 +30,7 @@ export function zoomBoxes(s: ZoomState): Bbox[] {
   if (s.focusMode && viewShown(viewLayer, s.showDownloaded)) boxes.push(...Object.values(s.downloaded).map((image) => image.bounds));
   for (const layer of layersForMap(s.layers, viewLayer, s.showDownloaded)) {
     if (!layer.visible) continue;
-    for (const overlay of layer.overlays) boxes.push(overlay.kind === 'raster' ? overlay.bounds : coordsBbox(overlay.coords));
+    for (const overlay of layer.overlays) boxes.push(overlay.kind === 'image' ? coordsBbox(overlay.coords) : overlay.bounds);
   }
   return boxes;
 }

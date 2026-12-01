@@ -598,6 +598,52 @@ describe('a listed entry with a map image', () => {
   });
 });
 
+// A4: a listed entry whose vector tiles may be shown carries `earthx:display` of kind `vector`; "Show on map" puts its layer on the map and reads its
+// style once.
+describe('a listed entry with vector tiles', () => {
+  const DISPLAY = { kind: 'vector', tier: 'display', attribution: 'Example Survey', legend: true, bounds: [6, 47, 15, 55], min_zoom: 4, max_zoom: 14 };
+  const STYLE = { version: 1, layer: 'data', geometry: 'polygon', colour: 5, classes: { column: 'art', values: [{ value: 'Wald', colour: 5 }] } };
+  let styleRequests: string[];
+
+  beforeEach(async () => {
+    const { fetchStub } = backend([...COLLECTIONS, listed('land', 'Land use', 'land_cover', { 'earthx:display': DISPLAY })]);
+    styleRequests = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const path = new URL(String(input), 'http://test').pathname;
+        if (!path.startsWith('/listed/')) return fetchStub(input, init);
+        styleRequests.push(path);
+        return new Response(JSON.stringify(STYLE), { status: 200 });
+      }),
+    );
+    act(() => useAppStore.setState({ layers: [], resultsAt: 0, notice: null }));
+    click(symbol());
+    await act(async () => {});
+  });
+
+  const buttons = (title: string) => [...entry(title).querySelectorAll<HTMLElement>('.catalogue-action')].map((el) => el.textContent);
+
+  it('offers "Show on map" beside its source, and only there', () => {
+    expect(buttons('Land use')).toEqual(['Show on map', 'Source']);
+    expect(buttons('Gauges of the Danube')).toEqual(['Source']);
+  });
+
+  it('puts one layer on the map with its style, and shows it again rather than twice', async () => {
+    click(action('Land use'));
+    await act(async () => {});
+    const [layer] = useAppStore.getState().layers;
+    expect(layer.derived).toBe('vector');
+    expect(layer.overlays[0]).toMatchObject({ kind: 'vector', tileUrl: '/listed/land/vector/{z}/{x}/{y}.mvt', minZoom: 4, maxZoom: 14, attribution: 'Example Survey', style: { layer: 'data', geometry: 'polygon' } });
+    act(() => useAppStore.getState().toggleLayerVisible(layer.id));
+    click(action('Land use'));
+    await act(async () => {});
+    expect(useAppStore.getState().layers).toHaveLength(1);
+    expect(useAppStore.getState().layers[0].visible).toBe(true);
+    expect(styleRequests).toEqual(['/listed/land/style']);
+  });
+});
+
 describe('paging', () => {
   const many = Array.from({ length: 120 }, (_, i) => listed(`entry-${String(i).padStart(3, '0')}`, `Entry ${String(i).padStart(3, '0')}`, 'nature'));
 

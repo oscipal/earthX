@@ -13,6 +13,8 @@ import { stepUnitOf } from './presetLooks';
 import { registryUnit, shownUnit } from './processingOrder';
 import { presetOfLook } from './quickPresets';
 import type { AppliedRender, DownloadedInfo } from './types';
+import { styleOfLayer } from './vector';
+import type { VectorGeometry } from './vectorStyle';
 import { physicalOf, type BandScaling } from './viewMeasure';
 
 export type LegendContent =
@@ -20,7 +22,10 @@ export type LegendContent =
   // `colormap` is the tiler's name, `_r` for a reversed one; '' is the grey scale of a band drawn without one.
   | { kind: 'bar'; colormap: string; min: number; max: number; unit: string | null }
   // The legend a map image's source draws (A3), as it is.
-  | { kind: 'image'; url: string };
+  | { kind: 'image'; url: string }
+  // The legend of a vector layer (A4), from its style: a row per class or one for the layer. `colour` is the number of a colour of the palette
+  // (`vectorStyle.ts`), which the page resolves, so that it follows the theme.
+  | { kind: 'vector'; geometry: VectorGeometry; rows: { label: string; colour: number }[] };
 
 export interface LegendEntry {
   // The layer's id, or `VIEW_LEGEND` for the view of the search.
@@ -70,8 +75,18 @@ function datasetUnit(dataset: DatasetOption | undefined, asset: string, tileUrl:
   return shownUnit(registryUnit(dataset.collection, asset));
 }
 
+// The legend of a vector layer from its style: with classes one row each, the value as written; without, one row of the layer's own colour with
+// the name of the layer. None where the block asks for none or the style has not come.
+function vectorLegend(layer: MapLayer): LegendEntry | null {
+  const style = styleOfLayer(layer);
+  if (!style || !layer.vector?.legend) return null;
+  const rows = style.classes ? style.classes.values.map((row) => ({ label: row.value, colour: row.colour })) : [{ label: layerShownName(layer), colour: style.colour }];
+  return { id: layer.id, title: layerShownName(layer), content: { kind: 'vector', geometry: style.geometry, rows } };
+}
+
 // The legend of one layer, visible or not; `null` where it has none.
 export function layerLegend(layer: MapLayer, datasets: readonly DatasetOption[]): LegendEntry | null {
+  if (layer.derived === 'vector') return vectorLegend(layer);
   if (layer.derived === 'map_image') {
     const url = layer.mapImage?.legendUrl;
     return url ? { id: layer.id, title: layerShownName(layer), content: { kind: 'image', url } } : null;

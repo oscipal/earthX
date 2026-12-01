@@ -1,0 +1,44 @@
+// The attributes of a feature of a vector layer after a click on the map (adr/0039 A4, F5): the name and the value of each property as the
+// source wrote it, in the order of the feature's properties, a page of rows at a time so that the settings bar never scrolls.
+
+export interface AttributeRow {
+  name: string;
+  value: string;
+}
+
+// The rows of one page; fewer where the bar is low (`components/FeatureAttributes.tsx`).
+export const ATTRIBUTE_PAGE_SIZE = 12;
+
+// A value as text, verbatim: a string as it is, a number or a flag as it is written, nothing for a missing value. It is shown as text, never as
+// markup.
+export function attributeText(value: unknown): string {
+  if (value === null || value === undefined) return '';
+  if (typeof value === 'string') return value;
+  if (typeof value === 'object') return JSON.stringify(value);
+  return String(value);
+}
+
+export function attributeRows(properties: Record<string, unknown>): AttributeRow[] {
+  return Object.entries(properties).map(([name, value]) => ({ name, value: attributeText(value) }));
+}
+
+export interface AttributePage {
+  rows: AttributeRow[];
+  // The first and the last row of the page counted from 1; 0 and 0 where there is none.
+  from: number;
+  to: number;
+  total: number;
+  // The page shown, from 0, and how many there are (at least one).
+  page: number;
+  pages: number;
+}
+
+// The page `page` of `rows`; a page out of range is the nearest one, a size under 1 is 1.
+export function attributePage(rows: readonly AttributeRow[], page: number, size = ATTRIBUTE_PAGE_SIZE): AttributePage {
+  const each = Math.max(1, Math.floor(size));
+  const pages = Math.max(1, Math.ceil(rows.length / each));
+  const at = Math.min(Math.max(0, Math.floor(page) || 0), pages - 1);
+  const shown = rows.slice(at * each, (at + 1) * each);
+  return { rows: shown, from: shown.length > 0 ? at * each + 1 : 0, to: at * each + shown.length, total: rows.length, page: at, pages };
+}
+

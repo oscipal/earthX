@@ -28,6 +28,7 @@ import {
   hasOwnLayers,
   overlayBudgetNote,
   rechooseScenes,
+  repaintVectorLayers,
   setAoiData,
   setCoverageDisplay,
   setViewOpacity,
@@ -38,6 +39,7 @@ import {
   syncMosaic,
   syncPreview,
   syncResultsOverlay,
+  vectorFeatureAt,
   watchPreviewLoading,
   watchSubstituteHold,
 } from '../mapLayers';
@@ -365,6 +367,10 @@ export default function MapView() {
     map.on('click', (e) => {
       const st = useAppStore.getState();
       if (st.toolMode !== 'none') return;
+      // A feature of a vector layer that is shown: its attributes open in the settings bar. A click that hits none leaves them (A4, F5).
+      const feature = vectorFeatureAt(map, e.point);
+      if (feature || st.featureHit) st.setFeatureHit(feature);
+      if (feature) return;
       const { lng, lat } = e.lngLat;
       // Toggle the frame under the cursor, among the scenes that are drawn.
       const hit = resultsOnMapOf(st).clickable.find((it) => pointInFootprint(lng, lat, it.geometry, it.bbox));
@@ -399,6 +405,8 @@ export default function MapView() {
     const map = mapRef.current;
     const colour = mapBackgroundOf(containerRef.current);
     if (map && readyRef.current && colour) applyMapBackground(map, colour);
+    // The colours of the classes of a vector layer are tokens of the theme: the paint is made again.
+    if (map && readyRef.current) repaintVectorLayers(map);
   }, [theme]);
 
   // --- globe / flat map (V-1) — a display-only switch (D27); backend and

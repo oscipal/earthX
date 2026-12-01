@@ -54,6 +54,8 @@ import { datesOfIds, dateOf, knownItems } from './layerDate';
 import { flipNext, flipStart } from './layerFlip';
 import type { LayerOverlay, LayerRestore, MapLayer, ResultLayerInfo } from './layers';
 import { mapImageLayer } from './mapImage';
+import { attributeRows, type AttributeRow } from './featureAttributes';
+import { fetchVectorStyle, styleOfLayer, vectorLayer, withVectorStyle } from './vector';
 import { bandLayerOf, isResultExpired, restyledTileUrl } from './resultLayer';
 import { buildTileUrl, footprintsFC } from './mapLayers';
 import { assetOfLook, bandAssetsOf, bandLookOf, fixedRangeOf, withAsset } from './viewBand';
@@ -1586,6 +1588,19 @@ function dropPageToken(set: SetState, get: GetState): void {
   if (ctx?.nextToken) set({ searchContext: { ...ctx, nextToken: null } });
 }
 
+// Reads the style of a vector layer's entry and gives it to the layer, which the map then draws; where the style does not come, the layer stays
+// without one and the notice says so (A4). A layer removed meanwhile is left alone.
+async function loadVectorStyle(set: SetState, get: GetState, layerId: string, entryId: string): Promise<void> {
+  const style = await fetchVectorStyle(entryId);
+  const layer = get().layers.find((l) => l.id === layerId);
+  if (!layer) return;
+  if (!style) {
+    set({ notice: `The style of "${layer.name}" could not be read.` });
+    return;
+  }
+  set({ layers: get().layers.map((l) => (l.id === layerId ? withVectorStyle(l, style) : l)) });
+}
+
 // The filters of one dataset changed (DS-02c). Like the dates they are read at the next "Search", so a search on
 // screen that ran with others cannot be continued; the coverage map of this dataset follows at once, debounced.
 function changeSearchFilters(set: SetState, get: GetState, datasetId: string, inputs: FilterInputs): void {
@@ -1744,6 +1759,8 @@ export interface AppState {
 
   // --- layer manager ---
   layers: MapLayer[]; // pinned images (top of list = top of map)
+  // The feature of a vector layer the last click hit, with its attributes as text; `null` while none is chosen.
+  featureHit: { layerId: string; rows: AttributeRow[] } | null;
   // How many of `layers` lie above the entry "Results" (`resultsEntry.ts`, NM4-59): 0 is on top.
   resultsAt: number;
   // The layer whose scenes `selectLayer` put into the full-resolution view. While
@@ -1974,6 +1991,10 @@ export interface AppState {
   pinDerivedLayer: (layer: DerivedLayer) => void;
   // Puts the map image of a listed entry on the map (A3): a layer of its own at the top, or the one there is, shown again.
   showMapImage: (collection: Collection) => void;
+  // The same for the vector tiles of a listed entry (A4); the style is read once, after the layer is in the list.
+  showVectorLayer: (collection: Collection) => Promise<void>;
+  // The attributes of the feature a click on the map hit, or `null` for a click that hit none (A4, F5): the settings bar shows them.
+  setFeatureHit: (hit: { layerId: string; properties: Record<string, unknown> } | null) => void;
   // Marks the result layers whose job's results are about to go (M4-13c-5).
   expireResultLayers: (now: number) => void;
   // The result layers of deleted jobs (`until`: job to the end of its day, in ms): locked while the day lasts, gone
@@ -2165,6 +2186,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   pixelOutlines: 0,
 
   layers: [],
+  featureHit: null,
   resultsAt: 0,
   viewLayerId: null,
   viewOfLayer: false,
@@ -2556,6 +2578,22 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (!layer) return;
     set({ layers: [layer, ...s.layers], resultsAt: resultsAtAfterAdding(s.resultsAt, 1), notice: `Added "${layer.name}" to layers.` });
   },
+  showVectorLayer: async (collection) => {
+    const s = get();
+    const present = s.layers.find((l) => l.vector?.entryId === collection.id);
+    if (present) {
+      set({ layers: s.layers.map((l) => (l === present ? { ...l, visible: true } : l)), notice: `"${present.name}" is in layers.` });
+      // A style that did not come the first time is asked for again.
+      if (styleOfLayer(present)) return;
+      await loadVectorStyle(set, get, present.id, collection.id);
+      return;
+    }
+    const layer = vectorLayer(collection, `M${nextBatchId()}0`);
+    if (!layer) return;
+    set({ layers: [layer, ...s.layers], resultsAt: resultsAtAfterAdding(s.resultsAt, 1), notice: `Added "${layer.name}" to layers.` });
+    await loadVectorStyle(set, get, layer.id, collection.id);
+  },
+  setFeatureHit: (hit) => set({ featureHit: hit ? { layerId: hit.layerId, rows: attributeRows(hit.properties) } : null }),
   // Pins a derived picture at the top of the list.
   pinDerivedLayer: (input) => {
     const s = get();
@@ -2662,6 +2700,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   removeLayer: (id) =>
     set((s) => ({
       layers: s.layers.filter((l) => l.id !== id),
+      ...(s.featureHit?.layerId === id ? { featureHit: null } : {}),
       resultsAt: resultsAtAfterRemoving(s.layers, s.resultsAt, (l) => l.id !== id),
       ...(s.resultViewLayerId === id ? { resultViewLayerId: null } : {}),
     })),
@@ -2694,7 +2733,10 @@ export const useAppStore = create<AppState>((set, get) => ({
     else if (s.viewOfLayer && s.viewLayerId === id) get().selectLayer(copy.id);
   },
   toggleLayerVisible: (id) =>
-    set((s) => ({ layers: s.layers.map((l) => (l.id === id ? { ...l, visible: !l.visible } : l)) })),
+    set((s) => ({
+      layers: s.layers.map((l) => (l.id === id ? { ...l, visible: !l.visible } : l)),
+      ...(s.featureHit?.layerId === id ? { featureHit: null } : {}),
+    })),
   // The opacity is part of what the settings of a layer keep with "Save": while they are open it is set aside once (NM4-54, Otto, 1.11.2026).
   setLayerOpacity: (id, opacity) =>
     set((s) => {
@@ -2767,7 +2809,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       return;
     }
     // A map image has no scenes and no look: choosing it changes nothing of the search or the view.
-    if (l.derived === 'map_image') return;
+    if (l.derived === 'map_image' || l.derived === 'vector') return;
     // Layer and search results are apart (Otto, 26.10.2026): the click shows the controls and the picture of
     // this layer and touches nothing the list holds — no tick, no open section, no choice of datasets. Only
     // what the view cannot do without follows: the dataset of its controls, and the AOI of a cropped view.
