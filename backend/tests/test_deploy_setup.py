@@ -74,8 +74,8 @@ def test_every_file_setup_installs_is_in_the_repo() -> None:
         assert (DEPLOY / rel).is_file(), rel
 
 
-# Hosts of others that deploy/ may name: where setup.sh fetches from, and for the check of the proxy (M6-04) the
-# container itself, Let's Encrypt's staging directory and the public endpoint of the object store (M6-03 §2.5).
+# Hosts of others that deploy/ may name, without a port: where setup.sh fetches from, and for the check of the proxy
+# (M6-04) and Beszel's hub (M6-09) the container itself, Let's Encrypt's staging directory and the public endpoint of the object store (M6-03 §2.5).
 PUBLIC_HOSTS = {
     "github.com",
     "download.docker.com",
@@ -89,7 +89,7 @@ PUBLIC_HOSTS = {
 def test_no_address_host_name_or_secret_of_ours(path: Path) -> None:
     body = text(path)
     # A shell variable (`https://$domain/health` in release.sh, M6-07) names no host in the file.
-    hosts = {host for host in re.findall(r"https?://([^/\s\"']+)", body) if not host.startswith("$")}
+    hosts = {host.split(":")[0] for host in re.findall(r"https?://([^/\s\"']+)", body) if not host.startswith("$")}
     assert hosts <= PUBLIC_HOSTS, hosts
     for literal in re.findall(r"\b\d{1,3}(?:\.\d{1,3}){3}\b", body):
         address = ipaddress.ip_address(literal)
