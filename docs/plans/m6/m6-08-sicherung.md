@@ -1,6 +1,6 @@
 # M6-08 — Sicherung und Wiederherstellung
 
-**Stand:** 01.12.2026, **Fassung 3** (Antworten Otto N1–N7, §11a; PR 1 und PR 2 gebaut; offen: `local-check` bei Otto und die Kosten daraus, §8). **Aufgabe:** M6-08 laut `docs/plans/m6/m6-server-und-konten.md` §5. **Stufe B**, zwei Draft-PRs (N7 = 1): PR 1 Sicherung ([#491](https://github.com/oscipal/earthX/pull/491)), PR 2 Restore-Test und Wiederherstellung.
+**Stand:** 01.12.2026, **Fassung 3** (Antworten Otto N1–N7, §11a; PR 1 und PR 2 gebaut; offen: `local-check` bei Otto und die Kosten daraus, §8). **Aufgabe:** M6-08 laut `docs/plans/m6/m6-server-und-konten.md` §5. **Stufe B**, zwei Draft-PRs (N7 = 1): PR 1 Sicherung ([#491](https://github.com/oscipal/earthX/pull/491)), PR 2 Restore-Test und Wiederherstellung ([#492](https://github.com/oscipal/earthX/pull/492)).
 
 **Grundlage:** `adr/0042` §5.3 (G4), §6.3 (K3), §6.4 (F9, G2), §13a; `adr/0033` §14 (Nachtrag M6-02); M6-Plan §4.4, §5 (M6-08, Nachtrag J3), §11 (O8); `docs/plans/m6/m6-05-server-einrichten.md` §3.6 (gemeinsame Sperre); `docs/plans/m6/m6-06-secrets.md` §3 (S6, S7), §5; `compose.prod.yaml`; `deploy/setup.sh`, `deploy/check-secrets.sh`, `deploy/firewall/`; `docs/betrieb.md` §6, §9, §10; `docs/lokale-pruefung.md`. Gelesen, nicht geändert: Draft-PRs von M6-07 ([#488](https://github.com/oscipal/earthX/pull/488), [#490](https://github.com/oscipal/earthX/pull/490)) mit `deploy/release.sh` und `docs/plans/m6/m6-07-deployment.md` (Stand 01.12.2026).
 
@@ -225,7 +225,7 @@ Der monatliche Restore-Test lädt einen Satz (≤ 6 GB) und bleibt in der Freime
 Aufruf (im Checkout, sauberer Arbeitsstand; Postgres läuft lokal aus `main`):
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr PR2NUMMER -Name m6-08-rundlauf
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 492 -Name m6-08-rundlauf
 ```
 
 <!-- local-check:m6-08-rundlauf -->
@@ -247,7 +247,7 @@ if ($code -ne 0) { throw "Rundlauf mit Exit $code; Einzelheiten in rundlauf.txt"
 ```
 <!-- /local-check -->
 
-Erwartet: `differences 0 (rows 0, missing 0, extra 0)`, `amcheck ok`, `checksums on`, zuletzt `roundtrip: ok, … s in all`. Die Ausgabe liegt danach in `..\earthx-ausgaben\PR2NUMMER-m6-08-rundlauf\rundlauf.txt` und enthält keine Werte aus der Datenbank und keine Namen von Tabellen.
+Erwartet: `differences 0 (rows 0, missing 0, extra 0)`, `amcheck ok`, `checksums on`, zuletzt `roundtrip: ok, … s in all`. Die Ausgabe liegt danach in `..\earthx-ausgaben\492-m6-08-rundlauf\rundlauf.txt` und enthält keine Werte aus der Datenbank und keine Namen von Tabellen.
 
 **Läufe vor „fertig“:** `backend/tests/test_deploy_backup.py`, `test_deploy_check_secrets.py`, `test_deploy_setup.py`, `backend/tests/compose/`, `test_module_boundaries.py`, `test_plans_layout.py`, `test_decision_log_format.py`, `ruff check backend`, `lint-imports`. Kein Frontend, also keine Typprüfung, kein Lint des Frontends, keine Browser-Checks.
 
