@@ -51,7 +51,7 @@ from earthx.objectstore.display import DISPLAY_FILES, delete_artifact, extend_ar
 from earthx.objectstore.errors import ObjectStoreError, ResultNotFound
 from earthx.objectstore.results import Store
 
-__all__ = ["DISK_BYTES", "SPACING_S", "STALL_SECONDS", "WORKDIR", "DisplayImporter", "tools_present"]
+__all__ = ["DISK_BYTES", "SPACING_S", "STALL_SECONDS", "WORKDIR", "DisplayImporter", "Failed", "tools_present"]
 
 LOGGER = logging.getLogger("earthx.jobs")
 
@@ -90,7 +90,9 @@ class _Shutdown(Exception):
     """The worker is stopping."""
 
 
-class _Failed(Exception):
+class Failed(Exception):
+    """An import ended with a code."""
+
     def __init__(self, code: str) -> None:
         super().__init__(code)
         self.code = code
@@ -199,12 +201,12 @@ class DisplayImporter:
         beat = self._beater(conn, job)
         try:
             if free_bytes(workdir) < DISK_BYTES:
-                raise _Failed("disk_space")
+                raise Failed("disk_space")
             (workdir / JOB_NAME).write_text(
                 json.dumps({"dataset_id": job.dataset_id, "source": job.source}), encoding="utf-8"
             )
             read_at = datetime.now(UTC)
-            info = self._child(job, workdir, beat, conn)
+            info = self.child(workdir, beat, TurnKeeper(SourceHosts(conn), {job.host: HostTurns(1, SPACING_S)}))
             result = json.loads((workdir / RESULT_NAME).read_text(encoding="utf-8"))
             result = {**result, "seconds": round(time.monotonic() - started, 1),
                       "peak_mb": max(float(result.get("peak_mb") or 0), float(info.get("peak_mb") or 0))}
@@ -213,7 +215,7 @@ class DisplayImporter:
             if not display_imports.finish_done(conn, job, result, checked_at=read_at):
                 return "lease_lost"
             return "passed" if result["outcome"] == "passed" else "failed_check"
-        except _Failed as failed:
+        except Failed as failed:
             if not display_imports.finish_failed(conn, job, failed.code):
                 return "lease_lost"
             return failed.code
@@ -240,7 +242,7 @@ class DisplayImporter:
     ) -> None:
         """Upload the files and read the checked tiles back from the store (A4 F3); a difference deletes them again."""
         if not result.get("readback"):
-            raise _Failed("readback_failed")
+            raise Failed("readback_failed")
         self._own(conn, job)
         try:
             delete_artifact(self._store, job.dataset_id, job.version)
@@ -251,14 +253,14 @@ class DisplayImporter:
                 stored = read_range(self._store, job.dataset_id, job.version, _TILES, int(tile["offset"]),
                                     int(tile["length"]))
                 if hashlib.sha256(stored).hexdigest() != tile["sha256"]:
-                    raise _Failed("readback_failed")
-        except (_Failed, _Shutdown):
+                    raise Failed("readback_failed")
+        except (Failed, _Shutdown):
             self._forget(conn, job)
             raise
         except (ObjectStoreError, ResultNotFound, OSError) as error:
             LOGGER.warning("display upload failed", extra={"error": type(error).__name__})
             self._forget(conn, job)
-            raise _Failed("upload_failed") from None
+            raise Failed("upload_failed") from None
 
     def _beater(self, conn: psycopg.Connection, job: display_imports.Import) -> Callable[[], None]:
         last = time.monotonic()
@@ -288,15 +290,14 @@ class DisplayImporter:
 
     # --- the child -------------------------------------------------------------------
 
-    def _child(
-        self, job: display_imports.Import, workdir: Path, beat: Callable[[], None], conn: psycopg.Connection
-    ) -> dict[str, Any]:
+    def child(self, workdir: Path, beat: Callable[[], None], turns: TurnKeeper) -> dict[str, Any]:
+        """Run the child of one import in ``workdir`` (``job.json`` written) with ``turns`` for the source's host; its
+        ``done`` info, or :class:`Failed` with the code. Also the road of the trial run (``display_trial``)."""
         parent, child = self._context.Pipe(duplex=True)
         process = self._context.Process(target=self._target, args=(str(workdir), child), name="earthx-display",
                                         daemon=True)
         process.start()
         child.close()
-        turns = TurnKeeper(SourceHosts(conn), {job.host: HostTurns(1, SPACING_S)})
         try:
             return self._watch(process, parent, beat, turns)
         finally:
@@ -333,7 +334,7 @@ class DisplayImporter:
                     last_word = time.monotonic()
                     waiting_since = waiting_since if waiting_since is not None else time.monotonic()
                     if time.monotonic() - waiting_since > MAX_TURN_WAIT_S:
-                        raise _Failed("host_resting")
+                        raise Failed("host_resting")
                 else:
                     waiting_since = None
             else:
@@ -343,14 +344,14 @@ class DisplayImporter:
             beat()
             if final is None and time.monotonic() - last_word > STALL_SECONDS:
                 process.kill()
-                raise _Failed("time_limit")
+                raise Failed("time_limit")
         process.join(self._config.terminate_grace_seconds)
         if final is None:
             killed = process.exitcode == -signal.SIGKILL
             LOGGER.warning("display child ended without a word", extra={"exitcode": process.exitcode})
-            raise _Failed("memory_limit" if killed else "child_crashed")
+            raise Failed("memory_limit" if killed else "child_crashed")
         if final[0] == "failed":
-            raise _Failed(final[1])
+            raise Failed(final[1])
         return final[1]
 
     @staticmethod
@@ -381,4 +382,4 @@ class DisplayImporter:
             raise ValueError("a message of the wrong shape")
         except ValueError:
             process.kill()
-            raise _Failed("rejected") from None
+            raise Failed("rejected") from None
