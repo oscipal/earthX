@@ -78,7 +78,8 @@ PUBLIC_HOSTS = {
 @pytest.mark.parametrize("path", sorted(DEPLOY.rglob("*.*")), ids=lambda p: p.name)
 def test_no_address_host_name_or_secret_of_ours(path: Path) -> None:
     body = text(path)
-    hosts = set(re.findall(r"https?://([^/\s\"']+)", body))
+    # A shell variable (`https://$domain/health` in release.sh, M6-07) names no host in the file.
+    hosts = {host for host in re.findall(r"https?://([^/\s\"']+)", body) if not host.startswith("$")}
     assert hosts <= PUBLIC_HOSTS, hosts
     for literal in re.findall(r"\b\d{1,3}(?:\.\d{1,3}){3}\b", body):
         address = ipaddress.ip_address(literal)
