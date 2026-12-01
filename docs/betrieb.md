@@ -565,6 +565,7 @@ Nach §10.1 (erster Deploy). Plan `docs/plans/m6/m6-09-ueberwachung.md` §3, §7
 | Ü5 | Checks anlegen, je mit beiden Integrationen: `watch-critical` und `watch-warning` (Periode 5 min, Schonfrist 10 min); `backup` (1 Tag, 2 h; S16); `restore-test` (30 Tage, 5 Tage; S17). `harvest` legt M6-10 an | healthchecks.io | 15 min |
 | Ü6 | Die Ping-URLs auf den Server, unten | Server | 10 min |
 | Ü7 | Better Stack: Konto mit 2FA, ein HTTP-Monitor auf `https://<domain>/health`, Erwartung 200, Ablauf des Zertifikats an, Alarm per E-Mail; **keine Zugangsdaten** im Monitor (der Proxy nimmt `/health` von der Sperre aus) | Better Stack | 15 min |
+| Ü7b | Beszel einrichten (§12.1) | Server, Ottos Rechner | 20 min |
 | Ü8 | Probe, unten | Server, Telefon | 10 min |
 | Ü9 | **Abnahme 9.1 Punkt 7**, unten | Server, Telefon | 40 min |
 | Ü10 | Rückmeldung an M6-13: Uhrzeiten der Alarme und Entwarnungen aus Ü9 (aus Mail und App), Ausgabe von Ü8 (enthält keine Domain, keine URL) | — | 5 min |
@@ -636,3 +637,33 @@ Plan `docs/plans/m6/m6-09-ueberwachung.md`. Der Wächter `earthx-watch` läuft a
 **Logs:** Alle Container schreiben ins Journal (`docker logs` und `dc logs` lesen weiter), Tag = Name des Containers: `journalctl -t earthx-api-1 --since -1h`. Frist 14 Tage, höchstens 4 GiB, 20 GiB bleiben frei. Ein Container, der vor dem Wechsel erzeugt wurde, schreibt bis zum nächsten Deploy noch mit `local`. Das Access-Log des Proxys bleibt eine Datei im Volume `proxy-logs`, 7 Tage, mit gekürzter IP (M6-04).
 
 **Herzschlag aus eigenen Läufen** (M6-10): `earthx-heartbeat <name> [ok|fail|start|log] [--body <datei>]` liest `monitoring/<name>_heartbeat_url`; leer = aus. Der Body nennt keine Adresse, keinen Host und keinen Pfad mit Kennungen.
+
+### 12.1 Beszel
+
+Ansicht und Verlauf von CPU, RAM, Platten, Netz und Containern; **keine Alarme** in Beszel (P4 = 1), die kommen vom Wächter. Eigenes Compose-Projekt `earthx-monitoring` aus `deploy/monitoring/compose.yaml`, unabhängig von Deploy und Rückweg. Hub nur auf `127.0.0.1:8090`, Agent ohne Port (Unix-Socket im gemeinsamen Volume), beide per Digest. Als `earthx`:
+
+```bash
+dm() { docker compose -f /srv/earthx/betrieb/deploy/monitoring/compose.yaml --env-file /etc/earthx/secrets/compose.env "$@"; }
+```
+
+**Zugang** von Ottos Rechner über einen Tunnel (der Admin darf Tunnel nur zu `127.0.0.1`, M6-05), dann im Browser `http://localhost:8090`:
+
+```powershell
+ssh -N -L 8090:127.0.0.1:8090 earthx
+```
+
+**Einrichten (Ü7b, einmal):**
+
+1. Datei des Schlüssels leer anlegen (Shell aus §9): `: > monitoring/beszel_hub_key`. Dann nur den Hub starten: `dm up -d hub`.
+2. Tunnel öffnen, im Browser den ersten Benutzer anlegen; Passwort in den Passwortmanager (S13).
+3. *Add System*: Name `server` (kein Hostname), bei *Host / IP* `/beszel_socket/beszel.sock`. Den angezeigten **öffentlichen Schlüssel** (`ssh-ed25519 …`) kopieren; er ist kein Geheimnis.
+4. Auf dem Server (Shell aus §9) eintragen und alles starten:
+
+   ```bash
+   read -rp 'public key: ' k && printf '%s\n' "$k" > monitoring/beszel_hub_key; unset k
+   dm up -d && dm ps
+   ```
+
+5. Im Browser erscheint das System nach höchstens einer Minute mit Werten. `hub` und `agent` sind in `dm ps` `healthy`. Ab jetzt prüft der Wächter beide (Warnung, wenn einer fehlt oder steht).
+
+**Neue Fassung:** kommt per PR als neuer Digest in `compose.yaml`. Nach dem nächsten Deploy liegt die Datei im Klon „Betrieb“; dann `dm pull && dm up -d`. Die Daten des Hubs bleiben im Volume `earthx-monitoring_hub-data`; ein Verlust kostet nur den Verlauf (neu einrichten wie oben).
