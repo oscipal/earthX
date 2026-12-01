@@ -401,6 +401,30 @@ jobs:
         if: steps.scope.outputs.docs_only != 'true'
         run: docker compose build
 
+      # M6-07 (M6-03 H4 = 1, Otto M2 = 1): every merge into main is deployed, so the production overlay and the
+      # frontend image are checked before it. Placeholders for every required variable, throwaway key files.
+      - name: Production overlay resolves (compose config)
+        if: steps.scope.outputs.docs_only != 'true'
+        run: |
+          secrets_dir="$RUNNER_TEMP/prod-secrets"
+          for file in postgres/password postgres/pgpass s3-api/access_key s3-api/secret_key s3-tiler/access_key \
+            s3-tiler/secret_key s3-jobs/access_key s3-jobs/secret_key proxy/basic_auth; do
+            mkdir -p "$secrets_dir/$(dirname "$file")"
+            echo ci-placeholder > "$secrets_dir/$file"
+          done
+          digest="sha256:$(printf '0%.0s' $(seq 64))"
+          EARTHX_IMAGE_POSTGRES="ghcr.io/ci/earthx-postgres@$digest" \
+          EARTHX_IMAGE_APP="ghcr.io/ci/earthx-app@$digest" \
+          EARTHX_IMAGE_SEARCH="ghcr.io/ci/earthx-search@$digest" \
+          EARTHX_IMAGE_FRONTEND="ghcr.io/ci/earthx-frontend@$digest" \
+          EARTHX_DOMAIN=ci.invalid EARTHX_ACME_CA=https://acme.invalid/directory \
+          EARTHX_SECRETS_DIR="$secrets_dir" S3_BUCKET=ci \
+            docker compose -f docker-compose.yml -f compose.prod.yaml config --quiet
+
+      - name: Frontend image builds
+        if: steps.scope.outputs.docs_only != 'true'
+        run: docker build --output type=cacheonly frontend
+
       # M4-16b (adr/0016 F7 Teil 2, §12b): the runner stage of backend/Dockerfile
       # on the layers the build above left in the cache. The checks run with the
       # hardening the README names for users: read-only root, no capabilities,
