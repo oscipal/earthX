@@ -1,11 +1,11 @@
 # M6-06 — Secrets und Konfiguration
 
-**Stand:** 01.12.2026, **Fassung 1** (Plan und Fragen K1–K4; gebaut wird erst nach Ottos Antworten). **Aufgabe:** M6-06 laut `docs/plans/m6/m6-server-und-konten.md` §5. **Stufe B**, ein Draft-PR.
+**Stand:** 01.12.2026, **Fassung 2, fertig** (Antworten Otto K1–K4, §10a; umgesetzt). **Aufgabe:** M6-06 laut `docs/plans/m6/m6-server-und-konten.md` §5. **Stufe B**, ein Draft-PR.
 
 **Grundlage:** `adr/0042` §6.3 (F8 = 1), §6.4, §8.1; M6-Plan §4.5, §5 (M6-06, M6-07, M6-08, M6-09, M6-10); `docs/plans/m6/m6-03-produktions-compose.md` §2.5, §5 (H3 = 1); `docs/plans/m6/m6-04-proxy-tls.md` §2.7, §6.2, §8 (L1–L4); `docs/plans/m6/m6-05-server-einrichten.md` §3, §4a (J1–J5), §8; `compose.prod.yaml`; `deploy/setup.sh`; `deploy/proxy/Caddyfile`; `docs/betrieb.md`; `compose/objectstore/bootstrap.py` (Rechte je Schlüssel); `docs/lokale-pruefung.md`.
 
-**Geplant im PR:** dieser Plan; `deploy/check-secrets.sh`; `.env.prod.example`; `compose.prod.yaml` (Postgres-Passwort als Datei); eine kleine Änderung in `backend/earthx/api/main.py` nur nach K1; Tests; `docs/betrieb.md`; Nachtrag in `adr/0042` §6.3; eine Zeile im Entscheidungslog.
-**Unverändert:** `docker-compose.yml`, `frontend/`, `.github/`, `.claude/`, `CLAUDE.md`. Nichts bestellt, kein Konto, kein Server, kein Wert eines Secrets, keine Adresse, kein Hostname, keine Konto-ID, keine Domain.
+**Im PR:** dieser Plan; `deploy/check-secrets.sh`; `.env.prod.example`; `compose.prod.yaml` (Postgres-Passwort als Datei); `backend/earthx/api/main.py` (`postgres_settings`, K1 = 1); `deploy/setup.sh` (Verweis `.env`, Paket `age`); Tests (`backend/tests/test_deploy_check_secrets.py`, `test_deploy_setup.py`, `compose/test_compose_prod.py`, `earthx/api/test_postgres_password.py`, `integration/test_api_password_file.py`); `docs/betrieb.md` §9, §10; Nachtrag in `adr/0042` §6.3; eine Zeile im Entscheidungslog.
+**Unverändert:** `docker-compose.yml`, `frontend/`, `.github/`, `.claude/`, `CLAUDE.md`, `.gitignore` (`.env` stand schon darin). Nichts bestellt, kein Konto, kein Server, kein Wert eines Secrets, keine Adresse, kein Hostname, keine Konto-ID, keine Domain.
 
 Belegstufen wie in `adr/0042`: **M** in dieser Sitzung gemessen, **P** im Repo gelesen, **S** Doku bzw. Vorwissen, aus der Sitzung nicht geprüft, **A** eigene Ableitung.
 
@@ -56,9 +56,26 @@ Gemessen in dieser Sitzung (Postgres 16 der Sitzung, Docker 29.9.3, `postgis/pos
 - In `compose.prod.yaml`: je Dienst mit `PGPASSWORD` in der Basis `PGPASSWORD: !reset null`, `PGPASSFILE: /run/secrets/pgpass` und das Secret `pgpass`; bei `postgres` `POSTGRES_PASSWORD: !reset null`, `POSTGRES_PASSWORD_FILE` und das Secret `postgres-password`. `!reset` auf einem Schlüssel unter `environment` entfernt ihn [M, `docker compose config`].
 - Die Basis interpoliert `${POSTGRES_PASSWORD}` weiter. Steht die Variable leer in der Datei der Einstellungen, warnt Compose nicht; das Prüfskript verlangt dort einen leeren Wert.
 
+### 2.1 Unter welcher UID lesen die Dienste `PGPASSFILE`? [M, P]
+
+Auftrag Otto (zu K1): libpq liest die Datei als Prozessbenutzer; lesen alle mit derselben UID, reicht eine Datei, sonst eine Kopie je UID.
+
+| Dienste | Image (Stufe von `backend/Dockerfile`) | Benutzer im Container |
+|---|---|---|
+| `pgstac-migrate`, `materialize`, alle `harvest-*`, `harvester`, `tiler`, `worker`, `measure-tiles` | `app` | root (UID 0) |
+| `api`, `catalog-load` | `search` (`FROM app`) | root (UID 0) |
+| `postgres` (liest `POSTGRES_PASSWORD_FILE`) | `compose/postgres` (`postgis/postgis:16-3.7`) | Entrypoint als root, wechselt erst danach zu `postgres` |
+
+- **Beleg:** `app` und `search` setzen kein `USER` (nur die Stufe `runner` des lokalen Runners setzt 10001, sie ist kein Compose-Dienst); das Basis-Image `python:3.12-slim` hat `User` leer [M, `docker image inspect`]; kein Dienst in `docker-compose.yml` oder `compose.prod.yaml` setzt `user:`, `cap_drop` oder `userns_mode` [P].
+- **Probe [M]:** Datei 0600, Besitzer UID 1001: als root im Container lesbar; mit `--user 10001` und mit `--cap-drop DAC_OVERRIDE` nicht. Root liest sie über die Fähigkeit `DAC_OVERRIDE`, die Docker standardmäßig gibt; libpq und asyncpg prüfen nur die Rechte (keine Bits für Gruppe und andere), nicht den Besitzer.
+- **Ergebnis:** alle lesen mit derselben UID 0, **eine Datei** reicht. Besitzer bleibt `earthx` statt root: `check-secrets.sh` (läuft als `earthx`, auch aus `release.sh`) muss sie lesen, um sie mit `postgres/password` zu vergleichen, und root liest sie ohnehin. **Abweichung vom Wortlaut** („Besitzer diese UID“), zur Bestätigung durch Otto.
+- **Wächter:** `test_every_reader_of_the_password_file_runs_as_root` wird rot, sobald eine der beiden Stufen ein `USER` bekommt oder ein Dienst `user:`, `cap_drop` oder `userns_mode`. Dann braucht dieser Dienst eine Kopie mit seiner UID als Besitzer und `check-secrets.sh` eine Zeile dafür.
+
 ---
 
 ## 3. Liste aller Secrets
+
+**Maßgeblich ist `docs/betrieb.md` §9.1** (dort mit den Antworten K3, K4: S14 Wiederherstellungscodes, S15 Passphrase). Diese Tabelle ist der Stand der Fassung 1.
 
 **Ablage:** Unter `EARTHX_SECRETS_DIR` je Zweck ein Unterverzeichnis (0700), darin Dateien mit 0600, Besitzer `earthx:earthx` (`setup.sh` legt nur das Verzeichnis an). Die Container laufen als root und lesen die Dateien über Compose `secrets:` (Bind-Mount, Rechte und Besitzer bleiben). Kein Secret als Umgebungsvariable, keines in `docker inspect`.
 
@@ -72,7 +89,7 @@ Gemessen in dieser Sitzung (Postgres 16 der Sitzung, Docker 29.9.3, `postgis/pos
 | S4 | S3-Schlüssel `jobs` | schreibt und löscht Ergebnisse, liest Lebenszyklus | `s3-jobs/access_key`, `s3-jobs/secret_key` | `worker` | **M6-06** |
 | S5 | Basic Auth der Zugangssperre | `<benutzer> <bcrypt-hash>` bis M6-12 (F6 = 1) | `proxy/basic_auth` | `proxy` | **M6-06** (Format M6-04) |
 | S6 | Schlüssel des Sicherungsziels bei Scaleway | Upload der Dumps in einen Bucket mit Object Lock | `backup/s3_access_key`, `backup/s3_secret_key` | Sicherung | M6-08 |
-| S7 | age-Schlüssel der Sicherung | Empfänger (öffentlich) verschlüsselt die Dumps; Identität (privat) entschlüsselt | `backup/age_recipient`; `backup/age_identity` nur nach K3 | Sicherung, Restore-Test | M6-08 |
+| S7 | age-Schlüssel der Sicherung | Empfänger (öffentlich) verschlüsselt die Dumps; Identität (privat) entschlüsselt; beide auf dem Server (K3 = 1). Wer den Server übernimmt, kann damit alte Sicherungen entschlüsseln: hingenommen, weil er die laufende Datenbank ohnehin hat; neu bewerten mit Teil 2 | `backup/age_recipient`, `backup/age_identity` | Sicherung, Restore-Test | M6-08 |
 | S8 | privater Schlüssel der GitHub-App (F12) | kurzlebige Token für Branches `harvest/*` und PRs | `github-app/private_key.pem` | Harvest-Lauf | M6-10 |
 | S9 | Token bzw. Adressen der Herzschläge | Takt, Harvest-Lauf, Sicherung melden sich beim externen Dienst; Schlüssel des Beszel-Agenten | `monitoring/…` | Zeitgeber, Agent | M6-09 |
 
@@ -85,7 +102,9 @@ Nicht geheim, aber nicht ins Repo (Bucket-Name, Domain, Images, App- und Install
 | S10 | privater Deploy-Schlüssel (SSH, Ed25519) | nur als Secret der GitHub-Umgebung `production` (nicht rücklesbar); auf dem Server nur der öffentliche Teil in `authorized_keys` von `earthx` mit `command="…/deploy/release.sh",restrict` | M6-07 |
 | S11 | S3-Schlüssel des Besitzers (Hetzner) | Passwortmanager; legt Bucket, Policy und Lebenszyklus an, nie auf dem Server | **M6-06** |
 | S12 | Admin-SSH-Schlüssel und Passphrase, Passwort des Admins | Ottos Rechner, Passwortmanager (`docs/betrieb.md` §8) | M6-05 |
-| S13 | Zugänge zu Hetzner (Robot, Console), Scaleway, Registrar, GitHub, Überwachungsdienst, je mit 2FA und Wiederherstellungscodes | Passwortmanager; Scaleway mit eigenem Konto und eigener E-Mail-Bestätigung, nie über das Hetzner-Konto erreichbar | Otto |
+| S13 | Zugänge zu Hetzner (Robot, Console), Scaleway, Registrar, GitHub, Überwachungsdienst, je mit 2FA | Passwortmanager; Scaleway mit eigenem Konto, nie über das Hetzner-Konto erreichbar | Otto |
+| S14 | Wiederherstellungscodes der 2FA (Hetzner, Scaleway, GitHub, Registrar) | Passwortmanager und Papier; nie auf dem Server, nie im Notfallpaket; halbjährlich geprüft (K4) | Otto |
+| S15 | Passphrase des Notfallpakets | Papier an einem dritten Ort; nicht auf den USB-Sticks, nicht im Eintrag des Pakets (K4) | Otto |
 
 ### 3.3 Rechte, Rotation, Folge bei Verlust und Leck
 
@@ -107,7 +126,7 @@ Nicht geheim, aber nicht ins Repo (Bucket-Name, Domain, Images, App- und Install
 ## 4. Konfiguration auf dem Server
 
 - **`.env.prod.example`** im Repo: jede Variable, die `compose.prod.yaml` als Pflicht verlangt (`${X:?…}`), dazu `POSTGRES_USER`, `POSTGRES_DB` und `POSTGRES_PASSWORD` (bleibt leer, mit Grund). Nur `NAME=` und Kommentare; Spätere mit ihrer Aufgabe (`EARTHX_USER_AGENT` M6-11, IDs der GitHub-App M6-10).
-- **Datei der Einstellungen** auf dem Server und wie Compose sie findet: K2.
+- **Datei der Einstellungen** (K2 = 1): `EARTHX_SECRETS_DIR/compose.env` (0640), in beiden Klonen ein Verweis `.env` darauf (`setup.sh` Schritt 12; bricht ab, wenn Git `.env` nicht ignoriert oder schon eine andere `.env` dort liegt). `check-secrets.sh` meldet darin bekannte Secret-Namen mit Wert, Schlüssel, Hashes und den Inhalt jeder Secret-Datei.
 - **Keine Werte im Repo:** ein Test prüft, dass `.env.prod.example` nur leere Werte hat und jede Pflichtvariable aus `compose.prod.yaml` nennt.
 
 ## 5. Prüfskript `deploy/check-secrets.sh`
@@ -146,7 +165,7 @@ Nicht geheim, aber nicht ins Repo (Bucket-Name, Domain, Images, App- und Install
 
 **Inhalt:** Kopie von `EARTHX_SECRETS_DIR` mit Datei der Einstellungen; age-Identität der Sicherung (S7, auch die vorige, solange Sicherungen damit leben); Wiederherstellungscodes der Konten (S13); ein Manifest (Dateiliste, Datum der letzten Rotation je Secret, **keine Werte**); Verweis auf `docs/betrieb.md` §6 (Wiederherstellen). Nicht hinein: S10 (wird neu erzeugt), Admin-Schlüssel (liegt ohnehin auf Ottos Rechner; S12 im Passwortmanager).
 
-**Form und Prüfung:** K4.
+**Form und Prüfung (K4 = 1 mit Ottos Änderungen):** `docs/betrieb.md` §9.4. Die Passphrase liegt auf Papier an einem dritten Ort, nicht beim Paket; die Wiederherstellungscodes kommen nicht ins Paket, stehen als S14 in der Liste und gehören zur halbjährlichen Prüfung. `age` installiert `setup.sh` (Schritt 2).
 
 ## 8. Tests (geplant)
 
@@ -162,7 +181,13 @@ Nicht geheim, aber nicht ins Repo (Bucket-Name, Domain, Images, App- und Install
 | `.env.prod.example`: nur leere Werte | Beispielwert im Repo |
 | nach K1 = 1: `api` ohne `PGPASSWORD` baut eine DSN ohne Passwort; mit `PGPASSWORD` wie bisher | Rückfall auf Pflichtfeld |
 
-**In der Sitzung zusätzlich [M]:** `docker compose -f docker-compose.yml -f compose.prod.yaml --profile '*' config` mit Platzhaltern; ein Wegwerf-Stack aus `postgres` und einem Dienst mit `PGPASSFILE` (wie §2).
+**In der Sitzung zusätzlich gelaufen [M]:**
+
+- `docker compose -f docker-compose.yml -f compose.prod.yaml --profile '*' config` mit Platzhaltern, einmal mit `--env-file`, einmal über einen Verweis `.env`: Exit 0, keine Warnung; 18 Dienste mit `PGPASSFILE` und Secret `pgpass`, keiner mit `PGPASSWORD`; `postgres` mit `POSTGRES_PASSWORD_FILE`, ohne `POSTGRES_PASSWORD`.
+- Gegenproben am Compose-Test: `PGPASSWORD` nicht entfernt → 19 rot; `POSTGRES_PASSWORD` nicht entfernt → 1 rot; `api` ohne Secret `pgpass` → 2 rot. Am Test von `api` ohne die Änderung in `main.py`: 4 rot.
+- `check-secrets.sh` gibt testweise acht Zeichen eines Werts aus → der Test auf Werte in der Ausgabe wird rot.
+- Schritt 12 von `setup.sh` in einem Wegwerf-Klon: legt den Verweis an, zweiter Lauf ändert nichts, `git status` bleibt leer, eine vorhandene `.env` stoppt den Lauf.
+- Prüfung des Notfallpakets ohne `age`: Archiv mit Besitzer UID 1001 in `python:3.12-slim` mit `--no-same-owner` entpackt, `check-secrets.sh --owner root` → alles `ok`. `age` selbst und `apk add` ließen sich in der Sitzung nicht holen (Paketquellen gesperrt) [S].
 
 **Kein `local-check`-Block:** Alles Prüfbare läuft in pytest und damit in der CI; auf Ottos Rechner gibt es nichts, was ein Block mit `docker compose run --rm --no-deps` hier zusätzlich zeigen würde.
 
@@ -198,11 +223,20 @@ Code und Tests rund 450 Zeilen (Skript ~170, Tests ~220, `compose.prod.yaml` ~40
 
 ---
 
+## 10a. Antworten Otto (01.12.2026)
+
+- **K1 = 1 mit Bedingung:** Das leere Passwort gilt nur, wenn `PGPASSFILE` gesetzt ist; fehlen `PGPASSWORD` und `PGPASSFILE`, bricht der Start mit klarer Meldung ab. Test für beide Fälle. OK nur für diese Backend-Änderung. Umgesetzt in `postgres_settings()`: Meldung nennt beide Variablen; ein leeres `PGPASSFILE` zählt als fehlend.
+- **Zusatz zu 0600:** UID je Dienst prüfen; Ergebnis §2.1 (eine Datei, alle lesen als root).
+- **K2 = 1:** `.env` steht in `.gitignore` (Test mit `git check-ignore`; `setup.sh` prüft es im Klon); `check-secrets.sh` meldet bekannte Secret-Namen in `compose.env`.
+- **K3 = 1:** in die Liste mit dem Vermerk: Wer den Server übernimmt, kann alte Sicherungen entschlüsseln; hingenommen, weil er die laufende Datenbank ohnehin hat; zur Neubewertung vorgemerkt für Teil 2.
+- **K4 = 1 mit zwei Änderungen:** Passphrase nicht beim Paket (nicht auf den Sticks, nicht im selben Eintrag des Passwortmanagers), auf Papier an einem dritten Ort. Wiederherstellungscodes (2FA von Hetzner, Scaleway, GitHub, Registrar) nicht auf dem Server und nicht im Paket; in der Liste mit Ort (Passwortmanager plus Papier), halbjährlich geprüft.
+- **PR:** einer, mit getrennten Commits.
+
 ## 11. Reihenfolge
 
-1. Dieser Plan im Draft-PR, Fragen K1–K4.
-2. Nach den Antworten: `compose.prod.yaml` und ggf. `api` (K1) mit Tests; `check-secrets.sh` mit Tests; `.env.prod.example`; ggf. `setup.sh` (K2); `docs/betrieb.md`; Nachtrag `adr/0042` §6.3; Log-Zeile.
-3. Läufe nach §8, Bericht, Plan auf „fertig“.
+1. Dieser Plan im Draft-PR, Fragen K1–K4. ✔
+2. Nach den Antworten (✔): `compose.prod.yaml` und ggf. `api` (K1) mit Tests; `check-secrets.sh` mit Tests; `.env.prod.example`; ggf. `setup.sh` (K2); `docs/betrieb.md`; Nachtrag `adr/0042` §6.3; Log-Zeile.
+3. Läufe nach §8, Bericht, Plan auf „fertig“. ✔
 
 ## 12. Quellen
 

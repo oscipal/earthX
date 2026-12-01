@@ -274,6 +274,14 @@ Ein Umzug ist eine Wiederherstellung nach dem Handbuch (M6-05, M6-08) plus eine 
 
 **Verworfen:** `.env` mit allen Werten (in `docker inspect` sichtbar); sops + age im Repo (widerspricht `CLAUDE.md`); verwalteter Secret-Dienst (überdimensioniert bei ~10 Secrets).
 
+**Nachtrag M6-06 (01.12.2026, Otto K1–K4):** Umgesetzt in `docs/plans/m6/m6-06-secrets.md`; Liste, Anlegen, Rotation, Notfallpaket und Verlust in `docs/betrieb.md` §9, §10.
+
+- **Postgres-Passwort als Datei (H3):** `postgres` über `POSTGRES_PASSWORD_FILE`, alle Dienste mit Datenbank über `PGPASSFILE`; `PGPASSWORD` und `POSTGRES_PASSWORD` entfernt die Überlagerung. `api` braucht dafür eine Backend-Änderung (K1 = 1): ohne `PGPASSWORD` und mit `PGPASSFILE` ein leeres Passwort in der DSN, asyncpg liest die Datei; ohne beide bricht der Start ab. Alle Leser laufen als root, eine Datei mit 0600 reicht.
+- **Einstellungen (K2 = 1):** `EARTHX_SECRETS_DIR/compose.env`, ohne Secret, über einen Verweis `.env` in beiden Klonen.
+- **Prüfung:** `deploy/check-secrets.sh` vor jedem Start (M6-07), ohne Werte oder Hashes in der Ausgabe.
+- **Sicherung (K3 = 1):** die age-Identität liegt auch auf dem Server; wer ihn übernimmt, kann alte Sicherungen entschlüsseln. Hingenommen, neu bewerten mit Teil 2.
+- **Notfallpaket (K4 = 1):** auf dem Server mit `age -p` verschlüsselt, im Passwortmanager und auf zwei USB-Sticks; Passphrase auf Papier an einem dritten Ort; Wiederherstellungscodes der Konten nicht im Paket, sondern im Passwortmanager und auf Papier; Prüfung nach jedem neuen Paket und halbjährlich.
+
 ### 6.4 Sicherung (F9 = 1)
 
 **Entscheidung:** Teil 1 nächtlich `pg_dump -Fc` plus `pg_dumpall --globals-only`, auf dem Server mit age verschlüsselt, zu einem **anderen** Anbieter mit Object Lock (Compliance, 30 Tage); kein Backup der S3-Nutzdaten (Haltbarkeit trägt der Anbieter, die Objekte sind neu berechenbar); monatlicher Restore-Test. Teil 2 (Konten, Keys): dazu pgBackRest mit WAL.
