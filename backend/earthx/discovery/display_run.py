@@ -428,6 +428,13 @@ def run_display(
                                       open_gateway, hosts, deadline, clock))
         checks, takes, actions = check_vectors(conn, vectors, heads, rows, retry_days=rules.retry_days)
         run.imports.update(actions)
+        for block in vectors:
+            # What the worker counted of a failed import (extensions in a ZIP, the media type of a page, the kind of a
+            # robots rule; Otto, 01.12.2026), as the details of a note of a map service are counted.
+            row = rows.get(block.dataset_id)
+            if row is not None and row.status == "failed" and block.dataset_id in checks:
+                for item in row.detail:
+                    run.note_details[(block.profile, row.reason or "import_failed", item)] += 1
         checks.update(asyncio.run(_check_all([block for block in blocks if block.address.kind is not DisplayKind.VECTOR],
                                              frozenset(), rules, open_gateway, hosts, deadline, clock)))
         by_id = {block.dataset_id: block for block in blocks}

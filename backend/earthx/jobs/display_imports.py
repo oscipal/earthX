@@ -77,6 +77,18 @@ _CODE = re.compile(r"^[a-z0-9_]{2,40}$")
 _LEASE_LOST = "lease_lost"
 
 
+#: At most this many details of a failure, each a short token (``ext:.gdb``, ``ctype:text/html``, ``rule:root``).
+MAX_DETAIL = 16
+#: The kinds of detail there are (`processing.vector_import`, `gateway.robots`); a value never holds ``//``, so no address
+#: passes for one.
+_DETAIL = re.compile(r"^(ext|dir|ctype|head|group|rule|depth):(?!/)(?!.*//)[a-z0-9.+/-]{1,32}$")
+
+
+def is_detail(value: object) -> bool:
+    """Whether ``value`` has the shape of a detail of a failure: never an address (no ``:`` after the prefix)."""
+    return isinstance(value, str) and bool(_DETAIL.match(value))
+
+
 def is_code(value: str) -> bool:
     """Whether ``value`` has the shape of a failure code."""
     return bool(_CODE.match(value))
@@ -184,24 +196,28 @@ def finish_done(conn: psycopg.Connection, job: Import, result: Mapping[str, obje
     return _own(
         conn,
         job,
-        f"status = 'done', worker = NULL, lease_until = NULL, claim = NULL, reason = NULL, checked_at = %(checked_at)s, "
+        f"status = 'done', worker = NULL, lease_until = NULL, claim = NULL, reason = NULL, detail = NULL, "
+        f"checked_at = %(checked_at)s, "
         f"confirmed_at = NULL, {assignments}",
         {"checked_at": checked_at, **{name: result[name] for name in _DONE_FIELDS}},
     )
 
 
-def finish_failed(conn: psycopg.Connection, job: Import, code: str) -> bool:
+def finish_failed(conn: psycopg.Connection, job: Import, code: str, detail: tuple[str, ...] = ()) -> bool:
     """Close the attempt with a short code: back to the queue for a :data:`RETRYABLE` one with an attempt left, else
     ``failed``; ``False`` if this attempt no longer owns the import."""
     if not _CODE.match(code):
         raise ValueError("a failure code is a short name of lowercase letters, digits and underscores")
+    if len(detail) > MAX_DETAIL or not all(is_detail(item) for item in detail):
+        raise ValueError("a detail is a short token, at most 16 of them")
     again = code in RETRYABLE and job.attempt < MAX_ATTEMPTS
     return _own(
         conn,
         job,
-        "status = %(status)s, reason = %(code)s, worker = NULL, lease_until = NULL, claim = NULL, "
+        "status = %(status)s, reason = %(code)s, detail = %(detail)s, worker = NULL, lease_until = NULL, claim = NULL, "
         "requested_at = CASE WHEN %(again)s THEN clock_timestamp() + %(retry_after)s ELSE requested_at END",
-        {"status": "queued" if again else "failed", "code": code, "again": again, "retry_after": RETRY_AFTER},
+        {"status": "queued" if again else "failed", "code": code, "again": again, "retry_after": RETRY_AFTER,
+         "detail": list(detail) or None},
     )
 
 

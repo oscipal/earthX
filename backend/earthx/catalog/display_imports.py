@@ -67,12 +67,14 @@ class ImportRow:
     bounds: Bounds | None
     min_zoom: int | None
     max_zoom: int | None
+    #: What the worker counted of a failure (``ext:.gdb``, ``ctype:text/html``, ``rule:root`` …).
+    detail: tuple[str, ...] = ()
 
 
 _RESET = """
 UPDATE public.earthx_display_import
 SET profile = %(profile)s, version = %(version)s, source = %(source)s, host = %(host)s,
-    status = 'queued', attempts = 0, claim = NULL, worker = NULL, lease_until = NULL, reason = NULL,
+    status = 'queued', attempts = 0, claim = NULL, worker = NULL, lease_until = NULL, reason = NULL, detail = NULL,
     outcome = NULL, check_reason = NULL, confirmed_at = NULL, requested_at = now(), updated_at = now()
 WHERE dataset_id = %(dataset)s AND ({condition})
 RETURNING 1
@@ -123,7 +125,8 @@ def read_imports(conn: psycopg.Connection, dataset_ids: Collection[str]) -> dict
     """The import of each of these entries that has one."""
     rows = conn.execute(
         """
-        SELECT dataset_id, version, status, reason, outcome, check_reason, west, south, east, north, min_zoom, max_zoom
+        SELECT dataset_id, version, status, reason, outcome, check_reason, west, south, east, north, min_zoom, max_zoom,
+               detail
         FROM public.earthx_display_import WHERE dataset_id = ANY(%s)
         """,
         (list(dataset_ids),),
@@ -132,7 +135,7 @@ def read_imports(conn: psycopg.Connection, dataset_ids: Collection[str]) -> dict
     for row in rows:
         box = row[6:10]
         bounds = None if any(value is None for value in box) else (box[0], box[1], box[2], box[3])
-        found[row[0]] = ImportRow(row[1], row[2], row[3], row[4], row[5], bounds, row[10], row[11])
+        found[row[0]] = ImportRow(row[1], row[2], row[3], row[4], row[5], bounds, row[10], row[11], tuple(row[12] or ()))
     return found
 
 

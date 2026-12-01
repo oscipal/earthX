@@ -100,3 +100,8 @@ def waits(workdir: str, conn: Any) -> None:
     conn.send(("pace", "data.example.org"))
     conn.recv()
     time.sleep(30)
+
+
+def note_with_detail(workdir: str, conn: Any) -> None:
+    conn.send(("failed", "zip_none", ["ext:.xtf", "ext:.ili", "dir:yes", "https://data.example.org/x", 7]))
+    conn.close()

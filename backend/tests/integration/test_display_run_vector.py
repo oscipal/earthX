@@ -108,9 +108,9 @@ def _worker_done(conn: psycopg.Connection, dataset_id: str, *, outcome: str = "p
     )
 
 
-def _worker_failed(conn: psycopg.Connection, dataset_id: str, code: str) -> None:
-    conn.execute("UPDATE public.earthx_display_import SET status = 'failed', reason = %s WHERE dataset_id = %s",
-                 (code, dataset_id))
+def _worker_failed(conn: psycopg.Connection, dataset_id: str, code: str, detail: list[str] | None = None) -> None:
+    conn.execute("UPDATE public.earthx_display_import SET status = 'failed', reason = %s, detail = %s"
+                 " WHERE dataset_id = %s", (code, detail, dataset_id))
 
 
 def _import(conn: psycopg.Connection, dataset_id: str) -> dict:
@@ -219,6 +219,16 @@ def test_a_head_that_shows_no_file_is_a_note_and_no_request(
     assert run.notes[("vector-file", note)] == 1
     assert conn.execute("SELECT count(*) FROM public.earthx_display_import").fetchone()[0] == 0
     assert conn.execute("SELECT count(*) FROM public.earthx_listed_display").fetchone()[0] == 0
+
+
+def test_the_details_of_a_failed_import_are_counted_like_those_of_a_note(conn: psycopg.Connection, tmp_path: Path) -> None:
+    _entry(conn, "roads")
+    files = _Files()
+    _run(conn, tmp_path, files)
+    _worker_failed(conn, "roads", "zip_none", ["ext:.xtf", "dir:yes"])
+    run = _run(conn, tmp_path, files)
+    assert run.note_details[("vector-file", "zip_none", "ext:.xtf")] == 1
+    assert run.note_details[("vector-file", "zip_none", "dir:yes")] == 1
 
 
 def test_k5_gets_no_vector_block(conn: psycopg.Connection, tmp_path: Path) -> None:

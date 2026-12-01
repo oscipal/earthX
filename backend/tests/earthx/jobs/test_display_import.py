@@ -159,6 +159,14 @@ def test_a_host_that_holds_its_turn_back_frees_the_thread(
     assert (_row(db)["status"], _row(db)["reason"]) == ("queued", "host_resting")
 
 
+def test_the_details_of_a_failure_are_kept_and_nothing_else(
+    db: psycopg.Connection, store: Store, tmp_path: Path, entry: str
+) -> None:
+    """Otto, 01.12.2026: what a `zip_none` holds is counted; an address or another value the child sends is dropped."""
+    assert _run(db, store, tmp_path, "note_with_detail") == "zip_none"
+    assert _row(db)["detail"] == ["ext:.xtf", "ext:.ili", "dir:yes"]
+
+
 def test_too_little_disk_ends_before_the_child(
     db: psycopg.Connection, store: Store, tmp_path: Path, entry: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:

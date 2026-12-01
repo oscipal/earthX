@@ -146,6 +146,17 @@ def test_a_retryable_failure_waits_once_and_then_stays(conn: psycopg.Connection,
     assert _row(conn, entry)["status"] == "failed"
 
 
+def test_a_failure_keeps_short_details_only(conn: psycopg.Connection, entry: str) -> None:
+    _request(conn, entry)
+    job = display_imports.claim(conn, worker="w1", lease_seconds=60)
+    assert job is not None
+    for bad in (("https://data.example.org/x",), ("ext:.zip",) * 17, ("ext:Upper",)):
+        with pytest.raises(ValueError):
+            display_imports.finish_failed(conn, job, "zip_none", bad)
+    assert display_imports.finish_failed(conn, job, "zip_none", ("ext:.xtf", "dir:yes"))
+    assert _row(conn, entry)["detail"] == ["ext:.xtf", "dir:yes"]
+
+
 def test_a_finding_about_the_source_stays_at_once(conn: psycopg.Connection, entry: str) -> None:
     _request(conn, entry)
     job = display_imports.claim(conn, worker="w1", lease_seconds=60)

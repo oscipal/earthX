@@ -91,11 +91,12 @@ class _Shutdown(Exception):
 
 
 class Failed(Exception):
-    """An import ended with a code."""
+    """An import ended with a code, and what the run counts of it (``detail``)."""
 
-    def __init__(self, code: str) -> None:
+    def __init__(self, code: str, detail: tuple[str, ...] = ()) -> None:
         super().__init__(code)
         self.code = code
+        self.detail = detail
 
 
 class DisplayImporter:
@@ -216,7 +217,7 @@ class DisplayImporter:
                 return "lease_lost"
             return "passed" if result["outcome"] == "passed" else "failed_check"
         except Failed as failed:
-            if not display_imports.finish_failed(conn, job, failed.code):
+            if not display_imports.finish_failed(conn, job, failed.code, failed.detail):
                 return "lease_lost"
             return failed.code
         except _LeaseLost:
@@ -351,7 +352,7 @@ class DisplayImporter:
             LOGGER.warning("display child ended without a word", extra={"exitcode": process.exitcode})
             raise Failed("memory_limit" if killed else "child_crashed")
         if final[0] == "failed":
-            raise Failed(final[1])
+            raise Failed(*final[1])
         return final[1]
 
     @staticmethod
@@ -363,9 +364,13 @@ class DisplayImporter:
                     return None
                 if message[0] == "done" and len(message) == 2 and isinstance(message[1], dict):
                     return ("done", message[1])
-                if message[0] == "failed" and len(message) >= 2 and isinstance(message[1], str):
+                if message[0] == "failed" and len(message) in (2, 3) and isinstance(message[1], str):
                     code = message[1]
-                    return ("failed", code if display_imports.is_code(code) else "unknown")
+                    if not display_imports.is_code(code):
+                        return ("failed", ("unknown", ()))
+                    said = message[2] if len(message) == 3 and isinstance(message[2], list) else []
+                    detail = tuple(item for item in said if display_imports.is_detail(item))[: display_imports.MAX_DETAIL]
+                    return ("failed", (code, detail))
                 if message[0] == "pace" and len(message) == 2 and isinstance(message[1], str):
                     turns.ask(message[1])
                     return None

@@ -119,7 +119,7 @@ def _one(importer: DisplayImporter, root: Path, host: str, href: str) -> dict[st
         try:
             info = importer.child(workdir, lambda: None, LocalTurns(host))  # type: ignore[arg-type]
         except Failed as failed:
-            return {"code": failed.code, "seconds": round(time.monotonic() - started, 1)}
+            return {"code": failed.code, "detail": list(failed.detail), "seconds": round(time.monotonic() - started, 1)}
         result = json.loads((workdir / "result.json").read_text(encoding="utf-8"))
         return {
             "code": "passed" if result["outcome"] == "passed" else f"check_{result['check_reason']}",
@@ -172,7 +172,10 @@ def main(argv: list[str] | None = None) -> int:
         for index, (host, fmt, href) in enumerate(sources, start=1):
             outcome = {"host": host, "format": fmt, **_one(importer, root, host, href)}
             files.append(outcome)
-            numbers = ", ".join(f"{key} {value}" for key, value in outcome.items() if key not in ("host", "format", "code"))
+            numbers = ", ".join(
+                f"{key} {' '.join(value) if isinstance(value, list) else value}"
+                for key, value in outcome.items() if key not in ("host", "format", "code") and value != []
+            )
             print(f"  {index}/{len(sources)} {host} {fmt}: {outcome['code']} ({numbers})", flush=True)
     finally:
         shutil.rmtree(root, ignore_errors=True)

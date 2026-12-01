@@ -26,6 +26,8 @@ CREATE TABLE public.earthx_display_import (
     worker           text,
     lease_until      timestamptz,
     reason           text             CHECK (reason ~ '^[a-z0-9_]{2,40}$'),
+    -- What the run counts of a failure (extensions in a ZIP, the media type of a page, the kind of robots rule).
+    detail           text[]           CHECK (cardinality(detail) <= 16),
     outcome          text             CHECK (outcome IN ('passed', 'failed')),
     check_reason     text             CHECK (check_reason ~ '^[a-z0-9_]{2,40}$'),
     geometry         text             CHECK (geometry IN ('point', 'line', 'polygon')),

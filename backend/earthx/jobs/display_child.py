@@ -28,7 +28,7 @@ def _run(workdir: Path, conn: Any) -> None:
     try:
         result = run_import(workdir, fetch=gateway_fetch(PipePacer(conn)), beat=beat)
     except ImportFailed as failed:
-        conn.send(("failed", failed.code))
+        conn.send(("failed", failed.code, list(failed.detail)))
     else:
         conn.send(("done", {"outcome": result["outcome"], "peak_mb": result["peak_mb"]}))
     conn.close()
