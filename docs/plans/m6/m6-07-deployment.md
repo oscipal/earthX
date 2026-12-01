@@ -278,7 +278,7 @@ Alle Tests laufen in der CI im Job „Backend — lint and tests“ (pytest), oh
 
 ## 4. Größe
 
-**PR 1 gezählt** (ohne `docs/`): `release.yml` 201, `ci.yml` +24, Test 415, zusammen 640 Zeilen, davon zwei Drittel Test; über dem Richtwert, weil jede Regel des Workflows eine Gegenprobe hat (Review). Geschätzt [A]: PR 2 ~250 Zeilen `release.sh`, ~50 `ship.sh`, ~40 Workflow, ~20 `setup.sh`, ~450 Tests, ~80 Handbuch. **PR 2 gezählt** (ohne `docs/`, gegen den Branch von PR 1): `release.sh` 377, `ship.sh` 59, `release.yml` +33, `setup.sh` +19/−3, Tests 1062 (`test_deploy_release.py` 823, `test_deploy_ship.py` 145, Ergänzungen 94), zusammen 1550 Zeilen, davon rund 490 Code und Workflow. Weit über dem Richtwert; die Tests machen zwei Drittel aus, weil jeder Ausgang von `release.sh` (Exit 0–4, 64), jeder Dump-Fall und die Sperre in jeder Phase einen eigenen Fall haben. Teilen würde `release.sh` von seinen Tests trennen; darum ein PR, die Größe steht im PR-Text.
+**PR 1 gezählt** (ohne `docs/`): `release.yml` 201, `ci.yml` +24, Test 415, zusammen 640 Zeilen, davon zwei Drittel Test; über dem Richtwert, weil jede Regel des Workflows eine Gegenprobe hat (Review). Geschätzt [A]: PR 2 ~250 Zeilen `release.sh`, ~50 `ship.sh`, ~40 Workflow, ~20 `setup.sh`, ~450 Tests, ~80 Handbuch. **PR 2 gezählt** (ohne `docs/`, gegen den Branch von PR 1, nach dem Review): 1685 Zeilen, davon 537 Code und Workflow (`release.sh` 422, `ship.sh` 59, `release.yml`, `setup.sh`) und 1148 Tests. Weit über dem Richtwert; jeder Ausgang von `release.sh` (Exit 0–4, 64), jeder Dump-Fall, die Sperre in jeder Phase und jeder Befund des Reviews haben einen eigenen Fall. Teilen würde `release.sh` von seinen Tests trennen; darum ein PR, die Größe steht im PR-Text.
 
 ## 5. In der Sitzung geprüft [M]
 
