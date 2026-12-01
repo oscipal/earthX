@@ -298,10 +298,21 @@ services:
     secrets:
       - source: proxy-basic-auth
         target: /run/secrets/proxy-basic-auth
+    # L2 = 1: `edge` carries IPv4 and IPv6 and is the proxy's gateway, so a visitor over IPv6 arrives with their own
+    # address, not with the one of Docker's userland proxy. `default` reaches api and tiler, IPv4 only like every
+    # other service. gw_priority needs Docker Engine 28.
+    networks:
+      edge:
+        gw_priority: 1
+      default: {}
     logging: *logging
     deploy:
       resources:
         limits: {memory: 512m, cpus: "2"}
+
+networks:
+  edge:
+    enable_ipv6: true
 
 volumes:
   proxy-data:

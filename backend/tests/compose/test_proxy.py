@@ -294,3 +294,14 @@ def test_the_check_runs_the_same_caddy_shut_off_from_everything() -> None:
     assert "./Caddyfile:/etc/caddy/Caddyfile:ro" in check["volumes"]
     assert check["environment"]["EARTHX_DOMAIN"] == "localhost"
     assert check["environment"]["EARTHX_ACME_CA"].startswith("https://acme-staging-v02.")
+
+
+def test_only_the_proxy_takes_visitors_over_ipv6() -> None:
+    """L2 = 1: the proxy's gateway is the dual-stack network `edge`; every other service stays on IPv4 only."""
+    assert PROD_FILE["networks"] == {"edge": {"enable_ipv6": True}}
+    networks = PROD["proxy"]["networks"]
+    assert set(networks) == {"edge", "default"}, "default reaches api and tiler"
+    assert networks["edge"]["gw_priority"] > (networks["default"] or {}).get("gw_priority", 0)
+    others = [name for name in (set(BASE) | set(PROD)) - REMOVED - {"proxy"} if "networks" in (PROD.get(name) or {})]
+    assert not others
+    assert all("networks" not in entry for entry in BASE.values()), "a service of the base on another network"
