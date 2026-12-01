@@ -107,7 +107,12 @@ Der Test `test_ci_checks_the_overlay_and_the_frontend_image_before_the_merge` h�
 - `concurrency` mit festem Gruppennamen und `cancel-in-progress: false`.
 - Jedes `uses:` mit 40 Hex-Zeichen; keine Action aus einem lokalen Pfad oder per Tag.
 - Vier Bau-Schritte mit den Kontexten und Stufen aus §2.2, je mit `push: true`, `provenance: false`, ohne `build-args`/`secrets`; je ein `actions/attest` mit `push-to-registry: true` und dem Digest seines Bau-Schritts.
-- Keine Secrets außer `GITHUB_TOKEN`; `${{ … }}` aus Ereignisdaten (z. B. `head_branch`, Commit-Nachricht) nie direkt in einem `run:` (Schutz vor Einschleusen über Ausdrücke), nur über `env:`.
+- Keine Secrets außer `GITHUB_TOKEN`, in keiner Form (`secrets.X`, `secrets['X']`, `toJSON(secrets)`); `${{ … }}` nie direkt in einem `run:` oder `script:` (Schutz vor Einschleusen über Ausdrücke), nur über `env:`.
+- Kein `cache-to` (der Release schreibt keinen Cache), `create-storage-record: false` an jedem `actions/attest`; kein wiederverwendbarer Workflow (`uses:` auf Job-Ebene).
+- Die Bedingung von `images` ist genau die vier Wächter mit `&&` (keine Verneinung, kein `||`).
+- Der Schritt `refs` läuft im Test als Shell mit den Werten des Jobs: vier Referenzen in der Ausgabe; ohne Digest, mit verkürztem Digest, Tag statt Digest, Branch statt Commit oder fremder Registry bricht er ab.
+- Gleichlauf: die Berechnung des Cache-Scopes des Modells ist in `release.yml` und `ci.yml` gleich (sonst verfehlt der Release den Cache still).
+- Die zwei H4-Schritte in `ci.yml`: jede Pflichtvariable und jede Secret-Datei der Überlagerung mit Platzhalter, Bedingung wie die übrigen Schritte; je eine kaputte Kopie macht die Prüfung rot.
 - Gegenprobe je Regel: eine absichtlich veränderte Kopie der Datei (z. B. `pull_request_target` dazu, ein Tag statt SHA, `contents: write`) macht genau den zugehörigen Test rot.
 
 ## 3. PR 2 — Deploy
@@ -154,7 +159,7 @@ Andere Wörter, mehr oder weniger Argumente: Exit 64, nichts geändert. Von Hand
 **Ablauf `deploy`:**
 
 1. **Sperren:** eigene Sperre gegen zwei Releases (`flock -n` auf `/var/lib/earthx/release/lock`); dann die gemeinsame Sperre `/run/lock/earthx.lock` **exklusiv** (J3), mit Warten bis 30 min (M4 = 1, `flock -x -w 1800`). Beide hält das Skript **für die ganze Dauer** bis zum Exit, auch beim Rückweg (Ergänzung Otto zu M4): ein Harvest-Lauf (M6-10), eine Sicherung (M6-08) und `earthx-reboot` (J3) beginnen nicht mitten in einem Deploy. Belegt nach 30 min bzw. zweiter Release: Exit 4, nichts geändert.
-2. **Commit holen:** `git fetch origin main` im Klon des Betriebs; der Commit muss in `origin/main` enthalten sein (`git merge-base --is-ancestor`), der Arbeitsbaum sauber (`git status --porcelain` leer; `.env` ist ignoriert). Dann `git checkout --detach <commit>`. Der Klon steht damit immer auf dem ausgerollten Commit, nicht auf der Spitze von `main` (Folge für das Handbuch §2: `setup.sh` ohne `git pull`, §3.7).
+2. **Commit holen:** `git fetch origin main` im Klon des Betriebs; der Commit muss in `origin/main` enthalten sein (`git merge-base --is-ancestor`) und darf nicht älter sein als der laufende (§3.6), der Arbeitsbaum sauber (`git status --porcelain` leer; `.env` ist ignoriert). Dann `git checkout --detach <commit>`. Der Klon steht damit immer auf dem ausgerollten Commit, nicht auf der Spitze von `main` (Folge für das Handbuch §2: `setup.sh` ohne `git pull`, §3.7).
 3. **Images setzen:** die vier Referenzen in die Umgebung (die Umgebung gewinnt über die Dateien, [M] mit Compose v5.7.1), dann `check-secrets.sh`; Exit ≠ 0: Klon zurück auf den vorigen Commit, Exit 1.
 4. **Holen:** `docker compose pull` (alle Dienste der Überlagerung, auch der Proxy mit seinem gepinnten Caddy). Fehler: zurück wie 3, Exit 1.
 5. **Postgres:** `up -d --wait postgres` (startet beim ersten Mal den Cluster mit `--data-checksums`, sonst nur bei neuem Postgres-Digest neu). Dann `SHOW data_checksums` über `exec -T postgres psql`: nicht `on` → Exit 1 mit dem Hinweis aus `adr/0042` §5.2 (Volume leeren und neu anlegen); bei jedem Release, nicht nur beim ersten, weil auch eine Wiederherstellung ohne die Variable auffallen soll.
@@ -227,7 +232,7 @@ Was zurückgeht und was nicht [A]:
 ### 3.6 Rückweg von Hand
 
 - **Auf dem Server:** `sudo -u earthx /srv/earthx/betrieb/deploy/release.sh rollback` setzt `previous.env` wie Schritt 10 (gleiche Sperren, gleiche Prüfungen; tauscht `current` und `previous`).
-- **Aus GitHub:** „Re-run all jobs“ eines älteren grünen Laufs von `release.yml` rollt dessen Commit wieder aus (Re-run nutzt die Ereignisdaten des alten Laufs [S]); `release.sh` nimmt jeden Commit aus `main`, auch einen älteren. Ein Re-run nach Exit 4 („belegt“) rollt den Commit nach.
+- **Aus GitHub nur nach vorn:** `release.sh deploy` lehnt einen Commit ab, der älter ist als der laufende (Vorfahr von `current.env`, Exit 1). Sonst würde ein Re-run eines älteren CI-Laufs auf `main`, der grün wird, still eine ältere Fassung ausrollen (Befund des Reviews zu PR 1). Derselbe Commit mit neuen Images ist erlaubt. Ein Re-run nach Exit 4 („belegt“) rollt den Commit nach; zurück geht es nur mit `rollback` auf dem Server.
 
 ### 3.7 Handbuch (`docs/betrieb.md`)
 
@@ -272,7 +277,7 @@ Alle Tests laufen in der CI im Job „Backend — lint and tests“ (pytest), oh
 
 ## 4. Größe
 
-Geschätzt [A]: PR 1 ~150 Zeilen Workflow und ~200 Zeilen Tests (plus Plan); PR 2 ~250 Zeilen `release.sh`, ~50 `ship.sh`, ~40 Workflow, ~20 `setup.sh`, ~450 Tests, ~80 Handbuch. PR 2 liegt damit über dem Richtwert von 400 Zeilen; die Tests machen gut die Hälfte aus. Teilen würde `release.sh` von seinen Tests trennen; ich lasse es in einem PR und nenne die gezählte Größe im PR-Text.
+**PR 1 gezählt** (ohne `docs/`): `release.yml` 201, `ci.yml` +24, Test 415, zusammen 640 Zeilen, davon zwei Drittel Test; über dem Richtwert, weil jede Regel des Workflows eine Gegenprobe hat (Review). Geschätzt [A]: PR 2 ~250 Zeilen `release.sh`, ~50 `ship.sh`, ~40 Workflow, ~20 `setup.sh`, ~450 Tests, ~80 Handbuch. PR 2 liegt damit über dem Richtwert von 400 Zeilen; die Tests machen gut die Hälfte aus. Teilen würde `release.sh` von seinen Tests trennen; ich lasse es in einem PR und nenne die gezählte Größe im PR-Text.
 
 ## 5. In der Sitzung geprüft [M]
 
