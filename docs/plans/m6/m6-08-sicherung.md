@@ -1,6 +1,6 @@
 # M6-08 — Sicherung und Wiederherstellung
 
-**Stand:** 01.12.2026, **Fassung 3** (Antworten Otto N1–N7, §11a; PR 1 und PR 2 gebaut; offen: `local-check` bei Otto und die Kosten daraus, §8). **Aufgabe:** M6-08 laut `docs/plans/m6/m6-server-und-konten.md` §5. **Stufe B**, zwei Draft-PRs (N7 = 1): PR 1 Sicherung ([#491](https://github.com/oscipal/earthX/pull/491)), PR 2 Restore-Test und Wiederherstellung ([#492](https://github.com/oscipal/earthX/pull/492)).
+**Stand:** 01.12.2026, **Fassung 4** (Antworten Otto N1–N7, §11a; PR 1 und PR 2 gebaut; erster `local-check` bei Otto an voller Platte gescheitert, behoben §4b; Kosten mit Ottos Zahlen §8; offen: zweiter Lauf des `local-check`). **Aufgabe:** M6-08 laut `docs/plans/m6/m6-server-und-konten.md` §5. **Stufe B**, zwei Draft-PRs (N7 = 1): PR 1 Sicherung ([#491](https://github.com/oscipal/earthX/pull/491)), PR 2 Restore-Test und Wiederherstellung ([#492](https://github.com/oscipal/earthX/pull/492)).
 
 **Grundlage:** `adr/0042` §5.3 (G4), §6.3 (K3), §6.4 (F9, G2), §13a; `adr/0033` §14 (Nachtrag M6-02); M6-Plan §4.4, §5 (M6-08, Nachtrag J3), §11 (O8); `docs/plans/m6/m6-05-server-einrichten.md` §3.6 (gemeinsame Sperre); `docs/plans/m6/m6-06-secrets.md` §3 (S6, S7), §5; `compose.prod.yaml`; `deploy/setup.sh`, `deploy/check-secrets.sh`, `deploy/firewall/`; `docs/betrieb.md` §6, §9, §10; `docs/lokale-pruefung.md`. Gelesen, nicht geändert: Draft-PRs von M6-07 ([#488](https://github.com/oscipal/earthX/pull/488), [#490](https://github.com/oscipal/earthX/pull/490)) mit `deploy/release.sh` und `docs/plans/m6/m6-07-deployment.md` (Stand 01.12.2026).
 
@@ -19,7 +19,7 @@ Belegstufen wie in `adr/0042`: **M** in dieser Sitzung gemessen, **P** im Repo g
 4. **Sperre:** die gemeinsame `/run/lock/earthx.lock` aus M6-05 (J3), keine neue. Neustart (`flock -n -x`) und Deploy (`release.sh` aus M6-07: `flock -x -w 1800`) laufen nie während Sicherung oder Restore-Test. Ob ein Harvest-Lauf parallel laufen darf: N4.
 5. **Rechte des Schlüssels** (N1): eigenes Scaleway-Projekt, eine Application ohne IAM-Rechte, eine Bucket Policy erlaubt ihr nur `PutObject`, `GetObject`, `ListBucket`. Bei Scaleway wirken Deny-Regeln nicht, und das IAM-Set „Objekte schreiben“ enthielte `PutObjectRetention` und `PutBucketObjectLockConfiguration` [P\*]. Ob das so trägt, prüfen Proben beim Anlegen (§7).
 6. **Tests ohne Server und ohne Scaleway:** pytest mit Attrappen für `docker`, `rclone`, `age`, `age-keygen` und `curl`; ein `local-check`-Block macht bei Otto einen echten Durchlauf gegen die lokale Datenbank (§9). Den echten Upload prüft Otto beim Go-Live (`docs/betrieb.md` §10).
-7. **Kosten** bei Scaleway: vorläufig rund 0,50–3 € je Monat vor Steuern, je nach Größe des Dumps; gerechnet wird mit der Größe aus dem `local-check` (§8).
+7. **Kosten** bei Scaleway, mit Ottos Datenbank gemessen (`local-check`): heute rund 0,55 € je Monat vor Steuern (Dump 1,18 GB je Nacht), bis rund 2 € bei 15 GB Datenbank (§8).
 8. **Befund [M]:** Ein Dump mit pgstac lässt sich mit `pg_restore` direkt nicht einspielen; der Weg über SQL mit gesetztem `search_path` geht (§3a). Das betrifft auch den lokalen Dump vor Migrationen aus M6-07 (§10).
 
 ## 1. Umfang
@@ -131,6 +131,30 @@ Gemessen am 01.12.2026 in der Sitzung mit Postgres 16.15, PostGIS 3.4.2, pgstac 
 
 Nicht in der Sitzung: echtes `catalog-load` im Image `search` im Wegwerf-Netz, echtes Scaleway, die Größe von Ottos Daten. Das zeigen der `local-check` (Daten) und der erste Restore-Test auf dem Server (`docs/betrieb.md` §10.2 Schritt 10, §11.3).
 
+## 4b. Befund `local-check` bei Otto (01.12.2026) und Behebung
+
+**Lauf** `m6-08-rundlauf`, Stand `1bebcd1` [M, Otto]: Dump und Verschlüsselung gingen (Zahlen §8), dann `ERROR:  53100`, `restore: the database failed`, Exit 1.
+
+**Ursache:** SQLSTATE **53100 ist `disk_full`** (Klasse 53, insufficient resources). Der Rundlauf legte unter `/tmp` im Container zugleich den verschlüsselten Dump (1,18 GB) und die Kopie ab: eine Datenbank von 4,2 GB mit allen Indizes, dazu WAL und temporäre Dateien beim Bau der Indizes. `/tmp` liegt in der Schicht des Containers, also auf der Platte von Docker Desktop. Geprüft, was es sonst hätte sein können [A]:
+
+| Kandidat | Befund |
+|---|---|
+| Erweiterungen und ihre Fassungen | ausgeschlossen: Quelle und Kopie laufen aus demselben Image (`docker compose run … postgres`) |
+| Migrationen der A-Reihe | nicht die Ursache: ein Fehler im Schema hätte eine SQLSTATE der Klasse 42 oder 0A, keine 53 |
+| Rollen | ausgeschlossen: der Schritt der Rollen lief vorher ohne Fehler |
+| Platz unter `/tmp` | **Ursache**: 53100 |
+
+**Server, gleiche Lage:** Der Restore-Test legt die Kopie im Wegwerf-Container in Dockers Verzeichnis ab. Er prüfte dort schon vorher Platz (Größe × 2 + 2 GB, §4); bei 4,2 GB sind das rund 10,4 GB auf ~470 GB.
+
+**Behoben in `pg-steps.sh`:**
+
+1. **Grund bei jedem Fehler beim Einspielen:** SQLSTATE mit Klasse in Worten, Zeile des Skripts und das betroffene Objekt aus dem Kopf `-- Name: …; Type: …; Schema: …` des Skripts von `pg_restore` (ohne Besitzer), dazu der freie Platz beim Cluster. Verliert `psql` den Server (eine volle Platte beim WAL endet in `PANIC`, nicht in einem `ERROR`), folgen die Zeilen `PANIC`/`No space left on device` aus dem Log des Servers; auf dem Server dasselbe aus `docker logs` des Containers. Nie ein Wert: `psql` meldet mit `VERBOSITY=sqlstate`, aus dem Log nur diese Zeilen.
+2. **Platz vor dem Einspielen geprüft:** frei unter `/tmp` mindestens Größe × 1,5 + 1 GB, sonst Abbruch mit `space: … MB free under /tmp, … MB wanted` und dem Hinweis auf die Platte von Docker. Für Ottos Datenbank: rund 7,2 GB.
+3. **Weniger Platz:** Der Dump wird nicht mehr abgelegt; er fließt von `pg_dump` durch `age` (ver- und entschlüsseln) direkt ins Einspielen, `tee` zählt die verschlüsselten Bytes für §8. Der Cluster der Kopie läuft mit `wal_level=minimal`, `max_wal_senders=0`, `max_wal_size=256MB` (auf dem Server 1GB).
+4. Aufräumen hält vorher den Server der Kopie an, auch nach einem Absturz.
+
+**In der Sitzung geprüft [M]** mit Docker 29.9.3, Container wie im Block, Quelle 150 MB mit pgstac: `/tmp` 150 MB → Abbruch vor dem Einspielen mit `space: 149 MB free under /tmp, 1238 MB wanted`. Mit überbrückter Prüfung und `/tmp` 200 MB: `restore: object Data for Name: m608_probe; Type: TABLE DATA; Schema: public`, `13 MB free where the cluster lies`, `restore: server: … PANIC:  could not write to file "pg_wal/xlogtemp.122": No space left on device`. Genug Platz: `differences 0`, `amcheck ok`, `checksums on`. Tests: SQLSTATE, Klasse und Objekt je für 42883, 53100, 58P01; Server verloren; Rollen mit 42501.
+
 ## 5. Neue Secrets und Einstellungen
 
 | # | Secret | Datei unter `EARTHX_SECRETS_DIR` | Form (geprüft in `check-secrets.sh`) |
@@ -173,17 +197,15 @@ Belege: Scaleway-Doku im Quelltext (`scaleway/docs-content`, Seiten zu Object Lo
 
 Preise bei Scaleway **laut Preisseite, vor Steuern** (Otto, 01.12.2026; korrigiert gegenüber Fassung 1): Standard Multi-AZ **0,0146 €/GB** im Monat, One Zone **0,012 €/GB** (nicht die Hälfte); Ausgang 75 GB im Monat frei, Anfragen frei [S]. Mindestdauer: offen (O-S4).
 
-**Vorläufig:** Die Größe je Nacht unten ist geschätzt. Gerechnet wird mit der gemessenen Größe aus dem `local-check` `m6-08-rundlauf` (PR 2, Auftrag Otto); dann ersetzt sie diese Tabelle.
+**Gerechnet mit dem `local-check` `m6-08-rundlauf` bei Otto** (PR [#492](https://github.com/oscipal/earthX/pull/492), Stand `1bebcd1`, 01.12.2026; Auftrag Otto) [M, Otto]: Datenbank **4 161 002 519 Byte** (`pg_database_size`, mit Indizes), 64 Tabellen, 1 294 229 Zeilen; Dump verschlüsselt **1 184 191 179 Byte** (Rollen 1 592 Byte), 149 s. Der Dump ist damit 28,5 % der Datenbank (Indizes sind nicht im Dump, JSON und Text komprimieren).
 
-Größe je Nacht [A, nach M6-07 §3.4a]: anfangs unter 1 GB, bei 10⁶ gelisteten Einträgen 3–6 GB. Im Bucket liegen rund 32 Sätze (30 Tage Sperre plus 1–2 Tage Lifecycle).
+| | je Nacht | im Bucket (32 Sätze: 30 Tage Sperre, 1–2 Tage Lebenszyklus) | Multi-AZ (0,0146 €/GB) | One Zone (0,012 €/GB) |
+|---|---|---|---|---|
+| **Stand von Ottos Datenbank** | **1,18 GB** | **37,9 GB** | **0,55 €** | 0,45 € |
+| Hochrechnung: Datenbank 10 GB [A, gleicher Anteil 28,5 %] | 2,85 GB | 91 GB | 1,33 € | 1,09 € |
+| Hochrechnung: Datenbank 15 GB (M6-Plan §3, 10⁶ gelistete Einträge) [A] | 4,27 GB | 137 GB | 2,00 € | 1,64 € |
 
-| Dump je Nacht | im Bucket | Multi-AZ | One Zone |
-|---|---|---|---|
-| 1 GB | ~32 GB | ~0,47 € | ~0,38 € |
-| 3 GB | ~96 GB | ~1,40 € | ~1,15 € |
-| 6 GB | ~192 GB | ~2,80 € | ~2,30 € |
-
-Der monatliche Restore-Test lädt einen Satz (≤ 6 GB) und bleibt in der Freimenge. `adr/0042` §11 rechnete ~1,50 €; das passt für ~3 GB je Nacht. Multi-AZ kostet gegenüber One Zone 0,0026 €/GB mehr, bei 96 GB rund 0,25 € im Monat (N3 = 1).
+Der Ausgang bleibt frei: Der monatliche Restore-Test lädt einen Satz (1,2 GB heute, ≤ 4,3 GB hochgerechnet), die Freimenge ist 75 GB. Anfragen sind frei. **Ergebnis: heute rund 0,55 € je Monat vor Steuern, bis rund 2 € bei 15 GB Datenbank.** `adr/0042` §11 rechnete ~1,50 € (S); das liegt in der Spanne. Der Server beginnt leer (F14) und erreicht Ottos Stand erst nach einigen Harvest-Läufen. Mindestdauer bleibt offen (O-S4). Multi-AZ kostet gegenüber One Zone heute rund 0,10 € je Monat mehr (N3 = 1).
 
 ## 9. Tests
 
@@ -242,12 +264,12 @@ $lines = & docker compose run --rm --no-deps --entrypoint bash -e PGHOST=postgre
 $code = $LASTEXITCODE
 $ErrorActionPreference = $previous
 $lines | Set-Content -Path (Join-Path $out 'rundlauf.txt') -Encoding UTF8
-$lines | Where-Object { $_ -match '^(source|dump|restore|count|differences|amcheck|checksums|roundtrip)' } | ForEach-Object { Write-Host $_ }
+$lines | Where-Object { $_ -match '^(source|space|dump|restore|count|differences|amcheck|checksums|roundtrip)' } | ForEach-Object { Write-Host $_ }
 if ($code -ne 0) { throw "Rundlauf mit Exit $code; Einzelheiten in rundlauf.txt" }
 ```
 <!-- /local-check -->
 
-Erwartet: `differences 0 (rows 0, missing 0, extra 0)`, `amcheck ok`, `checksums on`, zuletzt `roundtrip: ok, … s in all`. Die Ausgabe liegt danach in `..\earthx-ausgaben\492-m6-08-rundlauf\rundlauf.txt` und enthält keine Werte aus der Datenbank und keine Namen von Tabellen.
+Platz: frei auf der Platte von Docker Desktop mindestens Größe der Datenbank × 1,5 + 1 GB (bei 4,2 GB rund 7,2 GB); die Zeile `space:` sagt es vor dem Einspielen, sonst bricht der Block dort ab (§4b). Erwartet: `differences 0 (rows 0, missing 0, extra 0)`, `amcheck ok`, `checksums on`, zuletzt `roundtrip: ok, … s in all`. Scheitert das Einspielen, nennen die Zeilen `restore:` SQLSTATE, Klasse, Objekt und freien Platz. Die Ausgabe liegt danach in `..\earthx-ausgaben\492-m6-08-rundlauf\rundlauf.txt` und enthält keine Werte aus der Datenbank und keine Namen von Tabellen.
 
 **Läufe vor „fertig“:** `backend/tests/test_deploy_backup.py`, `test_deploy_check_secrets.py`, `test_deploy_setup.py`, `backend/tests/compose/`, `test_module_boundaries.py`, `test_plans_layout.py`, `test_decision_log_format.py`, `ruff check backend`, `lint-imports`. Kein Frontend, also keine Typprüfung, kein Lint des Frontends, keine Browser-Checks.
 
@@ -309,7 +331,7 @@ Erwartet: `differences 0 (rows 0, missing 0, extra 0)`, `amcheck ok`, `checksums
 1. Dieser Plan im Draft-PR, Fragen N1–N7. ✔
 2. Nach den Antworten: PR 1 (Sicherung, Secrets, Units, Handbuch), Läufe nach §9. ✔
 3. PR 2 (Restore-Test, Wiederherstellung, Sitzungslauf [M], `local-check`-Block), Läufe nach §9. ✔
-3a. Otto: `local-check` `m6-08-rundlauf`; danach §8 mit der gemessenen Größe neu (offen).
+3a. Otto: `local-check` `m6-08-rundlauf`: erster Lauf 53100, behoben (§4b); §8 mit Ottos Zahlen gerechnet ✔; zweiter Lauf offen.
 4. Nachträge: `adr/0042` §6.4 (Werkzeug, Rechte, Region), M6-Plan §5 M6-08 und §11 O8, Log-Zeile mit den Antworten. ✔
 
 ## 13. Quellen

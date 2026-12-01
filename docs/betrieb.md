@@ -564,6 +564,7 @@ Erwartet zuletzt: `restore-test <zeitpunkt>: ok; the throwaway container and its
 | `checksums off` | das Image legt den Cluster ohne Prüfsummen an; `compose.prod.yaml` prüfen |
 | `catalog-load: FAILED` | Schema der Sicherung passt nicht zum laufenden Release; Rückmeldung (Ausgabe von `catalog-load` liegt nur während des Laufs vor) |
 | `the throwaway postgres did not start`, `not enough space for the copy` | §7.4; Docker prüfen |
+| `restore: database failed with SQLSTATE … (…), line … of the script`, `restore: object …`, `restore: server: … PANIC …` | SQLSTATE mit Klasse, das Objekt des Skripts und bei einem Absturz die Zeile des Servers; `53100` oder `No space left on device`: Platte voll (§7.4), sonst Rückmeldung mit diesen Zeilen (sie enthalten keine Werte) |
 | `the api container does not run` | Plattform läuft nicht; erst Deploy (M6-07) |
 | `busy` (Exit 4) | ein Deploy oder Neustart hielt die Sperre; von Hand später |
 
