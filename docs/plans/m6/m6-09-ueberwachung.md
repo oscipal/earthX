@@ -1,0 +1,262 @@
+# M6-09 — Überwachung und Alarme
+
+**Stand:** 01.12.2026, **Fassung 1** (Entwurf mit Fragen P1–P9, §11; noch nichts gebaut). **Aufgabe:** M6-09 laut `docs/plans/m6/m6-server-und-konten.md` §5. **Stufe B**, höchstens zwei Draft-PRs.
+
+**Grundlage:** M6-Plan §4.8 (Empfehlung Überwachung), §5 (M6-09 und die Nachträge von M6-05, M6-06, M6-07), §9.1 Punkt 7, §11 (O11); `adr/0042` §5.3, §5.4 (G4 = 1: Alarm auf `checksum_failures`), §6.5 (F10 = 1), §13a; `compose.prod.yaml`; `deploy/setup.sh`, `deploy/check-secrets.sh`, `deploy/monitoring/hw-event.sh`, `deploy/maintenance/reboot-if-needed.sh`, `deploy/proxy/Caddyfile`, `deploy/release.sh` (nur gelesen); `docs/betrieb.md` §1, §5, §7.4, §9, §10; `docs/plans/m6/m6-04-proxy-tls.md` §2.9, §8; `m6-05-server-einrichten.md` §3.6, §3.7; `m6-06-secrets.md` §3, §5; `m6-07-deployment.md` §1; `backend/earthx/catalog/migrations/041_schedule_run.sql`; `docs/lokale-pruefung.md`. Gelesen, nicht geändert: die offenen Draft-PRs von M6-08 ([#491](https://github.com/oscipal/earthX/pull/491), [#492](https://github.com/oscipal/earthX/pull/492)) mit `deploy/backup/`, `docs/plans/m6/m6-08-sicherung.md` und den Herzschlägen S16, S17 (Stand 01.12.2026).
+
+**Geändert in diesem Schritt:** nur dieser Plan und eine Zeile im Entscheidungslog. **Nicht angefasst und auch später nicht:** `deploy/backup/`, `deploy/release.sh`, `.github/`, `.claude/`, `CLAUDE.md`, `frontend/`, `backend/earthx/`. Nichts bestellt, kein Konto angelegt, keine Quelle abgerufen (`adr/0002`). Kein Secret, keine Adresse, kein Hostname, keine Konto-ID, keine E-Mail-Adresse im Repo, im PR oder in einer Ausgabe; die Domain nur als `EARTHX_DOMAIN`.
+
+Belegstufen wie in `adr/0042`: **M** in dieser Sitzung gemessen, **P** im Repo gelesen, **P\*** Primärquelle selbst gelesen (hier: Quelltext und Doku auf GitHub über `raw.githubusercontent.com`), **S** Suchtreffer oder Vorwissen, nicht selbst gelesen, **A** eigene Ableitung. Die Seiten der Anbieter (`healthchecks.io`, `betterstack.com`, `uptimerobot.com` u. a.) waren aus der Sitzung nicht abrufbar (DNS gesperrt), genau wie in M6-02; alle Preise und Bedingungen der Anbieter sind darum **S** und vor dem Anlegen der Konten von Otto zu prüfen (§10).
+
+---
+
+## 0. Kurzfassung
+
+1. **Ein Weg für alle Pflicht-Alarme:** ein **Wächter** auf dem Server (`earthx-watch`, systemd-Timer alle 5 min, Bash wie die übrigen Skripte unter `deploy/`) prüft Dienste, Platte, Postgres, RAID und SMART, Zertifikat, ausstehenden Neustart, letzten Deploy und den Takt. Er meldet sich bei einem **externen Herzschlag-Dienst**: alles gut → Ping, etwas falsch → `/fail` mit einer Zeile je Befund. Der Dienst schickt E-Mail und Push an Otto, auch wenn der Wächter ganz ausbleibt (Server weg, Timer tot).
+2. **Externer Dienst (P1):** Empfehlung **healthchecks.io** (Gratis-Stufe 20 Checks [S]; Herzschläge mit `/fail`, Text im Body, der in der Alarm-Mail steht [P\*]; Push über ntfy, Pushover, Signal oder Telegram [P\*]; Betrieb in Deutschland bei Hetzner [S]) für Herzschläge **plus** der Gratis-Stufe eines zweiten Dienstes nur für den Blick von außen (`/health` und Zertifikat), Kandidat Better Stack. healthchecks.io prüft selbst keine URL [P\*].
+3. **Herzschläge:** Sicherung (S16, 26 h) und Restore-Test (S17, 35 Tage) aus M6-08 nutzen ihre vorhandenen Haken unverändert; dazu der Wächter (neu) und der Harvest-Lauf als Haken für M6-10 (neu, leer = aus). Den **Takt** prüft der Wächter an `earthx_schedule_run` (P5).
+4. **Beszel** (P3, P4) als eigenes Compose-Projekt `earthx-monitoring` neben der Plattform, damit ein Deploy es nicht anfasst: Hub und Agent per Digest gepinnt, kein offener Port, Zugang nur über SSH-Tunnel auf `127.0.0.1`. Beszel ist Ansicht und Verlauf für CPU, RAM, Platte und Container; die Pflicht-Alarme laufen über den Wächter.
+5. **Schwellen (P6):** Platte ab 80 % belegt oder unter 40 GiB frei, Inodes ab 80 %; Zertifikat unter 10 Tagen; Neustart seit 7 Tagen ausstehend; Takt ohne Health-Lauf seit 26 h; `checksum_failures` > 0 oder `data_checksums` ≠ `on`.
+6. **Logs (P7):** Journal mit 14 Tagen Frist und Obergrenze (heute ohne Grenze); Container-Logs rotieren heute nur nach Größe (`local`, 20 MB × 5), eine Frist von 14 Tagen fehlt. Empfehlung: Container-Logs ins Journal (Treiber `journald`), damit eine Frist für alles gilt. Das Access-Log des Proxys (7 Tage, gekürzte IP) bleibt wie in M6-04.
+7. **Abnahme 9.1 Punkt 7** als Schritte in `docs/betrieb.md` §10: `worker` stoppen, den Timer des Wächters anhalten, eine kleine `tmpfs` auf 95 % füllen und den Wächter einmal auf sie zeigen lassen (P8). Nichts davon füllt die echte Platte.
+8. **Kosten:** 0 € je Monat in den Gratis-Stufen [S]; Push über die ntfy-App 0 € oder Pushover einmalig rund 5 $ je Plattform [S] (P2).
+
+---
+
+## 1. Umfang
+
+| Teil | PR | Inhalt |
+|---|---|---|
+| Plan, Fragen | 1 | dieser Plan; Log-Zeile |
+| Wächter | 1 | `deploy/monitoring/earthx-watch.sh`, `deploy/systemd/earthx-watch.{service,timer}`; `setup.sh` Schritt 11 installiert sie |
+| Herzschläge | 1 | neue Secret-Dateien unter `monitoring/` (§7), Eintrag in `check-secrets.sh`; ein kleiner Helfer `earthx-heartbeat <datei> [ok\|fail\|start] [<text>]` für M6-10 |
+| Logs | 1 | Journal-Frist (`/etc/systemd/journald.conf.d/`), Log-Treiber nach P7 in `compose.prod.yaml` (`x-logging`) und `daemon.json` |
+| Beszel | 2 | `deploy/monitoring/compose.yaml` (Projekt `earthx-monitoring`), Unit oder Befehl zum Start, Tunnel-Zugang |
+| Handbuch | 1, 2 | `docs/betrieb.md` §1 (Units), §5 (RAID: Alarm), §7.4 (Platte voll), §9.1 (S9 aufgeteilt), §10.3 (Go-Live Überwachung und Abnahme 9.1 Punkt 7), neuer §12 „Überwachung“ |
+| Nicht hier | — | Konten beim Dienst, Checks, Push-App (Otto, §10.3); Herzschlag des Harvest-Laufs aufrufen (M6-10); Prometheus, Grafana, OpenTelemetry, Lasttest (F16 = 1); Frist für Zugriffslogs nach Rechtsrat (O9, M6-12/M6-14) |
+
+**Überschneidungen klein gehalten:** `setup.sh` bekommt nur Zeilen in Schritt 11 (heute „RAID and SMART“, künftig „monitoring“) und in Schritt 9 (`daemon.json`, nur bei P7 = 1); `docs/betrieb.md` neue Abschnitte §10.3 und §12 statt Umbau bestehender; `check-secrets.sh` nach P9.
+
+---
+
+## 2. Befund: was schon da ist [P]
+
+| Stelle | Stand | Was M6-09 daraus macht |
+|---|---|---|
+| `deploy/monitoring/hw-event.sh` | `mdadm` (`PROGRAM`) und `smartd` (`-M exec`) schreiben Ereignisse mit Tag `earthx-hw`, Priorität `alert` ins Journal; kein Mailversand auf dem Server | Wächter liest neue Einträge seit dem letzten Lauf (Cursor) und meldet sie; sie bleiben gemeldet, bis Otto sie quittiert (§5.4). Das Skript bleibt unverändert |
+| `mdcheck_*.timer` | monatliche Prüfung der Spiegel | Ergebnis kommt über `mdadm`-Ereignisse und `/proc/mdstat` |
+| `/health` am Proxy | einziger Pfad außerhalb der Zugangssperre, prüft Proxy, TLS und `api`; wird nicht geloggt (M6-04 §2.9) | Ziel des Checks von außen und des Checks vom Server über den öffentlichen Namen |
+| ACME ohne E-Mail | Let's Encrypt mailt nicht mehr vor dem Ablauf (M6-04 §2.4) | Wächter und Check von außen prüfen den Ablauf |
+| `compose.prod.yaml` `x-logging` | Treiber `local`, 20 MB × 5 je Container; Kommentar: „die 14 Tage … sind M6-09s“ | P7 |
+| `daemon.json` (`setup.sh` Schritt 9) | dieselbe Rotation für Container außerhalb von Compose | P7 |
+| Journal | keine Einstellung in `setup.sh`: Vorgabe von systemd, Obergrenze 10 % des Dateisystems bis 4 GiB, keine Frist [S] | Drop-in mit 14 Tagen und Obergrenze (§6) |
+| Access-Log des Proxys | Datei im Volume `proxy-logs`, täglich gerollt, 6 Tage behalten; IP gekürzt, ohne Query | bleibt; Größe begrenzt `roll_size 50MiB` × Vorgabe `roll_keep` 10 [S] ≈ 0,5 GB |
+| Sperre `/run/lock/earthx.lock` | `release.sh` und der Neustart nehmen sie exklusiv, Sicherung und Harvest-Lauf geteilt (M6-05 §3.6) | Wächter prüft Dienste nicht, solange sie exklusiv gehalten ist (Deploy, Neustart), meldet aber einen Deploy, der länger als 60 min hält |
+| `/run/reboot-required` | `earthx-reboot.timer` startet nur neu, wenn niemand die Sperre hält; M6-05 §3.6: „meldet M6-09 einen ausstehenden Neustart, der älter als 7 Tage ist“ | Schwelle 7 Tage (Alter der Datei) |
+| `release.sh` | `history.log` mit einer Zeile je Lauf: `<zeit> <aktion> <commit> <ergebnis> …`; Journal-Tag `earthx-release` | Wächter meldet, solange die letzte `deploy`- oder `rollback`-Zeile nicht `ok` ist (M6-07-Nachtrag „Alarm bei einem Deploy mit Exit ≠ 0“); `probe-red back-on-current` ist erwartet und kein Alarm |
+| `/var/lib/earthx/release/dumps`, `last.log` | lokale Dumps vor Migrationen, zwei bleiben | zählen beim Plattenplatz mit (liegen auf `/`) |
+| M6-08 (offen) | `monitoring/backup_heartbeat_url` (S16), `monitoring/restore_test_heartbeat_url` (S17), leer = aus; Aufruf mit `curl -K -`, URL nie in einer Befehlszeile; nur Erfolg wird gemeldet, ein Fehler lässt den Herzschlag ausbleiben | Checks beim Dienst: Sicherung Periode 1 Tag, Schonfrist 2 h (zusammen 26 h); Restore-Test Periode 30 Tage, Schonfrist 5 Tage (35 Tage). Nichts an `deploy/backup/` |
+| Takt (`harvester`) | Tabelle `earthx_schedule_run`, eine Zeile je Aufgabe; `health` läuft einmal am Tag | Wächter fragt `finished_at` von `health` ab (P5) |
+| `data_checksums` | `release.sh` prüft bei jedem Release; `compose.prod.yaml` legt den Cluster mit Prüfsummen an | Wächter: `SHOW data_checksums` = `on` und `sum(checksum_failures)` = 0 (G4 = 1) |
+
+---
+
+## 3. Externer Dienst
+
+### 3.1 Was er leisten muss
+
+- **Herzschläge** mit eigener Periode und Schonfrist: Wächter (5 min), Sicherung (26 h), Restore-Test (35 Tage), Harvest-Lauf (M6-10). Ein Signal „Fehler“ (`/fail`) mit kurzem Text, damit der Wächter nicht erst ausbleiben muss.
+- **Blick von außen** auf `https://$EARTHX_DOMAIN/health` und das Zertifikat: deckt ab, was der Server von sich selbst nicht sieht (DNS beim Registrar, Routing, Firewall von Hetzner, IPv6).
+- **E-Mail und Push** an Otto. Push soll laut sein dürfen, E-Mail mit dem Text des Befunds.
+- Keine Daten von Nutzern beim Dienst: Er sieht die Adresse des Servers, Namen der Checks, Zeitpunkte und den Text des Wächters (Befunde ohne Werte, Adressen oder Kennungen). Darum ist ein AVV nach Art. 28 DSGVO voraussichtlich nicht nötig [A, kein Rechtsrat]; die Frage bleibt bei M6-12/M6-14 (O11).
+
+### 3.2 Vergleich
+
+| | **healthchecks.io** | **Better Stack Uptime** | **UptimeRobot** | **Hyperping** |
+|---|---|---|---|---|
+| Art | nur Herzschläge (Cron-Überwachung); prüft keine URL [P\*, Doku des Projekts] | HTTP-Monitore und Herzschläge [S] | HTTP-Monitore; Herzschläge nur bezahlt [S, widersprüchlich] | HTTP-Monitore; Cron-Monitore im Gratis-Tarif unklar [S] |
+| Gratis-Stufe | Hobbyist 0 $, 20 Checks, 100 Einträge Verlauf je Check [S, healthchecks.io/pricing] | 0 $, 10 Monitore und Herzschläge zusammen, Intervall 3 min [S] | 0 $, Grenzen widersprüchlich [S] | 0 $, 20 Monitore, 5 min [S] |
+| Kleinste bezahlte | Supporter 5 $ (gleiche Grenzen), Business 20 $ (100 Checks) [S] | nicht belegt | Solo 7 $ bzw. 9 € [S, uneinig] | 14 $ bzw. 24 $ [S, uneinig] |
+| Zertifikat | nein [A, kein URL-Check] | nicht belegt | nur bezahlt [S, Drittquelle] | nicht belegt |
+| Nutzung im Gratis-Tarif | Firmen geduldet, Aufforderung zum Upgrade; Business gratis für Open Source und gemeinnützig [S, FAQ] | „Free for personal projects“ [S] | „hobby and non-profit“ gegen „any use“ [S, widersprüchlich] | nicht belegt |
+| Sitz, Hosting | Hosting in Deutschland bei Hetzner [S, sekundär]; Sitz Lettland [S, Vorwissen] | nicht belegt (Vorwissen: Prag) | nicht belegt | Frankreich [S] |
+| Push | Pushover (mit Notfall-Priorität: wiederholt alle 5 min bis quittiert), Signal, Telegram, Apprise, Matrix, Discord, Shell [P\*, README]; ntfy [S] | Gratis: E-Mail, Slack; App/Push nur On-Call [S, unklar] | nicht belegt | nicht belegt |
+| E-Mail mit Text | ja: die Alarm-Mail enthält „Last Ping Body“ (bis 10 000 Byte) [P\*, `alert-body-html.html`] | nicht belegt | — | — |
+| Herzschlag-API | `…/<uuid>` bzw. `…/<ping-key>/<slug>` mit `/start`, `/fail`, `/log`, `/<exit-status>`; Body als Text gespeichert; Periode und Schonfrist je Check; Cron- und OnCalendar-Pläne; Erinnerung stündlich/täglich per Mail, solange ein Check rot ist [P\*] | nicht belegt | — | — |
+| Selbst betreibbar | ja, BSD-3 [P\*, README]; auf dem eigenen Server aber nicht „extern“ [A] | nein | nein | nein |
+
+Quellen der Spalte healthchecks.io [P\*]: `README.md`, `templates/docs/http_api.md`, `templates/docs/configuring_checks.md`, `templates/docs/configuring_notifications.md`, `templates/emails/alert-body-html.html` im Repo `healthchecks/healthchecks` (Branch `master`, gelesen 01.12.2026). Sie beschreiben die Software; dass der Dienst healthchecks.io dieselbe Fassung betreibt, ist [A].
+
+### 3.3 Folgerung [A]
+
+- Kein Anbieter deckt im Gratis-Tarif belegt alles ab (Herzschläge mit `/fail` und Text, HTTP von außen, Zertifikat, E-Mail und Push).
+- **healthchecks.io** passt für die Herzschläge am besten: belegte API, Text in der Mail, viele Push-Wege, EU-Hosting [S], 20 Checks reichen (heute 4–8 nach P4). Das Zertifikat prüft der Wächter vom Server aus (§5.6), mit Alarm über denselben Weg.
+- **Blick von außen** braucht einen zweiten Dienst. Better Stack (1 Monitor von 10) ist der Kandidat mit belegtem HTTP-Check im Gratis-Tarif; seine Bedingung „für persönliche Projekte“ prüft Otto vor dem Anlegen. Fällt er weg, bleibt: Server ganz weg → Herzschlag des Wächters bleibt aus (gleiche Wirkung); nur ein Fehler, der allein von außen sichtbar ist (DNS, Routing), fiele nicht auf.
+- Die Herzschlag-URLs stehen als **ganze URL je Datei** auf dem Server (wie S16, S17), nicht als Ping-Key mit Slugs: so bleibt der Wechsel des Anbieters eine Änderung von Dateien, kein Code [A].
+
+---
+
+## 4. Beszel auf dem Server
+
+*(Recherche läuft; Abschnitt wird mit Belegen ergänzt, bevor der PR geöffnet wird.)*
+
+---
+
+## 5. Der Wächter `earthx-watch`
+
+### 5.1 Ablauf
+
+- **Unit:** `earthx-watch.service` (`Type=oneshot`, `User=earthx`, `SupplementaryGroups=systemd-journal` zum Lesen von `earthx-hw`, `StateDirectory=earthx/watch` für Cursor und Zustand), `earthx-watch.timer` alle 5 min (`OnCalendar=*:0/5`, `Persistent=false`, `RandomizedDelaySec=30`).
+- **Ausgabe:** je Prüfung eine Zeile `ok …` oder `ALARM …` ins Journal (Tag `earthx-watch`); dieselben `ALARM`-Zeilen als Body an `/fail`. Keine Werte von Secrets, keine Adresse, keine Domain, kein Pfad mit Kennungen.
+- **Melden:** alle Prüfungen ok → Ping an `monitoring/watch_heartbeat_url`; mindestens ein Alarm → `…/fail` mit Body. URL nur über `curl -K -` (stdin), Zeitlimit 10 s, drei Versuche; leer = aus (nur Journal). Fehler beim Melden selbst ändern den Exit-Code nicht, landen aber im Journal.
+- **Exit:** 0 alles ok; 1 Alarm; 2 falsche Argumente.
+- **Von Hand:** `earthx-watch` (ein Lauf mit Meldung), `earthx-watch --dry-run` (ohne Meldung), `earthx-watch --extra-disk <pfad>` (zusätzliches Dateisystem, für die Abnahme, §8), `earthx-watch ack hw` (gemeldete Hardware-Ereignisse quittieren).
+
+### 5.2 Dienste gestoppt oder ungesund
+
+Je Dienst mit `restart: unless-stopped` in `compose.prod.yaml` (`postgres api tiler worker harvester proxy`; ein Test hält die Liste gleich, wie für `release.sh`) und je Dienst des Projekts `earthx-monitoring` (P4): Container des Projekts über die Labels von Compose (`com.docker.compose.project`, `…service`), wie M6-08. **Alarm**, wenn kein Container läuft, er `exited`, `dead` oder `restarting` ist, oder sein Health-Check `unhealthy` meldet; `starting` ist kein Alarm. Hält jemand die gemeinsame Sperre exklusiv (Deploy, Neustart), entfällt die Prüfung; hält sie länger als 60 min am Stück: Alarm „Sperre seit … exklusiv“ [A].
+
+Zusätzlich **vom Server über den öffentlichen Namen:** `curl --resolve "$EARTHX_DOMAIN:443:127.0.0.1" https://$EARTHX_DOMAIN/health` muss `200` liefern (Proxy, TLS, `api`). Die Domain liest der Wächter aus `compose.env`, ausgegeben wird sie nie.
+
+### 5.3 Platte
+
+Für jedes Dateisystem vom Typ `ext4`, `xfs`, `btrfs` (Wurzel, `/boot`, Docker, `/var/lib/earthx`) und für `--extra-disk`: **Alarm** ab 80 % belegt **oder** unter 40 GiB frei (nur für Dateisysteme über 100 GiB), Inodes ab 80 % (P6). Die Meldung nennt Einhängepunkt, Prozent und freie GiB. Was auf `/` liegt: Docker (Volume von Postgres, Images, Container-Logs), Releases mit Dumps, Arbeitsverzeichnis der Sicherung (braucht Größe der Datenbank / 2 + 2 GB, M6-08 §3), Ausgaben des Harvest-Laufs.
+
+**Größenordnung [A]:** 2 × 512 GB im RAID 1, nach Swap und `/boot` rund 460 GiB für `/`. 80 % lassen rund 90 GiB, mehr als ein Monat Wachstum nach M6-Plan §3 (Postgres 10–15 GB bei 10⁶ Einträgen).
+
+### 5.4 RAID und SMART
+
+- `/proc/mdstat`: **Alarm**, wenn ein Array nicht alle Spiegel hat (`[U_]`, `[_U]`) oder ein Mitglied `(F)` ist; `resync`/`check` ist kein Alarm.
+- Journal `-t earthx-hw` seit dem gespeicherten Cursor: jedes neue Ereignis (z. B. `DegradedArray`, `Fail`, SMART `FailedHealthCheck`, `ErrorCount`) wird **Alarm und bleibt es**, bis `earthx-watch ack hw` es quittiert. Grund: ein SMART-Ereignis ist ein Zeitpunkt, kein Zustand; ohne Haltung käme nach 5 min die Entwarnung [A].
+- `smartctl` braucht root; der Wächter ruft es nicht auf. `smartd` prüft alle 30 min [S, Vorgabe] und meldet über `hw-event.sh`.
+
+### 5.5 Postgres
+
+Im laufenden Container `postgres` (über `docker exec`, Benutzer aus `compose.env`, ohne Passwort über den lokalen Socket wie M6-08):
+
+- `SELECT coalesce(sum(checksum_failures), -1) FROM pg_stat_database` → **Alarm** bei > 0 (G4 = 1); `-1` (keine Prüfsummen) ebenfalls.
+- `SHOW data_checksums` ≠ `on` → **Alarm**.
+- **Takt** (P5 = 1): `SELECT extract(epoch FROM now() - finished_at) FROM earthx_schedule_run WHERE task = 'health'` → **Alarm**, wenn älter als 26 h oder die Zeile fehlt, sobald der erste Deploy älter als 26 h ist (vorher gibt es keinen Lauf).
+
+### 5.6 Zertifikat, Neustart, Deploy
+
+- **Zertifikat:** `openssl s_client -connect 127.0.0.1:443 -servername "$EARTHX_DOMAIN"`, Ende der Gültigkeit → **Alarm** unter 10 Tagen (P6). Caddy erneuert bei einem Drittel Restlaufzeit [S]: 64 Tage → nach ~43, 45 Tage → nach 30; 10 Tage lassen mehrere Versuche.
+- **Neustart ausstehend:** `/run/reboot-required` älter als 7 Tage → **Alarm** (M6-05 §3.6).
+- **Deploy:** letzte Zeile mit Aktion `deploy` oder `rollback` in `history.log`; Ergebnis ≠ `ok` → **Alarm** bis zum nächsten `ok`. `probe-red` zählt nicht.
+
+### 5.7 Was der Wächter nicht prüft
+
+CPU, RAM, Last, Netz (Ansicht in Beszel, Alarm nach P4); Inhalte der Plattform (Health der Einträge, Linkprüfung: Harvest-Bericht); Kosten beim Anbieter; GitHub (der rote Job `deploy` mailt GitHub ohnehin [S]).
+
+---
+
+## 6. Logs
+
+| Log | heute | Lücke | Vorschlag |
+|---|---|---|---|
+| Access-Log des Proxys | Datei, 7 Tage, IP gekürzt (M6-04) | keine | bleibt |
+| Fehler-Log des Proxys (stderr) | Docker `local`, 20 MB × 5, gefiltert | keine Frist | wie alle Container-Logs (P7) |
+| Container-Logs | `local`, 20 MB × 5 je Container, nur Größe [S, docs.docker.com: `local` kennt `max-size`, `max-file`, `compress`, keine Frist] | bei wenig Verkehr älter als 14 Tage | P7 |
+| Journal (System, `earthx-*`, `earthx-hw`, `earthx-release`, `earthx-backup`) | Vorgabe von systemd, keine Frist | keine Frist | `/etc/systemd/journald.conf.d/50-earthx.conf`: `MaxRetentionSec=14day`, `SystemMaxUse=4G`, `SystemKeepFree=20G` |
+| `history.log`, `last.log` (M6-07) | `last.log` wird je Lauf geleert (`: >"$LOG"`) [P]; `history.log` wächst um eine Zeile je Release | keine nennenswerte | bleibt; `release.sh` wird nicht angefasst |
+
+**P7 = 1 (Empfehlung):** Treiber `journald` für alle Container (`x-logging` in `compose.prod.yaml`, `log-driver` in `daemon.json`), Tag `earthx/{{.Name}}`; dann gilt die Frist des Journals für alles, `docker logs` funktioniert weiter [S]. Folge: Container-Logs zählen gegen die Drosselung des Journals (`RateLimitBurst`, Vorgabe 10 000 je 30 s [S]); der Drop-in setzt sie für den Docker-Dienst höher oder aus [A, im Lauf zu prüfen]. Der Test `test_compose_prod.py` prüft heute `driver == local` und wird angepasst.
+
+---
+
+## 7. Secrets und Einstellungen
+
+Alle unter `/etc/earthx/secrets`, Unterverzeichnis `monitoring/` (0700), Dateien 0600, Besitzer `earthx`, je eine Zeile `https://…`; **leer = aus**, damit die Plattform vor dem Konto beim Dienst startet und ein fehlender Herzschlag nie einen Deploy blockiert.
+
+| # | Datei | Zweck | Liest | Leer erlaubt |
+|---|---|---|---|---|
+| S9a | `monitoring/watch_heartbeat_url` | Herzschlag und Fehler des Wächters | `earthx-watch` | ja |
+| S9b | `monitoring/harvest_heartbeat_url` | Haken für den Harvest-Lauf (M6-10) | `earthx-heartbeat` aus M6-10 | ja |
+| S9c | Beszel nach §4 (Schlüssel bzw. Token des Agenten) | Agent ↔ Hub | Agent | nein, sobald Beszel läuft |
+| S16, S17 | wie M6-08 | Sicherung, Restore-Test | M6-08 | ja |
+
+- **Nicht auf dem Server:** Konto beim Dienst (S13, mit 2FA), Zugang der Push-App, Passwort des Beszel-Hubs (Passwortmanager; liegt gehasht in der Datenbank des Hubs im Volume).
+- **`check-secrets.sh`:** die neuen Dateien in die Liste der Prozesse auf dem Rechner und in die Liste „leer erlaubt“; Form: leer oder eine Zeile, die mit `https://` beginnt, ohne Leerzeichen; `http://` abgelehnt; zwei gleiche URLs abgelehnt (ein Check für zwei Zwecke verdeckt einen Ausfall) [A].
+- **Rotation:** je URL beim Dienst neu erzeugen, Datei schreiben (§9.3 von `docs/betrieb.md`); Leck: falsche Pings könnten einen Ausfall verdecken, also drehen.
+- **Einstellungen:** keine neuen. Schwellen sind Konstanten im Skript (Änderung per PR, nachvollziehbar); die Domain kommt aus `EARTHX_DOMAIN`.
+
+---
+
+## 8. Abnahme 9.1 Punkt 7 (Schritte für `docs/betrieb.md` §10.3)
+
+Nach dem Go-Live der Überwachung (Konto, Checks, URLs, `check-secrets.sh` grün). Jeder Schritt erwartet **eine Mail und eine Push-Nachricht** bei Otto, danach die Entwarnung.
+
+1. **Gestoppter Dienst:** als `earthx` `dc stop worker` (Jobs warten nur, Nutzer sehen nichts). Erwartet nach höchstens 5 min: Alarm des Wächters mit „service worker: exited“. Dann `dc start worker`; nach dem nächsten Lauf Entwarnung.
+2. **Ausgebliebener Herzschlag:** `sudo systemctl stop earthx-watch.timer`. Erwartet nach Periode + Schonfrist (5 + 10 min): Alarm „watch is down“. Dann `sudo systemctl start earthx-watch.timer`.
+3. **Fast volle Platte, gefahrlos (P8 = 1):** eine eigene `tmpfs` von 64 MiB, zu 95 % gefüllt, ein Lauf des Wächters mit `--extra-disk`; die echte Platte und die Plattform bleiben unberührt, die Datei liegt im RAM und ist mit `umount` weg:
+
+   ```bash
+   sudo mkdir -p /mnt/earthx-fill && sudo mount -t tmpfs -o size=64m earthx-fill /mnt/earthx-fill
+   sudo fallocate -l 61m /mnt/earthx-fill/probe
+   sudo -u earthx earthx-watch --extra-disk /mnt/earthx-fill; echo "exit $?"
+   sudo umount /mnt/earthx-fill && sudo rmdir /mnt/earthx-fill
+   ```
+
+   Erwartet: `exit 1`, Alarm „disk /mnt/earthx-fill 95 %“; der nächste Lauf des Timers meldet Entwarnung.
+4. **Zusätzlich, ohne Punkt 7:** einen Check von außen kurz pausieren lassen ist nicht nötig; den Check des Zertifikats sieht Otto im Journal (`ok cert … days`).
+5. **Rückmeldung an M6-13:** Uhrzeit der drei Alarme und Entwarnungen (aus der Mail), `journalctl -t earthx-watch --since …` ohne Domain.
+
+---
+
+## 9. Tests (ohne Server, ohne Dienst)
+
+pytest wie `test_deploy_backup.py`: Attrappen für `docker`, `curl`, `openssl`, `journalctl`, `df`/`stat` über Umgebungsvariablen für Pfade (`/proc/mdstat`, `history.log`, `/run/reboot-required`, Zustand), keine Netzwerkverbindung.
+
+| Fall | erwartet |
+|---|---|
+| alles gut | Exit 0, genau ein Ping ohne `/fail`, keine URL und keine Domain in Ausgabe oder Befehlszeilen |
+| je Prüfung ein Fehler (Dienst `exited`, `unhealthy`, fehlt; `/health` ≠ 200; Platte 80 %, < 40 GiB frei, Inodes; `[U_]`; neues `earthx-hw`-Ereignis; `checksum_failures` 1; `data_checksums` `off`; Takt 27 h; Zertifikat 9 Tage; Neustart 8 Tage; Deploy `failed-rolled-back`) | Exit 1, ein `/fail` mit genau dieser Zeile |
+| Grenzfälle | 79 % ok, `starting` ok, `resync` ok, Takt vor dem ersten Lauf ok, `probe-red` ok, Neustart 6 Tage ok |
+| Sperre exklusiv gehalten | Dienste nicht geprüft, übrige schon; nach 60 min Alarm |
+| Hardware-Ereignis | bleibt Alarm über mehrere Läufe, bis `ack hw`; Cursor geht weiter |
+| URL-Datei leer | kein `curl`, Exit nach Befund |
+| `curl` scheitert | Journal-Zeile, Exit nach Befund, kein Wert in der Ausgabe |
+| falsche Argumente | Exit 2 |
+| `check-secrets.sh` | neue Dateien: fehlt, zu offen, `http://`, Leerzeichen, zwei gleiche URLs, leer erlaubt |
+| Gleichlauf | Liste der Dienste = `unless-stopped` in `compose.prod.yaml`; `setup.sh` installiert jede Unit `earthx-watch*`; shellcheck, `bash -n`; keine Adresse und kein Host in neuen Dateien; Image von Beszel mit Digest; kein `ports:` außer `127.0.0.1:` |
+
+Dazu die vorhandenen Tests von `deploy/` (`test_deploy_setup.py`, `test_deploy_check_secrets.py`, `test_deploy_release.py`), `backend/tests/compose/`, `test_module_boundaries.py`, `ruff`, `lint-imports`. Kein Frontend.
+
+Ein `local-check`-Block ist voraussichtlich nicht nötig: Der Wächter braucht den Server (RAID, Journal, Zertifikat). Für Beszel prüft ein Block bei Otto höchstens, dass die Images per Digest laufen (`docker compose run --rm --no-deps`), falls P3 das verlangt.
+
+---
+
+## 10. Kosten [S, vor dem Anlegen prüfen]
+
+| Posten | €/Monat | Quelle |
+|---|---|---|
+| healthchecks.io Hobbyist | 0 | healthchecks.io/pricing (Treffer 01.12.2026) |
+| Better Stack Free (1 Monitor) | 0 | betterstack.com/pricing (Treffer) |
+| Push: ntfy-App mit öffentlichem Server | 0 | nach §4 |
+| Push: Pushover | einmalig ~5 $ je Plattform | nach §4 |
+| Beszel | 0 (MIT), läuft auf dem Server | M6-Plan §4.8 |
+
+Bedingungen der Gratis-Tarife (Nutzung durch ein Projekt, das öffentlich läuft) prüft Otto vor dem Anlegen; reicht der Gratis-Tarif nicht, ist healthchecks.io Supporter 5 $ bzw. Business 20 $ je Monat der Rückweg [S].
+
+---
+
+## 11. Fragen an Otto
+
+*(werden nach Abschluss der Recherche zu Beszel und Push vervollständigt)*
+
+---
+
+## 12. Reihenfolge
+
+1. Dieser Plan im Draft-PR, Fragen P1–P9.
+2. Nach den Antworten: PR 1 (Wächter, Herzschläge, Secrets, Logs, Handbuch §10.3, §12).
+3. PR 2 (Beszel).
+4. Nachträge: `adr/0042` §6.5, M6-Plan §5 M6-09 und §11 O11, Log-Zeile mit den Antworten.
+
+## 13. Quellen
+
+**Im Repo (P):** wie unter „Grundlage“.
+
+**P\*:** `https://raw.githubusercontent.com/healthchecks/healthchecks/master/` `README.md`, `templates/docs/http_api.md`, `templates/docs/configuring_checks.md`, `templates/docs/configuring_notifications.md`, `templates/docs/introduction.md`, `templates/emails/alert-body-html.html` (gelesen 01.12.2026).
+
+**S (Suchtreffer, Seiten selbst nicht abrufbar, 01.12.2026):** `https://healthchecks.io/pricing`, `https://healthchecks.io/faq`, `https://slack.com/marketplace/A1PP4K7CG-healthchecksio`; `https://betterstack.com/pricing`, `https://betterstack.com/uptime/pricing`, `https://betterstack.com/community/comparisons/better-stack-vs-uptimerobot/`; `https://uptimerobot.com/pricing/`, `https://dev.to/velprove/uptimerobot-commercial-use-free-alternatives-for-business-sites-in-2026-5d75`, `https://dev.to/r0tten0x/uptimerobot-free-plan-in-2026-the-limits-thatll-actually-bite-you-445g`; `https://hyperping.com/pricing`, `https://european-alternatives.eu/product/hyperping`; `https://ohdear.app/pricing`; `https://updown.io/`.
