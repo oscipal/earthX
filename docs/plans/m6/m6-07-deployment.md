@@ -154,7 +154,7 @@ Die Adresse des Servers erscheint nie in der Ausgabe: `LogLevel=ERROR`, kein `-v
 | `rollback` | auf die vorige Fassung (Otto von Hand, §4 im Handbuch) |
 | `status` | aktuelle und vorige Fassung, ohne Domain |
 
-Andere Wörter, mehr oder weniger Argumente, ein Zeichen außerhalb der druckbaren (Zeilenumbruch, Tabulator): Exit 64, nichts geändert. Von Hand ruft Otto dasselbe Skript als `sudo -u earthx /srv/earthx/betrieb/deploy/release.sh <form>`; nur dann darf jedes der vier Images an jeder Stelle stehen (für den roten Release der Abnahme, M7 = 1), über SSH jedes nur an seiner. Das Skript läuft nur als `earthx`.
+Andere Wörter, mehr oder weniger Argumente, ein Zeichen außerhalb der druckbaren (Zeilenumbruch, Tabulator), ein Image eines anderen GHCR-Kontos als des Repos: Exit 64, nichts geändert. Von Hand ruft Otto dasselbe Skript als `sudo -u earthx /srv/earthx/betrieb/deploy/release.sh <form>`. Das Skript läuft nur als `earthx`.
 
 **Ablauf `deploy`:**
 
@@ -216,12 +216,13 @@ Was zurückgeht und was nicht [A]:
   ```text
   Match User earthx
       ForceCommand /srv/earthx/betrieb/deploy/release.sh
-      AuthenticationMethods publickey
       PermitTTY no
       AllowTcpForwarding no
       X11Forwarding no
       PermitTunnel no
   ```
+
+  `AuthenticationMethods publickey` und `AllowGroups` gelten global, auch für `earthx`. `setup.sh` liest die Wirkung über `sshd -T -C user=earthx,…` zurück und bricht ab, wenn `forcecommand` fehlt.
 
   Damit führt jeder Schlüssel von `earthx` nur `release.sh` aus, auch einer, der ohne `command=` in `authorized_keys` gelangt. In `authorized_keys` steht der Schlüssel trotzdem mit `command="/srv/earthx/betrieb/deploy/release.sh",restrict` (doppelt, falls das Drop-in einmal fehlt). Ein `from=` gibt es nicht, weil die Runner wechselnde Adressen haben (J1 = 1).
 - `/var/lib/earthx/release` (0750, `earthx`).
@@ -301,7 +302,7 @@ Nach §10 Schritt 13 (Secrets fertig), in dieser Reihenfolge [A]:
 | 19 | Repo-Variable `EARTHX_DEPLOY=on`, dann den letzten Lauf von `release.yml` neu starten (oder nächster Merge) | GitHub |
 | 20 | Erster Deploy grün; `SHOW data_checksums` = `on` steht im Log des Laufs (Schritt 5) | GitHub |
 | 21 | **O-M1** (M6-05 §6.1): `measure-tiles` mit `cop-dem-glo-30` über das Rechteck aus M6-01, Zoom 8–12, kalt und warm; Befehl im Handbuch, das Rechteck nur aus Ottos Unterlagen | Server |
-| 22 | **Abnahme 9.1 Punkt 3:** ein Merge kommt ohne Handgriff an (`release.sh status` zeigt den Commit); ein absichtlich roter Release fällt zurück (M7 = 1: `release.sh deploy` von Hand mit dem Frontend-Image an der Stelle des App-Images, erwartet Exit 2 und die vorige Fassung laufend) | GitHub, Server |
+| 22 | **Abnahme 9.1 Punkt 3:** ein Merge kommt ohne Handgriff an (`release.sh status` zeigt den Commit); ein absichtlich roter Release fällt zurück (Weg nach M9, §9b) | GitHub, Server |
 | 23 | Rückmeldung an M6-13: Ausgabe von `status`, Exit-Codes aus 20 und 22 | — |
 
 ## 7. Reihenfolge
@@ -366,9 +367,19 @@ Nach §10 Schritt 13 (Secrets fertig), in dieser Reihenfolge [A]:
 - **M4 = 1 mit Ergänzung:** bis 30 min warten, dann Exit 4; **`release.sh` hält die gemeinsame Sperre selbst für die ganze Dauer**, damit Harvest, Sicherung und der Neustart nach J3 nicht in einen Deploy laufen; Test dafür (§3.3 Schritt 1, §3.8 Fall 8a).
 - **M5 = 2:** Regel „additiv“ als Nachtrag in `adr/0042`; vor jedem Release mit neuer Migration (eigene oder neue pgstac-Fassung) ein `pg_dump -Fc` lokal auf dem Server, die letzten zwei behalten, nicht hochladen (bleibt M6-08); scheitert der Dump, kein Release; Platz und Dauer in den Plan (§3.3 Schritt 6, §3.4, §3.4a).
 - **M6 = 1:** keine Prüfung der Bescheinigung auf dem Server; Befehl für Otto im Handbuch.
-- **M7 = 1:** roter Release von Hand auf dem Server (§6 Schritt 22).
+- **M7 = 1:** roter Release von Hand auf dem Server (§6 Schritt 22). Trägt so nicht, neue Frage M9 (§9b).
 - **M8 = 1:** PR 2 auf dem Branch von PR 1. Nach dem Merge von PR 1 setze ich PR 2 auf `main` um (Basis ändern, angleichen falls nötig), bevor Otto merged; steht in beiden PR-Texten.
 - Sonst wie geplant (§9, „Ohne Frage entschieden“).
+
+## 9b. Neue Frage an Otto (nach dem Review von PR 2)
+
+**M9 — Wie wird der rote Release der Abnahme 9.1 Punkt 3 am Server erzeugt?** M7 = 1 trägt nicht: Mit dem Frontend-Image (`FROM scratch`) an der Stelle des App-Images laufen auch `pgstac-migrate` und `catalog-load` mit ihm, scheitern, und `release.sh` endet mit Exit 1 vor dem Tausch. Der Rückweg nach dem Tausch wird so nie geprüft (Befund des Reviews; meine Lockerung „von Hand jedes Image an jeder Stelle“ ist deshalb wieder heraus).
+
+1. **Schalter nur von Hand:** `release.sh deploy … --probe-red` läuft ganz normal (echte Images, echte Einmal-Läufe, echter Tausch) und wertet danach den Health-Check als rot, also echter Rückweg mit echtem `up`; über SSH abgewiesen (Exit 64). Erwartet Exit 2. Kleiner Code nur für die Abnahme, aber er prüft genau den Mechanismus **(Empfehlung)**
+2. Ein echter PR, der `/health` absichtlich rot macht, gemergt und mit dem nächsten Merge zurückgenommen (prüft den ganzen Weg aus GitHub; `main` zweimal geändert, ein Deploy geht rot)
+3. Von Hand ohne Einmal-Läufe (`--skip-one-shots`) und das Frontend-Image als App-Image (zwei Schalter statt einem, prüft den Rückfall bei einem Image, das nicht startet)
+
+Bis zur Antwort steht Schritt 22.2 im Handbuch als offen; der Rückfall ist ohne Server durch `test_a_red_release_falls_back_to_the_release_before` belegt.
 
 ## 10. Umsetzung (PR 1 und PR 2)
 
@@ -378,8 +389,11 @@ Nach §10 Schritt 13 (Secrets fertig), in dieser Reihenfolge [A]:
 
 **Abweichungen vom Plan, beim Bauen entschieden:**
 
-- `release.sh` lehnt einen Commit ab, der älter ist als der laufende (Review PR 1, §3.6).
-- Von Hand jedes Image an jeder Stelle (für M7 = 1; über SSH streng).
+- `release.sh` geht nur vorwärts: der Commit muss den laufenden enthalten (Review PR 1; Review PR 2 ergänzte Commits gemergter Branches, die weder älter noch neuer sind).
+- Images nur aus dem GHCR-Konto des Repos, abgeleitet aus der eingetragenen `origin`-URL des Klons in Kleinbuchstaben (Review PR 2, Blocker: vorher genügte ein beliebiges, einheitliches Konto).
+- Über SSH gehen nur die eigenen Zeilen von `release.sh` und `check-secrets.sh`; die Ausgabe von Docker und Compose steht nur in `last.log` (das Log des Workflows ist öffentlich). Ein abgewiesener Lauf (Exit 4) lässt `last.log` des laufenden stehen.
+- `rollback` prüft die Secrets mit den Images der Fassung, auf die es geht; die Prüfsummen nicht (dieselbe Datenbank).
+- `new_migration` nimmt im Zweifel eine Migration an (Fehler von `git` → Dump); `previous.env` wird vor dem Tausch gelesen; Images eines roten Release werden entfernt; `history.log` nennt die Images; `ssh -n`, stdin von `/dev/null`, `LC_ALL=C`; `git` ohne Hintergrundpflege, damit kein Kindprozess die Sperren über das Ende hält; `timeout-minutes` des Jobs `deploy` 75.
 - Alle Ausgabe von `release.sh` läuft über `tee -p` nach `last.log`, Hangups werden ignoriert: ein begonnener Deploy endet auch, wenn die SSH-Verbindung des Workflows abbricht (§8 „Hängender Deploy“).
 - Ein Fehler nach dem Start eines **neuen** Postgres-Images, aber vor dem Tausch (Dump, Migration), startet Postgres wieder mit dem Image der laufenden Fassung.
 - Der Test fand einen Fehler, bevor er ausgeliefert war: `df -P` mit `--output` ist unzulässig, die Platzprüfung vor dem Dump lief deshalb ins Leere. Jetzt `df --output=avail` und Abbruch, wenn der freie Platz keine Zahl ist.
