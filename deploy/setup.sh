@@ -92,8 +92,9 @@ if [ "${arrays:-0}" -gt 0 ]; then note "software RAID: $arrays arrays"; else not
 
 # --- 2. Packages ------------------------------------------------------------------------------------------------
 step "2/12 packages"
+# age: the emergency package of the secrets (M6-06, docs/betrieb.md §9.4) and, with M6-08, the backups.
 DEBIAN_FRONTEND=noninteractive apt-get update -q >/dev/null
-apt_install ca-certificates curl gnupg git jq nftables iptables unattended-upgrades smartmontools mdadm bind9-dnsutils
+apt_install ca-certificates curl gnupg git jq nftables iptables unattended-upgrades smartmontools mdadm bind9-dnsutils age
 
 # --- 3. Users and groups ----------------------------------------------------------------------------------------
 step "3/12 users: $ADMIN (sudo, SSH), $SERVICE_USER (owner of the checkouts, no login yet)"

@@ -286,6 +286,7 @@ def test_neither_nftables_service_nor_ufw_manages_the_firewall() -> None:
     "systemctl enable -q earthx-docker-user.service",
     'usermod -aG docker "$SERVICE_USER"',
     "passwd -l root",
+    "mdadm bind9-dnsutils age",
 ])
 def test_a_required_step_is_there(needle: str) -> None:
     assert needle in text(SETUP)
