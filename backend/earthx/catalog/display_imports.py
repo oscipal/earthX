@@ -4,6 +4,10 @@
 worker (`jobs`, with SQL of its own, ``earthx.jobs.display_imports``). The step asks for an import of a version, confirms
 a version it found again at the source (the worker then extends its files), reads how an import ended, and takes a passed
 one into the block: its files (``artifact``), the extent of its data and its zoom levels.
+
+No statement here locks a row the worker is working on: the step runs in one long transaction, and a lock on a running
+import would hold the worker's heartbeat until the step commits. A running import is only ever replaced by a new
+version, and only once per :data:`MIN_DAYS_BETWEEN_VERSIONS`.
 """
 
 from __future__ import annotations
@@ -16,7 +20,33 @@ import psycopg
 
 from earthx.catalog.display_tiles import Bounds
 
-__all__ = ["ImportRow", "artifact_of", "confirm_import", "read_imports", "request_import", "take_import"]
+__all__ = [
+    "CONFIRM_AFTER_DAYS",
+    "MIN_DAYS_BETWEEN_VERSIONS",
+    "TRANSIENT_IMPORT",
+    "ImportRow",
+    "artifact_of",
+    "confirm_import",
+    "read_imports",
+    "request_import",
+    "take_import",
+]
+
+#: A visible vector block is due for its check this long after its files were last confirmed: before the 30 days of the
+#: files run out (adr/0039 §5.2), not only at the rotation of ``recheck_days``.
+CONFIRM_AFTER_DAYS = 20
+#: A new version replaces a request at most this often: a download that dates itself now, or an ETag that differs per
+#: node, would otherwise ask for a new import at every look (review of A4).
+MIN_DAYS_BETWEEN_VERSIONS = 7
+#: Failures of a run, not of the file (``earthx.jobs.display_imports.RETRYABLE``; `catalog` may not import `jobs`, a test
+#: holds the two together). After its last attempt such an import is asked again once ``retry_days`` passed.
+TRANSIENT_IMPORT = frozenset(
+    {
+        "child_crashed", "disk_space", "host_resting", "lease_lost", "memory_limit", "stalled", "time_limit", "timeout",
+        "tool_failed", "unknown", "unreachable", "upload_failed", "readback_failed", "http_429", "http_500",
+        "http_502", "http_503", "http_504",
+    }
+)
 
 
 def artifact_of(dataset_id: str, version: str) -> str:
@@ -39,42 +69,44 @@ class ImportRow:
     max_zoom: int | None
 
 
-def request_import(
-    conn: psycopg.Connection, dataset_id: str, *, profile: str, version: str, source: str, host: str
-) -> str:
-    """Ask for the import of ``version``; what happened: ``requested`` (new, a new version, or files that expired),
-    ``confirmed`` (the same version is done: the worker may extend its files) or ``kept`` (the same version waits, runs
-    or failed for a reason of its own; abort rule 17 counts that at the check).
+_RESET = """
+UPDATE public.earthx_display_import
+SET profile = %(profile)s, version = %(version)s, source = %(source)s, host = %(host)s,
+    status = 'queued', attempts = 0, claim = NULL, worker = NULL, lease_until = NULL, reason = NULL,
+    outcome = NULL, check_reason = NULL, confirmed_at = NULL, requested_at = now(), updated_at = now()
+WHERE dataset_id = %(dataset)s AND ({condition})
+RETURNING 1
+"""
 
-    A new version takes the row from an attempt that still runs: its version no longer matches, so it writes nothing.
-    """
-    with conn.transaction():
-        old = conn.execute(
-            "SELECT version, status FROM public.earthx_display_import WHERE dataset_id = %s FOR UPDATE", (dataset_id,)
-        ).fetchone()
-        values = {"dataset": dataset_id, "profile": profile, "version": version, "source": source, "host": host}
-        if old is None:
-            conn.execute(
-                "INSERT INTO public.earthx_display_import (dataset_id, profile, version, source, host, status)"
-                " VALUES (%(dataset)s, %(profile)s, %(version)s, %(source)s, %(host)s, 'queued')",
-                values,
-            )
+# A new version, once the row is old enough; files that expired; a transient failure after `retry_days`.
+_NEW_VERSION = """version <> %(version)s AND (status = 'expired'
+    OR coalesce(CASE WHEN status = 'done' THEN checked_at END, requested_at)
+       < now() - make_interval(days => %(between)s))"""
+_SAME_AGAIN = """version = %(version)s AND (status = 'expired'
+    OR (status = 'failed' AND reason = ANY(%(transient)s) AND updated_at < now() - make_interval(days => %(retry)s)))"""
+
+
+def request_import(
+    conn: psycopg.Connection, dataset_id: str, *, profile: str, version: str, source: str, host: str,
+    retry_days: int = 7,
+) -> str:
+    """Ask for the import of ``version``; what happened: ``requested`` (new; a new version; files that expired; a
+    transient failure past ``retry_days``), ``confirmed`` (the same version is done: the worker may extend its files) or
+    ``kept`` (it waits, runs, failed for a reason of its own, or a new version came too soon after the last one)."""
+    values = {"dataset": dataset_id, "profile": profile, "version": version, "source": source, "host": host,
+              "between": MIN_DAYS_BETWEEN_VERSIONS, "retry": retry_days, "transient": sorted(TRANSIENT_IMPORT)}
+    inserted = conn.execute(
+        "INSERT INTO public.earthx_display_import (dataset_id, profile, version, source, host, status)"
+        " VALUES (%(dataset)s, %(profile)s, %(version)s, %(source)s, %(host)s, 'queued')"
+        " ON CONFLICT (dataset_id) DO NOTHING RETURNING 1",
+        values,
+    ).fetchone()
+    if inserted is not None:
+        return "requested"
+    for condition in (_NEW_VERSION, _SAME_AGAIN):
+        if conn.execute(_RESET.format(condition=condition), values).fetchone() is not None:
             return "requested"
-        if old[0] != version or old[1] == "expired":
-            conn.execute(
-                """
-                UPDATE public.earthx_display_import
-                SET profile = %(profile)s, version = %(version)s, source = %(source)s, host = %(host)s,
-                    status = 'queued', attempts = 0, claim = NULL, worker = NULL, lease_until = NULL, reason = NULL,
-                    outcome = NULL, check_reason = NULL, confirmed_at = NULL, requested_at = now(), updated_at = now()
-                WHERE dataset_id = %(dataset)s
-                """,
-                values,
-            )
-            return "requested"
-        if old[1] == "done":
-            return "confirmed" if confirm_import(conn, dataset_id, version) else "kept"
-        return "kept"
+    return "confirmed" if confirm_import(conn, dataset_id, version) else "kept"
 
 
 def confirm_import(conn: psycopg.Connection, dataset_id: str, version: str) -> bool:
@@ -106,10 +138,22 @@ def read_imports(conn: psycopg.Connection, dataset_ids: Collection[str]) -> dict
 
 def take_import(conn: psycopg.Connection, dataset_id: str, row: ImportRow, checked_at: datetime) -> bool:
     """Point the vector block of an entry at a passed import: its version and files, the extent of its data and its zoom
-    levels. A new version of a visible block takes no new approval (adr/0039 §8.4: only with a passed check)."""
+    levels; ``False`` where the import is no longer that version done (the worker's upkeep was faster).
+
+    A new version of a visible block takes no new approval (adr/0039 §8.4: only with a passed check). Its result of the
+    check follows the version and keeps its stack and the licence and publisher of that stack, so that Otto's
+    ``revoked_on`` still reaches it and a change of licence or publisher since is still seen (review of A4).
+    """
     if row.status != "done" or row.outcome != "passed" or row.bounds is None:
         raise ValueError("only a passed import is taken into a block")
     west, south, east, north = row.bounds
+    still = conn.execute(
+        "SELECT 1 FROM public.earthx_display_import WHERE dataset_id = %s AND version = %s AND status = 'done'"
+        " AND outcome = 'passed'",
+        (dataset_id, row.version),
+    ).fetchone()
+    if still is None:
+        return False
     taken = conn.execute(
         """
         UPDATE public.earthx_listed_display
@@ -123,4 +167,10 @@ def take_import(conn: psycopg.Connection, dataset_id: str, row: ImportRow, check
          "west": west, "south": south, "east": east, "north": north, "min_zoom": row.min_zoom,
          "max_zoom": row.max_zoom, "checked_at": checked_at},
     ).fetchone()
-    return taken is not None
+    if taken is None:
+        return False
+    conn.execute(
+        "UPDATE public.earthx_display_check SET version = %s WHERE dataset_id = %s",
+        (row.version, dataset_id),
+    )
+    return True

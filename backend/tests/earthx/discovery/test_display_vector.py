@@ -13,7 +13,7 @@ from earthx.catalog.display_profiles import read_display_profiles
 from earthx.catalog.display_tiles import BlockAddress
 from earthx.discovery.display_fetch import Answer, Unanswered
 from earthx.discovery.display_probe import MAX_SOURCE_BYTES, Draft, Note, probe_vector_file, vector_version
-from earthx.discovery.display_vector import MIN_SHARE_INSIDE, share_inside, vector_verdict
+from earthx.discovery.display_vector import MIN_SHARE_INSIDE, needs_head, share_inside, vector_verdict
 
 PROFILE = read_display_profiles()["vector-file"]
 HREF = "https://data.example.org/files/roads.zip"
@@ -116,7 +116,11 @@ FOUND = Draft(BlockAddress(DisplayKind.VECTOR, HREF, "aaaa1111", legend="style")
         (FOUND, _row(status="queued", outcome=None, check_reason=None), "unchecked", "import_pending", "none"),
         (FOUND, _row(status="running", outcome=None, check_reason=None), "unchecked", "import_pending", "none"),
         (FOUND, _row(status="failed", reason="redirect_offhost"), "failed", "redirect_offhost", "none"),
-        (FOUND, _row(outcome="failed", check_reason="empty"), "failed", "empty", "confirm"),
+        (FOUND, _row(outcome="failed", check_reason="empty"), "failed", "empty", "none"),
+        (FOUND, _row(status="failed", reason="memory_limit"), "unchecked", "memory_limit", "request"),
+        (FOUND, _row(status="failed", reason="lease_lost"), "unchecked", "lease_lost", "request"),
+        (Note("redirect_offhost"), _row(), "failed", "redirect_offhost", "none"),
+        (Note("gateway"), _row(), "unchecked", "gateway", "none"),
         (FOUND, _row(bounds=(30.0, 10.0, 31.0, 11.0)), "failed", "outside_extent", "confirm"),
         (FOUND, _row(), "passed", "ok", "take"),
     ],
@@ -131,3 +135,26 @@ def test_a_pass_keeps_its_margin_and_a_block_without_extent_takes_the_data_first
     assert verdict.margin == pytest.approx(1.0 - MIN_SHARE_INSIDE)
     verdict, action = vector_verdict(_block(bounds=None), FOUND, _row())
     assert (verdict.outcome, verdict.reason, action) == ("unchecked", "extent_pending", "take")
+
+
+def test_a_block_that_knows_its_data_but_the_entry_no_extent_is_a_note_not_a_wait_for_ever() -> None:
+    """Review of A4: `extent_pending` once; after that abort rule 17 counts."""
+    block = _block(bounds=None)
+    block = DueBlock(block.dataset_id, block.source_id, block.profile,
+                     BlockAddress(DisplayKind.VECTOR, HREF, "aaaa1111", legend="style", bounds=(11.2, 48.2, 11.8, 48.8)),
+                     None, "display_review")
+    verdict, action = vector_verdict(block, FOUND, _row())
+    assert (verdict.outcome, verdict.reason, action) == ("noted", "no_extent", "none")
+
+
+def test_a_point_footprint_counts_with_a_least_size() -> None:
+    """Review of A4: data around a town whose footprint is a point lie where the entry lies."""
+    assert share_inside((11.48, 48.48, 11.52, 48.52), (11.5, 48.5, 11.5, 48.5)) == pytest.approx(1.0)
+    assert share_inside((13.0, 48.48, 13.1, 48.52), (11.5, 48.5, 11.5, 48.5)) == 0.0
+
+
+def test_no_head_while_the_import_of_the_blocks_version_waits_or_runs() -> None:
+    assert not needs_head(_block(), _row(status="queued", outcome=None, check_reason=None))
+    assert not needs_head(_block(), _row(status="running", outcome=None, check_reason=None))
+    assert needs_head(_block(), _row(status="queued", version="bbbb2222", outcome=None, check_reason=None))
+    assert needs_head(_block(), _row()) and needs_head(_block(), None)

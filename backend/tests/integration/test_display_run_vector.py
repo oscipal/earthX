@@ -171,6 +171,10 @@ def test_a_new_version_at_the_source_asks_again_and_the_block_keeps_the_old_one(
     conn.execute("UPDATE public.earthx_display_check SET checked_at = checked_at - interval '40 days'")
     files.etag = '"a2"'
     conn.execute("UPDATE public.earthx_listed_display SET state = 'display_visible', approved_on = now()")
+    # A new version replaces a request at most once a week (a download that dates itself now would ask every run).
+    assert _run(conn, tmp_path, files).imports["requested"] == 0
+    conn.execute("UPDATE public.earthx_display_import SET checked_at = checked_at - interval '8 days'")
+    conn.execute("UPDATE public.earthx_display_check SET checked_at = checked_at - interval '40 days'")
     third = _run(conn, tmp_path, files)
     assert third.imports["requested"] == 1
     request = _import(conn, "roads")
@@ -232,6 +236,8 @@ def test_a_request_keeps_confirms_or_starts_again(conn: psycopg.Connection) -> N
     conn.execute("UPDATE public.earthx_display_import SET status = 'running', attempts = 1, worker = 'w',"
                  " lease_until = now() + interval '1 minute', claim = gen_random_uuid()")
     assert request_import(conn, "roads", version="aaaa1111", **ask) == "kept"
+    assert request_import(conn, "roads", version="bbbb2222", **ask) == "kept", "not twice in a week"
+    conn.execute("UPDATE public.earthx_display_import SET requested_at = now() - interval '8 days'")
     assert request_import(conn, "roads", version="bbbb2222", **ask) == "requested", "a new version takes the row"
     row = _import(conn, "roads")
     assert (row["status"], row["attempts"], row["worker"], row["claim"]) == ("queued", 0, None, None)
@@ -241,3 +247,78 @@ def test_a_request_keeps_confirms_or_starts_again(conn: psycopg.Connection) -> N
     assert request_import(conn, "roads", version="bbbb2222", **ask) == "requested"
     _worker_failed(conn, "roads", "zip_many")
     assert request_import(conn, "roads", version="bbbb2222", **ask) == "kept"
+    _worker_failed(conn, "roads", "memory_limit")
+    assert request_import(conn, "roads", version="bbbb2222", **ask) == "kept", "a failure of the run waits retry_days"
+    conn.execute("UPDATE public.earthx_display_import SET updated_at = now() - interval '8 days'")
+    assert request_import(conn, "roads", version="bbbb2222", **ask) == "requested"
+
+
+def test_waiting_imports_do_not_guard_their_host(conn: psycopg.Connection, tmp_path: Path) -> None:
+    """Review of A4: our backlog is no failure of the host; the passed ones of the same host are stacked."""
+    for index in range(25):
+        _entry(conn, f"roads-{index:02d}")
+    files = _Files()
+    _run(conn, tmp_path, files)
+    for index in range(10):
+        _worker_done(conn, f"roads-{index:02d}")
+    run = _run(conn, tmp_path, files)
+    assert not [group for group in run.groups if group.guarded]
+    assert sum(run.stack.values()) == 10
+    assert not [key for key in run.missed if key[2] == "import_pending"]
+
+
+def test_a_new_version_of_a_visible_block_keeps_its_stack_and_licence(conn: psycopg.Connection, tmp_path: Path) -> None:
+    """Review of A4 (adr/0039 §8.4: a new version needs no new approval): Otto's revoked_on and a change of licence
+    must still reach the block after its version changed."""
+    _entry(conn, "roads")
+    files = _Files()
+    _run(conn, tmp_path, files)
+    _worker_done(conn, "roads")
+    _run(conn, tmp_path, files)
+    batch = conn.execute("SELECT batch FROM public.earthx_display_check WHERE dataset_id = 'roads'").fetchone()[0]
+    assert batch is not None
+    conn.execute("UPDATE public.earthx_listed_display SET state = 'display_visible', approved_on = now()")
+    files.etag = '"a2"'
+    conn.execute("UPDATE public.earthx_display_import SET checked_at = checked_at - interval '25 days'")
+    _run(conn, tmp_path, files)
+    new = _import(conn, "roads")["version"]
+    _worker_done(conn, "roads")
+    _run(conn, tmp_path, files)
+    assert _block(conn, "roads")["version"] == new and _block(conn, "roads")["state"] == "display_visible"
+    row = conn.execute("SELECT version, batch, outcome FROM public.earthx_display_check WHERE dataset_id = 'roads'"
+                       ).fetchone()
+    assert row == (new, batch, "passed")
+    _run(conn, tmp_path, files)
+    assert conn.execute("SELECT batch FROM public.earthx_display_check WHERE dataset_id = 'roads'").fetchone()[0] == batch
+
+
+def test_a_visible_block_is_confirmed_before_its_files_run_out(conn: psycopg.Connection, tmp_path: Path) -> None:
+    """Review of A4: files live 30 days; the rotation of 30 days would always come too late."""
+    _entry(conn, "roads")
+    files = _Files()
+    _run(conn, tmp_path, files)
+    _worker_done(conn, "roads")
+    _run(conn, tmp_path, files)
+    conn.execute("UPDATE public.earthx_listed_display SET state = 'display_visible', approved_on = now()")
+    conn.execute("UPDATE public.earthx_display_import SET checked_at = now() - interval '21 days', confirmed_at = NULL")
+    before = len(files.asked)
+    run = _run(conn, tmp_path, files)
+    assert len(files.asked) == before + 1 and run.imports["confirmed"] == 1
+    assert _import(conn, "roads")["confirmed_at"] is not None
+
+
+def test_a_dry_run_leaves_no_request(conn: psycopg.Connection, tmp_path: Path) -> None:
+    _entry(conn, "roads")
+    run_display(conn, rules=RULES, profiles=PROFILES, terms=TERMS, blocked=(), steering=Steering(), hosts={},
+                approvals=tmp_path, day=DAY, dry_run=True, open_gateway=_open(_Files()))
+    assert conn.execute("SELECT count(*) FROM public.earthx_display_import").fetchone()[0] == 0
+
+
+def test_a_waiting_import_is_not_asked_again(conn: psycopg.Connection, tmp_path: Path) -> None:
+    _entry(conn, "roads")
+    files = _Files()
+    _run(conn, tmp_path, files)
+    asked = len(files.asked)
+    _run(conn, tmp_path, files)
+    assert len(files.asked) == asked, "no HEAD while the import of the block's version waits"
+    assert _check(conn, "roads") == ("unchecked", "import_pending")

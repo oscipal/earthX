@@ -55,6 +55,7 @@ from earthx.catalog.display_approvals import (
     stack_fingerprint,
 )
 from earthx.catalog.display_checks import (
+    NOT_UNANSWERED,
     CheckResult,
     DueBlock,
     Group,
@@ -71,7 +72,7 @@ from earthx.catalog.display_checks import (
     visible_hosts_and_profiles,
     write_block,
 )
-from earthx.catalog.display_imports import request_import
+from earthx.catalog.display_imports import read_imports, request_import
 from earthx.catalog.display_profiles import DisplayProfile, read_display_profiles
 from earthx.catalog.display_store import grant_of_ref
 from earthx.catalog.display_tiles import extent_mismatch
@@ -85,7 +86,7 @@ from earthx.discovery.display_check import BlockCheck, Verdict, check_block
 from earthx.discovery.display_fetch import Answer, Fetch, Unanswered
 from earthx.discovery.display_probe import PROBES, Draft, Note
 from earthx.discovery.display_queue import DisplayCandidate, build_display_queue, read_rows
-from earthx.discovery.display_vector import check_vectors, head_vectors
+from earthx.discovery.display_vector import check_vectors, head_vectors, needs_head, take_passed
 from earthx.discovery.source_gateway import open_source_gateway
 from earthx.discovery.steering import Steering, load_steering
 from earthx.gateway import (
@@ -96,6 +97,7 @@ from earthx.gateway import (
     RobotsDisallowed,
     UpstreamError,
     UpstreamUnreachable,
+    UrlRejected,
     host_of,
     user_agent_from_env,
 )
@@ -111,6 +113,9 @@ PARALLEL = 32
 def _reason(error: GatewayError) -> str:
     if isinstance(error, RobotsDisallowed):
         return "robots"
+    if type(error) is UrlRejected and error.host:
+        # The first hop is the source's own host, which the policy allows: this is a redirect elsewhere (Otto 01.12.2026).
+        return "redirect_offhost"
     if isinstance(error, HostResting):
         return "host_resting"
     if isinstance(error, UpstreamUnreachable):
@@ -416,15 +421,15 @@ def run_display(
         blocks = due_blocks(conn, rules, started, revoked, pending=pending, pinned=steering.pin,
                             blocked_hosts=blocked_hosts)
         run.due = len(blocks)
+        # Vector blocks first: one HEAD each, and their files run out if they are not confirmed in time (A4).
         vectors = [block for block in blocks if block.address.kind is DisplayKind.VECTOR]
-        checks = asyncio.run(_check_all([block for block in blocks if block.address.kind is not DisplayKind.VECTOR],
-                                        frozenset(), rules, open_gateway, hosts, deadline, clock))
-        if vectors:
-            vector_checks, actions = check_vectors(
-                conn, vectors, asyncio.run(_head_all(vectors, profiles, rules, open_gateway, hosts, deadline, clock)),
-                started)
-            checks.update(vector_checks)
-            run.imports.update(actions)
+        rows = read_imports(conn, [block.dataset_id for block in vectors])
+        heads = asyncio.run(_head_all([b for b in vectors if needs_head(b, rows.get(b.dataset_id))], profiles, rules,
+                                      open_gateway, hosts, deadline, clock))
+        checks, takes, actions = check_vectors(conn, vectors, heads, rows, retry_days=rules.retry_days)
+        run.imports.update(actions)
+        checks.update(asyncio.run(_check_all([block for block in blocks if block.address.kind is not DisplayKind.VECTOR],
+                                             frozenset(), rules, open_gateway, hosts, deadline, clock)))
         by_id = {block.dataset_id: block for block in blocks}
         results = []
         for block in blocks:
@@ -438,11 +443,14 @@ def run_display(
                                            v.outcome, v.reason, v.margin))
         for result in results:
             run.checked[(result.profile, result.outcome, result.reason)] += 1
-            if result.outcome != "passed":
+            # A block waiting for its import is our backlog, no finding about the host (A4).
+            if result.outcome != "passed" and not (result.outcome == "unchecked" and result.reason in NOT_UNANSWERED):
                 run.missed[(result.host, result.profile, result.reason)] += 1
         record_checks(conn, results, started)
         drop_legend(conn, [i for i, c in checks.items() if c.legend is False])
         run.groups = guard_checks(conn, started, rules)
+        # A passed import goes into its block only now, and only where the guard did not hold its result (A4).
+        run.imports["taken"] += take_passed(conn, takes, started)
         run.hidden, run.restored = apply_rechecks(conn, started)
         stack = stack_rows(conn, started, revoked=revoked, blocked_hosts=blocked_hosts)
         if stack:
