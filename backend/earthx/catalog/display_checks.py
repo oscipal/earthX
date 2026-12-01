@@ -28,6 +28,7 @@ import psycopg
 
 from earthx.catalog.display import DisplayKind, DisplayRules
 from earthx.catalog.display_approvals import DisplayApproval, stack_fingerprint
+from earthx.catalog.display_imports import artifact_of
 from earthx.catalog.display_store import grant_of_ref
 from earthx.catalog.display_tiles import BlockAddress, Bounds, check_bounds
 from earthx.catalog.licences import LicenceTerm
@@ -288,18 +289,20 @@ def write_block(
     conn: psycopg.Connection, dataset_id: str, address: BlockAddress, attribution: str | None, tier: str,
     checked_at: datetime,
 ) -> None:
-    """A new block from a probe, waiting for its check and approval (``display_review``)."""
+    """A new block from a probe, waiting for its check and approval (``display_review``). A vector block names the
+    files its import will write (``artifact``, A4)."""
     bounds = address.bounds
+    artifact = artifact_of(dataset_id, address.version) if address.kind is DisplayKind.VECTOR else None
     conn.execute(
         """
         INSERT INTO public.earthx_listed_display (dataset_id, kind, endpoint, layer, style, format, tile_matrix_set,
-            legend, attribution, version, bounds, min_zoom, max_zoom, checked_at, tier, state)
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+            legend, attribution, version, artifact, bounds, min_zoom, max_zoom, checked_at, tier, state)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
                 CASE WHEN %s::float8 IS NOT NULL THEN ST_MakeEnvelope(%s, %s, %s, %s, 4326) END,
                 %s, %s, %s, %s, 'display_review')
         """,
         (dataset_id, address.kind.value, address.endpoint, address.layer, address.style, address.format,
-         address.tile_matrix_set, address.legend, attribution, address.version,
+         address.tile_matrix_set, address.legend, attribution, address.version, artifact,
          *((bounds[0], *bounds) if bounds else (None,) * 5), address.min_zoom, address.max_zoom, checked_at, tier),
     )
 

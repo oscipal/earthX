@@ -46,7 +46,7 @@ from typing import Any
 import psycopg
 
 from earthx.catalog.datasets import CATALOG_DIR, registry
-from earthx.catalog.display import DisplayRules, read_display_rules
+from earthx.catalog.display import DisplayKind, DisplayRules, read_display_rules
 from earthx.catalog.display_approvals import (
     DISPLAY_APPROVALS_DIR,
     dump_display_approval,
@@ -71,6 +71,7 @@ from earthx.catalog.display_checks import (
     visible_hosts_and_profiles,
     write_block,
 )
+from earthx.catalog.display_imports import request_import
 from earthx.catalog.display_profiles import DisplayProfile, read_display_profiles
 from earthx.catalog.display_store import grant_of_ref
 from earthx.catalog.display_tiles import extent_mismatch
@@ -84,6 +85,7 @@ from earthx.discovery.display_check import BlockCheck, Verdict, check_block
 from earthx.discovery.display_fetch import Answer, Fetch, Unanswered
 from earthx.discovery.display_probe import PROBES, Draft, Note
 from earthx.discovery.display_queue import DisplayCandidate, build_display_queue, read_rows
+from earthx.discovery.display_vector import check_vectors, head_vectors
 from earthx.discovery.source_gateway import open_source_gateway
 from earthx.discovery.steering import Steering, load_steering
 from earthx.gateway import (
@@ -130,9 +132,9 @@ def _crawl_delay(gateway: object, host: str) -> float:
 def gateway_fetch(gateway: Gateway) -> Fetch:
     """A fetch through ``gateway``: an answer of the source with its status, or :class:`Unanswered` with a code."""
 
-    async def fetch(url: str) -> Answer:
+    async def fetch(url: str, *, head: bool = False) -> Answer:
         try:
-            response = await gateway.get(url, retry=True)
+            response = await (gateway.head(url, retry=True) if head else gateway.get(url, retry=True))
         except UpstreamError as error:
             if error.status_code == 421:
                 # Misdirected even on a fresh connection: nothing the service said (Otto, 30.11.2026).
@@ -140,7 +142,8 @@ def gateway_fetch(gateway: Gateway) -> Fetch:
             return Answer(error.status_code, None, b"")
         except GatewayError as error:
             raise Unanswered(_reason(error)) from None
-        return Answer(response.status_code, response.headers.get("content-type"), response.content)
+        return Answer(response.status_code, response.headers.get("content-type"), response.content,
+                      dict(response.headers))
 
     return fetch
 
@@ -187,6 +190,8 @@ class DisplayRun:
     #: Per profile, what the overview did in the check of this run (``BlockCheck.overview``; A3b).
     overview: Counter[tuple[str, str]] = field(default_factory=Counter)
     blocks_made: Counter[str] = field(default_factory=Counter)
+    #: What the step asked of the vector imports (A4): ``requested``, ``confirmed``, ``kept``, ``taken`` into a block.
+    imports: Counter[str] = field(default_factory=Counter)
     due: int = 0
     checked: Counter[tuple[str, str, str]] = field(default_factory=Counter)
     #: What did not pass, by host, profile and reason (adr/0039 §8.4 rule 1: findings by pattern).
@@ -330,6 +335,21 @@ async def _check_all(
     return results
 
 
+async def _head_all(
+    blocks: Sequence[DueBlock], profiles: Mapping[str, DisplayProfile], rules: DisplayRules,
+    open_gateway: OpenGateway, hosts: Mapping[str, HostLimit], deadline: float, clock: Callable[[], float],
+) -> dict[str, Draft | Note]:
+    """The ``HEAD`` of the files of the due vector blocks, one connection per host 1 s apart like a probe (A4)."""
+    profile = profiles.get("vector-file")
+    if profile is None:
+        return {}
+    policy = display_policy(frozenset(b.host for b in blocks), hosts, probe=True, max_bytes=profile.max_bytes)
+    async with open_gateway(policy) as gateway:
+        return await head_vectors(blocks, profile, gateway_fetch(gateway), deadline=deadline, clock=clock,
+                                  crawl_delay=lambda host: _crawl_delay(gateway, host),
+                                  max_crawl_delay=rules.max_crawl_delay, parallel=PARALLEL)
+
+
 def run_display(
     conn: psycopg.Connection,
     *,
@@ -387,15 +407,28 @@ def run_display(
                 continue
             write_block(conn, candidate.row.dataset_id, found.address, found.attribution, tier.value, started)
             run.blocks_made[candidate.profile.name] += 1
+            if found.address.kind is DisplayKind.VECTOR:
+                # The block waits for its import (A4): the worker reads the file, the check takes its result.
+                run.imports[request_import(conn, candidate.row.dataset_id, profile=candidate.profile.name,
+                                           version=found.address.version, source=found.address.endpoint,
+                                           host=host)] += 1
         record_checks(conn, results, started)
         blocks = due_blocks(conn, rules, started, revoked, pending=pending, pinned=steering.pin,
                             blocked_hosts=blocked_hosts)
         run.due = len(blocks)
-        checks = asyncio.run(_check_all(blocks, frozenset(), rules, open_gateway, hosts, deadline, clock))
+        vectors = [block for block in blocks if block.address.kind is DisplayKind.VECTOR]
+        checks = asyncio.run(_check_all([block for block in blocks if block.address.kind is not DisplayKind.VECTOR],
+                                        frozenset(), rules, open_gateway, hosts, deadline, clock))
+        if vectors:
+            vector_checks, actions = check_vectors(
+                conn, vectors, asyncio.run(_head_all(vectors, profiles, rules, open_gateway, hosts, deadline, clock)),
+                started)
+            checks.update(vector_checks)
+            run.imports.update(actions)
         by_id = {block.dataset_id: block for block in blocks}
         results = []
         for block in blocks:
-            if block.bounds is None:
+            if block.bounds is None and block.address.kind is not DisplayKind.VECTOR:
                 results.append(CheckResult(block.dataset_id, block.profile, block.host, block.address.version,
                                            "noted", "no_extent"))
             elif (check := checks.get(block.dataset_id)) is not None:
@@ -416,9 +449,12 @@ def run_display(
             known_hosts, known_profiles = visible_hosts_and_profiles(conn)
             sample = choose_sample(stack, rules, known_hosts=known_hosts, known_profiles=known_profiles,
                                    seed=day.toordinal())
-            deep_checks = asyncio.run(_check_all([by_id[row.dataset_id] for row, _ in sample],
-                                                 frozenset(row.dataset_id for row, _ in sample), rules, open_gateway,
-                                                 hosts, float("inf"), clock))
+            deep_checks = asyncio.run(_check_all(
+                [by_id[row.dataset_id] for row, _ in sample if by_id[row.dataset_id].address.kind is not DisplayKind.VECTOR],
+                frozenset(row.dataset_id for row, _ in sample), rules, open_gateway, hosts, float("inf"), clock))
+            # A vector block has nothing deeper to ask the source for: its tiles were checked where they were made (F3).
+            deep_checks.update({row.dataset_id: checks[row.dataset_id] for row, _ in sample
+                                if by_id[row.dataset_id].address.kind is DisplayKind.VECTOR and row.dataset_id in checks})
             deep = {i: c.deep or c.verdict for i, c in deep_checks.items()}
             deep.update({row.dataset_id: Verdict("unchecked", "not_checked") for row, _ in sample
                          if row.dataset_id not in deep})
@@ -481,6 +517,7 @@ def run_numbers(run: DisplayRun) -> dict[str, Any]:
         "deferred": dict(sorted(run.deferred.items())),
         "overview": [[p, r, n] for (p, r), n in sorted(run.overview.items())],
         "blocks_made": dict(sorted(run.blocks_made.items())),
+        "imports": dict(sorted(run.imports.items())),
         "due": run.due,
         "checked": [[p, o, r, n] for (p, o, r), n in sorted(run.checked.items())],
         "missed": [[h, p, r, n] for (h, p, r), n in sorted(run.missed.items())],
@@ -511,6 +548,7 @@ def summary_text(run: DisplayRun) -> str:
     lines += [f"    {p} {k} {r}: {n}" for (p, k, r), n in sorted(run.probed.items())] or ["    keine"]
     lines.append("  Einzelheiten der Notizen (CRS ohne EPSG:3857, Art der mehrdeutigen Layer):")
     lines += [f"    {p} {r} {d}: {n}" for (p, r, d), n in sorted(run.note_details.items())] or ["    keine"]
+    lines.append(f"  Vektor-Importe: {dict(sorted(run.imports.items())) or 'keine'}")
     lines.append(f"  Blöcke fällig: {run.due}, geprüft: {sum(run.checked.values())}")
     lines += [f"    {p} {o} {r}: {n}" for (p, o, r), n in sorted(run.checked.items())]
     lines.append("  Übersichtsbild je Profil (changed: ohne Übersicht wäre es empty gewesen):")
