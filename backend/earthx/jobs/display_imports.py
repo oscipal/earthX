@@ -37,6 +37,7 @@ __all__ = [
     "finish_done",
     "finish_failed",
     "heartbeat",
+    "is_code",
     "mark_expired",
     "mark_extended",
     "release",
@@ -73,6 +74,11 @@ RETRYABLE = frozenset(
 
 _CODE = re.compile(r"^[a-z0-9_]{2,40}$")
 _LEASE_LOST = "lease_lost"
+
+
+def is_code(value: str) -> bool:
+    """Whether ``value`` has the shape of a failure code."""
+    return bool(_CODE.match(value))
 
 
 @dataclass(frozen=True, slots=True)

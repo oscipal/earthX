@@ -21,6 +21,7 @@ from fastapi import FastAPI, Response
 from fastapi.concurrency import run_in_threadpool
 
 from earthx.jobs.config import WorkerConfig, WorkerConfigError
+from earthx.jobs.display_import import tools_present
 from earthx.jobs.source_hosts import HostTurns
 from earthx.jobs.worker import Supervisor
 from earthx.logging import RequestIdMiddleware, configure_logging
@@ -90,8 +91,16 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         # The datasets with an overview pyramid and their hosts, as plain data: the supervisor imports no registry. With
         # them the places and spacing of each such host, which all instances share in Postgres (M5-37).
         limits = {host: HostTurns(*pair) for host, pair in pyramid_source_limits().items()}
+        display = tools_present()
+        if not display:
+            # A worker built from the stage `app` has no `ogr2ogr` or `tippecanoe` (A4 F1): it runs, without imports.
+            logger.warning("vector imports of the display way are off: ogr2ogr or tippecanoe is missing in this image")
         supervisor = Supervisor(
-            WorkerConfig.from_environ(), app.state.store, pyramids=pyramid_hosts(), source_limits=limits
+            WorkerConfig.from_environ(),
+            app.state.store,
+            pyramids=pyramid_hosts(),
+            source_limits=limits,
+            display=display,
         )
         await run_in_threadpool(supervisor.start)
     except (WorkerConfigError, RuntimeError, ValueError) as exc:

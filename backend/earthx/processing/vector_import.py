@@ -43,6 +43,7 @@ from earthx.catalog.display_tiles import Tile, check_tiles
 from earthx.processing.vector_style import CLASS_NAMES, MAX_CLASSES, ColumnValues, auto_style, validate_style
 from earthx.readers.mvt import MvtError, summarise
 from earthx.readers.pmtiles import COMPRESSION_GZIP, COMPRESSION_NONE, PMTilesError, PMTilesReader, file_reader
+from earthx.readers.vector_source import Pacer, SourceFailed, fetch_source
 
 __all__ = [
     "DATA_NAME",
@@ -54,6 +55,7 @@ __all__ = [
     "ImportFailed",
     "ImportLimits",
     "Tools",
+    "gateway_fetch",
     "run_import",
 ]
 
@@ -426,6 +428,19 @@ def _check(workdir: Path, bounds: tuple[float, float, float, float], style: Mapp
     if features == 0:
         return {"outcome": "failed", "check_reason": "empty", "readback": tiles}
     return {"outcome": "passed", "check_reason": "ok", "readback": tiles}
+
+
+def gateway_fetch(pacer: Pacer) -> Callable[[str, Path, int], int]:
+    """The ``fetch`` of :func:`run_import` in the worker: the file through ``gateway`` on the host's turn, which the
+    supervisor keeps (:mod:`earthx.readers.vector_source`); `jobs` itself may not reach `readers`."""
+
+    def fetch(url: str, target: Path, max_bytes: int) -> int:
+        try:
+            return fetch_source(url, target, max_bytes=max_bytes, pacer=pacer).bytes
+        except SourceFailed as failed:
+            raise ImportFailed(failed.code) from None
+
+    return fetch
 
 
 def run_import(
