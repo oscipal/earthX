@@ -50,9 +50,7 @@ usage() {
 }
 
 # --- the words ------------------------------------------------------------------------------------------------------
-by_ssh=0
 if [ -n "${SSH_ORIGINAL_COMMAND+set}" ]; then
-  by_ssh=1
   line=$SSH_ORIGINAL_COMMAND
   # read takes one line only; a second line or a control character would be lost or hide something.
   [[ $line == *[![:print:]]* ]] && usage
@@ -73,11 +71,7 @@ case $action in
     is_commit "${words[1]}" || usage
     owner=""
     for i in 0 1 2 3; do
-      # Over SSH each image in its own place. By hand any of the four in any place: the red release of the acceptance
-      # puts the frontend image where the app belongs (docs/betrieb.md §10.1, step 22; M7 = 1).
-      name=${IMAGES[i]}
-      [ "$by_ssh" -eq 1 ] || name="(postgres|app|search|frontend)"
-      is_ref "$name" "${words[i + 2]}" || usage
+      is_ref "${IMAGES[i]}" "${words[i + 2]}" || usage
       [ -z "$owner" ] || [ "$owner" = "${BASH_REMATCH[1]}" ] || usage
       owner=${BASH_REMATCH[1]}
     done
