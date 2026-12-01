@@ -8,13 +8,16 @@
 #
 # Idempotent: each step looks at what is there and changes only what differs, so a second run changes nothing and
 # a run after a failure goes on where it stopped. One line per step. No secret, address or host name is written or
-# printed. What this script does not do: values of secrets (M6-06), images and the stack (M6-07), the proxy (M6-04).
+# printed. What this script does not do: values of secrets and settings (Otto, docs/betrieb.md; M6-06), images and the
+# stack (M6-07), the proxy (M6-04).
 set -euo pipefail
 
 SERVICE_USER=earthx
 SSH_GROUP=earthx-ssh
 CHECKOUTS=/srv/earthx
 SECRETS_DIR=/etc/earthx/secrets
+# The settings of the server (M6-06): no secret in it, deploy/check-secrets.sh checks that.
+SETTINGS=$SECRETS_DIR/compose.env
 DATA_DIR=/var/lib/earthx
 REPO_URL=https://github.com/oscipal/earthX.git
 # Held shared by every harvest run (M6-10) and backup (M6-08) while it runs; a reboot waits for it (plan §4 J3).
@@ -89,8 +92,9 @@ if [ "${arrays:-0}" -gt 0 ]; then note "software RAID: $arrays arrays"; else not
 
 # --- 2. Packages ------------------------------------------------------------------------------------------------
 step "2/12 packages"
+# age: the emergency package of the secrets (M6-06, docs/betrieb.md §9.4) and, with M6-08, the backups.
 DEBIAN_FRONTEND=noninteractive apt-get update -q >/dev/null
-apt_install ca-certificates curl gnupg git jq nftables iptables unattended-upgrades smartmontools mdadm bind9-dnsutils
+apt_install ca-certificates curl gnupg git jq nftables iptables unattended-upgrades smartmontools mdadm bind9-dnsutils age
 
 # --- 3. Users and groups ----------------------------------------------------------------------------------------
 step "3/12 users: $ADMIN (sudo, SSH), $SERVICE_USER (owner of the checkouts, no login yet)"
@@ -290,7 +294,7 @@ fi
 systemctl enable -q smartmontools.service
 
 # --- 12. Directories and checkouts ------------------------------------------------------------------------------
-step "12/12 directories: $CHECKOUTS/{betrieb,harvest}, $SECRETS_DIR, $DATA_DIR/ausgaben"
+step "12/12 directories: $CHECKOUTS/{betrieb,harvest} with .env, $SECRETS_DIR, $DATA_DIR/ausgaben"
 install -d -m 0755 -o root -g root "$CHECKOUTS" /etc/earthx "$DATA_DIR"
 install -d -m 0700 -o "$SERVICE_USER" -g "$SERVICE_USER" "$SECRETS_DIR"
 install -d -m 0750 -o "$SERVICE_USER" -g "$SERVICE_USER" "$DATA_DIR/ausgaben"
@@ -305,6 +309,17 @@ for clone in betrieb harvest; do
     install -d -m 0755 -o "$SERVICE_USER" -g "$SERVICE_USER" "$dir"
     as_service git clone -q "$REPO_URL" "$dir"
     note "$dir cloned"
+  fi
+  # M6-06 (K2 = 1): Compose reads the settings of the server through .env; the file itself lies with the secrets and
+  # is written by Otto (docs/betrieb.md). Git must ignore the link, or a commit of the harvest run could take it along.
+  as_service git -C "$dir" check-ignore -q .env || die "$dir does not ignore .env"
+  if [ -L "$dir/.env" ] && [ "$(readlink "$dir/.env")" = "$SETTINGS" ]; then
+    :
+  elif [ -e "$dir/.env" ] || [ -L "$dir/.env" ]; then
+    die "$dir/.env exists and is not the link to $SETTINGS"
+  else
+    as_service ln -s "$SETTINGS" "$dir/.env"
+    note "$dir/.env -> $SETTINGS"
   fi
 done
 

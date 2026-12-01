@@ -2,9 +2,9 @@
 
 Wie der Server von EarthX eingerichtet, neu gestartet, aktualisiert und wiederhergestellt wird. Für eine Person ohne Vorwissen über diesen Server (`adr/0042` §2, Z1).
 
-- **Stand:** 30.11.2026, M6-05. Teile, die erst spätere Aufgaben bauen, sind mit ihrer Nummer markiert und werden dort ergänzt.
+- **Stand:** 01.12.2026, M6-05 und M6-06 (Secrets, §9, §10). Teile, die erst spätere Aufgaben bauen, sind mit ihrer Nummer markiert und werden dort ergänzt.
 - **Grundlage:** `adr/0042`; `docs/plans/m6/m6-05-server-einrichten.md` (Installation, Prüfungen); `deploy/setup.sh`; `compose.prod.yaml`.
-- **Nie hier:** Adressen, Hostnamen, die Domain, Schlüssel, Passwörter. Sie liegen bei Otto: `~\.ssh\config` (Alias `earthx`), Passwortmanager, Notfallpaket (M6-06).
+- **Nie hier:** Adressen, Hostnamen, die Domain, Schlüssel, Passwörter, Konto-IDs. Sie liegen bei Otto: `~\.ssh\config` (Alias `earthx`), Passwortmanager, Notfallpaket (§9.4).
 
 Befehle mit `sudo` laufen als Admin in der SSH-Sitzung (`ssh earthx`). Befehle für Compose laufen als Dienstbenutzer im Klon des Betriebs:
 
@@ -12,7 +12,7 @@ Befehle mit `sudo` laufen als Admin in der SSH-Sitzung (`ssh earthx`). Befehle f
 cd /srv/earthx/betrieb && sudo -u earthx docker compose -f docker-compose.yml -f compose.prod.yaml <befehl>
 ```
 
-Die Werte für die Pflichtvariablen der Überlagerung (Images, Bucket, `EARTHX_SECRETS_DIR`) liest Compose ab M6-06/M6-07 aus einer Datei auf dem Server; bis dahin startet der Stack dort nicht.
+Die Einstellungen (Domain, Bucket, Images, `EARTHX_SECRETS_DIR`) liest Compose aus `/etc/earthx/secrets/compose.env`, über den Verweis `.env` in jedem Klon (`setup.sh`); die Secrets bindet `compose.prod.yaml` als Dateien ein (§9). Vor jedem Start prüft `deploy/check-secrets.sh` beides (§9.2).
 
 ---
 
@@ -26,7 +26,7 @@ Die Werte für die Pflichtvariablen der Überlagerung (Images, Bucket, `EARTHX_S
 | Dienstbenutzer `earthx` | besitzt Klone, Secrets, Ausgaben; in `docker` | |
 | Klon Betrieb | `/srv/earthx/betrieb` (immer `main`); von hier startet Compose | `earthx` |
 | Klon Harvest | `/srv/earthx/harvest` (Branches des Harvest-Laufs, M6-10) | `earthx` |
-| Secrets | `/etc/earthx/secrets` (0700), Dateien 0600 (M6-06) | `earthx` |
+| Secrets und Einstellungen | `/etc/earthx/secrets` (0700), Secrets 0600, `compose.env` 0640 (§9) | `earthx` |
 | Ausgaben | `/var/lib/earthx/ausgaben` (Harvest-Läufe, Messungen) | `earthx` |
 | Daten von Postgres | Docker-Volume `earthx_postgres-data` | Docker |
 | Objekte | Hetzner Object Storage, FSN1 (nicht auf dem Server) | Anbieter |
@@ -132,7 +132,7 @@ Totalverlust heißt: Server weg oder Daten auf beiden Platten verloren. Was nich
 1. **Server:** reparierter oder neuer Server (Bestellung durch Otto, Einrichtungsgebühr je Bestellung, `adr/0042` §5.5).
 2. **Einrichten** nach §2 und Plan §5 (Prüfungen).
 3. **Adressen:** Hat sich die IP geändert: DNS `A`/`AAAA`, Reverse-DNS in Robot (M6-11), `~\.ssh\config` bei Otto, alter Fingerabdruck aus `known_hosts`.
-4. **Secrets** aus dem Notfallpaket nach `/etc/earthx/secrets` (M6-06).
+4. **Secrets** aus dem Notfallpaket nach `/etc/earthx/secrets` (§9.4, Wiederherstellen), dann `check-secrets.sh` (§9.2). Den Deploy-Schlüssel neu anlegen (§9.5).
 5. **Postgres zurück** aus der letzten Sicherung (M6-08). Der Ziel-Cluster entsteht leer mit Prüfsummen (`POSTGRES_INITDB_ARGS` in `compose.prod.yaml`); danach `SHOW data_checksums` = `on` (`adr/0042` §5.2).
 6. **Plattform** mit dem letzten Digest aus `main` (M6-07), Prüfungen des Deploys.
 7. **Harvest** läuft mit dem nächsten Takt weiter (M6-10); was seit der Sicherung geerntet wurde, holt er nach.
@@ -167,7 +167,7 @@ Wieder an: `sudo systemctl restart earthx-firewall`. Die Container-Regeln: `sudo
 ### 7.3 Verdacht auf Einbruch
 
 1. Nichts löschen. Robot-Firewall auf „nur SSH von Ottos Adresse“ stellen oder den Server in Robot ausschalten.
-2. Alle Secrets drehen (Liste aus M6-06), Deploy-Schlüssel und GitHub-App-Schlüssel (M6-10) widerrufen, Admin-Schlüssel neu (§8).
+2. Alle Secrets drehen (§9.3), Deploy-Schlüssel und GitHub-App-Schlüssel (M6-10) widerrufen, Admin-Schlüssel neu (§8). Wer den Server hatte, kann alte Sicherungen mit der age-Identität entschlüsseln (§9.1, S7): neues Schlüsselpaar.
 3. Server neu aufsetzen nach §6, nicht bereinigen.
 4. Meldung nie als öffentliches Issue (`ENTSCHEIDUNGEN_2026-09-18.md` §4, `SECURITY.md`).
 
@@ -186,8 +186,209 @@ Container-Logs rotieren (20 MB × 5 je Container). Alte Ausgaben unter `/var/lib
 |---|---|---|
 | SSH-Schlüssel des Admins | neuen Schlüssel erzeugen (Plan §2.1), an `~/.ssh/authorized_keys` anhängen, mit `ssh -i <neu>` prüfen, alten entfernen; in Robot den Schlüssel tauschen | jährlich, bei Verlust sofort |
 | Passwort des Admins | `passwd`; Passwortmanager | jährlich, bei Verdacht |
-| Secrets der Plattform | Liste und Ablauf aus M6-06 | jährlich, bei Verdacht (`adr/0042` §6.3) |
-| Deploy-Schlüssel | M6-07 | jährlich |
-| Schlüssel der GitHub-App | M6-10 | jährlich |
+| Secrets der Plattform, Deploy-Schlüssel, GitHub-App, Sicherung, Überwachung | je Secret in §9.3 | jährlich, bei Verdacht (`adr/0042` §6.3) |
 
-Nach jeder Rotation: Notfallpaket aktualisieren (M6-06).
+Nach jeder Rotation: Notfallpaket neu und prüfen (§9.4).
+
+## 9. Secrets
+
+Grundlage: `adr/0042` §6.3 (F8 = 1); Plan `docs/plans/m6/m6-06-secrets.md` (Befund, Fragen K1–K4). Otto legt jeden Wert selbst an; kein Wert steht im Repo, im Chat, in einem PR oder in einem Log.
+
+**Regeln:**
+
+- Jedes Secret ist eine Datei unter `/etc/earthx/secrets` (`EARTHX_SECRETS_DIR`), in einem Unterverzeichnis je Zweck (0700), Rechte 0600, Besitzer `earthx`. Die Container lesen sie über Compose `secrets:`; sie laufen als root und lesen damit auch Dateien von `earthx` (Plan §2.1).
+- Nicht geheime Einstellungen stehen in `/etc/earthx/secrets/compose.env` (0640), Vorlage `.env.prod.example`. Darin steht nie ein Secret; `check-secrets.sh` meldet Namen wie `…_KEY`, `…_TOKEN`, `…PASSWORD…` mit Wert, Schlüssel, Hashes und den Inhalt jeder Secret-Datei.
+- Werte entstehen auf dem Server (`openssl rand`) oder werden in eine verdeckte Eingabe eingefügt (`read -rs`); sie erscheinen nie auf dem Bildschirm, in der History oder in einer Befehlszeile.
+- Shell für alle Schritte auf dem Server, als Dienstbenutzer:
+
+  ```bash
+  sudo -u earthx bash --norc
+  umask 077 && set +o history && cd /etc/earthx/secrets
+  ```
+
+### 9.1 Liste
+
+**Auf dem Server** (Datei relativ zu `/etc/earthx/secrets`):
+
+| # | Secret | Zweck | Datei | Liest | Aufgabe |
+|---|---|---|---|---|---|
+| S1 | Postgres-Passwort | Rolle `POSTGRES_USER` | `postgres/password` (nur der Wert), `postgres/pgpass` (`postgres:5432:<db>:<user>:<wert>`) | `postgres` beim ersten Start; alle Dienste mit Datenbank über `PGPASSFILE` | M6-06 |
+| S2 | S3-Schlüssel `api` | signiert GET-Links, nur lesen | `s3-api/access_key`, `s3-api/secret_key` | `api` | M6-06 |
+| S3 | S3-Schlüssel `tiler` | liest Ergebnisse, nur lesen | `s3-tiler/…` | `tiler` | M6-06 |
+| S4 | S3-Schlüssel `jobs` | schreibt und löscht Ergebnisse | `s3-jobs/…` | `worker` | M6-06 |
+| S5 | Basic Auth der Zugangssperre | `<benutzer> <bcrypt-hash>`, bis M6-12 | `proxy/basic_auth` | `proxy` | M6-06 |
+| S6 | Schlüssel des Sicherungsziels (Scaleway, eigenes Konto, getrennt von Hetzner) | Upload der Dumps | `backup/…` | Sicherung | M6-08 |
+| S7 | age-Schlüssel der Sicherung | Empfänger verschlüsselt, Identität entschlüsselt (K3 = 1: beide auf dem Server, für den Restore-Test) | `backup/age_recipient`, `backup/age_identity` | Sicherung, Restore-Test | M6-08 |
+| S8 | privater Schlüssel der GitHub-App (F12) | Token für `harvest/*` und PRs | `github-app/private_key.pem` | Harvest-Lauf | M6-10 |
+| S9 | Token bzw. Adressen der Herzschläge, Schlüssel des Beszel-Agenten | Überwachung | `monitoring/…` | Zeitgeber, Agent | M6-09 |
+
+**Hingenommen und vorgemerkt (K3 = 1):** Wer den Server übernimmt, kann mit der age-Identität auch alte Sicherungen entschlüsseln. Das ist hingenommen, weil er die laufende Datenbank ohnehin hat. Neu bewerten mit Teil 2 (Konten, Keys).
+
+**Nicht auf dem Server:**
+
+| # | Secret | Wo | Aufgabe |
+|---|---|---|---|
+| S10 | privater Deploy-Schlüssel | nur Secret der GitHub-Umgebung `production` (nicht rücklesbar); auf dem Server der öffentliche Teil in `authorized_keys` von `earthx` mit `command="…/deploy/release.sh",restrict` | M6-07 |
+| S11 | S3-Schlüssel des Besitzers (Hetzner) | Passwortmanager; legt Bucket, Policy, Lebenszyklus an | M6-06 |
+| S12 | Admin-SSH-Schlüssel mit Passphrase, Passwort des Admins | Ottos Rechner, Passwortmanager (§8) | M6-05 |
+| S13 | Zugänge zu Hetzner (Robot, Console), Scaleway, Registrar, GitHub, Überwachungsdienst | Passwortmanager, je mit 2FA | Otto |
+| S14 | **Wiederherstellungscodes der 2FA** von Hetzner, Scaleway, GitHub und Registrar | **Passwortmanager und Papier**; nie auf dem Server, nie im Notfallpaket; halbjährlich geprüft (§9.4) | Otto |
+| S15 | Passphrase des Notfallpakets | **Papier an einem dritten Ort**; nicht auf den USB-Sticks, nicht im Eintrag des Pakets im Passwortmanager | Otto |
+
+**Rechte beim Anbieter** (nach `compose/objectstore/bootstrap.py`, `SERVICE_KEYS`; geprüft in M6-03 §4.3): `api` und `tiler` lesen (`GetObject`, `ListBucket`); `jobs` liest, schreibt und löscht (`GetObject`, `PutObject`, `DeleteObject`, `ListBucket`, `AbortMultipartUpload`, `ListBucketMultipartUploads`, `GetLifecycleConfiguration`) [A, Namen der Aktionen nach S3]; kein Dienst besitzt den Bucket.
+
+### 9.2 Anlegen
+
+Reihenfolge und Dauer: §10. Je Schritt in der Shell oben.
+
+**Einstellungen:** Vorlage kopieren und ausfüllen; `POSTGRES_PASSWORD` bleibt leer, `EARTHX_SECRETS_DIR=/etc/earthx/secrets`.
+
+```bash
+cp /srv/earthx/betrieb/.env.prod.example compose.env && chmod 0640 compose.env && nano compose.env
+```
+
+**S1 Postgres** (vor dem ersten Start; `<db>` und `<user>` wie `POSTGRES_DB` und `POSTGRES_USER`):
+
+```bash
+mkdir -p postgres && openssl rand -hex 32 > postgres/password
+printf 'postgres:5432:%s:%s:%s\n' '<db>' '<user>' "$(cat postgres/password)" > postgres/pgpass
+```
+
+**S2–S4 S3-Schlüssel:** In der Hetzner Console je Prozess einen Schlüssel anlegen und in der Bucket-Policy mit den Rechten aus §9.1 freigeben. Jeden Wert in die verdeckte Eingabe einfügen (`s3-api` dann `s3-tiler`, `s3-jobs`):
+
+```bash
+p=s3-api; mkdir -p $p; read -rsp 'access key: ' v; printf '%s\n' "$v" > $p/access_key; read -rsp 'secret key: ' v; printf '%s\n' "$v" > $p/secret_key; unset v; echo
+```
+
+**S5 Basic Auth:** Der Hash erscheint nur im eigenen Terminal; das Passwort fragt Caddy verdeckt ab.
+
+```bash
+cd /srv/earthx/betrieb && docker run --rm -it "$(grep -m1 -o 'caddy:[^ ]*' compose.prod.yaml)" caddy hash-password
+cd /etc/earthx/secrets && mkdir -p proxy && read -rp 'Benutzer: ' u && read -rsp 'Hash: ' h && printf '%s %s\n' "$u" "$h" > proxy/basic_auth; unset h; echo
+```
+
+**Prüfen** (als `earthx`; Exit-Code 0 und `all … checks passed`, sonst je Fehler eine Zeile `FAIL`, nie ein Wert):
+
+```bash
+/srv/earthx/betrieb/deploy/check-secrets.sh
+```
+
+Die Images setzt M6-07 (in `compose.env` oder über die Umgebung von `release.sh`); bis dahin meldet das Skript `EARTHX_IMAGE_…` als fehlend. `release.sh` ruft das Skript vor jedem Start auf und bricht bei einem Fehler ab (M6-07).
+
+**Danach:** Notfallpaket (§9.4).
+
+### 9.3 Rotation
+
+Jährlich und bei Verdacht (`adr/0042` §6.3); nach jeder Rotation `check-secrets.sh` und ein neues Notfallpaket (§9.4). In der Shell aus §9 steht `dc` für Compose mit der Überlagerung:
+
+```bash
+dc() { docker compose -f /srv/earthx/betrieb/docker-compose.yml -f /srv/earthx/betrieb/compose.prod.yaml "$@"; }
+```
+
+| # | Ablauf | Ausfall |
+|---|---|---|
+| S1 | `new=$(openssl rand -hex 32)`; `printf "ALTER ROLE %s PASSWORD '%s';\n" '<user>' "$new" \| dc exec -T postgres psql -U '<user>' -d '<db>' -v ON_ERROR_STOP=1` (über stdin, nie in einer Befehlszeile); dann beide Dateien wie in §9.2 neu schreiben (`printf '%s\n' "$new" > postgres/password`, `pgpass` mit `"$new"`), `unset new`; `check-secrets.sh`; `dc up -d --force-recreate api tiler worker harvester`. Einmal-Schritte lesen die Datei beim nächsten Lauf | Sekunden |
+| S2–S4 | neuen Schlüssel in der Console, in der Bucket-Policy mit denselben Rechten freigeben; Dateien schreiben (§9.2); `check-secrets.sh`; `dc up -d --force-recreate <api\|tiler\|worker>`; danach den alten Schlüssel aus der Policy nehmen und löschen | keiner |
+| S5 | neuer Hash (§9.2), `dc up -d --force-recreate proxy`; das neue Passwort an alle, die Zugang haben sollen | keiner |
+| S6 | neuer Schlüssel bei Scaleway mit denselben Rechten, Dateien schreiben, nächste Sicherung abwarten, alten löschen (Einzelheiten M6-08) | keiner |
+| S7 | neues Paar mit `age-keygen`; der neue Empfänger gilt ab der nächsten Sicherung. **Die alte Identität bleibt auf dem Server und im Notfallpaket, bis die letzte damit verschlüsselte Sicherung abgelaufen ist** (30 Tage Object Lock), sonst sind diese Sicherungen unlesbar (M6-08) | keiner |
+| S8 | in den Einstellungen der App einen neuen privaten Schlüssel erzeugen, Datei schreiben, nächsten Harvest-Lauf abwarten, alten Schlüssel in GitHub löschen (M6-10) | keiner |
+| S9 | je Prüfung beim Dienst neu erzeugen, Datei schreiben (M6-09) | keiner |
+| S10 | neues Paar auf Ottos Rechner, öffentlichen Teil mit `command=` in `authorized_keys`, privaten in die Umgebung `production`, alten Eintrag entfernen, lokale Kopie löschen (M6-07) | keiner |
+| S11 | neuer Schlüssel in der Console, Passwortmanager, alten löschen | keiner |
+| S12 | §8 | keiner |
+| S13, S14 | Passwort bzw. Codes beim Anbieter neu erzeugen; Passwortmanager und Papier ersetzen | keiner |
+| S15 | neues Notfallpaket mit neuer Passphrase; alte Kopien auf den Sticks und im Passwortmanager ersetzen, altes Papier vernichten | keiner |
+
+### 9.4 Notfallpaket
+
+**Inhalt:** das ganze Verzeichnis `/etc/earthx/secrets` (Secrets und `compose.env`; ab M6-08 mit der age-Identität, nach einer Rotation von S7 auch mit der alten, solange Sicherungen damit leben). Daneben, unverschlüsselt, ein Manifest: Dateinamen und Datum der letzten Änderung, keine Werte. **Nicht hinein:** Passphrase (S15), Wiederherstellungscodes (S14), Deploy-Schlüssel (S10, wird neu erzeugt), Admin-Schlüssel (S12). Wie wiederhergestellt wird, steht in §6.
+
+**Erstellen** (als Admin auf dem Server; `age -p` fragt die Passphrase zweimal verdeckt ab, nie leer lassen, sonst erzeugt age selbst eine):
+
+```bash
+d=$(date +%F); sudo tar -C /etc/earthx -cf - secrets | age -p -o ~/notfall-$d.tar.age
+sudo find /etc/earthx/secrets -type f -printf '%P  %TY-%Tm-%Td\n' | sort > ~/notfall-$d.manifest.txt
+```
+
+Auf Ottos Rechner (PowerShell) holen, dann auf dem Server löschen (`rm ~/notfall-*`):
+
+```powershell
+scp earthx:notfall-<datum>.* .
+```
+
+**Ablage:** die verschlüsselte Datei und das Manifest im Passwortmanager (Anhang eines eigenen Eintrags) und auf zwei USB-Sticks an zwei Orten. Die Passphrase auf Papier an einem **dritten** Ort; nicht auf den Sticks, nicht im Eintrag des Pakets. Ältere Pakete ersetzen.
+
+**Prüfen** nach jedem neuen Paket und halbjährlich, auf Ottos Rechner mit Docker. Beide Sticks gleich, dann in einem Wegwerf-Container entschlüsseln (Passphrase vom Papier), entpacken und mit `check-secrets.sh` aus dem Checkout prüfen; die Images ersetzt ein Prüfwert, sie liegen in GHCR, nicht im Paket. Nach dem Container bleibt nichts auf der Platte.
+
+```powershell
+fc.exe /b E:\notfall-<datum>.tar.age F:\notfall-<datum>.tar.age
+docker run --rm -it -v ${PWD}:/p:ro -v C:\<checkout>\deploy:/d:ro alpine:3.22 sh -c 'apk add -q age bash coreutils tar && mkdir -p /etc/earthx && age -d /p/notfall-<datum>.tar.age | tar -x --no-same-owner -C /etc/earthx && ls -R /etc/earthx/secrets && env EARTHX_IMAGE_POSTGRES=pruefung EARTHX_IMAGE_APP=pruefung EARTHX_IMAGE_SEARCH=pruefung EARTHX_IMAGE_FRONTEND=pruefung bash /d/check-secrets.sh --owner root'
+```
+
+Erwartet: `fc` meldet keine Unterschiede; die Dateiliste entspricht dem Manifest; `all … checks passed`. Halbjährlich dazu die **Wiederherstellungscodes (S14)**: je Konto (Hetzner, Scaleway, GitHub, Registrar) ein Eintrag im Passwortmanager und das Papier vorhanden, beide mit demselben Stand, mindestens drei unbenutzte Codes; sonst beim Anbieter neu erzeugen und beides ersetzen.
+
+**Wiederherstellen** auf einem neu eingerichteten Server (§6, nach `setup.sh`), Datei per `scp` in das Home des Admins:
+
+```bash
+age -d ~/notfall-<datum>.tar.age | sudo tar -x -C /etc/earthx --same-owner && rm ~/notfall-<datum>.tar.age
+sudo -u earthx /srv/earthx/betrieb/deploy/check-secrets.sh
+```
+
+Hat `earthx` auf dem neuen Server eine andere UID, meldet das Skript den Besitzer: `sudo chown -R earthx:earthx /etc/earthx/secrets`.
+
+### 9.5 Verlust eines Schlüssels
+
+**Verlust** heißt: der Wert ist weg. **Leck** heißt: jemand anderes kennt ihn. Bei einem Leck immer zuerst drehen (§9.3), dann beim Anbieter nachsehen, was mit dem Schlüssel geschah, dann ein neues Notfallpaket. Bei Verdacht auf Einbruch in den Server: §7.3.
+
+| # | Verlust | Leck |
+|---|---|---|
+| S1 | kein Datenverlust: neuen Wert wie in §9.3 setzen; `psql` im Container braucht über den lokalen Socket kein Passwort | Postgres ist nur im Compose-Netz erreichbar; drehen |
+| S2–S4 | neuer Schlüssel (§9.3) | `api`/`tiler`: Ergebnisse lesbar; `jobs`: Ergebnisse änderbar und löschbar; sofort drehen |
+| S5 | neuer Hash | Fremde sehen die gesperrte Seite; drehen |
+| S6 | neuer Schlüssel bei Scaleway | Chiffrate lesbar (ohne S7 nutzlos), wegen Object Lock nicht löschbar; Kosten durch Füllen möglich; drehen |
+| S7 | **ohne Identität sind alle Sicherungen unlesbar.** Kopie aus dem Notfallpaket; ist auch die weg: sofort neues Paar und eine neue Sicherung, die alten sind verloren | mit S6 sind die Dumps lesbar; neues Paar, alte Sicherungen laufen nach 30 Tagen ab |
+| S8 | neuer Schlüssel in der App | Branches und PRs im Namen der App; Merge nur nach den Pflicht-Checks; alten Schlüssel in GitHub löschen |
+| S9 | neu erzeugen | falsche Herzschläge können einen Ausfall verdecken; drehen |
+| S10 | neues Paar (§9.3) | erzwungener Befehl: nur `release.sh` mit einem Digest (was es annimmt, regelt M6-07); austauschen |
+| S11 | neuer Schlüssel in der Console | Bucket ganz offen; sofort drehen |
+| S12 | §8, Konsole (§7.1) | §8 sofort |
+| S13, S14 | Wiederherstellung beim Anbieter mit den Codes bzw. dem Ablauf des Anbieters | Passwort und 2FA sofort neu, Codes neu |
+| S15 | Paket mit der alten Passphrase ist unbrauchbar: sofort neues Paket mit neuer Passphrase (der Server hat die Werte) | neues Paket mit neuer Passphrase, alte Kopien ersetzen |
+
+## 10. Go-Live: Secrets und Einstellungen (für M6-13)
+
+Nach M6-05 §8 (Server eingerichtet) und vor dem ersten Start (M6-07). M6-04 §6.2 Schritt 4 (Hash der Sperre) und 5 (`.env`) sind hier Schritt 7 und 4. Dauer geschätzt [A], aktive Arbeit rund 2,5 Stunden.
+
+| # | Schritt | Wo | Dauer |
+|---|---|---|---|
+| 1 | Hetzner Console: Bucket in FSN1 anlegen, Schlüssel des Besitzers (S11) in den Passwortmanager | Console | 10 min |
+| 2 | drei Dienstschlüssel (`api`, `tiler`, `jobs`), Bucket-Policy mit den Rechten aus §9.1 | Console | 20 min |
+| 3 | Lebenszyklus setzen und prüfen nach M6-03 §4.3 (Ergebnis des Ablaufs nach 1–9 Tagen) | Ottos Rechner | 15 min + Wartezeit |
+| 4 | `compose.env` aus `.env.prod.example` (§9.2) | Server | 10 min |
+| 5 | S1 Postgres-Passwort und `pgpass` | Server | 5 min |
+| 6 | S2–S4 in die Dateien | Server | 10 min |
+| 7 | S5 Basic Auth; Passwort in den Passwortmanager | Server | 5 min |
+| 8 | `check-secrets.sh`: alles bis auf die Images `ok` | Server | 2 min |
+| 9 | Notfallpaket erstellen, Passwortmanager und zwei Sticks; Passphrase auf Papier am dritten Ort | Server, Ottos Rechner | 30 min |
+| 10 | **Erstprobe mit age** (in der Sitzung von M6-06 nicht gelaufen, unten): das Paket aus Schritt 9 auf einem zweiten Rechner entschlüsseln, Dateiliste gegen das Manifest, `check-secrets.sh` gegen die entpackte Kopie (§9.4) | Ottos Rechner | 15 min |
+| 11 | Wiederherstellungscodes (S14) von Hetzner, Scaleway, GitHub, Registrar in Passwortmanager und auf Papier | Konten | 20 min |
+| 12 | **Probe des age-Schlüssels der Sicherung**, sobald M6-08 ihn angelegt hat (unten) | Server | 5 min |
+| 13 | Rückmeldung an die Sitzung von M6-13: Ausgabe von `check-secrets.sh` (enthält keine Werte), Datum des Pakets, Ergebnis von Schritt 10 und 12 | — | 5 min |
+
+**Schritt 10, Erstprobe mit age:** `age` lief in der Sitzung von M6-06 nicht (Paketquellen gesperrt); geprüft waren nur Entpacken und `check-secrets.sh` gegen eine Kopie. Darum einmal den ganzen Weg:
+
+1. Auf dem Server das Paket mit `age -p` erzeugen und das Manifest schreiben (§9.4, „Erstellen“), beides auf Ottos Rechner holen.
+2. Auf Ottos Rechner, dem zweiten Rechner, mit dem Container aus §9.4 („Prüfen“) entschlüsseln; die Passphrase vom Papier.
+3. Die Ausgabe von `ls -R` Datei für Datei mit `notfall-<datum>.manifest.txt` vergleichen: jede Datei des Manifests da, keine mehr.
+4. `check-secrets.sh` gegen die entpackte Kopie: `all … checks passed`.
+
+Scheitert ein Schritt: kein Go-Live, Fehlermeldung (ohne Werte) an die Sitzung von M6-13.
+
+**Schritt 12, Probe des age-Schlüssels der Sicherung** (S7, nach M6-08): in der Shell aus §9 eine Zufallsdatei mit dem Empfänger ver- und mit der Identität entschlüsseln und vergleichen; erwartet `age-ok`. Die Testdateien liegen nur in einem temporären Verzeichnis und werden gelöscht.
+
+```bash
+t=$(mktemp -d) && head -c 1M /dev/urandom > $t/probe && age -R backup/age_recipient -o $t/probe.age $t/probe && age -d -i backup/age_identity -o $t/probe.out $t/probe.age && cmp -s $t/probe $t/probe.out && echo age-ok; rm -rf $t
+```
+
+**Danach, aus anderen Aufgaben:** Deploy-Schlüssel (M6-07), Scaleway und age (M6-08), Überwachung (M6-09), GitHub-App (M6-10). Jede trägt ihre Dateien in `SECRET_FILES` von `check-secrets.sh` ein; danach ein neues Notfallpaket.

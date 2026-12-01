@@ -24,7 +24,8 @@ REBOOT = DEPLOY / "maintenance" / "reboot-if-needed.sh"
 REBOOT_TIMER = DEPLOY / "systemd" / "earthx-reboot.timer.in"
 FIREWALL_UNIT = DEPLOY / "systemd" / "earthx-firewall.service"
 DOCKER_USER_UNIT = DEPLOY / "systemd" / "earthx-docker-user.service"
-SCRIPTS = [SETUP, DOCKER_USER, HW_EVENT, REBOOT]
+CHECK_SECRETS = DEPLOY / "check-secrets.sh"
+SCRIPTS = [SETUP, DOCKER_USER, HW_EVENT, REBOOT, CHECK_SECRETS]
 
 
 def text(path: Path) -> str:
@@ -82,7 +83,8 @@ def test_no_address_host_name_or_secret_of_ours(path: Path) -> None:
     for literal in re.findall(r"\b\d{1,3}(?:\.\d{1,3}){3}\b", body):
         address = ipaddress.ip_address(literal)
         assert not address.is_global or address.is_multicast, f"{path.name}: {literal}"
-    assert not re.search(r"(?i)(password|token|secret)\s*[=:]\s*\S", body.replace("SECRETS_DIR", ""))
+    # A file of the secrets dir named in a message (`postgres/password: empty`, check-secrets.sh) is no value.
+    assert not re.search(r"(?i)(?<!/)(password|token|secret)\s*[=:]\s*\S", body.replace("SECRETS_DIR", ""))
 
 
 # --- host firewall -----------------------------------------------------------------------------------------------
@@ -284,6 +286,7 @@ def test_neither_nftables_service_nor_ufw_manages_the_firewall() -> None:
     "systemctl enable -q earthx-docker-user.service",
     'usermod -aG docker "$SERVICE_USER"',
     "passwd -l root",
+    "mdadm bind9-dnsutils age",
 ])
 def test_a_required_step_is_there(needle: str) -> None:
     assert needle in text(SETUP)
