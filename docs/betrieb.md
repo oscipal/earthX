@@ -2,7 +2,7 @@
 
 Wie der Server von EarthX eingerichtet, neu gestartet, aktualisiert und wiederhergestellt wird. Für eine Person ohne Vorwissen über diesen Server (`adr/0042` §2, Z1).
 
-- **Stand:** 01.12.2026, M6-05, M6-06 (Secrets, §9, §10) und M6-07 (Deploy, §4.1, §10). Teile, die erst spätere Aufgaben bauen, sind mit ihrer Nummer markiert und werden dort ergänzt.
+- **Stand:** 01.12.2026, M6-05, M6-06 (Secrets, §9, §10), M6-07 (Deploy, §4.1, §10) und M6-09 (Überwachung, §10.3, §12). Teile, die erst spätere Aufgaben bauen, sind mit ihrer Nummer markiert und werden dort ergänzt.
 - **Grundlage:** `adr/0042`; `docs/plans/m6/m6-05-server-einrichten.md` (Installation, Prüfungen); `deploy/setup.sh`; `compose.prod.yaml`.
 - **Nie hier:** Adressen, Hostnamen, die Domain, Schlüssel, Passwörter, Konto-IDs. Sie liegen bei Otto: `~\.ssh\config` (Alias `earthx`), Passwortmanager, Notfallpaket (§9.4).
 
@@ -43,8 +43,10 @@ export -f dc
 | `earthx-docker-user.service` | Regeln der Kette `DOCKER-USER` nach jedem Start von Docker | `deploy/firewall/docker-user.sh` |
 | `mdmonitor`, `smartmontools` | melden RAID- und Plattenereignisse ins Journal, Tag `earthx-hw` | `deploy/monitoring/hw-event.sh` |
 | `earthx-reboot.timer` | täglich 04:00 UTC: Neustart, wenn ein Update ihn verlangt und niemand die Sperre `/run/lock/earthx.lock` hält | `deploy/maintenance/reboot-if-needed.sh` |
+| `earthx-watch.timer` | alle 5 min: Wächter, meldet an den externen Dienst (§12) | `deploy/monitoring/watch.sh`, `heartbeat.sh` |
+| `systemd-journald` | Journal mit allen Logs, auch der Container: 14 Tage, höchstens 4 GiB | `deploy/monitoring/journald.conf` |
 
-Ereignisse ansehen: `journalctl -t earthx-hw`; gesperrte Verbindungen aus Containern: `journalctl -k -g earthx-egress-blocked`.
+Ereignisse ansehen: `journalctl -t earthx-hw`; Wächter: `journalctl -t earthx-watch -n 40`; gesperrte Verbindungen aus Containern: `journalctl -k -g earthx-egress-blocked`.
 
 ## 2. Einrichten
 
@@ -174,7 +176,7 @@ gh attestation verify oci://<referenz mit @sha256:…> --repo oscipal/earthX
 
 ## 5. RAID und Platten
 
-**Zustand:** `cat /proc/mdstat` zeigt je Array `[UU]`; `[U_]` oder `[_U]` heißt: ein Spiegel fehlt. `sudo smartctl -H /dev/nvme0` (bzw. `nvme1`) muss `PASSED` zeigen. Monatlich prüft `mdcheck` die Spiegel; Fehler stehen im Journal (`earthx-hw`). Den Alarm baut M6-09.
+**Zustand:** `cat /proc/mdstat` zeigt je Array `[UU]`; `[U_]` oder `[_U]` heißt: ein Spiegel fehlt. `sudo smartctl -H /dev/nvme0` (bzw. `nvme1`) muss `PASSED` zeigen. Monatlich prüft `mdcheck` die Spiegel; Fehler stehen im Journal (`earthx-hw`). Der Wächter meldet ein unvollständiges Array und jedes Ereignis als kritisch, ein Ereignis so lange, bis es quittiert ist (§12).
 
 **Eine Platte fällt aus** (Ablauf nach Hetzner, „Exchanging hard disks in a Software-RAID“ [S]; vor dem Tausch die aktuelle Seite lesen):
 
@@ -240,7 +242,7 @@ df -h / && sudo du -xsh /var/lib/docker /var/lib/earthx/ausgaben /var/log
 sudo docker system df
 ```
 
-Container-Logs rotieren (20 MB × 5 je Container). Alte Ausgaben unter `/var/lib/earthx/ausgaben` löschen (Frist setzt M6-10), alte Images mit `sudo docker image prune`, das Journal mit `sudo journalctl --vacuum-time=14d`. Volumes nie mit `prune` löschen.
+Logs liegen im Journal, höchstens 4 GiB und 14 Tage (`journalctl --disk-usage`). Alte Ausgaben unter `/var/lib/earthx/ausgaben` löschen (Frist setzt M6-10), alte Images mit `sudo docker image prune`, das Journal mit `sudo journalctl --vacuum-time=14d`. Volumes nie mit `prune` löschen.
 
 ## 8. Rotation
 
@@ -549,3 +551,88 @@ Auswertung nach M6-05 §6.1; Ergebnis als Zeile in die Rückmeldung (Schritt 23)
 
    Erwartet: `exit 2`, „probe-red: the health check counts as red“ und „back on <commit>“, `unveraendert`, in `history.log` `probe-red <commit> back-on-current`, `dc ps` alle Dienste gesund. Die Dienste starten zweimal neu (Sekunden bis wenige Minuten Ausfall); darum zu einer ruhigen Zeit.
 3. Danach `release.sh status`: der Commit aus 1 läuft.
+
+### 10.3 Go-Live: Überwachung (M6-09)
+
+Nach §10.1 (erster Deploy). Plan `docs/plans/m6/m6-09-ueberwachung.md` §3, §7, §8. Dauer geschätzt [A], aktive Arbeit rund 1,5 Stunden. Kein Name des Servers, keine Domain und keine Adresse in Namen oder Beschreibungen der Checks.
+
+| # | Schritt | Wo | Dauer |
+|---|---|---|---|
+| Ü1 | Bedingungen der Gratis-Tarife lesen (healthchecks.io: Nutzung durch ein öffentliches Projekt, sonst Business für Open Source; Better Stack: „personal projects“); Preise prüfen | Ottos Rechner | 10 min |
+| Ü2 | Konto bei healthchecks.io mit 2FA (S13); unter *Account Settings* → *Email Reports* stündliche Erinnerung, solange ein Check rot ist | healthchecks.io | 10 min |
+| Ü3 | ntfy-App auf dem Telefon; Thema im Passwortmanager erzeugen: zufällig, mindestens 32 Zeichen aus `A-Z a-z 0-9 _ -` (S9d); in der App abonnieren (Server ntfy.sh) | Telefon | 10 min |
+| Ü4 | In healthchecks.io die Integrationen *Email* und *ntfy* (Server `https://ntfy.sh`, das Thema aus Ü3) anlegen | healthchecks.io | 10 min |
+| Ü5 | Checks anlegen, je mit beiden Integrationen: `watch-critical` und `watch-warning` (Periode 5 min, Schonfrist 10 min); `backup` (1 Tag, 2 h; S16); `restore-test` (30 Tage, 5 Tage; S17). `harvest` legt M6-10 an | healthchecks.io | 15 min |
+| Ü6 | Die Ping-URLs auf den Server, unten | Server | 10 min |
+| Ü7 | Better Stack: Konto mit 2FA, ein HTTP-Monitor auf `https://<domain>/health`, Erwartung 200, Ablauf des Zertifikats an, Alarm per E-Mail; **keine Zugangsdaten** im Monitor (der Proxy nimmt `/health` von der Sperre aus) | Better Stack | 15 min |
+| Ü8 | Probe, unten | Server, Telefon | 10 min |
+| Ü9 | **Abnahme 9.1 Punkt 7**, unten | Server, Telefon | 40 min |
+| Ü10 | Rückmeldung an M6-13: Uhrzeiten der Alarme und Entwarnungen aus Ü9 (aus Mail und App), Ausgabe von Ü8 (enthält keine Domain, keine URL) | — | 5 min |
+
+**Ü6, URLs auf den Server** (in der Shell aus §9; je URL aus healthchecks.io in die verdeckte Eingabe; leer lassen schaltet einen Herzschlag aus):
+
+```bash
+mkdir -p -m 0700 monitoring
+for name in watch_critical watch_warning backup restore_test; do read -rsp "$name: " v; echo; printf '%s\n' "$v" > monitoring/${name}_heartbeat_url; done; unset v
+ls -l monitoring
+```
+
+Die Dateien von S16 und S17 legt M6-08 schon leer an (§10.2); die Schleife überschreibt sie. Das Thema (S9d) kommt mit der Antwort auf P11 des Plans.
+
+**Ü8, Probe:**
+
+```bash
+sudo -u earthx earthx-watch --dry-run; echo "exit $?"
+sudo systemctl start earthx-watch.service && journalctl -t earthx-watch -n 5 --no-pager
+systemctl list-timers earthx-watch.timer --no-pager
+```
+
+Erwartet: `exit 0` und nur `ok`-Zeilen (sonst erst die Befunde lösen, §12); danach `heartbeat watch_critical: ok sent` und `heartbeat watch_warning: ok sent`; in healthchecks.io beide Checks grün; der Timer läuft. Better Stack zeigt den Monitor grün.
+
+**Ü9, Abnahme 9.1 Punkt 7.** Jeder Teil erwartet eine Mail und eine Push-Nachricht, danach die Entwarnung. Zu einer ruhigen Zeit.
+
+1. **Gestoppter Dienst** (als `earthx` mit `dc` aus dem Kopf dieses Handbuchs; Jobs warten nur):
+
+   ```bash
+   dc stop worker
+   ```
+
+   Erwartet nach höchstens 5 min: `watch-critical` rot, im Text `service worker: exited`. Dann `dc start worker`; nach dem nächsten Lauf grün.
+2. **Ausgebliebener Herzschlag:** `sudo systemctl stop earthx-watch.timer`. Erwartet nach 15 min: `watch-critical` und `watch-warning` rot (kein Signal mehr). Dann `sudo systemctl start earthx-watch.timer`; nach dem nächsten Lauf beide grün.
+3. **Fast volle Platte, gefahrlos:** eine eigene `tmpfs` von 64 MiB im RAM, zu 95 % gefüllt; die echte Platte und die Plattform bleiben unberührt:
+
+   ```bash
+   sudo mkdir -p /mnt/earthx-fill && sudo mount -t tmpfs -o size=64m earthx-fill /mnt/earthx-fill
+   sudo fallocate -l 61m /mnt/earthx-fill/probe
+   sudo -u earthx earthx-watch --extra-disk /mnt/earthx-fill; echo "exit $?"
+   sudo umount /mnt/earthx-fill && sudo rmdir /mnt/earthx-fill
+   ```
+
+   Erwartet: `exit 1`, `CRITICAL  disk /mnt/earthx-fill: 95 % used, 0 GiB free`, `watch-critical` rot; der nächste Lauf des Timers meldet grün.
+
+Kommt eine Nachricht nicht an: in healthchecks.io unter dem Check die Pings und das Protokoll der Benachrichtigungen ansehen; Integration testen (*Test!*). Kein Go-Live der Überwachung, bis alle drei Teile ankommen.
+
+## 12. Überwachung (M6-09)
+
+Plan `docs/plans/m6/m6-09-ueberwachung.md`. Der Wächter `earthx-watch` läuft alle 5 min als `earthx` und meldet auf zwei Checks beim externen Dienst: **kritisch** und **Warnung**, in jedem Lauf beide, der kritische zuerst. Ohne Befund ein Ping, sonst `/fail` mit einer Zeile je Befund; die Zeile steht in der Mail. Bleibt der Wächter aus (Server weg, Timer tot), meldet der Dienst nach 15 min. Better Stack prüft `/health` und das Zertifikat von außen.
+
+**Ansehen:** `journalctl -t earthx-watch -n 40` (letzte Läufe), `sudo -u earthx earthx-watch --dry-run` (jetzt, ohne Meldung).
+
+| Befund | Klasse | Was tun |
+|---|---|---|
+| `service <name>: exited`, `restarting`, `unhealthy`, `no container` | kritisch | `dc ps`, `dc logs --tail 100 <name>`; `dc up -d <name>` bzw. Ursache; bei einem roten Deploy §4.1 |
+| `health through the proxy: HTTP …` | kritisch | `dc logs --tail 100 proxy api` |
+| `disk <ort>: … % used` oder `… GiB free` | kritisch | §7.4 |
+| `inodes <ort>: … % used` | ab 80 % Warnung, ab 90 % kritisch | `sudo find <ort> -xdev -type f \| cut -d/ -f2-4 \| sort \| uniq -c \| sort -n \| tail` |
+| `postgres: … checksum failures` oder `data checksums are off` | kritisch | nichts schreiben lassen; letzte Sicherung prüfen (M6-08), `adr/0042` §5.3; Platten (§5) |
+| `raid …: degraded`, `failed member` | kritisch | §5 |
+| `hw: <n> event(s) since the last ack: …` | kritisch | `journalctl -t earthx-hw` (voller Text), §5; danach `sudo -u earthx earthx-watch ack hw` |
+| `cert: <n> days left`, `cert: not readable` | kritisch | `dc logs --tail 200 proxy` (ACME), DNS und CAA (M6-04) |
+| `deploy: last deploy ended …` | kritisch | §4.1; bleibt rot bis zum nächsten erfolgreichen Deploy |
+| `reboot: pending for <n> days` | Warnung | eine Sperre hängt? `cat /proc/locks`, laufende Sicherung oder Harvest-Lauf; §3 |
+| `schedule: last health run <n> h ago` | Warnung | `dc logs --tail 100 harvester` (Takt, M5-24) |
+| `lock: held exclusively for <n> min` | Warnung | `release.sh status`, `last.log` (§4.1) |
+
+**Logs:** Alle Container schreiben ins Journal (`docker logs` und `dc logs` lesen weiter), Tag = Name des Containers: `journalctl -t earthx-api-1 --since -1h`. Frist 14 Tage, höchstens 4 GiB, 20 GiB bleiben frei. Ein Container, der vor dem Wechsel erzeugt wurde, schreibt bis zum nächsten Deploy noch mit `local`. Das Access-Log des Proxys bleibt eine Datei im Volume `proxy-logs`, 7 Tage, mit gekürzter IP (M6-04).
+
+**Herzschlag aus eigenen Läufen** (M6-10): `earthx-heartbeat <name> [ok|fail|start|log] [--body <datei>]` liest `monitoring/<name>_heartbeat_url`; leer = aus. Der Body nennt keine Adresse, keinen Host und keinen Pfad mit Kennungen.
