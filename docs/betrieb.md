@@ -514,12 +514,14 @@ Erwartet: `syntax-ok`; für `earthx` `forcecommand /srv/earthx/betrieb/deploy/re
 **Schritt 18, Probe** (vor dem Löschen in Schritt 17, mit dem privaten Schlüssel; `earthx` ist der Eintrag aus `~\.ssh\config`, nur Adresse und Port werden genutzt):
 
 ```powershell
-ssh -i $env:TEMP\earthx-deploy -o IdentitiesOnly=yes earthx@earthx status
-ssh -i $env:TEMP\earthx-deploy -o IdentitiesOnly=yes earthx@earthx bash
-ssh -i $env:TEMP\earthx-deploy -o IdentitiesOnly=yes earthx@earthx cat /etc/hostname
-ssh -i $env:TEMP\earthx-deploy -o IdentitiesOnly=yes earthx@earthx deploy 0 --probe-red
-ssh -t -i $env:TEMP\earthx-deploy -o IdentitiesOnly=yes earthx@earthx
+ssh -n -o ConnectTimeout=15 -i $env:TEMP\earthx-deploy -o IdentitiesOnly=yes earthx@earthx status
+ssh -n -o ConnectTimeout=15 -i $env:TEMP\earthx-deploy -o IdentitiesOnly=yes earthx@earthx bash
+ssh -n -o ConnectTimeout=15 -i $env:TEMP\earthx-deploy -o IdentitiesOnly=yes earthx@earthx cat /etc/hostname
+ssh -n -o ConnectTimeout=15 -i $env:TEMP\earthx-deploy -o IdentitiesOnly=yes earthx@earthx deploy 0 --probe-red
+ssh -n -tt -o ConnectTimeout=15 -i $env:TEMP\earthx-deploy -o IdentitiesOnly=yes earthx@earthx
 ```
+
+`-n` nach `docs/lokale-pruefung.md` (Blöcke mit SSH): ohne wartet `ssh` unter PowerShell 5.1 nach dem Ende auf die Konsole; `-tt` verlangt das Terminal trotzdem.
 
 Erwartet: die erste zeigt `no release yet`; alle anderen enden mit `usage: release.sh …` (Exit 64), ohne Shell und ohne Ausgabe des Befehls; die letzte meldet zusätzlich, dass kein Terminal vergeben wird. Bekommt eine davon eine Shell oder führt sie den Befehl aus: Schritt 16 und `setup.sh` prüfen, kein Go-Live.
 
