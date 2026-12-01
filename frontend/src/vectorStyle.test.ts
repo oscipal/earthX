@@ -46,6 +46,13 @@ describe('the style document', () => {
     },
   );
 
+  it('has no classes, one colour, where a style names more classes than there are colours', () => {
+    const many = Array.from({ length: 5000 }, (_, n) => ({ value: `class ${n}`, colour: n }));
+    expect(parseVectorStyle(document({ classes: { column: 'art', values: many } }))?.classes).toBeNull();
+    const twelve = many.slice(0, 12);
+    expect(parseVectorStyle(document({ classes: { column: 'art', values: twelve } }))?.classes?.values).toHaveLength(12);
+  });
+
   it('keeps the first of a value written twice, drops rows without a usable value, and has no classes without rows', () => {
     const doubled = parseVectorStyle(document({ classes: { column: 'art', values: [{ value: 'a', colour: 1 }, { value: 'a', colour: 2 }, { value: null, colour: 3 }, 'x', { value: 7, colour: 4 }] } }));
     expect(doubled?.classes?.values).toEqual([{ value: 'a', colour: 1 }, { value: '7', colour: 4 }]);

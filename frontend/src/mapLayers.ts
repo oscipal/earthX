@@ -1117,7 +1117,8 @@ function placeVector(map: MapLibreMap, w: WantedOverlay, overlay: Extract<LayerO
   });
   const specs = vectorLayerSpecs(style, w.lyrId, w.srcId, colours, w.opacity);
   for (const spec of specs) map.addLayer(spec as unknown as Parameters<MapLibreMap['addLayer']>[0], rastersTop(map));
-  return specs.map((spec) => spec.id as string);
+  // MapLibre reports a layer it refused as an error event, without throwing: only the layers it holds are this layer's.
+  return specs.map((spec) => spec.id as string).filter((id) => map.getLayer(id) !== undefined);
 }
 
 // A new layer goes on top; `restackAll` gives it its place in the list.

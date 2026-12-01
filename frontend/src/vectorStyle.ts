@@ -50,6 +50,8 @@ function parseClasses(value: unknown): VectorStyle['classes'] {
     if (seen.has(text)) continue;
     seen.add(text);
     rows.push({ value: text, colour: paletteIndex(colour) });
+    // More classes than colours is no style of ours (A4 plan §5: 2 to 12): one colour, and a legend that fits.
+    if (rows.length > PALETTE_SIZE) return null;
   }
   return rows.length > 0 ? { column, values: rows } : null;
 }
