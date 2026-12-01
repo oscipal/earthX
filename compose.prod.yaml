@@ -40,18 +40,25 @@ x-app: &app
   ports: !reset []
   logging: *logging
 
+# M6-11 (docs/plans/m6/m6-11-ausgehende-ip.md): the instance's one User-Agent, sent by the gateway on every request to
+# a source. The name before the slash is the token robots.txt groups are matched against; the release's commit comes
+# from current.env (M6-07), `dev` without a release. Every service that reads it in docker-compose.yml gets it here,
+# through the Postgres settings below or the measurements; backend/tests/compose/test_compose_prod.py keeps it so.
+x-user-agent: &user-agent ${EARTHX_PUBLIC_NAME:?the public name of the platform, the token of robots.txt (M6-11)}/${EARTHX_RELEASE_COMMIT:-dev} (+https://${EARTHX_DOMAIN:?the public name of the platform, without scheme (M6-04)}/about/crawler)
+
 # M6-06 (H3 = 1, adr/0042 §6.3): the password of Postgres as a file, never in the environment. libpq, and asyncpg in
 # api, read PGPASSFILE (`postgres:5432:<db>:<user>:<password>`, mode 0600) when PGPASSWORD is unset. Every service that
 # reads it runs as root in its container, so one file serves all of them (docs/plans/m6/m6-06-secrets.md §2.1).
 x-db-env: &db-env
   PGPASSWORD: !reset null
   PGPASSFILE: /run/secrets/pgpass
+  EARTHX_USER_AGENT: *user-agent
 
 x-db-secret: &db-secret
   source: pgpass
   target: /run/secrets/pgpass
 
-# A service that connects to Postgres.
+# A service that connects to Postgres; every one of them may read sources, so it carries the User-Agent too.
 x-db: &db
   <<: *app
   environment: *db-env
@@ -71,6 +78,8 @@ x-harvest-step: &harvest-step
 
 x-measure: &measure
   <<: *app
+  environment:
+    EARTHX_USER_AGENT: *user-agent
   deploy:
     resources:
       limits: {memory: 2g, cpus: "2"}
@@ -320,8 +329,17 @@ services:
       EARTHX_DOMAIN: ${EARTHX_DOMAIN:?the public name of the platform, without scheme (M6-04)}
       EARTHX_ACME_CA: ${EARTHX_ACME_CA:?the ACME directory of Let's Encrypt, staging first (M6-04)}
       S3_PUBLIC_ENDPOINT: https://fsn1.your-objectstorage.com
+      # The page /about/crawler (M6-11): the name of the User-Agent, the contact for operators of the sources and the
+      # server's own DNS name its reverse DNS points to (Q6 = 2).
+      EARTHX_PUBLIC_NAME: ${EARTHX_PUBLIC_NAME:?the public name of the platform, the token of robots.txt (M6-11)}
+      EARTHX_CONTACT: ${EARTHX_CONTACT:?the mail address for operators of the sources (M6-11)}
+      EARTHX_SERVER_NAME: ${EARTHX_SERVER_NAME:?the DNS name of the server, its reverse DNS (M6-11)}
     volumes:
       - ./deploy/proxy/Caddyfile:/etc/caddy/Caddyfile:ro
+      # Directories, not files: release.sh checks the release out in this checkout, and a directory shows the new
+      # files where a file mount would keep the old one. The templates read hosts.yaml on every request.
+      - ./deploy/proxy/about:/var/www/about:ro
+      - ./backend/catalog:/var/www/catalog:ro
       - type: image
         source: ${EARTHX_IMAGE_FRONTEND:?the frontend image with digest (M6-07)}
         target: /srv

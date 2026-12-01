@@ -4,7 +4,8 @@
 #   EARTHX_ACME_CA        the ACME directory: Let's Encrypt staging first, then production (plan §6)
 #   S3_PUBLIC_ENDPOINT    the endpoint signed result links point to, for the CSP (adr/0015 §6.3)
 # No name, address or secret in this file. backend/tests/compose/test_proxy.py keeps the paths below the same as the
-# proxy of frontend/vite.config.ts; deploy/proxy/check.sh runs this file against stand-ins (plan §5).
+# proxy of frontend/vite.config.ts; deploy/proxy/check.sh runs this file against stand-ins (plan §5). The page
+# /about/crawler (M6-11) reads EARTHX_PUBLIC_NAME, EARTHX_CONTACT and EARTHX_SERVER_NAME as well.
 
 # F10 = 1: no full address of a visitor in any log; no query string (AOIs, search terms) and no request headers.
 (redacted) {
@@ -40,9 +41,10 @@
 	}
 	log_skip /health
 
-	# F6 = 1: closed until M6-12, except the health check of M6-09. The file holds `<user> <bcrypt hash>`, written by
-	# Otto with M6-06 (`caddy hash-password`); without it the proxy does not start.
-	@locked not path /health
+	# F6 = 1: closed until M6-12, except the health check of M6-09 and the page for operators of the sources (M6-11
+	# Q5 = 1). The file holds `<user> <bcrypt hash>`, written by Otto with M6-06 (`caddy hash-password`); without it
+	# the proxy does not start.
+	@locked not path /health /about/crawler
 	basic_auth @locked {
 		import /run/secrets/proxy-basic-auth
 	}
@@ -62,6 +64,17 @@
 
 	handle /health {
 		reverse_proxy api:8000
+	}
+
+	# Static pages of the proxy, one file each (M6-11): rendered by the templates from the files compose.prod.yaml mounts
+	# under /var/www, the page from deploy/proxy/about and hosts.yaml from backend/catalog of the release.
+	handle /about/crawler {
+		root * /var/www
+		rewrite * /about/crawler.html
+		templates
+		header Content-Type "text/html; charset=utf-8"
+		header Cache-Control "no-cache"
+		file_server
 	}
 
 	# The same paths as the proxy of the dev server (frontend/vite.config.ts), each with its subpaths.

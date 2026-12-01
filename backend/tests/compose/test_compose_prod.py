@@ -320,11 +320,60 @@ def test_it_names_no_value_of_a_secret() -> None:
                 pytest.fail(f"{name}: {variable} is set in compose.prod.yaml; it belongs in a file (adr/0042 §6.3)")
 
 
+# The one variable with a default: the release's commit in the User-Agent, `dev` where no release set it (M6-11 Q2).
+DEFAULTED = {"EARTHX_RELEASE_COMMIT:-dev"}
+
+
 def test_every_variable_it_reads_is_required() -> None:
     """No default: an unset value stops the command instead of falling back to a local build, Garage or a guess."""
     found = INTERPOLATION.findall(PROD_TEXT)
     assert found
-    assert [term for term in found if not REQUIRED.match(term)] == []
+    assert [term for term in found if not REQUIRED.match(term) and term not in DEFAULTED] == []
+    assert DEFAULTED <= set(found)
+
+
+# --- outbound requests (M6-11, docs/plans/m6/m6-11-ausgehende-ip.md) --------------------------------------------
+
+USER_AGENT = re.compile(
+    r"\$\{EARTHX_PUBLIC_NAME:\?[^}]+\}/\$\{EARTHX_RELEASE_COMMIT:-dev\} \(\+https://\$\{EARTHX_DOMAIN:\?[^}]+\}/about/crawler\)"
+)
+
+
+def _interpolate(value: str, values: dict[str, str]) -> str:
+    """Compose's interpolation for `${X:?…}` and `${X:-default}`, as far as this file uses it."""
+
+    def one(match: re.Match[str]) -> str:
+        name, sep, rest = re.fullmatch(r"([A-Z0-9_]+)(:[?-])?(.*)", match[1], re.S).groups()
+        if values.get(name):
+            return values[name]
+        assert sep == ":-", f"{name} is required"
+        return rest
+
+    return INTERPOLATION.sub(one, value)
+
+
+@pytest.mark.parametrize("name", KEPT)
+def test_every_service_that_reads_the_user_agent_gets_the_platforms(name: str) -> None:
+    """The gateway sends EARTHX_USER_AGENT on every request; without a value in the overlay a service of the server
+    would go out with the local default of the gateway."""
+    if "EARTHX_USER_AGENT" not in (BASE[name].get("environment") or {}):
+        return
+    assert USER_AGENT.fullmatch(str(_environment(name).get("EARTHX_USER_AGENT"))), name
+
+
+def test_the_user_agent_passes_the_gateways_check_and_names_its_token() -> None:
+    from earthx.gateway.policy import check_user_agent, product_token
+
+    template = _environment("api")["EARTHX_USER_AGENT"]
+    domain = "a-rather-long-name-of-a-platform.example.org"
+    for commit in ("f" * 40, None):
+        values = {"EARTHX_PUBLIC_NAME": "Probe", "EARTHX_DOMAIN": domain}
+        if commit:
+            values["EARTHX_RELEASE_COMMIT"] = commit
+        agent = _interpolate(template, values)
+        assert agent == f"Probe/{commit or 'dev'} (+https://{domain}/about/crawler)"
+        assert check_user_agent(agent) == agent
+        assert product_token(agent) == "Probe"
 
 
 def test_the_markers_keep_unknown_tags_out() -> None:

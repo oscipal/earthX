@@ -36,6 +36,9 @@ SETTINGS=(
   EARTHX_SECRETS_DIR
   EARTHX_DOMAIN
   EARTHX_ACME_CA
+  EARTHX_PUBLIC_NAME
+  EARTHX_CONTACT
+  EARTHX_SERVER_NAME
   S3_BUCKET
   EARTHX_IMAGE_POSTGRES
   EARTHX_IMAGE_APP
@@ -250,6 +253,31 @@ if [ -n "${values[proxy/basic_auth]+set}" ]; then
     ok "proxy/basic_auth: form"
   else
     fail "proxy/basic_auth: want '<user> <bcrypt hash>' from caddy hash-password"
+  fi
+fi
+
+# M6-11: the name is the token of robots.txt and the start of the User-Agent, so no slash, space or `@`; the contact is
+# one mail address; the server's name lies under the domain but is not the domain (Q6 = 2: a CDN in front of the domain
+# would separate reverse and forward DNS).
+name=$(setting EARTHX_PUBLIC_NAME)
+if [ -n "$name" ]; then
+  if [[ $name =~ ^[A-Za-z][A-Za-z0-9._-]{0,31}$ ]]; then ok "settings: EARTHX_PUBLIC_NAME form"; else
+    fail "settings: EARTHX_PUBLIC_NAME: want a letter, then up to 31 of A-Z a-z 0-9 . _ -"
+  fi
+fi
+contact=$(setting EARTHX_CONTACT)
+if [ -n "$contact" ]; then
+  if [[ $contact =~ ^[A-Za-z0-9._+-]+@[a-z0-9.-]+\.[a-z]+$ ]]; then ok "settings: EARTHX_CONTACT form"; else
+    fail "settings: EARTHX_CONTACT: want one mail address"
+  fi
+fi
+server=$(setting EARTHX_SERVER_NAME)
+domain=$(setting EARTHX_DOMAIN)
+if [ -n "$server" ] && [ -n "$domain" ]; then
+  if [[ $server =~ ^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]+$ && $server == *".$domain" ]]; then
+    ok "settings: EARTHX_SERVER_NAME lies under the domain"
+  else
+    fail "settings: EARTHX_SERVER_NAME: want a lower-case name under EARTHX_DOMAIN, not the domain itself"
   fi
 fi
 

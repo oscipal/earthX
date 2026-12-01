@@ -37,7 +37,8 @@ caddy respond --listen 127.0.0.3:8000 --header 'X-Stand-In: tiler' --header 'Con
   --header 'Cache-Control: public, max-age=3600' --header 'ETag: "tile-1"' \
   --header 'X-Content-Type-Options: stand-in' --body "$(head -c 2048 /dev/zero | tr '\0' 't')" >/dev/null 2>&1 &
 
-mkdir -p /srv/assets /run/secrets
+mkdir -p /srv/assets /run/secrets /var/www/catalog
+cp /check/catalog/hosts.yaml /var/www/catalog/hosts.yaml
 printf '<!doctype html><title>check</title>\n' >/srv/index.html
 head -c 4096 /dev/zero | tr '\0' 'a' >/srv/assets/app-check.js
 printf 'check %s\n' "$(caddy hash-password --plaintext check)" >/run/secrets/proxy-basic-auth
@@ -55,10 +56,12 @@ until get /health && [ "$status" = 200 ]; do
   sleep 1
 done
 
-# Lock (F6 = 1): only /health is open.
+# Lock (F6 = 1): only /health and the page for operators of the sources (M6-11 Q5 = 1) are open.
 get /health
 expect '/health ohne Anmeldung' "$status $(header X-Stand-In)" '200 api'
-for p in / /assets/app-check.js $(paths api) $(paths tiler); do
+get /about/crawler
+expect '/about/crawler ohne Anmeldung' "$status" 200
+for p in / /assets/app-check.js /about /about/crawler/x /about/crawler.html /about/crawler.html/ $(paths api) $(paths tiler); do
   get "$p"
   [ "$status" = 401 ] || bad "$p ohne Anmeldung: $status statt 401"
 done
@@ -80,8 +83,40 @@ expect 'index.html wird jedes Mal geprueft' "$(header Cache-Control)" 'no-cache'
 get /no-such-page --header "$AUTH"
 expect 'unbekannter Pfad' "$status" 404
 
+# The page /about/crawler (M6-11): rendered from hosts.yaml and the environment, every value escaped.
+get /about/crawler
+expect 'Seite: Content-Type' "$(header Content-Type)" 'text/html; charset=utf-8'
+expect 'Seite: wird jedes Mal geprueft' "$(header Cache-Control)" 'no-cache'
+hosts=$(grep -c '^  [a-z0-9.-]*:$' /var/www/catalog/hosts.yaml)
+rows=$(grep -c '^<tr><td>' "$B")
+if [ "$hosts" -gt 0 ] && [ "$rows" = "$hosts" ]; then ok "Seite: eine Zeile je Host ($rows)"; else bad "Seite: $rows Zeilen, $hosts Hosts"; fi
+grep -q '<h1>About the Probe crawler</h1>' "$B" && ok 'Seite: Name eingesetzt' || bad 'Seite: Name fehlt'
+grep -q 'Probe/&lt;release&gt; (+https://localhost/about/crawler)' "$B" && ok 'Seite: User-Agent' || bad 'Seite: User-Agent'
+if grep -qF 'mailto:a&#34;b&lt;c&gt;&amp;d@probe.invalid' "$B" && grep -qF 'srv&#39;&lt;i&gt;&amp;.probe.invalid' "$B"; then
+  ok 'Seite: Werte aus der Umgebung maskiert'
+else
+  bad 'Seite: Werte aus der Umgebung nicht maskiert'
+fi
+if grep -Eq '\{\{|\}\}|reason|Otto|M5-|adr/' "$B"; then bad 'Seite: Template-Rest oder interner Verweis'; else ok 'Seite: ohne Template-Rest und interne Verweise'; fi
+# A hosts.yaml full of what HTML must escape: nothing of it may come out as markup.
+cat >/var/www/catalog/hosts.yaml <<'YAML'
+hosts:
+  "<script>\"&x":
+    connections: "<b>&\""
+    interval_s: "</td>&'"
+    timeout_s: "<i>"
+YAML
+get /about/crawler
+if [ "$status" = 200 ] && grep -qF '<tr><td>&lt;script&gt;&#34;&amp;x</td><td>&lt;b&gt;&amp;&#34;</td><td>&lt;/td&gt;&amp;&#39;</td><td>&lt;i&gt;</td></tr>' "$B" \
+  && ! grep -qE '<script|<b>|<i>|</td>&' "$B"; then
+  ok 'Seite: Werte aus hosts.yaml maskiert'
+else
+  bad 'Seite: Werte aus hosts.yaml nicht maskiert'
+fi
+cp /check/catalog/hosts.yaml /var/www/catalog/hosts.yaml
+
 # Headers on the page, on api and on tiler; a header of the same name from upstream is replaced, not doubled.
-for p in / /stac /collections/x/tiles/1/2/3.png; do
+for p in / /stac /collections/x/tiles/1/2/3.png /about/crawler; do
   get "$p" --header "$AUTH"
   expect "$p HSTS" "$(header Strict-Transport-Security)" 'max-age=31536000'
   expect "$p X-Content-Type-Options" "$(header X-Content-Type-Options)" 'nosniff'
