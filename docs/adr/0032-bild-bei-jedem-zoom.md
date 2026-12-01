@@ -247,6 +247,13 @@ Prinzip 1 (`projektuebersicht.md` §2): „Abgeleitete Produkte (…) werden nur
 - **Ohne Bestätigung läuft sie ab.** Eine Quelle, die verschwindet oder sich nicht mehr prüfen lässt, hinterlässt nach spätestens 31 Tagen nichts.
 - Die Auslegung gilt nur für Übersichtspyramiden. Job-Ergebnisse bleiben bei 7 Tagen ohne Verlängerung (`architekturplan.md` 12.3, Q10).
 
+**Nachtrag 2026-12-01 (`adr/0039` F3, F6): Die Auslegung gilt auch für `display/`.** Otto hat das am 28.11.2026 mit `adr/0039` F3 = 1 entschieden (F6 = 1 für gewandelte Raster mit „Frist wie F3“); dieser Nachtrag trägt es hier nach, damit die Auslegung an einer Stelle steht. Für Dateien unter `display/` (`adr/0039` §5.2: Vektor-Dateien als FlatGeobuf und PMTiles mit `style.json`, später gewandelte Raster-Kopien) gilt dasselbe wie für Übersichtspyramiden:
+
+- Jedes Objekt hat ein Ablaufdatum, 30 Tage ab der letzten Bestätigung der Fassung (Lebenszyklus-Regel 31 Tage auf `display/`).
+- Eine Verlängerung ist zulässig, wenn eine Prüfung an der Quelle die Fassung bestätigt hat (`HEAD` bzw. bedingte Anfrage über `gateway`); hat sich die Fassung geändert, wird neu importiert.
+- Ohne Bestätigung läuft das Objekt ab. Eine Quelle, die verschwindet oder sich nicht mehr prüfen lässt, hinterlässt nach spätestens 31 Tagen nichts.
+- Unverändert bleiben die Grenzen dieses Abschnitts: Die Auslegung gilt nicht für Job-Ergebnisse (7 Tage ohne Verlängerung), und kein Objekt ist ein eigener Bestand neben der Quelle.
+
 ---
 
 ## 6. Punkt 2: Szenen-Datensätze
