@@ -92,12 +92,41 @@ def test_the_content_names_the_format_not_the_address(tmp_path: Path, head: byte
     assert vector_import._sniff(path) == extension
 
 
-@pytest.mark.parametrize("head", [b"%PDF-1.7", b"<html><body>Not found</body></html>", b"", b"\x00\x01"])
-def test_an_unknown_content_stays_listed(tmp_path: Path, head: bytes) -> None:
+@pytest.mark.parametrize(
+    ("head", "content_type", "kind"),
+    [(b"%PDF-1.7", "application/pdf", "pdf"), (b"", None, "empty"), (b"\x00\x01\xff", "application/octet-stream", "binary"),
+     (b"\x00\x00\x27\x0a\x00\x00", "application/x-esri-shape", "shp"), (b"name;value\n1;2\n", "text/csv", "text")],
+)
+def test_an_unknown_content_stays_listed_with_its_media_type_and_kind(
+    tmp_path: Path, head: bytes, content_type: str | None, kind: str
+) -> None:
     path = tmp_path / "source.bin"
     path.write_bytes(head)
-    with pytest.raises(ImportFailed, match="format_unknown"):
-        vector_import._sniff(path)
+    with pytest.raises(ImportFailed, match="format_unknown") as caught:
+        vector_import._sniff(path, content_type)
+    assert caught.value.detail == (f"ctype:{content_type or 'none'}", f"head:{kind}")
+
+
+@pytest.mark.parametrize(
+    ("head", "content_type"),
+    [(b"<!DOCTYPE html><html><head>", "text/html; charset=utf-8"), (b"\n  <html lang='de'>", None),
+     (b"{\"type\": \"x\"}", "text/html")],
+)
+def test_a_page_instead_of_a_file_is_a_landing_page(tmp_path: Path, head: bytes, content_type: str | None) -> None:
+    """Otto, 01.12.2026: a page where a file was promised is `landing_page`, not `format_unknown`."""
+    path = tmp_path / "source.bin"
+    path.write_bytes(head)
+    with pytest.raises(ImportFailed, match="landing_page") as caught:
+        vector_import._sniff(path, content_type)
+    assert caught.value.detail[0].startswith("ctype:")
+
+
+def test_a_detail_never_carries_an_address(tmp_path: Path) -> None:
+    path = tmp_path / "source.bin"
+    path.write_bytes(b"\x00")
+    with pytest.raises(ImportFailed) as caught:
+        vector_import._sniff(path, "application/x-https://evil.example.org/path?x=1")
+    assert all(":" not in item.split(":", 1)[1] for item in caught.value.detail)
 
 
 @pytest.mark.parametrize("name", ["/etc/passwd.shp", "../up.shp", "a/../../up.shp", "C:/x.shp", "\\abs.shp"])
@@ -128,6 +157,7 @@ def test_the_one_dataset_of_a_zip_is_extracted_under_a_name_of_ours(tmp_path: Pa
     ("members", "code"),
     [
         ({"readme.txt": b"x", "meta.xml": b"<x/>"}, "zip_none"),
+        ({"a.gdb/x.gdbtable": b"x", "b.shp": b"x"}, "zip_many"),
         ({"a.geojson": b"{}", "b.gpkg": b"x"}, "zip_many"),
         ({"a.shp": b"x", "b.shp": b"x"}, "zip_many"),
         ({"a.shp": b"x", "a.dbf": b"x"}, "zip_shapefile_incomplete"),
@@ -176,6 +206,40 @@ def test_the_number_of_members_is_read_before_the_central_directory(tmp_path: Pa
     (tmp_path / "no.zip").write_bytes(b"PK\x03\x04 no end")
     with pytest.raises(ImportFailed, match="zip_invalid"):
         vector_import._zip_entries(tmp_path / "no.zip")
+
+
+def test_a_zip_without_a_dataset_names_its_extensions(tmp_path: Path) -> None:
+    """Otto, 01.12.2026: which extensions a `zip_none` holds, most frequent first, with `dir:yes` for folders."""
+    _zip(tmp_path / "in.zip", {"a/model.ili": b"", "a/data.xtf": b"", "a/more.xtf": b"", "readme": b"",
+                               "Weird.Name.TOOLONGEXTENSION": b""})
+    with pytest.raises(ImportFailed, match="zip_none") as caught:
+        vector_import._unpack(tmp_path / "in.zip", tmp_path / "out", ImportLimits())
+    assert caught.value.detail == ("ext:.xtf", "ext:.ili", "ext:.other", "ext:none", "dir:yes")
+
+
+def test_a_json_that_is_geojson_counts_and_one_that_is_not_does_not(tmp_path: Path) -> None:
+    feature = json.dumps(_collection(_fields(2))).encode()
+    _zip(tmp_path / "in.zip", {"daten/strassen.json": feature, "daten/metadata.json": b'{"title": "x"}'})
+    main = vector_import._unpack(tmp_path / "in.zip", tmp_path / "out", ImportLimits())
+    assert main.name == "dataset.geojson" and main.read_bytes() == feature
+
+
+def test_a_zip_that_holds_one_zip_is_opened_once_more(tmp_path: Path) -> None:
+    inner = _zip(tmp_path / "inner.zip", {"x.geojson": b"{}"})
+    _zip(tmp_path / "outer.zip", {"inner.zip": inner, "LIESMICH.txt": b"x"})
+    main = vector_import._unpack(tmp_path / "outer.zip", tmp_path / "w" / "out", ImportLimits())
+    assert main.name == "dataset.geojson"
+    _zip(tmp_path / "deeper.zip", {"outer.zip": (tmp_path / "outer.zip").read_bytes()})
+    with pytest.raises(ImportFailed, match="zip_none"):
+        vector_import._unpack(tmp_path / "deeper.zip", tmp_path / "w2" / "out", ImportLimits())
+
+
+def test_a_filegdb_is_its_flat_folder_and_nothing_else(tmp_path: Path) -> None:
+    _zip(tmp_path / "in.zip", {"x/Daten.gdb/a00000001.gdbtable": b"t", "x/Daten.gdb/gdb": b"g",
+                               "x/Daten.gdb/sub/other": b"o", "x/readme.pdf": b"%PDF"})
+    main = vector_import._unpack(tmp_path / "in.zip", tmp_path / "out", ImportLimits())
+    assert main == tmp_path / "out" / "dataset.gdb"
+    assert sorted(p.name for p in main.iterdir()) == ["a00000001.gdbtable", "gdb"]
 
 
 def test_too_many_members_and_a_broken_zip_stay_listed(tmp_path: Path) -> None:
@@ -392,3 +456,25 @@ def test_a_parquet_without_its_driver_is_a_note(tmp_path: Path) -> None:
         pytest.skip("this GDAL reads Parquet")
     with pytest.raises(ImportFailed, match="driver_missing"):
         run_import(_job(tmp_path / "w"), fetch=_fetching(b"PAR1 not much more"))
+
+
+@needs_tools
+def test_a_filegdb_in_a_zip_is_read_with_its_own_driver(tmp_path: Path) -> None:
+    source = tmp_path / "in.geojson"
+    source.write_text(json.dumps(_collection(_fields(15))))
+    made = subprocess.run(["ogr2ogr", "-f", "OpenFileGDB", str(tmp_path / "Daten.gdb"), str(source), "-nln", "flaechen"],
+                          capture_output=True)
+    if made.returncode != 0:
+        pytest.skip("this GDAL does not write FileGDB")
+    members = {f"Paket/Daten.gdb/{p.name}": p.read_bytes() for p in (tmp_path / "Daten.gdb").iterdir()}
+    result = run_import(_job(tmp_path / "w"), fetch=_fetching(_zip(tmp_path / "in.zip", members)))
+    assert result["outcome"] == "passed" and result["features"] == 15
+
+
+def test_a_page_from_the_fetch_is_a_landing_page_before_any_tool(tmp_path: Path) -> None:
+    def fetch(url: str, target: Path, max_bytes: int) -> tuple[int, str | None]:
+        target.write_bytes(b"<!doctype html><title>Download</title>")
+        return 40, "text/html"
+
+    with pytest.raises(ImportFailed, match="landing_page"):
+        run_import(_job(tmp_path / "w"), fetch=fetch, tools=Tools(ogr2ogr="no", ogrinfo="no", tippecanoe="no"))

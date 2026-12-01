@@ -75,11 +75,13 @@ _BEAT_S = 10.0
 
 
 class ImportFailed(Exception):
-    """The import ends here; ``code`` is the abort rule as a short name."""
+    """The import ends here; ``code`` is the abort rule as a short name, ``detail`` what the run counts of it (the
+    extensions in a ZIP, the media type of a page, the kind of robots rule), never an address or a name."""
 
-    def __init__(self, code: str) -> None:
+    def __init__(self, code: str, detail: tuple[str, ...] = ()) -> None:
         super().__init__(code)
         self.code = code
+        self.detail = detail
 
 
 @dataclass(frozen=True, slots=True)
@@ -108,14 +110,49 @@ class Tools:
 
 # --- the source file -------------------------------------------------------------------------------------------------
 
-#: The datasets a ZIP may hold, by extension; a shapefile is its `.shp` with the files of the same stem.
+#: The datasets a ZIP may hold, by extension; a shapefile is its `.shp` with the files of the same stem, a FileGDB the
+#: folder ending in `.gdb`, and a `.json` counts where its content is GeoJSON. INTERLIS (`.xtf`, `.itf`) and MapInfo are
+#: only counted: GDAL reads INTERLIS only with its model, and a MapInfo table may name other files (Otto, 01.12.2026:
+#: only what the drivers read safely).
 _DATASET_EXTENSIONS = (".shp", ".gpkg", ".geojson", ".kml", ".fgb", ".gml", ".parquet")
 _SHAPEFILE_PARTS = (".shp", ".shx", ".dbf", ".prj", ".cpg")
 _SAFE_NAME = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
+_EXTENSION = re.compile(r"^\.[a-z0-9]{1,8}$")
+#: The most extensions a note names (the most frequent first).
+_MOST_EXTENSIONS = 8
+_HTML = (b"<!doctype html", b"<html", b"<head", b"<body")
 
 
-def _sniff(path: Path) -> str:
-    """The extension the content of a downloaded file calls for; the address is never read for it (B8)."""
+def _token(prefix: str, value: str) -> str:
+    """A detail of a note: lowercase letters, digits and ``.+/-`` only, at most 32 after the prefix; never an address."""
+    cleaned = re.sub(r"[^a-z0-9.+/-]", "", value.lower())[:32]
+    return f"{prefix}:{cleaned or 'none'}"
+
+
+def _head_kind(head: bytes) -> str:
+    """What the first bytes of a file look like, as one word: no content is kept."""
+    text = head.lstrip(b"\xef\xbb\xbf \t\r\n").lower()
+    if not head:
+        return "empty"
+    if text.startswith(_HTML) or b"<html" in text[:1024]:
+        return "html"
+    if text.startswith(b"%pdf"):
+        return "pdf"
+    if head.startswith(b"\x00\x00\x27\x0a"):
+        return "shp"  # the main file of a shapefile alone, without its .dbf and .shx
+    if text[:1] == b"<":
+        return "xml"
+    if text[:1] in (b"{", b"["):
+        return "json"
+    if all(32 <= byte < 127 or byte in (9, 10, 13) for byte in head[:512]):
+        return "text"
+    return "binary"
+
+
+def _sniff(path: Path, content_type: str | None = None) -> str:
+    """The extension the content of a downloaded file calls for; the address is never read for it (B8). A page instead
+    of a file is ``landing_page``; anything else unknown is ``format_unknown`` with its media type and the kind of its
+    first bytes as detail (Otto, 01.12.2026)."""
     with path.open("rb") as file:
         head = file.read(4096)
     if head.startswith(b"PK\x03\x04"):
@@ -126,6 +163,10 @@ def _sniff(path: Path) -> str:
         return ".fgb"
     if head.startswith(b"PAR1"):
         return ".parquet"
+    kind = _head_kind(head)
+    detail = (_token("ctype", (content_type or "none").split(";")[0].strip()), f"head:{kind}")
+    if kind == "html" or (content_type or "").split(";")[0].strip().lower() in ("text/html", "application/xhtml+xml"):
+        raise ImportFailed("landing_page", detail)
     text = head.lstrip(b"\xef\xbb\xbf \t\r\n")
     if text[:1] in (b"{", b"["):
         return ".geojson"
@@ -135,7 +176,7 @@ def _sniff(path: Path) -> str:
             return ".kml"
         if b"gml" in lower or b"featurecollection" in lower:
             return ".gml"
-    raise ImportFailed("format_unknown")
+    raise ImportFailed("format_unknown", detail)
 
 
 def _member_parts(name: str) -> list[str] | None:
@@ -164,10 +205,32 @@ def _zip_entries(archive: Path) -> int:
     return struct.unpack_from("<H", tail, at + 10)[0]
 
 
-def _unpack(archive: Path, target: Path, limits: ImportLimits) -> Path:
+def _extensions(names: list[str]) -> tuple[str, ...]:
+    """The extensions of the files of a ZIP, most frequent first, as details of a note; ``dir:yes`` where files lie in
+    folders. No name of a file is kept."""
+    counts: dict[str, int] = {}
+    for name in names:
+        leaf = name.rsplit("/", 1)[-1]
+        extension = "." + leaf.rsplit(".", 1)[1] if "." in leaf else "none"
+        if extension != "none" and not _EXTENSION.match(extension):
+            extension = ".other"
+        counts[extension] = counts.get(extension, 0) + 1
+    ordered = sorted(counts.items(), key=lambda item: (-item[1], item[0]))[:_MOST_EXTENSIONS]
+    folders = ("dir:yes",) if any("/" in name for name in names) else ()
+    return (*(f"ext:{extension}" for extension, _ in ordered), *folders)
+
+
+def _looks_like_geojson(zipped: zipfile.ZipFile, info: zipfile.ZipInfo) -> bool:
+    with zipped.open(info) as member:
+        head = member.read(4096)
+    return b'"FeatureCollection"' in head or b'"Feature"' in head
+
+
+def _unpack(archive: Path, target: Path, limits: ImportLimits, *, depth: int = 0) -> Path:
     """The one dataset of a ZIP, extracted into ``target``; abort rule 9 for none, several, a path outside or too much.
 
-    Never trusts the sizes the ZIP declares: every member is read in pieces with a running total.
+    Never trusts the sizes the ZIP declares: every member is read in pieces with a running total. A ZIP that holds
+    nothing but one ZIP is opened once more (``depth`` 1). ``zip_none`` and ``zip_many`` name the extensions found.
     """
     if _zip_entries(archive) > limits.max_zip_members:
         raise ImportFailed("zip_too_large")
@@ -181,30 +244,39 @@ def _unpack(archive: Path, target: Path, limits: ImportLimits) -> Path:
                 parts = _member_parts(info.filename)
                 if parts is not None:
                     files["/".join(parts).lower()] = info
-            datasets = [name for name in files if name.endswith(_DATASET_EXTENSIONS)]
+            names = sorted(files)
+            gdbs = sorted({name[: name.index(".gdb/") + 4] for name in names if ".gdb/" in name})
+            datasets = [name for name in names if name.endswith(_DATASET_EXTENSIONS) and ".gdb/" not in name]
+            datasets += [name for name in names if name.endswith(".json") and ".gdb/" not in name
+                         and _looks_like_geojson(zipped, files[name])]
+            datasets += gdbs
             if not datasets:
-                raise ImportFailed("zip_none")
+                inner = [name for name in names if name.endswith(".zip")]
+                if len(inner) == 1 and len(names) - 1 <= 3 and depth == 0:
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    nested = target.parent / "nested.zip"
+                    _copy_member(zipped, files[inner[0]], nested, limits.max_unpacked_bytes)
+                    return _unpack(nested, target, limits, depth=1)
+                raise ImportFailed("zip_none", _extensions(names))
             if len(datasets) > 1:
-                raise ImportFailed("zip_many")
+                raise ImportFailed("zip_many", _extensions(names))
             chosen = datasets[0]
+            target.mkdir(parents=True, exist_ok=True)
+            if chosen in gdbs:
+                return _unpack_gdb(zipped, files, chosen, target, limits)
             stem, extension = chosen.rsplit(".", 1)
+            if extension == "json":
+                extension = "geojson"
             wanted = (
                 {f"{stem}{part}": part for part in _SHAPEFILE_PARTS}
                 if extension == "shp"
                 else {chosen: f".{extension}", f"{stem}.xsd": ".xsd"}
             )
-            target.mkdir(parents=True, exist_ok=True)
             total = 0
             for name, suffix in wanted.items():
                 info = files.get(name)
-                if info is None:
-                    continue
-                with zipped.open(info) as source, (target / f"dataset{suffix}").open("wb") as out:
-                    while chunk := source.read(1024 * 1024):
-                        total += len(chunk)
-                        if total > limits.max_unpacked_bytes:
-                            raise ImportFailed("zip_too_large")
-                        out.write(chunk)
+                if info is not None:
+                    total += _copy_member(zipped, info, target / f"dataset{suffix}", limits.max_unpacked_bytes - total)
     except (zipfile.BadZipFile, NotImplementedError, EOFError, zipfile.LargeZipFile, zlib.error, RuntimeError):
         # RuntimeError: an encrypted member (its text names the member, so it is not kept).
         raise ImportFailed("zip_invalid") from None
@@ -212,6 +284,37 @@ def _unpack(archive: Path, target: Path, limits: ImportLimits) -> Path:
     if extension == "shp" and not ((target / "dataset.dbf").exists() and (target / "dataset.shx").exists()):
         raise ImportFailed("zip_shapefile_incomplete")
     return main
+
+
+def _copy_member(zipped: zipfile.ZipFile, info: zipfile.ZipInfo, path: Path, budget: int) -> int:
+    """Copy one member to ``path`` in pieces under ``budget`` bytes; the bytes written."""
+    written = 0
+    with zipped.open(info) as source, path.open("wb") as out:
+        while chunk := source.read(1024 * 1024):
+            written += len(chunk)
+            if written > budget:
+                raise ImportFailed("zip_too_large")
+            out.write(chunk)
+    return written
+
+
+def _unpack_gdb(
+    zipped: zipfile.ZipFile, files: dict[str, zipfile.ZipInfo], folder: str, target: Path, limits: ImportLimits
+) -> Path:
+    """A FileGDB: the files directly in its folder, read by GDAL's own driver ``OpenFileGDB`` (no SDK)."""
+    gdb = target / "dataset.gdb"
+    gdb.mkdir(parents=True, exist_ok=True)
+    total = 0
+    for name, info in files.items():
+        if not name.startswith(folder + "/"):
+            continue
+        leaf = name[len(folder) + 1 :]
+        if "/" in leaf or not _SAFE_NAME.match(leaf):
+            continue  # a FileGDB is one flat folder; anything else is not part of it
+        total += _copy_member(zipped, info, gdb / leaf, limits.max_unpacked_bytes - total)
+    if total == 0:
+        raise ImportFailed("zip_none", ("ext:.gdb",))
+    return gdb
 
 
 # --- the tools -------------------------------------------------------------------------------------------------------
@@ -381,6 +484,7 @@ _DRIVERS = {
     ".fgb": ("FlatGeobuf",),
     ".gml": ("GML",),
     ".parquet": ("Parquet",),
+    ".gdb": ("OpenFileGDB",),
 }
 
 
@@ -495,15 +599,16 @@ def _check(workdir: Path, bounds: tuple[float, float, float, float], style: Mapp
     return {"outcome": "passed", "check_reason": "ok", "readback": tiles}
 
 
-def gateway_fetch(pacer: Pacer) -> Callable[[str, Path, int], int]:
+def gateway_fetch(pacer: Pacer) -> Callable[[str, Path, int], tuple[int, str | None]]:
     """The ``fetch`` of :func:`run_import` in the worker: the file through ``gateway`` on the host's turn, which the
     supervisor keeps (:mod:`earthx.readers.vector_source`); `jobs` itself may not reach `readers`."""
 
-    def fetch(url: str, target: Path, max_bytes: int) -> int:
+    def fetch(url: str, target: Path, max_bytes: int) -> tuple[int, str | None]:
         try:
-            return fetch_source(url, target, max_bytes=max_bytes, pacer=pacer).bytes
+            facts = fetch_source(url, target, max_bytes=max_bytes, pacer=pacer)
         except SourceFailed as failed:
-            raise ImportFailed(failed.code) from None
+            raise ImportFailed(failed.code, failed.detail) from None
+        return facts.bytes, facts.content_type
 
     return fetch
 
@@ -511,14 +616,15 @@ def gateway_fetch(pacer: Pacer) -> Callable[[str, Path, int], int]:
 def run_import(
     workdir: Path,
     *,
-    fetch: Callable[[str, Path, int], int],
+    fetch: Callable[[str, Path, int], int | tuple[int, str | None]],
     beat: Callable[[float], None] = lambda _peak: None,
     limits: ImportLimits = ImportLimits(),  # noqa: B008 - frozen
     tools: Tools = Tools(),  # noqa: B008 - frozen
 ) -> dict[str, Any]:
     """Import the file ``job.json`` names; writes the files of the module doc and returns the result.
 
-    ``fetch(url, target, max_bytes)`` puts the source on disk and returns its size, or raises :class:`ImportFailed`.
+    ``fetch(url, target, max_bytes)`` puts the source on disk and returns its size (and its media type, which names a
+    page instead of a file), or raises :class:`ImportFailed`.
     ``beat(peak_mb)`` is called at least every few seconds while a tool runs, so that the worker sees the child live.
     """
     job = json.loads((workdir / JOB_NAME).read_text(encoding="utf-8"))
@@ -526,8 +632,9 @@ def run_import(
     runner = _Runner(limits, time.monotonic() + limits.seconds, beat)
 
     source = workdir / "source.bin"
-    source_bytes = fetch(url, source, limits.max_source_bytes)
-    kind = _sniff(source)
+    fetched = fetch(url, source, limits.max_source_bytes)
+    source_bytes, content_type = fetched if isinstance(fetched, tuple) else (fetched, None)
+    kind = _sniff(source, content_type)
     if kind == ".zip":
         path = _unpack(source, workdir / "unpacked", limits)
         source.unlink()
@@ -556,8 +663,12 @@ def run_import(
     if len(selected) < len(fields):
         arguments += ["-select", ",".join(selected)]
     runner.run(arguments, cwd=workdir)
-    path.unlink(missing_ok=True)
+    if path.is_dir():
+        shutil.rmtree(path, ignore_errors=True)  # a FileGDB is a folder
+    else:
+        path.unlink(missing_ok=True)
     shutil.rmtree(workdir / "unpacked", ignore_errors=True)
+    (workdir / "nested.zip").unlink(missing_ok=True)
 
     data = _the_layer(_info(runner, tools, workdir / DATA_NAME, workdir))
     features = int(data.get("featureCount") or 0)

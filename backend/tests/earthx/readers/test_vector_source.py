@@ -89,6 +89,8 @@ def test_a_refusal_is_a_code_and_still_accounted(tmp_path: Path, site: Callable,
     assert not (tmp_path / "s.bin").exists()
     if code == "http_429":
         assert turns.accounts[0][3] == 120.0
+    if code == "robots":
+        assert caught.value.detail == ("group:star", "rule:prefix", "depth:1"), "the kind of rule, no path"
 
 
 def test_no_answer_is_unreachable(tmp_path: Path) -> None:

@@ -56,11 +56,13 @@ class Pacer(Protocol):
 
 
 class SourceFailed(Exception):
-    """The source gave no file to import; ``code`` is the reason as a short name, never an address."""
+    """The source gave no file to import; ``code`` is the reason as a short name, never an address; ``detail`` what the
+    run counts of it (for ``robots``: whose group and what kind of rule decided, without its path)."""
 
-    def __init__(self, code: str) -> None:
+    def __init__(self, code: str, detail: tuple[str, ...] = ()) -> None:
         super().__init__(code)
         self.code = code
+        self.detail = detail
 
 
 @dataclass(frozen=True, slots=True)
@@ -144,7 +146,8 @@ def fetch_source(
         )
         if isinstance(error, UpstreamError) and error.retry_after and error.retry_after.strip().isdigit():
             retry_after = float(error.retry_after.strip())
-        raise SourceFailed(_code(error, host)) from None
+        raise SourceFailed(_code(error, host), getattr(error, "rule", ()) if isinstance(error, RobotsDisallowed) else ()
+                           ) from None
     except OSError:
         # The gateway maps every error of the wire; what is left is the local disk, no fault of the host.
         raise SourceFailed("disk_space") from None
