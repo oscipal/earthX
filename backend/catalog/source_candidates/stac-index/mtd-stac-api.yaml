@@ -11,5 +11,54 @@ kind: api
 access: public
 index_updated: '2025-09-22T13:40:53.309Z'
 known_as: null
-check: null
+check:
+  result: passed
+  checked_on: 2026-12-01
+  stac_version: 1.0.0
+  conformance:
+  - http://www.opengis.net/spec/cql2/1.0/conf/basic-cql2
+  - http://www.opengis.net/spec/cql2/1.0/conf/cql2-json
+  - http://www.opengis.net/spec/cql2/1.0/conf/cql2-text
+  - http://www.opengis.net/spec/ogcapi-common-2/1.0/conf/simple-query
+  - http://www.opengis.net/spec/ogcapi-features-1/1.0/conf/core
+  - http://www.opengis.net/spec/ogcapi-features-1/1.0/conf/geojson
+  - http://www.opengis.net/spec/ogcapi-features-1/1.0/conf/oas30
+  - http://www.opengis.net/spec/ogcapi-features-3/1.0/conf/features-filter
+  - http://www.opengis.net/spec/ogcapi-features-3/1.0/conf/filter
+  - https://api.stacspec.org/v1.0.0-rc.1/collection-search
+  - https://api.stacspec.org/v1.0.0-rc.1/collection-search#fields
+  - https://api.stacspec.org/v1.0.0-rc.1/collection-search#filter
+  - https://api.stacspec.org/v1.0.0-rc.1/collection-search#free-text
+  - https://api.stacspec.org/v1.0.0-rc.1/collection-search#query
+  - https://api.stacspec.org/v1.0.0-rc.1/collection-search#sort
+  - https://api.stacspec.org/v1.0.0-rc.2/item-search#filter
+  - https://api.stacspec.org/v1.0.0/collections
+  - https://api.stacspec.org/v1.0.0/collections/extensions/transaction
+  - https://api.stacspec.org/v1.0.0/core
+  - https://api.stacspec.org/v1.0.0/item-search
+  - https://api.stacspec.org/v1.0.0/item-search#fields
+  - https://api.stacspec.org/v1.0.0/item-search#query
+  - https://api.stacspec.org/v1.0.0/item-search#sort
+  - https://api.stacspec.org/v1.0.0/ogcapi-features
+  - https://api.stacspec.org/v1.0.0/ogcapi-features#fields
+  - https://api.stacspec.org/v1.0.0/ogcapi-features#query
+  - https://api.stacspec.org/v1.0.0/ogcapi-features#sort
+  - https://api.stacspec.org/v1.0.0/ogcapi-features/extensions/transaction
+  capabilities:
+    core: true
+    collections: true
+    item_search: true
+    filter: true
+    cql2_json: true
+    cql2_text: true
+    query: true
+    sort: true
+    fields: true
+    collection_search: true
+    free_text: true
+  search_methods:
+  - GET
+  - POST
+  root_type: Catalog
+  children: 0
 decision: pending
