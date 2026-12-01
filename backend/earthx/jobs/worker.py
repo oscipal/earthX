@@ -7,8 +7,7 @@ a connection of its own: it builds overview pyramids in a child and is no slot (
 With ``display`` it holds one more, ``display``, for the vector imports of the display way
 (:mod:`earthx.jobs.display_import`). A slot picks up a run, writes the recipe into a work directory, starts a child
 through ``get_context("spawn")``, and then only watches: it reads the pipe, renews the lease, writes the progress,
-passes on a cancel, and
-decides from what the child said, or did not say, how the run ends.
+passes on a cancel, and decides from what the child said, or did not say, how the run ends.
 
 **What the supervisor never does.** It imports neither `processing` nor `submit`: it needs
 no GDAL and no recipe model (plan M4-08a K3), and the child, which does, is named by
