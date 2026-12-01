@@ -1,0 +1,110 @@
+# A candidate for a full entry (M5-20 plan §14.1; adr/0031 §4.4, §8), written by `discovery propose` in a harvest run.
+# What was harvested, the proposed id and how the full entry takes over the listed row (`takeover`), the licence with
+# its decision by rules (F15 = 1) and the result of Verify. The fields under `onboarding` are for the onboarding of the
+# full entry. To take a candidate out, block its entry in backend/catalog/blocked.yaml; this file is never deleted.
+source_id: opendata-swiss
+source_key: 97b1a8ad-bf81-4e4a-889b-3b6319864b21
+listed_id: opendata-swiss.97b1a8ad-bf81-4e4a-889b-3b6319864b21
+listed_state: published
+first_proposed: 2026-12-01
+proposed_id: plan-dufour
+takeover:
+  via: also_listed_as
+  key: also:opendata-swiss:HISTO_PLAN_DUFOUR@canton-geneve
+  also_listed_as:
+  - opendata-swiss:HISTO_PLAN_DUFOUR@canton-geneve
+harvested:
+  title: Plan Dufour
+  description: Le cadastre est l'ensemble des documents établis à la suite de mensurations
+    et d'opérations administratives destinés à permettre la détermination et la garantie
+    des propriétés foncières d'un territoire. Son produit phare en est le plan du
+    registre foncier également appelé plan cadastral. Sa première réalisation, entre
+    1843 et 1856, est réalisée sous le contrôle Guillaume-Henri Dufour. Ce cadastre,
+    dit « Cadastre genevois » ou « Cadastre Dufour », est constitué par les plans
+    des communes, Ville de Genève non comprise. Ces plans ont été mis à jour par ajout
+    de données et biffage. Ils ont été remplacés graduellement, rythme des nouvelles
+    mensurations, par des plans numérises. Cette diffusion est un assemblage des plans
+    des communes, sans la Ville de Genève exporté à une résolution de pixel de 12cm.
+  publisher: Kanton Genf
+  keywords:
+  - boundaries
+  - addresses
+  - cadastre
+  doi: null
+  licence_statements:
+  - https://opendata.swiss/terms-of-use#terms_open
+  bbox:
+  - 5.9548
+  - 46.1305
+  - 6.2812
+  - 46.3318
+  extent_basis: place
+  temporal:
+  - null
+  - null
+  source_url: https://opendata.swiss/de/dataset/plan-dufour
+  landing_url: https://opendata.swiss/de/dataset/plan-dufour
+  distributions:
+  - href: https://raster.sitg.ge.ch/arcgis/rest/services
+    format: API
+    media_type: null
+    title: '0'
+  - href: https://ge.ch/sitg/geodata/SITG/COG-DATA/HISTO_PLAN_DUFOUR.tif
+    format: TIFF
+    media_type: image/tiff
+    title: TIFF_COG
+licence:
+  license_ref:
+  - opendata-swiss-open
+  license_rule: opendata-swiss/Kanton Genf/opendata-swiss-open
+  license:
+    spdx_id: null
+    name: 'opendata.swiss: Freie Nutzung'
+    url: https://opendata.swiss/en/terms-of-use#terms_open
+    commercial_use: true
+    distribution: true
+    derivatives: true
+    share_alike: false
+    attribution_required: false
+    tier: processing
+    attribution_modified: null
+    attribution_unmodified: null
+    terms_url: null
+  legal_status: cleared
+  decided_by: rules
+  decided_on: 2026-12-01
+verify:
+  checked_on: 2026-12-01
+  files:
+  - href: https://ge.ch/sitg/geodata/SITG/COG-DATA/HISTO_PLAN_DUFOUR.tif
+    outcome: passed
+    reason: ok
+    status: 206
+    media_type: image/tiff
+    length: 15498869065
+    accept_ranges: bytes
+    partial: true
+    cors: any
+    final_host: ge.ch
+    format:
+      format: cog
+      tiff:
+        width: 373193
+        height: 272817
+        bands: 3
+        data_type: uint8
+        tiled: true
+        tile_size:
+        - 512
+        - 512
+        overviews: 10
+        epsg: 2056
+        nodata: null
+      big_tiff: true
+  items: 0
+  account: none
+  data_region: null
+onboarding:
+  way: null
+  profile: null
+  notes: null
