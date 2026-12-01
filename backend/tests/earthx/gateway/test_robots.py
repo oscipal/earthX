@@ -8,7 +8,7 @@ import httpx
 import pytest
 
 from earthx.gateway import HostResting, Policy, RobotsDisallowed, RobotsRules, UrlRejected
-from earthx.gateway.client import Gateway
+from earthx.gateway.client import MAX_ATTEMPTS, Gateway
 from earthx.gateway.robots import MAX_ROBOTS_BYTES
 
 HOST = "catalog.example.org"
@@ -196,9 +196,24 @@ class TestGateway:
             for _ in range(2):
                 with pytest.raises(HostResting) as raised:
                     await gateway.get(f"https://{HOST}/collections")
-        assert source.seen == [f"{HOST}/robots.txt"]
+        # Tried again like any request (A3b), then the answer holds for the run: nothing else is asked.
+        assert set(source.seen) == {f"{HOST}/robots.txt"} and len(source.seen) <= MAX_ATTEMPTS
         assert raised.value.host == HOST
         assert "collections" not in str(raised.value)
+
+    async def test_one_dropped_connection_to_robots_txt_does_not_let_the_host_rest(self) -> None:
+        answers: list[httpx.Response | Exception] = [httpx.ConnectError("reset"), text("User-agent: *\nAllow: /\n")]
+
+        class Flaky(Source):
+            def handle(self, request: httpx.Request) -> httpx.Response:
+                if request.url.path == "/robots.txt":
+                    self.robots[HOST] = answers.pop(0)
+                return super().handle(request)
+
+        source = Flaky({})
+        async with source.gateway(obeying()) as gateway:
+            await gateway.get(f"https://{HOST}/collections")
+        assert source.seen == [f"{HOST}/robots.txt", f"{HOST}/robots.txt", f"{HOST}/collections"]
 
     async def test_a_robots_txt_redirected_to_another_host_is_followed_and_obeyed(self) -> None:
         # RFC 9309 §2.3.1.2, Otto A3 F12: up to five hops, to any host, only to read the rules.

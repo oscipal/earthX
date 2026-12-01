@@ -30,6 +30,7 @@ import json
 import logging
 import random
 import secrets
+import ssl
 import time
 from collections.abc import Awaitable, Callable, Mapping
 from contextlib import AbstractAsyncContextManager, nullcontext
@@ -102,6 +103,19 @@ class _Sink:
 
     path: Path
     max_bytes: int
+
+
+def _transport_kind(error: BaseException) -> str:
+    """``tls`` where the TLS handshake failed (a certificate or protocol of the host we do not take), else
+    ``transport``: the log line tells the two apart without the text of the error (A3b)."""
+    seen: BaseException | None = error
+    for _ in range(8):
+        if seen is None:
+            break
+        if isinstance(seen, ssl.SSLError):
+            return "tls"
+        seen = seen.__cause__ or seen.__context__
+    return "transport"
 
 
 def _retry_after_seconds(value: str | None) -> float | None:
@@ -400,10 +414,11 @@ class Gateway:
         return result
 
     async def _fetch_robots(self, host: str) -> RobotsRules | HostResting:
-        """The rules, or why the host rests: 4xx but 429 allows all, the rest is not readable."""
+        """The rules, or why the host rests: 4xx but 429 allows all, the rest is not readable. Tried again like any
+        request, so that one dropped connection does not let the host rest for the whole run (A3b)."""
         try:
             response = await self._send(
-                "GET", f"https://{host}{ROBOTS_PATH}", retry=False, robots=False, robots_redirects=True
+                "GET", f"https://{host}{ROBOTS_PATH}", retry=True, robots=False, robots_redirects=True
             )
         except UpstreamError as error:
             # A 421 is our connection, not a robots.txt that is missing: the host rests for the run instead.
@@ -513,7 +528,7 @@ class Gateway:
                 if last or not may_retry:
                     raise UpstreamTimeout(f"{checked.host} did not answer in time") from exc
             except httpx.TransportError as exc:
-                self._log(method, checked, started, attempt, redirects, error="transport")
+                self._log(method, checked, started, attempt, redirects, error=_transport_kind(exc))
                 await self._report(checked.host, failed=True)
                 if last or not may_retry:
                     raise UpstreamUnreachable(f"{checked.host} could not be reached") from exc
