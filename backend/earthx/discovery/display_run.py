@@ -184,6 +184,8 @@ class DisplayRun:
     deep_narrowed: Counter[str] = field(default_factory=Counter)
     #: Per profile, the blocks of the sample that were ``empty`` deeper and left the stack for the next run (A3b).
     deferred: Counter[str] = field(default_factory=Counter)
+    #: Per profile, what the overview did in the check of this run (``BlockCheck.overview``; A3b).
+    overview: Counter[tuple[str, str]] = field(default_factory=Counter)
     blocks_made: Counter[str] = field(default_factory=Counter)
     due: int = 0
     checked: Counter[tuple[str, str, str]] = field(default_factory=Counter)
@@ -389,6 +391,7 @@ def run_display(
                                            "noted", "no_extent"))
             elif (check := checks.get(block.dataset_id)) is not None:
                 v = check.verdict
+                run.overview[(block.profile, check.overview)] += 1
                 results.append(CheckResult(block.dataset_id, block.profile, block.host, block.address.version,
                                            v.outcome, v.reason, v.margin))
         for result in results:
@@ -467,6 +470,7 @@ def run_numbers(run: DisplayRun) -> dict[str, Any]:
         "deep_missed": [[h, p, r, n] for (h, p, r), n in sorted(run.deep_missed.items())],
         "deep_narrowed": dict(sorted(run.deep_narrowed.items())),
         "deferred": dict(sorted(run.deferred.items())),
+        "overview": [[p, r, n] for (p, r), n in sorted(run.overview.items())],
         "blocks_made": dict(sorted(run.blocks_made.items())),
         "due": run.due,
         "checked": [[p, o, r, n] for (p, o, r), n in sorted(run.checked.items())],
@@ -500,6 +504,8 @@ def summary_text(run: DisplayRun) -> str:
     lines += [f"    {p} {r} {d}: {n}" for (p, r, d), n in sorted(run.note_details.items())] or ["    keine"]
     lines.append(f"  Blöcke fällig: {run.due}, geprüft: {sum(run.checked.values())}")
     lines += [f"    {p} {o} {r}: {n}" for (p, o, r), n in sorted(run.checked.items())]
+    lines.append("  Übersichtsbild je Profil (changed: ohne Übersicht wäre es empty gewesen):")
+    lines += [f"    {p} {r}: {n}" for (p, r), n in sorted(run.overview.items())] or ["    keine"]
     guarded = [g for g in run.groups if g.guarded]
     lines.append("  Geschützt (nichts freigegeben, nichts verborgen): " + ("keine" if not guarded else ""))
     lines += [f"    {g.kind} {g.key}: bestanden {g.passed}, durchgefallen {g.failed}, ohne Antwort {g.unchecked}"

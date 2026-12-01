@@ -209,10 +209,10 @@ def test_a_profile_takes_at_most_its_amount_per_run() -> None:
 @pytest.mark.parametrize(
     ("rules", "interval", "cap"),
     [
-        (RULES, None, 500),  # 60 min at 1 s and 6 requests would be 600; max_per_host 500
-        (RULES, 2.0, 300),
+        (RULES, None, 500),  # 60 min at 1 s and 7 requests would be 514; max_per_host 500
+        (RULES, 2.0, 257),
         (RULES, 0.2, 500),  # a probe never goes faster than 1 s
-        (replace(RULES, budget_minutes=10), None, 100),
+        (replace(RULES, budget_minutes=10), None, 85),
         (replace(RULES, budget_minutes=1, max_per_host=500), 30.0, 1),
     ],
 )

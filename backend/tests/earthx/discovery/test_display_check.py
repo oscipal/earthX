@@ -168,6 +168,9 @@ class _Request:
     def tile(self, block: BlockAddress, tile: Tile, size: int) -> str:
         return f"https://maps.example.org/tile/{tile.z}/{tile.x}/{tile.y}?size={size}"
 
+    def image(self, block: BlockAddress, box: display_tiles.Bounds, width: int, height: int) -> None:
+        return None
+
     def legend(self, block: BlockAddress) -> str | None:
         return self._legend
 
@@ -311,3 +314,108 @@ def test_a_map_everywhere_is_not_narrowed(request_wms) -> None:
 
     result = asyncio.run(check_block(BLOCK, BOUNDS, both, RULES, deep=True))
     assert result.deep is not None and result.deep.outcome == "passed" and not result.narrowed
+
+
+# --- The overview picks the tiles inside (A3b, Otto 01.12.2026) --------------------------------------------------------
+
+
+class _Drawn(_Request):
+    """A source that also draws one image of a box: the overview."""
+
+    def image(self, block: BlockAddress, box: display_tiles.Bounds, width: int, height: int) -> str:
+        return f"https://maps.example.org/overview?w={width}&h={height}"
+
+
+def _patch(view: display_tiles.Overview, shown: set[Tile]) -> Answer:
+    """The overview with a map in the cells of ``shown``."""
+    bands = np.zeros((4, view.rows * view.cell, view.columns * view.cell), dtype=np.uint8)
+    for tile in shown:
+        c, r = tile.x - view.x0, tile.y - view.y0
+        bands[:, r * view.cell:(r + 1) * view.cell, c * view.cell:(c + 1) * view.cell] = \
+            np.array([200, 30, 30, 255], dtype=np.uint8)[:, None, None]
+    return _png(bands)
+
+
+def _part(asked: list[str], shown: set[Tile], overview: Answer | None):
+    """A layer that shows only in the tiles of ``shown``; ``overview`` answers the overview."""
+
+    async def fetch(url: str) -> Answer:
+        asked.append(url)
+        if "overview" in url:
+            assert overview is not None
+            return overview
+        tile = _zxy(url)
+        return _png(_map(tile.x % 7)) if tile in shown else EMPTY
+
+    return fetch
+
+
+@pytest.fixture
+def drawn(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(display_tiles.TILE_REQUESTS, DisplayKind.MAP_WMS, _Drawn())
+
+
+def _view() -> tuple[display_tiles.CheckTiles, display_tiles.Overview]:
+    tiles = display_tiles.check_tiles(BOUNDS, outside_degrees=10)
+    view = display_tiles.overview(BOUNDS, tiles.zoom)
+    assert tiles is not None and view is not None
+    return tiles, view
+
+
+def _elsewhere(tiles: display_tiles.CheckTiles, view: display_tiles.Overview) -> Tile:
+    return next(t for t in view.tiles() if t not in tiles.inside and display_tiles.tile_meets(t, BOUNDS))
+
+
+def test_a_layer_in_part_of_its_extent_is_checked_where_the_overview_shows_it(drawn) -> None:
+    tiles, view = _view()
+    shown = {_elsewhere(tiles, view)}
+    asked: list[str] = []
+    result = asyncio.run(check_block(BLOCK, BOUNDS, _part(asked, shown, _patch(view, shown)), RULES))
+    assert (result.verdict.outcome, result.overview) == ("passed", "changed")
+    assert len(asked) == 1 + 1 + 1 and "overview" in asked[0]  # overview, the one tile with content, outside
+    assert f"w={view.columns * view.cell}&h={view.rows * view.cell}" in asked[0]
+
+
+def test_without_the_overview_the_same_layer_was_empty(request_wms) -> None:
+    request_wms()
+    tiles, view = _view()
+    result = asyncio.run(check_block(BLOCK, BOUNDS, _part([], {_elsewhere(tiles, view)}, None), RULES))
+    assert (result.verdict.reason, result.overview) == ("empty", "none")
+
+
+def test_an_empty_overview_leaves_the_places_and_the_verdict_empty(drawn) -> None:
+    tiles, view = _view()
+    asked: list[str] = []
+    result = asyncio.run(check_block(BLOCK, BOUNDS, _part(asked, set(), _patch(view, set())), RULES))
+    assert (result.verdict.reason, result.overview) == ("empty", "empty")
+    assert {_zxy(url) for url in asked[1:]} == {*tiles.inside, tiles.outside}
+
+
+def test_an_overview_that_is_no_image_leaves_the_places(drawn) -> None:
+    tiles, _ = _view()
+    shown = set(tiles.inside)
+    for answer in (Answer(400, "application/vnd.ogc.se_xml", b"<ServiceExceptionReport/>"),
+                   Answer(503, "text/html", b"")):
+        result = asyncio.run(check_block(BLOCK, BOUNDS, _part([], shown, answer), RULES))
+        assert (result.verdict.outcome, result.overview) == ("passed", "unusable")
+
+
+def test_where_the_places_show_the_overview_changes_nothing(drawn) -> None:
+    tiles, view = _view()
+    shown = set(tiles.inside) | {_elsewhere(tiles, view)}
+    asked: list[str] = []
+    result = asyncio.run(check_block(BLOCK, BOUNDS, _part(asked, shown, _patch(view, shown)), RULES))
+    assert (result.verdict.outcome, result.overview) == ("passed", "same")
+    assert {_zxy(url) for url in asked[1:]} == {*tiles.inside, tiles.outside}
+
+
+def test_a_place_without_content_takes_the_nearest_tile_with_content(drawn) -> None:
+    tiles, view = _view()
+    centre, *corners = tiles.inside
+    other = min((t for t in view.tiles() if t not in tiles.inside and display_tiles.tile_meets(t, BOUNDS)),
+                key=lambda t: (t.x - centre.x) ** 2 + (t.y - centre.y) ** 2)
+    shown = {other, *corners}
+    asked: list[str] = []
+    result = asyncio.run(check_block(BLOCK, BOUNDS, _part(asked, shown, _patch(view, shown)), RULES))
+    assert (result.verdict.outcome, result.overview) == ("passed", "moved")
+    assert {_zxy(url) for url in asked[1:-1]} == shown

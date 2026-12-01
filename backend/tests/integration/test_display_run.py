@@ -90,6 +90,9 @@ class _Request:
     def tile(self, block: BlockAddress, tile: Tile, size: int) -> str:
         return f"{block.endpoint}/tile/{tile.z}/{tile.x}/{tile.y}"
 
+    def image(self, block: BlockAddress, box: display_tiles.Bounds, width: int, height: int) -> None:
+        return None
+
     def legend(self, block: BlockAddress) -> str | None:
         return None
 
@@ -285,7 +288,9 @@ def test_an_empty_block_of_the_sample_leaves_the_stack_and_comes_again(
     world.answer = deeper_empty  # type: ignore[method-assign]
     run = _run(conn, tmp_path, world, rules=replace(RULES, sample_max_failed=0))
     assert run.deferred == {"map-wms": 2} and run.deep[("map-wms", "failed", "empty")] == 2
-    assert run_numbers(run)["deferred"] == {"map-wms": 2}
+    assert run.overview == {("map-wms", "none"): 3}  # this fake source draws no overview
+    numbers = run_numbers(run)
+    assert numbers["deferred"] == {"map-wms": 2} and numbers["overview"] == [["map-wms", "none", 3]]
     assert "Aus dem Stapel zurückgestellt" in summary_text(run)
     assert run.decision == "approved" and run.reasons == [] and sum(run.stack.values()) == 1
     written = yaml.safe_load((tmp_path / run.file).read_text(encoding="utf-8"))

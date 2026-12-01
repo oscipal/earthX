@@ -6,7 +6,9 @@ the same address from a block and accept the same answers. Nothing here fetches:
 the route through ``readers``.
 
 - :func:`check_tiles` picks the zoom at which the extent is 2–4 tiles wide, the tiles at its centre and two corners, a
-  place far outside it, and for the sample 3 × 3 tiles at two more zoom levels.
+  place far outside it, and for the sample 3 × 3 tiles at two more zoom levels. :func:`overview` is one image of the
+  whole extent at that zoom, about :data:`OVERVIEW_PX` wide, from which the check takes its tiles inside where the
+  source shows something (A3b, Otto 01.12.2026); only a WMS can draw one.
 - :data:`TILE_REQUESTS` holds per kind of block how to ask for a tile and a legend: a WMS ``GetMap`` in EPSG:3857 and a
   WMTS tile of a Web Mercator matrix set (A3); A9 adds OGC API. A block of a kind without an entry is never checked (and
   never shown).
@@ -25,10 +27,12 @@ from earthx.catalog.display import DisplayKind
 
 __all__ = [
     "IMAGE_TYPES",
+    "OVERVIEW_PX",
     "TILE_REQUESTS",
     "BlockAddress",
     "Bounds",
     "CheckTiles",
+    "Overview",
     "Tile",
     "TileRequest",
     "WmsRequest",
@@ -37,6 +41,7 @@ __all__ = [
     "check_bounds",
     "check_tiles",
     "extent_mismatch",
+    "overview",
     "quote_value",
     "split_query",
     "tile_bounds_3857",
@@ -87,9 +92,12 @@ class BlockAddress:
 
 
 class TileRequest(Protocol):
-    """How to ask a source for one tile of a block, ``size`` pixels square, in EPSG:3857, and for its legend."""
+    """How to ask a source for one tile of a block, ``size`` pixels square, in EPSG:3857, for one image of a box in
+    EPSG:3857 (``None`` where the source draws only tiles), and for its legend."""
 
     def tile(self, block: BlockAddress, tile: Tile, size: int) -> str: ...
+
+    def image(self, block: BlockAddress, box: Bounds, width: int, height: int) -> str | None: ...
 
     def legend(self, block: BlockAddress) -> str | None: ...
 
@@ -137,15 +145,18 @@ class WmsRequest:
     of EPSG:3857, whose axes are east and north in either version."""
 
     def tile(self, block: BlockAddress, tile: Tile, size: int) -> str:
+        return self.image(block, tile_bounds_3857(tile), size, size)
+
+    def image(self, block: BlockAddress, box: Bounds, width: int, height: int) -> str:
         base, pairs = split_query(block.endpoint)
-        west, south, east, north = tile_bounds_3857(tile)
+        west, south, east, north = box
         return with_query(base, pairs, {
             "LAYERS": block.layer or "",
             "STYLES": block.style or "",
             "FORMAT": block.format or "image/png",
             "TRANSPARENT": "FALSE" if block.format == "image/jpeg" else "TRUE",
-            "WIDTH": str(size),
-            "HEIGHT": str(size),
+            "WIDTH": str(width),
+            "HEIGHT": str(height),
             "BBOX": f"{west:.4f},{south:.4f},{east:.4f},{north:.4f}",
         })
 
@@ -161,6 +172,9 @@ class WmtsRequest:
     def tile(self, block: BlockAddress, tile: Tile, size: int) -> str:
         return (block.endpoint.replace("{zz}", f"{tile.z:02d}").replace("{z}", str(tile.z))
                 .replace("{x}", str(tile.x)).replace("{y}", str(tile.y)))
+
+    def image(self, block: BlockAddress, box: Bounds, width: int, height: int) -> None:
+        return None
 
     def legend(self, block: BlockAddress) -> str | None:
         return block.legend if block.legend and block.legend != "style" else None
@@ -317,6 +331,57 @@ def check_tiles(
     if deep_outside is None:
         return None
     return CheckTiles(z, inside, outside, tuple(_grid(lon, lat, level) for level in levels), deep_outside)
+
+
+#: The longer side of the overview in pixels (A3b, Otto 01.12.2026), and the most it may grow to so that it is not
+#: coarser than the least zoom of the block: a service may draw nothing at a smaller scale.
+OVERVIEW_PX = 512
+OVERVIEW_MAX_PX = 1024
+#: The fewest pixels a tile may have in the overview: below, a long strip of an extent tells nothing per tile.
+OVERVIEW_MIN_CELL = 32
+
+
+@dataclass(frozen=True, slots=True)
+class Overview:
+    """One image of the tiles ``x0``–``x0 + columns - 1`` and ``y0``–``y0 + rows - 1`` at ``zoom``, each drawn
+    ``cell`` pixels square."""
+
+    zoom: int
+    x0: int
+    y0: int
+    columns: int
+    rows: int
+    cell: int
+
+    @property
+    def box(self) -> Bounds:
+        """West, south, east and north in EPSG:3857 metres."""
+        west, _, _, north = tile_bounds_3857(Tile(self.zoom, self.x0, self.y0))
+        _, south, east, _ = tile_bounds_3857(Tile(self.zoom, self.x0 + self.columns - 1, self.y0 + self.rows - 1))
+        return west, south, east, north
+
+    def tiles(self) -> list[Tile]:
+        return [Tile(self.zoom, self.x0 + c, self.y0 + r) for r in range(self.rows) for c in range(self.columns)]
+
+
+def overview(bounds: Bounds, zoom: int, min_zoom: int | None = None) -> Overview | None:
+    """The overview of an extent at the zoom of its check, about :data:`OVERVIEW_PX` on its longer side; ``None``
+    across the antimeridian, where it would have to be larger than :data:`OVERVIEW_MAX_PX`, or where a tile would get
+    fewer than :data:`OVERVIEW_MIN_CELL` pixels."""
+    if bounds[0] > bounds[2]:
+        return None
+    n = 2**zoom
+    x0, y0 = _x(bounds[0], n), _y(bounds[3], n)
+    columns, rows = _x(bounds[2], n) - x0 + 1, _y(bounds[1], n) - y0 + 1
+    longest = max(columns, rows)
+    cell = OVERVIEW_PX // longest
+    if min_zoom is not None and zoom > min_zoom:
+        cell = max(cell, math.ceil(256 / 2 ** (zoom - min_zoom)))
+    elif min_zoom is not None:
+        cell = 256
+    if cell < OVERVIEW_MIN_CELL or cell * longest > OVERVIEW_MAX_PX:
+        return None
+    return Overview(zoom, x0, y0, columns, rows, cell)
 
 
 def _intersects(a: Bounds, b: Bounds) -> bool:

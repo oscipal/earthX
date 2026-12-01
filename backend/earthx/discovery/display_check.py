@@ -10,6 +10,11 @@ zoom levels, at up to nine tiles each that lie under a tile of the level above t
 30.11.2026): a layer of points is rightly empty in most tiles at a high zoom, so a level fails as empty only when none of
 the tiles under its shown parents shows anything. A source that does not answer (``429``, ``5xx``, no answer) leaves the block ``unchecked``.
 
+Before it picks the tiles inside, the check asks a WMS for one overview of the whole extent
+(``catalog.display_tiles.overview``) and takes the tile with content nearest each of the three places (A3b, Otto
+01.12.2026): a layer that shows only in a part of its extent is no longer judged ``empty`` at an empty corner. An overview
+that is no image, or shows nothing, leaves the three places as they were. :attr:`BlockCheck.overview` says what it did.
+
 Every fully transparent pixel counts as one colour, and the spread is that of the brightness on white (A2 plan F6): a
 layer in one colour on a transparent ground passes, an image of one colour does not. Tiles are decoded from memory with
 ``rasterio``; nothing of them is kept or logged.
@@ -31,9 +36,12 @@ from earthx.catalog.display_tiles import (
     TILE_REQUESTS,
     BlockAddress,
     Bounds,
+    Overview,
     Tile,
     accept_image,
     check_tiles,
+    overview,
+    tile_meets,
 )
 from earthx.discovery.display_fetch import Answer, Fetch, Unanswered
 
@@ -68,6 +76,10 @@ class BlockCheck:
     legend: bool | None = None
     #: Whether the sample left out tiles under an empty parent (counted by the run).
     narrowed: bool = False
+    #: What the overview did: ``none`` (not asked for), ``unusable``, ``empty``, ``same`` (the three places show),
+    #: ``moved`` (tiles taken elsewhere), ``changed`` (moved, and the three places would all have been empty by the
+    #: overview while the verdict is not ``empty``: how often the overview changes the result, A3b).
+    overview: str = "none"
 
 
 _UNREADABLE = Verdict("failed", "undecodable")
@@ -77,13 +89,15 @@ def _transient(status: int) -> bool:
     return status == 429 or status >= 500
 
 
-def decode(body: bytes, size: int) -> np.ndarray | None:
-    """The tile as ``size`` × ``size`` × 4 RGBA bytes; ``None`` where it does not decode or has another size."""
+def decode(body: bytes, size: int, height: int | None = None) -> np.ndarray | None:
+    """The image as ``height`` (else ``size``) × ``size`` × 4 RGBA bytes; ``None`` where it does not decode or has
+    another size."""
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", NotGeoreferencedWarning)
             with MemoryFile(body) as memory, memory.open() as image:
-                if (image.width, image.height) != (size, size) or not 1 <= image.count <= 4:
+                if (image.width, image.height) != (size, size if height is None else height) \
+                        or not 1 <= image.count <= 4:
                     return None
                 bands = image.read()
                 colormap = image.colormap(1) if image.count == 1 and image.colorinterp[0].name == "palette" else None
@@ -121,11 +135,11 @@ def _colours_and_spread(images: Sequence[np.ndarray]) -> tuple[int, float]:
     return colours, float(brightness.std())
 
 
-def _image(answer: Answer, size: int, max_bytes: int) -> np.ndarray | Verdict:
+def _image(answer: Answer, size: int, max_bytes: int, height: int | None = None) -> np.ndarray | Verdict:
     reason = accept_image(answer.status, answer.content_type, answer.body, max_bytes=max_bytes)
     if reason is not None:
         return Verdict("unchecked" if _transient(answer.status) else "failed", reason)
-    image = decode(answer.body, size)
+    image = decode(answer.body, size, height)
     return _UNREADABLE if image is None else image
 
 
@@ -212,6 +226,50 @@ def _under_shown(level: Sequence[Tile], answers: Sequence[Answer], centre: Tile,
     return sorted(children, key=lambda t: ((t.x - centre.x) ** 2 + (t.y - centre.y) ** 2, t))[:DEEP_TILES]
 
 
+def _nearest(places: Sequence[Tile], shown: Sequence[Tile]) -> tuple[Tile, ...]:
+    """For each place in turn, the tile of ``shown`` nearest it that no place took before."""
+    left, chosen = list(shown), []
+    for place in places:
+        if not left:
+            break
+        best = min(left, key=lambda t: ((t.x - place.x) ** 2 + (t.y - place.y) ** 2, t))
+        left.remove(best)
+        chosen.append(best)
+    return tuple(chosen)
+
+
+async def _from_overview(
+    block: BlockAddress, bounds: Bounds, places: tuple[Tile, ...], fetch: Fetch, rules: DisplayRules
+) -> tuple[tuple[Tile, ...], str]:
+    """The tiles inside taken where the overview shows something, and what the overview did (:class:`BlockCheck`).
+    An overview without an answer or image leaves the places; their own tiles then tell."""
+    view: Overview | None = overview(bounds, places[0].z, block.min_zoom)
+    url = None if view is None else TILE_REQUESTS[block.kind].image(
+        block, view.box, view.columns * view.cell, view.rows * view.cell)
+    if view is None or url is None:
+        return places, "none"
+    try:
+        answer = await fetch(url)
+    except Unanswered:
+        return places, "unusable"
+    image = _image(answer, view.columns * view.cell, rules.max_tile_bytes, view.rows * view.cell)
+    if isinstance(image, Verdict):
+        return places, "unusable"
+
+    def shows(tile: Tile) -> bool:
+        c, r = tile.x - view.x0, tile.y - view.y0
+        return _cover(image[r * view.cell:(r + 1) * view.cell, c * view.cell:(c + 1) * view.cell]) \
+            >= rules.min_cover_share
+
+    shown = [tile for tile in view.tiles() if tile_meets(tile, bounds) and shows(tile)]
+    if not shown:
+        return places, "empty"
+    if all(shows(place) for place in places):
+        return places, "same"
+    # Where none of the three places shows, the check would have been empty without the overview.
+    return _nearest(places, shown), "moved" if any(shows(place) for place in places) else "changed"
+
+
 async def _legend(block: BlockAddress, fetch: Fetch, rules: DisplayRules) -> bool | None:
     url = TILE_REQUESTS[block.kind].legend(block)
     if url is None:
@@ -243,14 +301,17 @@ async def check_block(
     )
     if tiles is None:
         return BlockCheck(Verdict("noted", "no_outside"))
-    verdict, answers = await _judge(block, tiles.inside, tiles.outside, fetch, rules)
+    inside, view = await _from_overview(block, bounds, tiles.inside, fetch, rules)
+    verdict, answers = await _judge(block, inside, tiles.outside, fetch, rules)
+    if view == "changed" and verdict.reason == "empty":
+        view = "moved"
     legend = await _legend(block, fetch, rules) if verdict.outcome == "passed" else None
     if not deep or verdict.outcome != "passed":
-        return BlockCheck(verdict, None, legend)
+        return BlockCheck(verdict, None, legend, overview=view)
     deeper = Verdict("passed", "ok", verdict.margin)
     if tiles.deep_outside is None:
-        return BlockCheck(verdict, Verdict("unchecked", "no_outside"), legend)
-    level, level_answers, narrowed = list(tiles.inside), answers[:-1], False
+        return BlockCheck(verdict, Verdict("unchecked", "no_outside"), legend, overview=view)
+    level, level_answers, narrowed = list(inside), answers[:-1], False
     for grid in tiles.deep:
         centre = grid[len(grid) // 2]
         if centre.z == level[0].z + 1:
@@ -263,4 +324,4 @@ async def check_block(
             deeper = result
             break
         level, level_answers = chosen, got[:-1]
-    return BlockCheck(verdict, deeper, legend, narrowed)
+    return BlockCheck(verdict, deeper, legend, narrowed, view)
