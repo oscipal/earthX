@@ -100,7 +100,7 @@ AX42-1: 8 Kerne / 16 Threads, 64 GB (`adr/0042` §4.2). `cpus` zählt Threads. W
 | `postgres` | 28 GB | 8 | 12 GB `shared_buffers`, 3 GB `/dev/shm`, Verbindungen, Seiten-Cache |
 | `api` | 4 GB | 4 | Modell der Vektorsuche ~0,7 GB (M5-23) |
 | `tiler` | 6 GB | 6 | GDAL-Cache, Fäden; wartet als einziger auf Nutzer |
-| `worker` | 8 GB | 4 | 2 Slots à 1,5 GB (M5-30), Supervisor, Pyramiden |
+| `worker` | 8 GB | 4 | 2 Slots à 1,5 GB (M5-30), Supervisor, Pyramiden; seit A4 dazu der Vektor-Import (eigene Grenze 4 GB RSS). Das lokale `mem_limit` der Basis (A4 F2, 6 GB) setzt die Überlagerung mit `!reset` zurück, weil Compose zwei verschiedene Grenzen ablehnt (Nachtrag 01.12.2026) |
 | `harvester` | 4 GB | 2 | Takt mit `materialize` |
 | **Langläufer zusammen** | **50 GB** | | |
 | `catalog-load` | 4 GB | 4 | Einbetten neuer Einträge (64 Texte/s auf 4 Kernen) |

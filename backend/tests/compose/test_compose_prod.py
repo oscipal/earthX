@@ -190,6 +190,17 @@ def test_the_limits_fit_the_server() -> None:
     assert total <= HOST_MEMORY - HOST_RESERVE, f"{total / 2**30:.0f} GB of limits on a 64 GB server"
 
 
+def test_the_worker_has_one_memory_limit_on_the_server() -> None:
+    """Compose refuses `mem_limit` next to a different `deploy.resources.limits.memory` (A4 F2 in the base)."""
+    assert "mem_limit" in BASE["worker"] and "memswap_limit" in BASE["worker"]
+    for key in ("mem_limit", "memswap_limit"):
+        assert isinstance(PROD["worker"].get(key), Reset), key
+    assert _bytes(_limits("worker")["memory"]) == 8 * 2**30
+    for name in KEPT:
+        if name != "worker":
+            assert "mem_limit" not in BASE[name] or isinstance(PROD[name].get("mem_limit"), Reset), name
+
+
 @pytest.mark.parametrize("name", KEPT)
 def test_only_the_long_running_services_restart(name: str) -> None:
     """A one-shot step with a restart policy would run again and again; the long-running ones have a healthcheck."""
