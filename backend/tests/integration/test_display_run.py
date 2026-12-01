@@ -40,7 +40,7 @@ from earthx.catalog.listed import BlockReason, BlockRule, BlockScope
 from earthx.catalog.registry import LicenseInfo, LicenseTier
 from earthx.discovery import display_probe
 from earthx.discovery.display_probe import Draft, Note
-from earthx.discovery.display_run import run_display
+from earthx.discovery.display_run import run_display, run_numbers, summary_text
 from earthx.discovery.steering import Steering
 from earthx.gateway import GatewayResponse, UpstreamError
 from tests.integration.listed_rows import insert_row
@@ -258,11 +258,61 @@ def test_a_failing_sample_keeps_the_stack_pending(conn: psycopg.Connection, tmp_
 
     def deeper_fails(url: str) -> GatewayResponse:
         z = int(url.rsplit("/", 3)[1])
-        return GatewayResponse(200, {"content-type": "image/png"}, _png(False)) if z > 11 else original(url)
+        return GatewayResponse(200, {"content-type": "text/html"}, b"<html/>") if z > 11 else original(url)
 
     world.answer = deeper_fails  # type: ignore[method-assign]
     run = _run(conn, tmp_path, world, rules=rules)
     assert run.decision == "pending" and "Stichprobe" in run.reasons[0]
+    assert run.deep[("map-wms", "failed", "not_image")] == 2 and not run.deferred
+
+
+def test_an_empty_block_of_the_sample_leaves_the_stack_and_comes_again(
+    conn: psycopg.Connection, tmp_path: Path, hooked: None
+) -> None:
+    # A3b (Otto, 01.12.2026): empty deeper no longer tips the stack; that block waits for the next run.
+    (tmp_path / "2026-11-01-1.yaml").write_text(_file_text("a" * 64), encoding="utf-8")
+    for name in ("entry-a", "entry-b", "entry-c"):
+        _entry(conn, name)
+    world = _World()
+    original = world.answer
+
+    def deeper_empty(url: str) -> GatewayResponse:
+        z = int(url.rsplit("/", 3)[1])
+        if z > 11 and ("/entry-a/" in url or "/entry-b/" in url):
+            return GatewayResponse(200, {"content-type": "image/png"}, _png(False))
+        return original(url)
+
+    world.answer = deeper_empty  # type: ignore[method-assign]
+    run = _run(conn, tmp_path, world, rules=replace(RULES, sample_max_failed=0))
+    assert run.deferred == {"map-wms": 2} and run.deep[("map-wms", "failed", "empty")] == 2
+    assert run_numbers(run)["deferred"] == {"map-wms": 2}
+    assert "Aus dem Stapel zurückgestellt" in summary_text(run)
+    assert run.decision == "approved" and run.reasons == [] and sum(run.stack.values()) == 1
+    written = yaml.safe_load((tmp_path / run.file).read_text(encoding="utf-8"))
+    assert written["entries"] == 1 and len(written["sample"]) == 3
+    batches = dict(conn.execute("SELECT dataset_id, batch FROM public.earthx_display_check").fetchall())
+    assert batches == {"entry-a": None, "entry-b": None, "entry-c": run.file.removesuffix(".yaml")}
+    _load(conn, tmp_path)
+    assert _states(conn) == {"entry-a": ("display_review", None), "entry-b": ("display_review", None),
+                             "entry-c": ("display_visible", None)}
+    due = {block.dataset_id for block in due_blocks(conn, RULES, datetime.now(UTC) + timedelta(days=1))}
+    assert due == {"entry-a", "entry-b"}
+
+
+def test_a_sample_that_is_all_empty_leaves_no_stack(conn: psycopg.Connection, tmp_path: Path, hooked: None) -> None:
+    (tmp_path / "2026-11-01-1.yaml").write_text(_file_text("a" * 64), encoding="utf-8")
+    _entry(conn, "entry-a")
+    world = _World()
+    original = world.answer
+
+    def deeper_empty(url: str) -> GatewayResponse:
+        z = int(url.rsplit("/", 3)[1])
+        return GatewayResponse(200, {"content-type": "image/png"}, _png(False)) if z > 11 else original(url)
+
+    world.answer = deeper_empty  # type: ignore[method-assign]
+    run = _run(conn, tmp_path, world)
+    assert run.deferred == {"map-wms": 1} and run.decision is None and run.file is None
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["2026-11-01-1.yaml"]
 
 
 def _file_text(fingerprint: str, **changes: object) -> str:

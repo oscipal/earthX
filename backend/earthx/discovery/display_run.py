@@ -14,7 +14,9 @@
 3. Guard per host and per profile (rule 2); a visible block that failed unguarded is hidden (``check_failed``), one so
    hidden that passes comes back.
 4. The stack: blocks that passed unguarded and wait for an approval. The sample (15 at random, 15 aimed at new hosts,
-   new profiles and narrow passes) is checked deeper. Rules 3 and 4 decide; the file goes to
+   new profiles and narrow passes) is checked deeper. A block of the sample that is ``empty`` there leaves this stack
+   and waits for the next run (``deferred``); only the other failures count for rule 4 (A3b, Otto 01.12.2026). Rules 3
+   and 4 decide; the file goes to
    ``approvals/display/<day>-<n>.yaml`` with ``decided_by: rules`` or ``pending``. Until the first file exists the
    stack stays pending (trial, F4).
 
@@ -97,7 +99,7 @@ from earthx.gateway import (
 )
 from earthx.logging import configure_logging
 
-__all__ = ["DisplayRun", "choose_sample", "decide_stack", "main", "run_display", "summary_text"]
+__all__ = ["DisplayRun", "choose_sample", "decide_stack", "deferred_by_sample", "main", "run_display", "summary_text"]
 
 OpenGateway = Callable[[Policy], AbstractAsyncContextManager[Gateway]]
 #: Blocks checked at the same time; each host keeps its own limits in the gateway.
@@ -180,6 +182,8 @@ class DisplayRun:
     deep: Counter[tuple[str, str, str]] = field(default_factory=Counter)
     deep_missed: Counter[tuple[str, str, str]] = field(default_factory=Counter)
     deep_narrowed: Counter[str] = field(default_factory=Counter)
+    #: Per profile, the blocks of the sample that were ``empty`` deeper and left the stack for the next run (A3b).
+    deferred: Counter[str] = field(default_factory=Counter)
     blocks_made: Counter[str] = field(default_factory=Counter)
     due: int = 0
     checked: Counter[tuple[str, str, str]] = field(default_factory=Counter)
@@ -214,14 +218,22 @@ def choose_sample(
     return picked + [(row, "random") for row in sorted(drawn, key=lambda r: r.dataset_id)]
 
 
+def deferred_by_sample(verdict: Verdict) -> bool:
+    """Whether a block of the sample leaves the stack for the next run instead of counting against it: ``empty`` deeper
+    says more about where the tiles were taken than about the service (A3b, Otto 01.12.2026)."""
+    return verdict.outcome == "failed" and verdict.reason == "empty"
+
+
 def decide_stack(
     stack: Sequence[StackRow], deep: Mapping[str, Verdict], rules: DisplayRules, *, trial: bool
 ) -> list[str]:
-    """Why the stack waits for Otto, in German; empty where the rules approve it (adr/0039 §8.4 rules 3 and 4)."""
+    """Why the stack waits for Otto, in German; empty where the rules approve it (adr/0039 §8.4 rules 3 and 4). A block
+    of the sample that is ``empty`` deeper does not count (:func:`deferred_by_sample`)."""
     reasons = []
     for source, count in sorted(Counter(row.source_id for row in stack).items()):
         if count > rules.max_new_per_source:
             reasons.append(f"{count} neue Blöcke von {source}, mehr als {rules.max_new_per_source}")
+    deep = {key: verdict for key, verdict in deep.items() if not deferred_by_sample(verdict)}
     failed = sum(1 for verdict in deep.values() if verdict.outcome != "passed")
     if failed > rules.sample_max_failed:
         reasons.append(f"{failed} von {len(deep)} der Stichprobe nicht bestanden, erlaubt {rules.sample_max_failed}")
@@ -403,6 +415,12 @@ def run_display(
             run.deep_missed = Counter((by_id[i].host, by_id[i].profile, v.reason) for i, v in deep.items()
                                       if i in by_id and v.outcome != "passed")
             run.deep_narrowed = Counter(by_id[i].profile for i, c in deep_checks.items() if c.narrowed and i in by_id)
+            # An empty block of the sample leaves this stack, unbatched: it stays waiting and comes again next run.
+            deferred = {i for i, v in deep.items() if deferred_by_sample(v)}
+            run.deferred = Counter(by_id[i].profile for i in deferred if i in by_id)
+            stack = [row for row in stack if row.dataset_id not in deferred]
+            if not stack:
+                return run
             run.reasons = decide_stack(stack, deep, rules, trial=run.trial)
             run.decision = "pending" if run.reasons else "approved"
             run.stack = Counter(row.source_id for row in stack)
@@ -448,6 +466,7 @@ def run_numbers(run: DisplayRun) -> dict[str, Any]:
         "deep": [[p, o, r, n] for (p, o, r), n in sorted(run.deep.items())],
         "deep_missed": [[h, p, r, n] for (h, p, r), n in sorted(run.deep_missed.items())],
         "deep_narrowed": dict(sorted(run.deep_narrowed.items())),
+        "deferred": dict(sorted(run.deferred.items())),
         "blocks_made": dict(sorted(run.blocks_made.items())),
         "due": run.due,
         "checked": [[p, o, r, n] for (p, o, r), n in sorted(run.checked.items())],
@@ -486,6 +505,9 @@ def summary_text(run: DisplayRun) -> str:
     lines += [f"    {g.kind} {g.key}: bestanden {g.passed}, durchgefallen {g.failed}, ohne Antwort {g.unchecked}"
               for g in guarded]
     lines.append(f"  Nachprüfung: verborgen {run.hidden}, zurückgeholt {run.restored}")
+    if run.deferred:
+        lines.append(f"  Aus dem Stapel zurückgestellt (Stichprobe tiefer empty, nächster Lauf):"
+                     f" {dict(sorted(run.deferred.items()))}")
     if run.decision is None:
         lines.append("  Stapel: keiner")
     else:

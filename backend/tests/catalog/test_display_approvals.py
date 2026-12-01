@@ -21,7 +21,7 @@ from earthx.catalog.display_approvals import (
 from earthx.catalog.display_checks import StackRow
 from earthx.catalog.entry_files import EntryFileError
 from earthx.discovery.display_check import Verdict
-from earthx.discovery.display_run import choose_sample, decide_stack
+from earthx.discovery.display_run import choose_sample, decide_stack, deferred_by_sample
 
 RULES = DisplayRules(paid_offer=False)
 SAMPLE = [{"dataset_id": "src.a", "profile": "map-wms", "why": "new_host",
@@ -132,7 +132,7 @@ def test_a_small_stack_is_its_own_sample() -> None:
     assert sorted(row.dataset_id for row, _ in sample) == [row.dataset_id for row in stack]
 
 
-PASS, FAIL = Verdict("passed", "ok"), Verdict("failed", "empty")
+PASS, FAIL, EMPTY = Verdict("passed", "ok"), Verdict("failed", "monochrome"), Verdict("failed", "empty")
 
 
 def test_the_rules_approve_a_stack_with_at_most_one_failure_in_the_sample() -> None:
@@ -143,6 +143,18 @@ def test_the_rules_approve_a_stack_with_at_most_one_failure_in_the_sample() -> N
     assert decide_stack(stack, deep, RULES, trial=False) == []
     deep["src.e001"] = Verdict("unchecked", "http_503")
     assert decide_stack(stack, deep, RULES, trial=False) == ["2 von 30 der Stichprobe nicht bestanden, erlaubt 1"]
+
+
+@pytest.mark.parametrize("hard", [Verdict("failed", "not_image"), Verdict("failed", "outside_not_empty"),
+                                  Verdict("failed", "monochrome"), Verdict("failed", "http_404")])
+def test_only_hard_failures_of_the_sample_count_empty_does_not(hard: Verdict) -> None:
+    # A3b (Otto, 01.12.2026): three empty of thirty, as in the run of 30.11., no longer tip the stack.
+    stack = [_row(i) for i in range(30)]
+    deep = {row.dataset_id: PASS for row in stack} | {f"src.e00{i}": EMPTY for i in range(3)}
+    assert decide_stack(stack, deep, RULES, trial=False) == []
+    deep |= {"src.e010": hard, "src.e011": hard}
+    assert decide_stack(stack, deep, RULES, trial=False) == ["2 von 27 der Stichprobe nicht bestanden, erlaubt 1"]
+    assert deferred_by_sample(EMPTY) and not deferred_by_sample(hard) and not deferred_by_sample(PASS)
 
 
 def test_a_source_with_too_many_new_blocks_waits() -> None:
