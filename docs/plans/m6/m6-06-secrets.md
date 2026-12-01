@@ -193,9 +193,9 @@ Nicht geheim, aber nicht ins Repo (Bucket-Name, Domain, Images, App- und Install
 
 **Läufe vor „fertig“:** Tests der geänderten Module (`backend/tests/test_deploy_*.py`, `backend/tests/compose/`, nach K1 `backend/tests/earthx/api/` für die Einstellungen), `test_module_boundaries.py`, `ruff check backend`, `lint-imports`. Kein Frontend.
 
-## 9. Umfang des PR [A]
+## 9. Umfang des PR
 
-Code und Tests rund 450 Zeilen (Skript ~170, Tests ~220, `compose.prod.yaml` ~40, `.env.prod.example` ~40, `api` ~5); Dokumente rund 400 (Plan, Handbuch). Über dem Richtwert von 400, weil Skript und Tests nur zusammen Sinn ergeben; Vorschlag: ein PR, Commits getrennt nach Plan, Postgres als Datei, Prüfskript, Handbuch.
+Geschätzt waren rund 450 Zeilen Code und Tests [A]. **Gezählt** (`git diff --numstat` gegen `main`): Code rund 375 Zeilen (`check-secrets.sh` 260, `compose.prod.yaml` 52, `.env.prod.example` 32, `setup.sh` 18, `api/main.py` 12), Tests rund 530 (davon `test_deploy_check_secrets.py` 373: je Fehlerfall aus §5 eine Gegenprobe), Dokumente rund 450. Über dem Richtwert; Otto hat einen PR mit getrennten Commits freigegeben (§10a).
 
 ---
 
