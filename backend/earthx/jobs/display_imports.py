@@ -218,7 +218,7 @@ def to_extend(conn: psycopg.Connection) -> list[tuple[str, str, datetime]]:
     rows = conn.execute(
         """
         SELECT dataset_id, version, confirmed_at FROM public.earthx_display_import
-        WHERE status = 'done' AND confirmed_at > checked_at AND checked_at > clock_timestamp() - %(window)s
+        WHERE status = 'done' AND outcome = 'passed' AND confirmed_at > checked_at AND checked_at > clock_timestamp() - %(window)s
         ORDER BY checked_at, dataset_id
         """,
         {"window": EXTEND_WINDOW},
@@ -241,12 +241,13 @@ def mark_extended(conn: psycopg.Connection, dataset_id: str, version: str, confi
 
 def expired(conn: psycopg.Connection) -> list[tuple[str, str]]:
     """Imports whose files are past their term (adr/0039 §5.2) and can no longer be extended: dataset id and version.
+    Only a passed import has files; a failed check uploaded none and stays as the finding of its version.
 
     The complement of :func:`to_extend` past the term, so that no row stays ``done`` after its files went."""
     rows = conn.execute(
         """
         SELECT dataset_id, version FROM public.earthx_display_import
-        WHERE status = 'done' AND checked_at < clock_timestamp() - %(term)s
+        WHERE status = 'done' AND outcome = 'passed' AND checked_at < clock_timestamp() - %(term)s
           AND NOT (confirmed_at > checked_at AND checked_at > clock_timestamp() - %(window)s)
         ORDER BY checked_at, dataset_id
         """,

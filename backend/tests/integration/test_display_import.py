@@ -199,6 +199,12 @@ def _done(conn: psycopg.Connection, dataset_id: str, read_days_ago: int, confirm
     )
 
 
+def test_an_import_whose_check_failed_has_no_files_to_extend_or_expire(conn: psycopg.Connection, entry: str) -> None:
+    _done(conn, entry, 40, 1)
+    conn.execute("UPDATE public.earthx_display_import SET outcome = 'failed', check_reason = 'empty'")
+    assert display_imports.to_extend(conn) == [] and display_imports.expired(conn) == []
+
+
 def test_a_confirmed_import_is_extended_and_an_unconfirmed_old_one_expires(conn: psycopg.Connection) -> None:
     for name in ("fresh", "confirmed", "old", "too-late"):
         insert_row(conn, name)

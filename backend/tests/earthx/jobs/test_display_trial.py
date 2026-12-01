@@ -53,8 +53,11 @@ def test_the_turns_of_a_host_are_kept_in_the_process() -> None:
     assert not turns.step(), "the next request waits for the spacing"
     time.sleep(0.45)
     assert turns.step()
+    turns = display_trial.LocalTurns("one.example.org")
+    turns.ask("xn--mnchen-3ya.example.org")
+    assert turns.step(), "the host as the child spells it"
     with pytest.raises(ValueError):
-        display_trial.LocalTurns("one.example.org").ask("other.example.org")
+        turns.ask("one.example.org")
 
 
 @pytest.mark.parametrize("count", ["0", "51", "-3"])

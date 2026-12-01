@@ -85,8 +85,11 @@ class LocalTurns:
         return self._asked and not self._given
 
     def ask(self, host: str) -> None:
-        if host != self._host or self._asked:
-            raise ValueError("a turn on another host, or a second one under way")
+        # The host as the child names it (`host_of`, IDNA) may be spelt otherwise than the one from SQL: the first one
+        # asked for is the host of this file.
+        if self._asked:
+            raise ValueError("a second turn while one is under way")
+        self._host = host
         self._asked = True
 
     def due_in(self) -> float | None:
@@ -149,9 +152,14 @@ def main(argv: list[str] | None = None) -> int:
     if not tools_present():
         print("ogr2ogr oder tippecanoe fehlt: der Probelauf braucht das Image der Stufe worker", flush=True)
         return 2
-    with psycopg.connect(autocommit=True, connect_timeout=10, application_name="earthx-display-trial") as conn:
-        conn.execute("SET default_transaction_read_only = on")
-        sources = pick_sources(conn, args.max_files, args.seed)
+    try:
+        with psycopg.connect(autocommit=True, connect_timeout=10, application_name="earthx-display-trial") as conn:
+            conn.execute("SET default_transaction_read_only = on")
+            sources = pick_sources(conn, args.max_files, args.seed)
+    except psycopg.Error as error:
+        # The class only: the text of a database error names the host and address of the database.
+        print(f"Postgres nicht erreichbar ({type(error).__name__})", flush=True)
+        return 3
     print(f"Vektor-Probelauf: {len(sources)} Dateien, je Host eine", flush=True)
     root = Path(tempfile.mkdtemp(prefix="earthx-display-trial-"))
     config = WorkerConfig(workdir=root)

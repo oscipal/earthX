@@ -249,3 +249,10 @@ def test_the_supervisor_runs_the_thread_only_with_the_tools(
         assert supervisor.healthy()
     finally:
         supervisor.stop(10)
+
+
+def test_the_step_and_the_worker_agree_on_failures_of_the_run() -> None:
+    """`catalog` may not import `jobs`: the codes the step asks again for are the worker's retryable ones."""
+    from earthx.catalog.display_imports import TRANSIENT_IMPORT
+
+    assert TRANSIENT_IMPORT == display_imports.RETRYABLE
