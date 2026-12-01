@@ -66,3 +66,11 @@ OVERVIEWS_RULE = {
     "Expiration": {"Days": 31},
     "AbortIncompleteMultipartUpload": {"DaysAfterInitiation": 1},
 }
+
+DISPLAY_RULE = {
+    "ID": "display-31d",
+    "Status": "Enabled",
+    "Filter": {"Prefix": "display/"},
+    "Expiration": {"Days": 31},
+    "AbortIncompleteMultipartUpload": {"DaysAfterInitiation": 1},
+}

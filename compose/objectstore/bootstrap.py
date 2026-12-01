@@ -123,6 +123,14 @@ LIFECYCLE_RULES = (
         "Expiration": {"Days": 31},
         "AbortIncompleteMultipartUpload": {"DaysAfterInitiation": 1},
     },
+    # adr/0039 §5.2 (A4): the files of the display way, 30 days from their last confirmation like a pyramid.
+    {
+        "ID": "display-31d",
+        "Status": "Enabled",
+        "Filter": {"Prefix": "display/"},
+        "Expiration": {"Days": 31},
+        "AbortIncompleteMultipartUpload": {"DaysAfterInitiation": 1},
+    },
 )
 
 

@@ -564,7 +564,7 @@ def test_init_takes_rights_away_from_a_read_key_that_had_more(secrets_dir, fake_
     assert fake_admin.permissions[key] == {"read": True, "write": False, "owner": False}
 
 
-def test_init_sets_exactly_the_rules_for_results_and_overviews_and_says_so(secrets_dir, fake_admin, capsys):
+def test_init_sets_exactly_the_rules_for_results_overviews_and_display_and_says_so(secrets_dir, fake_admin, capsys):
     _write_secrets_for_init(secrets_dir)
     bucket_id = "bucket-1"
     fake_admin.lifecycle_rules[bucket_id] = [{"ID": "expire-results", "Status": "Enabled", "Filter": {"Prefix": "smoke/"}}]
@@ -586,6 +586,13 @@ def test_init_sets_exactly_the_rules_for_results_and_overviews_and_says_so(secre
             "Expiration": {"Days": 31},
             "AbortIncompleteMultipartUpload": {"DaysAfterInitiation": 1},
         },
+        {
+            "ID": "display-31d",
+            "Status": "Enabled",
+            "Filter": {"Prefix": "display/"},
+            "Expiration": {"Days": 31},
+            "AbortIncompleteMultipartUpload": {"DaysAfterInitiation": 1},
+        },
     ]
     lines = capsys.readouterr().out.splitlines()
     assert (
@@ -594,6 +601,10 @@ def test_init_sets_exactly_the_rules_for_results_and_overviews_and_says_so(secre
     ) in lines
     assert (
         "objectstore-init: lifecycle rule overviews-31d set (prefix overviews/, expire after 31 days, "
+        "abort multipart after 1 day)"
+    ) in lines
+    assert (
+        "objectstore-init: lifecycle rule display-31d set (prefix display/, expire after 31 days, "
         "abort multipart after 1 day)"
     ) in lines
 

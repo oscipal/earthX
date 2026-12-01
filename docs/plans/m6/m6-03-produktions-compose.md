@@ -135,7 +135,7 @@ Die Werte stehen wie in der Basis auf der Kommandozeile. Ein späterer Umbau gil
   - Ein absolutes `target:` funktioniert ohne Swarm [M, §4.1].
   - Die Dateien legt Otto mit Rechten 0600 an (M6-06). Lesbar müssen sie für den Benutzer im Container sein; die Images laufen als root.
 - **Abhängigkeiten:** `depends_on` von `api`, `tiler`, `worker` und `harvester` ohne `objectstore*` (`!override`).
-- **Lebenszyklus:** Die Regeln aus `compose/objectstore/bootstrap.py` (`results/` 7 Tage, `overviews/` 31 Tage, je mit Abbruch offener Uploads nach 1 Tag) setzt in Produktion niemand automatisch. Otto setzt sie mit dem Bucket (M6-06). Ohne sie startet `worker` nicht.
+- **Lebenszyklus:** Die Regeln aus `compose/objectstore/bootstrap.py` (`results/` 7 Tage, `overviews/` 31 Tage, seit A4 auch `display/` 31 Tage, je mit Abbruch offener Uploads nach 1 Tag) setzt in Produktion niemand automatisch. Otto setzt sie mit dem Bucket (M6-06). Ohne sie startet `worker` nicht.
 
 ### 2.6 Was die Überlagerung nicht tut
 
