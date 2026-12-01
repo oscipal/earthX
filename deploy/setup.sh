@@ -238,10 +238,12 @@ EOF
 fi
 apt_install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
 # live-restore: containers keep running while the daemon restarts (an update of Docker). Log rotation for containers
-# outside compose.prod.yaml, which sets its own.
+# outside compose.prod.yaml, which sets its own. ip6tables (the default since Docker 27, set so it stays): the IPv6
+# network of the proxy (M6-04) and DOCKER-USER for IPv6 need it; docker-user.sh fails without it.
 if put /etc/docker/daemon.json 0644 <<'EOF'; then
 {
   "live-restore": true,
+  "ip6tables": true,
   "log-driver": "local",
   "log-opts": {"max-size": "20m", "max-file": "5"}
 }
