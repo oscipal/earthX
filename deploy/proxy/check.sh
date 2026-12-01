@@ -32,6 +32,7 @@ paths() { sed -n "s/^[[:space:]]*@$1 path //p" "$CADDYFILE" | tr ' ' '\n' | sed 
 
 # Stand-ins at the addresses compose.check.yaml gives the names api and tiler.
 caddy respond --listen 127.0.0.2:8000 --header 'X-Stand-In: api' --body api >/dev/null 2>&1 &
+api_pid=$!
 caddy respond --listen 127.0.0.3:8000 --header 'X-Stand-In: tiler' --header 'Content-Type: image/png' \
   --header 'Cache-Control: public, max-age=3600' --header 'ETag: "tile-1"' \
   --header 'X-Content-Type-Options: stand-in' --body "$(head -c 2048 /dev/zero | tr '\0' 't')" >/dev/null 2>&1 &
@@ -109,12 +110,13 @@ code=$(sed -n '1s/^HTTP\/[0-9.]* \([0-9]*\).*/\1/p' "$H")
 expect 'HTTP leitet um' "$code $(sed -n 's/^Location: //p' "$H")" '308 https://localhost/stac'
 
 # Access log (F10 = 1): masked addresses, no query, no headers, no health checks.
+FULL='"(remote|client)_ip":"127\.0\.0\.[1-9]|bbox|"headers"'
 get '/stac/search?bbox=1.5,2.5,3.5,4.5' --header "$AUTH"
 log=/var/log/caddy/access.log
 sleep 1
 if [ -s "$log" ]; then
   if grep -q '"remote_ip":"127.0.0.0"' "$log"; then ok 'Log: Adresse gekuerzt'; else bad 'Log: ungekuerzt'; fi
-  if grep -Eq '127\.0\.0\.[1-9]|bbox|"headers"|Authorization|"/health' "$log"; then
+  if grep -Eq "$FULL"'|Authorization|"/health' "$log"; then
     bad 'Log: volle Adresse, Abfrage, Kopfzeilen oder /health'
   else
     ok 'Log: ohne volle Adresse, Abfrage, Kopfzeilen und /health'
@@ -122,6 +124,17 @@ if [ -s "$log" ]; then
   if grep -q '"uri":"/stac/search?"' "$log"; then ok 'Log: Pfad ohne Abfrage'; else bad 'Log: Pfad der Suche fehlt'; fi
 else
   bad 'Log fehlt'
+fi
+
+# Error log on stderr (F10 = 1): with api gone, a failed request is logged as redacted as the access log.
+kill "$api_pid"
+sleep 1
+get '/stac/search?bbox=1.5,2.5,3.5,4.5' --header "$AUTH"
+expect 'ohne api' "$status" 502
+if grep -q '"status":502' "$WORK/caddy.log" && ! grep -Eq "$FULL" "$WORK/caddy.log"; then
+  ok 'Fehler-Log: gekuerzt, ohne Abfrage und Kopfzeilen'
+else
+  bad 'Fehler-Log: fehlt oder volle Adresse, Abfrage, Kopfzeilen'
 fi
 
 caddy stop >/dev/null 2>&1

@@ -72,9 +72,11 @@ def caddy_routes(text: str) -> dict[str, str]:
 
 
 def _directive_block(name: str) -> str:
-    match = re.search(rf"^\t{name}[^\n{{]*\{{", CADDYFILE, re.MULTILINE)
+    """The block of a directive of the site (not of the global options or a snippet)."""
+    site = _block(CADDYFILE, "\n{$EARTHX_DOMAIN} {")
+    match = re.search(rf"^\t{name}( [^\n{{]*)? ?\{{$", site, re.MULTILINE)
     assert match, name
-    return _block(CADDYFILE, match.group(0))
+    return _block(site, match.group(0))
 
 
 def _headers() -> dict[str, str]:
@@ -207,19 +209,28 @@ def test_everything_but_the_health_check_is_locked() -> None:
 def test_the_access_log_keeps_no_full_address_for_more_than_7_days() -> None:
     """F10 = 1: shortened addresses, 7 days; no query (AOIs) and no headers."""
     log = _directive_block("log")
-    assert "output file /var/log/caddy/access.log" in log
+    assert log.split()[:3] == ["output", "file", "/var/log/caddy/access.log"]
+    assert re.search(r"^\t\timport redacted$", log, re.MULTILINE)
     interval = re.search(r"roll_interval (\d+)h", log)
     keep = re.search(r"roll_keep_for (\d+)h", log)
     assert interval and keep
     assert int(interval[1]) + int(keep[1]) <= 7 * 24, "a line lives at most one interval plus the time a file is kept"
-    for field in ("request>remote_ip", "request>client_ip"):
-        assert re.search(rf"{field} ip_mask (\d+) (\d+)", log), field
-        v4, v6 = map(int, re.search(rf"{field} ip_mask (\d+) (\d+)", log).groups())
-        assert v4 <= 24 and v6 <= 48, field
-    assert r"request>uri regexp \?.*$ ?" in log
-    for field in ("request>headers", "resp_headers", "request>remote_port"):
-        assert f"{field} delete" in log, field
     assert re.search(r"^\tlog_skip /health$", CADDYFILE, re.MULTILINE)
+
+
+def test_every_log_drops_the_full_address_the_query_and_the_headers() -> None:
+    """Caddy logs a failed request with the request in its default log, not in the access log (plan §2.9)."""
+    redacted = _block(CADDYFILE, "(redacted) {")
+    for field in ("request>remote_ip", "request>client_ip"):
+        mask = re.search(rf"{field} ip_mask (\d+) (\d+)", redacted)
+        assert mask, field
+        assert int(mask[1]) <= 24 and int(mask[2]) <= 48, field
+    assert r"request>uri regexp \?.*$ ?" in redacted
+    for field in ("request>headers", "resp_headers", "request>remote_port"):
+        assert f"{field} delete" in redacted, field
+    default = _block(CADDYFILE, "log default {")
+    assert default.split() == ["output", "stderr", "import", "redacted"]
+    assert CADDYFILE.count("log default") == 1 and CADDYFILE.count("import redacted") == 2
 
 
 # --- compose ----------------------------------------------------------------------------------------------------
