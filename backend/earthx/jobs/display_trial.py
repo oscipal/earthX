@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import multiprocessing
 import shutil
 import sys
 import tempfile
@@ -29,6 +28,7 @@ import psycopg
 
 from earthx.jobs.config import WorkerConfig
 from earthx.jobs.display_import import SPACING_S, DisplayImporter, Failed, tools_present
+from earthx.jobs.worker import spawn_context
 from earthx.logging import configure_logging
 
 __all__ = ["LocalTurns", "MAX_FILES", "main", "pick_sources"]
@@ -164,7 +164,7 @@ def main(argv: list[str] | None = None) -> int:
     root = Path(tempfile.mkdtemp(prefix="earthx-display-trial-"))
     config = WorkerConfig(workdir=root)
     importer = DisplayImporter(
-        config, None, name="trial", context=multiprocessing.get_context("spawn"),  # type: ignore[arg-type]
+        config, None, name="trial", context=spawn_context(),  # type: ignore[arg-type]
         stopping=threading.Event(), connect=lambda: None, database_ok=lambda: None,  # type: ignore[arg-type,return-value]
     )
     files: list[dict[str, Any]] = []

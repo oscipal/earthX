@@ -5,8 +5,9 @@ its own, one connection that listens for the wake-up call, and one for the sweep
 clean-up: with the default two slots, four connections. With ``pyramids`` it holds one more thread, ``overview``, with
 a connection of its own: it builds overview pyramids in a child and is no slot (:mod:`earthx.jobs.overview_builder`).
 With ``display`` it holds one more, ``display``, for the vector imports of the display way
-(:mod:`earthx.jobs.display_import`). A slot picks up a run, writes the recipe into a work directory, starts a child through ``get_context("spawn")``, and then only
-watches: it reads the pipe, renews the lease, writes the progress, passes on a cancel, and
+(:mod:`earthx.jobs.display_import`). A slot picks up a run, writes the recipe into a work directory, starts a child
+through ``get_context("spawn")``, and then only watches: it reads the pipe, renews the lease, writes the progress,
+passes on a cancel, and
 decides from what the child said, or did not say, how the run ends.
 
 **What the supervisor never does.** It imports neither `processing` nor `submit`: it needs
@@ -69,7 +70,7 @@ from earthx.jobs.source_hosts import HostTurns
 from earthx.objectstore.errors import ObjectStoreError
 from earthx.objectstore.results import FILES_META, Store, delete_result, file_facts, new_result_id, upload_result
 
-__all__ = ["DISK_SPACE", "EXPORT_FILES", "RESULT_FILES", "Supervisor", "free_bytes"]
+__all__ = ["DISK_SPACE", "EXPORT_FILES", "RESULT_FILES", "Supervisor", "free_bytes", "spawn_context"]
 
 LOGGER = logging.getLogger("earthx.jobs")
 
@@ -91,6 +92,11 @@ EXPORT_FILES = ("export.zip",)
 
 _RUN_DIRECTORY = re.compile(r"^\d+-\d+$")
 _SPAWN = multiprocessing.get_context("spawn")
+
+
+def spawn_context() -> multiprocessing.context.BaseContext:
+    """The one way a child of `jobs` is started (adr/0013 §10a F3), also for the trial of the vector import."""
+    return _SPAWN
 
 
 @dataclass
