@@ -27,7 +27,9 @@ DOCKER_USER_UNIT = DEPLOY / "systemd" / "earthx-docker-user.service"
 CHECK_SECRETS = DEPLOY / "check-secrets.sh"
 RELEASE = DEPLOY / "release.sh"
 SHIP = DEPLOY / "ship.sh"
-SCRIPTS = [SETUP, DOCKER_USER, HW_EVENT, REBOOT, CHECK_SECRETS, RELEASE, SHIP]
+WATCH = DEPLOY / "monitoring" / "watch.sh"
+HEARTBEAT = DEPLOY / "monitoring" / "heartbeat.sh"
+SCRIPTS = [SETUP, DOCKER_USER, HW_EVENT, REBOOT, CHECK_SECRETS, RELEASE, SHIP, WATCH, HEARTBEAT]
 
 
 def text(path: Path) -> str:
