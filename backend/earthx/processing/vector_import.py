@@ -111,7 +111,7 @@ class Tools:
 # --- the source file -------------------------------------------------------------------------------------------------
 
 #: The datasets a ZIP may hold, by extension; a shapefile is its `.shp` with the files of the same stem, a FileGDB the
-#: folder ending in `.gdb`, and a `.json` counts where its content is GeoJSON. INTERLIS (`.xtf`, `.itf`) and MapInfo are
+#: folder ending in `.gdb`, a `.json` counts where its content is GeoJSON and a `.xml` where it is GML (`_looks_like_gml`). INTERLIS (`.xtf`, `.itf`) and MapInfo are
 #: only counted: GDAL reads INTERLIS only with its model, and a MapInfo table may name other files (Otto, 01.12.2026:
 #: only what the drivers read safely).
 _DATASET_EXTENSIONS = (".shp", ".gpkg", ".geojson", ".kml", ".fgb", ".gml", ".parquet")
@@ -220,6 +220,39 @@ def _extensions(names: list[str]) -> tuple[str, ...]:
     return (*(f"ext:{extension}" for extension, _ in ordered), *folders)
 
 
+#: The namespaces of GML and WFS whose ``FeatureCollection`` is a dataset the GML driver reads (Otto, 01.12.2026).
+_GML_NAMESPACES = frozenset(
+    {
+        "http://www.opengis.net/gml",
+        "http://www.opengis.net/gml/3.2",
+        "http://www.opengis.net/wfs",
+        "http://www.opengis.net/wfs/2.0",
+    }
+)
+_PROLOG = re.compile(rb"^(?:\s|<\?xml[^>]*\?>|<!--.*?-->)*", re.DOTALL)
+_ROOT = re.compile(rb"^<(?:([A-Za-z_][\w.-]*):)?FeatureCollection\b([^>]*)>", re.DOTALL)
+_XMLNS = re.compile(rb"""\bxmlns(?::([A-Za-z_][\w.-]*))?\s*=\s*["']([^"']*)["']""")
+
+
+def _looks_like_gml(zipped: zipfile.ZipFile, info: zipfile.ZipInfo) -> bool:
+    """Whether a ``.xml`` is GML: its root element, the first after the prolog, is a ``FeatureCollection`` in the
+    namespace of GML or WFS. Only the first 16 KB are read, as bytes, never parsed; a document type (``<!DOCTYPE``, which
+    could declare entities) is never taken."""
+    with zipped.open(info) as member:
+        head = member.read(16384)
+    head = head.removeprefix(b"\xef\xbb\xbf")
+    start = _PROLOG.match(head)
+    rest = head[start.end() if start else 0 :]
+    if rest.startswith(b"<!DOCTYPE") or b"<!DOCTYPE" in head[: len(head) - len(rest)]:
+        return False
+    root = _ROOT.match(rest)
+    if root is None:
+        return False
+    prefix = root.group(1) or b""
+    namespaces = {(found or b""): uri.decode("ascii", errors="replace") for found, uri in _XMLNS.findall(root.group(2))}
+    return namespaces.get(prefix) in _GML_NAMESPACES
+
+
 def _looks_like_geojson(zipped: zipfile.ZipFile, info: zipfile.ZipInfo) -> bool:
     with zipped.open(info) as member:
         head = member.read(4096)
@@ -249,6 +282,8 @@ def _unpack(archive: Path, target: Path, limits: ImportLimits, *, depth: int = 0
             datasets = [name for name in names if name.endswith(_DATASET_EXTENSIONS) and ".gdb/" not in name]
             datasets += [name for name in names if name.endswith(".json") and ".gdb/" not in name
                          and _looks_like_geojson(zipped, files[name])]
+            datasets += [name for name in names if name.endswith(".xml") and ".gdb/" not in name
+                         and _looks_like_gml(zipped, files[name])]
             datasets += gdbs
             if not datasets:
                 inner = [name for name in names if name.endswith(".zip")]
@@ -267,6 +302,8 @@ def _unpack(archive: Path, target: Path, limits: ImportLimits, *, depth: int = 0
             stem, extension = chosen.rsplit(".", 1)
             if extension == "json":
                 extension = "geojson"
+            elif extension == "xml":
+                extension = "gml"
             wanted = (
                 {f"{stem}{part}": part for part in _SHAPEFILE_PARTS}
                 if extension == "shp"
@@ -355,6 +392,9 @@ def _tool_environment(workdir: Path) -> dict[str, str]:
             "GDAL_SKIP": " ".join(_SKIPPED_DRIVERS),
             # A GeoJSON FeatureCollection is one object; the default of 200 MB would refuse a file within the limits.
             "OGR_GEOJSON_MAX_OBJ_SIZE": "0",
+            # GML: no schema fetched for a WFS answer, no xlink resolved (the wall above is the second guard).
+            "GML_DOWNLOAD_WFS_SCHEMA": "NO",
+            "GML_SKIP_RESOLVE_ELEMS": "ALL",
         }
     )
     return env

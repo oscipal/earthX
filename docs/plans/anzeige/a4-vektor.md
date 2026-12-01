@@ -565,6 +565,14 @@ Pfad der Datei trifft, lässt sich ohne Abruf der Quellen nicht sagen.
 nur die Arten `ext`, `dir`, `ctype`, `head`, `group`, `rule`, `depth`, nie `//`). Der Prüfschritt zählt sie unter
 „Einzelheiten der Notizen“ wie bei den Kartendiensten. Der Probelauf zeigt sie je Datei.
 
+**Zweiter Probelauf (Otto, 01.12.2026):** alle Notizen plausibel. Ergänzung (Otto): Eine `.xml` im ZIP zählt als GML, wenn
+ihre Wurzel, das erste Element nach dem Prolog, eine `FeatureCollection` im Namensraum von GML oder WFS ist; dann liest sie
+der GML-Treiber (`-if GML`) mit einer `.xsd` gleichen Namens daneben. Sonst wird sie nur gezählt, auch GDALs eigene Wurzel
+`ogr:FeatureCollection`. Gelesen werden die ersten 16 KB als Bytes, nicht geparst; eine Datei mit `<!DOCTYPE` wird nie
+genommen. GDAL lädt dabei kein Schema eines WFS und löst keine Verweise auf (`GML_DOWNLOAD_WFS_SCHEMA=NO`,
+`GML_SKIP_RESOLVE_ELEMS=ALL`), die Sperren bleiben. Anlass: ein ZIP von 52 MB nur mit `.xml` in Unterordnern. Liegen dort
+mehrere GML-Dateien, ist das `zip_many` (F7).
+
 **Nochmal laufen lassen:** derselbe Block (`a4-vektor-probe`). Mit demselben `--seed` nimmt er dieselben 10 Dateien;
 dann zeigt `vektor.txt` zu jedem `robots`, `zip_none` und `format_unknown` die Details.
 
