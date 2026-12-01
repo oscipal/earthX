@@ -362,3 +362,50 @@ Zustand des Eintrags und `paid_offer`; Frontend Einheitstests und ein Browser-Ch
 1. So lassen und im Lauf zählen, wie oft es vorkommt; danach entscheidest du **(Empfehlung)**
 2. Den größten Datensatz nehmen
 3. Alle Datensätze als eigene Ebenen in einer PMTiles-Datei
+
+## 12. Antworten (Otto, 01.12.2026) und Zählung
+
+**Antworten:** F1 = 1, F3 = 1, F4 = 1, F5 = 1, F6 = 1, F7 = 1. **F2 = 1 mit Zusatz:** Der Container des Workers bekommt
+ein festes Speicherlimit, das auf Ottos Laptop sicher läuft. Wird es überschritten, endet der Import mit einer Notiz statt
+mit einem Absturz. Die Grenzen des ADR bleiben, der erste Lauf misst den Speicher. Gebaut wird PR 1 (Backend für Dateien).
+Die Prüfung des Vektor-Blocks (F3) wird erst eingehängt, wenn A3b (ändert den Prüfschritt) auf `main` ist.
+
+**Speicherlimit (Vorschlag zu F2):**
+
+- **Zwei Wände.**
+  - Der Kern misst den Speicher (RSS) von `ogr2ogr` und `tippecanoe` laufend und beendet das Werkzeug über 4 GB (Grenze
+    des ADR). Der Import endet dann mit der Notiz `memory_limit`.
+  - Der Dienst `worker` bekommt in `docker-compose.yml` ein festes Limit von **6 GB** ohne Swap darüber
+    (`mem_limit`, `memswap_limit`), einstellbar über `EARTHX_WORKER_MEMORY`. Trifft es trotzdem, beendet der Kernel
+    einen Prozess im Container; endet das Kind des Imports so ohne Wort, schreibt die Hülle `memory_limit` statt
+    `child_crashed`.
+- **Warum 6 GB [A]:** Docker Desktop mit WSL 2 gibt Linux in der Vorgabe die Hälfte des Arbeitsspeichers, auf einem
+  Laptop mit 16 GB also 8 GB für alle Container. Postgres (512 MB `shared_buffers`), `api` mit dem Modell der Suche,
+  `tiler` und der Objektspeicher brauchen zusammen rund 2 GB. 6 GB für den Worker lassen ihnen das. Gemessen hat der Spike
+  0,2–1,7 GB je Import (§2.2, §2.4). Hat dein Laptop weniger als 16 GB, gehört der Wert nach unten
+  (`EARTHX_WORKER_MEMORY=4g`); der Import fällt dann früher mit `memory_limit` aus.
+- Das Limit gilt für den ganzen Worker, also auch für die Runs der Nutzer und die Pyramiden. Ein Run, der es sprengt,
+  endet wie heute als `child_crashed` (adr/0013 §5.6).
+
+**Zählung `a4-zaehlung` (Otto, 30.11.2026, alle veröffentlichten Einträge, ohne Lizenzklasse) [M]:**
+
+| Profil `vector-file`, Format | Einträge |
+|---|---|
+| ZIP (mit Endung `.zip` ohne Format) | 2 352 |
+| Shapefile (`SHP`, `SHAPE`, `ESRISHAPEFILE`) | 1 587 |
+| GeoPackage (`GPKG`, `GEOPACKAGE`, Endung) | 1 560 |
+| GeoJSON (mit Endung) | 1 252 |
+| Parquet | 530 |
+| KML | 301 |
+| GML | 20 |
+
+- **Parquet: 530 Einträge.** Nach F1 = 1 bekommen sie die Notiz `driver_missing` und werden je Lauf gezählt. Ob es
+  GeoParquet oder Tabellen ohne Geometrie sind, zeigt erst die Probe.
+- **ZIP ist das häufigste Format** (rund 31 % der Nennungen); F7 = 1 zählt, wie oft ein ZIP mehr als einen Datensatz hat.
+- **Hosts der Dateien:** `extract.sitg.ge.ch` 850, `gdi.bsh.de` 578, `www.geoproxy.geoportal-th.de` 336,
+  `api.geo.bs.ch` 308; die übrigen unter 230. Mit F10 aus A3 (höchstens 500 je Host und Lauf) braucht Genf 2 Läufe.
+- **Dienste:** Die Abfrage las das Format wörtlich und nahm danach `service=wfs` aus der Adresse. Der Leser der Profile
+  nimmt aber den letzten Teil einer URI (`…/file-type/WFS_SRVC` → `WFSSRVC`) und das Format vor der Adresse. Die Liste
+  für `vector-service` ist deshalb nur eine Näherung; es gilt die Zahl aus dem Trockenlauf von A2 (6 951). Sie zeigt
+  aber, dass viele WFS-Adressen als Download eines Formats beschrieben sind (GML, CSV, GeoJSON); das betrifft A4b.
+  Größte Hosts: `geodienste.hamburg.de` 3 412, `inspire.govconnect.de` 2 580.
