@@ -66,6 +66,7 @@ Der Proxy aus M6-04 nimmt die Dateien entweder per `COPY --from=<image>` in sein
 | `EARTHX_IMAGE_POSTGRES` | `compose/postgres/Dockerfile` | `postgres` |
 | `EARTHX_IMAGE_APP` | `backend/Dockerfile`, Stufe `app` | alle übrigen aus `./backend` |
 | `EARTHX_IMAGE_SEARCH` | `backend/Dockerfile`, Stufe `search` | `api`, `catalog-load` |
+| `EARTHX_IMAGE_WORKER` | `backend/Dockerfile`, Stufe `worker` (Nachtrag A4, 01.12.2026: mit `ogr2ogr` und `tippecanoe`) | `worker` |
 
 Schreibweise `${EARTHX_IMAGE_APP:?…}`. Fehlt der Wert oder ist er leer, bricht **jeder** Compose-Befehl mit der Überlagerung ab und nennt die Variable [M, §4.1].
 

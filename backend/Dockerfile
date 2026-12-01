@@ -121,6 +121,17 @@ COPY --from=model-files /models /app/models
 ENV EARTHX_EMBEDDING_MODEL=/app/models/granite-embedding-97m-multilingual-r2 \
     HF_HUB_OFFLINE=1
 
+# `worker` (docker-compose.yml): the app with the two tools of the vector import of the display way (adr/0039 §5.3, A4
+# F1 and F2, docs/plans/anzeige/a4-vektor.md §2): `ogr2ogr` from Debian's `gdal-bin` reads the vector formats and writes
+# FlatGeobuf, `tippecanoe` writes the PMTiles. Both run as programs of their own in the child of an import, never as a
+# library in a process of the platform: the GDAL of the rasterio wheel and Debian's never meet in one process, and the
+# system GDAL sets no GDAL_DATA or PROJ_DATA the wheel would pick up. A stage of its own, so that `api`, `tiler`, the
+# harvest and the runner carry neither (A4 F1).
+FROM app AS worker
+RUN apt-get update \
+    && apt-get install --no-install-recommends -y gdal-bin tippecanoe \
+    && rm -rf /var/lib/apt/lists/*
+
 # The local runner (adr/0016 F1, F10): the same code and the same locked
 # dependencies as the services, run as an unprivileged user. EARTHX_COMMIT ends
 # up in `runner_version` (earthx.runner.output).

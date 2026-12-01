@@ -73,6 +73,7 @@ IMAGE_VARIABLES = {
     ("./compose/postgres", None): "EARTHX_IMAGE_POSTGRES",
     ("./backend", "app"): "EARTHX_IMAGE_APP",
     ("./backend", "search"): "EARTHX_IMAGE_SEARCH",
+    ("./backend", "worker"): "EARTHX_IMAGE_WORKER",
 }
 
 S3_SERVICES = {"api": "s3-api", "tiler": "s3-tiler", "worker": "s3-jobs"}

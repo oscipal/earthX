@@ -10,7 +10,7 @@
 # Needs Docker Compose 2.24.4 or newer (`!reset`, `!override`). No value of a secret, no address of our server and no
 # domain in this file. What the server provides is a required variable: an unset or empty one stops every compose
 # command with this overlay, so nothing falls back to a local build or to Garage.
-#   EARTHX_IMAGE_POSTGRES, EARTHX_IMAGE_APP, EARTHX_IMAGE_SEARCH   image references with digest (M6-07)
+#   EARTHX_IMAGE_POSTGRES, EARTHX_IMAGE_APP, EARTHX_IMAGE_SEARCH, EARTHX_IMAGE_WORKER   image references with digest (M6-07)
 #   EARTHX_SECRETS_DIR   absolute directory outside the checkout that holds the key files (M6-06)
 #   S3_BUCKET            the bucket in the Hetzner Object Storage (M6-06)
 #
@@ -38,6 +38,10 @@ x-app: &app
 x-search: &search
   <<: *app
   image: ${EARTHX_IMAGE_SEARCH:?the search image with digest (M6-07)}
+
+x-worker: &worker
+  <<: *app
+  image: ${EARTHX_IMAGE_WORKER:?the worker image with digest (M6-07)}
 
 # One step of a harvest run (M6-10 runs them one after another): I/O-bound, waits on hosts.
 x-harvest-step: &harvest-step
@@ -224,7 +228,7 @@ services:
         limits: {memory: 6g, cpus: "6"}
 
   worker:
-    <<: *app
+    <<: *worker
     restart: unless-stopped
     environment:
       <<: *s3-env
