@@ -146,6 +146,38 @@ def test_a_zip_is_read_with_a_running_total_not_its_declared_sizes(tmp_path: Pat
         vector_import._unpack(tmp_path / "in.zip", tmp_path / "out", ImportLimits(max_unpacked_bytes=1000))
 
 
+def _encrypted(path: Path) -> None:
+    """Set the flag 'encrypted' of every member in the central directory, as a ZIP with a password has it."""
+    data = bytearray(path.read_bytes())
+    at = data.find(b"PK\x01\x02")
+    while at >= 0:
+        data[at + 8] |= 1
+        at = data.find(b"PK\x01\x02", at + 4)
+    path.write_bytes(bytes(data))
+
+
+def test_an_encrypted_or_corrupt_member_is_an_invalid_zip_not_a_crash(tmp_path: Path) -> None:
+    _zip(tmp_path / "in.zip", {"a.geojson": b"{}"})
+    _encrypted(tmp_path / "in.zip")
+    with pytest.raises(ImportFailed, match="zip_invalid"):
+        vector_import._unpack(tmp_path / "in.zip", tmp_path / "out", ImportLimits())
+    with zipfile.ZipFile(tmp_path / "deflated.zip", "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("a.geojson", b"{" + b"x" * 5000 + b"}")
+    data = bytearray((tmp_path / "deflated.zip").read_bytes())
+    data[40:60] = b"\xff" * 20  # inside the compressed stream of the only member
+    (tmp_path / "deflated.zip").write_bytes(bytes(data))
+    with pytest.raises(ImportFailed, match="zip_invalid"):
+        vector_import._unpack(tmp_path / "deflated.zip", tmp_path / "out2", ImportLimits())
+
+
+def test_the_number_of_members_is_read_before_the_central_directory(tmp_path: Path) -> None:
+    _zip(tmp_path / "in.zip", {f"f{i}.txt": b"" for i in range(7)})
+    assert vector_import._zip_entries(tmp_path / "in.zip") == 7
+    (tmp_path / "no.zip").write_bytes(b"PK\x03\x04 no end")
+    with pytest.raises(ImportFailed, match="zip_invalid"):
+        vector_import._zip_entries(tmp_path / "no.zip")
+
+
 def test_too_many_members_and_a_broken_zip_stay_listed(tmp_path: Path) -> None:
     _zip(tmp_path / "in.zip", {f"f{i}.txt": b"" for i in range(5)})
     with pytest.raises(ImportFailed, match="zip_too_large"):
@@ -171,13 +203,18 @@ def test_the_family_of_a_geometry_type(geometry_type: str, family: str | None) -
         assert vector_import._family(geometry_type) == family
 
 
-def test_every_way_out_of_a_tool_points_at_a_closed_port(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("HTTPS_PROXY", "http://proxy.example.org:3128")
-    monkeypatch.setenv("NO_PROXY", "data.example.org")
-    env = vector_import._tool_environment()
+def test_a_tool_gets_no_secret_of_the_worker_and_no_way_out(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    for name, value in {"HTTPS_PROXY": "http://proxy.example.org:3128", "NO_PROXY": "data.example.org",
+                        "PGPASSWORD": "secret", "PGHOST": "postgres", "S3_SECRET_KEY_FILE": "/run/secrets/x",
+                        "EARTHX_USER_AGENT": "x", "HOME": "/root"}.items():
+        monkeypatch.setenv(name, value)
+    env = vector_import._tool_environment(tmp_path)
     for name in ("http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY"):
         assert env[name] == "http://127.0.0.1:9"
     assert env["GDAL_HTTP_PROXY"] == "127.0.0.1:9" and "NO_PROXY" not in env
+    assert not [name for name in env if name.startswith(("PG", "S3_", "EARTHX_"))]
+    assert env["HOME"] == env["TMPDIR"] == str(tmp_path)
+    assert {"VRT", "OGR_VRT", "PostgreSQL", "MySQL", "ODBC", "WFS", "OAPIF"} <= set(env["GDAL_SKIP"].split())
 
 
 @pytest.mark.parametrize(
@@ -300,3 +337,58 @@ def test_a_failure_of_the_fetch_ends_the_import_before_any_tool(tmp_path: Path) 
 
     with pytest.raises(ImportFailed, match="robots"):
         run_import(_job(tmp_path / "w"), fetch=fetch, tools=Tools(ogr2ogr="no", ogrinfo="no", tippecanoe="no"))
+
+
+_VRT = """<OGRVRTDataSource><!-- gml -->
+  <OGRVRTLayer name="data"><SrcDataSource>{source}</SrcDataSource>{extra}
+    <GeometryType>wkbPoint</GeometryType><GeometryField encoding="PointFromColumns" x="x" y="y"/>
+  </OGRVRTLayer>
+</OGRVRTDataSource>"""
+
+
+@needs_tools
+@pytest.mark.parametrize(
+    ("source", "extra"),
+    [
+        ("PG:", "<SrcSQL>SELECT current_user AS who, 8.5 AS x, 49.5 AS y</SrcSQL>"),
+        ("CSV:{secret}", "<SrcLayer>secret</SrcLayer>"),
+    ],
+)
+@pytest.mark.parametrize("packed", [False, True])
+def test_a_vrt_in_disguise_reaches_neither_the_database_nor_a_local_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, source: str, extra: str, packed: bool
+) -> None:
+    """Review of A4: GDAL picks the driver by content; a VRT that sniffs as GML or hides in a ZIP must not be read."""
+    secret = tmp_path / "secret.csv"
+    secret.write_text("x,y,key\n8.5,49.5,do-not-publish\n")
+    monkeypatch.setenv("PGHOST", "127.0.0.1")
+    text = _VRT.format(source=source.format(secret=secret), extra=extra).encode()
+    content = _zip(tmp_path / "in.zip", {"layer.shp": text, "layer.shx": b"", "layer.dbf": b""}) if packed else text
+    workdir = _job(tmp_path / "w")
+    with pytest.raises(ImportFailed):
+        run_import(workdir, fetch=_fetching(content))
+    assert not (workdir / DATA_NAME).exists()
+
+
+@needs_tools
+def test_a_layer_name_that_looks_like_an_option_is_never_handed_on(tmp_path: Path) -> None:
+    collection = {**_collection(_fields(3)), "name": "-skipfailures"}
+    with pytest.raises(ImportFailed, match="layer_name"):
+        run_import(_job(tmp_path / "w"), fetch=_fetching(json.dumps(collection).encode()))
+
+
+@needs_tools
+def test_values_are_measured_in_bytes_not_characters(tmp_path: Path) -> None:
+    features = _fields(6)
+    features[0]["properties"]["note"] = "€" * 400  # 400 characters, 1200 bytes
+    result = run_import(_job(tmp_path / "w"), fetch=_fetching(json.dumps(_collection(features)).encode()))
+    assert result["columns_dropped"] == 1
+
+
+@needs_tools
+def test_a_parquet_without_its_driver_is_a_note(tmp_path: Path) -> None:
+    has = "Parquet " in subprocess.run(["ogrinfo", "--formats"], capture_output=True, text=True).stdout
+    if has:
+        pytest.skip("this GDAL reads Parquet")
+    with pytest.raises(ImportFailed, match="driver_missing"):
+        run_import(_job(tmp_path / "w"), fetch=_fetching(b"PAR1 not much more"))

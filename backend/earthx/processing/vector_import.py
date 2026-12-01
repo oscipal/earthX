@@ -24,16 +24,17 @@ address, a file name from the source or an attribute value.
 from __future__ import annotations
 
 import csv
-import gzip
 import hashlib
 import json
 import os
 import re
 import shutil
 import signal
+import struct
 import subprocess
 import time
 import zipfile
+import zlib
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -149,11 +150,27 @@ def _member_parts(name: str) -> list[str] | None:
     return parts
 
 
+def _zip_entries(archive: Path) -> int:
+    """The number of entries the end of a ZIP declares, read before ``zipfile`` reads the whole central directory into
+    memory; 65 535 and more (ZIP64) counts as that many."""
+    with archive.open("rb") as file:
+        file.seek(0, os.SEEK_END)
+        size = file.tell()
+        file.seek(max(0, size - 65557))
+        tail = file.read()
+    at = tail.rfind(b"PK\x05\x06")
+    if at < 0 or at + 22 > len(tail):
+        raise ImportFailed("zip_invalid")
+    return struct.unpack_from("<H", tail, at + 10)[0]
+
+
 def _unpack(archive: Path, target: Path, limits: ImportLimits) -> Path:
     """The one dataset of a ZIP, extracted into ``target``; abort rule 9 for none, several, a path outside or too much.
 
     Never trusts the sizes the ZIP declares: every member is read in pieces with a running total.
     """
+    if _zip_entries(archive) > limits.max_zip_members:
+        raise ImportFailed("zip_too_large")
     try:
         with zipfile.ZipFile(archive) as zipped:
             infos = zipped.infolist()
@@ -188,7 +205,8 @@ def _unpack(archive: Path, target: Path, limits: ImportLimits) -> Path:
                         if total > limits.max_unpacked_bytes:
                             raise ImportFailed("zip_too_large")
                         out.write(chunk)
-    except (zipfile.BadZipFile, NotImplementedError, EOFError, zipfile.LargeZipFile):
+    except (zipfile.BadZipFile, NotImplementedError, EOFError, zipfile.LargeZipFile, zlib.error, RuntimeError):
+        # RuntimeError: an encrypted member (its text names the member, so it is not kept).
         raise ImportFailed("zip_invalid") from None
     main = target / f"dataset.{extension}"
     if extension == "shp" and not ((target / "dataset.dbf").exists() and (target / "dataset.shx").exists()):
@@ -201,11 +219,29 @@ def _unpack(archive: Path, target: Path, limits: ImportLimits) -> Path:
 _DEAD_PROXY = "http://127.0.0.1:9"
 
 
-def _tool_environment() -> dict[str, str]:
-    """The environment of a tool: the process's own, with every way out pointing at a closed port (plan §2.3)."""
-    env = {key: value for key, value in os.environ.items() if key.lower() not in ("no_proxy", "all_proxy")}
+#: Drivers no source file may reach, whatever it claims to be: a VRT can point at any data source (a database through
+#: libpq, a local file through ``CSV:``), and the others open connections of their own. ``-if`` names the one driver a
+#: file is read with; this list is the second wall behind it.
+_SKIPPED_DRIVERS = (
+    "VRT", "OGR_VRT", "PostgreSQL", "PostGISRaster", "MySQL", "ODBC", "MSSQLSpatial", "OCI", "PGeo", "Elasticsearch",
+    "WFS", "OAPIF", "CSW", "Carto", "NGW", "PLScenes", "AmigoCloud", "EEDA", "GPSBabel", "SOSI", "HANA", "MongoDBv3",
+)
+#: What a tool keeps of the worker's environment: nothing of the database, the store or the platform (PG*, S3_*, EARTHX_*).
+_KEPT_VARIABLES = ("PATH", "GDAL_DATA", "PROJ_DATA", "PROJ_LIB")
+
+
+def _tool_environment(workdir: Path) -> dict[str, str]:
+    """The environment of a tool: only what it needs to run, with every way out pointing at a closed port (plan §2.3).
+
+    ``HOME`` and ``TMPDIR`` are the work directory, so that no file of a home (a ``.pgpass``) is found and temporary
+    files count towards the free space the import checked.
+    """
+    env = {key: os.environ[key] for key in _KEPT_VARIABLES if key in os.environ}
     env.update(
         {
+            "LANG": "C.UTF-8",
+            "HOME": str(workdir),
+            "TMPDIR": str(workdir),
             "http_proxy": _DEAD_PROXY,
             "https_proxy": _DEAD_PROXY,
             "HTTP_PROXY": _DEAD_PROXY,
@@ -213,6 +249,7 @@ def _tool_environment() -> dict[str, str]:
             "GDAL_HTTP_PROXY": "127.0.0.1:9",
             "CPL_VSIL_CURL_ALLOWED_EXTENSIONS": ".none",
             "GDAL_HTTP_MAX_RETRY": "0",
+            "GDAL_SKIP": " ".join(_SKIPPED_DRIVERS),
             # A GeoJSON FeatureCollection is one object; the default of 200 MB would refuse a file within the limits.
             "OGR_GEOJSON_MAX_OBJ_SIZE": "0",
         }
@@ -221,7 +258,7 @@ def _tool_environment() -> dict[str, str]:
 
 
 def _rss_bytes(pid: int) -> int:
-    """The resident memory of ``pid`` and all its descendants, from ``/proc``; 0 where there is no ``/proc``."""
+    """The resident memory of ``pid`` and all its descendants that no file backs, from ``/proc``; 0 without ``/proc``."""
     parents: dict[int, int] = {}
     for entry in Path("/proc").glob("[0-9]*"):
         try:
@@ -240,9 +277,9 @@ def _rss_bytes(pid: int) -> int:
     for member in family:
         try:
             for line in Path(f"/proc/{member}/status").read_text().splitlines():
-                if line.startswith("VmRSS:"):
+                # Anonymous and shared memory only: pages of mapped files (tippecanoe maps its input) can be dropped.
+                if line.startswith(("RssAnon:", "RssShmem:")):
                     total += int(line.split()[1]) * 1024
-                    break
         except (OSError, ValueError, IndexError):
             continue
     return total
@@ -266,7 +303,7 @@ class _Runner:
             with out.open("wb") as out_file, errors.open("wb") as error_file:
                 process = subprocess.Popen(  # noqa: S603 - the arguments are ours, the paths local
                     list(args), cwd=cwd, stdout=out_file, stderr=error_file, stdin=subprocess.DEVNULL,
-                    env=_tool_environment(), start_new_session=True,
+                    env=_tool_environment(cwd),
                 )
                 try:
                     while process.poll() is None:
@@ -281,8 +318,10 @@ class _Runner:
                             last_beat = time.monotonic()
                             self.beat(self.peak_bytes / 1024**2)
                 finally:
+                    # The tool stays in the process group of the child, which the worker ends as a whole (no orphan
+                    # runs on without limits when the child is killed).
                     if process.poll() is None:
-                        os.killpg(process.pid, signal.SIGKILL)
+                        process.kill()
                         process.wait()
         except FileNotFoundError:
             raise ImportFailed("tool_missing") from None
@@ -333,10 +372,37 @@ def _family(geometry_type: str) -> str:
     return family
 
 
+#: The driver a file is read with, by the extension the content called for (``-if``): never the one GDAL would guess.
+_DRIVERS = {
+    ".shp": ("ESRI Shapefile",),
+    ".gpkg": ("GPKG",),
+    ".geojson": ("GeoJSON",),
+    ".kml": ("LIBKML", "KML"),
+    ".fgb": ("FlatGeobuf",),
+    ".gml": ("GML",),
+    ".parquet": ("Parquet",),
+}
+
+
+def _input_drivers(path: Path) -> list[str]:
+    """``-if`` for each driver that may read ``path``."""
+    return [argument for driver in _DRIVERS[path.suffix] for argument in ("-if", driver)]
+
+
+def _has_driver(runner: _Runner, tools: Tools, workdir: Path, name: str) -> bool:
+    """Whether the GDAL of the tools has the driver ``name`` (Debian builds it without Parquet, A4 F1)."""
+    out = workdir / ".formats.txt"
+    runner.run([tools.ogrinfo, "--formats"], cwd=workdir, stdout=out)
+    try:
+        return any(line.strip().startswith(f"{name} ") for line in out.read_text(errors="replace").splitlines())
+    finally:
+        out.unlink(missing_ok=True)
+
+
 def _info(runner: _Runner, tools: Tools, path: Path, workdir: Path) -> dict[str, Any]:
-    """``ogrinfo -json -so`` of a file: its layers with count, extent, CRS and fields."""
+    """``ogrinfo -json -so`` of a file with its one driver: its layers with count, extent, CRS and fields."""
     out = workdir / ".info.json"
-    runner.run([tools.ogrinfo, "-json", "-so", "-ro", str(path)], cwd=workdir, stdout=out)
+    runner.run([tools.ogrinfo, "-json", "-so", "-ro", *_input_drivers(path), str(path)], cwd=workdir, stdout=out)
     try:
         info = json.loads(out.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -361,7 +427,8 @@ def _the_layer(info: Mapping[str, Any]) -> Mapping[str, Any]:
 def _query(runner: _Runner, tools: Tools, workdir: Path, sql: str) -> list[dict[str, str]]:
     """Rows of an SQLite query on ``data.fgb``, through ``ogr2ogr`` as CSV."""
     out = workdir / ".query.csv"
-    runner.run([tools.ogr2ogr, "-f", "CSV", str(out), DATA_NAME, "-dialect", "SQLite", "-sql", sql], cwd=workdir)
+    runner.run([tools.ogr2ogr, "-f", "CSV", str(out), DATA_NAME, *_input_drivers(Path(DATA_NAME)), "-dialect", "SQLite",
+                "-sql", sql], cwd=workdir)
     try:
         with out.open(encoding="utf-8", errors="replace", newline="") as file:
             return list(csv.DictReader(file))
@@ -414,13 +481,11 @@ def _check(workdir: Path, bounds: tuple[float, float, float, float], style: Mapp
             place = reader.locate(tile.z, tile.x, tile.y)
             if place is None:
                 continue
-            data = reader.tile(tile.z, tile.x, tile.y) or b""
-            if header.tile_compression == COMPRESSION_GZIP:
-                data = gzip.decompress(data)
-            elif header.tile_compression != COMPRESSION_NONE:
+            if header.tile_compression not in (COMPRESSION_NONE, COMPRESSION_GZIP):
                 return {"outcome": "failed", "check_reason": "invalid_tile", "readback": tiles}
-            features += sum(layer.features for layer in summarise(data) if layer.name == LAYER)
             stored = reader.tile(tile.z, tile.x, tile.y) or b""
+            # `summarise` unpacks a gzip tile itself, with a cap on its size.
+            features += sum(layer.features for layer in summarise(stored) if layer.name == LAYER)
             tiles.append({"z": tile.z, "x": tile.x, "y": tile.y, "offset": place[0], "length": place[1],
                           "sha256": hashlib.sha256(stored).hexdigest()})
     except (PMTilesError, MvtError, OSError, EOFError, ValueError):
@@ -469,15 +534,21 @@ def run_import(
     else:
         path = source.rename(workdir / f"source{kind}")
     beat(0.0)
+    if path.suffix == ".parquet" and not _has_driver(runner, tools, workdir, "Parquet"):
+        raise ImportFailed("driver_missing")
 
     layer = _the_layer(_info(runner, tools, path, workdir))
+    name = layer.get("name")
+    if not isinstance(name, str) or not name or name.startswith("-"):
+        # The name is a positional argument of `ogr2ogr`; one that looks like an option is never handed on.
+        raise ImportFailed("layer_name")
     fields = [str(field.get("name")) for field in layer.get("fields") or [] if isinstance(field, dict)]
     # `-select` takes a list with commas; a name with a comma in it cannot be named and stays out.
     selected = [name for name in fields if "," not in name][: limits.max_columns]
     columns_dropped = len(fields) - len(selected)
     has_crs = bool(layer["geometryFields"][0].get("coordinateSystem"))
-    arguments = [tools.ogr2ogr, "-f", "FlatGeobuf", DATA_NAME, str(path.relative_to(workdir)), str(layer.get("name")),
-                 "-nln", LAYER, "-t_srs", "EPSG:4326", "-dim", "XY", "-nlt", "PROMOTE_TO_MULTI"]
+    arguments = [tools.ogr2ogr, "-f", "FlatGeobuf", *_input_drivers(path), DATA_NAME, str(path.relative_to(workdir)),
+                 name, "-nln", LAYER, "-t_srs", "EPSG:4326", "-dim", "XY", "-nlt", "PROMOTE_TO_MULTI"]
     if not has_crs:
         # Without a CRS only coordinates in degrees are taken as EPSG:4326 (GeoJSON, abort rule 11 for the rest).
         _bounds(layer)
@@ -501,7 +572,9 @@ def run_import(
     long_columns: list[str] = []
     if texts:
         lengths = _query(runner, tools, workdir, "SELECT " + ", ".join(
-            f"max(length({_quote(name)})) AS c{index}" for index, name in enumerate(texts)) + f" FROM {LAYER}")
+            # Bytes, not characters: a value of UTF-8 may take up to four bytes a character.
+            f"max(length(CAST({_quote(column)} AS BLOB))) AS c{index}" for index, column in enumerate(texts))
+            + f" FROM {LAYER}")
         row = lengths[0] if lengths else {}
         long_columns = [name for index, name in enumerate(texts) if int(row.get(f"c{index}") or 0) > limits.max_value_bytes]
     named = [name for name in texts if name.lower() in CLASS_NAMES and name not in long_columns]
@@ -516,8 +589,9 @@ def run_import(
     (workdir / STYLE_NAME).write_text(json.dumps(style, ensure_ascii=False), encoding="utf-8")
     beat(runner.peak_bytes / 1024**2)
 
-    arguments = [tools.tippecanoe, "-q", "--force", "-o", TILES_NAME, "-l", LAYER, "-Z0", f"-z{limits.max_zoom}",
-                 "--drop-densest-as-needed"]
+    # `-t .`: its temporary files go into the work directory, whose free space the worker checked.
+    arguments = [tools.tippecanoe, "-q", "--force", "-t", ".", "-o", TILES_NAME, "-l", LAYER, "-Z0",
+                 f"-z{limits.max_zoom}", "--drop-densest-as-needed"]
     for name in long_columns:
         arguments += ["-x", name]
     runner.run([*arguments, DATA_NAME], cwd=workdir)
