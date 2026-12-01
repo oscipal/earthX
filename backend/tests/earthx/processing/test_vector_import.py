@@ -478,3 +478,70 @@ def test_a_page_from_the_fetch_is_a_landing_page_before_any_tool(tmp_path: Path)
 
     with pytest.raises(ImportFailed, match="landing_page"):
         run_import(_job(tmp_path / "w"), fetch=fetch, tools=Tools(ogr2ogr="no", ogrinfo="no", tippecanoe="no"))
+
+
+# --- GML under .xml (Otto, 01.12.2026) ---------------------------------------------------------------------------------
+
+_WFS_ROOT = (b'<?xml version="1.0" encoding="UTF-8"?>\n<!-- made by a test -->\n'
+             b'<wfs:FeatureCollection xmlns:wfs="http://www.opengis.net/wfs/2.0" '
+             b'xmlns:gml="http://www.opengis.net/gml/3.2" numberMatched="1">')
+
+
+@pytest.mark.parametrize(
+    "head",
+    [
+        _WFS_ROOT,
+        b'<gml:FeatureCollection xmlns:gml="http://www.opengis.net/gml"><gml:featureMember/>',
+        b'\xef\xbb\xbf<FeatureCollection xmlns="http://www.opengis.net/wfs" xmlns:gml="http://www.opengis.net/gml">',
+    ],
+)
+def test_an_xml_whose_root_is_a_feature_collection_of_gml_or_wfs_is_read_as_gml(tmp_path: Path, head: bytes) -> None:
+    _zip(tmp_path / "in.zip", {"Daten/Teil/strassen.xml": head + b"</x>", "Daten/Teil/strassen.xsd": b"<xs:schema/>",
+                               "Daten/metadaten.xml": b'<gmd:MD_Metadata xmlns:gmd="http://www.isotc211.org/2005/gmd"/>'})
+    main = vector_import._unpack(tmp_path / "in.zip", tmp_path / "out", ImportLimits())
+    assert main.name == "dataset.gml"
+    assert sorted(p.name for p in (tmp_path / "out").iterdir()) == ["dataset.gml", "dataset.xsd"]
+
+
+@pytest.mark.parametrize(
+    "head",
+    [
+        b'<gmd:MD_Metadata xmlns:gmd="http://www.isotc211.org/2005/gmd"/>',
+        b'<x:FeatureCollection xmlns:x="http://example.org/not-gml">',
+        b'<FeatureCollection>',  # no namespace
+        b'<?xml version="1.0"?><!DOCTYPE x [<!ENTITY e SYSTEM "file:///run/secrets/x">]>'
+        b'<gml:FeatureCollection xmlns:gml="http://www.opengis.net/gml">',
+        b'<root><gml:FeatureCollection xmlns:gml="http://www.opengis.net/gml"/></root>',  # not the root
+        b'<ogr:FeatureCollection xmlns:ogr="http://ogr.maptools.org/" xmlns:gml="http://www.opengis.net/gml">',
+    ],
+)
+def test_any_other_xml_is_only_counted(tmp_path: Path, head: bytes) -> None:
+    """Also GDAL's own root (`ogr:FeatureCollection`): only GML and WFS count (Otto, 01.12.2026)."""
+    _zip(tmp_path / "in.zip", {"a/data.xml": head})
+    with pytest.raises(ImportFailed, match="zip_none") as caught:
+        vector_import._unpack(tmp_path / "in.zip", tmp_path / "out", ImportLimits())
+    assert "ext:.xml" in caught.value.detail
+
+
+def test_two_gml_files_are_many(tmp_path: Path) -> None:
+    _zip(tmp_path / "in.zip", {"a/one.xml": _WFS_ROOT, "b/two.xml": _WFS_ROOT})
+    with pytest.raises(ImportFailed, match="zip_many"):
+        vector_import._unpack(tmp_path / "in.zip", tmp_path / "out", ImportLimits())
+
+
+@needs_tools
+def test_gml_written_as_xml_in_a_zip_is_imported(tmp_path: Path) -> None:
+    source = tmp_path / "in.geojson"
+    source.write_text(json.dumps(_collection(_fields(12))))
+    made = subprocess.run(["ogr2ogr", "-f", "GML", str(tmp_path / "flaechen.gml"), str(source), "-dsco", "FORMAT=GML3"],
+                          capture_output=True)
+    assert made.returncode == 0
+    # GDAL writes its own root (`ogr:FeatureCollection`); a WFS dump has the one of WFS, which is what counts.
+    written = (tmp_path / "flaechen.gml").read_bytes()
+    written = written.replace(b"<ogr:FeatureCollection", b'<wfs:FeatureCollection xmlns:wfs="http://www.opengis.net/wfs"', 1)
+    written = written.replace(b"</ogr:FeatureCollection>", b"</wfs:FeatureCollection>")
+    members = {"Daten/Unterordner/flaechen.xml": written}
+    if (tmp_path / "flaechen.xsd").exists():
+        members["Daten/Unterordner/flaechen.xsd"] = (tmp_path / "flaechen.xsd").read_bytes()
+    result = run_import(_job(tmp_path / "w"), fetch=_fetching(_zip(tmp_path / "in.zip", members)))
+    assert result["outcome"] == "passed" and result["features"] == 12
