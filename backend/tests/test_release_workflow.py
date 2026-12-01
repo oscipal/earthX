@@ -8,7 +8,9 @@ that rule broken must give something (the counter-check of each rule).
 from __future__ import annotations
 
 import copy
+import os
 import re
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -67,11 +69,12 @@ def trigger_problems(wf: dict) -> list[str]:
 
 
 def guard_problems(wf: dict) -> list[str]:
+    """The condition is exactly the four guards joined with &&: nothing negated, nothing joined with ||."""
     condition = " ".join(str(wf["jobs"]["images"].get("if", "")).split())
-    problems = [f"missing guard: {guard}" for guard in GUARDS if guard not in condition]
-    if "||" in condition:
-        problems.append("a guard joined with ||")
-    return problems
+    parts = [part.strip() for part in condition.split("&&")]
+    if sorted(parts) != sorted(GUARDS):
+        return [f"the condition of images is not the four guards: {condition}"]
+    return []
 
 
 def checkout_problems(wf: dict) -> list[str]:
@@ -113,7 +116,8 @@ def concurrency_problems(wf: dict) -> list[str]:
 
 
 def pin_problems(wf: dict) -> list[str]:
-    return [
+    problems = [f"{name}: reusable workflow" for name, job in wf["jobs"].items() if "uses" in job]
+    return problems + [
         f"{name}: {step['uses']} not pinned to a commit"
         for name, job in wf["jobs"].items()
         for step in job.get("steps", [])
@@ -136,7 +140,7 @@ def build_problems(wf: dict) -> list[str]:
             problems.append(f"{name}: push and provenance")
         if options.get("platforms") != "linux/amd64":
             problems.append(f"{name}: platform")
-        for key in ("build-args", "secrets", "secret-envs", "secret-files", "ssh"):
+        for key in ("build-args", "secrets", "secret-envs", "secret-files", "ssh", "cache-to"):
             if key in options:
                 problems.append(f"{name}: {key}")
         if not str(options.get("tags", "")).endswith(
@@ -153,6 +157,9 @@ def attest_problems(wf: dict) -> list[str]:
             options = step.get("with") or {}
             if options.get("push-to-registry") is not True:
                 return ["attestation not pushed to the registry"]
+            # Storage records exist for repositories of an organisation only and would need `artifact-metadata`.
+            if options.get("create-storage-record") is not False:
+                return ["attestation asks for a storage record"]
             match = re.fullmatch(r"\$\{\{ steps\.(\w+)\.outputs\.digest \}\}", str(options.get("subject-digest", "")))
             name = match.group(1) if match else None
             if name and str(options.get("subject-name", "")).endswith(f"/earthx-{name}"):
@@ -162,21 +169,24 @@ def attest_problems(wf: dict) -> list[str]:
 
 
 def secret_problems(wf: dict) -> list[str]:
+    """In images no secret but GITHUB_TOKEN, in any form (`secrets.X`, `secrets['X']`, `toJSON(secrets)`)."""
     problems = []
     text = yaml.safe_dump(wf["jobs"]["images"])
     for expression in EXPRESSION.findall(text):
-        if "secrets." in expression and expression.strip() != "secrets.GITHUB_TOKEN":
+        if re.search(r"\bsecrets\b", expression) and expression.strip() != "secrets.GITHUB_TOKEN":
             problems.append(f"secret in images: {expression.strip()}")
     return problems
 
 
 def injection_problems(wf: dict) -> list[str]:
-    """Data of the event or of a step never goes into a shell line as an expression, only through `env:`."""
+    """Data of the event or of a step never goes into code as an expression, only through `env:`: not into a shell
+    line, not into the script of an action that runs code."""
     return [
-        f"{name}: expression in run: {expression.strip()}"
+        f"{name}: expression in code: {expression.strip()}"
         for name, job in wf["jobs"].items()
         for step in job.get("steps", [])
-        for expression in EXPRESSION.findall(str(step.get("run", "")))
+        for code in (step.get("run", ""), (step.get("with") or {}).get("script", ""))
+        for expression in EXPRESSION.findall(str(code))
     ]
 
 
@@ -237,12 +247,16 @@ def _drop_attest(wf):
     job["steps"] = [s for s in job["steps"] if s.get("name") != "Attest search"]
 
 
-def _secret(wf):
-    by_id(wf, "app")["with"]["labels"] = "x=${{ secrets.DEPLOY_SSH_KEY }}"
+def _secret(wf, expression="secrets.DEPLOY_SSH_KEY"):
+    by_id(wf, "app")["with"]["labels"] = f"x=${{{{ {expression} }}}}"
 
 
 def _inject(wf):
     by_id(wf, "refs")["run"] += '\necho "${{ github.event.workflow_run.head_branch }}"\n'
+
+
+def _inject_script(wf):
+    steps(wf).append({"uses": "actions/github-script@" + "0" * 40, "with": {"script": "x('${{ github.head_ref }}')"}})
 
 
 BREAKS = [
@@ -251,6 +265,7 @@ BREAKS = [
     (trigger_problems, lambda wf: triggers(wf)["workflow_run"].update(branches=["main", "dev"])),
     (guard_problems, _drop_guard),
     (guard_problems, lambda wf: wf["jobs"]["images"].update({"if": " || ".join(GUARDS)})),
+    (guard_problems, lambda wf: wf["jobs"]["images"].update({"if": "!(" + " && ".join(GUARDS) + ")"})),
     (checkout_problems, lambda wf: _checkout(wf, "ref", "main")),
     (checkout_problems, lambda wf: _checkout(wf, "persist-credentials", True)),
     (permission_problems, lambda wf: wf["jobs"]["images"]["permissions"].update(contents="write")),
@@ -258,12 +273,21 @@ BREAKS = [
     (concurrency_problems, lambda wf: wf["concurrency"].update({"cancel-in-progress": True})),
     (concurrency_problems, lambda wf: wf["concurrency"].update(group="release-${{ github.run_id }}")),
     (pin_problems, _unpin),
+    (pin_problems, lambda wf: wf["jobs"].update(other={"uses": "owner/repo/.github/workflows/x.yml@main"})),
     (build_problems, _add_build_arg),
     (build_problems, lambda wf: by_id(wf, "frontend")["with"].update(provenance=True)),
     (build_problems, lambda wf: by_id(wf, "search")["with"].update(target="app")),
+    (build_problems, lambda wf: by_id(wf, "postgres")["with"].update({"cache-to": "type=gha,scope=postgres"})),
     (attest_problems, _drop_attest),
+    (
+        attest_problems,
+        lambda wf: next(s for s in steps(wf) if s.get("name") == "Attest app")["with"].pop("create-storage-record"),
+    ),
     (secret_problems, _secret),
+    (secret_problems, lambda wf: _secret(wf, "secrets['DEPLOY_HOST']")),
+    (secret_problems, lambda wf: _secret(wf, "toJSON(secrets)")),
     (injection_problems, _inject),
+    (injection_problems, _inject_script),
     (output_problems, lambda wf: wf["jobs"]["images"]["outputs"].pop("frontend")),
 ]
 
@@ -284,20 +308,108 @@ def test_the_images_are_the_ones_the_overlay_asks_for():
     assert {name.lower() for name in required} == set(IMAGES)
 
 
-def test_the_references_are_checked_before_they_leave_the_job():
-    run = by_id(load(), "refs")["run"]
-    assert "sha256:[0-9a-f]{64}" in run
-    assert "^[0-9a-f]{40}$" in run
+def _run_refs_step(tmp_path, **digests: str) -> subprocess.CompletedProcess[str]:
+    """The shell of the step `refs`, run with the environment the job gives it."""
+    summary, output = tmp_path / "summary", tmp_path / "output"
+    env = {
+        "PATH": os.environ["PATH"],
+        "COMMIT": "a" * 40,
+        "PREFIX": "ghcr.io/owner",
+        "GITHUB_OUTPUT": str(output),
+        "GITHUB_STEP_SUMMARY": str(summary),
+        **{name.upper(): "sha256:" + "b" * 64 for name in IMAGES},
+        **digests,
+    }
+    return subprocess.run(
+        ["bash", "-euo", "pipefail", "-c", by_id(load(), "refs")["run"]],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def test_the_step_refs_gives_four_references_with_digest(tmp_path):
+    result = _run_refs_step(tmp_path)
+    assert result.returncode == 0, result.stderr
+    lines = (tmp_path / "output").read_text().splitlines()
+    assert lines[0] == "commit=" + "a" * 40
+    assert lines[1:] == [f"{name}=ghcr.io/owner/earthx-{name}@sha256:{'b' * 64}" for name in IMAGES]
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [
+        {"APP": ""},
+        {"SEARCH": "sha256:" + "b" * 63},
+        {"FRONTEND": "latest"},
+        {"COMMIT": "main"},
+        {"PREFIX": "docker.io/x"},
+    ],
+)
+def test_the_step_refs_stops_without_a_digest(tmp_path, broken):
+    assert _run_refs_step(tmp_path, **broken).returncode != 0
+
+
+def test_the_release_reads_the_model_cache_ci_writes():
+    """The scope of the model is computed in both workflows; a difference would miss the cache without a sound."""
+    ci = next(s for s in load(CI)["jobs"]["compose-topology"]["steps"] if s.get("id") == "model")["run"]
+    release = by_id(load(), "model")["run"]
+
+    def scope_lines(run: str) -> list[str]:
+        return [" ".join(line.split()) for line in run.splitlines() if "scope=" in line or "ARG (" in line]
+
+    assert scope_lines(ci) and scope_lines(release) == scope_lines(ci)
+
+
+def h4_problems(ci: dict) -> list[str]:
+    """M6-03 H4 = 1, Otto M2 = 1: two steps in compose-topology, every required variable and key file of the overlay
+    with a placeholder, skipped only for a docs-only pull request like the other steps of the job."""
+    prod = PROD.read_text(encoding="utf-8")
+    steps_ = {s.get("name"): s for s in ci["jobs"]["compose-topology"]["steps"]}
+    config = steps_.get("Production overlay resolves (compose config)")
+    build = steps_.get("Frontend image builds")
+    if config is None or build is None:
+        return ["a step is missing"]
+    problems = []
+    run = str(config.get("run", ""))
+    if "-f docker-compose.yml -f compose.prod.yaml config --quiet" not in run:
+        problems.append("config does not use the overlay")
+    problems += [
+        f"no placeholder for {name}" for name in re.findall(r"\$\{([A-Z0-9_]+):\?", prod) if f"{name}=" not in run
+    ]
+    files = re.findall(r"\$\{EARTHX_SECRETS_DIR:\?[^}]*\}/(\S+)", prod)
+    problems += [f"no key file {path}" for path in files if path not in run]
+    if str(build.get("run", "")).strip() != "docker build --output type=cacheonly frontend":
+        problems.append("frontend build")
+    for step in (config, build):
+        if step.get("if") != "steps.scope.outputs.docs_only != 'true'":
+            problems.append(f"{step.get('name')}: condition")
+    return problems
 
 
 def test_ci_checks_the_overlay_and_the_frontend_image_before_the_merge():
-    """M6-03 H4 = 1, Otto M2 = 1: two steps in compose-topology, every required variable with a placeholder."""
-    job = load(CI)["jobs"]["compose-topology"]
-    runs = {s.get("name"): str(s.get("run", "")) for s in job["steps"]}
-    config = runs["Production overlay resolves (compose config)"]
-    assert "-f docker-compose.yml -f compose.prod.yaml config --quiet" in config
-    required = set(re.findall(r"\$\{([A-Z0-9_]+):\?", PROD.read_text(encoding="utf-8")))
-    assert all(f"{name}=" in config for name in required)
-    secret_files = re.findall(r"\$\{EARTHX_SECRETS_DIR:\?[^}]*\}/(\S+)", PROD.read_text(encoding="utf-8"))
-    assert secret_files and all(path in config for path in secret_files)
-    assert runs["Frontend image builds"].strip() == "docker build --output type=cacheonly frontend"
+    assert h4_problems(load(CI)) == []
+
+
+def _ci_step(ci, name):
+    return next(s for s in ci["jobs"]["compose-topology"]["steps"] if s.get("name") == name)
+
+
+@pytest.mark.parametrize(
+    "breaking",
+    [
+        lambda ci: _ci_step(ci, "Production overlay resolves (compose config)").update(
+            run=_ci_step(ci, "Production overlay resolves (compose config)")["run"].replace("S3_BUCKET=ci ", "")
+        ),
+        lambda ci: _ci_step(ci, "Production overlay resolves (compose config)").update(
+            run=_ci_step(ci, "Production overlay resolves (compose config)")["run"].replace(" proxy/basic_auth", "")
+        ),
+        lambda ci: _ci_step(ci, "Frontend image builds").update(run="true"),
+        lambda ci: _ci_step(ci, "Frontend image builds").update({"if": "false"}),
+    ],
+)
+def test_a_broken_ci_step_fails_the_check(breaking):
+    ci = copy.deepcopy(load(CI))
+    breaking(ci)
+    assert h4_problems(ci) != []

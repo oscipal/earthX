@@ -6,7 +6,7 @@
 #
 # Job `images` builds the four images of compose.prod.yaml from exactly the commit CI checked, pushes them to GHCR and
 # gives each reference with its digest, with a build provenance attestation per image. No secret goes into an image or
-# a build argument; GITHUB_TOKEN only logs in to GHCR.
+# a build argument; GITHUB_TOKEN logs in to GHCR and lets actions/attest store the attestations.
 #
 # Every action is pinned to a full commit SHA, its tag in the comment.
 
@@ -68,7 +68,8 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       # The same cache scope of the embedding model as the job compose-topology of ci.yml, read only here, so the
-      # release neither fetches the model again nor pushes CI's caches out.
+      # release neither fetches the model again nor pushes CI's caches out. Kept the same as there by
+      # backend/tests/test_release_workflow.py.
       - name: Scope of the model cache (from the pinned model)
         id: model
         run: |
