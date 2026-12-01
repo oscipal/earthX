@@ -105,6 +105,19 @@
   /* The scroll bars of every panel and window, dark in the dark theme (UI-12). */
   --scrollbar-thumb: rgba(120, 220, 255, 0.32);
   --scrollbar-track: transparent;
+  /* The categorical colours of the classes of a vector layer (adr/0039 A4 F4): twelve, told apart by hue and lightness for the common colour blindnesses; the style of the layer names a number 0-11. */
+  --data-class-0: #56b4e9; /* 0: sky blue, Okabe-Ito */
+  --data-class-1: #e69f00; /* 1: orange, Okabe-Ito */
+  --data-class-2: #00b386; /* 2: bluish green, Okabe-Ito lightened */
+  --data-class-3: #e69ac8; /* 3: reddish purple, Okabe-Ito lightened */
+  --data-class-4: #f26b2d; /* 4: vermillion, Okabe-Ito */
+  --data-class-5: #5e8fe8; /* 5: blue, Okabe-Ito lightened */
+  --data-class-6: #f0e442; /* 6: yellow, Okabe-Ito */
+  --data-class-7: #b0b0b0; /* 7: grey, Okabe-Ito */
+  --data-class-8: #c2527f; /* 8: wine, Tol muted lightened */
+  --data-class-9: #7fd6c8; /* 9: teal, Tol muted lightened */
+  --data-class-10: #8f86e0; /* 10: indigo, Tol muted lightened */
+  --data-class-11: #ddcc77; /* 11: sand, Tol muted */
 }
 
 .app[data-theme='normal'] {
@@ -131,4 +144,17 @@
   --hist-bar-edge: transparent;
   --scrollbar-thumb: rgba(20, 40, 60, 0.28);
   --scrollbar-track: transparent;
+  /* The categorical colours of the classes of a vector layer (adr/0039 A4 F4): twelve, told apart by hue and lightness for the common colour blindnesses; the style of the layer names a number 0-11. */
+  --data-class-0: #0072b2; /* 0: blue, Okabe-Ito */
+  --data-class-1: #e69f00; /* 1: orange, Okabe-Ito */
+  --data-class-2: #009e73; /* 2: bluish green, Okabe-Ito */
+  --data-class-3: #cc79a7; /* 3: reddish purple, Okabe-Ito */
+  --data-class-4: #d55e00; /* 4: vermillion, Okabe-Ito */
+  --data-class-5: #56b4e9; /* 5: sky blue, Okabe-Ito */
+  --data-class-6: #b8a400; /* 6: yellow, Okabe-Ito darkened */
+  --data-class-7: #6b6b6b; /* 7: grey, Okabe-Ito */
+  --data-class-8: #882255; /* 8: wine, Tol muted */
+  --data-class-9: #44aa99; /* 9: teal, Tol muted */
+  --data-class-10: #332288; /* 10: indigo, Tol muted */
+  --data-class-11: #aa9a4a; /* 11: sand, Tol muted darkened */
 }
