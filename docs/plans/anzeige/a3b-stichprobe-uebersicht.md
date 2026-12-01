@@ -4,7 +4,8 @@
   [#483](https://github.com/oscipal/earthX/pull/483), Freigabedatei `backend/catalog/approvals/display/2026-11-30-1.yaml`,
   Probelauf); Auftrag von Otto vom 01.12.2026 zu `adr/0039`.
 - **Autonomiestufe:** B. Ottos Entscheidungen 1 und 2 sind gebaut; Punkt 3 ist geprüft und, wo es an uns lag, behoben;
-  Punkt 4 ist ein Vorschlag (F17). Was eine Antwort braucht, steht in §8.
+  Punkt 4 ist ein Vorschlag (F17). **Antworten (Otto, 01.12.2026):** F15 = 2 in Ottos Fassung (§2), F16 = 1 (§4.1),
+  beide gebaut; F17 = 1 als eigener PR nach dem Harvest vom 01.12. Probelauf und zwei Rückfragen: §10.
 - **Grundlage:** `docs/plans/anzeige/a3-kartendienste.md` §11–§17, `docs/plans/anzeige/a2-pruefschritt.md` §6.3–§6.4,
   `docs/lokale-pruefung.md`, Protokollauszug zu zwei Hosts (Anhang Ottos). `display.json` des Laufs lag dem Auftrag nicht
   bei; die Zahlen unten stammen aus Ottos Auftrag und dem Auszug. Keine Quelle abgerufen; alle Tests synthetisch unter
@@ -25,10 +26,11 @@ wäre der Stapel abgelehnt worden. Er blieb nur wegen des Probelaufs `pending` (
   - Er bleibt `display_review`, sein Ergebnis bleibt `passed` ohne Versuch. Der nächste Lauf prüft und stapelt ihn neu.
   - In der Freigabedatei steht er weiter unter `sample`, mit `failed`/`empty`.
 - **Gezählt:** `deferred` je Profil in `display.json` und in `display.txt` („Aus dem Stapel zurückgestellt“).
-- **Was den Stapel ablehnt:** alle anderen Ergebnisse der Stichprobe außer `passed`, mit der bisherigen Schwelle
-  `sample_max_failed` (1). Darunter die von Otto genannten harten Fehler (`not_image`, `outside_not_empty`, `monochrome`,
-  `http_*`), aber auch `identical`, `undecodable`, `bad_signature`, `crawl_delay` und `unchecked` (keine Antwort). Ob die
-  letzten so zählen sollen, ist F15.
+- **Was den Stapel ablehnt (F15 = 2, Otto 01.12.2026):** nur harte Fehler, mit der bisherigen Schwelle
+  `sample_max_failed` (1): `not_image`, `outside_not_empty`, `monochrome`, `identical`, `undecodable` und HTTP-Fehler
+  `http_4xx` (`HARD_FAILURES`). Alles andere außer `passed` stellt den Block nur zurück wie `empty`: `crawl_delay`,
+  Ergebnisse ohne Antwort (`unchecked`, auch `http_5xx`, `429`, `robots`) und, weil Otto sie nicht nennt, auch
+  `bad_signature`, `too_large`, `no_tiles`. So kommt kein Block ungeprüft in einen Stapel.
 - **Bleibt der Stapel leer,** weil alle Blöcke zurückgestellt sind, entsteht keine Datei.
 
 ## 3. Entscheidung 2: Probe-Kacheln aus einem Übersichtsbild (gebaut)
@@ -228,3 +230,48 @@ Die Ausgaben nennen Hosts und Zahlen, keine Kennung und keine Adresse.
 - `tests/earthx/gateway/test_robots.py`, `test_client.py`: ein Abbruch bei `robots.txt` lässt den Host nicht ruhen;
   `tls` getrennt von `transport`.
 - `tests/earthx/discovery/test_display_queue.py`: Menge je Host mit sieben Anfragen je Eintrag.
+
+## 10. Probelauf bei Otto (01.12.2026, `a3b-probe`) und zwei Rückfragen
+
+**Ergebnis:** 200 Proben `map-wms`, 1 429 Blöcke fällig. Stapel 777 (govdata 753, opendata-swiss 24),
+`decision: approved` (Trockenlauf, keine Datei). In der Prüfung 3 `empty` statt 112 am 30.11.; in der Stichprobe 5 `empty`
+von 30, alle zurückgestellt. `geodaten.statistik.rlp.de` zeigt in `fehler.txt` zweimal `tls` (§11).
+
+**Was bedeutet `overview: unusable` (608)? [aus `display.json`]**
+- **Bedeutung im Code:** Die Übersicht brachte kein Bild. Dazu zählt auch, dass die Anfrage gar nicht beantwortet wurde
+  (Host ruht, `robots.txt` verbietet, keine Verbindung). Die Prüfung nimmt dann die drei Stellen wie bisher.
+- **Im Lauf:** 627 Blöcke blieben ohne Antwort (`robots` 374 bei `komserv4gdi.service24.rlp.de`, `host_resting` 249,
+  `unreachable` 2, `gateway` 2). Die Übersicht ist die erste Anfrage eines Blocks; bei ihnen kam schon sie nicht durch.
+  Die 608 sind also fast nur diese Blöcke. Dienste, die geantwortet, aber kein Bild von 512 px geliefert haben, gibt es
+  höchstens wenige [A]; der Lauf trennt das bisher nicht.
+- **Rechnung:** 39 `empty` + 532 `moved` + 218 `same` + 32 `none` + 608 `unusable` = 1 429. Geantwortet haben 802 Blöcke
+  (799 bestanden, 3 `empty`).
+- **Nachtrag zu `changed`:** Der Lauf zählt 0 `changed`, obwohl `empty` von 112 auf 3 fiel. Die Schätzung trifft also
+  nicht: In der Übersicht hat eine Kachel nur 100–250 px. Symbole und Beschriftung zeichnet ein WMS in Pixeln, sie decken
+  dort also mehr als in einer Kachel von 256 px. Eine Stelle sieht in der Übersicht belegt aus, ihre Kachel wäre aber leer.
+  Solche Fälle landen bei `moved`. Die verlässliche Zahl ist der Vergleich 112 → 3 auf weitgehend denselben Blöcken.
+  `changed` genau zu zählen hieße, die alten drei Kacheln zusätzlich zu holen; das ist nicht gebaut (Ottos Vorgabe: kein
+  Umbau mehr).
+
+**Ruht `inspire.brandenburg.de` nach 5 Zeitüberschreitungen gewollt den ganzen Lauf? [P, `catalog/source_hosts.py`,
+`gateway/client.py`]**
+- **Die Regel ist gewollt:** Der gemeinsame Unterbrecher (J3, `adr/0025` §6.2) pausiert einen Host nach 3 Fehlschlägen in
+  Folge für 300 s, danach jeweils doppelt so lange (höchstens 1 h). Liegt der nächste Platz mehr als 60 s entfernt,
+  wartet `gateway` nicht, sondern meldet `host_resting`. Ein ruhender Host ist `unchecked`, ohne Versuch, und kommt im
+  nächsten Lauf wieder (A3 F10). Das schont den Anbieter und kostet uns keine Anfragen.
+- **„Den ganzen Lauf“ ist eine Nebenwirkung:** Die Prüfung startet bis zu 32 Blöcke zugleich, alle Blöcke eines Hosts
+  stehen also früh in der Reihe. Während der ersten Pause von 5 min holt sich jeder seinen Platz, bekommt sofort
+  `host_resting` und ist fertig. Ist die Pause vorbei, ist kein Block des Hosts mehr übrig.
+- **Folge:** 126 ungeprüft und der Host geschützt (3 bestanden, 127 ohne Antwort). Läuft der Host morgen, kommen alle
+  wieder dran. Läuft er regelmäßig zur Zeit des Harvest in Zeitüberschreitungen, bleiben seine rund 420 Dienste ohne
+  Bild, ohne dass Versuche ablaufen.
+- **Nicht gebaut.** Denkbar wäre, Blöcke eines ruhenden Hosts ans Ende des Laufs zu stellen und nach der Pause einmal neu
+  zu fragen. Das wäre eine Frage für einen späteren PR, falls es sich wiederholt.
+
+## 11. `geodaten.statistik.rlp.de`: TLS
+
+Zwei Versuche mit `tls` (`fehler.txt`): Der Handschlag scheitert am Zertifikat oder Protokoll des Hosts, nicht an der
+Verbindung. Die Prüfung des Zertifikats lockern wir nicht. Häufigste Ursache [A] ist ein fehlendes Zwischenzertifikat,
+das Browser selbst nachladen; ob das so ist, kann Otto im Browser oder mit einem SSL-Test sehen. Die 68 Blöcke bleiben
+`unchecked`, ohne Versuch. Es sind Prüfungen von Blöcken (seit dem 30.11. vorhanden); der Host bleibt deshalb auch nach
+F16 geschützt. Nach F16 nicht mehr geschützt wäre `mdi.niedersachsen.de` (46 Proben ohne Antwort, kein Block).
