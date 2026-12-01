@@ -376,6 +376,34 @@ def test_the_user_agent_passes_the_gateways_check_and_names_its_token() -> None:
         assert product_token(agent) == "Probe"
 
 
+def _bypasses_the_egress_block(mode: str | None) -> bool:
+    """True for a network mode outside Docker's bridges: the host's network or another container's."""
+    return mode not in (None, "none")
+
+
+@pytest.mark.parametrize("name", sorted((set(BASE) | set(PROD)) - REMOVED))
+def test_every_service_leaves_through_a_bridge_the_egress_block_covers(name: str) -> None:
+    """deploy/firewall/docker-user.sh blocks private networks for packets from docker0 and br-+ (M6-05 §3.4). A service
+    on the host's network, in another container's or on a bridge with a name of its own would bypass it."""
+    mode = _effective(name, "network_mode") if name in BASE else PROD[name].get("network_mode")
+    assert not _bypasses_the_egress_block(mode), f"{name}: network_mode {mode}"
+
+
+@pytest.mark.parametrize("mode", ["host", "service:api", "container:abc"])
+def test_a_mode_outside_the_bridges_is_caught(mode: str) -> None:
+    assert _bypasses_the_egress_block(mode)
+
+
+def test_every_network_is_a_plain_bridge() -> None:
+    networks = {**(yaml.safe_load(BASE_TEXT).get("networks") or {}), **(PROD_FILE.get("networks") or {})}
+    assert "edge" in networks
+    for name, network in networks.items():
+        network = _plain(network) or {}
+        assert network.get("driver", "bridge") == "bridge", name
+        assert "com.docker.network.bridge.name" not in (network.get("driver_opts") or {}), name
+        assert not network.get("external"), name
+
+
 def test_the_markers_keep_unknown_tags_out() -> None:
     with pytest.raises(yaml.constructor.ConstructorError):
         yaml.load("a: !nonsense 1", Loader=_Loader)
