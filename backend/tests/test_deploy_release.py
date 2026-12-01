@@ -709,6 +709,22 @@ def test_wrong_words_change_nothing(release: Release, words: str) -> None:
     assert not release.state.exists()
 
 
+def test_by_hand_any_of_the_four_images_may_stand_in_any_place(release: Release) -> None:
+    """The red release of the acceptance (M7 = 1): the frontend image where the app belongs, by hand, falls back."""
+    assert release.deploy("c1", "good").returncode == 0
+    good = refs("good")
+    release.scenario(unhealthy=[good[3]])
+    result = release.run("deploy", release.commits["c1"], good[0], good[3], good[2], good[3])
+    assert result.returncode == 2, result.stdout
+    assert release.state_of("current")["EARTHX_IMAGE_APP"] == good[1]
+
+
+def test_over_ssh_each_image_must_stand_in_its_place(release: Release) -> None:
+    good = refs("good")
+    result = release.run("deploy", release.commits["c1"], good[0], good[3], good[2], good[3], ssh=True)
+    assert result.returncode == 64
+
+
 def test_words_on_the_command_line_are_checked_as_well(release: Release) -> None:
     result = release.run("deploy", release.commits["c2"], *refs("one")[:3], "ghcr.io/owner/earthx-frontend:1")
     assert result.returncode == 64
