@@ -409,3 +409,31 @@ Die Prüfung des Vektor-Blocks (F3) wird erst eingehängt, wenn A3b (ändert den
   für `vector-service` ist deshalb nur eine Näherung; es gilt die Zahl aus dem Trockenlauf von A2 (6 951). Sie zeigt
   aber, dass viele WFS-Adressen als Download eines Formats beschrieben sind (GML, CSV, GeoJSON); das betrifft A4b.
   Größte Hosts: `geodienste.hamburg.de` 3 412, `inspire.govconnect.de` 2 580.
+
+## 13. Umsetzung PR 1 (Stand 01.12.2026)
+
+Gebaut nach §3 und den Antworten, je Teil ein Commit:
+
+| Teil | Ort |
+|---|---|
+| Stufe `worker` mit `gdal-bin` und `tippecanoe`; Dienst `worker` baut sie, Limit 6 GB ohne Swap (`EARTHX_WORKER_MEMORY`); `compose.prod.yaml` mit `EARTHX_IMAGE_WORKER` | `backend/Dockerfile`, `docker-compose.yml`, `compose.prod.yaml` |
+| Download in eine Datei über `gateway` (gleicher Weg wie `get`, eigene Grenze, Teildatei wird gelöscht) | `gateway/client.py` (`Gateway.download`) |
+| PMTiles-Leser und Prüfung einer MVT-Kachel, ohne neue Abhängigkeit | `readers/pmtiles.py`, `readers/mvt.py` |
+| Quelle des Imports über `gateway`, nur ihr Host, `robots.txt`, 1 s Abstand, Crawl-delay über 1 s → `crawl_delay` | `readers/vector_source.py` |
+| Automatischer Stil mit Nummern der Palette (F4) und Prüfung seines Schemas | `processing/vector_style.py` |
+| Kern: ZIP mit genau einem Datensatz, `ogr2ogr` nach FlatGeobuf, Statistik per SQL, `tippecanoe`, Stil, Prüfung von 3 Kacheln mit Ort und Hash; jedes Werkzeug ohne Netz, mit Zeit und gemessenem Speicher (`memory_limit`) | `processing/vector_import.py` |
+| `display/{id}/{fassung}/` mit `checked-at`, Verlängern, Löschen; Regel `display-31d`, ohne sie startet der Worker nicht | `objectstore/display.py`, `compose/objectstore/bootstrap.py`, `jobs/main.py` |
+| Aufträge in Migration 044 mit Rückweg; Lease, zweiter Versuch nur für Fehler des Laufs (Regel 10) | `catalog/migrations/044_display_import.sql`, `jobs/display_imports.py` |
+| Thread `display` im Worker: Kind, Takt je Host aus Postgres, Upload, Rücklesen der 3 Kacheln (F3), stündlich Verlängern und Ablaufen | `jobs/display_import.py`, `jobs/display_child.py`, `jobs/worker.py` |
+
+**Noch offen bis zum Merge von A3b (#484):** Probe `vector-file` (HEAD: Größe, ETag, Medientyp), Auftrag und Bestätigung aus
+dem Prüfschritt, Urteil eines Vektor-Blocks aus dem Ergebnis des Imports, Übernahme von `artifact` und Zoomstufen in den
+Block. Diese Teile ändern `discovery/display_run.py` und `display_check.py`, die A3b gerade ändert.
+
+**Abweichungen vom Plan, die beim Bau entstanden:**
+- Ein GeoPackage oder KML mit mehr als einem Layer mit Geometrie bleibt gelistet (`layers_many`), wie ein ZIP mit
+  mehreren Datensätzen (F7 sinngemäß); gezählt im Lauf.
+- Gemischte Geometrien in einem Layer (Punkte und Flächen) bleiben gelistet (`geometry_mixed`); der Stil kennt je Ebene
+  eine Geometrie.
+- Eine Weiterleitung der Datei an einen anderen Host wird nicht verfolgt (`address`): Die Allowlist des Imports kennt nur
+  den Host der Ressource (adr/0039 §8.6).
