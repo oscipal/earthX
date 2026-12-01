@@ -7,6 +7,7 @@ checks that neither the output nor a recorded command line carries a key, the bu
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import secrets
@@ -32,26 +33,82 @@ ROW = "row-value-that-is-data"
 pytestmark = pytest.mark.skipif(shutil.which("flock") is None, reason="needs util-linux")
 
 FAKES = {
-    # docker: the running postgres container and the steps of pg-steps.sh in it.
-    "docker": r'''
-import os, sys
+    # docker: the running containers of the project (postgres c0ffee, api a11ce), the steps of pg-steps.sh in them,
+    # and the throwaway container and network of a restore test, kept in a state file.
+    "docker": r"""
+import json, os, sys
 args = sys.argv[1:]
 with open(os.environ["FAKE_LOG"], "a") as log:
     log.write("docker " + " ".join(a if len(a) < 200 else "<script>" for a in args) + "\n")
+state_path = os.environ["FAKE_STATE"]
+state = json.load(open(state_path)) if os.path.exists(state_path) else {"containers": [], "networks": []}
+def save():
+    json.dump(state, open(state_path, "w"))
 fail = os.environ.get("FAKE_FAIL", "")
-if args[0] == "ps":
-    if not os.environ.get("FAKE_NO_POSTGRES"):
-        print("c0ffee")
+COUNTS = "count\tpgstac.items\t7\ncount\tpublic.earthx_listed\t5\n"
+cmd = args[0]
+if cmd == "ps":
+    text = " ".join(args)
+    if "label=earthx.restore-test" in text:
+        print("\n".join(state["containers"]))
+    elif "service=postgres" in text:
+        if not os.environ.get("FAKE_NO_POSTGRES"):
+            print("c0ffee")
+    elif "service=api" in text:
+        if not os.environ.get("FAKE_NO_API"):
+            print("a11ce")
+    else:
+        print("\n".join(["c0ffee"] + os.environ.get("FAKE_OTHERS", "").split()))
     sys.exit(0)
-if args[0] == "inspect":
-    print("registry.invalid/earthx-postgres@sha256:" + "a" * 64)
+if cmd == "inspect":
+    if "Env" in args[2]:
+        print("POSTGRES_USER=earthx\nPOSTGRES_DB=earthx\nPOSTGRES_PASSWORD_FILE=/run/secrets/postgres-password\n")
+    elif args[-1] == "a11ce":
+        print("registry.invalid/earthx-search@sha256:" + "b" * 64)
+    else:
+        print("registry.invalid/earthx-postgres@sha256:" + "a" * 64)
     sys.exit(0)
-assert args[:5] == ["exec", "-i", "-u", "postgres", "c0ffee"], args
-assert args[5:7] == ["bash", "-c"] and args[8] == "pg-steps", args
+if cmd == "info":
+    print(os.environ["FAKE_DOCKER_ROOT"])
+    sys.exit(0)
+if cmd == "network":
+    if args[1] == "create":
+        assert "--internal" in args, "the network of the copy reaches nothing outside"
+        state["networks"].append(args[-1])
+    elif args[1] == "ls":
+        print("\n".join(state["networks"]))
+    elif args[1] == "rm":
+        state["networks"] = [n for n in state["networks"] if n not in args[2:]]
+    save()
+    sys.exit(0)
+if cmd == "rm":
+    assert args[1:3] == ["-f", "-v"], "the volume of the copy goes with it"
+    state["containers"] = [c for c in state["containers"] if c not in args[3:]]
+    save()
+    sys.exit(0)
+if cmd == "run":
+    if "-d" in args:
+        name = args[args.index("--name") + 1]
+        assert "--network" in args and "POSTGRES_INITDB_ARGS=--data-checksums" in args
+        assert "registry.invalid/earthx-postgres@sha256:" + "a" * 64 in args
+        state["containers"].append(name)
+        save()
+        sys.exit(0)
+    assert args[-3:] == ["python", "-m", "earthx.catalog.load"] and "PGHOST=" + state["containers"][-1] in args
+    assert "registry.invalid/earthx-search@sha256:" + "b" * 64 in args
+    print("time load: 1.0 s")
+    sys.exit(int(os.environ.get("FAKE_LOAD_EXIT", "0")))
+assert cmd == "exec", args
+if "-i" not in args:
+    sys.exit(1 if os.environ.get("FAKE_NOT_READY") else 0)
+target = args[4]
+assert args[1:4] == ["-i", "-u", "postgres"] and args[5:7] == ["bash", "-c"] and args[8] == "pg-steps", args
 step = args[9]
 if step == fail:
     sys.stderr.write("pg_dump: error: something broke\n")
     sys.exit(1)
+if target != "c0ffee":
+    assert target in state["containers"], "a step in a container that is not there"
 if step == "size":
     print(os.environ.get("FAKE_DB_BYTES", "1048576"))
 elif step == "globals":
@@ -64,8 +121,7 @@ elif step == "dump":
         open(probe, "w").write("held" if held else "free")
     sys.stderr.write("manifest\tmeta\tsnapshot_time\t2026-12-01T01:15:00Z\n")
     sys.stderr.write("manifest\tmeta\tdatabase_bytes\t1048576\n")
-    sys.stderr.write("manifest\tcount\tpgstac.items\t7\n")
-    sys.stderr.write("manifest\tcount\tpublic.earthx_listed\t5\n")
+    sys.stderr.write("".join("manifest\t" + line + "\n" for line in COUNTS.splitlines()))
     body = b"PGDMP" + ("%s\n" % os.environ["FAKE_ROW"]).encode()
     size = int(os.environ.get("FAKE_DUMP_BYTES", "3000"))
     sys.stdout.buffer.write((body * (size // len(body) + 1))[:size])
@@ -75,9 +131,23 @@ elif step == "toc":
         sys.stderr.write("pg_restore: error: input file does not appear to be a valid archive\n")
         sys.exit(1)
     print("toc\t%d" % (442 if os.environ.get("FAKE_TOC") is None else int(os.environ["FAKE_TOC"])))
+elif step == "restore-globals":
+    assert sys.stdin.read() == "CREATE ROLE pgstac_read;\n"
+elif step == "restore":
+    assert sys.stdin.buffer.read().startswith(b"PGDMP")
+    open(os.environ["FAKE_LOG"], "a").write("restored into " + target + "\n")
+elif step == "count":
+    sys.stdout.write(os.environ.get("FAKE_COPY_COUNTS", COUNTS).replace("\\t", "\t").replace("\\n", "\n"))
+elif step == "check":
+    code = int(os.environ.get("FAKE_CHECK_EXIT", "0"))
+    print("amcheck\t" + ("ok" if code == 0 else "failed:%d" % code))
+    print("checksums\ton")
+    sys.exit(code)
+elif step == "empty":
+    print(os.environ.get("FAKE_TABLES", "0"))
 else:
     sys.exit(9)
-''',
+""",
     # age: "encrypts" with a header that names the recipient and the bytes turned over; decrypts only with an
     # identity whose recipient is in the header. A stand-in, not cryptography.
     "age": r'''
@@ -93,7 +163,8 @@ def recipients(path):
 out = sys.stdout.buffer
 if "-o" in args:
     out = open(args[args.index("-o") + 1], "wb")
-data = sys.stdin.buffer.read()
+positional = [a for i, a in enumerate(args) if not a.startswith("-") and args[i - 1] not in ("-R", "-i", "-o")]
+data = open(positional[0], "rb").read() if positional else sys.stdin.buffer.read()
 if "-R" in args:
     recipient = open(args[args.index("-R") + 1]).read().strip()
     out.write(b"fake-age " + recipient.encode() + b"\n" + bytes(b ^ 0x5A for b in data))
@@ -126,14 +197,28 @@ assert env["RCLONE_CONFIG_SICHERUNG_ACCESS_KEY_ID"] == os.environ["FAKE_ACCESS_K
 assert env["RCLONE_CONFIG_SICHERUNG_SECRET_ACCESS_KEY"] == os.environ["FAKE_SECRET_KEY"]
 assert env["RCLONE_CONFIG_SICHERUNG_ENDPOINT"] == "https://s3.fr-par.scw.cloud"
 words = [a for a in args if not a.startswith("-") and a not in ("3", "10", "5G")]
+root = os.environ["FAKE_BUCKETS"]
+if words[0] == "lsf":
+    assert "--recursive" in args and "--files-only" in args
+    base = os.path.join(root, words[1][len("sicherung:"):])
+    for folder, _, files in sorted(os.walk(base)):
+        for name in sorted(files):
+            print(os.path.relpath(os.path.join(folder, name), base))
+    sys.exit(0)
 if words[0] != "copyto":
     sys.exit(9)
 source, target = words[1], words[2]
+if source.startswith("sicherung:"):
+    fail = os.environ.get("FAKE_DOWNLOAD_FAIL")
+    if fail and fail in source:
+        sys.exit(1)
+    shutil.copyfile(os.path.join(root, source[len("sicherung:"):]), target)
+    sys.exit(0)
 assert target.startswith("sicherung:"), target
 fail = os.environ.get("FAKE_UPLOAD_FAIL")
 if fail and fail in target:
     sys.exit(1)
-path = os.path.join(os.environ["FAKE_BUCKETS"], target[len("sicherung:"):])
+path = os.path.join(root, target[len("sicherung:"):])
 assert not os.path.exists(path), "an object is never written twice"
 os.makedirs(os.path.dirname(path), exist_ok=True)
 shutil.copyfile(source, path)
@@ -251,6 +336,8 @@ def server(tmp_path: Path) -> Server:
         "FAKE_SECRET_KEY": secret_key,
         "FAKE_RECIPIENT": recipient,
         "FAKE_ROW": ROW,
+        "FAKE_STATE": str(tmp_path / "docker.json"),
+        "FAKE_DOCKER_ROOT": str(tmp_path),
     }
     srv.secrets_dir.mkdir(mode=0o700)
     srv.write("backup/s3_access_key", access)
@@ -258,6 +345,7 @@ def server(tmp_path: Path) -> Server:
     srv.write("backup/age_recipient", recipient)
     srv.write("backup/age_identity", f"# created: 2026-12-01T00:00:00Z\n# public key: {recipient}\n{identity}")
     srv.write("monitoring/backup_heartbeat_url", url)
+    srv.write("monitoring/restore_test_heartbeat_url", url + "-restore")
     (srv.secrets_dir / "compose.env").write_text(
         f"S3_BUCKET=platform\nEARTHX_BACKUP_BUCKET={bucket}\nEARTHX_BACKUP_REGION=fr-par\n", encoding="utf-8"
     )
@@ -434,7 +522,9 @@ def test_the_settings_file_is_read_as_text_never_run(server: Server, tmp_path: P
     assert not marker.exists()
 
 
-@pytest.mark.parametrize("args", [[], ["restore"], ["backup", "now"], ["--help"]])
+@pytest.mark.parametrize(
+    "args", [[], ["backup", "now"], ["--help"], ["restore-test", "now"], ["restore", "yesterday"], ["restore", "a", "b"]]
+)
 def test_wrong_arguments_do_nothing(server: Server, args: list[str]) -> None:
     result = server.run(*args)
     assert result.returncode == 2 and server.log == ""
@@ -446,6 +536,153 @@ def test_no_command_that_deletes_or_changes_the_bucket(server: Server) -> None:
     for word in ("delete", "deletefile", "purge", "rmdir", "rmdirs", "sync", "move", "moveto", "cleanup", "backend"):
         assert not re.search(rf"\bs3 {word}\b", source), word
     assert "--s3-object-lock" not in source and "retention" not in source.lower()
+
+
+# --- the restore test and the restore after a total loss ----------------------------------------------------------
+
+def _stamp(days_ago: float) -> str:
+    return time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(time.time() - days_ago * 86400))
+
+
+@pytest.fixture
+def backed_up(server: Server) -> Server:
+    """A bucket with complete sets of the last days, made by real runs of `backup` and copied to earlier stamps."""
+    assert server.run("backup").returncode == 0
+    [first] = server.sets()
+    for days in (1, 2, 3):
+        shutil.copytree(first, first.parent / _stamp(days))
+    newest = first.parent / _stamp(-0.0001)
+    first.rename(newest)
+    Path(server.env["FAKE_LOG"]).unlink()
+    Path(server.env["FAKE_HEARTBEATS"]).unlink()
+    return server
+
+
+def _state(server: Server) -> dict[str, list[str]]:
+    return json.loads(Path(server.env["FAKE_STATE"]).read_text(encoding="utf-8"))
+
+
+def test_a_restore_test_measures_restores_counts_checks_loads_and_removes_the_copy(backed_up: Server) -> None:
+    result = backed_up.run("restore-test")
+    assert result.returncode == 0, result.stderr
+    out = result.stdout
+    assert re.search(r"^rpo: newest set 0 h old, largest gap in 31 days 2[34] h$", out, re.M), out
+    assert re.search(r"^sets: 4 complete, 4 in all, oldest 3 days old$", out, re.M), out
+    for line in ("image: the postgres of the backup", "count 2 tables, 12 rows in the dump, 12 rows in the copy",
+                 "differences 0 (rows 0, missing 0, extra 0)", "amcheck ok checksums on"):
+        assert line in out, line
+    assert re.search(r"^catalog-load: ok, \d+ s$", out, re.M) and re.search(r"^rto: \d+ s from the download", out, re.M)
+    assert "the throwaway container and its network are removed" in out
+    assert _state(backed_up) == {"containers": [], "networks": []}
+    assert backed_up.heartbeats.count("url = ") == 1 and "-restore" in backed_up.heartbeats
+    assert list(backed_up.work.iterdir()) == []
+    newest = backed_up.sets()[-1].name
+    assert f"restored into earthx-restore-{newest}" in backed_up.log
+
+
+@pytest.mark.parametrize(
+    ("env", "message"),
+    [
+        ({"FAKE_COPY_COUNTS": "count\\tpgstac.items\\t6\\ncount\\tpublic.earthx_listed\\t5\\n"}, "differences 1 (rows 1"),
+        ({"FAKE_COPY_COUNTS": "count\\tpgstac.items\\t7\\n"}, "differences 1 (rows 0, missing 1, extra 0)"),
+        ({"FAKE_CHECK_EXIT": "2"}, "amcheck failed:2"),
+        ({"FAKE_LOAD_EXIT": "1"}, "catalog-load: FAILED"),
+    ],
+    ids=["a-row-short", "a-table-missing", "amcheck", "catalog-load"],
+)
+def test_a_failed_restore_test_still_removes_the_copy_and_sends_no_heartbeat(
+    backed_up: Server, env: dict[str, str], message: str
+) -> None:
+    result = backed_up.run("restore-test", **env)
+    assert result.returncode == 1
+    assert message in result.stdout and "FAILED" in result.stderr
+    assert _state(backed_up) == {"containers": [], "networks": []}
+    assert backed_up.heartbeats == ""
+    assert list(backed_up.work.iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    ("env", "message"),
+    [
+        ({"FAKE_NOT_READY": "1"}, "the throwaway postgres did not start"),
+        ({"FAKE_FAIL": "restore"}, "restore: the database failed"),
+        ({"FAKE_FAIL": "restore-globals"}, "restore: the roles failed"),
+        ({"FAKE_DOWNLOAD_FAIL": "db.dump.age"}, "download of db.dump.age.000 failed"),
+    ],
+    ids=["not-ready", "restore", "roles", "download"],
+)
+def test_a_restore_test_that_breaks_off_leaves_nothing_behind(
+    backed_up: Server, env: dict[str, str], message: str
+) -> None:
+    result = backed_up.run("restore-test", EARTHX_BACKUP_READY_WAIT="2", **env)
+    assert result.returncode == 1 and message in result.stderr
+    assert _state(backed_up) == {"containers": [], "networks": []}
+    assert list(backed_up.work.iterdir()) == []
+
+
+def test_the_restore_test_skips_a_set_without_manifest_and_warns_of_an_old_one(backed_up: Server) -> None:
+    sets = backed_up.sets()
+    incomplete = sets[0].parent / _stamp(-0.001)
+    incomplete.mkdir()
+    shutil.copy(sets[0] / "globals.sql.age", incomplete / "globals.sql.age")
+    shutil.copytree(sets[0], sets[0].parent / _stamp(40))
+    result = backed_up.run("restore-test")
+    assert result.returncode == 0, result.stderr
+    assert f"restore-test {sets[-1].name}" in result.stdout
+    assert re.search(r"^sets: 5 complete, 6 in all, oldest 40 days old$", result.stdout, re.M)
+    assert "WARNING: a set older than 33 days is still listed" in result.stdout
+
+
+def test_the_restore_test_removes_a_copy_left_by_an_earlier_run(backed_up: Server) -> None:
+    Path(backed_up.env["FAKE_STATE"]).write_text(
+        json.dumps({"containers": ["earthx-restore-old"], "networks": ["earthx-restore-old"]}), encoding="utf-8"
+    )
+    assert backed_up.run("restore-test").returncode == 0
+    assert "docker rm -f -v earthx-restore-old" in backed_up.log
+    assert _state(backed_up) == {"containers": [], "networks": []}
+
+
+def test_the_restore_test_needs_the_api_for_the_image_of_catalog_load(backed_up: Server) -> None:
+    result = backed_up.run("restore-test", FAKE_NO_API="1")
+    assert result.returncode == 1 and "the api container does not run" in result.stderr
+    assert " run " not in backed_up.log
+
+
+def test_the_restore_test_holds_the_lock_shared(backed_up: Server) -> None:
+    with _holder(backed_up, "-x"):
+        result = backed_up.run("restore-test")
+    assert result.returncode == 4 and _state_or_empty(backed_up) == {"containers": [], "networks": []}
+
+
+def test_a_restore_goes_into_the_postgres_of_the_platform_only_when_it_runs_alone_and_empty(backed_up: Server) -> None:
+    result = backed_up.run("restore", FAKE_OTHERS="a11ce")
+    assert result.returncode == 1 and "1 other container(s) of project earthx run" in result.stderr
+    result = backed_up.run("restore", FAKE_TABLES="31")
+    assert result.returncode == 1 and "the database holds 31 table(s); nothing changed" in result.stderr
+    assert "restored into" not in backed_up.log
+    result = backed_up.run("restore")
+    assert result.returncode == 0, result.stderr
+    assert "restored into c0ffee" in backed_up.log and "differences 0" in result.stdout
+    assert "next the deploy of M6-07" in result.stdout
+
+
+def test_a_restore_of_a_named_set_and_of_one_that_is_not_there(backed_up: Server) -> None:
+    older = backed_up.sets()[0].name
+    result = backed_up.run("restore", older)
+    assert result.returncode == 0 and f"restore {older} into" in result.stdout
+    result = backed_up.run("restore", "20200101T000000Z")
+    assert result.returncode == 1 and "no complete set 20200101T000000Z" in result.stderr
+
+
+def test_a_restore_holds_the_lock_alone(backed_up: Server) -> None:
+    with _holder(backed_up, "-s"):
+        result = backed_up.run("restore")
+    assert result.returncode == 4 and "restored into" not in backed_up.log
+
+
+def _state_or_empty(server: Server) -> dict[str, list[str]]:
+    path = Path(server.env["FAKE_STATE"])
+    return _state(server) if path.exists() else {"containers": [], "networks": []}
 
 
 # --- the steps inside the container ---------------------------------------------------------------------------------
@@ -535,6 +772,87 @@ def test_the_check_of_the_table_of_contents_reads_the_dump_to_its_end(container:
     result = subprocess.run(["bash", "-o", "pipefail", "-c", writer], capture_output=True, text=True, env=container)
     assert result.returncode == 0, result.stderr
     assert result.stdout == "toc\t2\n"
+
+
+def _steps(container: dict[str, str], tmp_path: Path, step: str, stdin: str, **fakes: str) -> subprocess.CompletedProcess[str]:
+    """Runs a step of pg-steps.sh with stand-ins that write what they get into files of the test."""
+    bin_dir = tmp_path / "cbin"
+    for name, body in fakes.items():
+        (bin_dir / name).write_text("#!/usr/bin/env bash\n" + body, encoding="utf-8")
+        (bin_dir / name).chmod(0o755)
+    return subprocess.run(["bash", str(PG_STEPS), step], input=stdin, capture_output=True, text=True,
+                          env={**container, "OUT": str(tmp_path)}, timeout=30, check=False)
+
+
+def test_the_roles_go_in_without_the_superuser_of_the_image_and_without_granted_by(
+    container: dict[str, str], tmp_path: Path
+) -> None:
+    globals_sql = (
+        "CREATE ROLE earthx;\nALTER ROLE earthx WITH SUPERUSER;\nCREATE ROLE pgstac_read;\n"
+        "CREATE ROLE \"earthx\";\nGRANT pgstac_admin TO earthx WITH INHERIT TRUE GRANTED BY postgres;\n"
+    )
+    result = _steps(container, tmp_path, "restore-globals", globals_sql, psql='echo "$*" > "$OUT/args"; cat > "$OUT/sql"\n')
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / "sql").read_text(encoding="utf-8").splitlines() == [
+        "ALTER ROLE earthx WITH SUPERUSER;", "CREATE ROLE pgstac_read;",
+        "GRANT pgstac_admin TO earthx WITH INHERIT TRUE;",
+    ]
+    args = (tmp_path / "args").read_text(encoding="utf-8")
+    assert "ON_ERROR_STOP=1" in args and "VERBOSITY=sqlstate" in args and "-d postgres" in args
+
+
+SCRIPT_OF_A_DUMP = """SET statement_timeout = 0;
+SELECT pg_catalog.set_config('search_path', '', false);
+DROP DATABASE IF EXISTS earthx;
+CREATE DATABASE earthx WITH TEMPLATE = template0;
+\\connect earthx
+SELECT pg_catalog.set_config('search_path', '', false);
+CREATE TABLE pgstac.collections (geometry public.geometry GENERATED ALWAYS AS (pgstac.collection_geom(content)) STORED);
+COPY public.notes (v) FROM stdin;
+SELECT pg_catalog.set_config('search_path', '', false);
+\\.
+"""
+
+
+def test_the_restore_sets_the_search_path_of_pgstac_before_the_data_and_never_in_it(
+    container: dict[str, str], tmp_path: Path
+) -> None:
+    pg_restore = f'echo "$*" > "$OUT/restore-args"; cat > /dev/null; cat <<\'EOF\'\n{SCRIPT_OF_A_DUMP}EOF\n'
+    result = _steps(container, tmp_path, "restore", "PGDMP", pg_restore=pg_restore, psql='cat > "$OUT/sql"\n')
+    assert result.returncode == 0, result.stderr
+    lines = (tmp_path / "sql").read_text(encoding="utf-8").splitlines()
+    pgstac = "SELECT pg_catalog.set_config('search_path', 'pgstac, public', false);"
+    assert [i for i, line in enumerate(lines) if line == pgstac] == [1, 5]
+    assert lines[8] == "SELECT pg_catalog.set_config('search_path', '', false);", "a row of data stays as it is"
+    assert (tmp_path / "restore-args").read_text(encoding="utf-8").split() == [
+        "-f", "-", "--clean", "--if-exists", "--create"]
+
+
+def test_a_restore_without_the_line_to_set_fails(container: dict[str, str], tmp_path: Path) -> None:
+    pg_restore = "cat > /dev/null; echo 'CREATE TABLE x (a int);'\n"
+    result = _steps(container, tmp_path, "restore", "PGDMP", pg_restore=pg_restore, psql='cat > /dev/null\n')
+    assert result.returncode != 0
+
+
+def test_a_failing_psql_fails_the_restore(container: dict[str, str], tmp_path: Path) -> None:
+    pg_restore = f"cat > /dev/null; cat <<'EOF'\n{SCRIPT_OF_A_DUMP}EOF\n"
+    result = _steps(container, tmp_path, "restore", "PGDMP", pg_restore=pg_restore,
+                    psql='cat > /dev/null; echo "psql:<stdin>:7: ERROR:  42883" >&2; exit 3\n')
+    assert result.returncode == 3 and "42883" in result.stderr
+
+
+def test_the_comparison_reports_numbers_only(tmp_path: Path) -> None:
+    want, got = tmp_path / "want", tmp_path / "got"
+    want.write_text("a.secret_table\t5\nb.t\t3\nc.t\t1\n", encoding="utf-8")
+    got.write_text("a.secret_table\t5\nb.t\t2\nd.t\t9\n", encoding="utf-8")
+    result = subprocess.run(["bash", str(PG_STEPS), "compare", str(want), str(got)], capture_output=True, text=True,
+                            env={"PATH": os.environ["PATH"], "PGUSER": "-", "PGDATABASE": "-"}, check=False)
+    assert result.returncode == 1
+    assert result.stdout.splitlines() == [
+        "count\t3 tables, 9 rows in the dump, 16 rows in the copy",
+        "differences\t3 (rows 1, missing 1, extra 1)",
+    ]
+    assert "secret_table" not in result.stdout + result.stderr
 
 
 def test_the_count_query_counts_partitions_and_never_their_parents() -> None:
