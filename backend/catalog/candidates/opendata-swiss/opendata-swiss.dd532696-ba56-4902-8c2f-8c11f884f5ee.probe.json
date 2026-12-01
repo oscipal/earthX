@@ -1,0 +1,145 @@
+{
+ "collection": {
+  "description": "La carte indicative de planification se réfère à la période future 2020-2049 (P1) et se base sur l'occupation des sols avec les projets qui devraient être réalisés d'ici 2035. Le matériel cartographique est destiné à servir de base de planification pour l'avenir en situant dans l'espace les futures zones de charge et les espaces verts dignes de protection et en fournissant des indications générales de planification. La carte montre la charge bioclimatique dans la zone aménagée (espace d´action) ainsi que l'importance des espaces verts comme espace de compensation pour la situation diurne à 14 heures. Sur la base de leurs évaluations, des indications générales de planification ont été attribuées aux zones. La carte contient les couches suivantes: - Importance bioclimatique de l'espace de compensation pendant la journée - Situation bioclimatique de l'espace d'action pendant la journée - Divers: espaces verts publics / forêts, eaux de surface, rues, places, voies ferrées, bâtiments, frontière cantonale Rappel : conformément aux CGU, les informations relatives à l'analyse climatique sont sans valeur juridique.",
+  "earthx:access": {
+   "account": "none",
+   "account_provider": null,
+   "delivery": "download"
+  },
+  "earthx:category": "nature",
+  "earthx:coverage_states": null,
+  "earthx:data_kind": "raster",
+  "earthx:distributions": [
+   {
+    "format": "API",
+    "href": "https://raster.sitg.ge.ch/arcgis/rest/services",
+    "media_type": null,
+    "title": "0"
+   },
+   {
+    "format": "TIFF",
+    "href": "https://ge.ch/sitg/geodata/SITG/COG-DATA/CLIMAT_CARTE_INDICATIVE_PLANIFICATION_DIURNE_P1_2020.tif",
+    "media_type": "image/tiff",
+    "title": "TIFF_COG"
+   }
+  ],
+  "earthx:entry": "listed",
+  "earthx:extent_basis": "place",
+  "earthx:legal_note": null,
+  "earthx:legal_status": "cleared",
+  "earthx:license_flags": {
+   "attribution_modified": null,
+   "attribution_required": false,
+   "attribution_unmodified": null,
+   "commercial_use": true,
+   "derivatives": true,
+   "distribution": true,
+   "name": "opendata.swiss: Freie Nutzung",
+   "share_alike": false,
+   "spdx_id": null,
+   "terms_notice": null,
+   "terms_url": null,
+   "tier": "catalog",
+   "url": "https://opendata.swiss/en/terms-of-use#terms_open"
+  },
+  "earthx:listing": {
+   "approved_on": "2026-11-23",
+   "license_rule": "opendata-swiss/Kanton Genf/opendata-swiss-open",
+   "publisher": "Kanton Genf",
+   "source_id": "opendata-swiss",
+   "source_key": "dd532696-ba56-4902-8c2f-8c11f884f5ee",
+   "source_rank": 3,
+   "source_url": "https://opendata.swiss/de/dataset/analyse-climatique-2020-carte-indicative-de-planification-diurne-2020-2049"
+  },
+  "earthx:maturity": "stable",
+  "extent": {
+   "spatial": {
+    "bbox": [
+     [
+      5.9548,
+      46.1305,
+      6.2812,
+      46.3318
+     ]
+    ]
+   },
+   "temporal": {
+    "interval": [
+     [
+      null,
+      null
+     ]
+    ]
+   }
+  },
+  "id": "opendata-swiss.dd532696-ba56-4902-8c2f-8c11f884f5ee",
+  "keywords": [
+   "nature",
+   "environment"
+  ],
+  "license": "proprietary",
+  "links": [
+   {
+    "href": "https://opendata.swiss/de/dataset/analyse-climatique-2020-carte-indicative-de-planification-diurne-2020-2049",
+    "rel": "via",
+    "title": "Source"
+   },
+   {
+    "href": "https://opendata.swiss/en/terms-of-use#terms_open",
+    "rel": "license",
+    "title": "opendata.swiss: Freie Nutzung"
+   }
+  ],
+  "providers": [
+   {
+    "name": "Kanton Genf",
+    "roles": [
+     "licensor"
+    ]
+   }
+  ],
+  "stac_extensions": [],
+  "stac_version": "1.0.0",
+  "title": "Analyse climatique 2020 - Carte indicative de planification diurne 2020-2049",
+  "type": "Collection"
+ },
+ "items": [],
+ "verify": {
+  "account": "none",
+  "checked_on": "2026-11-30",
+  "data_region": null,
+  "files": [
+   {
+    "accept_ranges": "bytes",
+    "cors": "any",
+    "final_host": "ge.ch",
+    "format": {
+     "big_tiff": true,
+     "format": "cog",
+     "tiff": {
+      "bands": 4,
+      "data_type": "uint8",
+      "epsg": 2056,
+      "height": 9214,
+      "nodata": null,
+      "overviews": 5,
+      "tile_size": [
+       512,
+       512
+      ],
+      "tiled": true,
+      "width": 10114
+     }
+    },
+    "href": "https://ge.ch/sitg/geodata/SITG/COG-DATA/CLIMAT_CARTE_INDICATIVE_PLANIFICATION_DIURNE_P1_2020.tif",
+    "length": 150121767,
+    "media_type": "image/tiff",
+    "outcome": "passed",
+    "partial": true,
+    "reason": "ok",
+    "status": 206
+   }
+  ],
+  "items": 0
+ }
+}

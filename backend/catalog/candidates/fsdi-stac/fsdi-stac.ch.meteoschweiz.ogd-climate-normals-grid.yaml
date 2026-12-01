@@ -29,8 +29,8 @@ harvested:
   - 47.81
   extent_basis: source
   temporal:
-  - '2026-11-29T04:00:16.674461Z'
-  - '2026-11-29T04:00:16.674461Z'
+  - '2026-11-30T04:00:23.166035Z'
+  - '2026-11-30T04:00:23.166035Z'
   source_url: https://data.geo.admin.ch/browser/index.html#/collections/ch.meteoschweiz.ogd-climate-normals-grid
   landing_url: https://data.geo.admin.ch/browser/index.html#/collections/ch.meteoschweiz.ogd-climate-normals-grid
   distributions: []
@@ -54,9 +54,9 @@ licence:
     terms_url: null
   legal_status: cleared
   decided_by: rules
-  decided_on: 2026-11-29
+  decided_on: 2026-11-30
 verify:
-  checked_on: 2026-11-29
+  checked_on: 2026-11-30
   files:
   - href: https://data.geo.admin.ch/ch.meteoschweiz.ogd-climate-normals-grid/ch/ogd-climate-normals-grid.albaveragem0420_ch02.lonlat_20040101000000_20041201000000.nc
     outcome: passed

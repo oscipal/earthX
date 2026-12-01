@@ -1,0 +1,47 @@
+#!/usr/sbin/nft -f
+# Firewall of the host itself (M6-05, docs/plans/m6/m6-05-server-einrichten.md §3.3): what reaches a process on the
+# server. Inbound only SSH (limited per source address), 80 and 443; ICMP for path MTU, neighbour discovery and ping.
+#
+# Only this table, never `flush ruleset`: Docker's rules live in the same kernel (iptables-nft) and would go with it.
+# Containers are filtered in the iptables chain DOCKER-USER (deploy/firewall/docker-user.sh), because traffic to and
+# from a container is forwarded and never passes this input chain.
+#
+# Loaded by earthx-firewall.service. The first two lines make a reload atomic: the table is created if it is missing,
+# then deleted and written anew in the same transaction.
+table inet earthx
+delete table inet earthx
+
+table inet earthx {
+	# Addresses that opened more than 10 SSH connections in a minute; each entry expires after its timeout.
+	set ssh_flood_v4 {
+		type ipv4_addr
+		flags dynamic, timeout
+		timeout 10m
+	}
+	set ssh_flood_v6 {
+		type ipv6_addr
+		flags dynamic, timeout
+		timeout 10m
+	}
+
+	chain input {
+		type filter hook input priority filter; policy drop;
+
+		ct state established,related accept
+		ct state invalid drop
+		iifname "lo" accept
+
+		meta l4proto icmp accept
+		meta l4proto ipv6-icmp accept
+
+		# SSH: the deploy of M6-07 comes from GitHub's runners and Otto from a changing address, so no allowlist
+		# (plan §4, F1); a burst of new connections from one address is dropped instead. Keys only (sshd drop-in).
+		tcp dport 22 ct state new update @ssh_flood_v4 { ip saddr limit rate over 10/minute burst 20 packets } drop
+		tcp dport 22 ct state new update @ssh_flood_v6 { ip6 saddr limit rate over 10/minute burst 20 packets } drop
+		tcp dport 22 accept
+
+		# The proxy of M6-04; UDP 443 for HTTP/3.
+		tcp dport { 80, 443 } accept
+		udp dport 443 accept
+	}
+}

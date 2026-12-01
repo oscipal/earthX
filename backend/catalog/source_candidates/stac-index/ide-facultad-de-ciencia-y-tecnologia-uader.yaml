@@ -10,5 +10,13 @@ kind: static
 access: public
 index_updated: '2026-06-27T20:25:10.469Z'
 known_as: null
-check: null
+check:
+  result: passed
+  checked_on: 2026-11-30
+  stac_version: 1.0.0
+  conformance: []
+  capabilities: null
+  search_methods: []
+  root_type: Catalog
+  children: 16
 decision: pending

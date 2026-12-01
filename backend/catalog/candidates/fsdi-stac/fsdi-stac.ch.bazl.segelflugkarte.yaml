@@ -1,0 +1,96 @@
+# A candidate for a full entry (M5-20 plan §14.1; adr/0031 §4.4, §8), written by `discovery propose` in a harvest run.
+# What was harvested, the proposed id and how the full entry takes over the listed row (`takeover`), the licence with
+# its decision by rules (F15 = 1) and the result of Verify. The fields under `onboarding` are for the onboarding of the
+# full entry. To take a candidate out, block its entry in backend/catalog/blocked.yaml; this file is never deleted.
+source_id: fsdi-stac
+source_key: ch.bazl.segelflugkarte
+listed_id: fsdi-stac.ch.bazl.segelflugkarte
+listed_state: published
+first_proposed: 2026-11-30
+proposed_id: ch.bazl.segelflugkarte
+takeover:
+  via: coll
+  key: coll:data.geo.admin.ch/ch.bazl.segelflugkarte
+harvested:
+  title: Glider Chart Switzerland 1:350'000
+  description: The Glider Map 1:350'000 is published in cooperation with skyguide.
+    The map includes airports and airfields, classified air space, restricted and
+    hazardous areas as well as air navigation obstacles and additional information
+    for gliding. The printed map is available folded. There are air traffic control
+    information and specific information for gliders included in this product. The
+    thematic map content is normally annually updated. The pixel map is delivered
+    as a georeferenced TIF-file (raster format). The map content is available either
+    as a colour combination or seperated in 3 thematic colour layers (basic map, airspace/air
+    traffic control information, air navigation obstacles), in a resolution of 254
+    dpi.
+  publisher: Federal Office of Topography swisstopo
+  keywords:
+  - other
+  doi: null
+  licence_statements:
+  - https://www.swisstopo.admin.ch/ogd-conditions
+  bbox:
+  - 5.3538902
+  - 45.5686309
+  - 10.6381773
+  - 47.8587993
+  extent_basis: source
+  temporal:
+  - '2026-03-19T00:00:00Z'
+  - '2026-03-19T00:00:00Z'
+  source_url: https://data.geo.admin.ch/browser/index.html#/collections/ch.bazl.segelflugkarte
+  landing_url: https://data.geo.admin.ch/browser/index.html#/collections/ch.bazl.segelflugkarte
+  distributions: []
+licence:
+  license_ref:
+  - swisstopo-ogd
+  license_rule: fsdi-stac/Federal Office of Topography swisstopo/swisstopo-ogd
+  license:
+    spdx_id: null
+    name: 'swisstopo: Nutzungsbedingungen für kostenlose Geodaten und Geodienste (OGD)'
+    url: https://www.swisstopo.admin.ch/ogd-conditions
+    commercial_use: true
+    distribution: true
+    derivatives: true
+    share_alike: false
+    attribution_required: true
+    tier: processing
+    attribution_modified: © swisstopo (modified)
+    attribution_unmodified: © swisstopo
+    terms_url: null
+  legal_status: cleared
+  decided_by: rules
+  decided_on: 2026-11-30
+verify:
+  checked_on: 2026-11-30
+  files:
+  - href: https://data.geo.admin.ch/ch.bazl.segelflugkarte/segelflugkarte/segelflugkarte_basemap_35_2056.tif
+    outcome: passed
+    reason: ok
+    status: 206
+    media_type: image/tiff; application=geotiff; profile=cloud-optimized
+    length: 227436492
+    partial: true
+    cors: any
+    final_host: data.geo.admin.ch
+    format:
+      format: cog
+      tiff:
+        width: 11300
+        height: 7200
+        bands: 3
+        data_type: uint8
+        tiled: true
+        tile_size:
+        - 512
+        - 512
+        overviews: null
+        epsg: null
+        nodata: null
+  items: 1
+  account: none
+  data_region: null
+onboarding:
+  way: null
+  profile: null
+  notes: null

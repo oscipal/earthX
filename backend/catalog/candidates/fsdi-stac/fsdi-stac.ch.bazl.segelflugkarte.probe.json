@@ -1,0 +1,240 @@
+{
+ "collection": {
+  "description": "The Glider Map 1:350'000 is published in cooperation with skyguide. The map includes airports and airfields, classified air space, restricted and hazardous areas as well as air navigation obstacles and additional information for gliding. The printed map is available folded. There are air traffic control information and specific information for gliders included in this product. The thematic map content is normally annually updated. The pixel map is delivered as a georeferenced TIF-file (raster format). The map content is available either as a colour combination or seperated in 3 thematic colour layers (basic map, airspace/air traffic control information, air navigation obstacles), in a resolution of 254 dpi.",
+  "earthx:access": {
+   "account": "none",
+   "account_provider": null,
+   "delivery": "download"
+  },
+  "earthx:category": "other",
+  "earthx:coverage_states": null,
+  "earthx:data_kind": "raster",
+  "earthx:distributions": [],
+  "earthx:entry": "listed",
+  "earthx:extent_basis": "source",
+  "earthx:legal_note": null,
+  "earthx:legal_status": "cleared",
+  "earthx:license_flags": {
+   "attribution_modified": "© swisstopo (modified)",
+   "attribution_required": true,
+   "attribution_unmodified": "© swisstopo",
+   "commercial_use": true,
+   "derivatives": true,
+   "distribution": true,
+   "name": "swisstopo: Nutzungsbedingungen für kostenlose Geodaten und Geodienste (OGD)",
+   "share_alike": false,
+   "spdx_id": null,
+   "terms_notice": null,
+   "terms_url": null,
+   "tier": "catalog",
+   "url": "https://www.swisstopo.admin.ch/ogd-conditions"
+  },
+  "earthx:listing": {
+   "approved_on": "2026-11-21",
+   "license_rule": "fsdi-stac/Federal Office of Topography swisstopo/swisstopo-ogd",
+   "publisher": "Federal Office of Topography swisstopo",
+   "source_id": "fsdi-stac",
+   "source_key": "ch.bazl.segelflugkarte",
+   "source_rank": 1,
+   "source_url": "https://data.geo.admin.ch/browser/index.html#/collections/ch.bazl.segelflugkarte"
+  },
+  "earthx:maturity": "stable",
+  "extent": {
+   "spatial": {
+    "bbox": [
+     [
+      5.3538902,
+      45.5686309,
+      10.6381773,
+      47.8587993
+     ]
+    ]
+   },
+   "temporal": {
+    "interval": [
+     [
+      "2026-03-19T00:00:00Z",
+      "2026-03-19T00:00:00Z"
+     ]
+    ]
+   }
+  },
+  "id": "fsdi-stac.ch.bazl.segelflugkarte",
+  "keywords": [
+   "other"
+  ],
+  "license": "proprietary",
+  "links": [
+   {
+    "href": "https://data.geo.admin.ch/browser/index.html#/collections/ch.bazl.segelflugkarte",
+    "rel": "via",
+    "title": "Source"
+   },
+   {
+    "href": "https://www.swisstopo.admin.ch/ogd-conditions",
+    "rel": "license",
+    "title": "swisstopo: Nutzungsbedingungen für kostenlose Geodaten und Geodienste (OGD)"
+   }
+  ],
+  "providers": [
+   {
+    "name": "Federal Office of Topography swisstopo",
+    "roles": [
+     "licensor"
+    ]
+   }
+  ],
+  "stac_extensions": [],
+  "stac_version": "1.0.0",
+  "title": "Glider Chart Switzerland 1:350'000",
+  "type": "Collection"
+ },
+ "items": [
+  {
+   "assets": {
+    "segelflugkarte_basemap_35_2056.tif": {
+     "created": "2026-03-11T13:09:44.089187Z",
+     "file:checksum": "122078518D00DC6F354302B3414AC17247D54AFAE978041C748002112FF4A077EF31",
+     "geoadmin:variant": "basemap",
+     "gsd": 35.0,
+     "href": "https://data.geo.admin.ch/ch.bazl.segelflugkarte/segelflugkarte/segelflugkarte_basemap_35_2056.tif",
+     "proj:epsg": 2056,
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2026-03-11T13:09:54.593798Z"
+    },
+    "segelflugkarte_obstacles_35_2056.tif": {
+     "created": "2026-03-11T13:10:02.467161Z",
+     "file:checksum": "12206D29CBAE3313681DB2A901A7275FF454C7D211326C1B677D6B73A143BA518D0F",
+     "geoadmin:variant": "obstacles",
+     "gsd": 35.0,
+     "href": "https://data.geo.admin.ch/ch.bazl.segelflugkarte/segelflugkarte/segelflugkarte_obstacles_35_2056.tif",
+     "proj:epsg": 2056,
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2026-03-11T13:10:06.459131Z"
+    },
+    "segelflugkarte_theme_35_2056.tif": {
+     "created": "2026-03-11T13:07:17.903637Z",
+     "file:checksum": "12208353A48E725CD43C1CE56B381CE3479F8D491C91224DFC91B42A37942BA270B6",
+     "geoadmin:variant": "theme",
+     "gsd": 35.0,
+     "href": "https://data.geo.admin.ch/ch.bazl.segelflugkarte/segelflugkarte/segelflugkarte_theme_35_2056.tif",
+     "proj:epsg": 2056,
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2026-03-11T13:07:22.812444Z"
+    },
+    "segelflugkarte_total_35_2056.tif": {
+     "created": "2026-03-11T13:10:18.026862Z",
+     "file:checksum": "12202ED5523F927045416877B512D6A16A57DBF7B6325E8F743A0353D8D304D05EB5",
+     "geoadmin:variant": "total",
+     "gsd": 35.0,
+     "href": "https://data.geo.admin.ch/ch.bazl.segelflugkarte/segelflugkarte/segelflugkarte_total_35_2056.tif",
+     "proj:epsg": 2056,
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2026-03-11T13:10:29.033161Z"
+    }
+   },
+   "bbox": [
+    5.3538902,
+    45.5686309,
+    10.6381773,
+    47.8587993
+   ],
+   "collection": "ch.bazl.segelflugkarte",
+   "geometry": {
+    "coordinates": [
+     [
+      [
+       5.3538902,
+       47.8587993
+      ],
+      [
+       5.4397664,
+       45.5928581
+      ],
+      [
+       10.5065741,
+       45.5686309
+      ],
+      [
+       10.6381773,
+       47.8335447
+      ],
+      [
+       5.3538902,
+       47.8587993
+      ]
+     ]
+    ],
+    "type": "Polygon"
+   },
+   "id": "segelflugkarte",
+   "links": [
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.bazl.segelflugkarte/items/segelflugkarte",
+     "rel": "self"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/",
+     "rel": "root"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.bazl.segelflugkarte",
+     "rel": "parent"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.bazl.segelflugkarte",
+     "rel": "collection"
+    },
+    {
+     "href": "https://data.geo.admin.ch/browser/index.html#/collections/ch.bazl.segelflugkarte/items/segelflugkarte",
+     "rel": "alternate",
+     "title": "STAC Browser",
+     "type": "text/html"
+    }
+   ],
+   "properties": {
+    "created": "2021-07-07T07:38:28.028477Z",
+    "datetime": "2026-03-19T00:00:00Z",
+    "updated": "2026-03-11T13:12:49.246189Z"
+   },
+   "stac_version": "1.0.0",
+   "type": "Feature"
+  }
+ ],
+ "verify": {
+  "account": "none",
+  "checked_on": "2026-11-30",
+  "data_region": null,
+  "files": [
+   {
+    "cors": "any",
+    "final_host": "data.geo.admin.ch",
+    "format": {
+     "format": "cog",
+     "tiff": {
+      "bands": 3,
+      "data_type": "uint8",
+      "epsg": null,
+      "height": 7200,
+      "nodata": null,
+      "overviews": null,
+      "tile_size": [
+       512,
+       512
+      ],
+      "tiled": true,
+      "width": 11300
+     }
+    },
+    "href": "https://data.geo.admin.ch/ch.bazl.segelflugkarte/segelflugkarte/segelflugkarte_basemap_35_2056.tif",
+    "length": 227436492,
+    "media_type": "image/tiff; application=geotiff; profile=cloud-optimized",
+    "outcome": "passed",
+    "partial": true,
+    "reason": "ok",
+    "status": 206
+   }
+  ],
+  "items": 1
+ }
+}

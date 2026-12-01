@@ -313,6 +313,7 @@ Spalten: **Stufe** nach Projektplan §1.2; **PRs** geschätzt [A]; **FE** = Fron
 - **Stufe B**, 2 PRs. **Erlaubnis für `.github/workflows/` nötig** (F5); `ci.yml` bleibt unverändert, der Workflow ist neu.
 - **Abhängigkeiten:** M6-03 bis M6-06.
 - **Frontend:** nein. **Überschneidung:** `.github/` (die A-Reihe ändert dort nichts, soweit geplant).
+- **Nachtrag M6-05 (30.11.2026):** zwei Prüfschritte nach dem ersten Start auf dem Server, vor dem ersten Harvest-Lauf: `SHOW data_checksums` = `on` (`adr/0042` §5.2; sonst Volume leeren und neu anlegen) und O-M1, P1/P2 mit `cop-dem-glo-30` über `measure-tiles` (`adr/0042` §4.3, spätestens M6-13). Einzelheiten: `docs/plans/m6/m6-05-server-einrichten.md` §6.1, §6.2.
 
 ### M6-08 — Backups und Wiederherstellung
 
@@ -321,6 +322,8 @@ Spalten: **Stufe** nach Projektplan §1.2; **PRs** geschätzt [A]; **FE** = Fron
 - **Stufe B**, 1–2 PRs.
 - **Abhängigkeiten:** M6-05, M6-06, F9.
 - **Frontend:** nein. **Überschneidung:** neue Migrationen der A-Reihe laufen im Restore-Test mit; kein Code der A-Reihe geändert.
+
+- **Nachtrag M6-05 (30.11.2026, J3):** Die Sicherung hält während des ganzen Laufs die gemeinsame Sperre geteilt: `flock -s /run/lock/earthx.lock <sicherung>`. Solange sie gehalten ist, startet der Server nach einem Update nicht neu (`docs/plans/m6/m6-05-server-einrichten.md` §3.6).
 
 ### M6-09 — Überwachung und Alarme
 
@@ -338,6 +341,8 @@ Spalten: **Stufe** nach Projektplan §1.2; **PRs** geschätzt [A]; **FE** = Fron
 - **Stufe B**, 2 PRs (~350 + ~200 Zeilen [A]).
 - **Abhängigkeiten:** M6-06, M6-07, F12, F13, F14.
 - **Frontend:** nein. **Überschneidung:** `discovery` wird nicht geändert, nur über Compose aufgerufen; die Schrittliste in `harvest-cycle.ps1` (A2 hat den Schritt „Anzeige“ eingefügt, A3/A4 fügen voraussichtlich weitere ein) über den Gleichlauf-Test.
+
+- **Nachtrag M6-05 (30.11.2026, J3):** Der Harvest-Lauf hält die gemeinsame Sperre geteilt, solange er läuft: `flock -s /run/lock/earthx.lock <lauf>`; damit startet der Server nach einem Update nicht mitten im Lauf neu. Die eigene Sperre gegen zwei gleichzeitige Läufe bleibt Sache von M6-10 (`docs/plans/m6/m6-05-server-einrichten.md` §3.6).
 
 ### M6-11 — Ausgehende IP und Höflichkeit
 

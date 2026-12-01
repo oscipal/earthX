@@ -179,6 +179,8 @@ Messung am 30.11.2026 mit drei Test-VMs (`m6-01-messung-rechenort.md` §9b, `adr
 
 Die Zuordnung ist Ottos Vorgabe (Auftrag M6-02, 30.11.2026; für O-M2 präzisiert in den Antworten, §13a). Sie ersetzt „M6-05 oder M6-13“ bzw. „M6-05“ aus `m6-01-messung-rechenort.md` §9b.6 und `adr/0022` §8.5; die beiden Stellen bleiben im Wortlaut, der Nachtrag in `adr/0022` §7.6 verweist hierher.
 
+**Nachtrag M6-05 (30.11.2026):** O-M2 läuft mit den Prüfungen nach der Einrichtung (`docs/plans/m6/m6-05-server-einrichten.md` §5.6); ein Wechsel des Resolvers folgt nur aus dem Ergebnis. O-M1 braucht den laufenden Stack: nach dem ersten Deploy aus M6-07, vor dem ersten Harvest-Lauf auf dem Server, spätestens in M6-13 (ebd. §6.1).
+
 ### 4.4 Nachteile des dedizierten Servers
 
 Wie M6-Plan §4.2: kein Snapshot, kein Umbau auf eine andere Größe, Einrichtungsgebühr je Server, Ausfall heißt Wiederherstellen. Ausgleich: Images per Digest, Einrichtung als Skript (`deploy/setup.sh`, M6-05), nächtliche Sicherung und Restore-Test (M6-08), RAID 1, Objektspeicher getrennt beim verwalteten S3. Ohne ECC kommt ein Punkt hinzu (§5).
@@ -218,6 +220,8 @@ Der Ausgleich verringert also das Risiko, hebt es aber nicht auf. Darum gibt es 
 - Wird der Server einmal ohne die Variable angelegt, bleiben zwei Wege: `pg_checksums --enable` bei gestopptem Postgres (dauert mit der Größe) oder das Volume leeren und neu ernten. Darum prüft M6-05 den Wert, bevor der erste Harvest-Lauf startet.
 - Ein Dump trägt die Einstellung nicht. Jede Wiederherstellung (Restore-Test, Umzug) legt den Ziel-Cluster deshalb mit derselben Variable an.
 - Ottos lokale Datenbank bleibt ohne Prüfsummen; sie wird nicht übertragen (F14).
+
+**Nachtrag M6-05 (30.11.2026):** Postgres startet auf dem Server erst mit M6-07. Die Prüfung `SHOW data_checksums` = `on` macht deshalb **M6-07** nach dem ersten Start, vor dem ersten Harvest-Lauf, nicht M6-05 (`docs/plans/m6/m6-05-server-einrichten.md` §6.2).
 
 ### 5.3 Sicherung mit Object Lock und Restore-Test
 

@@ -1,0 +1,338 @@
+{
+ "collection": {
+  "description": "The Windstorm Risk Maps show peak wind gusts and their dynamic pressure and the corresponding uncertainties. The maps provide a country-wide basis for the estimation of the regional windstorm risk, however they do not replace the Dynamic Pressure Reference (Standard SIA 261 Annex E). The windstorm risk is calculated on the basis of 83 winter storm periods between 1871 and 2011 and the 20th Century Reanalysis global data. Local influences, summer storms and thunder squalls were not taken into account in the calculations. The values specified for the peak wind gusts should not, therefore, be interpreted as absolutely accurate values and do not replace any location-specific reports. The peak wind gusts are underestimated for exposed Alpine locations (e.g. Jungfraujoch), in particular.",
+  "earthx:access": {
+   "account": "none",
+   "account_provider": null,
+   "delivery": "download"
+  },
+  "earthx:category": "other",
+  "earthx:coverage_states": null,
+  "earthx:data_kind": "raster",
+  "earthx:distributions": [],
+  "earthx:entry": "listed",
+  "earthx:extent_basis": "source",
+  "earthx:legal_note": null,
+  "earthx:legal_status": "cleared",
+  "earthx:license_flags": {
+   "attribution_modified": null,
+   "attribution_required": false,
+   "attribution_unmodified": null,
+   "commercial_use": true,
+   "derivatives": true,
+   "distribution": true,
+   "name": "opendata.swiss: Freie Nutzung",
+   "share_alike": false,
+   "spdx_id": null,
+   "terms_notice": null,
+   "terms_url": null,
+   "tier": "catalog",
+   "url": "https://opendata.swiss/en/terms-of-use#terms_open"
+  },
+  "earthx:listing": {
+   "approved_on": "2026-11-27",
+   "license_rule": "fsdi-stac/Federal Office for the Environment FOEN/opendata-swiss-open",
+   "publisher": "Federal Office for the Environment FOEN",
+   "source_id": "fsdi-stac",
+   "source_key": "ch.bafu.sturmgefaehrdung",
+   "source_rank": 1,
+   "source_url": "https://data.geo.admin.ch/browser/index.html#/collections/ch.bafu.sturmgefaehrdung"
+  },
+  "earthx:maturity": "stable",
+  "extent": {
+   "spatial": {
+    "bbox": [
+     [
+      5.96,
+      45.82,
+      10.49,
+      47.81
+     ]
+    ]
+   },
+   "temporal": {
+    "interval": [
+     [
+      "2014-11-07T00:00:00Z",
+      "2014-11-07T00:00:00Z"
+     ]
+    ]
+   }
+  },
+  "id": "fsdi-stac.ch.bafu.sturmgefaehrdung",
+  "keywords": [
+   "other"
+  ],
+  "license": "proprietary",
+  "links": [
+   {
+    "href": "https://data.geo.admin.ch/browser/index.html#/collections/ch.bafu.sturmgefaehrdung",
+    "rel": "via",
+    "title": "Source"
+   },
+   {
+    "href": "https://opendata.swiss/en/terms-of-use#terms_open",
+    "rel": "license",
+    "title": "opendata.swiss: Freie Nutzung"
+   }
+  ],
+  "providers": [
+   {
+    "name": "Federal Office for the Environment FOEN",
+    "roles": [
+     "licensor"
+    ]
+   }
+  ],
+  "stac_extensions": [],
+  "stac_version": "1.0.0",
+  "title": "Windstorm",
+  "type": "Collection"
+ },
+ "items": [
+  {
+   "assets": {
+    "sturmgefaehrdung.zip": {
+     "created": "2024-12-18T06:12:44.469591Z",
+     "file:checksum": "1220f379f2c879f00b019947d30c5920467be623068e5bea47563a33f8fb8e6f275a",
+     "href": "https://data.geo.admin.ch/ch.bafu.sturmgefaehrdung/sturmgefaehrdung/sturmgefaehrdung.zip",
+     "title": "Additional files",
+     "type": "application/zip",
+     "updated": "2024-12-18T06:12:58.544728Z"
+    },
+    "sturmgefaehrdung_boeenspitzen_100_2056.tif": {
+     "created": "2024-12-18T05:50:18.195861Z",
+     "file:checksum": "1220f83bd2d543d4cbf16e6616aa8ab67d435fc2a097a5f154134f2eae7b99eb5f20",
+     "href": "https://data.geo.admin.ch/ch.bafu.sturmgefaehrdung/sturmgefaehrdung/sturmgefaehrdung_boeenspitzen_100_2056.tif",
+     "proj:epsg": 2056,
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2024-12-18T06:07:19.224944Z"
+    },
+    "sturmgefaehrdung_boeenspitzen_100_error_2056.tif": {
+     "created": "2025-01-29T12:28:39.251505Z",
+     "file:checksum": "122047ccb51804f1e16335e8b0428523c48d33c81ae1ff2bec3333b24945ac1720ae",
+     "href": "https://data.geo.admin.ch/ch.bafu.sturmgefaehrdung/sturmgefaehrdung/sturmgefaehrdung_boeenspitzen_100_error_2056.tif",
+     "proj:epsg": 2056,
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2025-01-29T12:28:49.784290Z"
+    },
+    "sturmgefaehrdung_boeenspitzen_300_2056.tif": {
+     "created": "2024-12-18T06:09:22.273584Z",
+     "file:checksum": "12203bb0073335780cf03dac0402cfb690c177c0f3c60b06ae44c86af8536eb77ecd",
+     "href": "https://data.geo.admin.ch/ch.bafu.sturmgefaehrdung/sturmgefaehrdung/sturmgefaehrdung_boeenspitzen_300_2056.tif",
+     "proj:epsg": 2056,
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2024-12-18T06:09:32.752936Z"
+    },
+    "sturmgefaehrdung_boeenspitzen_300_error_2056.tif": {
+     "created": "2025-01-29T12:30:48.700862Z",
+     "file:checksum": "1220a6d97c15d674ee82cb28f920644d6bec85fa1fe6224c6a9d4c24ef049356d335",
+     "href": "https://data.geo.admin.ch/ch.bafu.sturmgefaehrdung/sturmgefaehrdung/sturmgefaehrdung_boeenspitzen_300_error_2056.tif",
+     "proj:epsg": 2056,
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2025-01-29T12:31:03.384425Z"
+    },
+    "sturmgefaehrdung_boeenspitzen_30_2056.tif": {
+     "created": "2024-12-18T06:07:48.512536Z",
+     "file:checksum": "12205d86c42796fca81bc530146acedc61bbc2176f599949b0390802404e19c22721",
+     "href": "https://data.geo.admin.ch/ch.bafu.sturmgefaehrdung/sturmgefaehrdung/sturmgefaehrdung_boeenspitzen_30_2056.tif",
+     "proj:epsg": 2056,
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2024-12-18T06:08:06.631742Z"
+    },
+    "sturmgefaehrdung_boeenspitzen_30_error_2056.tif": {
+     "created": "2025-01-29T12:24:52.775534Z",
+     "file:checksum": "12205d666cd30d87e954a6176a9060a0f49bb0134374a80d070d58aaff296c04ba1d",
+     "href": "https://data.geo.admin.ch/ch.bafu.sturmgefaehrdung/sturmgefaehrdung/sturmgefaehrdung_boeenspitzen_30_error_2056.tif",
+     "proj:epsg": 2056,
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2025-01-29T12:25:11.131357Z"
+    },
+    "sturmgefaehrdung_boeenspitzen_50_2056.tif": {
+     "created": "2024-12-18T06:08:46.645493Z",
+     "file:checksum": "12207562e7f8826e90ec299e27f3155c5ce415fea8c8e7e7464a826584da8a2f51c0",
+     "href": "https://data.geo.admin.ch/ch.bafu.sturmgefaehrdung/sturmgefaehrdung/sturmgefaehrdung_boeenspitzen_50_2056.tif",
+     "proj:epsg": 2056,
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2024-12-18T06:08:57.357653Z"
+    },
+    "sturmgefaehrdung_boeenspitzen_50_error_2056.tif": {
+     "created": "2025-01-29T12:27:42.616367Z",
+     "file:checksum": "1220fed83a43ad40349fcca3502c2018fb3a3fb1d429150671e50f53033042b6ba9a",
+     "href": "https://data.geo.admin.ch/ch.bafu.sturmgefaehrdung/sturmgefaehrdung/sturmgefaehrdung_boeenspitzen_50_error_2056.tif",
+     "proj:epsg": 2056,
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2025-01-29T12:27:59.974530Z"
+    },
+    "sturmgefaehrdung_staudruck_100_2056.tif": {
+     "created": "2024-12-18T06:15:11.984362Z",
+     "file:checksum": "1220b6b7bd585e28bd143101b7ff5feb339d9e2d1ff9481b2096631d9e3a5ea010f3",
+     "href": "https://data.geo.admin.ch/ch.bafu.sturmgefaehrdung/sturmgefaehrdung/sturmgefaehrdung_staudruck_100_2056.tif",
+     "proj:epsg": 2056,
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2024-12-18T06:15:24.993343Z"
+    },
+    "sturmgefaehrdung_staudruck_100_error_2056.tif": {
+     "created": "2025-01-29T06:58:05.501871Z",
+     "file:checksum": "1220384deec9aae0767820bec61e6376a7eab60aa47e47049147c3cd29ffbf999f4d",
+     "href": "https://data.geo.admin.ch/ch.bafu.sturmgefaehrdung/sturmgefaehrdung/sturmgefaehrdung_staudruck_100_error_2056.tif",
+     "proj:epsg": 2056,
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2025-01-29T06:58:16.295025Z"
+    },
+    "sturmgefaehrdung_staudruck_300_2056.tif": {
+     "created": "2024-12-18T06:15:46.006040Z",
+     "file:checksum": "122095acf0bafb0a5c45ed9fe5a8d25c95fb290c3a6282c996b99ba98e9796ce0438",
+     "href": "https://data.geo.admin.ch/ch.bafu.sturmgefaehrdung/sturmgefaehrdung/sturmgefaehrdung_staudruck_300_2056.tif",
+     "proj:epsg": 2056,
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2024-12-18T06:15:57.523816Z"
+    },
+    "sturmgefaehrdung_staudruck_300_error_2056.tif": {
+     "created": "2025-01-29T06:58:37.495506Z",
+     "file:checksum": "12208ad96278f2ff9632623b75df5274399db60118ff89d954e32b6ca01eb9568e7c",
+     "href": "https://data.geo.admin.ch/ch.bafu.sturmgefaehrdung/sturmgefaehrdung/sturmgefaehrdung_staudruck_300_error_2056.tif",
+     "proj:epsg": 2056,
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2025-01-29T06:58:48.745913Z"
+    },
+    "sturmgefaehrdung_staudruck_30_2056.tif": {
+     "created": "2024-12-18T06:10:02.383447Z",
+     "file:checksum": "1220585116bcaaf24b841e5df4abdf7815466756168752b60ca7b57c2b48b6d3f531",
+     "href": "https://data.geo.admin.ch/ch.bafu.sturmgefaehrdung/sturmgefaehrdung/sturmgefaehrdung_staudruck_30_2056.tif",
+     "proj:epsg": 2056,
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2024-12-18T06:10:16.219327Z"
+    },
+    "sturmgefaehrdung_staudruck_30_error_2056.tif": {
+     "created": "2025-01-29T06:56:56.860215Z",
+     "file:checksum": "1220eb49ec23d66e46dc546a2e72459693e676f521f9e0a1ff08f7aee87201664462",
+     "href": "https://data.geo.admin.ch/ch.bafu.sturmgefaehrdung/sturmgefaehrdung/sturmgefaehrdung_staudruck_30_error_2056.tif",
+     "proj:epsg": 2056,
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2025-01-29T06:57:08.172053Z"
+    },
+    "sturmgefaehrdung_staudruck_50_2056.tif": {
+     "created": "2024-12-18T06:10:37.580137Z",
+     "file:checksum": "1220989ae3b6076294fdc3080b37248cbea795f5ea197d414472a7206697fb94d36a",
+     "href": "https://data.geo.admin.ch/ch.bafu.sturmgefaehrdung/sturmgefaehrdung/sturmgefaehrdung_staudruck_50_2056.tif",
+     "proj:epsg": 2056,
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2024-12-18T06:10:55.803098Z"
+    },
+    "sturmgefaehrdung_staudruck_50_error_2056.tif": {
+     "created": "2025-01-29T06:57:25.639375Z",
+     "file:checksum": "122060e96f127d971fbe0693539002e28675e5aa1fa48b1fdf092aa32e080024dbbd",
+     "href": "https://data.geo.admin.ch/ch.bafu.sturmgefaehrdung/sturmgefaehrdung/sturmgefaehrdung_staudruck_50_error_2056.tif",
+     "proj:epsg": 2056,
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2025-01-29T06:57:45.827987Z"
+    }
+   },
+   "bbox": [
+    5.96,
+    45.82,
+    10.49,
+    47.81
+   ],
+   "collection": "ch.bafu.sturmgefaehrdung",
+   "geometry": {
+    "coordinates": [
+     [
+      [
+       5.96,
+       45.82
+      ],
+      [
+       5.96,
+       47.81
+      ],
+      [
+       10.49,
+       47.81
+      ],
+      [
+       10.49,
+       45.82
+      ],
+      [
+       5.96,
+       45.82
+      ]
+     ]
+    ],
+    "type": "Polygon"
+   },
+   "id": "sturmgefaehrdung",
+   "links": [
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.bafu.sturmgefaehrdung/items/sturmgefaehrdung",
+     "rel": "self"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/",
+     "rel": "root"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.bafu.sturmgefaehrdung",
+     "rel": "parent"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.bafu.sturmgefaehrdung",
+     "rel": "collection"
+    },
+    {
+     "href": "https://data.geo.admin.ch/browser/index.html#/collections/ch.bafu.sturmgefaehrdung/items/sturmgefaehrdung",
+     "rel": "alternate",
+     "title": "STAC Browser",
+     "type": "text/html"
+    }
+   ],
+   "properties": {
+    "created": "2024-12-18T05:48:05.019883Z",
+    "datetime": "2014-11-07T00:00:00Z",
+    "updated": "2025-01-29T12:31:03.384425Z"
+   },
+   "stac_version": "1.0.0",
+   "type": "Feature"
+  }
+ ],
+ "verify": {
+  "account": "none",
+  "checked_on": "2026-11-30",
+  "data_region": null,
+  "files": [
+   {
+    "accept_ranges": "bytes",
+    "cors": "any",
+    "final_host": "data.geo.admin.ch",
+    "format": {
+     "big_tiff": true,
+     "format": "cog",
+     "tiff": {
+      "bands": 1,
+      "data_type": "float64",
+      "epsg": 2056,
+      "height": 90,
+      "nodata": "1.78999999999999996e+308",
+      "overviews": 1,
+      "tile_size": [
+       512,
+       512
+      ],
+      "tiled": true,
+      "width": 138
+     }
+    },
+    "href": "https://data.geo.admin.ch/ch.bafu.sturmgefaehrdung/sturmgefaehrdung/sturmgefaehrdung_boeenspitzen_100_2056.tif",
+    "length": 116753,
+    "media_type": "image/tiff; application=geotiff; profile=cloud-optimized",
+    "outcome": "passed",
+    "partial": true,
+    "reason": "ok",
+    "status": 206
+   }
+  ],
+  "items": 1
+ }
+}

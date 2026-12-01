@@ -1,0 +1,217 @@
+{
+ "collection": {
+  "description": "The map shows the potential permafrost distribution in Switzerland based on modelling. In Switzerland, above 2400 metres the ground can be permanently frozen, depending on its geographical orientation. This phenomenon is called permafrost. Due to global warming, the altitude of the permafrost line is likely to rise in the coming decades. This may trigger rockfalls, avalanches, landslides and mudslides in the mountains.",
+  "earthx:access": {
+   "account": "none",
+   "account_provider": null,
+   "delivery": "download"
+  },
+  "earthx:category": "other",
+  "earthx:coverage_states": null,
+  "earthx:data_kind": "raster",
+  "earthx:distributions": [],
+  "earthx:entry": "listed",
+  "earthx:extent_basis": "source",
+  "earthx:legal_note": null,
+  "earthx:legal_status": "cleared",
+  "earthx:license_flags": {
+   "attribution_modified": "© Federal Office for the Environment FOEN (modified)",
+   "attribution_required": true,
+   "attribution_unmodified": "© Federal Office for the Environment FOEN",
+   "commercial_use": true,
+   "derivatives": true,
+   "distribution": true,
+   "name": "opendata.swiss: Freie Nutzung, Quellenangabe ist Pflicht",
+   "share_alike": false,
+   "spdx_id": null,
+   "terms_notice": null,
+   "terms_url": null,
+   "tier": "catalog",
+   "url": "https://opendata.swiss/en/terms-of-use#terms_by"
+  },
+  "earthx:listing": {
+   "approved_on": "2026-11-21",
+   "license_rule": "fsdi-stac/Federal Office for the Environment FOEN/opendata-swiss-by",
+   "publisher": "Federal Office for the Environment FOEN",
+   "source_id": "fsdi-stac",
+   "source_key": "ch.bafu.permafrost",
+   "source_rank": 1,
+   "source_url": "https://data.geo.admin.ch/browser/index.html#/collections/ch.bafu.permafrost"
+  },
+  "earthx:maturity": "stable",
+  "extent": {
+   "spatial": {
+    "bbox": [
+     [
+      5.96,
+      45.82,
+      10.49,
+      47.81
+     ]
+    ]
+   },
+   "temporal": {
+    "interval": [
+     [
+      "2005-10-31T00:00:00Z",
+      "2005-10-31T00:00:00Z"
+     ]
+    ]
+   }
+  },
+  "id": "fsdi-stac.ch.bafu.permafrost",
+  "keywords": [
+   "other"
+  ],
+  "license": "proprietary",
+  "links": [
+   {
+    "href": "https://data.geo.admin.ch/browser/index.html#/collections/ch.bafu.permafrost",
+    "rel": "via",
+    "title": "Source"
+   },
+   {
+    "href": "https://opendata.swiss/en/terms-of-use#terms_by",
+    "rel": "license",
+    "title": "opendata.swiss: Freie Nutzung, Quellenangabe ist Pflicht"
+   }
+  ],
+  "providers": [
+   {
+    "name": "Federal Office for the Environment FOEN",
+    "roles": [
+     "licensor"
+    ]
+   }
+  ],
+  "stac_extensions": [],
+  "stac_version": "1.0.0",
+  "title": "Map of potential permafrost distribution",
+  "type": "Collection"
+ },
+ "items": [
+  {
+   "assets": {
+    "permafrost.zip": {
+     "created": "2025-12-03T13:40:28.595019Z",
+     "file:checksum": "12208f54e0369838be485e974d8e84d8eee5bd0fa43d83116365d050d7dc59b1dbda",
+     "href": "https://data.geo.admin.ch/ch.bafu.permafrost/permafrost/permafrost.zip",
+     "title": "Additional Files",
+     "type": "application/x.pdf+zip",
+     "updated": "2025-12-03T13:41:06.985897Z"
+    },
+    "permafrost_2056.tif": {
+     "created": "2025-12-03T12:23:49.875611Z",
+     "file:checksum": "1220834e493a90a4e45fc6a95cfdb4020e4288cbdc42e5d2be30ec85d48d841256f3",
+     "href": "https://data.geo.admin.ch/ch.bafu.permafrost/permafrost/permafrost_2056.tif",
+     "proj:epsg": 2056,
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2025-12-03T12:24:27.180350Z"
+    }
+   },
+   "bbox": [
+    5.96,
+    45.82,
+    10.49,
+    47.81
+   ],
+   "collection": "ch.bafu.permafrost",
+   "geometry": {
+    "coordinates": [
+     [
+      [
+       5.96,
+       45.82
+      ],
+      [
+       5.96,
+       47.81
+      ],
+      [
+       10.49,
+       47.81
+      ],
+      [
+       10.49,
+       45.82
+      ],
+      [
+       5.96,
+       45.82
+      ]
+     ]
+    ],
+    "type": "Polygon"
+   },
+   "id": "permafrost",
+   "links": [
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.bafu.permafrost/items/permafrost",
+     "rel": "self"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/",
+     "rel": "root"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.bafu.permafrost",
+     "rel": "parent"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.bafu.permafrost",
+     "rel": "collection"
+    },
+    {
+     "href": "https://data.geo.admin.ch/browser/index.html#/collections/ch.bafu.permafrost/items/permafrost",
+     "rel": "alternate",
+     "title": "STAC Browser",
+     "type": "text/html"
+    }
+   ],
+   "properties": {
+    "created": "2025-12-03T12:22:46.311694Z",
+    "datetime": "2005-10-31T00:00:00Z",
+    "updated": "2025-12-03T13:41:06.985897Z"
+   },
+   "stac_version": "1.0.0",
+   "type": "Feature"
+  }
+ ],
+ "verify": {
+  "account": "none",
+  "checked_on": "2026-11-30",
+  "data_region": null,
+  "files": [
+   {
+    "accept_ranges": "bytes",
+    "cors": "any",
+    "final_host": "data.geo.admin.ch",
+    "format": {
+     "format": "cog",
+     "tiff": {
+      "bands": 1,
+      "data_type": "uint8",
+      "epsg": null,
+      "height": 10706,
+      "nodata": "255",
+      "overviews": 4,
+      "tile_size": [
+       512,
+       512
+      ],
+      "tiled": true,
+      "width": 13404
+     }
+    },
+    "href": "https://data.geo.admin.ch/ch.bafu.permafrost/permafrost/permafrost_2056.tif",
+    "length": 3712899,
+    "media_type": "image/tiff; application=geotiff; profile=cloud-optimized",
+    "outcome": "passed",
+    "partial": true,
+    "reason": "ok",
+    "status": 206
+   }
+  ],
+  "items": 1
+ }
+}

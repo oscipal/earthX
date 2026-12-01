@@ -1,0 +1,329 @@
+"""The server setup of M6-05 (`deploy/`, docs/plans/m6/m6-05-server-einrichten.md): firewall rules and required steps.
+
+The files are read as text and, where the session's tools allow it, checked by the tools themselves: `bash -n`,
+`shellcheck`, `nft -c` and the DOCKER-USER script in a throwaway network namespace (`unshare -rn`). Nothing here
+touches the network of the machine that runs the tests.
+"""
+
+from __future__ import annotations
+
+import ipaddress
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+DEPLOY = Path(__file__).resolve().parents[2] / "deploy"
+SETUP = DEPLOY / "setup.sh"
+HOST_NFT = DEPLOY / "firewall" / "host.nft"
+DOCKER_USER = DEPLOY / "firewall" / "docker-user.sh"
+HW_EVENT = DEPLOY / "monitoring" / "hw-event.sh"
+REBOOT = DEPLOY / "maintenance" / "reboot-if-needed.sh"
+REBOOT_TIMER = DEPLOY / "systemd" / "earthx-reboot.timer.in"
+FIREWALL_UNIT = DEPLOY / "systemd" / "earthx-firewall.service"
+DOCKER_USER_UNIT = DEPLOY / "systemd" / "earthx-docker-user.service"
+SCRIPTS = [SETUP, DOCKER_USER, HW_EVENT, REBOOT]
+
+
+def text(path: Path) -> str:
+    return path.read_text(encoding="utf-8")
+
+
+def code_lines(path: Path) -> list[str]:
+    """The lines of a shell or nft file without comments and blank lines."""
+    lines = (line.split("#", 1)[0].strip() for line in text(path).splitlines())
+    return [line for line in lines if line]
+
+
+def bash_array(name: str, source: str) -> list[str]:
+    match = re.search(rf"^{name}=\((.*?)\)", source, re.S | re.M)
+    assert match, name
+    return match.group(1).split()
+
+
+# --- the scripts as a whole ------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("path", SCRIPTS, ids=lambda p: p.name)
+def test_every_script_parses_and_stops_on_errors(path: Path) -> None:
+    subprocess.run(["bash", "-n", str(path)], check=True)
+    assert text(path).startswith("#!/usr/bin/env bash\n")
+    if path is not HW_EVENT:  # called by mdadm and smartd; it must log even when a variable is missing
+        assert "set -euo pipefail" in text(path)
+
+
+@pytest.mark.skipif(shutil.which("shellcheck") is None, reason="shellcheck is not installed")
+def test_shellcheck_finds_nothing() -> None:
+    subprocess.run(["shellcheck", "-x", *map(str, SCRIPTS)], check=True, cwd=DEPLOY)
+
+
+def test_every_file_setup_installs_is_in_the_repo() -> None:
+    for rel in re.findall(r'"\$HERE/([^"]+)"', text(SETUP)):
+        assert (DEPLOY / rel).is_file(), rel
+
+
+@pytest.mark.parametrize("path", sorted(DEPLOY.rglob("*.*")), ids=lambda p: p.name)
+def test_no_address_host_name_or_secret_of_ours(path: Path) -> None:
+    body = text(path)
+    hosts = set(re.findall(r"https?://([^/\s\"']+)", body))
+    assert hosts <= {"github.com", "download.docker.com"}, hosts
+    for literal in re.findall(r"\b\d{1,3}(?:\.\d{1,3}){3}\b", body):
+        address = ipaddress.ip_address(literal)
+        assert not address.is_global or address.is_multicast, f"{path.name}: {literal}"
+    assert not re.search(r"(?i)(password|token|secret)\s*[=:]\s*\S", body.replace("SECRETS_DIR", ""))
+
+
+# --- host firewall -----------------------------------------------------------------------------------------------
+
+def test_the_host_accepts_only_ssh_http_and_https() -> None:
+    lines = code_lines(HOST_NFT)
+    assert "type filter hook input priority filter; policy drop;" in lines
+    accepted = [line for line in lines if line.endswith(" accept") and "dport" in line]
+    assert accepted == ["tcp dport 22 accept", "tcp dport { 80, 443 } accept", "udp dport 443 accept"]
+
+
+def test_ssh_is_limited_per_address_before_it_is_accepted() -> None:
+    lines = code_lines(HOST_NFT)
+    accept = lines.index("tcp dport 22 accept")
+    for family in ("ip saddr", "ip6 saddr"):
+        limit = next(i for i, line in enumerate(lines) if "tcp dport 22" in line and family + " limit rate over" in line)
+        assert limit < accept and lines[limit].endswith(" drop")
+
+
+def test_the_host_table_leaves_dockers_rules_and_forwarding_alone() -> None:
+    lines = code_lines(HOST_NFT)
+    # A reload replaces only this table, atomically; `flush ruleset` would also drop Docker's iptables-nft rules.
+    assert lines[:2] == ["table inet earthx", "delete table inet earthx"]
+    assert not any("flush ruleset" in line for line in lines)
+    assert [line for line in lines if "hook" in line] == ["type filter hook input priority filter; policy drop;"]
+
+
+def test_nft_accepts_the_host_table() -> None:
+    nft = shutil.which("nft") or "/usr/sbin/nft"
+    if not Path(nft).exists():
+        pytest.skip("nft is not installed")
+    check = subprocess.run([nft, "-c", "-f", str(HOST_NFT)], capture_output=True, text=True)
+    if "Operation not permitted" in check.stderr:
+        pytest.skip("nft -c needs netlink here")
+    assert check.returncode == 0, check.stderr
+
+
+def test_the_firewall_unit_loads_before_the_network_and_never_flushes() -> None:
+    unit = text(FIREWALL_UNIT)
+    assert "Before=network-pre.target" in unit and "WantedBy=sysinit.target" in unit
+    assert "ExecStart=/usr/sbin/nft -f /etc/earthx/firewall.nft" in unit
+    assert not re.search(r"^ExecStop", unit, re.M)
+
+
+# --- containers: DOCKER-USER -------------------------------------------------------------------------------------
+
+REQUIRED_V4 = ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "169.254.0.0/16", "127.0.0.0/8"]
+REQUIRED_V6 = ["fc00::/7", "fe80::/10", "::ffff:0:0/96"]
+
+
+def test_containers_reach_no_private_shared_link_local_or_metadata_address() -> None:
+    source = text(DOCKER_USER)
+    v4 = [ipaddress.ip_network(n) for n in bash_array("BLOCKED_V4", source)]
+    v6 = [ipaddress.ip_network(n) for n in bash_array("BLOCKED_V6", source)]
+    for net in REQUIRED_V4:
+        assert ipaddress.ip_network(net) in v4, net
+    for net in REQUIRED_V6:
+        assert ipaddress.ip_network(net) in v6, net
+    metadata = [ipaddress.ip_address("169.254.169.254"), ipaddress.ip_address("fd00:ec2::254")]
+    assert any(metadata[0] in n for n in v4) and any(metadata[1] in n for n in v6)
+    # Nothing public is blocked: the harvest and the tiles go to public hosts.
+    assert not [n for n in v4 + v6 if n.network_address.is_global and not n.is_multicast]
+
+
+def test_from_outside_only_the_proxy_ports_reach_a_container() -> None:
+    assert bash_array("INBOUND", text(DOCKER_USER)) == ["tcp:80", "tcp:443", "udp:443"]
+    assert bash_array("BRIDGES", text(DOCKER_USER)) == ["docker0", "br-+"]
+
+
+def test_the_rules_go_into_docker_user_for_both_families_and_fail_without_dockers_jump() -> None:
+    source = text(DOCKER_USER)
+    assert 'rules iptables icmp-admin-prohibited "${BLOCKED_V4[@]}"' in source
+    assert 'rules ip6tables icmp6-adm-prohibited "${BLOCKED_V6[@]}"' in source
+    assert '-C FORWARD -j DOCKER-USER' in source
+
+
+def test_the_docker_user_unit_follows_every_start_of_docker() -> None:
+    unit = text(DOCKER_USER_UNIT)
+    for line in ("After=docker.service", "PartOf=docker.service", "WantedBy=docker.service",
+                 "ExecStart=/usr/local/sbin/earthx-docker-user"):
+        assert line in unit, line
+
+
+def _in_namespace(script: str) -> subprocess.CompletedProcess[str]:
+    if not shutil.which("unshare") or not shutil.which("iptables"):
+        pytest.skip("unshare or iptables is not installed")
+    probe = subprocess.run(["unshare", "-rn", "iptables", "-w", "-n", "-L", "FORWARD"], capture_output=True)
+    if probe.returncode != 0:
+        pytest.skip("no network namespace without root here")
+    return subprocess.run(["unshare", "-rn", "bash", "-c", script], capture_output=True, text=True,
+                          env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "SCRIPT": str(DOCKER_USER)})
+
+
+DOCKERS_JUMP = "for t in iptables ip6tables; do $t -N DOCKER-USER; $t -A FORWARD -j DOCKER-USER; done; "
+
+
+def test_docker_user_in_a_namespace_gives_the_same_chain_twice() -> None:
+    run = _in_namespace(DOCKERS_JUMP + 'bash "$SCRIPT" >/dev/null && iptables -S DOCKER-USER && echo == && '
+                        'bash "$SCRIPT" >/dev/null && iptables -S DOCKER-USER && echo == && ip6tables -S EARTHX-EGRESS')
+    assert run.returncode == 0, run.stderr
+    first, second, egress_v6 = (part.strip().splitlines() for part in run.stdout.split("=="))
+    assert first == second
+    assert first[1] == "-A DOCKER-USER -m conntrack --ctstate RELATED,ESTABLISHED -j RETURN"
+    assert first[-1] == "-A DOCKER-USER -j DROP"
+    assert "-A DOCKER-USER -i br-+ -j EARTHX-EGRESS" in first
+    assert "-A DOCKER-USER -p tcp -m conntrack --ctorigdstport 443 -j RETURN" in first
+    assert egress_v6[1:3] == ["-A EARTHX-EGRESS -o docker0 -j RETURN", "-A EARTHX-EGRESS -o br-+ -j RETURN"]
+    assert "-A EARTHX-EGRESS -d fc00::/7 -j EARTHX-BLOCKED" in egress_v6
+
+
+def test_docker_user_fails_when_docker_does_not_jump_to_the_chain() -> None:
+    run = _in_namespace('bash "$SCRIPT"')
+    assert run.returncode != 0
+    assert "does not jump to DOCKER-USER" in run.stderr
+
+
+# --- the required steps of setup.sh ------------------------------------------------------------------------------
+
+def test_the_steps_are_numbered_without_a_gap() -> None:
+    steps = re.findall(r'^step "(\d+)/(\d+) ', text(SETUP), re.M)
+    total = int(steps[0][1])
+    assert [int(n) for n, _ in steps] == list(range(1, total + 1))
+    assert all(int(t) == total for _, t in steps)
+
+
+def test_ssh_takes_keys_only_and_no_root() -> None:
+    source = text(SETUP)
+    for line in ("PermitRootLogin no", "PasswordAuthentication no", "KbdInteractiveAuthentication no",
+                 "AuthenticationMethods publickey", "AllowGroups $SSH_GROUP", "PermitOpen 127.0.0.1:*"):
+        assert f"\n{line}\n" in source, line
+    # The drop-in is checked before sshd reloads, and the effective values are read back.
+    assert source.index("sshd -t") < source.index("try-reload-or-restart ssh.service") < source.index("sshd -T")
+    # Root login goes off only once the admin has a key and a password.
+    assert source.index('die "$keys is empty') < source.index("00-earthx.conf")
+    assert source.index("has no password") < source.index("00-earthx.conf")
+
+
+def test_docker_comes_from_dockers_repository_with_a_checked_key() -> None:
+    source = text(SETUP)
+    assert "https://download.docker.com/linux/ubuntu/gpg" in source
+    assert re.search(r"^DOCKER_KEY_FINGERPRINT=9DC858229FC7DD38854AE2D88D81803C0EBFCD88$", source, re.M)
+    assert "Signed-By: /etc/apt/keyrings/docker.asc" in source
+    assert "get.docker.com" not in source
+    assert "docker-compose-plugin" in source and "COMPOSE_MIN=2.24.4" in source
+
+
+def test_neither_nftables_service_nor_ufw_manages_the_firewall() -> None:
+    source = text(SETUP)
+    assert "systemctl mask -q nftables.service" in source
+    assert "ufw disable" in source
+
+
+@pytest.mark.parametrize("needle", [
+    "unattended-upgrades",
+    'Unattended-Upgrade::Automatic-Reboot "false";',
+    'APT::Periodic::Unattended-Upgrade "1";',
+    "timedatectl set-ntp true",
+    "mkswap -q /swapfile",
+    "vm.swappiness = 10",
+    "PROGRAM /usr/local/sbin/earthx-hw-event",
+    "-M exec /usr/local/sbin/earthx-hw-event",
+    "mdcheck_start.timer",
+    '"live-restore": true',
+    "systemctl enable -q earthx-firewall.service",
+    "systemctl enable -q earthx-docker-user.service",
+    'usermod -aG docker "$SERVICE_USER"',
+    "passwd -l root",
+])
+def test_a_required_step_is_there(needle: str) -> None:
+    assert needle in text(SETUP)
+
+
+def test_the_admin_is_not_in_the_docker_group() -> None:
+    # Membership of `docker` is root without a password; the admin uses sudo.
+    assert not re.search(r'usermod[^\n]*docker[^\n]*"\$ADMIN"', text(SETUP))
+
+
+def test_secrets_and_outputs_lie_outside_the_checkouts() -> None:
+    source = text(SETUP)
+    assert "SECRETS_DIR=/etc/earthx/secrets" in source and "CHECKOUTS=/srv/earthx" in source
+    assert 'install -d -m 0700 -o "$SERVICE_USER" -g "$SERVICE_USER" "$SECRETS_DIR"' in source
+    assert 'install -d -m 0750 -o "$SERVICE_USER" -g "$SERVICE_USER" "$DATA_DIR/ausgaben"' in source
+    assert "for clone in betrieb harvest; do" in source
+    assert "git clone -q \"$REPO_URL\"" in source and "REPO_URL=https://github.com/oscipal/earthX.git" in source
+
+
+def test_it_refuses_wrong_input_before_it_changes_anything() -> None:
+    source = text(SETUP)
+    first_change = source.index('step "2/')
+    for guard in ('id -u)" -eq 0 ]', "24.04 | 26.04)", 'id "$ADMIN"', "--swap-gib wants", "--reboot-time wants"):
+        assert source.index(guard) < first_change, guard
+
+
+@pytest.mark.parametrize("args", [[], ["--admin"], ["--admin", "x", "--swap-gib", "8G"],
+                                  ["--admin", "x", "--reboot-time", "4 Uhr"], ["--admin", "x", "--color"]])
+def test_bad_arguments_stop_it_before_any_step(args: list[str]) -> None:
+    run = subprocess.run(["bash", str(SETUP), *args], capture_output=True, text=True)
+    assert run.returncode != 0
+    assert "== " not in run.stdout
+
+
+def test_a_run_without_root_stops_at_the_first_check() -> None:
+    if subprocess.run(["id", "-u"], capture_output=True, text=True).stdout.strip() == "0":
+        pytest.skip("runs as root here")
+    run = subprocess.run(["bash", str(SETUP), "--admin", "x"], capture_output=True, text=True)
+    assert run.returncode == 1 and "run as root" in run.stderr
+    assert run.stdout.splitlines() == ["== 1/12 preconditions"]
+
+
+# --- reboot after updates: only while no harvest run or backup holds the lock (plan §4 J3) ---------------------
+
+LOCK = "/run/lock/earthx.lock"
+
+
+def test_one_lock_path_for_setup_the_reboot_and_the_plan() -> None:
+    assert f"LOCK={LOCK}" in text(SETUP)
+    assert "f $LOCK 0644 root root -" in text(SETUP)
+    assert "LOCK=${EARTHX_LOCK:-" + LOCK + "}" in text(REBOOT)
+    plan = (DEPLOY.parent / "docs" / "plans" / "m6" / "m6-05-server-einrichten.md").read_text(encoding="utf-8")
+    assert f"flock -s {LOCK}" in plan
+
+
+def test_the_timer_does_not_make_up_a_missed_time() -> None:
+    timer = text(REBOOT_TIMER)
+    assert "OnCalendar=*-*-* @REBOOT_TIME@:00 UTC" in timer and "Persistent=false" in timer
+    assert 'sed "s/@REBOOT_TIME@/${REBOOT_TIME/off/04:00}/"' in text(SETUP)
+
+
+def _reboot(tmp_path: Path, holder: str = "") -> str:
+    env = {"PATH": "/usr/bin:/bin", "EARTHX_LOCK": str(tmp_path / "lock"), "EARTHX_REBOOT_FLAG": str(tmp_path / "flag"),
+           "EARTHX_REBOOT_COMMAND": "echo REBOOT"}
+    script = f'{holder} bash "{REBOOT}"'
+    run = subprocess.run(["bash", "-c", script], capture_output=True, text=True, env=env)
+    assert run.returncode == 0, run.stderr
+    return run.stdout
+
+
+@pytest.mark.skipif(shutil.which("flock") is None, reason="flock is not installed")
+def test_no_reboot_without_the_flag(tmp_path: Path) -> None:
+    assert _reboot(tmp_path) == "reboot: not needed\n"
+
+
+@pytest.mark.skipif(shutil.which("flock") is None, reason="flock is not installed")
+def test_reboot_when_needed_and_nothing_runs(tmp_path: Path) -> None:
+    (tmp_path / "flag").touch()
+    assert _reboot(tmp_path).splitlines() == ["reboot: now", "REBOOT"]
+
+
+@pytest.mark.skipif(shutil.which("flock") is None, reason="flock is not installed")
+@pytest.mark.parametrize("mode", ["-s", "-x"])
+def test_no_reboot_while_a_run_holds_the_lock(tmp_path: Path, mode: str) -> None:
+    (tmp_path / "flag").touch()
+    (tmp_path / "lock").touch()
+    holder = f'exec 8<"{tmp_path / "lock"}"; flock {mode} 8;'
+    assert _reboot(tmp_path, holder) == "reboot: postponed, lock held\n"
