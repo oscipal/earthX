@@ -20,9 +20,11 @@ SETUP = DEPLOY / "setup.sh"
 HOST_NFT = DEPLOY / "firewall" / "host.nft"
 DOCKER_USER = DEPLOY / "firewall" / "docker-user.sh"
 HW_EVENT = DEPLOY / "monitoring" / "hw-event.sh"
+REBOOT = DEPLOY / "maintenance" / "reboot-if-needed.sh"
+REBOOT_TIMER = DEPLOY / "systemd" / "earthx-reboot.timer.in"
 FIREWALL_UNIT = DEPLOY / "systemd" / "earthx-firewall.service"
 DOCKER_USER_UNIT = DEPLOY / "systemd" / "earthx-docker-user.service"
-SCRIPTS = [SETUP, DOCKER_USER, HW_EVENT]
+SCRIPTS = [SETUP, DOCKER_USER, HW_EVENT, REBOOT]
 
 
 def text(path: Path) -> str:
@@ -224,7 +226,7 @@ def test_neither_nftables_service_nor_ufw_manages_the_firewall() -> None:
 
 @pytest.mark.parametrize("needle", [
     "unattended-upgrades",
-    'Unattended-Upgrade::Automatic-Reboot "$reboot_on";',
+    'Unattended-Upgrade::Automatic-Reboot "false";',
     'APT::Periodic::Unattended-Upgrade "1";',
     "timedatectl set-ntp true",
     "mkswap -q /swapfile",
@@ -277,3 +279,51 @@ def test_a_run_without_root_stops_at_the_first_check() -> None:
     run = subprocess.run(["bash", str(SETUP), "--admin", "x"], capture_output=True, text=True)
     assert run.returncode == 1 and "run as root" in run.stderr
     assert run.stdout.splitlines() == ["== 1/12 preconditions"]
+
+
+# --- reboot after updates: only while no harvest run or backup holds the lock (plan §4 J3) ---------------------
+
+LOCK = "/run/lock/earthx.lock"
+
+
+def test_one_lock_path_for_setup_the_reboot_and_the_plan() -> None:
+    assert f"LOCK={LOCK}" in text(SETUP)
+    assert "f $LOCK 0644 root root -" in text(SETUP)
+    assert "LOCK=${EARTHX_LOCK:-" + LOCK + "}" in text(REBOOT)
+    plan = (DEPLOY.parent / "docs" / "plans" / "m6" / "m6-05-server-einrichten.md").read_text(encoding="utf-8")
+    assert f"flock -s {LOCK}" in plan
+
+
+def test_the_timer_does_not_make_up_a_missed_time() -> None:
+    timer = text(REBOOT_TIMER)
+    assert "OnCalendar=*-*-* @REBOOT_TIME@:00 UTC" in timer and "Persistent=false" in timer
+    assert 'sed "s/@REBOOT_TIME@/${REBOOT_TIME/off/04:00}/"' in text(SETUP)
+
+
+def _reboot(tmp_path: Path, holder: str = "") -> str:
+    env = {"PATH": "/usr/bin:/bin", "EARTHX_LOCK": str(tmp_path / "lock"), "EARTHX_REBOOT_FLAG": str(tmp_path / "flag"),
+           "EARTHX_REBOOT_COMMAND": "echo REBOOT"}
+    script = f'{holder} bash "{REBOOT}"'
+    run = subprocess.run(["bash", "-c", script], capture_output=True, text=True, env=env)
+    assert run.returncode == 0, run.stderr
+    return run.stdout
+
+
+@pytest.mark.skipif(shutil.which("flock") is None, reason="flock is not installed")
+def test_no_reboot_without_the_flag(tmp_path: Path) -> None:
+    assert _reboot(tmp_path) == "reboot: not needed\n"
+
+
+@pytest.mark.skipif(shutil.which("flock") is None, reason="flock is not installed")
+def test_reboot_when_needed_and_nothing_runs(tmp_path: Path) -> None:
+    (tmp_path / "flag").touch()
+    assert _reboot(tmp_path).splitlines() == ["reboot: now", "REBOOT"]
+
+
+@pytest.mark.skipif(shutil.which("flock") is None, reason="flock is not installed")
+@pytest.mark.parametrize("mode", ["-s", "-x"])
+def test_no_reboot_while_a_run_holds_the_lock(tmp_path: Path, mode: str) -> None:
+    (tmp_path / "flag").touch()
+    (tmp_path / "lock").touch()
+    holder = f'exec 8<"{tmp_path / "lock"}"; flock {mode} 8;'
+    assert _reboot(tmp_path, holder) == "reboot: postponed, lock held\n"

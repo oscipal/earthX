@@ -1,0 +1,9 @@
+# Reboot after an update when no harvest run or backup holds /run/lock/earthx.lock (M6-05, plan §4 J3).
+# Started by earthx-reboot.timer; installed by deploy/setup.sh.
+[Unit]
+Description=EarthX reboot after an update, unless a harvest run or backup is running
+Documentation=file:///srv/earthx/betrieb/docs/betrieb.md
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/earthx-reboot-if-needed

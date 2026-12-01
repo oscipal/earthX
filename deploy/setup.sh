@@ -17,6 +17,8 @@ CHECKOUTS=/srv/earthx
 SECRETS_DIR=/etc/earthx/secrets
 DATA_DIR=/var/lib/earthx
 REPO_URL=https://github.com/oscipal/earthX.git
+# Held shared by every harvest run (M6-10) and backup (M6-08) while it runs; a reboot waits for it (plan §4 J3).
+LOCK=/run/lock/earthx.lock
 # The signing key of Docker's apt repository (download.docker.com/linux/ubuntu/gpg, checked 30.11.2026).
 DOCKER_KEY_FINGERPRINT=9DC858229FC7DD38854AE2D88D81803C0EBFCD88
 COMPOSE_MIN=2.24.4
@@ -179,22 +181,36 @@ EOF
 fi
 
 # --- 8. Automatic security updates ------------------------------------------------------------------------------
-step "8/12 security updates: daily, reboot ${REBOOT_TIME} UTC when needed"
+step "8/12 security updates: daily; reboot at ${REBOOT_TIME} UTC when needed and no run holds $LOCK"
 put /etc/apt/apt.conf.d/20auto-upgrades 0644 <<'EOF' || true
 APT::Periodic::Update-Package-Lists "1";
 APT::Periodic::Unattended-Upgrade "1";
 EOF
-reboot_on=true
-[ "$REBOOT_TIME" = off ] && reboot_on=false
-put /etc/apt/apt.conf.d/52earthx-unattended-upgrades 0644 <<EOF || true
+put /etc/apt/apt.conf.d/52earthx-unattended-upgrades 0644 <<'EOF' || true
 // EarthX (M6-05, deploy/setup.sh). Ubuntu's security origin only (the package default); Docker's repository is not
-// an allowed origin, Docker is updated by hand (docs/betrieb.md, "Update").
-Unattended-Upgrade::Automatic-Reboot "$reboot_on";
-Unattended-Upgrade::Automatic-Reboot-WithUsers "true";
-Unattended-Upgrade::Automatic-Reboot-Time "${REBOOT_TIME/off/04:00}";
+// an allowed origin, Docker is updated by hand (docs/betrieb.md, "Update"). No reboot here: earthx-reboot.timer
+// reboots only while no harvest run or backup holds the shared lock (plan §4 J3).
+Unattended-Upgrade::Automatic-Reboot "false";
 Unattended-Upgrade::Remove-Unused-Kernel-Packages "true";
 Unattended-Upgrade::Remove-Unused-Dependencies "true";
 EOF
+# The shared lock of harvest runs (M6-10) and backups (M6-08); /run is empty after a boot, tmpfiles creates it anew.
+if put /etc/tmpfiles.d/earthx.conf 0644 <<EOF; then
+f $LOCK 0644 root root -
+EOF
+  systemd-tmpfiles --create /etc/tmpfiles.d/earthx.conf
+fi
+put /usr/local/sbin/earthx-reboot-if-needed 0755 <"$HERE/maintenance/reboot-if-needed.sh" || true
+put /etc/systemd/system/earthx-reboot.service 0644 <"$HERE/systemd/earthx-reboot.service" || true
+sed "s/@REBOOT_TIME@/${REBOOT_TIME/off/04:00}/" "$HERE/systemd/earthx-reboot.timer.in" \
+  | put /etc/systemd/system/earthx-reboot.timer 0644 || true
+systemctl daemon-reload
+if [ "$REBOOT_TIME" = off ]; then
+  systemctl disable -q --now earthx-reboot.timer
+else
+  systemctl enable -q earthx-reboot.timer
+  systemctl restart earthx-reboot.timer
+fi
 
 # --- 9. Docker from Docker's apt repository ---------------------------------------------------------------------
 step "9/12 docker from download.docker.com"
