@@ -102,6 +102,7 @@ def test_ssh_gets_the_options_and_exactly_the_words_of_release_sh(stub: Path) ->
     ):
         assert option in options
     assert args[args.index("-F") + 1] == "/dev/null"
+    assert "-n" in args[:destination], "ssh must not pass the runner's stdin on"
     assert "-v" not in args
 
 

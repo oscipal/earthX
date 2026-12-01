@@ -40,7 +40,7 @@ chmod 0700 "$dir"
 (umask 077 && printf '%s\n' "$DEPLOY_SSH_KEY" >"$dir/key" && printf '%s\n' "$DEPLOY_KNOWN_HOST" >"$dir/known_hosts")
 
 status=0
-ssh -i "$dir/key" -F /dev/null \
+ssh -n -i "$dir/key" -F /dev/null \
   -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$dir/known_hosts" \
   -o GlobalKnownHostsFile=/dev/null -o HostKeyAlias="$ALIAS" -o LogLevel=ERROR -o ConnectTimeout=20 \
   -o ServerAliveInterval=30 -o ServerAliveCountMax=4 \
@@ -53,7 +53,7 @@ case $status in
   2) printf 'ship: failed; back on the release that ran before\n' ;;
   3) printf 'ship: failed without a way back; docs/betrieb.md §4\n' ;;
   4) printf 'ship: busy (another release, a harvest run or a backup); re-run this job later\n' ;;
-  255) printf 'ship: ssh failed (connection, host key or key)\n' ;;
+  255) printf 'ship: ssh failed or the connection broke; a started release ends on the server: release.sh status\n' ;;
   *) printf 'ship: release.sh ended with %s\n' "$status" ;;
 esac
 exit "$status"

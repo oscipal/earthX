@@ -210,7 +210,8 @@ jobs:
     needs: images
     if: vars.EARTHX_DEPLOY == 'on'
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    # Up to 30 min for the shared lock, then dump, migrations, the swap and perhaps the way back.
+    timeout-minutes: 75
     environment: production
     permissions:
       contents: read
