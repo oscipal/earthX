@@ -89,6 +89,8 @@ class GatewayResponse:
     content: bytes
     #: Seconds from sending the request to the end of the body, without the waits for spacing and turns.
     elapsed_s: float = 0.0
+    #: The bytes :meth:`Gateway.download` wrote to its file; ``content`` stays empty there.
+    streamed_bytes: int = 0
     #: The address that answered, after the redirects the gateway followed (M5-67: a link check needs to see where a
     #: link lands). Empty where a response was built by hand.
     url: str = ""
@@ -584,11 +586,12 @@ class Gateway:
         )
         started = time.monotonic()
         response = await client.send(request, stream=True)
+        streamed = 0
         try:
             if method == "HEAD":
                 body = b""
             elif sink is not None and 200 <= response.status_code < 300:
-                await self._stream(response, sink)
+                streamed = await self._stream(response, sink)
                 body = b""
             else:
                 body = await self._read(response)
@@ -599,6 +602,7 @@ class Gateway:
             headers={name.lower(): value for name, value in response.headers.items()},
             content=body,
             elapsed_s=time.monotonic() - started,
+            streamed_bytes=streamed,
         )
 
     async def _read(self, response: httpx.Response) -> bytes:
@@ -615,8 +619,8 @@ class Gateway:
             chunks.append(chunk)
         return b"".join(chunks)
 
-    async def _stream(self, response: httpx.Response, sink: _Sink) -> None:
-        """Write the body to ``sink.path`` from the start, in chunks, under the sink's cap."""
+    async def _stream(self, response: httpx.Response, sink: _Sink) -> int:
+        """Write the body to ``sink.path`` from the start, in chunks, under the sink's cap; the bytes written."""
         declared = response.headers.get("content-length", "")
         if declared.isdigit() and int(declared) > sink.max_bytes:
             raise ResponseTooLarge(int(declared), sink.max_bytes)
@@ -627,6 +631,7 @@ class Gateway:
                 if size > sink.max_bytes:
                     raise ResponseTooLarge(size, sink.max_bytes)
                 out.write(chunk)
+        return size
 
     async def _wait(self, attempt: int, retry_after: str | None) -> None:
         delay = BACKOFF_S[min(attempt, len(BACKOFF_S)) - 1] * random.uniform(0.8, 1.2)
@@ -655,7 +660,7 @@ class Gateway:
                 "gateway_path": httpx.URL(checked.url).path if self._policy.log_paths else None,
                 "gateway_query_sha": _query_digest(checked.url),
                 "gateway_status": response.status_code if response else None,
-                "gateway_bytes": len(response.content) if response else 0,
+                "gateway_bytes": len(response.content) + response.streamed_bytes if response else 0,
                 "gateway_duration_ms": round((time.monotonic() - started) * 1000, 1),
                 "gateway_attempt": attempt,
                 "gateway_redirects": redirects,

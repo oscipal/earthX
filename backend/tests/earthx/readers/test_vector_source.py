@@ -74,7 +74,9 @@ def test_the_file_comes_through_the_gateway_on_the_hosts_turn(tmp_path: Path) ->
         (_site(file=httpx.Response(503)), "http_503", True),
         (_site(file=httpx.Response(429, headers={"retry-after": "120"})), "http_429", True),
         (_site(file=httpx.Response(200, content=b"x" * 2000)), "too_large", False),
-        (_site(file=httpx.Response(302, headers={"location": "https://cdn.example.org/roads.zip"})), "address", False),
+        (_site(file=httpx.Response(302, headers={"location": "https://cdn.example.org/roads.zip"})), "redirect_offhost",
+         False),
+        (_site(file=httpx.Response(302, headers={"location": "http://data.example.org/roads.zip"})), "address", False),
         (_site(robots="User-agent: *\nCrawl-delay: 5\n"), "crawl_delay", False),
     ],
 )

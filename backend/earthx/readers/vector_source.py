@@ -84,10 +84,13 @@ _REFUSALS = (
 )
 
 
-def _code(error: Exception) -> str:
-    """The short name of a refusal of the gateway."""
+def _code(error: Exception, host: str) -> str:
+    """The short name of a refusal of the gateway. A hop to a host outside the allowlist can only be a redirect away
+    from the source's own host (the first hop is that host): counted apart as ``redirect_offhost`` (Otto, 01.12.2026)."""
     if isinstance(error, UpstreamError):
         return f"http_{error.status_code}"
+    if type(error) is UrlRejected and error.host and error.host != host:
+        return "redirect_offhost"
     return {
         RobotsDisallowed: "robots",
         HostResting: "host_resting",
@@ -141,7 +144,7 @@ def fetch_source(
         )
         if isinstance(error, UpstreamError) and error.retry_after and error.retry_after.strip().isdigit():
             retry_after = float(error.retry_after.strip())
-        raise SourceFailed(_code(error)) from None
+        raise SourceFailed(_code(error, host)) from None
     except OSError:
         # The gateway maps every error of the wire; what is left is the local disk, no fault of the host.
         raise SourceFailed("disk_space") from None

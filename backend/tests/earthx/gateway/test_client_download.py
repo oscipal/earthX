@@ -245,3 +245,15 @@ async def test_get_still_caps_at_the_policy_limit() -> None:
         with pytest.raises(ResponseTooLarge) as raised:
             await gateway.get(URL)
     assert raised.value.limit == POLICY.max_response_bytes
+
+
+async def test_the_log_counts_the_bytes_written_to_the_file(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    """A download keeps ``content`` empty; its log line still names what came (Otto, 01.12.2026)."""
+    import logging
+
+    caplog.set_level(logging.INFO, logger="earthx.gateway")
+    handler, _ = replies(httpx.Response(200, content=chunks(3)))
+    async with build(handler) as gateway:
+        response = await gateway.download(URL, tmp_path / "f", max_bytes=10_000)
+    assert response.streamed_bytes == 3000 and response.content == b""
+    assert [r.gateway_bytes for r in caplog.records if r.getMessage() == "gateway request"] == [3000]
