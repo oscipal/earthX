@@ -6,7 +6,8 @@
 #
 # Job `images` builds the four images of compose.prod.yaml from exactly the commit CI checked, pushes them to GHCR and
 # gives each reference with its digest, with a build provenance attestation per image. No secret goes into an image or
-# a build argument; GITHUB_TOKEN logs in to GHCR and lets actions/attest store the attestations.
+# a build argument; GITHUB_TOKEN logs in to GHCR and lets actions/attest store the attestations. Job `deploy` rolls
+# them out over SSH (deploy/ship.sh, which calls deploy/release.sh on the server), switched off until the go-live.
 #
 # Every action is pinned to a full commit SHA, its tag in the comment.
 
@@ -199,3 +200,35 @@ jobs:
             echo "$name=$ref" >> "$GITHUB_OUTPUT"
             echo "| $name | \`$ref\` |" >> "$GITHUB_STEP_SUMMARY"
           done
+
+  # M6-07 PR 2: the images onto the server. Skipped (not red) until Otto sets the repository variable
+  # EARTHX_DEPLOY=on at the go-live (docs/betrieb.md §10); a variable of the environment cannot be read in a job's
+  # `if`. The environment `production` holds key, address and host key and allows main only, without a manual approval
+  # (adr/0042 §6.2, F5 = 1). Over SSH the server runs deploy/release.sh and nothing else.
+  deploy:
+    name: Deploy (production)
+    needs: images
+    if: vars.EARTHX_DEPLOY == 'on'
+    runs-on: ubuntu-24.04
+    # Up to 30 min for the shared lock, then dump, migrations, the swap and perhaps the way back.
+    timeout-minutes: 75
+    environment: production
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.images.outputs.commit }}
+          persist-credentials: false
+
+      - name: Roll out on the server (deploy/release.sh)
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_KNOWN_HOST: ${{ vars.DEPLOY_KNOWN_HOST }}
+          RELEASE_COMMIT: ${{ needs.images.outputs.commit }}
+          IMAGE_POSTGRES: ${{ needs.images.outputs.postgres }}
+          IMAGE_APP: ${{ needs.images.outputs.app }}
+          IMAGE_SEARCH: ${{ needs.images.outputs.search }}
+          IMAGE_FRONTEND: ${{ needs.images.outputs.frontend }}
+        run: deploy/ship.sh

@@ -2,17 +2,19 @@
 
 Wie der Server von EarthX eingerichtet, neu gestartet, aktualisiert und wiederhergestellt wird. Für eine Person ohne Vorwissen über diesen Server (`adr/0042` §2, Z1).
 
-- **Stand:** 01.12.2026, M6-05 und M6-06 (Secrets, §9, §10). Teile, die erst spätere Aufgaben bauen, sind mit ihrer Nummer markiert und werden dort ergänzt.
+- **Stand:** 01.12.2026, M6-05, M6-06 (Secrets, §9, §10) und M6-07 (Deploy, §4.1, §10). Teile, die erst spätere Aufgaben bauen, sind mit ihrer Nummer markiert und werden dort ergänzt.
 - **Grundlage:** `adr/0042`; `docs/plans/m6/m6-05-server-einrichten.md` (Installation, Prüfungen); `deploy/setup.sh`; `compose.prod.yaml`.
 - **Nie hier:** Adressen, Hostnamen, die Domain, Schlüssel, Passwörter, Konto-IDs. Sie liegen bei Otto: `~\.ssh\config` (Alias `earthx`), Passwortmanager, Notfallpaket (§9.4).
 
-Befehle mit `sudo` laufen als Admin in der SSH-Sitzung (`ssh earthx`). Befehle für Compose laufen als Dienstbenutzer im Klon des Betriebs:
+Befehle mit `sudo` laufen als Admin in der SSH-Sitzung (`ssh earthx`). Befehle für Compose laufen als Dienstbenutzer; `dc` steht im Folgenden für Compose mit der Überlagerung, den Einstellungen und den ausgerollten Images:
 
 ```bash
-cd /srv/earthx/betrieb && sudo -u earthx docker compose -f docker-compose.yml -f compose.prod.yaml <befehl>
+sudo -u earthx bash --norc
+dc() { docker compose --project-directory /srv/earthx/betrieb -f /srv/earthx/betrieb/docker-compose.yml -f /srv/earthx/betrieb/compose.prod.yaml --env-file /etc/earthx/secrets/compose.env --env-file /var/lib/earthx/release/current.env "$@"; }
+export -f dc
 ```
 
-Die Einstellungen (Domain, Bucket, Images, `EARTHX_SECRETS_DIR`) liest Compose aus `/etc/earthx/secrets/compose.env`, über den Verweis `.env` in jedem Klon (`setup.sh`); die Secrets bindet `compose.prod.yaml` als Dateien ein (§9). Vor jedem Start prüft `deploy/check-secrets.sh` beides (§9.2).
+`export -f` macht `dc` auch in `bash -c '…'` und unter `flock … bash -c` bekannt (§4.1, §10.1). Die Einstellungen (Domain, Bucket, `EARTHX_SECRETS_DIR`) stehen in `/etc/earthx/secrets/compose.env` (Otto, §9); die Images des laufenden Release in `/var/lib/earthx/release/current.env`, die nur `deploy/release.sh` schreibt (M6-07, §4.1). Die spätere Datei gewinnt. Ohne `current.env` (vor dem ersten Deploy) bricht jeder Befehl mit „required variable EARTHX_IMAGE_…“ ab. Die Secrets bindet `compose.prod.yaml` als Dateien ein (§9). Vor jedem Start prüft `deploy/check-secrets.sh` beides (§9.2).
 
 ---
 
@@ -24,7 +26,8 @@ Die Einstellungen (Domain, Bucket, Images, `EARTHX_SECRETS_DIR`) liest Compose a
 | Betriebssystem | Ubuntu LTS aus `installimage`, Zeitzone UTC | |
 | Admin | ein Benutzer mit SSH-Schlüssel, Passwort nur für `sudo` und Konsole, Gruppen `sudo`, `earthx-ssh` | Otto |
 | Dienstbenutzer `earthx` | besitzt Klone, Secrets, Ausgaben; in `docker` | |
-| Klon Betrieb | `/srv/earthx/betrieb` (immer `main`); von hier startet Compose | `earthx` |
+| Klon Betrieb | `/srv/earthx/betrieb`, steht auf dem ausgerollten Commit von `main` (`release.sh` checkt ihn aus); von hier startet Compose | `earthx` |
+| Releases | `/var/lib/earthx/release`: `current.env`, `previous.env`, `history.log`, `last.log`, `dumps/` (§4.1) | `earthx` |
 | Klon Harvest | `/srv/earthx/harvest` (Branches des Harvest-Laufs, M6-10) | `earthx` |
 | Secrets und Einstellungen | `/etc/earthx/secrets` (0700), Secrets 0600, `compose.env` 0640 (§9) | `earthx` |
 | Ausgaben | `/var/lib/earthx/ausgaben` (Harvest-Läufe, Messungen) | `earthx` |
@@ -53,12 +56,13 @@ Ganz neu (neuer Server, Umzug, Totalverlust): `docs/plans/m6/m6-05-server-einric
 4. In einem zweiten Fenster `ssh earthx` und `sudo -v`; erst dann die root-Sitzung schließen.
 5. Prüfungen aus Plan §5; danach Secrets (M6-06), erster Deploy (M6-07) mit `SHOW data_checksums` = `on`.
 
-**Wieder ausführen** nach einer Änderung unter `deploy/` (nach dem Merge):
+**Wieder ausführen** nach einer Änderung unter `deploy/`, sobald der Deploy des Merges grün war (er hat den Klon schon auf den Commit gesetzt, `release.sh status`):
 
 ```bash
-sudo -u earthx git -C /srv/earthx/betrieb pull --ff-only
 sudo bash /srv/earthx/betrieb/deploy/setup.sh --admin "$USER"
 ```
+
+Vor dem ersten Deploy steht der Klon auf dem Stand von `setup.sh`; dann vorher `sudo -u earthx git -C /srv/earthx/betrieb fetch -q origin main && sudo -u earthx git -C /srv/earthx/betrieb checkout -q --detach origin/main`.
 
 `setup.sh` ändert nur, was abweicht, und gibt je Schritt eine Zeile aus. Optionen: `--swap-gib <n>`, `--reboot-time HH:MM|off` (Vorgabe 04:00 UTC); bei jedem Lauf dieselben Werte angeben wie beim ersten.
 
@@ -94,7 +98,7 @@ Die Container starten von selbst (`restart: unless-stopped`, M6-03); `… ps` ze
 |---|---|---|
 | Sicherheitsupdates von Ubuntu | automatisch (`unattended-upgrades`) | täglich |
 | übrige Pakete, Docker | von Hand, unten | monatlich und bei Sicherheitsmeldungen von Docker |
-| Plattform (Images) | Deploy aus `main` (M6-07); zurück auf den vorigen Digest | mit jedem Merge |
+| Plattform (Images) | Deploy aus `main` nach grüner CI (M6-07, §4.1); zurück mit `release.sh rollback` | mit jedem Merge |
 | Einrichtung (`deploy/`) | `setup.sh` erneut (§2) | nach einem Merge unter `deploy/` |
 | Ubuntu-Fassung | Neuinstallation nach §6, nicht `do-release-upgrade` | vor Ende des Supports |
 
@@ -109,6 +113,64 @@ docker version --format '{{.Server.Version}}'
 Ein Update von Docker startet den Daemon neu; die Container laufen dabei weiter (`live-restore`). Danach `systemctl is-active earthx-docker-user` und `sudo iptables -S DOCKER-USER | tail -n1` (erwartet `-A DOCKER-USER -j DROP`). Bricht `earthx-docker-user` ab („does not jump to DOCKER-USER“), hat Docker das Firewall-Backend gewechselt: Docker auf die vorige Fassung zurück (`apt-get install docker-ce=<fassung> docker-ce-cli=<fassung>`) und eine Aufgabe dazu anlegen.
 
 **Neuer Schlüssel des Docker-Repos:** `setup.sh` bricht mit „unexpected fingerprint“ ab. Fingerabdruck in der Doku von Docker prüfen, dann `DOCKER_KEY_FINGERPRINT` per PR ändern.
+
+### 4.1 Deploy und Rückweg (M6-07)
+
+**Weg:** Merge in `main` → CI grün → Workflow `Release` baut die vier Images (`earthx-postgres`, `-app`, `-search`, `-frontend`) in GHCR, je mit Digest und Herkunftsbescheinigung → Job `deploy` (Umgebung `production`, nur mit Repo-Variable `EARTHX_DEPLOY=on`) ruft per SSH als `earthx` `deploy/release.sh` auf. Der Schlüssel darf nichts anderes (`command=` in `authorized_keys`, `ForceCommand` in `00-earthx.conf`).
+
+**Was `release.sh deploy` tut** (Plan `docs/plans/m6/m6-07-deployment.md` §3.3): Sperre der Releases und gemeinsame Sperre `/run/lock/earthx.lock` exklusiv für die ganze Dauer (wartet bis 30 min auf Harvest-Lauf oder Sicherung); Commit aus `main` auschecken, der den laufenden enthält (nur vorwärts); Images nur aus dem GHCR-Konto des Repos (Besitzer aus `origin` des Klons); `check-secrets.sh`; Images per Digest holen; Postgres starten, `SHOW data_checksums` = `on`; bei neuer Migration oder neuem pgstac vorher `pg_dump -Fc` nach `dumps/` (die letzten zwei bleiben; ohne Dump kein Release); `pgstac-migrate`, `catalog-load`; `postgres api tiler worker harvester proxy` mit `up -d --wait`; `/health` durch den Proxy; bei Fehler zurück auf die Fassung davor. Über SSH (ins öffentliche Log des Workflows) gehen nur die eigenen Zeilen von `release.sh` und von `check-secrets.sh`; die Ausgabe von Docker, Compose, `pgstac-migrate` und `catalog-load` steht nur in `last.log` auf dem Server.
+
+**Ausgang** (Exit-Code; derselbe im Job `deploy`):
+
+| Code | Bedeutung | Was tun |
+|---|---|---|
+| 0 | ausgerollt | — |
+| 1 | vor dem Tausch gescheitert (Secrets, Pull, Prüfsummen, Dump, Migration, Commit nicht aus `main` oder ohne den laufenden); die laufende Fassung ist unverändert | Grund in der Ausgabe; beheben, Job neu starten bzw. nächster Merge. Nach einer gescheiterten Migration: Schema prüfen (unten) |
+| 2 | nach dem Tausch rot, zurück auf der Fassung davor | Grund in `last.log`; der Merge bleibt in `main`, ein Fix kommt als neuer Merge |
+| 3 | rot ohne Rückweg (erster Deploy) oder der Rückweg scheiterte auch | unten, „Exit 3“ |
+| 4 | belegt (anderer Release, Harvest-Lauf oder Sicherung) | Job später neu starten („Re-run failed jobs“) |
+| 64 | falsche Worte | nichts geändert; Aufruf prüfen |
+
+**Nachsehen** (als `earthx`):
+
+```bash
+/srv/earthx/betrieb/deploy/release.sh status
+tail -n 20 /var/lib/earthx/release/history.log
+less /var/lib/earthx/release/last.log
+journalctl -t earthx-release --since today
+```
+
+**Zurück von Hand** auf die Fassung vor der laufenden (gleiche Sperren; prüft die Secrets mit deren Images; die Prüfsummen nicht, die Datenbank bleibt dieselbe; tauscht `current` und `previous`):
+
+```bash
+/srv/earthx/betrieb/deploy/release.sh rollback
+```
+
+Ein Deploy aus GitHub geht nur vorwärts: der Commit muss den laufenden enthalten. Ein Re-run eines alten Laufs oder der Commit eines gemergten Branches ohne die laufende Fassung wird mit Exit 1 abgelehnt; zurück geht es nur so.
+
+**Exit 3:** `dc ps` zeigt, welcher Dienst nicht gesund ist; `dc logs --tail 100 <dienst>`. Lief vorher ein Release: `release.sh rollback` bzw., wenn auch das scheitert, Ursache beheben (z. B. Platte, Secrets) und den Job neu starten. Beim ersten Deploy gibt es keinen Rückweg: Ursache beheben, Job neu starten.
+
+**Migrationen** gehen nicht zurück (`adr/0042` §6.2, Nachtrag M6-07): Images und Compose-Dateien schon, das Schema nicht. Eigene Migrationen sind additiv, ab 042 mit Rückweg in `backend/earthx/catalog/migrations/down/`. Rückweg in drei Stufen:
+
+1. `release.sh rollback` (die vorige Fassung läuft auf dem neuen Schema, weil die Migration additiv ist);
+2. nur wenn nötig das `down/`-Skript der Migration von Hand, in einer Transaktion: `dc exec -T postgres sh -c 'psql -X -1 -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < /srv/earthx/betrieb/backend/earthx/catalog/migrations/down/<nnn>_<name>.sql`;
+3. letzter Rückweg: der Dump von vor der Migration (nicht am Server geprüft; die Zeit misst der Restore-Test von M6-08). Während der ganzen Wiederherstellung die gemeinsame Sperre halten, damit kein Harvest-Lauf, keine Sicherung und kein Deploy dazwischenkommt:
+
+   ```bash
+   ls -l /var/lib/earthx/release/dumps/
+   flock -x /run/lock/earthx.lock bash -c '
+     dc stop api tiler worker harvester &&
+     dc exec -T postgres sh -c "pg_restore -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\" --clean --if-exists --single-transaction" < /var/lib/earthx/release/dumps/<datei>.dump &&
+     dc up -d --wait --no-deps api tiler worker harvester'
+   ```
+
+   `dc` muss dafür in der Shell definiert sein (oben, `export -f dc`). Ohne `--jobs` (pgstac partitioniert, paralleles Restore scheitert dort, M6-Plan §4.4); die Datenbank selbst bleibt, damit auch ihre `ALTER DATABASE`-Einstellungen. Was nach dem Dump geschrieben wurde, ist verloren (Harvest holt es nach).
+
+**Herkunft eines Images prüfen** (M6 = 1: nicht auf dem Server; auf Ottos Rechner mit `gh`; Referenz aus `release.sh status`):
+
+```bash
+gh attestation verify oci://<referenz mit @sha256:…> --repo oscipal/earthX
+```
 
 ## 5. RAID und Platten
 
@@ -228,7 +290,7 @@ Grundlage: `adr/0042` §6.3 (F8 = 1); Plan `docs/plans/m6/m6-06-secrets.md` (Bef
 
 | # | Secret | Wo | Aufgabe |
 |---|---|---|---|
-| S10 | privater Deploy-Schlüssel | nur Secret der GitHub-Umgebung `production` (nicht rücklesbar); auf dem Server der öffentliche Teil in `authorized_keys` von `earthx` mit `command="…/deploy/release.sh",restrict` | M6-07 |
+| S10 | privater Deploy-Schlüssel (ed25519, ohne Passphrase) | nur Secret `DEPLOY_SSH_KEY` der GitHub-Umgebung `production` (nicht rücklesbar); auf dem Server der öffentliche Teil in `~earthx/.ssh/authorized_keys` mit `command="/srv/earthx/betrieb/deploy/release.sh",restrict`. Daneben in der Umgebung: Secret `DEPLOY_HOST` (Adresse), Variable `DEPLOY_KNOWN_HOST` (Host-Key als `earthx-prod <typ> <schlüssel>`, keine Secrets) | M6-07 |
 | S11 | S3-Schlüssel des Besitzers (Hetzner) | Passwortmanager; legt Bucket, Policy, Lebenszyklus an | M6-06 |
 | S12 | Admin-SSH-Schlüssel mit Passphrase, Passwort des Admins | Ottos Rechner, Passwortmanager (§8) | M6-05 |
 | S13 | Zugänge zu Hetzner (Robot, Console), Scaleway, Registrar, GitHub, Überwachungsdienst | Passwortmanager, je mit 2FA | Otto |
@@ -273,7 +335,7 @@ cd /etc/earthx/secrets && mkdir -p proxy && read -rp 'Benutzer: ' u && read -rsp
 /srv/earthx/betrieb/deploy/check-secrets.sh
 ```
 
-Die Images setzt M6-07 (in `compose.env` oder über die Umgebung von `release.sh`); bis dahin meldet das Skript `EARTHX_IMAGE_…` als fehlend. `release.sh` ruft das Skript vor jedem Start auf und bricht bei einem Fehler ab (M6-07).
+Die Images stehen nicht in `compose.env`: `release.sh` gibt sie dem Skript über die Umgebung (M6-07, M3 = 1). Von Hand meldet das Skript `EARTHX_IMAGE_…` deshalb als fehlend; nach dem ersten Deploy mit den laufenden Images: `env $(grep '^EARTHX_IMAGE_' /var/lib/earthx/release/current.env) /srv/earthx/betrieb/deploy/check-secrets.sh`. `release.sh` ruft das Skript vor jedem Start auf und bricht bei einem Fehler ab.
 
 **Danach:** Notfallpaket (§9.4).
 
@@ -282,7 +344,7 @@ Die Images setzt M6-07 (in `compose.env` oder über die Umgebung von `release.sh
 Jährlich und bei Verdacht (`adr/0042` §6.3); nach jeder Rotation `check-secrets.sh` und ein neues Notfallpaket (§9.4). In der Shell aus §9 steht `dc` für Compose mit der Überlagerung:
 
 ```bash
-dc() { docker compose -f /srv/earthx/betrieb/docker-compose.yml -f /srv/earthx/betrieb/compose.prod.yaml "$@"; }
+dc() { docker compose --project-directory /srv/earthx/betrieb -f /srv/earthx/betrieb/docker-compose.yml -f /srv/earthx/betrieb/compose.prod.yaml --env-file /etc/earthx/secrets/compose.env --env-file /var/lib/earthx/release/current.env "$@"; }
 ```
 
 | # | Ablauf | Ausfall |
@@ -294,7 +356,7 @@ dc() { docker compose -f /srv/earthx/betrieb/docker-compose.yml -f /srv/earthx/b
 | S7 | neues Paar mit `age-keygen`; der neue Empfänger gilt ab der nächsten Sicherung. **Die alte Identität bleibt auf dem Server und im Notfallpaket, bis die letzte damit verschlüsselte Sicherung abgelaufen ist** (30 Tage Object Lock), sonst sind diese Sicherungen unlesbar (M6-08) | keiner |
 | S8 | in den Einstellungen der App einen neuen privaten Schlüssel erzeugen, Datei schreiben, nächsten Harvest-Lauf abwarten, alten Schlüssel in GitHub löschen (M6-10) | keiner |
 | S9 | je Prüfung beim Dienst neu erzeugen, Datei schreiben (M6-09) | keiner |
-| S10 | neues Paar auf Ottos Rechner, öffentlichen Teil mit `command=` in `authorized_keys`, privaten in die Umgebung `production`, alten Eintrag entfernen, lokale Kopie löschen (M6-07) | keiner |
+| S10 | neues Paar wie §10 Schritt 15, neue Zeile in `authorized_keys` dazu, Secret `DEPLOY_SSH_KEY` ersetzen, mit §10 Schritt 18 prüfen, alte Zeile entfernen, lokale Kopie löschen | keiner |
 | S11 | neuer Schlüssel in der Console, Passwortmanager, alten löschen | keiner |
 | S12 | §8 | keiner |
 | S13, S14 | Passwort bzw. Codes beim Anbieter neu erzeugen; Passwortmanager und Papier ersetzen | keiner |
@@ -350,7 +412,7 @@ Hat `earthx` auf dem neuen Server eine andere UID, meldet das Skript den Besitze
 | S7 | **ohne Identität sind alle Sicherungen unlesbar.** Kopie aus dem Notfallpaket; ist auch die weg: sofort neues Paar und eine neue Sicherung, die alten sind verloren | mit S6 sind die Dumps lesbar; neues Paar, alte Sicherungen laufen nach 30 Tagen ab |
 | S8 | neuer Schlüssel in der App | Branches und PRs im Namen der App; Merge nur nach den Pflicht-Checks; alten Schlüssel in GitHub löschen |
 | S9 | neu erzeugen | falsche Herzschläge können einen Ausfall verdecken; drehen |
-| S10 | neues Paar (§9.3) | erzwungener Befehl: nur `release.sh` mit einem Digest (was es annimmt, regelt M6-07); austauschen |
+| S10 | neues Paar (§9.3) | erzwungener Befehl: nur `release.sh` mit `status`, `rollback` oder `deploy` eines Commits aus `main`, der den laufenden enthält, mit vier Images per Digest aus dem GHCR-Konto des Repos. Wer ihn hat, kann `rollback` auslösen und Images dieses Kontos ausrollen, auch ältere; eigene Images bringt er nur mit Schreibrecht an den Paketen dorthin. Austauschen |
 | S11 | neuer Schlüssel in der Console | Bucket ganz offen; sofort drehen |
 | S12 | §8, Konsole (§7.1) | §8 sofort |
 | S13, S14 | Wiederherstellung beim Anbieter mit den Codes bzw. dem Ablauf des Anbieters | Passwort und 2FA sofort neu, Codes neu |
@@ -391,4 +453,99 @@ Scheitert ein Schritt: kein Go-Live, Fehlermeldung (ohne Werte) an die Sitzung v
 t=$(mktemp -d) && head -c 1M /dev/urandom > $t/probe && age -R backup/age_recipient -o $t/probe.age $t/probe && age -d -i backup/age_identity -o $t/probe.out $t/probe.age && cmp -s $t/probe $t/probe.out && echo age-ok; rm -rf $t
 ```
 
-**Danach, aus anderen Aufgaben:** Deploy-Schlüssel (M6-07), Scaleway und age (M6-08), Überwachung (M6-09), GitHub-App (M6-10). Jede trägt ihre Dateien in `SECRET_FILES` von `check-secrets.sh` ein; danach ein neues Notfallpaket.
+**Danach, aus anderen Aufgaben:** Deploy (M6-07, §10.1), Scaleway und age (M6-08), Überwachung (M6-09), GitHub-App (M6-10). Jede trägt ihre Dateien in `SECRET_FILES` von `check-secrets.sh` ein; danach ein neues Notfallpaket.
+
+### 10.1 Go-Live: Deploy (M6-07)
+
+Nach Schritt 13, vor dem ersten Harvest-Lauf (M6-10). Plan `docs/plans/m6/m6-07-deployment.md` §6. Dauer geschätzt [A], aktive Arbeit rund 1,5 Stunden.
+
+| # | Schritt | Wo | Dauer |
+|---|---|---|---|
+| 14 | Nach dem ersten Lauf des Workflows `Release` (er baut ab dem Merge von M6-07 bei jedem Merge, ohne Deploy): prüfen, ob die vier Pakete öffentlich sind, sonst auf **Public** stellen (M1 = 1; **nicht zurücknehmbar**), unten | GitHub, Server | 15 min |
+| 15 | Deploy-Schlüssel auf Ottos Rechner erzeugen, unten | Ottos Rechner | 5 min |
+| 16 | Öffentlichen Teil auf dem Server eintragen, Host-Key lesen, `Match`-Block von sshd prüfen, unten | Server | 15 min |
+| 17 | Umgebung `production` anlegen, unten | GitHub | 10 min |
+| 18 | Probe des Schlüssels: `status` geht, jeder andere Befehl wird abgewiesen, unten | Ottos Rechner | 10 min |
+| 19 | Repo-Variable `EARTHX_DEPLOY` = `on` (*Settings* → *Secrets and variables* → *Actions* → *Variables*, Reiter *Repository*); dann im letzten Lauf von `Release` *Re-run all jobs* (oder nächster Merge) | GitHub | 5 min + Lauf |
+| 20 | Erster Deploy grün; im Log des Jobs `deploy` stehen `data_checksums: on` und `rolled out <commit>`; auf dem Server `release.sh status` | GitHub, Server | 15 min |
+| 21 | **O-M1** (M6-05 §6.1), unten | Server | 20 min |
+| 22 | **Abnahme 9.1 Punkt 3**, unten | GitHub, Server | 20 min |
+| 23 | Rückmeldung an M6-13: Ausgabe von `release.sh status`, Exit-Codes aus 20 und 22, Zeilen aus `history.log` (enthalten keine Secrets, keine Domain) | — | 5 min |
+
+**Schritt 14, Pakete öffentlich** (Bezeichnungen der Oberfläche nach der Doku von GitHub [S], in der Sitzung nicht gesehen):
+
+1. **Prüfen:** GitHub → Profilbild oben rechts → *Your profile* → Reiter *Packages*. Jedes der vier Pakete `earthx-postgres`, `earthx-app`, `earthx-search`, `earthx-frontend` steht dort mit der Marke *Public* bzw. *Private*. Ein Paket fehlt: der Lauf von `Release` war nicht grün, erst das klären.
+2. **Umstellen**, je Paket mit der Marke *Private*: Paket anklicken → rechts *Package settings* → ganz unten *Danger Zone* → *Change visibility* → *Public* wählen → den Namen des Pakets zur Bestätigung eintippen → *I understand the consequences, change package visibility*. Das lässt sich nicht zurücknehmen.
+3. **Gegenprobe vom Server** (als Admin, ohne Anmeldung bei GHCR; die Referenzen stehen in der Zusammenfassung des Laufs von `Release`): für jede der vier Referenzen `sudo docker pull <referenz mit @sha256:…>`. Erwartet: jedes Image kommt; „unauthorized“ oder „denied“ heißt, das Paket ist noch privat. Danach die Images wieder entfernen: `sudo docker image rm <referenz>`.
+
+**Schritt 15, Schlüssel** (PowerShell; ohne Passphrase, weil der Workflow ihn ohne Eingabe nutzt; er darf auf dem Server nur `release.sh`):
+
+```powershell
+ssh-keygen -t ed25519 -N '' -C earthx-deploy -f $env:TEMP\earthx-deploy
+```
+
+**Schritt 16, auf dem Server** (als Admin). Die Zeile in `authorized_keys` hat die Form `command="/srv/earthx/betrieb/deploy/release.sh",restrict ssh-ed25519 AAAA… earthx-deploy`. Den öffentlichen Teil (`earthx-deploy.pub`, kein Secret) an der Eingabe einfügen:
+
+```bash
+sudo -u earthx bash --norc -c 'umask 077 && mkdir -p ~/.ssh && read -rp "public key: " k && printf "command=\"/srv/earthx/betrieb/deploy/release.sh\",restrict %s\n" "$k" >> ~/.ssh/authorized_keys'
+sudo -u earthx cat /home/earthx/.ssh/authorized_keys | cut -c1-60
+awk '{ print "earthx-prod", $1, $2 }' /etc/ssh/ssh_host_ed25519_key.pub
+```
+
+Die letzte Zeile ist der Wert für `DEPLOY_KNOWN_HOST` (nur der Alias `earthx-prod`, keine Adresse). Den Host-Key auf dem Server lesen, nicht per `ssh-keyscan` über das Netz.
+
+Dann den `Match`-Block von sshd prüfen (`setup.sh` bricht schon ab, wenn er nicht wirkt; das hier ist die Gegenprobe von Hand):
+
+```bash
+sudo sshd -t && echo syntax-ok
+sudo sshd -T -C user=earthx,host=localhost,addr=127.0.0.1 | grep -E '^(forcecommand|permittty|allowtcpforwarding|x11forwarding|permittunnel) '
+sudo sshd -T -C user="$USER",host=localhost,addr=127.0.0.1 | grep -E '^(forcecommand|allowtcpforwarding) '
+```
+
+Erwartet: `syntax-ok`; für `earthx` `forcecommand /srv/earthx/betrieb/deploy/release.sh`, `permittty no`, `allowtcpforwarding no`, `x11forwarding no`, `permittunnel no`; für den Admin `forcecommand none` und `allowtcpforwarding local`. Weicht etwas ab: kein Go-Live, `setup.sh` erneut und den Drop-in `/etc/ssh/sshd_config.d/00-earthx.conf` ansehen.
+
+**Schritt 17, Umgebung** (*Settings* → *Environments* → *New environment* `production`):
+
+- *Deployment branches and tags*: *Selected branches and tags*, Regel `main`; **keine** *Required reviewers* (F5 = 1);
+- *Environment secrets*: `DEPLOY_SSH_KEY` = Inhalt von `earthx-deploy` (privat), `DEPLOY_HOST` = Adresse des Servers;
+- *Environment variables*: `DEPLOY_KNOWN_HOST` = Zeile aus Schritt 16;
+- danach die lokale Kopie des privaten Schlüssels löschen: `Remove-Item $env:TEMP\earthx-deploy`. Den öffentlichen Teil behalten (Rotation, §9.3).
+
+**Schritt 18, Probe** (vor dem Löschen in Schritt 17, mit dem privaten Schlüssel; `earthx` ist der Eintrag aus `~\.ssh\config`, nur Adresse und Port werden genutzt):
+
+```powershell
+ssh -n -o ConnectTimeout=15 -i $env:TEMP\earthx-deploy -o IdentitiesOnly=yes earthx@earthx status
+ssh -n -o ConnectTimeout=15 -i $env:TEMP\earthx-deploy -o IdentitiesOnly=yes earthx@earthx bash
+ssh -n -o ConnectTimeout=15 -i $env:TEMP\earthx-deploy -o IdentitiesOnly=yes earthx@earthx cat /etc/hostname
+ssh -n -o ConnectTimeout=15 -i $env:TEMP\earthx-deploy -o IdentitiesOnly=yes earthx@earthx deploy 0 --probe-red
+ssh -n -tt -o ConnectTimeout=15 -i $env:TEMP\earthx-deploy -o IdentitiesOnly=yes earthx@earthx
+```
+
+`-n` nach `docs/lokale-pruefung.md` (Blöcke mit SSH): ohne wartet `ssh` unter PowerShell 5.1 nach dem Ende auf die Konsole; `-tt` verlangt das Terminal trotzdem.
+
+Erwartet: die erste zeigt `no release yet`; alle anderen enden mit `usage: release.sh …` (Exit 64), ohne Shell und ohne Ausgabe des Befehls; die letzte meldet zusätzlich, dass kein Terminal vergeben wird. Bekommt eine davon eine Shell oder führt sie den Befehl aus: Schritt 16 und `setup.sh` prüfen, kein Go-Live.
+
+**Schritt 21, O-M1:** `measure-tiles` mit `cop-dem-glo-30` über das Rechteck aus M6-01 (aus Ottos Unterlagen, nie im Repo oder Log; das Skript gibt es nicht aus), Zoom 8–12, zweimal hintereinander (kalt, dann warm); dazu Q0 zum Host des Buckets wie `messung.sh` in M6-01. Als `earthx` mit `dc` aus dem Kopf dieses Handbuchs, die gemeinsame Sperre gehalten:
+
+```bash
+read -rp 'W,S,E,N: ' box
+flock -s /run/lock/earthx.lock bash -c 'for run in kalt warm; do echo "== $run"; dc --profile measure run --rm measure-tiles cop-dem-glo-30 --bbox "$0" --zooms 8-12; done' "$box"; unset box
+```
+
+Auswertung nach M6-05 §6.1; Ergebnis als Zeile in die Rückmeldung (Schritt 23).
+
+**Schritt 22, Abnahme 9.1 Punkt 3:**
+
+1. **Ohne Handgriff:** einen kleinen PR (z. B. Doku) mergen; nach grüner CI zeigt der Lauf `Release` beide Jobs grün und `release.sh status` den neuen Commit.
+2. **Absichtlich rot** (M9 = 1): auf dem Server als `earthx` die laufende Fassung mit `--probe-red`. Das Skript läuft alle Schritte (Secrets, Pull, Prüfsummen, Einmal-Läufe; ohne Dump, weil nichts neu ist), startet die Dienste mit denselben Images neu, wertet den Health-Check danach als rot und geht den echten Rückweg, wieder mit Neustart. Über SSH lehnt es den Schalter ab.
+
+   ```bash
+   . /var/lib/earthx/release/current.env
+   /srv/earthx/betrieb/deploy/release.sh status > /tmp/vorher.txt
+   /srv/earthx/betrieb/deploy/release.sh deploy "$EARTHX_RELEASE_COMMIT" "$EARTHX_IMAGE_POSTGRES" "$EARTHX_IMAGE_APP" "$EARTHX_IMAGE_SEARCH" "$EARTHX_IMAGE_FRONTEND" --probe-red; echo "exit $?"
+   /srv/earthx/betrieb/deploy/release.sh status | diff /tmp/vorher.txt - && echo unveraendert; rm /tmp/vorher.txt
+   tail -n 1 /var/lib/earthx/release/history.log
+   ```
+
+   Erwartet: `exit 2`, „probe-red: the health check counts as red“ und „back on <commit>“, `unveraendert`, in `history.log` `probe-red <commit> back-on-current`, `dc ps` alle Dienste gesund. Die Dienste starten zweimal neu (Sekunden bis wenige Minuten Ausfall); darum zu einer ruhigen Zeit.
+3. Danach `release.sh status`: der Commit aus 1 läuft.
