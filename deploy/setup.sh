@@ -182,7 +182,7 @@ nft list chain inet earthx input >/dev/null
 # IPv4 only, and the containers that read sources have IPv4 only (docs/betrieb.md, "Ausgehende Anfragen"). Written
 # whole: once one precedence line exists, glibc uses only the table of the file (gai.conf(5)).
 put /etc/gai.conf 0644 <<'EOF' || true
-# EarthX (M6-11, deploy/setup.sh): IPv4 before IPv6. The default table of RFC 6724 but for ::ffff:0:0/96.
+# EarthX (M6-11, deploy/setup.sh): IPv4 before IPv6. glibc's default table (RFC 3484) but for ::ffff:0:0/96.
 precedence ::1/128       50
 precedence ::/0          40
 precedence 2002::/16     30

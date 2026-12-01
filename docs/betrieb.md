@@ -427,7 +427,7 @@ Nach M6-05 §8 (Server eingerichtet) und vor dem ersten Start (M6-07). M6-04 §6
 | 1 | Hetzner Console: Bucket in FSN1 anlegen, Schlüssel des Besitzers (S11) in den Passwortmanager | Console | 10 min |
 | 2 | drei Dienstschlüssel (`api`, `tiler`, `jobs`), Bucket-Policy mit den Rechten aus §9.1 | Console | 20 min |
 | 3 | Lebenszyklus setzen und prüfen nach M6-03 §4.3 (Ergebnis des Ablaufs nach 1–9 Tagen) | Ottos Rechner | 15 min + Wartezeit |
-| 4 | `compose.env` aus `.env.prod.example` (§9.2) | Server | 10 min |
+| 4 | `compose.env` aus `.env.prod.example` (§9.2), mit den Werten aus §10.2 N1–N3 | Server | 10 min |
 | 5 | S1 Postgres-Passwort und `pgpass` | Server | 5 min |
 | 6 | S2–S4 in die Dateien | Server | 10 min |
 | 7 | S5 Basic Auth; Passwort in den Passwortmanager | Server | 5 min |
@@ -554,28 +554,34 @@ Auswertung nach M6-05 §6.1; Ergebnis als Zeile in die Rückmeldung (Schritt 23)
 
 Plan `docs/plans/m6/m6-11-ausgehende-ip.md`. Die Schritte tragen das Präfix N, damit sie nicht mit den Nummern anderer Aufgaben kollidieren. Dauer geschätzt [A], aktive Arbeit rund 1,5 Stunden.
 
-**N1–N7 vor Schritt 19** (erster Deploy). Der `harvester` ruft mit `EARTHX_HARVESTER_SCHEDULE=on` ab dem ersten Start Quellen ab (Takt, Health-Check, `materialize`). Darum gelten „vor dem ersten Harvest vom Server“ und alles Folgende schon für den ersten Deploy. `compose.prod.yaml` bricht ohne die drei Werte aus N2, N3 und N4 ohnehin ab.
+Der `harvester` ruft mit `EARTHX_HARVESTER_SCHEDULE=on` ab dem ersten Start Quellen ab (Takt, Health-Check, `materialize`). Darum gilt „vor dem ersten Harvest vom Server“ schon für den ersten Deploy (Schritt 19). N1–N3 kommen vor §10 Schritt 4, weil die Werte in `compose.env` gehören: `check-secrets.sh` (Schritt 8) verlangt sie, und das Notfallpaket (Schritt 9) enthält sie dann.
+
+| # | Schritt | Wo | vor | Dauer |
+|---|---|---|---|---|
+| N1 | **Öffentlicher Name fest** (`EARTHX_PUBLIC_NAME`, Q1 = 1): ein Buchstabe, dann Buchstaben, Ziffern, `.`, `_`, `-`. Er ist das Token, gegen das Betreiber in `robots.txt` sperren; danach nicht mehr ohne Übergang ändern (§11) | Otto | Schritt 4 | — |
+| N2 | **Funktionsadresse** unter der Domain mit Weiterleitung an Ottos Postfach beim Registrar (Q3 = 1); Probe-Mail von einem fremden Konto. Ist die Weiterleitung nicht kostenlos: erst Rückfrage. Wert: `EARTHX_CONTACT` | Registrar | Schritt 4 | 15 min |
+| N3 | **Name des Servers** (Q6 = 2): eine Subdomain nur für den Server, nicht die Domain selbst; Wert `EARTHX_SERVER_NAME`. Beim Registrar `A` und `AAAA` dieses Namens auf die Adressen, mit denen der Server hinausgeht (unten). Kein Zertifikat, keine Seite unter diesem Namen | Registrar, Server | Schritt 4 | 10 min |
+| N4 | **Antwort des Hosters zu O4** liegt vor: Ist ein höflicher Harvest über Tausende Hosts mit den Regeln von Hetzner vereinbar (M6-Plan §11)? Ohne Antwort oder bei „nein“ kein Deploy mit Takt; Rückmeldung an M6-13 | Hetzner-Support | Schritt 19 | Wartezeit |
+| N5 | **Reverse-DNS** in Robot (*Server* → *IPs*): PTR derselben IPv4 und IPv6 auf den Namen aus N3 | Robot | Schritt 19 | 10 min |
+| N6 | **Prüfbefehl** unten, nach Ablauf der TTL: vier Zeilen `ok` | Server | Schritt 19 | 5 min + TTL |
+
+**Adressen für N3 und N5** (als Admin, nur am eigenen Bildschirm; nicht in Rückmeldungen, Issues oder das Repo). `ip route get` auf eine Dokumentationsadresse sendet nichts; `src` ist die Adresse, mit der der Server hinausgeht:
+
+```bash
+ip -4 route get 192.0.2.1 | sed -n 's/.* src \([^ ]*\).*/\1/p'
+ip -6 route get 2001:db8::1 | sed -n 's/.* src \([^ ]*\).*/\1/p'
+```
+
+**N7–N10 nach Schritt 20** (erster Deploy grün):
 
 | # | Schritt | Wo | Dauer |
 |---|---|---|---|
-| N1 | **Antwort des Hosters zu O4** liegt vor: Ist ein höflicher Harvest über Tausende Hosts mit den Regeln von Hetzner vereinbar (M6-Plan §11)? Ohne Antwort oder bei „nein“ kein Deploy mit Takt; Rückmeldung an M6-13 | Hetzner-Support | Wartezeit |
-| N2 | **Öffentlicher Name fest** (`EARTHX_PUBLIC_NAME`, Q1 = 1): Buchstaben, Ziffern, `.`, `_`, `-`. Er ist das Token, gegen das Betreiber in `robots.txt` sperren; danach nicht mehr ohne Übergang ändern (§11) | Otto | — |
-| N3 | **Funktionsadresse** unter der Domain mit Weiterleitung an Ottos Postfach beim Registrar (Q3 = 1); Probe-Mail von einem fremden Konto. Ist die Weiterleitung nicht kostenlos: erst Rückfrage | Registrar | 15 min |
-| N4 | **Name des Servers** (Q6 = 2): eine Subdomain nur für den Server, nicht die Domain selbst. Beim Registrar `A` und `AAAA` dieses Namens auf die IPv4 und IPv6 des Servers (die IPv6 aus N6 unten). Kein Zertifikat, keine Seite unter diesem Namen | Registrar | 10 min |
-| N5 | **Reverse-DNS** in Robot (*Server* → *IPs*): PTR der IPv4 und der IPv6 aus N6 auf den Namen aus N4 | Robot | 10 min |
-| N6 | **Prüfbefehl** unten, nach Ablauf der TTL: vier Zeilen `ok` | Server | 5 min + TTL |
-| N7 | `compose.env`: `EARTHX_PUBLIC_NAME`, `EARTHX_CONTACT` (Adresse aus N3), `EARTHX_SERVER_NAME` (Name aus N4); `check-secrets.sh` meldet für alle drei `ok` und `form` bzw. `lies under the domain` | Server | 5 min |
+| N7 | Seite ohne Anmeldung, unten | Server | 2 min |
+| N8 | User-Agent der Dienste, unten | Server | 5 min |
+| N9 | **Abnahme 9.1 Punkt 9:** Sperre privater Netze aus jedem Dienst mit ausgehenden Anfragen, unten | Server | 10 min |
+| N10 | Rückmeldung an M6-13: die `ok`-/`FEHLER`-Zeilen aus N6, N7, N8, N9 (enthalten keine Adresse und keinen Namen), Datum der Antwort aus N4 | — | 5 min |
 
-**N8–N11 nach Schritt 20** (erster Deploy grün):
-
-| # | Schritt | Wo | Dauer |
-|---|---|---|---|
-| N8 | Seite ohne Anmeldung, unten | Server | 2 min |
-| N9 | User-Agent der Dienste, unten | Server | 5 min |
-| N10 | **Abnahme 9.1 Punkt 9:** Sperre privater Netze aus jedem Dienst mit ausgehenden Anfragen, unten | Server | 10 min |
-| N11 | Rückmeldung an M6-13: die `ok`-/`FEHLER`-Zeilen aus N6, N8, N9, N10 (enthalten keine Adresse und keinen Namen), Datum der Antwort aus N1 | — | 5 min |
-
-**N6, Reverse-DNS mit passendem Vorwärtseintrag** (als Admin; liest den Namen aus `compose.env`, gibt weder ihn noch eine Adresse aus). `ip route get` auf eine Dokumentationsadresse sendet nichts; es nennt die Quelladresse, mit der der Server hinausgeht. Vor N7 steht der Name noch nicht in `compose.env`: dann `read -rp 'Name des Servers: ' name` statt der ersten Zeile.
+**N6, Reverse-DNS mit passendem Vorwärtseintrag** (als Admin; liest den Namen aus `compose.env`, gibt weder ihn noch eine Adresse aus).
 
 ```bash
 (
@@ -595,7 +601,7 @@ done
 )
 ```
 
-**N8, Seite** (als `earthx` mit `dc` aus dem Kopf dieses Handbuchs): erwartet `200 text/html; charset=utf-8` ohne Anmeldung und so viele Zeilen wie Hosts in `hosts.yaml`.
+**N7, Seite** (als `earthx` mit `dc` aus dem Kopf dieses Handbuchs): erwartet `200 text/html; charset=utf-8` ohne Anmeldung und so viele Zeilen wie Hosts in `hosts.yaml`.
 
 ```bash
 . /etc/earthx/secrets/compose.env
@@ -603,7 +609,7 @@ curl -s -o /tmp/crawler.html -w '%{http_code} %{content_type}\n' "https://$EARTH
 echo "Zeilen $(grep -c '^<tr><td>' /tmp/crawler.html), Hosts $(grep -c '^  [a-z0-9.-]*:$' /srv/earthx/betrieb/backend/catalog/hosts.yaml)"; rm /tmp/crawler.html
 ```
 
-**N9, User-Agent** (als `earthx`): jeder Dienst trägt Name, Commit des Release und den Link auf die Seite.
+**N8, User-Agent** (als `earthx`): jeder Dienst trägt Name, Commit des Release und den Link auf die Seite. Solange Q8 des Plans offen ist, reicht `release.sh` den Commit nicht an die Dauerdienste weiter: dann melden `api`, `tiler`, `worker` und `harvester` `FEHLER` (sie tragen `dev`), nur `harvest-linkcheck` `ok`.
 
 ```bash
 . /etc/earthx/secrets/compose.env; . /var/lib/earthx/release/current.env
@@ -614,7 +620,7 @@ done
 [ "$(dc --profile harvest run --rm --no-deps --entrypoint printenv harvest-linkcheck EARTHX_USER_AGENT)" = "$want" ] && echo "ok      harvest-linkcheck" || echo "FEHLER  harvest-linkcheck"
 ```
 
-**N10, Sperre aus den Diensten** (als Admin). Wie M6-05 §5.3 zählt „abgewiesen“ nur, wenn der Zähler der Sperre dabei steigt; ein Fehlschlag der Verbindung allein beweist nichts. Geprüft werden die laufenden Dienste, ein Einmal-Lauf mit dem Image des Release im Netz des Projekts (wie ein Harvest-Schritt) und der Proxy, dieser auch über IPv6.
+**N9, Sperre aus den Diensten** (als Admin). Wie M6-05 §5.3 zählt „abgewiesen“ nur, wenn der Zähler der Sperre dabei steigt; ein Fehlschlag der Verbindung allein beweist nichts. Geprüft werden die laufenden Dienste, ein Einmal-Lauf mit dem Image des Release im Netz des Projekts (wie ein Harvest-Schritt) und der Proxy, dieser auch über IPv6.
 
 ```bash
 (
@@ -645,8 +651,8 @@ Wie die Plattform Quellen abruft und was dabei für den Betrieb gilt. Plan `docs
 - **Eine Ausgangsadresse für alles.** Anfragen an Quellen kommen nur aus Containern; die sind (bis auf den Proxy) nur über IPv4 angebunden und gehen per Masquerade über die IPv4 des Servers hinaus. Programme des Rechners (`git`, `apt`, `curl`) nehmen nach `/etc/gai.conf` ebenfalls IPv4 zuerst (`setup.sh`, Schritt 5); GitHub ist nur über IPv4 erreichbar [S].
 - **Keine Rotation, keine zweite Adresse,** kein Proxy, kein VPN und kein zweiter Server, um Grenzen zu verteilen. Eine zusätzliche IP beim Hoster nur mit eigener Entscheidung und nie für Anfragen an Quellen.
 - **Grenzen je Ziel-Host, nie je Adresse:** `backend/catalog/hosts.yaml` und die Plätze je Host in Postgres (M5-36, M5-37). Die Seite `/about/crawler` zeigt die Tabelle des laufenden Release.
-- **Erkennbar:** jede Anfrage trägt `EARTHX_USER_AGENT` = `<Name>/<Commit> (+https://<Domain>/about/crawler)` (`compose.prod.yaml`); der Reverse-DNS beider Adressen zeigt auf den Namen des Servers, der zurück auf sie zeigt (§10.2 N4–N6).
+- **Erkennbar:** jede Anfrage trägt `EARTHX_USER_AGENT` = `<Name>/<Commit> (+https://<Domain>/about/crawler)` (`compose.prod.yaml`); der Reverse-DNS beider Adressen zeigt auf den Namen des Servers, der zurück auf sie zeigt (§10.2 N3, N5, N6).
 - **Name nicht still ändern.** Betreiber sperren in `robots.txt` gegen den Namen vor dem ersten `/`. `gateway` liest nur Regeln für den aktuellen Namen; ein Wechsel hebt die Regeln für den alten still auf. Vor einem Wechsel braucht es die Aufgabe aus dem Plan §9 (Regeln für den alten Namen weiter beachten).
-- **Vor dem ersten Harvest vom Server** liegt die Antwort des Hosters zu O4 vor (§10.2 N1); das gilt schon für den ersten Deploy, weil der Takt mit ihm startet.
+- **Vor dem ersten Harvest vom Server** liegt die Antwort des Hosters zu O4 vor (§10.2 N4); das gilt schon für den ersten Deploy, weil der Takt mit ihm startet.
 - **Meldet ein Betreiber eine Grenze oder Beschwerde** (Funktionsadresse): Grenze in `hosts.yaml` per PR eintragen (`interval_s` bis 300 s, `connections`) und ausrollen; antworten, sobald sie läuft. Einen Schalter, der einen Host sofort ganz von allen Abrufen ausnimmt, gibt es heute nicht (`backend/catalog/blocked.yaml` blendet Einträge aus, sperrt aber keine Abrufe); das ist eine Folge im Plan §9. Keine Mail-Adresse und keinen Namen eines Betreibers ins Repo.
 - **Gesperrte Verbindungen aus Containern** in private Netze: `journalctl -k -g earthx-egress-blocked` (§1).
