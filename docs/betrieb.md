@@ -41,6 +41,7 @@ Die Einstellungen (Domain, Bucket, Images, `EARTHX_SECRETS_DIR`) liest Compose a
 | `mdmonitor`, `smartmontools` | melden RAID- und Plattenereignisse ins Journal, Tag `earthx-hw` | `deploy/monitoring/hw-event.sh` |
 | `earthx-reboot.timer` | täglich 04:00 UTC: Neustart, wenn ein Update ihn verlangt und niemand die Sperre `/run/lock/earthx.lock` hält | `deploy/maintenance/reboot-if-needed.sh` |
 | `earthx-backup.timer` | täglich 01:15 UTC: Sicherung der Datenbank zu Scaleway, hält die Sperre geteilt (§11) | `deploy/backup/earthx-backup.sh` |
+| `earthx-restore-test.timer` | erster Sonntag im Monat 05:15 UTC: Restore-Test der neuesten Sicherung in einem Wegwerf-Container (§11.3) | `deploy/backup/earthx-backup.sh` |
 
 Ereignisse ansehen: `journalctl -t earthx-hw`; gesperrte Verbindungen aus Containern: `journalctl -k -g earthx-egress-blocked`.
 
@@ -540,8 +541,50 @@ Erwartet im Journal: `backup <zeitpunkt>: done in … s`. Die Zeilen nennen Grö
 
 ### 11.3 Restore-Test
 
-Monatlich, mit M6-08 PR 2 (Plan §4): neuesten Satz holen, in einen Wegwerf-Container einspielen, Zeilen gegen das Manifest, `pg_amcheck`, `catalog-load`, RPO und RTO.
+**Am ersten Sonntag im Monat 05:15 UTC** `earthx-restore-test.timer` → `earthx-backup restore-test` (als `earthx`, hält die Sperre geteilt: kein Neustart, kein Deploy mittendrin). Ablauf (Plan §4):
+
+1. Liste des Buckets; **RPO**: Alter des neuesten vollständigen Satzes und größte Lücke der letzten 31 Tage; Zahl der Sätze und Alter des ältesten (über 33 Tage: `WARNING`, Lebenszyklus prüfen, §10.2 Schritt 12).
+2. Neuesten vollständigen Satz holen; **RTO** beginnt.
+3. Wegwerf-Container aus dem Image des laufenden `postgres` (mit Prüfsummen, 8 GB, 4 Threads) in einem internen Netz ohne Weg nach außen, Label `earthx.restore-test`.
+4. Rollen und Datenbank einspielen, entschlüsselt nur im Datenstrom.
+5. Zeilen jeder Tabelle gegen das Manifest (gleich), `pg_amcheck` (Heap und B-Tree), `SHOW data_checksums` = `on`.
+6. `catalog-load` mit dem Image des laufenden `api` gegen die Kopie; **RTO** endet. Es ist die Zeit der Datenbank; Server, `setup.sh`, Secrets und Deploy kommen beim Totalverlust dazu (§6).
+7. Container, Volume und Netz entfernen (auch nach einem Fehler; ein Rest eines abgebrochenen Laufs wird beim nächsten entfernt), Herzschlag S17.
+
+```bash
+sudo systemctl start earthx-restore-test && journalctl -u earthx-restore-test -n 25 --no-pager
+```
+
+Erwartet zuletzt: `restore-test <zeitpunkt>: ok; the throwaway container and its network are removed`. Die Zeilen nennen Zahlen (Tabellen, Zeilen, Abweichungen, Sekunden), nie einen Wert, eine Tabelle oder den Bucket.
+
+| Meldung | Bedeutung, was tun |
+|---|---|
+| `differences n (rows …, missing …, extra …)` mit n > 0 | die Kopie hat andere Zeilen als beim Dump gezählt: Sicherung nicht vertrauenswürdig; den Satz davor von Hand prüfen (`restore` in eine Probe, unten), Rückmeldung |
+| `amcheck failed:…` | Heap oder Index der Kopie beschädigt; Rückmeldung, ebenso |
+| `checksums off` | das Image legt den Cluster ohne Prüfsummen an; `compose.prod.yaml` prüfen |
+| `catalog-load: FAILED` | Schema der Sicherung passt nicht zum laufenden Release; Rückmeldung (Ausgabe von `catalog-load` liegt nur während des Laufs vor) |
+| `the throwaway postgres did not start`, `not enough space for the copy` | §7.4; Docker prüfen |
+| `the api container does not run` | Plattform läuft nicht; erst Deploy (M6-07) |
+| `busy` (Exit 4) | ein Deploy oder Neustart hielt die Sperre; von Hand später |
 
 ### 11.4 Wiederherstellen nach Totalverlust
 
-Mit M6-08 PR 2 (`earthx-backup restore`, Plan §4). Wichtig schon jetzt [M, Plan §3a]: Ein Dump mit pgstac lässt sich mit `pg_restore` direkt **nicht** einspielen; der Weg geht über das SQL von `pg_restore -f -` mit gesetztem `search_path`. Das gilt auch für die lokalen Dumps vor Migrationen aus M6-07.
+Schritt 5 aus §6, nach `setup.sh`, Secrets aus dem Notfallpaket und `check-secrets.sh`. Weg und Prüfung sind dieselben wie im Restore-Test. Als Admin, der Dienstbenutzer startet Compose (§0):
+
+```bash
+cd /srv/earthx/betrieb && sudo -u earthx docker compose -f docker-compose.yml -f compose.prod.yaml up -d postgres
+sudo -u earthx env STATE_DIRECTORY=/var/lib/earthx/sicherung /usr/local/sbin/earthx-backup restore
+```
+
+- Ohne Angabe nimmt `restore` den neuesten vollständigen Satz; einen bestimmten mit `restore <zeitpunkt>` (`YYYYMMDDTHHMMSSZ`, wie im Journal der Sicherung).
+- Es verweigert, solange ein anderer Container des Projekts läuft oder in der Datenbank schon eine Tabelle liegt (außer denen der Extensions des Images), und ändert dann nichts. Es hält die Sperre exklusiv.
+- Danach `SHOW data_checksums` = `on` (`adr/0042` §5.2) und der Deploy der letzten Fassung (M6-07): `pgstac-migrate` und `catalog-load` bringen das Schema auf den Stand des Releases.
+- Gemessene Dauer: RTO des letzten Restore-Tests (Journal).
+
+**Einen lokalen Dump vor einer Migration (M6-07, unverschlüsselt) einspielen** geht über dieselbe Stufe; `pg_restore` direkt scheitert an pgstac [M, Plan §3a]. Wie oben nur `postgres` laufen lassen, dann:
+
+```bash
+sudo -u earthx sh -c 'docker exec -i -u postgres "$(docker ps -q --filter label=com.docker.compose.project=earthx --filter label=com.docker.compose.service=postgres)" bash -c "$(cat /usr/local/lib/earthx/backup-pg-steps.sh)" pg-steps restore' < /var/lib/earthx/release/dumps/<datei>.dump
+```
+
+Rollen bleiben dabei, wie sie im Cluster sind (der Dump vor einer Migration enthält keine).

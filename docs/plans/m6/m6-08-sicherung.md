@@ -1,6 +1,6 @@
 # M6-08 — Sicherung und Wiederherstellung
 
-**Stand:** 01.12.2026, **Fassung 2** (Antworten Otto N1–N7, §11a; PR 1 gebaut). **Aufgabe:** M6-08 laut `docs/plans/m6/m6-server-und-konten.md` §5. **Stufe B**, zwei Draft-PRs (N7 = 1): PR 1 Sicherung ([#491](https://github.com/oscipal/earthX/pull/491)), PR 2 Restore-Test und Wiederherstellung.
+**Stand:** 01.12.2026, **Fassung 3** (Antworten Otto N1–N7, §11a; PR 1 und PR 2 gebaut; offen: `local-check` bei Otto und die Kosten daraus, §8). **Aufgabe:** M6-08 laut `docs/plans/m6/m6-server-und-konten.md` §5. **Stufe B**, zwei Draft-PRs (N7 = 1): PR 1 Sicherung ([#491](https://github.com/oscipal/earthX/pull/491)), PR 2 Restore-Test und Wiederherstellung.
 
 **Grundlage:** `adr/0042` §5.3 (G4), §6.3 (K3), §6.4 (F9, G2), §13a; `adr/0033` §14 (Nachtrag M6-02); M6-Plan §4.4, §5 (M6-08, Nachtrag J3), §11 (O8); `docs/plans/m6/m6-05-server-einrichten.md` §3.6 (gemeinsame Sperre); `docs/plans/m6/m6-06-secrets.md` §3 (S6, S7), §5; `compose.prod.yaml`; `deploy/setup.sh`, `deploy/check-secrets.sh`, `deploy/firewall/`; `docs/betrieb.md` §6, §9, §10; `docs/lokale-pruefung.md`. Gelesen, nicht geändert: Draft-PRs von M6-07 ([#488](https://github.com/oscipal/earthX/pull/488), [#490](https://github.com/oscipal/earthX/pull/490)) mit `deploy/release.sh` und `docs/plans/m6/m6-07-deployment.md` (Stand 01.12.2026).
 
@@ -92,6 +92,8 @@ Gemessen am 01.12.2026 in der Sitzung mit Postgres 16.15, PostGIS 3.4.2, pgstac 
 
 ## 4. Restore-Test und Wiederherstellung (PR 2)
 
+**In PR 2:** `deploy/backup/earthx-backup.sh` (`restore-test`, `restore`), `deploy/backup/pg-steps.sh` (`count`, `restore-globals`, `restore`, `check`, `empty`, `roundtrip`, `compare`), `deploy/systemd/earthx-restore-test.{service,timer}`, `deploy/setup.sh` (Units), Tests, `docs/betrieb.md` §1, §11.3, §11.4, dieser Plan (§4a, §9).
+
 `earthx-backup restore-test` (monatlich, Timer):
 
 1. Vorprüfung wie oben; freier Platz für Download + Kopie (Größe der Datenbank × 2 + Satz) [A].
@@ -109,6 +111,25 @@ Gemessen am 01.12.2026 in der Sitzung mit Postgres 16.15, PostGIS 3.4.2, pgstac 
 **RTO** hier ist die Zeit der Datenbank. Zur Wiederherstellung nach Totalverlust gehören dazu: Server, `setup.sh`, Secrets, Deploy (`docs/betrieb.md` §6), geschätzt [A] 2–4 Stunden aktive Arbeit, plus Lieferung des Servers.
 
 `earthx-backup restore [<zeitpunkt>]` (nur von Hand, Totalverlust): Schritte 4, 6 und 7 gegen den Container `postgres` der Plattform, der nach §6 Schritt 5 allein läuft. Verweigert, wenn in `POSTGRES_DB` schon eine Tabelle außerhalb der Systemschemas liegt oder ein anderer Dienst des Projekts läuft; dann nichts geändert. Danach Deploy nach M6-07 (`pgstac-migrate`, `catalog-load`).
+
+## 4a. Befund PR 2 [M]
+
+**Rundlauf** (`pg-steps.sh roundtrip`, derselbe Code wie im `local-check`) in der Sitzung gegen die Probedatenbank aus §3a: 31 Tabellen, 138 960 Zeilen, `differences 0`, `amcheck ok`, `checksums on`, 2 s. Dabei gefunden und behoben:
+
+- **`GRANT … GRANTED BY postgres` scheitert** mit SQLSTATE 42501 („permission denied to grant privileges as role postgres“), wenn der Bootstrap-Superuser der Quelle im Ziel nicht der Bootstrap-Superuser ist (PostgreSQL 16). Auf dem Server ist es derselbe (`POSTGRES_USER`), in der Sitzung nicht. `restore-globals` lässt `GRANTED BY` weg; dann gewährt der Superuser, der einspielt.
+- **Ein Fehler beim Einspielen ging durch:** `( … ) || …` hebt in bash `set -e` im Block auf. Jetzt je Schritt ein `if !`; Gegenprobe im Test.
+
+**Mit echtem Docker 29.9.3** (Images von Docker Hub nur teilweise erreichbar, 429): „Produktion“ als Container aus `postgis/postgis:16-3.7` plus pgvector 0.8.7 der Sitzung, mit den Labels von Compose, `pypgstac migrate` und echtem `catalog-load` (72 Tabellen, darunter 14 Partitionen von pgstac, 63 717 Zeilen); der Bucket ein Verzeichnis über rclones Backend `alias`; für `catalog-load` im Wegwerf-Netz ein Stand-in, das die Kopie über das interne Netz liest (die Images `app`/`search` ließen sich ohne Docker Hub nicht bauen).
+
+| Lauf | Ergebnis |
+|---|---|
+| `backup` | Exit 0; 3,2 MB in drei Objekten, 789 Einträge im Inhaltsverzeichnis |
+| `restore-test` | Exit 0 in 7 s; RPO 0 h; Wegwerf-Container aus demselben Image im internen Netz, `differences 0`, `amcheck ok`, `checksums on`, Stand-in erreicht die Kopie; RTO 5 s; danach kein Container, kein Netz, kein Volume übrig (Zahl der Volumes vor und nach gleich) |
+| `restore` mit laufendem `api` | verweigert, nichts geändert |
+| `restore` in die gefüllte Datenbank | verweigert („holds 71 table(s)“: ohne `spatial_ref_sys`, die PostGIS gehört) |
+| `restore` in einen neuen, leeren Container | Exit 0; `differences 0`. Danach echt `pypgstac migrate` und `catalog-load` gegen die Wiederherstellung: Exit 0; `data_checksums` `on`, 400 Items, `search_path` der Rollen `pgstac_*`, Suche über pgstac 400 Treffer |
+
+Nicht in der Sitzung: echtes `catalog-load` im Image `search` im Wegwerf-Netz, echtes Scaleway, die Größe von Ottos Daten. Das zeigen der `local-check` (Daten) und der erste Restore-Test auf dem Server (`docs/betrieb.md` §10.2 Schritt 10, §11.3).
 
 ## 5. Neue Secrets und Einstellungen
 
@@ -187,13 +208,46 @@ Der monatliche Restore-Test lädt einen Satz (≤ 6 GB) und bleibt in der Freime
 | `check-secrets.sh` | je neue Datei: fehlt, leer (wo nicht erlaubt), zu offen, falsche Form, Platzhalter, S6 gleich einem Hetzner-Schlüssel; Herzschlag leer erlaubt, `http://` abgelehnt |
 | Prüfung vor dem Upload | `pg-steps.sh toc` liest einen Strom von 5 MB bis zum Ende, auch wenn `pg_restore` früher aufhört (sonst SIGPIPE, §3a) |
 | `probe-bucket.sh` (Attrappe `aws`) | alles wie gewollt → Exit 0; je eine Probe, die durchgeht (DELETE, kürzere Sperrfrist, Lock, Lebenszyklus, kurze Frist im Kopf wirkt, Otto löscht eine gesperrte Version) → `FAIL`, Exit 1; kurze Frist im Kopf abgelehnt → `ok`; kein Schlüssel und kein Bucket in der Ausgabe |
+| Restore-Test (PR 2) | RPO und Sätze aus der Liste, Zählung gleich, `amcheck ok`, `catalog-load` im internen Netz mit dem Image von `api`, RTO, danach weder Container noch Netz; Herzschlag S17 |
+| Restore-Test, Fehler | Zeile zu wenig, Tabelle fehlt, `pg_amcheck` meldet, `catalog-load` scheitert, Postgres startet nicht, Rollen oder Daten scheitern, Download scheitert → Exit 1, Container und Netz trotzdem weg, kein Herzschlag; ein Satz ohne Manifest wird übersprungen; ein Satz über 33 Tage → `WARNING`; Rest eines früheren Laufs wird entfernt; ohne `api` Abbruch; Sperre exklusiv gehalten → Exit 4 |
+| `restore` (PR 2) | verweigert bei laufendem anderem Container und bei Tabellen in der Datenbank, nichts eingespielt; benannter Satz, unbekannter Satz; hält die Sperre exklusiv |
+| `pg-steps.sh` (PR 2) | Rollen ohne `CREATE ROLE <POSTGRES_USER>` und ohne `GRANTED BY`; `search_path` von pgstac nur vor den Daten gesetzt, nie in einer Zeile der Daten; ohne die Zeile scheitert das Einspielen; ein Fehler von `psql` (nur SQLSTATE) scheitert; der Vergleich gibt nur Zahlen aus, keine Namen |
 | Gleichlauf | `setup.sh` installiert jede Unit unter `deploy/systemd/earthx-backup*`, `earthx-restore-test*`; `.env.prod.example` nennt die neuen Einstellungen; shellcheck (wenn da), `bash -n`, kein Host und keine Adresse in den neuen Dateien |
 
 **In der Sitzung [M], gelaufen mit PR 1:** derselbe Weg mit echtem `pg_dump`, `pg_restore`, `pg_amcheck` und `age` gegen den Postgres 16 der Sitzung (mit pgstac), in einen zweiten Cluster mit `initdb --data-checksums`; Ergebnis §3a. rclone 1.60.1 gegen einen Mitschreib-Server: §6.
 
+**Gegenproben PR 2 [M]:** `search_path` nicht ersetzt → 1 rot; `GRANTED BY` nicht entfernt → 2 rot; Wegwerf-Container beim Abbruch nicht entfernt → 7 rot.
+
 **Gegenproben PR 1 [M]:** Manifest zuerst hochgeladen → 2 Tests rot; Sperre nicht gehalten → 2 rot; Sperre exklusiv statt geteilt → 1 rot (Harvest-Lauf blockiert die Sicherung); `pg-steps.sh toc` ohne Lesen des Rests → 1 rot.
 
-**Bei Otto, `local-check`-Block (PR 2, Name `m6-08-rundlauf`):** echter Durchlauf Dump → Verschlüsseln → Einspielen → Zählen → `pg_amcheck` gegen Ottos lokale Datenbank, mit dem Image des lokalen Dienstes `postgres` über `docker compose run --rm --no-deps`, kein `up`. Der Container liest die laufende Datenbank über das Compose-Netz (`PGHOST=postgres`, nur lesend: Schnappschuss `READ ONLY`, `pg_dump`) und legt die Kopie in einem eigenen Cluster unter `/tmp` im Container an (`PGDATA` zeigt nie auf das Volume des Dienstes); `age` holt der Container aus den Paketquellen von Debian. Die Schritte im Container sind dieselbe Datei, die auf dem Server im Container läuft. Ausgabe nur Zahlen: Tabellen, Zeilen, Abweichungen, Größe, Dauer je Schritt, Ergebnis von `pg_amcheck`. Der Block kommt mit PR 2; Aufruf dann `scripts/local-check.ps1 -Pr <n> -Name m6-08-rundlauf`.
+**Bei Otto, `local-check`-Block `m6-08-rundlauf` (unten):** echter Durchlauf Dump → Verschlüsseln → Einspielen → Zählen → `pg_amcheck` gegen Ottos lokale Datenbank, mit dem Image des lokalen Dienstes `postgres` über `docker compose run --rm --no-deps`, kein `up`. Der Container liest die laufende Datenbank über das Compose-Netz (`PGHOST=postgres`, nur lesend: Schnappschuss `READ ONLY`, `pg_dump`) und legt die Kopie in einem eigenen Cluster unter `/tmp` im Container an. Das Volume des Dienstes hängt `run` mit ein; der Rundlauf benutzt es nie (eigenes Datenverzeichnis, verweigert das des Dienstes). `age` holt der Container aus den Paketquellen von Debian. Die Schritte sind dieselbe Datei `pg-steps.sh`, die auf dem Server im Container läuft (`dump`, `restore-globals`, `restore`, `check`). Ausgabe nur Zahlen und feste Wörter: Größe, Tabellen, Zeilen, Abweichungen, Dauer je Schritt, Ergebnis von `pg_amcheck` und der Prüfsummen. **Aus der Zeile `dump: … bytes encrypted` rechnet §8 die Kosten neu** (Auftrag Otto).
+
+Aufruf (im Checkout, sauberer Arbeitsstand; Postgres läuft lokal aus `main`):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr PR2NUMMER -Name m6-08-rundlauf
+```
+
+<!-- local-check:m6-08-rundlauf -->
+```powershell
+# M6-08 Rundlauf (Plan 9): Dump -> age -> Einspielen -> Zaehlen -> pg_amcheck gegen die lokale Datenbank.
+# Ein Container aus dem Image des Dienstes postgres, ohne up und ohne Abhaengigkeiten. Er liest die laufende
+# Datenbank nur (Schnappschuss READ ONLY, pg_dump) und legt die Kopie in einem eigenen Cluster unter /tmp im
+# Container an; das Volume des Dienstes haengt mit, wird aber nie benutzt. age kommt aus den Paketquellen von Debian.
+# Ausgabe nur Zahlen und feste Woerter.
+$steps = (Resolve-Path .\deploy\backup).Path
+$previous = $ErrorActionPreference
+$ErrorActionPreference = 'Continue'
+$lines = & docker compose run --rm --no-deps --entrypoint bash -e PGHOST=postgres -v "${steps}:/b:ro" postgres /b/pg-steps.sh roundtrip 2>&1 | ForEach-Object { "$_" }
+$code = $LASTEXITCODE
+$ErrorActionPreference = $previous
+$lines | Set-Content -Path (Join-Path $out 'rundlauf.txt') -Encoding UTF8
+$lines | Where-Object { $_ -match '^(source|dump|restore|count|differences|amcheck|checksums|roundtrip)' } | ForEach-Object { Write-Host $_ }
+if ($code -ne 0) { throw "Rundlauf mit Exit $code; Einzelheiten in rundlauf.txt" }
+```
+<!-- /local-check -->
+
+Erwartet: `differences 0 (rows 0, missing 0, extra 0)`, `amcheck ok`, `checksums on`, zuletzt `roundtrip: ok, … s in all`. Die Ausgabe liegt danach in `..\earthx-ausgaben\PR2NUMMER-m6-08-rundlauf\rundlauf.txt` und enthält keine Werte aus der Datenbank und keine Namen von Tabellen.
 
 **Läufe vor „fertig“:** `backend/tests/test_deploy_backup.py`, `test_deploy_check_secrets.py`, `test_deploy_setup.py`, `backend/tests/compose/`, `test_module_boundaries.py`, `test_plans_layout.py`, `test_decision_log_format.py`, `ruff check backend`, `lint-imports`. Kein Frontend, also keine Typprüfung, kein Lint des Frontends, keine Browser-Checks.
 
@@ -254,8 +308,9 @@ Der monatliche Restore-Test lädt einen Satz (≤ 6 GB) und bleibt in der Freime
 
 1. Dieser Plan im Draft-PR, Fragen N1–N7. ✔
 2. Nach den Antworten: PR 1 (Sicherung, Secrets, Units, Handbuch), Läufe nach §9. ✔
-3. PR 2 (Restore-Test, Wiederherstellung, Sitzungslauf [M], `local-check`-Block), Läufe nach §9.
-4. Nachträge: `adr/0042` §6.4 (Werkzeug, Rechte, Region), M6-Plan §5 M6-08 und §11 O8, Log-Zeile mit den Antworten.
+3. PR 2 (Restore-Test, Wiederherstellung, Sitzungslauf [M], `local-check`-Block), Läufe nach §9. ✔
+3a. Otto: `local-check` `m6-08-rundlauf`; danach §8 mit der gemessenen Größe neu (offen).
+4. Nachträge: `adr/0042` §6.4 (Werkzeug, Rechte, Region), M6-Plan §5 M6-08 und §11 O8, Log-Zeile mit den Antworten. ✔
 
 ## 13. Quellen
 
