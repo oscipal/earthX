@@ -37,8 +37,9 @@ from earthx.gateway import host_of
 __all__ = ["REQUESTS_PER_ENTRY", "DisplayCandidate", "DisplayQueue", "ListedRow", "build_display_queue", "host_cap",
            "read_rows"]
 
-#: The requests a map service costs at first: capabilities, three tiles inside, one outside, one legend.
-REQUESTS_PER_ENTRY = 6
+#: The requests a map service costs at first: capabilities, the overview (A3b), three tiles inside, one outside, one
+#: legend.
+REQUESTS_PER_ENTRY = 7
 #: The spacing of a probe on a host without a line in ``hosts.yaml`` (adr/0039 §8.6).
 PROBE_INTERVAL_S = 1.0
 

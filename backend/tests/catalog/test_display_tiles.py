@@ -13,6 +13,7 @@ from earthx.catalog.display_tiles import (
     check_bounds,
     check_tiles,
     extent_mismatch,
+    overview,
     quote_value,
     split_query,
     tile_bounds_3857,
@@ -236,3 +237,43 @@ def test_a_query_is_read_and_written_without_urllib() -> None:
 )
 def test_abort_rule_14_part_2_a_source_ten_times_the_entry(source, footprint, basis, mismatch: bool) -> None:
     assert extent_mismatch(source, footprint, basis) is mismatch
+
+
+# --- The overview of the extent (A3b, Otto 01.12.2026) ------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("bounds", [SWITZERLAND, (11.2, 48.2, 11.6, 48.4), (-20.0, 30.0, 40.0, 70.0), (7.0, 46.0, 7.5, 46.8)])
+def test_the_overview_covers_the_tiles_of_the_extent_in_about_512_pixels(bounds) -> None:
+    tiles = check_tiles(bounds, outside_degrees=10)
+    view = overview(bounds, tiles.zoom)
+    assert view is not None and view.zoom == tiles.zoom
+    assert max(view.columns, view.rows) * view.cell <= 512 < (max(view.columns, view.rows) + 1) * view.cell
+    assert set(tiles.inside) <= set(view.tiles()) and len(view.tiles()) == view.columns * view.rows
+    west, south, east, north = view.box
+    first, last = tile_bounds_3857(view.tiles()[0]), tile_bounds_3857(view.tiles()[-1])
+    assert (west, north, east, south) == (first[0], first[3], last[2], last[1])
+
+
+def test_the_overview_is_never_coarser_than_the_least_zoom_of_the_block() -> None:
+    tiles = check_tiles(SWITZERLAND, outside_degrees=10, min_zoom=8)
+    view = overview(SWITZERLAND, tiles.zoom, min_zoom=tiles.zoom)
+    assert view is not None and view.cell == 256
+    one_less = overview(SWITZERLAND, tiles.zoom, min_zoom=tiles.zoom - 1)
+    assert one_less is not None and one_less.cell >= 128
+    # A strip at its least zoom would need more than 1024 pixels: no overview, the three places stay.
+    assert overview((7.0, 46.0, 7.5, 46.8), 11, min_zoom=11) is None
+
+
+def test_there_is_no_overview_across_the_antimeridian_or_of_a_long_strip() -> None:
+    assert overview((170.0, -20.0, -170.0, -10.0), 3) is None
+    strip = (7.0, 40.0, 7.5, 55.0)
+    assert overview(strip, check_tiles(strip, outside_degrees=10).zoom) is None
+
+
+def test_a_wms_draws_the_overview_and_a_wmts_does_not() -> None:
+    block = BlockAddress(DisplayKind.MAP_WMS, "https://maps.example.org/wms?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap"
+                         "&CRS=EPSG:3857", "v1", layer="a")
+    url = TILE_REQUESTS[DisplayKind.MAP_WMS].image(block, (1.0, 2.0, 3.0, 4.0), 512, 256)
+    assert "WIDTH=512&HEIGHT=256&BBOX=1.0000,2.0000,3.0000,4.0000" in url
+    wmts = BlockAddress(DisplayKind.MAP_WMTS, "https://maps.example.org/{z}/{x}/{y}.png", "v1")
+    assert TILE_REQUESTS[DisplayKind.MAP_WMTS].image(wmts, (1.0, 2.0, 3.0, 4.0), 512, 512) is None
