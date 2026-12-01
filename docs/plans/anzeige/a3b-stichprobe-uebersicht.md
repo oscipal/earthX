@@ -146,10 +146,10 @@ und wendet keine Migration an. A3b bringt keine Migration. Das Image `harvest-di
 - `fehler.txt`: Gateway-Zeilen mit Fehler, gezählt je Host und Art (`tls`, `transport`, `timeout`). Nur Host und Zahl.
 - `dauer.txt`: Dauer des Trockenlaufs.
 
-Aufruf aus dem Wurzelverzeichnis (PR-Nummer im PR-Text):
+Aufruf aus dem Wurzelverzeichnis:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr <PR> -Name a3b-probe
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 484 -Name a3b-probe
 ```
 
 <!-- local-check:a3b-probe -->
