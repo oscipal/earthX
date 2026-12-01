@@ -517,3 +517,53 @@ Get-Content (Join-Path $out 'dauer.txt')
 Erwartet: „Vektor-Probelauf: 10 Dateien“, je Datei eine Zeile mit Host, Format, Code und Zahlen, am Ende „Ergebnis je
 Code“. Bitte `vektor.txt` und `vektor.json` anhängen. Nach dem Merge braucht der Worker einmal `objectstore-init` (Regel
 `display-31d`), sonst startet er nicht.
+
+## 15. Ottos Probelauf `a4-vektor-probe` (01.12.2026) und was sich danach geändert hat
+
+**Ergebnis [M]:** 10 Dateien, je Host eine. 2 `passed` (Spitze rund 95 MB, rund 5 s je Datei), 3 `robots`, 2 `zip_none`,
+1 `format_unknown`, 2 `host_resting` (TLS-Fehler bei einem Host, `500` bei einem anderen).
+
+**1. `zip_none` (zwei ZIP mit 625 KB und 52 MB).**
+- Gebaut: Ein `zip_none` oder `zip_many` nennt jetzt die Endungen der Dateien im ZIP, die häufigsten zuerst (höchstens 8),
+  und `dir:yes`, wenn Dateien in Unterordnern liegen. Keine Namen.
+- Neu aufgenommen, was die vorhandenen Treiber sicher lesen:
+  - **FileGDB:** der Ordner `….gdb` (flach) mit GDALs eigenem Treiber `OpenFileGDB`, ohne SDK. Hat er mehrere
+    Feature-Klassen, gilt `layers_many` wie bei GeoPackage.
+  - **ZIP im ZIP:** Liegt im ZIP nur ein weiteres ZIP (und höchstens drei andere Dateien), wird es einmal geöffnet.
+  - **GeoJSON unter `.json`:** wenn der Anfang der Datei `"FeatureCollection"` oder `"Feature"` enthält.
+- Unterordner las der Import schon vorher; eine GML mit XSD daneben ebenfalls.
+- **Nur gezählt:**
+  - INTERLIS (`.xtf`, `.itf`): GDAL liest es nur mit seinem Modell (`.ili`), und das ist nicht sicher genug.
+  - MapInfo (`.tab`, `.mif`): Eine Tabelle kann andere Dateien nennen.
+- Die Sperren aus dem Review bleiben: VRT, Datenbanktreiber, `-if` je Format.
+
+**2. `format_unknown` (SHP, 36 KB).** Was ankam, steht nicht im Log: nur, dass die Adresse eine Abfrage hat (der Hash
+`gateway_query_sha` ist gesetzt) und `200` mit 36 064 Bytes kam.
+- Gebaut: `format_unknown` nennt Medientyp (`ctype:…`) und Art der ersten Bytes (`head:html`, `xml`, `json`, `pdf`,
+  `text`, `binary`, `empty`, `shp`).
+- Eine Seite statt einer Datei (HTML am Anfang oder `text/html`) ist jetzt die Notiz `landing_page`.
+- `head:shp` hieße: die Hauptdatei eines Shapefiles allein, ohne `.dbf` und `.shx`; die liest der Import nicht.
+
+**3. `robots` (drei Hosts).** Der Leser von `robots.txt` (`gateway/robots.py`) hält RFC 9309 ein:
+- die Gruppe des eigenen Produkts vor `*`;
+- innerhalb der Gruppe entscheidet die längste passende Regel, bei Gleichstand `Allow`;
+- `*` und `$` in Mustern; verglichen wird Pfad mit Abfrage.
+
+Im Log kam je Host nur `robots.txt` (52, 283 und 744 Bytes); danach lehnte das Gateway die Datei ab. Ob die Regel den
+Pfad der Datei trifft, lässt sich ohne Abruf der Quellen nicht sagen.
+- Gebaut: Eine Ablehnung nennt jetzt, wessen Gruppe entschied (`group:product`, `group:star`) und welche Art Regel:
+  - `rule:root` (`Disallow: /`);
+  - `rule:prefix` (ein fester Anfang des Pfads);
+  - `rule:pattern` (mit `*` oder `$`);
+  - dazu `depth:<n>`, die Zahl der Pfadteile vor einem Platzhalter.
+
+  Keinen Pfad.
+- Neue Tests belegen, dass eine Regel für einen anderen Bereich nicht sperrt: anderer Pfad, anderes Muster, `Allow`
+  länger, andere Gruppe, leeres `Disallow`, Regeln vor der ersten Gruppe, eine HTML-Seite als `robots.txt`.
+
+**Details im Lauf:** Die Details eines gescheiterten Imports stehen in `earthx_display_import.detail` (höchstens 16,
+nur die Arten `ext`, `dir`, `ctype`, `head`, `group`, `rule`, `depth`, nie `//`). Der Prüfschritt zählt sie unter
+„Einzelheiten der Notizen“ wie bei den Kartendiensten. Der Probelauf zeigt sie je Datei.
+
+**Nochmal laufen lassen:** derselbe Block (`a4-vektor-probe`). Mit demselben `--seed` nimmt er dieselben 10 Dateien;
+dann zeigt `vektor.txt` zu jedem `robots`, `zip_none` und `format_unknown` die Details.
