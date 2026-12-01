@@ -45,8 +45,13 @@ __all__ = ["READER_CACHE_SIZE", "VectorTiles", "open_vector_tiles", "router"]
 
 LOGGER = logging.getLogger("earthx.api.vector_tile_route")
 
-#: How many archives a process keeps the header and directories of.
-READER_CACHE_SIZE = 256
+#: How many archives a process keeps the header and directories of: each holds up to 64 leaf directories (about 0.7 MB
+#: each for 4096 entries), so 16 stay well inside the memory of `api` (review of A4 PR 2).
+READER_CACHE_SIZE = 16
+#: The largest tile served; the worker writes tiles of at most 500 KB (tippecanoe), a larger one is not ours.
+MAX_TILE_BYTES = 2 * 1024 * 1024
+#: The type of tile an archive of the display way holds (PMTiles v3: 1 = MVT).
+_MVT_TYPE = 1
 CACHE_CONTROL = "public, max-age=3600"
 MVT = "application/vnd.mapbox-vector-tile"
 #: The style is a small file (A4 plan §5); a larger one is not ours.
@@ -143,14 +148,28 @@ async def _servable(request: Request, dataset_id: str) -> tuple[VectorTiles, Blo
     return service, block
 
 
-def _read_tile(archive: _Archive, tile: Tile) -> tuple[bytes, int] | None:
-    """The stored tile and the compression of the archive, or ``None`` where the archive has no tile there."""
+def _read_tile(service: VectorTiles, dataset_id: str, version: str, archive: _Archive, tile: Tile) -> tuple[bytes, int] | None:
+    """The stored tile and the compression of the archive, or ``None`` where the archive has no tile there.
+
+    Only the header and the directories are read under the archive's lock (its reader is not thread-safe); the bytes of
+    the tile are read without it, so that the tiles of one layer come in parallel and a slow store holds no lock.
+    """
     with archive.lock:
         header = archive.reader.header
+        if header.tile_type != _MVT_TYPE:
+            raise PMTilesError("the archive holds no vector tiles")
         if not header.min_zoom <= tile.z <= header.max_zoom:
             return None
-        data = archive.reader.tile(tile.z, tile.x, tile.y)
-        return None if data is None else (data, header.tile_compression)
+        place = archive.reader.locate(tile.z, tile.x, tile.y)
+    if place is None:
+        return None
+    offset, length = place
+    if length > MAX_TILE_BYTES:
+        raise PMTilesError("a tile larger than served")
+    data = read_range(service.store, dataset_id, version, _TILES, offset, length)
+    if len(data) != length:
+        raise PMTilesError("the store gave a tile of another length")
+    return data, header.tile_compression
 
 
 @router.get("/listed/{dataset_id}/vector/{z}/{x}/{y}.mvt")
@@ -165,7 +184,9 @@ async def listed_vector_tile(request: Request, dataset_id: str, z: int, x: int, 
     if block.bounds is not None and not tile_meets(tile, block.bounds):
         return Response(status_code=204)
     try:
-        read = await run_in_threadpool(_read_tile, service.archive(dataset_id, block.version), tile)
+        read = await run_in_threadpool(
+            _read_tile, service, dataset_id, block.version, service.archive(dataset_id, block.version), tile
+        )
     except (ObjectStoreError, PMTilesError) as error:
         return _failed(error)
     if read is None:

@@ -293,3 +293,50 @@ def test_the_access_log_names_no_entry(rig: _Rig, access_log_lines: list[str]) -
     assert json.loads(access_log_lines[0])["path"] == "/listed/{listedID}/vector/{z}/{x}/{y}.mvt"
     assert json.loads(access_log_lines[1])["path"] == "/listed/{listedID}/style"
     assert all(ENTRY not in line and INSIDE not in line for line in access_log_lines)
+
+
+def test_a_new_version_is_read_from_its_own_archive(store: Store, tmp_path: Path, rig: _Rig,
+                                                   monkeypatch: pytest.MonkeyPatch) -> None:
+    """Review of A4 PR 2: the readers are kept by version, so a block that changed its version never reads the old one."""
+    versions: list[str] = []
+    real = vector_tile_route.read_range
+
+    def counting(store, dataset_id, version, name, offset, length):  # noqa: ANN001, ANN202
+        versions.append(version)
+        return real(store, dataset_id, version, name, offset, length)
+
+    monkeypatch.setattr(vector_tile_route, "read_range", counting)
+    assert rig.get(f"vector/{INSIDE}.mvt").status_code == 200
+    _upload(store, tmp_path, "v2abc")
+    rig.answer = _block(version="v2abc")
+    assert rig.get(f"vector/{INSIDE}.mvt").status_code == 200
+    assert VERSION in versions and set(versions[versions.index("v2abc"):]) == {"v2abc"}
+
+
+def test_an_archive_of_another_tile_type_is_a_bad_gateway(store: Store, tmp_path: Path, rig: _Rig) -> None:
+    data = bytearray(FIXTURE.read_bytes())
+    data[99] = 2  # PNG
+    _upload(store, tmp_path, "v2abc", bytes(data))
+    rig.answer = _block(version="v2abc")
+    assert rig.get(f"vector/{INSIDE}.mvt").status_code == 502
+
+
+def test_a_tile_larger_than_served_is_a_bad_gateway(rig: _Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(vector_tile_route, "MAX_TILE_BYTES", 10)
+    assert rig.get(f"vector/{INSIDE}.mvt").status_code == 502
+
+
+def test_the_bytes_of_a_tile_are_read_outside_the_lock_of_the_archive(rig: _Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Review of A4 PR 2: a slow store must not hold the tiles of a layer in a queue."""
+    held: list[bool] = []
+    real = vector_tile_route.read_range
+
+    def watching(store, dataset_id, version, name, offset, length):  # noqa: ANN001, ANN202
+        archive = rig.service.archive(dataset_id, version)
+        if offset != 0 and length < 16384:
+            held.append(archive.lock.locked())
+        return real(store, dataset_id, version, name, offset, length)
+
+    monkeypatch.setattr(vector_tile_route, "read_range", watching)
+    assert rig.get(f"vector/{INSIDE}.mvt").status_code == 200
+    assert held and held[-1] is False
