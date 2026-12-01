@@ -39,6 +39,7 @@ Die Werte für die Pflichtvariablen der Überlagerung (Images, Bucket, `EARTHX_S
 | `earthx-firewall.service` | Firewall des Rechners, Tabelle `inet earthx` | `deploy/firewall/host.nft` |
 | `earthx-docker-user.service` | Regeln der Kette `DOCKER-USER` nach jedem Start von Docker | `deploy/firewall/docker-user.sh` |
 | `mdmonitor`, `smartmontools` | melden RAID- und Plattenereignisse ins Journal, Tag `earthx-hw` | `deploy/monitoring/hw-event.sh` |
+| `earthx-reboot.timer` | täglich 04:00 UTC: Neustart, wenn ein Update ihn verlangt und niemand die Sperre `/run/lock/earthx.lock` hält | `deploy/maintenance/reboot-if-needed.sh` |
 
 Ereignisse ansehen: `journalctl -t earthx-hw`; gesperrte Verbindungen aus Containern: `journalctl -k -g earthx-egress-blocked`.
 
@@ -79,7 +80,9 @@ cat /proc/mdstat
 
 Die Container starten von selbst (`restart: unless-stopped`, M6-03); `… ps` zeigt, ob alle gesund sind.
 
-**Automatisch:** Verlangt ein Sicherheitsupdate einen Neustart, startet der Server um 04:00 UTC neu (`unattended-upgrades`, Plan J3). Anstehend ist er, wenn `/var/run/reboot-required` existiert.
+**Automatisch:** Verlangt ein Sicherheitsupdate einen Neustart (`/run/reboot-required`), startet `earthx-reboot.timer` den Server um 04:00 UTC neu, aber nur, wenn kein Harvest-Lauf und keine Sicherung die Sperre `/run/lock/earthx.lock` hält; sonst am nächsten Tag zur selben Zeit (Plan §3.6). Verschobene Neustarts: `journalctl -t earthx-reboot`. Wer läuft gerade: `sudo fuser -v /run/lock/earthx.lock`.
+
+**Von Hand während eines Laufs:** erst das Ende des Harvest-Laufs bzw. der Sicherung abwarten (`fuser` wie oben), dann neu starten.
 
 **Ein Dienst:** `… restart <dienst>` (z. B. `tiler`). Einmal-Dienste (`pgstac-migrate`, `catalog-load`) nicht neu starten, sie laufen mit dem Deploy (M6-07).
 
@@ -100,7 +103,7 @@ Die Container starten von selbst (`restart: unless-stopped`, M6-03); `… ps` ze
 ```bash
 sudo apt-get update && sudo apt-get full-upgrade
 docker version --format '{{.Server.Version}}'
-[ -f /var/run/reboot-required ] && echo 'Neustart noetig'
+[ -f /run/reboot-required ] && echo 'Neustart noetig'
 ```
 
 Ein Update von Docker startet den Daemon neu; die Container laufen dabei weiter (`live-restore`). Danach `systemctl is-active earthx-docker-user` und `sudo iptables -S DOCKER-USER | tail -n1` (erwartet `-A DOCKER-USER -j DROP`). Bricht `earthx-docker-user` ab („does not jump to DOCKER-USER“), hat Docker das Firewall-Backend gewechselt: Docker auf die vorige Fassung zurück (`apt-get install docker-ce=<fassung> docker-ce-cli=<fassung>`) und eine Aufgabe dazu anlegen.

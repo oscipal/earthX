@@ -1,10 +1,10 @@
 # M6-05 — Server einrichten und härten, Betriebshandbuch
 
-**Stand:** 30.11.2026, **bereit zur Bestellung**, Fragen J1–J5 offen (§4). **Aufgabe:** M6-05 laut `docs/plans/m6/m6-server-und-konten.md` §5. **Stufe B**, ein Draft-PR.
+**Stand:** 01.12.2026, **fertig** (Antworten Otto J1–J5 vom 30.11.2026, §4a). Der Server wird erst kurz vor dem Launch bestellt; alles, was ihn braucht, steht in Reihenfolge in §8 „Für die Go-Live-Anleitung (M6-13)“. **Aufgabe:** M6-05 laut `docs/plans/m6/m6-server-und-konten.md` §5. **Stufe B**, ein Draft-PR.
 
 **Grundlage:** `adr/0042` §4.2–§4.4, §5.2–§5.4, §6, §7.3, §8.1, §10; M6-Plan §4.2, §5 (M6-05); `docs/plans/m6/m6-03-produktions-compose.md`; `docs/plans/m6/m6-01-messung-rechenort.md` §9b.6; `docs/lokale-pruefung.md`; `KLAERUNGEN.md` B8.
 
-**Im PR:** dieser Plan, `deploy/` (`setup.sh`, Firewall, systemd-Units, Ereignis-Skript), `backend/tests/test_deploy_setup.py`, `docs/betrieb.md`, je ein Nachtrag M6-05 in `adr/0042` §5.2 und im M6-Plan §5 (M6-07), eine Zeile im Entscheidungslog.
+**Im PR:** dieser Plan, `deploy/` (`setup.sh`, Firewall, systemd-Units, Ereignis-Skript), `backend/tests/test_deploy_setup.py`, `docs/betrieb.md`, Nachträge M6-05 in `adr/0042` §4.3 und §5.2 und im M6-Plan §5 (M6-07, M6-08, M6-10), zwei Zeilen im Entscheidungslog.
 **Unverändert:** `backend/` außer dem Test, `frontend/`, `compose.prod.yaml`, `docker-compose.yml`, `.github/`, `.claude/`, `CLAUDE.md`. Nichts bestellt, kein Konto angelegt, kein Zugriff auf einen Server. Keine Adresse, kein Hostname eines Servers, kein Secret, keine Domain (`adr/0042` §7.2).
 
 Belegstufen wie in `adr/0042`: **M** in dieser Sitzung gemessen, **P** im Repo gelesen, **P\*** Primärquelle als Rohdatei von GitHub gelesen, **S** Suchtreffer (Seite aus der Sitzung nicht abrufbar), **A** eigene Ableitung.
@@ -13,11 +13,12 @@ Belegstufen wie in `adr/0042`: **M** in dieser Sitzung gemessen, **P** im Repo g
 
 ## 0. Kurzfassung
 
-1. **Installation** über das Rettungssystem mit `installimage`, Software-RAID 1 über beide NVMe, Ubuntu 24.04 LTS (§2, Frage J4). Otto führt alles aus; die Befehle stehen hier.
-2. **`deploy/setup.sh`**, idempotent, zwölf Schritte (§3): Admin-Benutzer mit sudo, SSH nur mit Schlüssel und ohne root; Firewall des Rechners als eigene nftables-Tabelle (eingehend 22 gedrosselt, 80, 443); Container über die Kette `DOCKER-USER` ohne Zugang zu privaten Netzen und Metadaten-Adressen und von außen nur über 80/443; Sicherheitsupdates; Docker aus dem Repo des Herstellers mit geprüftem Schlüssel; Swap; Zeit; RAID- und SMART-Ereignisse ins Journal; Verzeichnisse und zwei Klone.
-3. **Geprüft in der Sitzung** [M]: `bash -n`, shellcheck, zwei Läufe von `setup.sh` in einem Ubuntu-24.04-Container (der zweite ändert nichts), beide Firewalls mit echten Paketen in Netz-Namespaces, 49 Tests (§7).
+1. **Installation** über das Rettungssystem mit `installimage`, Software-RAID 1 über beide NVMe, Ubuntu 24.04 LTS (§2; J4 = 1, beim Go-Live gegen 26.04 neu prüfen). Otto führt alles aus; die Befehle stehen hier.
+2. **`deploy/setup.sh`**, idempotent, zwölf Schritte (§3): Admin-Benutzer mit sudo, SSH nur mit Schlüssel und ohne root; Firewall des Rechners als eigene nftables-Tabelle (eingehend 22 gedrosselt, 80, 443); Container über die Kette `DOCKER-USER` ohne Zugang zu privaten Netzen und Metadaten-Adressen und von außen nur über 80/443; Sicherheitsupdates mit Neustart nur, wenn kein Harvest-Lauf und keine Sicherung die gemeinsame Sperre `/run/lock/earthx.lock` hält (§3.6); Docker aus dem Repo des Herstellers mit geprüftem Schlüssel; Swap; Zeit; RAID- und SMART-Ereignisse ins Journal; Verzeichnisse und zwei Klone.
+3. **Geprüft in der Sitzung** [M]: `bash -n`, shellcheck, zwei Läufe von `setup.sh` in einem Ubuntu-24.04-Container (der zweite ändert nichts), beide Firewalls mit echten Paketen in Netz-Namespaces, der Neustart mit gehaltener und freier Sperre, 59 Tests (§7).
 4. **Prüfungen nach der Einrichtung** (§5) als Bash-Blöcke auf dem Server und ein `local-check`-Block von Ottos Rechner. O-M2 (DNS/TLS zu EODC) läuft dort mit; O-M1 nach dem ersten Deploy aus M6-07, spätestens in M6-13 (§6.1). `SHOW data_checksums` prüft M6-07 beim ersten Start von Postgres (§6.2).
-5. **Hetzner-Firewall** (Robot) als zweite Schicht: zustandslos, nur IPv4 sinnvoll filterbar; Empfehlung ja, mit acht Regeln (§3.5, J2).
+5. **Hetzner-Firewall** (Robot) als zweite Schicht: zustandslos, nur IPv4 sinnvoll filterbar; J2 = 1, die acht Regeln aus §3.5 sind Schritt 2 der Go-Live-Anleitung (§8).
+6. **Go-Live (§8):** Bestellung, Installation, Prüfungen, O-M2 in Reihenfolge mit Dauer; rund 2 Stunden aktive Arbeit plus Lieferzeit.
 
 ## 1. Umfang
 
@@ -32,7 +33,7 @@ Belegstufen wie in `adr/0042`: **M** in dieser Sitzung gemessen, **P** im Repo g
 
 ## 2. Installation (Otto)
 
-Windows, PowerShell 5.1. Keine Adresse, kein Hostname und kein Schlüssel geht in den PR oder den Chat.
+Windows, PowerShell 5.1. Keine Adresse, kein Hostname und kein Schlüssel geht in den PR oder den Chat. Die Reihenfolge mit Dauer steht in §8; hier die Befehle.
 
 ### 2.1 Schlüssel und SSH-Einträge (einmal)
 
@@ -55,7 +56,7 @@ Add-Content -Path $HOME\.ssh\config -Value $c -Encoding ascii
 
 ### 2.2 Bestellung und Rettungssystem
 
-1. **Robot-Firewall** nach J2 *vor* dem ersten Start einrichten (§3.5), wenn Otto sie will.
+1. **Robot-Firewall** (J2 = 1): die acht Regeln aus §3.5 vorher als Vorlage anlegen und dem Server gleich nach der Lieferung zuweisen, vor der ersten Anmeldung.
 2. **Bestellen:** AX42-1, FSN1, wie `adr/0042` §4.2. Als Betriebssystem das Rettungssystem (Linux) mit Schlüssel `earthx-admin` wählen, falls angeboten; sonst nach der Lieferung: *Server → Rescue → Linux, Schlüssel `earthx-admin` → Activate*, dann *Reset → Hardware-Reset* [S, docs.hetzner.com, Rescue System].
 3. Anmelden: `ssh earthx-root`. Der Fingerabdruck gehört zum Rettungssystem; nach der Installation ändert er sich (§2.4).
 
@@ -100,12 +101,11 @@ Auf Ottos Rechner den alten Fingerabdruck entfernen (`ssh-keygen -R <IPv4>`), da
 read -r -p 'Name des Admin-Benutzers: ' admin
 adduser --gecos '' "$admin"
 apt-get update -q && apt-get install -y -q git
-git clone -q --branch claude/gracious-gauss-rs3ggr https://github.com/oscipal/earthX.git /root/earthX-setup
+git clone -q https://github.com/oscipal/earthX.git /root/earthX-setup
 bash /root/earthX-setup/deploy/setup.sh --admin "$admin"
 ```
 
 - `adduser` fragt das Passwort. Es gilt nur für `sudo` und die Konsole in Robot (KVM), nie für SSH; es kommt in den Passwortmanager.
-- Bis der PR gemergt ist, kommt `setup.sh` aus dem Branch dieses PR; danach aus `main` (`--branch` weglassen).
 - `setup.sh` gibt je Schritt eine Zeile aus und bricht mit `setup: …` ab, wenn etwas nicht stimmt. Ein zweiter Lauf ändert nichts.
 
 **Vor dem Schließen der root-Sitzung** in einem zweiten Fenster `ssh earthx`, dann `sudo -v` (Passwort). Klappt das, root-Sitzung schließen und `sudo rm -rf /root/earthX-setup`. Klappt es nicht, bleibt die root-Sitzung offen; ohne sie hilft nur das Rettungssystem (`docs/betrieb.md`, Notfall).
@@ -123,7 +123,7 @@ Später läuft `setup.sh` aus dem Klon des Betriebs: `sudo bash /srv/earthx/betr
 | 5 Firewall des Rechners | Tabelle `inet earthx` (§3.3), Unit `earthx-firewall.service`; `nftables.service` maskiert, `ufw` aus | |
 | 6 Zeit | Zeitzone UTC, NTP an; chrony oder timesyncd muss laufen | Server von `installimage` bekommen die NTP-Server des Hosters [P\*, `config.sh`] |
 | 7 Swap | `/swapfile` (Vorgabe 8 GiB), `vm.swappiness = 10`; vorhandener Swap bleibt | 64 GB RAM, Grenzen der Container (M6-03) |
-| 8 Updates | `unattended-upgrades` nur aus Ubuntus Sicherheits-Origin; Neustart bei Bedarf um 04:00 UTC (J3) | Docker nicht automatisch: ein Update startet den Daemon neu |
+| 8 Updates | `unattended-upgrades` nur aus Ubuntus Sicherheits-Origin, ohne eigenen Neustart; Neustart über `earthx-reboot.timer` um 04:00 UTC, nur bei freier Sperre (§3.6) | Docker nicht automatisch: ein Update startet den Daemon neu |
 | 9 Docker | Repo `download.docker.com`, Schlüssel mit Fingerabdruck geprüft, Pakete wie in der Doku; `live-restore`, Log-Treiber `local`; Compose ≥ 2.24.4 | [P\*, Docker-Doku „Install Docker Engine on Ubuntu“]; M6-03 braucht `!reset` |
 | 10 Container | Kette `DOCKER-USER` (§3.4), Unit `earthx-docker-user.service` nach jedem Start von Docker | |
 | 11 RAID, SMART | `PROGRAM` in `mdadm.conf` und `smartd -M exec` rufen `earthx-hw-event` (Journal, Tag `earthx-hw`); Timer der monatlichen RAID-Prüfung an | Grundlage für M6-09 (`adr/0042` §5.4) |
@@ -182,6 +182,23 @@ Das ist B8 Stufe 2 auf Netzebene ohne Code. Die Prüfungen des `gateway` bleiben
 
 Ausgehend keine Regel. Ports 32768–60999 sind der Linux-Bereich für ausgehende Verbindungen [A]; Docker maskiert Container in denselben Bereich [A].
 
+### 3.6 Neustart nach Updates und gemeinsame Sperre (J3 = 1 mit Bedingung)
+
+**Pfad der Sperre: `/run/lock/earthx.lock`.** `setup.sh` legt die Datei über `/etc/tmpfiles.d/earthx.conf` bei jedem Start an (0644, root); `/run` ist nach einem Neustart leer, eine liegengebliebene Sperre gibt es also nicht.
+
+| Wer | Wie | Wirkung |
+|---|---|---|
+| Harvest-Lauf (M6-10) | hält die Sperre **geteilt**, solange er läuft: `flock -s /run/lock/earthx.lock <lauf>` | kein Neustart während des Laufs |
+| Sicherung (M6-08) | ebenso: `flock -s /run/lock/earthx.lock <sicherung>` | kein Neustart während der Sicherung |
+| `earthx-reboot.timer` (täglich 04:00 UTC, `--reboot-time`) | `earthx-reboot-if-needed`: nur wenn `/run/reboot-required` existiert; nimmt die Sperre **exklusiv ohne Warten** (`flock -n -x`) | frei: Neustart, die Sperre bleibt bis dahin gehalten, kein Lauf beginnt dazwischen; gehalten: Eintrag `earthx-reboot` im Journal, nächster Versuch am nächsten Tag zur selben Zeit |
+
+- **Geteilt**, damit Harvest-Lauf und Sicherung einander nicht blockieren. Dass nie zwei Harvest-Läufe gleichzeitig laufen, regelt M6-10 mit einer eigenen Sperre.
+- Lesend geöffnet genügt (`flock -s` auf eine Datei, die `earthx` nicht schreiben darf) [M, §7].
+- Der Timer holt eine verpasste Zeit nicht nach (`Persistent=false`): Ein Neustart des Servers am Morgen startet ihn nicht ein zweites Mal.
+- `unattended-upgrades` startet nie selbst neu (`Automatic-Reboot "false"`).
+- Bleibt die Sperre tagelang gehalten (hängender Lauf), meldet M6-09 einen ausstehenden Neustart, der älter als 7 Tage ist [A].
+- **Vermerk an M6-08 und M6-10:** Nachtrag im M6-Plan §5; die Zeit des Laufs frei wählbar, ein Lauf über 04:00 UTC verschiebt den Neustart nur.
+
 ## 4. Fragen an Otto
 
 **J1 — SSH-Port 22 „eingeschränkt“: wie?**
@@ -205,9 +222,18 @@ Ausgehend keine Regel. Ports 32768–60999 sind der Linux-Bereich für ausgehend
 1. Eigene Tabelle nur für `input`, Container über `DOCKER-USER` mit `iptables` (so umgesetzt) **(Empfehlung)**
 2. Alles über `iptables` (`INPUT` und `DOCKER-USER`), ganz im von Docker unterstützten Weg; `host.nft` entfällt
 
+## 4a. Antworten Otto (30.11.2026, 18:43)
+
+- **Vorgabe:** Der Server wird erst kurz vor dem Launch bestellt, also in einigen Monaten. M6-05 ist damit ohne Server fertig; alles, was ihn braucht, steht in §8 für die Go-Live-Anleitung (M6-13).
+- **J1 = 1:** Drossel je Adresse, nur Schlüssel, keine Liste erlaubter Adressen (§3.3, wie umgesetzt).
+- **J2 = 1:** Hetzner-Firewall zusätzlich, nur IPv4 eingehend; die acht Regeln aus §3.5 sind Schritt 2 der Go-Live-Anleitung (§8).
+- **J3 = 1 mit Bedingung:** automatischer Neustart um 04:00 UTC **nur, wenn kein Harvest-Lauf (M6-10) und keine Sicherung (M6-08) läuft**, über eine gemeinsame Sperre; sonst am nächsten Tag zur selben Zeit. Umgesetzt mit `earthx-reboot.timer` und der Sperre `/run/lock/earthx.lock` (§3.6); `unattended-upgrades` startet nicht mehr selbst neu. Vermerk für M6-08 und M6-10 im M6-Plan §5.
+- **J4 = 1:** Ubuntu 24.04 LTS. **Beim Go-Live wird 24.04 gegen 26.04 neu geprüft** (§8, Schritt 4): Unterstützung durch Docker und `installimage`, Stand von 26.04.x, Werkzeuge mit geändertem Standard. `setup.sh` nimmt beide Fassungen.
+- **J5 = 1:** eigene nftables-Tabelle nur für `input`, Container über `DOCKER-USER` (wie umgesetzt).
+
 ## 5. Prüfungen nach der Einrichtung
 
-Jeder Block gibt nur `ok …` oder `FEHLER …` mit Zahlen aus, keine Adressen. Otto schickt die Zeilen an die Sitzung dieses PR. Auf dem Server als Admin in der SSH-Sitzung (`ssh earthx`), `sudo` fragt einmal nach dem Passwort.
+Jeder Block gibt nur `ok …` oder `FEHLER …` mit Zahlen aus, keine Adressen. Otto schickt die Zeilen an die Sitzung, die die Go-Live-Anleitung begleitet (M6-13). Auf dem Server als Admin in der SSH-Sitzung (`ssh earthx`), `sudo` fragt einmal nach dem Passwort.
 
 ### 5.1 RAID und Platten
 
@@ -244,7 +270,9 @@ ports=$(sudo ss -Htlnu | awk '$5 !~ /^(127\.|\[::1\]|\[::ffff:127\.)/ { n = spli
 eff=$(sudo sshd -T)
 for w in 'permitrootlogin no' 'passwordauthentication no' 'allowgroups earthx-ssh'; do grep -qx "$w" <<<"$eff" && ok "sshd $w" || bad "sshd ohne $w"; done
 [ "$(sudo passwd -S root | awk '{print $2}')" = L ] && ok "Passwort von root gesperrt" || bad "root hat ein Passwort"
-apt-config dump | grep -q 'Unattended-Upgrade::Automatic-Reboot-Time' && ok "Sicherheitsupdates eingerichtet" || bad "unattended-upgrades"
+[ "$(apt-config dump | awk -F'"' '/^Unattended-Upgrade::Automatic-Reboot /{print $2}')" = false ] && ok "unattended-upgrades startet nicht selbst neu" || bad "Automatic-Reboot nicht false"
+systemctl -q is-enabled earthx-reboot.timer && ok "Neustart-Timer an ($(systemctl show -p TimersCalendar --value earthx-reboot.timer | grep -oE '[0-9]{2}:[0-9]{2}:[0-9]{2}' | head -n1) UTC)" || bad "earthx-reboot.timer"
+[ -f /run/lock/earthx.lock ] && ok "gemeinsame Sperre vorhanden" || bad "/run/lock/earthx.lock fehlt"
 systemctl -q is-enabled apt-daily-upgrade.timer && ok "Update-Timer an" || bad "apt-daily-upgrade.timer"
 [ "$(timedatectl show -p NTPSynchronized --value)" = yes ] && ok "Zeit synchron" || bad "Zeit nicht synchron"
 ok "Swap $(swapon --noheadings --show=SIZE | paste -sd+)"
@@ -398,7 +426,7 @@ done
 
 ### 5.7 Rückmeldung
 
-An die Sitzung dieses PR: die `ok`/`FEHLER`-Zeilen aus §5.1–§5.3, die Tabelle aus §5.5, die Zahlen aus §5.6. Vorher prüfen: keine IP, kein Hostname, kein Schlüssel. Danach trägt die Sitzung die Ergebnisse hier ein und meldet „fertig“.
+An die Sitzung, die M6-13 begleitet: die `ok`/`FEHLER`-Zeilen aus §5.1–§5.3, die Tabelle aus §5.5, die Zahlen aus §5.6. Vorher prüfen: keine IP, kein Hostname, kein Schlüssel. Die Ergebnisse kommen in den Abnahmebericht von M6-13; ein `FEHLER` geht als Aufgabe an `deploy/`.
 
 ## 6. Was an andere Aufgaben geht
 
@@ -433,12 +461,41 @@ Weitere Namen (z. B. `www`) nur, wenn M6-04 sie braucht: ein Ursprung ohne Subdo
 - **`host.nft` mit Paketen** in einem Netz-Namespace (Container mit `NET_ADMIN`, ohne Netz nach außen), zweimal geladen: von außen 22, 80, 443 offen, 5432 und 8000 verworfen; 40 neue SSH-Verbindungen in Folge: 22 angenommen, der Rest verworfen.
 - **`docker-user.sh` mit Paketen:** Namespace als Host mit Dockers Sprung, ein „Container“ hinter `br-test`, eine „Welt“ mit privater und öffentlicher Adresse. Container → privat: abgelehnt (`No route to host`, Zähler 1); → öffentlich: offen. Welt → Container Port 80: offen; 8080 und 5432: verworfen. Ohne Dockers Sprung bricht das Skript ab.
 - **Block §5.3 gegen den Docker-Daemon der Sitzung** (Docker 29.9.3, Backend iptables, `docker-user.sh` dort angewandt; ohne die Zeilen, die systemd, den Benutzer `earthx` oder Internet im Container brauchen): alle zehn Ziele „von der Sperre abgewiesen“, Container zu Container erreichbar. **Gegenprobe** mit leerer `DOCKER-USER`: jedes Ziel `FEHLER`. Die erste Fassung des Blocks hatte hier „gesperrt“ gemeldet, weil `wget` auch ohne Sperre scheitert; seitdem zählt nur der Zähler der Sperre.
-- `backend/tests/test_deploy_setup.py`: 49 Tests. Gegenprobe: ein zusätzlicher offener Port in `host.nft`, `10.0.0.0/8` aus der Sperre entfernt, `PermitRootLogin prohibit-password`, Port 8000 eingehend zu Containern: je genau ein Test rot.
+- **Neustart mit Sperre** (`reboot-if-needed.sh` mit Attrappe für `systemctl reboot`): ohne `/run/reboot-required` kein Neustart; mit: Neustart; mit einem geteilt gehaltenen Halter (auch nur lesend geöffnet) „postponed“. `systemd-analyze calendar '*-*-* 04:00:00 UTC'` nimmt die Zeitangabe des Timers an.
+- `backend/tests/test_deploy_setup.py`: 59 Tests. Gegenprobe: ein zusätzlicher offener Port in `host.nft`, `10.0.0.0/8` aus der Sperre entfernt, `PermitRootLogin prohibit-password`, Port 8000 eingehend zu Containern: je genau ein Test rot.
 - Der `local-check`-Block besteht die Vorprüfung aus `test_local_check_script.py`. In PowerShell 5.1 ist er nicht gelaufen (kein PowerShell in der Sitzung).
 
 **Nicht geprüft:** `installimage`, das echte `systemd`, `mdadm`/`smartd` mit Platten, Docker-Daemon mit `live-restore`, Ubuntu 26.04. Das tun §2 und §5 auf dem Server.
 
-## 8. Quellen
+## 8. Für die Go-Live-Anleitung (M6-13)
+
+Alles aus M6-05, was den echten Server braucht, in der Reihenfolge der Ausführung. Die Befehle stehen in den genannten Abschnitten; Dauer je Schritt geschätzt [A], ohne Wartezeit auf Hetzner. Aktive Arbeit zusammen rund **2 Stunden**.
+
+| # | Schritt | Wo | Dauer |
+|---|---|---|---|
+| 1 | Schlüssel `earthx-admin` erzeugen, in Robot hinterlegen | §2.1 | 10 min |
+| 2 | **Robot-Firewall (J2 = 1):** Vorlage mit den acht Regeln aus §3.5 anlegen (IPv4, eingehend, IPv6-Filter aus) | §3.5 | 15 min |
+| 3 | Preis und Modell prüfen (AX42-1, FSN1; `adr/0042` §4.2, O-K4) | Konfigurator | 10 min |
+| 4 | **Ubuntu 24.04 gegen 26.04 neu prüfen (J4):** unterstützt Docker 26.04, bietet `installimage` sie an, gibt es 26.04.1 oder später; Ergebnis als Log-Zeile. Bei 26.04: Zeile `IMAGE` in §2.3 anpassen und vor dem Go-Live einmal `setup.sh` in einem 26.04-Container laufen lassen (wie §7) | Docker-Doku, Robot | 15 min (+ 30 min bei 26.04) |
+| 5 | Bestellen, Rettungssystem mit `earthx-admin` | §2.2 | 10 min; Lieferung Minuten bis 1 Werktag [S] |
+| 6 | Firewall-Vorlage dem Server zuweisen, bevor sich jemand anmeldet | §3.5 | 5 min |
+| 7 | IPv4 in `~\.ssh\config` eintragen, `ssh earthx-root` | §2.1, §2.2 | 5 min |
+| 8 | `installimage` mit `/autosetup`, Neustart | §2.3 | 15–20 min |
+| 9 | Admin anlegen, `setup.sh` | §2.4 | 15 min |
+| 10 | zweites Fenster: `ssh earthx`, `sudo -v`; root-Sitzung schließen, `/root/earthX-setup` löschen | §2.4 | 5 min |
+| 11 | Prüfungen RAID und Platten | §5.1 | 5 min |
+| 12 | Prüfungen Firewall, SSH, Updates, Zeit (innen) | §5.2 | 5 min |
+| 13 | Sperre privater Netze aus Containern, Docker | §5.3 | 5 min |
+| 14 | Wegwerf-Container mit Port 8080 starten | §5.4 | 2 min |
+| 15 | `local-check` `m6-05-von-aussen` auf Ottos Rechner; danach den Container aus Schritt 14 entfernen | §5.5 | 10 min |
+| 16 | O-M2: DNS und TLS zu EODC | §5.6 | 5 min |
+| 17 | Rückmeldung der Zeilen; ggf. Resolver nach §5.6 wechseln | §5.7 | 10 min |
+
+**Danach, aus anderen Aufgaben:** DNS-Einträge (§6.3, M6-04/M6-11), Secrets (M6-06), erster Deploy mit `SHOW data_checksums` und O-M1 (§6.1, §6.2, M6-07), Sicherung und Harvest mit der Sperre `/run/lock/earthx.lock` (§3.6, M6-08, M6-10).
+
+**Wenn es hakt:** `installimage` → `/root/debug.txt`; `setup.sh` bricht mit `setup: …` ab und läuft nach der Korrektur einfach erneut; ausgesperrt → `docs/betrieb.md` §7.1.
+
+## 9. Quellen
 
 **Im Repo (P):** `adr/0042`; M6-Plan; `docs/plans/m6/m6-03-produktions-compose.md`; `docs/plans/m6/m6-01-messung-rechenort.md` (§4, §5, §9b.6); `docs/lokale-pruefung.md`; `compose.prod.yaml`; `docker-compose.yml` (`measure-tiles`); `backend/catalog/datasets/cop-dem-glo-30.yaml`.
 
