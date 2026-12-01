@@ -304,6 +304,8 @@ Ein Umzug ist eine Wiederherstellung nach dem Handbuch (M6-05, M6-08) plus eine 
 
 **Verworfen:** Domain beim Hoster (Bindung an den Server-Anbieter); Subdomain einer bestehenden Domain Ottos.
 
+**Nachtrag M6-04 (01.12.2026, Otto):** Otto hat die Domain gewählt (Registrar in der EU, DNSSEC an). Im Repo steht sie nur als Pflichtvariable `EARTHX_DOMAIN` in `compose.prod.yaml`; `EARTHX_PUBLIC_URL` und `EARTHX_TILER_URL` leiten sich daraus ab. Abweichend von „kein Name im Repo“ darf der Name im Plan `docs/plans/m6/m6-04-proxy-tls.md` als Beispiel stehen (Anweisung Otto, 01.12.2026); in Code, Commits, Logs und PR-Texten steht er nicht.
+
 ### 7.3 Ausgehende IP (F11 = 1)
 
 **Entscheidung:** eine feste IPv4 und IPv6 für alles, Reverse-DNS, Infoseite `/about/crawler`, Kontakt über Funktionsadresse oder Formular, keine Rotation; Grenzen je Ziel-Host wie heute.
