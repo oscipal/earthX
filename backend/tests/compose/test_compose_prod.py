@@ -96,11 +96,15 @@ def _plain(value: Any) -> Any:
 
 
 def _environment(name: str) -> dict[str, Any]:
+    """The environment after the merge; a variable set to `!reset` in the overlay is gone."""
     base = dict(BASE[name].get("environment") or {})
     prod = _plain(PROD[name].get("environment")) or {}
-    if isinstance(PROD[name].get("environment"), (Reset, Override)):
-        return dict(prod)
-    return {**base, **prod}
+    merged = dict(prod) if isinstance(PROD[name].get("environment"), (Reset, Override)) else {**base, **prod}
+    return {key: value for key, value in merged.items() if not isinstance(value, Reset)}
+
+
+def _secret_targets(name: str) -> dict[str, str]:
+    return {entry["source"]: entry["target"] for entry in PROD[name].get("secrets") or []}
 
 
 def _effective(name: str, key: str, default: Any = None) -> Any:
@@ -239,7 +243,7 @@ def test_the_store_is_the_providers_with_a_key_file_per_process(name: str) -> No
     assert "S3_ACCESS_KEY" not in env and "S3_SECRET_KEY" not in env
     assert isinstance(PROD[name]["volumes"], Reset) and not PROD[name]["volumes"].value
     own = S3_SERVICES[name]
-    targets = {entry["source"]: entry["target"] for entry in PROD[name]["secrets"]}
+    targets = {source: target for source, target in _secret_targets(name).items() if source.startswith("s3-")}
     assert targets == {
         f"{own}-access-key": env["S3_ACCESS_KEY_FILE"],
         f"{own}-secret-key": env["S3_SECRET_KEY_FILE"],
@@ -247,14 +251,64 @@ def test_the_store_is_the_providers_with_a_key_file_per_process(name: str) -> No
 
 
 def test_no_other_service_gets_a_store_key() -> None:
-    holders = sorted(name for name in KEPT if PROD[name].get("secrets"))
+    holders = sorted(name for name in KEPT if any(source.startswith("s3-") for source in _secret_targets(name)))
     assert holders == sorted(S3_SERVICES)
+
+
+# M6-06 (H3 = 1): every service of the base that connects to Postgres; none of them gets the password as a variable.
+DB_SERVICES = sorted(name for name in KEPT if "PGPASSWORD" in (BASE[name].get("environment") or {}))
+
+
+def test_the_services_with_a_database_are_known() -> None:
+    """A new service of the base with PGPASSWORD lands in DB_SERVICES and in the tests below by itself."""
+    assert {"api", "tiler", "worker", "harvester", "pgstac-migrate", "catalog-load"} <= set(DB_SERVICES)
+    assert "postgres" not in DB_SERVICES
+
+
+@pytest.mark.parametrize("name", DB_SERVICES)
+def test_the_password_of_postgres_comes_from_a_file(name: str) -> None:
+    env = _environment(name)
+    assert "PGPASSWORD" not in env, f"{name}: the password would be in docker inspect (adr/0042 §6.3)"
+    assert isinstance((PROD[name].get("environment") or {}).get("PGPASSWORD"), Reset), name
+    assert env["PGPASSFILE"] == "/run/secrets/pgpass"
+    assert _secret_targets(name).get("pgpass") == env["PGPASSFILE"], name
+
+
+def test_only_the_services_with_a_database_get_its_password() -> None:
+    holders = sorted(name for name in KEPT if "pgpass" in _secret_targets(name))
+    assert holders == DB_SERVICES
+    assert [name for name in KEPT if "postgres-password" in _secret_targets(name)] == ["postgres"]
+
+
+def test_postgres_creates_its_cluster_with_the_password_from_a_file() -> None:
+    env = _environment("postgres")
+    assert "POSTGRES_PASSWORD" not in env, "the image refuses POSTGRES_PASSWORD next to POSTGRES_PASSWORD_FILE"
+    assert env["POSTGRES_PASSWORD_FILE"] == _secret_targets("postgres")["postgres-password"]
+
+
+def test_every_reader_of_the_password_file_runs_as_root() -> None:
+    """One pgpass file with mode 0600 serves all readers only while they share a user (plan M6-06 §2.1).
+
+    The services run the stages `app` and `search` of backend/Dockerfile, which set no USER, and nothing here changes
+    the user or drops the capability that lets root read a file of `earthx`. Should one of them ever run as another
+    user, it needs a copy of the file owned by that user, and deploy/check-secrets.sh a line for it.
+    """
+    dockerfile = (REPO / "backend" / "Dockerfile").read_text(encoding="utf-8")
+    stages = re.split(r"^FROM ", dockerfile, flags=re.M)[1:]
+    for stage in stages:
+        name = stage.split("\n", 1)[0].split(" AS ")[-1].strip()
+        if name in ("app", "search"):
+            assert not re.search(r"^USER ", stage, re.M), f"stage {name} sets a USER"
+    assert re.search(r"^FROM app AS search$", dockerfile, re.M)
+    for name in [*DB_SERVICES, "postgres"]:
+        for key in ("user", "cap_drop", "userns_mode"):
+            assert _effective(name, key) is None, f"{name}: {key}"
 
 
 def test_the_key_files_lie_outside_the_checkout() -> None:
     secrets = PROD_FILE["secrets"]
     keys = {f"{own}-{part}" for own in S3_SERVICES.values() for part in ("access-key", "secret-key")}
-    assert set(secrets) == keys | {"proxy-basic-auth"}
+    assert set(secrets) == keys | {"proxy-basic-auth", "postgres-password", "pgpass"}
     for name, entry in secrets.items():
         assert set(entry) == {"file"}, f"{name}: only a file, never an inline value"
         assert re.fullmatch(r"\$\{EARTHX_SECRETS_DIR:\?[^}]+\}/[a-z0-9-]+/[a-z_]+", entry["file"]), name
@@ -262,8 +316,8 @@ def test_the_key_files_lie_outside_the_checkout() -> None:
 
 def test_it_names_no_value_of_a_secret() -> None:
     for name in KEPT:
-        for variable in _plain(PROD[name].get("environment")) or {}:
-            if SECRET_NAME.search(variable) and not variable.endswith("_FILE"):
+        for variable, value in (_plain(PROD[name].get("environment")) or {}).items():
+            if SECRET_NAME.search(variable) and not variable.endswith("_FILE") and not isinstance(value, Reset):
                 pytest.fail(f"{name}: {variable} is set in compose.prod.yaml; it belongs in a file (adr/0042 §6.3)")
 
 
