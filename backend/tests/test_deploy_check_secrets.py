@@ -1,0 +1,373 @@
+"""The check of the secrets before a start (M6-06, `deploy/check-secrets.sh`; docs/plans/m6/m6-06-secrets.md §5, §8).
+
+Each test builds a throwaway secrets directory with random values in `tmp_path`, breaks one thing and runs the script
+with the user of the test as owner. No server, no Docker. Every run also checks that neither stdout nor stderr carries
+a value, a part of one or a hash.
+"""
+
+from __future__ import annotations
+
+import os
+import pwd
+import re
+import secrets
+import shutil
+import subprocess
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[2]
+SCRIPT = REPO / "deploy" / "check-secrets.sh"
+SETUP = REPO / "deploy" / "setup.sh"
+PROD = REPO / "compose.prod.yaml"
+EXAMPLE = REPO / ".env.prod.example"
+ME = pwd.getpwuid(os.getuid()).pw_name
+BCRYPT_ALPHABET = "./ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+# A run sees no variable of the CI or the session that could stand in for a setting.
+CLEAN_ENV = {"PATH": os.environ["PATH"], "LANG": "C.UTF-8"}
+
+
+def _script_array(name: str) -> list[str]:
+    match = re.search(rf"^{name}=\((.*?)\)", SCRIPT.read_text(encoding="utf-8"), re.S | re.M)
+    assert match, name
+    return match.group(1).split()
+
+
+@dataclass
+class Secrets:
+    """A valid secrets directory; `values` holds every value written, for the check of the output."""
+
+    root: Path
+    values: dict[str, str] = field(default_factory=dict)
+    settings: dict[str, str] = field(default_factory=dict)
+
+    @property
+    def env_file(self) -> Path:
+        return self.root / "compose.env"
+
+    def write(self, rel: str, value: str, mode: int = 0o600) -> None:
+        path = self.root / rel
+        path.parent.mkdir(mode=0o700, exist_ok=True)
+        path.write_text(value + "\n", encoding="utf-8")
+        path.chmod(mode)
+        self.values[rel] = value
+
+    def write_settings(self, extra: str = "") -> None:
+        lines = [f"{name}={value}" for name, value in self.settings.items()]
+        self.env_file.write_text("# settings of the test\n" + "\n".join(lines) + "\n" + extra, encoding="utf-8")
+        self.env_file.chmod(0o640)
+
+    def run(self, *args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+        result = subprocess.run(
+            ["bash", str(SCRIPT), "--dir", str(self.root), "--owner", ME, *args],
+            capture_output=True,
+            text=True,
+            env={**CLEAN_ENV, **(env or {})},
+            check=False,
+        )
+        _assert_no_value_in(result.stdout + result.stderr, self.values.values())
+        return result
+
+
+def _assert_no_value_in(output: str, values: object) -> None:
+    assert "$2a$" not in output and "$2b$" not in output and "$2y$" not in output, "a bcrypt hash in the output"
+    for value in values:  # type: ignore[attr-defined]
+        for word in re.split(r"[\s:]+", value):
+            if len(word) < 6 or word in ("postgres", "earthx"):
+                continue
+            for start in range(len(word) - 5):
+                assert word[start : start + 6] not in output, "a part of a value in the output"
+
+
+def _bcrypt() -> str:
+    return "$2a$14$" + "".join(secrets.choice(BCRYPT_ALPHABET) for _ in range(53))
+
+
+@pytest.fixture
+def box(tmp_path: Path) -> Secrets:
+    root = tmp_path / "secrets"
+    root.mkdir(mode=0o700)
+    root.chmod(0o700)
+    box = Secrets(root)
+    password = secrets.token_hex(32)
+    box.write("postgres/password", password)
+    box.write("postgres/pgpass", f"postgres:5432:earthx:earthx:{password}")
+    for process in ("s3-api", "s3-tiler", "s3-jobs"):
+        box.write(f"{process}/access_key", secrets.token_hex(10).upper())
+        box.write(f"{process}/secret_key", secrets.token_urlsafe(30))
+    box.write("proxy/basic_auth", f"otto {_bcrypt()}")
+    box.settings = {
+        "POSTGRES_USER": "earthx",
+        "POSTGRES_DB": "earthx",
+        "POSTGRES_PASSWORD": "",
+        "EARTHX_SECRETS_DIR": str(root),
+        "EARTHX_DOMAIN": "platform.invalid",
+        "EARTHX_ACME_CA": "https://acme-staging-v02.api.letsencrypt.org/directory",
+        "S3_BUCKET": "bucket-of-the-test",
+        **{
+            f"EARTHX_IMAGE_{kind}": f"ghcr.io/owner/{kind.lower()}@sha256:{secrets.token_hex(32)}"
+            for kind in ("POSTGRES", "APP", "SEARCH", "FRONTEND")
+        },
+    }
+    box.write_settings()
+    return box
+
+
+def _fails(result: subprocess.CompletedProcess[str]) -> list[str]:
+    return [line[6:] for line in result.stdout.splitlines() if line.startswith("FAIL  ")]
+
+
+# --- a valid directory ------------------------------------------------------------------------------------------
+
+def test_a_valid_directory_passes(box: Secrets) -> None:
+    result = box.run()
+    assert result.returncode == 0, result.stdout
+    assert _fails(result) == []
+    assert re.search(r"^check-secrets: all \d+ checks passed$", result.stdout, re.M)
+    assert result.stderr == ""
+
+
+def test_the_settings_may_be_0600_too(box: Secrets) -> None:
+    box.env_file.chmod(0o600)
+    assert box.run().returncode == 0
+
+
+def test_the_environment_wins_over_the_file_as_in_compose(box: Secrets) -> None:
+    """deploy/release.sh (M6-07) may pass the images as variables."""
+    image = box.settings.pop("EARTHX_IMAGE_APP")
+    box.settings["S3_BUCKET"] = ""
+    box.write_settings()
+    assert box.run(env={"EARTHX_IMAGE_APP": image, "S3_BUCKET": "bucket"}).returncode == 0
+
+
+def test_a_missing_directory_stops_at_once(tmp_path: Path) -> None:
+    box = Secrets(tmp_path / "nowhere")
+    result = box.run()
+    assert result.returncode == 1
+    assert _fails(result) == ["secrets dir: missing or not a directory"]
+
+
+# --- one thing broken each --------------------------------------------------------------------------------------
+
+def _rewrite(rel: str, value: str, mode: int = 0o600) -> Callable[[Secrets], None]:
+    return lambda box: box.write(rel, value, mode)
+
+
+def _chmod(rel: str, mode: int) -> Callable[[Secrets], None]:
+    return lambda box: (box.root / rel).chmod(mode)
+
+
+def _settings(**changes: str | None) -> Callable[[Secrets], None]:
+    def apply(box: Secrets) -> None:
+        for name, value in changes.items():
+            if value is None:
+                box.settings.pop(name, None)
+            else:
+                box.settings[name] = value
+        box.write_settings()
+
+    return apply
+
+
+def _remove(rel: str) -> Callable[[Secrets], None]:
+    return lambda box: (box.root / rel).unlink()
+
+
+def _link(rel: str) -> Callable[[Secrets], None]:
+    def apply(box: Secrets) -> None:
+        path = box.root / rel
+        target = box.root.parent / "elsewhere"
+        target.write_text(path.read_text(encoding="utf-8"), encoding="utf-8")
+        target.chmod(0o600)
+        path.unlink()
+        path.symlink_to(target)
+
+    return apply
+
+
+def _value_of(rel: str, into: str) -> Callable[[Secrets], None]:
+    """A harmless name in the settings, but the value of a secret."""
+    return lambda box: box.write_settings(f"{into}={box.values[rel]}\n")
+
+
+def _shared_key(box: Secrets) -> None:
+    box.write("s3-tiler/access_key", box.values["s3-api/access_key"])
+
+
+def _pgpass(**fields: str) -> Callable[[Secrets], None]:
+    def apply(box: Secrets) -> None:
+        parts = dict(zip(("host", "port", "db", "user", "password"), box.values["postgres/pgpass"].split(":"), strict=True))
+        parts.update(fields)
+        box.write("postgres/pgpass", ":".join(parts.values()))
+
+    return apply
+
+
+BROKEN: dict[str, tuple[Callable[[Secrets], None], str]] = {
+    "file missing": (_remove("s3-tiler/secret_key"), "s3-tiler/secret_key: missing or not a regular file"),
+    "file is a link": (_link("s3-jobs/access_key"), "s3-jobs/access_key: missing or not a regular file"),
+    "file empty": (_rewrite("s3-api/secret_key", ""), "s3-api/secret_key: empty"),
+    "only spaces": (_rewrite("s3-api/secret_key", "   \t "), "s3-api/secret_key: empty"),
+    "two lines": (_rewrite("s3-jobs/secret_key", "a" * 20 + "\n" + "b" * 20), "s3-jobs/secret_key: more than one line"),
+    "carriage return": (
+        _rewrite("s3-jobs/secret_key", "c" * 20 + "\r"),
+        "s3-jobs/secret_key: carriage return (written on Windows?)",
+    ),
+    "space at the end": (_rewrite("s3-api/access_key", "AKEY1234 "), "s3-api/access_key: space at the start or end"),
+    "placeholder": (_rewrite("s3-api/secret_key", "changeme-changeme-12"), "s3-api/secret_key: looks like a placeholder"),
+    "placeholder in brackets": (_rewrite("s3-jobs/access_key", "<tbd-zq9w7k>"), "s3-jobs/access_key: looks like a placeholder"),
+    "pgpass 0644": (_chmod("postgres/pgpass", 0o644), "postgres/pgpass: mode 0644, want 0600"),
+    "pgpass 0640, refused by libpq": (_chmod("postgres/pgpass", 0o640), "postgres/pgpass: mode 0640, want 0600"),
+    "basic auth 0640": (_chmod("proxy/basic_auth", 0o640), "proxy/basic_auth: mode 0640, want 0600"),
+    "directory 0755": (_chmod(".", 0o755), "secrets dir: mode 0755, want 0700"),
+    "subdirectory 0750": (_chmod("postgres", 0o750), "postgres/: mode 0750, want 0700"),
+    "settings 0644": (lambda box: box.env_file.chmod(0o644), "settings: mode 0644, want 0640 or 0600"),
+    "password not hex": (
+        lambda box: (_rewrite("postgres/password", "ABCDEF" + "g" * 40)(box), _pgpass(password="ABCDEF" + "g" * 40)(box)),
+        "postgres/password: want at least 32 characters of 0-9a-f (openssl rand -hex 32)",
+    ),
+    "password short": (
+        lambda box: (_rewrite("postgres/password", "abc123")(box), _pgpass(password="abc123")(box)),
+        "postgres/password: want at least 32 characters of 0-9a-f (openssl rand -hex 32)",
+    ),
+    "pgpass with another password": (
+        _pgpass(password=secrets.token_hex(32)),
+        "postgres/pgpass: password differs from postgres/password",
+    ),
+    "pgpass with another user": (_pgpass(user="someone"), "postgres/pgpass: user differs from POSTGRES_USER"),
+    "pgpass with another database": (_pgpass(db="other"), "postgres/pgpass: database differs from POSTGRES_DB"),
+    "pgpass with another host": (_pgpass(host="localhost"), "postgres/pgpass: host and port must be postgres:5432"),
+    "pgpass is the bare password": (
+        lambda box: box.write("postgres/pgpass", box.values["postgres/password"]),
+        "postgres/pgpass: want postgres:5432:<db>:<user>:<password>",
+    ),
+    "short access key": (_rewrite("s3-tiler/access_key", "ab12"), "s3-tiler/access_key: want at least 8 characters"),
+    "secret key with a space inside": (
+        _rewrite("s3-tiler/secret_key", "abcdefgh ijklmnopqr"),
+        "s3-tiler/secret_key: want at least 16 characters",
+    ),
+    "two processes, one key": (_shared_key, "s3-api and s3-tiler share the same access_key; each process has its own key"),
+    "basic auth in clear text": (
+        _rewrite("proxy/basic_auth", "otto hunter2hunter2"),
+        "proxy/basic_auth: want '<user> <bcrypt hash>' from caddy hash-password",
+    ),
+    "setting empty": (_settings(S3_BUCKET=""), "settings: S3_BUCKET is missing or empty"),
+    "setting missing": (_settings(EARTHX_DOMAIN=None), "settings: EARTHX_DOMAIN is missing or empty"),
+    "secret key in the settings": (
+        _settings(S3_SECRET_KEY="abcdefghijklmnopqrstuv"),
+        "settings: S3_SECRET_KEY has a value; secrets belong in files under the secrets dir",
+    ),
+    "token in the settings": (
+        _settings(GITHUB_TOKEN="ghtokenvalue123"),
+        "settings: GITHUB_TOKEN has a value; secrets belong in files under the secrets dir",
+    ),
+    "PGPASSWORD in the settings": (
+        _settings(PGPASSWORD="abcdefabcdef"),
+        "settings: PGPASSWORD has a value; secrets belong in files under the secrets dir",
+    ),
+    "access key id in the settings": (
+        _settings(AWS_ACCESS_KEY_ID="AKIDVALUE12"),
+        "settings: AWS_ACCESS_KEY_ID has a value; secrets belong in files under the secrets dir",
+    ),
+    "value of a secret under another name": (
+        _value_of("s3-jobs/secret_key", "NOTE"),
+        "settings: contain the value of s3-jobs/secret_key",
+    ),
+    "hash in the settings": (_settings(LOCK=_bcrypt()), "settings: LOCK holds a key or a hash"),
+    "private key in the settings": (
+        _settings(APP="-----BEGIN PRIVATE KEY-----abc"),
+        "settings: APP holds a key or a hash",
+    ),
+    "postgres password with a value": (
+        _settings(POSTGRES_PASSWORD="abcdef"),
+        "settings: POSTGRES_PASSWORD must be there and empty (the password lies in postgres/password)",
+    ),
+    "postgres password not listed": (
+        _settings(POSTGRES_PASSWORD=None),
+        "settings: POSTGRES_PASSWORD must be there and empty (the password lies in postgres/password)",
+    ),
+    "another secrets dir": (
+        _settings(EARTHX_SECRETS_DIR="/etc/earthx/other"),
+        "settings: EARTHX_SECRETS_DIR is not the checked directory",
+    ),
+    "line without a name": (lambda box: box.write_settings("just text\n"), "settings: line 13 is not NAME=value"),
+    "settings missing": (lambda box: box.env_file.unlink(), "settings: "),
+}
+
+
+@pytest.mark.parametrize("name", sorted(BROKEN))
+def test_each_broken_thing_is_reported_and_fails(box: Secrets, name: str) -> None:
+    breaking, message = BROKEN[name]
+    breaking(box)
+    result = box.run()
+    assert result.returncode == 1, result.stdout
+    assert any(line.startswith(message) for line in _fails(result)), _fails(result)
+    assert re.search(r"^check-secrets: \d+ problem\(s\) in \d+ checks$", result.stdout, re.M)
+
+
+def test_another_owner_is_reported(box: Secrets) -> None:
+    result = subprocess.run(
+        ["bash", str(SCRIPT), "--dir", str(box.root), "--owner", "someone-else"],
+        capture_output=True,
+        text=True,
+        env=CLEAN_ENV,
+        check=False,
+    )
+    _assert_no_value_in(result.stdout + result.stderr, box.values.values())
+    assert result.returncode == 1
+    assert f"secrets dir: owner {ME}, want someone-else" in _fails(result)
+    assert f"postgres/pgpass: owner {ME}, want someone-else" in _fails(result)
+
+
+def test_postgres_password_in_the_environment_fails(box: Secrets) -> None:
+    result = box.run(env={"POSTGRES_PASSWORD": "abcdef"})
+    assert result.returncode == 1
+    assert _fails(result) == ["settings: POSTGRES_PASSWORD must be there and empty (the password lies in postgres/password)"]
+
+
+@pytest.mark.parametrize("args", [["--nonsense"], ["--dir"], ["--owner"], ["--env-file"], ["--dir", ""]])
+def test_wrong_arguments_check_nothing(box: Secrets, args: list[str]) -> None:
+    result = subprocess.run(["bash", str(SCRIPT), *args], capture_output=True, text=True, env=CLEAN_ENV, check=False)
+    assert result.returncode == 2
+    assert "ok " not in result.stdout and "FAIL" not in result.stdout
+
+
+# --- the script beside compose.prod.yaml, .env.prod.example and setup.sh ----------------------------------------
+
+def test_it_checks_every_file_compose_mounts() -> None:
+    mounted = sorted(re.findall(r"^    file: \$\{EARTHX_SECRETS_DIR:\?[^}]+\}/(\S+)$", PROD.read_text(encoding="utf-8"), re.M))
+    assert len(mounted) == len(re.findall(r"^  [a-z0-9-]+:\n    file: ", PROD.read_text(encoding="utf-8"), re.M))
+    assert sorted(_script_array("SECRET_FILES")) == mounted
+
+
+def test_it_checks_every_setting_compose_requires() -> None:
+    required = set(re.findall(r"\$\{([A-Z][A-Z0-9_]*):\?", PROD.read_text(encoding="utf-8")))
+    assert set(_script_array("SETTINGS")) == required | {"POSTGRES_USER", "POSTGRES_DB"}
+
+
+def test_the_example_names_every_setting_and_holds_no_value() -> None:
+    lines = [line for line in EXAMPLE.read_text(encoding="utf-8").splitlines() if line and not line.startswith("#")]
+    pairs = [line.split("=", 1) for line in lines]
+    assert all(len(pair) == 2 for pair in pairs), "only NAME= lines and comments"
+    assert [value for _, value in pairs if value] == [], "no example values in the repo"
+    assert {name for name, _ in pairs} == set(_script_array("SETTINGS")) | {"POSTGRES_PASSWORD"}
+
+
+def test_git_ignores_the_link_and_keeps_the_example() -> None:
+    if shutil.which("git") is None or not (REPO / ".git").exists():
+        pytest.skip("no git checkout")
+    assert subprocess.run(["git", "check-ignore", "-q", ".env"], cwd=REPO, check=False).returncode == 0
+    assert subprocess.run(["git", "check-ignore", "-q", ".env.prod.example"], cwd=REPO, check=False).returncode == 1
+
+
+def test_setup_links_each_checkout_to_the_settings_and_the_defaults_agree() -> None:
+    setup = SETUP.read_text(encoding="utf-8")
+    script = SCRIPT.read_text(encoding="utf-8")
+    assert "SECRETS_DIR=/etc/earthx/secrets" in setup and "DIR=/etc/earthx/secrets" in script
+    assert "SETTINGS=$SECRETS_DIR/compose.env" in setup and "ENV_FILE=${ENV_FILE:-$DIR/compose.env}" in script
+    assert 'as_service git -C "$dir" check-ignore -q .env || die' in setup
+    assert 'as_service ln -s "$SETTINGS" "$dir/.env"' in setup
+    assert "SERVICE_USER=earthx" in setup and "OWNER=earthx" in script

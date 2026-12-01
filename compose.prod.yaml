@@ -40,17 +40,35 @@ x-app: &app
   ports: !reset []
   logging: *logging
 
-x-search: &search
+# M6-06 (H3 = 1, adr/0042 §6.3): the password of Postgres as a file, never in the environment. libpq, and asyncpg in
+# api, read PGPASSFILE (`postgres:5432:<db>:<user>:<password>`, mode 0600) when PGPASSWORD is unset. Every service that
+# reads it runs as root in its container, so one file serves all of them (docs/plans/m6/m6-06-secrets.md §2.1).
+x-db-env: &db-env
+  PGPASSWORD: !reset null
+  PGPASSFILE: /run/secrets/pgpass
+
+x-db-secret: &db-secret
+  source: pgpass
+  target: /run/secrets/pgpass
+
+# A service that connects to Postgres.
+x-db: &db
   <<: *app
+  environment: *db-env
+  secrets:
+    - *db-secret
+
+x-search: &search
+  <<: *db
   image: ${EARTHX_IMAGE_SEARCH:?the search image with digest (M6-07)}
 
 x-worker: &worker
-  <<: *app
+  <<: *db
   image: ${EARTHX_IMAGE_WORKER:?the worker image with digest (M6-07)}
 
 # One step of a harvest run (M6-10 runs them one after another): I/O-bound, waits on hosts.
 x-harvest-step: &harvest-step
-  <<: *app
+  <<: *db
   deploy:
     resources:
       limits: {memory: 4g, cpus: "2"}
@@ -103,12 +121,19 @@ services:
     environment:
       # adr/0042 §5.2, G3 = 1: only here. Works only on an empty data directory, i.e. the first start on the server.
       POSTGRES_INITDB_ARGS: --data-checksums
+      # M6-06: read once by the image's entrypoint, as root, when it creates the cluster; later only ALTER ROLE changes
+      # the password (docs/betrieb.md, rotation).
+      POSTGRES_PASSWORD: !reset null
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres-password
+    secrets:
+      - source: postgres-password
+        target: /run/secrets/postgres-password
     deploy:
       resources:
         limits: {memory: 28g, cpus: "8"}
 
   pgstac-migrate:
-    <<: *app
+    <<: *db
     deploy:
       resources:
         limits: {memory: 1g, cpus: "1"}
@@ -116,6 +141,7 @@ services:
   catalog-load:
     <<: *search
     environment:
+      <<: *db-env
       EARTHX_PROFILE: cloud
     # Embeds the new entries of the search (M5-23: 64 texts/s on 4 cores).
     deploy:
@@ -123,8 +149,9 @@ services:
         limits: {memory: 4g, cpus: "4"}
 
   materialize:
-    <<: *app
+    <<: *db
     environment:
+      <<: *db-env
       EARTHX_PROFILE: cloud
     deploy:
       resources:
@@ -133,6 +160,7 @@ services:
   harvest:
     <<: *harvest-step
     environment:
+      <<: *db-env
       EARTHX_PROFILE: cloud
 
   harvest-report:
@@ -147,6 +175,7 @@ services:
   harvest-tick:
     <<: *harvest-step
     environment:
+      <<: *db-env
       EARTHX_PROFILE: cloud
 
   harvest-linkcheck:
@@ -173,7 +202,10 @@ services:
   measure-tiles:
     <<: *measure
     environment:
+      <<: *db-env
       EARTHX_PROFILE: cloud
+    secrets:
+      - *db-secret
 
   bev-probe:
     <<: *measure
@@ -193,7 +225,7 @@ services:
     <<: *search
     restart: unless-stopped
     environment:
-      <<: *s3-env
+      <<: [*s3-env, *db-env]
       EARTHX_PROFILE: cloud
       EARTHX_SOURCE_INSTANCES: "1"
       EARTHX_PUBLIC_URL: *public-url
@@ -201,6 +233,7 @@ services:
     # The key files of M6-06 at the paths docker-compose.yml names in S3_*_KEY_FILE.
     volumes: !reset []
     secrets:
+      - *db-secret
       - source: s3-api-access-key
         target: /run/secrets/objectstore/access_key
       - source: s3-api-secret-key
@@ -216,14 +249,15 @@ services:
         limits: {memory: 4g, cpus: "4"}
 
   tiler:
-    <<: *app
+    <<: *db
     restart: unless-stopped
     environment:
-      <<: *s3-env
+      <<: [*s3-env, *db-env]
       EARTHX_PROFILE: cloud
       EARTHX_SOURCE_INSTANCES: "1"
     volumes: !reset []
     secrets:
+      - *db-secret
       - source: s3-tiler-access-key
         target: /run/secrets/objectstore/access_key
       - source: s3-tiler-secret-key
@@ -242,9 +276,10 @@ services:
     <<: *worker
     restart: unless-stopped
     environment:
-      <<: *s3-env
+      <<: [*s3-env, *db-env]
     volumes: !reset []
     secrets:
+      - *db-secret
       - source: s3-jobs-access-key
         target: /run/secrets/objectstore/access_key
       - source: s3-jobs-secret-key
@@ -260,9 +295,10 @@ services:
         limits: {memory: 8g, cpus: "4"}
 
   harvester:
-    <<: *app
+    <<: *db
     restart: unless-stopped
     environment:
+      <<: *db-env
       EARTHX_HARVESTER_SCHEDULE: "on"
       EARTHX_PROFILE: cloud
     depends_on: !override
@@ -323,8 +359,13 @@ volumes:
   proxy-config:
   proxy-logs:
 
-# The key files of each process, written by Otto (M6-06), mode 0600, outside the checkout.
+# The files of M6-06 (docs/plans/m6/m6-06-secrets.md §3), written by Otto, mode 0600, outside the checkout.
+# deploy/check-secrets.sh checks each of them before a start.
 secrets:
+  postgres-password:
+    file: ${EARTHX_SECRETS_DIR:?absolute directory of the key files (M6-06)}/postgres/password
+  pgpass:
+    file: ${EARTHX_SECRETS_DIR:?absolute directory of the key files (M6-06)}/postgres/pgpass
   s3-api-access-key:
     file: ${EARTHX_SECRETS_DIR:?absolute directory of the key files (M6-06)}/s3-api/access_key
   s3-api-secret-key:

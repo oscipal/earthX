@@ -314,6 +314,7 @@ Spalten: **Stufe** nach Projektplan §1.2; **PRs** geschätzt [A]; **FE** = Fron
 - **Abhängigkeiten:** M6-03 bis M6-06.
 - **Frontend:** nein. **Überschneidung:** `.github/` (die A-Reihe ändert dort nichts, soweit geplant).
 - **Nachtrag M6-05 (30.11.2026):** zwei Prüfschritte nach dem ersten Start auf dem Server, vor dem ersten Harvest-Lauf: `SHOW data_checksums` = `on` (`adr/0042` §5.2; sonst Volume leeren und neu anlegen) und O-M1, P1/P2 mit `cop-dem-glo-30` über `measure-tiles` (`adr/0042` §4.3, spätestens M6-13). Einzelheiten: `docs/plans/m6/m6-05-server-einrichten.md` §6.1, §6.2.
+- **Nachtrag M6-06 (01.12.2026):** `deploy/release.sh` ruft vor `up -d` `deploy/check-secrets.sh` auf und bricht bei Exit-Code ≠ 0 ab; die Images kommen in `compose.env` oder über die Umgebung von `release.sh` (die Umgebung gewinnt). Der Deploy-Schlüssel steht als S10 in `docs/betrieb.md` §9.1. M6-08, M6-09 und M6-10 tragen ihre Secret-Dateien in `SECRET_FILES` des Skripts ein (`docs/plans/m6/m6-06-secrets.md` §5).
 
 ### M6-08 — Backups und Wiederherstellung
 

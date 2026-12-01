@@ -342,3 +342,15 @@ Freigabekarte eingetragene Freigabe wirkt dagegen sofort in derselben Sitzung
    (`backend/tests/catalog/test_registry_loading.py`), rufen die Quellen aber
    nicht ab; Messungen fürs Onboarding macht Otto lokal. Die Variable
    `EARTHX_PROTOTYPE_SOURCES` bleibt in Sitzungen und CI ungesetzt.
+6. **Vermerk W2 (Betrieb in der Cloud, M6):** `WORKER_WORKDIR` nie zwischen Workern
+   teilen. Das Dokument beschreibt sonst die Umgebung der Cloud-Sitzung; der Vermerk
+   steht hier, weil `plans/m5/m5-27-abnahme.md` §15.4 ihn hier verlangt
+   (`plans/m5/m5-35-skalierbarkeit.md` §7 W2, von Otto am 29.11.2026 nach M6
+   zurückgestellt) und `adr/0042` §10.1 ihn als Voraussetzung eines zweiten Servers
+   nennt. Der Grund: Beim Start löscht jeder Worker alle Lauf- und Pyramiden-Ordner
+   unter `WORKER_WORKDIR` (`jobs/worker.py`, `_clear_workdir`). Zeigen mehrere Worker
+   auf denselben Ordner, löscht ein neu gestarteter Worker die Arbeit der anderen.
+   Ein Worker mit eigenem lokalen Ordner, wie heute, ist unbedenklich. Weitere Worker
+   bekommen je einen eigenen lokalen Ordner, kein gemeinsames Netzlaufwerk und kein
+   gemeinsames Volume. In Sitzungen und CI läuft kein zweiter Worker; der Vermerk
+   betrifft nur den Betrieb.

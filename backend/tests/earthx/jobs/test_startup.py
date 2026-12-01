@@ -236,10 +236,16 @@ def test_the_worker_does_not_start_without_configuration(
     _no_config_values(_messages(caplog))
 
 
+TOOLS_MISSING = "vector imports of the display way are off"
+
+
+@pytest.mark.parametrize("tools", [True, False], ids=["tools", "no-tools"])
 def test_switched_off_writes_exactly_one_warning_without_values(
-    environment: Store, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    environment: Store, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, tools: bool
 ) -> None:
+    """The missing import tools (A4 F1) have their own warning, counted apart from the switched-off check."""
     monkeypatch.setenv("S3_LIFECYCLE_CHECK", "off")
+    monkeypatch.setattr(main, "tools_present", lambda: tools)
 
     def must_not_run(store: Store) -> bool:
         raise AssertionError("the rule is read although the check is off")
@@ -247,9 +253,12 @@ def test_switched_off_writes_exactly_one_warning_without_values(
     monkeypatch.setattr(main, "lifecycle_ok", must_not_run)
     with caplog.at_level(logging.WARNING), TestClient(main.app) as client:
         assert client.get("/health").status_code == 200
-    warnings = [record for record in caplog.records if record.levelno == logging.WARNING]
-    assert len(warnings) == 1
-    assert "S3_LIFECYCLE_CHECK" in warnings[0].getMessage()
+    warnings = [record.getMessage() for record in caplog.records if record.levelno == logging.WARNING]
+    check = [message for message in warnings if "S3_LIFECYCLE_CHECK" in message]
+    missing = [message for message in warnings if message.startswith(TOOLS_MISSING)]
+    assert len(check) == 1
+    assert len(missing) == (0 if tools else 1)
+    assert len(warnings) == len(check) + len(missing), warnings
     _no_config_values(_messages(caplog))
 
 

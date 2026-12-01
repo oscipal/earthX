@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager
 
@@ -123,8 +124,17 @@ PGSTAC_COUNT_SETTINGS = {
 
 
 def postgres_settings() -> PostgresSettings:
-    """pgstac's settings from the environment, with :data:`PGSTAC_COUNT_SETTINGS` on every connection of its pool."""
-    settings = PostgresSettings()
+    """pgstac's settings from the environment, with :data:`PGSTAC_COUNT_SETTINGS` on every connection of its pool.
+
+    On the server the password is a file (M6-06, adr/0042 §6.3): with PGPASSFILE and without PGPASSWORD the DSN carries
+    no password, and asyncpg reads the file itself, as libpq does for the other pools. Without either, the start stops.
+    """
+    if "PGPASSWORD" in os.environ:
+        settings = PostgresSettings()
+    elif os.environ.get("PGPASSFILE"):
+        settings = PostgresSettings(pgpassword="")
+    else:
+        raise RuntimeError("the password of Postgres is missing: set PGPASSWORD, or PGPASSFILE on the server (M6-06)")
     server = ServerSettings(**{**settings.server_settings.model_dump(), **PGSTAC_COUNT_SETTINGS})
     return settings.model_copy(update={"server_settings": server})
 
