@@ -386,9 +386,9 @@ Nach §10 Schritt 13 (Secrets fertig), in dieser Reihenfolge [A]:
 
 ## 10. Umsetzung (PR 1 und PR 2)
 
-**PR 1** ([#488](https://github.com/oscipal/earthX/pull/488), Branch `claude/zen-mayer-k6a6h3`): `release.yml` mit dem Job `images`, zwei Schritte in `ci.yml`, `test_release_workflow.py`, dieser Plan, Log-Zeile. Nach dem Review nachgeschärft (§2.5).
+**PR 1** ([#488](https://github.com/oscipal/earthX/pull/488), Branch `claude/zen-mayer-k6a6h3`, gemergt am 01.12.2026): `release.yml` mit dem Job `images`, zwei Schritte in `ci.yml`, `test_release_workflow.py`, dieser Plan, Log-Zeile. Nach dem Review nachgeschärft (§2.5).
 
-**PR 2** ([#490](https://github.com/oscipal/earthX/pull/490), Branch `claude/m6-07-deploy`, Basis der Branch von PR 1, M8 = 1): `deploy/release.sh`, `deploy/ship.sh`, Job `deploy`, `setup.sh` (Benutzer `earthx` in `earthx-ssh`, `Match User earthx` mit `ForceCommand`, Verzeichnis `release`), Tests `test_deploy_release.py`, `test_deploy_ship.py`, Ergänzungen in `test_release_workflow.py` und `test_deploy_setup.py`; `docs/betrieb.md` Kopf, §1, §2, §4.1, §9, §10.1; Nachträge in `adr/0042` §6.2 und M6-Plan §5; Log-Zeile.
+**PR 2** ([#490](https://github.com/oscipal/earthX/pull/490), Branch `claude/m6-07-deploy`; bis zum Merge von PR 1 auf dessen Branch, danach mit `main` zusammengeführt und auf `main` umgestellt, M8 = 1): `deploy/release.sh`, `deploy/ship.sh`, Job `deploy`, `setup.sh` (Benutzer `earthx` in `earthx-ssh`, `Match User earthx` mit `ForceCommand`, Verzeichnis `release`), Tests `test_deploy_release.py`, `test_deploy_ship.py`, Ergänzungen in `test_release_workflow.py` und `test_deploy_setup.py`; `docs/betrieb.md` Kopf, §1, §2, §4.1, §9, §10.1; Nachträge in `adr/0042` §6.2 und M6-Plan §5; Log-Zeile.
 
 **Abweichungen vom Plan, beim Bauen entschieden:**
 
