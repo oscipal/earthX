@@ -357,8 +357,10 @@ old_head=$(git_co rev-parse HEAD)
 if [ "$probe" -eq 1 ]; then
   # Only the running release, so nothing of it may be new: no migration, no dump, nothing to forget.
   [ "$have_current" -eq 1 ] || { log "probe: no running release"; exit 1; }
-  [ "$new_commit" = "$cur_commit" ] && [ "${new_refs[*]}" = "${cur_refs[*]}" ] \
-    || { log "probe: only with the commit and the images of the running release (status)"; exit 1; }
+  if [ "$new_commit" != "$cur_commit" ] || [ "${new_refs[*]}" != "${cur_refs[*]}" ]; then
+    log "probe: only with the commit and the images of the running release (status)"
+    exit 1
+  fi
   log "probe-red: the running release again, then the way back"
 fi
 

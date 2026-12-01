@@ -58,7 +58,13 @@ def test_every_script_parses_and_stops_on_errors(path: Path) -> None:
 
 @pytest.mark.skipif(shutil.which("shellcheck") is None, reason="shellcheck is not installed")
 def test_shellcheck_finds_nothing() -> None:
-    subprocess.run(["shellcheck", "-x", *map(str, SCRIPTS)], check=True, cwd=DEPLOY)
+    # Findings differ between versions (0.11 in the session did not report SC2015 that the runner's did, M6-07), so
+    # a red run names the version and shows every finding.
+    version = subprocess.run(["shellcheck", "--version"], capture_output=True, text=True, check=False).stdout
+    result = subprocess.run(
+        ["shellcheck", "-x", *map(str, SCRIPTS)], capture_output=True, text=True, check=False, cwd=DEPLOY
+    )
+    assert result.returncode == 0, f"{version.strip()}\n\n{result.stdout}{result.stderr}"
 
 
 def test_every_file_setup_installs_is_in_the_repo() -> None:
