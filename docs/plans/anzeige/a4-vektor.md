@@ -436,6 +436,24 @@ Gebaut nach §3 und den Antworten, je Teil ein Commit:
 | Stichprobe: übernimmt das Urteil, tiefer gibt es bei der Quelle nichts zu fragen | `discovery/display_run.py` |
 | Zahlen im Lauf: `imports` (`requested`, `confirmed`, `kept`, `taken`), Abschnitt „Vektor-Importe“ in `display.txt` | `discovery/display_run.py` |
 
+**Nach dem zweiten Review (Subagent `reviewer`), gebaut:**
+- Ein wartender Import (`import_pending`, `extent_pending`) zählt im Schutz je Host und Profil nicht als „ohne Antwort“
+  und nicht unter den Befunden: Ein Rückstand des Workers sperrt keinen Host.
+- Ein bestandener Import kommt erst nach dem Schutz in den Block, nur wenn sein Ergebnis nicht geschützt ist und die
+  Fassung gerade bestätigt wurde. Mit der Fassung wandert das Ergebnis der Prüfung, Stapel und Lizenzstand bleiben:
+  `revoked_on` erreicht den Block weiter, ein Wechsel von Lizenz oder Herausgeber wird weiter erkannt. Die Freigabedatei
+  des alten Stapels meldet `catalog-load` danach als `stale` (ihr Fingerabdruck nennt die alte Fassung); das gibt nichts
+  frei und nimmt nichts zurück.
+- Ein sichtbarer Vektor-Block wird 20 Tage nach der letzten Bestätigung seiner Dateien fällig, nicht erst mit der
+  Rotation nach 30 Tagen, sonst liefen die Dateien vorher ab. Die `HEAD`-Anfragen laufen vor den Kartenbildern.
+- Ein Fehler des Laufs (Zeit, Speicher, ruhender Host …) nach dem letzten Versuch ist `unchecked` und wird nach
+  `retry_days` neu angefordert; ein Befund über die Datei bleibt `failed`.
+- Eine neue Fassung ersetzt einen Auftrag höchstens einmal je 7 Tage; während ein Import der Fassung des Blocks wartet
+  oder läuft, gibt es keinen `HEAD`. Eine nicht bestandene Prüfung wird nicht bestätigt und läuft nicht ab.
+- Kennt der Block die Ausdehnung seiner Daten, der Eintrag aber keine, ist das die Notiz `no_extent` (Regel 17 zählt).
+  Ein Fußabdruck als Punkt oder Linie zählt mindestens 0,1° × 0,1°.
+- Ein `HEAD`, der auf einen anderen Host weiterleitet, ist `redirect_offhost` (auch bei der Probe eines Kartendienstes).
+
 **Nachträge (Otto, 01.12.2026):** Eine Weiterleitung der Datei an einen anderen Host ist eine eigene Notiz
 `redirect_offhost` (gezählt unter „geprüft“ und in den Befunden je Host). Das Zugriffslog von `gateway` zählt bei einem
 Download die geschriebenen Bytes statt 0.
@@ -445,8 +463,8 @@ Download die geschriebenen Bytes statt 0.
   mehreren Datensätzen (F7 sinngemäß); gezählt im Lauf.
 - Gemischte Geometrien in einem Layer (Punkte und Flächen) bleiben gelistet (`geometry_mixed`); der Stil kennt je Ebene
   eine Geometrie.
-- Eine Weiterleitung der Datei an einen anderen Host wird nicht verfolgt (`address`): Die Allowlist des Imports kennt nur
-  den Host der Ressource (adr/0039 §8.6).
+- Eine Weiterleitung der Datei an einen anderen Host wird nicht verfolgt: Die Allowlist des Imports kennt nur den Host der
+  Ressource (adr/0039 §8.6). Seit Ottos Nachtrag ist das die eigene Notiz `redirect_offhost`.
 
 ## 14. Kleiner Probelauf bei Otto (`a4-vektor-probe`)
 
