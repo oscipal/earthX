@@ -25,7 +25,10 @@ REBOOT_TIMER = DEPLOY / "systemd" / "earthx-reboot.timer.in"
 FIREWALL_UNIT = DEPLOY / "systemd" / "earthx-firewall.service"
 DOCKER_USER_UNIT = DEPLOY / "systemd" / "earthx-docker-user.service"
 CHECK_SECRETS = DEPLOY / "check-secrets.sh"
-SCRIPTS = [SETUP, DOCKER_USER, HW_EVENT, REBOOT, CHECK_SECRETS]
+BACKUP = DEPLOY / "backup" / "earthx-backup.sh"
+PG_STEPS = DEPLOY / "backup" / "pg-steps.sh"
+PROBE = DEPLOY / "backup" / "probe-bucket.sh"
+SCRIPTS = [SETUP, DOCKER_USER, HW_EVENT, REBOOT, CHECK_SECRETS, BACKUP, PG_STEPS, PROBE]
 
 
 def text(path: Path) -> str:
@@ -72,6 +75,8 @@ PUBLIC_HOSTS = {
     "localhost",
     "acme-staging-v02.api.letsencrypt.org",
     "fsn1.your-objectstorage.com",
+    # The S3 endpoint of the backup at Scaleway, from the region in the settings (M6-08).
+    "s3.$REGION.scw.cloud",
 }
 
 
@@ -287,6 +292,10 @@ def test_neither_nftables_service_nor_ufw_manages_the_firewall() -> None:
     'usermod -aG docker "$SERVICE_USER"',
     "passwd -l root",
     "mdadm bind9-dnsutils age",
+    "rclone",
+    'put /usr/local/sbin/earthx-backup 0755 <"$HERE/backup/earthx-backup.sh"',
+    'put /usr/local/lib/earthx/backup-pg-steps.sh 0644 <"$HERE/backup/pg-steps.sh"',
+    "systemctl enable -q --now earthx-backup.timer",
 ])
 def test_a_required_step_is_there(needle: str) -> None:
     assert needle in text(SETUP)
