@@ -302,6 +302,8 @@ Ein Umzug ist eine Wiederherstellung nach dem Handbuch (M6-05, M6-08) plus eine 
 
 **Verworfen:** Uptime Kuma auf einer zweiten VM; Prometheus/Grafana von Anfang an (sechs Teile zu pflegen). Standort und AVV des externen Dienstes klärt M6-09 (M6-Plan §11, O11).
 
+**Nachtrag M6-09 (01.12.2026, Otto P1–P10):** Umgesetzt in `docs/plans/m6/m6-09-ueberwachung.md`; Betrieb in `docs/betrieb.md` §10.3, §12. Externer Dienst healthchecks.io für die Herzschläge, Better Stack nur für `/health` und das Zertifikat von außen (P1 = 1), Push über ntfy.sh mit zufälligem Thema als Secret (P2 = 1). Ein Wächter (`earthx-watch`, alle 5 min) meldet auf zwei Checks, „kritisch“ und „Warnung“, damit ein kritischer Befund nie hinter einer Warnung verschwindet; Alarm auf `checksum_failures` (G4) dort. Beszel nur über SSH-Tunnel und ohne eigene Alarme (P3, P4 = 1). Alle Logs im Journal: 14 Tage, höchstens 4 GiB (P7 = 1). Beim Dienst liegen nur Namen der Checks, Zeitpunkte, die Adresse des Servers und Befunde ohne Werte, keine Daten von Nutzern; ein AVV ist darum voraussichtlich nicht nötig [A, kein Rechtsrat], O11 bleibt für M6-12/M6-14.
+
 ---
 
 ## 7. Öffentlichkeit, Domain, ausgehende IP
