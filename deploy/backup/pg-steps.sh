@@ -44,9 +44,62 @@ PGSTAC_PATH="SELECT pg_catalog.set_config('search_path', 'pgstac, public', false
 # bootstrap superuser of another cluster does not [M, plan §3a]; the superuser restoring grants it instead.
 restore_globals() {
   local user=$PGUSER
+  local errors rc=0
+  errors=$(mktemp)
   grep -vxE "CREATE ROLE (\"$user\"|$user);" \
     | sed -E 's/^(GRANT .*) GRANTED BY [^;]+;$/\1;/' \
-    | psql -X -q -v ON_ERROR_STOP=1 -v VERBOSITY=sqlstate -d postgres >/dev/null
+    | psql -X -q -v ON_ERROR_STOP=1 -v VERBOSITY=sqlstate -d postgres -f - >/dev/null 2>"$errors" || rc=$?
+  [ "$rc" -eq 0 ] || explain "$errors" roles "$rc"
+  rm -f -- "$errors"
+  return "$rc"
+}
+
+# sqlclass SQLSTATE: the class of an SQLSTATE in words (PostgreSQL, Appendix A); never a value.
+sqlclass() {
+  case $1 in
+    53100) echo 'insufficient resources: disk full' ;;
+    53200) echo 'insufficient resources: out of memory' ;;
+    53*) echo 'insufficient resources' ;;
+    54*) echo 'program limit exceeded' ;;
+    42501) echo 'insufficient privilege' ;;
+    42883) echo 'undefined function' ;;
+    42704) echo 'undefined object' ;;
+    42P01) echo 'undefined table' ;;
+    42*) echo 'syntax error or access rule violation' ;;
+    58P01) echo 'system error: undefined file (an extension not in the image?)' ;;
+    58*) echo 'system error' ;;
+    0A*) echo 'feature not supported' ;;
+    22*) echo 'data exception' ;;
+    23*) echo 'integrity constraint violation' ;;
+    08*) echo 'connection exception' ;;
+    57*) echo 'operator intervention' ;;
+    XX*) echo 'internal error' ;;
+    *) echo 'see PostgreSQL, Appendix A' ;;
+  esac
+}
+
+# explain ERRORS WHAT RC [MAP]: why a restore failed, from psql's stderr (VERBOSITY=sqlstate: no message, no value)
+# and, for the database, the object of pg_restore's script the failing line belongs to: its `-- Name: …; Type: …;
+# Schema: …` header, without the owner. Then the free space where the cluster lies, for a disk that ran full.
+explain() {
+  local state line object
+  state=$(grep -oE 'ERROR: +[0-9A-Z]{5}' "$1" | head -n1 | grep -oE '[0-9A-Z]{5}$' || true)
+  line=$(grep -oE '^psql:[^:]*:[0-9]+:' "$1" | head -n1 | grep -oE '[0-9]+:$' | tr -d : || true)
+  if [ -n "$state" ]; then
+    printf 'restore: %s failed with SQLSTATE %s (%s), line %s of the script\n' "$2" "$state" "$(sqlclass "$state")" \
+      "${line:-?}"
+  elif [ -s "$1" ]; then
+    printf 'restore: %s failed (exit %s) without SQLSTATE: %s\n' "$2" "$3" "$(head -n1 "$1" | cut -c1-160)"
+  else
+    printf 'restore: %s failed (exit %s) without a message of psql (pg_restore, or no search path to set)\n' "$2" "$3"
+  fi
+  if [ -n "${4:-}" ] && [ -n "$line" ]; then
+    object=$(awk -F'\t' -v n="$line" '$1 <= n { h = $2 } END { print h }' "$4" | sed 's/; Owner: .*//')
+    printf 'restore: object %s\n' "${object:-before the first object}"
+  fi
+  if [ -n "${PGDATA:-}" ] && [ -d "$PGDATA" ]; then
+    printf 'restore: %s MB free where the cluster lies\n' "$(($(df --output=avail -B1 "$PGDATA" | tail -n1) / 1048576))"
+  fi
 }
 
 # restore: a custom dump from stdin into a fresh database, as SQL (pg_restore -f -), with the search path of
@@ -54,13 +107,22 @@ restore_globals() {
 # with the settings of the database; connected to postgres meanwhile. Never in parallel: a parallel restore of
 # partitioned tables can fail (M6 plan §4.4).
 restore() {
+  local map errors rc=0
+  map=$(mktemp)
+  errors=$(mktemp)
+  # awk passes the script on line for line (psql's line numbers are its own) and notes the line of every header
+  # `-- Name: …` or `-- Data for Name: …`, for explain.
   pg_restore -f - --clean --if-exists --create \
-    | awk -v empty="$EMPTY_PATH" -v pgstac="$PGSTAC_PATH" '
+    | awk -v empty="$EMPTY_PATH" -v pgstac="$PGSTAC_PATH" -v map="$map" '
+        /^-- (Data for )?Name: / { print NR "\t" substr($0, 4) > map; fflush(map) }
         !data && $0 == empty { print pgstac; set++; next }
         /^COPY / { data = 1 }
         { print }
         END { if (set == 0) exit 3 }' \
-    | psql -X -q -v ON_ERROR_STOP=1 -v VERBOSITY=sqlstate -d postgres >/dev/null
+    | psql -X -q -v ON_ERROR_STOP=1 -v VERBOSITY=sqlstate -d postgres -f - >/dev/null 2>"$errors" || rc=$?
+  [ "$rc" -eq 0 ] || explain "$errors" database "$rc" "$map"
+  rm -f -- "$map" "$errors"
+  return "$rc"
 }
 
 # check: pg_amcheck on heap and B-tree indexes (adr/0042 G4) and the data checksums of the cluster.
@@ -117,7 +179,7 @@ dump() {
 # decrypt with a fresh age key, restore into a cluster of its own under /tmp with data checksums, count, compare,
 # pg_amcheck. Runs as root (gosu is in the image); prints numbers and fixed words only; leaves nothing behind.
 roundtrip() {
-  local tmp=/tmp/earthx-rundlauf pgdata=/tmp/earthx-rundlauf/data t0 t sock size
+  local tmp=/tmp/earthx-rundlauf pgdata=/tmp/earthx-rundlauf/data t0 t sock size free need
   # One stream for the caller: PowerShell 5.1 turns lines on stderr into errors.
   exec 2>&1
   [ "$(id -u)" -eq 0 ] || { echo 'roundtrip: run as root in the container' >&2; return 2; }
@@ -127,7 +189,8 @@ roundtrip() {
   [ -n "${PGPASSWORD+set}" ] || printf -v PGPASSWORD '%s' "${POSTGRES_PASSWORD-}"
   export PGPASSWORD
   mkdir -p "$tmp" && chown postgres "$tmp" && chmod 0700 "$tmp"
-  trap 'rm -rf -- /tmp/earthx-rundlauf' EXIT
+  # Stop the copy's server first, also after a crash, so nothing writes while the directory goes.
+  trap 'gosu postgres pg_ctl -D /tmp/earthx-rundlauf/data -m immediate stop >/dev/null 2>&1; rm -rf -- /tmp/earthx-rundlauf' EXIT
   if ! command -v age >/dev/null; then
     echo 'age: installing from Debian'
     { apt-get update -q && apt-get install -y -q --no-install-recommends age; } >/dev/null 2>&1 \
@@ -138,34 +201,50 @@ roundtrip() {
   t0=$(date +%s)
   size=$(psql_value 'SELECT pg_database_size(current_database())')
   printf 'source: %s bytes in the database\n' "$size"
-  t=$(date +%s)
-  pg_dumpall --globals-only --no-role-passwords | age -R "$tmp/recipient" -o "$tmp/globals.sql.age"
-  dump 2>"$tmp/dump.log" | age -R "$tmp/recipient" -o "$tmp/db.dump.age" \
-    || { grep -v $'^manifest\t' "$tmp/dump.log" | head -n 20 >&2; return 1; }
-  grep $'^manifest\tcount\t' "$tmp/dump.log" | cut -f3- | sort >"$tmp/source.counts"
-  printf 'dump: %s bytes encrypted (globals %s), %s tables, %s rows, %s s\n' "$(stat -c %s "$tmp/db.dump.age")" \
-    "$(stat -c %s "$tmp/globals.sql.age")" "$(wc -l <"$tmp/source.counts")" \
-    "$(awk -F'\t' '{ s += $2 } END { print s + 0 }' "$tmp/source.counts")" "$(($(date +%s) - t))"
+  # The copy takes about the size of the source (tables and indexes), the build of the indexes sorts in temporary
+  # files, and the WAL stays below max_wal_size. The dump is not kept: it streams from pg_dump through age into
+  # the restore. A full disk ended the first run with SQLSTATE 53100 (plan §4b).
+  free=$(df --output=avail -B1 /tmp | tail -n1 | tr -d ' ')
+  need=$((size * 3 / 2 + 1073741824))
+  printf 'space: %s MB free under /tmp, %s MB wanted\n' "$((free / 1048576))" "$((need / 1048576))"
+  if [ "$free" -lt "$need" ]; then
+    echo 'roundtrip: not enough space for the copy; free space in the disk of Docker (Docker Desktop: Settings,'
+    echo '  Resources, Disk usage limit; or docker system df / docker builder prune), then run it again'
+    return 1
+  fi
 
-  t=$(date +%s)
   sock=$tmp
   gosu postgres initdb -D "$pgdata" --data-checksums -U "$PGUSER" >/dev/null 2>&1
-  gosu postgres pg_ctl -D "$pgdata" -o "-c listen_addresses='' -k $sock -c maintenance_work_mem=512MB" \
-    -l "$tmp/server.log" -w start >/dev/null
-  if ! age -d -i "$tmp/identity" "$tmp/globals.sql.age" | gosu postgres env -u PGPASSWORD PGHOST="$sock" PGUSER="$PGUSER" \
-    bash -o pipefail -c "$(declare -f restore_globals); restore_globals"; then
+  # wal_level minimal: a throwaway cluster needs no archive or replica, and builds indexes without WAL.
+  gosu postgres pg_ctl -D "$pgdata" -l "$tmp/server.log" -w start -o "-c listen_addresses='' -k $sock \
+    -c maintenance_work_mem=512MB -c wal_level=minimal -c max_wal_senders=0 -c max_wal_size=256MB" >/dev/null
+  t=$(date +%s)
+  if ! pg_dumpall --globals-only --no-role-passwords | age -R "$tmp/recipient" | tee >(wc -c >"$tmp/globals.bytes") \
+    | age -d -i "$tmp/identity" | gosu postgres env -u PGPASSWORD PGHOST="$sock" PGUSER="$PGUSER" PGDATA="$pgdata" \
+    bash -o pipefail -c "$(declare -f restore_globals explain sqlclass); restore_globals"; then
     echo 'restore: the roles failed'
     gosu postgres pg_ctl -D "$pgdata" -m immediate stop >/dev/null
     return 1
   fi
-  if ! age -d -i "$tmp/identity" "$tmp/db.dump.age" | gosu postgres env -u PGPASSWORD PGHOST="$sock" PGUSER="$PGUSER" \
-    EMPTY_PATH="$EMPTY_PATH" PGSTAC_PATH="$PGSTAC_PATH" bash -o pipefail -c "$(declare -f restore); restore"
+  # Dump, encryption, decryption and restore in one stream; tee counts the encrypted bytes for the cost (plan §8).
+  if ! dump 2>"$tmp/dump.log" | age -R "$tmp/recipient" | tee >(wc -c >"$tmp/dump.bytes") \
+    | age -d -i "$tmp/identity" | gosu postgres env -u PGPASSWORD PGHOST="$sock" PGUSER="$PGUSER" PGDATA="$pgdata" \
+    EMPTY_PATH="$EMPTY_PATH" PGSTAC_PATH="$PGSTAC_PATH" bash -o pipefail -c "$(declare -f restore explain sqlclass); restore"
   then
+    grep -v $'^manifest\t' "$tmp/dump.log" | head -n 20 || true
+    server_reason "$tmp/server.log"
     echo 'restore: the database failed'
     gosu postgres pg_ctl -D "$pgdata" -m immediate stop >/dev/null
     return 1
   fi
-  printf 'restore: %s s\n' "$(($(date +%s) - t))"
+  for _ in $(seq 1 50); do [ -s "$tmp/dump.bytes" ] && [ -s "$tmp/globals.bytes" ] && break; sleep 0.2; done
+  grep $'^manifest\tcount\t' "$tmp/dump.log" | cut -f3- | sort >"$tmp/source.counts"
+  printf 'dump: %s bytes encrypted (globals %s), %s tables, %s rows\n' "$(<"$tmp/dump.bytes")" \
+    "$(<"$tmp/globals.bytes")" "$(wc -l <"$tmp/source.counts")" \
+    "$(awk -F'\t' '{ s += $2 } END { print s + 0 }' "$tmp/source.counts")"
+  printf 'dump and restore: %s s; copy %s bytes, %s MB free under /tmp\n' "$(($(date +%s) - t))" \
+    "$(gosu postgres psql -X -q -A -t -h "$sock" -U "$PGUSER" -d "$PGDATABASE" -c 'SELECT pg_database_size(current_database())')" \
+    "$(($(df --output=avail -B1 /tmp | tail -n1) / 1048576))"
 
   t=$(date +%s)
   # shellcheck disable=SC2016 # COUNT_SQL comes through the environment of the inner shell
@@ -183,6 +262,13 @@ roundtrip() {
     printf 'roundtrip: FAILED, %s s in all\n' "$(($(date +%s) - t0))"
     return 1
   fi
+}
+
+# server_reason LOG: the lines of a server log that say why the server stopped (a full disk ends in PANIC, not in an
+# ERROR the client sees); only these lines, which name files, never rows.
+server_reason() {
+  grep -E 'PANIC|No space left on device|could not (write|extend|resize)' "$1" | head -n 3 | cut -c1-200 \
+    | sed 's/^/restore: server: /' || true
 }
 
 # compare SOURCE COPY: two files of `table<TAB>rows`; prints the numbers of the comparison and returns 1 on any

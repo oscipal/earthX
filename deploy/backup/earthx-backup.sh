@@ -284,7 +284,12 @@ load_set() {
   age -d -i "$IDENTITY" "$1/globals.sql.age" | in_container "$2" restore-globals || die "restore: the roles failed"
   log "roles: $(since "$t") s"
   t=$(date +%s)
-  cat "$1"/db.dump.age.* | age -d -i "$IDENTITY" | in_container "$2" restore || die "restore: the database failed"
+  if ! cat "$1"/db.dump.age.* | age -d -i "$IDENTITY" | in_container "$2" restore; then
+    # A full disk stops the server with PANIC; its log says so, without rows.
+    docker logs "$2" 2>&1 | grep -E 'PANIC|No space left on device|could not (write|extend|resize)' | head -n 3 \
+      | cut -c1-200 | sed 's/^/restore: server: /' || true
+    die "restore: the database failed"
+  fi
   log "data: $(since "$t") s"
 }
 
@@ -348,7 +353,8 @@ cmd_restore_test() {
   docker run -d --name "$copy" --label "$RESTORE_LABEL=1" --network "$net" --memory 8g --cpus 4 --shm-size 1g \
     -e POSTGRES_USER="$(container_env "$POSTGRES" POSTGRES_USER)" -e POSTGRES_DB="$(container_env "$POSTGRES" POSTGRES_DB)" \
     -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_INITDB_ARGS=--data-checksums \
-    "$PG_IMAGE" postgres -c maintenance_work_mem=1GB >/dev/null
+    "$PG_IMAGE" postgres -c maintenance_work_mem=1GB -c wal_level=minimal -c max_wal_senders=0 -c max_wal_size=1GB \
+    >/dev/null
   ready=0
   for _ in $(seq 1 "$READY_WAIT"); do
     # Over TCP: the image's first, temporary server listens on the socket only, while it sets the cluster up.

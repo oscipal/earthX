@@ -834,11 +834,43 @@ def test_a_restore_without_the_line_to_set_fails(container: dict[str, str], tmp_
     assert result.returncode != 0
 
 
-def test_a_failing_psql_fails_the_restore(container: dict[str, str], tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("line", "state", "words", "object_"),
+    [
+        (7, "42883", "undefined function", "Name: collections; Type: TABLE; Schema: pgstac"),
+        (9, "53100", "insufficient resources: disk full", "Data for Name: notes; Type: TABLE DATA; Schema: public"),
+        (2, "58P01", "system error: undefined file (an extension not in the image?)", "before the first object"),
+    ],
+)
+def test_a_failing_restore_names_sqlstate_class_and_object_but_no_value(
+    container: dict[str, str], tmp_path: Path, line: int, state: str, words: str, object_: str
+) -> None:
+    script = SCRIPT_OF_A_DUMP.replace(
+        "CREATE TABLE pgstac.collections", "-- Name: collections; Type: TABLE; Schema: pgstac; Owner: earthx\nCREATE TABLE pgstac.collections"
+    ).replace("COPY public.notes", "-- Data for Name: notes; Type: TABLE DATA; Schema: public; Owner: earthx\nCOPY public.notes")
+    pg_restore = f"cat > /dev/null; cat <<'EOF'\n{script}EOF\n"
+    psql = f'cat > /dev/null; echo "psql:<stdin>:{line}: ERROR:  {state}" >&2; exit 3\n'
+    result = _steps(container, tmp_path, "restore", "PGDMP", pg_restore=pg_restore, psql=psql)
+    assert result.returncode == 3
+    lines = result.stdout.splitlines()
+    assert f"restore: database failed with SQLSTATE {state} ({words}), line {line} of the script" in lines
+    assert f"restore: object {object_}" in lines
+    assert "earthx" not in result.stdout, "no owner"
+
+
+def test_a_restore_that_loses_its_server_says_where_it_was(container: dict[str, str], tmp_path: Path) -> None:
     pg_restore = f"cat > /dev/null; cat <<'EOF'\n{SCRIPT_OF_A_DUMP}EOF\n"
-    result = _steps(container, tmp_path, "restore", "PGDMP", pg_restore=pg_restore,
-                    psql='cat > /dev/null; echo "psql:<stdin>:7: ERROR:  42883" >&2; exit 3\n')
-    assert result.returncode == 3 and "42883" in result.stderr
+    psql = 'cat > /dev/null; echo "psql:<stdin>:6: server closed the connection unexpectedly" >&2; exit 2\n'
+    result = _steps(container, tmp_path, "restore", "PGDMP", pg_restore=pg_restore, psql=psql)
+    assert result.returncode == 2
+    assert "restore: database failed (exit 2) without SQLSTATE: psql:<stdin>:6: server closed" in result.stdout
+
+
+def test_failing_roles_name_their_sqlstate(container: dict[str, str], tmp_path: Path) -> None:
+    psql = 'cat > /dev/null; echo "psql:<stdin>:3: ERROR:  42501" >&2; exit 3\n'
+    result = _steps(container, tmp_path, "restore-globals", "CREATE ROLE x;\n", psql=psql)
+    assert result.returncode == 3
+    assert "restore: roles failed with SQLSTATE 42501 (insufficient privilege), line 3 of the script" in result.stdout
 
 
 def test_the_comparison_reports_numbers_only(tmp_path: Path) -> None:
