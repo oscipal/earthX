@@ -172,13 +172,12 @@ def test_no_service_publishes_a_port(name: str) -> None:
 
 
 @pytest.mark.parametrize("name", KEPT)
-def test_each_service_has_limits_and_rotated_logs(name: str) -> None:
+def test_each_service_has_limits_and_logs_into_the_journal(name: str) -> None:
     limits = _limits(name)
     assert 0 < _bytes(limits["memory"]) <= HOST_MEMORY
     assert 0 < float(limits["cpus"]) <= HOST_THREADS
-    logging = PROD[name]["logging"]
-    assert logging["driver"] == "local"
-    assert _bytes(logging["options"]["max-size"]) > 0 and int(logging["options"]["max-file"]) > 0
+    # M6-09 (P7 = 1): the journal keeps 14 days and at most 4 GiB (deploy/monitoring/journald.conf).
+    assert PROD[name]["logging"] == {"driver": "journald", "options": {"tag": "{{.Name}}"}}
 
 
 def test_the_limits_fit_the_server() -> None:

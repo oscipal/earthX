@@ -28,11 +28,11 @@
 name: earthx
 
 x-logging: &logging
-  # The local driver rotates by size and compresses; the 14 days of adr/0042 §6.5 are M6-09's.
-  driver: local
+  # M6-09 (P7 = 1): into the journal, which keeps 14 days and at most 4 GiB for everything (adr/0042 §6.5,
+  # deploy/monitoring/journald.conf); `docker logs` reads them back. The tag is the container's name.
+  driver: journald
   options:
-    max-size: "20m"
-    max-file: "5"
+    tag: "{{.Name}}"
 
 x-app: &app
   image: ${EARTHX_IMAGE_APP:?the app image with digest (M6-07)}
