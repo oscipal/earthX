@@ -159,6 +159,9 @@ effective=$(sshd -T 2>/dev/null)
 for want in 'permitrootlogin no' 'passwordauthentication no' 'kbdinteractiveauthentication no'; do
   grep -qx "$want" <<<"$effective" || die "sshd does not apply: $want"
 done
+# M6-07: for the service user sshd forces release.sh (read back for a connection as that user).
+grep -qx "forcecommand $RELEASE_COMMAND" <<<"$(sshd -T -C "user=$SERVICE_USER,host=localhost,addr=127.0.0.1" 2>/dev/null)" \
+  || die "sshd does not force release.sh for $SERVICE_USER"
 
 # --- 5. Host firewall -------------------------------------------------------------------------------------------
 step "5/12 firewall of the host: table inet earthx (22 limited, 80, 443)"

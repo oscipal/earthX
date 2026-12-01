@@ -279,6 +279,9 @@ def test_the_service_user_runs_only_release_sh_over_ssh() -> None:
     for setting in (["PermitTTY", "no"], ["AllowTcpForwarding", "no"], ["X11Forwarding", "no"], ["PermitTunnel", "no"]):
         assert setting in settings
     assert 'usermod -aG "$SSH_GROUP" "$SERVICE_USER"' in source
+    # setup.sh reads the effect back from sshd and stops when release.sh is not forced.
+    assert 'grep -qx "forcecommand $RELEASE_COMMAND"' in source
+    assert 'sshd -T -C "user=$SERVICE_USER' in source
     assert re.search(r'"\$DATA_DIR/ausgaben" "\$RELEASE_DIR"', source)
     assert re.search(r"^RELEASE_DIR=\$DATA_DIR/release$", source, re.M)
 
