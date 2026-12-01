@@ -63,12 +63,13 @@ Der Job `images` läuft nur, wenn alles gilt:
 
 ### 2.2 Bau
 
-Ein Job auf `ubuntu-24.04`, die vier Images nacheinander mit `docker/build-push-action` auf einem Buildx-Builder:
+Ein Job auf `ubuntu-24.04`, die vier Images (seit A4 fünf: dazu `worker`, `docs/plans/anzeige/a4-vektor.md`) nacheinander mit `docker/build-push-action` auf einem Buildx-Builder:
 
 | Image | Kontext, Stufe | Name in GHCR | Variable auf dem Server |
 |---|---|---|---|
 | Postgres (H2 = 1) | `compose/postgres` | `ghcr.io/<owner>/earthx-postgres` | `EARTHX_IMAGE_POSTGRES` |
 | App | `backend`, `app` | `ghcr.io/<owner>/earthx-app` | `EARTHX_IMAGE_APP` |
+| Worker (A4, Nachtrag 01.12.2026) | `backend`, `worker` | `ghcr.io/<owner>/earthx-worker` | `EARTHX_IMAGE_WORKER` |
 | Suche | `backend`, `search` | `ghcr.io/<owner>/earthx-search` | `EARTHX_IMAGE_SEARCH` |
 | Frontend | `frontend` | `ghcr.io/<owner>/earthx-frontend` | `EARTHX_IMAGE_FRONTEND` |
 

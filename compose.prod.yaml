@@ -293,6 +293,10 @@ services:
     deploy:
       resources:
         limits: {memory: 8g, cpus: "4"}
+    # The base sets the laptop's wall for the vector import (A4 F2, EARTHX_WORKER_MEMORY); Compose refuses two different
+    # limits, so on the server the one above is the only one. The import's own RSS limit (4 GB) stays below either.
+    mem_limit: !reset null
+    memswap_limit: !reset null
 
   harvester:
     <<: *db

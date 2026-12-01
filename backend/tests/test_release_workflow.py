@@ -25,6 +25,7 @@ IMAGES = {
     # name: (context, target)
     "postgres": ("compose/postgres", None),
     "app": ("backend", "app"),
+    "worker": ("backend", "worker"),
     "search": ("backend", "search"),
     "frontend": ("frontend", None),
 }
@@ -329,7 +330,7 @@ def _run_refs_step(tmp_path, **digests: str) -> subprocess.CompletedProcess[str]
     )
 
 
-def test_the_step_refs_gives_four_references_with_digest(tmp_path):
+def test_the_step_refs_gives_five_references_with_digest(tmp_path):
     result = _run_refs_step(tmp_path)
     assert result.returncode == 0, result.stderr
     lines = (tmp_path / "output").read_text().splitlines()
