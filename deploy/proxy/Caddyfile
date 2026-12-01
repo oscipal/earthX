@@ -1,0 +1,89 @@
+# The proxy of the server (M6-04; adr/0042 §7.1, §7.2; docs/plans/m6/m6-04-proxy-tls.md): one origin for the frontend,
+# api and tiler, with TLS from Let's Encrypt. Started by compose.prod.yaml (service `proxy`), which sets:
+#   EARTHX_DOMAIN         the public name, without scheme or path
+#   EARTHX_ACME_CA        the ACME directory: Let's Encrypt staging first, then production (plan §6)
+#   S3_PUBLIC_ENDPOINT    the endpoint signed result links point to, for the CSP (adr/0015 §6.3)
+# No name, address or secret in this file. backend/tests/compose/test_proxy.py keeps the paths below the same as the
+# proxy of frontend/vite.config.ts; deploy/proxy/check.sh runs this file against stand-ins (plan §5).
+
+# F10 = 1: no full address of a visitor in any log; no query string (AOIs, search terms) and no request headers.
+(redacted) {
+	format filter {
+		request>remote_ip ip_mask 24 48
+		request>client_ip ip_mask 24 48
+		request>remote_port delete
+		request>uri regexp \?.*$ ?
+		request>headers delete
+		resp_headers delete
+	}
+}
+
+{
+	# Only Let's Encrypt: the CAA record of the domain names it alone (plan §6).
+	acme_ca {$EARTHX_ACME_CA}
+	# Everything but the access log goes to stderr (Docker's log driver); an error names the request it failed on.
+	log default {
+		output stderr
+		import redacted
+	}
+}
+
+{$EARTHX_DOMAIN} {
+	# F10 = 1: kept 7 days. A file is rolled every day and dropped 6 days after its roll, so no line is older.
+	log {
+		output file /var/log/caddy/access.log {
+			roll_size 50MiB
+			roll_interval 24h
+			roll_keep_for 144h
+		}
+		import redacted
+	}
+	log_skip /health
+
+	# F6 = 1: closed until M6-12, except the health check of M6-09. The file holds `<user> <bcrypt hash>`, written by
+	# Otto with M6-06 (`caddy hash-password`); without it the proxy does not start.
+	@locked not path /health
+	basic_auth @locked {
+		import /run/secrets/proxy-basic-auth
+	}
+
+	encode zstd gzip
+
+	# Set when the response is written, so a header of api or tiler with the same name is replaced, not doubled.
+	# The CSP only reports until adr/0034 §9 T3 enforces it before the first key (M5-45).
+	header {
+		defer
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Content-Security-Policy-Report-Only "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: https://server.arcgisonline.com https://tiles.openfreemap.org; connect-src 'self' https://server.arcgisonline.com https://tiles.openfreemap.org {$S3_PUBLIC_ENDPOINT}; font-src 'self'; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+		-Server
+	}
+
+	handle /health {
+		reverse_proxy api:8000
+	}
+
+	# The same paths as the proxy of the dev server (frontend/vite.config.ts), each with its subpaths.
+	@api path /stac /stac/* /coverage /coverage/* /aoi /aoi/* /geocode /geocode/* /catalogue /catalogue/* /listed /listed/* /processing /processing/* /datasets /datasets/* /sitemap.xml /sitemaps /sitemaps/* /robots.txt
+	handle @api {
+		reverse_proxy api:8000
+	}
+
+	# Cache headers of the tiles pass through as the tiler sets them.
+	@tiler path /collections /collections/* /results /results/* /colormaps /colormaps/*
+	handle @tiler {
+		reverse_proxy tiler:8000
+	}
+
+	# The static files of the frontend image. Vite names its assets after their content; index.html is checked on every
+	# visit so a deploy reaches the browser at once.
+	handle {
+		root * /srv
+		@asset path /assets/*
+		@page not path /assets/*
+		header @asset Cache-Control "public, max-age=31536000, immutable"
+		header @page Cache-Control "no-cache"
+		file_server
+	}
+}
