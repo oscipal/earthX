@@ -1,10 +1,10 @@
 # M6-08 — Sicherung und Wiederherstellung
 
-**Stand:** 01.12.2026, **Fassung 1, Entwurf** (Fragen N1–N7 offen, §11). **Aufgabe:** M6-08 laut `docs/plans/m6/m6-server-und-konten.md` §5. **Stufe B**, zwei Draft-PRs (N7).
+**Stand:** 01.12.2026, **Fassung 2** (Antworten Otto N1–N7, §11a; PR 1 gebaut). **Aufgabe:** M6-08 laut `docs/plans/m6/m6-server-und-konten.md` §5. **Stufe B**, zwei Draft-PRs (N7 = 1): PR 1 Sicherung ([#491](https://github.com/oscipal/earthX/pull/491)), PR 2 Restore-Test und Wiederherstellung.
 
 **Grundlage:** `adr/0042` §5.3 (G4), §6.3 (K3), §6.4 (F9, G2), §13a; `adr/0033` §14 (Nachtrag M6-02); M6-Plan §4.4, §5 (M6-08, Nachtrag J3), §11 (O8); `docs/plans/m6/m6-05-server-einrichten.md` §3.6 (gemeinsame Sperre); `docs/plans/m6/m6-06-secrets.md` §3 (S6, S7), §5; `compose.prod.yaml`; `deploy/setup.sh`, `deploy/check-secrets.sh`, `deploy/firewall/`; `docs/betrieb.md` §6, §9, §10; `docs/lokale-pruefung.md`. Gelesen, nicht geändert: Draft-PRs von M6-07 ([#488](https://github.com/oscipal/earthX/pull/488), [#490](https://github.com/oscipal/earthX/pull/490)) mit `deploy/release.sh` und `docs/plans/m6/m6-07-deployment.md` (Stand 01.12.2026).
 
-**In diesem ersten Commit:** nur dieser Plan und eine Zeile im Entscheidungslog. Gebaut wird nach Ottos Antworten.
+**In PR 1:** dieser Plan; `deploy/backup/earthx-backup.sh`, `deploy/backup/pg-steps.sh`, `deploy/backup/probe-bucket.sh`; `deploy/systemd/earthx-backup.{service,timer}`; `deploy/setup.sh` (Paket `rclone`, Units in Schritt 8); `deploy/check-secrets.sh` (`HOST_FILES`, `HOST_SETTINGS`); `.env.prod.example`; Tests (`backend/tests/test_deploy_backup.py`, `test_deploy_check_secrets.py`, `test_deploy_setup.py`); `docs/betrieb.md` §1, §6, §9, §10.2, §11; Nachträge in `adr/0042` §6.4 und im M6-Plan §5, §11; Zeilen im Entscheidungslog.
 **Nicht angefasst:** `deploy/release.sh`, `.github/`, `.claude/`, `CLAUDE.md`, `frontend/`, `backend/earthx/`. Nichts bestellt, kein Konto, kein Bucket. Kein Secret, keine Adresse, kein Hostname, keine Konto-ID, kein Bucket-Name im Repo, im PR oder in einer Ausgabe; nur Variablen.
 
 Belegstufen wie in `adr/0042`: **M** in dieser Sitzung gemessen, **P** im Repo gelesen, **P\*** Quelle selbst gelesen (hier: Quelltext der Scaleway-Doku auf GitHub, `scaleway/docs-content`), **S** Suchtreffer oder Vorwissen, nicht selbst gelesen, **A** eigene Ableitung.
@@ -19,7 +19,8 @@ Belegstufen wie in `adr/0042`: **M** in dieser Sitzung gemessen, **P** im Repo g
 4. **Sperre:** die gemeinsame `/run/lock/earthx.lock` aus M6-05 (J3), keine neue. Neustart (`flock -n -x`) und Deploy (`release.sh` aus M6-07: `flock -x -w 1800`) laufen nie während Sicherung oder Restore-Test. Ob ein Harvest-Lauf parallel laufen darf: N4.
 5. **Rechte des Schlüssels** (N1): eigenes Scaleway-Projekt, eine Application ohne IAM-Rechte, eine Bucket Policy erlaubt ihr nur `PutObject`, `GetObject`, `ListBucket`. Bei Scaleway wirken Deny-Regeln nicht, und das IAM-Set „Objekte schreiben“ enthielte `PutObjectRetention` und `PutBucketObjectLockConfiguration` [P\*]. Ob das so trägt, prüfen Proben beim Anlegen (§7).
 6. **Tests ohne Server und ohne Scaleway:** pytest mit Attrappen für `docker`, `rclone`, `age`, `age-keygen` und `curl`; ein `local-check`-Block macht bei Otto einen echten Durchlauf gegen die lokale Datenbank (§9). Den echten Upload prüft Otto beim Go-Live (`docs/betrieb.md` §10).
-7. **Kosten** bei Scaleway: rund 0,50–3 € je Monat netto, je nach Größe des Dumps (§8).
+7. **Kosten** bei Scaleway: vorläufig rund 0,50–3 € je Monat vor Steuern, je nach Größe des Dumps; gerechnet wird mit der Größe aus dem `local-check` (§8).
+8. **Befund [M]:** Ein Dump mit pgstac lässt sich mit `pg_restore` direkt nicht einspielen; der Weg über SQL mit gesetztem `search_path` geht (§3a). Das betrifft auch den lokalen Dump vor Migrationen aus M6-07 (§10).
 
 ## 1. Umfang
 
@@ -71,6 +72,24 @@ Ein Skript `deploy/backup/earthx-backup.sh` mit Unterbefehlen; `setup.sh` legt e
 
 **Was ein Fehler im Dump bedeutet:** Ist eine Seite auf der Platte beschädigt, scheitert `pg_dump` mit einem Prüfsummenfehler (`adr/0042` §5.3); der Herzschlag bleibt aus, M6-09 alarmiert.
 
+## 3a. Befund: Dump und Einspielen mit pgstac [M]
+
+Gemessen am 01.12.2026 in der Sitzung mit Postgres 16.15, PostGIS 3.4.2, pgstac 0.9.12 (`pypgstac migrate`), echtem `age` 1.1 und `earthx-backup backup` (nur `docker` durch einen lokalen Aufruf und der Upload durch ein Verzeichnis ersetzt). Probedaten synthetisch: eine Collection mit 400 Items in 14 Monats-Partitionen (`partition_trunc = month`, zwei Ebenen) und eine Tabelle mit 50 000 Zeilen; während der Sicherung schrieb ein zweiter Prozess 40 × 1000 Zeilen in dieselbe Tabelle.
+
+| Schritt | Ergebnis |
+|---|---|
+| Sicherung | Exit 0; 31 Tabellen, 102 959 Zeilen im Manifest; der Dump liest den Schnappschuss der Zählung |
+| Prüfung vor dem Upload, erste Fassung | **scheiterte** ab ~1,5 MB: `pg_restore --list` liest nur das Inhaltsverzeichnis, `age` starb an SIGPIPE. Behoben: der Schritt liest den Rest mit (`pg-steps.sh toc`); Test mit 5 MB |
+| `pg_restore --clean --if-exists --create` in einen neuen Cluster mit `--data-checksums` | **scheitert**: `function st_makeenvelope(…) does not exist` beim Anlegen von `pgstac.collections`. Der Dump setzt beim Einspielen `search_path` leer; die generierte Spalte `geometry` ruft `pgstac.collection_geom`, die PostGIS ohne Schema aufruft |
+| `pg_restore -f -` (SQL), darin die Zeile `SELECT pg_catalog.set_config('search_path', '', false);` durch `'pgstac, public'` ersetzt, dann `psql -v ON_ERROR_STOP=1` | geht; 0,6 s |
+| Zählung der Kopie gegen das Manifest | **gleich**: 31 Tabellen, 102 959 Zeilen, obwohl die Quelle inzwischen weitergeschrieben hatte (Schnappschuss) |
+| `pg_amcheck --install-missing --heapallindexed` | Exit 0 |
+| `SHOW data_checksums` in der Kopie | `on` |
+| `search_path` der Rollen `pgstac_*` | in Quelle und Kopie `pgstac, public` (aus `pg_dumpall --globals-only`) |
+| Indizes in `pgstac`, Suche über pgstac (`search`, Collection mit 400 Items) | 65 und 400 in Quelle und Kopie |
+
+**Folgen:** PR 2 spielt über das SQL ein, ersetzt die Zeile nur vor den ersten Daten (sie steht dort zweimal: am Anfang und nach `\connect`) und prüft, dass sie ersetzt wurde. Ein Satz Rollen braucht beim Ziel nur das Weglassen von `CREATE ROLE <POSTGRES_USER>;`. Das beantwortet O8 (M6-Plan §11) für pgstac 0.9.12; der `local-check` mit Ottos Datenbank prüft es mit echten Daten nach.
+
 ## 4. Restore-Test und Wiederherstellung (PR 2)
 
 `earthx-backup restore-test` (monatlich, Timer):
@@ -80,7 +99,7 @@ Ein Skript `deploy/backup/earthx-backup.sh` mit Unterbefehlen; `setup.sh` legt e
 3. **RPO:** Liste des Buckets (`ListBucket`), vollständige Sätze der letzten 31 Tage. Ausgegeben: Alter des neuesten Satzes in Stunden und die größte Lücke zwischen zwei Sätzen bzw. bis jetzt. Dazu das Alter des ältesten Objekts: über 33 Tage heißt, der Lifecycle löscht nicht (offener Punkt O-S2, §7).
 4. **RTO beginnt:** neuesten vollständigen Satz holen (`GetObject`).
 5. **Wegwerf-Container:** `docker network create --internal`, dann `docker run -d` aus dem Image des laufenden `postgres` (gleiche Fassung von PostGIS, pgvector und pgstac-Schema; M6-Plan §4.4 „Extensions müssen auf dem Ziel in gleicher Fassung da sein“), mit `--data-checksums` wie in Produktion, `POSTGRES_HOST_AUTH_METHOD=trust` (nur im internen Netz, kein Passwort nötig), Grenzen 8 GB und 4 Threads, Label `earthx.restore-test`. Daten in einem anonymen Volume, das `docker rm -v` mit entfernt.
-6. **Einspielen** genau wie beim Totalverlust: Rollen über `psql -v ON_ERROR_STOP=1` (die Zeile `CREATE ROLE <POSTGRES_USER>` entfällt, die Rolle legt das Image an), dann `pg_restore --clean --if-exists --create --exit-on-error -d postgres` aus `age -d` über stdin. `--create` bringt die Einstellungen der Datenbank mit (`ALTER DATABASE … SET`, u. a. `search_path`; M6-Plan §4.4); ohne `-j`, weil paralleles Einspielen partitionierter Tabellen scheitern kann (pgstac; O8). Nie entschlüsselt auf der Platte.
+6. **Einspielen** genau wie beim Totalverlust: Rollen über `psql -v ON_ERROR_STOP=1` (die Zeile `CREATE ROLE <POSTGRES_USER>` entfällt, die Rolle legt das Image an), dann `age -d` → `pg_restore -f - --clean --if-exists --create` → `search_path` gesetzt (§3a) → `psql -v ON_ERROR_STOP=1 -d postgres`. `--create` bringt die Einstellungen der Datenbank mit (`ALTER DATABASE … SET`; M6-Plan §4.4); ein Strom, also nie parallel (paralleles Einspielen partitionierter Tabellen kann scheitern; O8). Nie entschlüsselt auf der Platte.
 7. **Zählen** in der Kopie mit derselben Abfrage wie Schritt 3 der Sicherung, Vergleich mit dem Manifest: jede Tabelle gleich, keine fehlt, keine zu viel. Ausgabe nur Zahlen (Tabellen, Zeilen, Abweichungen).
 8. **`pg_amcheck`** (`--install-missing`, Heap und B-Tree; G4) und `SHOW data_checksums` = `on` in der Kopie. Grenze [A]: Die Indizes der Kopie sind beim Einspielen neu gebaut; `pg_amcheck` prüft also Heap und Neubau, nicht die Indizes der Produktion (`adr/0042` §5.3).
 9. **`catalog-load`** mit dem Image des laufenden `api` (Stufe `search`) gegen die Kopie, im internen Netz, `EARTHX_PROFILE=cloud`. Seine Ausgabe geht in eine Arbeitsdatei; ausgegeben werden nur Exit-Code und Dauer. **RTO endet** hier.
@@ -95,7 +114,7 @@ Ein Skript `deploy/backup/earthx-backup.sh` mit Unterbefehlen; `setup.sh` legt e
 
 | # | Secret | Datei unter `EARTHX_SECRETS_DIR` | Form (geprüft in `check-secrets.sh`) |
 |---|---|---|---|
-| S6 | Schlüssel der Application bei Scaleway | `backup/s3_access_key`, `backup/s3_secret_key` | Zugriffsschlüssel `SCW` + 17 Zeichen `[A-Z0-9]`, geheimer Schlüssel UUID [S, Form der Scaleway-Schlüssel]; verschieden von allen Schlüsseln von Hetzner |
+| S6 | Schlüssel der Application bei Scaleway | `backup/s3_access_key`, `backup/s3_secret_key` | je eine Zeile, mindestens 16 Zeichen `A-Z a-z 0-9 + / = . _ -` (die genaue Form bei Scaleway ist nur S, darum nicht enger); verschieden von allen Schlüsseln von Hetzner |
 | S7 | age-Schlüssel | `backup/age_recipient`, `backup/age_identity` | Empfänger eine Zeile `age1…`; Identität eine oder mehrere Zeilen `AGE-SECRET-KEY-1…` (die alte bleibt nach einer Rotation 30 Tage darin, `docs/betrieb.md` §9.3), Kommentare `#` erlaubt |
 | S16 (neu) | Herzschlag der Sicherung | `monitoring/backup_heartbeat_url` | Datei muss da sein; leer = aus, sonst eine Zeile `https://…` |
 | S17 (neu, N6) | Herzschlag des Restore-Tests | `monitoring/restore_test_heartbeat_url` | wie S16 |
@@ -108,7 +127,9 @@ S9 („Token bzw. Adressen der Herzschläge“, M6-09) bleibt für die übrigen 
 
 ## 6. Werkzeug für S3 (N2)
 
-**Vorschlag: `rclone` aus Ubuntus Paketquelle** (24.04: 1.60.1 [P\*, packages.ubuntu.com]), installiert in `setup.sh` Schritt 2.
+**Entschieden (N2 = 1 mit Bedingung): `rclone` aus Ubuntus Paketquelle**, 24.04 „noble“, universe, Paket `rclone` **1.60.1+dfsg-3ubuntu0.24.04.6** (`rclone version`: `v1.60.1-DEV`) [P\*, packages.ubuntu.com; M], installiert in `setup.sh` Schritt 2.
+
+**Bedingung geprüft [M]:** Das Paket lief in der Sitzung gegen einen lokalen Mitschreib-Server (S3-API, gibt jede Kopfzeile aus). Mit den Schaltern des Skripts schickt rclone je Datei **genau einen PUT mit `Content-MD5`**, der zum Inhalt passt (3 MB und 300 MB), ohne `x-amz-checksum-*`, ohne Lock-Kopfzeilen, ohne `Transfer-Encoding`, ohne HEAD vor oder nach dem PUT. Ohne `--no-check-dest --s3-no-head` kommt je ein HEAD davor und danach dazu (`GetObject`, erlaubt, aber unnötig). Lesen: `ListBucket` (Liste), HEAD und GET. Das offizielle Image per Digest ist damit nicht nötig.
 
 - Beim einzelnen PUT einer lokalen Datei setzt es `Content-MD5` [P\*, Quelltext `backend/s3/s3.go` v1.60.1]. AWS verlangt bei Object Lock eine Prüfsumme je PUT; ob Scaleway das auch tut, sagt die Doku nicht [P\*, offen]. Mit Teilen ≤ 4 GiB (§3 Schritt 5) bleibt jeder Upload ein einzelner PUT, also gibt es keinen abgebrochenen Multipart-Upload, den der Schlüssel aufräumen müsste (dafür bräuchte er `AbortMultipartUpload`, das bei Scaleway zum Set „Löschen“ gehört [P\*]).
 - Konfiguration nur über Umgebungsvariablen des einen Aufrufs (`RCLONE_CONFIG_…`), Schlüssel aus den Dateien gelesen; `--s3-no-check-bucket`, damit es nie einen Bucket anlegen will.
@@ -120,26 +141,28 @@ Belege: Scaleway-Doku im Quelltext (`scaleway/docs-content`, Seiten zu Object Lo
 
 - **Object Lock:** COMPLIANCE wird unterstützt; dann kann niemand vor Ablauf löschen, auch nicht der Besitzer [P\*]. Nur mit Versionierung, die sich danach nicht mehr abschalten lässt [P\*]. Aktivieren beim Anlegen des Buckets; die **Standard-Aufbewahrung** (COMPLIANCE, 30 Tage) lässt sich derzeit nur über die S3-API setzen, nicht in der Console [P\*]. Ob der Support von Scaleway löschen kann, steht nicht in der Doku (O-S1).
 - **Rechte:** IAM-Rechte gelten je Projekt, nicht je Bucket. Das Set `ObjectStorageObjectsWrite` enthält `PutObjectRetention` und `PutBucketObjectLockConfiguration`, `ObjectStorageObjectsDelete` enthält `DeleteObject`, `DeleteObjectVersion`, `AbortMultipartUpload` [P\*]. Bucket Policies (Version `2023-04-17`) erlauben nur; „Deny statements are therefore useless“; sobald eine Policy da ist, hat nur Zugriff, wer darin steht, auch der Besitzer muss eingetragen sein, behält aber immer das Recht, die Policy zu ändern [P\*].
-- **Daraus der Vorschlag (N1 = 1):** eigenes Projekt nur für die Sicherung; Application `earthx-backup` ohne Permission Set; Bucket Policy: Application nur `s3:PutObject`, `s3:GetObject` auf `<bucket>/*` und `s3:ListBucket` auf `<bucket>`; Otto als Benutzer mit `s3:*`. Bucket, Lock und Lifecycle ändert nur Otto, mit einem eigenen Schlüssel mit Ablauf nach einem Tag. API-Schlüssel der Application ohne Ablauf, Rotation jährlich (`adr/0042` §6.3), weil ein Ablauf die Sicherung still beenden würde; Scaleway kann Ablaufdaten erzwingen, aber nicht nachträglich ändern [P\*].
-- **Lifecycle:** Regel 1 `Expiration` nach 31 Tagen (bei Versionierung entsteht nur eine Löschmarke), Regel 2 `NoncurrentVersionExpiration` nach 1 Tag, Regel 3 `ExpiredObjectDeleteMarker`; alle mit Prefix `earthx/` [P\*]. Wie Scaleway eine noch gesperrte Version behandelt, steht nicht in der Doku (O-S2); nach S3 bleibt sie bis zum Ablauf der Sperre [S]. Der Restore-Test meldet das Alter des ältesten Objekts (§4 Schritt 3).
-- **Proben beim Anlegen** (Otto, `docs/betrieb.md` §10, mit dem Schlüssel der Application): PUT einer Probedatei geht; GET und LIST gehen; DELETE der Version, `PutObjectRetention` mit kürzerer Frist, `PutObjectLockConfiguration` und `PutBucketLifecycleConfiguration` werden abgelehnt; mit Ottos eigenem Schlüssel wird DELETE der Version wegen COMPLIANCE abgelehnt. Ein Fehlschlag einer Probe heißt: kein Go-Live der Sicherung, Rückmeldung an diese Sitzung. Gibt die Bucket Policy der Application ohne IAM-Set gar keinen Zugriff, ist der Ersatz `ObjectStorageObjectsRead` plus `ObjectStorageObjectsWrite` mit derselben Policy; ob die Policy dann `PutObjectRetention` sperrt, zeigt dieselbe Probe.
+- **Entschieden (N1 = 1):** eigenes Projekt nur für die Sicherung; Application `earthx-backup` ohne Permission Set; Bucket Policy: Application nur `s3:PutObject`, `s3:GetObject` auf `<bucket>/*` und `s3:ListBucket` auf `<bucket>`; Otto als Benutzer mit `s3:*`. **Was rclone zwingend braucht, einzeln [M, §6]:** Hochladen nur `PutObject` (ein PUT je Datei; kein Multipart, also weder `ListMultipartUploadParts` noch `AbortMultipartUpload`; `--s3-no-check-bucket` statt `CreateBucket`/`HeadBucket`); Lesen `GetObject` (HEAD, GET) und `ListBucket` (Liste der Sätze). Ausdrücklich nicht: `PutObjectRetention`, `PutObjectLegalHold`, `BypassGovernanceRetention`, alles an Bucket, Lock, Policy und Lebenszyklus. Bucket, Lock und Lifecycle ändert nur Otto, mit einem eigenen Schlüssel mit Ablauf nach einem Tag. API-Schlüssel der Application ohne Ablauf, Rotation jährlich (`adr/0042` §6.3), weil ein Ablauf die Sicherung still beenden würde; Scaleway kann Ablaufdaten erzwingen, aber nicht nachträglich ändern [P\*].
+- **Lifecycle** (mit dem Zusatz von Otto): Regel 1 `Expiration` nach 31 Tagen (bei Versionierung entsteht nur eine Löschmarke) und `NoncurrentVersionExpiration` nach 1 Tag, Regel 2 `ExpiredObjectDeleteMarker` (verwaiste Löschmarken); für den ganzen Bucket, damit auch die Probeobjekte unter `probe/` ablaufen [P\*]. Wortlaut in `docs/betrieb.md` §10.2. Wie Scaleway eine noch gesperrte Version behandelt, steht nicht in der Doku (O-S2); nach S3 bleibt sie bis zum Ablauf der Sperre [S]. Der Restore-Test meldet das Alter des ältesten Objekts (§4 Schritt 3).
+- **Proben beim Anlegen** (Otto, `docs/betrieb.md` §10.2 Schritt 9, Skript `deploy/backup/probe-bucket.sh` im Container der AWS CLI 2.22.35 per Digest): PUT mit `Content-MD5`, GET und LIST gehen, das neue Objekt ist ≥ 29 Tage COMPLIANCE gesperrt; DELETE (Löschmarke und Version), kürzere Sperrfrist, Legal Hold, Lock-Konfiguration, Lebenszyklus, Policy und Versionierung werden abgelehnt (jeder Versuch sendet, was schon da ist, und ändert darum nichts, falls er durchgeht); **ein PUT mit kürzerer Sperrfrist im Kopf (`x-amz-object-lock-retain-until-date`) wird abgelehnt oder ignoriert, danach zeigt das Objekt die Standardfrist** (Zusatz Otto); mit Ottos eigenem Schlüssel wird DELETE der Version wegen COMPLIANCE abgelehnt, auch mit Bypass. Ein Fehlschlag einer Probe heißt: kein Go-Live der Sicherung, Rückmeldung an diese Sitzung. Gibt die Bucket Policy der Application ohne IAM-Set gar keinen Zugriff, ist der Ersatz `ObjectStorageObjectsRead` plus `ObjectStorageObjectsWrite` mit derselben Policy; ob die Policy dann `PutObjectRetention` sperrt, zeigt dieselbe Probe.
 - **Konto:** eigenes Scaleway-Konto, nie über das Hetzner-Konto erreichbar (S13); 2FA (TOTP oder Passkey) für den Besitzer [P\*], Wiederherstellungscodes nach S14. Die Application kommt nicht in die Console [P\*].
 
-**Offen, nur mit Konto prüfbar:** O-S1 Löschen durch den Support in COMPLIANCE; O-S2 Lifecycle gegen laufende Sperre; O-S3 ob ein PUT ohne `Content-MD5` abgelehnt wird (für rclone ohne Belang, es schickt ihn); O-S4 Preis netto und Mindestdauer (§8).
+**Offen, nur mit Konto prüfbar:** O-S1 Löschen in COMPLIANCE: laut Scaleway-Doku (Object Storage Concepts) löschen nur der Ablauf der Sperre oder das Löschen des Kontos (Otto, 01.12.2026); die Probe beim Anlegen bleibt. O-S2 Lifecycle gegen laufende Sperre, alte Versionen und verwaiste Löschmarken: Prüfung nach 33 Tagen (`docs/betrieb.md` §10.2 Schritt 12), danach monatlich im Restore-Test. O-S3 ob ein PUT ohne `Content-MD5` abgelehnt wird: nur notiert, rclone schickt ihn. O-S4 Mindestdauer (§8).
 
 ## 8. Kosten (N3)
 
-Preise bei Scaleway [S, Suchtreffer der Preisseite, Ergebnisse widersprüchlich; Seite selbst aus der Sitzung nicht erreichbar]: Standard Multi-AZ 0,01606 €/GB im Monat, One Zone 0,00803 €/GB, Ausgang 75 GB im Monat frei, Anfragen frei; ältere Treffer nennen 0,0146 bzw. 0,012 €/GB. Netto oder brutto und eine Mindestdauer: nicht geklärt (O-S4).
+Preise bei Scaleway **laut Preisseite, vor Steuern** (Otto, 01.12.2026; korrigiert gegenüber Fassung 1): Standard Multi-AZ **0,0146 €/GB** im Monat, One Zone **0,012 €/GB** (nicht die Hälfte); Ausgang 75 GB im Monat frei, Anfragen frei [S]. Mindestdauer: offen (O-S4).
+
+**Vorläufig:** Die Größe je Nacht unten ist geschätzt. Gerechnet wird mit der gemessenen Größe aus dem `local-check` `m6-08-rundlauf` (PR 2, Auftrag Otto); dann ersetzt sie diese Tabelle.
 
 Größe je Nacht [A, nach M6-07 §3.4a]: anfangs unter 1 GB, bei 10⁶ gelisteten Einträgen 3–6 GB. Im Bucket liegen rund 32 Sätze (30 Tage Sperre plus 1–2 Tage Lifecycle).
 
 | Dump je Nacht | im Bucket | Multi-AZ | One Zone |
 |---|---|---|---|
-| 1 GB | ~32 GB | ~0,51 € | ~0,26 € |
-| 3 GB | ~96 GB | ~1,54 € | ~0,77 € |
-| 6 GB | ~192 GB | ~3,08 € | ~1,54 € |
+| 1 GB | ~32 GB | ~0,47 € | ~0,38 € |
+| 3 GB | ~96 GB | ~1,40 € | ~1,15 € |
+| 6 GB | ~192 GB | ~2,80 € | ~2,30 € |
 
-Der monatliche Restore-Test lädt einen Satz (≤ 6 GB) und bleibt in der Freimenge. `adr/0042` §11 rechnete ~1,50 €; das passt für ~3 GB je Nacht.
+Der monatliche Restore-Test lädt einen Satz (≤ 6 GB) und bleibt in der Freimenge. `adr/0042` §11 rechnete ~1,50 €; das passt für ~3 GB je Nacht. Multi-AZ kostet gegenüber One Zone 0,0026 €/GB mehr, bei 96 GB rund 0,25 € im Monat (N3 = 1).
 
 ## 9. Tests
 
@@ -162,9 +185,13 @@ Der monatliche Restore-Test lädt einen Satz (≤ 6 GB) und bleibt in der Freime
 | `restore` gegen eine Datenbank mit Tabellen, oder `api` läuft | verweigert, nichts geändert |
 | falsche Argumente | Exit 2 |
 | `check-secrets.sh` | je neue Datei: fehlt, leer (wo nicht erlaubt), zu offen, falsche Form, Platzhalter, S6 gleich einem Hetzner-Schlüssel; Herzschlag leer erlaubt, `http://` abgelehnt |
+| Prüfung vor dem Upload | `pg-steps.sh toc` liest einen Strom von 5 MB bis zum Ende, auch wenn `pg_restore` früher aufhört (sonst SIGPIPE, §3a) |
+| `probe-bucket.sh` (Attrappe `aws`) | alles wie gewollt → Exit 0; je eine Probe, die durchgeht (DELETE, kürzere Sperrfrist, Lock, Lebenszyklus, kurze Frist im Kopf wirkt, Otto löscht eine gesperrte Version) → `FAIL`, Exit 1; kurze Frist im Kopf abgelehnt → `ok`; kein Schlüssel und kein Bucket in der Ausgabe |
 | Gleichlauf | `setup.sh` installiert jede Unit unter `deploy/systemd/earthx-backup*`, `earthx-restore-test*`; `.env.prod.example` nennt die neuen Einstellungen; shellcheck (wenn da), `bash -n`, kein Host und keine Adresse in den neuen Dateien |
 
-**In der Sitzung [M], vor PR 2:** derselbe Weg mit echtem `pg_dump`, `pg_restore`, `pg_amcheck` und `age` gegen den Postgres 16 der Sitzung (mit pgstac), in einen zweiten Cluster mit `initdb --data-checksums`; Ergebnis im Plan. Das beantwortet O8 (Partitionen von pgstac, Rollen, `search_path`) so weit, wie es die Sitzung zeigt.
+**In der Sitzung [M], gelaufen mit PR 1:** derselbe Weg mit echtem `pg_dump`, `pg_restore`, `pg_amcheck` und `age` gegen den Postgres 16 der Sitzung (mit pgstac), in einen zweiten Cluster mit `initdb --data-checksums`; Ergebnis §3a. rclone 1.60.1 gegen einen Mitschreib-Server: §6.
+
+**Gegenproben PR 1 [M]:** Manifest zuerst hochgeladen → 2 Tests rot; Sperre nicht gehalten → 2 rot; Sperre exklusiv statt geteilt → 1 rot (Harvest-Lauf blockiert die Sicherung); `pg-steps.sh toc` ohne Lesen des Rests → 1 rot.
 
 **Bei Otto, `local-check`-Block (PR 2, Name `m6-08-rundlauf`):** echter Durchlauf Dump → Verschlüsseln → Einspielen → Zählen → `pg_amcheck` gegen Ottos lokale Datenbank, mit dem Image des lokalen Dienstes `postgres` über `docker compose run --rm --no-deps`, kein `up`. Der Container liest die laufende Datenbank über das Compose-Netz (`PGHOST=postgres`, nur lesend: Schnappschuss `READ ONLY`, `pg_dump`) und legt die Kopie in einem eigenen Cluster unter `/tmp` im Container an (`PGDATA` zeigt nie auf das Volume des Dienstes); `age` holt der Container aus den Paketquellen von Debian. Die Schritte im Container sind dieselbe Datei, die auf dem Server im Container läuft. Ausgabe nur Zahlen: Tabellen, Zeilen, Abweichungen, Größe, Dauer je Schritt, Ergebnis von `pg_amcheck`. Der Block kommt mit PR 2; Aufruf dann `scripts/local-check.ps1 -Pr <n> -Name m6-08-rundlauf`.
 
@@ -173,7 +200,8 @@ Der monatliche Restore-Test lädt einen Satz (≤ 6 GB) und bleibt in der Freime
 ## 10. Nebenläufigkeit mit M6-07
 
 - **`release.sh` und `.github/` bleiben unberührt.** `release.sh` nimmt die gemeinsame Sperre schon exklusiv für die ganze Dauer und wartet bis 30 min [P, Branch von M6-07]; Sicherung und Restore-Test halten sie, also läuft ein Deploy nie in sie hinein. Belegt ein Deploy die Sperre, wartet die Sicherung (N4).
-- **Dump-Funktion:** `release.sh` hat eine eigene `dump()` mit `dc exec -T postgres pg_dump -Fc` (lokal, ohne Upload). Eine gemeinsame Funktion ginge nur mit einer Änderung an `release.sh`; darum nicht. **Folge (für nach dem Merge beider):** `release.sh` könnte vor einer Migration `earthx-backup backup` aufrufen statt selbst zu dumpen; dann läge auch der Dump vor einer Migration verschlüsselt außer Haus. Vermerk im M6-Plan, Entscheidung später.
+- **Dump-Funktion:** `release.sh` hat eine eigene `dump()` mit `dc exec -T postgres pg_dump -Fc` (lokal, ohne Upload). Eine gemeinsame Funktion ginge nur mit einer Änderung an `release.sh`; darum nicht.
+- **Folge für den Rückweg von M6-07 (§3a) [M]:** Der lokale Dump vor einer Migration lässt sich mit `pg_restore` direkt nicht einspielen, wenn pgstac darin ist. Der Rückweg Stufe 3 im Handbuch von M6-07 (`docs/betrieb.md` §4 auf dem Branch von M6-07) braucht denselben Weg über SQL mit `search_path`; mit PR 2 kann er `earthx-backup restore` mit einer lokalen Datei nutzen. Hinweis an M6-07 im PR-Text, nicht hier geändert. **Folge (für nach dem Merge beider):** `release.sh` könnte vor einer Migration `earthx-backup backup` aufrufen statt selbst zu dumpen; dann läge auch der Dump vor einer Migration verschlüsselt außer Haus. Vermerk im M6-Plan, Entscheidung später.
 - **Compose ohne `current.env`:** Die Sicherung findet die Container über die Labels von Compose und nimmt die Images aus den laufenden Containern, nicht aus `compose.env` und `current.env` (M6-07, M3 = 1). So hängt sie nicht daran, wie M6-07 die Fassung speichert.
 - **`setup.sh`:** M6-07 ändert Schritt 3, 4, 12 und den Kopf. M6-08 ändert nur die Paketzeile in Schritt 2 (`rclone`) und hängt in Schritt 8 (dort liegen Sperre und Neustart-Timer) die Units an; keine neue Schrittnummer, kein neues Verzeichnis in Schritt 12.
 - **`docs/betrieb.md`:** M6-07 schreibt §4.1 und hängt §10.1 an. M6-08 ändert in §1 zwei Tabellenzeilen, in §6 Schritt 5, in §9.1 bis §9.5 die Zeilen S6, S7, S16, S17, und hängt §10.2 (Go-Live Sicherung) und §11 (Sicherung im Betrieb) an. Beim Zusammenführen stoßen nur die angehängten Abschnitte aneinander.
@@ -213,10 +241,19 @@ Der monatliche Restore-Test lädt einen Satz (≤ 6 GB) und bleibt in der Freime
 1. Zwei PRs: PR 1 Sicherung (Skript, Units, `setup.sh`, `check-secrets.sh`, Handbuch §10.2, §11), PR 2 Restore-Test, `restore` und `local-check`-Block; geschätzt je ~350–450 Zeilen Code ohne Tests [A] **(Empfehlung)**
 2. Ein PR mit getrennten Commits (~800 Zeilen Code ohne Tests)
 
+## 11a. Antworten Otto (01.12.2026)
+
+- **N1 = 1 mit Zusätzen:** Bucket Policy nur `PutObject`, `GetObject`, `ListBucket` und was rclone zwingend braucht, einzeln begründet (§7: nichts weiter). Ausdrücklich nicht: `PutObjectRetention`, `PutObjectLegalHold`, `BypassGovernanceRetention`, alles an Bucket, Lock, Policy und Lebenszyklus. Zusätzliche Probe: Upload mit kürzerer Sperrfrist im Kopf wird abgelehnt oder ignoriert, danach zeigt das Objekt die Standardfrist (§7, `probe-bucket.sh`).
+- **N2 = 1 mit Bedingung:** prüfen, ob rclone aus Ubuntu LTS beim Upload in einen Bucket mit Object Lock `Content-MD5` bzw. eine Prüfsumme mitschickt; wenn nicht sicher, offizielles Image per Digest. Geprüft [M]: ja, jeder PUT mit passendem `Content-MD5` (§6); Fassung und Quelle in §6.
+- **N3 = 1:** Paris, Multi-AZ. Preise korrigiert (One Zone ~0,012 statt ~0,0146 €/GB, nicht die Hälfte; vor Steuern), §8.
+- **N4 = 1, N5 = 1, N6 = 1, N7 = 1.**
+- **Zusatz Lebenszyklus:** Regel entfernt auch alte Versionen und verwaiste Löschmarken, Probe in O-S2 (§7, `docs/betrieb.md` §10.2 Schritt 12). **Kosten** mit der Größe aus dem `local-check`, nicht geschätzt (§8, mit PR 2).
+- **O-S1:** laut Scaleway-Doku löschen in COMPLIANCE nur der Ablauf der Sperre oder das Löschen des Kontos; Probe bleibt.
+
 ## 12. Reihenfolge
 
-1. Dieser Plan im Draft-PR, Fragen N1–N7.
-2. Nach den Antworten: PR 1 (Sicherung, Secrets, Units, Handbuch), Läufe nach §9.
+1. Dieser Plan im Draft-PR, Fragen N1–N7. ✔
+2. Nach den Antworten: PR 1 (Sicherung, Secrets, Units, Handbuch), Läufe nach §9. ✔
 3. PR 2 (Restore-Test, Wiederherstellung, Sitzungslauf [M], `local-check`-Block), Läufe nach §9.
 4. Nachträge: `adr/0042` §6.4 (Werkzeug, Rechte, Region), M6-Plan §5 M6-08 und §11 O8, Log-Zeile mit den Antworten.
 

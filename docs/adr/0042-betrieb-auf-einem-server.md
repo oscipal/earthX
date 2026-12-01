@@ -290,6 +290,8 @@ Ein Umzug ist eine Wiederherstellung nach dem Handbuch (M6-05, M6-08) plus eine 
 
 **Sicherungsziel (G2 = 1):** **Scaleway Object Storage** (Paris oder Amsterdam), Sitz in der EU. Den Modus Compliance des Object Lock prüft Otto vor M6-08 [S].
 
+**Nachtrag M6-08 (01.12.2026, Otto N1–N7):** Umgesetzt in `docs/plans/m6/m6-08-sicherung.md`; Betrieb in `docs/betrieb.md` §10.2, §11. Scaleway `fr-par`, Standard Multi-AZ (N3); Object Lock COMPLIANCE mit 30 Tagen Standard-Aufbewahrung, Lebenszyklus löscht danach auch alte Versionen und verwaiste Löschmarken. Eigenes Projekt, Application `earthx-backup` nur mit `PutObject`, `GetObject`, `ListBucket` über die Bucket Policy (N1); Proben beim Anlegen. Upload mit `rclone` aus Ubuntu 24.04 (1.60.1), je Datei ein PUT mit `Content-MD5` (N2, gemessen). Täglich 01:15 UTC, Restore-Test am ersten Sonntag im Monat (N5); Sperre geteilt wie J3, ein Harvest-Lauf darf parallel laufen (N4). **Befund [M]:** ein Dump mit pgstac 0.9.12 lässt sich mit `pg_restore` nicht direkt einspielen (leerer `search_path`, PostGIS-Aufruf in einer generierten Spalte); der Weg geht über SQL mit `search_path` `pgstac, public` (Plan §3a).
+
 ### 6.5 Überwachung und Logs (F10 = 1)
 
 **Entscheidung:** externer Dienst für HTTP, Zertifikat und Herzschläge (Takt, Harvest-Lauf, Sicherung), dazu Beszel auf dem Server; Alarm per E-Mail und Push an Otto; Proxy-Log mit gekürzter IP, 7 Tage; übrige Logs 14 Tage.
