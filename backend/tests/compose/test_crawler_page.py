@@ -3,7 +3,8 @@
 deploy/proxy/about/crawler.html is a template of Caddy, read as text: Docker never runs in the CI's test jobs
 (adr/0002 §1); deploy/proxy/check.sh renders it with Caddy, also from a hosts.yaml full of what HTML must escape.
 Here: every value goes out escaped, every number the page states is the code's, the steps it says read robots.txt
-are the ones that do, and its User-Agent is the one compose.prod.yaml sets.
+are the ones that do, every function that builds a Policy is on it, and its User-Agent is the one compose.prod.yaml
+sets.
 """
 
 from __future__ import annotations
@@ -34,8 +35,10 @@ BACKEND = REPO / "backend"
 ACTION = re.compile(r"\{\{-?\s*(.*?)\s*-?\}\}", re.S)
 # Actions that print nothing: comments, assignments and control words.
 SILENT = re.compile(r"^(/\*.*\*/|\$\w+ := .+|range .+|if .+|else|end)$", re.S)
-# What a number in the text may be without coming from the code: the RFC of robots.txt and a status code.
-FIXED_NUMBERS = {"9309", "429"}
+# What a number in the text may be without coming from the code: the RFC of robots.txt and status codes.
+FIXED_NUMBERS = {"9309", "421", "429"}
+# Builders of a Policy the page need not name, each with its reason.
+NOT_ON_THE_PAGE = {"earthx.gateway.policy:policy_from_env": "the gateway's builder from the environment; no process uses it"}
 
 
 def _actions(text: str) -> list[str]:
@@ -202,8 +205,9 @@ def test_a_number_written_by_hand_is_caught() -> None:
 # --- robots.txt -------------------------------------------------------------------------------------------------
 
 
-def _policies_setting_robots() -> dict[str, bool]:
-    """`module:function` of every Policy built in backend/earthx with obey_robots given, and its value."""
+def _policy_builders() -> dict[str, bool]:
+    """`module:function` of every function in backend/earthx that builds a Policy, and whether it obeys robots.txt
+    (the default of Policy, False, where it does not say)."""
     found: dict[str, bool] = {}
     for path in sorted((BACKEND / "earthx").rglob("*.py")):
         module = ".".join(path.relative_to(BACKEND).with_suffix("").parts)
@@ -213,15 +217,24 @@ def _policies_setting_robots() -> dict[str, bool]:
             for call in ast.walk(function):
                 if not (isinstance(call, ast.Call) and isinstance(call.func, ast.Name) and call.func.id == "Policy"):
                     continue
+                name = f"{module}:{function.name}"
+                obeys = False
                 for keyword in call.keywords:
                     if keyword.arg == "obey_robots":
-                        assert isinstance(keyword.value, ast.Constant), f"{module}:{function.name}"
-                        found[f"{module}:{function.name}"] = bool(keyword.value.value)
+                        assert isinstance(keyword.value, ast.Constant), name
+                        obeys = bool(keyword.value.value)
+                found[name] = found.get(name, False) or obeys
+    assert not Policy.__dataclass_fields__["obey_robots"].default, "the default this reads into a missing keyword"
     return found
 
 
-def test_the_steps_the_page_says_read_robots_txt_are_those_that_do() -> None:
-    found = _policies_setting_robots()
-    assert set(re.findall(r'data-robots="([^"]+)"', PAGE)) == {name for name, obeys in found.items() if obeys}
-    assert set(re.findall(r'data-no-robots="([^"]+)"', PAGE)) == {name for name, obeys in found.items() if not obeys}
+def _named(attribute: str) -> set[str]:
+    return {name for value in re.findall(rf'{attribute}="([^"]+)"', PAGE) for name in value.split()}
 
+
+def test_every_way_we_fetch_is_on_the_page_with_its_robots_txt() -> None:
+    """A step that builds a Policy and is not on the page, or is on it under the wrong heading, fails here."""
+    found = {name: obeys for name, obeys in _policy_builders().items() if name not in NOT_ON_THE_PAGE}
+    assert set(NOT_ON_THE_PAGE) <= set(_policy_builders())
+    assert _named("data-robots") == {name for name, obeys in found.items() if obeys}
+    assert _named("data-no-robots") == {name for name, obeys in found.items() if not obeys}

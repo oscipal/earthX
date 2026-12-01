@@ -46,15 +46,23 @@ see whether a dataset can be shown on a map.</li>
 dataset.</li>
 <li data-no-robots="earthx.discovery.propose:file_policy">The first bytes of a data file a catalogue lists (a
 <code>HEAD</code> or <code>Range</code> request), to learn its format.</li>
-<li>Tiles and search results from the data services of the datasets we fully integrate, when a visitor views them
-on the map.</li>
+<li data-no-robots="earthx.discovery.health:policy_for earthx.discovery.materialize:_policy_for">Once a day, the data
+services of the datasets we fully integrate: whether they still answer, and their current list of items.</li>
+<li data-no-robots="earthx.api.dependencies:policy_from_registry">Tiles and search results from those data services,
+when a visitor views a dataset on the map.</li>
+<li data-no-robots="earthx.api.intake:_prepare earthx.api.intake:_check_hosts_of earthx.api.intake:describe_bands earthx.api.intake:crop_recipe_json earthx.readers.access:process_gdal_options earthx.readers.access:check_hrefs earthx.readers.access:read_access_for">Data
+files of those datasets, when a visitor orders a cut-out or a computation.</li>
+<li data-no-robots="earthx.api.dependencies:build_geocoder">Place names a visitor types into the search, at a
+geocoding service.</li>
 </ul>
 <p>We do not log in, fill in forms or read anything behind a paywall.</p>
 
 <h2>Limits per host</h2>
-<p>These limits hold for all our processes together. <em>Connections</em> is the number of requests to the host at the
-same time; <em>spacing</em> is the least time between the starts of two requests, in seconds; <em>timeout</em> is how
-long we wait for an answer, in seconds.</p>
+<p><em>Connections</em> is the number of requests to the host at the same time: the harvest, the link checks and
+the daily checks share it through one counter, and the map server and the search service each keep to it on their
+own. <em>Spacing</em> is the least time between the starts of two requests, in seconds; it holds for the harvest and the
+daily checks, not for reads made while a visitor looks at the map. <em>Timeout</em> is how long we wait for an answer,
+in seconds.</p>
 <table>
 <thead><tr><th>Host</th><th>Connections</th><th>Spacing</th><th>Timeout</th></tr></thead>
 <tbody>
@@ -75,8 +83,8 @@ connections without spacing. The table is public in our code: <a href="https://g
 <li>We match groups against the token <code>{{ $name | html }}</code>, else <code>*</code>.</li>
 <li>A <code>Crawl-delay</code> counts as the least spacing when it is longer than ours. Above
 <span data-from="robots.max_crawl_delay_s">30</span> seconds we leave the host alone for that run.</li>
-<li>If <code>robots.txt</code> answers 4xx (other than 429), we take it as allowing everything. If it answers 429 or
-5xx, or cannot be reached, we fetch nothing from the host for that run.</li>
+<li>If <code>robots.txt</code> answers 4xx (other than 421 and 429), we take it as allowing everything. If it answers
+421, 429 or 5xx, or cannot be reached, we fetch nothing from the host for that run.</li>
 <li>We keep a <code>robots.txt</code> for at most <span data-from="robots.cache_hours">24</span> hours.</li>
 <li>For a few catalogues whose documentation names an API path that their <code>robots.txt</code> disallows, the
 harvest reads that one path; <code>Crawl-delay</code> still holds there. Tell us if you want us to stop.</li>
@@ -86,10 +94,11 @@ harvest reads that one path; <code>Crawl-delay</code> still holds there. Tell us
 <ul>
 <li>When the harvest gets a 429, it waits for <code>Retry-After</code> (seconds or an HTTP date). Without one it waits
 <span data-from="harvest.backoff_first_min">2</span> minutes, then twice as long each time, up to
-<span data-from="harvest.backoff_max_min">30</span> minutes. After <span data-from="harvest.backoff_budget_min">60</span>
-minutes of such waiting in one run it stops and goes on another day.</li>
+<span data-from="harvest.backoff_max_min">30</span> minutes. Once its waiting in one run would pass
+<span data-from="harvest.backoff_budget_min">60</span> minutes, it stops and leaves the catalogue alone until the time
+<code>Retry-After</code> named, or without one until the next day (UTC).</li>
 <li>Link checks, map services and map images do not repeat a 429 in the same run.</li>
-<li>Requests for a visitor's map try at most <span data-from="interactive.max_attempts">3</span> times and wait
+<li>The daily checks and requests made for a visitor try at most <span data-from="interactive.max_attempts">3</span> times and wait
 <code>Retry-After</code> (in seconds) up to <span data-from="interactive.max_retry_after_s">10</span> seconds.</li>
 </ul>
 
