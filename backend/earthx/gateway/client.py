@@ -34,6 +34,7 @@ import time
 from collections.abc import Awaitable, Callable, Mapping
 from contextlib import AbstractAsyncContextManager, nullcontext
 from dataclasses import dataclass, replace
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
 
@@ -93,6 +94,14 @@ class GatewayResponse:
 
     def json(self) -> Any:
         return json.loads(self.content)
+
+
+@dataclass(frozen=True)
+class _Sink:
+    """Where a 2xx body goes instead of memory (:meth:`Gateway.download`), and how much of it may."""
+
+    path: Path
+    max_bytes: int
 
 
 def _retry_after_seconds(value: str | None) -> float | None:
@@ -249,6 +258,38 @@ class Gateway:
         """
         return await self._send("HEAD", url, headers=headers, retry=retry, within=within)
 
+    async def download(
+        self,
+        url: str,
+        target: Path,
+        *,
+        max_bytes: int,
+        headers: Mapping[str, str] | None = None,
+        retry: bool = True,
+        within: Policy | None = None,
+    ) -> GatewayResponse:
+        """``GET`` a URL and stream a 2xx body to the file ``target`` instead of into memory.
+
+        The same road as :meth:`get`: ``check_url`` on every hop, the allowlist, robots.txt, spacing and places, the
+        breaker, redirects, the retry rules and the logging are the same code. ``within`` narrows as for :meth:`head`.
+
+        ``max_bytes`` caps the body (a declared ``Content-Length`` above it is refused before a byte is read) and
+        replaces ``policy.max_response_bytes`` for a 2xx body; any other body is still read into memory under that
+        policy limit, so an :class:`UpstreamError` keeps its excerpt. The answer comes back with ``content=b""``.
+
+        Every attempt starts the file afresh, a redirect's body is never written, and on any error the partial file
+        is removed before the error goes on. A non-error answer that is not 2xx (a ``304``) leaves no file.
+        """
+        if isinstance(max_bytes, bool) or not isinstance(max_bytes, int) or max_bytes <= 0:
+            raise ValueError("max_bytes must be a positive integer")
+        try:
+            return await self._send(
+                "GET", url, headers=headers, retry=retry, within=within, sink=_Sink(Path(target), max_bytes)
+            )
+        except BaseException:
+            Path(target).unlink(missing_ok=True)
+            raise
+
     async def post_json(
         self,
         url: str,
@@ -274,6 +315,7 @@ class Gateway:
         within: Policy | None = None,
         robots: bool = True,
         robots_redirects: bool = False,
+        sink: _Sink | None = None,
     ) -> GatewayResponse:
         target = self._assemble(url, params)
         redirects = 0
@@ -296,7 +338,7 @@ class Gateway:
             slot = self._slots.aslot(checked.host) if self._policy.allows_host(checked.host) else nullcontext()
             async with slot, self._place(checked.host):
                 response = await self._attempt(
-                    method, checked, headers=headers, content=content, retry=retry, redirects=redirects
+                    method, checked, headers=headers, content=content, retry=retry, redirects=redirects, sink=sink
                 )
             if response.status_code == MISDIRECTED_STATUS and not misdirected:
                 # Our connection, not the host: once more on a fresh one (module doc).
@@ -454,6 +496,7 @@ class Gateway:
         content: bytes | None,
         retry: bool,
         redirects: int,
+        sink: _Sink | None = None,
     ) -> GatewayResponse:
         # `get()` defaults `retry` to True and `post_json()` to False — this is no
         # longer a per-method rule (M3-07a): the caller's flag decides for both.
@@ -463,7 +506,7 @@ class Gateway:
             started = time.monotonic()
             last = attempt == MAX_ATTEMPTS
             try:
-                response = await self._once(method, checked, headers=headers, content=content)
+                response = await self._once(method, checked, headers=headers, content=content, sink=sink)
             except httpx.TimeoutException as exc:
                 self._log(method, checked, started, attempt, redirects, error="timeout")
                 await self._report(checked.host, failed=True)
@@ -501,6 +544,7 @@ class Gateway:
         *,
         headers: Mapping[str, str] | None,
         content: bytes | None,
+        sink: _Sink | None = None,
     ) -> GatewayResponse:
         # A caller does not get to set Host: it decides which certificate the
         # connection is checked against, and that is the gateway's call. Nor the
@@ -526,7 +570,13 @@ class Gateway:
         started = time.monotonic()
         response = await client.send(request, stream=True)
         try:
-            body = b"" if method == "HEAD" else await self._read(response)
+            if method == "HEAD":
+                body = b""
+            elif sink is not None and 200 <= response.status_code < 300:
+                await self._stream(response, sink)
+                body = b""
+            else:
+                body = await self._read(response)
         finally:
             await response.aclose()
         return GatewayResponse(
@@ -549,6 +599,19 @@ class Gateway:
                 raise ResponseTooLarge(size, limit)
             chunks.append(chunk)
         return b"".join(chunks)
+
+    async def _stream(self, response: httpx.Response, sink: _Sink) -> None:
+        """Write the body to ``sink.path`` from the start, in chunks, under the sink's cap."""
+        declared = response.headers.get("content-length", "")
+        if declared.isdigit() and int(declared) > sink.max_bytes:
+            raise ResponseTooLarge(int(declared), sink.max_bytes)
+        size = 0
+        with open(sink.path, "wb") as out:
+            async for chunk in response.aiter_bytes():
+                size += len(chunk)
+                if size > sink.max_bytes:
+                    raise ResponseTooLarge(size, sink.max_bytes)
+                out.write(chunk)
 
     async def _wait(self, attempt: int, retry_after: str | None) -> None:
         delay = BACKOFF_S[min(attempt, len(BACKOFF_S)) - 1] * random.uniform(0.8, 1.2)
