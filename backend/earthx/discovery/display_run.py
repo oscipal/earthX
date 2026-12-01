@@ -14,9 +14,9 @@
 3. Guard per host and per profile (rule 2); a visible block that failed unguarded is hidden (``check_failed``), one so
    hidden that passes comes back.
 4. The stack: blocks that passed unguarded and wait for an approval. The sample (15 at random, 15 aimed at new hosts,
-   new profiles and narrow passes) is checked deeper. A block of the sample that is ``empty`` there leaves this stack
-   and waits for the next run (``deferred``); only the other failures count for rule 4 (A3b, Otto 01.12.2026). Rules 3
-   and 4 decide; the file goes to
+   new profiles and narrow passes) is checked deeper. Only a hard failure there counts for rule 4; a block of the sample
+   that is ``empty``, ``crawl_delay`` or without an answer leaves this stack and waits for the next run (``deferred``;
+   A3b F15, Otto 01.12.2026). Rules 3 and 4 decide; the file goes to
    ``approvals/display/<day>-<n>.yaml`` with ``decided_by: rules`` or ``pending``. Until the first file exists the
    stack stays pending (trial, F4).
 
@@ -99,7 +99,7 @@ from earthx.gateway import (
 )
 from earthx.logging import configure_logging
 
-__all__ = ["DisplayRun", "choose_sample", "decide_stack", "deferred_by_sample", "main", "run_display", "summary_text"]
+__all__ = ["HARD_FAILURES", "DisplayRun", "choose_sample", "decide_stack", "deferred_by_sample", "main", "run_display", "summary_text"]
 
 OpenGateway = Callable[[Policy], AbstractAsyncContextManager[Gateway]]
 #: Blocks checked at the same time; each host keeps its own limits in the gateway.
@@ -220,17 +220,26 @@ def choose_sample(
     return picked + [(row, "random") for row in sorted(drawn, key=lambda r: r.dataset_id)]
 
 
+#: What the deeper check of the sample counts against the stack (rule 4), besides an HTTP error ``http_4xx`` (A3b F15,
+#: Otto 01.12.2026).
+HARD_FAILURES = frozenset({"not_image", "outside_not_empty", "monochrome", "identical", "undecodable"})
+
+
 def deferred_by_sample(verdict: Verdict) -> bool:
-    """Whether a block of the sample leaves the stack for the next run instead of counting against it: ``empty`` deeper
-    says more about where the tiles were taken than about the service (A3b, Otto 01.12.2026)."""
-    return verdict.outcome == "failed" and verdict.reason == "empty"
+    """Whether a block of the sample leaves the stack for the next run, without an attempt, instead of counting against
+    it: every result but a pass and a hard failure (:data:`HARD_FAILURES`, ``http_4xx``), so ``empty``, ``crawl_delay``
+    and a result without an answer (A3b F15, Otto 01.12.2026)."""
+    if verdict.outcome == "passed":
+        return False
+    hard = verdict.reason in HARD_FAILURES or verdict.reason.startswith("http_")
+    return not (verdict.outcome == "failed" and hard)
 
 
 def decide_stack(
     stack: Sequence[StackRow], deep: Mapping[str, Verdict], rules: DisplayRules, *, trial: bool
 ) -> list[str]:
     """Why the stack waits for Otto, in German; empty where the rules approve it (adr/0039 §8.4 rules 3 and 4). A block
-    of the sample that is ``empty`` deeper does not count (:func:`deferred_by_sample`)."""
+    of the sample that leaves the stack does not count (:func:`deferred_by_sample`)."""
     reasons = []
     for source, count in sorted(Counter(row.source_id for row in stack).items()):
         if count > rules.max_new_per_source:
@@ -418,7 +427,7 @@ def run_display(
             run.deep_missed = Counter((by_id[i].host, by_id[i].profile, v.reason) for i, v in deep.items()
                                       if i in by_id and v.outcome != "passed")
             run.deep_narrowed = Counter(by_id[i].profile for i, c in deep_checks.items() if c.narrowed and i in by_id)
-            # An empty block of the sample leaves this stack, unbatched: it stays waiting and comes again next run.
+            # A deferred block of the sample leaves this stack, unbatched: it stays waiting and comes again next run.
             deferred = {i for i, v in deep.items() if deferred_by_sample(v)}
             run.deferred = Counter(by_id[i].profile for i in deferred if i in by_id)
             stack = [row for row in stack if row.dataset_id not in deferred]

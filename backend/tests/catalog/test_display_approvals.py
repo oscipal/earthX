@@ -141,19 +141,23 @@ def test_the_rules_approve_a_stack_with_at_most_one_failure_in_the_sample() -> N
     assert decide_stack(stack, deep, RULES, trial=False) == []
     deep["src.e000"] = FAIL
     assert decide_stack(stack, deep, RULES, trial=False) == []
-    deep["src.e001"] = Verdict("unchecked", "http_503")
+    deep["src.e001"] = Verdict("failed", "http_404")
     assert decide_stack(stack, deep, RULES, trial=False) == ["2 von 30 der Stichprobe nicht bestanden, erlaubt 1"]
 
 
-@pytest.mark.parametrize("hard", [Verdict("failed", "not_image"), Verdict("failed", "outside_not_empty"),
-                                  Verdict("failed", "monochrome"), Verdict("failed", "http_404")])
-def test_only_hard_failures_of_the_sample_count_empty_does_not(hard: Verdict) -> None:
-    # A3b (Otto, 01.12.2026): three empty of thirty, as in the run of 30.11., no longer tip the stack.
+@pytest.mark.parametrize("hard", [Verdict("failed", reason) for reason in (
+    "not_image", "outside_not_empty", "monochrome", "identical", "undecodable", "http_404")])
+def test_only_hard_failures_of_the_sample_count(hard: Verdict) -> None:
+    # A3b F15 (Otto, 01.12.2026): empty, crawl_delay and no answer only leave the stack; three empty of thirty, as in
+    # the run of 30.11., no longer tip it.
     stack = [_row(i) for i in range(30)]
-    deep = {row.dataset_id: PASS for row in stack} | {f"src.e00{i}": EMPTY for i in range(3)}
+    soft = [EMPTY, Verdict("failed", "crawl_delay"), Verdict("unchecked", "http_503"), Verdict("unchecked", "robots"),
+            Verdict("unchecked", "not_checked"), Verdict("failed", "bad_signature")]
+    deep = {row.dataset_id: PASS for row in stack} | {f"src.e00{i}": verdict for i, verdict in enumerate(soft)}
+    assert all(deferred_by_sample(verdict) for verdict in soft)
     assert decide_stack(stack, deep, RULES, trial=False) == []
     deep |= {"src.e010": hard, "src.e011": hard}
-    assert decide_stack(stack, deep, RULES, trial=False) == ["2 von 27 der Stichprobe nicht bestanden, erlaubt 1"]
+    assert decide_stack(stack, deep, RULES, trial=False) == ["2 von 24 der Stichprobe nicht bestanden, erlaubt 1"]
     assert deferred_by_sample(EMPTY) and not deferred_by_sample(hard) and not deferred_by_sample(PASS)
 
 
