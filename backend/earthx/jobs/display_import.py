@@ -31,6 +31,7 @@ import hashlib
 import json
 import logging
 import multiprocessing
+import os
 import shutil
 import signal
 import threading
@@ -46,7 +47,7 @@ from earthx.jobs import display_imports
 from earthx.jobs.config import WorkerConfig
 from earthx.jobs.entry import ChildTarget
 from earthx.jobs.source_hosts import HostTurns, SourceHosts, TurnKeeper
-from earthx.objectstore.display import delete_artifact, extend_artifact, read_range, upload_artifact
+from earthx.objectstore.display import DISPLAY_FILES, delete_artifact, extend_artifact, read_range, upload_artifact
 from earthx.objectstore.errors import ObjectStoreError, ResultNotFound
 from earthx.objectstore.results import Store
 
@@ -62,6 +63,9 @@ DISK_BYTES = 8 * 1024**3
 SPACING_S = 1.0
 #: A child that says nothing for longer than the time of an import (30 min, §5.4) and a margin is ended.
 STALL_SECONDS = 1800.0 + 300.0
+#: The longest wait for the turn of a paused or crowded host; the thread is the only one of the imports, and one host
+#: must not hold the others up for hours. The import goes back with ``host_resting`` and is tried again an hour later.
+MAX_TURN_WAIT_S = 600.0
 #: The names the core uses for its files; `jobs` may not import it in the supervisor, a test holds them together.
 JOB_NAME, RESULT_NAME = "job.json", "result.json"
 _TILES = "tiles.pmtiles"
@@ -125,12 +129,13 @@ class DisplayImporter:
         while not self._stopping.is_set():
             try:
                 conn = conn if conn is not None and not conn.closed else self._connect()
+                # By the clock, also while imports wait: files run out after 30 days whatever the queue holds.
+                if time.monotonic() >= next_upkeep:
+                    next_upkeep = time.monotonic() + self._config.cleanup_seconds
+                    self.upkeep(conn)
                 job = display_imports.claim(conn, worker=self._name, lease_seconds=self._config.lease_seconds)
                 self._database_ok()
                 if job is None:
-                    if time.monotonic() >= next_upkeep:
-                        next_upkeep = time.monotonic() + self._config.cleanup_seconds
-                        self.upkeep(conn)
                     self._stopping.wait(self._config.poll_seconds)
                     continue
                 if self._stopping.is_set():
@@ -149,15 +154,22 @@ class DisplayImporter:
                 self._stopping.wait(1.0)
 
     def upkeep(self, conn: psycopg.Connection) -> None:
-        """Extend the files the step confirmed (adr/0032 §5.3) and delete those past their term (adr/0039 §5.2)."""
+        """Extend the files the step confirmed (adr/0032 §5.3) and delete those past their term (adr/0039 §5.2).
+
+        A row is marked before its files go, so that it is never ``done`` without them; a version whose files are no
+        longer all there (the bucket rule was faster) is marked gone instead of extended.
+        """
         extended = removed = 0
         try:
             for dataset_id, version, confirmed_at in display_imports.to_extend(conn):
-                extend_artifact(self._store, dataset_id, version, confirmed_at)
+                if extend_artifact(self._store, dataset_id, version, confirmed_at) < len(DISPLAY_FILES):
+                    removed += display_imports.mark_expired(conn, dataset_id, version, gone=True)
+                    continue
                 extended += display_imports.mark_extended(conn, dataset_id, version, confirmed_at)
             for dataset_id, version in display_imports.expired(conn):
-                delete_artifact(self._store, dataset_id, version)
-                removed += display_imports.mark_expired(conn, dataset_id, version)
+                if display_imports.mark_expired(conn, dataset_id, version):
+                    removed += 1
+                    delete_artifact(self._store, dataset_id, version)
         except ObjectStoreError as error:
             LOGGER.warning("display upkeep failed at the object store", extra={"error": type(error).__name__})
         if extended or removed:
@@ -192,12 +204,12 @@ class DisplayImporter:
                 json.dumps({"dataset_id": job.dataset_id, "source": job.source}), encoding="utf-8"
             )
             read_at = datetime.now(UTC)
-            info = self._child(conn, job, workdir, beat)
+            info = self._child(job, workdir, beat, conn)
             result = json.loads((workdir / RESULT_NAME).read_text(encoding="utf-8"))
             result = {**result, "seconds": round(time.monotonic() - started, 1),
                       "peak_mb": max(float(result.get("peak_mb") or 0), float(info.get("peak_mb") or 0))}
             if result["outcome"] == "passed":
-                self._publish(conn, job, workdir, result, read_at)
+                self._publish(conn, job, workdir, result, read_at, beat)
             if not display_imports.finish_done(conn, job, result, checked_at=read_at):
                 return "lease_lost"
             return "passed" if result["outcome"] == "passed" else "failed_check"
@@ -218,7 +230,13 @@ class DisplayImporter:
             return "unknown"
 
     def _publish(
-        self, conn: psycopg.Connection, job: display_imports.Import, workdir: Path, result: dict, read_at: datetime
+        self,
+        conn: psycopg.Connection,
+        job: display_imports.Import,
+        workdir: Path,
+        result: dict,
+        read_at: datetime,
+        beat: Callable[[], None],
     ) -> None:
         """Upload the files and read the checked tiles back from the store (A4 F3); a difference deletes them again."""
         if not result.get("readback"):
@@ -226,13 +244,15 @@ class DisplayImporter:
         self._own(conn, job)
         try:
             delete_artifact(self._store, job.dataset_id, job.version)
-            upload_artifact(self._store, job.dataset_id, job.version, workdir, checked_at=read_at)
+            # The lease is renewed while the files go up: a large `data.fgb` takes longer than a lease.
+            upload_artifact(self._store, job.dataset_id, job.version, workdir, checked_at=read_at, beat=beat)
             for tile in result.get("readback") or []:
+                beat()
                 stored = read_range(self._store, job.dataset_id, job.version, _TILES, int(tile["offset"]),
                                     int(tile["length"]))
                 if hashlib.sha256(stored).hexdigest() != tile["sha256"]:
                     raise _Failed("readback_failed")
-        except _Failed:
+        except (_Failed, _Shutdown):
             self._forget(conn, job)
             raise
         except (ObjectStoreError, ResultNotFound, OSError) as error:
@@ -269,7 +289,7 @@ class DisplayImporter:
     # --- the child -------------------------------------------------------------------
 
     def _child(
-        self, conn: psycopg.Connection, job: display_imports.Import, workdir: Path, beat: Callable[[], None]
+        self, job: display_imports.Import, workdir: Path, beat: Callable[[], None], conn: psycopg.Connection
     ) -> dict[str, Any]:
         parent, child = self._context.Pipe(duplex=True)
         process = self._context.Process(target=self._target, args=(str(workdir), child), name="earthx-display",
@@ -280,6 +300,10 @@ class DisplayImporter:
         try:
             return self._watch(process, parent, beat, turns)
         finally:
+            # The child leads a group with its tools (`display_child`): the whole group ends, never only the child.
+            if process.pid is not None:
+                with contextlib.suppress(ProcessLookupError, PermissionError):
+                    os.killpg(process.pid, signal.SIGKILL)
             if process.is_alive():
                 process.kill()
             process.join(10)
@@ -292,6 +316,7 @@ class DisplayImporter:
         final: tuple[str, Any] | None = None
         pipe_open = True
         last_word = time.monotonic()
+        waiting_since: float | None = None
         while final is None:
             if pipe_open:
                 due = turns.due_in()
@@ -306,6 +331,11 @@ class DisplayImporter:
                     pipe_open = False
                 if turns.waiting:
                     last_word = time.monotonic()
+                    waiting_since = waiting_since if waiting_since is not None else time.monotonic()
+                    if time.monotonic() - waiting_since > MAX_TURN_WAIT_S:
+                        raise _Failed("host_resting")
+                else:
+                    waiting_since = None
             else:
                 time.sleep(0.05)
             if final is None and not process.is_alive() and not (pipe_open and pipe.poll()):

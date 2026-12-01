@@ -681,6 +681,8 @@ services:
     # (`memory_limit`); this limit is the wall behind it, for the runs of the users as well.
     mem_limit: ${EARTHX_WORKER_MEMORY:-6g}
     memswap_limit: ${EARTHX_WORKER_MEMORY:-6g}
+    # An init as PID 1 reaps what the children of the imports leave (uvicorn does not).
+    init: true
     # M4-08a (adr/0013 §5.3): on SIGTERM the supervisor ends its children and gives
     # their runs back, which takes a few seconds; compose's default of 10 s is
     # too tight for several slots.

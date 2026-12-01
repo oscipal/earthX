@@ -69,11 +69,20 @@ def display_lifecycle_ok(store: Store) -> bool:
     )
 
 
-def upload_artifact(store: Store, dataset_id: str, version: str, workdir: Path, *, checked_at: datetime) -> None:
+def upload_artifact(
+    store: Store,
+    dataset_id: str,
+    version: str,
+    workdir: Path,
+    *,
+    checked_at: datetime,
+    beat: Callable[[], None] | None = None,
+) -> None:
     """Upload the three files of one version from ``workdir``, each with ``checked-at``.
 
     A large file goes in parts, which carry no metadata; it gets ``checked-at`` by a copy onto itself afterwards. A
-    failure leaves what was uploaded to :func:`delete_artifact` of the caller and the bucket rule.
+    failure leaves what was uploaded to :func:`delete_artifact` of the caller and the bucket rule. ``beat`` is called
+    before each file and each part; what it raises ends the upload there.
     """
     if checked_at.tzinfo is None:
         raise ValueError("checked_at must be timezone-aware")
@@ -81,6 +90,8 @@ def upload_artifact(store: Store, dataset_id: str, version: str, workdir: Path, 
     metadata = {CHECKED_AT: checked_at.isoformat()}
     for name, content_type in DISPLAY_FILES.items():
         path, key = workdir / name, prefix + name
+        if beat is not None:
+            beat()
         with path.open("rb") as body:
             if path.stat().st_size <= MULTIPART_THRESHOLD:
                 store.s3.put_object(key, body, content_type, metadata=metadata)
@@ -89,6 +100,8 @@ def upload_artifact(store: Store, dataset_id: str, version: str, workdir: Path, 
             try:
                 etags = []
                 while chunk := body.read(PART_SIZE):
+                    if beat is not None:
+                        beat()
                     etags.append(store.s3.upload_part(key, upload_id, len(etags) + 1, chunk))
                 store.s3.complete_multipart_upload(key, upload_id, etags)
             except BaseException:

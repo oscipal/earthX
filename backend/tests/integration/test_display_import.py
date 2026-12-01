@@ -105,6 +105,7 @@ def test_a_claim_takes_the_oldest_request_once(conn: psycopg.Connection) -> None
     second = display_imports.claim(conn, worker="w2", lease_seconds=60)
     assert first is not None and second is not None
     assert (first.dataset_id, first.attempt, first.source, first.host) == ("entry-b", 1, SOURCE, "data.example.org")
+    assert first.claim != second.claim
     assert second.dataset_id == "entry-a"
     assert display_imports.claim(conn, worker="w3", lease_seconds=60) is None
     assert _row(conn, "entry-b")["worker"] == "w1"
@@ -181,6 +182,9 @@ def test_release_gives_the_attempt_back(conn: psycopg.Connection, entry: str) ->
     job = display_imports.claim(conn, worker="w1", lease_seconds=60)
     assert job is not None and display_imports.release(conn, job)
     assert (_row(conn, entry)["status"], _row(conn, entry)["attempts"]) == ("queued", 0)
+    again = display_imports.claim(conn, worker="w2", lease_seconds=60)
+    assert again is not None and again.attempt == job.attempt
+    assert not display_imports.heartbeat(conn, job, 60), "the same attempt number is not the same claim"
 
 
 def _done(conn: psycopg.Connection, dataset_id: str, read_days_ago: int, confirmed_days_ago: int | None) -> None:
@@ -207,7 +211,10 @@ def test_a_confirmed_import_is_extended_and_an_unconfirmed_old_one_expires(conn:
     assert display_imports.mark_extended(conn, "confirmed", "v0001", extend[0][2])
     assert not display_imports.mark_extended(conn, "confirmed", "v0001", extend[0][2]), "only once per confirmation"
     assert display_imports.to_extend(conn) == []
-    assert display_imports.expired(conn) == [("old", "v0001")]
+    # Past the window an extension is no longer allowed: confirmed or not, the files go (no row stays done without them).
+    assert display_imports.expired(conn) == [("too-late", "v0001"), ("old", "v0001")]
     assert display_imports.mark_expired(conn, "old", "v0001")
     assert _row(conn, "old")["status"] == "expired"
     assert not display_imports.mark_expired(conn, "fresh", "v0001")
+    assert not display_imports.mark_expired(conn, "confirmed", "v0001")
+    assert display_imports.mark_expired(conn, "confirmed", "v0001", gone=True), "files the bucket rule took"

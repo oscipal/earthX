@@ -113,6 +113,52 @@ def test_every_other_end_is_a_code_never_a_crash_of_the_worker(
     assert list(display_keys(store)) == []
 
 
+def test_the_tools_of_a_killed_child_end_with_it(db: psycopg.Connection, store: Store, tmp_path: Path, entry: str) -> None:
+    """Review of A4: a tool in its own session would run on without limits after the child was killed."""
+    import os
+    import time
+
+    assert _run(db, store, tmp_path, "tool_in_group") == "rejected"
+    pid = int((tmp_path / "work" / "tool.pid").read_text())
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return
+        if Path(f"/proc/{pid}/stat").exists() and Path(f"/proc/{pid}/stat").read_text().split()[2] == "Z":
+            return  # ended; only its entry waits for the init of the container
+        time.sleep(0.1)
+    raise AssertionError("the tool of the killed child still runs")
+
+
+def test_a_host_that_holds_its_turn_back_frees_the_thread(
+    db: psycopg.Connection, store: Store, tmp_path: Path, entry: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Paused:
+        waiting = True
+
+        def __init__(self, *args: object) -> None:
+            pass
+
+        def ask(self, host: str) -> None:
+            pass
+
+        def due_in(self) -> float:
+            return 0.1
+
+        def step(self) -> bool:
+            return False
+
+        def close(self) -> None:
+            pass
+
+    monkeypatch.setattr(display_import, "TurnKeeper", Paused)
+    monkeypatch.setattr(display_import, "MAX_TURN_WAIT_S", 0.5)
+    assert _run(db, store, tmp_path, "waits") == "host_resting"
+    assert (_row(db)["status"], _row(db)["reason"]) == ("queued", "host_resting")
+
+
 def test_too_little_disk_ends_before_the_child(
     db: psycopg.Connection, store: Store, tmp_path: Path, entry: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -123,7 +169,7 @@ def test_too_little_disk_ends_before_the_child(
 def test_a_lost_lease_writes_nothing(db: psycopg.Connection, store: Store, tmp_path: Path, entry: str) -> None:
     job = display_imports.claim(db, worker="test-worker", lease_seconds=30)
     assert job is not None
-    db.execute("UPDATE public.earthx_display_import SET attempts = attempts + 1")
+    db.execute("UPDATE public.earthx_display_import SET claim = gen_random_uuid()")  # another attempt took it
     assert _importer(store, tmp_path, "succeed").import_one(db, job) == "lease_lost"
     assert list(display_keys(store)) == []
 
@@ -162,6 +208,24 @@ def test_the_upkeep_extends_confirmed_files_and_deletes_old_ones(
     assert {key.split("/")[1] for key in display_keys(store)} == {"entry-a"}
     rows = dict(db.execute("SELECT dataset_id, status FROM public.earthx_display_import").fetchall())
     assert rows == {"entry-a": "done", "entry-b": "expired"}
+    confirmed = db.execute("SELECT confirmed_at, checked_at FROM public.earthx_display_import WHERE dataset_id = 'entry-a'")
+    confirmed_at, checked_at = confirmed.fetchone()
+    assert checked_at == confirmed_at, "the row carries the time of the confirmation"
+    for key in display_keys(store):
+        head = store.s3._internal.head_object(Bucket="earthx", Key=key)
+        assert datetime.fromisoformat(head["Metadata"]["checked-at"]) == confirmed_at
+
+
+def test_the_upkeep_marks_a_confirmed_version_gone_when_its_files_are(
+    db: psycopg.Connection, store: Store, tmp_path: Path, entry: str
+) -> None:
+    db.execute(
+        "UPDATE public.earthx_display_import SET status = 'done', outcome = 'passed', check_reason = 'ok',"
+        " geometry = 'line', features = 1, west = 8, south = 49, east = 9, north = 50, min_zoom = 0, max_zoom = 14,"
+        " checked_at = now() - interval '20 days', confirmed_at = now() - interval '1 day'"
+    )
+    _importer(store, tmp_path, "succeed").upkeep(db)
+    assert _row(db)["status"] == "expired"
 
 
 def test_the_names_of_the_files_are_those_of_the_core() -> None:

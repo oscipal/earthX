@@ -83,3 +83,20 @@ def killed(workdir: str, conn: Any) -> None:
 
 def silent(workdir: str, conn: Any) -> None:
     sys.exit(3)
+
+
+def tool_in_group(workdir: str, conn: Any) -> None:
+    """Like the real child: leads a group, starts a long tool in it, then is killed for a turn it was not given."""
+    import subprocess
+
+    os.setpgrp()
+    tool = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    (Path(workdir).parent / "tool.pid").write_text(str(tool.pid))
+    conn.send(("pace", "elsewhere.example.org"))
+    time.sleep(30)
+
+
+def waits(workdir: str, conn: Any) -> None:
+    conn.send(("pace", "data.example.org"))
+    conn.recv()
+    time.sleep(30)

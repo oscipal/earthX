@@ -2,7 +2,7 @@
 --
 -- One row per listed entry, the latest version of its source. The step `harvest-display` writes a request (`queued`)
 -- after the probe of a vector file; the worker claims it (`running`, with a lease like a pyramid build), reads the file
--- through `gateway`, writes FlatGeobuf, PMTiles and the style to `display/{dataset_id}/{version}/` and closes the row as
+-- through `gateway` (the attempt owns the row by its `claim`), writes FlatGeobuf, PMTiles and the style to `display/{dataset_id}/{version}/` and closes the row as
 -- `done` with the result of its own check of the tiles (`outcome`, `check_reason`), or as `failed` with the code of an
 -- abort rule (`reason`). `expired`: the files ran out because the source was not confirmed within 30 days. The table is
 -- the seam between `discovery` and `jobs`: neither imports the other, as with `earthx_overview_request`.
@@ -22,6 +22,7 @@ CREATE TABLE public.earthx_display_import (
     host             text             NOT NULL CHECK (host <> ''),
     status           text             NOT NULL CHECK (status IN ('queued', 'running', 'done', 'failed', 'expired')),
     attempts         smallint         NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+    claim            uuid,
     worker           text,
     lease_until      timestamptz,
     reason           text             CHECK (reason ~ '^[a-z0-9_]{2,40}$'),
@@ -43,7 +44,7 @@ CREATE TABLE public.earthx_display_import (
     confirmed_at     timestamptz,
     requested_at     timestamptz      NOT NULL DEFAULT now(),
     updated_at       timestamptz      NOT NULL DEFAULT now(),
-    CHECK ((status = 'running') = (worker IS NOT NULL AND lease_until IS NOT NULL)),
+    CHECK ((status = 'running') = (worker IS NOT NULL AND lease_until IS NOT NULL AND claim IS NOT NULL)),
     CHECK (status <> 'failed' OR reason IS NOT NULL),
     CHECK (status <> 'done' OR (outcome IS NOT NULL AND geometry IS NOT NULL AND features IS NOT NULL
                                 AND west IS NOT NULL AND south IS NOT NULL AND east IS NOT NULL

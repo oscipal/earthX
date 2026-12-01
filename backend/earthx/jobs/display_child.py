@@ -9,6 +9,7 @@ supervisor for over the same pipe (:class:`~earthx.jobs.overview_child.PipePacer
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Any
 
@@ -34,6 +35,11 @@ def _run(workdir: Path, conn: Any) -> None:
 
 
 def run_child(workdir: str, conn: Any) -> None:
-    """The target of the child process: one import in ``workdir``."""
+    """The target of the child process: one import in ``workdir``.
+
+    The child leads a process group of its own, which its tools join: the worker ends the group as a whole, so that a
+    tool never runs on without its limits after the child was killed.
+    """
+    os.setpgrp()
     configure_logging()
     guard(conn, lambda: _run(Path(workdir), conn))

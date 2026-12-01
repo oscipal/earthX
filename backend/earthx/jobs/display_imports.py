@@ -7,8 +7,8 @@ does one thing in one statement or transaction.
 
 **The rules these statements keep:**
 
-* An import belongs to one attempt. Every change after :func:`claim` names the attempt and the version it was claimed
-  with and touches no row if another attempt owns it by now, or if the step asked for a newer version meanwhile.
+* An import belongs to one attempt, named by a random ``claim``. Every change after :func:`claim` names it and the
+  version and touches no row if another attempt owns it by now, or if the step asked for a newer version meanwhile.
 * A failure is a short code (:func:`finish_failed` refuses anything else), never an address or a path.
 * A failure a second attempt can help (:data:`RETRYABLE`) is tried once more, not before :data:`RETRY_AFTER`; abort rule
   10 of adr/0039 §8.5 ("Job scheitert zweimal"). Any other failure stays until the step asks for a new version.
@@ -18,6 +18,7 @@ does one thing in one statement or transaction.
 from __future__ import annotations
 
 import re
+import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -91,19 +92,21 @@ class Import:
     source: str
     host: str
     attempt: int
+    #: The token of this attempt; ``attempts`` alone may come back to the same number (:func:`release`).
+    claim: str
 
 
 _EXPIRE_SQL = """
 UPDATE public.earthx_display_import
 SET status = CASE WHEN attempts >= %(max_attempts)s THEN 'failed' ELSE 'queued' END,
     reason = CASE WHEN attempts >= %(max_attempts)s THEN %(lease_lost)s ELSE reason END,
-    worker = NULL, lease_until = NULL, updated_at = clock_timestamp()
+    worker = NULL, lease_until = NULL, claim = NULL, updated_at = clock_timestamp()
 WHERE status = 'running' AND lease_until < clock_timestamp()
 """
 
 _CLAIM_SQL = """
 UPDATE public.earthx_display_import i
-SET status = 'running', attempts = i.attempts + 1, worker = %(worker)s, reason = NULL,
+SET status = 'running', attempts = i.attempts + 1, worker = %(worker)s, reason = NULL, claim = %(claim)s,
     lease_until = clock_timestamp() + make_interval(secs => %(lease)s), updated_at = clock_timestamp()
 WHERE i.dataset_id = (
     SELECT dataset_id FROM public.earthx_display_import
@@ -112,7 +115,7 @@ WHERE i.dataset_id = (
     LIMIT 1
     FOR UPDATE SKIP LOCKED
 )
-RETURNING i.dataset_id, i.profile, i.version, i.source, i.host, i.attempts
+RETURNING i.dataset_id, i.profile, i.version, i.source, i.host, i.attempts, i.claim::text
 """
 
 
@@ -124,7 +127,7 @@ def claim(conn: psycopg.Connection, *, worker: str, lease_seconds: float) -> Imp
     """
     with conn.transaction():
         conn.execute(_EXPIRE_SQL, {"max_attempts": MAX_ATTEMPTS, "lease_lost": _LEASE_LOST})
-        row = conn.execute(_CLAIM_SQL, {"worker": worker, "lease": lease_seconds}).fetchone()
+        row = conn.execute(_CLAIM_SQL, {"worker": worker, "lease": lease_seconds, "claim": uuid.uuid4()}).fetchone()
     return None if row is None else Import(*row)
 
 
@@ -133,10 +136,10 @@ def _own(conn: psycopg.Connection, job: Import, assignments: str, parameters: Ma
     row = conn.execute(
         f"""
         UPDATE public.earthx_display_import SET {assignments}, updated_at = clock_timestamp()
-        WHERE dataset_id = %(dataset)s AND version = %(version)s AND attempts = %(attempt)s AND status = 'running'
+        WHERE dataset_id = %(dataset)s AND version = %(version)s AND claim = %(claim)s::uuid AND status = 'running'
         RETURNING 1
         """,
-        {"dataset": job.dataset_id, "version": job.version, "attempt": job.attempt, **parameters},
+        {"dataset": job.dataset_id, "version": job.version, "claim": job.claim, **parameters},
     ).fetchone()
     return row is not None
 
@@ -181,7 +184,7 @@ def finish_done(conn: psycopg.Connection, job: Import, result: Mapping[str, obje
     return _own(
         conn,
         job,
-        f"status = 'done', worker = NULL, lease_until = NULL, reason = NULL, checked_at = %(checked_at)s, "
+        f"status = 'done', worker = NULL, lease_until = NULL, claim = NULL, reason = NULL, checked_at = %(checked_at)s, "
         f"confirmed_at = NULL, {assignments}",
         {"checked_at": checked_at, **{name: result[name] for name in _DONE_FIELDS}},
     )
@@ -196,7 +199,7 @@ def finish_failed(conn: psycopg.Connection, job: Import, code: str) -> bool:
     return _own(
         conn,
         job,
-        "status = %(status)s, reason = %(code)s, worker = NULL, lease_until = NULL, "
+        "status = %(status)s, reason = %(code)s, worker = NULL, lease_until = NULL, claim = NULL, "
         "requested_at = CASE WHEN %(again)s THEN clock_timestamp() + %(retry_after)s ELSE requested_at END",
         {"status": "queued" if again else "failed", "code": code, "again": again, "retry_after": RETRY_AFTER},
     )
@@ -205,7 +208,7 @@ def finish_failed(conn: psycopg.Connection, job: Import, code: str) -> bool:
 def release(conn: psycopg.Connection, job: Import) -> bool:
     """Give the import back without using up its attempt (the worker stops)."""
     return _own(
-        conn, job, "status = 'queued', attempts = attempts - 1, worker = NULL, lease_until = NULL", {}
+        conn, job, "status = 'queued', attempts = attempts - 1, worker = NULL, lease_until = NULL, claim = NULL", {}
     )
 
 
@@ -237,28 +240,32 @@ def mark_extended(conn: psycopg.Connection, dataset_id: str, version: str, confi
 
 
 def expired(conn: psycopg.Connection) -> list[tuple[str, str]]:
-    """Imports whose files are past their term (adr/0039 §5.2): dataset id and version."""
+    """Imports whose files are past their term (adr/0039 §5.2) and can no longer be extended: dataset id and version.
+
+    The complement of :func:`to_extend` past the term, so that no row stays ``done`` after its files went."""
     rows = conn.execute(
         """
         SELECT dataset_id, version FROM public.earthx_display_import
         WHERE status = 'done' AND checked_at < clock_timestamp() - %(term)s
-          AND (confirmed_at IS NULL OR confirmed_at <= checked_at)
+          AND NOT (confirmed_at > checked_at AND checked_at > clock_timestamp() - %(window)s)
         ORDER BY checked_at, dataset_id
         """,
-        {"term": DISPLAY_TTL},
+        {"term": DISPLAY_TTL, "window": EXTEND_WINDOW},
     ).fetchall()
     return [(row[0], row[1]) for row in rows]
 
 
-def mark_expired(conn: psycopg.Connection, dataset_id: str, version: str) -> bool:
-    """The files of this version are gone; ``False`` if the row moved on meanwhile (a confirmation came in)."""
+def mark_expired(conn: psycopg.Connection, dataset_id: str, version: str, *, gone: bool = False) -> bool:
+    """The files of this version go (are gone with ``gone``); ``False`` if the row moved on meanwhile (a confirmation
+    came in). The caller marks first and deletes after, so that a row is never ``done`` without its files."""
     row = conn.execute(
         """
         UPDATE public.earthx_display_import SET status = 'expired', updated_at = clock_timestamp()
         WHERE dataset_id = %(dataset)s AND version = %(version)s AND status = 'done'
-          AND checked_at < clock_timestamp() - %(term)s AND (confirmed_at IS NULL OR confirmed_at <= checked_at)
+          AND (%(gone)s OR (checked_at < clock_timestamp() - %(term)s
+               AND NOT (confirmed_at > checked_at AND checked_at > clock_timestamp() - %(window)s)))
         RETURNING 1
         """,
-        {"dataset": dataset_id, "version": version, "term": DISPLAY_TTL},
+        {"dataset": dataset_id, "version": version, "term": DISPLAY_TTL, "window": EXTEND_WINDOW, "gone": gone},
     ).fetchone()
     return row is not None

@@ -143,8 +143,8 @@ def fetch_source(
             retry_after = float(error.retry_after.strip())
         raise SourceFailed(_code(error)) from None
     except OSError:
-        failed = True
-        raise SourceFailed("unreachable") from None
+        # The gateway maps every error of the wire; what is left is the local disk, no fault of the host.
+        raise SourceFailed("disk_space") from None
     finally:
         # robots.txt and the file: two requests at most on the host's turn.
         pacer.account(host, 2, failed=failed, retry_after=retry_after)

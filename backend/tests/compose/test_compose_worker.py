@@ -41,6 +41,7 @@ def test_the_worker_runs_the_stage_with_the_vector_tools_under_a_fixed_memory_li
     """A4 F1, F2 (Otto, 01.12.2026): 6 GB by default, the same with swap, so that nothing swaps above the limit."""
     assert WORKER["build"]["target"] == "worker"
     assert WORKER["mem_limit"] == WORKER["memswap_limit"] == "${EARTHX_WORKER_MEMORY:-6g}"
+    assert WORKER["init"] is True
 
 
 def test_the_worker_has_time_to_end_its_children_on_stop() -> None:
