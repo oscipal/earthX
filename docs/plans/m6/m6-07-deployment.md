@@ -1,15 +1,15 @@
 # M6-07 — Deployment aus `main`
 
-**Stand:** 01.12.2026, **Fassung 1** (Entwurf, Fragen M1–M8 offen, §9). **Aufgabe:** M6-07 laut `docs/plans/m6/m6-server-und-konten.md` §5. **Stufe B**, zwei Draft-PRs auf `claude/`-Branches:
+**Stand:** 01.12.2026, **Fassung 2** (Antworten Otto M1–M8 vom 01.12.2026, §9a, eingearbeitet). **Aufgabe:** M6-07 laut `docs/plans/m6/m6-server-und-konten.md` §5. **Stufe B**, zwei Draft-PRs auf `claude/`-Branches:
 
-- **PR 1 (Images):** Workflow `.github/workflows/release.yml` mit dem Job `images`, Tests der Workflow-Definition, dieser Plan, eine Zeile im Entscheidungslog; nach M2 die Schritte aus M6-03 H4.
-- **PR 2 (Deploy):** Job `deploy` im selben Workflow, `deploy/release.sh`, das Skript für den SSH-Aufruf aus dem Runner, Ergänzung von `deploy/setup.sh` (Benutzer `earthx` für den Deploy), Tests mit Attrappen, `docs/betrieb.md` (§2, §4, §9, §10), Nachträge in `adr/0042` und im M6-Plan.
+- **PR 1 (Images):** Workflow `.github/workflows/release.yml` mit dem Job `images`, die zwei Schritte aus M6-03 H4 im Job `compose-topology` von `ci.yml` (M2 = 1), Tests der Workflow-Definition, dieser Plan, eine Zeile im Entscheidungslog.
+- **PR 2 (Deploy):** auf dem Branch von PR 1, Basis des PRs ist der Branch von PR 1 (M8 = 1); nach dem Merge von PR 1 stelle ich die Basis auf `main` um, bevor Otto merged. Job `deploy` im selben Workflow, `deploy/release.sh`, das Skript für den SSH-Aufruf aus dem Runner, Ergänzung von `deploy/setup.sh` (Benutzer `earthx` für den Deploy), Tests mit Attrappen, `docs/betrieb.md` (§2, §4, §9, §10), Nachträge in `adr/0042` und im M6-Plan.
 
 **Grundlage:** `adr/0042` §5.2 (Prüfsummen, Nachtrag M6-05), §6.1, §6.2 (F5 = 1 mit Bedingung), §6.3 (Nachtrag M6-06); M6-Plan §4.3, §5 (M6-07 mit Nachträgen M6-05, M6-06), §9.1 Punkt 3; `docs/plans/m6/m6-03-produktions-compose.md` §5a, §5b (H2 = 1, H4 = 1); `docs/plans/m6/m6-04-proxy-tls.md` §8; `docs/plans/m6/m6-05-server-einrichten.md` §3.1, §3.3, §3.6 (J1 = 1, J3 = 1), §6.1, §6.2; `docs/plans/m6/m6-06-secrets.md` §5; `compose.prod.yaml`; `docker-compose.yml`; `deploy/setup.sh`; `deploy/check-secrets.sh`; `deploy/proxy/Caddyfile`; `docs/betrieb.md` §9, §10; `.github/workflows/ci.yml` (nur gelesen).
 
-**Erlaubnis (Auftrag Otto, 01.12.2026):** neue Workflow-Dateien unter `.github/workflows/`. `ci.yml` und die übrigen Workflows bleiben unverändert; eine Änderung dort oder an den Pflicht-Checks nur nach Frage (M2).
+**Erlaubnis (Auftrag Otto, 01.12.2026):** neue Workflow-Dateien unter `.github/workflows/`; in `ci.yml` nur die zwei H4-Schritte im Job `compose-topology` (M2 = 1), sonst nichts, keine neuen Pflicht-Checks.
 
-**Unverändert:** `ci.yml`, `live-smoke.yml`, `onboarding-check.yml` (bis M2), `.claude/`, `CLAUDE.md`, `docker-compose.yml`, der Quelltext des Frontends. Keine Umgebung, kein Secret und keine Variable in GitHub angelegt, kein Konto, kein Server, kein kostenpflichtiger Dienst; kein Host, keine IP, keine Domain, keine Konto-ID im Repo, im PR oder in einem Log.
+**Unverändert:** `ci.yml` außer den zwei Schritten, `live-smoke.yml`, `onboarding-check.yml`, der Branch-Schutz, `.claude/`, `CLAUDE.md`, `docker-compose.yml`, der Quelltext des Frontends. Keine Umgebung, kein Secret und keine Variable in GitHub angelegt, kein Konto, kein Server, kein kostenpflichtiger Dienst; kein Host, keine IP, keine Domain, keine Konto-ID im Repo, im PR oder in einem Log.
 
 Belegstufen wie in `adr/0042`: **M** in dieser Sitzung gemessen, **P** im Repo gelesen, **P\*** Primärquelle über GitHub, **S** Doku bzw. Vorwissen, aus der Sitzung nicht geprüft, **A** eigene Ableitung.
 
@@ -20,7 +20,7 @@ Belegstufen wie in `adr/0042`: **M** in dieser Sitzung gemessen, **P** im Repo g
 1. **Ein Workflow, zwei Jobs.** `release.yml` startet per `workflow_run`, wenn der Workflow „CI“ auf `main` nach einem `push` grün endet, nie aus Pull-Requests oder Forks, nie mit `pull_request_target`. Job `images` (PR 1) baut `postgres`, `app`, `search` und `frontend` aus genau dem geprüften Commit, schiebt sie nach GHCR und gibt vier Referenzen mit Digest aus, je mit einer Herkunftsbescheinigung. Job `deploy` (PR 2) läuft in der Umgebung `production` und nur, wenn die Repo-Variable `EARTHX_DEPLOY` den Wert `on` hat; sonst ist er übersprungen, nicht rot.
 2. **SSH mit erzwungenem Befehl.** Der Deploy-Schlüssel (S10) darf auf dem Server nur `deploy/release.sh` aufrufen (`command=…,restrict` in `authorized_keys` von `earthx`, dazu `ForceCommand` im SSH-Drop-in). Host und Schlüssel sind Secrets der Umgebung, der Host-Key ist eine Variable unter einem Alias ohne Adresse.
 3. **`deploy/release.sh`:** prüft jedes Argument, nimmt die gemeinsame Sperre exklusiv (J3), holt den Commit, prüft Secrets (`check-secrets.sh`), holt die Images per Digest, prüft `SHOW data_checksums`, lässt `pgstac-migrate` und `catalog-load` einmal laufen, tauscht die Langläufer mit `up -d --wait`, prüft `/health` durch den Proxy und fällt bei einem Fehler auf die vorige Fassung zurück. Vorige und aktuelle Fassung stehen in `/var/lib/earthx/release/`.
-4. **Migrationen sind nicht umkehrbar.** Der Rückweg tauscht nur Images und Compose-Dateien zurück, nie das Schema. Dass die vorige Fassung auf dem neuen Schema läuft, verlangt eine Regel für Migrationen (M5, Empfehlung: nur additiv; sonst Fenster mit Sicherung).
+4. **Migrationen sind nicht umkehrbar.** Der Rückweg tauscht nur Images und Compose-Dateien zurück, nie das Schema. Regel (M5 = 2): Migrationen sind additiv, die vorige Fassung läuft auf dem neuen Schema; vor jedem Release mit neuer Migration (eigene oder neues pgstac) schreibt `release.sh` einen `pg_dump -Fc` lokal auf den Server und behält die letzten zwei. Scheitert der Dump, gibt es keinen Release.
 5. **Tests ohne Server:** pytest mit Attrappen für `docker`, `git`, `curl` und `ssh`; darunter ein absichtlich roter Release, der zurückfällt. Die Abnahme 9.1 Punkt 3 am echten Server steht als Schritt in `docs/betrieb.md` §10.
 
 ## 1. Umfang
@@ -28,11 +28,11 @@ Belegstufen wie in `adr/0042`: **M** in dieser Sitzung gemessen, **P** im Repo g
 | Teil | PR | Inhalt |
 |---|---|---|
 | Images | 1 | `release.yml`, Job `images`; Tests der Definition |
-| H4 (M6-03) | 1 | nach M2: `docker compose … config` mit Platzhaltern und Bau von `frontend/Dockerfile` vor dem Merge |
+| H4 (M6-03) | 1 | zwei Schritte in `compose-topology` (`ci.yml`, M2 = 1): `docker compose … config` mit Platzhaltern und Bau von `frontend/Dockerfile`, vor dem Merge |
 | Deploy-Job | 2 | Job `deploy` in `release.yml`; `deploy/ship.sh` (SSH-Aufruf aus dem Runner) |
 | Server | 2 | `deploy/release.sh`; `deploy/setup.sh`: `earthx` in `earthx-ssh`, `Match User earthx` mit `ForceCommand`, Verzeichnis `/var/lib/earthx/release` |
 | Handbuch | 2 | `docs/betrieb.md` §2 (Wieder ausführen), §4 (Update, Rückweg), §9 (S10), §10 (Go-Live: Umgebung, Schlüssel, erster Deploy, `data_checksums`, O-M1, Abnahme 9.1 Punkt 3) |
-| Nicht hier | — | Umgebung, Secrets, Variablen und Paket-Sichtbarkeit in GitHub anlegen (Otto, §10); Harvest-Lauf und seine Sperre (M6-10); Alarm bei rotem Deploy (M6-09); Sicherung vor Migrationen (M6-08, falls M5 = 2) |
+| Nicht hier | — | Umgebung, Secrets, Variablen und Paket-Sichtbarkeit in GitHub anlegen (Otto, §10); Harvest-Lauf und seine Sperre (M6-10); Alarm bei rotem Deploy (M6-09); Upload von Sicherungen (M6-08; der lokale Dump vor Migrationen ist hier, M5 = 2) |
 
 ## 2. PR 1 — Images
 
@@ -74,11 +74,11 @@ Ein Job auf `ubuntu-24.04`, die vier Images nacheinander mit `docker/build-push-
 
 - `<owner>` ist `github.repository_owner` in Kleinbuchstaben, im Workflow berechnet; kein Name steht fest im Repo.
 - **Tag** je Image nur `sha-<40 Zeichen>` (zum Wiederfinden); kein `latest`. Was auf den Server geht, ist immer die Referenz **mit Digest** (`…@sha256:…`) aus der Ausgabe `digest` der Action.
-- **Cache:** `type=gha`, je Image ein eigener Scope; das Postgres-Image liest zusätzlich den Scope `postgres` und das Modell den Scope aus `ci.yml` (nur lesen, damit der Cache der CI nicht verdrängt wird).
+- **Cache:** `type=gha` nur lesend: das Postgres-Image aus dem Scope `postgres`, die Stufe des Modells aus dem Scope des Modells, beide wie in `ci.yml`. Der Release schreibt keinen Cache, damit die 10 GB je Repo nicht die Caches der CI verdrängen [S]; die übrigen Schichten baut er neu (nach dem Merge, die Bauzeit wartet niemand ab).
 - **Labels:** `org.opencontainers.image.source` (Repo-URL, verbindet das Paket mit dem Repo) und `…revision` (Commit).
 - **Keine Secrets in Images oder Build-Argumenten:** keine `build-args`, keine `secrets:` der Action; `GITHUB_TOKEN` nur für `docker/login-action`. Test: kein `build-args`, kein `secrets` an den Bau-Schritten, kein `${{ secrets.… }}` außer `GITHUB_TOKEN` im Job.
 - **Plattform:** nur `linux/amd64` (AX42-1).
-- **Herkunft:** `provenance: false` an `build-push-action` (sonst legt BuildKit eine eigene Bescheinigung als zweites Manifest in den Index); stattdessen je Image `actions/attest` mit `subject-name`, `subject-digest` und `push-to-registry: true` (Build-Provenienz nach SLSA, signiert über Sigstore; bei einem öffentlichen Repo im öffentlichen Transparenz-Log) [S]. `attest-build-provenance` ist ab v4 nur ein Wrapper um `actions/attest` [P\*, M6-Plan §4.3].
+- **Herkunft:** `provenance: false` an `build-push-action` (sonst legt BuildKit eine eigene Bescheinigung als zweites Manifest in den Index); stattdessen je Image `actions/attest` mit `subject-name`, `subject-digest` und `push-to-registry: true` (Build-Provenienz nach SLSA, signiert über Sigstore; bei einem öffentlichen Repo im öffentlichen Transparenz-Log) [S]. `attest-build-provenance` ist ab v4 nur ein Wrapper um `actions/attest` [P\*, M6-Plan §4.3]. `create-storage-record: false`: Speichereinträge gibt es nur für Repos einer Organisation, das Repo gehört einem Konto [P\*, README von `actions/attest` v4.2.2]; damit entfällt auch das Recht `artifact-metadata`.
 
 ### 2.3 Rechte, Pins, Ausgabe
 
@@ -88,14 +88,14 @@ Ein Job auf `ubuntu-24.04`, die vier Images nacheinander mit `docker/build-push-
 - **Zeitgrenzen:** `timeout-minutes` je Job (Bau 60, Deploy 45).
 - **Ergebnis:** vier Job-Ausgaben (`postgres`, `app`, `search`, `frontend`, je `ghcr.io/…@sha256:…`) für `deploy`, dazu eine Tabelle in `$GITHUB_STEP_SUMMARY` mit Commit und den vier Referenzen. Ein Schritt prüft vor der Ausgabe jede Referenz gegen `^ghcr\.io/[a-z0-9-]+/earthx-(postgres|app|search|frontend)@sha256:[0-9a-f]{64}$`.
 
-### 2.4 H4 aus M6-03 (hängt an M2)
+### 2.4 H4 aus M6-03 (M2 = 1)
 
-Zwei Prüfschritte, damit ein Fehler in `compose.prod.yaml` oder `frontend/Dockerfile` vor dem Merge auffällt (jeder Merge wird ausgerollt):
+Zwei Schritte im Job `compose-topology` von `ci.yml` direkt nach „Build images“, damit ein Fehler in `compose.prod.yaml` oder `frontend/Dockerfile` vor dem Merge auffällt (jeder Merge wird ausgerollt); bei reinen Doku-PRs übersprungen wie die übrigen Schritte des Jobs:
 
-1. `docker compose -f docker-compose.yml -f compose.prod.yaml config --quiet` mit Platzhaltern für alle Pflichtvariablen (`EARTHX_IMAGE_*`, `EARTHX_DOMAIN`, `EARTHX_ACME_CA`, `EARTHX_SECRETS_DIR`, `S3_BUCKET`, `POSTGRES_*`) und Wegwerf-Dateien für die Secrets in einem temporären Verzeichnis;
-2. `docker build frontend` (ohne Push).
+1. **„Production overlay resolves (compose config)“:** `docker compose -f docker-compose.yml -f compose.prod.yaml config --quiet` mit Platzhaltern für alle Pflichtvariablen (`EARTHX_IMAGE_*` mit Null-Digest, `EARTHX_DOMAIN`, `EARTHX_ACME_CA`, `EARTHX_SECRETS_DIR`, `S3_BUCKET`) und Wegwerf-Dateien für die Secrets unter `$RUNNER_TEMP`; `POSTGRES_*` aus der Wegwerf-`.env` des Jobs.
+2. **„Frontend image builds“:** `docker build --output type=cacheonly frontend` auf dem Builder des Jobs (ohne Push, ohne Image im Daemon).
 
-Wohin, entscheidet M2. Im Workflow `release.yml` laufen beide ohnehin mit (Schritt 2 als echter Bau, Schritt 1 vor dem Push), dort aber erst nach dem Merge.
+Der Test `test_ci_checks_the_overlay_and_the_frontend_image_before_the_merge` hält beide fest: jede Pflichtvariable und jede Secret-Datei aus `compose.prod.yaml` hat im Schritt einen Platzhalter.
 
 ### 2.5 Tests (PR 1)
 
@@ -153,20 +153,21 @@ Andere Wörter, mehr oder weniger Argumente: Exit 64, nichts geändert. Von Hand
 
 **Ablauf `deploy`:**
 
-1. **Sperren:** eigene Sperre gegen zwei Releases (`flock -n` auf `/var/lib/earthx/release/lock`); die gemeinsame Sperre `/run/lock/earthx.lock` **exklusiv** (J3): kein Harvest-Lauf (M6-10), keine Sicherung (M6-08) und kein Neustart nach Updates (`earthx-reboot`) zugleich. Wie lange gewartet wird: M4. Belegt: Exit 4, nichts geändert.
+1. **Sperren:** eigene Sperre gegen zwei Releases (`flock -n` auf `/var/lib/earthx/release/lock`); dann die gemeinsame Sperre `/run/lock/earthx.lock` **exklusiv** (J3), mit Warten bis 30 min (M4 = 1, `flock -x -w 1800`). Beide hält das Skript **für die ganze Dauer** bis zum Exit, auch beim Rückweg (Ergänzung Otto zu M4): ein Harvest-Lauf (M6-10), eine Sicherung (M6-08) und `earthx-reboot` (J3) beginnen nicht mitten in einem Deploy. Belegt nach 30 min bzw. zweiter Release: Exit 4, nichts geändert.
 2. **Commit holen:** `git fetch origin main` im Klon des Betriebs; der Commit muss in `origin/main` enthalten sein (`git merge-base --is-ancestor`), der Arbeitsbaum sauber (`git status --porcelain` leer; `.env` ist ignoriert). Dann `git checkout --detach <commit>`. Der Klon steht damit immer auf dem ausgerollten Commit, nicht auf der Spitze von `main` (Folge für das Handbuch §2: `setup.sh` ohne `git pull`, §3.7).
 3. **Images setzen:** die vier Referenzen in die Umgebung (die Umgebung gewinnt über die Dateien, [M] mit Compose v5.7.1), dann `check-secrets.sh`; Exit ≠ 0: Klon zurück auf den vorigen Commit, Exit 1.
 4. **Holen:** `docker compose pull` (alle Dienste der Überlagerung, auch der Proxy mit seinem gepinnten Caddy). Fehler: zurück wie 3, Exit 1.
 5. **Postgres:** `up -d --wait postgres` (startet beim ersten Mal den Cluster mit `--data-checksums`, sonst nur bei neuem Postgres-Digest neu). Dann `SHOW data_checksums` über `exec -T postgres psql`: nicht `on` → Exit 1 mit dem Hinweis aus `adr/0042` §5.2 (Volume leeren und neu anlegen); bei jedem Release, nicht nur beim ersten, weil auch eine Wiederherstellung ohne die Variable auffallen soll.
-6. **Einmal-Läufe:** `run --rm pgstac-migrate`, dann `run --rm --no-deps catalog-load`. Fehler: Exit 1. Die laufenden Dienste sind bis hier unberührt (alte Images), nur das Schema kann schon neuer sein (§3.4).
-7. **Tausch:** `up -d --wait --wait-timeout 300 --no-deps` mit der Liste der Langläufer (`postgres`, `api`, `tiler`, `worker`, `harvester`, `proxy`). `--no-deps`, damit die Einmal-Läufe aus Schritt 6 nicht ein zweites Mal laufen; ein Test hält die Liste gleich mit den Diensten, die in `compose.prod.yaml` `restart: unless-stopped` tragen.
-8. **Prüfen:** `--wait` wartet auf die Health-Checks von `postgres`, `api`, `tiler`, `worker`, `harvester` [P, `docker-compose.yml`]. Dazu `/health` durch den Proxy, wie ihn Besucher erreichen: `curl --resolve <domain>:443:127.0.0.1 https://<domain>/health`, bis 120 s (Zertifikat beim ersten Start). Mit der Staging-CA (`EARTHX_ACME_CA` enthält `staging`) ohne Prüfung des Zertifikats, sonst mit. `curl -s`, eigene Meldung ohne Domain.
-9. **Erfolg:** `previous.env` ← bisherige `current.env`; `current.env` ← Commit und vier Referenzen; je atomar (temporäre Datei, `mv`). Eine Zeile in `history.log` (Zeit, Commit, Ergebnis, Digests) und im Journal (`logger -t earthx-release`). Images, die weder in `current` noch in `previous` stehen und aus diesem Skript stammen, entfernt es mit `docker image rm` (keine Volumes, kein `prune`). Exit 0.
-10. **Fehler in 7 oder 8:** zurück auf `previous.env`: Klon auf den vorigen Commit, Images der vorigen Fassung, `up -d --wait --no-deps` mit derselben Liste, Prüfung wie 8. Gelingt das: Exit 2 („zurückgefallen“, Job rot), `current.env` bleibt die vorige Fassung, Zeile in `history.log`. Scheitert auch das: Exit 3 („Rückweg gescheitert, Handbuch §4“). Gibt es keine vorige Fassung (erster Deploy): Exit 3 ohne Rückweg, der Stack bleibt, wie er ist.
+6. **Dump vor neuer Migration (M5 = 2):** Bringt der Commit gegenüber `current.env` eine neue oder geänderte Datei unter `backend/earthx/catalog/migrations/` (ohne `down/` und `README.md`) oder eine andere Zeile `pypgstac` in `backend/requirements.txt` (`git diff` zwischen den beiden Commits), schreibt das Skript vorher `pg_dump -Fc` über `exec -T postgres` (lokaler Socket, ohne Passwort) nach `/var/lib/earthx/release/dumps/<zeit>_<commit>.dump` (0600), zuerst als `.partial`, nach Erfolg umbenannt; behalten werden die letzten zwei. Vorher prüft es den Platz: frei auf dem Dateisystem mindestens Größe der Datenbank (`pg_database_size`) plus 5 GB. Kein Platz oder Dump gescheitert: Exit 1, kein Release, die `.partial` gelöscht. Beim ersten Deploy (keine `current.env`) gibt es nichts zu sichern. Hochgeladen wird nichts (das bleibt M6-08). Platz und Dauer: §3.4a.
+7. **Einmal-Läufe:** `run --rm pgstac-migrate`, dann `run --rm --no-deps catalog-load`. Fehler: Exit 1. Die laufenden Dienste sind bis hier unberührt (alte Images), nur das Schema kann schon neuer sein (§3.4).
+8. **Tausch:** `up -d --wait --wait-timeout 300 --no-deps` mit der Liste der Langläufer (`postgres`, `api`, `tiler`, `worker`, `harvester`, `proxy`). `--no-deps`, damit die Einmal-Läufe aus Schritt 7 nicht ein zweites Mal laufen; ein Test hält die Liste gleich mit den Diensten, die in `compose.prod.yaml` `restart: unless-stopped` tragen.
+9. **Prüfen:** `--wait` wartet auf die Health-Checks von `postgres`, `api`, `tiler`, `worker`, `harvester` [P, `docker-compose.yml`]. Dazu `/health` durch den Proxy, wie ihn Besucher erreichen: `curl --resolve <domain>:443:127.0.0.1 https://<domain>/health`, bis 120 s (Zertifikat beim ersten Start). Mit der Staging-CA (`EARTHX_ACME_CA` enthält `staging`) ohne Prüfung des Zertifikats, sonst mit. `curl -s`, eigene Meldung ohne Domain.
+10. **Erfolg:** `previous.env` ← bisherige `current.env`; `current.env` ← Commit und vier Referenzen; je atomar (temporäre Datei, `mv`). Eine Zeile in `history.log` (Zeit, Commit, Ergebnis, Digests) und im Journal (`logger -t earthx-release`). Images, die weder in `current` noch in `previous` stehen und aus diesem Skript stammen, entfernt es mit `docker image rm` (keine Volumes, kein `prune`). Exit 0.
+11. **Fehler in 8 oder 9:** zurück auf `previous.env`: Klon auf den vorigen Commit, Images der vorigen Fassung, `up -d --wait --no-deps` mit derselben Liste, Prüfung wie 9. Gelingt das: Exit 2 („zurückgefallen“, Job rot), `current.env` bleibt die vorige Fassung, Zeile in `history.log`. Scheitert auch das: Exit 3 („Rückweg gescheitert, Handbuch §4“). Gibt es keine vorige Fassung (erster Deploy): Exit 3 ohne Rückweg, der Stack bleibt, wie er ist.
 
-**Was nie in der Ausgabe steht:** Werte von Secrets (die gibt `check-secrets.sh` nicht aus), die Domain (Schritt 8 meldet nur „health via proxy: ok/failed“), Adressen. Die Ausgabe von Compose nennt Dienste, Container und Images; ein Test prüft, dass `release.sh` die Domain aus den Einstellungen in keiner seiner eigenen Zeilen ausgibt.
+**Was nie in der Ausgabe steht:** Werte von Secrets (die gibt `check-secrets.sh` nicht aus), die Domain (Schritt 9 meldet nur „health via proxy: ok/failed“), Adressen. Die Ausgabe von Compose nennt Dienste, Container und Images; ein Test prüft, dass `release.sh` die Domain aus den Einstellungen in keiner seiner eigenen Zeilen ausgibt.
 
-**Wo die Fassung steht:** `/var/lib/earthx/release/` (0750, `earthx`, von `setup.sh`). Ob Compose die Images für Handgriffe und den Harvest-Lauf aus `current.env` oder aus `compose.env` liest: M3.
+**Wo die Fassung steht:** `/var/lib/earthx/release/` (0750, `earthx`, von `setup.sh`): `current.env` und `previous.env` (je `EARTHX_RELEASE_COMMIT` und die vier `EARTHX_IMAGE_*`), `history.log`, `dumps/`. Handgriffe und der Harvest-Lauf (M6-10) lesen `current.env` als zweites `--env-file` nach `compose.env` (M3 = 1, [M] §5); `release.sh` schreibt nie in `compose.env`.
 
 ### 3.4 Rückweg bei Migrationen: Grenzen
 
@@ -177,13 +178,30 @@ Was zurückgeht und was nicht [A]:
 | Images aller Dienste | ja | `previous.env`, Digests liegen in GHCR |
 | `compose.prod.yaml`, Caddyfile | ja | Klon auf den vorigen Commit |
 | Schema von pgstac (`pypgstac migrate`) | **nein** | pgstac kennt keine Rückwärts-Migration [S] |
-| eigene Migrationen (`catalog-load`) | **nein** | nur vorwärts; `apply_migrations` hält je Datei eine Prüfsumme [P, `test_plans_layout.py`, #183] |
+| eigene Migrationen (`catalog-load`) | **nicht automatisch** | der Läufer kennt nur vorwärts und hält je Datei eine Prüfsumme; ab 042 bringt jede Migration einen Rückweg `down/<nnn>_<name>.sql` mit, von Hand (`psql -1 -f`) [P, `backend/earthx/catalog/migrations/README.md`, Regeln; A1-Plan F3 = 1] |
 | von `catalog-load` geladene Collections | nein | bleiben stehen; die vorige Fassung liest sie |
 | Daten, die die neue Fassung schon geschrieben hat | nein | |
 
-**Folge:** Der Rückweg ist nur dann ein Rückweg, wenn die vorige Fassung auf dem neuen Schema läuft. Für eine Spalte, Tabelle oder einen Index, der dazukommt, gilt das in der Regel [A]; für Umbenennen, Löschen, geänderte Typen oder ein neues pgstac mit geänderten Funktionen nicht. Fällt eine Migration in Schritt 6 aus, laufen die alten Dienste weiter (sie sind noch nicht getauscht); ob sie mit einem halb migrierten Schema richtig arbeiten, hängt von der Migration ab (pgstac und unsere Migrationen laufen je Datei in einer Transaktion [S], dann wäre nichts halb).
+**Folge:** Der Rückweg ist nur dann ein Rückweg, wenn die vorige Fassung auf dem neuen Schema läuft. Für eine Spalte, Tabelle oder einen Index, der dazukommt, gilt das in der Regel [A]; für Umbenennen, Löschen, geänderte Typen oder ein neues pgstac mit geänderten Funktionen nicht. Fällt eine Migration in Schritt 7 aus, laufen die alten Dienste weiter (sie sind noch nicht getauscht); ob sie mit einem halb migrierten Schema richtig arbeiten, hängt von der Migration ab (unsere Migrationen laufen je Datei samt Buchungszeile in einer Transaktion [P, Migrations-README], eine halbe gilt nie als erledigt; für pgstac nehme ich dasselbe an [S]).
 
-`release.sh` vermerkt dazu im Log und in der Zusammenfassung, ob der Commit gegenüber der vorigen Fassung Migrationen (`backend/earthx/catalog/migrations/`) oder ein anderes `pypgstac` (`backend/requirements*.txt`) mitbringt; ein Rückfall nach so einem Commit meldet „schema newer than the previous release“. Welche Regel gilt: M5.
+`release.sh` vermerkt dazu im Log und in der Zusammenfassung, ob der Commit gegenüber der vorigen Fassung Migrationen (`backend/earthx/catalog/migrations/`) oder ein anderes `pypgstac` (`backend/requirements*.txt`) mitbringt; ein Rückfall nach so einem Commit meldet „schema newer than the previous release“ und nennt den Dump aus Schritt 6.
+
+**Regel (M5 = 2), Nachtrag in `adr/0042` §6.2:**
+
+- Jede Migration ist **additiv**: die vorige Fassung läuft auf dem neuen Schema (für eigene Migrationen gilt das seit 042 schon, mit `down/`-Skript; der Nachtrag dehnt es auf neue pgstac-Fassungen aus: ein Wechsel von `pypgstac` nur, wenn die vorige Fassung von `api` auf dem neuen pgstac-Schema läuft, sonst im PR-Text gesagt und von Otto bewusst ausgerollt).
+- Vor jedem Release mit neuer Migration ein lokaler `pg_dump -Fc` (Schritt 6), die letzten zwei bleiben; ohne Dump kein Release.
+- Rückweg in drei Stufen: (1) Images zurück, automatisch (Schritt 11); (2) bei Bedarf das `down/`-Skript der eigenen Migration von Hand; (3) letzter Rückweg: Wiederherstellung aus dem lokalen Dump (Handbuch §4, mit den Grenzen aus M6-Plan §4.4: Extensions in gleicher Fassung, `search_path`, kein paralleles Restore der Partitionen von pgstac), sonst aus der Sicherung (M6-08).
+
+### 3.4a Platz und Dauer des Dumps [A]
+
+| Größe | Grundlage | Dump `-Fc` | Dauer |
+|---|---|---|---|
+| heute bis zum Go-Live | Katalog ohne Erstbefüllung, wenige 100 MB | < 0,5 GB | < 1 min |
+| 10⁶ gelistete Einträge | 10–15 GB Daten (M6-Plan §3), Indizes nicht im Dump (HNSW allein 1,1 GB, M5-41) | ~3–6 GB: JSON und Text komprimieren gut (Faktor 3–5), die Vektoren kaum | ~3–8 min: `-Fc` komprimiert in einem Faden, ~30–60 MB/s Eingang |
+
+- **Platz:** zwei Dumps plus einer während des Schreibens, also bis ~18 GB bei 10⁶ Einträgen, auf 2 × 512 GB im RAID 1 (rund 470 GB nutzbar). Die Prüfung in Schritt 6 verlangt die volle Datenbankgröße plus 5 GB frei, deutlich mehr als der Dump braucht.
+- **Dauer:** ein Release mit Migration dauert um diese Zeit länger; die Dienste laufen währenddessen weiter (der Dump liest einen Schnappschuss). `timeout-minutes` des Jobs `deploy` (45) reicht.
+- Belastbare Zahlen misst der erste Restore-Test (M6-08); bis dahin sind die Zeilen Schätzungen.
 
 ### 3.5 SSH auf dem Server (`setup.sh`, Schritt 3, 4 und 12)
 
@@ -213,7 +231,7 @@ Was zurückgeht und was nicht [A]:
 
 ### 3.7 Handbuch (`docs/betrieb.md`)
 
-- §1/Kopf: der Klon des Betriebs steht auf dem ausgerollten Commit (nicht „immer `main`“); `dc` mit den Einstellungen nach M3.
+- §1/Kopf: der Klon des Betriebs steht auf dem ausgerollten Commit (nicht „immer `main`“); `dc` mit `compose.env` und `current.env` (M3 = 1); §4 Rückweg mit Dump (M5 = 2).
 - §2 „Wieder ausführen“: nach einem Merge unter `deploy/` hat der Deploy den Klon schon auf den Commit gesetzt; nur noch `setup.sh` (kein `git pull`).
 - §4 Update: Zeile „Plattform“ mit `release.sh status` / `rollback`; Exit-Codes; was bei Exit 3 zu tun ist.
 - §9.1 S10, §9.3 S10, §9.5 S10: Schlüssel, Rotation, Leck („nur `release.sh` mit Commit und Digests aus `main`“).
@@ -234,9 +252,11 @@ Fälle:
 3. **absichtlich roter Release** (Health scheitert beim neuen App-Image): Rückfall, zweites `up` mit den vorigen Digests, Klon auf dem vorigen Commit, `current.env` unverändert, Exit 2.
 4. Rückweg scheitert auch: Exit 3. Erster Deploy rot: Exit 3 ohne Rückweg.
 5. `data_checksums = off`: Exit 1, kein Einmal-Lauf, kein Tausch.
+5a. **Dump (M5 = 2):** Commit mit neuer Migration bzw. neuem `pypgstac` → `pg_dump` vor `pgstac-migrate`, Datei 0600 unter `dumps/`; beim dritten Release mit Migration bleiben zwei; Commit ohne Migration → kein Dump; Dump scheitert oder zu wenig Platz → Exit 1, kein Einmal-Lauf, keine `.partial` übrig; erster Deploy → kein Dump.
 6. Migration scheitert: Exit 1, kein `up` der Langläufer.
 7. `check-secrets.sh` rot, `pull` rot: Exit 1, Klon zurück.
-8. Sperre gehalten (geteilt von einem Halter im Test): Exit 4, nichts geändert. Zweites `release.sh` gleichzeitig: Exit 4.
+8. Sperre gehalten (geteilt von einem Halter im Test, Wartezeit im Test auf 1 s gesetzt): Exit 4, nichts geändert. Zweites `release.sh` gleichzeitig: Exit 4.
+8a. **Sperre über die ganze Dauer (Ergänzung zu M4):** Die Attrappe `docker` hält an einem Schritt an (wartet auf eine Datei des Tests); in dieser Zeit scheitert `flock -n -s /run/lock/earthx.lock` (wie Harvest, Sicherung) und `flock -n -x` (wie `earthx-reboot`); geprüft am Anfang (Pull), beim Dump, beim Tausch und beim Rückweg. Nach dem Exit sind beide Sperren frei.
 9. Fehlerhafte Eingaben: falsches Wort, fehlendes oder zusätzliches Argument, Tag statt Digest, fremde Registry, `;`, `$(…)`, Leerzeichen und Zeilenumbruch im Argument, Commit nicht in `main`, Commit mit 39 Zeichen, gemischte Besitzer: je Exit 64 und kein Aufruf von `docker` oder `git checkout`.
 10. Ausgabe: weder Domain noch ein Secret-Wert in stdout/stderr eines Laufs.
 11. `rollback` und `status`.
@@ -259,6 +279,8 @@ Geschätzt [A]: PR 1 ~150 Zeilen Workflow und ~200 Zeilen Tests (plus Plan); PR 
 - Compose v5.7.1 liest zwei `--env-file`, die spätere Datei gewinnt, eine Variable der Umgebung gewinnt über beide (Wegwerf-Datei, `docker compose config`).
 - Tags und SHAs der Actions per `git ls-remote --tags` erreichbar (`actions/checkout`, `docker/setup-buildx-action`, `docker/login-action`, `docker/build-push-action`, `actions/attest`).
 - Kein Docker-Daemon in der Sitzung; `docker compose config` braucht keinen.
+- Der Schritt „Production overlay resolves“ aus `ci.yml` lief in der Sitzung mit derselben Wegwerf-`.env` wie der Job: grün. Ohne die Platzhalter meldet Compose jede fehlende Pflichtvariable und bricht ab.
+- Fassungen der Actions (Datum des Tags, alle älter als 14 Tage): `actions/checkout` v7.0.1 (17.07.2026), `docker/setup-buildx-action` v4.4.1 (16.09.2026), `docker/login-action` v4.8.0 (05.11.2026), `docker/build-push-action` v7.4.0 (15.09.2026), `actions/attest` v4.2.2 (04.08.2026); Eingaben von `actions/attest` und `build-push-action` aus deren `action.yml` gelesen.
 
 ## 6. Go-Live (Schritte für `docs/betrieb.md` §10, PR 2)
 
@@ -266,7 +288,7 @@ Nach §10 Schritt 13 (Secrets fertig), in dieser Reihenfolge [A]:
 
 | # | Schritt | Wo |
 |---|---|---|
-| 14 | Pakete in GHCR nach M1 (öffentlich bzw. Token anlegen) | GitHub |
+| 14 | nach dem ersten Lauf von `release.yml`: die vier Pakete `earthx-postgres`, `earthx-app`, `earthx-search`, `earthx-frontend` je auf „Public“ stellen (M1 = 1; nicht zurücknehmbar) | GitHub |
 | 15 | Deploy-Schlüssel auf Ottos Rechner erzeugen (`ssh-keygen -t ed25519 -N ""`), öffentlichen Teil mit `command="/srv/earthx/betrieb/deploy/release.sh",restrict` in `~earthx/.ssh/authorized_keys` (0600) | Ottos Rechner, Server |
 | 16 | Host-Key als Zeile `earthx-prod ssh-ed25519 …` aus `/etc/ssh/ssh_host_ed25519_key.pub` (auf dem Server gelesen, nicht per `ssh-keyscan` aus dem Netz) | Server |
 | 17 | Umgebung `production`: nur `main`, ohne Freigabe; Secrets `DEPLOY_SSH_KEY`, `DEPLOY_HOST`; Variable `DEPLOY_KNOWN_HOST`; lokale Kopie des privaten Schlüssels löschen | GitHub |
@@ -274,14 +296,14 @@ Nach §10 Schritt 13 (Secrets fertig), in dieser Reihenfolge [A]:
 | 19 | Repo-Variable `EARTHX_DEPLOY=on`, dann den letzten Lauf von `release.yml` neu starten (oder nächster Merge) | GitHub |
 | 20 | Erster Deploy grün; `SHOW data_checksums` = `on` steht im Log des Laufs (Schritt 5) | GitHub |
 | 21 | **O-M1** (M6-05 §6.1): `measure-tiles` mit `cop-dem-glo-30` über das Rechteck aus M6-01, Zoom 8–12, kalt und warm; Befehl im Handbuch, das Rechteck nur aus Ottos Unterlagen | Server |
-| 22 | **Abnahme 9.1 Punkt 3:** ein Merge kommt ohne Handgriff an (`release.sh status` zeigt den Commit); ein absichtlich roter Release fällt zurück (Weg nach M7) | GitHub, Server |
+| 22 | **Abnahme 9.1 Punkt 3:** ein Merge kommt ohne Handgriff an (`release.sh status` zeigt den Commit); ein absichtlich roter Release fällt zurück (M7 = 1: `release.sh deploy` von Hand mit dem Frontend-Image an der Stelle des App-Images, erwartet Exit 2 und die vorige Fassung laufend) | GitHub, Server |
 | 23 | Rückmeldung an M6-13: Ausgabe von `status`, Exit-Codes aus 20 und 22 | — |
 
 ## 7. Reihenfolge
 
-1. Plan, Fragen (dieser Stand), Draft-PR 1 nur mit dem Plan.
-2. Nach den Antworten: PR 1 umsetzen (Workflow, Tests, ggf. H4 nach M2), Log-Zeile, Plan auf Fassung 2.
-3. PR 2 auf einem zweiten Branch (nach M8), umsetzen, Handbuch, Nachträge in `adr/0042` §6.2 und M6-Plan §5.
+1. Plan, Fragen, Draft-PR 1 nur mit dem Plan (Fassung 1).
+2. Nach den Antworten: PR 1 umsetzen (Workflow, Tests, H4 in `ci.yml`), Log-Zeile, Plan auf Fassung 2.
+3. PR 2 auf einem zweiten Branch auf PR 1 (M8 = 1), umsetzen, Handbuch, Nachträge in `adr/0042` §6.2 und M6-Plan §5. Nach dem Merge von PR 1 Basis von PR 2 auf `main` umstellen; nur wenn nötig `main` hineinmergen (kein Rebase mit Force-Push, `CLAUDE.md`), bevor Otto merged.
 4. Prüfung durch den Subagenten `reviewer` je PR; Tests, `ruff`, `lint-imports`, `test_module_boundaries.py`.
 
 ## 8. Risiken
@@ -291,7 +313,7 @@ Nach §10 Schritt 13 (Secrets fertig), in dieser Reihenfolge [A]:
 - **`postgis/postgis:16-3.7` ohne Digest** in `compose/postgres/Dockerfile` [P]: Zwei Bauten desselben Commits können verschiedene Basis-Images haben. Ausgerollt wird trotzdem genau ein Digest; ein Pin der Basis ist eine eigene Aufgabe (Vorschlag, nicht hier).
 - **Hängender Deploy:** `timeout-minutes` beendet den Job, nicht `release.sh` auf dem Server; der läuft zu Ende und hält so lange die Sperren [A]. `ServerAliveInterval` erkennt eine tote Verbindung.
 
-## 9. Fragen an Otto
+## 9. Fragen an Otto (beantwortet, §9a)
 
 **M1 — Sichtbarkeit der Pakete in GHCR?**
 1. **Öffentlich** **(Empfehlung)**: Der Server holt ohne Anmeldung, kein neues Secret auf dem Server. Die Images enthalten nur, was das öffentliche Repo ohnehin enthält, dazu Fremdsoftware mit `backend/THIRD_PARTY_NOTICES.md` und das Modell der Suche (Granite, Apache-2.0 [S]). Otto stellt jedes der vier Pakete nach dem ersten Lauf einmal auf „Public“; **das lässt sich nicht zurücknehmen** [S, docs.github.com].
@@ -330,6 +352,18 @@ Nach §10 Schritt 13 (Secrets fertig), in dieser Reihenfolge [A]:
 2. Eigener Branch von `main` erst nach dem Merge von PR 1 (dann nicht in dieser Sitzung)
 
 **Ohne Frage entschieden (bis Otto widerspricht):** Name `release.yml` und `EARTHX_DEPLOY`; Alias `earthx-prod` für den Host-Key; `ForceCommand` zusätzlich zu `command=`; `data_checksums` bei jedem Release; kein `workflow_dispatch` (Re-run statt dessen); `provenance: false` an Buildx zugunsten von `actions/attest`; nur `linux/amd64`.
+
+## 9a. Antworten Otto (01.12.2026)
+
+- **M1 = 1:** Pakete öffentlich; Otto stellt sie nach dem ersten Lauf um (§6 Schritt 14). Kein Token auf dem Server.
+- **M2 = 1:** zwei Schritte im Job `compose-topology` von `ci.yml`; das ist die Erlaubnis für `ci.yml`, beschränkt auf diese zwei Schritte. Sonst nichts an `ci.yml`, keine neuen Pflicht-Checks (§2.4).
+- **M3 = 1:** `current.env` als zweites `--env-file`; `compose.env` bleibt Ottos Datei (§3.3).
+- **M4 = 1 mit Ergänzung:** bis 30 min warten, dann Exit 4; **`release.sh` hält die gemeinsame Sperre selbst für die ganze Dauer**, damit Harvest, Sicherung und der Neustart nach J3 nicht in einen Deploy laufen; Test dafür (§3.3 Schritt 1, §3.8 Fall 8a).
+- **M5 = 2:** Regel „additiv“ als Nachtrag in `adr/0042`; vor jedem Release mit neuer Migration (eigene oder neue pgstac-Fassung) ein `pg_dump -Fc` lokal auf dem Server, die letzten zwei behalten, nicht hochladen (bleibt M6-08); scheitert der Dump, kein Release; Platz und Dauer in den Plan (§3.3 Schritt 6, §3.4, §3.4a).
+- **M6 = 1:** keine Prüfung der Bescheinigung auf dem Server; Befehl für Otto im Handbuch.
+- **M7 = 1:** roter Release von Hand auf dem Server (§6 Schritt 22).
+- **M8 = 1:** PR 2 auf dem Branch von PR 1. Nach dem Merge von PR 1 setze ich PR 2 auf `main` um (Basis ändern, angleichen falls nötig), bevor Otto merged; steht in beiden PR-Texten.
+- Sonst wie geplant (§9, „Ohne Frage entschieden“).
 
 ## 10. Quellen
 
