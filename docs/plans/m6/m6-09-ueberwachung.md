@@ -1,6 +1,6 @@
 # M6-09 — Überwachung und Alarme
 
-**Stand:** 01.12.2026, **Fassung 1** (Entwurf mit Fragen P1–P9, §11; noch nichts gebaut). **Aufgabe:** M6-09 laut `docs/plans/m6/m6-server-und-konten.md` §5. **Stufe B**, höchstens zwei Draft-PRs.
+**Stand:** 01.12.2026, **Fassung 1** (Entwurf mit Fragen P1–P10, §11; noch nichts gebaut). **Aufgabe:** M6-09 laut `docs/plans/m6/m6-server-und-konten.md` §5. **Stufe B**, höchstens zwei Draft-PRs.
 
 **Grundlage:** M6-Plan §4.8 (Empfehlung Überwachung), §5 (M6-09 und die Nachträge von M6-05, M6-06, M6-07), §9.1 Punkt 7, §11 (O11); `adr/0042` §5.3, §5.4 (G4 = 1: Alarm auf `checksum_failures`), §6.5 (F10 = 1), §13a; `compose.prod.yaml`; `deploy/setup.sh`, `deploy/check-secrets.sh`, `deploy/monitoring/hw-event.sh`, `deploy/maintenance/reboot-if-needed.sh`, `deploy/proxy/Caddyfile`, `deploy/release.sh` (nur gelesen); `docs/betrieb.md` §1, §5, §7.4, §9, §10; `docs/plans/m6/m6-04-proxy-tls.md` §2.9, §8; `m6-05-server-einrichten.md` §3.6, §3.7; `m6-06-secrets.md` §3, §5; `m6-07-deployment.md` §1; `backend/earthx/catalog/migrations/041_schedule_run.sql`; `docs/lokale-pruefung.md`. Gelesen, nicht geändert: die offenen Draft-PRs von M6-08 ([#491](https://github.com/oscipal/earthX/pull/491), [#492](https://github.com/oscipal/earthX/pull/492)) mit `deploy/backup/`, `docs/plans/m6/m6-08-sicherung.md` und den Herzschlägen S16, S17 (Stand 01.12.2026).
 
@@ -20,6 +20,7 @@ Belegstufen wie in `adr/0042`: **M** in dieser Sitzung gemessen, **P** im Repo g
 6. **Logs (P7):** Journal mit 14 Tagen Frist und Obergrenze (heute ohne Grenze); Container-Logs rotieren heute nur nach Größe (`local`, 20 MB × 5), eine Frist von 14 Tagen fehlt. Empfehlung: Container-Logs ins Journal (Treiber `journald`), damit eine Frist für alles gilt. Das Access-Log des Proxys (7 Tage, gekürzte IP) bleibt wie in M6-04.
 7. **Abnahme 9.1 Punkt 7** als Schritte in `docs/betrieb.md` §10: `worker` stoppen, den Timer des Wächters anhalten, eine kleine `tmpfs` auf 95 % füllen und den Wächter einmal auf sie zeigen lassen (P8). Nichts davon füllt die echte Platte.
 8. **Kosten:** 0 € je Monat in den Gratis-Stufen [S]; Push über die ntfy-App 0 € oder Pushover einmalig rund 5 $ je Plattform [S] (P2).
+9. **Zehn Fragen P1–P10 (§11).** Gebaut wird erst nach den Antworten.
 
 ---
 
@@ -98,7 +99,32 @@ Quellen der Spalte healthchecks.io [P\*]: `README.md`, `templates/docs/http_api.
 
 ## 4. Beszel auf dem Server
 
-*(Recherche läuft; Abschnitt wird mit Belegen ergänzt, bevor der PR geöffnet wird.)*
+### 4.1 Befund
+
+Quellen [P\*] sind die Doku `henrygd/beszel-docs` (`en/guide/…`) und der Quelltext `henrygd/beszel` (`internal/…`), Branch `main`, gelesen 01.12.2026; die Seite `beszel.dev` war nicht abrufbar.
+
+- **Fassung:** 0.21.2 vom 12.11.2026, MIT [P\*, Release]. Images auf Docker Hub `henrygd/beszel` (Hub) und `henrygd/beszel-agent` (Agent, auch `-alpine`); Digests [M, Registry-API von Docker Hub, 01.12.2026]: Hub `0.21.2` `sha256:b0be90bd4aee2993fde763032a5098ce4386fba43cfe5031ec017b8d9e8c97a2`, Agent `0.21.2` `sha256:343254226ae57a5cc6f8c23c755b1464730aba2abc7043116a2e222711ec6e1a`, Agent `0.21.2-alpine` `sha256:2ea69d4c9a6690d07368d50762cf606281d96b447cdd411855c87ff4027465d9`. Kein Image bei GHCR [S].
+- **Aufbau:** Hub ist eine PocketBase-Anwendung (Port 8090, Daten in `/beszel_data`), der Agent sammelt. Auf demselben Rechner verbindet die Doku beide über einen **Unix-Socket** in einem gemeinsamen Volume (`LISTEN=/beszel_socket/beszel.sock`, im Hub als „Host / IP“ eingetragen); dann lauscht der Agent auf keinem Port [P\*, `parts/hub-docker-instructions.md`, `agent-installation.md`]. Der Agent nimmt nur den Schlüssel des Hubs an (`KEY`, öffentlicher Ed25519-Schlüssel) und bietet keine Shell; `TOKEN` und `HUB_URL` dienen der Anmeldung beim Hub [P\*, `security.md`, `environment-variables.md`].
+- **Rechte des Agenten:** `network_mode: host` (sonst keine Netzstatistik) und der Docker-Socket `:ro` [P\*]. `:ro` am Socket begrenzt die API nicht [A]: Der Agent hat damit dieselbe Macht wie die Gruppe `docker`. S.M.A.R.T. bräuchte zusätzlich das Image `-alpine`, die Geräte `/dev/nvme*` und `cap_add: SYS_RAWIO, SYS_ADMIN`; systemd-Dienste den D-Bus-Socket [P\*, `smart-data.md`, `systemd.md`].
+- **Kennzahlen:** CPU, RAM, Swap, Platte je Dateisystem, Platten-I/O, Netz, Last, Temperatur; je Container CPU, RAM, Netz, Zustand; optional S.M.A.R.T. und mdraid über sysfs, systemd-Dienste [P\*, `what-is-beszel.md`].
+- **Alarme:** System down, CPU, RAM, Platte, Bandbreite, Temperatur, Last, I/O-Wait, Container „unhealthy“, systemd „failed“, S.M.A.R.T., TLS-Ablauf von Netz-Monitoren; je Alarm Schwelle und Fenster in Minuten [P\*, `internal/alerts/alerts_system.go`, `alerts_status.go`]. **Ein gestoppter Container löst keinen Alarm aus**, nur ein laufender mit Health `unhealthy` [P\*, `alerts_container.go`, Zeile 75]; die Nachricht hängt dann Zeilen aus seinem Log an [P\*].
+- **Wege:** E-Mail über SMTP in den Einstellungen von PocketBase, Push über Shoutrrr-URLs (ntfy, Pushover, Telegram, Gotify, …) [P\*, `notifications/index.md`]. Alarme und SMTP lassen sich nur in der Oberfläche setzen; `config.yml` gleicht nur die Liste der Systeme ab [P\*, `internal/hub/config/config.go`].
+- **Hub:** Bindung über `--http` (Vorgabe `0.0.0.0:8090`) bzw. Port-Veröffentlichung; hinter einem Proxy am einfachsten als eigene Subdomain, Unterpfad mit `APP_URL` möglich, WebSocket nötig [P\*, `reverse-proxy.md`, `hub-installation.md`]. Benutzer mit Rollen, OIDC optional, erster Benutzer per `USER_EMAIL`/`USER_PASSWORD` [P\*].
+- **Herzschlag des Hubs:** `HEARTBEAT_URL` pingt einen externen Dienst [P\*, `heartbeat.md`].
+- **Speicher:** keine Zahl des Projekts; Erfahrungsberichte 10–50 MB je Teil [S].
+
+**Alternativen** [P\* README, sofern nicht anders]: Netdata (Agent GPL, Oberfläche proprietär, ~200 MB RAM laut Hersteller, viel mehr als nötig); Glances (Ansicht, Alarme schwach); Uptime Kuma (nur Erreichbarkeit, keine Kennzahlen, M6-Plan F10 Option 2 verworfen); Monit (AGPL, kein Docker eingebaut [S]). **Folgerung [A]:** Beszel bleibt (F10 = 1), als Ansicht und Verlauf; die Lücke „gestoppter Container“ schließt der Wächter (§5.2).
+
+### 4.2 Vorschlag
+
+- **Eigenes Compose-Projekt** `earthx-monitoring` in `deploy/monitoring/compose.yaml`, nicht in `compose.prod.yaml`: `release.sh` startet und tauscht nur die Dienste der Plattform (Liste `LONG_RUNNING`, Gleichlauf-Test), ein Deploy oder Rückweg lässt die Überwachung laufen, und `release.sh` bleibt unberührt.
+- **Hub:** Image per Digest, `restart: unless-stopped`, Port nur `127.0.0.1:8090:8090` (P3 = 1), Volume `beszel-data`, `APP_URL=http://localhost:8090`, Grenze 256 MB; Health-Check `/beszel health` wie im Beispiel der Doku.
+- **Agent:** Image per Digest, `network_mode: host`, `LISTEN` auf den Socket im gemeinsamen Volume, Docker-Socket `:ro`, `KEY` aus einer Datei, Grenze 128 MB; **ohne** S.M.A.R.T., Geräte und zusätzliche Capabilities (P4): RAID und SMART meldet schon `mdadm`/`smartd` über den Wächter, der Agent bekäme sonst `SYS_ADMIN`.
+- **Start:** `setup.sh` legt die Compose-Datei nicht an, sondern der Klon „Betrieb“ hat sie; eine Unit `earthx-monitoring.service` (`docker compose -p earthx-monitoring -f …/deploy/monitoring/compose.yaml up -d`, `ExecStop … down`) startet sie mit dem Rechner. Einmal von Hand: Hub starten, über den Tunnel anmelden, Benutzer anlegen, System mit dem Socket anlegen, `KEY` in die Datei, Agent starten (`docs/betrieb.md` §12).
+- **Zugang (P3 = 1):** `ssh -N -L 8090:127.0.0.1:8090 earthx` von Ottos Rechner, dann `http://localhost:8090`. `setup.sh` erlaubt dem Admin heute schon `AllowTcpForwarding local` mit `PermitOpen 127.0.0.1:*` [P]; nichts zu ändern.
+- **Alarme in Beszel (P4 = 1):** keine. Die Pflicht-Alarme laufen über den Wächter, damit es einen Weg gibt, der im Repo steht und getestet ist; Beszel zeigt Verlauf und Ursache. Der Wächter prüft, dass Hub und Agent laufen.
+- **Ausgehend:** Der Hub braucht ohne eigene Alarme keine Verbindung nach außen [A]; die Kette `DOCKER-USER` sperrt ohnehin private Netze (M6-05).
+- **Aktualisierung:** neue Fassung = neuer Digest per PR, wie das Image des Proxys.
 
 ---
 
@@ -172,7 +198,7 @@ Alle unter `/etc/earthx/secrets`, Unterverzeichnis `monitoring/` (0700), Dateien
 |---|---|---|---|---|
 | S9a | `monitoring/watch_heartbeat_url` | Herzschlag und Fehler des Wächters | `earthx-watch` | ja |
 | S9b | `monitoring/harvest_heartbeat_url` | Haken für den Harvest-Lauf (M6-10) | `earthx-heartbeat` aus M6-10 | ja |
-| S9c | Beszel nach §4 (Schlüssel bzw. Token des Agenten) | Agent ↔ Hub | Agent | nein, sobald Beszel läuft |
+| S9c | `monitoring/beszel_hub_key` | öffentlicher Schlüssel des Hubs (`ssh-ed25519 …`), den der Agent als einzigen annimmt (`KEY_FILE` [P\*, `environment-variables.md`]); kein Geheimnis, liegt aber als Wert des Servers neben den anderen. Über den Socket braucht der Agent weder `TOKEN` noch `HUB_URL` [A, im Bau zu prüfen] | Agent | ja (Beszel noch nicht eingerichtet) |
 | S16, S17 | wie M6-08 | Sicherung, Restore-Test | M6-08 | ja |
 
 - **Nicht auf dem Server:** Konto beim Dienst (S13, mit 2FA), Zugang der Push-App, Passwort des Beszel-Hubs (Passwortmanager; liegt gehasht in der Datenbank des Hubs im Volume).
@@ -232,9 +258,9 @@ Ein `local-check`-Block ist voraussichtlich nicht nötig: Der Wächter braucht d
 |---|---|---|
 | healthchecks.io Hobbyist | 0 | healthchecks.io/pricing (Treffer 01.12.2026) |
 | Better Stack Free (1 Monitor) | 0 | betterstack.com/pricing (Treffer) |
-| Push: ntfy-App mit öffentlichem Server | 0 | nach §4 |
-| Push: Pushover | einmalig ~5 $ je Plattform | nach §4 |
-| Beszel | 0 (MIT), läuft auf dem Server | M6-Plan §4.8 |
+| Push: ntfy-App mit ntfy.sh | 0 (ntfy Pro ~12 $ je Monat nur bei Bedarf) | P\*: ntfy-FAQ; S: Preis ntfy Pro, Drittseite |
+| Push: Pushover | einmalig ~5 $ je Plattform | S: pushover.net/pricing (Treffer) |
+| Beszel | 0 (MIT), läuft auf dem Server, ~0,4 GB unter den Grenzen aus §4.2 | P\*, §4.1 |
 
 Bedingungen der Gratis-Tarife (Nutzung durch ein Projekt, das öffentlich läuft) prüft Otto vor dem Anlegen; reicht der Gratis-Tarif nicht, ist healthchecks.io Supporter 5 $ bzw. Business 20 $ je Monat der Rückweg [S].
 
@@ -242,13 +268,62 @@ Bedingungen der Gratis-Tarife (Nutzung durch ein Projekt, das öffentlich läuft
 
 ## 11. Fragen an Otto
 
-*(werden nach Abschluss der Recherche zu Beszel und Push vervollständigt)*
+**Auslegung ohne Frage (gilt, bis Otto widerspricht):** Der Wächter meldet über **einen** Check mit Text statt über einen Check je Art. healthchecks.io meldet nur Wechsel (rot ↔ grün) [P\*]; kommt ein zweiter Befund dazu, während der Check rot ist, sieht Otto ihn erst in der Erinnerung (stündlich per Mail, in den Kontoeinstellungen [P\*]) oder im Journal. Dafür ist es ein Check, eine Datei, ein Schritt beim Einrichten. Wer lieber je Art (Dienste, Platte, Postgres, Hardware, Zertifikat) einen Check will: sagen, es sind dann fünf URL-Dateien.
+
+**P1 — Externer Dienst?**
+1. **healthchecks.io** (Hobbyist, 0 $) für alle Herzschläge **plus Better Stack Free** nur für `/health` und das Zertifikat von außen; zwei Konten, beide 0 €. Bedingungen der Gratis-Tarife („personal projects“ bei Better Stack) prüft Otto vor dem Anlegen **(Empfehlung)**
+2. Nur healthchecks.io: Zertifikat und `/health` prüft der Wächter vom Server; ein Ausfall des Servers fällt über den ausbleibenden Herzschlag auf; DNS- oder Routing-Fehler, die nur von außen sichtbar sind, nicht
+3. Nur Better Stack Free (10 Monitore und Herzschläge zusammen, Push im Gratis-Tarif nicht belegt, Text bei `/fail` nicht belegt)
+4. healthchecks.io Business (20 $ je Monat) statt Hobbyist, falls Otto den Gratis-Tarif für ein öffentliches Projekt nicht nutzen will; dazu 1 oder 2
+
+**P2 — Push-Kanal (eingerichtet beim Dienst, nicht auf dem Server)?**
+1. **ntfy-App** mit dem öffentlichen Server ntfy.sh, Thema mit zufälligem Namen (das Thema ist das Geheimnis); 0 €, Open Source, Nachrichten 12 h gespeichert, Betrieb auf einem Droplet bei DigitalOcean [P\*, ntfy-FAQ]; später selbst betreibbar **(Empfehlung)**
+2. Pushover (einmalig ~5 $ je Plattform [S]; Notfall-Priorität wiederholt alle 5 min bis zur Quittung [P\*]; Sitz USA [S]); ob healthchecks.io es gehostet anbietet, ist S
+3. Signal oder Telegram über healthchecks.io [P\* README, gehostet S]
+
+**P3 — Zugang zu Beszel?**
+1. **Nur über SSH-Tunnel** auf `127.0.0.1:8090`; keine Änderung an Proxy, DNS oder `setup.sh` **(Empfehlung)**
+2. Eigene Subdomain hinter dem Proxy mit Basic Auth (DNS-Eintrag, eigenes Zertifikat, Block im `Caddyfile`, WebSocket); bequemer am Handy, aber öffentlich erreichbar
+3. Beszel weglassen; nur der Wächter (weicht von F10 = 1 ab)
+
+**P4 — Umfang von Beszel?**
+1. **Ansicht und Verlauf**, Agent ohne S.M.A.R.T. und ohne zusätzliche Capabilities, keine Alarme in Beszel; alle Pflicht-Alarme über den Wächter **(Empfehlung)**
+2. Wie 1, dazu Alarme in Beszel für CPU, RAM und Last über eine ntfy-URL (in der Oberfläche, nicht im Repo; Alarmtexte enthalten Log-Zeilen des Containers)
+3. Agent mit S.M.A.R.T. und mdraid (`-alpine`, Geräte, `SYS_RAWIO`, `SYS_ADMIN`) und Alarmen in Beszel zusätzlich zum Wächter
+
+**P5 — Takt?**
+1. **Der Wächter prüft `earthx_schedule_run`** (letzter `health`-Lauf nicht älter als 26 h); kein Code und kein ausgehender Request aus dem `harvester` **(Empfehlung)**
+2. Eigener Herzschlag aus dem Takt, den M6-10 baut (ein ausgehender Request aus dem `harvester` müsste über `gateway`, B8)
+
+**P6 — Schwellen?**
+1. **Platte ab 80 % belegt oder unter 40 GiB frei** (nur Dateisysteme über 100 GiB), Inodes ab 80 %; **Zertifikat unter 10 Tagen**; Neustart seit 7 Tagen ausstehend; Takt 26 h; Deploy-Sperre 60 min; Wächter-Herzschlag Periode 5 min, Schonfrist 10 min **(Empfehlung)**
+2. Zweistufig: Warnung ab 80 %, Alarm ab 90 % (zwei Checks nötig, weil der Dienst keine Stufen kennt)
+3. Andere Werte (bitte nennen)
+
+**P7 — Logs mit 14 Tagen Frist (F10 = 1)?**
+1. **Container-Logs ins Journal** (Treiber `journald`), Journal mit `MaxRetentionSec=14day`, `SystemMaxUse=4G`, `SystemKeepFree=20G`; Access-Log des Proxys bleibt Datei mit 7 Tagen **(Empfehlung)**
+2. Container-Logs bleiben bei `local` (nur Größe, 100 MB je Container), nur das Journal bekommt die Frist; Abweichung von „übrige Logs 14 Tage“ als Vermerk in `adr/0042` §6.5
+3. Wie 2, dazu ein täglicher Timer, der Container ohne Neustart seit 14 Tagen neu erzeugt (leert ihr Log; kurze Unterbrechung)
+
+**P8 — Volle Platte für die Abnahme vortäuschen?**
+1. **Eigene `tmpfs` von 64 MiB, zu 95 % gefüllt, ein Lauf mit `--extra-disk`** (§8); echte Platte und Plattform unberührt **(Empfehlung)**
+2. Ein Lauf mit gesenkter Schwelle (`--disk-alarm-pct 1`) gegen die echte Wurzel; nichts wird geschrieben, aber die Schwelle ist künstlich
+3. Echte Datei auf `/` bis über 80 % (`fallocate`); prüft auch Beszel, nimmt aber Platz, den Postgres und Sicherung brauchen
+
+**P9 — Überschneidung mit M6-08 (#491, #492 offen) in `check-secrets.sh` und `docs/betrieb.md` §9?** M6-08 führt dort `HOST_FILES` und „leer erlaubt“ ein, genau was M6-09 braucht.
+1. **PR 1 auf `main`; Wächter, Units, Logs, Tests sofort; die Zeilen in `check-secrets.sh` und §9.1 erst, wenn #491 gemergt ist** (dann `main` in den Branch, nur Einträge in die vorhandenen Listen) **(Empfehlung)**
+2. PR 1 auf den Branch von #492 stapeln; Merge erst nach M6-08
+3. Eigene Listen auf `main` jetzt; den Konflikt löst, wer als Zweiter merged
+
+**P10 — Zuschnitt?**
+1. **Zwei PRs:** PR 1 Wächter, Herzschläge, Secrets, Logs, Handbuch §10.3 und §12 (geschätzt ~350 Zeilen Code ohne Tests [A]); PR 2 Beszel (~120 Zeilen) **(Empfehlung)**
+2. Ein PR mit getrennten Commits
 
 ---
 
 ## 12. Reihenfolge
 
-1. Dieser Plan im Draft-PR, Fragen P1–P9.
+1. Dieser Plan im Draft-PR, Fragen P1–P10.
 2. Nach den Antworten: PR 1 (Wächter, Herzschläge, Secrets, Logs, Handbuch §10.3, §12).
 3. PR 2 (Beszel).
 4. Nachträge: `adr/0042` §6.5, M6-Plan §5 M6-09 und §11 O11, Log-Zeile mit den Antworten.
@@ -259,4 +334,8 @@ Bedingungen der Gratis-Tarife (Nutzung durch ein Projekt, das öffentlich läuft
 
 **P\*:** `https://raw.githubusercontent.com/healthchecks/healthchecks/master/` `README.md`, `templates/docs/http_api.md`, `templates/docs/configuring_checks.md`, `templates/docs/configuring_notifications.md`, `templates/docs/introduction.md`, `templates/emails/alert-body-html.html` (gelesen 01.12.2026).
 
-**S (Suchtreffer, Seiten selbst nicht abrufbar, 01.12.2026):** `https://healthchecks.io/pricing`, `https://healthchecks.io/faq`, `https://slack.com/marketplace/A1PP4K7CG-healthchecksio`; `https://betterstack.com/pricing`, `https://betterstack.com/uptime/pricing`, `https://betterstack.com/community/comparisons/better-stack-vs-uptimerobot/`; `https://uptimerobot.com/pricing/`, `https://dev.to/velprove/uptimerobot-commercial-use-free-alternatives-for-business-sites-in-2026-5d75`, `https://dev.to/r0tten0x/uptimerobot-free-plan-in-2026-the-limits-thatll-actually-bite-you-445g`; `https://hyperping.com/pricing`, `https://european-alternatives.eu/product/hyperping`; `https://ohdear.app/pricing`; `https://updown.io/`.
+**P\* (Beszel, gelesen 01.12.2026):** `https://raw.githubusercontent.com/henrygd/beszel-docs/main/en/guide/` `what-is-beszel.md`, `security.md`, `environment-variables.md`, `parts/hub-docker-instructions.md`, `agent-installation.md`, `hub-installation.md`, `reverse-proxy.md`, `smart-data.md`, `systemd.md`, `heartbeat.md`, `user-accounts.md`, `notifications/index.md`, `notifications/ntfy.md`; `https://raw.githubusercontent.com/henrygd/beszel/main/internal/alerts/` `alerts_system.go`, `alerts_status.go`, `alerts_container.go`, `alerts.go`, `…/internal/hub/config/config.go`; `https://github.com/henrygd/beszel/releases/tag/v0.21.2`. **M:** Tags und Digests über `https://hub.docker.com/v2/repositories/henrygd/beszel{,-agent}/tags`.
+
+**P\* (übrige):** Docker-Doku als Quelltext `https://raw.githubusercontent.com/docker/docs/main/content/manuals/engine/logging/drivers/local.md`, `…/journald.md`, `…/logging/configure.md`; `https://raw.githubusercontent.com/systemd/systemd/main/man/journald.conf.xml`; `https://raw.githubusercontent.com/postgres/postgres/REL_16_STABLE/doc/src/sgml/monitoring.sgml` (`checksum_failures`, NULL ohne Prüfsummen); ntfy `docs/faq.md`, `docs/privacy.md` im Repo `binwiederhier/ntfy`; READMEs von `netdata/netdata`, `nicolargo/glances`, `louislam/uptime-kuma`, `gotify/server`.
+
+**S (Suchtreffer, Seiten selbst nicht abrufbar, 01.12.2026):** `https://pushover.net/pricing`, `https://toolradar.com/tools/ntfy/pricing`, `https://en.wikipedia.org/wiki/Monit`; `https://healthchecks.io/pricing`, `https://healthchecks.io/faq`, `https://slack.com/marketplace/A1PP4K7CG-healthchecksio`; `https://betterstack.com/pricing`, `https://betterstack.com/uptime/pricing`, `https://betterstack.com/community/comparisons/better-stack-vs-uptimerobot/`; `https://uptimerobot.com/pricing/`, `https://dev.to/velprove/uptimerobot-commercial-use-free-alternatives-for-business-sites-in-2026-5d75`, `https://dev.to/r0tten0x/uptimerobot-free-plan-in-2026-the-limits-thatll-actually-bite-you-445g`; `https://hyperping.com/pricing`, `https://european-alternatives.eu/product/hyperping`; `https://ohdear.app/pricing`; `https://updown.io/`.
