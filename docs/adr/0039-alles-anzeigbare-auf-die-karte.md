@@ -6,6 +6,7 @@
   
   Die Zahlen je Weg aus Ottos Zählung (Anhang A) vom 28.11.2026 stehen in §10.1; der Schnitt in §10.2 ist damit endgültig.
 - **Nachtrag 2026-11-28 (Otto, im PR):** Die Freigabe der Anzeige läuft wie seit M5-67 (`backend/catalog/approval_rules.yaml`, `adr/0033` §8.5) automatisch nach festen Regeln. Die Stichprobe prüft eine Maschine: Kachel abrufen, nicht leer, nicht einfarbig, richtige Lage. Otto sieht sich nichts einzeln an. Eingearbeitet in §0, §3, §8.1, §8.3–§8.6, §10, §11, §12 (F10, F11) und §13.
+- **Nachtrag 2026-12-01 (Doku-Runde, nach A3 und A3b):** Schutz je Host und Profil (§8.4 Regel 2), Stichprobe (§8.4 Regel 4), Abbruchregel 5 (§8.5) und die Nachträge zu Probe und Prüfung (§8.7) folgen den Antworten Ottos zu A3 (F1–F14, 30.11.2026) und A3b (F15–F17, 01.12.2026); §10.1 nennt die Zahlen des ersten echten Laufs und des A3b-Probelaufs. Die Entscheidungen von 2026-11-28 bleiben, wo der Nachtrag nichts anderes sagt.
 - **Datum:** 2026-11-28.
 - **Aufgabe:** Auftrag von Otto vom 28.11.2026, Stufe C. Die Nummer 0039 war beim Start frei: Auf `main` endet die Reihe mit 0038, und von den offenen PRs ändert nur #437/#438 ein ADR (0026).
 - **Autonomiestufe:** C. Kein Produktivcode.
@@ -217,7 +218,7 @@ Ottos Vorgabe verschiebt die Grenze: **Sichtbarkeit auf der Karte hängt an der 
    - die ersten Bytes passen zum Typ.
 
    Eine XML-Fehlermeldung (WMS `ServiceException`) wird nie an den Browser gereicht.
-4. Antwort unverändert, Kopf `X-EarthX-Source: service`, Cache-Zeit höchstens wie bei der Quelle und höchstens 24 h. Kein eigener Kachel-Cache auf der Platte (Prinzip 1; `architekturplan.md` 12.3).
+4. Antwort unverändert, Kopf `X-EarthX-Source: service`, Cache-Zeit höchstens wie bei der Quelle und höchstens 24 h. Kein eigener Kachel-Cache auf der Platte (Prinzip 1; `architekturplan.md` 12.3). Nachtrag 2026-12-01: Nennt die Quelle keine Cache-Zeit, steht `no-cache` (A3 F4, §8.7).
 
 **Module:** Der Reader liegt in `readers` (darf `gateway`), die Auflösung in `access` (darf `readers`), die Route in `api`. **Keine Importregel ändert sich** [P, `architekturplan.md` 3.1].
 
@@ -470,6 +471,19 @@ Die Anzeige wird freigegeben wie gelistete Einträge seit M5-67 (`adr/0033` §8.
 5. **Wirkung:** erfüllt → Freigabedatei `backend/catalog/approvals/display/<Tag>-<n>.yaml` mit `decision: approved`, `decided_by: rules`; sie kommt in den Lauf-PR, den `scripts/harvest-cycle.ps1` öffnet und nach grünen Pflicht-Checks merged. `catalog-load` macht danach die Blöcke sichtbar. Nicht erfüllt → `pending`, nichts wird sichtbar.
 6. **Nie automatisch:** `rejected`, `revoked_on`, Sperren in `blocked.yaml`. Das bleiben Ottos Werkzeuge; ein Lauf lässt sich mit `revoked_on` ganz zurücknehmen.
 
+**Nachtrag 2026-12-01 (A3 F14 und Ottos Berichtigung vom 30.11.2026, A3b F15 und F16 vom 01.12.2026; `plans/anzeige/a3-kartendienste.md` §16, §17, `plans/anzeige/a3b-stichprobe-uebersicht.md` §2, §4.1):**
+
+- **Regel 2, Schutz:**
+  - *Je Host* gelten wie bisher mindestens 20 Ergebnisse, davon mindestens 25 % durchgefallen oder ohne Antwort (`guard_min_checked`, `guard_failed_share`).
+  - *Je Profil* gilt der Schutz nur bei breitem Versagen: mindestens 200 Ergebnisse im Lauf, davon mindestens 50 % durchgefallen oder ohne Antwort, und Fehlschläge bei mindestens 10 verschiedenen Hosts (`guard_profile_min_checked`, `guard_profile_failed_share`, `guard_profile_min_hosts`; A3 F14, Alternative 2). Ein einzelner großer Host sperrt so nie ein ganzes Profil; dafür gibt es den Schutz je Host.
+  - Es zählen nur Prüfungen von Blöcken, keine Proben ohne Antwort (A3b F16): Eine solche Probe hält keinen Block zurück und kommt im nächsten Lauf wieder.
+  - `unchecked robots` zählt nie; ein Verbot durch `robots.txt` ist die Entscheidung des Anbieters. Andere Ergebnisse ohne Antwort (keine Verbindung, `429`, `5xx`, ruhender Host) zählen erst ab 5 je Host bzw. Profil (`guard_min_unanswered`). Notizen zählen nie.
+- **Regel 4, Stichprobe:**
+  - Die tieferen Zoomstufen prüfen nur Kacheln unter einer Kachel der Stufe darüber, die etwas zeigt (deren Kinder, am nächsten zur Mitte zuerst, höchstens 9). „Leer“ ist eine Stufe erst, wenn keine dieser Kacheln etwas zeigt. Der Grund: Eine Ebene aus Punkten ist bei hohem Zoom in den meisten Kacheln zu Recht leer (A3 §17).
+  - Gegen den Stapel zählen nur `not_image`, `outside_not_empty`, `monochrome`, `identical`, `undecodable` und HTTP-Fehler `http_4xx`, mit der bisherigen Schwelle `sample_max_failed` (1).
+  - `empty`, Ergebnisse ohne Antwort, `crawl_delay`, `bad_signature`, `too_large` und `no_tiles` stellen den Block nur zurück (A3b F15): Er fällt aus dem Stapel, bleibt `display_review` ohne Versuch und wird im nächsten Lauf neu geprüft und gestapelt (gezählt als `deferred`). So kommt kein Block ungeprüft in einen Stapel. Bleibt der Stapel leer, entsteht keine Datei.
+- **Prüfung eines Blocks, Kacheln:** Bei einem WMS geht vor der Wahl der drei Kacheln ein Übersichtsbild voraus (§8.7).
+
 **Nach der Freigabe:**
 
 - Ein Wechsel der Fassung erneuert die Dateien ohne neue Freigabe, aber nur mit bestandener Prüfung der neuen Fassung; sonst bleibt die alte bis zu ihrer Frist.
@@ -501,6 +515,17 @@ Die Automatik schreibt in diesen Fällen eine Notiz in den Bericht; der Eintrag 
 | 16 | Eine Neuerung wäre nötig: neues Profil, neuer Treiber, neue Abhängigkeit, neues Feld |
 | 17 | Maschinelle Prüfung nicht bestanden (§8.4); neuer Versuch im nächsten Lauf, nach dreimal nur noch mit neuer Fassung |
 
+**Nachtrag 2026-12-01 (A3 F13, Otto 30.11.2026; `plans/anzeige/a3-kartendienste.md` §16, §17):**
+
+- **Regel 5:** Ein WMS mit unbenannter Wurzel und 2 bis 10 obersten benannten Layern wird als Ganzes gezeigt (`whole_service`). Die Regel lautet damit: weder `LAYERS` in der Adresse noch genau ein benannter Layer noch ein benannter oberster Layer, **sonst höchstens 10 oberste benannte Layer zusammen**; erst darüber bleibt es bei `layer_ambiguous`.
+  - **Anfrage:** `LAYERS` mit den obersten benannten Layern in der Reihenfolge der Capabilities. Ein benannter Layer innerhalb eines benannten kommt nicht dazu, sonst malte der Dienst ihn doppelt.
+  - **Ohne Legende:** Eine `LegendURL` gibt es nur je Layer und Stil, nicht für das Bild als Ganzes; es gibt auch keinen Ersatztext (§4.3).
+  - **Ausdehnung, Zoomstufen, Attribution:** die Vereinigung der Ausdehnungen (fehlt eine, gilt der Fußabdruck des Eintrags), von der kleinsten Untergrenze bis zur größten Obergrenze der Layer, und die Attribution des ersten Layers.
+  - **Koordinatensystem:** Jeder dieser Layer braucht EPSG:3857 oder einen Alias (§8.7), sonst gilt für den Dienst Regel 4.
+  - **Prüfung:** unverändert wie bei jedem Bild; ein Dienst, dessen Layer außerhalb der Ausdehnung malen, etwa mit einer Hintergrundkarte, fällt in der Lage durch.
+  - **Gezählt** getrennt als `whole_service` (unter einem Alias als `whole_service_3857_alias`).
+- **Regel 4 und Regel 7:** gelten mit den Nachträgen in §8.7 (Aliase von EPSG:3857; Weiterleitung und `Crawl-delay` bei `robots.txt`).
+
 ### 8.6 Hosts (F10)
 
 `adr/0031` §9 Fall 7 und M5-36 verlangen für jeden Host eines vollen Eintrags eine Zeile in `hosts.yaml`, bestätigt von Otto. Beim Anzeige-Weg wären das Tausende Hosts von Gemeinden, Landesämtern und Bundesämtern [A].
@@ -509,6 +534,20 @@ Die Automatik schreibt in diesen Fällen eine Notiz in den Bericht; der Eintrag 
 - Zugelassen werden sie mit der Freigabe nach Regeln (§8.4). Die Laufdateien unter `docs/harvest/laeufe/` führen die neuen Hosts mit Zahl der Einträge; Otto muss sie nicht ansehen. Ein Host lässt sich jederzeit mit `blocked.yaml` (Bereich `host`) sperren.
 - Eine Zeile in `hosts.yaml` gibt es nur für Abweichungen (Fair-Use-Regeln einer Quelle).
 - Die Allowlist von `gateway` für Anzeige-Routen kommt aus den sichtbaren Blöcken in Postgres, nicht aus der Registry. Sie wird je Prozess kurz gecacht und je Anfrage am Block geprüft.
+
+### 8.7 Probe und Prüfung: Nachträge aus A3 und A3b (2026-12-01)
+
+Antworten Ottos zu A3 (F2, F4, F11, F12; 30.11.2026) und A3b (01.12.2026). Belege stehen in `plans/anzeige/a3-kartendienste.md` §11, §14, §15 und `plans/anzeige/a3b-stichprobe-uebersicht.md` §3, §5.
+
+1. **Übersichtsbild vor der Wahl der Kacheln (A3b, Entscheidung 2).** Bei einem WMS holt die Prüfung zuerst ein Bild der ganzen Ausdehnung in EPSG:3857 und nimmt für Mitte, Südwest- und Nordost-Ecke je die nächste Kachel mit Inhalt.
+   - **Bild:** 512 px auf der längeren Seite, nie gröber als `min_zoom` des Blocks (dafür bis 1 024 px). Keine Übersicht über die Datumsgrenze, bei weniger als 32 px je Kachel und über 1 024 px; WMTS zeichnet keine.
+   - **Fehlt sie oder ist sie leer, kein Bild, `4xx`, `5xx`, keine Antwort:** Es bleiben die drei Stellen wie bisher. Die Übersicht macht nie einen Block `unchecked` oder `failed`.
+   - **Budget je Host:** Die Übersicht ist eine Anfrage mehr je Eintrag. Das Budget rechnet **7 Anfragen je Eintrag** (vorher 6): Je Host und Lauf höchstens so viele Einträge, wie 7 Anfragen bei seinem Abstand in `budget_minutes` passen, höchstens `max_per_host` 500 (A3 F10).
+2. **Aliase von EPSG:3857 (A3 F2, abweichend von der Empfehlung).** `EPSG:900913`, `EPSG:3785`, `ESRI:102100` und `ESRI:102113` (dazu `EPSG:102100` und `EPSG:102113`, wie ArcGIS-Server die Esri-Codes schreiben) sind dieselbe Projektion wie EPSG:3857; es wird nichts umgerechnet. Die Kachel wird mit dem Code des Dienstes angefragt, wie 3857 gewertet und getrennt als `3857_alias` gezählt. Regel 4 und §4.1 gelten für jeden anderen Code: kein Bild, Notiz `no_3857`, Grundlage für A11.
+3. **Kein eigener Kachel-Cache, `no-cache` nur an den Browser (A3 F4).** Die Route hat keinen Kachel-Cache. Nennt die Quelle keine Cache-Zeit, steht `Cache-Control: no-cache` an den Browser; die Zeit ist nie länger als die der Quelle (§4.2 Punkt 4, §4.4).
+4. **Weiterleitung einer `robots.txt` (A3 F12).** `gateway` folgt einer `robots.txt`, die weiterleitet, bis zu fünf Mal (RFC 9309 §2.3.1.2), auch an einen Host außerhalb der Allowlist. Jeder Schritt geht nur über `https` an eine öffentliche Adresse und nur zum Lesen der Regeln; der fremde Host bleibt für jede andere Anfrage gesperrt. Eine Weiterleitung an `http`, an eine private Adresse oder über fünf Schritte hinaus lässt den Host weiter ruhen (Regel 7). Das lockert die Allowlist für diesen einen Pfad (M5-18).
+5. **`Crawl-delay` über 1 s heißt kein Bild (A3 F11).** Verlangt die `robots.txt` eines Hosts ein `Crawl-delay` über `max_crawl_delay` (1 s, `display_rules.yaml`), bekommt er kein Kartenbild, weil die Karte dort unbenutzbar wäre: Die Probe schreibt die Notiz `crawl_delay`, ein Block mit einem solchen Kachel-Host fällt in der Prüfung mit `crawl_delay` durch. Die Route hält ein `Crawl-delay` weiter ein; Limits eines Anbieters werden nie umgangen (§4.4).
+6. **Verbietende `robots.txt` merken, mit Fingerabdruck (A3b F17 = 1; als eigener PR geplant, nicht gebaut).** Heute wartet ein Eintrag mit der Notiz `robots` 7 Tage und scheidet nach dem dritten Versuch für immer aus (Regel 17), obwohl der Anbieter `robots.txt` später öffnen kann. Geplant ist ein Gedächtnis je Host (Tabelle `earthx_display_robots` mit Host, SHA-256 der `robots.txt` und Tag des Verbots, eine Migration): Einträge mit der Notiz `robots` und Blöcke mit `unchecked robots` warten `robots_retry_days` (30) und zählen keinen Versuch nach Regel 17. Zu Beginn jedes Laufs liest `gateway` die `robots.txt` je gemerktem Host; ein anderer Fingerabdruck macht die Einträge sofort wieder fällig.
 
 ## 9. Kosten (Schätzung [A], Preise [S])
 
@@ -579,6 +618,14 @@ Die Spalte „Lizenz unbekannt“ oben war ein Fehler der Zählung. Ein Eintrag 
 - **A3 bringt 16 985 statt 10 001 Kartendienste**, nach dem nächsten Lauf rund 334 mehr (F9). Davon fallen 1 305 unter K4, fast alle durch eine zusammengesetzte Lizenz mit `cc-by-nc-3.0-de`. Sie verlieren ihr Bild, sobald `paid_offer` auf `true` steht (F8).
 - **Die 6 381 wartenden Kartendienste** warten fast alle nicht auf eine neue Lizenz. 6 002 sind `not_granted`. Bei 5 489 davon steht neben einer K1–K5-Lizenz `other-closed` (K6) im selben Fund, meist `cc-zero` mit `other-closed`. 431 haben nur K6. 373 sind `unknown_licence`; davon scheitern 343 nur an Kennungen von RDF-Knoten (`N` + 32 Hex-Zeichen), die die Quelle als Lizenzangabe liefert. Seit A2a sind solche Kennungen nie eine Lizenz (F9 = 1, `catalog/licences.py`). Ab dem nächsten Lauf gehen deshalb **334 Kartendienste mit K1/K2** durch die Freigabe nach Regeln. 4 bleiben wegen K6 gesperrt, 5 warten ohne Lizenz, 30 auf eine unbekannte Angabe. Die gemischten Fälle bleiben gesperrt (F8 = 1, Folgeaufgabe in §14), ebenso die 81 ohne Herausgeber.
 - Die übrigen Zahlen oben (Zustände, `rest`, Befunde zu OGC API und `https`) bleiben gültig.
+
+**Nachtrag 2026-12-01 (A3, A3b): Zahlen des ersten echten Laufs der Anzeige und des A3b-Probelaufs [M, Ottos Läufe].** Der erste echte Lauf ist der Harvest vom 30.11.2026 ([#483](https://github.com/oscipal/earthX/pull/483)); je Profil, Klasse und Grund stehen die Zahlen in `docs/harvest/laeufe/2026-11-30/anzeige.md`, die Prüfung und der Stapel in `plans/anzeige/a3b-stichprobe-uebersicht.md` §1, der Probelauf vom 01.12.2026 dort in §10. Hier nur, was den Schnitt betrifft:
+
+- **Probe (30.11.):** 2 052 Kartendienste geprobt, davon 2 000 `map-wms` (die Menge je Lauf) und 52 `map-wmts`. **1 459 WMS wurden Blöcke**, 436 davon als Ganzes (`whole_service`, A3 F13); ohne Bild blieben 541, vor allem `layer_ambiguous` 185, `host_resting` 87, `no_3857` 71, `extent_mismatch` 49. Von den WMTS hatten 45 kein EPSG:3857, einer ein Gitter ohne Muster. Aliase von EPSG:3857 kamen nicht vor (`3857_alias`: keine).
+- **A11, Schwelle aus §4.1:** Bei K1/K2 hatten **116 von 1 898 geprobten Kartendiensten kein EPSG:3857** (71 WMS, 45 WMTS), das sind rund 6 %. Die Schwelle (über 10 % oder über 500 Einträge) ist nicht erreicht; der Lauf legte keinen Befund A11 an. Die Systeme, die diese Dienste statt dessen anbieten, sind vor allem EPSG:25832, 25833, 4326, 4258 und 2056 (Einzelheiten in `anzeige.md`). Die Zahl stammt aus dem ersten von rund zehn Läufen (A3 F7); sie wird mit jedem Lauf genauer, A11 bleibt bis dahin ohne Auftrag.
+- **Prüfung (30.11.):** 1 459 Blöcke geprüft, 926 bestanden, 139 durchgefallen (112 `empty`), 394 ohne Antwort (318 `robots`, 64 `host_resting`); Stapel 842 (govdata 818, opendata-swiss 24). Die tiefere Stichprobe verwarf 3 von 30 als `empty` (erlaubt 1); der Stapel blieb nur wegen des Probelaufs `pending` (A2 F4). Vier Hosts schützte die Prüfung.
+- **Probelauf `a3b-probe` (01.12.):** 200 Proben, 1 429 fällige Blöcke, Stapel 777. `empty` in der Prüfung 3 statt 112; in der Stichprobe 5 von 30 `empty`, alle zurückgestellt (§8.4). Das Übersichtsbild: 532 Stellen verschoben (`moved`), 218 unverändert (`same`), 39 leer, 32 ohne Übersicht, 608 ohne Bild (fast nur Blöcke ohne Antwort); `changed` zählt 0, weil die Schätzung aus der Übersicht nicht trifft. Die verlässliche Zahl ist der Vergleich 112 → 3.
+- **Folge für den Schnitt:** Keine neue Aufgabe und keine Änderung der Reihenfolge. A4 spaltet seine Dienste ab: **A4b** (WFS und OAPIF) ist eine eigene Aufgabe (A4 F6 = 1, Otto 01.12.2026; Plan in [#482](https://github.com/oscipal/earthX/pull/482)).
 
 ### 10.2 Aufgaben in dieser Reihenfolge
 
