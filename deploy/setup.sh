@@ -1,0 +1,309 @@
+#!/usr/bin/env bash
+# Sets up and hardens the EarthX server (M6-05; docs/plans/m6/m6-05-server-einrichten.md §3, docs/betrieb.md).
+#
+#   bash deploy/setup.sh --admin <name> [--swap-gib 8] [--reboot-time 04:00|off]
+#
+# As root, from a checkout of the repo, on Ubuntu 24.04 LTS (26.04 LTS is accepted) installed with installimage and
+# software RAID 1 (plan §2). Before the first run the admin user exists with a password (`adduser <name>`, plan §2.4).
+#
+# Idempotent: each step looks at what is there and changes only what differs, so a second run changes nothing and
+# a run after a failure goes on where it stopped. One line per step. No secret, address or host name is written or
+# printed. What this script does not do: values of secrets (M6-06), images and the stack (M6-07), the proxy (M6-04).
+set -euo pipefail
+
+SERVICE_USER=earthx
+SSH_GROUP=earthx-ssh
+CHECKOUTS=/srv/earthx
+SECRETS_DIR=/etc/earthx/secrets
+DATA_DIR=/var/lib/earthx
+REPO_URL=https://github.com/oscipal/earthX.git
+# Held shared by every harvest run (M6-10) and backup (M6-08) while it runs; a reboot waits for it (plan §4 J3).
+LOCK=/run/lock/earthx.lock
+# The signing key of Docker's apt repository (download.docker.com/linux/ubuntu/gpg, checked 30.11.2026).
+DOCKER_KEY_FINGERPRINT=9DC858229FC7DD38854AE2D88D81803C0EBFCD88
+COMPOSE_MIN=2.24.4
+HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+
+ADMIN=""
+SWAP_GIB=8
+REBOOT_TIME=04:00
+
+step() { printf '== %s\n' "$*"; }
+note() { printf '   %s\n' "$*"; }
+die() { printf 'setup: %s\n' "$*" >&2; exit 1; }
+
+usage() { sed -n '4p' "$0" | sed 's/^# *//'; exit 2; }
+while [ "$#" -gt 0 ]; do
+  case $1 in
+    --admin) ADMIN=${2:-}; shift 2 ;;
+    --swap-gib) SWAP_GIB=${2:-}; shift 2 ;;
+    --reboot-time) REBOOT_TIME=${2:-}; shift 2 ;;
+    *) usage ;;
+  esac
+done
+[ -n "$ADMIN" ] || usage
+[[ $SWAP_GIB =~ ^[0-9]+$ ]] || die "--swap-gib wants a whole number of GiB"
+[[ $REBOOT_TIME =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$|^off$ ]] || die "--reboot-time wants HH:MM or off"
+
+# put DEST MODE [OWNER]: writes stdin to DEST if it differs. Exit 0 when the file changed, 1 when it was the same.
+put() {
+  local dest=$1 mode=$2 owner=${3:-root:root} tmp
+  tmp=$(mktemp)
+  cat >"$tmp"
+  if [ -f "$dest" ] && cmp -s "$tmp" "$dest"; then
+    rm -f "$tmp"
+    return 1
+  fi
+  install -D -m "$mode" -o "${owner%%:*}" -g "${owner#*:}" "$tmp" "$dest"
+  rm -f "$tmp"
+  note "written: $dest"
+}
+
+# as_service CMD...: runs CMD as the service user with its own HOME (git reads its config there).
+as_service() { runuser -u "$SERVICE_USER" -- env HOME="$service_home" "$@"; }
+
+apt_install() {
+  local missing=() pkg
+  for pkg in "$@"; do
+    dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null | grep -q 'install ok installed' || missing+=("$pkg")
+  done
+  [ "${#missing[@]}" -eq 0 ] && return 0
+  note "installing: ${missing[*]}"
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends "${missing[@]}" >/dev/null
+}
+
+# --- 1. Preconditions -------------------------------------------------------------------------------------------
+step "1/12 preconditions"
+[ "$(id -u)" -eq 0 ] || die "run as root (sudo bash deploy/setup.sh ...)"
+# shellcheck source=/dev/null
+. /etc/os-release
+[ "${ID:-}" = ubuntu ] || die "Ubuntu expected, found ${ID:-unknown}"
+case ${VERSION_ID:-} in
+  24.04 | 26.04) note "Ubuntu $VERSION_ID" ;;
+  *) die "Ubuntu 24.04 or 26.04 LTS expected, found ${VERSION_ID:-unknown}" ;;
+esac
+id "$ADMIN" >/dev/null 2>&1 || die "user $ADMIN does not exist; first: adduser $ADMIN (plan §2.4)"
+[ "$(passwd -S "$ADMIN" | awk '{ print $2 }')" = P ] || die "user $ADMIN has no password (needed for sudo and the console): passwd $ADMIN"
+arrays=$(grep -c '^md' /proc/mdstat 2>/dev/null || true)
+if [ "${arrays:-0}" -gt 0 ]; then note "software RAID: $arrays arrays"; else note "WARNING: no software RAID in /proc/mdstat"; fi
+
+# --- 2. Packages ------------------------------------------------------------------------------------------------
+step "2/12 packages"
+DEBIAN_FRONTEND=noninteractive apt-get update -q >/dev/null
+apt_install ca-certificates curl gnupg git jq nftables iptables unattended-upgrades smartmontools mdadm bind9-dnsutils
+
+# --- 3. Users and groups ----------------------------------------------------------------------------------------
+step "3/12 users: $ADMIN (sudo, SSH), $SERVICE_USER (owner of the checkouts, no login yet)"
+getent group "$SSH_GROUP" >/dev/null || groupadd "$SSH_GROUP"
+usermod -aG sudo,"$SSH_GROUP" "$ADMIN"
+admin_home=$(getent passwd "$ADMIN" | cut -d: -f6)
+keys="$admin_home/.ssh/authorized_keys"
+if [ ! -s "$keys" ] && [ -s /root/.ssh/authorized_keys ]; then
+  install -d -m 0700 -o "$ADMIN" -g "$ADMIN" "$admin_home/.ssh"
+  install -m 0600 -o "$ADMIN" -g "$ADMIN" /root/.ssh/authorized_keys "$keys"
+  note "keys of root copied to $ADMIN"
+fi
+[ -s "$keys" ] || die "$keys is empty; root login stays on until $ADMIN has a key"
+id "$SERVICE_USER" >/dev/null 2>&1 || useradd --create-home --user-group --shell /bin/bash "$SERVICE_USER"
+service_home=$(getent passwd "$SERVICE_USER" | cut -d: -f6)
+passwd -l root >/dev/null
+
+# --- 4. SSH -----------------------------------------------------------------------------------------------------
+step "4/12 ssh: keys only, no root, group $SSH_GROUP, tunnels only to the server itself"
+grep -qiE '^\s*Include\s+/etc/ssh/sshd_config\.d/\*\.conf' /etc/ssh/sshd_config || die "sshd_config does not include sshd_config.d"
+# 00- comes first, and for sshd the first value of a setting wins.
+if put /etc/ssh/sshd_config.d/00-earthx.conf 0644 <<EOF; then
+# EarthX (M6-05, deploy/setup.sh). Login with a key only, never as root, only members of $SSH_GROUP.
+PermitRootLogin no
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PubkeyAuthentication yes
+AuthenticationMethods publickey
+AllowGroups $SSH_GROUP
+MaxAuthTries 3
+LoginGraceTime 30
+X11Forwarding no
+AllowAgentForwarding no
+AllowTcpForwarding local
+PermitOpen 127.0.0.1:*
+PermitTunnel no
+GatewayPorts no
+EOF
+  if ! sshd -t; then
+    rm -f /etc/ssh/sshd_config.d/00-earthx.conf
+    die "sshd rejects the drop-in; removed it, nothing reloaded"
+  fi
+  systemctl try-reload-or-restart ssh.service
+fi
+effective=$(sshd -T 2>/dev/null)
+for want in 'permitrootlogin no' 'passwordauthentication no' 'kbdinteractiveauthentication no'; do
+  grep -qx "$want" <<<"$effective" || die "sshd does not apply: $want"
+done
+
+# --- 5. Host firewall -------------------------------------------------------------------------------------------
+step "5/12 firewall of the host: table inet earthx (22 limited, 80, 443)"
+nft -c -f "$HERE/firewall/host.nft"
+changed=0
+put /etc/earthx/firewall.nft 0644 <"$HERE/firewall/host.nft" && changed=1
+put /etc/systemd/system/earthx-firewall.service 0644 <"$HERE/systemd/earthx-firewall.service" && changed=1
+# nftables.service would load /etc/nftables.conf, whose `flush ruleset` also drops Docker's rules; ufw does not see
+# Docker's forwarded traffic at all. Neither is used here.
+systemctl -q is-enabled nftables.service 2>/dev/null && systemctl disable -q nftables.service
+systemctl mask -q nftables.service
+if command -v ufw >/dev/null && ufw status | grep -q 'Status: active'; then ufw disable >/dev/null; note "ufw disabled"; fi
+systemctl daemon-reload
+systemctl enable -q earthx-firewall.service
+if [ "$changed" -eq 1 ] || ! systemctl -q is-active earthx-firewall.service; then systemctl restart earthx-firewall.service; fi
+nft list chain inet earthx input >/dev/null
+
+# --- 6. Time ----------------------------------------------------------------------------------------------------
+step "6/12 time: UTC, synchronised"
+case $(timedatectl show -p Timezone --value) in UTC | Etc/UTC) ;; *) timedatectl set-timezone UTC ;; esac
+timedatectl set-ntp true
+systemctl -q is-active chrony.service 2>/dev/null || systemctl -q is-active systemd-timesyncd.service \
+  || die "neither chrony nor systemd-timesyncd runs"
+
+# --- 7. Swap ----------------------------------------------------------------------------------------------------
+step "7/12 swap"
+if [ -n "$(swapon --noheadings --show=NAME)" ]; then
+  note "active: $(swapon --noheadings --show=NAME,SIZE | tr -s ' ' | paste -sd, -)"
+elif [ "$SWAP_GIB" -gt 0 ]; then
+  [ -f /swapfile ] || { fallocate -l "${SWAP_GIB}G" /swapfile; chmod 0600 /swapfile; mkswap -q /swapfile; }
+  grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap sw 0 0' >>/etc/fstab
+  swapon /swapfile
+  note "/swapfile with $SWAP_GIB GiB"
+fi
+if put /etc/sysctl.d/60-earthx.conf 0644 <<'EOF'; then
+# EarthX (M6-05): swap only under pressure; Postgres keeps its pages in memory.
+vm.swappiness = 10
+EOF
+  sysctl -q -p /etc/sysctl.d/60-earthx.conf
+fi
+
+# --- 8. Automatic security updates ------------------------------------------------------------------------------
+step "8/12 security updates: daily; reboot at ${REBOOT_TIME} UTC when needed and no run holds $LOCK"
+put /etc/apt/apt.conf.d/20auto-upgrades 0644 <<'EOF' || true
+APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Unattended-Upgrade "1";
+EOF
+put /etc/apt/apt.conf.d/52earthx-unattended-upgrades 0644 <<'EOF' || true
+// EarthX (M6-05, deploy/setup.sh). Ubuntu's security origin only (the package default); Docker's repository is not
+// an allowed origin, Docker is updated by hand (docs/betrieb.md, "Update"). No reboot here: earthx-reboot.timer
+// reboots only while no harvest run or backup holds the shared lock (plan §4 J3).
+Unattended-Upgrade::Automatic-Reboot "false";
+Unattended-Upgrade::Remove-Unused-Kernel-Packages "true";
+Unattended-Upgrade::Remove-Unused-Dependencies "true";
+EOF
+# The shared lock of harvest runs (M6-10) and backups (M6-08); /run is empty after a boot, tmpfiles creates it anew.
+if put /etc/tmpfiles.d/earthx.conf 0644 <<EOF; then
+f $LOCK 0644 root root -
+EOF
+  systemd-tmpfiles --create /etc/tmpfiles.d/earthx.conf
+fi
+put /usr/local/sbin/earthx-reboot-if-needed 0755 <"$HERE/maintenance/reboot-if-needed.sh" || true
+put /etc/systemd/system/earthx-reboot.service 0644 <"$HERE/systemd/earthx-reboot.service" || true
+sed "s/@REBOOT_TIME@/${REBOOT_TIME/off/04:00}/" "$HERE/systemd/earthx-reboot.timer.in" \
+  | put /etc/systemd/system/earthx-reboot.timer 0644 || true
+systemctl daemon-reload
+if [ "$REBOOT_TIME" = off ]; then
+  systemctl disable -q --now earthx-reboot.timer
+else
+  systemctl enable -q earthx-reboot.timer
+  systemctl restart earthx-reboot.timer
+fi
+
+# --- 9. Docker from Docker's apt repository ---------------------------------------------------------------------
+step "9/12 docker from download.docker.com"
+for pkg in docker.io docker-compose docker-compose-v2 docker-doc docker-buildx podman-docker containerd runc; do
+  if dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null | grep -q 'install ok installed'; then
+    DEBIAN_FRONTEND=noninteractive apt-get remove -y -q "$pkg" >/dev/null
+    note "removed $pkg (conflicts with Docker's packages)"
+  fi
+done
+key=$(mktemp)
+curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o "$key"
+fingerprint=$(gpg --show-keys --with-colons "$key" 2>/dev/null | awk -F: '/^fpr/ { print $10; exit }')
+[ "$fingerprint" = "$DOCKER_KEY_FINGERPRINT" ] || { rm -f "$key"; die "Docker's key has an unexpected fingerprint: $fingerprint"; }
+put /etc/apt/keyrings/docker.asc 0644 <"$key" || true
+rm -f "$key"
+if put /etc/apt/sources.list.d/docker.sources 0644 <<EOF; then
+Types: deb
+URIs: https://download.docker.com/linux/ubuntu
+Suites: ${UBUNTU_CODENAME:-$VERSION_CODENAME}
+Components: stable
+Architectures: $(dpkg --print-architecture)
+Signed-By: /etc/apt/keyrings/docker.asc
+EOF
+  apt-get update -q >/dev/null
+fi
+apt_install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+# live-restore: containers keep running while the daemon restarts (an update of Docker). Log rotation for containers
+# outside compose.prod.yaml, which sets its own.
+if put /etc/docker/daemon.json 0644 <<'EOF'; then
+{
+  "live-restore": true,
+  "log-driver": "local",
+  "log-opts": {"max-size": "20m", "max-file": "5"}
+}
+EOF
+  systemctl restart docker.service
+fi
+systemctl enable -q --now docker.service
+compose=$(docker compose version --short)
+[ "$(printf '%s\n%s\n' "$COMPOSE_MIN" "${compose#v}" | sort -V | head -n1)" = "$COMPOSE_MIN" ] \
+  || die "Docker Compose $compose is older than $COMPOSE_MIN (compose.prod.yaml needs !reset)"
+usermod -aG docker "$SERVICE_USER"
+note "Docker $(docker version --format '{{.Server.Version}}'), Compose $compose"
+
+# --- 10. Egress and ingress of containers: DOCKER-USER ----------------------------------------------------------
+step "10/12 containers: no private networks, from outside only 80 and 443 (DOCKER-USER)"
+put /usr/local/sbin/earthx-docker-user 0755 <"$HERE/firewall/docker-user.sh" || true
+put /etc/systemd/system/earthx-docker-user.service 0644 <"$HERE/systemd/earthx-docker-user.service" || true
+systemctl daemon-reload
+systemctl enable -q earthx-docker-user.service
+systemctl restart earthx-docker-user.service || die "DOCKER-USER not set: journalctl -u earthx-docker-user"
+
+# --- 11. RAID and disks -----------------------------------------------------------------------------------------
+step "11/12 RAID and SMART: events to the journal (tag earthx-hw), monthly RAID check"
+put /usr/local/sbin/earthx-hw-event 0755 <"$HERE/monitoring/hw-event.sh" || true
+conf=/etc/mdadm/mdadm.conf
+if [ -f "$conf" ]; then
+  # No mail transport on the server: mdadm reports through PROGRAM; M6-09 adds the alarm.
+  if ! grep -qx 'PROGRAM /usr/local/sbin/earthx-hw-event' "$conf"; then
+    sed -i -e 's/^MAILADDR/#MAILADDR/' -e '/^PROGRAM /d' "$conf"
+    echo 'PROGRAM /usr/local/sbin/earthx-hw-event' >>"$conf"
+    note "mdadm.conf: PROGRAM set"
+    systemctl restart mdmonitor.service 2>/dev/null || note "mdmonitor.service not running (no array?)"
+  fi
+fi
+for timer in mdcheck_start.timer mdcheck_continue.timer; do
+  if systemctl cat "$timer" >/dev/null 2>&1; then systemctl enable -q --now "$timer"; fi
+done
+if put /etc/smartd.conf 0644 <<'EOF'; then
+# EarthX (M6-05, deploy/setup.sh): every disk, all checks (-a: health, attributes, error log); events to the journal.
+DEVICESCAN -a -n standby -m <nomailer> -M exec /usr/local/sbin/earthx-hw-event
+EOF
+  systemctl restart smartmontools.service
+fi
+systemctl enable -q smartmontools.service
+
+# --- 12. Directories and checkouts ------------------------------------------------------------------------------
+step "12/12 directories: $CHECKOUTS/{betrieb,harvest}, $SECRETS_DIR, $DATA_DIR/ausgaben"
+install -d -m 0755 -o root -g root "$CHECKOUTS" /etc/earthx "$DATA_DIR"
+install -d -m 0700 -o "$SERVICE_USER" -g "$SERVICE_USER" "$SECRETS_DIR"
+install -d -m 0750 -o "$SERVICE_USER" -g "$SERVICE_USER" "$DATA_DIR/ausgaben"
+for clone in betrieb harvest; do
+  dir="$CHECKOUTS/$clone"
+  if [ -d "$dir/.git" ]; then
+    origin=$(as_service git -C "$dir" remote get-url origin)
+    [ "$origin" = "$REPO_URL" ] || die "$dir has another origin: $origin"
+    note "$dir exists, left as it is"
+  else
+    [ ! -e "$dir" ] || die "$dir exists but is no git checkout"
+    install -d -m 0755 -o "$SERVICE_USER" -g "$SERVICE_USER" "$dir"
+    as_service git clone -q "$REPO_URL" "$dir"
+    note "$dir cloned"
+  fi
+done
+
+step "done. Next: the checks of plan §5 (RAID, firewall from inside and outside, Docker)"

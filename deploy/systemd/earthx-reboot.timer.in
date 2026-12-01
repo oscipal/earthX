@@ -1,0 +1,11 @@
+# Once a day at the time of `setup.sh --reboot-time` (UTC). Not Persistent: a missed time is not made up at boot,
+# the next try is the next day. Installed by deploy/setup.sh, which fills in the time.
+[Unit]
+Description=EarthX daily check for a pending reboot
+
+[Timer]
+OnCalendar=*-*-* @REBOOT_TIME@:00 UTC
+Persistent=false
+
+[Install]
+WantedBy=timers.target

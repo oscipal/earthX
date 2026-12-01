@@ -1,0 +1,19 @@
+# Firewall of the host (M6-05): loads the table inet earthx before the network comes up. Installed by deploy/setup.sh.
+# No ExecStop: stopping the unit leaves the rules in place; `nft delete table inet earthx` removes them (docs/betrieb.md).
+[Unit]
+Description=EarthX host firewall (table inet earthx)
+Documentation=file:///srv/earthx/betrieb/docs/betrieb.md
+DefaultDependencies=no
+Wants=network-pre.target
+Before=network-pre.target shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+StandardInput=null
+ExecStart=/usr/sbin/nft -f /etc/earthx/firewall.nft
+ExecReload=/usr/sbin/nft -f /etc/earthx/firewall.nft
+
+[Install]
+WantedBy=sysinit.target
