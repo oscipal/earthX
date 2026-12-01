@@ -1,6 +1,6 @@
 # M6-09 — Überwachung und Alarme
 
-**Stand:** 01.12.2026, **Fassung 2** (Antworten Otto P1–P10, §11a; PR 1 gebaut: Wächter, Herzschläge, Logs; offen: P11, die Zeilen in `check-secrets.sh` und `docs/betrieb.md` §9.1 nach dem Merge von #491 (P9 = 1), PR 2 Beszel). **Aufgabe:** M6-09 laut `docs/plans/m6/m6-server-und-konten.md` §5. **Stufe B**, höchstens zwei Draft-PRs; PR 1 [#493](https://github.com/oscipal/earthX/pull/493), PR 2 [#495](https://github.com/oscipal/earthX/pull/495) (Beszel, gestapelt auf PR 1).
+**Stand:** 01.12.2026, **Fassung 3** (Antworten Otto P1–P11, §11a; PR 1 gebaut: Wächter, Herzschläge, Logs, Rückfallweg an ntfy.sh; offen: die Zeilen in `check-secrets.sh` und `docs/betrieb.md` §9.1 nach dem Merge von #491 (P9 = 1); PR 2 Beszel gebaut). **Aufgabe:** M6-09 laut `docs/plans/m6/m6-server-und-konten.md` §5. **Stufe B**, höchstens zwei Draft-PRs; PR 1 [#493](https://github.com/oscipal/earthX/pull/493), PR 2 [#495](https://github.com/oscipal/earthX/pull/495) (Beszel, gestapelt auf PR 1).
 
 **Grundlage:** M6-Plan §4.8 (Empfehlung Überwachung), §5 (M6-09 und die Nachträge von M6-05, M6-06, M6-07), §9.1 Punkt 7, §11 (O11); `adr/0042` §5.3, §5.4 (G4 = 1: Alarm auf `checksum_failures`), §6.5 (F10 = 1), §13a; `compose.prod.yaml`; `deploy/setup.sh`, `deploy/check-secrets.sh`, `deploy/monitoring/hw-event.sh`, `deploy/maintenance/reboot-if-needed.sh`, `deploy/proxy/Caddyfile`, `deploy/release.sh` (nur gelesen); `docs/betrieb.md` §1, §5, §7.4, §9, §10; `docs/plans/m6/m6-04-proxy-tls.md` §2.9, §8; `m6-05-server-einrichten.md` §3.6, §3.7; `m6-06-secrets.md` §3, §5; `m6-07-deployment.md` §1; `backend/earthx/catalog/migrations/041_schedule_run.sql`; `docs/lokale-pruefung.md`. Gelesen, nicht geändert: die offenen Draft-PRs von M6-08 ([#491](https://github.com/oscipal/earthX/pull/491), [#492](https://github.com/oscipal/earthX/pull/492)) mit `deploy/backup/`, `docs/plans/m6/m6-08-sicherung.md` und den Herzschlägen S16, S17 (Stand 01.12.2026).
 
@@ -20,7 +20,7 @@ Belegstufen wie in `adr/0042`: **M** in dieser Sitzung gemessen, **P** im Repo g
 6. **Logs (P7 = 1):** Container-Logs ins Journal (Treiber `journald`), Journal mit 14 Tagen Frist, höchstens 4 GiB und 20 GiB immer frei; damit füllen Logs nie die Platte. Das Access-Log des Proxys (7 Tage, gekürzte IP) bleibt wie in M6-04.
 7. **Abnahme 9.1 Punkt 7** als Schritte in `docs/betrieb.md` §10: `worker` stoppen, den Timer des Wächters anhalten, eine kleine `tmpfs` auf 95 % füllen und den Wächter einmal auf sie zeigen lassen (P8). Nichts davon füllt die echte Platte.
 8. **Kosten:** 0 € je Monat in den Gratis-Stufen [S]; Push über die ntfy-App mit ntfy.sh 0 € (P2 = 1; Thema zufällig, mindestens 32 Zeichen, als Secret).
-9. **Antworten P1–P10 in §11a**; offen ist P11 (wofür das ntfy-Thema auf dem Server liegt).
+9. **Antworten P1–P11 in §11a.** Offen sind nur die Einträge in `check-secrets.sh` und §9.1 nach dem Merge von #491.
 
 ---
 
@@ -137,6 +137,7 @@ Quellen [P\*] sind die Doku `henrygd/beszel-docs` (`en/guide/…`) und der Quell
 - **Unit:** `earthx-watch.service` (`Type=oneshot`, `User=earthx`, `SupplementaryGroups=systemd-journal` zum Lesen von `earthx-hw`, `StateDirectory=earthx/watch` für Cursor und Zustand, `SuccessExitStatus=1 3`: ein Befund ist kein Fehler der Unit), `earthx-watch.timer` alle 5 min zur Minute 2, 7, … (`OnCalendar=*:2/5`), damit er nie mit dem Neustart um 04:00 zusammenfällt.
 - **Ausgabe:** je Prüfung eine Zeile `ok …`, `CRITICAL …` oder `WARNING …` ins Journal (Tag `earthx-watch`), am Ende `earthx-watch: <n> critical, <m> warning`. Keine Werte von Secrets, keine Adresse, keine Domain, kein Pfad mit Kennungen.
 - **Melden auf zwei Checks** (Otto, §11a): `watch_critical` und `watch_warning`, **jeder in jedem Lauf**, der kritische zuerst. Ohne Befund seiner Klasse ein Ping, sonst `/fail` mit den Zeilen dieser Klasse als Body. Ein kritischer Befund landet damit nie im Body der Warnung und wartet nie, bis eine Warnung grün wird. Über `earthx-heartbeat`: URL über `curl -K -` (stdin), 10 s, zwei Wiederholungen; leer oder fehlende Datei = aus. Scheitert ein Signal, steht es im Journal; der Exit-Code bleibt der des Befunds.
+- **Rückfallweg (P11 = 1):** Kommt das `/fail` von „kritisch“ nicht beim Dienst an (`earthx-heartbeat` mit Exit 1 nach den Wiederholungen), schickt der Wächter dieselben Zeilen direkt an `https://ntfy.sh/<thema>` (S9d), Titel ohne Namen des Servers, Priorität hoch, **höchstens einmal je Stunde** (Zeitpunkt in `ntfy-last` im Zustand; ein gescheiterter Versuch zählt nicht). Das Thema geht an curl nur über stdin. Warnungen nehmen diesen Weg nie. Ohne Datei oder leer: aus. Es ist der einzige Weg vom Rechner nach außen, den M6-09 neu öffnet; die Firewall des Rechners filtert nur eingehend [P, `host.nft`].
 - **Exit:** 0 nichts; 1 mindestens ein kritischer Befund; 3 nur Warnungen; 2 falsche Argumente oder Zustandsverzeichnis fehlt.
 - **Von Hand:** `earthx-watch` (ein Lauf mit Meldung), `--dry-run` (ohne Meldung), `--extra-disk <pfad>` (zusätzliches Dateisystem, für die Abnahme, §8), `earthx-watch ack hw` (gemeldete Hardware-Ereignisse quittieren).
 
@@ -217,14 +218,14 @@ Alle unter `/etc/earthx/secrets`, Unterverzeichnis `monitoring/` (0700), Dateien
 | S9a | `monitoring/watch_critical_heartbeat_url` | Check „kritisch“ des Wächters | `earthx-watch` | ja |
 | S9b | `monitoring/watch_warning_heartbeat_url` | Check „Warnung“ des Wächters | `earthx-watch` | ja |
 | S9c | `monitoring/harvest_heartbeat_url` | Haken für den Harvest-Lauf (M6-10: `earthx-heartbeat harvest start`, dann `ok` oder `fail --body …`) | `earthx-heartbeat` | ja |
-| S9d | `monitoring/ntfy_topic` | Thema der Push-Nachrichten auf ntfy.sh, zufällig, mindestens 32 Zeichen `A-Z a-z 0-9 _ -` (P2 = 1). Auf ntfy.sh ist ein Thema öffentlich, sein Name ist das Passwort [S, docs.ntfy.sh/terms, nach Otto]; darum ein Secret. Wofür es auf dem Server liegt: P11 | nach P11 | nach P11 |
+| S9d | `monitoring/ntfy_topic` | Thema der Push-Nachrichten auf ntfy.sh, zufällig, 32 bis 64 Zeichen `A-Z a-z 0-9 _ -` (P2 = 1; mehr als 64 nimmt der Wächter nicht an [A]). Auf ntfy.sh ist ein Thema öffentlich, sein Name ist das Passwort [S, docs.ntfy.sh/terms, nach Otto]; darum ein Secret. Auf dem Server für den **Rückfallweg** (P11 = 1, §5.1) | `earthx-watch` | ja (Rückfallweg aus) |
 | S9e | `monitoring/beszel_hub_key` (PR 2) | öffentlicher Schlüssel des Hubs (`ssh-ed25519 …`), den der Agent als einzigen annimmt (`KEY_FILE` [P\*, `environment-variables.md`]); kein Geheimnis, liegt aber als Wert des Servers neben den anderen. Über den Socket braucht der Agent weder `TOKEN` noch `HUB_URL` [A, im Bau zu prüfen] | Agent | ja, bis Beszel eingerichtet ist |
 | S16, S17 | wie M6-08 | Sicherung, Restore-Test | M6-08 | ja |
 
 **Meldungen** (P2 = 1, Otto): ohne Hostnamen, IPs und Pfade mit Kennungen. Der Wächter nennt nur Dienste, Einhängepunkte, Arrays, Geräte, Zahlen und das Ergebnis von `release.sh`; die Tests prüfen, dass weder Domain noch URL in Ausgabe, Body oder Befehlszeile stehen. Die Texte der Checks beim Dienst (Name, Beschreibung) setzt Otto ebenso ohne Namen des Servers.
 
 - **Nicht auf dem Server:** Konto beim Dienst (S13, mit 2FA), Zugang der Push-App, Passwort des Beszel-Hubs (Passwortmanager; liegt gehasht in der Datenbank des Hubs im Volume).
-- **`check-secrets.sh` (nach dem Merge von #491, P9 = 1):** S9a–S9d in `HOST_FILES`, S9a–S9c in die Liste „leer erlaubt“; Form der Herzschläge: leer oder eine Zeile `https://…` ohne Leerzeichen, `http://` abgelehnt; alle Herzschlag-URLs verschieden (ein Check für zwei Zwecke verdeckt einen Ausfall) [A]; S9d nach P11. Bis dahin prüft `earthx-heartbeat` die Form selbst und sendet nichts an eine falsche Adresse.
+- **`check-secrets.sh` (nach dem Merge von #491, P9 = 1):** S9a–S9d in `HOST_FILES` und in die Liste „leer erlaubt“; Form der Herzschläge: leer oder eine Zeile `https://…` ohne Leerzeichen, `http://` abgelehnt; alle Herzschlag-URLs verschieden (ein Check für zwei Zwecke verdeckt einen Ausfall) [A]; S9d leer oder 32 bis 64 Zeichen `A-Z a-z 0-9 _ -`. Bis dahin prüft `earthx-heartbeat` die Form selbst und sendet nichts an eine falsche Adresse.
 - **Rotation:** je URL beim Dienst neu erzeugen, Datei schreiben (§9.3 von `docs/betrieb.md`); Leck: falsche Pings könnten einen Ausfall verdecken, also drehen.
 - **Einstellungen:** keine neuen. Schwellen sind Konstanten im Skript (Änderung per PR, nachvollziehbar); die Domain kommt aus `EARTHX_DOMAIN`.
 
@@ -269,6 +270,7 @@ Nach dem Go-Live der Überwachung (Konto, Checks, URLs, `check-secrets.sh` grün
 | `--dry-run` | kein Signal |
 | Dateien leer, Dienst antwortet nicht | kein Signal bzw. Zeile „not sent“, Exit nach Befund, kein Wert in der Ausgabe |
 | falsche Argumente, Zustandsverzeichnis fehlt | Exit 2, keine Prüfung |
+| Rückfallweg an ntfy.sh | kritisch und Dienst nicht erreicht → ein Post an ntfy.sh mit dem Body, Thema weder in Ausgabe noch Befehlszeile; innerhalb einer Stunde nicht noch einmal, danach wieder; gescheiterter Versuch wird im nächsten Lauf wiederholt; Dienst erreicht, nur Warnung oder kein Thema → nichts; Thema falsch geformt → nichts, Zeile im Journal |
 | `earthx-heartbeat` | `http://`, Leerzeichen, `"`, ohne Schema → Exit 1 ohne Wert; `start`/`fail` hängen an; Body auf 10 000 Byte gekürzt; fehlende Datei = aus; falsche Argumente Exit 2 |
 | Gleichlauf | Liste der Dienste = `unless-stopped` in `compose.prod.yaml`; `setup.sh` installiert Wächter, Helfer, Units, Drop-in und setzt `journald` in `daemon.json`; Unit als `earthx` mit `SuccessExitStatus=1 3`; Timer `*:2/5`; Container mit `journald`; `bash -n`, shellcheck, keine Adresse und kein Host in den neuen Dateien (bestehende Tests in `test_deploy_setup.py`) |
 
@@ -354,7 +356,9 @@ Fassung 1, beantwortet in §11a.
 - **P8 = 1, P9 = 1, P10 = 1.**
 - **Kein einzelner Check:** zwei Checks im Wächter, „kritisch“ (Dienst gestoppt oder ungesund, Platte, `checksum_failures`, RAID/SMART, Zertifikat, Deploy rot) und „Warnung“ (Neustart > 7 Tage, Takt, Inodes knapp, solange unkritisch). Ein kritischer Befund darf nie hinter einer offenen Warnung verschwinden; Test dafür (§5.1, §9).
 
-**Auslegungen beim Bau (Claude, gelten bis Otto widerspricht):** Inodes ab 80 % Warnung, ab 90 % kritisch; `/health` über den Proxy, „Postgres antwortet nicht“ und „Docker nicht erreichbar“ sind kritisch (Dienst ungesund); „Sperre 60 min exklusiv“, „kein Array“ und „Journal nicht lesbar“ sind Warnungen.
+- **P11 = 1** (Otto, 01.12.2026): Rückfallweg an ntfy.sh, höchstens einmal je Stunde (§5.1). **Auslegungen** unten: von Otto bestätigt. **Wackel-Test** in `test_deploy_release.py` (Zufallstreffer zwischen einem Hex-Secret und einem Commit-Hash) deterministisch beheben, nur die Testdatei: erledigt, die Prüfung sucht jetzt den ganzen Wert und jeden Teil zwischen `:` und Leerzeichen.
+
+**Auslegungen beim Bau (Claude, von Otto am 01.12.2026 bestätigt):** Inodes ab 80 % Warnung, ab 90 % kritisch; `/health` über den Proxy, „Postgres antwortet nicht“ und „Docker nicht erreichbar“ sind kritisch (Dienst ungesund); „Sperre 60 min exklusiv“, „kein Array“ und „Journal nicht lesbar“ sind Warnungen.
 
 ### P11 — Wofür liegt das ntfy-Thema (S9d) auf dem Server?
 
@@ -370,7 +374,7 @@ Die Push-Nachrichten schickt healthchecks.io an ntfy.sh; dort trägt Otto das Th
 
 1. Dieser Plan im Draft-PR, Fragen P1–P10. ✔
 2. Nach den Antworten: PR 1 (Wächter, Herzschläge, Logs, Handbuch §10.3, §12). ✔ Läufe nach §9.
-3. Nach dem Merge von #491: `check-secrets.sh` und `docs/betrieb.md` §9.1 mit S9a–S9e; S9d nach P11.
+3. Nach dem Merge von #491: `check-secrets.sh` und `docs/betrieb.md` §9.1 mit S9a–S9e.
 4. PR 2 (Beszel): `deploy/monitoring/compose.yaml` (Digests aus §4.1, an der Registry nachgeprüft [M]: Image-Index `0.21.2` beider Images), Prüfung im Wächter, Tests, `docs/betrieb.md` §12.1, Schritt Ü7b. ✔
 5. Nachträge: `adr/0042` §6.5, M6-Plan §5 M6-09 und §11 O11, Log-Zeile mit den Antworten. ✔ (mit PR 1)
 

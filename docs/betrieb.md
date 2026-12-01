@@ -560,7 +560,7 @@ Nach §10.1 (erster Deploy). Plan `docs/plans/m6/m6-09-ueberwachung.md` §3, §7
 |---|---|---|---|
 | Ü1 | Bedingungen der Gratis-Tarife lesen (healthchecks.io: Nutzung durch ein öffentliches Projekt, sonst Business für Open Source; Better Stack: „personal projects“); Preise prüfen | Ottos Rechner | 10 min |
 | Ü2 | Konto bei healthchecks.io mit 2FA (S13); unter *Account Settings* → *Email Reports* stündliche Erinnerung, solange ein Check rot ist | healthchecks.io | 10 min |
-| Ü3 | ntfy-App auf dem Telefon; Thema im Passwortmanager erzeugen: zufällig, mindestens 32 Zeichen aus `A-Z a-z 0-9 _ -` (S9d); in der App abonnieren (Server ntfy.sh) | Telefon | 10 min |
+| Ü3 | ntfy-App auf dem Telefon; Thema im Passwortmanager erzeugen: zufällig, 32 bis 64 Zeichen aus `A-Z a-z 0-9 _ -` (S9d; auf ntfy.sh ist der Name das Passwort); in der App abonnieren (Server ntfy.sh) | Telefon | 10 min |
 | Ü4 | In healthchecks.io die Integrationen *Email* und *ntfy* (Server `https://ntfy.sh`, das Thema aus Ü3) anlegen | healthchecks.io | 10 min |
 | Ü5 | Checks anlegen, je mit beiden Integrationen: `watch-critical` und `watch-warning` (Periode 5 min, Schonfrist 10 min); `backup` (1 Tag, 2 h; S16); `restore-test` (30 Tage, 5 Tage; S17). `harvest` legt M6-10 an | healthchecks.io | 15 min |
 | Ü6 | Die Ping-URLs auf den Server, unten | Server | 10 min |
@@ -578,7 +578,11 @@ for name in watch_critical watch_warning backup restore_test; do read -rsp "$nam
 ls -l monitoring
 ```
 
-Die Dateien von S16 und S17 legt M6-08 schon leer an (§10.2); die Schleife überschreibt sie. Das Thema (S9d) kommt mit der Antwort auf P11 des Plans.
+Die Dateien von S16 und S17 legt M6-08 schon leer an (§10.2); die Schleife überschreibt sie. Dann das Thema aus Ü3 für den Rückfallweg (S9d):
+
+```bash
+read -rsp 'ntfy topic: ' v; echo; printf '%s\n' "$v" > monitoring/ntfy_topic; unset v
+```
 
 **Ü8, Probe:**
 
@@ -615,7 +619,7 @@ Kommt eine Nachricht nicht an: in healthchecks.io unter dem Check die Pings und 
 
 ## 12. Überwachung (M6-09)
 
-Plan `docs/plans/m6/m6-09-ueberwachung.md`. Der Wächter `earthx-watch` läuft alle 5 min als `earthx` und meldet auf zwei Checks beim externen Dienst: **kritisch** und **Warnung**, in jedem Lauf beide, der kritische zuerst. Ohne Befund ein Ping, sonst `/fail` mit einer Zeile je Befund; die Zeile steht in der Mail. Bleibt der Wächter aus (Server weg, Timer tot), meldet der Dienst nach 15 min. Better Stack prüft `/health` und das Zertifikat von außen.
+Plan `docs/plans/m6/m6-09-ueberwachung.md`. Der Wächter `earthx-watch` läuft alle 5 min als `earthx` und meldet auf zwei Checks beim externen Dienst: **kritisch** und **Warnung**, in jedem Lauf beide, der kritische zuerst. Ohne Befund ein Ping, sonst `/fail` mit einer Zeile je Befund; die Zeile steht in der Mail. Bleibt der Wächter aus (Server weg, Timer tot), meldet der Dienst nach 15 min. Erreicht der Wächter den Dienst nicht, schickt er kritische Befunde direkt an das ntfy-Thema (S9d), höchstens einmal je Stunde; Titel „EarthX critical (heartbeat service not reached)“. Im Journal: `ntfy: critical sent`. Better Stack prüft `/health` und das Zertifikat von außen.
 
 **Ansehen:** `journalctl -t earthx-watch -n 40` (letzte Läufe), `sudo -u earthx earthx-watch --dry-run` (jetzt, ohne Meldung).
 

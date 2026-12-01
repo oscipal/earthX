@@ -82,6 +82,8 @@ PUBLIC_HOSTS = {
     "localhost",
     "acme-staging-v02.api.letsencrypt.org",
     "fsn1.your-objectstorage.com",
+    # The way back of the watcher's critical findings (M6-09, P11 = 1); the topic is a secret on the server.
+    "ntfy.sh",
 }
 
 

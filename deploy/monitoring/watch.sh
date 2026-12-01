@@ -7,6 +7,7 @@
 # (services, disk, data checksums, RAID and SMART, certificate, deploy) and `watch_warning` (pending reboot, schedule,
 # inodes, a lock held long). Each gets its own signal on every run, the critical one first: `ok` when its class has no
 # finding, `fail` with one line per finding otherwise, so a critical finding never waits behind an open warning.
+# When the critical `fail` does not reach the service, the lines go straight to ntfy.sh, at most once an hour (P11).
 # Run by earthx-watch.timer every 5 minutes as earthx; by hand: sudo -u earthx earthx-watch.
 #
 # --dry-run checks and prints, without a signal. --extra-disk checks one more file system whatever its type (the
@@ -47,6 +48,8 @@ SCHEDULE_HOURS=26
 LOCK_MINUTES=60
 FS_TYPES=' ext4 xfs btrfs '
 HW_KEEP=20
+# The way back to ntfy.sh sends at most once in this many seconds (P11 = 1).
+NTFY_EVERY=3600
 
 usage() { sed -n '4p' "$0" | sed 's/^# *//' >&2; exit 2; }
 
@@ -305,7 +308,35 @@ else
 fi
 
 # --- report ---------------------------------------------------------------------------------------------------------
-# signal NAME FINDINGS...: ok without findings, fail with one line each.
+# ntfy BODY: the way back for critical findings (P11 = 1). When the critical signal did not reach the heartbeat
+# service, the same lines go straight to the topic on ntfy.sh, at most once an hour. The topic is the password of
+# the channel (S9d): it goes to curl on stdin, never on a command line or into the output.
+ntfy() {
+  local body=$1 topic last=0
+  [ -s "$SECRETS/monitoring/ntfy_topic" ] || { echo 'ntfy: off'; return 0; }
+  topic=$(<"$SECRETS/monitoring/ntfy_topic")
+  topic=${topic%$'\n'}
+  if [[ ! $topic =~ ^[A-Za-z0-9_-]{32,64}$ ]]; then
+    echo 'ntfy: not sent, monitoring/ntfy_topic is not 32 to 64 of A-Z a-z 0-9 _ -'
+    return 0
+  fi
+  [ -s "$STATE/ntfy-last" ] && last=$(<"$STATE/ntfy-last")
+  if [ $((now - last)) -lt "$NTFY_EVERY" ]; then
+    echo 'ntfy: sent within the last hour, not again'
+    return 0
+  fi
+  if printf 'url = "https://ntfy.sh/%s"\n' "$topic" | curl -fsS -o /dev/null --max-time 10 --retry 2 --retry-delay 3 \
+    -H 'Title: EarthX critical (heartbeat service not reached)' -H 'Priority: high' -H 'Tags: rotating_light' \
+    --data-binary "@$body" -K - 2>/dev/null; then
+    echo "$now" >"$STATE/ntfy-last"
+    echo 'ntfy: critical sent'
+  else
+    echo 'ntfy: not sent, ntfy.sh did not answer'
+  fi
+}
+
+# signal NAME FINDINGS...: ok without findings, fail with one line each; a critical fail that does not get through
+# goes to ntfy.
 signal() {
   local name=$1 body
   shift
@@ -316,7 +347,9 @@ signal() {
   fi
   body=$(mktemp)
   printf '%s\n' "$@" >"$body"
-  "$HEARTBEAT" "$name" fail --body "$body" || true
+  if ! "$HEARTBEAT" "$name" fail --body "$body" && [ "$name" = watch_critical ]; then
+    ntfy "$body"
+  fi
   rm -f "$body"
 }
 signal watch_critical "${critical[@]}"

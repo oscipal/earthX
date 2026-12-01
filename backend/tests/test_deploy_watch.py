@@ -74,7 +74,10 @@ FAKES = {
             for word in "$@"; do
               case $word in @*) printf '%s\n--- end of body\n' "$(cat "${word#@}")" >>"$FAKE/bodies" ;; esac
             done
-            [ ! -e "$FAKE/service_down" ] ;;
+            case $config in
+              *ntfy.sh*) [ ! -e "$FAKE/ntfy_down" ] ;;
+              *) [ ! -e "$FAKE/service_down" ] ;;
+            esac ;;
           *) printf '%s\n' "$*" >>"$FAKE/curl.calls"; cat "$FAKE/health_code" ;;
         esac
     """,
@@ -599,6 +602,82 @@ def test_the_agent_gets_no_devices_and_no_extra_rights() -> None:
     assert "/var/run/docker.sock:/var/run/docker.sock:ro" in agent["volumes"]
     assert agent["environment"]["KEY_FILE"] == "/run/secrets/beszel-hub-key"
     assert "KEY" not in agent["environment"] and "TOKEN" not in agent["environment"]
+
+
+# --- the way back to ntfy.sh (P11 = 1) ------------------------------------------------------------------------------
+
+TOPIC = "Zq7-kP2_xW9mR4tY8vB3nL6cH1jF5dS0"
+
+
+def _ntfy(server: Server, topic: str = TOPIC) -> None:
+    (server.secrets / "monitoring" / "ntfy_topic").write_text(topic + "\n")
+
+
+def _ntfy_pings(server: Server) -> list[str]:
+    return [url for url in server.pings() if "ntfy.sh" in url]
+
+
+def test_a_critical_finding_that_does_not_reach_the_service_goes_to_ntfy_once_an_hour(server: Server) -> None:
+    _ntfy(server)
+    server.put("service_down", "")
+    server.put("health_code", "502")
+    result = server.run()
+    assert result.returncode == 1
+    assert _ntfy_pings(server) == [f"https://ntfy.sh/{TOPIC}"]
+    assert "health through the proxy: HTTP 502" in server.bodies()[-1]
+    assert "ntfy: critical sent" in result.stdout
+    assert TOPIC not in result.stdout + result.stderr
+    for line in (server.fake / "pings").read_text().splitlines():
+        if "|" in line:
+            assert TOPIC not in line.split("|", 1)[1], "the topic on a command line"
+
+    server.reset_calls()
+    assert "ntfy: sent within the last hour" in server.run().stdout
+    assert _ntfy_pings(server) == []
+
+    (server.state / "ntfy-last").write_text(str(int(time.time()) - 3601))
+    server.reset_calls()
+    server.run()
+    assert len(_ntfy_pings(server)) == 1
+
+
+def test_ntfy_stays_silent_when_the_service_answers_or_nothing_is_critical(server: Server) -> None:
+    _ntfy(server)
+    server.put("health_code", "502")
+    server.run()
+    assert _ntfy_pings(server) == []
+    server.reset_calls()
+    server.put("health_code", "200")
+    server.put("service_down", "")
+    flag = Path(server.env["EARTHX_WATCH_REBOOT_FLAG"])
+    flag.touch()
+    _age(flag, 8)
+    assert server.run().returncode == 3
+    assert _ntfy_pings(server) == [], "a warning never goes to ntfy"
+
+
+@pytest.mark.parametrize("topic", ["short", TOPIC + "/x", "Zq7 kP2 xW9mR4tY8vB3nL6cH1jF5dS0", "x" * 65])
+def test_a_malformed_topic_is_not_used(server: Server, topic: str) -> None:
+    _ntfy(server, topic)
+    server.put("service_down", "")
+    server.put("health_code", "502")
+    result = server.run()
+    assert _ntfy_pings(server) == []
+    assert "ntfy: not sent, monitoring/ntfy_topic is not" in result.stdout
+
+
+def test_without_a_topic_ntfy_is_off_and_a_failed_send_is_retried_next_run(server: Server) -> None:
+    server.put("service_down", "")
+    server.put("health_code", "502")
+    assert "ntfy: off" in server.run().stdout
+    _ntfy(server)
+    server.put("ntfy_down", "")
+    server.reset_calls()
+    assert "ntfy: not sent, ntfy.sh did not answer" in server.run().stdout
+    assert not (server.state / "ntfy-last").exists()
+    server.drop("ntfy_down")
+    server.reset_calls()
+    assert "ntfy: critical sent" in server.run().stdout
 
 
 # --- the heartbeat --------------------------------------------------------------------------------------------------
