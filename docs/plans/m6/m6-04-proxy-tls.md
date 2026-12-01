@@ -1,6 +1,6 @@
 # M6-04 — Proxy, TLS, Domain, öffentliche Adressen
 
-**Stand:** 01.12.2026, **Entwurf** (wartet auf Antworten L1–L4, §7). **Aufgabe:** M6-04 laut `docs/plans/m6/m6-server-und-konten.md` §5. **Stufe B**, ein Draft-PR.
+**Stand:** 01.12.2026, **Entwurf** (wartet auf Antworten L1–L4, §7). **Aufgabe:** M6-04 laut `docs/plans/m6/m6-server-und-konten.md` §5. **Stufe B**, ein Draft-PR ([#485](https://github.com/oscipal/earthX/pull/485)).
 
 **Grundlage:** `adr/0042` §6, §7.1–§7.3; M6-Plan §4.7, §5 (M6-04), §7; `docs/plans/m6/m6-03-produktions-compose.md`; `docs/plans/m6/m6-05-server-einrichten.md` (§3.3–§3.5, §6.3, §8); `frontend/vite.config.ts`; `docs/plans/m5/m5-25-json-ld-sitemap.md` §4.1; `adr/0015` §6.3–§6.6; `adr/0034` §9 (T3); `docs/lokale-pruefung.md`.
 
@@ -166,10 +166,10 @@ Der Block startet einen einzigen Wegwerf-Container (`run --rm --no-deps`) in ein
 
 Eine lokale Prüfung **mit** echtem Stack (Proxy vor Ottos `api` und `tiler` über `https://localhost`) ginge nur mit einem dauerhaft laufenden Proxy, also `up` oder `run` mit veröffentlichten Ports und Warten. Das erlauben die Regeln nicht. Den Durchlauf mit echtem Stack macht der Go-Live (§6.5); den Gleichlauf der Pfade sichert der Test.
 
-Aufruf im Repo (PR-Nummer nach dem Öffnen des PR eingetragen):
+Aufruf im Repo:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr <pr> -Name m6-04-proxy
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 485 -Name m6-04-proxy
 ```
 
 <!-- local-check:m6-04-proxy -->
@@ -186,7 +186,7 @@ if ($code -ne 0) { throw "Pruefung des Proxys mit Exit $code; Einzelheiten in pr
 ```
 <!-- /local-check -->
 
-Erwartet: 37 Zeilen `ok`, zuletzt `alles ok`. `proxy-check.txt` enthält keine Adressen (die Stand-ins liegen auf Loopback im Container).
+Erwartet: 37 Zeilen `ok`, zuletzt `alles ok`. Die Ausgabe liegt danach in `..\earthx-ausgaben\485-m6-04-proxy\proxy-check.txt` und enthält keine Adressen (die Stand-ins liegen auf Loopback im Container).
 
 ## 6. Für die Go-Live-Anleitung (M6-13)
 
