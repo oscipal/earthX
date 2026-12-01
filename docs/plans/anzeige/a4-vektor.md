@@ -426,9 +426,19 @@ Gebaut nach §3 und den Antworten, je Teil ein Commit:
 | Aufträge in Migration 044 mit Rückweg; Lease, zweiter Versuch nur für Fehler des Laufs (Regel 10) | `catalog/migrations/044_display_import.sql`, `jobs/display_imports.py` |
 | Thread `display` im Worker: Kind, Takt je Host aus Postgres, Upload, Rücklesen der 3 Kacheln (F3), stündlich Verlängern und Ablaufen | `jobs/display_import.py`, `jobs/display_child.py`, `jobs/worker.py` |
 
-**Noch offen bis zum Merge von A3b (#484):** Probe `vector-file` (HEAD: Größe, ETag, Medientyp), Auftrag und Bestätigung aus
-dem Prüfschritt, Urteil eines Vektor-Blocks aus dem Ergebnis des Imports, Übernahme von `artifact` und Zoomstufen in den
-Block. Diese Teile ändern `discovery/display_run.py` und `display_check.py`, die A3b gerade ändert.
+**Nach dem Merge von A3b (#484, Otto 01.12.2026) eingehängt:**
+
+| Teil | Ort |
+|---|---|
+| Probe `vector-file`: ein `HEAD` über `gateway`; Fassung aus Adresse, `ETag`, `Last-Modified` und Größe; Notiz `landing_page` (HTML statt Datei), `too_large` (über 1 GB), `http_<status>`; ohne `HEAD` (405/501) nur nach der Adresse | `discovery/display_probe.py` |
+| Block `vector` mit `artifact` und `legend = style`; Auftrag in `earthx_display_import` | `catalog/display_checks.py` (`write_block`), `catalog/display_imports.py`, `discovery/display_run.py` |
+| Prüfung eines fälligen Vektor-Blocks: `HEAD`, gleiche Fassung → Bestätigung (der Worker verlängert die Dateien), neue Fassung oder abgelaufene Dateien → neuer Auftrag, der Block behält die alte Fassung bis zum bestandenen Import; Urteil aus dem Import: wartend `unchecked import_pending` (kein Versuch), gescheitert mit seinem Code, bestanden nur mit mindestens 90 % der Datenausdehnung in der um 10 % vergrößerten Ausdehnung des Eintrags (`outside_extent`); ein bestandener Import kommt in den Block (Fassung, Dateien, Ausdehnung, Zoomstufen) | `discovery/display_vector.py` |
+| Stichprobe: übernimmt das Urteil, tiefer gibt es bei der Quelle nichts zu fragen | `discovery/display_run.py` |
+| Zahlen im Lauf: `imports` (`requested`, `confirmed`, `kept`, `taken`), Abschnitt „Vektor-Importe“ in `display.txt` | `discovery/display_run.py` |
+
+**Nachträge (Otto, 01.12.2026):** Eine Weiterleitung der Datei an einen anderen Host ist eine eigene Notiz
+`redirect_offhost` (gezählt unter „geprüft“ und in den Befunden je Host). Das Zugriffslog von `gateway` zählt bei einem
+Download die geschriebenen Bytes statt 0.
 
 **Abweichungen vom Plan, die beim Bau entstanden:**
 - Ein GeoPackage oder KML mit mehr als einem Layer mit Geometrie bleibt gelistet (`layers_many`), wie ein ZIP mit
@@ -437,3 +447,55 @@ Block. Diese Teile ändern `discovery/display_run.py` und `display_check.py`, di
   eine Geometrie.
 - Eine Weiterleitung der Datei an einen anderen Host wird nicht verfolgt (`address`): Die Allowlist des Imports kennt nur
   den Host der Ressource (adr/0039 §8.6).
+
+## 14. Kleiner Probelauf bei Otto (`a4-vektor-probe`)
+
+Echte Quellen nur bei Otto (`adr/0002`). Ottos Datenbank hat Migration 044 noch nicht, und ein Prüfblock wendet keine
+Migration an (`docs/lokale-pruefung.md`). Darum läuft nicht der Prüfschritt, sondern ein eigener Probebefehl im Container
+des Workers (`python -m earthx.jobs.display_trial`, Image der Stufe `worker` aus dem Branch, mit dessen Speicherlimit):
+
+- **Auswahl:** höchstens `--max-files` Dateien (Obergrenze 50, hier **10**), je Host eine, aus veröffentlichten Einträgen
+  mit einem Format des Profils `vector-file` und einer `https`-Adresse, gestreut über einen Hash. Die Lizenz wird nicht
+  geprüft: Nichts wird angezeigt oder gespeichert.
+- **Je Datei** das echte Kind des Imports: Download über `gateway` (nur der Host der Datei, `robots.txt`, 1 s Abstand),
+  `ogr2ogr`, `tippecanoe`, Prüfung von 3 Kacheln. Die Dateien liegen in einem temporären Ordner im Container und werden
+  nach jeder Datei gelöscht.
+- **Schreibt nichts** in Postgres (die Verbindung ist nur lesend, der Takt je Host bleibt im Prozess) und nichts in den
+  Objektspeicher. Ausgaben nennen Host, Format, Code und Zahlen (Sekunden, Spitze des Speichers, Objekte, MB), keine
+  Adresse und keine Kennung.
+- **Was er zeigt:** wie oft `passed`, `redirect_offhost`, `layers_many`, `geometry_mixed`, `zip_many`, `format_unknown`,
+  `driver_missing`, `memory_limit` usw. vorkommen, und Zeit und Speicher je Datei für §4.
+
+Aufruf aus dem Wurzelverzeichnis:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 482 -Name a4-vektor-probe
+```
+
+<!-- local-check:a4-vektor-probe -->
+```powershell
+$ErrorActionPreference = 'Continue'
+foreach ($name in @('vektor.txt', 'vektor.json', 'dauer.txt')) {
+    Remove-Item -LiteralPath (Join-Path $out $name) -ErrorAction SilentlyContinue
+}
+Write-Host 'Vektor-Probelauf: hoechstens 10 Dateien, je Host eine; die Ausgabe folgt Zeile fuer Zeile ...'
+$utf8 = New-Object System.Text.UTF8Encoding $false
+$log = Join-Path $out 'vektor.txt'
+$start = Get-Date
+docker compose run --rm --no-deps -T --build -v "${out}:/run" worker python -m earthx.jobs.display_trial --max-files 10 --json /run/vektor.json 2>&1 | ForEach-Object {
+    $text = "$_"
+    [System.IO.File]::AppendAllText($log, $text + "`n", $utf8)
+    $text
+}
+$code = $LASTEXITCODE
+"Dauer: {0:N0} s" -f ((Get-Date) - $start).TotalSeconds | Out-File -Encoding utf8 (Join-Path $out 'dauer.txt')
+if ($code -ne 0) { throw "display_trial endete mit Exit-Code $code" }
+if (-not (Test-Path -LiteralPath $log) -or (Get-Item -LiteralPath $log).Length -eq 0) { throw 'vektor.txt fehlt oder ist leer' }
+if (-not (Test-Path -LiteralPath (Join-Path $out 'vektor.json'))) { throw 'vektor.json fehlt' }
+Get-Content (Join-Path $out 'dauer.txt')
+```
+<!-- /local-check -->
+
+Erwartet: „Vektor-Probelauf: 10 Dateien“, je Datei eine Zeile mit Host, Format, Code und Zahlen, am Ende „Ergebnis je
+Code“. Bitte `vektor.txt` und `vektor.json` anhängen. Nach dem Merge braucht der Worker einmal `objectstore-init` (Regel
+`display-31d`), sonst startet er nicht.
