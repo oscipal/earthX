@@ -42,7 +42,7 @@ x-app: &app
 
 # M6-11 (docs/plans/m6/m6-11-ausgehende-ip.md): the instance's one User-Agent, sent by the gateway on every request to
 # a source. The name before the slash is the token robots.txt groups are matched against; the release's commit comes
-# from current.env (M6-07), `dev` without a release. Every service that reads it in docker-compose.yml gets it here,
+# from current.env (M6-07; release.sh does not pass it on yet, plan Q8), `dev` without it. Every service that reads it in docker-compose.yml gets it here,
 # through the Postgres settings below or the measurements; backend/tests/compose/test_compose_prod.py keeps it so.
 x-user-agent: &user-agent ${EARTHX_PUBLIC_NAME:?the public name of the platform, the token of robots.txt (M6-11)}/${EARTHX_RELEASE_COMMIT:-dev} (+https://${EARTHX_DOMAIN:?the public name of the platform, without scheme (M6-04)}/about/crawler)
 
@@ -336,8 +336,8 @@ services:
       EARTHX_SERVER_NAME: ${EARTHX_SERVER_NAME:?the DNS name of the server, its reverse DNS (M6-11)}
     volumes:
       - ./deploy/proxy/Caddyfile:/etc/caddy/Caddyfile:ro
-      # Directories, not files: release.sh checks the release out in this checkout, and a directory shows the new
-      # files where a file mount would keep the old one. The templates read hosts.yaml on every request.
+      # Directories of the checkout release.sh puts on the release (plan §3.3); the templates read hosts.yaml on every
+      # request, so the page shows the limits of the running release.
       - ./deploy/proxy/about:/var/www/about:ro
       - ./backend/catalog:/var/www/catalog:ro
       - type: image

@@ -90,8 +90,8 @@ expect 'Seite: wird jedes Mal geprueft' "$(header Cache-Control)" 'no-cache'
 hosts=$(grep -c '^  [a-z0-9.-]*:$' /var/www/catalog/hosts.yaml)
 rows=$(grep -c '^<tr><td>' "$B")
 if [ "$hosts" -gt 0 ] && [ "$rows" = "$hosts" ]; then ok "Seite: eine Zeile je Host ($rows)"; else bad "Seite: $rows Zeilen, $hosts Hosts"; fi
-grep -q '<h1>About the Probe crawler</h1>' "$B" && ok 'Seite: Name eingesetzt' || bad 'Seite: Name fehlt'
-grep -q 'Probe/&lt;release&gt; (+https://localhost/about/crawler)' "$B" && ok 'Seite: User-Agent' || bad 'Seite: User-Agent'
+if grep -q '<h1>About the Probe crawler</h1>' "$B"; then ok 'Seite: Name eingesetzt'; else bad 'Seite: Name fehlt'; fi
+if grep -q 'Probe/&lt;release&gt; (+https://localhost/about/crawler)' "$B"; then ok 'Seite: User-Agent'; else bad 'Seite: User-Agent'; fi
 if grep -qF 'mailto:a&#34;b&lt;c&gt;&amp;d@probe.invalid' "$B" && grep -qF 'srv&#39;&lt;i&gt;&amp;.probe.invalid' "$B"; then
   ok 'Seite: Werte aus der Umgebung maskiert'
 else
