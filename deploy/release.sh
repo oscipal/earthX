@@ -7,7 +7,7 @@
 # the SSH drop-in of setup.sh); its words then come in SSH_ORIGINAL_COMMAND and are checked one by one, never
 # evaluated. By hand: sudo -u earthx /srv/earthx/betrieb/deploy/release.sh <form>.
 #
-# deploy: refuses a commit that is not on main or older than the running release; takes the lock of releases and, for the whole run, the shared lock of harvest runs, backups and reboots
+# deploy: refuses a commit that is not on main or does not contain the running release; takes the lock of releases and, for the whole run, the shared lock of harvest runs, backups and reboots
 # exclusively; checks out <commit> from main, checks the secrets, pulls the four images by digest, starts Postgres and
 # checks its data checksums, dumps the database before a new migration (keeps two), runs pgstac-migrate and
 # catalog-load once, swaps the long-running services and waits for their health and for /health through the proxy.
@@ -15,11 +15,13 @@
 # one. status: both releases.
 #
 # Exit: 0 rolled out; 1 failed before the swap, nothing changed for the services; 2 failed, back on the release that
-# ran before; 3 failed and no way back (or the way back failed): docs/betrieb.md §4; 4 busy (another release, or a
+# ran before; 3 failed and no way back (or the way back failed): docs/betrieb.md §4.1; 4 busy (another release, or a
 # harvest run or backup still held the shared lock after the wait); 64 wrong words.
 #
-# Never prints a value of a secret, the domain or an address.
+# Never prints a value of a secret, the domain or an address. The output of docker and compose goes to last.log on
+# the server only, not back over SSH into the public log of the workflow.
 set -euo pipefail
+export LC_ALL=C
 
 # The places on the server (setup.sh); a test points them elsewhere.
 CHECKOUT=${EARTHX_RELEASE_CHECKOUT:-/srv/earthx/betrieb}
@@ -40,10 +42,14 @@ IMAGES=(postgres app search frontend)
 MIGRATIONS=backend/earthx/catalog/migrations
 REQUIREMENTS=backend/requirements.txt
 
+LOG=$STATE/last.log
+
 log() {
   printf 'release: %s\n' "$*"
   logger -t earthx-release -- "$*" 2>/dev/null || true
 }
+# quiet CMD...: CMD with its output into last.log only.
+quiet() { "$@" >>"$LOG" 2>&1; }
 usage() {
   printf 'usage: release.sh deploy <commit> <postgres> <app> <search> <frontend> | rollback | status\n' >&2
   exit 64
@@ -58,22 +64,31 @@ if [ -n "${SSH_ORIGINAL_COMMAND+set}" ]; then
 else
   words=("$@")
 fi
+# Nothing below reads the SSH channel; compose's exec and run would otherwise.
+exec </dev/null
 [ "${#words[@]}" -gt 0 ] || usage
 
+# Images come only from the GHCR account of the repository the checkout was cloned from (setup.sh), never from an
+# account the caller names. The configured URL, not one rewritten by insteadOf.
+origin_url=$(git -C "$CHECKOUT" config --get remote.origin.url 2>/dev/null) || origin_url=""
+if [[ $origin_url == https://github.com/* && ${origin_url#https://github.com/} =~ ^([A-Za-z0-9-]+)/[A-Za-z0-9._-]+$ ]]; then
+  IMAGE_OWNER=${BASH_REMATCH[1],,}
+else
+  printf 'release: the checkout has no GitHub origin\n' >&2
+  exit 3
+fi
+
 is_commit() { [[ $1 =~ ^[0-9a-f]{40}$ ]]; }
-# is_ref NAME REF: a GHCR reference of earthx-NAME with digest; the owner is in BASH_REMATCH[1].
-is_ref() { [[ $2 =~ ^ghcr\.io/([a-z0-9-]+)/earthx-$1@sha256:[0-9a-f]{64}$ ]]; }
+# is_ref NAME REF: a reference of earthx-NAME in the GHCR account of the repository, with digest.
+is_ref() { [[ $2 =~ ^ghcr\.io/$IMAGE_OWNER/earthx-$1@sha256:[0-9a-f]{64}$ ]]; }
 
 action=${words[0]}
 case $action in
   deploy)
     [ "${#words[@]}" -eq 6 ] || usage
     is_commit "${words[1]}" || usage
-    owner=""
     for i in 0 1 2 3; do
       is_ref "${IMAGES[i]}" "${words[i + 2]}" || usage
-      [ -z "$owner" ] || [ "$owner" = "${BASH_REMATCH[1]}" ] || usage
-      owner=${BASH_REMATCH[1]}
     done
     new_commit=${words[1]}
     new_refs=("${words[@]:2:4}")
@@ -89,7 +104,7 @@ umask 027
 # read_state FILE: sets state_commit and state_refs from FILE (current.env or previous.env), checked like the words.
 # 1 when the file is missing.
 read_state() {
-  local file=$1 name value i
+  local file=$1 line name value i
   state_commit=""
   state_refs=("" "" "" "")
   [ -f "$file" ] || return 1
@@ -123,7 +138,14 @@ write_state() {
   mv -f "$tmp" "$file"
 }
 
-history() { printf '%s %s %s %s\n' "$(date -u +%FT%TZ)" "$1" "$2" "$3" >>"$STATE/history.log"; }
+# record ACTION COMMIT RESULT REF...: one line per run in history.log.
+record() {
+  local line
+  line="$(date -u +%FT%TZ) $1 $2 $3"
+  shift 3
+  [ "$#" -eq 0 ] || line="$line $*"
+  printf '%s\n' "$line" >>"$STATE/history.log"
+}
 
 if [ "$action" = status ]; then
   for which in current previous; do
@@ -138,14 +160,16 @@ if [ "$action" = status ]; then
   exit 0
 fi
 
-# --- output and locks: held until this script ends -----------------------------------------------------------------
+# --- locks and output: held until this script ends -----------------------------------------------------------------
 mkdir -p "$STATE" "$DUMPS"
-# A deploy that has begun ends on its own, also when the SSH connection of the workflow breaks: hangups are ignored, and
-# all output goes through tee, which keeps writing last.log when the connection is gone (-p: no stop on a closed pipe).
-trap '' HUP
-exec > >(tee -p "$STATE/last.log") 2>&1
 exec 8>"$STATE/lock"
+# Before last.log is touched, so a refused run leaves the log of the running one alone.
 flock -n 8 || { log "busy: another release runs"; exit 4; }
+# A run that has begun ends on its own, also when the SSH connection of the workflow breaks: hangups are ignored, and
+# the output goes through tee, which keeps writing last.log when the connection is gone (-p: no stop on a closed pipe).
+trap '' HUP
+: >"$LOG"
+exec > >(tee -p -a "$LOG") 2>&1
 # Shared with harvest runs (M6-10), backups (M6-08) and earthx-reboot (J3); open read-only is enough for flock.
 [ -f "$SHARED_LOCK" ] || { log "the shared lock $SHARED_LOCK is missing (setup.sh, tmpfiles)"; exit 1; }
 exec 9<"$SHARED_LOCK"
@@ -182,10 +206,11 @@ dc() {
 # psql_value SQL: one value from the database, over the container's local socket (no password).
 psql_value() {
   # shellcheck disable=SC2016 # expanded inside the container
-  dc exec -T postgres sh -c 'psql -X -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "$1"' sh "$1"
+  dc exec -T postgres sh -c 'psql -X -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "$1"' sh "$1" 2>>"$LOG"
 }
 
-git_co() { git -C "$CHECKOUT" "$@"; }
+# git without background maintenance, which would inherit the locks and hold them past the end of this script.
+git_co() { git -c gc.auto=0 -c maintenance.auto=false -C "$CHECKOUT" "$@" 8>&- 9<&-; }
 
 # health: every long-running service healthy (compose's health checks), then /health through the proxy as visitors
 # reach it. The domain is used, never printed.
@@ -212,17 +237,24 @@ activate() {
   git_co checkout --quiet --detach "$commit" || return 1
   use_images "$@"
   log "starting ${LONG_RUNNING[*]}"
-  dc up -d --wait --wait-timeout 300 --no-deps "${LONG_RUNNING[@]}" || { log "a service did not become healthy"; return 1; }
+  quiet dc up -d --wait --wait-timeout 300 --no-deps "${LONG_RUNNING[@]}" || {
+    log "a service did not become healthy (last.log)"
+    return 1
+  }
   health
 }
 
-# new_migration FROM TO: 0 when TO brings a migration or another pgstac than FROM.
+# new_migration FROM TO: 0 when TO brings a migration or another pgstac than FROM, and when that cannot be told (a
+# dump too many is better than one too few).
 new_migration() {
-  local from=$1 to=$2 path
+  local from=$1 to=$2 changed path old new
+  changed=$(git_co diff --name-only "$from" "$to" -- "$MIGRATIONS") || return 0
   while IFS= read -r path; do
     [[ $path == "$MIGRATIONS"/*.sql && $path != "$MIGRATIONS"/down/* ]] && return 0
-  done < <(git_co diff --name-only "$from" "$to" -- "$MIGRATIONS")
-  [ "$(git_co show "$from:$REQUIREMENTS" | grep -E '^pypgstac')" != "$(git_co show "$to:$REQUIREMENTS" | grep -E '^pypgstac')" ]
+  done <<<"$changed"
+  old=$(git_co show "$from:$REQUIREMENTS") || return 0
+  new=$(git_co show "$to:$REQUIREMENTS") || return 0
+  [ "$(grep -E '^pypgstac' <<<"$old")" != "$(grep -E '^pypgstac' <<<"$new")" ]
 }
 
 # dump COMMIT: pg_dump -Fc of the running database into dumps/, the last KEEP_DUMPS kept. Never uploaded (M6-08).
@@ -240,17 +272,17 @@ dump() {
   partial=$file.partial
   log "dump before the migration ($((size / 1048576)) MB of data)"
   # shellcheck disable=SC2016 # expanded inside the container
-  if ! (umask 077 && dc exec -T postgres sh -c 'exec pg_dump -Fc -U "$POSTGRES_USER" -d "$POSTGRES_DB"' >"$partial"); then
+  if ! (umask 077 && dc exec -T postgres sh -c 'exec pg_dump -Fc -U "$POSTGRES_USER" -d "$POSTGRES_DB"' >"$partial" 2>>"$LOG"); then
     rm -f "$partial"
     log "dump: pg_dump failed"
     return 1
   fi
-  mv -f "$partial" "$file"
+  mv -f "$partial" "$file" || { log "dump: could not name the file"; return 1; }
   find "$DUMPS" -maxdepth 1 -name "*.dump" -print0 | sort -z | head -z -n "-$KEEP_DUMPS" | xargs -0 -r rm -f
   log "dump written: $(basename "$file")"
 }
 
-# forget REF...: removes images of an older release that is neither the current nor the previous one.
+# forget REF...: removes images that are neither in the current nor in the previous release (keep).
 forget() {
   local ref
   for ref in "$@"; do
@@ -259,7 +291,15 @@ forget() {
   done
 }
 
+# check_secrets REF...: deploy/check-secrets.sh of the checked-out commit, with these images.
+check_secrets() {
+  use_images "$@"
+  bash "$CHECKOUT/deploy/check-secrets.sh" --dir "$SECRETS" --owner "$OWNER"
+}
+
 # --- rollback -------------------------------------------------------------------------------------------------------
+# To the release before the running one: the same locks; the secrets checked with its images. The database stays the
+# same, so its checksums are not checked again.
 if [ "$action" = rollback ]; then
   read_state "$STATE/previous.env" || { log "no previous release"; exit 3; }
   prev_commit=$state_commit
@@ -268,26 +308,38 @@ if [ "$action" = rollback ]; then
   cur_commit=$state_commit
   cur_refs=("${state_refs[@]}")
   log "rollback to $prev_commit"
+  git_co checkout --quiet --detach "$prev_commit" || { log "checkout failed"; exit 1; }
+  if ! check_secrets "${prev_refs[@]}"; then
+    git_co checkout --quiet --detach "$cur_commit" || true
+    log "check-secrets.sh failed; nothing changed"
+    exit 1
+  fi
   if activate "$prev_commit" "${prev_refs[@]}"; then
     write_state "$STATE/current.env" "$prev_commit" "${prev_refs[@]}"
     write_state "$STATE/previous.env" "$cur_commit" "${cur_refs[@]}"
-    history rollback "$prev_commit" ok
+    record rollback "$prev_commit" ok "${prev_refs[@]}"
     log "rolled back to $prev_commit"
     exit 0
   fi
   log "rollback failed; back to $cur_commit"
-  if activate "$cur_commit" "${cur_refs[@]}"; then history rollback "$prev_commit" failed; exit 2; fi
-  history rollback "$prev_commit" broken
-  log "the way back failed too: docs/betrieb.md §4"
+  if activate "$cur_commit" "${cur_refs[@]}"; then
+    record rollback "$prev_commit" failed-back-on-current
+    exit 2
+  fi
+  record rollback "$prev_commit" failed-way-back-broken
+  log "the way back failed too: docs/betrieb.md §4.1"
   exit 3
 fi
 
 # --- deploy ---------------------------------------------------------------------------------------------------------
 have_current=0
+old_previous=()
 if read_state "$STATE/current.env"; then
   have_current=1
   cur_commit=$state_commit
   cur_refs=("${state_refs[@]}")
+  # Read before the swap: a broken file stops the run while nothing is changed yet.
+  if read_state "$STATE/previous.env"; then old_previous=("${state_refs[@]}"); fi
 fi
 old_head=$(git_co rev-parse HEAD)
 
@@ -297,32 +349,31 @@ fail_early() {
   git_co checkout --quiet --detach "$old_head" || true
   if [ "$postgres_started" -eq 1 ] && [ "$have_current" -eq 1 ] && [ "${new_refs[0]}" != "${cur_refs[0]}" ]; then
     use_images "${cur_refs[@]}"
-    dc up -d --wait --wait-timeout 300 --no-deps postgres || log "postgres of the running release did not come back"
+    quiet dc up -d --wait --wait-timeout 300 --no-deps postgres || log "postgres of the running release did not come back"
   fi
-  history deploy "$new_commit" "failed-before-swap"
+  record deploy "$new_commit" failed-before-swap "${new_refs[@]}"
   exit 1
 }
 postgres_started=0
 
 log "deploy $new_commit"
-git_co fetch --quiet origin main || fail_early "git fetch failed"
+quiet git_co fetch --quiet origin main || fail_early "git fetch failed"
 git_co merge-base --is-ancestor "$new_commit" origin/main 2>/dev/null || fail_early "commit is not on main"
-# A re-run of an older CI run on main would roll an older commit out; the way back is `rollback`, never a deploy.
-if [ "$have_current" -eq 1 ] && [ "$new_commit" != "$cur_commit" ] \
-  && git_co merge-base --is-ancestor "$new_commit" "$cur_commit" 2>/dev/null; then
-  fail_early "commit is older than the running release; back only with: release.sh rollback"
+# Only forward from the running release: a re-run of an older CI run on main, or a commit of a merged branch that does
+# not contain the running one, would roll changes back. The way back is `rollback`, never a deploy.
+if [ "$have_current" -eq 1 ] && ! git_co merge-base --is-ancestor "$cur_commit" "$new_commit" 2>/dev/null; then
+  fail_early "commit does not contain the running release; back only with: release.sh rollback"
 fi
 [ -z "$(git_co status --porcelain --untracked-files=no)" ] || fail_early "the checkout has local changes"
 git_co checkout --quiet --detach "$new_commit" || fail_early "checkout failed"
 
-use_images "${new_refs[@]}"
-bash "$CHECKOUT/deploy/check-secrets.sh" --dir "$SECRETS" --owner "$OWNER" || fail_early "check-secrets.sh failed"
+check_secrets "${new_refs[@]}" || fail_early "check-secrets.sh failed"
 
-for ref in "${new_refs[@]}"; do docker pull --quiet "$ref" >/dev/null || fail_early "pull failed: $ref"; done
-dc pull --quiet proxy || fail_early "pull of the proxy failed"
+for ref in "${new_refs[@]}"; do quiet docker pull --quiet "$ref" || fail_early "pull failed: $ref"; done
+quiet dc pull --quiet proxy || fail_early "pull of the proxy failed"
 
 postgres_started=1
-dc up -d --wait --wait-timeout 300 --no-deps postgres || fail_early "postgres did not become healthy"
+quiet dc up -d --wait --wait-timeout 300 --no-deps postgres || fail_early "postgres did not become healthy (last.log)"
 checksums=$(psql_value 'SHOW data_checksums') || fail_early "SHOW data_checksums failed"
 if [ "$checksums" != on ]; then
   fail_early "data_checksums is '$checksums', not on: empty the volume and create it anew (adr/0042 §5.2)"
@@ -335,18 +386,15 @@ if [ "$have_current" -eq 1 ] && new_migration "$cur_commit" "$new_commit"; then
   dump "$new_commit" || fail_early "no dump, no release"
 fi
 
-dc run --rm pgstac-migrate || fail_early "pgstac-migrate failed"
-dc run --rm --no-deps catalog-load || fail_early "catalog-load failed"
+log "pgstac-migrate, catalog-load"
+quiet dc run --rm pgstac-migrate || fail_early "pgstac-migrate failed (last.log)"
+quiet dc run --rm --no-deps catalog-load || fail_early "catalog-load failed (last.log)"
 
 if activate "$new_commit" "${new_refs[@]}"; then
-  if [ "$have_current" -eq 1 ]; then
-    old_previous=()
-    read_state "$STATE/previous.env" && old_previous=("${state_refs[@]}")
-    write_state "$STATE/previous.env" "$cur_commit" "${cur_refs[@]}"
-  fi
+  [ "$have_current" -eq 0 ] || write_state "$STATE/previous.env" "$cur_commit" "${cur_refs[@]}"
   write_state "$STATE/current.env" "$new_commit" "${new_refs[@]}"
-  history deploy "$new_commit" ok
-  if [ "$have_current" -eq 1 ] && [ "${#old_previous[@]}" -gt 0 ]; then
+  record deploy "$new_commit" ok "${new_refs[@]}"
+  if [ "${#old_previous[@]}" -gt 0 ]; then
     keep=("${new_refs[@]}" "${cur_refs[@]}")
     forget "${old_previous[@]}"
   fi
@@ -355,17 +403,20 @@ if activate "$new_commit" "${new_refs[@]}"; then
 fi
 
 if [ "$have_current" -eq 0 ]; then
-  history deploy "$new_commit" "failed-no-way-back"
-  log "first release failed; there is no release to return to: docs/betrieb.md §4"
+  record deploy "$new_commit" failed-no-way-back "${new_refs[@]}"
+  log "first release failed; there is no release to return to: docs/betrieb.md §4.1"
   exit 3
 fi
 log "back to $cur_commit"
 [ "$schema_newer" -eq 0 ] || log "schema newer than the previous release; the dump of this run is in $DUMPS"
 if activate "$cur_commit" "${cur_refs[@]}"; then
-  history deploy "$new_commit" "failed-rolled-back"
+  record deploy "$new_commit" failed-rolled-back "${new_refs[@]}"
+  # The images of the red release are of no use any more.
+  keep=("${cur_refs[@]}" "${old_previous[@]}")
+  forget "${new_refs[@]}"
   log "back on $cur_commit"
   exit 2
 fi
-history deploy "$new_commit" "failed-way-back-broken"
-log "the way back failed too: docs/betrieb.md §4"
+record deploy "$new_commit" failed-way-back-broken "${new_refs[@]}"
+log "the way back failed too: docs/betrieb.md §4.1"
 exit 3

@@ -38,6 +38,7 @@ CHECK_SECRETS = REPO / "deploy" / "check-secrets.sh"
 PROD = REPO / "compose.prod.yaml"
 IMAGES = ("postgres", "app", "search", "frontend")
 DOMAIN = "platform.invalid"
+GITHUB = "https://github.com/Owner/earthX"
 
 DOCKER_STUB = r'''#!PYTHON
 """Stand-in for docker: logs the call, answers after the scenario."""
@@ -264,7 +265,15 @@ def release(tmp_path: Path, box: Secrets) -> Iterator[Release]:  # noqa: F811 (t
     )
     commits["c4"] = _commit(origin, "another pgstac", {"backend/requirements.txt": "pypgstac[psycopg]==0.9.13\n"})
     commits["c5"] = _commit(origin, "only a down script", {"backend/earthx/catalog/migrations/down/x.sql": "-- x\n"})
-    commits["c6"] = _commit(origin, "a third migration", {"backend/earthx/catalog/migrations/003_third.sql": "SELECT 3;\n"})
+    commits["c6"] = _commit(
+        origin, "a third migration", {"backend/earthx/catalog/migrations/003_third.sql": "SELECT 3;\n"}
+    )
+    # A pull request merged with a merge commit: its own commit is on main, but does not contain c6.
+    _git(origin, "checkout", "-q", "-b", "feature", commits["c2"])
+    commits["branch"] = _commit(origin, "on a merged branch", {"FEATURE.md": "feature\n"})
+    _git(origin, "checkout", "-q", "main")
+    _git(origin, "merge", "-q", "--no-ff", "-m", "merge the branch", "feature")
+    commits["merge"] = _git(origin, "rev-parse", "HEAD")
     _git(origin, "checkout", "-q", "-b", "side", commits["c1"])
     commits["side"] = _commit(origin, "beside main", {"README.md": "side\n"})
     _git(origin, "checkout", "-q", "main")
@@ -272,6 +281,10 @@ def release(tmp_path: Path, box: Secrets) -> Iterator[Release]:  # noqa: F811 (t
     checkout = tmp_path / "betrieb"
     subprocess.run(["git", "clone", "-q", str(origin), str(checkout)], check=True, env=_git_env())
     _git(checkout, "checkout", "-q", "--detach", commits["c1"])
+    # As on the server, origin is the repository on GitHub (its owner is the GHCR account of the images); fetches go to
+    # the local one.
+    _git(checkout, "remote", "set-url", "origin", GITHUB)
+    _git(checkout, "config", f"url.{origin}.insteadOf", GITHUB)
 
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
@@ -321,7 +334,8 @@ def test_a_first_release_runs_every_step_in_order(release: Release) -> None:
     assert release.state_of("previous") == {}
     assert "data_checksums: on" in result.stdout
     assert "deploy " + release.commits["c2"] + " ok" in (release.state / "history.log").read_text()
-    assert (release.state / "last.log").read_text() == result.stdout
+    log = (release.state / "last.log").read_text()
+    assert all(line in log for line in result.stdout.splitlines())
 
 
 def test_the_compose_commands_use_the_overlay_and_the_settings(release: Release) -> None:
@@ -502,9 +516,18 @@ def test_an_older_commit_than_the_running_one_is_refused(release: Release) -> No
     release.forget_calls()
     result = release.deploy("c1", "one")
     assert result.returncode == 1
-    assert "older than the running release" in result.stdout
+    assert "does not contain the running release" in result.stdout
     assert release.steps() == []
     assert release.head() == release.commits["c2"]
+
+
+def test_a_commit_of_a_merged_branch_without_the_running_release_is_refused(release: Release) -> None:
+    """On main through a merge commit, but neither older nor newer than the running release."""
+    assert release.deploy("c6", "six").returncode == 0
+    result = release.deploy("branch", "branch")
+    assert result.returncode == 1
+    assert "does not contain the running release" in result.stdout
+    assert release.deploy("merge", "merge").returncode == 0
 
 
 def test_the_running_commit_may_come_again_with_new_images(release: Release) -> None:
@@ -594,15 +617,18 @@ def test_a_held_shared_lock_makes_the_release_busy(release: Release) -> None:
     assert release.head() == release.commits["c1"]
 
 
-def test_a_second_release_at_the_same_time_is_busy(release: Release) -> None:
+def test_a_second_release_at_the_same_time_is_busy_and_leaves_the_log_alone(release: Release) -> None:
     release.state.mkdir()
+    (release.state / "last.log").write_text("the log of the running release\n")
     with subprocess.Popen(["flock", str(release.state / "lock"), "sleep", "30"]) as holder:
         try:
             time.sleep(0.2)
-            result = release.deploy("c2", "one")
+            deploy = release.deploy("c2", "one")
+            rollback = release.run("rollback")
         finally:
             holder.kill()
-    assert result.returncode == 4
+    assert deploy.returncode == 4 and rollback.returncode == 4
+    assert (release.state / "last.log").read_text() == "the log of the running release\n"
 
 
 def _try_lock(path: Path, mode: str) -> int:
@@ -661,6 +687,7 @@ def test_the_lock_is_held_on_the_way_back_too(release: Release) -> None:
 
 # --- the words ------------------------------------------------------------------------------------------------------
 
+
 @pytest.mark.parametrize(
     "words",
     [
@@ -680,6 +707,8 @@ def test_the_lock_is_held_on_the_way_back_too(release: Release) -> None:
         "deploy {c} docker.io/owner/earthx-postgres@sha256:{d} {a} {s} {f}",
         "deploy {c} {a} {p} {s} {f}",
         "deploy {c} {p} ghcr.io/other/earthx-app@sha256:{d} {s} {f}",
+        "deploy {c} {op} {oa} {os} {of}",
+        "deploy {c} {p}$(id) {a} {s} {f}",
         "deploy {c} {p} {a} {s} {f}\nstatus",
         "deploy {c} {p} {a}\t{s} {f}",
     ],
@@ -695,6 +724,7 @@ def test_wrong_words_change_nothing(release: Release, words: str) -> None:
         s=good[2],
         f=good[3],
         d="0" * 64,
+        **{f"o{name[0]}": ref(name, "one", owner="other") for name in IMAGES},
     )
     process = subprocess.run(
         ["bash", str(SCRIPT)],
@@ -750,6 +780,32 @@ def test_rollback_swaps_current_and_previous(release: Release) -> None:
     assert release.state_of("previous")["EARTHX_RELEASE_COMMIT"] == release.commits["c2"]
 
 
+def test_rollback_checks_the_secrets_first(release: Release) -> None:
+    for commit, tag in (("c1", "one"), ("c2", "two")):
+        release.deploy(commit, tag)
+    (release.box.root / "proxy" / "basic_auth").chmod(0o644)
+    release.forget_calls()
+    result = release.run("rollback")
+    assert result.returncode == 1
+    assert release.steps() == []
+    assert release.head() == release.commits["c2"]
+
+
+def test_the_images_of_a_red_release_are_removed(release: Release) -> None:
+    assert release.deploy("c1", "good").returncode == 0
+    release.scenario(unhealthy=[ref("app", "red")])
+    release.forget_calls()
+    assert release.deploy("c2", "red").returncode == 2
+    removed = [c["args"][-1] for c in release.calls() if c["step"] == "image-rm"]
+    assert sorted(removed) == sorted(refs("red"))
+
+
+def test_history_names_the_images(release: Release) -> None:
+    release.deploy("c2", "one")
+    line = (release.state / "history.log").read_text().splitlines()[-1]
+    assert line.split()[1:] == ["deploy", release.commits["c2"], "ok", *refs("one")]
+
+
 def test_rollback_without_a_previous_release_changes_nothing(release: Release) -> None:
     release.deploy("c1", "one")
     release.forget_calls()
@@ -766,11 +822,49 @@ def test_a_failed_rollback_returns_to_the_current_release(release: Release) -> N
     assert release.state_of("current")["EARTHX_RELEASE_COMMIT"] == release.commits["c2"]
 
 
-def test_a_tampered_state_file_is_refused(release: Release) -> None:
+@pytest.mark.parametrize("which", ["current", "previous"])
+def test_a_tampered_state_file_stops_before_anything_changes(release: Release, which: str) -> None:
+    for commit, tag in (("c1", "one"), ("c2", "two")):
+        assert release.deploy(commit, tag).returncode == 0
+    path = release.state / f"{which}.env"
+    path.write_text(path.read_text().replace("ghcr.io/owner", "ghcr.io/other"))
+    release.forget_calls()
+    assert release.deploy("c3", "three").returncode == 3
+    assert release.steps() == []
+    assert release.head() == release.commits["c2"]
+
+
+def test_status_refuses_a_tampered_state_file(release: Release) -> None:
     release.deploy("c1", "one")
     current = release.state / "current.env"
-    current.write_text(current.read_text().replace("ghcr.io/owner", "ghcr.io/owner;id"))
-    assert release.deploy("c2", "two").returncode == 3
+    current.write_text(current.read_text().replace("EARTHX_RELEASE_COMMIT=", "EARTHX_RELEASE_COMMIT=x"))
+    assert release.run("status").returncode == 3
+
+
+def test_without_a_github_origin_nothing_runs(release: Release) -> None:
+    _git(release.checkout, "remote", "set-url", "origin", str(release.origin))
+    assert release.deploy("c2", "one").returncode == 3
+    assert release.steps() == []
+
+
+def test_the_owner_of_the_images_is_the_owner_of_the_repository_in_lower_case(release: Release) -> None:
+    assert release.deploy("c2", "one").returncode == 0
+    assert release.state_of("current")["EARTHX_IMAGE_APP"].startswith("ghcr.io/owner/")
+
+
+def test_the_output_of_docker_stays_on_the_server(release: Release) -> None:
+    """Compose's output goes to last.log, not over SSH into the public log of the workflow."""
+    stub = release.tmp / "bin" / "docker"
+    stub.write_text(
+        stub.read_text()
+        + '\nif name not in ("checksums", "size", "dump"):\n'
+        + '    print("output-of-docker")\n    print("errors-of-docker", file=sys.stderr)\n'
+    )
+    result = release.deploy("c2", "one", ssh=True)
+    assert result.returncode == 0
+    assert "of-docker" not in result.stdout
+    log = (release.state / "last.log").read_text()
+    assert "output-of-docker" in log and "errors-of-docker" in log
 
 
 # --- agreement with the repository ----------------------------------------------------------------------------------
@@ -782,18 +876,22 @@ class _ComposeLoader(yaml.SafeLoader):
 
 _ComposeLoader.add_multi_constructor(
     "!",
-    lambda loader, _suffix, node: loader.construct_scalar(node)
-    if isinstance(node, yaml.ScalarNode)
-    else loader.construct_mapping(node)
-    if isinstance(node, yaml.MappingNode)
-    else loader.construct_sequence(node),
+    lambda loader, _suffix, node: (
+        loader.construct_scalar(node)
+        if isinstance(node, yaml.ScalarNode)
+        else loader.construct_mapping(node)
+        if isinstance(node, yaml.MappingNode)
+        else loader.construct_sequence(node)
+    ),
 )
 
 
 def test_the_long_running_services_are_those_that_restart_in_the_overlay() -> None:
     services = yaml.load(PROD.read_text(encoding="utf-8"), Loader=_ComposeLoader)["services"]  # noqa: S506
     restarting = [
-        name for name, service in services.items() if isinstance(service, dict) and service.get("restart") == "unless-stopped"
+        name
+        for name, service in services.items()
+        if isinstance(service, dict) and service.get("restart") == "unless-stopped"
     ]
     match = re.search(r"^LONG_RUNNING=\((.*)\)$", SCRIPT.read_text(encoding="utf-8"), re.M)
     assert match
