@@ -1,6 +1,6 @@
 # M6-07 — Deployment aus `main`
 
-**Stand:** 01.12.2026, **Fassung 2** (Antworten Otto M1–M8 vom 01.12.2026, §9a, eingearbeitet). **Aufgabe:** M6-07 laut `docs/plans/m6/m6-server-und-konten.md` §5. **Stufe B**, zwei Draft-PRs auf `claude/`-Branches:
+**Stand:** 01.12.2026, **Fassung 3** (Antworten Otto M1–M8 vom 01.12.2026, §9a; PR 1 und PR 2 umgesetzt, §10). **Aufgabe:** M6-07 laut `docs/plans/m6/m6-server-und-konten.md` §5. **Stufe B**, zwei Draft-PRs auf `claude/`-Branches:
 
 - **PR 1 (Images):** Workflow `.github/workflows/release.yml` mit dem Job `images`, die zwei Schritte aus M6-03 H4 im Job `compose-topology` von `ci.yml` (M2 = 1), Tests der Workflow-Definition, dieser Plan, eine Zeile im Entscheidungslog.
 - **PR 2 (Deploy):** auf dem Branch von PR 1, Basis des PRs ist der Branch von PR 1 (M8 = 1); nach dem Merge von PR 1 stelle ich die Basis auf `main` um, bevor Otto merged. Job `deploy` im selben Workflow, `deploy/release.sh`, das Skript für den SSH-Aufruf aus dem Runner, Ergänzung von `deploy/setup.sh` (Benutzer `earthx` für den Deploy), Tests mit Attrappen, `docs/betrieb.md` (§2, §4, §9, §10), Nachträge in `adr/0042` und im M6-Plan.
@@ -154,7 +154,7 @@ Die Adresse des Servers erscheint nie in der Ausgabe: `LogLevel=ERROR`, kein `-v
 | `rollback` | auf die vorige Fassung (Otto von Hand, §4 im Handbuch) |
 | `status` | aktuelle und vorige Fassung, ohne Domain |
 
-Andere Wörter, mehr oder weniger Argumente: Exit 64, nichts geändert. Von Hand ruft Otto dasselbe Skript als `sudo -u earthx /srv/earthx/betrieb/deploy/release.sh <form>`.
+Andere Wörter, mehr oder weniger Argumente, ein Zeichen außerhalb der druckbaren (Zeilenumbruch, Tabulator): Exit 64, nichts geändert. Von Hand ruft Otto dasselbe Skript als `sudo -u earthx /srv/earthx/betrieb/deploy/release.sh <form>`; nur dann darf jedes der vier Images an jeder Stelle stehen (für den roten Release der Abnahme, M7 = 1), über SSH jedes nur an seiner. Das Skript läuft nur als `earthx`.
 
 **Ablauf `deploy`:**
 
@@ -168,7 +168,7 @@ Andere Wörter, mehr oder weniger Argumente: Exit 64, nichts geändert. Von Hand
 8. **Tausch:** `up -d --wait --wait-timeout 300 --no-deps` mit der Liste der Langläufer (`postgres`, `api`, `tiler`, `worker`, `harvester`, `proxy`). `--no-deps`, damit die Einmal-Läufe aus Schritt 7 nicht ein zweites Mal laufen; ein Test hält die Liste gleich mit den Diensten, die in `compose.prod.yaml` `restart: unless-stopped` tragen.
 9. **Prüfen:** `--wait` wartet auf die Health-Checks von `postgres`, `api`, `tiler`, `worker`, `harvester` [P, `docker-compose.yml`]. Dazu `/health` durch den Proxy, wie ihn Besucher erreichen: `curl --resolve <domain>:443:127.0.0.1 https://<domain>/health`, bis 120 s (Zertifikat beim ersten Start). Mit der Staging-CA (`EARTHX_ACME_CA` enthält `staging`) ohne Prüfung des Zertifikats, sonst mit. `curl -s`, eigene Meldung ohne Domain.
 10. **Erfolg:** `previous.env` ← bisherige `current.env`; `current.env` ← Commit und vier Referenzen; je atomar (temporäre Datei, `mv`). Eine Zeile in `history.log` (Zeit, Commit, Ergebnis, Digests) und im Journal (`logger -t earthx-release`). Images, die weder in `current` noch in `previous` stehen und aus diesem Skript stammen, entfernt es mit `docker image rm` (keine Volumes, kein `prune`). Exit 0.
-11. **Fehler in 8 oder 9:** zurück auf `previous.env`: Klon auf den vorigen Commit, Images der vorigen Fassung, `up -d --wait --no-deps` mit derselben Liste, Prüfung wie 9. Gelingt das: Exit 2 („zurückgefallen“, Job rot), `current.env` bleibt die vorige Fassung, Zeile in `history.log`. Scheitert auch das: Exit 3 („Rückweg gescheitert, Handbuch §4“). Gibt es keine vorige Fassung (erster Deploy): Exit 3 ohne Rückweg, der Stack bleibt, wie er ist.
+11. **Fehler in 8 oder 9:** zurück auf die Fassung, die vor diesem Deploy lief (`current.env`, unverändert): Klon auf deren Commit, deren Images, `up -d --wait --no-deps` mit derselben Liste, Prüfung wie 9. Gelingt das: Exit 2 („zurückgefallen“, Job rot), `current.env` bleibt die vorige Fassung, Zeile in `history.log`. Scheitert auch das: Exit 3 („Rückweg gescheitert, Handbuch §4“). Gibt es keine vorige Fassung (erster Deploy): Exit 3 ohne Rückweg, der Stack bleibt, wie er ist.
 
 **Was nie in der Ausgabe steht:** Werte von Secrets (die gibt `check-secrets.sh` nicht aus), die Domain (Schritt 9 meldet nur „health via proxy: ok/failed“), Adressen. Die Ausgabe von Compose nennt Dienste, Container und Images; ein Test prüft, dass `release.sh` die Domain aus den Einstellungen in keiner seiner eigenen Zeilen ausgibt.
 
@@ -180,7 +180,7 @@ Was zurückgeht und was nicht [A]:
 
 | Teil | geht zurück | Grund |
 |---|---|---|
-| Images aller Dienste | ja | `previous.env`, Digests liegen in GHCR |
+| Images aller Dienste | ja | `current.env` (beim Deploy) bzw. `previous.env` (`rollback`), Digests liegen in GHCR |
 | `compose.prod.yaml`, Caddyfile | ja | Klon auf den vorigen Commit |
 | Schema von pgstac (`pypgstac migrate`) | **nein** | pgstac kennt keine Rückwärts-Migration [S] |
 | eigene Migrationen (`catalog-load`) | **nicht automatisch** | der Läufer kennt nur vorwärts und hält je Datei eine Prüfsumme; ab 042 bringt jede Migration einen Rückweg `down/<nnn>_<name>.sql` mit, von Hand (`psql -1 -f`) [P, `backend/earthx/catalog/migrations/README.md`, Regeln; A1-Plan F3 = 1] |
@@ -231,7 +231,7 @@ Was zurückgeht und was nicht [A]:
 
 ### 3.6 Rückweg von Hand
 
-- **Auf dem Server:** `sudo -u earthx /srv/earthx/betrieb/deploy/release.sh rollback` setzt `previous.env` wie Schritt 10 (gleiche Sperren, gleiche Prüfungen; tauscht `current` und `previous`).
+- **Auf dem Server:** `sudo -u earthx /srv/earthx/betrieb/deploy/release.sh rollback` setzt `previous.env` wie Schritt 11 (gleiche Sperren, gleiche Prüfungen; tauscht `current` und `previous`).
 - **Aus GitHub nur nach vorn:** `release.sh deploy` lehnt einen Commit ab, der älter ist als der laufende (Vorfahr von `current.env`, Exit 1). Sonst würde ein Re-run eines älteren CI-Laufs auf `main`, der grün wird, still eine ältere Fassung ausrollen (Befund des Reviews zu PR 1). Derselbe Commit mit neuen Images ist erlaubt. Ein Re-run nach Exit 4 („belegt“) rollt den Commit nach; zurück geht es nur mit `rollback` auf dem Server.
 
 ### 3.7 Handbuch (`docs/betrieb.md`)
@@ -262,7 +262,7 @@ Fälle:
 7. `check-secrets.sh` rot, `pull` rot: Exit 1, Klon zurück.
 8. Sperre gehalten (geteilt von einem Halter im Test, Wartezeit im Test auf 1 s gesetzt): Exit 4, nichts geändert. Zweites `release.sh` gleichzeitig: Exit 4.
 8a. **Sperre über die ganze Dauer (Ergänzung zu M4):** Die Attrappe `docker` hält an einem Schritt an (wartet auf eine Datei des Tests); in dieser Zeit scheitert `flock -n -s /run/lock/earthx.lock` (wie Harvest, Sicherung) und `flock -n -x` (wie `earthx-reboot`); geprüft am Anfang (Pull), beim Dump, beim Tausch und beim Rückweg. Nach dem Exit sind beide Sperren frei.
-9. Fehlerhafte Eingaben: falsches Wort, fehlendes oder zusätzliches Argument, Tag statt Digest, fremde Registry, `;`, `$(…)`, Leerzeichen und Zeilenumbruch im Argument, Commit nicht in `main`, Commit mit 39 Zeichen, gemischte Besitzer: je Exit 64 und kein Aufruf von `docker` oder `git checkout`.
+9. Fehlerhafte Eingaben: falsches Wort, fehlendes oder zusätzliches Argument, Tag statt Digest, fremde Registry, `;`, `$(…)`, Zeilenumbruch und Tabulator im Argument, Commit mit 39 Zeichen, gemischte Besitzer, über SSH ein Image an falscher Stelle: je Exit 64 und kein Aufruf von `docker` oder `git checkout`. Commit nicht in `main` oder älter als der laufende: Exit 1, ebenfalls ohne `docker`.
 10. Ausgabe: weder Domain noch ein Secret-Wert in stdout/stderr eines Laufs.
 11. `rollback` und `status`.
 12. Hinweis „schema newer“ nur, wenn zwischen den Commits eine Migration dazukam.
@@ -277,7 +277,7 @@ Alle Tests laufen in der CI im Job „Backend — lint and tests“ (pytest), oh
 
 ## 4. Größe
 
-**PR 1 gezählt** (ohne `docs/`): `release.yml` 201, `ci.yml` +24, Test 415, zusammen 640 Zeilen, davon zwei Drittel Test; über dem Richtwert, weil jede Regel des Workflows eine Gegenprobe hat (Review). Geschätzt [A]: PR 2 ~250 Zeilen `release.sh`, ~50 `ship.sh`, ~40 Workflow, ~20 `setup.sh`, ~450 Tests, ~80 Handbuch. PR 2 liegt damit über dem Richtwert von 400 Zeilen; die Tests machen gut die Hälfte aus. Teilen würde `release.sh` von seinen Tests trennen; ich lasse es in einem PR und nenne die gezählte Größe im PR-Text.
+**PR 1 gezählt** (ohne `docs/`): `release.yml` 201, `ci.yml` +24, Test 415, zusammen 640 Zeilen, davon zwei Drittel Test; über dem Richtwert, weil jede Regel des Workflows eine Gegenprobe hat (Review). Geschätzt [A]: PR 2 ~250 Zeilen `release.sh`, ~50 `ship.sh`, ~40 Workflow, ~20 `setup.sh`, ~450 Tests, ~80 Handbuch. **PR 2 gezählt** (ohne `docs/`, gegen den Branch von PR 1): `release.sh` 377, `ship.sh` 59, `release.yml` +33, `setup.sh` +19/−3, Tests 1062 (`test_deploy_release.py` 823, `test_deploy_ship.py` 145, Ergänzungen 94), zusammen 1550 Zeilen, davon rund 490 Code und Workflow. Weit über dem Richtwert; die Tests machen zwei Drittel aus, weil jeder Ausgang von `release.sh` (Exit 0–4, 64), jeder Dump-Fall und die Sperre in jeder Phase einen eigenen Fall haben. Teilen würde `release.sh` von seinen Tests trennen; darum ein PR, die Größe steht im PR-Text.
 
 ## 5. In der Sitzung geprüft [M]
 
@@ -370,7 +370,23 @@ Nach §10 Schritt 13 (Secrets fertig), in dieser Reihenfolge [A]:
 - **M8 = 1:** PR 2 auf dem Branch von PR 1. Nach dem Merge von PR 1 setze ich PR 2 auf `main` um (Basis ändern, angleichen falls nötig), bevor Otto merged; steht in beiden PR-Texten.
 - Sonst wie geplant (§9, „Ohne Frage entschieden“).
 
-## 10. Quellen
+## 10. Umsetzung (PR 1 und PR 2)
+
+**PR 1** ([#488](https://github.com/oscipal/earthX/pull/488), Branch `claude/zen-mayer-k6a6h3`): `release.yml` mit dem Job `images`, zwei Schritte in `ci.yml`, `test_release_workflow.py`, dieser Plan, Log-Zeile. Nach dem Review nachgeschärft (§2.5).
+
+**PR 2** (Branch `claude/m6-07-deploy`, Basis der Branch von PR 1, M8 = 1): `deploy/release.sh`, `deploy/ship.sh`, Job `deploy`, `setup.sh` (Benutzer `earthx` in `earthx-ssh`, `Match User earthx` mit `ForceCommand`, Verzeichnis `release`), Tests `test_deploy_release.py`, `test_deploy_ship.py`, Ergänzungen in `test_release_workflow.py` und `test_deploy_setup.py`; `docs/betrieb.md` Kopf, §1, §2, §4.1, §9, §10.1; Nachträge in `adr/0042` §6.2 und M6-Plan §5; Log-Zeile.
+
+**Abweichungen vom Plan, beim Bauen entschieden:**
+
+- `release.sh` lehnt einen Commit ab, der älter ist als der laufende (Review PR 1, §3.6).
+- Von Hand jedes Image an jeder Stelle (für M7 = 1; über SSH streng).
+- Alle Ausgabe von `release.sh` läuft über `tee -p` nach `last.log`, Hangups werden ignoriert: ein begonnener Deploy endet auch, wenn die SSH-Verbindung des Workflows abbricht (§8 „Hängender Deploy“).
+- Ein Fehler nach dem Start eines **neuen** Postgres-Images, aber vor dem Tausch (Dump, Migration), startet Postgres wieder mit dem Image der laufenden Fassung.
+- Der Test fand einen Fehler, bevor er ausgeliefert war: `df -P` mit `--output` ist unzulässig, die Platzprüfung vor dem Dump lief deshalb ins Leere. Jetzt `df --output=avail` und Abbruch, wenn der freie Platz keine Zahl ist.
+
+**Nicht geprüft:** echter Server, echter Docker-Daemon, echtes GHCR und echte Umgebung (§10.1 im Handbuch); `sshd -t`/`-T` für den `Match`-Block (kein `sshd` in der Sitzung, Paketquellen nicht erreichbar; der Test läuft nur, wo `/usr/sbin/sshd` da ist); der Workflow selbst (`workflow_run` wirkt erst ab `main`).
+
+## 11. Quellen
 
 **Im Repo (P):** wie „Grundlage“ oben; `backend/Dockerfile`, `compose/postgres/Dockerfile`, `frontend/Dockerfile`, `backend/tests/test_deploy_check_secrets.py`, `test_deploy_setup.py`.
 
