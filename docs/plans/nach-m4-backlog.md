@@ -523,7 +523,7 @@ Alle übrigen Punkte sind erledigt, aufgegangen oder entfallen (je Punkt vermerk
 
 ## Neue Punkte nach A3, A3b und M6-06 (Stand 01.12.2026)
 
-Aus den Plänen von A3 und A3b, dem Plan M6-06 und Ottos Befunden (Doku-Runde 01.12.2026). Otto hat die Änderung am Backlog dafür ausdrücklich erlaubt (01.12.2026); die Pflegeregel oben bleibt unverändert.
+Aus den Plänen von A3 und A3b, dem Plan M6-06 und Ottos Befunden (Doku-Runde 01.12.2026). Die fünf UI-Punkte stammen aus Ottos Entscheidung vom 30.11.2026 zum Ablauf Suche → Szene → Ansicht (Wortlaut von Otto, 01.12.2026). Die offenen UI-Punkte „Suchpanel bei 1280×360“, „Sieben Browser-Checks nur in der Cloud-Umgebung rot“ und `dem-layers.cjs` im schmalen Fenster sowie „Linkprüfung: Obergrenze je Host“ und „Ausweis je Quelle im Lauf-Bericht“ stehen schon in „Offene Punkte nach M5“ und sind nicht doppelt eingetragen. Otto hat die Änderung am Backlog dafür ausdrücklich erlaubt (01.12.2026); die Pflegeregel oben bleibt unverändert.
 
 | Punkt | Inhalt | Stand |
 |---|---|---|
@@ -532,6 +532,11 @@ Aus den Plänen von A3 und A3b, dem Plan M6-06 und Ottos Befunden (Doku-Runde 01
 | Blöcke eines ruhenden Hosts nach der Pause einmal neu fragen | Ein Host ruht nach 3 Fehlschlägen 5 min (Unterbrecher, `adr/0025` §6.2). Die Prüfung startet bis zu 32 Blöcke zugleich; alle Blöcke des Hosts stehen früh in der Reihe, bekommen sofort `host_resting` und kommen erst im nächsten Lauf wieder. Anlass: `inspire.brandenburg.de` (126 Proben ungeprüft, Host geschützt; `plans/anzeige/a3b-stichprobe-uebersicht.md` §10). Denkbar: Blöcke eines ruhenden Hosts ans Ende des Laufs stellen und nach der Pause einmal neu fragen | beobachten; ein PR nur, falls sich das wiederholt (Otto, 01.12.2026) |
 | „Show on map“ bei K4 bis zum nächsten `catalog-load` | `earthx:display` im Lesepfad folgt `paid_offer` erst mit dem nächsten `catalog-load`. Bis dahin kann „Show on map“ bei einem Eintrag der Klasse K4 erscheinen, den die Route schon nicht mehr ausliefert; sie antwortet `404` (`plans/anzeige/a3-kartendienste.md` §12). Kleinigkeit | offen; Stufe A |
 | Container laufen als root | Alle Dienste der Plattform laufen im Container als root (`plans/m6/m6-06-secrets.md` §2.1; `postgres` wechselt erst nach dem Entrypoint zu seinem Benutzer). Für M6 Teil 2, vor Konten und Schlüsseln der Nutzer: Härtung auf eigene Benutzer je Dienst prüfen. Der Test `test_every_reader_of_the_password_file_runs_as_root` wird rot, sobald ein Dienst eine andere UID bekommt; dann braucht er eine Kopie der Secret-Datei mit seiner UID (M6-06 §2.1) | offen; M6 Teil 2 |
+| UI 1: Panel „Search and area“ | Bereiche klarer voneinander abgrenzen; das Panel wirkt heute durcheinander (Otto, 30.11.2026, Ablauf Suche → Szene → Ansicht, entschieden) | offen; nächster UI-Sammellauf |
+| UI 2: Suche mit Szenennamen ohne Datensatz | Mit eingegebenem Szenennamen direkt suchen können, ohne vorher einen Datensatz zu wählen. Passt der Name zu mehreren Datensätzen, zeigen die Ergebnisse alle Treffer; passt er zu keinem, zeigen sie keine Ergebnisse (Otto, 30.11.2026) | offen; nächster UI-Sammellauf |
+| UI 3: „Crop to AOI“ blendet die Suchergebnisse aus | „Crop to AOI“ blendet die Suchergebnisse ganz aus (Otto, 30.11.2026) | offen; nächster UI-Sammellauf |
+| UI 4: Aktionen der Ansicht als Panel unten | Die Aktionen der Ansicht stehen unten im Bildschirm, als Panel wie die Suchergebnisse. Nach „Crop to AOI“ sind „Download full scene“ und „Whole scene“ im Processing-Menü nicht sichtbar (ausgeblendet, nicht gesperrt). Das ist eine Ausnahme von der Leitfaden-Regel „gesperrt mit Grund statt ausblenden“ und wird im Leitfaden (`docs/ui/leitfaden.md`) vermerkt. „Change image“ heißt neu „Back to search results“ (Wortlaut im Lauf festlegen) und öffnet die Suchergebnisse wieder (Otto, 30.11.2026) | offen; nächster UI-Sammellauf |
+| UI 5: Suchergebnisse und Layer-Manager | Suchergebnisse erscheinen nie im Layer-Manager, liegen sichtbar immer zuoberst und bleiben ausblendbar (Otto, 30.11.2026) | offen; nächster UI-Sammellauf |
 
 ## Verworfen bzw. nur bei Bedarf
 
