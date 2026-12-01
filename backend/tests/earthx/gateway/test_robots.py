@@ -420,3 +420,61 @@ class TestException:
     def test_an_exception_names_a_plain_path_prefix(self, path: object) -> None:
         with pytest.raises(ValueError, match="robots.txt exception"):
             obeying(robots_exceptions={HOST: (path,)})  # type: ignore[arg-type]
+
+
+# --- what decided, without the path (A4, Otto 01.12.2026) -------------------------------------------------------------
+
+from earthx.gateway.robots import describe  # noqa: E402 - the section's own import
+
+
+@pytest.mark.parametrize(
+    ("text", "path", "group", "kind"),
+    [
+        ("User-agent: *\nDisallow: /\n", "/files/roads.zip", "star", ("rule:root", "depth:0")),
+        ("User-agent: *\nDisallow: /files/\n", "/files/roads.zip", "star", ("rule:prefix", "depth:1")),
+        ("User-agent: *\nDisallow: /*.zip$\n", "/files/roads.zip", "star", ("rule:pattern", "depth:0")),
+        ("User-agent: *\nDisallow: /api/v2/*\n", "/api/v2/x/exports/kml?a=1", "star", ("rule:pattern", "depth:2")),
+        ("User-agent: earthx\nDisallow: /data\nUser-agent: *\nDisallow: /\n", "/data/x.gpkg", "product",
+         ("rule:prefix", "depth:1")),
+    ],
+)
+def test_the_rule_that_decides_is_named_by_its_kind(text: str, path: str, group: str, kind: tuple) -> None:
+    rules = RobotsRules.parse(text.encode(), "earthx")
+    rule = rules.deciding(path)
+    assert rule is not None and not rule.allow and rules.group == group and describe(rule) == kind
+    assert not rules.allows(path)
+
+
+@pytest.mark.parametrize(
+    ("text", "path"),
+    [
+        ("User-agent: *\nDisallow: /api/\n", "/files/roads.zip"),
+        ("User-agent: *\nDisallow: /files/private/\n", "/files/roads.zip"),
+        ("User-agent: *\nDisallow: /*.pdf$\n", "/files/roads.zip"),
+        ("User-agent: *\nDisallow: /files\nAllow: /files/roads\n", "/files/roads.zip"),
+        ("User-agent: other-bot\nDisallow: /\n", "/files/roads.zip"),
+        ("User-agent: *\nDisallow:\n", "/files/roads.zip"),
+        ("Disallow: /\nUser-agent: *\nAllow: /\n", "/files/roads.zip"),
+        ("<html><body>Disallow: /</body></html>", "/files/roads.zip"),
+    ],
+)
+def test_a_rule_for_another_part_of_the_site_does_not_bar_the_file(text: str, path: str) -> None:
+    assert RobotsRules.parse(text.encode(), "earthx").allows(path)
+
+
+def test_the_refusal_carries_the_kind_of_rule_not_the_path() -> None:
+    async def scenario() -> RobotsDisallowed:
+        def handler(request: httpx.Request) -> httpx.Response:
+            if request.url.path == "/robots.txt":
+                return httpx.Response(200, text="User-agent: *\nDisallow: /secret-area/\n")
+            return httpx.Response(200, content=b"x")
+
+        policy = Policy(allowed_hosts=frozenset({"data.example.org"}), obey_robots=True)
+        async with Gateway(policy, transport=httpx.MockTransport(handler), resolve=lambda h, p: ("93.184.216.34",)) as gw:
+            with pytest.raises(RobotsDisallowed) as caught:
+                await gw.get("https://data.example.org/secret-area/roads.zip")
+        return caught.value
+
+    refusal = asyncio.run(scenario())
+    assert refusal.rule == ("group:star", "rule:prefix", "depth:1")
+    assert "secret" not in " ".join(refusal.rule)

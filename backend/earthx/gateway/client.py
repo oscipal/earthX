@@ -57,7 +57,7 @@ from earthx.gateway.errors import (
 )
 from earthx.gateway.policy import Policy, host_of, inspect_url, product_token
 from earthx.gateway.resolver import resolve_host
-from earthx.gateway.robots import ROBOTS_PATH, RobotsRules
+from earthx.gateway.robots import ROBOTS_PATH, RobotsRules, describe
 from earthx.gateway.slots import ReadSlots
 
 LOGGER = logging.getLogger("earthx.gateway")
@@ -398,7 +398,9 @@ class Gateway:
         if self._policy.robots_waived(checked.host, url.path):
             self.robots_waived.add(checked.host)
             return
-        raise RobotsDisallowed(host=checked.host)
+        decided = rules.deciding(target)
+        raise RobotsDisallowed(host=checked.host,
+                               rule=(f"group:{rules.group}", *(describe(decided) if decided is not None else ())))
 
     async def _robots_for(self, host: str) -> RobotsRules:
         lock = self._robots_locks.setdefault(host, asyncio.Lock())
