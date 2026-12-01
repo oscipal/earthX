@@ -1,0 +1,140 @@
+# A candidate for a full entry (M5-20 plan §14.1; adr/0031 §4.4, §8), written by `discovery propose` in a harvest run.
+# What was harvested, the proposed id and how the full entry takes over the listed row (`takeover`), the licence with
+# its decision by rules (F15 = 1) and the result of Verify. The fields under `onboarding` are for the onboarding of the
+# full entry. To take a candidate out, block its entry in backend/catalog/blocked.yaml; this file is never deleted.
+source_id: fsdi-stac
+source_key: ch.blw.gewaesseranschlusskarte-direkt
+listed_id: fsdi-stac.ch.blw.gewaesseranschlusskarte-direkt
+listed_state: published
+first_proposed: 2026-11-30
+proposed_id: ch.blw.gewaesseranschlusskarte-direkt
+takeover:
+  via: coll
+  key: coll:data.geo.admin.ch/ch.blw.gewaesseranschlusskarte-direkt
+harvested:
+  title: Water connection map, direct and indirect, probability of connection
+  description: A map has also been created as a supplement to the water connection
+    map which distinguishes between direct and indirect connections. Areas with a
+    direct connection to a body of water are located next to it or connected to it
+    by means of temporary ditches or drains. Surface runoff can also reach the body
+    of water indirectly via manholes and gullies in the road drainage system. This
+    information enables more targeted measures to be planned to counteract sediment
+    input into bodies of water. There are six categories of probability of a connection
+    between agricultural land and bodies of water.
+  publisher: Federal Office for Agriculture - FOAG
+  keywords:
+  - other
+  doi: null
+  licence_statements:
+  - https://opendata.swiss/en/terms-of-use/#terms_by
+  bbox:
+  - 5.94377089883162
+  - 45.8162663806021
+  - 10.49
+  - 47.8138222273755
+  extent_basis: source
+  temporal:
+  - '2012-12-01T00:00:00Z'
+  - '2012-12-01T00:00:00Z'
+  source_url: https://data.geo.admin.ch/browser/index.html#/collections/ch.blw.gewaesseranschlusskarte-direkt
+  landing_url: https://data.geo.admin.ch/browser/index.html#/collections/ch.blw.gewaesseranschlusskarte-direkt
+  distributions: []
+licence:
+  license_ref:
+  - opendata-swiss-by
+  license_rule: fsdi-stac/Federal Office for Agriculture - FOAG/opendata-swiss-by
+  license:
+    spdx_id: null
+    name: 'opendata.swiss: Freie Nutzung, Quellenangabe ist Pflicht'
+    url: https://opendata.swiss/en/terms-of-use#terms_by
+    commercial_use: true
+    distribution: true
+    derivatives: true
+    share_alike: false
+    attribution_required: true
+    tier: processing
+    attribution_modified: © Federal Office for Agriculture - FOAG (modified)
+    attribution_unmodified: © Federal Office for Agriculture - FOAG
+    terms_url: null
+  legal_status: cleared
+  decided_by: rules
+  decided_on: 2026-11-30
+verify:
+  checked_on: 2026-11-30
+  files:
+  - href: https://data.geo.admin.ch/ch.blw.gewaesseranschlusskarte-direkt/gewaesseranschlusskarte-direkt/gewaesseranschlusskarte-direkt_2056.tif
+    outcome: passed
+    reason: ok
+    status: 206
+    media_type: image/tiff
+    length: 429266663
+    partial: true
+    cors: any
+    final_host: data.geo.admin.ch
+    format:
+      format: cog
+      tiff:
+        width: 144100
+        height: 110287
+        bands: 1
+        data_type: int8
+        tiled: true
+        tile_size:
+        - 256
+        - 256
+        overviews: 9
+        epsg: 2056
+        nodata: '127'
+  - href: https://data.geo.admin.ch/ch.blw.gewaesseranschlusskarte-direkt/gewaesseranschlusskarte-direkt_26/gewaesseranschlusskarte-direkt_26_2056.tif
+    outcome: passed
+    reason: ok
+    status: 206
+    media_type: image/tiff; application=geotiff; profile=cloud-optimized
+    length: 10237249
+    partial: true
+    cors: any
+    final_host: data.geo.admin.ch
+    format:
+      format: cog
+      tiff:
+        width: 35000
+        height: 20993
+        bands: 1
+        data_type: int8
+        tiled: true
+        tile_size:
+        - 256
+        - 256
+        overviews: 7
+        epsg: 2056
+        nodata: '0'
+  - href: https://data.geo.admin.ch/ch.blw.gewaesseranschlusskarte-direkt/gewaesseranschlusskarte-direkt_27/gewaesseranschlusskarte-direkt_27_2056.tif
+    outcome: passed
+    reason: ok
+    status: 206
+    media_type: image/tiff; application=geotiff; profile=cloud-optimized
+    length: 24519253
+    partial: true
+    cors: any
+    final_host: data.geo.admin.ch
+    format:
+      format: cog
+      tiff:
+        width: 35000
+        height: 20993
+        bands: 1
+        data_type: int8
+        tiled: true
+        tile_size:
+        - 256
+        - 256
+        overviews: 7
+        epsg: 2056
+        nodata: '0'
+  items: 3
+  account: none
+  data_region: null
+onboarding:
+  way: null
+  profile: null
+  notes: null

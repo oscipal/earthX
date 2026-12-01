@@ -1,0 +1,209 @@
+{
+ "collection": {
+  "description": "For the creation of the Switzerland-wide map of riparian woody vegetation, calculations were made based on available geodata. Riparian woodland was defined as vegetation over 2.5 m in height. It was calculated for a 15 m wide riparian strip along each of the rivers and lakes (stocking in the riparian strip) and for the riparian area of the rivers (overhanging vegetation). Stocking was calculated for all open water bodies with a width of 1 m or more. The following data bases were used: - Vegetation height model from the National Forest Inventory. - Land cover from the swisstopo topographic landscape model swissTLM3D - Water network from the topographic landscape model swissTLM3D of swisstopo - Ecomorphology data from the FOEN and the cantons of St. Gallen and Zug",
+  "earthx:access": {
+   "account": "none",
+   "account_provider": null,
+   "delivery": "download"
+  },
+  "earthx:category": "other",
+  "earthx:coverage_states": null,
+  "earthx:data_kind": "raster",
+  "earthx:distributions": [],
+  "earthx:entry": "listed",
+  "earthx:extent_basis": "source",
+  "earthx:legal_note": null,
+  "earthx:legal_status": "cleared",
+  "earthx:license_flags": {
+   "attribution_modified": null,
+   "attribution_required": false,
+   "attribution_unmodified": null,
+   "commercial_use": true,
+   "derivatives": true,
+   "distribution": true,
+   "name": "opendata.swiss: Freie Nutzung",
+   "share_alike": false,
+   "spdx_id": null,
+   "terms_notice": null,
+   "terms_url": null,
+   "tier": "catalog",
+   "url": "https://opendata.swiss/en/terms-of-use#terms_open"
+  },
+  "earthx:listing": {
+   "approved_on": "2026-11-27",
+   "license_rule": "fsdi-stac/Federal Office for the Environment FOEN/opendata-swiss-open",
+   "publisher": "Federal Office for the Environment FOEN",
+   "source_id": "fsdi-stac",
+   "source_key": "ch.bafu.gewaesser-uferbestockung_vegetation",
+   "source_rank": 1,
+   "source_url": "https://data.geo.admin.ch/browser/index.html#/collections/ch.bafu.gewaesser-uferbestockung_vegetation"
+  },
+  "earthx:maturity": "stable",
+  "extent": {
+   "spatial": {
+    "bbox": [
+     [
+      5.96,
+      45.82,
+      10.49,
+      47.81
+     ]
+    ]
+   },
+   "temporal": {
+    "interval": [
+     [
+      "2021-10-31T00:00:00Z",
+      "2021-10-31T00:00:00Z"
+     ]
+    ]
+   }
+  },
+  "id": "fsdi-stac.ch.bafu.gewaesser-uferbestockung_vegetation",
+  "keywords": [
+   "other"
+  ],
+  "license": "proprietary",
+  "links": [
+   {
+    "href": "https://data.geo.admin.ch/browser/index.html#/collections/ch.bafu.gewaesser-uferbestockung_vegetation",
+    "rel": "via",
+    "title": "Source"
+   },
+   {
+    "href": "https://opendata.swiss/en/terms-of-use#terms_open",
+    "rel": "license",
+    "title": "opendata.swiss: Freie Nutzung"
+   }
+  ],
+  "providers": [
+   {
+    "name": "Federal Office for the Environment FOEN",
+    "roles": [
+     "licensor"
+    ]
+   }
+  ],
+  "stac_extensions": [],
+  "stac_version": "1.0.0",
+  "title": "Stocking map along watercourses and lakeshores",
+  "type": "Collection"
+ },
+ "items": [
+  {
+   "assets": {
+    "gewaesser-uferbestockung_vegetation_2056.tif": {
+     "created": "2022-12-01T09:44:31.131802Z",
+     "file:checksum": "12203c97224b074a87f500cbfa06d92353380b541f35d7cb2e4f5eed3bdbce844430",
+     "href": "https://data.geo.admin.ch/ch.bafu.gewaesser-uferbestockung_vegetation/gewaesser-uferbestockung_vegetation/gewaesser-uferbestockung_vegetation_2056.tif",
+     "proj:epsg": 2056,
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2025-01-18T19:50:17.100056Z"
+    }
+   },
+   "bbox": [
+    5.96,
+    45.82,
+    10.49,
+    47.81
+   ],
+   "collection": "ch.bafu.gewaesser-uferbestockung_vegetation",
+   "geometry": {
+    "coordinates": [
+     [
+      [
+       5.96,
+       45.82
+      ],
+      [
+       5.96,
+       47.81
+      ],
+      [
+       10.49,
+       47.81
+      ],
+      [
+       10.49,
+       45.82
+      ],
+      [
+       5.96,
+       45.82
+      ]
+     ]
+    ],
+    "type": "Polygon"
+   },
+   "id": "gewaesser-uferbestockung_vegetation",
+   "links": [
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.bafu.gewaesser-uferbestockung_vegetation/items/gewaesser-uferbestockung_vegetation",
+     "rel": "self"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/",
+     "rel": "root"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.bafu.gewaesser-uferbestockung_vegetation",
+     "rel": "parent"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.bafu.gewaesser-uferbestockung_vegetation",
+     "rel": "collection"
+    },
+    {
+     "href": "https://data.geo.admin.ch/browser/index.html#/collections/ch.bafu.gewaesser-uferbestockung_vegetation/items/gewaesser-uferbestockung_vegetation",
+     "rel": "alternate",
+     "title": "STAC Browser",
+     "type": "text/html"
+    }
+   ],
+   "properties": {
+    "created": "2022-12-01T09:38:51.131233Z",
+    "datetime": "2021-10-31T00:00:00Z",
+    "updated": "2025-01-18T19:50:17.100056Z"
+   },
+   "stac_version": "1.0.0",
+   "type": "Feature"
+  }
+ ],
+ "verify": {
+  "account": "none",
+  "checked_on": "2026-11-30",
+  "data_region": null,
+  "files": [
+   {
+    "accept_ranges": "bytes",
+    "cors": "any",
+    "final_host": "data.geo.admin.ch",
+    "format": {
+     "format": "cog",
+     "tiff": {
+      "bands": 1,
+      "data_type": "int8",
+      "epsg": 2056,
+      "height": 223507,
+      "nodata": "127",
+      "overviews": 10,
+      "tile_size": [
+       512,
+       512
+      ],
+      "tiled": true,
+      "width": 348551
+     }
+    },
+    "href": "https://data.geo.admin.ch/ch.bafu.gewaesser-uferbestockung_vegetation/gewaesser-uferbestockung_vegetation/gewaesser-uferbestockung_vegetation_2056.tif",
+    "length": 590842621,
+    "media_type": "image/tiff; application=geotiff; profile=cloud-optimized",
+    "outcome": "passed",
+    "partial": true,
+    "reason": "ok",
+    "status": 206
+   }
+  ],
+  "items": 1
+ }
+}

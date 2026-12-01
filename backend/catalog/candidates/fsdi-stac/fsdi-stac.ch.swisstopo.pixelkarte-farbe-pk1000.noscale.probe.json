@@ -1,0 +1,240 @@
+{
+ "collection": {
+  "description": "The National Map 1:1 million is a small-scale topographic map giving an overview of Central Europe: Switzerland and its neighbours from Lyons to Salzburg and from Strasbourg to Genoa on a handy overview map (Paris, Vienna, Frankfurt and Marseille on one sheet). The National Map 1:1 million is published in analogue format as a printed map and in digital format as the Swiss Map Raster and Swiss Map Vector.",
+  "earthx:access": {
+   "account": "none",
+   "account_provider": null,
+   "delivery": "download"
+  },
+  "earthx:category": "other",
+  "earthx:coverage_states": null,
+  "earthx:data_kind": "raster",
+  "earthx:distributions": [],
+  "earthx:entry": "listed",
+  "earthx:extent_basis": "source",
+  "earthx:legal_note": null,
+  "earthx:legal_status": "cleared",
+  "earthx:license_flags": {
+   "attribution_modified": "© swisstopo (modified)",
+   "attribution_required": true,
+   "attribution_unmodified": "© swisstopo",
+   "commercial_use": true,
+   "derivatives": true,
+   "distribution": true,
+   "name": "swisstopo: Nutzungsbedingungen für kostenlose Geodaten und Geodienste (OGD)",
+   "share_alike": false,
+   "spdx_id": null,
+   "terms_notice": null,
+   "terms_url": null,
+   "tier": "catalog",
+   "url": "https://www.swisstopo.admin.ch/ogd-conditions"
+  },
+  "earthx:listing": {
+   "approved_on": "2026-11-21",
+   "license_rule": "fsdi-stac/Federal Office of Topography - swisstopo/swisstopo-ogd",
+   "publisher": "Federal Office of Topography - swisstopo",
+   "source_id": "fsdi-stac",
+   "source_key": "ch.swisstopo.pixelkarte-farbe-pk1000.noscale",
+   "source_rank": 1,
+   "source_url": "https://data.geo.admin.ch/browser/index.html#/collections/ch.swisstopo.pixelkarte-farbe-pk1000.noscale"
+  },
+  "earthx:maturity": "stable",
+  "extent": {
+   "spatial": {
+    "bbox": [
+     [
+      3.5866244,
+      44.2198286,
+      13.6507931,
+      48.8038297
+     ]
+    ]
+   },
+   "temporal": {
+    "interval": [
+     [
+      "2026-01-01T00:00:00Z",
+      "2026-01-01T00:00:00Z"
+     ]
+    ]
+   }
+  },
+  "id": "fsdi-stac.ch.swisstopo.pixelkarte-farbe-pk1000.noscale",
+  "keywords": [
+   "other"
+  ],
+  "license": "proprietary",
+  "links": [
+   {
+    "href": "https://data.geo.admin.ch/browser/index.html#/collections/ch.swisstopo.pixelkarte-farbe-pk1000.noscale",
+    "rel": "via",
+    "title": "Source"
+   },
+   {
+    "href": "https://www.swisstopo.admin.ch/ogd-conditions",
+    "rel": "license",
+    "title": "swisstopo: Nutzungsbedingungen für kostenlose Geodaten und Geodienste (OGD)"
+   }
+  ],
+  "providers": [
+   {
+    "name": "Federal Office of Topography - swisstopo",
+    "roles": [
+     "licensor"
+    ]
+   }
+  ],
+  "stac_extensions": [],
+  "stac_version": "1.0.0",
+  "title": "National Map 1:1 million",
+  "type": "Collection"
+ },
+ "items": [
+  {
+   "assets": {
+    "swiss-map-raster1000_1000_kgrel_50_2056.tif": {
+     "created": "2024-01-31T14:57:51.793570Z",
+     "file:checksum": "1220B6D11EFD5336FEAADA4A1CC2F60675D705861BA8A4936E33E0CD4B6C15DE0611",
+     "geoadmin:variant": "kgrel",
+     "gsd": 50.0,
+     "href": "https://data.geo.admin.ch/ch.swisstopo.pixelkarte-farbe-pk1000.noscale/swiss-map-raster1000_1000/swiss-map-raster1000_1000_kgrel_50_2056.tif",
+     "proj:epsg": 2056,
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2026-11-06T13:24:12.653008Z"
+    },
+    "swiss-map-raster1000_1000_khyp_50_2056.tif": {
+     "created": "2024-01-31T14:52:28.862488Z",
+     "file:checksum": "12209C0859355EC6A03CB825A101D392D7CE8E2F880A65083E5280A9352C139C1651",
+     "geoadmin:variant": "khyp",
+     "gsd": 50.0,
+     "href": "https://data.geo.admin.ch/ch.swisstopo.pixelkarte-farbe-pk1000.noscale/swiss-map-raster1000_1000/swiss-map-raster1000_1000_khyp_50_2056.tif",
+     "proj:epsg": 2056,
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2026-11-06T13:24:53.272382Z"
+    },
+    "swiss-map-raster1000_1000_komb_50_2056.tif": {
+     "created": "2024-01-31T14:44:18.055096Z",
+     "file:checksum": "1220E85B392CC87B6B79474FE949A674A31B55A02809A58A015994853B2BFE510483",
+     "geoadmin:variant": "komb",
+     "gsd": 50.0,
+     "href": "https://data.geo.admin.ch/ch.swisstopo.pixelkarte-farbe-pk1000.noscale/swiss-map-raster1000_1000/swiss-map-raster1000_1000_komb_50_2056.tif",
+     "proj:epsg": 2056,
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2026-11-06T13:23:59.009820Z"
+    },
+    "swiss-map-raster1000_1000_krel_50_2056.tif": {
+     "created": "2024-01-31T14:47:14.098353Z",
+     "file:checksum": "1220F8FE3FDC7699F4A9876003EB4E51963CD82A505D8056FA7718A1FBDD290F4E16",
+     "geoadmin:variant": "krel",
+     "gsd": 50.0,
+     "href": "https://data.geo.admin.ch/ch.swisstopo.pixelkarte-farbe-pk1000.noscale/swiss-map-raster1000_1000/swiss-map-raster1000_1000_krel_50_2056.tif",
+     "proj:epsg": 2056,
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2026-11-06T13:25:22.054443Z"
+    }
+   },
+   "bbox": [
+    3.5866244,
+    44.2198286,
+    13.6507931,
+    48.8038297
+   ],
+   "collection": "ch.swisstopo.pixelkarte-farbe-pk1000.noscale",
+   "geometry": {
+    "coordinates": [
+     [
+      [
+       3.5866244,
+       48.8038297
+      ],
+      [
+       3.8941372,
+       44.3121563
+      ],
+      [
+       13.1564304,
+       44.2198286
+      ],
+      [
+       13.6507931,
+       48.7036129
+      ],
+      [
+       3.5866244,
+       48.8038297
+      ]
+     ]
+    ],
+    "type": "Polygon"
+   },
+   "id": "swiss-map-raster1000_1000",
+   "links": [
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.swisstopo.pixelkarte-farbe-pk1000.noscale/items/swiss-map-raster1000_1000",
+     "rel": "self"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/",
+     "rel": "root"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.swisstopo.pixelkarte-farbe-pk1000.noscale",
+     "rel": "parent"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.swisstopo.pixelkarte-farbe-pk1000.noscale",
+     "rel": "collection"
+    },
+    {
+     "href": "https://data.geo.admin.ch/browser/index.html#/collections/ch.swisstopo.pixelkarte-farbe-pk1000.noscale/items/swiss-map-raster1000_1000",
+     "rel": "alternate",
+     "title": "STAC Browser",
+     "type": "text/html"
+    }
+   ],
+   "properties": {
+    "created": "2024-01-31T14:44:17.930214Z",
+    "datetime": "2026-01-01T00:00:00Z",
+    "updated": "2026-11-06T13:25:22.054443Z"
+   },
+   "stac_version": "1.0.0",
+   "type": "Feature"
+  }
+ ],
+ "verify": {
+  "account": "none",
+  "checked_on": "2026-11-30",
+  "data_region": null,
+  "files": [
+   {
+    "cors": "any",
+    "final_host": "data.geo.admin.ch",
+    "format": {
+     "format": "cog",
+     "tiff": {
+      "bands": 3,
+      "data_type": "uint8",
+      "epsg": 2056,
+      "height": 10000,
+      "nodata": null,
+      "overviews": 5,
+      "tile_size": [
+       512,
+       512
+      ],
+      "tiled": true,
+      "width": 14800
+     }
+    },
+    "href": "https://data.geo.admin.ch/ch.swisstopo.pixelkarte-farbe-pk1000.noscale/swiss-map-raster1000_1000/swiss-map-raster1000_1000_kgrel_50_2056.tif",
+    "length": 174068319,
+    "media_type": "image/tiff; application=geotiff; profile=cloud-optimized",
+    "outcome": "passed",
+    "partial": true,
+    "reason": "ok",
+    "status": 206
+   }
+  ],
+  "items": 1
+ }
+}
