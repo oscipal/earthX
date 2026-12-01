@@ -371,8 +371,24 @@ Nach M6-05 §8 (Server eingerichtet) und vor dem ersten Start (M6-07). M6-04 §6
 | 7 | S5 Basic Auth; Passwort in den Passwortmanager | Server | 5 min |
 | 8 | `check-secrets.sh`: alles bis auf die Images `ok` | Server | 2 min |
 | 9 | Notfallpaket erstellen, Passwortmanager und zwei Sticks; Passphrase auf Papier am dritten Ort | Server, Ottos Rechner | 30 min |
-| 10 | Notfallpaket prüfen (§9.4) | Ottos Rechner | 15 min |
+| 10 | **Erstprobe mit age** (in der Sitzung von M6-06 nicht gelaufen, unten): das Paket aus Schritt 9 auf einem zweiten Rechner entschlüsseln, Dateiliste gegen das Manifest, `check-secrets.sh` gegen die entpackte Kopie (§9.4) | Ottos Rechner | 15 min |
 | 11 | Wiederherstellungscodes (S14) von Hetzner, Scaleway, GitHub, Registrar in Passwortmanager und auf Papier | Konten | 20 min |
-| 12 | Rückmeldung an die Sitzung von M6-13: Ausgabe von `check-secrets.sh` (enthält keine Werte), Datum des Pakets | — | 5 min |
+| 12 | **Probe des age-Schlüssels der Sicherung**, sobald M6-08 ihn angelegt hat (unten) | Server | 5 min |
+| 13 | Rückmeldung an die Sitzung von M6-13: Ausgabe von `check-secrets.sh` (enthält keine Werte), Datum des Pakets, Ergebnis von Schritt 10 und 12 | — | 5 min |
+
+**Schritt 10, Erstprobe mit age:** `age` lief in der Sitzung von M6-06 nicht (Paketquellen gesperrt); geprüft waren nur Entpacken und `check-secrets.sh` gegen eine Kopie. Darum einmal den ganzen Weg:
+
+1. Auf dem Server das Paket mit `age -p` erzeugen und das Manifest schreiben (§9.4, „Erstellen“), beides auf Ottos Rechner holen.
+2. Auf Ottos Rechner, dem zweiten Rechner, mit dem Container aus §9.4 („Prüfen“) entschlüsseln; die Passphrase vom Papier.
+3. Die Ausgabe von `ls -R` Datei für Datei mit `notfall-<datum>.manifest.txt` vergleichen: jede Datei des Manifests da, keine mehr.
+4. `check-secrets.sh` gegen die entpackte Kopie: `all … checks passed`.
+
+Scheitert ein Schritt: kein Go-Live, Fehlermeldung (ohne Werte) an die Sitzung von M6-13.
+
+**Schritt 12, Probe des age-Schlüssels der Sicherung** (S7, nach M6-08): in der Shell aus §9 eine Zufallsdatei mit dem Empfänger ver- und mit der Identität entschlüsseln und vergleichen; erwartet `age-ok`. Die Testdateien liegen nur in einem temporären Verzeichnis und werden gelöscht.
+
+```bash
+t=$(mktemp -d) && head -c 1M /dev/urandom > $t/probe && age -R backup/age_recipient -o $t/probe.age $t/probe && age -d -i backup/age_identity -o $t/probe.out $t/probe.age && cmp -s $t/probe $t/probe.out && echo age-ok; rm -rf $t
+```
 
 **Danach, aus anderen Aufgaben:** Deploy-Schlüssel (M6-07), Scaleway und age (M6-08), Überwachung (M6-09), GitHub-App (M6-10). Jede trägt ihre Dateien in `SECRET_FILES` von `check-secrets.sh` ein; danach ein neues Notfallpaket.
