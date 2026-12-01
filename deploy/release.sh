@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Rolls a release of EarthX out on the server, or back (M6-07; docs/plans/m6/m6-07-deployment.md §3.3).
 #
-#   release.sh deploy <commit> <postgres> <app> <search> <frontend> | rollback | status
+#   release.sh deploy <commit> <postgres> <app> <search> <frontend> [--probe-red] | rollback | status
 #
 # The deploy key of GitHub's workflow may run only this script (command= in authorized_keys of earthx, ForceCommand in
 # the SSH drop-in of setup.sh); its words then come in SSH_ORIGINAL_COMMAND and are checked one by one, never
@@ -12,7 +12,9 @@
 # checks its data checksums, dumps the database before a new migration (keeps two), runs pgstac-migrate and
 # catalog-load once, swaps the long-running services and waits for their health and for /health through the proxy.
 # On a failure after the swap it returns to the release that ran before. rollback: to the release before the running
-# one. status: both releases.
+# one. status: both releases. --probe-red, by hand only (refused over SSH): rolls the running release out again with
+# every step, recreating the services, then takes the health check as red and goes the real way back; expected exit 2,
+# the same release running and current and previous unchanged (acceptance 9.1 point 3, docs/betrieb.md §10.1, M9 = 1).
 #
 # Exit: 0 rolled out; 1 failed before the swap, nothing changed for the services; 2 failed, back on the release that
 # ran before; 3 failed and no way back (or the way back failed): docs/betrieb.md §4.1; 4 busy (another release, or a
@@ -51,12 +53,14 @@ log() {
 # quiet CMD...: CMD with its output into last.log only.
 quiet() { "$@" >>"$LOG" 2>&1; }
 usage() {
-  printf 'usage: release.sh deploy <commit> <postgres> <app> <search> <frontend> | rollback | status\n' >&2
+  printf 'usage: release.sh deploy <commit> <postgres> <app> <search> <frontend> [--probe-red] | rollback | status\n' >&2
   exit 64
 }
 
 # --- the words ------------------------------------------------------------------------------------------------------
+by_ssh=0
 if [ -n "${SSH_ORIGINAL_COMMAND+set}" ]; then
+  by_ssh=1
   line=$SSH_ORIGINAL_COMMAND
   # read takes one line only; a second line or a control character would be lost or hide something.
   [[ $line == *[![:print:]]* ]] && usage
@@ -85,7 +89,12 @@ is_ref() { [[ $2 =~ ^ghcr\.io/$IMAGE_OWNER/earthx-$1@sha256:[0-9a-f]{64}$ ]]; }
 action=${words[0]}
 case $action in
   deploy)
-    [ "${#words[@]}" -eq 6 ] || usage
+    probe=0
+    if [ "${#words[@]}" -eq 7 ] && [ "${words[6]}" = --probe-red ] && [ "$by_ssh" -eq 0 ]; then
+      probe=1
+    elif [ "${#words[@]}" -ne 6 ]; then
+      usage
+    fi
     is_commit "${words[1]}" || usage
     for i in 0 1 2 3; do
       is_ref "${IMAGES[i]}" "${words[i + 2]}" || usage
@@ -237,7 +246,10 @@ activate() {
   git_co checkout --quiet --detach "$commit" || return 1
   use_images "$@"
   log "starting ${LONG_RUNNING[*]}"
-  quiet dc up -d --wait --wait-timeout 300 --no-deps "${LONG_RUNNING[@]}" || {
+  # A probe swaps images that are already running; recreating makes the swap and the way back real.
+  local recreate=()
+  [ "${probe:-0}" -eq 0 ] || recreate=(--force-recreate)
+  quiet dc up -d --wait --wait-timeout 300 --no-deps "${recreate[@]}" "${LONG_RUNNING[@]}" || {
     log "a service did not become healthy (last.log)"
     return 1
   }
@@ -342,6 +354,13 @@ if read_state "$STATE/current.env"; then
   if read_state "$STATE/previous.env"; then old_previous=("${state_refs[@]}"); fi
 fi
 old_head=$(git_co rev-parse HEAD)
+if [ "$probe" -eq 1 ]; then
+  # Only the running release, so nothing of it may be new: no migration, no dump, nothing to forget.
+  [ "$have_current" -eq 1 ] || { log "probe: no running release"; exit 1; }
+  [ "$new_commit" = "$cur_commit" ] && [ "${new_refs[*]}" = "${cur_refs[*]}" ] \
+    || { log "probe: only with the commit and the images of the running release (status)"; exit 1; }
+  log "probe-red: the running release again, then the way back"
+fi
 
 # fail_early: nothing swapped; the checkout goes back, and Postgres too if step 5 started a new image of it.
 fail_early() {
@@ -381,7 +400,7 @@ fi
 log "data_checksums: on"
 
 schema_newer=0
-if [ "$have_current" -eq 1 ] && new_migration "$cur_commit" "$new_commit"; then
+if [ "$have_current" -eq 1 ] && [ "$probe" -eq 0 ] && new_migration "$cur_commit" "$new_commit"; then
   schema_newer=1
   dump "$new_commit" || fail_early "no dump, no release"
 fi
@@ -389,6 +408,19 @@ fi
 log "pgstac-migrate, catalog-load"
 quiet dc run --rm pgstac-migrate || fail_early "pgstac-migrate failed (last.log)"
 quiet dc run --rm --no-deps catalog-load || fail_early "catalog-load failed (last.log)"
+
+if [ "$probe" -eq 1 ]; then
+  activate "$new_commit" "${new_refs[@]}" || true
+  log "probe-red: the health check counts as red"
+  if activate "$cur_commit" "${cur_refs[@]}"; then
+    record probe-red "$cur_commit" back-on-current "${cur_refs[@]}"
+    log "back on $cur_commit"
+    exit 2
+  fi
+  record probe-red "$cur_commit" failed-way-back-broken "${cur_refs[@]}"
+  log "the way back failed: docs/betrieb.md §4.1"
+  exit 3
+fi
 
 if activate "$new_commit" "${new_refs[@]}"; then
   [ "$have_current" -eq 0 ] || write_state "$STATE/previous.env" "$cur_commit" "${cur_refs[@]}"

@@ -739,6 +739,77 @@ def test_wrong_words_change_nothing(release: Release, words: str) -> None:
     assert not release.state.exists()
 
 
+# --- the red release of the acceptance (M9 = 1) ---------------------------------------------------------------------
+
+
+def test_probe_red_rolls_the_running_release_out_again_and_back(release: Release) -> None:
+    for commit, tag in (("c2", "one"), ("c3", "two")):
+        assert release.deploy(commit, tag).returncode == 0
+    before = {which: release.state_of(which) for which in ("current", "previous")}
+    dumps = release.dumps()
+    release.forget_calls()
+    result = release.run("deploy", release.commits["c3"], *refs("two"), "--probe-red")
+    assert result.returncode == 2, result.stdout
+    ups = [c for c in release.calls() if c["step"] == "up-long"]
+    # The swap and the way back, both real: the services are recreated with the running images.
+    assert [c["app"] for c in ups] == [ref("app", "two")] * 2
+    assert all("--force-recreate" in c["args"] for c in ups)
+    steps = release.steps()
+    assert "dump" not in steps and "image-rm" not in steps
+    assert steps.index("run-catalog-load") < steps.index("up-long")
+    assert release.head() == release.commits["c3"]
+    assert {which: release.state_of(which) for which in ("current", "previous")} == before
+    assert release.dumps() == dumps
+    assert "probe-red " + release.commits["c3"] + " back-on-current" in (release.state / "history.log").read_text()
+
+
+def test_a_normal_deploy_does_not_recreate(release: Release) -> None:
+    assert release.deploy("c2", "one").returncode == 0
+    up = next(c for c in release.calls() if c["step"] == "up-long")
+    assert "--force-recreate" not in up["args"]
+
+
+@pytest.mark.parametrize(
+    ("commit", "tag"),
+    [("c3", "other"), ("c2", "two")],
+    ids=["other-images", "other-commit"],
+)
+def test_probe_red_only_with_the_running_release(release: Release, commit: str, tag: str) -> None:
+    for c, g in (("c2", "one"), ("c3", "two")):
+        assert release.deploy(c, g).returncode == 0
+    release.forget_calls()
+    result = release.run("deploy", release.commits[commit], *refs(tag), "--probe-red")
+    assert result.returncode == 1
+    assert "only with the commit and the images of the running release" in result.stdout
+    assert "up-long" not in release.steps()
+
+
+def test_probe_red_without_a_running_release_changes_nothing(release: Release) -> None:
+    result = release.run("deploy", release.commits["c2"], *refs("one"), "--probe-red")
+    assert result.returncode == 1
+    assert release.steps() == []
+
+
+def test_probe_red_is_refused_over_ssh(release: Release) -> None:
+    assert release.deploy("c2", "one").returncode == 0
+    release.forget_calls()
+    result = release.run("deploy", release.commits["c2"], *refs("one"), "--probe-red", ssh=True)
+    assert result.returncode == 64
+    assert release.steps() == []
+
+
+@pytest.mark.parametrize("place", ["first", "middle", "misspelt"])
+def test_probe_red_only_as_the_last_word(release: Release, place: str) -> None:
+    assert release.deploy("c2", "one").returncode == 0
+    commit, images = release.commits["c2"], refs("one")
+    words = {
+        "first": ["deploy", "--probe-red", commit, *images],
+        "middle": ["deploy", commit, "--probe-red", *images],
+        "misspelt": ["deploy", commit, *images, "--probe-green"],
+    }[place]
+    assert release.run(*words).returncode == 64
+
+
 def test_words_on_the_command_line_are_checked_as_well(release: Release) -> None:
     result = release.run("deploy", release.commits["c2"], *refs("one")[:3], "ghcr.io/owner/earthx-frontend:1")
     assert result.returncode == 64
