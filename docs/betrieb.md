@@ -2,7 +2,7 @@
 
 Wie der Server von EarthX eingerichtet, neu gestartet, aktualisiert und wiederhergestellt wird. Für eine Person ohne Vorwissen über diesen Server (`adr/0042` §2, Z1).
 
-- **Stand:** 01.12.2026, M6-05, M6-06 (Secrets, §9, §10) und M6-07 (Deploy, §4.1, §10). Teile, die erst spätere Aufgaben bauen, sind mit ihrer Nummer markiert und werden dort ergänzt.
+- **Stand:** 01.12.2026, M6-05, M6-06 (Secrets, §9, §10), M6-07 (Deploy, §4.1, §10) und M6-11 (ausgehende Anfragen, §10.2, §11). Teile, die erst spätere Aufgaben bauen, sind mit ihrer Nummer markiert und werden dort ergänzt.
 - **Grundlage:** `adr/0042`; `docs/plans/m6/m6-05-server-einrichten.md` (Installation, Prüfungen); `deploy/setup.sh`; `compose.prod.yaml`.
 - **Nie hier:** Adressen, Hostnamen, die Domain, Schlüssel, Passwörter, Konto-IDs. Sie liegen bei Otto: `~\.ssh\config` (Alias `earthx`), Passwortmanager, Notfallpaket (§9.4).
 
@@ -549,3 +549,104 @@ Auswertung nach M6-05 §6.1; Ergebnis als Zeile in die Rückmeldung (Schritt 23)
 
    Erwartet: `exit 2`, „probe-red: the health check counts as red“ und „back on <commit>“, `unveraendert`, in `history.log` `probe-red <commit> back-on-current`, `dc ps` alle Dienste gesund. Die Dienste starten zweimal neu (Sekunden bis wenige Minuten Ausfall); darum zu einer ruhigen Zeit.
 3. Danach `release.sh status`: der Commit aus 1 läuft.
+
+### 10.2 Go-Live: ausgehende Adresse und Infoseite (M6-11)
+
+Plan `docs/plans/m6/m6-11-ausgehende-ip.md`. Die Schritte tragen das Präfix N, damit sie nicht mit den Nummern anderer Aufgaben kollidieren. Dauer geschätzt [A], aktive Arbeit rund 1,5 Stunden.
+
+**N1–N7 vor Schritt 19** (erster Deploy). Der `harvester` ruft mit `EARTHX_HARVESTER_SCHEDULE=on` ab dem ersten Start Quellen ab (Takt, Health-Check, `materialize`). Darum gelten „vor dem ersten Harvest vom Server“ und alles Folgende schon für den ersten Deploy. `compose.prod.yaml` bricht ohne die drei Werte aus N2, N3 und N4 ohnehin ab.
+
+| # | Schritt | Wo | Dauer |
+|---|---|---|---|
+| N1 | **Antwort des Hosters zu O4** liegt vor: Ist ein höflicher Harvest über Tausende Hosts mit den Regeln von Hetzner vereinbar (M6-Plan §11)? Ohne Antwort oder bei „nein“ kein Deploy mit Takt; Rückmeldung an M6-13 | Hetzner-Support | Wartezeit |
+| N2 | **Öffentlicher Name fest** (`EARTHX_PUBLIC_NAME`, Q1 = 1): Buchstaben, Ziffern, `.`, `_`, `-`. Er ist das Token, gegen das Betreiber in `robots.txt` sperren; danach nicht mehr ohne Übergang ändern (§11) | Otto | — |
+| N3 | **Funktionsadresse** unter der Domain mit Weiterleitung an Ottos Postfach beim Registrar (Q3 = 1); Probe-Mail von einem fremden Konto. Ist die Weiterleitung nicht kostenlos: erst Rückfrage | Registrar | 15 min |
+| N4 | **Name des Servers** (Q6 = 2): eine Subdomain nur für den Server, nicht die Domain selbst. Beim Registrar `A` und `AAAA` dieses Namens auf die IPv4 und IPv6 des Servers (die IPv6 aus N6 unten). Kein Zertifikat, keine Seite unter diesem Namen | Registrar | 10 min |
+| N5 | **Reverse-DNS** in Robot (*Server* → *IPs*): PTR der IPv4 und der IPv6 aus N6 auf den Namen aus N4 | Robot | 10 min |
+| N6 | **Prüfbefehl** unten, nach Ablauf der TTL: vier Zeilen `ok` | Server | 5 min + TTL |
+| N7 | `compose.env`: `EARTHX_PUBLIC_NAME`, `EARTHX_CONTACT` (Adresse aus N3), `EARTHX_SERVER_NAME` (Name aus N4); `check-secrets.sh` meldet für alle drei `ok` und `form` bzw. `lies under the domain` | Server | 5 min |
+
+**N8–N11 nach Schritt 20** (erster Deploy grün):
+
+| # | Schritt | Wo | Dauer |
+|---|---|---|---|
+| N8 | Seite ohne Anmeldung, unten | Server | 2 min |
+| N9 | User-Agent der Dienste, unten | Server | 5 min |
+| N10 | **Abnahme 9.1 Punkt 9:** Sperre privater Netze aus jedem Dienst mit ausgehenden Anfragen, unten | Server | 10 min |
+| N11 | Rückmeldung an M6-13: die `ok`-/`FEHLER`-Zeilen aus N6, N8, N9, N10 (enthalten keine Adresse und keinen Namen), Datum der Antwort aus N1 | — | 5 min |
+
+**N6, Reverse-DNS mit passendem Vorwärtseintrag** (als Admin; liest den Namen aus `compose.env`, gibt weder ihn noch eine Adresse aus). `ip route get` auf eine Dokumentationsadresse sendet nichts; es nennt die Quelladresse, mit der der Server hinausgeht. Vor N7 steht der Name noch nicht in `compose.env`: dann `read -rp 'Name des Servers: ' name` statt der ersten Zeile.
+
+```bash
+(
+name=$(sudo sed -n 's/^EARTHX_SERVER_NAME=//p' /etc/earthx/secrets/compose.env)
+for fam in 4 6; do
+  rr=A; probe=192.0.2.1; [ "$fam" = 6 ] && { rr=AAAA; probe=2001:db8::1; }
+  ip=$(ip -"$fam" route get "$probe" | sed -n 's/.* src \([^ ]*\).*/\1/p')
+  for r in 1.1.1.1 9.9.9.9; do
+    ptr=$(dig +short -x "$ip" @"$r" | sed 's/\.$//')
+    if [ -n "$name" ] && [ "$ptr" = "$name" ] && dig +short "$rr" "$name" @"$r" | grep -qxF "$ip"; then
+      echo "ok      IPv$fam ueber $r: PTR zeigt auf den Servernamen, $rr zeigt zurueck"
+    else
+      echo "FEHLER  IPv$fam ueber $r: PTR oder $rr passt nicht"
+    fi
+  done
+done
+)
+```
+
+**N8, Seite** (als `earthx` mit `dc` aus dem Kopf dieses Handbuchs): erwartet `200 text/html; charset=utf-8` ohne Anmeldung und so viele Zeilen wie Hosts in `hosts.yaml`.
+
+```bash
+. /etc/earthx/secrets/compose.env
+curl -s -o /tmp/crawler.html -w '%{http_code} %{content_type}\n' "https://$EARTHX_DOMAIN/about/crawler"
+echo "Zeilen $(grep -c '^<tr><td>' /tmp/crawler.html), Hosts $(grep -c '^  [a-z0-9.-]*:$' /srv/earthx/betrieb/backend/catalog/hosts.yaml)"; rm /tmp/crawler.html
+```
+
+**N9, User-Agent** (als `earthx`): jeder Dienst trägt Name, Commit des Release und den Link auf die Seite.
+
+```bash
+. /etc/earthx/secrets/compose.env; . /var/lib/earthx/release/current.env
+want="$EARTHX_PUBLIC_NAME/$EARTHX_RELEASE_COMMIT (+https://$EARTHX_DOMAIN/about/crawler)"
+for s in api tiler worker harvester; do
+  [ "$(dc exec -T "$s" printenv EARTHX_USER_AGENT)" = "$want" ] && echo "ok      $s" || echo "FEHLER  $s"
+done
+[ "$(dc --profile harvest run --rm --no-deps --entrypoint printenv harvest-linkcheck EARTHX_USER_AGENT)" = "$want" ] && echo "ok      harvest-linkcheck" || echo "FEHLER  harvest-linkcheck"
+```
+
+**N10, Sperre aus den Diensten** (als Admin). Wie M6-05 §5.3 zählt „abgewiesen“ nur, wenn der Zähler der Sperre dabei steigt; ein Fehlschlag der Verbindung allein beweist nichts. Geprüft werden die laufenden Dienste, ein Einmal-Lauf mit dem Image des Release im Netz des Projekts (wie ein Harvest-Schritt) und der Proxy, dieser auch über IPv6.
+
+```bash
+(
+blocked() { sudo "$1" -L EARTHX-BLOCKED -v -n -x | awk '/REJECT/ { print $1 }'; }
+probe() {
+  local what=$1 ipt=$2 target=$3 before; shift 3
+  before=$(blocked "$ipt")
+  "$@" >/dev/null 2>&1
+  if [ "$(blocked "$ipt")" -gt "$before" ]; then echo "ok      $what -> $target abgewiesen"; else echo "FEHLER  $what -> $target nicht abgewiesen"; fi
+}
+py='import socket, sys; s = socket.socket(); s.settimeout(5); s.connect_ex((sys.argv[1], 80))'
+app=$(sudo sed -n 's/^EARTHX_IMAGE_APP=//p' /var/lib/earthx/release/current.env)
+for t in 10.0.0.1 169.254.169.254; do
+  for s in api tiler worker harvester; do probe "$s" iptables "$t" sudo docker exec "earthx-$s-1" python -c "$py" "$t"; done
+  probe einmal-lauf iptables "$t" sudo docker run --rm --network earthx_default --entrypoint python "$app" -c "$py" "$t"
+  probe proxy iptables "$t" sudo docker exec earthx-proxy-1 wget -q -T 5 -O /dev/null "http://$t/"
+done
+probe proxy ip6tables fc00::1 sudo docker exec earthx-proxy-1 wget -q -T 5 -O /dev/null 'http://[fc00::1]/'
+)
+```
+
+Erwartet: 13 Zeilen `ok`. Eine Zeile `FEHLER`: kein Go-Live; `sudo iptables -S DOCKER-USER`, `systemctl status earthx-docker-user` und das Netz des Dienstes (`sudo docker inspect -f '{{json .NetworkSettings.Networks}}' earthx-<dienst>-1`) ansehen.
+
+## 11. Ausgehende Anfragen (M6-11)
+
+Wie die Plattform Quellen abruft und was dabei für den Betrieb gilt. Plan `docs/plans/m6/m6-11-ausgehende-ip.md`, Entscheidung `adr/0042` §7.3 (F11 = 1).
+
+- **Eine Ausgangsadresse für alles.** Anfragen an Quellen kommen nur aus Containern; die sind (bis auf den Proxy) nur über IPv4 angebunden und gehen per Masquerade über die IPv4 des Servers hinaus. Programme des Rechners (`git`, `apt`, `curl`) nehmen nach `/etc/gai.conf` ebenfalls IPv4 zuerst (`setup.sh`, Schritt 5); GitHub ist nur über IPv4 erreichbar [S].
+- **Keine Rotation, keine zweite Adresse,** kein Proxy, kein VPN und kein zweiter Server, um Grenzen zu verteilen. Eine zusätzliche IP beim Hoster nur mit eigener Entscheidung und nie für Anfragen an Quellen.
+- **Grenzen je Ziel-Host, nie je Adresse:** `backend/catalog/hosts.yaml` und die Plätze je Host in Postgres (M5-36, M5-37). Die Seite `/about/crawler` zeigt die Tabelle des laufenden Release.
+- **Erkennbar:** jede Anfrage trägt `EARTHX_USER_AGENT` = `<Name>/<Commit> (+https://<Domain>/about/crawler)` (`compose.prod.yaml`); der Reverse-DNS beider Adressen zeigt auf den Namen des Servers, der zurück auf sie zeigt (§10.2 N4–N6).
+- **Name nicht still ändern.** Betreiber sperren in `robots.txt` gegen den Namen vor dem ersten `/`. `gateway` liest nur Regeln für den aktuellen Namen; ein Wechsel hebt die Regeln für den alten still auf. Vor einem Wechsel braucht es die Aufgabe aus dem Plan §9 (Regeln für den alten Namen weiter beachten).
+- **Vor dem ersten Harvest vom Server** liegt die Antwort des Hosters zu O4 vor (§10.2 N1); das gilt schon für den ersten Deploy, weil der Takt mit ihm startet.
+- **Meldet ein Betreiber eine Grenze oder Beschwerde** (Funktionsadresse): Grenze in `hosts.yaml` per PR eintragen (`interval_s` bis 300 s, `connections`) und ausrollen; antworten, sobald sie läuft. Einen Schalter, der einen Host sofort ganz von allen Abrufen ausnimmt, gibt es heute nicht (`backend/catalog/blocked.yaml` blendet Einträge aus, sperrt aber keine Abrufe); das ist eine Folge im Plan §9. Keine Mail-Adresse und keinen Namen eines Betreibers ins Repo.
+- **Gesperrte Verbindungen aus Containern** in private Netze: `journalctl -k -g earthx-egress-blocked` (§1).

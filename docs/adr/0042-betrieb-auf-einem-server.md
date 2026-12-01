@@ -328,6 +328,8 @@ Ein Umzug ist eine Wiederherstellung nach dem Handbuch (M6-05, M6-08) plus eine 
 
 **Offen:** ob ein Harvest über Tausende Hosts mit den Regeln von Hetzner vereinbar ist; Otto fragt den Support vor M6-10 (M6-Plan §11, O4).
 
+**Nachtrag M6-11 (01.12.2026, Otto, Q1–Q7):** Reverse-DNS der IPv4 und IPv6 zeigt auf einen **eigenen Namen des Servers** unter der Domain (`EARTHX_SERVER_NAME`, `A`/`AAAA` darauf), nicht auf die Domain selbst: ein späteres CDN vor der Domain (F16) würde sonst Rückwärts- und Vorwärtseintrag trennen. Der Name trägt keine Seite und kein Zertifikat; „ein Ursprung ohne Subdomains“ (§7.2) gilt weiter für alles, was Besucher erreichen. Kontakt über eine Funktionsadresse unter der Domain (`EARTHX_CONTACT`); öffentlicher Name als Pflichtvariable `EARTHX_PUBLIC_NAME`, fest vor dem ersten Harvest vom Server. Weil der Takt mit dem ersten Deploy startet, gilt das und die Antwort zu O4 schon vor dem ersten Deploy (`docs/betrieb.md` §10.2). Einzelheiten: `docs/plans/m6/m6-11-ausgehende-ip.md`.
+
 ---
 
 ## 8. Harvest auf dem Server
