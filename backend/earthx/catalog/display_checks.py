@@ -131,9 +131,10 @@ def guard_checks(conn: psycopg.Connection, since: datetime, rules: DisplayRules)
     A host: at least ``guard_min_checked`` results and ``guard_failed_share`` of them failed or without an answer. A
     whole profile only on broad failure: ``guard_profile_min_checked`` results, ``guard_profile_failed_share`` and
     failures at ``guard_profile_min_hosts`` hosts at least, so that one large host never guards it (A3 F14, Otto
-    30.11.2026). A refusal of ``robots.txt`` is the provider's decision and never counts; other results without an
-    answer count only from ``guard_min_unanswered`` in a group on. Notes count for neither. Returns every group, the
-    guarded ones first, then by size."""
+    30.11.2026). Only checks of a block count, not a probe without an answer: it holds back no block and comes again
+    next run (A3b F16, Otto 01.12.2026). A refusal of ``robots.txt`` is the provider's decision and never counts; other
+    results without an answer count only from ``guard_min_unanswered`` in a group on. Notes count for neither. Returns
+    every group, the guarded ones first, then by size."""
     groups: list[Group] = []
     with conn.cursor() as cur:
         for kind in ("host", "profile"):
@@ -143,7 +144,8 @@ def guard_checks(conn: psycopg.Connection, since: datetime, rules: DisplayRules)
                        count(*) FILTER (WHERE outcome = 'unchecked' AND reason IS DISTINCT FROM 'robots'),
                        count(DISTINCT host) FILTER (WHERE outcome = 'failed'
                            OR (outcome = 'unchecked' AND reason IS DISTINCT FROM 'robots'))
-                FROM public.earthx_display_check WHERE checked_at >= %s AND outcome <> 'noted' GROUP BY {kind}
+                FROM public.earthx_display_check
+                WHERE checked_at >= %s AND outcome <> 'noted' AND version IS NOT NULL GROUP BY {kind}
                 """,
                 (since,),
             )
@@ -161,7 +163,8 @@ def guard_checks(conn: psycopg.Connection, since: datetime, rules: DisplayRules)
             cur.execute(
                 "UPDATE public.earthx_display_check SET guarded = true,"
                 " attempts = CASE WHEN outcome = 'failed' THEN greatest(attempts - 1, 1) ELSE attempts END"
-                " WHERE checked_at >= %s AND outcome <> 'noted' AND (host = ANY(%s) OR profile = ANY(%s))",
+                " WHERE checked_at >= %s AND outcome <> 'noted' AND version IS NOT NULL"
+                " AND (host = ANY(%s) OR profile = ANY(%s))",
                 (since, hosts, profiles),
             )
     groups.sort(key=lambda g: (not g.guarded, -(g.passed + g.failed + g.unchecked), g.kind, g.key))

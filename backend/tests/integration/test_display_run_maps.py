@@ -246,15 +246,17 @@ def test_a_misdirected_host_is_asked_again_and_costs_no_attempt(conn: psycopg.Co
     assert row == ("unchecked", "misdirected", 1)
 
 
-def _results(conn: psycopg.Connection, rows: list[tuple[str, str, str, str]], prefix: str = "g") -> datetime:
-    """Check results of this run as (host, profile, outcome, reason), each for an entry of its own."""
+def _results(conn: psycopg.Connection, rows: list[tuple[str, str, str, str]], prefix: str = "g",
+             version: str | None = "v1") -> datetime:
+    """Results of this run as (host, profile, outcome, reason), each for an entry of its own: checks of a block, or
+    with ``version`` ``None`` probes."""
     since = datetime(2026, 12, 1, 6, tzinfo=UTC)
     for n, (host, profile, outcome, reason) in enumerate(rows):
         insert_row(conn, f"entry-{prefix}{n}")
         conn.execute(
-            "INSERT INTO public.earthx_display_check (dataset_id, profile, host, outcome, reason, checked_at)"
-            " VALUES (%s, %s, %s, %s, %s, %s)",
-            (f"entry-{prefix}{n}", profile, host, outcome, reason, since + timedelta(minutes=1)),
+            "INSERT INTO public.earthx_display_check (dataset_id, profile, host, version, outcome, reason, checked_at)"
+            " VALUES (%s, %s, %s, %s, %s, %s, %s)",
+            (f"entry-{prefix}{n}", profile, host, version, outcome, reason, since + timedelta(minutes=1)),
         )
     return since
 
@@ -272,6 +274,15 @@ def test_results_without_an_answer_count_only_from_their_least_number(conn: psyc
     few = [("a.example.org", "map-wms", "passed", "ok")] * 16 + [("a.example.org", "map-wms", "unchecked", "unreachable")] * 4
     many = [("b.example.org", "map-wms", "passed", "ok")] * 15 + [("b.example.org", "map-wms", "unchecked", "http_503")] * 5
     assert _guarded(conn, _results(conn, few + many)) == {("host", "b.example.org")}
+
+
+def test_probes_without_an_answer_guard_nothing(conn: psycopg.Connection) -> None:
+    # A3b F16 (Otto, 01.12.2026): like mdi.niedersachsen.de on 30.11., a host whose capabilities rested; no block held.
+    resting = [("mdi.example.org", "map-wms", "unchecked", "host_resting")] * 69
+    since = _results(conn, resting, "p", version=None)
+    assert _guarded(conn, since) == set()
+    _results(conn, [("mdi.example.org", "map-wms", "unchecked", "http_503")] * 20, "c")
+    assert _guarded(conn, since) == {("host", "mdi.example.org")}  # checks of blocks still count
 
 
 def test_otto_s_trial_run_guards_nothing(conn: psycopg.Connection) -> None:
