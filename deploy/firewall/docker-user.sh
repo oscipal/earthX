@@ -17,7 +17,12 @@ BLOCKED_V4=(
   0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12 192.0.0.0/24 192.168.0.0/16
   198.18.0.0/15 224.0.0.0/4 240.0.0.0/4
 )
-BLOCKED_V6=(::/127 ::ffff:0:0/96 fc00::/7 fe80::/10 ff00::/8)
+# The same for IPv6 (M6-04 L2): the IPv6 forms of IPv4 addresses (compatible, mapped, NAT64, 6to4), the IETF protocol
+# assignments with Teredo and benchmarking, discard-only, unique local (with AWS's metadata address), link-local, the
+# old site-local and multicast. `::/96` holds `::` and the loopback `::1`.
+BLOCKED_V6=(
+  ::/96 ::ffff:0:0/96 64:ff9b::/96 64:ff9b:1::/48 100::/64 2001::/23 2002::/16 fc00::/7 fe80::/10 fec0::/10 ff00::/8
+)
 BRIDGES=(docker0 br-+)
 INBOUND=(tcp:80 tcp:443 udp:443)
 

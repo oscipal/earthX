@@ -63,11 +63,22 @@ def test_every_file_setup_installs_is_in_the_repo() -> None:
         assert (DEPLOY / rel).is_file(), rel
 
 
+# Hosts of others that deploy/ may name: where setup.sh fetches from, and for the check of the proxy (M6-04) the
+# container itself, Let's Encrypt's staging directory and the public endpoint of the object store (M6-03 §2.5).
+PUBLIC_HOSTS = {
+    "github.com",
+    "download.docker.com",
+    "localhost",
+    "acme-staging-v02.api.letsencrypt.org",
+    "fsn1.your-objectstorage.com",
+}
+
+
 @pytest.mark.parametrize("path", sorted(DEPLOY.rglob("*.*")), ids=lambda p: p.name)
 def test_no_address_host_name_or_secret_of_ours(path: Path) -> None:
     body = text(path)
     hosts = set(re.findall(r"https?://([^/\s\"']+)", body))
-    assert hosts <= {"github.com", "download.docker.com"}, hosts
+    assert hosts <= PUBLIC_HOSTS, hosts
     for literal in re.findall(r"\b\d{1,3}(?:\.\d{1,3}){3}\b", body):
         address = ipaddress.ip_address(literal)
         assert not address.is_global or address.is_multicast, f"{path.name}: {literal}"
@@ -119,7 +130,10 @@ def test_the_firewall_unit_loads_before_the_network_and_never_flushes() -> None:
 # --- containers: DOCKER-USER -------------------------------------------------------------------------------------
 
 REQUIRED_V4 = ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "169.254.0.0/16", "127.0.0.0/8"]
-REQUIRED_V6 = ["fc00::/7", "fe80::/10", "::ffff:0:0/96"]
+REQUIRED_V6 = ["fc00::/7", "fe80::/10", "::ffff:0:0/96", "::/96", "64:ff9b::/96", "64:ff9b:1::/48", "2002::/16"]
+# Count as global but reach no public host of ours (M6-04 L2): behind a NAT64 its prefix reaches any IPv4 address,
+# private ones included; the old site-local prefix is deprecated and never assigned (RFC 3879).
+GLOBAL_BUT_BLOCKED = [ipaddress.ip_network("64:ff9b::/96"), ipaddress.ip_network("fec0::/10")]
 
 
 def test_containers_reach_no_private_shared_link_local_or_metadata_address() -> None:
@@ -133,7 +147,37 @@ def test_containers_reach_no_private_shared_link_local_or_metadata_address() -> 
     metadata = [ipaddress.ip_address("169.254.169.254"), ipaddress.ip_address("fd00:ec2::254")]
     assert any(metadata[0] in n for n in v4) and any(metadata[1] in n for n in v6)
     # Nothing public is blocked: the harvest and the tiles go to public hosts.
-    assert not [n for n in v4 + v6 if n.network_address.is_global and not n.is_multicast]
+    public = [n for n in v4 + v6 if n.network_address.is_global and not n.is_multicast]
+    assert public == GLOBAL_BUT_BLOCKED
+
+
+def _v6_forms(address: ipaddress.IPv4Address) -> list[ipaddress.IPv6Address]:
+    """The ways an IPv4 address can be written as an IPv6 destination: compatible, mapped, NAT64 and 6to4."""
+    n = int(address)
+    return [
+        ipaddress.IPv6Address(n),
+        ipaddress.IPv6Address(0xFFFF << 32 | n),
+        ipaddress.IPv6Address(0x64FF9B << 96 | n),
+        ipaddress.IPv6Address(0x2002 << 112 | n << 80),
+    ]
+
+
+def test_every_blocked_ipv4_network_is_blocked_in_its_ipv6_forms_too() -> None:
+    """M6-04 L2: a container on the proxy's IPv6 network must not reach 10.0.0.1 as ::ffff:a00:1 or 64:ff9b::a00:1."""
+    source = text(DOCKER_USER)
+    v4 = [ipaddress.ip_network(n) for n in bash_array("BLOCKED_V4", source)]
+    v6 = [ipaddress.ip_network(n) for n in bash_array("BLOCKED_V6", source)]
+    for net in v4:
+        for address in (net.network_address, net.broadcast_address):
+            for form in _v6_forms(address):
+                assert any(form in blocked for blocked in v6), f"{address} as {form}"
+
+
+def test_the_ipv6_list_matches_the_ipv4_list_in_kind() -> None:
+    """Loopback, unspecified, benchmarking, IETF protocol assignments, Teredo, discard, site-local."""
+    v6 = [ipaddress.ip_network(n) for n in bash_array("BLOCKED_V6", text(DOCKER_USER))]
+    for literal in ("::", "::1", "2001:2::1", "2001::1", "2001:0:4136:e378::1", "100::1", "fec0::1", "fd00:ec2::254"):
+        assert any(ipaddress.ip_address(literal) in n for n in v6), literal
 
 
 def test_from_outside_only_the_proxy_ports_reach_a_container() -> None:
@@ -235,6 +279,7 @@ def test_neither_nftables_service_nor_ufw_manages_the_firewall() -> None:
     "-M exec /usr/local/sbin/earthx-hw-event",
     "mdcheck_start.timer",
     '"live-restore": true',
+    '"ip6tables": true',
     "systemctl enable -q earthx-firewall.service",
     "systemctl enable -q earthx-docker-user.service",
     'usermod -aG docker "$SERVICE_USER"',
