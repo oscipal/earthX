@@ -199,7 +199,7 @@ def _shared_key(box: Secrets) -> None:
 
 def _pgpass(**fields: str) -> Callable[[Secrets], None]:
     def apply(box: Secrets) -> None:
-        parts = dict(zip(("host", "port", "db", "user", "password"), box.values["postgres/pgpass"].split(":")))
+        parts = dict(zip(("host", "port", "db", "user", "password"), box.values["postgres/pgpass"].split(":"), strict=True))
         parts.update(fields)
         box.write("postgres/pgpass", ":".join(parts.values()))
 
