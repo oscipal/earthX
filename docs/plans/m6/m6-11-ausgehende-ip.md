@@ -1,6 +1,6 @@
 # M6-11 — Ausgehende IP und Höflichkeit
 
-**Stand:** 01.12.2026, **Fassung 2, umgesetzt bis auf Q8 (§7b)**. Antworten Otto auf Q1–Q7 in §7a. **Aufgabe:** M6-11 laut `docs/plans/m6/m6-server-und-konten.md` §5. **Stufe B**, Draft-PR [#494](https://github.com/oscipal/earthX/pull/494).
+**Stand:** 01.12.2026, **Fassung 2, umgesetzt; offen Q8 und Q9 (§7b)**. Antworten Otto auf Q1–Q7 in §7a. **Aufgabe:** M6-11 laut `docs/plans/m6/m6-server-und-konten.md` §5. **Stufe B**, Draft-PR [#494](https://github.com/oscipal/earthX/pull/494).
 
 **Grundlage:** M6-Plan §4.6, §5 (M6-11), §9.1 Punkt 9, §11 (O4); `adr/0042` §7.2, §7.3 (F11 = 1); `adr/0033` §14 („Kontaktweg für Anbieter“); `docs/plans/m6/m6-04-proxy-tls.md` §8 (Übergabe „`/about/crawler`“); `docs/plans/m6/m6-05-server-einrichten.md` §3.4, §5.3, §6.3; `deploy/proxy/`; `backend/tests/compose/test_proxy.py`; `deploy/setup.sh`; `deploy/firewall/`; `deploy/release.sh` (nur gelesen); `docs/betrieb.md`; `compose.prod.yaml`; `docker-compose.yml`; `backend/earthx/gateway/` (`policy.py`, `client.py`, `gdal.py`); `backend/catalog/hosts.yaml`; `docs/lokale-pruefung.md`.
 
@@ -16,7 +16,7 @@ Belegstufen wie in `adr/0042`: **M** in dieser Sitzung gemessen, **P** im Repo g
 1. **Infoseite `/about/crawler`** (Englisch), vom Proxy bei jedem Abruf aus einem Template gerendert: Name, Domain, Kontakt und Name des Servers aus Variablen, die Tabelle je Host aus `hosts.yaml` des ausgerollten Commits. Jeder Wert läuft ausdrücklich durch `html`; `check.sh` beweist es mit einer `hosts.yaml` voller `<`, `>`, `"`, `'` und `&` [M]. Jede Zahl im Text ist per Test mit dem Code abgeglichen, ebenso die Liste der Schritte, die `robots.txt` lesen.
 2. **User-Agent in Produktion:** `<Name>/<Commit> (+https://<Domain>/about/crawler)` für jeden Dienst, der ihn liest; `dev` ohne Release. `gateway` bleibt unverändert und setzt den Wert schon auf jede Anfrage und für GDAL [P]. **Offen (Q8):** `release.sh` reicht den Commit nicht an Compose weiter; die Dauerdienste trügen heute `dev`.
 3. **Proxy:** Route `/about/crawler`, offen auch während der Sperre (Q5 = 1). Der Gleichlauf-Test mit `vite.config.ts` bleibt so streng wie vorher; statische Seiten stehen in einer geschlossenen Liste und dürfen nur ihre eine Datei ausliefern.
-4. **Handbuch** (`docs/betrieb.md` §11): eine Ausgangsadresse, keine Rotation, keine zweite Adresse; IPv4 bevorzugt, auch auf dem Rechner (`/etc/gai.conf`, Q7 = 1). **Go-Live** §10.2 N1–N11: Antwort O4, Name fest, Funktionsadresse, eigener Name des Servers mit `A`/`AAAA` und PTR (Q6 = 2), Prüfbefehl, Seite, User-Agent, Sperre privater Netze aus den Diensten (Abnahme 9.1 Punkt 9).
+4. **Handbuch** (`docs/betrieb.md` §11): eine Ausgangsadresse, keine Rotation, keine zweite Adresse; IPv4 bevorzugt, auch auf dem Rechner (`/etc/gai.conf`, Q7 = 1). **Go-Live** §10.2 N1–N10: Name fest, Funktionsadresse, eigener Name des Servers mit `A`/`AAAA` (vor §10 Schritt 4), Antwort O4, PTR, Prüfbefehl (vor dem ersten Deploy), Seite, User-Agent, Sperre privater Netze aus den Diensten (Abnahme 9.1 Punkt 9).
 5. **Befund für die Reihenfolge:** Der Takt des `harvester` ruft ab dem ersten Deploy Quellen ab. „Vor dem ersten Harvest vom Server“ heißt darum „vor dem ersten Deploy“ (Name, O4, Reverse-DNS).
 
 ## 1. Umfang
@@ -28,7 +28,7 @@ Belegstufen wie in `adr/0042`: **M** in dieser Sitzung gemessen, **P** im Repo g
 | User-Agent | `compose.prod.yaml` | gebaut; Fassung hängt an Q8 |
 | Pflichtwerte und ihre Form | `.env.prod.example`, `deploy/check-secrets.sh` | gebaut |
 | Gleichlauf-Test, Seitentest | `test_proxy.py`, `test_crawler_page.py` | gebaut |
-| Sperre privater Netze für alle Dienste | `test_compose_prod.py`; Go-Live N10 | gebaut |
+| Sperre privater Netze für alle Dienste | `test_compose_prod.py`; Go-Live N9 | gebaut |
 | IPv4 bevorzugt auf dem Rechner | `deploy/setup.sh` Schritt 5 | gebaut |
 | Handbuch, Go-Live | `docs/betrieb.md` §10.2, §11 | geschrieben |
 | Antwort O4, Funktionsadresse, DNS, PTR | — | Otto, Go-Live N1–N7 |
@@ -43,7 +43,7 @@ Belegstufen wie in `adr/0042`: **M** in dieser Sitzung gemessen, **P** im Repo g
 | `product_token` | `robots.txt`-Gruppen werden gegen den Text vor dem ersten `/` oder Leerzeichen abgeglichen | der Name ist das Token der Betreiber (Q1) |
 | HTTP-Clients | nur `gateway` importiert `httpx`; kein anderer Client in `backend/earthx` | alle Anfragen an Quellen über `gateway`; der eigene Objektspeicher ist die Ausnahme (B8) und Caddys ACME-Anfragen gehen an Let's Encrypt, beide sind keine Quellen |
 | `compose.prod.yaml` vor diesem PR | setzte `EARTHX_USER_AGENT` nicht | der Server wäre mit der lokalen Vorgabe hinausgegangen |
-| Politik je Aufrufer | `robots.txt` lesen: Harvest (`harvest.source_policy`), Register (`registers.root_policy`), Linkprüfung (`linkcheck.link_policy`), Anzeige-Probe (`display_run.display_policy`), Kartenbilder (`readers.mapimage.map_image_policy`); ausdrücklich nicht: Dateiprüfung (`propose.file_policy`, `HEAD`/`Range`); Kacheln und Suche von `api`/`tiler` ohne `robots.txt` (Vorgabe der `Policy`) | die Seite sagt es so; Test gleicht die Liste mit dem Code ab |
+| Politik je Aufrufer | `robots.txt` lesen: Harvest (`harvest.source_policy`), Register (`registers.root_policy`), Linkprüfung (`linkcheck.link_policy`), Anzeige-Probe (`display_run.display_policy`), Kartenbilder (`readers.mapimage.map_image_policy`). Ohne `robots.txt`: Dateiprüfung (`propose.file_policy`, `HEAD`/`Range`), täglicher Health-Check und `materialize` (`health.policy_for`, `materialize._policy_for`), Kacheln und Suche (`api.dependencies.policy_from_registry`), Ausschnitte und Berechnungen (`api.intake`, `readers.access`), Ortssuche (`api.dependencies.build_geocoder`). Die `discovery`-Schritte teilen Plätze und Abstand über Postgres (`source_gateway`); `api` und `tiler` zählen je Prozess, ohne Abstand | die Seite sagt es so; ein Test verlangt jede Funktion, die eine `Policy` baut, auf der Seite (§3.1) |
 | `harvester` mit `EARTHX_HARVESTER_SCHEDULE=on` | stündlicher Takt, Health-Check, `materialize` ab dem Start | Abrufe beginnen mit dem ersten Deploy (§0 Punkt 5) |
 | `hosts.yaml` | 12 Hosts; `reason` nennt interne Verweise und einen Personennamen | auf der Seite nur Host, Verbindungen, Abstand, Zeitlimit |
 | Netze | nur `proxy` am IPv6-Netz `edge`; alle anderen nur IPv4 | Anfragen an Quellen gehen über die IPv4 des Servers hinaus [A] |
@@ -55,7 +55,7 @@ Belegstufen wie in `adr/0042`: **M** in dieser Sitzung gemessen, **P** im Repo g
 
 ### 3.1 Die Seite
 
-`deploy/proxy/about/crawler.html`, ein Template von Caddy (Go `text/template`, **escapt nichts von selbst** [M, Gegenprobe §5]). Abschnitte: wer wir sind und wie man uns erkennt (User-Agent, Token, feste IPv4 mit Reverse-DNS auf den Namen des Servers, keine Rotation); was wir abrufen und wozu (sieben Punkte, je mit Politik im Code); Grenzen je Host (Tabelle) und Vorgaben für Hosts ohne Eintrag; `robots.txt` nach RFC 9309 (Token, `Crawl-delay`, 4xx erlaubt, 429/5xx/unerreichbar: nichts für den Lauf, 24 h Cache, Ausnahme für dokumentierte Metadaten-APIs); `429` und `Retry-After`; wie man begrenzt oder sperrt; Kontakt (nur `EARTHX_CONTACT`).
+`deploy/proxy/about/crawler.html`, ein Template von Caddy (Go `text/template`, **escapt nichts von selbst** [M, Gegenprobe §5]). Abschnitte: wer wir sind und wie man uns erkennt (User-Agent, Token, feste IPv4 mit Reverse-DNS auf den Namen des Servers, keine Rotation); was wir abrufen und wozu (zehn Punkte, je mit den Funktionen im Code, die ihre `Policy` bauen); Grenzen je Host (Tabelle) und Vorgaben für Hosts ohne Eintrag; `robots.txt` nach RFC 9309 (Token, `Crawl-delay`, 4xx außer 421/429 erlaubt, 421/429/5xx/unerreichbar: nichts für den Lauf, 24 h Cache, Ausnahme für dokumentierte Metadaten-APIs); `429` und `Retry-After`; wie man begrenzt oder sperrt; Kontakt (nur `EARTHX_CONTACT`).
 
 **Woher die Werte kommen:**
 
@@ -64,7 +64,7 @@ Belegstufen wie in `adr/0042`: **M** in dieser Sitzung gemessen, **P** im Repo g
 | Name, Domain, Kontakt, Name des Servers | Umgebung des Proxys (`{{ env … }}`) aus `compose.env` | Test: Variablen der Seite = Variablen des Dienstes und der Prüfung |
 | Tabelle je Host | `readFile "catalog/hosts.yaml"` → `splitFrontMatter`, bei jedem Abruf | `check.sh`: eine Zeile je Host; Test: nur `connections`, `interval_s`, `timeout_s`, nie `reason` |
 | Zahlen im Text | `<span data-from="…">` | Test: gleich den Konstanten bzw. den gebauten `Policy`-Objekten (`MAX_CRAWL_DELAY_S`, `ROBOTS_MAX_AGE_S`, `BACKOFF_*`, `MAX_ATTEMPTS`, `MAX_RETRY_AFTER_S`, Vorgaben der Politiken); jede andere Zahl im Text ist ein Fehler (außer 9309 und 429) |
-| Schritte mit `robots.txt` | `data-robots`/`data-no-robots` | Test: gleich den Funktionen, die `Policy(obey_robots=…)` bauen (AST über `backend/earthx`) |
+| Abrufwege und `robots.txt` | `data-robots`/`data-no-robots` | Test: jede Funktion in `backend/earthx`, die eine `Policy` baut (AST), steht auf der Seite, unter `data-robots` genau die mit `obey_robots=True`; einzige Ausnahme `gateway.policy.policy_from_env` (kein Prozess nutzt sie) |
 
 **Maskierung (Q4 Bedingung a):** jede ausgebende Aktion endet auf `| html`; ein Test findet jede ohne (Gegenproben mit vier Formen). `check.sh` rendert danach eine `hosts.yaml`, deren Host, Verbindungen, Abstand und Zeitlimit `<script>"&x`, `<b>&"`, `</td>&'` und `<i>` sind, und verlangt die maskierte Zeile ohne jedes Markup; ebenso Kontakt und Name des Servers mit `"`, `'`, `<`, `>` und `&` aus der Umgebung.
 
@@ -100,13 +100,13 @@ Mounts: `./deploy/proxy/about:/var/www/about:ro`, `./backend/catalog:/var/www/ca
 
 ### 3.5 Rechner und Handbuch
 
-- `setup.sh` Schritt 5 schreibt `/etc/gai.conf` (Tabelle aus RFC 6724, `::ffff:0:0/96` mit 100 zuerst); ganz, weil eine einzige Zeile die Vorgabe von glibc ersetzt [S, `gai.conf(5)`]. Kein neuer Schritt, damit die Nummern von M6-08/M6-09 nicht kollidieren.
-- `docs/betrieb.md` §11 (Regeln) und §10.2 (Go-Live N1–N11, Präfix N gegen Kollisionen mit den Schrittnummern anderer Aufgaben). Prüfbefehle geben weder Adresse noch Namen aus.
+- `setup.sh` Schritt 5 schreibt `/etc/gai.conf` (Vorgabetabelle von glibc nach RFC 3484, `::ffff:0:0/96` mit 100 zuerst); ganz, weil eine einzige Zeile die Vorgabe von glibc ersetzt [S, `gai.conf(5)`]. Kein neuer Schritt, damit die Nummern von M6-08/M6-09 nicht kollidieren.
+- `docs/betrieb.md` §11 (Regeln) und §10.2 (Go-Live N1–N10, Präfix N gegen Kollisionen mit den Schrittnummern anderer Aufgaben). N1–N3 vor §10 Schritt 4, weil die Werte in `compose.env` und das Notfallpaket gehören; N4–N6 vor dem ersten Deploy. Prüfbefehle geben weder Adresse noch Namen aus; die Adressen für `A`/`AAAA` und PTR liest Otto nur am eigenen Bildschirm.
 
 ### 3.6 Sperre privater Netze für alle Dienste
 
 - Test: kein Dienst aus Basis oder Überlagerung mit `network_mode` außer `none`; alle Netze Treiber `bridge`, ohne eigenen Brückennamen, nicht extern.
-- Go-Live N10 (Abnahme 9.1 Punkt 9): aus `api`, `tiler`, `worker`, `harvester`, einem Einmal-Lauf mit dem Image des Release im Projektnetz und dem Proxy je `10.0.0.1` und `169.254.169.254`, aus dem Proxy auch `fc00::1`; zählt nur mit steigendem Zähler von `EARTHX-BLOCKED` (wie M6-05 §5.3). 13 Zeilen `ok` erwartet.
+- Go-Live N9 (Abnahme 9.1 Punkt 9): aus `api`, `tiler`, `worker`, `harvester`, einem Einmal-Lauf mit dem Image des Release im Projektnetz und dem Proxy je `10.0.0.1` und `169.254.169.254`, aus dem Proxy auch `fc00::1`; zählt nur mit steigendem Zähler von `EARTHX-BLOCKED` (wie M6-05 §5.3). 13 Zeilen `ok` erwartet.
 
 ## 4. Tests und Prüfungen in der Sitzung
 
@@ -118,11 +118,20 @@ Nacheinander, nie zwei Läufe gleichzeitig:
 | `ruff check backend`, `lint-imports --config .importlinter`, shellcheck 0.9.0 für `check-secrets.sh`, `setup.sh`, `check.sh`, `docker-user.sh` | siehe PR-Text |
 | `docker compose -f deploy/proxy/compose.check.yaml run --rm --no-deps check` (Caddy 2.11.9, gepinnt) | 52 × `ok`, `alles ok` (15 neue: acht `Seite: …`, sieben `/about/crawler …`) |
 | Gegenprobe: `| html` an einer Spalte entfernt | `FEHLER Seite: Werte aus hosts.yaml nicht maskiert` |
-| Gegenprobe: `obey_robots=False` in `link_policy` | Test der `robots.txt`-Liste rot |
+| Gegenprobe: `obey_robots=False` in `link_policy`; Ortssuche von der Seite genommen | Test der Abrufwege je rot |
 | Gegenprobe: User-Agent aus `x-db-env` entfernt | zehn Dienste rot |
 | `docker compose … config` mit Platzhaltern | jeder Dienst mit User-Agent zeigt `<Name>/dev (+https://…/about/crawler)` |
 
 Frontend unberührt: keine Typprüfung, kein Lint dort.
+
+### 4a. Review vor dem PR
+
+Ein unabhängiger Review des Diffs (Subagent `reviewer`) fand vier Fehler und fünf Hinweise; umgesetzt:
+
+- Seite: „für alle Prozesse zusammen“ stimmte nicht (`api` und `tiler` zählen je Prozess, ohne Abstand; Q9); Text nennt jetzt, wer teilt und wo der Abstand gilt.
+- Seite: der tägliche Health-Check und `materialize`, Ausschnitte und Berechnungen sowie die Ortssuche fehlten in „What we fetch“. Der Test verlangt jetzt **jede** Funktion, die eine `Policy` baut, auf der Seite, nicht nur die mit ausdrücklichem `obey_robots`.
+- Handbuch: die drei Werte standen erst „vor Schritt 19“ in `compose.env`, `check-secrets.sh` (§10 Schritt 8) verlangt sie aber; jetzt N1–N3 vor §10 Schritt 4, damit sind sie auch im Notfallpaket. Woher Otto die Adressen für `A`/`AAAA` und PTR nimmt, steht jetzt dabei; N8 nennt die Folge von Q8.
+- Seite: `robots.txt` mit 421 gilt wie 429 und 5xx; der Harvest ruht nach 60 min Warten bis `Retry-After` bzw. bis zum nächsten Tag (UTC). Kommentar in `setup.sh`: Tabelle nach RFC 3484 (glibc), nicht RFC 6724.
 
 ## 5. Prüflauf für Otto
 
@@ -150,7 +159,7 @@ Erwartet: 52 Zeilen `ok`, darunter acht `Seite: …` und sieben `/about/crawler 
 
 ## 6. Go-Live (für M6-13)
 
-`docs/betrieb.md` §10.2: N1–N7 vor dem ersten Deploy (Schritt 19), N8–N11 danach.
+`docs/betrieb.md` §10.2: N1–N3 vor §10 Schritt 4, N4–N6 vor dem ersten Deploy (Schritt 19), N7–N10 danach.
 
 ## 7. Rückfragen (Fassung 1)
 
@@ -188,25 +197,29 @@ Erwartet: 52 Zeilen `ok`, darunter acht `Seite: …` und sieben `/about/crawler 
 
 ## 7a. Antworten Otto (01.12.2026)
 
-- **Q1 = 1.** Folge: Ändert sich der Name, soll die Prüfung von `robots.txt` auch Regeln für den alten Namen beachten; eigene Aufgabe, `gateway` bleibt hier unverändert (§9). Go-Live-Schritt: Name fest vor dem ersten Harvest vom Server (N2).
+- **Q1 = 1.** Folge: Ändert sich der Name, soll die Prüfung von `robots.txt` auch Regeln für den alten Namen beachten; eigene Aufgabe, `gateway` bleibt hier unverändert (§9). Go-Live-Schritt: Name fest vor dem ersten Harvest vom Server (N1).
 - **Q2 = 1;** ohne Release (lokal) ein fester Wert wie `dev`.
 - **Q3 = 1.**
 - **Q4 = 1** unter zwei Bedingungen: (a) jeder Wert aus `hosts.yaml` im Template ausdrücklich HTML-maskiert, Test mit `<`, `>`, `"` und `&` (§3.1); (b) Beleg, dass der Betriebsklon nach `release.sh` auf dem ausgerollten Commit steht und der Proxy genau diese Datei liest (§2, §3.3); sonst Rückfrage statt `release.sh` zu ändern.
 - **Q5 = 1.**
-- **Q6 = 2:** eigene Subdomain nur für den Server, Name als Variable; Grund: ein späteres CDN vor der Domain (F16) würde Reverse-DNS und Vorwärtseintrag trennen. Go-Live mit `A`/`AAAA`, PTR beim Hoster und Prüfbefehl (N4–N6).
+- **Q6 = 2:** eigene Subdomain nur für den Server, Name als Variable; Grund: ein späteres CDN vor der Domain (F16) würde Reverse-DNS und Vorwärtseintrag trennen. Go-Live mit `A`/`AAAA`, PTR beim Hoster und Prüfbefehl (N3, N5, N6).
 - **Q7 = 1.**
 
 ## 7b. Neue Rückfrage
 
 **Q8 — Wie kommt der Commit des Release in den User-Agent der Dauerdienste?** Befund (§2): `release.sh` startet `api`, `tiler`, `worker`, `harvester` mit `compose.env` und den Images aus der Umgebung, nicht mit `current.env`; `EARTHX_RELEASE_COMMIT` fehlt dort, also trügen sie `…/dev (…)`. Nur Läufe mit `dc` aus dem Handbuch (Harvest-Schritte) trügen den Commit. `release.sh` fasse ich in M6-11 nicht an.
-1. Eine Zeile in `release.sh` (`use_images` exportiert auch `EARTHX_RELEASE_COMMIT`), in einem kleinen PR nach M6-08 und M6-09 oder mit deiner Erlaubnis hier; N9 prüft es **(Empfehlung)**
+1. Eine Zeile in `release.sh` (`use_images` exportiert auch `EARTHX_RELEASE_COMMIT`), in einem kleinen PR nach M6-08 und M6-09 oder mit deiner Erlaubnis hier; N8 prüft es **(Empfehlung)**
 2. Fassung als fester Wert in `compose.env`, von Hand gepflegt (Q2 = 2)
 3. Commit als Build-Argument ins App-Image (braucht `.github/workflows/release.yml`)
+
+**Q9 — Wie viele Prozesse teilen die Grenze je Host?** Befund aus dem Review (§4a): `compose.prod.yaml` setzt `EARTHX_SOURCE_INSTANCES: "1"` in `api` **und** `tiler` (M6-03). Nach M5-36 §5.1 ist der Wert die Zahl der Prozesse `api` und `tiler` **zusammen**; mit 1 nimmt jeder die volle Grenze, zusammen also das Doppelte (z. B. 12 statt 6 Verbindungen zu einem Host mit 6). Die Seite sagt deshalb heute „each keep to it on their own“.
+1. `"2"` in beiden, eine Zeile je Dienst und der Test von M6-03; jeder Prozess nimmt die Hälfte (mindestens 1). Die Seite sagt dann „together“ **(Empfehlung)**
+2. so lassen; die Seite bleibt bei „each on their own“
 
 ## 8. Entscheidungen in der Umsetzung (Claude, gelten bis Otto widerspricht)
 
 - Die Seite zeigt keine IP-Adresse, nur den Namen des Servers; Adressen ändern sich mit einem Umzug, der Name nicht.
-- Kontakt, Name und Name des Servers prüft `check-secrets.sh` nur auf ihre Form; ob die Adresse zustellt, prüft Otto mit einer Probe-Mail (N3).
+- Kontakt, Name und Name des Servers prüft `check-secrets.sh` nur auf ihre Form; ob die Adresse zustellt, prüft Otto mit einer Probe-Mail (N2).
 - Keine Zusage einer Frist auf der Seite („we add it to the table“), weil keine entschieden ist.
 
 ## 9. Folgen (eigene Aufgaben, nicht hier)
@@ -216,6 +229,7 @@ Erwartet: 52 Zeilen `ok`, darunter acht `Seite: …` und sieben `/about/crawler 
 | `robots.txt`-Regeln auch für frühere Namen beachten (Liste früherer Tokens), bevor sich `EARTHX_PUBLIC_NAME` je ändert | Q1; `gateway` |
 | Ein Schalter, der einen Host sofort von allen Abrufen ausnimmt (heute nur über `hosts.yaml` mit bis zu 300 s Abstand) | Beschwerde eines Betreibers, `docs/betrieb.md` §11 |
 | Commit im User-Agent der Dauerdienste | Q8 |
+| Grenze je Host zwischen `api` und `tiler` teilen | Q9 |
 
 ## 10. Quellen
 
@@ -223,4 +237,4 @@ Erwartet: 52 Zeilen `ok`, darunter acht `Seite: …` und sieben `/about/crawler 
 
 **In der Sitzung (M):** Docker 29.9.3, `caddy:2.11.9-alpine` (Digest wie `compose.prod.yaml`): Template mit `readFile`, `splitFrontMatter`, `env` und `html` gegen die echte `hosts.yaml`; Maskierung und Gegenprobe; Verzeichnis-Mount eines Git-Klons über `git checkout` hinweg; `check.sh` vollständig.
 
-**Extern (S, nicht abgerufen):** RFC 9309, RFC 6585, RFC 9110, `gai.conf(5)`, RFC 6724.
+**Extern (S, nicht abgerufen):** RFC 9309, RFC 6585, RFC 9110, `gai.conf(5)`, RFC 3484.
