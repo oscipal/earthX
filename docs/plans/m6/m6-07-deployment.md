@@ -1,6 +1,6 @@
 # M6-07 — Deployment aus `main`
 
-**Stand:** 01.12.2026, **Fassung 3** (Antworten Otto M1–M8 vom 01.12.2026, §9a; PR 1 und PR 2 umgesetzt, §10). **Aufgabe:** M6-07 laut `docs/plans/m6/m6-server-und-konten.md` §5. **Stufe B**, zwei Draft-PRs auf `claude/`-Branches:
+**Stand:** 01.12.2026, **Fassung 4, fertig** (Antworten Otto M1–M8, §9a, und M9, §9c, vom 01.12.2026; PR 1 und PR 2 umgesetzt, §10). **Aufgabe:** M6-07 laut `docs/plans/m6/m6-server-und-konten.md` §5. **Stufe B**, zwei Draft-PRs auf `claude/`-Branches:
 
 - **PR 1 (Images):** Workflow `.github/workflows/release.yml` mit dem Job `images`, die zwei Schritte aus M6-03 H4 im Job `compose-topology` von `ci.yml` (M2 = 1), Tests der Workflow-Definition, dieser Plan, eine Zeile im Entscheidungslog.
 - **PR 2 (Deploy):** auf dem Branch von PR 1, Basis des PRs ist der Branch von PR 1 (M8 = 1); nach dem Merge von PR 1 stelle ich die Basis auf `main` um, bevor Otto merged. Job `deploy` im selben Workflow, `deploy/release.sh`, das Skript für den SSH-Aufruf aus dem Runner, Ergänzung von `deploy/setup.sh` (Benutzer `earthx` für den Deploy), Tests mit Attrappen, `docs/betrieb.md` (§2, §4, §9, §10), Nachträge in `adr/0042` und im M6-Plan.
@@ -302,7 +302,7 @@ Nach §10 Schritt 13 (Secrets fertig), in dieser Reihenfolge [A]:
 | 19 | Repo-Variable `EARTHX_DEPLOY=on`, dann den letzten Lauf von `release.yml` neu starten (oder nächster Merge) | GitHub |
 | 20 | Erster Deploy grün; `SHOW data_checksums` = `on` steht im Log des Laufs (Schritt 5) | GitHub |
 | 21 | **O-M1** (M6-05 §6.1): `measure-tiles` mit `cop-dem-glo-30` über das Rechteck aus M6-01, Zoom 8–12, kalt und warm; Befehl im Handbuch, das Rechteck nur aus Ottos Unterlagen | Server |
-| 22 | **Abnahme 9.1 Punkt 3:** ein Merge kommt ohne Handgriff an (`release.sh status` zeigt den Commit); ein absichtlich roter Release fällt zurück (Weg nach M9, §9b) | GitHub, Server |
+| 22 | **Abnahme 9.1 Punkt 3:** ein Merge kommt ohne Handgriff an (`release.sh status` zeigt den Commit); ein absichtlich roter Release fällt zurück (M9 = 1: `release.sh deploy … --probe-red` von Hand mit der laufenden Fassung, erwartet Exit 2, §9c) | GitHub, Server |
 | 23 | Rückmeldung an M6-13: Ausgabe von `status`, Exit-Codes aus 20 und 22 | — |
 
 ## 7. Reihenfolge
@@ -367,11 +367,11 @@ Nach §10 Schritt 13 (Secrets fertig), in dieser Reihenfolge [A]:
 - **M4 = 1 mit Ergänzung:** bis 30 min warten, dann Exit 4; **`release.sh` hält die gemeinsame Sperre selbst für die ganze Dauer**, damit Harvest, Sicherung und der Neustart nach J3 nicht in einen Deploy laufen; Test dafür (§3.3 Schritt 1, §3.8 Fall 8a).
 - **M5 = 2:** Regel „additiv“ als Nachtrag in `adr/0042`; vor jedem Release mit neuer Migration (eigene oder neue pgstac-Fassung) ein `pg_dump -Fc` lokal auf dem Server, die letzten zwei behalten, nicht hochladen (bleibt M6-08); scheitert der Dump, kein Release; Platz und Dauer in den Plan (§3.3 Schritt 6, §3.4, §3.4a).
 - **M6 = 1:** keine Prüfung der Bescheinigung auf dem Server; Befehl für Otto im Handbuch.
-- **M7 = 1:** roter Release von Hand auf dem Server (§6 Schritt 22). Trägt so nicht, neue Frage M9 (§9b).
+- **M7 = 1:** roter Release von Hand auf dem Server (§6 Schritt 22). Trug so nicht; ersetzt durch M9 = 1 (§9b, §9c).
 - **M8 = 1:** PR 2 auf dem Branch von PR 1. Nach dem Merge von PR 1 setze ich PR 2 auf `main` um (Basis ändern, angleichen falls nötig), bevor Otto merged; steht in beiden PR-Texten.
 - Sonst wie geplant (§9, „Ohne Frage entschieden“).
 
-## 9b. Neue Frage an Otto (nach dem Review von PR 2)
+## 9b. Neue Frage an Otto (nach dem Review von PR 2; beantwortet, §9c)
 
 **M9 — Wie wird der rote Release der Abnahme 9.1 Punkt 3 am Server erzeugt?** M7 = 1 trägt nicht: Mit dem Frontend-Image (`FROM scratch`) an der Stelle des App-Images laufen auch `pgstac-migrate` und `catalog-load` mit ihm, scheitern, und `release.sh` endet mit Exit 1 vor dem Tausch. Der Rückweg nach dem Tausch wird so nie geprüft (Befund des Reviews; meine Lockerung „von Hand jedes Image an jeder Stelle“ ist deshalb wieder heraus).
 
@@ -379,7 +379,10 @@ Nach §10 Schritt 13 (Secrets fertig), in dieser Reihenfolge [A]:
 2. Ein echter PR, der `/health` absichtlich rot macht, gemergt und mit dem nächsten Merge zurückgenommen (prüft den ganzen Weg aus GitHub; `main` zweimal geändert, ein Deploy geht rot)
 3. Von Hand ohne Einmal-Läufe (`--skip-one-shots`) und das Frontend-Image als App-Image (zwei Schalter statt einem, prüft den Rückfall bei einem Image, das nicht startet)
 
-Bis zur Antwort steht Schritt 22.2 im Handbuch als offen; der Rückfall ist ohne Server durch `test_a_red_release_falls_back_to_the_release_before` belegt.
+## 9c. Antwort Otto (01.12.2026)
+
+- **M9 = 1:** `release.sh deploy <commit> <4 Images> --probe-red`, nur von Hand, über SSH abgewiesen (Exit 64). Es rollt die **gerade laufenden** Digests erneut aus (andere: Exit 1); die Regel „nur vorwärts“ gilt dafür nicht, nur für diesen Schalter; keine neue Migration, also kein Dump. Umgesetzt: alle Schritte wie ein Deploy, der Tausch und der Rückweg mit `--force-recreate` (sonst wären beide ohne Wirkung, weil sich an den Diensten nichts ändert), nach dem Tausch gilt der Health-Check als rot. Erwartet Exit 2, danach läuft dieselbe Fassung, `current` und `previous` unverändert, Zeile `probe-red … back-on-current` in `history.log`. Tests: `test_probe_red_rolls_the_running_release_out_again_and_back`, `test_probe_red_is_refused_over_ssh`, `…_only_with_the_running_release`, `…_only_as_the_last_word`, `…_without_a_running_release_changes_nothing`, `test_a_normal_deploy_does_not_recreate`.
+- **Handbuch §10.1:** Schritt 22.2 mit dem Befehl geschlossen; Schritt 14 mit Prüfung und genauem Weg in der Oberfläche (Pakete öffentlich); Schritt 16 und 18 mit der Prüfung des `Match`-Blocks (`sshd -t`, `sshd -T` für `earthx` und den Admin, Versuche mit dem Deploy-Schlüssel, die etwas anderes als `release.sh` ausführen wollen).
 
 ## 10. Umsetzung (PR 1 und PR 2)
 

@@ -461,16 +461,22 @@ Nach Schritt 13, vor dem ersten Harvest-Lauf (M6-10). Plan `docs/plans/m6/m6-07-
 
 | # | Schritt | Wo | Dauer |
 |---|---|---|---|
-| 14 | Nach dem ersten Lauf des Workflows `Release` (er baut ab dem Merge von M6-07 bei jedem Merge, ohne Deploy): die vier Pakete `earthx-postgres`, `earthx-app`, `earthx-search`, `earthx-frontend` je unter *Package settings* → *Change visibility* auf **Public** (M1 = 1; **nicht zurücknehmbar**) | GitHub | 10 min |
+| 14 | Nach dem ersten Lauf des Workflows `Release` (er baut ab dem Merge von M6-07 bei jedem Merge, ohne Deploy): prüfen, ob die vier Pakete öffentlich sind, sonst auf **Public** stellen (M1 = 1; **nicht zurücknehmbar**), unten | GitHub, Server | 15 min |
 | 15 | Deploy-Schlüssel auf Ottos Rechner erzeugen, unten | Ottos Rechner | 5 min |
-| 16 | Öffentlichen Teil auf dem Server eintragen, Host-Key lesen, unten | Server | 10 min |
+| 16 | Öffentlichen Teil auf dem Server eintragen, Host-Key lesen, `Match`-Block von sshd prüfen, unten | Server | 15 min |
 | 17 | Umgebung `production` anlegen, unten | GitHub | 10 min |
-| 18 | Probe des Schlüssels, unten | Ottos Rechner | 5 min |
+| 18 | Probe des Schlüssels: `status` geht, jeder andere Befehl wird abgewiesen, unten | Ottos Rechner | 10 min |
 | 19 | Repo-Variable `EARTHX_DEPLOY` = `on` (*Settings* → *Secrets and variables* → *Actions* → *Variables*, Reiter *Repository*); dann im letzten Lauf von `Release` *Re-run all jobs* (oder nächster Merge) | GitHub | 5 min + Lauf |
 | 20 | Erster Deploy grün; im Log des Jobs `deploy` stehen `data_checksums: on` und `rolled out <commit>`; auf dem Server `release.sh status` | GitHub, Server | 15 min |
 | 21 | **O-M1** (M6-05 §6.1), unten | Server | 20 min |
 | 22 | **Abnahme 9.1 Punkt 3**, unten | GitHub, Server | 20 min |
 | 23 | Rückmeldung an M6-13: Ausgabe von `release.sh status`, Exit-Codes aus 20 und 22, Zeilen aus `history.log` (enthalten keine Secrets, keine Domain) | — | 5 min |
+
+**Schritt 14, Pakete öffentlich** (Bezeichnungen der Oberfläche nach der Doku von GitHub [S], in der Sitzung nicht gesehen):
+
+1. **Prüfen:** GitHub → Profilbild oben rechts → *Your profile* → Reiter *Packages*. Jedes der vier Pakete `earthx-postgres`, `earthx-app`, `earthx-search`, `earthx-frontend` steht dort mit der Marke *Public* bzw. *Private*. Ein Paket fehlt: der Lauf von `Release` war nicht grün, erst das klären.
+2. **Umstellen**, je Paket mit der Marke *Private*: Paket anklicken → rechts *Package settings* → ganz unten *Danger Zone* → *Change visibility* → *Public* wählen → den Namen des Pakets zur Bestätigung eintippen → *I understand the consequences, change package visibility*. Das lässt sich nicht zurücknehmen.
+3. **Gegenprobe vom Server** (als Admin, ohne Anmeldung bei GHCR; die Referenzen stehen in der Zusammenfassung des Laufs von `Release`): für jede der vier Referenzen `sudo docker pull <referenz mit @sha256:…>`. Erwartet: jedes Image kommt; „unauthorized“ oder „denied“ heißt, das Paket ist noch privat. Danach die Images wieder entfernen: `sudo docker image rm <referenz>`.
 
 **Schritt 15, Schlüssel** (PowerShell; ohne Passphrase, weil der Workflow ihn ohne Eingabe nutzt; er darf auf dem Server nur `release.sh`):
 
@@ -488,6 +494,16 @@ awk '{ print "earthx-prod", $1, $2 }' /etc/ssh/ssh_host_ed25519_key.pub
 
 Die letzte Zeile ist der Wert für `DEPLOY_KNOWN_HOST` (nur der Alias `earthx-prod`, keine Adresse). Den Host-Key auf dem Server lesen, nicht per `ssh-keyscan` über das Netz.
 
+Dann den `Match`-Block von sshd prüfen (`setup.sh` bricht schon ab, wenn er nicht wirkt; das hier ist die Gegenprobe von Hand):
+
+```bash
+sudo sshd -t && echo syntax-ok
+sudo sshd -T -C user=earthx,host=localhost,addr=127.0.0.1 | grep -E '^(forcecommand|permittty|allowtcpforwarding|x11forwarding|permittunnel) '
+sudo sshd -T -C user="$USER",host=localhost,addr=127.0.0.1 | grep -E '^(forcecommand|allowtcpforwarding) '
+```
+
+Erwartet: `syntax-ok`; für `earthx` `forcecommand /srv/earthx/betrieb/deploy/release.sh`, `permittty no`, `allowtcpforwarding no`, `x11forwarding no`, `permittunnel no`; für den Admin `forcecommand none` und `allowtcpforwarding local`. Weicht etwas ab: kein Go-Live, `setup.sh` erneut und den Drop-in `/etc/ssh/sshd_config.d/00-earthx.conf` ansehen.
+
 **Schritt 17, Umgebung** (*Settings* → *Environments* → *New environment* `production`):
 
 - *Deployment branches and tags*: *Selected branches and tags*, Regel `main`; **keine** *Required reviewers* (F5 = 1);
@@ -500,10 +516,12 @@ Die letzte Zeile ist der Wert für `DEPLOY_KNOWN_HOST` (nur der Alias `earthx-pr
 ```powershell
 ssh -i $env:TEMP\earthx-deploy -o IdentitiesOnly=yes earthx@earthx status
 ssh -i $env:TEMP\earthx-deploy -o IdentitiesOnly=yes earthx@earthx bash
-ssh -i $env:TEMP\earthx-deploy -o IdentitiesOnly=yes earthx@earthx
+ssh -i $env:TEMP\earthx-deploy -o IdentitiesOnly=yes earthx@earthx cat /etc/hostname
+ssh -i $env:TEMP\earthx-deploy -o IdentitiesOnly=yes earthx@earthx deploy 0 --probe-red
+ssh -t -i $env:TEMP\earthx-deploy -o IdentitiesOnly=yes earthx@earthx
 ```
 
-Erwartet: die erste zeigt `no release yet`; die zweite und dritte enden mit `usage: release.sh …` und Exit 64, ohne Shell. Bekommt eine davon eine Shell: Schritt 16 und `setup.sh` (Drop-in mit `Match User earthx`) prüfen, kein Go-Live.
+Erwartet: die erste zeigt `no release yet`; alle anderen enden mit `usage: release.sh …` (Exit 64), ohne Shell und ohne Ausgabe des Befehls; die letzte meldet zusätzlich, dass kein Terminal vergeben wird. Bekommt eine davon eine Shell oder führt sie den Befehl aus: Schritt 16 und `setup.sh` prüfen, kein Go-Live.
 
 **Schritt 21, O-M1:** `measure-tiles` mit `cop-dem-glo-30` über das Rechteck aus M6-01 (aus Ottos Unterlagen, nie im Repo oder Log; das Skript gibt es nicht aus), Zoom 8–12, zweimal hintereinander (kalt, dann warm); dazu Q0 zum Host des Buckets wie `messung.sh` in M6-01. Als `earthx` mit `dc` aus dem Kopf dieses Handbuchs, die gemeinsame Sperre gehalten:
 
@@ -517,5 +535,15 @@ Auswertung nach M6-05 §6.1; Ergebnis als Zeile in die Rückmeldung (Schritt 23)
 **Schritt 22, Abnahme 9.1 Punkt 3:**
 
 1. **Ohne Handgriff:** einen kleinen PR (z. B. Doku) mergen; nach grüner CI zeigt der Lauf `Release` beide Jobs grün und `release.sh status` den neuen Commit.
-2. **Absichtlich rot:** Weg offen, Frage M9 im Plan `docs/plans/m6/m6-07-deployment.md` §9b. Der Weg aus M7 = 1 (Frontend-Image an der Stelle des App-Images) endet schon bei `pgstac-migrate` mit Exit 1 und erreicht den Rückweg nicht. Ohne Server belegt den Rückfall der Test `test_a_red_release_falls_back_to_the_release_before`.
+2. **Absichtlich rot** (M9 = 1): auf dem Server als `earthx` die laufende Fassung mit `--probe-red`. Das Skript läuft alle Schritte (Secrets, Pull, Prüfsummen, Einmal-Läufe; ohne Dump, weil nichts neu ist), startet die Dienste mit denselben Images neu, wertet den Health-Check danach als rot und geht den echten Rückweg, wieder mit Neustart. Über SSH lehnt es den Schalter ab.
+
+   ```bash
+   . /var/lib/earthx/release/current.env
+   /srv/earthx/betrieb/deploy/release.sh status > /tmp/vorher.txt
+   /srv/earthx/betrieb/deploy/release.sh deploy "$EARTHX_RELEASE_COMMIT" "$EARTHX_IMAGE_POSTGRES" "$EARTHX_IMAGE_APP" "$EARTHX_IMAGE_SEARCH" "$EARTHX_IMAGE_FRONTEND" --probe-red; echo "exit $?"
+   /srv/earthx/betrieb/deploy/release.sh status | diff /tmp/vorher.txt - && echo unveraendert; rm /tmp/vorher.txt
+   tail -n 1 /var/lib/earthx/release/history.log
+   ```
+
+   Erwartet: `exit 2`, „probe-red: the health check counts as red“ und „back on <commit>“, `unveraendert`, in `history.log` `probe-red <commit> back-on-current`, `dc ps` alle Dienste gesund. Die Dienste starten zweimal neu (Sekunden bis wenige Minuten Ausfall); darum zu einer ruhigen Zeit.
 3. Danach `release.sh status`: der Commit aus 1 läuft.
