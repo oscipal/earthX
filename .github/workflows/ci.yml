@@ -415,6 +415,7 @@ jobs:
           digest="sha256:$(printf '0%.0s' $(seq 64))"
           EARTHX_IMAGE_POSTGRES="ghcr.io/ci/earthx-postgres@$digest" \
           EARTHX_IMAGE_APP="ghcr.io/ci/earthx-app@$digest" \
+          EARTHX_IMAGE_WORKER="ghcr.io/ci/earthx-worker@$digest" \
           EARTHX_IMAGE_SEARCH="ghcr.io/ci/earthx-search@$digest" \
           EARTHX_IMAGE_FRONTEND="ghcr.io/ci/earthx-frontend@$digest" \
           EARTHX_DOMAIN=ci.invalid EARTHX_ACME_CA=https://acme.invalid/directory \
