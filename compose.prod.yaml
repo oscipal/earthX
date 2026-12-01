@@ -3,14 +3,19 @@
 #   docker compose -f docker-compose.yml -f compose.prod.yaml <command>
 #
 # docker-compose.yml stays the one topology for local runs and CI. This file changes only what differs on the server:
-# images by digest instead of `build`, no published port, restart, limits, rotated logs, Postgres for 64 GB with data
-# checksums, and the provider's S3 instead of Garage (adr/0012 K7). Every service of docker-compose.yml has an entry
-# here; backend/tests/compose/test_compose_prod.py fails for a new service of the base file until it has one.
+# images by digest instead of `build`, no published port except the proxy's, restart, limits, rotated logs, Postgres for
+# 64 GB with data checksums, and the provider's S3 instead of Garage (adr/0012 K7). Every service of docker-compose.yml
+# has an entry here; backend/tests/compose/test_compose_prod.py fails for a new service of the base file until it has
+# one.
 #
-# Needs Docker Compose 2.24.4 or newer (`!reset`, `!override`). No value of a secret, no address of our server and no
-# domain in this file. What the server provides is a required variable: an unset or empty one stops every compose
-# command with this overlay, so nothing falls back to a local build or to Garage.
-#   EARTHX_IMAGE_POSTGRES, EARTHX_IMAGE_APP, EARTHX_IMAGE_SEARCH, EARTHX_IMAGE_WORKER   image references with digest (M6-07)
+# Needs Docker Compose 2.24.4 or newer (`!reset`, `!override`) and, for the proxy's image mount, Docker Engine 28.1 or
+# newer. No value of a secret, no address of our server and no domain in this file. What the server provides is a
+# required variable: an unset or empty one stops every compose command with this overlay, so nothing falls back to a
+# local build or to Garage.
+#   EARTHX_IMAGE_POSTGRES, EARTHX_IMAGE_APP, EARTHX_IMAGE_SEARCH, EARTHX_IMAGE_WORKER, EARTHX_IMAGE_FRONTEND
+#                        image references with digest (M6-07)
+#   EARTHX_DOMAIN        the public name, without scheme; the public addresses of api derive from it (M6-04)
+#   EARTHX_ACME_CA       the ACME directory of Let's Encrypt: staging first, then production (M6-04)
 #   EARTHX_SECRETS_DIR   absolute directory outside the checkout that holds the key files (M6-06)
 #   S3_BUCKET            the bucket in the Hetzner Object Storage (M6-06)
 #
@@ -64,6 +69,10 @@ x-s3-env: &s3-env
   S3_PUBLIC_ENDPOINT: https://fsn1.your-objectstorage.com
   S3_REGION: fsn1
   S3_BUCKET: ${S3_BUCKET:?the bucket in the Hetzner Object Storage (M6-06)}
+
+# M6-04: the one origin of the proxy. The sitemap, robots.txt and the `tiles` link of a results document name it; the
+# proxy passes /results on to the tiler, so the tiler has no address of its own.
+x-public-url: &public-url https://${EARTHX_DOMAIN:?the public name of the platform, without scheme (M6-04)}
 
 services:
   postgres:
@@ -187,6 +196,8 @@ services:
       <<: *s3-env
       EARTHX_PROFILE: cloud
       EARTHX_SOURCE_INSTANCES: "1"
+      EARTHX_PUBLIC_URL: *public-url
+      EARTHX_TILER_URL: *public-url
     # The key files of M6-06 at the paths docker-compose.yml names in S3_*_KEY_FILE.
     volumes: !reset []
     secrets:
@@ -263,8 +274,54 @@ services:
       resources:
         limits: {memory: 4g, cpus: "2"}
 
-  # proxy (M6-04): the one service with published ports (80, 443). It serves the static files of the frontend image
-  # (frontend/Dockerfile) and passes the paths of frontend/vite.config.ts on to api and tiler.
+  # M6-04 (docs/plans/m6/m6-04-proxy-tls.md): the one service with published ports. Caddy with TLS from Let's Encrypt
+  # serves the files of the frontend image and passes the paths of frontend/vite.config.ts on to api and tiler
+  # (deploy/proxy/Caddyfile). The frontend image is mounted, not copied: a new digest of it recreates this container.
+  proxy:
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      EARTHX_DOMAIN: ${EARTHX_DOMAIN:?the public name of the platform, without scheme (M6-04)}
+      EARTHX_ACME_CA: ${EARTHX_ACME_CA:?the ACME directory of Let's Encrypt, staging first (M6-04)}
+      S3_PUBLIC_ENDPOINT: https://fsn1.your-objectstorage.com
+    volumes:
+      - ./deploy/proxy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - type: image
+        source: ${EARTHX_IMAGE_FRONTEND:?the frontend image with digest (M6-07)}
+        target: /srv
+        image:
+          subpath: srv
+      # Certificates and the ACME account: lost, they would be requested again and count against Let's Encrypt's limits.
+      - proxy-data:/data
+      - proxy-config:/config
+      - proxy-logs:/var/log/caddy
+    secrets:
+      - source: proxy-basic-auth
+        target: /run/secrets/proxy-basic-auth
+    # L2 = 1: `edge` carries IPv4 and IPv6 and is the proxy's gateway, so a visitor over IPv6 arrives with their own
+    # address, not with the one of Docker's userland proxy. `default` reaches api and tiler, IPv4 only like every
+    # other service. gw_priority needs Docker Engine 28.
+    networks:
+      edge:
+        gw_priority: 1
+      default: {}
+    logging: *logging
+    deploy:
+      resources:
+        limits: {memory: 512m, cpus: "2"}
+
+networks:
+  edge:
+    enable_ipv6: true
+
+volumes:
+  proxy-data:
+  proxy-config:
+  proxy-logs:
 
 # The key files of each process, written by Otto (M6-06), mode 0600, outside the checkout.
 secrets:
@@ -280,3 +337,6 @@ secrets:
     file: ${EARTHX_SECRETS_DIR:?absolute directory of the key files (M6-06)}/s3-jobs/access_key
   s3-jobs-secret-key:
     file: ${EARTHX_SECRETS_DIR:?absolute directory of the key files (M6-06)}/s3-jobs/secret_key
+  # `<user> <bcrypt hash>` of the lock until M6-12 (F6 = 1).
+  proxy-basic-auth:
+    file: ${EARTHX_SECRETS_DIR:?absolute directory of the key files (M6-06)}/proxy/basic_auth

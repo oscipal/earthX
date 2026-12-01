@@ -154,6 +154,8 @@ Docker wertet `DOCKER-USER` vor den eigenen Regeln aus und ändert sie nie [P\*,
 3. **Eingehend von außen zu einem Container:** nur Port 80/443 nach der ursprünglichen Zieladresse (`--ctorigdstport`, wie in der Docker-Doku); alles andere `DROP`. Das hält auch einen aus Versehen veröffentlichten Port zu.
 4. Fehlt Dockers Sprung `FORWARD → DOCKER-USER` (anderes Firewall-Backend, z. B. das experimentelle nftables-Backend ab Docker 29, das keine `DOCKER-USER`-Kette kennt [P\*]), bricht das Skript ab, statt still nichts zu schützen.
 
+**Nachtrag M6-04 (01.12.2026, L2 = 1):** Mit dem IPv6-Netz des Proxys sperrt die Liste für IPv6 zusätzlich `::/96` (statt `::/127`), NAT64 (`64:ff9b::/96`, `64:ff9b:1::/48`), 6to4 (`2002::/16`), `2001::/23` (u. a. Teredo, Benchmarking), `100::/64` und `fec0::/10`; `daemon.json` setzt `ip6tables` ausdrücklich (`docs/plans/m6/m6-04-proxy-tls.md` §2.11).
+
 Das ist B8 Stufe 2 auf Netzebene ohne Code. Die Prüfungen des `gateway` bleiben; der Filter gilt auch für einen Prozess, der sie umgeht. Der Weg zum eigenen Objektspeicher (öffentlicher Endpunkt des Anbieters) ist nicht betroffen.
 
 ### 3.5 Hetzner-Firewall für dedizierte Server
