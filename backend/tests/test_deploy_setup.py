@@ -63,11 +63,22 @@ def test_every_file_setup_installs_is_in_the_repo() -> None:
         assert (DEPLOY / rel).is_file(), rel
 
 
+# Hosts of others that deploy/ may name: where setup.sh fetches from, and for the check of the proxy (M6-04) the
+# container itself, Let's Encrypt's staging directory and the public endpoint of the object store (M6-03 §2.5).
+PUBLIC_HOSTS = {
+    "github.com",
+    "download.docker.com",
+    "localhost",
+    "acme-staging-v02.api.letsencrypt.org",
+    "fsn1.your-objectstorage.com",
+}
+
+
 @pytest.mark.parametrize("path", sorted(DEPLOY.rglob("*.*")), ids=lambda p: p.name)
 def test_no_address_host_name_or_secret_of_ours(path: Path) -> None:
     body = text(path)
     hosts = set(re.findall(r"https?://([^/\s\"']+)", body))
-    assert hosts <= {"github.com", "download.docker.com"}, hosts
+    assert hosts <= PUBLIC_HOSTS, hosts
     for literal in re.findall(r"\b\d{1,3}(?:\.\d{1,3}){3}\b", body):
         address = ipaddress.ip_address(literal)
         assert not address.is_global or address.is_multicast, f"{path.name}: {literal}"

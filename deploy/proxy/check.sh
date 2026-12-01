@@ -1,0 +1,132 @@
+#!/bin/sh
+# Runs deploy/proxy/Caddyfile without a domain, server or stack (M6-04, plan §5): inside one throwaway container of the
+# pinned Caddy image, started by compose.check.yaml with `docker compose ... run --rm --no-deps check`. Stand-ins answer
+# for api and tiler, the frontend is two small files and the domain is `localhost` with Caddy's own CA, so nothing
+# leaves the container. Prints one line per check, `ok ...` or `FEHLER ...`, without addresses; exits 1 on a failure.
+set -u
+
+CADDYFILE=/etc/caddy/Caddyfile
+ORIGIN=https://localhost
+WORK=$(mktemp -d)
+H=$WORK/headers
+B=$WORK/body
+fails=0
+
+ok() { printf 'ok      %s\n' "$*"; }
+bad() { printf 'FEHLER  %s\n' "$*"; fails=$((fails + 1)); }
+expect() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1: erwartet [$3], bekommen [$2]"; fi; }
+
+# get PATH [wget options]: the response of $ORIGIN/PATH, its headers in $H and its body in $B.
+get() {
+  path=$1
+  shift
+  : >"$H"
+  : >"$B"
+  wget -S -q -T 10 -O "$B" "$@" "$ORIGIN$path" 2>"$H"
+  status=$(sed -n 's/^  HTTP\/[0-9.]* \([0-9][0-9][0-9]\).*/\1/p' "$H" | tail -n 1)
+}
+# header NAME: every value of that header in the last response, one per line.
+header() { sed -n "s/^  $1: //Ip" "$H" | tr -d '\r'; }
+# paths NAME: the paths of the matcher @NAME in the Caddyfile, `/x/*` as `/x/sub`.
+paths() { sed -n "s/^[[:space:]]*@$1 path //p" "$CADDYFILE" | tr ' ' '\n' | sed 's#/\*$#/sub#'; }
+
+# Stand-ins at the addresses compose.check.yaml gives the names api and tiler.
+caddy respond --listen 127.0.0.2:8000 --header 'X-Stand-In: api' --body api >/dev/null 2>&1 &
+caddy respond --listen 127.0.0.3:8000 --header 'X-Stand-In: tiler' --header 'Content-Type: image/png' \
+  --header 'Cache-Control: public, max-age=3600' --header 'ETag: "tile-1"' \
+  --header 'X-Content-Type-Options: stand-in' --body "$(head -c 2048 /dev/zero | tr '\0' 't')" >/dev/null 2>&1 &
+
+mkdir -p /srv/assets /run/secrets
+printf '<!doctype html><title>check</title>\n' >/srv/index.html
+head -c 4096 /dev/zero | tr '\0' 'a' >/srv/assets/app-check.js
+printf 'check %s\n' "$(caddy hash-password --plaintext check)" >/run/secrets/proxy-basic-auth
+AUTH="Authorization: Basic $(printf 'check:check' | base64)"
+
+caddy start --config "$CADDYFILE" --adapter caddyfile >"$WORK/caddy.log" 2>&1 || {
+  cat "$WORK/caddy.log"
+  bad 'Caddy startet nicht mit der Caddyfile'
+  exit 1
+}
+i=0
+until get /health && [ "$status" = 200 ]; do
+  i=$((i + 1))
+  [ "$i" -lt 30 ] || { bad 'Caddy antwortet nicht'; exit 1; }
+  sleep 1
+done
+
+# Lock (F6 = 1): only /health is open.
+get /health
+expect '/health ohne Anmeldung' "$status $(header X-Stand-In)" '200 api'
+for p in / /assets/app-check.js $(paths api) $(paths tiler); do
+  get "$p"
+  [ "$status" = 401 ] || bad "$p ohne Anmeldung: $status statt 401"
+done
+ok 'alles ausser /health verlangt eine Anmeldung'
+get /stac --header 'Authorization: Basic d3Jvbmc6d3Jvbmc='
+expect 'falsches Passwort' "$status" 401
+
+# Routes: every path of @api and @tiler reaches its stand-in, everything else is a file of the frontend.
+for name in api tiler; do
+  for p in $(paths "$name"); do
+    get "$p" --header "$AUTH"
+    [ "$status $(header X-Stand-In)" = "200 $name" ] || bad "$p: $status $(header X-Stand-In) statt $name"
+  done
+  ok "alle Pfade von @$name gehen an $name"
+done
+get / --header "$AUTH"
+expect '/ liefert index.html' "$status $(head -c 15 "$B")" '200 <!doctype html>'
+expect 'index.html wird jedes Mal geprueft' "$(header Cache-Control)" 'no-cache'
+get /no-such-page --header "$AUTH"
+expect 'unbekannter Pfad' "$status" 404
+
+# Headers on the page, on api and on tiler; a header of the same name from upstream is replaced, not doubled.
+for p in / /stac /collections/x/tiles/1/2/3.png; do
+  get "$p" --header "$AUTH"
+  expect "$p HSTS" "$(header Strict-Transport-Security)" 'max-age=31536000'
+  expect "$p X-Content-Type-Options" "$(header X-Content-Type-Options)" 'nosniff'
+  expect "$p Referrer-Policy" "$(header Referrer-Policy)" 'strict-origin-when-cross-origin'
+  csp=$(header Content-Security-Policy-Report-Only)
+  case $csp in
+    "default-src 'self';"*"connect-src 'self'"*"$S3_PUBLIC_ENDPOINT;"*) ok "$p CSP berichtet" ;;
+    *) bad "$p CSP: [$csp]" ;;
+  esac
+  expect "$p keine erzwungene CSP" "$(header Content-Security-Policy)" ''
+  expect "$p kein Server-Kopf" "$(header Server)" ''
+done
+
+# Tiles: cache headers as the tiler set them, no compression of an image.
+get /collections/x/tiles/1/2/3.png --header "$AUTH" --header 'Accept-Encoding: gzip, zstd'
+expect 'Kachel Cache-Control' "$(header Cache-Control)" 'public, max-age=3600'
+expect 'Kachel ETag' "$(header ETag)" '"tile-1"'
+expect 'Kachel unkomprimiert' "$(header Content-Encoding)" ''
+get /assets/app-check.js --header "$AUTH" --header 'Accept-Encoding: gzip'
+expect 'JavaScript komprimiert' "$(header Content-Encoding)" 'gzip'
+expect 'Assets unveraenderlich' "$(header Cache-Control)" 'public, max-age=31536000, immutable'
+
+# HTTP goes to HTTPS.
+printf 'GET /stac HTTP/1.0\r\nHost: localhost\r\n\r\n' | nc -w 5 127.0.0.1 80 | tr -d '\r' >"$H"
+code=$(sed -n '1s/^HTTP\/[0-9.]* \([0-9]*\).*/\1/p' "$H")
+expect 'HTTP leitet um' "$code $(sed -n 's/^Location: //p' "$H")" '308 https://localhost/stac'
+
+# Access log (F10 = 1): masked addresses, no query, no headers, no health checks.
+get '/stac/search?bbox=1.5,2.5,3.5,4.5' --header "$AUTH"
+log=/var/log/caddy/access.log
+sleep 1
+if [ -s "$log" ]; then
+  if grep -q '"remote_ip":"127.0.0.0"' "$log"; then ok 'Log: Adresse gekuerzt'; else bad 'Log: ungekuerzt'; fi
+  if grep -Eq '127\.0\.0\.[1-9]|bbox|"headers"|Authorization|"/health' "$log"; then
+    bad 'Log: volle Adresse, Abfrage, Kopfzeilen oder /health'
+  else
+    ok 'Log: ohne volle Adresse, Abfrage, Kopfzeilen und /health'
+  fi
+  if grep -q '"uri":"/stac/search?"' "$log"; then ok 'Log: Pfad ohne Abfrage'; else bad 'Log: Pfad der Suche fehlt'; fi
+else
+  bad 'Log fehlt'
+fi
+
+caddy stop >/dev/null 2>&1
+if [ "$fails" -gt 0 ]; then
+  printf '%s Abweichung(en)\n' "$fails"
+  exit 1
+fi
+printf 'alles ok\n'
