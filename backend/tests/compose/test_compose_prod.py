@@ -59,8 +59,9 @@ PROD = PROD_FILE["services"]
 # the checkout, so each needs at least its image by digest.
 WITHOUT_ENTRY: dict[str, str] = {}
 
-# Services of this overlay that docker-compose.yml does not have. M6-04 adds the proxy, the one with ports.
-OWN_SERVICES: frozenset[str] = frozenset()
+# Services of this overlay that docker-compose.yml does not have: the proxy of M6-04, the one with ports
+# (backend/tests/compose/test_proxy.py).
+OWN_SERVICES: frozenset[str] = frozenset({"proxy"})
 
 # Garage is the local store only (adr/0012 K7, adr/0042 §9.1).
 REMOVED = {"objectstore", "objectstore-secrets", "objectstore-init"}
@@ -78,8 +79,8 @@ IMAGE_VARIABLES = {
 S3_SERVICES = {"api": "s3-api", "tiler": "s3-tiler", "worker": "s3-jobs"}
 S3_ENDPOINT = "https://fsn1.your-objectstorage.com"
 
-# AX42-1: 64 GB, 16 threads (adr/0042 §4.2). The long-running services plus the largest one-off step leave this much
-# for the proxy, the system and the page cache outside the containers.
+# AX42-1: 64 GB, 16 threads (adr/0042 §4.2). The long-running services, the proxy and the largest one-off step leave
+# this much for the system and the page cache outside the containers.
 HOST_MEMORY = 64 * 2**30
 HOST_RESERVE = 8 * 2**30
 HOST_THREADS = 16
@@ -179,7 +180,7 @@ def test_each_service_has_limits_and_rotated_logs(name: str) -> None:
 def test_the_limits_fit_the_server() -> None:
     long_running = [name for name in KEPT if "healthcheck" in BASE[name]]
     one_off = [name for name in KEPT if name not in long_running]
-    total = sum(_bytes(_limits(name)["memory"]) for name in long_running)
+    total = sum(_bytes(_limits(name)["memory"]) for name in [*long_running, *OWN_SERVICES])
     total += max(_bytes(_limits(name)["memory"]) for name in one_off)
     assert total <= HOST_MEMORY - HOST_RESERVE, f"{total / 2**30:.0f} GB of limits on a 64 GB server"
 
@@ -251,7 +252,8 @@ def test_no_other_service_gets_a_store_key() -> None:
 
 def test_the_key_files_lie_outside_the_checkout() -> None:
     secrets = PROD_FILE["secrets"]
-    assert set(secrets) == {f"{own}-{part}" for own in S3_SERVICES.values() for part in ("access-key", "secret-key")}
+    keys = {f"{own}-{part}" for own in S3_SERVICES.values() for part in ("access-key", "secret-key")}
+    assert set(secrets) == keys | {"proxy-basic-auth"}
     for name, entry in secrets.items():
         assert set(entry) == {"file"}, f"{name}: only a file, never an inline value"
         assert re.fullmatch(r"\$\{EARTHX_SECRETS_DIR:\?[^}]+\}/[a-z0-9-]+/[a-z_]+", entry["file"]), name
