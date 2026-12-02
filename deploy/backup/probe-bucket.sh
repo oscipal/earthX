@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Probes of the backup bucket at Scaleway, once after it is set up (M6-08 N1; docs/betrieb.md §10.2 step 9).
+# Probes of the backup bucket at Scaleway, once after it is set up (M6-08 N1; docs/betrieb.md §10.3 step 9).
 #
 #   bash probe-bucket.sh
 #
-# Runs in the container of the AWS CLI on Otto's computer (docs/betrieb.md §10.2). Asks for the region, the bucket,
+# Runs in the container of the AWS CLI on Otto's computer (docs/betrieb.md §10.3). Asks for the region, the bucket,
 # the key of the application earthx-backup and Otto's own short-lived key, without echo; prints one line per probe,
 # `ok` or `FAIL`, never a key or the bucket. Every write it tries with the application's key sends what is there
 # already (the same lock, lifecycle and policy), so a probe that wrongly succeeds changes nothing. The probe objects

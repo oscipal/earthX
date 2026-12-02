@@ -46,7 +46,12 @@ import json, os, pathlib, sys, time
 
 args = sys.argv[1:]
 scenario = json.loads(pathlib.Path(os.environ["FAKE_SCENARIO"]).read_text())
-entry = {"args": args, "app": os.environ.get("EARTHX_IMAGE_APP"), "postgres": os.environ.get("EARTHX_IMAGE_POSTGRES")}
+entry = {
+    "args": args,
+    "app": os.environ.get("EARTHX_IMAGE_APP"),
+    "postgres": os.environ.get("EARTHX_IMAGE_POSTGRES"),
+    "commit": os.environ.get("EARTHX_RELEASE_COMMIT"),
+}
 
 def step():
     if args[:1] == ["pull"]:
@@ -982,3 +987,32 @@ def test_the_form_of_four_images_from_before_the_worker_image_is_refused(release
     four = [r for name, r in zip(IMAGES, refs("one"), strict=True) if name != "worker"]
     assert release.run("deploy", release.commits["c2"], *four).returncode == 64
     assert release.steps() == []
+
+
+# --- the release's commit in the User-Agent (M6-11 Q8) -------------------------------------------------------------
+
+
+def _commits_of_the_swaps(release: Release) -> list[str | None]:
+    return [c["commit"] for c in release.calls() if c["step"] == "up-long"]
+
+
+def test_the_long_running_services_get_the_commit_of_their_release(release: Release) -> None:
+    """compose.prod.yaml puts EARTHX_RELEASE_COMMIT into the User-Agent; without it the services would send `dev`."""
+    assert release.deploy("c1", "one").returncode == 0
+    assert _commits_of_the_swaps(release) == [release.commits["c1"]]
+
+
+def test_the_way_back_swaps_with_the_commit_it_goes_back_to(release: Release) -> None:
+    assert release.deploy("c1", "good").returncode == 0
+    release.scenario(unhealthy=[ref("app", "red")])
+    release.forget_calls()
+    assert release.deploy("c2", "red").returncode == 2
+    assert _commits_of_the_swaps(release) == [release.commits["c2"], release.commits["c1"]]
+
+
+def test_a_rollback_swaps_with_the_previous_commit(release: Release) -> None:
+    for commit, tag in (("c1", "one"), ("c2", "two")):
+        release.deploy(commit, tag)
+    release.forget_calls()
+    assert release.run("rollback", ssh=True).returncode == 0
+    assert _commits_of_the_swaps(release) == [release.commits["c1"]]

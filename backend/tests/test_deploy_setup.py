@@ -91,8 +91,9 @@ PUBLIC_HOSTS = {
 @pytest.mark.parametrize("path", sorted(DEPLOY.rglob("*.*")), ids=lambda p: p.name)
 def test_no_address_host_name_or_secret_of_ours(path: Path) -> None:
     body = text(path)
-    # A shell variable (`https://$domain/health` in release.sh, M6-07) names no host in the file.
-    hosts = {host for host in re.findall(r"https?://([^/\s\"']+)", body) if not host.startswith("$")}
+    # A shell variable (`https://$domain/health` in release.sh, M6-07) or a value of a template (`{{ $domain | html }}`
+    # on the page of M6-11) names no host in the file.
+    hosts = {host for host in re.findall(r"https?://([^/\s\"']+)", body) if not host.startswith(("$", "{{"))}
     assert hosts <= PUBLIC_HOSTS, hosts
     for literal in re.findall(r"\b\d{1,3}(?:\.\d{1,3}){3}\b", body):
         address = ipaddress.ip_address(literal)
@@ -445,3 +446,15 @@ def test_no_reboot_while_a_run_holds_the_lock(tmp_path: Path, mode: str) -> None
     (tmp_path / "lock").touch()
     holder = f'exec 8<"{tmp_path / "lock"}"; flock {mode} 8;'
     assert _reboot(tmp_path, holder) == "reboot: postponed, lock held\n"
+
+
+def test_the_host_takes_ipv4_first() -> None:
+    """M6-11 Q7 = 1: git, apt and curl of the host go out over IPv4 where a name has both (GitHub has IPv4 only)."""
+    setup = SETUP.read_text(encoding="utf-8")
+    match = re.search(r"^put /etc/gai\.conf 0644 <<'EOF' \|\| true\n(.*?)^EOF$", setup, re.S | re.M)
+    assert match
+    rules = {prefix: int(value) for prefix, value in re.findall(r"^precedence\s+(\S+)\s+(\d+)$", match[1], re.M)}
+    mapped = rules.pop("::ffff:0:0/96")
+    assert mapped > max(rules.values())
+    assert set(rules) == {"::1/128", "::/0", "2002::/16", "::/96"}, "the whole table: one line replaces glibc's default"
+

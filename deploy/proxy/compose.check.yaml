@@ -15,10 +15,17 @@ services:
       EARTHX_DOMAIN: localhost
       EARTHX_ACME_CA: https://acme-staging-v02.api.letsencrypt.org/directory
       S3_PUBLIC_ENDPOINT: https://fsn1.your-objectstorage.com
+      # The page /about/crawler (M6-11); contact and server name full of what HTML must escape.
+      EARTHX_PUBLIC_NAME: Probe
+      EARTHX_CONTACT: a"b<c>&d@probe.invalid
+      EARTHX_SERVER_NAME: srv'<i>&.probe.invalid
     extra_hosts:
       - "api:127.0.0.2"
       - "tiler:127.0.0.3"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - ./check.sh:/check/check.sh:ro
+      - ./about:/var/www/about:ro
+      # check.sh copies hosts.yaml to /var/www/catalog, then swaps in one full of what HTML must escape.
+      - ../../backend/catalog:/check/catalog:ro
     network_mode: none

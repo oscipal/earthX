@@ -1047,7 +1047,7 @@ def test_no_command_of_the_manual_restores_with_pg_restore_alone() -> None:
             assert not re.search(r"\bpg_restore\b(?!.*-f -)", line), line
 
 
-# --- the probes of the bucket (docs/betrieb.md §10.2) ----------------------------------------------------------------
+# --- the probes of the bucket (docs/betrieb.md §10.3) ----------------------------------------------------------------
 
 PROBE = REPO / "deploy" / "backup" / "probe-bucket.sh"
 

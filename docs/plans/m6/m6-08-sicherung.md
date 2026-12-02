@@ -96,7 +96,7 @@ Gemessen am 01.12.2026 in der Sitzung mit Postgres 16.15, PostGIS 3.4.2, pgstac 
 
 ## 4. Restore-Test und Wiederherstellung (PR 2)
 
-**In PR 2:** `deploy/backup/earthx-backup.sh` (`restore-test`, `restore`), `deploy/backup/pg-steps.sh` (`count`, `restore-globals`, `restore`, `check`, `empty`, `roundtrip`, `compare`), `deploy/systemd/earthx-restore-test.{service,timer}`, `deploy/setup.sh` (Units), Tests, `docs/betrieb.md` §1, §11.3, §11.4, dieser Plan (§4a, §9).
+**In PR 2:** `deploy/backup/earthx-backup.sh` (`restore-test`, `restore`), `deploy/backup/pg-steps.sh` (`count`, `restore-globals`, `restore`, `check`, `empty`, `roundtrip`, `compare`), `deploy/systemd/earthx-restore-test.{service,timer}`, `deploy/setup.sh` (Units), Tests, `docs/betrieb.md` §1, §12.3, §12.4, dieser Plan (§4a, §9).
 
 `earthx-backup restore-test` (monatlich, Timer):
 
@@ -133,7 +133,7 @@ Gemessen am 01.12.2026 in der Sitzung mit Postgres 16.15, PostGIS 3.4.2, pgstac 
 | `restore` in die gefüllte Datenbank | verweigert („holds 71 table(s)“: ohne `spatial_ref_sys`, die PostGIS gehört) |
 | `restore` in einen neuen, leeren Container | Exit 0; `differences 0`. Danach echt `pypgstac migrate` und `catalog-load` gegen die Wiederherstellung: Exit 0; `data_checksums` `on`, 400 Items, `search_path` der Rollen `pgstac_*`, Suche über pgstac 400 Treffer |
 
-Nicht in der Sitzung: echtes `catalog-load` im Image `search` im Wegwerf-Netz, echtes Scaleway, die Größe von Ottos Daten. Das zeigen der `local-check` (Daten) und der erste Restore-Test auf dem Server (`docs/betrieb.md` §10.2 Schritt 10, §11.3).
+Nicht in der Sitzung: echtes `catalog-load` im Image `search` im Wegwerf-Netz, echtes Scaleway, die Größe von Ottos Daten. Das zeigen der `local-check` (Daten) und der erste Restore-Test auf dem Server (`docs/betrieb.md` §10.3 Schritt 10, §12.3).
 
 ## 4b. Befund `local-check` bei Otto (01.12.2026) und Behebung
 
@@ -212,7 +212,7 @@ Das Segment ist also so groß wie `maintenance_work_mem` (minus rund 3 MB).
 - Dump und Einspielen laufen hier zugleich. Beim Restore nach Totalverlust kommt statt des Dumps der Download aus Scaleway (1,19 GB; der erste Lauf brauchte für den Dump allein 149 s).
 - `catalog-load` und die Schritte am Server (§6 im Handbuch: Server, `setup.sh`, Secrets, Deploy) sind nicht enthalten.
 
-Den Wert für den Server misst der Restore-Test jeden Monat (`rto: … s`, Plan §4, Handbuch §11.3); der erste ersetzt diese Zahl.
+Den Wert für den Server misst der Restore-Test jeden Monat (`rto: … s`, Plan §4, Handbuch §12.3); der erste ersetzt diese Zahl.
 
 ## 5. Neue Secrets und Einstellungen
 
@@ -246,11 +246,11 @@ Belege: Scaleway-Doku im Quelltext (`scaleway/docs-content`, Seiten zu Object Lo
 - **Object Lock:** COMPLIANCE wird unterstützt; dann kann niemand vor Ablauf löschen, auch nicht der Besitzer [P\*]. Nur mit Versionierung, die sich danach nicht mehr abschalten lässt [P\*]. Aktivieren beim Anlegen des Buckets; die **Standard-Aufbewahrung** (COMPLIANCE, 30 Tage) lässt sich derzeit nur über die S3-API setzen, nicht in der Console [P\*]. Ob der Support von Scaleway löschen kann, steht nicht in der Doku (O-S1).
 - **Rechte:** IAM-Rechte gelten je Projekt, nicht je Bucket. Das Set `ObjectStorageObjectsWrite` enthält `PutObjectRetention` und `PutBucketObjectLockConfiguration`, `ObjectStorageObjectsDelete` enthält `DeleteObject`, `DeleteObjectVersion`, `AbortMultipartUpload` [P\*]. Bucket Policies (Version `2023-04-17`) erlauben nur; „Deny statements are therefore useless“; sobald eine Policy da ist, hat nur Zugriff, wer darin steht, auch der Besitzer muss eingetragen sein, behält aber immer das Recht, die Policy zu ändern [P\*].
 - **Entschieden (N1 = 1):** eigenes Projekt nur für die Sicherung; Application `earthx-backup` ohne Permission Set; Bucket Policy: Application nur `s3:PutObject`, `s3:GetObject` auf `<bucket>/*` und `s3:ListBucket` auf `<bucket>`; Otto als Benutzer mit `s3:*`. **Was rclone zwingend braucht, einzeln [M, §6]:** Hochladen nur `PutObject` (ein PUT je Datei; kein Multipart, also weder `ListMultipartUploadParts` noch `AbortMultipartUpload`; `--s3-no-check-bucket` statt `CreateBucket`/`HeadBucket`); Lesen `GetObject` (HEAD, GET) und `ListBucket` (Liste der Sätze). Ausdrücklich nicht: `PutObjectRetention`, `PutObjectLegalHold`, `BypassGovernanceRetention`, alles an Bucket, Lock, Policy und Lebenszyklus. Bucket, Lock und Lifecycle ändert nur Otto, mit einem eigenen Schlüssel mit Ablauf nach einem Tag. API-Schlüssel der Application ohne Ablauf, Rotation jährlich (`adr/0042` §6.3), weil ein Ablauf die Sicherung still beenden würde; Scaleway kann Ablaufdaten erzwingen, aber nicht nachträglich ändern [P\*].
-- **Lifecycle** (mit dem Zusatz von Otto): Regel 1 `Expiration` nach 31 Tagen (bei Versionierung entsteht nur eine Löschmarke) und `NoncurrentVersionExpiration` nach 1 Tag, Regel 2 `ExpiredObjectDeleteMarker` (verwaiste Löschmarken); für den ganzen Bucket, damit auch die Probeobjekte unter `probe/` ablaufen [P\*]. Wortlaut in `docs/betrieb.md` §10.2. Wie Scaleway eine noch gesperrte Version behandelt, steht nicht in der Doku (O-S2); nach S3 bleibt sie bis zum Ablauf der Sperre [S]. Der Restore-Test meldet das Alter des ältesten Objekts (§4 Schritt 3).
-- **Proben beim Anlegen** (Otto, `docs/betrieb.md` §10.2 Schritt 9, Skript `deploy/backup/probe-bucket.sh` im Container der AWS CLI 2.22.35 per Digest): PUT mit `Content-MD5`, GET und LIST gehen, das neue Objekt ist ≥ 29 Tage COMPLIANCE gesperrt; DELETE (Löschmarke und Version), kürzere Sperrfrist, Legal Hold, Lock-Konfiguration, Lebenszyklus, Policy und Versionierung werden abgelehnt (jeder Versuch sendet, was schon da ist, und ändert darum nichts, falls er durchgeht); **ein PUT mit kürzerer Sperrfrist im Kopf (`x-amz-object-lock-retain-until-date`) wird abgelehnt oder ignoriert, danach zeigt das Objekt die Standardfrist** (Zusatz Otto); mit Ottos eigenem Schlüssel wird DELETE der Version wegen COMPLIANCE abgelehnt, auch mit Bypass. Ein Fehlschlag einer Probe heißt: kein Go-Live der Sicherung, Rückmeldung an diese Sitzung. Gibt die Bucket Policy der Application ohne IAM-Set gar keinen Zugriff, ist der Ersatz `ObjectStorageObjectsRead` plus `ObjectStorageObjectsWrite` mit derselben Policy; ob die Policy dann `PutObjectRetention` sperrt, zeigt dieselbe Probe.
+- **Lifecycle** (mit dem Zusatz von Otto): Regel 1 `Expiration` nach 31 Tagen (bei Versionierung entsteht nur eine Löschmarke) und `NoncurrentVersionExpiration` nach 1 Tag, Regel 2 `ExpiredObjectDeleteMarker` (verwaiste Löschmarken); für den ganzen Bucket, damit auch die Probeobjekte unter `probe/` ablaufen [P\*]. Wortlaut in `docs/betrieb.md` §10.3. Wie Scaleway eine noch gesperrte Version behandelt, steht nicht in der Doku (O-S2); nach S3 bleibt sie bis zum Ablauf der Sperre [S]. Der Restore-Test meldet das Alter des ältesten Objekts (§4 Schritt 3).
+- **Proben beim Anlegen** (Otto, `docs/betrieb.md` §10.3 Schritt 9, Skript `deploy/backup/probe-bucket.sh` im Container der AWS CLI 2.22.35 per Digest): PUT mit `Content-MD5`, GET und LIST gehen, das neue Objekt ist ≥ 29 Tage COMPLIANCE gesperrt; DELETE (Löschmarke und Version), kürzere Sperrfrist, Legal Hold, Lock-Konfiguration, Lebenszyklus, Policy und Versionierung werden abgelehnt (jeder Versuch sendet, was schon da ist, und ändert darum nichts, falls er durchgeht); **ein PUT mit kürzerer Sperrfrist im Kopf (`x-amz-object-lock-retain-until-date`) wird abgelehnt oder ignoriert, danach zeigt das Objekt die Standardfrist** (Zusatz Otto); mit Ottos eigenem Schlüssel wird DELETE der Version wegen COMPLIANCE abgelehnt, auch mit Bypass. Ein Fehlschlag einer Probe heißt: kein Go-Live der Sicherung, Rückmeldung an diese Sitzung. Gibt die Bucket Policy der Application ohne IAM-Set gar keinen Zugriff, ist der Ersatz `ObjectStorageObjectsRead` plus `ObjectStorageObjectsWrite` mit derselben Policy; ob die Policy dann `PutObjectRetention` sperrt, zeigt dieselbe Probe.
 - **Konto:** eigenes Scaleway-Konto, nie über das Hetzner-Konto erreichbar (S13); 2FA (TOTP oder Passkey) für den Besitzer [P\*], Wiederherstellungscodes nach S14. Die Application kommt nicht in die Console [P\*].
 
-**Offen, nur mit Konto prüfbar:** O-S1 Löschen in COMPLIANCE: laut Scaleway-Doku (Object Storage Concepts) löschen nur der Ablauf der Sperre oder das Löschen des Kontos (Otto, 01.12.2026); die Probe beim Anlegen bleibt. O-S2 Lifecycle gegen laufende Sperre, alte Versionen und verwaiste Löschmarken: Prüfung nach 33 Tagen (`docs/betrieb.md` §10.2 Schritt 12), danach monatlich im Restore-Test. O-S3 ob ein PUT ohne `Content-MD5` abgelehnt wird: nur notiert, rclone schickt ihn. O-S4 Mindestdauer (§8).
+**Offen, nur mit Konto prüfbar:** O-S1 Löschen in COMPLIANCE: laut Scaleway-Doku (Object Storage Concepts) löschen nur der Ablauf der Sperre oder das Löschen des Kontos (Otto, 01.12.2026); die Probe beim Anlegen bleibt. O-S2 Lifecycle gegen laufende Sperre, alte Versionen und verwaiste Löschmarken: Prüfung nach 33 Tagen (`docs/betrieb.md` §10.3 Schritt 12), danach monatlich im Restore-Test. O-S3 ob ein PUT ohne `Content-MD5` abgelehnt wird: nur notiert, rclone schickt ihn. O-S4 Mindestdauer (§8).
 
 ## 8. Kosten (N3)
 
@@ -373,7 +373,7 @@ Platz: frei auf der Platte von Docker Desktop mindestens Größe der Datenbank �
 2. Nein, der Restore-Test meldet nur ins Journal
 
 **N7 — Zuschnitt?**
-1. Zwei PRs: PR 1 Sicherung (Skript, Units, `setup.sh`, `check-secrets.sh`, Handbuch §10.2, §11), PR 2 Restore-Test, `restore` und `local-check`-Block; geschätzt je ~350–450 Zeilen Code ohne Tests [A] **(Empfehlung)**
+1. Zwei PRs: PR 1 Sicherung (Skript, Units, `setup.sh`, `check-secrets.sh`, Handbuch §10.3, §12), PR 2 Restore-Test, `restore` und `local-check`-Block; geschätzt je ~350–450 Zeilen Code ohne Tests [A] **(Empfehlung)**
 2. Ein PR mit getrennten Commits (~800 Zeilen Code ohne Tests)
 
 ## 11a. Antworten Otto (01.12.2026)
@@ -382,7 +382,7 @@ Platz: frei auf der Platte von Docker Desktop mindestens Größe der Datenbank �
 - **N2 = 1 mit Bedingung:** prüfen, ob rclone aus Ubuntu LTS beim Upload in einen Bucket mit Object Lock `Content-MD5` bzw. eine Prüfsumme mitschickt; wenn nicht sicher, offizielles Image per Digest. Geprüft [M]: ja, jeder PUT mit passendem `Content-MD5` (§6); Fassung und Quelle in §6.
 - **N3 = 1:** Paris, Multi-AZ. Preise korrigiert (One Zone ~0,012 statt ~0,0146 €/GB, nicht die Hälfte; vor Steuern), §8.
 - **N4 = 1, N5 = 1, N6 = 1, N7 = 1.**
-- **Zusatz Lebenszyklus:** Regel entfernt auch alte Versionen und verwaiste Löschmarken, Probe in O-S2 (§7, `docs/betrieb.md` §10.2 Schritt 12). **Kosten** mit der Größe aus dem `local-check`, nicht geschätzt (§8, mit PR 2).
+- **Zusatz Lebenszyklus:** Regel entfernt auch alte Versionen und verwaiste Löschmarken, Probe in O-S2 (§7, `docs/betrieb.md` §10.3 Schritt 12). **Kosten** mit der Größe aus dem `local-check`, nicht geschätzt (§8, mit PR 2).
 - **O-S1:** laut Scaleway-Doku löschen in COMPLIANCE nur der Ablauf der Sperre oder das Löschen des Kontos; Probe bleibt.
 
 ## 12. Reihenfolge

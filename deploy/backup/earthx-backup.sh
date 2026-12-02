@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Backup of the database to Scaleway and its restore (M6-08; docs/plans/m6/m6-08-sicherung.md §3, §4; docs/betrieb.md
-# §11).
+# §12).
 #
 #   earthx-backup backup | restore-test | restore [<stamp>]
 #
@@ -256,7 +256,7 @@ rpo() {
   log "rpo: newest set $(((now - $(epoch "$newest")) / 3600)) h old, largest gap in 31 days $((gap / 3600)) h"
   log "sets: $(wc -l <<<"$STAMPS") complete, $(wc -l <<<"$ALL_STAMPS") in all, oldest $(((now - $(epoch "$oldest")) / 86400)) days old"
   if [ $((now - $(epoch "$oldest"))) -gt $((33 * 86400)) ]; then
-    log "WARNING: a set older than 33 days is still listed; check the lifecycle (docs/betrieb.md §10.2 step 12)"
+    log "WARNING: a set older than 33 days is still listed; check the lifecycle (docs/betrieb.md §10.3 step 12)"
   fi
 }
 
@@ -397,7 +397,7 @@ cmd_restore() {
   preflight
   take_lock -x
   others=$(docker ps -q --filter "label=com.docker.compose.project=$PROJECT" | grep -cvx "$POSTGRES" || true)
-  [ "$others" -eq 0 ] || die "restore: $others other container(s) of project $PROJECT run; start postgres alone (docs/betrieb.md §11.4)"
+  [ "$others" -eq 0 ] || die "restore: $others other container(s) of project $PROJECT run; start postgres alone (docs/betrieb.md §12.4)"
   tables=$(in_postgres empty) || die "restore: the database cannot be read"
   [ "$tables" = 0 ] || die "restore: the database holds $tables table(s); nothing changed"
   # The HNSW index is built in parallel, in one segment of about maintenance_work_mem in /dev/shm (plan §4c).
