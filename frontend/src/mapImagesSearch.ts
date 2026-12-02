@@ -31,10 +31,12 @@ function appended(old: readonly MapImageHit[], more: readonly MapImageHit[]): Ma
 }
 
 // The first batch for `question`, with a new generation.
-async function firstBatch(set: SetState, get: GetState, question: Omit<MapImagesQuery, 'limit' | 'token'>): Promise<void> {
+async function firstBatch(set: SetState, get: GetState, question: Omit<MapImagesQuery, 'limit' | 'token'>, again = false): Promise<void> {
   const gen = (generation += 1);
   asked = question;
-  set({ mapImages: { ...NO_MAP_IMAGES, phase: 'loading' }, selectedMapImageIds: [] });
+  // "Retry" keeps the section where it is while it asks, so that the panel does not go and come back.
+  if (again) set({ mapImages: { ...get().mapImages, loadingMore: true } });
+  else set({ mapImages: { ...NO_MAP_IMAGES, phase: 'loading' }, selectedMapImageIds: [] });
   // The panel of the results opens with the answer, as it does for scenes; a panel the user went to meanwhile stays.
   const opened = (): Partial<AppState> => ((get().dock ?? 'controls') === 'controls' ? { dock: 'results' } : {});
   try {
@@ -63,24 +65,24 @@ export function searchMapImages(set: SetState, get: GetState): Promise<void> {
 
 // "Retry" of the section: the same question once more, not the one the panel holds now.
 export function retryMapImages(set: SetState, get: GetState): Promise<void> {
-  return asked ? firstBatch(set, get, asked) : searchMapImages(set, get);
+  return asked ? firstBatch(set, get, asked, true) : Promise.resolve();
 }
 
-// The next batch, once the page asked for lies past what is loaded. A failure keeps what is there and ends the list: the token that failed once is
-// not asked again.
+// The next batch, once the page asked for lies past what is loaded. A failure keeps what is there and the token, and says why in `loadError`; "Retry"
+// asks again with the same token.
 export async function loadMoreMapImages(set: SetState, get: GetState): Promise<void> {
   const state = get().mapImages;
   if (state.phase !== 'ready' || !state.next || state.loadingMore || !asked) return;
   const gen = generation;
   const token = state.next;
-  set({ mapImages: { ...state, loadingMore: true } });
+  set({ mapImages: { ...state, loadingMore: true, loadError: null } });
   try {
     const page = await fetchMapImages({ ...asked, limit: BATCH, token });
     if (gen !== generation) return;
     const now = get().mapImages;
     set({ mapImages: { ...now, hits: appended(now.hits, hitsOf(page.collections)), next: page.next, loadingMore: false } });
-  } catch {
+  } catch (e) {
     if (gen !== generation) return;
-    set({ mapImages: { ...get().mapImages, next: null, loadingMore: false } });
+    set({ mapImages: { ...get().mapImages, loadingMore: false, loadError: `Could not load more map images: ${messageOf(e)}` } });
   }
 }

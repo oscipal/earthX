@@ -936,11 +936,23 @@ describe('DatasetPicker: choosing datasets (M3-10)', () => {
       expect(tipOf(searchButton())).toBe('Choose a dataset to search');
     });
 
-    it('is locked while a search runs', () => {
+    it('is locked while a search runs, like a dataset, and a click changes nothing', () => {
       setUp([]);
       act(() => useAppStore.setState({ searching: true }));
       expect(tile().disabled).toBe(true);
+      act(() => tile().click());
+      expect(useAppStore.getState().mapImagesPicked).toBe(false);
       act(() => useAppStore.setState({ searching: false }));
+      expect(tile().disabled).toBe(false);
+    });
+
+    it('keeps the date fields open beside a dataset without a time axis, which would lock them alone', () => {
+      setUp(['dem']);
+      const from = () => container.querySelector<HTMLInputElement>('input[aria-label="From date"]')!;
+      expect(from().disabled).toBe(true);
+      act(() => multiButton().click());
+      act(() => tile().click());
+      expect(from().disabled).toBe(false);
     });
 
     it('stays out of the filters of "Advanced search" and of the coverage', () => {

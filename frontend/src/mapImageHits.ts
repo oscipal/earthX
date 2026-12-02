@@ -107,7 +107,8 @@ export interface PageView {
 export function pageOfHits(hits: readonly MapImageHit[], page: number, pageSize: number, more: boolean, matched: number | null): PageView {
   const size = Math.max(1, pageSize);
   const loaded = Math.max(1, Math.ceil(hits.length / size));
-  const total = matched !== null ? Math.max(loaded, Math.ceil(matched / size)) : more ? loaded + 1 : loaded;
+  // Without more to load the pages are those of the hits there are, whatever the count said (entries without a map image are left out, doubles go).
+  const total = !more ? loaded : matched !== null ? Math.max(loaded, Math.ceil(matched / size)) : loaded + 1;
   const shown = Math.min(Math.max(0, page), total - 1);
   const start = shown * size;
   return {
@@ -133,8 +134,10 @@ export interface MapImagesState {
   error: string | null;
   // A later batch is on its way.
   loadingMore: boolean;
-  // The page of the list that is shown.
-  page: number;
+  // The place in the list of the first row of the page shown: a change of the number of rows a page holds keeps the row at the top where it was.
+  first: number;
+  // Why a later batch could not be loaded (the first one has `error`): the list says so with "Retry" where a page lies past what is loaded.
+  loadError: string | null;
 }
 
 export const NO_MAP_IMAGES: MapImagesState = {
@@ -145,7 +148,8 @@ export const NO_MAP_IMAGES: MapImagesState = {
   order: null,
   error: null,
   loadingMore: false,
-  page: 0,
+  first: 0,
+  loadError: null,
 };
 
 // Whether the section has anything to show: hits, an empty answer, or the error of the first batch. Not before the search, not while the first

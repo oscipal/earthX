@@ -1970,7 +1970,8 @@ export interface AppState {
   // The entry "Map images" of "Search and area" (A12b): ticked like a dataset.
   toggleMapImages: () => void;
   toggleMapImageSelected: (id: string) => void;
-  setMapImagesPage: (page: number) => void;
+  // The place of the first row of the page the list shows.
+  setMapImagesFirst: (first: number) => void;
   loadMoreMapImages: () => Promise<void>;
   retryMapImages: () => Promise<void>;
   // The switcher of "Search results" shows the section "Map images" (true) or a dataset.
@@ -2348,7 +2349,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
   toggleMapImageSelected: (id) =>
     set((s) => ({ selectedMapImageIds: s.selectedMapImageIds.includes(id) ? s.selectedMapImageIds.filter((x) => x !== id) : [...s.selectedMapImageIds, id] })),
-  setMapImagesPage: (page) => set((s) => ({ mapImages: { ...s.mapImages, page: Math.max(0, page) } })),
+  setMapImagesFirst: (first) => set((s) => ({ mapImages: { ...s.mapImages, first: Math.max(0, first) } })),
   loadMoreMapImages: () => loadMoreMapImages(set, get),
   retryMapImages: () => retryMapImages(set, get),
   showMapImagesSection: (open) => set({ mapImagesOpen: open }),
@@ -3961,7 +3962,8 @@ export const useAppStore = create<AppState>((set, get) => ({
         sections: [],
         searchContext: null,
         ...openSectionState(null),
-        dock: withoutResults(get().dock) ?? 'controls',
+        // The map images that were found stay on screen with their panel; a search of them that is still on its way opens it again.
+        dock: hasMapImagesResults(get().mapImages) ? get().dock : (withoutResults(get().dock) ?? 'controls'),
       });
     } finally {
       await maps;

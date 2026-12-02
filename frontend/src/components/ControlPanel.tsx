@@ -43,7 +43,9 @@ function AcquisitionDateFields() {
   const setDateTo = useAppStore((s) => s.setDateTo);
   const ticked = datasets.filter((d) => selectedDatasetIds.includes(d.id));
   const withoutTimeAxis = ticked.filter((d) => d.viewable && !d.hasTimeAxis);
-  const locked = ticked.length > 0 && withoutTimeAxis.length === ticked.length;
+  // "Map images" has time extents of its own, so it keeps the fields open (A12b, plan §3).
+  const mapImagesPicked = useAppStore((s) => s.mapImagesPicked);
+  const locked = ticked.length > 0 && withoutTimeAxis.length === ticked.length && !mapImagesPicked;
   const notes = withoutTimeAxis.map((d) => {
     const note = acquisitionNote(d.collection) ?? 'No time axis';
     return ticked.length > 1 ? `${d.title}: ${note}` : note;
@@ -331,6 +333,7 @@ function MapImagesTile() {
   const toggle = useAppStore((s) => s.toggleMapImages);
   const busy = useAppStore((s) => s.searching || s.sceneLookupLoading);
   return (
+    // A dataset has no tooltip at its name (Leitfaden §4), so the lock while a search runs has no reason here either.
     <button type="button" className="btn dataset-toggle map-images" aria-pressed={picked} disabled={busy} onClick={toggle}>
       <span className="dataset-toggle-title">{MAP_IMAGES_TITLE}</span>
     </button>
