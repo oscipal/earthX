@@ -13,8 +13,9 @@ DIR=/etc/earthx/secrets
 ENV_FILE=""
 OWNER=earthx
 
-# The files compose.prod.yaml mounts (its `secrets:`). M6-08, M6-09 and M6-10 add theirs with their secret;
-# backend/tests/test_deploy_check_secrets.py keeps this list and compose.prod.yaml the same.
+# The files compose.prod.yaml mounts (its `secrets:`). M6-09 and M6-10 add theirs with their secret;
+# backend/tests/test_deploy_check_secrets.py keeps this list and compose.prod.yaml the same. Files of processes on the
+# host: HOST_FILES below.
 SECRET_FILES=(
   postgres/password
   postgres/pgpass
@@ -27,6 +28,17 @@ SECRET_FILES=(
   proxy/basic_auth
 )
 S3_PROCESSES=(s3-api s3-tiler s3-jobs)
+# The files processes on the host read, not compose: the backup and its restore test (M6-08, docs/betrieb.md §9.1).
+# The heartbeats may be empty, which turns them off.
+HOST_FILES=(
+  backup/s3_access_key
+  backup/s3_secret_key
+  backup/age_recipient
+  backup/age_identity
+  monitoring/backup_heartbeat_url
+  monitoring/restore_test_heartbeat_url
+)
+EMPTY_ALLOWED=' monitoring/backup_heartbeat_url monitoring/restore_test_heartbeat_url '
 
 # What compose.prod.yaml requires (`${X:?…}`) and docker-compose.yml reads for Postgres; the same names as
 # .env.prod.example. A value may come from the environment instead of the file, as release.sh passes the images.
@@ -45,6 +57,11 @@ SETTINGS=(
   EARTHX_IMAGE_WORKER
   EARTHX_IMAGE_SEARCH
   EARTHX_IMAGE_FRONTEND
+)
+# What the backup reads from the same file (M6-08); compose does not use them.
+HOST_SETTINGS=(
+  EARTHX_BACKUP_BUCKET
+  EARTHX_BACKUP_REGION
 )
 # A setting whose name has one of these words (between underscores) or PASSWORD in it holds a secret; secrets belong
 # in files. EARTHX_SECRETS_DIR and PGPASSFILE name a place, not a value.
@@ -102,8 +119,9 @@ if [ -L "$DIR" ] || [ ! -d "$DIR" ]; then
   exit 1
 fi
 access "$DIR" "secrets dir" 8#077 0700 && ok "secrets dir"
+ALL_FILES=("${SECRET_FILES[@]}" "${HOST_FILES[@]}")
 declare -A subs=()
-for rel in "${SECRET_FILES[@]}"; do
+for rel in "${ALL_FILES[@]}"; do
   sub=${rel%%/*}
   [ -n "${subs[$sub]+set}" ] && continue
   subs[$sub]=1
@@ -116,12 +134,32 @@ done
 
 # --- the files of the secrets -----------------------------------------------------------------------------------
 declare -A values=()
-for rel in "${SECRET_FILES[@]}"; do
+for rel in "${ALL_FILES[@]}"; do
   path=$DIR/$rel
   if [ -L "$path" ] || [ ! -f "$path" ]; then fail "$rel: missing or not a regular file"; continue; fi
   access "$path" "$rel" 8#177 0600 || continue
   value=$(<"$path")
-  if [[ -z ${value//[[:space:]]/} ]]; then fail "$rel: empty"; continue; fi
+  if [[ -z ${value//[[:space:]]/} ]]; then
+    if [[ $EMPTY_ALLOWED == *" $rel "* ]]; then ok "$rel: empty, off"; else fail "$rel: empty"; fi
+    continue
+  fi
+  if [ "$rel" = backup/age_identity ]; then
+    # age-keygen writes comment lines above the key, and after a rotation the old key stays in the file (§9.3).
+    keys=0
+    bad=0
+    while IFS= read -r line || [ -n "$line" ]; do
+      if [[ $line =~ ^AGE-SECRET-KEY-1[0-9A-Z]{58}$ ]]; then keys=$((keys + 1));
+      elif [[ ! $line =~ ^(#.*)?$ ]]; then bad=1; fi
+    done <<<"$value"
+    unset line
+    if [ "$bad" -eq 1 ] || [ "$keys" -eq 0 ]; then
+      fail "$rel: want lines AGE-SECRET-KEY-1... from age-keygen, comments allowed"
+      continue
+    fi
+    values[$rel]=$value
+    ok "$rel: $keys key(s)"
+    continue
+  fi
   well_formed "$rel" || continue
   values[$rel]=$value
   ok "$rel"
@@ -158,7 +196,7 @@ setting() {
   if [ -n "${!1+set}" ]; then printf '%s' "${!1}"; else printf '%s' "${settings[$1]-}"; fi
 }
 
-for name in "${SETTINGS[@]}"; do
+for name in "${SETTINGS[@]}" "${HOST_SETTINGS[@]}"; do
   if [ -z "$(setting "$name")" ]; then fail "settings: $name is missing or empty"; else ok "settings: $name"; fi
 done
 # secret_name NAME: 0 when NAME is the name of a secret.
@@ -249,6 +287,43 @@ for ((i = 0; i < ${#S3_PROCESSES[@]}; i++)); do
     done
   done
 done
+for part in s3_access_key s3_secret_key; do
+  rel=backup/$part
+  [ -n "${values[$rel]+set}" ] || continue
+  if [[ ${values[$rel]} =~ ^[A-Za-z0-9+/=._-]{16,}$ ]]; then ok "$rel: form"; else
+    fail "$rel: want at least 16 characters of A-Z a-z 0-9 + / = . _ -"
+  fi
+  for process in "${S3_PROCESSES[@]}"; do
+    other=$process/${part#s3_}
+    if [ -n "${values[$other]+set}" ] && [ "${values[$other]}" = "${values[$rel]}" ]; then
+      fail "$rel equals $other; the backup has its own key at another provider"
+    fi
+  done
+done
+if [ -n "${values[backup/age_recipient]+set}" ]; then
+  if [[ ${values[backup/age_recipient]} =~ ^age1[0-9a-z]{58}$ ]]; then ok "backup/age_recipient: form"; else
+    fail "backup/age_recipient: want one line age1... from age-keygen"
+  fi
+fi
+for rel in monitoring/backup_heartbeat_url monitoring/restore_test_heartbeat_url; do
+  [ -n "${values[$rel]+set}" ] || continue
+  if [[ ${values[$rel]} =~ ^https:[/][/][^[:space:]\"]+$ ]]; then ok "$rel: form"; else
+    fail "$rel: want one https:// URL or an empty file (off)"
+  fi
+done
+region=$(setting EARTHX_BACKUP_REGION)
+if [ -n "$region" ]; then
+  if [[ $region =~ ^(fr-par|nl-ams|pl-waw)$ ]]; then ok "settings: EARTHX_BACKUP_REGION form"; else
+    fail "settings: EARTHX_BACKUP_REGION is not fr-par, nl-ams or pl-waw"
+  fi
+fi
+bucket=$(setting EARTHX_BACKUP_BUCKET)
+if [ -n "$bucket" ]; then
+  if [[ $bucket =~ ^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$ ]]; then ok "settings: EARTHX_BACKUP_BUCKET form"; else
+    fail "settings: EARTHX_BACKUP_BUCKET is not a bucket name (3-63 of a-z 0-9 . -)"
+  fi
+  if [ "$bucket" = "$(setting S3_BUCKET)" ]; then fail "settings: the backup bucket is the bucket of the platform"; fi
+fi
 if [ -n "${values[proxy/basic_auth]+set}" ]; then
   if [[ ${values[proxy/basic_auth]} =~ ^[A-Za-z0-9._-]+\ \$2[aby]\$[0-9]{2}\$[./A-Za-z0-9]{53}$ ]]; then
     ok "proxy/basic_auth: form"

@@ -13,6 +13,7 @@ import re
 import secrets
 import shutil
 import subprocess
+import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -75,7 +76,10 @@ class Secrets:
 def _assert_no_value_in(output: str, values: object) -> None:
     assert "$2a$" not in output and "$2b$" not in output and "$2y$" not in output, "a bcrypt hash in the output"
     for value in values:  # type: ignore[attr-defined]
-        for word in re.split(r"[\s:]+", value):
+        # Comment lines of an age identity are no secret; the fixed prefixes of age's keys and of a URL are form.
+        lines = [line for line in value.splitlines() if not line.startswith("#")]
+        for word in re.split(r"[\s:]+", "\n".join(lines)):
+            word = re.sub(r"^(AGE-SECRET-KEY-1|age1|SCW|//)", "", word)
             if len(word) < 6 or word in ("postgres", "earthx"):
                 continue
             for start in range(len(word) - 5):
@@ -84,6 +88,16 @@ def _assert_no_value_in(output: str, values: object) -> None:
 
 def _bcrypt() -> str:
     return "$2a$14$" + "".join(secrets.choice(BCRYPT_ALPHABET) for _ in range(53))
+
+
+BECH32 = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
+
+
+def _age_pair() -> tuple[str, str]:
+    """A recipient and an identity in age's form; the script checks the form, the backup checks that they match."""
+    recipient = "age1" + "".join(secrets.choice(BECH32) for _ in range(58))
+    identity = "AGE-SECRET-KEY-1" + "".join(secrets.choice(BECH32.upper()) for _ in range(58))
+    return recipient, identity
 
 
 @pytest.fixture
@@ -99,6 +113,13 @@ def box(tmp_path: Path) -> Secrets:
         box.write(f"{process}/access_key", secrets.token_hex(10).upper())
         box.write(f"{process}/secret_key", secrets.token_urlsafe(30))
     box.write("proxy/basic_auth", f"otto {_bcrypt()}")
+    box.write("backup/s3_access_key", "SCW" + secrets.token_hex(10).upper()[:17])
+    box.write("backup/s3_secret_key", str(uuid.uuid4()))
+    recipient, identity = _age_pair()
+    box.write("backup/age_recipient", recipient)
+    box.write("backup/age_identity", f"# created: 2026-12-01T00:00:00Z\n# public key: {recipient}\n{identity}")
+    box.write("monitoring/backup_heartbeat_url", f"https://hc{secrets.token_hex(4)}.invalid/p/{uuid.uuid4()}")
+    box.write("monitoring/restore_test_heartbeat_url", "")
     box.settings = {
         "POSTGRES_USER": "earthx",
         "POSTGRES_DB": "earthx",
@@ -110,6 +131,8 @@ def box(tmp_path: Path) -> Secrets:
         "EARTHX_CONTACT": "crawler@platform.invalid",
         "EARTHX_SERVER_NAME": "srv1.platform.invalid",
         "S3_BUCKET": "bucket-of-the-test",
+        "EARTHX_BACKUP_BUCKET": "backup-of-the-test",
+        "EARTHX_BACKUP_REGION": "fr-par",
         **{
             f"EARTHX_IMAGE_{kind}": f"ghcr.io/owner/{kind.lower()}@sha256:{secrets.token_hex(32)}"
             for kind in ("POSTGRES", "APP", "WORKER", "SEARCH", "FRONTEND")
@@ -131,6 +154,16 @@ def test_a_valid_directory_passes(box: Secrets) -> None:
     assert _fails(result) == []
     assert re.search(r"^check-secrets: all \d+ checks passed$", result.stdout, re.M)
     assert result.stderr == ""
+
+
+def test_an_empty_heartbeat_is_off_and_an_identity_may_hold_the_old_key_too(box: Secrets) -> None:
+    box.write("monitoring/backup_heartbeat_url", "")
+    old = _age_pair()[1]
+    box.write("backup/age_identity", box.values["backup/age_identity"] + f"\n# until the last old backup expires\n{old}")
+    result = box.run()
+    assert result.returncode == 0, result.stdout
+    assert "ok    monitoring/backup_heartbeat_url: empty, off" in result.stdout.splitlines()
+    assert "ok    backup/age_identity: 2 key(s)" in result.stdout.splitlines()
 
 
 def test_the_settings_may_be_0600_too(box: Secrets) -> None:
@@ -296,7 +329,7 @@ BROKEN: dict[str, tuple[Callable[[Secrets], None], str]] = {
         _settings(EARTHX_SECRETS_DIR="/etc/earthx/other"),
         "settings: EARTHX_SECRETS_DIR is not the checked directory",
     ),
-    "line without a name": (lambda box: box.write_settings("just text\n"), "settings: line 17 is not NAME=value"),
+    "line without a name": (lambda box: box.write_settings("just text\n"), "settings: line 19 is not NAME=value"),
     "name with a slash, the token of robots.txt would differ": (
         _settings(EARTHX_PUBLIC_NAME="Plat/form"),
         "settings: EARTHX_PUBLIC_NAME: want a letter",
@@ -322,6 +355,57 @@ BROKEN: dict[str, tuple[Callable[[Secrets], None], str]] = {
     ),
     "public name missing": (_settings(EARTHX_PUBLIC_NAME=None), "settings: EARTHX_PUBLIC_NAME is missing or empty"),
     "settings missing": (lambda box: box.env_file.unlink(), "settings: "),
+    # M6-08: the backup.
+    "backup key missing": (_remove("backup/s3_secret_key"), "backup/s3_secret_key: missing or not a regular file"),
+    "backup key empty": (_rewrite("backup/s3_access_key", ""), "backup/s3_access_key: empty"),
+    "backup key 0644": (_chmod("backup/s3_secret_key", 0o644), "backup/s3_secret_key: mode 0644, want 0600"),
+    "backup dir 0755": (_chmod("backup", 0o755), "backup/: mode 0755, want 0700"),
+    "backup key short": (_rewrite("backup/s3_access_key", "SCW1234"), "backup/s3_access_key: want at least 16 characters"),
+    "backup key is a key of hetzner": (
+        lambda box: box.write("backup/s3_secret_key", box.values["s3-jobs/secret_key"]),
+        "backup/s3_secret_key equals s3-jobs/secret_key; the backup has its own key at another provider",
+    ),
+    "identity missing": (_remove("backup/age_identity"), "backup/age_identity: missing or not a regular file"),
+    "identity empty": (_rewrite("backup/age_identity", ""), "backup/age_identity: empty"),
+    "identity is the recipient": (
+        lambda box: box.write("backup/age_identity", box.values["backup/age_recipient"]),
+        "backup/age_identity: want lines AGE-SECRET-KEY-1",
+    ),
+    "identity with a stray line": (
+        lambda box: box.write("backup/age_identity", box.values["backup/age_identity"] + "\nsomething else"),
+        "backup/age_identity: want lines AGE-SECRET-KEY-1",
+    ),
+    "recipient is the identity": (
+        lambda box: box.write("backup/age_recipient", box.values["backup/age_identity"].splitlines()[-1]),
+        "backup/age_recipient: want one line age1",
+    ),
+    "recipient on two lines": (
+        lambda box: box.write("backup/age_recipient", box.values["backup/age_recipient"] + "\n" + _age_pair()[0]),
+        "backup/age_recipient: more than one line",
+    ),
+    "recipient 0640": (_chmod("backup/age_recipient", 0o640), "backup/age_recipient: mode 0640, want 0600"),
+    "heartbeat file missing": (
+        _remove("monitoring/restore_test_heartbeat_url"),
+        "monitoring/restore_test_heartbeat_url: missing or not a regular file",
+    ),
+    "heartbeat over http": (
+        _rewrite("monitoring/backup_heartbeat_url", "http://hc.invalid/p/abcdefgh"),
+        "monitoring/backup_heartbeat_url: want one https:// URL or an empty file (off)",
+    ),
+    "heartbeat 0644": (_chmod("monitoring/backup_heartbeat_url", 0o644), "monitoring/backup_heartbeat_url: mode 0644"),
+    "backup bucket missing": (_settings(EARTHX_BACKUP_BUCKET=None), "settings: EARTHX_BACKUP_BUCKET is missing or empty"),
+    "backup bucket not a name": (
+        _settings(EARTHX_BACKUP_BUCKET="Backup_Of_Otto"),
+        "settings: EARTHX_BACKUP_BUCKET is not a bucket name",
+    ),
+    "backup bucket is the platform's": (
+        _settings(EARTHX_BACKUP_BUCKET="bucket-of-the-test"),
+        "settings: the backup bucket is the bucket of the platform",
+    ),
+    "backup region unknown": (
+        _settings(EARTHX_BACKUP_REGION="eu-central-1"),
+        "settings: EARTHX_BACKUP_REGION is not fr-par, nl-ams or pl-waw",
+    ),
 }
 
 
@@ -370,6 +454,16 @@ def test_it_checks_every_file_compose_mounts() -> None:
     assert sorted(_script_array("SECRET_FILES")) == mounted
 
 
+def test_the_files_of_the_host_are_the_ones_the_backup_reads_and_none_compose_mounts() -> None:
+    host = _script_array("HOST_FILES")
+    assert not set(host) & set(_script_array("SECRET_FILES"))
+    backup = (REPO / "deploy" / "backup" / "earthx-backup.sh").read_text(encoding="utf-8")
+    read = set(re.findall(r"\b((?:backup|monitoring)/[a-z0-9_]+)\b", backup))
+    assert read == set(host)
+    settings = set(re.findall(r"setting (EARTHX_[A-Z_]+)", backup))
+    assert settings == set(_script_array("HOST_SETTINGS"))
+
+
 def test_it_checks_every_setting_compose_requires() -> None:
     required = set(re.findall(r"\$\{([A-Z][A-Z0-9_]*):\?", PROD.read_text(encoding="utf-8")))
     assert set(_script_array("SETTINGS")) == required | {"POSTGRES_USER", "POSTGRES_DB"}
@@ -380,7 +474,9 @@ def test_the_example_names_every_setting_and_holds_no_value() -> None:
     pairs = [line.split("=", 1) for line in lines]
     assert all(len(pair) == 2 for pair in pairs), "only NAME= lines and comments"
     assert [value for _, value in pairs if value] == [], "no example values in the repo"
-    assert {name for name, _ in pairs} == set(_script_array("SETTINGS")) | {"POSTGRES_PASSWORD"}
+    assert {name for name, _ in pairs} == (
+        set(_script_array("SETTINGS")) | set(_script_array("HOST_SETTINGS")) | {"POSTGRES_PASSWORD"}
+    )
 
 
 def test_git_ignores_the_link_and_keeps_the_example() -> None:

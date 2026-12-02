@@ -96,9 +96,11 @@ if [ "${arrays:-0}" -gt 0 ]; then note "software RAID: $arrays arrays"; else not
 
 # --- 2. Packages ------------------------------------------------------------------------------------------------
 step "2/12 packages"
-# age: the emergency package of the secrets (M6-06, docs/betrieb.md §9.4) and, with M6-08, the backups.
+# age: the emergency package of the secrets (M6-06, docs/betrieb.md §9.4) and the backups (M6-08). rclone: the upload
+# of the backups; Ubuntu's 1.60.1 sends Content-MD5 with every single PUT, as a bucket with Object Lock wants (M6-08 §6).
 DEBIAN_FRONTEND=noninteractive apt-get update -q >/dev/null
-apt_install ca-certificates curl gnupg git jq nftables iptables unattended-upgrades smartmontools mdadm bind9-dnsutils age
+apt_install ca-certificates curl gnupg git jq nftables iptables unattended-upgrades smartmontools mdadm bind9-dnsutils age \
+  rclone
 
 # --- 3. Users and groups ----------------------------------------------------------------------------------------
 step "3/12 users: $ADMIN (sudo, SSH), $SERVICE_USER (owner of the checkouts, SSH only for release.sh)"
@@ -215,7 +217,7 @@ EOF
 fi
 
 # --- 8. Automatic security updates ------------------------------------------------------------------------------
-step "8/12 security updates: daily; reboot at ${REBOOT_TIME} UTC when needed and no run holds $LOCK"
+step "8/12 security updates: daily; reboot at ${REBOOT_TIME} UTC when needed and no run holds $LOCK; backup timers"
 put /etc/apt/apt.conf.d/20auto-upgrades 0644 <<'EOF' || true
 APT::Periodic::Update-Package-Lists "1";
 APT::Periodic::Unattended-Upgrade "1";
@@ -245,6 +247,16 @@ else
   systemctl enable -q earthx-reboot.timer
   systemctl restart earthx-reboot.timer
 fi
+# The nightly backup (M6-08), which holds the same lock shared. It needs the secrets of docs/betrieb.md §10.3; until
+# they are there, each run fails with a line in the journal (`journalctl -u earthx-backup`), nothing else.
+put /usr/local/sbin/earthx-backup 0755 <"$HERE/backup/earthx-backup.sh" || true
+put /usr/local/lib/earthx/backup-pg-steps.sh 0644 <"$HERE/backup/pg-steps.sh" || true
+put /etc/systemd/system/earthx-backup.service 0644 <"$HERE/systemd/earthx-backup.service" || true
+put /etc/systemd/system/earthx-backup.timer 0644 <"$HERE/systemd/earthx-backup.timer" || true
+put /etc/systemd/system/earthx-restore-test.service 0644 <"$HERE/systemd/earthx-restore-test.service" || true
+put /etc/systemd/system/earthx-restore-test.timer 0644 <"$HERE/systemd/earthx-restore-test.timer" || true
+systemctl daemon-reload
+systemctl enable -q --now earthx-backup.timer earthx-restore-test.timer
 
 # --- 9. Docker from Docker's apt repository ---------------------------------------------------------------------
 step "9/12 docker from download.docker.com"
