@@ -12,6 +12,7 @@ import pwd
 import re
 import secrets
 import shutil
+import string
 import subprocess
 import uuid
 from collections.abc import Callable
@@ -86,8 +87,24 @@ def _assert_no_value_in(output: str, values: object) -> None:
                 assert word[start : start + 6] not in output, "a part of a value in the output"
 
 
+# The words check-secrets.sh takes for a placeholder, read from the script so both stay the same.
+PLACEHOLDER = re.compile(re.search(r"\[\[ \$lower =~ (\S+) \]\]", SCRIPT.read_text(encoding="utf-8")).group(1))
+
+
+def _real(make: Callable[[], str]) -> str:
+    """A random value that check-secrets.sh never takes for a placeholder.
+
+    A drawn value held `xxxx`, `dummy` or the like about once in 5000 boxes; check-secrets.sh then failed, and a
+    release test read `failed-before-swap` instead of `ok` (M6-09). Drawing again until it does not keeps the values
+    random and the tests deterministic.
+    """
+    while PLACEHOLDER.search((value := make()).lower()):
+        pass
+    return value
+
+
 def _bcrypt() -> str:
-    return "$2a$14$" + "".join(secrets.choice(BCRYPT_ALPHABET) for _ in range(53))
+    return _real(lambda: "$2a$14$" + "".join(secrets.choice(BCRYPT_ALPHABET) for _ in range(53)))
 
 
 BECH32 = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
@@ -95,8 +112,8 @@ BECH32 = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
 
 def _age_pair() -> tuple[str, str]:
     """A recipient and an identity in age's form; the script checks the form, the backup checks that they match."""
-    recipient = "age1" + "".join(secrets.choice(BECH32) for _ in range(58))
-    identity = "AGE-SECRET-KEY-1" + "".join(secrets.choice(BECH32.upper()) for _ in range(58))
+    recipient = _real(lambda: "age1" + "".join(secrets.choice(BECH32) for _ in range(58)))
+    identity = _real(lambda: "AGE-SECRET-KEY-1" + "".join(secrets.choice(BECH32.upper()) for _ in range(58)))
     return recipient, identity
 
 
@@ -111,7 +128,7 @@ def box(tmp_path: Path) -> Secrets:
     box.write("postgres/pgpass", f"postgres:5432:earthx:earthx:{password}")
     for process in ("s3-api", "s3-tiler", "s3-jobs"):
         box.write(f"{process}/access_key", secrets.token_hex(10).upper())
-        box.write(f"{process}/secret_key", secrets.token_urlsafe(30))
+        box.write(f"{process}/secret_key", _real(lambda: secrets.token_urlsafe(30)))
     box.write("proxy/basic_auth", f"otto {_bcrypt()}")
     box.write("backup/s3_access_key", "SCW" + secrets.token_hex(10).upper()[:17])
     box.write("backup/s3_secret_key", str(uuid.uuid4()))
@@ -120,6 +137,11 @@ def box(tmp_path: Path) -> Secrets:
     box.write("backup/age_identity", f"# created: 2026-12-01T00:00:00Z\n# public key: {recipient}\n{identity}")
     box.write("monitoring/backup_heartbeat_url", f"https://hc{secrets.token_hex(4)}.invalid/p/{uuid.uuid4()}")
     box.write("monitoring/restore_test_heartbeat_url", "")
+    for name in ("watch_critical", "watch_warning"):
+        box.write(f"monitoring/{name}_heartbeat_url", f"https://hc{secrets.token_hex(4)}.invalid/p/{uuid.uuid4()}")
+    box.write("monitoring/harvest_heartbeat_url", "")
+    box.write("monitoring/ntfy_topic", _real(lambda: secrets.token_urlsafe(30)))
+    box.write("monitoring/beszel_hub_key", "")
     box.settings = {
         "POSTGRES_USER": "earthx",
         "POSTGRES_DB": "earthx",
@@ -148,6 +170,12 @@ def _fails(result: subprocess.CompletedProcess[str]) -> list[str]:
 
 # --- a valid directory ------------------------------------------------------------------------------------------
 
+def test_a_drawn_value_is_never_a_placeholder() -> None:
+    assert PLACEHOLDER.search("abcxxxxdef") and PLACEHOLDER.search("a-dummy-b") and PLACEHOLDER.search("<value>")
+    drawn = iter(["kq7XxXxp2", "kq7dummyp2", "kq7-real-p2"])
+    assert _real(lambda: next(drawn)) == "kq7-real-p2"
+
+
 def test_a_valid_directory_passes(box: Secrets) -> None:
     result = box.run()
     assert result.returncode == 0, result.stdout
@@ -164,6 +192,24 @@ def test_an_empty_heartbeat_is_off_and_an_identity_may_hold_the_old_key_too(box:
     assert result.returncode == 0, result.stdout
     assert "ok    monitoring/backup_heartbeat_url: empty, off" in result.stdout.splitlines()
     assert "ok    backup/age_identity: 2 key(s)" in result.stdout.splitlines()
+
+
+def test_the_files_of_the_monitoring_may_be_empty(box: Secrets) -> None:
+    for rel in ("watch_critical_heartbeat_url", "watch_warning_heartbeat_url", "harvest_heartbeat_url", "ntfy_topic"):
+        box.write(f"monitoring/{rel}", "")
+    result = box.run()
+    assert result.returncode == 0, result.stdout
+    assert "ok    monitoring/ntfy_topic: empty, off" in result.stdout.splitlines()
+    assert "ok    monitoring/watch_critical_heartbeat_url: empty, off" in result.stdout.splitlines()
+
+
+def test_a_key_of_the_hub_passes_with_and_without_a_comment(box: Secrets) -> None:
+    key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5" + "".join(secrets.choice(string.ascii_letters + string.digits) for _ in range(48))
+    for line in (key, f"{key} from-the-hub"):
+        box.write("monitoring/beszel_hub_key", line)
+        result = box.run()
+        assert result.returncode == 0, result.stdout
+        assert "ok    monitoring/beszel_hub_key: form" in result.stdout.splitlines()
 
 
 def test_the_settings_may_be_0600_too(box: Secrets) -> None:
@@ -393,6 +439,39 @@ BROKEN: dict[str, tuple[Callable[[Secrets], None], str]] = {
         "monitoring/backup_heartbeat_url: want one https:// URL or an empty file (off)",
     ),
     "heartbeat 0644": (_chmod("monitoring/backup_heartbeat_url", 0o644), "monitoring/backup_heartbeat_url: mode 0644"),
+    "watch heartbeat missing": (
+        _remove("monitoring/watch_warning_heartbeat_url"),
+        "monitoring/watch_warning_heartbeat_url: missing or not a regular file",
+    ),
+    "watch heartbeat over http": (
+        _rewrite("monitoring/watch_critical_heartbeat_url", "http://hc.invalid/p/abcdefgh"),
+        "monitoring/watch_critical_heartbeat_url: want one https:// URL or an empty file (off)",
+    ),
+    "harvest heartbeat with a space": (
+        _rewrite("monitoring/harvest_heartbeat_url", "https://hc.invalid/p/ab cd"),
+        "monitoring/harvest_heartbeat_url: want one https:// URL",
+    ),
+    "two heartbeats on one check": (
+        lambda box: box.write("monitoring/watch_warning_heartbeat_url", box.values["monitoring/watch_critical_heartbeat_url"]),
+        "monitoring/watch_warning_heartbeat_url: the same URL as monitoring/watch_critical_heartbeat_url",
+    ),
+    "ntfy topic too short": (_rewrite("monitoring/ntfy_topic", "earthx-alarms"), "monitoring/ntfy_topic: want 32 to 64"),
+    "ntfy topic with a slash": (
+        _rewrite("monitoring/ntfy_topic", "a" * 31 + "/b"),
+        "monitoring/ntfy_topic: want 32 to 64",
+    ),
+    "ntfy topic too long": (_rewrite("monitoring/ntfy_topic", "a" * 65), "monitoring/ntfy_topic: want 32 to 64"),
+    "ntfy topic 0644": (_chmod("monitoring/ntfy_topic", 0o644), "monitoring/ntfy_topic: mode 0644"),
+    "ntfy topic missing": (_remove("monitoring/ntfy_topic"), "monitoring/ntfy_topic: missing or not a regular file"),
+    "hub key missing": (_remove("monitoring/beszel_hub_key"), "monitoring/beszel_hub_key: missing or not a regular file"),
+    "hub key of another type": (
+        _rewrite("monitoring/beszel_hub_key", "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQ hub"),
+        "monitoring/beszel_hub_key: want the one line of the hub's public key",
+    ),
+    "hub key cut short": (
+        _rewrite("monitoring/beszel_hub_key", "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI"),
+        "monitoring/beszel_hub_key: want the one line of the hub's public key",
+    ),
     "backup bucket missing": (_settings(EARTHX_BACKUP_BUCKET=None), "settings: EARTHX_BACKUP_BUCKET is missing or empty"),
     "backup bucket not a name": (
         _settings(EARTHX_BACKUP_BUCKET="Backup_Of_Otto"),
@@ -454,14 +533,42 @@ def test_it_checks_every_file_compose_mounts() -> None:
     assert sorted(_script_array("SECRET_FILES")) == mounted
 
 
+MONITORING_FILES = {
+    "monitoring/watch_critical_heartbeat_url",
+    "monitoring/watch_warning_heartbeat_url",
+    "monitoring/harvest_heartbeat_url",
+    "monitoring/ntfy_topic",
+    "monitoring/beszel_hub_key",
+}
+
+
 def test_the_files_of_the_host_are_the_ones_the_backup_reads_and_none_compose_mounts() -> None:
     host = _script_array("HOST_FILES")
     assert not set(host) & set(_script_array("SECRET_FILES"))
     backup = (REPO / "deploy" / "backup" / "earthx-backup.sh").read_text(encoding="utf-8")
     read = set(re.findall(r"\b((?:backup|monitoring)/[a-z0-9_]+)\b", backup))
-    assert read == set(host)
+    # The rest are the files of the watcher, the harvest heartbeat and Beszel (M6-09), checked against them below.
+    assert read == set(host) - MONITORING_FILES
     settings = set(re.findall(r"setting (EARTHX_[A-Z_]+)", backup))
     assert settings == set(_script_array("HOST_SETTINGS"))
+
+
+def test_the_files_of_the_host_include_every_one_the_watcher_reads() -> None:
+    host = set(_script_array("HOST_FILES"))
+    monitoring = REPO / "deploy" / "monitoring"
+    watch = (monitoring / "watch.sh").read_text(encoding="utf-8")
+    names = set(re.findall(r"^signal (watch_[a-z]+) ", watch, re.M)) | {"harvest"}
+    assert names == {"watch_critical", "watch_warning", "harvest"}
+    assert {f"monitoring/{name}_heartbeat_url" for name in names} <= host
+    assert {f"monitoring/{name}_heartbeat_url" for name in names} | {"monitoring/ntfy_topic", "monitoring/beszel_hub_key"} == MONITORING_FILES
+    assert "monitoring/ntfy_topic" in host and "$SECRETS/monitoring/ntfy_topic" in watch
+    assert "monitoring/beszel_hub_key" in host and "$SECRETS/monitoring/beszel_hub_key" in watch
+    assert "/monitoring/beszel_hub_key" in (monitoring / "compose.yaml").read_text(encoding="utf-8")
+    assert "monitoring/${name}_heartbeat_url" in (monitoring / "heartbeat.sh").read_text(encoding="utf-8")
+    heartbeats = re.search(r"^HEARTBEATS=\((.*)\)$", SCRIPT.read_text(encoding="utf-8"), re.M)
+    assert heartbeats and {f"monitoring/{name}_heartbeat_url" for name in heartbeats.group(1).split()} == {
+        rel for rel in host if rel.endswith("_heartbeat_url")
+    }
 
 
 def test_it_checks_every_setting_compose_requires() -> None:
