@@ -1015,6 +1015,38 @@ class _holder:
 
 
 
+# --- commands of the operations manual that use the restore -------------------------------------------------------
+
+MANUAL = REPO / "docs" / "betrieb.md"
+
+
+def _code_blocks(text: str) -> list[str]:
+    return re.findall(r"```bash\n(.*?)```", text, re.S)
+
+
+def test_the_rollback_from_a_dump_of_a_release_restores_through_pg_steps() -> None:
+    """docs/betrieb.md §4.1, step 3 of the rollback (M6-07): the dump release.sh wrote goes in through pg-steps.sh
+    restore, whose search path does not hang on postgis_topology (plan §3a), under the exclusive lock."""
+    manual = MANUAL.read_text(encoding="utf-8")
+    step = manual[manual.index("3. letzter Rückweg: der Dump von vor der Migration"):]
+    block = _code_blocks(step)[0]
+    installed = re.search(r"put (/usr/local/lib/earthx/\S+) 0644 <\"\$HERE/backup/pg-steps.sh\"", SETUP.read_text(encoding="utf-8"))
+    assert installed, "setup.sh installs pg-steps.sh"
+    assert f'bash -c "$(cat {installed.group(1)})" pg-steps restore < /var/lib/earthx/release/dumps/<datei>.dump' in block
+    assert "dc exec -T -u postgres postgres" in block and "dc stop api tiler worker harvester" in block
+    assert block.splitlines()[1].strip() == "flock -x /run/lock/earthx.lock bash -c '"
+    inner = re.search(r"bash -c '\n(.*?)'\n", block, re.S).group(1)  # type: ignore[union-attr]
+    syntax = subprocess.run(["bash", "-n", "-c", inner.replace("<datei>", "datei")], capture_output=True, text=True)
+    assert syntax.returncode == 0, syntax.stderr
+
+
+def test_no_command_of_the_manual_restores_with_pg_restore_alone() -> None:
+    # pg_restore alone empties the search path and only gets through pgstac by a side effect of postgis_topology.
+    for block in _code_blocks(MANUAL.read_text(encoding="utf-8")):
+        for line in block.splitlines():
+            assert not re.search(r"\bpg_restore\b(?!.*-f -)", line), line
+
+
 # --- the probes of the bucket (docs/betrieb.md §10.2) ----------------------------------------------------------------
 
 PROBE = REPO / "deploy" / "backup" / "probe-bucket.sh"

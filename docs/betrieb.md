@@ -156,19 +156,17 @@ Ein Deploy aus GitHub geht nur vorwärts: der Commit muss den laufenden enthalte
 
 1. `release.sh rollback` (die vorige Fassung läuft auf dem neuen Schema, weil die Migration additiv ist);
 2. nur wenn nötig das `down/`-Skript der Migration von Hand, in einer Transaktion: `dc exec -T postgres sh -c 'psql -X -1 -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < /srv/earthx/betrieb/backend/earthx/catalog/migrations/down/<nnn>_<name>.sql`;
-3. letzter Rückweg: der Dump von vor der Migration (nicht am Server geprüft; die Zeit misst der Restore-Test von M6-08). Während der ganzen Wiederherstellung die gemeinsame Sperre halten, damit kein Harvest-Lauf, keine Sicherung und kein Deploy dazwischenkommt:
+3. letzter Rückweg: der Dump von vor der Migration (`release.sh` schreibt ihn nur; nicht am Server geprüft; die Zeit misst der Restore-Test von M6-08). Während der ganzen Wiederherstellung die gemeinsame Sperre halten, damit kein Harvest-Lauf, keine Sicherung und kein Deploy dazwischenkommt:
 
    ```bash
    ls -l /var/lib/earthx/release/dumps/
    flock -x /run/lock/earthx.lock bash -c '
      dc stop api tiler worker harvester &&
-     dc exec -T postgres sh -c "pg_restore -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\" --clean --if-exists --single-transaction" < /var/lib/earthx/release/dumps/<datei>.dump &&
+     dc exec -T -u postgres postgres bash -c "$(cat /usr/local/lib/earthx/backup-pg-steps.sh)" pg-steps restore < /var/lib/earthx/release/dumps/<datei>.dump &&
      dc up -d --wait --no-deps api tiler worker harvester'
    ```
 
-   `dc` muss dafür in der Shell definiert sein (oben, `export -f dc`). Ohne `--jobs` (pgstac partitioniert, paralleles Restore scheitert dort, M6-Plan §4.4); die Datenbank selbst bleibt, damit auch ihre `ALTER DATABASE`-Einstellungen. Was nach dem Dump geschrieben wurde, ist verloren (Harvest holt es nach).
-
-   **Nachtrag M6-08 [M]:** `pg_restore` setzt `search_path` leer. Eine generierte Spalte von pgstac ruft PostGIS ohne Schema auf; das geht nur, weil `postgis_topology` (vom PostGIS-Image in jeder Datenbank angelegt) beim Einspielen den `search_path` wiederherstellt. Ohne es scheitert der Befehl mit `function st_makeenvelope(…) does not exist`, wegen `--single-transaction` ohne Änderung (Plan `docs/plans/m6/m6-08-sicherung.md` §3a). Den Weg ohne diesen Nebeneffekt bringt M6-08 PR 2 (§11.4).
+   `dc` muss dafür in der Shell definiert sein (oben, `export -f dc`). Der Schritt `restore` von `pg-steps.sh` (M6-08, §11.4) ist derselbe wie im Restore-Test: `pg_restore -f -` als SQL mit `--clean --if-exists --create`, `search_path` `pgstac, public` vor den Daten, ein Strom ohne `--jobs` (pgstac partitioniert, paralleles Restore scheitert dort, M6-Plan §4.4). `pg_restore` allein setzt `search_path` leer und geht nur durch einen Nebeneffekt: `postgis_topology`, das das PostGIS-Image in jeder Datenbank anlegt, stellt beim Einspielen den `search_path` wieder her; fehlt es, scheitert `pgstac.collections` mit `function st_makeenvelope(…) does not exist` (Plan `docs/plans/m6/m6-08-sicherung.md` §3a). `--create` legt die Datenbank neu an, mit ihren `ALTER DATABASE`-Einstellungen aus dem Dump; die Rollen bleiben, wie sie im Cluster sind. Darum müssen die Dienste mit Verbindung gestoppt sein. Nicht in einer Transaktion: Scheitert der Schritt, nennt er SQLSTATE, Objekt und Ursache (§11.3), und die Datenbank ist dann nicht vollständig. Dann denselben Befehl nach Behebung wiederholen oder aus der Sicherung wiederherstellen (§11.4). Was nach dem Dump geschrieben wurde, ist verloren (Harvest holt es nach).
 
 **Herkunft eines Images prüfen** (M6 = 1: nicht auf dem Server; auf Ottos Rechner mit `gh`; Referenz aus `release.sh status`):
 
@@ -742,10 +740,4 @@ sudo -u earthx env STATE_DIRECTORY=/var/lib/earthx/sicherung /usr/local/sbin/ear
 - Danach `SHOW data_checksums` = `on` (`adr/0042` §5.2) und der Deploy der letzten Fassung (M6-07): `pgstac-migrate` und `catalog-load` bringen das Schema auf den Stand des Releases.
 - Gemessene Dauer: RTO des letzten Restore-Tests (Journal).
 
-**Einen lokalen Dump vor einer Migration (M6-07, unverschlüsselt) einspielen** geht über dieselbe Stufe; `pg_restore` direkt scheitert an pgstac [M, Plan §3a]. Wie oben nur `postgres` laufen lassen, dann:
-
-```bash
-sudo -u earthx sh -c 'docker exec -i -u postgres "$(docker ps -q --filter label=com.docker.compose.project=earthx --filter label=com.docker.compose.service=postgres)" bash -c "$(cat /usr/local/lib/earthx/backup-pg-steps.sh)" pg-steps restore' < /var/lib/earthx/release/dumps/<datei>.dump
-```
-
-Rollen bleiben dabei, wie sie im Cluster sind (der Dump vor einer Migration enthält keine).
+**Einen lokalen Dump vor einer Migration (M6-07, unverschlüsselt) einspielen:** §4.1, Rückweg Stufe 3, über dieselbe Stufe `pg-steps.sh restore`.
