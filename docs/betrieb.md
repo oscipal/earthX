@@ -168,7 +168,7 @@ Ein Deploy aus GitHub geht nur vorwärts: der Commit muss den laufenden enthalte
 
    `dc` muss dafür in der Shell definiert sein (oben, `export -f dc`). Ohne `--jobs` (pgstac partitioniert, paralleles Restore scheitert dort, M6-Plan §4.4); die Datenbank selbst bleibt, damit auch ihre `ALTER DATABASE`-Einstellungen. Was nach dem Dump geschrieben wurde, ist verloren (Harvest holt es nach).
 
-   **Nachtrag M6-08 [M]:** Mit pgstac scheitert `pg_restore` direkt (`function st_makeenvelope(…) does not exist`): Es setzt `search_path` leer, und eine generierte Spalte von pgstac ruft PostGIS ohne Schema auf (Plan `docs/plans/m6/m6-08-sicherung.md` §3a). Mit `--single-transaction` bleibt die Datenbank dabei unverändert. Den Weg über SQL mit gesetztem `search_path` nennt §11.4.
+   **Nachtrag M6-08 [M]:** `pg_restore` setzt `search_path` leer. Eine generierte Spalte von pgstac ruft PostGIS ohne Schema auf; das geht nur, weil `postgis_topology` (vom PostGIS-Image in jeder Datenbank angelegt) beim Einspielen den `search_path` wiederherstellt. Ohne es scheitert der Befehl mit `function st_makeenvelope(…) does not exist`, wegen `--single-transaction` ohne Änderung (Plan `docs/plans/m6/m6-08-sicherung.md` §3a). Den Weg ohne diesen Nebeneffekt bringt M6-08 PR 2 (§11.4).
 
 **Herkunft eines Images prüfen** (M6 = 1: nicht auf dem Server; auf Ottos Rechner mit `gh`; Referenz aus `release.sh status`):
 
