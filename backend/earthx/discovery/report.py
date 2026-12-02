@@ -71,7 +71,7 @@ from earthx.discovery.enrich import (
 from earthx.discovery.extract import resource_kind
 from earthx.discovery.flags import Flag, FlagEntry, flags_of, load_flag_rules
 from earthx.discovery.geodata import GEODATA_FILE, Classified, GeodataRule, classify, load_geodata_rule
-from earthx.discovery.links import api_pattern
+from earthx.discovery.links import machine_endpoint
 from earthx.logging import configure_logging
 
 __all__ = ["Derived", "ReportResult", "derive", "main", "run_report"]
@@ -772,7 +772,7 @@ def _count(result: ReportResult, derived: Derived, found: Mapping[str, Any], lic
         was, now = int(found.get("skipped_rank") or 0), int(found.get("source_rank") or 0)
         result.link_moves[f"{was} → {now}"] += 1
         result.link_examples.append((str(found.get("title"))[:100], skipped, was, str(found.get("source_url")), now))
-    if pattern := api_pattern(found.get("source_url")):
+    if pattern := machine_endpoint(found.get("source_url")):
         result.api_links[pattern] += 1
         result.api_examples.append((pattern, str(found.get("title"))[:100], str(found.get("source_url"))))
     entry = (row.dataset_id, str(found.get("title"))[:120], str(found.get("source_url")))

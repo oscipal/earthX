@@ -41,13 +41,13 @@ from earthx.discovery.extract import (
 )
 from earthx.discovery.links import (
     LinkRank,
-    api_pattern,
     checked_link,
     choose_link,
     first_link,
     is_collection_page,
     link_candidates,
     link_problem,
+    machine_endpoint,
 )
 from earthx.discovery.stac import Fetch
 
@@ -418,7 +418,7 @@ def _viewer_problem(resource: _Resource) -> tuple[str | None, str | None]:
         return address, "service"
     if _METADATA.search(address):
         return address, "metadata"
-    if api_pattern(address):
+    if machine_endpoint(address):
         return address, "api"
     if _made_of_id(address, resource.resource_id):
         return address, "by_id"
@@ -486,7 +486,7 @@ def _page_problem(value: object) -> str | None:
             return "service"
         if _METADATA.search(text):
             return "metadata"
-        if api_pattern(text):
+        if machine_endpoint(text):
             return "api"
         if _page_or_none(text) is None:
             return "file"
