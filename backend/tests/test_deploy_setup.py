@@ -32,7 +32,8 @@ PG_STEPS = DEPLOY / "backup" / "pg-steps.sh"
 PROBE = DEPLOY / "backup" / "probe-bucket.sh"
 WATCH = DEPLOY / "monitoring" / "watch.sh"
 HEARTBEAT = DEPLOY / "monitoring" / "heartbeat.sh"
-SCRIPTS = [SETUP, DOCKER_USER, HW_EVENT, REBOOT, CHECK_SECRETS, RELEASE, SHIP, BACKUP, PG_STEPS, PROBE, WATCH, HEARTBEAT]
+HARVEST = DEPLOY / "harvest-cycle.sh"
+SCRIPTS = [SETUP, DOCKER_USER, HW_EVENT, REBOOT, CHECK_SECRETS, RELEASE, SHIP, BACKUP, PG_STEPS, PROBE, WATCH, HEARTBEAT, HARVEST]
 
 
 def text(path: Path) -> str:
