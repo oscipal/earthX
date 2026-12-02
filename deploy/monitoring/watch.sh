@@ -56,7 +56,7 @@ usage() { sed -n '4p' "$0" | sed 's/^# *//' >&2; exit 2; }
 dry_run=0
 extra_disks=()
 if [ "${1-}" = ack ]; then
-  [ "$#" -eq 2 ] && [ "$2" = hw ] || usage
+  if [ "$#" -ne 2 ] || [ "$2" != hw ]; then usage; fi
   : >"$STATE/hw-pending"
   echo 'hw events acknowledged'
   exit 0
@@ -64,11 +64,18 @@ fi
 while [ "$#" -gt 0 ]; do
   case $1 in
     --dry-run) dry_run=1; shift ;;
-    --extra-disk) [ "$#" -ge 2 ] && [ -d "$2" ] || usage; extra_disks+=("$2"); shift 2 ;;
+    --extra-disk)
+      if [ "$#" -lt 2 ] || [ ! -d "$2" ]; then usage; fi
+      extra_disks+=("$2")
+      shift 2
+      ;;
     *) usage ;;
   esac
 done
-[ -d "$STATE" ] && [ -w "$STATE" ] || { echo "earthx-watch: state dir missing or not writable" >&2; exit 2; }
+if [ ! -d "$STATE" ] || [ ! -w "$STATE" ]; then
+  echo "earthx-watch: state dir missing or not writable" >&2
+  exit 2
+fi
 
 critical=()
 warning=()
@@ -96,7 +103,7 @@ domain=${settings[EARTHX_DOMAIN]-}
 # Read from /proc/locks, never taken: a watcher holding it for a moment would postpone the reboot by a day.
 exclusive_held() {
   local dev ino key
-  [ -e "$LOCK" ] && [ -r "$PROC_LOCKS" ] || return 1
+  if [ ! -e "$LOCK" ] || [ ! -r "$PROC_LOCKS" ]; then return 1; fi
   dev=$(stat -c %d -- "$LOCK")
   ino=$(stat -c %i -- "$LOCK")
   key=$(printf '%02x:%02x:%s' $(((dev >> 8) & 0xfff)) $(((dev & 0xff) | ((dev >> 12) & 0xfff00))) "$ino")
