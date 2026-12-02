@@ -1,0 +1,423 @@
+{
+ "collection": {
+  "description": "The trees often have less water available during the vegetation period.•The water supply during the vegetation period is decisive for the growth and vitality of the forests. The availability of water can be calculated from the difference between precipitation and potential evaporation. This is the climatic water balance. If the soil reservoir is added, the site water balance is calculated. •The site water balance is closely related to the occurrence of trees, their vitality and growth. •The tree species have different demands on the water supply. While oaks are frugal, spruce need considerably more water during the vegetation period. •Trend: Return and expansion of yellow to red areas increase in the period 1981-2018. Period 1981-2018, April to August, spatial resolution 250m x 250m. Source: Remund et al. (2016).",
+  "earthx:access": {
+   "account": "none",
+   "account_provider": null,
+   "delivery": "download"
+  },
+  "earthx:category": "other",
+  "earthx:coverage_states": null,
+  "earthx:data_kind": "raster",
+  "earthx:distributions": [],
+  "earthx:entry": "listed",
+  "earthx:extent_basis": "source",
+  "earthx:legal_note": null,
+  "earthx:legal_status": "cleared",
+  "earthx:license_flags": {
+   "attribution_modified": null,
+   "attribution_required": false,
+   "attribution_unmodified": null,
+   "commercial_use": true,
+   "derivatives": true,
+   "distribution": true,
+   "name": "opendata.swiss: Freie Nutzung",
+   "share_alike": false,
+   "spdx_id": null,
+   "terms_notice": null,
+   "terms_url": null,
+   "tier": "catalog",
+   "url": "https://opendata.swiss/en/terms-of-use#terms_open"
+  },
+  "earthx:listing": {
+   "approved_on": "2026-11-27",
+   "license_rule": "fsdi-stac/Federal Office for the Environment FOEN/opendata-swiss-open",
+   "publisher": "Federal Office for the Environment FOEN",
+   "source_id": "fsdi-stac",
+   "source_key": "ch.bafu.wald-wasserverfuegbarkeit_boden",
+   "source_rank": 1,
+   "source_url": "https://data.geo.admin.ch/browser/index.html#/collections/ch.bafu.wald-wasserverfuegbarkeit_boden"
+  },
+  "earthx:maturity": "stable",
+  "extent": {
+   "spatial": {
+    "bbox": [
+     [
+      5.96,
+      45.82,
+      10.49,
+      47.81
+     ]
+    ]
+   },
+   "temporal": {
+    "interval": [
+     [
+      "1981-12-31T00:00:00Z",
+      "2018-12-31T00:00:00Z"
+     ]
+    ]
+   }
+  },
+  "id": "fsdi-stac.ch.bafu.wald-wasserverfuegbarkeit_boden",
+  "keywords": [
+   "other"
+  ],
+  "license": "proprietary",
+  "links": [
+   {
+    "href": "https://data.geo.admin.ch/browser/index.html#/collections/ch.bafu.wald-wasserverfuegbarkeit_boden",
+    "rel": "via",
+    "title": "Source"
+   },
+   {
+    "href": "https://opendata.swiss/en/terms-of-use#terms_open",
+    "rel": "license",
+    "title": "opendata.swiss: Freie Nutzung"
+   }
+  ],
+  "providers": [
+   {
+    "name": "Federal Office for the Environment FOEN",
+    "roles": [
+     "licensor"
+    ]
+   }
+  ],
+  "stac_extensions": [],
+  "stac_version": "1.0.0",
+  "title": "Water availability in the soil (site water balance)",
+  "type": "Collection"
+ },
+ "items": [
+  {
+   "assets": {
+    "wald-wasserverfuegbarkeit_boden_1981_2056.tif": {
+     "created": "2022-06-21T12:10:31.046177Z",
+     "file:checksum": "12208324dea06cf5fa0388c2eb8b825bda868bee73dc8774dd1cb001ed95be37becd",
+     "href": "https://data.geo.admin.ch/ch.bafu.wald-wasserverfuegbarkeit_boden/wald-wasserverfuegbarkeit_boden_1981/wald-wasserverfuegbarkeit_boden_1981_2056.tif",
+     "proj:epsg": 2056,
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2025-01-18T12:06:14.640897Z"
+    }
+   },
+   "bbox": [
+    5.96,
+    45.82,
+    10.49,
+    47.81
+   ],
+   "collection": "ch.bafu.wald-wasserverfuegbarkeit_boden",
+   "geometry": {
+    "coordinates": [
+     [
+      [
+       5.96,
+       45.82
+      ],
+      [
+       5.96,
+       47.81
+      ],
+      [
+       10.49,
+       47.81
+      ],
+      [
+       10.49,
+       45.82
+      ],
+      [
+       5.96,
+       45.82
+      ]
+     ]
+    ],
+    "type": "Polygon"
+   },
+   "id": "wald-wasserverfuegbarkeit_boden_1981",
+   "links": [
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.bafu.wald-wasserverfuegbarkeit_boden/items/wald-wasserverfuegbarkeit_boden_1981",
+     "rel": "self"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/",
+     "rel": "root"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.bafu.wald-wasserverfuegbarkeit_boden",
+     "rel": "parent"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.bafu.wald-wasserverfuegbarkeit_boden",
+     "rel": "collection"
+    },
+    {
+     "href": "https://data.geo.admin.ch/browser/index.html#/collections/ch.bafu.wald-wasserverfuegbarkeit_boden/items/wald-wasserverfuegbarkeit_boden_1981",
+     "rel": "alternate",
+     "title": "STAC Browser",
+     "type": "text/html"
+    }
+   ],
+   "properties": {
+    "created": "2022-06-21T12:08:37.320497Z",
+    "datetime": "1981-12-31T00:00:00Z",
+    "updated": "2025-01-18T12:06:14.640897Z"
+   },
+   "stac_version": "1.0.0",
+   "type": "Feature"
+  },
+  {
+   "assets": {
+    "wald-wasserverfuegbarkeit_boden_1982_2056.tif": {
+     "created": "2022-06-21T12:13:36.631507Z",
+     "file:checksum": "1220b1c0fdbc79ee43b38c62e563bc0f7eaab9016e76fd89df0b858b95a402d858ca",
+     "href": "https://data.geo.admin.ch/ch.bafu.wald-wasserverfuegbarkeit_boden/wald-wasserverfuegbarkeit_boden_1982/wald-wasserverfuegbarkeit_boden_1982_2056.tif",
+     "proj:epsg": 2056,
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2025-01-18T12:06:14.773943Z"
+    }
+   },
+   "bbox": [
+    5.96,
+    45.82,
+    10.49,
+    47.81
+   ],
+   "collection": "ch.bafu.wald-wasserverfuegbarkeit_boden",
+   "geometry": {
+    "coordinates": [
+     [
+      [
+       5.96,
+       45.82
+      ],
+      [
+       5.96,
+       47.81
+      ],
+      [
+       10.49,
+       47.81
+      ],
+      [
+       10.49,
+       45.82
+      ],
+      [
+       5.96,
+       45.82
+      ]
+     ]
+    ],
+    "type": "Polygon"
+   },
+   "id": "wald-wasserverfuegbarkeit_boden_1982",
+   "links": [
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.bafu.wald-wasserverfuegbarkeit_boden/items/wald-wasserverfuegbarkeit_boden_1982",
+     "rel": "self"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/",
+     "rel": "root"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.bafu.wald-wasserverfuegbarkeit_boden",
+     "rel": "parent"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.bafu.wald-wasserverfuegbarkeit_boden",
+     "rel": "collection"
+    },
+    {
+     "href": "https://data.geo.admin.ch/browser/index.html#/collections/ch.bafu.wald-wasserverfuegbarkeit_boden/items/wald-wasserverfuegbarkeit_boden_1982",
+     "rel": "alternate",
+     "title": "STAC Browser",
+     "type": "text/html"
+    }
+   ],
+   "properties": {
+    "created": "2022-06-21T12:12:51.742535Z",
+    "datetime": "1982-12-31T00:00:00Z",
+    "updated": "2025-01-18T12:06:14.773943Z"
+   },
+   "stac_version": "1.0.0",
+   "type": "Feature"
+  },
+  {
+   "assets": {
+    "wald-wasserverfuegbarkeit_boden_1983_2056.tif": {
+     "created": "2022-06-21T12:19:41.988222Z",
+     "file:checksum": "1220390066146777316dddb48e4d69069b387b4e74a8cba3315c18b1eba2d71f56d5",
+     "href": "https://data.geo.admin.ch/ch.bafu.wald-wasserverfuegbarkeit_boden/wald-wasserverfuegbarkeit_boden_1983/wald-wasserverfuegbarkeit_boden_1983_2056.tif",
+     "proj:epsg": 2056,
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2025-01-18T12:06:14.907533Z"
+    }
+   },
+   "bbox": [
+    5.96,
+    45.82,
+    10.49,
+    47.81
+   ],
+   "collection": "ch.bafu.wald-wasserverfuegbarkeit_boden",
+   "geometry": {
+    "coordinates": [
+     [
+      [
+       5.96,
+       45.82
+      ],
+      [
+       5.96,
+       47.81
+      ],
+      [
+       10.49,
+       47.81
+      ],
+      [
+       10.49,
+       45.82
+      ],
+      [
+       5.96,
+       45.82
+      ]
+     ]
+    ],
+    "type": "Polygon"
+   },
+   "id": "wald-wasserverfuegbarkeit_boden_1983",
+   "links": [
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.bafu.wald-wasserverfuegbarkeit_boden/items/wald-wasserverfuegbarkeit_boden_1983",
+     "rel": "self"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/",
+     "rel": "root"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.bafu.wald-wasserverfuegbarkeit_boden",
+     "rel": "parent"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.bafu.wald-wasserverfuegbarkeit_boden",
+     "rel": "collection"
+    },
+    {
+     "href": "https://data.geo.admin.ch/browser/index.html#/collections/ch.bafu.wald-wasserverfuegbarkeit_boden/items/wald-wasserverfuegbarkeit_boden_1983",
+     "rel": "alternate",
+     "title": "STAC Browser",
+     "type": "text/html"
+    }
+   ],
+   "properties": {
+    "created": "2022-06-21T12:18:58.218021Z",
+    "datetime": "1983-12-31T00:00:00Z",
+    "updated": "2025-01-18T12:06:14.907533Z"
+   },
+   "stac_version": "1.0.0",
+   "type": "Feature"
+  }
+ ],
+ "verify": {
+  "account": "none",
+  "checked_on": "2026-12-01",
+  "data_region": null,
+  "files": [
+   {
+    "accept_ranges": "bytes",
+    "cors": "any",
+    "final_host": "data.geo.admin.ch",
+    "format": {
+     "format": "cog",
+     "tiff": {
+      "bands": 1,
+      "data_type": "int16",
+      "epsg": 2056,
+      "height": 968,
+      "nodata": "32767",
+      "overviews": 2,
+      "tile_size": [
+       512,
+       512
+      ],
+      "tiled": true,
+      "width": 1412
+     }
+    },
+    "href": "https://data.geo.admin.ch/ch.bafu.wald-wasserverfuegbarkeit_boden/wald-wasserverfuegbarkeit_boden_1981/wald-wasserverfuegbarkeit_boden_1981_2056.tif",
+    "length": 716254,
+    "media_type": "image/tiff",
+    "outcome": "passed",
+    "partial": true,
+    "reason": "ok",
+    "status": 206
+   },
+   {
+    "accept_ranges": "bytes",
+    "cors": "any",
+    "final_host": "data.geo.admin.ch",
+    "format": {
+     "format": "cog",
+     "tiff": {
+      "bands": 1,
+      "data_type": "int16",
+      "epsg": 2056,
+      "height": 968,
+      "nodata": "32767",
+      "overviews": 2,
+      "tile_size": [
+       512,
+       512
+      ],
+      "tiled": true,
+      "width": 1412
+     }
+    },
+    "href": "https://data.geo.admin.ch/ch.bafu.wald-wasserverfuegbarkeit_boden/wald-wasserverfuegbarkeit_boden_1982/wald-wasserverfuegbarkeit_boden_1982_2056.tif",
+    "length": 538432,
+    "media_type": "image/tiff",
+    "outcome": "passed",
+    "partial": true,
+    "reason": "ok",
+    "status": 206
+   },
+   {
+    "accept_ranges": "bytes",
+    "cors": "any",
+    "final_host": "data.geo.admin.ch",
+    "format": {
+     "format": "cog",
+     "tiff": {
+      "bands": 1,
+      "data_type": "int16",
+      "epsg": 2056,
+      "height": 968,
+      "nodata": "32767",
+      "overviews": 2,
+      "tile_size": [
+       512,
+       512
+      ],
+      "tiled": true,
+      "width": 1412
+     }
+    },
+    "href": "https://data.geo.admin.ch/ch.bafu.wald-wasserverfuegbarkeit_boden/wald-wasserverfuegbarkeit_boden_1983/wald-wasserverfuegbarkeit_boden_1983_2056.tif",
+    "length": 761802,
+    "media_type": "image/tiff",
+    "outcome": "passed",
+    "partial": true,
+    "reason": "ok",
+    "status": 206
+   }
+  ],
+  "items": 3
+ }
+}

@@ -27,6 +27,7 @@ import type { BandClass } from '../bandClasses';
 import { datasetsFrom, maturityLabel, type DatasetOption } from '../datasets';
 import { CATALOGUE_ID } from '../dock';
 import { mapImageOf, SHOW_ON_MAP } from '../mapImage';
+import { vectorOf } from '../vector';
 import { useAppStore } from '../store';
 import Badge from './Badge';
 import ClearableInput from './ClearableInput';
@@ -67,18 +68,20 @@ function Links({ values }: { values: LinkText[] }) {
   );
 }
 
-// "Show on map" for a listed entry with a map image (A3): its layer goes to the top of the layer manager.
+// "Show on map" for a listed entry with a map image (A3) or vector tiles (A4): its layer goes to the top of the layer manager.
 function ShowOnMap({ dataset }: { dataset: DatasetOption }) {
   const showMapImage = useAppStore((s) => s.showMapImage);
-  if (!mapImageOf(dataset.collection)) return null;
+  const showVectorLayer = useAppStore((s) => s.showVectorLayer);
+  const vector = vectorOf(dataset.collection) !== null;
+  if (!vector && !mapImageOf(dataset.collection)) return null;
   return (
     <button
       type="button"
       className="btn catalogue-action"
       aria-label={`${SHOW_ON_MAP}: ${dataset.title}`}
       data-tip-level="advanced"
-      data-tip="Add the map image to the layers"
-      onClick={() => showMapImage(dataset.collection)}
+      data-tip={vector ? 'Add the vector layer to the layers' : 'Add the map image to the layers'}
+      onClick={() => (vector ? void showVectorLayer(dataset.collection) : showMapImage(dataset.collection))}
     >
       <LayersIcon lead size={14} />
       {SHOW_ON_MAP}

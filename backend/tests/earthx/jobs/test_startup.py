@@ -21,6 +21,7 @@ from earthx.objectstore.results import Store
 from ..objectstore.conftest import (
     ACCESS_KEY,
     BUCKET,
+    DISPLAY_RULE,
     ENDPOINT,
     OVERVIEWS_RULE,
     REGION,
@@ -59,7 +60,7 @@ def _no_config_values(text: str) -> None:
 
 
 def test_the_worker_starts_with_the_rule(environment: Store) -> None:
-    put_rules(environment, [RESULTS_RULE, OVERVIEWS_RULE])
+    put_rules(environment, [RESULTS_RULE, OVERVIEWS_RULE, DISPLAY_RULE])
     with TestClient(main.app) as client:
         assert client.get("/health").json() == {"status": "ok", "service": "worker"}
         assert isinstance(main.app.state.store, Store)
@@ -74,7 +75,7 @@ def test_the_supervisor_gets_the_pyramid_datasets_and_their_hosts_from_the_regis
     from earthx.catalog.datasets import registry
     from earthx.catalog.registry import OverviewMode
 
-    put_rules(environment, [RESULTS_RULE, OVERVIEWS_RULE])
+    put_rules(environment, [RESULTS_RULE, OVERVIEWS_RULE, DISPLAY_RULE])
     with TestClient(main.app) as client:
         supervisor = main.app.state.supervisor
         pyramids = {
@@ -89,7 +90,7 @@ def test_the_supervisor_gets_the_pyramid_datasets_and_their_hosts_from_the_regis
 def test_the_worker_does_not_start_with_a_pyramid_entry_it_could_never_build(
     environment: Store, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    put_rules(environment, [RESULTS_RULE, OVERVIEWS_RULE])
+    put_rules(environment, [RESULTS_RULE, OVERVIEWS_RULE, DISPLAY_RULE])
     monkeypatch.setattr(main, "pyramid_hosts", lambda: (_ for _ in ()).throw(ValueError("odd-dem: a pyramid needs a level")))
     caplog.set_level(logging.ERROR)
     with pytest.raises(ValueError, match="odd-dem"), TestClient(main.app):
@@ -100,7 +101,7 @@ def test_the_worker_does_not_start_with_a_pyramid_entry_it_could_never_build(
 def test_the_health_answer_is_503_while_the_supervisor_is_not_healthy(
     environment: Store, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    put_rules(environment, [RESULTS_RULE, OVERVIEWS_RULE])
+    put_rules(environment, [RESULTS_RULE, OVERVIEWS_RULE, DISPLAY_RULE])
     with TestClient(main.app) as client:
         monkeypatch.setattr(main.app.state.supervisor, "healthy", lambda: False)
         response = client.get("/health")
@@ -117,7 +118,7 @@ def test_without_a_supervisor_the_health_answer_is_what_it_always_was() -> None:
 def test_the_worker_does_not_start_without_the_queue_tables(
     environment: Store, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    put_rules(environment, [RESULTS_RULE, OVERVIEWS_RULE])
+    put_rules(environment, [RESULTS_RULE, OVERVIEWS_RULE, DISPLAY_RULE])
     monkeypatch.setenv("PGDATABASE", "template1")
     with pytest.raises(RuntimeError, match="migration 006"), TestClient(main.app):
         pass
@@ -127,7 +128,7 @@ def test_the_worker_does_not_start_without_the_queue_tables(
 def test_the_worker_does_not_start_when_the_database_is_unreachable_and_logs_only_the_class(
     environment: Store, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    put_rules(environment, [RESULTS_RULE, OVERVIEWS_RULE])
+    put_rules(environment, [RESULTS_RULE, OVERVIEWS_RULE, DISPLAY_RULE])
     monkeypatch.setenv("PGHOST", "127.0.0.1")
     monkeypatch.setenv("PGPORT", "1")
     with pytest.raises(psycopg.OperationalError), TestClient(main.app):
@@ -154,7 +155,7 @@ def test_the_worker_does_not_start_with_a_bad_setting_and_names_the_variable_not
     value: str,
     message: str,
 ) -> None:
-    put_rules(environment, [RESULTS_RULE, OVERVIEWS_RULE])
+    put_rules(environment, [RESULTS_RULE, OVERVIEWS_RULE, DISPLAY_RULE])
     monkeypatch.setenv(variable, value)
     with pytest.raises(WorkerConfigError, match=message), TestClient(main.app):
         pass
@@ -165,8 +166,8 @@ def test_the_worker_does_not_start_with_a_bad_setting_and_names_the_variable_not
     "rules",
     [
         [],
-        [{**RESULTS_RULE, "Status": "Disabled"}, OVERVIEWS_RULE],
-        [{**RESULTS_RULE, "Expiration": {"Days": 30}}, OVERVIEWS_RULE],
+        [{**RESULTS_RULE, "Status": "Disabled"}, OVERVIEWS_RULE, DISPLAY_RULE],
+        [{**RESULTS_RULE, "Expiration": {"Days": 30}}, OVERVIEWS_RULE, DISPLAY_RULE],
     ],
     ids=["no-rule", "disabled", "30-days"],
 )
@@ -185,11 +186,11 @@ def test_the_worker_does_not_start_without_the_rule(
 @pytest.mark.parametrize(
     "rules",
     [
-        [RESULTS_RULE],
-        [RESULTS_RULE, {**OVERVIEWS_RULE, "Status": "Disabled"}],
-        [RESULTS_RULE, {**OVERVIEWS_RULE, "Expiration": {"Days": 30}}],
-        [RESULTS_RULE, {**OVERVIEWS_RULE, "Expiration": {"Days": 7}}],
-        [RESULTS_RULE, {**OVERVIEWS_RULE, "Filter": {"Prefix": "overview/"}}],
+        [RESULTS_RULE, DISPLAY_RULE],
+        [RESULTS_RULE, {**OVERVIEWS_RULE, "Status": "Disabled"}, DISPLAY_RULE],
+        [RESULTS_RULE, {**OVERVIEWS_RULE, "Expiration": {"Days": 30}}, DISPLAY_RULE],
+        [RESULTS_RULE, {**OVERVIEWS_RULE, "Expiration": {"Days": 7}}, DISPLAY_RULE],
+        [RESULTS_RULE, {**OVERVIEWS_RULE, "Filter": {"Prefix": "overview/"}}, DISPLAY_RULE],
     ],
     ids=["only-results", "disabled", "30-days", "7-days", "other-prefix"],
 )
@@ -204,6 +205,28 @@ def test_the_worker_does_not_start_without_the_rule_for_overviews(
     _no_config_values(logged)
 
 
+@pytest.mark.parametrize(
+    "rules",
+    [
+        [RESULTS_RULE, OVERVIEWS_RULE],
+        [RESULTS_RULE, OVERVIEWS_RULE, {**DISPLAY_RULE, "Status": "Disabled"}],
+        [RESULTS_RULE, OVERVIEWS_RULE, {**DISPLAY_RULE, "Expiration": {"Days": 30}}],
+        [RESULTS_RULE, OVERVIEWS_RULE, {**DISPLAY_RULE, "Filter": {"Prefix": "displays/"}}],
+    ],
+    ids=["no-display-rule", "disabled", "30-days", "other-prefix"],
+)
+def test_the_worker_does_not_start_without_the_rule_for_display(
+    environment: Store, rules: list[dict], caplog: pytest.LogCaptureFixture
+) -> None:
+    """adr/0039 §5.2 (A4): the files of the display way have the same net under their 30 days as a pyramid."""
+    put_rules(environment, rules)
+    with pytest.raises(LifecycleMissing), TestClient(main.app):
+        pass
+    logged = _messages(caplog)
+    assert "worker not started" in logged and "display/" in logged
+    _no_config_values(logged)
+
+
 def test_the_worker_does_not_start_without_configuration(
     environment: Store, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -213,10 +236,16 @@ def test_the_worker_does_not_start_without_configuration(
     _no_config_values(_messages(caplog))
 
 
+TOOLS_MISSING = "vector imports of the display way are off"
+
+
+@pytest.mark.parametrize("tools", [True, False], ids=["tools", "no-tools"])
 def test_switched_off_writes_exactly_one_warning_without_values(
-    environment: Store, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    environment: Store, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, tools: bool
 ) -> None:
+    """The missing import tools (A4 F1) have their own warning, counted apart from the switched-off check."""
     monkeypatch.setenv("S3_LIFECYCLE_CHECK", "off")
+    monkeypatch.setattr(main, "tools_present", lambda: tools)
 
     def must_not_run(store: Store) -> bool:
         raise AssertionError("the rule is read although the check is off")
@@ -224,9 +253,12 @@ def test_switched_off_writes_exactly_one_warning_without_values(
     monkeypatch.setattr(main, "lifecycle_ok", must_not_run)
     with caplog.at_level(logging.WARNING), TestClient(main.app) as client:
         assert client.get("/health").status_code == 200
-    warnings = [record for record in caplog.records if record.levelno == logging.WARNING]
-    assert len(warnings) == 1
-    assert "S3_LIFECYCLE_CHECK" in warnings[0].getMessage()
+    warnings = [record.getMessage() for record in caplog.records if record.levelno == logging.WARNING]
+    check = [message for message in warnings if "S3_LIFECYCLE_CHECK" in message]
+    missing = [message for message in warnings if message.startswith(TOOLS_MISSING)]
+    assert len(check) == 1
+    assert len(missing) == (0 if tools else 1)
+    assert len(warnings) == len(check) + len(missing), warnings
     _no_config_values(_messages(caplog))
 
 

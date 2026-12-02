@@ -112,7 +112,7 @@ def box(tmp_path: Path) -> Secrets:
         "S3_BUCKET": "bucket-of-the-test",
         **{
             f"EARTHX_IMAGE_{kind}": f"ghcr.io/owner/{kind.lower()}@sha256:{secrets.token_hex(32)}"
-            for kind in ("POSTGRES", "APP", "SEARCH", "FRONTEND")
+            for kind in ("POSTGRES", "APP", "WORKER", "SEARCH", "FRONTEND")
         },
     }
     box.write_settings()
@@ -296,7 +296,7 @@ BROKEN: dict[str, tuple[Callable[[Secrets], None], str]] = {
         _settings(EARTHX_SECRETS_DIR="/etc/earthx/other"),
         "settings: EARTHX_SECRETS_DIR is not the checked directory",
     ),
-    "line without a name": (lambda box: box.write_settings("just text\n"), "settings: line 16 is not NAME=value"),
+    "line without a name": (lambda box: box.write_settings("just text\n"), "settings: line 17 is not NAME=value"),
     "name with a slash, the token of robots.txt would differ": (
         _settings(EARTHX_PUBLIC_NAME="Plat/form"),
         "settings: EARTHX_PUBLIC_NAME: want a letter",

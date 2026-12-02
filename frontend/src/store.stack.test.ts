@@ -104,7 +104,7 @@ function focusOn(ids: string[], groups: TimeStepGroup[], over: Partial<ReturnTyp
   });
 }
 
-const tileOf = (o: LayerOverlay) => (o.kind === 'raster' ? o.tileUrl : o.url);
+const tileOf = (o: LayerOverlay) => (o.kind === 'image' ? o.url : o.tileUrl);
 
 // The tile templates the view draws, bottom to top.
 function viewOrder(): string[] {

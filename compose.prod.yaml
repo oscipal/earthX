@@ -12,7 +12,7 @@
 # newer. No value of a secret, no address of our server and no domain in this file. What the server provides is a
 # required variable: an unset or empty one stops every compose command with this overlay, so nothing falls back to a
 # local build or to Garage.
-#   EARTHX_IMAGE_POSTGRES, EARTHX_IMAGE_APP, EARTHX_IMAGE_SEARCH, EARTHX_IMAGE_FRONTEND
+#   EARTHX_IMAGE_POSTGRES, EARTHX_IMAGE_APP, EARTHX_IMAGE_SEARCH, EARTHX_IMAGE_WORKER, EARTHX_IMAGE_FRONTEND
 #                        image references with digest (M6-07)
 #   EARTHX_DOMAIN        the public name, without scheme; the public addresses of api derive from it (M6-04)
 #   EARTHX_ACME_CA       the ACME directory of Let's Encrypt: staging first, then production (M6-04)
@@ -69,6 +69,10 @@ x-db: &db
 x-search: &search
   <<: *db
   image: ${EARTHX_IMAGE_SEARCH:?the search image with digest (M6-07)}
+
+x-worker: &worker
+  <<: *db
+  image: ${EARTHX_IMAGE_WORKER:?the worker image with digest (M6-07)}
 
 # One step of a harvest run (M6-10 runs them one after another): I/O-bound, waits on hosts.
 x-harvest-step: &harvest-step
@@ -284,7 +288,7 @@ services:
         limits: {memory: 6g, cpus: "6"}
 
   worker:
-    <<: *db
+    <<: *worker
     restart: unless-stopped
     environment:
       <<: [*s3-env, *db-env]
@@ -304,6 +308,10 @@ services:
     deploy:
       resources:
         limits: {memory: 8g, cpus: "4"}
+    # The base sets the laptop's wall for the vector import (A4 F2, EARTHX_WORKER_MEMORY); Compose refuses two different
+    # limits, so on the server the one above is the only one. The import's own RSS limit (4 GB) stays below either.
+    mem_limit: !reset null
+    memswap_limit: !reset null
 
   harvester:
     <<: *db

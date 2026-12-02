@@ -1,0 +1,371 @@
+# Approval of a run of the harvest (adr/0033 §8; M5-20 plan §12), written by `discovery report`. Check the sample in
+# the report beside this file: open each link, compare licence, publisher, access, extent and that it is geodata; set
+# `ok: true` or `ok: false` for every entry. Then set `decision` (approved or rejected) and `decided_on` (the day).
+# `excluded_rules` takes licence rules whose entries stay out; `revoked_on` hides again what this file published.
+# `excluded_entries` are entries with a warning sign (M5-67 plan §5, in the report); they stay out and wait.
+# Only entries whose own link passed the automatic check become visible (M5-67 plan §4). Never a name, an address or the words of a request here: the repository is public.
+source_id: govdata
+batch_id: 28
+fingerprint: 689c8e630b2b52a1e30cbd87ab1403a0662031cb57e747d9d3e580dd8c284570
+created_on: 2026-12-01
+entries: 2167
+decision: approved
+decided_on: 2026-12-01
+excluded_rules: []
+revoked_on: null
+sample:
+- dataset_id: govdata.000a9216-5204-40e4-b778-667b5b697e6e
+  why: new_rule
+  title: Bathymetrie Deutsche Bucht Modellgitterpunkte (Projekt Aufmod) 2011
+  source_url: https://mobilithek.info//offers/-2358120427886250361
+  license_rule: govdata/Bundesamt für Seeschifffahrt und Hydrographie (BSH)/geonutzv
+  ok: false
+  check:
+    outcome: unchecked
+    reason: no_safe_check
+- dataset_id: govdata.050bd9d8-dc88-4bf8-b09e-bb40b3b8a05d
+  why: new_rule
+  title: Verwaltungsatlas-Opferbeauftragte
+  source_url: https://geoportal.sachsen.de/md/bc1bc6b3-c39c-4fc2-85b9-c4740d7a08cc
+  license_rule: govdata/Sächsisches Staatsministerium für Infrastruktur und Landesentwicklung/dl-de-by-2.0
+  ok: true
+  check:
+    outcome: passed
+    reason: ok
+    status: 200
+    final_host: gdk.gdi-de.org
+- dataset_id: govdata.00e7962e-18f3-4834-935e-dea919e90636
+  why: new_rule
+  title: Modellierte Vorhersage der Strömungen des operationellen Zirkulationsmodells
+    des BSH in der deutschen Bucht und der westlichen Ostsee (horizontale Auflösung
+    900 m) 00
+  source_url: https://mobilithek.info//offers/-8113886252199210612
+  license_rule: govdata/Bundesamt für Seeschifffahrt und Hydrographie (BSH)/cc-by+cc-by-4.0
+  ok: false
+  check:
+    outcome: unchecked
+    reason: no_safe_check
+- dataset_id: govdata.018fae33-99d7-4d9e-a89e-a3763f7f2253
+  why: new_rule
+  title: Winterdienst Auto
+  source_url: https://mobilithek.info//offers/-1610048488755486185
+  license_rule: govdata/Digitale Mobilität/cc-by-4.0
+  ok: false
+  check:
+    outcome: unchecked
+    reason: no_safe_check
+- dataset_id: govdata.07e2a349-ed4b-4b29-a8d4-798f8585524f
+  why: new_rule
+  title: CrossData - Regionalplanung - Natur und Landschaft
+  source_url: https://geoportal.sachsen.de/md/dc138f29-b4f3-4b2e-bec2-64b9a789bb38
+  license_rule: govdata/Regionaler Planungsverband Oberes Elbtal/Osterzgebirge/dl-de-by-2.0
+  ok: true
+  check:
+    outcome: passed
+    reason: ok
+    status: 200
+    final_host: gdk.gdi-de.org
+- dataset_id: govdata.01d48b60-3385-45e3-b4ac-7dfe67655ebd
+  why: new_rule
+  title: Schiffsliegeplätze
+  source_url: https://www.opendata-hro.de/dataset/93b41a30-833b-4f65-aecd-89f02ddaea4e
+  license_rule: govdata/Hanse- und Universitätsstadt Rostock/cc0-1.0
+  ok: false
+  check:
+    outcome: unchecked
+    reason: robots
+- dataset_id: govdata.025c3fb8-3cbd-4117-876e-fc299d93ebf5
+  why: new_rule
+  title: A57 AS Dormagen FR Nord - TLS-Daten LVE/SVE
+  source_url: https://mobilithek.info//offers/607892385222778880
+  license_rule: govdata/GETRASOL - Ingenieurbüro für das Verkehrswesen/dl-de-by-2.0
+  ok: false
+  check:
+    outcome: unchecked
+    reason: no_safe_check
+- dataset_id: govdata.036ef5f3-b85b-403d-a608-a1f0f09b7fec
+  why: new_rule
+  title: Kindertageseinrichtungen
+  source_url: https://opendataportal-kreis-borken.hub.arcgis.com/maps/kreis-borken::kindertageseinrichtungen
+  license_rule: govdata/Kreis Borken/dl-de-zero-2.0
+  ok: false
+  check:
+    outcome: unchecked
+    reason: host_resting
+- dataset_id: govdata.006cfd18-1a94-4a9e-9fed-a54d5933a528
+  why: new_rule
+  title: Grenzübergänge Kraftfahrzeuge Deutschland und Schweiz
+  source_url: https://mobilithek.info//offers/-3280065282794063438
+  license_rule: govdata/Offene Daten Konstanz/cc-by-4.0
+  ok: false
+  check:
+    outcome: unchecked
+    reason: no_safe_check
+- dataset_id: govdata.071aef5d-1bae-4190-b337-38130d38b896
+  why: new_rule
+  title: DELFI-Realtime SIRI ET  Baden-Württemberg
+  source_url: https://mobilithek.info//offers/832218391386144768
+  license_rule: govdata/DELFI e.V./cc-by-sa
+  ok: false
+  check:
+    outcome: unchecked
+    reason: no_safe_check
+- dataset_id: govdata.2adc2092-43a3-40b1-bda7-7077b7ecbe37
+  why: new_rule
+  title: RadNETZ Baden-Württemberg
+  source_url: https://mobilithek.info//offers/-1088858870830378263
+  license_rule: govdata/Verkehrsministerium Baden-Württemberg/dl-de-by-2.0
+  ok: false
+  check:
+    outcome: unchecked
+    reason: no_safe_check
+- dataset_id: govdata.02403d76-1f33-478c-bf99-8a415b1c76be
+  why: new_rule
+  title: Anfrage Arbeitsschutzaufsicht Landkreis Ahrweiler nach Flut 2021
+  source_url: https://open.rlp.de/dataset/853579a6-6034-40b3-ab68-b409e8285a3f
+  license_rule: govdata/Struktur- und Genehmigungsdirektion Nord/dl-de-by-2.0
+  ok: false
+  check:
+    outcome: failed
+    reason: http_404
+    status: 404
+- dataset_id: govdata.0a07a4ac-0c8f-4e53-9211-16bdec68df00
+  why: new_rule
+  title: Seeunfalluntersuchungsberichte 2022
+  source_url: https://mobilithek.info//offers/573200130583179264
+  license_rule: govdata/Bundesstelle für Seeunfalluntersuchung (BSU)/dl-de-zero-2.0
+  ok: false
+  check:
+    outcome: unchecked
+    reason: no_safe_check
+- dataset_id: govdata.0b2b0704-ecfc-49cb-9970-ad1cb4691e60
+  why: new_rule
+  title: mFUND-Verbundprojekt DaRkSeit - Achslastmessdaten Albersloher Weg stadteinwärts
+    (Stadt Münster)
+  source_url: https://mobilithek.info//offers/709099969463603200
+  license_rule: govdata/Technische Universität Dresden/pddl-1.0
+  ok: false
+  check:
+    outcome: unchecked
+    reason: no_safe_check
+- dataset_id: govdata.1b522018-9f0d-438e-ba80-8d4b24dc7e03
+  why: new_rule
+  title: Euro Rastpark Guxhagen
+  source_url: https://mobilithek.info//offers/735815336885907456
+  license_rule: govdata/Euro Rastpark GmbH & Co. KG/odbl-1.0
+  ok: false
+  check:
+    outcome: unchecked
+    reason: no_safe_check
+- dataset_id: govdata.2a276b93-b1d9-44e8-81fc-0f82437b4577
+  why: random
+  title: HVV-Fahrplandaten (GTFS) November 2020 bis Dezember 2020
+  source_url: https://mobilithek.info//offers/-6028708008562002483
+  license_rule: govdata/Hamburger Verkehrsverbund GmbH/dl-de-by-2.0
+  ok: false
+  check:
+    outcome: unchecked
+    reason: no_safe_check
+- dataset_id: govdata.633fcddb-fce3-414a-8ff4-1cd6526e75aa
+  why: random
+  title: Eulitorale Muschelbänke im Nationalpark Schleswig-Holsteinisches Wattenmeer
+    2017, kombinierte Karte
+  source_url: https://www.govdata.de/suche/daten/eulitorale-muschelbanke-im-nationalpark-schleswig-holsteinisches-wattenmeer-2017-kombinierte-kad77b0
+  license_rule: govdata/Landesbetrieb für Küstenschutz, Nationalpark und Meeresschutz
+    Schleswig-Holstein/cc-by-4.0
+  ok: true
+  check:
+    outcome: passed
+    reason: ok
+    status: 200
+    final_host: ckan.govdata.de
+- dataset_id: govdata.7c2a1ede-ddb0-45d0-9df8-ae31aece765d
+  why: random
+  title: Gebündelte Daten Carsharing Baden Württemberg
+  source_url: https://mobilithek.info//offers/-4360333510740943146
+  license_rule: govdata/MobiData BW/dl-de-by-2.0
+  ok: false
+  check:
+    outcome: unchecked
+    reason: no_safe_check
+- dataset_id: govdata.b09cb91c-b99a-419a-a52f-51e8c8d128f4
+  why: random
+  title: DELFI-Realtime SIRI ET Hessen
+  source_url: https://mobilithek.info//offers/831530499844067328
+  license_rule: govdata/DELFI e.V./cc-by-sa-4.0
+  ok: false
+  check:
+    outcome: unchecked
+    reason: no_safe_check
+- dataset_id: govdata.38ef622c-2cc1-478b-a5c4-8ccaacc56cf5
+  why: random
+  title: Parkplatzauslastungen mit touristischer Relevanz
+  source_url: https://mobilithek.info//offers/723154603085840384
+  license_rule: govdata/Bayern Tourismus Marketing GmbH/cc0-1.0
+  ok: false
+  check:
+    outcome: unchecked
+    reason: no_safe_check
+- dataset_id: govdata.3bfd4111-ab41-4173-b3ef-296b0b20667e
+  why: random
+  title: Parkscheinautomatenflächen
+  source_url: https://mobilithek.info//offers/-7826194283458489706
+  license_rule: govdata/Stadt Karlsruhe/cc-by-4.0
+  ok: false
+  check:
+    outcome: unchecked
+    reason: no_safe_check
+- dataset_id: govdata.202d3066-2a60-48c9-a648-c9ea3d1370fa
+  why: random
+  title: hvv Fahrplandaten (GTFS) Oktober 2023 bis Dezember 2023
+  source_url: https://mobilithek.info//offers/-3060560458296951098
+  license_rule: govdata/Hamburger Verkehrsverbund GmbH/dl-de-by-2.0
+  ok: false
+  check:
+    outcome: unchecked
+    reason: no_safe_check
+- dataset_id: govdata.f11adef6-9661-407d-8167-eeac8068ab98
+  why: random
+  title: Bathymetrie Deutsche Bucht Modellgitterpunkte (Projekt Aufmod) 2002
+  source_url: https://mobilithek.info//offers/-8820766592702835607
+  license_rule: govdata/Bundesamt für Seeschifffahrt und Hydrographie (BSH)/geonutzv
+  ok: false
+  check:
+    outcome: unchecked
+    reason: no_safe_check
+- dataset_id: govdata.b143545c-1f67-456e-9505-200b9e09d073
+  why: random
+  title: Digitale Orthophotos (DOP) - 2017
+  source_url: https://geoportal.sachsen.de/md/5f001b29-0d4c-4e41-bc1b-6068f08bf1bf
+  license_rule: govdata/Landesamt für Geobasisinformation Sachsen (GeoSN)/dl-de-by-2.0
+  ok: true
+  check:
+    outcome: passed
+    reason: ok
+    status: 200
+    final_host: gdk.gdi-de.org
+- dataset_id: govdata.2ea6abc5-f4ba-4851-9c92-fae4b7811e23
+  why: random
+  title: Rohdaten Livox Horizon Mid-40 LiDAR-Sensor aus dem mFund Projekt SchaufelPlus
+  source_url: https://mobilithek.info//offers/552873227271958528
+  license_rule: govdata/LAT Gruppe/dl-de-by-2.0
+  ok: false
+  check:
+    outcome: unchecked
+    reason: no_safe_check
+- dataset_id: govdata.2a749239-11bd-484e-9c3b-3ccba5b7d24d
+  why: random
+  title: Arbeitsstellen und Sperrungen außerhalb von Autobahnen in Niedersachsen
+  source_url: https://mobilithek.info//offers/110000000002749000
+  license_rule: govdata/Niedersächsische Landesbehörde für Straßenbau und Verkehr
+    (NLStBV)/dl-de-zero-2.0
+  ok: false
+  check:
+    outcome: unchecked
+    reason: no_safe_check
+- dataset_id: govdata.76da6bde-b649-4754-964a-74a1cb3b2c62
+  why: random
+  title: Hauptverkehrsstraßen Hamburg
+  source_url: https://archiv.transparenz.hamburg.de/hmbtgarchive/HMDK/trefferanzeige_255564_snap_42.HTML
+  license_rule: govdata/Behörde für Verkehr und Mobilitätswende (BVM)/dl-de-by-2.0
+  ok: false
+  check:
+    outcome: unchecked
+    reason: guarded
+    status: 200
+    final_host: archiv.transparenz.hamburg.de
+- dataset_id: govdata.b27ca97f-48fc-44ba-9076-3e042c42f989
+  why: random
+  title: Bodenversiegelung im Sachsen
+  source_url: https://luis.sachsen.de/boden/versiegelung.html
+  license_rule: govdata/Sächsisches Landesamt für Umwelt, Landwirtschaft und Geologie/dl-de-by-2.0
+  ok: false
+  check:
+    outcome: failed
+    reason: no_title
+    status: 200
+    final_host: luis.sachsen.de
+- dataset_id: govdata.249955fd-b03e-4e97-8146-965f19ac18b9
+  why: random
+  title: AFIR-recharging-dyn-chargecloud-json
+  source_url: https://mobilithek.info//offers/980862594474274816
+  license_rule: govdata/chargecloud GmbH/cc0-1.0
+  ok: false
+  check:
+    outcome: unchecked
+    reason: no_safe_check
+- dataset_id: govdata.154d835e-84ae-47ca-be9b-d81ccf202624
+  why: random
+  title: Mautnetz der Lausitz
+  source_url: https://mobilithek.info//offers/983407338123395072
+  license_rule: govdata/IPG Infrastruktur- und Projektentwicklungsgesellschaft mbH/cc-by-3.0-de
+  ok: false
+  check:
+    outcome: unchecked
+    reason: no_safe_check
+excluded_entries:
+- govdata.0456a329-1dca-4cb1-a0d9-ed2434348fc6
+- govdata.0635b12a-281c-405d-91b7-d36c7f24d660
+- govdata.0652a9db-010d-44e9-b7c5-a21f1ada38c9
+- govdata.0b67e5ab-dd50-40c0-a0aa-8d0e6d917ee4
+- govdata.11a29574-214f-4b83-a569-8844eb75fd86
+- govdata.13a84b38-746f-4ec3-a279-062080740fa4
+- govdata.1783b4b8-9dfa-4b48-b03e-7fe5d49fb5e8
+- govdata.1d779077-63f6-4443-8733-5875d1979d55
+- govdata.20381ca5-8266-4057-a915-c89747286e2a
+- govdata.223c682a-246c-47e8-987b-aceeed213884
+- govdata.2710cd72-a370-47d2-8941-ac6b3ff61f4d
+- govdata.36c7d9bf-4a29-4804-a33e-e9fe7de866bf
+- govdata.3b54e819-c1d4-4544-8a17-496e6b525f3e
+- govdata.3f06a322-7f94-4af1-8cce-e9de6c4adcf3
+- govdata.413dc1d4-e9bf-4b0d-b1cc-98a2c14ac6b7
+- govdata.426f4487-e479-4f79-9d89-ae73dd288712
+- govdata.46cd0eb9-915e-4b58-8a14-9581c02569dc
+- govdata.4781e170-a58a-4965-93ac-72a041ac067f
+- govdata.51dcf928-3565-41e5-9efd-a0b9d2d279aa
+- govdata.584700d3-0fd2-4d75-b79e-a579aefb26a4
+- govdata.5917c15e-a940-4105-8f03-336ccacd0610
+- govdata.5c40338f-d8f3-4dda-a31f-601b3ed6fb88
+- govdata.5d220f4d-c65c-4f28-ad61-f2ae6ac3ba9b
+- govdata.5d7e9200-a986-4c74-9533-833980b53c8a
+- govdata.5f6eb467-64a1-4312-8b4c-de85555eb998
+- govdata.62e07242-2f2a-4fd8-b2ab-c5ec622379d2
+- govdata.67a3860c-9592-4f46-a1f2-7c8537193a15
+- govdata.68d6d25c-5f4f-44bd-9ee3-dfef3ab988c3
+- govdata.712f929b-4763-4350-b009-5ed12cd8f33a
+- govdata.739eea0c-dace-46f1-b4d7-6961b57e464f
+- govdata.7f450b1e-e5c1-4b48-b45d-efd4d7d50e6b
+- govdata.89277f82-8d2d-45d8-b6c8-f5e5a2e0008b
+- govdata.8f62a5ee-3895-4660-ba93-0f0d89db7bd1
+- govdata.917a3e46-9f35-44b5-b530-c5be6dec8fca
+- govdata.91c3a2b4-688a-4067-bbd5-0749b6494add
+- govdata.92d3b291-fa6a-4173-9472-25e5f9449a83
+- govdata.945813ce-c22d-4cb4-a4a3-ef11c3d21548
+- govdata.98fe38ba-ba6e-4c46-bbd3-1832766b4702
+- govdata.a22b3370-6927-49bd-890f-4ff6acfc669e
+- govdata.ac0f9b4f-e4b5-4920-9907-facb1f1a3ba5
+- govdata.b03aee2d-71ab-4a88-a44f-2d55f4326603
+- govdata.b934fd1b-a721-4a60-877a-fc45dcf65b27
+- govdata.be0153b4-ec2a-49ec-990c-4e8cf3f5eb27
+- govdata.c1490805-778c-4633-a468-401477c0d549
+- govdata.d10e4e13-f99c-4601-96e1-499a8c505aa6
+- govdata.d259c514-17e3-47ed-a4b5-6983755c9dfc
+- govdata.d9a664b7-4192-4bce-9982-01eded5c76f1
+- govdata.dac13214-da54-43bd-beaf-1a0eea939698
+- govdata.db60b8c8-ee7a-47a7-b272-4d5d280fee81
+- govdata.ddb3e122-62e6-48a2-8e10-83ff42009b0f
+- govdata.e26d4e99-f7cd-47eb-850a-d09ccaf133d5
+- govdata.e3766df1-f520-4ab7-9406-2551fd713ca6
+- govdata.e3b07179-e866-4473-84e9-6e223ea9731c
+- govdata.e4a57537-5b6e-47b7-9266-06d61a1f0d21
+- govdata.e904dd43-d48f-474f-aace-3e82c2b26b46
+- govdata.ed2ac728-131a-475f-98c5-321099d2a206
+- govdata.ed369f55-7e74-4a11-976e-7ed774c44d6a
+- govdata.f0700ac1-a83f-44da-aa2c-333e6b01c4aa
+- govdata.f0d933ef-02d5-458b-9829-8ef2127260cf
+- govdata.f257b78e-9797-4cab-9c9a-57ec32947532
+- govdata.f4183bda-067a-443d-9381-6d13cd0db1de
+- govdata.f47a9bc3-e810-4d8f-9156-37443c1e086a
+- govdata.f47dedbf-3ddd-4143-b704-b9d57eaadea7
+- govdata.fc024bae-25f8-4b81-9bb2-944050e29bce
+decided_by: rules

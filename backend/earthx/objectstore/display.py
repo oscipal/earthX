@@ -1,0 +1,168 @@
+"""The files of the display way in the object store: where they live and how long (adr/0039 §5.2, A4).
+
+A vector import leaves three files per listed entry and version of its source, at
+``display/{dataset_id}/{version}/``: ``data.fgb`` (the features, for a click, a crop and an export), ``tiles.pmtiles``
+(the vector tiles the map reads by range) and ``style.json`` (the automatic style). The prefix is the block's
+``artifact`` (migration 042); a new version is a new prefix and the old one is never read again.
+
+**How long.** Like a pyramid (``adr/0032`` §5.3, A4 F3 of ``adr/0039``): every object carries ``checked-at``, the time
+its source was last confirmed, and goes 30 days after it (:data:`DISPLAY_TTL`). A confirmed version is extended by a
+copy onto itself; an unconfirmed one runs out. The bucket rule ``display-31d`` is the net under that.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import re
+from collections.abc import Callable, Iterator
+from datetime import datetime, timedelta
+from pathlib import Path
+
+from earthx.objectstore.errors import ObjectStoreError, ResultNotFound
+from earthx.objectstore.overviews import CHECKED_AT
+from earthx.objectstore.results import MULTIPART_THRESHOLD, PART_SIZE, Store, is_expiry_rule
+
+__all__ = [
+    "DISPLAY_FILES",
+    "DISPLAY_PREFIX",
+    "DISPLAY_RULE_DAYS",
+    "DISPLAY_TTL",
+    "artifact_prefix",
+    "delete_artifact",
+    "display_keys",
+    "display_lifecycle_ok",
+    "extend_artifact",
+    "read_range",
+    "upload_artifact",
+]
+
+DISPLAY_PREFIX = "display/"
+#: From the last confirmation of a version at the source (adr/0039 §5.2).
+DISPLAY_TTL = timedelta(days=30)
+#: The bucket rule, one day over the term, like the one for pyramids.
+DISPLAY_RULE_DAYS = 31
+#: The files of one version and what they are served as.
+DISPLAY_FILES = {
+    "data.fgb": "application/flatgeobuf",
+    "tiles.pmtiles": "application/vnd.pmtiles",
+    "style.json": "application/json",
+}
+
+# As the checks of `earthx_listed_display.artifact` (migration 042) and `earthx_listed_entry.dataset_id` (021).
+_DATASET = re.compile(r"^[a-z0-9][a-z0-9._-]{0,127}$")
+_VERSION = re.compile(r"^[a-z0-9]{4,64}$")
+
+
+def artifact_prefix(dataset_id: str, version: str) -> str:
+    """``display/{dataset_id}/{version}/``; a part that is not of its shape is a ``ValueError``."""
+    if not _DATASET.match(dataset_id) or dataset_id.startswith("proto-"):
+        raise ValueError("a dataset id of a listed entry is lowercase letters, digits, '.', '_' and '-'")
+    if not _VERSION.match(version):
+        raise ValueError("a version of the display way is 4 to 64 lowercase letters and digits")
+    return f"{DISPLAY_PREFIX}{dataset_id}/{version}/"
+
+
+def display_lifecycle_ok(store: Store) -> bool:
+    """Whether the bucket carries the rule for ``display/``, read only; recognised by content like the others."""
+    return any(
+        is_expiry_rule(rule, prefix=DISPLAY_PREFIX, days=DISPLAY_RULE_DAYS) for rule in store.s3.lifecycle_rules()
+    )
+
+
+def upload_artifact(
+    store: Store,
+    dataset_id: str,
+    version: str,
+    workdir: Path,
+    *,
+    checked_at: datetime,
+    beat: Callable[[], None] | None = None,
+) -> None:
+    """Upload the three files of one version from ``workdir``, each with ``checked-at``.
+
+    A large file goes in parts, which carry no metadata; it gets ``checked-at`` by a copy onto itself afterwards. A
+    failure leaves what was uploaded to :func:`delete_artifact` of the caller and the bucket rule. ``beat`` is called
+    before each file and each part; what it raises ends the upload there.
+    """
+    if checked_at.tzinfo is None:
+        raise ValueError("checked_at must be timezone-aware")
+    prefix = artifact_prefix(dataset_id, version)
+    metadata = {CHECKED_AT: checked_at.isoformat()}
+    for name, content_type in DISPLAY_FILES.items():
+        path, key = workdir / name, prefix + name
+        if beat is not None:
+            beat()
+        with path.open("rb") as body:
+            if path.stat().st_size <= MULTIPART_THRESHOLD:
+                store.s3.put_object(key, body, content_type, metadata=metadata)
+                continue
+            upload_id = store.s3.create_multipart_upload(key, content_type)
+            try:
+                etags = []
+                while chunk := body.read(PART_SIZE):
+                    if beat is not None:
+                        beat()
+                    etags.append(store.s3.upload_part(key, upload_id, len(etags) + 1, chunk))
+                store.s3.complete_multipart_upload(key, upload_id, etags)
+            except BaseException:
+                with contextlib.suppress(ObjectStoreError):
+                    store.s3.abort_multipart_upload(key, upload_id)
+                raise
+        store.s3.rewrite_object(key, content_type=content_type, cache_control=None, metadata=metadata)
+
+
+def read_range(store: Store, dataset_id: str, version: str, name: str, offset: int, length: int) -> bytes:
+    """``length`` bytes from ``offset`` of one file of a version (the read-back of an import, later the tile route)."""
+    if name not in DISPLAY_FILES:
+        raise ValueError("not a file of the display way")
+    if offset < 0 or length <= 0:
+        raise ValueError("a range starts at 0 or later and has at least one byte")
+    stream = store.s3.get_range(artifact_prefix(dataset_id, version) + name, offset, offset + length - 1)
+    try:
+        chunks, left = [], length
+        while left > 0 and (chunk := stream.read(min(left, 1024 * 1024))):
+            chunks.append(chunk)
+            left -= len(chunk)
+        return b"".join(chunks)
+    finally:
+        stream.close()
+
+
+def extend_artifact(
+    store: Store, dataset_id: str, version: str, checked_at: datetime, beat: Callable[[], None] | None = None
+) -> int:
+    """Give every file of a version a new ``checked-at`` by a copy onto itself; the number rewritten.
+
+    Only after the source confirmed the version (the caller's condition). A version without files returns 0; a file
+    that vanishes meanwhile raises :class:`~earthx.objectstore.errors.ResultNotFound`.
+    """
+    if checked_at.tzinfo is None:
+        raise ValueError("checked_at must be timezone-aware")
+    count = 0
+    for key in store.s3.list_keys(artifact_prefix(dataset_id, version)):
+        name = key.rsplit("/", 1)[-1]
+        if name not in DISPLAY_FILES:
+            continue
+        if beat is not None:
+            beat()
+        store.s3.rewrite_object(
+            key, content_type=DISPLAY_FILES[name], cache_control=None, metadata={CHECKED_AT: checked_at.isoformat()}
+        )
+        count += 1
+    return count
+
+
+def display_keys(store: Store) -> Iterator[str]:
+    """Every key under ``display/``."""
+    return store.s3.list_keys(DISPLAY_PREFIX)
+
+
+def delete_artifact(store: Store, dataset_id: str, version: str) -> None:
+    """Delete every object of one version and abort its open uploads."""
+    prefix = artifact_prefix(dataset_id, version)
+    keys = list(store.s3.list_keys(prefix))
+    for start in range(0, len(keys), 1000):
+        store.s3.delete_objects(keys[start : start + 1000])
+    for key, upload_id in store.s3.list_multipart_uploads(prefix):
+        with contextlib.suppress(ResultNotFound):
+            store.s3.abort_multipart_upload(key, upload_id)
