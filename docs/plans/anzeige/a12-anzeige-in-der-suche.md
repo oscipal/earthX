@@ -1136,6 +1136,40 @@ und nennen die Nachbarn mit (§10d.1).
 - **Kosten:** `catalog-load` rechnet die Fläche jedes Blocks in jedem Lauf (Schnitt mit dem Umriss), schreibt aber nur Änderungen. Bei 1 050 Blöcken
   unerheblich; bei 10⁵ Blöcken zu messen [A].
 
+### 10d.7 Umsetzung PR 2 (Stand 02.12.2026)
+
+Gebaut auf dem Branch von PR 1. Was dabei festgelegt wurde, ohne dass der Plan es nennt:
+
+- **Name:** sichtbare Texte, `aria-label` und Tooltips heißen „WMS“ („WMS by fit“, „No WMS in the AOI — …“, „2 WMS“, „Added n WMS to layers.“); interne
+  Bezeichner (`mapImages…`) und der Schlüssel `earthx.mapimages` bleiben. Die Ebene merkt sich die Art (`mapImage.kind`) und trägt danach „WMS“ oder „Map image“.
+- **Gruppe „WMS“:** Ihre Zahl zählt die Einträge, nicht die Zeile „WMS“; sie klappt ein wie jede Gruppe und filtert mit „Filter by search panel“ und
+  „Category“ (F9). Die Knöpfe stehen „Show on map“, „Source“, „Add“/„Remove“, damit „Add“ wie bei Datensätzen rechts außen steht; wird der Name daneben
+  schmaler als 12em, rücken sie in eine Zeile darunter. Der Tooltip von „Show on map“ bleibt „Add the map image to the layers“ (auch für Vektoren).
+- **Einzelne WMS:** Kacheln nach den Datensätzen, vor „Add dataset“, in der Reihenfolge des Hinzufügens (F8); „Add“ blättert zu ihrer Seite; Titel und
+  Marke „WMS“ nebeneinander. Endet „Select multiple datasets“, bleibt ein Datensatz, sonst die Kachel „WMS“, sonst das zuletzt gewählte einzelne WMS.
+  Höchstens 1 000 gemerkt (`MAX_IDS` des Backends, F10).
+- **Zeile:** „No legend“, wo `earthx:display.legend` nicht `true` ist; „Source“ am Ende, ein Klick wählt die Zeile nicht. Jede Zeile ist so hoch wie
+  eine mit „Source“, damit eine Seite Zeilen gleicher Höhe zählt.
+- **Browser-Checks:** `map-images-search.cjs` (Lauf `single` neu), `map-images-view.cjs`, `dataset-pages.cjs`, `map-image.cjs`,
+  `data-catalogue.cjs` (um die Gruppe „WMS“ mit „Add“ erweitert).
+
+**A12e-F8 — Platz der Kacheln einzelner WMS in „Search and area“?**
+1. Nach den Datensätzen, vor „Add dataset“ **(Empfehlung, gebaut)**
+2. Direkt hinter der Kachel „WMS“
+
+**A12e-F9 — Filter „Category“ und die Gruppe „WMS“?**
+1. Die Gruppe filtert mit und zeigt nur die WMS der Kategorie **(Empfehlung, gebaut)**
+2. Die Gruppe ignoriert die Kategorie
+3. Die Gruppe verschwindet, sobald eine Kategorie gewählt ist
+
+**A12e-F10 — „Add“ beim 1 001. WMS?**
+1. Gesperrt mit dem Grund „At most 1,000 WMS in Search and area“ (Leitfaden §4) **(Empfehlung)**
+2. Still übergehen (heute gebaut)
+
+**A12e-F11 — Schmale Fenster (360 px):** Neben „WMS“, „No legend“ und „Source“ bleiben dem Titel wenige Zeichen; der volle Titel steht im Tooltip.
+1. So lassen, wie §10d.2 es sagt („neben WMS“) **(Empfehlung, gebaut)**
+2. „No legend“ in die zweite Zeile (Herausgeber, Zeitraum)
+
 ## 11. Risiken und Grenzen
 
 - **Synthetische Messung:** Verteilung und Menge in §2.5 sind erfunden. Ottos Prüflauf (§2.5a) zeigt eine günstigere
