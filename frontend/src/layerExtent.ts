@@ -10,6 +10,9 @@ import type { Bbox } from './types';
 export const LARGE_LAYER_SPAN = { lon: 90, lat: 45 } as const;
 
 export function layerBox(layer: MapLayer): Bbox | null {
+  // A map image cut to the AOI (A12b) shows nothing but the AOI: the map fits to it.
+  const cut = layer.derived === 'map_image' && layer.restore.cropToAoi && layer.restore.aoi ? polygonBbox(layer.restore.aoi) : null;
+  if (cut) return cut;
   const extent = unionBboxShortest(layer.overlays.map((o) => (o.kind === 'image' ? coordsBbox(o.coords) : o.bounds)));
   if (!extent) return null;
   const large = extent[2] - extent[0] > LARGE_LAYER_SPAN.lon || extent[3] - extent[1] > LARGE_LAYER_SPAN.lat;

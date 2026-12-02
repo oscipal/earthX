@@ -55,6 +55,7 @@ import { flipNext, flipStart } from './layerFlip';
 import type { LayerOverlay, LayerRestore, MapLayer, ResultLayerInfo } from './layers';
 import { mapImageLayer } from './mapImage';
 import { hasMapImagesResults, NO_MAP_IMAGES, type MapImagesState } from './mapImageHits';
+import { layersToAdd } from './mapImageView';
 import { dropMapImages, loadMoreMapImages, retryMapImages, searchMapImages } from './mapImagesSearch';
 import { attributeRows, type AttributeRow } from './featureAttributes';
 import { fetchVectorStyle, styleOfLayer, vectorLayer, withVectorStyle } from './vector';
@@ -1970,6 +1971,10 @@ export interface AppState {
   // The entry "Map images" of "Search and area" (A12b): ticked like a dataset.
   toggleMapImages: () => void;
   toggleMapImageSelected: (id: string) => void;
+  // The red x of the view of the chosen rows: they are no longer chosen, and the view is gone.
+  clearMapImageSelection: () => void;
+  // "Add to layers" of that view: one layer for each chosen row no layer holds, cut to the AOI of the search.
+  addMapImagesToLayers: () => void;
   setMapImagesPage: (page: number) => void;
   loadMoreMapImages: () => Promise<void>;
   retryMapImages: () => Promise<void>;
@@ -2348,6 +2353,18 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
   toggleMapImageSelected: (id) =>
     set((s) => ({ selectedMapImageIds: s.selectedMapImageIds.includes(id) ? s.selectedMapImageIds.filter((x) => x !== id) : [...s.selectedMapImageIds, id] })),
+  clearMapImageSelection: () => set({ selectedMapImageIds: [] }),
+  addMapImagesToLayers: () => {
+    const s = get();
+    const stamp = nextBatchId();
+    const fresh = layersToAdd(s, (index) => `M${stamp}${index}`);
+    if (fresh.length === 0) return;
+    set({
+      layers: [...fresh, ...s.layers],
+      resultsAt: resultsAtAfterAdding(s.resultsAt, fresh.length),
+      notice: fresh.length === 1 ? `Added "${fresh[0].name}" to layers.` : `Added ${fresh.length} map images to layers.`,
+    });
+  },
   setMapImagesPage: (page) => set((s) => ({ mapImages: { ...s.mapImages, page: Math.max(0, page) } })),
   loadMoreMapImages: () => loadMoreMapImages(set, get),
   retryMapImages: () => retryMapImages(set, get),

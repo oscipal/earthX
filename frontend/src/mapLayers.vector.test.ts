@@ -168,3 +168,56 @@ describe('a click on the map', () => {
     expect(vectorFeatureAt(map, { x: 1, y: 1 })).toBeNull();
   });
 });
+
+// A12b: a map image that stays whole (K5) carries the outline of the AOI as a line over its picture.
+describe('a raster with the outline of an area', () => {
+  const AREA: GeoJSON.Polygon = { type: 'Polygon', coordinates: [[[0.2, 0.2], [0.8, 0.2], [0.5, 0.8], [0.2, 0.2]]] };
+  const outlined = (id: string, over: Partial<MapLayer> = {}): MapLayer => ({
+    ...raster(id),
+    overlays: [{ kind: 'raster', tileUrl: `t/${id}/{z}/{x}/{y}`, bounds: [0, 0, 1, 1], minZoom: 0, maxZoom: 12, outline: AREA }],
+    ...over,
+  });
+
+  it('is a line over the picture in the style of the AOI line of the map, and a source of its own', () => {
+    const { map, layers, sources, stack } = fakeMap();
+    syncLayers(map, [outlined('K1')]);
+    expect(sources.get('layer-src-K1-0-outline')).toEqual({ type: 'geojson', data: { type: 'Feature', properties: {}, geometry: AREA } });
+    expect(stack.filter((id) => id.startsWith('layer-lyr-K1'))).toEqual([lyr('K1'), `${lyr('K1')}-outline`]);
+    const line = layers.get(`${lyr('K1')}-outline`)!;
+    // The paint is the one of the AOI line (`aoi-line`), not a colour of its own.
+    expect(line.paint).toMatchObject({ 'line-color': '#19e0ff', 'line-width': 1.6, 'line-dasharray': [3, 2] });
+  });
+
+  it('goes with the eye of the layer, and takes no part of its opacity', () => {
+    const { map, visible, layers } = fakeMap();
+    syncLayers(map, [outlined('K1')]);
+    syncLayers(map, [outlined('K1', { visible: false, opacity: 0.4 })]);
+    expect(visible(lyr('K1'))).toBe(false);
+    expect(visible(`${lyr('K1')}-outline`)).toBe(false);
+    expect(layers.get(lyr('K1'))!.paint['raster-opacity']).toBe(0.4);
+    expect(layers.get(`${lyr('K1')}-outline`)!.paint).not.toHaveProperty('line-opacity');
+    syncLayers(map, [outlined('K1')]);
+    expect(visible(`${lyr('K1')}-outline`)).toBe(true);
+  });
+
+  it('goes with the layer when it goes, source and line, and a layer without an outline has none', () => {
+    const { map, layers, sources, log } = fakeMap();
+    syncLayers(map, [outlined('K1'), raster('R1')]);
+    expect(layers.has(`${lyr('R1')}-outline`)).toBe(false);
+    syncLayers(map, [raster('R1')]);
+    expect(layers.has(`${lyr('K1')}-outline`)).toBe(false);
+    expect(sources.has('layer-src-K1-0-outline')).toBe(false);
+    expect(log.sourcesRemoved).toEqual(expect.arrayContaining(['layer-src-K1-0', 'layer-src-K1-0-outline']));
+  });
+
+  it('is laid again where the area changes, and stays where it does not', () => {
+    const { map, log } = fakeMap();
+    syncLayers(map, [outlined('K1')]);
+    const added = log.sourcesAdded.length;
+    syncLayers(map, [outlined('K1')]);
+    expect(log.sourcesAdded).toHaveLength(added);
+    const other: GeoJSON.Polygon = { type: 'Polygon', coordinates: [[[0.1, 0.1], [0.9, 0.1], [0.5, 0.9], [0.1, 0.1]]] };
+    syncLayers(map, [outlined('K1', { overlays: [{ kind: 'raster', tileUrl: 't/K1/{z}/{x}/{y}', bounds: [0, 0, 1, 1], minZoom: 0, maxZoom: 12, outline: other }] })]);
+    expect(log.sourcesAdded.length).toBeGreaterThan(added);
+  });
+});

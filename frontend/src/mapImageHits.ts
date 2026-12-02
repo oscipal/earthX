@@ -135,6 +135,8 @@ export interface MapImagesState {
   loadingMore: boolean;
   // The page of the list that is shown.
   page: number;
+  // The AOI the search was made for: what the view and the layers of the chosen rows are cut to, whatever the panel holds later.
+  aoi: GeoJSON.Geometry | null;
 }
 
 export const NO_MAP_IMAGES: MapImagesState = {
@@ -146,6 +148,7 @@ export const NO_MAP_IMAGES: MapImagesState = {
   error: null,
   loadingMore: false,
   page: 0,
+  aoi: null,
 };
 
 // Whether the section has anything to show: hits, an empty answer, or the error of the first batch. Not before the search, not while the first

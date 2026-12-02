@@ -2,8 +2,11 @@
 
 import { describe, expect, it } from 'vitest';
 
+import { parseClipUrl } from './aoiClip';
+import { layerBox } from './layerExtent';
+import type { LayerOverlay } from './layers';
 import { layerLegend } from './mapLegend';
-import { MAP_IMAGE_MARK, mapImageAttribution, mapImageLayer, mapImageLegendUrl, mapImageOf, mapImageTileUrl } from './mapImage';
+import { holdsMapImage, MAP_IMAGE_MARK, mapImageAttribution, mapImageLayer, mapImageLegendUrl, mapImageOf, mapImageTileUrl, UNMODIFIED_TIER } from './mapImage';
 import type { Collection } from './types';
 
 const listed = (extra: Partial<Collection> = {}): Collection =>
@@ -85,5 +88,71 @@ describe('the legend', () => {
 
   it('names the mark of the layer in English', () => {
     expect(MAP_IMAGE_MARK).toBe('Map image');
+  });
+});
+
+// A12b: the layer of a row of "Map images" is cut to the AOI of the search in the browser, or outlined with it where the tier says it stays whole.
+describe('the layer of a map image for an AOI', () => {
+  const triangle: GeoJSON.Polygon = { type: 'Polygon', coordinates: [[[10, 50], [10.4, 50], [10.2, 50.3], [10, 50]]] };
+  const holes: GeoJSON.MultiPolygon = { type: 'MultiPolygon', coordinates: [triangle.coordinates, [[[12, 50], [12.4, 50], [12.2, 50.3], [12, 50]]]] };
+  const k5 = () => listed({ 'earthx:display': { kind: 'map_wms', tier: UNMODIFIED_TIER, bounds: [6, 47, 15, 55] } });
+  const raster = (layer: NonNullable<ReturnType<typeof mapImageLayer>>) => layer.overlays[0] as Extract<LayerOverlay, { kind: 'raster' }>;
+
+  it('is cut to the AOI in the browser: the tiles go through the protocol of `aoiClip.ts`, the route and the address of the tiles are the same', () => {
+    const layer = mapImageLayer(listed(), 'M1', triangle)!;
+    // MapLibre fills in the tile; the protocol reads it back with the address of the route behind it.
+    const parsed = parseClipUrl(raster(layer).tileUrl.replaceAll('{z}', '3').replaceAll('{x}', '4').replaceAll('{y}', '5'))!;
+    expect(parsed).toMatchObject({ z: 3, x: 4, y: 5 });
+    expect(parsed.inner).toBe(mapImageTileUrl('govdata-ab/c d').replaceAll('{z}', '3').replaceAll('{x}', '4').replaceAll('{y}', '5'));
+    expect(raster(layer).tileUrl).toMatch(/^earthx-clip:\/\/c\d+\/\{z\}\/\{x\}\/\{y\}\//u);
+    expect(raster(layer).outline).toBeUndefined();
+    expect(layer.restore).toMatchObject({ aoi: triangle, cropToAoi: true, datasetId: null, itemIds: [] });
+  });
+
+  it('never has the AOI in the address of a tile', () => {
+    const url = raster(mapImageLayer(listed(), 'M1', triangle)!).tileUrl;
+    expect(url).not.toMatch(/10\.4|50\.3|coordinates|Polygon/u);
+  });
+
+  it('is cut to a polygon with holes or to several polygons as well', () => {
+    const layer = mapImageLayer(listed(), 'M2', holes)!;
+    expect(parseClipUrl(raster(layer).tileUrl.replaceAll('{z}', '3').replaceAll('{x}', '4').replaceAll('{y}', '5'))).not.toBeNull();
+    expect(layer.restore.cropToAoi).toBe(true);
+  });
+
+  it('keeps the image whole where the tier is unmodified (K5), remembers its AOI and outlines it', () => {
+    const layer = mapImageLayer(k5(), 'M3', triangle)!;
+    expect(raster(layer).tileUrl).toBe('/listed/govdata-ab%2Fc%20d/map/{z}/{x}/{y}');
+    expect(raster(layer).outline).toBe(triangle);
+    expect(layer.restore).toMatchObject({ aoi: triangle, cropToAoi: false });
+  });
+
+  it('is whole, without a cut or an outline, for a point: there is no area to cut to', () => {
+    const point: GeoJSON.Point = { type: 'Point', coordinates: [10, 50] };
+    for (const entry of [listed(), k5()]) {
+      const layer = mapImageLayer(entry, 'M4', point)!;
+      expect(raster(layer).tileUrl).toBe('/listed/govdata-ab%2Fc%20d/map/{z}/{x}/{y}');
+      expect(raster(layer).outline).toBeUndefined();
+      expect(layer.restore).toMatchObject({ aoi: point, cropToAoi: false });
+    }
+  });
+
+  it('is whole with no AOI, as "Show on map" makes it', () => {
+    const layer = mapImageLayer(k5(), 'M5')!;
+    expect(raster(layer).outline).toBeUndefined();
+    expect(layer.restore).toMatchObject({ aoi: null, cropToAoi: false });
+  });
+
+  it('is held by a layer of the same entry made for the same AOI, and by no other', () => {
+    const layer = mapImageLayer(listed(), 'M6', triangle)!;
+    expect(holdsMapImage(layer, 'govdata-ab/c d', JSON.parse(JSON.stringify(triangle)))).toBe(true);
+    expect(holdsMapImage(layer, 'govdata-ab/c d', null)).toBe(false);
+    expect(holdsMapImage(layer, 'other', triangle)).toBe(false);
+    expect(holdsMapImage(mapImageLayer(listed(), 'M7')!, 'govdata-ab/c d', null)).toBe(true);
+  });
+
+  it('is fitted to the AOI by "Zoom to layer" where it is cut to it, and to its extent where it is whole', () => {
+    expect(layerBox(mapImageLayer(listed(), 'M8', triangle)!)).toEqual([10, 50, 10.4, 50.3]);
+    expect(layerBox(mapImageLayer(k5(), 'M9', triangle)!)).toEqual([6, 47, 15, 55]);
   });
 });
