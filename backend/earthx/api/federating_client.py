@@ -741,6 +741,8 @@ class FederatingCoreCrudClient(CoreCrudClient):
         entry: str | None = None,
         token: str | None = None,
         category: str | None = None,
+        display: str | None = None,
+        ids: str | None = None,
         **kwargs: Any,
     ) -> Any:
         """``GET /stac/collections``: Collection Search (M5-22c) over full and listed entries (M5-40); without a parameter
@@ -754,7 +756,7 @@ class FederatingCoreCrudClient(CoreCrudClient):
             raise HTTPException(status_code=400, detail="an area by GET is a bbox; send intersects by POST")
         query = read_query(
             q=q, bbox=bbox, intersects=None, datetime=datetime, limit=limit, offset=offset, region=region,
-            entry=entry, token=token, category=category,
+            entry=entry, token=token, category=category, display=display, ids=ids,
         )
         return await search_collections(request, query)
 

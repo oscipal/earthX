@@ -213,6 +213,7 @@ Ohne Text gibt es keinen Rang aus der Textsuche. Ausgewählt wird die Ordnung au
   wird nach R-b geordnet. Messung und Begründung stehen in §2.5.
 - Rechnet wird nur mit Rechtecken (`search_extent` nach §2.6 und Hülle der AOI), nicht mit den Polygonen. Ob ein Eintrag
   trifft, entscheidet dagegen die genaue Geometrie (§2.6).
+- **AOI ohne Fläche** (ein Punkt): Die Passgenauigkeit ist für jeden Treffer 0; die kleinste Ausdehnung kommt zuerst, dann Titel (Otto, 02.12.2026, A12a-F3 = 2).
 - **Kein Rangfaktor** aus Lizenz, Herausgeber, Datum oder Beliebtheit, wie in `adr/0026` §4.4.
 - **Seitenmarke:** Keyset auf `(rang, sort_title, dataset_id)`, wie `token` heute auf `(sort_title, dataset_id)`
   (`collection_search.py:256-271`). Ein Wechsel der Ordnung bei 10 000 steht in der Marke, damit Seite 2 dieselbe
@@ -252,7 +253,7 @@ Bei 10⁶ sichtbaren Blöcken liegen in Stadt, Land und Deutschland 53 342, 114 
   AOI. Erst die Verbindung zur Blocktabelle wirft die ohne Bild weg; bei 10⁵ von 10⁶ sind das neun von zehn.
 - **Ein Teil-Index** GiST auf der Blocktabelle mit `WHERE state = 'display_visible'` macht die Abfrage für Stadt und
   Land 9- bis 16-mal schneller. Gemessen ist er auf `bounds`; gebaut wird er auf `search_extent` (§2.5a, §2.6). Er ist
-  additiv, eine Migration 044 mit Rückweg wie bei A1.
+  additiv, eine Migration 046 (044 gehört A4, 045 dem PR #498) mit Rückweg wie bei A1.
 - **Der Rang über alle Treffer** ist der teure Teil, sobald es viele Treffer gibt. Die Zeit wächst mit der Zahl der
   Treffer, nicht mit der Größe der Tabelle. Über 10 000 Treffer (Deutschland bei 10⁵, schon eine Stadt bei 10⁶) fällt
   die Ordnung deshalb nach §2.4 auf den Titel zurück. Das Zählen bis 10 001 (36–374 ms) sagt vorher, welcher Fall
@@ -342,7 +343,7 @@ WMTS hat noch keinen sichtbaren Block.
     `display_tiles.py:391-402`): Gesucht wird mit der Fläche, die die Prüfung bestätigt hat.
   - **Wer sie schreibt:** `catalog-load` im Schritt `display blocks`, wo es heute schon die Stufe je Block setzt (A1 §3).
     Er schreibt nur Zeilen, deren Wert sich ändert.
-  - **Index:** ein Teil-Index GiST auf `search_extent` `WHERE state = 'display_visible'`, in Migration 044 zusammen mit
+  - **Index:** ein Teil-Index GiST auf `search_extent` `WHERE state = 'display_visible'`, in Migration 046 (nächste freie Nummer beim Bau, Otto 02.12.2026) zusammen mit
     der Spalte, additiv, mit Rückweg in `down/`.
   - **Treffer:** Vorfilter `d.search_extent && AOI` über den Index. Danach entscheidet bei einem Eintrag mit Fußabdruck
     `ST_Intersects(e.footprint, AOI)` genau, bei einem ohne Fußabdruck reicht die Hülle (sie ist dort die ganze Angabe).
@@ -527,7 +528,7 @@ nutzt nur vorhandene Routen [P, `.importlinter`].
 
 | | Aufgabe | Inhalt | PRs | Stufe | Modell, Effort | hängt ab von |
 |---|---|---|---|---|---|---|
-| **A12a** | Backend: Filter, Rang, Index | `display` in `POST`/`GET /stac/collections` (Arten, `servable_block`-Regel, `400` mit `entry=full`); Liste `ids` für E-a; Ordnung R-a mit Grenze 10 000 als Wert der Konfiguration und Keyset-Marke; Fläche nach F2 = 1; Migration 044 (Spalte `search_extent` und Teil-Index GiST darauf, Rückweg in `down/`), `search_extent` geschrieben von `catalog-load` im Schritt `display blocks` (§2.6); `numberMatched` wie heute; Zählung `Dimension name="time"` je Profil (T-b, F4 = 1); Tests mit Fehlerfällen (falsche Art, `display` mit `entry=full`, Marke einer anderen Ordnung, Eintrag ohne Zeitraum, Eintrag ohne Fußabdruck nur über die Ausdehnung der Quelle, Fußabdruck außerhalb von `bounds`, K4 bei `paid_offer: true`, gesperrter Host, AOI in keiner URL und keinem Log); Messung wie §2.5 als Test unter `backend/tests/` nur für die Wahl des Index (`EXPLAIN`), nicht für Zeiten | 1 | B | Sonnet, high (Umsetzung nach Plan; Projektplan 3.2) | Antworten F1–F3; A3 (gemergt) |
+| **A12a** | Backend: Filter, Rang, Index | `display` in `POST`/`GET /stac/collections` (Arten, `servable_block`-Regel, `400` mit `entry=full`); Liste `ids` für E-a; Ordnung R-a mit Grenze 10 000 als Wert der Konfiguration und Keyset-Marke; Fläche nach F2 = 1; Migration 046 (Spalte `search_extent` und Teil-Index GiST darauf, Rückweg in `down/`; im Plan stand 044, die Nummer war beim Bau vergeben), `search_extent` geschrieben von `catalog-load` im Schritt `display blocks` (§2.6); `numberMatched` wie heute; Zählung `Dimension name="time"` je Profil (T-b, F4 = 1); Tests mit Fehlerfällen (falsche Art, `display` mit `entry=full`, Marke einer anderen Ordnung, Eintrag ohne Zeitraum, Eintrag ohne Fußabdruck nur über die Ausdehnung der Quelle, Fußabdruck außerhalb von `bounds`, K4 bei `paid_offer: true`, gesperrter Host, AOI in keiner URL und keinem Log); Messung wie §2.5 als Test unter `backend/tests/` nur für die Wahl des Index (`EXPLAIN`), nicht für Zeiten | 1 | B | Sonnet, high (Umsetzung nach Plan; Projektplan 3.2) | Antworten F1–F3; A3 (gemergt) |
 | **A12b** | Frontend: Suche und Ebene | **PR 1:** Leitfaden §2 (Begriffe); „Map images“ in „Search and area“; zweiter Aufruf in `runSearch`; Abschnitt „Map images“ mit Zeilen, Seiten, Leerzustand, Fehler; Umriss der gewählten Zeile. **PR 2:** Ansicht und „Add to layers“ mit `cropToAoi` über `earthx-clip`, bei K5 ohne Zuschnitt mit Umriss der AOI (F6 = 2); „Add“ für Einträge mit Bild im Data catalogue (E-a), „Addable only“; Permalink; Browser-Check `frontend/e2e/` mit synthetischer Route | 2 (gestapelt) | B | Sonnet, high (Frontend-Komponenten; Projektplan 3.2) | A12a; Antworten F5–F7 |
 | **A12c** | Vektoren in der Suche | `display: [vector]`; Abschnitt bzw. Marke „Vector“; Zuschnitt einer Vektorebene (`within` oder Umriss) mit kurzer Recherche | 1 | B | Opus plant, Sonnet setzt um (`opusplan`, ein neuer Weg für Vektoren) | A4 PR 2 (#487), A4b, A12b; F8 |
 | — | TIME-Dimension zählen (T-b) | Zählung `Dimension name="time"` je Profil in der Probe, Zahl im Lauf-Bericht `anzeige.md`; keine Spalte, kein Verhalten | in A12a (F4 = 1) | — | wie A12a | A3 (gemergt) |
@@ -606,6 +607,89 @@ Ist die Zahl der sichtbaren Blöcke noch klein (unter 10⁴), sagt die Zeit weni
 
 **Gelaufen bei Otto am 02.12.2026** (Stand `e1da7c75`, 1 050 sichtbare Blöcke). Die Zahlen und die Folgen stehen in
 §2.5a.
+
+## 9a. Prüflauf bei Otto nach dem Merge: Suchfläche und Index (`a12a-index`)
+
+**Zweck (A12a-F5 = 2, Otto 02.12.2026):** Nach dem Merge von A12a und deinem lokalen Update auf `main` (der nächste Lauf des Katalogs
+schreibt `search_extent`) prüft dieser Block auf deinem Bestand drei Dinge:
+
+- die Zahl der sichtbaren Blöcke je Art und davon die ohne `search_extent` (soll 0 sein);
+- für eine Stadt-, eine Bundesland- und die Deutschland-Box die Treffer bis 10 001 und die Zeit der Zählung und des Rangs
+  (Seite zu 21 nach Passgenauigkeit);
+- den Plan beider Abfragen (`EXPLAIN (ANALYZE, TIMING OFF)`): Er soll den Index `earthx_listed_display_search_extent_idx` nennen.
+
+Der Block liest nur und ändert nichts. Er gibt Zahlen und Planzeilen aus, keine Kennung, keine Adresse und keine AOI eines Nutzers; die
+Boxen sind feste Regionen. Er zählt die sichtbaren Blöcke nach Zustand, nicht nach der Lizenzregel der Kachelroute (die rechnet `api` in
+Python); die Treffer sind deshalb eine obere Schranke. Fehlt die Spalte, hat `main` noch nicht geladen: erst den Katalog laden, dann
+den Block wiederholen. Mit unter 10⁴ sichtbaren Blöcken sagt die Zeit wenig (§2.5a); dann zählen die Zahl ohne `search_extent` und der Plan.
+
+**Aufruf** aus dem Wurzelverzeichnis (PR #499):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 499 -Name a12a-index
+```
+
+<!-- local-check:a12a-index -->
+```powershell
+$ErrorActionPreference = 'Continue'
+foreach ($name in @('sichtbar.csv', 'boxen.csv', 'plan_stadt.txt', 'plan_land.txt', 'plan_de.txt')) {
+    Remove-Item -LiteralPath (Join-Path $out $name) -ErrorAction SilentlyContinue
+}
+$psql = 'PGPASSWORD=$POSTGRES_PASSWORD psql -h postgres -X -q -v ON_ERROR_STOP=1 -U $POSTGRES_USER -d $POSTGRES_DB'
+$visible = "d.state = 'display_visible' AND e.state = 'published'"
+$join = 'FROM public.earthx_listed_display d JOIN public.earthx_listed_entry e ON e.dataset_id = d.dataset_id'
+
+Write-Host 'Zaehle sichtbare Bloecke (psql) ...'
+$sql = "SELECT d.kind, count(*) AS visible, count(*) FILTER (WHERE d.search_extent IS NULL) AS without_extent $join WHERE $visible GROUP BY 1 ORDER BY 1"
+$lines = $sql | docker compose run --rm --no-deps -T --entrypoint sh postgres -c ($psql + ' -A -F , -P footer=off')
+if ($LASTEXITCODE -ne 0) { throw "psql endete mit Exit-Code $LASTEXITCODE (fehlt die Spalte search_extent, hat der lokale Stand noch nicht geladen)" }
+$lines | Out-File -Encoding utf8 (Join-Path $out 'sichtbar.csv')
+$total = 0
+$missing = 0
+foreach ($row in @($lines | Select-Object -Skip 1)) {
+    $cells = "$row".Split(',')
+    $total += [int]$cells[1]
+    $missing += [int]$cells[2]
+}
+$lines | ForEach-Object { Write-Host $_ }
+Write-Host ('Sichtbar zusammen: {0}, davon ohne search_extent: {1} (soll 0 sein)' -f $total, $missing)
+if ($missing -gt 0) { Write-Host 'WARNUNG: Bloecke ohne search_extent, die Suche mit Flaeche findet sie nicht.' }
+
+$boxes = [ordered]@{ 'stadt' = '11.5, 48.1, 11.62, 48.18'; 'land' = '10, 47.3, 13.9, 50.6'; 'de' = '5.9, 47.3, 15, 55' }
+$rows = @('box,hits_up_to_10001,count_ms,rank_ms')
+foreach ($box in $boxes.Keys) {
+    Write-Host "Messe Box $box (psql) ..."
+    $a = 'ST_MakeEnvelope(' + $boxes[$box] + ', 4326)'
+    $from = "$join WHERE $visible AND d.search_extent && $a AND ST_Intersects(coalesce(e.footprint, d.search_extent), $a)"
+    $count = "SELECT count(*) FROM (SELECT 1 $from LIMIT 10001) h"
+    $dx = '(ST_XMax(d.search_extent) - ST_XMin(d.search_extent)) * (ST_YMax(d.search_extent) - ST_YMin(d.search_extent))'
+    $ax = "(ST_XMax($a) - ST_XMin($a)) * (ST_YMax($a) - ST_YMin($a))"
+    $fit = "greatest(0, least(ST_XMax(d.search_extent), ST_XMax($a)) - greatest(ST_XMin(d.search_extent), ST_XMin($a))) * greatest(0, least(ST_YMax(d.search_extent), ST_YMax($a)) - greatest(ST_YMin(d.search_extent), ST_YMin($a))) / greatest($dx, $ax)"
+    $rank = "SELECT e.dataset_id $from ORDER BY $fit DESC, e.sort_title, e.dataset_id LIMIT 21"
+    $sql = "$count;`nEXPLAIN (ANALYZE, TIMING OFF) $count;`nEXPLAIN (ANALYZE, TIMING OFF) $rank;"
+    $lines = $sql | docker compose run --rm --no-deps -T --entrypoint sh postgres -c ($psql + ' -t -A')
+    if ($LASTEXITCODE -ne 0) { throw "psql endete mit Exit-Code $LASTEXITCODE bei Box $box" }
+    $lines = @($lines)
+    $times = @($lines | Select-String 'Execution Time: ([0-9.]+)' | ForEach-Object { $_.Matches[0].Groups[1].Value })
+    if ($times.Count -ne 2) { throw "Box ${box}: zwei Ausfuehrungszeiten erwartet, gefunden $($times.Count)" }
+    $rows += "$box,$($lines[0]),$($times[0]),$($times[1])"
+    @($lines | Select-Object -Skip 1) | Out-File -Encoding utf8 (Join-Path $out ('plan_' + $box + '.txt'))
+    Write-Host ('{0,-6} {1,6} Treffer, Zaehlung {2} ms, Rang {3} ms' -f $box, $lines[0], $times[0], $times[1])
+}
+$rows | Out-File -Encoding utf8 (Join-Path $out 'boxen.csv')
+foreach ($box in $boxes.Keys) {
+    Write-Host "--- Plan $box ---"
+    Get-Content (Join-Path $out ('plan_' + $box + '.txt')) | ForEach-Object { Write-Host $_ }
+}
+Get-Content (Join-Path $out 'boxen.csv')
+```
+<!-- /local-check -->
+
+Erwartet:
+
+- `sichtbar.csv`: eine Zeile je Art (heute `map_wms`, 1 050 sichtbare Blöcke nach §2.5a), `without_extent` überall 0.
+- `boxen.csv`: Treffer und Zeiten für drei Boxen; die Pläne nennen `earthx_listed_display_search_extent_idx` (bei so wenigen Blöcken kann der
+  Planer auch von den Blöcken aus beginnen; dann zählt die Zahl ohne `search_extent`).
 
 ## 10. Fragen an Otto — beantwortet am 2026-12-02
 
@@ -699,6 +783,41 @@ Punkt 2 zu F8: Mit Vektoren ein gemeinsamer Abschnitt mit Marke je Zeile („Map
 je Art ein Abschnitt.
 
 **Antwort F8 (Otto, 2026-12-02): 1.**
+
+## 10a. A12a: Umsetzung und Antworten (Stand 02.12.2026)
+
+Gebaut nach §8, ein PR (#499). Was dabei festgelegt wurde, ohne dass der Plan es nennt:
+
+- **Migration 046** `046_display_search_extent.sql` mit Rückweg in `down/` (044 gehört A4, 045 dem PR #498).
+- **`search_extent`:** `catalog-load` schreibt die Spalte im Schritt `display blocks` nach dem Rest, nur bei Änderung. Der erste Lauf nach der
+  Migration füllt jeden vorhandenen Block, in jedem Zustand: eine leere Spalte ist von jedem Wert verschieden (Test). Ein Block ohne
+  Ausdehnung (Vektor vor dem Import) hat keine und wird mit AOI nicht gefunden.
+- **Sichtbar** heißt in der Suche wie in der Kachelroute: `servable_sql` (`catalog/display_checks.py`) legt dieselbe Regel als SQL
+  neben `_SERVABLE`; die Lizenzen rechnet Python (Stufe je Teil einer `license_ref`, `paid_offer` eingeschlossen), gesperrte Hosts
+  gehen in beiden Schreibweisen (IDNA und Unicode) ein. Ein Test vergleicht beide für alle Kombinationen. Grenze: SQL kennt die
+  IDNA-2003-Abbildung (`straße` zu `strasse`) nicht (Otto, 02.12.2026: in Ordnung).
+- **Ordnung:** Die erste Seite zählt bis zum Größeren von `MAX_COUNTED` und `search_rank_up_to` (neuer Schlüssel in
+  `display_rules.yaml`, 10 000) und wählt danach die Ordnung. Die Marke nennt sie (`["f", Passgenauigkeit, Titel, Kennung]` oder
+  `["t", Titel, Kennung]`); die Passgenauigkeit steht darin als ganze Zahl in Milliardsteln. Spätere Seiten zählen nichts und
+  haben kein `numberMatched`, wie die Seiten des Katalogs.
+- **AOI ohne Fläche** (Punkt, Linie): Es gibt keine Überlappung zu messen; die kleinste Ausdehnung kommt zuerst (`1 / (1 + Fläche)`), dann Titel
+  und Kennung (A12a-F3 = 2).
+- **Antwort:** `earthx:order` (`fit` oder `title`), damit das Frontend den Kopf „by fit“ bzw. „by title“ ohne Schätzung wählt.
+- **Zeitachse (T-b):** `Dimension name="time"` am gewählten WMS-Layer oder an einem umschließenden, bzw. WMTS-`Dimension`
+  mit Kennung `time`, groß oder klein; gezählt je Profil und Lizenzklasse in `anzeige.md` gegen die Kartendienste mit Block.
+  Die Kachel fragt weiter ohne `TIME`.
+- **Index (EXPLAIN-Test):** Mit 10 % sichtbaren Blöcken unter 30 000 Einträgen wählt der Planer den Index auf `search_extent`
+  und nicht den auf `footprint`.
+- **Volle Einträge:** Eine gelistete Zeile mit der Kennung eines vollen Eintrags ist kein Treffer (bis zum nächsten Lauf gewinnt der volle).
+
+**Antworten (Otto, 02.12.2026):**
+
+- **A12a-F1 = 1:** `display` zusammen mit `q` kommt später als eigener kleiner PR; bis dahin antwortet die Route mit `400`.
+- **A12a-F2 = 1:** Das Feld `earthx:order` bleibt.
+- **A12a-F3 = 2:** Bei einer AOI ohne Fläche kommt die kleinste Ausdehnung zuerst, dann Titel (oben).
+- **A12a-F4 = 1:** `ids` höchstens 1 000, nur mit `display`.
+- **A12a-F5 = 2:** Prüflauf `a12a-index` nach dem Merge (§9a).
+- **A12a-F6 = 1:** #498 wurde zuerst gemergt; `main` ist in den Branch gemergt (kein Rebase, weil nie force-gepusht wird), 045 steht vor 046.
 
 ## 11. Risiken und Grenzen
 

@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-from contextlib import asynccontextmanager
 from dataclasses import dataclass, field, replace
 from datetime import date
 from types import MappingProxyType
@@ -25,7 +24,7 @@ from earthx.catalog.display import DisplayRules
 from earthx.catalog.licences import LicenceTerm
 from earthx.catalog.registry import LicenseInfo, LicenseTier
 from earthx.readers.mapimage import MapImage
-from tests.integration.listed_rows import insert_row
+from tests.integration.listed_rows import AsyncFace, insert_row
 
 RULES = DisplayRules(paid_offer=False)
 PNG = b"\x89PNG\r\n\x1a\n" + b"\0" * 64
@@ -42,36 +41,6 @@ def _term(ref: str, licence_class: str) -> LicenceTerm:
 
 
 TERMS = MappingProxyType({f"lic-{c.lower()}": _term(f"lic-{c.lower()}", c) for c in ("K1", "K4", "K5", "K6")})
-
-
-class _AsyncFace:
-    """The test's connection as ``api``'s pool hands one out: async cursors over the same transaction."""
-
-    def __init__(self, conn: psycopg.Connection) -> None:
-        self._conn = conn
-
-    @asynccontextmanager
-    async def connection(self):
-        yield self
-
-    @asynccontextmanager
-    async def cursor(self):
-        cur = self._conn.cursor()
-
-        class _Cursor:
-            async def execute(self, query, params=None) -> None:
-                cur.execute(query, params)
-
-            async def fetchone(self):
-                return cur.fetchone()
-
-            async def fetchall(self):
-                return cur.fetchall()
-
-        try:
-            yield _Cursor()
-        finally:
-            cur.close()
 
 
 @dataclass
@@ -91,7 +60,7 @@ def _client(conn: psycopg.Connection, reader: _Reader, *, rules: DisplayRules = 
             blocked: frozenset[str] = frozenset()) -> TestClient:
     app = FastAPI()
     app.include_router(router)
-    app.state.earthx_map_images = MapImages(_AsyncFace(conn), TERMS, rules, blocked, reader)  # type: ignore[arg-type]
+    app.state.earthx_map_images = MapImages(AsyncFace(conn), TERMS, rules, blocked, reader)  # type: ignore[arg-type]
     return TestClient(app)
 
 

@@ -211,6 +211,9 @@ class DisplayRun:
     notes: Counter[tuple[str, str]] = field(default_factory=Counter)
     #: Every probe by profile, licence class and result (``block`` or the code of the note).
     probed: Counter[tuple[str, str, str]] = field(default_factory=Counter)
+    #: The blocks of a map service with a time axis, by profile and licence class (A12a, T-b, Otto 02.12.2026): counted
+    #: for the decision whether TIME comes into the block, used for nothing.
+    time_axes: Counter[tuple[str, str]] = field(default_factory=Counter)
     #: What notes tell beyond their code, by profile, code and item: the CRS of ``no_3857``, the kind of
     #: ``layer_ambiguous`` (A3 plan §13).
     note_details: Counter[tuple[str, str, str]] = field(default_factory=Counter)
@@ -451,6 +454,8 @@ def run_display(
             result = found.reason if isinstance(found, Note) else "_".join(
                 ["whole_service"] * found.whole + ["3857_alias"] * found.crs_alias) or "block"
             run.probed[(candidate.profile.name, candidate.licence_class, result)] += 1
+            if isinstance(found, Draft) and found.time_axis:
+                run.time_axes[(candidate.profile.name, candidate.licence_class)] += 1
             if isinstance(found, Note):
                 run.notes[(candidate.profile.name, found.reason)] += 1
                 for item in found.detail:
@@ -582,6 +587,7 @@ def run_numbers(run: DisplayRun) -> dict[str, Any]:
         "queue": run.queue,
         "notes": [[p, r, n] for (p, r), n in sorted(run.notes.items())],
         "probed": [[p, k, r, n] for (p, k, r), n in sorted(run.probed.items())],
+        "time_axes": [[p, k, n] for (p, k), n in sorted(run.time_axes.items())],
         "note_details": [[p, r, d, n] for (p, r, d), n in sorted(run.note_details.items())],
         "deep": [[p, o, r, n] for (p, o, r), n in sorted(run.deep.items())],
         "deep_missed": [[h, p, r, n] for (h, p, r), n in sorted(run.deep_missed.items())],
@@ -620,6 +626,8 @@ def summary_text(run: DisplayRun) -> str:
     lines.append(f"  Notizen der Probe: {sum(run.notes.values())}, neue Blöcke: {sum(run.blocks_made.values())}")
     lines.append("  Probe je Profil, Lizenzklasse und Ergebnis:")
     lines += [f"    {p} {k} {r}: {n}" for (p, k, r), n in sorted(run.probed.items())] or ["    keine"]
+    lines.append("  Blöcke mit Zeitachse (TIME, nur gezählt) je Profil und Lizenzklasse:")
+    lines += [f"    {p} {k}: {n}" for (p, k), n in sorted(run.time_axes.items())] or ["    keine"]
     lines.append("  Einzelheiten der Notizen (CRS ohne EPSG:3857, Art der mehrdeutigen Layer):")
     lines += [f"    {p} {r} {d}: {n}" for (p, r, d), n in sorted(run.note_details.items())] or ["    keine"]
     lines.append(f"  Vektor-Importe: {dict(sorted(run.imports.items())) or 'keine'}")

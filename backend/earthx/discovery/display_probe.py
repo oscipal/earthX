@@ -38,6 +38,8 @@ class Draft:
     crs_alias: bool = False
     #: The service as a whole, its topmost named layers together (F13), counted apart.
     whole: bool = False
+    #: The service has a time axis; only counted (A12a, T-b).
+    time_axis: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,7 +71,7 @@ def _map_probe(service: str, read: Callable[[bytes, str, str | None], Found | st
         found = read(answer.body, href, title if isinstance(title, str) else None)
         if isinstance(found, str):
             return Note(str(found), getattr(found, "detail", ()))
-        return Draft(found.address, found.attribution, found.alias, found.whole)
+        return Draft(found.address, found.attribution, found.alias, found.whole, found.time_axis)
 
     return probe
 

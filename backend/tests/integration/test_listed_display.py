@@ -292,10 +292,12 @@ _SHAPE = """
 
 def test_the_migration_goes_back_and_forth(conn: psycopg.Connection) -> None:
     shape = conn.execute(_SHAPE).fetchone()
-    conn.execute((MIGRATIONS_DIR / "down" / "042_listed_display.sql").read_text(encoding="utf-8"))
+    # The later migration that adds to the table goes first (046, A12a).
+    for name in ("046_display_search_extent", "042_listed_display"):
+        conn.execute((MIGRATIONS_DIR / "down" / f"{name}.sql").read_text(encoding="utf-8"))
     assert conn.execute("SELECT to_regclass('public.earthx_listed_display')").fetchone()[0] is None
     assert conn.execute("SELECT 1 FROM public.earthx_migrations WHERE version = '042'").fetchone() is None
-    assert apply_migrations(conn) == ("042",)
+    assert apply_migrations(conn) == ("042", "046")
     assert conn.execute(_SHAPE).fetchone() == shape
 
 

@@ -86,6 +86,7 @@ class TestDiscovery:
             ("043", "display_check"),
             ("044", "display_import"),
             ("045", "display_robots"),
+            ("046", "display_search_extent"),
         ]
 
     def test_a_missing_directory_is_an_error_not_an_empty_run(self, tmp_path) -> None:

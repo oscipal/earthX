@@ -443,3 +443,53 @@ def test_the_probe_hands_the_details_to_the_run() -> None:
     swiss = WMTS.replace("urn:ogc:def:crs:EPSG::3857", "urn:ogc:def:crs:EPSG::2056").encode("utf-8")
     found, _ = _probe("map-wmts", WMTS_HREF, Answer(200, "application/xml", swiss))
     assert found == Note("no_3857", ("EPSG:2056", "EPSG:25832"))
+
+
+# --- A time axis is only counted (A12a, T-b) ----------------------------------------------------------------------------
+
+_TIME_130 = '<Dimension name="time" units="ISO8601" default="current">2020-01-01/2024-01-01/P1D</Dimension>'
+
+
+def test_a_wms_without_a_dimension_has_no_time_axis() -> None:
+    assert _found(_wms()).time_axis is False
+    assert _found(_wms(WMS_111, "https://land.example.org/cgi/wms")).time_axis is False
+
+
+def test_a_time_dimension_of_the_layer_or_of_a_layer_enclosing_it_counts() -> None:
+    top = _found(_wms(WMS_130.replace("<Name>water</Name>", "<Name>water</Name>" + _TIME_130, 1)))
+    assert top.time_axis is True and top.address.layer == "water"
+    # A child inherits the dimension of its parent, as it inherits CRS and styles.
+    child = _found(_wms(WMS_130.replace("<Name>water</Name>", "<Name>water</Name>" + _TIME_130, 1), HREF + "&LAYERS=lakes"))
+    assert child.time_axis is True and child.address.layer == "lakes"
+
+
+def test_the_name_of_the_dimension_is_read_without_regard_to_case_and_others_do_not_count() -> None:
+    upper = WMS_130.replace("<Name>water</Name>", '<Name>water</Name><Dimension name="TIME" units="ISO8601"/>', 1)
+    assert _found(_wms(upper)).time_axis is True
+    elevation = WMS_130.replace("<Name>water</Name>", '<Name>water</Name><Dimension name="elevation" units="m"/>', 1)
+    assert _found(_wms(elevation)).time_axis is False
+
+
+def test_a_sibling_with_a_time_axis_does_not_give_one_to_the_layer_asked_for() -> None:
+    sibling = WMS_130.replace("<Name>rivers</Name>", "<Name>rivers</Name>" + _TIME_130, 1)
+    assert _found(_wms(sibling, HREF + "&LAYERS=lakes")).time_axis is False
+    assert _found(_wms(sibling, HREF + "&LAYERS=rivers")).time_axis is True
+
+
+def test_a_wms_111_names_it_with_a_dimension_too() -> None:
+    marked = WMS_111.replace("<Name>parcels</Name>", '<Name>parcels</Name><Dimension name="time" units="ISO8601"/>', 1)
+    assert _found(_wms(marked, "https://land.example.org/cgi/wms")).time_axis is True
+
+
+def test_a_wmts_dimension_named_time_counts_and_another_does_not() -> None:
+    assert _found(_wmts()).time_axis is True  # the fixture has a dimension `Time`
+    other = WMTS.replace("<ows:Identifier>Time</ows:Identifier>", "<ows:Identifier>Elevation</ows:Identifier>", 1)
+    other = other.replace("{Time}", "{Elevation}")
+    assert _found(_wmts(other)).time_axis is False
+
+
+def test_the_probe_hands_the_time_axis_on_to_the_draft_and_asks_nothing_more_for_it() -> None:
+    marked = WMS_130.replace("<Name>water</Name>", "<Name>water</Name>" + _TIME_130, 1)
+    found, asked = _probe("map-wms", HREF, Answer(200, "text/xml", marked.encode("utf-8")))
+    assert isinstance(found, Draft) and found.time_axis is True
+    assert len(asked) == 1 and "TIME" not in found.address.endpoint.upper()

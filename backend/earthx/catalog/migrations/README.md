@@ -138,6 +138,11 @@ Lease, Ergebnis der eigenen Prüfung, Ausdehnung und Zoomstufen der Daten, Frist
 (`docs/plans/anzeige/a3b-stichprobe-uebersicht.md` §12): `earthx_display_robots`, je Host, dessen `robots.txt` eine Probe
 oder die Kacheln eines Blocks verbot, der SHA-256 dieser `robots.txt` und wann sie gelesen wurde. Nur Host und Hash.
 
+`046_display_search_extent.sql` — die Suchfläche eines Anzeige-Blocks aus `adr/0039` A12a
+(`docs/plans/anzeige/a12-anzeige-in-der-suche.md` §2.6): die Spalte `search_extent` (Hülle des Fußabdrucks des Eintrags,
+sonst die Ausdehnung der Quelle) und ein Teil-Index GiST darauf für die sichtbaren Blöcke. `catalog-load` schreibt die
+Spalte im Schritt `display blocks`, nur wo sich der Wert ändert; die Suche nach Kartenbildern liest sie.
+
 Die Buchführungstabelle `earthx_migrations` gehört nicht hierher, sondern dem Läufer
 (`earthx/catalog/schema.py`) und wird von ihm angelegt. Sonst müsste jedes
 Migrationsverzeichnis sie erneut mitbringen.
