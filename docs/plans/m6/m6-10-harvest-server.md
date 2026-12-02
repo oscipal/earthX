@@ -1,10 +1,10 @@
 # M6-10 — Takt und Harvest auf dem Server
 
-**Stand:** 02.12.2026, **Fassung 1** (Plan mit Rückfragen R1–R11, §12; noch nichts gebaut). **Aufgabe:** M6-10 laut `docs/plans/m6/m6-server-und-konten.md` §5. **Stufe B**, zwei Draft-PRs auf `claude/`-Branches: PR 1 Lauf auf Linux, PR 2 Git-Weg und Abschluss.
+**Stand:** 02.12.2026, **Fassung 2** (Antworten Otto R1–R11, §12a; PR 1 [#503](https://github.com/oscipal/earthX/pull/503) gebaut). **Aufgabe:** M6-10 laut `docs/plans/m6/m6-server-und-konten.md` §5. **Stufe B**, zwei Draft-PRs auf `claude/`-Branches: PR 1 Lauf auf Linux, PR 2 Git-Weg und Abschluss.
 
 **Grundlage:** M6-Plan §2, §5 (M6-10 und die Nachträge von M6-05, M6-07, M6-09), §7, §11 (O4, O13), §12 (F12–F14), §12a; `adr/0042` §5.2, §8.1–§8.3, §13a (G5 = 1); `adr/0025` §6.5 mit Nachträgen; `adr/0033` §8.5; `docs/plans/m5/m5-67-harvest-automatisch.md` §3, §10, §22–§22b (Regeln zum Mergen); `docs/plans/m6/m6-05-server-einrichten.md` §3.6 (J3); `m6-06-secrets.md` §3 (S8); `m6-07-deployment.md` §3 (M3, M4); `m6-08-sicherung.md` §3a, §4c, §11a (N4 = 1); `m6-09-ueberwachung.md` §7 (S9c); `m6-11-ausgehende-ip.md` §0 Punkt 5; `scripts/harvest-cycle.ps1`; `compose.prod.yaml`, `docker-compose.yml`; `deploy/setup.sh`, `check-secrets.sh`, `release.sh`, `backup/`, `monitoring/heartbeat.sh`, `monitoring/watch.sh`; `docs/betrieb.md`; `docs/lokale-pruefung.md`; `backend/Dockerfile`; `backend/earthx/discovery/schedule.py` (nur gelesen).
 
-**Geplant in PR 1:** dieser Plan; `deploy/harvest-cycle.sh`; `deploy/systemd/earthx-harvest.{service,timer}`; `deploy/setup.sh` (Units installieren); Tests (`backend/tests/test_deploy_harvest.py` mit dem Gleichlauf-Test, `test_deploy_setup.py`); `docs/betrieb.md` §1, §14 (neu), §10.5 Teil Herzschlag; Zeile im Entscheidungslog. **Geplant in PR 2:** Git-Weg in `deploy/harvest-cycle.sh`; genau eine neue Datei `.github/workflows/harvest-paths.yml` mit dem Prüfskript außerhalb von `.github/`; `deploy/check-secrets.sh` (S8, Einstellung der App); `.env.prod.example`; `scripts/harvest-cycle.ps1` (Probelauf, R10); `docs/betrieb.md` §9.1, §10.5; Nachträge in `adr/0042` §8 und im M6-Plan §5, §11 (O13); Zeilen im Entscheidungslog. **Nicht angefasst:** `backend/earthx/` (auch `discovery`), `frontend/`, `ci.yml`, `release.yml`, `.claude/`, `CLAUDE.md`, GitHub selbst (keine App, kein Ruleset, keine Einstellung). Kein Konto, keine Quelle abgerufen (`adr/0002`).
+**Geplant in PR 1:** dieser Plan; `deploy/harvest-cycle.sh`; `deploy/systemd/earthx-harvest.{service,timer}`; `deploy/setup.sh` (Units installieren); Tests (`backend/tests/test_deploy_harvest.py` mit dem Gleichlauf-Test, `test_deploy_setup.py`); `docs/betrieb.md` §1, §14 (neu), §10.5 (Herzschlag, Timer, Doppelklick, F14); Vermerk „wieder offen“ in `adr/0042` §8.3 (R11); Zeilen im Entscheidungslog. **Geplant in PR 2:** Git-Weg in `deploy/harvest-cycle.sh`; genau eine neue Datei `.github/workflows/harvest-paths.yml` mit dem Prüfskript außerhalb von `.github/`; `deploy/check-secrets.sh` (S8, Einstellung der App); `.env.prod.example`; `docs/betrieb.md` §9.1, §10.5; Nachträge in `adr/0042` §8 und im M6-Plan §5, §11 (O13); Zeilen im Entscheidungslog. **Nicht angefasst:** `scripts/harvest-cycle.ps1` (R10), `backend/earthx/` (auch `discovery`), `frontend/`, `ci.yml`, `release.yml`, `.claude/`, `CLAUDE.md`, GitHub selbst (keine App, kein Ruleset, keine Einstellung). Kein Konto, keine Quelle abgerufen (`adr/0002`).
 
 Belegstufen wie in `adr/0042`: **M** in der Sitzung gemessen, **P** im Repo gelesen, **S** Suchtreffer oder Vorwissen, **A** eigene Ableitung.
 
@@ -19,8 +19,9 @@ Belegstufen wie in `adr/0042`: **M** in der Sitzung gemessen, **P** im Repo gele
 5. **Git-Weg (PR 2):** Token einer eigenen GitHub-App, nur für dieses Repo, kurzlebig; der Lauf pusht `harvest/<Tag>-<HHmm>`, öffnet den PR, wartet auf die vier Pflicht-Checks und den neuen Check und merged mit Merge-Commit, wie M5-67. Den Deploy danach macht der Workflow `Release` wie bei jedem Merge.
 6. **Neuer Pflicht-Check** `harvest-paths.yml`: PRs der App ändern nur die Datenpfade aus F12; in `licenses/` nur neue Schreibweisen und neue Herausgeber nach `grant-to-all.yaml`, keine Einstufung (G5 = 1). Die Prüflogik läuft aus dem Stand von `main`, nicht aus dem PR.
 7. **Für Otto, ohne Änderung an GitHub durch mich:** App anlegen, Rulesets für `main` und `harvest/*`, Check als Pflicht aufnehmen, Herzschlag-Check beim Dienst: Go-Live in `docs/betrieb.md` §10.5.
-8. **F14:** `adr/0042` §8.3 führt F14 = 1 (neu ernten) schon als entschieden; der Auftrag nennt F14 offen. Beide Wege in §8, Frage R11.
-9. **Rückfragen R1–R11 in §12.** Gebaut wird erst nach den Antworten.
+8. **F14 bleibt offen** (Otto, 30.11.2026 18:43: „Teil 1 ohne Server vorbereiten“, Entscheid vor der Bestellung). Beide Wege in §8, Empfehlung „neu ernten, Dump nur als Rückfall“; ein Go-Live-Schritt fragt die Entscheidung ab.
+9. **Doppelklick bleibt unverändert** (R10): Bis zum Go-Live ist er der einzige Harvest-Weg und erzeugt weiter PRs. Die Umstellung auf den Probelauf steht als Go-Live-Schritt im Handbuch und wird dann als eigener kleiner Auftrag gebaut.
+10. **Antworten R1–R11 in §12a.**
 
 ---
 
@@ -35,9 +36,9 @@ Belegstufen wie in `adr/0042`: **M** in der Sitzung gemessen, **P** im Repo gele
 | Git-Weg | 2 | Token der App, Push, PR, Warten auf Checks, Merge, Aufräumen früherer Läufe; alles über `api.github.com` mit `curl` und `jq` (beide installiert `setup.sh` schon) |
 | Pflicht-Check | 2 | `.github/workflows/harvest-paths.yml` (einzige Datei unter `.github/`), Prüfskript `deploy/harvest-paths.py` (R9) |
 | Secrets | 2 | S8 `github-app/private_key.pem` und die Einstellung `EARTHX_HARVEST_APP_CLIENT_ID` in `check-secrets.sh`, `.env.prod.example`, `docs/betrieb.md` §9.1 |
-| Doppelklick | 2 | `scripts/harvest-cycle.ps1`: nur noch Probelauf ohne Push und PR (R10) |
+| Doppelklick | — | `scripts/harvest-cycle.ps1` bleibt in diesem Auftrag unverändert (R10); die kleinste Änderung zum Probelauf steht als Go-Live-Schritt in `docs/betrieb.md` §10.5 |
 | Handbuch | 1, 2 | `docs/betrieb.md` §1 (Units), §10.5 (Go-Live Harvest), §14 (Harvest-Lauf im Betrieb) |
-| Nicht hier | — | App, Rulesets, Pflicht-Checks, Checks beim Dienst anlegen (Otto); Erstbefüllung ausführen (Go-Live, nach R11); O4 (Otto fragt Hetzner) |
+| Nicht hier | — | App, Rulesets, Pflicht-Checks, Checks beim Dienst anlegen (Otto); Erstbefüllung entscheiden und ausführen (Go-Live, F14 offen); Umstellung des Doppelklicks (eigener Auftrag); O4 (Otto fragt Hetzner) |
 
 ---
 
@@ -134,7 +135,7 @@ Wie M5-67 §10, angepasst: kein Docker-Start; „Plattform läuft nicht“ (kein
 ### 7.2 Ablauf nach den Commits (M5-67)
 
 1. Frühere eigene PRs prüfen und schließen wie `Close-EarlierRuns`: nur PRs der App (`user.login` = `<slug>[bot]`, Slug aus `GET /app`), Branch `harvest/<Tag>[-…]`, Titel `Harvest run …`; Draft mit `(failed)` oder ein Pflicht-Check `failure` → Kommentar mit Grund, schließen, Branch löschen.
-2. Push `harvest/<Tag>-<HHmm>`; PR mit Titel `Harvest run <Tag> <HH:mm>` und `pr-body.md`.
+2. Push `harvest/<Tag>-<HHmm>`; PR mit Titel `Harvest run <Tag> <HH:mm>` und `pr-body.md`. Darunter hängt der Lauf eine Liste **jeder Änderung in `licenses/`** an (R8): je Datei die neuen Schreibweisen (Lizenz, Regel, Wortlaut gekürzt) bzw. die neuen Herausgeber mit ihren Lizenzen, damit Otto sie sieht.
 3. Warten bis 90 min, alle 30 s: Check-Runs des Head-Commits (`GET …/commits/<sha>/check-runs`); nur `success` zählt; die vier Namen aus `ci.yml` und der neue; ein roter sofort.
 4. Merge mit Merge-Commit (`PUT …/pulls/<n>/merge`, `merge_method: merge`, `sha` = geprüfter Head), dann Branch löschen. Kein `--admin`, kein Squash, kein Rebase, kein Force.
 5. Nach einem Fehler vor Schritt 2: Laufdateien committen, pushen, Draft-PR `… (failed)`; nichts gemergt.
@@ -152,16 +153,17 @@ Wie M5-67 §10, angepasst: kein Docker-Start; „Plattform läuft nicht“ (kein
 1. GitHub-App anlegen (nur dieses Repo, Rechte `contents` und `pull_requests` Lesen und Schreiben, `metadata` Lesen, kein Webhook); Client-ID in `compose.env`, Schlüssel nach S8; `check-secrets.sh`.
 2. Repo-Variable mit dem Login der App (R9).
 3. **Ruleset `main`:** PR Pflicht, Pflicht-Checks die vier plus „Harvest data paths“, kein Force-Push, kein Löschen, keine Ausnahme für die App.
-4. **Ruleset `harvest/*`:** Anlegen, Ändern, Löschen nur für die App (Bypass-Liste) und Otto.
+4. **Ruleset `harvest/*`:** Anlegen, Ändern, Löschen nur für die App (Bypass-Liste) und Otto. Erst nach Schritt 6a, solange der Doppelklick noch pusht.
 5. Check `harvest` beim Herzschlag-Dienst (§5), URL nach S9c.
-6. Erstbefüllung nach R11, dann `systemctl enable --now earthx-harvest.timer`, ein Lauf von Hand, Ergebnis prüfen.
+6. **Entscheidung F14 abfragen** (§8; vor der Bestellung), Erstbefüllung danach; dann `systemctl enable --now earthx-harvest.timer`, ein Lauf von Hand, Ergebnis prüfen.
+6a. **Doppelklick umstellen** (R10, eigener kleiner Auftrag, erst jetzt): die kleinste Änderung an `scripts/harvest-cycle.ps1` steht in `docs/betrieb.md` §10.5.
 7. Vorher: O4 (Antwort von Hetzner zum Harvest über viele Hosts), `SHOW data_checksums` = `on` (M6-07).
 
 ---
 
 ## 8. Erstbefüllung (F14)
 
-**Befund:** `adr/0042` §8.3 hält „F14 = 1: neu ernten“ als Entscheidung fest (Log 30.11.2026), `docs/betrieb.md` §6 und `m6-08-sicherung.md` §8 bauen darauf. Der Auftrag zu M6-10 nennt F14 „nicht entschieden“. Darum hier beide Wege; Frage R11.
+**Stand: offen.** `adr/0042` §8.3 hielt „F14 = 1: neu ernten“ fest. Otto hat F14 am 30.11.2026 18:43 mit dem Entscheid „Teil 1 ohne Server vorbereiten“ wieder geöffnet; entschieden wird vor der Bestellung (R11). `adr/0042` §8.3 trägt den Vermerk; ein Go-Live-Schritt (`docs/betrieb.md` §10.5) fragt die Entscheidung ab.
 
 | | **A — neu ernten auf dem Server** | **B — Dump der lokalen Datenbank** |
 |---|---|---|
@@ -174,16 +176,16 @@ Wie M5-67 §10, angepasst: kein Docker-Start; „Plattform läuft nicht“ (kein
 | Risiko | lange Wartezeit, O4 offen | lokaler Zustand im Betrieb; Fassung der Migrationen muss passen (lokal = `main` zum Dump-Zeitpunkt) |
 | Rückfall | jederzeit B | jederzeit A (Volume leeren) |
 
-**Empfehlung A**, wie `adr/0042` §8.3: kein lokaler Zustand, keine Prototyp-Daten im Betrieb, Prüfsummen von Anfang an, und der Server erreicht denselben Stand ohne Ottos Rechner. Die Wartezeit fällt vor dem öffentlichen Start (Zugangssperre bis M6-12, F6). Wenn Otto den Server schneller füllen will: B nur nach einer Prüfung, dass Ottos Datenbank keine Einträge der lokalen Profile enthält.
+**Empfehlung: A, neu ernten; B nur als Rückfall** (Otto, R11 = Option 3 als Empfehlung): kein lokaler Zustand, keine Prototyp-Daten im Betrieb, Prüfsummen von Anfang an, und der Server erreicht denselben Stand ohne Ottos Rechner. Die Wartezeit fällt vor dem öffentlichen Start (Zugangssperre bis M6-12, F6). Rückfall B, wenn die Erstbefüllung über zwei Wochen dauert, und nur nach einer Prüfung, dass Ottos Datenbank keine Einträge der lokalen Profile enthält.
 
-**Hinweis:** „§11.4“ aus dem Auftrag finde ich in `m6-08-sicherung.md` nicht; ich nehme den geprüften Weg aus §3a und §4c dort und `docs/betrieb.md` §12.4 an.
+Der Weg zum Einspielen steht in `m6-08-sicherung.md` §3a, §4c und `docs/betrieb.md` §12.4 (Otto, 02.12.2026).
 
 ---
 
 ## 9. Tests und Prüfläufe
 
 - `backend/tests/test_deploy_harvest.py`: Gleichlauf statisch und dynamisch (§6); Lauf mit Attrappen in `tmp_path` (Ursprung als nacktes Repo, Harvest-Klon, `current.env`, `compose.env`): Folge der Dienste, `--no-deps`, Überlagerung und beide `--env-file`, Projektverzeichnis = Harvest-Klon, `--user` bei schreibenden Schritten, Mount von `licenses` nach dem Schritt „Lizenzen“; Basis des Branches nach R1; eigene Sperre (zweiter Lauf Exit 4); gemeinsame Sperre exklusiv gehalten (Exit 4 nach kurzer Wartezeit, Herzschlag `fail`); Herzschlag `start`/`ok`; eine Quelle mit Exit 1 bzw. 75; „nichts Neues“ ohne Branch; Abbruch bei fehlendem `current.env`, laufendem `postgres` nicht da, schmutzigem Klon, Klon `betrieb`; Journal ohne Adresse aus einer Container-Zeile; Ausgaben nur im Ordner des Laufs; PR 1 pusht nie.
-- PR 2 dazu: JWT mit einem Wegwerf-Schlüssel des Tests geprüft; API über eine Attrappe für `curl` (Folge der Aufrufe, Token nie auf der Befehlszeile oder in der Ausgabe); Merge nur nach grün, mit `merge`; Schließen früherer PRs; Prüfskript des Checks mit erlaubten und verbotenen Änderungen (fremder Pfad, Symlink, `terms.yaml`, neue Schreibweise auf unbekannte Lizenz, Grant mit Lizenz außerhalb von `grant-to-all.yaml`, geänderte alte Zeile); Workflow ohne `pull_request_target`, ohne `secrets.`, Checkout von Base; `harvest-cycle.ps1` pusht nicht mehr.
+- PR 2 dazu: JWT mit einem Wegwerf-Schlüssel des Tests geprüft; API über eine Attrappe für `curl` (Folge der Aufrufe, Token nie auf der Befehlszeile oder in der Ausgabe); Merge nur nach grün, mit `merge`; Schließen früherer PRs; Liste der Änderungen in `licenses/` im PR-Text; Prüfskript des Checks mit erlaubten und verbotenen Änderungen (fremder Pfad, Symlink, `terms.yaml`, neue Schreibweise auf unbekannte Lizenz, Grant mit Lizenz außerhalb von `grant-to-all.yaml`, geänderte alte Zeile); Workflow ohne `pull_request_target`, ohne `secrets.`, Checkout von Base.
 - Lokal in der Sitzung: die Tests der geänderten Module, `test_module_boundaries.py`, `ruff check backend`, `lint-imports`, `shellcheck` 0.9.0 wie in der CI, nie zwei Läufe gleichzeitig.
 - **Kein `local-check`-Block** vorgesehen: Der Lauf ruft echte Quellen ab (`adr/0002`) und ist auf dem Server zu prüfen (Go-Live §10.5 Schritt 6). Braucht R10 einen Blick auf Ottos Rechner, kommt ein Block mit `docker compose run --rm --no-deps` nach.
 
@@ -191,7 +193,7 @@ Wie M5-67 §10, angepasst: kein Docker-Start; „Plattform läuft nicht“ (kein
 
 ## 10. Überschneidungen
 
-- **A-Reihe:** `harvest-cycle.ps1` nur in PR 2 und nur am Git-Schritt (R10); der Gleichlauf-Test zeigt jeden neuen Schritt. `discovery` unberührt.
+- **A-Reihe:** `harvest-cycle.ps1` bleibt unverändert (R10); der Gleichlauf-Test zeigt jeden neuen Schritt. `discovery` unberührt.
 - **`setup.sh`:** nur Zeilen in Schritt 8 (neben den Units der Sicherung). **`check-secrets.sh`:** ein Eintrag S8 und eine Einstellung (PR 2). **`docs/betrieb.md`:** neue Abschnitte §10.5 und §14, Zeilen in §1 und §9.1.
 - **`.github/`:** genau `harvest-paths.yml` neu (Erlaubnis im Auftrag); `ci.yml`, `release.yml` unverändert.
 
@@ -201,7 +203,7 @@ Wie M5-67 §10, angepasst: kein Docker-Start; „Plattform läuft nicht“ (kein
 
 1. Dieser Plan im Draft-PR 1, Fragen R1–R11.
 2. Nach den Antworten: PR 1 bauen, Tests nach §9, Push.
-3. PR 2 auf einem zweiten `claude/`-Branch: Git-Weg, Check, Secrets, Probelauf, Handbuch, Nachträge.
+3. PR 2 auf einem zweiten `claude/`-Branch: Git-Weg, Check, Secrets, Handbuch, Nachträge.
 4. Bericht mit den gelaufenen Prüfungen.
 
 ---
@@ -258,3 +260,13 @@ Wie M5-67 §10, angepasst: kein Docker-Start; „Plattform läuft nicht“ (kein
 1. **A, neu ernten** bleibt (wie `adr/0042` §8.3) **(Empfehlung)**
 2. B, Dump von Ottos Datenbank nach Prüfung auf Einträge der lokalen Profile; `adr/0042` §8.3 bekommt einen Nachtrag
 3. A, und B nur als Rückfall, falls die Erstbefüllung über zwei Wochen dauert
+
+---
+
+## 12a. Antworten Otto (02.12.2026)
+
+- **R1–R7 = 1, R9 = 1.**
+- **R8 = 1 mit Zusatz:** Jede Änderung in `licenses/` steht als Liste im PR-Text der App, damit Otto sie sieht; alles andere ist rot (§7.2, §7.3).
+- **R10 abweichend:** keine Änderung an `scripts/harvest-cycle.ps1` in diesem Auftrag. Bis zum Go-Live ist Ottos Doppelklick der einzige Harvest-Weg und erzeugt weiter PRs. Die Umstellung auf reinen Probelauf steht als Go-Live-Schritt in `docs/betrieb.md` §10.5 mit genauer Beschreibung der kleinsten Änderung und wird erst dann als kleiner Auftrag gebaut.
+- **R11: F14 bleibt offen.** Otto hat F14 am 30.11.2026 18:43 mit „Teil 1 ohne Server vorbereiten“ wieder geöffnet (Frist: vor der Bestellung); das liegt nach `adr/0042` und gilt. Beide Wege bleiben im Plan (§8), Empfehlung Option 3 („neu ernten, Dump nur als Rückfall“); `adr/0042` §8.3 bekommt den Vermerk „wieder offen“, ein Go-Live-Schritt fragt die Entscheidung ab.
+- **Hinweis:** Der Weg zum Einspielen eines Dumps steht in `m6-08-sicherung.md` §3a, §4c und `docs/betrieb.md` §12.4.
