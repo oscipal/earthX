@@ -303,6 +303,13 @@ F16 geschützt. Nach F16 nicht mehr geschützt wäre `mdi.niedersachsen.de` (46 
 - **Gezählt:** `robots_read` (gemerkte Hosts mit `same`, `changed`, `unreadable`), `robots_held` (nicht gefragte Blöcke
   je Host); Einträge unter „Gestoppt“ als `robots_known`.
 - **Logs:** nur die Gateway-Zeile von `robots.txt` mit Host und Pfad, keine Kennung, keine Adresse, keine AOI.
+- **Nachtrag (Otto, 02.12.2026): Art der Anfrage im Log.** Jede Gateway-Zeile des Prüfschritts nennt in
+  `gateway_kind`, wofür die Anfrage war: `capabilities`, `overview`, `tile`, `legend`, `file` (HEAD einer Vektordatei)
+  oder `robots`. Erlaubt ist nur ein kurzer Code aus Kleinbuchstaben, also keine Kennung, Adresse oder AOI.
+  - **Zweck:** Der nächste Lauf zeigt, ob die Zeitüberschreitungen bei langsamen Diensten (§13 Punkt 2) von den
+    Übersichtsbildern mit 512 px kommen.
+  - **Auswertung:** In `display.txt` die Zeilen mit `"gateway_error": "timeout"` nach `gateway_host` und `gateway_kind`
+    zählen.
 
 ## 13. Harvest vom 01.12.2026: vier Fragen von Otto [P, aus `display.json` und dem Code]
 
