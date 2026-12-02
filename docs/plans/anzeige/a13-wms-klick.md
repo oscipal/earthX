@@ -11,7 +11,7 @@
   - Unverändert bleiben `backend/`, `frontend/`, `scripts/`, Migrationen, Registry, Fixtures, `adr/0039`, der Leitfaden,
     die Pläne A3, A4 und A12, `.github/`, `.claude/` und `CLAUDE.md`.
   - Die Aufgaben in §10 sind Stufe B.
-- **Status:** Entwurf, Fragen F1–F12 offen (§13).
+- **Status:** Entwurf, Fragen F1–F12 offen (§13). Draft-PR [#505](https://github.com/oscipal/earthX/pull/505).
 - **Grundlage:**
   - `ENTSCHEIDUNGEN_2026-09-18.md` §2 („Asset-Proxy mit Host-Allowlist“) und §4; `KLAERUNGEN.md` B8, B9, B11 (Nachtrag
     29.11.2026), B13 (Nachtrag 29.11.2026).
@@ -411,10 +411,10 @@ Nur lesend, aus der laufenden Datenbank, ohne Quelle. Der Block liefert den Nenn
   Komma) und WMS-Fassung aus der Adresse.
 - `hosts.csv`: sichtbare WMS-Blöcke je Host, die 30 größten.
 
-Aufruf aus dem Wurzelverzeichnis (die PR-Nummer steht im PR):
+Aufruf aus dem Wurzelverzeichnis:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr <PR dieses Plans> -Name a13-bestand
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 505 -Name a13-bestand
 ```
 
 <!-- local-check:a13-bestand -->
