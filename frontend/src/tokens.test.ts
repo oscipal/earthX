@@ -19,6 +19,8 @@ const ROOT_TOKENS = [
 const THEME_TOKENS = [
   '--panel-bg', '--tip-bg', '--panel-border', '--accent', '--accent-2', '--text', '--muted', '--input-bg', '--glow', '--row-hover', '--map-bg',
   '--line', '--line-soft', '--surface-2', '--danger', '--focus', '--on-accent', '--channel-red', '--channel-green', '--channel-blue',
+  // The data colours of a vector layer, adr/0039 A4 F4: twelve categorical colours the style of a layer names by number.
+  ...Array.from({ length: 12 }, (_, n) => `--data-class-${n}`),
 ];
 
 // The declarations of the first block that opens with `selector {`.

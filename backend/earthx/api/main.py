@@ -60,6 +60,8 @@ from earthx.api.map_image_route import open_map_images
 from earthx.api.map_image_route import router as map_image_router
 from earthx.api.processing_route import JobApi
 from earthx.api.processing_route import router as processing_router
+from earthx.api.vector_tile_route import open_vector_tiles
+from earthx.api.vector_tile_route import router as vector_tile_router
 from earthx.catalog.datasets import registry as dataset_registry
 from earthx.catalog.embedding import load_query_vectors
 from earthx.catalog.registry import DatasetRegistry
@@ -172,6 +174,8 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
             app.state.earthx_map_images = await vectors_stack.enter_async_context(
                 open_map_images(pool, app.state.earthx_registry.host_limits)
             )
+            # A4: the vector tiles and style of listed entries, read from the display files of the object store.
+            app.state.earthx_vector_tiles = open_vector_tiles(pool, store)
             # `timeout`: a request that waits for one of the four connections waits 5 s, not 30,
             # so a flood of job requests cannot hold every worker thread of the process for long
             # (the health check shares them).
@@ -302,6 +306,8 @@ def build_app(
     app.include_router(processing_router)
     # A3: the tiles and legend of a listed entry's map image, outside `/stac` (adr/0039 §4.2).
     app.include_router(map_image_router)
+    # A4: the vector tiles and the style of a listed entry's vector block, outside `/stac` as well.
+    app.include_router(vector_tile_router)
     # M5-25: a page with JSON-LD per dataset, the sitemap and robots.txt, for search engines; outside `/stac` as well.
     app.include_router(build_discoverability_router(registry, resolve_public_base()))
 

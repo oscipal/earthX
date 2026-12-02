@@ -2,7 +2,7 @@
 
 Wie der Server von EarthX eingerichtet, neu gestartet, aktualisiert und wiederhergestellt wird. Für eine Person ohne Vorwissen über diesen Server (`adr/0042` §2, Z1).
 
-- **Stand:** 01.12.2026, M6-05, M6-06 (Secrets, §9, §10), M6-07 (Deploy, §4.1, §10) und M6-09 (Überwachung, §10.3, §12). Teile, die erst spätere Aufgaben bauen, sind mit ihrer Nummer markiert und werden dort ergänzt.
+- **Stand:** 02.12.2026, M6-05, M6-06 (Secrets, §9, §10), M6-07 (Deploy, §4.1, §10.1), M6-11 (ausgehende Anfragen, §10.2, §11), M6-08 (Sicherung, §10.3, §12) und M6-09 (Überwachung, §10.4, §13). Teile, die erst spätere Aufgaben bauen, sind mit ihrer Nummer markiert und werden dort ergänzt.
 - **Grundlage:** `adr/0042`; `docs/plans/m6/m6-05-server-einrichten.md` (Installation, Prüfungen); `deploy/setup.sh`; `compose.prod.yaml`.
 - **Nie hier:** Adressen, Hostnamen, die Domain, Schlüssel, Passwörter, Konto-IDs. Sie liegen bei Otto: `~\.ssh\config` (Alias `earthx`), Passwortmanager, Notfallpaket (§9.4).
 
@@ -43,7 +43,8 @@ export -f dc
 | `earthx-docker-user.service` | Regeln der Kette `DOCKER-USER` nach jedem Start von Docker | `deploy/firewall/docker-user.sh` |
 | `mdmonitor`, `smartmontools` | melden RAID- und Plattenereignisse ins Journal, Tag `earthx-hw` | `deploy/monitoring/hw-event.sh` |
 | `earthx-reboot.timer` | täglich 04:00 UTC: Neustart, wenn ein Update ihn verlangt und niemand die Sperre `/run/lock/earthx.lock` hält | `deploy/maintenance/reboot-if-needed.sh` |
-| `earthx-watch.timer` | alle 5 min: Wächter, meldet an den externen Dienst (§12) | `deploy/monitoring/watch.sh`, `heartbeat.sh` |
+| `earthx-backup.timer` | täglich 01:15 UTC: Sicherung der Datenbank zu Scaleway, hält die Sperre geteilt (§12) | `deploy/backup/earthx-backup.sh` |
+| `earthx-watch.timer` | alle 5 min: Wächter, meldet an den externen Dienst (§13) | `deploy/monitoring/watch.sh`, `heartbeat.sh` |
 | `systemd-journald` | Journal mit allen Logs, auch der Container: 14 Tage, höchstens 4 GiB | `deploy/monitoring/journald.conf` |
 
 Ereignisse ansehen: `journalctl -t earthx-hw`; Wächter: `journalctl -t earthx-watch -n 40`; gesperrte Verbindungen aus Containern: `journalctl -k -g earthx-egress-blocked`.
@@ -118,7 +119,7 @@ Ein Update von Docker startet den Daemon neu; die Container laufen dabei weiter 
 
 ### 4.1 Deploy und Rückweg (M6-07)
 
-**Weg:** Merge in `main` → CI grün → Workflow `Release` baut die vier Images (`earthx-postgres`, `-app`, `-search`, `-frontend`) in GHCR, je mit Digest und Herkunftsbescheinigung → Job `deploy` (Umgebung `production`, nur mit Repo-Variable `EARTHX_DEPLOY=on`) ruft per SSH als `earthx` `deploy/release.sh` auf. Der Schlüssel darf nichts anderes (`command=` in `authorized_keys`, `ForceCommand` in `00-earthx.conf`).
+**Weg:** Merge in `main` → CI grün → Workflow `Release` baut die fünf Images (`earthx-postgres`, `-app`, `-worker`, `-search`, `-frontend`; `-worker` seit A4) in GHCR, je mit Digest und Herkunftsbescheinigung → Job `deploy` (Umgebung `production`, nur mit Repo-Variable `EARTHX_DEPLOY=on`) ruft per SSH als `earthx` `deploy/release.sh` auf. Der Schlüssel darf nichts anderes (`command=` in `authorized_keys`, `ForceCommand` in `00-earthx.conf`).
 
 **Was `release.sh deploy` tut** (Plan `docs/plans/m6/m6-07-deployment.md` §3.3): Sperre der Releases und gemeinsame Sperre `/run/lock/earthx.lock` exklusiv für die ganze Dauer (wartet bis 30 min auf Harvest-Lauf oder Sicherung); Commit aus `main` auschecken, der den laufenden enthält (nur vorwärts); Images nur aus dem GHCR-Konto des Repos (Besitzer aus `origin` des Klons); `check-secrets.sh`; Images per Digest holen; Postgres starten, `SHOW data_checksums` = `on`; bei neuer Migration oder neuem pgstac vorher `pg_dump -Fc` nach `dumps/` (die letzten zwei bleiben; ohne Dump kein Release); `pgstac-migrate`, `catalog-load`; `postgres api tiler worker harvester proxy` mit `up -d --wait`; `/health` durch den Proxy; bei Fehler zurück auf die Fassung davor. Über SSH (ins öffentliche Log des Workflows) gehen nur die eigenen Zeilen von `release.sh` und von `check-secrets.sh`; die Ausgabe von Docker, Compose, `pgstac-migrate` und `catalog-load` steht nur in `last.log` auf dem Server.
 
@@ -168,6 +169,8 @@ Ein Deploy aus GitHub geht nur vorwärts: der Commit muss den laufenden enthalte
 
    `dc` muss dafür in der Shell definiert sein (oben, `export -f dc`). Ohne `--jobs` (pgstac partitioniert, paralleles Restore scheitert dort, M6-Plan §4.4); die Datenbank selbst bleibt, damit auch ihre `ALTER DATABASE`-Einstellungen. Was nach dem Dump geschrieben wurde, ist verloren (Harvest holt es nach).
 
+   **Nachtrag M6-08 [M]:** `pg_restore` setzt `search_path` leer. Eine generierte Spalte von pgstac ruft PostGIS ohne Schema auf; das geht nur, weil `postgis_topology` (vom PostGIS-Image in jeder Datenbank angelegt) beim Einspielen den `search_path` wiederherstellt. Ohne es scheitert der Befehl mit `function st_makeenvelope(…) does not exist`, wegen `--single-transaction` ohne Änderung (Plan `docs/plans/m6/m6-08-sicherung.md` §3a). Den Weg ohne diesen Nebeneffekt bringt M6-08 PR 2 (§12.4).
+
 **Herkunft eines Images prüfen** (M6 = 1: nicht auf dem Server; auf Ottos Rechner mit `gh`; Referenz aus `release.sh status`):
 
 ```bash
@@ -176,7 +179,7 @@ gh attestation verify oci://<referenz mit @sha256:…> --repo oscipal/earthX
 
 ## 5. RAID und Platten
 
-**Zustand:** `cat /proc/mdstat` zeigt je Array `[UU]`; `[U_]` oder `[_U]` heißt: ein Spiegel fehlt. `sudo smartctl -H /dev/nvme0` (bzw. `nvme1`) muss `PASSED` zeigen. Monatlich prüft `mdcheck` die Spiegel; Fehler stehen im Journal (`earthx-hw`). Der Wächter meldet ein unvollständiges Array und jedes Ereignis als kritisch, ein Ereignis so lange, bis es quittiert ist (§12).
+**Zustand:** `cat /proc/mdstat` zeigt je Array `[UU]`; `[U_]` oder `[_U]` heißt: ein Spiegel fehlt. `sudo smartctl -H /dev/nvme0` (bzw. `nvme1`) muss `PASSED` zeigen. Monatlich prüft `mdcheck` die Spiegel; Fehler stehen im Journal (`earthx-hw`). Der Wächter meldet ein unvollständiges Array und jedes Ereignis als kritisch, ein Ereignis so lange, bis es quittiert ist (§13).
 
 **Eine Platte fällt aus** (Ablauf nach Hetzner, „Exchanging hard disks in a Software-RAID“ [S]; vor dem Tausch die aktuelle Seite lesen):
 
@@ -197,7 +200,7 @@ Totalverlust heißt: Server weg oder Daten auf beiden Platten verloren. Was nich
 2. **Einrichten** nach §2 und Plan §5 (Prüfungen).
 3. **Adressen:** Hat sich die IP geändert: DNS `A`/`AAAA`, Reverse-DNS in Robot (M6-11), `~\.ssh\config` bei Otto, alter Fingerabdruck aus `known_hosts`.
 4. **Secrets** aus dem Notfallpaket nach `/etc/earthx/secrets` (§9.4, Wiederherstellen), dann `check-secrets.sh` (§9.2). Den Deploy-Schlüssel neu anlegen (§9.5).
-5. **Postgres zurück** aus der letzten Sicherung (M6-08). Der Ziel-Cluster entsteht leer mit Prüfsummen (`POSTGRES_INITDB_ARGS` in `compose.prod.yaml`); danach `SHOW data_checksums` = `on` (`adr/0042` §5.2).
+5. **Postgres zurück** aus der letzten Sicherung (§12.4). Der Ziel-Cluster entsteht leer mit Prüfsummen (`POSTGRES_INITDB_ARGS` in `compose.prod.yaml`); danach `SHOW data_checksums` = `on` (`adr/0042` §5.2).
 6. **Plattform** mit dem letzten Digest aus `main` (M6-07), Prüfungen des Deploys.
 7. **Harvest** läuft mit dem nächsten Takt weiter (M6-10); was seit der Sicherung geerntet wurde, holt er nach.
 
@@ -281,10 +284,12 @@ Grundlage: `adr/0042` §6.3 (F8 = 1); Plan `docs/plans/m6/m6-06-secrets.md` (Bef
 | S3 | S3-Schlüssel `tiler` | liest Ergebnisse, nur lesen | `s3-tiler/…` | `tiler` | M6-06 |
 | S4 | S3-Schlüssel `jobs` | schreibt und löscht Ergebnisse | `s3-jobs/…` | `worker` | M6-06 |
 | S5 | Basic Auth der Zugangssperre | `<benutzer> <bcrypt-hash>`, bis M6-12 | `proxy/basic_auth` | `proxy` | M6-06 |
-| S6 | Schlüssel des Sicherungsziels (Scaleway, eigenes Konto, getrennt von Hetzner) | Upload der Dumps | `backup/…` | Sicherung | M6-08 |
+| S6 | Schlüssel der Application `earthx-backup` bei Scaleway (eigenes Konto, getrennt von Hetzner) | Upload und Lesen der Sicherung; darf nur `PutObject`, `GetObject`, `ListBucket` (§10.3) | `backup/s3_access_key`, `backup/s3_secret_key` | Sicherung, Restore-Test | M6-08 |
 | S7 | age-Schlüssel der Sicherung | Empfänger verschlüsselt, Identität entschlüsselt (K3 = 1: beide auf dem Server, für den Restore-Test) | `backup/age_recipient`, `backup/age_identity` | Sicherung, Restore-Test | M6-08 |
 | S8 | privater Schlüssel der GitHub-App (F12) | Token für `harvest/*` und PRs | `github-app/private_key.pem` | Harvest-Lauf | M6-10 |
-| S9 | Token bzw. Adressen der Herzschläge, Schlüssel des Beszel-Agenten | Überwachung | `monitoring/…` | Zeitgeber, Agent | M6-09 |
+| S9 | Token bzw. Adressen der übrigen Herzschläge, Schlüssel des Beszel-Agenten | Überwachung | `monitoring/…` | Zeitgeber, Agent | M6-09 |
+| S16 | Herzschlag der Sicherung: eine URL, leer = aus | M6-09 alarmiert, wenn er über 26 h ausbleibt | `monitoring/backup_heartbeat_url` | Sicherung | M6-08 |
+| S17 | Herzschlag des Restore-Tests: eine URL, leer = aus | M6-09 alarmiert, wenn er über 35 Tage ausbleibt | `monitoring/restore_test_heartbeat_url` | Restore-Test | M6-08 |
 
 **Hingenommen und vorgemerkt (K3 = 1):** Wer den Server übernimmt, kann mit der age-Identität auch alte Sicherungen entschlüsseln. Das ist hingenommen, weil er die laufende Datenbank ohnehin hat. Neu bewerten mit Teil 2 (Konten, Keys).
 
@@ -339,6 +344,8 @@ cd /etc/earthx/secrets && mkdir -p proxy && read -rp 'Benutzer: ' u && read -rsp
 
 Die Images stehen nicht in `compose.env`: `release.sh` gibt sie dem Skript über die Umgebung (M6-07, M3 = 1). Von Hand meldet das Skript `EARTHX_IMAGE_…` deshalb als fehlend; nach dem ersten Deploy mit den laufenden Images: `env $(grep '^EARTHX_IMAGE_' /var/lib/earthx/release/current.env) /srv/earthx/betrieb/deploy/check-secrets.sh`. `release.sh` ruft das Skript vor jedem Start auf und bricht bei einem Fehler ab.
 
+**S6, S7, S16, S17 (Sicherung):** §10.3.
+
 **Danach:** Notfallpaket (§9.4).
 
 ### 9.3 Rotation
@@ -354,10 +361,11 @@ dc() { docker compose --project-directory /srv/earthx/betrieb -f /srv/earthx/bet
 | S1 | `new=$(openssl rand -hex 32)`; `printf "ALTER ROLE %s PASSWORD '%s';\n" '<user>' "$new" \| dc exec -T postgres psql -U '<user>' -d '<db>' -v ON_ERROR_STOP=1` (über stdin, nie in einer Befehlszeile); dann beide Dateien wie in §9.2 neu schreiben (`printf '%s\n' "$new" > postgres/password`, `pgpass` mit `"$new"`), `unset new`; `check-secrets.sh`; `dc up -d --force-recreate api tiler worker harvester`. Einmal-Schritte lesen die Datei beim nächsten Lauf | Sekunden |
 | S2–S4 | neuen Schlüssel in der Console, in der Bucket-Policy mit denselben Rechten freigeben; Dateien schreiben (§9.2); `check-secrets.sh`; `dc up -d --force-recreate <api\|tiler\|worker>`; danach den alten Schlüssel aus der Policy nehmen und löschen | keiner |
 | S5 | neuer Hash (§9.2), `dc up -d --force-recreate proxy`; das neue Passwort an alle, die Zugang haben sollen | keiner |
-| S6 | neuer Schlüssel bei Scaleway mit denselben Rechten, Dateien schreiben, nächste Sicherung abwarten, alten löschen (Einzelheiten M6-08) | keiner |
+| S6 | neuen API-Schlüssel der Application `earthx-backup` anlegen (die Bucket Policy nennt die Application, nicht den Schlüssel), Dateien wie in §10.3 Schritt 7 schreiben, `check-secrets.sh`, `sudo systemctl start earthx-backup` und im Journal `done` abwarten (§11.2), dann den alten Schlüssel löschen | keiner |
 | S7 | neues Paar mit `age-keygen`; der neue Empfänger gilt ab der nächsten Sicherung. **Die alte Identität bleibt auf dem Server und im Notfallpaket, bis die letzte damit verschlüsselte Sicherung abgelaufen ist** (30 Tage Object Lock), sonst sind diese Sicherungen unlesbar (M6-08) | keiner |
 | S8 | in den Einstellungen der App einen neuen privaten Schlüssel erzeugen, Datei schreiben, nächsten Harvest-Lauf abwarten, alten Schlüssel in GitHub löschen (M6-10) | keiner |
 | S9 | je Prüfung beim Dienst neu erzeugen, Datei schreiben (M6-09) | keiner |
+| S16, S17 | beim Dienst der Überwachung neu erzeugen, Datei schreiben (`printf '%s\n' "$v" > monitoring/…` aus der verdeckten Eingabe wie in §9.2) | keiner |
 | S10 | neues Paar wie §10 Schritt 15, neue Zeile in `authorized_keys` dazu, Secret `DEPLOY_SSH_KEY` ersetzen, mit §10 Schritt 18 prüfen, alte Zeile entfernen, lokale Kopie löschen | keiner |
 | S11 | neuer Schlüssel in der Console, Passwortmanager, alten löschen | keiner |
 | S12 | §8 | keiner |
@@ -414,7 +422,8 @@ Hat `earthx` auf dem neuen Server eine andere UID, meldet das Skript den Besitze
 | S7 | **ohne Identität sind alle Sicherungen unlesbar.** Kopie aus dem Notfallpaket; ist auch die weg: sofort neues Paar und eine neue Sicherung, die alten sind verloren | mit S6 sind die Dumps lesbar; neues Paar, alte Sicherungen laufen nach 30 Tagen ab |
 | S8 | neuer Schlüssel in der App | Branches und PRs im Namen der App; Merge nur nach den Pflicht-Checks; alten Schlüssel in GitHub löschen |
 | S9 | neu erzeugen | falsche Herzschläge können einen Ausfall verdecken; drehen |
-| S10 | neues Paar (§9.3) | erzwungener Befehl: nur `release.sh` mit `status`, `rollback` oder `deploy` eines Commits aus `main`, der den laufenden enthält, mit vier Images per Digest aus dem GHCR-Konto des Repos. Wer ihn hat, kann `rollback` auslösen und Images dieses Kontos ausrollen, auch ältere; eigene Images bringt er nur mit Schreibrecht an den Paketen dorthin. Austauschen |
+| S16, S17 | neu erzeugen; bis dahin leer = kein Alarm aus diesem Herzschlag | falsche Herzschläge verdecken eine ausgefallene Sicherung; drehen |
+| S10 | neues Paar (§9.3) | erzwungener Befehl: nur `release.sh` mit `status`, `rollback` oder `deploy` eines Commits aus `main`, der den laufenden enthält, mit fünf Images per Digest aus dem GHCR-Konto des Repos. Wer ihn hat, kann `rollback` auslösen und Images dieses Kontos ausrollen, auch ältere; eigene Images bringt er nur mit Schreibrecht an den Paketen dorthin. Austauschen |
 | S11 | neuer Schlüssel in der Console | Bucket ganz offen; sofort drehen |
 | S12 | §8, Konsole (§7.1) | §8 sofort |
 | S13, S14 | Wiederherstellung beim Anbieter mit den Codes bzw. dem Ablauf des Anbieters | Passwort und 2FA sofort neu, Codes neu |
@@ -429,7 +438,7 @@ Nach M6-05 §8 (Server eingerichtet) und vor dem ersten Start (M6-07). M6-04 §6
 | 1 | Hetzner Console: Bucket in FSN1 anlegen, Schlüssel des Besitzers (S11) in den Passwortmanager | Console | 10 min |
 | 2 | drei Dienstschlüssel (`api`, `tiler`, `jobs`), Bucket-Policy mit den Rechten aus §9.1 | Console | 20 min |
 | 3 | Lebenszyklus setzen und prüfen nach M6-03 §4.3 (Ergebnis des Ablaufs nach 1–9 Tagen) | Ottos Rechner | 15 min + Wartezeit |
-| 4 | `compose.env` aus `.env.prod.example` (§9.2) | Server | 10 min |
+| 4 | `compose.env` aus `.env.prod.example` (§9.2), mit den Werten aus §10.2 N1–N3 | Server | 10 min |
 | 5 | S1 Postgres-Passwort und `pgpass` | Server | 5 min |
 | 6 | S2–S4 in die Dateien | Server | 10 min |
 | 7 | S5 Basic Auth; Passwort in den Passwortmanager | Server | 5 min |
@@ -455,7 +464,7 @@ Scheitert ein Schritt: kein Go-Live, Fehlermeldung (ohne Werte) an die Sitzung v
 t=$(mktemp -d) && head -c 1M /dev/urandom > $t/probe && age -R backup/age_recipient -o $t/probe.age $t/probe && age -d -i backup/age_identity -o $t/probe.out $t/probe.age && cmp -s $t/probe $t/probe.out && echo age-ok; rm -rf $t
 ```
 
-**Danach, aus anderen Aufgaben:** Deploy (M6-07, §10.1), Scaleway und age (M6-08), Überwachung (M6-09), GitHub-App (M6-10). Jede trägt ihre Dateien in `SECRET_FILES` von `check-secrets.sh` ein; danach ein neues Notfallpaket.
+**Danach, aus anderen Aufgaben:** Deploy (M6-07, §10.1), Scaleway und age (M6-08, §10.3; vor dem ersten Deploy), Überwachung (M6-09), GitHub-App (M6-10). Jede trägt ihre Dateien in `SECRET_FILES` (Compose) bzw. `HOST_FILES` (Prozesse auf dem Rechner) von `check-secrets.sh` ein; danach ein neues Notfallpaket.
 
 ### 10.1 Go-Live: Deploy (M6-07)
 
@@ -463,7 +472,7 @@ Nach Schritt 13, vor dem ersten Harvest-Lauf (M6-10). Plan `docs/plans/m6/m6-07-
 
 | # | Schritt | Wo | Dauer |
 |---|---|---|---|
-| 14 | Nach dem ersten Lauf des Workflows `Release` (er baut ab dem Merge von M6-07 bei jedem Merge, ohne Deploy): prüfen, ob die vier Pakete öffentlich sind, sonst auf **Public** stellen (M1 = 1; **nicht zurücknehmbar**), unten | GitHub, Server | 15 min |
+| 14 | Nach dem ersten Lauf des Workflows `Release` (er baut ab dem Merge von M6-07 bei jedem Merge, ohne Deploy): prüfen, ob die fünf Pakete öffentlich sind (seit A4 auch `earthx-worker`), sonst auf **Public** stellen (M1 = 1; **nicht zurücknehmbar**), unten | GitHub, Server | 15 min |
 | 15 | Deploy-Schlüssel auf Ottos Rechner erzeugen, unten | Ottos Rechner | 5 min |
 | 16 | Öffentlichen Teil auf dem Server eintragen, Host-Key lesen, `Match`-Block von sshd prüfen, unten | Server | 15 min |
 | 17 | Umgebung `production` anlegen, unten | GitHub | 10 min |
@@ -476,9 +485,9 @@ Nach Schritt 13, vor dem ersten Harvest-Lauf (M6-10). Plan `docs/plans/m6/m6-07-
 
 **Schritt 14, Pakete öffentlich** (Bezeichnungen der Oberfläche nach der Doku von GitHub [S], in der Sitzung nicht gesehen):
 
-1. **Prüfen:** GitHub → Profilbild oben rechts → *Your profile* → Reiter *Packages*. Jedes der vier Pakete `earthx-postgres`, `earthx-app`, `earthx-search`, `earthx-frontend` steht dort mit der Marke *Public* bzw. *Private*. Ein Paket fehlt: der Lauf von `Release` war nicht grün, erst das klären.
+1. **Prüfen:** GitHub → Profilbild oben rechts → *Your profile* → Reiter *Packages*. Jedes der fünf Pakete `earthx-postgres`, `earthx-app`, `earthx-worker`, `earthx-search`, `earthx-frontend` steht dort mit der Marke *Public* bzw. *Private*. Ein Paket fehlt: der Lauf von `Release` war nicht grün, erst das klären.
 2. **Umstellen**, je Paket mit der Marke *Private*: Paket anklicken → rechts *Package settings* → ganz unten *Danger Zone* → *Change visibility* → *Public* wählen → den Namen des Pakets zur Bestätigung eintippen → *I understand the consequences, change package visibility*. Das lässt sich nicht zurücknehmen.
-3. **Gegenprobe vom Server** (als Admin, ohne Anmeldung bei GHCR; die Referenzen stehen in der Zusammenfassung des Laufs von `Release`): für jede der vier Referenzen `sudo docker pull <referenz mit @sha256:…>`. Erwartet: jedes Image kommt; „unauthorized“ oder „denied“ heißt, das Paket ist noch privat. Danach die Images wieder entfernen: `sudo docker image rm <referenz>`.
+3. **Gegenprobe vom Server** (als Admin, ohne Anmeldung bei GHCR; die Referenzen stehen in der Zusammenfassung des Laufs von `Release`): für jede der fünf Referenzen `sudo docker pull <referenz mit @sha256:…>`. Erwartet: jedes Image kommt; „unauthorized“ oder „denied“ heißt, das Paket ist noch privat. Danach die Images wieder entfernen: `sudo docker image rm <referenz>`.
 
 **Schritt 15, Schlüssel** (PowerShell; ohne Passphrase, weil der Workflow ihn ohne Eingabe nutzt; er darf auf dem Server nur `release.sh`):
 
@@ -552,7 +561,208 @@ Auswertung nach M6-05 §6.1; Ergebnis als Zeile in die Rückmeldung (Schritt 23)
    Erwartet: `exit 2`, „probe-red: the health check counts as red“ und „back on <commit>“, `unveraendert`, in `history.log` `probe-red <commit> back-on-current`, `dc ps` alle Dienste gesund. Die Dienste starten zweimal neu (Sekunden bis wenige Minuten Ausfall); darum zu einer ruhigen Zeit.
 3. Danach `release.sh status`: der Commit aus 1 läuft.
 
-### 10.3 Go-Live: Überwachung (M6-09)
+### 10.2 Go-Live: ausgehende Adresse und Infoseite (M6-11)
+
+Plan `docs/plans/m6/m6-11-ausgehende-ip.md`. Die Schritte tragen das Präfix N, damit sie nicht mit den Nummern anderer Aufgaben kollidieren. Dauer geschätzt [A], aktive Arbeit rund 1,5 Stunden.
+
+Der `harvester` ruft mit `EARTHX_HARVESTER_SCHEDULE=on` ab dem ersten Start Quellen ab (Takt, Health-Check, `materialize`). Darum gilt „vor dem ersten Harvest vom Server“ schon für den ersten Deploy (Schritt 19). N1–N3 kommen vor §10 Schritt 4, weil die Werte in `compose.env` gehören: `check-secrets.sh` (Schritt 8) verlangt sie, und das Notfallpaket (Schritt 9) enthält sie dann.
+
+| # | Schritt | Wo | vor | Dauer |
+|---|---|---|---|---|
+| N1 | **Öffentlicher Name fest** (`EARTHX_PUBLIC_NAME`, Q1 = 1): ein Buchstabe, dann Buchstaben, Ziffern, `.`, `_`, `-`. Er ist das Token, gegen das Betreiber in `robots.txt` sperren; danach nicht mehr ohne Übergang ändern (§11) | Otto | Schritt 4 | — |
+| N2 | **Funktionsadresse** unter der Domain mit Weiterleitung an Ottos Postfach beim Registrar (Q3 = 1); Probe-Mail von einem fremden Konto. Ist die Weiterleitung nicht kostenlos: erst Rückfrage. Wert: `EARTHX_CONTACT` | Registrar | Schritt 4 | 15 min |
+| N3 | **Name des Servers** (Q6 = 2): eine Subdomain nur für den Server, nicht die Domain selbst; Wert `EARTHX_SERVER_NAME`. Beim Registrar `A` und `AAAA` dieses Namens auf die Adressen, mit denen der Server hinausgeht (unten). Kein Zertifikat, keine Seite unter diesem Namen | Registrar, Server | Schritt 4 | 10 min |
+| N4 | **Antwort des Hosters zu O4** liegt vor: Ist ein höflicher Harvest über Tausende Hosts mit den Regeln von Hetzner vereinbar (M6-Plan §11)? Ohne Antwort oder bei „nein“ kein Deploy mit Takt; Rückmeldung an M6-13 | Hetzner-Support | Schritt 19 | Wartezeit |
+| N5 | **Reverse-DNS** in Robot (*Server* → *IPs*): PTR derselben IPv4 und IPv6 auf den Namen aus N3 | Robot | Schritt 19 | 10 min |
+| N6 | **Prüfbefehl** unten, nach Ablauf der TTL: vier Zeilen `ok` | Server | Schritt 19 | 5 min + TTL |
+
+**Adressen für N3 und N5** (als Admin, nur am eigenen Bildschirm; nicht in Rückmeldungen, Issues oder das Repo). `ip route get` auf eine Dokumentationsadresse sendet nichts; `src` ist die Adresse, mit der der Server hinausgeht:
+
+```bash
+ip -4 route get 192.0.2.1 | sed -n 's/.* src \([^ ]*\).*/\1/p'
+ip -6 route get 2001:db8::1 | sed -n 's/.* src \([^ ]*\).*/\1/p'
+```
+
+**N7–N10 nach Schritt 20** (erster Deploy grün):
+
+| # | Schritt | Wo | Dauer |
+|---|---|---|---|
+| N7 | Seite ohne Anmeldung, unten | Server | 2 min |
+| N8 | User-Agent der Dienste, unten | Server | 5 min |
+| N9 | **Abnahme 9.1 Punkt 9:** Sperre privater Netze aus jedem Dienst mit ausgehenden Anfragen, unten | Server | 10 min |
+| N10 | Rückmeldung an M6-13: die `ok`-/`FEHLER`-Zeilen aus N6, N7, N8, N9 (enthalten keine Adresse und keinen Namen), Datum der Antwort aus N4 | — | 5 min |
+
+**N6, Reverse-DNS mit passendem Vorwärtseintrag** (als Admin; liest den Namen aus `compose.env`, gibt weder ihn noch eine Adresse aus).
+
+```bash
+(
+name=$(sudo sed -n 's/^EARTHX_SERVER_NAME=//p' /etc/earthx/secrets/compose.env)
+for fam in 4 6; do
+  rr=A; probe=192.0.2.1; [ "$fam" = 6 ] && { rr=AAAA; probe=2001:db8::1; }
+  ip=$(ip -"$fam" route get "$probe" | sed -n 's/.* src \([^ ]*\).*/\1/p')
+  for r in 1.1.1.1 9.9.9.9; do
+    ptr=$(dig +short -x "$ip" @"$r" | sed 's/\.$//')
+    if [ -n "$name" ] && [ "$ptr" = "$name" ] && dig +short "$rr" "$name" @"$r" | grep -qxF "$ip"; then
+      echo "ok      IPv$fam ueber $r: PTR zeigt auf den Servernamen, $rr zeigt zurueck"
+    else
+      echo "FEHLER  IPv$fam ueber $r: PTR oder $rr passt nicht"
+    fi
+  done
+done
+)
+```
+
+**N7, Seite** (als `earthx` mit `dc` aus dem Kopf dieses Handbuchs): erwartet `200 text/html; charset=utf-8` ohne Anmeldung und so viele Zeilen wie Hosts in `hosts.yaml`.
+
+```bash
+. /etc/earthx/secrets/compose.env
+curl -s -o /tmp/crawler.html -w '%{http_code} %{content_type}\n' "https://$EARTHX_DOMAIN/about/crawler"
+echo "Zeilen $(grep -c '^<tr><td>' /tmp/crawler.html), Hosts $(grep -c '^  [a-z0-9.-]*:$' /srv/earthx/betrieb/backend/catalog/hosts.yaml)"; rm /tmp/crawler.html
+```
+
+**N8, User-Agent** (als `earthx`): jeder Dienst trägt Name, Commit des Release und den Link auf die Seite. `release.sh` setzt den Commit beim Tausch der Dauerdienste (Q8 = 1); ein Dienst mit `…/dev (…)` läuft noch aus einem Start ohne `release.sh`.
+
+```bash
+. /etc/earthx/secrets/compose.env; . /var/lib/earthx/release/current.env
+want="$EARTHX_PUBLIC_NAME/$EARTHX_RELEASE_COMMIT (+https://$EARTHX_DOMAIN/about/crawler)"
+for s in api tiler worker harvester; do
+  [ "$(dc exec -T "$s" printenv EARTHX_USER_AGENT)" = "$want" ] && echo "ok      $s" || echo "FEHLER  $s"
+done
+[ "$(dc --profile harvest run --rm --no-deps --entrypoint printenv harvest-linkcheck EARTHX_USER_AGENT)" = "$want" ] && echo "ok      harvest-linkcheck" || echo "FEHLER  harvest-linkcheck"
+```
+
+**N9, Sperre aus den Diensten** (als Admin). Wie M6-05 §5.3 zählt „abgewiesen“ nur, wenn der Zähler der Sperre dabei steigt; ein Fehlschlag der Verbindung allein beweist nichts. Geprüft werden die laufenden Dienste, ein Einmal-Lauf mit dem Image des Release im Netz des Projekts (wie ein Harvest-Schritt) und der Proxy, dieser auch über IPv6.
+
+```bash
+(
+blocked() { sudo "$1" -L EARTHX-BLOCKED -v -n -x | awk '/REJECT/ { print $1 }'; }
+probe() {
+  local what=$1 ipt=$2 target=$3 before; shift 3
+  before=$(blocked "$ipt")
+  "$@" >/dev/null 2>&1
+  if [ "$(blocked "$ipt")" -gt "$before" ]; then echo "ok      $what -> $target abgewiesen"; else echo "FEHLER  $what -> $target nicht abgewiesen"; fi
+}
+py='import socket, sys; s = socket.socket(); s.settimeout(5); s.connect_ex((sys.argv[1], 80))'
+app=$(sudo sed -n 's/^EARTHX_IMAGE_APP=//p' /var/lib/earthx/release/current.env)
+for t in 10.0.0.1 169.254.169.254; do
+  for s in api tiler worker harvester; do probe "$s" iptables "$t" sudo docker exec "earthx-$s-1" python -c "$py" "$t"; done
+  probe einmal-lauf iptables "$t" sudo docker run --rm --network earthx_default --entrypoint python "$app" -c "$py" "$t"
+  probe proxy iptables "$t" sudo docker exec earthx-proxy-1 wget -q -T 5 -O /dev/null "http://$t/"
+done
+probe proxy ip6tables fc00::1 sudo docker exec earthx-proxy-1 wget -q -T 5 -O /dev/null 'http://[fc00::1]/'
+)
+```
+
+Erwartet: 13 Zeilen `ok`. Eine Zeile `FEHLER`: kein Go-Live; `sudo iptables -S DOCKER-USER`, `systemctl status earthx-docker-user` und das Netz des Dienstes (`sudo docker inspect -f '{{json .NetworkSettings.Networks}}' earthx-<dienst>-1`) ansehen.
+
+### 10.3 Go-Live: Sicherung (M6-08)
+
+Nach §10 Schritt 8 und **vor dem ersten Deploy (§10.1)**: `check-secrets.sh` verlangt ab M6-08 die Dateien der Sicherung, und `release.sh` (M6-07) startet ohne sie nicht. Plan: `docs/plans/m6/m6-08-sicherung.md` (§7 Rechte, §6 Werkzeug). Bucket-Name, Konto- und Application-ID stehen nur im Passwortmanager und in `compose.env`, nie im Repo oder Chat. Dauer geschätzt [A], aktive Arbeit rund 1,5 Stunden.
+
+| # | Schritt | Wo | Dauer |
+|---|---|---|---|
+| 1 | **Konto bei Scaleway**, eigenes, nicht über das Hetzner-Konto erreichbar (S13); 2FA an (TOTP oder Passkey), Wiederherstellungscodes in Passwortmanager und auf Papier (S14) | Console | 15 min |
+| 2 | **Projekt** `earthx-sicherung`, nur für die Sicherung (IAM-Rechte gelten je Projekt) | Console | 2 min |
+| 3 | **Bucket** in `fr-par`, Klasse Standard (Multi-AZ); **beim Anlegen Versionierung und Object Lock aktivieren** | Console | 5 min |
+| 4 | **eigener API-Schlüssel** für die Einrichtung, im Projekt, **Ablauf nach einem Tag** | Console | 3 min |
+| 5 | Standard-Aufbewahrung, Lebenszyklus, Bucket Policy mit dem Schlüssel aus 4 (unten) | Ottos Rechner | 20 min |
+| 6 | **Application** `earthx-backup` ohne Policy (kein Permission Set), ein API-Schlüssel **ohne Ablauf** (Rotation jährlich, §9.3); Application-ID in den Passwortmanager und in `policy.json` | Console | 5 min |
+| 7 | S6, S7, S16, S17 und die Einstellungen auf dem Server (unten) | Server | 10 min |
+| 8 | `check-secrets.sh`: alles `ok` bis auf die Images | Server | 2 min |
+| 9 | **Proben** mit `deploy/backup/probe-bucket.sh` (unten): `probe: all as wanted` | Ottos Rechner | 10 min |
+| 10 | **erste Sicherung von Hand** (§12.2), im Journal `done`; danach Notfallpaket neu (§9.4, jetzt mit der age-Identität) | Server | 10 min |
+| 11 | Rückmeldung an die Sitzung von M6-13: Ausgabe von Schritt 8, 9 und 10 (enthält keine Werte) | — | 5 min |
+| 12 | **nach 33 Tagen (O-S2):** mit einem neuen kurzlebigen Schlüssel prüfen, dass es keine Version älter als 33 Tage gibt (unten); sonst löscht der Lebenszyklus nicht | Ottos Rechner | 10 min |
+
+**Schritt 5, auf Ottos Rechner.** Drei Dateien in einem Ordner `scaleway` neben dem Checkout anlegen; `<bucket>`, `<application-id>` und `<user-id>` (Ottos eigene, Console → IAM) ersetzen. Die Application-ID entsteht in Schritt 6: Schritt 6 vor dem Schreiben von `policy.json` erledigen.
+
+`lock.json` — jede neue Version ist 30 Tage im Modus COMPLIANCE gesperrt:
+
+```json
+{"ObjectLockEnabled": "Enabled", "Rule": {"DefaultRetention": {"Mode": "COMPLIANCE", "Days": 30}}}
+```
+
+`lifecycle.json` — nach 31 Tagen wird die aktuelle Version zur alten (Löschmarke), alte Versionen gehen einen Tag später, verwaiste Löschmarken danach (Versionierung, Zusatz Otto zu N1):
+
+```json
+{"Rules": [
+  {"ID": "expire-after-lock", "Status": "Enabled", "Filter": {"Prefix": ""},
+   "Expiration": {"Days": 31}, "NoncurrentVersionExpiration": {"NoncurrentDays": 1}},
+  {"ID": "orphaned-delete-markers", "Status": "Enabled", "Filter": {"Prefix": ""},
+   "Expiration": {"ExpiredObjectDeleteMarker": true}}
+]}
+```
+
+`policy.json` — die Application darf nur hochladen, lesen und auflisten. Nicht darin und damit verboten (Scaleway erlaubt nur, was genannt ist; Deny wirkt dort nicht): `PutObjectRetention`, `PutObjectLegalHold`, `BypassGovernanceRetention`, `DeleteObject`, `DeleteObjectVersion`, `AbortMultipartUpload`, alles an Bucket, Lock, Policy und Lebenszyklus. rclone braucht nicht mehr: jede Datei ist ein einzelner PUT (Teile ≤ 4 GiB, also kein Multipart), ohne Anlegen oder Prüfen des Buckets und ohne HEAD vor oder nach dem PUT (`--s3-no-check-bucket`, `--no-check-dest`, `--s3-no-head`); Lesen braucht `GetObject` (HEAD und GET) und `ListBucket` (Plan §6). Otto steht mit allen Rechten darin, sonst sperrt die Policy auch ihn aus:
+
+```json
+{"Version": "2023-04-17", "Id": "earthx-backup", "Statement": [
+  {"Sid": "Owner", "Effect": "Allow", "Principal": {"SCW": "user_id:<user-id>"},
+   "Action": "s3:*", "Resource": ["<bucket>", "<bucket>/*"]},
+  {"Sid": "BackupList", "Effect": "Allow", "Principal": {"SCW": "application_id:<application-id>"},
+   "Action": "s3:ListBucket", "Resource": "<bucket>"},
+  {"Sid": "BackupObjects", "Effect": "Allow", "Principal": {"SCW": "application_id:<application-id>"},
+   "Action": ["s3:PutObject", "s3:GetObject"], "Resource": "<bucket>/*"}
+]}
+```
+
+Dann in PowerShell, im Checkout (die AWS CLI 2.22.35 schickt bei Lock, Lebenszyklus und Policy `Content-MD5`; ab 2.23 schickt sie CRC-Prüfsummen, die Scaleway laut einer Status-Meldung nicht annahm [S]):
+
+```powershell
+docker run --rm -it -v ${PWD}\..\scaleway:/s:ro -v ${PWD}\deploy\backup:/b:ro --entrypoint bash amazon/aws-cli:2.22.35@sha256:6977c83ae3dc99f28fcf8276b9ea5eec33833cd5be40574b34112e98113ec7a2
+```
+
+Im Container (Schlüssel aus Schritt 4 verdeckt eingeben):
+
+```bash
+read -rsp 'access key: ' AWS_ACCESS_KEY_ID; echo; read -rsp 'secret key: ' AWS_SECRET_ACCESS_KEY; echo; export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_DEFAULT_REGION=fr-par
+s3() { aws --endpoint-url https://s3.fr-par.scw.cloud s3api "$@"; }
+s3 put-object-lock-configuration --bucket '<bucket>' --object-lock-configuration file:///s/lock.json
+s3 put-bucket-lifecycle-configuration --bucket '<bucket>' --lifecycle-configuration file:///s/lifecycle.json
+s3 put-bucket-policy --bucket '<bucket>' --policy file:///s/policy.json
+s3 get-object-lock-configuration --bucket '<bucket>'
+```
+
+Erwartet: drei Befehle ohne Ausgabe, der letzte zeigt `COMPLIANCE` und `30`. Den Ordner `scaleway` danach löschen (die IDs stehen im Passwortmanager).
+
+**Schritt 7, auf dem Server**, in der Shell aus §9:
+
+```bash
+mkdir -p backup monitoring && read -rsp 'access key: ' v && printf '%s\n' "$v" > backup/s3_access_key && read -rsp 'secret key: ' v && printf '%s\n' "$v" > backup/s3_secret_key; unset v; echo
+age-keygen -o backup/age_identity && age-keygen -y backup/age_identity > backup/age_recipient
+: > monitoring/backup_heartbeat_url && : > monitoring/restore_test_heartbeat_url
+printf 'EARTHX_BACKUP_BUCKET=%s\nEARTHX_BACKUP_REGION=fr-par\n' '<bucket>' >> compose.env
+/srv/earthx/betrieb/deploy/check-secrets.sh
+```
+
+`age-keygen` zeigt nur den öffentlichen Schlüssel. Die beiden Herzschläge bleiben leer (aus), bis M6-09 die URLs liefert (S16, S17).
+
+**Schritt 9, Proben** (Zusatz Otto zu N1), im Container aus Schritt 5; das Skript fragt Region, Bucket, den Schlüssel von `earthx-backup` (Schritt 6, aus dem Passwortmanager) und den eigenen Schlüssel (Schritt 4) verdeckt ab und gibt je Probe `ok` oder `FAIL` aus, nie einen Schlüssel oder den Bucket:
+
+```bash
+bash /b/probe-bucket.sh
+```
+
+| Probe | erwartet |
+|---|---|
+| Versionierung, Standard-Aufbewahrung, Lebenszyklus (alte Versionen, verwaiste Löschmarken) | wie in Schritt 5 gesetzt |
+| PUT ohne `Content-MD5` (O-S3) | nur notiert, beides ist `ok` |
+| PUT mit `Content-MD5`, GET, LIST durch `earthx-backup` | geht; das Objekt ist ≥ 29 Tage COMPLIANCE gesperrt |
+| DELETE (Löschmarke und Version), kürzere Sperrfrist, Legal Hold, Lock-Konfiguration, Lebenszyklus, Policy, Versionierung durch `earthx-backup` | abgelehnt. Jeder Versuch sendet, was schon da ist; geht einer wider Erwarten durch, ändert er nichts |
+| PUT mit kürzerer Sperrfrist im Kopf (`x-amz-object-lock-retain-until-date`, 1 Tag) | abgelehnt oder ignoriert: das Objekt hat danach die Standardfrist |
+| DELETE der gesperrten Version mit Ottos Schlüssel, auch mit Bypass (O-S1) | abgelehnt |
+
+Bei einem `FAIL`: kein Go-Live der Sicherung, Ausgabe an die Sitzung von M6-08 bzw. M6-13. Gibt die Bucket Policy der Application ohne Permission Set gar keinen Zugriff (PUT `FAIL` mit `AccessDenied`): der Application `ObjectStorageObjectsRead` und `ObjectStorageObjectsWrite` im Projekt geben und die Proben wiederholen; die Policy muss dann die Proben „kürzere Sperrfrist“, „Legal Hold“ und „Lock-Konfiguration“ weiter ablehnen, sonst Rückmeldung (Plan §7). Die Probeobjekte liegen unter `probe/` und laufen nach 30 Tagen mit dem Lebenszyklus ab.
+
+**Schritt 12, nach 33 Tagen (O-S2):** wie Schritt 5 in den Container, mit einem neuen kurzlebigen eigenen Schlüssel:
+
+```bash
+s3 list-object-versions --bucket '<bucket>' --query "length(Versions[?LastModified<='$(date -u -d '-33 days' +%Y-%m-%dT%H:%M:%S)'])"
+```
+
+Erwartet `0`. Eine größere Zahl heißt, der Lebenszyklus löscht nicht: Rückmeldung, dann die Regeln prüfen. Der Restore-Test (M6-08 PR 2) meldet das Alter des ältesten Objekts danach jeden Monat.
+
+### 10.4 Go-Live: Überwachung (M6-09)
 
 Nach §10.1 (erster Deploy). Plan `docs/plans/m6/m6-09-ueberwachung.md` §3, §7, §8. Dauer geschätzt [A], aktive Arbeit rund 1,5 Stunden. Kein Name des Servers, keine Domain und keine Adresse in Namen oder Beschreibungen der Checks.
 
@@ -577,7 +787,7 @@ for name in watch_critical watch_warning backup restore_test; do read -rsp "$nam
 ls -l monitoring
 ```
 
-Die Dateien von S16 und S17 legt M6-08 schon leer an (§10.2); die Schleife überschreibt sie. Dann das Thema aus Ü3 für den Rückfallweg (S9d):
+Die Dateien von S16 und S17 legt M6-08 schon leer an (§10.3); die Schleife überschreibt sie. Dann das Thema aus Ü3 für den Rückfallweg (S9d):
 
 ```bash
 read -rsp 'ntfy topic: ' v; echo; printf '%s\n' "$v" > monitoring/ntfy_topic; unset v
@@ -591,7 +801,7 @@ sudo systemctl start earthx-watch.service && journalctl -t earthx-watch -n 5 --n
 systemctl list-timers earthx-watch.timer --no-pager
 ```
 
-Erwartet: `exit 0` und nur `ok`-Zeilen (sonst erst die Befunde lösen, §12); danach `heartbeat watch_critical: ok sent` und `heartbeat watch_warning: ok sent`; in healthchecks.io beide Checks grün; der Timer läuft. Better Stack zeigt den Monitor grün.
+Erwartet: `exit 0` und nur `ok`-Zeilen (sonst erst die Befunde lösen, §13); danach `heartbeat watch_critical: ok sent` und `heartbeat watch_warning: ok sent`; in healthchecks.io beide Checks grün; der Timer läuft. Better Stack zeigt den Monitor grün.
 
 **Ü9, Abnahme 9.1 Punkt 7.** Jeder Teil erwartet eine Mail und eine Push-Nachricht, danach die Entwarnung. Zu einer ruhigen Zeit.
 
@@ -616,7 +826,59 @@ Erwartet: `exit 0` und nur `ok`-Zeilen (sonst erst die Befunde lösen, §12); da
 
 Kommt eine Nachricht nicht an: in healthchecks.io unter dem Check die Pings und das Protokoll der Benachrichtigungen ansehen; Integration testen (*Test!*). Kein Go-Live der Überwachung, bis alle drei Teile ankommen.
 
-## 12. Überwachung (M6-09)
+## 11. Ausgehende Anfragen (M6-11)
+
+Wie die Plattform Quellen abruft und was dabei für den Betrieb gilt. Plan `docs/plans/m6/m6-11-ausgehende-ip.md`, Entscheidung `adr/0042` §7.3 (F11 = 1).
+
+- **Eine Ausgangsadresse für alles.** Anfragen an Quellen kommen nur aus Containern; die sind (bis auf den Proxy) nur über IPv4 angebunden und gehen per Masquerade über die IPv4 des Servers hinaus. Programme des Rechners (`git`, `apt`, `curl`) nehmen nach `/etc/gai.conf` ebenfalls IPv4 zuerst (`setup.sh`, Schritt 5); GitHub ist nur über IPv4 erreichbar [S].
+- **Keine Rotation, keine zweite Adresse,** kein Proxy, kein VPN und kein zweiter Server, um Grenzen zu verteilen. Eine zusätzliche IP beim Hoster nur mit eigener Entscheidung und nie für Anfragen an Quellen.
+- **Grenzen je Ziel-Host, nie je Adresse:** `backend/catalog/hosts.yaml` und die Plätze je Host in Postgres (M5-36, M5-37). Die Seite `/about/crawler` zeigt die Tabelle des laufenden Release.
+- **Erkennbar:** jede Anfrage trägt `EARTHX_USER_AGENT` = `<Name>/<Commit> (+https://<Domain>/about/crawler)` (`compose.prod.yaml`); der Reverse-DNS beider Adressen zeigt auf den Namen des Servers, der zurück auf sie zeigt (§10.2 N3, N5, N6).
+- **Name nicht still ändern.** Betreiber sperren in `robots.txt` gegen den Namen vor dem ersten `/`. `gateway` liest nur Regeln für den aktuellen Namen; ein Wechsel hebt die Regeln für den alten still auf. Vor einem Wechsel braucht es die Aufgabe aus dem Plan §9 (Regeln für den alten Namen weiter beachten).
+- **Vor dem ersten Harvest vom Server** liegt die Antwort des Hosters zu O4 vor (§10.2 N4); das gilt schon für den ersten Deploy, weil der Takt mit ihm startet.
+- **Meldet ein Betreiber eine Grenze oder Beschwerde** (Funktionsadresse): Grenze in `hosts.yaml` per PR eintragen (`interval_s` bis 300 s, `connections`) und ausrollen; antworten, sobald sie läuft. Einen Schalter, der einen Host sofort ganz von allen Abrufen ausnimmt, gibt es heute nicht (`backend/catalog/blocked.yaml` blendet Einträge aus, sperrt aber keine Abrufe); das ist eine Folge im Plan §9. Keine Mail-Adresse und keinen Namen eines Betreibers ins Repo.
+- **Gesperrte Verbindungen aus Containern** in private Netze: `journalctl -k -g earthx-egress-blocked` (§1).
+
+## 12. Sicherung (M6-08)
+
+Grundlage: `adr/0042` §6.4 (F9 = 1, G2 = 1), Plan `docs/plans/m6/m6-08-sicherung.md`.
+
+### 12.1 Was läuft
+
+- **Täglich 01:15 UTC** `earthx-backup.timer` → `earthx-backup.service` (als `earthx`) → `/usr/local/sbin/earthx-backup backup`. Nach einem Ausfall des Servers holt systemd die verpasste Sicherung beim Start nach.
+- Hält die Sperre `/run/lock/earthx.lock` **geteilt**: kein Neustart (§3) und kein Deploy (M6-07) während der Sicherung; ein Harvest-Lauf darf parallel laufen (N4 = 1), der Dump liest einen festen Schnappschuss. Hält ein Deploy die Sperre, wartet die Sicherung bis 2 h, dann Exit 4.
+- **Ein Satz je Nacht** unter `earthx/<zeitpunkt>/` im Bucket: `globals.sql.age` (Rollen ohne Passwörter), `db.dump.age.000` … (`pg_dump -Fc`, Teile ≤ 4 GiB), `manifest.age` (Zeitpunkt, Fassung, Zeilen je Tabelle aus demselben Schnappschuss). Alles mit age an `backup/age_recipient` verschlüsselt, schon im Container-Strom; unverschlüsselt liegt nichts auf der Platte. Das Manifest kommt zuletzt: Ein Satz ohne Manifest ist unvollständig.
+- Danach der Herzschlag (S16), wenn die Datei eine URL hat.
+- **Nicht gesichert:** Objektspeicher, Ausgaben, Logs, Secrets (Notfallpaket), Zustand der Releases, Images (Plan §2).
+
+### 12.2 Von Hand, Ergebnis, Fehler
+
+```bash
+sudo systemctl start earthx-backup && journalctl -u earthx-backup -n 15 --no-pager
+systemctl list-timers earthx-backup.timer
+```
+
+Erwartet im Journal: `backup <zeitpunkt>: done in … s`. Die Zeilen nennen Größen, Zahl der Tabellen und Zeilen und Zeiten, nie einen Wert, den Bucket oder eine URL.
+
+| Exit | Meldung (Beispiel) | Was tun |
+|---|---|---|
+| 1 | `secret backup/… missing`, `setting EARTHX_BACKUP_… missing` | §10.3 Schritt 7, `check-secrets.sh` |
+| 1 | `backup/age_recipient belongs to no key in backup/age_identity` | Empfänger passt nicht zur Identität: §9.3 S7, nie die Identität ersetzen, ohne den Empfänger neu zu erzeugen |
+| 1 | `dump: pg_dump or age failed` (darüber die Meldung von `pg_dump`) | bei einem Prüfsummenfehler (`checksum verification failed`): Seite auf der Platte beschädigt (`adr/0042` §5.3); nicht neu starten, Rückmeldung; die Sicherungen der letzten 30 Tage sind die Rückfallebene |
+| 1 | `not enough space` | §7.4 |
+| 1 | `upload of … failed` | Netz oder Schlüssel; der Satz bleibt ohne Manifest und läuft ab; nächste Nacht oder von Hand neu |
+| 4 | `busy: a deploy or a reboot still holds …` | später von Hand starten (`fuser -v /run/lock/earthx.lock` zeigt, wer hält) |
+| 0 | `heartbeat: FAILED (curl exit …)` | Sicherung ist da; URL in S16 prüfen (M6-09) |
+
+### 12.3 Restore-Test
+
+Monatlich, mit M6-08 PR 2 (Plan §4): neuesten Satz holen, in einen Wegwerf-Container einspielen, Zeilen gegen das Manifest, `pg_amcheck`, `catalog-load`, RPO und RTO.
+
+### 12.4 Wiederherstellen nach Totalverlust
+
+Mit M6-08 PR 2 (`earthx-backup restore`, Plan §4). Wichtig schon jetzt [M, Plan §3a]: `pg_restore` allein spielt einen Dump mit pgstac nur durch einen Nebeneffekt von `postgis_topology` ein; der verlässliche Weg geht über das SQL von `pg_restore -f -` mit gesetztem `search_path`. Das gilt auch für die lokalen Dumps vor Migrationen aus M6-07.
+
+## 13. Überwachung (M6-09)
 
 Plan `docs/plans/m6/m6-09-ueberwachung.md`. Der Wächter `earthx-watch` läuft alle 5 min als `earthx` und meldet auf zwei Checks beim externen Dienst: **kritisch** und **Warnung**, in jedem Lauf beide, der kritische zuerst. Ohne Befund ein Ping, sonst `/fail` mit einer Zeile je Befund; die Zeile steht in der Mail. Bleibt der Wächter aus (Server weg, Timer tot), meldet der Dienst nach 15 min. Erreicht der Wächter den Dienst nicht, schickt er kritische Befunde direkt an das ntfy-Thema (S9d), höchstens einmal je Stunde; Titel „EarthX critical (heartbeat service not reached)“. Im Journal: `ntfy: critical sent`. Better Stack prüft `/health` und das Zertifikat von außen.
 

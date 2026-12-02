@@ -12,7 +12,7 @@
 # newer. No value of a secret, no address of our server and no domain in this file. What the server provides is a
 # required variable: an unset or empty one stops every compose command with this overlay, so nothing falls back to a
 # local build or to Garage.
-#   EARTHX_IMAGE_POSTGRES, EARTHX_IMAGE_APP, EARTHX_IMAGE_SEARCH, EARTHX_IMAGE_FRONTEND
+#   EARTHX_IMAGE_POSTGRES, EARTHX_IMAGE_APP, EARTHX_IMAGE_SEARCH, EARTHX_IMAGE_WORKER, EARTHX_IMAGE_FRONTEND
 #                        image references with digest (M6-07)
 #   EARTHX_DOMAIN        the public name, without scheme; the public addresses of api derive from it (M6-04)
 #   EARTHX_ACME_CA       the ACME directory of Let's Encrypt: staging first, then production (M6-04)
@@ -40,18 +40,26 @@ x-app: &app
   ports: !reset []
   logging: *logging
 
+# M6-11 (docs/plans/m6/m6-11-ausgehende-ip.md): the instance's one User-Agent, sent by the gateway on every request to
+# a source. The name before the slash is the token robots.txt groups are matched against; the release's commit comes
+# from release.sh when it swaps the services and from current.env for every other compose command (M6-07, M6-11 Q8),
+# `dev` without either. Every service that reads it in docker-compose.yml gets it here,
+# through the Postgres settings below or the measurements; backend/tests/compose/test_compose_prod.py keeps it so.
+x-user-agent: &user-agent ${EARTHX_PUBLIC_NAME:?the public name of the platform, the token of robots.txt (M6-11)}/${EARTHX_RELEASE_COMMIT:-dev} (+https://${EARTHX_DOMAIN:?the public name of the platform, without scheme (M6-04)}/about/crawler)
+
 # M6-06 (H3 = 1, adr/0042 §6.3): the password of Postgres as a file, never in the environment. libpq, and asyncpg in
 # api, read PGPASSFILE (`postgres:5432:<db>:<user>:<password>`, mode 0600) when PGPASSWORD is unset. Every service that
 # reads it runs as root in its container, so one file serves all of them (docs/plans/m6/m6-06-secrets.md §2.1).
 x-db-env: &db-env
   PGPASSWORD: !reset null
   PGPASSFILE: /run/secrets/pgpass
+  EARTHX_USER_AGENT: *user-agent
 
 x-db-secret: &db-secret
   source: pgpass
   target: /run/secrets/pgpass
 
-# A service that connects to Postgres.
+# A service that connects to Postgres; every one of them may read sources, so it carries the User-Agent too.
 x-db: &db
   <<: *app
   environment: *db-env
@@ -62,6 +70,10 @@ x-search: &search
   <<: *db
   image: ${EARTHX_IMAGE_SEARCH:?the search image with digest (M6-07)}
 
+x-worker: &worker
+  <<: *db
+  image: ${EARTHX_IMAGE_WORKER:?the worker image with digest (M6-07)}
+
 # One step of a harvest run (M6-10 runs them one after another): I/O-bound, waits on hosts.
 x-harvest-step: &harvest-step
   <<: *db
@@ -71,6 +83,8 @@ x-harvest-step: &harvest-step
 
 x-measure: &measure
   <<: *app
+  environment:
+    EARTHX_USER_AGENT: *user-agent
   deploy:
     resources:
       limits: {memory: 2g, cpus: "2"}
@@ -83,6 +97,11 @@ x-s3-env: &s3-env
   S3_PUBLIC_ENDPOINT: https://fsn1.your-objectstorage.com
   S3_REGION: fsn1
   S3_BUCKET: ${S3_BUCKET:?the bucket in the Hetzner Object Storage (M6-06)}
+
+# M5-36 §5.1, M6-11 Q9: the number of processes that share each source's cap per host inside the process, api and tiler
+# here; each takes its share (at least one). The discovery steps, map images and the pyramid build share through
+# Postgres instead. backend/tests/compose/test_compose_prod.py derives the number from the services below.
+x-source-instances: &source-instances "2"
 
 # M6-04: the one origin of the proxy. The sitemap, robots.txt and the `tiles` link of a results document name it; the
 # proxy passes /results on to the tiler, so the tiler has no address of its own.
@@ -223,7 +242,7 @@ services:
     environment:
       <<: [*s3-env, *db-env]
       EARTHX_PROFILE: cloud
-      EARTHX_SOURCE_INSTANCES: "1"
+      EARTHX_SOURCE_INSTANCES: *source-instances
       EARTHX_PUBLIC_URL: *public-url
       EARTHX_TILER_URL: *public-url
     # The key files of M6-06 at the paths docker-compose.yml names in S3_*_KEY_FILE.
@@ -250,7 +269,7 @@ services:
     environment:
       <<: [*s3-env, *db-env]
       EARTHX_PROFILE: cloud
-      EARTHX_SOURCE_INSTANCES: "1"
+      EARTHX_SOURCE_INSTANCES: *source-instances
     volumes: !reset []
     secrets:
       - *db-secret
@@ -269,7 +288,7 @@ services:
         limits: {memory: 6g, cpus: "6"}
 
   worker:
-    <<: *db
+    <<: *worker
     restart: unless-stopped
     environment:
       <<: [*s3-env, *db-env]
@@ -289,6 +308,10 @@ services:
     deploy:
       resources:
         limits: {memory: 8g, cpus: "4"}
+    # The base sets the laptop's wall for the vector import (A4 F2, EARTHX_WORKER_MEMORY); Compose refuses two different
+    # limits, so on the server the one above is the only one. The import's own RSS limit (4 GB) stays below either.
+    mem_limit: !reset null
+    memswap_limit: !reset null
 
   harvester:
     <<: *db
@@ -320,8 +343,17 @@ services:
       EARTHX_DOMAIN: ${EARTHX_DOMAIN:?the public name of the platform, without scheme (M6-04)}
       EARTHX_ACME_CA: ${EARTHX_ACME_CA:?the ACME directory of Let's Encrypt, staging first (M6-04)}
       S3_PUBLIC_ENDPOINT: https://fsn1.your-objectstorage.com
+      # The page /about/crawler (M6-11): the name of the User-Agent, the contact for operators of the sources and the
+      # server's own DNS name its reverse DNS points to (Q6 = 2).
+      EARTHX_PUBLIC_NAME: ${EARTHX_PUBLIC_NAME:?the public name of the platform, the token of robots.txt (M6-11)}
+      EARTHX_CONTACT: ${EARTHX_CONTACT:?the mail address for operators of the sources (M6-11)}
+      EARTHX_SERVER_NAME: ${EARTHX_SERVER_NAME:?the DNS name of the server, its reverse DNS (M6-11)}
     volumes:
       - ./deploy/proxy/Caddyfile:/etc/caddy/Caddyfile:ro
+      # Directories of the checkout release.sh puts on the release (plan §3.3); the templates read hosts.yaml on every
+      # request, so the page shows the limits of the running release.
+      - ./deploy/proxy/about:/var/www/about:ro
+      - ./backend/catalog:/var/www/catalog:ro
       - type: image
         source: ${EARTHX_IMAGE_FRONTEND:?the frontend image with digest (M6-07)}
         target: /srv

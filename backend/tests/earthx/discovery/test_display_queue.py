@@ -231,3 +231,26 @@ def test_a_host_takes_at_most_its_amount_per_run_and_the_rest_waits_without_a_no
                                blocked=(), steering=NO_STEERING, probes=ALL_PROBES, now=NOW,
                                host_intervals={"maps.example.org": 20.0})
     assert [c.row.dataset_id for c in slow.due] == ["src.m0", "src.t0"]
+
+
+# --- A robots.txt that refused us, remembered by its fingerprint (A3b F17) --------------------------------------------
+
+
+def test_an_entry_refused_by_an_unchanged_robots_txt_is_not_asked_again() -> None:
+    refused = {"outcome": "noted", "reason": "robots", "attempts": 1, "checked_at": NOW - timedelta(days=1)}
+    rows = [_row("src.r1", WMS, **refused), _row("src.n1", WMS, outcome="noted", reason="no_3857", attempts=1,
+                                                checked_at=NOW - timedelta(days=1))]
+    queue = build_display_queue(rows, profiles=PROFILES, terms=TERMS, rules=RULES, blocked=(), steering=NO_STEERING,
+                                probes=ALL_PROBES, now=NOW, robots_known={"maps.example.org"})
+    assert _stops(queue) == {"src.r1": "robots_known", "src.n1": "waiting"}
+
+
+def test_a_refusal_waits_for_its_robots_txt_not_for_days_or_attempts() -> None:
+    # Not remembered as unchanged (new, changed or unreadable robots.txt): asked now, whatever its age and attempts.
+    row = _row("src.r1", WMS, outcome="noted", reason="robots", attempts=RULES.max_attempts,
+               checked_at=NOW - timedelta(hours=1))
+    assert [c.row.dataset_id for c in _queue([row]).due] == ["src.r1"]
+    pinned = build_display_queue([row], profiles=PROFILES, terms=TERMS, rules=RULES, blocked=(),
+                                 steering=Steering(pin=("src.r1",)), probes=ALL_PROBES, now=NOW,
+                                 robots_known={"maps.example.org"})
+    assert [c.row.dataset_id for c in pinned.due] == ["src.r1"]

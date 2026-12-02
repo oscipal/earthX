@@ -32,8 +32,16 @@ def test_the_worker_waits_for_the_migration_that_creates_the_queue_tables() -> N
 def test_the_settings_of_a_container_keep_their_defaults_and_the_cap_is_not_one_of_them() -> None:
     """Adr/0013 §5.7: slots, lease, heartbeat, polling are per container and default; cap and host limit are a row."""
     text = (REPO / "docker-compose.yml").read_text(encoding="utf-8")
-    assert "WORKER_" not in text.replace("(WORKER_*)", "")
+    # EARTHX_WORKER_MEMORY is the limit of the container (A4 F2), no setting of the supervisor.
+    assert "WORKER_" not in text.replace("(WORKER_*)", "").replace("EARTHX_WORKER_MEMORY", "")
     assert "GLOBAL_CAP" not in text.upper() and "HOST_CAP" not in text.upper()
+
+
+def test_the_worker_runs_the_stage_with_the_vector_tools_under_a_fixed_memory_limit() -> None:
+    """A4 F1, F2 (Otto, 01.12.2026): 6 GB by default, the same with swap, so that nothing swaps above the limit."""
+    assert WORKER["build"]["target"] == "worker"
+    assert WORKER["mem_limit"] == WORKER["memswap_limit"] == "${EARTHX_WORKER_MEMORY:-6g}"
+    assert WORKER["init"] is True
 
 
 def test_the_worker_has_time_to_end_its_children_on_stop() -> None:

@@ -11,6 +11,7 @@ import type { PreviewRange } from './processingPreview';
 import type { ResultStats } from './render';
 import type { ResultBand } from './resultLayer';
 import type { AppliedRender, Bbox, DownloadedInfo } from './types';
+import type { VectorStyle } from './vectorStyle';
 
 export type LayerOverlay =
   // A (transparent-nodata) quicklook. `nodataMax` is the registry's
@@ -44,6 +45,17 @@ export type LayerOverlay =
       // The text the map's attribution line carries while this raster is drawn (`mosaic.ts::PlannedRaster`).
       attribution?: string;
       preview?: true;
+    }
+  // The vector tiles of a listed entry (adr/0039 A4): drawn from the style, which names the source layer and the colours; `null` until `api`
+  // has answered, and the map draws nothing before.
+  | {
+      kind: 'vector';
+      tileUrl: string;
+      bounds: Bbox;
+      minZoom: number;
+      maxZoom: number;
+      attribution?: string;
+      style: VectorStyle | null;
     };
 
 // Enough of the working state to bring a layer back into the active view.
@@ -100,7 +112,7 @@ export interface MapLayer {
   // Set for a layer that shows a derived picture, not scenes of a dataset: a
   // preview of the processing panel, or the result of a job. It cannot be
   // processed or downloaded as scenes (the buttons of the layer manager skip it).
-  derived?: 'preview' | 'result' | 'map_image';
+  derived?: 'preview' | 'result' | 'map_image' | 'vector';
   // The acquisition day of the scenes the layer shows (UTC, YYYY-MM-DD), or the span "first – last" of several; absent for
   // data without a time axis such as the elevation model (NM4-65 part 3). Set where the layer is made: it does not follow
   // the search, which moves on.
@@ -116,6 +128,8 @@ export interface MapLayer {
   result?: ResultLayerInfo;
   // Of a `map_image` layer (A3): the listed entry it shows, and the address of the source's legend on our route.
   mapImage?: { entryId: string; legendUrl: string | null };
+  // Of a `vector` layer (A4): the listed entry it shows, and whether its block asks for a legend from the style.
+  vector?: { entryId: string; legend: boolean };
 }
 
 // What a layer made of a job's result knows about it. Not the tile URL (that is

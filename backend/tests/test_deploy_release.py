@@ -36,7 +36,7 @@ REPO = Path(__file__).resolve().parents[2]
 SCRIPT = REPO / "deploy" / "release.sh"
 CHECK_SECRETS = REPO / "deploy" / "check-secrets.sh"
 PROD = REPO / "compose.prod.yaml"
-IMAGES = ("postgres", "app", "search", "frontend")
+IMAGES = ("postgres", "app", "worker", "search", "frontend")
 DOMAIN = "platform.invalid"
 #: The shortest part of a value that must not appear in the output.
 WHOLE_PART = 16
@@ -48,7 +48,12 @@ import json, os, pathlib, sys, time
 
 args = sys.argv[1:]
 scenario = json.loads(pathlib.Path(os.environ["FAKE_SCENARIO"]).read_text())
-entry = {"args": args, "app": os.environ.get("EARTHX_IMAGE_APP"), "postgres": os.environ.get("EARTHX_IMAGE_POSTGRES")}
+entry = {
+    "args": args,
+    "app": os.environ.get("EARTHX_IMAGE_APP"),
+    "postgres": os.environ.get("EARTHX_IMAGE_POSTGRES"),
+    "commit": os.environ.get("EARTHX_RELEASE_COMMIT"),
+}
 
 def step():
     if args[:1] == ["pull"]:
@@ -264,7 +269,7 @@ def _commit(repo: Path, message: str, files: dict[str, str]) -> str:
 @pytest.fixture
 def release(tmp_path: Path, box: Secrets) -> Iterator[Release]:  # noqa: F811 (the fixture of the import)
     # The server's compose.env holds no image (M3 = 1); release.sh passes them in the environment.
-    for kind in ("POSTGRES", "APP", "SEARCH", "FRONTEND"):
+    for kind in (name.upper() for name in IMAGES):
         box.settings.pop(f"EARTHX_IMAGE_{kind}")
     box.settings["EARTHX_DOMAIN"] = DOMAIN
     box.write_settings()
@@ -336,7 +341,7 @@ def test_a_first_release_runs_every_step_in_order(release: Release) -> None:
     result = release.deploy("c2", "one", ssh=True)
     assert result.returncode == 0, result.stdout
     assert release.steps() == [
-        *["pull"] * 5,
+        *["pull"] * (len(IMAGES) + 1),  # the images and the proxy
         "up-postgres",
         "checksums",
         "run-pgstac-migrate",
@@ -345,12 +350,13 @@ def test_a_first_release_runs_every_step_in_order(release: Release) -> None:
         "curl",
     ]
     calls = release.calls()
-    assert [c["args"] for c in calls[:4]] == [["pull", "--quiet", r] for r in refs("one")]
-    assert calls[4]["args"][-3:] == ["pull", "--quiet", "proxy"]
-    assert calls[5]["args"][-6:] == ["up", "-d", "--wait", "--wait-timeout", "300", "--no-deps", "postgres"][-6:]
-    assert calls[7]["args"][-3:] == ["run", "--rm", "pgstac-migrate"]
-    assert calls[8]["args"][-4:] == ["run", "--rm", "--no-deps", "catalog-load"]
-    up = calls[9]["args"]
+    n = len(IMAGES)
+    assert [c["args"] for c in calls[:n]] == [["pull", "--quiet", r] for r in refs("one")]
+    assert calls[n]["args"][-3:] == ["pull", "--quiet", "proxy"]
+    assert calls[n + 1]["args"][-6:] == ["up", "-d", "--wait", "--wait-timeout", "300", "--no-deps", "postgres"][-6:]
+    assert calls[n + 3]["args"][-3:] == ["run", "--rm", "pgstac-migrate"]
+    assert calls[n + 4]["args"][-4:] == ["run", "--rm", "--no-deps", "catalog-load"]
+    up = calls[n + 5]["args"]
     assert up[up.index("--no-deps") + 1 :] == ["postgres", "api", "tiler", "worker", "harvester", "proxy"]
     assert all(c["app"] == ref("app", "one") for c in calls if c["step"] != "pull")
     assert release.head() == release.commits["c2"]
@@ -838,7 +844,7 @@ def test_probe_red_only_as_the_last_word(release: Release, place: str) -> None:
 
 
 def test_words_on_the_command_line_are_checked_as_well(release: Release) -> None:
-    result = release.run("deploy", release.commits["c2"], *refs("one")[:3], "ghcr.io/owner/earthx-frontend:1")
+    result = release.run("deploy", release.commits["c2"], *refs("one")[:-1], "ghcr.io/owner/earthx-frontend:1")
     assert result.returncode == 64
 
 
@@ -1001,3 +1007,39 @@ def test_the_script_is_executable_and_documented() -> None:
     head = textwrap.dedent(SCRIPT.read_text(encoding="utf-8").split("set -euo pipefail")[0])
     for code in ("0 rolled out", "1 failed before the swap", "2 failed", "3 failed", "4 busy", "64 wrong words"):
         assert code in head.replace("\n# ", " ")
+
+
+def test_the_form_of_four_images_from_before_the_worker_image_is_refused(release: Release) -> None:
+    """A4: the worker has its own image; a call without it changes nothing."""
+    four = [r for name, r in zip(IMAGES, refs("one"), strict=True) if name != "worker"]
+    assert release.run("deploy", release.commits["c2"], *four).returncode == 64
+    assert release.steps() == []
+
+
+# --- the release's commit in the User-Agent (M6-11 Q8) -------------------------------------------------------------
+
+
+def _commits_of_the_swaps(release: Release) -> list[str | None]:
+    return [c["commit"] for c in release.calls() if c["step"] == "up-long"]
+
+
+def test_the_long_running_services_get_the_commit_of_their_release(release: Release) -> None:
+    """compose.prod.yaml puts EARTHX_RELEASE_COMMIT into the User-Agent; without it the services would send `dev`."""
+    assert release.deploy("c1", "one").returncode == 0
+    assert _commits_of_the_swaps(release) == [release.commits["c1"]]
+
+
+def test_the_way_back_swaps_with_the_commit_it_goes_back_to(release: Release) -> None:
+    assert release.deploy("c1", "good").returncode == 0
+    release.scenario(unhealthy=[ref("app", "red")])
+    release.forget_calls()
+    assert release.deploy("c2", "red").returncode == 2
+    assert _commits_of_the_swaps(release) == [release.commits["c2"], release.commits["c1"]]
+
+
+def test_a_rollback_swaps_with_the_previous_commit(release: Release) -> None:
+    for commit, tag in (("c1", "one"), ("c2", "two")):
+        release.deploy(commit, tag)
+    release.forget_calls()
+    assert release.run("rollback", ssh=True).returncode == 0
+    assert _commits_of_the_swaps(release) == [release.commits["c1"]]

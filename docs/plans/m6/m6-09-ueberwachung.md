@@ -4,7 +4,7 @@
 
 **Grundlage:** M6-Plan §4.8 (Empfehlung Überwachung), §5 (M6-09 und die Nachträge von M6-05, M6-06, M6-07), §9.1 Punkt 7, §11 (O11); `adr/0042` §5.3, §5.4 (G4 = 1: Alarm auf `checksum_failures`), §6.5 (F10 = 1), §13a; `compose.prod.yaml`; `deploy/setup.sh`, `deploy/check-secrets.sh`, `deploy/monitoring/hw-event.sh`, `deploy/maintenance/reboot-if-needed.sh`, `deploy/proxy/Caddyfile`, `deploy/release.sh` (nur gelesen); `docs/betrieb.md` §1, §5, §7.4, §9, §10; `docs/plans/m6/m6-04-proxy-tls.md` §2.9, §8; `m6-05-server-einrichten.md` §3.6, §3.7; `m6-06-secrets.md` §3, §5; `m6-07-deployment.md` §1; `backend/earthx/catalog/migrations/041_schedule_run.sql`; `docs/lokale-pruefung.md`. Gelesen, nicht geändert: die offenen Draft-PRs von M6-08 ([#491](https://github.com/oscipal/earthX/pull/491), [#492](https://github.com/oscipal/earthX/pull/492)) mit `deploy/backup/`, `docs/plans/m6/m6-08-sicherung.md` und den Herzschlägen S16, S17 (Stand 01.12.2026).
 
-**In PR 1:** dieser Plan; `deploy/monitoring/watch.sh`, `deploy/monitoring/heartbeat.sh`, `deploy/monitoring/journald.conf`; `deploy/systemd/earthx-watch.{service,timer}`; `deploy/setup.sh` (Schritt 9 `daemon.json`, Schritt 11); `deploy/monitoring/hw-event.sh` (nur Kommentar); `compose.prod.yaml` (`x-logging`); Tests (`backend/tests/test_deploy_watch.py`, `test_deploy_setup.py`, `compose/test_compose_prod.py`); `docs/betrieb.md` §1, §5, §7.4, §10.3, §12; Zeilen im Entscheidungslog. **Nicht angefasst und auch später nicht:** `deploy/backup/`, `deploy/release.sh`, `.github/`, `.claude/`, `CLAUDE.md`, `frontend/`, `backend/earthx/`. Nichts bestellt, kein Konto angelegt, keine Quelle abgerufen (`adr/0002`). Kein Secret, keine Adresse, kein Hostname, keine Konto-ID, keine E-Mail-Adresse im Repo, im PR oder in einer Ausgabe; die Domain nur als `EARTHX_DOMAIN`.
+**In PR 1:** dieser Plan; `deploy/monitoring/watch.sh`, `deploy/monitoring/heartbeat.sh`, `deploy/monitoring/journald.conf`; `deploy/systemd/earthx-watch.{service,timer}`; `deploy/setup.sh` (Schritt 9 `daemon.json`, Schritt 11); `deploy/monitoring/hw-event.sh` (nur Kommentar); `compose.prod.yaml` (`x-logging`); Tests (`backend/tests/test_deploy_watch.py`, `test_deploy_setup.py`, `compose/test_compose_prod.py`); `docs/betrieb.md` §1, §5, §7.4, §10.4, §13; Zeilen im Entscheidungslog. **Nicht angefasst und auch später nicht:** `deploy/backup/`, `deploy/release.sh`, `.github/`, `.claude/`, `CLAUDE.md`, `frontend/`, `backend/earthx/`. Nichts bestellt, kein Konto angelegt, keine Quelle abgerufen (`adr/0002`). Kein Secret, keine Adresse, kein Hostname, keine Konto-ID, keine E-Mail-Adresse im Repo, im PR oder in einer Ausgabe; die Domain nur als `EARTHX_DOMAIN`.
 
 Belegstufen wie in `adr/0042`: **M** in dieser Sitzung gemessen, **P** im Repo gelesen, **P\*** Primärquelle selbst gelesen (hier: Quelltext und Doku auf GitHub über `raw.githubusercontent.com`), **S** Suchtreffer oder Vorwissen, nicht selbst gelesen, **A** eigene Ableitung. Die Seiten der Anbieter (`healthchecks.io`, `betterstack.com`, `uptimerobot.com` u. a.) waren aus der Sitzung nicht abrufbar (DNS gesperrt), genau wie in M6-02; alle Preise und Bedingungen der Anbieter sind darum **S** und vor dem Anlegen der Konten von Otto zu prüfen (§10).
 
@@ -33,10 +33,10 @@ Belegstufen wie in `adr/0042`: **M** in dieser Sitzung gemessen, **P** im Repo g
 | Herzschläge | 1 | `deploy/monitoring/heartbeat.sh` (als `earthx-heartbeat <name> [ok\|fail\|start\|log] [--body <datei>]`, auch für M6-10); neue Secret-Dateien unter `monitoring/` (§7); Eintrag in `check-secrets.sh` und §9.1 nach dem Merge von #491 (P9 = 1) |
 | Logs | 1 | Journal-Frist (`/etc/systemd/journald.conf.d/`), Log-Treiber nach P7 in `compose.prod.yaml` (`x-logging`) und `daemon.json` |
 | Beszel | 2 | `deploy/monitoring/compose.yaml` (Projekt `earthx-monitoring`), Unit oder Befehl zum Start, Tunnel-Zugang |
-| Handbuch | 1, 2 | `docs/betrieb.md` §1 (Units), §5 (RAID: Alarm), §7.4 (Platte voll), §9.1 (S9 aufgeteilt), §10.3 (Go-Live Überwachung und Abnahme 9.1 Punkt 7), neuer §12 „Überwachung“ |
-| Nicht hier | — | Konten beim Dienst, Checks, Push-App (Otto, §10.3); Herzschlag des Harvest-Laufs aufrufen (M6-10); Prometheus, Grafana, OpenTelemetry, Lasttest (F16 = 1); Frist für Zugriffslogs nach Rechtsrat (O9, M6-12/M6-14) |
+| Handbuch | 1, 2 | `docs/betrieb.md` §1 (Units), §5 (RAID: Alarm), §7.4 (Platte voll), §9.1 (S9 aufgeteilt), §10.4 (Go-Live Überwachung und Abnahme 9.1 Punkt 7), neuer §13 „Überwachung“ |
+| Nicht hier | — | Konten beim Dienst, Checks, Push-App (Otto, §10.4); Herzschlag des Harvest-Laufs aufrufen (M6-10); Prometheus, Grafana, OpenTelemetry, Lasttest (F16 = 1); Frist für Zugriffslogs nach Rechtsrat (O9, M6-12/M6-14) |
 
-**Überschneidungen klein gehalten:** `setup.sh` bekommt nur Zeilen in Schritt 11 (heute „RAID and SMART“, künftig „monitoring“) und in Schritt 9 (`daemon.json`, nur bei P7 = 1); `docs/betrieb.md` neue Abschnitte §10.3 und §12 statt Umbau bestehender (§10.2 und §11 bringt M6-08); `check-secrets.sh` und §9.1 erst nach dem Merge von #491 (P9 = 1).
+**Überschneidungen klein gehalten:** `setup.sh` bekommt nur Zeilen in Schritt 11 (heute „RAID and SMART“, künftig „monitoring“) und in Schritt 9 (`daemon.json`, nur bei P7 = 1); `docs/betrieb.md` neue Abschnitte §10.4 und §13 statt Umbau bestehender (§10.2 und §11 bringt M6-11, §10.3 und §12 M6-08); `check-secrets.sh` und §9.1 erst nach dem Merge von #491 (P9 = 1).
 
 ---
 
@@ -122,7 +122,7 @@ Quellen [P\*] sind die Doku `henrygd/beszel-docs` (`en/guide/…`) und der Quell
 - **Eigenes Compose-Projekt** `earthx-monitoring` in `deploy/monitoring/compose.yaml`, nicht in `compose.prod.yaml`: `release.sh` startet und tauscht nur die Dienste der Plattform (Liste `LONG_RUNNING`, Gleichlauf-Test), ein Deploy oder Rückweg lässt die Überwachung laufen, und `release.sh` bleibt unberührt.
 - **Hub:** Image per Digest, `restart: unless-stopped`, Port nur `127.0.0.1:8090:8090` (P3 = 1), Volume `beszel-data`, `APP_URL=http://localhost:8090`, Grenze 256 MB; Health-Check `/beszel health` wie im Beispiel der Doku.
 - **Agent:** Image per Digest, `network_mode: host`, `LISTEN` auf den Socket im gemeinsamen Volume, Docker-Socket `:ro`, `KEY` aus einer Datei, Grenze 128 MB; **ohne** S.M.A.R.T., Geräte und zusätzliche Capabilities (P4 = 1): RAID und SMART meldet schon `mdadm`/`smartd` über den Wächter, der Agent bekäme sonst `SYS_ADMIN`.
-- **Start:** `setup.sh` legt die Compose-Datei nicht an, sondern der Klon „Betrieb“ hat sie; eine Unit `earthx-monitoring.service` (`docker compose -p earthx-monitoring -f …/deploy/monitoring/compose.yaml up -d`, `ExecStop … down`) startet sie mit dem Rechner. Einmal von Hand: Hub starten, über den Tunnel anmelden, Benutzer anlegen, System mit dem Socket anlegen, `KEY` in die Datei, Agent starten (`docs/betrieb.md` §12).
+- **Start:** `setup.sh` legt die Compose-Datei nicht an, sondern der Klon „Betrieb“ hat sie; eine Unit `earthx-monitoring.service` (`docker compose -p earthx-monitoring -f …/deploy/monitoring/compose.yaml up -d`, `ExecStop … down`) startet sie mit dem Rechner. Einmal von Hand: Hub starten, über den Tunnel anmelden, Benutzer anlegen, System mit dem Socket anlegen, `KEY` in die Datei, Agent starten (`docs/betrieb.md` §13).
 - **Zugang (P3 = 1):** `ssh -N -L 8090:127.0.0.1:8090 earthx` von Ottos Rechner, dann `http://localhost:8090`. `setup.sh` erlaubt dem Admin heute schon `AllowTcpForwarding local` mit `PermitOpen 127.0.0.1:*` [P]; nichts zu ändern.
 - **Alarme in Beszel (P4 = 1):** keine. Die Pflicht-Alarme laufen über den Wächter, damit es einen Weg gibt, der im Repo steht und getestet ist; Beszel zeigt Verlauf und Ursache. Der Wächter prüft, dass Hub und Agent laufen.
 - **Ausgehend:** Der Hub braucht ohne eigene Alarme keine Verbindung nach außen [A]; die Kette `DOCKER-USER` sperrt ohnehin private Netze (M6-05).
@@ -205,7 +205,7 @@ CPU, RAM, Last, Netz (Ansicht in Beszel, Alarm nach P4); Inhalte der Plattform (
 | `SystemKeepFree` | `20G` | das Journal wächst nie in die letzten 20 GiB; der Wächter warnt schon bei 40 GiB frei, die Sicherung braucht Platz für den Dump (M6-08) |
 | `RateLimitBurst` | `100000` je 30 s | alle Container schreiben über `dockerd`, also zählt die Drosselung je Unit für alle zusammen (Vorgabe 10 000 [S]); im Betrieb nachsehen (`journalctl -u systemd-journald -g Suppressed`) |
 
-Bestehende Container behalten ihren Treiber, bis sie neu erzeugt werden; der nächste Deploy erzeugt sie mit `journald` (`docs/betrieb.md` §12).
+Bestehende Container behalten ihren Treiber, bis sie neu erzeugt werden; der nächste Deploy erzeugt sie mit `journald` (`docs/betrieb.md` §13).
 
 ---
 
@@ -231,7 +231,7 @@ Alle unter `/etc/earthx/secrets`, Unterverzeichnis `monitoring/` (0700), Dateien
 
 ---
 
-## 8. Abnahme 9.1 Punkt 7 (Schritte für `docs/betrieb.md` §10.3)
+## 8. Abnahme 9.1 Punkt 7 (Schritte für `docs/betrieb.md` §10.4)
 
 Nach dem Go-Live der Überwachung (Konto, Checks, URLs, `check-secrets.sh` grün). Jeder Schritt erwartet **eine Mail und eine Push-Nachricht** bei Otto, danach die Entwarnung.
 
@@ -276,7 +276,7 @@ Nach dem Go-Live der Überwachung (Konto, Checks, URLs, `check-secrets.sh` grün
 
 Dazu die vorhandenen Tests von `deploy/` (`test_deploy_setup.py`, `test_deploy_check_secrets.py`, `test_deploy_release.py`), `backend/tests/compose/`, `test_module_boundaries.py`, `ruff`, `lint-imports`. Kein Frontend.
 
-Kein `local-check`-Block in PR 1: Der Wächter braucht den Server (RAID, Journal, Zertifikat, `/proc/locks` mit der Sperre); was er dort tut, prüft Otto beim Go-Live (`docs/betrieb.md` §10.3). Für PR 2 prüft höchstens ein Block, dass die Images von Beszel per Digest starten (`docker compose run --rm --no-deps`).
+Kein `local-check`-Block in PR 1: Der Wächter braucht den Server (RAID, Journal, Zertifikat, `/proc/locks` mit der Sperre); was er dort tut, prüft Otto beim Go-Live (`docs/betrieb.md` §10.4). Für PR 2 prüft höchstens ein Block, dass die Images von Beszel per Digest starten (`docker compose run --rm --no-deps`).
 
 ---
 
@@ -344,7 +344,7 @@ Fassung 1, beantwortet in §11a.
 3. Eigene Listen auf `main` jetzt; den Konflikt löst, wer als Zweiter merged
 
 **P10 — Zuschnitt?**
-1. **Zwei PRs:** PR 1 Wächter, Herzschläge, Secrets, Logs, Handbuch §10.3 und §12 (geschätzt ~350 Zeilen Code ohne Tests [A]); PR 2 Beszel (~120 Zeilen) **(Empfehlung)**
+1. **Zwei PRs:** PR 1 Wächter, Herzschläge, Secrets, Logs, Handbuch §10.4 und §13 (geschätzt ~350 Zeilen Code ohne Tests [A]); PR 2 Beszel (~120 Zeilen) **(Empfehlung)**
 2. Ein PR mit getrennten Commits
 
 ## 11a. Antworten Otto (01.12.2026)
@@ -373,7 +373,7 @@ Die Push-Nachrichten schickt healthchecks.io an ntfy.sh; dort trägt Otto das Th
 ## 12. Reihenfolge
 
 1. Dieser Plan im Draft-PR, Fragen P1–P10. ✔
-2. Nach den Antworten: PR 1 (Wächter, Herzschläge, Logs, Handbuch §10.3, §12). ✔ Läufe nach §9.
+2. Nach den Antworten: PR 1 (Wächter, Herzschläge, Logs, Handbuch §10.4, §13). ✔ Läufe nach §9.
 3. Nach dem Merge von #491: `check-secrets.sh` und `docs/betrieb.md` §9.1 mit S9a–S9e.
 4. PR 2 (Beszel).
 5. Nachträge: `adr/0042` §6.5, M6-Plan §5 M6-09 und §11 O11, Log-Zeile mit den Antworten. ✔ (mit PR 1)

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The watcher of the server (M6-09; docs/plans/m6/m6-09-ueberwachung.md §5; docs/betrieb.md §12).
+# The watcher of the server (M6-09; docs/plans/m6/m6-09-ueberwachung.md §5; docs/betrieb.md §13).
 #
 #   earthx-watch [--dry-run] [--extra-disk <path>]... | ack hw
 #
@@ -11,7 +11,7 @@
 # Run by earthx-watch.timer every 5 minutes as earthx; by hand: sudo -u earthx earthx-watch.
 #
 # --dry-run checks and prints, without a signal. --extra-disk checks one more file system whatever its type (the
-# acceptance test with a small tmpfs, docs/betrieb.md §10.3). `ack hw` clears the events of mdadm and smartd that
+# acceptance test with a small tmpfs, docs/betrieb.md §10.4). `ack hw` clears the events of mdadm and smartd that
 # stay reported until then.
 #
 # The output and the bodies name services, mount points, arrays, devices and counts: no value of a secret, no

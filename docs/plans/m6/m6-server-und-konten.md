@@ -326,6 +326,7 @@ Spalten: **Stufe** nach Projektplan §1.2; **PRs** geschätzt [A]; **FE** = Fron
 - **Frontend:** nein. **Überschneidung:** neue Migrationen der A-Reihe laufen im Restore-Test mit; kein Code der A-Reihe geändert.
 
 - **Nachtrag M6-05 (30.11.2026, J3):** Die Sicherung hält während des ganzen Laufs die gemeinsame Sperre geteilt: `flock -s /run/lock/earthx.lock <sicherung>`. Solange sie gehalten ist, startet der Server nach einem Update nicht neu (`docs/plans/m6/m6-05-server-einrichten.md` §3.6).
+- **Nachtrag M6-08 (01.12.2026):** Plan `docs/plans/m6/m6-08-sicherung.md` (N1–N7 = 1). Zwei PRs: PR 1 nächtliche Sicherung, PR 2 Restore-Test und Wiederherstellung. **Folge für M6-07:** `pg_restore` allein spielt den lokalen Dump vor einer Migration nur durch einen Nebeneffekt von `postgis_topology` ein; der Rückweg nimmt den Weg über SQL mit `search_path` (Plan §3a, §10). `release.sh` könnte später `earthx-backup backup` statt eines eigenen Dumps aufrufen; Entscheidung nach dem Merge beider.
 
 ### M6-09 — Überwachung und Alarme
 
@@ -565,6 +566,8 @@ Nicht enthalten: Rechtsrat (M6-12, M6-14), Teil 2 (Identity-Provider je nach M6-
 | O13 | Ob PRs einer GitHub-App die Pflicht-Checks auslösen (Backlog „Onboarding V5, V7“) | S: Ereignisse eines App-Tokens starten Workflows, nur die des eingebauten `GITHUB_TOKEN` nicht | M6-10 PR 2 |
 | O14 | Rechtstexte (Impressum, Datenschutzerklärung, Nutzungsbedingungen), Attribution der Basiskarte (UI-02) | offen | Otto mit Rechtsrat, M6-12 |
 | O15 | Primärtexte RFC 9309, 9110, 6585 | S | bei Bedarf; die Regeln sind in `gateway` schon umgesetzt (M5-18) |
+
+**Nachtrag M6-08 (01.12.2026):** O8 in der Sitzung gemessen (`docs/plans/m6/m6-08-sicherung.md` §3a): Partitionen und Rollen gehen mit `pg_dump -Fc` und `pg_dumpall --globals-only`; `pg_restore` setzt `search_path` leer und geht bei pgstac nur durch den Nebeneffekt von `postgis_topology` (Nachtrag 02.12. in §3a des Plans), der Weg über SQL mit `search_path` `pgstac, public` geht immer. Nachprüfung mit echten Daten im `local-check` von PR 2.
 
 **Nachtrag M6-02 (30.11.2026, `adr/0042` §11):** **O1 ist erledigt** bis auf den Preis des Object Storage (Grundpreis weiter S, über 1 TB O-K3): Preis, Platten, Einrichtung und IPv4 stehen aus Ottos Konfigurator fest (P); Traffic des Servers unbegrenzt. Neu offen sind O-K1 (Traffic zwischen Object Storage und dediziertem Server) und O-K3 (Preis je TB über 1 TB); Otto fragt bei Hetzner. O-K2 (keine Mindestlaufzeit, Kündigung 30 Tage zum Monatsende; Einrichtung je Bestellung) und O-K4 (ECC-Modelle als P belegt) sind erledigt, siehe `adr/0042` §11. **O7 entfällt:** Sicherungsziel ist Scaleway (G2 = 1). O5 ist mit M6-01 beantwortet; O-M1 und O-M2 hängen an M6-05 (O-M2 mit der Einrichtung des Resolvers); M6-13 prüft O-M2 nur nach (Otto, 30.11.2026; `adr/0042` §4.3).
 

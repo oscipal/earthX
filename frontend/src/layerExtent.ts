@@ -10,7 +10,7 @@ import type { Bbox } from './types';
 export const LARGE_LAYER_SPAN = { lon: 90, lat: 45 } as const;
 
 export function layerBox(layer: MapLayer): Bbox | null {
-  const extent = unionBboxShortest(layer.overlays.map((o) => (o.kind === 'raster' ? o.bounds : coordsBbox(o.coords))));
+  const extent = unionBboxShortest(layer.overlays.map((o) => (o.kind === 'image' ? coordsBbox(o.coords) : o.bounds)));
   if (!extent) return null;
   const large = extent[2] - extent[0] > LARGE_LAYER_SPAN.lon || extent[3] - extent[1] > LARGE_LAYER_SPAN.lat;
   const selection = large && layer.restore.aoi ? polygonBbox(layer.restore.aoi) : null;

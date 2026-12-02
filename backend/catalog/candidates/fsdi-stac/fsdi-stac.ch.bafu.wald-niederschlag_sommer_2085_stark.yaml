@@ -1,0 +1,96 @@
+# A candidate for a full entry (M5-20 plan §14.1; adr/0031 §4.4, §8), written by `discovery propose` in a harvest run.
+# What was harvested, the proposed id and how the full entry takes over the listed row (`takeover`), the licence with
+# its decision by rules (F15 = 1) and the result of Verify. The fields under `onboarding` are for the onboarding of the
+# full entry. To take a candidate out, block its entry in backend/catalog/blocked.yaml; this file is never deleted.
+source_id: fsdi-stac
+source_key: ch.bafu.wald-niederschlag_sommer_2085_stark
+listed_id: fsdi-stac.ch.bafu.wald-niederschlag_sommer_2085_stark
+listed_state: published
+first_proposed: 2026-12-01
+proposed_id: ch.bafu.wald-niederschlag_sommer_2085_stark
+takeover:
+  via: coll
+  key: coll:data.geo.admin.ch/ch.bafu.wald-niederschlag_sommer_2085_stark
+harvested:
+  title: Precipitation sum June-August, period 2070-2099, Scenario RCP 8.5
+  description: The map shows the precipitation sum (in mm) for the months June to
+    August calculated for the period 2070-2099. The precipitation anomalies of the
+    climate scenario were added to the map «Precipitation June-August 1981-2010»,
+    derived from the standard value maps for precipitation from MeteoSwiss. Among
+    the representative concentration pathways, RCP 8.5 with the model combination
+    CLMCOM-CCLM5_HADGEM_EUR44 was selected as a projection for strong climate change
+    (NCCS 2018; Provision of the data by Remund et al. 2020) for the calculation of
+    the precipitation sum in the future. The resulting map has a spatial resolution
+    of 25 m x 25 m. It was used for modelling altitudinal belts of forest vegetation.
+  publisher: Federal Office for the Environment FOEN
+  keywords:
+  - other
+  doi: null
+  licence_statements:
+  - https://opendata.swiss/en/terms-of-use#terms_open
+  bbox:
+  - 5.96
+  - 45.82
+  - 10.49
+  - 47.81
+  extent_basis: source
+  temporal:
+  - '2021-01-01T00:00:00Z'
+  - '2021-01-01T00:00:00Z'
+  source_url: https://data.geo.admin.ch/browser/index.html#/collections/ch.bafu.wald-niederschlag_sommer_2085_stark
+  landing_url: https://data.geo.admin.ch/browser/index.html#/collections/ch.bafu.wald-niederschlag_sommer_2085_stark
+  distributions: []
+licence:
+  license_ref:
+  - opendata-swiss-open
+  license_rule: fsdi-stac/Federal Office for the Environment FOEN/opendata-swiss-open
+  license:
+    spdx_id: null
+    name: 'opendata.swiss: Freie Nutzung'
+    url: https://opendata.swiss/en/terms-of-use#terms_open
+    commercial_use: true
+    distribution: true
+    derivatives: true
+    share_alike: false
+    attribution_required: false
+    tier: processing
+    attribution_modified: null
+    attribution_unmodified: null
+    terms_url: null
+  legal_status: cleared
+  decided_by: rules
+  decided_on: 2026-12-01
+verify:
+  checked_on: 2026-12-01
+  files:
+  - href: https://data.geo.admin.ch/ch.bafu.wald-niederschlag_sommer_2085_stark/wald-niederschlag_sommer_2085_stark/wald-niederschlag_sommer_2085_stark_2056.tif
+    outcome: passed
+    reason: ok
+    status: 206
+    media_type: image/tiff
+    length: 362589209
+    accept_ranges: bytes
+    partial: true
+    cors: any
+    final_host: data.geo.admin.ch
+    format:
+      format: cog
+      tiff:
+        width: 13939
+        height: 8827
+        bands: 1
+        data_type: float32
+        tiled: true
+        tile_size:
+        - 512
+        - 512
+        overviews: 6
+        epsg: 2056
+        nodata: '-3.40282306073709653e+38'
+  items: 1
+  account: none
+  data_region: null
+onboarding:
+  way: null
+  profile: null
+  notes: null

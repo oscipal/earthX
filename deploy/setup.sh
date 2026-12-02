@@ -96,9 +96,11 @@ if [ "${arrays:-0}" -gt 0 ]; then note "software RAID: $arrays arrays"; else not
 
 # --- 2. Packages ------------------------------------------------------------------------------------------------
 step "2/12 packages"
-# age: the emergency package of the secrets (M6-06, docs/betrieb.md §9.4) and, with M6-08, the backups.
+# age: the emergency package of the secrets (M6-06, docs/betrieb.md §9.4) and the backups (M6-08). rclone: the upload
+# of the backups; Ubuntu's 1.60.1 sends Content-MD5 with every single PUT, as a bucket with Object Lock wants (M6-08 §6).
 DEBIAN_FRONTEND=noninteractive apt-get update -q >/dev/null
-apt_install ca-certificates curl gnupg git jq nftables iptables unattended-upgrades smartmontools mdadm bind9-dnsutils age
+apt_install ca-certificates curl gnupg git jq nftables iptables unattended-upgrades smartmontools mdadm bind9-dnsutils age \
+  rclone
 
 # --- 3. Users and groups ----------------------------------------------------------------------------------------
 step "3/12 users: $ADMIN (sudo, SSH), $SERVICE_USER (owner of the checkouts, SSH only for release.sh)"
@@ -164,7 +166,7 @@ grep -qx "forcecommand $RELEASE_COMMAND" <<<"$(sshd -T -C "user=$SERVICE_USER,ho
   || die "sshd does not force release.sh for $SERVICE_USER"
 
 # --- 5. Host firewall -------------------------------------------------------------------------------------------
-step "5/12 firewall of the host: table inet earthx (22 limited, 80, 443)"
+step "5/12 firewall of the host: table inet earthx (22 limited, 80, 443); outbound IPv4 first"
 nft -c -f "$HERE/firewall/host.nft"
 changed=0
 put /etc/earthx/firewall.nft 0644 <"$HERE/firewall/host.nft" && changed=1
@@ -178,6 +180,17 @@ systemctl daemon-reload
 systemctl enable -q earthx-firewall.service
 if [ "$changed" -eq 1 ] || ! systemctl -q is-active earthx-firewall.service; then systemctl restart earthx-firewall.service; fi
 nft list chain inet earthx input >/dev/null
+# M6-11 (Q7 = 1): programs of the host with glibc (git, apt, curl) take IPv4 first where a name has both; GitHub has
+# IPv4 only, and the containers that read sources have IPv4 only (docs/betrieb.md, "Ausgehende Anfragen"). Written
+# whole: once one precedence line exists, glibc uses only the table of the file (gai.conf(5)).
+put /etc/gai.conf 0644 <<'EOF' || true
+# EarthX (M6-11, deploy/setup.sh): IPv4 before IPv6. glibc's default table (RFC 3484) but for ::ffff:0:0/96.
+precedence ::1/128       50
+precedence ::/0          40
+precedence 2002::/16     30
+precedence ::/96         20
+precedence ::ffff:0:0/96 100
+EOF
 
 # --- 6. Time ----------------------------------------------------------------------------------------------------
 step "6/12 time: UTC, synchronised"
@@ -204,7 +217,7 @@ EOF
 fi
 
 # --- 8. Automatic security updates ------------------------------------------------------------------------------
-step "8/12 security updates: daily; reboot at ${REBOOT_TIME} UTC when needed and no run holds $LOCK"
+step "8/12 security updates: daily; reboot at ${REBOOT_TIME} UTC when needed and no run holds $LOCK; backup timer"
 put /etc/apt/apt.conf.d/20auto-upgrades 0644 <<'EOF' || true
 APT::Periodic::Update-Package-Lists "1";
 APT::Periodic::Unattended-Upgrade "1";
@@ -234,6 +247,14 @@ else
   systemctl enable -q earthx-reboot.timer
   systemctl restart earthx-reboot.timer
 fi
+# The nightly backup (M6-08), which holds the same lock shared. It needs the secrets of docs/betrieb.md §10.3; until
+# they are there, each run fails with a line in the journal (`journalctl -u earthx-backup`), nothing else.
+put /usr/local/sbin/earthx-backup 0755 <"$HERE/backup/earthx-backup.sh" || true
+put /usr/local/lib/earthx/backup-pg-steps.sh 0644 <"$HERE/backup/pg-steps.sh" || true
+put /etc/systemd/system/earthx-backup.service 0644 <"$HERE/systemd/earthx-backup.service" || true
+put /etc/systemd/system/earthx-backup.timer 0644 <"$HERE/systemd/earthx-backup.timer" || true
+systemctl daemon-reload
+systemctl enable -q --now earthx-backup.timer
 
 # --- 9. Docker from Docker's apt repository ---------------------------------------------------------------------
 step "9/12 docker from download.docker.com"
