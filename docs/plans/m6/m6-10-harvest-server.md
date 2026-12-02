@@ -65,7 +65,7 @@ Belegstufen wie in `adr/0042`: **M** in der Sitzung gemessen, **P** im Repo gele
 | # | `harvest-cycle.ps1` | `deploy/harvest-cycle.sh` | Grund der Abweichung |
 |---|---|---|---|
 | 1 | Sperrdatei, Standby aus | eigene Sperre `flock -n` auf `/var/lib/earthx/ausgaben/lauf.lock`; gemeinsame Sperre geteilt (§4) | Linux, systemd |
-| 2 | `git`, `gh`, sauberer Checkout, `main`, `pull` | `git`, `docker`, `flock`, `jq`; Klon ist `/srv/earthx/harvest`, nie `betrieb`; sauber; `git fetch`; Branch-Basis nach R1 | kein `gh` auf dem Server; R1 |
+| 2 | `git`, `gh`, sauberer Checkout, `main`, `pull` | `git`, `docker`, `flock`, `earthx-heartbeat` (`curl`, `jq`, `openssl` mit PR 2); Klon ist `/srv/earthx/harvest`, nie `betrieb`; sauber; `git fetch`; Branch-Basis nach R1 | kein `gh` auf dem Server; R1 |
 | 3 | Docker starten, `compose up -d --build` | prüft nur, dass `postgres` des Projekts läuft und `current.env` da ist; startet nichts | die Plattform gehört dem Klon `betrieb` und `release.sh` |
 | 4 | Takt `harvest-tick` | gleich, ohne `--build` (R3) | |
 | 5 | frühere eigene PRs schließen | PR 2 (Git-Weg) | |
@@ -75,19 +75,19 @@ Belegstufen wie in `adr/0042`: **M** in der Sitzung gemessen, **P** im Repo gele
 | 9 | `sources --listing`, `harvest-spellings`, `harvest-grants`, Images neu bauen | gleich ohne Neubau; ab hier `licenses` aus dem Klon schreibgeschützt eingebunden (R2) | |
 | 10 | `harvest-report` je Quelle, `--classify` | gleich | |
 | 11 | `harvest-linkcheck`, `harvest-display`, `harvest-propose`, `harvest-registers` (je Fehler = Befund, Lauf geht weiter) | gleich | |
-| 12 | `harvest-cycle decide`, `summary` | gleich | |
+| 12 | `harvest-cycle decide`, `offene-prs.txt` (`gh pr list`), `summary` | gleich; `offene-prs.txt` erst mit PR 2 (API), `summary` liest sie optional | kein `gh` |
 | 13 | fünf Commits | gleich, dieselben Pfade und Nachrichten | |
 | 14 | Push, PR, Checks, Merge, `pull`, `compose up -d --build` | PR 1: Ende mit „Branch liegt lokal“ (R6); PR 2: Push, PR, Checks, Merge; kein `up` | Deploy über `Release` |
 | 15 | Fehler: Draft-PR mit `lauf-fehler.txt` | PR 1: Branch bleibt lokal; PR 2: Draft-PR wie M5-67 | |
 
-**Jeder Compose-Aufruf** wie `dc` im Handbuch, aber mit dem Harvest-Klon als Projektverzeichnis: `docker compose --project-directory /srv/earthx/harvest -f docker-compose.yml -f compose.prod.yaml --env-file /etc/earthx/secrets/compose.env --env-file /var/lib/earthx/release/current.env --progress quiet run --rm --no-deps …`. Schritte, die in den Klon oder den Ordner des Laufs schreiben, laufen mit `--user <uid>:<gid>` des Dienstbenutzers wie `$AsOwner` in `harvest-cycle.ps1` unter Linux; sonst gehörten die Dateien root, und der nächste `git switch` scheiterte.
+**Jeder Compose-Aufruf** wie `dc` im Handbuch, aber mit dem Harvest-Klon als Projektverzeichnis: `docker compose --project-directory /srv/earthx/harvest -f docker-compose.yml -f compose.prod.yaml --env-file /etc/earthx/secrets/compose.env --env-file /var/lib/earthx/release/current.env --progress quiet run --rm --no-deps …`. Der Ordner des Laufs liegt im Container unter `/lauf`, nicht unter `/run` wie lokal: Auf dem Server bindet jeder Schritt `/run/secrets/pgpass` ein, und Docker legte den Einhängepunkt sonst als root im Ordner des Laufs an (Review, 02.12.2026). Schritte, die in den Klon oder den Ordner des Laufs schreiben, laufen mit `--user <uid>:<gid>` des Dienstbenutzers wie `$AsOwner` in `harvest-cycle.ps1` unter Linux; sonst gehörten die Dateien root, und der nächste `git switch` scheiterte.
 
 **Wer das Skript aufruft:** `earthx-harvest.service` startet `/srv/earthx/betrieb/deploy/harvest-cycle.sh`, also die Fassung des laufenden Release, und das Skript arbeitet im Klon `harvest`. Der ganze Ablauf steht in einer Funktion, die Bash vor dem ersten Schritt vollständig liest: Ein Deploy, der den Klon `betrieb` während der Wartezeit auf die Checks auscheckt (§4), ändert den laufenden Lauf nicht [A].
 
 ### 3.2 Ausgaben, Logs
 
 - `/var/lib/earthx/ausgaben/<Tag>_<HHmm>/` (0750, `earthx`; `setup.sh` legt `ausgaben/` schon an): `protokoll.txt` mit der Ausgabe jedes Schritts, dieselben Dateien wie heute (`takt.txt`, `harvest-<quelle>.txt`, `quellen-fehler.txt`, `pr-body.md`, `ergebnis.txt` …). Nie im Repo, außer über die Commits.
-- **Journal** (Standardausgabe der Unit): nur die Zeilen des Fensters, also Schritt, Quelle, Exit-Code. Die Zeile „Grund:“ aus der Ausgabe eines Containers geht dort nur bereinigt hin: Adressen (`…://…`) und lange Hex-Folgen werden durch `<url>` bzw. `<hex>` ersetzt [A]. Volle Zeilen bleiben in `protokoll.txt`.
+- **Journal** (Standardausgabe der Unit): nur die Zeilen des Fensters, also Schritt, Quelle, Exit-Code. Die Zeile „Grund:“ aus der Ausgabe eines Containers geht dort nur bereinigt hin: Adressen (`…://…`), Hostnamen mit gängiger Endung, IPv4 und lange Hex-Folgen werden durch `<url>`, `<host>`, `<ip>` bzw. `<hex>` ersetzt [A]; nicht jeder Wortlaut einer Quelle ist damit erfasst. Volle Zeilen bleiben in `protokoll.txt`.
 - **Herzschlag-Body** bei Fehler: eine feste Zeile `FEHLER in <Schritt> (Exit <n>), Lauf <Tag>_<HHmm>` ohne Zeile aus einem Container.
 - Alte Ordner unter `ausgaben/`: bleiben; M6-09 zählt den Platz. Aufräumen nach 30 Tagen als Vorschlag im Handbuch, nicht automatisch.
 

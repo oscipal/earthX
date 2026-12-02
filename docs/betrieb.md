@@ -1053,8 +1053,8 @@ Plan `docs/plans/m6/m6-10-harvest-server.md`. `earthx-harvest.timer` startet jed
 - **Klon:** nur `/srv/earthx/harvest`, nie der Klon „Betrieb“. Basis ist der Commit des laufenden Release (`EARTHX_RELEASE_COMMIT` in `current.env`), nicht das neueste `main`; so passen Images und Regeldateien zusammen. Der Commit muss auf `main` liegen.
 - **Compose:** jeder Schritt `run --rm --no-deps` mit den Images des Release; der Lauf startet die Plattform nie und baut nichts. Ohne laufendes `postgres` beginnt er nicht. Nach dem Schritt „Lizenzen“ lesen die Schritte die Lizenzdateien des Klons (schreibgeschützt eingebunden).
 - **Sperren:** eine eigene (`/var/lib/earthx/ausgaben/lauf.lock`) gegen einen zweiten Lauf; die gemeinsame `/run/lock/earthx.lock` geteilt, bis zu 2 h Warten. Neben der Sicherung darf er laufen, nie neben Deploy oder Neustart. Ein Deploy während eines Laufs wartet bis 30 min (§4.1); ein Lauf über 04:00 UTC verschiebt den Neustart um einen Tag.
-- **Ausgaben:** `/var/lib/earthx/ausgaben/<Tag>_<Zeit>/`: `protokoll.txt` (alles, auch die vollen Zeilen der Container), je Schritt eine Datei, `pr-body.md`, `ergebnis.txt`, bei Fehlern `lauf-fehler.txt` und die Dateien `*-fehler.txt`. Ins Journal (`journalctl -t earthx-harvest`) kommen nur die Zeilen des Laufs, Adressen als `<url>` und lange Hex-Folgen als `<hex>`.
-- **Herzschlag** `harvest` (S9c, §13): `start` nach den Sperren, `ok` bei „FERTIG“, `fail` bei Fehler und bei „BELEGT“ mit einer Zeile ohne Adressen. Check beim Dienst: Periode 1 Tag, Schonfrist 10 h (§10.5 H5).
+- **Ausgaben:** `/var/lib/earthx/ausgaben/<Tag>_<Zeit>/` (im Container `/lauf`, nicht `/run` wie lokal: dort liegen auf dem Server die Secrets; ein zweiter Lauf in derselben Minute bekommt `-2`): `protokoll.txt` (alles, auch die vollen Zeilen der Container), je Schritt eine Datei, `pr-body.md`, `ergebnis.txt`, bei Fehlern `lauf-fehler.txt` und die Dateien `*-fehler.txt`. Ins Journal (`journalctl -t earthx-harvest`) kommen nur die Zeilen des Laufs, Adressen als `<url>`, Hostnamen als `<host>`, IPv4 als `<ip>` und lange Hex-Folgen als `<hex>`; das fängt das Übliche, nicht jeden Wortlaut einer Quelle.
+- **Herzschlag** `harvest` (S9c, §13): `start` nach den Sperren, `ok` bei „FERTIG“, `fail` bei jedem Fehler und bei „BELEGT“ durch Deploy oder Neustart, mit einer Zeile ohne Adressen. Kein Herzschlag bei „Ein Lauf laeuft schon“: der laufende meldet selbst. Check beim Dienst: Periode 1 Tag, Schonfrist 10 h (§10.5 H5).
 - **Takt:** `EARTHX_HARVESTER_SCHEDULE: "on"` im `harvester` (`compose.prod.yaml`) ruft **ab dem ersten Deploy** stündlich Quellen ab (Health-Check, fällige `materialize`), nicht erst mit dem ersten Harvest-Lauf. Der Schritt „Takt“ im Lauf endet sofort, wenn der `harvester` gerade taktet.
 - **Bis M6-10 PR 2:** Der Lauf endet nach seinen Commits. Der Branch `harvest/<Tag>-<HHMM>` bleibt im Klon, nichts wird gepusht; der Klon steht danach wieder auf seiner Basis. Der Timer bleibt bis dahin aus (`setup.sh` installiert ihn nur).
 
@@ -1068,11 +1068,14 @@ journalctl -t earthx-harvest -f
 | Letzte Zeile | Exit | Was tun |
 |---|---|---|
 | `FERTIG: nichts Neues, kein PR.` | 0 | nichts |
-| `FERTIG ohne Push (…): Branch … liegt im Klon. …` | 0 | nichts; bis PR 2 sieht Otto den Branch mit `git -C /srv/earthx/harvest log --oneline main..<branch>` |
-| `Ein Lauf laeuft schon.` | 4 | ein zweiter Start neben einem laufenden; nichts tun |
+| `FERTIG ohne Push (…): Branch … liegt im Klon. …` | 0 | nichts; bis PR 2 zeigt `sudo -u earthx git -C /srv/earthx/harvest log --oneline origin/main..<branch>` die Commits des Laufs |
+| `BELEGT: Ein Lauf laeuft schon.` | 4 | ein zweiter Start neben einem laufenden; nichts tun |
 | `BELEGT: …` | 4 | Deploy oder Neustart hielt die Sperre über 2 h: `release.sh status`, `cat /proc/locks`; der nächste Lauf holt nach |
-| `FEHLER in Pruefen: …` | 1 | die Zeile nennt den Grund: Klon mit Änderungen (`git -C /srv/earthx/harvest status`), kein Release (§4.1), Release-Commit nicht auf `main`, fehlende Einstellungen (§9) |
-| `FEHLER in Plattform: postgres laeuft nicht.` | 1 | `dc ps`, §13 |
+| `FEHLER in Pruefen: …` | 1 | die Zeile nennt den Grund: Klon mit Änderungen (`sudo -u earthx git -C /srv/earthx/harvest status`), kein Release (§4.1), Release-Commit nicht auf `main`, fehlende Einstellungen (§9) |
+| `FEHLER in Plattform: postgres laeuft nicht.` oder `… docker compose ps gescheitert.` | 1 | `dc ps`, §13 |
+| `FEHLER in <Schritt>: Abbruch durch ein Signal …` | 143 | Zeitlimit (14 h) oder `systemctl stop`; unten |
 | `FEHLER in <Schritt>: …` | 1 | `lauf-fehler.txt` und `protokoll.txt` im genannten Ordner; die Dateien des Laufs liegen als Commit auf dem Branch im Klon |
 
 Eine gescheiterte oder pausierte Quelle, eine gescheiterte Linkprüfung, Anzeige, Kandidaten- oder Registersuche beenden den Lauf nicht; sie stehen als `*-fehler.txt` bzw. `quellen-pause.txt` im Ordner und im Bericht des Laufs. Pausen (Exit 75) setzt der nächste Lauf fort.
+
+**Nach einem Abbruch durch ein Signal** (Zeitlimit, `systemctl stop`, Neustart von Hand): Der Lauf startet keinen Container mehr und committet nichts. Die Container von `compose run` laufen unter Docker, nicht in der Unit, und können die Sperren überdauern. Daher zuerst `docker ps --filter name=-run-` und laufende Schritte mit `docker stop` beenden. Danach `sudo -u earthx git -C /srv/earthx/harvest status`: Halbe Dateien eines Schritts verwirft Otto mit `sudo -u earthx git -C /srv/earthx/harvest checkout -- . && sudo -u earthx git -C /srv/earthx/harvest clean -fd backend/catalog docs/harvest`, sonst meldet der nächste Lauf „ungesicherte Aenderungen“.
