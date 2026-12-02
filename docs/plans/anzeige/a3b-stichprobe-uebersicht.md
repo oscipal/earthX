@@ -275,3 +275,57 @@ Verbindung. Die Prüfung des Zertifikats lockern wir nicht. Häufigste Ursache [
 das Browser selbst nachladen; ob das so ist, kann Otto im Browser oder mit einem SSL-Test sehen. Die 68 Blöcke bleiben
 `unchecked`, ohne Versuch. Es sind Prüfungen von Blöcken (seit dem 30.11. vorhanden); der Host bleibt deshalb auch nach
 F16 geschützt. Nach F16 nicht mehr geschützt wäre `mdi.niedersachsen.de` (46 Proben ohne Antwort, kein Block).
+
+## 12. F17: `robots.txt` mit Fingerabdruck merken (gebaut, zweiter PR)
+
+**Anlass:** Im Harvest vom 01.12. blieben 702 Blöcke von `komserv4gdi.service24.rlp.de` ungeprüft, weil dessen
+`robots.txt` den Pfad von `GetMap` verbietet. Sie kamen in jedem Lauf wieder.
+
+**Was gebaut ist:**
+- **Speicher:** Migration `045_display_robots.sql`, Tabelle `earthx_display_robots` mit Host, SHA-256 der
+  `robots.txt` und Zeitpunkt. Sie enthält nur Host und Hash, keine Adresse und keinen Regeltext; der Rückweg liegt unter
+  `down/`.
+- **`gateway`:** `robots_fingerprint(host)` gibt den SHA-256 der gelesenen `robots.txt` zurück; `read_robots(host)`
+  liest nur `robots.txt` (Allowlist und Takt wie immer) und gibt den Fingerabdruck zurück. Ohne Regeln, also bei `4xx`
+  oder wenn die Datei nicht lesbar ist, gibt es keinen Fingerabdruck.
+- **Ablauf eines Laufs:**
+  1. Zu Beginn liest der Lauf je gemerktem Host einmal `robots.txt`, eine Anfrage je Host.
+  2. **Fingerabdruck gleich:** Einträge, deren Probe `robots.txt` verbot, stoppen in der Warteschlange als `robots_known`.
+     Blöcke, deren Kacheln `robots.txt` verbot (`unchecked robots`), werden nicht gefragt. Ihr letztes Ergebnis bleibt
+     stehen, es zählt kein Versuch und nichts für den Schutz.
+  3. **Fingerabdruck anders:** Beide werden sofort neu geprüft, ohne Wartefrist. Verbietet die neue `robots.txt` nichts
+     mehr, wird der Host vergessen.
+  4. **Nicht lesbar:** Der Lauf fragt wie bisher, und der Host bleibt gemerkt.
+  5. Jede Probe oder Prüfung, die `robots.txt` verbietet, merkt den Host mit dem Fingerabdruck dieser Datei.
+- **Abweichung vom Vorschlag in §5:** keine Frist von 30 Tagen. Bei gleicher `robots.txt` fällt die Antwort für denselben
+  Pfad gleich aus, eine Frist brächte nichts. Eine Notiz `robots` wartet deshalb nicht mehr `retry_days` und zählt nicht
+  nach Regel 17. `pin` fragt trotzdem.
+- **Gezählt:** `robots_read` (gemerkte Hosts mit `same`, `changed`, `unreadable`), `robots_held` (nicht gefragte Blöcke
+  je Host); Einträge unter „Gestoppt“ als `robots_known`.
+- **Logs:** nur die Gateway-Zeile von `robots.txt` mit Host und Pfad, keine Kennung, keine Adresse, keine AOI.
+
+## 13. Harvest vom 01.12.2026: vier Fragen von Otto [P, aus `display.json` und dem Code]
+
+1. **Stapel govdata genau 1 000:** Eine Obergrenze je Profil und Lauf gibt es für den Stapel nicht. `per_run` (2 000 für
+   `map-wms`) begrenzt nur die Proben, `max_new_per_source` (5 000) würde den Stapel anhalten, nicht kürzen.
+   - Die 1 000 sind Zufall: 1 264 bestanden, davon 207 bei geschützten Hosts und 7 zurückgestellt, bleiben 1 050 =
+     1 000 + 50.
+   - Die bestandenen Blöcke geschützter Hosts bleiben `display_review` und sind im nächsten Lauf wieder fällig.
+2. **Geschützt, obwohl F16 nur geprüfte Blöcke zählt:** Bei diesen Hosts sind es geprüfte Blöcke, keine Proben.
+   - Die 85 bei `gdiserv.bayern.de` und die 23 bei `wms.geo.sh.ch` stehen in `missed`, also in der Prüfung. Die 68 bei
+     `geodaten.statistik.rlp.de` sind Blöcke vom 30.11.
+   - Ohne Antwort zählt für den Schutz ab 5 (`guard_min_unanswered`), F16 ändert daran nichts.
+   - Ruhe bei `gdiserv` und `wms.geo.sh.ch`: der Unterbrecher nach drei Zeitüberschreitungen in Folge (Probelauf:
+     `timeout` 6 bzw. 4), wie in §10 beschrieben.
+   - Ruhe bei `statistik.rlp.de`: `robots.txt` nicht lesbar (TLS, §11).
+   - **[A]** Die Übersichten mit 512 px sind schwerere Anfragen als Kacheln und könnten langsame Dienste öfter in die
+     Zeitüberschreitung bringen. Das Log zeigt nicht, welche Anfrage es war.
+3. **52 WMTS „waiting“:** Alle 52 bekamen am 30.11. eine Notiz, meist `no_3857`, wie im Probelauf von A3 38 von 40.
+   - Eine Notiz wartet `retry_days` (7) bis zum nächsten Versuch, höchstens dreimal (Regel 17). Ab dem 07.12. werden sie
+     neu geprüft.
+   - Ohne EPSG:3857 bleibt es bei der Notiz, bis A11 umprojiziert.
+4. **`overview: unusable` 1 221:** Die Übersicht brachte kein Bild, meist weil der Block gar keine Antwort bekam: 702
+   `robots`, 547 Host ruht, 8 ohne Verbindung, 4 `gateway`, 1 `http_500`.
+   - Die Summe dieser 1 262 übersteigt 1 221; die übrigen 41 fallen vermutlich unter `none` (97 insgesamt) [A].
+   - Dienste, die geantwortet, aber kein Bild der Übersicht geliefert haben, gibt es also kaum [A]. Kein Problem.
+   - Mit F17 fallen die 702 Blöcke von `komserv4gdi` ab dem zweiten Lauf aus der Prüfung und damit aus der Zahl.
