@@ -80,6 +80,9 @@ class Found:
     attribution: str | None = None
     alias: bool = False
     whole: bool = False
+    #: Whether a layer of the block has a time axis (``Dimension`` named ``time``). Only counted, never used (A12a, T-b,
+    #: Otto 02.12.2026): the tile is asked for without ``TIME``, as the service answers it by default.
+    time_axis: bool = False
 
 
 class Refusal(str):
@@ -264,6 +267,8 @@ class _Layer:
     title: str | None = None
     #: Whether a named layer encloses it: the service draws it with that layer already.
     inside_named: bool = False
+    #: Whether it or a layer enclosing it names a time dimension (a WMS layer inherits its parents' dimensions).
+    time_axis: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -273,6 +278,11 @@ class _Inherited:
     styles: tuple[tuple[str, str | None], ...] = ()
     attribution: str | None = None
     zooms: tuple[int | None, int | None] = (None, None)
+    time_axis: bool = False
+
+
+def _is_time(name: str | None) -> bool:
+    return (name or "").strip().casefold() == "time"
 
 
 def _wms_bounds(layer: Element) -> Bounds | None:
@@ -318,10 +328,11 @@ def _wms_layers(element: Element, inherited: _Inherited, depth: int, inside_name
         frozenset(codes), _wms_bounds(element) or inherited.bounds, tuple(styles),
         _attribution(_text(element, "Attribution", "Title")) or inherited.attribution,
         _wms_zooms(element, inherited.zooms),
+        inherited.time_axis or any(_is_time(d.get("name")) for d in _kids(element, "Dimension")),
     )
     name = _text(element, "Name")
     yield _Layer(name, depth, own.codes, own.bounds, own.styles, own.attribution, own.zooms, _text(element, "Title"),
-                 inside_named)
+                 inside_named, own.time_axis)
     for child in _kids(element, "Layer"):
         yield from _wms_layers(child, own, depth + 1, inside_named or name is not None)
 
@@ -426,7 +437,8 @@ def read_wms(body: bytes, href: str, title: str | None = None) -> Found | str:
         DisplayKind.MAP_WMS, endpoint, _version(endpoint, names, style, image, legend, bounds, low, high, attribution),
         layer=names, style=style, format=image, legend=legend, bounds=bounds, min_zoom=low, max_zoom=high,
     )
-    return Found(address, attribution, alias=crs != WEB_MERCATOR, whole=_param(href, "layers") is None and len(chosen) > 1)
+    return Found(address, attribution, alias=crs != WEB_MERCATOR, whole=_param(href, "layers") is None and len(chosen) > 1,
+                 time_axis=any(layer.time_axis for layer in chosen))
 
 
 # --- WMTS -----------------------------------------------------------------------------------------------------------
@@ -620,4 +632,5 @@ def read_wmts(body: bytes, href: str, title: str | None = None) -> Found | str:
         layer=name, style=style_id, format=image, tile_matrix_set=grid.identifier, legend=legend, bounds=bounds,
         min_zoom=low, max_zoom=high,
     )
-    return Found(address, alias=grid.crs != WEB_MERCATOR)
+    return Found(address, alias=grid.crs != WEB_MERCATOR,
+                 time_axis=any(_is_time(_text(d, "Identifier")) for d in _kids(layer, "Dimension")))

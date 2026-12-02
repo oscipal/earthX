@@ -37,7 +37,7 @@ from earthx.catalog.datasets import registry
 from earthx.catalog.display import read_display_rules
 from earthx.catalog.display_approvals import read_display_approvals
 from earthx.catalog.display_checks import apply_display_approvals, apply_display_changes
-from earthx.catalog.display_store import apply_display_licences
+from earthx.catalog.display_store import apply_display_licences, apply_search_extents
 from earthx.catalog.embedding import MODEL_ENV, load_embedder
 from earthx.catalog.licences import load_licences
 from earthx.catalog.listed import BlockScope, load_blocked, load_catalog_tags, load_listed, load_regions
@@ -135,6 +135,8 @@ def main() -> int:
                 blocked_hosts = [line.host for line in blocklist if line.scope is BlockScope.HOST and line.host]
                 display_approved = apply_display_approvals(conn, display_approvals, blocked_hosts)
                 display_changed = apply_display_changes(conn)
+                # The box a search for map images meets (A12a): after the blocks of tombstones are gone.
+                display_extents = apply_search_extents(conn)
             with step("search index of listed entries"):
                 # Last: the listed entries of the index are the ones published now.
                 listed_index = write_listed_search_index(conn, full_ids)
@@ -188,6 +190,7 @@ def main() -> int:
     for name in display_approved.stale:
         print(f"display approval not applied, its stack changed since: approvals/display/{name}.yaml")
     print(f"display blocks hidden for a change of licence or publisher: {display_changed}")
+    print(f"display block search extents written: {display_extents}")
     step.print()
     return 0
 

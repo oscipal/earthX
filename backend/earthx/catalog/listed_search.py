@@ -26,6 +26,7 @@ from earthx.catalog.health_checks import LISTED_HEALTH
 from earthx.catalog.listed import sort_title
 
 __all__ = [
+    "ALSO_AT",
     "Gone",
     "ListedFilter",
     "ListedRow",
@@ -68,7 +69,7 @@ class Gone:
 #: The places a dataset is also listed at (M5-20 plan §8, F4 = 1): the link and the files of every duplicate of the
 #: entry, added when it is served, so that a change of a duplicate needs no rewrite of the main entry. Absent where
 #: there is none.
-_ALSO_AT = """
+ALSO_AT = """
     CASE WHEN EXISTS (SELECT 1 FROM public.earthx_listed_entry d WHERE d.duplicate_of = e.dataset_id
                       AND d.state = 'duplicate')
     THEN jsonb_build_object('earthx:also_at', (
@@ -116,7 +117,7 @@ async def listed_page(conn: Any, where: ListedFilter, *, after: tuple[str, str] 
     # sort, the documents of a city's 22 000 matches cost a third of a second (plan §8).
     statement = sql.SQL(
         "SELECT e.sort_title, e.dataset_id, e.content || jsonb_build_object('earthx:regions', to_jsonb(e.regions)) || "
-        + _ALSO_AT
+        + ALSO_AT
         + " || "
         + LISTED_HEALTH
         + " || "
@@ -171,7 +172,7 @@ async def listed_documents(conn: Any, ids: Sequence[str]) -> dict[str, dict[str,
     async with conn.cursor() as cur:
         await cur.execute(
             "SELECT dataset_id, content || jsonb_build_object('earthx:regions', to_jsonb(regions)) || "
-            + _ALSO_AT
+            + ALSO_AT
             + " || "
             + LISTED_HEALTH
             + " || "
@@ -187,7 +188,7 @@ async def listed_entry(conn: Any, dataset_id: str) -> dict[str, Any] | Gone | No
     async with conn.cursor() as cur:
         await cur.execute(
             "SELECT state, content || jsonb_build_object('earthx:regions', to_jsonb(regions)) || "
-            + _ALSO_AT
+            + ALSO_AT
             + " || "
             + LISTED_HEALTH
             + " || "

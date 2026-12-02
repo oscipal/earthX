@@ -405,6 +405,19 @@ def without_3857(display: Mapping[str, Any] | None) -> tuple[int, int]:
     return sum(n for k, r, n in rows if k in _OPEN_CLASSES and r in NO_3857), probed
 
 
+#: The threshold of a task of its own for TIME in the block (A12 plan F4 = 1, Otto 02.12.2026): more than this share of the
+#: map services probed to a block (K1–K5), or more than this many, have a time axis.
+TIME_SHARE = 0.05
+TIME_ENTRIES = 500
+_BLOCK_RESULTS = frozenset({"block", "whole_service", ALIAS_3857, f"whole_service_{ALIAS_3857}"})
+
+
+def with_time_axis(display: Mapping[str, Any] | None) -> tuple[int, int]:
+    """Of the map services of this run probed to a block: how many have a time axis, and how many were probed to a block."""
+    probed = sum(n for p, _, r, n in (display or {}).get("probed") or [] if p.startswith("map-") and r in _BLOCK_RESULTS)
+    return sum(n for _, _, n in (display or {}).get("time_axes") or []), probed
+
+
 def display_findings(display: Mapping[str, Any] | None) -> list[Finding]:
     """The guarded hosts and profiles of the display check (rule 2) and a stack that stays pending (adr/0039 §8.4)."""
     found = []
@@ -471,6 +484,11 @@ def display_file(display: Mapping[str, Any]) -> str:
     missing, probed = without_3857(display)
     lines.append(f"- K1/K2 zusammen: {missing} von {probed} geprobten Kartendiensten (Schwelle `adr/0039` §4.1:"
                  f" mehr als {A11_SHARE:.0%} oder mehr als {A11_ENTRIES})")
+    lines += ["", "## Zeitachse (TIME) je Profil und Lizenzklasse, nur gezählt", ""]
+    lines += [f"- {p} {k}: {n}" for p, k, n in display.get("time_axes") or []] or ["- keine"]
+    with_axis, blocks = with_time_axis(display)
+    lines.append(f"- K1–K5 zusammen: {with_axis} von {blocks} Kartendiensten mit Block (Schwelle für eine Aufgabe TIME im"
+                 f" Block, `a12-anzeige-in-der-suche.md` F4: mehr als {TIME_SHARE:.0%} oder mehr als {TIME_ENTRIES})")
     lines += ["", "## Einzelheiten der Notizen", ""]
     lines += [f"- {p} {r} {d}: {n}" for p, r, d, n in display.get("note_details") or []] or ["- keine"]
     lines += ["", "## Prüfung je Profil, Ergebnis und Grund", ""]

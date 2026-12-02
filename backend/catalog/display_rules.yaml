@@ -56,3 +56,8 @@ max_per_host: 500
 # A host whose robots.txt asks for a Crawl-delay above this many seconds gets no map image (A3 F11, Otto 30.11.2026):
 # the probe notes crawl_delay, and a block whose tile host asks for it fails its check.
 max_crawl_delay: 1.0
+# A search for map images (Collection Search with display) orders the hits by how well their extent fits the area, and
+# by title where there are more hits than this (A12 plan F3 = 1, Otto 02.12.2026): the rank is worked out for every hit,
+# 0.4 to 4 s at 10^6 visible blocks. The same limit as the exact count of numberMatched. To be measured again once there
+# are more than 10^4 visible blocks.
+search_rank_up_to: 10000

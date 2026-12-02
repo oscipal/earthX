@@ -429,3 +429,20 @@ def test_the_display_check_stands_in_the_files_of_a_run_as_counts() -> None:
     assert "- other.example.org map-wms empty: 1" in details
     assert display_lines(None) == [] and "Kein Stapel." in display_lines({**DISPLAY, "file": None, "decision": None})
     assert "Trockenlauf ohne Datei: bleibt pending" in "\n".join(display_lines({**DISPLAY, "file": None}))
+
+
+def test_the_time_axes_are_counted_in_the_file_of_the_run_against_the_services_probed_to_a_block() -> None:
+    from earthx.discovery.cycle import TIME_ENTRIES, TIME_SHARE, display_file, with_time_axis
+
+    run = {**DISPLAY, "probed": [["map-wms", "K1", "block", 6], ["map-wms", "K1", "whole_service_3857_alias", 2],
+                                 ["map-wmts", "K2", "3857_alias", 2], ["map-wms", "K1", "no_3857", 5],
+                                 ["vector-file", "K1", "block", 9]],
+           "time_axes": [["map-wms", "K1", 1], ["map-wmts", "K2", 1]]}
+    assert with_time_axis(run) == (2, 10)  # notes and the vector profile are no map service probed to a block
+    assert with_time_axis(None) == (0, 0) and with_time_axis({**run, "time_axes": None}) == (0, 10)
+    details = display_file(run)
+    assert "## Zeitachse (TIME) je Profil und Lizenzklasse, nur gezählt" in details
+    assert "- map-wms K1: 1" in details and "- map-wmts K2: 1" in details
+    assert "K1–K5 zusammen: 2 von 10 Kartendiensten mit Block" in details
+    assert f"mehr als {TIME_SHARE:.0%} oder mehr als {TIME_ENTRIES}" in details
+    assert "Zeitachse (TIME) je Profil und Lizenzklasse, nur gezählt\n\n- keine" in display_file(DISPLAY)
