@@ -284,6 +284,16 @@ Der Weg zum Einspielen steht in `m6-08-sicherung.md` §3a, §4c und `docs/betrie
 
 Scheitert eine Annahme, endet der Lauf mit `FEHLER in Git` bzw. `Merge` und dem HTTP-Status; nichts wird ohne grüne Checks gemergt.
 
+**Nach dem Review (Subagent, 02.12.2026):**
+- Der Check ist auch dann streng, wenn die App **Absender** des Ereignisses ist (Push in einen fremden PR, neue Base). Er läuft bei `edited` neu, so dass ein Wechsel der Base auf `main` neu geprüft wird.
+- Die alten Zeilen in `licenses/` kommen aus der **Merge-Basis**, `terms.yaml` und `grant-to-all.yaml` aus `main`. Der Branch beginnt beim Release, und eine neue Zeile in `main` war sonst eine falsche Ablehnung.
+- **PR-Text:** höchstens 200 Zeilen Lizenzänderungen, das Ganze unter 60 000 Zeichen. Ein neu geschriebenes `grants/*.yaml` sprengte sonst das Limit von GitHub (422), und der Branch blieb ohne PR.
+- Der Credential-Helper antwortet nur für `https://github.com`; `origin` muss https sein.
+- Die Client-ID wird gelesen wie in `check-secrets.sh` (Anführungszeichen, CR).
+- Es zählen nur Check-Runs von GitHub Actions; Nummer und sha aus der API werden vor der Nutzung geprüft.
+- Beim gescheiterten Push steht der Grund in `protokoll.txt` statt einer fremden Zeile.
+- Bei R12 Option 1 gehört der Folge-PR zum Go-Live (`docs/betrieb.md` §10.5 H8).
+
 **R12 — Darf die App die Checks lesen?** Der Lauf liest `GET /repos/…/commits/<sha>/check-runs` mit dem Token der Installation. Ob dafür *Checks: Read-only* nötig ist oder bei einem öffentlichen Repo `metadata` reicht, ließ sich in der Sitzung nicht nachlesen.
 1. Die App bekommt zusätzlich *Checks: Read-only* (nur lesen, ändert nichts am Repo); das Token wird dann auch auf `checks: read` eingeschränkt (ein kleiner Folge-PR, eine Zeile in `app_token`) **(Empfehlung)**
 2. Ohne *Checks*; H8 zeigt, ob es reicht. Wenn nicht („nicht lesbar“), wie 1
