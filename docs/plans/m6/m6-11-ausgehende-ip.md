@@ -248,6 +248,7 @@ Erwartet: 52 Zeilen `ok`, darunter acht `Seite: …` und sieben `/about/crawler 
 - **Erlaubnis Otto:** In `ci.yml` nur die Platzhalter-Zeilen dieses Schritts. Ergänzt ist eine Zeile (`EARTHX_PUBLIC_NAME`, `EARTHX_CONTACT`, `EARTHX_SERVER_NAME`), sonst nichts. Der Schritt lief in der Sitzung mit derselben Skriptzeile durch (Exit 0).
 - **Test:** `test_compose_prod.py` gleicht jede Pflichtvariable `${X:?…}` aus `compose.prod.yaml` mit den Platzhaltern dieses Schritts ab und verlangt umgekehrt, dass der Schritt nichts setzt, was die Überlagerung nicht liest. Gegenprobe: mit der Fassung von `ci.yml` ohne die neue Zeile nennt er genau die drei Namen.
 - **Merge von `main`** (mit A4): Konflikte nur in `test_deploy_check_secrets.py` (Zeilennummer 17 statt 14 bzw. 16: ein Image mehr und drei Werte mehr) und `test_deploy_release.py` (beide Tests behalten). Der Test der Abrufwege der Seite meldete A4s neuen Weg `readers.vector_source.fetch_source` (Vektordatei im `worker` herunterladen: eine Anfrage auf einmal, 1 s Abstand, Takt über Postgres, `robots.txt`, 429 nicht wiederholt, Abbruch bei `Crawl-delay` über 1 s). Die Seite nennt ihn jetzt; beide Zahlen prüft der Test gegen `readers.vector_source`. **Die Vorlage der Seite hat sich damit geändert, die Caddyfile nicht;** `check.sh` in der Sitzung: 52 × `ok`, `alles ok`.
+- **Probe `m6-11-proxy`** bei Otto (Stand `5a38edfd`): 52 × `ok`, `alles ok`, zurück auf `main`.
 
 ## 8. Entscheidungen in der Umsetzung (Claude, gelten bis Otto widerspricht)
 
