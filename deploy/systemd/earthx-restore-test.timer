@@ -1,0 +1,11 @@
+# On the first Sunday of each month at 05:15 UTC (N5 = 1), after the reboot window at 04:00. Persistent: a test
+# missed while the server was off runs right after the next boot. Installed by deploy/setup.sh.
+[Unit]
+Description=EarthX monthly restore test of the newest backup
+
+[Timer]
+OnCalendar=Sun *-*-01..07 05:15:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target

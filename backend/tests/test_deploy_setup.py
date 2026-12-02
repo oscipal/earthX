@@ -361,7 +361,7 @@ def test_neither_nftables_service_nor_ufw_manages_the_firewall() -> None:
     "rclone",
     'put /usr/local/sbin/earthx-backup 0755 <"$HERE/backup/earthx-backup.sh"',
     'put /usr/local/lib/earthx/backup-pg-steps.sh 0644 <"$HERE/backup/pg-steps.sh"',
-    "systemctl enable -q --now earthx-backup.timer",
+    "systemctl enable -q --now earthx-backup.timer earthx-restore-test.timer",
 ])
 def test_a_required_step_is_there(needle: str) -> None:
     assert needle in text(SETUP)

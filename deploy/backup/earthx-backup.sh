@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Nightly backup of the database to Scaleway (M6-08; docs/plans/m6/m6-08-sicherung.md §3, docs/betrieb.md §12).
+# Backup of the database to Scaleway and its restore (M6-08; docs/plans/m6/m6-08-sicherung.md §3, §4; docs/betrieb.md
+# §12).
 #
-#   earthx-backup backup
+#   earthx-backup backup | restore-test | restore [<stamp>]
 #
 # Run by earthx-backup.service as earthx (in the group docker, owner of the secrets); deploy/setup.sh installs it as
 # /usr/local/sbin/earthx-backup and pg-steps.sh next to it. Dumps the roles and the database inside the running
@@ -9,8 +10,15 @@
 # the disk, and uploads them with a manifest of row counts to a bucket with Object Lock (COMPLIANCE, 30 days). The
 # manifest goes last: a set without one is incomplete. On success a heartbeat (M6-09), if its file holds a URL.
 #
+# restore-test (monthly, earthx-restore-test.service): the newest complete set into a throwaway container from the
+# image of the running postgres, on an internal network; counts against the manifest, pg_amcheck, catalog-load with
+# the image of the running api; RPO and RTO. The container, its volume and the network are gone afterwards.
+# restore (by hand, after a total loss, docs/betrieb.md §6): the same way into the postgres of the platform, which
+# must run alone and hold no table yet.
+#
 # Prints steps, sizes, counts and times; never a value of a secret, the bucket, an address or a value of a row.
-# Exit 0: done; 1: failed, nothing complete uploaded; 2: wrong arguments; 4: the shared lock stayed held.
+# Exit 0: done; 1: failed (backup: nothing complete uploaded; restore: see the message); 2: wrong arguments;
+# 4: the shared lock stayed held.
 set -euo pipefail
 export LC_ALL=C
 
@@ -31,9 +39,14 @@ HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 PG_STEPS=${EARTHX_BACKUP_PG_STEPS:-$HERE/pg-steps.sh}
 [ -f "$PG_STEPS" ] || PG_STEPS=/usr/local/lib/earthx/backup-pg-steps.sh
 
+# The throwaway container and network of a restore test carry this label; whatever has it is removed.
+RESTORE_LABEL=earthx.restore-test
+# Seconds the throwaway postgres may take to set its cluster up.
+READY_WAIT=${EARTHX_BACKUP_READY_WAIT:-180}
+
 log() { printf '%s\n' "$*"; }
 die() { printf 'earthx-backup: %s\n' "$*" >&2; exit 1; }
-usage() { sed -n '4p' "$0" | sed 's/^# *//' >&2; exit 2; }
+usage() { grep -m1 '^#   earthx-backup ' "$0" | sed 's/^# *//' >&2; exit 2; }
 
 # setting NAME: the value from the settings file, read as text (never sourced), as check-secrets.sh does.
 setting() {
@@ -76,12 +89,33 @@ preflight() {
   age-keygen -y "$IDENTITY" 2>/dev/null | grep -qxF -- "$RECIPIENT" \
     || die "backup/age_recipient belongs to no key in backup/age_identity"
   [ -f "$LOCK" ] || die "the shared lock $LOCK is missing (deploy/setup.sh, tmpfiles)"
-  POSTGRES=$(docker ps -q --filter "label=com.docker.compose.project=$PROJECT" \
-    --filter label=com.docker.compose.service=postgres --filter status=running)
-  [ -n "$POSTGRES" ] || die "the postgres container of project $PROJECT does not run"
-  [ "$(wc -l <<<"$POSTGRES")" -eq 1 ] || die "more than one postgres container in project $PROJECT"
+  POSTGRES=$(service_container postgres) || die "the postgres container of project $PROJECT does not run"
   PG_IMAGE=$(docker inspect --format '{{.Config.Image}}' "$POSTGRES")
   [ -d "$WORK_ROOT" ] || die "work directory $WORK_ROOT missing (StateDirectory of the unit)"
+}
+
+# service_container SERVICE: the id of the one running container of that compose service; fails for none or more.
+service_container() {
+  local ids
+  ids=$(docker ps -q --filter "label=com.docker.compose.project=$PROJECT" \
+    --filter "label=com.docker.compose.service=$1" --filter status=running)
+  [ -n "$ids" ] && [ "$(wc -l <<<"$ids")" -eq 1 ] || return 1
+  printf '%s' "$ids"
+}
+
+# container_env ID NAME: a variable of the container's configuration (POSTGRES_USER, POSTGRES_DB: no secrets).
+container_env() {
+  docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$1" | sed -n "s/^$2=//p" | head -n1
+}
+
+# take_lock -s|-x: the shared lock for the rest of the script, waiting at most LOCK_WAIT seconds; exit 4 if held.
+take_lock() {
+  exec 9<"$LOCK"
+  log "lock: waiting for the shared lock (at most ${LOCK_WAIT}s)"
+  if ! flock "$1" -w "$LOCK_WAIT" 9; then
+    printf 'earthx-backup: busy: %s\n' "another run holds $LOCK" >&2
+    exit 4
+  fi
 }
 
 # in_postgres STEP: runs a step of pg-steps.sh in the postgres container; stdin and stdout pass through.
@@ -126,12 +160,7 @@ cmd_backup() {
   local started stamp work t parts=() n part uploaded lines tables rows size free need
   started=$(date +%s)
   preflight
-  exec 9<"$LOCK"
-  log "lock: waiting for the shared lock (at most ${LOCK_WAIT}s)"
-  if ! flock -s -w "$LOCK_WAIT" 9; then
-    printf 'earthx-backup: busy: a deploy or a reboot still holds %s\n' "$LOCK" >&2
-    exit 4
-  fi
+  take_lock -s
 
   size=$(in_postgres size) || die "size of the database unknown"
   [[ $size =~ ^[0-9]+$ ]] || die "size of the database unknown"
@@ -198,8 +227,203 @@ cmd_backup() {
   heartbeat monitoring/backup_heartbeat_url
 }
 
-[ "$#" -eq 1 ] || usage
-case $1 in
-  backup) cmd_backup ;;
+# list_sets: reads the bucket once. STAMPS: complete sets (with manifest), oldest first; ALL_STAMPS: every set.
+list_sets() {
+  LISTING=$(s3 lsf "sicherung:$BUCKET/$PREFIX/" --recursive --files-only) || die "list: the bucket cannot be listed"
+  ALL_STAMPS=$(cut -d/ -f1 <<<"$LISTING" | grep -E '^[0-9]{8}T[0-9]{6}Z$' | sort -u || true)
+  STAMPS=$(grep -E '^[0-9]{8}T[0-9]{6}Z/manifest\.age$' <<<"$LISTING" | cut -d/ -f1 | sort -u || true)
+  [ -n "$STAMPS" ] || die "list: no complete set in the bucket"
+}
+
+# epoch STAMP: seconds since 1970 of a stamp YYYYMMDDTHHMMSSZ.
+epoch() { date -u -d "${1:0:4}-${1:4:2}-${1:6:2} ${1:9:2}:${1:11:2}:${1:13:2}" +%s; }
+
+# rpo: the age of the newest complete set and the largest gap between complete sets in the last 31 days, up to now;
+# the age of the oldest set still listed (over 33 days: the lifecycle does not expire, plan §7 O-S2).
+rpo() {
+  local now stamp at prev="" gap=0 newest oldest
+  now=$(date +%s)
+  for stamp in $STAMPS; do
+    at=$(epoch "$stamp")
+    [ "$at" -ge $((now - 31 * 86400)) ] || continue
+    if [ -n "$prev" ] && [ $((at - prev)) -gt "$gap" ]; then gap=$((at - prev)); fi
+    prev=$at
+  done
+  newest=$(tail -n1 <<<"$STAMPS")
+  [ -n "$prev" ] || prev=$(epoch "$newest")
+  if [ $((now - prev)) -gt "$gap" ]; then gap=$((now - prev)); fi
+  oldest=$(head -n1 <<<"$ALL_STAMPS")
+  log "rpo: newest set $(((now - $(epoch "$newest")) / 3600)) h old, largest gap in 31 days $((gap / 3600)) h"
+  log "sets: $(wc -l <<<"$STAMPS") complete, $(wc -l <<<"$ALL_STAMPS") in all, oldest $(((now - $(epoch "$oldest")) / 86400)) days old"
+  if [ $((now - $(epoch "$oldest"))) -gt $((33 * 86400)) ]; then
+    log "WARNING: a set older than 33 days is still listed; check the lifecycle (docs/betrieb.md §10.3 step 12)"
+  fi
+}
+
+# fetch STAMP DIR: downloads every object of the set (GetObject; rclone lists first, ListBucket).
+fetch() {
+  local file
+  while IFS= read -r file; do
+    [ -n "$file" ] || continue
+    s3 copyto "sicherung:$BUCKET/$PREFIX/$file" "$2/${file#*/}" || die "download of ${file#*/} failed"
+  done < <(grep "^$1/" <<<"$LISTING")
+  if [ ! -f "$2/manifest.age" ] || [ ! -f "$2/globals.sql.age" ] || [ ! -f "$2/db.dump.age.000" ]; then
+    die "set $1 is incomplete"
+  fi
+}
+
+# manifest DIR: the decrypted manifest; meta MANIFEST KEY: one of its meta values.
+manifest() { age -d -i "$IDENTITY" "$1/manifest.age" || die "the manifest does not decrypt with backup/age_identity"; }
+meta() { awk -F'\t' -v key="$2" '$1 == "meta" && $2 == key { print $3 }' <<<"$1"; }
+
+# load_set DIR TARGET: roles and database of the set in DIR into the container TARGET (pg-steps.sh restore-globals,
+# restore); decrypted only in the pipe.
+load_set() {
+  local t
+  t=$(date +%s)
+  age -d -i "$IDENTITY" "$1/globals.sql.age" | in_container "$2" restore-globals || die "restore: the roles failed"
+  log "roles: $(since "$t") s"
+  t=$(date +%s)
+  if ! cat "$1"/db.dump.age.* | age -d -i "$IDENTITY" | in_container "$2" restore; then
+    # A full disk stops the server with PANIC, a full /dev/shm an index build; the log says which, without rows.
+    docker logs "$2" 2>&1 | grep -E 'PANIC|No space left on device|could not (write|extend|resize)' | head -n 3 \
+      | cut -c1-200 | sed 's/^/restore: server: /' | in_container "$2" reason || true
+    die "restore: the database failed"
+  fi
+  log "data: $(since "$t") s"
+}
+
+in_container() {
+  local target=$1
+  shift
+  docker exec -i -u postgres "$target" bash -c "$(<"$PG_STEPS")" pg-steps "$@"
+}
+
+# compare_counts MANIFEST TARGET DIR: the rows of every table in TARGET against the manifest; 1 on any difference.
+compare_counts() {
+  awk -F'\t' '$1 == "count" { print $2 "\t" $3 }' <<<"$1" | sort >"$3/want.counts"
+  in_container "$2" count | cut -f2- | sort >"$3/got.counts" || die "count: the copy cannot be counted"
+  PGUSER=- PGDATABASE=- bash "$PG_STEPS" compare "$3/want.counts" "$3/got.counts" | tr '\t' ' '
+}
+
+remove_throwaways() {
+  local ids
+  ids=$(docker ps -aq --filter "label=$RESTORE_LABEL")
+  # shellcheck disable=SC2086 # one id per word
+  [ -z "$ids" ] || docker rm -f -v $ids >/dev/null
+  ids=$(docker network ls -q --filter "label=$RESTORE_LABEL")
+  # shellcheck disable=SC2086
+  [ -z "$ids" ] || docker network rm $ids >/dev/null
+}
+
+cmd_restore_test() {
+  local t0 t stamp work copy net search_image man size free need ready same=0 sound=0 loaded=0 check copy_options
+  preflight
+  local api
+  api=$(service_container api) || die "the api container does not run; its image is the image of catalog-load"
+  search_image=$(docker inspect --format '{{.Config.Image}}' "$api")
+  take_lock -s
+  remove_throwaways
+  list_sets
+  rpo
+  stamp=$(tail -n1 <<<"$STAMPS")
+  work=$WORK_ROOT/restore-$stamp
+  copy=earthx-restore-$stamp
+  net=earthx-restore-$stamp
+  mkdir -m 0700 "$work"
+  # shellcheck disable=SC2064 # the names are fixed now
+  trap "remove_throwaways; rm -rf -- '$work'" EXIT
+  log "restore-test $stamp"
+
+  t0=$(date +%s)
+  fetch "$stamp" "$work"
+  man=$(manifest "$work")
+  log "download: $(bytes "$work"/*.age "$work"/db.dump.age.*) bytes, $(since "$t0") s"
+  size=$(meta "$man" database_bytes)
+  [[ $size =~ ^[0-9]+$ ]] || die "the manifest has no size of the database"
+  free=$(df --output=avail -B1 "$(docker info --format '{{.DockerRootDir}}')" | tail -n1 | tr -d ' ')
+  # The copy with its indexes, WAL up to 1 GB, the mapped segment of an index build (1 GB, COPY_OPTIONS), margin.
+  need=$((size * 2 + 3221225472))
+  if [[ ! $free =~ ^[0-9]+$ ]] || [ "$free" -lt "$need" ]; then
+    die "not enough space for the copy: $((need / 1048576)) MB wanted"
+  fi
+  if [ "$(meta "$man" postgres_image)" = "$PG_IMAGE" ]; then log "image: the postgres of the backup"
+  else log "image: the postgres now running, not the one of the backup"; fi
+
+  docker network create --internal --label "$RESTORE_LABEL=1" "$net" >/dev/null
+  # The settings of the copy come from pg-steps.sh, the same as in the local check (no --shm-size: dynamic shared
+  # memory as mmap does not use /dev/shm, plan §4c).
+  read -ra copy_options <<<"$(PGUSER=- PGDATABASE=- bash "$PG_STEPS" copy-options)"
+  docker run -d --name "$copy" --label "$RESTORE_LABEL=1" --network "$net" --memory 8g --cpus 4 \
+    -e POSTGRES_USER="$(container_env "$POSTGRES" POSTGRES_USER)" -e POSTGRES_DB="$(container_env "$POSTGRES" POSTGRES_DB)" \
+    -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_INITDB_ARGS=--data-checksums \
+    "$PG_IMAGE" postgres "${copy_options[@]}" >/dev/null
+  ready=0
+  for _ in $(seq 1 "$READY_WAIT"); do
+    # Over TCP: the image's first, temporary server listens on the socket only, while it sets the cluster up.
+    if docker exec "$copy" sh -c 'pg_isready -q -h 127.0.0.1 -U "$POSTGRES_USER"' 2>/dev/null; then ready=1; break; fi
+    sleep 1
+  done
+  [ "$ready" -eq 1 ] || die "the throwaway postgres did not start"
+  load_set "$work" "$copy"
+
+  compare_counts "$man" "$copy" "$work" || same=1
+  check=$(in_container "$copy" check) || sound=1
+  log "$(tr '\t\n' '  ' <<<"$check")"
+
+  t=$(date +%s)
+  if docker run --rm --label "$RESTORE_LABEL=1" --network "$net" --memory 4g \
+    -e PGHOST="$copy" -e PGPORT=5432 -e PGUSER="$(container_env "$POSTGRES" POSTGRES_USER)" \
+    -e PGDATABASE="$(container_env "$POSTGRES" POSTGRES_DB)" -e EARTHX_PROFILE=cloud \
+    "$search_image" python -m earthx.catalog.load >"$work/catalog-load.log" 2>&1; then
+    log "catalog-load: ok, $(since "$t") s"
+  else
+    loaded=1
+    log "catalog-load: FAILED (exit code in the journal of this run only), $(since "$t") s"
+  fi
+  log "rto: $(since "$t0") s from the download to a loaded catalogue (database only; the server itself: docs/betrieb.md §6)"
+
+  if [ "$same" -ne 0 ] || [ "$sound" -ne 0 ] || [ "$loaded" -ne 0 ]; then
+    die "restore-test $stamp: FAILED (counts $same, check $sound, catalog-load $loaded)"
+  fi
+  remove_throwaways
+  [ -z "$(docker ps -aq --filter "label=$RESTORE_LABEL")" ] || die "a throwaway container is left"
+  log "restore-test $stamp: ok; the throwaway container and its network are removed"
+  heartbeat monitoring/restore_test_heartbeat_url
+}
+
+cmd_restore() {
+  local stamp=${1:-} work man others tables
+  preflight
+  take_lock -x
+  others=$(docker ps -q --filter "label=com.docker.compose.project=$PROJECT" | grep -cvx "$POSTGRES" || true)
+  [ "$others" -eq 0 ] || die "restore: $others other container(s) of project $PROJECT run; start postgres alone (docs/betrieb.md §12.4)"
+  tables=$(in_postgres empty) || die "restore: the database cannot be read"
+  [ "$tables" = 0 ] || die "restore: the database holds $tables table(s); nothing changed"
+  # The HNSW index is built in parallel, in one segment of about maintenance_work_mem in /dev/shm (plan §4c).
+  in_postgres shm || die "restore: /dev/shm too small for the index build; nothing changed"
+  list_sets
+  if [ -z "$stamp" ]; then stamp=$(tail -n1 <<<"$STAMPS"); fi
+  grep -qx -- "$stamp" <<<"$STAMPS" || die "restore: no complete set $stamp"
+  work=$WORK_ROOT/restore-$stamp
+  mkdir -m 0700 "$work"
+  # shellcheck disable=SC2064
+  trap "rm -rf -- '$work'" EXIT
+  log "restore $stamp into the postgres of the platform"
+  fetch "$stamp" "$work"
+  man=$(manifest "$work")
+  load_set "$work" "$POSTGRES"
+  compare_counts "$man" "$POSTGRES" "$work" || die "restore $stamp: the counts differ from the manifest"
+  log "restore $stamp: done; next the deploy of M6-07 (pgstac-migrate, catalog-load), docs/betrieb.md §6"
+}
+
+case ${1:-} in
+  backup) [ "$#" -eq 1 ] || usage; cmd_backup ;;
+  restore-test) [ "$#" -eq 1 ] || usage; cmd_restore_test ;;
+  restore)
+    [ "$#" -le 2 ] || usage
+    [ "$#" -eq 1 ] || [[ $2 =~ ^[0-9]{8}T[0-9]{6}Z$ ]] || usage
+    cmd_restore "${2:-}"
+    ;;
   *) usage ;;
 esac
