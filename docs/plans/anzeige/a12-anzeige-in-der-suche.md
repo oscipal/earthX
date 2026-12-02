@@ -1007,7 +1007,8 @@ Die Ebene trägt die Marke ihrer Art: „WMS“ bei `map_wms`; eine andere Art b
   (`request=GetCapabilities`, `service=wms|wmts|wfs|wcs`, OGC-Pfade), reine XML-Antworten (ISO 19139, Endung `.xml`/`.rdf`, Format-Parameter
   `xml`/`rdf`). Eine Stelle, `machine_endpoint` in `discovery/links.py`, gilt für jeden Rang und jede Quelle; die Liste aus dem Nachtrag vom
   23.11.2026 (`api_pattern`) geht darin auf. **Rückfall** ist die Seite des Datensatzes im Portal, aus dem geerntet wurde (Rang 3, `catalog_page`).
-  Die Seite im Portal selbst wird jetzt auch geprüft; ist sie ein Endpunkt, hat der Fund keinen Link (`no_link`, F7).
+  Die Seite im Portal prüft die Regel nicht: Ihre Form steht je Quelle in `catalog_page`, eine Entscheidung in Git;
+  `bev-atom.yaml` nennt dort einen GeoNetwork-Datensatz (`/srv/api/records/{id}`), der im Browser eine Seite zeigt (F7).
 - **Alle gelisteten Einträge:** Die Regel ändert `links.py` und damit die Version der Extraktoren jeder Quelle (`extract.py`, `_code_fingerprint`): Der
   nächste Harvest leitet jeden Fund mit gespeicherter Rohantwort neu ab, ohne Anfrage. Die Handeinträge unter `listed/` prüft ein Test.
 - **Zählung vorher:** Prüflauf `a12e-links` (§10d.4) auf Ottos Bestand.
@@ -1111,9 +1112,29 @@ und nennen die Nachbarn mit (§10d.1).
 1. Ein Abschnitt „WMS“ mit allen Treffern; die einzelnen sind darin, ohne eigene Kennzeichnung **(Empfehlung, gebaut)**
 2. Die einzelnen zuerst, mit eigener Marke
 
-**A12e-F7 — Seite im Portal selbst ein Endpunkt:**
-1. Auch dann nie „Source“; der Fund hat keinen Link und bleibt `no_link` **(Empfehlung, gebaut)**
-2. Die Seite im Portal gilt immer (wie bisher)
+**A12e-F7 — Die Seite im Portal (Rang 3, `catalog_page` je Quelle) und die Regel:**
+1. Sie bleibt ungeprüft, denn ihre Form hat Otto je Quelle festgelegt; `bev-atom` behält `/srv/api/records/{id}` **(Empfehlung, gebaut)**
+2. Auch sie wird geprüft; `bev-atom` braucht dann eine andere Form, sonst verlieren seine Funde ohne eigene Seite den Link (`no_link`)
+
+### 10d.6 Umsetzung PR 1 (Stand 02.12.2026)
+
+- **Migration 047** `047_display_search_area.sql` (`search_area geometry(Geometry, 4326)`, weil ein Fußabdruck auch ein Punkt sein kann;
+  `search_note` mit `CHECK (search_note IN ('region_only'))`), Rückweg in `down/`. Keine offene PR nutzt 047.
+- **`catalog-load`:** `apply_search_extents` (`catalog/display_store.py`) bekommt den Staat jeder Quelle aus `sources/*.yaml` und die Toleranzen aus
+  `regions.json` (`load_region_tolerances`). Eine Quelle, die die Dateien nicht kennen (die Handeinträge, `listed`), zählt als eine ohne Staat; ihre
+  Regionen hält schon `coverage_states` auf ihre Staaten. Ausgabe: `display block search areas written: n` und `display blocks searched by their region
+  only (extent of the source beyond it): m` (über alle Blöcke, nicht nur sichtbare).
+- **Schnitt mit einem Fußabdruck, der die Region verfehlt:** Der Fußabdruck bleibt, ohne Notiz; die Regel (a) betrifft nur die Ausdehnung der
+  Capabilities.
+- **Suche:** `ST_Intersects(d.search_area, AOI)` nach dem Vorfilter über den Index auf `search_extent`; `display: ["wms"]` neben `map`.
+- **Regel „Source“:** `api_pattern` heißt jetzt `machine_endpoint` und kennt drei Muster mehr (CSW mit `GetRecords`/`GetRecordById`/`service=csw`/
+  `outputSchema`, Capabilities mit `request=GetCapabilities` oder `service=wms|wmts|wfs|wcs`, XML-Antworten mit `xml_iso19139` oder Endung `.xml`/`.rdf`).
+  Sie gilt in jedem Extraktor auf Rang 1 und 2. Der Bericht `--classify` zählt die neuen Muster mit.
+- **Tests:** `tests/integration/test_display_search_area.py` (Ottos Fälle (a) und (b) mit erfundenen Umrissen und mit den Umrissen aus `regions.json`,
+  Untereinheit vor Staat, Quelle ohne Staat, Puffer, Fußabdruck neben der Region, kein Ausmaß, Notiz nur bei Änderung, Rückweg der Migration, falsche
+  Notiz), `test_links.py` (neue Muster, Rückfall auf die Seite im Portal), `test_listed_files.py` (kein Handeintrag mit Endpunkt), `wms` in der Route.
+- **Kosten:** `catalog-load` rechnet die Fläche jedes Blocks in jedem Lauf (Schnitt mit dem Umriss), schreibt aber nur Änderungen. Bei 1 050 Blöcken
+  unerheblich; bei 10⁵ Blöcken zu messen [A].
 
 ## 11. Risiken und Grenzen
 
