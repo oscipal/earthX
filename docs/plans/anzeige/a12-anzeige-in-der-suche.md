@@ -819,6 +819,53 @@ Gebaut nach §8, ein PR (#499). Was dabei festgelegt wurde, ohne dass der Plan e
 - **A12a-F5 = 2:** Prüflauf `a12a-index` nach dem Merge (§9a).
 - **A12a-F6 = 1:** #498 wurde zuerst gemergt; `main` ist in den Branch gemergt (kein Rebase, weil nie force-gepusht wird), 045 steht vor 046.
 
+## 10b. A12b: Umsetzung und Fragen (Stand 02.12.2026)
+
+Gebaut nach §8, zwei gestapelte PRs. **PR 1** (`claude/compassionate-goodall-5j508v`): Begriffe im Leitfaden, „Map images“ in „Search and area“, der zweite
+Aufruf in `runSearch`, der Abschnitt in „Search results“, Umriss der gewählten Zeile. **PR 2** (Ansicht, „Add to layers“, Zuschnitt, K5, „Add“ im Data
+catalogue) folgt auf Basis von PR 1. Was dabei festgelegt wurde, ohne dass der Plan es nennt:
+
+- **Kachel:** „Map images“ ist die erste Kachel von „Search and area“ (`MapImagesTile`, Klasse `map-images`), mit dem Bauteil der Datensätze, ohne Marke und
+  ohne Tooltip. Sie zählt auf den Seiten wie ein Datensatz; ein Datensatz steht damit eine Stelle weiter hinten. Gewählt wird sie wie ein Datensatz: genau ein
+  Eintrag, mit „Select multiple datasets“ neben Datensätzen. Jede neue Wahl nimmt die Ergebnisse der letzten Suche mit, auch die der Kartenbilder.
+- **Suche:** `runSearch` fragt `POST /stac/collections` mit `display: ["map"]`, der AOI als `intersects` (Rechteck als `bbox`) und dem Zeitraum des Panels im
+  Body, nie in der Adresse, neben der Suche der Datensätze oder allein; `searching` endet mit beiden. Die erste Gruppe hat 100 Einträge, die nächste wird mit
+  dem Token der Antwort geholt, wenn eine Seite hinter den geladenen liegt. Eine Antwort, die nach „Clear“ oder einer neuen Suche eintrifft, wird verworfen.
+  Scheitert eine der beiden Suchen, bleibt die andere stehen. „Retry“ fragt dasselbe noch einmal, nicht, was das Panel jetzt hält. Ein Szenenname sucht nur
+  Datensätze: mit ihm und nur „Map images“ gewählt ist „Search“ gesperrt („Choose a dataset to search“).
+- **Abschnitt:** „Map images“ ist ein Eintrag im Umschalter „Showing dataset“, hinter den Datensätzen, mit der Zahl der Treffer (über 10 000 ohne genaue Zahl:
+  „10,000+“). Geöffnet ist er, wo der Nutzer ihn wählte oder kein Datensatz Szenen zeigt; wo er allein ist, ist der Umschalter keine Liste. Das Auge und „to
+  top“ der Szenen fehlen in seinem Kopf. Kopf der Liste „Map images by fit“ bzw. „by title“ aus `earthx:order`, mit (i) für das, was „fit“ heißt.
+- **Zeile:** Titel (bei Überlänge gekürzt, voller Text per `data-tip-cut`) mit der Marke „Map image“ in einer Zeile, darunter Herausgeber und Zeitraum
+  („2019-01-01 – 2023-12-31“, offenes Ende „today“ wie im Data catalogue, leer ohne Zeitraum). Ohne Zeitraum steht der Grund „No time extent: shown for any
+  period“ im Tooltip der zweiten Zeile.
+- **Seiten:** `Pager` im Kopf der Liste; eine Seite hat so viele Zeilen, wie der Platz unter dem Kopf ohne Scrollen hält (`rowsThatFit`), die erste Zeile der
+  Seite bleibt bei einer Änderung der Größe auf der Seite. Die Liste der Szenen ist unberührt.
+- **Umriss:** Die Ausdehnung des Blocks der gewählten Zeilen steht auf der Karte in der Linie der gewählten Szenen (ein Quelle, `syncMapImageOutlines`); eine
+  Ausdehnung über den Antimeridian wird in zwei Teile geschnitten.
+- **Browser-Check:** `frontend/e2e/map-images-search.cjs` (neu); `frontend/e2e/dataset-pages.cjs` rechnet die Kachel mit.
+
+**Fragen an Otto (A12b, PR 1):**
+
+**A12b-F1 — Wo wird „Map images“ aus „Search and area“ genommen und wieder aufgenommen?** Der Plan (§5.1) sagt: „Remove“ wie bei einem Datensatz, „Add“ im
+Data catalogue bringt es zurück. „Remove“ und „Add“ stehen heute aber an den Zeilen des Data catalogue, und „Map images“ ist kein Datensatz mit Zeile. Dieser
+Teil ist angehalten: Die Kachel ist fest, es gibt kein „Remove“.
+1. Eine feste Zeile „Map images“ am Kopf des Data catalogue mit „Add“ bzw. „Remove“, sonst wie die Zeilen der Datensätze **(Empfehlung)**
+2. Ein „Remove“ an der Kachel selbst; „Add dataset“ bringt es zurück
+3. Die Kachel bleibt immer da, nie zu entfernen
+
+**A12b-F2 — Stufe des Tooltips „No time extent: shown for any period“?**
+1. „Advanced“, wie jeder Tooltip an einer Zeile, die kein gesperrter Grund ist (Leitfaden §8a); in der Vorgabe „Simple“ erscheint er nicht **(Empfehlung)**
+2. „Simple“: Er erscheint immer. 74 % der Kartenbilder haben keinen Zeitraum (§2.5a); die Ausnahme käme in den Leitfaden §8a
+
+**A12b-F3 — Platz der Kachel?**
+1. Erste Kachel, damit sie auf der ersten Seite steht, auch bei vielen Datensätzen **(Empfehlung)**
+2. Nach den Datensätzen, vor „Add dataset“
+
+**A12b-F4 — „Select multiple datasets“ endet, mit einem Datensatz und „Map images“ gewählt?**
+1. Der Datensatz bleibt, „Map images“ geht (wie heute, wo der zuletzt gewählte Datensatz bleibt) **(Empfehlung)**
+2. Der zuletzt gewählte Eintrag bleibt, auch wenn es „Map images“ ist (braucht eine Merkgröße)
+
 ## 11. Risiken und Grenzen
 
 - **Synthetische Messung:** Verteilung und Menge in §2.5 sind erfunden. Ottos Prüflauf (§2.5a) zeigt eine günstigere
