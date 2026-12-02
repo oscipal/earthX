@@ -87,8 +87,24 @@ def _assert_no_value_in(output: str, values: object) -> None:
                 assert word[start : start + 6] not in output, "a part of a value in the output"
 
 
+# The words check-secrets.sh takes for a placeholder, read from the script so both stay the same.
+PLACEHOLDER = re.compile(re.search(r"\[\[ \$lower =~ (\S+) \]\]", SCRIPT.read_text(encoding="utf-8")).group(1))
+
+
+def _real(make: Callable[[], str]) -> str:
+    """A random value that check-secrets.sh never takes for a placeholder.
+
+    A drawn value held `xxxx`, `dummy` or the like about once in 5000 boxes; check-secrets.sh then failed, and a
+    release test read `failed-before-swap` instead of `ok` (M6-09). Drawing again until it does not keeps the values
+    random and the tests deterministic.
+    """
+    while PLACEHOLDER.search((value := make()).lower()):
+        pass
+    return value
+
+
 def _bcrypt() -> str:
-    return "$2a$14$" + "".join(secrets.choice(BCRYPT_ALPHABET) for _ in range(53))
+    return _real(lambda: "$2a$14$" + "".join(secrets.choice(BCRYPT_ALPHABET) for _ in range(53)))
 
 
 BECH32 = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
@@ -96,8 +112,8 @@ BECH32 = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
 
 def _age_pair() -> tuple[str, str]:
     """A recipient and an identity in age's form; the script checks the form, the backup checks that they match."""
-    recipient = "age1" + "".join(secrets.choice(BECH32) for _ in range(58))
-    identity = "AGE-SECRET-KEY-1" + "".join(secrets.choice(BECH32.upper()) for _ in range(58))
+    recipient = _real(lambda: "age1" + "".join(secrets.choice(BECH32) for _ in range(58)))
+    identity = _real(lambda: "AGE-SECRET-KEY-1" + "".join(secrets.choice(BECH32.upper()) for _ in range(58)))
     return recipient, identity
 
 
@@ -112,7 +128,7 @@ def box(tmp_path: Path) -> Secrets:
     box.write("postgres/pgpass", f"postgres:5432:earthx:earthx:{password}")
     for process in ("s3-api", "s3-tiler", "s3-jobs"):
         box.write(f"{process}/access_key", secrets.token_hex(10).upper())
-        box.write(f"{process}/secret_key", secrets.token_urlsafe(30))
+        box.write(f"{process}/secret_key", _real(lambda: secrets.token_urlsafe(30)))
     box.write("proxy/basic_auth", f"otto {_bcrypt()}")
     box.write("backup/s3_access_key", "SCW" + secrets.token_hex(10).upper()[:17])
     box.write("backup/s3_secret_key", str(uuid.uuid4()))
@@ -124,7 +140,7 @@ def box(tmp_path: Path) -> Secrets:
     for name in ("watch_critical", "watch_warning"):
         box.write(f"monitoring/{name}_heartbeat_url", f"https://hc{secrets.token_hex(4)}.invalid/p/{uuid.uuid4()}")
     box.write("monitoring/harvest_heartbeat_url", "")
-    box.write("monitoring/ntfy_topic", secrets.token_urlsafe(30))
+    box.write("monitoring/ntfy_topic", _real(lambda: secrets.token_urlsafe(30)))
     box.write("monitoring/beszel_hub_key", "")
     box.settings = {
         "POSTGRES_USER": "earthx",
@@ -153,6 +169,12 @@ def _fails(result: subprocess.CompletedProcess[str]) -> list[str]:
 
 
 # --- a valid directory ------------------------------------------------------------------------------------------
+
+def test_a_drawn_value_is_never_a_placeholder() -> None:
+    assert PLACEHOLDER.search("abcxxxxdef") and PLACEHOLDER.search("a-dummy-b") and PLACEHOLDER.search("<value>")
+    drawn = iter(["kq7XxXxp2", "kq7dummyp2", "kq7-real-p2"])
+    assert _real(lambda: next(drawn)) == "kq7-real-p2"
+
 
 def test_a_valid_directory_passes(box: Secrets) -> None:
     result = box.run()
