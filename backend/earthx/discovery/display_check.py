@@ -43,7 +43,7 @@ from earthx.catalog.display_tiles import (
     overview,
     tile_meets,
 )
-from earthx.discovery.display_fetch import Answer, Fetch, Unanswered
+from earthx.discovery.display_fetch import Answer, Fetch, Unanswered, labelled
 
 __all__ = [
     "VERDICTS",
@@ -249,7 +249,7 @@ async def _from_overview(
     if view is None or url is None:
         return places, "none"
     try:
-        answer = await fetch(url)
+        answer = await labelled("overview", fetch)(url)
     except Unanswered:
         return places, "unusable"
     image = _image(answer, view.columns * view.cell, rules.max_tile_bytes, view.rows * view.cell)
@@ -275,7 +275,7 @@ async def _legend(block: BlockAddress, fetch: Fetch, rules: DisplayRules) -> boo
     if url is None:
         return None
     try:
-        answer = await fetch(url)
+        answer = await labelled("legend", fetch)(url)
     except Unanswered:
         return False
     if accept_image(answer.status, answer.content_type, answer.body, max_bytes=rules.max_legend_bytes) is not None:

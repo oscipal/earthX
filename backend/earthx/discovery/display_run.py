@@ -36,7 +36,7 @@ import random
 import sys
 import time
 from collections import Counter
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime
@@ -67,6 +67,8 @@ from earthx.catalog.display_checks import (
     guard_checks,
     mark_deep,
     record_checks,
+    remember_robots,
+    robots_memory,
     stack_rows,
     used_stems,
     visible_hosts_and_profiles,
@@ -83,7 +85,7 @@ from earthx.catalog.listed import BlockRule, BlockScope, load_blocked
 from earthx.catalog.registry import ConfigError
 from earthx.catalog.sources import read_sources
 from earthx.discovery.display_check import BlockCheck, Verdict, check_block
-from earthx.discovery.display_fetch import Answer, Fetch, Unanswered
+from earthx.discovery.display_fetch import REQUEST_KIND, Answer, Fetch, Unanswered
 from earthx.discovery.display_probe import PROBES, Draft, Note
 from earthx.discovery.display_queue import DisplayCandidate, build_display_queue, read_rows
 from earthx.discovery.display_vector import check_vectors, head_vectors, needs_head, take_passed
@@ -134,12 +136,39 @@ def _crawl_delay(gateway: object, host: str) -> float:
     return (ask(host) or 0.0) if callable(ask) else 0.0
 
 
-def gateway_fetch(gateway: Gateway) -> Fetch:
-    """A fetch through ``gateway``: an answer of the source with its status, or :class:`Unanswered` with a code."""
+#: The largest robots.txt read again (RFC 9309 §2.5 asks for at least 500 KiB).
+ROBOTS_BYTES = 512 * 1024
+
+
+def _fingerprint(gateway: object, host: str) -> str | None:
+    """The fingerprint of the robots.txt the gateway read for ``host`` (A3b F17); ``None`` without one."""
+    ask = getattr(gateway, "robots_fingerprint", None)
+    return ask(host) if callable(ask) else None
+
+
+async def _read_robots(
+    remembered: Collection[str], open_gateway: OpenGateway, hosts: Mapping[str, HostLimit]
+) -> dict[str, str | None]:
+    """The fingerprint of the robots.txt each remembered host has now: one request per host, nothing else asked."""
+    if not remembered:
+        return {}
+    async with open_gateway(display_policy(frozenset(remembered), hosts, probe=True,
+                                           max_bytes=ROBOTS_BYTES)) as gateway:
+        read = getattr(gateway, "read_robots", None)
+        if not callable(read):
+            return {}
+        return {host: await read(host) for host in sorted(remembered)}
+
+
+def gateway_fetch(gateway: Gateway, kind: str) -> Fetch:
+    """A fetch through ``gateway``: an answer of the source with its status, or :class:`Unanswered` with a code. Its
+    log lines name the request ``kind``, or what :func:`labelled` set around it (A3b)."""
 
     async def fetch(url: str, *, head: bool = False) -> Answer:
+        named = REQUEST_KIND.get() or kind
         try:
-            response = await (gateway.head(url, retry=True) if head else gateway.get(url, retry=True))
+            response = await (gateway.head(url, retry=True, kind=named) if head
+                              else gateway.get(url, retry=True, kind=named))
         except UpstreamError as error:
             if error.status_code == 421:
                 # Misdirected even on a fresh connection: nothing the service said (Otto, 30.11.2026).
@@ -195,6 +224,11 @@ class DisplayRun:
     #: Per profile, what the overview did in the check of this run (``BlockCheck.overview``; A3b).
     overview: Counter[tuple[str, str]] = field(default_factory=Counter)
     blocks_made: Counter[str] = field(default_factory=Counter)
+    #: Per host, the blocks not asked because the robots.txt that refused them is unchanged (A3b F17); entries so held
+    #: stop in the queue as ``robots_known``.
+    robots_held: Counter[str] = field(default_factory=Counter)
+    #: Remembered refusing hosts by what their robots.txt did: ``same``, ``changed``, ``unreadable``.
+    robots_read: Counter[str] = field(default_factory=Counter)
     #: What the step asked of the vector imports (A4): ``requested``, ``confirmed``, ``kept``, ``taken`` into a block.
     imports: Counter[str] = field(default_factory=Counter)
     due: int = 0
@@ -273,7 +307,7 @@ def _host(url: object) -> str:
 
 async def _probe_all(
     due: Sequence[DisplayCandidate], open_gateway: OpenGateway, hosts: Mapping[str, HostLimit], deadline: float,
-    clock: Callable[[], float], max_crawl_delay: float,
+    clock: Callable[[], float], max_crawl_delay: float, refused: dict[str, str] | None = None,
 ) -> list[tuple[DisplayCandidate, Draft | Note]]:
     if not due:
         return []
@@ -281,7 +315,7 @@ async def _probe_all(
     biggest = max(c.profile.max_bytes for c in due)
     results: list[tuple[DisplayCandidate, Draft | Note]] = []
     async with open_gateway(display_policy(allowed, hosts, probe=True, max_bytes=biggest)) as gateway:
-        fetch = gateway_fetch(gateway)
+        fetch = gateway_fetch(gateway, "capabilities")
         limit = asyncio.Semaphore(PARALLEL)
 
         async def one(candidate: DisplayCandidate) -> None:
@@ -298,15 +332,24 @@ async def _probe_all(
                 if isinstance(found, Draft) and _crawl_delay(gateway, _host(candidate.resource.get("href"))) \
                         > max_crawl_delay:
                     found = Note("crawl_delay")
+                _note_refusal(refused, gateway, _host(candidate.resource.get("href")), found)
                 results.append((candidate, found))
 
         await asyncio.gather(*(one(c) for c in due))
     return results
 
 
+def _note_refusal(refused: dict[str, str] | None, gateway: object, host: str, found: object) -> None:
+    """Keep the fingerprint of the robots.txt that refused a probe or a check on ``host`` (A3b F17)."""
+    if refused is None or getattr(found, "reason", None) != "robots":
+        return
+    if (fingerprint := _fingerprint(gateway, host)) is not None:
+        refused[host] = fingerprint
+
+
 async def _check_all(
     blocks: Sequence[DueBlock], deep: frozenset[str], rules: DisplayRules, open_gateway: OpenGateway,
-    hosts: Mapping[str, HostLimit], deadline: float, clock: Callable[[], float],
+    hosts: Mapping[str, HostLimit], deadline: float, clock: Callable[[], float], refused: dict[str, str] | None = None,
 ) -> dict[str, BlockCheck]:
     """The check of every block; one whose tile host asks for a Crawl-delay above ``max_crawl_delay`` fails it (F11),
     so it is never stacked and a visible one is hidden."""
@@ -319,7 +362,7 @@ async def _check_all(
     results: dict[str, BlockCheck] = {}
     policy = display_policy(allowed, hosts, probe=False, max_bytes=2 * rules.max_tile_bytes)
     async with open_gateway(policy) as gateway:
-        fetch = gateway_fetch(gateway)
+        fetch = gateway_fetch(gateway, "tile")
         limit = asyncio.Semaphore(PARALLEL)
 
         async def one(block: DueBlock) -> None:
@@ -335,6 +378,7 @@ async def _check_all(
                         results[block.dataset_id] = BlockCheck(Verdict("failed", "crawl_delay"))
                 except Exception:  # one broken answer must not end the run; only a code is kept
                     results[block.dataset_id] = BlockCheck(Verdict("unchecked", "check_error"))
+                _note_refusal(refused, gateway, block.host, results[block.dataset_id].verdict)
 
         await asyncio.gather(*(one(b) for b in checkable))
     return results
@@ -350,7 +394,7 @@ async def _head_all(
         return {}
     policy = display_policy(frozenset(b.host for b in blocks), hosts, probe=True, max_bytes=profile.max_bytes)
     async with open_gateway(policy) as gateway:
-        return await head_vectors(blocks, profile, gateway_fetch(gateway), deadline=deadline, clock=clock,
+        return await head_vectors(blocks, profile, gateway_fetch(gateway, "file"), deadline=deadline, clock=clock,
                                   crawl_delay=lambda host: _crawl_delay(gateway, host),
                                   max_crawl_delay=rules.max_crawl_delay, parallel=PARALLEL)
 
@@ -386,12 +430,20 @@ def run_display(
         profiles = {name: replace(p, per_run=min(p.per_run, max_per_profile)) for name, p in profiles.items()}
     with conn.transaction(force_rollback=dry_run):
         intervals = {host: limit.interval_s for host, limit in hosts.items() if limit.interval_s is not None}
+        # A robots.txt that refused us is read again, and nothing else asked of its host while it is the same (F17).
+        remembered = robots_memory(conn)
+        now_read = asyncio.run(_read_robots(remembered, open_gateway, hosts))
+        known = frozenset(h for h, f in remembered.items() if now_read.get(h) == f)
+        run.robots_read = Counter("same" if h in known else "unreadable" if now_read.get(h) is None else "changed"
+                                  for h in remembered)
+        refused: dict[str, str] = {}
         queue = build_display_queue(read_rows(conn), profiles=profiles, terms=terms, rules=rules, blocked=blocked,
-                                    steering=steering, probes=frozenset(PROBES), now=started, host_intervals=intervals)
+                                    steering=steering, probes=frozenset(PROBES), now=started, host_intervals=intervals,
+                                    robots_known=known)
         run.queue = queue.numbers()
         results: list[CheckResult] = []
         for candidate, found in asyncio.run(_probe_all(queue.due, open_gateway, hosts, deadline, clock,
-                                                       rules.max_crawl_delay)):
+                                                       rules.max_crawl_delay, refused)):
             host = _host(candidate.resource.get("href") if candidate.resource else None)
             if isinstance(found, Draft) and extent_mismatch(found.address.bounds, candidate.row.footprint,
                                                             candidate.row.extent_basis):
@@ -420,6 +472,9 @@ def run_display(
         record_checks(conn, results, started)
         blocks = due_blocks(conn, rules, started, revoked, pending=pending, pinned=steering.pin,
                             blocked_hosts=blocked_hosts)
+        held = [b for b in blocks if b.refused and b.host in known and b.dataset_id not in steering.pin]
+        run.robots_held = Counter(b.host for b in held)
+        blocks = [b for b in blocks if not (b.refused and b.host in known and b.dataset_id not in steering.pin)]
         run.due = len(blocks)
         # Vector blocks first: one HEAD each, and their files run out if they are not confirmed in time (A4).
         vectors = [block for block in blocks if block.address.kind is DisplayKind.VECTOR]
@@ -436,7 +491,7 @@ def run_display(
                 for item in row.detail:
                     run.note_details[(block.profile, row.reason or "import_failed", item)] += 1
         checks.update(asyncio.run(_check_all([block for block in blocks if block.address.kind is not DisplayKind.VECTOR],
-                                             frozenset(), rules, open_gateway, hosts, deadline, clock)))
+                                             frozenset(), rules, open_gateway, hosts, deadline, clock, refused)))
         by_id = {block.dataset_id: block for block in blocks}
         results = []
         for block in blocks:
@@ -454,6 +509,8 @@ def run_display(
             if result.outcome != "passed" and not (result.outcome == "unchecked" and result.reason in NOT_UNANSWERED):
                 run.missed[(result.host, result.profile, result.reason)] += 1
         record_checks(conn, results, started)
+        remember_robots(conn, refused, [h for h in remembered if h not in known and now_read.get(h) is not None],
+                        started)
         drop_legend(conn, [i for i, c in checks.items() if c.legend is False])
         run.groups = guard_checks(conn, started, rules)
         # A passed import goes into its block only now, and only where the guard did not hold its result (A4).
@@ -532,6 +589,8 @@ def run_numbers(run: DisplayRun) -> dict[str, Any]:
         "deferred": dict(sorted(run.deferred.items())),
         "overview": [[p, r, n] for (p, r), n in sorted(run.overview.items())],
         "blocks_made": dict(sorted(run.blocks_made.items())),
+        "robots_held": dict(sorted(run.robots_held.items())),
+        "robots_read": dict(sorted(run.robots_read.items())),
         "imports": dict(sorted(run.imports.items())),
         "due": run.due,
         "checked": [[p, o, r, n] for (p, o, r), n in sorted(run.checked.items())],
@@ -564,6 +623,8 @@ def summary_text(run: DisplayRun) -> str:
     lines.append("  Einzelheiten der Notizen (CRS ohne EPSG:3857, Art der mehrdeutigen Layer):")
     lines += [f"    {p} {r} {d}: {n}" for (p, r, d), n in sorted(run.note_details.items())] or ["    keine"]
     lines.append(f"  Vektor-Importe: {dict(sorted(run.imports.items())) or 'keine'}")
+    lines.append(f"  robots.txt gemerkter Hosts: {dict(sorted(run.robots_read.items())) or 'keine'}; Blöcke nicht"
+                 f" gefragt (robots.txt unverändert): {dict(sorted(run.robots_held.items())) or 'keine'}")
     lines.append(f"  Blöcke fällig: {run.due}, geprüft: {sum(run.checked.values())}")
     lines += [f"    {p} {o} {r}: {n}" for (p, o, r), n in sorted(run.checked.items())]
     lines.append("  Übersichtsbild je Profil (changed: ohne Übersicht wäre es empty gewesen):")

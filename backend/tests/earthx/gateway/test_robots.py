@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 
 import httpx
 import pytest
@@ -478,3 +479,29 @@ def test_the_refusal_carries_the_kind_of_rule_not_the_path() -> None:
     refusal = asyncio.run(scenario())
     assert refusal.rule == ("group:star", "rule:prefix", "depth:1")
     assert "secret" not in " ".join(refusal.rule)
+
+
+class TestFingerprint:
+    """The fingerprint of a robots.txt, so that the display step can tell a changed one (A3b F17)."""
+
+    async def test_reading_robots_txt_gives_its_sha256_and_asks_nothing_else(self) -> None:
+        body = "User-agent: *\nDisallow: /wms\n"
+        source = Source({HOST: text(body)})
+        async with source.gateway(obeying()) as gateway:
+            assert gateway.robots_fingerprint(HOST) is None
+            fingerprint = await gateway.read_robots(HOST)
+            assert fingerprint == hashlib.sha256(body.encode()).hexdigest() == gateway.robots_fingerprint(HOST.upper())
+            assert await gateway.read_robots(HOST) == fingerprint
+        assert source.seen == [f"{HOST}/robots.txt"]
+
+    @pytest.mark.parametrize("answer", [httpx.Response(404), httpx.Response(503), httpx.ConnectError("refused")])
+    async def test_a_missing_or_unreadable_robots_txt_has_no_fingerprint(self, answer) -> None:
+        source = Source({HOST: answer})
+        async with source.gateway(obeying()) as gateway:
+            assert await gateway.read_robots(HOST) is None
+
+    async def test_a_host_off_the_allowlist_is_not_read(self) -> None:
+        source = Source({"other.example.com": text("User-agent: *\nAllow: /\n")})
+        async with source.gateway(obeying()) as gateway:
+            assert await gateway.read_robots("other.example.com") is None
+        assert source.seen == []
