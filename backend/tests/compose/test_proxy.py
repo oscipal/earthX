@@ -24,6 +24,11 @@ CHECK = yaml.safe_load((REPO / "deploy" / "proxy" / "compose.check.yaml").read_t
 UPSTREAMS = {"apiTarget": "api", "tilerTarget": "tiler"}
 # Served by the proxy beside the paths of the dev server: the health check of M6-09, open during the lock.
 OWN_PATHS = {"/health": "api"}
+# Static pages of the proxy (M6-11): each path serves one file of the repo, rendered by Caddy's templates, and is open
+# during the lock. A closed list: a page the Caddyfile adds without an entry here fails the tests below.
+STATIC_PAGES = {"/about/crawler": "deploy/proxy/about/crawler.html"}
+# Where compose.prod.yaml mounts the files the static pages read: the page files and the catalogue of the release.
+WWW_MOUNTS = {"./deploy/proxy/about:/var/www/about:ro", "./backend/catalog:/var/www/catalog:ro"}
 BASIC_AUTH_FILE = "/run/secrets/proxy-basic-auth"
 PINNED = re.compile(r"caddy:2\.\d+\.\d+-alpine@sha256:[0-9a-f]{64}")
 # Caddy's placeholder of an environment variable, as the Caddyfile reads EARTHX_DOMAIN and the others.
@@ -135,13 +140,94 @@ def test_a_prefix_without_its_counterpart_is_refused(line: str) -> None:
         caddy_routes(re.sub(r"^\t@api path .+$", "\t" + line, CADDYFILE, count=1, flags=re.MULTILINE))
 
 
-def test_besides_them_only_the_health_check_and_the_frontend() -> None:
-    handles = re.findall(r"^\thandle( [^{]*)?\{", CADDYFILE, re.MULTILINE)
-    assert [h.strip() for h in handles] == ["/health", "@api", "@tiler", ""]
+def handles(text: str) -> list[str]:
+    """The matchers of the site's `handle` blocks, in order; the last one, without a matcher, is the frontend."""
+    return [h.strip() for h in re.findall(r"^\thandle( [^{]*)?\{", text, re.MULTILINE)]
+
+
+EXPECTED_HANDLES = ["/health", *STATIC_PAGES, "@api", "@tiler", ""]
+
+
+def test_besides_them_only_the_health_check_the_static_pages_and_the_frontend() -> None:
+    assert handles(CADDYFILE) == EXPECTED_HANDLES
     for path, upstream in OWN_PATHS.items():
         assert re.search(rf"handle {re.escape(path)} \{{\s*reverse_proxy {upstream}:8000\s*\}}", CADDYFILE)
     assert re.search(r"handle \{\s*root \* /srv\b", CADDYFILE)
     assert "try_files" not in CADDYFILE, "no fallback to index.html: the app has no paths of its own"
+
+
+def static_page(text: str, path: str) -> str:
+    """The file a static page serves, after checking that its block serves that one file and passes nothing on."""
+    block = [line.strip() for line in _block(text, f"\thandle {path} {{").strip().splitlines()]
+    assert block[0] == "root * /var/www", path
+    rewrite = re.fullmatch(r"rewrite \* (/about/[a-z0-9-]+\.html)", block[1])
+    assert rewrite, f"{path}: one file, not a pattern"
+    assert block[2:] == [
+        "templates",
+        'header Content-Type "text/html; charset=utf-8"',
+        'header Cache-Control "no-cache"',
+        "file_server",
+    ], path
+    return rewrite[1]
+
+
+def test_each_static_page_serves_its_file_of_the_repo_and_nothing_else() -> None:
+    for path, source in STATIC_PAGES.items():
+        assert static_page(CADDYFILE, path) == "/" + source.removeprefix("deploy/proxy/"), path
+        assert (REPO / source).is_file(), source
+        assert "*" not in path and not path.endswith("/"), "exactly one path, no subpaths"
+
+
+def inside_a_route(path: str) -> bool:
+    """Whether ``path`` is a route of the dev server, of @api/@tiler or of the proxy itself, or lies under one."""
+    prefixes = set(vite_routes(VITE)) | set(caddy_routes(CADDYFILE)) | set(OWN_PATHS)
+    return any(path == p or path.startswith(p.rstrip("/") + "/") for p in prefixes)
+
+
+def test_a_static_page_lies_outside_every_route_of_the_dev_server_and_the_proxy() -> None:
+    """Under a prefix of Vite or of @api/@tiler the dev server and the server would answer the path differently."""
+    for path in STATIC_PAGES:
+        assert not inside_a_route(path), path
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        ("\t\tfile_server\n\t}\n\n\t# The same paths", "\t\treverse_proxy api:8000\n\t}\n\n\t# The same paths"),
+        ("rewrite * /about/crawler.html", "rewrite * /about/{path}"),
+        ("root * /var/www", "root * /"),
+    ],
+)
+def test_a_static_page_that_passes_on_or_serves_more_is_refused(change: tuple[str, str]) -> None:
+    changed = CADDYFILE.replace(*change)
+    assert changed != CADDYFILE
+    with pytest.raises(AssertionError):
+        static_page(changed, "/about/crawler")
+
+
+def test_a_handle_without_an_entry_fails_the_list() -> None:
+    added = CADDYFILE.replace("\thandle @api {", "\thandle /about/other {\n\t\tfile_server\n\t}\n\n\thandle @api {", 1)
+    assert added != CADDYFILE
+    assert handles(added) != EXPECTED_HANDLES
+
+
+@pytest.mark.parametrize("path", ["/stac/about", "/datasets", "/health/about", "/results/x"])
+def test_a_static_page_under_a_route_is_refused(path: str) -> None:
+    assert inside_a_route(path)
+
+
+def test_the_static_pages_read_the_release_through_directory_mounts() -> None:
+    """release.sh checks the release out in the checkout compose runs from (--project-directory); a mounted directory
+    shows the new files at once, read-only (docs/plans/m6/m6-11-ausgehende-ip.md §3.3)."""
+    volumes = {v for v in PROD["proxy"]["volumes"] if isinstance(v, str)}
+    assert WWW_MOUNTS <= volumes
+    for mount in WWW_MOUNTS:
+        source = mount.split(":")[0]
+        assert (REPO / source).is_dir(), source
+    release = (REPO / "deploy" / "release.sh").read_text(encoding="utf-8")
+    assert 'docker compose --project-directory "$CHECKOUT"' in release
+    activate = _block(release, "activate() {")
+    assert activate.index('git_co checkout --quiet --detach "$commit"') < activate.index("dc up -d")
 
 
 def test_the_tiles_pass_through_untouched() -> None:
@@ -200,8 +286,9 @@ def test_text_is_compressed() -> None:
 
 
 def test_everything_but_the_health_check_is_locked() -> None:
-    """F6 = 1 until M6-12: Basic Auth with the hash from the secrets directory."""
-    assert re.search(r"^\t@locked not path /health$", CADDYFILE, re.MULTILINE)
+    """F6 = 1 until M6-12: Basic Auth with the hash from the secrets directory; open are the health check and the
+    static pages (M6-11 Q5 = 1)."""
+    assert re.search(rf"^\t@locked not path /health {' '.join(STATIC_PAGES)}$", CADDYFILE, re.MULTILINE)
     assert _directive_block("basic_auth @locked").split() == ["import", BASIC_AUTH_FILE]
     assert len(re.findall(r"^\tbasic_auth", CADDYFILE, re.MULTILINE)) == 1
 
@@ -280,7 +367,8 @@ def test_the_public_addresses_derive_from_the_domain() -> None:
     assert re.fullmatch(r"\$\{EARTHX_ACME_CA:\?[^}]+\}", proxy["EARTHX_ACME_CA"])
     # The CSP names the endpoint the result links are signed for.
     assert proxy["S3_PUBLIC_ENDPOINT"] == env["S3_PUBLIC_ENDPOINT"]
-    assert set(proxy) == set(ENV.findall(CADDYFILE))
+    pages = "\n".join((REPO / source).read_text(encoding="utf-8") for source in STATIC_PAGES.values())
+    assert set(proxy) == set(ENV.findall(CADDYFILE)) | set(re.findall(r'env "([A-Z0-9_]+)"', pages))
 
 
 def test_the_check_runs_the_same_caddy_shut_off_from_everything() -> None:

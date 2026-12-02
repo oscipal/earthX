@@ -29,11 +29,13 @@ import hmac
 import json
 import logging
 import random
+import re
 import secrets
 import ssl
 import time
-from collections.abc import Awaitable, Callable, Mapping
-from contextlib import AbstractAsyncContextManager, nullcontext
+from collections.abc import Awaitable, Callable, Iterator, Mapping
+from contextlib import AbstractAsyncContextManager, contextmanager, nullcontext
+from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -61,6 +63,23 @@ from earthx.gateway.robots import ROBOTS_PATH, RobotsRules, describe
 from earthx.gateway.slots import ReadSlots
 
 LOGGER = logging.getLogger("earthx.gateway")
+
+#: What a request is for, as a caller names it (``capabilities``, ``tile`` …), logged with each attempt; never more than
+#: a short code, so no address, id or AOI can travel in it (A3b).
+_KIND: ContextVar[str | None] = ContextVar("gateway_kind", default=None)
+_KIND_CODE = re.compile(r"[a-z][a-z_]{0,23}")
+
+
+@contextmanager
+def _named(kind: str | None) -> Iterator[None]:
+    """Name the requests within as ``kind`` in their log lines."""
+    if kind is not None and not _KIND_CODE.fullmatch(kind):
+        raise ValueError("kind is a short code of lower-case letters")
+    token = _KIND.set(kind)
+    try:
+        yield
+    finally:
+        _KIND.reset(token)
 
 RETRY_STATUS = frozenset({429, 502, 503, 504})
 # What a shared breaker counts as a failure of the host besides no answer at all (M5-37 §4.1): every other answer is one.
@@ -182,6 +201,8 @@ class Gateway:
         self._robots_locks: dict[str, asyncio.Lock] = {}
         self._robots: dict[str, tuple[float, RobotsRules | HostResting]] = {}
         self._crawl_delays: dict[str, float] = {}
+        # SHA-256 of each robots.txt read with rules, so that a caller can tell a changed one (A3b F17).
+        self._robots_fingerprints: dict[str, str] = {}
         #: Hosts where a robots.txt Disallow was waived by the policy's exception (a harvest report names it).
         self.robots_waived: set[str] = set()
         self._transport = transport
@@ -231,6 +252,21 @@ class Gateway:
         without one. The display step keeps a host that asks for a long one off the map (A3 F11)."""
         return self._crawl_delays.get(host.strip().lower().rstrip("."))
 
+    def robots_fingerprint(self, host: str) -> str | None:
+        """SHA-256 (hex) of the robots.txt of ``host`` this object read; ``None`` before, or where it gave no rules (a
+        4xx allows all, an unreadable one lets the host rest). The display step remembers a refusing one (A3b F17)."""
+        return self._robots_fingerprints.get(host.strip().lower().rstrip("."))
+
+    async def read_robots(self, host: str) -> str | None:
+        """Read the robots.txt of ``host`` as before any request to it (once per object, at most 24 h) and return its
+        :meth:`robots_fingerprint`. Nothing else is asked of the host; it must be on the allowlist."""
+        name = host.strip().lower().rstrip(".")
+        try:
+            await self._robots_for(name)
+        except HostResting:
+            return None
+        return self.robots_fingerprint(name)
+
     async def get(
         self,
         url: str,
@@ -238,6 +274,7 @@ class Gateway:
         params: Mapping[str, Any] | None = None,
         headers: Mapping[str, str] | None = None,
         retry: bool = True,
+        kind: str | None = None,
     ) -> GatewayResponse:
         """Fetch a URL, assembling the query string here.
 
@@ -249,8 +286,11 @@ class Gateway:
         safe to repeat. ``retry=False`` exists for a caller with its own budget
         for the request itself (M3-07a: the shared rate slot allows one send,
         not a retried one).
+
+        ``kind`` names what the request is for in its log lines (``gateway_kind``), a short code such as ``tile``.
         """
-        return await self._send("GET", url, params=params, headers=headers, retry=retry)
+        with _named(kind):
+            return await self._send("GET", url, params=params, headers=headers, retry=retry)
 
     async def head(
         self,
@@ -259,6 +299,7 @@ class Gateway:
         headers: Mapping[str, str] | None = None,
         retry: bool = True,
         within: Policy | None = None,
+        kind: str | None = None,
     ) -> GatewayResponse:
         """``HEAD`` a URL: the headers only, ``content`` stays empty (M4-07b).
 
@@ -272,7 +313,8 @@ class Gateway:
         caller that asks about one dataset's object must not take its answer from
         another's host after a redirect.
         """
-        return await self._send("HEAD", url, headers=headers, retry=retry, within=within)
+        with _named(kind):
+            return await self._send("HEAD", url, headers=headers, retry=retry, within=within)
 
     async def download(
         self,
@@ -420,6 +462,7 @@ class Gateway:
     async def _fetch_robots(self, host: str) -> RobotsRules | HostResting:
         """The rules, or why the host rests: 4xx but 429 allows all, the rest is not readable. Tried again like any
         request, so that one dropped connection does not let the host rest for the whole run (A3b)."""
+        token = _KIND.set("robots")
         try:
             response = await self._send(
                 "GET", f"https://{host}{ROBOTS_PATH}", retry=True, robots=False, robots_redirects=True
@@ -431,9 +474,12 @@ class Gateway:
             return HostResting(f"robots.txt answered {error.status_code}", host=host)
         except (UpstreamUnreachable, UrlRejected, AddressRejected, TooManyRedirects, ResponseTooLarge) as error:
             return HostResting(f"robots.txt is not readable ({type(error).__name__})", host=host)
+        finally:
+            _KIND.reset(token)
         if not 200 <= response.status_code < 300:
             return HostResting(f"robots.txt answered {response.status_code}", host=host)
         rules = RobotsRules.parse(response.content, product_token(self._policy.user_agent))
+        self._robots_fingerprints[host] = hashlib.sha256(response.content).hexdigest()
         if rules.crawl_delay is not None and rules.crawl_delay > MAX_CRAWL_DELAY_S:
             return HostResting("robots.txt asks for a longer crawl delay than we wait", host=host)
         return rules
@@ -667,5 +713,6 @@ class Gateway:
                 "gateway_attempt": attempt,
                 "gateway_redirects": redirects,
                 "gateway_error": error,
+                "gateway_kind": _KIND.get(),
             },
         )

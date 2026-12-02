@@ -134,6 +134,10 @@ Freigabedatei und dem Stand von Lizenz und Herausgeber; wie `earthx_link_check`,
 Lease, Ergebnis der eigenen Prüfung, Ausdehnung und Zoomstufen der Daten, Frist und Bestätigung. Die Naht zwischen
 `discovery` (schreibt den Auftrag) und `jobs` (arbeitet ihn mit SQL ab), wie `earthx_overview_request`.
 
+`045_display_robots.sql` — die gemerkten `robots.txt` des Wegs „Anzeige“ aus A3b F17
+(`docs/plans/anzeige/a3b-stichprobe-uebersicht.md` §12): `earthx_display_robots`, je Host, dessen `robots.txt` eine Probe
+oder die Kacheln eines Blocks verbot, der SHA-256 dieser `robots.txt` und wann sie gelesen wurde. Nur Host und Hash.
+
 `046_display_search_extent.sql` — die Suchfläche eines Anzeige-Blocks aus `adr/0039` A12a
 (`docs/plans/anzeige/a12-anzeige-in-der-suche.md` §2.6): die Spalte `search_extent` (Hülle des Fußabdrucks des Eintrags,
 sonst die Ausdehnung der Quelle) und ein Teil-Index GiST darauf für die sichtbaren Blöcke. `catalog-load` schreibt die

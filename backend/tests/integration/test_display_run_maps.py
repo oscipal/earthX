@@ -77,6 +77,9 @@ class _Services:
 
     def __init__(self) -> None:
         self.asked: list[tuple[str, str]] = []
+        #: The fingerprint of each host's robots.txt (A3b F17), and the hosts whose robots.txt alone was read.
+        self.robots: dict[str, str] = {}
+        self.robots_read: list[str] = []
 
     def answer(self, url: str) -> GatewayResponse:
         host = url.split("/")[2]
@@ -86,6 +89,8 @@ class _Services:
             raise HostResting("the host was paused after repeated failures", host=host)
         if host.startswith("misdirected"):
             raise UpstreamError(421)
+        if host.startswith("shut"):
+            raise RobotsDisallowed(host=host)
         if query.get("REQUEST") == "GetCapabilities":
             text = WMS.replace("maps.example.org", host)
             if host.startswith("plain"):
@@ -119,6 +124,14 @@ def _open(services: _Services) -> Callable:
 
             def crawl_delay(self, host: str) -> float | None:
                 return 5.0 if host.startswith("slow") else 1.0 if host.startswith("calm") else None
+
+            def robots_fingerprint(self, host: str) -> str | None:
+                return services.robots.get(host)
+
+            async def read_robots(self, host: str) -> str | None:
+                assert host in policy.allowed_hosts
+                services.robots_read.append(host)
+                return services.robots.get(host)
 
         yield _Gateway()
 
@@ -315,3 +328,54 @@ def test_a_whole_profile_is_guarded_only_on_broad_failure(conn: psycopg.Connecti
            [(h, "map-wms", "passed", "ok") for h in hosts[9:] for _ in range(5)]
     conn.execute("DELETE FROM public.earthx_display_check")
     assert ("profile", "map-wms") not in _guarded(conn, _results(conn, nine, "n"))  # 180 of 235 failed, 9 hosts
+
+
+def test_a_refusing_robots_txt_is_remembered_and_its_host_not_asked_while_it_stays(
+    conn: psycopg.Connection, tmp_path: Path
+) -> None:
+    # A3b F17 (Otto, 01.12.2026): 702 blocks of one host were refused by its robots.txt in every run.
+    _entry(conn, "entry-closed", "closed.example.org", "lic-k1")
+    _entry(conn, "entry-shut", "shut.example.org", "lic-k1")
+    services = _Services()
+    services.robots = {"closed.example.org": "a" * 64, "shut.example.org": "b" * 64}
+    first = _run(conn, tmp_path, services)
+    assert first.probed[("map-wms", "K1", "robots")] == 1 and first.checked == {("map-wms", "unchecked", "robots"): 1}
+    assert dict(conn.execute("SELECT host, fingerprint FROM public.earthx_display_robots").fetchall()) == services.robots
+
+    before = conn.execute("SELECT checked_at FROM public.earthx_display_check ORDER BY dataset_id").fetchall()
+    services.asked.clear()
+    second = _run(conn, tmp_path, services, day=DAY + timedelta(days=1))
+    assert sorted(services.robots_read) == ["closed.example.org", "shut.example.org"] and services.asked == []
+    assert second.robots_read == {"same": 2} and second.robots_held == {"closed.example.org": 1}
+    assert ["robots_known", "map-wms", 1] in second.queue["stops"] and second.due == 0
+    numbers = run_numbers(second)
+    assert numbers["robots_held"] == {"closed.example.org": 1} and numbers["robots_read"] == {"same": 2}
+    assert "Blöcke nicht gefragt (robots.txt unverändert): {'closed.example.org': 1}" in summary_text(second)
+    # Nothing was checked again: the refused results stay as they were, without an attempt.
+    assert conn.execute("SELECT checked_at FROM public.earthx_display_check ORDER BY dataset_id").fetchall() == before
+
+    # A changed robots.txt: both are asked again; the one that now allows its tiles is forgotten.
+    services.robots = {"closed.example.org": "c" * 64, "shut.example.org": "d" * 64}
+    services.asked.clear()
+    third = _run(conn, tmp_path, services, day=DAY + timedelta(days=2))
+    assert third.robots_read == {"changed": 2} and not third.robots_held
+    assert {host for host, _ in services.asked} == {"closed.example.org", "shut.example.org"}
+    assert dict(conn.execute("SELECT host, fingerprint FROM public.earthx_display_robots").fetchall()) == services.robots
+
+
+def test_a_host_whose_robots_txt_no_longer_refuses_is_forgotten(conn: psycopg.Connection, tmp_path: Path) -> None:
+    _entry(conn, "entry-water", "maps.example.org", "lic-k1")
+    conn.execute("INSERT INTO public.earthx_display_robots VALUES ('maps.example.org', %s, now())", ("e" * 64,))
+    services = _Services()
+    services.robots = {"maps.example.org": "f" * 64}
+    run = _run(conn, tmp_path, services)
+    assert run.robots_read == {"changed": 1} and run.checked == {("map-wms", "passed", "ok"): 1}
+    assert conn.execute("SELECT count(*) FROM public.earthx_display_robots").fetchone() == (0,)
+
+
+def test_an_unreadable_robots_txt_keeps_the_memory_and_asks_as_before(conn: psycopg.Connection, tmp_path: Path) -> None:
+    _entry(conn, "entry-closed", "closed.example.org", "lic-k1")
+    conn.execute("INSERT INTO public.earthx_display_robots VALUES ('closed.example.org', %s, now())", ("a" * 64,))
+    run = _run(conn, tmp_path, _Services())  # read_robots answers None
+    assert run.robots_read == {"unreadable": 1} and not run.robots_held
+    assert conn.execute("SELECT host FROM public.earthx_display_robots").fetchall() == [("closed.example.org",)]

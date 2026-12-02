@@ -1,0 +1,125 @@
+{{- /* The page for operators of the sources (M6-11, docs/plans/m6/m6-11-ausgehende-ip.md). Rendered by the proxy's
+templates on every request: the name, the domain, the contact and the server's name come from the proxy's environment,
+the table from backend/catalog/hosts.yaml of the release (mounted at catalog/). Caddy's templates do not escape:
+every value goes out through `html`. backend/tests/compose/test_crawler_page.py checks each number in a `data-from`
+element against the code. No name of a person, no address, no domain in this file. */ -}}
+{{- $name := env "EARTHX_PUBLIC_NAME" -}}
+{{- $domain := env "EARTHX_DOMAIN" -}}
+{{- $contact := env "EARTHX_CONTACT" -}}
+{{- $hosts := (splitFrontMatter (printf "---\n%s\n---\n" (readFile "catalog/hosts.yaml"))).Meta.hosts -}}
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>{{ $name | html }} crawler</title>
+</head>
+<body>
+<main>
+<h1>About the {{ $name | html }} crawler</h1>
+
+<p>{{ $name | html }} is an open platform for geodata and satellite data. It finds open datasets in public catalogues,
+links to them and shows them on a map. If you run one of these catalogues or data services, this page tells you what
+we fetch, how often, and how to limit or stop it. The code is public:
+<a href="https://github.com/oscipal/earthX">github.com/oscipal/earthX</a>.</p>
+
+<h2>How to recognise us</h2>
+<p>Every request we send carries this User-Agent:</p>
+<p><code>{{ $name | html }}/&lt;release&gt; (+https://{{ $domain | html }}/about/crawler)</code></p>
+<p>The part before the slash, <code>{{ $name | html }}</code>, is the token we look for in <code>robots.txt</code>.
+All requests to data sources leave from one fixed IPv4 address. Its reverse DNS name is
+<code>{{ env "EARTHX_SERVER_NAME" | html }}</code>, which resolves back to the same address. We do not rotate addresses
+and do not spread requests over several addresses or proxies to get around a limit.</p>
+
+<h2>What we fetch and why</h2>
+<ul>
+<li data-robots="earthx.discovery.harvest:source_policy">Catalogue pages (CKAN, STAC and similar APIs), to find
+datasets and keep their descriptions current.</li>
+<li data-robots="earthx.discovery.registers:root_policy">The entry pages of catalogues named in public registers of
+catalogues, to find new ones.</li>
+<li data-robots="earthx.discovery.linkcheck:link_policy">Links in dataset descriptions, to see whether they still
+work.</li>
+<li data-robots="earthx.discovery.display_run:display_policy">A few requests to a map service (WMS, WMTS, tiles), to
+see whether a dataset can be shown on a map.</li>
+<li data-robots="earthx.readers.mapimage:map_image_policy">Map images from such services when a visitor looks at the
+dataset.</li>
+<li data-robots="earthx.readers.vector_source:fetch_source">A vector data file a catalogue lists, downloaded once so
+that we can show it on the map as tiles.</li>
+<li data-no-robots="earthx.discovery.propose:file_policy">The first bytes of a data file a catalogue lists (a
+<code>HEAD</code> or <code>Range</code> request), to learn its format.</li>
+<li data-no-robots="earthx.discovery.health:policy_for earthx.discovery.materialize:_policy_for">Once a day, the data
+services of the datasets we fully integrate: whether they still answer, and their current list of items.</li>
+<li data-no-robots="earthx.api.dependencies:policy_from_registry">Tiles and search results from those data services,
+when a visitor views a dataset on the map.</li>
+<li data-no-robots="earthx.api.intake:_prepare earthx.api.intake:_check_hosts_of earthx.api.intake:describe_bands earthx.api.intake:crop_recipe_json earthx.readers.access:process_gdal_options earthx.readers.access:check_hrefs earthx.readers.access:read_access_for">Data
+files of those datasets, to build overview images for the map, and when a visitor orders a cut-out or a
+computation.</li>
+<li data-no-robots="earthx.api.dependencies:build_geocoder">Place names a visitor types into the search, at a
+geocoding service.</li>
+</ul>
+<p>We do not log in, fill in forms or read anything behind a paywall.</p>
+
+<h2>Limits per host</h2>
+<p><em>Connections</em> is the number of requests to the host at the same time. The harvest, the link checks, the daily
+checks, map images and the building of overview images share it through one counter in our database; the map server
+and the search service split it between them, each with at least one connection. Data files for a visitor's cut-out or
+computation are read apart from this table: each running job opens at most
+<span data-from="jobs.connections">6</span> connections to a host. <em>Spacing</em> is the least time between the
+starts of two requests, in seconds; it holds for all of the above but tiles and search for the map and data files for a
+cut-out or computation. <em>Timeout</em> is how long we wait for an answer, in seconds.</p>
+<table>
+<thead><tr><th>Host</th><th>Connections</th><th>Spacing</th><th>Timeout</th></tr></thead>
+<tbody>
+{{- range $host, $limit := $hosts }}
+<tr><td>{{ $host | html }}</td><td>{{ $limit.connections | html }}</td><td>{{ if $limit.interval_s }}{{ $limit.interval_s | html }}{{ else }}none{{ end }}</td><td>{{ if $limit.timeout_s }}{{ $limit.timeout_s | html }}{{ else }}default{{ end }}</td></tr>
+{{- end }}
+</tbody>
+</table>
+<p>A host not in this table gets <span data-from="unlisted.connections">1</span> connection and
+<span data-from="unlisted.interval_s">1</span> second of spacing when we read registers, links or data files and when
+we probe a map service; tiles and map images of a map service get <span data-from="unlisted.tile_connections">2</span>
+connections without spacing. A vector download sends one request at a time,
+<span data-from="vector.interval_s">1</span> second apart, whatever the table says; all our processes share that turn.
+The table is public in our code: <a href="https://github.com/oscipal/earthX/blob/main/backend/catalog/hosts.yaml">hosts.yaml</a>.</p>
+
+<h2>robots.txt</h2>
+<p>For the requests marked above as reading catalogues, registers, links and map services we follow
+<code>robots.txt</code> as RFC 9309 describes it:</p>
+<ul>
+<li>We match groups against the token <code>{{ $name | html }}</code>, else <code>*</code>.</li>
+<li>A <code>Crawl-delay</code> counts as the least spacing when it is longer than ours. Above
+<span data-from="robots.max_crawl_delay_s">30</span> seconds we leave the host alone for that run; a vector
+download stops when the host asks for more than <span data-from="vector.max_crawl_delay_s">1</span> second.</li>
+<li>If <code>robots.txt</code> answers 4xx (other than 421 and 429), we take it as allowing everything. If it answers
+421, 429 or 5xx, or cannot be reached, we fetch nothing from the host for that run.</li>
+<li>We keep a <code>robots.txt</code> for at most <span data-from="robots.cache_hours">24</span> hours.</li>
+<li>For a few catalogues whose documentation names an API path that their <code>robots.txt</code> disallows, the
+harvest reads that one path; <code>Crawl-delay</code> still holds there. Tell us if you want us to stop.</li>
+</ul>
+
+<h2>429 and Retry-After</h2>
+<ul>
+<li>When the harvest gets a 429, it waits for <code>Retry-After</code> (seconds or an HTTP date). Without one it waits
+<span data-from="harvest.backoff_first_min">2</span> minutes, then twice as long each time, up to
+<span data-from="harvest.backoff_max_min">30</span> minutes. Once its waiting in one run would pass
+<span data-from="harvest.backoff_budget_min">60</span> minutes, it stops and leaves the catalogue alone until the time
+<code>Retry-After</code> named, or without one until the next day (UTC).</li>
+<li>Link checks, map services, map images and vector downloads do not repeat a 429 in the same run.</li>
+<li>The daily checks and requests made for a visitor try at most <span data-from="interactive.max_attempts">3</span> times and wait
+<code>Retry-After</code> (in seconds) up to <span data-from="interactive.max_retry_after_s">10</span> seconds.</li>
+</ul>
+
+<h2>How to limit or block us</h2>
+<ul>
+<li>Add a group for <code>{{ $name | html }}</code> to your <code>robots.txt</code>, with <code>Disallow</code> or a
+<code>Crawl-delay</code>.</li>
+<li>Answer 429 with a <code>Retry-After</code>.</li>
+<li>Write to us with the host and the limit you want. We add it to the table above.</li>
+</ul>
+
+<h2>Contact</h2>
+<p><a href="mailto:{{ $contact | html }}">{{ $contact | html }}</a></p>
+</main>
+</body>
+</html>

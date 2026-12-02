@@ -6,6 +6,7 @@ and `!override`, which the loader below keeps as markers, and YAML merge keys, w
 
 from __future__ import annotations
 
+import ast
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -216,8 +217,6 @@ def test_the_instance_settings_of_the_server(name: str) -> None:
     base, env = BASE[name].get("environment") or {}, _environment(name)
     if "EARTHX_PROFILE" in base:
         assert env["EARTHX_PROFILE"] == "cloud", name
-    if "EARTHX_SOURCE_INSTANCES" in base:
-        assert env["EARTHX_SOURCE_INSTANCES"] == "1", name
     if "EARTHX_HARVESTER_SCHEDULE" in base:
         assert env["EARTHX_HARVESTER_SCHEDULE"] == "on", name
 
@@ -332,11 +331,224 @@ def test_it_names_no_value_of_a_secret() -> None:
                 pytest.fail(f"{name}: {variable} is set in compose.prod.yaml; it belongs in a file (adr/0042 §6.3)")
 
 
+# The one variable with a default: the release's commit in the User-Agent, `dev` where no release set it (M6-11 Q2).
+DEFAULTED = {"EARTHX_RELEASE_COMMIT:-dev"}
+
+
 def test_every_variable_it_reads_is_required() -> None:
     """No default: an unset value stops the command instead of falling back to a local build, Garage or a guess."""
     found = INTERPOLATION.findall(PROD_TEXT)
     assert found
-    assert [term for term in found if not REQUIRED.match(term)] == []
+    assert [term for term in found if not REQUIRED.match(term) and term not in DEFAULTED] == []
+    assert DEFAULTED <= set(found)
+
+
+# --- the check of this overlay in the CI (M6-07, job compose-topology) ------------------------------------------
+
+CI = yaml.safe_load((REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
+
+
+def _ci_config_script() -> str:
+    """The script of the CI step that runs `docker compose … compose.prod.yaml config`."""
+    scripts = [
+        step["run"]
+        for step in CI["jobs"]["compose-topology"]["steps"]
+        if "compose.prod.yaml config" in step.get("run", "")
+    ]
+    assert len(scripts) == 1, "one step resolves the overlay"
+    return scripts[0]
+
+
+def _placeholders(script: str) -> set[str]:
+    """The variables the script sets for the compose command: `NAME=value` before it, upper case."""
+    before = script[: script.index("docker compose -f docker-compose.yml -f compose.prod.yaml config")]
+    return set(re.findall(r"(?:^|\s)([A-Z][A-Z0-9_]*)=", before))
+
+
+def _required() -> set[str]:
+    return {term.split(":?")[0] for term in INTERPOLATION.findall(PROD_TEXT) if REQUIRED.match(term)}
+
+
+def test_the_ci_gives_every_required_variable_a_placeholder() -> None:
+    """An unset `${X:?…}` stops `compose config` in the job compose-topology; a new one fails here before the push."""
+    missing = _required() - _placeholders(_ci_config_script())
+    assert not missing, f"add placeholders in .github/workflows/ci.yml, job compose-topology: {sorted(missing)}"
+
+
+def test_the_ci_sets_no_variable_the_overlay_does_not_read() -> None:
+    read = {term.split(":")[0] for term in INTERPOLATION.findall(PROD_TEXT)}
+    assert _placeholders(_ci_config_script()) <= read
+
+
+def test_a_placeholder_taken_out_is_caught() -> None:
+    script = _ci_config_script().replace("EARTHX_SERVER_NAME=srv.ci.invalid ", "")
+    assert script != _ci_config_script()
+    assert _required() - _placeholders(script) == {"EARTHX_SERVER_NAME"}
+
+
+# --- outbound requests (M6-11, docs/plans/m6/m6-11-ausgehende-ip.md) --------------------------------------------
+
+BACKEND = REPO / "backend"
+
+
+def _modules_sharing_in_process() -> set[str]:
+    """The modules whose process reads EARTHX_SOURCE_INSTANCES to take its share of each cap per host (M5-36 §5.1)."""
+    found = set()
+    for path in sorted((BACKEND / "earthx").rglob("*.py")):
+        if path.name == "__init__.py" or path.parent.name == "gateway":
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        calls = [
+            node
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Call) and getattr(node.func, "id", None) == "source_instances_from_env"
+        ]
+        if calls:
+            found.add(".".join(path.relative_to(BACKEND).with_suffix("").parts))
+    return found
+
+
+def _command(name: str) -> list[str]:
+    command = _effective(name, "command") if name in BASE else PROD[name].get("command")
+    return [str(part) for part in command or []]
+
+
+def _sharing_services() -> dict[str, int]:
+    """The services that run one of those modules, each with its number of containers."""
+    modules = _modules_sharing_in_process()
+    services = {}
+    for name in sorted((set(BASE) | set(PROD)) - REMOVED):
+        if any(part.split(":")[0] in modules for part in _command(name)):
+            deploy = (PROD.get(name) or {}).get("deploy") or BASE.get(name, {}).get("deploy") or {}
+            services[name] = int(deploy.get("replicas", 1))
+    return services
+
+
+def test_the_processes_that_share_a_cap_in_process_are_known() -> None:
+    assert _modules_sharing_in_process() == {"earthx.api.main", "earthx.api.tiler"}
+    assert set(_sharing_services()) == {"api", "tiler"}
+
+
+def _expected_instances(name: str) -> str | None:
+    """EARTHX_SOURCE_INSTANCES a service must have: the number of containers that share a cap in-process, or none."""
+    sharing = _sharing_services()
+    return str(sum(sharing.values())) if name in sharing else None
+
+
+@pytest.mark.parametrize("name", sorted((set(BASE) | set(PROD)) - REMOVED))
+def test_every_sharing_service_counts_all_of_them(name: str) -> None:
+    """M6-11 Q9: EARTHX_SOURCE_INSTANCES is the number of containers that share each cap inside their process, the
+    same in each of them; with 1 in both api and tiler the two together took twice a host's cap."""
+    environment = _environment(name) if name in BASE else PROD[name].get("environment") or {}
+    assert environment.get("EARTHX_SOURCE_INSTANCES") == _expected_instances(name), name
+
+
+def test_one_instance_each_was_the_old_mistake() -> None:
+    assert _expected_instances("api") == _expected_instances("tiler") != "1"
+    assert _expected_instances("worker") is None
+
+
+def test_no_host_whose_cap_is_below_the_sharers_is_in_their_reach() -> None:
+    """With N processes sharing in-process, a cap below N would be read with one place in each, N together. Today only
+    harvest sources have such a cap (GeoSphere, 1): none of them is in the allowlist of api and tiler."""
+    from earthx.api.dependencies import policy_from_registry
+    from earthx.catalog.datasets import registry
+
+    sharers = int(_expected_instances("api") or 1)
+    entries = registry()
+    low = {host for host, limit in entries.host_limits.items() if limit.connections < sharers}
+    assert low, "nothing to check: drop this test or raise its bar"
+    assert low.isdisjoint(policy_from_registry(entries, instances=sharers).allowed_hosts)
+
+
+def _callers_of(function: str) -> set[str]:
+    found = set()
+    for path in sorted((BACKEND / "earthx").rglob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        if any(isinstance(n, ast.Call) and getattr(n.func, "id", None) == function for n in ast.walk(tree)):
+            found.add(".".join(path.relative_to(BACKEND).with_suffix("").parts))
+    return found
+
+
+def test_only_api_reaches_the_geocoder() -> None:
+    """Nominatim allows one request per second for the whole application. Only api builds the geocoder, and every
+    request first reserves its second in Postgres, shared by all api processes (adapters.nominatim,
+    catalog.geocode_cache; tests/integration/test_geocode_cache.py)."""
+    assert _callers_of("build_geocoder") == {"earthx.api.main"}
+    readers = {name for name in KEPT if "EARTHX_GEOCODER_URL" in _environment(name)}
+    assert all("EARTHX_GEOCODER_URL" not in (PROD[name].get("environment") or {}) for name in OWN_SERVICES)
+    assert readers == {"api"}
+
+
+
+USER_AGENT = re.compile(
+    r"\$\{EARTHX_PUBLIC_NAME:\?[^}]+\}/\$\{EARTHX_RELEASE_COMMIT:-dev\} \(\+https://\$\{EARTHX_DOMAIN:\?[^}]+\}/about/crawler\)"
+)
+
+
+def _interpolate(value: str, values: dict[str, str]) -> str:
+    """Compose's interpolation for `${X:?…}` and `${X:-default}`, as far as this file uses it."""
+
+    def one(match: re.Match[str]) -> str:
+        name, sep, rest = re.fullmatch(r"([A-Z0-9_]+)(:[?-])?(.*)", match[1], re.S).groups()
+        if values.get(name):
+            return values[name]
+        assert sep == ":-", f"{name} is required"
+        return rest
+
+    return INTERPOLATION.sub(one, value)
+
+
+@pytest.mark.parametrize("name", KEPT)
+def test_every_service_that_reads_the_user_agent_gets_the_platforms(name: str) -> None:
+    """The gateway sends EARTHX_USER_AGENT on every request; without a value in the overlay a service of the server
+    would go out with the local default of the gateway."""
+    if "EARTHX_USER_AGENT" not in (BASE[name].get("environment") or {}):
+        return
+    assert USER_AGENT.fullmatch(str(_environment(name).get("EARTHX_USER_AGENT"))), name
+
+
+def test_the_user_agent_passes_the_gateways_check_and_names_its_token() -> None:
+    from earthx.gateway.policy import check_user_agent, product_token
+
+    template = _environment("api")["EARTHX_USER_AGENT"]
+    domain = "a-rather-long-name-of-a-platform.example.org"
+    for commit in ("f" * 40, None):
+        values = {"EARTHX_PUBLIC_NAME": "Probe", "EARTHX_DOMAIN": domain}
+        if commit:
+            values["EARTHX_RELEASE_COMMIT"] = commit
+        agent = _interpolate(template, values)
+        assert agent == f"Probe/{commit or 'dev'} (+https://{domain}/about/crawler)"
+        assert check_user_agent(agent) == agent
+        assert product_token(agent) == "Probe"
+
+
+def _bypasses_the_egress_block(mode: str | None) -> bool:
+    """True for a network mode outside Docker's bridges: the host's network or another container's."""
+    return mode not in (None, "none")
+
+
+@pytest.mark.parametrize("name", sorted((set(BASE) | set(PROD)) - REMOVED))
+def test_every_service_leaves_through_a_bridge_the_egress_block_covers(name: str) -> None:
+    """deploy/firewall/docker-user.sh blocks private networks for packets from docker0 and br-+ (M6-05 §3.4). A service
+    on the host's network, in another container's or on a bridge with a name of its own would bypass it."""
+    mode = _effective(name, "network_mode") if name in BASE else PROD[name].get("network_mode")
+    assert not _bypasses_the_egress_block(mode), f"{name}: network_mode {mode}"
+
+
+@pytest.mark.parametrize("mode", ["host", "service:api", "container:abc"])
+def test_a_mode_outside_the_bridges_is_caught(mode: str) -> None:
+    assert _bypasses_the_egress_block(mode)
+
+
+def test_every_network_is_a_plain_bridge() -> None:
+    networks = {**(yaml.safe_load(BASE_TEXT).get("networks") or {}), **(PROD_FILE.get("networks") or {})}
+    assert "edge" in networks
+    for name, network in networks.items():
+        network = _plain(network) or {}
+        assert network.get("driver", "bridge") == "bridge", name
+        assert "com.docker.network.bridge.name" not in (network.get("driver_opts") or {}), name
+        assert not network.get("external"), name
 
 
 def test_the_markers_keep_unknown_tags_out() -> None:

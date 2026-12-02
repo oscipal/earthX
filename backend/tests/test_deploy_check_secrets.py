@@ -106,6 +106,9 @@ def box(tmp_path: Path) -> Secrets:
         "EARTHX_SECRETS_DIR": str(root),
         "EARTHX_DOMAIN": "platform.invalid",
         "EARTHX_ACME_CA": "https://acme-staging-v02.api.letsencrypt.org/directory",
+        "EARTHX_PUBLIC_NAME": "Platform",
+        "EARTHX_CONTACT": "crawler@platform.invalid",
+        "EARTHX_SERVER_NAME": "srv1.platform.invalid",
         "S3_BUCKET": "bucket-of-the-test",
         **{
             f"EARTHX_IMAGE_{kind}": f"ghcr.io/owner/{kind.lower()}@sha256:{secrets.token_hex(32)}"
@@ -293,7 +296,31 @@ BROKEN: dict[str, tuple[Callable[[Secrets], None], str]] = {
         _settings(EARTHX_SECRETS_DIR="/etc/earthx/other"),
         "settings: EARTHX_SECRETS_DIR is not the checked directory",
     ),
-    "line without a name": (lambda box: box.write_settings("just text\n"), "settings: line 14 is not NAME=value"),
+    "line without a name": (lambda box: box.write_settings("just text\n"), "settings: line 17 is not NAME=value"),
+    "name with a slash, the token of robots.txt would differ": (
+        _settings(EARTHX_PUBLIC_NAME="Plat/form"),
+        "settings: EARTHX_PUBLIC_NAME: want a letter",
+    ),
+    "name with a space": (_settings(EARTHX_PUBLIC_NAME="Plat form"), "settings: EARTHX_PUBLIC_NAME: want a letter"),
+    "name with an at sign": (_settings(EARTHX_PUBLIC_NAME="Plat@form"), "settings: EARTHX_PUBLIC_NAME: want a letter"),
+    "contact without an at sign": (_settings(EARTHX_CONTACT="crawler"), "settings: EARTHX_CONTACT: want one mail address"),
+    "contact with two addresses": (
+        _settings(EARTHX_CONTACT="a@platform.invalid,b@platform.invalid"),
+        "settings: EARTHX_CONTACT: want one mail address",
+    ),
+    "server name is the domain, a CDN would split reverse and forward DNS": (
+        _settings(EARTHX_SERVER_NAME="platform.invalid"),
+        "settings: EARTHX_SERVER_NAME: want a lower-case name under EARTHX_DOMAIN",
+    ),
+    "server name under another domain": (
+        _settings(EARTHX_SERVER_NAME="srv1.other.invalid"),
+        "settings: EARTHX_SERVER_NAME: want a lower-case name under EARTHX_DOMAIN",
+    ),
+    "server name that only ends like the domain": (
+        _settings(EARTHX_SERVER_NAME="myplatform.invalid"),
+        "settings: EARTHX_SERVER_NAME: want a lower-case name under EARTHX_DOMAIN",
+    ),
+    "public name missing": (_settings(EARTHX_PUBLIC_NAME=None), "settings: EARTHX_PUBLIC_NAME is missing or empty"),
     "settings missing": (lambda box: box.env_file.unlink(), "settings: "),
 }
 

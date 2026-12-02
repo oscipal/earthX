@@ -85,6 +85,7 @@ class TestDiscovery:
             ("042", "listed_display"),
             ("043", "display_check"),
             ("044", "display_import"),
+            ("045", "display_robots"),
             ("046", "display_search_extent"),
         ]
 
