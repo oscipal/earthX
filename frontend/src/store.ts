@@ -71,7 +71,7 @@ import { lookRange, percentOfLook, type DisplayLook } from './displayLook';
 import type { BasemapId } from './basemaps';
 import type { OverlayId, Overlays } from './overlays';
 import type { Appearance, Projection, StyleFormat, Theme } from './preferences';
-import { DEFAULT_STYLE_FORMAT, loadStyleFormat, saveStyleFormat, loadAddedDatasets, loadAppearance, loadBasemap, loadOverlays, loadProjection, loadResultsOnMap, loadTerrain, loadTipLevel, migrateReliefBasemap, saveAddedDatasets, saveAppearance, saveBasemap, saveOverlays, saveProjection, saveResultsOnMap, saveTerrain, saveTipLevel, themeOf } from './preferences';
+import { DEFAULT_STYLE_FORMAT, loadMapImagesAdded, loadStyleFormat, saveMapImagesAdded, saveStyleFormat, loadAddedDatasets, loadAppearance, loadBasemap, loadOverlays, loadProjection, loadResultsOnMap, loadTerrain, loadTipLevel, migrateReliefBasemap, saveAddedDatasets, saveAppearance, saveBasemap, saveOverlays, saveProjection, saveResultsOnMap, saveTerrain, saveTipLevel, themeOf } from './preferences';
 import { setTipLevel, type TipLevel } from './tipLevel';
 import { layerBox } from './layerExtent';
 import { zoomTarget } from './zoomSelection';
@@ -1872,6 +1872,8 @@ export interface AppState {
   addedDatasetIds: string[];
   // A dataset whose page "Search and area" turns to (UI-05 A5, after "Add"); `seq` tells two requests for one apart.
   revealedDataset: { id: string; seq: number } | null;
+  // "Map images" is in "Search and area" (A12b, F1): from the start; "Remove" in the Data catalogue takes it out, "Add" brings it back. Per browser.
+  mapImagesAdded: boolean;
   // "Map images" in "Search and area" is ticked (A12b): a search then asks for the map images of the area, beside the datasets.
   mapImagesPicked: boolean;
   // What the last search found of them, the rows chosen in the list, and whether the user opened the section "Map images" (it is open too where
@@ -1970,6 +1972,8 @@ export interface AppState {
   toggleDatasetSelected: (id: string) => void;
   // The entry "Map images" of "Search and area" (A12b): ticked like a dataset.
   toggleMapImages: () => void;
+  addMapImages: () => void;
+  removeMapImages: () => void;
   toggleMapImageSelected: (id: string) => void;
   // The red x of the view of the chosen rows: they are no longer chosen, and the view is gone.
   clearMapImageSelection: () => void;
@@ -2255,6 +2259,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   selectedDatasetIds: [],
   multiSelect: false,
   lastPickedDatasetId: null,
+  mapImagesAdded: loadMapImagesAdded(),
   mapImagesPicked: false,
   mapImages: NO_MAP_IMAGES,
   selectedMapImageIds: [],
@@ -2345,9 +2350,21 @@ export const useAppStore = create<AppState>((set, get) => ({
     applyDatasetSelection(set, get, selectedDatasetIds, ticked ? s.lastPickedDatasetId : id, s.multiSelect ? s.mapImagesPicked : false);
   },
   // "Map images" is picked like a dataset (A12b): exactly one entry, or with "Select multiple datasets" beside the others.
+  addMapImages: () => {
+    if (get().mapImagesAdded) return;
+    saveMapImagesAdded(true);
+    set({ mapImagesAdded: true });
+  },
+  // Like "Remove" of a dataset: unticked if it was, what the last search found stays. Not while a search runs.
+  removeMapImages: () => {
+    const s = get();
+    if (!s.mapImagesAdded || (s.mapImagesPicked && (s.searching || s.sceneLookupLoading))) return;
+    saveMapImagesAdded(false);
+    set({ mapImagesAdded: false, mapImagesPicked: false });
+  },
   toggleMapImages: () => {
     const s = get();
-    if (s.searching || s.sceneLookupLoading) return;
+    if (!s.mapImagesAdded || s.searching || s.sceneLookupLoading) return;
     const picked = !s.mapImagesPicked;
     const keep = s.multiSelect || !picked ? s.selectedDatasetIds : [];
     applyDatasetSelection(set, get, keep, keep.length > 0 && s.lastPickedDatasetId && keep.includes(s.lastPickedDatasetId) ? s.lastPickedDatasetId : null, picked);

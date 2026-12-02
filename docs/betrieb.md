@@ -2,7 +2,7 @@
 
 Wie der Server von EarthX eingerichtet, neu gestartet, aktualisiert und wiederhergestellt wird. Für eine Person ohne Vorwissen über diesen Server (`adr/0042` §2, Z1).
 
-- **Stand:** 02.12.2026, M6-05, M6-06 (Secrets, §9, §10), M6-07 (Deploy, §4.1, §10.1), M6-11 (ausgehende Anfragen, §10.2, §11) und M6-08 (Sicherung, §10.3, §12). Teile, die erst spätere Aufgaben bauen, sind mit ihrer Nummer markiert und werden dort ergänzt.
+- **Stand:** 02.12.2026, M6-05, M6-06 (Secrets, §9, §10), M6-07 (Deploy, §4.1, §10.1), M6-11 (ausgehende Anfragen, §10.2, §11), M6-08 (Sicherung, §10.3, §12) und M6-09 (Überwachung, §10.4, §13). Teile, die erst spätere Aufgaben bauen, sind mit ihrer Nummer markiert und werden dort ergänzt.
 - **Grundlage:** `adr/0042`; `docs/plans/m6/m6-05-server-einrichten.md` (Installation, Prüfungen); `deploy/setup.sh`; `compose.prod.yaml`.
 - **Nie hier:** Adressen, Hostnamen, die Domain, Schlüssel, Passwörter, Konto-IDs. Sie liegen bei Otto: `~\.ssh\config` (Alias `earthx`), Passwortmanager, Notfallpaket (§9.4).
 
@@ -45,8 +45,10 @@ export -f dc
 | `earthx-reboot.timer` | täglich 04:00 UTC: Neustart, wenn ein Update ihn verlangt und niemand die Sperre `/run/lock/earthx.lock` hält | `deploy/maintenance/reboot-if-needed.sh` |
 | `earthx-backup.timer` | täglich 01:15 UTC: Sicherung der Datenbank zu Scaleway, hält die Sperre geteilt (§12) | `deploy/backup/earthx-backup.sh` |
 | `earthx-restore-test.timer` | erster Sonntag im Monat 05:15 UTC: Restore-Test der neuesten Sicherung in einem Wegwerf-Container (§12.3) | `deploy/backup/earthx-backup.sh` |
+| `earthx-watch.timer` | alle 5 min: Wächter, meldet an den externen Dienst (§13) | `deploy/monitoring/watch.sh`, `heartbeat.sh` |
+| `systemd-journald` | Journal mit allen Logs, auch der Container: 14 Tage, höchstens 4 GiB | `deploy/monitoring/journald.conf` |
 
-Ereignisse ansehen: `journalctl -t earthx-hw`; gesperrte Verbindungen aus Containern: `journalctl -k -g earthx-egress-blocked`.
+Ereignisse ansehen: `journalctl -t earthx-hw`; Wächter: `journalctl -t earthx-watch -n 40`; gesperrte Verbindungen aus Containern: `journalctl -k -g earthx-egress-blocked`.
 
 ## 2. Einrichten
 
@@ -176,7 +178,7 @@ gh attestation verify oci://<referenz mit @sha256:…> --repo oscipal/earthX
 
 ## 5. RAID und Platten
 
-**Zustand:** `cat /proc/mdstat` zeigt je Array `[UU]`; `[U_]` oder `[_U]` heißt: ein Spiegel fehlt. `sudo smartctl -H /dev/nvme0` (bzw. `nvme1`) muss `PASSED` zeigen. Monatlich prüft `mdcheck` die Spiegel; Fehler stehen im Journal (`earthx-hw`). Den Alarm baut M6-09.
+**Zustand:** `cat /proc/mdstat` zeigt je Array `[UU]`; `[U_]` oder `[_U]` heißt: ein Spiegel fehlt. `sudo smartctl -H /dev/nvme0` (bzw. `nvme1`) muss `PASSED` zeigen. Monatlich prüft `mdcheck` die Spiegel; Fehler stehen im Journal (`earthx-hw`). Der Wächter meldet ein unvollständiges Array und jedes Ereignis als kritisch, ein Ereignis so lange, bis es quittiert ist (§13).
 
 **Eine Platte fällt aus** (Ablauf nach Hetzner, „Exchanging hard disks in a Software-RAID“ [S]; vor dem Tausch die aktuelle Seite lesen):
 
@@ -242,7 +244,7 @@ df -h / && sudo du -xsh /var/lib/docker /var/lib/earthx/ausgaben /var/log
 sudo docker system df
 ```
 
-Container-Logs rotieren (20 MB × 5 je Container). Alte Ausgaben unter `/var/lib/earthx/ausgaben` löschen (Frist setzt M6-10), alte Images mit `sudo docker image prune`, das Journal mit `sudo journalctl --vacuum-time=14d`. Volumes nie mit `prune` löschen.
+Logs liegen im Journal, höchstens 4 GiB und 14 Tage (`journalctl --disk-usage`). Alte Ausgaben unter `/var/lib/earthx/ausgaben` löschen (Frist setzt M6-10), alte Images mit `sudo docker image prune`, das Journal mit `sudo journalctl --vacuum-time=14d`. Volumes nie mit `prune` löschen.
 
 ## 8. Rotation
 
@@ -284,7 +286,11 @@ Grundlage: `adr/0042` §6.3 (F8 = 1); Plan `docs/plans/m6/m6-06-secrets.md` (Bef
 | S6 | Schlüssel der Application `earthx-backup` bei Scaleway (eigenes Konto, getrennt von Hetzner) | Upload und Lesen der Sicherung; darf nur `PutObject`, `GetObject`, `ListBucket` (§10.3) | `backup/s3_access_key`, `backup/s3_secret_key` | Sicherung, Restore-Test | M6-08 |
 | S7 | age-Schlüssel der Sicherung | Empfänger verschlüsselt, Identität entschlüsselt (K3 = 1: beide auf dem Server, für den Restore-Test) | `backup/age_recipient`, `backup/age_identity` | Sicherung, Restore-Test | M6-08 |
 | S8 | privater Schlüssel der GitHub-App (F12) | Token für `harvest/*` und PRs | `github-app/private_key.pem` | Harvest-Lauf | M6-10 |
-| S9 | Token bzw. Adressen der übrigen Herzschläge, Schlüssel des Beszel-Agenten | Überwachung | `monitoring/…` | Zeitgeber, Agent | M6-09 |
+| S9a | Herzschlag „kritisch“ des Wächters: eine URL, leer = aus | Dienste, Platte, Prüfsummen, RAID/SMART, Zertifikat, Deploy (§13) | `monitoring/watch_critical_heartbeat_url` | Wächter | M6-09 |
+| S9b | Herzschlag „Warnung“ des Wächters: eine URL, leer = aus | Neustart, Takt, Inodes, Beszel (§13) | `monitoring/watch_warning_heartbeat_url` | Wächter | M6-09 |
+| S9c | Herzschlag des Harvest-Laufs: eine URL, leer = aus | Haken für M6-10 (`earthx-heartbeat harvest …`) | `monitoring/harvest_heartbeat_url` | Harvest-Lauf | M6-09, M6-10 |
+| S9d | Thema auf ntfy.sh: 32 bis 64 Zeichen `A-Z a-z 0-9 _ -`, leer = aus. Auf ntfy.sh ist der Name das Passwort | Rückfallweg kritischer Befunde, wenn healthchecks.io nicht erreichbar ist (§13) | `monitoring/ntfy_topic` | Wächter | M6-09 |
+| S9e | öffentlicher Schlüssel des Beszel-Hubs (`ssh-ed25519 …`), leer = Beszel noch nicht eingerichtet; kein Geheimnis | der Agent nimmt nur diesen Schlüssel an (§13.1) | `monitoring/beszel_hub_key` | Beszel-Agent | M6-09 |
 | S16 | Herzschlag der Sicherung: eine URL, leer = aus | M6-09 alarmiert, wenn er über 26 h ausbleibt | `monitoring/backup_heartbeat_url` | Sicherung | M6-08 |
 | S17 | Herzschlag des Restore-Tests: eine URL, leer = aus | M6-09 alarmiert, wenn er über 35 Tage ausbleibt | `monitoring/restore_test_heartbeat_url` | Restore-Test | M6-08 |
 
@@ -341,7 +347,7 @@ cd /etc/earthx/secrets && mkdir -p proxy && read -rp 'Benutzer: ' u && read -rsp
 
 Die Images stehen nicht in `compose.env`: `release.sh` gibt sie dem Skript über die Umgebung (M6-07, M3 = 1). Von Hand meldet das Skript `EARTHX_IMAGE_…` deshalb als fehlend; nach dem ersten Deploy mit den laufenden Images: `env $(grep '^EARTHX_IMAGE_' /var/lib/earthx/release/current.env) /srv/earthx/betrieb/deploy/check-secrets.sh`. `release.sh` ruft das Skript vor jedem Start auf und bricht bei einem Fehler ab.
 
-**S6, S7, S16, S17 (Sicherung):** §10.3.
+**S6, S7, S16, S17 (Sicherung):** §10.3. **S9a–S9e (Überwachung):** vor dem ersten Deploy leer anlegen (§10.4, Ü0), die Werte nach §10.4.
 
 **Danach:** Notfallpaket (§9.4).
 
@@ -361,7 +367,9 @@ dc() { docker compose --project-directory /srv/earthx/betrieb -f /srv/earthx/bet
 | S6 | neuen API-Schlüssel der Application `earthx-backup` anlegen (die Bucket Policy nennt die Application, nicht den Schlüssel), Dateien wie in §10.3 Schritt 7 schreiben, `check-secrets.sh`, `sudo systemctl start earthx-backup` und im Journal `done` abwarten (§12.2), dann den alten Schlüssel löschen | keiner |
 | S7 | neues Paar mit `age-keygen`; der neue Empfänger gilt ab der nächsten Sicherung. **Die alte Identität bleibt auf dem Server und im Notfallpaket, bis die letzte damit verschlüsselte Sicherung abgelaufen ist** (30 Tage Object Lock), sonst sind diese Sicherungen unlesbar (M6-08) | keiner |
 | S8 | in den Einstellungen der App einen neuen privaten Schlüssel erzeugen, Datei schreiben, nächsten Harvest-Lauf abwarten, alten Schlüssel in GitHub löschen (M6-10) | keiner |
-| S9 | je Prüfung beim Dienst neu erzeugen, Datei schreiben (M6-09) | keiner |
+| S9a–S9c | beim Dienst der Überwachung je Check die Ping-URL neu erzeugen, Datei schreiben (wie §10.4, Ü6) | keiner |
+| S9d | neues Thema im Passwortmanager erzeugen, in der ntfy-App abonnieren, in healthchecks.io bei der Integration ntfy ändern, Datei schreiben (§10.4, Ü6); altes Thema in der App abbestellen | keiner |
+| S9e | entsteht beim Einrichten des Hubs; nur neu, wenn der Hub neu eingerichtet wird (§13.1, Schritt 3–4) | keiner |
 | S16, S17 | beim Dienst der Überwachung neu erzeugen, Datei schreiben (`printf '%s\n' "$v" > monitoring/…` aus der verdeckten Eingabe wie in §9.2) | keiner |
 | S10 | neues Paar wie §10 Schritt 15, neue Zeile in `authorized_keys` dazu, Secret `DEPLOY_SSH_KEY` ersetzen, mit §10 Schritt 18 prüfen, alte Zeile entfernen, lokale Kopie löschen | keiner |
 | S11 | neuer Schlüssel in der Console, Passwortmanager, alten löschen | keiner |
@@ -418,7 +426,9 @@ Hat `earthx` auf dem neuen Server eine andere UID, meldet das Skript den Besitze
 | S6 | neuer Schlüssel bei Scaleway | Chiffrate lesbar (ohne S7 nutzlos), wegen Object Lock nicht löschbar; Kosten durch Füllen möglich; drehen |
 | S7 | **ohne Identität sind alle Sicherungen unlesbar.** Kopie aus dem Notfallpaket; ist auch die weg: sofort neues Paar und eine neue Sicherung, die alten sind verloren | mit S6 sind die Dumps lesbar; neues Paar, alte Sicherungen laufen nach 30 Tagen ab |
 | S8 | neuer Schlüssel in der App | Branches und PRs im Namen der App; Merge nur nach den Pflicht-Checks; alten Schlüssel in GitHub löschen |
-| S9 | neu erzeugen | falsche Herzschläge können einen Ausfall verdecken; drehen |
+| S9a–S9c | neu erzeugen | falsche Herzschläge können einen Ausfall verdecken; drehen |
+| S9d | neu erzeugen (§9.3) | wer das Thema kennt, liest die Push-Nachrichten mit und kann falsche schicken; drehen |
+| S9e | Hub neu einrichten (§13.1) | öffentlich, kein Leck möglich; nur bei Verlust des Volumes des Hubs neu |
 | S16, S17 | neu erzeugen; bis dahin leer = kein Alarm aus diesem Herzschlag | falsche Herzschläge verdecken eine ausgefallene Sicherung; drehen |
 | S10 | neues Paar (§9.3) | erzwungener Befehl: nur `release.sh` mit `status`, `rollback` oder `deploy` eines Commits aus `main`, der den laufenden enthält, mit fünf Images per Digest aus dem GHCR-Konto des Repos. Wer ihn hat, kann `rollback` auslösen und Images dieses Kontos ausrollen, auch ältere; eigene Images bringt er nur mit Schreibrecht an den Paketen dorthin. Austauschen |
 | S11 | neuer Schlüssel in der Console | Bucket ganz offen; sofort drehen |
@@ -461,7 +471,7 @@ Scheitert ein Schritt: kein Go-Live, Fehlermeldung (ohne Werte) an die Sitzung v
 t=$(mktemp -d) && head -c 1M /dev/urandom > $t/probe && age -R backup/age_recipient -o $t/probe.age $t/probe && age -d -i backup/age_identity -o $t/probe.out $t/probe.age && cmp -s $t/probe $t/probe.out && echo age-ok; rm -rf $t
 ```
 
-**Danach, aus anderen Aufgaben:** Deploy (M6-07, §10.1), Scaleway und age (M6-08, §10.3; vor dem ersten Deploy), Überwachung (M6-09), GitHub-App (M6-10). Jede trägt ihre Dateien in `SECRET_FILES` (Compose) bzw. `HOST_FILES` (Prozesse auf dem Rechner) von `check-secrets.sh` ein; danach ein neues Notfallpaket.
+**Danach, aus anderen Aufgaben:** Deploy (M6-07, §10.1), Scaleway und age (M6-08, §10.3; vor dem ersten Deploy), Überwachung (M6-09, §10.4; Ü0 vor dem ersten Deploy), GitHub-App (M6-10). Jede trägt ihre Dateien in `SECRET_FILES` (Compose) bzw. `HOST_FILES` (Prozesse auf dem Rechner) von `check-secrets.sh` ein; danach ein neues Notfallpaket.
 
 ### 10.1 Go-Live: Deploy (M6-07)
 
@@ -759,6 +769,85 @@ s3 list-object-versions --bucket '<bucket>' --query "length(Versions[?LastModifi
 
 Erwartet `0`. Eine größere Zahl heißt, der Lebenszyklus löscht nicht: Rückmeldung, dann die Regeln prüfen. Der Restore-Test (M6-08 PR 2) meldet das Alter des ältesten Objekts danach jeden Monat.
 
+### 10.4 Go-Live: Überwachung (M6-09)
+
+Ü0 vor dem ersten Deploy (§10.1 Schritt 19), alles Übrige danach. Plan `docs/plans/m6/m6-09-ueberwachung.md` §3, §7, §8. Dauer geschätzt [A], aktive Arbeit rund 1,5 Stunden. Kein Name des Servers, keine Domain und keine Adresse in Namen oder Beschreibungen der Checks.
+
+| # | Schritt | Wo | Dauer |
+|---|---|---|---|
+| Ü0 | **Vor dem ersten Deploy:** die Dateien S9a–S9e leer anlegen, unten. `check-secrets.sh` verlangt sie, und `release.sh` bricht ohne sie ab; leer heißt aus | Server | 2 min |
+| Ü1 | Bedingungen der Gratis-Tarife lesen (healthchecks.io: Nutzung durch ein öffentliches Projekt, sonst Business für Open Source; Better Stack: „personal projects“); Preise prüfen | Ottos Rechner | 10 min |
+| Ü2 | Konto bei healthchecks.io mit 2FA (S13); unter *Account Settings* → *Email Reports* stündliche Erinnerung, solange ein Check rot ist | healthchecks.io | 10 min |
+| Ü3 | ntfy-App auf dem Telefon; Thema im Passwortmanager erzeugen: zufällig, 32 bis 64 Zeichen aus `A-Z a-z 0-9 _ -` (S9d; auf ntfy.sh ist der Name das Passwort); in der App abonnieren (Server ntfy.sh) | Telefon | 10 min |
+| Ü4 | In healthchecks.io die Integrationen *Email* und *ntfy* (Server `https://ntfy.sh`, das Thema aus Ü3) anlegen | healthchecks.io | 10 min |
+| Ü5 | Checks anlegen, je mit beiden Integrationen: `watch-critical` und `watch-warning` (Periode 5 min, Schonfrist 10 min); `backup` (1 Tag, 2 h; S16); `restore-test` (30 Tage, 5 Tage; S17). `harvest` legt M6-10 an | healthchecks.io | 15 min |
+| Ü6 | Die Ping-URLs auf den Server, unten | Server | 10 min |
+| Ü7 | Better Stack: Konto mit 2FA, ein HTTP-Monitor auf `https://<domain>/health`, Erwartung 200, Ablauf des Zertifikats an, Alarm per E-Mail; **keine Zugangsdaten** im Monitor (der Proxy nimmt `/health` von der Sperre aus) | Better Stack | 15 min |
+| Ü7b | Beszel einrichten (§13.1) | Server, Ottos Rechner | 20 min |
+| Ü8 | Probe, unten | Server, Telefon | 10 min |
+| Ü9 | **Abnahme 9.1 Punkt 7**, unten | Server, Telefon | 40 min |
+| Ü10 | Rückmeldung an M6-13: Uhrzeiten der Alarme und Entwarnungen aus Ü9 (aus Mail und App), Ausgabe von Ü8 (enthält keine Domain, keine URL) | — | 5 min |
+
+**Ü0, leere Dateien** (in der Shell aus §9):
+
+```bash
+mkdir -p -m 0700 monitoring
+for f in watch_critical_heartbeat_url watch_warning_heartbeat_url harvest_heartbeat_url ntfy_topic beszel_hub_key; do [ -e monitoring/$f ] || : > monitoring/$f; done
+/srv/earthx/betrieb/deploy/check-secrets.sh | grep monitoring/
+```
+
+Erwartet: je Datei `ok    monitoring/…: empty, off`.
+
+**Ü6, URLs auf den Server** (in der Shell aus §9; je URL aus healthchecks.io in die verdeckte Eingabe; leer lassen schaltet einen Herzschlag aus):
+
+```bash
+mkdir -p -m 0700 monitoring
+for name in watch_critical watch_warning backup restore_test; do read -rsp "$name: " v; echo; printf '%s\n' "$v" > monitoring/${name}_heartbeat_url; done; unset v
+ls -l monitoring
+```
+
+Die Dateien von S16 und S17 legt M6-08 schon leer an (§10.3), die von S9a und S9b Ü0; die Schleife überschreibt sie. `harvest_heartbeat_url` (S9c) bleibt leer, bis M6-10 den Check anlegt. Dann das Thema aus Ü3 für den Rückfallweg (S9d) und die Prüfung:
+
+```bash
+read -rsp 'ntfy topic: ' v; echo; printf '%s\n' "$v" > monitoring/ntfy_topic; unset v
+/srv/earthx/betrieb/deploy/check-secrets.sh | grep monitoring/
+```
+
+Erwartet: `form` für jede gefüllte Datei, keine Zeile `FAIL` (zwei gleiche URLs meldet das Skript).
+
+**Ü8, Probe:**
+
+```bash
+sudo -u earthx earthx-watch --dry-run; echo "exit $?"
+sudo systemctl start earthx-watch.service && journalctl -t earthx-watch -n 5 --no-pager
+systemctl list-timers earthx-watch.timer --no-pager
+```
+
+Erwartet: `exit 0` und nur `ok`-Zeilen (sonst erst die Befunde lösen, §13); danach `heartbeat watch_critical: ok sent` und `heartbeat watch_warning: ok sent`; in healthchecks.io beide Checks grün; der Timer läuft. Better Stack zeigt den Monitor grün.
+
+**Ü9, Abnahme 9.1 Punkt 7.** Jeder Teil erwartet eine Mail und eine Push-Nachricht, danach die Entwarnung. Zu einer ruhigen Zeit.
+
+1. **Gestoppter Dienst** (als `earthx` mit `dc` aus dem Kopf dieses Handbuchs; Jobs warten nur):
+
+   ```bash
+   dc stop worker
+   ```
+
+   Erwartet nach höchstens 5 min: `watch-critical` rot, im Text `service worker: exited`. Dann `dc start worker`; nach dem nächsten Lauf grün.
+2. **Ausgebliebener Herzschlag:** `sudo systemctl stop earthx-watch.timer`. Erwartet nach 15 min: `watch-critical` und `watch-warning` rot (kein Signal mehr). Dann `sudo systemctl start earthx-watch.timer`; nach dem nächsten Lauf beide grün.
+3. **Fast volle Platte, gefahrlos:** eine eigene `tmpfs` von 64 MiB im RAM, zu 95 % gefüllt; die echte Platte und die Plattform bleiben unberührt:
+
+   ```bash
+   sudo mkdir -p /mnt/earthx-fill && sudo mount -t tmpfs -o size=64m earthx-fill /mnt/earthx-fill
+   sudo fallocate -l 61m /mnt/earthx-fill/probe
+   sudo -u earthx earthx-watch --extra-disk /mnt/earthx-fill; echo "exit $?"
+   sudo umount /mnt/earthx-fill && sudo rmdir /mnt/earthx-fill
+   ```
+
+   Erwartet: `exit 1`, `CRITICAL  disk /mnt/earthx-fill: 95 % used, 0 GiB free`, `watch-critical` rot; der nächste Lauf des Timers meldet grün.
+
+Kommt eine Nachricht nicht an: in healthchecks.io unter dem Check die Pings und das Protokoll der Benachrichtigungen ansehen; Integration testen (*Test!*). Kein Go-Live der Überwachung, bis alle drei Teile ankommen.
+
 ## 11. Ausgehende Anfragen (M6-11)
 
 Wie die Plattform Quellen abruft und was dabei für den Betrieb gilt. Plan `docs/plans/m6/m6-11-ausgehende-ip.md`, Entscheidung `adr/0042` §7.3 (F11 = 1).
@@ -848,3 +937,58 @@ sudo -u earthx env STATE_DIRECTORY=/var/lib/earthx/sicherung /usr/local/sbin/ear
 - Gemessene Dauer: RTO des letzten Restore-Tests (Journal).
 
 **Einen lokalen Dump vor einer Migration (M6-07, unverschlüsselt) einspielen:** §4.1, Rückweg Stufe 3, über dieselbe Stufe `pg-steps.sh restore`.
+
+## 13. Überwachung (M6-09)
+
+Plan `docs/plans/m6/m6-09-ueberwachung.md`. Der Wächter `earthx-watch` läuft alle 5 min als `earthx` und meldet auf zwei Checks beim externen Dienst: **kritisch** und **Warnung**, in jedem Lauf beide, der kritische zuerst. Ohne Befund ein Ping, sonst `/fail` mit einer Zeile je Befund; die Zeile steht in der Mail. Bleibt der Wächter aus (Server weg, Timer tot), meldet der Dienst nach 15 min. Erreicht der Wächter den Dienst nicht, schickt er kritische Befunde direkt an das ntfy-Thema (S9d), höchstens einmal je Stunde; Titel „EarthX critical (heartbeat service not reached)“. Im Journal: `ntfy: critical sent`. Better Stack prüft `/health` und das Zertifikat von außen.
+
+**Ansehen:** `journalctl -t earthx-watch -n 40` (letzte Läufe), `sudo -u earthx earthx-watch --dry-run` (jetzt, ohne Meldung).
+
+| Befund | Klasse | Was tun |
+|---|---|---|
+| `service <name>: exited`, `restarting`, `unhealthy`, `no container` | kritisch | `dc ps`, `dc logs --tail 100 <name>`; `dc up -d <name>` bzw. Ursache; bei einem roten Deploy §4.1 |
+| `health through the proxy: HTTP …` | kritisch | `dc logs --tail 100 proxy api` |
+| `disk <ort>: … % used` oder `… GiB free` | kritisch | §7.4 |
+| `inodes <ort>: … % used` | ab 80 % Warnung, ab 90 % kritisch | `sudo find <ort> -xdev -type f \| cut -d/ -f2-4 \| sort \| uniq -c \| sort -n \| tail` |
+| `postgres: … checksum failures` oder `data checksums are off` | kritisch | nichts schreiben lassen; letzte Sicherung prüfen (M6-08), `adr/0042` §5.3; Platten (§5) |
+| `raid …: degraded`, `failed member` | kritisch | §5 |
+| `hw: <n> event(s) since the last ack: …` | kritisch | `journalctl -t earthx-hw` (voller Text), §5; danach `sudo -u earthx earthx-watch ack hw` |
+| `cert: <n> days left`, `cert: not readable` | kritisch | `dc logs --tail 200 proxy` (ACME), DNS und CAA (M6-04) |
+| `deploy: last deploy ended …` | kritisch | §4.1; bleibt rot bis zum nächsten erfolgreichen Deploy |
+| `reboot: pending for <n> days` | Warnung | eine Sperre hängt? `cat /proc/locks`, laufende Sicherung oder Harvest-Lauf; §3 |
+| `schedule: last health run <n> h ago` | Warnung | `dc logs --tail 100 harvester` (Takt, M5-24) |
+| `lock: held exclusively for <n> min` | Warnung | `release.sh status`, `last.log` (§4.1) |
+
+**Logs:** Alle Container schreiben ins Journal (`docker logs` und `dc logs` lesen weiter), Tag = Name des Containers: `journalctl -t earthx-api-1 --since -1h`. Frist 14 Tage, höchstens 4 GiB, 20 GiB bleiben frei. Ein Container, der vor dem Wechsel erzeugt wurde, schreibt bis zum nächsten Deploy noch mit `local`. Das Access-Log des Proxys bleibt eine Datei im Volume `proxy-logs`, 7 Tage, mit gekürzter IP (M6-04).
+
+**Herzschlag aus eigenen Läufen** (M6-10): `earthx-heartbeat <name> [ok|fail|start|log] [--body <datei>]` liest `monitoring/<name>_heartbeat_url`; leer = aus. Der Body nennt keine Adresse, keinen Host und keinen Pfad mit Kennungen.
+
+### 13.1 Beszel
+
+Ansicht und Verlauf von CPU, RAM, Platten, Netz und Containern; **keine Alarme** in Beszel (P4 = 1), die kommen vom Wächter. Eigenes Compose-Projekt `earthx-monitoring` aus `deploy/monitoring/compose.yaml`, unabhängig von Deploy und Rückweg. Hub nur auf `127.0.0.1:8090`, Agent ohne Port (Unix-Socket im gemeinsamen Volume), beide per Digest. Als `earthx`:
+
+```bash
+dm() { docker compose -f /srv/earthx/betrieb/deploy/monitoring/compose.yaml --env-file /etc/earthx/secrets/compose.env "$@"; }
+```
+
+**Zugang** von Ottos Rechner über einen Tunnel (der Admin darf Tunnel nur zu `127.0.0.1`, M6-05), dann im Browser `http://localhost:8090`:
+
+```powershell
+ssh -N -L 8090:127.0.0.1:8090 earthx
+```
+
+**Einrichten (Ü7b, einmal):**
+
+1. Die Datei des Schlüssels liegt seit §10.4 Ü0 leer da (sonst: `: > monitoring/beszel_hub_key` in der Shell aus §9). Nur den Hub starten: `dm up -d hub`.
+2. Tunnel öffnen, im Browser den ersten Benutzer anlegen; Passwort in den Passwortmanager (S13).
+3. *Add System*: Name `server` (kein Hostname), bei *Host / IP* `/beszel_socket/beszel.sock`. Den angezeigten **öffentlichen Schlüssel** (`ssh-ed25519 …`) kopieren; er ist kein Geheimnis.
+4. Auf dem Server (Shell aus §9) eintragen und alles starten:
+
+   ```bash
+   read -rp 'public key: ' k && printf '%s\n' "$k" > monitoring/beszel_hub_key; unset k
+   dm up -d && dm ps
+   ```
+
+5. Im Browser erscheint das System nach höchstens einer Minute mit Werten. `hub` und `agent` sind in `dm ps` `healthy`. Ab jetzt prüft der Wächter beide (Warnung, wenn einer fehlt oder steht).
+
+**Neue Fassung:** kommt per PR als neuer Digest in `compose.yaml`. Nach dem nächsten Deploy liegt die Datei im Klon „Betrieb“; dann `dm pull && dm up -d`. Die Daten des Hubs bleiben im Volume `earthx-monitoring_hub-data`; ein Verlust kostet nur den Verlauf (neu einrichten wie oben).

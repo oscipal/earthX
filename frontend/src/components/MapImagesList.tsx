@@ -32,7 +32,7 @@ function Row({ hit }: { hit: MapImageHit }) {
           </span>
           <Badge>{MAP_IMAGE_MARK}</Badge>
         </div>
-        <span className="map-image-sub" {...(hit.period ? {} : { 'data-tip-level': 'advanced', 'data-tip': NO_PERIOD_TIP })}>
+        <span className="map-image-sub" data-tip={hit.period ? undefined : NO_PERIOD_TIP}>
           {meta || '\u00a0'}
         </span>
       </div>

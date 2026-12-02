@@ -1,6 +1,7 @@
 // Browser check of "Map images" in the search (A12b PR 1, `docs/plans/anzeige/a12-anzeige-in-der-suche.md` §5). Made-up listed entries with a
 // map image, in the light and the dark theme, at 1280×800, 1280×360 and 360×740; it fails when
-//   - "Map images" is not the first tile of "Search and area", or is not drawn like a dataset;
+//   - "Map images" is not the first tile of "Search and area", or is not drawn like a dataset, or the row "Map images" of the Data catalogue does not
+//     take it out and bring it back;
 //   - a search with it alone and an AOI does not ask `POST /stac/collections` with `display`, or puts the AOI in an address;
 //   - the panel "Search results" does not open with the section, its head "Map images by fit", the pages "1 / n" and rows with title,
 //     publisher, time extent and the mark "Map image";
@@ -84,6 +85,20 @@ async function check(browser, theme, viewport, mode) {
   await page.goto(BASE);
   await page.locator('.app-rail').waitFor();
   await page.waitForTimeout(400);
+
+  // The fixed row of the Data catalogue (F1): "Remove" takes the tile out of "Search and area", "Add" brings it back.
+  if (mode === 'ok') {
+    await page.locator('#rail-catalogue').click();
+    const row = page.locator('ul[aria-label="Map images"] .catalogue-action');
+    await row.waitFor({ timeout: 5000 }).catch(() => problems.push('the Data catalogue has no row "Map images"'));
+    if ((await row.count()) === 1) {
+      await row.click();
+      if (await page.locator('.dataset-list .dataset-toggle.map-images').count()) problems.push('"Remove" left the tile in "Search and area"');
+      if ((await row.textContent())?.trim() !== 'Add') problems.push('the row does not offer "Add" after "Remove"');
+      await row.click();
+    }
+    await page.evaluate(async () => (await import('/src/store.ts')).useAppStore.setState({ catalogueOpen: false }));
+  }
 
   // The tile: first among the tiles of "Search and area", drawn like a dataset.
   const tile = page.locator('.dataset-list .dataset-toggle.map-images');

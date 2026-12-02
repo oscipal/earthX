@@ -283,15 +283,15 @@ EOF
   apt-get update -q >/dev/null
 fi
 apt_install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
-# live-restore: containers keep running while the daemon restarts (an update of Docker). Log rotation for containers
-# outside compose.prod.yaml, which sets its own. ip6tables (the default since Docker 27, set so it stays): the IPv6
+# live-restore: containers keep running while the daemon restarts (an update of Docker). Logs into the journal, as
+# compose.prod.yaml sets for its services (M6-09, 14 days, step 11). ip6tables (the default since Docker 27, set so it stays): the IPv6
 # network of the proxy (M6-04) and DOCKER-USER for IPv6 need it; docker-user.sh fails without it.
 if put /etc/docker/daemon.json 0644 <<'EOF'; then
 {
   "live-restore": true,
   "ip6tables": true,
-  "log-driver": "local",
-  "log-opts": {"max-size": "20m", "max-file": "5"}
+  "log-driver": "journald",
+  "log-opts": {"tag": "{{.Name}}"}
 }
 EOF
   systemctl restart docker.service
@@ -312,11 +312,11 @@ systemctl enable -q earthx-docker-user.service
 systemctl restart earthx-docker-user.service || die "DOCKER-USER not set: journalctl -u earthx-docker-user"
 
 # --- 11. RAID and disks -----------------------------------------------------------------------------------------
-step "11/12 RAID and SMART: events to the journal (tag earthx-hw), monthly RAID check"
+step "11/12 monitoring: RAID and SMART events (tag earthx-hw), monthly RAID check, journal 14 days, watcher"
 put /usr/local/sbin/earthx-hw-event 0755 <"$HERE/monitoring/hw-event.sh" || true
 conf=/etc/mdadm/mdadm.conf
 if [ -f "$conf" ]; then
-  # No mail transport on the server: mdadm reports through PROGRAM; M6-09 adds the alarm.
+  # No mail transport on the server: mdadm reports through PROGRAM; earthx-watch (M6-09) raises the alarm.
   if ! grep -qx 'PROGRAM /usr/local/sbin/earthx-hw-event' "$conf"; then
     sed -i -e 's/^MAILADDR/#MAILADDR/' -e '/^PROGRAM /d' "$conf"
     echo 'PROGRAM /usr/local/sbin/earthx-hw-event' >>"$conf"
@@ -334,6 +334,19 @@ EOF
   systemctl restart smartmontools.service
 fi
 systemctl enable -q smartmontools.service
+# M6-09: the journal keeps 14 days and at most 4 GiB, container logs included.
+if put /etc/systemd/journald.conf.d/50-earthx.conf 0644 <"$HERE/monitoring/journald.conf"; then
+  systemctl restart systemd-journald.service
+fi
+# The watcher reports to the external service every 5 minutes (docs/betrieb.md §12); without the files of its
+# heartbeats it only writes to the journal.
+put /usr/local/sbin/earthx-heartbeat 0755 <"$HERE/monitoring/heartbeat.sh" || true
+put /usr/local/sbin/earthx-watch 0755 <"$HERE/monitoring/watch.sh" || true
+put /etc/systemd/system/earthx-watch.service 0644 <"$HERE/systemd/earthx-watch.service" || true
+put /etc/systemd/system/earthx-watch.timer 0644 <"$HERE/systemd/earthx-watch.timer" || true
+install -d -m 0750 -o "$SERVICE_USER" -g "$SERVICE_USER" "$DATA_DIR/watch"
+systemctl daemon-reload
+systemctl enable -q --now earthx-watch.timer
 
 # --- 12. Directories and checkouts ------------------------------------------------------------------------------
 step "12/12 directories: $CHECKOUTS/{betrieb,harvest} with .env, $SECRETS_DIR, $DATA_DIR/{ausgaben,release}"

@@ -28,8 +28,10 @@ SECRET_FILES=(
   proxy/basic_auth
 )
 S3_PROCESSES=(s3-api s3-tiler s3-jobs)
-# The files processes on the host read, not compose: the backup and its restore test (M6-08, docs/betrieb.md §9.1).
-# The heartbeats may be empty, which turns them off.
+# The files processes on the host read, not compose: the backup and its restore test (M6-08), the watcher and the
+# heartbeat of the harvest run, Beszel's agent (M6-09; docs/betrieb.md §9.1). The heartbeats, the ntfy topic and the
+# hub's key may be empty, which turns them off (Beszel: not set up yet).
+HEARTBEATS=(backup restore_test watch_critical watch_warning harvest)
 HOST_FILES=(
   backup/s3_access_key
   backup/s3_secret_key
@@ -37,8 +39,15 @@ HOST_FILES=(
   backup/age_identity
   monitoring/backup_heartbeat_url
   monitoring/restore_test_heartbeat_url
+  monitoring/watch_critical_heartbeat_url
+  monitoring/watch_warning_heartbeat_url
+  monitoring/harvest_heartbeat_url
+  monitoring/ntfy_topic
+  monitoring/beszel_hub_key
 )
 EMPTY_ALLOWED=' monitoring/backup_heartbeat_url monitoring/restore_test_heartbeat_url '
+EMPTY_ALLOWED+='monitoring/watch_critical_heartbeat_url monitoring/watch_warning_heartbeat_url '
+EMPTY_ALLOWED+='monitoring/harvest_heartbeat_url monitoring/ntfy_topic monitoring/beszel_hub_key '
 
 # What compose.prod.yaml requires (`${X:?…}`) and docker-compose.yml reads for Postgres; the same names as
 # .env.prod.example. A value may come from the environment instead of the file, as release.sh passes the images.
@@ -305,12 +314,36 @@ if [ -n "${values[backup/age_recipient]+set}" ]; then
     fail "backup/age_recipient: want one line age1... from age-keygen"
   fi
 fi
-for rel in monitoring/backup_heartbeat_url monitoring/restore_test_heartbeat_url; do
+declare -A heartbeat_of=()
+for name in "${HEARTBEATS[@]}"; do
+  rel=monitoring/${name}_heartbeat_url
   [ -n "${values[$rel]+set}" ] || continue
   if [[ ${values[$rel]} =~ ^https:[/][/][^[:space:]\"]+$ ]]; then ok "$rel: form"; else
     fail "$rel: want one https:// URL or an empty file (off)"
+    continue
+  fi
+  # One check for two purposes would hide that one of them stopped (M6-09).
+  if [ -n "${heartbeat_of[${values[$rel]}]+set}" ]; then
+    fail "$rel: the same URL as ${heartbeat_of[${values[$rel]}]}"
+  else
+    heartbeat_of[${values[$rel]}]=$rel
   fi
 done
+# The topic is the password of the channel on ntfy.sh (M6-09, P2 = 1): random, 32 to 64 characters.
+if [ -n "${values[monitoring/ntfy_topic]+set}" ]; then
+  if [[ ${values[monitoring/ntfy_topic]} =~ ^[A-Za-z0-9_-]{32,64}$ ]]; then ok "monitoring/ntfy_topic: form"; else
+    fail "monitoring/ntfy_topic: want 32 to 64 of A-Z a-z 0-9 _ - or an empty file (off)"
+  fi
+fi
+# The public key of Beszel's hub, which the agent takes as the only one (M6-09 PR 2): not a secret, but checked here
+# with the other values of the server.
+if [ -n "${values[monitoring/beszel_hub_key]+set}" ]; then
+  if [[ ${values[monitoring/beszel_hub_key]} =~ ^ssh-ed25519\ AAAAC3NzaC1lZDI1NTE5[A-Za-z0-9+/]{48}(\ [^[:space:]].*)?$ ]]; then
+    ok "monitoring/beszel_hub_key: form"
+  else
+    fail "monitoring/beszel_hub_key: want the one line of the hub's public key as Beszel shows it, or an empty file (off)"
+  fi
+fi
 region=$(setting EARTHX_BACKUP_REGION)
 if [ -n "$region" ]; then
   if [[ $region =~ ^(fr-par|nl-ams|pl-waw)$ ]]; then ok "settings: EARTHX_BACKUP_REGION form"; else

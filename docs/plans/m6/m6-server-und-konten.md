@@ -335,6 +335,7 @@ Spalten: **Stufe** nach Projektplan §1.2; **PRs** geschätzt [A]; **FE** = Fron
 - **Stufe B**, 1–2 PRs.
 - **Abhängigkeiten:** M6-05, F10.
 - **Frontend:** nein. **Überschneidung:** keine; `/health` der Prozesse wird nur gelesen.
+- **Nachtrag M6-09 (01.12.2026):** umgesetzt nach `docs/plans/m6/m6-09-ueberwachung.md` (Otto P1–P10). **Für M6-10:** den Harvest-Lauf mit `earthx-heartbeat harvest start` beginnen und mit `earthx-heartbeat harvest ok` bzw. `fail --body <datei>` beenden (S9c `monitoring/harvest_heartbeat_url`, leer = aus; Check `harvest` beim Dienst legt M6-10 an). Den Takt prüft der Wächter schon an `earthx_schedule_run` (P5 = 1).
 
 ### M6-10 — Takt und Harvest auf dem Server
 
@@ -560,7 +561,7 @@ Nicht enthalten: Rechtsrat (M6-12, M6-14), Teil 2 (Identity-Provider je nach M6-
 | O8 | pgstac: Hinweise zu Dump und Restore (Partitionen, Rollen, `search_path`) | nicht gefunden | M6-08 im Restore-Test |
 | O9 | Frist für Zugriffslogs mit IP nach DSK bzw. Landesbehörden (Volltext der Orientierungshilfen) | S, nur Praxisquellen | M6-12, M6-14, Rechtsrat |
 | O10 | CLOUD Act bei EU-Anbietern mit US-Tochter; AVV bei netcup, UpCloud | offen | Rechtsrat, nur falls relevant |
-| O11 | Standort und AVV des externen Überwachungsdienstes | offen | M6-09 |
+| O11 | Standort und AVV des externen Überwachungsdienstes | M6-09: healthchecks.io in Deutschland bei Hetzner [S]; beim Dienst keine Daten von Nutzern, AVV voraussichtlich nicht nötig [A] (`adr/0042` §6.5, Nachtrag M6-09) | M6-12, M6-14 mit Rechtsrat |
 | O12 | Ob `gh attestation verify` eine Referenz per Digest annimmt | S | M6-07 |
 | O13 | Ob PRs einer GitHub-App die Pflicht-Checks auslösen (Backlog „Onboarding V5, V7“) | S: Ereignisse eines App-Tokens starten Workflows, nur die des eingebauten `GITHUB_TOKEN` nicht | M6-10 PR 2 |
 | O14 | Rechtstexte (Impressum, Datenschutzerklärung, Nutzungsbedingungen), Attribution der Basiskarte (UI-02) | offen | Otto mit Rechtsrat, M6-12 |

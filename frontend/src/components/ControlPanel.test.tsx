@@ -723,6 +723,7 @@ describe('DatasetPicker: choosing datasets (M3-10)', () => {
       addedDatasetIds: ['optical', 'dem', 'broken'],
       selectedDatasetIds: selected,
       multiSelect: false,
+      mapImagesAdded: true,
       mapImagesPicked: false,
       searching: false,
       lastPickedDatasetId: null,
@@ -887,6 +888,23 @@ describe('DatasetPicker: choosing datasets (M3-10)', () => {
       expect(tipOf(tile())).toBe('');
       expect(tile().previousElementSibling).toBeNull();
       expect(tile().querySelector('.maturity-chip')).toBeNull();
+    });
+
+    it('is gone from the tiles once removed in the Data catalogue, and the datasets move up; "Add" brings it back first', () => {
+      setUp([]);
+      act(() => useAppStore.setState({ mapImagesAdded: false }));
+      expect(container.querySelector('.dataset-list .map-images')).toBeNull();
+      expect(titles()).toEqual(['Optical imagery', 'Elevation model', 'Broken data']);
+      act(() => useAppStore.setState({ mapImagesAdded: true }));
+      expect(tile().previousElementSibling).toBeNull();
+    });
+
+    it('cannot be picked while it is not in "Search and area"', () => {
+      setUp([]);
+      act(() => useAppStore.setState({ mapImagesAdded: false }));
+      useAppStore.getState().toggleMapImages();
+      expect(useAppStore.getState().mapImagesPicked).toBe(false);
+      act(() => useAppStore.setState({ mapImagesAdded: true }));
     });
 
     it('is picked by a click and dropped by another; with a dataset picked it takes its place, as a dataset does', () => {

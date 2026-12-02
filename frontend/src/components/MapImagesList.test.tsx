@@ -76,6 +76,8 @@ describe('a row', () => {
     const [without, withPeriod] = rows();
     expect(without.querySelector('.map-image-sub')?.textContent).toBe('Example Office');
     expect(tipOf(without.querySelector('.map-image-sub'))).toBe('No time extent: shown for any period');
+    // At the level "Simple" as well (Otto, 02.12.2026): the tooltip shows always, so that an entry that stays does not look like a fault.
+    expect(without.querySelector('.map-image-sub')?.hasAttribute('data-tip-level')).toBe(false);
     expect(tipOf(withPeriod.querySelector('.map-image-sub'))).toBe('');
   });
 

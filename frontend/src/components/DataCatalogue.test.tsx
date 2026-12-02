@@ -194,7 +194,8 @@ const catalogueWindow = () => container.querySelector<HTMLElement>('#data-catalo
 const symbol = () => container.querySelector<HTMLButtonElement>('#rail-catalogue')!;
 const click = (el: Element) => act(() => el.dispatchEvent(new MouseEvent('click', { bubbles: true })));
 const groupNames = () => [...container.querySelectorAll('.catalogue-group-name')].map((el) => el.textContent);
-const entryTitles = () => [...container.querySelectorAll('.catalogue-entry-title')].map((el) => el.textContent);
+// The entries of the groups; the fixed row "Map images" above them is no entry of a group.
+const entryTitles = () => [...container.querySelectorAll('.catalogue-list .catalogue-group .catalogue-entry-title, .catalogue-list .catalogue-hits .catalogue-entry-title')].map((el) => el.textContent);
 const entry = (title: string) =>
   [...container.querySelectorAll<HTMLElement>('.catalogue-entry')].find((el) => el.querySelector('.catalogue-entry-title')?.textContent === title)!;
 const action = (title: string) => entry(title).querySelector<HTMLElement>('.catalogue-action')!;
@@ -333,6 +334,58 @@ describe('the window', () => {
   it('has a head of its own with the title, the place for the search later', () => {
     click(symbol());
     expect(catalogueWindow()!.querySelector('.catalogue-head h2')?.textContent).toBe('Data catalogue');
+  });
+});
+
+describe('the row "Map images" (A12b, F1)', () => {
+  const row = () => container.querySelector<HTMLElement>('ul[aria-label="Map images"] .catalogue-entry')!;
+  const button = () => row().querySelector<HTMLButtonElement>('.catalogue-action')!;
+
+  beforeEach(async () => {
+    localStorage.clear();
+    act(() => useAppStore.setState({ mapImagesAdded: true, mapImagesPicked: false }));
+    click(symbol());
+    await act(async () => {});
+  });
+
+  it('stands above the groups with "Remove" while it is in "Search and area", as the row of a dataset that is added', () => {
+    expect(row().previousElementSibling).toBeNull();
+    expect(row().querySelector('.catalogue-entry-title')?.textContent).toBe('Map images');
+    expect(button().textContent).toBe('Remove');
+    expect(button().getAttribute('aria-label')).toBe('Remove Map images');
+    expect(button().getAttribute('data-tip')).toBe('Remove from Search and area');
+    expect(row().querySelector('button.catalogue-entry-name')).toBeNull();
+  });
+
+  it('takes the entry out of "Search and area" with "Remove", unticks it, keeps the results, and the choice stays in this browser', () => {
+    act(() => useAppStore.setState({ mapImagesPicked: true }));
+    click(button());
+    expect(useAppStore.getState()).toMatchObject({ mapImagesAdded: false, mapImagesPicked: false });
+    expect(localStorage.getItem('earthx.mapimages')).toBe('0');
+    expect(button().textContent).toBe('Add');
+    expect(button().getAttribute('data-tip')).toBe('Add to Search and area');
+  });
+
+  it('brings it back with "Add"', () => {
+    click(button());
+    click(button());
+    expect(useAppStore.getState().mapImagesAdded).toBe(true);
+    expect(localStorage.getItem('earthx.mapimages')).toBe('1');
+  });
+
+  it('is locked with its reason while a search runs on it, and a click removes nothing', () => {
+    act(() => useAppStore.setState({ mapImagesPicked: true, searching: true }));
+    expect(button().getAttribute('aria-disabled')).toBe('true');
+    expect(button().getAttribute('data-tip')).toBe('Wait until the search is finished');
+    click(button());
+    expect(useAppStore.getState().mapImagesAdded).toBe(true);
+    act(() => useAppStore.setState({ searching: false }));
+  });
+
+  it('is not locked by a search that does not ask for it', () => {
+    act(() => useAppStore.setState({ searching: true }));
+    expect(button().hasAttribute('aria-disabled')).toBe(false);
+    act(() => useAppStore.setState({ searching: false }));
   });
 });
 

@@ -30,7 +30,9 @@ SHIP = DEPLOY / "ship.sh"
 BACKUP = DEPLOY / "backup" / "earthx-backup.sh"
 PG_STEPS = DEPLOY / "backup" / "pg-steps.sh"
 PROBE = DEPLOY / "backup" / "probe-bucket.sh"
-SCRIPTS = [SETUP, DOCKER_USER, HW_EVENT, REBOOT, CHECK_SECRETS, RELEASE, SHIP, BACKUP, PG_STEPS, PROBE]
+WATCH = DEPLOY / "monitoring" / "watch.sh"
+HEARTBEAT = DEPLOY / "monitoring" / "heartbeat.sh"
+SCRIPTS = [SETUP, DOCKER_USER, HW_EVENT, REBOOT, CHECK_SECRETS, RELEASE, SHIP, BACKUP, PG_STEPS, PROBE, WATCH, HEARTBEAT]
 
 
 def text(path: Path) -> str:
@@ -75,8 +77,8 @@ def test_every_file_setup_installs_is_in_the_repo() -> None:
         assert (DEPLOY / rel).is_file(), rel
 
 
-# Hosts of others that deploy/ may name: where setup.sh fetches from, and for the check of the proxy (M6-04) the
-# container itself, Let's Encrypt's staging directory and the public endpoint of the object store (M6-03 §2.5).
+# Hosts of others that deploy/ may name, without a port: where setup.sh fetches from, and for the check of the proxy
+# (M6-04) and Beszel's hub (M6-09) the container itself, Let's Encrypt's staging directory and the public endpoint of the object store (M6-03 §2.5).
 PUBLIC_HOSTS = {
     "github.com",
     "download.docker.com",
@@ -85,6 +87,8 @@ PUBLIC_HOSTS = {
     "fsn1.your-objectstorage.com",
     # The S3 endpoint of the backup at Scaleway, from the region in the settings (M6-08).
     "s3.$REGION.scw.cloud",
+    # The way back of the watcher's critical findings (M6-09, P11 = 1); the topic is a secret on the server.
+    "ntfy.sh",
 }
 
 
@@ -92,8 +96,10 @@ PUBLIC_HOSTS = {
 def test_no_address_host_name_or_secret_of_ours(path: Path) -> None:
     body = text(path)
     # A shell variable (`https://$domain/health` in release.sh, M6-07) or a value of a template (`{{ $domain | html }}`
-    # on the page of M6-11) names no host in the file.
-    hosts = {host for host in re.findall(r"https?://([^/\s\"']+)", body) if not host.startswith(("$", "{{"))}
+    # on the page of M6-11) names no host in the file; a port is no part of the host (Beszel's hub, M6-09).
+    hosts = {
+        host.split(":")[0] for host in re.findall(r"https?://([^/\s\"']+)", body) if not host.startswith(("$", "{{"))
+    }
     assert hosts <= PUBLIC_HOSTS, hosts
     for literal in re.findall(r"\b\d{1,3}(?:\.\d{1,3}){3}\b", body):
         address = ipaddress.ip_address(literal)
