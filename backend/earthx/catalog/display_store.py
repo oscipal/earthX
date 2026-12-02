@@ -16,7 +16,7 @@ import psycopg
 from earthx.catalog.display import DisplayGrant, DisplayRules, display_grant
 from earthx.catalog.licences import LicenceTerm
 
-__all__ = ["LISTED_DISPLAY", "DisplayChanges", "apply_display_licences", "grant_of_ref"]
+__all__ = ["LISTED_DISPLAY", "DisplayChanges", "apply_display_licences", "apply_search_extents", "grant_of_ref"]
 
 #: ``earthx:display`` of a listed entry, as a fragment of a query over ``earthx_listed_entry e``: what a map needs to
 #: name and place the layer, only for a visible block. The address, the layer and the files stay with the server (B8).
@@ -83,6 +83,30 @@ _APPLY = """
       AND (d.tier, d.state, d.hidden_reason) IS DISTINCT FROM (t.tier, t.state, t.hidden_reason)
     RETURNING t.state, t.hidden_reason
 """
+
+
+#: The box a search for map images meets (migration ``046``, A12a plan §2.6): the envelope of the entry's own footprint
+#: (an entry has one exactly where ``extent_basis`` is ``source``, ``place`` or empty, migration ``032``), else the
+#: extent the source names for the block. The same rule that places the block in its check (``check_bounds``). Only
+#: a row whose value changes is written.
+_SEARCH_EXTENT = """
+    UPDATE public.earthx_listed_display d SET search_extent = n.extent
+    FROM (SELECT d2.dataset_id,
+                 CASE WHEN e.footprint IS NOT NULL
+                      THEN ST_MakeEnvelope(ST_XMin(e.footprint), ST_YMin(e.footprint), ST_XMax(e.footprint),
+                                           ST_YMax(e.footprint), 4326)
+                      ELSE d2.bounds END AS extent
+          FROM public.earthx_listed_display d2 JOIN public.earthx_listed_entry e USING (dataset_id)) n
+    WHERE d.dataset_id = n.dataset_id AND d.search_extent IS DISTINCT FROM n.extent
+"""
+
+
+def apply_search_extents(conn: psycopg.Connection) -> int:
+    """Brings ``search_extent`` of every block in line with its entry's footprint and its own bounds; the number of
+    rows written (adr/0039 A12a). In effect for a search at the next ``catalog-load``, like the licences."""
+    with conn.cursor() as cur:
+        cur.execute(_SEARCH_EXTENT)
+        return cur.rowcount
 
 
 def grant_of_ref(license_ref: str, terms: Mapping[str, LicenceTerm], rules: DisplayRules) -> DisplayGrant:

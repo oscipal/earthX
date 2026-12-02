@@ -26,7 +26,7 @@ from typing import Any, Literal
 
 import psycopg
 
-from earthx.catalog.display import DisplayKind, DisplayRules
+from earthx.catalog.display import DisplayKind, DisplayRules, DisplayTier
 from earthx.catalog.display_approvals import DisplayApproval, stack_fingerprint
 from earthx.catalog.display_imports import CONFIRM_AFTER_DAYS, artifact_of
 from earthx.catalog.display_store import grant_of_ref
@@ -54,6 +54,7 @@ __all__ = [
     "servable_block",
     "servable_blocks",
     "servable_hosts",
+    "servable_sql",
     "stack_rows",
     "used_stems",
     "visible_hosts_and_profiles",
@@ -517,6 +518,48 @@ def _servable(
         found[row[0]] = BlockAddress(kind, row[2], row[3], row[4], row[5], row[6], row[7], legend, _box(row[9:13]),
                                      row[13], row[14])
     return found
+
+
+#: The host of an ``endpoint`` as :func:`_host` spells it for every address a block can hold (``https``, no user, no port
+#: worth a name of its own, migration ``042``): lower case, without the dot of the root.
+_ENDPOINT_HOST = r"regexp_replace(lower(substring({d}.endpoint FROM '^https://([^/?#:]*)')), '\.$', '')"
+
+
+def servable_sql(
+    terms: Mapping[str, LicenceTerm], rules: DisplayRules, blocked_hosts: Collection[str], *, block: str = "d",
+    entry: str = "e",
+) -> tuple[str, dict[str, Any]]:
+    """The rule of :func:`servable_blocks` as a condition of a statement over ``earthx_listed_display`` (alias ``block``)
+    and ``earthx_listed_entry`` (alias ``entry``), with its named parameters, for a search that must find exactly the
+    blocks a tile can be asked for (A12a plan §2.2).
+
+    The licences are worked out here, not in SQL: a stored ``license_ref`` is one reference or several joined by ``+``,
+    and its grant is the narrowest of its parts (:func:`~earthx.catalog.display.display_grant`). A kind of map image
+    needs every part to give a tier; any other kind needs every part to give the full tier, because a K5 part allows
+    only the unchanged map image of the source (``DisplayTier.allows``). A reference ``terms`` does not know is in
+    neither list, so it allows nothing. The test of the host takes both spellings of a blocked host, the IDNA one of the
+    blocklist and the one in Unicode. The two must stay equal; ``tests/integration/test_display_search.py`` compares
+    them for every combination of classes."""
+    tiers = {ref: grant_of_ref(ref, terms, rules).tier for ref in terms}
+    host = _ENDPOINT_HOST.format(d=block)
+    blocked = set(blocked_hosts)
+    for name in tuple(blocked):
+        try:
+            blocked.add(name.encode("ascii").decode("idna"))
+        except UnicodeError:  # a name that is no IDNA host has only its own spelling
+            pass
+    condition = f"""
+        {block}.state = 'display_visible' AND {block}.tier IS NOT NULL AND {block}.approved_on IS NOT NULL
+        AND {entry}.state = 'published' AND {entry}.license_ref IS NOT NULL
+        AND (SELECT coalesce(bool_and(part = ANY(CASE WHEN {block}.kind IN ('map_wms', 'map_wmts', 'map_ogcapi')
+                                                     THEN %(tier_any)s::text[] ELSE %(tier_full)s::text[] END)), false)
+             FROM unnest(string_to_array({entry}.license_ref, '+')) AS part)
+        AND NOT ({host} = ANY(%(blocked_hosts)s::text[]))"""
+    return condition, {
+        "tier_any": sorted(ref for ref, tier in tiers.items() if tier is not None),
+        "tier_full": sorted(ref for ref, tier in tiers.items() if tier is DisplayTier.DISPLAY),
+        "blocked_hosts": sorted(blocked),
+    }
 
 
 def servable_blocks(

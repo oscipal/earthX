@@ -7,6 +7,7 @@ one in by hand. The values are invented.
 from __future__ import annotations
 
 import json
+from contextlib import asynccontextmanager
 from typing import Any
 
 import psycopg
@@ -63,3 +64,33 @@ def insert_row(
             "none" if bbox is None else None,
         ),
     )
+
+
+class AsyncFace:
+    """The test's connection as ``api``'s pool hands one out: async cursors over the same transaction."""
+
+    def __init__(self, conn: psycopg.Connection) -> None:
+        self._conn = conn
+
+    @asynccontextmanager
+    async def connection(self):
+        yield self
+
+    @asynccontextmanager
+    async def cursor(self):
+        cur = self._conn.cursor()
+
+        class _Cursor:
+            async def execute(self, query, params=None) -> None:
+                cur.execute(query, params)
+
+            async def fetchone(self):
+                return cur.fetchone()
+
+            async def fetchall(self):
+                return cur.fetchall()
+
+        try:
+            yield _Cursor()
+        finally:
+            cur.close()
