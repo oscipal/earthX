@@ -1,0 +1,73 @@
+# Beszel on the server (M6-09 PR 2; docs/plans/m6/m6-09-ueberwachung.md §4.2; docs/betrieb.md §13.1): a view of CPU,
+# memory, disks and containers with history. A project of its own beside the platform, so a deploy or a rollback of
+# release.sh never touches it, and it keeps running while the platform is down.
+#
+#   docker compose -f deploy/monitoring/compose.yaml --env-file /etc/earthx/secrets/compose.env <command>
+#
+# No port open to the outside: the hub listens on 127.0.0.1 only and is reached through an SSH tunnel (P3 = 1); the
+# hub reaches the agent through a Unix socket in a shared volume, so the agent listens on no port either. No alarms
+# in Beszel (P4 = 1): the watcher earthx-watch raises them. The agent reads the Docker socket and, from the host
+# network, the statistics of the network; no devices and no extra capabilities (no S.M.A.R.T., which smartd reports).
+# Images by digest; a new version is a new digest by PR. The one value of the server: the hub's public key in
+# $EARTHX_SECRETS_DIR/monitoring/beszel_hub_key (not a secret, but a value of this server).
+name: earthx-monitoring
+
+x-logging: &logging
+  driver: journald
+  options:
+    tag: "{{.Name}}"
+
+services:
+  hub:
+    image: henrygd/beszel:0.21.2@sha256:b0be90bd4aee2993fde763032a5098ce4386fba43cfe5031ec017b8d9e8c97a2
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8090:8090"
+    environment:
+      APP_URL: http://localhost:8090
+    volumes:
+      - hub-data:/beszel_data
+      - socket:/beszel_socket
+    healthcheck:
+      test: ["CMD", "/beszel", "health", "--url", "http://localhost:8090"]
+      interval: 120s
+      start_period: 10s
+      timeout: 5s
+    logging: *logging
+    deploy:
+      resources:
+        limits: {memory: 256m, cpus: "1"}
+
+  agent:
+    image: henrygd/beszel-agent:0.21.2@sha256:343254226ae57a5cc6f8c23c755b1464730aba2abc7043116a2e222711ec6e1a
+    restart: unless-stopped
+    # Beszel's documentation: without the host network the agent sees no network statistics.
+    network_mode: host
+    environment:
+      LISTEN: /beszel_socket/beszel.sock
+      KEY_FILE: /run/secrets/beszel-hub-key
+    volumes:
+      - agent-data:/var/lib/beszel-agent
+      - socket:/beszel_socket
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    secrets:
+      - source: beszel-hub-key
+        target: /run/secrets/beszel-hub-key
+    healthcheck:
+      test: ["CMD", "/agent", "health"]
+      interval: 120s
+      start_period: 10s
+      timeout: 5s
+    logging: *logging
+    deploy:
+      resources:
+        limits: {memory: 128m, cpus: "0.5"}
+
+volumes:
+  hub-data:
+  agent-data:
+  socket:
+
+secrets:
+  beszel-hub-key:
+    file: ${EARTHX_SECRETS_DIR:?absolute directory of the key files (M6-06)}/monitoring/beszel_hub_key

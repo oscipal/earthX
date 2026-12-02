@@ -27,6 +27,7 @@ WATCH = DEPLOY / "monitoring" / "watch.sh"
 HEARTBEAT = DEPLOY / "monitoring" / "heartbeat.sh"
 SETUP = DEPLOY / "setup.sh"
 PROD = REPO / "compose.prod.yaml"
+MONITORING = DEPLOY / "monitoring" / "compose.yaml"
 
 DOMAIN = "platform.test"
 CRITICAL_URL = "https://ping.test/critical-0123456789abcdef"
@@ -55,7 +56,7 @@ FAKES = {
     "docker": r"""
         printf '%s\n' "$*" >>"$FAKE/docker.calls"
         case "$1 $2" in
-          "ps -a") cat "$FAKE/containers" ;;
+          "ps -a") case "$*" in *=earthx-monitoring*) cat "$FAKE/monitoring" ;; *) cat "$FAKE/containers" ;; esac ;;
           "ps -q") [ -e "$FAKE/pg_running" ] && echo pgcontainer ;;
           "exec "*)
             case "$*" in
@@ -517,6 +518,90 @@ def test_wrong_arguments_stop_before_any_check(server: Server, args: list[str]) 
 def test_a_missing_state_dir_stops_it(server: Server) -> None:
     result = server.run(env={"EARTHX_WATCH_STATE": str(server.root / "nowhere")})
     assert result.returncode == 2
+
+
+# --- Beszel (PR 2) ---------------------------------------------------------------------------------------------------
+
+BESZEL_UP = "hub|running|Up 2 days (healthy)\nagent|running|Up 2 days (healthy)\n"
+
+
+def _set_up_beszel(server: Server) -> None:
+    (server.secrets / "monitoring" / "beszel_hub_key").write_text("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIpublic\n")
+    server.put("monitoring", BESZEL_UP)
+
+
+def test_beszel_is_not_checked_before_it_is_set_up(server: Server) -> None:
+    assert server.run().returncode == 0
+    assert "earthx-monitoring" not in server.calls("docker")
+
+
+def test_a_running_beszel_is_fine(server: Server) -> None:
+    _set_up_beszel(server)
+    result = server.run()
+    assert result.returncode == 0
+    assert "ok        monitoring hub" in result.stdout and "ok        monitoring agent" in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("monitoring", "line"),
+    [
+        (BESZEL_UP.replace("hub|running|Up 2 days (healthy)", "hub|exited|Exited (2)"), "monitoring hub: exited"),
+        (BESZEL_UP.replace("agent|running|Up 2 days (healthy)", "agent|restarting|Restarting (1)"),
+         "monitoring agent: restarting"),
+        ("hub|running|Up 2 days (healthy)\n", "monitoring agent: no container"),
+    ],
+    ids=["hub exited", "agent restarting", "agent missing"],
+)
+def test_a_stopped_beszel_warns_and_is_not_critical(server: Server, monitoring: str, line: str) -> None:
+    _set_up_beszel(server)
+    server.put("monitoring", monitoring)
+    assert server.run().returncode == 3
+    assert server.pings() == [CRITICAL_URL, WARNING_URL + "/fail"]
+    assert line in server.bodies()[0]
+
+
+def _monitoring() -> dict:
+    return yaml.safe_load(MONITORING.read_text(encoding="utf-8"))
+
+
+def test_beszel_is_a_project_of_its_own_and_the_watcher_knows_its_services() -> None:
+    compose = _monitoring()
+    assert compose["name"] == "earthx-monitoring"
+    watch = WATCH.read_text(encoding="utf-8")
+    assert re.search(r"^MONITORING_PROJECT=earthx-monitoring$", watch, re.M)
+    match = re.search(r"^MONITORING=\((.*)\)$", watch, re.M)
+    assert match and sorted(match.group(1).split()) == sorted(compose["services"])
+    for service in compose["services"].values():
+        assert service["restart"] == "unless-stopped"
+        assert service["logging"]["driver"] == "journald"
+        assert service["deploy"]["resources"]["limits"]["memory"]
+    assert set(yaml.load(PROD.read_text(encoding="utf-8"), Loader=_ComposeLoader)["services"]).isdisjoint(  # noqa: S506
+        compose["services"]
+    ), "release.sh must never start or swap Beszel"
+
+
+def test_beszel_images_are_pinned_by_digest() -> None:
+    for service in _monitoring()["services"].values():
+        assert re.fullmatch(r"henrygd/beszel(-agent)?:\d+\.\d+\.\d+@sha256:[0-9a-f]{64}", service["image"])
+
+
+def test_no_port_of_beszel_is_open_to_the_outside() -> None:
+    hub, agent = _monitoring()["services"]["hub"], _monitoring()["services"]["agent"]
+    assert hub["ports"] == ["127.0.0.1:8090:8090"]
+    assert "ports" not in agent
+    # The hub reaches the agent over a socket in a shared volume, not over a port of the host network.
+    socket_dir = agent["environment"]["LISTEN"].rsplit("/", 1)[0]
+    assert agent["environment"]["LISTEN"].endswith(".sock")
+    assert f"socket:{socket_dir}" in agent["volumes"] and f"socket:{socket_dir}" in hub["volumes"]
+
+
+def test_the_agent_gets_no_devices_and_no_extra_rights() -> None:
+    agent = _monitoring()["services"]["agent"]
+    for key in ("privileged", "cap_add", "devices", "pid", "security_opt", "user"):
+        assert key not in agent, key
+    assert "/var/run/docker.sock:/var/run/docker.sock:ro" in agent["volumes"]
+    assert agent["environment"]["KEY_FILE"] == "/run/secrets/beszel-hub-key"
+    assert "KEY" not in agent["environment"] and "TOKEN" not in agent["environment"]
 
 
 # --- the way back to ntfy.sh (P11 = 1) ------------------------------------------------------------------------------

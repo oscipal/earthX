@@ -122,7 +122,7 @@ Quellen [P\*] sind die Doku `henrygd/beszel-docs` (`en/guide/…`) und der Quell
 - **Eigenes Compose-Projekt** `earthx-monitoring` in `deploy/monitoring/compose.yaml`, nicht in `compose.prod.yaml`: `release.sh` startet und tauscht nur die Dienste der Plattform (Liste `LONG_RUNNING`, Gleichlauf-Test), ein Deploy oder Rückweg lässt die Überwachung laufen, und `release.sh` bleibt unberührt.
 - **Hub:** Image per Digest, `restart: unless-stopped`, Port nur `127.0.0.1:8090:8090` (P3 = 1), Volume `beszel-data`, `APP_URL=http://localhost:8090`, Grenze 256 MB; Health-Check `/beszel health` wie im Beispiel der Doku.
 - **Agent:** Image per Digest, `network_mode: host`, `LISTEN` auf den Socket im gemeinsamen Volume, Docker-Socket `:ro`, `KEY` aus einer Datei, Grenze 128 MB; **ohne** S.M.A.R.T., Geräte und zusätzliche Capabilities (P4 = 1): RAID und SMART meldet schon `mdadm`/`smartd` über den Wächter, der Agent bekäme sonst `SYS_ADMIN`.
-- **Start:** `setup.sh` legt die Compose-Datei nicht an, sondern der Klon „Betrieb“ hat sie; eine Unit `earthx-monitoring.service` (`docker compose -p earthx-monitoring -f …/deploy/monitoring/compose.yaml up -d`, `ExecStop … down`) startet sie mit dem Rechner. Einmal von Hand: Hub starten, über den Tunnel anmelden, Benutzer anlegen, System mit dem Socket anlegen, `KEY` in die Datei, Agent starten (`docs/betrieb.md` §13).
+- **Start (umgesetzt):** keine eigene Unit und keine Zeile in `setup.sh`. Die Compose-Datei liegt im Klon „Betrieb“; `restart: unless-stopped` startet beide nach jedem Neustart von Docker. Einmal von Hand: Hub starten, über den Tunnel anmelden, Benutzer anlegen, System mit dem Socket anlegen, öffentlichen Schlüssel in `monitoring/beszel_hub_key`, alles starten (`docs/betrieb.md` §12.1). Der Wächter prüft `hub` und `agent` als **Warnung**, sobald die Datei des Schlüssels einen Wert hat; vorher nicht, damit der Check „Warnung“ vor dem Einrichten grün bleibt.
 - **Zugang (P3 = 1):** `ssh -N -L 8090:127.0.0.1:8090 earthx` von Ottos Rechner, dann `http://localhost:8090`. `setup.sh` erlaubt dem Admin heute schon `AllowTcpForwarding local` mit `PermitOpen 127.0.0.1:*` [P]; nichts zu ändern.
 - **Alarme in Beszel (P4 = 1):** keine. Die Pflicht-Alarme laufen über den Wächter, damit es einen Weg gibt, der im Repo steht und getestet ist; Beszel zeigt Verlauf und Ursache. Der Wächter prüft, dass Hub und Agent laufen.
 - **Ausgehend:** Der Hub braucht ohne eigene Alarme keine Verbindung nach außen [A]; die Kette `DOCKER-USER` sperrt ohnehin private Netze (M6-05).
@@ -375,7 +375,7 @@ Die Push-Nachrichten schickt healthchecks.io an ntfy.sh; dort trägt Otto das Th
 1. Dieser Plan im Draft-PR, Fragen P1–P10. ✔
 2. Nach den Antworten: PR 1 (Wächter, Herzschläge, Logs, Handbuch §10.4, §13). ✔ Läufe nach §9.
 3. Nach dem Merge von #491 (02.12.2026): `main` in PR 1 gemergt, Abschnitte des Handbuchs auf §10.4 und §13 verschoben (M6-08 und M6-11 belegen §10.2, §10.3, §11, §12); `check-secrets.sh` und `docs/betrieb.md` §9 mit S9a–S9d in PR 1, S9e in PR 2. ✔
-4. PR 2 (Beszel).
+4. PR 2 (Beszel): `deploy/monitoring/compose.yaml` (Digests aus §4.1, an der Registry nachgeprüft [M]: Image-Index `0.21.2` beider Images), Prüfung im Wächter, Tests, `docs/betrieb.md` §13.1, Schritt Ü7b. ✔
 5. Nachträge: `adr/0042` §6.5, M6-Plan §5 M6-09 und §11 O11, Log-Zeile mit den Antworten. ✔ (mit PR 1)
 
 ## 13. Quellen

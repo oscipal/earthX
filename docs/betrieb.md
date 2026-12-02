@@ -290,6 +290,7 @@ Grundlage: `adr/0042` §6.3 (F8 = 1); Plan `docs/plans/m6/m6-06-secrets.md` (Bef
 | S9b | Herzschlag „Warnung“ des Wächters: eine URL, leer = aus | Neustart, Takt, Inodes, Beszel (§13) | `monitoring/watch_warning_heartbeat_url` | Wächter | M6-09 |
 | S9c | Herzschlag des Harvest-Laufs: eine URL, leer = aus | Haken für M6-10 (`earthx-heartbeat harvest …`) | `monitoring/harvest_heartbeat_url` | Harvest-Lauf | M6-09, M6-10 |
 | S9d | Thema auf ntfy.sh: 32 bis 64 Zeichen `A-Z a-z 0-9 _ -`, leer = aus. Auf ntfy.sh ist der Name das Passwort | Rückfallweg kritischer Befunde, wenn healthchecks.io nicht erreichbar ist (§13) | `monitoring/ntfy_topic` | Wächter | M6-09 |
+| S9e | öffentlicher Schlüssel des Beszel-Hubs (`ssh-ed25519 …`), leer = Beszel noch nicht eingerichtet; kein Geheimnis | der Agent nimmt nur diesen Schlüssel an (§13.1) | `monitoring/beszel_hub_key` | Beszel-Agent | M6-09 |
 | S16 | Herzschlag der Sicherung: eine URL, leer = aus | M6-09 alarmiert, wenn er über 26 h ausbleibt | `monitoring/backup_heartbeat_url` | Sicherung | M6-08 |
 | S17 | Herzschlag des Restore-Tests: eine URL, leer = aus | M6-09 alarmiert, wenn er über 35 Tage ausbleibt | `monitoring/restore_test_heartbeat_url` | Restore-Test | M6-08 |
 
@@ -346,7 +347,7 @@ cd /etc/earthx/secrets && mkdir -p proxy && read -rp 'Benutzer: ' u && read -rsp
 
 Die Images stehen nicht in `compose.env`: `release.sh` gibt sie dem Skript über die Umgebung (M6-07, M3 = 1). Von Hand meldet das Skript `EARTHX_IMAGE_…` deshalb als fehlend; nach dem ersten Deploy mit den laufenden Images: `env $(grep '^EARTHX_IMAGE_' /var/lib/earthx/release/current.env) /srv/earthx/betrieb/deploy/check-secrets.sh`. `release.sh` ruft das Skript vor jedem Start auf und bricht bei einem Fehler ab.
 
-**S6, S7, S16, S17 (Sicherung):** §10.3. **S9a–S9d (Überwachung):** vor dem ersten Deploy leer anlegen (§10.4, Ü0), die Werte nach §10.4.
+**S6, S7, S16, S17 (Sicherung):** §10.3. **S9a–S9e (Überwachung):** vor dem ersten Deploy leer anlegen (§10.4, Ü0), die Werte nach §10.4.
 
 **Danach:** Notfallpaket (§9.4).
 
@@ -368,6 +369,7 @@ dc() { docker compose --project-directory /srv/earthx/betrieb -f /srv/earthx/bet
 | S8 | in den Einstellungen der App einen neuen privaten Schlüssel erzeugen, Datei schreiben, nächsten Harvest-Lauf abwarten, alten Schlüssel in GitHub löschen (M6-10) | keiner |
 | S9a–S9c | beim Dienst der Überwachung je Check die Ping-URL neu erzeugen, Datei schreiben (wie §10.4, Ü6) | keiner |
 | S9d | neues Thema im Passwortmanager erzeugen, in der ntfy-App abonnieren, in healthchecks.io bei der Integration ntfy ändern, Datei schreiben (§10.4, Ü6); altes Thema in der App abbestellen | keiner |
+| S9e | entsteht beim Einrichten des Hubs; nur neu, wenn der Hub neu eingerichtet wird (§13.1, Schritt 3–4) | keiner |
 | S16, S17 | beim Dienst der Überwachung neu erzeugen, Datei schreiben (`printf '%s\n' "$v" > monitoring/…` aus der verdeckten Eingabe wie in §9.2) | keiner |
 | S10 | neues Paar wie §10 Schritt 15, neue Zeile in `authorized_keys` dazu, Secret `DEPLOY_SSH_KEY` ersetzen, mit §10 Schritt 18 prüfen, alte Zeile entfernen, lokale Kopie löschen | keiner |
 | S11 | neuer Schlüssel in der Console, Passwortmanager, alten löschen | keiner |
@@ -426,6 +428,7 @@ Hat `earthx` auf dem neuen Server eine andere UID, meldet das Skript den Besitze
 | S8 | neuer Schlüssel in der App | Branches und PRs im Namen der App; Merge nur nach den Pflicht-Checks; alten Schlüssel in GitHub löschen |
 | S9a–S9c | neu erzeugen | falsche Herzschläge können einen Ausfall verdecken; drehen |
 | S9d | neu erzeugen (§9.3) | wer das Thema kennt, liest die Push-Nachrichten mit und kann falsche schicken; drehen |
+| S9e | Hub neu einrichten (§13.1) | öffentlich, kein Leck möglich; nur bei Verlust des Volumes des Hubs neu |
 | S16, S17 | neu erzeugen; bis dahin leer = kein Alarm aus diesem Herzschlag | falsche Herzschläge verdecken eine ausgefallene Sicherung; drehen |
 | S10 | neues Paar (§9.3) | erzwungener Befehl: nur `release.sh` mit `status`, `rollback` oder `deploy` eines Commits aus `main`, der den laufenden enthält, mit fünf Images per Digest aus dem GHCR-Konto des Repos. Wer ihn hat, kann `rollback` auslösen und Images dieses Kontos ausrollen, auch ältere; eigene Images bringt er nur mit Schreibrecht an den Paketen dorthin. Austauschen |
 | S11 | neuer Schlüssel in der Console | Bucket ganz offen; sofort drehen |
@@ -772,7 +775,7 @@ Erwartet `0`. Eine größere Zahl heißt, der Lebenszyklus löscht nicht: Rückm
 
 | # | Schritt | Wo | Dauer |
 |---|---|---|---|
-| Ü0 | **Vor dem ersten Deploy:** die Dateien S9a–S9d leer anlegen, unten. `check-secrets.sh` verlangt sie, und `release.sh` bricht ohne sie ab; leer heißt aus | Server | 2 min |
+| Ü0 | **Vor dem ersten Deploy:** die Dateien S9a–S9e leer anlegen, unten. `check-secrets.sh` verlangt sie, und `release.sh` bricht ohne sie ab; leer heißt aus | Server | 2 min |
 | Ü1 | Bedingungen der Gratis-Tarife lesen (healthchecks.io: Nutzung durch ein öffentliches Projekt, sonst Business für Open Source; Better Stack: „personal projects“); Preise prüfen | Ottos Rechner | 10 min |
 | Ü2 | Konto bei healthchecks.io mit 2FA (S13); unter *Account Settings* → *Email Reports* stündliche Erinnerung, solange ein Check rot ist | healthchecks.io | 10 min |
 | Ü3 | ntfy-App auf dem Telefon; Thema im Passwortmanager erzeugen: zufällig, 32 bis 64 Zeichen aus `A-Z a-z 0-9 _ -` (S9d; auf ntfy.sh ist der Name das Passwort); in der App abonnieren (Server ntfy.sh) | Telefon | 10 min |
@@ -780,6 +783,7 @@ Erwartet `0`. Eine größere Zahl heißt, der Lebenszyklus löscht nicht: Rückm
 | Ü5 | Checks anlegen, je mit beiden Integrationen: `watch-critical` und `watch-warning` (Periode 5 min, Schonfrist 10 min); `backup` (1 Tag, 2 h; S16); `restore-test` (30 Tage, 5 Tage; S17). `harvest` legt M6-10 an | healthchecks.io | 15 min |
 | Ü6 | Die Ping-URLs auf den Server, unten | Server | 10 min |
 | Ü7 | Better Stack: Konto mit 2FA, ein HTTP-Monitor auf `https://<domain>/health`, Erwartung 200, Ablauf des Zertifikats an, Alarm per E-Mail; **keine Zugangsdaten** im Monitor (der Proxy nimmt `/health` von der Sperre aus) | Better Stack | 15 min |
+| Ü7b | Beszel einrichten (§13.1) | Server, Ottos Rechner | 20 min |
 | Ü8 | Probe, unten | Server, Telefon | 10 min |
 | Ü9 | **Abnahme 9.1 Punkt 7**, unten | Server, Telefon | 40 min |
 | Ü10 | Rückmeldung an M6-13: Uhrzeiten der Alarme und Entwarnungen aus Ü9 (aus Mail und App), Ausgabe von Ü8 (enthält keine Domain, keine URL) | — | 5 min |
@@ -788,7 +792,7 @@ Erwartet `0`. Eine größere Zahl heißt, der Lebenszyklus löscht nicht: Rückm
 
 ```bash
 mkdir -p -m 0700 monitoring
-for f in watch_critical_heartbeat_url watch_warning_heartbeat_url harvest_heartbeat_url ntfy_topic; do [ -e monitoring/$f ] || : > monitoring/$f; done
+for f in watch_critical_heartbeat_url watch_warning_heartbeat_url harvest_heartbeat_url ntfy_topic beszel_hub_key; do [ -e monitoring/$f ] || : > monitoring/$f; done
 /srv/earthx/betrieb/deploy/check-secrets.sh | grep monitoring/
 ```
 
@@ -958,3 +962,33 @@ Plan `docs/plans/m6/m6-09-ueberwachung.md`. Der Wächter `earthx-watch` läuft a
 **Logs:** Alle Container schreiben ins Journal (`docker logs` und `dc logs` lesen weiter), Tag = Name des Containers: `journalctl -t earthx-api-1 --since -1h`. Frist 14 Tage, höchstens 4 GiB, 20 GiB bleiben frei. Ein Container, der vor dem Wechsel erzeugt wurde, schreibt bis zum nächsten Deploy noch mit `local`. Das Access-Log des Proxys bleibt eine Datei im Volume `proxy-logs`, 7 Tage, mit gekürzter IP (M6-04).
 
 **Herzschlag aus eigenen Läufen** (M6-10): `earthx-heartbeat <name> [ok|fail|start|log] [--body <datei>]` liest `monitoring/<name>_heartbeat_url`; leer = aus. Der Body nennt keine Adresse, keinen Host und keinen Pfad mit Kennungen.
+
+### 13.1 Beszel
+
+Ansicht und Verlauf von CPU, RAM, Platten, Netz und Containern; **keine Alarme** in Beszel (P4 = 1), die kommen vom Wächter. Eigenes Compose-Projekt `earthx-monitoring` aus `deploy/monitoring/compose.yaml`, unabhängig von Deploy und Rückweg. Hub nur auf `127.0.0.1:8090`, Agent ohne Port (Unix-Socket im gemeinsamen Volume), beide per Digest. Als `earthx`:
+
+```bash
+dm() { docker compose -f /srv/earthx/betrieb/deploy/monitoring/compose.yaml --env-file /etc/earthx/secrets/compose.env "$@"; }
+```
+
+**Zugang** von Ottos Rechner über einen Tunnel (der Admin darf Tunnel nur zu `127.0.0.1`, M6-05), dann im Browser `http://localhost:8090`:
+
+```powershell
+ssh -N -L 8090:127.0.0.1:8090 earthx
+```
+
+**Einrichten (Ü7b, einmal):**
+
+1. Die Datei des Schlüssels liegt seit §10.4 Ü0 leer da (sonst: `: > monitoring/beszel_hub_key` in der Shell aus §9). Nur den Hub starten: `dm up -d hub`.
+2. Tunnel öffnen, im Browser den ersten Benutzer anlegen; Passwort in den Passwortmanager (S13).
+3. *Add System*: Name `server` (kein Hostname), bei *Host / IP* `/beszel_socket/beszel.sock`. Den angezeigten **öffentlichen Schlüssel** (`ssh-ed25519 …`) kopieren; er ist kein Geheimnis.
+4. Auf dem Server (Shell aus §9) eintragen und alles starten:
+
+   ```bash
+   read -rp 'public key: ' k && printf '%s\n' "$k" > monitoring/beszel_hub_key; unset k
+   dm up -d && dm ps
+   ```
+
+5. Im Browser erscheint das System nach höchstens einer Minute mit Werten. `hub` und `agent` sind in `dm ps` `healthy`. Ab jetzt prüft der Wächter beide (Warnung, wenn einer fehlt oder steht).
+
+**Neue Fassung:** kommt per PR als neuer Digest in `compose.yaml`. Nach dem nächsten Deploy liegt die Datei im Klon „Betrieb“; dann `dm pull && dm up -d`. Die Daten des Hubs bleiben im Volume `earthx-monitoring_hub-data`; ein Verlust kostet nur den Verlauf (neu einrichten wie oben).

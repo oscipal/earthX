@@ -33,6 +33,9 @@ PROJECT=earthx
 # The services with `restart: unless-stopped` in compose.prod.yaml; backend/tests/test_deploy_watch.py keeps both the
 # same, as for release.sh.
 SERVICES=(postgres api tiler worker harvester proxy)
+# Beszel, deploy/monitoring/compose.yaml; the same test keeps the list and the file the same.
+MONITORING_PROJECT=earthx-monitoring
+MONITORING=(hub agent)
 # Thresholds (plan §11a, P6 = 1). A change goes through a PR.
 DISK_PCT=80
 DISK_FREE_GIB=40
@@ -121,23 +124,34 @@ else
 fi
 
 # --- services ------------------------------------------------------------------------------------------------------
-if [ "$busy" -eq 0 ]; then
-  if containers=$(docker ps -a --filter "label=com.docker.compose.project=$PROJECT" \
+# check_services PROJECT REPORT LABEL SERVICE...: each service has a running container that is not unhealthy; a
+# finding goes to REPORT (crit or warn) as `LABEL <service>: …`.
+check_services() {
+  local project=$1 report=$2 label=$3 containers service states running
+  shift 3
+  if ! containers=$(docker ps -a --filter "label=com.docker.compose.project=$project" \
     --format '{{.Label "com.docker.compose.service"}}|{{.State}}|{{.Status}}' 2>/dev/null); then
-    for service in "${SERVICES[@]}"; do
-      states=$(awk -F'|' -v s="$service" '$1 == s { print $2 "|" $3 }' <<<"$containers")
-      if [ -z "$states" ]; then
-        crit "service $service: no container"
-      elif ! running=$(grep '^running|' <<<"$states"); then
-        crit "service $service: ${states%%|*}"
-      elif grep -q '(unhealthy)' <<<"$running"; then
-        crit "service $service: unhealthy"
-      else
-        ok "service $service"
-      fi
-    done
-  else
-    crit "docker: not reachable"
+    "$report" "docker: not reachable"
+    return 0
+  fi
+  for service in "$@"; do
+    states=$(awk -F'|' -v s="$service" '$1 == s { print $2 "|" $3 }' <<<"$containers")
+    if [ -z "$states" ]; then
+      "$report" "$label $service: no container"
+    elif ! running=$(grep '^running|' <<<"$states"); then
+      "$report" "$label $service: ${states%%|*}"
+    elif grep -q '(unhealthy)' <<<"$running"; then
+      "$report" "$label $service: unhealthy"
+    else
+      ok "$label $service"
+    fi
+  done
+}
+if [ "$busy" -eq 0 ]; then
+  check_services "$PROJECT" crit service "${SERVICES[@]}"
+  # Beszel (PR 2, docs/betrieb.md §13.1), once it is set up: the hub's key is there. A warning, not critical.
+  if [ -s "$SECRETS/monitoring/beszel_hub_key" ]; then
+    check_services "$MONITORING_PROJECT" warn monitoring "${MONITORING[@]}"
   fi
 
   # Proxy, TLS and api through the public name, on this machine.
