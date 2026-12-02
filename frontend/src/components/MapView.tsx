@@ -36,6 +36,7 @@ import {
   syncFocusRaster,
   syncHighlight,
   syncLayers,
+  syncMapImageOutlines,
   syncMosaic,
   syncPreview,
   syncResultsOverlay,
@@ -50,6 +51,8 @@ import { applyTerrain, flatViewBounds } from '../terrain';
 import { clipAoiOf, useProcessingStore } from '../processingStore';
 import { flipIdOf } from '../layerFlip';
 import { layersForMap, viewLayerOf, viewShown } from '../viewLayer';
+import { outlinesOf } from '../mapImageHits';
+import { viewLayersOf } from '../mapImageView';
 import { loadPixelOutline, shownViewOf, useAppStore } from '../store';
 import type { Bbox, StacItem, ToolMode } from '../types';
 import { MapControls } from './MapControls';
@@ -317,10 +320,12 @@ export default function MapView() {
       basemapRef.current?.show(st.basemap, st.overlays);
       if (carried) return;
       setAoiData(map, st.aoi);
+      syncMapImageOutlines(map, outlinesOf(st.mapImages.hits, st.selectedMapImageIds));
       setCoverageDisplay(map, coverageDisplayFor(st, map.getZoom()));
       const viewLayer = viewLayerOf(st.layers, st);
       const shown = resultsOnMapOf(st);
-      syncLayers(map, layersForMap(st.layers, viewLayer, st.showDownloaded), st.resultsAt, flipIdOf(st));
+      const view = viewLayersOf(st);
+      syncLayers(map, [...view, ...layersForMap(st.layers, viewLayer, st.showDownloaded)], st.resultsAt + view.length, flipIdOf(st));
       // A view draws the image that is shown, of the dataset of that image (NM4-53).
       const drawn = st.focusMode ? shownViewOf(st) : null;
       syncMosaic(map, {
@@ -433,6 +438,14 @@ export default function MapView() {
     if (map && readyRef.current) setAoiData(map, aoi);
   }, [aoi]);
 
+  // --- the extents of the chosen rows of "Map images" (A12b) ---
+  const mapImageHits = useAppStore((s) => s.mapImages.hits);
+  const chosenMapImages = useAppStore((s) => s.selectedMapImageIds);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (map && readyRef.current) syncMapImageOutlines(map, outlinesOf(mapImageHits, chosenMapImages));
+  }, [mapImageHits, chosenMapImages]);
+
   // --- coverage heatmap / footprints (M2-07c) ---
   useEffect(() => {
     const map = mapRef.current;
@@ -479,15 +492,22 @@ export default function MapView() {
     () => viewLayerOf(layers, { viewLayerId, focusMode, downloaded, appliedRender, cropToAoi, aoi: viewAoi, showDownloaded }),
     [layers, viewLayerId, focusMode, downloaded, appliedRender, cropToAoi, viewAoi, showDownloaded],
   );
+  // The view of the chosen rows of "Map images" (A12b) lies over the layers, and over "Results" with them.
+  const mapImageSlice = useAppStore((s) => s.mapImages);
+  const chosenRows = useAppStore((s) => s.selectedMapImageIds);
+  const mapImageView = useMemo(
+    () => viewLayersOf({ mapImages: mapImageSlice, selectedMapImageIds: chosenRows, layers }),
+    [mapImageSlice, chosenRows, layers],
+  );
   useEffect(() => {
     const map = mapRef.current;
     if (map && readyRef.current) {
       const note = overlayBudgetNote(
-        syncLayers(map, layersForMap(layers, viewLayer, showDownloaded), resultsAt, flipId),
+        syncLayers(map, [...mapImageView, ...layersForMap(layers, viewLayer, showDownloaded)], resultsAt + mapImageView.length, flipId),
       );
       if (note && useAppStore.getState().notice !== note) useAppStore.setState({ notice: note });
     }
-  }, [layers, resultsAt, viewLayer, showDownloaded, flipId]);
+  }, [layers, mapImageView, resultsAt, viewLayer, showDownloaded, flipId]);
 
   // The opacity of the view of the search (Otto, 2.11.2026): before the view's own effect, so that a new picture is laid with it.
   const viewOpacity = useAppStore((s) => s.viewOpacity);

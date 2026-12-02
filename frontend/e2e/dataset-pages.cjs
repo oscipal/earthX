@@ -88,9 +88,9 @@ async function check(browser, { theme, viewport }) {
   }, [fn.toString(), arg]);
   const scroll = page.locator('.control-scroll');
   const grid = page.locator('.dataset-list');
-  // Every tile of a page, "Add dataset" included (it counts like a dataset on the pages), and the datasets alone.
+  // Every tile of a page, "Map images" (first, A12b) and "Add dataset" included (they count like a dataset on the pages), and the datasets alone.
   const tiles = page.locator('.dataset-list .dataset-toggle');
-  const toggles = page.locator('.dataset-list .dataset-toggle:not(.add-dataset)');
+  const toggles = page.locator('.dataset-list .dataset-toggle:not(.add-dataset):not(.map-images)');
   const previous = page.locator('.dataset-pages [aria-label="Previous page"]');
   const next = page.locator('.dataset-pages [aria-label="Next page"]');
   const counter = page.locator('.dataset-page-count');
@@ -119,13 +119,13 @@ async function check(browser, { theme, viewport }) {
   const shownRows = await rows();
   const size = await tiles.count();
   if (viewport === 'tall') expect('no more than six on a page in a tall window (Otto, 07.11.2026)', size > 6, `${size}`);
-  expect('a page is not two buttons a row', size === Math.min(TITLES.length + 1, shownRows * 2), `${size} in ${shownRows} rows`);
+  expect('a page is not two buttons a row', size === Math.min(TITLES.length + 2, shownRows * 2), `${size} in ${shownRows} rows`);
   if (shownRows > 1) expect('the panel scrolls with more than one row', !(await scrolls()));
   const slack = await scroll.evaluate((el) => {
     const last = el.lastElementChild.getBoundingClientRect().bottom - el.getBoundingClientRect().top + el.scrollTop;
     return el.clientHeight - last - parseFloat(getComputedStyle(el).paddingBottom);
   });
-  const pages = Math.ceil((TITLES.length + 1) / size);
+  const pages = Math.ceil((TITLES.length + 2) / size);
   if (pages > 1) expect('a row more would have fitted', slack < 46, `${Math.round(slack)} px free`);
   expect('the counter', (await counter.textContent())?.replace(/\s+/g, ' ').trim() === `1 / ${pages}`, await counter.textContent());
   expect('the first arrow is not locked', (await previous.getAttribute('aria-disabled')) === 'true');
@@ -163,8 +163,10 @@ async function check(browser, { theme, viewport }) {
   await shot('2-last-page');
 
   // 3. A dataset on the last page picked, the window lower: its page is shown.
+  // The last page may hold "Add dataset" alone: then the last dataset is on the page before.
+  if ((await toggles.count()) === 0) await previous.click();
+  const pickedTitle = (await titles()).at(-1);
   await toggles.last().click();
-  const pickedTitle = TITLES.at(-1);
   if (viewport === 'wide' || viewport === 'tall') {
     const before = await rows();
     await page.setViewportSize({ width: 1280, height: 520 });

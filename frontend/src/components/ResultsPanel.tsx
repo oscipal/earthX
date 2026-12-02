@@ -6,10 +6,13 @@ import type { ResultSection } from '../sections';
 import { hasResultsPanel, totalItems } from '../sections';
 import { useAppStore } from '../store';
 import type { StacItem, TimeStepGroup } from '../types';
+import { hasMapImagesResults, mapImagesCountText, MAP_IMAGES_SECTION_ID, MAP_IMAGES_TITLE } from '../mapImageHits';
+import ClearResults from './ClearResults';
 import CopyButton from './CopyButton';
 import DatasetSelect from './DatasetSelect';
-import { ChevronDownIcon, ChevronRightIcon, TrashIcon } from './icons';
+import { ChevronDownIcon, ChevronRightIcon } from './icons';
 import ResultsEye from './ResultsEye';
+import MapImagesList from './MapImagesList';
 import ResultsToTop from './ResultsToTop';
 import Tip from './Tip';
 
@@ -196,19 +199,38 @@ function SectionSummary({ section }: { section: ResultSection }) {
 // dataset whose scenes the list shows — the active dataset, which heatmap,
 // quicklooks and full resolution follow — and opens a list of every searched
 // dataset to switch (`DatasetSelect`). Choosing never closes the panel.
-function DatasetDropdown({ sections, openId }: { sections: ResultSection[]; openId: string | null }) {
+function DatasetDropdown({ sections, openId, mapsShown }: { sections: ResultSection[]; openId: string | null; mapsShown: boolean }) {
   const setOpenSection = useAppStore((s) => s.setOpenSection);
+  const showMapImagesSection = useAppStore((s) => s.showMapImagesSection);
+  const maps = useAppStore((s) => hasMapImagesResults(s.mapImages));
   const shown = sections.find((section) => section.datasetId === openId) ?? sections[0];
-  if (!shown) return null;
+  const choices = [
+    ...sections.map((section) => ({ id: section.datasetId, content: <SectionSummary section={section} /> })),
+    // "Map images" is one more section of the switcher (A12b), after the datasets.
+    ...(maps ? [{ id: MAP_IMAGES_SECTION_ID, content: <MapImagesSummary /> }] : []),
+  ];
+  const shownId = mapsShown ? MAP_IMAGES_SECTION_ID : shown?.datasetId;
+  if (!shownId) return null;
   return (
     <DatasetSelect
       label="Showing dataset"
       labelId="dataset-select-label"
       listLabel="Searched datasets"
-      choices={sections.map((section) => ({ id: section.datasetId, content: <SectionSummary section={section} /> }))}
-      shownId={shown.datasetId}
-      onChoose={setOpenSection}
+      choices={choices}
+      shownId={shownId}
+      onChoose={(id) => (id === MAP_IMAGES_SECTION_ID ? showMapImagesSection(true) : setOpenSection(id))}
     />
+  );
+}
+
+// The entry of "Map images" in the box and in the list: its name and the number of hits, as for a dataset.
+function MapImagesSummary() {
+  const count = useAppStore((s) => mapImagesCountText(s.mapImages, formatCount));
+  return (
+    <span className="dataset-select-line">
+      <span className="dataset-select-title">{MAP_IMAGES_TITLE}</span>
+      <span className="rg-count">{count}</span>
+    </span>
   );
 }
 
@@ -300,8 +322,13 @@ function SelectionRow() {
 
 export default function ResultsPanel() {
   const sections = useAppStore((s) => s.sections);
+  const openSectionId = useAppStore((s) => s.openSectionId);
+  const maps = useAppStore((s) => hasMapImagesResults(s.mapImages));
+  // The section "Map images" is shown where the user chose it, and where no dataset has results to show.
+  const mapsShown = useAppStore((s) => hasMapImagesResults(s.mapImages) && (s.mapImagesOpen || !hasResultsPanel(s.sections)));
   // Of the scenes found, the ones ticked (a tick on a scene that is not in the results counts for nothing).
   const selected = useAppStore((s) => {
+    if (mapsShown) return s.mapImages.hits.filter((hit) => s.selectedMapImageIds.includes(hit.id)).length;
     const ids = new Set(s.selectedIds);
     return s.sections.reduce((n, section) => n + section.items.filter((it) => ids.has(it.id)).length, 0);
   });
@@ -309,45 +336,35 @@ export default function ResultsPanel() {
   // under the list), else those loaded; never fewer than are loaded. A total the search may have estimated (100 000 hits and more)
   // carries "≈" and no text of its own.
   const found = useAppStore((s) => {
+    if (mapsShown) return mapImagesCountText(s.mapImages, formatCount);
     const loaded = totalItems(s.sections);
     const matched = s.searchContext?.numberMatched ?? 0;
     return matched > loaded ? `${s.searchContext?.matchedEstimated ? '≈' : ''}${formatCount(matched)}` : formatCount(loaded);
   });
 
-  if (!hasResultsPanel(sections)) return null;
+  if (!hasResultsPanel(sections) && !maps) return null;
 
   return (
     <div className="panel dock-panel results-panel" role="region" aria-label="Results">
       <div className="results-head">
-        <h2 data-tip-level="advanced" data-tip="Selected scenes / scenes found">Search results ({formatCount(selected)}/{found})</h2>
-        <div className="results-head-switches">
-          <ResultsToTop />
-          <ResultsEye />
-        </div>
+        <h2 data-tip-level="advanced" data-tip={mapsShown ? 'Selected map images / map images found' : 'Selected scenes / scenes found'}>
+          Search results ({formatCount(selected)}/{found})
+        </h2>
+        {/* The eye and "to top" belong to the scenes on the map. */}
+        {!mapsShown && (
+          <div className="results-head-switches">
+            <ResultsToTop />
+            <ResultsEye />
+          </div>
+        )}
       </div>
-      <ResultsList sections={sections} />
+      <DatasetDropdown sections={sections} openId={openSectionId} mapsShown={mapsShown} />
+      {mapsShown ? <MapImagesList /> : <ResultsList />}
     </div>
   );
 }
 
-// Under "Load more": takes the list of results away, and its pictures on the map. The area, dates, choice of
-// datasets and filters stay, and so do the pinned layers and the jobs; the control menu opens (Otto, 26.10.2026).
-function ClearResults() {
-  const clearSearchResults = useAppStore((s) => s.clearSearchResults);
-  return (
-    <button
-      type="button"
-      className="btn clear-results"
-      data-tip-level="advanced" data-tip="Remove the results from the list and the map. Area, dates, datasets and filters, layers and jobs stay."
-      onClick={() => clearSearchResults()}
-    >
-      <TrashIcon className="clear-results-x" />
-      Clear search results
-    </button>
-  );
-}
-
-function ResultsList({ sections }: { sections: ResultSection[] }) {
+function ResultsList() {
   // The dataset shown is the one whose scenes `groups`/`items` hold
   // (`store.ts::setOpenSection`). Within it, the open time step stays separate
   // from `activeGroupIndex` (the one the map and time slider show), so the open
@@ -361,7 +378,6 @@ function ResultsList({ sections }: { sections: ResultSection[] }) {
   const measured = useAppStore((s) => openSectionId !== null && measuresAoi(s.searchContext?.query, openSectionId));
   return (
     <>
-      <DatasetDropdown sections={sections} openId={openSectionId} />
       {measured && <AoiProgress datasetId={openSectionId} />}
       <div className="results-list-head">
         <div className="eyebrow results-list-eyebrow">Scenes by time step</div>

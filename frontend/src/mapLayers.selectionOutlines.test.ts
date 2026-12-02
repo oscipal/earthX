@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { MAX_SELECTION_ITEMS } from './mosaic';
-import { syncHighlight, syncSelectionHighlight } from './mapLayers';
+import { syncHighlight, syncMapImageOutlines, syncSelectionHighlight } from './mapLayers';
 import type { StacItem, TimeStepGroup } from './types';
 
 // A row of 1 km tiles along a parallel, one degree-hundredth apart.
@@ -67,5 +67,27 @@ describe('the outlines of the selected scenes', () => {
     expect(features()).toHaveLength(0);
     syncSelectionHighlight(map as never, scenes(5), []);
     expect(features()).toHaveLength(0);
+  });
+});
+
+// A12b: the chosen rows of "Map images" are outlined in the same line as the ticked scenes; each writer keeps its own features.
+describe('the outlines of the chosen map images beside those of the scenes', () => {
+  const mapImages = (...names: string[]): GeoJSON.FeatureCollection => ({
+    type: 'FeatureCollection',
+    features: names.map((id) => ({ type: 'Feature', properties: { id }, geometry: { type: 'Polygon', coordinates: [[[7, 47], [8, 47], [8, 48], [7, 47]]] } })),
+  });
+
+  it('draws both, and the one does not wipe the other', () => {
+    const all = scenes(2);
+    const { map, features } = published();
+    syncSelectionHighlight(map as never, all, [all[0].id]);
+    syncMapImageOutlines(map as never, mapImages('m1'));
+    expect(ids(features())).toEqual(['tile-0', 'm1']);
+    syncSelectionHighlight(map as never, all, [all[0].id, all[1].id]);
+    expect(ids(features())).toEqual(['tile-0', 'tile-1', 'm1']);
+    syncMapImageOutlines(map as never, mapImages());
+    expect(ids(features())).toEqual(['tile-0', 'tile-1']);
+    syncSelectionHighlight(map as never, all, []);
+    expect(features()).toEqual([]);
   });
 });

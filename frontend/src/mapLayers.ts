@@ -35,6 +35,8 @@ const COVERAGE_SRC = 'coverage-src'; // the density grid (M2-07c)
 const COVERAGE_FOOTPRINTS_SRC = 'coverage-footprints-src'; // real footprints once footprints_advised
 const COVERAGE_AREA_SRC = 'coverage-area-src'; // a one-off product's extent (M3-12, F-07)
 
+// The line of the AOI on the map, also the outline over a picture that is not cut to the AOI (`LayerOverlay` `raster.outline`).
+const AOI_LINE_PAINT = { 'line-color': '#19e0ff', 'line-width': 1.6, 'line-dasharray': [3, 2] };
 const EMPTY_FC: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
 export const MAX_MOSAIC_LAYERS = 40;
 // Every dynamic id the focus view and the browse preview hand out is below this.
@@ -356,7 +358,7 @@ export function ensureBaseLayers(map: MapLibreMap): void {
       id: 'aoi-line',
       type: 'line',
       source: AOI_SRC,
-      paint: { 'line-color': '#19e0ff', 'line-width': 1.6, 'line-dasharray': [3, 2] },
+      paint: AOI_LINE_PAINT,
     });
     // An AOI "Point" is a point on the map (UI-12, Otto 18.11.2026; M5-69).
     map.addLayer({
@@ -1000,8 +1002,11 @@ interface PlacedOverlay {
   sig: string;
   visible: boolean;
   opacity: number;
-  // The layers of the map the overlay is drawn with, bottom to top; more than one for a vector overlay (`vectorStyle.ts::vectorParts`).
+  // The layers of the map the overlay is drawn with, bottom to top; more than one for a vector overlay (`vectorStyle.ts::vectorParts`) and for a
+  // raster with an outline.
   parts: string[];
+  // The sources besides `srcId` that go with it (the outline of a raster).
+  extraSources?: string[];
   // Set for a vector overlay: what the paint is made from.
   vector?: VectorStyle;
 }
@@ -1014,7 +1019,7 @@ let wantedOverlays: WantedOverlay[] = [];
 function overlaySignature(ov: LayerOverlay): string {
   if (ov.kind === 'vector') return JSON.stringify([ov.kind, ov.tileUrl, ov.bounds, ov.minZoom, ov.maxZoom, ov.attribution, ov.style]);
   return ov.kind === 'raster'
-    ? JSON.stringify([ov.kind, ov.tileUrl, ov.bounds, ov.minZoom, ov.maxZoom, ov.hideFrom])
+    ? JSON.stringify([ov.kind, ov.tileUrl, ov.bounds, ov.minZoom, ov.maxZoom, ov.hideFrom, ov.outline])
     : JSON.stringify([ov.kind, ov.url, ov.coords, ov.nodataMax, ov.clipRings]);
 }
 
@@ -1097,7 +1102,7 @@ function isPlaced(map: MapLibreMap, w: WantedOverlay): boolean {
 
 function removePlaced(map: MapLibreMap, lyrId: string, placed: PlacedOverlay): void {
   for (const part of placed.parts) if (map.getLayer(part)) map.removeLayer(part);
-  if (map.getSource(placed.srcId)) map.removeSource(placed.srcId);
+  for (const source of [placed.srcId, ...(placed.extraSources ?? [])]) if (map.getSource(source)) map.removeSource(source);
   placedOverlays.delete(lyrId);
 }
 
@@ -1124,6 +1129,7 @@ function placeVector(map: MapLibreMap, w: WantedOverlay, overlay: Extract<LayerO
 // A new layer goes on top; `restackAll` gives it its place in the list.
 function placeWanted(map: MapLibreMap, w: WantedOverlay, dataUrl?: string): void {
   let parts = [w.lyrId];
+  let extraSources: string[] | undefined;
   let vector: VectorStyle | undefined;
   if (w.overlay.kind === 'vector') {
     if (map.getSource(w.srcId)) return;
@@ -1132,13 +1138,31 @@ function placeWanted(map: MapLibreMap, w: WantedOverlay, dataUrl?: string): void
     vector = w.overlay.style ?? undefined;
   } else if (w.overlay.kind === 'raster') {
     placeRaster(map, w.srcId, w.lyrId, w.overlay.tileUrl, w.overlay.bounds, w.opacity, w.overlay);
+    if (w.overlay.outline) {
+      const outlineSrc = `${w.srcId}-outline`;
+      const outlineLyr = `${w.lyrId}-outline`;
+      map.addSource(outlineSrc, { type: 'geojson', data: { type: 'Feature', properties: {}, geometry: w.overlay.outline } });
+      // Under `min_zoom` the picture is not drawn, and the outline goes with it.
+      map.addLayer({ id: outlineLyr, type: 'line', source: outlineSrc, minzoom: w.overlay.minZoom, paint: AOI_LINE_PAINT }, rastersTop(map));
+      parts = [w.lyrId, outlineLyr];
+      extraSources = [outlineSrc];
+    }
   } else if (dataUrl !== undefined) {
     placeImage(map, w.srcId, w.lyrId, dataUrl, w.overlay.coords, w.opacity);
   } else {
     return;
   }
   if (!w.visible) for (const part of parts) setVisibility(map, part, false);
-  placedOverlays.set(w.lyrId, { layerId: w.layerId, srcId: w.srcId, sig: w.sig, visible: w.visible, opacity: w.opacity, parts, ...(vector ? { vector } : {}) });
+  placedOverlays.set(w.lyrId, {
+    layerId: w.layerId,
+    srcId: w.srcId,
+    sig: w.sig,
+    visible: w.visible,
+    opacity: w.opacity,
+    parts,
+    ...(extraSources ? { extraSources } : {}),
+    ...(vector ? { vector } : {}),
+  });
 }
 
 // The colours of the vector layers laid on the map, from the page as it is now: called when the theme changes, so that the classes follow it.
@@ -1573,7 +1597,22 @@ export function syncResultsOverlay(map: MapLibreMap, s: PreviewState): void {
 // with 124 selected scenes the first 40 were outlined and the rest were not).
 export function syncSelectionHighlight(map: MapLibreMap, items: StacItem[], selectedIds: string[]): void {
   const selected = new Set(selectedIds);
-  setData(map, SEL_SRC, footprintsFC(items.filter((it) => selected.has(it.id))));
+  drawOutlines(map, footprintsFC(items.filter((it) => selected.has(it.id))));
+}
+
+// The outlines of the ticked scenes and those of the chosen rows of "Map images" (A12b, `mapImageHits.ts::outlinesOf`) share one source and one
+// line: each writer keeps its own features, and the source holds both.
+let sceneOutlines: GeoJSON.FeatureCollection = EMPTY_FC;
+let mapImageOutlines: GeoJSON.FeatureCollection = EMPTY_FC;
+
+function drawOutlines(map: MapLibreMap, scenes: GeoJSON.FeatureCollection = sceneOutlines, mapImages: GeoJSON.FeatureCollection = mapImageOutlines): void {
+  sceneOutlines = scenes;
+  mapImageOutlines = mapImages;
+  setData(map, SEL_SRC, mapImages.features.length === 0 ? scenes : { type: 'FeatureCollection', features: [...scenes.features, ...mapImages.features] });
+}
+
+export function syncMapImageOutlines(map: MapLibreMap, outlines: GeoJSON.FeatureCollection): void {
+  drawOutlines(map, undefined, outlines);
 }
 
 // M3-09 §10: in the cropped focus view ("Crop & merge to AOI"), the same
@@ -1586,7 +1625,7 @@ function syncGroupOutlines(
   visibleIds: ReadonlySet<string>,
   aoi: GeoJSON.Geometry,
 ): void {
-  setData(map, SEL_SRC, { type: 'FeatureCollection', features: groupOutlineFeatures(groups, visibleIds, aoi) });
+  drawOutlines(map, { type: 'FeatureCollection', features: groupOutlineFeatures(groups, visibleIds, aoi) });
 }
 
 // Picks between the two: per-group outlines only in a cropped focus view (the
