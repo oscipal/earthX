@@ -120,6 +120,10 @@ def box(tmp_path: Path) -> Secrets:
     box.write("backup/age_identity", f"# created: 2026-12-01T00:00:00Z\n# public key: {recipient}\n{identity}")
     box.write("monitoring/backup_heartbeat_url", f"https://hc{secrets.token_hex(4)}.invalid/p/{uuid.uuid4()}")
     box.write("monitoring/restore_test_heartbeat_url", "")
+    for name in ("watch_critical", "watch_warning"):
+        box.write(f"monitoring/{name}_heartbeat_url", f"https://hc{secrets.token_hex(4)}.invalid/p/{uuid.uuid4()}")
+    box.write("monitoring/harvest_heartbeat_url", "")
+    box.write("monitoring/ntfy_topic", secrets.token_urlsafe(30))
     box.settings = {
         "POSTGRES_USER": "earthx",
         "POSTGRES_DB": "earthx",
@@ -164,6 +168,15 @@ def test_an_empty_heartbeat_is_off_and_an_identity_may_hold_the_old_key_too(box:
     assert result.returncode == 0, result.stdout
     assert "ok    monitoring/backup_heartbeat_url: empty, off" in result.stdout.splitlines()
     assert "ok    backup/age_identity: 2 key(s)" in result.stdout.splitlines()
+
+
+def test_the_files_of_the_monitoring_may_be_empty(box: Secrets) -> None:
+    for rel in ("watch_critical_heartbeat_url", "watch_warning_heartbeat_url", "harvest_heartbeat_url", "ntfy_topic"):
+        box.write(f"monitoring/{rel}", "")
+    result = box.run()
+    assert result.returncode == 0, result.stdout
+    assert "ok    monitoring/ntfy_topic: empty, off" in result.stdout.splitlines()
+    assert "ok    monitoring/watch_critical_heartbeat_url: empty, off" in result.stdout.splitlines()
 
 
 def test_the_settings_may_be_0600_too(box: Secrets) -> None:
@@ -393,6 +406,30 @@ BROKEN: dict[str, tuple[Callable[[Secrets], None], str]] = {
         "monitoring/backup_heartbeat_url: want one https:// URL or an empty file (off)",
     ),
     "heartbeat 0644": (_chmod("monitoring/backup_heartbeat_url", 0o644), "monitoring/backup_heartbeat_url: mode 0644"),
+    "watch heartbeat missing": (
+        _remove("monitoring/watch_warning_heartbeat_url"),
+        "monitoring/watch_warning_heartbeat_url: missing or not a regular file",
+    ),
+    "watch heartbeat over http": (
+        _rewrite("monitoring/watch_critical_heartbeat_url", "http://hc.invalid/p/abcdefgh"),
+        "monitoring/watch_critical_heartbeat_url: want one https:// URL or an empty file (off)",
+    ),
+    "harvest heartbeat with a space": (
+        _rewrite("monitoring/harvest_heartbeat_url", "https://hc.invalid/p/ab cd"),
+        "monitoring/harvest_heartbeat_url: want one https:// URL",
+    ),
+    "two heartbeats on one check": (
+        lambda box: box.write("monitoring/watch_warning_heartbeat_url", box.values["monitoring/watch_critical_heartbeat_url"]),
+        "monitoring/watch_warning_heartbeat_url: the same URL as monitoring/watch_critical_heartbeat_url",
+    ),
+    "ntfy topic too short": (_rewrite("monitoring/ntfy_topic", "earthx-alarms"), "monitoring/ntfy_topic: want 32 to 64"),
+    "ntfy topic with a slash": (
+        _rewrite("monitoring/ntfy_topic", "a" * 31 + "/b"),
+        "monitoring/ntfy_topic: want 32 to 64",
+    ),
+    "ntfy topic too long": (_rewrite("monitoring/ntfy_topic", "a" * 65), "monitoring/ntfy_topic: want 32 to 64"),
+    "ntfy topic 0644": (_chmod("monitoring/ntfy_topic", 0o644), "monitoring/ntfy_topic: mode 0644"),
+    "ntfy topic missing": (_remove("monitoring/ntfy_topic"), "monitoring/ntfy_topic: missing or not a regular file"),
     "backup bucket missing": (_settings(EARTHX_BACKUP_BUCKET=None), "settings: EARTHX_BACKUP_BUCKET is missing or empty"),
     "backup bucket not a name": (
         _settings(EARTHX_BACKUP_BUCKET="Backup_Of_Otto"),
@@ -463,6 +500,21 @@ def test_the_files_of_the_host_are_the_ones_the_backup_reads_and_none_compose_mo
     assert {rel for rel in host if rel.startswith("backup/")} | {"monitoring/backup_heartbeat_url"} <= read
     settings = set(re.findall(r"setting (EARTHX_[A-Z_]+)", backup))
     assert settings == set(_script_array("HOST_SETTINGS"))
+
+
+def test_the_files_of_the_host_include_every_one_the_watcher_reads() -> None:
+    host = set(_script_array("HOST_FILES"))
+    monitoring = REPO / "deploy" / "monitoring"
+    watch = (monitoring / "watch.sh").read_text(encoding="utf-8")
+    names = set(re.findall(r"^signal (watch_[a-z]+) ", watch, re.M)) | {"harvest"}
+    assert names == {"watch_critical", "watch_warning", "harvest"}
+    assert {f"monitoring/{name}_heartbeat_url" for name in names} <= host
+    assert "monitoring/ntfy_topic" in host and "$SECRETS/monitoring/ntfy_topic" in watch
+    assert "monitoring/${name}_heartbeat_url" in (monitoring / "heartbeat.sh").read_text(encoding="utf-8")
+    heartbeats = re.search(r"^HEARTBEATS=\((.*)\)$", SCRIPT.read_text(encoding="utf-8"), re.M)
+    assert heartbeats and {f"monitoring/{name}_heartbeat_url" for name in heartbeats.group(1).split()} == {
+        rel for rel in host if rel.endswith("_heartbeat_url")
+    }
 
 
 def test_it_checks_every_setting_compose_requires() -> None:
