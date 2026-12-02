@@ -51,6 +51,8 @@ __all__ = [
     "guard_checks",
     "mark_deep",
     "record_checks",
+    "remember_robots",
+    "robots_memory",
     "servable_block",
     "servable_blocks",
     "servable_hosts",
@@ -216,6 +218,8 @@ class DueBlock:
     address: BlockAddress
     bounds: Bounds | None
     state: str
+    #: Whether its last check was refused by the host's robots.txt (A3b F17).
+    refused: bool = False
 
     @property
     def host(self) -> str:
@@ -240,7 +244,7 @@ _DUE = """
            ST_YMax(e.footprint), e.extent_basis,
            (SELECT array_agg(ARRAY[ST_XMin(r.outline), ST_YMin(r.outline), ST_XMax(r.outline), ST_YMax(r.outline)])
             FROM public.earthx_region r WHERE r.code = ANY(e.regions)),
-           d.state
+           d.state, c.outcome = 'unchecked' AND c.reason = 'robots'
     FROM public.earthx_listed_display d
     JOIN public.earthx_listed_entry e ON e.dataset_id = d.dataset_id
     LEFT JOIN public.earthx_display_check c ON c.dataset_id = d.dataset_id
@@ -292,11 +296,33 @@ def due_blocks(
                                row[15], row[16])
         regions = [tuple(box) for box in row[22] or () if None not in box]
         bounds = check_bounds(_box(row[17:21]), row[21], address.bounds, regions)  # type: ignore[arg-type]
-        block = DueBlock(row[0], row[1], row[2] or _PROFILE_OF_KIND[kind], address, bounds, row[23])
+        block = DueBlock(row[0], row[1], row[2] or _PROFILE_OF_KIND[kind], address, bounds, row[23], bool(row[24]))
         legend = _host(address.legend) if address.legend and address.legend != "style" else None
         if block.host not in blocked_hosts and legend not in blocked_hosts:
             found.append(block)
     return found
+
+
+def robots_memory(conn: psycopg.Connection) -> dict[str, str]:
+    """The fingerprint of the robots.txt per host that refused the display step (A3b F17)."""
+    with conn.cursor() as cur:
+        cur.execute("SELECT host, fingerprint FROM public.earthx_display_robots")
+        return dict(cur.fetchall())
+
+
+def remember_robots(
+    conn: psycopg.Connection, refused: Mapping[str, str], cleared: Collection[str], at: datetime
+) -> None:
+    """Remember the robots.txt of each host that refused something in this run, and forget the hosts whose changed
+    robots.txt refused nothing (A3b F17)."""
+    with conn.cursor() as cur:
+        cur.executemany(
+            "INSERT INTO public.earthx_display_robots (host, fingerprint, refused_at) VALUES (%s, %s, %s)"
+            " ON CONFLICT (host) DO UPDATE SET fingerprint = EXCLUDED.fingerprint, refused_at = EXCLUDED.refused_at",
+            [(host, fingerprint, at) for host, fingerprint in sorted(refused.items())],
+        )
+        cur.execute("DELETE FROM public.earthx_display_robots WHERE host = ANY(%s)",
+                    (sorted(set(cleared) - set(refused)),))
 
 
 def write_block(
