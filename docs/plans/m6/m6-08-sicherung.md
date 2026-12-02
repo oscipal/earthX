@@ -1,6 +1,6 @@
 # M6-08 — Sicherung und Wiederherstellung
 
-**Stand:** 02.12.2026, **Fassung 5** (Antworten Otto N1–N7, §11a; PR 1 und PR 2 gebaut; `local-check` bei Otto: erster Lauf Platte §4b, zweiter `/dev/shm` §4c, beides behoben; Kosten mit Ottos Zahlen §8; offen: dritter Lauf des `local-check`). **Aufgabe:** M6-08 laut `docs/plans/m6/m6-server-und-konten.md` §5. **Stufe B**, zwei Draft-PRs (N7 = 1): PR 1 Sicherung ([#491](https://github.com/oscipal/earthX/pull/491)), PR 2 Restore-Test und Wiederherstellung ([#492](https://github.com/oscipal/earthX/pull/492)).
+**Stand:** 02.12.2026, **Fassung 6, fertig** (Antworten Otto N1–N7, §11a; PR 1 und PR 2 gebaut; `local-check` bei Otto: erster Lauf Platte §4b, zweiter `/dev/shm` §4c, dritter grün §4d; Kosten mit Ottos Zahlen bestätigt §8). **Aufgabe:** M6-08 laut `docs/plans/m6/m6-server-und-konten.md` §5. **Stufe B**, zwei Draft-PRs (N7 = 1): PR 1 Sicherung ([#491](https://github.com/oscipal/earthX/pull/491)), PR 2 Restore-Test und Wiederherstellung ([#492](https://github.com/oscipal/earthX/pull/492)).
 
 **Grundlage:** `adr/0042` §5.3 (G4), §6.3 (K3), §6.4 (F9, G2), §13a; `adr/0033` §14 (Nachtrag M6-02); M6-Plan §4.4, §5 (M6-08, Nachtrag J3), §11 (O8); `docs/plans/m6/m6-05-server-einrichten.md` §3.6 (gemeinsame Sperre); `docs/plans/m6/m6-06-secrets.md` §3 (S6, S7), §5; `compose.prod.yaml`; `deploy/setup.sh`, `deploy/check-secrets.sh`, `deploy/firewall/`; `docs/betrieb.md` §6, §9, §10; `docs/lokale-pruefung.md`. Gelesen, nicht geändert: Draft-PRs von M6-07 ([#488](https://github.com/oscipal/earthX/pull/488), [#490](https://github.com/oscipal/earthX/pull/490)) mit `deploy/release.sh` und `docs/plans/m6/m6-07-deployment.md` (Stand 01.12.2026).
 
@@ -19,7 +19,7 @@ Belegstufen wie in `adr/0042`: **M** in dieser Sitzung gemessen, **P** im Repo g
 4. **Sperre:** die gemeinsame `/run/lock/earthx.lock` aus M6-05 (J3), keine neue. Neustart (`flock -n -x`) und Deploy (`release.sh` aus M6-07: `flock -x -w 1800`) laufen nie während Sicherung oder Restore-Test. Ob ein Harvest-Lauf parallel laufen darf: N4.
 5. **Rechte des Schlüssels** (N1): eigenes Scaleway-Projekt, eine Application ohne IAM-Rechte, eine Bucket Policy erlaubt ihr nur `PutObject`, `GetObject`, `ListBucket`. Bei Scaleway wirken Deny-Regeln nicht, und das IAM-Set „Objekte schreiben“ enthielte `PutObjectRetention` und `PutBucketObjectLockConfiguration` [P\*]. Ob das so trägt, prüfen Proben beim Anlegen (§7).
 6. **Tests ohne Server und ohne Scaleway:** pytest mit Attrappen für `docker`, `rclone`, `age`, `age-keygen` und `curl`; ein `local-check`-Block macht bei Otto einen echten Durchlauf gegen die lokale Datenbank (§9). Den echten Upload prüft Otto beim Go-Live (`docs/betrieb.md` §10).
-7. **Kosten** bei Scaleway, mit Ottos Datenbank gemessen (`local-check`): heute rund 0,55 € je Monat vor Steuern (Dump 1,18 GB je Nacht), bis rund 2 € bei 15 GB Datenbank (§8).
+7. **Kosten** bei Scaleway, mit Ottos Datenbank gemessen (`local-check`): heute rund 0,56 € je Monat vor Steuern (Dump 1,19 GB je Nacht), bis rund 2 € bei 15 GB Datenbank (§8). **Erster Messwert RTO** (lokal, 4,2 GB): rund 9 Minuten für Dump und Einspielen, Zählung und `pg_amcheck` (§4d).
 8. **Befund [M]:** Ein Dump mit pgstac lässt sich mit `pg_restore` direkt nicht einspielen; der Weg über SQL mit gesetztem `search_path` geht (§3a). Das betrifft auch den lokalen Dump vor Migrationen aus M6-07 (§10).
 
 ## 1. Umfang
@@ -188,6 +188,28 @@ Das Segment ist also so groß wie `maintenance_work_mem` (minus rund 3 MB).
 
 **Nachgestellt mit Docker [M]:** Quelle mit HNSW-Index wie oben. `backup`, dann `restore-test` mit dem Standard-`/dev/shm` (64 MB): `differences 0`, `amcheck ok`. Rundlauf wie im Block (64 MB): `roundtrip: ok`, Exit 0. Derselbe Rundlauf ohne `mmap` gibt genau deinen Fehler mit der neuen Meldung (`object Name: m608_vectors_hnsw; Type: INDEX`, `segment of 1021 MB`).
 
+## 4d. Dritter `local-check` (02.12.2026): grün, erster Messwert für RTO
+
+**Lauf** `m6-08-rundlauf`, Stand `0d8b246`, auf Ottos Rechner (Docker Desktop) [M, Otto]:
+
+| Zeile | Wert |
+|---|---|
+| Quelle | 4 195 834 903 Byte (4,2 GB, `pg_database_size` mit Indizes), 65 Tabellen, 1 306 606 Zeilen |
+| Platz | 910 737 MB frei unter `/tmp`, 8 050 MB verlangt |
+| Dump verschlüsselt | 1 191 458 947 Byte (1,19 GB), Rollen 1 592 Byte |
+| Dump und Einspielen | 522 s, in einem Strom (`pg_dump` → `age` → `age -d` → Einspielen mit Neubau aller Indizes, darunter HNSW) |
+| Kopie | 2 971 819 031 Byte (3,0 GB; kleiner als die Quelle, weil neu gebaute Tabellen und Indizes keinen Leerraum haben) |
+| Zählung | 1 306 606 = 1 306 606, `differences 0` |
+| Prüfung | `amcheck ok`, `checksums on`; Zählung und Prüfung 19 s |
+| Gesamt | `roundtrip: ok`, 565 s |
+
+**Erster Messwert RTO (lokal, Datenbank 4,2 GB): rund 9 Minuten** (522 s Dump und Einspielen, 565 s mit Zählung und `pg_amcheck`). Grenzen des Werts [A]:
+- Laptop mit Docker Desktop, nicht der AX42-1.
+- Dump und Einspielen laufen hier zugleich. Beim Restore nach Totalverlust kommt statt des Dumps der Download aus Scaleway (1,19 GB; der erste Lauf brauchte für den Dump allein 149 s).
+- `catalog-load` und die Schritte am Server (§6 im Handbuch: Server, `setup.sh`, Secrets, Deploy) sind nicht enthalten.
+
+Den Wert für den Server misst der Restore-Test jeden Monat (`rto: … s`, Plan §4, Handbuch §11.3); der erste ersetzt diese Zahl.
+
 ## 5. Neue Secrets und Einstellungen
 
 | # | Secret | Datei unter `EARTHX_SECRETS_DIR` | Form (geprüft in `check-secrets.sh`) |
@@ -230,15 +252,15 @@ Belege: Scaleway-Doku im Quelltext (`scaleway/docs-content`, Seiten zu Object Lo
 
 Preise bei Scaleway **laut Preisseite, vor Steuern** (Otto, 01.12.2026; korrigiert gegenüber Fassung 1): Standard Multi-AZ **0,0146 €/GB** im Monat, One Zone **0,012 €/GB** (nicht die Hälfte); Ausgang 75 GB im Monat frei, Anfragen frei [S]. Mindestdauer: offen (O-S4).
 
-**Gerechnet mit dem `local-check` `m6-08-rundlauf` bei Otto** (PR [#492](https://github.com/oscipal/earthX/pull/492), Stand `1bebcd1`, 01.12.2026; Auftrag Otto) [M, Otto]: Datenbank **4 161 002 519 Byte** (`pg_database_size`, mit Indizes), 64 Tabellen, 1 294 229 Zeilen; Dump verschlüsselt **1 184 191 179 Byte** (Rollen 1 592 Byte), 149 s. Der Dump ist damit 28,5 % der Datenbank (Indizes sind nicht im Dump, JSON und Text komprimieren).
+**Gerechnet mit dem `local-check` `m6-08-rundlauf` bei Otto** (PR [#492](https://github.com/oscipal/earthX/pull/492); Auftrag Otto) [M, Otto]: erster Lauf (Stand `1bebcd1`, 01.12.2026) Datenbank **4 161 002 519 Byte** (`pg_database_size`, mit Indizes), 64 Tabellen, 1 294 229 Zeilen, Dump verschlüsselt **1 184 191 179 Byte** (Rollen 1 592 Byte), 149 s. **Bestätigt im dritten, grünen Lauf** (Stand `0d8b246`, 02.12.2026): Datenbank 4 195 834 903 Byte, Dump verschlüsselt **1 191 458 947 Byte** (1,19 GB). Der Dump ist damit 28,4–28,5 % der Datenbank (Indizes sind nicht im Dump, JSON und Text komprimieren).
 
 | | je Nacht | im Bucket (32 Sätze: 30 Tage Sperre, 1–2 Tage Lebenszyklus) | Multi-AZ (0,0146 €/GB) | One Zone (0,012 €/GB) |
 |---|---|---|---|---|
-| **Stand von Ottos Datenbank** | **1,18 GB** | **37,9 GB** | **0,55 €** | 0,45 € |
+| **Stand von Ottos Datenbank** (dritter Lauf) | **1,19 GB** | **38,1 GB** | **0,56 €** | 0,46 € |
 | Hochrechnung: Datenbank 10 GB [A, gleicher Anteil 28,5 %] | 2,85 GB | 91 GB | 1,33 € | 1,09 € |
 | Hochrechnung: Datenbank 15 GB (M6-Plan §3, 10⁶ gelistete Einträge) [A] | 4,27 GB | 137 GB | 2,00 € | 1,64 € |
 
-Der Ausgang bleibt frei: Der monatliche Restore-Test lädt einen Satz (1,2 GB heute, ≤ 4,3 GB hochgerechnet), die Freimenge ist 75 GB. Anfragen sind frei. **Ergebnis: heute rund 0,55 € je Monat vor Steuern, bis rund 2 € bei 15 GB Datenbank.** `adr/0042` §11 rechnete ~1,50 € (S); das liegt in der Spanne. Der Server beginnt leer (F14) und erreicht Ottos Stand erst nach einigen Harvest-Läufen. Mindestdauer bleibt offen (O-S4). Multi-AZ kostet gegenüber One Zone heute rund 0,10 € je Monat mehr (N3 = 1).
+Der Ausgang bleibt frei: Der monatliche Restore-Test lädt einen Satz (1,2 GB heute, ≤ 4,3 GB hochgerechnet), die Freimenge ist 75 GB. Anfragen sind frei. **Ergebnis, bestätigt mit 1,19 GB: heute rund 0,56 € je Monat vor Steuern, bis rund 2 € bei 15 GB Datenbank.** `adr/0042` §11 rechnete ~1,50 € (S); das liegt in der Spanne. Der Server beginnt leer (F14) und erreicht Ottos Stand erst nach einigen Harvest-Läufen. Mindestdauer bleibt offen (O-S4). Multi-AZ kostet gegenüber One Zone heute rund 0,10 € je Monat mehr (N3 = 1).
 
 ## 9. Tests
 
@@ -364,7 +386,7 @@ Platz: frei auf der Platte von Docker Desktop mindestens Größe der Datenbank �
 1. Dieser Plan im Draft-PR, Fragen N1–N7. ✔
 2. Nach den Antworten: PR 1 (Sicherung, Secrets, Units, Handbuch), Läufe nach §9. ✔
 3. PR 2 (Restore-Test, Wiederherstellung, Sitzungslauf [M], `local-check`-Block), Läufe nach §9. ✔
-3a. Otto: `local-check` `m6-08-rundlauf`: erster Lauf Platte (§4b), zweiter `/dev/shm` (§4c), beide behoben; §8 mit Ottos Zahlen gerechnet ✔; dritter Lauf offen.
+3a. Otto: `local-check` `m6-08-rundlauf`: erster Lauf Platte (§4b), zweiter `/dev/shm` (§4c), beide behoben; dritter Lauf grün, RTO lokal (§4d) ✔; §8 mit 1,19 GB bestätigt ✔.
 4. Nachträge: `adr/0042` §6.4 (Werkzeug, Rechte, Region), M6-Plan §5 M6-08 und §11 O8, Log-Zeile mit den Antworten. ✔
 
 ## 13. Quellen
