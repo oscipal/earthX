@@ -1573,7 +1573,22 @@ export function syncResultsOverlay(map: MapLibreMap, s: PreviewState): void {
 // with 124 selected scenes the first 40 were outlined and the rest were not).
 export function syncSelectionHighlight(map: MapLibreMap, items: StacItem[], selectedIds: string[]): void {
   const selected = new Set(selectedIds);
-  setData(map, SEL_SRC, footprintsFC(items.filter((it) => selected.has(it.id))));
+  drawOutlines(map, footprintsFC(items.filter((it) => selected.has(it.id))));
+}
+
+// The outlines of the ticked scenes and those of the chosen rows of "Map images" (A12b, `mapImageHits.ts::outlinesOf`) share one source and one
+// line: each writer keeps its own features, and the source holds both.
+let sceneOutlines: GeoJSON.FeatureCollection = EMPTY_FC;
+let mapImageOutlines: GeoJSON.FeatureCollection = EMPTY_FC;
+
+function drawOutlines(map: MapLibreMap, scenes: GeoJSON.FeatureCollection = sceneOutlines, mapImages: GeoJSON.FeatureCollection = mapImageOutlines): void {
+  sceneOutlines = scenes;
+  mapImageOutlines = mapImages;
+  setData(map, SEL_SRC, mapImages.features.length === 0 ? scenes : { type: 'FeatureCollection', features: [...scenes.features, ...mapImages.features] });
+}
+
+export function syncMapImageOutlines(map: MapLibreMap, outlines: GeoJSON.FeatureCollection): void {
+  drawOutlines(map, undefined, outlines);
 }
 
 // M3-09 §10: in the cropped focus view ("Crop & merge to AOI"), the same
@@ -1586,7 +1601,7 @@ function syncGroupOutlines(
   visibleIds: ReadonlySet<string>,
   aoi: GeoJSON.Geometry,
 ): void {
-  setData(map, SEL_SRC, { type: 'FeatureCollection', features: groupOutlineFeatures(groups, visibleIds, aoi) });
+  drawOutlines(map, { type: 'FeatureCollection', features: groupOutlineFeatures(groups, visibleIds, aoi) });
 }
 
 // Picks between the two: per-group outlines only in a cropped focus view (the

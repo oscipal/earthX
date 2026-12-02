@@ -723,6 +723,8 @@ describe('DatasetPicker: choosing datasets (M3-10)', () => {
       addedDatasetIds: ['optical', 'dem', 'broken'],
       selectedDatasetIds: selected,
       multiSelect: false,
+      mapImagesPicked: false,
+      searching: false,
       lastPickedDatasetId: null,
       datasetId: selected[0] ?? null,
       sections: [],
@@ -738,7 +740,7 @@ describe('DatasetPicker: choosing datasets (M3-10)', () => {
   }
 
   function buttons(): HTMLButtonElement[] {
-    return [...container.querySelectorAll('.dataset-list .dataset-toggle:not(.add-dataset)')] as HTMLButtonElement[];
+    return [...container.querySelectorAll('.dataset-list .dataset-toggle:not(.add-dataset):not(.map-images)')] as HTMLButtonElement[];
   }
   function multiButton(): HTMLInputElement {
     return container.querySelector('.multi-select-toggle input') as HTMLInputElement;
@@ -851,7 +853,7 @@ describe('DatasetPicker: choosing datasets (M3-10)', () => {
 
     it('stands after the datasets, drawn like one, and opens the Data catalogue', () => {
       setUp([]);
-      expect(tiles()).toEqual(['Optical imagery', 'Elevation model', 'Broken data', 'Add dataset']);
+      expect(tiles()).toEqual(['Map images', 'Optical imagery', 'Elevation model', 'Broken data', 'Add dataset']);
       expect(addTile().classList.contains('btn')).toBe(true);
       expect(addTile().hasAttribute('aria-pressed')).toBe(false);
       act(() => useAppStore.setState({ catalogueOpen: false }));
@@ -863,12 +865,88 @@ describe('DatasetPicker: choosing datasets (M3-10)', () => {
       expect(useAppStore.getState().catalogueOpen).toBe(true);
     });
 
-    it('is the one tile where no dataset is added yet, with the pages "1 / 1"', () => {
+    it('is the one tile after "Map images" where no dataset is added yet, with the pages "1 / 1"', () => {
       useAppStore.setState({ datasets: datasetsFrom([OPTICAL]), addedDatasetIds: [], selectedDatasetIds: [] });
       act(() => root.render(<ControlPanel />));
-      expect(tiles()).toEqual(['Add dataset']);
+      expect(tiles()).toEqual(['Map images', 'Add dataset']);
       expect(container.querySelector('.dataset-page-count')?.textContent).toBe('1 / 1');
       expect(container.textContent).not.toContain('No datasets yet');
+    });
+  });
+
+  // A12b (Otto, 02.12.2026): "Map images" is a fixed entry, from the start, drawn like a dataset.
+  describe('"Map images" (A12b)', () => {
+    const tile = () => container.querySelector<HTMLButtonElement>('.dataset-list .map-images')!;
+    const aoi = { type: 'Polygon', coordinates: [[[10, 50], [10.4, 50], [10.2, 50.3], [10, 50]]] } as GeoJSON.Polygon;
+
+    it('stands first among the tiles, from the start and with no dataset added, drawn like a dataset, unpressed, without a tooltip', () => {
+      setUp([]);
+      expect(tile().classList.contains('btn') && tile().classList.contains('dataset-toggle')).toBe(true);
+      expect(tile().querySelector('.dataset-toggle-title')?.textContent).toBe('Map images');
+      expect(tile().getAttribute('aria-pressed')).toBe('false');
+      expect(tipOf(tile())).toBe('');
+      expect(tile().previousElementSibling).toBeNull();
+      expect(tile().querySelector('.maturity-chip')).toBeNull();
+    });
+
+    it('is picked by a click and dropped by another; with a dataset picked it takes its place, as a dataset does', () => {
+      setUp(['optical']);
+      act(() => tile().click());
+      expect(tile().getAttribute('aria-pressed')).toBe('true');
+      expect(buttons().map((b) => b.getAttribute('aria-pressed'))).toEqual(['false', 'false', 'false']);
+      act(() => buttons()[0].click());
+      expect(tile().getAttribute('aria-pressed')).toBe('false');
+      expect(buttons()[0].getAttribute('aria-pressed')).toBe('true');
+      act(() => buttons()[0].click());
+      act(() => tile().click());
+      act(() => tile().click());
+      expect(useAppStore.getState().mapImagesPicked).toBe(false);
+    });
+
+    it('is picked beside datasets with "Select multiple datasets"', () => {
+      setUp(['optical']);
+      act(() => multiButton().click());
+      act(() => tile().click());
+      expect(tile().getAttribute('aria-pressed')).toBe('true');
+      expect(buttons()[0].getAttribute('aria-pressed')).toBe('true');
+    });
+
+    it('lets "Search" run with it alone once there is an AOI, and says what is missing before', () => {
+      setUp([]);
+      act(() => tile().click());
+      expect(searchButton().disabled).toBe(true);
+      expect(tipOf(searchButton())).toBe('Choose a tool to define an AOI, or enter a scene name');
+      act(() => useAppStore.setState({ aoi }));
+      expect(searchButton().disabled).toBe(false);
+      expect(tipOf(searchButton())).toBe('');
+    });
+
+    it('does not let a scene name search map images', () => {
+      setUp([]);
+      act(() => tile().click());
+      act(() => useAppStore.setState({ aoi, sceneNameQuery: 'S2C_T32TNT' }));
+      expect(searchButton().disabled).toBe(true);
+      expect(tipOf(searchButton())).toBe('Choose a dataset to search');
+    });
+
+    it('keeps the old reason where nothing is picked', () => {
+      setUp([]);
+      act(() => useAppStore.setState({ aoi }));
+      expect(searchButton().disabled).toBe(true);
+      expect(tipOf(searchButton())).toBe('Choose a dataset to search');
+    });
+
+    it('is locked while a search runs', () => {
+      setUp([]);
+      act(() => useAppStore.setState({ searching: true }));
+      expect(tile().disabled).toBe(true);
+      act(() => useAppStore.setState({ searching: false }));
+    });
+
+    it('stays out of the filters of "Advanced search" and of the coverage', () => {
+      setUp([]);
+      act(() => tile().click());
+      expect(container.querySelector('.coverage-button-wrap button')?.hasAttribute('disabled')).toBe(true);
     });
   });
 
@@ -922,8 +1000,9 @@ describe('DatasetPicker: choosing datasets (M3-10)', () => {
       try {
         setUpMany();
         act(() => root.render(<ControlPanel />));
-        expect(titles()).toHaveLength(2);
-        expect(count()).toBe('1 / 5');
+        // One row of two tiles: "Map images" and the first dataset.
+        expect(titles()).toHaveLength(1);
+        expect(count()).toBe('1 / 6');
       } finally {
         vi.restoreAllMocks();
         vi.unstubAllGlobals();
@@ -932,7 +1011,8 @@ describe('DatasetPicker: choosing datasets (M3-10)', () => {
 
     it('shows six of nine, with "1 / 2" and the first arrow locked with its reason', () => {
       setUpMany();
-      expect(titles()).toEqual(['Optical imagery', 'Elevation model', 'Extra 0', 'Extra 1', 'Extra 2', 'Extra 3']);
+      // "Map images" counts as one of the six tiles of the page.
+      expect(titles()).toEqual(['Optical imagery', 'Elevation model', 'Extra 0', 'Extra 1', 'Extra 2']);
       expect(count()).toBe('1 / 2');
       expect(previous().getAttribute('aria-disabled')).toBe('true');
       expect(tipOf(previous())).toBe('Already on the first page');
@@ -942,7 +1022,7 @@ describe('DatasetPicker: choosing datasets (M3-10)', () => {
     it('turns to the next page and back; the last arrow is locked there; a click on a locked arrow does nothing', () => {
       setUpMany();
       act(() => next().click());
-      expect(titles()).toEqual(['Extra 4', 'Extra 5', 'Extra 6']);
+      expect(titles()).toEqual(['Extra 3', 'Extra 4', 'Extra 5', 'Extra 6']);
       expect(count()).toBe('2 / 2');
       expect(next().getAttribute('aria-disabled')).toBe('true');
       expect(tipOf(next())).toBe('Already on the last page');

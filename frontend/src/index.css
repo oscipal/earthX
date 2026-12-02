@@ -1683,6 +1683,85 @@ textarea:autofill {
   min-width: 0;
 }
 
+/* --- "Map images" in "Search results" (A12b): a page of rows that holds as many as fit and never scrolls --- */
+.map-image-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.map-image-head .results-list-eyebrow {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.map-image-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  list-style: none;
+  margin: 0;
+  padding: 0 var(--space-1-5) var(--space-1-5);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-0);
+}
+.map-image-row {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1-5);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  border: 1px solid transparent;
+}
+.map-image-row:hover {
+  background: var(--row-hover);
+}
+.map-image-row.selected {
+  background: color-mix(in srgb, var(--accent-2) 14%, transparent);
+}
+.map-image-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+.map-image-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.map-image-title {
+  flex: 1 1 auto;
+  font-size: var(--text-sm);
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.map-image-line .badge {
+  flex: none;
+}
+.map-image-sub {
+  font-size: var(--text-2xs);
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.map-image-state {
+  flex: 1 1 auto;
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+}
+
 /* --- dataset toggles (M3-10, UI-05): pages of two columns and one to three rows; the grid keeps the rows of a full page
    (`--dataset-rows`, set by `DatasetPicker`), so that the last page does not let the panel jump --- */
 .dataset-list {
