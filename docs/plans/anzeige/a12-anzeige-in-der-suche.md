@@ -529,12 +529,13 @@ nutzt nur vorhandene Routen [P, `.importlinter`].
 | | Aufgabe | Inhalt | PRs | Stufe | Modell, Effort | hängt ab von |
 |---|---|---|---|---|---|---|
 | **A12a** | Backend: Filter, Rang, Index | `display` in `POST`/`GET /stac/collections` (Arten, `servable_block`-Regel, `400` mit `entry=full`); Liste `ids` für E-a; Ordnung R-a mit Grenze 10 000 als Wert der Konfiguration und Keyset-Marke; Fläche nach F2 = 1; Migration 046 (Spalte `search_extent` und Teil-Index GiST darauf, Rückweg in `down/`; im Plan stand 044, die Nummer war beim Bau vergeben), `search_extent` geschrieben von `catalog-load` im Schritt `display blocks` (§2.6); `numberMatched` wie heute; Zählung `Dimension name="time"` je Profil (T-b, F4 = 1); Tests mit Fehlerfällen (falsche Art, `display` mit `entry=full`, Marke einer anderen Ordnung, Eintrag ohne Zeitraum, Eintrag ohne Fußabdruck nur über die Ausdehnung der Quelle, Fußabdruck außerhalb von `bounds`, K4 bei `paid_offer: true`, gesperrter Host, AOI in keiner URL und keinem Log); Messung wie §2.5 als Test unter `backend/tests/` nur für die Wahl des Index (`EXPLAIN`), nicht für Zeiten | 1 | B | Sonnet, high (Umsetzung nach Plan; Projektplan 3.2) | Antworten F1–F3; A3 (gemergt) |
-| **A12b** | Frontend: Suche und Ebene | **PR 1:** Leitfaden §2 (Begriffe); „Map images“ in „Search and area“; zweiter Aufruf in `runSearch`; Abschnitt „Map images“ mit Zeilen, Seiten, Leerzustand, Fehler; Umriss der gewählten Zeile. **PR 2:** Ansicht und „Add to layers“ mit `cropToAoi` über `earthx-clip`, bei K5 ohne Zuschnitt mit Umriss der AOI (F6 = 2); „Add“ für Einträge mit Bild im Data catalogue (E-a), „Addable only“; Permalink; Browser-Check `frontend/e2e/` mit synthetischer Route | 2 (gestapelt) | B | Sonnet, high (Frontend-Komponenten; Projektplan 3.2) | A12a; Antworten F5–F7 |
+| **A12b** | Frontend: Suche und Ebene | **PR 1:** Leitfaden §2 (Begriffe); „Map images“ in „Search and area“; zweiter Aufruf in `runSearch`; Abschnitt „Map images“ mit Zeilen, Seiten, Leerzustand, Fehler; Umriss der gewählten Zeile. **PR 2:** Ansicht und „Add to layers“ mit `cropToAoi` über `earthx-clip`, bei K5 ohne Zuschnitt mit Umriss der AOI (F6 = 2); Browser-Check `frontend/e2e/` mit synthetischer Route | 2 (gestapelt) | B | Sonnet, high (Frontend-Komponenten; Projektplan 3.2) | A12a; Antworten F5–F7 |
 | **A12c** | Vektoren in der Suche | `display: [vector]`; Abschnitt bzw. Marke „Vector“; Zuschnitt einer Vektorebene (`within` oder Umriss) mit kurzer Recherche | 1 | B | Opus plant, Sonnet setzt um (`opusplan`, ein neuer Weg für Vektoren) | A4 PR 2 (#487), A4b, A12b; F8 |
+| **A12d** | „Add“ einzelner Anzeige-Einträge | „Add“ neben „Show on map“ im Data catalogue, der aufgenommene Eintrag als Kachel mit der Marke „Map image“ in „Search and area“, Suche mit `ids` (A12a-F4), seine Zeile im Abschnitt „Map images“; „Addable only“ nimmt die Einträge mit Bild auf, dafür ein Wert `entry=addable` der Collection Search im Backend (`display` mit `entry=full` gibt `400`, „voll oder gelistet mit Bild“ gibt es als Anfrage nicht); eigener Schlüssel für die aufgenommenen Einträge (nicht `earthx.datasets`, nicht `earthx.mapimages`); Mischung der Zeilen mit denen von „Map images“ im Plan der Aufgabe klären | 2 (Backend, dann Frontend) | B | Sonnet, high | A12b (Otto, 02.12.2026, A12b-F8) |
 | — | TIME-Dimension zählen (T-b) | Zählung `Dimension name="time"` je Profil in der Probe, Zahl im Lauf-Bericht `anzeige.md`; keine Spalte, kein Verhalten | in A12a (F4 = 1) | — | wie A12a | A3 (gemergt) |
 | — | TIME im Block (T-c) | nur bei Bedarf nach der Zählung, eigener Plan | offen | B | Opus, high (Plan) | Zählung aus T-b |
 
-- **Reihenfolge:** A12a → A12b PR 1 → A12b PR 2. A12c folgt nach dem Merge von #487 und A4b. Die Zählung T-b kommt
+- **Reihenfolge:** A12a → A12b PR 1 → A12b PR 2. A12d (E-a) folgt nach A12b, A12c nach dem Merge von #487 und A4b. Die Zählung T-b kommt
   mit A12a und liefert ihre Zahl im ersten Harvest-Lauf danach.
 - **Größe [A]:** A12a rund 300–400 Zeilen mit Tests. A12b PR 1 rund 400 Zeilen, PR 2 rund 300 Zeilen. Liegt ein PR
   über dem Richtwert, steht die Abweichung im PR.
@@ -819,6 +820,78 @@ Gebaut nach §8, ein PR (#499). Was dabei festgelegt wurde, ohne dass der Plan e
 - **A12a-F5 = 2:** Prüflauf `a12a-index` nach dem Merge (§9a).
 - **A12a-F6 = 1:** #498 wurde zuerst gemergt; `main` ist in den Branch gemergt (kein Rebase, weil nie force-gepusht wird), 045 steht vor 046.
 
+## 10b. A12b: Umsetzung und Fragen (Stand 02.12.2026)
+
+Gebaut nach §8, zwei gestapelte PRs. **PR 1** (`claude/compassionate-goodall-5j508v`): Begriffe im Leitfaden, „Map images“ in „Search and area“, der zweite
+Aufruf in `runSearch`, der Abschnitt in „Search results“, Umriss der gewählten Zeile. **PR 2** (Ansicht, „Add to layers“, Zuschnitt, K5, „Add“ im Data
+catalogue) folgt auf Basis von PR 1. Was dabei festgelegt wurde, ohne dass der Plan es nennt:
+
+- **Kachel:** „Map images“ ist die erste Kachel von „Search and area“ (`MapImagesTile`, Klasse `map-images`), mit dem Bauteil der Datensätze, ohne Marke und
+  ohne Tooltip. Sie zählt auf den Seiten wie ein Datensatz; ein Datensatz steht damit eine Stelle weiter hinten. Gewählt wird sie wie ein Datensatz: genau ein
+  Eintrag, mit „Select multiple datasets“ neben Datensätzen. Jede neue Wahl nimmt die Ergebnisse der letzten Suche mit, auch die der Kartenbilder.
+- **Suche:** `runSearch` fragt `POST /stac/collections` mit `display: ["map"]`, der AOI als `intersects` (Rechteck als `bbox`) und dem Zeitraum des Panels im
+  Body, nie in der Adresse, neben der Suche der Datensätze oder allein; `searching` endet mit beiden. Die erste Gruppe hat 100 Einträge, die nächste wird mit
+  dem Token der Antwort geholt, wenn eine Seite hinter den geladenen liegt. Eine Antwort, die nach „Clear“ oder einer neuen Suche eintrifft, wird verworfen.
+  Scheitert eine der beiden Suchen, bleibt die andere stehen. „Retry“ fragt dasselbe noch einmal, nicht, was das Panel jetzt hält. Ein Szenenname sucht nur
+  Datensätze: mit ihm und nur „Map images“ gewählt ist „Search“ gesperrt („Choose a dataset to search“).
+- **Abschnitt:** „Map images“ ist ein Eintrag im Umschalter „Showing dataset“, hinter den Datensätzen, mit der Zahl der Treffer (über 10 000 ohne genaue Zahl:
+  „10,000+“). Geöffnet ist er, wo der Nutzer ihn wählte oder kein Datensatz Szenen zeigt; wo er allein ist, ist der Umschalter keine Liste. Das Auge und „to
+  top“ der Szenen fehlen in seinem Kopf. Kopf der Liste „Map images by fit“ bzw. „by title“ aus `earthx:order`, mit (i) für das, was „fit“ heißt.
+- **Zeile:** Titel (bei Überlänge gekürzt, voller Text per `data-tip-cut`) mit der Marke „Map image“ in einer Zeile, darunter Herausgeber und Zeitraum
+  („2019-01-01 – 2023-12-31“, offenes Ende „today“ wie im Data catalogue, leer ohne Zeitraum). Ohne Zeitraum steht der Grund „No time extent: shown for any
+  period“ im Tooltip der zweiten Zeile.
+- **Seiten:** `Pager` im Kopf der Liste; eine Seite hat so viele Zeilen, wie der Platz unter dem Kopf ohne Scrollen hält (`rowsThatFit`, gemessen an einer
+  Zeile, nie an einer Seite ohne Zeile). Gemerkt wird die Stelle der ersten Zeile der Seite, nicht die Seitennummer: Sie bleibt bei einer Änderung der Größe
+  und beim erneuten Einhängen des Abschnitts auf der Seite. Wo keine weitere Gruppe kommt, gelten die Seiten der geladenen Treffer, auch wenn die Zahl der
+  Antwort größer war. Scheitert eine spätere Gruppe, steht an der Stelle der Seite der Grund mit „Retry“ (gleiche Marke); die Seiten davor bleiben. Die Liste
+  der Szenen ist unberührt.
+- **Retry der ersten Gruppe:** Der Abschnitt bleibt stehen, der Knopf heißt „Loading…“ und ist gesperrt, bis die Antwort da ist.
+- **Datumsfelder:** Mit „Map images“ gewählt sperrt kein Datensatz ohne Zeitachse die Felder (Plan §3: „Map images“ sperrt sie nicht). Die Felder tragen dann
+  weiter die Tage, die eine Wahl von Datensätzen einträgt (A12b-F5).
+- **Scheitert die Suche der Datensätze,** bleibt der Abschnitt der Kartenbilder mit seinem Panel stehen, in welcher Reihenfolge die Antworten auch kommen.
+- **Umriss:** Die Ausdehnung des Blocks der gewählten Zeilen steht auf der Karte in der Linie der gewählten Szenen (ein Quelle, `syncMapImageOutlines`); eine
+  Ausdehnung über den Antimeridian wird in zwei Teile geschnitten.
+- **Browser-Check:** `frontend/e2e/map-images-search.cjs` (neu); `frontend/e2e/dataset-pages.cjs` rechnet die Kachel mit.
+
+**Fragen an Otto (A12b, PR 1), beantwortet am 02.12.2026:** F1 bis F5 jeweils 1, F2 mit der Stufe „Simple“. Die Fragen im Wortlaut:
+
+**A12b-F1 — Wo wird „Map images“ aus „Search and area“ genommen und wieder aufgenommen?** Der Plan (§5.1) sagt: „Remove“ wie bei einem Datensatz, „Add“ im
+Data catalogue bringt es zurück. „Remove“ und „Add“ stehen heute aber an den Zeilen des Data catalogue, und „Map images“ ist kein Datensatz mit Zeile. Dieser
+Teil war angehalten.
+1. Eine feste Zeile „Map images“ am Kopf des Data catalogue mit „Add“ bzw. „Remove“, sonst wie die Zeilen der Datensätze **(Empfehlung)**
+2. Ein „Remove“ an der Kachel selbst; „Add dataset“ bringt es zurück
+3. Die Kachel bleibt immer da, nie zu entfernen
+
+**Antwort A12b-F1 (Otto, 2026-12-02): 1.** Gebaut: Der Data catalogue hat über den Gruppen eine feste Zeile „Map images“ (ohne Details) mit „Remove“ bzw. „Add“. „Remove“ nimmt die
+Kachel aus „Search and area“, nimmt die Wahl zurück und lässt die Ergebnisse stehen (wie bei einem Datensatz); gesperrt mit „Wait until the search is finished“, solange
+eine Suche mit ihr läuft. Der Zustand liegt je Browser unter `earthx.mapimages` (`0` = entfernt); ohne Speicher ist sie da.
+
+**A12b-F2 — Stufe des Tooltips „No time extent: shown for any period“?**
+1. „Advanced“, wie jeder Tooltip an einer Zeile, die kein gesperrter Grund ist (Leitfaden §8a); in der Vorgabe „Simple“ erscheint er nicht **(Empfehlung)**
+2. „Simple“: Er erscheint immer. 74 % der Kartenbilder haben keinen Zeitraum (§2.5a); die Ausnahme käme in den Leitfaden §8a
+
+**Antwort A12b-F2 (Otto, 2026-12-02): Stufe „Simple“, der Tooltip erscheint immer,** sonst wirkt das Verhalten wie ein Fehler. Gebaut; Ausnahme in Leitfaden §8a.
+
+**A12b-F3 — Platz der Kachel?**
+1. Erste Kachel, damit sie auf der ersten Seite steht, auch bei vielen Datensätzen **(Empfehlung)**
+2. Nach den Datensätzen, vor „Add dataset“
+
+**Antwort A12b-F3 (Otto, 2026-12-02): 1.**
+
+**A12b-F5 — Zeitraum der Kartenbilder, wenn die Felder von einem Datensatz gefüllt sind?** Eine Wahl von Datensätzen füllt die Felder mit deren Tagen
+(UI-05); mit „Map images“ daneben gilt dieser Zeitraum auch für die Kartenbilder. Nur ein Eintrag mit Zeitraum, der ihn nicht schneidet, fällt dann heraus (74 %
+haben keinen, §2.5a).
+1. Es bleibt so; wer es anders will, leert die Felder **(Empfehlung)**
+2. „Map images“ ignoriert die vorbelegten Tage und nimmt nur, was der Nutzer selbst tippt (braucht eine Merkgröße „vom Nutzer gesetzt“)
+
+**Antwort A12b-F5 (Otto, 2026-12-02): 1.**
+
+**A12b-F4 — „Select multiple datasets“ endet, mit einem Datensatz und „Map images“ gewählt?**
+1. Der Datensatz bleibt, „Map images“ geht (wie heute, wo der zuletzt gewählte Datensatz bleibt) **(Empfehlung)**
+2. Der zuletzt gewählte Eintrag bleibt, auch wenn es „Map images“ ist (braucht eine Merkgröße)
+
+**Antwort A12b-F4 (Otto, 2026-12-02): 1.**
+
 ## 11. Risiken und Grenzen
 
 - **Synthetische Messung:** Verteilung und Menge in §2.5 sind erfunden. Ottos Prüflauf (§2.5a) zeigt eine günstigere
@@ -838,6 +911,8 @@ Gebaut nach §8, ein PR (#499). Was dabei festgelegt wurde, ohne dass der Plan e
 
 - **Entscheidungslog:** Die Zeile zu A12 ist mit den Antworten vom 02.12.2026 angenommen.
 - **Bau:** A12a nach §8, danach A12b und die Nachträge nach §7.
+- **A12d (Otto, 02.12.2026, A12b-F8):** „Add“ einzelner Einträge im Data catalogue (E-a, §2.1, §5.1) und „Addable only“ mit Bild gehören nicht zu A12b. Sie sind die Folgeaufgabe
+  A12d (§8) mit `entry=addable` im Backend; A12b baut davon nichts. Eine Aufgabe hat höchstens zwei PRs.
 - **Backlog:** zwei Punkte für Otto bzw. den Planungs-Chat. Sessions ändern das Backlog nicht
   (`docs/plans/README.md`, Otto 26.10.2026), deshalb stehen sie hier und in der Zeile des Entscheidungslogs:
   1. A12 mit A12a–A12c;

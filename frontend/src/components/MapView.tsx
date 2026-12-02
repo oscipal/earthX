@@ -36,6 +36,7 @@ import {
   syncFocusRaster,
   syncHighlight,
   syncLayers,
+  syncMapImageOutlines,
   syncMosaic,
   syncPreview,
   syncResultsOverlay,
@@ -50,6 +51,7 @@ import { applyTerrain, flatViewBounds } from '../terrain';
 import { clipAoiOf, useProcessingStore } from '../processingStore';
 import { flipIdOf } from '../layerFlip';
 import { layersForMap, viewLayerOf, viewShown } from '../viewLayer';
+import { outlinesOf } from '../mapImageHits';
 import { loadPixelOutline, shownViewOf, useAppStore } from '../store';
 import type { Bbox, StacItem, ToolMode } from '../types';
 import { MapControls } from './MapControls';
@@ -317,6 +319,7 @@ export default function MapView() {
       basemapRef.current?.show(st.basemap, st.overlays);
       if (carried) return;
       setAoiData(map, st.aoi);
+      syncMapImageOutlines(map, outlinesOf(st.mapImages.hits, st.selectedMapImageIds));
       setCoverageDisplay(map, coverageDisplayFor(st, map.getZoom()));
       const viewLayer = viewLayerOf(st.layers, st);
       const shown = resultsOnMapOf(st);
@@ -432,6 +435,14 @@ export default function MapView() {
     const map = mapRef.current;
     if (map && readyRef.current) setAoiData(map, aoi);
   }, [aoi]);
+
+  // --- the extents of the chosen rows of "Map images" (A12b) ---
+  const mapImageHits = useAppStore((s) => s.mapImages.hits);
+  const chosenMapImages = useAppStore((s) => s.selectedMapImageIds);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (map && readyRef.current) syncMapImageOutlines(map, outlinesOf(mapImageHits, chosenMapImages));
+  }, [mapImageHits, chosenMapImages]);
 
   // --- coverage heatmap / footprints (M2-07c) ---
   useEffect(() => {

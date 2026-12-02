@@ -7,6 +7,7 @@ import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 
 import { CATALOGUE_ID, CATALOGUE_RAIL_ID, dockPanelId, railButtonId } from '../dock';
 import { useProcessingStore } from '../processingStore';
+import { hasMapImagesResults } from '../mapImageHits';
 import { hasResultsPanel, totalItems } from '../sections';
 import { useAppStore, type DockPanel } from '../store';
 import { ICON_SIZES } from './iconSizes';
@@ -46,7 +47,7 @@ export default function AppRail() {
   // A job whose state is not known yet (an archived one, one of another tab) is not counted as running.
   const running = useProcessingStore((s) => s.jobs.filter((j) => j.phase === 'active' && j.status !== null).length);
   const found = useAppStore((s) => totalItems(s.sections));
-  const hasResults = useAppStore((s) => hasResultsPanel(s.sections));
+  const hasResults = useAppStore((s) => hasResultsPanel(s.sections) || hasMapImagesResults(s.mapImages));
   const counts: Record<RailTarget, number> = { controls: 0, catalogue: 0, layers: layerCount, jobs: running, results: found, settings: 0 };
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
   // The symbol that takes the Tab key: the open panel's, else the one last used.

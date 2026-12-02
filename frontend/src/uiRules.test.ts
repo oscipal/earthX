@@ -225,6 +225,8 @@ describe('less text (NM4-22, UI-04 part 6): an explanation stands behind the (i)
     'No layers yet — select an image and “Add to layers”.',
     'No original file of this selection could be linked directly from the source.',
     'The colormaps could not be loaded. Choose from the few of the field, or try again later.',
+    // The empty state of "Map images" (A12b, plan §5.2): it says what to do.
+    'No map images in the AOI — draw a larger AOI or change the dates.',
   ]);
   const longHints = (code: string) => [...code.matchAll(LONG_HINT)].map((m) => m[2].replace(/\s+/gu, ' ').trim()).filter((text) => !STATES.has(text));
 

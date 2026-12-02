@@ -294,7 +294,7 @@ async function check(browser, { theme, viewport }) {
 
   // The details.
   await symbol.click();
-  await win.locator('.catalogue-entry-name').first().click();
+  await win.locator('button.catalogue-entry-name').first().click();
   await win.locator('.catalogue-details').waitFor();
   await shot('4-details');
   if (viewport === 'narrow') {
