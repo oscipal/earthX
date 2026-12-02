@@ -270,17 +270,25 @@ push() {
 }
 
 # check_state SHA: STATE = pass, pending or fail for the required checks of SHA; FAILED = the names that failed
-# (not cancelled or skipped), as Get-CheckState in harvest-cycle.ps1. Only a success counts.
+# (not cancelled or skipped), as Get-CheckState in harvest-cycle.ps1. Only a success counts. A refusal of the API
+# (401, 403, 404) is "unreadable": waiting would not change it (R12: whether the token may read the checks).
 check_state() {
   local name conclusion
   STATE=pass
   FAILED=""
   app_token
   api GET "/repos/$REPO_PATH/commits/$1/check-runs?per_page=100"
-  if [ "$API_STATUS" != 200 ]; then
-    STATE=pending
-    return 0
-  fi
+  case $API_STATUS in
+    200) ;;
+    401 | 403 | 404)
+      STATE=unreadable
+      return 0
+      ;;
+    *)
+      STATE=pending
+      return 0
+      ;;
+  esac
   for name in "${REQUIRED_CHECKS[@]}"; do
     conclusion=$(jq -r --arg name "$name" \
       '[.check_runs[] | select(.name == $name) | if .status == "completed" then .conclusion else "pending" end] | .[]' \
@@ -722,6 +730,9 @@ main() {
     check_state "$head"
     if [ "$STATE" != pending ] || [ "$(date +%s)" -ge "$until" ]; then break; fi
   done
+  if [ "$STATE" = unreadable ]; then
+    throw "Checks: nicht lesbar (HTTP $API_STATUS, Recht der App?). PR $PR bleibt offen, nichts gemergt."
+  fi
   [ "$STATE" = pass ] || throw "Checks: nicht gruen ($STATE). PR $PR bleibt offen, nichts gemergt."
 
   STEP=Merge

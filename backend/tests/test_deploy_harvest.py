@@ -244,6 +244,8 @@ if p.startswith(f"/repos/{repo}/pulls?state=open"):
 if p == f"/repos/{repo}/pulls" and method == "POST":
     answer(*api.get("create", [201, {"number": 77}]))
 m = re.fullmatch(rf"/repos/{re.escape(repo)}/commits/([0-9a-f]+)/check-runs\?per_page=100", p)
+if m and "checks_answer" in api:
+    answer(*api["checks_answer"])
 if m:
     runs = api.get("checks", {}).get(m.group(1), api.get("checks_default", "green"))
     if runs == "green":
@@ -559,6 +561,14 @@ def test_only_green_required_checks_merge(run: Run, runs: list, state: str) -> N
     assert f"FEHLER in Checks: nicht gruen ({state}). PR 77 bleibt offen, nichts gemergt." in result.stdout
     assert run.requests("PUT", "/merge") == []
     assert len(run.requests("POST", "/repos/owner/earthx/pulls")) == 1  # no draft on top of the open pull request
+
+
+def test_checks_the_token_may_not_read_end_the_wait_at_once(run: Run) -> None:
+    # R12: if the App lacks the right to read checks, waiting 90 minutes would not help.
+    result = run(api={"checks_answer": [403, {"message": "Resource not accessible by integration"}]})
+    assert result.returncode == 1
+    assert "FEHLER in Checks: nicht lesbar (HTTP 403, Recht der App?). PR 77 bleibt offen, nichts gemergt." in result.stdout
+    assert len(run.requests("GET", "/check-runs")) == 1 and run.requests("PUT", "/merge") == []
 
 
 def test_a_refused_merge_leaves_the_pull_request_open(run: Run) -> None:
