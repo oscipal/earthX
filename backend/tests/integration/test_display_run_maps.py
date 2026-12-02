@@ -91,7 +91,8 @@ class _Services:
             if host.startswith("plain"):
                 text = text.replace("<CRS>EPSG:3857</CRS>", "")
             if host.startswith("google"):
-                text = text.replace("<CRS>EPSG:3857</CRS>", "<CRS>EPSG:900913</CRS>")
+                text = text.replace("<CRS>EPSG:3857</CRS>", "<CRS>EPSG:900913</CRS>").replace(
+                    "<Name>water</Name>", '<Name>water</Name><Dimension name="time" units="ISO8601"/>', 1)
             if host.startswith("wide"):
                 text = text.replace("<westBoundLongitude>11.2", "<westBoundLongitude>5.0").replace(
                     "<eastBoundLongitude>11.6", "<eastBoundLongitude>16.0")
@@ -100,7 +101,7 @@ class _Services:
             raise RobotsDisallowed(host=host)
         if "/legend/" in url:
             return GatewayResponse(200, {"content-type": "image/png"}, _png(True, 0))
-        assert query["REQUEST"] == "GetMap" and query["LAYERS"] == "water"
+        assert query["REQUEST"] == "GetMap" and query["LAYERS"] == "water" and "TIME" not in query
         assert query["CRS"] == ("EPSG:900913" if host.startswith("google") else "EPSG:3857")
         west, south, east, north = (float(v) for v in query["BBOX"].split(","))
         (lon0, lat0), (lon1, lat1) = _degrees(west, south), _degrees(east, north)
@@ -157,12 +158,15 @@ def test_a_wms_with_3857_is_probed_checked_and_shown_by_the_rules(conn: psycopg.
     assert first.trial and first.decision == "pending" and first.checked == {("map-wms", "passed", "ok"): 2}
     assert first.note_details == {("map-wms", "no_3857", "EPSG:25832"): 2, ("map-wms", "no_3857", "EPSG:4326"): 2}
     assert first.deep == {("map-wms", "passed", "ok"): 2}
+    # The time axis of the one service that has one is counted, and the tiles are still asked for without TIME.
+    assert first.time_axes == {("map-wms", "K1+K2"): 1}
     numbers = run_numbers(first)
+    assert numbers["time_axes"] == [["map-wms", "K1+K2", 1]]
     assert ["map-wms", "K2", "no_3857", 1] in numbers["probed"]
     assert ["map-wms", "passed", "ok", 2] in numbers["deep"]
     assert numbers["deep_missed"] == [] and numbers["deep_narrowed"] == {}
     page = display_file(numbers)
-    assert "- map-wms no_3857 EPSG:25832: 2" in page and "## Stichprobe tiefer je Profil, Ergebnis und Grund" in page
+    assert "- map-wms K1+K2: 1" in page and "- map-wms no_3857 EPSG:25832: 2" in page and "## Stichprobe tiefer je Profil, Ergebnis und Grund" in page
     text = summary_text(first)
     assert "map-wms K1+K2 3857_alias: 1" in text
     asked_maps = {host for host, request in services.asked if request == "GetMap"}
