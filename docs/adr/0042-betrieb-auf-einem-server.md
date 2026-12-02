@@ -268,6 +268,12 @@ Ein Umzug ist eine Wiederherstellung nach dem Handbuch (M6-05, M6-08) plus eine 
 
 **Verworfen:** Freigabe je Deploy (F5 Option 2; bremst jeden Merge); nur von Hand (Option 3). Self-hosted Runner auf dem Server ist ausgeschlossen (`adr/0025` §6.5, Nachtrag 24.11.).
 
+**Nachtrag M6-07 (01.12.2026, Otto M1–M8):** Umgesetzt in `docs/plans/m6/m6-07-deployment.md`; Betrieb in `docs/betrieb.md` §4.1, Go-Live in §10.1.
+
+- **Weg:** `.github/workflows/release.yml` per `workflow_run` nach grüner CI für einen Push auf `main`; Job `images` baut `postgres` (H2 = 1), `app`, `search`, `frontend`, schiebt sie nach GHCR (öffentlich, M1 = 1) und bescheinigt die Herkunft mit `actions/attest`; Job `deploy` in der Umgebung `production`, übersprungen ohne Repo-Variable `EARTHX_DEPLOY=on`; SSH als `earthx` mit erzwungenem `deploy/release.sh` (`command=`, `restrict`, dazu `ForceCommand`), Host-Key unter einem Alias ohne Adresse.
+- **`release.sh`:** hält die gemeinsame Sperre `/run/lock/earthx.lock` exklusiv für die ganze Dauer (M4 = 1 mit Ergänzung), prüft `SHOW data_checksums` bei jedem Release (§5.2), fällt nach dem Tausch bei rotem Health auf die Fassung davor zurück; nur vorwärts (der Commit muss den laufenden enthalten), zurück nur mit `rollback`; Images nur aus dem GHCR-Konto des Repos. Die ausgerollten Images stehen in `/var/lib/earthx/release/current.env`, zweites `--env-file` neben `compose.env` (M3 = 1).
+- **Regel für Migrationen (M5 = 2):** Jede Migration ist **additiv**, die vorige Fassung läuft auf dem neuen Schema; für eigene Migrationen gilt das seit 042 (mit `down/`-Skript, `backend/earthx/catalog/migrations/README.md`), für ein neues pgstac (`pypgstac`) ebenso, sonst sagt es der PR und Otto rollt es bewusst aus. Vor jedem Release mit neuer Migration oder neuem pgstac schreibt `release.sh` einen `pg_dump -Fc` lokal auf den Server, die letzten zwei bleiben, nichts wird hochgeladen (das bleibt M6-08); ohne Dump kein Release. Der Rückweg tauscht Images und Compose-Dateien, nie das Schema.
+
 ### 6.3 Secrets (F8 = 1)
 
 **Entscheidung:** Dateien außerhalb des Checkouts (0600), eingebunden über Compose `secrets:` bzw. `*_FILE`; Notfallpaket im Passwortmanager plus Offline-Kopie bei Otto; Deploy-Schlüssel nur in der Umgebung `production`; Rotation jährlich und bei Verdacht. Otto legt jeden Wert selbst an.

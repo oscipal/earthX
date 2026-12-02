@@ -1,0 +1,146 @@
+{
+ "collection": {
+  "description": "Le cadastre est l'ensemble des documents établis à la suite de mensurations et d'opérations administratives destinés à permettre la détermination et la garantie des propriétés foncières d'un territoire. Son produit phare en est le plan du registre foncier également appelé plan cadastral. Sa première réalisation, entre 1843 et 1856, est réalisée sous le contrôle Guillaume-Henri Dufour. Ce cadastre, dit « Cadastre genevois » ou « Cadastre Dufour », est constitué par les plans des communes, Ville de Genève non comprise. Ces plans ont été mis à jour par ajout de données et biffage. Ils ont été remplacés graduellement, rythme des nouvelles mensurations, par des plans numérises. Cette diffusion est un assemblage des plans des communes, sans la Ville de Genève exporté à une résolution de pixel de 12cm.",
+  "earthx:access": {
+   "account": "none",
+   "account_provider": null,
+   "delivery": "download"
+  },
+  "earthx:category": "boundaries",
+  "earthx:coverage_states": null,
+  "earthx:data_kind": "raster",
+  "earthx:distributions": [
+   {
+    "format": "API",
+    "href": "https://raster.sitg.ge.ch/arcgis/rest/services",
+    "media_type": null,
+    "title": "0"
+   },
+   {
+    "format": "TIFF",
+    "href": "https://ge.ch/sitg/geodata/SITG/COG-DATA/HISTO_PLAN_DUFOUR.tif",
+    "media_type": "image/tiff",
+    "title": "TIFF_COG"
+   }
+  ],
+  "earthx:entry": "listed",
+  "earthx:extent_basis": "place",
+  "earthx:legal_note": null,
+  "earthx:legal_status": "cleared",
+  "earthx:license_flags": {
+   "attribution_modified": null,
+   "attribution_required": false,
+   "attribution_unmodified": null,
+   "commercial_use": true,
+   "derivatives": true,
+   "distribution": true,
+   "name": "opendata.swiss: Freie Nutzung",
+   "share_alike": false,
+   "spdx_id": null,
+   "terms_notice": null,
+   "terms_url": null,
+   "tier": "catalog",
+   "url": "https://opendata.swiss/en/terms-of-use#terms_open"
+  },
+  "earthx:listing": {
+   "approved_on": "2026-11-23",
+   "license_rule": "opendata-swiss/Kanton Genf/opendata-swiss-open",
+   "publisher": "Kanton Genf",
+   "source_id": "opendata-swiss",
+   "source_key": "97b1a8ad-bf81-4e4a-889b-3b6319864b21",
+   "source_rank": 3,
+   "source_url": "https://opendata.swiss/de/dataset/plan-dufour"
+  },
+  "earthx:maturity": "stable",
+  "extent": {
+   "spatial": {
+    "bbox": [
+     [
+      5.9548,
+      46.1305,
+      6.2812,
+      46.3318
+     ]
+    ]
+   },
+   "temporal": {
+    "interval": [
+     [
+      null,
+      null
+     ]
+    ]
+   }
+  },
+  "id": "opendata-swiss.97b1a8ad-bf81-4e4a-889b-3b6319864b21",
+  "keywords": [
+   "boundaries",
+   "addresses",
+   "cadastre"
+  ],
+  "license": "proprietary",
+  "links": [
+   {
+    "href": "https://opendata.swiss/de/dataset/plan-dufour",
+    "rel": "via",
+    "title": "Source"
+   },
+   {
+    "href": "https://opendata.swiss/en/terms-of-use#terms_open",
+    "rel": "license",
+    "title": "opendata.swiss: Freie Nutzung"
+   }
+  ],
+  "providers": [
+   {
+    "name": "Kanton Genf",
+    "roles": [
+     "licensor"
+    ]
+   }
+  ],
+  "stac_extensions": [],
+  "stac_version": "1.0.0",
+  "title": "Plan Dufour",
+  "type": "Collection"
+ },
+ "items": [],
+ "verify": {
+  "account": "none",
+  "checked_on": "2026-12-01",
+  "data_region": null,
+  "files": [
+   {
+    "accept_ranges": "bytes",
+    "cors": "any",
+    "final_host": "ge.ch",
+    "format": {
+     "big_tiff": true,
+     "format": "cog",
+     "tiff": {
+      "bands": 3,
+      "data_type": "uint8",
+      "epsg": 2056,
+      "height": 272817,
+      "nodata": null,
+      "overviews": 10,
+      "tile_size": [
+       512,
+       512
+      ],
+      "tiled": true,
+      "width": 373193
+     }
+    },
+    "href": "https://ge.ch/sitg/geodata/SITG/COG-DATA/HISTO_PLAN_DUFOUR.tif",
+    "length": 15498869065,
+    "media_type": "image/tiff",
+    "outcome": "passed",
+    "partial": true,
+    "reason": "ok",
+    "status": 206
+   }
+  ],
+  "items": 0
+ }
+}

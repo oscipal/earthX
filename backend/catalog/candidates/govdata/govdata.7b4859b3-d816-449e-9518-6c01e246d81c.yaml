@@ -1,0 +1,169 @@
+# A candidate for a full entry (M5-20 plan §14.1; adr/0031 §4.4, §8), written by `discovery propose` in a harvest run.
+# What was harvested, the proposed id and how the full entry takes over the listed row (`takeover`), the licence with
+# its decision by rules (F15 = 1) and the result of Verify. The fields under `onboarding` are for the onboarding of the
+# full entry. To take a candidate out, block its entry in backend/catalog/blocked.yaml; this file is never deleted.
+source_id: govdata
+source_key: 7b4859b3-d816-449e-9518-6c01e246d81c
+listed_id: govdata.7b4859b3-d816-449e-9518-6c01e246d81c
+listed_state: published
+first_proposed: 2026-12-01
+proposed_id: govdata-modellierte-stroemungen-des-operationellen-119
+takeover:
+  via: also_listed_as
+  key: also:govdata:7c81a774-e34d-4bda-9fc6-f6b35acf123a
+  also_listed_as:
+  - govdata:7c81a774-e34d-4bda-9fc6-f6b35acf123a
+harvested:
+  title: Modellierte Strömungen des operationellen Zirkulationsmodells des BSH in
+    der Nord- und Ostsee (horizontale Auflösung ca. 5 km) 2026 07
+  description: Modellierte Strömungen des operationellen Zirkulationsmodells des Bundesamtes
+    für Seeschifffahrt und Hydrographie (BSH) in der Nord- und Ostsee (horizontale
+    Auflösung ca. 5 km). Das Modell (HBM, HIROMB-BOOS-Modell) läuft viermal am Tag
+    in einer Konfiguration mit einem feineren Gitter in der Deutschen Bucht und westlichen
+    Ostsee (900 m Auflösung, separater Datensatz) und einem gröberen Gitter, das die
+    gesamte Nord- und Ostsee abdeckt (5 km Auflösung, dieser Datensatz). Das Modell
+    wird von aktuellen Wettervorhersagen des Deutschen Wetterdienstes (DWD) angetrieben.
+    Genauere Informationen über die Modellkonfiguration sind in Brüning et al. (2021);
+    https://doi.org/10.23784/HN118-01; zu finden.
+  publisher: Bundesamt für Seeschifffahrt und Hydrographie (BSH)
+  keywords:
+  - bsh
+  - bundesamt-für-seeschifffahrt-und-hydrographie
+  - federal-maritime-and-hydrographic-agency
+  - national
+  - nordsee-außer-deutsche-bucht
+  - north-sea-except-german-bight
+  - open-data
+  - operational-model-forecast
+  - operationelle-modellvorhersage
+  doi: null
+  licence_statements:
+  - http://dcat-ap.de/def/licenses/cc-by
+  bbox:
+  - -4.042
+  - 48.575
+  - 30.375
+  - 65.875
+  extent_basis: source
+  temporal:
+  - null
+  - null
+  source_url: https://www.govdata.de/suche/daten/modellierte-stromungen-des-operationellen-zirkulationsmodells-des-bsh-in-der-nord-und-o-2026-07c644e
+  landing_url: https://www.govdata.de/suche/daten/modellierte-stromungen-des-operationellen-zirkulationsmodells-des-bsh-in-der-nord-und-o-2026-07c644e
+  distributions:
+  - href: https://gdi.bsh.de/de/feed/Modelled-currents-of-the-operational-circulation-model-of-BSH-in-the-North-and-Baltic-Sea-horizontal-resolution-ca-5-km-2026-07.xml
+    format: XML
+    media_type: application/xml
+    title: Modellierte Strömungen des operationellen Zirkulationsmodells des BSH in
+      der Nord- und Ostsee (horizontale Auflösung ca. 5 km) 2026 07
+  - href: https://gdi.bsh.de/de/data/Modelled-currents-of-the-operational-circulation-model-of-BSH-in-the-North-and-Baltic-Sea-horizontal-resolution-ca-5-km-2026-07_0100_000_006.nc
+    format: application/x-netcdf
+    media_type: application/x-netcdf
+    title: Modellierte Strömungen des operationellen Zirkulationsmodells des BSH in
+      der Nord- und Ostsee (horizontale Auflösung ca. 5 km) 2026 07
+  - href: https://gdi.bsh.de/de/data/Modelled-currents-of-the-operational-circulation-model-of-BSH-in-the-North-and-Baltic-Sea-horizontal-resolution-ca-5-km-2026-07_0106_000_006.nc
+    format: application/x-netcdf
+    media_type: application/x-netcdf
+    title: Modellierte Strömungen des operationellen Zirkulationsmodells des BSH in
+      der Nord- und Ostsee (horizontale Auflösung ca. 5 km) 2026 07
+  - href: https://gdi.bsh.de/de/data/Modelled-currents-of-the-operational-circulation-model-of-BSH-in-the-North-and-Baltic-Sea-horizontal-resolution-ca-5-km-2026-07_0112_000_006.nc
+    format: application/x-netcdf
+    media_type: application/x-netcdf
+    title: Modellierte Strömungen des operationellen Zirkulationsmodells des BSH in
+      der Nord- und Ostsee (horizontale Auflösung ca. 5 km) 2026 07
+  - href: https://gdi.bsh.de/de/data/Modelled-currents-of-the-operational-circulation-model-of-BSH-in-the-North-and-Baltic-Sea-horizontal-resolution-ca-5-km-2026-07_0118_000_006.nc
+    format: application/x-netcdf
+    media_type: application/x-netcdf
+    title: Modellierte Strömungen des operationellen Zirkulationsmodells des BSH in
+      der Nord- und Ostsee (horizontale Auflösung ca. 5 km) 2026 07
+  - href: https://gdi.bsh.de/de/data/Modelled-currents-of-the-operational-circulation-model-of-BSH-in-the-North-and-Baltic-Sea-horizontal-resolution-ca-5-km-2026-07_0200_000_006.nc
+    format: application/x-netcdf
+    media_type: application/x-netcdf
+    title: Modellierte Strömungen des operationellen Zirkulationsmodells des BSH in
+      der Nord- und Ostsee (horizontale Auflösung ca. 5 km) 2026 07
+  - href: https://gdi.bsh.de/de/data/Modelled-currents-of-the-operational-circulation-model-of-BSH-in-the-North-and-Baltic-Sea-horizontal-resolution-ca-5-km-2026-07_0206_000_006.nc
+    format: application/x-netcdf
+    media_type: application/x-netcdf
+    title: Modellierte Strömungen des operationellen Zirkulationsmodells des BSH in
+      der Nord- und Ostsee (horizontale Auflösung ca. 5 km) 2026 07
+  - href: https://gdi.bsh.de/de/data/Modelled-currents-of-the-operational-circulation-model-of-BSH-in-the-North-and-Baltic-Sea-horizontal-resolution-ca-5-km-2026-07_0212_000_006.nc
+    format: application/x-netcdf
+    media_type: application/x-netcdf
+    title: Modellierte Strömungen des operationellen Zirkulationsmodells des BSH in
+      der Nord- und Ostsee (horizontale Auflösung ca. 5 km) 2026 07
+  - href: https://gdi.bsh.de/de/data/Modelled-currents-of-the-operational-circulation-model-of-BSH-in-the-North-and-Baltic-Sea-horizontal-resolution-ca-5-km-2026-07_0218_000_006.nc
+    format: application/x-netcdf
+    media_type: application/x-netcdf
+    title: Modellierte Strömungen des operationellen Zirkulationsmodells des BSH in
+      der Nord- und Ostsee (horizontale Auflösung ca. 5 km) 2026 07
+  - href: https://gdi.bsh.de/de/data/Modelled-currents-of-the-operational-circulation-model-of-BSH-in-the-North-and-Baltic-Sea-horizontal-resolution-ca-5-km-2026-07_0300_000_006.nc
+    format: application/x-netcdf
+    media_type: application/x-netcdf
+    title: Modellierte Strömungen des operationellen Zirkulationsmodells des BSH in
+      der Nord- und Ostsee (horizontale Auflösung ca. 5 km) 2026 07
+licence:
+  license_ref:
+  - cc-by
+  license_rule: govdata/Bundesamt für Seeschifffahrt und Hydrographie (BSH)/cc-by
+  license:
+    spdx_id: null
+    name: Creative Commons Attribution (ohne Versionsangabe)
+    url: https://creativecommons.org/licenses/
+    commercial_use: true
+    distribution: true
+    derivatives: true
+    share_alike: false
+    attribution_required: true
+    tier: processing
+    attribution_modified: © Bundesamt für Seeschifffahrt und Hydrographie (BSH) (modified)
+    attribution_unmodified: © Bundesamt für Seeschifffahrt und Hydrographie (BSH)
+    terms_url: null
+  legal_status: cleared
+  decided_by: rules
+  decided_on: 2026-12-01
+verify:
+  checked_on: 2026-12-01
+  files:
+  - href: https://gdi.bsh.de/de/data/Modelled-currents-of-the-operational-circulation-model-of-BSH-in-the-North-and-Baltic-Sea-horizontal-resolution-ca-5-km-2026-07_0100_000_006.nc
+    outcome: passed
+    reason: ok
+    status: 206
+    media_type: application/x-netcdf
+    length: 56760966
+    accept_ranges: bytes
+    partial: true
+    cors: any
+    final_host: gdi.bsh.de
+    format:
+      format: hdf5
+  - href: https://gdi.bsh.de/de/data/Modelled-currents-of-the-operational-circulation-model-of-BSH-in-the-North-and-Baltic-Sea-horizontal-resolution-ca-5-km-2026-07_0106_000_006.nc
+    outcome: passed
+    reason: ok
+    status: 206
+    media_type: application/x-netcdf
+    length: 56517616
+    accept_ranges: bytes
+    partial: true
+    cors: any
+    final_host: gdi.bsh.de
+    format:
+      format: hdf5
+  - href: https://gdi.bsh.de/de/data/Modelled-currents-of-the-operational-circulation-model-of-BSH-in-the-North-and-Baltic-Sea-horizontal-resolution-ca-5-km-2026-07_0112_000_006.nc
+    outcome: passed
+    reason: ok
+    status: 206
+    media_type: application/x-netcdf
+    length: 56387156
+    accept_ranges: bytes
+    partial: true
+    cors: any
+    final_host: gdi.bsh.de
+    format:
+      format: hdf5
+  items: 0
+  account: none
+  data_region: null
+onboarding:
+  way: null
+  profile: null
+  notes: null

@@ -19,6 +19,10 @@ SECRETS_DIR=/etc/earthx/secrets
 # The settings of the server (M6-06): no secret in it, deploy/check-secrets.sh checks that.
 SETTINGS=$SECRETS_DIR/compose.env
 DATA_DIR=/var/lib/earthx
+# The state of the releases (M6-07): current.env, previous.env, history, dumps before migrations.
+RELEASE_DIR=$DATA_DIR/release
+# The one command the deploy key of GitHub's workflow may run, as $SERVICE_USER (M6-07).
+RELEASE_COMMAND=$CHECKOUTS/betrieb/deploy/release.sh
 REPO_URL=https://github.com/oscipal/earthX.git
 # Held shared by every harvest run (M6-10) and backup (M6-08) while it runs; a reboot waits for it (plan §4 J3).
 LOCK=/run/lock/earthx.lock
@@ -97,7 +101,7 @@ DEBIAN_FRONTEND=noninteractive apt-get update -q >/dev/null
 apt_install ca-certificates curl gnupg git jq nftables iptables unattended-upgrades smartmontools mdadm bind9-dnsutils age
 
 # --- 3. Users and groups ----------------------------------------------------------------------------------------
-step "3/12 users: $ADMIN (sudo, SSH), $SERVICE_USER (owner of the checkouts, no login yet)"
+step "3/12 users: $ADMIN (sudo, SSH), $SERVICE_USER (owner of the checkouts, SSH only for release.sh)"
 getent group "$SSH_GROUP" >/dev/null || groupadd "$SSH_GROUP"
 usermod -aG sudo,"$SSH_GROUP" "$ADMIN"
 admin_home=$(getent passwd "$ADMIN" | cut -d: -f6)
@@ -109,6 +113,8 @@ if [ ! -s "$keys" ] && [ -s /root/.ssh/authorized_keys ]; then
 fi
 [ -s "$keys" ] || die "$keys is empty; root login stays on until $ADMIN has a key"
 id "$SERVICE_USER" >/dev/null 2>&1 || useradd --create-home --user-group --shell /bin/bash "$SERVICE_USER"
+# M6-07: the deploy key logs in as $SERVICE_USER; the drop-in of step 4 forces release.sh for every key of it.
+usermod -aG "$SSH_GROUP" "$SERVICE_USER"
 service_home=$(getent passwd "$SERVICE_USER" | cut -d: -f6)
 passwd -l root >/dev/null
 
@@ -132,6 +138,16 @@ AllowTcpForwarding local
 PermitOpen 127.0.0.1:*
 PermitTunnel no
 GatewayPorts no
+
+# M6-07: $SERVICE_USER runs release.sh and nothing else, whatever key or command comes (authorized_keys has
+# command= and restrict as well). Keep this block last: a Match block runs to the end of the file.
+Match User $SERVICE_USER
+	ForceCommand $RELEASE_COMMAND
+	PermitTTY no
+	AllowTcpForwarding no
+	AllowAgentForwarding no
+	X11Forwarding no
+	PermitTunnel no
 EOF
   if ! sshd -t; then
     rm -f /etc/ssh/sshd_config.d/00-earthx.conf
@@ -143,6 +159,9 @@ effective=$(sshd -T 2>/dev/null)
 for want in 'permitrootlogin no' 'passwordauthentication no' 'kbdinteractiveauthentication no'; do
   grep -qx "$want" <<<"$effective" || die "sshd does not apply: $want"
 done
+# M6-07: for the service user sshd forces release.sh (read back for a connection as that user).
+grep -qx "forcecommand $RELEASE_COMMAND" <<<"$(sshd -T -C "user=$SERVICE_USER,host=localhost,addr=127.0.0.1" 2>/dev/null)" \
+  || die "sshd does not force release.sh for $SERVICE_USER"
 
 # --- 5. Host firewall -------------------------------------------------------------------------------------------
 step "5/12 firewall of the host: table inet earthx (22 limited, 80, 443)"
@@ -294,10 +313,10 @@ fi
 systemctl enable -q smartmontools.service
 
 # --- 12. Directories and checkouts ------------------------------------------------------------------------------
-step "12/12 directories: $CHECKOUTS/{betrieb,harvest} with .env, $SECRETS_DIR, $DATA_DIR/ausgaben"
+step "12/12 directories: $CHECKOUTS/{betrieb,harvest} with .env, $SECRETS_DIR, $DATA_DIR/{ausgaben,release}"
 install -d -m 0755 -o root -g root "$CHECKOUTS" /etc/earthx "$DATA_DIR"
 install -d -m 0700 -o "$SERVICE_USER" -g "$SERVICE_USER" "$SECRETS_DIR"
-install -d -m 0750 -o "$SERVICE_USER" -g "$SERVICE_USER" "$DATA_DIR/ausgaben"
+install -d -m 0750 -o "$SERVICE_USER" -g "$SERVICE_USER" "$DATA_DIR/ausgaben" "$RELEASE_DIR"
 for clone in betrieb harvest; do
   dir="$CHECKOUTS/$clone"
   if [ -d "$dir/.git" ]; then
