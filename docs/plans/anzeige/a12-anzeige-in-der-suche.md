@@ -6,6 +6,12 @@
   `map-wmts`), später die Vektoren aus A4 und A4b. Processing gibt es dafür nicht.
 - **Nummer:** A12. `adr/0039` §10.2 vergibt A0 bis A11, A2a und A3b, der Projektplan (§4, Block nach M5) dazu A4b. Die
   nächste freie Nummer ist A12. Kein offener PR nutzt sie (offen sind #482 und #487 zu A4 sowie die M6-PRs).
+- **Status:** **Angenommen** von Otto am 02.12.2026 (#497): F1–F5 und F8 jeweils Option 1 (Empfehlung). **F6 = 2:** bei
+  K5 kein Zuschnitt; das Bild bleibt ganz, der Umriss der AOI liegt darüber. **F7 = 1:** „Map images“ blättert in
+  Seiten statt zu scrollen; die scrollende Liste der Szenen bleibt unberührt und kommt als eigener Punkt ins Backlog.
+  Ottos Prüflauf `a12-verteilung` vom 02.12.2026 ist in §2.5a ausgewertet. Nach den echten Zahlen hat sich die
+  Ablage der Suchfläche geändert (§2.5a, §2.6): A12a bekommt eine Spalte `search_extent` statt eines Index auf
+  `bounds`. Antworten in §10, Folgen in §12.
 - **Autonomiestufe dieses Plans:** C, nur Dokumente. Geändert werden nur dieser Plan und eine Zeile im
   Entscheidungslog. Unverändert bleiben `backend/`, `frontend/`, `scripts/`, Migrationen, Registry, Fixtures,
   Backlog, `adr/0039`, der Leitfaden, `.github/`, `.claude/` und `CLAUDE.md`. Die Aufgaben in §8 sind Stufe B.
@@ -68,9 +74,13 @@ Die Belegstufen sind dieselben wie in `adr/0039`:
 3. **Rangfolge und Leistung (§2.4–§2.6, F3) [M]:**
    - **Rangfolge:** nach Passgenauigkeit (Überlappung von Ausdehnung und AOI im Verhältnis zur größeren der beiden
      Flächen), bei Gleichstand nach Titel und Kennung. Ohne AOI nach Titel.
-   - **Index:** Ein neuer Teil-Index GiST auf `earthx_listed_display.bounds` für die sichtbaren Blöcke senkt die Zeit
-     bei 10⁵ sichtbaren Blöcken von 0,5–1,5 s auf 34–136 ms für Stadt und Land (Rang eingeschlossen). Für Deutschland
-     (76 643 Treffer) sind es 0,5–0,8 s.
+   - **Index:** Ein Teil-Index GiST für die sichtbaren Blöcke senkt die Zeit bei 10⁵ sichtbaren Blöcken von 0,5–1,5 s
+     auf 34–136 ms für Stadt und Land (Rang eingeschlossen; synthetisch). Für Deutschland (76 643 Treffer) sind es
+     0,5–0,8 s.
+   - **Auf Ottos Bestand** (02.12.2026, 1 050 sichtbare Blöcke) braucht die Abfrage ohne neuen Index 4–19 ms und hat
+     höchstens 763 Treffer (§2.5a). Index und Grenze sind für das Wachstum da, nicht für heute. Der Index liegt auf
+     einer neuen Spalte `search_extent` (Fußabdruck, sonst Ausdehnung der Quelle), weil `bounds` immer die
+     Ausdehnung aus den Capabilities ist (§2.6).
    - **Bei 10⁶ sichtbaren Blöcken** kostet der Rang über alle Treffer 0,4–4 s. Deshalb wird ab 10 000 Treffern nach
      Titel geordnet (F3).
 4. **Zeitraum (§3, F4):**
@@ -80,6 +90,7 @@ Die Belegstufen sind dieselben wie in `adr/0039`:
 5. **Zuschnitt (§4, F5, F6):**
    - **Im Browser** mit dem vorhandenen Protokoll `earthx-clip`. Die Kachelroute bleibt unverändert, die AOI geht nie
      über das Netz, und für den Server entstehen weder Kosten je Kachel noch ein Cache je AOI.
+   - **Bei K5 (F6 = 2) kein Zuschnitt:** Das Bild bleibt ganz, der Umriss der AOI liegt darüber.
    - Eine Maske auf dem Server würde jede Kachel neu kodieren, einen Cache je AOI verlangen und das Bild verändern. Bei
      K5 ist das keine Option (`display_unmodified`).
 6. **Zeile und Ansicht (§5, F7):**
@@ -200,7 +211,7 @@ Ohne Text gibt es keinen Rang aus der Textsuche. Ausgewählt wird die Ordnung au
 
 - **Empfehlung R-a mit einer Grenze (F3):** Liegen mehr als 10 000 Treffer vor (die Zählgrenze von `numberMatched`),
   wird nach R-b geordnet. Messung und Begründung stehen in §2.5.
-- Rechnet wird nur mit Rechtecken (Hülle des Blocks und Hülle der AOI), nicht mit den Polygonen. Ob ein Eintrag
+- Rechnet wird nur mit Rechtecken (`search_extent` nach §2.6 und Hülle der AOI), nicht mit den Polygonen. Ob ein Eintrag
   trifft, entscheidet dagegen die genaue Geometrie (§2.6).
 - **Kein Rangfaktor** aus Lizenz, Herausgeber, Datum oder Beliebtheit, wie in `adr/0026` §4.4.
 - **Seitenmarke:** Keyset auf `(rang, sort_title, dataset_id)`, wie `token` heute auf `(sort_title, dataset_id)`
@@ -239,9 +250,9 @@ Bei 10⁶ sichtbaren Blöcken liegen in Stadt, Land und Deutschland 53 342, 114 
 
 - **Ohne neuen Index ist es zu langsam.** Der GiST-Index auf `footprint` liefert alle veröffentlichten Einträge der
   AOI. Erst die Verbindung zur Blocktabelle wirft die ohne Bild weg; bei 10⁵ von 10⁶ sind das neun von zehn.
-- **Ein Teil-Index** `CREATE INDEX … ON earthx_listed_display USING gist (bounds) WHERE state = 'display_visible'`
-  macht die Abfrage für Stadt und Land 9- bis 16-mal schneller. Er ist additiv, eine Migration 044 mit Rückweg wie bei
-  A1.
+- **Ein Teil-Index** GiST auf der Blocktabelle mit `WHERE state = 'display_visible'` macht die Abfrage für Stadt und
+  Land 9- bis 16-mal schneller. Gemessen ist er auf `bounds`; gebaut wird er auf `search_extent` (§2.5a, §2.6). Er ist
+  additiv, eine Migration 044 mit Rückweg wie bei A1.
 - **Der Rang über alle Treffer** ist der teure Teil, sobald es viele Treffer gibt. Die Zeit wächst mit der Zahl der
   Treffer, nicht mit der Größe der Tabelle. Über 10 000 Treffer (Deutschland bei 10⁵, schon eine Stadt bei 10⁶) fällt
   die Ordnung deshalb nach §2.4 auf den Titel zurück. Das Zählen bis 10 001 (36–374 ms) sagt vorher, welcher Fall
@@ -256,7 +267,66 @@ Bei 10⁶ sichtbaren Blöcken liegen in Stadt, Land und Deutschland 53 342, 114 
   - Veröffentlichte Messwerte für Abfragen nach Rechtecken bei 10⁵–10⁶ Zeilen fand der Hilfsagent nicht. Die eigene
     Messung oben ist deshalb der Beleg.
 - **Ottos Bestand:** Wie viele Treffer eine echte Stadt hat, hängt an der Verteilung der Ausdehnungen. Der Prüflauf in
-  §9 zählt sie, ohne etwas zu ändern.
+  §9 zählt sie; das Ergebnis steht in §2.5a.
+
+### 2.5a Ottos Bestand (Prüflauf `a12-verteilung`, 02.12.2026) [M, Ottos Lauf]
+
+Lauf auf `main` mit dem Block aus §9, Stand `e1da7c75`, gegen Ottos lokale Datenbank. Die Ausgaben nennen nur Zahlen.
+
+| Art, Stufe | sichtbare Blöcke | ohne Zeitraum | ohne eigenen Fußabdruck |
+|---|---|---|---|
+| `map_wms`, `display` | 1 046 | 774 | 270 |
+| `map_wms`, `display_unmodified` (K5) | 4 | 4 | 4 |
+| **zusammen** | **1 050** | **778 (74 %)** | **274 (26 %)** |
+
+WMTS hat noch keinen sichtbaren Block.
+
+| Breite der Ausdehnung des Blocks (`bounds`) | Blöcke | Anteil | synthetisch (§2.5) |
+|---|---|---|---|
+| unter 0,25° | 441 | 42 % | 50 % (0,02–0,2°) |
+| 0,25–1° | 296 | 28 % | — |
+| 1–3° | 188 | 18 % | 35 % (0,5–3°) |
+| 3–8° | 117 | 11 % | 15 % (5–10°) |
+| ab 8° | 8 | 1 % | — |
+
+| Box (ganze Grad, nur Einträge mit Fußabdruck, ohne neuen Index) | Treffer | Zeit |
+|---|---|---|
+| 1° × 1°, Bayern Süd | 30 | 9,8 ms |
+| 3° × 2°, Mitte | 78 | 19,2 ms |
+| Deutschland | 763 | 4,1 ms |
+
+**Was daraus folgt [A aus M]:**
+
+1. **Heute ist alles schnell.** Mit 1 050 sichtbaren Blöcken liegt jede Abfrage unter 20 ms, auch ohne neuen Index. Bei
+   so wenigen Blöcken beginnt der Planer offenbar bei den Blöcken; die Zeit für Deutschland (4 ms für 763 Treffer)
+   spricht dafür.
+2. **Die synthetische Verteilung war ungünstiger als die echte,** wie angenommen: Ausdehnungen ab 3° sind 12 % statt
+   15 %, ab 5° noch weniger. Die Zahlen in §2.5 sind damit eine obere Schranke.
+3. **Grenze 10 000 (F3):**
+   - Heute erreicht keine AOI die Grenze: Auch Deutschland hat 763 Treffer, mit den 274 Einträgen ohne Fußabdruck
+     (F2) höchstens 1 037.
+   - Hochgerechnet auf rund 1,7·10⁴ Kartendienste und 2,2·10⁴ Vektoren, also etwa das 38-Fache, wären es [A]:
+     Deutschland rund 29 000–39 000 Treffer, über der Grenze und damit nach Titel; die Box „Mitte“ rund 3 000 und die
+     Box „Bayern Süd“ rund 1 100, beide unter der Grenze und damit nach Passgenauigkeit.
+   - Synthetisch kosteten 11 412 Treffer mit Rang 136 ms. Die Grenze trifft also nur AOIs von der Größe ganzer Staaten.
+   - **Sie bleibt bei 10 000:** Das ist dieselbe Grenze wie bei `numberMatched` (`collection_search.py:70`), darüber
+     gibt es ohnehin keine genaue Zahl. Sie wird als Wert in der Konfiguration gebaut, wie T in `adr/0026` §14 Punkt 2,
+     und mit echten Zahlen neu gemessen, sobald es über 10⁴ sichtbare Blöcke gibt.
+4. **Index:**
+   - Heute ist er nicht nötig.
+   - Gebraucht wird er, wenn viele Einträge veröffentlicht sind, aber nur ein Teil davon ein Bild hat. Synthetisch mit
+     10⁵ von 10⁶ dauerte die Abfrage ohne ihn 0,5–1 s. Heute haben 1 050 von 88 061 Einträgen ein Bild (rund 1 %,
+     `adr/0039` §10.1), der Zielbestand liegt bei 10⁶ Einträgen. Das spricht für den Index.
+   - Ein Teil-Index auf wenigen Tausend Zeilen kostet wenig Platz und fast keine Schreibzeit [A].
+   - **Aber nicht auf `bounds`:** `bounds` ist im Block immer die Ausdehnung aus den Capabilities (`write_block`,
+     `catalog/display_checks.py:286-303`), nicht der Fußabdruck. Bei einem Eintrag mit Fußabdruck muss sie diesen nicht
+     enthalten. Der Lauf verwirft nur Dienste, deren Ausdehnung mehr als zehnmal so groß ist (`extent_mismatch`,
+     `display_tiles.py:405-409`). Ein Index auf `bounds` fände deshalb Einträge nicht, deren Fußabdruck die AOI
+     schneidet, deren Capabilities aber nicht. §2.6 legt die Suchfläche deshalb in eine eigene Spalte.
+5. **F2 bestätigt:** 274 von 1 050 sichtbaren Blöcken (26 %) gehören zu Einträgen ohne eigenen Fußabdruck. Ohne
+   F2 = 1 fände sie keine AOI, darunter alle 4 Blöcke der Stufe K5.
+6. **Zeitraum (F4):** 74 % der sichtbaren Kartenbilder haben keinen Zeitraum. Ein Zeitraum im Search panel nimmt fast
+   keines heraus; umso wichtiger ist, dass ein Eintrag ohne Zeitraum bleibt und den Grund im Tooltip nennt (§3).
 
 ### 2.6 Welche Fläche trifft
 
@@ -264,8 +334,23 @@ Bei 10⁶ sichtbaren Blöcken liegen in Stadt, Land und Deutschland 53 342, 114 
   `ST_Intersects`, wie im Data catalogue.
 - **Eintrag ohne eigenen Fußabdruck** (`publisher`, `catalog`, `none`): Der Data catalogue findet ihn mit einer AOI nie
   (`adr/0033` §5, Nachtrag 23.11.2026: „der AOI-Filter wirkt nur auf Einträge mit Fußabdruck“). Der Block hat
-  trotzdem eine Ausdehnung aus den Capabilities, die die Lageprüfung bestanden hat (`adr/0039` §8.4, F11 = 1). Ob sie
-  für die Suche gilt, ist F2.
+  trotzdem eine Ausdehnung aus den Capabilities, die die Lageprüfung bestanden hat (`adr/0039` §8.4, F11 = 1).
+  **Entschieden (F2 = 1, Otto 02.12.2026):** Für die Suche gilt diese Ausdehnung.
+- **Suchfläche als Spalte (nach §2.5a Punkt 4):**
+  - Die Blocktabelle bekommt `search_extent geometry(Polygon, 4326)`. Sie ist die Hülle des Fußabdrucks, wo der Eintrag
+    einen eigenen hat, sonst `bounds`. Das ist dieselbe Regel, nach der die Lage geprüft wird (`check_bounds`,
+    `display_tiles.py:391-402`): Gesucht wird mit der Fläche, die die Prüfung bestätigt hat.
+  - **Wer sie schreibt:** `catalog-load` im Schritt `display blocks`, wo es heute schon die Stufe je Block setzt (A1 §3).
+    Er schreibt nur Zeilen, deren Wert sich ändert.
+  - **Index:** ein Teil-Index GiST auf `search_extent` `WHERE state = 'display_visible'`, in Migration 044 zusammen mit
+    der Spalte, additiv, mit Rückweg in `down/`.
+  - **Treffer:** Vorfilter `d.search_extent && AOI` über den Index. Danach entscheidet bei einem Eintrag mit Fußabdruck
+    `ST_Intersects(e.footprint, AOI)` genau, bei einem ohne Fußabdruck reicht die Hülle (sie ist dort die ganze Angabe).
+  - **Rang:** Die Passgenauigkeit (§2.4) rechnet mit `search_extent`.
+  - **Zwischen Harvest und `catalog-load`** kann sich ein Fußabdruck ändern, bevor `search_extent` folgt. Der genaue Test
+    liest den aktuellen Fußabdruck, der Vorfilter die alte Hülle. Ein Eintrag, der sich in dieser Zeit in die AOI
+    hinein bewegt, fehlt bis zum nächsten `catalog-load` [A]. Das ist dieselbe Frist wie bei Lizenz und Stufe
+    (A1 §3).
 
 ## 3. Zeitraum (Frage 2)
 
@@ -291,7 +376,8 @@ Bei 10⁶ sichtbaren Blöcken liegen in Stadt, Land und Deutschland 53 342, 114 
 | T-b | wie T-a, dazu **zählt die Probe** `Dimension name="time"` je Profil, und der Lauf-Bericht nennt die Zahl (wie `no_3857` für A11) | eine Zahl im Bericht, sonst nichts Neues. Grundlage für T-c |
 | T-c | **TIME im Block:** Die Probe liest die Werte, eine neue Spalte speichert sie, die Kachel fragt `TIME` an, und die Ebene bekommt eine Zeitleiste mit den Werten des Dienstes | ein neues Feld, eine Migration, eine Prüfung je Zeitwert oder Vorgabe (§8.4 prüft heute ein Bild je Block), eine neue Art von Zeitleiste. Lohnt erst, wenn die Zählung es zeigt |
 
-**Empfehlung T-b (F4).** T-c wird eine eigene Aufgabe, wenn die Zahl es rechtfertigt. Eine Schwelle wie in
+**Entschieden: T-b (F4 = 1, Otto 02.12.2026).** T-c wird eine eigene Aufgabe, wenn die Zahl es rechtfertigt.
+Auf Ottos Bestand haben 74 % der sichtbaren Kartenbilder keinen Zeitraum (§2.5a). Eine Schwelle wie in
 `adr/0039` §4.1 steht in F4.
 
 - **In der Oberfläche:** Ein Eintrag ohne Zeitraum steht unter den Treffern ohne Datum. Den Grund nennt der Tooltip der
@@ -314,8 +400,8 @@ Bei 10⁶ sichtbaren Blöcken liegen in Stadt, Land und Deutschland 53 342, 114 
 `maplibre-cog-protocol` (`setMask()` mit GeoJSON, OffscreenCanvas). Ein Custom Layer mit Stencil geht ebenfalls, ist
 aber anfällig: Der Stencil-Zustand stört darüber liegende Ebenen (maplibre-gl-js Discussion 5353).
 
-**Empfehlung Z-a (F5).** Die Ebene „Map image“ bekommt den Zuschnitt, den Raster-Ebenen heute über `cropToAoi` haben.
-Am Server ändert sich nichts.
+**Entschieden: Z-a (F5 = 1, Otto 02.12.2026).** Die Ebene „Map image“ bekommt den Zuschnitt, den Raster-Ebenen heute
+über `cropToAoi` haben. Am Server ändert sich nichts. Ausnahme ist K5 (§4.3).
 
 ### 4.2 Einzelheiten [A]
 
@@ -333,10 +419,20 @@ Am Server ändert sich nichts.
 
 - Der Server gibt bei Z-a die Bytes der Quelle unverändert weiter. Die Maske entsteht im Browser des Nutzers, wie der
   Ausschnitt eines Kartenfensters.
-- Ob das bei K5 (keine Bearbeitung, `display_unmodified`) noch „das unveränderte Kartenbild“ ist, entscheidet Otto
-  (F6). CC 4.0 §2(a)(4) nimmt technische Änderungen zur Ausübung der Rechte von „Adapted Material“ aus [S,
+- Ob das bei K5 (keine Bearbeitung, `display_unmodified`) noch „das unveränderte Kartenbild“ ist, war F6.
+  CC 4.0 §2(a)(4) nimmt technische Änderungen zur Ausübung der Rechte von „Adapted Material“ aus [S,
   creativecommons.org]. Ob eine Maske dazu gehört, klärte die Recherche nicht.
-- Heute sind 12 Kartendienste mit einem K5-Anteil sichtbar erlaubt (`adr/0039` §10.1).
+- **Entschieden (F6 = 2, Otto 02.12.2026):** Bei K5 gibt es keinen Zuschnitt. Das Bild bleibt ganz, der Umriss der AOI
+  liegt darüber.
+  - Die Ebene eines Blocks mit `tier: display_unmodified` hat `cropToAoi: false`, merkt sich aber ihre AOI
+    (`restore.aoi`).
+  - Solange sie sichtbar ist, zeichnet sie den Umriss dieser AOI als Linie über das Bild. Strich und Farbe sind die der
+    AOI auf der Karte (`aoi-line`, `mapLayers.ts:348-361`, Farbe aus den Tokens). Das Auge der Ebene blendet den Umriss
+    mit aus.
+  - Dasselbe gilt für die vorläufige Ansicht (§5.3).
+  - In der Trefferzeile steht dazu nichts (kein Hinweistext, Leitfaden §1 Punkt 4). Die Stufe steht schon heute in
+    `earthx:display.tier`.
+- Auf Ottos Bestand sind 4 sichtbare Blöcke K5 (§2.5a).
 
 ## 5. Trefferzeile und Ansicht (Frage 4)
 
@@ -346,7 +442,7 @@ Am Server ändert sich nichts.
   der Datensätze. Wählbar ist er wie diese. Er zählt beim Seitenumbruch (`Pager`) wie ein Datensatz.
 - **Kein Tooltip am Namen** (Leitfaden §4, „Keine Tooltips an Namen“).
 - **„Remove“** nimmt „Map images“ aus „Search and area“ wie einen Datensatz. „Add“ im Data catalogue bringt es zurück.
-  Ob es von Anfang an in „Search and area“ steht, ist F7 Punkt 1.
+  Es steht von Anfang an in „Search and area“ (F7 = 1).
 - **Einzelne Einträge (E-a):** Bei einem Eintrag mit `earthx:display` zeigt der Data catalogue „Add“ neben
   „Show on map“ und „Source“. Heute haben gelistete Einträge kein „Add“, und „Addable only“ heißt `entry=full`
   (Leitfaden §2). Ein aufgenommener Eintrag steht in „Search and area“ als Datensatz mit der Marke „Map image“.
@@ -363,7 +459,7 @@ Am Server ändert sich nichts.
 | Zeile | Kästchen; Titel (bei Überlänge gekürzt, der volle Text per `data-tip-cut`); Herausgeber in `--muted`; Zeitraum als „2019-01-01 – 2023-12-31“ bzw. leer; Marke „Map image“ | Datum mit `formatDay`; Farben nur aus Tokens; kein Vorschaubild (§5.4) |
 | Klick auf die Zeile | wählt sie aus wie eine Szene (`toggleSelected`, `ResultsPanel.tsx:30`) und zeigt ihre Hülle als Umriss auf der Karte, wie die Footprints der Szenen | „anklicken, auswählen“ (ENTSCHEIDUNGEN §2) |
 | Bestätigen | „Add to layers“ (eine Ebene je gewähltem Eintrag) bzw. „Add all to layers“ | vorhandene Begriffe (Leitfaden §2) |
-| Seiten | Seitenweise mit `Pager` statt „Load more“ und Scrollen: so viele Zeilen je Seite, wie der Abschnitt ohne Scrollen hält | „Panels scrollen nie“; siehe F7 Punkt 2 |
+| Seiten | Seitenweise mit `Pager` statt „Load more“ und Scrollen: so viele Zeilen je Seite, wie der Abschnitt ohne Scrollen hält. Die Liste der Szenen bleibt, wie sie ist (F7 = 1) | „Panels scrollen nie“ |
 | Leer | Leerzustand, der sagt, was zu tun ist, etwa „No map images in the AOI — draw a larger AOI or change the dates“ | Leerzustand nach Leitfaden §4 |
 | Fehler | Fehler des Abschnitts mit „Retry“ | Leitfaden §2 |
 
@@ -372,7 +468,7 @@ Am Server ändert sich nichts.
 - **Sofort:** Die gewählten Zeilen zeigen ihr Bild als vorläufige Ansicht der Suche, zugeschnitten auf die AOI, mit
   der Marke „Temporary“, solange kein Layer es hält (Leitfaden §2, „view“). Höchstens eine Ansicht zugleich.
 - **„Add to layers“** legt die Ebene „Map image“ aus A3 an (`mapImageLayer`), mit `restore.aoi` und
-  `cropToAoi: true`. Im Layer-Manager hat sie dieselben Plätze wie heute: Auge, Name mit Stift, Deckkraft, ▲ ▼,
+  `cropToAoi: true`; bei K5 mit `cropToAoi: false` und dem Umriss der AOI darüber (§4.3). Im Layer-Manager hat sie dieselben Plätze wie heute: Auge, Name mit Stift, Deckkraft, ▲ ▼,
   „Zoom to layer“, Entfernen; Process und Download bleiben leer (`LayerManager.tsx:235`).
 - **Legende:** das Bild der Quelle in „Legend“ (A3 F6). Ohne Legende nichts und kein Ersatztext.
 - **Quellenangabe:** Attribution der Capabilities, sonst der Vermerk der Lizenz, in der Attribution der Karte
@@ -431,14 +527,14 @@ nutzt nur vorhandene Routen [P, `.importlinter`].
 
 | | Aufgabe | Inhalt | PRs | Stufe | Modell, Effort | hängt ab von |
 |---|---|---|---|---|---|---|
-| **A12a** | Backend: Filter, Rang, Index | `display` in `POST`/`GET /stac/collections` (Arten, `servable_block`-Regel, `400` mit `entry=full`); Liste `ids` für E-a; Ordnung R-a mit Grenze 10 000 und Keyset-Marke; Fläche nach F2; Migration 044 (Teil-Index GiST auf `bounds`, Rückweg in `down/`); `numberMatched` wie heute; Tests mit Fehlerfällen (falsche Art, `display` mit `entry=full`, Marke einer anderen Ordnung, Eintrag ohne Zeitraum, K4 bei `paid_offer: true`, gesperrter Host, AOI in keiner URL und keinem Log); Messung wie §2.5 als Test unter `backend/tests/` nur für die Wahl des Index (`EXPLAIN`), nicht für Zeiten | 1 | B | Sonnet, high (Umsetzung nach Plan; Projektplan 3.2) | Antworten F1–F3; A3 (gemergt) |
-| **A12b** | Frontend: Suche und Ebene | **PR 1:** Leitfaden §2 (Begriffe); „Map images“ in „Search and area“; zweiter Aufruf in `runSearch`; Abschnitt „Map images“ mit Zeilen, Seiten, Leerzustand, Fehler; Umriss der gewählten Zeile. **PR 2:** Ansicht und „Add to layers“ mit `cropToAoi` über `earthx-clip`; „Add“ für Einträge mit Bild im Data catalogue (E-a), „Addable only“; Permalink; Browser-Check `frontend/e2e/` mit synthetischer Route | 2 (gestapelt) | B | Sonnet, high (Frontend-Komponenten; Projektplan 3.2) | A12a; Antworten F5–F7 |
+| **A12a** | Backend: Filter, Rang, Index | `display` in `POST`/`GET /stac/collections` (Arten, `servable_block`-Regel, `400` mit `entry=full`); Liste `ids` für E-a; Ordnung R-a mit Grenze 10 000 als Wert der Konfiguration und Keyset-Marke; Fläche nach F2 = 1; Migration 044 (Spalte `search_extent` und Teil-Index GiST darauf, Rückweg in `down/`), `search_extent` geschrieben von `catalog-load` im Schritt `display blocks` (§2.6); `numberMatched` wie heute; Zählung `Dimension name="time"` je Profil (T-b, F4 = 1); Tests mit Fehlerfällen (falsche Art, `display` mit `entry=full`, Marke einer anderen Ordnung, Eintrag ohne Zeitraum, Eintrag ohne Fußabdruck nur über die Ausdehnung der Quelle, Fußabdruck außerhalb von `bounds`, K4 bei `paid_offer: true`, gesperrter Host, AOI in keiner URL und keinem Log); Messung wie §2.5 als Test unter `backend/tests/` nur für die Wahl des Index (`EXPLAIN`), nicht für Zeiten | 1 | B | Sonnet, high (Umsetzung nach Plan; Projektplan 3.2) | Antworten F1–F3; A3 (gemergt) |
+| **A12b** | Frontend: Suche und Ebene | **PR 1:** Leitfaden §2 (Begriffe); „Map images“ in „Search and area“; zweiter Aufruf in `runSearch`; Abschnitt „Map images“ mit Zeilen, Seiten, Leerzustand, Fehler; Umriss der gewählten Zeile. **PR 2:** Ansicht und „Add to layers“ mit `cropToAoi` über `earthx-clip`, bei K5 ohne Zuschnitt mit Umriss der AOI (F6 = 2); „Add“ für Einträge mit Bild im Data catalogue (E-a), „Addable only“; Permalink; Browser-Check `frontend/e2e/` mit synthetischer Route | 2 (gestapelt) | B | Sonnet, high (Frontend-Komponenten; Projektplan 3.2) | A12a; Antworten F5–F7 |
 | **A12c** | Vektoren in der Suche | `display: [vector]`; Abschnitt bzw. Marke „Vector“; Zuschnitt einer Vektorebene (`within` oder Umriss) mit kurzer Recherche | 1 | B | Opus plant, Sonnet setzt um (`opusplan`, ein neuer Weg für Vektoren) | A4 PR 2 (#487), A4b, A12b; F8 |
-| — | TIME-Dimension zählen (T-b) | Zählung `Dimension name="time"` je Profil in der Probe, Zahl im Lauf-Bericht `anzeige.md`; keine Spalte, kein Verhalten | in A12a oder als eigener kleiner PR (F4 Punkt 2) | A | Sonnet, medium | A3 (gemergt) |
+| — | TIME-Dimension zählen (T-b) | Zählung `Dimension name="time"` je Profil in der Probe, Zahl im Lauf-Bericht `anzeige.md`; keine Spalte, kein Verhalten | in A12a (F4 = 1) | — | wie A12a | A3 (gemergt) |
 | — | TIME im Block (T-c) | nur bei Bedarf nach der Zählung, eigener Plan | offen | B | Opus, high (Plan) | Zählung aus T-b |
 
-- **Reihenfolge:** A12a → A12b PR 1 → A12b PR 2. A12c folgt nach dem Merge von #487 und A4b. Die Zählung T-b ist
-  unabhängig und kann mit dem nächsten Harvest-Lauf kommen.
+- **Reihenfolge:** A12a → A12b PR 1 → A12b PR 2. A12c folgt nach dem Merge von #487 und A4b. Die Zählung T-b kommt
+  mit A12a und liefert ihre Zahl im ersten Harvest-Lauf danach.
 - **Größe [A]:** A12a rund 300–400 Zeilen mit Tests. A12b PR 1 rund 400 Zeilen, PR 2 rund 300 Zeilen. Liegt ein PR
   über dem Richtwert, steht die Abweichung im PR.
 - **Parallel möglich:** A12a und die M6-Aufgaben berühren keine gemeinsamen Dateien. A12b berührt `store.ts` und
@@ -508,7 +604,28 @@ Erwartet:
 
 Ist die Zahl der sichtbaren Blöcke noch klein (unter 10⁴), sagt die Zeit wenig; dann zählt die Verteilung.
 
-## 10. Fragen an Otto
+**Gelaufen bei Otto am 02.12.2026** (Stand `e1da7c75`, 1 050 sichtbare Blöcke). Die Zahlen und die Folgen stehen in
+§2.5a.
+
+## 10. Fragen an Otto — beantwortet am 2026-12-02
+
+**Antworten (Otto, 02.12.2026, #497):**
+
+- F1–F5 und F8: jeweils **1**.
+- **F6: 2,** bei K5 kein Zuschnitt; das Bild bleibt ganz, der Umriss der AOI liegt darüber (§4.3).
+- **F7: 1,** „Map images“ mit Seiten statt Scrollen. Die scrollende Trefferliste der Szenen bleibt unberührt und kommt
+  als eigener Punkt ins Backlog (§12).
+- **Auslegung, gilt bis Otto widerspricht:**
+  - F4 = 1 schließt die Zählung in A12a ein (F4 Punkt 2, Empfehlung).
+  - F7 = 1 schließt die Empfehlungen zu Punkt 1 („Map images“ von Anfang an in „Search and area“) und Punkt 3
+    (vorläufige Ansicht mit „Temporary“) ein.
+  - F8 = 1 schließt Punkt 2 (ein gemeinsamer Abschnitt mit Marke je Zeile) ein.
+- Grenze, Index und F2 sind gegen Ottos Prüflauf geprüft (§2.5a):
+  - Die Grenze 10 000 bleibt, als Wert der Konfiguration.
+  - Der Index liegt auf der neuen Spalte `search_extent` statt auf `bounds`.
+  - F2 = 1 betrifft 26 % der sichtbaren Blöcke.
+
+Die Fragen im Wortlaut der Vorlage:
 
 **F1 — Wie kommen Anzeige-Einträge in die Suche (§2.1, §2.2)?**
 1. Beides: der feste Eintrag „Map images“ in „Search and area“ findet alle Kartenbilder in der AOI, dazu einzelne
@@ -517,11 +634,15 @@ Ist die Zahl der sichtbaren Blöcke noch klein (unter 10⁴), sagt die Zeit weni
 3. Nur einzelne Einträge über „Add“; Entdecken bleibt beim Data catalogue
 4. Wie 1, aber als virtuelle Collection in `/stac/search` mit erfundenen Items
 
+**Antwort F1 (Otto, 2026-12-02): 1.**
+
 **F2 — Ein Eintrag ohne eigenen Fußabdruck (§2.6)?**
 1. Für die Suche gilt die Ausdehnung des Blocks aus den Capabilities, die die Lageprüfung bestanden hat. Der Data
    catalogue bleibt, wie er ist **(Empfehlung)**
 2. Wie im Data catalogue: Ohne Fußabdruck findet ihn keine AOI
 3. Wie 1, und der Data catalogue übernimmt dieselbe Regel für Einträge mit Bild
+
+**Antwort F2 (Otto, 2026-12-02): 1.**
 
 **F3 — Rangfolge der gemischten Treffer (§2.4, §2.5)?**
 1. Passgenauigkeit (Rechtecke), dann Titel. Ab 10 000 Treffern nach Titel, mit eigenem Kopf „Map images by title“;
@@ -529,6 +650,8 @@ Ist die Zahl der sichtbaren Blöcke noch klein (unter 10⁴), sagt die Zeit weni
 2. Immer nach Titel, wie der Data catalogue
 3. Immer Passgenauigkeit, ohne Grenze. Gemessen bei 10⁵ sichtbaren Blöcken bis 0,8 s für eine Deutschland-AOI, bei 10⁶
    bis 4 s
+
+**Antwort F3 (Otto, 2026-12-02): 1.**
 
 **F4 — Zeitraum (§3)?**
 1. Zeitraum des Eintrags wie im Data catalogue; ein Eintrag ohne Zeitraum bleibt und trägt den Grund im Tooltip; die
@@ -539,16 +662,22 @@ Ist die Zahl der sichtbaren Blöcke noch klein (unter 10⁴), sagt die Zeit weni
 
 Punkt 2 zu F4: die Zählung in A12a **(Empfehlung)** oder als eigener kleiner PR vor dem nächsten Harvest-Lauf.
 
+**Antwort F4 (Otto, 2026-12-02): 1.**
+
 **F5 — Zuschnitt auf die AOI (§4)?**
 1. Im Browser über `earthx-clip` wie bei Raster-Ebenen; Route und `gateway` unverändert **(Empfehlung)**
 2. In der Kachelroute auf dem Server
 3. Kein Zuschnitt, nur der Umriss der AOI über dem Bild
+
+**Antwort F5 (Otto, 2026-12-02): 1.**
 
 **F6 — Zuschnitt bei K5 (`display_unmodified`, §4.3)?**
 1. Ja: Der Server gibt das Bild unverändert weiter; die Maske im Browser ist ein Ausschnitt der Ansicht, keine
    Bearbeitung [A, kein Rechtsrat] **(Empfehlung)**
 2. Nein: K5-Einträge erscheinen in der Suche, aber ihre Ebene bleibt ungeschnitten
 3. K5-Einträge erscheinen nicht in der Suche
+
+**Antwort F6 (Otto, 2026-12-02): 2.** Bei K5 kein Zuschnitt; das Bild bleibt ganz, der Umriss der AOI liegt darüber.
 
 **F7 — Oberfläche (§5)?**
 1. „Map images“ steht von Anfang an in „Search and area“ (wie ein aufgenommener Datensatz, mit „Remove“) **(Empfehlung)**;
@@ -560,6 +689,8 @@ Punkt 2 zu F4: die Zählung in A12a **(Empfehlung)** oder als eigener kleiner PR
 3. Die gewählte Zeile zeigt sofort eine vorläufige Ansicht mit „Temporary“, „Add to layers“ heftet sie an
    **(Empfehlung)**; Alternative: Bild erst nach „Add to layers“
 
+**Antwort F7 (Otto, 2026-12-02): 1.** Seiten statt Scrollen; die Liste der Szenen bleibt unberührt und kommt als eigener Punkt ins Backlog.
+
 **F8 — Vektoren (§6)?**
 1. Später als A12c, nach dem Merge von #487 und A4b; der Filter nimmt `vector` dann auf **(Empfehlung)**
 2. Gleich mit in A12
@@ -567,10 +698,14 @@ Punkt 2 zu F4: die Zählung in A12a **(Empfehlung)** oder als eigener kleiner PR
 Punkt 2 zu F8: Mit Vektoren ein gemeinsamer Abschnitt mit Marke je Zeile („Map image“, „Vector“) **(Empfehlung)**, oder
 je Art ein Abschnitt.
 
+**Antwort F8 (Otto, 2026-12-02): 1.**
+
 ## 11. Risiken und Grenzen
 
-- **Synthetische Messung:** Verteilung und Menge sind erfunden (§2.5). Der Prüflauf §9 liefert die echte Verteilung,
-  A12a misst danach erneut.
+- **Synthetische Messung:** Verteilung und Menge in §2.5 sind erfunden. Ottos Prüflauf (§2.5a) zeigt eine günstigere
+  Verteilung, aber erst 1 050 sichtbare Blöcke. Die Grenze 10 000 und der Index werden neu gemessen, sobald es über 10⁴
+  sind.
+- **Suchfläche veraltet bis `catalog-load`:** §2.6.
 - **Last an den Quellen:** Ein Nutzer, der „Add all to layers“ bei 20 Treffern drückt, erzeugt 20 Ebenen mit Kacheln
   von bis zu 20 Hosts. Die Grenzen je Host greifen (`readers/mapimage.py:57-78`). Der Zuschnitt spart Kacheln außerhalb
   der AOI. Eine Obergrenze für Ebenen auf einmal gibt es heute nicht [A].
@@ -582,9 +717,15 @@ je Art ein Abschnitt.
 
 ## 12. Folgen
 
-- **Entscheidungslog:** eine Zeile „A12 Plan, Entwurf, offen“ mit diesem PR.
-- **Nach den Antworten:** Bau von A12a nach §8, Nachträge nach §7.
-- **Backlog und Projektplan:** A12 kommt durch Otto oder die nächste Doku-Runde hinein, nicht in diesem PR.
+- **Entscheidungslog:** Die Zeile zu A12 ist mit den Antworten vom 02.12.2026 angenommen.
+- **Bau:** A12a nach §8, danach A12b und die Nachträge nach §7.
+- **Backlog:** zwei Punkte für Otto bzw. den Planungs-Chat. Sessions ändern das Backlog nicht
+  (`docs/plans/README.md`, Otto 26.10.2026), deshalb stehen sie hier und in der Zeile des Entscheidungslogs:
+  1. A12 mit A12a–A12c;
+  2. **die Liste der Szenen in „Search results“ scrollt** (`index.css:1593-1602`, `overflow-y: auto`), obwohl nach dem
+     Leitfaden §9 kein Panel scrollt (Ausnahme nur die Seitenleiste). Sie soll ein eigener Punkt werden (Otto,
+     02.12.2026, F7); A12 fasst sie nicht an.
+- **Projektplan:** A12 kommt durch Otto oder die nächste Doku-Runde hinein, nicht in diesem PR.
 
 ---
 
