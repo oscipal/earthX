@@ -8,7 +8,7 @@
 #   DEPLOY_SSH_KEY     private key (secret); the server runs only release.sh for it
 #   DEPLOY_HOST        address of the server (secret, so GitHub masks it)
 #   DEPLOY_KNOWN_HOST  the host key as `earthx-prod <type> <key>`, without an address (variable)
-#   RELEASE_COMMIT, IMAGE_POSTGRES, IMAGE_APP, IMAGE_SEARCH, IMAGE_FRONTEND
+#   RELEASE_COMMIT, IMAGE_POSTGRES, IMAGE_APP, IMAGE_WORKER, IMAGE_SEARCH, IMAGE_FRONTEND
 #
 # Checks each value with the patterns release.sh uses, writes key and host key to a private temporary directory that
 # is removed at the end, never prints a value or the address, and exits with the exit code of release.sh
@@ -21,12 +21,12 @@ USER_ON_SERVER=earthx
 
 die() { printf 'ship: %s\n' "$*" >&2; exit 64; }
 
-for name in DEPLOY_SSH_KEY DEPLOY_HOST DEPLOY_KNOWN_HOST RELEASE_COMMIT IMAGE_POSTGRES IMAGE_APP IMAGE_SEARCH \
-  IMAGE_FRONTEND; do
+for name in DEPLOY_SSH_KEY DEPLOY_HOST DEPLOY_KNOWN_HOST RELEASE_COMMIT IMAGE_POSTGRES IMAGE_APP IMAGE_WORKER \
+  IMAGE_SEARCH IMAGE_FRONTEND; do
   [ -n "${!name:-}" ] || die "$name is missing or empty"
 done
 [[ $RELEASE_COMMIT =~ ^[0-9a-f]{40}$ ]] || die "RELEASE_COMMIT is not a full commit SHA"
-for image in postgres app search frontend; do
+for image in postgres app worker search frontend; do
   name=IMAGE_${image^^}
   [[ ${!name} =~ ^ghcr\.io/[a-z0-9-]+/earthx-$image@sha256:[0-9a-f]{64}$ ]] || die "$name is not a GHCR reference with digest"
 done
@@ -45,7 +45,8 @@ ssh -n -i "$dir/key" -F /dev/null \
   -o GlobalKnownHostsFile=/dev/null -o HostKeyAlias="$ALIAS" -o LogLevel=ERROR -o ConnectTimeout=20 \
   -o ServerAliveInterval=30 -o ServerAliveCountMax=4 \
   "$USER_ON_SERVER@$DEPLOY_HOST" \
-  deploy "$RELEASE_COMMIT" "$IMAGE_POSTGRES" "$IMAGE_APP" "$IMAGE_SEARCH" "$IMAGE_FRONTEND" || status=$?
+  deploy "$RELEASE_COMMIT" "$IMAGE_POSTGRES" "$IMAGE_APP" "$IMAGE_WORKER" "$IMAGE_SEARCH" "$IMAGE_FRONTEND" \
+  || status=$?
 
 case $status in
   0) printf 'ship: rolled out\n' ;;

@@ -255,6 +255,7 @@ jobs:
           RELEASE_COMMIT: ${{ needs.images.outputs.commit }}
           IMAGE_POSTGRES: ${{ needs.images.outputs.postgres }}
           IMAGE_APP: ${{ needs.images.outputs.app }}
+          IMAGE_WORKER: ${{ needs.images.outputs.worker }}
           IMAGE_SEARCH: ${{ needs.images.outputs.search }}
           IMAGE_FRONTEND: ${{ needs.images.outputs.frontend }}
         run: deploy/ship.sh
