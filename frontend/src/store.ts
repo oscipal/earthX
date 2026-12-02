@@ -53,7 +53,7 @@ import { buildGroups, groupIndexOfItem, groupItemIdsFor } from './grouping';
 import { datesOfIds, dateOf, knownItems } from './layerDate';
 import { flipNext, flipStart } from './layerFlip';
 import type { LayerOverlay, LayerRestore, MapLayer, ResultLayerInfo } from './layers';
-import { mapImageLayer } from './mapImage';
+import { holdsMapImage, mapImageLayer } from './mapImage';
 import { hasMapImagesResults, NO_MAP_IMAGES, type MapImagesState } from './mapImageHits';
 import { layersToAdd } from './mapImageView';
 import { dropMapImages, loadMoreMapImages, retryMapImages, searchMapImages } from './mapImagesSearch';
@@ -2631,7 +2631,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
   showMapImage: (collection) => {
     const s = get();
-    const present = s.layers.find((l) => l.mapImage?.entryId === collection.id);
+    // "Show on map" is the whole image: a layer cut to an AOI from the search is another picture.
+    const present = s.layers.find((l) => holdsMapImage(l, collection.id, null));
     if (present) {
       set({ layers: s.layers.map((l) => (l === present ? { ...l, visible: true } : l)), notice: `"${present.name}" is in layers.` });
       return;

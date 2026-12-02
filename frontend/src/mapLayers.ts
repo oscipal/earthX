@@ -1142,7 +1142,8 @@ function placeWanted(map: MapLibreMap, w: WantedOverlay, dataUrl?: string): void
       const outlineSrc = `${w.srcId}-outline`;
       const outlineLyr = `${w.lyrId}-outline`;
       map.addSource(outlineSrc, { type: 'geojson', data: { type: 'Feature', properties: {}, geometry: w.overlay.outline } });
-      map.addLayer({ id: outlineLyr, type: 'line', source: outlineSrc, paint: AOI_LINE_PAINT }, rastersTop(map));
+      // Under `min_zoom` the picture is not drawn, and the outline goes with it.
+      map.addLayer({ id: outlineLyr, type: 'line', source: outlineSrc, minzoom: w.overlay.minZoom, paint: AOI_LINE_PAINT }, rastersTop(map));
       parts = [w.lyrId, outlineLyr];
       extraSources = [outlineSrc];
     }

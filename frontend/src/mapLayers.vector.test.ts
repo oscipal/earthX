@@ -221,3 +221,12 @@ describe('a raster with the outline of an area', () => {
     expect(log.sourcesAdded.length).toBeGreaterThan(added);
   });
 });
+
+describe('the outline of a raster with a smallest zoom', () => {
+  it('is not drawn under the zoom where the picture starts', () => {
+    const { map, layers } = fakeMap();
+    const AREA: GeoJSON.Polygon = { type: 'Polygon', coordinates: [[[0.2, 0.2], [0.8, 0.2], [0.5, 0.8], [0.2, 0.2]]] };
+    syncLayers(map, [{ ...raster('K2'), overlays: [{ kind: 'raster', tileUrl: 't/K2/{z}/{x}/{y}', bounds: [0, 0, 1, 1], minZoom: 7, maxZoom: 12, outline: AREA }] }]);
+    expect((layers.get(`${lyr('K2')}-outline`) as unknown as { minzoom?: number }).minzoom).toBe(7);
+  });
+});

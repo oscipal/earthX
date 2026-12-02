@@ -11,6 +11,7 @@ import { useLegendStore } from '../legendStore';
 import { useProcessingStore } from '../processingStore';
 import { chooseLegend, layersSignature, legendEntries, legendPlace, type LegendPlace } from '../mapLegend';
 import { useAppStore } from '../store';
+import { viewLayersOf } from '../mapImageView';
 import { viewLayerOf, viewShown, layersForMap } from '../viewLayer';
 import { ChevronDownIcon, ChevronRightIcon } from './icons';
 import LegendBody from './LegendBody';
@@ -66,11 +67,15 @@ export default function MapLegend() {
   const viewLayerId = useAppStore((s) => s.viewLayerId);
   const cropToAoi = useAppStore((s) => s.cropToAoi);
   const viewAoi = useAppStore((s) => s.viewAoi);
+  const mapImages = useAppStore((s) => s.mapImages);
+  const chosenRows = useAppStore((s) => s.selectedMapImageIds);
   const entries = useMemo(() => {
     const viewLayer = viewLayerOf(layers, { viewLayerId, focusMode, downloaded, appliedRender, cropToAoi, aoi: viewAoi, showDownloaded });
     const view = focusMode && viewLayer === null && viewShown(viewLayer, showDownloaded) ? { downloaded, render: appliedRender } : null;
-    return legendEntries({ layers: layersForMap(layers, viewLayer, showDownloaded), resultsAt, datasets, view });
-  }, [layers, resultsAt, datasets, focusMode, downloaded, appliedRender, showDownloaded, viewLayerId, cropToAoi, viewAoi]);
+    // The view of the chosen map images lies over the layers, as on the map (`MapView`).
+    const mapImageView = viewLayersOf({ mapImages, selectedMapImageIds: chosenRows, layers });
+    return legendEntries({ layers: [...mapImageView, ...layersForMap(layers, viewLayer, showDownloaded)], resultsAt: resultsAt + mapImageView.length, datasets, view });
+  }, [mapImages, chosenRows, layers, resultsAt, datasets, focusMode, downloaded, appliedRender, showDownloaded, viewLayerId, cropToAoi, viewAoi]);
   const signature = useMemo(() => layersSignature(layers, resultsAt, entries), [layers, resultsAt, entries]);
   const choice = useLegendStore((s) => s.choice);
   const setChoice = useLegendStore((s) => s.setChoice);

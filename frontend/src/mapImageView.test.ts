@@ -87,3 +87,12 @@ describe('the bar for the view', () => {
     expect(inspectorKindOf({ ...base, ...slice(['a']), layers: [layer], featureHit: { layerId: 'V1', rows: [] } })).toBe('attributes');
   });
 });
+
+describe('the legend of the view', () => {
+  it('is the picture of the source for a chosen row whose block has one, before any layer holds it', async () => {
+    const { layerLegend } = await import('./mapLegend');
+    const withLegend = hitsOf([listedMap('l', { 'earthx:display': { kind: 'map_wms', tier: 'display', legend: true, bounds: [10, 50, 11, 51] } })]);
+    const [layer] = viewLayersOf({ mapImages: { ...NO_MAP_IMAGES, hits: withLegend, aoi: TRIANGLE }, selectedMapImageIds: ['l'], layers: [] });
+    expect(layerLegend(layer, [])?.content).toEqual({ kind: 'image', url: '/listed/l/legend' });
+  });
+});

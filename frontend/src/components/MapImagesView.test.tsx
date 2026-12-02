@@ -140,6 +140,23 @@ describe('"Add to layers"', () => {
     expect(state().layers).toHaveLength(1);
   });
 
+  it('names the rows still to add with their number and noun', () => {
+    choose('a');
+    act(() => button(/Add to layers/u)!.click());
+    choose('a', 'b');
+    expect(tipOf(button(/Add all to layers/u))).toBe('Add the 1 map image of the view to the layers, one layer each');
+  });
+
+  it('"Show on map" in the Data catalogue still makes the whole image where a layer is cut to an AOI', () => {
+    choose('a');
+    act(() => button(/Add to layers/u)!.click());
+    act(() => state().showMapImage(hits[0].collection));
+    expect(state().layers).toHaveLength(2);
+    expect(state().layers[0].restore).toMatchObject({ aoi: null, cropToAoi: false });
+    act(() => state().showMapImage(hits[0].collection));
+    expect(state().layers).toHaveLength(2);
+  });
+
   it('adds a row again for another AOI, as a second layer', () => {
     choose('a');
     act(() => button(/Add to layers/u)!.click());

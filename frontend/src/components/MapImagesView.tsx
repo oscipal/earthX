@@ -11,8 +11,8 @@ import Badge from './Badge';
 import { PlusIcon } from './icons';
 import { InspectorHead, InspectorSection } from './InspectorParts';
 
-export const TEMPORARY_TIP = 'This image is not a layer: add it to the layers to keep it';
-export const ALL_IN_LAYERS_TIP = 'Already in the layers';
+const TEMPORARY_TIP = 'This image is not a layer: add it to the layers to keep it';
+const ALL_IN_LAYERS_TIP = 'Already in the layers';
 
 export default function MapImagesView() {
   const mapImages = useAppStore((s) => s.mapImages);
@@ -43,7 +43,7 @@ export default function MapImagesView() {
               className="btn"
               aria-disabled={held || undefined}
               data-tip-level={held ? undefined : 'advanced'}
-              data-tip={held ? ALL_IN_LAYERS_TIP : several ? `Add the ${open.length} map images of the view to the layers, one layer each` : 'Add this map image to the layers'}
+              data-tip={held ? ALL_IN_LAYERS_TIP : several ? `Add the ${counted(open.length, 'map image')} of the view to the layers, one layer each` : 'Add this map image to the layers'}
               onClick={() => {
                 if (!held) add();
               }}
