@@ -187,6 +187,79 @@ if failure:
 sys.exit(0)
 '''
 
+CURL_STUB = r'''#!PYTHON
+"""Stand-in for curl against the API of GitHub: reads its config from stdin as `curl -K -`, logs the call, answers
+after the scenario. Never on its command line: an address, a header or a token (the test checks the arguments)."""
+import base64, json, os, pathlib, re, subprocess, sys
+
+argv = sys.argv[1:]
+scenario = json.loads(pathlib.Path(os.environ["FAKE_SCENARIO"]).read_text())
+api = scenario.setdefault("api", {})
+out = argv[argv.index("-o") + 1]
+config = {"header": []}
+for line in sys.stdin.read().splitlines():
+    key, _, value = line.partition(" = ")
+    value = json.loads(value)
+    if key == "header":
+        config["header"].append(value)
+    else:
+        config[key] = value
+url, method = config["url"], config.get("request", "GET")
+path = url.split("://", 1)[1].split("/", 1)[1]
+auth = next(h for h in config["header"] if h.startswith("Authorization: "))[len("Authorization: Bearer "):]
+body = None
+if "data-binary" in config:
+    body = json.loads(pathlib.Path(config["data-binary"][1:]).read_text())
+entry = {"method": method, "path": "/" + path, "argv": argv, "body": body,
+         "auth": "jwt" if auth.count(".") == 2 else ("token" if auth == "ghs_fake_token" else auth),
+         "fds": [fd for fd in (8, 9) if os.path.exists(f"/proc/self/fd/{fd}")]}
+if "/check-runs" in path:
+    lock = os.environ["EARTHX_LOCK"]
+    entry["deploy_could_lock"] = subprocess.run(["flock", "-n", "-x", lock, "true"]).returncode == 0
+if entry["auth"] == "jwt":
+    payload = json.loads(base64.urlsafe_b64decode(auth.split(".")[1] + "=="))
+    entry["iss"] = payload["iss"]
+with open(os.environ["FAKE_API_LOG"], "a") as log:
+    log.write(json.dumps(entry) + "\n")
+
+
+def answer(status, data=None):
+    pathlib.Path(out).write_text(json.dumps(data) if data is not None else "")
+    sys.stdout.write(str(status))
+    sys.exit(0)
+
+
+repo = scenario.get("repo", "owner/earthx")
+p = "/" + path
+if p == "/app" and entry["auth"] == "jwt":
+    answer(200, {"slug": "earthx-harvest"})
+if p == f"/repos/{repo}/installation" and entry["auth"] == "jwt":
+    answer(*api.get("installation", [200, {"id": 4711}]))
+if p == "/app/installations/4711/access_tokens" and method == "POST":
+    answer(201, {"token": "ghs_fake_token"})
+if entry["auth"] != "token":
+    answer(401, {"message": "Bad credentials"})
+if p.startswith(f"/repos/{repo}/pulls?state=open"):
+    answer(*api.get("open_answer", [200, api.get("open", [])]))
+if p == f"/repos/{repo}/pulls" and method == "POST":
+    answer(*api.get("create", [201, {"number": 77}]))
+m = re.fullmatch(rf"/repos/{re.escape(repo)}/commits/([0-9a-f]+)/check-runs\?per_page=100", p)
+if m:
+    runs = api.get("checks", {}).get(m.group(1), api.get("checks_default", "green"))
+    if runs == "green":
+        runs = [{"name": n, "status": "completed", "conclusion": "success"} for n in scenario["required"]]
+    answer(200, {"total_count": len(runs), "check_runs": runs})
+if re.fullmatch(rf"/repos/{re.escape(repo)}/pulls/\d+/merge", p) and method == "PUT":
+    answer(*api.get("merge", [200, {"merged": True}]))
+if re.fullmatch(rf"/repos/{re.escape(repo)}/pulls/\d+", p) and method == "PATCH":
+    answer(200, {})
+if re.fullmatch(rf"/repos/{re.escape(repo)}/issues/\d+/comments", p) and method == "POST":
+    answer(201, {})
+if p.startswith(f"/repos/{repo}/git/refs/heads/") and method == "DELETE":
+    answer(204)
+answer(404, {"message": "Not Found"})
+'''
+
 HEARTBEAT_STUB = r'''#!/usr/bin/env bash
 body=""
 if [ "${3:-}" = --body ]; then body=$(cat "$4"); fi
@@ -220,6 +293,10 @@ class Run:
             "FAKE_SCENARIO": str(self.tmp / "scenario.json"),
             "FAKE_LOG": str(self.tmp / "docker.log"),
             "FAKE_HEARTBEATS": str(self.tmp / "heartbeats.log"),
+            "FAKE_API_LOG": str(self.tmp / "api.log"),
+            "EARTHX_GITHUB_API": "https://api.invalid",
+            "EARTHX_HARVEST_APP_KEY": str(self.tmp / "secrets" / "github-app" / "private_key.pem"),
+            "EARTHX_HARVEST_CHECK_INTERVAL": "0",
         }
 
     def __call__(self, *args: str, **scenario: object) -> subprocess.CompletedProcess[str]:
@@ -232,6 +309,13 @@ class Run:
 
     def steps(self) -> list[str]:
         return [call["step"] for call in self.calls() if call["command"] == "run"]
+
+    def api(self) -> list[dict]:
+        path = self.tmp / "api.log"
+        return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+    def requests(self, method: str, part: str) -> list[dict]:
+        return [call for call in self.api() if call["method"] == method and part in call["path"]]
 
     def heartbeats(self) -> list[str]:
         path = self.tmp / "heartbeats.log"
@@ -249,14 +333,45 @@ def release(run: Run, commit: str) -> None:
     (run.tmp / "release" / "current.env").write_text(f"EARTHX_RELEASE_COMMIT={commit}\nEARTHX_IMAGE_APP=app@sha256:0\n")
 
 
+def make_first_run(run: Run) -> None:
+    """A release without runs in docs/harvest/laeufe: the next run is the first, a trial."""
+    other = run.tmp / "other"
+    subprocess.run(["git", "clone", "-q", str(run.origin), str(other)], check=True)
+    git(other, "rm", "-q", "-r", "docs/harvest/laeufe")
+    git(other, "commit", "-q", "-m", "no runs yet")
+    git(other, "push", "-q", "origin", "main")
+    release(run, git(other, "rev-parse", "HEAD"))
+
+
+def rerun(run: Run, env: dict[str, str], **scenario: object) -> subprocess.CompletedProcess[str]:
+    """A run with other settings of the environment."""
+    (run.tmp / "scenario.json").write_text(json.dumps({**run.scenario, **scenario}))
+    return subprocess.run(["bash", str(SCRIPT)], env={**run.env, **env}, capture_output=True, text=True, timeout=120)
+
+
 def git(where: Path, *args: str) -> str:
     env = {**os.environ, "GIT_CONFIG_NOSYSTEM": "1", "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t.invalid",
            "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t.invalid"}
     return subprocess.run(["git", "-C", str(where), *args], check=True, capture_output=True, text=True, env=env).stdout.strip()
 
 
+GITHUB = "https://github.com/owner/earthx.git"
+# A client ID of the shape GitHub gives; drawn, no real App.
+CLIENT_ID = "Iv23liTestOnly0000"
+REQUIRED = ["Backend — lint and tests", "Frontend — lint, types and tests", "Module boundaries (import-linter)",
+            "Compose topology", "Harvest data paths"]
+
+
+@pytest.fixture(scope="module")
+def app_key(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """A throwaway RSA key for the JWT of the App, made once per module."""
+    path = tmp_path_factory.mktemp("app") / "key.pem"
+    subprocess.run(["openssl", "genrsa", "-traditional", "-out", str(path), "2048"], check=True, capture_output=True)
+    return path
+
+
 @pytest.fixture
-def run(tmp_path: Path) -> Iterator[Run]:
+def run(tmp_path: Path, app_key: Path) -> Iterator[Run]:
     work = tmp_path / "work"
     for rel, body in {
         ".gitignore": ".env\n",
@@ -278,10 +393,15 @@ def run(tmp_path: Path) -> Iterator[Run]:
     subprocess.run(["git", "clone", "-q", "--bare", str(work), str(origin)], check=True)
     clone = tmp_path / "harvest"
     subprocess.run(["git", "clone", "-q", str(origin), str(clone)], check=True)
+    # The clone names GitHub, as on the server; git itself goes to the repository beside it.
+    git(clone, "remote", "set-url", "origin", GITHUB)
+    git(clone, "config", f"url.{origin}.insteadOf", GITHUB)
     base = git(clone, "rev-parse", "HEAD")
     (tmp_path / "betrieb").mkdir()
-    (tmp_path / "secrets").mkdir()
-    (tmp_path / "secrets" / "compose.env").write_text("EARTHX_DOMAIN=platform.invalid\n")
+    (tmp_path / "secrets" / "github-app").mkdir(parents=True)
+    (tmp_path / "secrets" / "github-app" / "private_key.pem").write_text(app_key.read_text())
+    (tmp_path / "secrets" / "compose.env").write_text(
+        f"EARTHX_DOMAIN=platform.invalid\nEARTHX_HARVEST_APP_CLIENT_ID={CLIENT_ID}\n")
     (tmp_path / "release").mkdir()
     (tmp_path / "release" / "current.env").write_text(f"EARTHX_RELEASE_COMMIT={base}\nEARTHX_IMAGE_APP=app@sha256:0\n")
     (tmp_path / "home").mkdir()
@@ -293,10 +413,11 @@ def run(tmp_path: Path) -> Iterator[Run]:
     bin_dir.mkdir()
     (bin_dir / "docker").write_text(DOCKER_STUB.replace("#!PYTHON", f"#!{sys.executable}"))
     (bin_dir / "earthx-heartbeat").write_text(HEARTBEAT_STUB)
+    (bin_dir / "curl").write_text(CURL_STUB.replace("#!PYTHON", f"#!{sys.executable}"))
     for stub in bin_dir.iterdir():
         stub.chmod(0o755)
     scenario = {"day": datetime.now(UTC).strftime("%Y-%m-%d"), "sources": ["src-a", "src-b", "stac-index"],
-                "listing": ["src-a", "src-b"]}
+                "listing": ["src-a", "src-b"], "repo": "owner/earthx", "required": REQUIRED}
     yield Run(tmp_path, clone, origin, out, lock, base, scenario)
 
 
@@ -319,7 +440,7 @@ def test_a_run_calls_the_steps_in_the_order_of_both_scripts(run: Run) -> None:
     # The order of execution is the order of the text, but for the summary, which the text names at the branch.
     static = [s for s in compose_steps(code_of(PS)) if s != "harvest-cycle summary"] + ["harvest-cycle summary"]
     assert collapse(run.steps()) == collapse(static)
-    assert "FERTIG ohne Push" in result.stdout and "1 Quelle veroeffentlicht." in result.stdout
+    assert result.stdout.rstrip().endswith("FERTIG: PR 77 gemergt. 1 Quelle veroeffentlicht.")
 
 
 def test_every_step_runs_in_the_harvest_clone_with_the_settings_and_the_release(run: Run) -> None:
@@ -355,22 +476,177 @@ def test_after_the_licences_the_steps_read_those_of_the_clone(run: Run) -> None:
     assert seen
 
 
-def test_the_run_commits_on_a_branch_from_the_release_and_never_pushes(run: Run) -> None:
+def test_the_run_pushes_its_branch_from_the_release_and_merges_after_green_checks(run: Run) -> None:
     result = run(new_spelling=True)
     assert result.returncode == 0, result.stdout + result.stderr
-    branches = run.git("branch", "--format=%(refname:short)").splitlines()
-    branch = next(b for b in branches if b.startswith("harvest/"))
+    [branch] = [b for b in git(run.origin, "branch", "--format=%(refname:short)").splitlines() if b != "main"]
     assert re.fullmatch(r"harvest/\d{4}-\d{2}-\d{2}-\d{4}", branch)
-    log = run.git("log", "--format=%s", f"{run.base}..{branch}").splitlines()
+    log = git(run.origin, "log", "--format=%s", f"{run.base}..{branch}").splitlines()
     assert log == [
         f"Add the files of the harvest run {run.scenario['day']} and update the harvest findings",
         f"Add the approval files of the harvest run {run.scenario['day']}",
         f"Grant licences to new publishers and add licence spellings, harvest run {run.scenario['day']}",
     ]
-    assert run.git("log", "-1", "--format=%an <%ae>", branch) == "EarthX harvest run <harvest-run@earthx.invalid>"
-    # PR 1 has no Git path: nothing on origin but main, and the clone is back on its base, clean.
-    assert git(run.origin, "branch", "--format=%(refname:short)") == "main"
+    assert git(run.origin, "log", "-1", "--format=%an <%ae>", branch) == "EarthX harvest run <harvest-run@earthx.invalid>"
+    head = git(run.origin, "rev-parse", branch)
+    [create] = run.requests("POST", "/repos/owner/earthx/pulls")
+    label = branch.removeprefix("harvest/")
+    assert create["body"]["title"] == f"Harvest run {label[:10]} {label[11:13]}:{label[13:]}"
+    assert create["body"]["head"] == branch and create["body"]["base"] == "main" and create["body"]["draft"] is False
+    # R8: every change in licenses/ listed for Otto, under the text the summary wrote.
+    body = create["body"]["body"]
+    assert body.startswith("body\n") and "## Änderungen in `licenses/`" in body
+    assert "- `spellings.yaml` neu: `- license_ref: cc-by-4.0`" in body and "- `spellings.yaml` neu: `  rule: S2`" in body
+    [merge] = run.requests("PUT", "/pulls/77/merge")
+    assert merge["body"] == {"merge_method": "merge", "sha": head}
+    assert [c["path"] for c in run.requests("DELETE", "/git/refs/heads/")] == [f"/repos/owner/earthx/git/refs/heads/{branch}"]
+    # The clone is back on its base, clean, without the branch, which lives on origin.
     assert run.git("rev-parse", "HEAD") == run.base and run.git("status", "--porcelain") == ""
+    assert [b for b in run.git("branch", "--format=%(refname:short)").splitlines() if b.startswith("harvest/")] == []
+
+
+def test_the_token_of_the_app_goes_nowhere_but_to_the_api(run: Run) -> None:
+    result = run()
+    assert result.returncode == 0, result.stdout
+    calls = run.api()
+    jwt = [c for c in calls if c["auth"] == "jwt"]
+    # The JWT only asks for the App, its installation and the token; everything else goes with the token.
+    assert {c["path"] for c in jwt} == {"/app", "/repos/owner/earthx/installation", "/app/installations/4711/access_tokens"}
+    assert {c["iss"] for c in jwt} == {CLIENT_ID}
+    [token] = run.requests("POST", "/access_tokens")
+    assert token["body"] == {"repositories": ["earthx"], "permissions": {"contents": "write", "pull_requests": "write"}}
+    assert all(c["auth"] == "token" for c in calls if c not in jwt)
+    for call in calls:  # neither address nor header nor token on a command line
+        assert not any("api.invalid" in a or "Bearer" in a or "ghs_" in a for a in call["argv"]), call["argv"]
+    folder = run.run_dirs()[0]
+    for text in (result.stdout, result.stderr, (folder / "protokoll.txt").read_text()):
+        for hidden in ("ghs_fake_token", "4711", CLIENT_ID, "api.invalid"):
+            assert hidden not in text, hidden
+    assert sorted(p.name for p in folder.iterdir() if p.is_file() and "ghs_" in p.read_text(errors="replace")) == []
+
+
+def test_the_shared_lock_is_free_while_the_checks_run(run: Run) -> None:
+    assert run().returncode == 0
+    [checks] = run.requests("GET", "/check-runs")
+    assert checks["deploy_could_lock"] is True and checks["fds"] == []
+
+
+def test_the_open_harvest_pull_requests_go_to_the_findings(run: Run) -> None:
+    open_prs = [{"number": 12, "head": {"ref": "harvest/2026-11-30-2015"}}, {"number": 13, "head": {"ref": "claude/x"}}]
+    assert run(api={"open": open_prs}).returncode == 0
+    assert (run.run_dirs()[0] / "offene-prs.txt").read_text() == "12\n"
+
+
+def test_a_trial_run_says_so_in_the_title(run: Run) -> None:
+    make_first_run(run)
+    assert run().returncode == 0
+    [create] = run.requests("POST", "/repos/owner/earthx/pulls")
+    assert create["body"]["title"].endswith(" (trial)")
+
+
+@pytest.mark.parametrize("runs,state", [
+    ([{"name": n, "status": "completed", "conclusion": "success"} for n in REQUIRED[:4]], "pending"),
+    ([{"name": n, "status": "completed", "conclusion": "success"} for n in REQUIRED[:4]]
+     + [{"name": REQUIRED[4], "status": "completed", "conclusion": "failure"}], "fail"),
+    ([{"name": n, "status": "completed", "conclusion": "success"} for n in REQUIRED[1:]]
+     + [{"name": REQUIRED[0], "status": "completed", "conclusion": "skipped"}], "fail"),
+    ([{"name": n, "status": "in_progress", "conclusion": None} for n in REQUIRED], "pending"),
+])
+def test_only_green_required_checks_merge(run: Run, runs: list, state: str) -> None:
+    # With 0 minutes the run looks once and gives up while a check is missing or running.
+    result = rerun(run, {"EARTHX_HARVEST_CHECK_MINUTES": "0"}, api={"checks_default": runs})
+    assert result.returncode == 1
+    assert f"FEHLER in Checks: nicht gruen ({state}). PR 77 bleibt offen, nichts gemergt." in result.stdout
+    assert run.requests("PUT", "/merge") == []
+    assert len(run.requests("POST", "/repos/owner/earthx/pulls")) == 1  # no draft on top of the open pull request
+
+
+def test_a_refused_merge_leaves_the_pull_request_open(run: Run) -> None:
+    result = run(api={"merge": [405, {"message": "Required status check is expected."}]})
+    assert result.returncode == 1 and "FEHLER in Merge: abgelehnt (HTTP 405, Branch-Schutz?). PR 77 bleibt offen." in result.stdout
+    assert run.requests("DELETE", "/git/refs/heads/") == []
+
+
+def test_a_pull_request_that_cannot_be_opened_leaves_the_pushed_branch(run: Run) -> None:
+    result = run(api={"create": [422, {"message": "Validation Failed"}]})
+    assert result.returncode == 1 and "FEHLER in PR: anlegen gescheitert (HTTP 422)." in result.stdout
+    assert len(run.requests("POST", "/repos/owner/earthx/pulls")) == 1
+    assert any(b.startswith("harvest/") for b in git(run.origin, "branch", "--format=%(refname:short)").splitlines())
+
+
+def test_a_failed_push_keeps_the_branch_in_the_clone(run: Run) -> None:
+    run.git("config", "remote.origin.pushurl", str(run.tmp / "gone.git"))
+    result = run()
+    assert result.returncode == 1 and "FEHLER in Git: Push gescheitert, Branch harvest/" in result.stdout
+    assert result.stdout.rstrip().endswith("liegt lokal.")
+    assert run.requests("POST", "/repos/owner/earthx/pulls") == []
+    assert any(b.startswith("harvest/") for b in run.git("branch", "--format=%(refname:short)").splitlines())
+
+
+def test_earlier_runs_that_no_run_can_finish_are_closed(run: Run) -> None:
+    def pr(number: int, ref: str, title: str, login: str = "earthx-harvest[bot]", draft: bool = False) -> dict:
+        return {"number": number, "draft": draft, "title": title, "user": {"login": login},
+                "head": {"ref": ref, "sha": f"{number:040x}", "repo": {"full_name": "owner/earthx"}}}
+    red = [{"name": n, "status": "completed", "conclusion": "success"} for n in REQUIRED[1:]]
+    red.append({"name": REQUIRED[0], "status": "completed", "conclusion": "failure"})
+    cancelled = [{**r, "conclusion": "cancelled"} if r["conclusion"] == "failure" else r for r in red]
+    open_prs = [
+        pr(1, "harvest/2026-11-29-2015", "Harvest run 2026-11-29 20:15 (failed)", draft=True),
+        pr(2, "harvest/2026-11-30-2015", "Harvest run 2026-11-30 20:15"),
+        pr(3, "harvest/2026-12-01-2015", "Harvest run 2026-12-01 20:15"),
+        pr(4, "harvest/2026-11-28-0900", "Harvest run 2026-11-28 09:00 (failed)", login="otto", draft=True),
+        pr(5, "claude/m6-10", "Harvest run of nothing (failed)", draft=True),
+        pr(6, "harvest/2026-11-27-2015", "Harvest run 2026-11-27 20:15"),
+    ]
+    checks = {f"{2:040x}": red, f"{3:040x}": "green", f"{6:040x}": cancelled}
+    result = run(api={"open": open_prs, "checks": checks})
+    assert result.returncode == 0, result.stdout
+    assert "PRs frueherer Laeufe geschlossen (gescheitert oder Pflicht-Check rot): 1, 2." in result.stdout
+    assert [c["path"].rsplit("/", 1)[1] for c in run.requests("PATCH", "/pulls/")] == ["1", "2"]
+    comments = run.requests("POST", "/comments")
+    assert "Dieser Lauf ist gescheitert." in comments[0]["body"]["body"]
+    assert "Pflicht-Check rot: Backend - lint and tests." in comments[1]["body"]["body"]
+    assert [c["path"] for c in run.requests("DELETE", "/git/refs/heads/harvest/2026-11")] == [
+        "/repos/owner/earthx/git/refs/heads/harvest/2026-11-29-2015",
+        "/repos/owner/earthx/git/refs/heads/harvest/2026-11-30-2015",
+    ]
+
+
+@pytest.mark.parametrize("answer", [[500, {"message": "error"}], [200, {"not": "a list"}], [200, None]])
+def test_an_unreadable_list_of_pull_requests_stops_nothing(run: Run, answer: list) -> None:
+    result = run(api={"open_answer": answer})
+    assert result.returncode == 0, result.stdout
+    assert not (run.run_dirs()[0] / "offene-prs.txt").exists()
+
+
+@pytest.mark.parametrize("change,message", [
+    (lambda r: (r.tmp / "secrets" / "github-app" / "private_key.pem").write_text(""), "nicht eingerichtet"),
+    (lambda r: (r.tmp / "secrets" / "compose.env").write_text("EARTHX_DOMAIN=platform.invalid\n"), "nicht eingerichtet"),
+    (lambda r: (r.tmp / "secrets" / "compose.env").write_text("EARTHX_HARVEST_APP_CLIENT_ID=a b\n"), "nicht eingerichtet"),
+    (lambda r: r.git("remote", "set-url", "origin", str(r.origin)), "origin ist kein Repo auf GitHub"),
+    (lambda r: r.git("remote", "set-url", "origin", "https://github.com/owner/earthx/../other"), "kein Repo auf GitHub"),
+])
+def test_without_the_app_or_github_no_run_starts(run: Run, change, message: str) -> None:  # noqa: ANN001
+    change(run)
+    result = run()
+    assert result.returncode == 1 and message in result.stdout
+    assert run.steps() == [] and run.api() == []
+
+
+@pytest.mark.parametrize("answer,message", [
+    ({"installation": [404, {"message": "Not Found"}]}, "die App ist fuer dieses Repo nicht installiert (HTTP 404)"),
+])
+def test_an_app_without_its_installation_stops_the_run(run: Run, answer: dict, message: str) -> None:
+    result = run(api=answer)
+    assert result.returncode == 1 and message in result.stdout
+    assert run.steps() == ["harvest-tick"]
+
+
+def test_a_broken_key_stops_the_run(run: Run) -> None:
+    (run.tmp / "secrets" / "github-app" / "private_key.pem").write_text("-----BEGIN RSA PRIVATE KEY-----\nAAAA\n")
+    result = run()
+    assert result.returncode == 1 and "der Schluessel der App laesst sich nicht nutzen" in result.stdout
+
 
 
 def test_the_base_is_the_released_commit_not_the_newer_main(run: Run, tmp_path: Path) -> None:
@@ -381,8 +657,8 @@ def test_the_base_is_the_released_commit_not_the_newer_main(run: Run, tmp_path: 
     git(other, "commit", "-q", "-m", "newer")
     git(other, "push", "-q", "origin", "main")
     assert run().returncode == 0
-    branch = next(b for b in run.git("branch", "--format=%(refname:short)").splitlines() if b.startswith("harvest/"))
-    assert run.git("merge-base", branch, "origin/main") == run.base
+    [branch] = [b for b in git(run.origin, "branch", "--format=%(refname:short)").splitlines() if b != "main"]
+    assert git(run.origin, "merge-base", branch, "main") == run.base
     assert not (run.clone / "newer.txt").exists()
 
 
@@ -408,7 +684,8 @@ def test_a_broken_release_commit_stops_the_run(run: Run, line: str, message: str
 
 
 def test_an_origin_out_of_reach_stops_the_run(run: Run) -> None:
-    run.git("remote", "set-url", "origin", str(run.tmp / "gone.git"))
+    run.git("config", "--unset", f"url.{run.origin}.insteadOf")
+    run.git("config", f"url.{run.tmp / 'gone.git'}.insteadOf", GITHUB)
     result = run()
     assert result.returncode == 1 and "main laesst sich nicht holen" in result.stdout
     assert run.steps() == []
@@ -455,10 +732,13 @@ def test_a_failed_decision_ends_the_run_with_its_files_on_the_branch_and_a_clean
     result = run(fail={"harvest-cycle decide": {"code": 1, "say": secret_line}})
     assert result.returncode == 1
     assert "FEHLER in Freigabe: Die Freigabe nach Regeln ist gescheitert." in result.stdout
-    # The summary runs once, after the error, and its files are committed on the branch, which stays in the clone.
+    # The summary runs once, after the error; its files are committed and go into a draft pull request (F10 = 1).
     assert run.steps()[-2:] == ["harvest-cycle decide", "harvest-cycle summary"]
-    branch = next(b for b in run.git("branch", "--format=%(refname:short)").splitlines() if b.startswith("harvest/"))
-    assert "Add the files of the failed harvest run" in run.git("log", "-1", "--format=%s", branch)
+    [branch] = [b for b in git(run.origin, "branch", "--format=%(refname:short)").splitlines() if b != "main"]
+    assert "Add the files of the failed harvest run" in git(run.origin, "log", "-1", "--format=%s", branch)
+    [draft] = run.requests("POST", "/repos/owner/earthx/pulls")
+    assert draft["body"]["draft"] is True and draft["body"]["title"].endswith(" (failed)")
+    assert run.requests("PUT", "/merge") == [] and f"Branch {branch} mit Draft-PR." in result.stdout
     assert run.git("rev-parse", "HEAD") == run.base
     # Journal and heartbeat: no address and no long hex from the line of the container.
     for hidden in ("source.invalid", "0123456789abcdef", "data.example.org", "10.1.2.3"):
@@ -521,18 +801,12 @@ def test_a_taken_branch_name_gets_a_number(run: Run) -> None:
     for minute in (now, now + timedelta(minutes=1)):
         run.git("branch", f"harvest/{minute:%Y-%m-%d-%H%M}")
     assert run().returncode == 0
-    made = [b for b in run.git("branch", "--format=%(refname:short)").splitlines() if b.endswith("-2")]
-    assert len(made) == 1 and run.git("rev-list", "--count", f"{run.base}..{made[0]}") != "0"
+    made = [b for b in git(run.origin, "branch", "--format=%(refname:short)").splitlines() if b.endswith("-2")]
+    assert len(made) == 1 and git(run.origin, "rev-list", "--count", f"{run.base}..{made[0]}") != "0"
 
 
 def test_the_first_run_is_a_trial(run: Run) -> None:
-    other = run.tmp / "other"
-    subprocess.run(["git", "clone", "-q", str(run.origin), str(other)], check=True)
-    git(other, "rm", "-q", "-r", "docs/harvest/laeufe")
-    git(other, "commit", "-q", "-m", "no runs yet")
-    git(other, "push", "-q", "origin", "main")
-    run.git("fetch", "-q", "origin", "main")
-    release(run, run.git("rev-parse", "FETCH_HEAD"))
+    make_first_run(run)
     result = run()
     assert result.returncode == 0 and "Probelauf (erster Lauf)" in result.stdout
     trial = {c["step"]: c["args"] for c in run.calls() if c["command"] == "run"}
@@ -660,15 +934,29 @@ def test_the_timer_runs_nightly_at_the_answered_time() -> None:
     assert "\nOnCalendar=*-*-* 20:15:00 UTC\n" in timer and "\nPersistent=true\n" in timer
 
 
-def test_setup_installs_the_units_but_does_not_switch_the_timer_on_yet() -> None:
-    # R6 = 1: the timer comes on with the Git path (PR 2).
+def test_setup_installs_the_units_and_switches_the_timer_on() -> None:
+    # R6 = 1: on with the Git path; without the App a run stops at its checks (§10.5).
     setup = SETUP.read_text(encoding="utf-8")
     assert 'put /etc/systemd/system/earthx-harvest.service 0644 <"$HERE/systemd/earthx-harvest.service"' in setup
     assert 'put /etc/systemd/system/earthx-harvest.timer 0644 <"$HERE/systemd/earthx-harvest.timer"' in setup
-    assert not re.search(r"enable[^\n]*earthx-harvest", setup)
+    assert "\nsystemctl enable -q --now earthx-harvest.timer\n" in setup
+
 
 
 def test_the_script_is_executable_and_documented() -> None:
     assert os.access(SCRIPT, os.X_OK)
     handbook = (REPO / "docs" / "betrieb.md").read_text(encoding="utf-8")
     assert "earthx-harvest.timer" in handbook and "deploy/harvest-cycle.sh" in handbook
+
+
+def test_git_gets_the_token_only_from_the_helper_and_its_environment(tmp_path: Path) -> None:
+    # The local origin of the other tests asks for no credentials; here git asks the helper of the script itself.
+    [helper] = re.findall(r"-c '(credential\.helper=![^']+)'", SCRIPT.read_text(encoding="utf-8"))
+    asked = subprocess.run(
+        ["git", "-c", "credential.helper=", "-c", helper, "credential", "fill"],
+        input="protocol=https\nhost=github.com\npath=owner/earthx.git\n\n", capture_output=True, text=True, check=True,
+        env={"PATH": os.environ["PATH"], "HOME": str(tmp_path), "GIT_CONFIG_NOSYSTEM": "1",
+             "EARTHX_GIT_AUTH": "ghs_from_the_environment", "GIT_TERMINAL_PROMPT": "0"},
+    )
+    assert "username=x-access-token\npassword=ghs_from_the_environment\n" in asked.stdout
+    assert "ghs_" not in helper

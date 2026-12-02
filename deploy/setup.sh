@@ -258,10 +258,12 @@ put /etc/systemd/system/earthx-restore-test.timer 0644 <"$HERE/systemd/earthx-re
 systemctl daemon-reload
 systemctl enable -q --now earthx-backup.timer earthx-restore-test.timer
 # The nightly harvest run (M6-10), which holds the same lock shared. Its script stays in the checkout of the
-# operation; the timer is switched on with the Git path (M6-10 PR 2, docs/betrieb.md §10.5), until then never.
+# operation. On from here on (R6): until the GitHub App is set up (docs/betrieb.md §10.5), a run stops at its checks
+# before any step.
 put /etc/systemd/system/earthx-harvest.service 0644 <"$HERE/systemd/earthx-harvest.service" || true
 put /etc/systemd/system/earthx-harvest.timer 0644 <"$HERE/systemd/earthx-harvest.timer" || true
 systemctl daemon-reload
+systemctl enable -q --now earthx-harvest.timer
 
 # --- 9. Docker from Docker's apt repository ---------------------------------------------------------------------
 step "9/12 docker from download.docker.com"
