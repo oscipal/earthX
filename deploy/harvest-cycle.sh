@@ -59,9 +59,16 @@ MESSAGE=""
 TAKT_NOTE=""
 ERROR=""
 ERR_LINE=""
+# own: a run is going on (no heartbeat, that run sends its own); shared: a deploy or reboot held the shared lock.
+BUSY=""
+STOPPED=0
 
-# Addresses and long hex (hashes, identifiers) out of a line that goes to the journal or a heartbeat.
-redact() { sed -E -e 's#[A-Za-z][A-Za-z0-9+.-]*://[^[:space:]"]*#<url>#g' -e 's/[0-9A-Fa-f]{16,}/<hex>/g'; }
+# Addresses, host names and long hex (hashes, identifiers) out of a line that goes to the journal or a heartbeat.
+redact() {
+  sed -E -e 's#[A-Za-z][A-Za-z0-9+.-]*://[^[:space:]"]*#<url>#g' -e 's/[0-9A-Fa-f]{16,}/<hex>/g' \
+    -e 's/\b[0-9]{1,3}(\.[0-9]{1,3}){3}\b/<ip>/g' \
+    -e 's/\b[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.(com|org|net|int|gov|edu|eu|de|at|ch|fr|it|nl|be|dk|se|no|fi|es|pl|uk|io|invalid)\b/<host>/g'
+}
 
 say() {
   local line
@@ -74,6 +81,13 @@ say() {
 throw() {
   ERROR=$1
   exit 1
+}
+
+# busy own|shared MESSAGE: a lock stayed held; exit 4, which the unit counts as a success.
+busy() {
+  BUSY=$1
+  ERROR=$2
+  exit 4
 }
 
 # step LABEL CAPTURE CMD...: runs CMD with its output into the log of the run (and into CAPTURE, if not empty), keeps
@@ -121,7 +135,7 @@ dc() {
     --env-file "$SETTINGS" --env-file "$RELEASE" --progress quiet "$@" 8<&- 9<&-
 }
 
-heartbeat() { earthx-heartbeat harvest "$@" >>"$LOG" 2>&1 8<&- 9<&- || say "Herzschlag $1 nicht gesendet."; }
+heartbeat() { earthx-heartbeat harvest "$@" >>"${LOG:-/dev/null}" 2>&1 8<&- 9<&- || say "Herzschlag $1 nicht gesendet."; }
 
 # release_commit: EARTHX_RELEASE_COMMIT of current.env, read as text (never sourced), as release.sh writes it.
 release_commit() {
@@ -150,19 +164,25 @@ finish() {
   set +e
   if [ "$code" -eq 0 ]; then
     [ "$STARTED" -eq 0 ] || heartbeat ok
-  elif [ "$code" -eq 4 ]; then
+  elif [ "$code" -eq 4 ] && [ -n "$BUSY" ]; then
     MESSAGE="BELEGT: $ERROR"
-    if [ -n "$RUN_DIR" ]; then
+    if [ "$BUSY" = shared ]; then
       printf 'BELEGT in %s, Lauf %s\n' "$STEP" "$STAMP" >"$RUN_DIR/herzschlag.txt"
       heartbeat fail --body "$RUN_DIR/herzschlag.txt"
     fi
   else
+    # An unexpected command that ended with 4 is an error, not a busy lock the unit would count as a success.
+    [ "$code" -ne 4 ] || code=1
     text=${ERROR:-"unerwarteter Fehler in Zeile ${ERR_LINE:-?}"}
     [[ $text =~ ^[A-Za-z]+: ]] || text="$STEP: $text"
-    MESSAGE="FEHLER in $text Details: $RUN_DIR"
-    if [ -n "$RUN_DIR" ]; then
+    MESSAGE="FEHLER in $text"
+    if [ -z "$RUN_DIR" ]; then
+      heartbeat fail
+    else
+      MESSAGE+=" Details: $RUN_DIR"
       printf '%s\n' "$text" | redact >"$RUN_DIR/lauf-fehler.txt"
-      if [ -n "$BRANCH" ]; then
+      # Stopped by systemd (time out, stop): no new container and no commit, the stop allows no more.
+      if [ -n "$BRANCH" ] && [ "$STOPPED" -eq 0 ]; then
         # The files of the run once, on the branch; it stays in the clone (the draft PR comes with the Git path).
         if [ "${#SUMMARY[@]}" -gt 0 ] && [ "$SUMMARY_DONE" -eq 0 ]; then
           step 'summary after error' '' dc run --rm --no-deps "${AS_OWNER[@]}" "${RUN_MOUNT[@]}" "${LICENCES[@]}" \
@@ -170,14 +190,23 @@ finish() {
         fi
         (commit "Add the files of the failed harvest run ${STAMP%_*}" docs/harvest backend/catalog/approvals \
           backend/catalog/licenses backend/catalog/candidates backend/catalog/source_candidates)
-        MESSAGE+=" Branch $BRANCH liegt im Klon."
       fi
       printf 'FEHLER in %s (Exit %s), Lauf %s\n' "${text%%:*}" "$code" "$STAMP" >"$RUN_DIR/herzschlag.txt"
-      if [ "$STARTED" -eq 1 ]; then heartbeat fail --body "$RUN_DIR/herzschlag.txt"; fi
+      heartbeat fail --body "$RUN_DIR/herzschlag.txt"
     fi
   fi
-  # Back to the base, so the next run finds a clean clone; a branch with commits stays.
-  if [ -n "$BASE" ]; then g switch -q --detach "$BASE" >>"${LOG:-/dev/null}" 2>&1 || say "Klon bleibt auf $BRANCH."; fi
+  # Back to the base, so the next run finds a clean clone; a branch with commits stays, an empty one goes.
+  if [ -n "$BASE" ] && g switch -q --detach "$BASE" >>"${LOG:-/dev/null}" 2>&1; then
+    if [ -n "$BRANCH" ] && [ "$code" -ne 0 ]; then
+      if [ "$(g rev-list --count "$BASE..$BRANCH" 2>/dev/null)" = 0 ]; then
+        g branch -q -D "$BRANCH" >>"${LOG:-/dev/null}" 2>&1
+      else
+        MESSAGE+=" Branch $BRANCH liegt im Klon."
+      fi
+    fi
+  elif [ -n "$BASE" ]; then
+    MESSAGE+=" Der Klon bleibt auf ${BRANCH:-seinem Stand} (docs/betrieb.md §14)."
+  fi
   if [ -n "$LAST_OUTPUT" ]; then rm -f "$LAST_OUTPUT"; fi
   if [ -n "$MESSAGE" ]; then say "$MESSAGE$TAKT_NOTE"; fi
   exit "$code"
@@ -187,18 +216,22 @@ main() {
   [ "$#" -eq 0 ] || usage
   trap 'ERR_LINE=$LINENO' ERR
   trap finish EXIT
+  trap 'STOPPED=1; ERROR="Abbruch durch ein Signal (Stopp oder Zeitlimit der Unit)."; exit 143' TERM INT
   local day code line source new files out tool trial=0 ahead
   local -a sources=() listing=() harvested=() registers=() kept=() check=() display=() propose=() decide=()
 
   # --- locks ------------------------------------------------------------------------------------------------------
   [ -d "$OUT_ROOT" ] || throw "Start: Ordner der Ausgaben $OUT_ROOT fehlt (setup.sh)."
   exec 8>>"$OUT_ROOT/lauf.lock"
-  if ! flock -n 8; then
-    ERROR="Ein Lauf laeuft schon."
-    exit 4
-  fi
+  flock -n 8 || busy own "Ein Lauf laeuft schon."
   day=$(date -u +%F)
   STAMP=$(date -u +%F_%H%M)
+  # A second run in the same minute (after a quick error) gets its own folder, so no file mixes two runs.
+  local stamp=$STAMP n=2
+  while [ -e "$OUT_ROOT/$STAMP" ]; do
+    STAMP=$stamp-$n
+    n=$((n + 1))
+  done
   RUN_DIR=$OUT_ROOT/$STAMP
   mkdir -p "$RUN_DIR"
   LOG=$RUN_DIR/protokoll.txt
@@ -207,10 +240,7 @@ main() {
   STEP=Sperre
   [ -f "$LOCK" ] || throw "Sperre: $LOCK fehlt (setup.sh, tmpfiles)."
   exec 9<"$LOCK"
-  if ! flock -s -w "$LOCK_WAIT" 9; then
-    ERROR="Ein Deploy oder Neustart haelt $LOCK seit ${LOCK_WAIT}s."
-    exit 4
-  fi
+  flock -s -w "$LOCK_WAIT" 9 || busy shared "Ein Deploy oder Neustart haelt $LOCK seit ${LOCK_WAIT}s."
   STARTED=1
   heartbeat start
 
@@ -223,7 +253,8 @@ main() {
   if [ -d "$OPERATION" ] && [ "$(cd "$CLONE" && pwd -P)" = "$(cd "$OPERATION" && pwd -P)" ]; then
     throw "Pruefen: $CLONE ist der Klon des Betriebs; der Lauf wechselt Branches und laeuft nur im Klon harvest."
   fi
-  [ -z "$(g status --porcelain)" ] || throw "Pruefen: Im Klon sind ungesicherte Aenderungen."
+  out=$(g status --porcelain) || throw "Pruefen: git status im Klon gescheitert."
+  [ -z "$out" ] || throw "Pruefen: Im Klon sind ungesicherte Aenderungen."
   [ -f "$SETTINGS" ] || throw "Pruefen: Einstellungen $SETTINGS fehlen (docs/betrieb.md §9)."
   [ -f "$RELEASE" ] || throw "Pruefen: kein Release ($RELEASE fehlt); erst deployen (M6-07)."
   BASE=$(release_commit)
@@ -238,15 +269,18 @@ main() {
   [ "$CODE" -eq 0 ] || throw "Pruefen: der Commit des Release laesst sich nicht auschecken.$(reason)"
 
   STEP=Plattform
-  [ -n "$(lines dc ps --status running --quiet postgres)" ] || throw "Plattform: postgres laeuft nicht."
+  step 'compose ps' '' dc ps --status running --quiet postgres
+  [ "$CODE" -eq 0 ] || throw "Plattform: docker compose ps gescheitert.$(reason)"
+  grep -qE '^[0-9a-f]{12,}$' "$LAST_OUTPUT" || throw "Plattform: postgres laeuft nicht."
   # Writing steps run as the owner of the clone, as harvest-cycle.ps1 does on Linux; root-owned files would stop the
-  # next git switch. The folder of the run is /run in the container.
+  # next git switch. The folder of the run is /lauf in the container, not /run as in harvest-cycle.ps1: on the server
+  # every step mounts /run/secrets/pgpass, and Docker would make that mount point as root in the folder of the run.
   AS_OWNER=(--user "$(id -u):$(id -g)")
-  RUN_MOUNT=(-v "$RUN_DIR:/run")
+  RUN_MOUNT=(-v "$RUN_DIR:/lauf")
 
   STEP=Takt
   say 'Takt: Health-Check und faellige materialize ...'
-  step takt "$RUN_DIR/takt.txt" dc run --rm --no-deps "${AS_OWNER[@]}" "${RUN_MOUNT[@]}" 'harvest-tick' --json /run/takt.json
+  step takt "$RUN_DIR/takt.txt" dc run --rm --no-deps "${AS_OWNER[@]}" "${RUN_MOUNT[@]}" 'harvest-tick' --json /lauf/takt.json
   code=$CODE
   line=$(grep '^schedule:' "$LAST_OUTPUT" | tail -n1 || true)
   if [ -n "$line" ]; then say "Takt: $line"; fi
@@ -272,7 +306,7 @@ main() {
     trial=1
     say 'Probelauf (erster Lauf): nichts wird verborgen, nichts freigegeben.'
   fi
-  SUMMARY=('harvest-cycle' 'summary' --run /run --harvest /harvest --approvals /approvals --day "$day")
+  SUMMARY=('harvest-cycle' 'summary' --run /lauf --harvest /harvest --approvals /approvals --day "$day")
   if [ "$trial" -eq 1 ]; then SUMMARY+=(--trial); fi
 
   STEP=Ernten
@@ -312,7 +346,7 @@ main() {
   done
   harvested=("${kept[@]}")
   kept=()
-  step spellings '' dc run --rm --no-deps "${AS_OWNER[@]}" "${RUN_MOUNT[@]}" 'harvest-spellings' --json /run/spellings.json
+  step spellings '' dc run --rm --no-deps "${AS_OWNER[@]}" "${RUN_MOUNT[@]}" 'harvest-spellings' --json /lauf/spellings.json
   [ "$CODE" -eq 0 ] || throw "Lizenzen: Schreibweisen gescheitert.$(reason)"
   if [ "${#listing[@]}" -gt 0 ]; then
     step grants '' dc run --rm --no-deps "${AS_OWNER[@]}" 'harvest-grants' "${listing[@]}"
@@ -329,7 +363,7 @@ main() {
     fi
     say "Bericht $source ..."
     step "report $source" '' dc run --rm --no-deps "${AS_OWNER[@]}" "${RUN_MOUNT[@]}" "${LICENCES[@]}" 'harvest-report' \
-      "$source" --json "/run/report-$source.json"
+      "$source" --json "/lauf/report-$source.json"
     [ "$CODE" -eq 0 ] || throw "Bericht: Der Bericht von $source ist gescheitert.$(reason)"
     step "classify $source" "$RUN_DIR/classify-$source.txt" dc run --rm --no-deps "${AS_OWNER[@]}" "${LICENCES[@]}" \
       'harvest-report' "$source" --classify
@@ -337,7 +371,7 @@ main() {
 
   STEP=Linkpruefung
   say 'Linkpruefung ...'
-  check=(run --rm --no-deps "${AS_OWNER[@]}" "${RUN_MOUNT[@]}" "${LICENCES[@]}" 'harvest-linkcheck' --json /run/linkcheck.json)
+  check=(run --rm --no-deps "${AS_OWNER[@]}" "${RUN_MOUNT[@]}" "${LICENCES[@]}" 'harvest-linkcheck' --json /lauf/linkcheck.json)
   if [ "$trial" -eq 1 ]; then check+=(--dry-run); fi
   step linkcheck '' dc "${check[@]}"
   if [ "$CODE" -ne 0 ]; then
@@ -347,7 +381,7 @@ main() {
   STEP=Anzeige
   # adr/0039 A2: like the link check, the run goes on where it fails.
   say 'Anzeige-Pruefung ...'
-  display=(run --rm --no-deps "${AS_OWNER[@]}" "${RUN_MOUNT[@]}" "${LICENCES[@]}" 'harvest-display' --json /run/display.json
+  display=(run --rm --no-deps "${AS_OWNER[@]}" "${RUN_MOUNT[@]}" "${LICENCES[@]}" 'harvest-display' --json /lauf/display.json
     --day "$day")
   if [ "$trial" -eq 1 ]; then display+=(--dry-run); fi
   step display '' dc "${display[@]}"
@@ -357,7 +391,7 @@ main() {
 
   STEP=Kandidaten
   say 'Kandidaten des vollen Wegs ...'
-  propose=(run --rm --no-deps "${AS_OWNER[@]}" "${RUN_MOUNT[@]}" "${LICENCES[@]}" 'harvest-propose' --json /run/propose.json
+  propose=(run --rm --no-deps "${AS_OWNER[@]}" "${RUN_MOUNT[@]}" "${LICENCES[@]}" 'harvest-propose' --json /lauf/propose.json
     --day "$day")
   if [ "$trial" -eq 1 ]; then propose+=(--trial); fi
   if [ "${#harvested[@]}" -gt 0 ]; then
@@ -380,7 +414,7 @@ main() {
   new=$(g status --porcelain -- backend/catalog/approvals) || throw 'Freigabe: git status gescheitert.'
   # The display way decides its own file (step Anzeige); only the files of the listed way go to decide.
   files=$(printf '%s\n' "$new" | sed -n 's/^...//p' | grep '\.yaml$' | grep -v 'approvals/display/' | xargs -r -n1 basename || true)
-  decide=(run --rm --no-deps "${AS_OWNER[@]}" "${RUN_MOUNT[@]}" "${LICENCES[@]}" 'harvest-cycle' 'decide' --run /run
+  decide=(run --rm --no-deps "${AS_OWNER[@]}" "${RUN_MOUNT[@]}" "${LICENCES[@]}" 'harvest-cycle' 'decide' --run /lauf
     --approvals /approvals --day "$day")
   if [ "$trial" -eq 1 ]; then decide+=(--trial); fi
   if [ -n "$files" ]; then mapfile -t kept <<<"$files"; fi

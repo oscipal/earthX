@@ -20,11 +20,13 @@ import fcntl
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
+import time
 from collections.abc import Iterator
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -84,7 +86,7 @@ def test_a_step_added_to_the_windows_script_turns_the_parity_red(insert: str, mo
     assert compose_steps(changed) != compose_steps(code_of(SCRIPT))
 
 
-def test_the_windows_script_is_left_alone() -> None:
+def test_the_windows_script_still_pushes_and_merges() -> None:
     # R10: unchanged in this task; until the go-live the double click is the one harvest that makes pull requests.
     assert "'gh', 'pr', 'merge', $Pr, '--merge', '--delete-branch'" in code_of(PS)
 
@@ -119,12 +121,17 @@ while rest and rest[0] in ("--project-directory", "-f", "--env-file", "--progres
     rest = rest[2:]
 command = rest[0]
 entry["command"] = command
+# The locks of the run must not reach a step: a container outliving the run would hold them.
+entry["fds"] = [fd for fd in (8, 9) if os.path.exists(f"/proc/self/fd/{fd}")]
 if command == "ps":
     entry["args"] = rest[1:]
     with open(os.environ["FAKE_LOG"], "a") as log:
         log.write(json.dumps(entry) + "\n")
+    if scenario.get("ps_fails"):
+        print("Error response from daemon: not reachable")
+        sys.exit(1)
     if not scenario.get("postgres_down"):
-        print("c0ffee")
+        print("c0ffee" * 8)
     sys.exit(0)
 assert command == "run", rest
 rest = rest[1:]
@@ -146,7 +153,7 @@ entry["args"] = words
 name = service + (" " + words[0] if service == "harvest-cycle" else "")
 entry["step"] = name
 project = pathlib.Path(entry["project"])
-run_dir = next((pathlib.Path(m.split(":")[0]) for m in entry["mounts"] if m.endswith(":/run")), None)
+run_dir = next((pathlib.Path(m.split(":")[0]) for m in entry["mounts"] if m.endswith(":/lauf")), None)
 if scenario.get("probe_lock") == name:
     lock = os.environ["EARTHX_LOCK"]
     entry["deploy_could_lock"] = subprocess.run(["flock", "-n", "-x", lock, "true"]).returncode == 0
@@ -155,6 +162,9 @@ with open(os.environ["FAKE_LOG"], "a") as log:
     log.write(json.dumps(entry) + "\n")
 
 day = scenario["day"]
+if scenario.get("hang") == name:
+    import time
+    time.sleep(60)
 if name == "harvest-tick":
     print("schedule: health done, materialize 0")
 elif name == "harvest-cycle sources":
@@ -232,6 +242,11 @@ class Run:
 
     def run_dirs(self) -> list[Path]:
         return sorted(p for p in self.out.iterdir() if p.is_dir())
+
+
+def release(run: Run, commit: str) -> None:
+    """Make COMMIT the running release, as release.sh writes current.env."""
+    (run.tmp / "release" / "current.env").write_text(f"EARTHX_RELEASE_COMMIT={commit}\nEARTHX_IMAGE_APP=app@sha256:0\n")
 
 
 def git(where: Path, *args: str) -> str:
@@ -372,9 +387,30 @@ def test_the_base_is_the_released_commit_not_the_newer_main(run: Run, tmp_path: 
 
 
 def test_a_release_commit_beside_main_stops_the_run(run: Run) -> None:
-    (run.tmp / "release" / "current.env").write_text("EARTHX_RELEASE_COMMIT=" + "1" * 40 + "\n")
+    # A commit the clone knows, but not on main (a branch deployed by hand).
+    beside = run.git("commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "beside")
+    release(run, beside)
     result = run()
     assert result.returncode == 1 and "nicht auf main" in result.stdout
+    assert run.steps() == [] and run.git("rev-parse", "HEAD") == run.base
+
+
+@pytest.mark.parametrize("line,message", [
+    ("EARTHX_RELEASE_COMMIT=abc", "nennt keinen Commit"),
+    ("EARTHX_RELEASE_COMMIT=$(touch /tmp/x)", "nennt keinen Commit"),
+    ("EARTHX_RELEASE_COMMIT=" + "1" * 40, "nicht auf main"),
+])
+def test_a_broken_release_commit_stops_the_run(run: Run, line: str, message: str) -> None:
+    (run.tmp / "release" / "current.env").write_text(line + "\n")
+    result = run()
+    assert result.returncode == 1 and message in result.stdout
+    assert run.steps() == []
+
+
+def test_an_origin_out_of_reach_stops_the_run(run: Run) -> None:
+    run.git("remote", "set-url", "origin", str(run.tmp / "gone.git"))
+    result = run()
+    assert result.returncode == 1 and "main laesst sich nicht holen" in result.stdout
     assert run.steps() == []
 
 
@@ -414,7 +450,8 @@ def test_a_failed_check_step_is_a_finding_not_an_error(run: Run, step: str, file
 
 
 def test_a_failed_decision_ends_the_run_with_its_files_on_the_branch_and_a_clean_heartbeat(run: Run) -> None:
-    secret_line = "Traceback: failed at https://source.invalid/x?sig=abc 0123456789abcdef0123"
+    secret_line = ("Traceback: failed at https://source.invalid/x?sig=abc 0123456789abcdef0123, "
+                   "could not resolve host: data.example.org (10.1.2.3)")
     result = run(fail={"harvest-cycle decide": {"code": 1, "say": secret_line}})
     assert result.returncode == 1
     assert "FEHLER in Freigabe: Die Freigabe nach Regeln ist gescheitert." in result.stdout
@@ -424,14 +461,125 @@ def test_a_failed_decision_ends_the_run_with_its_files_on_the_branch_and_a_clean
     assert "Add the files of the failed harvest run" in run.git("log", "-1", "--format=%s", branch)
     assert run.git("rev-parse", "HEAD") == run.base
     # Journal and heartbeat: no address and no long hex from the line of the container.
-    assert "source.invalid" not in result.stdout and "0123456789abcdef" not in result.stdout
-    assert "<url>" in result.stdout
+    for hidden in ("source.invalid", "0123456789abcdef", "data.example.org", "10.1.2.3"):
+        assert hidden not in result.stdout, hidden
+    assert "<url>" in result.stdout and "<host>" in result.stdout and "<ip>" in result.stdout
     last = run.heartbeats()[-1]
     assert last.startswith("harvest fail --body") and "FEHLER in Freigabe (Exit 1)" in last
     assert "Traceback" not in last and "source" not in last
     folder = run.run_dirs()[0]
     assert "source.invalid" in (folder / "protokoll.txt").read_text()  # the full line stays in the folder of the run
     assert "source.invalid" not in (folder / "lauf-fehler.txt").read_text()
+    # The clone is clean again, and the next run starts (in a folder and on a branch of its own).
+    assert run.git("status", "--porcelain") == ""
+    again = run()
+    assert again.returncode == 0, again.stdout
+    assert len(run.run_dirs()) == 2
+
+
+def test_a_failed_summary_runs_once(run: Run) -> None:
+    result = run(fail={"harvest-cycle summary": {"code": 1}})
+    assert result.returncode == 1 and "FEHLER in Laufdateien" in result.stdout
+    assert run.steps().count("harvest-cycle summary") == 1
+
+
+@pytest.mark.parametrize("fail,message", [
+    ({"harvest-spellings": {"code": 1}}, "FEHLER in Lizenzen: Schreibweisen gescheitert."),
+    ({"harvest-grants": {"code": 1}}, "FEHLER in Lizenzen: Freigaben je Herausgeber gescheitert."),
+    ({"harvest-report": {"code": 1}}, "FEHLER in Bericht: Der Bericht von src-a ist gescheitert."),
+])
+def test_a_failed_licence_or_report_step_ends_the_run(run: Run, fail: dict, message: str) -> None:
+    result = run(fail=fail)
+    assert result.returncode == 1 and message in result.stdout
+    assert "harvest-cycle decide" not in run.steps() and run.steps()[-1] == "harvest-cycle summary"
+    assert run.heartbeats()[-1].startswith("harvest fail --body")
+
+
+def test_an_error_before_any_file_leaves_no_empty_branch(run: Run) -> None:
+    result = run(new=False, fail={"harvest-cycle sources": {"code": 1}})
+    assert result.returncode == 1 and "keine freigegebene Quelle" in result.stdout
+    assert "liegt im Klon" not in result.stdout
+    assert [b for b in run.git("branch", "--format=%(refname:short)").splitlines() if b.startswith("harvest/")] == []
+
+
+@pytest.mark.parametrize("name", ["../x", "src a", "-rf", "Src"])
+def test_a_strange_source_name_stops_the_run(run: Run, name: str) -> None:
+    result = run(sources=["src-a", name])
+    assert result.returncode == 1 and "unerwarteter Name einer Quelle" in result.stdout
+    assert [c["args"] for c in run.calls() if c.get("service") == "harvest"] == [["src-a"]]
+
+
+def test_a_failed_schedule_is_a_note_not_an_error(run: Run) -> None:
+    result = run(fail={"harvest-tick": {"code": 1, "say": "error: schedule"}})
+    assert result.returncode == 0
+    assert result.stdout.rstrip().endswith("Takt mit Fehler (takt.txt).")
+    assert (run.run_dirs()[0] / "takt-fehler.txt").is_file()
+
+
+def test_a_taken_branch_name_gets_a_number(run: Run) -> None:
+    now = datetime.now(UTC)
+    for minute in (now, now + timedelta(minutes=1)):
+        run.git("branch", f"harvest/{minute:%Y-%m-%d-%H%M}")
+    assert run().returncode == 0
+    made = [b for b in run.git("branch", "--format=%(refname:short)").splitlines() if b.endswith("-2")]
+    assert len(made) == 1 and run.git("rev-list", "--count", f"{run.base}..{made[0]}") != "0"
+
+
+def test_the_first_run_is_a_trial(run: Run) -> None:
+    other = run.tmp / "other"
+    subprocess.run(["git", "clone", "-q", str(run.origin), str(other)], check=True)
+    git(other, "rm", "-q", "-r", "docs/harvest/laeufe")
+    git(other, "commit", "-q", "-m", "no runs yet")
+    git(other, "push", "-q", "origin", "main")
+    run.git("fetch", "-q", "origin", "main")
+    release(run, run.git("rev-parse", "FETCH_HEAD"))
+    result = run()
+    assert result.returncode == 0 and "Probelauf (erster Lauf)" in result.stdout
+    trial = {c["step"]: c["args"] for c in run.calls() if c["command"] == "run"}
+    for step, flag in (("harvest-linkcheck", "--dry-run"), ("harvest-display", "--dry-run"),
+                       ("harvest-propose", "--trial"), ("harvest-cycle decide", "--trial"),
+                       ("harvest-cycle summary", "--trial")):
+        assert flag in trial[step], step
+
+
+def test_a_normal_run_is_no_trial(run: Run) -> None:
+    assert run().returncode == 0
+    for call in run.calls():
+        assert "--trial" not in call.get("args", []) and "--dry-run" not in call.get("args", []), call["step"]
+
+
+def test_no_step_inherits_a_lock(run: Run) -> None:
+    assert run().returncode == 0
+    assert [c.get("step", c["command"]) for c in run.calls() if c["fds"]] == []
+
+
+def test_a_stop_by_systemd_ends_the_run_without_a_new_container(run: Run) -> None:
+    (run.tmp / "scenario.json").write_text(json.dumps({**run.scenario, "hang": "harvest-linkcheck"}))
+    process = subprocess.Popen(["bash", str(SCRIPT)], env=run.env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                               text=True, start_new_session=True)
+    deadline = time.monotonic() + 60
+    while "harvest-linkcheck" not in run.steps():
+        assert time.monotonic() < deadline and process.poll() is None
+        time.sleep(0.1)
+    os.killpg(process.pid, signal.SIGTERM)  # as systemd stops the whole unit
+    out, _ = process.communicate(timeout=60)
+    assert process.returncode == 143
+    assert "FEHLER in Linkpruefung: Abbruch durch ein Signal" in out
+    assert run.steps()[-1] == "harvest-linkcheck"  # no summary after the stop
+    assert run.heartbeats()[-1].startswith("harvest fail --body")
+
+
+def test_a_failing_compose_is_not_reported_as_a_stopped_postgres(run: Run) -> None:
+    result = run(ps_fails=True)
+    assert result.returncode == 1 and "docker compose ps gescheitert" in result.stdout
+    assert "postgres laeuft nicht" not in result.stdout
+
+
+def test_an_error_before_the_folder_of_the_run_still_sends_a_failure(run: Run) -> None:
+    run.out.rmdir()
+    result = run()
+    assert result.returncode == 1 and "Ordner der Ausgaben" in result.stdout
+    assert [line.split("\t")[0] for line in run.heartbeats()] == ["harvest fail"]
 
 
 def test_the_shared_lock_lets_a_backup_in_but_never_a_deploy_or_a_reboot(run: Run) -> None:
@@ -495,7 +643,7 @@ def test_outputs_stay_in_the_folder_of_the_run(run: Run) -> None:
     assert re.fullmatch(r"\d{4}-\d{2}-\d{2}_\d{4}", folder.name)
     for name in ("protokoll.txt", "takt.txt", "harvest-src-a.txt", "classify-src-a.txt", "pr-body.md"):
         assert (folder / name).is_file(), name
-    assert {m for c in run.calls() for m in c.get("mounts", []) if m.endswith(":/run")} == {f"{folder}:/run"}
+    assert {m for c in run.calls() for m in c.get("mounts", []) if m.endswith(":/lauf")} == {f"{folder}:/lauf"}
 
 
 # --- units and setup ---------------------------------------------------------------------------------------------
