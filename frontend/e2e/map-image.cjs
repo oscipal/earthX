@@ -1,7 +1,7 @@
 // Browser check of a listed entry's map image (A3, adr/0039 §4.3). A made-up listed entry with `earthx:display` in the Data catalogue,
 // in the light and the dark theme, at 1280×800, 1280×360 and 360×740; it fails when
-//   - the entry does not offer "Show on map" beside "Source", or an entry without a map image offers it;
-//   - "Show on map" does not put one layer at the top of the layer manager, marked "Map image", or a second click makes a second;
+//   - the entry does not offer "Show on map" beside "Source" and, as a WMS, "Add" (A12e), or an entry without a map image offers them;
+//   - "Show on map" does not put one layer at the top of the layer manager, marked "WMS" (A12e), or a second click makes a second;
 //   - the row of the layer offers processing or a download (their places stay empty), or has no "Zoom to layer";
 //   - after "Zoom to layer" the map asks no tile of the route `/listed/{id}/map/{z}/{x}/{y}`, or the browser asks a host of the source
 //     (`*.example.org`) itself; the basemap of the app comes from its own host and is not counted;
@@ -125,7 +125,7 @@ async function check(browser, theme, viewport) {
   await entry('Rivers map').waitFor();
   const actions = async (title) => entry(title).locator('.catalogue-action').allTextContents();
   const rivers = (await actions('Rivers map')).map((t) => t.trim());
-  if (JSON.stringify(rivers) !== JSON.stringify(['Show on map', 'Source'])) problems.push(`the entry offers ${JSON.stringify(rivers)}`);
+  if (JSON.stringify(rivers) !== JSON.stringify(['Show on map', 'Source', 'Add'])) problems.push(`the entry offers ${JSON.stringify(rivers)}`);
   const gauges = (await actions('Gauges of the river')).map((t) => t.trim());
   if (JSON.stringify(gauges) !== JSON.stringify(['Source'])) problems.push(`an entry without a map image offers ${JSON.stringify(gauges)}`);
   await entry('Rivers map').locator('.catalogue-action', { hasText: 'Show on map' }).click();
@@ -138,7 +138,7 @@ async function check(browser, theme, viewport) {
   if ((await rows.count()) !== 1) problems.push(`${await rows.count()} layers instead of one`);
   const row = rows.first();
   const mark = await row.locator('.lm-name .badge').allTextContents();
-  if (JSON.stringify(mark) !== JSON.stringify(['Map image'])) problems.push(`the row is marked ${JSON.stringify(mark)}`);
+  if (JSON.stringify(mark) !== JSON.stringify(['WMS'])) problems.push(`the row is marked ${JSON.stringify(mark)}`);
   for (const col of ['process', 'download']) {
     const tag = await row.locator(`[data-col="${col}"]`).evaluate((el) => `${el.tagName}.${el.className}`).catch(() => 'none');
     if (tag !== 'SPAN.lm-slot') problems.push(`the place "${col}" holds ${tag}`);

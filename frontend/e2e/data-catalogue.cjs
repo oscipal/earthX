@@ -21,6 +21,9 @@
 //     hides the entry with the red check (M5-24);
 //   - `?dataset=<id>` (the link "Open in EarthX" of a dataset's own page, M5-25) does not open the window at that
 //     dataset's details, or stays in the address;
+//   - the group "WMS" (A12e) is not the first group, its row "WMS" has no "Remove" or does not show what a WMS is in the details, its entries
+//     (asked with `display: ["wms"]`) lack "Show on map", "Source" or "Add", "Add" does not put the entry into "Search and area" as a tile with the
+//     mark "WMS" without picking it and turn "Remove" in the group of its theme too, or "Addable only" hides the group;
 // and writes a screenshot per step.
 //
 //   cd frontend && npm run dev &            # the dev server; no backend is needed, the answers are made up here
@@ -74,7 +77,13 @@ const LISTED = [
   ...Array.from({ length: 130 }, (_, i) => listed(`gauge-${i}`, `Gauge ${String(i).padStart(3, '0')} (made up)`, 'water')),
   listed('aerial', 'Aerial photos 1950 (made up)', 'optical'),
 ];
-const COLLECTIONS = [...MADE_UP, ...LISTED];
+// Listed entries with a WMS block (A12e): in the group "WMS" and in the group of their theme.
+const WMS_BLOCK = { kind: 'map_wms', tier: 'display', attribution: 'Made-up survey', legend: true, bounds: [6, 47, 15, 55], min_zoom: 0, max_zoom: 18 };
+const WMS = [
+  { ...listed('soil-map', 'Soil map (made up)', 'geology_soil'), 'earthx:display': WMS_BLOCK },
+  { ...listed('geology-map', 'Geology map (made up)', 'geology_soil'), 'earthx:display': WMS_BLOCK },
+];
+const COLLECTIONS = [...MADE_UP, ...LISTED, ...WMS];
 const CATEGORIES = [
   ['optical', 'Optical imagery'], ['radar', 'Radar'], ['elevation', 'Elevation'], ['land_cover', 'Land cover and land use'],
   ['weather_climate', 'Weather and climate'], ['water', 'Water and sea'], ['nature', 'Nature and environment'],
@@ -99,7 +108,10 @@ function pageOf(body) {
       numberMatched: found.length,
     };
   }
-  let hits = COLLECTIONS.filter((c) => c['earthx:category'] === body.category);
+  let hits = body.display
+    ? COLLECTIONS.filter((c) => c['earthx:display']?.kind === 'map_wms' && (!body.category || c['earthx:category'] === body.category))
+    : COLLECTIONS.filter((c) => c['earthx:category'] === body.category);
+  if (body.entry === 'full') hits = hits.filter((c) => c['earthx:entry'] !== 'listed');
   if (body.region) hits = hits.filter((c) => (c['earthx:regions'] ?? []).some((r) => body.region.includes(r)));
   hits.sort((a, b) => (a.title.toLowerCase() < b.title.toLowerCase() ? -1 : 1));
   const start = Number(body.token ?? 0);
@@ -166,7 +178,7 @@ async function check(browser, { theme, viewport }) {
   await win.locator('.catalogue-group').first().waitFor();
   await page.waitForTimeout(300);
   const groups = await page.locator('.catalogue-group').evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')));
-  const expected = CATEGORIES.filter((c) => COLLECTIONS.some((x) => x['earthx:category'] === c.id)).map((c) => c.title);
+  const expected = ['WMS', ...CATEGORIES.filter((c) => COLLECTIONS.some((x) => x['earthx:category'] === c.id)).map((c) => c.title)];
   expect('the groups follow the categories of the API', JSON.stringify(groups) === JSON.stringify(expected), `${groups.join(', ')} ≠ ${expected.join(', ')}`);
 
   // The head: search field and "Filters" inside the window.
@@ -200,6 +212,37 @@ async function check(browser, { theme, viewport }) {
   await shot('1d-listed-details');
   if (viewport === 'narrow') await win.locator('.catalogue-back').click();
 
+  // The group "WMS" (A12e): first, its row "WMS" with "Remove" for the tile and what a WMS is in the details, then its entries with "Add".
+  const wmsGroup = win.locator('.catalogue-group[aria-label="WMS"]');
+  const wmsRow = wmsGroup.locator('.catalogue-entry').first();
+  expect('the row "WMS" adds or removes the tile', (await wmsRow.locator('.catalogue-action').textContent())?.trim() === 'Remove');
+  await wmsRow.locator('.catalogue-entry-name').click();
+  const description = (await win.locator('.catalogue-details dd').first().textContent())?.trim() ?? '';
+  expect('the details of the row "WMS" say what a WMS is', description.startsWith('A WMS (Web Map Service) is a service that draws map images on request.'), description);
+  await shot('1d2-wms-details');
+  if (viewport === 'narrow') await win.locator('.catalogue-back').click();
+  expect('the group "WMS" asks for WMS blocks', asked.some((b) => JSON.stringify(b.display) === '["wms"]' && !('entry' in b)));
+  const wmsTitles = (await wmsGroup.locator('.catalogue-entry-title').allTextContents()).map((s) => s.trim());
+  expect('the group "WMS" holds the row "WMS" and the WMS by title', JSON.stringify(wmsTitles) === JSON.stringify(['WMS', 'Geology map (made up)', 'Soil map (made up)']), wmsTitles.join(', '));
+  const soil = wmsGroup.locator('.catalogue-entry', { hasText: 'Soil map (made up)' });
+  const soilActions = (await soil.locator('.catalogue-action').allTextContents()).map((s) => s.trim());
+  expect('a WMS has "Show on map", "Source" and "Add"', JSON.stringify(soilActions) === '["Show on map","Source","Add"]', soilActions.join(', '));
+  await soil.locator('button.catalogue-action', { hasText: 'Add' }).click();
+  const themeSoil = win.locator('.catalogue-group[aria-label="Geology and soil"] .catalogue-entry', { hasText: 'Soil map (made up)' });
+  expect('"Add" turns into "Remove" in the group of its theme too', (await themeSoil.locator('button.catalogue-action').last().textContent())?.trim() === 'Remove');
+  await shot('1d3-wms-added');
+  await symbol.click();
+  if (!(await page.locator('.control-panel').first().isVisible())) await page.locator('#rail-controls').click();
+  const wmsTile = page.locator('.dataset-list .wms-entry', { hasText: 'Soil map (made up)' });
+  expect('"Add" puts the WMS into "Search and area"', (await wmsTile.count()) === 1);
+  if (await wmsTile.count()) {
+    expect('the tile of a WMS carries the mark "WMS"', (await wmsTile.locator('.badge').textContent())?.trim() === 'WMS');
+    expect('"Add" does not pick the WMS', (await wmsTile.getAttribute('aria-pressed')) === 'false');
+  }
+  await shot('1d4-wms-tile');
+  await symbol.click();
+  await win.waitFor();
+
   // The pop-up "Filters": inside the browser window, the switch locked without an AOI, each field with its "×".
   const popup = page.locator('.catalogue-filters-popup');
   const openFilters = async () => {
@@ -219,10 +262,18 @@ async function check(browser, { theme, viewport }) {
   await popup.locator('select[aria-label="Category"]').selectOption('water');
   await page.waitForTimeout(300);
   const onlyWater = await page.locator('.catalogue-group').evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')));
-  expect('a category shows only its group', JSON.stringify(onlyWater) === '["Water and sea"]', onlyWater.join(', '));
+  expect('a category shows only its group', JSON.stringify(onlyWater) === '["WMS","Water and sea"]', onlyWater.join(', '));
   expect('the button counts the filter', (await win.locator('.catalogue-filters-btn').textContent()) === 'Filters · 1');
   await shot('1f-category');
   await popup.locator('button[aria-label="Clear category"]').click();
+  // "Addable only" keeps the group "WMS" with its entries; the other listed entries go (A12e, F5).
+  await popup.locator('.catalogue-addable input[role="switch"]').click();
+  await page.waitForTimeout(400);
+  const addableWms = (await wmsGroup.locator('.catalogue-entry-title').allTextContents()).map((s) => s.trim());
+  expect('"Addable only" keeps the group "WMS"', addableWms.length === 3, addableWms.join(', '));
+  expect('"Addable only" hides the other listed entries', (await win.locator('.catalogue-group:not([aria-label="WMS"]) .catalogue-entry', { hasText: 'Gauge 000' }).count()) === 0);
+  await shot('1f2-addable-only');
+  await popup.locator('button[aria-label="Clear addable only"]').click();
   // The groups ask again without a category; their requests have to be in before the next step is recorded.
   await page.waitForTimeout(500);
   asked.length = 0;
@@ -267,7 +318,7 @@ async function check(browser, { theme, viewport }) {
   }
 
   // "Remove" and "Add" of the first entry that is in the panel.
-  const first = win.locator('.catalogue-entry').filter({ has: page.locator('.catalogue-action', { hasText: 'Remove' }) }).first();
+  const first = win.locator('.catalogue-group:not([aria-label="WMS"]) .catalogue-entry').filter({ has: page.locator('.catalogue-action', { hasText: 'Remove' }) }).first();
   const firstTitle = await first.locator('.catalogue-entry-title').textContent();
   await first.locator('.catalogue-action').click();
   await symbol.click();
@@ -294,7 +345,7 @@ async function check(browser, { theme, viewport }) {
 
   // The details.
   await symbol.click();
-  await win.locator('button.catalogue-entry-name').first().click();
+  await win.locator('.catalogue-group:not([aria-label="WMS"]) button.catalogue-entry-name').first().click();
   await win.locator('.catalogue-details').waitFor();
   await shot('4-details');
   if (viewport === 'narrow') {

@@ -1,10 +1,10 @@
-// Browser check of the view and the layers of "Map images" (A12b PR 2, `docs/plans/anzeige/a12-anzeige-in-der-suche.md` §5.3, §4.3, F6). Two made-up listed
-// entries with a map image, one of the tier `display`, one of `display_unmodified` (K5), in the light and the dark theme, at 1280×800, 1280×360 and
+// Browser check of the view and the layers of "WMS" (A12b PR 2, A12e, `docs/plans/anzeige/a12-anzeige-in-der-suche.md` §5.3, §4.3, F6, §10d). Two made-up
+// listed entries with a WMS block, one of the tier `display`, one of `display_unmodified` (K5), in the light and the dark theme, at 1280×800, 1280×360 and
 // 360×740; it fails when
 //   - a row that is chosen does not open the bar with its title, the mark "Temporary" and "Add to layers", or the bar scrolls or leaves the window;
 //   - the map asks tiles of the route `/listed/{id}/map/{z}/{x}/{y}` for the entry that is cut to the AOI that lie outside the box of the AOI (the browser cuts
 //     them without a request), or asks none, or the address of a tile names the AOI, or the browser asks a host of the source itself;
-//   - "Add to layers" does not make one layer marked "Map image" (and takes "Temporary" off), a second click makes a second, or two rows do not make two;
+//   - "Add to layers" does not make one layer marked "WMS" in the layer manager (and takes "Temporary" off), a second click makes a second, or two rows do not make two;
 //   - the entry of K5 is cut: the map asks no tile outside the box of the AOI for it while the AOI is shown, or after the AOI is cleared its layer
 //     does not keep the outline of the AOI as a line over the picture, or the eye of the layer does not take the outline away;
 //   - the page fails.
@@ -132,7 +132,7 @@ async function check(browser, theme, viewport) {
     return (0, eval)(`(${src})`)(useAppStore, data);
   }, [fn.toString(), arg]);
 
-  // Search with "Map images" alone, the map on the AOI.
+  // Search with "WMS" alone, the map on the AOI.
   await page.locator('.dataset-list .dataset-toggle.map-images').click();
   await store((s, aoi) => s.getState().setAoi(aoi), AOI);
   await store((s, box) => s.setState({ flyToBbox: box }), [AOI_BOX[0] - 0.05, AOI_BOX[1] - 0.05, AOI_BOX[2] + 0.05, AOI_BOX[3] + 0.05]);
@@ -175,6 +175,11 @@ async function check(browser, theme, viewport) {
   }
   const layers = await store((s) => s.getState().layers.map((l) => [l.name, l.derived, l.restore.cropToAoi, !!l.restore.aoi]));
   if (JSON.stringify(layers) !== JSON.stringify([['Cut map', 'map_image', true, true]])) problems.push(`the layers are ${JSON.stringify(layers)}`);
+  // The layer of a WMS carries the mark of its kind (A12e, E2).
+  await store((s) => s.setState({ dock: 'layers' }));
+  const marks = await page.locator('.lm-name .badge').allTextContents();
+  if (JSON.stringify(marks) !== '["WMS"]') problems.push(`the layer is marked ${JSON.stringify(marks)}`);
+  await store((s) => s.setState({ dock: 'results' }));
 
   // 3. K5: whole, not cut, with the outline of the AOI that stays when the AOI is cleared.
   await row('Whole map').click();
