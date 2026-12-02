@@ -1,0 +1,84 @@
+"""The trial of the vector import for Otto's machine (A4 plan §14): bounded, writes nothing, names no address."""
+
+from __future__ import annotations
+
+import json
+import multiprocessing
+import threading
+import time
+from pathlib import Path
+
+import psycopg
+import pytest
+
+from earthx.jobs import display_trial
+from earthx.jobs.config import WorkerConfig
+from earthx.jobs.display_import import DisplayImporter
+from earthx.jobs.entry import ChildTarget
+from tests.integration.listed_rows import insert_row
+
+
+def _entry(db: psycopg.Connection, dataset_id: str, resources: list[dict], state: str = "published") -> None:
+    insert_row(db, dataset_id, state=state)
+    db.execute(
+        "UPDATE public.earthx_listed_entry SET content = content || jsonb_build_object('earthx:distributions', %s::jsonb)"
+        " WHERE dataset_id = %s", (json.dumps(resources), dataset_id))
+
+
+@pytest.fixture
+def entries(db: psycopg.Connection):
+    db.execute("DELETE FROM public.earthx_listed_entry")
+    _entry(db, "a", [{"format": "Shapefile", "href": "https://one.example.org/a.zip"}])
+    _entry(db, "b", [{"format": "GeoJSON", "href": "https://one.example.org/b.geojson"}])
+    _entry(db, "c", [{"format": "GPKG", "href": "https://two.example.org/c.gpkg"}])
+    _entry(db, "d", [{"format": "WMS", "href": "https://three.example.org/wms"}])
+    _entry(db, "e", [{"format": "GeoJSON", "href": "http://four.example.org/e.geojson"}])
+    _entry(db, "f", [{"format": "KML", "href": "https://five.example.org/f.kml"}], state="link_hidden")
+    yield
+    db.execute("DELETE FROM public.earthx_listed_entry")
+
+
+def test_one_published_https_file_per_host_at_most_the_limit(db: psycopg.Connection, entries: None) -> None:
+    picked = display_trial.pick_sources(db, 10, "a4")
+    assert sorted(host for host, _, _ in picked) == ["one.example.org", "two.example.org"]
+    assert len(display_trial.pick_sources(db, 1, "a4")) == 1
+
+
+def test_the_turns_of_a_host_are_kept_in_the_process() -> None:
+    turns = display_trial.LocalTurns("one.example.org", spacing=0.2)
+    turns.ask("one.example.org")
+    assert turns.waiting and turns.step() and not turns.waiting
+    turns.account("one.example.org", 2, False, None)
+    turns.ask("one.example.org")
+    assert not turns.step(), "the next request waits for the spacing"
+    time.sleep(0.45)
+    assert turns.step()
+    turns = display_trial.LocalTurns("one.example.org")
+    turns.ask("xn--mnchen-3ya.example.org")
+    assert turns.step(), "the host as the child spells it"
+    with pytest.raises(ValueError):
+        turns.ask("one.example.org")
+
+
+@pytest.mark.parametrize("count", ["0", "51", "-3"])
+def test_the_number_of_files_is_bounded(count: str) -> None:
+    with pytest.raises(SystemExit):
+        display_trial._parse_args(["--max-files", count])
+
+
+def test_one_file_through_the_child_gives_numbers_and_no_address(tmp_path: Path) -> None:
+    importer = DisplayImporter(
+        WorkerConfig(workdir=tmp_path, terminate_grace_seconds=1.0), None, name="t",  # type: ignore[arg-type]
+        context=multiprocessing.get_context("spawn"), stopping=threading.Event(), connect=lambda: None,  # type: ignore[arg-type,return-value]
+        database_ok=lambda: None, target=ChildTarget("tests.earthx.jobs.display_targets", "succeed"),
+    )
+    outcome = display_trial._one(importer, tmp_path, "data.example.org", "https://data.example.org/secret/path.zip")
+    assert outcome["code"] == "passed" and outcome["features"] == 3 and outcome["geometry"] == "polygon"
+    assert "example.org" not in json.dumps(outcome)
+    assert list(tmp_path.iterdir()) == [], "nothing of the file stays"
+    importer = DisplayImporter(
+        WorkerConfig(workdir=tmp_path, terminate_grace_seconds=1.0), None, name="t",  # type: ignore[arg-type]
+        context=multiprocessing.get_context("spawn"), stopping=threading.Event(), connect=lambda: None,  # type: ignore[arg-type,return-value]
+        database_ok=lambda: None, target=ChildTarget("tests.earthx.jobs.display_targets", "note"),
+    )
+    assert display_trial._one(importer, tmp_path, "data.example.org", "https://data.example.org/x")["code"] == "zip_many"

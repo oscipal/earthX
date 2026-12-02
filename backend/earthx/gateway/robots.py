@@ -50,12 +50,26 @@ class _Group:
     crawl_delay: float | None = None
 
 
+def describe(rule: _Rule) -> tuple[str, ...]:
+    """What kind of rule decided, without its path (A4, Otto 01.12.2026): ``rule:root`` (all of the site),
+    ``rule:prefix`` (a literal start of the path) or ``rule:pattern`` (with ``*`` or ``$``), and ``depth:<n>``, the
+    number of path segments the rule names before any wildcard."""
+    if rule.pattern == "/":
+        return ("rule:root", "depth:0")
+    literal = re.split(r"[*$]", rule.pattern, maxsplit=1)[0]
+    depth = min(9, len([part for part in literal.split("/") if part]))
+    kind = "rule:pattern" if literal != rule.pattern else "rule:prefix"
+    return (kind, f"depth:{depth}")
+
+
 @dataclass(frozen=True)
 class RobotsRules:
-    """The rules that apply to one product token on one host."""
+    """The rules that apply to one product token on one host; ``group``: whose they are (``product``, ``star`` for
+    ``*``, ``none``)."""
 
     rules: tuple[_Rule, ...] = ()
     crawl_delay: float | None = None
+    group: str = "none"
 
     @classmethod
     def allow_all(cls) -> RobotsRules:
@@ -90,19 +104,27 @@ class RobotsRules:
 
         token = product.lower()
         chosen = [group for group in groups if token in group.agents]
+        whose = "product"
         if not chosen:
             chosen = [group for group in groups if "*" in group.agents]
+            whose = "star" if chosen else "none"
         delays = [group.crawl_delay for group in chosen if group.crawl_delay is not None]
         return cls(
             rules=tuple(rule for group in chosen for rule in group.rules),
             crawl_delay=max(delays) if delays else None,
+            group=whose,
         )
 
     def allows(self, path_and_query: str) -> bool:
         """Whether a path (with its query) may be fetched. ``/robots.txt`` always may."""
+        best = self.deciding(path_and_query)
+        return best is None or best.allow
+
+    def deciding(self, path_and_query: str) -> _Rule | None:
+        """The rule that decides for a path (with its query), ``None`` where none matches (or for ``/robots.txt``)."""
         target = _normalize(path_and_query or "/")
         if target == ROBOTS_PATH:
-            return True
+            return None
         best: _Rule | None = None
         for rule in self.rules:
             if not rule.regex.match(target):
@@ -111,7 +133,7 @@ class RobotsRules:
                 best = rule
             elif len(rule.pattern) == len(best.pattern) and rule.allow:
                 best = rule
-        return best is None or best.allow
+        return best
 
 
 def _delay(value: str, previous: float | None) -> float | None:

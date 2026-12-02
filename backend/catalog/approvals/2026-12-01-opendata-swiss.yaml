@@ -1,0 +1,158 @@
+# Approval of a run of the harvest (adr/0033 §8; M5-20 plan §12), written by `discovery report`. Check the sample in
+# the report beside this file: open each link, compare licence, publisher, access, extent and that it is geodata; set
+# `ok: true` or `ok: false` for every entry. Then set `decision` (approved or rejected) and `decided_on` (the day).
+# `excluded_rules` takes licence rules whose entries stay out; `revoked_on` hides again what this file published.
+# `excluded_entries` are entries with a warning sign (M5-67 plan §5, in the report); they stay out and wait.
+# Only entries whose own link passed the automatic check become visible (M5-67 plan §4). Never a name, an address or the words of a request here: the repository is public.
+source_id: opendata-swiss
+batch_id: 27
+fingerprint: ea1f65a70e71362f2b5953596ad90549833ed6e797cab8c60202101603b85723
+created_on: 2026-12-01
+entries: 15
+decision: approved
+decided_on: 2026-12-01
+excluded_rules: []
+revoked_on: null
+sample:
+- dataset_id: opendata-swiss.00dcde39-9986-4e5e-a330-2000b43d8382
+  why: all
+  title: Radarprodukte Reflektivität - MAX-ECHO (maximales R.) und ECHO-TOP (max.
+    Höhe Radarecho)
+  source_url: https://data.geo.admin.ch/browser/index.html#/collections/ch.meteoschweiz.ogd-radar-reflectivity
+  license_rule: opendata-swiss/Bundesamt für Meteorologie und Klimatologie MeteoSchweiz/opendata-swiss-by
+  ok: false
+  check:
+    outcome: failed
+    reason: no_title
+    status: 200
+    final_host: data.geo.admin.ch
+- dataset_id: opendata-swiss.2a11f7d1-5beb-450b-a8d1-eff4155f4585
+  why: all
+  title: Legacy mercury contamination and soil bacterial communities across a floodplain
+    gradient in Switzerland
+  source_url: https://doi.org/10.16904/ENVIDAT.824
+  license_rule: 'opendata-swiss/EnviDat: das Umwelt-Datenportal/cc-by+opendata-swiss-by'
+  ok: false
+  check:
+    outcome: unchecked
+    reason: guarded
+    status: 200
+    final_host: envidat.ch
+- dataset_id: opendata-swiss.2d8d8642-9e4c-4df0-92d4-a05b09336b27
+  why: all
+  title: Überwachung von Wildvögeln auf Aviäre Influenza (AI)
+  source_url: https://www.dashboard.blv.admin.ch/animals/epizootics/epidemic-situation-switzerland
+  license_rule: opendata-swiss/Bundesamt für Lebensmittelsicherheit und Veterinärwesen
+    BLV/opendata-swiss-by
+  ok: false
+  check:
+    outcome: failed
+    reason: no_title
+    status: 200
+    final_host: www.dashboard.blv.admin.ch
+- dataset_id: opendata-swiss.395c5f6b-5a12-48ab-b79d-0c5f15198c38
+  why: all
+  title: Long-term tree turnover varies with climate and forest type in European forest
+    reserves
+  source_url: https://doi.org/10.16904/ENVIDAT.827
+  license_rule: 'opendata-swiss/EnviDat: das Umwelt-Datenportal/cc-by-sa+opendata-swiss-by-ask'
+  ok: false
+  check:
+    outcome: unchecked
+    reason: guarded
+    status: 200
+    final_host: envidat.ch
+- dataset_id: opendata-swiss.6e666050-54db-44b0-9668-eae770eac0f3
+  why: all
+  title: Tree foliage biomass measurements
+  source_url: https://doi.org/10.16904/ENVIDAT.821
+  license_rule: 'opendata-swiss/EnviDat: das Umwelt-Datenportal/cc-by+opendata-swiss-by'
+  ok: false
+  check:
+    outcome: unchecked
+    reason: guarded
+    status: 200
+    final_host: envidat.ch
+- dataset_id: opendata-swiss.70f9bed2-5689-4344-83e4-653a896d8eff
+  why: all
+  title: Aggregating plant ecological indicator values to estimate soil properties
+  source_url: https://doi.org/10.16904/ENVIDAT.826
+  license_rule: 'opendata-swiss/EnviDat: das Umwelt-Datenportal/cc-by+opendata-swiss-by'
+  ok: false
+  check:
+    outcome: unchecked
+    reason: guarded
+    status: 200
+    final_host: envidat.ch
+- dataset_id: opendata-swiss.7b95ae0b-5b33-4046-939d-442e358fae28
+  why: all
+  title: Höchste abgeschlossene Ausbildung von Sozialhilfeempfangenden
+  source_url: https://opendata.swiss/de/dataset/hochste-abgeschlossene-ausbildung-von-sozialhilfeempfangenden
+  license_rule: opendata-swiss/Kanton Zug/opendata-swiss-by
+  ok: true
+  check:
+    outcome: passed
+    reason: ok
+    status: 200
+    final_host: opendata.swiss
+- dataset_id: opendata-swiss.9d0e478d-4741-4232-b4a5-937d19eefd80
+  why: all
+  title: Immobilienvermögen (Gebäude)
+  source_url: https://opendata.swiss/de/dataset/immobilienvermogen-gebaude
+  license_rule: opendata-swiss/Leben in Biel/opendata-swiss-open
+  ok: true
+  check:
+    outcome: passed
+    reason: ok
+    status: 200
+    final_host: opendata.swiss
+- dataset_id: opendata-swiss.b602e9a5-6803-43b2-abe0-1943120257b5
+  why: all
+  title: Antibiotikaresistenzen und Antibiotikaeinsatz
+  source_url: https://www.idd.bag.admin.ch/topics/anresis/overview
+  license_rule: opendata-swiss/Abteilung Übertragbare Krankheiten/cc-by+opendata-swiss-by
+  ok: false
+  check:
+    outcome: failed
+    reason: no_title
+    status: 200
+    final_host: www.idd.bag.admin.ch
+- dataset_id: opendata-swiss.c4998f68-cf35-46b9-9295-af7bc4cf39fb
+  why: all
+  title: Sozialhilfequote nach Aufenthaltsstatus
+  source_url: https://opendata.swiss/de/dataset/sozialhilfequote-nach-aufenthaltsstatus
+  license_rule: opendata-swiss/Kanton Zug/opendata-swiss-by
+  ok: true
+  check:
+    outcome: passed
+    reason: ok
+    status: 200
+    final_host: opendata.swiss
+- dataset_id: opendata-swiss.cc798c8d-ff6f-4d08-870c-22c31eec9163
+  why: all
+  title: Radarprodukte Konvektion - VIL (Vertical Integrated Liquid) und TRT (Thunderstorm
+    Radar Tracking)
+  source_url: https://data.geo.admin.ch/browser/index.html#/collections/ch.meteoschweiz.ogd-radar-convection
+  license_rule: opendata-swiss/Bundesamt für Meteorologie und Klimatologie MeteoSchweiz/opendata-swiss-by
+  ok: false
+  check:
+    outcome: failed
+    reason: no_title
+    status: 200
+    final_host: data.geo.admin.ch
+- dataset_id: opendata-swiss.f15ea3ba-4676-4d0c-9b73-964eeea4abd2
+  why: all
+  title: Inventar der historischen Wasserkraftanlagen in der Schweiz
+  source_url: https://pubdb.bfe.admin.ch/de/sammlungen/themen-00490-00491-index.html
+  license_rule: opendata-swiss/Bundesamt für Energie BFE/opendata-swiss-by
+  ok: true
+  check:
+    outcome: passed
+    reason: ok
+    status: 200
+    final_host: pubdb.bfe.admin.ch
+excluded_entries:
+- opendata-swiss.91327da3-a9d3-4db1-9ba7-87131c5718dc
+- opendata-swiss.d328ad15-1493-49ca-9ae6-325be01fdf7f
+- opendata-swiss.eeb8b09f-9cae-45b7-9b32-6f78a58cbd43
+decided_by: rules

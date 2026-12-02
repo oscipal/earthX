@@ -1,0 +1,160 @@
+"""The probe and the verdict of a vector file in the display step (adr/0039 §5.4, §8.4; A4 plan §3.1, §6)."""
+
+from __future__ import annotations
+
+import asyncio
+
+import pytest
+
+from earthx.catalog.display import DisplayKind
+from earthx.catalog.display_checks import DueBlock
+from earthx.catalog.display_imports import ImportRow
+from earthx.catalog.display_profiles import read_display_profiles
+from earthx.catalog.display_tiles import BlockAddress
+from earthx.discovery.display_fetch import Answer, Unanswered
+from earthx.discovery.display_probe import MAX_SOURCE_BYTES, Draft, Note, probe_vector_file, vector_version
+from earthx.discovery.display_vector import MIN_SHARE_INSIDE, needs_head, share_inside, vector_verdict
+
+PROFILE = read_display_profiles()["vector-file"]
+HREF = "https://data.example.org/files/roads.zip"
+BOX = (11.0, 48.0, 12.0, 49.0)
+
+
+def _probe(status: int = 200, headers: dict | None = None, content_type: str | None = "application/zip"):
+    asked: list[tuple[str, bool]] = []
+
+    async def fetch(url: str, *, head: bool = False) -> Answer:
+        asked.append((url, head))
+        return Answer(status, content_type, b"", headers if headers is not None else {"ETag": '"x"'})
+
+    return asyncio.run(probe_vector_file({"href": f"  {HREF} "}, PROFILE, fetch)), asked
+
+
+def test_a_file_is_asked_with_a_head_and_becomes_a_vector_block() -> None:
+    found, asked = _probe(headers={"ETag": '"x"', "Content-Length": "12"})
+    assert asked == [(HREF, True)]
+    assert isinstance(found, Draft)
+    assert (found.address.kind, found.address.endpoint, found.address.legend) == (DisplayKind.VECTOR, HREF, "style")
+    assert found.address.version == vector_version(HREF, {"etag": '"x"', "content-length": "12"})
+
+
+def test_the_version_follows_etag_date_size_and_address() -> None:
+    base = vector_version(HREF, {"etag": "a"})
+    assert len(base) == 16 and base.isalnum() and base == base.lower()
+    assert base != vector_version(HREF, {"etag": "b"}) != vector_version(HREF + "?x", {"etag": "a"})
+    assert vector_version(HREF, {"etag": "a", "last-modified": "Mon"}) != base
+
+
+@pytest.mark.parametrize(
+    ("status", "headers", "content_type", "note"),
+    [
+        (200, {"Content-Type": "text/html"}, None, "landing_page"),
+        (200, {}, "application/xhtml+xml; charset=utf-8", "landing_page"),
+        (200, {"Content-Length": str(MAX_SOURCE_BYTES + 1)}, "application/zip", "too_large"),
+        (404, {}, None, "http_404"),
+        (403, {}, None, "http_403"),
+    ],
+)
+def test_a_head_that_shows_no_file_to_import_is_a_note(status, headers, content_type, note) -> None:
+    found, _ = _probe(status, headers, content_type)
+    assert found == Note(note)
+
+
+def test_a_server_without_head_versions_by_the_address() -> None:
+    found, _ = _probe(405, {"ETag": "ignored"})
+    assert isinstance(found, Draft) and found.address.version == vector_version(HREF, {})
+
+
+def test_no_answer_is_raised_for_the_run() -> None:
+    async def fetch(url: str, *, head: bool = False) -> Answer:
+        raise Unanswered("host_resting")
+
+    with pytest.raises(Unanswered):
+        asyncio.run(probe_vector_file({"href": HREF}, PROFILE, fetch))
+
+
+@pytest.mark.parametrize(
+    ("data", "share"),
+    [
+        ((11.2, 48.2, 11.8, 48.8), 1.0),
+        ((10.95, 48.0, 12.05, 49.0), 1.0),  # within the 10 % growth
+        ((12.0, 48.0, 14.0, 49.0), 0.05),
+        ((20.0, 40.0, 21.0, 41.0), 0.0),
+        ((11.5, 48.5, 11.5, 48.5), 1.0),  # a point inside
+        ((30.0, 48.5, 30.0, 48.5), 0.0),
+        ((170.0, 48.0, -170.0, 49.0), 1.0),  # across the antimeridian: not compared
+    ],
+)
+def test_the_share_of_the_data_inside_the_grown_extent(data, share) -> None:
+    assert share_inside(data, BOX) == pytest.approx(share, abs=1e-9)
+
+
+def _block(bounds=BOX, version: str = "aaaa1111") -> DueBlock:
+    address = BlockAddress(DisplayKind.VECTOR, HREF, version, legend="style")
+    return DueBlock("roads", "src-1", "vector-file", address, bounds, "display_review")
+
+
+def _row(**values) -> ImportRow:
+    row = dict(version="aaaa1111", status="done", reason=None, outcome="passed", check_reason="ok",
+               bounds=(11.2, 48.2, 11.8, 48.8), min_zoom=0, max_zoom=14)
+    return ImportRow(**{**row, **values})
+
+
+FOUND = Draft(BlockAddress(DisplayKind.VECTOR, HREF, "aaaa1111", legend="style"))
+
+
+@pytest.mark.parametrize(
+    ("found", "row", "outcome", "reason", "action"),
+    [
+        (Note("host_resting"), None, "unchecked", "host_resting", "none"),
+        (Note("http_503"), None, "unchecked", "http_503", "none"),
+        (Note("http_404"), _row(), "failed", "http_404", "none"),
+        (Note("landing_page"), _row(), "failed", "landing_page", "none"),
+        (FOUND, None, "unchecked", "import_pending", "request"),
+        (FOUND, _row(version="bbbb2222"), "unchecked", "import_pending", "request"),
+        (FOUND, _row(status="expired"), "unchecked", "import_pending", "request"),
+        (FOUND, _row(status="queued", outcome=None, check_reason=None), "unchecked", "import_pending", "none"),
+        (FOUND, _row(status="running", outcome=None, check_reason=None), "unchecked", "import_pending", "none"),
+        (FOUND, _row(status="failed", reason="redirect_offhost"), "failed", "redirect_offhost", "none"),
+        (FOUND, _row(outcome="failed", check_reason="empty"), "failed", "empty", "none"),
+        (FOUND, _row(status="failed", reason="memory_limit"), "unchecked", "memory_limit", "request"),
+        (FOUND, _row(status="failed", reason="lease_lost"), "unchecked", "lease_lost", "request"),
+        (Note("redirect_offhost"), _row(), "failed", "redirect_offhost", "none"),
+        (Note("gateway"), _row(), "unchecked", "gateway", "none"),
+        (FOUND, _row(bounds=(30.0, 10.0, 31.0, 11.0)), "failed", "outside_extent", "confirm"),
+        (FOUND, _row(), "passed", "ok", "take"),
+    ],
+)
+def test_the_verdict_and_what_the_step_does_with_the_import(found, row, outcome, reason, action) -> None:
+    verdict, done = vector_verdict(_block(), found, row)
+    assert (verdict.outcome, verdict.reason, done) == (outcome, reason, action)
+
+
+def test_a_pass_keeps_its_margin_and_a_block_without_extent_takes_the_data_first() -> None:
+    verdict, _ = vector_verdict(_block(), FOUND, _row())
+    assert verdict.margin == pytest.approx(1.0 - MIN_SHARE_INSIDE)
+    verdict, action = vector_verdict(_block(bounds=None), FOUND, _row())
+    assert (verdict.outcome, verdict.reason, action) == ("unchecked", "extent_pending", "take")
+
+
+def test_a_block_that_knows_its_data_but_the_entry_no_extent_is_a_note_not_a_wait_for_ever() -> None:
+    """Review of A4: `extent_pending` once; after that abort rule 17 counts."""
+    block = _block(bounds=None)
+    block = DueBlock(block.dataset_id, block.source_id, block.profile,
+                     BlockAddress(DisplayKind.VECTOR, HREF, "aaaa1111", legend="style", bounds=(11.2, 48.2, 11.8, 48.8)),
+                     None, "display_review")
+    verdict, action = vector_verdict(block, FOUND, _row())
+    assert (verdict.outcome, verdict.reason, action) == ("noted", "no_extent", "none")
+
+
+def test_a_point_footprint_counts_with_a_least_size() -> None:
+    """Review of A4: data around a town whose footprint is a point lie where the entry lies."""
+    assert share_inside((11.48, 48.48, 11.52, 48.52), (11.5, 48.5, 11.5, 48.5)) == pytest.approx(1.0)
+    assert share_inside((13.0, 48.48, 13.1, 48.52), (11.5, 48.5, 11.5, 48.5)) == 0.0
+
+
+def test_no_head_while_the_import_of_the_blocks_version_waits_or_runs() -> None:
+    assert not needs_head(_block(), _row(status="queued", outcome=None, check_reason=None))
+    assert not needs_head(_block(), _row(status="running", outcome=None, check_reason=None))
+    assert needs_head(_block(), _row(status="queued", version="bbbb2222", outcome=None, check_reason=None))
+    assert needs_head(_block(), _row()) and needs_head(_block(), None)

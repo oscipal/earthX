@@ -3,10 +3,11 @@
 One supervisor per worker container. It holds ``slots`` threads, each with a connection of
 its own, one connection that listens for the wake-up call, and one for the sweeper and the
 clean-up: with the default two slots, four connections. With ``pyramids`` it holds one more thread, ``overview``, with
-a connection of its own: it builds overview pyramids in a child and is no slot (:mod:`earthx.jobs.overview_builder`). A slot picks up a run, writes the
-recipe into a work directory, starts a child through ``get_context("spawn")``, and then only
-watches: it reads the pipe, renews the lease, writes the progress, passes on a cancel, and
-decides from what the child said, or did not say, how the run ends.
+a connection of its own: it builds overview pyramids in a child and is no slot (:mod:`earthx.jobs.overview_builder`).
+With ``display`` it holds one more, ``display``, for the vector imports of the display way
+(:mod:`earthx.jobs.display_import`). A slot picks up a run, writes the recipe into a work directory, starts a child
+through ``get_context("spawn")``, and then only watches: it reads the pipe, renews the lease, writes the progress,
+passes on a cancel, and decides from what the child said, or did not say, how the run ends.
 
 **What the supervisor never does.** It imports neither `processing` nor `submit`: it needs
 no GDAL and no recipe model (plan M4-08a K3), and the child, which does, is named by
@@ -59,6 +60,8 @@ import psycopg
 from earthx.jobs import overview_upkeep, overviews, queue
 from earthx.jobs.cleanup import cleanup
 from earthx.jobs.config import WorkerConfig
+from earthx.jobs.display_import import WORKDIR as DISPLAY_WORKDIR
+from earthx.jobs.display_import import DisplayImporter
 from earthx.jobs.entry import ChildTarget
 from earthx.jobs.overview_builder import WORKDIR as OVERVIEW_WORKDIR
 from earthx.jobs.overview_builder import OverviewBuilder
@@ -66,7 +69,7 @@ from earthx.jobs.source_hosts import HostTurns
 from earthx.objectstore.errors import ObjectStoreError
 from earthx.objectstore.results import FILES_META, Store, delete_result, file_facts, new_result_id, upload_result
 
-__all__ = ["DISK_SPACE", "EXPORT_FILES", "RESULT_FILES", "Supervisor", "free_bytes"]
+__all__ = ["DISK_SPACE", "EXPORT_FILES", "RESULT_FILES", "Supervisor", "free_bytes", "spawn_context"]
 
 LOGGER = logging.getLogger("earthx.jobs")
 
@@ -88,6 +91,11 @@ EXPORT_FILES = ("export.zip",)
 
 _RUN_DIRECTORY = re.compile(r"^\d+-\d+$")
 _SPAWN = multiprocessing.get_context("spawn")
+
+
+def spawn_context() -> multiprocessing.context.BaseContext:
+    """The one way a child of `jobs` is started (adr/0013 §10a F3), also for the trial of the vector import."""
+    return _SPAWN
 
 
 @dataclass
@@ -117,6 +125,8 @@ class Supervisor:
         pyramids: Mapping[str, Sequence[str]] | None = None,
         overview_target: Callable[[str, Any], None] | None = None,
         source_limits: Mapping[str, HostTurns] | None = None,
+        display: bool = False,
+        display_target: Callable[[str, Any], None] | None = None,
     ) -> None:
         self.config = config
         self.store = store
@@ -143,6 +153,21 @@ class Supervisor:
             if self.pyramids
             else None
         )
+        #: The vector imports of the display way (adr/0039 A4), only where the image carries their tools (stage `worker`).
+        self._display_importer = (
+            DisplayImporter(
+                config,
+                store,
+                name=self.name,
+                context=self._context,
+                stopping=self._stopping,
+                connect=self._connect,
+                database_ok=self._database_ok,
+                target=display_target,
+            )
+            if display
+            else None
+        )
         self._wakes = [threading.Event() for _ in range(config.slots)]
         self._threads: list[threading.Thread] = []
         self._last_database_ok = 0.0
@@ -166,6 +191,9 @@ class Supervisor:
         if self._overview_builder is not None:
             # A thread of its own, not a slot: a build takes hours and must not hold one of the slots of the runs.
             self._threads.append(threading.Thread(target=self._overview_builder.run, name="overview", daemon=True))
+        if self._display_importer is not None:
+            # Like the pyramid: an import takes up to half an hour and must not hold a slot of the users' runs.
+            self._threads.append(threading.Thread(target=self._display_importer.run, name="display", daemon=True))
         for thread in self._threads:
             thread.start()
         self._started = True
@@ -208,7 +236,8 @@ class Supervisor:
         root = self.config.workdir
         root.mkdir(parents=True, exist_ok=True)
         for entry in root.iterdir():
-            if (_RUN_DIRECTORY.match(entry.name) or entry.name == OVERVIEW_WORKDIR) and entry.is_dir() and not entry.is_symlink():
+            ours = _RUN_DIRECTORY.match(entry.name) or entry.name in (OVERVIEW_WORKDIR, DISPLAY_WORKDIR)
+            if ours and entry.is_dir() and not entry.is_symlink():
                 shutil.rmtree(entry, ignore_errors=True)
 
     @staticmethod

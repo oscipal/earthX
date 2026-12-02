@@ -570,3 +570,31 @@ def test_a_failed_tls_handshake_is_logged_apart_from_a_dropped_connection() -> N
     assert client._transport_kind(_raised_from(ssl.SSLCertVerificationError("unable to get issuer"))) == "tls"
     assert client._transport_kind(_raised_from(ConnectionResetError())) == "transport"
     assert client._transport_kind(httpx.ConnectError("refused")) == "transport"
+
+
+async def test_a_timeout_names_what_the_request_was_for(caplog: pytest.LogCaptureFixture) -> None:
+    # A3b: the log of a run tells a capabilities document, an overview, a tile and robots.txt apart on a timeout.
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("slow")
+
+    gateway, _ = build(handler)
+    async with gateway:
+        with caplog.at_level(logging.INFO, logger="earthx.gateway"):
+            with pytest.raises(UpstreamTimeout):
+                await gateway.get(URL, params={"bbox": "1,2,3,4"}, retry=False, kind="overview")
+            with pytest.raises(UpstreamTimeout):
+                await gateway.get(URL, retry=False)
+    kinds = [(record.gateway_kind, record.gateway_error) for record in caplog.records]
+    assert kinds == [("overview", "timeout"), (None, "timeout")]
+    assert "1,2,3,4" not in " ".join(own_log_text(record) for record in caplog.records)
+
+
+async def test_robots_txt_is_named_as_such_and_a_kind_is_only_a_short_code(caplog: pytest.LogCaptureFixture) -> None:
+    handler, _ = replies(httpx.Response(200, text="User-agent: *\nAllow: /\n"))
+    gateway, _ = build(handler, Policy(allowed_hosts=frozenset({HOST}), obey_robots=True))
+    async with gateway:
+        with caplog.at_level(logging.INFO, logger="earthx.gateway"):
+            await gateway.get(URL, kind="tile")
+        with pytest.raises(ValueError, match="short code"):
+            await gateway.get(URL, kind="tile for entry-1")
+    assert [record.gateway_kind for record in caplog.records] == ["robots", "tile"]

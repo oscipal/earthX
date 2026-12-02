@@ -1,0 +1,261 @@
+# Release of the platform from main (M6-07; docs/plans/m6/m6-07-deployment.md, adr/0042 §6.1, §6.2).
+#
+# Runs only after the workflow "CI" ended green for a push to main of this repository: never for a pull request,
+# never for a fork, never with pull_request_target. A workflow_run always uses this file as it stands on main, so a
+# pull request cannot change what runs here for itself.
+#
+# Job `images` builds the five images of compose.prod.yaml from exactly the commit CI checked, pushes them to GHCR and
+# gives each reference with its digest, with a build provenance attestation per image. No secret goes into an image or
+# a build argument; GITHUB_TOKEN logs in to GHCR and lets actions/attest store the attestations. Job `deploy` rolls
+# them out over SSH (deploy/ship.sh, which calls deploy/release.sh on the server), switched off until the go-live.
+#
+# Every action is pinned to a full commit SHA, its tag in the comment.
+
+name: Release
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+permissions: {}
+
+# One release at a time; a newer waiting run replaces an older waiting one, a running one is never cancelled.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  images:
+    name: Images (GHCR, by digest)
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    outputs:
+      commit: ${{ steps.refs.outputs.commit }}
+      postgres: ${{ steps.refs.outputs.postgres }}
+      app: ${{ steps.refs.outputs.app }}
+      worker: ${{ steps.refs.outputs.worker }}
+      search: ${{ steps.refs.outputs.search }}
+      frontend: ${{ steps.refs.outputs.frontend }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+
+      # GHCR wants lower case; the owner comes from the event, never from a name written here.
+      - name: Image names
+        id: names
+        env:
+          OWNER: ${{ github.repository_owner }}
+        run: echo "prefix=ghcr.io/${OWNER,,}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # The same cache scope of the embedding model as the job compose-topology of ci.yml, read only here, so the
+      # release neither fetches the model again nor pushes CI's caches out. Kept the same as there by
+      # backend/tests/test_release_workflow.py.
+      - name: Scope of the model cache (from the pinned model)
+        id: model
+        run: |
+          lines="$(grep -E '^ARG (MODEL_REPOSITORY|MODEL_REVISION|MODEL_ONNX_SHA256|TOKENIZER_SHA256)=' backend/Dockerfile)"
+          [ "$(echo "$lines" | wc -l)" = "4" ] || { echo "expected four model ARG lines"; exit 1; }
+          revision="$(echo "$lines" | sed -n 's/^ARG MODEL_REVISION=//p')"
+          echo "$revision" | grep -Eq '^[0-9a-f]{40}$' || { echo "MODEL_REVISION is not a full commit hash"; exit 1; }
+          echo "scope=model-${revision:0:12}-$(echo "$lines" | sha256sum | cut -c1-8)" >> "$GITHUB_OUTPUT"
+
+      # BuildKit's own provenance is off: it would add a second manifest to each index. The attestation of
+      # actions/attest below is the provenance of record.
+      - name: Build and push postgres
+        id: postgres
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: compose/postgres
+          platforms: linux/amd64
+          push: true
+          provenance: false
+          sbom: false
+          tags: ${{ steps.names.outputs.prefix }}/earthx-postgres:sha-${{ github.event.workflow_run.head_sha }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.event.workflow_run.head_sha }}
+          cache-from: type=gha,scope=postgres
+
+      - name: Attest postgres
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ steps.names.outputs.prefix }}/earthx-postgres
+          subject-digest: ${{ steps.postgres.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false
+
+      - name: Build and push app
+        id: app
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: backend
+          target: app
+          platforms: linux/amd64
+          push: true
+          provenance: false
+          sbom: false
+          tags: ${{ steps.names.outputs.prefix }}/earthx-app:sha-${{ github.event.workflow_run.head_sha }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.event.workflow_run.head_sha }}
+
+      - name: Attest app
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ steps.names.outputs.prefix }}/earthx-app
+          subject-digest: ${{ steps.app.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false
+
+      # The app with ogr2ogr and tippecanoe for the vector import of the display way (A4 F1); only the worker runs it.
+      - name: Build and push worker
+        id: worker
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: backend
+          target: worker
+          platforms: linux/amd64
+          push: true
+          provenance: false
+          sbom: false
+          tags: ${{ steps.names.outputs.prefix }}/earthx-worker:sha-${{ github.event.workflow_run.head_sha }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.event.workflow_run.head_sha }}
+
+      - name: Attest worker
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ steps.names.outputs.prefix }}/earthx-worker
+          subject-digest: ${{ steps.worker.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false
+
+      - name: Build and push search
+        id: search
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: backend
+          target: search
+          platforms: linux/amd64
+          push: true
+          provenance: false
+          sbom: false
+          tags: ${{ steps.names.outputs.prefix }}/earthx-search:sha-${{ github.event.workflow_run.head_sha }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.event.workflow_run.head_sha }}
+          cache-from: type=gha,scope=${{ steps.model.outputs.scope }}
+
+      - name: Attest search
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ steps.names.outputs.prefix }}/earthx-search
+          subject-digest: ${{ steps.search.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false
+
+      - name: Build and push frontend
+        id: frontend
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: frontend
+          platforms: linux/amd64
+          push: true
+          provenance: false
+          sbom: false
+          tags: ${{ steps.names.outputs.prefix }}/earthx-frontend:sha-${{ github.event.workflow_run.head_sha }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.event.workflow_run.head_sha }}
+
+      - name: Attest frontend
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ steps.names.outputs.prefix }}/earthx-frontend
+          subject-digest: ${{ steps.frontend.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false
+
+      # The result: five references with digest, the form deploy/release.sh accepts, and a table in the summary.
+      - name: References by digest
+        id: refs
+        env:
+          COMMIT: ${{ github.event.workflow_run.head_sha }}
+          PREFIX: ${{ steps.names.outputs.prefix }}
+          POSTGRES: ${{ steps.postgres.outputs.digest }}
+          APP: ${{ steps.app.outputs.digest }}
+          WORKER: ${{ steps.worker.outputs.digest }}
+          SEARCH: ${{ steps.search.outputs.digest }}
+          FRONTEND: ${{ steps.frontend.outputs.digest }}
+        run: |
+          [[ $COMMIT =~ ^[0-9a-f]{40}$ ]] || { echo "commit: not a full SHA"; exit 1; }
+          echo "commit=$COMMIT" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Images of $COMMIT"
+            echo
+            echo "| image | reference |"
+            echo "|---|---|"
+          } >> "$GITHUB_STEP_SUMMARY"
+          for name in postgres app worker search frontend; do
+            var=${name^^}
+            ref="$PREFIX/earthx-$name@${!var}"
+            [[ $ref =~ ^ghcr\.io/[a-z0-9-]+/earthx-$name@sha256:[0-9a-f]{64}$ ]] || { echo "$name: no digest"; exit 1; }
+            echo "$name=$ref" >> "$GITHUB_OUTPUT"
+            echo "| $name | \`$ref\` |" >> "$GITHUB_STEP_SUMMARY"
+          done
+
+  # M6-07 PR 2: the images onto the server. Skipped (not red) until Otto sets the repository variable
+  # EARTHX_DEPLOY=on at the go-live (docs/betrieb.md §10); a variable of the environment cannot be read in a job's
+  # `if`. The environment `production` holds key, address and host key and allows main only, without a manual approval
+  # (adr/0042 §6.2, F5 = 1). Over SSH the server runs deploy/release.sh and nothing else.
+  deploy:
+    name: Deploy (production)
+    needs: images
+    if: vars.EARTHX_DEPLOY == 'on'
+    runs-on: ubuntu-24.04
+    # Up to 30 min for the shared lock, then dump, migrations, the swap and perhaps the way back.
+    timeout-minutes: 75
+    environment: production
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.images.outputs.commit }}
+          persist-credentials: false
+
+      - name: Roll out on the server (deploy/release.sh)
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_KNOWN_HOST: ${{ vars.DEPLOY_KNOWN_HOST }}
+          RELEASE_COMMIT: ${{ needs.images.outputs.commit }}
+          IMAGE_POSTGRES: ${{ needs.images.outputs.postgres }}
+          IMAGE_APP: ${{ needs.images.outputs.app }}
+          IMAGE_WORKER: ${{ needs.images.outputs.worker }}
+          IMAGE_SEARCH: ${{ needs.images.outputs.search }}
+          IMAGE_FRONTEND: ${{ needs.images.outputs.frontend }}
+        run: deploy/ship.sh

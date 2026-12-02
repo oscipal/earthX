@@ -10,5 +10,32 @@ kind: api
 access: public
 index_updated: '2024-11-07T12:33:17.442Z'
 known_as: null
-check: null
+check:
+  result: passed
+  checked_on: 2026-12-01
+  stac_version: 1.0.0
+  conformance:
+  - http://www.opengis.net/spec/ogcapi-features-1/1.0/conf/geojson
+  - https://api.stacspec.org/v1.0.0-rc.1/item-search#sortby
+  - https://api.stacspec.org/v1.0.0/collections
+  - https://api.stacspec.org/v1.0.0/core
+  - https://api.stacspec.org/v1.0.0/item-search
+  - https://api.stacspec.org/v1.0.0/ogcapi-features
+  capabilities:
+    core: true
+    collections: true
+    item_search: true
+    filter: false
+    cql2_json: false
+    cql2_text: false
+    query: false
+    sort: false
+    fields: false
+    collection_search: false
+    free_text: false
+  search_methods:
+  - GET
+  - POST
+  root_type: Catalog
+  children: 22
 decision: pending
