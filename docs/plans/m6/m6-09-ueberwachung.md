@@ -1,10 +1,10 @@
 # M6-09 — Überwachung und Alarme
 
-**Stand:** 01.12.2026, **Fassung 3** (Antworten Otto P1–P11, §11a; PR 1 gebaut: Wächter, Herzschläge, Logs, Rückfallweg an ntfy.sh; offen: die Zeilen in `check-secrets.sh` und `docs/betrieb.md` §9.1 nach dem Merge von #491 (P9 = 1); PR 2 Beszel gebaut). **Aufgabe:** M6-09 laut `docs/plans/m6/m6-server-und-konten.md` §5. **Stufe B**, höchstens zwei Draft-PRs; PR 1 [#493](https://github.com/oscipal/earthX/pull/493), PR 2 [#495](https://github.com/oscipal/earthX/pull/495) (Beszel, gestapelt auf PR 1).
+**Stand:** 01.12.2026, **Fassung 4** (Antworten Otto P1–P11, §11a; PR 1 gebaut: Wächter, Herzschläge, Logs, Rückfallweg an ntfy.sh, nach dem Merge von #491 auch `check-secrets.sh` und `docs/betrieb.md` §9 mit S9a–S9d; PR 2 Beszel mit S9e). **Aufgabe:** M6-09 laut `docs/plans/m6/m6-server-und-konten.md` §5. **Stufe B**, höchstens zwei Draft-PRs; PR 1 [#493](https://github.com/oscipal/earthX/pull/493).
 
 **Grundlage:** M6-Plan §4.8 (Empfehlung Überwachung), §5 (M6-09 und die Nachträge von M6-05, M6-06, M6-07), §9.1 Punkt 7, §11 (O11); `adr/0042` §5.3, §5.4 (G4 = 1: Alarm auf `checksum_failures`), §6.5 (F10 = 1), §13a; `compose.prod.yaml`; `deploy/setup.sh`, `deploy/check-secrets.sh`, `deploy/monitoring/hw-event.sh`, `deploy/maintenance/reboot-if-needed.sh`, `deploy/proxy/Caddyfile`, `deploy/release.sh` (nur gelesen); `docs/betrieb.md` §1, §5, §7.4, §9, §10; `docs/plans/m6/m6-04-proxy-tls.md` §2.9, §8; `m6-05-server-einrichten.md` §3.6, §3.7; `m6-06-secrets.md` §3, §5; `m6-07-deployment.md` §1; `backend/earthx/catalog/migrations/041_schedule_run.sql`; `docs/lokale-pruefung.md`. Gelesen, nicht geändert: die offenen Draft-PRs von M6-08 ([#491](https://github.com/oscipal/earthX/pull/491), [#492](https://github.com/oscipal/earthX/pull/492)) mit `deploy/backup/`, `docs/plans/m6/m6-08-sicherung.md` und den Herzschlägen S16, S17 (Stand 01.12.2026).
 
-**In PR 1:** dieser Plan; `deploy/monitoring/watch.sh`, `deploy/monitoring/heartbeat.sh`, `deploy/monitoring/journald.conf`; `deploy/systemd/earthx-watch.{service,timer}`; `deploy/setup.sh` (Schritt 9 `daemon.json`, Schritt 11); `deploy/monitoring/hw-event.sh` (nur Kommentar); `compose.prod.yaml` (`x-logging`); Tests (`backend/tests/test_deploy_watch.py`, `test_deploy_setup.py`, `compose/test_compose_prod.py`); `docs/betrieb.md` §1, §5, §7.4, §10.3, §12; Zeilen im Entscheidungslog. **Nicht angefasst und auch später nicht:** `deploy/backup/`, `deploy/release.sh`, `.github/`, `.claude/`, `CLAUDE.md`, `frontend/`, `backend/earthx/`. Nichts bestellt, kein Konto angelegt, keine Quelle abgerufen (`adr/0002`). Kein Secret, keine Adresse, kein Hostname, keine Konto-ID, keine E-Mail-Adresse im Repo, im PR oder in einer Ausgabe; die Domain nur als `EARTHX_DOMAIN`.
+**In PR 1:** dieser Plan; `deploy/monitoring/watch.sh`, `deploy/monitoring/heartbeat.sh`, `deploy/monitoring/journald.conf`; `deploy/systemd/earthx-watch.{service,timer}`; `deploy/setup.sh` (Schritt 9 `daemon.json`, Schritt 11); `deploy/monitoring/hw-event.sh` (nur Kommentar); `compose.prod.yaml` (`x-logging`); Tests (`backend/tests/test_deploy_watch.py`, `test_deploy_setup.py`, `compose/test_compose_prod.py`); `docs/betrieb.md` §1, §5, §7.4, §10.4, §13; Zeilen im Entscheidungslog. **Nicht angefasst und auch später nicht:** `deploy/backup/`, `deploy/release.sh`, `.github/`, `.claude/`, `CLAUDE.md`, `frontend/`, `backend/earthx/`. Nichts bestellt, kein Konto angelegt, keine Quelle abgerufen (`adr/0002`). Kein Secret, keine Adresse, kein Hostname, keine Konto-ID, keine E-Mail-Adresse im Repo, im PR oder in einer Ausgabe; die Domain nur als `EARTHX_DOMAIN`.
 
 Belegstufen wie in `adr/0042`: **M** in dieser Sitzung gemessen, **P** im Repo gelesen, **P\*** Primärquelle selbst gelesen (hier: Quelltext und Doku auf GitHub über `raw.githubusercontent.com`), **S** Suchtreffer oder Vorwissen, nicht selbst gelesen, **A** eigene Ableitung. Die Seiten der Anbieter (`healthchecks.io`, `betterstack.com`, `uptimerobot.com` u. a.) waren aus der Sitzung nicht abrufbar (DNS gesperrt), genau wie in M6-02; alle Preise und Bedingungen der Anbieter sind darum **S** und vor dem Anlegen der Konten von Otto zu prüfen (§10).
 
@@ -20,7 +20,7 @@ Belegstufen wie in `adr/0042`: **M** in dieser Sitzung gemessen, **P** im Repo g
 6. **Logs (P7 = 1):** Container-Logs ins Journal (Treiber `journald`), Journal mit 14 Tagen Frist, höchstens 4 GiB und 20 GiB immer frei; damit füllen Logs nie die Platte. Das Access-Log des Proxys (7 Tage, gekürzte IP) bleibt wie in M6-04.
 7. **Abnahme 9.1 Punkt 7** als Schritte in `docs/betrieb.md` §10: `worker` stoppen, den Timer des Wächters anhalten, eine kleine `tmpfs` auf 95 % füllen und den Wächter einmal auf sie zeigen lassen (P8). Nichts davon füllt die echte Platte.
 8. **Kosten:** 0 € je Monat in den Gratis-Stufen [S]; Push über die ntfy-App mit ntfy.sh 0 € (P2 = 1; Thema zufällig, mindestens 32 Zeichen, als Secret).
-9. **Antworten P1–P11 in §11a.** Offen sind nur die Einträge in `check-secrets.sh` und §9.1 nach dem Merge von #491.
+9. **Antworten P1–P11 in §11a.** Die Einträge in `check-secrets.sh` und §9.1 sind nach dem Merge von #491 nachgezogen.
 
 ---
 
@@ -33,10 +33,10 @@ Belegstufen wie in `adr/0042`: **M** in dieser Sitzung gemessen, **P** im Repo g
 | Herzschläge | 1 | `deploy/monitoring/heartbeat.sh` (als `earthx-heartbeat <name> [ok\|fail\|start\|log] [--body <datei>]`, auch für M6-10); neue Secret-Dateien unter `monitoring/` (§7); Eintrag in `check-secrets.sh` und §9.1 nach dem Merge von #491 (P9 = 1) |
 | Logs | 1 | Journal-Frist (`/etc/systemd/journald.conf.d/`), Log-Treiber nach P7 in `compose.prod.yaml` (`x-logging`) und `daemon.json` |
 | Beszel | 2 | `deploy/monitoring/compose.yaml` (Projekt `earthx-monitoring`), Unit oder Befehl zum Start, Tunnel-Zugang |
-| Handbuch | 1, 2 | `docs/betrieb.md` §1 (Units), §5 (RAID: Alarm), §7.4 (Platte voll), §9.1 (S9 aufgeteilt), §10.3 (Go-Live Überwachung und Abnahme 9.1 Punkt 7), neuer §12 „Überwachung“ |
-| Nicht hier | — | Konten beim Dienst, Checks, Push-App (Otto, §10.3); Herzschlag des Harvest-Laufs aufrufen (M6-10); Prometheus, Grafana, OpenTelemetry, Lasttest (F16 = 1); Frist für Zugriffslogs nach Rechtsrat (O9, M6-12/M6-14) |
+| Handbuch | 1, 2 | `docs/betrieb.md` §1 (Units), §5 (RAID: Alarm), §7.4 (Platte voll), §9.1 (S9 aufgeteilt), §10.4 (Go-Live Überwachung und Abnahme 9.1 Punkt 7), neuer §13 „Überwachung“ |
+| Nicht hier | — | Konten beim Dienst, Checks, Push-App (Otto, §10.4); Herzschlag des Harvest-Laufs aufrufen (M6-10); Prometheus, Grafana, OpenTelemetry, Lasttest (F16 = 1); Frist für Zugriffslogs nach Rechtsrat (O9, M6-12/M6-14) |
 
-**Überschneidungen klein gehalten:** `setup.sh` bekommt nur Zeilen in Schritt 11 (heute „RAID and SMART“, künftig „monitoring“) und in Schritt 9 (`daemon.json`, nur bei P7 = 1); `docs/betrieb.md` neue Abschnitte §10.3 und §12 statt Umbau bestehender (§10.2 und §11 bringt M6-08); `check-secrets.sh` und §9.1 erst nach dem Merge von #491 (P9 = 1).
+**Überschneidungen klein gehalten:** `setup.sh` bekommt nur Zeilen in Schritt 11 (heute „RAID and SMART“, künftig „monitoring“) und in Schritt 9 (`daemon.json`, nur bei P7 = 1); `docs/betrieb.md` neue Abschnitte §10.4 und §13 statt Umbau bestehender (§10.2 und §11 bringt M6-11, §10.3 und §12 M6-08); `check-secrets.sh` und §9.1 erst nach dem Merge von #491 (P9 = 1).
 
 ---
 
@@ -205,7 +205,7 @@ CPU, RAM, Last, Netz (Ansicht in Beszel, Alarm nach P4); Inhalte der Plattform (
 | `SystemKeepFree` | `20G` | das Journal wächst nie in die letzten 20 GiB; der Wächter warnt schon bei 40 GiB frei, die Sicherung braucht Platz für den Dump (M6-08) |
 | `RateLimitBurst` | `100000` je 30 s | alle Container schreiben über `dockerd`, also zählt die Drosselung je Unit für alle zusammen (Vorgabe 10 000 [S]); im Betrieb nachsehen (`journalctl -u systemd-journald -g Suppressed`) |
 
-Bestehende Container behalten ihren Treiber, bis sie neu erzeugt werden; der nächste Deploy erzeugt sie mit `journald` (`docs/betrieb.md` §12).
+Bestehende Container behalten ihren Treiber, bis sie neu erzeugt werden; der nächste Deploy erzeugt sie mit `journald` (`docs/betrieb.md` §13).
 
 ---
 
@@ -225,13 +225,13 @@ Alle unter `/etc/earthx/secrets`, Unterverzeichnis `monitoring/` (0700), Dateien
 **Meldungen** (P2 = 1, Otto): ohne Hostnamen, IPs und Pfade mit Kennungen. Der Wächter nennt nur Dienste, Einhängepunkte, Arrays, Geräte, Zahlen und das Ergebnis von `release.sh`; die Tests prüfen, dass weder Domain noch URL in Ausgabe, Body oder Befehlszeile stehen. Die Texte der Checks beim Dienst (Name, Beschreibung) setzt Otto ebenso ohne Namen des Servers.
 
 - **Nicht auf dem Server:** Konto beim Dienst (S13, mit 2FA), Zugang der Push-App, Passwort des Beszel-Hubs (Passwortmanager; liegt gehasht in der Datenbank des Hubs im Volume).
-- **`check-secrets.sh` (nach dem Merge von #491, P9 = 1):** S9a–S9d in `HOST_FILES` und in die Liste „leer erlaubt“; Form der Herzschläge: leer oder eine Zeile `https://…` ohne Leerzeichen, `http://` abgelehnt; alle Herzschlag-URLs verschieden (ein Check für zwei Zwecke verdeckt einen Ausfall) [A]; S9d leer oder 32 bis 64 Zeichen `A-Z a-z 0-9 _ -`. Bis dahin prüft `earthx-heartbeat` die Form selbst und sendet nichts an eine falsche Adresse.
+- **`check-secrets.sh` (umgesetzt nach dem Merge von #491, P9 = 1):** S9a–S9d in `HOST_FILES` und in die Liste „leer erlaubt“, die Herzschläge in einer Liste `HEARTBEATS` zusammen mit S16, S17; Form der Herzschläge: leer oder eine Zeile `https://…` ohne Leerzeichen, `http://` abgelehnt; alle Herzschlag-URLs verschieden (ein Check für zwei Zwecke verdeckt einen Ausfall) [A]; S9d leer oder 32 bis 64 Zeichen `A-Z a-z 0-9 _ -`. `earthx-heartbeat` prüft die Form zusätzlich selbst und sendet nichts an eine falsche Adresse. Weil `release.sh` `check-secrets.sh` vor jedem Start aufruft, gehören die vier Dateien ab dem Merge zu den Voraussetzungen eines Deploys: `docs/betrieb.md` §10.4 Ü0 legt sie vor dem ersten Deploy leer an. S9e (Beszel) trägt PR 2 ein.
 - **Rotation:** je URL beim Dienst neu erzeugen, Datei schreiben (§9.3 von `docs/betrieb.md`); Leck: falsche Pings könnten einen Ausfall verdecken, also drehen.
 - **Einstellungen:** keine neuen. Schwellen sind Konstanten im Skript (Änderung per PR, nachvollziehbar); die Domain kommt aus `EARTHX_DOMAIN`.
 
 ---
 
-## 8. Abnahme 9.1 Punkt 7 (Schritte für `docs/betrieb.md` §10.3)
+## 8. Abnahme 9.1 Punkt 7 (Schritte für `docs/betrieb.md` §10.4)
 
 Nach dem Go-Live der Überwachung (Konto, Checks, URLs, `check-secrets.sh` grün). Jeder Schritt erwartet **eine Mail und eine Push-Nachricht** bei Otto, danach die Entwarnung.
 
@@ -276,7 +276,7 @@ Nach dem Go-Live der Überwachung (Konto, Checks, URLs, `check-secrets.sh` grün
 
 Dazu die vorhandenen Tests von `deploy/` (`test_deploy_setup.py`, `test_deploy_check_secrets.py`, `test_deploy_release.py`), `backend/tests/compose/`, `test_module_boundaries.py`, `ruff`, `lint-imports`. Kein Frontend.
 
-Kein `local-check`-Block in PR 1: Der Wächter braucht den Server (RAID, Journal, Zertifikat, `/proc/locks` mit der Sperre); was er dort tut, prüft Otto beim Go-Live (`docs/betrieb.md` §10.3). Für PR 2 prüft höchstens ein Block, dass die Images von Beszel per Digest starten (`docker compose run --rm --no-deps`).
+Kein `local-check`-Block in PR 1: Der Wächter braucht den Server (RAID, Journal, Zertifikat, `/proc/locks` mit der Sperre); was er dort tut, prüft Otto beim Go-Live (`docs/betrieb.md` §10.4). Für PR 2 prüft höchstens ein Block, dass die Images von Beszel per Digest starten (`docker compose run --rm --no-deps`).
 
 ---
 
@@ -344,7 +344,7 @@ Fassung 1, beantwortet in §11a.
 3. Eigene Listen auf `main` jetzt; den Konflikt löst, wer als Zweiter merged
 
 **P10 — Zuschnitt?**
-1. **Zwei PRs:** PR 1 Wächter, Herzschläge, Secrets, Logs, Handbuch §10.3 und §12 (geschätzt ~350 Zeilen Code ohne Tests [A]); PR 2 Beszel (~120 Zeilen) **(Empfehlung)**
+1. **Zwei PRs:** PR 1 Wächter, Herzschläge, Secrets, Logs, Handbuch §10.4 und §13 (geschätzt ~350 Zeilen Code ohne Tests [A]); PR 2 Beszel (~120 Zeilen) **(Empfehlung)**
 2. Ein PR mit getrennten Commits
 
 ## 11a. Antworten Otto (01.12.2026)
@@ -373,9 +373,9 @@ Die Push-Nachrichten schickt healthchecks.io an ntfy.sh; dort trägt Otto das Th
 ## 12. Reihenfolge
 
 1. Dieser Plan im Draft-PR, Fragen P1–P10. ✔
-2. Nach den Antworten: PR 1 (Wächter, Herzschläge, Logs, Handbuch §10.3, §12). ✔ Läufe nach §9.
-3. Nach dem Merge von #491: `check-secrets.sh` und `docs/betrieb.md` §9.1 mit S9a–S9e.
-4. PR 2 (Beszel): `deploy/monitoring/compose.yaml` (Digests aus §4.1, an der Registry nachgeprüft [M]: Image-Index `0.21.2` beider Images), Prüfung im Wächter, Tests, `docs/betrieb.md` §12.1, Schritt Ü7b. ✔
+2. Nach den Antworten: PR 1 (Wächter, Herzschläge, Logs, Handbuch §10.4, §13). ✔ Läufe nach §9.
+3. Nach dem Merge von #491 (02.12.2026): `main` in PR 1 gemergt, Abschnitte des Handbuchs auf §10.4 und §13 verschoben (M6-08 und M6-11 belegen §10.2, §10.3, §11, §12); `check-secrets.sh` und `docs/betrieb.md` §9 mit S9a–S9d in PR 1, S9e in PR 2. ✔
+4. PR 2 (Beszel): `deploy/monitoring/compose.yaml` (Digests aus §4.1, an der Registry nachgeprüft [M]: Image-Index `0.21.2` beider Images), Prüfung im Wächter, Tests, `docs/betrieb.md` §13.1, Schritt Ü7b. ✔
 5. Nachträge: `adr/0042` §6.5, M6-Plan §5 M6-09 und §11 O11, Log-Zeile mit den Antworten. ✔ (mit PR 1)
 
 ## 13. Quellen

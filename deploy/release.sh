@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # Rolls a release of EarthX out on the server, or back (M6-07; docs/plans/m6/m6-07-deployment.md §3.3).
 #
-#   release.sh deploy <commit> <postgres> <app> <search> <frontend> [--probe-red] | rollback | status
+#   release.sh deploy <commit> <postgres> <app> <worker> <search> <frontend> [--probe-red] | rollback | status
 #
 # The deploy key of GitHub's workflow may run only this script (command= in authorized_keys of earthx, ForceCommand in
 # the SSH drop-in of setup.sh); its words then come in SSH_ORIGINAL_COMMAND and are checked one by one, never
 # evaluated. By hand: sudo -u earthx /srv/earthx/betrieb/deploy/release.sh <form>.
 #
 # deploy: refuses a commit that is not on main or does not contain the running release; takes the lock of releases and, for the whole run, the shared lock of harvest runs, backups and reboots
-# exclusively; checks out <commit> from main, checks the secrets, pulls the four images by digest, starts Postgres and
+# exclusively; checks out <commit> from main, checks the secrets, pulls the five images by digest, starts Postgres and
 # checks its data checksums, dumps the database before a new migration (keeps two), runs pgstac-migrate and
 # catalog-load once, swaps the long-running services and waits for their health and for /health through the proxy.
 # On a failure after the swap it returns to the release that ran before. rollback: to the release before the running
@@ -39,7 +39,7 @@ KEEP_DUMPS=2
 # The services with `restart: unless-stopped` in compose.prod.yaml; backend/tests/test_deploy_release.py keeps both
 # the same. --no-deps on these keeps the one-shot steps from running a second time.
 LONG_RUNNING=(postgres api tiler worker harvester proxy)
-IMAGES=(postgres app search frontend)
+IMAGES=(postgres app worker search frontend)
 # A change under these paths between two releases is a new migration: a dump before it (adr/0042 §6.2, M5 = 2).
 MIGRATIONS=backend/earthx/catalog/migrations
 REQUIREMENTS=backend/requirements.txt
@@ -53,7 +53,7 @@ log() {
 # quiet CMD...: CMD with its output into last.log only.
 quiet() { "$@" >>"$LOG" 2>&1; }
 usage() {
-  printf 'usage: release.sh deploy <commit> <postgres> <app> <search> <frontend> [--probe-red] | rollback | status\n' >&2
+  printf 'usage: release.sh deploy <commit> <postgres> <app> <worker> <search> <frontend> [--probe-red] | rollback | status\n' >&2
   exit 64
 }
 
@@ -90,17 +90,18 @@ action=${words[0]}
 case $action in
   deploy)
     probe=0
-    if [ "${#words[@]}" -eq 7 ] && [ "${words[6]}" = --probe-red ] && [ "$by_ssh" -eq 0 ]; then
+    count=$((2 + ${#IMAGES[@]}))
+    if [ "${#words[@]}" -eq $((count + 1)) ] && [ "${words[count]}" = --probe-red ] && [ "$by_ssh" -eq 0 ]; then
       probe=1
-    elif [ "${#words[@]}" -ne 6 ]; then
+    elif [ "${#words[@]}" -ne "$count" ]; then
       usage
     fi
     is_commit "${words[1]}" || usage
-    for i in 0 1 2 3; do
+    for i in "${!IMAGES[@]}"; do
       is_ref "${IMAGES[i]}" "${words[i + 2]}" || usage
     done
     new_commit=${words[1]}
-    new_refs=("${words[@]:2:4}")
+    new_refs=("${words[@]:2:${#IMAGES[@]}}")
     ;;
   rollback | status) [ "${#words[@]}" -eq 1 ] || usage ;;
   *) usage ;;
@@ -115,20 +116,20 @@ umask 027
 read_state() {
   local file=$1 line name value i
   state_commit=""
-  state_refs=("" "" "" "")
+  state_refs=()
   [ -f "$file" ] || return 1
   while IFS= read -r line || [ -n "$line" ]; do
     [[ $line =~ ^([A-Z_]+)=(.*)$ ]] || continue
     name=${BASH_REMATCH[1]}
     value=${BASH_REMATCH[2]}
     if [ "$name" = EARTHX_RELEASE_COMMIT ]; then state_commit=$value; continue; fi
-    for i in 0 1 2 3; do
+    for i in "${!IMAGES[@]}"; do
       [ "$name" = "EARTHX_IMAGE_${IMAGES[i]^^}" ] && state_refs[i]=$value
     done
   done <"$file"
   is_commit "$state_commit" || { log "$file: no valid commit"; exit 3; }
-  for i in 0 1 2 3; do
-    is_ref "${IMAGES[i]}" "${state_refs[i]}" || { log "$file: no valid ${IMAGES[i]} image"; exit 3; }
+  for i in "${!IMAGES[@]}"; do
+    is_ref "${IMAGES[i]}" "${state_refs[i]:-}" || { log "$file: no valid ${IMAGES[i]} image"; exit 3; }
   done
 }
 
@@ -141,7 +142,7 @@ write_state() {
   {
     printf '# Written by deploy/release.sh; read by compose as the second --env-file (docs/betrieb.md).\n'
     printf 'EARTHX_RELEASE_COMMIT=%s\n' "$commit"
-    for i in 0 1 2 3; do printf 'EARTHX_IMAGE_%s=%s\n' "${IMAGES[i]^^}" "${refs[i]}"; done
+    for i in "${!IMAGES[@]}"; do printf 'EARTHX_IMAGE_%s=%s\n' "${IMAGES[i]^^}" "${refs[i]}"; done
   } >"$tmp"
   chmod 0640 "$tmp"
   mv -f "$tmp" "$file"
@@ -160,7 +161,7 @@ if [ "$action" = status ]; then
   for which in current previous; do
     if read_state "$STATE/$which.env"; then
       printf '%-8s %s\n' "$which" "$state_commit"
-      for i in 0 1 2 3; do printf '         %s\n' "${state_refs[i]}"; done
+      for i in "${!IMAGES[@]}"; do printf '         %s\n' "${state_refs[i]}"; done
     else
       printf '%-8s none\n' "$which"
     fi
@@ -204,7 +205,12 @@ setting() {
 # use_images REF...: the images of compose.prod.yaml for every following compose command; the environment wins over
 # the env files (M3 = 1).
 use_images() {
-  export EARTHX_IMAGE_POSTGRES=$1 EARTHX_IMAGE_APP=$2 EARTHX_IMAGE_SEARCH=$3 EARTHX_IMAGE_FRONTEND=$4
+  [ "$#" -eq "${#IMAGES[@]}" ] || { log "use_images: $# images, want ${#IMAGES[@]}"; exit 3; }
+  local i=0 ref
+  for ref in "$@"; do
+    export "EARTHX_IMAGE_${IMAGES[i]^^}=$ref"
+    i=$((i + 1))
+  done
 }
 
 dc() {
@@ -245,6 +251,7 @@ activate() {
   shift
   git_co checkout --quiet --detach "$commit" || return 1
   use_images "$@"
+  export EARTHX_RELEASE_COMMIT=$commit # the version in the User-Agent of the services (M6-11 Q8)
   log "starting ${LONG_RUNNING[*]}"
   # A probe swaps images that are already running; recreating makes the swap and the way back real.
   local recreate=()

@@ -25,6 +25,7 @@ import { footprintSelectionFor, hitsOverviewsOf } from './overviewHits';
 import { overviewRasterOf } from './overviewSubstitute';
 import { tileSizeOf } from './tileSize';
 import type { AppliedRender, Bbox, DownloadedInfo, StacItem, TimeStepGroup } from './types';
+import { colourPaint, opacityPaint, vectorColoursOf, vectorLayerSpecs, type VectorStyle } from './vectorStyle';
 import { storedRescale, type BandScaling } from './viewMeasure';
 
 const AOI_SRC = 'aoi-src';
@@ -110,11 +111,12 @@ function restackAll(map: MapLibreMap): void {
   // results (their last tier) stay over it, as they do over every layer. The list is not touched: it is this order that changes.
   const flipped = pinned.filter((w) => w.flip).map((w) => w.lyrId);
   const outlines = new Set(flipped.length === 0 ? [] : [...resultsKeys].filter(([, key]) => key.tier >= TIERS.indexOf('outline')).map(([id]) => id));
+  // A vector overlay is more than one layer of the map (a fill and its outline), laid out together.
   const want = [
-    ...pinned.filter((w) => !w.above && !w.flip).map((w) => w.lyrId),
+    ...pinned.filter((w) => !w.above && !w.flip).flatMap(partsOf),
     ...results.filter((id) => !outlines.has(id)),
-    ...pinned.filter((w) => w.above && !w.flip).map((w) => w.lyrId),
-    ...flipped,
+    ...pinned.filter((w) => w.above && !w.flip).flatMap(partsOf),
+    ...pinned.filter((w) => w.flip).flatMap(partsOf),
     ...results.filter((id) => outlines.has(id)),
   ];
   const order = map.getLayersOrder();
@@ -977,6 +979,8 @@ function tilesPicture(info: PlannedRaster, render: AppliedRender, clip: GeoJSON.
 // source, and the ids counted the visible overlays, not the layers).
 
 interface WantedOverlay {
+  // The pinned layer the overlay belongs to.
+  layerId: string;
   srcId: string;
   lyrId: string;
   overlay: LayerOverlay;
@@ -991,10 +995,15 @@ interface WantedOverlay {
 }
 
 interface PlacedOverlay {
+  layerId: string;
   srcId: string;
   sig: string;
   visible: boolean;
   opacity: number;
+  // The layers of the map the overlay is drawn with, bottom to top; more than one for a vector overlay (`vectorStyle.ts::vectorParts`).
+  parts: string[];
+  // Set for a vector overlay: what the paint is made from.
+  vector?: VectorStyle;
 }
 
 const placedOverlays = new Map<string, PlacedOverlay>();
@@ -1003,10 +1012,14 @@ const placedOverlays = new Map<string, PlacedOverlay>();
 let wantedOverlays: WantedOverlay[] = [];
 
 function overlaySignature(ov: LayerOverlay): string {
+  if (ov.kind === 'vector') return JSON.stringify([ov.kind, ov.tileUrl, ov.bounds, ov.minZoom, ov.maxZoom, ov.attribution, ov.style]);
   return ov.kind === 'raster'
     ? JSON.stringify([ov.kind, ov.tileUrl, ov.bounds, ov.minZoom, ov.maxZoom, ov.hideFrom])
     : JSON.stringify([ov.kind, ov.url, ov.coords, ov.nodataMax, ov.clipRings]);
 }
+
+// The layers of the map one overlay is drawn with, bottom to top.
+const partsOf = (w: { lyrId: string }): string[] => placedOverlays.get(w.lyrId)?.parts ?? [w.lyrId];
 
 // The overlays up to the budget, bottom to top, and how many did not fit. The budget is spent from the
 // top: the layers on top of the list, and of a layer its topmost overlays (the mosaic of a time step),
@@ -1024,6 +1037,7 @@ function wantedOverlaysOf(layers: MapLayer[], above: number, flipId: string | nu
       }
       const overlay = layer.overlays[n];
       wanted.push({
+        layerId: layer.id,
         srcId: `layer-src-${layer.id}-${n}`,
         lyrId: `layer-lyr-${layer.id}-${n}`,
         overlay,
@@ -1082,23 +1096,92 @@ function isPlaced(map: MapLibreMap, w: WantedOverlay): boolean {
 }
 
 function removePlaced(map: MapLibreMap, lyrId: string, placed: PlacedOverlay): void {
-  if (map.getLayer(lyrId)) map.removeLayer(lyrId);
+  for (const part of placed.parts) if (map.getLayer(part)) map.removeLayer(part);
   if (map.getSource(placed.srcId)) map.removeSource(placed.srcId);
   placedOverlays.delete(lyrId);
 }
 
+// The vector tiles of a listed entry (A4): the source, and the layers its style asks for, in the colours of the theme. Nothing is drawn before the
+// style is there (it names the source layer) or where the page has no palette; the next sync tries again. Returns the layers laid.
+function placeVector(map: MapLibreMap, w: WantedOverlay, overlay: Extract<LayerOverlay, { kind: 'vector' }>): string[] {
+  const { style } = overlay;
+  const colours = style && vectorColoursOf(map.getContainer());
+  if (!style || !colours) return [];
+  map.addSource(w.srcId, {
+    type: 'vector',
+    tiles: [overlay.tileUrl],
+    bounds: overlay.bounds,
+    minzoom: overlay.minZoom,
+    maxzoom: overlay.maxZoom,
+    ...(overlay.attribution === undefined ? {} : { attribution: overlay.attribution }),
+  });
+  const specs = vectorLayerSpecs(style, w.lyrId, w.srcId, colours, w.opacity);
+  for (const spec of specs) map.addLayer(spec as unknown as Parameters<MapLibreMap['addLayer']>[0], rastersTop(map));
+  // MapLibre reports a layer it refused as an error event, without throwing: only the layers it holds are this layer's.
+  return specs.map((spec) => spec.id as string).filter((id) => map.getLayer(id) !== undefined);
+}
+
 // A new layer goes on top; `restackAll` gives it its place in the list.
 function placeWanted(map: MapLibreMap, w: WantedOverlay, dataUrl?: string): void {
-  if (w.overlay.kind === 'raster') {
+  let parts = [w.lyrId];
+  let vector: VectorStyle | undefined;
+  if (w.overlay.kind === 'vector') {
+    if (map.getSource(w.srcId)) return;
+    parts = placeVector(map, w, w.overlay);
+    if (parts.length === 0) return;
+    vector = w.overlay.style ?? undefined;
+  } else if (w.overlay.kind === 'raster') {
     placeRaster(map, w.srcId, w.lyrId, w.overlay.tileUrl, w.overlay.bounds, w.opacity, w.overlay);
   } else if (dataUrl !== undefined) {
     placeImage(map, w.srcId, w.lyrId, dataUrl, w.overlay.coords, w.opacity);
   } else {
     return;
   }
-  if (!w.visible) setVisibility(map, w.lyrId, false);
-  placedOverlays.set(w.lyrId, { srcId: w.srcId, sig: w.sig, visible: w.visible, opacity: w.opacity });
+  if (!w.visible) for (const part of parts) setVisibility(map, part, false);
+  placedOverlays.set(w.lyrId, { layerId: w.layerId, srcId: w.srcId, sig: w.sig, visible: w.visible, opacity: w.opacity, parts, ...(vector ? { vector } : {}) });
 }
+
+// The colours of the vector layers laid on the map, from the page as it is now: called when the theme changes, so that the classes follow it.
+export function repaintVectorLayers(map: MapLibreMap): void {
+  const colours = vectorColoursOf(map.getContainer());
+  if (!colours) return;
+  for (const [lyrId, placed] of placedOverlays) {
+    if (!placed.vector) continue;
+    for (const { id, paint } of colourPaint(placed.vector, lyrId, colours)) {
+      if (!map.getLayer(id)) continue;
+      for (const [property, value] of Object.entries(paint)) map.setPaintProperty(id, property as never, value as never);
+    }
+  }
+}
+
+const setOpacityOf = (map: MapLibreMap, lyrId: string, placed: PlacedOverlay, opacity: number): void => {
+  if (!placed.vector) {
+    map.setPaintProperty(lyrId, 'raster-opacity', opacity);
+    return;
+  }
+  for (const { id, paint } of opacityPaint(placed.vector, lyrId, opacity)) {
+    for (const [property, value] of Object.entries(paint)) if (map.getLayer(id)) map.setPaintProperty(id, property as never, value as never);
+  }
+};
+
+// What a click at `point` hits of the vector layers that are shown (A4): the pinned layer and the properties of its topmost feature, in the
+// order the tile wrote them. `null` where there is none.
+export function vectorFeatureAt(map: MapLibreMap, point: { x: number; y: number }): { layerId: string; properties: Record<string, unknown> } | null {
+  const ids = [...placedOverlays.values()].filter((p) => p.vector && p.visible).flatMap((p) => p.parts);
+  if (ids.length === 0) return null;
+  // A few pixels round the click, so that a thin line or a point is hit.
+  const box: [[number, number], [number, number]] = [
+    [point.x - CLICK_REACH, point.y - CLICK_REACH],
+    [point.x + CLICK_REACH, point.y + CLICK_REACH],
+  ];
+  const [hit] = map.queryRenderedFeatures(box, { layers: ids });
+  if (!hit) return null;
+  const owner = [...placedOverlays.values()].find((p) => p.parts.includes(hit.layer.id));
+  return owner ? { layerId: owner.layerId, properties: { ...hit.properties } } : null;
+}
+
+// How far from the click a feature still counts as hit, in pixels of the screen.
+const CLICK_REACH = 3;
 
 // Returns how many overlays the budget left out (`overlayBudgetNote`). `resultsAt`: how many layers of the list lie
 // above "Results" (`store.ts`); none where it is left out, as before NM4-59. `flipId`: the layer "Flip through layers" draws
@@ -1114,7 +1197,7 @@ export function syncLayers(map: MapLibreMap, layers: MapLayer[], resultsAt = 0, 
   }
   for (const w of wanted) {
     if (isPlaced(map, w)) continue;
-    if (w.overlay.kind === 'raster') {
+    if (w.overlay.kind === 'raster' || w.overlay.kind === 'vector') {
       placeWanted(map, w);
     } else if (w.visible) {
       // A hidden quicklook is not even fetched; it is the next sync that finds it missing.
@@ -1135,8 +1218,8 @@ export function syncLayers(map: MapLibreMap, layers: MapLayer[], resultsAt = 0, 
   for (const w of wanted) {
     const placed = placedOverlays.get(w.lyrId);
     if (!placed || !map.getLayer(w.lyrId)) continue;
-    if (placed.visible !== w.visible) setVisibility(map, w.lyrId, w.visible);
-    if (placed.opacity !== w.opacity) map.setPaintProperty(w.lyrId, 'raster-opacity', w.opacity);
+    if (placed.visible !== w.visible) for (const part of placed.parts) setVisibility(map, part, w.visible);
+    if (placed.opacity !== w.opacity) setOpacityOf(map, w.lyrId, placed, w.opacity);
     placed.visible = w.visible;
     placed.opacity = w.opacity;
   }

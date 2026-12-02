@@ -1,4 +1,4 @@
-# The watcher of M6-09 (deploy/monitoring/watch.sh; docs/betrieb.md §12). Started by earthx-watch.timer; installed by
+# The watcher of M6-09 (deploy/monitoring/watch.sh; docs/betrieb.md §13). Started by earthx-watch.timer; installed by
 # deploy/setup.sh. As earthx: in the group docker (containers, Postgres) and here in systemd-journal (events of
 # mdadm and smartd, tag earthx-hw). Exit 1 (critical) and 3 (warnings) are findings, not a failure of the unit.
 [Unit]

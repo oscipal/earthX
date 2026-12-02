@@ -669,11 +669,20 @@ services:
   worker:
     build:
       context: ./backend
-      target: app
+      # adr/0039 A4 F1: the stage with `ogr2ogr` and `tippecanoe` for the vector import of the display way.
+      target: worker
     # M3-16: see the `api` service above — same reason for `--no-access-log`.
     command: ["uvicorn", "earthx.jobs.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
     ports:
       - "8002:8000"
+    # A4 F2 (Otto, 01.12.2026): a fixed limit, without swap above it, that a laptop with 16 GB runs safely: Docker
+    # Desktop gives Linux half of it, and postgres, api, tiler and the object store need about 2 GB of the 8
+    # (docs/plans/anzeige/a4-vektor.md §12). The core of a vector import ends its tool above 4 GB itself
+    # (`memory_limit`); this limit is the wall behind it, for the runs of the users as well.
+    mem_limit: ${EARTHX_WORKER_MEMORY:-6g}
+    memswap_limit: ${EARTHX_WORKER_MEMORY:-6g}
+    # An init as PID 1 reaps what the children of the imports leave (uvicorn does not).
+    init: true
     # M4-08a (adr/0013 §5.3): on SIGTERM the supervisor ends its children and gives
     # their runs back, which takes a few seconds; compose's default of 10 s is
     # too tight for several slots.

@@ -1,0 +1,31 @@
+# Approval of a run of the harvest (adr/0033 §8; M5-20 plan §12), written by `discovery report`. Check the sample in
+# the report beside this file: open each link, compare licence, publisher, access, extent and that it is geodata; set
+# `ok: true` or `ok: false` for every entry. Then set `decision` (approved or rejected) and `decided_on` (the day).
+# `excluded_rules` takes licence rules whose entries stay out; `revoked_on` hides again what this file published.
+# `excluded_entries` are entries with a warning sign (M5-67 plan §5, in the report); they stay out and wait.
+# Only entries whose own link passed the automatic check become visible (M5-67 plan §4). Never a name, an address or the words of a request here: the repository is public.
+source_id: fsdi-stac
+batch_id: 25
+fingerprint: b5e50fb1e567febadb9d8ddc4970404c1973db9d262e1322a0c5384dd1e6c8b9
+created_on: 2026-12-01
+entries: 3
+decision: approved
+decided_on: 2026-12-01
+excluded_rules: []
+revoked_on: null
+sample:
+- dataset_id: fsdi-stac.ch.swisstopo.geologie-swissbedrock
+  why: all
+  title: swissBEDROCK3D
+  source_url: https://data.geo.admin.ch/browser/index.html#/collections/ch.swisstopo.geologie-swissbedrock
+  license_rule: fsdi-stac/Federal Office of Topography swisstopo/swisstopo-ogd
+  ok: true
+  check:
+    outcome: passed
+    reason: ok
+    status: 200
+    final_host: data.geo.admin.ch
+excluded_entries:
+- fsdi-stac.ch.bafu.hydrologie-hochwasserstatistik
+- fsdi-stac.ch.bafu.hydrologie-niedrigwasserstatistik
+decided_by: rules

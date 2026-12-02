@@ -17,7 +17,7 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 SCRIPT = REPO / "deploy" / "ship.sh"
-IMAGES = ("postgres", "app", "search", "frontend")
+IMAGES = ("postgres", "app", "worker", "search", "frontend")
 HOST = "deploy-target.invalid"  # .invalid never resolves (RFC 2606)
 KEY = "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAA-of-the-test\n-----END OPENSSH PRIVATE KEY-----"
 KNOWN = "earthx-prod ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOfTheTestOnly0123456789abcdefABCDEF"
@@ -131,6 +131,8 @@ def test_the_exit_code_of_release_sh_comes_through(stub: Path, code: int) -> Non
         {"RELEASE_COMMIT": "c" * 39},
         {"IMAGE_APP": "ghcr.io/owner/earthx-app:latest"},
         {"IMAGE_SEARCH": ref("app")},
+        {"IMAGE_WORKER": None},
+        {"IMAGE_WORKER": ref("app")},
         {"IMAGE_FRONTEND": ref("frontend") + " status"},
         {"DEPLOY_HOST": "server; id"},
         {"DEPLOY_HOST": "-oProxyCommand=id"},

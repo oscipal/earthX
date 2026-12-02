@@ -15,5 +15,39 @@ kind: api
 access: public
 index_updated: '2022-02-24T21:58:16.563Z'
 known_as: null
-check: null
+check:
+  result: passed
+  checked_on: 2026-12-01
+  stac_version: 1.0.0
+  conformance:
+  - http://www.opengis.net/spec/ogcapi-common-1/1.0/conf/simple-query
+  - http://www.opengis.net/spec/ogcapi-features-1/1.0/conf/core
+  - http://www.opengis.net/spec/ogcapi-features-1/1.0/conf/geojson
+  - http://www.opengis.net/spec/ogcapi-features-1/1.0/conf/oas30
+  - https://api.stacspec.org/v1.0.0/collection-search
+  - https://api.stacspec.org/v1.0.0/collection-search#free-text
+  - https://api.stacspec.org/v1.0.0/collection-search#sort
+  - https://api.stacspec.org/v1.0.0/core
+  - https://api.stacspec.org/v1.0.0/item-search
+  - https://api.stacspec.org/v1.0.0/item-search#context
+  - https://api.stacspec.org/v1.0.0/item-search#features
+  - https://api.stacspec.org/v1.0.0/item-search#fields
+  - https://api.stacspec.org/v1.0.0/item-search#query
+  - https://api.stacspec.org/v1.0.0/item-search#sort
+  - https://api.stacspec.org/v1.0.0/ogcapi-features
+  capabilities:
+    core: true
+    collections: true
+    item_search: true
+    filter: false
+    cql2_json: false
+    cql2_text: false
+    query: true
+    sort: true
+    fields: true
+    collection_search: true
+    free_text: true
+  search_methods: []
+  root_type: Catalog
+  children: 14
 decision: pending

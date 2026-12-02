@@ -32,7 +32,7 @@ def test_base_image_is_pinned_by_digest() -> None:
 
 
 def test_runner_builds_on_app_and_is_the_last_stage() -> None:
-    assert [name for _, name in FROM_LINES] == ["app", "model-files", "search", "runner"]
+    assert [name for _, name in FROM_LINES] == ["app", "model-files", "search", "worker", "runner"]
     assert dict((name, base) for base, name in FROM_LINES)["runner"] == "app"
 
 
@@ -79,6 +79,29 @@ def test_every_compose_build_of_the_backend_names_its_stage() -> None:
     # the two with the model are among it keeps the check from passing on an empty set after a rename.
     with_model = {"api", "catalog-load"}
     assert with_model < set(backend)
+    # `worker` builds the stage with the tools of the vector import (A4 F1).
     assert {name: b.get("target") for name, b in backend.items()} == {
-        name: "search" if name in with_model else "app" for name in backend
+        name: "search" if name in with_model else "worker" if name == "worker" else "app" for name in backend
     }
+
+
+def test_only_the_worker_stage_carries_the_tools_of_the_vector_import() -> None:
+    """A4 F1: `ogr2ogr` and `tippecanoe` for the worker alone; the runner, `api` and the harvest stay without them."""
+    assert dict((name, base) for base, name in FROM_LINES)["worker"] == "app"
+    assert re.search(r"apt-get install --no-install-recommends -y gdal-bin tippecanoe\b", _stage("worker"))
+    for stage in ("app", "search", "runner"):
+        # The comment above a stage belongs to the text of the stage before it; only the instructions count.
+        instructions = "\n".join(line for line in _stage(stage).splitlines() if not line.lstrip().startswith("#"))
+        assert "gdal-bin" not in instructions and "tippecanoe" not in instructions, stage
+
+
+def test_the_app_stage_brings_every_library_the_tool_layer_would_upgrade() -> None:
+    """adr/0016, Nachtrag A4: `gdal-bin` would upgrade `zlib1g`, which the GDAL of the rasterio wheel loads.
+
+    Named in the stage `app`, it is current in the runner as well; the CI step compares the packages of both images.
+    """
+    instructions = "\n".join(line for line in _stage("app").splitlines() if not line.lstrip().startswith("#"))
+    assert re.search(r"apt-get install --no-install-recommends -y curl libexpat1 zlib1g\b", instructions)
+    workflow = (REPO / ".github" / "workflows" / "ci.yml").read_text()
+    assert "layers differ" not in workflow
+    assert "dpkg-query" in workflow and "the tool layer changes packages of the runner" in workflow

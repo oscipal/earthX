@@ -1,0 +1,210 @@
+{
+ "collection": {
+  "description": "The map shows the precipitation sum (in mm) for the months April to August calculated for the period 2070-2099. The precipitation anomalies of the climate scenario were added to the map «Precipitation April-August 1981-2010», derived from the standard value maps for precipitation from MeteoSwiss. Among the representative concentration pathways, RCP 2.6 with the model combination DMI_HIRHAM_ECEARTH_EUR11 was selected as a projection for slight climate change (NCCS 2018; Provision of the data by Remund et al. 2020) for the calculation of the precipitation sum in the future. The resulting map has a spatial resolution of 25 m x 25 m. It was used for modelling altitudinal belts of forest vegetation.",
+  "earthx:access": {
+   "account": "none",
+   "account_provider": null,
+   "delivery": "download"
+  },
+  "earthx:category": "other",
+  "earthx:coverage_states": null,
+  "earthx:data_kind": "raster",
+  "earthx:distributions": [],
+  "earthx:entry": "listed",
+  "earthx:extent_basis": "source",
+  "earthx:legal_note": null,
+  "earthx:legal_status": "cleared",
+  "earthx:license_flags": {
+   "attribution_modified": null,
+   "attribution_required": false,
+   "attribution_unmodified": null,
+   "commercial_use": true,
+   "derivatives": true,
+   "distribution": true,
+   "name": "opendata.swiss: Freie Nutzung",
+   "share_alike": false,
+   "spdx_id": null,
+   "terms_notice": null,
+   "terms_url": null,
+   "tier": "catalog",
+   "url": "https://opendata.swiss/en/terms-of-use#terms_open"
+  },
+  "earthx:listing": {
+   "approved_on": "2026-11-27",
+   "license_rule": "fsdi-stac/Federal Office for the Environment FOEN/opendata-swiss-open",
+   "publisher": "Federal Office for the Environment FOEN",
+   "source_id": "fsdi-stac",
+   "source_key": "ch.bafu.wald-niederschlag_april_august_2085_gering",
+   "source_rank": 1,
+   "source_url": "https://data.geo.admin.ch/browser/index.html#/collections/ch.bafu.wald-niederschlag_april_august_2085_gering"
+  },
+  "earthx:maturity": "stable",
+  "extent": {
+   "spatial": {
+    "bbox": [
+     [
+      5.96,
+      45.82,
+      10.49,
+      47.81
+     ]
+    ]
+   },
+   "temporal": {
+    "interval": [
+     [
+      "2021-01-01T00:00:00Z",
+      "2021-01-01T00:00:00Z"
+     ]
+    ]
+   }
+  },
+  "id": "fsdi-stac.ch.bafu.wald-niederschlag_april_august_2085_gering",
+  "keywords": [
+   "other"
+  ],
+  "license": "proprietary",
+  "links": [
+   {
+    "href": "https://data.geo.admin.ch/browser/index.html#/collections/ch.bafu.wald-niederschlag_april_august_2085_gering",
+    "rel": "via",
+    "title": "Source"
+   },
+   {
+    "href": "https://opendata.swiss/en/terms-of-use#terms_open",
+    "rel": "license",
+    "title": "opendata.swiss: Freie Nutzung"
+   }
+  ],
+  "providers": [
+   {
+    "name": "Federal Office for the Environment FOEN",
+    "roles": [
+     "licensor"
+    ]
+   }
+  ],
+  "stac_extensions": [],
+  "stac_version": "1.0.0",
+  "title": "Precipitation sum April-August, period 2070-2099, Scenario RCP 2.6",
+  "type": "Collection"
+ },
+ "items": [
+  {
+   "assets": {
+    "wald-niederschlag_april_august_2085_gering_2056.tif": {
+     "created": "2022-09-05T14:42:54.446529Z",
+     "file:checksum": "12207ff1a67efc136213bea4c15dfa5dec62c3eed8ccb5a15a176c34ea01727e5276",
+     "href": "https://data.geo.admin.ch/ch.bafu.wald-niederschlag_april_august_2085_gering/wald-niederschlag_april_august_2085_gering/wald-niederschlag_april_august_2085_gering_2056.tif",
+     "proj:epsg": 2056,
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2025-01-18T13:19:09.275308Z"
+    }
+   },
+   "bbox": [
+    5.96,
+    45.82,
+    10.49,
+    47.81
+   ],
+   "collection": "ch.bafu.wald-niederschlag_april_august_2085_gering",
+   "geometry": {
+    "coordinates": [
+     [
+      [
+       5.96,
+       45.82
+      ],
+      [
+       5.96,
+       47.81
+      ],
+      [
+       10.49,
+       47.81
+      ],
+      [
+       10.49,
+       45.82
+      ],
+      [
+       5.96,
+       45.82
+      ]
+     ]
+    ],
+    "type": "Polygon"
+   },
+   "id": "wald-niederschlag_april_august_2085_gering",
+   "links": [
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.bafu.wald-niederschlag_april_august_2085_gering/items/wald-niederschlag_april_august_2085_gering",
+     "rel": "self"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/",
+     "rel": "root"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.bafu.wald-niederschlag_april_august_2085_gering",
+     "rel": "parent"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.bafu.wald-niederschlag_april_august_2085_gering",
+     "rel": "collection"
+    },
+    {
+     "href": "https://data.geo.admin.ch/browser/index.html#/collections/ch.bafu.wald-niederschlag_april_august_2085_gering/items/wald-niederschlag_april_august_2085_gering",
+     "rel": "alternate",
+     "title": "STAC Browser",
+     "type": "text/html"
+    }
+   ],
+   "properties": {
+    "created": "2022-09-05T14:40:38.776868Z",
+    "datetime": "2021-01-01T00:00:00Z",
+    "title": "Precipitation April-August 2085, RCP 2.6",
+    "updated": "2025-01-18T13:19:09.275308Z"
+   },
+   "stac_version": "1.0.0",
+   "type": "Feature"
+  }
+ ],
+ "verify": {
+  "account": "none",
+  "checked_on": "2026-12-01",
+  "data_region": null,
+  "files": [
+   {
+    "accept_ranges": "bytes",
+    "cors": "any",
+    "final_host": "data.geo.admin.ch",
+    "format": {
+     "format": "cog",
+     "tiff": {
+      "bands": 1,
+      "data_type": "float32",
+      "epsg": 2056,
+      "height": 8827,
+      "nodata": "-3.40282306073709653e+38",
+      "overviews": 6,
+      "tile_size": [
+       512,
+       512
+      ],
+      "tiled": true,
+      "width": 13939
+     }
+    },
+    "href": "https://data.geo.admin.ch/ch.bafu.wald-niederschlag_april_august_2085_gering/wald-niederschlag_april_august_2085_gering/wald-niederschlag_april_august_2085_gering_2056.tif",
+    "length": 358397147,
+    "media_type": "image/tiff",
+    "outcome": "passed",
+    "partial": true,
+    "reason": "ok",
+    "status": 206
+   }
+  ],
+  "items": 1
+ }
+}

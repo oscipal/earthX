@@ -1,4 +1,4 @@
-# Beszel on the server (M6-09 PR 2; docs/plans/m6/m6-09-ueberwachung.md §4.2; docs/betrieb.md §12.1): a view of CPU,
+# Beszel on the server (M6-09 PR 2; docs/plans/m6/m6-09-ueberwachung.md §4.2; docs/betrieb.md §13.1): a view of CPU,
 # memory, disks and containers with history. A project of its own beside the platform, so a deploy or a rollback of
 # release.sh never touches it, and it keeps running while the platform is down.
 #
