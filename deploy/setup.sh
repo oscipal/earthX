@@ -164,7 +164,7 @@ grep -qx "forcecommand $RELEASE_COMMAND" <<<"$(sshd -T -C "user=$SERVICE_USER,ho
   || die "sshd does not force release.sh for $SERVICE_USER"
 
 # --- 5. Host firewall -------------------------------------------------------------------------------------------
-step "5/12 firewall of the host: table inet earthx (22 limited, 80, 443)"
+step "5/12 firewall of the host: table inet earthx (22 limited, 80, 443); outbound IPv4 first"
 nft -c -f "$HERE/firewall/host.nft"
 changed=0
 put /etc/earthx/firewall.nft 0644 <"$HERE/firewall/host.nft" && changed=1
@@ -178,6 +178,17 @@ systemctl daemon-reload
 systemctl enable -q earthx-firewall.service
 if [ "$changed" -eq 1 ] || ! systemctl -q is-active earthx-firewall.service; then systemctl restart earthx-firewall.service; fi
 nft list chain inet earthx input >/dev/null
+# M6-11 (Q7 = 1): programs of the host with glibc (git, apt, curl) take IPv4 first where a name has both; GitHub has
+# IPv4 only, and the containers that read sources have IPv4 only (docs/betrieb.md, "Ausgehende Anfragen"). Written
+# whole: once one precedence line exists, glibc uses only the table of the file (gai.conf(5)).
+put /etc/gai.conf 0644 <<'EOF' || true
+# EarthX (M6-11, deploy/setup.sh): IPv4 before IPv6. glibc's default table (RFC 3484) but for ::ffff:0:0/96.
+precedence ::1/128       50
+precedence ::/0          40
+precedence 2002::/16     30
+precedence ::/96         20
+precedence ::ffff:0:0/96 100
+EOF
 
 # --- 6. Time ----------------------------------------------------------------------------------------------------
 step "6/12 time: UTC, synchronised"

@@ -1,0 +1,243 @@
+"""The page for operators of the sources, /about/crawler (M6-11, docs/plans/m6/m6-11-ausgehende-ip.md §3.1).
+
+deploy/proxy/about/crawler.html is a template of Caddy, read as text: Docker never runs in the CI's test jobs
+(adr/0002 §1); deploy/proxy/check.sh renders it with Caddy, also from a hosts.yaml full of what HTML must escape.
+Here: every value goes out escaped, every number the page states is the code's, the steps it says read robots.txt
+are the ones that do, every function that builds a Policy is on it, and its User-Agent is the one compose.prod.yaml
+sets.
+"""
+
+from __future__ import annotations
+
+import ast
+import dataclasses
+import re
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+import yaml
+
+from earthx.catalog.hosts import HostLimit
+from earthx.discovery import display_run, harvest, linkcheck, propose, registers
+from earthx.gateway import client
+from earthx.gateway.policy import Policy
+from earthx.readers import access, mapimage, vector_source
+from tests.compose.test_compose_prod import PROD, USER_AGENT, _environment
+from tests.compose.test_proxy import CADDYFILE, CHECK, ENV, STATIC_PAGES
+
+REPO = Path(__file__).resolve().parents[3]
+PAGE_FILE = "deploy/proxy/about/crawler.html"
+PAGE = (REPO / PAGE_FILE).read_text(encoding="utf-8")
+BACKEND = REPO / "backend"
+
+# A template action: `{{ … }}`, with or without Go's trim markers.
+ACTION = re.compile(r"\{\{-?\s*(.*?)\s*-?\}\}", re.S)
+# Actions that print nothing: comments, assignments and control words.
+SILENT = re.compile(r"^(/\*.*\*/|\$\w+ := .+|range .+|if .+|else|end)$", re.S)
+# What a number in the text may be without coming from the code: the RFC of robots.txt and status codes.
+FIXED_NUMBERS = {"9309", "421", "429"}
+# Builders of a Policy the page need not name, each with its reason.
+NOT_ON_THE_PAGE = {"earthx.gateway.policy:policy_from_env": "the gateway's builder from the environment; no process uses it"}
+
+
+def _actions(text: str) -> list[str]:
+    return ACTION.findall(text)
+
+
+def _outputs(text: str) -> list[str]:
+    return [action for action in _actions(text) if not SILENT.match(action)]
+
+
+def _unescaped(text: str) -> list[str]:
+    return [action for action in _outputs(text) if not action.endswith("| html")]
+
+
+def _number(value: float | int) -> str:
+    return str(int(value)) if float(value).is_integer() else str(value)
+
+
+def _same(values: list[float | int]) -> str:
+    assert len(set(values)) == 1, values
+    return _number(values[0])
+
+
+# --- escaping ---------------------------------------------------------------------------------------------------
+
+
+def test_every_value_the_page_prints_is_escaped() -> None:
+    """Caddy's templates are Go's text/template: nothing is escaped unless the template says so."""
+    assert _outputs(PAGE), "the page prints no value at all"
+    assert _unescaped(PAGE) == []
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "<td>{{ $host }}</td>",
+        "<td>{{ $limit.connections | printf \"%v\" }}</td>",
+        '<a href="mailto:{{ env "EARTHX_CONTACT" }}">',
+        "{{- $limit.reason -}}",
+    ],
+)
+def test_a_value_without_html_is_caught(line: str) -> None:
+    assert _unescaped(PAGE + line)
+
+
+# --- values from outside ----------------------------------------------------------------------------------------
+
+
+def _page_variables() -> set[str]:
+    return set(re.findall(r'env "([A-Z0-9_]+)"', PAGE))
+
+
+def test_the_page_reads_what_the_proxy_service_and_the_check_set() -> None:
+    variables = _page_variables()
+    assert variables == {"EARTHX_PUBLIC_NAME", "EARTHX_DOMAIN", "EARTHX_CONTACT", "EARTHX_SERVER_NAME"}
+    assert variables <= set(PROD["proxy"]["environment"])
+    assert variables <= set(CHECK["services"]["check"]["environment"])
+    assert set(ENV.findall(CADDYFILE)) | variables == set(PROD["proxy"]["environment"])
+
+
+def test_the_page_reads_one_file_the_proxy_mounts() -> None:
+    assert re.findall(r'readFile "([^"]+)"', PAGE) == ["catalog/hosts.yaml"]
+    assert "include" not in PAGE and "httpInclude" not in PAGE
+    assert "./backend/catalog:/var/www/catalog:ro" in PROD["proxy"]["volumes"]
+    assert "../../backend/catalog:/check/catalog:ro" in CHECK["services"]["check"]["volumes"]
+    assert "./about:/var/www/about:ro" in CHECK["services"]["check"]["volumes"]
+    assert STATIC_PAGES["/about/crawler"] == PAGE_FILE
+
+
+def test_the_table_shows_limits_only_never_the_reason() -> None:
+    """A reason in hosts.yaml names plans, decisions and people; the page shows the numbers."""
+    shown = set(re.findall(r"\$limit\.(\w+)", PAGE))
+    assert shown == {"connections", "interval_s", "timeout_s"}
+    assert shown <= {field.name for field in dataclasses.fields(HostLimit)} - {"reason"}
+    assert "reason" not in PAGE
+
+
+def test_the_page_names_no_person_address_or_domain() -> None:
+    assert "@" not in PAGE, "the contact comes from EARTHX_CONTACT"
+    assert "Otto" not in PAGE
+    assert not re.search(r"\b\d{1,3}(\.\d{1,3}){3}\b", PAGE)
+    hrefs = re.findall(r'href="([^"]*)"', PAGE)
+    assert hrefs
+    for href in hrefs:
+        assert href.startswith(("https://github.com/oscipal/earthX", "mailto:{{")), href
+
+
+def test_the_user_agent_on_the_page_is_the_one_of_compose() -> None:
+    assert re.search(r'\$name := env "EARTHX_PUBLIC_NAME"', PAGE)
+    assert re.search(r'\$domain := env "EARTHX_DOMAIN"', PAGE)
+    shown = "<code>{{ $name | html }}/&lt;release&gt; (+https://{{ $domain | html }}/about/crawler)</code>"
+    assert shown in PAGE
+    assert USER_AGENT.fullmatch(_environment("api")["EARTHX_USER_AGENT"])
+
+
+def test_the_hosts_file_has_the_shape_the_template_reads() -> None:
+    hosts = yaml.safe_load((BACKEND / "catalog" / "hosts.yaml").read_text(encoding="utf-8"))
+    assert list(hosts) == ["hosts"]
+    assert hosts["hosts"] and all("connections" in limit for limit in hosts["hosts"].values())
+
+
+# --- numbers from the code --------------------------------------------------------------------------------------
+
+
+def _expected_numbers() -> dict[str, str]:
+    none: frozenset[str] = frozenset()
+    one_by_one = [
+        registers.root_policy(none, {}),
+        propose.file_policy(none, {}),
+        linkcheck.link_policy(none, {}, SimpleNamespace(max_page_bytes=1024)),  # type: ignore[arg-type]
+        display_run.display_policy(none, {}, probe=True, max_bytes=1024),
+    ]
+    tiles = [display_run.display_policy(none, {}, probe=False, max_bytes=1024), mapimage.map_image_policy(none)]
+    assert all(policy.min_interval_s == 0 for policy in tiles)
+    assert Policy(allowed_hosts=none).retry_rate_limited, "a visitor's reads try a 429 again"
+    return {
+        "unlisted.connections": _same([policy.max_connections_per_host for policy in one_by_one]),
+        "unlisted.interval_s": _same([policy.min_interval_s for policy in one_by_one]),
+        "unlisted.tile_connections": _same([policy.max_connections_per_host for policy in tiles]),
+        "robots.max_crawl_delay_s": _number(client.MAX_CRAWL_DELAY_S),
+        "robots.cache_hours": _number(client.ROBOTS_MAX_AGE_S / 3600),
+        "harvest.backoff_first_min": _number(harvest.BACKOFF_FIRST_S / 60),
+        "harvest.backoff_max_min": _number(harvest.BACKOFF_MAX_S / 60),
+        "harvest.backoff_budget_min": _number(harvest.BACKOFF_BUDGET_S / 60),
+        "jobs.connections": _number(access.read_access_for(["https://data.example.org/a.tif"]).policy.max_connections_per_host),
+        "vector.interval_s": _number(vector_source.SPACING_S),
+        "vector.max_crawl_delay_s": _number(vector_source.MAX_CRAWL_DELAY_S),
+        "interactive.max_attempts": _number(client.MAX_ATTEMPTS),
+        "interactive.max_retry_after_s": _number(client.MAX_RETRY_AFTER_S),
+    }
+
+
+def _stated(text: str) -> dict[str, str]:
+    pairs = re.findall(r'<span data-from="([a-z_.]+)">([^<]*)</span>', text)
+    keys = [key for key, _ in pairs]
+    assert len(keys) == len(set(keys)), "a number stated twice"
+    return dict(pairs)
+
+
+def test_every_number_on_the_page_is_the_codes() -> None:
+    assert _stated(PAGE) == _expected_numbers()
+
+
+def test_a_number_changed_on_the_page_fails() -> None:
+    changed = PAGE.replace('<span data-from="robots.cache_hours">24</span>', '<span data-from="robots.cache_hours">12</span>')
+    assert changed != PAGE
+    assert _stated(changed) != _expected_numbers()
+
+
+def _loose_numbers(text: str) -> set[str]:
+    """Numbers in the text outside the checked elements, the template and the tags."""
+    text = re.sub(r'<span data-from="[^"]*">[^<]*</span>', "", text)
+    text = re.sub(r"\{\{.*?\}\}", "", text, flags=re.S)
+    text = re.sub(r"<[^>]*>", "", text)
+    text = re.sub(r"\b[45]xx\b", "", text)
+    return set(re.findall(r"\b\d+\b", text))
+
+
+def test_no_number_on_the_page_escapes_the_check() -> None:
+    assert _loose_numbers(PAGE) <= FIXED_NUMBERS
+
+
+def test_a_number_written_by_hand_is_caught() -> None:
+    assert _loose_numbers(PAGE + "<p>We wait 5 seconds.</p>") - FIXED_NUMBERS == {"5"}
+
+
+# --- robots.txt -------------------------------------------------------------------------------------------------
+
+
+def _policy_builders() -> dict[str, bool]:
+    """`module:function` of every function in backend/earthx that builds a Policy, and whether it obeys robots.txt
+    (the default of Policy, False, where it does not say)."""
+    found: dict[str, bool] = {}
+    for path in sorted((BACKEND / "earthx").rglob("*.py")):
+        module = ".".join(path.relative_to(BACKEND).with_suffix("").parts)
+        for function in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            for call in ast.walk(function):
+                if not (isinstance(call, ast.Call) and isinstance(call.func, ast.Name) and call.func.id == "Policy"):
+                    continue
+                name = f"{module}:{function.name}"
+                obeys = False
+                for keyword in call.keywords:
+                    if keyword.arg == "obey_robots":
+                        assert isinstance(keyword.value, ast.Constant), name
+                        obeys = bool(keyword.value.value)
+                found[name] = found.get(name, False) or obeys
+    assert not Policy.__dataclass_fields__["obey_robots"].default, "the default this reads into a missing keyword"
+    return found
+
+
+def _named(attribute: str) -> set[str]:
+    return {name for value in re.findall(rf'{attribute}="([^"]+)"', PAGE) for name in value.split()}
+
+
+def test_every_way_we_fetch_is_on_the_page_with_its_robots_txt() -> None:
+    """A step that builds a Policy and is not on the page, or is on it under the wrong heading, fails here."""
+    found = {name: obeys for name, obeys in _policy_builders().items() if name not in NOT_ON_THE_PAGE}
+    assert set(NOT_ON_THE_PAGE) <= set(_policy_builders())
+    assert _named("data-robots") == {name for name, obeys in found.items() if obeys}
+    assert _named("data-no-robots") == {name for name, obeys in found.items() if not obeys}
