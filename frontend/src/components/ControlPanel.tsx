@@ -363,8 +363,10 @@ function DatasetPicker() {
     () => addedDatasetIds.flatMap((id) => allDatasets.filter((d) => d.id === id)),
     [allDatasets, addedDatasetIds],
   );
-  // "Map images" stands before the datasets, so a dataset's place on the pages is one more than its place among them.
-  const first = 1;
+  // "Map images" stands before the datasets (while it is in "Search and area", F1), so a dataset's place on the pages is one more than its place among them.
+  const mapImagesAdded = useAppStore((s) => s.mapImagesAdded);
+  const first = mapImagesAdded ? 1 : 0;
+  const mapImagesTile: (typeof MAP_IMAGES)[] = mapImagesAdded ? [MAP_IMAGES] : [];
   const selectedDatasetIds = useAppStore((s) => s.selectedDatasetIds);
   const anchorId = useAppStore((s) => s.lastPickedDatasetId ?? s.selectedDatasetIds[0] ?? null);
   const toggle = useAppStore((s) => s.toggleDatasetSelected);
@@ -387,7 +389,7 @@ function DatasetPicker() {
     if (index >= 0) setPage(pageOf(index + first, pageSize));
   }
   // "Add dataset" (Otto, 16.11.2026) stands after the datasets and counts like one of them on the pages.
-  const tiles: (DatasetOption | typeof ADD_DATASET | typeof MAP_IMAGES)[] = [MAP_IMAGES, ...datasets, ADD_DATASET];
+  const tiles: (DatasetOption | typeof ADD_DATASET | typeof MAP_IMAGES)[] = [...mapImagesTile, ...datasets, ADD_DATASET];
   const pages = pageCount(tiles.length, pageSize);
   const shownPage = Math.min(page, pages - 1);
   const drawnRows = Math.min(rows, Math.ceil(tiles.length / DATASETS_PER_ROW));

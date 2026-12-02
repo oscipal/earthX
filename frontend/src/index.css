@@ -3433,6 +3433,9 @@ button.pm-open:hover {
 .catalogue-entry[aria-current='true'] .catalogue-entry-name {
   color: var(--accent);
 }
+.catalogue-entry-name.plain {
+  cursor: default;
+}
 .catalogue-entry-title {
   overflow-wrap: anywhere;
 }
