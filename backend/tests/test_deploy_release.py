@@ -30,7 +30,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from tests.test_deploy_check_secrets import Secrets, _assert_no_value_in, box  # noqa: F401 (box is a fixture)
+from tests.test_deploy_check_secrets import Secrets, box  # noqa: F401 (box is a fixture)
 
 REPO = Path(__file__).resolve().parents[2]
 SCRIPT = REPO / "deploy" / "release.sh"
@@ -38,6 +38,8 @@ CHECK_SECRETS = REPO / "deploy" / "check-secrets.sh"
 PROD = REPO / "compose.prod.yaml"
 IMAGES = ("postgres", "app", "worker", "search", "frontend")
 DOMAIN = "platform.invalid"
+#: The shortest part of a value that must not appear in the output.
+WHOLE_PART = 16
 GITHUB = "https://github.com/Owner/earthX"
 
 DOCKER_STUB = r'''#!PYTHON
@@ -171,7 +173,7 @@ class Release:
         output, _ = process.communicate(timeout=60)
         assert DOMAIN not in output, "the domain in the output"
         assert "release.sh: line" not in output, output
-        _assert_no_value_in(output, self.box.values.values())
+        _assert_no_whole_value_in(output, self.box.values.values())
         return subprocess.CompletedProcess(process.args, process.returncode, output, "")
 
     def deploy(self, commit: str, tag: str, ssh: bool = False) -> subprocess.CompletedProcess[str]:
@@ -225,6 +227,31 @@ def _git_env() -> dict[str, str]:
         "GIT_CONFIG_GLOBAL": "/dev/null",
         "GIT_CONFIG_SYSTEM": "/dev/null",
     }
+
+
+def _assert_no_whole_value_in(output: str, values: object) -> None:
+    """No value of a secret in the output, nor a part of one between `:` or spaces (pgpass, basic auth).
+
+    Not the windows of 6 characters of `test_deploy_check_secrets.py`: release.sh prints commits and digests in hex,
+    and the hex password shared such a window with one of them by chance, about once in a few hundred runs (M6-09).
+    Every value of the fixture `box` is at least 20 characters long, so each is checked whole; shorter parts (`postgres`,
+    `5432`, the user) are names, not secrets.
+    """
+    assert "$2a$" not in output and "$2b$" not in output and "$2y$" not in output, "a bcrypt hash in the output"
+    for value in values:  # type: ignore[attr-defined]
+        for part in re.split(r"[\s:]+", value):
+            if len(part) >= WHOLE_PART:
+                assert part not in output, "a value of a secret in the output"
+
+
+def test_the_check_of_the_output_finds_a_value_and_ignores_shared_hex() -> None:
+    # The run that failed: six characters of the password were part of the commit by chance.
+    password = "e347e6" + "0" * 58
+    _assert_no_whole_value_in("release: deploy de347e649b641342bbeccfe82d8c5a3987b0f975", [password])
+    with pytest.raises(AssertionError):
+        _assert_no_whole_value_in(f"leaked {password}", [password])
+    with pytest.raises(AssertionError):
+        _assert_no_whole_value_in("pgpass postgres:5432:earthx:earthx:" + password, [f"postgres:5432:x:y:{password}"])
 
 
 def _commit(repo: Path, message: str, files: dict[str, str]) -> str:

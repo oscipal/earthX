@@ -1,0 +1,12 @@
+# Every 5 minutes, two minutes off the full hour: the reboot timer (04:00, M6-05) and the backup (01:15, M6-08) start
+# on other minutes. The heartbeats expect a signal every 5 minutes with a grace of 10 (docs/betrieb.md §10.4).
+[Unit]
+Description=EarthX watch every 5 minutes
+
+[Timer]
+OnCalendar=*:2/5
+AccuracySec=10s
+Persistent=false
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,354 @@
+#!/usr/bin/env bash
+# The watcher of the server (M6-09; docs/plans/m6/m6-09-ueberwachung.md §5; docs/betrieb.md §13).
+#
+#   earthx-watch [--dry-run] [--extra-disk <path>]... | ack hw
+#
+# Checks the platform and the host and reports on two heartbeats of the external service: `watch_critical`
+# (services, disk, data checksums, RAID and SMART, certificate, deploy) and `watch_warning` (pending reboot, schedule,
+# inodes, a lock held long). Each gets its own signal on every run, the critical one first: `ok` when its class has no
+# finding, `fail` with one line per finding otherwise, so a critical finding never waits behind an open warning.
+# When the critical `fail` does not reach the service, the lines go straight to ntfy.sh, at most once an hour (P11).
+# Run by earthx-watch.timer every 5 minutes as earthx; by hand: sudo -u earthx earthx-watch.
+#
+# --dry-run checks and prints, without a signal. --extra-disk checks one more file system whatever its type (the
+# acceptance test with a small tmpfs, docs/betrieb.md §10.4). `ack hw` clears the events of mdadm and smartd that
+# stay reported until then.
+#
+# The output and the bodies name services, mount points, arrays, devices and counts: no value of a secret, no
+# domain, no address. Exit 0: nothing found; 1: a critical finding; 3: warnings only; 2: wrong arguments.
+set -euo pipefail
+export LC_ALL=C
+
+# The places on the server (setup.sh, release.sh); a test points them elsewhere.
+SECRETS=${EARTHX_WATCH_SECRETS:-/etc/earthx/secrets}
+STATE=${EARTHX_WATCH_STATE:-${STATE_DIRECTORY:-/var/lib/earthx/watch}}
+RELEASE_STATE=${EARTHX_WATCH_RELEASE:-/var/lib/earthx/release}
+LOCK=${EARTHX_WATCH_LOCK:-/run/lock/earthx.lock}
+PROC_LOCKS=${EARTHX_WATCH_PROC_LOCKS:-/proc/locks}
+MDSTAT=${EARTHX_WATCH_MDSTAT:-/proc/mdstat}
+REBOOT_FLAG=${EARTHX_WATCH_REBOOT_FLAG:-/run/reboot-required}
+HEARTBEAT=${EARTHX_WATCH_HEARTBEAT:-/usr/local/sbin/earthx-heartbeat}
+PROJECT=earthx
+
+# The services with `restart: unless-stopped` in compose.prod.yaml; backend/tests/test_deploy_watch.py keeps both the
+# same, as for release.sh.
+SERVICES=(postgres api tiler worker harvester proxy)
+# Thresholds (plan §11a, P6 = 1). A change goes through a PR.
+DISK_PCT=80
+DISK_FREE_GIB=40
+DISK_FREE_FROM_GIB=100
+INODE_WARN_PCT=80
+INODE_CRIT_PCT=90
+CERT_DAYS=10
+REBOOT_DAYS=7
+SCHEDULE_HOURS=26
+LOCK_MINUTES=60
+FS_TYPES=' ext4 xfs btrfs '
+HW_KEEP=20
+# The way back to ntfy.sh sends at most once in this many seconds (P11 = 1).
+NTFY_EVERY=3600
+
+usage() { sed -n '4p' "$0" | sed 's/^# *//' >&2; exit 2; }
+
+dry_run=0
+extra_disks=()
+if [ "${1-}" = ack ]; then
+  if [ "$#" -ne 2 ] || [ "$2" != hw ]; then usage; fi
+  : >"$STATE/hw-pending"
+  echo 'hw events acknowledged'
+  exit 0
+fi
+while [ "$#" -gt 0 ]; do
+  case $1 in
+    --dry-run) dry_run=1; shift ;;
+    --extra-disk)
+      if [ "$#" -lt 2 ] || [ ! -d "$2" ]; then usage; fi
+      extra_disks+=("$2")
+      shift 2
+      ;;
+    *) usage ;;
+  esac
+done
+if [ ! -d "$STATE" ] || [ ! -w "$STATE" ]; then
+  echo "earthx-watch: state dir missing or not writable" >&2
+  exit 2
+fi
+
+critical=()
+warning=()
+crit() { critical+=("$*"); printf 'CRITICAL  %s\n' "$*"; }
+warn() { warning+=("$*"); printf 'WARNING   %s\n' "$*"; }
+ok() { printf 'ok        %s\n' "$*"; }
+now=$(date +%s)
+
+# setting NAME: a value of compose.env (M6-06), read in bash; no secret lives there.
+declare -A settings=()
+if [ -r "$SECRETS/compose.env" ]; then
+  while IFS= read -r line || [ -n "$line" ]; do
+    line=${line%$'\r'}
+    if [[ $line =~ ^([A-Za-z_][A-Za-z0-9_]*)=(.*)$ ]]; then
+      key=${BASH_REMATCH[1]}
+      value=${BASH_REMATCH[2]}
+      if [[ $value =~ ^\"(.*)\"$ || $value =~ ^\'(.*)\'$ ]]; then value=${BASH_REMATCH[1]}; fi
+      settings[$key]=$value
+    fi
+  done <"$SECRETS/compose.env"
+fi
+domain=${settings[EARTHX_DOMAIN]-}
+
+# --- the shared lock: a deploy or a reboot holds it exclusively ----------------------------------------------------
+# Read from /proc/locks, never taken: a watcher holding it for a moment would postpone the reboot by a day.
+exclusive_held() {
+  local dev ino key
+  if [ ! -e "$LOCK" ] || [ ! -r "$PROC_LOCKS" ]; then return 1; fi
+  dev=$(stat -c %d -- "$LOCK")
+  ino=$(stat -c %i -- "$LOCK")
+  key=$(printf '%02x:%02x:%s' $(((dev >> 8) & 0xfff)) $(((dev & 0xff) | ((dev >> 12) & 0xfff00))) "$ino")
+  awk -v key="$key" '$2 == "FLOCK" && $4 == "WRITE" && $6 == key { found = 1 } END { exit !found }' "$PROC_LOCKS"
+}
+busy=0
+if exclusive_held; then
+  busy=1
+  [ -s "$STATE/lock-since" ] || echo "$now" >"$STATE/lock-since"
+  minutes=$(((now - $(<"$STATE/lock-since")) / 60))
+  if [ "$minutes" -ge "$LOCK_MINUTES" ]; then
+    warn "lock: held exclusively for $minutes min (deploy or reboot)"
+  else
+    ok "lock: deploy or reboot running, services not checked"
+  fi
+else
+  rm -f "$STATE/lock-since"
+fi
+
+# --- services ------------------------------------------------------------------------------------------------------
+if [ "$busy" -eq 0 ]; then
+  if containers=$(docker ps -a --filter "label=com.docker.compose.project=$PROJECT" \
+    --format '{{.Label "com.docker.compose.service"}}|{{.State}}|{{.Status}}' 2>/dev/null); then
+    for service in "${SERVICES[@]}"; do
+      states=$(awk -F'|' -v s="$service" '$1 == s { print $2 "|" $3 }' <<<"$containers")
+      if [ -z "$states" ]; then
+        crit "service $service: no container"
+      elif ! running=$(grep '^running|' <<<"$states"); then
+        crit "service $service: ${states%%|*}"
+      elif grep -q '(unhealthy)' <<<"$running"; then
+        crit "service $service: unhealthy"
+      else
+        ok "service $service"
+      fi
+    done
+  else
+    crit "docker: not reachable"
+  fi
+
+  # Proxy, TLS and api through the public name, on this machine.
+  if [ -z "$domain" ]; then
+    crit "settings: EARTHX_DOMAIN not readable"
+  else
+    code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 --resolve "$domain:443:127.0.0.1" \
+      "https://$domain/health" 2>/dev/null) || true
+    if [ "$code" = 200 ]; then ok "health through the proxy"; else crit "health through the proxy: HTTP ${code:-none}"; fi
+
+    end=$(timeout 15 openssl s_client -connect 127.0.0.1:443 -servername "$domain" </dev/null 2>/dev/null \
+      | openssl x509 -noout -enddate 2>/dev/null) || true
+    if [[ $end == notAfter=* ]] && expires=$(date -d "${end#notAfter=}" +%s 2>/dev/null); then
+      days=$(((expires - now) / 86400))
+      if [ "$days" -lt "$CERT_DAYS" ]; then crit "cert: $days days left"; else ok "cert: $days days left"; fi
+    else
+      crit "cert: not readable"
+    fi
+  fi
+fi
+
+# --- disk ----------------------------------------------------------------------------------------------------------
+gib=$((1024 * 1024 * 1024))
+declare -A seen=()
+check_disk() {
+  local fstype=$1 size=$2 avail=$3 pcent=$4 ipcent=$5 target=$6 free
+  [ -z "${seen[$target]+set}" ] || return 0
+  seen[$target]=1
+  pcent=${pcent%\%}
+  [[ $pcent =~ ^[0-9]+$ && $size =~ ^[0-9]+$ && $avail =~ ^[0-9]+$ ]] || return 0
+  free=$((avail / gib))
+  if [ "$pcent" -ge "$DISK_PCT" ]; then
+    crit "disk $target: $pcent % used, $free GiB free"
+  elif [ "$size" -ge $((DISK_FREE_FROM_GIB * gib)) ] && [ "$free" -lt "$DISK_FREE_GIB" ]; then
+    crit "disk $target: $free GiB free"
+  else
+    ok "disk $target: $pcent % used, $free GiB free"
+  fi
+  if [[ $ipcent =~ ^([0-9]+)%$ ]]; then
+    ipcent=${BASH_REMATCH[1]}
+    if [ "$ipcent" -ge "$INODE_CRIT_PCT" ]; then
+      crit "inodes $target: $ipcent % used"
+    elif [ "$ipcent" -ge "$INODE_WARN_PCT" ]; then
+      warn "inodes $target: $ipcent % used"
+    fi
+  fi
+}
+DF=(df -B1 "--output=fstype,size,avail,pcent,ipcent,target")
+# df exits 1 when one mount cannot be read, and still lists the others.
+table=$("${DF[@]}" 2>/dev/null | tail -n +2) || true
+checked=0
+while read -r fstype size avail pcent ipcent target; do
+  if [[ $FS_TYPES == *" $fstype "* ]]; then
+    check_disk "$fstype" "$size" "$avail" "$pcent" "$ipcent" "$target"
+    checked=1
+  fi
+done <<<"$table"
+[ "$checked" -eq 1 ] || crit "disk: no file system found"
+for path in "${extra_disks[@]}"; do
+  row=$("${DF[@]}" -- "$path" 2>/dev/null | tail -n +2) || true
+  if [ -n "$row" ]; then
+    read -r fstype size avail pcent ipcent target <<<"$row"
+    check_disk "$fstype" "$size" "$avail" "$pcent" "$ipcent" "$target"
+  else
+    crit "disk $path: df failed"
+  fi
+done
+
+# --- Postgres: data checksums (adr/0042 §5.3, G4 = 1) and the schedule (P5 = 1) -------------------------------------
+psql_in_postgres() {
+  docker exec "$pg" sh -c 'psql -X -A -t -q -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "$1" -c "$2"' \
+    sh "$@" 2>/dev/null
+}
+pg=""
+if [ "$busy" -eq 0 ]; then
+  pg=$(docker ps -q --filter "label=com.docker.compose.project=$PROJECT" \
+    --filter "label=com.docker.compose.service=postgres" --filter status=running 2>/dev/null | head -n 1) || pg=""
+fi
+if [ -n "$pg" ]; then
+  if answer=$(psql_in_postgres 'SELECT coalesce(sum(checksum_failures), -1) FROM pg_stat_database' 'SHOW data_checksums'); then
+    failures=$(sed -n 1p <<<"$answer")
+    checksums=$(sed -n 2p <<<"$answer")
+    if [ "$failures" = -1 ] || [ "$checksums" != on ]; then
+      crit "postgres: data checksums are off"
+    elif [ "$failures" -gt 0 ]; then
+      crit "postgres: $failures checksum failures"
+    else
+      ok "postgres: data checksums on, no failures"
+    fi
+  else
+    crit "postgres: the check query failed"
+  fi
+
+  # The table exists after the first catalog-load; before it, or before the first run, there is no row.
+  age=$(psql_in_postgres 'SELECT 1' \
+    "SELECT extract(epoch FROM now() - coalesce(finished_at, started_at))::bigint FROM earthx_schedule_run WHERE task = 'health'" \
+    | sed -n 2p) || age=""
+  first_deploy=$(awk '$2 == "deploy" && $4 == "ok" { print $1; exit }' "$RELEASE_STATE/history.log" 2>/dev/null) || true
+  if [ -n "$age" ]; then
+    hours=$((age / 3600))
+    if [ "$hours" -ge "$SCHEDULE_HOURS" ]; then warn "schedule: last health run $hours h ago"; else ok "schedule: last health run $hours h ago"; fi
+  elif [ -n "$first_deploy" ] && [ $((now - $(date -d "$first_deploy" +%s))) -ge $((SCHEDULE_HOURS * 3600)) ]; then
+    warn "schedule: no health run since the first deploy"
+  else
+    ok "schedule: no health run yet, not due"
+  fi
+fi
+
+# --- deploy (M6-07): the last deploy or rollback --------------------------------------------------------------------
+if [ -r "$RELEASE_STATE/history.log" ]; then
+  last=$(awk '$2 == "deploy" || $2 == "rollback" { line = $2 " " $4 } END { print line }' "$RELEASE_STATE/history.log")
+  if [ -z "$last" ] || [ "${last#* }" = ok ]; then ok "deploy: ${last:-none yet}"; else crit "deploy: last ${last% *} ended ${last#* }"; fi
+else
+  ok "deploy: none yet"
+fi
+
+# --- pending reboot (M6-05 §3.6) ------------------------------------------------------------------------------------
+if [ -e "$REBOOT_FLAG" ]; then
+  days=$(((now - $(stat -c %Y -- "$REBOOT_FLAG")) / 86400))
+  if [ "$days" -ge "$REBOOT_DAYS" ]; then warn "reboot: pending for $days days"; else ok "reboot: pending for $days days"; fi
+fi
+
+# --- RAID (mdadm) ---------------------------------------------------------------------------------------------------
+if [ -r "$MDSTAT" ]; then
+  raid=$(awk '
+    /^md[0-9]+ :/ { name = $1; arrays++; if ($0 ~ /\(F\)/) print "raid " name ": failed member"; next }
+    name != "" && match($0, /\[[0-9]+\/[0-9]+\] \[[U_]+\]/) {
+      split(substr($0, RSTART, RLENGTH), part, " ")
+      if (part[2] ~ /_/) print "raid " name ": degraded " part[2]
+      name = ""
+    }
+    END { if (!arrays) print "none" }' "$MDSTAT")
+  if [ "$raid" = none ]; then
+    warn "raid: no array"
+  elif [ -n "$raid" ]; then
+    while IFS= read -r finding; do crit "$finding"; done <<<"$raid"
+  else
+    ok "raid: all mirrors"
+  fi
+else
+  warn "raid: mdstat not readable"
+fi
+
+# --- events of mdadm and smartd (hw-event.sh, tag earthx-hw): reported until `ack hw` -------------------------------
+since=(--since=-24h)
+[ -s "$STATE/hw-cursor" ] && since=(--after-cursor="$(<"$STATE/hw-cursor")")
+if events=$(journalctl -t earthx-hw -o cat -q --no-pager --show-cursor "${since[@]}" 2>/dev/null); then
+  cursor=$(sed -n 's/^-- cursor: //p' <<<"$events" | tail -n 1)
+  [ -z "$cursor" ] || echo "$cursor" >"$STATE/hw-cursor"
+  # Only the kind of event and the device: smartd's message may carry a serial number.
+  grep -v '^-- cursor: ' <<<"$events" | sed 's/:.*//; s/[^A-Za-z0-9/_. -]//g' | grep -v '^ *$' \
+    >>"$STATE/hw-pending" || true
+  tail -n "$HW_KEEP" "$STATE/hw-pending" >"$STATE/hw-pending.new" && mv -f "$STATE/hw-pending.new" "$STATE/hw-pending"
+else
+  warn "hw events: journal not readable"
+fi
+if [ -s "$STATE/hw-pending" ]; then
+  crit "hw: $(wc -l <"$STATE/hw-pending") event(s) since the last ack: $(head -n 3 "$STATE/hw-pending" | paste -sd ';' -)"
+else
+  ok "hw: no event"
+fi
+
+# --- report ---------------------------------------------------------------------------------------------------------
+# ntfy BODY: the way back for critical findings (P11 = 1). When the critical signal did not reach the heartbeat
+# service, the same lines go straight to the topic on ntfy.sh, at most once an hour. The topic is the password of
+# the channel (S9d): it goes to curl on stdin, never on a command line or into the output.
+ntfy() {
+  local body=$1 topic last=0
+  [ -s "$SECRETS/monitoring/ntfy_topic" ] || { echo 'ntfy: off'; return 0; }
+  topic=$(<"$SECRETS/monitoring/ntfy_topic")
+  topic=${topic%$'\n'}
+  if [[ ! $topic =~ ^[A-Za-z0-9_-]{32,64}$ ]]; then
+    echo 'ntfy: not sent, monitoring/ntfy_topic is not 32 to 64 of A-Z a-z 0-9 _ -'
+    return 0
+  fi
+  [ -s "$STATE/ntfy-last" ] && last=$(<"$STATE/ntfy-last")
+  if [ $((now - last)) -lt "$NTFY_EVERY" ]; then
+    echo 'ntfy: sent within the last hour, not again'
+    return 0
+  fi
+  if printf 'url = "https://ntfy.sh/%s"\n' "$topic" | curl -fsS -o /dev/null --max-time 10 --retry 2 --retry-delay 3 \
+    -H 'Title: EarthX critical (heartbeat service not reached)' -H 'Priority: high' -H 'Tags: rotating_light' \
+    --data-binary "@$body" -K - 2>/dev/null; then
+    echo "$now" >"$STATE/ntfy-last"
+    echo 'ntfy: critical sent'
+  else
+    echo 'ntfy: not sent, ntfy.sh did not answer'
+  fi
+}
+
+# signal NAME FINDINGS...: ok without findings, fail with one line each; a critical fail that does not get through
+# goes to ntfy.
+signal() {
+  local name=$1 body
+  shift
+  [ "$dry_run" -eq 0 ] || return 0
+  if [ "$#" -eq 0 ]; then
+    "$HEARTBEAT" "$name" ok || true
+    return 0
+  fi
+  body=$(mktemp)
+  printf '%s\n' "$@" >"$body"
+  if ! "$HEARTBEAT" "$name" fail --body "$body" && [ "$name" = watch_critical ]; then
+    ntfy "$body"
+  fi
+  rm -f "$body"
+}
+signal watch_critical "${critical[@]}"
+signal watch_warning "${warning[@]}"
+
+printf 'earthx-watch: %d critical, %d warning\n' "${#critical[@]}" "${#warning[@]}"
+if [ "${#critical[@]}" -gt 0 ]; then exit 1; fi
+if [ "${#warning[@]}" -gt 0 ]; then exit 3; fi
+exit 0

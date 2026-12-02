@@ -30,7 +30,9 @@ SHIP = DEPLOY / "ship.sh"
 BACKUP = DEPLOY / "backup" / "earthx-backup.sh"
 PG_STEPS = DEPLOY / "backup" / "pg-steps.sh"
 PROBE = DEPLOY / "backup" / "probe-bucket.sh"
-SCRIPTS = [SETUP, DOCKER_USER, HW_EVENT, REBOOT, CHECK_SECRETS, RELEASE, SHIP, BACKUP, PG_STEPS, PROBE]
+WATCH = DEPLOY / "monitoring" / "watch.sh"
+HEARTBEAT = DEPLOY / "monitoring" / "heartbeat.sh"
+SCRIPTS = [SETUP, DOCKER_USER, HW_EVENT, REBOOT, CHECK_SECRETS, RELEASE, SHIP, BACKUP, PG_STEPS, PROBE, WATCH, HEARTBEAT]
 
 
 def text(path: Path) -> str:
@@ -85,6 +87,8 @@ PUBLIC_HOSTS = {
     "fsn1.your-objectstorage.com",
     # The S3 endpoint of the backup at Scaleway, from the region in the settings (M6-08).
     "s3.$REGION.scw.cloud",
+    # The way back of the watcher's critical findings (M6-09, P11 = 1); the topic is a secret on the server.
+    "ntfy.sh",
 }
 
 

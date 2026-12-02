@@ -1,0 +1,19 @@
+# The watcher of M6-09 (deploy/monitoring/watch.sh; docs/betrieb.md §13). Started by earthx-watch.timer; installed by
+# deploy/setup.sh. As earthx: in the group docker (containers, Postgres) and here in systemd-journal (events of
+# mdadm and smartd, tag earthx-hw). Exit 1 (critical) and 3 (warnings) are findings, not a failure of the unit.
+[Unit]
+Description=EarthX watch: checks and heartbeats
+Documentation=file:///srv/earthx/betrieb/docs/betrieb.md
+After=docker.service
+
+[Service]
+Type=oneshot
+User=earthx
+Group=earthx
+SupplementaryGroups=systemd-journal
+StateDirectory=earthx/watch
+StateDirectoryMode=0750
+ExecStart=/usr/local/sbin/earthx-watch
+SuccessExitStatus=1 3
+SyslogIdentifier=earthx-watch
+TimeoutStartSec=4min
