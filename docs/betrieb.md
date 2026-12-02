@@ -576,7 +576,7 @@ Der `harvester` ruft mit `EARTHX_HARVESTER_SCHEDULE=on` ab dem ersten Start Quel
 
 | # | Schritt | Wo | vor | Dauer |
 |---|---|---|---|---|
-| N1 | **Anzeigename und Crawler-Token fest** (Q1 = 1, getrennt am 02.12.2026, `docs/ENTSCHEIDUNGSLOG.md`): `EARTHX_PUBLIC_NAME` ist der Anzeigename auf der Seite (ein Buchstabe, dann Buchstaben, Ziffern, `.`, `_`, `-`; bis 32 Zeichen). `EARTHX_CRAWLER_TOKEN` ist das Token im User-Agent und das, was Betreiber in `robots.txt` schreiben: nur `A`–`Z`, `a`–`z`, `_`, `-`, 1 bis 32 Zeichen, **kein Punkt** (RFC 9309 §2.2.1). Beide Werte nur als Variablen in `compose.env`, nicht im Repo, in Issues oder Rückmeldungen; `check-secrets.sh` prüft die Form. Das Token danach nicht mehr ohne Übergang ändern (§11); der Anzeigename darf sich ändern | Otto | Schritt 4 | — |
+| N1 | **Anzeigename und Crawler-Token fest** (Q1 = 1, getrennt am 02.12.2026, `docs/ENTSCHEIDUNGSLOG.md`): `EARTHX_PUBLIC_NAME` ist der Anzeigename auf der Seite (ein Buchstabe, dann Buchstaben, Ziffern, `.`, `_`, `-`; bis 32 Zeichen). `EARTHX_CRAWLER_AGENT` ist das Token im User-Agent und das, was Betreiber in `robots.txt` schreiben: nur `A`–`Z`, `a`–`z`, `_`, `-`, 1 bis 32 Zeichen, **kein Punkt** (RFC 9309 §2.2.1). Beide Werte nur als Variablen in `compose.env`, nicht im Repo, in Issues oder Rückmeldungen; `check-secrets.sh` prüft die Form. Das Token danach nicht mehr ohne Übergang ändern (§11); der Anzeigename darf sich ändern | Otto | Schritt 4 | — |
 | N2 | **Funktionsadresse** unter der Domain mit Weiterleitung an Ottos Postfach beim Registrar (Q3 = 1); Probe-Mail von einem fremden Konto. Ist die Weiterleitung nicht kostenlos: erst Rückfrage. Wert: `EARTHX_CONTACT` | Registrar | Schritt 4 | 15 min |
 | N3 | **Name des Servers** (Q6 = 2): eine Subdomain nur für den Server, nicht die Domain selbst; Wert `EARTHX_SERVER_NAME`. Beim Registrar `A` und `AAAA` dieses Namens auf die Adressen, mit denen der Server hinausgeht (unten). Kein Zertifikat, keine Seite unter diesem Namen | Registrar, Server | Schritt 4 | 10 min |
 | N4 | **Antwort des Hosters zu O4** liegt vor: Ist ein höflicher Harvest über Tausende Hosts mit den Regeln von Hetzner vereinbar (M6-Plan §11)? Ohne Antwort oder bei „nein“ kein Deploy mit Takt; Rückmeldung an M6-13 | Hetzner-Support | Schritt 19 | Wartezeit |
@@ -631,7 +631,7 @@ echo "Zeilen $(grep -c '^<tr><td>' /tmp/crawler.html), Hosts $(grep -c '^  [a-z0
 
 ```bash
 . /etc/earthx/secrets/compose.env; . /var/lib/earthx/release/current.env
-want="$EARTHX_CRAWLER_TOKEN/$EARTHX_RELEASE_COMMIT (+https://$EARTHX_DOMAIN/about/crawler)"
+want="$EARTHX_CRAWLER_AGENT/$EARTHX_RELEASE_COMMIT (+https://$EARTHX_DOMAIN/about/crawler)"
 for s in api tiler worker harvester; do
   [ "$(dc exec -T "$s" printenv EARTHX_USER_AGENT)" = "$want" ] && echo "ok      $s" || echo "FEHLER  $s"
 done
@@ -856,7 +856,7 @@ Wie die Plattform Quellen abruft und was dabei für den Betrieb gilt. Plan `docs
 - **Keine Rotation, keine zweite Adresse,** kein Proxy, kein VPN und kein zweiter Server, um Grenzen zu verteilen. Eine zusätzliche IP beim Hoster nur mit eigener Entscheidung und nie für Anfragen an Quellen.
 - **Grenzen je Ziel-Host, nie je Adresse:** `backend/catalog/hosts.yaml` und die Plätze je Host in Postgres (M5-36, M5-37). Die Seite `/about/crawler` zeigt die Tabelle des laufenden Release.
 - **Erkennbar:** jede Anfrage trägt `EARTHX_USER_AGENT` = `<Token>/<Commit> (+https://<Domain>/about/crawler)` (`compose.prod.yaml`); der Reverse-DNS beider Adressen zeigt auf den Namen des Servers, der zurück auf sie zeigt (§10.2 N3, N5, N6).
-- **Token nicht still ändern.** Betreiber sperren in `robots.txt` gegen das Token (`EARTHX_CRAWLER_TOKEN`) vor dem ersten `/`. `gateway` liest nur Regeln für das aktuelle Token; ein Wechsel hebt die Regeln für das alte still auf. Vor einem Wechsel braucht es die Aufgabe aus dem Plan §9 (Regeln für das bisherige Token weiter beachten). Der Anzeigename (`EARTHX_PUBLIC_NAME`) steht nur auf der Seite und darf sich ändern.
+- **Token nicht still ändern.** Betreiber sperren in `robots.txt` gegen das Token (`EARTHX_CRAWLER_AGENT`) vor dem ersten `/`. `gateway` liest nur Regeln für das aktuelle Token; ein Wechsel hebt die Regeln für das alte still auf. Vor einem Wechsel braucht es die Aufgabe aus dem Plan §9 (Regeln für das bisherige Token weiter beachten). Der Anzeigename (`EARTHX_PUBLIC_NAME`) steht nur auf der Seite und darf sich ändern.
 - **Vor dem ersten Harvest vom Server** liegt die Antwort des Hosters zu O4 vor (§10.2 N4); das gilt schon für den ersten Deploy, weil der Takt mit ihm startet.
 - **Meldet ein Betreiber eine Grenze oder Beschwerde** (Funktionsadresse): Grenze in `hosts.yaml` per PR eintragen (`interval_s` bis 300 s, `connections`) und ausrollen; antworten, sobald sie läuft. Einen Schalter, der einen Host sofort ganz von allen Abrufen ausnimmt, gibt es heute nicht (`backend/catalog/blocked.yaml` blendet Einträge aus, sperrt aber keine Abrufe); das ist eine Folge im Plan §9. Keine Mail-Adresse und keinen Namen eines Betreibers ins Repo.
 - **Gesperrte Verbindungen aus Containern** in private Netze: `journalctl -k -g earthx-egress-blocked` (§1).

@@ -150,7 +150,7 @@ def box(tmp_path: Path) -> Secrets:
         "EARTHX_DOMAIN": "platform.invalid",
         "EARTHX_ACME_CA": "https://acme-staging-v02.api.letsencrypt.org/directory",
         "EARTHX_PUBLIC_NAME": "Plat.form-Name",
-        "EARTHX_CRAWLER_TOKEN": "Platform_Crawler",
+        "EARTHX_CRAWLER_AGENT": "Platform_Crawler",
         "EARTHX_CONTACT": "crawler@platform.invalid",
         "EARTHX_SERVER_NAME": "srv1.platform.invalid",
         "S3_BUCKET": "bucket-of-the-test",
@@ -217,25 +217,25 @@ def test_the_display_name_may_hold_a_dot_and_a_hyphen_the_token_may_not(box: Sec
     """M6-11: the page shows the name; robots.txt groups are matched against the token, whose characters RFC 9309
     §2.2.1 limits to A-Z, a-z, `_` and `-`."""
     for token in ("Crawler", "a_b-C", "-", "x" * 32):
-        box.settings["EARTHX_CRAWLER_TOKEN"] = token
+        box.settings["EARTHX_CRAWLER_AGENT"] = token
         box.write_settings()
         result = box.run()
         assert result.returncode == 0, (token, result.stdout)
-        assert "ok    settings: EARTHX_CRAWLER_TOKEN form" in result.stdout.splitlines()
+        assert "ok    settings: EARTHX_CRAWLER_AGENT form" in result.stdout.splitlines()
     box.settings["EARTHX_PUBLIC_NAME"] = "Name.with-dot"
-    box.settings["EARTHX_CRAWLER_TOKEN"] = "Name.with-dot"
+    box.settings["EARTHX_CRAWLER_AGENT"] = "Name.with-dot"
     box.write_settings()
     result = box.run()
     assert result.returncode == 1
     assert "ok    settings: EARTHX_PUBLIC_NAME form" in result.stdout.splitlines()
-    assert [line for line in _fails(result) if "EARTHX_CRAWLER_TOKEN" in line] == [
-        "settings: EARTHX_CRAWLER_TOKEN: a dot is not allowed in a robots.txt token "
+    assert [line for line in _fails(result) if "EARTHX_CRAWLER_AGENT" in line] == [
+        "settings: EARTHX_CRAWLER_AGENT: a dot is not allowed in a robots.txt token "
         "(RFC 9309 §2.2.1: only A-Z a-z _ -); the display name is EARTHX_PUBLIC_NAME"
     ]
 
 
 def test_a_bad_form_names_the_setting_never_its_value(box: Secrets) -> None:
-    box.settings["EARTHX_CRAWLER_TOKEN"] = "Secretlike/Value.9"
+    box.settings["EARTHX_CRAWLER_AGENT"] = "Secretlike/Value.9"
     box.write_settings()
     result = box.run()
     assert "Secretlike" not in result.stdout + result.stderr
@@ -409,27 +409,27 @@ BROKEN: dict[str, tuple[Callable[[Secrets], None], str]] = {
     "name with a space": (_settings(EARTHX_PUBLIC_NAME="Plat form"), "settings: EARTHX_PUBLIC_NAME: want a letter"),
     "name with an at sign": (_settings(EARTHX_PUBLIC_NAME="Plat@form"), "settings: EARTHX_PUBLIC_NAME: want a letter"),
     "token with a dot, as a display name would have": (
-        _settings(EARTHX_CRAWLER_TOKEN="Plat.form"),
-        "settings: EARTHX_CRAWLER_TOKEN: a dot is not allowed",
+        _settings(EARTHX_CRAWLER_AGENT="Plat.form"),
+        "settings: EARTHX_CRAWLER_AGENT: a dot is not allowed",
     ),
     "token that is the display name": (
-        _settings(EARTHX_CRAWLER_TOKEN="Plat.form-Name"),
-        "settings: EARTHX_CRAWLER_TOKEN: a dot is not allowed",
+        _settings(EARTHX_CRAWLER_AGENT="Plat.form-Name"),
+        "settings: EARTHX_CRAWLER_AGENT: a dot is not allowed",
     ),
-    "token with a digit": (_settings(EARTHX_CRAWLER_TOKEN="Plat2form"), "settings: EARTHX_CRAWLER_TOKEN: want 1 to 32"),
-    "token with a slash": (_settings(EARTHX_CRAWLER_TOKEN="Plat/form"), "settings: EARTHX_CRAWLER_TOKEN: want 1 to 32"),
-    "token with a space": (_settings(EARTHX_CRAWLER_TOKEN="Plat form"), "settings: EARTHX_CRAWLER_TOKEN: want 1 to 32"),
-    "token with an at sign": (_settings(EARTHX_CRAWLER_TOKEN="Plat@form"), "settings: EARTHX_CRAWLER_TOKEN: want 1 to 32"),
-    "token with a colon": (_settings(EARTHX_CRAWLER_TOKEN="Plat:form"), "settings: EARTHX_CRAWLER_TOKEN: want 1 to 32"),
+    "token with a digit": (_settings(EARTHX_CRAWLER_AGENT="Plat2form"), "settings: EARTHX_CRAWLER_AGENT: want 1 to 32"),
+    "token with a slash": (_settings(EARTHX_CRAWLER_AGENT="Plat/form"), "settings: EARTHX_CRAWLER_AGENT: want 1 to 32"),
+    "token with a space": (_settings(EARTHX_CRAWLER_AGENT="Plat form"), "settings: EARTHX_CRAWLER_AGENT: want 1 to 32"),
+    "token with an at sign": (_settings(EARTHX_CRAWLER_AGENT="Plat@form"), "settings: EARTHX_CRAWLER_AGENT: want 1 to 32"),
+    "token with a colon": (_settings(EARTHX_CRAWLER_AGENT="Plat:form"), "settings: EARTHX_CRAWLER_AGENT: want 1 to 32"),
     "token too long for the User-Agent": (
-        _settings(EARTHX_CRAWLER_TOKEN="a" * 33),
-        "settings: EARTHX_CRAWLER_TOKEN: want 1 to 32",
+        _settings(EARTHX_CRAWLER_AGENT="a" * 33),
+        "settings: EARTHX_CRAWLER_AGENT: want 1 to 32",
     ),
-    "token missing": (_settings(EARTHX_CRAWLER_TOKEN=None), "settings: EARTHX_CRAWLER_TOKEN is missing or empty"),
-    "token empty": (_settings(EARTHX_CRAWLER_TOKEN=""), "settings: EARTHX_CRAWLER_TOKEN is missing or empty"),
-    "only the exact token name is no secret": (
-        _settings(EARTHX_CRAWLER_TOKEN_OLD="Platform_Old"),
-        "settings: EARTHX_CRAWLER_TOKEN_OLD has a value; secrets belong in files under the secrets dir",
+    "token missing": (_settings(EARTHX_CRAWLER_AGENT=None), "settings: EARTHX_CRAWLER_AGENT is missing or empty"),
+    "token empty": (_settings(EARTHX_CRAWLER_AGENT=""), "settings: EARTHX_CRAWLER_AGENT is missing or empty"),
+    "the crawler's agent is no secret, but a name with TOKEN still is one": (
+        _settings(EARTHX_CRAWLER_TOKEN="Platform_Crawler"),
+        "settings: EARTHX_CRAWLER_TOKEN has a value; secrets belong in files under the secrets dir",
     ),
     "contact without an at sign": (_settings(EARTHX_CONTACT="crawler"), "settings: EARTHX_CONTACT: want one mail address"),
     "contact with two addresses": (

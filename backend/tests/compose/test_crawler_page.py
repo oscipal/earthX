@@ -93,7 +93,7 @@ def _page_variables() -> set[str]:
 
 def test_the_page_reads_what_the_proxy_service_and_the_check_set() -> None:
     variables = _page_variables()
-    assert variables == {"EARTHX_PUBLIC_NAME", "EARTHX_CRAWLER_TOKEN", "EARTHX_DOMAIN", "EARTHX_CONTACT", "EARTHX_SERVER_NAME"}
+    assert variables == {"EARTHX_PUBLIC_NAME", "EARTHX_CRAWLER_AGENT", "EARTHX_DOMAIN", "EARTHX_CONTACT", "EARTHX_SERVER_NAME"}
     assert variables <= set(PROD["proxy"]["environment"])
     assert variables <= set(CHECK["services"]["check"]["environment"])
     assert set(ENV.findall(CADDYFILE)) | variables == set(PROD["proxy"]["environment"])
@@ -127,7 +127,7 @@ def test_the_page_names_no_person_address_or_domain() -> None:
 
 
 def test_the_user_agent_on_the_page_is_the_one_of_compose() -> None:
-    assert re.search(r'\$crawler := env "EARTHX_CRAWLER_TOKEN"', PAGE)
+    assert re.search(r'\$crawler := env "EARTHX_CRAWLER_AGENT"', PAGE)
     assert re.search(r'\$domain := env "EARTHX_DOMAIN"', PAGE)
     shown = "<code>{{ $crawler | html }}/&lt;release&gt; (+https://{{ $domain | html }}/about/crawler)</code>"
     assert shown in PAGE

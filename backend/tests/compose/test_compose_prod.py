@@ -90,8 +90,6 @@ HOST_THREADS = 16
 INTERPOLATION = re.compile(r"\$\{([^}]*)\}")
 REQUIRED = re.compile(r"^[A-Z][A-Z0-9_]*:\?.+$")
 SECRET_NAME = re.compile(r"(KEY|SECRET|PASSWORD|TOKEN)", re.IGNORECASE)
-# Names with a word of a secret in them that hold none: the product token of robots.txt, public on /about/crawler.
-PUBLIC_VALUES = {"EARTHX_CRAWLER_TOKEN"}
 
 
 def _plain(value: Any) -> Any:
@@ -328,12 +326,7 @@ def test_the_key_files_lie_outside_the_checkout() -> None:
 def test_it_names_no_value_of_a_secret() -> None:
     for name in KEPT:
         for variable, value in (_plain(PROD[name].get("environment")) or {}).items():
-            if (
-                SECRET_NAME.search(variable)
-                and variable not in PUBLIC_VALUES
-                and not variable.endswith("_FILE")
-                and not isinstance(value, Reset)
-            ):
+            if SECRET_NAME.search(variable) and not variable.endswith("_FILE") and not isinstance(value, Reset):
                 pytest.fail(f"{name}: {variable} is set in compose.prod.yaml; it belongs in a file (adr/0042 §6.3)")
 
 
@@ -393,9 +386,9 @@ def test_a_placeholder_taken_out_is_caught() -> None:
 
 
 def test_the_token_placeholder_taken_out_is_caught() -> None:
-    script = _ci_config_script().replace("EARTHX_CRAWLER_TOKEN=ci ", "")
+    script = _ci_config_script().replace("EARTHX_CRAWLER_AGENT=ci ", "")
     assert script != _ci_config_script()
-    assert _required() - _placeholders(script) == {"EARTHX_CRAWLER_TOKEN"}
+    assert _required() - _placeholders(script) == {"EARTHX_CRAWLER_AGENT"}
 
 
 # --- outbound requests (M6-11, docs/plans/m6/m6-11-ausgehende-ip.md) --------------------------------------------
@@ -494,7 +487,7 @@ def test_only_api_reaches_the_geocoder() -> None:
 
 
 USER_AGENT = re.compile(
-    r"\$\{EARTHX_CRAWLER_TOKEN:\?[^}]+\}/\$\{EARTHX_RELEASE_COMMIT:-dev\} \(\+https://\$\{EARTHX_DOMAIN:\?[^}]+\}/about/crawler\)"
+    r"\$\{EARTHX_CRAWLER_AGENT:\?[^}]+\}/\$\{EARTHX_RELEASE_COMMIT:-dev\} \(\+https://\$\{EARTHX_DOMAIN:\?[^}]+\}/about/crawler\)"
 )
 
 
@@ -526,7 +519,7 @@ def test_the_user_agent_passes_the_gateways_check_and_names_its_token() -> None:
     template = _environment("api")["EARTHX_USER_AGENT"]
     domain = "a-rather-long-name-of-a-platform.example.org"
     for commit in ("f" * 40, None):
-        values = {"EARTHX_PUBLIC_NAME": "Probe.Name", "EARTHX_CRAWLER_TOKEN": "Probe", "EARTHX_DOMAIN": domain}
+        values = {"EARTHX_PUBLIC_NAME": "Probe.Name", "EARTHX_CRAWLER_AGENT": "Probe", "EARTHX_DOMAIN": domain}
         if commit:
             values["EARTHX_RELEASE_COMMIT"] = commit
         agent = _interpolate(template, values)
@@ -540,12 +533,12 @@ ROBOTS_IDENTIFIER = re.compile(r"[A-Za-z_-]+")
 
 
 def test_the_display_name_never_reaches_the_user_agent() -> None:
-    """A display name with a dot is no token of robots.txt; only EARTHX_CRAWLER_TOKEN starts the User-Agent."""
+    """A display name with a dot is no token of robots.txt; only EARTHX_CRAWLER_AGENT starts the User-Agent."""
     from earthx.gateway.policy import product_token
 
     template = _environment("api")["EARTHX_USER_AGENT"]
     assert "EARTHX_PUBLIC_NAME" not in template
-    values = {"EARTHX_PUBLIC_NAME": "Some.Display-Name", "EARTHX_CRAWLER_TOKEN": "SomeCrawler", "EARTHX_DOMAIN": "x.invalid"}
+    values = {"EARTHX_PUBLIC_NAME": "Some.Display-Name", "EARTHX_CRAWLER_AGENT": "SomeCrawler", "EARTHX_DOMAIN": "x.invalid"}
     agent = _interpolate(template, values)
     assert "Display" not in agent and "." not in agent.split("/", 1)[0]
     assert ROBOTS_IDENTIFIER.fullmatch(product_token(agent))
@@ -553,17 +546,17 @@ def test_the_display_name_never_reaches_the_user_agent() -> None:
 
 
 def test_the_token_is_required_apart_from_the_display_name() -> None:
-    assert {"EARTHX_PUBLIC_NAME", "EARTHX_CRAWLER_TOKEN"} <= _required()
-    with pytest.raises(AssertionError, match="EARTHX_CRAWLER_TOKEN is required"):
+    assert {"EARTHX_PUBLIC_NAME", "EARTHX_CRAWLER_AGENT"} <= _required()
+    with pytest.raises(AssertionError, match="EARTHX_CRAWLER_AGENT is required"):
         _interpolate(_environment("api")["EARTHX_USER_AGENT"], {"EARTHX_PUBLIC_NAME": "Name", "EARTHX_DOMAIN": "x.invalid"})
 
 
 def test_the_proxy_gets_the_name_and_the_token() -> None:
-    assert {"EARTHX_PUBLIC_NAME", "EARTHX_CRAWLER_TOKEN"} <= set(PROD["proxy"]["environment"])
+    assert {"EARTHX_PUBLIC_NAME", "EARTHX_CRAWLER_AGENT"} <= set(PROD["proxy"]["environment"])
 
 
 def test_the_placeholder_of_the_token_in_the_ci_is_one_robots_txt_names() -> None:
-    placeholder = re.search(r"(?:^|\s)EARTHX_CRAWLER_TOKEN=(\S+)", _ci_config_script(), re.M)
+    placeholder = re.search(r"(?:^|\s)EARTHX_CRAWLER_AGENT=(\S+)", _ci_config_script(), re.M)
     assert placeholder and ROBOTS_IDENTIFIER.fullmatch(placeholder[1])
 
 

@@ -46,7 +46,7 @@ x-app: &app
 # current.env for every other compose command (M6-07, M6-11 Q8), `dev` without either. Every service that reads it in
 # docker-compose.yml gets it here, through the Postgres settings below or the measurements;
 # backend/tests/compose/test_compose_prod.py keeps it so.
-x-user-agent: &user-agent ${EARTHX_CRAWLER_TOKEN:?the crawler token of the platform, the name robots.txt groups are matched against (M6-11)}/${EARTHX_RELEASE_COMMIT:-dev} (+https://${EARTHX_DOMAIN:?the public name of the platform, without scheme (M6-04)}/about/crawler)
+x-user-agent: &user-agent ${EARTHX_CRAWLER_AGENT:?the crawler token of the platform, the name robots.txt groups are matched against (M6-11)}/${EARTHX_RELEASE_COMMIT:-dev} (+https://${EARTHX_DOMAIN:?the public name of the platform, without scheme (M6-04)}/about/crawler)
 
 # M6-06 (H3 = 1, adr/0042 §6.3): the password of Postgres as a file, never in the environment. libpq, and asyncpg in
 # api, read PGPASSFILE (`postgres:5432:<db>:<user>:<password>`, mode 0600) when PGPASSWORD is unset. Every service that
@@ -348,7 +348,7 @@ services:
       # write in robots.txt), the contact for operators of the sources and the server's own DNS name its reverse DNS
       # points to (Q6 = 2).
       EARTHX_PUBLIC_NAME: ${EARTHX_PUBLIC_NAME:?the display name of the platform (M6-11)}
-      EARTHX_CRAWLER_TOKEN: ${EARTHX_CRAWLER_TOKEN:?the crawler token of the platform, the name robots.txt groups are matched against (M6-11)}
+      EARTHX_CRAWLER_AGENT: ${EARTHX_CRAWLER_AGENT:?the crawler token of the platform, the name robots.txt groups are matched against (M6-11)}
       EARTHX_CONTACT: ${EARTHX_CONTACT:?the mail address for operators of the sources (M6-11)}
       EARTHX_SERVER_NAME: ${EARTHX_SERVER_NAME:?the DNS name of the server, its reverse DNS (M6-11)}
     volumes:

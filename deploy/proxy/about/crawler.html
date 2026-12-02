@@ -5,7 +5,7 @@ the table from backend/catalog/hosts.yaml of the release (mounted at catalog/). 
 every value goes out through `html`. backend/tests/compose/test_crawler_page.py checks each number in a `data-from`
 element against the code. No name of a person, no address, no domain in this file. */ -}}
 {{- $name := env "EARTHX_PUBLIC_NAME" -}}
-{{- $crawler := env "EARTHX_CRAWLER_TOKEN" -}}
+{{- $crawler := env "EARTHX_CRAWLER_AGENT" -}}
 {{- $domain := env "EARTHX_DOMAIN" -}}
 {{- $contact := env "EARTHX_CONTACT" -}}
 {{- $hosts := (splitFrontMatter (printf "---\n%s\n---\n" (readFile "catalog/hosts.yaml"))).Meta.hosts -}}

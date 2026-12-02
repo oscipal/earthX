@@ -255,9 +255,9 @@ Erwartet: 54 Zeilen `ok`, darunter zehn `Seite: …` und sieben `/about/crawler 
 - **Entscheid Otto 02.12.2026:** öffentlicher Name „Munin.earth“; Kennwort für `robots.txt` und User-Agent „MuninEarth“. Die Oberfläche wird später in einer eigenen Aufgabe umgestellt; intern bleibt earthX. Diese beiden Namen stehen nur hier und in der Zeile des Entscheidungslogs, nicht im Code und nicht im Handbuch; dort kommen die Werte aus Variablen.
 - **Befund:** M6-11 nahm `EARTHX_PUBLIC_NAME` zugleich als Anzeigename und als Token. Ein Name mit Punkt ist als Token ungültig (RFC 9309 §2.2.1: `identifier = 1*(%x2D / %x41-5A / %x5F / %x61-7A)`, also nur `a`–`z`, `A`–`Z`, `_`, `-`).
 - **Umsetzung:**
-  - Neue Pflichtvariable `EARTHX_CRAWLER_TOKEN` (`compose.prod.yaml`, `.env.prod.example`). `EARTHX_PUBLIC_NAME` bleibt reiner Anzeigename und geht nur an den Proxy.
+  - Neue Pflichtvariable `EARTHX_CRAWLER_AGENT` (`compose.prod.yaml`, `.env.prod.example`). `EARTHX_PUBLIC_NAME` bleibt reiner Anzeigename und geht nur an den Proxy.
   - User-Agent `<Token>/<Commit> (+https://<Domain>/about/crawler)`, lokal weiter `dev` als Fassung. `gateway` ist unverändert; für es ist der User-Agent ein Wert.
-  - `check-secrets.sh`: Token `^[A-Za-z_-]+$`, 1 bis 32 Zeichen; ein Punkt hat eine eigene Meldung, die auf den Anzeigenamen verweist. Der Anzeigename darf Punkt und Bindestrich enthalten (Form wie bisher). Der Name `EARTHX_CRAWLER_TOKEN` enthält das Wort `TOKEN`, ist aber kein Secret (die Seite zeigt ihn): `check-secrets.sh`, der Scanner in `test_deploy_setup.py` und der Test „kein Wert eines Secrets in `compose.prod.yaml`“ nehmen genau diesen Namen aus, jeder andere Name mit `TOKEN` zählt weiter.
+  - `check-secrets.sh`: Token `^[A-Za-z_-]+$`, 1 bis 32 Zeichen; ein Punkt hat eine eigene Meldung, die auf den Anzeigenamen verweist. Der Anzeigename darf Punkt und Bindestrich enthalten (Form wie bisher). Der Name der Variablen heißt `…_AGENT`, nicht `…_TOKEN` (Antwort Otto 02.12.2026 auf die Rückfrage): Ein Name mit `TOKEN` zählt in `check-secrets.sh`, im Scanner von `test_deploy_setup.py` und im Test „kein Wert eines Secrets in `compose.prod.yaml`“ weiter als Secret, es gibt dort keine Ausnahme. Ein Test hält das fest (ein Wert unter `EARTHX_CRAWLER_TOKEN` fällt auf).
   - Seite `/about/crawler`: der Name als Überschrift, Titel und im ersten Satz; das Token im User-Agent, in der Regel „We match groups against the token“ und als Beispielzeile `User-agent: <Token>` unter „How to limit or block us“. Maskierung wie bisher (jeder Wert mit `| html`).
   - CI: in `.github/workflows/ci.yml` nur die Platzhalter-Zeile des Schritts „Production overlay resolves“ (Erlaubnis Otto, wie §7e); der Abgleich-Test aus §7e verlangt den Platzhalter und fällt ohne ihn rot.
   - `docs/betrieb.md` §10.2 N1 (beide Werte, nur über Variablen), N8, §11; Nachtrag `adr/0042` §7.3.
@@ -280,7 +280,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -P
 
 | Punkt | Wofür |
 |---|---|
-| `robots.txt`-Regeln auch für frühere Namen beachten (Liste früherer Tokens), bevor sich das Token je ändert; seit §7f gilt das für `EARTHX_CRAWLER_TOKEN`, nicht für den Anzeigenamen | Q1; `gateway` |
+| `robots.txt`-Regeln auch für frühere Namen beachten (Liste früherer Tokens), bevor sich das Token je ändert; seit §7f gilt das für `EARTHX_CRAWLER_AGENT`, nicht für den Anzeigenamen | Q1; `gateway` |
 | Die `robots.txt`-Prüfung beachtet beim Wechsel des Tokens auch Gruppen für das bisherige Token. **Folgeaufgabe, nicht gebaut;** betrifft den Code der A-Reihe (`gateway`, `client.py`) | §7f |
 | Ein Schalter, der einen Host sofort von allen Abrufen ausnimmt (heute nur über `hosts.yaml` mit bis zu 300 s Abstand) | Beschwerde eines Betreibers, `docs/betrieb.md` §11 |
 | Warnung in `policy_from_registry` nur für Hosts der Allowlist (heute Fehlalarm für GeoSphere bei 2 Instanzen) | §7d |

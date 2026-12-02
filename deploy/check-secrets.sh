@@ -58,7 +58,7 @@ SETTINGS=(
   EARTHX_DOMAIN
   EARTHX_ACME_CA
   EARTHX_PUBLIC_NAME
-  EARTHX_CRAWLER_TOKEN
+  EARTHX_CRAWLER_AGENT
   EARTHX_CONTACT
   EARTHX_SERVER_NAME
   S3_BUCKET
@@ -74,8 +74,7 @@ HOST_SETTINGS=(
   EARTHX_BACKUP_REGION
 )
 # A setting whose name has one of these words (between underscores) or PASSWORD in it holds a secret; secrets belong
-# in files. EARTHX_SECRETS_DIR and PGPASSFILE name a place, not a value; EARTHX_CRAWLER_TOKEN is the product token of
-# robots.txt, which the public page /about/crawler shows (M6-11).
+# in files. EARTHX_SECRETS_DIR and PGPASSFILE name a place, not a value.
 SECRET_WORDS=' PASSWORD PASSWD PASS SECRET TOKEN KEY APIKEY CREDENTIAL CREDENTIALS PRIVATE '
 
 usage() { sed -n '4p' "$0" | sed 's/^# *//' >&2; exit 2; }
@@ -220,8 +219,7 @@ secret_name() {
   return 1
 }
 for name in "${!settings[@]}"; do
-  if [ "$name" != POSTGRES_PASSWORD ] && [ "$name" != EARTHX_CRAWLER_TOKEN ] && [[ $name != *_FILE ]] \
-    && [ -n "${settings[$name]}" ] && secret_name "$name"; then
+  if [ "$name" != POSTGRES_PASSWORD ] && [[ $name != *_FILE ]] && [ -n "${settings[$name]}" ] && secret_name "$name"; then
     fail "settings: $name has a value; secrets belong in files under the secrets dir"
   fi
 done
@@ -378,13 +376,13 @@ if [ -n "$name" ]; then
     fail "settings: EARTHX_PUBLIC_NAME: want a letter, then up to 31 of A-Z a-z 0-9 . _ -"
   fi
 fi
-crawler=$(setting EARTHX_CRAWLER_TOKEN)
+crawler=$(setting EARTHX_CRAWLER_AGENT)
 if [ -n "$crawler" ]; then
-  if [[ $crawler =~ ^[A-Za-z_-]+$ ]] && [ "${#crawler}" -le 32 ]; then ok "settings: EARTHX_CRAWLER_TOKEN form"
+  if [[ $crawler =~ ^[A-Za-z_-]+$ ]] && [ "${#crawler}" -le 32 ]; then ok "settings: EARTHX_CRAWLER_AGENT form"
   elif [[ $crawler == *.* ]]; then
-    fail "settings: EARTHX_CRAWLER_TOKEN: a dot is not allowed in a robots.txt token (RFC 9309 §2.2.1: only A-Z a-z _ -); the display name is EARTHX_PUBLIC_NAME"
+    fail "settings: EARTHX_CRAWLER_AGENT: a dot is not allowed in a robots.txt token (RFC 9309 §2.2.1: only A-Z a-z _ -); the display name is EARTHX_PUBLIC_NAME"
   else
-    fail "settings: EARTHX_CRAWLER_TOKEN: want 1 to 32 of A-Z a-z _ - (RFC 9309 §2.2.1)"
+    fail "settings: EARTHX_CRAWLER_AGENT: want 1 to 32 of A-Z a-z _ - (RFC 9309 §2.2.1)"
   fi
 fi
 contact=$(setting EARTHX_CONTACT)
