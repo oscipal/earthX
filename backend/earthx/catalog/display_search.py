@@ -42,8 +42,12 @@ __all__ = [
     "kinds_of",
 ]
 
-#: What ``display`` names, and the kinds of block each name stands for. ``vector`` and ``raster`` come with A12c.
-DISPLAY_GROUPS: Mapping[str, tuple[str, ...]] = {"map": tuple(kind.value for kind in DisplayKind if kind.is_map_image)}
+#: What ``display`` names, and the kinds of block each name stands for: ``map`` every map image, ``wms`` the WMS alone
+#: (A12e, E2: the search panel asks for these; WMTS gets a name of its own later). ``vector`` and ``raster`` come with A12c.
+DISPLAY_GROUPS: Mapping[str, tuple[str, ...]] = {
+    "map": tuple(kind.value for kind in DisplayKind if kind.is_map_image),
+    "wms": (DisplayKind.MAP_WMS.value,),
+}
 
 Order = Literal["fit", "title"]
 

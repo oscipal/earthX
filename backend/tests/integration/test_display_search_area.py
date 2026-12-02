@@ -191,6 +191,16 @@ def test_the_note_is_counted_over_every_block_not_only_the_visible_ones(conn: ps
     assert _hits(conn, _COLOGNE) == []
 
 
+def test_wms_asks_for_wms_alone(conn: psycopg.Connection) -> None:
+    _service(conn, "wms", bbox=None, bounds=(6.5, 50.5, 7.5, 51.5), regions=("DE",))
+    entry(conn, "wmts", bbox=None, regions=("DE",), source_id="portal-de", title="Entry wmts")
+    block(conn, "wmts", bounds=(6.5, 50.5, 7.5, 51.5), kind="map_wmts")
+    _apply(conn)
+    assert kinds_of(("wms",)) == ("map_wms",)
+    assert sorted(_hits(conn, _COLOGNE)) == ["wms", "wmts"]
+    assert _hits(conn, _COLOGNE, groups=("wms",)) == ["wms"]
+
+
 _COLUMNS = """
     SELECT array_agg(column_name || ':' || data_type ORDER BY column_name) FROM information_schema.columns
     WHERE table_schema = 'public' AND table_name = 'earthx_listed_display'
