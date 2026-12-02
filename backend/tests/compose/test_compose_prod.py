@@ -393,6 +393,39 @@ def test_one_instance_each_was_the_old_mistake() -> None:
     assert _expected_instances("worker") is None
 
 
+def test_no_host_whose_cap_is_below_the_sharers_is_in_their_reach() -> None:
+    """With N processes sharing in-process, a cap below N would be read with one place in each, N together. Today only
+    harvest sources have such a cap (GeoSphere, 1): none of them is in the allowlist of api and tiler."""
+    from earthx.api.dependencies import policy_from_registry
+    from earthx.catalog.datasets import registry
+
+    sharers = int(_expected_instances("api") or 1)
+    entries = registry()
+    low = {host for host, limit in entries.host_limits.items() if limit.connections < sharers}
+    assert low, "nothing to check: drop this test or raise its bar"
+    assert low.isdisjoint(policy_from_registry(entries, instances=sharers).allowed_hosts)
+
+
+def _callers_of(function: str) -> set[str]:
+    found = set()
+    for path in sorted((BACKEND / "earthx").rglob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        if any(isinstance(n, ast.Call) and getattr(n.func, "id", None) == function for n in ast.walk(tree)):
+            found.add(".".join(path.relative_to(BACKEND).with_suffix("").parts))
+    return found
+
+
+def test_only_api_reaches_the_geocoder() -> None:
+    """Nominatim allows one request per second for the whole application. Only api builds the geocoder, and every
+    request first reserves its second in Postgres, shared by all api processes (adapters.nominatim,
+    catalog.geocode_cache; tests/integration/test_geocode_cache.py)."""
+    assert _callers_of("build_geocoder") == {"earthx.api.main"}
+    readers = {name for name in KEPT if "EARTHX_GEOCODER_URL" in _environment(name)}
+    assert all("EARTHX_GEOCODER_URL" not in (PROD[name].get("environment") or {}) for name in OWN_SERVICES)
+    assert readers == {"api"}
+
+
+
 USER_AGENT = re.compile(
     r"\$\{EARTHX_PUBLIC_NAME:\?[^}]+\}/\$\{EARTHX_RELEASE_COMMIT:-dev\} \(\+https://\$\{EARTHX_DOMAIN:\?[^}]+\}/about/crawler\)"
 )
