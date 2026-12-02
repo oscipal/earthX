@@ -1,6 +1,6 @@
 # M6-11 — Ausgehende IP und Höflichkeit
 
-**Stand:** 02.12.2026, **Fassung 3, fertig.** Antworten Otto auf Q1–Q7 in §7a, auf Q8 und Q9 in §7c. **Aufgabe:** M6-11 laut `docs/plans/m6/m6-server-und-konten.md` §5. **Stufe B**, Draft-PR [#494](https://github.com/oscipal/earthX/pull/494).
+**Stand:** 02.12.2026, **Fassung 3, fertig.** Antworten Otto auf Q1–Q7 in §7a, auf Q8 und Q9 in §7c; Prüfung der Hosts mit Grenze 1 in §7d. **Aufgabe:** M6-11 laut `docs/plans/m6/m6-server-und-konten.md` §5. **Stufe B**, Draft-PR [#494](https://github.com/oscipal/earthX/pull/494).
 
 **Grundlage:** M6-Plan §4.6, §5 (M6-11), §9.1 Punkt 9, §11 (O4); `adr/0042` §7.2, §7.3 (F11 = 1); `adr/0033` §14 („Kontaktweg für Anbieter“); `docs/plans/m6/m6-04-proxy-tls.md` §8 (Übergabe „`/about/crawler`“); `docs/plans/m6/m6-05-server-einrichten.md` §3.4, §5.3, §6.3; `deploy/proxy/`; `backend/tests/compose/test_proxy.py`; `deploy/setup.sh`; `deploy/firewall/`; `deploy/release.sh` (nur gelesen); `docs/betrieb.md`; `compose.prod.yaml`; `docker-compose.yml`; `backend/earthx/gateway/` (`policy.py`, `client.py`, `gdal.py`); `backend/catalog/hosts.yaml`; `docs/lokale-pruefung.md`.
 
@@ -234,6 +234,14 @@ Erwartet: 52 Zeilen `ok`, darunter acht `Seite: …` und sieben `/about/crawler 
   Damit ist die Zahl **2** (`api` und `tiler`, je ein Container). `compose.prod.yaml` setzt sie über einen Anker in beiden. Ein Test leitet sie ab: Er sucht per AST die Module, die `source_instances_from_env` aufrufen (`earthx.api.main`, `earthx.api.tiler`), dann die Dienste, deren Befehl eines davon startet, zählt deren Container (`deploy.replicas`, sonst 1) und verlangt genau diese Zahl in jedem davon und die Variable in keinem anderen Dienst. Gegenprobe: mit `"1"` zwei Tests rot. Bei einer Grenze unter 2 (heute ein Host mit 1) liest jeder der beiden mit 1, zusammen also 2; das melden `api` und `tiler` beim Start als Warnung (M5-36 §5.1).
 - **Seite:** sagt jetzt, wer über den Zähler in der Datenbank teilt, dass Kartenserver und Suchdienst die Grenze unter sich aufteilen (je mindestens 1), dass Aufträge Datendateien abseits der Tabelle mit höchstens 6 Verbindungen je Host und Auftrag lesen (Zahl per Test aus dem Code) und wo der Abstand gilt; dazu der Pyramidenbau in „What we fetch“. **Die Vorlage der Seite hat sich geändert, die Caddyfile nicht;** `check.sh` in der Sitzung: 52 × `ok`, `alles ok`.
 
+## 7d. Hosts mit Grenze 1 und Nominatim (Prüfauftrag Otto, 02.12.2026)
+
+- **Probe `m6-11-proxy`** bei Otto (Stand `64d74b96`): alle Prüfungen `ok`, `alles ok`.
+- **Grenze 1 in `hosts.yaml`:** nur `dataset.api.hub.geosphere.at` (1 Verbindung, 16 s). Er ist nur Quelle des Harvest (`backend/catalog/sources/geosphere.yaml`), kein vollständiger Eintrag. Lesen dürfen ihn nur die Schritte von `discovery`, und die teilen über Postgres (`source_gateway`). In der Allowlist von `api` und `tiler` (`policy_from_registry`) steht er nicht, gemessen in beiden Profilen [M]: 7 Hosts, GeoSphere nicht darunter. Ein Test verlangt das für jeden Host, dessen Grenze unter der Zahl der im Prozess teilenden Dienste liegt; Gegenprobe: eine Grenze 1 für einen Host der Allowlist macht ihn rot.
+- **Nominatim** steht nicht in `hosts.yaml`: Die Ortssuche hat ein eigenes `gateway` mit 1 Verbindung (`api.dependencies.build_geocoder`, Ziel aus `EARTHX_GEOCODER_URL`). Nur `earthx.api.main` baut es, nur der Dienst `api` hat die Variable; `tiler` erreicht den Geocoder nicht. Vor jeder Anfrage reserviert `adapters.nominatim.geocode` einen Takt in Postgres (`catalog.geocode_cache.PostgresRateSlot`): ein Zeiger je Upstream, um je 1 s weitergeschoben, geteilt von allen `api`-Prozessen. Liegt der Takt mehr als 2 s entfernt, sendet die Anfrage nicht; ein `429` schiebt ihn um 30 s; Antworten liegen 30 Tage (leer: 1 Tag) im Cache und erreichen Nominatim nicht. Belegt durch bestehende Tests (`tests/integration/test_geocode_cache.py`, `tests/earthx/adapters/test_nominatim.py`) und einen neuen Test, dass nur `api` den Geocoder baut. In Produktion ist die Ortssuche heute aus: `EARTHX_GEOCODER_URL` steht nicht in `.env.prod.example`.
+- **Keine Rückfrage nötig:** Weder ein Host mit Grenze 1 noch Nominatim wird von `api` und `tiler` beide im Prozess gelesen.
+- **Nebenbefund:** `policy_from_registry` warnt beim Start von `api` und `tiler` mit `EARTHX_SOURCE_INSTANCES` = 2 für GeoSphere („together more than the cap“), obwohl beide den Host nicht erreichen: ein Fehlalarm im Log des Servers. Die Warnung zählt alle Hosts aus `hosts.yaml`, nicht nur die der Allowlist. Folge §9 (Code in `api`, nicht hier).
+
 ## 8. Entscheidungen in der Umsetzung (Claude, gelten bis Otto widerspricht)
 
 - Die Seite zeigt keine IP-Adresse, nur den Namen des Servers; Adressen ändern sich mit einem Umzug, der Name nicht.
@@ -246,6 +254,7 @@ Erwartet: 52 Zeilen `ok`, darunter acht `Seite: …` und sieben `/about/crawler 
 |---|---|
 | `robots.txt`-Regeln auch für frühere Namen beachten (Liste früherer Tokens), bevor sich `EARTHX_PUBLIC_NAME` je ändert | Q1; `gateway` |
 | Ein Schalter, der einen Host sofort von allen Abrufen ausnimmt (heute nur über `hosts.yaml` mit bis zu 300 s Abstand) | Beschwerde eines Betreibers, `docs/betrieb.md` §11 |
+| Warnung in `policy_from_registry` nur für Hosts der Allowlist (heute Fehlalarm für GeoSphere bei 2 Instanzen) | §7d |
 | Lesen der Datendateien in Aufträgen des `worker` (Ausschnitte, Berechnungen) an `hosts.yaml` binden: heute die Vorgabe der `Policy` (6 je Host und Auftrag), ohne Abstand und ohne gemeinsamen Zähler; die Seite sagt es so | §7c, Befund zu Q9 |
 
 ## 10. Quellen
