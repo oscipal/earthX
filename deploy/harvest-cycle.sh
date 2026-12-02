@@ -162,6 +162,8 @@ finish() {
   local code=$? text
   trap - EXIT
   set +e
+  # A trap on a signal runs inside the redirection of the step it interrupted: back to the journal.
+  exec 1>&6 2>&7
   if [ "$code" -eq 0 ]; then
     [ "$STARTED" -eq 0 ] || heartbeat ok
   elif [ "$code" -eq 4 ] && [ -n "$BUSY" ]; then
@@ -214,6 +216,7 @@ finish() {
 
 main() {
   [ "$#" -eq 0 ] || usage
+  exec 6>&1 7>&2
   trap 'ERR_LINE=$LINENO' ERR
   trap finish EXIT
   trap 'STOPPED=1; ERROR="Abbruch durch ein Signal (Stopp oder Zeitlimit der Unit)."; exit 143' TERM INT
