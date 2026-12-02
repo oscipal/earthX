@@ -28,6 +28,7 @@ import psycopg
 
 from earthx.catalog.display import DisplayKind, DisplayRules
 from earthx.catalog.display_approvals import DisplayApproval, stack_fingerprint
+from earthx.catalog.display_imports import CONFIRM_AFTER_DAYS, artifact_of
 from earthx.catalog.display_store import grant_of_ref
 from earthx.catalog.display_tiles import BlockAddress, Bounds, check_bounds
 from earthx.catalog.licences import LicenceTerm
@@ -46,6 +47,7 @@ __all__ = [
     "display_hosts",
     "drop_legend",
     "due_blocks",
+    "NOT_UNANSWERED",
     "guard_checks",
     "mark_deep",
     "record_checks",
@@ -125,6 +127,11 @@ class Group:
     guarded: bool
 
 
+#: Results without an answer that say nothing of the host: a refusal of ``robots.txt`` (the provider's decision) and a
+#: vector block waiting for its import or for the extent of its data (A4: our own backlog, never the source's failure).
+NOT_UNANSWERED = ("robots", "import_pending", "extent_pending")
+
+
 def guard_checks(conn: psycopg.Connection, since: datetime, rules: DisplayRules) -> list[Group]:
     """Guard every result of a host or a profile whose results since ``since`` failed for a large share (rule 2).
 
@@ -132,7 +139,8 @@ def guard_checks(conn: psycopg.Connection, since: datetime, rules: DisplayRules)
     whole profile only on broad failure: ``guard_profile_min_checked`` results, ``guard_profile_failed_share`` and
     failures at ``guard_profile_min_hosts`` hosts at least, so that one large host never guards it (A3 F14, Otto
     30.11.2026). Only checks of a block count, not a probe without an answer: it holds back no block and comes again
-    next run (A3b F16, Otto 01.12.2026). A refusal of ``robots.txt`` is the provider's decision and never counts; other
+    next run (A3b F16, Otto 01.12.2026). What :data:`NOT_UNANSWERED` names never counts (``robots.txt``, a waiting
+    import); other
     results without an answer count only from ``guard_min_unanswered`` in a group on. Notes count for neither. Returns
     every group, the guarded ones first, then by size."""
     groups: list[Group] = []
@@ -141,13 +149,13 @@ def guard_checks(conn: psycopg.Connection, since: datetime, rules: DisplayRules)
             cur.execute(
                 f"""
                 SELECT {kind}, count(*) FILTER (WHERE outcome = 'passed'), count(*) FILTER (WHERE outcome = 'failed'),
-                       count(*) FILTER (WHERE outcome = 'unchecked' AND reason IS DISTINCT FROM 'robots'),
+                       count(*) FILTER (WHERE outcome = 'unchecked' AND NOT reason = ANY(%(waiting)s)),
                        count(DISTINCT host) FILTER (WHERE outcome = 'failed'
-                           OR (outcome = 'unchecked' AND reason IS DISTINCT FROM 'robots'))
+                           OR (outcome = 'unchecked' AND NOT reason = ANY(%(waiting)s)))
                 FROM public.earthx_display_check
-                WHERE checked_at >= %s AND outcome <> 'noted' AND version IS NOT NULL GROUP BY {kind}
+                WHERE checked_at >= %(since)s AND outcome <> 'noted' AND version IS NOT NULL GROUP BY {kind}
                 """,
-                (since,),
+                {"since": since, "waiting": list(NOT_UNANSWERED)},
             )
             least, share, spread = ((rules.guard_min_checked, rules.guard_failed_share, 1) if kind == "host" else (
                 rules.guard_profile_min_checked, rules.guard_profile_failed_share, rules.guard_profile_min_hosts))
@@ -241,7 +249,14 @@ _DUE = """
         -- Rotation of what is shown, or hidden by a failed recheck (about once a month).
         ((d.state = 'display_visible' OR (d.state = 'display_hidden' AND d.hidden_reason = 'check_failed'))
          AND (c.dataset_id IS NULL OR c.outcome = 'unchecked' OR c.guarded
-              OR c.checked_at < %(now)s - make_interval(days => %(recheck)s)))
+              OR c.checked_at < %(now)s - make_interval(days => %(recheck)s)
+              -- The files of a vector block live 30 days from their last confirmation (A4): the step confirms them
+              -- before they run out, not only at the rotation.
+              OR (d.kind = 'vector' AND EXISTS (
+                  SELECT 1 FROM public.earthx_display_import i
+                  WHERE i.dataset_id = d.dataset_id AND i.status = 'done' AND i.outcome = 'passed'
+                    AND i.checked_at < %(now)s - make_interval(days => %(confirm)s)
+                    AND (i.confirmed_at IS NULL OR i.confirmed_at <= i.checked_at)))))
         -- What waits for an approval: every run, unless its last failure waits its days or came max_attempts times
         -- (abort rule 17: then only with a new version, which only a new probe brings, or pin), or Otto revoked or
         -- rejected its stack.
@@ -266,7 +281,7 @@ def due_blocks(
     stacks Otto revoked or rejected; ``pending``: stacks waiting for Otto; ``pinned``: Otto's ``pin``. A block on a
     blocked host is never asked for (``blocked.yaml``, scope ``host``)."""
     with conn.cursor() as cur:
-        cur.execute(_DUE, {"now": now, "recheck": rules.recheck_days, "retry": rules.retry_days,
+        cur.execute(_DUE, {"now": now, "recheck": rules.recheck_days, "retry": rules.retry_days, "confirm": CONFIRM_AFTER_DAYS,
                            "attempts": rules.max_attempts, "revoked": list(revoked), "pending": list(pending),
                            "pinned": list(pinned)})
         rows = cur.fetchall()
@@ -288,18 +303,20 @@ def write_block(
     conn: psycopg.Connection, dataset_id: str, address: BlockAddress, attribution: str | None, tier: str,
     checked_at: datetime,
 ) -> None:
-    """A new block from a probe, waiting for its check and approval (``display_review``)."""
+    """A new block from a probe, waiting for its check and approval (``display_review``). A vector block names the
+    files its import will write (``artifact``, A4)."""
     bounds = address.bounds
+    artifact = artifact_of(dataset_id, address.version) if address.kind is DisplayKind.VECTOR else None
     conn.execute(
         """
         INSERT INTO public.earthx_listed_display (dataset_id, kind, endpoint, layer, style, format, tile_matrix_set,
-            legend, attribution, version, bounds, min_zoom, max_zoom, checked_at, tier, state)
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+            legend, attribution, version, artifact, bounds, min_zoom, max_zoom, checked_at, tier, state)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
                 CASE WHEN %s::float8 IS NOT NULL THEN ST_MakeEnvelope(%s, %s, %s, %s, 4326) END,
                 %s, %s, %s, %s, 'display_review')
         """,
         (dataset_id, address.kind.value, address.endpoint, address.layer, address.style, address.format,
-         address.tile_matrix_set, address.legend, attribution, address.version,
+         address.tile_matrix_set, address.legend, attribution, address.version, artifact,
          *((bounds[0], *bounds) if bounds else (None,) * 5), address.min_zoom, address.max_zoom, checked_at, tier),
     )
 

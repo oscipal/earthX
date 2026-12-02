@@ -116,7 +116,7 @@ Ein Update von Docker startet den Daemon neu; die Container laufen dabei weiter 
 
 ### 4.1 Deploy und Rückweg (M6-07)
 
-**Weg:** Merge in `main` → CI grün → Workflow `Release` baut die vier Images (`earthx-postgres`, `-app`, `-search`, `-frontend`) in GHCR, je mit Digest und Herkunftsbescheinigung → Job `deploy` (Umgebung `production`, nur mit Repo-Variable `EARTHX_DEPLOY=on`) ruft per SSH als `earthx` `deploy/release.sh` auf. Der Schlüssel darf nichts anderes (`command=` in `authorized_keys`, `ForceCommand` in `00-earthx.conf`).
+**Weg:** Merge in `main` → CI grün → Workflow `Release` baut die fünf Images (`earthx-postgres`, `-app`, `-worker`, `-search`, `-frontend`; `-worker` seit A4) in GHCR, je mit Digest und Herkunftsbescheinigung → Job `deploy` (Umgebung `production`, nur mit Repo-Variable `EARTHX_DEPLOY=on`) ruft per SSH als `earthx` `deploy/release.sh` auf. Der Schlüssel darf nichts anderes (`command=` in `authorized_keys`, `ForceCommand` in `00-earthx.conf`).
 
 **Was `release.sh deploy` tut** (Plan `docs/plans/m6/m6-07-deployment.md` §3.3): Sperre der Releases und gemeinsame Sperre `/run/lock/earthx.lock` exklusiv für die ganze Dauer (wartet bis 30 min auf Harvest-Lauf oder Sicherung); Commit aus `main` auschecken, der den laufenden enthält (nur vorwärts); Images nur aus dem GHCR-Konto des Repos (Besitzer aus `origin` des Klons); `check-secrets.sh`; Images per Digest holen; Postgres starten, `SHOW data_checksums` = `on`; bei neuer Migration oder neuem pgstac vorher `pg_dump -Fc` nach `dumps/` (die letzten zwei bleiben; ohne Dump kein Release); `pgstac-migrate`, `catalog-load`; `postgres api tiler worker harvester proxy` mit `up -d --wait`; `/health` durch den Proxy; bei Fehler zurück auf die Fassung davor. Über SSH (ins öffentliche Log des Workflows) gehen nur die eigenen Zeilen von `release.sh` und von `check-secrets.sh`; die Ausgabe von Docker, Compose, `pgstac-migrate` und `catalog-load` steht nur in `last.log` auf dem Server.
 
@@ -412,7 +412,7 @@ Hat `earthx` auf dem neuen Server eine andere UID, meldet das Skript den Besitze
 | S7 | **ohne Identität sind alle Sicherungen unlesbar.** Kopie aus dem Notfallpaket; ist auch die weg: sofort neues Paar und eine neue Sicherung, die alten sind verloren | mit S6 sind die Dumps lesbar; neues Paar, alte Sicherungen laufen nach 30 Tagen ab |
 | S8 | neuer Schlüssel in der App | Branches und PRs im Namen der App; Merge nur nach den Pflicht-Checks; alten Schlüssel in GitHub löschen |
 | S9 | neu erzeugen | falsche Herzschläge können einen Ausfall verdecken; drehen |
-| S10 | neues Paar (§9.3) | erzwungener Befehl: nur `release.sh` mit `status`, `rollback` oder `deploy` eines Commits aus `main`, der den laufenden enthält, mit vier Images per Digest aus dem GHCR-Konto des Repos. Wer ihn hat, kann `rollback` auslösen und Images dieses Kontos ausrollen, auch ältere; eigene Images bringt er nur mit Schreibrecht an den Paketen dorthin. Austauschen |
+| S10 | neues Paar (§9.3) | erzwungener Befehl: nur `release.sh` mit `status`, `rollback` oder `deploy` eines Commits aus `main`, der den laufenden enthält, mit fünf Images per Digest aus dem GHCR-Konto des Repos. Wer ihn hat, kann `rollback` auslösen und Images dieses Kontos ausrollen, auch ältere; eigene Images bringt er nur mit Schreibrecht an den Paketen dorthin. Austauschen |
 | S11 | neuer Schlüssel in der Console | Bucket ganz offen; sofort drehen |
 | S12 | §8, Konsole (§7.1) | §8 sofort |
 | S13, S14 | Wiederherstellung beim Anbieter mit den Codes bzw. dem Ablauf des Anbieters | Passwort und 2FA sofort neu, Codes neu |
@@ -461,7 +461,7 @@ Nach Schritt 13, vor dem ersten Harvest-Lauf (M6-10). Plan `docs/plans/m6/m6-07-
 
 | # | Schritt | Wo | Dauer |
 |---|---|---|---|
-| 14 | Nach dem ersten Lauf des Workflows `Release` (er baut ab dem Merge von M6-07 bei jedem Merge, ohne Deploy): prüfen, ob die vier Pakete öffentlich sind, sonst auf **Public** stellen (M1 = 1; **nicht zurücknehmbar**), unten | GitHub, Server | 15 min |
+| 14 | Nach dem ersten Lauf des Workflows `Release` (er baut ab dem Merge von M6-07 bei jedem Merge, ohne Deploy): prüfen, ob die fünf Pakete öffentlich sind (seit A4 auch `earthx-worker`), sonst auf **Public** stellen (M1 = 1; **nicht zurücknehmbar**), unten | GitHub, Server | 15 min |
 | 15 | Deploy-Schlüssel auf Ottos Rechner erzeugen, unten | Ottos Rechner | 5 min |
 | 16 | Öffentlichen Teil auf dem Server eintragen, Host-Key lesen, `Match`-Block von sshd prüfen, unten | Server | 15 min |
 | 17 | Umgebung `production` anlegen, unten | GitHub | 10 min |
@@ -474,9 +474,9 @@ Nach Schritt 13, vor dem ersten Harvest-Lauf (M6-10). Plan `docs/plans/m6/m6-07-
 
 **Schritt 14, Pakete öffentlich** (Bezeichnungen der Oberfläche nach der Doku von GitHub [S], in der Sitzung nicht gesehen):
 
-1. **Prüfen:** GitHub → Profilbild oben rechts → *Your profile* → Reiter *Packages*. Jedes der vier Pakete `earthx-postgres`, `earthx-app`, `earthx-search`, `earthx-frontend` steht dort mit der Marke *Public* bzw. *Private*. Ein Paket fehlt: der Lauf von `Release` war nicht grün, erst das klären.
+1. **Prüfen:** GitHub → Profilbild oben rechts → *Your profile* → Reiter *Packages*. Jedes der fünf Pakete `earthx-postgres`, `earthx-app`, `earthx-worker`, `earthx-search`, `earthx-frontend` steht dort mit der Marke *Public* bzw. *Private*. Ein Paket fehlt: der Lauf von `Release` war nicht grün, erst das klären.
 2. **Umstellen**, je Paket mit der Marke *Private*: Paket anklicken → rechts *Package settings* → ganz unten *Danger Zone* → *Change visibility* → *Public* wählen → den Namen des Pakets zur Bestätigung eintippen → *I understand the consequences, change package visibility*. Das lässt sich nicht zurücknehmen.
-3. **Gegenprobe vom Server** (als Admin, ohne Anmeldung bei GHCR; die Referenzen stehen in der Zusammenfassung des Laufs von `Release`): für jede der vier Referenzen `sudo docker pull <referenz mit @sha256:…>`. Erwartet: jedes Image kommt; „unauthorized“ oder „denied“ heißt, das Paket ist noch privat. Danach die Images wieder entfernen: `sudo docker image rm <referenz>`.
+3. **Gegenprobe vom Server** (als Admin, ohne Anmeldung bei GHCR; die Referenzen stehen in der Zusammenfassung des Laufs von `Release`): für jede der fünf Referenzen `sudo docker pull <referenz mit @sha256:…>`. Erwartet: jedes Image kommt; „unauthorized“ oder „denied“ heißt, das Paket ist noch privat. Danach die Images wieder entfernen: `sudo docker image rm <referenz>`.
 
 **Schritt 15, Schlüssel** (PowerShell; ohne Passphrase, weil der Workflow ihn ohne Eingabe nutzt; er darf auf dem Server nur `release.sh`):
 

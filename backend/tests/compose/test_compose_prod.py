@@ -74,6 +74,7 @@ IMAGE_VARIABLES = {
     ("./compose/postgres", None): "EARTHX_IMAGE_POSTGRES",
     ("./backend", "app"): "EARTHX_IMAGE_APP",
     ("./backend", "search"): "EARTHX_IMAGE_SEARCH",
+    ("./backend", "worker"): "EARTHX_IMAGE_WORKER",
 }
 
 S3_SERVICES = {"api": "s3-api", "tiler": "s3-tiler", "worker": "s3-jobs"}
@@ -187,6 +188,17 @@ def test_the_limits_fit_the_server() -> None:
     total = sum(_bytes(_limits(name)["memory"]) for name in [*long_running, *OWN_SERVICES])
     total += max(_bytes(_limits(name)["memory"]) for name in one_off)
     assert total <= HOST_MEMORY - HOST_RESERVE, f"{total / 2**30:.0f} GB of limits on a 64 GB server"
+
+
+def test_the_worker_has_one_memory_limit_on_the_server() -> None:
+    """Compose refuses `mem_limit` next to a different `deploy.resources.limits.memory` (A4 F2 in the base)."""
+    assert "mem_limit" in BASE["worker"] and "memswap_limit" in BASE["worker"]
+    for key in ("mem_limit", "memswap_limit"):
+        assert isinstance(PROD["worker"].get(key), Reset), key
+    assert _bytes(_limits("worker")["memory"]) == 8 * 2**30
+    for name in KEPT:
+        if name != "worker":
+            assert "mem_limit" not in BASE[name] or isinstance(PROD[name].get("mem_limit"), Reset), name
 
 
 @pytest.mark.parametrize("name", KEPT)

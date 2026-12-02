@@ -415,6 +415,7 @@ jobs:
           digest="sha256:$(printf '0%.0s' $(seq 64))"
           EARTHX_IMAGE_POSTGRES="ghcr.io/ci/earthx-postgres@$digest" \
           EARTHX_IMAGE_APP="ghcr.io/ci/earthx-app@$digest" \
+          EARTHX_IMAGE_WORKER="ghcr.io/ci/earthx-worker@$digest" \
           EARTHX_IMAGE_SEARCH="ghcr.io/ci/earthx-search@$digest" \
           EARTHX_IMAGE_FRONTEND="ghcr.io/ci/earthx-frontend@$digest" \
           EARTHX_DOMAIN=ci.invalid EARTHX_ACME_CA=https://acme.invalid/directory \
@@ -464,21 +465,37 @@ jobs:
           assert runner["platform"]["machine"] == "x86_64", runner["platform"]
           EOF
 
-      # The runner stage adds only ENV, USER and ENTRYPOINT: its layers must be
-      # exactly those of the worker image, so what the pytest comparison proves
-      # about the code (tests/earthx/runner/test_compare.py) holds for the files
-      # in this image. A run on a local input cannot go through the image: the
-      # gateway clears only public https addresses of declared hosts, and the
-      # seams the comparison uses exist only in pytest (docs/plans/m4-16-lokaler-runner.md §10).
-      - name: Runner image carries the same layers as the worker image
+      # The runner stage adds only ENV, USER and ENTRYPOINT to the stage `app`;
+      # the worker stage adds one layer with the tools of the vector import
+      # (A4 F1). So the runner's layers must be the worker's minus that last
+      # one, and that layer may add Debian packages but change none the runner
+      # carries: what the pytest comparison proves about the code
+      # (tests/earthx/runner/test_compare.py) then holds for the files in this
+      # image (adr/0016, Nachtrag A4). A run on a local input cannot go through
+      # the image: the gateway clears only public https addresses of declared
+      # hosts, and the seams the comparison uses exist only in pytest
+      # (docs/plans/m4-16-lokaler-runner.md §10).
+      - name: Runner image is the worker image without the tool layer
         if: steps.scope.outputs.docs_only != 'true'
         run: |
           worker_image="$(docker compose config --images | grep -E -- '-worker$')"
           [ "$(echo "$worker_image" | wc -l)" = "1" ] || { echo "no unique worker image: $worker_image"; exit 1; }
-          layers() { docker inspect --format '{{json .RootFS.Layers}}' "$1"; }
-          echo "worker: $(layers "$worker_image")"
-          echo "runner: $(layers earthx-runner:ci)"
-          [ "$(layers "$worker_image")" = "$(layers earthx-runner:ci)" ] || { echo "layers differ"; exit 1; }
+          layers() { docker inspect --format '{{range .RootFS.Layers}}{{println .}}{{end}}' "$1" | sed '/^$/d'; }
+          packages() {
+            docker run --rm --network none --entrypoint dpkg-query "$1" -W -f '${Package}:${Architecture} ${Version}\n' | sort
+          }
+          layers "$worker_image" > worker-layers.txt
+          layers earthx-runner:ci > runner-layers.txt
+          echo "worker: $(wc -l < worker-layers.txt) layers, runner: $(wc -l < runner-layers.txt) layers"
+          [ "$(wc -l < worker-layers.txt)" = "$(( $(wc -l < runner-layers.txt) + 1 ))" ] \
+            || { echo "the worker must have exactly one layer more than the runner"; exit 1; }
+          head -n "$(wc -l < runner-layers.txt)" worker-layers.txt | cmp -s - runner-layers.txt \
+            || { echo "the runner's layers are not a prefix of the worker's"; exit 1; }
+          packages earthx-runner:ci > runner-packages.txt
+          packages "$worker_image" > worker-packages.txt
+          changed="$(comm -23 runner-packages.txt worker-packages.txt)"
+          [ -z "$changed" ] || { echo "the tool layer changes packages of the runner:"; echo "$changed"; exit 1; }
+          echo "worker adds $(comm -13 runner-packages.txt worker-packages.txt | wc -l) packages and changes none"
 
       - name: Runner checks the synthetic recipe and names its one host
         if: steps.scope.outputs.docs_only != 'true'

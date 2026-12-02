@@ -66,6 +66,7 @@ Der Proxy aus M6-04 nimmt die Dateien entweder per `COPY --from=<image>` in sein
 | `EARTHX_IMAGE_POSTGRES` | `compose/postgres/Dockerfile` | `postgres` |
 | `EARTHX_IMAGE_APP` | `backend/Dockerfile`, Stufe `app` | alle übrigen aus `./backend` |
 | `EARTHX_IMAGE_SEARCH` | `backend/Dockerfile`, Stufe `search` | `api`, `catalog-load` |
+| `EARTHX_IMAGE_WORKER` | `backend/Dockerfile`, Stufe `worker` (Nachtrag A4, 01.12.2026: mit `ogr2ogr` und `tippecanoe`) | `worker` |
 
 Schreibweise `${EARTHX_IMAGE_APP:?…}`. Fehlt der Wert oder ist er leer, bricht **jeder** Compose-Befehl mit der Überlagerung ab und nennt die Variable [M, §4.1].
 
@@ -99,7 +100,7 @@ AX42-1: 8 Kerne / 16 Threads, 64 GB (`adr/0042` §4.2). `cpus` zählt Threads. W
 | `postgres` | 28 GB | 8 | 12 GB `shared_buffers`, 3 GB `/dev/shm`, Verbindungen, Seiten-Cache |
 | `api` | 4 GB | 4 | Modell der Vektorsuche ~0,7 GB (M5-23) |
 | `tiler` | 6 GB | 6 | GDAL-Cache, Fäden; wartet als einziger auf Nutzer |
-| `worker` | 8 GB | 4 | 2 Slots à 1,5 GB (M5-30), Supervisor, Pyramiden |
+| `worker` | 8 GB | 4 | 2 Slots à 1,5 GB (M5-30), Supervisor, Pyramiden; seit A4 dazu der Vektor-Import (eigene Grenze 4 GB RSS). Das lokale `mem_limit` der Basis (A4 F2, 6 GB) setzt die Überlagerung mit `!reset` zurück, weil Compose zwei verschiedene Grenzen ablehnt (Nachtrag 01.12.2026) |
 | `harvester` | 4 GB | 2 | Takt mit `materialize` |
 | **Langläufer zusammen** | **50 GB** | | |
 | `catalog-load` | 4 GB | 4 | Einbetten neuer Einträge (64 Texte/s auf 4 Kernen) |
@@ -134,7 +135,7 @@ Die Werte stehen wie in der Basis auf der Kommandozeile. Ein späterer Umbau gil
   - Ein absolutes `target:` funktioniert ohne Swarm [M, §4.1].
   - Die Dateien legt Otto mit Rechten 0600 an (M6-06). Lesbar müssen sie für den Benutzer im Container sein; die Images laufen als root.
 - **Abhängigkeiten:** `depends_on` von `api`, `tiler`, `worker` und `harvester` ohne `objectstore*` (`!override`).
-- **Lebenszyklus:** Die Regeln aus `compose/objectstore/bootstrap.py` (`results/` 7 Tage, `overviews/` 31 Tage, je mit Abbruch offener Uploads nach 1 Tag) setzt in Produktion niemand automatisch. Otto setzt sie mit dem Bucket (M6-06). Ohne sie startet `worker` nicht.
+- **Lebenszyklus:** Die Regeln aus `compose/objectstore/bootstrap.py` (`results/` 7 Tage, `overviews/` 31 Tage, seit A4 auch `display/` 31 Tage, je mit Abbruch offener Uploads nach 1 Tag) setzt in Produktion niemand automatisch. Otto setzt sie mit dem Bucket (M6-06). Ohne sie startet `worker` nicht.
 
 ### 2.6 Was die Überlagerung nicht tut
 

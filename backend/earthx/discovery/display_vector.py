@@ -1,0 +1,197 @@
+"""The check of a vector block in the display step (adr/0039 §8.4; A4, docs/plans/anzeige/a4-vektor.md §3, §6, F3).
+
+A vector block is not checked by fetching tiles: its tiles lie in our own store, which `discovery` may not read. The worker
+checks them where it makes them, on the local files, and reads them back after the upload (F3). The step does what needs
+the source and the entry:
+
+1. a ``HEAD`` of the file through ``gateway`` (:func:`~earthx.discovery.display_probe.probe_vector_file`): the version
+   the source has now;
+2. the same version as the import, done: a confirmation (the worker extends the files, adr/0032 §5.3); a new version, or
+   files that expired, or a failure of the run past ``retry_days``: a new request, while the block keeps its old version
+   until the new import passed. An import that waits or runs for the block's version needs no ``HEAD``;
+3. the verdict from the import: waiting (``unchecked``, no attempt), failed (its code: an abort rule), or passed and lying
+   where the entry lies: at least :data:`MIN_SHARE_INSIDE` of the extent of the data inside the entry's extent, grown by
+   :data:`GROWTH` on each side and at least :data:`MIN_EXTENT_DEGREES` wide and high (a footprint may be a point; adr/0039
+   §8.4, "richtige Lage"). A passed import is taken into the block (version, files, extent of the data, zoom levels)
+   after the guard of the run, and only where it is not guarded (:func:`take_passed`).
+
+The deeper sample takes this verdict as it is: there is nothing deeper to ask the source for.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from collections import Counter
+from collections.abc import Callable, Mapping, Sequence
+from datetime import datetime
+
+import psycopg
+
+from earthx.catalog.display_checks import DueBlock
+from earthx.catalog.display_imports import TRANSIENT_IMPORT, ImportRow, request_import, take_import
+from earthx.catalog.display_profiles import DisplayProfile
+from earthx.catalog.display_tiles import Bounds
+from earthx.discovery.display_check import BlockCheck, Verdict
+from earthx.discovery.display_fetch import Fetch, Unanswered
+from earthx.discovery.display_probe import Draft, Note, probe_vector_file
+
+__all__ = [
+    "GROWTH",
+    "MIN_EXTENT_DEGREES",
+    "MIN_SHARE_INSIDE",
+    "PENDING",
+    "check_vectors",
+    "head_vectors",
+    "needs_head",
+    "share_inside",
+    "take_passed",
+    "vector_verdict",
+]
+
+#: Of the extent of the data, at least this share lies in the extent of the entry (adr/0039 §8.4).
+MIN_SHARE_INSIDE = 0.9
+#: The extent of the entry grows by this share of its width and height on each side (adr/0039 §8.4: "um 10 % vergrößert").
+GROWTH = 0.1
+#: The least width and height the extent of an entry counts with, as in abort rule 14 (``MISMATCH_FLOOR``, about 11 km):
+#: a footprint that is a point or a line holds no area of data.
+MIN_EXTENT_DEGREES = 0.1
+#: Waiting for the worker is no attempt (abort rule 17 counts failures and notes only), and no failure of the host.
+PENDING = Verdict("unchecked", "import_pending")
+
+
+def share_inside(data: Bounds, extent: Bounds, growth: float = GROWTH) -> float:
+    """The share of the box ``data`` inside ``extent``, at least :data:`MIN_EXTENT_DEGREES` wide and high and then grown by
+    ``growth`` on each side; a box across the antimeridian (west > east) on either side is not compared and counts as
+    inside. A box without area counts by its overlap: 1 for a point or line inside, 0 outside."""
+    if data[0] > data[2] or extent[0] > extent[2]:
+        return 1.0
+    half_x = max(extent[2] - extent[0], MIN_EXTENT_DEGREES) / 2
+    half_y = max(extent[3] - extent[1], MIN_EXTENT_DEGREES) / 2
+    centre_x, centre_y = (extent[0] + extent[2]) / 2, (extent[1] + extent[3]) / 2
+    west, east = centre_x - half_x * (1 + 2 * growth), centre_x + half_x * (1 + 2 * growth)
+    south, north = centre_y - half_y * (1 + 2 * growth), centre_y + half_y * (1 + 2 * growth)
+    width, height = data[2] - data[0], data[3] - data[1]
+    overlap_x = max(0.0, min(data[2], east) - max(data[0], west))
+    overlap_y = max(0.0, min(data[3], north) - max(data[1], south))
+    inside_x = overlap_x / width if width > 0 else float(west <= data[0] <= east)
+    inside_y = overlap_y / height if height > 0 else float(south <= data[1] <= north)
+    return inside_x * inside_y
+
+
+def needs_head(block: DueBlock, row: ImportRow | None) -> bool:
+    """Whether the step asks the file again: not while an import of the block's version waits or runs."""
+    return not (row is not None and row.status in ("queued", "running") and row.version == block.address.version)
+
+
+def vector_verdict(block: DueBlock, found: Draft | Note, row: ImportRow | None) -> tuple[Verdict, str]:
+    """The verdict on a vector block and what the step does with the import: ``request`` (a new version, expired files,
+    a failure of the run to try again), ``confirm`` (the same version done: its files are extended), ``take`` (confirm,
+    and after the guard the passed import goes into the block), ``none``."""
+    if isinstance(found, Note):
+        if found.reason in _UNANSWERED:
+            return Verdict("unchecked", found.reason), "none"
+        return Verdict("failed", found.reason), "none"
+    version = found.address.version
+    if row is None or row.version != version or row.status == "expired":
+        return PENDING, "request"
+    if row.status in ("queued", "running"):
+        return PENDING, "none"
+    if row.status == "failed":
+        if row.reason in TRANSIENT_IMPORT:
+            # A failure of our run (time, memory, a host that rested): no finding about the file; asked again later.
+            return Verdict("unchecked", row.reason or "import_failed"), "request"
+        return Verdict("failed", row.reason or "import_failed"), "none"
+    if row.outcome != "passed" or row.bounds is None:
+        # Nothing was uploaded for a failed check: there are no files to extend.
+        return Verdict("failed", row.check_reason or "import_failed"), "none"
+    if block.bounds is None:
+        if block.address.bounds is None:
+            # The block learns the extent of its data first; the next run checks it against the entry's regions (F11).
+            return Verdict("unchecked", "extent_pending"), "take"
+        return Verdict("noted", "no_extent"), "none"
+    share = share_inside(row.bounds, block.bounds)
+    if share < MIN_SHARE_INSIDE:
+        return Verdict("failed", "outside_extent"), "confirm"
+    return Verdict("passed", "ok", round(share - MIN_SHARE_INSIDE, 4)), "take"
+
+
+#: The notes of a ``HEAD`` that are no answer of the file (the gateway's own codes, as for a map image).
+_UNANSWERED = frozenset(
+    {"unreachable", "timeout", "host_resting", "robots", "misdirected", "tls", "transport", "probe_error", "gateway",
+     "http_429", "http_500", "http_502", "http_503", "http_504"}
+)
+
+
+async def head_vectors(
+    blocks: Sequence[DueBlock], profile: DisplayProfile, fetch: Fetch, *, deadline: float, clock: Callable[[], float],
+    crawl_delay: Callable[[str], float], max_crawl_delay: float, parallel: int,
+) -> dict[str, Draft | Note]:
+    """The ``HEAD`` of each block's file, as the probe of a new entry asks it; a host that asks for a long Crawl-delay is
+    a note (A3 F11)."""
+    found: dict[str, Draft | Note] = {}
+    limit = asyncio.Semaphore(parallel)
+
+    async def one(block: DueBlock) -> None:
+        async with limit:
+            if clock() >= deadline:
+                return
+            try:
+                answer = await probe_vector_file({"href": block.address.endpoint}, profile, fetch)
+            except Unanswered as error:
+                answer = Note(error.reason)
+            except Exception:  # one broken answer must not end the run; only a code is kept
+                answer = Note("probe_error")
+            if isinstance(answer, Draft) and crawl_delay(block.host) > max_crawl_delay:
+                answer = Note("crawl_delay")
+            found[block.dataset_id] = answer
+
+    await asyncio.gather(*(one(block) for block in blocks))
+    return found
+
+
+def check_vectors(
+    conn: psycopg.Connection, blocks: Sequence[DueBlock], found: Mapping[str, Draft | Note],
+    rows: Mapping[str, ImportRow], *, retry_days: int,
+) -> tuple[dict[str, BlockCheck], dict[str, ImportRow], Counter[str]]:
+    """The checks of the vector blocks, the passed imports to take after the guard, and what was asked of the worker
+    (counted by answer). A block without a ``HEAD`` waits for its import, or for the next run (the budget ran out)."""
+    checks: dict[str, BlockCheck] = {}
+    takes: dict[str, ImportRow] = {}
+    actions: Counter[str] = Counter()
+    for block in blocks:
+        row = rows.get(block.dataset_id)
+        answer = found.get(block.dataset_id)
+        if answer is None:
+            if not needs_head(block, row):
+                checks[block.dataset_id] = BlockCheck(PENDING)
+            continue
+        verdict, action = vector_verdict(block, answer, row)
+        if action == "none":
+            checks[block.dataset_id] = BlockCheck(verdict)
+            continue
+        version = answer.address.version if action == "request" and isinstance(answer, Draft) else (
+            row.version if row is not None else "")
+        asked = request_import(conn, block.dataset_id, profile=block.profile, version=version,
+                               source=block.address.endpoint, host=block.host, retry_days=retry_days)
+        actions[asked] += 1
+        if action == "take" and asked == "confirmed" and row is not None:
+            takes[block.dataset_id] = row
+        elif action == "take":
+            verdict = PENDING  # the import moved on meanwhile (expired or replaced): it is asked for again
+        checks[block.dataset_id] = BlockCheck(verdict)
+    return checks, takes, actions
+
+
+def take_passed(conn: psycopg.Connection, takes: Mapping[str, ImportRow], now: datetime) -> int:
+    """After the guard: take each passed import whose result is not guarded into its block; the number taken. A guarded
+    pass changes nothing, not even the version of a visible block (adr/0039 §8.4 rule 2)."""
+    if not takes:
+        return 0
+    open_ = {
+        row[0]
+        for row in conn.execute(
+            "SELECT dataset_id FROM public.earthx_display_check WHERE dataset_id = ANY(%s) AND NOT guarded",
+            (list(takes),),
+        ).fetchall()
+    }
+    return sum(take_import(conn, dataset_id, row, now) for dataset_id, row in takes.items() if dataset_id in open_)

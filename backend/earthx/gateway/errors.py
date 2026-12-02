@@ -24,8 +24,10 @@ class UrlRejected(GatewayError):
 class RobotsDisallowed(UrlRejected):
     """The host's ``robots.txt`` disallows this path for our product token (RFC 9309)."""
 
-    def __init__(self, *, host: str) -> None:
+    def __init__(self, *, host: str, rule: tuple[str, ...] = ()) -> None:
         super().__init__("robots.txt disallows this path", host=host)
+        #: Whose group and what kind of rule decided, without its path (``robots.describe``).
+        self.rule = rule
 
 
 class HostResting(GatewayError):
