@@ -217,7 +217,7 @@ EOF
 fi
 
 # --- 8. Automatic security updates ------------------------------------------------------------------------------
-step "8/12 security updates: daily; reboot at ${REBOOT_TIME} UTC when needed and no run holds $LOCK; backup timers"
+step "8/12 security updates: daily; reboot at ${REBOOT_TIME} UTC when needed and no run holds $LOCK; backup and harvest units"
 put /etc/apt/apt.conf.d/20auto-upgrades 0644 <<'EOF' || true
 APT::Periodic::Update-Package-Lists "1";
 APT::Periodic::Unattended-Upgrade "1";
@@ -257,6 +257,11 @@ put /etc/systemd/system/earthx-restore-test.service 0644 <"$HERE/systemd/earthx-
 put /etc/systemd/system/earthx-restore-test.timer 0644 <"$HERE/systemd/earthx-restore-test.timer" || true
 systemctl daemon-reload
 systemctl enable -q --now earthx-backup.timer earthx-restore-test.timer
+# The nightly harvest run (M6-10), which holds the same lock shared. Its script stays in the checkout of the
+# operation; the timer is switched on with the Git path (M6-10 PR 2, docs/betrieb.md §10.5), until then never.
+put /etc/systemd/system/earthx-harvest.service 0644 <"$HERE/systemd/earthx-harvest.service" || true
+put /etc/systemd/system/earthx-harvest.timer 0644 <"$HERE/systemd/earthx-harvest.timer" || true
+systemctl daemon-reload
 
 # --- 9. Docker from Docker's apt repository ---------------------------------------------------------------------
 step "9/12 docker from download.docker.com"
