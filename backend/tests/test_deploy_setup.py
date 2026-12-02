@@ -104,8 +104,11 @@ def test_no_address_host_name_or_secret_of_ours(path: Path) -> None:
     for literal in re.findall(r"\b\d{1,3}(?:\.\d{1,3}){3}\b", body):
         address = ipaddress.ip_address(literal)
         assert not address.is_global or address.is_multicast, f"{path.name}: {literal}"
-    # A file of the secrets dir named in a message (`postgres/password: empty`, check-secrets.sh) is no value.
-    assert not re.search(r"(?i)(?<!/)(password|token|secret)\s*[=:]\s*\S", body.replace("SECRETS_DIR", ""))
+    # A file of the secrets dir named in a message (`postgres/password: empty`, check-secrets.sh) is no value. Nor is
+    # the setting of the crawler token (M6-11): the product token of robots.txt, public on /about/crawler.
+    assert not re.search(
+        r"(?i)(?<!/)(password|token|secret)\s*[=:]\s*\S", body.replace("SECRETS_DIR", "").replace("EARTHX_CRAWLER_TOKEN", "")
+    )
 
 
 # --- host firewall -----------------------------------------------------------------------------------------------

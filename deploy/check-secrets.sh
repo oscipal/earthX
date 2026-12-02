@@ -58,6 +58,7 @@ SETTINGS=(
   EARTHX_DOMAIN
   EARTHX_ACME_CA
   EARTHX_PUBLIC_NAME
+  EARTHX_CRAWLER_TOKEN
   EARTHX_CONTACT
   EARTHX_SERVER_NAME
   S3_BUCKET
@@ -73,7 +74,8 @@ HOST_SETTINGS=(
   EARTHX_BACKUP_REGION
 )
 # A setting whose name has one of these words (between underscores) or PASSWORD in it holds a secret; secrets belong
-# in files. EARTHX_SECRETS_DIR and PGPASSFILE name a place, not a value.
+# in files. EARTHX_SECRETS_DIR and PGPASSFILE name a place, not a value; EARTHX_CRAWLER_TOKEN is the product token of
+# robots.txt, which the public page /about/crawler shows (M6-11).
 SECRET_WORDS=' PASSWORD PASSWD PASS SECRET TOKEN KEY APIKEY CREDENTIAL CREDENTIALS PRIVATE '
 
 usage() { sed -n '4p' "$0" | sed 's/^# *//' >&2; exit 2; }
@@ -218,7 +220,8 @@ secret_name() {
   return 1
 }
 for name in "${!settings[@]}"; do
-  if [ "$name" != POSTGRES_PASSWORD ] && [[ $name != *_FILE ]] && [ -n "${settings[$name]}" ] && secret_name "$name"; then
+  if [ "$name" != POSTGRES_PASSWORD ] && [ "$name" != EARTHX_CRAWLER_TOKEN ] && [[ $name != *_FILE ]] \
+    && [ -n "${settings[$name]}" ] && secret_name "$name"; then
     fail "settings: $name has a value; secrets belong in files under the secrets dir"
   fi
 done
@@ -365,13 +368,23 @@ if [ -n "${values[proxy/basic_auth]+set}" ]; then
   fi
 fi
 
-# M6-11: the name is the token of robots.txt and the start of the User-Agent, so no slash, space or `@`; the contact is
-# one mail address; the server's name lies under the domain but is not the domain (Q6 = 2: a CDN in front of the domain
-# would separate reverse and forward DNS).
+# M6-11: the display name is for the page only and may hold a dot and a hyphen. The crawler token is the start of the
+# User-Agent and what robots.txt groups are matched against, an `identifier` of RFC 9309 §2.2.1: A-Z, a-z, `_` and `-`
+# only, so no dot, digit, slash, space or `@`. The contact is one mail address; the server's name lies under the domain
+# but is not the domain (Q6 = 2: a CDN in front of the domain would separate reverse and forward DNS).
 name=$(setting EARTHX_PUBLIC_NAME)
 if [ -n "$name" ]; then
   if [[ $name =~ ^[A-Za-z][A-Za-z0-9._-]{0,31}$ ]]; then ok "settings: EARTHX_PUBLIC_NAME form"; else
     fail "settings: EARTHX_PUBLIC_NAME: want a letter, then up to 31 of A-Z a-z 0-9 . _ -"
+  fi
+fi
+crawler=$(setting EARTHX_CRAWLER_TOKEN)
+if [ -n "$crawler" ]; then
+  if [[ $crawler =~ ^[A-Za-z_-]+$ ]] && [ "${#crawler}" -le 32 ]; then ok "settings: EARTHX_CRAWLER_TOKEN form"
+  elif [[ $crawler == *.* ]]; then
+    fail "settings: EARTHX_CRAWLER_TOKEN: a dot is not allowed in a robots.txt token (RFC 9309 §2.2.1: only A-Z a-z _ -); the display name is EARTHX_PUBLIC_NAME"
+  else
+    fail "settings: EARTHX_CRAWLER_TOKEN: want 1 to 32 of A-Z a-z _ - (RFC 9309 §2.2.1)"
   fi
 fi
 contact=$(setting EARTHX_CONTACT)
