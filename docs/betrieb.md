@@ -44,6 +44,7 @@ export -f dc
 | `mdmonitor`, `smartmontools` | melden RAID- und Plattenereignisse ins Journal, Tag `earthx-hw` | `deploy/monitoring/hw-event.sh` |
 | `earthx-reboot.timer` | täglich 04:00 UTC: Neustart, wenn ein Update ihn verlangt und niemand die Sperre `/run/lock/earthx.lock` hält | `deploy/maintenance/reboot-if-needed.sh` |
 | `earthx-backup.timer` | täglich 01:15 UTC: Sicherung der Datenbank zu Scaleway, hält die Sperre geteilt (§12) | `deploy/backup/earthx-backup.sh` |
+| `earthx-restore-test.timer` | erster Sonntag im Monat 05:15 UTC: Restore-Test der neuesten Sicherung in einem Wegwerf-Container (§12.3) | `deploy/backup/earthx-backup.sh` |
 | `earthx-watch.timer` | alle 5 min: Wächter, meldet an den externen Dienst (§13) | `deploy/monitoring/watch.sh`, `heartbeat.sh` |
 | `systemd-journald` | Journal mit allen Logs, auch der Container: 14 Tage, höchstens 4 GiB | `deploy/monitoring/journald.conf` |
 
@@ -157,19 +158,17 @@ Ein Deploy aus GitHub geht nur vorwärts: der Commit muss den laufenden enthalte
 
 1. `release.sh rollback` (die vorige Fassung läuft auf dem neuen Schema, weil die Migration additiv ist);
 2. nur wenn nötig das `down/`-Skript der Migration von Hand, in einer Transaktion: `dc exec -T postgres sh -c 'psql -X -1 -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < /srv/earthx/betrieb/backend/earthx/catalog/migrations/down/<nnn>_<name>.sql`;
-3. letzter Rückweg: der Dump von vor der Migration (nicht am Server geprüft; die Zeit misst der Restore-Test von M6-08). Während der ganzen Wiederherstellung die gemeinsame Sperre halten, damit kein Harvest-Lauf, keine Sicherung und kein Deploy dazwischenkommt:
+3. letzter Rückweg: der Dump von vor der Migration (`release.sh` schreibt ihn nur; nicht am Server geprüft; die Zeit misst der Restore-Test von M6-08). Während der ganzen Wiederherstellung die gemeinsame Sperre halten, damit kein Harvest-Lauf, keine Sicherung und kein Deploy dazwischenkommt:
 
    ```bash
    ls -l /var/lib/earthx/release/dumps/
    flock -x /run/lock/earthx.lock bash -c '
      dc stop api tiler worker harvester &&
-     dc exec -T postgres sh -c "pg_restore -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\" --clean --if-exists --single-transaction" < /var/lib/earthx/release/dumps/<datei>.dump &&
+     dc exec -T -u postgres postgres bash -c "$(cat /usr/local/lib/earthx/backup-pg-steps.sh)" pg-steps restore < /var/lib/earthx/release/dumps/<datei>.dump &&
      dc up -d --wait --no-deps api tiler worker harvester'
    ```
 
-   `dc` muss dafür in der Shell definiert sein (oben, `export -f dc`). Ohne `--jobs` (pgstac partitioniert, paralleles Restore scheitert dort, M6-Plan §4.4); die Datenbank selbst bleibt, damit auch ihre `ALTER DATABASE`-Einstellungen. Was nach dem Dump geschrieben wurde, ist verloren (Harvest holt es nach).
-
-   **Nachtrag M6-08 [M]:** `pg_restore` setzt `search_path` leer. Eine generierte Spalte von pgstac ruft PostGIS ohne Schema auf; das geht nur, weil `postgis_topology` (vom PostGIS-Image in jeder Datenbank angelegt) beim Einspielen den `search_path` wiederherstellt. Ohne es scheitert der Befehl mit `function st_makeenvelope(…) does not exist`, wegen `--single-transaction` ohne Änderung (Plan `docs/plans/m6/m6-08-sicherung.md` §3a). Den Weg ohne diesen Nebeneffekt bringt M6-08 PR 2 (§12.4).
+   `dc` muss dafür in der Shell definiert sein (oben, `export -f dc`). Der Schritt `restore` von `pg-steps.sh` (M6-08, §12.4) ist derselbe wie im Restore-Test: `pg_restore -f -` als SQL mit `--clean --if-exists --create`, `search_path` `pgstac, public` vor den Daten, ein Strom ohne `--jobs` (pgstac partitioniert, paralleles Restore scheitert dort, M6-Plan §4.4). `pg_restore` allein setzt `search_path` leer und geht nur durch einen Nebeneffekt: `postgis_topology`, das das PostGIS-Image in jeder Datenbank anlegt, stellt beim Einspielen den `search_path` wieder her; fehlt es, scheitert `pgstac.collections` mit `function st_makeenvelope(…) does not exist` (Plan `docs/plans/m6/m6-08-sicherung.md` §3a). `--create` legt die Datenbank neu an, mit ihren `ALTER DATABASE`-Einstellungen aus dem Dump; die Rollen bleiben, wie sie im Cluster sind. Darum müssen die Dienste mit Verbindung gestoppt sein. Nicht in einer Transaktion: Scheitert der Schritt, nennt er SQLSTATE, Objekt und Ursache (§12.3), und die Datenbank ist dann nicht vollständig. Dann denselben Befehl nach Behebung wiederholen oder aus der Sicherung wiederherstellen (§12.4). Was nach dem Dump geschrieben wurde, ist verloren (Harvest holt es nach).
 
 **Herkunft eines Images prüfen** (M6 = 1: nicht auf dem Server; auf Ottos Rechner mit `gh`; Referenz aus `release.sh status`):
 
@@ -365,7 +364,7 @@ dc() { docker compose --project-directory /srv/earthx/betrieb -f /srv/earthx/bet
 | S1 | `new=$(openssl rand -hex 32)`; `printf "ALTER ROLE %s PASSWORD '%s';\n" '<user>' "$new" \| dc exec -T postgres psql -U '<user>' -d '<db>' -v ON_ERROR_STOP=1` (über stdin, nie in einer Befehlszeile); dann beide Dateien wie in §9.2 neu schreiben (`printf '%s\n' "$new" > postgres/password`, `pgpass` mit `"$new"`), `unset new`; `check-secrets.sh`; `dc up -d --force-recreate api tiler worker harvester`. Einmal-Schritte lesen die Datei beim nächsten Lauf | Sekunden |
 | S2–S4 | neuen Schlüssel in der Console, in der Bucket-Policy mit denselben Rechten freigeben; Dateien schreiben (§9.2); `check-secrets.sh`; `dc up -d --force-recreate <api\|tiler\|worker>`; danach den alten Schlüssel aus der Policy nehmen und löschen | keiner |
 | S5 | neuer Hash (§9.2), `dc up -d --force-recreate proxy`; das neue Passwort an alle, die Zugang haben sollen | keiner |
-| S6 | neuen API-Schlüssel der Application `earthx-backup` anlegen (die Bucket Policy nennt die Application, nicht den Schlüssel), Dateien wie in §10.3 Schritt 7 schreiben, `check-secrets.sh`, `sudo systemctl start earthx-backup` und im Journal `done` abwarten (§11.2), dann den alten Schlüssel löschen | keiner |
+| S6 | neuen API-Schlüssel der Application `earthx-backup` anlegen (die Bucket Policy nennt die Application, nicht den Schlüssel), Dateien wie in §10.3 Schritt 7 schreiben, `check-secrets.sh`, `sudo systemctl start earthx-backup` und im Journal `done` abwarten (§12.2), dann den alten Schlüssel löschen | keiner |
 | S7 | neues Paar mit `age-keygen`; der neue Empfänger gilt ab der nächsten Sicherung. **Die alte Identität bleibt auf dem Server und im Notfallpaket, bis die letzte damit verschlüsselte Sicherung abgelaufen ist** (30 Tage Object Lock), sonst sind diese Sicherungen unlesbar (M6-08) | keiner |
 | S8 | in den Einstellungen der App einen neuen privaten Schlüssel erzeugen, Datei schreiben, nächsten Harvest-Lauf abwarten, alten Schlüssel in GitHub löschen (M6-10) | keiner |
 | S9a–S9c | beim Dienst der Überwachung je Check die Ping-URL neu erzeugen, Datei schreiben (wie §10.4, Ü6) | keiner |
@@ -895,11 +894,49 @@ Erwartet im Journal: `backup <zeitpunkt>: done in … s`. Die Zeilen nennen Grö
 
 ### 12.3 Restore-Test
 
-Monatlich, mit M6-08 PR 2 (Plan §4): neuesten Satz holen, in einen Wegwerf-Container einspielen, Zeilen gegen das Manifest, `pg_amcheck`, `catalog-load`, RPO und RTO.
+**Am ersten Sonntag im Monat 05:15 UTC** `earthx-restore-test.timer` → `earthx-backup restore-test` (als `earthx`, hält die Sperre geteilt: kein Neustart, kein Deploy mittendrin). Ablauf (Plan §4):
+
+1. Liste des Buckets; **RPO**: Alter des neuesten vollständigen Satzes und größte Lücke der letzten 31 Tage; Zahl der Sätze und Alter des ältesten (über 33 Tage: `WARNING`, Lebenszyklus prüfen, §10.2 Schritt 12).
+2. Neuesten vollständigen Satz holen; **RTO** beginnt.
+3. Wegwerf-Container aus dem Image des laufenden `postgres` (mit Prüfsummen, 8 GB, 4 Threads) in einem internen Netz ohne Weg nach außen, Label `earthx.restore-test`.
+4. Rollen und Datenbank einspielen, entschlüsselt nur im Datenstrom.
+5. Zeilen jeder Tabelle gegen das Manifest (gleich), `pg_amcheck` (Heap und B-Tree), `SHOW data_checksums` = `on`.
+6. `catalog-load` mit dem Image des laufenden `api` gegen die Kopie; **RTO** endet. Es ist die Zeit der Datenbank; Server, `setup.sh`, Secrets und Deploy kommen beim Totalverlust dazu (§6).
+7. Container, Volume und Netz entfernen (auch nach einem Fehler; ein Rest eines abgebrochenen Laufs wird beim nächsten entfernt), Herzschlag S17.
+
+```bash
+sudo systemctl start earthx-restore-test && journalctl -u earthx-restore-test -n 25 --no-pager
+```
+
+Erwartet zuletzt: `restore-test <zeitpunkt>: ok; the throwaway container and its network are removed`. Die Zeilen nennen Zahlen (Tabellen, Zeilen, Abweichungen, Sekunden), nie einen Wert, eine Tabelle oder den Bucket.
+
+| Meldung | Bedeutung, was tun |
+|---|---|
+| `differences n (rows …, missing …, extra …)` mit n > 0 | die Kopie hat andere Zeilen als beim Dump gezählt: Sicherung nicht vertrauenswürdig; den Satz davor von Hand prüfen (`restore` in eine Probe, unten), Rückmeldung |
+| `amcheck failed:…` | Heap oder Index der Kopie beschädigt; Rückmeldung, ebenso |
+| `checksums off` | das Image legt den Cluster ohne Prüfsummen an; `compose.prod.yaml` prüfen |
+| `catalog-load: FAILED` | Schema der Sicherung passt nicht zum laufenden Release; Rückmeldung (Ausgabe von `catalog-load` liegt nur während des Laufs vor) |
+| `the throwaway postgres did not start`, `not enough space for the copy` | §7.4; Docker prüfen |
+| `restore: database failed with SQLSTATE … (…), line … of the script`, `restore: object …`, `restore: server: …` | SQLSTATE mit Klasse, das Objekt des Skripts und die Zeile des Servers; `53100` mit `… MB free where the cluster lies`: Platte voll (§7.4); mit `/dev/shm holds … MB; a dynamic shared memory segment of … MB did not fit`: `COPY_OPTIONS` in `pg-steps.sh` bzw. `shm_size` in `compose.prod.yaml` prüfen (Plan §4c); sonst Rückmeldung mit diesen Zeilen (sie enthalten keine Werte) |
+| `shm: an index build needs about … MB in /dev/shm` (nur `restore`) | `shm_size` von `postgres` in `compose.prod.yaml` kleiner als `maintenance_work_mem` + 64 MB; nichts geändert. Beide Werte angleichen, dann erneut |
+| `the api container does not run` | Plattform läuft nicht; erst Deploy (M6-07) |
+| `busy` (Exit 4) | ein Deploy oder Neustart hielt die Sperre; von Hand später |
 
 ### 12.4 Wiederherstellen nach Totalverlust
 
-Mit M6-08 PR 2 (`earthx-backup restore`, Plan §4). Wichtig schon jetzt [M, Plan §3a]: `pg_restore` allein spielt einen Dump mit pgstac nur durch einen Nebeneffekt von `postgis_topology` ein; der verlässliche Weg geht über das SQL von `pg_restore -f -` mit gesetztem `search_path`. Das gilt auch für die lokalen Dumps vor Migrationen aus M6-07.
+Schritt 5 aus §6, nach `setup.sh`, Secrets aus dem Notfallpaket und `check-secrets.sh`. Weg und Prüfung sind dieselben wie im Restore-Test. Als Admin, der Dienstbenutzer startet Compose (§0):
+
+```bash
+cd /srv/earthx/betrieb && sudo -u earthx docker compose -f docker-compose.yml -f compose.prod.yaml up -d postgres
+sudo -u earthx env STATE_DIRECTORY=/var/lib/earthx/sicherung /usr/local/sbin/earthx-backup restore
+```
+
+- Ohne Angabe nimmt `restore` den neuesten vollständigen Satz; einen bestimmten mit `restore <zeitpunkt>` (`YYYYMMDDTHHMMSSZ`, wie im Journal der Sicherung).
+- Es verweigert, solange ein anderer Container des Projekts läuft oder in der Datenbank schon eine Tabelle liegt (außer denen der Extensions des Images), und ändert dann nichts. Es hält die Sperre exklusiv.
+- Danach `SHOW data_checksums` = `on` (`adr/0042` §5.2) und der Deploy der letzten Fassung (M6-07): `pgstac-migrate` und `catalog-load` bringen das Schema auf den Stand des Releases.
+- Gemessene Dauer: RTO des letzten Restore-Tests (Journal).
+
+**Einen lokalen Dump vor einer Migration (M6-07, unverschlüsselt) einspielen:** §4.1, Rückweg Stufe 3, über dieselbe Stufe `pg-steps.sh restore`.
 
 ## 13. Überwachung (M6-09)
 

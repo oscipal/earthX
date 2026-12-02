@@ -217,7 +217,7 @@ EOF
 fi
 
 # --- 8. Automatic security updates ------------------------------------------------------------------------------
-step "8/12 security updates: daily; reboot at ${REBOOT_TIME} UTC when needed and no run holds $LOCK; backup timer"
+step "8/12 security updates: daily; reboot at ${REBOOT_TIME} UTC when needed and no run holds $LOCK; backup timers"
 put /etc/apt/apt.conf.d/20auto-upgrades 0644 <<'EOF' || true
 APT::Periodic::Update-Package-Lists "1";
 APT::Periodic::Unattended-Upgrade "1";
@@ -253,8 +253,10 @@ put /usr/local/sbin/earthx-backup 0755 <"$HERE/backup/earthx-backup.sh" || true
 put /usr/local/lib/earthx/backup-pg-steps.sh 0644 <"$HERE/backup/pg-steps.sh" || true
 put /etc/systemd/system/earthx-backup.service 0644 <"$HERE/systemd/earthx-backup.service" || true
 put /etc/systemd/system/earthx-backup.timer 0644 <"$HERE/systemd/earthx-backup.timer" || true
+put /etc/systemd/system/earthx-restore-test.service 0644 <"$HERE/systemd/earthx-restore-test.service" || true
+put /etc/systemd/system/earthx-restore-test.timer 0644 <"$HERE/systemd/earthx-restore-test.timer" || true
 systemctl daemon-reload
-systemctl enable -q --now earthx-backup.timer
+systemctl enable -q --now earthx-backup.timer earthx-restore-test.timer
 
 # --- 9. Docker from Docker's apt repository ---------------------------------------------------------------------
 step "9/12 docker from download.docker.com"
