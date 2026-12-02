@@ -537,9 +537,15 @@ def servable_sql(
     and its grant is the narrowest of its parts (:func:`~earthx.catalog.display.display_grant`). A kind of map image
     needs every part to give a tier; any other kind needs every part to give the full tier, because a K5 part allows
     only the unchanged map image of the source (``DisplayTier.allows``). A reference ``terms`` does not know is in
-    neither list, so it allows nothing. The test of the host takes both spellings of a blocked host, the IDNA one of the
-    blocklist and the one in Unicode. The two must stay equal; ``tests/integration/test_display_search.py`` compares
-    them for every combination of classes."""
+    neither list, so it allows nothing.
+
+    The host is the one :func:`_host` finds for every address a block holds in practice: lower case ASCII without port or
+    dot of the root, a name with a dot, no IP literal (the gateway refuses both of the others). A blocked host is taken
+    in both spellings, the IDNA one of the blocklist and the one in Unicode. SQL does not know the IDNA 2003 mapping of
+    ``normalize_host`` (``straße`` to ``strasse``) and a name in capitals outside ASCII depends on the collation of
+    ``lower()``: a block on such a host that is blocked by the other spelling can show up as a hit whose tile is a ``404``.
+    ``tests/integration/test_display_search.py`` holds both rules to each other for every combination of licence classes
+    and for the hosts above."""
     tiers = {ref: grant_of_ref(ref, terms, rules).tier for ref in terms}
     host = _ENDPOINT_HOST.format(d=block)
     blocked = set(blocked_hosts)
@@ -551,14 +557,16 @@ def servable_sql(
     condition = f"""
         {block}.state = 'display_visible' AND {block}.tier IS NOT NULL AND {block}.approved_on IS NOT NULL
         AND {entry}.state = 'published' AND {entry}.license_ref IS NOT NULL
-        AND (SELECT coalesce(bool_and(part = ANY(CASE WHEN {block}.kind IN ('map_wms', 'map_wmts', 'map_ogcapi')
+        AND (SELECT coalesce(bool_and(part = ANY(CASE WHEN {block}.kind = ANY(%(map_kinds)s::text[])
                                                      THEN %(tier_any)s::text[] ELSE %(tier_full)s::text[] END)), false)
              FROM unnest(string_to_array({entry}.license_ref, '+')) AS part)
+        AND {host} ~ '[.]' AND {host} !~ '^[0-9.]+$'
         AND NOT ({host} = ANY(%(blocked_hosts)s::text[]))"""
     return condition, {
         "tier_any": sorted(ref for ref, tier in tiers.items() if tier is not None),
         "tier_full": sorted(ref for ref, tier in tiers.items() if tier is DisplayTier.DISPLAY),
         "blocked_hosts": sorted(blocked),
+        "map_kinds": [kind.value for kind in DisplayKind if kind.is_map_image],
     }
 
 

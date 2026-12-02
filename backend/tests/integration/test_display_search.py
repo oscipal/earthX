@@ -194,10 +194,22 @@ def test_a_blocked_host_is_no_hit(conn: psycopg.Connection) -> None:
     assert sorted(served) == ["free", "other-subdomain"]
 
 
+def test_an_address_the_gateway_refuses_is_no_hit_as_it_is_no_block_to_serve(conn: psycopg.Connection) -> None:
+    shown(conn, "free")
+    shown(conn, "ip", host="203.0.113.7")
+    shown(conn, "one-label", host="intranet")
+    shown(conn, "dotted-root", host="maps.example.org.")
+    served = servable_blocks(conn, TERMS, OFF, frozenset())
+    assert sorted(served) == ["dotted-root", "free"]
+    assert _ids(conn, _filter()) == ["dotted-root", "free"]
+
+
 def test_a_blocked_host_in_unicode_is_no_hit_either(conn: psycopg.Connection) -> None:
     shown(conn, "umlaut", host="kärnten.example.org")
     shown(conn, "free")
-    assert _ids(conn, _filter(blocked=frozenset({"xn--krnten-bua.example.org"}))) == ["free"]
+    blocked = frozenset({"xn--krnten-bua.example.org"})
+    assert _ids(conn, _filter(blocked=blocked)) == ["free"]
+    assert sorted(servable_blocks(conn, TERMS, OFF, blocked)) == ["free"]
 
 
 def test_only_the_kinds_asked_for_are_hits(conn: psycopg.Connection) -> None:
@@ -241,7 +253,7 @@ def test_a_box_without_a_footprint_is_met_exactly_not_by_its_corners(conn: psyco
     assert _ids(conn, _filter(area=elbow)) == []
 
 
-def test_no_area_finds_everyblock(conn: psycopg.Connection) -> None:
+def test_no_area_finds_every_block(conn: psycopg.Connection) -> None:
     shown(conn, "a")
     shown(conn, "b", bbox=None, bounds=None)  # a block with no extent at all is a hit without an area
     assert _ids(conn, _filter()) == ["a", "b"]
@@ -285,7 +297,7 @@ def test_regions_category_and_ids_keep_the_hits(conn: psycopg.Connection) -> Non
 # --- The order -------------------------------------------------------------------------------------------------------
 
 
-def test_the_fit_is_the_overlap_over_the_largerarea_of(conn: psycopg.Connection) -> None:
+def test_the_fit_is_the_overlap_over_the_larger_area(conn: psycopg.Connection) -> None:
     aoi = (11.0, 48.0, 12.0, 49.0)
     shown(conn, "same", bbox=aoi, bounds=aoi)
     shown(conn, "city", bbox=(11.4, 48.4, 11.5, 48.5), bounds=(11.4, 48.4, 11.5, 48.5))  # 0.01 of the area
@@ -330,7 +342,7 @@ def test_pages_follow_one_another_without_a_gap_or_a_repeat(conn: psycopg.Connec
         assert [h.row.sort_title for h in everything] == sorted(h.row.sort_title for h in everything)
 
 
-def test_the_order_by_fit_needs_anarea_of(conn: psycopg.Connection) -> None:
+def test_the_order_by_fit_needs_an_area(conn: psycopg.Connection) -> None:
     with pytest.raises(ValueError, match="needs an area"):
         asyncio.run(display_page(AsyncFace(conn), _filter(), order="fit", after=None, limit=5))  # type: ignore[arg-type]
 

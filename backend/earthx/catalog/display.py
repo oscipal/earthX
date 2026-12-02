@@ -92,7 +92,7 @@ class DisplayRules:
     #: A host whose robots.txt asks for a longer Crawl-delay gets no map image (A3 F11): its map would load a tile
     #: every few seconds.
     max_crawl_delay: float = 1.0
-    #: A search for map images orders by fit up to this many hits and by title above it (A12a F3 = 1): the rank costs
+    #: A search for map images orders by fit up to this many hits and by title above it (A12 plan F3 = 1): the rank costs
     #: time with the number of hits, and above it ``numberMatched`` is no longer exact either.
     search_rank_up_to: int = 10_000
 

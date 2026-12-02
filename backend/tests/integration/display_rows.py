@@ -28,8 +28,10 @@ def term(ref: str, licence_class: str) -> LicenceTerm:
 
 TERMS = MappingProxyType({f"lic-{c.lower()}": term(f"lic-{c.lower()}", c) for c in ("K1", "K2", "K3", "K4", "K5", "K6")})
 BAVARIA = (11.2, 48.2, 11.6, 48.4)
-#: A search area: a rectangle as GeoJSON.
+
+
 def area_of(west: float, south: float, east: float, north: float) -> dict:
+    """A search area: a rectangle as GeoJSON."""
     return {"type": "Polygon", "coordinates": [[[west, south], [east, south], [east, north], [west, north], [west, south]]]}
 
 

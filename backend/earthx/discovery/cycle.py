@@ -405,7 +405,7 @@ def without_3857(display: Mapping[str, Any] | None) -> tuple[int, int]:
     return sum(n for k, r, n in rows if k in _OPEN_CLASSES and r in NO_3857), probed
 
 
-#: The threshold of a task of its own for TIME in the block (A12a F4 = 1, Otto 02.12.2026): more than this share of the
+#: The threshold of a task of its own for TIME in the block (A12 plan F4 = 1, Otto 02.12.2026): more than this share of the
 #: map services probed to a block (K1–K5), or more than this many, have a time axis.
 TIME_SHARE = 0.05
 TIME_ENTRIES = 500

@@ -53,6 +53,8 @@ def _rows(conn: psycopg.Connection) -> None:
     shown(conn, "noncommercial", licence="lic-k4", bbox=(11.5, 48.12, 11.6, 48.18), bounds=(11.5, 48.12, 11.6, 48.18))
     shown(conn, "blocked-host", host="blocked.example.org")
     shown(conn, "elsewhere", bbox=(100.0, 10.0, 101.0, 11.0), bounds=(100.0, 10.0, 101.0, 11.0))
+    # Between a harvest and the next catalogue load a listed row can carry the id of a full entry: the full one wins.
+    shown(conn, FULL[0], bbox=(11.5, 48.12, 11.6, 48.18), bounds=(11.5, 48.12, 11.6, 48.18))
     entry(conn, "no-block", bbox=(11.5, 48.12, 11.6, 48.18), title="No block")
     # Vector blocks are for A12c; entry and block exist, the filter does not ask for them.
     shown(conn, "vector", kind="vector", bounds=None)
@@ -131,6 +133,11 @@ async def test_a_hit_is_a_collection_with_its_display_and_no_address(client):
     assert "maps.example.org" not in response.text and "layer-a" not in response.text
 
 
+async def test_a_listed_row_with_the_id_of_a_full_entry_is_no_hit(client):
+    response = await client.post("/stac/collections", json={"display": ["map"], "intersects": MUNICH})
+    assert FULL[0] not in _ids(response) and response.json()["numberReturned"] == 5
+
+
 async def test_the_search_finds_what_the_tile_route_serves_and_nothing_else(client):
     response = await client.post("/stac/collections", json={"display": ["map"]})
     assert set(_ids(response)) == {"city", "noncommercial", "region", "state", "borrowed", "elsewhere"}  # not blocked, not vector
@@ -190,6 +197,12 @@ async def test_above_the_limit_the_order_is_by_title_and_stays_so_on_every_page(
         assert [page.json()["earthx:order"] for page in pages] == ["title"] * 3
         assert seen == ["borrowed", "city", "noncommercial", "region", "state"]
         assert pages[0].json()["numberMatched"] == 5  # the count is exact up to 10 000, whatever the limit of the order
+
+
+async def test_as_many_hits_as_the_limit_are_still_in_the_order_of_fit(catalogue):
+    async with _running(rules=replace(OFF, search_rank_up_to=5)) as http:
+        response = await http.post("/stac/collections", json={"display": ["map"], "intersects": MUNICH})
+    assert response.json()["earthx:order"] == "fit" and _ids(response)[0] == "city"
 
 
 async def test_an_entry_listed_as_a_collection_by_the_catalogue_page_is_not_changed(client):

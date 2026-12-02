@@ -25,6 +25,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Literal
 
+from earthx.catalog.display import DisplayKind
 from earthx.catalog.display_store import LISTED_DISPLAY
 from earthx.catalog.health_checks import LISTED_HEALTH
 from earthx.catalog.listed_search import ALSO_AT, ListedRow
@@ -41,7 +42,7 @@ __all__ = [
 ]
 
 #: What ``display`` names, and the kinds of block each name stands for. ``vector`` and ``raster`` come with A12c.
-DISPLAY_GROUPS: Mapping[str, tuple[str, ...]] = {"map": ("map_wms", "map_wmts", "map_ogcapi")}
+DISPLAY_GROUPS: Mapping[str, tuple[str, ...]] = {"map": tuple(kind.value for kind in DisplayKind if kind.is_map_image)}
 
 Order = Literal["fit", "title"]
 
