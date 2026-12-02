@@ -1600,7 +1600,7 @@ export function syncSelectionHighlight(map: MapLibreMap, items: StacItem[], sele
   drawOutlines(map, footprintsFC(items.filter((it) => selected.has(it.id))));
 }
 
-// The outlines of the ticked scenes and those of the chosen rows of "Map images" (A12b, `mapImageHits.ts::outlinesOf`) share one source and one
+// The outlines of the ticked scenes and those of the chosen rows of "WMS" (A12b, `mapImageHits.ts::outlinesOf`) share one source and one
 // line: each writer keeps its own features, and the source holds both.
 let sceneOutlines: GeoJSON.FeatureCollection = EMPTY_FC;
 let mapImageOutlines: GeoJSON.FeatureCollection = EMPTY_FC;

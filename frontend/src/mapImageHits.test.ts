@@ -132,6 +132,6 @@ describe('the count and the head', () => {
   });
 
   it('names the order in the head', () => {
-    expect(ORDER_HEAD).toEqual({ fit: 'Map images by fit', title: 'Map images by title' });
+    expect(ORDER_HEAD).toEqual({ fit: 'WMS by fit', title: 'WMS by title' });
   });
 });

@@ -1,4 +1,4 @@
-// The view of the chosen rows of "Map images" (A12b): their pictures on the map at once, cut to the AOI of the search, until a layer holds them.
+// The view of the chosen rows of "WMS" (A12b): their pictures on the map at once, cut to the AOI of the search, until a layer holds them.
 // The view is no layer of the list: it is drawn above the layers (`MapView`), and "Add to layers" makes a layer of each row.
 
 import type { MapLayer } from './layers';

@@ -4,7 +4,7 @@
 import { chosenHits } from './mapImageView';
 import type { AppState } from './store';
 
-// A12b: the rows of "Map images" that are chosen have a view of their own, which goes before the view of scenes and the settings of a result: the
+// A12b: the rows of "WMS" that are chosen have a view of their own, which goes before the view of scenes and the settings of a result: the
 // last thing the user chose is what the bar is about.
 export function inspectorKindOf(
   s: Pick<AppState, 'focusMode' | 'resultViewLayerId' | 'layers' | 'featureHit' | 'mapImages' | 'selectedMapImageIds'>,

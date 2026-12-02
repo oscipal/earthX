@@ -64,7 +64,7 @@ describe('the bar', () => {
   it('is not there while no row is chosen, and opens with the first row chosen', () => {
     expect(container.querySelector('aside')).toBeNull();
     choose('a');
-    expect(container.querySelector('aside')?.getAttribute('aria-label')).toBe('Map images view');
+    expect(container.querySelector('aside')?.getAttribute('aria-label')).toBe('WMS view');
   });
 
   it('names the row, with "Temporary" beside it, and offers "Add to layers" and nothing of a scene: no Process, no download, no band', () => {
@@ -78,9 +78,9 @@ describe('the bar', () => {
 
   it('counts the rows where several are chosen, and offers "Add all to layers"', () => {
     choose('a', 'b');
-    expect(container.querySelector('.vc-title')?.textContent).toBe('2 map images');
+    expect(container.querySelector('.vc-title')?.textContent).toBe('2 WMS');
     expect(button(/Add all to layers/u)).toBeDefined();
-    expect(tipOf(button(/Add all to layers/u))).toBe('Add the 2 map images of the view to the layers, one layer each');
+    expect(tipOf(button(/Add all to layers/u))).toBe('Add the 2 WMS of the view to the layers, one layer each');
   });
 
   it('drops the view with the red x: no row is chosen after it', () => {
@@ -109,7 +109,7 @@ describe('"Add to layers"', () => {
     choose('a', 'b', 'k');
     act(() => button(/Add all to layers/u)!.click());
     expect(state().layers.map((l) => l.mapImage?.entryId)).toEqual(['k', 'b', 'a']);
-    expect(state().notice).toBe('Added 2 map images to layers.');
+    expect(state().notice).toBe('Added 2 WMS to layers.');
     expect(new Set(state().layers.map((l) => l.id)).size).toBe(3);
   });
 
@@ -144,7 +144,7 @@ describe('"Add to layers"', () => {
     choose('a');
     act(() => button(/Add to layers/u)!.click());
     choose('a', 'b');
-    expect(tipOf(button(/Add all to layers/u))).toBe('Add the 1 map image of the view to the layers, one layer each');
+    expect(tipOf(button(/Add all to layers/u))).toBe('Add the 1 WMS of the view to the layers, one layer each');
   });
 
   it('"Show on map" in the Data catalogue still makes the whole image where a layer is cut to an AOI', () => {

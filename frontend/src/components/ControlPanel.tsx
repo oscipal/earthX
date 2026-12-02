@@ -43,7 +43,7 @@ function AcquisitionDateFields() {
   const setDateTo = useAppStore((s) => s.setDateTo);
   const ticked = datasets.filter((d) => selectedDatasetIds.includes(d.id));
   const withoutTimeAxis = ticked.filter((d) => d.viewable && !d.hasTimeAxis);
-  // "Map images" has time extents of its own, so it keeps the fields open (A12b, plan §3).
+  // "WMS" has time extents of its own, so it keeps the fields open (A12b, plan §3).
   const mapImagesPicked = useAppStore((s) => s.mapImagesPicked);
   const locked = ticked.length > 0 && withoutTimeAxis.length === ticked.length && !mapImagesPicked;
   const notes = withoutTimeAxis.map((d) => {
@@ -325,8 +325,8 @@ function MultiSelectToggle() {
 // the page of the dataset added (A5). The heading row is drawn here, because the pages are.
 // The tile that opens the Data catalogue to add a dataset (Otto, 16.11.2026), drawn like a dataset.
 const ADD_DATASET = Symbol('add dataset');
-// "Map images" (A12b, Otto 02.12.2026): the fixed entry that stands first from the start, picked like a dataset, and counts like one on the pages.
-const MAP_IMAGES = Symbol('map images');
+// "WMS" (A12b, Otto 02.12.2026): the fixed entry that stands first from the start, picked like a dataset, and counts like one on the pages.
+const MAP_IMAGES = Symbol('wms');
 
 function MapImagesTile() {
   const picked = useAppStore((s) => s.mapImagesPicked);
@@ -363,7 +363,7 @@ function DatasetPicker() {
     () => addedDatasetIds.flatMap((id) => allDatasets.filter((d) => d.id === id)),
     [allDatasets, addedDatasetIds],
   );
-  // "Map images" stands before the datasets (while it is in "Search and area", F1), so a dataset's place on the pages is one more than its place among them.
+  // "WMS" stands before the datasets (while it is in "Search and area", F1), so a dataset's place on the pages is one more than its place among them.
   const mapImagesAdded = useAppStore((s) => s.mapImagesAdded);
   const first = mapImagesAdded ? 1 : 0;
   const mapImagesTile: (typeof MAP_IMAGES)[] = mapImagesAdded ? [MAP_IMAGES] : [];
@@ -648,7 +648,7 @@ export default function ControlPanel() {
   const busy = searching || sceneLookupLoading;
   // The scene-name lookup and the search both ask every ticked dataset.
   // The filters of "Advanced search" belong to the search of an area; the lookup of a name does not read them.
-  // "Map images" is searched by the area and takes no scene name (A12b).
+  // "WMS" is searched by the area and takes no scene name (A12b).
   const hasDatasets = !!datasetId && selectedCount > 0;
   const canSearch = !busy && (hasSceneName ? hasDatasets : (hasDatasets || mapImagesPicked) && !!aoi && !filtersWrong);
   // Why "Search" is held back, for its tooltip (UI-04: a locked control says why).

@@ -1,4 +1,4 @@
-// The search for map images (A12b): the Collection Search with `display` (A12a), asked beside the search of the datasets. One generation counter
+// The search for WMS (A12b, A12e): the Collection Search with `display` (A12a), asked beside the search of the datasets. One generation counter
 // drops an answer that arrives after the results were taken away or a new search began.
 
 import { fetchMapImages, type MapImagesQuery } from './api';
@@ -57,7 +57,7 @@ async function firstBatch(
     });
   } catch (e) {
     if (gen !== generation) return;
-    set({ mapImages: { ...NO_MAP_IMAGES, phase: 'error', error: `Could not load map images: ${messageOf(e)}` }, ...opened() });
+    set({ mapImages: { ...NO_MAP_IMAGES, phase: 'error', error: `Could not load WMS: ${messageOf(e)}` }, ...opened() });
   }
 }
 
@@ -97,6 +97,6 @@ export async function loadMoreMapImages(set: SetState, get: GetState): Promise<v
     set({ mapImages: { ...now, hits: appended(now.hits, hitsOf(page.collections)), next: page.next, loadingMore: false } });
   } catch (e) {
     if (gen !== generation) return;
-    set({ mapImages: { ...get().mapImages, loadingMore: false, loadError: `Could not load more map images: ${messageOf(e)}` } });
+    set({ mapImages: { ...get().mapImages, loadingMore: false, loadError: `Could not load more WMS: ${messageOf(e)}` } });
   }
 }

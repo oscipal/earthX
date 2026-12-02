@@ -1,9 +1,10 @@
-// The content of the settings bar for the chosen rows of "Map images" (A12b): the view of their pictures, cut to the AOI of the search. Its head names
+// The content of the settings bar for the chosen rows of "WMS" (A12b, A12e): the view of their pictures, cut to the AOI of the search. Its head names
 // the row (or how many rows) and carries "Temporary" while no layer holds the pictures; the one section, "Actions", has "Add to layers". A map image
 // has nothing to set but its opacity, which its layer has (adr/0039 §4.3): no look, no processing, no download.
 
 import { useMemo } from 'react';
 
+import { WMS_MARK } from '../mapImage';
 import { chosenHits, temporaryHits } from '../mapImageView';
 import { counted } from '../plural';
 import { useAppStore } from '../store';
@@ -30,7 +31,7 @@ export default function MapImagesView() {
   return (
     <div className="viewer-controls map-images-view">
       <InspectorHead
-        title={several ? counted(rows.length, 'map image') : rows[0].title}
+        title={several ? counted(rows.length, WMS_MARK, WMS_MARK) : rows[0].title}
         mark={held ? undefined : <Badge tip={TEMPORARY_TIP}>Temporary</Badge>}
         onClose={clear}
         closeTitle="Close and drop this view"
@@ -43,7 +44,7 @@ export default function MapImagesView() {
               className="btn"
               aria-disabled={held || undefined}
               data-tip-level={held ? undefined : 'advanced'}
-              data-tip={held ? ALL_IN_LAYERS_TIP : several ? `Add the ${counted(open.length, 'map image')} of the view to the layers, one layer each` : 'Add this map image to the layers'}
+              data-tip={held ? ALL_IN_LAYERS_TIP : several ? `Add the ${counted(open.length, WMS_MARK, WMS_MARK)} of the view to the layers, one layer each` : 'Add this WMS to the layers'}
               onClick={() => {
                 if (!held) add();
               }}

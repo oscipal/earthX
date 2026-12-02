@@ -248,7 +248,7 @@ const SEARCH_DELAY = 300;
 // The longest text the search takes (`catalog.search.MAX_QUERY_CHARS`).
 const MAX_SEARCH_CHARS = 200;
 
-// The fixed row "Map images" (A12b, F1), above the groups: "Add" puts the entry back into "Search and area", "Remove" takes it out, as for a dataset.
+// The fixed row "WMS" (A12b, F1, A12e), above the groups: "Add" puts the entry back into "Search and area", "Remove" takes it out, as for a dataset.
 function MapImagesRow() {
   const added = useAppStore((s) => s.mapImagesAdded);
   const pickedWhileBusy = useAppStore((s) => s.mapImagesPicked && (s.searching || s.sceneLookupLoading));
@@ -256,7 +256,7 @@ function MapImagesRow() {
   const remove = useAppStore((s) => s.removeMapImages);
   const reason = added && pickedWhileBusy ? 'Wait until the search is finished' : null;
   return (
-    <ul className="catalogue-entries" aria-label="Map images">
+    <ul className="catalogue-entries" aria-label={MAP_IMAGES_TITLE}>
       <li className="catalogue-entry">
         <span className="catalogue-entry-name plain">
           <span className="catalogue-entry-title">{MAP_IMAGES_TITLE}</span>

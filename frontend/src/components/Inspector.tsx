@@ -87,7 +87,7 @@ function Sheet({ kind, hidden }: { kind: 'view' | 'result' | 'attributes' | 'map
     <aside
       ref={ref}
       className={`inspector panel${folded ? ' folded' : ''}`}
-      aria-label={kind === 'result' ? 'Layer settings' : kind === 'attributes' ? 'Feature attributes' : kind === 'mapImages' ? 'Map images view' : 'Image settings'}
+      aria-label={kind === 'result' ? 'Layer settings' : kind === 'attributes' ? 'Feature attributes' : kind === 'mapImages' ? 'WMS view' : 'Image settings'}
       hidden={hidden}
     >
       <button

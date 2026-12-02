@@ -854,7 +854,7 @@ describe('DatasetPicker: choosing datasets (M3-10)', () => {
 
     it('stands after the datasets, drawn like one, and opens the Data catalogue', () => {
       setUp([]);
-      expect(tiles()).toEqual(['Map images', 'Optical imagery', 'Elevation model', 'Broken data', 'Add dataset']);
+      expect(tiles()).toEqual(['WMS', 'Optical imagery', 'Elevation model', 'Broken data', 'Add dataset']);
       expect(addTile().classList.contains('btn')).toBe(true);
       expect(addTile().hasAttribute('aria-pressed')).toBe(false);
       act(() => useAppStore.setState({ catalogueOpen: false }));
@@ -866,24 +866,24 @@ describe('DatasetPicker: choosing datasets (M3-10)', () => {
       expect(useAppStore.getState().catalogueOpen).toBe(true);
     });
 
-    it('is the one tile after "Map images" where no dataset is added yet, with the pages "1 / 1"', () => {
+    it('is the one tile after "WMS" where no dataset is added yet, with the pages "1 / 1"', () => {
       useAppStore.setState({ datasets: datasetsFrom([OPTICAL]), addedDatasetIds: [], selectedDatasetIds: [] });
       act(() => root.render(<ControlPanel />));
-      expect(tiles()).toEqual(['Map images', 'Add dataset']);
+      expect(tiles()).toEqual(['WMS', 'Add dataset']);
       expect(container.querySelector('.dataset-page-count')?.textContent).toBe('1 / 1');
       expect(container.textContent).not.toContain('No datasets yet');
     });
   });
 
-  // A12b (Otto, 02.12.2026): "Map images" is a fixed entry, from the start, drawn like a dataset.
-  describe('"Map images" (A12b)', () => {
+  // A12b (Otto, 02.12.2026), A12e: "WMS" is a fixed entry, from the start, drawn like a dataset.
+  describe('"WMS" (A12b, A12e)', () => {
     const tile = () => container.querySelector<HTMLButtonElement>('.dataset-list .map-images')!;
     const aoi = { type: 'Polygon', coordinates: [[[10, 50], [10.4, 50], [10.2, 50.3], [10, 50]]] } as GeoJSON.Polygon;
 
     it('stands first among the tiles, from the start and with no dataset added, drawn like a dataset, unpressed, without a tooltip', () => {
       setUp([]);
       expect(tile().classList.contains('btn') && tile().classList.contains('dataset-toggle')).toBe(true);
-      expect(tile().querySelector('.dataset-toggle-title')?.textContent).toBe('Map images');
+      expect(tile().querySelector('.dataset-toggle-title')?.textContent).toBe('WMS');
       expect(tile().getAttribute('aria-pressed')).toBe('false');
       expect(tipOf(tile())).toBe('');
       expect(tile().previousElementSibling).toBeNull();
@@ -939,7 +939,7 @@ describe('DatasetPicker: choosing datasets (M3-10)', () => {
       expect(tipOf(searchButton())).toBe('');
     });
 
-    it('does not let a scene name search map images', () => {
+    it('does not let a scene name search WMS', () => {
       setUp([]);
       act(() => tile().click());
       act(() => useAppStore.setState({ aoi, sceneNameQuery: 'S2C_T32TNT' }));
@@ -1030,7 +1030,7 @@ describe('DatasetPicker: choosing datasets (M3-10)', () => {
       try {
         setUpMany();
         act(() => root.render(<ControlPanel />));
-        // One row of two tiles: "Map images" and the first dataset.
+        // One row of two tiles: "WMS" and the first dataset.
         expect(titles()).toHaveLength(1);
         expect(count()).toBe('1 / 6');
       } finally {
@@ -1041,7 +1041,7 @@ describe('DatasetPicker: choosing datasets (M3-10)', () => {
 
     it('shows six of nine, with "1 / 2" and the first arrow locked with its reason', () => {
       setUpMany();
-      // "Map images" counts as one of the six tiles of the page.
+      // "WMS" counts as one of the six tiles of the page.
       expect(titles()).toEqual(['Optical imagery', 'Elevation model', 'Extra 0', 'Extra 1', 'Extra 2']);
       expect(count()).toBe('1 / 2');
       expect(previous().getAttribute('aria-disabled')).toBe('true');

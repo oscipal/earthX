@@ -194,7 +194,7 @@ const catalogueWindow = () => container.querySelector<HTMLElement>('#data-catalo
 const symbol = () => container.querySelector<HTMLButtonElement>('#rail-catalogue')!;
 const click = (el: Element) => act(() => el.dispatchEvent(new MouseEvent('click', { bubbles: true })));
 const groupNames = () => [...container.querySelectorAll('.catalogue-group-name')].map((el) => el.textContent);
-// The entries of the groups; the fixed row "Map images" above them is no entry of a group.
+// The entries of the groups; the group "WMS" above them is no entry of a group.
 const entryTitles = () => [...container.querySelectorAll('.catalogue-list .catalogue-group .catalogue-entry-title, .catalogue-list .catalogue-hits .catalogue-entry-title')].map((el) => el.textContent);
 const entry = (title: string) =>
   [...container.querySelectorAll<HTMLElement>('.catalogue-entry')].find((el) => el.querySelector('.catalogue-entry-title')?.textContent === title)!;
@@ -337,8 +337,8 @@ describe('the window', () => {
   });
 });
 
-describe('the row "Map images" (A12b, F1)', () => {
-  const row = () => container.querySelector<HTMLElement>('ul[aria-label="Map images"] .catalogue-entry')!;
+describe('the row "WMS" (A12b, F1, A12e)', () => {
+  const row = () => container.querySelector<HTMLElement>('ul[aria-label="WMS"] .catalogue-entry')!;
   const button = () => row().querySelector<HTMLButtonElement>('.catalogue-action')!;
 
   beforeEach(async () => {
@@ -350,9 +350,9 @@ describe('the row "Map images" (A12b, F1)', () => {
 
   it('stands above the groups with "Remove" while it is in "Search and area", as the row of a dataset that is added', () => {
     expect(row().previousElementSibling).toBeNull();
-    expect(row().querySelector('.catalogue-entry-title')?.textContent).toBe('Map images');
+    expect(row().querySelector('.catalogue-entry-title')?.textContent).toBe('WMS');
     expect(button().textContent).toBe('Remove');
-    expect(button().getAttribute('aria-label')).toBe('Remove Map images');
+    expect(button().getAttribute('aria-label')).toBe('Remove WMS');
     expect(button().getAttribute('data-tip')).toBe('Remove from Search and area');
     expect(row().querySelector('button.catalogue-entry-name')).toBeNull();
   });

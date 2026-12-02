@@ -193,7 +193,7 @@ export function loadCollapsedGroups(): string[] {
   }
 }
 
-// "Map images" in "Search and area" (A12b, F1): there from the start; "Remove" in the Data catalogue takes it out, "Add" brings it back. Per browser,
+// "WMS" in "Search and area" (A12b, F1): there from the start; "Remove" in the Data catalogue takes it out, "Add" brings it back. Per browser,
 // stored as `0` once removed; a blocked or missing storage means it is there.
 const MAP_IMAGES_KEY = 'earthx.mapimages';
 

@@ -6,7 +6,7 @@ import { layerShownName } from '../layerName';
 import { layerBox } from '../layerExtent';
 import { EXPIRED_LAYER_TIP, LOCKED_LAYER_TIP, type MapLayer } from '../layers';
 import { useLegendStore } from '../legendStore';
-import { MAP_IMAGE_MARK } from '../mapImage';
+import { layerMarkOf } from '../mapImage';
 import { VECTOR_MARK } from '../vector';
 import { layerLegend, type LegendEntry } from '../mapLegend';
 import { RGB, RGB_LABEL } from '../processingBands';
@@ -207,7 +207,7 @@ function LayerRow({
           onClick={() => (flipping ? flipTo(l.id) : select(l.id))}
         >
           {layerShownName(l)}
-          {l.derived === 'map_image' && <Badge>{MAP_IMAGE_MARK}</Badge>}
+          {l.derived === 'map_image' && <Badge>{layerMarkOf(l)}</Badge>}
           {l.derived === 'vector' && <Badge>{VECTOR_MARK}</Badge>}
         </button>
       )}

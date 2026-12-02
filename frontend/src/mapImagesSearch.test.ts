@@ -67,7 +67,7 @@ describe('the search for map images alone', () => {
     expect(calls).toHaveLength(1);
     expect(calls[0].url).toBe('/stac/collections');
     expect(calls[0].url).not.toMatch(/10|50|coordinates|intersects/u);
-    expect(calls[0].body).toMatchObject({ display: ['map'], intersects: AOI_TRIANGLE, limit: 100 });
+    expect(calls[0].body).toMatchObject({ display: ['wms'], intersects: AOI_TRIANGLE, limit: 100 });
     expect(calls[0].body).not.toHaveProperty('datetime');
     expect(state().mapImages).toMatchObject({ phase: 'ready', matched: 2, order: 'fit', next: null });
     expect(state().mapImages.hits.map((h) => h.id)).toEqual(['a', 'b']);
@@ -104,7 +104,7 @@ describe('the search for map images alone', () => {
     answers.push(() => json({ detail: 'broken' }, 500));
     await state().runSearch();
     expect(state().mapImages.phase).toBe('error');
-    expect(state().mapImages.error).toMatch(/^Could not load map images: /u);
+    expect(state().mapImages.error).toMatch(/^Could not load WMS: /u);
     expect(state().mapImages.error).not.toMatch(/coordinates|10\.4/u);
     expect(state().dock).toBe('results');
     // The area changed since; "Retry" asks what failed.
@@ -134,12 +134,12 @@ describe('the search for map images alone', () => {
     expect(state().mapImages.matched).toBeNull();
     answers.push(() => json(mapImagesAnswer([listedMap('b'), listedMap('c')], { next: 'tok2' })));
     await state().loadMoreMapImages();
-    expect(calls[1].body).toMatchObject({ token: 'tok1', display: ['map'], intersects: AOI_TRIANGLE });
+    expect(calls[1].body).toMatchObject({ token: 'tok1', display: ['wms'], intersects: AOI_TRIANGLE });
     expect(state().mapImages.hits.map((h) => h.id)).toEqual(['a', 'b', 'c']);
     answers.push(() => json({}, 500));
     await state().loadMoreMapImages();
     expect(state().mapImages).toMatchObject({ next: 'tok2', loadingMore: false });
-    expect(state().mapImages.loadError).toMatch(/^Could not load more map images: /u);
+    expect(state().mapImages.loadError).toMatch(/^Could not load more WMS: /u);
     expect(state().mapImages.hits).toHaveLength(3);
     // "Retry" asks for the same batch again and clears the reason.
     answers.push(() => json(mapImagesAnswer([listedMap('d')])));

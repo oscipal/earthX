@@ -438,7 +438,7 @@ export default function MapView() {
     if (map && readyRef.current) setAoiData(map, aoi);
   }, [aoi]);
 
-  // --- the extents of the chosen rows of "Map images" (A12b) ---
+  // --- the extents of the chosen rows of "WMS" (A12b) ---
   const mapImageHits = useAppStore((s) => s.mapImages.hits);
   const chosenMapImages = useAppStore((s) => s.selectedMapImageIds);
   useEffect(() => {
@@ -492,7 +492,7 @@ export default function MapView() {
     () => viewLayerOf(layers, { viewLayerId, focusMode, downloaded, appliedRender, cropToAoi, aoi: viewAoi, showDownloaded }),
     [layers, viewLayerId, focusMode, downloaded, appliedRender, cropToAoi, viewAoi, showDownloaded],
   );
-  // The view of the chosen rows of "Map images" (A12b) lies over the layers, and over "Results" with them.
+  // The view of the chosen rows of "WMS" (A12b) lies over the layers, and over "Results" with them.
   const mapImageSlice = useAppStore((s) => s.mapImages);
   const chosenRows = useAppStore((s) => s.selectedMapImageIds);
   const mapImageView = useMemo(

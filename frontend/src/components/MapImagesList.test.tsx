@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// The section "Map images" of "Search results" (A12b): the rows, their marks and tooltips, the pages that replace scrolling, the empty state, the error with "Retry", and
+// The section "WMS" of "Search results" (A12b, A12e): the rows, their marks and tooltips, the pages that replace scrolling, the empty state, the error with "Retry", and
 // the section in the switcher beside a dataset. Synthetic entries only; the map is not drawn.
 
 import { act } from 'react';
@@ -65,7 +65,7 @@ describe('a row', () => {
     const [row] = rows();
     expect(row.querySelector('.map-image-title')?.textContent).toBe('Map a');
     expect(row.querySelector('.map-image-sub')?.textContent).toBe('Example Office · 2019-01-01 – 2023-12-31');
-    expect(row.querySelector('.badge')?.textContent).toBe('Map image');
+    expect(row.querySelector('.badge')?.textContent).toBe('WMS');
     expect(row.querySelector('img, .result-thumb')).toBeNull();
     expect(row.querySelectorAll('button')).toHaveLength(0);
     expect(row.textContent).not.toMatch(/Process|Download|Preview/u);
@@ -106,17 +106,17 @@ describe('a row', () => {
 describe('the head and the count', () => {
   it('names the order of the answer, with the explanation behind the (i)', () => {
     show(ready(2));
-    expect(container.querySelector('.map-image-head .eyebrow')?.textContent).toBe('Map images by fit');
+    expect(container.querySelector('.map-image-head .eyebrow')?.textContent).toBe('WMS by fit');
     expect(tipOf(container.querySelector('.map-image-head .tip'))).toMatch(/overlap/u);
     show(ready(2, { order: 'title' }));
-    expect(container.querySelector('.map-image-head .eyebrow')?.textContent).toBe('Map images by title');
+    expect(container.querySelector('.map-image-head .eyebrow')?.textContent).toBe('WMS by title');
     expect(tipOf(container.querySelector('.map-image-head .tip'))).toMatch(/More matches/u);
   });
 
   it('counts the chosen of the found in the head of the panel, "10,000+" where the API stops counting', () => {
     show(ready(3), { selectedMapImageIds: ['e0', 'e2', 'gone'] });
     expect(container.querySelector('.results-head h2')?.textContent).toBe('Search results (2/3)');
-    expect(tipOf(container.querySelector('.results-head h2'))).toBe('Selected map images / map images found');
+    expect(tipOf(container.querySelector('.results-head h2'))).toBe('Selected WMS / WMS found');
     show(ready(3, { matched: null, next: 'tok' }));
     expect(container.querySelector('.results-head h2')?.textContent).toBe('Search results (0/10,000+)');
   });
@@ -252,17 +252,17 @@ describe('the pages with a layout', () => {
 });
 
 describe('the states', () => {
-  it('says what to do where there is no map image in the AOI, with no pages', () => {
+  it('says what to do where there is no WMS in the AOI, with no pages', () => {
     show(ready(0));
-    expect(container.querySelector('.map-image-state')?.textContent).toBe('No map images in the AOI — draw a larger AOI or change the dates.');
+    expect(container.querySelector('.map-image-state')?.textContent).toBe('No WMS in the AOI — draw a larger AOI or change the dates.');
     expect(container.querySelector('.map-image-pages')).toBeNull();
     expect(rows()).toHaveLength(0);
   });
 
   it('names the error of the first batch with "Retry", which asks again', async () => {
     const retry = vi.fn(async () => {});
-    show({ ...NO_MAP_IMAGES, phase: 'error', error: 'Could not load map images: HTTP 503' }, { retryMapImages: retry });
-    expect(container.querySelector('[role="alert"]')?.textContent).toBe('Could not load map images: HTTP 503');
+    show({ ...NO_MAP_IMAGES, phase: 'error', error: 'Could not load WMS: HTTP 503' }, { retryMapImages: retry });
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe('Could not load WMS: HTTP 503');
     const button = [...container.querySelectorAll('button')].find((b) => b.textContent === 'Retry')!;
     await act(async () => button.click());
     expect(retry).toHaveBeenCalledTimes(1);
@@ -270,8 +270,8 @@ describe('the states', () => {
 
   it('says why a later batch failed, in place of the page that cannot be shown, with "Retry" that asks for the same batch', async () => {
     const loadMore = vi.fn(async () => {});
-    show(ready(6, { matched: 9, next: 'tok', loadError: 'Could not load more map images: HTTP 503', first: 6 }), { loadMoreMapImages: loadMore });
-    expect(container.querySelector('[role="alert"]')?.textContent).toBe('Could not load more map images: HTTP 503');
+    show(ready(6, { matched: 9, next: 'tok', loadError: 'Could not load more WMS: HTTP 503', first: 6 }), { loadMoreMapImages: loadMore });
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe('Could not load more WMS: HTTP 503');
     expect(rows()).toHaveLength(0);
     // Nothing asks again by itself.
     expect(loadMore).not.toHaveBeenCalled();
@@ -280,7 +280,7 @@ describe('the states', () => {
   });
 
   it('keeps the panel and shows "Loading…" on the button while "Retry" asks again', () => {
-    show({ ...NO_MAP_IMAGES, phase: 'error', error: 'Could not load map images: HTTP 503', loadingMore: true });
+    show({ ...NO_MAP_IMAGES, phase: 'error', error: 'Could not load WMS: HTTP 503', loadingMore: true });
     const button = [...container.querySelectorAll('button')].find((b) => b.textContent === 'Loading…') as HTMLButtonElement;
     expect(button.disabled).toBe(true);
     expect(container.querySelector('.results-panel')).not.toBeNull();
@@ -305,7 +305,7 @@ describe('the section in the switcher of "Search results"', () => {
 
   it('is the only section where no dataset has scenes to show', () => {
     show(ready(2));
-    expect(container.querySelector('.dataset-select-title')?.textContent).toBe('Map images');
+    expect(container.querySelector('.dataset-select-title')?.textContent).toBe('WMS');
     expect(container.querySelector('.dataset-select .rg-count')?.textContent).toBe('2');
     // The one entry is no list to open.
     expect(container.querySelector('.dataset-select-box')?.hasAttribute('disabled')).toBe(true);
@@ -315,14 +315,14 @@ describe('the section in the switcher of "Search results"', () => {
     const scene = { id: 's1', collection: 'optical', bbox: [10, 50, 11, 51], geometry: null, properties: { datetime: '2026-01-01T10:00:00Z' }, assets: {} };
     const section = { datasetId: 'optical', items: [scene], groups: [], notes: [], groupingError: null, origin: 'search', incomplete: false };
     show(ready(2), { sections: [section], openSectionId: 'optical', datasets: datasetsFrom([dataset]) });
-    // The scenes first: the user has not chosen "Map images".
+    // The scenes first: the user has not chosen "WMS".
     expect(container.querySelector('.results-list-eyebrow')?.textContent).toBe('Scenes by time step');
     act(() => (container.querySelector('.dataset-select-box') as HTMLElement).click());
     const options = [...document.querySelectorAll('.dataset-select-option')] as HTMLElement[];
-    expect(options.map((o) => o.querySelector('.dataset-select-title')?.textContent)).toEqual(['Optical imagery', 'Map images']);
+    expect(options.map((o) => o.querySelector('.dataset-select-title')?.textContent)).toEqual(['Optical imagery', 'WMS']);
     act(() => options[1].click());
     expect(useAppStore.getState().mapImagesOpen).toBe(true);
-    expect(container.querySelector('.map-image-head .eyebrow')?.textContent).toBe('Map images by fit');
+    expect(container.querySelector('.map-image-head .eyebrow')?.textContent).toBe('WMS by fit');
     expect(rows()).toHaveLength(2);
     act(() => useAppStore.getState().setOpenSection('optical'));
     expect(useAppStore.getState().mapImagesOpen).toBe(false);

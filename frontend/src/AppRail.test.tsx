@@ -85,7 +85,7 @@ describe('the symbols', () => {
     expect(results().hasAttribute('aria-disabled')).toBe(false);
     click(results());
     expect(useAppStore.getState().dock).toBe('results');
-    expect(slot('results')?.textContent).toContain('Map images');
+    expect(slot('results')?.textContent).toContain('WMS');
     act(() => useAppStore.setState({ mapImages: NO_MAP_IMAGES, dock: 'controls' }));
   });
 

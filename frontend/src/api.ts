@@ -283,7 +283,8 @@ export interface MapImagesPage {
 
 export async function fetchMapImages(query: MapImagesQuery, signal?: AbortSignal): Promise<MapImagesPage> {
   const { token, ...rest } = query;
-  const body = { display: ['map'], ...rest, ...(token ? { token } : {}) };
+  // Only blocks of the kind `map_wms` (A12e, E2): `map` stays for other clients.
+  const body = { display: ['wms'], ...rest, ...(token ? { token } : {}) };
   const data = await jsonOrThrow<CollectionPage & { 'earthx:order'?: unknown }>(
     await fetch(`${BASE}/stac/collections`, {
       method: 'POST',

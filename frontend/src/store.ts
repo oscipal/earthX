@@ -1872,11 +1872,11 @@ export interface AppState {
   addedDatasetIds: string[];
   // A dataset whose page "Search and area" turns to (UI-05 A5, after "Add"); `seq` tells two requests for one apart.
   revealedDataset: { id: string; seq: number } | null;
-  // "Map images" is in "Search and area" (A12b, F1): from the start; "Remove" in the Data catalogue takes it out, "Add" brings it back. Per browser.
+  // "WMS" is in "Search and area" (A12b, F1): from the start; "Remove" in the Data catalogue takes it out, "Add" brings it back. Per browser.
   mapImagesAdded: boolean;
-  // "Map images" in "Search and area" is ticked (A12b): a search then asks for the map images of the area, beside the datasets.
+  // "WMS" in "Search and area" is ticked (A12b): a search then asks for the map images of the area, beside the datasets.
   mapImagesPicked: boolean;
-  // What the last search found of them, the rows chosen in the list, and whether the user opened the section "Map images" (it is open too where
+  // What the last search found of them, the rows chosen in the list, and whether the user opened the section "WMS" (it is open too where
   // no dataset has results to show).
   mapImages: MapImagesState;
   selectedMapImageIds: string[];
@@ -1970,7 +1970,7 @@ export interface AppState {
   // --- actions ---
   loadDatasets: () => Promise<void>;
   toggleDatasetSelected: (id: string) => void;
-  // The entry "Map images" of "Search and area" (A12b): ticked like a dataset.
+  // The entry "WMS" of "Search and area" (A12b): ticked like a dataset.
   toggleMapImages: () => void;
   addMapImages: () => void;
   removeMapImages: () => void;
@@ -1983,7 +1983,7 @@ export interface AppState {
   setMapImagesFirst: (first: number) => void;
   loadMoreMapImages: () => Promise<void>;
   retryMapImages: () => Promise<void>;
-  // The switcher of "Search results" shows the section "Map images" (true) or a dataset.
+  // The switcher of "Search results" shows the section "WMS" (true) or a dataset.
   showMapImagesSection: (open: boolean) => void;
   setMultiSelect: (on: boolean) => void;
   toggleCatalogue: () => void;
@@ -2346,10 +2346,10 @@ export const useAppStore = create<AppState>((set, get) => ({
     const selectedDatasetIds = s.datasets
       .filter((d) => (d.id === id ? !ticked : keep.includes(d.id)))
       .map((d) => d.id);
-    // A click that picks exactly one entry drops "Map images" with the dataset before (A12b); with several allowed it stays.
+    // A click that picks exactly one entry drops "WMS" with the dataset before (A12b); with several allowed it stays.
     applyDatasetSelection(set, get, selectedDatasetIds, ticked ? s.lastPickedDatasetId : id, s.multiSelect ? s.mapImagesPicked : false);
   },
-  // "Map images" is picked like a dataset (A12b): exactly one entry, or with "Select multiple datasets" beside the others.
+  // "WMS" is picked like a dataset (A12b): exactly one entry, or with "Select multiple datasets" beside the others.
   addMapImages: () => {
     if (get().mapImagesAdded) return;
     saveMapImagesAdded(true);
@@ -2380,7 +2380,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({
       layers: [...fresh, ...s.layers],
       resultsAt: resultsAtAfterAdding(s.resultsAt, fresh.length),
-      notice: fresh.length === 1 ? `Added "${fresh[0].name}" to layers.` : `Added ${fresh.length} map images to layers.`,
+      notice: fresh.length === 1 ? `Added "${fresh[0].name}" to layers.` : `Added ${fresh.length} WMS to layers.`,
     });
   },
   setMapImagesFirst: (first) => set((s) => ({ mapImages: { ...s.mapImages, first: Math.max(0, first) } })),
@@ -2393,7 +2393,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   setMultiSelect: (on) => {
     const s = get();
     if (s.searching || s.sceneLookupLoading || on === s.multiSelect) return;
-    // "Map images" counts as one of the entries ticked (A12b); with one dataset and "Map images" it is the dataset that stays.
+    // "WMS" counts as one of the entries ticked (A12b); with one dataset and "WMS" it is the dataset that stays.
     if (on || s.selectedDatasetIds.length + (s.mapImagesPicked ? 1 : 0) <= 1) {
       set({ multiSelect: on });
       return;
@@ -3883,7 +3883,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
     // M3-10: every ticked dataset is asked at once, in one mixed search (M3-13).
     const chosen = viewableDatasets(datasets, selectedDatasetIds);
-    // "Map images" (A12b) is asked beside them, or alone.
+    // "WMS" (A12b) is asked beside them, or alone.
     if (chosen.length === 0 && !mapImagesPicked) {
       const blocked = datasets.find((d) => selectedDatasetIds.includes(d.id));
       set({ error: blocked && !blocked.viewable ? `This dataset cannot be shown yet: ${blocked.reason}` : 'Choose a dataset to search.' });

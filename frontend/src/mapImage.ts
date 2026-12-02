@@ -8,6 +8,9 @@ import type { MapLayer } from './layers';
 import type { Bbox, Collection, EarthxDisplay } from './types';
 
 export const MAP_IMAGE_MARK = 'Map image';
+// The mark of a WMS (A12e, E2): its rows, its tiles and its layers. Another kind keeps "Map image" until its name is decided.
+export const WMS_MARK = 'WMS';
+export const WMS_KIND = 'map_wms';
 // The tier of a map image that is shown as the source made it and so is never cut (K5, A12b F6).
 export const UNMODIFIED_TIER = 'display_unmodified';
 export const SHOW_ON_MAP = 'Show on map';
@@ -54,6 +57,9 @@ export function cropOf(display: EarthxDisplay, aoi: GeoJSON.Geometry | null): { 
   return display.tier === UNMODIFIED_TIER ? { cut: false, outline: aoi } : { cut: true, outline: null };
 }
 
+// The mark of a map image's layer by the kind of its block.
+export const layerMarkOf = (layer: MapLayer): string => (layer.mapImage?.kind === WMS_KIND ? WMS_MARK : MAP_IMAGE_MARK);
+
 // Whether a layer is this entry's map image made for this AOI (`null` for none, as the Data catalogue makes it).
 export const holdsMapImage = (layer: MapLayer, entryId: string, aoi: GeoJSON.Geometry | null): boolean =>
   layer.mapImage?.entryId === entryId && JSON.stringify(layer.restore.aoi) === JSON.stringify(aoi);
@@ -72,7 +78,7 @@ export function mapImageLayer(collection: Collection, id: string, aoi: GeoJSON.G
     visible: true,
     opacity: 1,
     derived: 'map_image',
-    mapImage: { entryId: collection.id, legendUrl: display.legend ? mapImageLegendUrl(collection.id) : null },
+    mapImage: { entryId: collection.id, legendUrl: display.legend ? mapImageLegendUrl(collection.id) : null, kind: display.kind ?? undefined },
     overlays: [
       {
         kind: 'raster',

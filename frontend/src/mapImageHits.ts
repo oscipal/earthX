@@ -1,4 +1,4 @@
-// The hits of "Map images" in "Search results" (A12b, `docs/plans/anzeige/a12-anzeige-in-der-suche.md` §5): the listed entries with a map image
+// The hits of "WMS" in "Search results" (A12b, A12e §10d, `docs/plans/anzeige/a12-anzeige-in-der-suche.md` §5): the listed entries with a map image
 // that lie in the AOI, from the Collection Search with `display`. Pure functions only; the store holds the state, `mapImagesSearch.ts` asks.
 
 import { NONE, temporalExtentText } from './catalogue';
@@ -6,7 +6,7 @@ import { mapImageOf } from './mapImage';
 import type { Bbox, Collection, EarthxDisplay } from './types';
 
 // The name of the entry in "Search and area" and of the section in "Search results".
-export const MAP_IMAGES_TITLE = 'Map images';
+export const MAP_IMAGES_TITLE = 'WMS';
 // The id the section has in the switcher of the sections; no dataset has it.
 export const MAP_IMAGES_SECTION_ID = 'earthx:map-images';
 
@@ -15,7 +15,7 @@ export type MapImagesOrder = 'fit' | 'title';
 // The tooltip of a row whose entry has no time extent; the Collection Search keeps such an entry under any period.
 export const NO_PERIOD_TIP = 'No time extent: shown for any period';
 
-export const ORDER_HEAD: Record<MapImagesOrder, string> = { fit: 'Map images by fit', title: 'Map images by title' };
+export const ORDER_HEAD: Record<MapImagesOrder, string> = { fit: 'WMS by fit', title: 'WMS by title' };
 // Behind the (i) of the head: what the order is.
 export const ORDER_TIP: Record<MapImagesOrder, string> = {
   fit: 'The overlap of the extent of the image with the AOI, as a share of the larger of the two',
@@ -120,7 +120,7 @@ export function pageOfHits(hits: readonly MapImageHit[], page: number, pageSize:
   };
 }
 
-// What the store holds of the search for map images.
+// What the store holds of the search for WMS.
 export interface MapImagesState {
   // `idle`: no search yet or the results are gone; `loading`: the first batch is on its way; `ready`: hits (possibly none); `error`: the
   // first batch failed (`error` says why, "Retry" asks again).
