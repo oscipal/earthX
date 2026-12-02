@@ -85,7 +85,7 @@ from earthx.catalog.listed import BlockRule, BlockScope, load_blocked
 from earthx.catalog.registry import ConfigError
 from earthx.catalog.sources import read_sources
 from earthx.discovery.display_check import BlockCheck, Verdict, check_block
-from earthx.discovery.display_fetch import Answer, Fetch, Unanswered
+from earthx.discovery.display_fetch import REQUEST_KIND, Answer, Fetch, Unanswered
 from earthx.discovery.display_probe import PROBES, Draft, Note
 from earthx.discovery.display_queue import DisplayCandidate, build_display_queue, read_rows
 from earthx.discovery.display_vector import check_vectors, head_vectors, needs_head, take_passed
@@ -160,12 +160,15 @@ async def _read_robots(
         return {host: await read(host) for host in sorted(remembered)}
 
 
-def gateway_fetch(gateway: Gateway) -> Fetch:
-    """A fetch through ``gateway``: an answer of the source with its status, or :class:`Unanswered` with a code."""
+def gateway_fetch(gateway: Gateway, kind: str) -> Fetch:
+    """A fetch through ``gateway``: an answer of the source with its status, or :class:`Unanswered` with a code. Its
+    log lines name the request ``kind``, or what :func:`labelled` set around it (A3b)."""
 
     async def fetch(url: str, *, head: bool = False) -> Answer:
+        named = REQUEST_KIND.get() or kind
         try:
-            response = await (gateway.head(url, retry=True) if head else gateway.get(url, retry=True))
+            response = await (gateway.head(url, retry=True, kind=named) if head
+                              else gateway.get(url, retry=True, kind=named))
         except UpstreamError as error:
             if error.status_code == 421:
                 # Misdirected even on a fresh connection: nothing the service said (Otto, 30.11.2026).
@@ -312,7 +315,7 @@ async def _probe_all(
     biggest = max(c.profile.max_bytes for c in due)
     results: list[tuple[DisplayCandidate, Draft | Note]] = []
     async with open_gateway(display_policy(allowed, hosts, probe=True, max_bytes=biggest)) as gateway:
-        fetch = gateway_fetch(gateway)
+        fetch = gateway_fetch(gateway, "capabilities")
         limit = asyncio.Semaphore(PARALLEL)
 
         async def one(candidate: DisplayCandidate) -> None:
@@ -359,7 +362,7 @@ async def _check_all(
     results: dict[str, BlockCheck] = {}
     policy = display_policy(allowed, hosts, probe=False, max_bytes=2 * rules.max_tile_bytes)
     async with open_gateway(policy) as gateway:
-        fetch = gateway_fetch(gateway)
+        fetch = gateway_fetch(gateway, "tile")
         limit = asyncio.Semaphore(PARALLEL)
 
         async def one(block: DueBlock) -> None:
@@ -391,7 +394,7 @@ async def _head_all(
         return {}
     policy = display_policy(frozenset(b.host for b in blocks), hosts, probe=True, max_bytes=profile.max_bytes)
     async with open_gateway(policy) as gateway:
-        return await head_vectors(blocks, profile, gateway_fetch(gateway), deadline=deadline, clock=clock,
+        return await head_vectors(blocks, profile, gateway_fetch(gateway, "file"), deadline=deadline, clock=clock,
                                   crawl_delay=lambda host: _crawl_delay(gateway, host),
                                   max_crawl_delay=rules.max_crawl_delay, parallel=PARALLEL)
 

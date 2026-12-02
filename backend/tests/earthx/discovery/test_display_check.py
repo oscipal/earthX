@@ -419,3 +419,30 @@ def test_a_place_without_content_takes_the_nearest_tile_with_content(drawn) -> N
     result = asyncio.run(check_block(BLOCK, BOUNDS, _part(asked, shown, _patch(view, shown)), RULES))
     assert (result.verdict.outcome, result.overview) == ("passed", "moved")
     assert {_zxy(url) for url in asked[1:-1]} == shown
+
+
+class _DrawnWithLegend(_Drawn):
+    def legend(self, block: BlockAddress) -> str | None:
+        return "https://maps.example.org/legend.png"
+
+
+def test_each_request_of_a_check_is_named_for_the_log(monkeypatch: pytest.MonkeyPatch) -> None:
+    # A3b: a timeout in the log tells an overview from a tile and a legend.
+    from earthx.discovery.display_run import gateway_fetch
+    from earthx.gateway import GatewayResponse
+
+    monkeypatch.setitem(display_tiles.TILE_REQUESTS, DisplayKind.MAP_WMS, _DrawnWithLegend())
+    tiles, view = _view()
+    answer = _part([], set(tiles.inside), _patch(view, set(tiles.inside)))
+    named: list[tuple[str, str]] = []
+
+    class _Gateway:
+        async def get(self, url: str, *, retry: bool, kind: str) -> GatewayResponse:
+            named.append((kind, "overview" if "overview" in url else "legend" if "legend" in url else "tile"))
+            got = await answer(url.replace("legend.png", "tile/0/0/0")) if "legend" in url else await answer(url)
+            return GatewayResponse(got.status, {"content-type": got.content_type or ""}, got.body)
+
+    result = asyncio.run(check_block(BLOCK, BOUNDS, gateway_fetch(_Gateway(), "tile"), RULES))
+    assert result.verdict.outcome == "passed"
+    assert all(kind == what for kind, what in named)
+    assert [kind for kind, _ in named].count("overview") == 1 and ("legend", "legend") in named
