@@ -672,3 +672,16 @@ Bericht, Messung und Fragen F1–F8: `plans/m5/m5-23-vektorsuche.md`; Antworten 
 13. **Neue Fragen Q53–Q56 (breite Wörter, PR 2, Plan §9a, F6):** dazu die Klassen eines Bands (M5-62) in Teil D des Suchtexts und die Glossargruppe [Karte, map]; damit besteht das Set F5 (Deutsch 0,952 / 0,849, Englisch 1,0 / 0,906).
 14. **Bekanntes Risiko:** Das Fenster der Schwelle ist schmal (z 2,5–2,8 am Set). Es wird neu geprüft, sobald das Set wächst oder Modell, Hintergrundtexte oder eingebetteter Text sich ändern (Plan §3.3).
 15. **M6:** Jede Instanz `api` lädt das Modell (rund 0,7 GB); bei mehreren Instanzen ist zu entscheiden, ob ein eigener Dienst fürs Einbetten der Anfrage kommt (Plan §4.2).
+
+## 17. Nachtrag A12a: Filter `display` der Collection Search (Otto, 02.12.2026; `plans/anzeige/a12-anzeige-in-der-suche.md`)
+
+Ergänzt §4.5. `POST` und `GET /stac/collections` nehmen zwei Parameter, beide **ohne `q`** (mit `q` antwortet die Route mit `400`, solange
+der Plan nichts anderes sagt):
+
+1. **`display`** (Liste von Arten, heute `map`): nur gelistete Einträge, deren Anzeige-Block die Kachelroute ausliefern würde (Lizenz, `paid_offer`,
+   gesperrte Hosts). Mit `entry=full` ein `400`. **`ids`** hält die Treffer auf diese Einträge, mit denselben Filtern.
+2. **Fläche:** `search_extent` des Blocks, der Fußabdruck des Eintrags, sonst die Ausdehnung der Quelle (Migration 046); mit eigenem Fußabdruck entscheidet dieser genau.
+3. **Ordnung:** Passgenauigkeit (Überlappung über die größere der beiden Flächen, als Rechtecke), dann Titel, dann Kennung; über `search_rank_up_to` Treffern
+   (`display_rules.yaml`, 10 000) nach Titel. Der Gleichstand und die Marke wie in §4.4; die Ordnung steht in der Marke und in `earthx:order` der Antwort.
+4. Kein Rangfaktor aus Lizenz, Herausgeber, Datum oder Beliebtheit.
+

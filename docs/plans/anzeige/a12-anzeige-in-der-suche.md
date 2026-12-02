@@ -252,7 +252,7 @@ Bei 10⁶ sichtbaren Blöcken liegen in Stadt, Land und Deutschland 53 342, 114 
   AOI. Erst die Verbindung zur Blocktabelle wirft die ohne Bild weg; bei 10⁵ von 10⁶ sind das neun von zehn.
 - **Ein Teil-Index** GiST auf der Blocktabelle mit `WHERE state = 'display_visible'` macht die Abfrage für Stadt und
   Land 9- bis 16-mal schneller. Gemessen ist er auf `bounds`; gebaut wird er auf `search_extent` (§2.5a, §2.6). Er ist
-  additiv, eine Migration 044 mit Rückweg wie bei A1.
+  additiv, eine Migration 046 (044 gehört A4, 045 dem PR #498) mit Rückweg wie bei A1.
 - **Der Rang über alle Treffer** ist der teure Teil, sobald es viele Treffer gibt. Die Zeit wächst mit der Zahl der
   Treffer, nicht mit der Größe der Tabelle. Über 10 000 Treffer (Deutschland bei 10⁵, schon eine Stadt bei 10⁶) fällt
   die Ordnung deshalb nach §2.4 auf den Titel zurück. Das Zählen bis 10 001 (36–374 ms) sagt vorher, welcher Fall
@@ -342,7 +342,7 @@ WMTS hat noch keinen sichtbaren Block.
     `display_tiles.py:391-402`): Gesucht wird mit der Fläche, die die Prüfung bestätigt hat.
   - **Wer sie schreibt:** `catalog-load` im Schritt `display blocks`, wo es heute schon die Stufe je Block setzt (A1 §3).
     Er schreibt nur Zeilen, deren Wert sich ändert.
-  - **Index:** ein Teil-Index GiST auf `search_extent` `WHERE state = 'display_visible'`, in Migration 044 zusammen mit
+  - **Index:** ein Teil-Index GiST auf `search_extent` `WHERE state = 'display_visible'`, in Migration 046 (nächste freie Nummer beim Bau, Otto 02.12.2026) zusammen mit
     der Spalte, additiv, mit Rückweg in `down/`.
   - **Treffer:** Vorfilter `d.search_extent && AOI` über den Index. Danach entscheidet bei einem Eintrag mit Fußabdruck
     `ST_Intersects(e.footprint, AOI)` genau, bei einem ohne Fußabdruck reicht die Hülle (sie ist dort die ganze Angabe).
@@ -527,7 +527,7 @@ nutzt nur vorhandene Routen [P, `.importlinter`].
 
 | | Aufgabe | Inhalt | PRs | Stufe | Modell, Effort | hängt ab von |
 |---|---|---|---|---|---|---|
-| **A12a** | Backend: Filter, Rang, Index | `display` in `POST`/`GET /stac/collections` (Arten, `servable_block`-Regel, `400` mit `entry=full`); Liste `ids` für E-a; Ordnung R-a mit Grenze 10 000 als Wert der Konfiguration und Keyset-Marke; Fläche nach F2 = 1; Migration 044 (Spalte `search_extent` und Teil-Index GiST darauf, Rückweg in `down/`), `search_extent` geschrieben von `catalog-load` im Schritt `display blocks` (§2.6); `numberMatched` wie heute; Zählung `Dimension name="time"` je Profil (T-b, F4 = 1); Tests mit Fehlerfällen (falsche Art, `display` mit `entry=full`, Marke einer anderen Ordnung, Eintrag ohne Zeitraum, Eintrag ohne Fußabdruck nur über die Ausdehnung der Quelle, Fußabdruck außerhalb von `bounds`, K4 bei `paid_offer: true`, gesperrter Host, AOI in keiner URL und keinem Log); Messung wie §2.5 als Test unter `backend/tests/` nur für die Wahl des Index (`EXPLAIN`), nicht für Zeiten | 1 | B | Sonnet, high (Umsetzung nach Plan; Projektplan 3.2) | Antworten F1–F3; A3 (gemergt) |
+| **A12a** | Backend: Filter, Rang, Index | `display` in `POST`/`GET /stac/collections` (Arten, `servable_block`-Regel, `400` mit `entry=full`); Liste `ids` für E-a; Ordnung R-a mit Grenze 10 000 als Wert der Konfiguration und Keyset-Marke; Fläche nach F2 = 1; Migration 046 (Spalte `search_extent` und Teil-Index GiST darauf, Rückweg in `down/`; im Plan stand 044, die Nummer war beim Bau vergeben), `search_extent` geschrieben von `catalog-load` im Schritt `display blocks` (§2.6); `numberMatched` wie heute; Zählung `Dimension name="time"` je Profil (T-b, F4 = 1); Tests mit Fehlerfällen (falsche Art, `display` mit `entry=full`, Marke einer anderen Ordnung, Eintrag ohne Zeitraum, Eintrag ohne Fußabdruck nur über die Ausdehnung der Quelle, Fußabdruck außerhalb von `bounds`, K4 bei `paid_offer: true`, gesperrter Host, AOI in keiner URL und keinem Log); Messung wie §2.5 als Test unter `backend/tests/` nur für die Wahl des Index (`EXPLAIN`), nicht für Zeiten | 1 | B | Sonnet, high (Umsetzung nach Plan; Projektplan 3.2) | Antworten F1–F3; A3 (gemergt) |
 | **A12b** | Frontend: Suche und Ebene | **PR 1:** Leitfaden §2 (Begriffe); „Map images“ in „Search and area“; zweiter Aufruf in `runSearch`; Abschnitt „Map images“ mit Zeilen, Seiten, Leerzustand, Fehler; Umriss der gewählten Zeile. **PR 2:** Ansicht und „Add to layers“ mit `cropToAoi` über `earthx-clip`, bei K5 ohne Zuschnitt mit Umriss der AOI (F6 = 2); „Add“ für Einträge mit Bild im Data catalogue (E-a), „Addable only“; Permalink; Browser-Check `frontend/e2e/` mit synthetischer Route | 2 (gestapelt) | B | Sonnet, high (Frontend-Komponenten; Projektplan 3.2) | A12a; Antworten F5–F7 |
 | **A12c** | Vektoren in der Suche | `display: [vector]`; Abschnitt bzw. Marke „Vector“; Zuschnitt einer Vektorebene (`within` oder Umriss) mit kurzer Recherche | 1 | B | Opus plant, Sonnet setzt um (`opusplan`, ein neuer Weg für Vektoren) | A4 PR 2 (#487), A4b, A12b; F8 |
 | — | TIME-Dimension zählen (T-b) | Zählung `Dimension name="time"` je Profil in der Probe, Zahl im Lauf-Bericht `anzeige.md`; keine Spalte, kein Verhalten | in A12a (F4 = 1) | — | wie A12a | A3 (gemergt) |
@@ -699,6 +699,55 @@ Punkt 2 zu F8: Mit Vektoren ein gemeinsamer Abschnitt mit Marke je Zeile („Map
 je Art ein Abschnitt.
 
 **Antwort F8 (Otto, 2026-12-02): 1.**
+
+## 10a. A12a: Umsetzung und Fragen (Stand 02.12.2026)
+
+Gebaut nach §8, ein PR. Was dabei festgelegt wurde, ohne dass der Plan es nennt, und was offen ist:
+
+- **Migration 046** `046_display_search_extent.sql` mit Rückweg in `down/` (044 gehört A4, 045 dem PR #498).
+- **`search_extent`:** `catalog-load` schreibt die Spalte im Schritt `display blocks` nach dem Rest, nur bei Änderung. Ein Block ohne
+  Ausdehnung (Vektor vor dem Import) hat keine und wird mit AOI nicht gefunden.
+- **Sichtbar** heißt in der Suche wie in der Kachelroute: `servable_sql` (`catalog/display_checks.py`) legt dieselbe Regel als SQL
+  neben `_SERVABLE`; die Lizenzen rechnet Python (Stufe je Teil einer `license_ref`, `paid_offer` eingeschlossen), gesperrte Hosts
+  gehen in beiden Schreibweisen (IDNA und Unicode) ein. Ein Test vergleicht beide für alle Kombinationen.
+- **Ordnung:** Die erste Seite zählt bis zum Größeren von `MAX_COUNTED` und `search_rank_up_to` (neuer Schlüssel in
+  `display_rules.yaml`, 10 000) und wählt danach die Ordnung. Die Marke nennt sie (`["f", Passgenauigkeit, Titel, Kennung]` oder
+  `["t", Titel, Kennung]`); die Passgenauigkeit steht darin als ganze Zahl in Milliardsteln. Spätere Seiten zählen nichts und
+  haben kein `numberMatched`, wie die Seiten des Katalogs.
+- **Antwort:** `earthx:order` (`fit` oder `title`), damit das Frontend den Kopf „by fit“ bzw. „by title“ ohne Schätzung wählt.
+- **Zeitachse (T-b):** `Dimension name="time"` am gewählten WMS-Layer oder an einem umschließenden, bzw. WMTS-`Dimension`
+  mit Kennung `time`, groß oder klein; gezählt je Profil und Lizenzklasse in `anzeige.md` gegen die Kartendienste mit Block.
+  Die Kachel fragt weiter ohne `TIME`.
+- **Index (EXPLAIN-Test):** Mit 10 % sichtbaren Blöcken unter 30 000 Einträgen wählt der Planer den Index auf `search_extent`
+  und nicht den auf `footprint`.
+- **Prüflauf für Otto:** keiner. Messung und Verteilung stehen in §2.5a; Grenze und Index werden neu gemessen, sobald es über 10⁴
+  sichtbare Blöcke gibt (§11). Die Zahl der Zeitachsen steht nach dem nächsten Lauf in `anzeige.md`.
+
+**Fragen an Otto (A12a):**
+
+**A12a-F1 — `display` zusammen mit `q`?** Der Plan (§2.2) nennt `display` als weiteren harten Filter der Hybrid-Suche. Das heißt
+Änderungen in den Statements beider Arme von `catalog/search.py` (Sichtbarkeit, `search_extent` statt `footprint` als Fläche), also
+eine eigene Messung. A12b braucht es nicht („Map images“ sucht ohne Text). Heute antwortet die Route mit `400`.
+1. Später als eigener kleiner PR, wenn ein Text im Abschnitt „Map images“ gewünscht wird; bis dahin `400` **(Empfehlung)**
+2. Jetzt in A12a nachholen (PR wird deutlich größer, mit Messung)
+
+**A12a-F2 — Feld `earthx:order` in der Antwort?** Nicht im Plan; die Oberfläche braucht die Ordnung für den Kopf der Liste
+(§5.2), und die Grenze ist ein Wert der Konfiguration.
+1. Ja, `earthx:order` mit `fit` oder `title` **(Empfehlung)**
+2. Nein; das Frontend schließt aus dem fehlenden `numberMatched` auf „by title“ (falsch, sobald die Grenze unter 10 000 liegt)
+
+**A12a-F3 — AOI ohne Fläche (ein Punkt) im Rang?** Die Formel (§2.4) gibt für jeden Treffer 0 (Überlappung 0), die Ordnung fällt auf
+Titel zurück; der Rang teilt nie durch 0.
+1. So lassen und nach den ersten echten Suchen entscheiden **(Empfehlung)**
+2. Bei einem Punkt die kleinste Ausdehnung zuerst (der genaueste Dienst)
+
+**A12a-F4 — `ids`:** höchstens 1 000 Kennungen (so viel wie eine Seite höchstens hält), nur zusammen mit `display`, sonst `400`.
+1. So **(Empfehlung)**
+2. Auch ohne `display` (`ids` filtert dann den Katalog; neue Schnittstelle, nicht im Plan)
+
+**A12a-F5 — Prüflauf nach dem Merge** (Spalte gefüllt, Plan des Index auf Ottos Bestand, Zahl der Treffer je Box)?
+1. Keiner jetzt; Messung neu, sobald über 10⁴ sichtbare Blöcke da sind **(Empfehlung)**
+2. Ein `local-check`-Block `a12a-index`, der nach dem Merge und dem nächsten `catalog-load` läuft (nur lesen)
 
 ## 11. Risiken und Grenzen
 

@@ -7,6 +7,7 @@
   Die Zahlen je Weg aus Ottos Zählung (Anhang A) vom 28.11.2026 stehen in §10.1; der Schnitt in §10.2 ist damit endgültig.
 - **Nachtrag 2026-11-28 (Otto, im PR):** Die Freigabe der Anzeige läuft wie seit M5-67 (`backend/catalog/approval_rules.yaml`, `adr/0033` §8.5) automatisch nach festen Regeln. Die Stichprobe prüft eine Maschine: Kachel abrufen, nicht leer, nicht einfarbig, richtige Lage. Otto sieht sich nichts einzeln an. Eingearbeitet in §0, §3, §8.1, §8.3–§8.6, §10, §11, §12 (F10, F11) und §13.
 - **Nachtrag 2026-12-01 (Doku-Runde, nach A3 und A3b):** Schutz je Host und Profil (§8.4 Regel 2), Stichprobe (§8.4 Regel 4), Abbruchregel 5 (§8.5) und die Nachträge zu Probe und Prüfung (§8.7) folgen den Antworten Ottos zu A3 (F1–F14, 30.11.2026) und A3b (F15–F17, 01.12.2026); §10.1 nennt die Zahlen des ersten echten Laufs und des A3b-Probelaufs. Die Entscheidungen von 2026-11-28 bleiben, wo der Nachtrag nichts anderes sagt.
+- **Nachtrag 2026-12-02 (A12, Otto 02.12.2026; A12a gebaut):** Anzeige-Einträge sind über die Collection Search mit dem Filter `display` auffindbar (`adr/0026` §17), mit eigener Suchfläche `search_extent` im Block (Migration 046) und der Zählung von `Dimension name="time"` je Profil im Lauf-Bericht (`plans/anzeige/a12-anzeige-in-der-suche.md`, §3 hier: unverändert, nur gezählt).
 - **Datum:** 2026-11-28.
 - **Aufgabe:** Auftrag von Otto vom 28.11.2026, Stufe C. Die Nummer 0039 war beim Start frei: Auf `main` endet die Reihe mit 0038, und von den offenen PRs ändert nur #437/#438 ein ADR (0026).
 - **Autonomiestufe:** C. Kein Produktivcode.
@@ -645,6 +646,7 @@ Regel (F13 = 1): A1 und A2 zuerst, dann nach Zahl. Ein Weg mit größerer Zahl r
 | **A8** | Zuschnitt und Export für Vektoren (K1/K2) | Funktion für A4 | B | A4, F12 | 1 PR |
 | **A10** | ADR „Vektoren im Rezept“ (zonale Statistik zuerst, §5.7) | — | C | A4 | ADR |
 | **A11** | nur bei Bedarf: Umprojektion von Kartenbildern für K1/K2 (K-c, §4.1), wenn der erste Lauf von A3 die Schwelle aus §4.1 überschreitet | offen | C, dann B | A3, erster Lauf | offen |
+| **A12** | Anzeige-Einträge in der Suche: A12a Backend (Filter `display`, Rang, `search_extent`, Zählung TIME), A12b Frontend (zwei PRs), A12c Vektoren | alle sichtbaren Blöcke | B | A3 (A12a), A12a (A12b), A4 PR 2 und A4b (A12c) | Plan `plans/anzeige/a12-anzeige-in-der-suche.md` |
 | **A9** | OGC API Tiles/Maps (`map-ogcapi`): **ruht**, keine Einträge im Bestand; wieder vorlegen, wenn eine Zählung welche zeigt | 0 | A | A3 | 1 PR |
 
 **Warum A3 vor A4, obwohl Vektor zusammen mehr Einträge hat:** A4 hängt am Spike zu GDAL (neue Abhängigkeit im Image, F4) und braucht vier PRs. A3 braucht keine neue Abhängigkeit und bringt 10 001 Einträge mit zwei PRs. Außerdem zeigt A3 einen Teil der WFS-Einträge schon als Bild (Überschneidung oben). A4 bringt danach Klick und Export.
