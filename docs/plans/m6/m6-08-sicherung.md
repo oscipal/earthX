@@ -1,6 +1,6 @@
 # M6-08 — Sicherung und Wiederherstellung
 
-**Stand:** 01.12.2026, **Fassung 4** (Antworten Otto N1–N7, §11a; PR 1 und PR 2 gebaut; erster `local-check` bei Otto an voller Platte gescheitert, behoben §4b; Kosten mit Ottos Zahlen §8; offen: zweiter Lauf des `local-check`). **Aufgabe:** M6-08 laut `docs/plans/m6/m6-server-und-konten.md` §5. **Stufe B**, zwei Draft-PRs (N7 = 1): PR 1 Sicherung ([#491](https://github.com/oscipal/earthX/pull/491)), PR 2 Restore-Test und Wiederherstellung ([#492](https://github.com/oscipal/earthX/pull/492)).
+**Stand:** 02.12.2026, **Fassung 5** (Antworten Otto N1–N7, §11a; PR 1 und PR 2 gebaut; `local-check` bei Otto: erster Lauf Platte §4b, zweiter `/dev/shm` §4c, beides behoben; Kosten mit Ottos Zahlen §8; offen: dritter Lauf des `local-check`). **Aufgabe:** M6-08 laut `docs/plans/m6/m6-server-und-konten.md` §5. **Stufe B**, zwei Draft-PRs (N7 = 1): PR 1 Sicherung ([#491](https://github.com/oscipal/earthX/pull/491)), PR 2 Restore-Test und Wiederherstellung ([#492](https://github.com/oscipal/earthX/pull/492)).
 
 **Grundlage:** `adr/0042` §5.3 (G4), §6.3 (K3), §6.4 (F9, G2), §13a; `adr/0033` §14 (Nachtrag M6-02); M6-Plan §4.4, §5 (M6-08, Nachtrag J3), §11 (O8); `docs/plans/m6/m6-05-server-einrichten.md` §3.6 (gemeinsame Sperre); `docs/plans/m6/m6-06-secrets.md` §3 (S6, S7), §5; `compose.prod.yaml`; `deploy/setup.sh`, `deploy/check-secrets.sh`, `deploy/firewall/`; `docs/betrieb.md` §6, §9, §10; `docs/lokale-pruefung.md`. Gelesen, nicht geändert: Draft-PRs von M6-07 ([#488](https://github.com/oscipal/earthX/pull/488), [#490](https://github.com/oscipal/earthX/pull/490)) mit `deploy/release.sh` und `docs/plans/m6/m6-07-deployment.md` (Stand 01.12.2026).
 
@@ -155,6 +155,39 @@ Nicht in der Sitzung: echtes `catalog-load` im Image `search` im Wegwerf-Netz, e
 
 **In der Sitzung geprüft [M]** mit Docker 29.9.3, Container wie im Block, Quelle 150 MB mit pgstac: `/tmp` 150 MB → Abbruch vor dem Einspielen mit `space: 149 MB free under /tmp, 1238 MB wanted`. Mit überbrückter Prüfung und `/tmp` 200 MB: `restore: object Data for Name: m608_probe; Type: TABLE DATA; Schema: public`, `13 MB free where the cluster lies`, `restore: server: … PANIC:  could not write to file "pg_wal/xlogtemp.122": No space left on device`. Genug Platz: `differences 0`, `amcheck ok`, `checksums on`. Tests: SQLSTATE, Klasse und Objekt je für 42883, 53100, 58P01; Server verloren; Rollen mit 42501.
 
+## 4c. Befund zweiter `local-check` (02.12.2026): `/dev/shm` statt Platte
+
+**Lauf** `m6-08-rundlauf`, Stand `f2b062e`, zweimal gleich [M, Otto]: Quelle 4 195 761 175 Byte; `space: 913498 MB free, 7026 MB wanted`; dann SQLSTATE 53100 am Objekt `INDEX public.earthx_dataset_search_embedding_idx`, 910 599 MB frei; Server: `could not resize shared memory segment … to 533762240 bytes: No space left on device`.
+
+**Ursache (Otto):** nicht die Platte, sondern `/dev/shm`, das Docker einem Container mit 64 MB gibt. Der HNSW-Index der Suche (M5-41) wird parallel gebaut. Dabei liegt der Graph in einem Segment dynamischen gemeinsamen Speichers von etwa `maintenance_work_mem` (damals 512 MB), und das liegt bei `dynamic_shared_memory_type=posix` in `/dev/shm`. Der Restore-Test auf dem Server war genauso betroffen: Sein Container lief mit `--shm-size 1g` und `maintenance_work_mem=1GB`, also ebenfalls zu knapp.
+
+**Gemessen [M]** (Sitzung, Docker 29.9.3, `postgis/postgis:16-3.7` mit pgvector 0.8.7 wie `compose/postgres`, 20 000 Vektoren mit 64 Dimensionen, parallel mit 2 Workern):
+
+| `/dev/shm` | `maintenance_work_mem` | `dynamic_shared_memory_type` | Ergebnis |
+|---|---|---|---|
+| 64 MB | 256 MB | posix | 53100, Segment 265 325 888 Byte |
+| 64 MB | 256 MB | mmap | gebaut |
+| 64 MB | 2 GB | posix | 53100, Segment 2 144 374 080 Byte |
+| 3 GB | 2 GB | posix | gebaut |
+
+Das Segment ist also so groß wie `maintenance_work_mem` (minus rund 3 MB).
+
+**1. Wegwerf-Cluster unabhängig von `/dev/shm`:** Beide Kopien (Rundlauf und Restore-Test) laufen mit denselben Einstellungen aus einer Stelle, `COPY_OPTIONS` in `pg-steps.sh`. Der Restore-Test holt sie mit `pg-steps.sh copy-options`:
+- `dynamic_shared_memory_type=mmap`, `maintenance_work_mem=1GB`, `wal_level=minimal`, `max_wal_senders=0`, `max_wal_size=1GB`.
+- Mit `mmap` ist das Segment eine Datei unter `pg_dynshmem` im Datenverzeichnis, also auf der Platte. Die Platzprüfung rechnet sie mit: Rundlauf Größe × 1,5 + 2 GB, Restore-Test Größe × 2 + 3 GB.
+- PostgreSQL rät für die Produktion von `mmap` ab, weil der Kernel die Seiten zurückschreiben kann. Für eine Kopie, die eine Stunde lebt, kostet das nur Schreiblast.
+- Warum nicht `--shm-size`: `docker compose run` kennt den Schalter nicht, und der Dienst `postgres` in `docker-compose.yml` hat kein `shm_size`. Für ein gleiches Ergebnis lokal und auf dem Server bleibt nur die Einstellung im Cluster selbst. Der Restore-Test startet darum ohne `--shm-size`.
+
+**2. `earthx-backup restore` in den Postgres der Plattform:** `compose.prod.yaml` gibt `shm_size: 3g` und `maintenance_work_mem=2GB`. Das Segment ist dann rund 2045 MB, es bleiben rund 1 GB für die kleinen Segmente paralleler Abfragen. Beim Einspielen laufen keine, weil nur `postgres` läuft und Indizes einer nach dem anderen gebaut werden. Das reicht [M]: Wiederherstellung einer Datenbank mit einem HNSW-Index (60 000 Vektoren, 17 MB, parallel gebaut) in einen Container mit 3 GB `/dev/shm` und 2 GB `maintenance_work_mem` ergab `differences 0`, Index da. `restore` prüft das jetzt vor dem Einspielen (`pg-steps.sh shm`): bei `posix` muss `/dev/shm` ≥ `maintenance_work_mem` + 64 MB sein, sonst Abbruch ohne Änderung. Probe mit 64 MB: `shm: an index build needs about 2112 MB in /dev/shm`, nichts geändert. Wer eines der beiden Werte in `compose.prod.yaml` ändert, sieht es dort.
+
+**3. Meldung:** Steht in der Zeile des Servers `shared memory`, nennt die Meldung `/dev/shm` und die verlangte Größe statt des freien Platzes, etwa `restore: /dev/shm holds 64 MB; a dynamic shared memory segment of 1021 MB did not fit`. Sonst bleibt es der freie Platz beim Cluster. Auf dem Server kommt die Zeile aus `docker logs`, die Einordnung aus dem Container.
+
+**4. Test, der es ohne echte Daten zeigt:** `test_the_copy_builds_an_index_whose_segment_is_bigger_than_dev_shm` baut im Image der Plattform (in der CI `earthx-postgres:ci`, ohne Docker oder Image übersprungen) in einem Container mit `--shm-size 64m` einen HNSW-Index (20 000 Vektoren, `maintenance_work_mem` 256 MB, 2 Worker) mit `COPY_OPTIONS`: muss gehen. Als Kontrolle derselbe Bau ohne `mmap`: muss mit `could not resize shared memory segment` scheitern, sonst trifft der Test die Grenze nicht. Gegenprobe: `mmap` aus `COPY_OPTIONS` entfernt → 12 Tests rot, darunter dieser.
+
+**Dabei gefunden:** Der Rundlauf endete auch bei `roundtrip: ok` mit Exit 1. Das Aufräumen in der Trap hielt den schon gestoppten Server mit `pg_ctl stop` an, das schlug fehl, und unter `set -e` setzte das den Exit-Code. Behoben (`|| true`); dein nächster Lauf wäre sonst trotz Erfolg rot gewesen.
+
+**Nachgestellt mit Docker [M]:** Quelle mit HNSW-Index wie oben. `backup`, dann `restore-test` mit dem Standard-`/dev/shm` (64 MB): `differences 0`, `amcheck ok`. Rundlauf wie im Block (64 MB): `roundtrip: ok`, Exit 0. Derselbe Rundlauf ohne `mmap` gibt genau deinen Fehler mit der neuen Meldung (`object Name: m608_vectors_hnsw; Type: INDEX`, `segment of 1021 MB`).
+
 ## 5. Neue Secrets und Einstellungen
 
 | # | Secret | Datei unter `EARTHX_SECRETS_DIR` | Form (geprüft in `check-secrets.sh`) |
@@ -269,7 +302,7 @@ if ($code -ne 0) { throw "Rundlauf mit Exit $code; Einzelheiten in rundlauf.txt"
 ```
 <!-- /local-check -->
 
-Platz: frei auf der Platte von Docker Desktop mindestens Größe der Datenbank × 1,5 + 1 GB (bei 4,2 GB rund 7,2 GB); die Zeile `space:` sagt es vor dem Einspielen, sonst bricht der Block dort ab (§4b). Erwartet: `differences 0 (rows 0, missing 0, extra 0)`, `amcheck ok`, `checksums on`, zuletzt `roundtrip: ok, … s in all`. Scheitert das Einspielen, nennen die Zeilen `restore:` SQLSTATE, Klasse, Objekt und freien Platz. Die Ausgabe liegt danach in `..\earthx-ausgaben\492-m6-08-rundlauf\rundlauf.txt` und enthält keine Werte aus der Datenbank und keine Namen von Tabellen.
+Platz: frei auf der Platte von Docker Desktop mindestens Größe der Datenbank × 1,5 + 2 GB (bei 4,2 GB rund 8,3 GB; `/dev/shm` des Containers spielt keine Rolle mehr, §4c); die Zeile `space:` sagt es vor dem Einspielen, sonst bricht der Block dort ab (§4b). Erwartet: `differences 0 (rows 0, missing 0, extra 0)`, `amcheck ok`, `checksums on`, zuletzt `roundtrip: ok, … s in all`. Scheitert das Einspielen, nennen die Zeilen `restore:` SQLSTATE, Klasse, Objekt und freien Platz. Die Ausgabe liegt danach in `..\earthx-ausgaben\492-m6-08-rundlauf\rundlauf.txt` und enthält keine Werte aus der Datenbank und keine Namen von Tabellen.
 
 **Läufe vor „fertig“:** `backend/tests/test_deploy_backup.py`, `test_deploy_check_secrets.py`, `test_deploy_setup.py`, `backend/tests/compose/`, `test_module_boundaries.py`, `test_plans_layout.py`, `test_decision_log_format.py`, `ruff check backend`, `lint-imports`. Kein Frontend, also keine Typprüfung, kein Lint des Frontends, keine Browser-Checks.
 
@@ -331,7 +364,7 @@ Platz: frei auf der Platte von Docker Desktop mindestens Größe der Datenbank �
 1. Dieser Plan im Draft-PR, Fragen N1–N7. ✔
 2. Nach den Antworten: PR 1 (Sicherung, Secrets, Units, Handbuch), Läufe nach §9. ✔
 3. PR 2 (Restore-Test, Wiederherstellung, Sitzungslauf [M], `local-check`-Block), Läufe nach §9. ✔
-3a. Otto: `local-check` `m6-08-rundlauf`: erster Lauf 53100, behoben (§4b); §8 mit Ottos Zahlen gerechnet ✔; zweiter Lauf offen.
+3a. Otto: `local-check` `m6-08-rundlauf`: erster Lauf Platte (§4b), zweiter `/dev/shm` (§4c), beide behoben; §8 mit Ottos Zahlen gerechnet ✔; dritter Lauf offen.
 4. Nachträge: `adr/0042` §6.4 (Werkzeug, Rechte, Region), M6-Plan §5 M6-08 und §11 O8, Log-Zeile mit den Antworten. ✔
 
 ## 13. Quellen

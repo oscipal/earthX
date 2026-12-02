@@ -564,7 +564,8 @@ Erwartet zuletzt: `restore-test <zeitpunkt>: ok; the throwaway container and its
 | `checksums off` | das Image legt den Cluster ohne Prüfsummen an; `compose.prod.yaml` prüfen |
 | `catalog-load: FAILED` | Schema der Sicherung passt nicht zum laufenden Release; Rückmeldung (Ausgabe von `catalog-load` liegt nur während des Laufs vor) |
 | `the throwaway postgres did not start`, `not enough space for the copy` | §7.4; Docker prüfen |
-| `restore: database failed with SQLSTATE … (…), line … of the script`, `restore: object …`, `restore: server: … PANIC …` | SQLSTATE mit Klasse, das Objekt des Skripts und bei einem Absturz die Zeile des Servers; `53100` oder `No space left on device`: Platte voll (§7.4), sonst Rückmeldung mit diesen Zeilen (sie enthalten keine Werte) |
+| `restore: database failed with SQLSTATE … (…), line … of the script`, `restore: object …`, `restore: server: …` | SQLSTATE mit Klasse, das Objekt des Skripts und die Zeile des Servers; `53100` mit `… MB free where the cluster lies`: Platte voll (§7.4); mit `/dev/shm holds … MB; a dynamic shared memory segment of … MB did not fit`: `COPY_OPTIONS` in `pg-steps.sh` bzw. `shm_size` in `compose.prod.yaml` prüfen (Plan §4c); sonst Rückmeldung mit diesen Zeilen (sie enthalten keine Werte) |
+| `shm: an index build needs about … MB in /dev/shm` (nur `restore`) | `shm_size` von `postgres` in `compose.prod.yaml` kleiner als `maintenance_work_mem` + 64 MB; nichts geändert. Beide Werte angleichen, dann erneut |
 | `the api container does not run` | Plattform läuft nicht; erst Deploy (M6-07) |
 | `busy` (Exit 4) | ein Deploy oder Neustart hielt die Sperre; von Hand später |
 
