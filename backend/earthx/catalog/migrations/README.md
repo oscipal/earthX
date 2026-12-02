@@ -134,6 +134,11 @@ Freigabedatei und dem Stand von Lizenz und Herausgeber; wie `earthx_link_check`,
 Lease, Ergebnis der eigenen Prüfung, Ausdehnung und Zoomstufen der Daten, Frist und Bestätigung. Die Naht zwischen
 `discovery` (schreibt den Auftrag) und `jobs` (arbeitet ihn mit SQL ab), wie `earthx_overview_request`.
 
+`046_display_search_extent.sql` — die Suchfläche eines Anzeige-Blocks aus `adr/0039` A12a
+(`docs/plans/anzeige/a12-anzeige-in-der-suche.md` §2.6): die Spalte `search_extent` (Hülle des Fußabdrucks des Eintrags,
+sonst die Ausdehnung der Quelle) und ein Teil-Index GiST darauf für die sichtbaren Blöcke. `catalog-load` schreibt die
+Spalte im Schritt `display blocks`, nur wo sich der Wert ändert; die Suche nach Kartenbildern liest sie.
+
 Die Buchführungstabelle `earthx_migrations` gehört nicht hierher, sondern dem Läufer
 (`earthx/catalog/schema.py`) und wird von ihm angelegt. Sonst müsste jedes
 Migrationsverzeichnis sie erneut mitbringen.
