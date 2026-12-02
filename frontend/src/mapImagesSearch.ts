@@ -12,11 +12,13 @@ export const BATCH = 100;
 let generation = 0;
 // What the pages after the first are asked with: the area and period of the search that is on screen.
 let asked: Omit<MapImagesQuery, 'limit' | 'token'> | null = null;
+let askedAoi: GeoJSON.Geometry | null = null;
 
 // The state after the results went (and a late answer of an earlier search with them).
 export function dropMapImages(): MapImagesState {
   generation += 1;
   asked = null;
+  askedAoi = null;
   return NO_MAP_IMAGES;
 }
 
@@ -31,9 +33,16 @@ function appended(old: readonly MapImageHit[], more: readonly MapImageHit[]): Ma
 }
 
 // The first batch for `question`, with a new generation.
-async function firstBatch(set: SetState, get: GetState, question: Omit<MapImagesQuery, 'limit' | 'token'>, again = false): Promise<void> {
+async function firstBatch(
+  set: SetState,
+  get: GetState,
+  question: Omit<MapImagesQuery, 'limit' | 'token'>,
+  aoi: GeoJSON.Geometry | null,
+  again = false,
+): Promise<void> {
   const gen = (generation += 1);
   asked = question;
+  askedAoi = aoi;
   // "Retry" keeps the section where it is while it asks, so that the panel does not go and come back.
   if (again) set({ mapImages: { ...get().mapImages, loadingMore: true } });
   else set({ mapImages: { ...NO_MAP_IMAGES, phase: 'loading' }, selectedMapImageIds: [] });
@@ -43,7 +52,7 @@ async function firstBatch(set: SetState, get: GetState, question: Omit<MapImages
     const page = await fetchMapImages({ ...question, limit: BATCH });
     if (gen !== generation) return;
     set({
-      mapImages: { ...NO_MAP_IMAGES, phase: 'ready', hits: hitsOf(page.collections), next: page.next, matched: page.matched, order: page.order },
+      mapImages: { ...NO_MAP_IMAGES, phase: 'ready', hits: hitsOf(page.collections), next: page.next, matched: page.matched, order: page.order, aoi },
       ...opened(),
     });
   } catch (e) {
@@ -57,15 +66,20 @@ export function searchMapImages(set: SetState, get: GetState): Promise<void> {
   const { aoi, dateFrom, dateTo } = get();
   const area = searchArea(aoi);
   const datetime = dateFrom || dateTo ? `${dateFrom ? `${dateFrom}T00:00:00Z` : '..'}/${dateTo ? `${dateTo}T23:59:59Z` : '..'}` : undefined;
-  return firstBatch(set, get, {
-    ...(area.intersects ? { intersects: area.intersects } : area.bbox ? { bbox: area.bbox } : {}),
-    ...(datetime ? { datetime } : {}),
-  });
+  return firstBatch(
+    set,
+    get,
+    {
+      ...(area.intersects ? { intersects: area.intersects } : area.bbox ? { bbox: area.bbox } : {}),
+      ...(datetime ? { datetime } : {}),
+    },
+    aoi,
+  );
 }
 
 // "Retry" of the section: the same question once more, not the one the panel holds now.
 export function retryMapImages(set: SetState, get: GetState): Promise<void> {
-  return asked ? firstBatch(set, get, asked, true) : Promise.resolve();
+  return asked ? firstBatch(set, get, asked, askedAoi, true) : Promise.resolve();
 }
 
 // The next batch, once the page asked for lies past what is loaded. A failure keeps what is there and the token, and says why in `loadError`; "Retry"

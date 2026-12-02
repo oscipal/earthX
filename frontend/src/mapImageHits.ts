@@ -134,6 +134,8 @@ export interface MapImagesState {
   error: string | null;
   // A later batch is on its way.
   loadingMore: boolean;
+  // The AOI the search was made for: what the view and the layers of the chosen rows are cut to, whatever the panel holds later.
+  aoi: GeoJSON.Geometry | null;
   // The place in the list of the first row of the page shown: a change of the number of rows a page holds keeps the row at the top where it was.
   first: number;
   // Why a later batch could not be loaded (the first one has `error`): the list says so with "Retry" where a page lies past what is loaded.
@@ -148,6 +150,7 @@ export const NO_MAP_IMAGES: MapImagesState = {
   order: null,
   error: null,
   loadingMore: false,
+  aoi: null,
   first: 0,
   loadError: null,
 };

@@ -315,3 +315,28 @@ describe('the entry "Map images" in the choice of datasets', () => {
     expect(state().selectedMapImageIds).toEqual([]);
   });
 });
+
+describe('the AOI of the search for map images (A12b PR 2)', () => {
+  beforeEach(() => {
+    useAppStore.setState({ mapImagesPicked: true, aoi: AOI_TRIANGLE });
+  });
+
+  it('stays the AOI of the search when the panel gets another, after "Retry" and after a later batch; a failed first batch has none', async () => {
+    answers.push(() => json(mapImagesAnswer([listedMap('a')], { next: 'tok1' })));
+    await state().runSearch();
+    expect(state().mapImages.aoi).toBe(AOI_TRIANGLE);
+    useAppStore.setState({ aoi: AOI_BOX });
+    answers.push(() => json(mapImagesAnswer([listedMap('b')])));
+    await state().loadMoreMapImages();
+    expect(state().mapImages.aoi).toBe(AOI_TRIANGLE);
+    useAppStore.setState({ aoi: AOI_TRIANGLE });
+    answers.length = 0;
+    answers.push(() => json({ detail: 'x' }, 500));
+    await state().runSearch();
+    expect(state().mapImages).toMatchObject({ phase: 'error', aoi: null });
+    useAppStore.setState({ aoi: AOI_BOX });
+    answers.push(() => json(mapImagesAnswer([listedMap('a')])));
+    await state().retryMapImages();
+    expect(state().mapImages.aoi).toBe(AOI_TRIANGLE);
+  });
+});

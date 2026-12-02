@@ -892,6 +892,44 @@ haben keinen, §2.5a).
 
 **Antwort A12b-F4 (Otto, 2026-12-02): 1.**
 
+## 10c. A12b PR 2: Ansicht, Ebene, Zuschnitt (Stand 02.12.2026)
+
+Gebaut auf dem Branch von PR 1. Was dabei festgelegt wurde, ohne dass der Plan es nennt:
+
+- **Ansicht:** Jede gewählte Zeile zeigt sofort ihr Bild (`mapImageView.ts`): eine eigene Schicht je Zeile, über den Ebenen und über „Search results“, die zuletzt
+  gewählte oben. „Höchstens eine Ansicht zugleich“ (§5.3) heißt hier: **eine** Ansicht für alle gewählten Zeilen, in der Seitenleiste (`MapImagesView`); sie geht
+  mit dem roten x oder mit dem Abwählen der letzten Zeile. Ein Bild, das eine Ebene mit derselben AOI hält, zeichnet die Ebene, nicht die Ansicht.
+- **AOI der Ansicht:** die AOI der Suche (`mapImages.aoi`), nicht die des Panels danach.
+- **Seitenleiste:** Die Ansicht der Kartenbilder geht vor der Ansicht der Szenen und den Einstellungen eines Ergebnisses, hinter den Attributen eines angeklickten
+  Objekts (A12b-F6). „Temporary“ steht, solange eine gewählte Zeile keine Ebene hat.
+- **„Add to layers“:** eine Ebene je gewählter Zeile ohne Ebene (gleicher Eintrag, gleiche AOI), die zuletzt gewählte oben; mit mehreren heißt der Knopf „Add all to
+  layers“. Ebenen derselben Zeile mit anderer AOI sind eine neue Ebene.
+- **Zuschnitt:** im Browser mit `earthx-clip` (`clipTileUrl`), die Route bleibt, die AOI steht in keiner Adresse. Die Ebene hat `restore.aoi` und
+  `cropToAoi: true`; „Zoom to layer“ passt auf die AOI.
+- **K5 (F6 = 2):** `display_unmodified` wird nicht zugeschnitten (`cropToAoi: false`); die Rasterquelle trägt `outline` (die AOI), die Karte zeichnet eine Linie über das
+  Bild mit dem Paint der AOI-Linie (`AOI_LINE_PAINT`, keine neue Farbe), die mit dem Auge der Ebene geht und nichts von ihrer Deckkraft nimmt. Das gilt in der Ansicht wie in
+  der Ebene.
+- **Punkt als AOI:** Ein Bild hat kein Raster, auf das ein Punkt zuschneiden könnte: Es steht ganz, ohne Zuschnitt und ohne Umriss; die Ebene merkt sich den Punkt
+  (A12b-F7).
+- **Permalink:** Ein Permalink hält die Rezeptur eines Jobs und die Karte (`permalink.ts`), keine Ebenen; es gibt nichts zu ändern.
+- **Nicht Teil von A12b:** „Add“ einzelner Einträge im Data catalogue (E-a) und „Addable only“ mit Bild sind die Folgeaufgabe A12d (A12b-F8).
+- **Browser-Check:** `frontend/e2e/map-images-view.cjs` (neu).
+
+**A12b-F6 — Welche Ansicht hat die Seitenleiste, wenn eine Zeile gewählt ist und eine Ansicht von Szenen offen ist?**
+1. Die zuletzt gewählte Sache: die Kartenbilder, solange eine Zeile gewählt ist **(Empfehlung, gebaut)**
+2. Die Ansicht der Szenen bleibt, die Kartenbilder sind nur auf der Karte (ohne „Add to layers“)
+
+**A12b-F7 — AOI ist ein Punkt?**
+1. Das Bild bleibt ganz, ohne Zuschnitt und Umriss **(Empfehlung, gebaut)**
+2. Das Bild wird auf den Punkt zugeschnitten und verschwindet damit
+3. Eine Suche mit einem Punkt findet keine Kartenbilder
+
+**A12b-F6 und F7: beantwortet am 02.12.2026, jeweils 1** (gebaut, wie oben beschrieben).
+
+**A12b-F8 — „Add“ einzelner Einträge im Data catalogue (E-a) und „Addable only“ mit Bild:** beantwortet am 02.12.2026. Es gibt keinen PR 3, eine Aufgabe hat höchstens zwei
+PRs. Der Teil wird die Folgeaufgabe **A12d** (§8, §12) mit `entry=addable` im Backend. A12b baut davon nichts; was der Plan dort offen lässt (Ablage der aufgenommenen
+Einträge, Mischung ihrer Zeilen mit denen von „Map images“) klärt der Plan von A12d.
+
 ## 11. Risiken und Grenzen
 
 - **Synthetische Messung:** Verteilung und Menge in §2.5 sind erfunden. Ottos Prüflauf (§2.5a) zeigt eine günstigere

@@ -53,8 +53,9 @@ import { buildGroups, groupIndexOfItem, groupItemIdsFor } from './grouping';
 import { datesOfIds, dateOf, knownItems } from './layerDate';
 import { flipNext, flipStart } from './layerFlip';
 import type { LayerOverlay, LayerRestore, MapLayer, ResultLayerInfo } from './layers';
-import { mapImageLayer } from './mapImage';
+import { holdsMapImage, mapImageLayer } from './mapImage';
 import { hasMapImagesResults, NO_MAP_IMAGES, type MapImagesState } from './mapImageHits';
+import { layersToAdd } from './mapImageView';
 import { dropMapImages, loadMoreMapImages, retryMapImages, searchMapImages } from './mapImagesSearch';
 import { attributeRows, type AttributeRow } from './featureAttributes';
 import { fetchVectorStyle, styleOfLayer, vectorLayer, withVectorStyle } from './vector';
@@ -1974,6 +1975,10 @@ export interface AppState {
   addMapImages: () => void;
   removeMapImages: () => void;
   toggleMapImageSelected: (id: string) => void;
+  // The red x of the view of the chosen rows: they are no longer chosen, and the view is gone.
+  clearMapImageSelection: () => void;
+  // "Add to layers" of that view: one layer for each chosen row no layer holds, cut to the AOI of the search.
+  addMapImagesToLayers: () => void;
   // The place of the first row of the page the list shows.
   setMapImagesFirst: (first: number) => void;
   loadMoreMapImages: () => Promise<void>;
@@ -2366,6 +2371,18 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
   toggleMapImageSelected: (id) =>
     set((s) => ({ selectedMapImageIds: s.selectedMapImageIds.includes(id) ? s.selectedMapImageIds.filter((x) => x !== id) : [...s.selectedMapImageIds, id] })),
+  clearMapImageSelection: () => set({ selectedMapImageIds: [] }),
+  addMapImagesToLayers: () => {
+    const s = get();
+    const stamp = nextBatchId();
+    const fresh = layersToAdd(s, (index) => `M${stamp}${index}`);
+    if (fresh.length === 0) return;
+    set({
+      layers: [...fresh, ...s.layers],
+      resultsAt: resultsAtAfterAdding(s.resultsAt, fresh.length),
+      notice: fresh.length === 1 ? `Added "${fresh[0].name}" to layers.` : `Added ${fresh.length} map images to layers.`,
+    });
+  },
   setMapImagesFirst: (first) => set((s) => ({ mapImages: { ...s.mapImages, first: Math.max(0, first) } })),
   loadMoreMapImages: () => loadMoreMapImages(set, get),
   retryMapImages: () => retryMapImages(set, get),
@@ -2631,7 +2648,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
   showMapImage: (collection) => {
     const s = get();
-    const present = s.layers.find((l) => l.mapImage?.entryId === collection.id);
+    // "Show on map" is the whole image: a layer cut to an AOI from the search is another picture.
+    const present = s.layers.find((l) => holdsMapImage(l, collection.id, null));
     if (present) {
       set({ layers: s.layers.map((l) => (l === present ? { ...l, visible: true } : l)), notice: `"${present.name}" is in layers.` });
       return;

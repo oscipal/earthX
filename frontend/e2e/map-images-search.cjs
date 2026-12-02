@@ -6,7 +6,7 @@
 //   - the panel "Search results" does not open with the section, its head "Map images by fit", the pages "1 / n" and rows with title,
 //     publisher, time extent and the mark "Map image";
 //   - a row has a picture, Process or a download; an entry without a time extent is not kept or has no reason in its tooltip;
-//   - the section or the panel scrolls, a row leaves the window, or the page asks for a tile or a host of the source;
+//   - the section or the panel scrolls, a row leaves the window, or the page asks a host of the source or a tile of an entry that is not chosen;
 //   - the pages do not turn, a click on a row does not choose it, an empty answer has no text of what to do, or "Retry" after a failed
 //     first batch does not bring the rows;
 //   - the page fails.
@@ -205,7 +205,8 @@ async function check(browser, theme, viewport, mode) {
     if (outlined !== 1) problems.push(`${outlined} rows chosen in the store`);
   }
 
-  const tiles = asked.filter((p) => p.startsWith('/listed/') || p.startsWith('source'));
+  // The row chosen is drawn at once (PR 2): only its tiles are asked, never a host of the source, never another entry.
+  const tiles = asked.filter((p) => p.startsWith('source') || (p.startsWith('/listed/') && !p.startsWith('/listed/map-01/')));
   if (tiles.length) problems.push(`the page asked ${JSON.stringify([...new Set(tiles)])}`);
   const rail = await page.locator('.app-rail').boundingBox();
   const panel = await page.locator('#dock-results').boundingBox().catch(() => null);
