@@ -334,6 +334,8 @@ Ein Umzug ist eine Wiederherstellung nach dem Handbuch (M6-05, M6-08) plus eine 
 
 **Nachtrag M6-11 (01.12.2026, Otto, Q1–Q7):** Reverse-DNS der IPv4 und IPv6 zeigt auf einen **eigenen Namen des Servers** unter der Domain (`EARTHX_SERVER_NAME`, `A`/`AAAA` darauf), nicht auf die Domain selbst: ein späteres CDN vor der Domain (F16) würde sonst Rückwärts- und Vorwärtseintrag trennen. Der Name trägt keine Seite und kein Zertifikat; „ein Ursprung ohne Subdomains“ (§7.2) gilt weiter für alles, was Besucher erreichen. Kontakt über eine Funktionsadresse unter der Domain (`EARTHX_CONTACT`); öffentlicher Name als Pflichtvariable `EARTHX_PUBLIC_NAME`, fest vor dem ersten Harvest vom Server. Weil der Takt mit dem ersten Deploy startet, gilt das und die Antwort zu O4 schon vor dem ersten Deploy (`docs/betrieb.md` §10.3). Einzelheiten: `docs/plans/m6/m6-11-ausgehende-ip.md`.
 
+**Nachtrag M6-11 (02.12.2026, Otto):** Anzeigename und Crawler-Token sind getrennt. `EARTHX_PUBLIC_NAME` ist nur der Name, den die Seite `/about/crawler` zeigt; `EARTHX_CRAWLER_TOKEN` (Pflichtvariable) ist der Anfang des User-Agent und das Kennwort, das Betreiber in `robots.txt` schreiben. Ein Name darf einen Punkt enthalten, ein Token nicht (RFC 9309 §2.2.1: nur `a`–`z`, `A`–`Z`, `_`, `-`). `gateway` bleibt unverändert: Der User-Agent ist für es ein Wert. Das Token wird vor dem ersten Harvest vom Server festgelegt und danach nicht mehr ohne Übergang geändert (`docs/betrieb.md` §11). Einzelheiten: `docs/plans/m6/m6-11-ausgehende-ip.md` §7f.
+
 ---
 
 ## 8. Harvest auf dem Server

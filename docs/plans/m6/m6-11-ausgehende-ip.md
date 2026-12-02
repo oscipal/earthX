@@ -1,6 +1,6 @@
 # M6-11 — Ausgehende IP und Höflichkeit
 
-**Stand:** 02.12.2026, **Fassung 3, fertig.** Antworten Otto auf Q1–Q7 in §7a, auf Q8 und Q9 in §7c; Prüfung der Hosts mit Grenze 1 in §7d; CI und Merge von `main` in §7e. **Aufgabe:** M6-11 laut `docs/plans/m6/m6-server-und-konten.md` §5. **Stufe B**, Draft-PR [#494](https://github.com/oscipal/earthX/pull/494).
+**Stand:** 02.12.2026, **Fassung 3, fertig.** Antworten Otto auf Q1–Q7 in §7a, auf Q8 und Q9 in §7c; Prüfung der Hosts mit Grenze 1 in §7d; CI und Merge von `main` in §7e; Anzeigename und Crawler-Token getrennt in §7f (spätere Aufgabe, [#502](https://github.com/oscipal/earthX/pull/502); wo §0–§6 vom „Namen“ als Token sprechen, gilt §7f). **Aufgabe:** M6-11 laut `docs/plans/m6/m6-server-und-konten.md` §5. **Stufe B**, Draft-PR [#494](https://github.com/oscipal/earthX/pull/494).
 
 **Grundlage:** M6-Plan §4.6, §5 (M6-11), §9.1 Punkt 9, §11 (O4); `adr/0042` §7.2, §7.3 (F11 = 1); `adr/0033` §14 („Kontaktweg für Anbieter“); `docs/plans/m6/m6-04-proxy-tls.md` §8 (Übergabe „`/about/crawler`“); `docs/plans/m6/m6-05-server-einrichten.md` §3.4, §5.3, §6.3; `deploy/proxy/`; `backend/tests/compose/test_proxy.py`; `deploy/setup.sh`; `deploy/firewall/`; `deploy/release.sh` (nur gelesen); `docs/betrieb.md`; `compose.prod.yaml`; `docker-compose.yml`; `backend/earthx/gateway/` (`policy.py`, `client.py`, `gdal.py`); `backend/catalog/hosts.yaml`; `docs/lokale-pruefung.md`.
 
@@ -155,7 +155,7 @@ if ($code -ne 0) { throw "Pruefung des Proxys mit Exit $code; Einzelheiten in pr
 ```
 <!-- /local-check -->
 
-Erwartet: 52 Zeilen `ok`, darunter acht `Seite: …` und sieben `/about/crawler …`, zuletzt `alles ok`. Die Ausgabe in `..\earthx-ausgaben\494-m6-11-proxy\proxy-check.txt` enthält keine Adressen.
+Erwartet: 54 Zeilen `ok`, darunter zehn `Seite: …` und sieben `/about/crawler …`, zuletzt `alles ok` (Stand §7f; vorher 52 und acht). Die Ausgabe in `..\earthx-ausgaben\494-m6-11-proxy\proxy-check.txt` enthält keine Adressen.
 
 ## 6. Go-Live (für M6-13)
 
@@ -250,6 +250,26 @@ Erwartet: 52 Zeilen `ok`, darunter acht `Seite: …` und sieben `/about/crawler 
 - **Merge von `main`** (mit A4): Konflikte nur in `test_deploy_check_secrets.py` (Zeilennummer 17 statt 14 bzw. 16: ein Image mehr und drei Werte mehr) und `test_deploy_release.py` (beide Tests behalten). Der Test der Abrufwege der Seite meldete A4s neuen Weg `readers.vector_source.fetch_source` (Vektordatei im `worker` herunterladen: eine Anfrage auf einmal, 1 s Abstand, Takt über Postgres, `robots.txt`, 429 nicht wiederholt, Abbruch bei `Crawl-delay` über 1 s). Die Seite nennt ihn jetzt; beide Zahlen prüft der Test gegen `readers.vector_source`. **Die Vorlage der Seite hat sich damit geändert, die Caddyfile nicht;** `check.sh` in der Sitzung: 52 × `ok`, `alles ok`.
 - **Probe `m6-11-proxy`** bei Otto (Stand `5a38edfd`): 52 × `ok`, `alles ok`, zurück auf `main`.
 
+## 7f. Anzeigename und Crawler-Token getrennt (Auftrag Otto 02.12.2026, Stufe B, ohne eigene Plan-Datei)
+
+- **Entscheid Otto 02.12.2026:** öffentlicher Name „Munin.earth“; Kennwort für `robots.txt` und User-Agent „MuninEarth“. Die Oberfläche wird später in einer eigenen Aufgabe umgestellt; intern bleibt earthX. Diese beiden Namen stehen nur hier und in der Zeile des Entscheidungslogs, nicht im Code und nicht im Handbuch; dort kommen die Werte aus Variablen.
+- **Befund:** M6-11 nahm `EARTHX_PUBLIC_NAME` zugleich als Anzeigename und als Token. Ein Name mit Punkt ist als Token ungültig (RFC 9309 §2.2.1: `identifier = 1*(%x2D / %x41-5A / %x5F / %x61-7A)`, also nur `a`–`z`, `A`–`Z`, `_`, `-`).
+- **Umsetzung:**
+  - Neue Pflichtvariable `EARTHX_CRAWLER_TOKEN` (`compose.prod.yaml`, `.env.prod.example`). `EARTHX_PUBLIC_NAME` bleibt reiner Anzeigename und geht nur an den Proxy.
+  - User-Agent `<Token>/<Commit> (+https://<Domain>/about/crawler)`, lokal weiter `dev` als Fassung. `gateway` ist unverändert; für es ist der User-Agent ein Wert.
+  - `check-secrets.sh`: Token `^[A-Za-z_-]+$`, 1 bis 32 Zeichen; ein Punkt hat eine eigene Meldung, die auf den Anzeigenamen verweist. Der Anzeigename darf Punkt und Bindestrich enthalten (Form wie bisher). Der Name `EARTHX_CRAWLER_TOKEN` enthält das Wort `TOKEN`, ist aber kein Secret (die Seite zeigt ihn): `check-secrets.sh`, der Scanner in `test_deploy_setup.py` und der Test „kein Wert eines Secrets in `compose.prod.yaml`“ nehmen genau diesen Namen aus, jeder andere Name mit `TOKEN` zählt weiter.
+  - Seite `/about/crawler`: der Name als Überschrift, Titel und im ersten Satz; das Token im User-Agent, in der Regel „We match groups against the token“ und als Beispielzeile `User-agent: <Token>` unter „How to limit or block us“. Maskierung wie bisher (jeder Wert mit `| html`).
+  - CI: in `.github/workflows/ci.yml` nur die Platzhalter-Zeile des Schritts „Production overlay resolves“ (Erlaubnis Otto, wie §7e); der Abgleich-Test aus §7e verlangt den Platzhalter und fällt ohne ihn rot.
+  - `docs/betrieb.md` §10.2 N1 (beide Werte, nur über Variablen), N8, §11; Nachtrag `adr/0042` §7.3.
+- **Tests:** Der Proxy-Check rendert die Seite mit einem Anzeigenamen mit Punkt und einem eigenen Token und verlangt die Überschrift mit dem Namen, den User-Agent und die Zeile `User-agent:` mit dem Token und dass der Name nirgends als Token steht (zwei neue `ok`-Zeilen, §5). `test_crawler_page.py`: Variablen der Seite, Überschrift gegen Token, Gegenprobe mit vertauschten Werten. `test_compose_prod.py`: User-Agent ohne den Anzeigenamen; mit einem Namen mit Punkt ist `product_token` ein Bezeichner nach RFC 9309; ohne Token bricht Compose ab. `test_deploy_check_secrets.py`: Token mit Punkt, Ziffer, `/`, Leerzeichen, `@`, `:`, zu lang, fehlend, leer; Name mit Punkt und Bindestrich gültig; keine Meldung nennt einen Wert.
+- **Prüflauf für Otto:** der Block `m6-11-proxy` aus §5 gilt unverändert; Aufruf:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 502 -Name m6-11-proxy
+```
+
+- **Offen, nicht gebaut:** die Folgeaufgabe in §9 (Gruppen für das bisherige Token beachten); die Umstellung der Oberfläche auf den neuen Namen.
+
 ## 8. Entscheidungen in der Umsetzung (Claude, gelten bis Otto widerspricht)
 
 - Die Seite zeigt keine IP-Adresse, nur den Namen des Servers; Adressen ändern sich mit einem Umzug, der Name nicht.
@@ -260,7 +280,8 @@ Erwartet: 52 Zeilen `ok`, darunter acht `Seite: …` und sieben `/about/crawler 
 
 | Punkt | Wofür |
 |---|---|
-| `robots.txt`-Regeln auch für frühere Namen beachten (Liste früherer Tokens), bevor sich `EARTHX_PUBLIC_NAME` je ändert | Q1; `gateway` |
+| `robots.txt`-Regeln auch für frühere Namen beachten (Liste früherer Tokens), bevor sich das Token je ändert; seit §7f gilt das für `EARTHX_CRAWLER_TOKEN`, nicht für den Anzeigenamen | Q1; `gateway` |
+| Die `robots.txt`-Prüfung beachtet beim Wechsel des Tokens auch Gruppen für das bisherige Token. **Folgeaufgabe, nicht gebaut;** betrifft den Code der A-Reihe (`gateway`, `client.py`) | §7f |
 | Ein Schalter, der einen Host sofort von allen Abrufen ausnimmt (heute nur über `hosts.yaml` mit bis zu 300 s Abstand) | Beschwerde eines Betreibers, `docs/betrieb.md` §11 |
 | Warnung in `policy_from_registry` nur für Hosts der Allowlist (heute Fehlalarm für GeoSphere bei 2 Instanzen) | §7d |
 | Lesen der Datendateien in Aufträgen des `worker` (Ausschnitte, Berechnungen) an `hosts.yaml` binden: heute die Vorgabe der `Policy` (6 je Host und Auftrag), ohne Abstand und ohne gemeinsamen Zähler; die Seite sagt es so | §7c, Befund zu Q9 |
