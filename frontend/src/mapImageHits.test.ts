@@ -112,6 +112,10 @@ describe('the pages of the list', () => {
     expect(pageOfHits(hits, 0, 10, false, null).pages).toBe(3);
   });
 
+  it('has the pages of the hits there are where nothing more is to come, whatever the count said', () => {
+    expect(pageOfHits(hits, 0, 10, false, 500).pages).toBe(3);
+  });
+
   it('asks for more while the last page loaded is not full and the source has more', () => {
     expect(pageOfHits(hits, 2, 10, true, null).needsMore).toBe(true);
     expect(pageOfHits(hits, 2, 10, false, null).needsMore).toBe(false);

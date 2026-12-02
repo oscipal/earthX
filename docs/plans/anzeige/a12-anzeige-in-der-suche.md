@@ -839,8 +839,15 @@ catalogue) folgt auf Basis von PR 1. Was dabei festgelegt wurde, ohne dass der P
 - **Zeile:** Titel (bei Überlänge gekürzt, voller Text per `data-tip-cut`) mit der Marke „Map image“ in einer Zeile, darunter Herausgeber und Zeitraum
   („2019-01-01 – 2023-12-31“, offenes Ende „today“ wie im Data catalogue, leer ohne Zeitraum). Ohne Zeitraum steht der Grund „No time extent: shown for any
   period“ im Tooltip der zweiten Zeile.
-- **Seiten:** `Pager` im Kopf der Liste; eine Seite hat so viele Zeilen, wie der Platz unter dem Kopf ohne Scrollen hält (`rowsThatFit`), die erste Zeile der
-  Seite bleibt bei einer Änderung der Größe auf der Seite. Die Liste der Szenen ist unberührt.
+- **Seiten:** `Pager` im Kopf der Liste; eine Seite hat so viele Zeilen, wie der Platz unter dem Kopf ohne Scrollen hält (`rowsThatFit`, gemessen an einer
+  Zeile, nie an einer Seite ohne Zeile). Gemerkt wird die Stelle der ersten Zeile der Seite, nicht die Seitennummer: Sie bleibt bei einer Änderung der Größe
+  und beim erneuten Einhängen des Abschnitts auf der Seite. Wo keine weitere Gruppe kommt, gelten die Seiten der geladenen Treffer, auch wenn die Zahl der
+  Antwort größer war. Scheitert eine spätere Gruppe, steht an der Stelle der Seite der Grund mit „Retry“ (gleiche Marke); die Seiten davor bleiben. Die Liste
+  der Szenen ist unberührt.
+- **Retry der ersten Gruppe:** Der Abschnitt bleibt stehen, der Knopf heißt „Loading…“ und ist gesperrt, bis die Antwort da ist.
+- **Datumsfelder:** Mit „Map images“ gewählt sperrt kein Datensatz ohne Zeitachse die Felder (Plan §3: „Map images“ sperrt sie nicht). Die Felder tragen dann
+  weiter die Tage, die eine Wahl von Datensätzen einträgt (A12b-F5).
+- **Scheitert die Suche der Datensätze,** bleibt der Abschnitt der Kartenbilder mit seinem Panel stehen, in welcher Reihenfolge die Antworten auch kommen.
 - **Umriss:** Die Ausdehnung des Blocks der gewählten Zeilen steht auf der Karte in der Linie der gewählten Szenen (ein Quelle, `syncMapImageOutlines`); eine
   Ausdehnung über den Antimeridian wird in zwei Teile geschnitten.
 - **Browser-Check:** `frontend/e2e/map-images-search.cjs` (neu); `frontend/e2e/dataset-pages.cjs` rechnet die Kachel mit.
@@ -861,6 +868,12 @@ Teil ist angehalten: Die Kachel ist fest, es gibt kein „Remove“.
 **A12b-F3 — Platz der Kachel?**
 1. Erste Kachel, damit sie auf der ersten Seite steht, auch bei vielen Datensätzen **(Empfehlung)**
 2. Nach den Datensätzen, vor „Add dataset“
+
+**A12b-F5 — Zeitraum der Kartenbilder, wenn die Felder von einem Datensatz gefüllt sind?** Eine Wahl von Datensätzen füllt die Felder mit deren Tagen
+(UI-05); mit „Map images“ daneben gilt dieser Zeitraum auch für die Kartenbilder. Nur ein Eintrag mit Zeitraum, der ihn nicht schneidet, fällt dann heraus (74 %
+haben keinen, §2.5a).
+1. Es bleibt so; wer es anders will, leert die Felder **(Empfehlung)**
+2. „Map images“ ignoriert die vorbelegten Tage und nimmt nur, was der Nutzer selbst tippt (braucht eine Merkgröße „vom Nutzer gesetzt“)
 
 **A12b-F4 — „Select multiple datasets“ endet, mit einem Datensatz und „Map images“ gewählt?**
 1. Der Datensatz bleibt, „Map images“ geht (wie heute, wo der zuletzt gewählte Datensatz bleibt) **(Empfehlung)**

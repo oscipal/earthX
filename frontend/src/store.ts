@@ -1975,7 +1975,8 @@ export interface AppState {
   clearMapImageSelection: () => void;
   // "Add to layers" of that view: one layer for each chosen row no layer holds, cut to the AOI of the search.
   addMapImagesToLayers: () => void;
-  setMapImagesPage: (page: number) => void;
+  // The place of the first row of the page the list shows.
+  setMapImagesFirst: (first: number) => void;
   loadMoreMapImages: () => Promise<void>;
   retryMapImages: () => Promise<void>;
   // The switcher of "Search results" shows the section "Map images" (true) or a dataset.
@@ -2365,7 +2366,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       notice: fresh.length === 1 ? `Added "${fresh[0].name}" to layers.` : `Added ${fresh.length} map images to layers.`,
     });
   },
-  setMapImagesPage: (page) => set((s) => ({ mapImages: { ...s.mapImages, page: Math.max(0, page) } })),
+  setMapImagesFirst: (first) => set((s) => ({ mapImages: { ...s.mapImages, first: Math.max(0, first) } })),
   loadMoreMapImages: () => loadMoreMapImages(set, get),
   retryMapImages: () => retryMapImages(set, get),
   showMapImagesSection: (open) => set({ mapImagesOpen: open }),
@@ -3978,7 +3979,8 @@ export const useAppStore = create<AppState>((set, get) => ({
         sections: [],
         searchContext: null,
         ...openSectionState(null),
-        dock: withoutResults(get().dock) ?? 'controls',
+        // The map images that were found stay on screen with their panel; a search of them that is still on its way opens it again.
+        dock: hasMapImagesResults(get().mapImages) ? get().dock : (withoutResults(get().dock) ?? 'controls'),
       });
     } finally {
       await maps;

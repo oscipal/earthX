@@ -127,7 +127,7 @@ describe('the search for map images alone', () => {
     expect(state().mapImages).toEqual(NO_MAP_IMAGES);
   });
 
-  it('takes the hits of a later batch, once and in order, and ends the list where a batch fails', async () => {
+  it('takes the hits of a later batch, once and in order, and keeps the token where a batch fails, with the reason', async () => {
     answers.push(() => json(mapImagesAnswer([listedMap('a'), listedMap('b')], { next: 'tok1' })));
     await state().runSearch();
     expect(state().mapImages.next).toBe('tok1');
@@ -138,11 +138,45 @@ describe('the search for map images alone', () => {
     expect(state().mapImages.hits.map((h) => h.id)).toEqual(['a', 'b', 'c']);
     answers.push(() => json({}, 500));
     await state().loadMoreMapImages();
-    expect(state().mapImages).toMatchObject({ next: null, loadingMore: false });
+    expect(state().mapImages).toMatchObject({ next: 'tok2', loadingMore: false });
+    expect(state().mapImages.loadError).toMatch(/^Could not load more map images: /u);
     expect(state().mapImages.hits).toHaveLength(3);
+    // "Retry" asks for the same batch again and clears the reason.
+    answers.push(() => json(mapImagesAnswer([listedMap('d')])));
+    await state().loadMoreMapImages();
+    expect(calls[3].body).toMatchObject({ token: 'tok2' });
+    expect(state().mapImages).toMatchObject({ next: null, loadError: null });
+    expect(state().mapImages.hits.map((h) => h.id)).toEqual(['a', 'b', 'c', 'd']);
     // No token, no request.
     await state().loadMoreMapImages();
-    expect(calls).toHaveLength(3);
+    expect(calls).toHaveLength(4);
+  });
+
+  it('drops the answer of a later batch that arrives after the results were taken away or a new search began', async () => {
+    answers.push(() => json(mapImagesAnswer([listedMap('a')], { next: 'tok1' })));
+    await state().runSearch();
+    let finish!: (r: Response) => void;
+    answers.push(() => new Promise<Response>((resolve) => (finish = resolve)));
+    const late = state().loadMoreMapImages();
+    await vi.waitFor(() => expect(calls).toHaveLength(2));
+    answers.push(() => json(mapImagesAnswer([listedMap('x')])));
+    await state().runSearch();
+    finish(json(mapImagesAnswer([listedMap('late')])));
+    await late;
+    expect(state().mapImages.hits.map((h) => h.id)).toEqual(['x']);
+  });
+
+  it('keeps the section where it is while "Retry" asks, and brings the rows with the answer', async () => {
+    answers.push(() => json({ detail: 'broken' }, 500));
+    await state().runSearch();
+    let finish!: (r: Response) => void;
+    answers.push(() => new Promise<Response>((resolve) => (finish = resolve)));
+    const retrying = state().retryMapImages();
+    await vi.waitFor(() => expect(calls).toHaveLength(2));
+    expect(state().mapImages).toMatchObject({ phase: 'error', loadingMore: true });
+    finish(json(mapImagesAnswer([listedMap('a')])));
+    await retrying;
+    expect(state().mapImages).toMatchObject({ phase: 'ready', loadingMore: false });
   });
 
   it('asks for one batch at a time', async () => {
@@ -204,6 +238,22 @@ describe('the search of datasets and map images together', () => {
     await state().runSearch();
     expect(state().error).toMatch(/^Search failed/u);
     expect(state().mapImages.phase).toBe('ready');
+    // The panel of the map images stays open, whichever answer came first.
+    expect(state().dock).toBe('results');
+  });
+
+  it('opens the panel for the map images that answer after the search of the datasets failed', async () => {
+    let finish!: (r: Response) => void;
+    answerBy({
+      '/stac/search': () => json({ detail: 'down' }, 500),
+      '/stac/collections': () => new Promise<Response>((resolve) => (finish = resolve)) as never,
+    });
+    const searching = state().runSearch();
+    await vi.waitFor(() => expect(state().error).toMatch(/^Search failed/u));
+    expect(state().dock).toBe('controls');
+    finish(json(mapImagesAnswer([listedMap('a')], { matched: 1 })));
+    await searching;
+    expect(state().dock).toBe('results');
   });
 });
 

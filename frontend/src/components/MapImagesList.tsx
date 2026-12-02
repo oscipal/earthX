@@ -32,7 +32,7 @@ function Row({ hit }: { hit: MapImageHit }) {
           </span>
           <Badge>{MAP_IMAGE_MARK}</Badge>
         </div>
-        <span className="map-image-sub" data-tip-level="advanced" data-tip={hit.period ? undefined : NO_PERIOD_TIP}>
+        <span className="map-image-sub" {...(hit.period ? {} : { 'data-tip-level': 'advanced', 'data-tip': NO_PERIOD_TIP })}>
           {meta || '\u00a0'}
         </span>
       </div>
@@ -46,40 +46,38 @@ export default function MapImagesList() {
   const state = useAppStore((s) => s.mapImages);
   const loadMore = useAppStore((s) => s.loadMoreMapImages);
   const retry = useAppStore((s) => s.retryMapImages);
-  const setPage = useAppStore((s) => s.setMapImagesPage);
+  const setFirst = useAppStore((s) => s.setMapImagesFirst);
   const listRef = useRef<HTMLUListElement>(null);
   const [rows, setRows] = useState(START_ROWS);
-  // The row at the top of the page stays on the page when its size changes.
-  const seen = useRef({ rows, page: state.page });
-  seen.current.page = state.page;
+  const listed = state.phase === 'ready' && state.hits.length > 0;
 
   useLayoutEffect(() => {
     const list = listRef.current;
-    if (!list || typeof ResizeObserver === 'undefined') return;
+    if (!list || typeof ResizeObserver === 'undefined') return undefined;
     const measure = () => {
-      const first = list.firstElementChild as HTMLElement | null;
+      // The height of a row is measured on a row: a page without one (past what is loaded) keeps the size it has.
+      const first = list.querySelector<HTMLElement>('.map-image-row');
+      if (!first) return;
       const style = getComputedStyle(list);
       const gap = Number.parseFloat(style.rowGap) || 0;
-      const step = (first?.offsetHeight ?? 0) + gap;
+      const step = first.offsetHeight + gap;
       // The list is as tall as the room it has, whatever it holds, less its own padding; the rows that room holds (one row has no gap after it).
       const room = list.clientHeight - (Number.parseFloat(style.paddingTop) || 0) - (Number.parseFloat(style.paddingBottom) || 0);
-      const next = rowsThatFit(0, room + gap, step);
-      if (next === seen.current.rows) return;
-      setPage(Math.floor((seen.current.page * seen.current.rows) / next));
-      seen.current.rows = next;
-      setRows(next);
+      setRows(rowsThatFit(0, room + gap, step));
     };
     const observer = new ResizeObserver(measure);
     observer.observe(list);
     return () => observer.disconnect();
-  });
+  }, [listed]);
 
-  const view = pageOfHits(state.hits, state.page, rows, state.next !== null, state.matched);
+  // The page is that of the row at the top, so a change of the size of a page, or the section coming back, keeps the row where it was.
+  const view = pageOfHits(state.hits, Math.floor(state.first / rows), rows, state.next !== null, state.matched);
   useEffect(() => {
-    if (view.needsMore && !state.loadingMore) void loadMore();
-  }, [view.needsMore, state.loadingMore, loadMore]);
+    if (view.needsMore && !state.loadingMore && !state.loadError) void loadMore();
+  }, [view.needsMore, state.loadingMore, state.loadError, loadMore]);
 
   const head = state.order ? ORDER_HEAD[state.order] : 'Map images';
+  const stuck = view.needsMore && state.loadError !== null;
   return (
     <>
       <div className="results-list-head map-image-head">
@@ -87,17 +85,15 @@ export default function MapImagesList() {
           {head}
           {state.order && <Tip text={ORDER_TIP[state.order]} />}
         </div>
-        {state.phase === 'ready' && state.hits.length > 0 && (
-          <Pager label="Pages of map images" className="map-image-pages" page={view.page} pages={view.pages} onPage={setPage} />
-        )}
+        {listed && <Pager label="Pages of map images" className="map-image-pages" page={view.page} pages={view.pages} onPage={(page) => setFirst(page * rows)} />}
       </div>
-      {state.phase === 'error' ? (
+      {state.phase === 'error' || stuck ? (
         <div className="map-image-state">
           <p className="error" role="alert">
-            {state.error}
+            {state.phase === 'error' ? state.error : state.loadError}
           </p>
-          <button type="button" className="btn" onClick={() => void retry()}>
-            Retry
+          <button type="button" className="btn" disabled={state.loadingMore} onClick={() => void (state.phase === 'error' ? retry() : loadMore())}>
+            {state.loadingMore ? 'Loading…' : 'Retry'}
           </button>
         </div>
       ) : state.hits.length === 0 ? (

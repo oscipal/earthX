@@ -149,7 +149,7 @@ describe('the pages', () => {
     expect(container.textContent).not.toContain('Load more');
   });
 
-  it('hold as many rows as fit the room, and keep the first row of the page where it was when the size changes', () => {
+  it('hold as many rows as fit the room', () => {
     vi.stubGlobal('ResizeObserver', class {
       callback: () => void;
       constructor(callback: () => void) {
@@ -192,6 +192,63 @@ describe('the pages', () => {
   });
 });
 
+describe('the pages with a layout', () => {
+  // Rows of 40 px with a gap of 4 px in a list 190 px tall: four rows. A page without a row measures nothing.
+  function layOut() {
+    vi.stubGlobal('ResizeObserver', class {
+      callback: () => void;
+      constructor(callback: () => void) {
+        this.callback = callback;
+      }
+      observe() {
+        this.callback();
+      }
+      disconnect() {}
+    });
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(40);
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(190);
+    const real = window.getComputedStyle.bind(window);
+    vi.spyOn(window, 'getComputedStyle').mockImplementation((el) => ({ ...real(el), rowGap: '4px' }) as CSSStyleDeclaration);
+  }
+
+  it('keep the row at the top of the page where it was when the section is mounted again with another size of the page', () => {
+    show({ ...ready(14), first: 12 });
+    // Six rows a page without a layout: the row at the top is the 13th, on the third page.
+    expect(titles()[0]).toBe('Map e12');
+    act(() => root.unmount());
+    root = createRoot(container);
+    layOut();
+    act(() => root.render(<ResultsPanel />));
+    // Four rows a page: the 13th row is the first of the fourth page.
+    expect(titles()[0]).toBe('Map e12');
+    expect(count()).toBe('4 / 4');
+  });
+
+  it('turn to the page past what is loaded without jumping back, with "Loading…" where the rows will be', async () => {
+    layOut();
+    let finish!: (r: Response) => void;
+    const first = mapImagesAnswer(Array.from({ length: 8 }, (_, i) => listedMap(`e${i}`)), { next: 'tok', matched: 12 });
+    vi.stubGlobal('fetch', vi.fn((_url: string, init?: RequestInit) =>
+      JSON.parse(String(init?.body)).token ? new Promise<Response>((resolve) => (finish = resolve)) : Promise.resolve(new Response(JSON.stringify(first), { status: 200 })),
+    ));
+    // 8 loaded, four a page: the second page is full, the third lies past what is loaded.
+    useAppStore.setState({ aoi: bboxToPolygon([10.1, 50.1, 10.2, 50.2]), mapImagesPicked: true, selectedDatasetIds: [], datasetId: null, searching: false });
+    await act(async () => {
+      await useAppStore.getState().runSearch();
+    });
+    act(() => root.render(<ResultsPanel />));
+    await act(async () => pager('Next page').click());
+    await act(async () => pager('Next page').click());
+    expect(count()).toBe('3 / 3');
+    await act(async () => {});
+    expect(container.querySelector('.map-image-list .hint')?.textContent).toBe('Loading…');
+    expect(useAppStore.getState().mapImages.first).toBe(8);
+    await act(async () => finish(new Response(JSON.stringify(mapImagesAnswer(Array.from({ length: 4 }, (_, i) => listedMap(`n${i}`)), { matched: 12 })), { status: 200 })));
+    expect(titles()).toEqual(['Map n0', 'Map n1', 'Map n2', 'Map n3']);
+    expect(count()).toBe('3 / 3');
+  });
+});
+
 describe('the states', () => {
   it('says what to do where there is no map image in the AOI, with no pages', () => {
     show(ready(0));
@@ -207,6 +264,24 @@ describe('the states', () => {
     const button = [...container.querySelectorAll('button')].find((b) => b.textContent === 'Retry')!;
     await act(async () => button.click());
     expect(retry).toHaveBeenCalledTimes(1);
+  });
+
+  it('says why a later batch failed, in place of the page that cannot be shown, with "Retry" that asks for the same batch', async () => {
+    const loadMore = vi.fn(async () => {});
+    show(ready(6, { matched: 9, next: 'tok', loadError: 'Could not load more map images: HTTP 503', first: 6 }), { loadMoreMapImages: loadMore });
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe('Could not load more map images: HTTP 503');
+    expect(rows()).toHaveLength(0);
+    // Nothing asks again by itself.
+    expect(loadMore).not.toHaveBeenCalled();
+    await act(async () => [...container.querySelectorAll('button')].find((b) => b.textContent === 'Retry')!.click());
+    expect(loadMore).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the panel and shows "Loading…" on the button while "Retry" asks again', () => {
+    show({ ...NO_MAP_IMAGES, phase: 'error', error: 'Could not load map images: HTTP 503', loadingMore: true });
+    const button = [...container.querySelectorAll('button')].find((b) => b.textContent === 'Loading…') as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    expect(container.querySelector('.results-panel')).not.toBeNull();
   });
 
   it('opens with nothing while the first batch is on its way', () => {
