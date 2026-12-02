@@ -90,6 +90,7 @@ if cmd == "run":
     if "-d" in args:
         name = args[args.index("--name") + 1]
         assert "--network" in args and "POSTGRES_INITDB_ARGS=--data-checksums" in args
+        assert "dynamic_shared_memory_type=mmap" in args and not any(a.startswith("--shm-size") for a in args)
         assert "registry.invalid/earthx-postgres@sha256:" + "a" * 64 in args
         state["containers"].append(name)
         save()
@@ -143,6 +144,11 @@ elif step == "check":
     print("amcheck\t" + ("ok" if code == 0 else "failed:%d" % code))
     print("checksums\ton")
     sys.exit(code)
+elif step == "shm":
+    print("shm: dynamic shared memory posix, /dev/shm 3072 MB, maintenance_work_mem 2048 MB")
+    sys.exit(int(os.environ.get("FAKE_SHM_EXIT", "0")))
+elif step == "reason":
+    sys.stdout.write(sys.stdin.read())
 elif step == "empty":
     print(os.environ.get("FAKE_TABLES", "0"))
 else:
@@ -666,6 +672,12 @@ def test_a_restore_goes_into_the_postgres_of_the_platform_only_when_it_runs_alon
     assert "next the deploy of M6-07" in result.stdout
 
 
+def test_a_restore_stops_before_anything_when_dev_shm_is_too_small(backed_up: Server) -> None:
+    result = backed_up.run("restore", FAKE_SHM_EXIT="1")
+    assert result.returncode == 1 and "/dev/shm too small for the index build; nothing changed" in result.stderr
+    assert "restored into" not in backed_up.log and "restore-globals" not in backed_up.log
+
+
 def test_a_restore_of_a_named_set_and_of_one_that_is_not_there(backed_up: Server) -> None:
     older = backed_up.sets()[0].name
     result = backed_up.run("restore", older)
@@ -885,6 +897,78 @@ def test_the_comparison_reports_numbers_only(tmp_path: Path) -> None:
         "differences\t3 (rows 1, missing 1, extra 1)",
     ]
     assert "secret_table" not in result.stdout + result.stderr
+
+
+def test_a_failure_of_dynamic_shared_memory_names_dev_shm_not_the_disk(container: dict[str, str]) -> None:
+    line = ('restore: server: 2026-12-02 11:34:55.581 UTC [48] ERROR:  could not resize shared memory segment '
+            '"/PostgreSQL.688202644" to 533762240 bytes: No space left on device\n')
+    result = subprocess.run(["bash", str(PG_STEPS), "reason"], input=line, capture_output=True, text=True,
+                            env={**container, "PGDATA": "/"}, check=False)
+    lines = result.stdout.splitlines()
+    assert lines[0] == line.strip()
+    assert re.fullmatch(r"restore: /dev/shm holds \d+ MB; a dynamic shared memory segment of 509 MB did not fit", lines[1])
+    assert not any("free where the cluster lies" in x for x in lines)
+
+
+def test_a_full_disk_names_the_free_space_of_the_cluster(container: dict[str, str]) -> None:
+    line = 'restore: server: … PANIC:  could not write to file "pg_wal/xlogtemp.122": No space left on device\n'
+    result = subprocess.run(["bash", str(PG_STEPS), "reason"], input=line, capture_output=True, text=True,
+                            env={**container, "PGDATA": "/"}, check=False)
+    assert re.fullmatch(r"restore: \d+ MB free where the cluster lies", result.stdout.splitlines()[1])
+
+
+def test_both_copies_take_their_settings_from_one_place() -> None:
+    options = subprocess.run(["bash", str(PG_STEPS), "copy-options"], capture_output=True, text=True, check=True,
+                             env={"PATH": os.environ["PATH"], "PGUSER": "-", "PGDATABASE": "-"}).stdout.split()
+    assert "dynamic_shared_memory_type=mmap" in options and "maintenance_work_mem=1GB" in options
+    backup = BACKUP.read_text(encoding="utf-8")
+    assert 'bash "$PG_STEPS" copy-options' in backup and '"${copy_options[@]}"' in backup
+    assert not re.search(r"^[^#]*--shm-size", backup, re.M)
+    assert '-o "-c listen_addresses=\'\' -k $sock $COPY_OPTIONS"' in PG_STEPS.read_text(encoding="utf-8")
+
+
+# A parallel build of an HNSW index takes one segment of dynamic shared memory of about maintenance_work_mem, which
+# Docker's /dev/shm of 64 MB does not hold [M, plan §4c]. The real build, in the image of the platform's postgres
+# (CI builds it as earthx-postgres:ci), so this fails here and not first with real data.
+POSTGRES_IMAGE = os.environ.get("EARTHX_TEST_POSTGRES_IMAGE", "earthx-postgres:ci")
+INDEX_BUILD = r"""
+set -eu
+d=/tmp/copy
+mkdir -p "$d" && chown postgres "$d"
+gosu postgres initdb -D "$d/data" -U t >/dev/null 2>&1
+gosu postgres pg_ctl -D "$d/data" -l "$d/log" -w start -o "-c listen_addresses='' -k $d $1" >/dev/null
+gosu postgres psql -X -q -h "$d" -U t -d postgres -v ON_ERROR_STOP=1 -v VERBOSITY=terse \
+  -c "CREATE EXTENSION vector" -c "CREATE TABLE v (e vector(64))" \
+  -c "INSERT INTO v SELECT (SELECT array_agg(random())::vector FROM generate_series(1, 64) WHERE g > 0) FROM generate_series(1, 20000) g" \
+  -c "SET maintenance_work_mem = '256MB'" -c "SET max_parallel_maintenance_workers = 2" \
+  -c "SET min_parallel_table_scan_size = 0" -c "CREATE INDEX ON v USING hnsw (e vector_cosine_ops)"
+"""
+
+
+def _postgres_image() -> bool:
+    if shutil.which("docker") is None:
+        return False
+    return subprocess.run(["docker", "image", "inspect", POSTGRES_IMAGE], capture_output=True, check=False).returncode == 0
+
+
+def _build_index(options: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["docker", "run", "--rm", "--shm-size", "64m", "--network", "none", "--entrypoint", "bash", POSTGRES_IMAGE,
+         "-c", INDEX_BUILD, "build", options],
+        capture_output=True, text=True, timeout=300, check=False,
+    )
+
+
+@pytest.mark.skipif(not _postgres_image(), reason=f"needs docker and the image {POSTGRES_IMAGE}")
+def test_the_copy_builds_an_index_whose_segment_is_bigger_than_dev_shm() -> None:
+    options = subprocess.run(["bash", str(PG_STEPS), "copy-options"], capture_output=True, text=True, check=True,
+                             env={"PATH": os.environ["PATH"], "PGUSER": "-", "PGDATABASE": "-"}).stdout.strip()
+    with_mmap = _build_index(options)
+    assert with_mmap.returncode == 0, with_mmap.stderr
+    # The control: without mmap the same build hits the 64 MB of /dev/shm, so the case above is a real one.
+    posix = _build_index(options.replace("-c dynamic_shared_memory_type=mmap", ""))
+    assert posix.returncode != 0
+    assert "could not resize shared memory segment" in posix.stderr
 
 
 def test_the_count_query_counts_partitions_and_never_their_parents() -> None:

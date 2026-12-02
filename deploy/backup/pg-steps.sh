@@ -2,7 +2,7 @@
 # The steps of the backup that run inside a Postgres container (M6-08; docs/plans/m6/m6-08-sicherung.md §3, §4).
 #
 #   bash pg-steps.sh <step>      steps: size, globals, dump, toc, count, restore-globals, restore, check, empty,
-#                                roundtrip
+#                                roundtrip, copy-options, reason, shm
 #
 # deploy/backup/earthx-backup.sh runs this file in the running postgres container (`docker exec -u postgres`), where
 # the local socket needs no password, and in the throwaway container of the restore test. The connection comes from
@@ -32,6 +32,18 @@ UNION ALL SELECT 'meta', 'checksum_failures', coalesce(checksum_failures, 0)::te
   FROM pg_stat_database WHERE datname = current_database();"
 
 psql_value() { psql -X -q -A -t -v ON_ERROR_STOP=1 -c "$1"; }
+
+# The settings of every throwaway copy: the cluster of the local check (roundtrip) and the container of the restore
+# test on the server (earthx-backup.sh takes them from here), so both behave the same (plan §4c).
+# - dynamic_shared_memory_type=mmap: a parallel build of an index takes one dynamic shared memory segment of about
+#   maintenance_work_mem (the HNSW index of the search, M5-41). As posix that segment lives in /dev/shm, which Docker
+#   gives a container with 64 MB unless told otherwise; the build then stops with 53100 "could not resize shared
+#   memory segment" [M, plan §4c]. As mmap it is a file under pg_dynshmem in the data directory, on the disk, which
+#   the space check counts. PostgreSQL advises against mmap for production (the kernel may write the pages back);
+#   for a copy that lives an hour that costs nothing.
+# - maintenance_work_mem=1GB: the HNSW graph of 10^6 entries (1.1 GB, M5-41) is built in memory as far as it fits.
+# - wal_level=minimal, max_wal_senders=0, max_wal_size=1GB: no archive, no replica, little WAL on the disk.
+COPY_OPTIONS='-c dynamic_shared_memory_type=mmap -c maintenance_work_mem=1GB -c wal_level=minimal -c max_wal_senders=0 -c max_wal_size=1GB'
 
 # The line pg_dump writes at the start of a script and after \connect. With pgstac it must not stay empty: a
 # generated column of pgstac.collections calls PostGIS without its schema, and the restore stops with
@@ -97,7 +109,37 @@ explain() {
     object=$(awk -F'\t' -v n="$line" '$1 <= n { h = $2 } END { print h }' "$4" | sed 's/; Owner: .*//')
     printf 'restore: object %s\n' "${object:-before the first object}"
   fi
-  if [ -n "${PGDATA:-}" ] && [ -d "$PGDATA" ]; then
+}
+
+# shm: whether a parallel index build fits the dynamic shared memory of this cluster. As posix, a segment of about
+# maintenance_work_mem must fit /dev/shm, with room for the small segments of parallel queries (64 MB). The
+# postgres of the platform: shm_size 3 GB and maintenance_work_mem 2 GB in compose.prod.yaml (plan §4c).
+shm() {
+  local kind mwm size
+  kind=$(psql_value 'SHOW dynamic_shared_memory_type')
+  mwm=$(psql_value "SELECT setting::bigint * 1024 FROM pg_settings WHERE name = 'maintenance_work_mem'")
+  size=$(df --output=size -B1 /dev/shm | tail -n1 | tr -d ' ')
+  printf 'shm: dynamic shared memory %s, /dev/shm %s MB, maintenance_work_mem %s MB\n' "$kind" "$((size / 1048576))" \
+    "$((mwm / 1048576))"
+  if [ "$kind" = posix ] && [ "$size" -lt $((mwm + 67108864)) ]; then
+    printf 'shm: an index build needs about %s MB in /dev/shm; raise shm_size or lower maintenance_work_mem\n' \
+      "$(((mwm + 67108864) / 1048576))"
+    return 1
+  fi
+}
+
+# reason: the lines of the server (server_reason, from stdin) and the resource behind them. A segment of dynamic
+# shared memory that did not fit names /dev/shm and the size asked for; anything else the free space of the cluster.
+reason() {
+  local lines asked
+  lines=$(cat)
+  [ -z "$lines" ] || printf '%s\n' "$lines"
+  if grep -q 'shared memory' <<<"$lines"; then
+    asked=$(grep -oE 'to [0-9]+ bytes' <<<"$lines" | head -n1 | grep -oE '[0-9]+' || true)
+    printf 'restore: /dev/shm holds %s MB; a dynamic shared memory segment of %s MB did not fit\n' \
+      "$(($(df --output=size -B1 /dev/shm | tail -n1) / 1048576))" "$((${asked:-0} / 1048576))"
+    printf 'restore: a copy wants dynamic_shared_memory_type=mmap (COPY_OPTIONS in pg-steps.sh), the platform shm_size\n'
+  elif [ -n "${PGDATA:-}" ] && [ -d "$PGDATA" ]; then
     printf 'restore: %s MB free where the cluster lies\n' "$(($(df --output=avail -B1 "$PGDATA" | tail -n1) / 1048576))"
   fi
 }
@@ -190,7 +232,7 @@ roundtrip() {
   export PGPASSWORD
   mkdir -p "$tmp" && chown postgres "$tmp" && chmod 0700 "$tmp"
   # Stop the copy's server first, also after a crash, so nothing writes while the directory goes.
-  trap 'gosu postgres pg_ctl -D /tmp/earthx-rundlauf/data -m immediate stop >/dev/null 2>&1; rm -rf -- /tmp/earthx-rundlauf' EXIT
+  trap 'gosu postgres pg_ctl -D /tmp/earthx-rundlauf/data -m immediate stop >/dev/null 2>&1 || true; rm -rf -- /tmp/earthx-rundlauf' EXIT
   if ! command -v age >/dev/null; then
     echo 'age: installing from Debian'
     { apt-get update -q && apt-get install -y -q --no-install-recommends age; } >/dev/null 2>&1 \
@@ -202,10 +244,10 @@ roundtrip() {
   size=$(psql_value 'SELECT pg_database_size(current_database())')
   printf 'source: %s bytes in the database\n' "$size"
   # The copy takes about the size of the source (tables and indexes), the build of the indexes sorts in temporary
-  # files, and the WAL stays below max_wal_size. The dump is not kept: it streams from pg_dump through age into
-  # the restore. A full disk ended the first run with SQLSTATE 53100 (plan §4b).
+  # files, the WAL stays below max_wal_size (1 GB) and a parallel index build maps a file of maintenance_work_mem
+  # (1 GB, COPY_OPTIONS). The dump is not kept: it streams from pg_dump through age into the restore (plan §4b).
   free=$(df --output=avail -B1 /tmp | tail -n1 | tr -d ' ')
-  need=$((size * 3 / 2 + 1073741824))
+  need=$((size * 3 / 2 + 2147483648))
   printf 'space: %s MB free under /tmp, %s MB wanted\n' "$((free / 1048576))" "$((need / 1048576))"
   if [ "$free" -lt "$need" ]; then
     echo 'roundtrip: not enough space for the copy; free space in the disk of Docker (Docker Desktop: Settings,'
@@ -215,9 +257,8 @@ roundtrip() {
 
   sock=$tmp
   gosu postgres initdb -D "$pgdata" --data-checksums -U "$PGUSER" >/dev/null 2>&1
-  # wal_level minimal: a throwaway cluster needs no archive or replica, and builds indexes without WAL.
-  gosu postgres pg_ctl -D "$pgdata" -l "$tmp/server.log" -w start -o "-c listen_addresses='' -k $sock \
-    -c maintenance_work_mem=512MB -c wal_level=minimal -c max_wal_senders=0 -c max_wal_size=256MB" >/dev/null
+  gosu postgres pg_ctl -D "$pgdata" -l "$tmp/server.log" -w start \
+    -o "-c listen_addresses='' -k $sock $COPY_OPTIONS" >/dev/null
   t=$(date +%s)
   if ! pg_dumpall --globals-only --no-role-passwords | age -R "$tmp/recipient" | tee >(wc -c >"$tmp/globals.bytes") \
     | age -d -i "$tmp/identity" | gosu postgres env -u PGPASSWORD PGHOST="$sock" PGUSER="$PGUSER" PGDATA="$pgdata" \
@@ -232,7 +273,7 @@ roundtrip() {
     EMPTY_PATH="$EMPTY_PATH" PGSTAC_PATH="$PGSTAC_PATH" bash -o pipefail -c "$(declare -f restore explain sqlclass); restore"
   then
     grep -v $'^manifest\t' "$tmp/dump.log" | head -n 20 || true
-    server_reason "$tmp/server.log"
+    server_reason "$tmp/server.log" | PGDATA=$pgdata reason
     echo 'restore: the database failed'
     gosu postgres pg_ctl -D "$pgdata" -m immediate stop >/dev/null
     return 1
@@ -271,6 +312,7 @@ server_reason() {
     | sed 's/^/restore: server: /' || true
 }
 
+
 # compare SOURCE COPY: two files of `table<TAB>rows`; prints the numbers of the comparison and returns 1 on any
 # difference. Names of tables are not printed.
 compare() {
@@ -305,6 +347,9 @@ case ${1:-} in
   check) check ;;
   empty) empty ;;
   roundtrip) roundtrip ;;
+  copy-options) printf '%s\n' "$COPY_OPTIONS" ;;
+  shm) shm ;;
+  reason) reason ;;
   # compare WANT GOT: on the host, two files of table<TAB>rows (earthx-backup.sh).
   compare) compare "$2" "$3" ;;
   *) printf 'usage: pg-steps.sh size|globals|dump|toc|count|restore-globals|restore|check|empty|roundtrip\n' >&2; exit 2 ;;

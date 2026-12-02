@@ -285,9 +285,9 @@ load_set() {
   log "roles: $(since "$t") s"
   t=$(date +%s)
   if ! cat "$1"/db.dump.age.* | age -d -i "$IDENTITY" | in_container "$2" restore; then
-    # A full disk stops the server with PANIC; its log says so, without rows.
+    # A full disk stops the server with PANIC, a full /dev/shm an index build; the log says which, without rows.
     docker logs "$2" 2>&1 | grep -E 'PANIC|No space left on device|could not (write|extend|resize)' | head -n 3 \
-      | cut -c1-200 | sed 's/^/restore: server: /' || true
+      | cut -c1-200 | sed 's/^/restore: server: /' | in_container "$2" reason || true
     die "restore: the database failed"
   fi
   log "data: $(since "$t") s"
@@ -317,7 +317,7 @@ remove_throwaways() {
 }
 
 cmd_restore_test() {
-  local t0 t stamp work copy net search_image man size free need ready same=0 sound=0 loaded=0 check
+  local t0 t stamp work copy net search_image man size free need ready same=0 sound=0 loaded=0 check copy_options
   preflight
   local api
   api=$(service_container api) || die "the api container does not run; its image is the image of catalog-load"
@@ -342,7 +342,8 @@ cmd_restore_test() {
   size=$(meta "$man" database_bytes)
   [[ $size =~ ^[0-9]+$ ]] || die "the manifest has no size of the database"
   free=$(df --output=avail -B1 "$(docker info --format '{{.DockerRootDir}}')" | tail -n1 | tr -d ' ')
-  need=$((size * 2 + 2147483648))
+  # The copy with its indexes, WAL up to 1 GB, the mapped segment of an index build (1 GB, COPY_OPTIONS), margin.
+  need=$((size * 2 + 3221225472))
   if [[ ! $free =~ ^[0-9]+$ ]] || [ "$free" -lt "$need" ]; then
     die "not enough space for the copy: $((need / 1048576)) MB wanted"
   fi
@@ -350,11 +351,13 @@ cmd_restore_test() {
   else log "image: the postgres now running, not the one of the backup"; fi
 
   docker network create --internal --label "$RESTORE_LABEL=1" "$net" >/dev/null
-  docker run -d --name "$copy" --label "$RESTORE_LABEL=1" --network "$net" --memory 8g --cpus 4 --shm-size 1g \
+  # The settings of the copy come from pg-steps.sh, the same as in the local check (no --shm-size: dynamic shared
+  # memory as mmap does not use /dev/shm, plan §4c).
+  read -ra copy_options <<<"$(PGUSER=- PGDATABASE=- bash "$PG_STEPS" copy-options)"
+  docker run -d --name "$copy" --label "$RESTORE_LABEL=1" --network "$net" --memory 8g --cpus 4 \
     -e POSTGRES_USER="$(container_env "$POSTGRES" POSTGRES_USER)" -e POSTGRES_DB="$(container_env "$POSTGRES" POSTGRES_DB)" \
     -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_INITDB_ARGS=--data-checksums \
-    "$PG_IMAGE" postgres -c maintenance_work_mem=1GB -c wal_level=minimal -c max_wal_senders=0 -c max_wal_size=1GB \
-    >/dev/null
+    "$PG_IMAGE" postgres "${copy_options[@]}" >/dev/null
   ready=0
   for _ in $(seq 1 "$READY_WAIT"); do
     # Over TCP: the image's first, temporary server listens on the socket only, while it sets the cluster up.
@@ -397,6 +400,8 @@ cmd_restore() {
   [ "$others" -eq 0 ] || die "restore: $others other container(s) of project $PROJECT run; start postgres alone (docs/betrieb.md §11.4)"
   tables=$(in_postgres empty) || die "restore: the database cannot be read"
   [ "$tables" = 0 ] || die "restore: the database holds $tables table(s); nothing changed"
+  # The HNSW index is built in parallel, in one segment of about maintenance_work_mem in /dev/shm (plan §4c).
+  in_postgres shm || die "restore: /dev/shm too small for the index build; nothing changed"
   list_sets
   if [ -z "$stamp" ]; then stamp=$(tail -n1 <<<"$STAMPS"); fi
   grep -qx -- "$stamp" <<<"$STAMPS" || die "restore: no complete set $stamp"
