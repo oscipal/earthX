@@ -129,6 +129,15 @@ Anzeige-Stufe, Zustand mit Grund, Tag der Freigabe), Fremdschlüssel auf `earthx
 Notiz einer Abbruchregel, ohne Antwort) mit Profil, Host, Fassung, Versuchen, Stichprobe, Schutz, Stapel der
 Freigabedatei und dem Stand von Lizenz und Herausgeber; wie `earthx_link_check`, nur Codes und Zahlen.
 
+`044_display_import.sql` — die Vektor-Importe des Wegs „Anzeige“ aus `adr/0039` A4 (`docs/plans/anzeige/a4-vektor.md`
+§3.2): `earthx_display_import`, je gelistetem Eintrag der Auftrag für die letzte Fassung seiner Quelle mit Zustand,
+Lease, Ergebnis der eigenen Prüfung, Ausdehnung und Zoomstufen der Daten, Frist und Bestätigung. Die Naht zwischen
+`discovery` (schreibt den Auftrag) und `jobs` (arbeitet ihn mit SQL ab), wie `earthx_overview_request`.
+
+`045_display_robots.sql` — die gemerkten `robots.txt` des Wegs „Anzeige“ aus A3b F17
+(`docs/plans/anzeige/a3b-stichprobe-uebersicht.md` §12): `earthx_display_robots`, je Host, dessen `robots.txt` eine Probe
+oder die Kacheln eines Blocks verbot, der SHA-256 dieser `robots.txt` und wann sie gelesen wurde. Nur Host und Hash.
+
 Die Buchführungstabelle `earthx_migrations` gehört nicht hierher, sondern dem Läufer
 (`earthx/catalog/schema.py`) und wird von ihm angelegt. Sonst müsste jedes
 Migrationsverzeichnis sie erneut mitbringen.

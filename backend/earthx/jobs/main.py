@@ -3,8 +3,9 @@
 The process is a small FastAPI app with `/health` and, in its lifespan, the supervisor
 (`worker.py`, adr/0013 §5.3, §6.2): it picks up runs from the queue and computes each in a
 child process. Since M4-06 the process reaches the object store and does not start without
-the bucket rules that expire `results/` (adr/0015 §7.3, F8) and `overviews/` (adr/0032 §5.2): the rules are the net
-under the 7 days of Q10 and the 30 days of a pyramid, and nothing here would notice one missing later. Since M4-08a it also does not
+the bucket rules that expire `results/` (adr/0015 §7.3, F8), `overviews/` (adr/0032 §5.2) and `display/`
+(adr/0039 §5.2): the rules are the net under the 7 days of Q10 and the 30 days of a pyramid or of the files of the
+display way, and nothing here would notice one missing later. Since M4-08a it also does not
 start without the queue tables (migration 006, `catalog-load`) or with a bad `WORKER_*`
 value.
 """
@@ -20,9 +21,11 @@ from fastapi import FastAPI, Response
 from fastapi.concurrency import run_in_threadpool
 
 from earthx.jobs.config import WorkerConfig, WorkerConfigError
+from earthx.jobs.display_import import tools_present
 from earthx.jobs.source_hosts import HostTurns
 from earthx.jobs.worker import Supervisor
 from earthx.logging import RequestIdMiddleware, configure_logging
+from earthx.objectstore.display import display_lifecycle_ok
 from earthx.objectstore.errors import LifecycleMissing, ObjectStoreError
 from earthx.objectstore.overviews import overviews_lifecycle_ok
 from earthx.objectstore.results import Store, lifecycle_ok
@@ -48,7 +51,7 @@ def open_object_store(environ: Mapping[str, str] | None = None) -> Store:
     if store.config.lifecycle_check == "off":
         logger.warning(
             "object store lifecycle check is switched off (S3_LIFECYCLE_CHECK): nothing checks "
-            "that the bucket expires results/ after 7 days and overviews/ after 31 days"
+            "that the bucket expires results/ after 7 days and overviews/ and display/ after 31 days"
         )
         return store
     if not lifecycle_ok(store):
@@ -60,6 +63,11 @@ def open_object_store(environ: Mapping[str, str] | None = None) -> Store:
         raise LifecycleMissing(
             "the bucket has no enabled lifecycle rule that expires overviews/ after 31 days and aborts "
             "multipart uploads after 1 day (adr/0032 §5.2, adr/0015 §7.3)"
+        )
+    if not display_lifecycle_ok(store):
+        raise LifecycleMissing(
+            "the bucket has no enabled lifecycle rule that expires display/ after 31 days and aborts "
+            "multipart uploads after 1 day (adr/0039 §5.2, adr/0015 §7.3)"
         )
     return store
 
@@ -83,8 +91,16 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         # The datasets with an overview pyramid and their hosts, as plain data: the supervisor imports no registry. With
         # them the places and spacing of each such host, which all instances share in Postgres (M5-37).
         limits = {host: HostTurns(*pair) for host, pair in pyramid_source_limits().items()}
+        display = tools_present()
+        if not display:
+            # A worker built from the stage `app` has no `ogr2ogr` or `tippecanoe` (A4 F1): it runs, without imports.
+            logger.warning("vector imports of the display way are off: ogr2ogr or tippecanoe is missing in this image")
         supervisor = Supervisor(
-            WorkerConfig.from_environ(), app.state.store, pyramids=pyramid_hosts(), source_limits=limits
+            WorkerConfig.from_environ(),
+            app.state.store,
+            pyramids=pyramid_hosts(),
+            source_limits=limits,
+            display=display,
         )
         await run_in_threadpool(supervisor.start)
     except (WorkerConfigError, RuntimeError, ValueError) as exc:

@@ -65,6 +65,8 @@ class ListedRow:
     approved_on: date | None
     resources: tuple[Mapping[str, Any], ...]
     outcome: str | None = None
+    #: The code of the last check (``robots``: the host's robots.txt refused the probe; A3b F17).
+    reason: str | None = None
     attempts: int = 0
     checked_at: datetime | None = None
     has_block: bool = False
@@ -111,7 +113,7 @@ class DisplayQueue:
 _ROWS = """
     SELECT e.dataset_id, e.source_id, e.source_key, e.category, e.publisher, e.license_ref, e.account, e.approved_on,
            e.content -> 'earthx:distributions', c.outcome, c.attempts, c.checked_at, d.dataset_id IS NOT NULL,
-           ST_XMin(e.footprint), ST_YMin(e.footprint), ST_XMax(e.footprint), ST_YMax(e.footprint), e.extent_basis
+           ST_XMin(e.footprint), ST_YMin(e.footprint), ST_XMax(e.footprint), ST_YMax(e.footprint), e.extent_basis, c.reason
     FROM public.earthx_listed_entry e
     LEFT JOIN public.earthx_display_check c ON c.dataset_id = e.dataset_id
     LEFT JOIN public.earthx_listed_display d ON d.dataset_id = e.dataset_id
@@ -133,6 +135,7 @@ def read_rows(conn: psycopg.Connection) -> list[ListedRow]:
             resources=tuple(r for r in row[8] if isinstance(r, Mapping)),
             outcome=row[9], attempts=row[10] or 0, checked_at=row[11], has_block=row[12],
             footprint=None if None in row[13:17] else (row[13], row[14], row[15], row[16]), extent_basis=row[17],
+            reason=row[18],
         )
         for row in rows
     ]
@@ -182,9 +185,16 @@ def _blocks(line: BlockRule, row: ListedRow) -> bool:
     return line.scope is BlockScope.SOURCE and line.source_id == row.source_id
 
 
+def _refused(row: ListedRow) -> bool:
+    return row.outcome == "noted" and row.reason == "robots"
+
+
 def _waits(row: ListedRow, rules: DisplayRules, now: datetime) -> str | None:
     """Why the last note or failure keeps the entry out of this run (adr/0039 §8.3, abort rule 17)."""
     if row.outcome not in ("noted", "failed") or row.checked_at is None:
+        return None
+    if _refused(row):
+        # A refusal of robots.txt waits for its robots.txt to change, not for days, and counts no attempt (A3b F17).
         return None
     if row.attempts >= rules.max_attempts:
         # Abort rule 17: after that only with a new version of the source, which only a probe could tell; the
@@ -205,6 +215,7 @@ def _decide(
     steering: Steering,
     probes: Collection[str],
     now: datetime,
+    robots_known: Collection[str] = (),
 ) -> DisplayCandidate:
     cheapest = min(found, key=lambda pair: (pair[0].cost, pair[0].name))[0]
     licence_class = _class(row.license_ref, terms)
@@ -242,6 +253,9 @@ def _decide(
     if not ready:
         return stop("display_probe", min(found, key=lambda pair: (pair[0].cost, pair[0].name))[0])
     profile, resource = min(ready, key=lambda pair: (pair[0].cost, pair[0].name))
+    if _refused(row) and row.dataset_id not in steering.pin and _host(resource.get("href")) in robots_known:
+        # The robots.txt that refused it is the one the host still has: it is not asked again (A3b F17).
+        return stop("robots_known", profile)
     return DisplayCandidate(row, profile, licence_class, resource=resource)
 
 
@@ -275,9 +289,11 @@ def build_display_queue(
     probes: Collection[str],
     now: datetime,
     host_intervals: Mapping[str, float] | None = None,
+    robots_known: Collection[str] = (),
 ) -> DisplayQueue:
     """The queue of one run from the published entries (:func:`read_rows`); ``host_intervals`` are the spacings of
-    ``hosts.yaml``, for the amount per host."""
+    ``hosts.yaml``, for the amount per host; ``robots_known`` the hosts whose robots.txt is still the one that refused
+    (A3b F17): an entry it refused stops there (``robots_known``)."""
     queue = DisplayQueue()
     ready: list[DisplayCandidate] = []
     for row in rows:
@@ -288,7 +304,7 @@ def build_display_queue(
             queue.with_block += 1
             continue
         candidate = _decide(row, found, terms=terms, rules=rules, blocked=blocked, steering=steering,
-                            probes=probes, now=now)
+                            probes=probes, now=now, robots_known=robots_known)
         (queue.stopped if candidate.stop else ready).append(candidate)
     by_id = {c.row.dataset_id: c for c in ready}
     first = [by_id.pop(i) for i in steering.pin if i in by_id]

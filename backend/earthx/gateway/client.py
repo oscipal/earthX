@@ -29,12 +29,15 @@ import hmac
 import json
 import logging
 import random
+import re
 import secrets
 import ssl
 import time
-from collections.abc import Awaitable, Callable, Mapping
-from contextlib import AbstractAsyncContextManager, nullcontext
+from collections.abc import Awaitable, Callable, Iterator, Mapping
+from contextlib import AbstractAsyncContextManager, contextmanager, nullcontext
+from contextvars import ContextVar
 from dataclasses import dataclass, replace
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
 
@@ -56,10 +59,27 @@ from earthx.gateway.errors import (
 )
 from earthx.gateway.policy import Policy, host_of, inspect_url, product_token
 from earthx.gateway.resolver import resolve_host
-from earthx.gateway.robots import ROBOTS_PATH, RobotsRules
+from earthx.gateway.robots import ROBOTS_PATH, RobotsRules, describe
 from earthx.gateway.slots import ReadSlots
 
 LOGGER = logging.getLogger("earthx.gateway")
+
+#: What a request is for, as a caller names it (``capabilities``, ``tile`` …), logged with each attempt; never more than
+#: a short code, so no address, id or AOI can travel in it (A3b).
+_KIND: ContextVar[str | None] = ContextVar("gateway_kind", default=None)
+_KIND_CODE = re.compile(r"[a-z][a-z_]{0,23}")
+
+
+@contextmanager
+def _named(kind: str | None) -> Iterator[None]:
+    """Name the requests within as ``kind`` in their log lines."""
+    if kind is not None and not _KIND_CODE.fullmatch(kind):
+        raise ValueError("kind is a short code of lower-case letters")
+    token = _KIND.set(kind)
+    try:
+        yield
+    finally:
+        _KIND.reset(token)
 
 RETRY_STATUS = frozenset({429, 502, 503, 504})
 # What a shared breaker counts as a failure of the host besides no answer at all (M5-37 §4.1): every other answer is one.
@@ -88,12 +108,22 @@ class GatewayResponse:
     content: bytes
     #: Seconds from sending the request to the end of the body, without the waits for spacing and turns.
     elapsed_s: float = 0.0
+    #: The bytes :meth:`Gateway.download` wrote to its file; ``content`` stays empty there.
+    streamed_bytes: int = 0
     #: The address that answered, after the redirects the gateway followed (M5-67: a link check needs to see where a
     #: link lands). Empty where a response was built by hand.
     url: str = ""
 
     def json(self) -> Any:
         return json.loads(self.content)
+
+
+@dataclass(frozen=True)
+class _Sink:
+    """Where a 2xx body goes instead of memory (:meth:`Gateway.download`), and how much of it may."""
+
+    path: Path
+    max_bytes: int
 
 
 def _transport_kind(error: BaseException) -> str:
@@ -171,6 +201,8 @@ class Gateway:
         self._robots_locks: dict[str, asyncio.Lock] = {}
         self._robots: dict[str, tuple[float, RobotsRules | HostResting]] = {}
         self._crawl_delays: dict[str, float] = {}
+        # SHA-256 of each robots.txt read with rules, so that a caller can tell a changed one (A3b F17).
+        self._robots_fingerprints: dict[str, str] = {}
         #: Hosts where a robots.txt Disallow was waived by the policy's exception (a harvest report names it).
         self.robots_waived: set[str] = set()
         self._transport = transport
@@ -220,6 +252,21 @@ class Gateway:
         without one. The display step keeps a host that asks for a long one off the map (A3 F11)."""
         return self._crawl_delays.get(host.strip().lower().rstrip("."))
 
+    def robots_fingerprint(self, host: str) -> str | None:
+        """SHA-256 (hex) of the robots.txt of ``host`` this object read; ``None`` before, or where it gave no rules (a
+        4xx allows all, an unreadable one lets the host rest). The display step remembers a refusing one (A3b F17)."""
+        return self._robots_fingerprints.get(host.strip().lower().rstrip("."))
+
+    async def read_robots(self, host: str) -> str | None:
+        """Read the robots.txt of ``host`` as before any request to it (once per object, at most 24 h) and return its
+        :meth:`robots_fingerprint`. Nothing else is asked of the host; it must be on the allowlist."""
+        name = host.strip().lower().rstrip(".")
+        try:
+            await self._robots_for(name)
+        except HostResting:
+            return None
+        return self.robots_fingerprint(name)
+
     async def get(
         self,
         url: str,
@@ -227,6 +274,7 @@ class Gateway:
         params: Mapping[str, Any] | None = None,
         headers: Mapping[str, str] | None = None,
         retry: bool = True,
+        kind: str | None = None,
     ) -> GatewayResponse:
         """Fetch a URL, assembling the query string here.
 
@@ -238,8 +286,11 @@ class Gateway:
         safe to repeat. ``retry=False`` exists for a caller with its own budget
         for the request itself (M3-07a: the shared rate slot allows one send,
         not a retried one).
+
+        ``kind`` names what the request is for in its log lines (``gateway_kind``), a short code such as ``tile``.
         """
-        return await self._send("GET", url, params=params, headers=headers, retry=retry)
+        with _named(kind):
+            return await self._send("GET", url, params=params, headers=headers, retry=retry)
 
     async def head(
         self,
@@ -248,6 +299,7 @@ class Gateway:
         headers: Mapping[str, str] | None = None,
         retry: bool = True,
         within: Policy | None = None,
+        kind: str | None = None,
     ) -> GatewayResponse:
         """``HEAD`` a URL: the headers only, ``content`` stays empty (M4-07b).
 
@@ -261,7 +313,40 @@ class Gateway:
         caller that asks about one dataset's object must not take its answer from
         another's host after a redirect.
         """
-        return await self._send("HEAD", url, headers=headers, retry=retry, within=within)
+        with _named(kind):
+            return await self._send("HEAD", url, headers=headers, retry=retry, within=within)
+
+    async def download(
+        self,
+        url: str,
+        target: Path,
+        *,
+        max_bytes: int,
+        headers: Mapping[str, str] | None = None,
+        retry: bool = True,
+        within: Policy | None = None,
+    ) -> GatewayResponse:
+        """``GET`` a URL and stream a 2xx body to the file ``target`` instead of into memory.
+
+        The same road as :meth:`get`: ``check_url`` on every hop, the allowlist, robots.txt, spacing and places, the
+        breaker, redirects, the retry rules and the logging are the same code. ``within`` narrows as for :meth:`head`.
+
+        ``max_bytes`` caps the body (a declared ``Content-Length`` above it is refused before a byte is read) and
+        replaces ``policy.max_response_bytes`` for a 2xx body; any other body is still read into memory under that
+        policy limit, so an :class:`UpstreamError` keeps its excerpt. The answer comes back with ``content=b""``.
+
+        Every attempt starts the file afresh, a redirect's body is never written, and on any error the partial file
+        is removed before the error goes on. A non-error answer that is not 2xx (a ``304``) leaves no file.
+        """
+        if isinstance(max_bytes, bool) or not isinstance(max_bytes, int) or max_bytes <= 0:
+            raise ValueError("max_bytes must be a positive integer")
+        try:
+            return await self._send(
+                "GET", url, headers=headers, retry=retry, within=within, sink=_Sink(Path(target), max_bytes)
+            )
+        except BaseException:
+            Path(target).unlink(missing_ok=True)
+            raise
 
     async def post_json(
         self,
@@ -288,6 +373,7 @@ class Gateway:
         within: Policy | None = None,
         robots: bool = True,
         robots_redirects: bool = False,
+        sink: _Sink | None = None,
     ) -> GatewayResponse:
         target = self._assemble(url, params)
         redirects = 0
@@ -310,7 +396,7 @@ class Gateway:
             slot = self._slots.aslot(checked.host) if self._policy.allows_host(checked.host) else nullcontext()
             async with slot, self._place(checked.host):
                 response = await self._attempt(
-                    method, checked, headers=headers, content=content, retry=retry, redirects=redirects
+                    method, checked, headers=headers, content=content, retry=retry, redirects=redirects, sink=sink
                 )
             if response.status_code == MISDIRECTED_STATUS and not misdirected:
                 # Our connection, not the host: once more on a fresh one (module doc).
@@ -354,7 +440,9 @@ class Gateway:
         if self._policy.robots_waived(checked.host, url.path):
             self.robots_waived.add(checked.host)
             return
-        raise RobotsDisallowed(host=checked.host)
+        decided = rules.deciding(target)
+        raise RobotsDisallowed(host=checked.host,
+                               rule=(f"group:{rules.group}", *(describe(decided) if decided is not None else ())))
 
     async def _robots_for(self, host: str) -> RobotsRules:
         lock = self._robots_locks.setdefault(host, asyncio.Lock())
@@ -374,6 +462,7 @@ class Gateway:
     async def _fetch_robots(self, host: str) -> RobotsRules | HostResting:
         """The rules, or why the host rests: 4xx but 429 allows all, the rest is not readable. Tried again like any
         request, so that one dropped connection does not let the host rest for the whole run (A3b)."""
+        token = _KIND.set("robots")
         try:
             response = await self._send(
                 "GET", f"https://{host}{ROBOTS_PATH}", retry=True, robots=False, robots_redirects=True
@@ -385,9 +474,12 @@ class Gateway:
             return HostResting(f"robots.txt answered {error.status_code}", host=host)
         except (UpstreamUnreachable, UrlRejected, AddressRejected, TooManyRedirects, ResponseTooLarge) as error:
             return HostResting(f"robots.txt is not readable ({type(error).__name__})", host=host)
+        finally:
+            _KIND.reset(token)
         if not 200 <= response.status_code < 300:
             return HostResting(f"robots.txt answered {response.status_code}", host=host)
         rules = RobotsRules.parse(response.content, product_token(self._policy.user_agent))
+        self._robots_fingerprints[host] = hashlib.sha256(response.content).hexdigest()
         if rules.crawl_delay is not None and rules.crawl_delay > MAX_CRAWL_DELAY_S:
             return HostResting("robots.txt asks for a longer crawl delay than we wait", host=host)
         return rules
@@ -469,6 +561,7 @@ class Gateway:
         content: bytes | None,
         retry: bool,
         redirects: int,
+        sink: _Sink | None = None,
     ) -> GatewayResponse:
         # `get()` defaults `retry` to True and `post_json()` to False — this is no
         # longer a per-method rule (M3-07a): the caller's flag decides for both.
@@ -478,7 +571,7 @@ class Gateway:
             started = time.monotonic()
             last = attempt == MAX_ATTEMPTS
             try:
-                response = await self._once(method, checked, headers=headers, content=content)
+                response = await self._once(method, checked, headers=headers, content=content, sink=sink)
             except httpx.TimeoutException as exc:
                 self._log(method, checked, started, attempt, redirects, error="timeout")
                 await self._report(checked.host, failed=True)
@@ -516,6 +609,7 @@ class Gateway:
         *,
         headers: Mapping[str, str] | None,
         content: bytes | None,
+        sink: _Sink | None = None,
     ) -> GatewayResponse:
         # A caller does not get to set Host: it decides which certificate the
         # connection is checked against, and that is the gateway's call. Nor the
@@ -540,8 +634,15 @@ class Gateway:
         )
         started = time.monotonic()
         response = await client.send(request, stream=True)
+        streamed = 0
         try:
-            body = b"" if method == "HEAD" else await self._read(response)
+            if method == "HEAD":
+                body = b""
+            elif sink is not None and 200 <= response.status_code < 300:
+                streamed = await self._stream(response, sink)
+                body = b""
+            else:
+                body = await self._read(response)
         finally:
             await response.aclose()
         return GatewayResponse(
@@ -549,6 +650,7 @@ class Gateway:
             headers={name.lower(): value for name, value in response.headers.items()},
             content=body,
             elapsed_s=time.monotonic() - started,
+            streamed_bytes=streamed,
         )
 
     async def _read(self, response: httpx.Response) -> bytes:
@@ -564,6 +666,20 @@ class Gateway:
                 raise ResponseTooLarge(size, limit)
             chunks.append(chunk)
         return b"".join(chunks)
+
+    async def _stream(self, response: httpx.Response, sink: _Sink) -> int:
+        """Write the body to ``sink.path`` from the start, in chunks, under the sink's cap; the bytes written."""
+        declared = response.headers.get("content-length", "")
+        if declared.isdigit() and int(declared) > sink.max_bytes:
+            raise ResponseTooLarge(int(declared), sink.max_bytes)
+        size = 0
+        with open(sink.path, "wb") as out:
+            async for chunk in response.aiter_bytes():
+                size += len(chunk)
+                if size > sink.max_bytes:
+                    raise ResponseTooLarge(size, sink.max_bytes)
+                out.write(chunk)
+        return size
 
     async def _wait(self, attempt: int, retry_after: str | None) -> None:
         delay = BACKOFF_S[min(attempt, len(BACKOFF_S)) - 1] * random.uniform(0.8, 1.2)
@@ -592,10 +708,11 @@ class Gateway:
                 "gateway_path": httpx.URL(checked.url).path if self._policy.log_paths else None,
                 "gateway_query_sha": _query_digest(checked.url),
                 "gateway_status": response.status_code if response else None,
-                "gateway_bytes": len(response.content) if response else 0,
+                "gateway_bytes": len(response.content) + response.streamed_bytes if response else 0,
                 "gateway_duration_ms": round((time.monotonic() - started) * 1000, 1),
                 "gateway_attempt": attempt,
                 "gateway_redirects": redirects,
                 "gateway_error": error,
+                "gateway_kind": _KIND.get(),
             },
         )

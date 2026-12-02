@@ -5,10 +5,16 @@ Apart from ``display_check`` so that the probes and the queue name the type with
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from collections.abc import Awaitable, Mapping
+from contextvars import ContextVar
+from dataclasses import dataclass, field
+from typing import Protocol
 
-__all__ = ["Answer", "Fetch", "Unanswered"]
+__all__ = ["REQUEST_KIND", "Answer", "Fetch", "Unanswered", "labelled"]
+
+#: What the display step asks for (``capabilities``, ``overview``, ``tile``, ``legend``, ``file``), named in the log line
+#: of each attempt; set around one fetch by :func:`labelled`, so that the fetch keeps taking an address alone (A3b).
+REQUEST_KIND: ContextVar[str | None] = ContextVar("display_request_kind", default=None)
 
 
 @dataclass(frozen=True, slots=True)
@@ -16,6 +22,8 @@ class Answer:
     status: int
     content_type: str | None
     body: bytes
+    #: The headers of the answer, in lower case; a ``HEAD`` of a vector file reads its size and version here (A4).
+    headers: Mapping[str, str] = field(default_factory=dict)
 
 
 class Unanswered(Exception):
@@ -26,5 +34,21 @@ class Unanswered(Exception):
         self.reason = reason
 
 
-#: Fetches one address through ``gateway``; raises :class:`Unanswered` where there is no answer.
-Fetch = Callable[[str], Awaitable[Answer]]
+class Fetch(Protocol):
+    """Fetches one address through ``gateway`` (``head``: a ``HEAD``, the body stays empty); raises
+    :class:`Unanswered` where there is no answer."""
+
+    def __call__(self, url: str, *, head: bool = False) -> Awaitable[Answer]: ...
+
+
+def labelled(kind: str, fetch: Fetch) -> Fetch:
+    """``fetch`` with its requests named ``kind`` in the log (:data:`REQUEST_KIND`)."""
+
+    async def named(url: str, *, head: bool = False) -> Answer:
+        token = REQUEST_KIND.set(kind)
+        try:
+            return await (fetch(url, head=True) if head else fetch(url))
+        finally:
+            REQUEST_KIND.reset(token)
+
+    return named

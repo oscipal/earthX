@@ -55,6 +55,12 @@ Vorbild für den Aufbau eines Blocks ist `a2a-zaehlung` in `docs/plans/anzeige/a
 - **Die Vorprüfung** des Skripts prüft diese Regeln zeilenweise als Hilfe für den Autor. Sie ist kein Schloss: Otto liest den Block vor dem J/N.
 - Windows PowerShell 5.1: keine `"` innerhalb eines Arguments an native Programme (`docker`, `psql`, `sh -c`); Trenner und Werte ohne Anführungszeichen oder mit `'` im Container-Befehl.
 - **PowerShell 5.1.** Keine Syntax erst ab PowerShell 7 (`? :`, `??`, `?.`, `&&`, `||` zwischen Befehlen, `-Parallel`). Fehler mit `throw` melden, nach jedem nativen Befehl `$LASTEXITCODE` prüfen: 5.1 stoppt bei einem Exit-Code ungleich 0 nicht von selbst. Der Block endet mit Exit-Code 0, wenn alles gelaufen ist.
+- **Blöcke mit SSH** (PowerShell 5.1 mit OpenSSH für Windows; Erfahrung aus M6-01): Per `Start-Process -WindowStyle Hidden` gestartete ssh-Tunnel lauschten nicht, und `ssh` ohne `-n` wartet nach dem Ende des Remote-Befehls auf die Konsole. Deshalb:
+  - Tunnel von Hand starten, nicht aus dem Block;
+  - `ssh` immer mit `-n`;
+  - Ziel des Tunnels `127.0.0.1`;
+  - kurze Timeouts (`-o ConnectTimeout=...`);
+  - Fortschritt je Schritt ausgeben, damit ein Hänger sichtbar wird.
 - **Keine Rückfrage im Block** (`Read-Host`): Der Block läuft ohne Eingabe.
 - **Ausgaben, die Otto weitergibt**, enthalten keine Secrets, internen URLs, Kennungen oder exakten AOIs (`CLAUDE.md`, Unverrückbar).
 - **Der Plan nennt den Aufruf** mit PR-Nummer und Namen, damit Otto ihn nur noch einfügt.

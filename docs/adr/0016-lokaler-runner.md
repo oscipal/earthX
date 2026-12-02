@@ -1043,6 +1043,16 @@ Das Image bleibt `earthx-runner:0.5.0` (kein Byte eines bestehenden Rezepts änd
 
 Version 4 trägt keine Zahlen; der Kern misst sie im Lauf über eine Arbeitsdatei (`adr/0014` Nachtrag NM4-71). Der Runner rechnet `core.run` und **misst damit selbst**, mit demselben Code wie das Job-Kind: kein Plattformdienst, kein zusätzliches Lesen der Quellen (sie werden einmal gelesen), nur eine Datei mehr in seinem Arbeitsordner, die der Lauf wieder löscht (B9 unberührt). Der Satz „misst nichts“ des Nachtrags NM4-11 gilt weiter für Version 3. `runner/test_compare.py` vergleicht Job-Kind und Runner mit Version 4 für jede Methode bis auf das Byte, die Gegenprobe verlangt den Bruch (Otto, Auflage 2 zu #273). Das Image bleibt `earthx-runner:0.5.0` (kein Byte eines bestehenden Rezepts ändert sich); eine ältere Fassung weist Version 4 als unbekannten Operator ab (Exit-Code 2).
 
+## 12 Nachtrag A4 (2026-12-01): Stufe `worker` mit Werkzeugen, Kern weiter gleich (zu §3.1, F1; `adr/0039` A4 F1)
+
+Seit A4 baut der Dienst `worker` die Stufe `worker` = `app` plus eine Schicht mit `gdal-bin` und `tippecanoe` für den Vektor-Import (`docs/plans/anzeige/a4-vektor.md`). Die Gleichheit der Schichten von runner und worker gilt deshalb nicht mehr wörtlich. An ihre Stelle tritt eine Prüfung in der CI (Schritt „Runner image is the worker image without the tool layer“ in `ci.yml`, Otto 01.12.2026, F9 = 1):
+
+1. Die Schichten des runner sind ein Präfix der Schichten des worker.
+2. Der worker hat genau eine Schicht mehr.
+3. Jedes Debian-Paket des runner steht im worker in derselben Version (`dpkg-query`). Die Werkzeug-Schicht darf Pakete hinzufügen, aber keins ändern.
+
+Punkt 3 ist nötig: Das GDAL im Wheel von rasterio lädt die System-`libz.so.1`, und `gdal-bin` hob beim Bau `zlib1g` auf ein Sicherheits-Update an (gemessen mit dem gepinnten Basis-Image: 110 neue Pakete, 1 Upgrade). Deshalb installiert die Stufe `app` `zlib1g` ausdrücklich, wie schon `libexpat1`; danach fügt die Werkzeug-Stufe 109 Pakete hinzu und ändert keins [M]. Die Prüfung wurde mit nachgebauten Stufen (gleiche apt-Zeilen, ohne pip) in beide Richtungen probiert: grün mit `zlib1g` in `app`, rot ohne, rot bei fremdem Präfix und bei gleicher Schichtzahl. Der Code, die Python-Pakete und die Bibliotheken, die der Kern lädt, sind damit in runner und worker gleich; die Aussage „bytegleich“ aus §3.1 gilt für alles, was der runner enthält. Der Vergleich der Engine-Versionen in der CI bleibt.
+
 ## 13. Quellen
 
 **Im Repo [P]**
