@@ -58,7 +58,7 @@ def kinds_of(groups: Sequence[str]) -> tuple[str, ...]:
 @dataclass(frozen=True, slots=True)
 class DisplayFilter:
     """One search for blocks: kinds of block, an area as GeoJSON, a period (open ends ``None``), regions (any of),
-    a category, and entries by id (any of; empty: all). ``servable`` is the condition and the parameters of
+    a category, entries by id (any of; empty: all) and entries to leave out. ``servable`` is the condition and the parameters of
     :func:`~earthx.catalog.display_checks.servable_sql`."""
 
     kinds: tuple[str, ...]
@@ -68,6 +68,9 @@ class DisplayFilter:
     regions: tuple[str, ...] = field(default_factory=tuple)
     category: str | None = None
     ids: tuple[str, ...] = field(default_factory=tuple)
+    #: Entries that are none: the ids of the full entries. A listed row with such an id is superseded at the next
+    #: catalogue load; until then the full entry wins, as in the page of the catalogue.
+    exclude: tuple[str, ...] = field(default_factory=tuple)
 
 
 @dataclass(frozen=True, slots=True)
@@ -121,6 +124,9 @@ def hits_sql(where: DisplayFilter) -> tuple[str, str, dict[str, Any]]:
     if where.regions:
         parts.append("e.regions && %(regions)s::text[]")
         params["regions"] = list(where.regions)
+    if where.exclude:
+        parts.append("d.dataset_id <> ALL(%(exclude)s::text[])")
+        params["exclude"] = list(where.exclude)
     if where.ids:
         parts.append("d.dataset_id = ANY(%(ids)s::text[])")
         params["ids"] = list(where.ids)

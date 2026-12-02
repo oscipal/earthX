@@ -560,6 +560,7 @@ async def _display_page(
         regions=query.regions,
         category=query.category,
         ids=query.ids,
+        exclude=tuple(config.dataset_id for config in getattr(request.app.state, "earthx_registry", None) or ()),
     )
     matched: int | None = None
     async with request.app.state.earthx_cache_pool.connection() as conn:
@@ -575,12 +576,8 @@ async def _display_page(
             after = (rest[0], rest[1], rest[2])
         hits = await display_page(conn, where, order=order, after=after, limit=query.limit + 1)
     page, more = hits[: query.limit], len(hits) > query.limit
-    # A listed row whose id a full entry has is superseded at the next catalogue load; until then the full one wins
-    # (as in the page of the catalogue), and it is no map image of the search.
-    registry = getattr(request.app.state, "earthx_registry", None)
-    shown = [hit for hit in page if registry is None or hit.row.dataset_id not in registry]
     collections, ignored = [], {}
-    for hit in shown:
+    for hit in page:
         collections.append(await _with_links(request, hit.row.content))
         if hit.row.period_ignored:
             ignored[hit.row.dataset_id] = ("datetime",)
