@@ -609,7 +609,7 @@ curl -s -o /tmp/crawler.html -w '%{http_code} %{content_type}\n' "https://$EARTH
 echo "Zeilen $(grep -c '^<tr><td>' /tmp/crawler.html), Hosts $(grep -c '^  [a-z0-9.-]*:$' /srv/earthx/betrieb/backend/catalog/hosts.yaml)"; rm /tmp/crawler.html
 ```
 
-**N8, User-Agent** (als `earthx`): jeder Dienst trägt Name, Commit des Release und den Link auf die Seite. Solange Q8 des Plans offen ist, reicht `release.sh` den Commit nicht an die Dauerdienste weiter: dann melden `api`, `tiler`, `worker` und `harvester` `FEHLER` (sie tragen `dev`), nur `harvest-linkcheck` `ok`.
+**N8, User-Agent** (als `earthx`): jeder Dienst trägt Name, Commit des Release und den Link auf die Seite. `release.sh` setzt den Commit beim Tausch der Dauerdienste (Q8 = 1); ein Dienst mit `…/dev (…)` läuft noch aus einem Start ohne `release.sh`.
 
 ```bash
 . /etc/earthx/secrets/compose.env; . /var/lib/earthx/release/current.env

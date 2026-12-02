@@ -245,6 +245,7 @@ activate() {
   shift
   git_co checkout --quiet --detach "$commit" || return 1
   use_images "$@"
+  export EARTHX_RELEASE_COMMIT=$commit # the version in the User-Agent of the services (M6-11 Q8)
   log "starting ${LONG_RUNNING[*]}"
   # A probe swaps images that are already running; recreating makes the swap and the way back real.
   local recreate=()

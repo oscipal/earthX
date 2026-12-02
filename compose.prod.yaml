@@ -42,7 +42,8 @@ x-app: &app
 
 # M6-11 (docs/plans/m6/m6-11-ausgehende-ip.md): the instance's one User-Agent, sent by the gateway on every request to
 # a source. The name before the slash is the token robots.txt groups are matched against; the release's commit comes
-# from current.env (M6-07; release.sh does not pass it on yet, plan Q8), `dev` without it. Every service that reads it in docker-compose.yml gets it here,
+# from release.sh when it swaps the services and from current.env for every other compose command (M6-07, M6-11 Q8),
+# `dev` without either. Every service that reads it in docker-compose.yml gets it here,
 # through the Postgres settings below or the measurements; backend/tests/compose/test_compose_prod.py keeps it so.
 x-user-agent: &user-agent ${EARTHX_PUBLIC_NAME:?the public name of the platform, the token of robots.txt (M6-11)}/${EARTHX_RELEASE_COMMIT:-dev} (+https://${EARTHX_DOMAIN:?the public name of the platform, without scheme (M6-04)}/about/crawler)
 
