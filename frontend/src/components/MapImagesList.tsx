@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { rowsThatFit } from '../datasetPages';
-import { WMS_MARK } from '../mapImage';
+import { NO_LEGEND_MARK, WMS_MARK } from '../mapImage';
 import { MAP_IMAGES_TITLE, type MapImageHit, NO_PERIOD_TIP, ORDER_HEAD, ORDER_TIP, pageOfHits, START_ROWS } from '../mapImageHits';
 import { useAppStore } from '../store';
 import Badge from './Badge';
@@ -31,11 +31,26 @@ function Row({ hit }: { hit: MapImageHit }) {
             {hit.title}
           </span>
           <Badge>{WMS_MARK}</Badge>
+          {!hit.legend && <Badge>{NO_LEGEND_MARK}</Badge>}
         </div>
         <span className="map-image-sub" data-tip={hit.period ? undefined : NO_PERIOD_TIP}>
           {meta || '\u00a0'}
         </span>
       </div>
+      {hit.source && (
+        // A click on the link opens the source and leaves the choice of the row as it is.
+        <a
+          className="btn map-image-source"
+          href={hit.source}
+          target="_blank"
+          rel="noopener noreferrer"
+          data-tip-level="advanced"
+          data-tip="Open at the source"
+          onClick={(e) => e.stopPropagation()}
+        >
+          Source
+        </a>
+      )}
     </li>
   );
 }

@@ -11,6 +11,8 @@ export const MAP_IMAGE_MARK = 'Map image';
 // The mark of a WMS (A12e, E2): its rows, its tiles and its layers. Another kind keeps "Map image" until its name is decided.
 export const WMS_MARK = 'WMS';
 export const WMS_KIND = 'map_wms';
+// The mark beside "WMS" on a row whose block has no legend (A12e, E4).
+export const NO_LEGEND_MARK = 'No legend';
 // The tier of a map image that is shown as the source made it and so is never cut (K5, A12b F6).
 export const UNMODIFIED_TIER = 'display_unmodified';
 export const SHOW_ON_MAP = 'Show on map';

@@ -1,7 +1,7 @@
 // The hits of "WMS" in "Search results" (A12b, A12e §10d, `docs/plans/anzeige/a12-anzeige-in-der-suche.md` §5): the listed entries with a map image
 // that lie in the AOI, from the Collection Search with `display`. Pure functions only; the store holds the state, `mapImagesSearch.ts` asks.
 
-import { NONE, temporalExtentText } from './catalogue';
+import { listedSourceOf, NONE, temporalExtentText } from './catalogue';
 import { mapImageOf } from './mapImage';
 import type { Bbox, Collection, EarthxDisplay } from './types';
 
@@ -32,6 +32,10 @@ export interface MapImageHit {
   tier: string | null;
   // The extent of the block, outlined on the map while the row is chosen; `null` where the block names none.
   bounds: Bbox | null;
+  // Whether the block has a legend (`earthx:display.legend`); a row without one is marked "No legend" (A12e, E4).
+  legend: boolean;
+  // The link "Source" at the end of the row (A12e, E5): `https` only, else `null` and the place stays empty.
+  source: string | null;
   collection: Collection;
 }
 
@@ -54,6 +58,8 @@ export function hitOf(collection: Collection): MapImageHit | null {
     period: period === NONE ? '' : period,
     tier: display.tier ?? null,
     bounds: boundsOf(display),
+    legend: display.legend === true,
+    source: listedSourceOf(collection),
     collection,
   };
 }

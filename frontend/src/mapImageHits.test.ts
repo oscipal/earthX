@@ -49,6 +49,15 @@ describe('the row of an entry', () => {
     expect(hitOf(listedMap('g', { 'earthx:display': { kind: 'map_wmts', bounds: [1, 2, 3, Number.NaN] } }))?.bounds).toBeNull();
   });
 
+  // A12e (E4, E5): whether the block has a legend, and the link to the source (`https` only).
+  it('knows whether the block has a legend and where the source is', () => {
+    expect(hitOf(listedMap('n'))).toMatchObject({ legend: false, source: 'https://data.example.org/maps' });
+    expect(hitOf(listedMap('o', { 'earthx:display': { kind: 'map_wms', legend: true } }))?.legend).toBe(true);
+    expect(hitOf(listedMap('p', { 'earthx:display': { kind: 'map_wms' } }))?.legend).toBe(false);
+    expect(hitOf(listedMap('q', { 'earthx:listing': { publisher: 'Example Office' } }))?.source).toBeNull();
+    expect(hitOf(listedMap('r', { 'earthx:listing': { source_url: 'http://data.example.org/maps' } }))?.source).toBeNull();
+  });
+
   it('is made of an entry with a map image only', () => {
     expect(hitOf(listedMap('h', { 'earthx:display': { kind: 'vector' } }))).toBeNull();
     expect(hitOf(listedMap('i', { 'earthx:display': null }))).toBeNull();

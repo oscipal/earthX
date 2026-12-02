@@ -65,10 +65,52 @@ describe('a row', () => {
     const [row] = rows();
     expect(row.querySelector('.map-image-title')?.textContent).toBe('Map a');
     expect(row.querySelector('.map-image-sub')?.textContent).toBe('Example Office · 2019-01-01 – 2023-12-31');
-    expect(row.querySelector('.badge')?.textContent).toBe('WMS');
+    expect([...row.querySelectorAll('.badge')].map((b) => b.textContent)).toEqual(['WMS', 'No legend']);
     expect(row.querySelector('img, .result-thumb')).toBeNull();
     expect(row.querySelectorAll('button')).toHaveLength(0);
+    expect([...row.querySelectorAll('a')].map((a) => a.textContent)).toEqual(['Source']);
     expect(row.textContent).not.toMatch(/Process|Download|Preview/u);
+  });
+
+  // A12e (E4): "No legend" beside "WMS" where the block has none, a missing value included.
+  it('carries "No legend" beside "WMS" only where the block has no legend', () => {
+    const display = { kind: 'map_wms', tier: 'display', bounds: [10, 50, 11, 51] };
+    show({
+      ...ready(0),
+      hits: hitsOf([listedMap('a', { 'earthx:display': { ...display, legend: true } }), listedMap('b', { 'earthx:display': { ...display, legend: false } }), listedMap('c', { 'earthx:display': display })]),
+      matched: 3,
+    });
+    expect(rows().map((row) => [...row.querySelectorAll('.badge')].map((b) => b.textContent))).toEqual([['WMS'], ['WMS', 'No legend'], ['WMS', 'No legend']]);
+  });
+
+  // A12e (E5): the link "Source" at the end of the row, `https` only; a click on it leaves the row unchosen.
+  it('ends with the link "Source" to the source, which opens it apart and does not choose the row', () => {
+    show({ ...ready(0), hits: hitsOf([listedMap('a')]), matched: 1 });
+    const link = rows()[0].querySelector<HTMLAnchorElement>('a.map-image-source')!;
+    expect(rows()[0].lastElementChild).toBe(link);
+    expect(link.classList.contains('btn')).toBe(true);
+    expect(link.getAttribute('href')).toBe('https://data.example.org/maps');
+    expect(link.getAttribute('target')).toBe('_blank');
+    expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+    expect(tipOf(link)).toBe('Open at the source');
+    expect(link.getAttribute('data-tip-level')).toBe('advanced');
+    link.addEventListener('click', (e) => e.preventDefault());
+    act(() => link.click());
+    expect(useAppStore.getState().selectedMapImageIds).toEqual([]);
+  });
+
+  it('leaves the place of "Source" empty without a link, or with one that is not https', () => {
+    show({
+      ...ready(0),
+      hits: hitsOf([
+        listedMap('a', { 'earthx:listing': { publisher: 'Example Office' } }),
+        listedMap('b', { 'earthx:listing': { source_url: 'http://data.example.org/maps', publisher: 'Example Office' } }),
+        listedMap('c', { 'earthx:listing': { source_url: 'javascript:alert(1)', publisher: 'Example Office' } }),
+      ]),
+      matched: 3,
+    });
+    expect(rows()).toHaveLength(3);
+    for (const row of rows()) expect(row.querySelector('a')).toBeNull();
   });
 
   it('keeps an entry without a time extent, with the reason in the tooltip of its line and none on the others', () => {

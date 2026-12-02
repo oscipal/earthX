@@ -1713,6 +1713,8 @@ textarea:autofill {
   display: flex;
   align-items: center;
   gap: var(--space-2);
+  /* Every row as tall as one with "Source" (A12e), also where the button grows for a finger: the page counts rows of one height. */
+  min-height: calc(var(--control-height) + 2 * var(--space-1-5) + 2px);
   padding: var(--space-1-5);
   border-radius: var(--radius-sm);
   cursor: pointer;
@@ -1746,6 +1748,9 @@ textarea:autofill {
   min-width: 0;
 }
 .map-image-line .badge {
+  flex: none;
+}
+.map-image-source {
   flex: none;
 }
 .map-image-sub {
