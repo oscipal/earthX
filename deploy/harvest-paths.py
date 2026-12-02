@@ -1,19 +1,23 @@
 #!/usr/bin/env python3
 """The required check "Harvest data paths" (M6-10; docs/plans/m6/m6-10-harvest-server.md §7.3, R8, R9).
 
-    harvest-paths.py --base <sha> --head <sha> --branch <head ref> --author <login> [--app-login <login>] [--repo <dir>]
+    harvest-paths.py --base <sha> --head <sha> --branch <head ref> --author <login> [--sender <login>]
+                     [--app-login <login>] [--repo <dir>]
 
 Run by .github/workflows/harvest-paths.yml from the checkout of the base (main), so a pull request cannot change the
 rules it is checked by; the head is only data, read with git. Strict for a pull request from a branch harvest/* and
-for every pull request of the harvest App (its login in the repository variable HARVEST_APP_LOGIN); every other pull
-request passes at once, so the required check never stays missing.
+for every pull request the harvest App opened or pushed to or edited last (its login in the repository variable
+HARVEST_APP_LOGIN, as author or as sender of the event); every other pull request passes at once, so the required
+check never stays missing. The workflow runs again when the base of a pull request changes (`edited`).
 
 Strict means:
 * the App works on branches harvest/<day>-<HHMM>[-<n>] only;
 * every changed path lies under the data of a harvest run (PATHS), is a plain file (no link, not executable);
 * in backend/catalog/licenses/ only new lines (adr/0033 §8.5, R8 = 1): new spellings in spellings.yaml whose licence
   is in terms.yaml and whose rule is S1, S2 or S3, and new publishers in an existing grants/<source>.yaml with licences
-  of grant-to-all.yaml only. No line of the base changes or goes; every other file there stays as it is.
+  of grant-to-all.yaml only. No line of the merge base changes or goes; every other file there stays as it is.
+  terms.yaml and grant-to-all.yaml are read from the base (main), the lines before the change from the merge base:
+  a harvest branch starts at the running release, which can be behind main.
 
 Exit 0: passed; 1: refused, one line per finding; 2: wrong arguments or git failed. Needs PyYAML.
 """
@@ -94,9 +98,9 @@ def only_new(old: list[dict], new: list[dict], path: str, findings: list[str]) -
     return remaining
 
 
-def check_spellings(repo: str, base: str, head: str, findings: list[str]) -> None:
+def check_spellings(repo: str, base: str, fork: str, head: str, findings: list[str]) -> None:
     refs = {entry.get("license_ref") for entry in entries(load(repo, base, TERMS), TERMS, findings)}
-    old = entries(load(repo, base, SPELLINGS), SPELLINGS, findings)
+    old = entries(load(repo, fork, SPELLINGS), SPELLINGS, findings)
     new = entries(load(repo, head, SPELLINGS), SPELLINGS, findings)
     for entry in only_new(old, new, SPELLINGS, findings):
         if set(entry) != SPELLING_KEYS:
@@ -109,10 +113,10 @@ def check_spellings(repo: str, base: str, head: str, findings: list[str]) -> Non
             findings.append(f"{SPELLINGS}: a new spelling without a statement")
 
 
-def check_grants(repo: str, base: str, head: str, path: str, findings: list[str]) -> None:
+def check_grants(repo: str, base: str, fork: str, head: str, path: str, findings: list[str]) -> None:
     data = load(repo, base, GRANT_TO_ALL)
     allowed = set(data.get("licenses", [])) if isinstance(data, dict) else set()
-    old = entries(load(repo, base, path), path, findings)
+    old = entries(load(repo, fork, path), path, findings)
     new = entries(load(repo, head, path), path, findings)
     publishers = {entry.get("publisher") for entry in old}
     for entry in only_new(old, new, path, findings):
@@ -128,11 +132,15 @@ def check_grants(repo: str, base: str, head: str, path: str, findings: list[str]
         publishers.add(entry.get("publisher"))
 
 
-def check(repo: str, base: str, head: str, branch: str, author: str, app_login: str) -> list[str]:
+def by_app(author: str, sender: str, app_login: str) -> bool:
+    return bool(app_login) and app_login in (author, sender)
+
+
+def check(repo: str, base: str, head: str, branch: str, author: str, app_login: str, sender: str = "") -> list[str]:
     findings: list[str] = []
-    app = bool(app_login) and author == app_login
-    if app and not BRANCH.match(branch):
+    if by_app(author, sender, app_login) and not BRANCH.match(branch):
         findings.append("the harvest App works on branches harvest/<day>-<HHMM> only")
+    fork = git(repo, "merge-base", base, head).decode().strip()
     for status, mode, path in changes(repo, base, head):
         if not path.startswith(PATHS) or ".." in PurePosixPath(path).parts:
             findings.append(f"{path}: outside the data of a harvest run")
@@ -145,9 +153,9 @@ def check(repo: str, base: str, head: str, branch: str, author: str, app_login: 
         if status != "M":
             findings.append(f"{path}: added or removed in licenses/ (only new lines in existing files)")
         elif path == SPELLINGS:
-            check_spellings(repo, base, head, findings)
+            check_spellings(repo, base, fork, head, findings)
         elif GRANTS.match(path):
-            check_grants(repo, base, head, path, findings)
+            check_grants(repo, base, fork, head, path, findings)
         else:
             findings.append(f"{path}: changed (in licenses/ only spellings.yaml and grants/<source>.yaml)")
     return findings
@@ -159,14 +167,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--head", required=True)
     parser.add_argument("--branch", required=True)
     parser.add_argument("--author", required=True)
+    parser.add_argument("--sender", default="")
     parser.add_argument("--app-login", default="")
     parser.add_argument("--repo", default=".")
     args = parser.parse_args(argv)
-    if not (args.branch.startswith("harvest/") or (args.app_login and args.author == args.app_login)):
+    if not (args.branch.startswith("harvest/") or by_app(args.author, args.sender, args.app_login)):
         print("Not a pull request of a harvest run: nothing to check.")
         return 0
     try:
-        findings = check(args.repo, args.base, args.head, args.branch, args.author, args.app_login)
+        findings = check(args.repo, args.base, args.head, args.branch, args.author, args.app_login, args.sender)
     except (GitError, yaml.YAMLError) as error:
         print(f"Cannot read the pull request: {str(error).splitlines()[0]}")
         return 2

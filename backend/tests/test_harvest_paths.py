@@ -62,10 +62,16 @@ def commit(repo: Path) -> tuple[str, str]:
     return git(repo, "rev-parse", "main"), git(repo, "rev-parse", "HEAD")
 
 
-def check(repo: Path, branch: str = BRANCH, author: str = APP, app: str = APP) -> subprocess.CompletedProcess[str]:
+def check(repo: Path, branch: str = BRANCH, author: str = APP, app: str = APP,
+          sender: str = "") -> subprocess.CompletedProcess[str]:
     base, head = commit(repo)
+    return run_check(repo, base, head, branch, author, app, sender)
+
+
+def run_check(repo: Path, base: str, head: str, branch: str = BRANCH, author: str = APP, app: str = APP,
+              sender: str = "") -> subprocess.CompletedProcess[str]:
     return subprocess.run([sys.executable, str(CHECK), "--repo", str(repo), "--base", base, "--head", head,
-                           "--branch", branch, "--author", author, "--app-login", app],
+                           "--branch", branch, "--author", author, "--sender", sender, "--app-login", app],
                           capture_output=True, text=True, check=False)
 
 
@@ -93,6 +99,18 @@ def test_new_spellings_and_new_publishers_pass(repo: Path) -> None:
     assert result.returncode == 0, result.stdout
 
 
+def test_new_lines_pass_when_main_moved_on_since_the_release(repo: Path) -> None:
+    # The branch starts at the running release; main got a spelling of its own since. The lines before the change are
+    # those of the merge base, so the run's new line passes and main's line is no removal.
+    write(repo, "backend/catalog/licenses/spellings.yaml", [*SPELLINGS, NEW_SPELLING])
+    _, head = commit(repo)
+    git(repo, "switch", "-q", "main")
+    write(repo, "backend/catalog/licenses/spellings.yaml", [*SPELLINGS, {**NEW_SPELLING, "statement": "CC0"}])
+    git(repo, "commit", "-qam", "main moves on")
+    result = run_check(repo, git(repo, "rev-parse", "main"), head)
+    assert result.returncode == 0, result.stdout
+
+
 def test_any_other_pull_request_passes_at_once(repo: Path) -> None:
     (repo / "backend/app.py").write_text("changed\n")
     result = check(repo, branch="claude/some-task", author="otto")
@@ -109,6 +127,24 @@ def test_a_path_outside_the_data_of_a_run_is_refused(repo: Path, rel: str) -> No
     path.write_text("changed\n")
     result = check(repo)
     assert result.returncode == 1 and "outside the data of a harvest run" in result.stdout
+
+
+def test_a_move_from_code_into_the_data_is_refused(repo: Path) -> None:
+    git(repo, "mv", "backend/app.py", "docs/harvest/app.py")
+    result = check(repo)
+    assert result.returncode == 1 and "backend/app.py: outside the data of a harvest run" in result.stdout
+
+
+def test_a_data_file_made_executable_is_refused(repo: Path) -> None:
+    (repo / "docs/harvest/laeufe/2026-11-25/lauf.md").chmod(0o755)
+    result = check(repo)
+    assert result.returncode == 1 and "lauf.md: not a plain file (mode 100755)" in result.stdout
+
+
+def test_a_link_in_licenses_is_refused(repo: Path) -> None:
+    (repo / "backend/catalog/licenses/grants/link.yaml").symlink_to("earth-search.yaml")
+    result = check(repo)
+    assert result.returncode == 1 and "grants/link.yaml: not a plain file (mode 120000)" in result.stdout
 
 
 def test_a_link_or_an_executable_is_refused(repo: Path) -> None:
@@ -168,6 +204,15 @@ def test_the_app_on_another_branch_is_refused(repo: Path, branch: str) -> None:
     assert result.returncode == 1 and "branches harvest/<day>-<HHMM> only" in result.stdout
 
 
+@pytest.mark.parametrize("branch", ["claude/some-task", "feature/x"])
+def test_the_app_pushing_to_or_editing_someone_elses_pull_request_is_strict(repo: Path, branch: str) -> None:
+    # The App as sender of the event (a push, a new base) makes the check strict, whoever opened the pull request.
+    (repo / "backend/app.py").write_text("changed\n")
+    result = check(repo, branch=branch, author="otto", sender=APP)
+    assert result.returncode == 1
+    assert "branches harvest/<day>-<HHMM> only" in result.stdout and "backend/app.py: outside" in result.stdout
+
+
 def test_a_branch_harvest_by_someone_else_is_strict(repo: Path) -> None:
     (repo / "backend/app.py").write_text("changed\n")
     result = check(repo, author="otto", app="")
@@ -202,5 +247,6 @@ def test_the_workflow_checks_with_the_rules_of_the_base_and_holds_nothing() -> N
     assert checkout["with"]["persist-credentials"] is False
     run = "\n".join(step.get("run", "") for step in job["steps"])
     assert "deploy/harvest-paths.py" in run and "${{" not in run  # values only through env, never into the script
-    assert "vars.HARVEST_APP_LOGIN" in text
+    assert "vars.HARVEST_APP_LOGIN" in text and '--sender "$SENDER"' in run
+    assert "edited" in flow[True]["pull_request"]["types"]  # a new base is checked again
 
