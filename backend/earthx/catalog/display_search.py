@@ -7,8 +7,8 @@ tile route, ``paid_offer`` and blocked hosts included) and whose kind is one ask
 partial index; an entry with a footprint is then tested by that footprint exactly, one without by its box. The period is
 that of the entry, and an entry without one stays and is named as one the filter did not apply to (plan §3).
 
-Two orders. **Fit** (``fit``): the overlap of the box and the area over the larger of the two areas, both as rectangles,
-then title, then id; used where the area is known and the hits are no more than :attr:`DisplayRules.search_rank_up_to`.
+Two orders. **Fit** (``fit``): the overlap of the box and the area over the larger of the two areas, both as rectangles
+(for an area without a surface, the smallest box first), then title, then id; used where the area is known and the hits are no more than :attr:`DisplayRules.search_rank_up_to`.
 **Title** (``title``): as the catalogue, above that number or without an area. The order is worked out for the first page
 and rides in the key of every page after it, so that a page two is in the order of page one. The key of the last hit
 is the keyset of the next page; the rank in it is a whole number (a billionth of the fit), so that no float has to come
@@ -86,17 +86,18 @@ _AREA = (
     "FROM (SELECT ST_SetSRID(ST_GeomFromGeoJSON(%(area)s::text), 4326) AS g) s)"
 )
 
-#: The overlap of two rectangles over the larger of their areas; ``0`` where both have none (a point area, a block that
-#: is a line). A rectangle of the block is its ``search_extent``.
-_FIT = f"""round(CASE WHEN greatest((ST_XMax(d.search_extent) - ST_XMin(d.search_extent))
-                                    * (ST_YMax(d.search_extent) - ST_YMin(d.search_extent)),
-                                    (a.x1 - a.x0) * (a.y1 - a.y0)) > 0
+_BLOCK_AREA = (
+    "((ST_XMax(d.search_extent) - ST_XMin(d.search_extent)) * (ST_YMax(d.search_extent) - ST_YMin(d.search_extent)))"
+)
+
+#: The overlap of two rectangles over the larger of their areas. A rectangle of the block is its ``search_extent``. For an
+#: area without a surface (a point, a line) the overlap is none for every block, and the smallest extent comes first
+#: (Otto, 02.12.2026, A12a-F3 = 2): ``1 / (1 + area)``, so that a block of no area is 1 and a larger one less.
+_FIT = f"""round(CASE WHEN (a.x1 - a.x0) * (a.y1 - a.y0) > 0
         THEN greatest(0, least(ST_XMax(d.search_extent), a.x1) - greatest(ST_XMin(d.search_extent), a.x0))
              * greatest(0, least(ST_YMax(d.search_extent), a.y1) - greatest(ST_YMin(d.search_extent), a.y0))
-             / greatest((ST_XMax(d.search_extent) - ST_XMin(d.search_extent))
-                        * (ST_YMax(d.search_extent) - ST_YMin(d.search_extent)),
-                        (a.x1 - a.x0) * (a.y1 - a.y0))
-        ELSE 0 END * {_FIT_SCALE})::bigint"""
+             / greatest({_BLOCK_AREA}, (a.x1 - a.x0) * (a.y1 - a.y0))
+        ELSE 1 / (1 + {_BLOCK_AREA}) END * {_FIT_SCALE})::bigint"""
 
 
 def hits_sql(where: DisplayFilter) -> tuple[str, str, dict[str, Any]]:

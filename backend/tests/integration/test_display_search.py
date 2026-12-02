@@ -75,6 +75,23 @@ def test_only_a_row_whose_value_changes_is_written(conn: psycopg.Connection) -> 
     assert _extent(conn, "own") == (1.0, 2.0, 3.0, 4.0)
 
 
+def test_the_first_load_after_the_migration_fills_every_block_not_only_changed_ones(conn: psycopg.Connection) -> None:
+    """Blocks that exist before the migration have no value: one load writes all of them, whatever their state, and the
+    next writes none (A12a-F5)."""
+    shown(conn, "visible", bbox=(11.0, 48.0, 12.0, 49.0))
+    shown(conn, "review", state="display_review", approved=False)
+    shown(conn, "hidden", state="display_hidden")
+    shown(conn, "borrowed", bbox=None, bounds=(8.0, 47.0, 9.0, 48.0), tier="display_unmodified", licence="lic-k5")
+    shown(conn, "nothing", bbox=None, bounds=None)
+    conn.execute("UPDATE public.earthx_listed_display SET search_extent = NULL")
+    assert apply_search_extents(conn) == 4
+    missing = conn.execute(
+        "SELECT dataset_id FROM public.earthx_listed_display WHERE search_extent IS NULL ORDER BY 1"
+    ).fetchall()
+    assert missing == [("nothing",)]
+    assert apply_search_extents(conn) == 0
+
+
 def test_the_extent_of_a_polygon_footprint_is_its_envelope(conn: psycopg.Connection) -> None:
     shown(conn, "own", bbox=(11.0, 48.0, 12.0, 49.0))
     conn.execute(
@@ -259,10 +276,24 @@ def test_no_area_finds_every_block(conn: psycopg.Connection) -> None:
     assert _ids(conn, _filter()) == ["a", "b"]
 
 
-def test_a_point_is_an_area_too(conn: psycopg.Connection) -> None:
-    shown(conn, "a")
-    point = {"type": "Point", "coordinates": [11.4, 48.3]}
-    assert _ids(conn, _filter(area=point), order="fit") == ["a"]
+@pytest.mark.parametrize(
+    "area", [{"type": "Point", "coordinates": [11.4, 48.3]},
+             {"type": "LineString", "coordinates": [[11.3, 48.3], [11.5, 48.3]]}], ids=["point", "line"],
+)
+def test_an_area_without_a_surface_puts_the_smallest_extent_first(conn: psycopg.Connection, area: dict) -> None:
+    """Otto, 02.12.2026 (A12a-F3 = 2): no overlap to measure, so the most exact service goes first, then the title."""
+    big, small = (10.0, 47.0, 13.0, 50.0), (11.3, 48.2, 11.5, 48.4)
+    shown(conn, "big", bbox=big, bounds=big)
+    shown(conn, "small-b", bbox=small, bounds=small)
+    shown(conn, "small-a", bbox=small, bounds=small)
+    shown(conn, "elsewhere", bbox=(100.0, 10.0, 101.0, 11.0), bounds=(100.0, 10.0, 101.0, 11.0))
+    assert _ids(conn, _filter(area=area), order="fit") == ["small-a", "small-b", "big"]
+    hits = asyncio.run(display_page(AsyncFace(conn), _filter(area=area), order="fit", after=None, limit=10))  # type: ignore[arg-type]
+    assert hits[0].fit > hits[2].fit > 0
+    # And a page after the first walks on in the same order.
+    after = (hits[0].fit, hits[0].row.sort_title, hits[0].row.dataset_id)
+    rest = asyncio.run(display_page(AsyncFace(conn), _filter(area=area), order="fit", after=after, limit=10))  # type: ignore[arg-type]
+    assert [hit.row.dataset_id for hit in rest] == ["small-b", "big"]
 
 
 # --- The period, regions, category, ids ------------------------------------------------------------------------------

@@ -213,6 +213,7 @@ Ohne Text gibt es keinen Rang aus der Textsuche. Ausgewählt wird die Ordnung au
   wird nach R-b geordnet. Messung und Begründung stehen in §2.5.
 - Rechnet wird nur mit Rechtecken (`search_extent` nach §2.6 und Hülle der AOI), nicht mit den Polygonen. Ob ein Eintrag
   trifft, entscheidet dagegen die genaue Geometrie (§2.6).
+- **AOI ohne Fläche** (ein Punkt): Die Passgenauigkeit ist für jeden Treffer 0; die kleinste Ausdehnung kommt zuerst, dann Titel (Otto, 02.12.2026, A12a-F3 = 2).
 - **Kein Rangfaktor** aus Lizenz, Herausgeber, Datum oder Beliebtheit, wie in `adr/0026` §4.4.
 - **Seitenmarke:** Keyset auf `(rang, sort_title, dataset_id)`, wie `token` heute auf `(sort_title, dataset_id)`
   (`collection_search.py:256-271`). Ein Wechsel der Ordnung bei 10 000 steht in der Marke, damit Seite 2 dieselbe
@@ -607,6 +608,89 @@ Ist die Zahl der sichtbaren Blöcke noch klein (unter 10⁴), sagt die Zeit weni
 **Gelaufen bei Otto am 02.12.2026** (Stand `e1da7c75`, 1 050 sichtbare Blöcke). Die Zahlen und die Folgen stehen in
 §2.5a.
 
+## 9a. Prüflauf bei Otto nach dem Merge: Suchfläche und Index (`a12a-index`)
+
+**Zweck (A12a-F5 = 2, Otto 02.12.2026):** Nach dem Merge von A12a und deinem lokalen Update auf `main` (der nächste Lauf des Katalogs
+schreibt `search_extent`) prüft dieser Block auf deinem Bestand drei Dinge:
+
+- die Zahl der sichtbaren Blöcke je Art und davon die ohne `search_extent` (soll 0 sein);
+- für eine Stadt-, eine Bundesland- und die Deutschland-Box die Treffer bis 10 001 und die Zeit der Zählung und des Rangs
+  (Seite zu 21 nach Passgenauigkeit);
+- den Plan beider Abfragen (`EXPLAIN (ANALYZE, TIMING OFF)`): Er soll den Index `earthx_listed_display_search_extent_idx` nennen.
+
+Der Block liest nur und ändert nichts. Er gibt Zahlen und Planzeilen aus, keine Kennung, keine Adresse und keine AOI eines Nutzers; die
+Boxen sind feste Regionen. Er zählt die sichtbaren Blöcke nach Zustand, nicht nach der Lizenzregel der Kachelroute (die rechnet `api` in
+Python); die Treffer sind deshalb eine obere Schranke. Fehlt die Spalte, hat `main` noch nicht geladen: erst den Katalog laden, dann
+den Block wiederholen. Mit unter 10⁴ sichtbaren Blöcken sagt die Zeit wenig (§2.5a); dann zählen die Zahl ohne `search_extent` und der Plan.
+
+**Aufruf** aus dem Wurzelverzeichnis (PR #499):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 499 -Name a12a-index
+```
+
+<!-- local-check:a12a-index -->
+```powershell
+$ErrorActionPreference = 'Continue'
+foreach ($name in @('sichtbar.csv', 'boxen.csv', 'plan_stadt.txt', 'plan_land.txt', 'plan_de.txt')) {
+    Remove-Item -LiteralPath (Join-Path $out $name) -ErrorAction SilentlyContinue
+}
+$psql = 'PGPASSWORD=$POSTGRES_PASSWORD psql -h postgres -X -q -v ON_ERROR_STOP=1 -U $POSTGRES_USER -d $POSTGRES_DB'
+$visible = "d.state = 'display_visible' AND e.state = 'published'"
+$join = 'FROM public.earthx_listed_display d JOIN public.earthx_listed_entry e ON e.dataset_id = d.dataset_id'
+
+Write-Host 'Zaehle sichtbare Bloecke (psql) ...'
+$sql = "SELECT d.kind, count(*) AS visible, count(*) FILTER (WHERE d.search_extent IS NULL) AS without_extent $join WHERE $visible GROUP BY 1 ORDER BY 1"
+$lines = $sql | docker compose run --rm --no-deps -T --entrypoint sh postgres -c ($psql + ' -A -F , -P footer=off')
+if ($LASTEXITCODE -ne 0) { throw "psql endete mit Exit-Code $LASTEXITCODE (fehlt die Spalte search_extent, hat der lokale Stand noch nicht geladen)" }
+$lines | Out-File -Encoding utf8 (Join-Path $out 'sichtbar.csv')
+$total = 0
+$missing = 0
+foreach ($row in @($lines | Select-Object -Skip 1)) {
+    $cells = "$row".Split(',')
+    $total += [int]$cells[1]
+    $missing += [int]$cells[2]
+}
+$lines | ForEach-Object { Write-Host $_ }
+Write-Host ('Sichtbar zusammen: {0}, davon ohne search_extent: {1} (soll 0 sein)' -f $total, $missing)
+if ($missing -gt 0) { Write-Host 'WARNUNG: Bloecke ohne search_extent, die Suche mit Flaeche findet sie nicht.' }
+
+$boxes = [ordered]@{ 'stadt' = '11.5, 48.1, 11.62, 48.18'; 'land' = '10, 47.3, 13.9, 50.6'; 'de' = '5.9, 47.3, 15, 55' }
+$rows = @('box,hits_up_to_10001,count_ms,rank_ms')
+foreach ($box in $boxes.Keys) {
+    Write-Host "Messe Box $box (psql) ..."
+    $a = 'ST_MakeEnvelope(' + $boxes[$box] + ', 4326)'
+    $from = "$join WHERE $visible AND d.search_extent && $a AND ST_Intersects(coalesce(e.footprint, d.search_extent), $a)"
+    $count = "SELECT count(*) FROM (SELECT 1 $from LIMIT 10001) h"
+    $dx = '(ST_XMax(d.search_extent) - ST_XMin(d.search_extent)) * (ST_YMax(d.search_extent) - ST_YMin(d.search_extent))'
+    $ax = "(ST_XMax($a) - ST_XMin($a)) * (ST_YMax($a) - ST_YMin($a))"
+    $fit = "greatest(0, least(ST_XMax(d.search_extent), ST_XMax($a)) - greatest(ST_XMin(d.search_extent), ST_XMin($a))) * greatest(0, least(ST_YMax(d.search_extent), ST_YMax($a)) - greatest(ST_YMin(d.search_extent), ST_YMin($a))) / greatest($dx, $ax)"
+    $rank = "SELECT e.dataset_id $from ORDER BY $fit DESC, e.sort_title, e.dataset_id LIMIT 21"
+    $sql = "$count;`nEXPLAIN (ANALYZE, TIMING OFF) $count;`nEXPLAIN (ANALYZE, TIMING OFF) $rank;"
+    $lines = $sql | docker compose run --rm --no-deps -T --entrypoint sh postgres -c ($psql + ' -t -A')
+    if ($LASTEXITCODE -ne 0) { throw "psql endete mit Exit-Code $LASTEXITCODE bei Box $box" }
+    $lines = @($lines)
+    $times = @($lines | Select-String 'Execution Time: ([0-9.]+)' | ForEach-Object { $_.Matches[0].Groups[1].Value })
+    if ($times.Count -ne 2) { throw "Box ${box}: zwei Ausfuehrungszeiten erwartet, gefunden $($times.Count)" }
+    $rows += "$box,$($lines[0]),$($times[0]),$($times[1])"
+    @($lines | Select-Object -Skip 1) | Out-File -Encoding utf8 (Join-Path $out ('plan_' + $box + '.txt'))
+    Write-Host ('{0,-6} {1,6} Treffer, Zaehlung {2} ms, Rang {3} ms' -f $box, $lines[0], $times[0], $times[1])
+}
+$rows | Out-File -Encoding utf8 (Join-Path $out 'boxen.csv')
+foreach ($box in $boxes.Keys) {
+    Write-Host "--- Plan $box ---"
+    Get-Content (Join-Path $out ('plan_' + $box + '.txt')) | ForEach-Object { Write-Host $_ }
+}
+Get-Content (Join-Path $out 'boxen.csv')
+```
+<!-- /local-check -->
+
+Erwartet:
+
+- `sichtbar.csv`: eine Zeile je Art (heute `map_wms`, 1 050 sichtbare Blöcke nach §2.5a), `without_extent` überall 0.
+- `boxen.csv`: Treffer und Zeiten für drei Boxen; die Pläne nennen `earthx_listed_display_search_extent_idx` (bei so wenigen Blöcken kann der
+  Planer auch von den Blöcken aus beginnen; dann zählt die Zahl ohne `search_extent`).
+
 ## 10. Fragen an Otto — beantwortet am 2026-12-02
 
 **Antworten (Otto, 02.12.2026, #497):**
@@ -700,54 +784,40 @@ je Art ein Abschnitt.
 
 **Antwort F8 (Otto, 2026-12-02): 1.**
 
-## 10a. A12a: Umsetzung und Fragen (Stand 02.12.2026)
+## 10a. A12a: Umsetzung und Antworten (Stand 02.12.2026)
 
-Gebaut nach §8, ein PR. Was dabei festgelegt wurde, ohne dass der Plan es nennt, und was offen ist:
+Gebaut nach §8, ein PR (#499). Was dabei festgelegt wurde, ohne dass der Plan es nennt:
 
 - **Migration 046** `046_display_search_extent.sql` mit Rückweg in `down/` (044 gehört A4, 045 dem PR #498).
-- **`search_extent`:** `catalog-load` schreibt die Spalte im Schritt `display blocks` nach dem Rest, nur bei Änderung. Ein Block ohne
+- **`search_extent`:** `catalog-load` schreibt die Spalte im Schritt `display blocks` nach dem Rest, nur bei Änderung. Der erste Lauf nach der
+  Migration füllt jeden vorhandenen Block, in jedem Zustand: eine leere Spalte ist von jedem Wert verschieden (Test). Ein Block ohne
   Ausdehnung (Vektor vor dem Import) hat keine und wird mit AOI nicht gefunden.
 - **Sichtbar** heißt in der Suche wie in der Kachelroute: `servable_sql` (`catalog/display_checks.py`) legt dieselbe Regel als SQL
   neben `_SERVABLE`; die Lizenzen rechnet Python (Stufe je Teil einer `license_ref`, `paid_offer` eingeschlossen), gesperrte Hosts
-  gehen in beiden Schreibweisen (IDNA und Unicode) ein. Ein Test vergleicht beide für alle Kombinationen.
+  gehen in beiden Schreibweisen (IDNA und Unicode) ein. Ein Test vergleicht beide für alle Kombinationen. Grenze: SQL kennt die
+  IDNA-2003-Abbildung (`straße` zu `strasse`) nicht (Otto, 02.12.2026: in Ordnung).
 - **Ordnung:** Die erste Seite zählt bis zum Größeren von `MAX_COUNTED` und `search_rank_up_to` (neuer Schlüssel in
   `display_rules.yaml`, 10 000) und wählt danach die Ordnung. Die Marke nennt sie (`["f", Passgenauigkeit, Titel, Kennung]` oder
   `["t", Titel, Kennung]`); die Passgenauigkeit steht darin als ganze Zahl in Milliardsteln. Spätere Seiten zählen nichts und
   haben kein `numberMatched`, wie die Seiten des Katalogs.
+- **AOI ohne Fläche** (Punkt, Linie): Es gibt keine Überlappung zu messen; die kleinste Ausdehnung kommt zuerst (`1 / (1 + Fläche)`), dann Titel
+  und Kennung (A12a-F3 = 2).
 - **Antwort:** `earthx:order` (`fit` oder `title`), damit das Frontend den Kopf „by fit“ bzw. „by title“ ohne Schätzung wählt.
 - **Zeitachse (T-b):** `Dimension name="time"` am gewählten WMS-Layer oder an einem umschließenden, bzw. WMTS-`Dimension`
   mit Kennung `time`, groß oder klein; gezählt je Profil und Lizenzklasse in `anzeige.md` gegen die Kartendienste mit Block.
   Die Kachel fragt weiter ohne `TIME`.
 - **Index (EXPLAIN-Test):** Mit 10 % sichtbaren Blöcken unter 30 000 Einträgen wählt der Planer den Index auf `search_extent`
   und nicht den auf `footprint`.
-- **Prüflauf für Otto:** keiner. Messung und Verteilung stehen in §2.5a; Grenze und Index werden neu gemessen, sobald es über 10⁴
-  sichtbare Blöcke gibt (§11). Die Zahl der Zeitachsen steht nach dem nächsten Lauf in `anzeige.md`.
+- **Volle Einträge:** Eine gelistete Zeile mit der Kennung eines vollen Eintrags ist kein Treffer (bis zum nächsten Lauf gewinnt der volle).
 
-**Fragen an Otto (A12a):**
+**Antworten (Otto, 02.12.2026):**
 
-**A12a-F1 — `display` zusammen mit `q`?** Der Plan (§2.2) nennt `display` als weiteren harten Filter der Hybrid-Suche. Das heißt
-Änderungen in den Statements beider Arme von `catalog/search.py` (Sichtbarkeit, `search_extent` statt `footprint` als Fläche), also
-eine eigene Messung. A12b braucht es nicht („Map images“ sucht ohne Text). Heute antwortet die Route mit `400`.
-1. Später als eigener kleiner PR, wenn ein Text im Abschnitt „Map images“ gewünscht wird; bis dahin `400` **(Empfehlung)**
-2. Jetzt in A12a nachholen (PR wird deutlich größer, mit Messung)
-
-**A12a-F2 — Feld `earthx:order` in der Antwort?** Nicht im Plan; die Oberfläche braucht die Ordnung für den Kopf der Liste
-(§5.2), und die Grenze ist ein Wert der Konfiguration.
-1. Ja, `earthx:order` mit `fit` oder `title` **(Empfehlung)**
-2. Nein; das Frontend schließt aus dem fehlenden `numberMatched` auf „by title“ (falsch, sobald die Grenze unter 10 000 liegt)
-
-**A12a-F3 — AOI ohne Fläche (ein Punkt) im Rang?** Die Formel (§2.4) gibt für jeden Treffer 0 (Überlappung 0), die Ordnung fällt auf
-Titel zurück; der Rang teilt nie durch 0.
-1. So lassen und nach den ersten echten Suchen entscheiden **(Empfehlung)**
-2. Bei einem Punkt die kleinste Ausdehnung zuerst (der genaueste Dienst)
-
-**A12a-F4 — `ids`:** höchstens 1 000 Kennungen (so viel wie eine Seite höchstens hält), nur zusammen mit `display`, sonst `400`.
-1. So **(Empfehlung)**
-2. Auch ohne `display` (`ids` filtert dann den Katalog; neue Schnittstelle, nicht im Plan)
-
-**A12a-F5 — Prüflauf nach dem Merge** (Spalte gefüllt, Plan des Index auf Ottos Bestand, Zahl der Treffer je Box)?
-1. Keiner jetzt; Messung neu, sobald über 10⁴ sichtbare Blöcke da sind **(Empfehlung)**
-2. Ein `local-check`-Block `a12a-index`, der nach dem Merge und dem nächsten `catalog-load` läuft (nur lesen)
+- **A12a-F1 = 1:** `display` zusammen mit `q` kommt später als eigener kleiner PR; bis dahin antwortet die Route mit `400`.
+- **A12a-F2 = 1:** Das Feld `earthx:order` bleibt.
+- **A12a-F3 = 2:** Bei einer AOI ohne Fläche kommt die kleinste Ausdehnung zuerst, dann Titel (oben).
+- **A12a-F4 = 1:** `ids` höchstens 1 000, nur mit `display`.
+- **A12a-F5 = 2:** Prüflauf `a12a-index` nach dem Merge (§9a).
+- **A12a-F6 = 1:** #498 wurde zuerst gemergt; `main` ist in den Branch gemergt (kein Rebase, weil nie force-gepusht wird), 045 steht vor 046.
 
 ## 11. Risiken und Grenzen
 
