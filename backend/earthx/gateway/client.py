@@ -182,6 +182,8 @@ class Gateway:
         self._robots_locks: dict[str, asyncio.Lock] = {}
         self._robots: dict[str, tuple[float, RobotsRules | HostResting]] = {}
         self._crawl_delays: dict[str, float] = {}
+        # SHA-256 of each robots.txt read with rules, so that a caller can tell a changed one (A3b F17).
+        self._robots_fingerprints: dict[str, str] = {}
         #: Hosts where a robots.txt Disallow was waived by the policy's exception (a harvest report names it).
         self.robots_waived: set[str] = set()
         self._transport = transport
@@ -230,6 +232,21 @@ class Gateway:
         """The Crawl-delay the robots.txt of ``host`` asked for, once this object has read it; ``None`` before or
         without one. The display step keeps a host that asks for a long one off the map (A3 F11)."""
         return self._crawl_delays.get(host.strip().lower().rstrip("."))
+
+    def robots_fingerprint(self, host: str) -> str | None:
+        """SHA-256 (hex) of the robots.txt of ``host`` this object read; ``None`` before, or where it gave no rules (a
+        4xx allows all, an unreadable one lets the host rest). The display step remembers a refusing one (A3b F17)."""
+        return self._robots_fingerprints.get(host.strip().lower().rstrip("."))
+
+    async def read_robots(self, host: str) -> str | None:
+        """Read the robots.txt of ``host`` as before any request to it (once per object, at most 24 h) and return its
+        :meth:`robots_fingerprint`. Nothing else is asked of the host; it must be on the allowlist."""
+        name = host.strip().lower().rstrip(".")
+        try:
+            await self._robots_for(name)
+        except HostResting:
+            return None
+        return self.robots_fingerprint(name)
 
     async def get(
         self,
@@ -434,6 +451,7 @@ class Gateway:
         if not 200 <= response.status_code < 300:
             return HostResting(f"robots.txt answered {response.status_code}", host=host)
         rules = RobotsRules.parse(response.content, product_token(self._policy.user_agent))
+        self._robots_fingerprints[host] = hashlib.sha256(response.content).hexdigest()
         if rules.crawl_delay is not None and rules.crawl_delay > MAX_CRAWL_DELAY_S:
             return HostResting("robots.txt asks for a longer crawl delay than we wait", host=host)
         return rules
