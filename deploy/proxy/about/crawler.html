@@ -44,6 +44,8 @@ work.</li>
 see whether a dataset can be shown on a map.</li>
 <li data-robots="earthx.readers.mapimage:map_image_policy">Map images from such services when a visitor looks at the
 dataset.</li>
+<li data-robots="earthx.readers.vector_source:fetch_source">A vector data file a catalogue lists, downloaded once so
+that we can show it on the map as tiles.</li>
 <li data-no-robots="earthx.discovery.propose:file_policy">The first bytes of a data file a catalogue lists (a
 <code>HEAD</code> or <code>Range</code> request), to learn its format.</li>
 <li data-no-robots="earthx.discovery.health:policy_for earthx.discovery.materialize:_policy_for">Once a day, the data
@@ -77,7 +79,9 @@ cut-out or computation. <em>Timeout</em> is how long we wait for an answer, in s
 <p>A host not in this table gets <span data-from="unlisted.connections">1</span> connection and
 <span data-from="unlisted.interval_s">1</span> second of spacing when we read registers, links or data files and when
 we probe a map service; tiles and map images of a map service get <span data-from="unlisted.tile_connections">2</span>
-connections without spacing. The table is public in our code: <a href="https://github.com/oscipal/earthX/blob/main/backend/catalog/hosts.yaml">hosts.yaml</a>.</p>
+connections without spacing. A vector download sends one request at a time,
+<span data-from="vector.interval_s">1</span> second apart, whatever the table says; all our processes share that turn.
+The table is public in our code: <a href="https://github.com/oscipal/earthX/blob/main/backend/catalog/hosts.yaml">hosts.yaml</a>.</p>
 
 <h2>robots.txt</h2>
 <p>For the requests marked above as reading catalogues, registers, links and map services we follow
@@ -85,7 +89,8 @@ connections without spacing. The table is public in our code: <a href="https://g
 <ul>
 <li>We match groups against the token <code>{{ $name | html }}</code>, else <code>*</code>.</li>
 <li>A <code>Crawl-delay</code> counts as the least spacing when it is longer than ours. Above
-<span data-from="robots.max_crawl_delay_s">30</span> seconds we leave the host alone for that run.</li>
+<span data-from="robots.max_crawl_delay_s">30</span> seconds we leave the host alone for that run; a vector
+download stops when the host asks for more than <span data-from="vector.max_crawl_delay_s">1</span> second.</li>
 <li>If <code>robots.txt</code> answers 4xx (other than 421 and 429), we take it as allowing everything. If it answers
 421, 429 or 5xx, or cannot be reached, we fetch nothing from the host for that run.</li>
 <li>We keep a <code>robots.txt</code> for at most <span data-from="robots.cache_hours">24</span> hours.</li>
@@ -100,7 +105,7 @@ harvest reads that one path; <code>Crawl-delay</code> still holds there. Tell us
 <span data-from="harvest.backoff_max_min">30</span> minutes. Once its waiting in one run would pass
 <span data-from="harvest.backoff_budget_min">60</span> minutes, it stops and leaves the catalogue alone until the time
 <code>Retry-After</code> named, or without one until the next day (UTC).</li>
-<li>Link checks, map services and map images do not repeat a 429 in the same run.</li>
+<li>Link checks, map services, map images and vector downloads do not repeat a 429 in the same run.</li>
 <li>The daily checks and requests made for a visitor try at most <span data-from="interactive.max_attempts">3</span> times and wait
 <code>Retry-After</code> (in seconds) up to <span data-from="interactive.max_retry_after_s">10</span> seconds.</li>
 </ul>
