@@ -1,0 +1,62 @@
+# Required check "Harvest data paths" (M6-10; docs/plans/m6/m6-10-harvest-server.md §7.3, R8, R9).
+#
+# A pull request of a harvest run (branch harvest/*, or opened by the harvest App) may change the data of a run only,
+# and in backend/catalog/licenses/ only add lines; the rules and their reasons are in deploy/harvest-paths.py. Every
+# other pull request passes at once, so the required check is never missing.
+#
+# The rules run from the base (main): the job checks out the base and reads the head as data with git, so a pull
+# request cannot change what it is checked by. The App cannot change this file either: files under .github/workflows/
+# need the permission `workflows`, which it does not have. Never `pull_request_target`; no secret; the only variable
+# is the App's login, which is no secret (R9).
+
+name: Harvest data paths
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: harvest-paths-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  paths:
+    name: Harvest data paths
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # PyYAML only, pinned and hash-checked from the lock file, as the docs checks of ci.yml do.
+      - name: PyYAML from the lock file
+        run: |
+          awk '/^[A-Za-z0-9]/ { keep = ($1 ~ /^pyyaml==/) } keep && !/^ *#/' \
+            backend/requirements-dev.lock > "$RUNNER_TEMP/harvest-paths.lock"
+          python -m pip install --require-hashes --only-binary :all: -r "$RUNNER_TEMP/harvest-paths.lock"
+
+      - name: Head of the pull request, as data
+        env:
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: git fetch --no-tags --quiet origin "+refs/pull/${NUMBER}/head:refs/remotes/pull/head"
+
+      - name: Paths and licences
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          APP_LOGIN: ${{ vars.HARVEST_APP_LOGIN }}
+        run: |
+          python deploy/harvest-paths.py --base "$BASE_SHA" --head "$HEAD_SHA" --branch "$HEAD_REF" \
+            --author "$AUTHOR" --app-login "$APP_LOGIN"
