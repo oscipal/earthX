@@ -87,7 +87,7 @@ Ein Job auf `ubuntu-24.04`, die vier Images (seit A4 fünf: dazu `worker`, `docs
 - **Pins:** jede Action per vollem Commit-SHA mit dem Tag als Kommentar, z. B. `actions/checkout@<sha> # v6.1.0`. Fassungen: jeweils die neueste, die bei der Umsetzung mindestens 14 Tage alt ist; die SHAs aus `git ls-remote --tags` [M]. Ein Test prüft jedes `uses:` auf 40 Hex-Zeichen.
 - **`actions/checkout`** mit `persist-credentials: false`.
 - **Zeitgrenzen:** `timeout-minutes` je Job (Bau 60, Deploy 45).
-- **Ergebnis:** vier Job-Ausgaben (`postgres`, `app`, `search`, `frontend`, je `ghcr.io/…@sha256:…`) für `deploy`, dazu eine Tabelle in `$GITHUB_STEP_SUMMARY` mit Commit und den vier Referenzen. Ein Schritt prüft vor der Ausgabe jede Referenz gegen `^ghcr\.io/[a-z0-9-]+/earthx-(postgres|app|search|frontend)@sha256:[0-9a-f]{64}$`.
+- **Ergebnis:** vier Job-Ausgaben, seit A4 fünf (`postgres`, `app`, `worker`, `search`, `frontend`, je `ghcr.io/…@sha256:…`) für `deploy`, dazu eine Tabelle in `$GITHUB_STEP_SUMMARY` mit Commit und den vier Referenzen. Ein Schritt prüft vor der Ausgabe jede Referenz gegen `^ghcr\.io/[a-z0-9-]+/earthx-(postgres|app|search|frontend)@sha256:[0-9a-f]{64}$`.
 
 ### 2.4 H4 aus M6-03 (M2 = 1)
 
@@ -134,7 +134,7 @@ deploy:
   - Secret `DEPLOY_SSH_KEY`: privater Schlüssel (ed25519, ohne Passphrase; S10);
   - Secret `DEPLOY_HOST`: Adresse oder Name des Servers (als Secret, damit GitHub ihn in Logs maskiert);
   - Variable `DEPLOY_KNOWN_HOST`: die Zeile des Host-Keys unter dem Alias `earthx-prod`, ohne Adresse (`earthx-prod ssh-ed25519 AAAA…`); `ssh` vergleicht über `HostKeyAlias=earthx-prod`.
-- **Schritte:** Checkout desselben Commits; `deploy/ship.sh` mit den vier Referenzen aus `needs.images.outputs` und dem Commit, alles über `env:`, nie als `${{ }}` im Befehl.
+- **Schritte:** Checkout desselben Commits; `deploy/ship.sh` mit den vier (seit A4 fünf) Referenzen aus `needs.images.outputs` und dem Commit, alles über `env:`, nie als `${{ }}` im Befehl.
 
 ### 3.2 `deploy/ship.sh` (Runner)
 
@@ -151,7 +151,7 @@ Die Adresse des Servers erscheint nie in der Ausgabe: `LogLevel=ERROR`, kein `-v
 
 | Form | Muster |
 |---|---|
-| `deploy <commit> <postgres> <app> <search> <frontend>` | Commit `^[0-9a-f]{40}$`; jedes Image `^ghcr\.io/[a-z0-9-]+/earthx-<name>@sha256:[0-9a-f]{64}$`, der Besitzer bei allen vier gleich |
+| `deploy <commit> <postgres> <app> <worker> <search> <frontend>` (`<worker>` seit A4, Nachtrag 02.12.2026) | Commit `^[0-9a-f]{40}$`; jedes Image `^ghcr\.io/[a-z0-9-]+/earthx-<name>@sha256:[0-9a-f]{64}$`, der Besitzer bei allen fünf gleich |
 | `rollback` | auf die vorige Fassung (Otto von Hand, §4 im Handbuch) |
 | `status` | aktuelle und vorige Fassung, ohne Domain |
 
@@ -161,19 +161,19 @@ Andere Wörter, mehr oder weniger Argumente, ein Zeichen außerhalb der druckbar
 
 1. **Sperren:** eigene Sperre gegen zwei Releases (`flock -n` auf `/var/lib/earthx/release/lock`); dann die gemeinsame Sperre `/run/lock/earthx.lock` **exklusiv** (J3), mit Warten bis 30 min (M4 = 1, `flock -x -w 1800`). Beide hält das Skript **für die ganze Dauer** bis zum Exit, auch beim Rückweg (Ergänzung Otto zu M4): ein Harvest-Lauf (M6-10), eine Sicherung (M6-08) und `earthx-reboot` (J3) beginnen nicht mitten in einem Deploy. Belegt nach 30 min bzw. zweiter Release: Exit 4, nichts geändert.
 2. **Commit holen:** `git fetch origin main` im Klon des Betriebs; der Commit muss in `origin/main` enthalten sein (`git merge-base --is-ancestor`) und darf nicht älter sein als der laufende (§3.6), der Arbeitsbaum sauber (`git status --porcelain` leer; `.env` ist ignoriert). Dann `git checkout --detach <commit>`. Der Klon steht damit immer auf dem ausgerollten Commit, nicht auf der Spitze von `main` (Folge für das Handbuch §2: `setup.sh` ohne `git pull`, §3.7).
-3. **Images setzen:** die vier Referenzen in die Umgebung (die Umgebung gewinnt über die Dateien, [M] mit Compose v5.7.1), dann `check-secrets.sh`; Exit ≠ 0: Klon zurück auf den vorigen Commit, Exit 1.
+3. **Images setzen:** die vier (seit A4 fünf) Referenzen in die Umgebung (die Umgebung gewinnt über die Dateien, [M] mit Compose v5.7.1), dann `check-secrets.sh`; Exit ≠ 0: Klon zurück auf den vorigen Commit, Exit 1.
 4. **Holen:** `docker compose pull` (alle Dienste der Überlagerung, auch der Proxy mit seinem gepinnten Caddy). Fehler: zurück wie 3, Exit 1.
 5. **Postgres:** `up -d --wait postgres` (startet beim ersten Mal den Cluster mit `--data-checksums`, sonst nur bei neuem Postgres-Digest neu). Dann `SHOW data_checksums` über `exec -T postgres psql`: nicht `on` → Exit 1 mit dem Hinweis aus `adr/0042` §5.2 (Volume leeren und neu anlegen); bei jedem Release, nicht nur beim ersten, weil auch eine Wiederherstellung ohne die Variable auffallen soll.
 6. **Dump vor neuer Migration (M5 = 2):** Bringt der Commit gegenüber `current.env` eine neue oder geänderte Datei unter `backend/earthx/catalog/migrations/` (ohne `down/` und `README.md`) oder eine andere Zeile `pypgstac` in `backend/requirements.txt` (`git diff` zwischen den beiden Commits), schreibt das Skript vorher `pg_dump -Fc` über `exec -T postgres` (lokaler Socket, ohne Passwort) nach `/var/lib/earthx/release/dumps/<zeit>_<commit>.dump` (0600), zuerst als `.partial`, nach Erfolg umbenannt; behalten werden die letzten zwei. Vorher prüft es den Platz: frei auf dem Dateisystem mindestens Größe der Datenbank (`pg_database_size`) plus 5 GB. Kein Platz oder Dump gescheitert: Exit 1, kein Release, die `.partial` gelöscht. Beim ersten Deploy (keine `current.env`) gibt es nichts zu sichern. Hochgeladen wird nichts (das bleibt M6-08). Platz und Dauer: §3.4a.
 7. **Einmal-Läufe:** `run --rm pgstac-migrate`, dann `run --rm --no-deps catalog-load`. Fehler: Exit 1. Die laufenden Dienste sind bis hier unberührt (alte Images), nur das Schema kann schon neuer sein (§3.4).
 8. **Tausch:** `up -d --wait --wait-timeout 300 --no-deps` mit der Liste der Langläufer (`postgres`, `api`, `tiler`, `worker`, `harvester`, `proxy`). `--no-deps`, damit die Einmal-Läufe aus Schritt 7 nicht ein zweites Mal laufen; ein Test hält die Liste gleich mit den Diensten, die in `compose.prod.yaml` `restart: unless-stopped` tragen.
 9. **Prüfen:** `--wait` wartet auf die Health-Checks von `postgres`, `api`, `tiler`, `worker`, `harvester` [P, `docker-compose.yml`]. Dazu `/health` durch den Proxy, wie ihn Besucher erreichen: `curl --resolve <domain>:443:127.0.0.1 https://<domain>/health`, bis 120 s (Zertifikat beim ersten Start). Mit der Staging-CA (`EARTHX_ACME_CA` enthält `staging`) ohne Prüfung des Zertifikats, sonst mit. `curl -s`, eigene Meldung ohne Domain.
-10. **Erfolg:** `previous.env` ← bisherige `current.env`; `current.env` ← Commit und vier Referenzen; je atomar (temporäre Datei, `mv`). Eine Zeile in `history.log` (Zeit, Commit, Ergebnis, Digests) und im Journal (`logger -t earthx-release`). Images, die weder in `current` noch in `previous` stehen und aus diesem Skript stammen, entfernt es mit `docker image rm` (keine Volumes, kein `prune`). Exit 0.
+10. **Erfolg:** `previous.env` ← bisherige `current.env`; `current.env` ← Commit und vier (seit A4 fünf) Referenzen; je atomar (temporäre Datei, `mv`). Eine Zeile in `history.log` (Zeit, Commit, Ergebnis, Digests) und im Journal (`logger -t earthx-release`). Images, die weder in `current` noch in `previous` stehen und aus diesem Skript stammen, entfernt es mit `docker image rm` (keine Volumes, kein `prune`). Exit 0.
 11. **Fehler in 8 oder 9:** zurück auf die Fassung, die vor diesem Deploy lief (`current.env`, unverändert): Klon auf deren Commit, deren Images, `up -d --wait --no-deps` mit derselben Liste, Prüfung wie 9. Gelingt das: Exit 2 („zurückgefallen“, Job rot), `current.env` bleibt die vorige Fassung, Zeile in `history.log`. Scheitert auch das: Exit 3 („Rückweg gescheitert, Handbuch §4“). Gibt es keine vorige Fassung (erster Deploy): Exit 3 ohne Rückweg, der Stack bleibt, wie er ist.
 
 **Was nie in der Ausgabe steht:** Werte von Secrets (die gibt `check-secrets.sh` nicht aus), die Domain (Schritt 9 meldet nur „health via proxy: ok/failed“), Adressen. Die Ausgabe von Compose nennt Dienste, Container und Images; ein Test prüft, dass `release.sh` die Domain aus den Einstellungen in keiner seiner eigenen Zeilen ausgibt.
 
-**Wo die Fassung steht:** `/var/lib/earthx/release/` (0750, `earthx`, von `setup.sh`): `current.env` und `previous.env` (je `EARTHX_RELEASE_COMMIT` und die vier `EARTHX_IMAGE_*`), `history.log`, `dumps/`. Handgriffe und der Harvest-Lauf (M6-10) lesen `current.env` als zweites `--env-file` nach `compose.env` (M3 = 1, [M] §5); `release.sh` schreibt nie in `compose.env`.
+**Wo die Fassung steht:** `/var/lib/earthx/release/` (0750, `earthx`, von `setup.sh`): `current.env` und `previous.env` (je `EARTHX_RELEASE_COMMIT` und die vier, seit A4 fünf `EARTHX_IMAGE_*`; eine Datei ohne `EARTHX_IMAGE_WORKER` gilt als ungültig, Exit 3), `history.log`, `dumps/`. Handgriffe und der Harvest-Lauf (M6-10) lesen `current.env` als zweites `--env-file` nach `compose.env` (M3 = 1, [M] §5); `release.sh` schreibt nie in `compose.env`.
 
 ### 3.4 Rückweg bei Migrationen: Grenzen
 
@@ -295,7 +295,7 @@ Nach §10 Schritt 13 (Secrets fertig), in dieser Reihenfolge [A]:
 
 | # | Schritt | Wo |
 |---|---|---|
-| 14 | nach dem ersten Lauf von `release.yml`: die vier Pakete `earthx-postgres`, `earthx-app`, `earthx-search`, `earthx-frontend` je auf „Public“ stellen (M1 = 1; nicht zurücknehmbar) | GitHub |
+| 14 | nach dem ersten Lauf von `release.yml`: die vier Pakete `earthx-postgres`, `earthx-app`, `earthx-search`, `earthx-frontend` (seit A4 dazu `earthx-worker`) je auf „Public“ stellen (M1 = 1; nicht zurücknehmbar) | GitHub |
 | 15 | Deploy-Schlüssel auf Ottos Rechner erzeugen (`ssh-keygen -t ed25519 -N ""`), öffentlichen Teil mit `command="/srv/earthx/betrieb/deploy/release.sh",restrict` in `~earthx/.ssh/authorized_keys` (0600) | Ottos Rechner, Server |
 | 16 | Host-Key als Zeile `earthx-prod ssh-ed25519 …` aus `/etc/ssh/ssh_host_ed25519_key.pub` (auf dem Server gelesen, nicht per `ssh-keyscan` aus dem Netz) | Server |
 | 17 | Umgebung `production`: nur `main`, ohne Freigabe; Secrets `DEPLOY_SSH_KEY`, `DEPLOY_HOST`; Variable `DEPLOY_KNOWN_HOST`; lokale Kopie des privaten Schlüssels löschen | GitHub |
