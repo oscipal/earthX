@@ -94,6 +94,11 @@ x-s3-env: &s3-env
   S3_REGION: fsn1
   S3_BUCKET: ${S3_BUCKET:?the bucket in the Hetzner Object Storage (M6-06)}
 
+# M5-36 §5.1, M6-11 Q9: the number of processes that share each source's cap per host inside the process, api and tiler
+# here; each takes its share (at least one). The discovery steps, map images and the pyramid build share through
+# Postgres instead. backend/tests/compose/test_compose_prod.py derives the number from the services below.
+x-source-instances: &source-instances "2"
+
 # M6-04: the one origin of the proxy. The sitemap, robots.txt and the `tiles` link of a results document name it; the
 # proxy passes /results on to the tiler, so the tiler has no address of its own.
 x-public-url: &public-url https://${EARTHX_DOMAIN:?the public name of the platform, without scheme (M6-04)}
@@ -233,7 +238,7 @@ services:
     environment:
       <<: [*s3-env, *db-env]
       EARTHX_PROFILE: cloud
-      EARTHX_SOURCE_INSTANCES: "1"
+      EARTHX_SOURCE_INSTANCES: *source-instances
       EARTHX_PUBLIC_URL: *public-url
       EARTHX_TILER_URL: *public-url
     # The key files of M6-06 at the paths docker-compose.yml names in S3_*_KEY_FILE.
@@ -260,7 +265,7 @@ services:
     environment:
       <<: [*s3-env, *db-env]
       EARTHX_PROFILE: cloud
-      EARTHX_SOURCE_INSTANCES: "1"
+      EARTHX_SOURCE_INSTANCES: *source-instances
     volumes: !reset []
     secrets:
       - *db-secret

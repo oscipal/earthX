@@ -22,7 +22,7 @@ from earthx.catalog.hosts import HostLimit
 from earthx.discovery import display_run, harvest, linkcheck, propose, registers
 from earthx.gateway import client
 from earthx.gateway.policy import Policy
-from earthx.readers import mapimage
+from earthx.readers import access, mapimage
 from tests.compose.test_compose_prod import PROD, USER_AGENT, _environment
 from tests.compose.test_proxy import CADDYFILE, CHECK, ENV, STATIC_PAGES
 
@@ -163,6 +163,7 @@ def _expected_numbers() -> dict[str, str]:
         "harvest.backoff_first_min": _number(harvest.BACKOFF_FIRST_S / 60),
         "harvest.backoff_max_min": _number(harvest.BACKOFF_MAX_S / 60),
         "harvest.backoff_budget_min": _number(harvest.BACKOFF_BUDGET_S / 60),
+        "jobs.connections": _number(access.read_access_for(["https://data.example.org/a.tif"]).policy.max_connections_per_host),
         "interactive.max_attempts": _number(client.MAX_ATTEMPTS),
         "interactive.max_retry_after_s": _number(client.MAX_RETRY_AFTER_S),
     }

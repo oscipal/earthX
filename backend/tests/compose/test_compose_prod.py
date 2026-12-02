@@ -6,6 +6,7 @@ and `!override`, which the loader below keeps as markers, and YAML merge keys, w
 
 from __future__ import annotations
 
+import ast
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -204,8 +205,6 @@ def test_the_instance_settings_of_the_server(name: str) -> None:
     base, env = BASE[name].get("environment") or {}, _environment(name)
     if "EARTHX_PROFILE" in base:
         assert env["EARTHX_PROFILE"] == "cloud", name
-    if "EARTHX_SOURCE_INSTANCES" in base:
-        assert env["EARTHX_SOURCE_INSTANCES"] == "1", name
     if "EARTHX_HARVESTER_SCHEDULE" in base:
         assert env["EARTHX_HARVESTER_SCHEDULE"] == "on", name
 
@@ -333,6 +332,66 @@ def test_every_variable_it_reads_is_required() -> None:
 
 
 # --- outbound requests (M6-11, docs/plans/m6/m6-11-ausgehende-ip.md) --------------------------------------------
+
+BACKEND = REPO / "backend"
+
+
+def _modules_sharing_in_process() -> set[str]:
+    """The modules whose process reads EARTHX_SOURCE_INSTANCES to take its share of each cap per host (M5-36 §5.1)."""
+    found = set()
+    for path in sorted((BACKEND / "earthx").rglob("*.py")):
+        if path.name == "__init__.py" or path.parent.name == "gateway":
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        calls = [
+            node
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Call) and getattr(node.func, "id", None) == "source_instances_from_env"
+        ]
+        if calls:
+            found.add(".".join(path.relative_to(BACKEND).with_suffix("").parts))
+    return found
+
+
+def _command(name: str) -> list[str]:
+    command = _effective(name, "command") if name in BASE else PROD[name].get("command")
+    return [str(part) for part in command or []]
+
+
+def _sharing_services() -> dict[str, int]:
+    """The services that run one of those modules, each with its number of containers."""
+    modules = _modules_sharing_in_process()
+    services = {}
+    for name in sorted((set(BASE) | set(PROD)) - REMOVED):
+        if any(part.split(":")[0] in modules for part in _command(name)):
+            deploy = (PROD.get(name) or {}).get("deploy") or BASE.get(name, {}).get("deploy") or {}
+            services[name] = int(deploy.get("replicas", 1))
+    return services
+
+
+def test_the_processes_that_share_a_cap_in_process_are_known() -> None:
+    assert _modules_sharing_in_process() == {"earthx.api.main", "earthx.api.tiler"}
+    assert set(_sharing_services()) == {"api", "tiler"}
+
+
+def _expected_instances(name: str) -> str | None:
+    """EARTHX_SOURCE_INSTANCES a service must have: the number of containers that share a cap in-process, or none."""
+    sharing = _sharing_services()
+    return str(sum(sharing.values())) if name in sharing else None
+
+
+@pytest.mark.parametrize("name", sorted((set(BASE) | set(PROD)) - REMOVED))
+def test_every_sharing_service_counts_all_of_them(name: str) -> None:
+    """M6-11 Q9: EARTHX_SOURCE_INSTANCES is the number of containers that share each cap inside their process, the
+    same in each of them; with 1 in both api and tiler the two together took twice a host's cap."""
+    environment = _environment(name) if name in BASE else PROD[name].get("environment") or {}
+    assert environment.get("EARTHX_SOURCE_INSTANCES") == _expected_instances(name), name
+
+
+def test_one_instance_each_was_the_old_mistake() -> None:
+    assert _expected_instances("api") == _expected_instances("tiler") != "1"
+    assert _expected_instances("worker") is None
+
 
 USER_AGENT = re.compile(
     r"\$\{EARTHX_PUBLIC_NAME:\?[^}]+\}/\$\{EARTHX_RELEASE_COMMIT:-dev\} \(\+https://\$\{EARTHX_DOMAIN:\?[^}]+\}/about/crawler\)"

@@ -51,18 +51,21 @@ services of the datasets we fully integrate: whether they still answer, and thei
 <li data-no-robots="earthx.api.dependencies:policy_from_registry">Tiles and search results from those data services,
 when a visitor views a dataset on the map.</li>
 <li data-no-robots="earthx.api.intake:_prepare earthx.api.intake:_check_hosts_of earthx.api.intake:describe_bands earthx.api.intake:crop_recipe_json earthx.readers.access:process_gdal_options earthx.readers.access:check_hrefs earthx.readers.access:read_access_for">Data
-files of those datasets, when a visitor orders a cut-out or a computation.</li>
+files of those datasets, to build overview images for the map, and when a visitor orders a cut-out or a
+computation.</li>
 <li data-no-robots="earthx.api.dependencies:build_geocoder">Place names a visitor types into the search, at a
 geocoding service.</li>
 </ul>
 <p>We do not log in, fill in forms or read anything behind a paywall.</p>
 
 <h2>Limits per host</h2>
-<p><em>Connections</em> is the number of requests to the host at the same time: the harvest, the link checks and
-the daily checks share it through one counter, and the map server and the search service each keep to it on their
-own. <em>Spacing</em> is the least time between the starts of two requests, in seconds; it holds for the harvest and the
-daily checks, not for reads made while a visitor looks at the map. <em>Timeout</em> is how long we wait for an answer,
-in seconds.</p>
+<p><em>Connections</em> is the number of requests to the host at the same time. The harvest, the link checks, the daily
+checks, map images and the building of overview images share it through one counter in our database; the map server
+and the search service split it between them, each with at least one connection. Data files for a visitor's cut-out or
+computation are read apart from this table: each running job opens at most
+<span data-from="jobs.connections">6</span> connections to a host. <em>Spacing</em> is the least time between the
+starts of two requests, in seconds; it holds for all of the above but tiles and search for the map and data files for a
+cut-out or computation. <em>Timeout</em> is how long we wait for an answer, in seconds.</p>
 <table>
 <thead><tr><th>Host</th><th>Connections</th><th>Spacing</th><th>Timeout</th></tr></thead>
 <tbody>
