@@ -12,6 +12,7 @@ import pwd
 import re
 import secrets
 import shutil
+import string
 import subprocess
 import uuid
 from collections.abc import Callable
@@ -124,6 +125,7 @@ def box(tmp_path: Path) -> Secrets:
         box.write(f"monitoring/{name}_heartbeat_url", f"https://hc{secrets.token_hex(4)}.invalid/p/{uuid.uuid4()}")
     box.write("monitoring/harvest_heartbeat_url", "")
     box.write("monitoring/ntfy_topic", secrets.token_urlsafe(30))
+    box.write("monitoring/beszel_hub_key", "")
     box.settings = {
         "POSTGRES_USER": "earthx",
         "POSTGRES_DB": "earthx",
@@ -177,6 +179,15 @@ def test_the_files_of_the_monitoring_may_be_empty(box: Secrets) -> None:
     assert result.returncode == 0, result.stdout
     assert "ok    monitoring/ntfy_topic: empty, off" in result.stdout.splitlines()
     assert "ok    monitoring/watch_critical_heartbeat_url: empty, off" in result.stdout.splitlines()
+
+
+def test_a_key_of_the_hub_passes_with_and_without_a_comment(box: Secrets) -> None:
+    key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5" + "".join(secrets.choice(string.ascii_letters + string.digits) for _ in range(48))
+    for line in (key, f"{key} from-the-hub"):
+        box.write("monitoring/beszel_hub_key", line)
+        result = box.run()
+        assert result.returncode == 0, result.stdout
+        assert "ok    monitoring/beszel_hub_key: form" in result.stdout.splitlines()
 
 
 def test_the_settings_may_be_0600_too(box: Secrets) -> None:
@@ -430,6 +441,15 @@ BROKEN: dict[str, tuple[Callable[[Secrets], None], str]] = {
     "ntfy topic too long": (_rewrite("monitoring/ntfy_topic", "a" * 65), "monitoring/ntfy_topic: want 32 to 64"),
     "ntfy topic 0644": (_chmod("monitoring/ntfy_topic", 0o644), "monitoring/ntfy_topic: mode 0644"),
     "ntfy topic missing": (_remove("monitoring/ntfy_topic"), "monitoring/ntfy_topic: missing or not a regular file"),
+    "hub key missing": (_remove("monitoring/beszel_hub_key"), "monitoring/beszel_hub_key: missing or not a regular file"),
+    "hub key of another type": (
+        _rewrite("monitoring/beszel_hub_key", "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQ hub"),
+        "monitoring/beszel_hub_key: want the one line of the hub's public key",
+    ),
+    "hub key cut short": (
+        _rewrite("monitoring/beszel_hub_key", "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI"),
+        "monitoring/beszel_hub_key: want the one line of the hub's public key",
+    ),
     "backup bucket missing": (_settings(EARTHX_BACKUP_BUCKET=None), "settings: EARTHX_BACKUP_BUCKET is missing or empty"),
     "backup bucket not a name": (
         _settings(EARTHX_BACKUP_BUCKET="Backup_Of_Otto"),
@@ -510,6 +530,8 @@ def test_the_files_of_the_host_include_every_one_the_watcher_reads() -> None:
     assert names == {"watch_critical", "watch_warning", "harvest"}
     assert {f"monitoring/{name}_heartbeat_url" for name in names} <= host
     assert "monitoring/ntfy_topic" in host and "$SECRETS/monitoring/ntfy_topic" in watch
+    assert "monitoring/beszel_hub_key" in host and "$SECRETS/monitoring/beszel_hub_key" in watch
+    assert "/monitoring/beszel_hub_key" in (monitoring / "compose.yaml").read_text(encoding="utf-8")
     assert "monitoring/${name}_heartbeat_url" in (monitoring / "heartbeat.sh").read_text(encoding="utf-8")
     heartbeats = re.search(r"^HEARTBEATS=\((.*)\)$", SCRIPT.read_text(encoding="utf-8"), re.M)
     assert heartbeats and {f"monitoring/{name}_heartbeat_url" for name in heartbeats.group(1).split()} == {
