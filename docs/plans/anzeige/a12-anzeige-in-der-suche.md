@@ -1,0 +1,677 @@
+# A12 — Anzeige-Einträge in der Suche
+
+- **Aufgabe:** Auftrag von Otto vom 02.12.2026: Einträge der Stufe „Anzeige“ sollen über die normale Suche genauso
+  auffindbar sein wie die anderen Datensätze. Das heißt: mit AOI und, wo es einen gibt, mit Zeitraum, als Treffer in
+  der Ergebnisliste und mit einer Ansicht, die auf die AOI zugeschnitten ist. Zuerst die Kartendienste (`map-wms`,
+  `map-wmts`), später die Vektoren aus A4 und A4b. Processing gibt es dafür nicht.
+- **Nummer:** A12. `adr/0039` §10.2 vergibt A0 bis A11, A2a und A3b, der Projektplan (§4, Block nach M5) dazu A4b. Die
+  nächste freie Nummer ist A12. Kein offener PR nutzt sie (offen sind #482 und #487 zu A4 sowie die M6-PRs).
+- **Autonomiestufe dieses Plans:** C, nur Dokumente. Geändert werden nur dieser Plan und eine Zeile im
+  Entscheidungslog. Unverändert bleiben `backend/`, `frontend/`, `scripts/`, Migrationen, Registry, Fixtures,
+  Backlog, `adr/0039`, der Leitfaden, `.github/`, `.claude/` und `CLAUDE.md`. Die Aufgaben in §8 sind Stufe B.
+- **Grundlage:** `ENTSCHEIDUNGEN_2026-09-18.md` §2 (AOI-Zuschnitt, „anklicken, auswählen, bestätigen“), §4;
+  `KLAERUNGEN.md` B8, B9, B11 (Nachtrag 29.11.2026), B13 (Nachtrag 29.11.2026); `adr/0005` Regeln I, III und V;
+  `adr/0021` §2, §7; `adr/0026` §4.4, §4.5, §7, §14, §15; `adr/0033` §5; `adr/0039` §3, §4.2, §4.3, §7.2, §8.4, §10.2;
+  `docs/ui/leitfaden.md` §1, §2, §4, §7, §9; `projektplan.md` §1.2, §3.2, §4 (Block nach M5); die Pläne A1, A3 und A4
+  (`docs/plans/anzeige/a1-stufe-anzeige.md`, `a3-kartendienste.md`, `a4-vektor.md` auf dem Branch von #487).
+- **Keine Quelle abgerufen** (`adr/0002`). Gemessen wurde nur gegen synthetische Zeilen in einer Wegwerf-Datenbank.
+
+---
+
+## Methode und Belegstufen
+
+Die Belegstufen sind dieselben wie in `adr/0039`:
+
+- **M:** in dieser Sitzung gemessen; das Verfahren steht im Text.
+- **P:** am Primärdokument gelesen. Code und Dokumente im Repo werden mit Pfad und Zeile genannt.
+- **P\*:** Primärseite über einen Hilfsagenten gelesen, sinngemäß wiedergegeben.
+- **S:** nur ein Suchtreffer oder eine Zusammenfassung; der Wortlaut ist nicht geprüft.
+- **A:** eigene Ableitung. Das ist ein Argument, kein Beleg.
+
+**Messung [M], 02.12.2026:**
+
+- **Umgebung:** Postgres 16 mit PostGIS 3.4.2 in der Cloud-Sitzung, 4 Kerne, 15 GB RAM. Die Wegwerf-Datenbank
+  `a12_bench` hat nur die Migrationen 021 und 042. Gemessen wurde mit `max_parallel_workers_per_gather = 0`. Es
+  liefen sechs Durchgänge je Abfrage; der erste wurde verworfen, angegeben ist der Median der übrigen fünf.
+- **Daten:** 10⁶ synthetische Einträge, alle `published`, im Raum 5,9–17,2° O und 45,8–55,1° N:
+  - 50 % mit einer Ausdehnung von 0,02–0,2° (Gemeinde), 35 % mit 0,5–3° (Region), 15 % mit 5–10° (Staat);
+  - 20 % als Polygon mit 48 Ecken, der Rest als Rechteck;
+  - 30 % ohne Zeitraum und 20 % mit offenem Ende.
+  - Je Eintrag gibt es einen Block `map_wms`, `bounds` ist die Hülle des Fußabdrucks. Sichtbar sind 10⁵ Blöcke, im
+    zweiten Szenario 10⁶.
+- **Die Verteilung ist mit Absicht ungünstig [A]:** Jeder Ausschnitt trifft alle Einträge der Klasse „Staat“, die ihn
+  überdecken. Wie die Ausdehnungen in Ottos Bestand verteilt sind, misst der Prüflauf in §9.
+- **AOIs:** klein (0,12° × 0,08°, eine Stadt), mittel (2° × 1,5°, ein Bundesland), groß (9° × 8°, Deutschland).
+- **Was nicht gemessen ist:** der Weg durch `api` und das Frontend, also Netz, JSON und Darstellung. Gemessen ist nur
+  die Datenbank.
+- Die Wegwerf-Datenbank wird nach der Sitzung gelöscht. Das Erzeugungsskript steht in Anhang A.
+
+---
+
+## 0. Kurzfassung
+
+1. **Stand heute [P]:**
+   - `POST /stac/search` kennt keine gelisteten Einträge. Nennt eine Anfrage einen in `collections`, antwortet sie mit
+     `400` (`backend/earthx/api/federating_client.py:1021-1024`).
+   - Ein Kartenbild kommt heute nur über „Show on map“ im Data catalogue auf die Karte, ohne AOI und ohne Zuschnitt
+     (`frontend/src/mapImage.ts:46-81`: `restore.aoi: null`, `cropToAoi: false`).
+   - Die Collection Search des Data catalogue filtert gelistete Einträge schon nach Fläche und Zeitraum
+     (`backend/earthx/catalog/listed_search.py:85-106`).
+   - Der Browser kann Rasterkacheln schon auf die AOI zuschneiden (`frontend/src/aoiClip.ts`). Die Ebene „Map image“
+     nutzt das nur nicht.
+2. **Wie die Einträge in die Suche kommen (§2, F1, F2):**
+   - **Beides:** ein Eintrag „Map images“ in „Search and area“, der alle sichtbaren Kartenbilder in der AOI sucht
+     (gemischte Treffer), und einzelne Anzeige-Einträge, die man mit „Add“ aufnimmt.
+   - **Schnittstelle:** die vorhandene Collection Search mit einem neuen Filter `display`. Es gibt keine virtuelle
+     Collection in `/stac/search`: Ein STAC-Item ohne Zeit ist nicht zulässig, und die Trefferliste gruppiert nach
+     Zeitschritten.
+3. **Rangfolge und Leistung (§2.4–§2.6, F3) [M]:**
+   - **Rangfolge:** nach Passgenauigkeit (Überlappung von Ausdehnung und AOI im Verhältnis zur größeren der beiden
+     Flächen), bei Gleichstand nach Titel und Kennung. Ohne AOI nach Titel.
+   - **Index:** Ein neuer Teil-Index GiST auf `earthx_listed_display.bounds` für die sichtbaren Blöcke senkt die Zeit
+     bei 10⁵ sichtbaren Blöcken von 0,5–1,5 s auf 34–136 ms für Stadt und Land (Rang eingeschlossen). Für Deutschland
+     (76 643 Treffer) sind es 0,5–0,8 s.
+   - **Bei 10⁶ sichtbaren Blöcken** kostet der Rang über alle Treffer 0,4–4 s. Deshalb wird ab 10 000 Treffern nach
+     Titel geordnet (F3).
+4. **Zeitraum (§3, F4):**
+   - Es gilt der Zeitraum des Eintrags aus dem Katalog (`time_span`), wie im Data catalogue. Ein Eintrag ohne Zeitraum
+     bleibt in den Treffern; die Antwort nennt ihn als einen, für den der Filter nicht galt.
+   - Die TIME-Dimension eines WMS wird erst gezählt und kommt bei Bedarf in eine eigene Aufgabe.
+5. **Zuschnitt (§4, F5, F6):**
+   - **Im Browser** mit dem vorhandenen Protokoll `earthx-clip`. Die Kachelroute bleibt unverändert, die AOI geht nie
+     über das Netz, und für den Server entstehen weder Kosten je Kachel noch ein Cache je AOI.
+   - Eine Maske auf dem Server würde jede Kachel neu kodieren, einen Cache je AOI verlangen und das Bild verändern. Bei
+     K5 ist das keine Option (`display_unmodified`).
+6. **Zeile und Ansicht (§5, F7):**
+   - **Die Zeile zeigt:** Titel, Herausgeber, die Marke „Map image“, einen Zeitraum, sofern es einen gibt, ein Auge und
+     ein Kästchen zur Auswahl.
+   - **Nach „Add to layers“** entsteht eine Ebene „Map image“, die auf die AOI zugeschnitten ist. Sie hat Legende und
+     Attribution der Quelle.
+   - **Es fehlt mit Absicht:** Process, Download, Werte per Klick, Darstellung, Vorschaubild und Zeitleiste.
+7. **Vektoren (§6, F8):** Sie kommen später als eigene Aufgabe A12c, wenn A4 PR 2 (#487) und A4b gemergt sind. Die
+   Schnittstelle aus A12a nimmt sie dann ohne Umbau auf.
+8. **Schnitt (§8):**
+   - **A12a**, Backend: Filter, Rang, Index, eine Migration, ein PR.
+   - **A12b**, Frontend: „Map images“ in „Search and area“, Trefferabschnitt und Ebene mit Zuschnitt, zwei PRs.
+   - **A12c**, Vektoren: später, ein PR.
+   - **TIME** nur nach der Zählung.
+
+---
+
+## 1. Befund im Code [P]
+
+| Stelle | Heute | Folge für A12 |
+|---|---|---|
+| `POST /stac/search` | verzweigt je Collection (`adr/0005` Regel I) und liest nur pgstac und die Registry. Ein gelisteter Eintrag in `collections` gibt `400` „a catalogue entry without items“ (`api/federating_client.py:1021-1024`). Die Seitengröße ist höchstens 100 (`adapters/federated_search.py:54-55`). Eine gemischte Suche fächert sich auf die Quellen auf und verteilt das `limit` (`federating_client.py:1438-1590`, `api/mixed_search.py:62-69`) | Ein Anzeige-Eintrag hat keine Items. Ihn hier einzuhängen hieße, Items zu erfinden (§2.2) |
+| Collection Search (`api/collection_search.py`) | `POST /stac/collections` mit `intersects`, `datetime`, `region`, `entry` (`full`/`listed`, Zeile 72), `limit` und Keyset-`token`. Die AOI steht nur im Body (`adr/0026` §4.5). Ohne Text gilt die Ordnung des Katalogs, eine Seite hat 100 Einträge, höchstens 1 000 (Zeilen 66-68). `numberMatched` ist genau bis 10 000 (Zeile 70) | Hier fehlt nur ein Filter „hat einen sichtbaren Anzeige-Block“, dazu Rang und Index (§2.3) |
+| Filter gelisteter Einträge (`catalog/listed_search.py:85-106`) | Fläche: `footprint && … AND ST_Intersects(…)`. Zeitraum: `time_span IS NULL OR time_span && …`. Ein Eintrag ohne Zeitraum bleibt drin und wird als einer genannt, für den der Filter nicht galt (Zeile 100). Die Seite steht in der Ordnung `sort_title, dataset_id` | Diese Regel gilt auch für die Anzeige (§3) |
+| Index der Einträge (`catalog/migrations/021_listed_entry.sql:97-100`) | GiST auf `footprint` und `time_span`, jeweils partiell `WHERE state = 'published'` | trifft alle veröffentlichten Einträge, nicht nur die mit Bild (§2.5) |
+| Anzeige-Block (`042_listed_display.sql`) | `kind`, `bounds` (Polygon), `min_zoom`, `max_zoom`, `tier`, `state`, `approved_on`, `attribution`, `legend`. **Keine Zeitspalte, kein Index außer dem Primärschlüssel** | Neuer Teil-Index (§2.5). Eine TIME-Dimension gibt es nicht (§3) |
+| Ausdehnung des Blocks (A3, Entscheidung 2 vom 30.11.2026) | Die Ausdehnung aus den Capabilities gilt nur, wenn der Fußabdruck aus CKAN fehlt | Ein Eintrag ohne eigenen Fußabdruck (`extent_basis` `publisher`, `catalog` oder `none`, `032_listing_approval.sql:48`) hat trotzdem `bounds` im Block (F2) |
+| `earthx:display` im Dokument (`catalog/display_store.py:23-35`) | `kind`, `tier`, `attribution`, `legend`, `bounds`, `min_zoom`, `max_zoom`, nur bei `display_visible`. Nie `endpoint` oder `layer` | Reicht für Zeile und Ebene. Die Adresse bleibt beim Server (B8) |
+| Kachelroute (`api/map_image_route.py:171`, `:182`) | `GET /listed/{id}/map/{z}/{x}/{y}` und `…/legend`, ohne AOI-Parameter. Außerhalb der Ausdehnung oder der Zoomstufen antwortet sie `204` ohne Anfrage an die Quelle (`access/map_images.py:75-84`). `Cache-Control` ist höchstens so lang wie bei der Quelle, höchstens 24 h (`access/map_images.py:21-22`) | bleibt unverändert (§4) |
+| Search panel | `DatasetPicker` zeigt nur Datensätze in „Search and area“ (`components/ControlPanel.tsx:341-400`). „Search“ verlangt Datensatz, Auswahl und AOI (`ControlPanel.tsx:628`). `runSearch` sendet `collections`, `intersects`/`bbox`, `datetime` und `query_by_collection` an `/stac/search` (`store.ts:3754-3831`). Es werden höchstens 300 Treffer geladen (`store.ts:123`) | Der Anzeige-Weg braucht dort einen zweiten Aufruf (§2.3) |
+| Trefferliste (`components/ResultsPanel.tsx`) | Ein Abschnitt je Datensatz (`DatasetDropdown`, Zeilen 199-213). Gruppen nach Zeitschritt („Scenes by time step“, Zeile 370). Eine Zeile hat Kästchen, Vorschaubild, Uhrzeit und Kennung der Szene (Zeilen 23-74). Die Liste scrollt (`index.css:1593-1602`, `overflow-y: auto`) | Für ein Kartenbild passen weder Uhrzeit noch Vorschaubild noch Zeitschritt (§5). Zum Scrollen siehe F7 |
+| Kartenbild als Ebene (`mapImage.ts:46-81`, `store.ts:2548-2558`) | Rasterquelle `…/listed/{id}/map/{z}/{x}/{y}`, Attribution, Legende als Bild, Marke „Map image“ (`components/LayerManager.tsx:209`). Process und Download sind leere Plätze (`LayerManager.tsx:235`) | Dieselbe Ebene, aber mit AOI und Zuschnitt (§4) |
+| Zuschnitt im Browser (`aoiClip.ts:1-14`, `:178-219`) | Ein eigenes Kachelprotokoll `earthx-clip://`: Kacheln außerhalb der Hülle der AOI werden ohne Abruf zu einem durchsichtigen Pixel, die übrigen werden mit Canvas und `clip` (even-odd) maskiert. Das Bild wird nicht neu kodiert. Die AOI liegt nur im Speicher des Browsers (WeakMap) und geht nie in eine URL. Angewandt wird es über `cropToAoi` (`mapLayers.ts:1245-1246`, `:673`, `:953`, `:962`) | Wiederverwendbar für das Kartenbild (§4) |
+
+## 2. Wie Anzeige-Einträge in die Suche kommen (Frage 1)
+
+### 2.1 Was „genauso wie die anderen Datensätze“ heißt [A]
+
+Ein voller Datensatz läuft heute so durch die Suche:
+
+1. Er kommt mit „Add“ aus dem Data catalogue in „Search and area“.
+2. Dort wird er gewählt.
+3. Mit AOI und Datum liefert „Search“ seine Szenen als Treffer in einem eigenen Abschnitt.
+4. Die Auswahl kommt mit „Add to layers“ auf die Karte, zugeschnitten mit `cropToAoi`.
+
+Für ein Kartenbild ist der Eintrag selbst der Treffer: Es hat keine Szenen, sondern genau ein Bild. Daraus folgen zwei
+Lesarten von Ottos Wunsch:
+
+| | Weg | Was der Nutzer tut | Was er bekommt |
+|---|---|---|---|
+| E-a | **eigene Datensätze in der Auswahl** | einen bekannten Anzeige-Eintrag mit „Add“ aufnehmen, wählen, suchen | einen Abschnitt mit einem Treffer, wenn die AOI den Eintrag schneidet und der Zeitraum passt |
+| E-b | **gemischte Treffer** | den festen Eintrag „Map images“ in „Search and area“ wählen, suchen | einen Abschnitt „Map images“ mit allen sichtbaren Kartenbildern in der AOI, gerankt und seitenweise |
+| E-c | **beides** | wie E-a und E-b, dieselbe Schnittstelle | einen Abschnitt „Map images“ mit den gemischten Treffern, dazu je einzeln aufgenommenem Eintrag eine Zeile in diesem Abschnitt |
+
+**Bewertung [A]:**
+
+- **E-a allein** findet nichts, was der Nutzer nicht schon kennt. Zum Entdecken gibt es heute den Data catalogue mit
+  „Filter by search panel“ (Leitfaden §2). Für über 15 000 Kartendienste trägt das nicht als „Suche“.
+- **E-b allein** findet alles in der AOI. Wer einen bestimmten Dienst immer wieder braucht, muss ihn darin aber jedes
+  Mal neu finden.
+- **E-c** kostet kaum mehr als E-b: Die Schnittstelle ist dieselbe, nur mit einer Liste von Kennungen. Im Frontend
+  kommt die „Add“-Aktion für Anzeige-Einträge dazu.
+
+**Empfehlung: E-c (F1), gebaut in der Reihenfolge E-b, dann E-a**, beide in A12b.
+
+### 2.2 Schnittstelle
+
+| | Option | Bewertung |
+|---|---|---|
+| S-a | **Collection Search mit Filter `display`** (`POST /stac/collections`, z. B. `"display": ["map"]`) | Die AOI-, Zeit- und Regionsfilter (`listed_search.py`), die Keyset-Seiten, `numberMatched` bis 10 000 und die Regel „AOI nur im Body“ gibt es schon (`adr/0026` §4.5). Ein Treffer ist eine Collection mit `earthx:display` (A1 §3), also genau das, was „Show on map“ heute liest. Fremde Clients (QGIS, Python) bekommen den Filter mit (Prinzip 6) |
+| S-b | **virtuelle Collection in `/stac/search`** (z. B. `earthx-map-images`), jeder Eintrag ein STAC-Item | STAC verlangt bei einem Item `datetime` oder `start_datetime`/`end_datetime` [A, Item-Spezifikation; nicht neu gelesen]. 30 % der synthetischen und sehr viele echte Einträge haben keinen Zeitraum. Dazu: Die Seitenmarke der gemischten Suche verteilt das `limit` auf die Quellen (`adr/0005` Nachtrag M3-13), die Trefferliste gruppiert nach Zeitschritt (`grouping.ts:69-85`), und Regel I verzweigt an echten Collections. Das wären drei Sonderfälle in einem Pfad, der für Szenen gebaut ist |
+| S-c | eigene Route `POST /listed/display/search` | Freie Form, aber eine zweite Fassung derselben Filter, ohne STAC und ohne Nutzen für fremde Clients |
+
+**Empfehlung S-a (F1).**
+
+- Der Filter heißt `display` und nimmt eine Liste von Arten: `map` für `map_wms`, `map_wmts` und `map_ogcapi`, später
+  `vector` und `raster`. Mit `display` gibt es nur gelistete Einträge mit sichtbarem Block, deren Art in der Liste
+  steht. Ein Block zählt als sichtbar mit derselben Regel wie die Kachelroute (`servable_block`,
+  `catalog/display_checks.py:477-535`), also auch mit `paid_offer` und Sperren. Sonst fände die Suche Bilder, deren
+  Kachel `404` gibt.
+- `display` mit `entry=full` gibt `400`. `ids` (E-a) gibt es in der Collection Search schon nicht. Für E-a reicht
+  `ids` als Liste der Kennungen im Body, mit denselben Filtern.
+- Ein neuer Treffer im Index der Textsuche entsteht nicht. Mit `q` gilt die Hybrid-Suche wie heute, mit `display` als
+  weiterem harten Filter (`adr/0026` §15 Punkt 1).
+
+### 2.3 Ablauf einer Suche (E-c, S-a)
+
+```mermaid
+sequenceDiagram
+  participant U as Search panel
+  participant A as api
+  participant P as Postgres
+  U->>A: POST /stac/search (volle Datensätze, wie heute)
+  U->>A: POST /stac/collections {intersects, datetime, display: [map], limit}
+  A->>P: sichtbare Blöcke in der AOI (Teil-Index), Rang, Seite
+  P-->>A: Kennungen und Dokumente der Seite
+  A-->>U: Collections mit earthx:display, numberMatched, next
+  U->>U: Abschnitt „Map images“, Zeilen, Auswahl
+  U->>A: GET /listed/{id}/map/{z}/{x}/{y} (nur für gewählte, über earthx-clip)
+```
+
+- Die beiden Aufrufe laufen nebeneinander. Scheitert der zweite, bekommt der Abschnitt „Map images“ den Fehler mit
+  „Retry“ (Leitfaden §2), die Szenen bleiben.
+- Ist im Search panel nur „Map images“ gewählt, entfällt der erste Aufruf.
+- „Search“ verlangt weiter eine AOI (`ControlPanel.tsx:628`). Ohne AOI wäre „Map images“ der ganze Katalog; den
+  gibt es schon im Data catalogue.
+
+### 2.4 Rangfolge
+
+Ohne Text gibt es keinen Rang aus der Textsuche. Ausgewählt wird die Ordnung aus den Feldern von Eintrag und Block:
+
+| | Ordnung | Bewertung |
+|---|---|---|
+| R-a | **Passgenauigkeit:** `Fläche(Hülle ∩ AOI) / max(Fläche(Hülle), Fläche(AOI))`, dann Titel, dann Kennung | Bei einer Stadt-AOI kommt der Stadtplan vor der Bundeskarte, bei einer Landes-AOI die Landeskarte vor dem Stadtplan. Der Wert ist 1, wenn Hülle und AOI gleich sind, und klein, wenn eines viel größer ist [A]. Er kostet einen Rang über alle Treffer (§2.5) |
+| R-b | Titel, dann Kennung (Ordnung des Katalogs) | Billig über den vorhandenen Index (`021_listed_entry.sql:92`), aber für eine Suche ohne Bedeutung: „Abwasser…“ steht vor „Bebauungsplan…“ |
+| R-c | Größe der Ausdehnung, die kleinste zuerst | Der Stadtplan kommt vor der Landeskarte, auch bei einer Landes-AOI. Das ist nicht besser als R-a |
+
+- **Empfehlung R-a mit einer Grenze (F3):** Liegen mehr als 10 000 Treffer vor (die Zählgrenze von `numberMatched`),
+  wird nach R-b geordnet. Messung und Begründung stehen in §2.5.
+- Rechnet wird nur mit Rechtecken (Hülle des Blocks und Hülle der AOI), nicht mit den Polygonen. Ob ein Eintrag
+  trifft, entscheidet dagegen die genaue Geometrie (§2.6).
+- **Kein Rangfaktor** aus Lizenz, Herausgeber, Datum oder Beliebtheit, wie in `adr/0026` §4.4.
+- **Seitenmarke:** Keyset auf `(rang, sort_title, dataset_id)`, wie `token` heute auf `(sort_title, dataset_id)`
+  (`collection_search.py:256-271`). Ein Wechsel der Ordnung bei 10 000 steht in der Marke, damit Seite 2 dieselbe
+  Ordnung hat wie Seite 1.
+
+### 2.5 Mengen und Leistung [M]
+
+**Mengen:**
+
+- Heute gibt es 16 985 sichtbare Kartendienste mit erlaubter Lizenz (`adr/0039` §10.1, Nachtrag 29.11.). Nach dem
+  ersten Lauf sind davon 926 Blöcke bestanden; der Stapel umfasst 842 (§10.1, Nachtrag 01.12.).
+- Dazu kommen bis zu rund 21 600 Vektor-Einträge (Dateien 8 851, Dienste 12 755) und 5 073 ZIP-Einträge.
+- Ziel des Katalogs sind 10⁶ gelistete Einträge (`adr/0026` §14).
+- Sichtbare Blöcke sind damit mittelfristig 10⁴ bis 10⁵. 10⁶ wäre erst erreicht, wenn fast jeder gelistete Eintrag ein
+  Bild hätte [A].
+
+**Gemessen** (Medianwerte in ms, 10⁶ Einträge, Verfahren unter „Methode“; „Treffer“ heißt sichtbare Blöcke in der AOI):
+
+| Abfrage | Index | sichtbar | Stadt (5 312 Treffer) | Land (11 412) | Deutschland (76 643) |
+|---|---|---|---|---|---|
+| Zählen bis 10 001 | nur `footprint` (heute) | 10⁵ | 509 | 1 014 | 119 |
+| Seite nach Titel (R-b) | nur `footprint` | 10⁵ | 585 | 1 145 | 1,8 |
+| Seite nach Passgenauigkeit, genau | nur `footprint` | 10⁵ | 626 | 1 118 | 1 501 |
+| Zählen bis 10 001 | **Teil-Index `bounds`** | 10⁵ | 36 | 111 | 109 |
+| Seite nach Titel (R-b) | Teil-Index | 10⁵ | 35 | 126 | 1,7 |
+| Seite nach Passgenauigkeit, Rechtecke (R-a) | Teil-Index | 10⁵ | **40** | **136** | **786** |
+| dasselbe mit Zeitraum 2020 | Teil-Index | 10⁵ | 45 | 149 | 923 |
+| Zählen bis 10 001 | Teil-Index | 10⁶ | 162 | 374 | 52 |
+| Seite nach Passgenauigkeit, Rechtecke | Teil-Index | 10⁶ | 437 | 1 038 | 4 025 |
+| nur Blocktabelle, ohne Verbindung zum Eintrag | Teil-Index | 10⁶ | 202 | 291 | 1 018 |
+
+Bei 10⁶ sichtbaren Blöcken liegen in Stadt, Land und Deutschland 53 342, 114 407 und 764 524 Treffer.
+
+**Befunde [M, A]:**
+
+- **Ohne neuen Index ist es zu langsam.** Der GiST-Index auf `footprint` liefert alle veröffentlichten Einträge der
+  AOI. Erst die Verbindung zur Blocktabelle wirft die ohne Bild weg; bei 10⁵ von 10⁶ sind das neun von zehn.
+- **Ein Teil-Index** `CREATE INDEX … ON earthx_listed_display USING gist (bounds) WHERE state = 'display_visible'`
+  macht die Abfrage für Stadt und Land 9- bis 16-mal schneller. Er ist additiv, eine Migration 044 mit Rückweg wie bei
+  A1.
+- **Der Rang über alle Treffer** ist der teure Teil, sobald es viele Treffer gibt. Die Zeit wächst mit der Zahl der
+  Treffer, nicht mit der Größe der Tabelle. Über 10 000 Treffer (Deutschland bei 10⁵, schon eine Stadt bei 10⁶) fällt
+  die Ordnung deshalb nach §2.4 auf den Titel zurück. Das Zählen bis 10 001 (36–374 ms) sagt vorher, welcher Fall
+  vorliegt.
+- **Rechtecke statt Polygonen für den Rang** sparen bei Deutschland ein Drittel (1 299 → 786 ms bei 10⁵).
+- **Vergleich mit dem Bestand:** Die Collection Search mit Filter lag bei 10⁵ Einträgen bei 0,07–0,25 s
+  (`adr/0026` §15 Punkt 7). A12 bleibt für Stadt und Land darunter.
+- **Stand der Technik:**
+  - `ST_Intersects` nutzt den Index über die Hüllen und prüft danach genau [S, postgis.net ST_Intersects].
+  - SP-GiST war in einem Vergleich schneller als GiST bei Daten mit wenig Überlappung, BRIN nur bei räumlich
+    sortierten Daten brauchbar [S, Crunchy Data, „The many spatial indexes of PostGIS“].
+  - Veröffentlichte Messwerte für Abfragen nach Rechtecken bei 10⁵–10⁶ Zeilen fand der Hilfsagent nicht. Die eigene
+    Messung oben ist deshalb der Beleg.
+- **Ottos Bestand:** Wie viele Treffer eine echte Stadt hat, hängt an der Verteilung der Ausdehnungen. Der Prüflauf in
+  §9 zählt sie, ohne etwas zu ändern.
+
+### 2.6 Welche Fläche trifft
+
+- **Eintrag mit eigenem Fußabdruck** (`extent_basis` `source` oder `place`): Es gilt der Fußabdruck, genau mit
+  `ST_Intersects`, wie im Data catalogue.
+- **Eintrag ohne eigenen Fußabdruck** (`publisher`, `catalog`, `none`): Der Data catalogue findet ihn mit einer AOI nie
+  (`adr/0033` §5, Nachtrag 23.11.2026: „der AOI-Filter wirkt nur auf Einträge mit Fußabdruck“). Der Block hat
+  trotzdem eine Ausdehnung aus den Capabilities, die die Lageprüfung bestanden hat (`adr/0039` §8.4, F11 = 1). Ob sie
+  für die Suche gilt, ist F2.
+
+## 3. Zeitraum (Frage 2)
+
+**Befund:**
+
+- Ein gelisteter Eintrag hat einen Zeitraum aus den Metadaten des Katalogs (`time_span`, `021_listed_entry.sql:50`).
+  Er kann fehlen oder ein offenes Ende haben.
+- Der Anzeige-Block hat keine Zeit [P, `042_listed_display.sql`]. Die Probe liest keine `Dimension` aus den
+  Capabilities, und die Kachelanfrage sendet kein `TIME` (`catalog/display_tiles.py:147-174`) [P].
+- **WMS:** Eine Zeitachse steht in 1.1.1 als `Dimension` mit `Extent`, in 1.3.0 als `Dimension` mit den Attributen
+  `default`, `nearestValue`, `multipleValues` und `current`. Werte sind eine Liste oder Intervalle `start/end/period`
+  nach ISO 8601 [P\*, MapServer-Dokumentation `wms_time`; die Attribute nach OGC 06-042 nur S].
+- **WMTS** kennt eine `Dimension` mit dem Platzhalter `{Time}` in der REST-Vorlage. NASA GIBS nutzt sie, der Standard
+  regelt nur „current“ [S, earthdata.nasa.gov].
+- Wie viele Dienste in Ottos Bestand eine Zeitachse haben, ist unbekannt. Eine Statistik zu deutschen oder Schweizer
+  Diensten fand die Recherche nicht [S].
+
+**Optionen:**
+
+| | Option | Bewertung |
+|---|---|---|
+| T-a | **Zeitraum des Eintrags** wie im Data catalogue: Ein Eintrag mit `time_span` fällt heraus, wenn er den Zeitraum nicht schneidet. Ein Eintrag ohne Zeitraum bleibt und wird als einer genannt, für den der Filter nicht galt (`listed_search.py:100`, `adr/0026` §4.4). Das Bild zeigt, was der Dienst ohne `TIME` liefert | keine Änderung an Probe, Block, Prüfung und Route. Ehrlich, solange die Zeile den Zeitraum des Eintrags zeigt |
+| T-b | wie T-a, dazu **zählt die Probe** `Dimension name="time"` je Profil, und der Lauf-Bericht nennt die Zahl (wie `no_3857` für A11) | eine Zahl im Bericht, sonst nichts Neues. Grundlage für T-c |
+| T-c | **TIME im Block:** Die Probe liest die Werte, eine neue Spalte speichert sie, die Kachel fragt `TIME` an, und die Ebene bekommt eine Zeitleiste mit den Werten des Dienstes | ein neues Feld, eine Migration, eine Prüfung je Zeitwert oder Vorgabe (§8.4 prüft heute ein Bild je Block), eine neue Art von Zeitleiste. Lohnt erst, wenn die Zählung es zeigt |
+
+**Empfehlung T-b (F4).** T-c wird eine eigene Aufgabe, wenn die Zahl es rechtfertigt. Eine Schwelle wie in
+`adr/0039` §4.1 steht in F4.
+
+- **In der Oberfläche:** Ein Eintrag ohne Zeitraum steht unter den Treffern ohne Datum. Den Grund nennt der Tooltip der
+  Zeile, nicht ein Text darunter (Leitfaden §1 Punkt 4). Vorschlag: „No time extent: shown for any period“.
+- **Ohne Datum im Search panel** gilt kein Zeitfilter. Heute sperrt das Panel das Datum nur bei Datensätzen ohne
+  Zeitachse (`ControlPanel.tsx:40-65`). „Map images“ sperrt es nicht, weil viele Einträge einen Zeitraum haben.
+
+## 4. Zuschnitt auf die AOI (Frage 3)
+
+### 4.1 Optionen
+
+| | Option | Was es kostet | Cache | Netz und Lizenz |
+|---|---|---|---|---|
+| Z-a | **Im Browser über `earthx-clip`** (`aoiClip.ts`), wie heute bei `cropToAoi` | Je Kachel ein Canvas mit `clip` und `drawImage`, ohne neues Kodieren (`aoiClip.ts:178-194`). Kacheln außerhalb der Hülle der AOI werden gar nicht geholt (`:211-213`). Weniger Anfragen an die Quelle als ohne Zuschnitt [A] | Die URL der Kachel bleibt `…/listed/{id}/map/{z}/{x}/{y}`. Browser-Cache und `Cache-Control` der Quelle gelten weiter, es gibt keinen Schlüssel je AOI | Die AOI verlässt den Browser nie (`aoiClip.ts:1-6`, `CLAUDE.md` „keine exakten AOIs in Logs“). `gateway`, Allowlist und Grenzen je Host bleiben unverändert. Der Server reicht die Bytes unverändert durch |
+| Z-b | **In der Kachelroute:** Die AOI geht an den Server, `api` dekodiert, maskiert und kodiert neu | Je Kachel dekodieren, maskieren und neu kodieren. Ein Datenpunkt: 15 ms für PNG und 30 ms für WebP je 256²-Kachel bei GeoServer (Java) [S, docs.geoserver.org]. Für Pillow fand die Recherche keine Zahl; geschätzt wenige bis 20 ms je 256² und das Vierfache je 512² [A] | Der Schlüssel hängt an der AOI. Die URL kann sie nicht tragen (keine AOI in URLs, `adr/0026` §4.5, K10), also nur über eine Kennung mit Zustand am Server. Das widerspricht „zustandslos“ (B9, `adr/0001`) und „kein eigener Kachel-Cache“ (`adr/0039` §4.2) | Das Bild ist nicht mehr das der Quelle. Für K5 (`display_unmodified`) scheidet Z-b aus (B11, Nachtrag 29.11.). `X-EarthX-Source: service` stimmte nicht mehr |
+| Z-c | **Welt-Polygon mit Loch** über der Ebene | eine Füllebene | unverändert | Deckt auch die Basiskarte außerhalb der AOI zu [P\*, maplibre-gl-js Discussion 3237; mapbox-gl-js Issue 7018]. Taugt nur zum Abdunkeln, ist kein Zuschnitt |
+| Z-d | natives Clip in MapLibre | — | — | Gibt es nicht: maplibre-gl-js Issue 7328 (geschlossen 05.09.2026), style-spec Issue 1842 (`mask`, geschlossen 27.08.2026), Issue 1661 (Blend, ohne Maske) [P\*]. Mapbox GL JS v3 hat einen experimentellen Layer `clip`, beschrieben für 3D und Symbole [S] |
+
+**Stand der Technik [P\*]:** Das Muster von Z-a, also ein eigenes Kachelprotokoll mit Maske im Canvas, nutzt auch
+`maplibre-cog-protocol` (`setMask()` mit GeoJSON, OffscreenCanvas). Ein Custom Layer mit Stencil geht ebenfalls, ist
+aber anfällig: Der Stencil-Zustand stört darüber liegende Ebenen (maplibre-gl-js Discussion 5353).
+
+**Empfehlung Z-a (F5).** Die Ebene „Map image“ bekommt den Zuschnitt, den Raster-Ebenen heute über `cropToAoi` haben.
+Am Server ändert sich nichts.
+
+### 4.2 Einzelheiten [A]
+
+- **Kachelgröße:** Die Route liefert 256² (A3 §6, `tileSize` 256). `ringsToTilePixels` rechnet mit der Breite der
+  Kachel (`aoiClip.ts:125-165`), es passt also ohne Änderung.
+- **Ohne OffscreenCanvas** (alte Browser) wäre die Ebene ungeschnitten. Heute verlangt der Zuschnitt der Raster-Ebenen
+  dasselbe. Das ist keine neue Grenze.
+- **AOI ändern:** Die Ebene behält die AOI, mit der sie angelegt wurde, wie eine Raster-Ebene (`LayerRestore.aoi`,
+  `layers.ts:50-91`). Der Permalink nimmt die AOI wie heute.
+- **Zoom:** Über `max_zoom` antwortet die Route mit `204`; der Zuschnitt ändert daran nichts.
+- **„Show on map“ im Data catalogue** bleibt ohne Zuschnitt. Dort gibt es keine Suche und vielleicht keine AOI. Die
+  zwei Wege unterscheiden sich nur in `cropToAoi`.
+
+### 4.3 Lizenz [A, kein Rechtsrat]
+
+- Der Server gibt bei Z-a die Bytes der Quelle unverändert weiter. Die Maske entsteht im Browser des Nutzers, wie der
+  Ausschnitt eines Kartenfensters.
+- Ob das bei K5 (keine Bearbeitung, `display_unmodified`) noch „das unveränderte Kartenbild“ ist, entscheidet Otto
+  (F6). CC 4.0 §2(a)(4) nimmt technische Änderungen zur Ausübung der Rechte von „Adapted Material“ aus [S,
+  creativecommons.org]. Ob eine Maske dazu gehört, klärte die Recherche nicht.
+- Heute sind 12 Kartendienste mit einem K5-Anteil sichtbar erlaubt (`adr/0039` §10.1).
+
+## 5. Trefferzeile und Ansicht (Frage 4)
+
+### 5.1 Search panel
+
+- **„Map images“** ist ein fester Eintrag in „Search and area“, an der Stelle eines Datensatzes und mit dem Bauteil
+  der Datensätze. Wählbar ist er wie diese. Er zählt beim Seitenumbruch (`Pager`) wie ein Datensatz.
+- **Kein Tooltip am Namen** (Leitfaden §4, „Keine Tooltips an Namen“).
+- **„Remove“** nimmt „Map images“ aus „Search and area“ wie einen Datensatz. „Add“ im Data catalogue bringt es zurück.
+  Ob es von Anfang an in „Search and area“ steht, ist F7 Punkt 1.
+- **Einzelne Einträge (E-a):** Bei einem Eintrag mit `earthx:display` zeigt der Data catalogue „Add“ neben
+  „Show on map“ und „Source“. Heute haben gelistete Einträge kein „Add“, und „Addable only“ heißt `entry=full`
+  (Leitfaden §2). Ein aufgenommener Eintrag steht in „Search and area“ als Datensatz mit der Marke „Map image“.
+  „Addable only“ zeigt dann auch Einträge mit Bild.
+- **Advanced search** hat für „Map images“ keine Filter: `earthx:search_filters` gibt es nur bei föderierten
+  Datensätzen (`adr/0021` §2). Der Eintrag erscheint im Umschalter von „Advanced search“ nicht.
+
+### 5.2 Abschnitt „Map images“ in „Search results“
+
+| Teil | Inhalt | Nach Leitfaden |
+|---|---|---|
+| Kopf | Name „Map images“ im Umschalter der Abschnitte (`DatasetDropdown`), die Zahl der Treffer wie bei den anderen Abschnitten; über 10 000 ohne genaue Zahl, wie `numberMatched` | Zahl mit Nomen in Einzahl oder Mehrzahl (`counted`), kein „&“ |
+| Kopf der Liste | „Map images by fit“ an der Stelle von „Scenes by time step“; über 10 000 Treffern „Map images by title“. Was „fit“ heißt, steht im (i) | Erklärung nur im (i) (Leitfaden §1 Punkt 4) |
+| Zeile | Kästchen; Titel (bei Überlänge gekürzt, der volle Text per `data-tip-cut`); Herausgeber in `--muted`; Zeitraum als „2019-01-01 – 2023-12-31“ bzw. leer; Marke „Map image“ | Datum mit `formatDay`; Farben nur aus Tokens; kein Vorschaubild (§5.4) |
+| Klick auf die Zeile | wählt sie aus wie eine Szene (`toggleSelected`, `ResultsPanel.tsx:30`) und zeigt ihre Hülle als Umriss auf der Karte, wie die Footprints der Szenen | „anklicken, auswählen“ (ENTSCHEIDUNGEN §2) |
+| Bestätigen | „Add to layers“ (eine Ebene je gewähltem Eintrag) bzw. „Add all to layers“ | vorhandene Begriffe (Leitfaden §2) |
+| Seiten | Seitenweise mit `Pager` statt „Load more“ und Scrollen: so viele Zeilen je Seite, wie der Abschnitt ohne Scrollen hält | „Panels scrollen nie“; siehe F7 Punkt 2 |
+| Leer | Leerzustand, der sagt, was zu tun ist, etwa „No map images in the AOI — draw a larger AOI or change the dates“ | Leerzustand nach Leitfaden §4 |
+| Fehler | Fehler des Abschnitts mit „Retry“ | Leitfaden §2 |
+
+### 5.3 Ansicht und Ebene
+
+- **Sofort:** Die gewählten Zeilen zeigen ihr Bild als vorläufige Ansicht der Suche, zugeschnitten auf die AOI, mit
+  der Marke „Temporary“, solange kein Layer es hält (Leitfaden §2, „view“). Höchstens eine Ansicht zugleich.
+- **„Add to layers“** legt die Ebene „Map image“ aus A3 an (`mapImageLayer`), mit `restore.aoi` und
+  `cropToAoi: true`. Im Layer-Manager hat sie dieselben Plätze wie heute: Auge, Name mit Stift, Deckkraft, ▲ ▼,
+  „Zoom to layer“, Entfernen; Process und Download bleiben leer (`LayerManager.tsx:235`).
+- **Legende:** das Bild der Quelle in „Legend“ (A3 F6). Ohne Legende nichts und kein Ersatztext.
+- **Quellenangabe:** Attribution der Capabilities, sonst der Vermerk der Lizenz, in der Attribution der Karte
+  (`mapImage.ts:36-43`). Sie ist Pflichtangabe und kein Hinweistext (Leitfaden §1 Punkt 4).
+- **Unter `min_zoom`:** Die Ebene zeigt nichts. Den Grund nennt der Tooltip ihrer Zeile (Leitfaden §9,
+  `zoomHint.ts`).
+
+### 5.4 Was fehlt, mit Absicht
+
+| Fehlt | Warum |
+|---|---|
+| Process | Processing nur auf dem vollen Weg (`adr/0039` §3); die Folgeaufgabe „einfaches Processing für Raster aus dem Weg Anzeige“ (`adr/0039` §14) schließt Kartendienste aus |
+| Download, Download crop | kein Export für Kartenbilder (`adr/0039` §3, §7.1); bei K5 schon gar nicht. Der ganze Datensatz bleibt über „Source“ bei der Quelle (Prinzip 10) |
+| Werte per Klick | kein GetFeatureInfo (`adr/0039` §4.3) |
+| Darstellung, „Apply“, Looks | am Bild ist nur die Deckkraft einstellbar (`adr/0039` §4.3) |
+| Vorschaubild in der Zeile | eine Kachel je Zeile wäre je Treffer eine Anfrage an die Quelle; bei 20 Zeilen je Seite und Tausenden Hosts ist das eine vermeidbare Last, und Vorab-Laden ist bei manchen Anbietern verboten (`adr/0039` §4.4) [A] |
+| Zeitleiste, Zeitschritte | ohne TIME im Block gibt es keine Zeitschritte (§3) |
+| AOI coverage, Cloud cover | gibt es nur für Szenen |
+
+## 6. Vektoren aus A4 und A4b (Frage 5)
+
+**Befund:**
+
+- A4 PR 2 (#487) bringt die Ebene „Vector“ mit „Show on map“, einer MVT-Route `…/listed/{id}/vector/{z}/{x}/{y}.mvt`,
+  Stil, Klick und Legende. Der PR ist noch nicht gemergt; A4b (WFS, OAPIF) ist geplant
+  (`a4-vektor.md` §7, §16 auf dem Branch).
+- `earthx-clip` maskiert Bilder. Für eine Vektorquelle in MapLibre geht das nicht so.
+- Zuschneiden ließe sich eine Vektorebene mit dem Ausdruck `within` in einem Filter. Ob er für Flächen gilt oder nur
+  für Punkte und Linien, ist nicht geprüft [S]. Die andere Möglichkeit ist ein Schnitt im Kern, wie beim Export
+  (`adr/0039` §5.6, A8).
+
+**Optionen:**
+
+1. **Später als A12c (Empfehlung, F8):** nach dem Merge von A4 PR 2 und A4b. Der Filter `display` nimmt dann `vector`
+   auf, der Abschnitt heißt dann „Map images“ und „Vectors“ bzw. wird gemeinsam benannt (F8 Punkt 2). Der Zuschnitt
+   von Vektoren wird dort geklärt (`within` oder nur der Umriss der AOI).
+2. **Jetzt mit:** A12 hinge an zwei offenen PRs und an einer ungeklärten Frage zum Zuschnitt von Vektoren.
+
+Der Filter `display` und die Rangfolge aus A12a gelten unverändert für Vektoren, weil sie nur `bounds` und `kind`
+lesen. Die Teilung kostet also keinen Umbau [A].
+
+## 7. Was sich an Regeln und Dokumenten ändert
+
+| Dokument | Änderung | wann |
+|---|---|---|
+| `docs/ui/leitfaden.md` §2 | neue Begriffe „Map images“ (Eintrag in „Search and area“, Abschnitt in „Search results“), „Map images by fit“; „Addable only“ schließt Einträge mit Bild ein | A12b PR 1, vor dem Bau (Leitfaden: „Neue Begriffe … kommen zuerst hierher“) |
+| `adr/0026` §4.5 | Nachtrag: Filter `display` der Collection Search, Ordnung nach Passgenauigkeit mit Grenze | A12a |
+| `adr/0039` §3, §10.2 | Nachtrag: Anzeige-Einträge in der Suche (A12), Zeile in der Tabelle der Aufgaben | A12a |
+| `projektplan.md` §4 (Block nach M5) | A12 in „Inhalt“ und „Stand“ | durch Otto oder die nächste Doku-Runde, nicht hier |
+| `docs/ENTSCHEIDUNGSLOG.md` | eine Zeile je Antwort und je PR | laufend |
+
+Keine Importregel ändert sich. Die Filter liegen in `catalog` (`listed_search.py`), die Route in `api`, das Frontend
+nutzt nur vorhandene Routen [P, `.importlinter`].
+
+## 8. Schnitt in Aufgaben
+
+| | Aufgabe | Inhalt | PRs | Stufe | Modell, Effort | hängt ab von |
+|---|---|---|---|---|---|---|
+| **A12a** | Backend: Filter, Rang, Index | `display` in `POST`/`GET /stac/collections` (Arten, `servable_block`-Regel, `400` mit `entry=full`); Liste `ids` für E-a; Ordnung R-a mit Grenze 10 000 und Keyset-Marke; Fläche nach F2; Migration 044 (Teil-Index GiST auf `bounds`, Rückweg in `down/`); `numberMatched` wie heute; Tests mit Fehlerfällen (falsche Art, `display` mit `entry=full`, Marke einer anderen Ordnung, Eintrag ohne Zeitraum, K4 bei `paid_offer: true`, gesperrter Host, AOI in keiner URL und keinem Log); Messung wie §2.5 als Test unter `backend/tests/` nur für die Wahl des Index (`EXPLAIN`), nicht für Zeiten | 1 | B | Sonnet, high (Umsetzung nach Plan; Projektplan 3.2) | Antworten F1–F3; A3 (gemergt) |
+| **A12b** | Frontend: Suche und Ebene | **PR 1:** Leitfaden §2 (Begriffe); „Map images“ in „Search and area“; zweiter Aufruf in `runSearch`; Abschnitt „Map images“ mit Zeilen, Seiten, Leerzustand, Fehler; Umriss der gewählten Zeile. **PR 2:** Ansicht und „Add to layers“ mit `cropToAoi` über `earthx-clip`; „Add“ für Einträge mit Bild im Data catalogue (E-a), „Addable only“; Permalink; Browser-Check `frontend/e2e/` mit synthetischer Route | 2 (gestapelt) | B | Sonnet, high (Frontend-Komponenten; Projektplan 3.2) | A12a; Antworten F5–F7 |
+| **A12c** | Vektoren in der Suche | `display: [vector]`; Abschnitt bzw. Marke „Vector“; Zuschnitt einer Vektorebene (`within` oder Umriss) mit kurzer Recherche | 1 | B | Opus plant, Sonnet setzt um (`opusplan`, ein neuer Weg für Vektoren) | A4 PR 2 (#487), A4b, A12b; F8 |
+| — | TIME-Dimension zählen (T-b) | Zählung `Dimension name="time"` je Profil in der Probe, Zahl im Lauf-Bericht `anzeige.md`; keine Spalte, kein Verhalten | in A12a oder als eigener kleiner PR (F4 Punkt 2) | A | Sonnet, medium | A3 (gemergt) |
+| — | TIME im Block (T-c) | nur bei Bedarf nach der Zählung, eigener Plan | offen | B | Opus, high (Plan) | Zählung aus T-b |
+
+- **Reihenfolge:** A12a → A12b PR 1 → A12b PR 2. A12c folgt nach dem Merge von #487 und A4b. Die Zählung T-b ist
+  unabhängig und kann mit dem nächsten Harvest-Lauf kommen.
+- **Größe [A]:** A12a rund 300–400 Zeilen mit Tests. A12b PR 1 rund 400 Zeilen, PR 2 rund 300 Zeilen. Liegt ein PR
+  über dem Richtwert, steht die Abweichung im PR.
+- **Parallel möglich:** A12a und die M6-Aufgaben berühren keine gemeinsamen Dateien. A12b berührt `store.ts` und
+  `ResultsPanel.tsx`; die offenen PRs #482 und #487 berühren `mapLegend.ts`, `LegendBody.tsx` und den Layer-Manager.
+  Konflikte sind dort möglich, wenn #487 vorher merged [A].
+
+## 9. Prüflauf bei Otto: Verteilung der Ausdehnungen (`a12-verteilung`)
+
+**Zweck:** §2.5 misst mit einer erfundenen Verteilung. Dieser Block zählt auf Ottos Bestand drei Dinge:
+
+- die sichtbaren Blöcke je Art;
+- die Klassen der Ausdehnung und den Anteil ohne Zeitraum;
+- die Treffer und die Zeit der Abfrage ohne neuen Index für drei grobe Boxen in ganzen Grad.
+
+Er liest nur, ändert nichts und gibt keine Kennung, keine Adresse und keine AOI eines Nutzers aus. Die Boxen sind feste
+Regionen wie im Bewertungs-Set (`adr/0026` §8.1).
+
+**Aufruf** aus dem Wurzelverzeichnis, sobald dieser PR eine Nummer hat (sie steht im PR-Text):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr <PR> -Name a12-verteilung
+```
+
+<!-- local-check:a12-verteilung -->
+```powershell
+$ErrorActionPreference = 'Continue'
+foreach ($name in @('arten.csv', 'klassen.csv', 'boxen.csv')) {
+    Remove-Item -LiteralPath (Join-Path $out $name) -ErrorAction SilentlyContinue
+}
+$visible = "d.state = 'display_visible' AND e.state = 'published'"
+$queries = [ordered]@{
+    'arten.csv'   = "SELECT d.kind, d.tier, count(*) AS blocks, count(*) FILTER (WHERE e.time_span IS NULL) AS without_time, count(*) FILTER (WHERE e.footprint IS NULL) AS without_footprint FROM public.earthx_listed_display d JOIN public.earthx_listed_entry e USING (dataset_id) WHERE $visible GROUP BY 1, 2 ORDER BY 1, 2"
+    'klassen.csv' = "SELECT CASE WHEN w < 0.25 THEN 'a_below_0.25' WHEN w < 1 THEN 'b_0.25_1' WHEN w < 3 THEN 'c_1_3' WHEN w < 8 THEN 'd_3_8' ELSE 'e_8_up' END AS width_deg, count(*) AS blocks FROM (SELECT greatest(ST_XMax(d.bounds) - ST_XMin(d.bounds), ST_YMax(d.bounds) - ST_YMin(d.bounds)) AS w FROM public.earthx_listed_display d JOIN public.earthx_listed_entry e USING (dataset_id) WHERE $visible AND d.bounds IS NOT NULL) s GROUP BY 1 ORDER BY 1"
+}
+foreach ($name in $queries.Keys) {
+    $sql = 'COPY (' + $queries[$name] + ") TO STDOUT WITH (FORMAT csv, HEADER, DELIMITER ';');"
+    $lines = $sql | docker compose exec -T postgres sh -c 'psql -X -q -v ON_ERROR_STOP=1 -U $POSTGRES_USER -d $POSTGRES_DB'
+    if ($LASTEXITCODE -ne 0) { throw "psql scheiterte bei $name (Exit $LASTEXITCODE)" }
+    $lines | Out-File -Encoding utf8 (Join-Path $out $name)
+    Write-Host ('{0,-12} {1} Zeilen' -f $name, [math]::Max(0, @($lines).Count - 1))
+}
+$boxes = [ordered]@{ 'box_1x1_bayern_sued' = '11, 47.5, 12, 48.5'; 'box_3x2_mitte' = '8, 49, 11, 51'; 'box_de' = '5.9, 47.3, 15, 55' }
+$rows = @('box;hits_up_to_10001;ms')
+foreach ($box in $boxes.Keys) {
+    $area = 'ST_MakeEnvelope(' + $boxes[$box] + ', 4326)'
+    $q = "SELECT 1 FROM public.earthx_listed_entry e JOIN public.earthx_listed_display d USING (dataset_id) WHERE $visible AND e.footprint && $area AND ST_Intersects(e.footprint, $area) LIMIT 10001"
+    $sql = "SELECT count(*) FROM ($q) s;`nEXPLAIN (ANALYZE, TIMING OFF) SELECT count(*) FROM ($q) s;"
+    $lines = $sql | docker compose exec -T postgres sh -c 'psql -X -q -t -A -v ON_ERROR_STOP=1 -U $POSTGRES_USER -d $POSTGRES_DB'
+    if ($LASTEXITCODE -ne 0) { throw "psql scheiterte bei $box (Exit $LASTEXITCODE)" }
+    $hits = @($lines)[0]
+    $ms = ((@($lines) | Select-String 'Execution Time: ([0-9.]+)').Matches | Select-Object -First 1).Groups[1].Value
+    $rows += "$box;$hits;$ms"
+    Write-Host ('{0,-22} {1,6} Treffer {2,10} ms' -f $box, $hits, $ms)
+}
+$rows | Out-File -Encoding utf8 (Join-Path $out 'boxen.csv')
+Get-Content (Join-Path $out 'arten.csv')
+Get-Content (Join-Path $out 'klassen.csv')
+```
+<!-- /local-check -->
+
+Erwartet:
+
+- In `arten.csv` stehen `map_wms` und `map_wmts` mit den Zahlen der sichtbaren Blöcke, getrennt nach `display` und
+  `display_unmodified`, dazu die Anteile ohne Zeitraum und ohne eigenen Fußabdruck (Grundlage für F2 und F4).
+- `klassen.csv` zeigt die Breite der Ausdehnungen in Grad.
+- `boxen.csv` zeigt Treffer und Zeit ohne neuen Index.
+
+Ist die Zahl der sichtbaren Blöcke noch klein (unter 10⁴), sagt die Zeit wenig; dann zählt die Verteilung.
+
+## 10. Fragen an Otto
+
+**F1 — Wie kommen Anzeige-Einträge in die Suche (§2.1, §2.2)?**
+1. Beides: der feste Eintrag „Map images“ in „Search and area“ findet alle Kartenbilder in der AOI, dazu einzelne
+   Einträge über „Add“. Schnittstelle ist die Collection Search mit dem Filter `display` **(Empfehlung)**
+2. Nur „Map images“ (gemischte Treffer), kein „Add“ für einzelne Einträge
+3. Nur einzelne Einträge über „Add“; Entdecken bleibt beim Data catalogue
+4. Wie 1, aber als virtuelle Collection in `/stac/search` mit erfundenen Items
+
+**F2 — Ein Eintrag ohne eigenen Fußabdruck (§2.6)?**
+1. Für die Suche gilt die Ausdehnung des Blocks aus den Capabilities, die die Lageprüfung bestanden hat. Der Data
+   catalogue bleibt, wie er ist **(Empfehlung)**
+2. Wie im Data catalogue: Ohne Fußabdruck findet ihn keine AOI
+3. Wie 1, und der Data catalogue übernimmt dieselbe Regel für Einträge mit Bild
+
+**F3 — Rangfolge der gemischten Treffer (§2.4, §2.5)?**
+1. Passgenauigkeit (Rechtecke), dann Titel. Ab 10 000 Treffern nach Titel, mit eigenem Kopf „Map images by title“;
+   neuer Teil-Index auf `bounds` **(Empfehlung)**
+2. Immer nach Titel, wie der Data catalogue
+3. Immer Passgenauigkeit, ohne Grenze. Gemessen bei 10⁵ sichtbaren Blöcken bis 0,8 s für eine Deutschland-AOI, bei 10⁶
+   bis 4 s
+
+**F4 — Zeitraum (§3)?**
+1. Zeitraum des Eintrags wie im Data catalogue; ein Eintrag ohne Zeitraum bleibt und trägt den Grund im Tooltip; die
+   Probe zählt WMS und WMTS mit Zeitachse. Eine eigene Aufgabe für TIME im Block entsteht, wenn bei K1–K5 mehr als 5 %
+   oder mehr als 500 der geprüften Kartendienste eine Zeitachse haben (Schwelle wie `adr/0039` §4.1) **(Empfehlung)**
+2. Wie 1, ohne Zählung
+3. TIME gleich mitbauen (Probe, Spalte, Kachel, Zeitleiste)
+
+Punkt 2 zu F4: die Zählung in A12a **(Empfehlung)** oder als eigener kleiner PR vor dem nächsten Harvest-Lauf.
+
+**F5 — Zuschnitt auf die AOI (§4)?**
+1. Im Browser über `earthx-clip` wie bei Raster-Ebenen; Route und `gateway` unverändert **(Empfehlung)**
+2. In der Kachelroute auf dem Server
+3. Kein Zuschnitt, nur der Umriss der AOI über dem Bild
+
+**F6 — Zuschnitt bei K5 (`display_unmodified`, §4.3)?**
+1. Ja: Der Server gibt das Bild unverändert weiter; die Maske im Browser ist ein Ausschnitt der Ansicht, keine
+   Bearbeitung [A, kein Rechtsrat] **(Empfehlung)**
+2. Nein: K5-Einträge erscheinen in der Suche, aber ihre Ebene bleibt ungeschnitten
+3. K5-Einträge erscheinen nicht in der Suche
+
+**F7 — Oberfläche (§5)?**
+1. „Map images“ steht von Anfang an in „Search and area“ (wie ein aufgenommener Datensatz, mit „Remove“) **(Empfehlung)**;
+   Alternative: erst nach „Add“ im Data catalogue
+2. Der Abschnitt „Map images“ blättert mit `Pager` und scrollt nicht **(Empfehlung)**. Die Liste der Szenen scrollt heute
+   (`index.css:1593-1602`), obwohl der Leitfaden §9 sagt: „Das Panel scrollt nie wegen seines Inhalts“, mit der
+   Seitenleiste als einziger Ausnahme. Soll die Liste der Szenen bei Gelegenheit auch blättern, oder ist eine Liste in
+   einem Panel eine zweite Ausnahme?
+3. Die gewählte Zeile zeigt sofort eine vorläufige Ansicht mit „Temporary“, „Add to layers“ heftet sie an
+   **(Empfehlung)**; Alternative: Bild erst nach „Add to layers“
+
+**F8 — Vektoren (§6)?**
+1. Später als A12c, nach dem Merge von #487 und A4b; der Filter nimmt `vector` dann auf **(Empfehlung)**
+2. Gleich mit in A12
+
+Punkt 2 zu F8: Mit Vektoren ein gemeinsamer Abschnitt mit Marke je Zeile („Map image“, „Vector“) **(Empfehlung)**, oder
+je Art ein Abschnitt.
+
+## 11. Risiken und Grenzen
+
+- **Synthetische Messung:** Verteilung und Menge sind erfunden (§2.5). Der Prüflauf §9 liefert die echte Verteilung,
+  A12a misst danach erneut.
+- **Last an den Quellen:** Ein Nutzer, der „Add all to layers“ bei 20 Treffern drückt, erzeugt 20 Ebenen mit Kacheln
+  von bis zu 20 Hosts. Die Grenzen je Host greifen (`readers/mapimage.py:57-78`). Der Zuschnitt spart Kacheln außerhalb
+  der AOI. Eine Obergrenze für Ebenen auf einmal gibt es heute nicht [A].
+- **Rang:** Passgenauigkeit ist eine Heuristik. Sie bevorzugt Einträge, deren Ausdehnung der AOI gleicht, nicht
+  inhaltlich passende. Ohne Text gibt es keinen besseren Maßstab [A].
+- **Ausdehnung aus Capabilities** (F2 = 1) ist oft größer als der Inhalt, zum Beispiel ein ganzer Staat für einen
+  Gemeindedienst. Ein solcher Eintrag trifft mehr AOIs, steht aber im Rang weit hinten, weil seine Fläche groß ist.
+- **Kein Vorschaubild:** Die Zeile zeigt nur Text. Ob das reicht, zeigt erst der Browser-Check.
+
+## 12. Folgen
+
+- **Entscheidungslog:** eine Zeile „A12 Plan, Entwurf, offen“ mit diesem PR.
+- **Nach den Antworten:** Bau von A12a nach §8, Nachträge nach §7.
+- **Backlog und Projektplan:** A12 kommt durch Otto oder die nächste Doku-Runde hinein, nicht in diesem PR.
+
+---
+
+## Anhang A — Erzeugung der synthetischen Daten (§2.5)
+
+Gegen eine leere Datenbank mit den Migrationen 021 und 042, aufgerufen mit `psql -v n=1000000`. Danach wurde der
+Teil-Index angelegt und für das zweite Szenario jeder Block auf `display_visible` gesetzt.
+
+```sql
+SELECT setseed(0.42);
+CREATE TEMP TABLE g AS
+SELECT i, random() AS r_kind, 5.9 + random() * 11.3 AS cx, 45.8 + random() * 9.3 AS cy,
+       random() AS r_size, random() AS r_poly, random() AS r_time
+FROM generate_series(1, :n) AS i;
+
+INSERT INTO public.earthx_listed_entry
+  (dataset_id, source_id, source_key, state, content, content_sha256, sort_title, footprint, time_span, regions,
+   keywords, data_kind, category, account, delivery, publisher, link_host, license_ref)
+SELECT format('e%s', lpad(i::text, 7, '0')), 'src', i::text, 'published',
+       jsonb_build_object('title', 'Synthetic entry ' || i, 'description', repeat('lorem ipsum ', 120)),
+       md5(i::text), format('synthetic entry %s', lpad((i::bigint * 7919 % :n)::text, 7, '0')),
+       CASE WHEN r_poly < 0.2 THEN ST_Buffer(ST_SetSRID(ST_MakePoint(cx, cy), 4326), w / 2, 12)
+            ELSE ST_MakeEnvelope(cx - w / 2, cy - w / 4, cx + w / 2, cy + w / 4, 4326) END,
+       CASE WHEN r_time < 0.3 THEN NULL
+            WHEN r_time < 0.8 THEN tstzrange(make_date(1990 + (r_time * 1000)::int % 35, 1, 1),
+                                             make_date(1991 + (r_time * 1000)::int % 35, 1, 1))
+            ELSE tstzrange(make_date(2000 + (r_time * 1000)::int % 25, 1, 1), NULL) END,
+       ARRAY['DE'], ARRAY['synthetic'], 'service', 'other', 'none', 'service', 'pub', 'example.org', 'cc-by-4.0'
+FROM (SELECT g.*, CASE WHEN r_size < 0.5 THEN 0.02 + r_size * 0.36
+                       WHEN r_size < 0.85 THEN 0.5 + (r_size - 0.5) * 7.1
+                       ELSE 5 + (r_size - 0.85) * 33 END AS w FROM g) s;
+
+INSERT INTO public.earthx_listed_display
+  (dataset_id, kind, endpoint, layer, format, version, bounds, min_zoom, max_zoom, checked_at, tier, state, approved_on)
+SELECT e.dataset_id, 'map_wms', 'https://example.org/wms', 'l', 'image/png', 'v1', ST_Envelope(e.footprint), 0, 18,
+       now(), 'display', CASE WHEN right(e.dataset_id, 1) = '0' THEN 'display_visible' ELSE 'display_review' END,
+       current_date
+FROM public.earthx_listed_entry e;
+ANALYZE;
+
+CREATE INDEX bench_display_visible_bounds ON public.earthx_listed_display USING gist (bounds)
+    WHERE state = 'display_visible';
+```
+
+Die Abfrage für „Seite nach Passgenauigkeit, Rechtecke“ (AOI als `ST_MakeEnvelope(…, 4326)`, hier `:aoi`):
+
+```sql
+SELECT e.dataset_id
+FROM public.earthx_listed_display d JOIN public.earthx_listed_entry e ON e.dataset_id = d.dataset_id
+WHERE d.state = 'display_visible' AND d.bounds && :aoi AND e.state = 'published' AND ST_Intersects(e.footprint, :aoi)
+ORDER BY greatest(0, least(ST_XMax(d.bounds), ST_XMax(:aoi)) - greatest(ST_XMin(d.bounds), ST_XMin(:aoi)))
+       * greatest(0, least(ST_YMax(d.bounds), ST_YMax(:aoi)) - greatest(ST_YMin(d.bounds), ST_YMin(:aoi)))
+       / greatest((ST_XMax(d.bounds) - ST_XMin(d.bounds)) * (ST_YMax(d.bounds) - ST_YMin(d.bounds)),
+                  (ST_XMax(:aoi) - ST_XMin(:aoi)) * (ST_YMax(:aoi) - ST_YMin(:aoi))) DESC,
+         e.dataset_id
+LIMIT 21;
+```
+
+## Anhang B — Quellen
+
+**Im Repo [P]:** `CLAUDE.md`; `docs/ENTSCHEIDUNGEN_2026-09-18.md` §2, §4; `docs/KLAERUNGEN.md` B8, B9, B11, B13;
+`docs/adr/0005`, `0021`, `0026`, `0033`, `0039`; `docs/ui/leitfaden.md`; `docs/projektplan.md` §1.2, §3.2, §4;
+`docs/lokale-pruefung.md`; `docs/plans/anzeige/a1-stufe-anzeige.md`, `a3-kartendienste.md`, `a4-vektor.md` (Branch von
+#487). Code: `backend/earthx/api/federating_client.py`, `api/collection_search.py`, `api/map_image_route.py`,
+`api/mixed_search.py`, `adapters/federated_search.py`, `catalog/listed_search.py`, `catalog/display_store.py`,
+`catalog/display_checks.py`, `catalog/display_tiles.py`, `access/map_images.py`, `readers/mapimage.py`,
+`catalog/migrations/021_listed_entry.sql`, `032_listing_approval.sql`, `042_listed_display.sql`, `.importlinter`;
+`frontend/src/aoiClip.ts`, `mapImage.ts`, `mapLayers.ts`, `layers.ts`, `store.ts`, `grouping.ts`, `index.css`,
+`components/ControlPanel.tsx`, `ResultsPanel.tsx`, `DataCatalogue.tsx`, `LayerManager.tsx`.
+
+**Primärseiten über Hilfsagent [P\*]:**
+
+- https://github.com/maplibre/maplibre-gl-js/issues/7328
+- https://github.com/maplibre/maplibre-style-spec/issues/1842
+- https://github.com/maplibre/maplibre-style-spec/issues/1661
+- https://github.com/maplibre/maplibre-gl-js/discussions/3237
+- https://github.com/maplibre/maplibre-gl-js/discussions/5353
+- https://github.com/mapbox/mapbox-gl-js/issues/7018
+- https://github.com/geomatico/maplibre-cog-protocol
+- https://raw.githubusercontent.com/MapServer/MapServer-documentation/main/en/ogc/wms_time.txt
+
+**Nur Suchtreffer [S]:**
+
+- https://docs.mapbox.com/mapbox-gl-js/example/clip-layer/
+- https://postgis.net/docs/manual-3.2/ST_Intersects.html
+- https://blog.crunchydata.com/blog/the-many-spatial-indexes-of-postgis
+- https://docs.geoserver.org/main/en/user/community/webp/webp_processing.html
+- https://www.earthdata.nasa.gov/learn/bog/wmts-time-dimensions-and-restful-access
+- https://docs.ogc.org/bp/16-086r3/16-086r3.html
+- https://creativecommons.org/licenses/by-nd/4.0/legalcode
