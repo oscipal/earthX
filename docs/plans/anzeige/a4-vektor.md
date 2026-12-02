@@ -575,3 +575,21 @@ mehrere GML-Dateien, ist das `zip_many` (F7).
 
 **Nochmal laufen lassen:** derselbe Block (`a4-vektor-probe`). Mit demselben `--seed` nimmt er dieselben 10 Dateien;
 dann zeigt `vektor.txt` zu jedem `robots`, `zip_none` und `format_unknown` die Details.
+
+## 16. PR 2: Route, Ebene „Vector“, Klick, Legende (zweiter Branch `claude/a4-vector-map`, gestapelt auf #482)
+
+| Teil | Ort |
+|---|---|
+| `GET /listed/{id}/vector/{z}/{x}/{y}.mvt`: Block nach derselben Regel wie die Kartenbilder (`servable_block`; Grabstein `410`, sonst `404`, auch für eine andere Art); die Kachel per Range aus `tiles.pmtiles` der Fassung des Blocks, ein Leser je Fassung und Prozess, Speicher-Zugriffe nicht auf der Event-Loop; außerhalb der Ausdehnung, der Zoomstufen oder nicht im Archiv `204`; Bytes unverändert, `Content-Encoding: gzip` wie gespeichert, `X-EarthX-Source: copy`, `Cache-Control: public, max-age=3600` (innerhalb von „höchstens 24 h“, §3.5); Dateien nicht mehr da `404` | `backend/earthx/api/vector_tile_route.py` |
+| `GET /listed/{id}/style`: `style.json` der Fassung, höchstens 256 KiB | ebenda |
+| Zugriffslog mit Platzhaltern statt Kennung | `backend/earthx/logging.py` |
+| Palette für Klassen: `--data-class-0` … `--data-class-11`, hell und dunkel (F4) | `frontend/src/tokens.css` |
+| Ebene „Vector“: Vektorquelle der Route, Malweise aus dem Stil (Fläche mit Kontur, Linie, Punkt; Klassen mit `match`, sonst die Farbe der Ebene), Deckkraft, Neuzeichnen beim Themenwechsel; im Layer-Manager wie „Map image“ mit der Marke „Vector“; „Show on map“ im Data catalogue | `frontend/src/vector.ts`, `vectorStyle.ts`, `layers.ts`, `store.ts`, `LayerManager.tsx`, `DataCatalogue.tsx` |
+| Legende aus dem Stil: Klassen mit Farbfeld, sonst ein Feld mit dem Namen der Ebene | `frontend/src/mapLegend.ts`, `LegendBody.tsx` |
+| Klick auf ein Objekt: Tafel „Attributes“ im Inspector, Name und Wert im Wortlaut als Text, 12 Zeilen je Seite mit ‹ › und dem Zähler des Leitfadens (`1 / 3`); in einem niedrigen Fenster weniger Zeilen, damit nichts scrollt (F5) | `frontend/src/featureAttributes.ts`, `components/FeatureAttributes.tsx`, `Inspector.tsx`, `MapView.tsx` |
+| Browser-Check mit nachgestellten Antworten, 6 Fälle | `frontend/e2e/vector-layer.cjs` |
+
+- Den Bereichstext „1–12 of 40“, den der Bau zuerst hatte, kennt der Leitfaden nicht. Die Tafel nimmt deshalb den Zähler „1 / n“
+  wie die anderen Listen.
+- Hat ein Stil mehr als 12 Klassen, wiederholen sich die Farben (Nummer modulo 12). Der Stil des Kerns nimmt höchstens 12 Klassen
+  (§5), das tritt also nur bei einem fremden Stil auf (A5).

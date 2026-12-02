@@ -12,6 +12,7 @@ import { inspectorKindOf } from '../inspectorKind';
 import { useAppStore } from '../store';
 import { ChevronDownIcon, ChevronUpIcon } from './icons';
 import { QuickRowsContext } from '../inspectorFitContext';
+import FeatureAttributes from './FeatureAttributes';
 import ResultControls from './ResultControls';
 import ViewerControls from './ViewerControls';
 
@@ -76,7 +77,7 @@ function useQuickRows(ref: { current: HTMLElement | null }, kind: string): numbe
   return rows;
 }
 
-function Sheet({ kind, hidden }: { kind: 'view' | 'result'; hidden: boolean }) {
+function Sheet({ kind, hidden }: { kind: 'view' | 'result' | 'attributes'; hidden: boolean }) {
   const ref = useRef<HTMLElement>(null);
   const [folded, setFolded] = useState(false);
   const quickRows = useQuickRows(ref, kind);
@@ -85,7 +86,7 @@ function Sheet({ kind, hidden }: { kind: 'view' | 'result'; hidden: boolean }) {
     <aside
       ref={ref}
       className={`inspector panel${folded ? ' folded' : ''}`}
-      aria-label={kind === 'result' ? 'Layer settings' : 'Image settings'}
+      aria-label={kind === 'result' ? 'Layer settings' : kind === 'attributes' ? 'Feature attributes' : 'Image settings'}
       hidden={hidden}
     >
       <button
@@ -98,7 +99,9 @@ function Sheet({ kind, hidden }: { kind: 'view' | 'result'; hidden: boolean }) {
       >
         {folded ? <ChevronUpIcon /> : <ChevronDownIcon />}
       </button>
-      <QuickRowsContext.Provider value={quickRows}>{kind === 'view' ? <ViewerControls /> : <ResultControls />}</QuickRowsContext.Provider>
+      <QuickRowsContext.Provider value={quickRows}>
+        {kind === 'attributes' ? <FeatureAttributes /> : kind === 'view' ? <ViewerControls /> : <ResultControls />}
+      </QuickRowsContext.Provider>
     </aside>
   );
 }

@@ -62,6 +62,9 @@ _RESULT_PATH = re.compile(r"(/results/)/*[^/]+")
 # route only. The legend names the entry alone.
 _LISTED_MAP_PATH = re.compile(r"(/listed/)/*[^/]+(/map)(?:/[^/]*){0,3}")
 _LISTED_LEGEND_PATH = re.compile(r"(/listed/)/*[^/]+(/legend)")
+# A4: the same for the tile and the style of a vector block.
+_LISTED_VECTOR_PATH = re.compile(r"(/listed/)/*[^/]+(/vector)(?:/[^/]*){0,3}")
+_LISTED_STYLE_PATH = re.compile(r"(/listed/)/*[^/]+(/style)")
 
 
 def _hide_result_id(match: re.Match[str]) -> str:
@@ -73,10 +76,12 @@ def _hide_result_id(match: re.Match[str]) -> str:
 def loggable_path(path: str | None) -> str | None:
     """``path`` as the access log writes it: a job's identifier replaced by ``{jobID}``, a result's by ``{resultID}``,
     a permalink's by ``{permalinkID}``, a bundle's by ``{bundleID}``, a listed entry's map tile by
-    ``/listed/{listedID}/map/{z}/{x}/{y}``."""
+    ``/listed/{listedID}/map/{z}/{x}/{y}``, a vector tile by ``/listed/{listedID}/vector/{z}/{x}/{y}.mvt``, a legend or
+    style by ``/listed/{listedID}/legend`` or ``…/style``."""
     if not path:
         return path
     path = _LISTED_MAP_PATH.sub(r"\1{listedID}\2/{z}/{x}/{y}", _LISTED_LEGEND_PATH.sub(r"\1{listedID}\2", path))
+    path = _LISTED_VECTOR_PATH.sub(r"\1{listedID}\2/{z}/{x}/{y}.mvt", _LISTED_STYLE_PATH.sub(r"\1{listedID}\2", path))
     path = _BUNDLE_PATH.sub(r"\1{bundleID}", _PERMALINK_PATH.sub(r"\1{permalinkID}", path))
     return _RESULT_PATH.sub(_hide_result_id, _JOB_PATH.sub(r"\1{jobID}", path))
 
