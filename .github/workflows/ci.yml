@@ -419,7 +419,7 @@ jobs:
           EARTHX_IMAGE_SEARCH="ghcr.io/ci/earthx-search@$digest" \
           EARTHX_IMAGE_FRONTEND="ghcr.io/ci/earthx-frontend@$digest" \
           EARTHX_DOMAIN=ci.invalid EARTHX_ACME_CA=https://acme.invalid/directory \
-          EARTHX_PUBLIC_NAME=ci EARTHX_CONTACT=crawler@ci.invalid EARTHX_SERVER_NAME=srv.ci.invalid \
+          EARTHX_PUBLIC_NAME=ci EARTHX_CRAWLER_TOKEN=ci EARTHX_CONTACT=crawler@ci.invalid EARTHX_SERVER_NAME=srv.ci.invalid \
           EARTHX_SECRETS_DIR="$secrets_dir" S3_BUCKET=ci \
             docker compose -f docker-compose.yml -f compose.prod.yaml config --quiet
 

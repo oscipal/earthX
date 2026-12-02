@@ -41,11 +41,12 @@ x-app: &app
   logging: *logging
 
 # M6-11 (docs/plans/m6/m6-11-ausgehende-ip.md): the instance's one User-Agent, sent by the gateway on every request to
-# a source. The name before the slash is the token robots.txt groups are matched against; the release's commit comes
-# from release.sh when it swaps the services and from current.env for every other compose command (M6-07, M6-11 Q8),
-# `dev` without either. Every service that reads it in docker-compose.yml gets it here,
-# through the Postgres settings below or the measurements; backend/tests/compose/test_compose_prod.py keeps it so.
-x-user-agent: &user-agent ${EARTHX_PUBLIC_NAME:?the public name of the platform, the token of robots.txt (M6-11)}/${EARTHX_RELEASE_COMMIT:-dev} (+https://${EARTHX_DOMAIN:?the public name of the platform, without scheme (M6-04)}/about/crawler)
+# a source. The crawler token before the slash is what robots.txt groups are matched against (RFC 9309 §2.2.1, not the
+# display name, which may hold a dot); the release's commit comes from release.sh when it swaps the services and from
+# current.env for every other compose command (M6-07, M6-11 Q8), `dev` without either. Every service that reads it in
+# docker-compose.yml gets it here, through the Postgres settings below or the measurements;
+# backend/tests/compose/test_compose_prod.py keeps it so.
+x-user-agent: &user-agent ${EARTHX_CRAWLER_TOKEN:?the crawler token of the platform, the name robots.txt groups are matched against (M6-11)}/${EARTHX_RELEASE_COMMIT:-dev} (+https://${EARTHX_DOMAIN:?the public name of the platform, without scheme (M6-04)}/about/crawler)
 
 # M6-06 (H3 = 1, adr/0042 §6.3): the password of Postgres as a file, never in the environment. libpq, and asyncpg in
 # api, read PGPASSFILE (`postgres:5432:<db>:<user>:<password>`, mode 0600) when PGPASSWORD is unset. Every service that
@@ -343,9 +344,11 @@ services:
       EARTHX_DOMAIN: ${EARTHX_DOMAIN:?the public name of the platform, without scheme (M6-04)}
       EARTHX_ACME_CA: ${EARTHX_ACME_CA:?the ACME directory of Let's Encrypt, staging first (M6-04)}
       S3_PUBLIC_ENDPOINT: https://fsn1.your-objectstorage.com
-      # The page /about/crawler (M6-11): the name of the User-Agent, the contact for operators of the sources and the
-      # server's own DNS name its reverse DNS points to (Q6 = 2).
-      EARTHX_PUBLIC_NAME: ${EARTHX_PUBLIC_NAME:?the public name of the platform, the token of robots.txt (M6-11)}
+      # The page /about/crawler (M6-11): the display name (heading), the crawler token of the User-Agent (what operators
+      # write in robots.txt), the contact for operators of the sources and the server's own DNS name its reverse DNS
+      # points to (Q6 = 2).
+      EARTHX_PUBLIC_NAME: ${EARTHX_PUBLIC_NAME:?the display name of the platform (M6-11)}
+      EARTHX_CRAWLER_TOKEN: ${EARTHX_CRAWLER_TOKEN:?the crawler token of the platform, the name robots.txt groups are matched against (M6-11)}
       EARTHX_CONTACT: ${EARTHX_CONTACT:?the mail address for operators of the sources (M6-11)}
       EARTHX_SERVER_NAME: ${EARTHX_SERVER_NAME:?the DNS name of the server, its reverse DNS (M6-11)}
     volumes:
