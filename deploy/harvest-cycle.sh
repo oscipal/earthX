@@ -45,6 +45,10 @@ API=${EARTHX_GITHUB_API:-"https://api.github.com"}
 APP_KEY=${EARTHX_HARVEST_APP_KEY:-/etc/earthx/secrets/github-app/private_key.pem}
 CHECK_MINUTES=${EARTHX_HARVEST_CHECK_MINUTES:-90}
 CHECK_INTERVAL=${EARTHX_HARVEST_CHECK_INTERVAL:-30}
+# The text of a pull request: GitHub refuses more than 65536 characters, so whole lines up to TEXT_BYTES; of the
+# changes in licenses/ at most LICENCE_LINES lines.
+TEXT_BYTES=${EARTHX_HARVEST_TEXT_BYTES:-60000}
+LICENCE_LINES=${EARTHX_HARVEST_LICENCE_LINES:-200}
 # The required checks of main: the four of ci.yml, as harvest-cycle.ps1 names them, and the one of harvest-paths.yml.
 REQUIRED_CHECKS=(
   'Backend — lint and tests'
@@ -192,9 +196,10 @@ branch_taken() {
 
 # --- Git path (M6-10 PR 2; plan §7) ------------------------------------------------------------------------------
 # The GitHub App of the harvest run: a JWT signed with its key (S8) gets a token for this repository only, with
-# contents and pull_requests to write, valid 1 h. Neither the token nor an identifier goes on a command line or into
-# a log: curl reads header and address from stdin, git gets the token from a credential helper that reads the
-# environment of its own process. The answers of the API stay in a private file of the run and go nowhere else.
+# contents and pull_requests to write, valid 1 h. Neither the token, the JWT nor the client ID goes on a command line
+# or into a log: curl reads header and address from stdin, git gets the token from a credential helper for github.com
+# only that reads the environment of its own process. The name of the repository and the login of the App, both
+# public, appear as arguments of jq. The answers of the API stay in a private file of the run and go nowhere else.
 
 # api METHOD PATH [BODY_FILE]: the answer into $API_OUT, the HTTP status into API_STATUS; with the JWT or the token
 # in AUTH.
@@ -257,23 +262,25 @@ app_token() {
   AUTH=$GH_AUTH
 }
 
-# push: the branch to origin with the token of the App, which only the helper's environment holds.
+# push: the branch to origin with the token of the App, which only the helper's environment holds. The helper answers
+# for https://github.com only; the empty helper before it drops every other, so no other host gets the token.
 push() {
   app_token
   (
     export EARTHX_GIT_AUTH=$GH_AUTH
     # shellcheck disable=SC2016 # expanded by the helper's shell, not here
     g -c credential.helper= \
-      -c 'credential.helper=!f() { test "$1" = get && printf "%s=%s\n" username x-access-token password "$EARTHX_GIT_AUTH"; }; f' \
+      -c 'credential.https://github.com/.helper=!f() { test "$1" = get && printf "%s=%s\n" username x-access-token password "$EARTHX_GIT_AUTH"; }; f' \
       push -q origin "$BRANCH"
   ) >>"$LOG" 2>&1
 }
 
 # check_state SHA: STATE = pass, pending or fail for the required checks of SHA; FAILED = the names that failed
-# (not cancelled or skipped), as Get-CheckState in harvest-cycle.ps1. Only a success counts. A refusal of the API
+# (not cancelled or skipped), as Get-CheckState in harvest-cycle.ps1. Only a success counts, and only runs of GitHub
+# Actions (another app could name a check alike). A refusal of the API
 # (401, 403, 404) is "unreadable": waiting would not change it (R12: whether the token may read the checks).
 check_state() {
-  local name conclusion
+  local name conclusion line
   STATE=pass
   FAILED=""
   app_token
@@ -291,7 +298,7 @@ check_state() {
   esac
   for name in "${REQUIRED_CHECKS[@]}"; do
     conclusion=$(jq -r --arg name "$name" \
-      '[.check_runs[] | select(.name == $name) | if .status == "completed" then .conclusion else "pending" end] | .[]' \
+      '[.check_runs[] | select(.name == $name and .app.slug == "github-actions") | if .status == "completed" then .conclusion else "pending" end] | .[]' \
       "$API_OUT" 2>>"$LOG") || conclusion=pending
     if [ -z "$conclusion" ]; then
       [ "$STATE" = fail ] || STATE=pending
@@ -330,6 +337,7 @@ close_earlier() {
     return 0
   fi
   while IFS=$'\t' read -r number ref sha draft title; do
+    [[ $number =~ ^[0-9]+$ && $sha =~ ^[0-9a-f]{40}$ ]] || continue
     why=""
     if [ "$draft" = true ] && [[ $title == *'(failed)' ]]; then
       why='Dieser Lauf ist gescheitert.'
@@ -353,14 +361,15 @@ close_earlier() {
 }
 
 # licence_changes: every line the run adds to or removes from backend/catalog/licenses/, for the text of the pull
-# request (R8 = 1, Otto: so that he sees them); the check "Harvest data paths" refuses everything but new lines.
+# request (R8 = 1, Otto: so that he sees them); the check "Harvest data paths" refuses everything but new lines. At
+# most LICENCE_LINES lines and a count of the rest: a rewritten file would pass the limit of GitHub for the text.
 licence_changes() {
   local diff
   diff=$(g diff -U0 --no-color --no-ext-diff "$BASE" "$BRANCH" -- backend/catalog/licenses) || return 0
   [ -n "$diff" ] || return 0
   # shellcheck disable=SC2016 # backticks of Markdown
   printf '\n## Änderungen in `licenses/` (M6-10, R8)\n\n'
-  awk '
+  awk -v max="$LICENCE_LINES" '
     /^--- a\// { file = substr($0, 7) }
     /^\+\+\+ b\// { file = substr($0, 7) }
     /^(---|\+\+\+) / { sub(/^backend\/catalog\/licenses\//, "", file); next }
@@ -369,14 +378,21 @@ licence_changes() {
       if (line ~ /^[[:space:]]*(#|$)/) next
       gsub(/`/, "\047", line)
       if (length(line) > 160) line = substr(line, 1, 157) "..."
+      if (++n > max) next
       printf "- `%s` %s `%s`\n", file, (substr($0, 1, 1) == "+" ? "neu:" : "entfernt:"), line
-    }' <<<"$diff"
+    }
+    END { if (n > max) printf "- ... und %d weitere Zeilen; alle im Diff des PR unter `backend/catalog/licenses/`.\n", n - max }
+  ' <<<"$diff"
 }
 
 # open_pr TITLE DRAFT: a pull request of BRANCH with pr-body.md and the changes in licenses/; PR = its number.
 open_pr() {
   local title=$1 draft=$2
-  { cat "$RUN_DIR/pr-body.md" 2>/dev/null; licence_changes; } >"$RUN_DIR/pr-text.md"
+  # GitHub takes at most 65536 characters; whole lines up to TEXT_BYTES, then a note.
+  { cat "$RUN_DIR/pr-body.md" 2>/dev/null; licence_changes; } | LC_ALL=C awk -v max="$TEXT_BYTES" '
+    { n += length($0) + 1; if (n > max) { cut = 1; exit } print }
+    END { if (cut) print "\n... gekuerzt; der ganze Text steht in pr-body.md im Ordner des Laufs auf dem Server." }
+  ' >"$RUN_DIR/pr-text.md"
   app_token
   jq -n --arg title "$title" --arg head "$BRANCH" --rawfile body "$RUN_DIR/pr-text.md" --argjson draft "$draft" \
     '{title: $title, head: $head, base: "main", body: $body, draft: $draft}' >"$API_BODY"
@@ -501,16 +517,17 @@ main() {
   [ -f "$SETTINGS" ] || throw "Pruefen: Einstellungen $SETTINGS fehlen (docs/betrieb.md §9)."
   [ -f "$RELEASE" ] || throw "Pruefen: kein Release ($RELEASE fehlt); erst deployen (M6-07)."
   # The Git path: without its App no run starts, so nothing is harvested before the go-live (docs/betrieb.md §10.5).
-  APP_CLIENT=$(sed -n 's/^EARTHX_HARVEST_APP_CLIENT_ID=\([A-Za-z0-9.]*\)$/\1/p' "$SETTINGS" | tail -n1)
+  # Read as check-secrets.sh reads it: a CR at the end and one pair of quotes around the value do not count.
+  APP_CLIENT=$(tr -d '\r' <"$SETTINGS" | sed -E -n "s/^EARTHX_HARVEST_APP_CLIENT_ID=([\"']?)([A-Za-z0-9.]*)\\1\$/\\2/p" | tail -n1)
   if [ -z "$APP_CLIENT" ] || [ ! -s "$APP_KEY" ]; then
     throw "Pruefen: die GitHub-App des Laufs ist nicht eingerichtet (docs/betrieb.md §10.5)."
   fi
   [ -r "$APP_KEY" ] || throw 'Pruefen: der Schluessel der App ist nicht lesbar (S8).'
-  # owner/name from the address of origin as it is configured, https or ssh at github.com.
+  # owner/name from the address of origin as it is configured; https only, the token goes over https.
   out=$(g config --get remote.origin.url) || throw 'Pruefen: der Klon hat kein origin.'
-  REPO_PATH=$(sed -E -n 's#^(https:[/][/]github[.]com/|git@github[.]com:|ssh:[/][/]git@github[.]com/)([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)$#\2#p' <<<"$out")
+  REPO_PATH=$(sed -E -n 's#^https:[/][/]github[.]com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)$#\1#p' <<<"$out")
   REPO_PATH=${REPO_PATH%.git}
-  [[ $REPO_PATH =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || throw 'Pruefen: origin ist kein Repo auf GitHub.'
+  [[ $REPO_PATH =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || throw 'Pruefen: origin ist kein Repo auf GitHub (https).'
   PRIVATE=$(mktemp -d)
   API_OUT=$PRIVATE/answer.json
   API_BODY=$PRIVATE/request.json
@@ -710,7 +727,7 @@ main() {
     MESSAGE='FERTIG: nichts Neues, kein PR.'
     return 0
   fi
-  push || throw "Git: Push gescheitert, Branch $BRANCH liegt lokal.$(reason)"
+  push || throw 'Git: Push gescheitert (Grund in protokoll.txt).'
   PUSHED=1
 
   STEP=PR

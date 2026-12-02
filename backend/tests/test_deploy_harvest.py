@@ -248,8 +248,15 @@ if m and "checks_answer" in api:
     answer(*api["checks_answer"])
 if m:
     runs = api.get("checks", {}).get(m.group(1), api.get("checks_default", "green"))
+    if "checks_sequence" in api:  # one state per look, the last one stays
+        looked = pathlib.Path(os.environ["FAKE_API_LOG"] + ".checks")
+        n = int(looked.read_text()) if looked.exists() else 0
+        looked.write_text(str(n + 1))
+        runs = api["checks_sequence"][min(n, len(api["checks_sequence"]) - 1)]
     if runs == "green":
         runs = [{"name": n, "status": "completed", "conclusion": "success"} for n in scenario["required"]]
+    for r in runs:
+        r.setdefault("app", {"slug": "github-actions"})
     answer(200, {"total_count": len(runs), "check_runs": runs})
 if re.fullmatch(rf"/repos/{re.escape(repo)}/pulls/\d+/merge", p) and method == "PUT":
     answer(*api.get("merge", [200, {"merged": True}]))
@@ -563,6 +570,21 @@ def test_only_green_required_checks_merge(run: Run, runs: list, state: str) -> N
     assert len(run.requests("POST", "/repos/owner/earthx/pulls")) == 1  # no draft on top of the open pull request
 
 
+def test_the_run_waits_until_the_checks_turn_green(run: Run) -> None:
+    running = [{"name": n, "status": "in_progress", "conclusion": None} for n in REQUIRED]
+    result = run(api={"checks_sequence": [running, running, "green"]})
+    assert result.returncode == 0 and "FERTIG: PR 77 gemergt." in result.stdout
+    assert len(run.requests("GET", "/check-runs")) == 3 and len(run.requests("PUT", "/merge")) == 1
+
+
+def test_a_check_of_another_app_with_the_same_name_does_not_count(run: Run) -> None:
+    runs = [{"name": n, "status": "completed", "conclusion": "success",
+             "app": {"slug": "github-actions" if n != REQUIRED[4] else "someone-else"}} for n in REQUIRED]
+    result = rerun(run, {"EARTHX_HARVEST_CHECK_MINUTES": "0"}, api={"checks_default": runs})
+    assert result.returncode == 1 and "nicht gruen (pending)" in result.stdout
+    assert run.requests("PUT", "/merge") == []
+
+
 def test_checks_the_token_may_not_read_end_the_wait_at_once(run: Run) -> None:
     # R12: if the App lacks the right to read checks, waiting 90 minutes would not help.
     result = run(api={"checks_answer": [403, {"message": "Resource not accessible by integration"}]})
@@ -587,8 +609,9 @@ def test_a_pull_request_that_cannot_be_opened_leaves_the_pushed_branch(run: Run)
 def test_a_failed_push_keeps_the_branch_in_the_clone(run: Run) -> None:
     run.git("config", "remote.origin.pushurl", str(run.tmp / "gone.git"))
     result = run()
-    assert result.returncode == 1 and "FEHLER in Git: Push gescheitert, Branch harvest/" in result.stdout
-    assert result.stdout.rstrip().endswith("liegt lokal.")
+    assert result.returncode == 1 and "FEHLER in Git: Push gescheitert (Grund in protokoll.txt)." in result.stdout
+    [last] = [line for line in result.stdout.splitlines() if "FEHLER" in line]
+    assert last.endswith("liegt lokal.") and last.count("liegt lokal") == 1 and "Grund:" not in last
     assert run.requests("POST", "/repos/owner/earthx/pulls") == []
     assert any(b.startswith("harvest/") for b in run.git("branch", "--format=%(refname:short)").splitlines())
 
@@ -635,12 +658,30 @@ def test_an_unreadable_list_of_pull_requests_stops_nothing(run: Run, answer: lis
     (lambda r: (r.tmp / "secrets" / "compose.env").write_text("EARTHX_HARVEST_APP_CLIENT_ID=a b\n"), "nicht eingerichtet"),
     (lambda r: r.git("remote", "set-url", "origin", str(r.origin)), "origin ist kein Repo auf GitHub"),
     (lambda r: r.git("remote", "set-url", "origin", "https://github.com/owner/earthx/../other"), "kein Repo auf GitHub"),
+    (lambda r: r.git("remote", "set-url", "origin", "git@github.com:owner/earthx.git"), "kein Repo auf GitHub (https)"),
 ])
 def test_without_the_app_or_github_no_run_starts(run: Run, change, message: str) -> None:  # noqa: ANN001
     change(run)
     result = run()
     assert result.returncode == 1 and message in result.stdout
     assert run.steps() == [] and run.api() == []
+
+
+@pytest.mark.parametrize("line", [f'EARTHX_HARVEST_APP_CLIENT_ID="{CLIENT_ID}"\r', f"EARTHX_HARVEST_APP_CLIENT_ID='{CLIENT_ID}'"])
+def test_the_client_id_is_read_as_check_secrets_reads_it(run: Run, line: str) -> None:
+    (run.tmp / "secrets" / "compose.env").write_text(f"EARTHX_DOMAIN=platform.invalid\n{line}\n")
+    result = run()
+    assert result.returncode == 0, result.stdout
+    assert {r["iss"] for r in run.requests("GET", "/app")} == {CLIENT_ID}
+
+
+def test_a_long_list_of_licence_changes_keeps_the_text_within_the_limit(run: Run) -> None:
+    result = rerun(run, {"EARTHX_HARVEST_LICENCE_LINES": "2", "EARTHX_HARVEST_TEXT_BYTES": "60"}, new_spelling=True)
+    assert result.returncode == 0, result.stdout
+    body = run.requests("POST", "/repos/owner/earthx/pulls")[-1]["body"]["body"]
+    assert len(body.encode()) < 200 and body.endswith("im Ordner des Laufs auf dem Server.\n")
+    text = (run.run_dirs()[-1] / "pr-text.md").read_text()
+    assert text == body
 
 
 @pytest.mark.parametrize("answer,message", [
@@ -961,12 +1002,15 @@ def test_the_script_is_executable_and_documented() -> None:
 
 def test_git_gets_the_token_only_from_the_helper_and_its_environment(tmp_path: Path) -> None:
     # The local origin of the other tests asks for no credentials; here git asks the helper of the script itself.
-    [helper] = re.findall(r"-c '(credential\.helper=![^']+)'", SCRIPT.read_text(encoding="utf-8"))
-    asked = subprocess.run(
-        ["git", "-c", "credential.helper=", "-c", helper, "credential", "fill"],
-        input="protocol=https\nhost=github.com\npath=owner/earthx.git\n\n", capture_output=True, text=True, check=True,
-        env={"PATH": os.environ["PATH"], "HOME": str(tmp_path), "GIT_CONFIG_NOSYSTEM": "1",
-             "EARTHX_GIT_AUTH": "ghs_from_the_environment", "GIT_TERMINAL_PROMPT": "0"},
-    )
-    assert "username=x-access-token\npassword=ghs_from_the_environment\n" in asked.stdout
+    [helper] = re.findall(r"-c '(credential\.https://github\.com/\.helper=![^']+)'", SCRIPT.read_text(encoding="utf-8"))
+    env = {"PATH": os.environ["PATH"], "HOME": str(tmp_path), "GIT_CONFIG_NOSYSTEM": "1",
+           "EARTHX_GIT_AUTH": "ghs_from_the_environment", "GIT_TERMINAL_PROMPT": "0", "GIT_ASKPASS": "false"}
+
+    def fill(host: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(["git", "-c", "credential.helper=", "-c", helper, "credential", "fill"],
+                              input=f"protocol=https\nhost={host}\npath=owner/earthx.git\n\n",
+                              capture_output=True, text=True, check=False, env=env)
+
+    assert "username=x-access-token\npassword=ghs_from_the_environment\n" in fill("github.com").stdout
+    assert "ghs_" not in fill("elsewhere.invalid").stdout  # a pushurl or insteadOf to another host gets nothing
     assert "ghs_" not in helper
