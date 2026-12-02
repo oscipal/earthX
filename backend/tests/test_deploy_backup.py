@@ -581,7 +581,7 @@ class _holder:
 
 
 
-# --- the probes of the bucket (docs/betrieb.md §10.2) ----------------------------------------------------------------
+# --- the probes of the bucket (docs/betrieb.md §10.3) ----------------------------------------------------------------
 
 PROBE = REPO / "deploy" / "backup" / "probe-bucket.sh"
 

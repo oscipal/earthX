@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Nightly backup of the database to Scaleway (M6-08; docs/plans/m6/m6-08-sicherung.md §3, docs/betrieb.md §11).
+# Nightly backup of the database to Scaleway (M6-08; docs/plans/m6/m6-08-sicherung.md §3, docs/betrieb.md §12).
 #
 #   earthx-backup backup
 #
