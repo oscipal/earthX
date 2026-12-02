@@ -296,6 +296,8 @@ Ein Umzug ist eine Wiederherstellung nach dem Handbuch (M6-05, M6-08) plus eine 
 
 **Sicherungsziel (G2 = 1):** **Scaleway Object Storage** (Paris oder Amsterdam), Sitz in der EU. Den Modus Compliance des Object Lock prüft Otto vor M6-08 [S].
 
+**Nachtrag M6-08 (01.12.2026, Otto N1–N7):** Umgesetzt in `docs/plans/m6/m6-08-sicherung.md`; Betrieb in `docs/betrieb.md` §10.3, §12. Scaleway `fr-par`, Standard Multi-AZ (N3); Object Lock COMPLIANCE mit 30 Tagen Standard-Aufbewahrung, Lebenszyklus löscht danach auch alte Versionen und verwaiste Löschmarken. Eigenes Projekt, Application `earthx-backup` nur mit `PutObject`, `GetObject`, `ListBucket` über die Bucket Policy (N1); Proben beim Anlegen. Upload mit `rclone` aus Ubuntu 24.04 (1.60.1), je Datei ein PUT mit `Content-MD5` (N2, gemessen). Täglich 01:15 UTC, Restore-Test am ersten Sonntag im Monat (N5); Sperre geteilt wie J3, ein Harvest-Lauf darf parallel laufen (N4). **Befund [M]:** `pg_restore` setzt `search_path` leer; ein Dump mit pgstac 0.9.12 geht damit nur durch, wenn `postgis_topology` (vom PostGIS-Image in jeder Datenbank angelegt) beim Einspielen den `search_path` wiederherstellt, sonst scheitert die generierte Spalte `geometry` von `pgstac.collections`. Der Weg über SQL mit `search_path` `pgstac, public` hängt nicht daran (Plan §3a, Nachtrag 02.12.).
+
 ### 6.5 Überwachung und Logs (F10 = 1)
 
 **Entscheidung:** externer Dienst für HTTP, Zertifikat und Herzschläge (Takt, Harvest-Lauf, Sicherung), dazu Beszel auf dem Server; Alarm per E-Mail und Push an Otto; Proxy-Log mit gekürzter IP, 7 Tage; übrige Logs 14 Tage.
@@ -328,7 +330,7 @@ Ein Umzug ist eine Wiederherstellung nach dem Handbuch (M6-05, M6-08) plus eine 
 
 **Offen:** ob ein Harvest über Tausende Hosts mit den Regeln von Hetzner vereinbar ist; Otto fragt den Support vor M6-10 (M6-Plan §11, O4).
 
-**Nachtrag M6-11 (01.12.2026, Otto, Q1–Q7):** Reverse-DNS der IPv4 und IPv6 zeigt auf einen **eigenen Namen des Servers** unter der Domain (`EARTHX_SERVER_NAME`, `A`/`AAAA` darauf), nicht auf die Domain selbst: ein späteres CDN vor der Domain (F16) würde sonst Rückwärts- und Vorwärtseintrag trennen. Der Name trägt keine Seite und kein Zertifikat; „ein Ursprung ohne Subdomains“ (§7.2) gilt weiter für alles, was Besucher erreichen. Kontakt über eine Funktionsadresse unter der Domain (`EARTHX_CONTACT`); öffentlicher Name als Pflichtvariable `EARTHX_PUBLIC_NAME`, fest vor dem ersten Harvest vom Server. Weil der Takt mit dem ersten Deploy startet, gilt das und die Antwort zu O4 schon vor dem ersten Deploy (`docs/betrieb.md` §10.2). Einzelheiten: `docs/plans/m6/m6-11-ausgehende-ip.md`.
+**Nachtrag M6-11 (01.12.2026, Otto, Q1–Q7):** Reverse-DNS der IPv4 und IPv6 zeigt auf einen **eigenen Namen des Servers** unter der Domain (`EARTHX_SERVER_NAME`, `A`/`AAAA` darauf), nicht auf die Domain selbst: ein späteres CDN vor der Domain (F16) würde sonst Rückwärts- und Vorwärtseintrag trennen. Der Name trägt keine Seite und kein Zertifikat; „ein Ursprung ohne Subdomains“ (§7.2) gilt weiter für alles, was Besucher erreichen. Kontakt über eine Funktionsadresse unter der Domain (`EARTHX_CONTACT`); öffentlicher Name als Pflichtvariable `EARTHX_PUBLIC_NAME`, fest vor dem ersten Harvest vom Server. Weil der Takt mit dem ersten Deploy startet, gilt das und die Antwort zu O4 schon vor dem ersten Deploy (`docs/betrieb.md` §10.3). Einzelheiten: `docs/plans/m6/m6-11-ausgehende-ip.md`.
 
 ---
 

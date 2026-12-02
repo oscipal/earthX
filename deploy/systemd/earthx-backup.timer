@@ -1,0 +1,11 @@
+# Daily at 01:15 UTC (N5 = 1), before the reboot window at 04:00. Persistent: a backup missed while the server was
+# off runs right after the next boot. Installed by deploy/setup.sh.
+[Unit]
+Description=EarthX daily backup of the database
+
+[Timer]
+OnCalendar=*-*-* 01:15:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,26 @@
+# Nightly backup of the database to Scaleway (M6-08, docs/plans/m6/m6-08-sicherung.md §3). Started by
+# earthx-backup.timer; installed by deploy/setup.sh. Runs as earthx, which owns the secrets and is in the group docker.
+[Unit]
+Description=EarthX backup of the database to Scaleway
+Documentation=file:///srv/earthx/betrieb/docs/betrieb.md
+Wants=docker.service
+After=docker.service network-online.target
+
+[Service]
+Type=oneshot
+User=earthx
+Group=earthx
+UMask=0077
+# /var/lib/earthx/sicherung, 0700, owned by earthx: the encrypted files of one run, removed at its end.
+StateDirectory=earthx/sicherung
+StateDirectoryMode=0700
+ExecStart=/usr/local/sbin/earthx-backup backup
+SyslogIdentifier=earthx-backup
+# Below the services of the platform: the dump reads the whole database once.
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+TimeoutStartSec=6h
+PrivateTmp=yes
+NoNewPrivileges=yes
+ProtectSystem=full
