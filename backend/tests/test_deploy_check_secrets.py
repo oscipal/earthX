@@ -459,8 +459,7 @@ def test_the_files_of_the_host_are_the_ones_the_backup_reads_and_none_compose_mo
     assert not set(host) & set(_script_array("SECRET_FILES"))
     backup = (REPO / "deploy" / "backup" / "earthx-backup.sh").read_text(encoding="utf-8")
     read = set(re.findall(r"\b((?:backup|monitoring)/[a-z0-9_]+)\b", backup))
-    assert read <= set(host)
-    assert {rel for rel in host if rel.startswith("backup/")} | {"monitoring/backup_heartbeat_url"} <= read
+    assert read == set(host)
     settings = set(re.findall(r"setting (EARTHX_[A-Z_]+)", backup))
     assert settings == set(_script_array("HOST_SETTINGS"))
 

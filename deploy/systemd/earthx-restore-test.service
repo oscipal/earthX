@@ -1,0 +1,25 @@
+# Monthly restore test of the newest backup (M6-08, docs/plans/m6/m6-08-sicherung.md §4). Started by
+# earthx-restore-test.timer; installed by deploy/setup.sh. Runs as earthx, which owns the secrets and is in the group
+# docker. Its throwaway container and network carry the label earthx.restore-test and are removed at the end.
+[Unit]
+Description=EarthX restore test of the newest backup
+Documentation=file:///srv/earthx/betrieb/docs/betrieb.md
+Wants=docker.service
+After=docker.service network-online.target
+
+[Service]
+Type=oneshot
+User=earthx
+Group=earthx
+UMask=0077
+StateDirectory=earthx/sicherung
+StateDirectoryMode=0700
+ExecStart=/usr/local/sbin/earthx-backup restore-test
+SyslogIdentifier=earthx-restore-test
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+TimeoutStartSec=8h
+PrivateTmp=yes
+NoNewPrivileges=yes
+ProtectSystem=full
