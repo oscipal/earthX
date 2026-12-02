@@ -262,6 +262,45 @@ export async function fetchCataloguePage(
   };
 }
 
+// What the Collection Search with `display` is asked (A12a, `adr/0026` §17): the area and period of the search panel, by POST so that the area
+// never stands in a URL. `token` is the page after another.
+export interface MapImagesQuery {
+  bbox?: Bbox;
+  intersects?: GeoJSON.Geometry;
+  datetime?: string;
+  limit: number;
+  token?: string | null;
+}
+
+export interface MapImagesPage {
+  collections: Collection[];
+  next: string | null;
+  // The number of matches, where the API counts them (up to 10 000, on the first page only).
+  matched: number | null;
+  // How the page is ordered: by the fit of the extent to the area, or by title (`earthx:order`); `null` where the answer says none.
+  order: 'fit' | 'title' | null;
+}
+
+export async function fetchMapImages(query: MapImagesQuery, signal?: AbortSignal): Promise<MapImagesPage> {
+  const { token, ...rest } = query;
+  const body = { display: ['map'], ...rest, ...(token ? { token } : {}) };
+  const data = await jsonOrThrow<CollectionPage & { 'earthx:order'?: unknown }>(
+    await fetch(`${BASE}/stac/collections`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal,
+    }),
+  );
+  const order = data['earthx:order'];
+  return {
+    collections: data.collections,
+    next: nextToken(data),
+    matched: typeof data.numberMatched === 'number' ? data.numberMatched : null,
+    order: order === 'fit' || order === 'title' ? order : null,
+  };
+}
+
 // M3-06b: `POST /aoi/upload` (M3-06a, `backend/earthx/api/aoi_upload_route.py`)
 // checks an uploaded GeoJSON/KML/Shapefile-ZIP file and returns the geometry it
 // found, in EPSG:4326. No `multipart/form-data` (the route's plan §6 measured

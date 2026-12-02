@@ -1,0 +1,267 @@
+// @vitest-environment jsdom
+//
+// The search for map images (A12b): the Collection Search with `display`, beside the datasets or alone. Fetch is stubbed; entries are synthetic.
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { datasetsFrom } from './datasets';
+import { listedMap, listedWithoutPeriod, mapImagesAnswer } from './fixtures/mapImageCollections';
+import { bboxToPolygon } from './geoUtils';
+import { NO_MAP_IMAGES } from './mapImageHits';
+import { useAppStore } from './store';
+import type { Collection } from './types';
+
+const AOI_BOX = bboxToPolygon([10.1, 50.1, 10.2, 50.2]);
+// A triangle, so that the search asks by `intersects`, not by its box.
+const AOI_TRIANGLE: GeoJSON.Polygon = { type: 'Polygon', coordinates: [[[10, 50], [10.4, 50], [10.2, 50.3], [10, 50]]] };
+
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+
+let calls: { url: string; body: Record<string, unknown> | null }[];
+let answers: (() => Response | Promise<Response>)[];
+
+beforeEach(() => {
+  calls = [];
+  answers = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init?: RequestInit) => {
+      calls.push({ url: String(url), body: typeof init?.body === 'string' ? (JSON.parse(init.body) as Record<string, unknown>) : null });
+      const next = answers.shift();
+      if (!next) throw new Error('no answer prepared');
+      return next();
+    }),
+  );
+  useAppStore.setState({
+    datasets: [],
+    addedDatasetIds: [],
+    selectedDatasetIds: [],
+    multiSelect: false,
+    lastPickedDatasetId: null,
+    datasetId: null,
+    mapImagesPicked: true,
+    mapImages: NO_MAP_IMAGES,
+    selectedMapImageIds: [],
+    mapImagesOpen: false,
+    aoi: AOI_TRIANGLE,
+    dateFrom: '',
+    dateTo: '',
+    dock: 'controls',
+    searching: false,
+    sections: [],
+    error: null,
+  });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  useAppStore.getState().clearSearchResults();
+});
+
+const state = () => useAppStore.getState();
+
+describe('the search for map images alone', () => {
+  it('asks the Collection Search for map images by POST, with the area in the body and never in the address', async () => {
+    answers.push(() => json(mapImagesAnswer([listedMap('a'), listedWithoutPeriod('b')], { matched: 2 })));
+    await state().runSearch();
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toBe('/stac/collections');
+    expect(calls[0].url).not.toMatch(/10|50|coordinates|intersects/u);
+    expect(calls[0].body).toMatchObject({ display: ['map'], intersects: AOI_TRIANGLE, limit: 100 });
+    expect(calls[0].body).not.toHaveProperty('datetime');
+    expect(state().mapImages).toMatchObject({ phase: 'ready', matched: 2, order: 'fit', next: null });
+    expect(state().mapImages.hits.map((h) => h.id)).toEqual(['a', 'b']);
+    expect(state().searching).toBe(false);
+  });
+
+  it('asks a rectangle by its box and carries the dates of the panel', async () => {
+    useAppStore.setState({ aoi: AOI_BOX, dateFrom: '2020-01-01', dateTo: '2021-06-30' });
+    answers.push(() => json(mapImagesAnswer([])));
+    await state().runSearch();
+    expect(calls[0].body).toMatchObject({ bbox: [10.1, 50.1, 10.2, 50.2], datetime: '2020-01-01T00:00:00Z/2021-06-30T23:59:59Z' });
+    expect(calls[0].body).not.toHaveProperty('intersects');
+  });
+
+  it('opens the panel of the results with the answer, also for none, and holds a panel the user went to', async () => {
+    answers.push(() => json(mapImagesAnswer([])));
+    await state().runSearch();
+    expect(state().dock).toBe('results');
+    expect(state().mapImages.phase).toBe('ready');
+    useAppStore.setState({ dock: 'layers' });
+    answers.push(() => json(mapImagesAnswer([listedMap('a')])));
+    await state().runSearch();
+    expect(state().dock).toBe('layers');
+  });
+
+  it('needs an area, as a search of datasets does', async () => {
+    useAppStore.setState({ aoi: null });
+    await state().runSearch();
+    expect(calls).toHaveLength(0);
+    expect(state().error).toBe('Draw or search an area of interest first.');
+  });
+
+  it('says why the first batch failed, with no word of the area, and asks the same question again with "Retry"', async () => {
+    answers.push(() => json({ detail: 'broken' }, 500));
+    await state().runSearch();
+    expect(state().mapImages.phase).toBe('error');
+    expect(state().mapImages.error).toMatch(/^Could not load map images: /u);
+    expect(state().mapImages.error).not.toMatch(/coordinates|10\.4/u);
+    expect(state().dock).toBe('results');
+    // The area changed since; "Retry" asks what failed.
+    useAppStore.setState({ aoi: AOI_BOX });
+    answers.push(() => json(mapImagesAnswer([listedMap('a')])));
+    await state().retryMapImages();
+    expect(calls[1].body).toMatchObject({ intersects: AOI_TRIANGLE });
+    expect(state().mapImages).toMatchObject({ phase: 'ready', error: null });
+  });
+
+  it('drops an answer that arrives after the results were taken away', async () => {
+    let finish!: (r: Response) => void;
+    answers.push(() => new Promise<Response>((resolve) => (finish = resolve)));
+    const searching = state().runSearch();
+    await vi.waitFor(() => expect(calls).toHaveLength(1));
+    expect(state().mapImages.phase).toBe('loading');
+    state().clearSearchResults();
+    finish(json(mapImagesAnswer([listedMap('late')])));
+    await searching;
+    expect(state().mapImages).toEqual(NO_MAP_IMAGES);
+  });
+
+  it('takes the hits of a later batch, once and in order, and ends the list where a batch fails', async () => {
+    answers.push(() => json(mapImagesAnswer([listedMap('a'), listedMap('b')], { next: 'tok1' })));
+    await state().runSearch();
+    expect(state().mapImages.next).toBe('tok1');
+    expect(state().mapImages.matched).toBeNull();
+    answers.push(() => json(mapImagesAnswer([listedMap('b'), listedMap('c')], { next: 'tok2' })));
+    await state().loadMoreMapImages();
+    expect(calls[1].body).toMatchObject({ token: 'tok1', display: ['map'], intersects: AOI_TRIANGLE });
+    expect(state().mapImages.hits.map((h) => h.id)).toEqual(['a', 'b', 'c']);
+    answers.push(() => json({}, 500));
+    await state().loadMoreMapImages();
+    expect(state().mapImages).toMatchObject({ next: null, loadingMore: false });
+    expect(state().mapImages.hits).toHaveLength(3);
+    // No token, no request.
+    await state().loadMoreMapImages();
+    expect(calls).toHaveLength(3);
+  });
+
+  it('asks for one batch at a time', async () => {
+    answers.push(() => json(mapImagesAnswer([listedMap('a')], { next: 'tok1' })));
+    await state().runSearch();
+    let finish!: (r: Response) => void;
+    answers.push(() => new Promise<Response>((resolve) => (finish = resolve)));
+    const first = state().loadMoreMapImages();
+    void state().loadMoreMapImages();
+    await vi.waitFor(() => expect(calls).toHaveLength(2));
+    finish(json(mapImagesAnswer([listedMap('b')])));
+    await first;
+    expect(calls).toHaveLength(2);
+  });
+});
+
+describe('the search of datasets and map images together', () => {
+  const OPTICAL = {
+    id: 'optical',
+    title: 'Optical imagery',
+    'earthx:capabilities': { roi: true, time_range: true, band_math: true, interpolation: true },
+    'earthx:viewer': {
+      group_by: ['datetime'], min_zoom: 8, max_zoom: 14, browse: 'quicklook', quicklook_nodata_max: null, results_group_by: ['datetime'],
+      overview: 'pyramid', overview_resampling: 'average', overview_substitute: null,
+    },
+  } as unknown as Collection;
+
+  beforeEach(() => {
+    useAppStore.setState({ datasets: datasetsFrom([OPTICAL]), addedDatasetIds: ['optical'], selectedDatasetIds: ['optical'], datasetId: 'optical', multiSelect: true });
+  });
+
+  // The two searches run side by side, so the answers are given by the address, not by the order of the calls.
+  const answerBy = (byUrl: Record<string, () => Response>) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        calls.push({ url: String(url), body: typeof init?.body === 'string' ? (JSON.parse(init.body) as Record<string, unknown>) : null });
+        return byUrl[String(url)]();
+      }),
+    );
+  };
+
+  it('asks both, and the scenes and the map images answer in their own places', async () => {
+    answerBy({
+      '/stac/search': () => json({ type: 'FeatureCollection', features: [], links: [] }),
+      '/stac/collections': () => json(mapImagesAnswer([listedMap('a')], { matched: 1 })),
+    });
+    await state().runSearch();
+    expect(calls.map((c) => c.url).sort()).toEqual(['/stac/collections', '/stac/search']);
+    expect(state().mapImages.hits.map((h) => h.id)).toEqual(['a']);
+    expect(state().searching).toBe(false);
+  });
+
+  it('keeps the map images where the search of the datasets fails', async () => {
+    answerBy({
+      '/stac/search': () => json({ detail: 'down' }, 500),
+      '/stac/collections': () => json(mapImagesAnswer([listedMap('a')], { matched: 1 })),
+    });
+    await state().runSearch();
+    expect(state().error).toMatch(/^Search failed/u);
+    expect(state().mapImages.phase).toBe('ready');
+  });
+});
+
+describe('the entry "Map images" in the choice of datasets', () => {
+  beforeEach(() => {
+    useAppStore.setState({ mapImagesPicked: false, selectedDatasetIds: [], datasetId: null });
+  });
+
+  it('is picked and dropped by a click, and a search with it needs no dataset', () => {
+    state().toggleMapImages();
+    expect(state().mapImagesPicked).toBe(true);
+    state().toggleMapImages();
+    expect(state().mapImagesPicked).toBe(false);
+  });
+
+  it('drops the datasets when it is picked, and is dropped by picking a dataset, while only one entry may be picked', () => {
+    useAppStore.setState({ datasets: datasetsFrom([{ id: 'optical', title: 'Optical imagery', 'earthx:capabilities': { roi: true, time_range: true, band_math: true, interpolation: true }, 'earthx:viewer': { group_by: ['datetime'], min_zoom: 8, max_zoom: 14, browse: 'quicklook', quicklook_nodata_max: null, results_group_by: ['datetime'], overview: 'pyramid', overview_resampling: 'average', overview_substitute: null } } as unknown as Collection]), addedDatasetIds: ['optical'] });
+    state().toggleDatasetSelected('optical');
+    state().toggleMapImages();
+    expect(state()).toMatchObject({ mapImagesPicked: true, selectedDatasetIds: [] });
+    state().toggleDatasetSelected('optical');
+    expect(state()).toMatchObject({ mapImagesPicked: false, selectedDatasetIds: ['optical'] });
+  });
+
+  it('stays beside the datasets with "Select multiple datasets", and leaves it for the dataset when that ends', () => {
+    useAppStore.setState({ datasets: datasetsFrom([{ id: 'optical', title: 'Optical imagery', 'earthx:capabilities': { roi: true, time_range: true, band_math: true, interpolation: true }, 'earthx:viewer': { group_by: ['datetime'], min_zoom: 8, max_zoom: 14, browse: 'quicklook', quicklook_nodata_max: null, results_group_by: ['datetime'], overview: 'pyramid', overview_resampling: 'average', overview_substitute: null } } as unknown as Collection]), addedDatasetIds: ['optical'] });
+    state().setMultiSelect(true);
+    state().toggleDatasetSelected('optical');
+    state().toggleMapImages();
+    expect(state()).toMatchObject({ mapImagesPicked: true, selectedDatasetIds: ['optical'] });
+    state().setMultiSelect(false);
+    expect(state()).toMatchObject({ mapImagesPicked: false, selectedDatasetIds: ['optical'], multiSelect: false });
+  });
+
+  it('takes the results of the last search away with a new choice', async () => {
+    useAppStore.setState({ mapImagesPicked: true, aoi: AOI_BOX });
+    answers.push(() => json(mapImagesAnswer([listedMap('a')])));
+    await state().runSearch();
+    expect(state().mapImages.hits).toHaveLength(1);
+    state().toggleMapImages();
+    expect(state().mapImages).toEqual(NO_MAP_IMAGES);
+    expect(state().selectedMapImageIds).toEqual([]);
+  });
+
+  it('is not changed while a search runs', () => {
+    useAppStore.setState({ searching: true });
+    state().toggleMapImages();
+    expect(state().mapImagesPicked).toBe(false);
+  });
+
+  it('chooses and unchooses rows, and the choice goes with a new search', async () => {
+    state().toggleMapImageSelected('a');
+    state().toggleMapImageSelected('b');
+    state().toggleMapImageSelected('a');
+    expect(state().selectedMapImageIds).toEqual(['b']);
+    useAppStore.setState({ mapImagesPicked: true, aoi: AOI_BOX });
+    answers.push(() => json(mapImagesAnswer([listedMap('b')])));
+    await state().runSearch();
+    expect(state().selectedMapImageIds).toEqual([]);
+  });
+});
