@@ -38,7 +38,7 @@ _EXACT_LON, _EXACT_LAT = "11.412345", "48.123456"
 def _commit(work: Callable[[psycopg.Connection], None]) -> None:
     with psycopg.connect() as conn:
         work(conn)
-        apply_search_extents(conn)
+        apply_search_extents(conn, {}, {"state": 0.0, "subdivision": 0.0})
         write_listed_search_index(conn, FULL)
         conn.commit()
 

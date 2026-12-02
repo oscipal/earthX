@@ -3,8 +3,9 @@
 
 A hit is a listed entry whose block may be served (:func:`~earthx.catalog.display_checks.servable_sql`: the rule of the
 tile route, ``paid_offer`` and blocked hosts included) and whose kind is one asked for. The area meets the box
-``search_extent`` of the block (migration ``046``: the footprint of the entry, else the extent of the source) through its
-partial index; an entry with a footprint is then tested by that footprint exactly, one without by its box. The period is
+``search_extent`` of the block (migration ``046``) through its partial index and is then tested exactly against
+``search_area`` (migration ``047``, A12e): the footprint of the entry, else the extent of the source, cut to the region
+of the entry; where the extent of the source does not fit the region, the region alone. The period is
 that of the entry, and an entry without one stays and is named as one the filter did not apply to (plan §3).
 
 Two orders. **Fit** (``fit``): the overlap of the box and the area over the larger of the two areas, both as rectangles
@@ -111,10 +112,9 @@ def hits_sql(where: DisplayFilter) -> tuple[str, str, dict[str, Any]]:
     if where.area is not None:
         prefix = f"WITH {_AREA} "
         source = f"a, {source}"
-        # The index of the box first; then the exact test: the footprint of an entry that has one, else its box.
-        parts.append(
-            "d.search_extent && a.g AND ST_Intersects(coalesce(e.footprint, d.search_extent), a.g)"
-        )
+        # The index of the box first; then the exact test against the area of the block (A12e: the footprint or the
+        # extent of the source, cut to the region of the entry).
+        parts.append("d.search_extent && a.g AND ST_Intersects(d.search_area, a.g)")
         params["area"] = json.dumps(where.area)
     if where.category is not None:
         parts.append("e.category = %(category)s")

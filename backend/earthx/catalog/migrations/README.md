@@ -143,6 +143,12 @@ oder die Kacheln eines Blocks verbot, der SHA-256 dieser `robots.txt` und wann s
 sonst die Ausdehnung der Quelle) und ein Teil-Index GiST darauf für die sichtbaren Blöcke. `catalog-load` schreibt die
 Spalte im Schritt `display blocks`, nur wo sich der Wert ändert; die Suche nach Kartenbildern liest sie.
 
+`047_display_search_area.sql` — die Suchfläche eines Anzeige-Blocks, mit der Region des Eintrags beschnitten (A12e,
+`docs/plans/anzeige/a12-anzeige-in-der-suche.md` §10d): `search_area` (Fußabdruck bzw. Ausdehnung der Quelle, geschnitten
+mit den Umrissen der Region; passt die Ausdehnung der Quelle nicht zur Region, die Region allein) und `search_note`
+(`region_only` in diesem Fall). `search_extent` ist danach die Hülle von `search_area`. `catalog-load` schreibt beide im
+Schritt `display blocks`, nur wo sich ein Wert ändert; der erste Lauf nach der Migration rechnet jeden Block neu.
+
 Die Buchführungstabelle `earthx_migrations` gehört nicht hierher, sondern dem Läufer
 (`earthx/catalog/schema.py`) und wird von ihm angelegt. Sonst müsste jedes
 Migrationsverzeichnis sie erneut mitbringen.

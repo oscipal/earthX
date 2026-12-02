@@ -37,8 +37,17 @@ def _filter(*, rules: DisplayRules = OFF, blocked: frozenset[str] = frozenset(),
     return DisplayFilter(kinds_of(groups), servable_sql(TERMS, rules, blocked), **values)  # type: ignore[arg-type]
 
 
+#: The outlines as they are, no growth by a tolerance.
+_FLAT = {"state": 0.0, "subdivision": 0.0}
+
+
+def _areas(conn: psycopg.Connection, countries: dict[str, str | None] | None = None, tolerances: dict[str, float] = _FLAT) -> int:
+    """What ``catalog-load`` writes of the search areas; the number of blocks written."""
+    return apply_search_extents(conn, countries or {}, tolerances).written
+
+
 def _ids(conn: psycopg.Connection, where: DisplayFilter, *, order: str = "title", limit: int = 1000) -> list[str]:
-    apply_search_extents(conn)
+    _areas(conn)
     hits = asyncio.run(display_page(AsyncFace(conn), where, order=order, after=None, limit=limit))  # type: ignore[arg-type]
     return [hit.row.dataset_id for hit in hits]
 
@@ -58,7 +67,7 @@ def test_the_extent_is_the_envelope_of_the_footprint_else_the_bounds_of_the_sour
     shown(conn, "own", bbox=(11.0, 48.0, 12.0, 49.0), bounds=(5.0, 45.0, 15.0, 55.0))
     shown(conn, "borrowed", bbox=None, bounds=(8.0, 47.0, 9.0, 48.0))
     shown(conn, "nothing", bbox=None, bounds=None)
-    assert apply_search_extents(conn) == 2
+    assert _areas(conn) == 2
     assert _extent(conn, "own") == (11.0, 48.0, 12.0, 49.0)
     assert _extent(conn, "borrowed") == (8.0, 47.0, 9.0, 48.0)
     assert _extent(conn, "nothing") is None
@@ -66,12 +75,12 @@ def test_the_extent_is_the_envelope_of_the_footprint_else_the_bounds_of_the_sour
 
 def test_only_a_row_whose_value_changes_is_written(conn: psycopg.Connection) -> None:
     shown(conn, "own", bbox=(11.0, 48.0, 12.0, 49.0))
-    assert apply_search_extents(conn) == 1
-    assert apply_search_extents(conn) == 0
+    assert _areas(conn) == 1
+    assert _areas(conn) == 0
     conn.execute(
         "UPDATE public.earthx_listed_entry SET footprint = ST_MakeEnvelope(1, 2, 3, 4, 4326) WHERE dataset_id = 'own'"
     )
-    assert apply_search_extents(conn) == 1
+    assert _areas(conn) == 1
     assert _extent(conn, "own") == (1.0, 2.0, 3.0, 4.0)
 
 
@@ -84,12 +93,12 @@ def test_the_first_load_after_the_migration_fills_every_block_not_only_changed_o
     shown(conn, "borrowed", bbox=None, bounds=(8.0, 47.0, 9.0, 48.0), tier="display_unmodified", licence="lic-k5")
     shown(conn, "nothing", bbox=None, bounds=None)
     conn.execute("UPDATE public.earthx_listed_display SET search_extent = NULL")
-    assert apply_search_extents(conn) == 4
+    assert _areas(conn) == 4
     missing = conn.execute(
         "SELECT dataset_id FROM public.earthx_listed_display WHERE search_extent IS NULL ORDER BY 1"
     ).fetchall()
     assert missing == [("nothing",)]
-    assert apply_search_extents(conn) == 0
+    assert _areas(conn) == 0
 
 
 def test_the_extent_of_a_polygon_footprint_is_its_envelope(conn: psycopg.Connection) -> None:
@@ -98,7 +107,7 @@ def test_the_extent_of_a_polygon_footprint_is_its_envelope(conn: psycopg.Connect
         "UPDATE public.earthx_listed_entry SET footprint = ST_GeomFromText('POLYGON((0 0, 4 0, 2 3, 0 0))', 4326) "
         "WHERE dataset_id = 'own'"
     )
-    apply_search_extents(conn)
+    _areas(conn)
     assert _extent(conn, "own") == (0.0, 0.0, 4.0, 3.0)
 
 
@@ -151,7 +160,7 @@ def test_the_planner_reads_the_visible_blocks_through_the_index_of_the_extent(co
         FROM public.earthx_listed_entry e WHERE e.dataset_id LIKE 's%'
         """
     )
-    apply_search_extents(conn)
+    _areas(conn)
     conn.execute("ANALYZE public.earthx_listed_entry")
     conn.execute("ANALYZE public.earthx_listed_display")
     where = _filter(area=area_of(8.0, 48.0, 8.12, 48.08))
@@ -305,7 +314,7 @@ def test_an_entry_without_a_period_stays_and_is_named(conn: psycopg.Connection) 
     shown(conn, "open-end", span="[2020-01-01,)")
     shown(conn, "no-period", span=None)
     where = _filter(period=(datetime(2022, 1, 1, tzinfo=UTC), datetime(2022, 12, 31, tzinfo=UTC)))
-    apply_search_extents(conn)
+    _areas(conn)
     hits = asyncio.run(display_page(AsyncFace(conn), where, order="title", after=None, limit=10))  # type: ignore[arg-type]
     assert [(hit.row.dataset_id, hit.row.period_ignored) for hit in hits] == [
         ("no-period", True), ("open-end", False), ("timed-in", False),
@@ -334,7 +343,7 @@ def test_the_fit_is_the_overlap_over_the_larger_area(conn: psycopg.Connection) -
     shown(conn, "city", bbox=(11.4, 48.4, 11.5, 48.5), bounds=(11.4, 48.4, 11.5, 48.5))  # 0.01 of the area
     shown(conn, "state", bbox=(10.0, 47.0, 14.0, 50.0), bounds=(10.0, 47.0, 14.0, 50.0))  # 1 of 12
     shown(conn, "half", bbox=(11.5, 48.0, 12.5, 49.0), bounds=(11.5, 48.0, 12.5, 49.0))  # 0.5
-    apply_search_extents(conn)
+    _areas(conn)
     hits = asyncio.run(display_page(AsyncFace(conn), _filter(area=area_of(*aoi)), order="fit", after=None, limit=10))  # type: ignore[arg-type]
     assert [(h.row.dataset_id, h.fit) for h in hits] == [
         ("same", 1_000_000_000), ("half", 500_000_000), ("state", 83_333_333), ("city", 10_000_000),
@@ -354,7 +363,7 @@ def test_pages_follow_one_another_without_a_gap_or_a_repeat(conn: psycopg.Connec
     for number in range(23):
         width = 0.05 + (number % 5) * 0.2  # five fits, several entries each
         shown(conn, f"e{number:02d}", bbox=(11.0, 48.0, 11.0 + width, 48.0 + width), bounds=(11.0, 48.0, 11.0 + width, 48.0 + width))
-    apply_search_extents(conn)
+    _areas(conn)
     where = _filter(area=area_of(*aoi))
     everything = asyncio.run(display_page(AsyncFace(conn), where, order=order, after=None, limit=100))  # type: ignore[arg-type]
     assert len(everything) == 23
@@ -381,14 +390,14 @@ def test_the_order_by_fit_needs_an_area(conn: psycopg.Connection) -> None:
 def test_the_count_stops_at_its_cap(conn: psycopg.Connection) -> None:
     for number in range(7):
         shown(conn, f"e{number}")
-    apply_search_extents(conn)
+    _areas(conn)
     assert asyncio.run(count_display(AsyncFace(conn), _filter(), cap=5)) == 5  # type: ignore[arg-type]
     assert asyncio.run(count_display(AsyncFace(conn), _filter(), cap=50)) == 7  # type: ignore[arg-type]
 
 
 def test_the_document_of_a_hit_carries_the_display_without_an_address(conn: psycopg.Connection) -> None:
     shown(conn, "a")
-    apply_search_extents(conn)
+    _areas(conn)
     (hit,) = asyncio.run(display_page(AsyncFace(conn), _filter(), order="title", after=None, limit=5))  # type: ignore[arg-type]
     display = hit.row.content["earthx:display"]
     assert display["kind"] == "map_wms" and display["bounds"] == list(BAVARIA)
