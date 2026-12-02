@@ -1,11 +1,11 @@
 # M6-11 — Ausgehende IP und Höflichkeit
 
-**Stand:** 01.12.2026, **Fassung 2, umgesetzt; offen Q8 und Q9 (§7b)**. Antworten Otto auf Q1–Q7 in §7a. **Aufgabe:** M6-11 laut `docs/plans/m6/m6-server-und-konten.md` §5. **Stufe B**, Draft-PR [#494](https://github.com/oscipal/earthX/pull/494).
+**Stand:** 02.12.2026, **Fassung 3, fertig.** Antworten Otto auf Q1–Q7 in §7a, auf Q8 und Q9 in §7c. **Aufgabe:** M6-11 laut `docs/plans/m6/m6-server-und-konten.md` §5. **Stufe B**, Draft-PR [#494](https://github.com/oscipal/earthX/pull/494).
 
 **Grundlage:** M6-Plan §4.6, §5 (M6-11), §9.1 Punkt 9, §11 (O4); `adr/0042` §7.2, §7.3 (F11 = 1); `adr/0033` §14 („Kontaktweg für Anbieter“); `docs/plans/m6/m6-04-proxy-tls.md` §8 (Übergabe „`/about/crawler`“); `docs/plans/m6/m6-05-server-einrichten.md` §3.4, §5.3, §6.3; `deploy/proxy/`; `backend/tests/compose/test_proxy.py`; `deploy/setup.sh`; `deploy/firewall/`; `deploy/release.sh` (nur gelesen); `docs/betrieb.md`; `compose.prod.yaml`; `docker-compose.yml`; `backend/earthx/gateway/` (`policy.py`, `client.py`, `gdal.py`); `backend/catalog/hosts.yaml`; `docs/lokale-pruefung.md`.
 
-**Im PR:** dieser Plan; `deploy/proxy/about/crawler.html` (neu), `deploy/proxy/Caddyfile`, `check.sh`, `compose.check.yaml`; `compose.prod.yaml`; `.env.prod.example`; `deploy/check-secrets.sh`; `deploy/setup.sh` (Q7); Tests `backend/tests/compose/test_crawler_page.py` (neu), `test_proxy.py`, `test_compose_prod.py`, `backend/tests/test_deploy_check_secrets.py`, `test_deploy_setup.py`; `docs/betrieb.md` §10.2, §11; Nachtrag `adr/0042` §7.3; eine Zeile im Entscheidungslog.
-**Unverändert:** `backend/earthx/` (auch `gateway`), `frontend/` (auch `vite.config.ts`), `.github/`, `.claude/`, `CLAUDE.md`, `deploy/backup/`, `deploy/monitoring/`, `deploy/release.sh`, `docker-compose.yml`. Kein Konto, keine Bestellung, keine Quelle abgerufen (`adr/0002`); keine Adresse, kein Hostname, keine Domain, keine Mail-Adresse im Repo.
+**Im PR:** dieser Plan; `deploy/proxy/about/crawler.html` (neu), `deploy/proxy/Caddyfile`, `check.sh`, `compose.check.yaml`; `compose.prod.yaml`; `.env.prod.example`; `deploy/check-secrets.sh`; `deploy/setup.sh` (Q7); eine Zeile in `deploy/release.sh` (Q8, Erlaubnis Otto); Tests `backend/tests/compose/test_crawler_page.py` (neu), `test_proxy.py`, `test_compose_prod.py`, `backend/tests/test_deploy_check_secrets.py`, `test_deploy_setup.py`, `test_deploy_release.py`; `docs/betrieb.md` §10.2, §11; Nachtrag `adr/0042` §7.3; eine Zeile im Entscheidungslog.
+**Unverändert:** `backend/earthx/` (auch `gateway`), `frontend/` (auch `vite.config.ts`), `.github/`, `.claude/`, `CLAUDE.md`, `deploy/backup/`, `deploy/monitoring/`, `deploy/release.sh` bis auf die eine Zeile, `docker-compose.yml`. Kein Konto, keine Bestellung, keine Quelle abgerufen (`adr/0002`); keine Adresse, kein Hostname, keine Domain, keine Mail-Adresse im Repo.
 
 Belegstufen wie in `adr/0042`: **M** in dieser Sitzung gemessen, **P** im Repo gelesen, **S** Doku bzw. Vorwissen, aus der Sitzung nicht geprüft, **A** eigene Ableitung.
 
@@ -14,7 +14,7 @@ Belegstufen wie in `adr/0042`: **M** in dieser Sitzung gemessen, **P** im Repo g
 ## 0. Kurzfassung
 
 1. **Infoseite `/about/crawler`** (Englisch), vom Proxy bei jedem Abruf aus einem Template gerendert: Name, Domain, Kontakt und Name des Servers aus Variablen, die Tabelle je Host aus `hosts.yaml` des ausgerollten Commits. Jeder Wert läuft ausdrücklich durch `html`; `check.sh` beweist es mit einer `hosts.yaml` voller `<`, `>`, `"`, `'` und `&` [M]. Jede Zahl im Text ist per Test mit dem Code abgeglichen, ebenso die Liste der Schritte, die `robots.txt` lesen.
-2. **User-Agent in Produktion:** `<Name>/<Commit> (+https://<Domain>/about/crawler)` für jeden Dienst, der ihn liest; `dev` ohne Release. `gateway` bleibt unverändert und setzt den Wert schon auf jede Anfrage und für GDAL [P]. **Offen (Q8):** `release.sh` reicht den Commit nicht an Compose weiter; die Dauerdienste trügen heute `dev`.
+2. **User-Agent in Produktion:** `<Name>/<Commit> (+https://<Domain>/about/crawler)` für jeden Dienst, der ihn liest; `dev` ohne Release. `gateway` bleibt unverändert und setzt den Wert schon auf jede Anfrage und für GDAL [P]. `release.sh` setzt den Commit beim Tausch der Dauerdienste (Q8 = 1).
 3. **Proxy:** Route `/about/crawler`, offen auch während der Sperre (Q5 = 1). Der Gleichlauf-Test mit `vite.config.ts` bleibt so streng wie vorher; statische Seiten stehen in einer geschlossenen Liste und dürfen nur ihre eine Datei ausliefern.
 4. **Handbuch** (`docs/betrieb.md` §11): eine Ausgangsadresse, keine Rotation, keine zweite Adresse; IPv4 bevorzugt, auch auf dem Rechner (`/etc/gai.conf`, Q7 = 1). **Go-Live** §10.2 N1–N10: Name fest, Funktionsadresse, eigener Name des Servers mit `A`/`AAAA` (vor §10 Schritt 4), Antwort O4, PTR, Prüfbefehl (vor dem ersten Deploy), Seite, User-Agent, Sperre privater Netze aus den Diensten (Abnahme 9.1 Punkt 9).
 5. **Befund für die Reihenfolge:** Der Takt des `harvester` ruft ab dem ersten Deploy Quellen ab. „Vor dem ersten Harvest vom Server“ heißt darum „vor dem ersten Deploy“ (Name, O4, Reverse-DNS).
@@ -25,7 +25,7 @@ Belegstufen wie in `adr/0042`: **M** in dieser Sitzung gemessen, **P** im Repo g
 |---|---|---|
 | Infoseite | `deploy/proxy/about/crawler.html` | gebaut, mit Caddy geprüft (§5) |
 | Route, Ausnahme von der Sperre, Mounts | `deploy/proxy/Caddyfile`, `compose.prod.yaml` | gebaut |
-| User-Agent | `compose.prod.yaml` | gebaut; Fassung hängt an Q8 |
+| User-Agent | `compose.prod.yaml`, eine Zeile in `deploy/release.sh` | gebaut (Q8 = 1) |
 | Pflichtwerte und ihre Form | `.env.prod.example`, `deploy/check-secrets.sh` | gebaut |
 | Gleichlauf-Test, Seitentest | `test_proxy.py`, `test_crawler_page.py` | gebaut |
 | Sperre privater Netze für alle Dienste | `test_compose_prod.py`; Go-Live N9 | gebaut |
@@ -48,7 +48,7 @@ Belegstufen wie in `adr/0042`: **M** in dieser Sitzung gemessen, **P** im Repo g
 | `hosts.yaml` | 12 Hosts; `reason` nennt interne Verweise und einen Personennamen | auf der Seite nur Host, Verbindungen, Abstand, Zeitlimit |
 | Netze | nur `proxy` am IPv6-Netz `edge`; alle anderen nur IPv4 | Anfragen an Quellen gehen über die IPv4 des Servers hinaus [A] |
 | `DOCKER-USER` | sperrt private Netze für Pakete aus `docker0` und `br-+` (M6-05) | ein Dienst mit `network_mode: host` oder eigener Brücke umginge sie; jetzt per Test ausgeschlossen |
-| `release.sh` | checkt den Release im Betriebsklon aus (`activate`: `git checkout --detach` vor `dc up`), Compose läuft mit `--project-directory "$CHECKOUT"`; `test_deploy_release.py` prüft `HEAD` nach Deploy, Fehler und Rückweg. Seine Compose-Aufrufe lesen nur `compose.env`, die Images kommen über die Umgebung; `EARTHX_RELEASE_COMMIT` steht nur in `current.env` | Bedingung (b) aus Q4 erfüllt (§3.3); Fassung im User-Agent offen (Q8) |
+| `release.sh` | checkt den Release im Betriebsklon aus (`activate`: `git checkout --detach` vor `dc up`), Compose läuft mit `--project-directory "$CHECKOUT"`; `test_deploy_release.py` prüft `HEAD` nach Deploy, Fehler und Rückweg. Seine Compose-Aufrufe lesen nur `compose.env`, die Images kommen über die Umgebung; `EARTHX_RELEASE_COMMIT` steht nur in `current.env` | Bedingung (b) aus Q4 erfüllt (§3.3); Commit im User-Agent: Q8 = 1 (§7c) |
 | Sofortsperre eines Hosts | gibt es nicht; `blocked.yaml` blendet Einträge aus, sperrt keine Abrufe | Folge §9 |
 
 ## 3. Umsetzung
@@ -205,7 +205,7 @@ Erwartet: 52 Zeilen `ok`, darunter acht `Seite: …` und sieben `/about/crawler 
 - **Q6 = 2:** eigene Subdomain nur für den Server, Name als Variable; Grund: ein späteres CDN vor der Domain (F16) würde Reverse-DNS und Vorwärtseintrag trennen. Go-Live mit `A`/`AAAA`, PTR beim Hoster und Prüfbefehl (N3, N5, N6).
 - **Q7 = 1.**
 
-## 7b. Neue Rückfrage
+## 7b. Rückfragen aus der Umsetzung (beantwortet in §7c)
 
 **Q8 — Wie kommt der Commit des Release in den User-Agent der Dauerdienste?** Befund (§2): `release.sh` startet `api`, `tiler`, `worker`, `harvester` mit `compose.env` und den Images aus der Umgebung, nicht mit `current.env`; `EARTHX_RELEASE_COMMIT` fehlt dort, also trügen sie `…/dev (…)`. Nur Läufe mit `dc` aus dem Handbuch (Harvest-Schritte) trügen den Commit. `release.sh` fasse ich in M6-11 nicht an.
 1. Eine Zeile in `release.sh` (`use_images` exportiert auch `EARTHX_RELEASE_COMMIT`), in einem kleinen PR nach M6-08 und M6-09 oder mit deiner Erlaubnis hier; N8 prüft es **(Empfehlung)**
@@ -215,6 +215,24 @@ Erwartet: 52 Zeilen `ok`, darunter acht `Seite: …` und sieben `/about/crawler 
 **Q9 — Wie viele Prozesse teilen die Grenze je Host?** Befund aus dem Review (§4a): `compose.prod.yaml` setzt `EARTHX_SOURCE_INSTANCES: "1"` in `api` **und** `tiler` (M6-03). Nach M5-36 §5.1 ist der Wert die Zahl der Prozesse `api` und `tiler` **zusammen**; mit 1 nimmt jeder die volle Grenze, zusammen also das Doppelte (z. B. 12 statt 6 Verbindungen zu einem Host mit 6). Die Seite sagt deshalb heute „each keep to it on their own“.
 1. `"2"` in beiden, eine Zeile je Dienst und der Test von M6-03; jeder Prozess nimmt die Hälfte (mindestens 1). Die Seite sagt dann „together“ **(Empfehlung)**
 2. so lassen; die Seite bleibt bei „each on their own“
+
+## 7c. Antworten Otto (02.12.2026) und Umsetzung
+
+- **Probe `m6-11-proxy`** bei Otto (Stand `eea43dd9`): alle Prüfungen `ok`, `alles ok`.
+- **Q8 = 1, hier:** Erlaubnis für genau eine Änderung in `release.sh`. `activate` exportiert `EARTHX_RELEASE_COMMIT` vor dem Tausch der Dauerdienste; das gilt für Deploy, Rückweg nach einem roten Release, Rollback und die Probe. Drei Tests in `test_deploy_release.py` (die Attrappe von Docker zeichnet den Wert auf); ohne die Zeile werden sie rot. Sonst nichts an `release.sh`.
+- **Q9 = 1** unter der Bedingung, zu prüfen, welche Dienste die Grenze je Host **im Prozess** teilen. Befund [P]:
+
+| Dienst, Teil | Grenze aus `hosts.yaml` | geteilt über |
+|---|---|---|
+| `api` (Suche, Wolkenanteil) und `tiler` (Kacheln) | ja, `policy_from_registry` mit `EARTHX_SOURCE_INSTANCES`, Platz je Prozess (`ReadSlots`), ohne Abstand | **im Prozess** |
+| `api`, Kartenbilder (`map_image_route`) | ja, mit Abstand | Postgres (M5-37) |
+| `harvester` und alle Schritte von `discovery` (Harvest, Linkprüfung, Register, Anzeige-Probe, Health-Check, `materialize`) | ja, mit Abstand | Postgres (`source_gateway`) |
+| `worker`, Pyramidenbau | ja, mit Abstand (sonst 0,25 s) | Postgres (`HostTurns`) |
+| `worker`, Aufträge (Ausschnitte, Berechnungen; `read_access_for`) | **nein**: Vorgabe der `Policy`, 6 je Host und Auftrag | keiner (Folge §9) |
+| `api`, Ortssuche | eigener Wert, 1 Verbindung | im Prozess, nur `api` |
+
+  Damit ist die Zahl **2** (`api` und `tiler`, je ein Container). `compose.prod.yaml` setzt sie über einen Anker in beiden. Ein Test leitet sie ab: Er sucht per AST die Module, die `source_instances_from_env` aufrufen (`earthx.api.main`, `earthx.api.tiler`), dann die Dienste, deren Befehl eines davon startet, zählt deren Container (`deploy.replicas`, sonst 1) und verlangt genau diese Zahl in jedem davon und die Variable in keinem anderen Dienst. Gegenprobe: mit `"1"` zwei Tests rot. Bei einer Grenze unter 2 (heute ein Host mit 1) liest jeder der beiden mit 1, zusammen also 2; das melden `api` und `tiler` beim Start als Warnung (M5-36 §5.1).
+- **Seite:** sagt jetzt, wer über den Zähler in der Datenbank teilt, dass Kartenserver und Suchdienst die Grenze unter sich aufteilen (je mindestens 1), dass Aufträge Datendateien abseits der Tabelle mit höchstens 6 Verbindungen je Host und Auftrag lesen (Zahl per Test aus dem Code) und wo der Abstand gilt; dazu der Pyramidenbau in „What we fetch“. **Die Vorlage der Seite hat sich geändert, die Caddyfile nicht;** `check.sh` in der Sitzung: 52 × `ok`, `alles ok`.
 
 ## 8. Entscheidungen in der Umsetzung (Claude, gelten bis Otto widerspricht)
 
@@ -228,8 +246,7 @@ Erwartet: 52 Zeilen `ok`, darunter acht `Seite: …` und sieben `/about/crawler 
 |---|---|
 | `robots.txt`-Regeln auch für frühere Namen beachten (Liste früherer Tokens), bevor sich `EARTHX_PUBLIC_NAME` je ändert | Q1; `gateway` |
 | Ein Schalter, der einen Host sofort von allen Abrufen ausnimmt (heute nur über `hosts.yaml` mit bis zu 300 s Abstand) | Beschwerde eines Betreibers, `docs/betrieb.md` §11 |
-| Commit im User-Agent der Dauerdienste | Q8 |
-| Grenze je Host zwischen `api` und `tiler` teilen | Q9 |
+| Lesen der Datendateien in Aufträgen des `worker` (Ausschnitte, Berechnungen) an `hosts.yaml` binden: heute die Vorgabe der `Policy` (6 je Host und Auftrag), ohne Abstand und ohne gemeinsamen Zähler; die Seite sagt es so | §7c, Befund zu Q9 |
 
 ## 10. Quellen
 
