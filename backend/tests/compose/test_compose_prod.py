@@ -385,6 +385,12 @@ def test_a_placeholder_taken_out_is_caught() -> None:
     assert _required() - _placeholders(script) == {"EARTHX_SERVER_NAME"}
 
 
+def test_the_token_placeholder_taken_out_is_caught() -> None:
+    script = _ci_config_script().replace("EARTHX_CRAWLER_AGENT=ci ", "")
+    assert script != _ci_config_script()
+    assert _required() - _placeholders(script) == {"EARTHX_CRAWLER_AGENT"}
+
+
 # --- outbound requests (M6-11, docs/plans/m6/m6-11-ausgehende-ip.md) --------------------------------------------
 
 BACKEND = REPO / "backend"
@@ -481,7 +487,7 @@ def test_only_api_reaches_the_geocoder() -> None:
 
 
 USER_AGENT = re.compile(
-    r"\$\{EARTHX_PUBLIC_NAME:\?[^}]+\}/\$\{EARTHX_RELEASE_COMMIT:-dev\} \(\+https://\$\{EARTHX_DOMAIN:\?[^}]+\}/about/crawler\)"
+    r"\$\{EARTHX_CRAWLER_AGENT:\?[^}]+\}/\$\{EARTHX_RELEASE_COMMIT:-dev\} \(\+https://\$\{EARTHX_DOMAIN:\?[^}]+\}/about/crawler\)"
 )
 
 
@@ -513,13 +519,45 @@ def test_the_user_agent_passes_the_gateways_check_and_names_its_token() -> None:
     template = _environment("api")["EARTHX_USER_AGENT"]
     domain = "a-rather-long-name-of-a-platform.example.org"
     for commit in ("f" * 40, None):
-        values = {"EARTHX_PUBLIC_NAME": "Probe", "EARTHX_DOMAIN": domain}
+        values = {"EARTHX_PUBLIC_NAME": "Probe.Name", "EARTHX_CRAWLER_AGENT": "Probe", "EARTHX_DOMAIN": domain}
         if commit:
             values["EARTHX_RELEASE_COMMIT"] = commit
         agent = _interpolate(template, values)
         assert agent == f"Probe/{commit or 'dev'} (+https://{domain}/about/crawler)"
         assert check_user_agent(agent) == agent
         assert product_token(agent) == "Probe"
+
+
+# RFC 9309 §2.2.1: `identifier = 1*(%x2D / %x41-5A / %x5F / %x61-7A)`, the characters a robots.txt group may name.
+ROBOTS_IDENTIFIER = re.compile(r"[A-Za-z_-]+")
+
+
+def test_the_display_name_never_reaches_the_user_agent() -> None:
+    """A display name with a dot is no token of robots.txt; only EARTHX_CRAWLER_AGENT starts the User-Agent."""
+    from earthx.gateway.policy import product_token
+
+    template = _environment("api")["EARTHX_USER_AGENT"]
+    assert "EARTHX_PUBLIC_NAME" not in template
+    values = {"EARTHX_PUBLIC_NAME": "Some.Display-Name", "EARTHX_CRAWLER_AGENT": "SomeCrawler", "EARTHX_DOMAIN": "x.invalid"}
+    agent = _interpolate(template, values)
+    assert "Display" not in agent and "." not in agent.split("/", 1)[0]
+    assert ROBOTS_IDENTIFIER.fullmatch(product_token(agent))
+    assert agent.startswith("SomeCrawler/dev ")
+
+
+def test_the_token_is_required_apart_from_the_display_name() -> None:
+    assert {"EARTHX_PUBLIC_NAME", "EARTHX_CRAWLER_AGENT"} <= _required()
+    with pytest.raises(AssertionError, match="EARTHX_CRAWLER_AGENT is required"):
+        _interpolate(_environment("api")["EARTHX_USER_AGENT"], {"EARTHX_PUBLIC_NAME": "Name", "EARTHX_DOMAIN": "x.invalid"})
+
+
+def test_the_proxy_gets_the_name_and_the_token() -> None:
+    assert {"EARTHX_PUBLIC_NAME", "EARTHX_CRAWLER_AGENT"} <= set(PROD["proxy"]["environment"])
+
+
+def test_the_placeholder_of_the_token_in_the_ci_is_one_robots_txt_names() -> None:
+    placeholder = re.search(r"(?:^|\s)EARTHX_CRAWLER_AGENT=(\S+)", _ci_config_script(), re.M)
+    assert placeholder and ROBOTS_IDENTIFIER.fullmatch(placeholder[1])
 
 
 def _bypasses_the_egress_block(mode: str | None) -> bool:
