@@ -25,7 +25,9 @@ REBOOT_TIMER = DEPLOY / "systemd" / "earthx-reboot.timer.in"
 FIREWALL_UNIT = DEPLOY / "systemd" / "earthx-firewall.service"
 DOCKER_USER_UNIT = DEPLOY / "systemd" / "earthx-docker-user.service"
 CHECK_SECRETS = DEPLOY / "check-secrets.sh"
-SCRIPTS = [SETUP, DOCKER_USER, HW_EVENT, REBOOT, CHECK_SECRETS]
+RELEASE = DEPLOY / "release.sh"
+SHIP = DEPLOY / "ship.sh"
+SCRIPTS = [SETUP, DOCKER_USER, HW_EVENT, REBOOT, CHECK_SECRETS, RELEASE, SHIP]
 
 
 def text(path: Path) -> str:
@@ -56,7 +58,13 @@ def test_every_script_parses_and_stops_on_errors(path: Path) -> None:
 
 @pytest.mark.skipif(shutil.which("shellcheck") is None, reason="shellcheck is not installed")
 def test_shellcheck_finds_nothing() -> None:
-    subprocess.run(["shellcheck", "-x", *map(str, SCRIPTS)], check=True, cwd=DEPLOY)
+    # Findings differ between versions (0.11 in the session did not report SC2015 that the runner's did, M6-07), so
+    # a red run names the version and shows every finding.
+    version = subprocess.run(["shellcheck", "--version"], capture_output=True, text=True, check=False).stdout
+    result = subprocess.run(
+        ["shellcheck", "-x", *map(str, SCRIPTS)], capture_output=True, text=True, check=False, cwd=DEPLOY
+    )
+    assert result.returncode == 0, f"{version.strip()}\n\n{result.stdout}{result.stderr}"
 
 
 def test_every_file_setup_installs_is_in_the_repo() -> None:
@@ -78,7 +86,8 @@ PUBLIC_HOSTS = {
 @pytest.mark.parametrize("path", sorted(DEPLOY.rglob("*.*")), ids=lambda p: p.name)
 def test_no_address_host_name_or_secret_of_ours(path: Path) -> None:
     body = text(path)
-    hosts = set(re.findall(r"https?://([^/\s\"']+)", body))
+    # A shell variable (`https://$domain/health` in release.sh, M6-07) names no host in the file.
+    hosts = {host for host in re.findall(r"https?://([^/\s\"']+)", body) if not host.startswith("$")}
     assert hosts <= PUBLIC_HOSTS, hosts
     for literal in re.findall(r"\b\d{1,3}(?:\.\d{1,3}){3}\b", body):
         address = ipaddress.ip_address(literal)
@@ -253,6 +262,58 @@ def test_ssh_takes_keys_only_and_no_root() -> None:
     # Root login goes off only once the admin has a key and a password.
     assert source.index('die "$keys is empty') < source.index("00-earthx.conf")
     assert source.index("has no password") < source.index("00-earthx.conf")
+
+
+def _dropin(source: str) -> str:
+    """The SSH drop-in of step 4 as setup.sh writes it, with the variables of the script filled in."""
+    body = source.split("00-earthx.conf 0644 <<EOF; then\n", 1)[1].split("\nEOF\n", 1)[0]
+    for name in ("SSH_GROUP", "SERVICE_USER", "RELEASE_COMMAND"):
+        value = re.search(rf"^{name}=(.*)$", source, re.M).group(1)  # type: ignore[union-attr]
+        body = body.replace(f"${name}", value)
+    return body.replace("$CHECKOUTS", re.search(r"^CHECKOUTS=(.*)$", source, re.M).group(1))  # type: ignore[union-attr]
+
+
+def test_the_service_user_runs_only_release_sh_over_ssh() -> None:
+    """M6-07: the deploy key logs in as earthx; the drop-in forces release.sh for any key of it, at its end."""
+    source = text(SETUP)
+    dropin = _dropin(source)
+    match_block = dropin.split("\nMatch User earthx\n", 1)
+    assert len(match_block) == 2, "no Match block for earthx"
+    assert not re.search(r"^Match ", match_block[0], re.M), "the Match block is not the last part"
+    settings = [line.split() for line in match_block[1].splitlines() if line.strip() and not line.startswith("#")]
+    assert ["ForceCommand", "/srv/earthx/betrieb/deploy/release.sh"] in settings
+    for setting in (["PermitTTY", "no"], ["AllowTcpForwarding", "no"], ["X11Forwarding", "no"], ["PermitTunnel", "no"]):
+        assert setting in settings
+    assert 'usermod -aG "$SSH_GROUP" "$SERVICE_USER"' in source
+    # setup.sh reads the effect back from sshd and stops when release.sh is not forced.
+    assert 'grep -qx "forcecommand $RELEASE_COMMAND"' in source
+    assert 'sshd -T -C "user=$SERVICE_USER' in source
+    assert re.search(r'"\$DATA_DIR/ausgaben" "\$RELEASE_DIR"', source)
+    assert re.search(r"^RELEASE_DIR=\$DATA_DIR/release$", source, re.M)
+
+
+@pytest.mark.skipif(not Path("/usr/sbin/sshd").exists(), reason="sshd is not installed")
+def test_sshd_accepts_the_dropin_and_forces_release_sh_for_earthx(tmp_path: Path) -> None:
+    """The drop-in through sshd itself: syntax, and the effective values for earthx and for another user."""
+    subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(tmp_path / "host")], check=True)
+    dropin = tmp_path / "00-earthx.conf"
+    dropin.write_text(_dropin(text(SETUP)) + "\n", encoding="utf-8")
+    config = tmp_path / "sshd_config"
+    config.write_text(f"HostKey {tmp_path / 'host'}\nInclude {dropin}\n", encoding="utf-8")
+    subprocess.run(["/usr/sbin/sshd", "-t", "-f", str(config)], check=True)
+
+    def effective(user: str) -> str:
+        spec = f"user={user},host=runner,addr=192.0.2.1"
+        return subprocess.run(
+            ["/usr/sbin/sshd", "-T", "-f", str(config), "-C", spec], check=True, capture_output=True, text=True
+        ).stdout
+
+    deploy = effective("earthx")
+    assert "forcecommand /srv/earthx/betrieb/deploy/release.sh" in deploy
+    assert "permittty no" in deploy and "allowtcpforwarding no" in deploy
+    other = effective("admin")
+    assert "forcecommand" not in other or "forcecommand none" in other
+    assert "allowtcpforwarding local" in other
 
 
 def test_docker_comes_from_dockers_repository_with_a_checked_key() -> None:

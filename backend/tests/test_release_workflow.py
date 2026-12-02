@@ -199,6 +199,38 @@ def output_problems(wf: dict) -> list[str]:
     return [name for name in want if outputs[name] != f"${{{{ steps.refs.outputs.{name} }}}}"]
 
 
+DEPLOY_ENV = {
+    "DEPLOY_SSH_KEY": "${{ secrets.DEPLOY_SSH_KEY }}",
+    "DEPLOY_HOST": "${{ secrets.DEPLOY_HOST }}",
+    "DEPLOY_KNOWN_HOST": "${{ vars.DEPLOY_KNOWN_HOST }}",
+    "RELEASE_COMMIT": "${{ needs.images.outputs.commit }}",
+    **{f"IMAGE_{name.upper()}": f"${{{{ needs.images.outputs.{name} }}}}" for name in IMAGES},
+}
+
+
+def deploy_problems(wf: dict) -> list[str]:
+    """M6-07 PR 2: after images, skipped until EARTHX_DEPLOY is on, in production, read-only, deploy/ship.sh with its
+    values only through env and no other secret."""
+    job = wf["jobs"].get("deploy")
+    if job is None:
+        return ["no job deploy"]
+    problems = []
+    if job.get("needs") != "images":
+        problems.append("deploy must need images")
+    if job.get("if") != "vars.EARTHX_DEPLOY == 'on'":
+        problems.append("deploy must be switched on by the variable EARTHX_DEPLOY")
+    if job.get("environment") != "production":
+        problems.append("deploy must run in the environment production")
+    if len(job.get("steps") or []) != 2:
+        return [*problems, "deploy has exactly a checkout and deploy/ship.sh"]
+    checkout, ship = job["steps"]
+    if (checkout.get("with") or {}) != {"ref": "${{ needs.images.outputs.commit }}", "persist-credentials": False}:
+        problems.append("deploy must check out the commit of images, without the token")
+    if ship.get("run") != "deploy/ship.sh" or ship.get("env") != DEPLOY_ENV:
+        problems.append("deploy must run deploy/ship.sh with exactly its values")
+    return problems
+
+
 RULES = [
     trigger_problems,
     guard_problems,
@@ -211,6 +243,7 @@ RULES = [
     secret_problems,
     injection_problems,
     output_problems,
+    deploy_problems,
 ]
 
 
@@ -290,6 +323,13 @@ BREAKS = [
     (injection_problems, _inject),
     (injection_problems, _inject_script),
     (output_problems, lambda wf: wf["jobs"]["images"]["outputs"].pop("frontend")),
+    (deploy_problems, lambda wf: wf["jobs"]["deploy"].update({"if": "always()"})),
+    (deploy_problems, lambda wf: wf["jobs"]["deploy"].pop("environment")),
+    (deploy_problems, lambda wf: wf["jobs"]["deploy"].update(needs=[])),
+    (deploy_problems, lambda wf: wf["jobs"]["deploy"]["steps"][1]["env"].update(EXTRA="${{ secrets.OTHER }}")),
+    (deploy_problems, lambda wf: wf["jobs"]["deploy"]["steps"][1].update(run="deploy/ship.sh; ssh x")),
+    (deploy_problems, lambda wf: wf["jobs"]["deploy"]["steps"].append({"run": "env"})),
+    (permission_problems, lambda wf: wf["jobs"]["deploy"]["permissions"].update({"id-token": "write"})),
 ]
 
 

@@ -1,0 +1,455 @@
+{
+ "collection": {
+  "description": "Modellierte Wasserstandsauslenkung des operationellen Zirkulationsmodells des Bundesamtes für Seeschifffahrt und Hydrographie (BSH) in der Nord- und Ostsee (horizontale Auflösung ca. 5 km). Das Modell (HBM, HIROMB-BOOS-Modell) läuft viermal am Tag in einer Konfiguration mit einem feineren Gitter in der Deutschen Bucht und westlichen Ostsee (900 m Auflösung, separater Datensatz) und einem gröberen Gitter, das die gesamte Nord- und Ostsee abdeckt (5 km Auflösung, dieser Datensatz). Das Modell wird von aktuellen Wettervorhersagen des Deutschen Wetterdienstes (DWD) angetrieben. Genauere Informationen über die Modellkonfiguration sind in Brüning et al. (2021); https://doi.org/10.23784/HN118-01; zu finden.",
+  "earthx:access": {
+   "account": "none",
+   "account_provider": null,
+   "delivery": "download"
+  },
+  "earthx:category": "infrastructure",
+  "earthx:coverage_states": null,
+  "earthx:data_kind": "raster",
+  "earthx:distributions": [
+   {
+    "format": "XML",
+    "href": "https://gdi.bsh.de/de/feed/Modelled-Sea-Surface-Height-Above-Mean-Sea-Level-of-the-operational-circulation-model-of-BSH-in-the-North-and-Baltic-Sea-horizontal-resolution-ca-5-km-2025-07.xml",
+    "media_type": "application/xml",
+    "title": "Modellierte Wasserstandsauslenkung des operationellen Zirkulationsmodells des BSH in der Nord- und Ostsee (horizontale Auflösung ca. 5 km) 2025 07"
+   },
+   {
+    "format": "application/x-netcdf",
+    "href": "https://gdi.bsh.de/de/data/Modelled-Sea-Surface-Height-Above-Mean-Sea-Level-of-the-operational-circulation-model-of-BSH-in-the-North-and-Baltic-Sea-horizontal-resolution-ca-5-km-2025-07_0100_000_006.nc",
+    "media_type": "application/x-netcdf",
+    "title": "Modellierte Wasserstandsauslenkung des operationellen Zirkulationsmodells des BSH in der Nord- und Ostsee (horizontale Auflösung ca. 5 km) 2025 07"
+   },
+   {
+    "format": "application/x-netcdf",
+    "href": "https://gdi.bsh.de/de/data/Modelled-Sea-Surface-Height-Above-Mean-Sea-Level-of-the-operational-circulation-model-of-BSH-in-the-North-and-Baltic-Sea-horizontal-resolution-ca-5-km-2025-07_0106_000_006.nc",
+    "media_type": "application/x-netcdf",
+    "title": "Modellierte Wasserstandsauslenkung des operationellen Zirkulationsmodells des BSH in der Nord- und Ostsee (horizontale Auflösung ca. 5 km) 2025 07"
+   },
+   {
+    "format": "application/x-netcdf",
+    "href": "https://gdi.bsh.de/de/data/Modelled-Sea-Surface-Height-Above-Mean-Sea-Level-of-the-operational-circulation-model-of-BSH-in-the-North-and-Baltic-Sea-horizontal-resolution-ca-5-km-2025-07_0112_000_006.nc",
+    "media_type": "application/x-netcdf",
+    "title": "Modellierte Wasserstandsauslenkung des operationellen Zirkulationsmodells des BSH in der Nord- und Ostsee (horizontale Auflösung ca. 5 km) 2025 07"
+   },
+   {
+    "format": "application/x-netcdf",
+    "href": "https://gdi.bsh.de/de/data/Modelled-Sea-Surface-Height-Above-Mean-Sea-Level-of-the-operational-circulation-model-of-BSH-in-the-North-and-Baltic-Sea-horizontal-resolution-ca-5-km-2025-07_0118_000_006.nc",
+    "media_type": "application/x-netcdf",
+    "title": "Modellierte Wasserstandsauslenkung des operationellen Zirkulationsmodells des BSH in der Nord- und Ostsee (horizontale Auflösung ca. 5 km) 2025 07"
+   },
+   {
+    "format": "application/x-netcdf",
+    "href": "https://gdi.bsh.de/de/data/Modelled-Sea-Surface-Height-Above-Mean-Sea-Level-of-the-operational-circulation-model-of-BSH-in-the-North-and-Baltic-Sea-horizontal-resolution-ca-5-km-2025-07_0200_000_006.nc",
+    "media_type": "application/x-netcdf",
+    "title": "Modellierte Wasserstandsauslenkung des operationellen Zirkulationsmodells des BSH in der Nord- und Ostsee (horizontale Auflösung ca. 5 km) 2025 07"
+   },
+   {
+    "format": "application/x-netcdf",
+    "href": "https://gdi.bsh.de/de/data/Modelled-Sea-Surface-Height-Above-Mean-Sea-Level-of-the-operational-circulation-model-of-BSH-in-the-North-and-Baltic-Sea-horizontal-resolution-ca-5-km-2025-07_0206_000_006.nc",
+    "media_type": "application/x-netcdf",
+    "title": "Modellierte Wasserstandsauslenkung des operationellen Zirkulationsmodells des BSH in der Nord- und Ostsee (horizontale Auflösung ca. 5 km) 2025 07"
+   },
+   {
+    "format": "application/x-netcdf",
+    "href": "https://gdi.bsh.de/de/data/Modelled-Sea-Surface-Height-Above-Mean-Sea-Level-of-the-operational-circulation-model-of-BSH-in-the-North-and-Baltic-Sea-horizontal-resolution-ca-5-km-2025-07_0212_000_006.nc",
+    "media_type": "application/x-netcdf",
+    "title": "Modellierte Wasserstandsauslenkung des operationellen Zirkulationsmodells des BSH in der Nord- und Ostsee (horizontale Auflösung ca. 5 km) 2025 07"
+   },
+   {
+    "format": "application/x-netcdf",
+    "href": "https://gdi.bsh.de/de/data/Modelled-Sea-Surface-Height-Above-Mean-Sea-Level-of-the-operational-circulation-model-of-BSH-in-the-North-and-Baltic-Sea-horizontal-resolution-ca-5-km-2025-07_0218_000_006.nc",
+    "media_type": "application/x-netcdf",
+    "title": "Modellierte Wasserstandsauslenkung des operationellen Zirkulationsmodells des BSH in der Nord- und Ostsee (horizontale Auflösung ca. 5 km) 2025 07"
+   },
+   {
+    "format": "application/x-netcdf",
+    "href": "https://gdi.bsh.de/de/data/Modelled-Sea-Surface-Height-Above-Mean-Sea-Level-of-the-operational-circulation-model-of-BSH-in-the-North-and-Baltic-Sea-horizontal-resolution-ca-5-km-2025-07_0300_000_006.nc",
+    "media_type": "application/x-netcdf",
+    "title": "Modellierte Wasserstandsauslenkung des operationellen Zirkulationsmodells des BSH in der Nord- und Ostsee (horizontale Auflösung ca. 5 km) 2025 07"
+   },
+   {
+    "format": "application/x-netcdf",
+    "href": "https://gdi.bsh.de/de/data/Modelled-Sea-Surface-Height-Above-Mean-Sea-Level-of-the-operational-circulation-model-of-BSH-in-the-North-and-Baltic-Sea-horizontal-resolution-ca-5-km-2025-07_0306_000_006.nc",
+    "media_type": "application/x-netcdf",
+    "title": "Modellierte Wasserstandsauslenkung des operationellen Zirkulationsmodells des BSH in der Nord- und Ostsee (horizontale Auflösung ca. 5 km) 2025 07"
+   },
+   {
+    "format": "application/x-netcdf",
+    "href": "https://gdi.bsh.de/de/data/Modelled-Sea-Surface-Height-Above-Mean-Sea-Level-of-the-operational-circulation-model-of-BSH-in-the-North-and-Baltic-Sea-horizontal-resolution-ca-5-km-2025-07_0312_000_006.nc",
+    "media_type": "application/x-netcdf",
+    "title": "Modellierte Wasserstandsauslenkung des operationellen Zirkulationsmodells des BSH in der Nord- und Ostsee (horizontale Auflösung ca. 5 km) 2025 07"
+   },
+   {
+    "format": "application/x-netcdf",
+    "href": "https://gdi.bsh.de/de/data/Modelled-Sea-Surface-Height-Above-Mean-Sea-Level-of-the-operational-circulation-model-of-BSH-in-the-North-and-Baltic-Sea-horizontal-resolution-ca-5-km-2025-07_0318_000_006.nc",
+    "media_type": "application/x-netcdf",
+    "title": "Modellierte Wasserstandsauslenkung des operationellen Zirkulationsmodells des BSH in der Nord- und Ostsee (horizontale Auflösung ca. 5 km) 2025 07"
+   },
+   {
+    "format": "application/x-netcdf",
+    "href": "https://gdi.bsh.de/de/data/Modelled-Sea-Surface-Height-Above-Mean-Sea-Level-of-the-operational-circulation-model-of-BSH-in-the-North-and-Baltic-Sea-horizontal-resolution-ca-5-km-2025-07_0400_000_006.nc",
+    "media_type": "application/x-netcdf",
+    "title": "Modellierte Wasserstandsauslenkung des operationellen Zirkulationsmodells des BSH in der Nord- und Ostsee (horizontale Auflösung ca. 5 km) 2025 07"
+   },
+   {
+    "format": "application/x-netcdf",
+    "href": "https://gdi.bsh.de/de/data/Modelled-Sea-Surface-Height-Above-Mean-Sea-Level-of-the-operational-circulation-model-of-BSH-in-the-North-and-Baltic-Sea-horizontal-resolution-ca-5-km-2025-07_0406_000_006.nc",
+    "media_type": "application/x-netcdf",
+    "title": "Modellierte Wasserstandsauslenkung des operationellen Zirkulationsmodells des BSH in der Nord- und Ostsee (horizontale Auflösung ca. 5 km) 2025 07"
+   },
+   {
+    "format": "application/x-netcdf",
+    "href": "https://gdi.bsh.de/de/data/Modelled-Sea-Surface-Height-Above-Mean-Sea-Level-of-the-operational-circulation-model-of-BSH-in-the-North-and-Baltic-Sea-horizontal-resolution-ca-5-km-2025-07_0412_000_006.nc",
+    "media_type": "application/x-netcdf",
+    "title": "Modellierte Wasserstandsauslenkung des operationellen Zirkulationsmodells des BSH in der Nord- und Ostsee (horizontale Auflösung ca. 5 km) 2025 07"
+   },
+   {
+    "format": "application/x-netcdf",
+    "href": "https://gdi.bsh.de/de/data/Modelled-Sea-Surface-Height-Above-Mean-Sea-Level-of-the-operational-circulation-model-of-BSH-in-the-North-and-Baltic-Sea-horizontal-resolution-ca-5-km-2025-07_0418_000_006.nc",
+    "media_type": "application/x-netcdf",
+    "title": "Modellierte Wasserstandsauslenkung des operationellen Zirkulationsmodells des BSH in der Nord- und Ostsee (horizontale Auflösung ca. 5 km) 2025 07"
+   },
+   {
+    "format": "application/x-netcdf",
+    "href": "https://gdi.bsh.de/de/data/Modelled-Sea-Surface-Height-Above-Mean-Sea-Level-of-the-operational-circulation-model-of-BSH-in-the-North-and-Baltic-Sea-horizontal-resolution-ca-5-km-2025-07_0500_000_006.nc",
+    "media_type": "application/x-netcdf",
+    "title": "Modellierte Wasserstandsauslenkung des operationellen Zirkulationsmodells des BSH in der Nord- und Ostsee (horizontale Auflösung ca. 5 km) 2025 07"
+   },
+   {
+    "format": "application/x-netcdf",
+    "href": "https://gdi.bsh.de/de/data/Modelled-Sea-Surface-Height-Above-Mean-Sea-Level-of-the-operational-circulation-model-of-BSH-in-the-North-and-Baltic-Sea-horizontal-resolution-ca-5-km-2025-07_0506_000_006.nc",
+    "media_type": "application/x-netcdf",
+    "title": "Modellierte Wasserstandsauslenkung des operationellen Zirkulationsmodells des BSH in der Nord- und Ostsee (horizontale Auflösung ca. 5 km) 2025 07"
+   },
+   {
+    "format": "application/x-netcdf",
+    "href": "https://gdi.bsh.de/de/data/Modelled-Sea-Surface-Height-Above-Mean-Sea-Level-of-the-operational-circulation-model-of-BSH-in-the-North-and-Baltic-Sea-horizontal-resolution-ca-5-km-2025-07_0512_000_006.nc",
+    "media_type": "application/x-netcdf",
+    "title": "Modellierte Wasserstandsauslenkung des operationellen Zirkulationsmodells des BSH in der Nord- und Ostsee (horizontale Auflösung ca. 5 km) 2025 07"
+   },
+   {
+    "format": "application/x-netcdf",
+    "href": "https://gdi.bsh.de/de/data/Modelled-Sea-Surface-Height-Above-Mean-Sea-Level-of-the-operational-circulation-model-of-BSH-in-the-North-and-Baltic-Sea-horizontal-resolution-ca-5-km-2025-07_0518_000_006.nc",
+    "media_type": "application/x-netcdf",
+    "title": "Modellierte Wasserstandsauslenkung des operationellen Zirkulationsmodells des BSH in der Nord- und Ostsee (horizontale Auflösung ca. 5 km) 2025 07"
+   },
+   {
+    "format": "application/x-netcdf",
+    "href": "https://gdi.bsh.de/de/data/Modelled-Sea-Surface-Height-Above-Mean-Sea-Level-of-the-operational-circulation-model-of-BSH-in-the-North-and-Baltic-Sea-horizontal-resolution-ca-5-km-2025-07_0600_000_006.nc",
+    "media_type": "application/x-netcdf",
+    "title": "Modellierte Wasserstandsauslenkung des operationellen Zirkulationsmodells des BSH in der Nord- und Ostsee (horizontale Auflösung ca. 5 km) 2025 07"
+   },
+   {
+    "format": "application/x-netcdf",
+    "href": "https://gdi.bsh.de/de/data/Modelled-Sea-Surface-Height-Above-Mean-Sea-Level-of-the-operational-circulation-model-of-BSH-in-the-North-and-Baltic-Sea-horizontal-resolution-ca-5-km-2025-07_0606_000_006.nc",
+    "media_type": "application/x-netcdf",
+    "title": "Modellierte Wasserstandsauslenkung des operationellen Zirkulationsmodells des BSH in der Nord- und Ostsee (horizontale Auflösung ca. 5 km) 2025 07"
+   },
+   {
+    "format": "application/x-netcdf",
+    "href": "https://gdi.bsh.de/de/data/Modelled-Sea-Surface-Height-Above-Mean-Sea-Level-of-the-operational-circulation-model-of-BSH-in-the-North-and-Baltic-Sea-horizontal-resolution-ca-5-km-2025-07_0612_000_006.nc",
+    "media_type": "application/x-netcdf",
+    "title": "Modellierte Wasserstandsauslenkung des operationellen Zirkulationsmodells des BSH in der Nord- und Ostsee (horizontale Auflösung ca. 5 km) 2025 07"
+   },
+   {
+    "format": "application/x-netcdf",
+    "href": "https://gdi.bsh.de/de/data/Modelled-Sea-Surface-Height-Above-Mean-Sea-Level-of-the-operational-circulation-model-of-BSH-in-the-North-and-Baltic-Sea-horizontal-resolution-ca-5-km-2025-07_0618_000_006.nc",
+    "media_type": "application/x-netcdf",
+    "title": "Modellierte Wasserstandsauslenkung des operationellen Zirkulationsmodells des BSH in der Nord- und Ostsee (horizontale Auflösung ca. 5 km) 2025 07"
+   },
+   {
+    "format": "application/x-netcdf",
+    "href": "https://gdi.bsh.de/de/data/Modelled-Sea-Surface-Height-Above-Mean-Sea-Level-of-the-operational-circulation-model-of-BSH-in-the-North-and-Baltic-Sea-horizontal-resolution-ca-5-km-2025-07_0700_000_006.nc",
+    "media_type": "application/x-netcdf",
+    "title": "Modellierte Wasserstandsauslenkung des operationellen Zirkulationsmodells des BSH in der Nord- und Ostsee (horizontale Auflösung ca. 5 km) 2025 07"
+   },
+   {
+    "format": "application/x-netcdf",
+    "href": "https://gdi.bsh.de/de/data/Modelled-Sea-Surface-Height-Above-Mean-Sea-Level-of-the-operational-circulation-model-of-BSH-in-the-North-and-Baltic-Sea-horizontal-resolution-ca-5-km-2025-07_0706_000_006.nc",
+    "media_type": "application/x-netcdf",
+    "title": "Modellierte Wasserstandsauslenkung des operationellen Zirkulationsmodells des BSH in der Nord- und Ostsee (horizontale Auflösung ca. 5 km) 2025 07"
+   },
+   {
+    "format": "application/x-netcdf",
+    "href": "https://gdi.bsh.de/de/data/Modelled-Sea-Surface-Height-Above-Mean-Sea-Level-of-the-operational-circulation-model-of-BSH-in-the-North-and-Baltic-Sea-horizontal-resolution-ca-5-km-2025-07_0712_000_006.nc",
+    "media_type": "application/x-netcdf",
+    "title": "Modellierte Wasserstandsauslenkung des operationellen Zirkulationsmodells des BSH in der Nord- und Ostsee (horizontale Auflösung ca. 5 km) 2025 07"
+   },
+   {
+    "format": "application/x-netcdf",
+    "href": "https://gdi.bsh.de/de/data/Modelled-Sea-Surface-Height-Above-Mean-Sea-Level-of-the-operational-circulation-model-of-BSH-in-the-North-and-Baltic-Sea-horizontal-resolution-ca-5-km-2025-07_0718_000_006.nc",
+    "media_type": "application/x-netcdf",
+    "title": "Modellierte Wasserstandsauslenkung des operationellen Zirkulationsmodells des BSH in der Nord- und Ostsee (horizontale Auflösung ca. 5 km) 2025 07"
+   },
+   {
+    "format": "application/x-netcdf",
+    "href": "https://gdi.bsh.de/de/data/Modelled-Sea-Surface-Height-Above-Mean-Sea-Level-of-the-operational-circulation-model-of-BSH-in-the-North-and-Baltic-Sea-horizontal-resolution-ca-5-km-2025-07_0800_000_006.nc",
+    "media_type": "application/x-netcdf",
+    "title": "Modellierte Wasserstandsauslenkung des operationellen Zirkulationsmodells des BSH in der Nord- und Ostsee (horizontale Auflösung ca. 5 km) 2025 07"
+   },
+   {
+    "format": "application/x-netcdf",
+    "href": "https://gdi.bsh.de/de/data/Modelled-Sea-Surface-Height-Above-Mean-Sea-Level-of-the-operational-circulation-model-of-BSH-in-the-North-and-Baltic-Sea-horizontal-resolution-ca-5-km-2025-07_0806_000_006.nc",
+    "media_type": "application/x-netcdf",
+    "title": "Modellierte Wasserstandsauslenkung des operationellen Zirkulationsmodells des BSH in der Nord- und Ostsee (horizontale Auflösung ca. 5 km) 2025 07"
+   },
+   {
+    "format": "application/x-netcdf",
+    "href": "https://gdi.bsh.de/de/data/Modelled-Sea-Surface-Height-Above-Mean-Sea-Level-of-the-operational-circulation-model-of-BSH-in-the-North-and-Baltic-Sea-horizontal-resolution-ca-5-km-2025-07_0812_000_006.nc",
+    "media_type": "application/x-netcdf",
+    "title": "Modellierte Wasserstandsauslenkung des operationellen Zirkulationsmodells des BSH in der Nord- und Ostsee (horizontale Auflösung ca. 5 km) 2025 07"
+   },
+   {
+    "format": "application/x-netcdf",
+    "href": "https://gdi.bsh.de/de/data/Modelled-Sea-Surface-Height-Above-Mean-Sea-Level-of-the-operational-circulation-model-of-BSH-in-the-North-and-Baltic-Sea-horizontal-resolution-ca-5-km-2025-07_0818_000_006.nc",
+    "media_type": "application/x-netcdf",
+    "title": "Modellierte Wasserstandsauslenkung des operationellen Zirkulationsmodells des BSH in der Nord- und Ostsee (horizontale Auflösung ca. 5 km) 2025 07"
+   },
+   {
+    "format": "application/x-netcdf",
+    "href": "https://gdi.bsh.de/de/data/Modelled-Sea-Surface-Height-Above-Mean-Sea-Level-of-the-operational-circulation-model-of-BSH-in-the-North-and-Baltic-Sea-horizontal-resolution-ca-5-km-2025-07_0900_000_006.nc",
+    "media_type": "application/x-netcdf",
+    "title": "Modellierte Wasserstandsauslenkung des operationellen Zirkulationsmodells des BSH in der Nord- und Ostsee (horizontale Auflösung ca. 5 km) 2025 07"
+   },
+   {
+    "format": "application/x-netcdf",
+    "href": "https://gdi.bsh.de/de/data/Modelled-Sea-Surface-Height-Above-Mean-Sea-Level-of-the-operational-circulation-model-of-BSH-in-the-North-and-Baltic-Sea-horizontal-resolution-ca-5-km-2025-07_0906_000_006.nc",
+    "media_type": "application/x-netcdf",
+    "title": "Modellierte Wasserstandsauslenkung des operationellen Zirkulationsmodells des BSH in der Nord- und Ostsee (horizontale Auflösung ca. 5 km) 2025 07"
+   },
+   {
+    "format": "application/x-netcdf",
+    "href": "https://gdi.bsh.de/de/data/Modelled-Sea-Surface-Height-Above-Mean-Sea-Level-of-the-operational-circulation-model-of-BSH-in-the-North-and-Baltic-Sea-horizontal-resolution-ca-5-km-2025-07_0912_000_006.nc",
+    "media_type": "application/x-netcdf",
+    "title": "Modellierte Wasserstandsauslenkung des operationellen Zirkulationsmodells des BSH in der Nord- und Ostsee (horizontale Auflösung ca. 5 km) 2025 07"
+   },
+   {
+    "format": "application/x-netcdf",
+    "href": "https://gdi.bsh.de/de/data/Modelled-Sea-Surface-Height-Above-Mean-Sea-Level-of-the-operational-circulation-model-of-BSH-in-the-North-and-Baltic-Sea-horizontal-resolution-ca-5-km-2025-07_0918_000_006.nc",
+    "media_type": "application/x-netcdf",
+    "title": "Modellierte Wasserstandsauslenkung des operationellen Zirkulationsmodells des BSH in der Nord- und Ostsee (horizontale Auflösung ca. 5 km) 2025 07"
+   },
+   {
+    "format": "application/x-netcdf",
+    "href": "https://gdi.bsh.de/de/data/Modelled-Sea-Surface-Height-Above-Mean-Sea-Level-of-the-operational-circulation-model-of-BSH-in-the-North-and-Baltic-Sea-horizontal-resolution-ca-5-km-2025-07_1000_000_006.nc",
+    "media_type": "application/x-netcdf",
+    "title": "Modellierte Wasserstandsauslenkung des operationellen Zirkulationsmodells des BSH in der Nord- und Ostsee (horizontale Auflösung ca. 5 km) 2025 07"
+   },
+   {
+    "format": "application/x-netcdf",
+    "href": "https://gdi.bsh.de/de/data/Modelled-Sea-Surface-Height-Above-Mean-Sea-Level-of-the-operational-circulation-model-of-BSH-in-the-North-and-Baltic-Sea-horizontal-resolution-ca-5-km-2025-07_1006_000_006.nc",
+    "media_type": "application/x-netcdf",
+    "title": "Modellierte Wasserstandsauslenkung des operationellen Zirkulationsmodells des BSH in der Nord- und Ostsee (horizontale Auflösung ca. 5 km) 2025 07"
+   },
+   {
+    "format": "application/x-netcdf",
+    "href": "https://gdi.bsh.de/de/data/Modelled-Sea-Surface-Height-Above-Mean-Sea-Level-of-the-operational-circulation-model-of-BSH-in-the-North-and-Baltic-Sea-horizontal-resolution-ca-5-km-2025-07_1012_000_006.nc",
+    "media_type": "application/x-netcdf",
+    "title": "Modellierte Wasserstandsauslenkung des operationellen Zirkulationsmodells des BSH in der Nord- und Ostsee (horizontale Auflösung ca. 5 km) 2025 07"
+   },
+   {
+    "format": "application/x-netcdf",
+    "href": "https://gdi.bsh.de/de/data/Modelled-Sea-Surface-Height-Above-Mean-Sea-Level-of-the-operational-circulation-model-of-BSH-in-the-North-and-Baltic-Sea-horizontal-resolution-ca-5-km-2025-07_1018_000_006.nc",
+    "media_type": "application/x-netcdf",
+    "title": "Modellierte Wasserstandsauslenkung des operationellen Zirkulationsmodells des BSH in der Nord- und Ostsee (horizontale Auflösung ca. 5 km) 2025 07"
+   },
+   {
+    "format": "application/x-netcdf",
+    "href": "https://gdi.bsh.de/de/data/Modelled-Sea-Surface-Height-Above-Mean-Sea-Level-of-the-operational-circulation-model-of-BSH-in-the-North-and-Baltic-Sea-horizontal-resolution-ca-5-km-2025-07_1100_000_006.nc",
+    "media_type": "application/x-netcdf",
+    "title": "Modellierte Wasserstandsauslenkung des operationellen Zirkulationsmodells des BSH in der Nord- und Ostsee (horizontale Auflösung ca. 5 km) 2025 07"
+   },
+   {
+    "format": "application/x-netcdf",
+    "href": "https://gdi.bsh.de/de/data/Modelled-Sea-Surface-Height-Above-Mean-Sea-Level-of-the-operational-circulation-model-of-BSH-in-the-North-and-Baltic-Sea-horizontal-resolution-ca-5-km-2025-07_1106_000_006.nc",
+    "media_type": "application/x-netcdf",
+    "title": "Modellierte Wasserstandsauslenkung des operationellen Zirkulationsmodells des BSH in der Nord- und Ostsee (horizontale Auflösung ca. 5 km) 2025 07"
+   },
+   {
+    "format": "application/x-netcdf",
+    "href": "https://gdi.bsh.de/de/data/Modelled-Sea-Surface-Height-Above-Mean-Sea-Level-of-the-operational-circulation-model-of-BSH-in-the-North-and-Baltic-Sea-horizontal-resolution-ca-5-km-2025-07_1112_000_006.nc",
+    "media_type": "application/x-netcdf",
+    "title": "Modellierte Wasserstandsauslenkung des operationellen Zirkulationsmodells des BSH in der Nord- und Ostsee (horizontale Auflösung ca. 5 km) 2025 07"
+   },
+   {
+    "format": "application/x-netcdf",
+    "href": "https://gdi.bsh.de/de/data/Modelled-Sea-Surface-Height-Above-Mean-Sea-Level-of-the-operational-circulation-model-of-BSH-in-the-North-and-Baltic-Sea-horizontal-resolution-ca-5-km-2025-07_1118_000_006.nc",
+    "media_type": "application/x-netcdf",
+    "title": "Modellierte Wasserstandsauslenkung des operationellen Zirkulationsmodells des BSH in der Nord- und Ostsee (horizontale Auflösung ca. 5 km) 2025 07"
+   },
+   {
+    "format": "application/x-netcdf",
+    "href": "https://gdi.bsh.de/de/data/Modelled-Sea-Surface-Height-Above-Mean-Sea-Level-of-the-operational-circulation-model-of-BSH-in-the-North-and-Baltic-Sea-horizontal-resolution-ca-5-km-2025-07_1200_000_006.nc",
+    "media_type": "application/x-netcdf",
+    "title": "Modellierte Wasserstandsauslenkung des operationellen Zirkulationsmodells des BSH in der Nord- und Ostsee (horizontale Auflösung ca. 5 km) 2025 07"
+   },
+   {
+    "format": "application/x-netcdf",
+    "href": "https://gdi.bsh.de/de/data/Modelled-Sea-Surface-Height-Above-Mean-Sea-Level-of-the-operational-circulation-model-of-BSH-in-the-North-and-Baltic-Sea-horizontal-resolution-ca-5-km-2025-07_1206_000_006.nc",
+    "media_type": "application/x-netcdf",
+    "title": "Modellierte Wasserstandsauslenkung des operationellen Zirkulationsmodells des BSH in der Nord- und Ostsee (horizontale Auflösung ca. 5 km) 2025 07"
+   },
+   {
+    "format": "application/x-netcdf",
+    "href": "https://gdi.bsh.de/de/data/Modelled-Sea-Surface-Height-Above-Mean-Sea-Level-of-the-operational-circulation-model-of-BSH-in-the-North-and-Baltic-Sea-horizontal-resolution-ca-5-km-2025-07_1212_000_006.nc",
+    "media_type": "application/x-netcdf",
+    "title": "Modellierte Wasserstandsauslenkung des operationellen Zirkulationsmodells des BSH in der Nord- und Ostsee (horizontale Auflösung ca. 5 km) 2025 07"
+   },
+   {
+    "format": "application/x-netcdf",
+    "href": "https://gdi.bsh.de/de/data/Modelled-Sea-Surface-Height-Above-Mean-Sea-Level-of-the-operational-circulation-model-of-BSH-in-the-North-and-Baltic-Sea-horizontal-resolution-ca-5-km-2025-07_1218_000_006.nc",
+    "media_type": "application/x-netcdf",
+    "title": "Modellierte Wasserstandsauslenkung des operationellen Zirkulationsmodells des BSH in der Nord- und Ostsee (horizontale Auflösung ca. 5 km) 2025 07"
+   },
+   {
+    "format": "application/x-netcdf",
+    "href": "https://gdi.bsh.de/de/data/Modelled-Sea-Surface-Height-Above-Mean-Sea-Level-of-the-operational-circulation-model-of-BSH-in-the-North-and-Baltic-Sea-horizontal-resolution-ca-5-km-2025-07_1300_000_006.nc",
+    "media_type": "application/x-netcdf",
+    "title": "Modellierte Wasserstandsauslenkung des operationellen Zirkulationsmodells des BSH in der Nord- und Ostsee (horizontale Auflösung ca. 5 km) 2025 07"
+   }
+  ],
+  "earthx:entry": "listed",
+  "earthx:extent_basis": "source",
+  "earthx:legal_note": null,
+  "earthx:legal_status": "cleared",
+  "earthx:license_flags": {
+   "attribution_modified": "© Bundesamt für Seeschifffahrt und Hydrographie (BSH) (modified)",
+   "attribution_required": true,
+   "attribution_unmodified": "© Bundesamt für Seeschifffahrt und Hydrographie (BSH)",
+   "commercial_use": true,
+   "derivatives": true,
+   "distribution": true,
+   "name": "Creative Commons Attribution (ohne Versionsangabe)",
+   "share_alike": false,
+   "spdx_id": null,
+   "terms_notice": null,
+   "terms_url": null,
+   "tier": "catalog",
+   "url": "https://creativecommons.org/licenses/"
+  },
+  "earthx:listing": {
+   "approved_on": "2026-11-23",
+   "license_rule": "govdata/Bundesamt für Seeschifffahrt und Hydrographie (BSH)/cc-by",
+   "publisher": "Bundesamt für Seeschifffahrt und Hydrographie (BSH)",
+   "source_id": "govdata",
+   "source_key": "0b0ec3c5-5377-4f9a-bde6-c03fa53b43a0",
+   "source_rank": 3,
+   "source_url": "https://www.govdata.de/suche/daten/modellierte-wasserstandsauslenkung-des-operationellen-zirkulationsmodells-des-bsh-in-de-2025-07bc5a0"
+  },
+  "earthx:maturity": "stable",
+  "extent": {
+   "spatial": {
+    "bbox": [
+     [
+      -4.042,
+      48.575,
+      30.375,
+      65.875
+     ]
+    ]
+   },
+   "temporal": {
+    "interval": [
+     [
+      null,
+      null
+     ]
+    ]
+   }
+  },
+  "id": "govdata.0b0ec3c5-5377-4f9a-bde6-c03fa53b43a0",
+  "keywords": [
+   "bsh",
+   "bundesamt-für-seeschifffahrt-und-hydrographie",
+   "federal-maritime-and-hydrographic-agency",
+   "national",
+   "nordsee-außer-deutsche-bucht",
+   "north-sea-except-german-bight",
+   "open-data",
+   "operational-model-forecast",
+   "operationelle-modellvorhersage"
+  ],
+  "license": "proprietary",
+  "links": [
+   {
+    "href": "https://www.govdata.de/suche/daten/modellierte-wasserstandsauslenkung-des-operationellen-zirkulationsmodells-des-bsh-in-de-2025-07bc5a0",
+    "rel": "via",
+    "title": "Source"
+   },
+   {
+    "href": "https://creativecommons.org/licenses/",
+    "rel": "license",
+    "title": "Creative Commons Attribution (ohne Versionsangabe)"
+   }
+  ],
+  "providers": [
+   {
+    "name": "Bundesamt für Seeschifffahrt und Hydrographie (BSH)",
+    "roles": [
+     "licensor"
+    ]
+   }
+  ],
+  "stac_extensions": [],
+  "stac_version": "1.0.0",
+  "title": "Modellierte Wasserstandsauslenkung des operationellen Zirkulationsmodells des BSH in der Nord- und Ostsee (horizontale Auflösung ca. 5 km) 2025 07",
+  "type": "Collection"
+ },
+ "items": [],
+ "verify": {
+  "account": "none",
+  "checked_on": "2026-12-01",
+  "data_region": null,
+  "files": [
+   {
+    "accept_ranges": "bytes",
+    "cors": "any",
+    "final_host": "gdi.bsh.de",
+    "format": {
+     "format": "hdf5"
+    },
+    "href": "https://gdi.bsh.de/de/data/Modelled-Sea-Surface-Height-Above-Mean-Sea-Level-of-the-operational-circulation-model-of-BSH-in-the-North-and-Baltic-Sea-horizontal-resolution-ca-5-km-2025-07_0100_000_006.nc",
+    "length": 1016190,
+    "media_type": "application/x-netcdf",
+    "outcome": "passed",
+    "partial": true,
+    "reason": "ok",
+    "status": 206
+   },
+   {
+    "accept_ranges": "bytes",
+    "cors": "any",
+    "final_host": "gdi.bsh.de",
+    "format": {
+     "format": "hdf5"
+    },
+    "href": "https://gdi.bsh.de/de/data/Modelled-Sea-Surface-Height-Above-Mean-Sea-Level-of-the-operational-circulation-model-of-BSH-in-the-North-and-Baltic-Sea-horizontal-resolution-ca-5-km-2025-07_0106_000_006.nc",
+    "length": 1008503,
+    "media_type": "application/x-netcdf",
+    "outcome": "passed",
+    "partial": true,
+    "reason": "ok",
+    "status": 206
+   },
+   {
+    "accept_ranges": "bytes",
+    "cors": "any",
+    "final_host": "gdi.bsh.de",
+    "format": {
+     "format": "hdf5"
+    },
+    "href": "https://gdi.bsh.de/de/data/Modelled-Sea-Surface-Height-Above-Mean-Sea-Level-of-the-operational-circulation-model-of-BSH-in-the-North-and-Baltic-Sea-horizontal-resolution-ca-5-km-2025-07_0112_000_006.nc",
+    "length": 989144,
+    "media_type": "application/x-netcdf",
+    "outcome": "passed",
+    "partial": true,
+    "reason": "ok",
+    "status": 206
+   }
+  ],
+  "items": 0
+ }
+}
