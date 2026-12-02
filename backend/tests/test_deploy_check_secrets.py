@@ -516,6 +516,7 @@ MONITORING_FILES = {
     "monitoring/watch_warning_heartbeat_url",
     "monitoring/harvest_heartbeat_url",
     "monitoring/ntfy_topic",
+    "monitoring/beszel_hub_key",
 }
 
 
@@ -524,7 +525,7 @@ def test_the_files_of_the_host_are_the_ones_the_backup_reads_and_none_compose_mo
     assert not set(host) & set(_script_array("SECRET_FILES"))
     backup = (REPO / "deploy" / "backup" / "earthx-backup.sh").read_text(encoding="utf-8")
     read = set(re.findall(r"\b((?:backup|monitoring)/[a-z0-9_]+)\b", backup))
-    # The rest are the files of the watcher and the harvest heartbeat (M6-09), checked against the watcher below.
+    # The rest are the files of the watcher, the harvest heartbeat and Beszel (M6-09), checked against them below.
     assert read == set(host) - MONITORING_FILES
     settings = set(re.findall(r"setting (EARTHX_[A-Z_]+)", backup))
     assert settings == set(_script_array("HOST_SETTINGS"))
@@ -537,7 +538,7 @@ def test_the_files_of_the_host_include_every_one_the_watcher_reads() -> None:
     names = set(re.findall(r"^signal (watch_[a-z]+) ", watch, re.M)) | {"harvest"}
     assert names == {"watch_critical", "watch_warning", "harvest"}
     assert {f"monitoring/{name}_heartbeat_url" for name in names} <= host
-    assert {f"monitoring/{name}_heartbeat_url" for name in names} | {"monitoring/ntfy_topic"} == MONITORING_FILES
+    assert {f"monitoring/{name}_heartbeat_url" for name in names} | {"monitoring/ntfy_topic", "monitoring/beszel_hub_key"} == MONITORING_FILES
     assert "monitoring/ntfy_topic" in host and "$SECRETS/monitoring/ntfy_topic" in watch
     assert "monitoring/beszel_hub_key" in host and "$SECRETS/monitoring/beszel_hub_key" in watch
     assert "/monitoring/beszel_hub_key" in (monitoring / "compose.yaml").read_text(encoding="utf-8")
