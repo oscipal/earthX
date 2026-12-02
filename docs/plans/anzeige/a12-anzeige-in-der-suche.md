@@ -879,6 +879,50 @@ haben keinen, §2.5a).
 1. Der Datensatz bleibt, „Map images“ geht (wie heute, wo der zuletzt gewählte Datensatz bleibt) **(Empfehlung)**
 2. Der zuletzt gewählte Eintrag bleibt, auch wenn es „Map images“ ist (braucht eine Merkgröße)
 
+## 10c. A12b PR 2: Ansicht, Ebene, Zuschnitt (Stand 02.12.2026)
+
+Gebaut auf dem Branch von PR 1. Was dabei festgelegt wurde, ohne dass der Plan es nennt:
+
+- **Ansicht:** Jede gewählte Zeile zeigt sofort ihr Bild (`mapImageView.ts`): eine eigene Schicht je Zeile, über den Ebenen und über „Search results“, die zuletzt
+  gewählte oben. „Höchstens eine Ansicht zugleich“ (§5.3) heißt hier: **eine** Ansicht für alle gewählten Zeilen, in der Seitenleiste (`MapImagesView`); sie geht
+  mit dem roten x oder mit dem Abwählen der letzten Zeile. Ein Bild, das eine Ebene mit derselben AOI hält, zeichnet die Ebene, nicht die Ansicht.
+- **AOI der Ansicht:** die AOI der Suche (`mapImages.aoi`), nicht die des Panels danach.
+- **Seitenleiste:** Die Ansicht der Kartenbilder geht vor der Ansicht der Szenen und den Einstellungen eines Ergebnisses, hinter den Attributen eines angeklickten
+  Objekts (A12b-F6). „Temporary“ steht, solange eine gewählte Zeile keine Ebene hat.
+- **„Add to layers“:** eine Ebene je gewählter Zeile ohne Ebene (gleicher Eintrag, gleiche AOI), die zuletzt gewählte oben; mit mehreren heißt der Knopf „Add all to
+  layers“. Ebenen derselben Zeile mit anderer AOI sind eine neue Ebene.
+- **Zuschnitt:** im Browser mit `earthx-clip` (`clipTileUrl`), die Route bleibt, die AOI steht in keiner Adresse. Die Ebene hat `restore.aoi` und
+  `cropToAoi: true`; „Zoom to layer“ passt auf die AOI.
+- **K5 (F6 = 2):** `display_unmodified` wird nicht zugeschnitten (`cropToAoi: false`); die Rasterquelle trägt `outline` (die AOI), die Karte zeichnet eine Linie über das
+  Bild mit dem Paint der AOI-Linie (`AOI_LINE_PAINT`, keine neue Farbe), die mit dem Auge der Ebene geht und nichts von ihrer Deckkraft nimmt. Das gilt in der Ansicht wie in
+  der Ebene.
+- **Punkt als AOI:** Ein Bild hat kein Raster, auf das ein Punkt zuschneiden könnte: Es steht ganz, ohne Zuschnitt und ohne Umriss; die Ebene merkt sich den Punkt
+  (A12b-F7).
+- **Permalink:** Ein Permalink hält die Rezeptur eines Jobs und die Karte (`permalink.ts`), keine Ebenen; es gibt nichts zu ändern.
+- **Angehalten:** „Add“ einzelner Einträge im Data catalogue (E-a) und „Addable only“ mit Bild (A12b-F8).
+- **Browser-Check:** `frontend/e2e/map-images-view.cjs` (neu).
+
+**A12b-F6 — Welche Ansicht hat die Seitenleiste, wenn eine Zeile gewählt ist und eine Ansicht von Szenen offen ist?**
+1. Die zuletzt gewählte Sache: die Kartenbilder, solange eine Zeile gewählt ist **(Empfehlung, gebaut)**
+2. Die Ansicht der Szenen bleibt, die Kartenbilder sind nur auf der Karte (ohne „Add to layers“)
+
+**A12b-F7 — AOI ist ein Punkt?**
+1. Das Bild bleibt ganz, ohne Zuschnitt und Umriss **(Empfehlung, gebaut)**
+2. Das Bild wird auf den Punkt zugeschnitten und verschwindet damit
+3. Eine Suche mit einem Punkt findet keine Kartenbilder
+
+**A12b-F8 — „Add“ einzelner Einträge im Data catalogue (E-a) und „Addable only“?** Der Plan (§5.1) nennt „Add“ neben „Show on map“, einen Datensatz mit der Marke „Map
+image“ in „Search and area“ und „Addable only“ mit Einträgen mit Bild. Offen ist, was er nicht sagt, und ein Teil geht mit der Schnittstelle von A12a nicht:
+- Wo der Zustand liegt: `earthx.datasets` hält Kennungen voller Datensätze und wirft unbekannte weg; ein aufgenommener Eintrag braucht einen eigenen Schlüssel mit
+  Kennung und Titel.
+- Wie die Suche damit läuft: `ids` (höchstens 1 000, mit `display`) hält die Treffer auf diese Einträge; wie sich ihre Zeilen mit denen von „Map images“ mischen, steht nirgends.
+- „Addable only“ heißt heute `entry=full`. `display` mit `entry=full` gibt `400`, und „voll oder gelistet mit Bild“ gibt es als Anfrage nicht (zwei Ordnungen, zwei Marken):
+  Es bräuchte eine Erweiterung der Schnittstelle (Stufe B, Backend) oder zwei Anfragen im Browser mit eigener Seitenfolge.
+1. Eigene Aufgabe A12b PR 3 nach Ihrer Antwort: Schlüssel `earthx.mapimages` (Kennung, Titel), Kachel mit Marke „Map image“, Suche mit `ids`, die Zeilen der Einträge
+   zuerst im Abschnitt „Map images“; „Addable only“ nimmt Einträge mit Bild über einen neuen Wert `entry=addable` der Collection Search (Backend) auf **(Empfehlung)**
+2. Wie 1, aber „Addable only“ bleibt bei `entry=full`; „Add“ steht an jeder Zeile mit Bild
+3. E-a entfällt; „Map images“ allein genügt (§2.1, E-b)
+
 ## 11. Risiken und Grenzen
 
 - **Synthetische Messung:** Verteilung und Menge in §2.5 sind erfunden. Ottos Prüflauf (§2.5a) zeigt eine günstigere

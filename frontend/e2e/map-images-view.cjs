@@ -168,10 +168,10 @@ async function check(browser, theme, viewport) {
 
   // 2. "Add to layers": one layer, marked, no "Temporary" any more; a second click adds nothing.
   if (await bar.count()) {
-    await bar.locator('button', { hasText: 'Add to layers' }).click();
+    await bar.locator('button', { hasText: /Add (all )?to layers/ }).click();
     await page.waitForTimeout(300);
     if (await bar.locator('.badge').count()) problems.push('"Temporary" stays after "Add to layers"');
-    await bar.locator('button', { hasText: 'Add to layers' }).click({ force: true });
+    await bar.locator('button', { hasText: /Add (all )?to layers/ }).click({ force: true });
   }
   const layers = await store((s) => s.getState().layers.map((l) => [l.name, l.derived, l.restore.cropToAoi, !!l.restore.aoi]));
   if (JSON.stringify(layers) !== JSON.stringify([['Cut map', 'map_image', true, true]])) problems.push(`the layers are ${JSON.stringify(layers)}`);
@@ -182,7 +182,7 @@ async function check(browser, theme, viewport) {
   const whole = tiles.whole.filter((t) => !meets(tileBox(t.z, t.x, t.y), AOI_BOX));
   if (tiles.whole.length === 0) problems.push('the map asked no tile of the entry of K5');
   if (whole.length === 0) problems.push('the entry of K5 was cut: no tile outside the AOI was asked');
-  if (await bar.count()) await bar.locator('button', { hasText: 'Add to layers' }).click();
+  if (await bar.count()) await bar.locator('button', { hasText: /Add (all )?to layers/ }).click();
   const after = await store((s) => s.getState().layers.map((l) => [l.name, l.restore.cropToAoi, l.overlays[0].outline ? 'outline' : 'none']));
   if (JSON.stringify(after) !== JSON.stringify([['Whole map', false, 'outline'], ['Cut map', true, 'none']])) problems.push(`the layers are ${JSON.stringify(after)}`);
 
