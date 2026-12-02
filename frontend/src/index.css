@@ -1808,6 +1808,13 @@ textarea:autofill {
 .dataset-toggle.add-dataset:hover {
   color: var(--text);
 }
+/* A single WMS (A12e): its title and the mark "WMS" side by side, so the tile stays one row high. */
+.dataset-toggle.wms-entry {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1);
+}
 /* Half the panel width: a long title wraps onto a second line (two at most); next
    to the maturity chip it keeps one, so the button stays one row high. */
 .dataset-toggle-title {
@@ -3432,9 +3439,6 @@ button.pm-open:hover {
 }
 .catalogue-entry[aria-current='true'] .catalogue-entry-name {
   color: var(--accent);
-}
-.catalogue-entry-name.plain {
-  cursor: default;
 }
 .catalogue-entry-title {
   overflow-wrap: anywhere;

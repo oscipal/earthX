@@ -61,9 +61,10 @@ async function firstBatch(
   }
 }
 
-// The first batch, for the area and dates of the search panel.
+// The first batch, for the area and dates of the search panel. With the tile "WMS" ticked all WMS are asked for (the single ones are in them);
+// else only the single WMS ticked, by `ids` (A12e, F6).
 export function searchMapImages(set: SetState, get: GetState): Promise<void> {
-  const { aoi, dateFrom, dateTo } = get();
+  const { aoi, dateFrom, dateTo, mapImagesPicked, wmsPickedIds } = get();
   const area = searchArea(aoi);
   const datetime = dateFrom || dateTo ? `${dateFrom ? `${dateFrom}T00:00:00Z` : '..'}/${dateTo ? `${dateTo}T23:59:59Z` : '..'}` : undefined;
   return firstBatch(
@@ -72,6 +73,7 @@ export function searchMapImages(set: SetState, get: GetState): Promise<void> {
     {
       ...(area.intersects ? { intersects: area.intersects } : area.bbox ? { bbox: area.bbox } : {}),
       ...(datetime ? { datetime } : {}),
+      ...(!mapImagesPicked && wmsPickedIds.length > 0 ? { ids: [...wmsPickedIds] } : {}),
     },
     aoi,
   );

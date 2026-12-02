@@ -209,6 +209,41 @@ export function saveMapImagesAdded(added: boolean): void {
   writeStored(MAP_IMAGES_KEY, added ? '1' : '0');
 }
 
+// The single WMS added in the Data catalogue (A12e, E3): their ids and titles in the order they were added, as JSON, so that a tile has its name
+// without asking. Not `earthx.datasets`, not `earthx.mapimages`. A blocked, missing or broken storage means none; an item without an id or a title
+// is left out, a second one with the same id too.
+const WMS_KEY = 'earthx.wms';
+// As many as the search takes by `ids` (`MAX_IDS` of `collection_search.py`).
+export const MAX_WMS = 1000;
+
+export interface WmsEntry {
+  id: string;
+  title: string;
+}
+
+export function loadAddedWms(): WmsEntry[] {
+  try {
+    const raw = window.localStorage.getItem(WMS_KEY);
+    const parsed: unknown = raw === null ? [] : JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const seen = new Set<string>();
+    return parsed
+      .flatMap((item: unknown) => {
+        const { id, title } = (item ?? {}) as { id?: unknown; title?: unknown };
+        if (typeof id !== 'string' || id === '' || typeof title !== 'string' || seen.has(id)) return [];
+        seen.add(id);
+        return [{ id, title }];
+      })
+      .slice(0, MAX_WMS);
+  } catch {
+    return [];
+  }
+}
+
+export function saveAddedWms(entries: readonly WmsEntry[]): void {
+  writeStored(WMS_KEY, JSON.stringify(entries.map(({ id, title }) => ({ id, title }))));
+}
+
 export function saveCollapsedGroups(ids: readonly string[]): void {
   writeStored(COLLAPSED_GROUPS_KEY, JSON.stringify(ids));
 }

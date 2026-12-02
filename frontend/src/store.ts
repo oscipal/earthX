@@ -71,7 +71,7 @@ import { lookRange, percentOfLook, type DisplayLook } from './displayLook';
 import type { BasemapId } from './basemaps';
 import type { OverlayId, Overlays } from './overlays';
 import type { Appearance, Projection, StyleFormat, Theme } from './preferences';
-import { DEFAULT_STYLE_FORMAT, loadMapImagesAdded, loadStyleFormat, saveMapImagesAdded, saveStyleFormat, loadAddedDatasets, loadAppearance, loadBasemap, loadOverlays, loadProjection, loadResultsOnMap, loadTerrain, loadTipLevel, migrateReliefBasemap, saveAddedDatasets, saveAppearance, saveBasemap, saveOverlays, saveProjection, saveResultsOnMap, saveTerrain, saveTipLevel, themeOf } from './preferences';
+import { DEFAULT_STYLE_FORMAT, loadAddedWms, loadMapImagesAdded, loadStyleFormat, MAX_WMS, saveAddedWms, saveMapImagesAdded, saveStyleFormat, type WmsEntry, loadAddedDatasets, loadAppearance, loadBasemap, loadOverlays, loadProjection, loadResultsOnMap, loadTerrain, loadTipLevel, migrateReliefBasemap, saveAddedDatasets, saveAppearance, saveBasemap, saveOverlays, saveProjection, saveResultsOnMap, saveTerrain, saveTipLevel, themeOf } from './preferences';
 import { setTipLevel, type TipLevel } from './tipLevel';
 import { layerBox } from './layerExtent';
 import { zoomTarget } from './zoomSelection';
@@ -1402,6 +1402,9 @@ function showSearchResults(set: SetState, get: GetState, ctx: SearchContext, kee
   });
 }
 
+// Whether a search asks for WMS (A12e, F6): the tile "WMS" or a single WMS is ticked.
+export const searchesWms = (s: Pick<AppState, 'mapImagesPicked' | 'wmsPickedIds'>): boolean => s.mapImagesPicked || s.wmsPickedIds.length > 0;
+
 // A new set of ticked datasets (M4-29): the results of the last search go, the
 // active dataset stays if it is still ticked, pinned layers are untouched.
 function applyDatasetSelection(
@@ -1410,6 +1413,7 @@ function applyDatasetSelection(
   selectedDatasetIds: string[],
   lastPickedDatasetId: string | null,
   mapImagesPicked: boolean = get().mapImagesPicked,
+  wmsPickedIds: string[] = get().wmsPickedIds,
 ): void {
   const s = get();
   const datasetId =
@@ -1420,6 +1424,7 @@ function applyDatasetSelection(
   set({
     selectedDatasetIds,
     mapImagesPicked,
+    wmsPickedIds,
     dateFrom: days.from,
     dateTo: days.to,
     lastPickedDatasetId: lastPickedDatasetId && selectedDatasetIds.includes(lastPickedDatasetId) ? lastPickedDatasetId : null,
@@ -1881,6 +1886,11 @@ export interface AppState {
   mapImages: MapImagesState;
   selectedMapImageIds: string[];
   mapImagesOpen: boolean;
+  // The single WMS added in the Data catalogue (A12e, E3): a tile each in "Search and area", after the datasets, in the order they were added. Per
+  // browser (`earthx.wms`).
+  wmsAdded: WmsEntry[];
+  // Those of them ticked, in the order they were ticked: a search asks for them by `ids` where the tile "WMS" is not ticked (F6).
+  wmsPickedIds: string[];
   // Whether the Data catalogue is open (UI-05 §4.1).
   catalogueOpen: boolean;
   // The categories of the Data catalogue in the order of its groups (M5-40 H4), loaded with the datasets; empty where the
@@ -1985,6 +1995,11 @@ export interface AppState {
   retryMapImages: () => Promise<void>;
   // The switcher of "Search results" shows the section "WMS" (true) or a dataset.
   showMapImagesSection: (open: boolean) => void;
+  // "Add" and "Remove" of a single WMS in the Data catalogue (A12e): like a dataset, not ticked by "Add", unticked by "Remove" with the results kept.
+  addWms: (entry: WmsEntry) => void;
+  removeWms: (id: string) => void;
+  // The tile of a single WMS: ticked like a dataset.
+  toggleWmsPicked: (id: string) => void;
   setMultiSelect: (on: boolean) => void;
   toggleCatalogue: () => void;
   setCatalogueFilter: (change: Partial<CatalogueFilterState>) => void;
@@ -2264,6 +2279,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   mapImages: NO_MAP_IMAGES,
   selectedMapImageIds: [],
   mapImagesOpen: false,
+  wmsAdded: loadAddedWms(),
+  wmsPickedIds: [],
   addedDatasetIds: [],
   revealedDataset: null,
   catalogueOpen: false,
@@ -2346,8 +2363,8 @@ export const useAppStore = create<AppState>((set, get) => ({
     const selectedDatasetIds = s.datasets
       .filter((d) => (d.id === id ? !ticked : keep.includes(d.id)))
       .map((d) => d.id);
-    // A click that picks exactly one entry drops "WMS" with the dataset before (A12b); with several allowed it stays.
-    applyDatasetSelection(set, get, selectedDatasetIds, ticked ? s.lastPickedDatasetId : id, s.multiSelect ? s.mapImagesPicked : false);
+    // A click that picks exactly one entry drops "WMS" and the single WMS with the dataset before (A12b, A12e); with several allowed they stay.
+    applyDatasetSelection(set, get, selectedDatasetIds, ticked ? s.lastPickedDatasetId : id, s.multiSelect ? s.mapImagesPicked : false, s.multiSelect ? s.wmsPickedIds : []);
   },
   // "WMS" is picked like a dataset (A12b): exactly one entry, or with "Select multiple datasets" beside the others.
   addMapImages: () => {
@@ -2367,7 +2384,8 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (!s.mapImagesAdded || s.searching || s.sceneLookupLoading) return;
     const picked = !s.mapImagesPicked;
     const keep = s.multiSelect || !picked ? s.selectedDatasetIds : [];
-    applyDatasetSelection(set, get, keep, keep.length > 0 && s.lastPickedDatasetId && keep.includes(s.lastPickedDatasetId) ? s.lastPickedDatasetId : null, picked);
+    const keepWms = s.multiSelect || !picked ? s.wmsPickedIds : [];
+    applyDatasetSelection(set, get, keep, keep.length > 0 && s.lastPickedDatasetId && keep.includes(s.lastPickedDatasetId) ? s.lastPickedDatasetId : null, picked, keepWms);
   },
   toggleMapImageSelected: (id) =>
     set((s) => ({ selectedMapImageIds: s.selectedMapImageIds.includes(id) ? s.selectedMapImageIds.filter((x) => x !== id) : [...s.selectedMapImageIds, id] })),
@@ -2387,15 +2405,48 @@ export const useAppStore = create<AppState>((set, get) => ({
   loadMoreMapImages: () => loadMoreMapImages(set, get),
   retryMapImages: () => retryMapImages(set, get),
   showMapImagesSection: (open) => set({ mapImagesOpen: open }),
+  addWms: (entry) => {
+    const s = get();
+    if (s.wmsAdded.some((x) => x.id === entry.id) || s.wmsAdded.length >= MAX_WMS) return;
+    const wmsAdded = [...s.wmsAdded, { id: entry.id, title: entry.title }];
+    saveAddedWms(wmsAdded);
+    set({ wmsAdded, revealedDataset: { id: entry.id, seq: (s.revealedDataset?.seq ?? 0) + 1 } });
+  },
+  removeWms: (id) => {
+    const s = get();
+    if (!s.wmsAdded.some((x) => x.id === id)) return;
+    if (s.wmsPickedIds.includes(id) && (s.searching || s.sceneLookupLoading)) return;
+    const wmsAdded = s.wmsAdded.filter((x) => x.id !== id);
+    saveAddedWms(wmsAdded);
+    set({ wmsAdded, wmsPickedIds: s.wmsPickedIds.filter((x) => x !== id) });
+  },
+  // Like the tile "WMS": a click without "Select multiple datasets" picks exactly this entry; a click on a ticked one drops it and keeps the rest.
+  toggleWmsPicked: (id) => {
+    const s = get();
+    if (!s.wmsAdded.some((x) => x.id === id) || s.searching || s.sceneLookupLoading) return;
+    const picked = !s.wmsPickedIds.includes(id);
+    if (!picked) {
+      applyDatasetSelection(set, get, s.selectedDatasetIds, s.lastPickedDatasetId, s.mapImagesPicked, s.wmsPickedIds.filter((x) => x !== id));
+      return;
+    }
+    if (s.multiSelect) applyDatasetSelection(set, get, s.selectedDatasetIds, s.lastPickedDatasetId, s.mapImagesPicked, [...s.wmsPickedIds, id]);
+    else applyDatasetSelection(set, get, [], null, false, [id]);
+  },
   // "Select multiple datasets" (M4-29). Switching it off keeps only the dataset
   // ticked last (or, if that one was switched off again, the active one) and
   // drops the rest; with nothing ticked nothing stays ticked.
   setMultiSelect: (on) => {
     const s = get();
     if (s.searching || s.sceneLookupLoading || on === s.multiSelect) return;
-    // "WMS" counts as one of the entries ticked (A12b); with one dataset and "WMS" it is the dataset that stays.
-    if (on || s.selectedDatasetIds.length + (s.mapImagesPicked ? 1 : 0) <= 1) {
+    // "WMS" and each single WMS count as entries ticked (A12b, A12e); with a dataset among them it is the dataset that stays. Without one, the tile
+    // "WMS" stays (the single ones are in it), else the single WMS ticked last.
+    if (on || s.selectedDatasetIds.length + (s.mapImagesPicked ? 1 : 0) + s.wmsPickedIds.length <= 1) {
       set({ multiSelect: on });
+      return;
+    }
+    if (s.selectedDatasetIds.length === 0) {
+      set({ multiSelect: false });
+      applyDatasetSelection(set, get, [], null, s.mapImagesPicked, s.mapImagesPicked ? [] : s.wmsPickedIds.slice(-1));
       return;
     }
     const keepId =
@@ -2405,7 +2456,7 @@ export const useAppStore = create<AppState>((set, get) => ({
           ? s.datasetId
           : s.selectedDatasetIds[0];
     set({ multiSelect: false });
-    applyDatasetSelection(set, get, [keepId], keepId, false);
+    applyDatasetSelection(set, get, [keepId], keepId, false, []);
   },
   toggleCatalogue: () => set((s) => ({ catalogueOpen: !s.catalogueOpen })),
   setCatalogueFilter: (change) => set((s) => ({ catalogueFilter: { ...s.catalogueFilter, ...change } })),
@@ -3876,7 +3927,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   runSearch: async () => {
     // One walk at a time (NM4-26): a second one would ask every page again while the first one goes on.
     if (get().searching) return;
-    const { aoi, dateFrom, dateTo, selectedDatasetIds, datasets, mapImagesPicked } = get();
+    const { aoi, dateFrom, dateTo, selectedDatasetIds, datasets } = get();
+    const wmsSearched = searchesWms(get());
     if (!aoi) {
       set({ error: 'Draw or search an area of interest first.' });
       return;
@@ -3884,7 +3936,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     // M3-10: every ticked dataset is asked at once, in one mixed search (M3-13).
     const chosen = viewableDatasets(datasets, selectedDatasetIds);
     // "WMS" (A12b) is asked beside them, or alone.
-    if (chosen.length === 0 && !mapImagesPicked) {
+    if (chosen.length === 0 && !wmsSearched) {
       const blocked = datasets.find((d) => selectedDatasetIds.includes(d.id));
       set({ error: blocked && !blocked.viewable ? `This dataset cannot be shown yet: ${blocked.reason}` : 'Choose a dataset to search.' });
       return;
@@ -3911,7 +3963,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       ...setResultsOnMap(true),
     });
     // The map images are asked beside the scenes and answer in their own section; `searching` ends with both.
-    const maps = mapImagesPicked ? searchMapImages(set, get) : null;
+    const maps = wmsSearched ? searchMapImages(set, get) : null;
     // "Clear all" or another step that drops the results may come before the answer.
     const gen = searchGen;
     try {

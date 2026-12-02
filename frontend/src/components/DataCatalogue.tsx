@@ -7,7 +7,7 @@
 
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 
-import { fetchCataloguePage, fetchCatalogueSearch, type CatalogueFilter } from '../api';
+import { fetchCataloguePage, fetchCatalogueSearch, fetchWmsCataloguePage, type CatalogueFilter } from '../api';
 import { LOCK_NEEDS_AOI } from '../aoiFilter';
 import {
   accountOf,
@@ -26,7 +26,7 @@ import {
 import type { BandClass } from '../bandClasses';
 import { datasetsFrom, maturityLabel, type DatasetOption } from '../datasets';
 import { CATALOGUE_ID } from '../dock';
-import { mapImageOf, SHOW_ON_MAP } from '../mapImage';
+import { mapImageOf, SHOW_ON_MAP, WMS_KIND } from '../mapImage';
 import { MAP_IMAGES_TITLE } from '../mapImageHits';
 import { vectorOf } from '../vector';
 import { useAppStore } from '../store';
@@ -90,8 +90,18 @@ function ShowOnMap({ dataset }: { dataset: DatasetOption }) {
   );
 }
 
+// "Add" or "Remove" of a single WMS (A12e, E3): wherever the entry is listed, in the group "WMS", in the group of its theme and in the hits (F4).
+// "Remove" waits while a search with it runs, as for a dataset.
+function WmsAction({ dataset }: { dataset: DatasetOption }) {
+  const added = useAppStore((s) => s.wmsAdded.some((x) => x.id === dataset.id));
+  const pickedWhileBusy = useAppStore((s) => s.wmsPickedIds.includes(dataset.id) && (s.searching || s.sceneLookupLoading));
+  const add = useAppStore((s) => s.addWms);
+  const remove = useAppStore((s) => s.removeWms);
+  return <AddOrRemove name={dataset.title} added={added} busy={pickedWhileBusy} onAdd={() => add({ id: dataset.id, title: dataset.title })} onRemove={() => remove(dataset.id)} />;
+}
+
 // "Add", "Remove", or the link to the source of a dataset that needs an account (W0); a listed entry its source and, with a map
-// image, "Show on map".
+// image, "Show on map", with a WMS block "Add" or "Remove" as well.
 function RowAction({ dataset }: { dataset: DatasetOption }) {
   const added = useAppStore((s) => s.addedDatasetIds.includes(dataset.id));
   const tickedWhileBusy = useAppStore(
@@ -109,6 +119,7 @@ function RowAction({ dataset }: { dataset: DatasetOption }) {
             Source
           </a>
         )}
+        {dataset.collection['earthx:display']?.kind === WMS_KIND && <WmsAction dataset={dataset} />}
       </>
     );
   }
@@ -248,37 +259,66 @@ const SEARCH_DELAY = 300;
 // The longest text the search takes (`catalog.search.MAX_QUERY_CHARS`).
 const MAX_SEARCH_CHARS = 200;
 
-// The fixed row "WMS" (A12b, F1, A12e), above the groups: "Add" puts the entry back into "Search and area", "Remove" takes it out, as for a dataset.
-function MapImagesRow() {
+// "Add" or "Remove" of an entry of "Search and area" that is not a dataset: the tile "WMS" and a single WMS. Locked while a search with it runs.
+function AddOrRemove({ name, added, busy, onAdd, onRemove }: { name: string; added: boolean; busy: boolean; onAdd: () => void; onRemove: () => void }) {
+  const reason = added && busy ? 'Wait until the search is finished' : null;
+  return (
+    <button
+      type="button"
+      className="btn catalogue-action"
+      aria-disabled={reason ? true : undefined}
+      aria-label={`${added ? 'Remove' : 'Add'} ${name}`}
+      data-tip-level={reason ? undefined : 'advanced'}
+      data-tip={reason ?? (added ? 'Remove from Search and area' : 'Add to Search and area')}
+      onClick={() => {
+        if (reason) return;
+        if (added) onRemove();
+        else onAdd();
+      }}
+    >
+      {added ? <TrashIcon lead size={14} /> : <PlusIcon lead size={14} />}
+      {added ? 'Remove' : 'Add'}
+    </button>
+  );
+}
+
+// What a WMS is, in the details of the row "WMS" (A12e, F3).
+const WMS_DESCRIPTION =
+  'A WMS (Web Map Service) is a service that draws map images on request. These are the providers’ own maps, shown as the provider draws them: for viewing only, without processing and without download.';
+
+// The row "WMS" (A12b F1, A12e): "Add" puts the tile back into "Search and area", "Remove" takes it out, as for a dataset; its name shows what a WMS is.
+function WmsTileRow({ current, onShow }: { current: boolean; onShow: () => void }) {
   const added = useAppStore((s) => s.mapImagesAdded);
   const pickedWhileBusy = useAppStore((s) => s.mapImagesPicked && (s.searching || s.sceneLookupLoading));
   const add = useAppStore((s) => s.addMapImages);
   const remove = useAppStore((s) => s.removeMapImages);
-  const reason = added && pickedWhileBusy ? 'Wait until the search is finished' : null;
   return (
-    <ul className="catalogue-entries" aria-label={MAP_IMAGES_TITLE}>
-      <li className="catalogue-entry">
-        <span className="catalogue-entry-name plain">
-          <span className="catalogue-entry-title">{MAP_IMAGES_TITLE}</span>
-        </span>
-        <button
-          type="button"
-          className="btn catalogue-action"
-          aria-disabled={reason ? true : undefined}
-          aria-label={`${added ? 'Remove' : 'Add'} ${MAP_IMAGES_TITLE}`}
-          data-tip-level={reason ? undefined : 'advanced'}
-          data-tip={reason ?? (added ? 'Remove from Search and area' : 'Add to Search and area')}
-          onClick={() => {
-            if (reason) return;
-            if (added) remove();
-            else add();
-          }}
-        >
-          {added ? <TrashIcon lead size={14} /> : <PlusIcon lead size={14} />}
-          {added ? 'Remove' : 'Add'}
-        </button>
-      </li>
-    </ul>
+    <li className="catalogue-entry" aria-current={current || undefined}>
+      <button type="button" className="catalogue-entry-name" onClick={onShow}>
+        <span className="catalogue-entry-title">{MAP_IMAGES_TITLE}</span>
+      </button>
+      <AddOrRemove name={MAP_IMAGES_TITLE} added={added} busy={pickedWhileBusy} onAdd={add} onRemove={remove} />
+    </li>
+  );
+}
+
+function WmsDetails({ onBack }: { onBack: () => void }) {
+  return (
+    <section className="catalogue-details" aria-label={`Details of ${MAP_IMAGES_TITLE}`}>
+      <button type="button" className="btn catalogue-back" onClick={onBack}>
+        <ArrowLeftIcon lead />
+        Back
+      </button>
+      <h3 className="catalogue-title">{MAP_IMAGES_TITLE}</h3>
+      <dl className="catalogue-rows">
+        <div className="catalogue-row-pair">
+          <dt>Description</dt>
+          <dd>
+            <span className="catalogue-value">{WMS_DESCRIPTION}</span>
+          </dd>
+        </div>
+      </dl>
+    </section>
   );
 }
 
@@ -383,6 +423,49 @@ function Group({
       </button>
       {isOpen && (
         <ul className="catalogue-entries">
+          {state.entries.map((d) => (
+            <EntryRow key={d.id} dataset={d} shownId={shownId} onShow={onShow} />
+          ))}
+          {state.error && <li className="hint catalogue-error">Could not load: {state.error}</li>}
+          {state.next !== null && <li ref={end} className="catalogue-more" aria-hidden="true" />}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+// The group "WMS" (A12e, E3), above the others: the row "WMS" of the tile, then the entries with a WMS block that may be shown, a page at a time like
+// every group, within the filters and the category. "Addable only" leaves it as it is (F5).
+function WmsGroup({
+  filter,
+  category,
+  shownId,
+  onShow,
+  current,
+  onShowWms,
+}: {
+  filter: CatalogueFilter;
+  category: string | null;
+  shownId: string | null;
+  onShow: (dataset: DatasetOption) => void;
+  current: boolean;
+  onShowWms: () => void;
+}) {
+  const [isOpen, setOpen] = useState(true);
+  const { state, end, watch } = usePages<string>((token) => fetchWmsCataloguePage(token, PAGE, filter, category));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => watch(isOpen), [state.next, isOpen]);
+  const count = groupCount(state);
+  return (
+    <section className="catalogue-group" aria-label={MAP_IMAGES_TITLE}>
+      <button type="button" className="catalogue-group-head" aria-expanded={isOpen} onClick={() => setOpen(!isOpen)}>
+        {isOpen ? <ChevronDownIcon size={14} /> : <ChevronRightIcon size={14} />}
+        <span className="catalogue-group-name">{MAP_IMAGES_TITLE}</span>
+        {count !== null && <span className="catalogue-group-count">{count}</span>}
+      </button>
+      {isOpen && (
+        <ul className="catalogue-entries">
+          <WmsTileRow current={current} onShow={onShowWms} />
           {state.entries.map((d) => (
             <EntryRow key={d.id} dataset={d} shownId={shownId} onShow={onShow} />
           ))}
@@ -563,6 +646,12 @@ export default function DataCatalogue() {
   const panelFrom = useAppStore((s) => s.dateFrom);
   const panelTo = useAppStore((s) => s.dateTo);
   const [shown, setShown] = useState<DatasetOption | null>(null);
+  // The row "WMS" shows what a WMS is in place of an entry's details (F3).
+  const [wmsShown, setWmsShown] = useState(false);
+  const show = (dataset: DatasetOption | null) => {
+    setWmsShown(false);
+    setShown(dataset);
+  };
   const [loaded, setLoaded] = useState<Record<string, boolean>>({});
   const tools = useRef<HTMLDivElement>(null);
   // `?dataset=` in the address (M5-25): the window opens at that dataset's details.
@@ -571,7 +660,10 @@ export default function DataCatalogue() {
   const showTaken = useAppStore((s) => s.catalogueShowTaken);
   useEffect(() => {
     if (showId === null) return;
-    if (toShow) setShown(toShow);
+    if (toShow) {
+      setWmsShown(false);
+      setShown(toShow);
+    }
     showTaken();
   }, [showId, toShow, showTaken]);
   if (!open) return null;
@@ -591,7 +683,7 @@ export default function DataCatalogue() {
   return (
     <div
       id={CATALOGUE_ID}
-      className={`overlay panel catalogue${dockOpen ? ' beside-dock' : ''}${shown ? ' showing-details' : ''}`}
+      className={`overlay panel catalogue${dockOpen ? ' beside-dock' : ''}${shown || wmsShown ? ' showing-details' : ''}`}
       role="region"
       aria-label="Data catalogue"
     >
@@ -613,11 +705,22 @@ export default function DataCatalogue() {
               filter={filter}
               category={fields.category || null}
               shownId={shown?.id ?? null}
-              onShow={setShown}
+              onShow={show}
             />
           ) : (
             <>
-              <MapImagesRow />
+              <WmsGroup
+                key={`${filterKey}|wms`}
+                filter={filter}
+                category={fields.category || null}
+                shownId={shown?.id ?? null}
+                onShow={show}
+                current={wmsShown}
+                onShowWms={() => {
+                  setShown(null);
+                  setWmsShown(true);
+                }}
+              />
               {categories.length === 0 && <p className="hint">Could not load the categories</p>}
               {none && <p className="hint">No datasets to show</p>}
               {categories.length > 0 &&
@@ -628,15 +731,17 @@ export default function DataCatalogue() {
                     title={group.title}
                     filter={filter}
                     shownId={shown?.id ?? null}
-                    onShow={setShown}
+                    onShow={show}
                     onLoaded={(id, hasEntries) => setLoaded((l) => ({ ...l, [`${filterKey}|${id}`]: hasEntries }))}
                   />
                 ))}
             </>
           )}
         </div>
-        {shown ? (
-          <Details dataset={shown} onBack={() => setShown(null)} />
+        {wmsShown ? (
+          <WmsDetails onBack={() => setWmsShown(false)} />
+        ) : shown ? (
+          <Details dataset={shown} onBack={() => show(null)} />
         ) : (
           <p className="hint catalogue-empty">Choose a dataset to see its details</p>
         )}
