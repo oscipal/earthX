@@ -15,6 +15,11 @@ unless ``limit`` says otherwise, at most :data:`MAX_LISTING_PAGE`, and goes on b
 entry. ``numberMatched`` is exact up to :data:`MAX_COUNTED` and left out above (plan F4), and given on the first page
 only where listed entries are in it (plan A9). The answer carries no score.
 
+With ``display`` the page holds the listed entries whose display block may be served (A12a): the filter ``display`` names
+the kinds (``map``), ``ids`` keeps it to those entries, the area meets the box of the block (``search_extent``, the
+footprint of the entry, else the extent of the source). The order is the fit of box and area where there are at most
+``search_rank_up_to`` hits, else the title; it rides in ``token``. ``display`` takes no ``q`` and no ``entry=full``.
+
 ``q`` is no free-text query in the sense of the Free-text extension: commas are ordinary separators, and the ranked
 search also lists datasets without a word in common with the query. The landing page therefore claims Collection
 Search but not Free-text (adr/0026 §4.5). Nothing here logs ``q`` or an area (plan §3.7).
@@ -48,6 +53,15 @@ from stac_fastapi.types.search import APIRequest
 from stac_pydantic.api.search import Intersection
 
 from earthx.catalog.categories import load_categories
+from earthx.catalog.display_checks import servable_sql
+from earthx.catalog.display_search import (
+    DISPLAY_GROUPS,
+    DisplayFilter,
+    Order,
+    count_display,
+    display_page,
+    kinds_of,
+)
 from earthx.catalog.health_checks import health_of
 from earthx.catalog.listed_search import (
     ListedFilter,
@@ -73,6 +87,9 @@ ENTRY_KINDS = ("full", "listed")
 _REGION = re.compile(r"[A-Z]{2}(-[A-Z0-9]{1,3})?")
 _MAX_REGIONS = 50
 _MAX_TOKEN = 1_000
+#: The entries a search for display blocks can be held to (A12a): as many as a page of the catalogue holds at most.
+MAX_IDS = MAX_LISTING_PAGE
+_MAX_ID = 256
 
 Q_DESCRIPTION = (
     "Text to search the datasets for, German or English; typing errors and abbreviations are fine. Ranked by this "
@@ -90,6 +107,12 @@ _REGION_DESCRIPTION = (
 )
 _CATEGORY_DESCRIPTION = "Only datasets of this category of the Data catalogue (the ids of `categories.yaml`)."
 _ENTRY_DESCRIPTION = "Only full entries (with display) or only listed ones (a catalogue entry with a link)."
+_DISPLAY_DESCRIPTION = (
+    "Only listed entries with a display block that may be shown, of these kinds: "
+    f"{', '.join(DISPLAY_GROUPS)}. Ranked by how well the extent of the block fits the area (by title above the number "
+    "of hits that rule names), the order of the next page in its `token`. Without `q`; not with `entry=full`."
+)
+_IDS_DESCRIPTION = f"With `display` only: these entries, at most {MAX_IDS} of them, under the same filters."
 _TOKEN_DESCRIPTION = "The page after another, as its `next` link names it; without `q` only."
 _DATETIME_DESCRIPTION = (
     "Only datasets whose time extent overlaps this instant or interval (RFC 3339, `..` for an open end). A dataset "
@@ -107,6 +130,8 @@ class CollectionsGetRequest(APIRequest):
     region: Annotated[str | None, Query(description=_REGION_DESCRIPTION)] = attr.ib(default=None)
     category: Annotated[str | None, Query(description=_CATEGORY_DESCRIPTION)] = attr.ib(default=None)
     entry: Annotated[str | None, Query(description=_ENTRY_DESCRIPTION)] = attr.ib(default=None)
+    display: Annotated[str | None, Query(description=_DISPLAY_DESCRIPTION)] = attr.ib(default=None)
+    ids: Annotated[str | None, Query(description=_IDS_DESCRIPTION + " Separated by commas.")] = attr.ib(default=None)
     limit: Annotated[int | None, Query(ge=1, description="Collections per page.")] = attr.ib(default=None)
     offset: Annotated[int | None, Query(ge=0, description="Collections to skip; with `q` only.")] = attr.ib(
         default=None
@@ -126,6 +151,8 @@ class CollectionsPostRequest(BaseModel):
     region: list[str] | None = Field(None, description=_REGION_DESCRIPTION.replace(", separated by commas", ""))
     category: str | None = Field(None, description=_CATEGORY_DESCRIPTION)
     entry: str | None = Field(None, description=_ENTRY_DESCRIPTION)
+    display: list[str] | None = Field(None, description=_DISPLAY_DESCRIPTION)
+    ids: list[str] | None = Field(None, description=_IDS_DESCRIPTION)
     limit: int | None = Field(None, ge=1, description="Collections per page.")
     offset: int | None = Field(None, ge=0, description="Collections to skip; with `q` only.")
     token: str | None = Field(None, description=_TOKEN_DESCRIPTION)
@@ -180,6 +207,11 @@ class CollectionQuery:
     entry: str | None = None
     category: str | None = None
     after: tuple[str, str] | None = None
+    #: A search for display blocks (A12a): the names of ``display``, the entries of ``ids``, and the key of the last hit
+    #: of the page before with the order it was in.
+    display: tuple[str, ...] = ()
+    ids: tuple[str, ...] = ()
+    display_after: tuple[Order, int, str, str] | None = None
 
 
 def _bad(detail: str) -> HTTPException:
@@ -270,6 +302,49 @@ def _decode_token(token: str) -> tuple[str, str]:
     return key[0], key[1]
 
 
+def encode_display_token(order: Order, fit: int, key: tuple[str, str]) -> str:
+    """The ``token`` of the page after the hit with this fit and key, in this order (A12a): ``["t", title, id]`` in the
+    order of titles, ``["f", fit, title, id]`` in the order of fit. Opaque to a client, nothing secret in it."""
+    parts = [order[0], *key] if order == "title" else [order[0], fit, *key]
+    return base64.urlsafe_b64encode(json.dumps(parts, ensure_ascii=False).encode("utf-8")).decode("ascii")
+
+
+def _decode_display_token(token: str) -> tuple[Order, int, str, str]:
+    """The order and the key a :func:`encode_display_token` token holds; a token of the catalogue's order is none."""
+    if len(token) > _MAX_TOKEN:
+        raise _bad("token is not one this API gave out")
+    try:
+        parts = json.loads(base64.urlsafe_b64decode(token.encode("ascii")).decode("utf-8"))
+    except (UnicodeError, binascii.Error, ValueError):
+        raise _bad("token is not one this API gave out") from None
+    if isinstance(parts, list) and len(parts) == 3 and parts[0] == "t" and all(isinstance(p, str) for p in parts):
+        return "title", 0, parts[1], parts[2]
+    if (
+        isinstance(parts, list) and len(parts) == 4 and parts[0] == "f" and type(parts[1]) is int
+        and 0 <= parts[1] <= 1_000_000_000 and all(isinstance(p, str) for p in parts[2:])
+    ):
+        return "fit", parts[1], parts[2], parts[3]
+    raise _bad("token is not one of a search with display")
+
+
+def _display(value: Sequence[str] | str | None) -> tuple[str, ...]:
+    if value is None:
+        return ()
+    names = [name.strip() for name in value.split(",")] if isinstance(value, str) else list(value)
+    if not names or not all(isinstance(name, str) and name in DISPLAY_GROUPS for name in names):
+        raise _bad(f"display is a list of kinds: {', '.join(DISPLAY_GROUPS)}")
+    return tuple(sorted(set(names)))
+
+
+def _ids(value: Sequence[str] | str | None) -> tuple[str, ...]:
+    if value is None:
+        return ()
+    found = [part.strip() for part in value.split(",")] if isinstance(value, str) else list(value)
+    if not found or len(found) > MAX_IDS or not all(isinstance(i, str) and 0 < len(i) <= _MAX_ID for i in found):
+        raise _bad(f"ids is a list of at most {MAX_IDS} ids")
+    return tuple(dict.fromkeys(found))
+
+
 def read_query(
     *,
     q: str | None,
@@ -282,6 +357,8 @@ def read_query(
     entry: str | None = None,
     token: str | None = None,
     category: str | None = None,
+    display: Sequence[str] | str | None = None,
+    ids: Sequence[str] | str | None = None,
 ) -> CollectionQuery:
     """The checked search of one request; anything that is no valid search is a ``400``."""
     if q is not None and len(q) > MAX_QUERY_CHARS:
@@ -298,6 +375,13 @@ def read_query(
         raise _bad(f"entry is one of {', '.join(ENTRY_KINDS)}")
     if category is not None and category not in load_categories().ids:
         raise _bad("category is the id of a category of the Data catalogue")
+    kinds, wanted = _display(display), _ids(ids)
+    if wanted and not kinds:
+        raise _bad("ids needs display")
+    if kinds and text is not None:
+        raise _bad("display takes no q")
+    if kinds and entry == "full":
+        raise _bad("display finds listed entries, not entry=full")
     if text is not None:
         if token is not None:
             raise _bad("with q, pages go by offset, not by token")
@@ -313,6 +397,20 @@ def read_query(
         )
     if offset is not None:
         raise _bad("without q, pages go by the token of the next link, not by offset")
+    if kinds:
+        return CollectionQuery(
+            text=None,
+            area=area,
+            period=_period(datetime),
+            limit=min(limit or DEFAULT_PAGE, MAX_LISTING_PAGE),
+            offset=0,
+            regions=_regions(region),
+            entry=entry,
+            category=category,
+            display=kinds,
+            ids=wanted,
+            display_after=None if token is None else _decode_display_token(token),
+        )
     return CollectionQuery(
         text=None,
         area=area,
@@ -389,6 +487,8 @@ async def search_collections(
     request: Request, query: CollectionQuery, *, body: Mapping[str, Any] | None = None
 ) -> dict[str, Any]:
     """One page of collections for ``query``; ``body`` is the POST body a next page repeats (``None`` for ``GET``)."""
+    if query.display:
+        return await _display_page(request, query, body=body)
     if query.text is None:
         return await _catalogue_page(request, query, body=body)
     registry = getattr(request.app.state, "earthx_registry", None)
@@ -436,6 +536,66 @@ async def search_collections(
     if result.matched is not None:
         answer["numberMatched"] = result.matched
     _add_ignored(answer, {i: names for i, names in result.ignored_filters_by_collection.items() if i in page})
+    return answer
+
+
+async def _display_page(
+    request: Request, query: CollectionQuery, *, body: Mapping[str, Any] | None
+) -> dict[str, Any]:
+    """One page of listed entries with a display block that may be served (A12a), in the order of fit or of titles.
+
+    The first page counts the hits up to the larger of :data:`MAX_COUNTED` and ``search_rank_up_to`` (one more) and
+    decides the order from that count; a later page takes the order from its token and counts nothing, like the pages of
+    the catalogue. One hit more than the page holds is read, to know whether a next page exists.
+    """
+    service = getattr(request.app.state, "earthx_map_images", None)
+    if service is None:
+        raise HTTPException(status_code=503, detail="the search for display blocks is not available")
+    rank_up_to = service.rules.search_rank_up_to
+    where = DisplayFilter(
+        kinds=kinds_of(query.display),
+        servable=servable_sql(service.terms, service.rules, service.blocked_hosts),
+        area=query.area,
+        period=query.period,
+        regions=query.regions,
+        category=query.category,
+        ids=query.ids,
+    )
+    matched: int | None = None
+    async with request.app.state.earthx_cache_pool.connection() as conn:
+        if query.display_after is None:
+            counted = await count_display(conn, where, cap=max(MAX_COUNTED, rank_up_to) + 1)
+            order: Order = "fit" if where.area is not None and counted <= rank_up_to else "title"
+            after = None
+            matched = counted if counted <= MAX_COUNTED else None
+        else:
+            order, *rest = query.display_after
+            if order == "fit" and where.area is None:
+                raise _bad("token is of an order by fit, and this search has no area")
+            after = (rest[0], rest[1], rest[2])
+        hits = await display_page(conn, where, order=order, after=after, limit=query.limit + 1)
+    page, more = hits[: query.limit], len(hits) > query.limit
+    collections, ignored = [], {}
+    for hit in page:
+        collections.append(await _with_links(request, hit.row.content))
+        if hit.row.period_ignored:
+            ignored[hit.row.dataset_id] = ("datetime",)
+    links = await CollectionSearchPagingLinks(request=request).get_links()
+    if more:
+        last = page[-1]
+        links.append(
+            _next_link(request, body, "token",
+                       encode_display_token(order, last.fit, (last.row.sort_title, last.row.dataset_id)))
+        )
+    answer: dict[str, Any] = {
+        "collections": collections,
+        "links": links,
+        "numberReturned": len(collections),
+        "earthx:order": order,
+    }
+    if matched is not None:
+        answer["numberMatched"] = matched
+    _add_ignored(answer, ignored)
     return answer
 
 
