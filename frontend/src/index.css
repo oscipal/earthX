@@ -1750,6 +1750,10 @@ textarea:autofill {
 .map-image-line .badge {
   flex: none;
 }
+/* The line spaces its marks itself ("WMS", "No legend"). */
+.map-image-line .badge + .badge {
+  margin-left: 0;
+}
 .map-image-source {
   flex: none;
 }
@@ -3417,8 +3421,11 @@ button.pm-open:hover {
   margin: 0 0 var(--space-2);
   padding: 0;
 }
+/* The buttons of an entry stand at its right; where the name would get too narrow beside three of them (a WMS, A12e), they go to a line of
+   their own under it. */
 .catalogue-entry {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
   border-radius: var(--radius-sm);
@@ -3428,7 +3435,7 @@ button.pm-open:hover {
   background: var(--row-hover);
 }
 .catalogue-entry-name {
-  flex: 1;
+  flex: 1 1 12em;
   min-width: 0;
   display: flex;
   align-items: center;
@@ -3447,6 +3454,11 @@ button.pm-open:hover {
 }
 .catalogue-entry-title {
   overflow-wrap: anywhere;
+}
+.catalogue-actions {
+  display: flex;
+  gap: var(--space-2);
+  margin-left: auto;
 }
 .catalogue-action {
   flex: none;

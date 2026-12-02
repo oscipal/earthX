@@ -297,7 +297,9 @@ function WmsTileRow({ current, onShow }: { current: boolean; onShow: () => void 
       <button type="button" className="catalogue-entry-name" onClick={onShow}>
         <span className="catalogue-entry-title">{MAP_IMAGES_TITLE}</span>
       </button>
-      <AddOrRemove name={MAP_IMAGES_TITLE} added={added} busy={pickedWhileBusy} onAdd={add} onRemove={remove} />
+      <span className="catalogue-actions">
+        <AddOrRemove name={MAP_IMAGES_TITLE} added={added} busy={pickedWhileBusy} onAdd={add} onRemove={remove} />
+      </span>
     </li>
   );
 }
@@ -330,7 +332,9 @@ function EntryRow({ dataset, shownId, onShow }: { dataset: DatasetOption; shownI
         <span className="catalogue-entry-title">{dataset.title}</span>
         <Marks dataset={dataset} />
       </button>
-      <RowAction dataset={dataset} />
+      <span className="catalogue-actions">
+        <RowAction dataset={dataset} />
+      </span>
     </li>
   );
 }
