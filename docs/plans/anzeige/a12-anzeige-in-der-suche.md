@@ -456,10 +456,10 @@ nutzt nur vorhandene Routen [P, `.importlinter`].
 Er liest nur, ändert nichts und gibt keine Kennung, keine Adresse und keine AOI eines Nutzers aus. Die Boxen sind feste
 Regionen wie im Bewertungs-Set (`adr/0026` §8.1).
 
-**Aufruf** aus dem Wurzelverzeichnis, sobald dieser PR eine Nummer hat (sie steht im PR-Text):
+**Aufruf** aus dem Wurzelverzeichnis, (PR #497):
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr <PR> -Name a12-verteilung
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 497 -Name a12-verteilung
 ```
 
 <!-- local-check:a12-verteilung -->
