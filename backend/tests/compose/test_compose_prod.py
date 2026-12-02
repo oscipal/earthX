@@ -343,6 +343,49 @@ def test_every_variable_it_reads_is_required() -> None:
     assert DEFAULTED <= set(found)
 
 
+# --- the check of this overlay in the CI (M6-07, job compose-topology) ------------------------------------------
+
+CI = yaml.safe_load((REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
+
+
+def _ci_config_script() -> str:
+    """The script of the CI step that runs `docker compose … compose.prod.yaml config`."""
+    scripts = [
+        step["run"]
+        for step in CI["jobs"]["compose-topology"]["steps"]
+        if "compose.prod.yaml config" in step.get("run", "")
+    ]
+    assert len(scripts) == 1, "one step resolves the overlay"
+    return scripts[0]
+
+
+def _placeholders(script: str) -> set[str]:
+    """The variables the script sets for the compose command: `NAME=value` before it, upper case."""
+    before = script[: script.index("docker compose -f docker-compose.yml -f compose.prod.yaml config")]
+    return set(re.findall(r"(?:^|\s)([A-Z][A-Z0-9_]*)=", before))
+
+
+def _required() -> set[str]:
+    return {term.split(":?")[0] for term in INTERPOLATION.findall(PROD_TEXT) if REQUIRED.match(term)}
+
+
+def test_the_ci_gives_every_required_variable_a_placeholder() -> None:
+    """An unset `${X:?…}` stops `compose config` in the job compose-topology; a new one fails here before the push."""
+    missing = _required() - _placeholders(_ci_config_script())
+    assert not missing, f"add placeholders in .github/workflows/ci.yml, job compose-topology: {sorted(missing)}"
+
+
+def test_the_ci_sets_no_variable_the_overlay_does_not_read() -> None:
+    read = {term.split(":")[0] for term in INTERPOLATION.findall(PROD_TEXT)}
+    assert _placeholders(_ci_config_script()) <= read
+
+
+def test_a_placeholder_taken_out_is_caught() -> None:
+    script = _ci_config_script().replace("EARTHX_SERVER_NAME=srv.ci.invalid ", "")
+    assert script != _ci_config_script()
+    assert _required() - _placeholders(script) == {"EARTHX_SERVER_NAME"}
+
+
 # --- outbound requests (M6-11, docs/plans/m6/m6-11-ausgehende-ip.md) --------------------------------------------
 
 BACKEND = REPO / "backend"
