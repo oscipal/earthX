@@ -15,8 +15,10 @@ services:
       EARTHX_DOMAIN: localhost
       EARTHX_ACME_CA: https://acme-staging-v02.api.letsencrypt.org/directory
       S3_PUBLIC_ENDPOINT: https://fsn1.your-objectstorage.com
-      # The page /about/crawler (M6-11); contact and server name full of what HTML must escape.
-      EARTHX_PUBLIC_NAME: Probe
+      # The page /about/crawler (M6-11): a display name with a dot, which the token may not have; contact and server
+      # name full of what HTML must escape.
+      EARTHX_PUBLIC_NAME: Probe.Name
+      EARTHX_CRAWLER_TOKEN: ProbeToken
       EARTHX_CONTACT: a"b<c>&d@probe.invalid
       EARTHX_SERVER_NAME: srv'<i>&.probe.invalid
     extra_hosts:

@@ -1,9 +1,11 @@
 {{- /* The page for operators of the sources (M6-11, docs/plans/m6/m6-11-ausgehende-ip.md). Rendered by the proxy's
-templates on every request: the name, the domain, the contact and the server's name come from the proxy's environment,
+templates on every request: the display name, the crawler token, the domain, the contact and the server's name come
+from the proxy's environment,
 the table from backend/catalog/hosts.yaml of the release (mounted at catalog/). Caddy's templates do not escape:
 every value goes out through `html`. backend/tests/compose/test_crawler_page.py checks each number in a `data-from`
 element against the code. No name of a person, no address, no domain in this file. */ -}}
 {{- $name := env "EARTHX_PUBLIC_NAME" -}}
+{{- $crawler := env "EARTHX_CRAWLER_TOKEN" -}}
 {{- $domain := env "EARTHX_DOMAIN" -}}
 {{- $contact := env "EARTHX_CONTACT" -}}
 {{- $hosts := (splitFrontMatter (printf "---\n%s\n---\n" (readFile "catalog/hosts.yaml"))).Meta.hosts -}}
@@ -26,8 +28,8 @@ we fetch, how often, and how to limit or stop it. The code is public:
 
 <h2>How to recognise us</h2>
 <p>Every request we send carries this User-Agent:</p>
-<p><code>{{ $name | html }}/&lt;release&gt; (+https://{{ $domain | html }}/about/crawler)</code></p>
-<p>The part before the slash, <code>{{ $name | html }}</code>, is the token we look for in <code>robots.txt</code>.
+<p><code>{{ $crawler | html }}/&lt;release&gt; (+https://{{ $domain | html }}/about/crawler)</code></p>
+<p>The part before the slash, <code>{{ $crawler | html }}</code>, is the token we look for in <code>robots.txt</code>.
 All requests to data sources leave from one fixed IPv4 address. Its reverse DNS name is
 <code>{{ env "EARTHX_SERVER_NAME" | html }}</code>, which resolves back to the same address. We do not rotate addresses
 and do not spread requests over several addresses or proxies to get around a limit.</p>
@@ -87,7 +89,7 @@ The table is public in our code: <a href="https://github.com/oscipal/earthX/blob
 <p>For the requests marked above as reading catalogues, registers, links and map services we follow
 <code>robots.txt</code> as RFC 9309 describes it:</p>
 <ul>
-<li>We match groups against the token <code>{{ $name | html }}</code>, else <code>*</code>.</li>
+<li>We match groups against the token <code>{{ $crawler | html }}</code>, else <code>*</code>.</li>
 <li>A <code>Crawl-delay</code> counts as the least spacing when it is longer than ours. Above
 <span data-from="robots.max_crawl_delay_s">30</span> seconds we leave the host alone for that run; a vector
 download stops when the host asks for more than <span data-from="vector.max_crawl_delay_s">1</span> second.</li>
@@ -112,8 +114,9 @@ harvest reads that one path; <code>Crawl-delay</code> still holds there. Tell us
 
 <h2>How to limit or block us</h2>
 <ul>
-<li>Add a group for <code>{{ $name | html }}</code> to your <code>robots.txt</code>, with <code>Disallow</code> or a
-<code>Crawl-delay</code>.</li>
+<li>Add a group for <code>{{ $crawler | html }}</code> to your <code>robots.txt</code>, with <code>Disallow</code> or a
+<code>Crawl-delay</code>. Its first line:
+<pre><code>User-agent: {{ $crawler | html }}</code></pre></li>
 <li>Answer 429 with a <code>Retry-After</code>.</li>
 <li>Write to us with the host and the limit you want. We add it to the table above.</li>
 </ul>

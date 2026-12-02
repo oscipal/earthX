@@ -5,7 +5,7 @@
 #   S3_PUBLIC_ENDPOINT    the endpoint signed result links point to, for the CSP (adr/0015 §6.3)
 # No name, address or secret in this file. backend/tests/compose/test_proxy.py keeps the paths below the same as the
 # proxy of frontend/vite.config.ts; deploy/proxy/check.sh runs this file against stand-ins (plan §5). The page
-# /about/crawler (M6-11) reads EARTHX_PUBLIC_NAME, EARTHX_CONTACT and EARTHX_SERVER_NAME as well.
+# /about/crawler (M6-11) reads EARTHX_PUBLIC_NAME, EARTHX_CRAWLER_TOKEN, EARTHX_CONTACT and EARTHX_SERVER_NAME as well.
 
 # F10 = 1: no full address of a visitor in any log; no query string (AOIs, search terms) and no request headers.
 (redacted) {
