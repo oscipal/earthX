@@ -1026,10 +1026,10 @@ Die Ebene trägt die Marke ihrer Art: „WMS“ bei `map_wms`; eine andere Art b
 Rang des Links und Art des Endpunkts, und wie viele davon einen sichtbaren WMS-Block haben. Er läuft auf dem Stand vor dem nächsten Harvest und liest
 nur. Die Ausgabe nennt Zahlen, Namen der Quellen (`govdata` usw.) und Arten, keine Kennung, keine Adresse.
 
-**Aufruf** aus dem Wurzelverzeichnis (PR 1):
+**Aufruf** aus dem Wurzelverzeichnis (PR #507):
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr <PR1> -Name a12e-links
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 507 -Name a12e-links
 ```
 
 <!-- local-check:a12e-links -->
