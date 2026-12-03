@@ -14,7 +14,7 @@
   - Unverändert bleiben `backend/`, `frontend/`, `scripts/`, Migrationen, Registry, Profile, Fixtures, `adr/0039`, die
     Pläne A2, A4, A12, A13, der Leitfaden, `.github/`, `.claude/` und `CLAUDE.md`.
   - Die Aufgaben in §10 sind Stufe B, A14e ist Stufe C.
-- **Status:** Entwurf, offen (Claude, 03.12.2026). Fragen F1–F12 in §13.
+- **Status:** Entwurf, offen (Claude, 03.12.2026). Fragen F1–F12 in §13. Draft-PR [#514](https://github.com/oscipal/earthX/pull/514).
 - **Grundlage:**
   - `ENTSCHEIDUNGEN_2026-09-18.md` §2 (AOI-Zuschnitt über partielle COG-Reads, zweistufige Anzeige, Darstellung mit
     „Apply“, Download des AOI-Zuschnitts), §4, §5; `KLAERUNGEN.md` B8 (mit Nachtrag zum Objektspeicher), B9, B10, B11
@@ -183,10 +183,10 @@ Checkouts). Das Skript liest mit den Umgebungsvariablen `PG*` des Dienstes, läd
 Prüfschritt und schreibt CSV nach Standardausgabe; der Block legt sie in `$out` ab. Es ist ASCII, weil Windows
 PowerShell 5.1 Text an native Programme in `$OutputEncoding` (ASCII) schickt. Keine `"` in Argumenten an `docker`.
 
-Aufruf aus dem Wurzelverzeichnis, sobald der PR steht (Nummer im PR nachgetragen):
+Aufruf aus dem Wurzelverzeichnis:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr <PR> -Name a14-bestand
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 514 -Name a14-bestand
 ```
 
 <!-- local-check:a14-bestand -->
