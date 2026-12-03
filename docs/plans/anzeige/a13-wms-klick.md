@@ -14,7 +14,7 @@
 - **Status:** **Angenommen** von Otto am 2026-12-03: F1–F12 jeweils Option 1 (Empfehlung). Damit hebt Otto den
   Ausschluss von `GetFeatureInfo` in `adr/0039` §4.3 auf; der Nachtrag kommt mit A13a PR 1. Ottos Prüflauf
   `a13-bestand` vom 03.12.2026 ist in §8.1a ausgewertet, die Prüfung von Budget und Abständen an den größten Hosts steht
-  in §15, mit einer neuen Frage F13. Draft-PR [#505](https://github.com/oscipal/earthX/pull/505).
+  in §15. F13 = 1 (Otto, 03.12.2026, §15.3). Draft-PR [#505](https://github.com/oscipal/earthX/pull/505).
 - **Grundlage:**
   - `ENTSCHEIDUNGEN_2026-09-18.md` §2 („Asset-Proxy mit Host-Allowlist“) und §4; `KLAERUNGEN.md` B8, B9, B11 (Nachtrag
     29.11.2026), B13 (Nachtrag 29.11.2026).
@@ -550,7 +550,7 @@ Keine Importregel ändert sich (§1.2).
 
 | | Aufgabe | Inhalt | PRs | Stufe | Modell, Effort | hängt ab von |
 |---|---|---|---|---|---|---|
-| **A13a** | Backend | **PR 1:** Texte von 01-068r3 und 06-042 zu `GetFeatureInfo` und `queryable` prüfen und Abweichungen hier nachtragen; Probe liest `GetFeatureInfo`, `queryable`, Formate (§2.1); Migration (§2.3); Probeanfrage (§6); Nachprobe `info` mit `--info-only` (§2.4); Zählung `info` in `display.json` und `anzeige.md` (§2.2); Werte in `display_rules.yaml`; Nachträge `adr/0039`; Marker für `a13-abfragbar`. **PR 2** (gestapelt): `WmsRequest.info`, `access/feature_info.py` mit allen Lesern (§3), Route `…/info/…` (§4.1), Takt und `429` (§4.3), Log mit Platzhaltern, `earthx:display.info` | 2 | B | Sonnet, high (Umsetzung nach Plan; `projektplan.md` 3.2). Review von PR 2 mit dem Subagenten `reviewer` (Opus, high): fremde Antworten, XML, HTML | Antworten F1–F12 (03.12.2026), F13 (§15); PR 2 ohne Schwelle nach `a13-abfragbar` (F10 = 1) |
+| **A13a** | Backend | **PR 1:** Texte von 01-068r3 und 06-042 zu `GetFeatureInfo` und `queryable` prüfen und Abweichungen hier nachtragen; Probe liest `GetFeatureInfo`, `queryable`, Formate (§2.1); Migration (§2.3); Probeanfrage (§6); Nachprobe `info` mit `--info-only` (§2.4); Zählung `info` in `display.json` und `anzeige.md` (§2.2); höchste Last je Adresse ohne Adresse und Host (F13, §15.3); Werte in `display_rules.yaml`; Nachträge `adr/0039`; Marker für `a13-abfragbar`. **PR 2** (gestapelt): `WmsRequest.info`, `access/feature_info.py` mit allen Lesern (§3), Route `…/info/…` (§4.1), Takt und `429` (§4.3), Log mit Platzhaltern, `earthx:display.info` | 2 | B | Sonnet, high (Umsetzung nach Plan; `projektplan.md` 3.2). Review von PR 2 mit dem Subagenten `reviewer` (Opus, high): fremde Antworten, XML, HTML | Antworten F1–F13 (03.12.2026); PR 2 ohne Schwelle nach `a13-abfragbar` (F10 = 1) |
 | **A13b** | Frontend | Leitfaden §2 und §7 zuerst; Treffer nach §7.1 in `MapView.tsx`/`mapLayers.ts`; Store mit Zustand der Abfrage, Abbruch und Abstand; Tafel mit leer, Fehler, `429`; Einheitstests; Browser-Check `frontend/e2e/map-image-info.cjs` mit nachgestellter Route (hell und dunkel, 1280×800 und 360×740) | 1 | B | Sonnet, high (Frontend-Komponenten) | A13a PR 2; F4, F5 |
 | **A13c** | WMTS `GetFeatureInfo` | nur bei Bedarf nach der Zählung `wmts_info` (§2.1) | — | ruht | — | F11 |
 
@@ -632,7 +632,8 @@ einer echten Quelle (`adr/0002`, `CLAUDE.md`).
 
 ## 13. Fragen an Otto — beantwortet am 2026-12-03
 
-**Antworten (Otto, 03.12.2026): F1–F12 jeweils Option 1 (Empfehlung).** Die neue Frage F13 steht in §15.
+**Antworten (Otto, 03.12.2026): F1–F12 jeweils Option 1 (Empfehlung).** F13 steht in §15 und ist ebenfalls mit 1
+beantwortet (§15.3).
 
 **F1 — Klick bei K5 (`display_unmodified`, §5)?**
 1. Kein Klick bei K5; die Abfrage gibt es nur für K1–K4. B11 bleibt unverändert **(Empfehlung)**
@@ -780,7 +781,7 @@ Auftrag Otto (03.12.2026): prüfen, ob Budget und Abstände je Host aus F6, F7 u
 - **Ergebnis:** Die Abstände je Host passen zu den größten Hosts. Für eine Gruppe von Hosts auf einer Adresse halten
   sie die Last nicht, und das gilt schon für A3.
 
-**F13 — Takt für Hosts auf derselben Adresse?**
+**F13 — Takt für Hosts auf derselben Adresse?** (beantwortet, §15.3)
 1. A13 übernimmt die Regel von heute, also je Hostname. Der Lauf zählt zusätzlich, wie viele Hosts und Anfragen im Lauf
    höchstens auf eine Adresse fielen; Adresse und Host erscheinen in der Ausgabe nicht. Dafür gibt `gateway` dem Lauf die
    aufgelöste Adresse je Host, nur im Speicher. Nach der Zahl entscheidest du, ob `gateway` einen Takt je Adresse
@@ -789,3 +790,18 @@ Auftrag Otto (03.12.2026): prüfen, ob Budget und Abstände je Host aus F6, F7 u
    Das betrifft Probe, Prüfung, Kachelroute und Harvest. Es ist ein Eingriff in ein Sicherheitsmodul und braucht einen
    eigenen Plan
 3. Nur die Nachprobe arbeitet Hosts derselben Adresse nacheinander ab; die Prüfung der Kacheln bleibt, wie sie ist
+
+### 15.3 Antwort F13 (Otto, 03.12.2026): 1
+
+- **In A13 bleibt der Takt je Hostname.** Takt, Plätze und Unterbrecher in `gateway` ändern sich mit A13 nicht.
+- **Der Lauf zählt die höchste Last je Adresse:**
+  - Zahl der Hosts, die im Lauf auf dieselbe aufgelöste Adresse fielen;
+  - Zahl der Anfragen an diese Adresse, im ganzen Lauf und in der dichtesten Minute.
+  - In `display.json` und `anzeige.md` steht nur der höchste Wert je Zahl. Adresse und Host erscheinen in keiner Ausgabe
+    und in keinem Log.
+  - Dafür gibt `gateway` dem Lauf die aufgelöste Adresse je Host, nur im Speicher. Sie wird weder gespeichert noch
+    ausgegeben.
+  - Gebaut in A13a PR 1 (§10), mit Tests für die Zählung und dafür, dass keine Adresse in die Ausgabe kommt.
+- **Entscheidung danach:** Nach dem ersten Lauf mit A13 entscheidet Otto anhand der Zahl, ob `gateway` einen Takt je
+  Adresse bekommt. Das wäre eine eigene Aufgabe für alle Schritte (Probe, Prüfung, Kachelroute, Abfrage, Harvest).
+- **Spätester Zeitpunkt:** vor dem täglichen Harvest auf dem Server (M6-10).
