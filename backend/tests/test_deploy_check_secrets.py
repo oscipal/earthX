@@ -1,16 +1,16 @@
 """The check of the secrets before a start (M6-06, `deploy/check-secrets.sh`; docs/plans/m6/m6-06-secrets.md §5, §8).
 
-Each test builds a throwaway secrets directory with random values in `tmp_path`, breaks one thing and runs the script
+Each test builds a throwaway secrets directory with fixed values in `tmp_path`, breaks one thing and runs the script
 with the user of the test as owner. No server, no Docker. Every run also checks that neither stdout nor stderr carries
 a value, a part of one or a hash.
 """
 
 from __future__ import annotations
 
+import hashlib
 import os
 import pwd
 import re
-import secrets
 import shutil
 import string
 import subprocess
@@ -91,30 +91,39 @@ def _assert_no_value_in(output: str, values: object) -> None:
 PLACEHOLDER = re.compile(re.search(r"\[\[ \$lower =~ (\S+) \]\]", SCRIPT.read_text(encoding="utf-8")).group(1))
 
 
-def _real(make: Callable[[], str]) -> str:
-    """A random value that check-secrets.sh never takes for a placeholder.
-
-    A drawn value held `xxxx`, `dummy` or the like about once in 5000 boxes; check-secrets.sh then failed, and a
-    release test read `failed-before-swap` instead of `ok` (M6-09). Drawing again until it does not keeps the values
-    random and the tests deterministic.
-    """
-    while PLACEHOLDER.search((value := make()).lower()):
-        pass
-    return value
-
-
-def _bcrypt() -> str:
-    return _real(lambda: "$2a$14$" + "".join(secrets.choice(BCRYPT_ALPHABET) for _ in range(53)))
-
-
+HEX = string.hexdigits[:10] + "abcdef"
+URLSAFE = string.ascii_letters + string.digits + "_-"
 BECH32 = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
 
 
-def _age_pair() -> tuple[str, str]:
+def _value(label: str, alphabet: str, length: int) -> str:
+    """A value of `length` characters of `alphabet`, fixed by `label`.
+
+    The values were drawn at random, and a drawn value that the form check of check-secrets.sh does not take failed
+    a run now and then (M6). The same label gives the same value in every run; the alphabets are those the script
+    accepts, and `test_the_values_of_the_fixture_are_no_placeholder` holds each of them against the placeholder words.
+    """
+    stream = b""
+    counter = 0
+    while len(stream) < length:
+        stream += hashlib.sha256(f"{label}/{counter}".encode()).digest()
+        counter += 1
+    return "".join(alphabet[byte % len(alphabet)] for byte in stream[:length])
+
+
+def _bcrypt(label: str = "proxy") -> str:
+    return "$2a$14$" + _value(f"bcrypt/{label}", BCRYPT_ALPHABET, 53)
+
+
+def _age_pair(label: str = "backup") -> tuple[str, str]:
     """A recipient and an identity in age's form; the script checks the form, the backup checks that they match."""
-    recipient = _real(lambda: "age1" + "".join(secrets.choice(BECH32) for _ in range(58)))
-    identity = _real(lambda: "AGE-SECRET-KEY-1" + "".join(secrets.choice(BECH32.upper()) for _ in range(58)))
+    recipient = "age1" + _value(f"age-recipient/{label}", BECH32, 58)
+    identity = "AGE-SECRET-KEY-1" + _value(f"age-identity/{label}", BECH32.upper(), 58)
     return recipient, identity
+
+
+def _uuid(label: str) -> str:
+    return str(uuid.UUID(_value(f"uuid/{label}", HEX, 32)))
 
 
 @pytest.fixture
@@ -123,24 +132,24 @@ def box(tmp_path: Path) -> Secrets:
     root.mkdir(mode=0o700)
     root.chmod(0o700)
     box = Secrets(root)
-    password = secrets.token_hex(32)
+    password = _value("postgres/password", HEX, 64)
     box.write("postgres/password", password)
     box.write("postgres/pgpass", f"postgres:5432:earthx:earthx:{password}")
     for process in ("s3-api", "s3-tiler", "s3-jobs"):
-        box.write(f"{process}/access_key", secrets.token_hex(10).upper())
-        box.write(f"{process}/secret_key", _real(lambda: secrets.token_urlsafe(30)))
+        box.write(f"{process}/access_key", _value(f"{process}/access_key", HEX.upper(), 20))
+        box.write(f"{process}/secret_key", _value(f"{process}/secret_key", URLSAFE, 40))
     box.write("proxy/basic_auth", f"otto {_bcrypt()}")
-    box.write("backup/s3_access_key", "SCW" + secrets.token_hex(10).upper()[:17])
-    box.write("backup/s3_secret_key", str(uuid.uuid4()))
+    box.write("backup/s3_access_key", "SCW" + _value("backup/s3_access_key", HEX.upper(), 17))
+    box.write("backup/s3_secret_key", _uuid("backup/s3_secret_key"))
     recipient, identity = _age_pair()
     box.write("backup/age_recipient", recipient)
     box.write("backup/age_identity", f"# created: 2026-12-01T00:00:00Z\n# public key: {recipient}\n{identity}")
-    box.write("monitoring/backup_heartbeat_url", f"https://hc{secrets.token_hex(4)}.invalid/p/{uuid.uuid4()}")
+    for name in ("backup", "watch_critical", "watch_warning"):
+        host = _value(f"monitoring/{name}/host", HEX, 8)
+        box.write(f"monitoring/{name}_heartbeat_url", f"https://hc{host}.invalid/p/{_uuid(f'monitoring/{name}')}")
     box.write("monitoring/restore_test_heartbeat_url", "")
-    for name in ("watch_critical", "watch_warning"):
-        box.write(f"monitoring/{name}_heartbeat_url", f"https://hc{secrets.token_hex(4)}.invalid/p/{uuid.uuid4()}")
     box.write("monitoring/harvest_heartbeat_url", "")
-    box.write("monitoring/ntfy_topic", _real(lambda: secrets.token_urlsafe(30)))
+    box.write("monitoring/ntfy_topic", _value("monitoring/ntfy_topic", URLSAFE, 40))
     box.write("monitoring/beszel_hub_key", "")
     box.settings = {
         "POSTGRES_USER": "earthx",
@@ -157,7 +166,7 @@ def box(tmp_path: Path) -> Secrets:
         "EARTHX_BACKUP_BUCKET": "backup-of-the-test",
         "EARTHX_BACKUP_REGION": "fr-par",
         **{
-            f"EARTHX_IMAGE_{kind}": f"ghcr.io/owner/{kind.lower()}@sha256:{secrets.token_hex(32)}"
+            f"EARTHX_IMAGE_{kind}": f"ghcr.io/owner/{kind.lower()}@sha256:{_value(f'image/{kind}', HEX, 64)}"
             for kind in ("POSTGRES", "APP", "WORKER", "SEARCH", "FRONTEND")
         },
     }
@@ -171,10 +180,12 @@ def _fails(result: subprocess.CompletedProcess[str]) -> list[str]:
 
 # --- a valid directory ------------------------------------------------------------------------------------------
 
-def test_a_drawn_value_is_never_a_placeholder() -> None:
+def test_the_values_of_the_fixture_are_no_placeholder_and_never_change(box: Secrets) -> None:
     assert PLACEHOLDER.search("abcxxxxdef") and PLACEHOLDER.search("a-dummy-b") and PLACEHOLDER.search("<value>")
-    drawn = iter(["kq7XxXxp2", "kq7dummyp2", "kq7-real-p2"])
-    assert _real(lambda: next(drawn)) == "kq7-real-p2"
+    for rel, value in box.values.items():
+        assert not PLACEHOLDER.search(value.lower()), rel
+    assert _value("a", HEX, 64) == _value("a", HEX, 64) != _value("b", HEX, 64)
+    assert len(_value("a", HEX, 100)) == 100
 
 
 def test_a_valid_directory_passes(box: Secrets) -> None:
@@ -187,7 +198,7 @@ def test_a_valid_directory_passes(box: Secrets) -> None:
 
 def test_an_empty_heartbeat_is_off_and_an_identity_may_hold_the_old_key_too(box: Secrets) -> None:
     box.write("monitoring/backup_heartbeat_url", "")
-    old = _age_pair()[1]
+    old = _age_pair("old")[1]
     box.write("backup/age_identity", box.values["backup/age_identity"] + f"\n# until the last old backup expires\n{old}")
     result = box.run()
     assert result.returncode == 0, result.stdout
@@ -205,7 +216,7 @@ def test_the_files_of_the_monitoring_may_be_empty(box: Secrets) -> None:
 
 
 def test_a_key_of_the_hub_passes_with_and_without_a_comment(box: Secrets) -> None:
-    key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5" + "".join(secrets.choice(string.ascii_letters + string.digits) for _ in range(48))
+    key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5" + _value("beszel/key", string.ascii_letters + string.digits, 48)
     for line in (key, f"{key} from-the-hub"):
         box.write("monitoring/beszel_hub_key", line)
         result = box.run()
@@ -345,7 +356,7 @@ BROKEN: dict[str, tuple[Callable[[Secrets], None], str]] = {
         "postgres/password: want at least 32 characters of 0-9a-f (openssl rand -hex 32)",
     ),
     "pgpass with another password": (
-        _pgpass(password=secrets.token_hex(32)),
+        _pgpass(password=_value("other/password", HEX, 64)),
         "postgres/pgpass: password differs from postgres/password",
     ),
     "pgpass with another user": (_pgpass(user="someone"), "postgres/pgpass: user differs from POSTGRES_USER"),
@@ -387,7 +398,7 @@ BROKEN: dict[str, tuple[Callable[[Secrets], None], str]] = {
         _value_of("s3-jobs/secret_key", "NOTE"),
         "settings: contain the value of s3-jobs/secret_key",
     ),
-    "hash in the settings": (_settings(LOCK=_bcrypt()), "settings: LOCK holds a key or a hash"),
+    "hash in the settings": (_settings(LOCK=_bcrypt("settings")), "settings: LOCK holds a key or a hash"),
     "private key in the settings": (
         _settings(APP="-----BEGIN PRIVATE KEY-----abc"),
         "settings: APP holds a key or a hash",
@@ -475,7 +486,7 @@ BROKEN: dict[str, tuple[Callable[[Secrets], None], str]] = {
         "backup/age_recipient: want one line age1",
     ),
     "recipient on two lines": (
-        lambda box: box.write("backup/age_recipient", box.values["backup/age_recipient"] + "\n" + _age_pair()[0]),
+        lambda box: box.write("backup/age_recipient", box.values["backup/age_recipient"] + "\n" + _age_pair("second")[0]),
         "backup/age_recipient: more than one line",
     ),
     "recipient 0640": (_chmod("backup/age_recipient", 0o640), "backup/age_recipient: mode 0640, want 0600"),
