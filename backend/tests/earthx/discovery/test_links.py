@@ -376,6 +376,8 @@ def test_a_find_without_a_free_link_is_stale_once_one_is_free() -> None:
 @pytest.mark.parametrize(
     ("url", "pattern"),
     [
+        ("https://registry.gdi-de.org/id/de.xx/00000000-0000-4000-8000-000000000000", "Kennung mit Weiterleitung auf Metadaten (registry.gdi-de.org/id/)"),
+        ("https://Registry.GDI-DE.org/id/de.xx/abc", "Kennung mit Weiterleitung auf Metadaten (registry.gdi-de.org/id/)"),
         ("https://gdk.example.de/gdi/srv/ger/csw?REQUEST=GetRecords&typeNames=gmd:MD_Metadata", "CSW (GetRecords, GetRecordById)"),
         ("https://geo.example.de/catalog?request=GetRecordById&id=x", "CSW (GetRecords, GetRecordById)"),
         ("https://geo.example.de/catalog?service=CSW&version=2.0.2", "CSW (GetRecords, GetRecordById)"),
@@ -438,6 +440,7 @@ def test_the_page_in_the_catalogue_is_not_judged_by_the_patterns_of_an_interface
         "https://gdk.example.de/gdi/srv/ger/csw?REQUEST=GetRecords&typeNames=gmd:MD_Metadata",
         "https://maps.example.de/viersen?REQUEST=GetCapabilities&SERVICE=WMS",
         "https://geo.example.de/records/x.xml",
+        "https://registry.gdi-de.org/id/de.xx/00000000-0000-4000-8000-000000000000",
     ],
 )
 @pytest.mark.parametrize("rank", [LinkRank.VIEWER_OR_DOWNLOAD_PAGE, LinkRank.DATASET_PAGE])
@@ -459,3 +462,19 @@ def test_the_page_in_the_portal_is_set_per_source_and_not_judged() -> None:
 def test_a_page_with_xml_in_its_words_is_no_endpoint() -> None:
     assert machine_endpoint("https://geo.example.de/xml-schnittstellen-uebersicht/karte") is None
     assert machine_endpoint("https://geo.example.de/daten?thema=wms-dienste") is None
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://registry.gdi-de.org/",
+        "https://registry.gdi-de.org/register/x",
+        "https://www.example.de/registry.gdi-de.org/id/x",
+        "https://example.org/?next=https://registry.gdi-de.org/id/x",
+        "https://registry.gdi-de.org.example.org/id/x",
+    ],
+)
+def test_only_the_identifiers_of_a_resolver_are_endpoints(url: str) -> None:
+    """Otto, 03.12.2026 (A12e): an identifier that passes on to a metadata record is never "Source"; other pages of the
+    same host, and the same words elsewhere in an address, are not judged by that rule."""
+    assert machine_endpoint(url) != "Kennung mit Weiterleitung auf Metadaten (registry.gdi-de.org/id/)"
