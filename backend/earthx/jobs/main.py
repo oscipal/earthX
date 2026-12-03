@@ -101,6 +101,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             pyramids=pyramid_hosts(),
             source_limits=limits,
             display=display,
+            raster=True,
         )
         await run_in_threadpool(supervisor.start)
     except (WorkerConfigError, RuntimeError, ValueError) as exc:
