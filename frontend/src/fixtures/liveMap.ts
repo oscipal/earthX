@@ -8,7 +8,7 @@ export function liveMap(initial: string[] = ['layers-top', 'aoi-fill', 'aoi-line
   const sources = new Map<string, Record<string, unknown>>();
   const layers = new Map<
     string,
-    { id: string; source?: string; maxzoom?: number; paint: Record<string, unknown>; layout: Record<string, unknown> }
+    { id: string; source?: string; maxzoom?: number; minzoom?: number; paint: Record<string, unknown>; layout: Record<string, unknown> }
   >();
   const log = { sourcesAdded: [] as string[], sourcesRemoved: [] as string[], moved: [] as string[] };
   const place = (id: string, before?: string) => {
@@ -27,10 +27,10 @@ export function liveMap(initial: string[] = ['layers-top', 'aoi-fill', 'aoi-line
       log.sourcesRemoved.push(id);
     },
     addLayer: (
-      layer: { id: string; source?: string; maxzoom?: number; paint?: Record<string, unknown>; layout?: Record<string, unknown> },
+      layer: { id: string; source?: string; maxzoom?: number; minzoom?: number; paint?: Record<string, unknown>; layout?: Record<string, unknown> },
       before?: string,
     ) => {
-      layers.set(layer.id, { id: layer.id, source: layer.source, maxzoom: layer.maxzoom, paint: { ...layer.paint }, layout: { ...layer.layout } });
+      layers.set(layer.id, { id: layer.id, source: layer.source, maxzoom: layer.maxzoom, minzoom: layer.minzoom, paint: { ...layer.paint }, layout: { ...layer.layout } });
       place(layer.id, before);
     },
     removeLayer: (id: string) => {

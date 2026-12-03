@@ -45,6 +45,9 @@ export type LayerOverlay =
       // The text the map's attribution line carries while this raster is drawn (`mosaic.ts::PlannedRaster`).
       attribution?: string;
       preview?: true;
+      // The outline of an area drawn over the raster, in the line of the AOI on the map, for a picture that is not cut to it (a map image
+      // of tier `display_unmodified`, A12b, F6): it goes with the raster's eye and takes no part of its opacity.
+      outline?: GeoJSON.Geometry;
     }
   // The vector tiles of a listed entry (adr/0039 A4): drawn from the style, which names the source layer and the colours; `null` until `api`
   // has answered, and the map draws nothing before.

@@ -93,7 +93,7 @@ def _page_variables() -> set[str]:
 
 def test_the_page_reads_what_the_proxy_service_and_the_check_set() -> None:
     variables = _page_variables()
-    assert variables == {"EARTHX_PUBLIC_NAME", "EARTHX_DOMAIN", "EARTHX_CONTACT", "EARTHX_SERVER_NAME"}
+    assert variables == {"EARTHX_PUBLIC_NAME", "EARTHX_CRAWLER_AGENT", "EARTHX_DOMAIN", "EARTHX_CONTACT", "EARTHX_SERVER_NAME"}
     assert variables <= set(PROD["proxy"]["environment"])
     assert variables <= set(CHECK["services"]["check"]["environment"])
     assert set(ENV.findall(CADDYFILE)) | variables == set(PROD["proxy"]["environment"])
@@ -127,11 +127,32 @@ def test_the_page_names_no_person_address_or_domain() -> None:
 
 
 def test_the_user_agent_on_the_page_is_the_one_of_compose() -> None:
-    assert re.search(r'\$name := env "EARTHX_PUBLIC_NAME"', PAGE)
+    assert re.search(r'\$crawler := env "EARTHX_CRAWLER_AGENT"', PAGE)
     assert re.search(r'\$domain := env "EARTHX_DOMAIN"', PAGE)
-    shown = "<code>{{ $name | html }}/&lt;release&gt; (+https://{{ $domain | html }}/about/crawler)</code>"
+    shown = "<code>{{ $crawler | html }}/&lt;release&gt; (+https://{{ $domain | html }}/about/crawler)</code>"
     assert shown in PAGE
     assert USER_AGENT.fullmatch(_environment("api")["EARTHX_USER_AGENT"])
+
+
+def test_the_name_is_the_heading_and_the_token_is_what_robots_txt_names() -> None:
+    """The display name may hold a dot, which no token of robots.txt may (RFC 9309 §2.2.1): the page puts the name only
+    where a visitor reads it, and the token in the User-Agent, in the way operators write to us and in the match."""
+    assert re.search(r'\$name := env "EARTHX_PUBLIC_NAME"', PAGE)
+    assert "<h1>About the {{ $name | html }} crawler</h1>" in PAGE
+    assert "<pre><code>User-agent: {{ $crawler | html }}</code></pre>" in PAGE
+    assert "We match groups against the token <code>{{ $crawler | html }}</code>" in PAGE
+    assert "Add a group for <code>{{ $crawler | html }}</code>" in PAGE
+    for line in PAGE.splitlines():
+        if re.search(r"/&lt;release&gt;|User-agent:|robots\.txt|\btoken\b", line):
+            assert "$name" not in line, line
+    uses = re.findall(r"\{\{\s*\$name\b", PAGE)
+    assert len(uses) == 3, "the title, the heading and the first sentence"
+
+
+def test_a_name_used_as_the_token_is_caught() -> None:
+    swapped = PAGE.replace("User-agent: {{ $crawler | html }}", "User-agent: {{ $name | html }}")
+    assert swapped != PAGE
+    assert "<pre><code>User-agent: {{ $crawler | html }}</code></pre>" not in swapped
 
 
 def test_the_hosts_file_has_the_shape_the_template_reads() -> None:

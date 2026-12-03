@@ -61,6 +61,7 @@ SETTINGS=(
   EARTHX_DOMAIN
   EARTHX_ACME_CA
   EARTHX_PUBLIC_NAME
+  EARTHX_CRAWLER_AGENT
   EARTHX_CONTACT
   EARTHX_SERVER_NAME
   S3_BUCKET
@@ -400,13 +401,23 @@ if [ -n "${values[proxy/basic_auth]+set}" ]; then
   fi
 fi
 
-# M6-11: the name is the token of robots.txt and the start of the User-Agent, so no slash, space or `@`; the contact is
-# one mail address; the server's name lies under the domain but is not the domain (Q6 = 2: a CDN in front of the domain
-# would separate reverse and forward DNS).
+# M6-11: the display name is for the page only and may hold a dot and a hyphen. The crawler token is the start of the
+# User-Agent and what robots.txt groups are matched against, an `identifier` of RFC 9309 §2.2.1: A-Z, a-z, `_` and `-`
+# only, so no dot, digit, slash, space or `@`. The contact is one mail address; the server's name lies under the domain
+# but is not the domain (Q6 = 2: a CDN in front of the domain would separate reverse and forward DNS).
 name=$(setting EARTHX_PUBLIC_NAME)
 if [ -n "$name" ]; then
   if [[ $name =~ ^[A-Za-z][A-Za-z0-9._-]{0,31}$ ]]; then ok "settings: EARTHX_PUBLIC_NAME form"; else
     fail "settings: EARTHX_PUBLIC_NAME: want a letter, then up to 31 of A-Z a-z 0-9 . _ -"
+  fi
+fi
+crawler=$(setting EARTHX_CRAWLER_AGENT)
+if [ -n "$crawler" ]; then
+  if [[ $crawler =~ ^[A-Za-z_-]+$ ]] && [ "${#crawler}" -le 32 ]; then ok "settings: EARTHX_CRAWLER_AGENT form"
+  elif [[ $crawler == *.* ]]; then
+    fail "settings: EARTHX_CRAWLER_AGENT: a dot is not allowed in a robots.txt token (RFC 9309 §2.2.1: only A-Z a-z _ -); the display name is EARTHX_PUBLIC_NAME"
+  else
+    fail "settings: EARTHX_CRAWLER_AGENT: want 1 to 32 of A-Z a-z _ - (RFC 9309 §2.2.1)"
   fi
 fi
 contact=$(setting EARTHX_CONTACT)

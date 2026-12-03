@@ -193,6 +193,22 @@ export function loadCollapsedGroups(): string[] {
   }
 }
 
+// "Map images" in "Search and area" (A12b, F1): there from the start; "Remove" in the Data catalogue takes it out, "Add" brings it back. Per browser,
+// stored as `0` once removed; a blocked or missing storage means it is there.
+const MAP_IMAGES_KEY = 'earthx.mapimages';
+
+export function loadMapImagesAdded(): boolean {
+  try {
+    return window.localStorage.getItem(MAP_IMAGES_KEY) !== '0';
+  } catch {
+    return true;
+  }
+}
+
+export function saveMapImagesAdded(added: boolean): void {
+  writeStored(MAP_IMAGES_KEY, added ? '1' : '0');
+}
+
 export function saveCollapsedGroups(ids: readonly string[]): void {
   writeStored(COLLAPSED_GROUPS_KEY, JSON.stringify(ids));
 }
