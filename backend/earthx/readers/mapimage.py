@@ -6,8 +6,9 @@ Its gateway may reach exactly the hosts of the blocks that may be served now; a 
 and the one before is closed once the requests still on it are done. The policy is the one of the check step for tiles
 (adr/0039 §8.6): two connections per host, no spacing, ``robots.txt`` obeyed, at most 2 MB, a ``429`` not tried again,
 the lines of ``hosts.yaml`` where a host has one. The shell hands in how a gateway is made, so that turns, places and the
-breaker per host can be shared with the harvest (A3 plan F3). Nothing of a tile, its address or the path of a WMTS tile
-is logged.
+breaker per host can be shared with the harvest (A3 plan F3). The query of a click (A13 §4.2) uses a reader of its own
+with the same policy but a smaller answer and a shorter read (``map_image_policy(max_bytes=…, read_timeout_s=…)``).
+Nothing of a tile, its address or the path of a WMTS tile is logged.
 """
 
 from __future__ import annotations
@@ -21,16 +22,31 @@ from earthx.gateway import (
     GatewayError,
     HostResting,
     Policy,
+    ResponseTooLarge,
     RobotsDisallowed,
     UpstreamError,
     UpstreamTimeout,
     UpstreamUnreachable,
 )
 
-__all__ = ["MAX_IMAGE_BYTES", "MapImage", "MapImageReader", "MapImageUnavailable", "map_image_policy"]
+__all__ = [
+    "INFO_DEADLINE_S",
+    "INFO_READ_TIMEOUT_S",
+    "MAX_IMAGE_BYTES",
+    "MapImage",
+    "MapImageReader",
+    "MapImageUnavailable",
+    "map_image_policy",
+]
 
 #: The largest tile of a source (adr/0039 §4.2); a legend is held to its own, smaller limit by ``access``.
 MAX_IMAGE_BYTES = 2 * 1024 * 1024
+#: How long a tile may read.
+TILE_READ_TIMEOUT_S = 15.0
+#: How long the query of a click may read (A13 §4.2).
+INFO_READ_TIMEOUT_S = 10.0
+#: All the query may take, waiting for the shared turn of the host and its places included.
+INFO_DEADLINE_S = 15.0
 #: How long a gateway replaced by a new set of hosts stays open for the requests still on it.
 LINGER_S = 60.0
 
@@ -47,11 +63,13 @@ class MapImage:
 
 
 class MapImageUnavailable(Exception):
-    """The source gave no answer to pass on; ``reason`` is a code, never an address."""
+    """The source gave no answer to pass on; ``reason`` is a code, never an address. ``retry_after_s`` is set where the
+    shell itself asks the caller to wait (the turn of the query, A13 §4.3)."""
 
-    def __init__(self, reason: str) -> None:
+    def __init__(self, reason: str, retry_after_s: float | None = None) -> None:
         super().__init__(reason)
         self.reason = reason
+        self.retry_after_s = retry_after_s
 
 
 def map_image_policy(
@@ -60,8 +78,11 @@ def map_image_policy(
     connections: Mapping[str, int] | None = None,
     intervals: Mapping[str, float] | None = None,
     read_timeouts: Mapping[str, float] | None = None,
+    max_bytes: int = MAX_IMAGE_BYTES,
+    read_timeout_s: float = TILE_READ_TIMEOUT_S,
 ) -> Policy:
-    """Exactly ``hosts``; two connections per host and no spacing unless ``hosts.yaml`` says otherwise."""
+    """Exactly ``hosts``; two connections per host and no spacing unless ``hosts.yaml`` says otherwise. The query of a
+    click asks for a smaller answer and a shorter read (A13 §4.2): ``max_bytes`` and ``read_timeout_s``."""
     return Policy(
         allowed_hosts=hosts,
         max_connections_per_host=2,
@@ -71,8 +92,8 @@ def map_image_policy(
         min_interval_s=0.0,
         obey_robots=True,
         max_redirects=3,
-        max_response_bytes=MAX_IMAGE_BYTES,
-        read_timeout_s=15.0,
+        max_response_bytes=max_bytes,
+        read_timeout_s=read_timeout_s,
         retry_rate_limited=False,
         log_paths=False,
     )
@@ -83,6 +104,8 @@ def _reason(error: GatewayError) -> str:
         return "robots"
     if isinstance(error, HostResting):
         return "host_resting"
+    if isinstance(error, ResponseTooLarge):
+        return "too_large"
     if isinstance(error, UpstreamTimeout):
         return "timeout"
     if isinstance(error, UpstreamUnreachable):
@@ -91,7 +114,8 @@ def _reason(error: GatewayError) -> str:
 
 
 class MapImageReader:
-    """Fetches map images; one gateway per set of hosts, replaced when the set grows or shrinks."""
+    """Fetches map images; one gateway per set of hosts, replaced when the set grows or shrinks. ``retry=False`` for a
+    caller whose request must not be repeated (the query of a click keeps the rhythm of its host, A13 §4.3)."""
 
     def __init__(
         self,
@@ -99,10 +123,12 @@ class MapImageReader:
         policy_for: Callable[[frozenset[str]], Policy] = map_image_policy,
         *,
         linger_s: float = LINGER_S,
+        retry: bool = True,
     ) -> None:
         self._make = make_gateway
         self._policy_for = policy_for
         self._linger = linger_s
+        self._retry = retry
         self._current: tuple[frozenset[str], Gateway] | None = None
         self._closing: dict[asyncio.Task[None], Gateway] = {}
         self._lock = asyncio.Lock()
@@ -126,7 +152,7 @@ class MapImageReader:
         """The answer of the source to ``url``, through a gateway that may reach ``hosts`` and nothing else."""
         gateway = await self._gateway(hosts)
         try:
-            response = await gateway.get(url, retry=True)
+            response = await gateway.get(url, retry=self._retry)
         except UpstreamError as error:
             return MapImage(error.status_code, None, b"")
         except GatewayError as error:

@@ -1260,3 +1260,22 @@ def test_an_info_and_its_features_cannot_be_changed() -> None:
     with pytest.raises(dataclasses.FrozenInstanceError):
         info.features[0].layer = "x"  # type: ignore[misc]
     assert isinstance(info.features, tuple) and isinstance(info.features[0].rows, tuple)
+
+
+def test_a_line_of_blanks_does_not_keep_the_reader_busy() -> None:
+    """Review of A13a PR 2: ``name = value`` followed by a long run of blanks and one more character took the engine
+    seconds (quadratic), a stranger's text on the event loop."""
+    import time  # noqa: PLC0415
+
+    body = b"a=x" + b" " * 200_000 + b"y\n" + b"b = " + b" " * 200_000 + b"\n" + b"Layer 'x" + b"' " * 50_000 + b"z\n"
+    started = time.monotonic()
+    result = read_info(200, "text/plain", body, max_bytes=1024 * 1024, count=5)
+    assert time.monotonic() - started < 2.0
+    assert result == "info_unparsed" or isinstance(result, Info)
+
+
+@pytest.mark.parametrize("charset", ["utf-7", "unicode_escape", "idna", "punycode", "bogus-charset"])
+def test_a_charset_that_cannot_be_turned_into_utf8_is_unparsed_not_an_exception(charset: str) -> None:
+    for body in (b"<a>+2AA-</a>", b"<a>\\ud800</a>", b"<?xml version='1.0'?><a>x</a>"):
+        result = read_info(200, f"text/xml; charset={charset}", body, max_bytes=1024, count=5)
+        assert result == "info_unparsed" or isinstance(result, Info)

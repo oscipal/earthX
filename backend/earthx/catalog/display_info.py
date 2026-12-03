@@ -68,10 +68,12 @@ _STEERING = frozenset("‪‫‬‭‮⁦⁧⁨⁩‎‏؜")
 _EXCEPTION = re.compile(rb"<\s*(?:[\w.-]+:)?(?:ServiceException(?:Report)?|ExceptionReport)[\s>/]", re.IGNORECASE)
 _XML_DECLARATION = re.compile(r"^\s*<\?xml[^>]*\?>")
 _GML_NS = "http://www.opengis.net/gml"
-_KEY_VALUE = re.compile(r"^\s*([^=\n]{1,%d}?)\s*=\s*(.*?)\s*$" % (MAX_NAME + 20))
-_PLAIN_HEAD = re.compile(r"^\s*(?:Layer|Results for FeatureType)\s+'(.*)'\s*:?\s*$", re.IGNORECASE)
-_PLAIN_FEATURE = re.compile(r"^\s*Feature\s+\d+\s*:\s*$", re.IGNORECASE)
-_PLAIN_QUIET = re.compile(r"^\s*(?:[-=_*#]{3,}|GetFeatureInfo results:?)\s*$", re.IGNORECASE)
+# Matched against a stripped line, and each pattern ends in the end of the line or in ``.*``: a value of a source cannot
+# make the engine try one stretch of blanks again and again (a run of blanks in a ``name = value`` line took seconds).
+_KEY_VALUE = re.compile(r"^([^=\n]{1,%d}?)\s*=\s*(.*)$" % (MAX_NAME + 20))
+_PLAIN_HEAD = re.compile(r"^(?:Layer|Results for FeatureType)\s+'(.*)'\s*:?$", re.IGNORECASE)
+_PLAIN_FEATURE = re.compile(r"^Feature\s+\d+\s*:$", re.IGNORECASE)
+_PLAIN_QUIET = re.compile(r"^(?:[-=_*#]{3,}|GetFeatureInfo results:?)$", re.IGNORECASE)
 
 
 @dataclass(frozen=True, slots=True)
@@ -317,10 +319,9 @@ def _in_utf8(body: bytes, declared: str | None) -> bytes:
     if not declared or declared.lower().replace("_", "-") in ("utf-8", "utf8"):
         return body
     try:
-        text = body.decode(declared)
-    except (UnicodeDecodeError, LookupError):
+        return _XML_DECLARATION.sub("", body.decode(declared)).encode("utf-8")
+    except (UnicodeError, LookupError):  # not a text charset (``utf-7`` and ``unicode_escape`` can give lone surrogates)
         return body
-    return _XML_DECLARATION.sub("", text).encode("utf-8")
 
 
 def _read_xml(body: bytes, count: int, declared: str | None = None) -> tuple[list[Feature], str] | None:
@@ -353,7 +354,8 @@ def _read_plain(text: str, count: int) -> list[Feature] | None:
             features.append(made)
         rows.clear()
 
-    for line in text.splitlines():
+    for raw in text.splitlines():
+        line = raw.strip()
         head = _PLAIN_HEAD.match(line)
         if head:
             close()
@@ -363,7 +365,7 @@ def _read_plain(text: str, count: int) -> list[Feature] | None:
             close()
         elif pair := _KEY_VALUE.match(line):
             rows.append((pair.group(1), pair.group(2)))
-        elif line.strip() and not _PLAIN_QUIET.match(line):
+        elif line and not _PLAIN_QUIET.match(line):
             return None
     close()
     return features[:count]

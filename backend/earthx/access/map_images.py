@@ -35,10 +35,12 @@ class Served:
 @dataclass(frozen=True, slots=True)
 class Refused:
     """No image: ``204`` where the block shows nothing there, ``404`` where it has nothing of the kind asked, ``502``
-    where the source gave no image; ``reason`` a code for the numbers, never an address."""
+    where the source gave no image, ``429`` where the shell asks to wait ``retry_after_s`` seconds (the query of a click,
+    A13 §4.3); ``reason`` a code for the numbers, never an address."""
 
     status: int
     reason: str
+    retry_after_s: float | None = None
 
 
 def cache_control(source: str | None, age: str | None = None) -> str:

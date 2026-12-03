@@ -9,3 +9,5 @@ Adressen liegen unter `example.org`. Die Tests ändern einzelne Stellen per Text
   `LatLonBoundingBox`.
 - `wmts.xml`: zwei Tile-Matrix-Sets (Web Mercator mit Kennungen `00`…`03` und eines in EPSG:25832), ein Layer mit
   REST-Vorlage samt Dimension und `GetTile` als KVP.
+- `info/`: Antworten auf `GetFeatureInfo` für `docs/plans/anzeige/a13-wms-klick.md`: GeoJSON, die QGIS-Form von
+  `text/xml`, eine leere Sammlung und eine Ausnahme des Dienstes. Auch sie sind von Hand geschrieben.
