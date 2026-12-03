@@ -89,6 +89,11 @@ class BlockAddress:
     bounds: Bounds | None = None
     min_zoom: int | None = None
     max_zoom: int | None = None
+    #: GetFeatureInfo of a ``map_wms`` block (A13): the address of the query, the ``QUERY_LAYERS`` and the ``INFO_FORMAT``;
+    #: all three or none. Not part of ``version``; never handed to a browser (B8).
+    info_endpoint: str | None = None
+    info_layers: str | None = None
+    info_format: str | None = None
 
 
 class TileRequest(Protocol):
@@ -100,6 +105,8 @@ class TileRequest(Protocol):
     def image(self, block: BlockAddress, box: Bounds, width: int, height: int) -> str | None: ...
 
     def legend(self, block: BlockAddress) -> str | None: ...
+
+    def info(self, block: BlockAddress, tile: Tile, i: int, j: int, size: int, count: int) -> str | None: ...
 
 
 # The query of an address, read and written here: ``urllib`` is ``gateway``'s alone (KLAERUNGEN B8).
@@ -147,10 +154,10 @@ class WmsRequest:
     def tile(self, block: BlockAddress, tile: Tile, size: int) -> str:
         return self.image(block, tile_bounds_3857(tile), size, size)
 
-    def image(self, block: BlockAddress, box: Bounds, width: int, height: int) -> str:
-        base, pairs = split_query(block.endpoint)
+    @staticmethod
+    def _map(block: BlockAddress, box: Bounds, width: int, height: int) -> dict[str, str]:
         west, south, east, north = box
-        return with_query(base, pairs, {
+        return {
             "LAYERS": block.layer or "",
             "STYLES": block.style or "",
             "FORMAT": block.format or "image/png",
@@ -158,7 +165,35 @@ class WmsRequest:
             "WIDTH": str(width),
             "HEIGHT": str(height),
             "BBOX": f"{west:.4f},{south:.4f},{east:.4f},{north:.4f}",
+        }
+
+    def image(self, block: BlockAddress, box: Bounds, width: int, height: int) -> str:
+        base, pairs = split_query(block.endpoint)
+        return with_query(base, pairs, self._map(block, box, width, height))
+
+    def info(self, block: BlockAddress, tile: Tile, i: int, j: int, size: int, count: int) -> str | None:
+        """``GetFeatureInfo`` for the pixel (``i``, ``j``) of ``tile``: the map request that drew it (WMS 1.3.0 7.4.3.3:
+        all of ``GetMap`` but ``VERSION`` and ``REQUEST``), ``QUERY_LAYERS``, ``INFO_FORMAT``, ``FEATURE_COUNT``, the
+        pixel as ``I``/``J`` (1.3.0) or ``X``/``Y`` (1.1.1, by the ``VERSION`` of the address) and the one value of
+        ``EXCEPTIONS`` both versions define for the query: ``XML`` (1.3.0 7.4.3.8) or ``application/vnd.ogc.se_xml``
+        (1.1.1 7.3.3.9). ``None`` for a block without a query or a pixel outside the tile."""
+        if block.info_endpoint is None or block.info_layers is None or block.info_format is None:
+            return None
+        if not (0 <= i < size and 0 <= j < size):
+            return None
+        base, pairs = split_query(block.info_endpoint)
+        version = next((unquote_value(value) for key, value in pairs if key.lower() == "version"), "")
+        new = version.startswith("1.3")
+        values = self._map(block, tile_bounds_3857(tile), size, size)
+        values.update({
+            "QUERY_LAYERS": block.info_layers,
+            "INFO_FORMAT": block.info_format,
+            "FEATURE_COUNT": str(count),
+            "I" if new else "X": str(i),
+            "J" if new else "Y": str(j),
+            "EXCEPTIONS": "XML" if new else "application/vnd.ogc.se_xml",
         })
+        return with_query(base, pairs, values)
 
     def legend(self, block: BlockAddress) -> str | None:
         return block.legend if block.legend and block.legend != "style" else None
@@ -178,6 +213,9 @@ class WmtsRequest:
 
     def legend(self, block: BlockAddress) -> str | None:
         return block.legend if block.legend and block.legend != "style" else None
+
+    def info(self, block: BlockAddress, tile: Tile, i: int, j: int, size: int, count: int) -> None:
+        return None
 
 
 #: Per kind of block, how its tiles are asked for (A3); A9 adds ``map_ogcapi``.
