@@ -11,7 +11,7 @@
   Seiten statt zu scrollen; die scrollende Liste der Szenen bleibt unberührt und kommt als eigener Punkt ins Backlog.
   Ottos Prüflauf `a12-verteilung` vom 02.12.2026 ist in §2.5a ausgewertet. Nach den echten Zahlen hat sich die
   Ablage der Suchfläche geändert (§2.5a, §2.6): A12a bekommt eine Spalte `search_extent` statt eines Index auf
-  `bounds`. Antworten in §10, Folgen in §12. **A12e** (Ottos Test vom 02.12.2026, §10d) ersetzt A12d.
+  `bounds`. Antworten in §10, Folgen in §12. **A12e** (Ottos Test vom 02.12.2026, §10d) ersetzt A12d; Ottos Antworten vom 03.12.2026 und das Ergebnis des Prüflaufs `a12e-links` in §10d.4 und §10d.5.
 - **Autonomiestufe dieses Plans:** C, nur Dokumente. Geändert werden nur dieser Plan und eine Zeile im
   Entscheidungslog. Unverändert bleiben `backend/`, `frontend/`, `scripts/`, Migrationen, Registry, Fixtures,
   Backlog, `adr/0039`, der Leitfaden, `.github/`, `.claude/` und `CLAUDE.md`. Die Aufgaben in §8 sind Stufe B.
@@ -1082,38 +1082,69 @@ Erwartet: `links.csv` mit den Spalten `source_id,state,link_rank,kind,entries,wi
 (kein Link). Die Zeile am Schluss zählt die veröffentlichten Einträge mit Endpunkt. Nach dem nächsten Harvest mit PR 1 soll sie 0 sein; ein Rest
 wären Funde ohne gespeicherte Rohantwort oder Handeinträge.
 
+**Ergebnis (Ottos Lauf vom 03.12.2026, Stand `2c9539a4`, Bestand vor dem nächsten Harvest) [M]:** `links.csv` hat nur den Kopf, keine Zeile.
+
+| Art | Einträge (alle Zustände außer `tombstone`/`superseded`) | davon mit sichtbarem WMS |
+|---|---|---|
+| `csw` | 0 | 0 |
+| `capabilities` | 0 | 0 |
+| `xml` | 0 | 0 |
+| `api` | 0 | 0 |
+| `none` (kein Link) | 0 | 0 |
+| veröffentlicht mit Endpunkt (Schlusszeile) | 0 | 0 |
+
+Auswertung:
+
+- **Kein Eintrag hat heute einen Maschinen-Endpunkt als „Source“, auch „Radverkehrskonzept Kreis Viersen“ nicht.** Die Regel vom 23.11.2026 fing
+  einen Pfad `…/csw?REQUEST=GetRecords…` auf Rang 1 und 2 schon ab (Muster „OGC-Pfad“ mit `csw`), und keine Form `catalog_page` (Rang 3) ist eine
+  CSW-Adresse. Der CSW-Link, auf den Otto am 02.12. kam, ist damit nicht der gespeicherte Link „Source“ des Eintrags. Vermutlich führt erst die Seite,
+  auf die „Source“ zeigt (die Seite des Datensatzes im Portal), weiter zum CSW-Datensatz [A]; das lässt sich ohne Abruf der Quelle nicht prüfen
+  (`adr/0002`). Eine solche Seite ist nach der Regel ein gültiges „Source“.
+- **Nach dem nächsten Harvest:** Die Zahl bleibt 0. `machine_endpoint` kennt alle Muster der Regel vom 23.11. und drei mehr, kann also nur weitere
+  Links ausschließen, keinen zulassen; der Rückfall auf Rang 3 ist eine Form aus `catalog_page`. Was PR 1 ändert, betrifft also Funde, die der
+  nächste oder ein späterer Harvest bringt (CSW-Abfragen ohne Pfad `csw`, Capabilities ohne OGC-Pfad, XML-Antworten), nicht den heutigen Bestand.
+- **`bev-atom` (F7):** `api` ist 0, also führt heute kein Eintrag auf die Form `/srv/api/records/{id}` (sie fiele unter `/srv/api`). Entweder hat
+  `bev-atom` keinen gelisteten Eintrag, oder seine Funde haben eine eigene Seite; die Form der Portalseite greift heute nirgends.
+- **Grenze des Laufs:** Eine leere Ausgabe unterscheidet nicht zwischen „kein Endpunkt“ und „keine Einträge“. Dass es Einträge gibt, zeigt Ottos
+  Test vom 02.12. (`zuerich.txt`, acht WMS-Treffer); ein zweiter Lauf ist nicht nötig.
+
 ### 10d.5 Fragen an Otto (A12e)
+
+**Antworten Ottos vom 03.12.2026:** F1 bis F6 je Option 1, wie gebaut. F7 hängt an Ottos Prüfung eines BEV-Eintrags: zeigt „Source“ eine Webseite,
+gilt Option 1; zeigt es XML, bekommt die Portalseite von `bev-atom` die Form der lesbaren GeoNetwork-Oberfläche statt `/srv/api/records/{id}` und wird
+nicht ausgenommen. Das Ergebnis der Prüfung fehlt in der Antwort; bis dahin bleibt Option 1 gebaut. Nach §10d.4 nutzt heute kein Eintrag die Form
+von `bev-atom`.
 
 **A12e-F1 — Welche Region beschneidet die Fläche eines geernteten Eintrags mit eigenem Rechteck (Fall b)?** Seine Regionen kommen aus dem Rechteck
 und nennen die Nachbarn mit (§10d.1).
 1. Nur die Regionen im Staat der Quelle (`country`); eine Quelle ohne Staat (STAC Index, Earth Search) nimmt alle Regionen des Eintrags
-   **(Empfehlung, gebaut)**
+   **(Empfehlung, gebaut; Otto: 1)**
 2. Alle Regionen des Eintrags; Fall (b) bleibt dann ungelöst
 3. Die Regionen neu ableiten, nur die, die mehr als einen Anteil x des Rechtecks decken
 
 **A12e-F2 — Rand der Region:** Die Umrisse sind auf 0,02° (Staat) bzw. 0,002° (Untereinheit) vereinfacht.
 1. Um diese Toleranz puffern, damit ein Eintrag an der Grenze nicht wegfällt; dafür trifft ein Streifen von höchstens rund 2 km jenseits der
-   Grenze **(Empfehlung, gebaut)**
+   Grenze **(Empfehlung, gebaut; Otto: 1)**
 2. Ohne Puffer
 
 **A12e-F3 — Wo steht die Beschreibung der Kategorie „WMS“?**
-1. In den Angaben rechts, wenn man die Zeile „WMS“ anklickt, wie die Beschreibung eines Eintrags **(Empfehlung, gebaut)**
+1. In den Angaben rechts, wenn man die Zeile „WMS“ anklickt, wie die Beschreibung eines Eintrags **(Empfehlung, gebaut; Otto: 1)**
 2. Hinter einem (i) am Kopf der Gruppe
 
 **A12e-F4 — Ein Eintrag mit WMS-Block im Data catalogue?**
-1. In der Gruppe „WMS“ und weiter in der Gruppe seines Themas, an beiden Stellen mit „Add“, „Show on map“, „Source“ **(Empfehlung, gebaut)**
+1. In der Gruppe „WMS“ und weiter in der Gruppe seines Themas, an beiden Stellen mit „Add“, „Show on map“, „Source“ **(Empfehlung, gebaut; Otto: 1)**
 2. Nur in der Gruppe „WMS“ (braucht im Backend einen Filter „ohne WMS“ für die übrigen Gruppen)
 
 **A12e-F5 — „Addable only“:**
-1. Zeigt die Gruppe „WMS“ weiter, die übrigen gelisteten Einträge nicht; kein `entry=addable` im Backend **(Empfehlung, gebaut)**
+1. Zeigt die Gruppe „WMS“ weiter, die übrigen gelisteten Einträge nicht; kein `entry=addable` im Backend **(Empfehlung, gebaut; Otto: 1)**
 2. Zeigt auch die WMS-Einträge in den Gruppen ihrer Themen (braucht `entry=addable`, wie A12d plante)
 
 **A12e-F6 — Einzelne Einträge und die Kachel „WMS“ zusammen gewählt:**
-1. Ein Abschnitt „WMS“ mit allen Treffern; die einzelnen sind darin, ohne eigene Kennzeichnung **(Empfehlung, gebaut)**
+1. Ein Abschnitt „WMS“ mit allen Treffern; die einzelnen sind darin, ohne eigene Kennzeichnung **(Empfehlung, gebaut; Otto: 1)**
 2. Die einzelnen zuerst, mit eigener Marke
 
 **A12e-F7 — Die Seite im Portal (Rang 3, `catalog_page` je Quelle) und die Regel:**
-1. Sie bleibt ungeprüft, denn ihre Form hat Otto je Quelle festgelegt; `bev-atom` behält `/srv/api/records/{id}` **(Empfehlung, gebaut)**
+1. Sie bleibt ungeprüft, denn ihre Form hat Otto je Quelle festgelegt; `bev-atom` behält `/srv/api/records/{id}` **(Empfehlung, gebaut; Otto: 1, falls „Source“ eine Webseite zeigt)**
 2. Auch sie wird geprüft; `bev-atom` braucht dann eine andere Form, sonst verlieren seine Funde ohne eigene Seite den Link (`no_link`)
 
 ### 10d.6 Umsetzung PR 1 (Stand 02.12.2026)
