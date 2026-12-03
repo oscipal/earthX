@@ -1,0 +1,102 @@
+# Required check "Harvest data paths" (M6-10; docs/plans/m6/m6-10-harvest-server.md §7.3, R8, R9).
+#
+# A pull request of a harvest run (branch harvest/*, or opened, pushed to or edited by the harvest App) may change the
+# data of a run only, and in backend/catalog/licenses/ only add lines; the rules and their reasons are in
+# deploy/harvest-paths.py. Which pull request that is decides the first step, without a checkout and without the
+# script: every other pull request passes at once, so the required check never blocks one. A pull request of a harvest
+# run fails while main has no script yet; it stays closed until this check is merged.
+#
+# The rules run from the base (main): the job checks out the base and reads the head as data with git, so a pull
+# request cannot change what it is checked by. The App cannot change this file either: files under .github/workflows/
+# need the permission `workflows`, which it does not have. Never `pull_request_target`; no secret; the only variable
+# is the App's login, which is no secret (R9).
+
+name: Harvest data paths
+
+on:
+  pull_request:
+    # edited: a pull request whose base was changed is checked again against its new base.
+    types: [opened, synchronize, reopened, ready_for_review, edited]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: harvest-paths-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  paths:
+    name: Harvest data paths
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      # The same choice as the start of deploy/harvest-paths.py; a test keeps both alike.
+      - name: Pull request of a harvest run?
+        id: scope
+        env:
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          SENDER: ${{ github.event.sender.login }}
+          APP_LOGIN: ${{ vars.HARVEST_APP_LOGIN }}
+        run: |
+          strict=false
+          case $HEAD_REF in harvest/*) strict=true ;; esac
+          if [ -n "$APP_LOGIN" ] && { [ "$AUTHOR" = "$APP_LOGIN" ] || [ "$SENDER" = "$APP_LOGIN" ]; }; then
+            strict=true
+          fi
+          echo "strict=$strict" >> "$GITHUB_OUTPUT"
+          if [ "$strict" = false ]; then echo "Not a pull request of a harvest run: nothing to check."; fi
+
+      # Actions by commit, the tag in the comment; a moved tag changes nothing here.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        if: steps.scope.outputs.strict == 'true'
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Rules on main
+        if: steps.scope.outputs.strict == 'true'
+        run: |
+          if [ ! -f deploy/harvest-paths.py ]; then
+            echo "::error::deploy/harvest-paths.py is missing on main: a pull request of a harvest run cannot be checked and stays closed until the check is merged (M6-10)."
+            exit 1
+          fi
+
+      # The Python of ci.yml (PYTHON_VERSION); a test keeps both alike.
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        if: steps.scope.outputs.strict == 'true'
+        with:
+          python-version: "3.12"
+
+      # The script needs PyYAML and nothing else outside the standard library (a test reads its imports). It gets its own
+      # venv with PyYAML only, at the version of the lock file and hash-checked, from the package index alone; the next
+      # step runs the script with exactly this interpreter, never with a `python` of the PATH.
+      - name: PyYAML from the lock file
+        if: steps.scope.outputs.strict == 'true'
+        run: |
+          awk '/^[A-Za-z0-9]/ { keep = ($1 ~ /^pyyaml==/) } keep && !/^ *#/' \
+            backend/requirements-dev.lock > "$RUNNER_TEMP/harvest-paths.lock"
+          python -m venv "$RUNNER_TEMP/harvest-paths"
+          "$RUNNER_TEMP/harvest-paths/bin/python" -m pip install --quiet --no-deps --require-hashes --only-binary :all: \
+            -r "$RUNNER_TEMP/harvest-paths.lock"
+
+      - name: Head of the pull request, as data
+        if: steps.scope.outputs.strict == 'true'
+        env:
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: git fetch --no-tags --quiet origin "+refs/pull/${NUMBER}/head:refs/remotes/pull/head"
+
+      - name: Paths and licences
+        if: steps.scope.outputs.strict == 'true'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          SENDER: ${{ github.event.sender.login }}
+          APP_LOGIN: ${{ vars.HARVEST_APP_LOGIN }}
+        run: |
+          "$RUNNER_TEMP/harvest-paths/bin/python" deploy/harvest-paths.py --base "$BASE_SHA" --head "$HEAD_SHA" --branch "$HEAD_REF" \
+            --author "$AUTHOR" --sender "$SENDER" --app-login "$APP_LOGIN"

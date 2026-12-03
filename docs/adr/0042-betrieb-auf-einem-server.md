@@ -365,6 +365,8 @@ Drei Folgen [A]:
 
 **Offen:** ob PRs der App die Pflicht-Checks auslösen (M6-Plan §11, O13) klärt M6-10.
 
+**Vermerk M6-10 PR 2 (02.12.2026):** gebaut nach `docs/plans/m6/m6-10-harvest-server.md` §7, §12b. Token der Installation nur für dieses Repo mit `contents` und `pull_requests`, 1 h gültig; Pflicht-Check „Harvest data paths“ (`.github/workflows/harvest-paths.yml`, Logik `deploy/harvest-paths.py` aus dem Stand von `main`), in `licenses/` nur neue Schreibweisen und neue Herausgeber (R8 = 1, G5 = 1), jede Änderung dort als Liste im PR-Text. Merge mit Merge-Commit des geprüften Commits nach den vier Pflicht-Checks und dem neuen. App, Repo-Variable und Rulesets legt Otto im Go-Live an (`docs/betrieb.md` §10.5). O13 erwartet erfüllt, R12 = 2 (kein Recht *Checks*, das Repo ist öffentlich; Rückweg R12 = 1); beides bestätigt der erste Lauf.
+
 ### 8.2 Takt (F13 = 1)
 
 **Entscheidung:** Harvest-Lauf täglich nachts, ein Lauf ohne Neues öffnet keinen PR; Ottos Doppelklick läuft danach nur noch als lokaler Probelauf ohne Push und PR.

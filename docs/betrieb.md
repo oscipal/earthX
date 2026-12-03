@@ -2,7 +2,7 @@
 
 Wie der Server von EarthX eingerichtet, neu gestartet, aktualisiert und wiederhergestellt wird. Für eine Person ohne Vorwissen über diesen Server (`adr/0042` §2, Z1).
 
-- **Stand:** 02.12.2026, M6-05, M6-06 (Secrets, §9, §10), M6-07 (Deploy, §4.1, §10.1), M6-11 (ausgehende Anfragen, §10.2, §11), M6-08 (Sicherung, §10.3, §12), M6-09 (Überwachung, §10.4, §13) und M6-10 PR 1 (Harvest-Lauf ohne Git-Weg, §10.5, §14). Teile, die erst spätere Aufgaben bauen, sind mit ihrer Nummer markiert und werden dort ergänzt.
+- **Stand:** 02.12.2026, M6-05, M6-06 (Secrets, §9, §10), M6-07 (Deploy, §4.1, §10.1), M6-11 (ausgehende Anfragen, §10.2, §11), M6-08 (Sicherung, §10.3, §12), M6-09 (Überwachung, §10.4, §13) und M6-10 (Harvest-Lauf mit Git-Weg, §9, §10.5, §14). Teile, die erst spätere Aufgaben bauen, sind mit ihrer Nummer markiert und werden dort ergänzt.
 - **Grundlage:** `adr/0042`; `docs/plans/m6/m6-05-server-einrichten.md` (Installation, Prüfungen); `deploy/setup.sh`; `compose.prod.yaml`.
 - **Nie hier:** Adressen, Hostnamen, die Domain, Schlüssel, Passwörter, Konto-IDs. Sie liegen bei Otto: `~\.ssh\config` (Alias `earthx`), Passwortmanager, Notfallpaket (§9.4).
 
@@ -46,7 +46,7 @@ export -f dc
 | `earthx-backup.timer` | täglich 01:15 UTC: Sicherung der Datenbank zu Scaleway, hält die Sperre geteilt (§12) | `deploy/backup/earthx-backup.sh` |
 | `earthx-restore-test.timer` | erster Sonntag im Monat 05:15 UTC: Restore-Test der neuesten Sicherung in einem Wegwerf-Container (§12.3) | `deploy/backup/earthx-backup.sh` |
 | `earthx-watch.timer` | alle 5 min: Wächter, meldet an den externen Dienst (§13) | `deploy/monitoring/watch.sh`, `heartbeat.sh` |
-| `earthx-harvest.timer` | täglich 20:15 UTC: Harvest-Lauf im Klon Harvest, hält die Sperre geteilt (§14); installiert, eingeschaltet erst mit dem Go-Live (§10.5) | `deploy/harvest-cycle.sh` |
+| `earthx-harvest.timer` | täglich 20:15 UTC: Harvest-Lauf im Klon Harvest, hält die Sperre geteilt (§14); `setup.sh` schaltet ihn ein; solange der Schlüssel der GitHub-App leer ist, überspringt systemd den Lauf (§10.5) | `deploy/harvest-cycle.sh` |
 | `systemd-journald` | Journal mit allen Logs, auch der Container: 14 Tage, höchstens 4 GiB | `deploy/monitoring/journald.conf` |
 
 Ereignisse ansehen: `journalctl -t earthx-hw`; Wächter: `journalctl -t earthx-watch -n 40`; Harvest: `journalctl -t earthx-harvest -n 60`; gesperrte Verbindungen aus Containern: `journalctl -k -g earthx-egress-blocked`.
@@ -349,6 +349,15 @@ cd /etc/earthx/secrets && mkdir -p proxy && read -rp 'Benutzer: ' u && read -rsp
 Die Images stehen nicht in `compose.env`: `release.sh` gibt sie dem Skript über die Umgebung (M6-07, M3 = 1). Von Hand meldet das Skript `EARTHX_IMAGE_…` deshalb als fehlend; nach dem ersten Deploy mit den laufenden Images: `env $(grep '^EARTHX_IMAGE_' /var/lib/earthx/release/current.env) /srv/earthx/betrieb/deploy/check-secrets.sh`. `release.sh` ruft das Skript vor jedem Start auf und bricht bei einem Fehler ab.
 
 **S6, S7, S16, S17 (Sicherung):** §10.3. **S9a–S9e (Überwachung):** vor dem ersten Deploy leer anlegen (§10.4, Ü0), die Werte nach §10.4.
+
+**S8 GitHub-App (Harvest-Lauf):** vor dem ersten Deploy leer anlegen; `check-secrets.sh` verlangt die Datei, leer heißt „aus“: systemd überspringt dann den Harvest-Lauf (`ConditionFileNotEmpty`). `EARTHX_HARVEST_APP_CLIENT_ID` bleibt in `compose.env` leer. Der Wert kommt mit §10.5 H5.
+
+```bash
+mkdir -p -m 0700 github-app && { [ -e github-app/private_key.pem ] || : > github-app/private_key.pem; }
+/srv/earthx/betrieb/deploy/check-secrets.sh | grep -e github-app -e APP_CLIENT
+```
+
+Erwartet: `ok` mit `empty, off` für die Datei und die Einstellung, keine Zeile `FAIL`.
 
 **Danach:** Notfallpaket (§9.4).
 
@@ -851,27 +860,50 @@ Kommt eine Nachricht nicht an: in healthchecks.io unter dem Check die Pings und 
 
 ### 10.5 Go-Live: Harvest (M6-10)
 
-Plan `docs/plans/m6/m6-10-harvest-server.md` §7.4, §8. Nach §10.1 (erster Deploy) und §10.4 (Überwachung). Die Schritte zur GitHub-App und zu den Rulesets beschreibt M6-10 PR 2 genauer; bis dahin endet ein Lauf ohne Push (§14). Dauer geschätzt [A], aktive Arbeit rund 1,5 Stunden ohne die Erstbefüllung.
+Plan `docs/plans/m6/m6-10-harvest-server.md` §7.4, §8. Nach §10.1 (erster Deploy) und §10.4 (Überwachung). Der Timer läuft seit `setup.sh`; solange S8 leer ist, überspringt systemd jeden Start (`ConditionFileNotEmpty` in `earthx-harvest.service`): kein Lauf, keine Ernte, keine Unit in `systemctl --failed`, kein Befund des Wächters, kein Herzschlag. Im Journal steht dann je Nacht nur `… was skipped because of an unmet condition check` (`journalctl -u earthx-harvest -n 5`). Die App kommt darum erst nach der Entscheidung F14 (H2). Der Takt im `harvester` ruft dagegen schon ab dem ersten Deploy Quellen ab (§14). Dauer geschätzt [A], aktive Arbeit rund 2 Stunden ohne die Erstbefüllung.
 
 | # | Schritt | Wo | Dauer |
 |---|---|---|---|
-| H1 | **Vorher:** O4 (Antwort von Hetzner zum Harvest über viele Hosts) liegt vor; `SHOW data_checksums` ist `on` (§10.1) | Ottos Rechner, Server | 5 min |
-| H2 | **Entscheidung F14 abfragen** (Erstbefüllung, unten). Frist: vor der Bestellung. Ohne Entscheidung kein Schritt ab H7 | — | — |
-| H3 | GitHub-App anlegen: nur dieses Repo, Rechte `contents` und `pull_requests` Lesen und Schreiben, `metadata` Lesen, kein Webhook. Client-ID als Einstellung in `compose.env`, privater Schlüssel als Secret auf den Server (M6-10 PR 2, §9.1); `check-secrets.sh` | GitHub, Server | 20 min |
-| H4 | Repo-Variable mit dem Login der App (M6-10 PR 2) | GitHub | 2 min |
-| H5 | Check `harvest` beim Herzschlag-Dienst (§10.4 Ü5): Periode **1 Tag**, Schonfrist **10 h**, beide Integrationen; URL nach S9c, unten | healthchecks.io, Server | 10 min |
-| H6 | **Ruleset `main`:** PR Pflicht; Pflicht-Checks die vier aus `ci.yml` und „Harvest data paths“ (M6-10 PR 2); kein Force-Push, kein Löschen; keine Ausnahme für die App | GitHub | 10 min |
-| H7 | Erstbefüllung nach der Entscheidung aus H2 (unten); dann den Timer einschalten, ein Lauf von Hand, Ergebnis prüfen (unten) | Server | 15 min + Lauf |
-| H8 | **Doppelklick umstellen** (eigener kleiner Auftrag, erst jetzt): kleinste Änderung unten | Repo | Auftrag |
-| H9 | **Ruleset `harvest/*`:** Anlegen, Ändern, Löschen nur für die App (Bypass-Liste) und Otto. Erst nach H8, solange der Doppelklick noch pusht | GitHub | 5 min |
+| H1 | **Vorher:** O4 (Antwort von Hetzner zum Harvest über viele Hosts) liegt vor; `SHOW data_checksums` ist `on` (§10.1); M6-10 PR 2 ist in `main` (der Check „Harvest data paths“ liegt dort) | Ottos Rechner, Server | 5 min |
+| H2 | **Entscheidung F14 abfragen** (Erstbefüllung, unten). Frist: vor der Bestellung. Ohne Entscheidung kein Schritt ab H3 | — | — |
+| H3 | **Erstbefüllung** nach H2: bei Weg 2 den Dump jetzt einspielen (unten); bei Weg 1 oder 3 nichts, die Läufe ab H8 sind die Erstbefüllung | Server | 0 bzw. 1–2 h |
+| H4 | **Ruleset `main`:** PR Pflicht; **keine** Pflicht-Freigabe durch ein Review (sonst lehnt GitHub jeden Merge der App ab, M5-67 §11); Pflicht-Checks die vier aus `ci.yml` und „Harvest data paths“; kein Force-Push, kein Löschen; keine Ausnahme für die App | GitHub | 10 min |
+| H5 | **GitHub-App anlegen** und nur in diesem Repo installieren (unten); privaten Schlüssel nach S8, Client-ID in `compose.env`; `check-secrets.sh`; neues Notfallpaket (§9.4) | GitHub, Server | 30 min |
+| H6 | **Repo-Variable** `HARVEST_APP_LOGIN` = `<slug>[bot]` (unten) | GitHub | 2 min |
+| H7 | Check `harvest` beim Herzschlag-Dienst (§10.4 Ü5): Periode **1 Tag**, Schonfrist **10 h**, beide Integrationen; URL nach S9c, unten | healthchecks.io, Server | 10 min |
+| H8 | **Ein Lauf von Hand** und das Ergebnis prüfen, mit O13 und R12 (unten) | Server, GitHub | 15 min + Lauf |
+| H9 | **Doppelklick umstellen** (eigener kleiner Auftrag, erst jetzt): kleinste Änderung unten | Repo | Auftrag |
+| H10 | **Ruleset `harvest/*`:** Anlegen, Ändern, Löschen nur für die App (Bypass-Liste) und Otto. Erst nach H9, solange der Doppelklick noch pusht | GitHub | 5 min |
 
 **H2, Erstbefüllung (F14, offen):** Otto hat F14 am 30.11.2026 18:43 wieder geöffnet (`adr/0042` §8.3). Beide Wege und ihre Folgen stehen im Plan M6-10 §8. Kurz zur Antwort:
 
-1. **Neu ernten, Dump nur als Rückfall** (Empfehlung im Plan): Timer an, die Läufe ernten vom leeren Cluster aus; grob 1–2 Wochen, bis alles geprüft ist. Bleibt die Ernte hängen (O4, Sperren durch Quellen), wird ein Dump nach Weg 2 eingespielt.
+1. **Neu ernten, Dump nur als Rückfall** (Empfehlung im Plan): Die Läufe ab H8 ernten vom leeren Cluster aus; grob 1–2 Wochen, bis alles geprüft ist. Bleibt die Ernte hängen (O4, Sperren durch Quellen), wird ein Dump nach Weg 2 eingespielt.
 2. **Dump der lokalen Datenbank:** am selben Tag; Weg wie Stufe 3 des Rückwegs (`m6-08-sicherung.md` §3a, §4c; §12.4). Vorher prüfen und bereinigen, was nicht auf den Server darf (Einträge mit `EARTHX_PROFILE=local`, BIOMASS, Testdaten).
 3. **Neu ernten ohne Rückfall.**
 
-**H5, URL des Herzschlags** (in der Shell aus §9):
+**H5, GitHub-App** (Plan M6-10 §7.1; die Bezeichnungen der Oberfläche können abweichen):
+
+1. Unter *Settings → Developer settings → GitHub Apps → New GitHub App*: Name frei (daraus wird der Slug), Homepage die Adresse des Repos, **Webhook aus** (*Active* abwählen), installierbar nur in Ottos Konto.
+2. Rechte unter *Repository permissions*: **Contents** und **Pull requests** *Read and write*, **Metadata** *Read-only*; alles andere *No access*, insbesondere **kein Workflows** (die App darf `.github/workflows/` nicht ändern, Plan §7.3). Kein Recht **Checks** (R12 = 2, Plan §12b): Das Repo ist öffentlich, und Check-Runs öffentlicher Repos lassen sich ohne dieses Recht lesen.
+3. *Install App* → nur dieses Repo (*Only select repositories*).
+4. Auf der Seite der App: die **Client-ID** notieren, *Generate a private key*; der Browser lädt eine `.pem`-Datei.
+5. Auf dem Server, in der Shell aus §9: die Client-ID in `compose.env` eintragen (`nano compose.env`, Zeile `EARTHX_HARVEST_APP_CLIENT_ID=`), dann den Schlüssel einfügen. Er erscheint dabei im eigenen Terminal wie der Hash bei S5; danach `clear`.
+
+```bash
+cat > github-app/private_key.pem
+```
+
+Den Inhalt der `.pem`-Datei einfügen, dann `Strg-D`. Prüfen:
+
+```bash
+/srv/earthx/betrieb/deploy/check-secrets.sh | grep -e github-app -e APP_CLIENT
+```
+
+Erwartet: `ok` für Datei und Einstellung, keine Zeile `FAIL`. Halbe Angaben (nur Schlüssel oder nur Client-ID) und ein Schlüssel ohne die Form `-----BEGIN … PRIVATE KEY-----` sind `FAIL`. Danach ein neues Notfallpaket (§9.4) und die heruntergeladene `.pem`-Datei auf Ottos Rechner löschen; der Schlüssel steht dann nur auf dem Server und im Paket.
+
+**H6, Repo-Variable:** *Settings → Secrets and variables → Actions → Variables → New repository variable*, Name `HARVEST_APP_LOGIN`, Wert `<slug>[bot]` mit dem Slug aus H5 (er steht in der Adresse der App-Seite). Kein Secret: Der Check „Harvest data paths“ erkennt daran PRs der App auch außerhalb von `harvest/*` (R9).
+
+**H7, URL des Herzschlags** (in der Shell aus §9):
 
 ```bash
 read -rsp 'harvest: ' v; echo; printf '%s\n' "$v" > monitoring/harvest_heartbeat_url; unset v
@@ -880,17 +912,21 @@ read -rsp 'harvest: ' v; echo; printf '%s\n' "$v" > monitoring/harvest_heartbeat
 
 Erwartet: `form` für die Datei, keine Zeile `FAIL`.
 
-**H7, Timer an und ein Lauf von Hand** (erst mit dem Git-Weg aus M6-10 PR 2; vorher bleibt der Timer aus):
+**H8, ein Lauf von Hand** (der Timer ist seit `setup.sh` an):
 
 ```bash
-sudo systemctl enable --now earthx-harvest.timer
 sudo systemctl start --no-block earthx-harvest.service
 journalctl -t earthx-harvest -f
 ```
 
-Erwartet: `Harvest-Lauf …`, je Quelle `Ernte …`, am Ende eine Zeile `FERTIG …`; in healthchecks.io der Check `harvest` erst „started“, dann grün; `systemctl list-timers earthx-harvest.timer --no-pager` nennt den nächsten Lauf um 20:15 UTC. Bei `FEHLER` oder `BELEGT`: §14.
+Erwartet: `Harvest-Lauf …`, je Quelle `Ernte …`, `PR <n> offen, warte auf die Pflicht-Checks …`, am Ende `FERTIG: PR <n> gemergt. …`; der erste Lauf ist ein Probelauf (Titel `… (trial)`, nichts freigegeben). In GitHub ist der PR von `<slug>[bot]`, die fünf Pflicht-Checks sind grün, der Merge ist ein Merge-Commit, der Branch ist gelöscht, und der Workflow `Release` deployt danach wie bei jedem Merge. In healthchecks.io der Check `harvest` erst „started“, dann grün; `systemctl list-timers earthx-harvest.timer --no-pager` nennt den nächsten Lauf um 20:15 UTC. Zwei Punkte zeigt erst dieser Lauf:
 
-**H8, kleinste Änderung am Doppelklick** (`scripts/harvest-cycle.ps1`; bis dahin bleibt er der einzige Harvest-Weg und erzeugt PRs). Ziel: Ottos Lauf ist nur noch ein Probelauf; er pusht nichts, öffnet und schließt keine PRs und braucht `gh` nicht mehr. Die Folge der Compose-Dienste bleibt gleich (der Gleichlauf-Test in `backend/tests/test_deploy_harvest.py` prüft sie; der Test `test_the_windows_script_is_left_alone` dort wird mit diesem Auftrag angepasst).
+- **O13, CI für PRs der App:** Erwartet ist, dass sie anlaufen: Nur Ereignisse des eingebauten `GITHUB_TOKEN` starten keine Workflows, das Token einer eigenen App ist davon nicht betroffen (Plan §12b). Laufen die Checks im PR trotzdem nicht an, endet der Lauf nach 90 min mit `FEHLER in Checks: nicht gruen (pending)`; der PR bleibt offen, nichts gemergt. Dann den PR von Hand ansehen und an die Sitzung von M6-13 melden.
+- **R12, Lesen der Checks:** Erwartet ist, dass das Token die Check-Runs ohne eigenes Recht liest (R12 = 2, Plan §12b). Endet der Lauf trotzdem sofort mit `FEHLER in Checks: nicht lesbar (HTTP …, Recht der App?)`, ist **R12 = 1 der Rückweg**: der App *Checks: Read-only* geben, in der Installation die neuen Rechte annehmen und in einem kleinen Folge-PR das Token in `app_token` auch mit `checks: "read"` anfordern (das Token bekommt nur die Rechte, die der Lauf verlangt). Den offenen PR mergt Otto bis dahin von Hand, wenn er grün ist.
+
+Bei anderem `FEHLER` oder `BELEGT`: §14.
+
+**H9, kleinste Änderung am Doppelklick** (`scripts/harvest-cycle.ps1`; bis dahin bleibt er der einzige Harvest-Weg und erzeugt PRs). Ziel: Ottos Lauf ist nur noch ein Probelauf; er pusht nichts, öffnet und schließt keine PRs und braucht `gh` nicht mehr. Die Folge der Compose-Dienste bleibt gleich (der Gleichlauf-Test in `backend/tests/test_deploy_harvest.py` prüft sie; der Test `test_the_windows_script_is_left_alone` dort wird mit diesem Auftrag angepasst).
 
 1. **Prüfen:** `gh` aus der Liste der Werkzeuge nehmen und die Zeile mit `gh auth status` streichen; ebenso in `Install`.
 2. **Aufräumen:** den Schritt mit `Close-EarlierRuns` und die Funktion streichen; frühere PRs schließt nur noch der Server.
@@ -1054,9 +1090,11 @@ Plan `docs/plans/m6/m6-10-harvest-server.md`. `earthx-harvest.timer` startet jed
 - **Compose:** jeder Schritt `run --rm --no-deps` mit den Images des Release; der Lauf startet die Plattform nie und baut nichts. Ohne laufendes `postgres` beginnt er nicht. Nach dem Schritt „Lizenzen“ lesen die Schritte die Lizenzdateien des Klons (schreibgeschützt eingebunden).
 - **Sperren:** eine eigene (`/var/lib/earthx/ausgaben/lauf.lock`) gegen einen zweiten Lauf; die gemeinsame `/run/lock/earthx.lock` geteilt, bis zu 2 h Warten. Neben der Sicherung darf er laufen, nie neben Deploy oder Neustart. Ein Deploy während eines Laufs wartet bis 30 min (§4.1); ein Lauf über 04:00 UTC verschiebt den Neustart um einen Tag.
 - **Ausgaben:** `/var/lib/earthx/ausgaben/<Tag>_<Zeit>/` (im Container `/lauf`, nicht `/run` wie lokal: dort liegen auf dem Server die Secrets; ein zweiter Lauf in derselben Minute bekommt `-2`): `protokoll.txt` (alles, auch die vollen Zeilen der Container), je Schritt eine Datei, `pr-body.md`, `ergebnis.txt`, bei Fehlern `lauf-fehler.txt` und die Dateien `*-fehler.txt`. Ins Journal (`journalctl -t earthx-harvest`) kommen nur die Zeilen des Laufs, Adressen als `<url>`, Hostnamen als `<host>`, IPv4 als `<ip>` und lange Hex-Folgen als `<hex>`; das fängt das Übliche, nicht jeden Wortlaut einer Quelle.
-- **Herzschlag** `harvest` (S9c, §13): `start` nach den Sperren, `ok` bei „FERTIG“, `fail` bei jedem Fehler und bei „BELEGT“ durch Deploy oder Neustart, mit einer Zeile ohne Adressen. Kein Herzschlag bei „Ein Lauf laeuft schon“: der laufende meldet selbst. Check beim Dienst: Periode 1 Tag, Schonfrist 10 h (§10.5 H5).
+- **Herzschlag** `harvest` (S9c, §13): `start` nach den Sperren, `ok` bei „FERTIG“, `fail` bei jedem Fehler und bei „BELEGT“ durch Deploy oder Neustart, mit einer Zeile ohne Adressen. Kein Herzschlag bei „Ein Lauf laeuft schon“: der laufende meldet selbst. Check beim Dienst: Periode 1 Tag, Schonfrist 10 h (§10.5 H7).
 - **Takt:** `EARTHX_HARVESTER_SCHEDULE: "on"` im `harvester` (`compose.prod.yaml`) ruft **ab dem ersten Deploy** stündlich Quellen ab (Health-Check, fällige `materialize`), nicht erst mit dem ersten Harvest-Lauf. Der Schritt „Takt“ im Lauf endet sofort, wenn der `harvester` gerade taktet.
-- **Bis M6-10 PR 2:** Der Lauf endet nach seinen Commits. Der Branch `harvest/<Tag>-<HHMM>` bleibt im Klon, nichts wird gepusht; der Klon steht danach wieder auf seiner Basis. Der Timer bleibt bis dahin aus (`setup.sh` installiert ihn nur).
+- **Git-Weg** (Plan §7; wie der Doppelklick nach M5-67): Der Lauf meldet sich als GitHub-App an (S8, `EARTHX_HARVEST_APP_CLIENT_ID`; ohne Schlüssel startet systemd ihn nicht, ohne Client-ID endet er in „Pruefen“, §10.5) und holt ein Token, das 1 h gilt, nur für dieses Repo und nur mit `contents` und `pull_requests`. Token und Kennungen stehen nie auf einer Befehlszeile oder im Log. Nach dem Takt schließt er eigene PRs früherer Läufe, die kein Lauf mehr fertig macht (Draft `… (failed)` oder ein Pflicht-Check rot), mit Kommentar und löscht ihren Branch. Nach den Commits: Push `harvest/<Tag>-<HHMM>`, PR `Harvest run <Tag> <HH:MM>` mit `pr-body.md` und der Liste jeder Änderung in `licenses/` (R8; höchstens 200 Zeilen und die Zahl der übrigen, der ganze Text unter 60 000 Zeichen, sonst lehnt GitHub ihn ab); die gemeinsame Sperre gibt er dann frei, ein Deploy muss nicht auf die Checks warten. Er wartet bis 90 min auf die vier Pflicht-Checks aus `ci.yml` und „Harvest data paths“; nur `success` zählt, ein roter beendet das Warten. Grün: Merge-Commit genau des geprüften Commits, Branch löschen; den Deploy macht der Workflow `Release`. Nie Squash, Rebase, Force oder eine Ausnahme vom Branch-Schutz.
+- **Fehler:** Vor dem Push werden die Dateien des Laufs committet, gepusht und als Draft `Harvest run … (failed)` geöffnet; nichts gemergt. Ab dem PR bleibt er offen, wie er ist. Der Klon steht danach immer wieder auf seiner Basis; ein Branch, der nicht gepusht werden konnte, bleibt im Klon.
+- **Check „Harvest data paths“** (`.github/workflows/harvest-paths.yml`, Logik `deploy/harvest-paths.py` aus dem Stand von `main`): bei PRs von `harvest/*` und bei PRs, die die App geöffnet hat oder in die sie zuletzt gepusht oder deren Base sie geändert hat (Autor oder Absender des Ereignisses = Repo-Variable `HARVEST_APP_LOGIN`; eine neue Base prüft der Check neu), nur Dateien unter `backend/catalog/{approvals,candidates,source_candidates,licenses}/` und `docs/harvest/`, keine Links, nichts Ausführbares; die App nur auf `harvest/<Tag>-<HHMM>`; in `licenses/` nur neue Schreibweisen und neue Herausgeber nach R8, verglichen mit der Merge-Basis (der Branch beginnt beim Release, `main` kann weiter sein). Jeder andere PR ist sofort grün; das entscheidet der erste Schritt ohne Checkout und ohne Skript. Fehlt das Skript in `main`, ist der Check für PRs eines Harvest-Laufs rot.
 
 **Von Hand** (wie der Timer, Ausgabe im Journal):
 
@@ -1068,14 +1106,22 @@ journalctl -t earthx-harvest -f
 | Letzte Zeile | Exit | Was tun |
 |---|---|---|
 | `FERTIG: nichts Neues, kein PR.` | 0 | nichts |
-| `FERTIG ohne Push (…): Branch … liegt im Klon. …` | 0 | nichts; bis PR 2 zeigt `sudo -u earthx git -C /srv/earthx/harvest log --oneline origin/main..<branch>` die Commits des Laufs |
+| `FERTIG: PR <n> gemergt. …` | 0 | nichts; die Befunde stehen im PR und in `docs/harvest/` |
 | `BELEGT: Ein Lauf laeuft schon.` | 4 | ein zweiter Start neben einem laufenden; nichts tun |
 | `BELEGT: …` | 4 | Deploy oder Neustart hielt die Sperre über 2 h: `release.sh status`, `cat /proc/locks`; der nächste Lauf holt nach |
-| `FEHLER in Pruefen: …` | 1 | die Zeile nennt den Grund: Klon mit Änderungen (`sudo -u earthx git -C /srv/earthx/harvest status`), kein Release (§4.1), Release-Commit nicht auf `main`, fehlende Einstellungen (§9) |
+| `FEHLER in Pruefen: die GitHub-App des Laufs ist nicht eingerichtet …` | 1 | Schlüssel da, Client-ID fehlt oder hat die falsche Form: S8 und `EARTHX_HARVEST_APP_CLIENT_ID` mit `check-secrets.sh` prüfen (§10.5 H5) |
+| kein Lauf, im Journal `… skipped because of an unmet condition check` | — | vor dem Go-Live erwartet (S8 leer); sonst ist die Schlüsseldatei leer geworden (§10.5 H5) |
+| `FEHLER in Pruefen: …` | 1 | die Zeile nennt den Grund: Klon mit Änderungen (`sudo -u earthx git -C /srv/earthx/harvest status`), kein Release (§4.1), Release-Commit nicht auf `main`, fehlende Einstellungen oder Werkzeuge (§9, `setup.sh`), `origin` kein Repo auf GitHub über https |
+| `FEHLER in Git: …` | 1 | Anmeldung der App, Installation, Token oder Push: die Zeile nennt den HTTP-Status, beim Push steht der Grund in `protokoll.txt`. 401: Schlüssel oder Client-ID falsch oder der Schlüssel in GitHub gelöscht (§9.3 S8); 404 bei der Installation: App nicht in diesem Repo installiert. Ein nicht gepushter Branch liegt im Klon |
+| `FEHLER in PR: anlegen gescheitert (HTTP …). Branch … ist gepusht.` | 1 | PR von Hand aus dem Branch öffnen oder den Branch löschen; der nächste Lauf macht die Dateien neu |
+| `FEHLER in Checks: nicht gruen (fail). PR <n> bleibt offen, nichts gemergt.` | 1 | den roten Check im PR ansehen; der nächste Lauf schließt den PR |
+| `FEHLER in Checks: nicht gruen (pending). …` | 1 | nach 90 min kein Ergebnis: CI hängt oder läuft für PRs der App nicht (O13, §10.5 H8); PR von Hand prüfen |
+| `FEHLER in Checks: nicht lesbar (HTTP …, Recht der App?). …` | 1 | das Token darf die Checks doch nicht lesen: Rückweg R12 = 1, *Checks: Read-only* für die App und Folge-PR für `checks: "read"` in `app_token` (§10.5 H8) |
+| `FEHLER in Merge: abgelehnt (HTTP …, Branch-Schutz?). PR <n> bleibt offen.` | 1 | Ruleset `main` verlangt mehr als die fünf Checks, etwa ein Review (§10.5 H4); PR von Hand mergen oder das Ruleset anpassen |
 | `FEHLER in Plattform: postgres laeuft nicht.` oder `… docker compose ps gescheitert.` | 1 | `dc ps`, §13 |
 | `FEHLER in <Schritt>: Abbruch durch ein Signal …` | 143 | Zeitlimit (14 h) oder `systemctl stop`; unten |
-| `FEHLER in <Schritt>: …` | 1 | `lauf-fehler.txt` und `protokoll.txt` im genannten Ordner; die Dateien des Laufs liegen als Commit auf dem Branch im Klon |
+| `FEHLER in <Schritt>: … Branch … mit Draft-PR.` | 1 | `lauf-fehler.txt` und `protokoll.txt` im genannten Ordner; die Dateien des Laufs stehen im Draft-PR, den der nächste Lauf schließt |
 
 Eine gescheiterte oder pausierte Quelle, eine gescheiterte Linkprüfung, Anzeige, Kandidaten- oder Registersuche beenden den Lauf nicht; sie stehen als `*-fehler.txt` bzw. `quellen-pause.txt` im Ordner und im Bericht des Laufs. Pausen (Exit 75) setzt der nächste Lauf fort.
 
-**Nach einem Abbruch durch ein Signal** (Zeitlimit, `systemctl stop`, Neustart von Hand): Der Lauf startet keinen Container mehr und committet nichts. Die Container von `compose run` laufen unter Docker, nicht in der Unit, und können die Sperren überdauern. Daher zuerst `docker ps --filter name=-run-` und laufende Schritte mit `docker stop` beenden. Danach `sudo -u earthx git -C /srv/earthx/harvest status`: Halbe Dateien eines Schritts verwirft Otto mit `sudo -u earthx git -C /srv/earthx/harvest checkout -- . && sudo -u earthx git -C /srv/earthx/harvest clean -fd backend/catalog docs/harvest`, sonst meldet der nächste Lauf „ungesicherte Aenderungen“.
+**Nach einem Abbruch durch ein Signal** (Zeitlimit, `systemctl stop`, Neustart von Hand): Der Lauf startet keinen Container mehr, committet und pusht nichts; ein offener PR bleibt, wie er ist. Die Container von `compose run` laufen unter Docker, nicht in der Unit, und können die Sperren überdauern. Daher zuerst `docker ps --filter name=-run-` und laufende Schritte mit `docker stop` beenden. Danach `sudo -u earthx git -C /srv/earthx/harvest status`: Halbe Dateien eines Schritts verwirft Otto mit `sudo -u earthx git -C /srv/earthx/harvest checkout -- . && sudo -u earthx git -C /srv/earthx/harvest clean -fd backend/catalog docs/harvest`, sonst meldet der nächste Lauf „ungesicherte Aenderungen“.

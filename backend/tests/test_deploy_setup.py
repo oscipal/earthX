@@ -82,6 +82,8 @@ def test_every_file_setup_installs_is_in_the_repo() -> None:
 # (M6-04) and Beszel's hub (M6-09) the container itself, Let's Encrypt's staging directory and the public endpoint of the object store (M6-03 §2.5).
 PUBLIC_HOSTS = {
     "github.com",
+    # The API of GitHub for the Git path of the harvest run (M6-10 PR 2); its token is a secret on the server.
+    "api.github.com",
     "download.docker.com",
     "localhost",
     "acme-staging-v02.api.letsencrypt.org",

@@ -16,8 +16,11 @@
 # Everything the steps print goes to /var/lib/earthx/ausgaben/<day>_<time>/, never into the repository except
 # through the commits of the run. The journal gets the lines of the run only, with addresses and long hex removed.
 #
-# Without the Git path (M6-10 PR 2) the run ends after its commits: the branch stays in the clone, the clone goes
-# back to its base.
+# Git path (M6-10 PR 2, plan §7; the rules of M5-67): the run closes own pull requests of earlier runs that no run can
+# finish, pushes its branch harvest/<day>-<HHMM> with the token of its GitHub App, opens a pull request with the
+# changes in licenses/ listed (R8), lets go of the shared lock, waits up to 90 minutes for the required checks and
+# merges with a merge commit only when all are green. After an error before the pull request a draft "(failed)" holds
+# the files of the run; nothing is merged. Without the App (client ID in compose.env, key S8) no run starts.
 #
 # Exit 0: done (also with nothing new); 1: failed; 2: wrong arguments; 4: a lock stayed held.
 set -euo pipefail
@@ -34,17 +37,36 @@ LOCK=${EARTHX_LOCK:-/run/lock/earthx.lock}
 LOCK_WAIT=${EARTHX_HARVEST_LOCK_WAIT:-7200}
 # The exit code of `harvest` for a pause on purpose (EXIT_PAUSED in backend/earthx/discovery/harvest.py): a success.
 PAUSE_CODE=75
-# The author of the commits of a run until the Git path names the App (PR 2): no person, no address of ours.
+# The author of the commits of a run: no person, no address of ours, no identifier of the App.
 GIT_NAME="EarthX harvest run"
 GIT_EMAIL=harvest-run@earthx.invalid
+# The API of GitHub, the key of the App (S8) and how long the run waits for the checks (M5-67: 90 minutes).
+API=${EARTHX_GITHUB_API:-"https://api.github.com"}
+APP_KEY=${EARTHX_HARVEST_APP_KEY:-/etc/earthx/secrets/github-app/private_key.pem}
+CHECK_MINUTES=${EARTHX_HARVEST_CHECK_MINUTES:-90}
+CHECK_INTERVAL=${EARTHX_HARVEST_CHECK_INTERVAL:-30}
+# The text of a pull request: GitHub refuses more than 65536 characters, so whole lines up to TEXT_BYTES; of the
+# changes in licenses/ at most LICENCE_LINES lines.
+TEXT_BYTES=${EARTHX_HARVEST_TEXT_BYTES:-60000}
+LICENCE_LINES=${EARTHX_HARVEST_LICENCE_LINES:-200}
+# The required checks of main: the four of ci.yml, as harvest-cycle.ps1 names them, and the one of harvest-paths.yml.
+REQUIRED_CHECKS=(
+  'Backend — lint and tests'
+  'Frontend — lint, types and tests'
+  'Module boundaries (import-linter)'
+  'Compose topology'
+  'Harvest data paths'
+)
 
-usage() { sed -n '4p' "$0" | sed 's/^# *//' >&2; exit 2; }
+usage() { sed -n '5p' "$0" | sed 's/^# *//' >&2; exit 2; }
 
 LOG=""
 RUN_DIR=""
 LAST_OUTPUT=""
 STEP=Start
 BRANCH=""
+# The day and time of the run in the title of its pull request, as harvest-cycle.ps1 has it.
+LABEL=""
 BASE=""
 STAMP=""
 # The arguments of the summary after its service; the summary runs at the end, or once after an error.
@@ -62,6 +84,22 @@ ERR_LINE=""
 # own: a run is going on (no heartbeat, that run sends its own); shared: a deploy or reboot held the shared lock.
 BUSY=""
 STOPPED=0
+# The Git path: the client ID of the App, owner/name of the repository, the login of the App, the token and its age,
+# the answers of the API (in a private folder, never logged), the pull request and the commit it was opened with.
+APP_CLIENT=""
+REPO_PATH=""
+BOT=""
+AUTH=""
+GH_AUTH=""
+GH_AUTH_AT=0
+PRIVATE=""
+API_OUT=""
+API_BODY=""
+API_STATUS=""
+STATE=""
+FAILED=""
+PR=""
+PUSHED=0
 
 # Addresses, host names and long hex (hashes, identifiers) out of a line that goes to the journal or a heartbeat.
 redact() {
@@ -156,6 +194,214 @@ branch_taken() {
   g rev-parse --verify --quiet "refs/heads/$1" >/dev/null || g ls-remote --exit-code --heads origin "$1" >/dev/null 2>&1
 }
 
+# --- Git path (M6-10 PR 2; plan §7) ------------------------------------------------------------------------------
+# The GitHub App of the harvest run: a JWT signed with its key (S8) gets a token for this repository only, with
+# contents and pull_requests to write, valid 1 h. Neither the token, the JWT nor the client ID goes on a command line
+# or into a log: curl reads header and address from stdin, git gets the token from a credential helper for github.com
+# only that reads the environment of its own process. The name of the repository and the login of the App, both
+# public, appear as arguments of jq. The answers of the API stay in a private file of the run and go nowhere else.
+
+# api METHOD PATH [BODY_FILE]: the answer into $API_OUT, the HTTP status into API_STATUS; with the JWT or the token
+# in AUTH.
+api() {
+  local method=$1 path=$2 body=${3:-}
+  API_STATUS=$(
+    {
+      printf 'url = "%s%s"\n' "$API" "$path"
+      printf 'header = "Authorization: Bearer %s"\n' "$AUTH"
+      printf 'header = "Accept: application/vnd.github+json"\n'
+      printf 'header = "X-GitHub-Api-Version: 2022-11-28"\n'
+      printf 'request = "%s"\n' "$method"
+      if [ -n "$body" ]; then
+        printf 'header = "Content-Type: application/json"\n'
+        printf 'data-binary = "@%s"\n' "$body"
+      fi
+    } | curl -sS --max-time 60 -o "$API_OUT" -w '%{http_code}' -K - 2>>"$LOG" 8<&- 9<&-
+  ) || API_STATUS=000
+}
+
+b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+
+# app_jwt: AUTH = a JWT of the App, 9 minutes valid (GitHub allows 10), issued a minute back against clock skew.
+app_jwt() {
+  local now header payload signature
+  now=$(date +%s)
+  header=$(printf '{"alg":"RS256","typ":"JWT"}' | b64url)
+  payload=$(printf '{"iat":%s,"exp":%s,"iss":"%s"}' "$((now - 60))" "$((now + 540))" "$APP_CLIENT" | b64url)
+  signature=$(printf '%s.%s' "$header" "$payload" | openssl dgst -sha256 -binary -sign "$APP_KEY" 2>>"$LOG" | b64url) \
+    || throw "Git: der Schluessel der App laesst sich nicht nutzen."
+  AUTH=$header.$payload.$signature
+}
+
+# app_token sets AUTH to the token of the installation and renews it when it is older than 45 minutes.
+app_token() {
+  local now installation
+  now=$(date +%s)
+  if [ -n "$GH_AUTH" ] && [ $((now - GH_AUTH_AT)) -lt 2700 ]; then
+    AUTH=$GH_AUTH
+    return 0
+  fi
+  app_jwt
+  if [ -z "$BOT" ]; then
+    api GET /app
+    [ "$API_STATUS" = 200 ] || throw "Git: die App laesst sich nicht anmelden (HTTP $API_STATUS)."
+    BOT="$(jq -r '.slug // empty' "$API_OUT")[bot]"
+  fi
+  api GET "/repos/$REPO_PATH/installation"
+  [ "$API_STATUS" = 200 ] || throw "Git: die App ist fuer dieses Repo nicht installiert (HTTP $API_STATUS)."
+  installation=$(jq -r '.id // empty' "$API_OUT")
+  [[ $installation =~ ^[0-9]+$ ]] || throw 'Git: Antwort zur Installation der App unlesbar.'
+  jq -n --arg repo "${REPO_PATH#*/}" \
+    '{repositories: [$repo], permissions: {contents: "write", pull_requests: "write"}}' >"$API_BODY"
+  api POST "/app/installations/$installation/access_tokens" "$API_BODY"
+  [ "$API_STATUS" = 201 ] || throw "Git: kein Token der App (HTTP $API_STATUS)."
+  GH_AUTH=$(jq -r '.token // empty' "$API_OUT")
+  : >"$API_OUT"
+  [ -n "$GH_AUTH" ] || throw 'Git: Antwort mit dem Token unlesbar.'
+  GH_AUTH_AT=$now
+  AUTH=$GH_AUTH
+}
+
+# push: the branch to origin with the token of the App, which only the helper's environment holds. The helper answers
+# for https://github.com only; the empty helper before it drops every other, so no other host gets the token.
+push() {
+  app_token
+  (
+    export EARTHX_GIT_AUTH=$GH_AUTH
+    # shellcheck disable=SC2016 # expanded by the helper's shell, not here
+    g -c credential.helper= \
+      -c 'credential.https://github.com/.helper=!f() { test "$1" = get && printf "%s=%s\n" username x-access-token password "$EARTHX_GIT_AUTH"; }; f' \
+      push -q origin "$BRANCH"
+  ) >>"$LOG" 2>&1
+}
+
+# check_state SHA: STATE = pass, pending or fail for the required checks of SHA; FAILED = the names that failed
+# (not cancelled or skipped), as Get-CheckState in harvest-cycle.ps1. Only a success counts, and only runs of GitHub
+# Actions (another app could name a check alike). A refusal of the API (401, 403, 404) is "unreadable": waiting would
+# not change it. R12 = 2 expects the check runs of the public repository to be readable; R12 = 1 is the way back.
+check_state() {
+  local name conclusion line
+  STATE=pass
+  FAILED=""
+  app_token
+  api GET "/repos/$REPO_PATH/commits/$1/check-runs?per_page=100"
+  case $API_STATUS in
+    200) ;;
+    401 | 403 | 404)
+      STATE=unreadable
+      return 0
+      ;;
+    *)
+      STATE=pending
+      return 0
+      ;;
+  esac
+  for name in "${REQUIRED_CHECKS[@]}"; do
+    conclusion=$(jq -r --arg name "$name" \
+      '[.check_runs[] | select(.name == $name and .app.slug == "github-actions") | if .status == "completed" then .conclusion else "pending" end] | .[]' \
+      "$API_OUT" 2>>"$LOG") || conclusion=pending
+    if [ -z "$conclusion" ]; then
+      [ "$STATE" = fail ] || STATE=pending
+      continue
+    fi
+    while read -r line; do
+      case $line in
+        success) ;;
+        pending) [ "$STATE" = fail ] || STATE=pending ;;
+        failure | timed_out | startup_failure | action_required)
+          STATE=fail
+          FAILED+="${FAILED:+, }${name//—/-}"
+          ;;
+        *) STATE=fail ;;
+      esac
+    done <<<"$conclusion"
+  done
+}
+
+# close_earlier: own pull requests of earlier runs that no run can finish, as Close-EarlierRuns in harvest-cycle.ps1:
+# a draft of a failed run, or one with a failed required check. Each gets a comment, is closed, its branch deleted.
+# Only pull requests of the App on its own branches harvest/<day>…, titled "Harvest run …". Nothing here stops a run.
+close_earlier() {
+  local number ref sha draft title why closed=()
+  app_token
+  api GET "/repos/$REPO_PATH/pulls?state=open&per_page=100"
+  if [ "$API_STATUS" != 200 ]; then
+    say "Fruehere Laeufe: Liste der PRs nicht lesbar (HTTP $API_STATUS)."
+    return 0
+  fi
+  if ! jq -r --arg bot "$BOT" --arg repo "$REPO_PATH" '.[]
+    | select(.user.login == $bot and .head.repo.full_name == $repo
+        and (.head.ref | test("^harvest/[0-9]{4}-[0-9]{2}-[0-9]{2}(-[0-9]+)*$")) and (.title | startswith("Harvest run ")))
+    | [.number, .head.ref, .head.sha, .draft, .title] | @tsv' "$API_OUT" >"$PRIVATE/earlier.tsv" 2>>"$LOG"; then
+    say 'Fruehere Laeufe: Liste der PRs nicht lesbar.'
+    return 0
+  fi
+  while IFS=$'\t' read -r number ref sha draft title; do
+    [[ $number =~ ^[0-9]+$ && $sha =~ ^[0-9a-f]{40}$ ]] || continue
+    why=""
+    if [ "$draft" = true ] && [[ $title == *'(failed)' ]]; then
+      why='Dieser Lauf ist gescheitert.'
+    else
+      check_state "$sha"
+      if [ "$STATE" = fail ] && [ -n "$FAILED" ]; then why="Pflicht-Check rot: $FAILED."; fi
+    fi
+    [ -n "$why" ] || continue
+    jq -n --arg body "Geschlossen vom naechsten Harvest-Lauf. $why Ein neuer Lauf macht die Dateien aus dem aktuellen main neu; dieser PR wird nicht mehr gebraucht. Der Branch wird geloescht." \
+      '{body: $body}' >"$API_BODY"
+    api POST "/repos/$REPO_PATH/issues/$number/comments" "$API_BODY"
+    printf '{"state":"closed"}' >"$API_BODY"
+    api PATCH "/repos/$REPO_PATH/pulls/$number" "$API_BODY"
+    [ "$API_STATUS" = 200 ] || continue
+    closed+=("$number")
+    api DELETE "/repos/$REPO_PATH/git/refs/heads/$ref"
+  done <"$PRIVATE/earlier.tsv"
+  if [ "${#closed[@]}" -gt 0 ]; then
+    say "PRs frueherer Laeufe geschlossen (gescheitert oder Pflicht-Check rot): $(IFS=,; printf '%s' "${closed[*]}" | sed 's/,/, /g')."
+  fi
+}
+
+# licence_changes: every line the run adds to or removes from backend/catalog/licenses/, for the text of the pull
+# request (R8 = 1, Otto: so that he sees them); the check "Harvest data paths" refuses everything but new lines. At
+# most LICENCE_LINES lines and a count of the rest: a rewritten file would pass the limit of GitHub for the text.
+licence_changes() {
+  local diff
+  diff=$(g diff -U0 --no-color --no-ext-diff "$BASE" "$BRANCH" -- backend/catalog/licenses) || return 0
+  [ -n "$diff" ] || return 0
+  # shellcheck disable=SC2016 # backticks of Markdown
+  printf '\n## Änderungen in `licenses/` (M6-10, R8)\n\n'
+  awk -v max="$LICENCE_LINES" '
+    /^--- a\// { file = substr($0, 7) }
+    /^\+\+\+ b\// { file = substr($0, 7) }
+    /^(---|\+\+\+) / { sub(/^backend\/catalog\/licenses\//, "", file); next }
+    /^[+-]/ {
+      line = substr($0, 2)
+      if (line ~ /^[[:space:]]*(#|$)/) next
+      gsub(/`/, "\047", line)
+      if (length(line) > 160) line = substr(line, 1, 157) "..."
+      if (++n > max) next
+      printf "- `%s` %s `%s`\n", file, (substr($0, 1, 1) == "+" ? "neu:" : "entfernt:"), line
+    }
+    END { if (n > max) printf "- ... und %d weitere Zeilen; alle im Diff des PR unter `backend/catalog/licenses/`.\n", n - max }
+  ' <<<"$diff"
+}
+
+# open_pr TITLE DRAFT: a pull request of BRANCH with pr-body.md and the changes in licenses/; PR = its number.
+open_pr() {
+  local title=$1 draft=$2
+  # GitHub takes at most 65536 characters; whole lines up to TEXT_BYTES, then a note.
+  { cat "$RUN_DIR/pr-body.md" 2>/dev/null; licence_changes; } | LC_ALL=C awk -v max="$TEXT_BYTES" '
+    { n += length($0) + 1; if (n > max) { cut = 1; exit } print }
+    END { if (cut) print "\n... gekuerzt; der ganze Text steht in pr-body.md im Ordner des Laufs auf dem Server." }
+  ' >"$RUN_DIR/pr-text.md"
+  app_token
+  jq -n --arg title "$title" --arg head "$BRANCH" --rawfile body "$RUN_DIR/pr-text.md" --argjson draft "$draft" \
+    '{title: $title, head: $head, base: "main", body: $body, draft: $draft}' >"$API_BODY"
+  api POST "/repos/$REPO_PATH/pulls" "$API_BODY"
+  [ "$API_STATUS" = 201 ] || return 1
+  PR=$(jq -r '.number // empty' "$API_OUT")
+  [[ $PR =~ ^[0-9]+$ ]]
+}
+
 # The end of every run, from the trap on EXIT: heartbeat, error files, back to the base, the last line.
 # shellcheck disable=SC2317 # called by the trap
 finish() {
@@ -183,33 +429,43 @@ finish() {
     else
       MESSAGE+=" Details: $RUN_DIR"
       printf '%s\n' "$text" | redact >"$RUN_DIR/lauf-fehler.txt"
-      # Stopped by systemd (time out, stop): no new container and no commit, the stop allows no more.
-      if [ -n "$BRANCH" ] && [ "$STOPPED" -eq 0 ]; then
-        # The files of the run once, on the branch; it stays in the clone (the draft PR comes with the Git path).
+      # Stopped by systemd (time out, stop): no new container, no commit and no push, the stop allows no more. After
+      # the pull request (steps PR, Checks, Merge) it stays as it is; the next run closes it if no run can finish it.
+      if [ -n "$BRANCH" ] && [ "$STOPPED" -eq 0 ] && [ "$PUSHED" -eq 0 ]; then
+        # F10 = 1 (M5-67): the files of the run once, on the branch, in a draft pull request; nothing is merged.
         if [ "${#SUMMARY[@]}" -gt 0 ] && [ "$SUMMARY_DONE" -eq 0 ]; then
           step 'summary after error' '' dc run --rm --no-deps "${AS_OWNER[@]}" "${RUN_MOUNT[@]}" "${LICENCES[@]}" \
             "${SUMMARY[@]}"
         fi
         (commit "Add the files of the failed harvest run ${STAMP%_*}" docs/harvest backend/catalog/approvals \
           backend/catalog/licenses backend/catalog/candidates backend/catalog/source_candidates)
+        if [ "$(g rev-list --count "$BASE..$BRANCH" 2>/dev/null)" != 0 ] && [ -n "$REPO_PATH" ]; then
+          if (push) && PUSHED=1 && (open_pr "Harvest run $LABEL (failed)" true); then
+            MESSAGE+=" Branch $BRANCH mit Draft-PR."
+          elif [ "$PUSHED" -eq 1 ]; then
+            MESSAGE+=" Branch $BRANCH liegt ohne PR da."
+          fi
+        fi
       fi
       printf 'FEHLER in %s (Exit %s), Lauf %s\n' "${text%%:*}" "$code" "$STAMP" >"$RUN_DIR/herzschlag.txt"
       heartbeat fail --body "$RUN_DIR/herzschlag.txt"
     fi
   fi
-  # Back to the base, so the next run finds a clean clone; a branch with commits stays, an empty one goes.
+  # Back to the base, so the next run finds a clean clone. A pushed branch lives on origin and goes here, an empty one
+  # too; one with commits that never left the clone stays.
   if [ -n "$BASE" ] && g switch -q --detach "$BASE" >>"${LOG:-/dev/null}" 2>&1; then
-    if [ -n "$BRANCH" ] && [ "$code" -ne 0 ]; then
-      if [ "$(g rev-list --count "$BASE..$BRANCH" 2>/dev/null)" = 0 ]; then
+    if [ -n "$BRANCH" ]; then
+      if [ "$PUSHED" -eq 1 ] || [ "$(g rev-list --count "$BASE..$BRANCH" 2>/dev/null)" = 0 ]; then
         g branch -q -D "$BRANCH" >>"${LOG:-/dev/null}" 2>&1
-      else
-        MESSAGE+=" Branch $BRANCH liegt im Klon."
+      elif [ "$code" -ne 0 ]; then
+        MESSAGE+=" Branch $BRANCH liegt lokal."
       fi
     fi
   elif [ -n "$BASE" ]; then
     MESSAGE+=" Der Klon bleibt auf ${BRANCH:-seinem Stand} (docs/betrieb.md §14)."
   fi
   if [ -n "$LAST_OUTPUT" ]; then rm -f "$LAST_OUTPUT"; fi
+  if [ -n "$PRIVATE" ]; then rm -rf "$PRIVATE"; fi
   if [ -n "$MESSAGE" ]; then say "$MESSAGE$TAKT_NOTE"; fi
   exit "$code"
 }
@@ -249,7 +505,7 @@ main() {
 
   # --- checks -----------------------------------------------------------------------------------------------------
   STEP=Pruefen
-  for tool in git docker flock earthx-heartbeat; do
+  for tool in git docker flock earthx-heartbeat curl jq openssl; do
     command -v "$tool" >/dev/null || throw "Pruefen: $tool fehlt (setup.sh)."
   done
   [ -d "$CLONE/.git" ] || throw "Pruefen: $CLONE ist kein Klon."
@@ -260,6 +516,21 @@ main() {
   [ -z "$out" ] || throw "Pruefen: Im Klon sind ungesicherte Aenderungen."
   [ -f "$SETTINGS" ] || throw "Pruefen: Einstellungen $SETTINGS fehlen (docs/betrieb.md §9)."
   [ -f "$RELEASE" ] || throw "Pruefen: kein Release ($RELEASE fehlt); erst deployen (M6-07)."
+  # The Git path: without its App no run starts, so nothing is harvested before the go-live (docs/betrieb.md §10.5).
+  # Read as check-secrets.sh reads it: a CR at the end and one pair of quotes around the value do not count.
+  APP_CLIENT=$(tr -d '\r' <"$SETTINGS" | sed -E -n "s/^EARTHX_HARVEST_APP_CLIENT_ID=([\"']?)([A-Za-z0-9.]*)\\1\$/\\2/p" | tail -n1)
+  if [ -z "$APP_CLIENT" ] || [ ! -s "$APP_KEY" ]; then
+    throw "Pruefen: die GitHub-App des Laufs ist nicht eingerichtet (docs/betrieb.md §10.5)."
+  fi
+  [ -r "$APP_KEY" ] || throw 'Pruefen: der Schluessel der App ist nicht lesbar (S8).'
+  # owner/name from the address of origin as it is configured; https only, the token goes over https.
+  out=$(g config --get remote.origin.url) || throw 'Pruefen: der Klon hat kein origin.'
+  REPO_PATH=$(sed -E -n 's#^https:[/][/]github[.]com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)$#\1#p' <<<"$out")
+  REPO_PATH=${REPO_PATH%.git}
+  [[ $REPO_PATH =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || throw 'Pruefen: origin ist kein Repo auf GitHub (https).'
+  PRIVATE=$(mktemp -d)
+  API_OUT=$PRIVATE/answer.json
+  API_BODY=$PRIVATE/request.json
   BASE=$(release_commit)
   [ -n "$BASE" ] || throw "Pruefen: $RELEASE nennt keinen Commit."
   step 'git fetch' '' g fetch -q origin main
@@ -293,8 +564,13 @@ main() {
     say "Takt mit Fehler (Exit-Code $code), der Lauf geht weiter.$(reason)"
   fi
 
+  STEP=Aufraeumen
+  close_earlier
+
   STEP=Branch
-  BRANCH=harvest/$day-$(date -u +%H%M)
+  line=$(date -u +%H%M)
+  LABEL="$day ${line:0:2}:${line:2}"
+  BRANCH=harvest/$day-$line
   local base_name=$BRANCH number=2
   while branch_taken "$BRANCH"; do
     BRANCH=$base_name-$number
@@ -425,6 +701,14 @@ main() {
   [ "$CODE" -eq 0 ] || throw "Freigabe: Die Freigabe nach Regeln ist gescheitert.$(reason)"
 
   STEP=Laufdateien
+  # The open pull requests of harvest runs, for the findings of the run (M5-67); optional for the summary.
+  app_token
+  api GET "/repos/$REPO_PATH/pulls?state=open&per_page=100"
+  if [ "$API_STATUS" != 200 ] \
+    || ! jq -r '.[] | select(.head.ref | startswith("harvest/")) | .number' "$API_OUT" >"$RUN_DIR/offene-prs.txt" 2>>"$LOG" \
+    || [ ! -s "$RUN_DIR/offene-prs.txt" ]; then
+    rm -f "$RUN_DIR/offene-prs.txt"
+  fi
   SUMMARY_DONE=1
   step summary '' dc run --rm --no-deps "${AS_OWNER[@]}" "${RUN_MOUNT[@]}" "${LICENCES[@]}" "${SUMMARY[@]}"
   [ "$CODE" -eq 0 ] || throw "Laufdateien: Die Laufdateien lassen sich nicht schreiben.$(reason)"
@@ -441,9 +725,41 @@ main() {
     g branch -D "$BRANCH" >>"$LOG" 2>&1
     BRANCH=""
     MESSAGE='FERTIG: nichts Neues, kein PR.'
-  else
-    MESSAGE="FERTIG ohne Push (Git-Weg folgt mit M6-10 PR 2): Branch $BRANCH liegt im Klon. $(tr -d '\n' <"$RUN_DIR/ergebnis.txt" 2>/dev/null || true)"
+    return 0
   fi
+  push || throw 'Git: Push gescheitert (Grund in protokoll.txt).'
+  PUSHED=1
+
+  STEP=PR
+  local title="Harvest run $LABEL" head
+  if [ "$trial" -eq 1 ]; then title+=' (trial)'; fi
+  open_pr "$title" false || throw "PR: anlegen gescheitert (HTTP $API_STATUS). Branch $BRANCH ist gepusht."
+  head=$(g rev-parse "$BRANCH")
+  # R4 = 1: the compose steps and the push are done; a deploy may come while the checks run.
+  flock -u 9
+  exec 9<&-
+
+  STEP=Checks
+  say "PR $PR offen, warte auf die Pflicht-Checks (hoechstens $CHECK_MINUTES min) ..."
+  local until=$(($(date +%s) + CHECK_MINUTES * 60))
+  while :; do
+    sleep "$CHECK_INTERVAL"
+    check_state "$head"
+    if [ "$STATE" != pending ] || [ "$(date +%s)" -ge "$until" ]; then break; fi
+  done
+  if [ "$STATE" = unreadable ]; then
+    throw "Checks: nicht lesbar (HTTP $API_STATUS, Recht der App?). PR $PR bleibt offen, nichts gemergt."
+  fi
+  [ "$STATE" = pass ] || throw "Checks: nicht gruen ($STATE). PR $PR bleibt offen, nichts gemergt."
+
+  STEP=Merge
+  # A merge commit (M5-67), of exactly the head the checks passed; never squash, rebase, force or an admin bypass.
+  app_token
+  jq -n --arg sha "$head" '{merge_method: "merge", sha: $sha}' >"$API_BODY"
+  api PUT "/repos/$REPO_PATH/pulls/$PR/merge" "$API_BODY"
+  [ "$API_STATUS" = 200 ] || throw "Merge: abgelehnt (HTTP $API_STATUS, Branch-Schutz?). PR $PR bleibt offen."
+  api DELETE "/repos/$REPO_PATH/git/refs/heads/$BRANCH"
+  MESSAGE="FERTIG: PR $PR gemergt. $(tr -d '\n' <"$RUN_DIR/ergebnis.txt" 2>/dev/null || true)"
 }
 
 main "$@"; exit "$?"
