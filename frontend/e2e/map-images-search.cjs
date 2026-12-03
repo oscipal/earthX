@@ -1,11 +1,13 @@
-// Browser check of "Map images" in the search (A12b PR 1, `docs/plans/anzeige/a12-anzeige-in-der-suche.md` §5). Made-up listed entries with a
-// map image, in the light and the dark theme, at 1280×800, 1280×360 and 360×740; it fails when
-//   - "Map images" is not the first tile of "Search and area", or is not drawn like a dataset, or the row "Map images" of the Data catalogue does not
+// Browser check of "WMS" in the search (A12b PR 1, A12e, `docs/plans/anzeige/a12-anzeige-in-der-suche.md` §5, §10d). Made-up listed entries with a
+// WMS block, in the light and the dark theme, at 1280×800, 1280×360 and 360×740; it fails when
+//   - "WMS" is not the first tile of "Search and area", or is not drawn like a dataset, or the row "WMS" of the Data catalogue does not
 //     take it out and bring it back;
-//   - a search with it alone and an AOI does not ask `POST /stac/collections` with `display`, or puts the AOI in an address;
-//   - the panel "Search results" does not open with the section, its head "Map images by fit", the pages "1 / n" and rows with title,
-//     publisher, time extent and the mark "Map image";
-//   - a row has a picture, Process or a download; an entry without a time extent is not kept or has no reason in its tooltip;
+//   - a search with it alone and an AOI does not ask `POST /stac/collections` with `display: ["wms"]` and no `ids`, or puts the AOI in an address;
+//   - a single WMS added in the Data catalogue (A12e) is not a tile with the mark "WMS", or a search with it alone does not ask by its `ids`;
+//   - the panel "Search results" does not open with the section, its head "WMS by fit", the pages "1 / n" and rows with title,
+//     publisher, time extent, the mark "WMS", "No legend" only where the block has no legend, and the link "Source" at the end;
+//   - a row has a picture, Process or a download; a click on "Source" chooses the row; an entry without a time extent is not kept or has no
+//     reason in its tooltip;
 //   - the section or the panel scrolls, a row leaves the window, or the page asks a host of the source or a tile of an entry that is not chosen;
 //   - the pages do not turn, a click on a row does not choose it, an empty answer has no text of what to do, or "Retry" after a failed
 //     first batch does not bring the rows;
@@ -37,7 +39,8 @@ const listed = (n, extra = {}) => ({
   ...extra,
 });
 const NO_PERIOD = { extent: { spatial: { bbox: [[11.2, 48.2, 11.6, 48.4]] }, temporal: { interval: [[null, null]] } } };
-const ENTRIES = Array.from({ length: 25 }, (_, i) => listed(i + 1, i === 1 ? NO_PERIOD : {}));
+const WITH_LEGEND = { 'earthx:display': { kind: 'map_wms', tier: 'display', attribution: 'Example Survey', legend: true, bounds: [11.2, 48.2, 11.6, 48.4], min_zoom: 0, max_zoom: 18 } };
+const ENTRIES = Array.from({ length: 25 }, (_, i) => listed(i + 1, i === 1 ? NO_PERIOD : i === 2 ? WITH_LEGEND : {}));
 
 const overlap = (a, b) => a.x < b.x + b.width - 0.5 && b.x < a.x + a.width - 0.5 && a.y < b.y + b.height - 0.5 && b.y < a.y + a.height - 0.5;
 const inWindow = (box, size) => box.x >= -0.5 && box.y >= -0.5 && box.x + box.width <= size.width + 0.5 && box.y + box.height <= size.height + 0.5;
@@ -50,7 +53,10 @@ async function check(browser, theme, viewport, mode) {
   const posts = [];
   let failures = mode === 'error' ? 1 : 0;
   const context = await browser.newContext({ viewport: size });
-  await context.addInitScript((t) => localStorage.setItem('earthx.theme', t), THEMES[theme]);
+  await context.addInitScript(([t, single]) => {
+    localStorage.setItem('earthx.theme', t);
+    if (single) localStorage.setItem('earthx.wms', JSON.stringify([{ id: 'map-01', title: 'Map 1 (added)' }]));
+  }, [THEMES[theme], mode === 'single']);
   const page = await context.newPage();
   page.on('pageerror', (error) => problems.push(`the page failed: ${error.message.slice(0, 200)}`));
   await page.route('**/*', async (r) => {
@@ -86,11 +92,11 @@ async function check(browser, theme, viewport, mode) {
   await page.locator('.app-rail').waitFor();
   await page.waitForTimeout(400);
 
-  // The fixed row of the Data catalogue (F1): "Remove" takes the tile out of "Search and area", "Add" brings it back.
+  // The row "WMS" of the Data catalogue (F1, A12e): "Remove" takes the tile out of "Search and area", "Add" brings it back.
   if (mode === 'ok') {
     await page.locator('#rail-catalogue').click();
-    const row = page.locator('ul[aria-label="Map images"] .catalogue-action');
-    await row.waitFor({ timeout: 5000 }).catch(() => problems.push('the Data catalogue has no row "Map images"'));
+    const row = page.locator('section[aria-label="WMS"] .catalogue-entry').first().locator('.catalogue-action');
+    await row.waitFor({ timeout: 5000 }).catch(() => problems.push('the Data catalogue has no row "WMS"'));
     if ((await row.count()) === 1) {
       await row.click();
       if (await page.locator('.dataset-list .dataset-toggle.map-images').count()) problems.push('"Remove" left the tile in "Search and area"');
@@ -98,18 +104,32 @@ async function check(browser, theme, viewport, mode) {
       await row.click();
     }
     await page.evaluate(async () => (await import('/src/store.ts')).useAppStore.setState({ catalogueOpen: false }));
+    // The group "WMS" asked for its entries; only the search below counts.
+    posts.length = 0;
   }
 
   // The tile: first among the tiles of "Search and area", drawn like a dataset.
   const tile = page.locator('.dataset-list .dataset-toggle.map-images');
-  if ((await tile.count()) !== 1) problems.push('there is no tile "Map images"');
+  if ((await tile.count()) !== 1) problems.push('there is no tile "WMS"');
   else {
     const first = await page.locator('.dataset-list > *').first().evaluate((el) => el.classList.contains('map-images'));
-    if (!first) problems.push('"Map images" is not the first tile');
-    if ((await tile.textContent())?.trim() !== 'Map images') problems.push(`the tile reads ${await tile.textContent()}`);
+    if (!first) problems.push('"WMS" is not the first tile');
+    if ((await tile.textContent())?.trim() !== 'WMS') problems.push(`the tile reads ${await tile.textContent()}`);
     if (await tile.evaluate((el) => el.hasAttribute('data-tip') || el.hasAttribute('title'))) problems.push('the tile has a tooltip');
-    await tile.click();
-    if ((await tile.getAttribute('aria-pressed')) !== 'true') problems.push('the tile is not pressed after a click');
+    if (mode !== 'single') {
+      await tile.click();
+      if ((await tile.getAttribute('aria-pressed')) !== 'true') problems.push('the tile is not pressed after a click');
+    }
+  }
+  // A single WMS (A12e): its own tile with the mark "WMS", picked alone.
+  if (mode === 'single') {
+    const single = page.locator('.dataset-list .dataset-toggle.wms-entry');
+    if ((await single.count()) !== 1) problems.push('there is no tile of the single WMS');
+    else {
+      if ((await single.locator('.badge').textContent())?.trim() !== 'WMS') problems.push('the tile of the single WMS has no mark "WMS"');
+      await single.click();
+      if ((await single.getAttribute('aria-pressed')) !== 'true') problems.push('the tile of the single WMS is not pressed after a click');
+    }
   }
   const scrollsPanel = await page.locator('#dock-controls').evaluate((el) => [el, ...el.querySelectorAll('*')].some((n) => {
     const s = getComputedStyle(n);
@@ -123,22 +143,24 @@ async function check(browser, theme, viewport, mode) {
     useAppStore.getState().setAoi({ type: 'Polygon', coordinates: [[[11.0, 48.0], [11.8, 48.0], [11.4, 48.6], [11.0, 48.0]]] });
   });
   const search = page.locator('.control-footer .btn.primary');
-  if (await search.isDisabled()) problems.push('"Search" is locked with "Map images" and an AOI');
+  if (await search.isDisabled()) problems.push('"Search" is locked with "WMS" and an AOI');
   await search.click();
   await page.locator('.results-panel').waitFor({ timeout: 5000 }).catch(() => problems.push('the panel "Search results" did not open'));
   await page.waitForTimeout(500);
 
   const ask = posts.find((p) => p.body.display);
-  if (!ask) problems.push('no search for map images was asked');
+  if (!ask) problems.push('no search for WMS was asked');
   else {
-    if (JSON.stringify(ask.body.display) !== '["map"]') problems.push(`display is ${JSON.stringify(ask.body.display)}`);
+    if (JSON.stringify(ask.body.display) !== '["wms"]') problems.push(`display is ${JSON.stringify(ask.body.display)}`);
+    if (mode === 'single' && JSON.stringify(ask.body.ids) !== '["map-01"]') problems.push(`the single WMS asks by ids ${JSON.stringify(ask.body.ids)}`);
+    if (mode !== 'single' && 'ids' in ask.body) problems.push('the tile "WMS" asks by ids');
     if (!ask.body.intersects) problems.push('the AOI is not in the body');
     if (/11\.|48\.|coordinates|intersects/.test(ask.url)) problems.push(`the address names the area: ${ask.url}`);
   }
 
   if (mode === 'empty') {
     const text = (await page.locator('.map-image-state').textContent().catch(() => '')) ?? '';
-    if (!/No map images in the AOI/.test(text)) problems.push(`the empty answer says ${JSON.stringify(text)}`);
+    if (!/No WMS in the AOI/.test(text)) problems.push(`the empty answer says ${JSON.stringify(text)}`);
   } else if (mode === 'error') {
     if (!(await page.locator('.map-image-state [role="alert"]').count())) problems.push('a failed first batch shows no error');
     await page.locator('.map-image-state .btn', { hasText: 'Retry' }).click();
@@ -148,7 +170,7 @@ async function check(browser, theme, viewport, mode) {
 
   if (mode !== 'empty') {
     const head = (await page.locator('.map-image-head .eyebrow').textContent())?.trim();
-    if (head !== 'Map images by fit') problems.push(`the head reads ${JSON.stringify(head)}`);
+    if (head !== 'WMS by fit') problems.push(`the head reads ${JSON.stringify(head)}`);
     const rowBoxes = page.locator('.map-image-row');
     const n = await rowBoxes.count();
     if (n === 0) problems.push('no row');
@@ -156,10 +178,29 @@ async function check(browser, theme, viewport, mode) {
     const pageCount = Number(pages?.split('/')[1]);
     if (!(pageCount >= 1) || (n < 25 && pageCount < 2)) problems.push(`${n} rows and the pages "${pages}"`);
     const first = rowBoxes.first();
-    const mark = (await first.locator('.badge').textContent())?.trim();
-    if (mark !== 'Map image') problems.push(`the mark reads ${JSON.stringify(mark)}`);
+    const marks = JSON.stringify(await first.locator('.badge').allTextContents());
+    if (marks !== '["WMS","No legend"]') problems.push(`the marks read ${marks}`);
+    if (mode === 'ok' && n >= 3) {
+      const third = JSON.stringify(await rowBoxes.nth(2).locator('.badge').allTextContents());
+      if (third !== '["WMS"]') problems.push(`the row with a legend is marked ${third}`);
+    }
     if (!/Example Office · 2019-01-01 – 2023-12-31/.test((await first.locator('.map-image-sub').textContent()) ?? '')) problems.push('the row lacks publisher and time extent');
     if (await first.locator('img, button, .result-thumb').count()) problems.push('a row has a picture or a button');
+    // "Source" at the end of the row (E5): in the row, inside the window, and a click on it does not choose the row.
+    const source = first.locator('a.map-image-source');
+    if ((await source.count()) !== 1) problems.push('the row has no link "Source"');
+    else {
+      if ((await source.getAttribute('href')) !== 'https://data.example.org/1') problems.push(`"Source" leads to ${await source.getAttribute('href')}`);
+      if (!(await source.evaluate((a) => a === a.parentElement.lastElementChild))) problems.push('"Source" is not at the end of the row');
+      const linkBox = await source.boundingBox();
+      const rowBox = await first.boundingBox();
+      if (!linkBox || !rowBox || !inWindow(linkBox, size) || linkBox.x + linkBox.width > rowBox.x + rowBox.width + 0.5) problems.push('"Source" leaves the row');
+      await source.evaluate((a) => {
+        a.addEventListener('click', (e) => e.preventDefault(), { once: true });
+        a.click();
+      });
+      if (await first.evaluate((el) => el.classList.contains('selected'))) problems.push('a click on "Source" chose the row');
+    }
 
     // The page holds as many rows as fit: the list does not scroll and no row leaves the window.
     const list = page.locator('.map-image-list');
@@ -213,7 +254,7 @@ async function check(browser, theme, viewport, mode) {
   if (rail && panel && overlap(rail, panel)) problems.push('the panel covers the rail');
 
   fs.mkdirSync(OUT, { recursive: true });
-  await page.screenshot({ path: path.join(OUT, `map-images-${mode}-${theme}-${viewport}.png`) });
+  await page.screenshot({ path: path.join(OUT, `wms-${mode}-${theme}-${viewport}.png`) });
   await context.close();
   return problems;
 }
@@ -221,7 +262,7 @@ async function check(browser, theme, viewport, mode) {
 (async () => {
   const browser = await chromium.launch();
   let failed = 0;
-  for (const mode of ['ok', 'empty', 'error']) {
+  for (const mode of ['ok', 'single', 'empty', 'error']) {
     for (const theme of Object.keys(THEMES)) {
       for (const viewport of Object.keys(VIEWPORTS)) {
         if (mode !== 'ok' && theme === 'light') continue;

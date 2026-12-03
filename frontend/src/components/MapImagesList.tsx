@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { rowsThatFit } from '../datasetPages';
-import { MAP_IMAGE_MARK } from '../mapImage';
-import { type MapImageHit, NO_PERIOD_TIP, ORDER_HEAD, ORDER_TIP, pageOfHits, START_ROWS } from '../mapImageHits';
+import { NO_LEGEND_MARK, WMS_MARK } from '../mapImage';
+import { MAP_IMAGES_TITLE, type MapImageHit, NO_PERIOD_TIP, ORDER_HEAD, ORDER_TIP, pageOfHits, START_ROWS } from '../mapImageHits';
 import { useAppStore } from '../store';
 import Badge from './Badge';
 import ClearResults from './ClearResults';
@@ -20,7 +20,7 @@ function Row({ hit }: { hit: MapImageHit }) {
         type="checkbox"
         checked={selected}
         data-tip-level="advanced"
-        data-tip="Select this map image"
+        data-tip="Select this WMS"
         onClick={(e) => e.stopPropagation()}
         onChange={() => toggle(hit.id)}
         aria-label={`Select ${hit.title}`}
@@ -30,17 +30,32 @@ function Row({ hit }: { hit: MapImageHit }) {
           <span className="map-image-title" data-tip={hit.title} data-tip-cut="">
             {hit.title}
           </span>
-          <Badge>{MAP_IMAGE_MARK}</Badge>
+          <Badge>{WMS_MARK}</Badge>
+          {!hit.legend && <Badge>{NO_LEGEND_MARK}</Badge>}
         </div>
         <span className="map-image-sub" data-tip={hit.period ? undefined : NO_PERIOD_TIP}>
           {meta || '\u00a0'}
         </span>
       </div>
+      {hit.source && (
+        // A click on the link opens the source and leaves the choice of the row as it is.
+        <a
+          className="btn map-image-source"
+          href={hit.source}
+          target="_blank"
+          rel="noopener noreferrer"
+          data-tip-level="advanced"
+          data-tip="Open at the source"
+          onClick={(e) => e.stopPropagation()}
+        >
+          Source
+        </a>
+      )}
     </li>
   );
 }
 
-// The section "Map images" of "Search results" (A12b, plan §5.2): the map images in the AOI, a page of rows at a time. The list never scrolls
+// The section "WMS" of "Search results" (A12b, plan §5.2, A12e): the WMS in the AOI, a page of rows at a time. The list never scrolls
 // (Leitfaden §9): the page holds as many rows as the room under the head, and the next batch is asked for when a page lies past what is loaded.
 export default function MapImagesList() {
   const state = useAppStore((s) => s.mapImages);
@@ -76,7 +91,7 @@ export default function MapImagesList() {
     if (view.needsMore && !state.loadingMore && !state.loadError) void loadMore();
   }, [view.needsMore, state.loadingMore, state.loadError, loadMore]);
 
-  const head = state.order ? ORDER_HEAD[state.order] : 'Map images';
+  const head = state.order ? ORDER_HEAD[state.order] : MAP_IMAGES_TITLE;
   const stuck = view.needsMore && state.loadError !== null;
   return (
     <>
@@ -85,7 +100,7 @@ export default function MapImagesList() {
           {head}
           {state.order && <Tip text={ORDER_TIP[state.order]} />}
         </div>
-        {listed && <Pager label="Pages of map images" className="map-image-pages" page={view.page} pages={view.pages} onPage={(page) => setFirst(page * rows)} />}
+        {listed && <Pager label="Pages of WMS" className="map-image-pages" page={view.page} pages={view.pages} onPage={(page) => setFirst(page * rows)} />}
       </div>
       {state.phase === 'error' || stuck ? (
         <div className="map-image-state">
@@ -97,9 +112,9 @@ export default function MapImagesList() {
           </button>
         </div>
       ) : state.hits.length === 0 ? (
-        <p className="hint map-image-state">No map images in the AOI — draw a larger AOI or change the dates.</p>
+        <p className="hint map-image-state">No WMS in the AOI — draw a larger AOI or change the dates.</p>
       ) : (
-        <ul ref={listRef} className="map-image-list" aria-label="Map images">
+        <ul ref={listRef} className="map-image-list" aria-label={MAP_IMAGES_TITLE}>
           {view.rows.length === 0 && state.loadingMore && <li className="hint">Loading…</li>}
           {view.rows.map((hit) => (
             <Row key={hit.id} hit={hit} />

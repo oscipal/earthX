@@ -126,8 +126,14 @@ function backend(pool: Collection[]) {
     const params = body
       ? new URLSearchParams(Object.entries(body).filter(([, v]) => typeof v !== 'object').map(([k, v]) => [k, String(v)]))
       : url.searchParams;
+    if (Array.isArray(body?.display)) params.set('display', body.display.join(','));
     requests.push(params);
     let hits = pool;
+    // The search for display blocks (A12e): listed entries with a WMS block; it takes no `entry=full`.
+    if (Array.isArray(body?.display)) {
+      if (params.has('entry')) return new Response(JSON.stringify({ detail: 'display finds listed entries, not entry=full' }), { status: 400 });
+      hits = hits.filter((c) => c['earthx:entry'] === 'listed' && c['earthx:display']?.kind === 'map_wms');
+    }
     if (params.get('entry') === 'full') hits = hits.filter((c) => c['earthx:entry'] !== 'listed');
     if (params.has('category')) hits = hits.filter((c) => c['earthx:category'] === params.get('category'));
     const region = (body?.region as string[] | undefined)?.[0];
@@ -194,8 +200,13 @@ const catalogueWindow = () => container.querySelector<HTMLElement>('#data-catalo
 const symbol = () => container.querySelector<HTMLButtonElement>('#rail-catalogue')!;
 const click = (el: Element) => act(() => el.dispatchEvent(new MouseEvent('click', { bubbles: true })));
 const groupNames = () => [...container.querySelectorAll('.catalogue-group-name')].map((el) => el.textContent);
-// The entries of the groups; the fixed row "Map images" above them is no entry of a group.
-const entryTitles = () => [...container.querySelectorAll('.catalogue-list .catalogue-group .catalogue-entry-title, .catalogue-list .catalogue-hits .catalogue-entry-title')].map((el) => el.textContent);
+// The groups of the categories, without the group "WMS" above them (A12e).
+const categoryNames = () => groupNames().filter((name) => name !== 'WMS');
+// The entries of the groups of the categories and of the hits; the group "WMS" above them has entries of its own (A12e).
+const entryTitles = () =>
+  [...container.querySelectorAll('.catalogue-list .catalogue-group:not([aria-label="WMS"]) .catalogue-entry-title, .catalogue-list .catalogue-hits .catalogue-entry-title')].map(
+    (el) => el.textContent,
+  );
 const entry = (title: string) =>
   [...container.querySelectorAll<HTMLElement>('.catalogue-entry')].find((el) => el.querySelector('.catalogue-entry-title')?.textContent === title)!;
 const action = (title: string) => entry(title).querySelector<HTMLElement>('.catalogue-action')!;
@@ -337,8 +348,8 @@ describe('the window', () => {
   });
 });
 
-describe('the row "Map images" (A12b, F1)', () => {
-  const row = () => container.querySelector<HTMLElement>('ul[aria-label="Map images"] .catalogue-entry')!;
+describe('the row "WMS" (A12b, F1, A12e)', () => {
+  const row = () => container.querySelector<HTMLElement>('section[aria-label="WMS"] .catalogue-entry')!;
   const button = () => row().querySelector<HTMLButtonElement>('.catalogue-action')!;
 
   beforeEach(async () => {
@@ -348,13 +359,34 @@ describe('the row "Map images" (A12b, F1)', () => {
     await act(async () => {});
   });
 
-  it('stands above the groups with "Remove" while it is in "Search and area", as the row of a dataset that is added', () => {
+  it('stands first in the group "WMS" above the groups, with "Remove" while it is in "Search and area", as the row of a dataset that is added', () => {
+    expect(groupNames()[0]).toBe('WMS');
+    expect(container.querySelector('.catalogue-list > .catalogue-group')?.getAttribute('aria-label')).toBe('WMS');
     expect(row().previousElementSibling).toBeNull();
-    expect(row().querySelector('.catalogue-entry-title')?.textContent).toBe('Map images');
+    expect(row().querySelector('.catalogue-entry-title')?.textContent).toBe('WMS');
     expect(button().textContent).toBe('Remove');
-    expect(button().getAttribute('aria-label')).toBe('Remove Map images');
+    expect(button().getAttribute('aria-label')).toBe('Remove WMS');
     expect(button().getAttribute('data-tip')).toBe('Remove from Search and area');
-    expect(row().querySelector('button.catalogue-entry-name')).toBeNull();
+  });
+
+  // F3: the description stands in the details, as an entry's does; no text under the group.
+  it('shows what a WMS is in the details when its name is clicked, and goes back with "Back"', () => {
+    click(row().querySelector('button.catalogue-entry-name')!);
+    const details = container.querySelector<HTMLElement>('.catalogue-details')!;
+    expect(details.getAttribute('aria-label')).toBe('Details of WMS');
+    expect(details.querySelector('h3')?.textContent).toBe('WMS');
+    expect(details.querySelector('dt')?.textContent).toBe('Description');
+    expect(details.querySelector('dd')?.textContent).toBe(
+      'A WMS (Web Map Service) is a service that draws map images on request. These are the providers’ own maps, shown as the provider draws them: for viewing only, without processing and without download.',
+    );
+    expect(row().getAttribute('aria-current')).toBe('true');
+    expect(catalogueWindow()!.classList.contains('showing-details')).toBe(true);
+    click(entry('Alpha optical').querySelector('button.catalogue-entry-name')!);
+    expect(container.querySelector('.catalogue-details h3')?.textContent).toBe('Alpha optical');
+    expect(row().hasAttribute('aria-current')).toBe(false);
+    click(row().querySelector('button.catalogue-entry-name')!);
+    click(container.querySelector('.catalogue-back')!);
+    expect(container.querySelector('.catalogue-details')).toBeNull();
   });
 
   it('takes the entry out of "Search and area" with "Remove", unticks it, keeps the results, and the choice stays in this browser', () => {
@@ -395,8 +427,8 @@ describe('the list', () => {
     await act(async () => {});
   });
 
-  it('groups full and listed entries by category in the order of categories.yaml, each by title, "Other" last', () => {
-    expect(groupNames()).toEqual(['Optical imagery', 'Radar', 'Elevation', 'Water and sea', 'Other']);
+  it('groups full and listed entries by category in the order of categories.yaml, each by title, "Other" last, under the group "WMS"', () => {
+    expect(groupNames()).toEqual(['WMS', 'Optical imagery', 'Radar', 'Elevation', 'Water and sea', 'Other']);
     expect(entryTitles()).toEqual([
       'Aerial photos 1950', 'Alpha optical', 'Beta optical', 'Broken entry', 'Closed source', 'Prototype source',
       'Relief model', 'Coastline', 'Gauges of the Danube', 'Odd one',
@@ -422,7 +454,7 @@ describe('the list', () => {
   });
 
   it('folds a group with its head and opens it again', () => {
-    const head = container.querySelector<HTMLButtonElement>('.catalogue-group-head')!;
+    const head = container.querySelector<HTMLButtonElement>('.catalogue-group[aria-label="Optical imagery"] .catalogue-group-head')!;
     expect(head.getAttribute('aria-expanded')).toBe('true');
     click(head);
     expect(head.getAttribute('aria-expanded')).toBe('false');
@@ -634,8 +666,11 @@ describe('a listed entry with a map image', () => {
 
   const buttons = (title: string) => [...entry(title).querySelectorAll<HTMLElement>('.catalogue-action')].map((el) => el.textContent);
 
-  it('offers "Show on map" beside its source, and only there', () => {
-    expect(buttons('Rivers map')).toEqual(['Show on map', 'Source']);
+  // A12e (F4): a WMS has "Add" in the group "WMS" and in the group of its theme alike.
+  it('offers "Show on map" beside its source, and only there, with "Add" for a WMS in either group', () => {
+    const rows = [...container.querySelectorAll<HTMLElement>('.catalogue-entry')].filter((el) => el.querySelector('.catalogue-entry-title')?.textContent === 'Rivers map');
+    expect(rows.map((row) => row.closest('.catalogue-group')?.getAttribute('aria-label'))).toEqual(['WMS', 'Water and sea']);
+    for (const row of rows) expect([...row.querySelectorAll('.catalogue-action')].map((el) => el.textContent)).toEqual(['Show on map', 'Source', 'Add']);
     expect(buttons('Gauges of the Danube')).toEqual(['Source']);
   });
 
@@ -648,6 +683,121 @@ describe('a listed entry with a map image', () => {
     click(action('Rivers map'));
     expect(useAppStore.getState().layers).toHaveLength(1);
     expect(useAppStore.getState().layers[0].visible).toBe(true);
+  });
+});
+
+// A12e (E3, F4, F5): the group "WMS" lists the entries with a WMS block, each with "Add" or "Remove", "Show on map" and "Source".
+describe('the group "WMS" (A12e)', () => {
+  const WMS = { kind: 'map_wms', tier: 'display', legend: true, bounds: [6, 47, 15, 55] };
+  const group = () => container.querySelector<HTMLElement>('section[aria-label="WMS"]')!;
+  const titles = () => [...group().querySelectorAll('.catalogue-entry-title')].map((el) => el.textContent);
+  const addOf = (row: Element) => [...row.querySelectorAll<HTMLButtonElement>('button.catalogue-action')].at(-1)!;
+  let stub: ReturnType<typeof backend>;
+
+  beforeEach(async () => {
+    stub = backend([
+      ...COLLECTIONS,
+      listed('rivers', 'Rivers map', 'water', { 'earthx:display': WMS }),
+      listed('soils', 'Soil map', 'geology_soil', { 'earthx:display': WMS, 'earthx:listing': { publisher: 'Example Office' }, links: [] } as Partial<Collection>),
+      listed('tiles', 'Tiled map', 'water', { 'earthx:display': { ...WMS, kind: 'map_wmts' } }),
+    ]);
+    vi.stubGlobal('fetch', stub.fetchStub);
+    act(() => useAppStore.setState({ wmsAdded: [], wmsPickedIds: [], mapImagesAdded: true, mapImagesPicked: false }));
+    click(symbol());
+    await act(async () => {});
+  });
+
+  it('holds the row "WMS" and then the entries with a WMS block, by title, with their count', () => {
+    expect(titles()).toEqual(['WMS', 'Rivers map', 'Soil map']);
+    expect(group().querySelector('.catalogue-group-count')?.textContent).toBe('2');
+  });
+
+  it('has "Show on map", "Source" where the entry has one, and "Add" at each entry', () => {
+    const rows = [...group().querySelectorAll('.catalogue-entry')].slice(1);
+    expect(rows.map((row) => [...row.querySelectorAll('.catalogue-action')].map((el) => el.textContent))).toEqual([
+      ['Show on map', 'Source', 'Add'],
+      ['Show on map', 'Add'],
+    ]);
+    expect(addOf(rows[0]).getAttribute('aria-label')).toBe('Add Rivers map');
+    expect(addOf(rows[0]).getAttribute('data-tip')).toBe('Add to Search and area');
+  });
+
+  it('gives no "Add" to a map image of another kind', () => {
+    expect([...entry('Tiled map').querySelectorAll('.catalogue-action')].map((el) => el.textContent)).toEqual(['Show on map', 'Source']);
+  });
+
+  it('"Add" puts the entry into "Search and area" without picking it, remembers it, and turns into "Remove" in every group', () => {
+    click(addOf(entry('Rivers map')));
+    expect(useAppStore.getState()).toMatchObject({ wmsAdded: [{ id: 'rivers', title: 'Rivers map' }], wmsPickedIds: [] });
+    expect(JSON.parse(localStorage.getItem('earthx.wms')!)).toEqual([{ id: 'rivers', title: 'Rivers map' }]);
+    const rows = [...container.querySelectorAll('.catalogue-entry')].filter((el) => el.querySelector('.catalogue-entry-title')?.textContent === 'Rivers map');
+    expect(rows).toHaveLength(2);
+    for (const row of rows) expect(addOf(row).textContent).toBe('Remove');
+  });
+
+  it('"Remove" takes it out and unpicks it; locked with its reason while a search with it runs', () => {
+    act(() => useAppStore.setState({ wmsAdded: [{ id: 'rivers', title: 'Rivers map' }], wmsPickedIds: ['rivers'], searching: true }));
+    const remove = () => addOf(entry('Rivers map'));
+    expect(remove().getAttribute('aria-disabled')).toBe('true');
+    expect(remove().getAttribute('data-tip')).toBe('Wait until the search is finished');
+    click(remove());
+    expect(useAppStore.getState().wmsAdded).toHaveLength(1);
+    act(() => useAppStore.setState({ searching: false }));
+    click(remove());
+    expect(useAppStore.getState()).toMatchObject({ wmsAdded: [], wmsPickedIds: [] });
+    expect(remove().textContent).toBe('Add');
+  });
+
+  it('locks "Add" with its reason at 1,000 single WMS and still lets one of them be removed', () => {
+    const many = Array.from({ length: 1000 }, (_, i) => ({ id: `wms-${i}`, title: `WMS ${i}` }));
+    act(() => useAppStore.setState({ wmsAdded: many }));
+    const add = addOf(entry('Rivers map'));
+    expect(add.textContent).toBe('Add');
+    expect(add.getAttribute('aria-disabled')).toBe('true');
+    expect(add.getAttribute('data-tip')).toBe('At most 1,000 WMS in Search and area');
+    click(add);
+    expect(useAppStore.getState().wmsAdded).toHaveLength(1000);
+    act(() => useAppStore.setState({ wmsAdded: [...many.slice(1), { id: 'rivers', title: 'Rivers map' }] }));
+    const remove = addOf(entry('Rivers map'));
+    expect(remove.textContent).toBe('Remove');
+    expect(remove.hasAttribute('aria-disabled')).toBe(false);
+    click(remove);
+    expect(useAppStore.getState().wmsAdded).toHaveLength(999);
+    expect(addOf(entry('Rivers map')).hasAttribute('aria-disabled')).toBe(false);
+  });
+
+  it('stays with "Addable only", while the other listed entries go', async () => {
+    act(() => useAppStore.setState({ catalogueFilter: { bySearchPanel: false, addableOnly: true, region: '', from: '', to: '', category: '' } }));
+    await act(async () => {});
+    expect(titles()).toEqual(['WMS', 'Rivers map', 'Soil map']);
+    expect(entryTitles()).not.toContain('Gauges of the Danube');
+    expect(entryTitles()).not.toContain('Rivers map');
+  });
+
+  it('asks with the AOI and the period of the search panel where "Filter by search panel" is on', async () => {
+    const aoi: GeoJSON.Polygon = { type: 'Polygon', coordinates: [[[10, 50], [10.4, 50], [10.2, 50.3], [10, 50]]] };
+    stub.bodies.length = 0;
+    act(() =>
+      useAppStore.setState({
+        aoi,
+        dateFrom: '2019-01-01',
+        dateTo: '2019-06-30',
+        catalogueFilter: { bySearchPanel: true, addableOnly: false, region: '', from: '', to: '', category: '' },
+      }),
+    );
+    await act(async () => {});
+    expect(stub.bodies.filter((b) => 'display' in b)).toEqual([
+      { display: ['wms'], limit: 50, intersects: aoi, datetime: '2019-01-01T00:00:00Z/2019-06-30T23:59:59Z' },
+    ]);
+  });
+
+  it('says so where a page cannot be loaded, and keeps the row "WMS"', async () => {
+    act(() => useAppStore.setState({ catalogueOpen: false }));
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{"detail":"broken"}', { status: 500 })));
+    click(symbol());
+    await act(async () => {});
+    expect(titles()).toEqual(['WMS']);
+    expect(group().querySelector('.catalogue-error')?.textContent).toMatch(/^Could not load/u);
   });
 });
 
@@ -728,7 +878,9 @@ describe('paging', () => {
       'optical', 'radar', 'elevation', 'land_cover', 'weather_climate', 'water', 'nature', 'geology_soil', 'boundaries',
       'infrastructure', 'population', 'agriculture', 'other',
     ]));
-    expect(requests.every((p) => p.has('category') || p.get('entry') === 'full')).toBe(true);
+    expect(requests.every((p) => p.has('category') || p.get('entry') === 'full' || p.get('display') === 'wms')).toBe(true);
+    // The group "WMS" asks once, for the blocks of a WMS (A12e).
+    expect(requests.filter((p) => p.has('display')).map((p) => [p.get('display'), p.get('limit'), p.has('category')])).toEqual([['wms', '50', false]]);
   });
 
   it('says so in the group where a page cannot be loaded, and keeps what it has', async () => {
@@ -810,7 +962,10 @@ describe('the filters (Otto, 16.11.2026)', () => {
     expect(useAppStore.getState().catalogueFilter.addableOnly).toBe(true);
     expect(filtersButton().textContent).toBe('Filters · 1');
     expect(stub.bodies.length).toBeGreaterThan(0);
-    expect(stub.bodies.every((b) => b.entry === 'full')).toBe(true);
+    // The group "WMS" stays, asked without `entry=full` (A12e, F5).
+    expect(stub.bodies.filter((b) => !('display' in b)).every((b) => b.entry === 'full')).toBe(true);
+    expect(stub.bodies.filter((b) => 'display' in b)).toEqual([{ display: ['wms'], limit: 50 }]);
+    expect(groupNames()[0]).toBe('WMS');
     stub.bodies.length = 0;
     click(clear('Clear addable only')!);
     await act(async () => {});
@@ -880,7 +1035,7 @@ describe('the filters (Otto, 16.11.2026)', () => {
     change(select('Region')!, 'DE-BY');
     await act(async () => {});
     expect(stub.bodies.every((b) => JSON.stringify(b.region) === '["DE-BY"]')).toBe(true);
-    expect(groupNames()).toEqual([]);
+    expect(categoryNames()).toEqual([]);
     expect(container.querySelector('.catalogue-list .hint')?.textContent).toBe('No datasets to show');
   });
 
@@ -901,10 +1056,11 @@ describe('the filters (Otto, 16.11.2026)', () => {
     expect([...select('Category')!.options].map((o) => o.textContent)).toEqual(['All categories', ...CATEGORIES.map((c) => c.title)]);
     change(select('Category')!, 'water');
     await act(async () => {});
-    expect(groupNames()).toEqual(['Water and sea']);
+    expect(categoryNames()).toEqual(['Water and sea']);
+    expect(stub.bodies.filter((b) => 'display' in b).at(-1)).toMatchObject({ display: ['wms'], category: 'water' });
     change(select('Category')!, '');
     await act(async () => {});
-    expect(groupNames()).toEqual(['Optical imagery', 'Radar', 'Elevation', 'Water and sea', 'Other']);
+    expect(categoryNames()).toEqual(['Optical imagery', 'Radar', 'Elevation', 'Water and sea', 'Other']);
   });
 });
 
@@ -973,7 +1129,7 @@ describe('the search field (Otto, 16.11.2026)', () => {
     click(container.querySelector('.catalogue-search .clear-btn')!);
     await act(async () => {});
     expect(field().value).toBe('');
-    expect(groupNames()).toEqual(['Optical imagery', 'Radar', 'Elevation', 'Water and sea', 'Other']);
+    expect(groupNames()).toEqual(['WMS', 'Optical imagery', 'Radar', 'Elevation', 'Water and sea', 'Other']);
   });
 
   it('keeps the text for the session when the window closes and opens again', async () => {
@@ -1014,7 +1170,7 @@ describe('without the categories of the backend', () => {
     act(() => useAppStore.setState({ catalogueCategories: [] }));
     click(symbol());
     await act(async () => {});
-    expect(groupNames()).toEqual([]);
+    expect(categoryNames()).toEqual([]);
     expect(container.querySelector('.catalogue-list .hint')?.textContent).toBe('Could not load the categories');
   });
 });

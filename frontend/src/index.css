@@ -1713,6 +1713,8 @@ textarea:autofill {
   display: flex;
   align-items: center;
   gap: var(--space-2);
+  /* Every row as tall as one with "Source" (A12e), also where the button grows for a finger: the page counts rows of one height. */
+  min-height: calc(var(--control-height) + 2 * var(--space-1-5) + 2px);
   padding: var(--space-1-5);
   border-radius: var(--radius-sm);
   cursor: pointer;
@@ -1746,6 +1748,13 @@ textarea:autofill {
   min-width: 0;
 }
 .map-image-line .badge {
+  flex: none;
+}
+/* The line spaces its marks itself ("WMS", "No legend"). */
+.map-image-line .badge + .badge {
+  margin-left: 0;
+}
+.map-image-source {
   flex: none;
 }
 .map-image-sub {
@@ -1807,6 +1816,13 @@ textarea:autofill {
 }
 .dataset-toggle.add-dataset:hover {
   color: var(--text);
+}
+/* A single WMS (A12e): its title and the mark "WMS" side by side, so the tile stays one row high. */
+.dataset-toggle.wms-entry {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1);
 }
 /* Half the panel width: a long title wraps onto a second line (two at most); next
    to the maturity chip it keeps one, so the button stays one row high. */
@@ -3405,8 +3421,11 @@ button.pm-open:hover {
   margin: 0 0 var(--space-2);
   padding: 0;
 }
+/* The buttons of an entry stand at its right; where the name would get too narrow beside three of them (a WMS, A12e), they go to a line of
+   their own under it. */
 .catalogue-entry {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
   border-radius: var(--radius-sm);
@@ -3416,7 +3435,7 @@ button.pm-open:hover {
   background: var(--row-hover);
 }
 .catalogue-entry-name {
-  flex: 1;
+  flex: 1 1 12em;
   min-width: 0;
   display: flex;
   align-items: center;
@@ -3433,11 +3452,13 @@ button.pm-open:hover {
 .catalogue-entry[aria-current='true'] .catalogue-entry-name {
   color: var(--accent);
 }
-.catalogue-entry-name.plain {
-  cursor: default;
-}
 .catalogue-entry-title {
   overflow-wrap: anywhere;
+}
+.catalogue-actions {
+  display: flex;
+  gap: var(--space-2);
+  margin-left: auto;
 }
 .catalogue-action {
   flex: none;

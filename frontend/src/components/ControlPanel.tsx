@@ -9,12 +9,15 @@ import { dateBounds, todayUtc } from '../dateBounds';
 import { acquisitionNote, maturityLabel, maturityNote, type DatasetOption } from '../datasets';
 import { CATALOGUE_ID } from '../dock';
 import { polygonBbox } from '../geoUtils';
+import { WMS_MARK } from '../mapImage';
 import { MAP_IMAGES_TITLE } from '../mapImageHits';
+import type { WmsEntry } from '../preferences';
 import { PLACE_SEARCH_PROVENANCE, placeAoi, searchPlaces } from '../placeSearch';
 import { focusFirstItem } from '../popover';
 import { totalItems } from '../sections';
-import { searchFiltersInvalid, useAppStore } from '../store';
+import { searchesWms, searchFiltersInvalid, useAppStore } from '../store';
 import AdvancedSearch from './AdvancedSearch';
+import Badge from './Badge';
 import { DateField } from './DateField';
 import ClearableInput from './ClearableInput';
 import { CoverageIcon, HistoryIcon, PlusIcon, UploadIcon } from './icons';
@@ -43,9 +46,9 @@ function AcquisitionDateFields() {
   const setDateTo = useAppStore((s) => s.setDateTo);
   const ticked = datasets.filter((d) => selectedDatasetIds.includes(d.id));
   const withoutTimeAxis = ticked.filter((d) => d.viewable && !d.hasTimeAxis);
-  // "Map images" has time extents of its own, so it keeps the fields open (A12b, plan §3).
-  const mapImagesPicked = useAppStore((s) => s.mapImagesPicked);
-  const locked = ticked.length > 0 && withoutTimeAxis.length === ticked.length && !mapImagesPicked;
+  // "WMS" has time extents of its own, so it keeps the fields open (A12b, plan §3).
+  const wmsPicked = useAppStore(searchesWms);
+  const locked = ticked.length > 0 && withoutTimeAxis.length === ticked.length && !wmsPicked;
   const notes = withoutTimeAxis.map((d) => {
     const note = acquisitionNote(d.collection) ?? 'No time axis';
     return ticked.length > 1 ? `${d.title}: ${note}` : note;
@@ -325,8 +328,9 @@ function MultiSelectToggle() {
 // the page of the dataset added (A5). The heading row is drawn here, because the pages are.
 // The tile that opens the Data catalogue to add a dataset (Otto, 16.11.2026), drawn like a dataset.
 const ADD_DATASET = Symbol('add dataset');
-// "Map images" (A12b, Otto 02.12.2026): the fixed entry that stands first from the start, picked like a dataset, and counts like one on the pages.
-const MAP_IMAGES = Symbol('map images');
+// "WMS" (A12b, Otto 02.12.2026): the fixed entry that stands first from the start, picked like a dataset, and counts like one on the pages.
+const MAP_IMAGES = Symbol('wms');
+type Tile = DatasetOption | typeof ADD_DATASET | typeof MAP_IMAGES | { wms: WmsEntry };
 
 function MapImagesTile() {
   const picked = useAppStore((s) => s.mapImagesPicked);
@@ -336,6 +340,19 @@ function MapImagesTile() {
     // A dataset has no tooltip at its name (Leitfaden §4), so the lock while a search runs has no reason here either.
     <button type="button" className="btn dataset-toggle map-images" aria-pressed={picked} disabled={busy} onClick={toggle}>
       <span className="dataset-toggle-title">{MAP_IMAGES_TITLE}</span>
+    </button>
+  );
+}
+
+// A single WMS added in the Data catalogue (A12e, E3): drawn like a dataset, with its title and the mark "WMS", picked like a dataset.
+function WmsTile({ entry }: { entry: WmsEntry }) {
+  const picked = useAppStore((s) => s.wmsPickedIds.includes(entry.id));
+  const toggle = useAppStore((s) => s.toggleWmsPicked);
+  const busy = useAppStore((s) => s.searching || s.sceneLookupLoading);
+  return (
+    <button type="button" className="btn dataset-toggle wms-entry" aria-pressed={picked} disabled={busy} onClick={() => toggle(entry.id)}>
+      <span className="dataset-toggle-title">{entry.title}</span>
+      <Badge>{WMS_MARK}</Badge>
     </button>
   );
 }
@@ -363,33 +380,34 @@ function DatasetPicker() {
     () => addedDatasetIds.flatMap((id) => allDatasets.filter((d) => d.id === id)),
     [allDatasets, addedDatasetIds],
   );
-  // "Map images" stands before the datasets (while it is in "Search and area", F1), so a dataset's place on the pages is one more than its place among them.
+  // "WMS" stands before the datasets (while it is in "Search and area", F1), the single WMS after them (A12e), and "Add dataset" (Otto, 16.11.2026)
+  // last; each counts like a dataset on the pages.
   const mapImagesAdded = useAppStore((s) => s.mapImagesAdded);
-  const first = mapImagesAdded ? 1 : 0;
-  const mapImagesTile: (typeof MAP_IMAGES)[] = mapImagesAdded ? [MAP_IMAGES] : [];
+  const wmsAdded = useAppStore((s) => s.wmsAdded);
+  const lead: Tile[] = mapImagesAdded ? [MAP_IMAGES] : [];
+  const tiles: Tile[] = [...lead, ...datasets, ...wmsAdded.map((wms) => ({ wms })), ADD_DATASET];
+  const placeOf = (id: string | null) => tiles.findIndex((tile) => typeof tile === 'object' && ('wms' in tile ? tile.wms.id : tile.id) === id);
   const selectedDatasetIds = useAppStore((s) => s.selectedDatasetIds);
-  const anchorId = useAppStore((s) => s.lastPickedDatasetId ?? s.selectedDatasetIds[0] ?? null);
+  const anchorId = useAppStore((s) => s.lastPickedDatasetId ?? s.selectedDatasetIds[0] ?? s.wmsPickedIds.at(-1) ?? null);
   const toggle = useAppStore((s) => s.toggleDatasetSelected);
   const busy = useAppStore((s) => s.searching || s.sceneLookupLoading);
   const listRef = useRef<HTMLDivElement>(null);
   const [rows, setRows] = useState(START_DATASET_ROWS);
   const [page, setPage] = useState(0);
   const pageSize = rows * DATASETS_PER_ROW;
-  // Only a new page size moves the page, to the one of the dataset picked last; a pick on the page shown leaves it.
+  // Only a new page size moves the page, to the one of the entry picked last; a pick on the page shown leaves it.
   const [sizeSeen, setSizeSeen] = useState(pageSize);
   if (sizeSeen !== pageSize) {
     setSizeSeen(pageSize);
-    const index = datasets.findIndex((d) => d.id === anchorId);
-    if (index >= 0) setPage(pageOf(index + first, pageSize));
+    const index = placeOf(anchorId);
+    if (index >= 0) setPage(pageOf(index, pageSize));
   }
   const [revealSeen, setRevealSeen] = useState(revealed?.seq ?? 0);
   if (revealed && revealed.seq !== revealSeen) {
     setRevealSeen(revealed.seq);
-    const index = datasets.findIndex((d) => d.id === revealed.id);
-    if (index >= 0) setPage(pageOf(index + first, pageSize));
+    const index = placeOf(revealed.id);
+    if (index >= 0) setPage(pageOf(index, pageSize));
   }
-  // "Add dataset" (Otto, 16.11.2026) stands after the datasets and counts like one of them on the pages.
-  const tiles: (DatasetOption | typeof ADD_DATASET | typeof MAP_IMAGES)[] = [...mapImagesTile, ...datasets, ADD_DATASET];
   const pages = pageCount(tiles.length, pageSize);
   const shownPage = Math.min(page, pages - 1);
   const drawnRows = Math.min(rows, Math.ceil(tiles.length / DATASETS_PER_ROW));
@@ -438,6 +456,7 @@ function DatasetPicker() {
         {pageSlice(tiles, shownPage, pageSize).map((d) => {
           if (d === ADD_DATASET) return <AddDatasetTile key="add-dataset" />;
           if (d === MAP_IMAGES) return <MapImagesTile key="map-images" />;
+          if ('wms' in d) return <WmsTile key={`wms:${d.wms.id}`} entry={d.wms} />;
           const picked = selectedDatasetIds.includes(d.id);
           const label = d.viewable ? maturityLabel(d.collection) : null;
           return (
@@ -635,7 +654,7 @@ export default function ControlPanel() {
   const sceneNameQuery = useAppStore((s) => s.sceneNameQuery);
   const count = useAppStore((s) => totalItems(s.sections));
   const selectedCount = useAppStore((s) => s.selectedDatasetIds.length);
-  const mapImagesPicked = useAppStore((s) => s.mapImagesPicked);
+  const wmsPicked = useAppStore(searchesWms);
   const datasetId = useAppStore((s) => s.datasetId);
   const filtersWrong = useAppStore(searchFiltersInvalid);
 
@@ -648,13 +667,13 @@ export default function ControlPanel() {
   const busy = searching || sceneLookupLoading;
   // The scene-name lookup and the search both ask every ticked dataset.
   // The filters of "Advanced search" belong to the search of an area; the lookup of a name does not read them.
-  // "Map images" is searched by the area and takes no scene name (A12b).
+  // "WMS" is searched by the area and takes no scene name (A12b).
   const hasDatasets = !!datasetId && selectedCount > 0;
-  const canSearch = !busy && (hasSceneName ? hasDatasets : (hasDatasets || mapImagesPicked) && !!aoi && !filtersWrong);
+  const canSearch = !busy && (hasSceneName ? hasDatasets : (hasDatasets || wmsPicked) && !!aoi && !filtersWrong);
   // Why "Search" is held back, for its tooltip (UI-04: a locked control says why).
   const searchBlock = busy
     ? 'A search is running'
-    : (selectedCount === 0 || !datasetId) && !(mapImagesPicked && !hasSceneName)
+    : (selectedCount === 0 || !datasetId) && !(wmsPicked && !hasSceneName)
       ? 'Choose a dataset to search'
       : hasSceneName
         ? null

@@ -36,10 +36,12 @@ beforeEach(() => {
     datasets: [],
     addedDatasetIds: [],
     selectedDatasetIds: [],
-    multiSelect: false,
     lastPickedDatasetId: null,
     datasetId: null,
     mapImagesPicked: true,
+    wmsAdded: [],
+    wmsPickedIds: [],
+    multiSelect: false,
     mapImages: NO_MAP_IMAGES,
     selectedMapImageIds: [],
     mapImagesOpen: false,
@@ -67,7 +69,7 @@ describe('the search for map images alone', () => {
     expect(calls).toHaveLength(1);
     expect(calls[0].url).toBe('/stac/collections');
     expect(calls[0].url).not.toMatch(/10|50|coordinates|intersects/u);
-    expect(calls[0].body).toMatchObject({ display: ['map'], intersects: AOI_TRIANGLE, limit: 100 });
+    expect(calls[0].body).toMatchObject({ display: ['wms'], intersects: AOI_TRIANGLE, limit: 100 });
     expect(calls[0].body).not.toHaveProperty('datetime');
     expect(state().mapImages).toMatchObject({ phase: 'ready', matched: 2, order: 'fit', next: null });
     expect(state().mapImages.hits.map((h) => h.id)).toEqual(['a', 'b']);
@@ -104,7 +106,7 @@ describe('the search for map images alone', () => {
     answers.push(() => json({ detail: 'broken' }, 500));
     await state().runSearch();
     expect(state().mapImages.phase).toBe('error');
-    expect(state().mapImages.error).toMatch(/^Could not load map images: /u);
+    expect(state().mapImages.error).toMatch(/^Could not load WMS: /u);
     expect(state().mapImages.error).not.toMatch(/coordinates|10\.4/u);
     expect(state().dock).toBe('results');
     // The area changed since; "Retry" asks what failed.
@@ -134,12 +136,12 @@ describe('the search for map images alone', () => {
     expect(state().mapImages.matched).toBeNull();
     answers.push(() => json(mapImagesAnswer([listedMap('b'), listedMap('c')], { next: 'tok2' })));
     await state().loadMoreMapImages();
-    expect(calls[1].body).toMatchObject({ token: 'tok1', display: ['map'], intersects: AOI_TRIANGLE });
+    expect(calls[1].body).toMatchObject({ token: 'tok1', display: ['wms'], intersects: AOI_TRIANGLE });
     expect(state().mapImages.hits.map((h) => h.id)).toEqual(['a', 'b', 'c']);
     answers.push(() => json({}, 500));
     await state().loadMoreMapImages();
     expect(state().mapImages).toMatchObject({ next: 'tok2', loadingMore: false });
-    expect(state().mapImages.loadError).toMatch(/^Could not load more map images: /u);
+    expect(state().mapImages.loadError).toMatch(/^Could not load more WMS: /u);
     expect(state().mapImages.hits).toHaveLength(3);
     // "Retry" asks for the same batch again and clears the reason.
     answers.push(() => json(mapImagesAnswer([listedMap('d')])));
@@ -313,6 +315,141 @@ describe('the entry "Map images" in the choice of datasets', () => {
     answers.push(() => json(mapImagesAnswer([listedMap('b')])));
     await state().runSearch();
     expect(state().selectedMapImageIds).toEqual([]);
+  });
+});
+
+// A12e (E3, F6): single WMS added in the Data catalogue are tiles of their own, picked like a dataset and searched by `ids`.
+describe('the single WMS in the choice of datasets (A12e)', () => {
+  const OPTICAL = { id: 'optical', title: 'Optical imagery', 'earthx:capabilities': { roi: true, time_range: true, band_math: true, interpolation: true }, 'earthx:viewer': { group_by: ['datetime'], min_zoom: 8, max_zoom: 14, browse: 'quicklook', quicklook_nodata_max: null, results_group_by: ['datetime'], overview: 'pyramid', overview_resampling: 'average', overview_substitute: null } } as unknown as Collection;
+
+  beforeEach(() => {
+    localStorage.clear();
+    useAppStore.setState({
+      mapImagesPicked: false,
+      datasets: datasetsFrom([OPTICAL]),
+      addedDatasetIds: ['optical'],
+      wmsAdded: [{ id: 'a', title: 'Map a' }, { id: 'b', title: 'Map b' }],
+      wmsPickedIds: [],
+      revealedDataset: null,
+    });
+  });
+  afterEach(() => localStorage.clear());
+
+  it('is added once, not picked, remembered with its title, and its page is shown', () => {
+    useAppStore.setState({ wmsAdded: [] });
+    state().addWms({ id: 'c', title: 'Map c' });
+    state().addWms({ id: 'c', title: 'Map c again' });
+    expect(state().wmsAdded).toEqual([{ id: 'c', title: 'Map c' }]);
+    expect(state().wmsPickedIds).toEqual([]);
+    expect(state().revealedDataset).toMatchObject({ id: 'c' });
+    expect(JSON.parse(localStorage.getItem('earthx.wms')!)).toEqual([{ id: 'c', title: 'Map c' }]);
+    expect(localStorage.getItem('earthx.datasets')).toBeNull();
+  });
+
+  it('is picked alone without "Select multiple datasets", and drops the dataset and the tile "WMS"', () => {
+    state().toggleDatasetSelected('optical');
+    state().toggleWmsPicked('a');
+    expect(state()).toMatchObject({ wmsPickedIds: ['a'], selectedDatasetIds: [], mapImagesPicked: false });
+    state().toggleWmsPicked('b');
+    expect(state().wmsPickedIds).toEqual(['b']);
+    state().toggleMapImages();
+    expect(state()).toMatchObject({ wmsPickedIds: [], mapImagesPicked: true });
+    state().toggleWmsPicked('a');
+    state().toggleDatasetSelected('optical');
+    expect(state()).toMatchObject({ wmsPickedIds: [], selectedDatasetIds: ['optical'] });
+    state().toggleDatasetSelected('optical');
+    state().toggleWmsPicked('a');
+    state().toggleWmsPicked('a');
+    expect(state().wmsPickedIds).toEqual([]);
+  });
+
+  it('stays beside the others with "Select multiple datasets"; when that ends a dataset stays, else the tile "WMS", else the WMS picked last', () => {
+    state().setMultiSelect(true);
+    state().toggleDatasetSelected('optical');
+    state().toggleWmsPicked('a');
+    state().toggleMapImages();
+    expect(state()).toMatchObject({ selectedDatasetIds: ['optical'], wmsPickedIds: ['a'], mapImagesPicked: true });
+    state().setMultiSelect(false);
+    expect(state()).toMatchObject({ selectedDatasetIds: ['optical'], wmsPickedIds: [], mapImagesPicked: false, multiSelect: false });
+
+    state().toggleDatasetSelected('optical');
+    state().setMultiSelect(true);
+    state().toggleWmsPicked('b');
+    state().toggleMapImages();
+    state().toggleWmsPicked('a');
+    state().setMultiSelect(false);
+    expect(state()).toMatchObject({ selectedDatasetIds: [], wmsPickedIds: [], mapImagesPicked: true });
+
+    state().setMultiSelect(true);
+    state().toggleMapImages();
+    state().toggleWmsPicked('b');
+    state().toggleWmsPicked('a');
+    state().setMultiSelect(false);
+    expect(state()).toMatchObject({ selectedDatasetIds: [], wmsPickedIds: ['a'], mapImagesPicked: false });
+  });
+
+  it('is not picked where it is not added, nor while a search runs', () => {
+    state().toggleWmsPicked('unknown');
+    expect(state().wmsPickedIds).toEqual([]);
+    useAppStore.setState({ searching: true });
+    state().toggleWmsPicked('a');
+    expect(state().wmsPickedIds).toEqual([]);
+    useAppStore.setState({ searching: false });
+  });
+
+  it('searches the picked ones alone by ids, and all WMS without ids with the tile "WMS"', async () => {
+    state().setMultiSelect(true);
+    state().toggleWmsPicked('b');
+    state().toggleWmsPicked('a');
+    answers.push(() => json(mapImagesAnswer([listedMap('a'), listedMap('b')], { next: 'tok1' })));
+    await state().runSearch();
+    expect(calls[0].body).toMatchObject({ display: ['wms'], ids: ['b', 'a'], intersects: AOI_TRIANGLE, limit: 100 });
+    answers.push(() => json(mapImagesAnswer([])));
+    await state().loadMoreMapImages();
+    expect(calls[1].body).toMatchObject({ display: ['wms'], ids: ['b', 'a'], token: 'tok1' });
+    state().toggleMapImages();
+    answers.push(() => json(mapImagesAnswer([listedMap('a'), listedMap('c')])));
+    await state().runSearch();
+    expect(calls[2].body).toMatchObject({ display: ['wms'], intersects: AOI_TRIANGLE });
+    expect(calls[2].body).not.toHaveProperty('ids');
+    // One section for all hits, the single ones without a mark of their own (F6).
+    expect(state().mapImages.hits.map((hit) => hit.id)).toEqual(['a', 'c']);
+  });
+
+  it('says why a failed search found nothing, and "Retry" asks the same ids again', async () => {
+    state().toggleWmsPicked('a');
+    answers.push(() => json({ detail: 'broken' }, 503));
+    await state().runSearch();
+    expect(state().mapImages.phase).toBe('error');
+    expect(state().mapImages.error).toMatch(/^Could not load WMS: /u);
+    useAppStore.setState({ aoi: AOI_BOX });
+    answers.push(() => json(mapImagesAnswer([listedMap('a')])));
+    await state().retryMapImages();
+    expect(calls[1].body).toMatchObject({ ids: ['a'], intersects: AOI_TRIANGLE });
+    expect(state().mapImages.phase).toBe('ready');
+  });
+
+  it('asks nothing for WMS where none is picked', async () => {
+    state().toggleDatasetSelected('optical');
+    answers.push(() => json({ type: 'FeatureCollection', features: [] }));
+    await state().runSearch();
+    expect(calls.some((call) => call.body !== null && 'display' in call.body)).toBe(false);
+  });
+
+  it('is taken out with "Remove", unpicked, the results kept, and forgotten in this browser; not while a search with it runs', async () => {
+    state().toggleWmsPicked('a');
+    answers.push(() => json(mapImagesAnswer([listedMap('a')])));
+    await state().runSearch();
+    useAppStore.setState({ searching: true });
+    state().removeWms('a');
+    expect(state().wmsAdded.map((x) => x.id)).toEqual(['a', 'b']);
+    useAppStore.setState({ searching: false });
+    state().removeWms('a');
+    expect(state()).toMatchObject({ wmsAdded: [{ id: 'b', title: 'Map b' }], wmsPickedIds: [] });
+    expect(state().mapImages.hits).toHaveLength(1);
+    expect(JSON.parse(localStorage.getItem('earthx.wms')!)).toEqual([{ id: 'b', title: 'Map b' }]);
+    state().removeWms('unknown');
+    expect(state().wmsAdded).toHaveLength(1);
   });
 });
 

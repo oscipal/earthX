@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { BASEMAP_IDS } from './basemaps';
-import { forgetJobsWindow, loadAddedDatasets, loadAppearance, loadBasemap, loadOverlays, loadProjection, loadResultsOnMap, loadTerrain, loadTipLevel, migrateReliefBasemap, saveAddedDatasets, saveAppearance, saveBasemap, saveOverlays, saveProjection, saveResultsOnMap, saveTerrain, saveTipLevel, themeOf } from './preferences';
+import { forgetJobsWindow, loadAddedDatasets, loadAddedWms, MAX_WMS, saveAddedWms, loadAppearance, loadBasemap, loadOverlays, loadProjection, loadResultsOnMap, loadTerrain, loadTipLevel, migrateReliefBasemap, saveAddedDatasets, saveAppearance, saveBasemap, saveOverlays, saveProjection, saveResultsOnMap, saveTerrain, saveTipLevel, themeOf } from './preferences';
 
 // No jsdom in this project (Vitest runs plain Node) — a minimal
 // localStorage stand-in is enough to exercise the module under test.
@@ -404,6 +404,42 @@ describe('the datasets of "Search and area" (UI-05 F4)', () => {
     vi.stubGlobal('window', BLOCKED);
     expect(loadAddedDatasets()).toBeNull();
     expect(() => saveAddedDatasets(['a'])).not.toThrow();
+  });
+});
+
+// A12e (E3): the single WMS added in the Data catalogue, with their titles, under a key of their own.
+describe('the single WMS of "Search and area" (A12e)', () => {
+  it('are none on a first visit', () => {
+    expect(loadAddedWms()).toEqual([]);
+  });
+
+  it('round-trip with id and title in their order, under their own key and nothing else', () => {
+    saveAddedWms([{ id: 'b', title: 'Rivers' }, { id: 'a', title: 'Soils' }]);
+    expect(storage.getItem('earthx.wms')).toBe('[{"id":"b","title":"Rivers"},{"id":"a","title":"Soils"}]');
+    expect(storage.getItem('earthx.datasets')).toBeNull();
+    expect(storage.getItem('earthx.mapimages')).toBeNull();
+    expect(loadAddedWms()).toEqual([{ id: 'b', title: 'Rivers' }, { id: 'a', title: 'Soils' }]);
+  });
+
+  it.each(['not json', '{"id":"a","title":"A"}', '"a"', 'null', '3'])('read %j as none', (raw) => {
+    storage.setItem('earthx.wms', raw);
+    expect(loadAddedWms()).toEqual([]);
+  });
+
+  it('leave out an item without an id or a title, and a second one with the same id', () => {
+    storage.setItem('earthx.wms', '[{"id":"a","title":"A"}, "b", null, {"id":"c"}, {"title":"D"}, {"id":"","title":"E"}, {"id":3,"title":"F"}, {"id":"a","title":"again"}, {"id":"g","title":"G","x":1}]');
+    expect(loadAddedWms()).toEqual([{ id: 'a', title: 'A' }, { id: 'g', title: 'G' }]);
+  });
+
+  it('read no more than a search takes by ids', () => {
+    storage.setItem('earthx.wms', JSON.stringify(Array.from({ length: MAX_WMS + 5 }, (_, i) => ({ id: `e${i}`, title: `E ${i}` }))));
+    expect(loadAddedWms()).toHaveLength(MAX_WMS);
+  });
+
+  it('read nothing and write nothing from a storage that is locked, without an error', () => {
+    vi.stubGlobal('window', BLOCKED);
+    expect(loadAddedWms()).toEqual([]);
+    expect(() => saveAddedWms([{ id: 'a', title: 'A' }])).not.toThrow();
   });
 });
 

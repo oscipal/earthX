@@ -1,4 +1,4 @@
-// The search for map images (A12b): the Collection Search with `display` (A12a), asked beside the search of the datasets. One generation counter
+// The search for WMS (A12b, A12e): the Collection Search with `display` (A12a), asked beside the search of the datasets. One generation counter
 // drops an answer that arrives after the results were taken away or a new search began.
 
 import { fetchMapImages, type MapImagesQuery } from './api';
@@ -57,13 +57,14 @@ async function firstBatch(
     });
   } catch (e) {
     if (gen !== generation) return;
-    set({ mapImages: { ...NO_MAP_IMAGES, phase: 'error', error: `Could not load map images: ${messageOf(e)}` }, ...opened() });
+    set({ mapImages: { ...NO_MAP_IMAGES, phase: 'error', error: `Could not load WMS: ${messageOf(e)}` }, ...opened() });
   }
 }
 
-// The first batch, for the area and dates of the search panel.
+// The first batch, for the area and dates of the search panel. With the tile "WMS" ticked all WMS are asked for (the single ones are in them);
+// else only the single WMS ticked, by `ids` (A12e, F6).
 export function searchMapImages(set: SetState, get: GetState): Promise<void> {
-  const { aoi, dateFrom, dateTo } = get();
+  const { aoi, dateFrom, dateTo, mapImagesPicked, wmsPickedIds } = get();
   const area = searchArea(aoi);
   const datetime = dateFrom || dateTo ? `${dateFrom ? `${dateFrom}T00:00:00Z` : '..'}/${dateTo ? `${dateTo}T23:59:59Z` : '..'}` : undefined;
   return firstBatch(
@@ -72,6 +73,7 @@ export function searchMapImages(set: SetState, get: GetState): Promise<void> {
     {
       ...(area.intersects ? { intersects: area.intersects } : area.bbox ? { bbox: area.bbox } : {}),
       ...(datetime ? { datetime } : {}),
+      ...(!mapImagesPicked && wmsPickedIds.length > 0 ? { ids: [...wmsPickedIds] } : {}),
     },
     aoi,
   );
@@ -97,6 +99,6 @@ export async function loadMoreMapImages(set: SetState, get: GetState): Promise<v
     set({ mapImages: { ...now, hits: appended(now.hits, hitsOf(page.collections)), next: page.next, loadingMore: false } });
   } catch (e) {
     if (gen !== generation) return;
-    set({ mapImages: { ...get().mapImages, loadingMore: false, loadError: `Could not load more map images: ${messageOf(e)}` } });
+    set({ mapImages: { ...get().mapImages, loadingMore: false, loadError: `Could not load more WMS: ${messageOf(e)}` } });
   }
 }

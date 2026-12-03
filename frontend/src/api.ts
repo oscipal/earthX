@@ -268,6 +268,8 @@ export interface MapImagesQuery {
   bbox?: Bbox;
   intersects?: GeoJSON.Geometry;
   datetime?: string;
+  // Only these entries (A12e, F6): the single WMS ticked in "Search and area".
+  ids?: string[];
   limit: number;
   token?: string | null;
 }
@@ -283,7 +285,11 @@ export interface MapImagesPage {
 
 export async function fetchMapImages(query: MapImagesQuery, signal?: AbortSignal): Promise<MapImagesPage> {
   const { token, ...rest } = query;
-  const body = { display: ['map'], ...rest, ...(token ? { token } : {}) };
+  // Only blocks of the kind `map_wms` (A12e, E2): `map` stays for other clients.
+  return fetchMapImagesBody({ display: ['wms'], ...rest, ...(token ? { token } : {}) }, signal);
+}
+
+async function fetchMapImagesBody(body: Record<string, unknown>, signal?: AbortSignal): Promise<MapImagesPage> {
   const data = await jsonOrThrow<CollectionPage & { 'earthx:order'?: unknown }>(
     await fetch(`${BASE}/stac/collections`, {
       method: 'POST',
@@ -299,6 +305,24 @@ export async function fetchMapImages(query: MapImagesQuery, signal?: AbortSignal
     matched: typeof data.numberMatched === 'number' ? data.numberMatched : null,
     order: order === 'fit' || order === 'title' ? order : null,
   };
+}
+
+// One page of the group "WMS" of the Data catalogue (A12e, E3): the entries with a WMS block that may be shown, within the filters and the category
+// like the other groups, by POST. "Addable only" leaves them in, since each of them can be added (F5); `display` takes no `entry=full`.
+export async function fetchWmsCataloguePage(
+  token: string | null,
+  limit = 50,
+  filter: CatalogueFilter = NO_FILTER,
+  category: string | null = null,
+): Promise<CataloguePage> {
+  const { collections, next, matched } = await fetchMapImagesBody({
+    display: ['wms'],
+    limit,
+    ...(token ? { token } : {}),
+    ...(category ? { category } : {}),
+    ...filterBody({ ...filter, fullOnly: false }),
+  });
+  return { collections, next, matched };
 }
 
 // M3-06b: `POST /aoi/upload` (M3-06a, `backend/earthx/api/aoi_upload_route.py`)

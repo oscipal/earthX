@@ -17,6 +17,7 @@
 //     acquisition period in their tooltip for
 //     the dataset without a time axis; "No time axis" or "Scenes counted …" stand as text in the panel;
 //   - the tile "Add dataset" (Otto, 16.11.2026) does not stand after the datasets on the last page, drawn like one;
+//   - a single WMS (A12e) does not stand after the datasets and before "Add dataset", counted like a dataset, with its mark "WMS" inside the tile;
 //   - something leaves the panel, or the page scrolls sideways;
 // and writes a screenshot per step.
 //
@@ -57,6 +58,10 @@ const COLLECTIONS = [
   ...Array.from({ length: 21 }, (_, i) => collection(`extra-${i}`, `Extra ${String(i).padStart(2, '0')}`, [`201${i % 10}-01-01T00:00:00Z`, '2020-12-31T23:59:59Z'])),
 ];
 const TITLES = COLLECTIONS.map((c) => c.title);
+// Two single WMS added in the Data catalogue (A12e): tiles after the datasets.
+const WMS = [{ id: 'wms-a', title: 'A made-up map service with a long title to be cut' }, { id: 'wms-b', title: 'Rivers (made up)' }];
+// Every tile: "WMS" first, the datasets, the single WMS, "Add dataset".
+const TILES = TITLES.length + WMS.length + 2;
 const TODAY = new Date().toISOString().slice(0, 10);
 
 async function check(browser, { theme, viewport }) {
@@ -64,10 +69,11 @@ async function check(browser, { theme, viewport }) {
   const problems = [];
   const context = await browser.newContext({ viewport: VIEWPORTS[viewport] });
   // All of them in "Search and area" (UI-05 part 2: a first visit adds at most six; the pages need more).
-  await context.addInitScript(([t, ids]) => {
+  await context.addInitScript(([t, ids, wms]) => {
     localStorage.setItem('earthx.theme', t);
     localStorage.setItem('earthx.datasets', JSON.stringify(ids));
-  }, [THEMES[theme], COLLECTIONS.map((c) => c.id)]);
+    localStorage.setItem('earthx.wms', JSON.stringify(wms));
+  }, [THEMES[theme], COLLECTIONS.map((c) => c.id), WMS]);
   const page = await context.newPage();
   page.setDefaultTimeout(10000);
   page.on('pageerror', (error) => problems.push(`the page failed: ${error.message.slice(0, 200)}`));
@@ -88,9 +94,11 @@ async function check(browser, { theme, viewport }) {
   }, [fn.toString(), arg]);
   const scroll = page.locator('.control-scroll');
   const grid = page.locator('.dataset-list');
-  // Every tile of a page, "Map images" (first, A12b) and "Add dataset" included (they count like a dataset on the pages), and the datasets alone.
+  // Every tile of a page, "WMS" (first, A12b), the single WMS (A12e) and "Add dataset" included (they count like a dataset on the pages), and the
+  // datasets alone.
   const tiles = page.locator('.dataset-list .dataset-toggle');
-  const toggles = page.locator('.dataset-list .dataset-toggle:not(.add-dataset):not(.map-images)');
+  const toggles = page.locator('.dataset-list .dataset-toggle:not(.add-dataset):not(.map-images):not(.wms-entry)');
+  const kinds = () => tiles.evaluateAll((els) => els.map((el) => (el.classList.contains('wms-entry') ? 'wms' : el.classList.contains('add-dataset') ? 'add' : el.classList.contains('map-images') ? 'all' : 'dataset')));
   const previous = page.locator('.dataset-pages [aria-label="Previous page"]');
   const next = page.locator('.dataset-pages [aria-label="Next page"]');
   const counter = page.locator('.dataset-page-count');
@@ -119,13 +127,13 @@ async function check(browser, { theme, viewport }) {
   const shownRows = await rows();
   const size = await tiles.count();
   if (viewport === 'tall') expect('no more than six on a page in a tall window (Otto, 07.11.2026)', size > 6, `${size}`);
-  expect('a page is not two buttons a row', size === Math.min(TITLES.length + 2, shownRows * 2), `${size} in ${shownRows} rows`);
+  expect('a page is not two buttons a row', size === Math.min(TILES, shownRows * 2), `${size} in ${shownRows} rows`);
   if (shownRows > 1) expect('the panel scrolls with more than one row', !(await scrolls()));
   const slack = await scroll.evaluate((el) => {
     const last = el.lastElementChild.getBoundingClientRect().bottom - el.getBoundingClientRect().top + el.scrollTop;
     return el.clientHeight - last - parseFloat(getComputedStyle(el).paddingBottom);
   });
-  const pages = Math.ceil((TITLES.length + 2) / size);
+  const pages = Math.ceil(TILES / size);
   if (pages > 1) expect('a row more would have fitted', slack < 46, `${Math.round(slack)} px free`);
   expect('the counter', (await counter.textContent())?.replace(/\s+/g, ' ').trim() === `1 / ${pages}`, await counter.textContent());
   expect('the first arrow is not locked', (await previous.getAttribute('aria-disabled')) === 'true');
@@ -147,11 +155,28 @@ async function check(browser, { theme, viewport }) {
 
   // 2. Turning the pages shows every dataset once; the last page is as high as a full one; the last arrow is locked.
   const fullHeight = (await rect(grid)).height;
+  // The tile of a single WMS, where a page shows one: its mark inside it, one row high like a dataset.
+  let singleSeen = false;
+  const checkSingle = async () => {
+    const single = page.locator('.dataset-list .wms-entry').first();
+    if (singleSeen || !(await single.count())) return;
+    singleSeen = true;
+    const [box, mark, other] = await Promise.all([rect(single), rect(single.locator('.badge')), rect(tiles.first())]);
+    expect('the mark of a single WMS', (await single.locator('.badge').textContent())?.trim() === 'WMS');
+    expect('the mark leaves the tile', mark.x >= box.x && mark.y >= box.y && mark.x + mark.width <= box.x + box.width + 0.5 && mark.y + mark.height <= box.y + box.height + 0.5, JSON.stringify(mark));
+    expect('a single WMS is not as high as a dataset', Math.abs(box.height - other.height) < 1, `${box.height} vs ${other.height}`);
+  };
   const seen = [...(await titles())];
+  const order = [...(await kinds())];
+  await checkSingle();
   for (let i = 1; i < pages; i++) {
     await next.click();
     seen.push(...(await titles()));
+    order.push(...(await kinds()));
+    await checkSingle();
   }
+  expect('the tiles are not "WMS", the datasets, the single WMS, "Add dataset"', JSON.stringify(order) === JSON.stringify(['all', ...TITLES.map(() => 'dataset'), 'wms', 'wms', 'add']), order.join(','));
+  expect('no page shows a single WMS', singleSeen);
   expect('the pages miss or repeat a dataset', JSON.stringify(seen) === JSON.stringify(TITLES), seen.join(', '));
   expect('the last page is lower than a full one', Math.abs((await rect(grid)).height - fullHeight) < 1);
   const lastTile = await tiles.last().evaluate((el) => [el.classList.contains('add-dataset'), el.classList.contains('btn'), el.textContent.trim()]);
@@ -163,8 +188,8 @@ async function check(browser, { theme, viewport }) {
   await shot('2-last-page');
 
   // 3. A dataset on the last page picked, the window lower: its page is shown.
-  // The last page may hold "Add dataset" alone: then the last dataset is on the page before.
-  if ((await toggles.count()) === 0) await previous.click();
+  // The last page may hold the single WMS and "Add dataset" alone: then the last dataset is on a page before.
+  for (let i = 0; i < pages && (await toggles.count()) === 0; i++) await previous.click();
   const pickedTitle = (await titles()).at(-1);
   await toggles.last().click();
   if (viewport === 'wide' || viewport === 'tall') {

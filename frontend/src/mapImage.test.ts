@@ -6,7 +6,7 @@ import { parseClipUrl } from './aoiClip';
 import { layerBox } from './layerExtent';
 import type { LayerOverlay } from './layers';
 import { layerLegend } from './mapLegend';
-import { holdsMapImage, MAP_IMAGE_MARK, mapImageAttribution, mapImageLayer, mapImageLegendUrl, mapImageOf, mapImageTileUrl, UNMODIFIED_TIER } from './mapImage';
+import { holdsMapImage, layerMarkOf, MAP_IMAGE_MARK, mapImageAttribution, mapImageLayer, mapImageLegendUrl, mapImageOf, mapImageTileUrl, UNMODIFIED_TIER } from './mapImage';
 import type { Collection } from './types';
 
 const listed = (extra: Partial<Collection> = {}): Collection =>
@@ -38,7 +38,7 @@ describe('the layer of a map image', () => {
     const layer = mapImageLayer(listed(), 'M10')!;
     expect(mapImageTileUrl('govdata-ab/c d')).toBe('/listed/govdata-ab%2Fc%20d/map/{z}/{x}/{y}');
     expect(layer).toMatchObject({ id: 'M10', name: 'Rivers map', visible: true, opacity: 1, derived: 'map_image' });
-    expect(layer.mapImage).toEqual({ entryId: 'govdata-ab/c d', legendUrl: mapImageLegendUrl('govdata-ab/c d') });
+    expect(layer.mapImage).toEqual({ entryId: 'govdata-ab/c d', legendUrl: mapImageLegendUrl('govdata-ab/c d'), kind: 'map_wms' });
     expect(layer.overlays).toEqual([
       { kind: 'raster', tileUrl: '/listed/govdata-ab%2Fc%20d/map/{z}/{x}/{y}', bounds: [6, 47, 15, 55], minZoom: 4, maxZoom: 16, attribution: 'Example Survey' },
     ]);
@@ -88,6 +88,14 @@ describe('the legend', () => {
 
   it('names the mark of the layer in English', () => {
     expect(MAP_IMAGE_MARK).toBe('Map image');
+  });
+
+  // A12e (E2): a WMS is marked "WMS"; another kind keeps "Map image", as does a layer kept from before the kind was noted.
+  it('marks the layer by the kind of its block', () => {
+    expect(layerMarkOf(mapImageLayer(listed(), 'M1')!)).toBe('WMS');
+    expect(layerMarkOf(mapImageLayer(listed({ 'earthx:display': { kind: 'map_wmts' } }), 'M2')!)).toBe('Map image');
+    const old = mapImageLayer(listed(), 'M3')!;
+    expect(layerMarkOf({ ...old, mapImage: { entryId: 'x', legendUrl: null } })).toBe('Map image');
   });
 });
 

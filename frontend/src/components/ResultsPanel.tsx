@@ -206,7 +206,7 @@ function DatasetDropdown({ sections, openId, mapsShown }: { sections: ResultSect
   const shown = sections.find((section) => section.datasetId === openId) ?? sections[0];
   const choices = [
     ...sections.map((section) => ({ id: section.datasetId, content: <SectionSummary section={section} /> })),
-    // "Map images" is one more section of the switcher (A12b), after the datasets.
+    // "WMS" is one more section of the switcher (A12b, A12e), after the datasets.
     ...(maps ? [{ id: MAP_IMAGES_SECTION_ID, content: <MapImagesSummary /> }] : []),
   ];
   const shownId = mapsShown ? MAP_IMAGES_SECTION_ID : shown?.datasetId;
@@ -223,7 +223,7 @@ function DatasetDropdown({ sections, openId, mapsShown }: { sections: ResultSect
   );
 }
 
-// The entry of "Map images" in the box and in the list: its name and the number of hits, as for a dataset.
+// The entry of "WMS" in the box and in the list: its name and the number of hits, as for a dataset.
 function MapImagesSummary() {
   const count = useAppStore((s) => mapImagesCountText(s.mapImages, formatCount));
   return (
@@ -324,7 +324,7 @@ export default function ResultsPanel() {
   const sections = useAppStore((s) => s.sections);
   const openSectionId = useAppStore((s) => s.openSectionId);
   const maps = useAppStore((s) => hasMapImagesResults(s.mapImages));
-  // The section "Map images" is shown where the user chose it, and where no dataset has results to show.
+  // The section "WMS" is shown where the user chose it, and where no dataset has results to show.
   const mapsShown = useAppStore((s) => hasMapImagesResults(s.mapImages) && (s.mapImagesOpen || !hasResultsPanel(s.sections)));
   // Of the scenes found, the ones ticked (a tick on a scene that is not in the results counts for nothing).
   const selected = useAppStore((s) => {
@@ -347,7 +347,7 @@ export default function ResultsPanel() {
   return (
     <div className="panel dock-panel results-panel" role="region" aria-label="Results">
       <div className="results-head">
-        <h2 data-tip-level="advanced" data-tip={mapsShown ? 'Selected map images / map images found' : 'Selected scenes / scenes found'}>
+        <h2 data-tip-level="advanced" data-tip={mapsShown ? 'Selected WMS / WMS found' : 'Selected scenes / scenes found'}>
           Search results ({formatCount(selected)}/{found})
         </h2>
         {/* The eye and "to top" belong to the scenes on the map. */}

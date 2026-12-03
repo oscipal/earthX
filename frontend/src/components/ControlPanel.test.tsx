@@ -725,6 +725,8 @@ describe('DatasetPicker: choosing datasets (M3-10)', () => {
       multiSelect: false,
       mapImagesAdded: true,
       mapImagesPicked: false,
+      wmsAdded: [],
+      wmsPickedIds: [],
       searching: false,
       lastPickedDatasetId: null,
       datasetId: selected[0] ?? null,
@@ -741,7 +743,7 @@ describe('DatasetPicker: choosing datasets (M3-10)', () => {
   }
 
   function buttons(): HTMLButtonElement[] {
-    return [...container.querySelectorAll('.dataset-list .dataset-toggle:not(.add-dataset):not(.map-images)')] as HTMLButtonElement[];
+    return [...container.querySelectorAll('.dataset-list .dataset-toggle:not(.add-dataset):not(.map-images):not(.wms-entry)')] as HTMLButtonElement[];
   }
   function multiButton(): HTMLInputElement {
     return container.querySelector('.multi-select-toggle input') as HTMLInputElement;
@@ -854,7 +856,7 @@ describe('DatasetPicker: choosing datasets (M3-10)', () => {
 
     it('stands after the datasets, drawn like one, and opens the Data catalogue', () => {
       setUp([]);
-      expect(tiles()).toEqual(['Map images', 'Optical imagery', 'Elevation model', 'Broken data', 'Add dataset']);
+      expect(tiles()).toEqual(['WMS', 'Optical imagery', 'Elevation model', 'Broken data', 'Add dataset']);
       expect(addTile().classList.contains('btn')).toBe(true);
       expect(addTile().hasAttribute('aria-pressed')).toBe(false);
       act(() => useAppStore.setState({ catalogueOpen: false }));
@@ -866,24 +868,24 @@ describe('DatasetPicker: choosing datasets (M3-10)', () => {
       expect(useAppStore.getState().catalogueOpen).toBe(true);
     });
 
-    it('is the one tile after "Map images" where no dataset is added yet, with the pages "1 / 1"', () => {
+    it('is the one tile after "WMS" where no dataset is added yet, with the pages "1 / 1"', () => {
       useAppStore.setState({ datasets: datasetsFrom([OPTICAL]), addedDatasetIds: [], selectedDatasetIds: [] });
       act(() => root.render(<ControlPanel />));
-      expect(tiles()).toEqual(['Map images', 'Add dataset']);
+      expect(tiles()).toEqual(['WMS', 'Add dataset']);
       expect(container.querySelector('.dataset-page-count')?.textContent).toBe('1 / 1');
       expect(container.textContent).not.toContain('No datasets yet');
     });
   });
 
-  // A12b (Otto, 02.12.2026): "Map images" is a fixed entry, from the start, drawn like a dataset.
-  describe('"Map images" (A12b)', () => {
+  // A12b (Otto, 02.12.2026), A12e: "WMS" is a fixed entry, from the start, drawn like a dataset.
+  describe('"WMS" (A12b, A12e)', () => {
     const tile = () => container.querySelector<HTMLButtonElement>('.dataset-list .map-images')!;
     const aoi = { type: 'Polygon', coordinates: [[[10, 50], [10.4, 50], [10.2, 50.3], [10, 50]]] } as GeoJSON.Polygon;
 
     it('stands first among the tiles, from the start and with no dataset added, drawn like a dataset, unpressed, without a tooltip', () => {
       setUp([]);
       expect(tile().classList.contains('btn') && tile().classList.contains('dataset-toggle')).toBe(true);
-      expect(tile().querySelector('.dataset-toggle-title')?.textContent).toBe('Map images');
+      expect(tile().querySelector('.dataset-toggle-title')?.textContent).toBe('WMS');
       expect(tile().getAttribute('aria-pressed')).toBe('false');
       expect(tipOf(tile())).toBe('');
       expect(tile().previousElementSibling).toBeNull();
@@ -939,7 +941,7 @@ describe('DatasetPicker: choosing datasets (M3-10)', () => {
       expect(tipOf(searchButton())).toBe('');
     });
 
-    it('does not let a scene name search map images', () => {
+    it('does not let a scene name search WMS', () => {
       setUp([]);
       act(() => tile().click());
       act(() => useAppStore.setState({ aoi, sceneNameQuery: 'S2C_T32TNT' }));
@@ -980,6 +982,67 @@ describe('DatasetPicker: choosing datasets (M3-10)', () => {
     });
   });
 
+  // A12e (E3): a single WMS added in the Data catalogue is a tile of its own, after the datasets, drawn like one with the mark "WMS".
+  describe('a single WMS (A12e)', () => {
+    const wms = () => [...container.querySelectorAll<HTMLButtonElement>('.dataset-list .wms-entry')];
+    const tiles = () => [...container.querySelectorAll('.dataset-list .dataset-toggle')].map((b) => b.querySelector('.dataset-toggle-title')?.textContent);
+    const aoi = { type: 'Polygon', coordinates: [[[10, 50], [10.4, 50], [10.2, 50.3], [10, 50]]] } as GeoJSON.Polygon;
+    const withWms = (selected: string[] = []) => {
+      setUp(selected);
+      act(() => useAppStore.setState({ wmsAdded: [{ id: 'rivers', title: 'Rivers map' }, { id: 'soils', title: 'Soil map' }] }));
+    };
+
+    it('stands after the datasets and before "Add dataset", with its title and the mark "WMS", unpressed, without a tooltip', () => {
+      withWms();
+      // A page of three rows holds six tiles; "Add dataset" is on the next.
+      expect(tiles()).toEqual(['WMS', 'Optical imagery', 'Elevation model', 'Broken data', 'Rivers map', 'Soil map']);
+      expect(wms()[0].classList.contains('btn') && wms()[0].classList.contains('dataset-toggle')).toBe(true);
+      expect(wms()[0].querySelector('.badge')?.textContent).toBe('WMS');
+      expect(wms()[0].getAttribute('aria-pressed')).toBe('false');
+      expect(tipOf(wms()[0])).toBe('');
+    });
+
+    it('is picked alone by a click, as a dataset is, and beside the others with "Select multiple datasets"', () => {
+      withWms(['optical']);
+      act(() => wms()[0].click());
+      expect(wms().map((b) => b.getAttribute('aria-pressed'))).toEqual(['true', 'false']);
+      expect(buttons()[0].getAttribute('aria-pressed')).toBe('false');
+      act(() => multiButton().click());
+      act(() => wms()[1].click());
+      act(() => buttons()[0].click());
+      expect(wms().map((b) => b.getAttribute('aria-pressed'))).toEqual(['true', 'true']);
+      expect(buttons()[0].getAttribute('aria-pressed')).toBe('true');
+    });
+
+    it('lets "Search" run with it alone once there is an AOI, never with a scene name, and is locked while a search runs', () => {
+      withWms();
+      act(() => wms()[0].click());
+      expect(tipOf(searchButton())).toBe('Choose a tool to define an AOI, or enter a scene name');
+      act(() => useAppStore.setState({ aoi }));
+      expect(searchButton().disabled).toBe(false);
+      act(() => useAppStore.setState({ sceneNameQuery: 'S2C_T32TNT' }));
+      expect(tipOf(searchButton())).toBe('Choose a dataset to search');
+      act(() => useAppStore.setState({ sceneNameQuery: '', searching: true }));
+      expect(wms()[0].disabled).toBe(true);
+      act(() => useAppStore.setState({ searching: false }));
+    });
+
+    it('keeps the date fields open beside a dataset without a time axis', () => {
+      withWms(['dem']);
+      const from = () => container.querySelector<HTMLInputElement>('input[aria-label="From date"]')!;
+      expect(from().disabled).toBe(true);
+      act(() => multiButton().click());
+      act(() => wms()[0].click());
+      expect(from().disabled).toBe(false);
+    });
+
+    it('goes from the tiles with "Remove" in the Data catalogue', () => {
+      withWms();
+      act(() => useAppStore.getState().removeWms('rivers'));
+      expect(tiles()).toEqual(['WMS', 'Optical imagery', 'Elevation model', 'Broken data', 'Soil map', 'Add dataset']);
+    });
+  });
+
   describe('pages of datasets', () => {
     const many = Array.from({ length: 7 }, (_, i) => collection(`extra-${i}`, `Extra ${i}`));
     const previous = () => container.querySelector('.dataset-pages [aria-label="Previous page"]') as HTMLButtonElement;
@@ -987,7 +1050,7 @@ describe('DatasetPicker: choosing datasets (M3-10)', () => {
     const count = () => container.querySelector('.dataset-page-count')?.textContent;
     function setUpMany(selected: string[] = []) {
       const datasets = datasetsFrom([OPTICAL, DEM, ...many]);
-      useAppStore.setState({ datasets, addedDatasetIds: datasets.map((d) => d.id), selectedDatasetIds: selected, datasetId: selected[0] ?? null, multiSelect: true });
+      useAppStore.setState({ datasets, addedDatasetIds: datasets.map((d) => d.id), selectedDatasetIds: selected, datasetId: selected[0] ?? null, multiSelect: true, wmsAdded: [] });
       act(() => root.render(<ControlPanel />));
     }
 
@@ -1030,7 +1093,7 @@ describe('DatasetPicker: choosing datasets (M3-10)', () => {
       try {
         setUpMany();
         act(() => root.render(<ControlPanel />));
-        // One row of two tiles: "Map images" and the first dataset.
+        // One row of two tiles: "WMS" and the first dataset.
         expect(titles()).toHaveLength(1);
         expect(count()).toBe('1 / 6');
       } finally {
@@ -1041,12 +1104,22 @@ describe('DatasetPicker: choosing datasets (M3-10)', () => {
 
     it('shows six of nine, with "1 / 2" and the first arrow locked with its reason', () => {
       setUpMany();
-      // "Map images" counts as one of the six tiles of the page.
+      // "WMS" counts as one of the six tiles of the page.
       expect(titles()).toEqual(['Optical imagery', 'Elevation model', 'Extra 0', 'Extra 1', 'Extra 2']);
       expect(count()).toBe('1 / 2');
       expect(previous().getAttribute('aria-disabled')).toBe('true');
       expect(tipOf(previous())).toBe('Already on the first page');
       expect(next().hasAttribute('aria-disabled')).toBe(false);
+    });
+
+    // A12e: a single WMS counts like a dataset on the pages, and "Add" in the Data catalogue turns to its page.
+    it('counts a single WMS like a dataset and turns to its page when it is added', () => {
+      setUpMany();
+      act(() => useAppStore.setState({ wmsAdded: [{ id: 'rivers', title: 'Rivers map' }, { id: 'soils', title: 'Soil map' }] }));
+      expect(count()).toBe('1 / 3');
+      act(() => useAppStore.getState().addWms({ id: 'lakes', title: 'Lake map' }));
+      expect(count()).toBe('3 / 3');
+      expect([...container.querySelectorAll('.dataset-list .wms-entry .dataset-toggle-title')].map((el) => el.textContent)).toEqual(['Lake map']);
     });
 
     it('turns to the next page and back; the last arrow is locked there; a click on a locked arrow does nothing', () => {
