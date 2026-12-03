@@ -147,15 +147,16 @@ Kein Cookie, kein Analytics, keine Schriften von fremden Servern [P, Suche in `f
 
 | # | Ort | Daten | Frist laut Plan | Quelle | Befund |
 |---|---|---|---|---|---|
-| K1 | Konto (`identity`, eigenes Schema, eigene Rolle) | Kennung beim Identity-Provider, E-Mail (je nach M6-15), Rolle | bis „Konto löschen“ | M6-Plan M6-17; `architekturplan.md` 10 | E11 |
-| K2 | Sitzung | Cookie (`HttpOnly`), Kennung als Hash in der Tabelle | Laufzeit der Sitzung | M6-15 | E11 |
+| K1 | Konto (`identity`, eigenes Schema, eigene Rolle) | interne Kennung, `(iss, sub)` von Keycloak, Rolle, Zustimmung zu den Nutzungsbedingungen; **keine E-Mail, kein Name, keine IP** (Nachtrag M6-15: `adr/0043` §7.1) | bis „Konto löschen“; ruhend 24 Monate mit Vorwarnung per Mail | M6-Plan M6-17; `architekturplan.md` 10; `adr/0043` §7.3 | E11 |
+| K2 | Sitzung | Cookie (`HttpOnly`), Kennung als Hash in der Tabelle | 14 Tage ohne Nutzung, höchstens 30 (Nachtrag M6-15) | `adr/0043` §7.1 | E11 |
 | K3 | Keys der Nutzer | Chiffrat (AES-256-GCM), Anbieter, Status, `last_used_at`; keine IP, kein User-Agent, keine AOI | 30 Tage ohne Nutzung; „Remove key“ sofort | `adr/0034` §5.2 | — |
 | K4 | Freigabe je Lauf | Chiffrat unter dem Instanzschlüssel | ≤ 24 h, am Ende des Laufs gelöscht | `adr/0034` §5.4 | — |
-| K5 | Audit-Log | Zeitpunkt, Anbieter, Konto; nie Inhalt | offen (M6-15) | `adr/0034` §10, M6-Plan M5-44–48 | E11 |
+| K5 | Audit-Log | Zeitpunkt, Ereignis, Konto, Anbieter eines Keys, Lauf; nie Inhalt, keine IP, keine E-Mail | 90 Tage (Nachtrag M6-15) | `adr/0034` §10, `adr/0043` §7.1 | E11 |
 | K6 | Grenzen und Kontingente je Nutzer | Zähler je Konto | offen | M6-Plan F16 | E11 |
 | K7 | Jobs und Permalinks am Konto | wie P8–P12, mit Eigentümer | offen | M6-15 | E11 |
 | K8 | Sicherung mit WAL (pgBackRest) | alles aus K1–K7, laufend | offen | `adr/0042` §6.4 | E5, E11 |
-| K9 | Identity-Provider (falls verwaltet) | Anmeldedaten, IP beim Login | nach Anbieter | M6-15, M6-12 T3 | E11 |
+| K9 | Identity-Provider **Keycloak, selbst betrieben** (Datenbank `keycloak` im vorhandenen Postgres; Nachtrag M6-15, `adr/0043` I1 = 1) | E-Mail (Pflicht, bestätigt), Passwort-Hash (Argon2), Passkeys, Zeitpunkte, Zähler der Fehlversuche; kein Name; Ereignisse des IdP aus (tragen IPs) | bis „Konto löschen“; unbestätigt 7 Tage; Links 24 h bzw. 30 min | `adr/0043` §7.1, §7.3 | E11 |
+| K10 | Versand der Mails (Scaleway Transactional Email; Nachtrag M6-15) | Empfängeradresse, Inhalt (Bestätigung, Zurücksetzen, Vorwarnung), Logs des Dienstes | Frist des Dienstes, im AV-Vertrag zu prüfen | `adr/0043` §7.6 | E11 |
 
 ---
 
@@ -177,7 +178,7 @@ Aufbau nach DSG Art. 12 Abs. 2 [S]: Verantwortlicher, Zweck, betroffene Personen
 | V7 | Speichern im Browser | Einstellungen, eigene Jobs | P28–P31 | — | bis Löschen (E7) | bleibt im Browser | — |
 | V8 | Sicherung | Wiederherstellen | P19, P20 | Scaleway (Chiffrat) | 30 Tage | age, getrennte Schlüssel, Object Lock | — (FR) |
 | V9 | Kontakt, Bug-Reports | Anfragen, Auskunft, Fehler | P23, P24 | Registrar, Mail-Anbieter, GitHub | Postfach: offen (E10); GitHub dauerhaft | — | USA (GitHub) [S] |
-| V10 | *Teil 2:* Konten, Keys, Audit | Anmelden, Keys für Quellen, Kontingente | K1–K9 | Identity-Provider (M6-15) | §2.3 | `adr/0034` §5, §9 | offen (M6-15) |
+| V10 | *Teil 2:* Konten, Keys, Audit | Anmelden, Keys für Quellen, Kontingente | K1–K10 | Keycloak selbst betrieben; Versanddienst (A15) (Nachtrag M6-15) | §2.3 | `adr/0034` §5, §9; `adr/0043` | FR (A15, EU) |
 
 ---
 
@@ -200,7 +201,8 @@ Aufbau nach DSG Art. 12 Abs. 2 [S]: Verantwortlicher, Zweck, betroffene Personen
 | A11 | Amazon (Terrain Tiles) | E (Browser) | volle IP, Ausschnitt (P34) | USA [S] | DPF [S] oder Einwilligung | nein | R4 |
 | A12 | OSMF (Nominatim) | E (über den Server) | Suchtext ohne IP (P17) | UK [S] | Staatenliste [S] | nein | R20 |
 | A13 | Betreiber der Quellen | E (Browser: Quicklooks, Originale; Server: nur Server-IP) | volle IP bei P35 | viele Staaten | je nach Staat; Download als eigene Handlung | nein | R17 |
-| A14 | Identity-Provider (Teil 2, falls verwaltet) | AB | Konten, Logins | offen (M6-15) | offen | ja | M6-15, M6-12 T3 |
+| A14 | Identity-Provider (Teil 2) | **entfällt als Empfänger:** Keycloak läuft selbst auf dem Server (Nachtrag M6-15, `adr/0043` I1 = 1); die Daten liegen bei A1 | — | — | — | — | — |
+| A15 | Scaleway (Transactional Email; Nachtrag M6-15) | AB | Empfängeradresse und Inhalt der Mails zu Konten, Logs des Dienstes (K10) | FR / EU, ohne Unterauftragsbearbeiter außerhalb der EU [O, Otto im M6-Chat 03.12.2026] | Staatenliste | ja (neu; Logfrist prüfen) | R6; T3 (M6-12) |
 
 ---
 
@@ -238,9 +240,11 @@ Pflicht nach DSG Art. 22 bei voraussichtlich hohem Risiko, insbesondere bei umfa
 | F7 | Löschung unvollständig | Sicherung mit Object Lock und WAL | D3; Keys ohne Cookie nutzlos; Konto: Löschliste bei Wiederherstellung | mittel bis D3 entschieden |
 | F8 | Verlust oder unbemerkte Verfälschung von Konten | Speicherfehler ohne ECC (`adr/0042` §5.1), Plattenausfall | Daten-Prüfsummen, `checksum_failures`-Alarm, Restore-Test, WAL; ECC-Entscheidung vor der Bestellung (M6-13a, D6) | mittel ohne ECC |
 | F9 | Nutzung im Namen des Nutzers ohne Grundlage | Plattform liest bei CDSE mit fremdem Key | Bedingungen des Anbieters (`adr/0027` F7), Rechtsrat | offen (R22) |
-| F10 | Identity-Provider im Ausland | Wahl in M6-15 | EU-Anbieter oder selbst betrieben (`adr/0042` Z7) | offen |
+| F10 | Identity-Provider im Ausland | Wahl in M6-15 | **selbst betrieben** (Keycloak, `adr/0043` I1 = 1); Mail über einen Dienst in der EU (A15) (Nachtrag M6-15) | gering |
 
 **Offene Punkte für M6-15:** Wahl des Identity-Providers, Fristen für Audit und Konten, Löschweg, Rollen; Bewertung von K3 (age-Identität auf dem Server, `adr/0042` §6.3) neu mit Konten.
+
+**Nachtrag M6-15 (03.12.2026, `adr/0043`):** Wahl des Identity-Providers (Keycloak, selbst betrieben), Fristen für Audit und Konten (§7.3), Löschweg (in `api` und im IdP, Löschliste für beide) und Rollen (`user`, `operator` mit zweitem Faktor) sind entschieden; Bestand K1–K10 und Empfänger A14, A15 sind nachgetragen. Offen bleibt die Bewertung von K3 (age-Identität auf dem Server) mit Konten.
 **Datenschutzteil der ECC-Frage (D6):** Ohne ECC kann ein gekipptes Bit eine Seite verfälschen, bevor Postgres ihre Prüfsumme rechnet; der Fehler bleibt dann unerkannt (`adr/0042` §5.1). Bis Teil 1 ist alles nachholbar; ab dem ersten Konto liegen Daten auf dem Server, die nur die Sicherung zurückbringt. Für die Integrität (DSG Art. 8 [S]) zählt deshalb: Mit Konten ist ECC eine Maßnahme gegen F8, die Prüfsummen, Restore-Test und WAL nicht ganz ersetzen [A]. Die Entscheidung gehört vor die Bestellung (M6-13a), weil ein späterer Umzug eine Wiederherstellung plus neue Einrichtungsgebühr ist (`adr/0042` §5.5).
 
 **Konsultation des EDÖB** (DSG Art. 23 [S]) nur, wenn nach den Maßnahmen ein hohes Restrisiko bleibt; nach diesem Entwurf nicht [A], Bestätigung R21.
