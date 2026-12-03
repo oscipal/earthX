@@ -15,6 +15,8 @@
   WFS/OAPIF (A4 F6 = 1, Otto 01.12.2026; `projektplan.md` §4). A12c steht für die Vektoren in der Suche
   (`a12-anzeige-in-der-suche.md` §6, §8). Beide sind bisher ohne Plan. Dieser Plan füllt beide; eine neue Nummer
   braucht es nicht. Die Nachfolgenummer A14 bleibt frei.
+- **Stand 03.12.2026:** Otto hat F1–F9 beantwortet, alle mit 1; F1 und F2 mit Zusatz (§13a). Die Zahlen aus
+  `a4b-bestand` stehen in §9a. Noch ist kein Vektor importiert: Der erste Harvest nach A4 steht aus.
 - **Autonomiestufe dieses Plans:** C, nur Dokumente. Draft-PR [#513](https://github.com/oscipal/earthX/pull/513).
   - Geändert sind nur dieser Plan und eine Zeile im Entscheidungslog.
   - Unverändert bleiben `backend/`, `frontend/`, `scripts/`, Migrationen, Registry, Fixtures, `adr/0039`, der
@@ -92,7 +94,8 @@ Belegstufen wie in `adr/0039`:
     - **A12c** (Kategorie, Suche, Zuschnitt) zuerst, weil die Dateien schon da sind, mit zwei PRs;
     - **A4b** (WFS/OAPIF) daneben, ebenfalls mit zwei PRs.
     - Modell und Effort stehen je PR.
-11. **Fragen F1–F9 (§13)**, jede mit Empfehlung.
+11. **Fragen F1–F9 (§13)**, jede mit Empfehlung. **Antworten Otto (03.12.2026, §13a):** alle 1, F1 mit Marke der
+    Art je Zeile, F2 mit Begründung und Nachtrag zu `adr/0039` §3 im ersten Bau-PR.
 
 ---
 
@@ -141,6 +144,17 @@ Quelle eine Datei oder ein WFS war, merkt er nur am Link „Source“ [A].
 - Texte nach Option 1 (Englisch, Leitfaden §2): „Vector data by fit“ / „Vector data by title“, „No vector data in the
   AOI — draw a larger AOI or change the dates“, „2 vector datasets“ in der Seitenleiste, „Added n vector datasets to
   layers.“ Grenze „At most 1,000 vector datasets in Search and area“.
+- **Marke der Art (Otto, F1 = 1 mit Zusatz):** Jede Zeile trägt neben „Vector“ eine Marke mit der Art der Quelle,
+  damit man sieht, was man vor sich hat: „WFS“, „OGC API“, „GeoPackage“, „Shapefile“, „GeoJSON“, „KML“, „GML“,
+  „FlatGeobuf“, „CSV“, „FileGDB“, „GeoParquet“.
+  - Quelle der Marke: Die Spalte `format` des Blocks ist bei Vektoren frei (Migration 042 prüft sie nur bei
+    Kartenbildern) [P]. Der Import schreibt dort die Art: bei `vector-service` aus der Probe (WFS oder OAPIF), bei
+    `vector-file` aus der Endung der gelesenen Datei, wie sie der Kern für `-if` schon kennt (`vector_import.py`,
+    `_DRIVERS`) [P]. Keine Migration.
+  - Die Suche gibt die Art als festen Code in `earthx:display` mit; die Anzeige übersetzt den Code in die Marke. Die
+    Adresse der Quelle verlässt den Server dafür nicht.
+  - Blöcke ohne Eintrag in `format` zeigen nur „Vector“, bis ihre nächste Prüfung die Art schreibt.
+  - Leitfaden §2: die Namen der Marken kommen mit A12c PR 1 hinein.
 - Abgelehnt: „Vectors“ und „Features“. Ein „Feature“ ist im Inspector schon ein einzelnes Objekt (Tafel „Attributes“).
 
 ### 3.2 Beschreibung der Gruppe (F8)
@@ -174,6 +188,17 @@ Sie steht wie bei „WMS“ in den Angaben, wenn man die erste Zeile der Gruppe 
 
 **Empfehlung 1.** Option 3 wird erst dann eine eigene Aufgabe, wenn die Zählung zeigt, dass die meisten Vektoren
 hinter einem sichtbaren WMS liegen.
+
+**Entschieden (Otto, 03.12.2026): F2 = 1.** Das Bild bleibt. Ein Vektor kommt nur bei Einträgen ohne Kartenbild oder
+nach endgültig gescheiterter WMS-Probe. Ottos Begründung:
+
+- 855 der 1 050 sichtbaren WMS haben einen Vektor hinter sich.
+- Mit A13 liefert der WMS Ansicht und Attribute.
+- Ein zweiter Import würde die Last bei den Anbietern verdoppeln.
+
+Option 3 entfällt damit. Der Nachtrag zu `adr/0039` §3 („Bild vor Daten, solange ein Bild sichtbar ist; Rückfall auf
+Daten nach endgültiger Notiz“) kommt in den ersten Bau-PR, also A12c PR 1 (F9 = 1). Der Rückfall in der Warteschlange
+selbst bleibt in A4b PR 2.
 
 ## 4. WFS und OAPIF (A4b)
 
@@ -731,14 +756,23 @@ foreach ($name in @('wege.csv', 'dienste.csv', 'hosts.csv', 'bloecke.csv', 'impo
 Erwartet: je Datei eine Zeile „<name>: n Zeilen“, am Ende „Fertig.“, dann die ersten Zeilen von fünf Dateien. Bitte
 alle acht CSV anhängen.
 
+## 9a. Ergebnis der Zählung (Lauf Otto, 03.12.2026)
+
+- **Noch kein Vektor importiert.** Der erste Harvest nach A4 steht aus. `pruefungen.csv` und `importe.csv` sagen daher
+  noch nichts über Laufzeit, Speicher oder Gründe von Importen; diese Zahlen kommen aus dem ersten Lauf
+  (`anzeige.md` des Laufs).
+- **WMS und Vektor im selben Eintrag:** 855 der 1 050 sichtbaren WMS haben einen Vektor hinter sich (Otto, F2).
+- **Bestand, Formen der Adressen und größte Hosts:** stehen aus. Die acht CSV des Laufs liegen dieser Sitzung nicht vor
+  und werden nachgetragen, sobald sie da sind.
+
 ## 10. Schnitt in Aufgaben
 
 | | PR | Inhalt | Stufe | Modell, Effort | hängt ab von |
 |---|---|---|---|---|---|
-| **A12c** | PR 1: Kategorie und „Add“ | Leitfaden (Begriffe §3.1, §7); `vector` in `DISPLAY_GROUPS` mit Tests (unbekannter Name, `entry=full`, K5 nie, K4 bei `paid_offer`); Frontend: Beschreibung je Art statt fester WMS-Felder (§7), Gruppe „Vector data“ mit Beschreibung (F8), „Add“/„Remove“, „Show on map“, „Source“ in Gruppe und Themengruppe; Kachel „Vector data“ und Kacheln einzelner Vektoren in „Search and area“, Grenze 1 000; Browser-Checks (`data-catalogue.cjs`, `dataset-pages.cjs`) und Einheitstests; WMS bleibt unverändert sichtbar | B | Sonnet, high (Frontend-Komponenten, Refactoring; Projektplan 3.2); Review Opus, high wegen des Umbaus von `store.ts` | F1, F8 |
+| **A12c** | PR 1: Kategorie und „Add“ | Nachtrag `adr/0039` §3 (F2 = 1); Leitfaden (Begriffe und Marken der Art §3.1, §7); Art in `format` des Blocks und als Code in `earthx:display` (§3.1); `vector` in `DISPLAY_GROUPS` mit Tests (unbekannter Name, `entry=full`, K5 nie, K4 bei `paid_offer`); Frontend: Beschreibung je Art statt fester WMS-Felder (§7), Gruppe „Vector data“ mit Beschreibung (F8), „Add“/„Remove“, „Show on map“, „Source“ in Gruppe und Themengruppe; Kachel „Vector data“ und Kacheln einzelner Vektoren in „Search and area“, Grenze 1 000; Browser-Checks (`data-catalogue.cjs`, `dataset-pages.cjs`) und Einheitstests; WMS bleibt unverändert sichtbar | B | Sonnet, high (Frontend-Komponenten, Refactoring; Projektplan 3.2); Review Opus, high wegen des Umbaus von `store.ts` | F1, F8 |
 | | PR 2: Suche und Zuschnitt | Abschnitt „Vector data“ in „Search results“ mit Seiten, Leerzustand, Fehler und „Retry“; Ansicht „Temporary“; „Add to layers“ mit `restore.aoi`; Zuschnitt nach F7 (Kachelprotokoll für MVT mit `polyclip-ts`, `@mapbox/vector-tile`, `pbf` als direkte Abhängigkeiten); Browser-Check `vector-search.cjs` mit synthetischen Kacheln (Fläche über dem Rand der AOI, Linie, Punkt, Multi-Fläche, Kachel ganz innen und ganz außen, AOI mit Loch); Messung der Zeit je Randkachel | B | Opus, high (neuer Weg: Kacheln im Browser lesen und schneiden) | PR 1, F7 |
 | **A4b** | PR 1: Probe und Import | `feature_capabilities.py` (WFS 2.0/1.1, OAPIF; Typwahl F3; Paging; Zahl; Format; CRS); Probe `vector-service` in `PROBES`; `fetch_pages` in `readers/vector_source.py`; Kern liest Ordner mit Seiten; Vollständigkeit (§4.3); Grenzen (F5); Budget an Seiten je Host (F4); Notizen §4.7; Fixtures synthetisch unter `tests/fixtures/display/` (Capabilities 2.0 mit und ohne Paging, 1.1, mehrere Typen, GetFeature fremder Host, GML-Seiten mit `<!DOCTYPE` und XXE, GeoJSON-Seiten, OAPIF mit und ohne `next`/`numberMatched`, `next` auf fremden Host, Seiten mit doppelten Kennungen, stilles Abschneiden); Probebefehl `display_trial --profile vector-service` und Prüfblock `a4b-probe` (höchstens 10 Dienste, je Host einer, schreibt nichts) | B | Opus, high (fremde Antworten, `gateway`, Seitenleser); Review Opus, high | F3–F5; am besten nach `a4b-bestand` |
-| | PR 2: Nachprüfung und Rückfall | Fassung und Höchstdauer (F6) in `display_vector.py`; Rückfall der Warteschlange auf das nächste Profil nach endgültiger WMS-Notiz (F2 = 1) bzw. was F2 sagt; Zahlen im Lauf-Bericht (`anzeige.md`: Notizen, Seiten je Host, `truncated`, `paging_unstable`); Nachtrag `adr/0039` §3 (F2) und §10.2 | B | Sonnet, high (Umsetzung nach Plan) | PR 1, F2, F6 |
+| | PR 2: Nachprüfung und Rückfall | Fassung und Höchstdauer (F6) in `display_vector.py`; Rückfall der Warteschlange auf das nächste Profil nach endgültiger WMS-Notiz (F2 = 1); Zahlen im Lauf-Bericht (`anzeige.md`: Notizen, Seiten je Host, `truncated`, `paging_unstable`); Nachtrag `adr/0039` §10.2 | B | Sonnet, high (Umsetzung nach Plan) | PR 1, F2, F6 |
 
 - **Reihenfolge (F9):** Die beiden Aufgaben berühren sich nicht (A4b: `discovery`, `readers`, `processing`, `jobs`;
   A12c: `frontend`, `catalog/display_search.py`). Sie können nebeneinander laufen.
@@ -760,9 +794,9 @@ alle acht CSV anhängen.
 
 | Dokument | Änderung | wann |
 |---|---|---|
-| `docs/ui/leitfaden.md` §2 | „Vector data“ (Kachel, Gruppe, Abschnitt), „Vector data by fit/title“, Marke „Vector“ an Zeile und Kachel, Grenze 1 000 | A12c PR 1, vor dem Bau |
+| `docs/ui/leitfaden.md` §2 | „Vector data“ (Kachel, Gruppe, Abschnitt), „Vector data by fit/title“, Marke „Vector“ an Zeile und Kachel, Marken der Art (F1), Grenze 1 000 | A12c PR 1, vor dem Bau |
 | `adr/0026` §17 | Nachtrag: `display` kennt `vector` | A12c PR 1 |
-| `adr/0039` §3 | Nachtrag nach F2 (bei F2 = 1: „Bild, solange eines sichtbar ist; Rückfall auf Daten nach endgültiger Notiz“) | A4b PR 2 |
+| `adr/0039` §3 | Nachtrag F2 = 1: „Bild, solange eines sichtbar ist; Rückfall auf Daten nach endgültiger Notiz“ | A12c PR 1 (erster Bau-PR, Otto) |
 | `adr/0039` §8.5, §10.2 | Codes aus §4.7; A4b und A12c gebaut | A4b PR 2 |
 | `backend/catalog/display_rules.yaml` | `service_pages_per_host`, `service_max_age_days` | A4b PR 1 bzw. PR 2 |
 | `projektplan.md` §4 | A4b und A12c im Stand | Otto oder die nächste Doku-Runde, nicht hier |
@@ -780,7 +814,8 @@ alle acht CSV anhängen.
 - **Personenbezug in Attributen:** wie `adr/0039` §13; Rücknahme über `blocked.yaml`.
 - **Zuschnitt im Browser:** Kosten je Randkachel sind nicht gemessen. Sehr dichte Kacheln (Flurstücke) könnten das
   Zeichnen verzögern [A]; der Rückfall Zv-b greift bei Fehlern, nicht bei Langsamkeit.
-- **F2 = 1** lässt einen Teil der Vektoren hinter dem Bild. Wie groß dieser Teil ist, zeigt erst `wege.csv`.
+- **F2 = 1** lässt einen Teil der Vektoren hinter dem Bild: nach Otto 855 der 1 050 sichtbaren WMS. Das ist gewollt
+  (Last bei den Anbietern, A13 liefert die Attribute).
 - **Belege:** Die Grenzen der Server und der Stand von GeoServer sind nur S; die OGC-Texte sind P\* als
   Zusammenfassung, nicht im Wortlaut geprüft. Vor Code nach §4.2/§4.3 liest der Bau die Abschnitte nach.
 
@@ -835,6 +870,22 @@ alle acht CSV anhängen.
    **(Empfehlung)**
 2. A4b zuerst, A12c danach
 3. Nacheinander in einer Sitzung: A12c PR 1, A4b PR 1, A12c PR 2, A4b PR 2
+
+## 13a. Antworten Otto (03.12.2026)
+
+| Frage | Antwort | Folge im Plan |
+|---|---|---|
+| F1 | 1, dazu je Zeile eine Marke mit der Art („WFS“, „GeoPackage“, „Shapefile“ …) | §3.1; A12c PR 1 |
+| F2 | 1: Bild bleibt, Vektor nur ohne Bild oder nach endgültig gescheiterter WMS-Probe; 855 der 1 050 sichtbaren WMS haben Vektoren dahinter, A13 liefert Ansicht und Attribute, ein zweiter Import verdoppelt die Last; Nachtrag `adr/0039` §3 im ersten Bau-PR | §3.3, §10, §11 |
+| F3 | 1: Typwahl wie WMS, sonst gelistet mit `type_ambiguous` | §4.2 |
+| F4 | 1: 1 s je Host, höchstens 1 800 Seiten je Host und Lauf | §4.5 |
+| F5 | 1: Grenzen aus `adr/0039` §5.4 | §4.4 |
+| F6 | 1: Fassung aus Typbeschreibung, Zahl und erster Seite; 20 Tage; höchstens 180 Tage | §4.6 |
+| F7 | 1: Zuschnitt im Browser im Kachelprotokoll, Rückfall Umriss | §5.2 |
+| F8 | 1: Text aus §3.2 | §3.2 |
+| F9 | 1: A12c zuerst, A4b daneben | §10 |
+
+Die Empfehlungen in §3–§10 gelten damit als entschieden; Bau in Stufe B nach §10.
 
 ## 14. Quellen
 
