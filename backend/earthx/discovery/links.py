@@ -15,9 +15,11 @@ skipped: it names the dataset). (b) is judged here from the address alone, (a) f
 (:func:`link_candidates`), never on a raw answer. Pure: the extractors gather the candidates, this module ranks and
 checks them.
 
-Never an interface either (Otto, 23.11.2026): an address that matches a pattern of :func:`api_pattern` (ArcGIS REST,
-GeoNetwork API, OGC paths, ``/api``, ``format=rdf`` and the like) is no page for people and no candidate of rank 1 or 2.
-The page in the catalogue is the provider's own address and not judged by it.
+Never a machine endpoint either (Otto, 23.11.2026 and 02.12.2026, A12e): an address that matches a pattern of
+:func:`machine_endpoint` (a CSW request such as ``GetRecords`` or ``GetRecordById``, capabilities, a bare XML answer,
+ArcGIS REST, GeoNetwork API, OGC paths, ``/api``, ``format=rdf`` and the like) is no page for people and no candidate of rank 1
+or 2, for every source. The fallback is the page of the dataset in the portal it was harvested from (rank 3): its form
+is set per source in ``catalog_page``, a decision in Git, and is not judged by these patterns (A12e-F7).
 """
 
 from __future__ import annotations
@@ -35,7 +37,6 @@ __all__ = [
     "LinkIndex",
     "LinkRank",
     "address_key",
-    "api_pattern",
     "checked_link",
     "choose_link",
     "first_link",
@@ -43,6 +44,7 @@ __all__ = [
     "is_start_page",
     "link_candidates",
     "link_problem",
+    "machine_endpoint",
     "url_parts",
 ]
 
@@ -62,9 +64,25 @@ _LANGUAGE_KEYS = frozenset({"lang", "language", "locale", "l", "hl"})
 _PATH_LANGUAGES = frozenset({"de", "fr", "it", "en", "rm"})
 
 
-#: Address patterns of machine interfaces, most specific first, that ``report --classify`` counts among the links
-#: "Source" (Otto, 23.11.2026): an API is no page for people. The extract rejects those it knows to be metadata.
-_API_PATTERNS = (
+#: Hosts and leading paths of identifiers that, when called, only pass on to a metadata record (Otto, 03.12.2026, A12e):
+#: the identifier of the GDI-DE registry leads to the XML of a CSW, an address under /md/ of the Geoportal Sachsen to XML;
+#: no page for people. Only these paths: other pages of the hosts, and other geoportals, stay pages.
+_METADATA_RESOLVERS = ("registry.gdi-de.org/id/", "geoportal.sachsen.de/md/")
+
+#: Address patterns of machine endpoints, most specific first, that ``report --classify`` counts among the links
+#: "Source" (Otto, 23.11.2026): an API is no page for people. The first four are the endpoints Otto named on 02.12.2026
+#: and 03.12.2026 (A12e): CSW, capabilities, bare XML answers, whatever the path, and identifiers that pass on to them.
+_MACHINE_PATTERNS = (
+    (
+        "Kennung mit Weiterleitung auf Metadaten",
+        re.compile(r"^https?://(?:" + "|".join(re.escape(r) for r in _METADATA_RESOLVERS) + ")", re.IGNORECASE),
+    ),
+    (
+        "CSW (GetRecords, GetRecordById)",
+        re.compile(r"[?&]request=getrecord|getrecordbyid|[?&]service=csw(?:&|$)|[?&]outputschema=", re.IGNORECASE),
+    ),
+    ("Capabilities", re.compile(r"[?&]request=getcapabilities|[?&]service=(?:wms|wmts|wfs|wcs)(?:&|$)", re.IGNORECASE)),
+    ("XML-Antwort (ISO 19139, .xml, .rdf)", re.compile(r"xml_iso19139|\.(?:xml|rdf)(?:[?#]|$)", re.IGNORECASE)),
     ("piveau /api/hub/", re.compile(r"/api/hub/", re.IGNORECASE)),
     ("CKAN /api/action/", re.compile(r"/api/(?:3/)?action/", re.IGNORECASE)),
     ("ArcGIS /rest/services", re.compile(r"/arcgis/rest/|/rest/services(?:/|$)", re.IGNORECASE)),
@@ -78,17 +96,18 @@ _API_PATTERNS = (
 )
 
 
-def api_pattern(url: object) -> str | None:
-    """The name of the first machine-interface pattern ``url`` matches, ``None`` for none or no text."""
+def machine_endpoint(url: object) -> str | None:
+    """The name of the first machine-endpoint pattern ``url`` matches, ``None`` for none or no text."""
     if not isinstance(url, str):
         return None
-    return next((name for name, pattern in _API_PATTERNS if pattern.search(url)), None)
+    return next((name for name, pattern in _MACHINE_PATTERNS if pattern.search(url)), None)
 
 
 def _candidate(rank: LinkRank, url: object) -> str | None:
-    """``url`` if it may be chosen at ``rank``: a valid link, and below rank 3 no interface (:func:`api_pattern`)."""
+    """``url`` if it may be chosen at ``rank``: a valid link, and below rank 3 no machine endpoint
+    (:func:`machine_endpoint`)."""
     link = checked_link(url)
-    return None if link is None or (rank is not LinkRank.CATALOGUE_PAGE and api_pattern(link) is not None) else link
+    return None if link is None or (rank is not LinkRank.CATALOGUE_PAGE and machine_endpoint(link) is not None) else link
 
 
 class LinkRank(IntEnum):

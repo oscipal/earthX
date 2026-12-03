@@ -16,8 +16,8 @@ entry. ``numberMatched`` is exact up to :data:`MAX_COUNTED` and left out above (
 only where listed entries are in it (plan A9). The answer carries no score.
 
 With ``display`` the page holds the listed entries whose display block may be served (A12a): the filter ``display`` names
-the kinds (``map``), ``ids`` keeps it to those entries, the area meets the box of the block (``search_extent``, the
-footprint of the entry, else the extent of the source). The order is the fit of box and area where there are at most
+the kinds (``map``, ``wms``), ``ids`` keeps it to those entries, the area meets the area of the block (``search_area``:
+the footprint of the entry, else the extent of the source, cut to the region of the entry; A12e). The order is the fit of box and area where there are at most
 ``search_rank_up_to`` hits, else the title; it rides in ``token``. ``display`` takes no ``q`` and no ``entry=full``.
 
 ``q`` is no free-text query in the sense of the Free-text extension: commas are ordinary separators, and the ranked
@@ -109,7 +109,7 @@ _CATEGORY_DESCRIPTION = "Only datasets of this category of the Data catalogue (t
 _ENTRY_DESCRIPTION = "Only full entries (with display) or only listed ones (a catalogue entry with a link)."
 _DISPLAY_DESCRIPTION = (
     "Only listed entries with a display block that may be shown, of these kinds: "
-    f"{', '.join(DISPLAY_GROUPS)}. Ranked by how well the extent of the block fits the area (by title above the number "
+    f"{', '.join(DISPLAY_GROUPS)} (`map` every map image, `wms` the WMS alone). Ranked by how well the extent of the block fits the area (by title above the number "
     "of hits that rule names), the order of the next page in its `token`. Without `q`; not with `entry=full`."
 )
 _IDS_DESCRIPTION = f"With `display` only: these entries, at most {MAX_IDS} of them, under the same filters."

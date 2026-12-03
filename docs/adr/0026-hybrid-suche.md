@@ -684,4 +684,7 @@ Ergänzt §4.5. `POST` und `GET /stac/collections` nehmen zwei Parameter. Der Pl
 3. **Ordnung:** Passgenauigkeit (Überlappung über die größere der beiden Flächen, als Rechtecke; bei einer AOI ohne Fläche die kleinste Ausdehnung zuerst, A12a-F3 = 2), dann Titel, dann Kennung; über `search_rank_up_to` Treffern
    (`display_rules.yaml`, 10 000) nach Titel. Der Gleichstand und die Marke wie in §4.4; die Ordnung steht in der Marke und in `earthx:order` der Antwort (A12a-F2 = 1).
 4. Kein Rangfaktor aus Lizenz, Herausgeber, Datum oder Beliebtheit.
-
+5. **Nachtrag A12e (Otto, 02.12.2026):** Die Fläche trifft genau über `search_area` (Migration 047): Fußabdruck bzw. Ausdehnung der Quelle, beschnitten
+   mit der Region des Eintrags (nur Regionen im Staat der Quelle, Umrisse um ihre Toleranz gepuffert); passt die Ausdehnung der Quelle nicht zur Region
+   (mehr als zehnmal so groß oder daneben), gilt die Region allein. `search_extent` ist die Hülle davon. `display` nimmt neben `map` den Wert `wms`
+   (nur `map_wms`). Plan `docs/plans/anzeige/a12-anzeige-in-der-suche.md` §10d.

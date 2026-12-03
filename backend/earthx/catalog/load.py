@@ -40,7 +40,14 @@ from earthx.catalog.display_checks import apply_display_approvals, apply_display
 from earthx.catalog.display_store import apply_display_licences, apply_search_extents
 from earthx.catalog.embedding import MODEL_ENV, load_embedder
 from earthx.catalog.licences import load_licences
-from earthx.catalog.listed import BlockScope, load_blocked, load_catalog_tags, load_listed, load_regions
+from earthx.catalog.listed import (
+    BlockScope,
+    load_blocked,
+    load_catalog_tags,
+    load_listed,
+    load_region_tolerances,
+    load_regions,
+)
 from earthx.catalog.listed_store import apply_blocklist, supersede, write_hand_entries, write_regions
 from earthx.catalog.listing_store import mark_listings, withdraw
 from earthx.catalog.municipalities import load_municipalities, write_municipalities
@@ -81,9 +88,11 @@ def main() -> int:
             hand_entries = load_listed()
             blocklist = load_blocked()
             regions = load_regions()
+            region_tolerances = load_region_tolerances()
             load_catalog_tags()
+            sources = read_sources()
             # Checked like every file of the image, though only the report of the harvest reads them (adr/0033 §6.2).
-            licences = load_licences(read_sources())
+            licences = load_licences(sources)
             display_rules = read_display_rules()
             approvals = load_approvals()
             display_approvals = read_display_approvals()
@@ -135,8 +144,9 @@ def main() -> int:
                 blocked_hosts = [line.host for line in blocklist if line.scope is BlockScope.HOST and line.host]
                 display_approved = apply_display_approvals(conn, display_approvals, blocked_hosts)
                 display_changed = apply_display_changes(conn)
-                # The box a search for map images meets (A12a): after the blocks of tombstones are gone.
-                display_extents = apply_search_extents(conn)
+                # The area a search for map images meets (A12a, A12e): after the blocks of tombstones are gone.
+                countries = {source_id: source.country for source_id, source in sources.items()}
+                search_areas = apply_search_extents(conn, countries, region_tolerances)
             with step("search index of listed entries"):
                 # Last: the listed entries of the index are the ones published now.
                 listed_index = write_listed_search_index(conn, full_ids)
@@ -190,7 +200,8 @@ def main() -> int:
     for name in display_approved.stale:
         print(f"display approval not applied, its stack changed since: approvals/display/{name}.yaml")
     print(f"display blocks hidden for a change of licence or publisher: {display_changed}")
-    print(f"display block search extents written: {display_extents}")
+    print(f"display block search areas written: {search_areas.written}")
+    print(f"display blocks searched by their region only (extent of the source beyond it): {search_areas.region_only}")
     step.print()
     return 0
 

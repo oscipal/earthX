@@ -72,6 +72,7 @@ __all__ = [
     "read_catalog_tags",
     "load_blocked",
     "load_listed",
+    "load_region_tolerances",
     "load_regions",
     "sort_title",
     "to_listed_collection",
@@ -372,6 +373,25 @@ def load_regions(path: Path = REGIONS_FILE) -> tuple[Region, ...]:
     if len({region.code for region in regions}) != len(regions):
         raise EntryFileError(f"{path.name}: a region code stands twice")
     return tuple(regions)
+
+
+def load_region_tolerances(path: Path = REGIONS_FILE) -> Mapping[str, float]:
+    """How far the outlines of ``regions.json`` were simplified, in degrees, per level (``state``, ``subdivision``)."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise EntryFileError(f"{path.name}: cannot be read as JSON ({type(error).__name__})") from None
+    tolerances = data.get("tolerance_deg") if isinstance(data, dict) else None
+    if (
+        not isinstance(tolerances, dict)
+        or set(tolerances) != {"state", "subdivision"}
+        or not all(
+            isinstance(value, int | float) and not isinstance(value, bool) and 0 <= value < 1
+            for value in tolerances.values()
+        )
+    ):
+        raise EntryFileError(f"{path.name}: tolerance_deg gives state and subdivision in degrees, each below 1")
+    return {level: float(value) for level, value in tolerances.items()}
 
 
 #: The longest keyword kept; a longer one is a sentence or a list, not a keyword.

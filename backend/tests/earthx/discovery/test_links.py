@@ -9,15 +9,16 @@ from earthx.discovery.links import (
     LinkIndex,
     LinkRank,
     address_key,
-    api_pattern,
     checked_link,
     choose_link,
     first_link,
     is_collection_page,
     link_candidates,
     link_problem,
+    machine_endpoint,
 )
 
+RESOLVER = "Kennung mit Weiterleitung auf Metadaten"
 VIEWER = LinkRank.VIEWER_OR_DOWNLOAD_PAGE
 DATASET = LinkRank.DATASET_PAGE
 CATALOGUE = LinkRank.CATALOGUE_PAGE
@@ -376,6 +377,18 @@ def test_a_find_without_a_free_link_is_stale_once_one_is_free() -> None:
 @pytest.mark.parametrize(
     ("url", "pattern"),
     [
+        ("https://registry.gdi-de.org/id/de.xx/00000000-0000-4000-8000-000000000000", RESOLVER),
+        ("https://Registry.GDI-DE.org/id/de.xx/abc", RESOLVER),
+        ("https://geoportal.sachsen.de/md/00000000-0000-4000-8000-000000000000", RESOLVER),
+        ("https://gdk.example.de/gdi/srv/ger/csw?REQUEST=GetRecords&typeNames=gmd:MD_Metadata", "CSW (GetRecords, GetRecordById)"),
+        ("https://geo.example.de/catalog?request=GetRecordById&id=x", "CSW (GetRecords, GetRecordById)"),
+        ("https://geo.example.de/catalog?service=CSW&version=2.0.2", "CSW (GetRecords, GetRecordById)"),
+        ("https://geo.example.de/catalog?id=x&outputSchema=iso", "CSW (GetRecords, GetRecordById)"),
+        ("https://maps.example.de/viersen?REQUEST=GetCapabilities", "Capabilities"),
+        ("https://maps.example.de/viersen?SERVICE=WMS&x=1", "Capabilities"),
+        ("https://geo.example.de/records/x?f=xml_iso19139", "XML-Antwort (ISO 19139, .xml, .rdf)"),
+        ("https://geo.example.de/records/x.xml", "XML-Antwort (ISO 19139, .xml, .rdf)"),
+        ("https://geo.example.de/records/x.rdf#top", "XML-Antwort (ISO 19139, .xml, .rdf)"),
         ("https://open.bydata.de/api/hub/repo/datasets/x", "piveau /api/hub/"),
         ("https://ckan.example.org/api/3/action/package_show?id=x", "CKAN /api/action/"),
         ("https://gis.example.org/arcgis/rest/services/x/MapServer", "ArcGIS /rest/services"),
@@ -389,14 +402,14 @@ def test_a_find_without_a_free_link_is_stale_once_one_is_free() -> None:
     ],
 )
 def test_api_patterns_are_named(url: str, pattern: str) -> None:
-    assert api_pattern(url) == pattern
+    assert machine_endpoint(url) == pattern
 
 
 @pytest.mark.parametrize(
     "url", ["https://open.bydata.de/datasets/x", "https://data.example.org/apidoc/x", "https://x.org/restaurants", None]
 )
 def test_pages_and_other_values_match_no_api_pattern(url: object) -> None:
-    assert api_pattern(url) is None
+    assert machine_endpoint(url) is None
 
 
 @pytest.mark.parametrize(
@@ -421,3 +434,55 @@ def test_an_interface_is_no_link_at_rank_one_or_two(url: str) -> None:
 def test_the_page_in_the_catalogue_is_not_judged_by_the_patterns_of_an_interface() -> None:
     url = "https://data.example.org/api/datasets/x"
     assert choose_link([(CATALOGUE, url)]) == (url, CATALOGUE)
+
+
+@pytest.mark.parametrize(
+    "endpoint",
+    [
+        "https://gdk.example.de/gdi/srv/ger/csw?REQUEST=GetRecords&typeNames=gmd:MD_Metadata",
+        "https://maps.example.de/viersen?REQUEST=GetCapabilities&SERVICE=WMS",
+        "https://geo.example.de/records/x.xml",
+        "https://registry.gdi-de.org/id/de.xx/00000000-0000-4000-8000-000000000000",
+    ],
+)
+@pytest.mark.parametrize("rank", [LinkRank.VIEWER_OR_DOWNLOAD_PAGE, LinkRank.DATASET_PAGE])
+def test_a_machine_endpoint_gives_way_to_the_page_in_the_portal(endpoint: str, rank: LinkRank) -> None:
+    """Otto, 02.12.2026 (A12e, E5): never a machine endpoint as "Source"; the fallback is the page of the dataset in the
+    portal it was harvested from."""
+    portal = "https://www.portal.example.de/suche/daten/radverkehr-viersen"
+    assert choose_link([(rank, endpoint), (LinkRank.CATALOGUE_PAGE, portal)]) == (portal, LinkRank.CATALOGUE_PAGE)
+    assert first_link([(rank, endpoint), (LinkRank.CATALOGUE_PAGE, portal)]) == (portal, LinkRank.CATALOGUE_PAGE)
+    assert link_candidates([(rank, endpoint)]) == ()
+
+
+def test_the_page_in_the_portal_is_set_per_source_and_not_judged() -> None:
+    """A12e-F7: the form of ``catalog_page`` is a decision in Git (BEV names a GeoNetwork record that shows a page)."""
+    record = "https://data.example.at/geonetwork/srv/api/records/abc"
+    assert choose_link([(LinkRank.CATALOGUE_PAGE, record)]) == (record, LinkRank.CATALOGUE_PAGE)
+
+
+def test_a_page_with_xml_in_its_words_is_no_endpoint() -> None:
+    assert machine_endpoint("https://geo.example.de/xml-schnittstellen-uebersicht/karte") is None
+    assert machine_endpoint("https://geo.example.de/daten?thema=wms-dienste") is None
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://registry.gdi-de.org/",
+        "https://registry.gdi-de.org/register/x",
+        "https://www.example.de/registry.gdi-de.org/id/x",
+        "https://example.org/?next=https://registry.gdi-de.org/id/x",
+        "https://registry.gdi-de.org.example.org/id/x",
+        "https://geoportal.sachsen.de/",
+        "https://geoportal.sachsen.de/cps/karte.html",
+        "https://geoportal.sachsen.de/mdx/x",
+        "https://geoportal.brandenburg.de/md/x",
+        "https://geoportal.brandenburg.de/detailansichtdienst/render?view=gdibb",
+    ],
+)
+def test_only_the_identifiers_of_a_resolver_are_endpoints(url: str) -> None:
+    """Otto, 03.12.2026 (A12e): an identifier that passes on to a metadata record is never "Source"; other pages of the
+    same host, the same words elsewhere in an address and other geoportals (Brandenburg shows a page) are not judged by
+    that rule."""
+    assert machine_endpoint(url) != RESOLVER

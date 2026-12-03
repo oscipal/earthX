@@ -14,9 +14,17 @@ from dataclasses import dataclass
 import psycopg
 
 from earthx.catalog.display import DisplayGrant, DisplayRules, display_grant
+from earthx.catalog.display_tiles import MISMATCH_FACTOR
 from earthx.catalog.licences import LicenceTerm
 
-__all__ = ["LISTED_DISPLAY", "DisplayChanges", "apply_display_licences", "apply_search_extents", "grant_of_ref"]
+__all__ = [
+    "LISTED_DISPLAY",
+    "DisplayChanges",
+    "SearchAreas",
+    "apply_display_licences",
+    "apply_search_extents",
+    "grant_of_ref",
+]
 
 #: ``earthx:display`` of a listed entry, as a fragment of a query over ``earthx_listed_entry e``: what a map needs to
 #: name and place the layer, only for a visible block. The address, the layer and the files stay with the server (B8).
@@ -85,28 +93,118 @@ _APPLY = """
 """
 
 
-#: The box a search for map images meets (migration ``046``, A12a plan §2.6): the envelope of the entry's own footprint
-#: (an entry has one exactly where ``extent_basis`` is ``source``, ``place`` or empty, migration ``032``), else the
-#: extent the source names for the block. The same rule that places the block in its check (``check_bounds``). Only
-#: a row whose value changes is written.
-_SEARCH_EXTENT = """
-    UPDATE public.earthx_listed_display d SET search_extent = n.extent
-    FROM (SELECT d2.dataset_id,
-                 CASE WHEN e.footprint IS NOT NULL
-                      THEN ST_MakeEnvelope(ST_XMin(e.footprint), ST_YMin(e.footprint), ST_XMax(e.footprint),
-                                           ST_YMax(e.footprint), 4326)
-                      ELSE d2.bounds END AS extent
-          FROM public.earthx_listed_display d2 JOIN public.earthx_listed_entry e USING (dataset_id)) n
-    WHERE d.dataset_id = n.dataset_id AND d.search_extent IS DISTINCT FROM n.extent
-"""
+#: The area a search for map images meets (migrations ``046``, ``047``; A12a plan §2.6, A12e §10d), worked out per block:
+#:
+#: * the base: the entry's own footprint (an entry has one exactly where ``extent_basis`` is ``source``, ``place`` or
+#:   empty, migration ``032``), else the extent ``bounds`` the source names for the block;
+#: * the region: the outlines of the entry's ``regions``, a state left out where one of its subdivisions stands beside
+#:   it, and where its source has a state (``country``) only the codes of that state, each outline grown by the
+#:   tolerance it was simplified with (A12e-F1, F2);
+#: * ``search_area``: the base cut to the region; an extent of the source that does not fit the region (more than
+#:   ``factor`` times the box of the region, or beside it) gives way to the region alone, noted ``region_only``; without
+#:   a region, or where a footprint misses it, the base as it is. ``search_extent`` is the envelope of the area.
+#:
+#: Only a row whose values change is written.
+_SEARCH_AREA = """
+    WITH src AS (SELECT * FROM unnest(%(sources)s::text[], %(countries)s::text[]) AS s(source_id, country)),
+    reg AS MATERIALIZED (
+        SELECT code, ST_Buffer(outline, CASE level WHEN 'state' THEN %(state_tolerance)s::float8
+                                                   ELSE %(subdivision_tolerance)s::float8 END) AS outline
+        FROM public.earthx_region
+    ),
+    codes AS (
+        SELECT e.dataset_id, c.code
+        FROM public.earthx_listed_display d
+        JOIN public.earthx_listed_entry e USING (dataset_id)
+        LEFT JOIN src ON src.source_id = e.source_id
+        CROSS JOIN LATERAL unnest(e.regions) AS c(code)
+        WHERE (src.country IS NULL OR split_part(c.code, '-', 1) = src.country)
+          AND (strpos(c.code, '-') > 0 OR NOT EXISTS (
+                   SELECT 1 FROM unnest(e.regions) AS o(code) WHERE o.code LIKE c.code || '-%%'))
+    ),
+    region AS (
+        SELECT codes.dataset_id, ST_Union(reg.outline) AS outline
+        FROM codes JOIN reg USING (code) GROUP BY codes.dataset_id
+    ),
+    base AS (
+        SELECT d.dataset_id, e.footprint IS NOT NULL AS own, coalesce(e.footprint, d.bounds) AS g, r.outline
+        FROM public.earthx_listed_display d
+        JOIN public.earthx_listed_entry e USING (dataset_id)
+        LEFT JOIN region r USING (dataset_id)
+    ),
+    cut AS (
+        SELECT dataset_id,
+               CASE WHEN g IS NULL OR outline IS NULL THEN 'base'
+                    WHEN NOT own AND (NOT ST_Intersects(g, outline)
+                                      OR {box_area_g} > %(factor)s::float8 * {box_area_outline}) THEN 'region'
+                    WHEN ST_Intersects(g, outline) THEN 'cut'
+                    ELSE 'base' END AS how,
+               g, outline
+        FROM base
+    ),
+    n AS (
+        SELECT dataset_id, area, CASE WHEN how = 'region' THEN 'region_only' END AS note
+        FROM (SELECT dataset_id, how,
+                     CASE how WHEN 'base' THEN g
+                              WHEN 'region' THEN outline
+                              ELSE ST_Intersection(g, outline) END AS area
+              FROM cut) a
+    )
+    UPDATE public.earthx_listed_display d
+    SET search_area = n.area,
+        search_extent = CASE WHEN n.area IS NOT NULL THEN ST_MakeEnvelope(
+            ST_XMin(n.area), ST_YMin(n.area), ST_XMax(n.area), ST_YMax(n.area), 4326) END,
+        search_note = n.note
+    FROM n
+    WHERE d.dataset_id = n.dataset_id
+      AND (d.search_area IS DISTINCT FROM n.area OR d.search_note IS DISTINCT FROM n.note
+           OR d.search_extent IS DISTINCT FROM CASE WHEN n.area IS NOT NULL THEN ST_MakeEnvelope(
+               ST_XMin(n.area), ST_YMin(n.area), ST_XMax(n.area), ST_YMax(n.area), 4326) END)
+""".format(
+    # Square degrees of a box, shrunk by the cosine of its middle latitude, as ``display_tiles._area``.
+    box_area_g="((ST_XMax(g) - ST_XMin(g)) * (ST_YMax(g) - ST_YMin(g)) * cos(radians((ST_YMin(g) + ST_YMax(g)) / 2)))",
+    box_area_outline=(
+        "((ST_XMax(outline) - ST_XMin(outline)) * (ST_YMax(outline) - ST_YMin(outline))"
+        " * cos(radians((ST_YMin(outline) + ST_YMax(outline)) / 2)))"
+    ),
+)
+
+_REGION_ONLY = "SELECT count(*) FROM public.earthx_listed_display WHERE search_note = 'region_only'"
 
 
-def apply_search_extents(conn: psycopg.Connection) -> int:
-    """Brings ``search_extent`` of every block in line with its entry's footprint and its own bounds; the number of
-    rows written (adr/0039 A12a). In effect for a search at the next ``catalog-load``, like the licences."""
+@dataclass(frozen=True, slots=True)
+class SearchAreas:
+    """What one run wrote of the search areas: blocks rewritten, and the blocks that hold the region alone."""
+
+    written: int
+    region_only: int
+
+
+def apply_search_extents(
+    conn: psycopg.Connection,
+    countries: Mapping[str, str | None],
+    tolerances: Mapping[str, float],
+    *,
+    factor: float = MISMATCH_FACTOR,
+) -> SearchAreas:
+    """Brings ``search_area``, ``search_note`` and ``search_extent`` of every block in line with its entry's footprint,
+    regions and source and with its own bounds (A12a, A12e). ``countries`` is the state of each source (``None`` for
+    none), ``tolerances`` the simplification of the outlines per level. In effect for a search at the next
+    ``catalog-load``, like the licences."""
     with conn.cursor() as cur:
-        cur.execute(_SEARCH_EXTENT)
-        return cur.rowcount
+        cur.execute(
+            _SEARCH_AREA,
+            {
+                "sources": list(countries),
+                "countries": list(countries.values()),
+                "state_tolerance": tolerances["state"],
+                "subdivision_tolerance": tolerances["subdivision"],
+                "factor": factor,
+            },
+        )
+        written = cur.rowcount
+        cur.execute(_REGION_ONLY)
+        return SearchAreas(written=written, region_only=int(cur.fetchone()[0]))
 
 
 def grant_of_ref(license_ref: str, terms: Mapping[str, LicenceTerm], rules: DisplayRules) -> DisplayGrant:

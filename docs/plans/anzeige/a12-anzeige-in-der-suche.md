@@ -11,7 +11,7 @@
   Seiten statt zu scrollen; die scrollende Liste der Szenen bleibt unberührt und kommt als eigener Punkt ins Backlog.
   Ottos Prüflauf `a12-verteilung` vom 02.12.2026 ist in §2.5a ausgewertet. Nach den echten Zahlen hat sich die
   Ablage der Suchfläche geändert (§2.5a, §2.6): A12a bekommt eine Spalte `search_extent` statt eines Index auf
-  `bounds`. Antworten in §10, Folgen in §12.
+  `bounds`. Antworten in §10, Folgen in §12. **A12e** (Ottos Test vom 02.12.2026, §10d) ersetzt A12d; Ottos Antworten vom 03.12.2026 und das Ergebnis des Prüflaufs `a12e-links` in §10d.4 und §10d.5.
 - **Autonomiestufe dieses Plans:** C, nur Dokumente. Geändert werden nur dieser Plan und eine Zeile im
   Entscheidungslog. Unverändert bleiben `backend/`, `frontend/`, `scripts/`, Migrationen, Registry, Fixtures,
   Backlog, `adr/0039`, der Leitfaden, `.github/`, `.claude/` und `CLAUDE.md`. Die Aufgaben in §8 sind Stufe B.
@@ -531,11 +531,12 @@ nutzt nur vorhandene Routen [P, `.importlinter`].
 | **A12a** | Backend: Filter, Rang, Index | `display` in `POST`/`GET /stac/collections` (Arten, `servable_block`-Regel, `400` mit `entry=full`); Liste `ids` für E-a; Ordnung R-a mit Grenze 10 000 als Wert der Konfiguration und Keyset-Marke; Fläche nach F2 = 1; Migration 046 (Spalte `search_extent` und Teil-Index GiST darauf, Rückweg in `down/`; im Plan stand 044, die Nummer war beim Bau vergeben), `search_extent` geschrieben von `catalog-load` im Schritt `display blocks` (§2.6); `numberMatched` wie heute; Zählung `Dimension name="time"` je Profil (T-b, F4 = 1); Tests mit Fehlerfällen (falsche Art, `display` mit `entry=full`, Marke einer anderen Ordnung, Eintrag ohne Zeitraum, Eintrag ohne Fußabdruck nur über die Ausdehnung der Quelle, Fußabdruck außerhalb von `bounds`, K4 bei `paid_offer: true`, gesperrter Host, AOI in keiner URL und keinem Log); Messung wie §2.5 als Test unter `backend/tests/` nur für die Wahl des Index (`EXPLAIN`), nicht für Zeiten | 1 | B | Sonnet, high (Umsetzung nach Plan; Projektplan 3.2) | Antworten F1–F3; A3 (gemergt) |
 | **A12b** | Frontend: Suche und Ebene | **PR 1:** Leitfaden §2 (Begriffe); „Map images“ in „Search and area“; zweiter Aufruf in `runSearch`; Abschnitt „Map images“ mit Zeilen, Seiten, Leerzustand, Fehler; Umriss der gewählten Zeile. **PR 2:** Ansicht und „Add to layers“ mit `cropToAoi` über `earthx-clip`, bei K5 ohne Zuschnitt mit Umriss der AOI (F6 = 2); Browser-Check `frontend/e2e/` mit synthetischer Route | 2 (gestapelt) | B | Sonnet, high (Frontend-Komponenten; Projektplan 3.2) | A12a; Antworten F5–F7 |
 | **A12c** | Vektoren in der Suche | `display: [vector]`; Abschnitt bzw. Marke „Vector“; Zuschnitt einer Vektorebene (`within` oder Umriss) mit kurzer Recherche | 1 | B | Opus plant, Sonnet setzt um (`opusplan`, ein neuer Weg für Vektoren) | A4 PR 2 (#487), A4b, A12b; F8 |
-| **A12d** | „Add“ einzelner Anzeige-Einträge | „Add“ neben „Show on map“ im Data catalogue, der aufgenommene Eintrag als Kachel mit der Marke „Map image“ in „Search and area“, Suche mit `ids` (A12a-F4), seine Zeile im Abschnitt „Map images“; „Addable only“ nimmt die Einträge mit Bild auf, dafür ein Wert `entry=addable` der Collection Search im Backend (`display` mit `entry=full` gibt `400`, „voll oder gelistet mit Bild“ gibt es als Anfrage nicht); eigener Schlüssel für die aufgenommenen Einträge (nicht `earthx.datasets`, nicht `earthx.mapimages`); Mischung der Zeilen mit denen von „Map images“ im Plan der Aufgabe klären | 2 (Backend, dann Frontend) | B | Sonnet, high | A12b (Otto, 02.12.2026, A12b-F8) |
+| ~~A12d~~ | „Add“ einzelner Anzeige-Einträge (**ersetzt durch A12e**) | „Add“ neben „Show on map“ im Data catalogue, der aufgenommene Eintrag als Kachel mit der Marke „Map image“ in „Search and area“, Suche mit `ids` (A12a-F4), seine Zeile im Abschnitt „Map images“; „Addable only“ nimmt die Einträge mit Bild auf, dafür ein Wert `entry=addable` der Collection Search im Backend (`display` mit `entry=full` gibt `400`, „voll oder gelistet mit Bild“ gibt es als Anfrage nicht); eigener Schlüssel für die aufgenommenen Einträge (nicht `earthx.datasets`, nicht `earthx.mapimages`); Mischung der Zeilen mit denen von „Map images“ im Plan der Aufgabe klären | 2 (Backend, dann Frontend) | B | Sonnet, high | A12b (Otto, 02.12.2026, A12b-F8) |
+| **A12e** | WMS sauber | Suchfläche mit der Region beschneiden (Migration 047), Name „WMS“, Gruppe „WMS“ im Data catalogue mit „Add“ je Eintrag, Marke „No legend“, „Source“ je Zeile, Regel „kein Maschinen-Endpunkt als Source“ (§10d) | 2 (Backend, dann Frontend) | B | Opus, high (Otto, 02.12.2026) | A12b |
 | — | TIME-Dimension zählen (T-b) | Zählung `Dimension name="time"` je Profil in der Probe, Zahl im Lauf-Bericht `anzeige.md`; keine Spalte, kein Verhalten | in A12a (F4 = 1) | — | wie A12a | A3 (gemergt) |
 | — | TIME im Block (T-c) | nur bei Bedarf nach der Zählung, eigener Plan | offen | B | Opus, high (Plan) | Zählung aus T-b |
 
-- **Reihenfolge:** A12a → A12b PR 1 → A12b PR 2. A12d (E-a) folgt nach A12b, A12c nach dem Merge von #487 und A4b. Die Zählung T-b kommt
+- **Reihenfolge:** A12a → A12b PR 1 → A12b PR 2. A12e (ersetzt A12d, §10d) folgt nach A12b, A12c nach dem Merge von #487 und A4b. Die Zählung T-b kommt
   mit A12a und liefert ihre Zahl im ersten Harvest-Lauf danach.
 - **Größe [A]:** A12a rund 300–400 Zeilen mit Tests. A12b PR 1 rund 400 Zeilen, PR 2 rund 300 Zeilen. Liegt ein PR
   über dem Richtwert, steht die Abweichung im PR.
@@ -930,6 +931,394 @@ Gebaut auf dem Branch von PR 1. Was dabei festgelegt wurde, ohne dass der Plan e
 PRs. Der Teil wird die Folgeaufgabe **A12d** (§8, §12) mit `entry=addable` im Backend. A12b baut davon nichts; was der Plan dort offen lässt (Ablage der aufgenommenen
 Einträge, Mischung ihrer Zeilen mit denen von „Map images“) klärt der Plan von A12d.
 
+## 10d. A12e: WMS sauber (ersetzt A12d; Otto, 02.12.2026)
+
+**Auftrag:** Ottos Test vom 02.12.2026 mit seinen Entscheidungen 1–5 (unten E1–E5). A12e ersetzt die Folgeaufgabe A12d (§8): „Add“ einzelner
+Einträge kommt hier mit, als Teil der Kategorie „WMS“ im Data catalogue. Stufe B, Backend und Frontend, zwei gestapelte PRs (PR 2 auf PR 1).
+Kein Download von WMS (Stufe „Anzeige“, NM4-33). Keine Quelle abgerufen (`adr/0002`).
+
+### 10d.1 Befund (Ottos Test, `zuerich.txt`) [M, Ottos Lauf; P]
+
+Eine AOI in Zürich fand acht deutsche Dienste:
+
+| Fall | Beispiel | Breite × Höhe der Fläche | eigener Fußabdruck | Ursache im Code |
+|---|---|---|---|---|
+| (a) Capabilities viel zu groß | „Radverkehrskonzept Kreis Viersen“ | 145,6° × 74,2° ab −60,7°/−1,2° | nein | `search_extent` ist ohne Fußabdruck `bounds` aus den Capabilities (`display_store.py`, `_SEARCH_EXTENT`); die Lageprüfung verlangt nur, dass `bounds` die Box der Regionen schneidet (`check_bounds`, `display_tiles.py:391-402`) |
+| (b) Rechteck eines Staats | geologische Karten, Bodenkarten, GRSN | rund 10° × 8° ab 5–5,6° O / 47–47,2° N | ja (das Rechteck) | Fußabdruck und `search_extent` sind das Rechteck 5–15° O / 47–55° N; es deckt die Nordschweiz. Der genaue Test (`ST_Intersects(coalesce(e.footprint, d.search_extent), AOI)`, `display_search.py`) bestätigt den Treffer |
+
+**Zu (b) [P, A]:** `earthx:regions` eines geernteten Eintrags mit eigener Geometrie wird aus dem Fußabdruck abgeleitet (`REGIONS_OF`,
+`listed_store.py`; `regions=None` bei `basis == "source"`, `report.py:301`). Das Rechteck schneidet die Umrisse von DE und seinen Nachbarn; seine
+Regionen nennen also auch CH. Ein Beschnitt mit allen Regionen des Eintrags ließe Zürich darum drin. Das Portal, aus dem geerntet wurde, hat einen
+Staat (`country` der Quelle, z. B. `govdata.yaml`: `DE`); den nutzt schon die Stufe `catalog` der Ausdehnung (`enrich.py`). Daraus F1.
+
+### 10d.2 Was gebaut wird
+
+**E1 — Suchfläche mit der Region beschneiden (PR 1).**
+
+- Neue Spalten im Anzeige-Block (Migration 047, additiv, Rückweg in `down/`): `search_area geometry(MultiPolygon, 4326)` (die Fläche, die eine AOI
+  genau trifft) und `search_note text` (`region_only`, wo nur die Region gilt). `search_extent` bleibt die Box, jetzt die Hülle von `search_area`;
+  der Teil-Index aus 046 und die Passgenauigkeit (§2.4) rechnen weiter mit ihr.
+- **Region des Eintrags:** die Codes in `regions`; ein Staat fällt weg, wo eine seiner Untereinheiten daneben steht (wie `named_codes`, `enrich.py`).
+  Hat die Quelle einen Staat (`country`), zählen nur die Codes dieses Staats (F1). Umrisse aus `earthx_region` (aus `regions.json`, Natural Earth,
+  schon vereinfacht: 0,02° bei Staaten, 0,002° bei Untereinheiten), um diese Toleranz gepuffert, damit ein Eintrag an der Grenze durch die
+  Vereinfachung nicht wegfällt (F2).
+- **Fläche:**
+  - Fußabdruck, sonst `bounds`, geschnitten mit der Region.
+  - **Passt die Capabilities-Fläche nicht zur Region** (ohne eigenen Fußabdruck: `bounds` mehr als zehnmal so groß wie die Hülle der Region,
+    derselbe Faktor wie `extent_mismatch`, `display_tiles.py:406`, oder ohne Schnitt mit ihr): Es gilt nur die Region, `search_note = region_only`.
+  - **Ohne Region** (keine Codes, oder keiner im Staat der Quelle): wie heute, der Fußabdruck bzw. `bounds`, ohne Notiz.
+- **Treffer:** Vorfilter `search_extent && AOI` (Index wie bisher), genau `ST_Intersects(search_area, AOI)`. Der genaue Test liest damit nicht mehr
+  den aktuellen Fußabdruck, sondern die Fläche des letzten `catalog-load` (dieselbe Frist wie §2.6).
+- **`catalog-load`** schreibt beide Spalten im Schritt `display blocks`, nur bei Änderung. Weil die Spalten nach der Migration leer sind, rechnet der
+  erste Lauf alle vorhandenen Blöcke einmal neu (E1: „alle vorhandenen Blöcke einmal neu“). Die Ausgabe nennt die Zahl der geschriebenen Blöcke und
+  die Zahl mit `region_only` („im Ergebnis des Laufs gezählt“). Keine Kennung, keine Fläche im Log.
+- **Rangfolge:** unverändert, mit der neuen Box.
+
+**E2 — Name „WMS“ (PR 2).** Der feste Eintrag in „Search and area“, der Abschnitt in „Search results“ (Kopf „WMS by fit“ / „WMS by title“) und die
+Marke je Zeile heißen „WMS“. Die Suche fragt nur noch Blöcke der Art `map_wms`: dafür nimmt `display` den Wert `wms` (PR 1); `map` bleibt für fremde
+Clients. WMTS und Vektoren bekommen später eigene Namen und Kategorien; der gemeinsame Abschnitt für Vektoren aus F8 Punkt 2 entfällt (§6).
+Die Ebene trägt die Marke ihrer Art: „WMS“ bei `map_wms`; eine andere Art behält „Map image“, bis ihr Name entschieden ist.
+
+**E3 — Kategorie „WMS“ im Data catalogue (PR 2).**
+
+- Die feste Zeile „Map images“ (A12b-F1) wird die Gruppe „WMS“ über den anderen Gruppen. Ihre erste Zeile ist „WMS“ mit „Add“ bzw. „Remove“ für die
+  Kachel; ein Klick auf den Namen zeigt rechts die Beschreibung (F3). Darunter die Einträge mit sichtbarem WMS-Block, seitenweise wie jede Gruppe,
+  geladen über `display: ["wms"]`.
+- **Beschreibung** (Englisch, kein Hinweistext unter der Gruppe, sondern der Text der Angaben wie bei einem Eintrag): „A WMS (Web Map Service) is a
+  service that draws map images on request. These are the providers’ own maps, shown as the provider draws them: for viewing only, without
+  processing and without download.“
+- **Je Eintrag** „Add“ (bzw. „Remove“) und „Show on map“, dazu „Source“. „Add“ nimmt den Eintrag als Kachel mit der Marke „WMS“ in „Search and area“
+  auf, ohne ihn zu wählen; je Browser unter einem eigenen Schlüssel `earthx.wms` (nicht `earthx.datasets`, nicht `earthx.mapimages`), mit Kennung und
+  Titel, damit die Kachel ohne Anfrage ihren Namen hat.
+- **Ein Eintrag mit WMS-Block** steht weiter auch in der Gruppe seines Themas, dort mit denselben Knöpfen (F4).
+- **„Addable only“** zeigt die Gruppe „WMS“ weiter, denn jeder ihrer Einträge ist aufzunehmen; die übrigen gelisteten Einträge fehlen wie heute
+  (`entry=full`). Ein Wert `entry=addable` im Backend entfällt damit (F5).
+- **Suche:** Gewählte einzelne Einträge suchen mit `ids` (A12a-F4); mit der Kachel „WMS“ gewählt sucht die Suche alle (die einzelnen sind darin).
+  Alle Treffer stehen im einen Abschnitt „WMS“, ohne Unterschied der Zeilen (F6).
+
+**E4 — Marke „No legend“ (PR 2).** Eine Zeile von „WMS“ ohne Legende (`earthx:display.legend` falsch) trägt die Marke „No legend“ neben „WMS“.
+
+**E5 — Link „Source“.**
+
+- **PR 2:** Jede Zeile von „WMS“ hat den Link „Source“ (`earthx:listing.source_url`, nur `https`), als kleiner Knopf am Ende der Zeile; ein Klick
+  darauf wählt die Zeile nicht.
+- **PR 1, Regel (Otto 17.11.2026, Nachtrag 02.12.2026):** so direkt wie möglich, Viewer oder Download, sonst die Seite des Datensatzes. **Ein
+  Maschinen-Endpunkt ist nie „Source“:** CSW (Pfad `csw`, `service=csw`, `request=GetRecords`, `GetRecordById`, `outputSchema`), Capabilities
+  (`request=GetCapabilities`, `service=wms|wmts|wfs|wcs`, OGC-Pfade), reine XML-Antworten (ISO 19139, Endung `.xml`/`.rdf`, Format-Parameter
+  `xml`/`rdf`), dazu seit dem 03.12.2026 Kennungen, die erst auf Metadaten weiterleiten (`registry.gdi-de.org/id/…`, `geoportal.sachsen.de/md/…`, §10d.4).
+  Eine Stelle, `machine_endpoint` in `discovery/links.py`, gilt für jeden Rang und jede Quelle; die Liste aus dem Nachtrag vom
+  23.11.2026 (`api_pattern`) geht darin auf. **Rückfall** ist die Seite des Datensatzes im Portal, aus dem geerntet wurde (Rang 3, `catalog_page`).
+  Die Seite im Portal prüft die Regel nicht: Ihre Form steht je Quelle in `catalog_page`, eine Entscheidung in Git;
+  `bev-atom.yaml` nennt dort einen GeoNetwork-Datensatz (`/srv/api/records/{id}`), der im Browser eine Seite zeigt (F7).
+- **Alle gelisteten Einträge:** Die Regel ändert `links.py` und damit die Version der Extraktoren jeder Quelle (`extract.py`, `_code_fingerprint`): Der
+  nächste Harvest leitet jeden Fund mit gespeicherter Rohantwort neu ab, ohne Anfrage. Die Handeinträge unter `listed/` prüft ein Test.
+- **Zählung vorher:** Prüflauf `a12e-links` (§10d.4) auf Ottos Bestand.
+
+### 10d.3 Schnitt
+
+| | PR | Inhalt | Stufe |
+|---|---|---|---|
+| 1 | Backend (`claude/keen-galileo-7lrb9f`) | dieser Abschnitt, Entscheidungslog; Migration 047; `catalog-load` (Fläche, Notiz, Zahl); Suche über `search_area`; `display: ["wms"]`; Regel „Source“ (`machine_endpoint`); Tests mit Fehlerfällen; Nachtrag `adr/0026` §17; Prüflauf `a12e-links` | B |
+| 2 | Frontend, auf PR 1 | Leitfaden (Begriffe „WMS“, „No legend“, Gruppe „WMS“); Umbenennung; Gruppe „WMS“ mit Beschreibung, „Add“, „Show on map“, „Source“; Kacheln einzelner Einträge, Suche mit `ids`; Marke „No legend“; „Source“ je Zeile; Browser-Checks | B |
+
+### 10d.4 Prüflauf bei Otto: Links „Source“, die Maschinen-Endpunkte sind (`a12e-links`)
+
+**Zweck (E5):** Zählt auf deinem Bestand, wie viele gelistete Einträge heute einen Link „Source“ haben, der ein Maschinen-Endpunkt oder eine Kennung
+mit Weiterleitung auf Metadaten ist, je Quelle, Rang des Links und Art, und wie viele davon einen sichtbaren WMS-Block haben. Seit dem Nachtrag vom
+03.12.2026 nennt er dazu die 20 häufigsten Hosts der Links „Source“ mit ihrem ersten Pfadstück und (F15) die 20 häufigsten Paare aus Host des Links
+und Host nach den Weiterleitungen der Linkprüfung (`earthx_link_check.final_host`), damit weitere Auflöser wie `registry.gdi-de.org/id/` auffallen. Er läuft auf dem Stand vor dem nächsten Harvest und liest nur. Die Ausgabe nennt Zahlen, Namen der Quellen (`govdata` usw.), Arten, Hosts
+und erste Pfadstücke; ein Pfadstück, das eine Kennung sein kann (Ziffern und länger als drei Zeichen, länger als 40 Zeichen oder mit `%`, `.`, `=`,
+`;`), steht als `/{id}`. Keine Kennung, keine volle Adresse.
+
+**Aufruf** aus dem Wurzelverzeichnis (PR #507):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 507 -Name a12e-links
+```
+
+<!-- local-check:a12e-links -->
+```powershell
+$ErrorActionPreference = 'Continue'
+Remove-Item -LiteralPath (Join-Path $out 'links.csv') -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath (Join-Path $out 'hosts.csv') -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath (Join-Path $out 'redirects.csv') -ErrorAction SilentlyContinue
+$psql = 'PGPASSWORD=$POSTGRES_PASSWORD psql -h postgres -X -q -v ON_ERROR_STOP=1 -U $POSTGRES_USER -d $POSTGRES_DB -A -F , -P footer=off'
+$base = @'
+WITH l AS (
+  SELECT e.dataset_id, e.source_id, e.state,
+         coalesce(e.content #>> '{earthx:listing,source_rank}', '-') AS link_rank,
+         coalesce(e.content #>> '{earthx:listing,source_url}',
+                  (SELECT x ->> 'href' FROM jsonb_array_elements(e.content -> 'links') x WHERE x ->> 'rel' = 'via' LIMIT 1)) AS url,
+         EXISTS (SELECT 1 FROM public.earthx_listed_display d
+                 WHERE d.dataset_id = e.dataset_id AND d.kind = 'map_wms' AND d.state = 'display_visible') AS wms
+  FROM public.earthx_listed_entry e
+  WHERE e.state NOT IN ('tombstone', 'superseded')
+)
+'@
+$links = $base + @'
+, k AS (
+  SELECT source_id, state, link_rank, wms,
+         CASE WHEN url IS NULL THEN 'none'
+              WHEN url ~* '^https?://(registry[.]gdi-de[.]org/id/|geoportal[.]sachsen[.]de/md/)' THEN 'resolver'
+              WHEN url ~* '/csw([/?]|$)|[?&]service=csw(&|$)|request=getrecords|getrecordbyid|outputschema=' THEN 'csw'
+              WHEN url ~* 'request=getcapabilities|[?&]service=(wms|wmts|wfs|wcs)(&|$)|/(wms|wfs|wcs|wmts|ows)([/?]|$)' THEN 'capabilities'
+              WHEN url ~* 'xml_iso19139|[.](xml|rdf)([?#]|$)|[?&](f|format|outputformat)=(xml|rdf|application/xml|text/xml)(&|$)' THEN 'xml'
+              WHEN url ~* '/api/hub/|/api/(3/)?action/|/arcgis/rest/|/rest/services([/?]|$)|/srv/api([/?]|$)|/sparql([/?]|$)|/oai([/?]|$)|[?&]verb=|/api([/?]|$)|/api/v[0-9]' THEN 'api'
+              ELSE 'page' END AS kind
+  FROM l
+)
+SELECT source_id, state, link_rank, kind, count(*) AS entries, count(*) FILTER (WHERE wms) AS with_wms
+FROM k WHERE kind <> 'page' GROUP BY 1, 2, 3, 4 ORDER BY 1, 2, 3, 4;
+'@
+$hosts = $base + @'
+, h AS (
+  SELECT lower(substring(url FROM '^https?://([^/?#:@]+)')) AS host,
+         substring(url FROM '^https?://[^/?#]+/([^/?#]*)') AS part, wms
+  FROM l WHERE url IS NOT NULL
+)
+SELECT host,
+       CASE WHEN part IS NULL OR part = '' THEN '/'
+            WHEN (part ~ '[0-9]' AND length(part) > 3) OR length(part) > 40 OR part ~ '[%.=;]' THEN '/{id}'
+            ELSE '/' || lower(part) END AS path,
+       count(*) AS entries, count(*) FILTER (WHERE wms) AS with_wms
+FROM h GROUP BY 1, 2 ORDER BY 3 DESC, 1, 2 LIMIT 20;
+'@
+$redirects = $base + @'
+, r AS (
+  SELECT lower(substring(l.url FROM '^https?://([^/?#:@]+)')) AS link_host, lower(c.final_host) AS final_host, l.wms
+  FROM l JOIN public.earthx_link_check c ON c.dataset_id = l.dataset_id AND c.url = l.url
+  WHERE c.final_host IS NOT NULL
+)
+SELECT link_host, final_host, count(*) AS entries, count(*) FILTER (WHERE wms) AS with_wms
+FROM r WHERE link_host IS DISTINCT FROM final_host
+GROUP BY 1, 2 ORDER BY 3 DESC, 1, 2 LIMIT 20;
+'@
+Write-Host 'Zaehle Links Source, die Maschinen-Endpunkte oder Kennungen mit Weiterleitung sind (psql) ...'
+$lines = $links | docker compose run --rm --no-deps -T --entrypoint sh postgres -c $psql
+if ($LASTEXITCODE -ne 0) { throw "psql endete mit Exit-Code $LASTEXITCODE" }
+$lines | Out-File -Encoding utf8 (Join-Path $out 'links.csv')
+$published = 0
+$wms = 0
+$resolver = 0
+$resolverPublished = 0
+foreach ($row in @($lines | Select-Object -Skip 1)) {
+    $cells = "$row".Split(',')
+    if ($cells[3] -eq 'resolver') {
+        $resolver += [int]$cells[4]
+        if ($cells[1] -eq 'published') { $resolverPublished += [int]$cells[4] }
+    }
+    if ($cells[1] -eq 'published' -and $cells[3] -ne 'none') {
+        $published += [int]$cells[4]
+        $wms += [int]$cells[5]
+    }
+}
+$lines | ForEach-Object { Write-Host $_ }
+Write-Host ('Veroeffentlicht mit Endpunkt oder Kennung als Source: {0}, davon mit sichtbarem WMS: {1}' -f $published, $wms)
+Write-Host ('Kennungen mit Weiterleitung (registry.gdi-de.org/id, geoportal.sachsen.de/md): {0}, davon veroeffentlicht: {1}' -f $resolver, $resolverPublished)
+Write-Host 'Die 20 haeufigsten Hosts der Links Source mit erstem Pfadstueck (psql) ...'
+$top = $hosts | docker compose run --rm --no-deps -T --entrypoint sh postgres -c $psql
+if ($LASTEXITCODE -ne 0) { throw "psql endete mit Exit-Code $LASTEXITCODE" }
+$top | Out-File -Encoding utf8 (Join-Path $out 'hosts.csv')
+$top | ForEach-Object { Write-Host $_ }
+Write-Host 'Die 20 haeufigsten Paare aus Host des Links und Host nach den Weiterleitungen der Linkpruefung (psql) ...'
+$moved = $redirects | docker compose run --rm --no-deps -T --entrypoint sh postgres -c $psql
+if ($LASTEXITCODE -ne 0) { throw "psql endete mit Exit-Code $LASTEXITCODE" }
+$moved | Out-File -Encoding utf8 (Join-Path $out 'redirects.csv')
+$moved | ForEach-Object { Write-Host $_ }
+```
+<!-- /local-check -->
+
+Erwartet:
+
+- `links.csv` mit den Spalten `source_id,state,link_rank,kind,entries,with_wms`. `kind` ist `resolver` (Kennung mit Weiterleitung, heute
+  `registry.gdi-de.org/id/` und `geoportal.sachsen.de/md/`), `csw`, `capabilities`, `xml`, `api` oder `none` (kein Link).
+- `hosts.csv` mit den Spalten `host,path,entries,with_wms`: die 20 häufigsten Paare aus Host und erstem Pfadstück über alle Einträge außer
+  `tombstone`/`superseded`, die einen Link haben.
+- `redirects.csv` mit den Spalten `link_host,final_host,entries,with_wms`: die 20 häufigsten Paare, bei denen die Linkprüfung der heutigen Adresse
+  auf einem anderen Host endete. Nur Hosts und Zahlen; ein Eintrag ohne Prüfung seiner heutigen Adresse zählt nicht.
+- Zwei Schlusszeilen: die veröffentlichten Einträge mit Endpunkt oder Kennung, und die Kennungen mit Weiterleitung (gesamt und veröffentlicht).
+  Nach dem nächsten Harvest mit PR 1 sollen beide 0 sein; ein Rest wären Funde ohne gespeicherte Rohantwort oder Handeinträge.
+
+**Ergebnis (Ottos Lauf vom 03.12.2026, Stand `2c9539a4`, Bestand vor dem nächsten Harvest) [M]:** `links.csv` hat nur den Kopf, keine Zeile.
+
+| Art | Einträge (alle Zustände außer `tombstone`/`superseded`) | davon mit sichtbarem WMS |
+|---|---|---|
+| `csw` | 0 | 0 |
+| `capabilities` | 0 | 0 |
+| `xml` | 0 | 0 |
+| `api` | 0 | 0 |
+| `none` (kein Link) | 0 | 0 |
+| veröffentlicht mit Endpunkt (Schlusszeile) | 0 | 0 |
+
+Auswertung:
+
+- **Kein Eintrag hat eine Adresse, die selbst wie ein Maschinen-Endpunkt aussieht.** Die Regel vom 23.11.2026 fing einen Pfad
+  `…/csw?REQUEST=GetRecords…` auf Rang 1 und 2 schon ab (Muster „OGC-Pfad“ mit `csw`), und keine Form `catalog_page` (Rang 3) ist eine CSW-Adresse.
+- **Kreis Viersen (Otto, 03.12.2026) [M]:** Gespeichert ist eine Kennung der GDI-DE-Registry (`https://registry.gdi-de.org/id/<Kennung>`). Sie
+  leitet beim Aufruf auf den CSW-XML-Eintrag weiter; die Adresse selbst trifft kein Muster, deshalb zählte der Lauf sie nicht. Meine Vermutung, die
+  Portalseite führe erst zum CSW, war falsch.
+- **Folge (Nachtrag 03.12.2026, Otto):** Eine Kennungs-Adresse, die erst auf Metadaten weiterleitet, ist nie „Source“, mindestens
+  `registry.gdi-de.org/id/…`. `discovery/links.py` führt solche Auflöser als Host und Pfadanfang in `_METADATA_RESOLVERS`; das Muster steht als
+  erstes in `machine_endpoint` und gilt wie die übrigen auf Rang 1 und 2. Rückfall wie bisher: die Seite des Datensatzes im Portal (Rang 3). Andere
+  Seiten desselben Hosts und dieselben Wörter an anderer Stelle einer Adresse trifft die Regel nicht. Der Lauf zählt die Kennungen jetzt als
+  `resolver` und listet die häufigsten Hosts, damit weitere Auflöser auffallen; ein neuer Auflöser ist eine Zeile in `_METADATA_RESOLVERS` und eine
+  Entscheidung Ottos.
+- **Nach dem nächsten Harvest:** Die Regel ändert `links.py` und damit die Version der Extraktoren; jeder Fund mit gespeicherter Rohantwort wird ohne
+  Anfrage neu abgeleitet. Die Kennungen fallen dann auf die Portalseite zurück; der zweite Lauf soll `resolver` 0 zeigen.
+- **`bev-atom` (F7):** `api` ist 0, also führt heute kein Eintrag auf die Form `/srv/api/records/{id}` (sie fiele unter `/srv/api`). Entweder hat
+  `bev-atom` keinen gelisteten Eintrag, oder seine Funde haben eine eigene Seite; die Form der Portalseite greift heute nirgends.
+- **Grenze des Laufs:** Er sieht nur die gespeicherte Adresse, nicht, wohin sie weiterleitet (kein Abruf, `adr/0002`). Deshalb die Liste der
+  Hosts: Was dort nach einem Auflöser aussieht, entscheidet Otto.
+- **Zweiter Lauf:** vor dem nächsten Harvest mit der erweiterten Fassung (Zahl der Kennungen und Hosts heute), dann nach dem Harvest (Kennungen 0).
+
+**Ergebnis des zweiten Laufs (Otto, 03.12.2026, Stand `32e6820e`, vor dem nächsten Harvest) [M]:** Alle Kennungen kommen von `govdata`, alle auf
+Rang 2 (Seite des Datensatzes aus `url` oder den `page_extras`).
+
+| Zustand | Kennungen `registry.gdi-de.org/id/` | davon mit sichtbarem WMS |
+|---|---|---|
+| `published` | 684 | 29 |
+| `link_hidden` | 2 313 | 0 |
+| `needs_rule` | 510 | 0 |
+| `not_geodata` | 146 | 0 |
+| `in_review` | 3 | 0 |
+| **gesamt** | **3 656** | **29** |
+
+Andere Arten (`csw`, `capabilities`, `xml`, `api`, `none`): keine.
+
+Die 20 häufigsten Hosts der Links „Source“ (`hosts.csv`, Host und erstes Pfadstück, alle Zustände außer `tombstone`/`superseded`):
+
+| Host | Pfad | Einträge | mit WMS | Einordnung [A] |
+|---|---|---|---|---|
+| www.govdata.de | /suche | 72 261 | 451 | Portalseite (Rang 3) |
+| opendata.schleswig-holstein.de | /dataset | 22 946 | 1 | Datensatzseite |
+| open.bydata.de | /datasets | 17 697 | 26 | Datensatzseite |
+| www.geoportal.rlp.de | /map | 12 080 | 41 | Viewer |
+| region.statistik-nord.de | /detail_timeline | 9 644 | 0 | Seite |
+| www.gkd.bayern.de | /de | 7 810 | 0 | Seite |
+| opendata.swiss | /de | 6 902 | 27 | Portalseite |
+| **registry.gdi-de.org** | **/id** | **3 656** | **29** | **Auflöser, ab PR 1 nie „Source“** |
+| open.rlp.de | /dataset | 3 254 | 0 | Datensatzseite |
+| www.bfs.admin.ch | /asset | 2 674 | 0 | Download |
+| mobilithek.info | / | 2 221 | 0 | Seite, Pfad nach `#` oder `?` (offen, s. u.) |
+| doi.org | /{id} | 2 015 | 0 | Auflöser von DOIs (F13) |
+| www.statistik.sachsen.de | /genonline | 1 927 | 0 | Seite |
+| ckan.open.nrw.de | /dataset | 1 385 | 1 | Datensatzseite |
+| www.geoportal.rlp.de | /dataset | 1 110 | 0 | Datensatzseite |
+| geoportal.sachsen.de | /md | 1 054 | 144 | unklar, vielleicht Auflöser (F14) |
+| opendata.ruhr | /dataset | 1 036 | 0 | Datensatzseite |
+| data.geo.admin.ch | /browser | 926 | 0 | Viewer |
+| datenregister.berlin.de | /dataset | 887 | 0 | Datensatzseite |
+| open-data.dortmund.de | /explore | 813 | 0 | Seite |
+
+Auswertung:
+
+- **Kreis Viersen ist kein Einzelfall:** 3 656 Einträge von `govdata` nennen eine Kennung der GDI-DE-Registry, 684 davon sind veröffentlicht,
+  29 mit sichtbarem WMS. Nach dem nächsten Harvest mit PR 1 fallen alle auf die Seite bei GovData (Rang 3) zurück.
+- **Folge für die Freigabe (F12):** Der Host des Links gehört zu dem, was eine Freigabe trägt (`_DECISION` in `catalog/listing_store.py`:
+  Lizenzregel, Herausgeber, Konto, Lieferung, `link_host`). Wechselt der Host von `registry.gdi-de.org` zu `www.govdata.de`, geht ein Eintrag in
+  `published` oder `link_hidden` zurück nach `in_review`; die Freigabe wird geleert. Er kommt erst mit einem neuen Stapel von `govdata` und bestandener
+  Linkprüfung der neuen Adresse wieder zurück. Betroffen sind 684 veröffentlichte Einträge (29 mit WMS) und 2 313 in `link_hidden`. Bleibt der Host
+  gleich, bleibt der Eintrag veröffentlicht. Das gilt erst, wenn PR 1 in `main` ist und danach geerntet wird.
+- **Weitere Auflöser:** In den 20 häufigsten Paaren stehen nur zwei weitere Kandidaten: `doi.org` (F13) und `geoportal.sachsen.de/md` (F14).
+  `mobilithek.info` steht mit leerem ersten Pfadstück da, weil ihre Adressen hinter `#` oder `?` weitergehen; nach der Form ist das eine Seite der
+  Plattform, kein Auflöser [A].
+- **Grenze:** Die Liste zeigt nur die 20 häufigsten Paare; ein seltener Auflöser fällt darin nicht auf. Die Linkprüfung kennt für jeden geprüften
+  Link den Host am Ende der Weiterleitungen (`earthx_link_check.final_host`). So lassen sich Auflöser ohne Abruf finden (F15).
+
+**A12e-F12 — Freigaben bei Wechsel des Hosts:** 684 veröffentlichte Einträge (29 mit WMS) und 2 313 in `link_hidden` wechseln beim nächsten Harvest
+den Host ihres Links und gehen zurück nach `in_review`.
+1. So lassen: Ein neuer Host ist eine neue Entscheidung; sie kommen mit dem nächsten Stapel von `govdata` zurück **(Empfehlung)**
+2. Ein Wechsel von einem Maschinen-Endpunkt auf die Portalseite der eigenen Quelle behält die Freigabe (Lockerung der Regel in `_STAYS`)
+3. PR 1 erst nach einem Stapel mergen, der ohnehin ansteht, damit beides zusammen geprüft wird
+
+**A12e-F13 — `doi.org` (2 015 Einträge, keiner mit WMS):** Eine DOI leitet im Browser in der Regel auf die Landing Page des Datensatzes weiter.
+1. Bleibt „Source“, kein Auflöser im Sinn der Regel **(Empfehlung)**
+2. Auch `doi.org` wird nie „Source“; die DOI steht weiter als eigener Link (`cite-as`)
+
+**A12e-F14 — `geoportal.sachsen.de/md` (1 054 Einträge, 144 mit WMS):** Ich kann nicht sehen, ob die Adresse auf eine Seite oder auf XML führt
+(`adr/0002`). Bitte einen Eintrag öffnen.
+1. Er zeigt eine Seite: bleibt „Source“ **(Empfehlung, falls Seite)**
+2. Er zeigt XML: `geoportal.sachsen.de/md/` kommt in `_METADATA_RESOLVERS`
+
+**A12e-F15 — Auflöser über die Linkprüfung finden:** Der Block `a12e-links` zählt zusätzlich je Paar aus Host des Links und `final_host` der
+Linkprüfung, wo beide verschieden sind, die 20 häufigsten.
+1. Ja, als dritte Ausgabe `redirects.csv`, nur Hosts und Zahlen **(Empfehlung)**
+2. Nein, die Host-Liste reicht
+
+**Antworten Ottos vom 03.12.2026 (F12 bis F15):**
+
+- **F12 = 1:** Ein neuer Host ist eine neue Entscheidung. Die Einträge, deren Link auf die Portalseite zurückfällt, gehen nach dem nächsten Harvest
+  mit PR 1 nach `in_review` und kommen mit dem nächsten Stapel von `govdata` zurück. `_STAYS` bleibt unverändert.
+- **F13 = 1:** `doi.org` bleibt „Source“; eine DOI ist kein Auflöser im Sinn der Regel.
+- **F14:** Otto hat einen Eintrag geöffnet: `geoportal.sachsen.de/md/…` zeigt XML. `geoportal.sachsen.de/md/` steht damit in `_METADATA_RESOLVERS`,
+  nur dieser Pfad. Andere Seiten des Geoportals Sachsen bleiben Seiten, ebenso die Links des Geoportals Brandenburg (zeigen eine Webseite). Die
+  1 054 Einträge (144 mit WMS) fallen beim nächsten Harvest auf die Seite im Portal zurück; wo dabei der Host wechselt, gilt F12.
+- **F15 = 1:** Der Block schreibt zusätzlich `redirects.csv` (oben). Was dort nach einem weiteren Auflöser aussieht, entscheidet Otto; ein neuer
+  Auflöser ist eine Zeile in `_METADATA_RESOLVERS`.
+- **Nächster Lauf:** vor dem Merge von PR 1 einmal mit der Fassung samt `redirects.csv`, nach dem ersten Harvest danach noch einmal; dann soll
+  `resolver` 0 sein.
+
+### 10d.5 Fragen an Otto (A12e)
+
+**Antworten Ottos vom 03.12.2026:** F1 bis F6 je Option 1, wie gebaut. F7 hängt an Ottos Prüfung eines BEV-Eintrags: zeigt „Source“ eine Webseite,
+gilt Option 1; zeigt es XML, bekommt die Portalseite von `bev-atom` die Form der lesbaren GeoNetwork-Oberfläche statt `/srv/api/records/{id}` und wird
+nicht ausgenommen. Nachtrag vom selben Tag: Der BEV-Eintrag zeigt eine Webseite, also **F7 = 1**, wie gebaut. Nach §10d.4 nutzt heute kein
+Eintrag die Form von `bev-atom`.
+
+**A12e-F1 — Welche Region beschneidet die Fläche eines geernteten Eintrags mit eigenem Rechteck (Fall b)?** Seine Regionen kommen aus dem Rechteck
+und nennen die Nachbarn mit (§10d.1).
+1. Nur die Regionen im Staat der Quelle (`country`); eine Quelle ohne Staat (STAC Index, Earth Search) nimmt alle Regionen des Eintrags
+   **(Empfehlung, gebaut; Otto: 1)**
+2. Alle Regionen des Eintrags; Fall (b) bleibt dann ungelöst
+3. Die Regionen neu ableiten, nur die, die mehr als einen Anteil x des Rechtecks decken
+
+**A12e-F2 — Rand der Region:** Die Umrisse sind auf 0,02° (Staat) bzw. 0,002° (Untereinheit) vereinfacht.
+1. Um diese Toleranz puffern, damit ein Eintrag an der Grenze nicht wegfällt; dafür trifft ein Streifen von höchstens rund 2 km jenseits der
+   Grenze **(Empfehlung, gebaut; Otto: 1)**
+2. Ohne Puffer
+
+**A12e-F3 — Wo steht die Beschreibung der Kategorie „WMS“?**
+1. In den Angaben rechts, wenn man die Zeile „WMS“ anklickt, wie die Beschreibung eines Eintrags **(Empfehlung, gebaut; Otto: 1)**
+2. Hinter einem (i) am Kopf der Gruppe
+
+**A12e-F4 — Ein Eintrag mit WMS-Block im Data catalogue?**
+1. In der Gruppe „WMS“ und weiter in der Gruppe seines Themas, an beiden Stellen mit „Add“, „Show on map“, „Source“ **(Empfehlung, gebaut; Otto: 1)**
+2. Nur in der Gruppe „WMS“ (braucht im Backend einen Filter „ohne WMS“ für die übrigen Gruppen)
+
+**A12e-F5 — „Addable only“:**
+1. Zeigt die Gruppe „WMS“ weiter, die übrigen gelisteten Einträge nicht; kein `entry=addable` im Backend **(Empfehlung, gebaut; Otto: 1)**
+2. Zeigt auch die WMS-Einträge in den Gruppen ihrer Themen (braucht `entry=addable`, wie A12d plante)
+
+**A12e-F6 — Einzelne Einträge und die Kachel „WMS“ zusammen gewählt:**
+1. Ein Abschnitt „WMS“ mit allen Treffern; die einzelnen sind darin, ohne eigene Kennzeichnung **(Empfehlung, gebaut; Otto: 1)**
+2. Die einzelnen zuerst, mit eigener Marke
+
+**A12e-F7 — Die Seite im Portal (Rang 3, `catalog_page` je Quelle) und die Regel:**
+1. Sie bleibt ungeprüft, denn ihre Form hat Otto je Quelle festgelegt; `bev-atom` behält `/srv/api/records/{id}` **(Empfehlung, gebaut; Otto: 1, der BEV-Eintrag zeigt eine Webseite)**
+2. Auch sie wird geprüft; `bev-atom` braucht dann eine andere Form, sonst verlieren seine Funde ohne eigene Seite den Link (`no_link`)
+
+### 10d.6 Umsetzung PR 1 (Stand 02.12.2026)
+
+- **Migration 047** `047_display_search_area.sql` (`search_area geometry(Geometry, 4326)`, weil ein Fußabdruck auch ein Punkt sein kann;
+  `search_note` mit `CHECK (search_note IN ('region_only'))`), Rückweg in `down/`. Keine offene PR nutzt 047.
+- **`catalog-load`:** `apply_search_extents` (`catalog/display_store.py`) bekommt den Staat jeder Quelle aus `sources/*.yaml` und die Toleranzen aus
+  `regions.json` (`load_region_tolerances`). Eine Quelle, die die Dateien nicht kennen (die Handeinträge, `listed`), zählt als eine ohne Staat; ihre
+  Regionen hält schon `coverage_states` auf ihre Staaten. Ausgabe: `display block search areas written: n` und `display blocks searched by their region
+  only (extent of the source beyond it): m` (über alle Blöcke, nicht nur sichtbare).
+- **Schnitt mit einem Fußabdruck, der die Region verfehlt:** Der Fußabdruck bleibt, ohne Notiz; die Regel (a) betrifft nur die Ausdehnung der
+  Capabilities.
+- **Suche:** `ST_Intersects(d.search_area, AOI)` nach dem Vorfilter über den Index auf `search_extent`; `display: ["wms"]` neben `map`.
+- **Regel „Source“:** `api_pattern` heißt jetzt `machine_endpoint` und kennt drei Muster mehr (CSW mit `GetRecords`/`GetRecordById`/`service=csw`/
+  `outputSchema`, Capabilities mit `request=GetCapabilities` oder `service=wms|wmts|wfs|wcs`, XML-Antworten mit `xml_iso19139` oder Endung `.xml`/`.rdf`),
+  am 03.12.2026 ein viertes vor allen: Kennungen der Auflöser in `_METADATA_RESOLVERS` (`registry.gdi-de.org/id/`,
+  `geoportal.sachsen.de/md/`). Sie gilt in jedem Extraktor auf
+  Rang 1 und 2. Der Bericht `--classify` zählt die neuen Muster mit.
+- **Tests:** `tests/integration/test_display_search_area.py` (Ottos Fälle (a) und (b) mit erfundenen Umrissen und mit den Umrissen aus `regions.json`,
+  Untereinheit vor Staat, Quelle ohne Staat, Puffer, Fußabdruck neben der Region, kein Ausmaß, Notiz nur bei Änderung, Rückweg der Migration, falsche
+  Notiz), `test_links.py` (neue Muster, Rückfall auf die Seite im Portal), `test_listed_files.py` (kein Handeintrag mit Endpunkt), `wms` in der Route.
+- **Kosten:** `catalog-load` rechnet die Fläche jedes Blocks in jedem Lauf (Schnitt mit dem Umriss), schreibt aber nur Änderungen. Bei 1 050 Blöcken
+  unerheblich; bei 10⁵ Blöcken zu messen [A].
+
 ## 11. Risiken und Grenzen
 
 - **Synthetische Messung:** Verteilung und Menge in §2.5 sind erfunden. Ottos Prüflauf (§2.5a) zeigt eine günstigere
@@ -949,6 +1338,7 @@ Einträge, Mischung ihrer Zeilen mit denen von „Map images“) klärt der Plan
 
 - **Entscheidungslog:** Die Zeile zu A12 ist mit den Antworten vom 02.12.2026 angenommen.
 - **Bau:** A12a nach §8, danach A12b und die Nachträge nach §7.
+- **A12e (Otto, 02.12.2026, §10d)** ersetzt A12d.
 - **A12d (Otto, 02.12.2026, A12b-F8):** „Add“ einzelner Einträge im Data catalogue (E-a, §2.1, §5.1) und „Addable only“ mit Bild gehören nicht zu A12b. Sie sind die Folgeaufgabe
   A12d (§8) mit `entry=addable` im Backend; A12b baut davon nichts. Eine Aufgabe hat höchstens zwei PRs.
 - **Backlog:** zwei Punkte für Otto bzw. den Planungs-Chat. Sessions ändern das Backlog nicht

@@ -38,7 +38,7 @@ _EXACT_LON, _EXACT_LAT = "11.412345", "48.123456"
 def _commit(work: Callable[[psycopg.Connection], None]) -> None:
     with psycopg.connect() as conn:
         work(conn)
-        apply_search_extents(conn)
+        apply_search_extents(conn, {}, {"state": 0.0, "subdivision": 0.0})
         write_listed_search_index(conn, FULL)
         conn.commit()
 
@@ -142,6 +142,14 @@ async def test_the_search_finds_what_the_tile_route_serves_and_nothing_else(clie
     response = await client.post("/stac/collections", json={"display": ["map"]})
     assert set(_ids(response)) == {"city", "noncommercial", "region", "state", "borrowed", "elsewhere"}  # not blocked, not vector
     assert response.json()["earthx:order"] == "title"  # without an area there is no fit
+
+
+async def test_wms_is_a_kind_the_route_takes(client):
+    response = await client.post("/stac/collections", json={"display": ["wms"], "intersects": MUNICH})
+    assert response.status_code == 200
+    assert {c["earthx:display"]["kind"] for c in response.json()["collections"]} == {"map_wms"}
+    refused = await client.post("/stac/collections", json={"display": ["wmts"]})
+    assert refused.status_code == 400 and "map, wms" in refused.text
 
 
 async def test_with_a_paid_offer_a_k4_entry_is_no_hit_and_without_one_it_is(catalogue):

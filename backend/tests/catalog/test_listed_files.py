@@ -50,6 +50,7 @@ from earthx.catalog.registry import (
     LegalStatus,
     LicenseTier,
 )
+from earthx.discovery.links import machine_endpoint
 from tests.catalog.entries import COP_DEM_GLO_30
 from tests.catalog.listed_entries import listed_entry, plain_entry, write_entry, write_plain
 
@@ -1076,3 +1077,10 @@ def test_a_category_filter_that_is_no_category_is_a_400(category: str) -> None:
     with pytest.raises(HTTPException) as caught:
         read_query(q=None, bbox=None, intersects=None, datetime=None, limit=None, offset=None, category=category)
     assert caught.value.status_code == 400
+
+
+def test_no_hand_entry_links_to_a_machine_endpoint() -> None:
+    """A12e (Otto, 02.12.2026): the link "Source" of every listed entry is a page for people, never a CSW request,
+    capabilities or a bare XML answer; the rule of the harvest holds for the hand entries of ``listed/`` too."""
+    found = {entry.dataset_id: machine_endpoint(entry.source_url) for entry, _ in load_listed()}
+    assert found and not {dataset_id: kind for dataset_id, kind in found.items() if kind}
