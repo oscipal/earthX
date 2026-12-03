@@ -67,6 +67,7 @@ Belegstufen wie in `adr/0025`, `adr/0031` und `adr/0033`:
    - Kacheln laufen über eine eigene Route und einen neuen Reader über `gateway`, unverändert, nur in EPSG:3857.
    - Legende und Attribution stammen aus den Capabilities.
    - Dienste nur über `http`, ohne EPSG:3857 oder mit mehreren Layern ohne Regel bleiben gelistet.
+   - Nachtrag 2026-12-03 (A13): Bei einem WMS zeigt ein Klick die Attribute an der Stelle (`GetFeatureInfo`), wo der Dienst es anbietet und eine Probeanfrage besteht; siehe §4.3.
 4. **Vektordaten (§5, F3–F5):**
    - Dateien und kleine Dienste werden **vorab** importiert: FlatGeobuf für Klick, Zuschnitt und Export, PMTiles für die Karte, beides im eigenen Objektspeicher.
    - Frist 30 Tage, verlängert nach Prüfung der Fassung, wie bei den Übersichtspyramiden (`adr/0032` §5.3).
@@ -229,6 +230,10 @@ Ottos Vorgabe verschiebt die Grenze: **Sichtbarkeit auf der Karte hängt an der 
 - **Attribution:** Bevorzugt das Element `Attribution` der Capabilities [S]. Sonst gilt der Vermerk der Lizenz aus `terms.yaml` mit `{publisher}`. Er steht in der Attribution der MapLibre-Quelle. Der Text der Quelle bleibt im Wortlaut, auch auf Deutsch; er ist Inhalt, keine Oberfläche.
 - **Darstellung:** Am Bild ist nichts einstellbar außer Deckkraft. „Apply“ (ENTSCHEIDUNGEN §2) und Looks (`adr/0035`) gelten nicht. Die Ebene trägt die Marke „Map image“ (Prinzip 9), ohne Tooltip-Erklärung.
 - **Klick:** nur Bild, keine Attribute. GetFeatureInfo ist nicht vorgesehen (Vorgabe „nur als Bild“).
+- **Nachtrag 2026-12-03 (A13, Wunsch Otto 02.12.2026, Antworten F1–F13 vom 03.12.2026):** Der Ausschluss von `GetFeatureInfo` gilt nicht mehr. Ein Klick auf ein **WMS-Kartenbild** zeigt die Attribute an der Stelle, wo der Dienst sie anbietet und eine Probeanfrage (A13 §6) bestanden hat; Plan: `plans/anzeige/a13-wms-klick.md`.
+  - **Stufe:** nur `display` (K1–K4, K4 solange `paid_offer: false`). Bei K5 (`display_unmodified`) kein Klick, weil die Umwandlung der Antwort in Zeilen eine Änderung der Form wäre (F1 = 1, B11).
+  - **Nicht geändert:** Das Bild bleibt ein unverändertes Bild. Die Abfrage geht wie die Kacheln nur über `gateway` mit `robots.txt` und den Grenzen je Host. Antworttexte der Dienste, ihre Adresse und ihre Ausnahmen erreichen den Browser nie (B8); der Server liefert nur Zeilen aus Name und Text.
+  - **Kein Vektor, kein WMTS:** Vektoren klicken wie in A4 über `queryRenderedFeatures`; WMTS bekommt keine Abfrage (A13c ruht, F11 = 1).
 
 ### 4.4 Grenzen der Anbieter
 
@@ -549,6 +554,8 @@ Antworten Ottos zu A3 (F2, F4, F11, F12; 30.11.2026) und A3b (01.12.2026). Beleg
 4. **Weiterleitung einer `robots.txt` (A3 F12).** `gateway` folgt einer `robots.txt`, die weiterleitet, bis zu fünf Mal (RFC 9309 §2.3.1.2), auch an einen Host außerhalb der Allowlist. Jeder Schritt geht nur über `https` an eine öffentliche Adresse und nur zum Lesen der Regeln; der fremde Host bleibt für jede andere Anfrage gesperrt. Eine Weiterleitung an `http`, an eine private Adresse oder über fünf Schritte hinaus lässt den Host weiter ruhen (Regel 7). Das lockert die Allowlist für diesen einen Pfad (M5-18).
 5. **`Crawl-delay` über 1 s heißt kein Bild (A3 F11).** Verlangt die `robots.txt` eines Hosts ein `Crawl-delay` über `max_crawl_delay` (1 s, `display_rules.yaml`), bekommt er kein Kartenbild, weil die Karte dort unbenutzbar wäre: Die Probe schreibt die Notiz `crawl_delay`, ein Block mit einem solchen Kachel-Host fällt in der Prüfung mit `crawl_delay` durch. Die Route hält ein `Crawl-delay` weiter ein; Limits eines Anbieters werden nie umgangen (§4.4).
 6. **Verbietende `robots.txt` merken, mit Fingerabdruck (A3b F17 = 1; als eigener PR geplant, nicht gebaut).** Heute wartet ein Eintrag mit der Notiz `robots` 7 Tage und scheidet nach dem dritten Versuch für immer aus (Regel 17), obwohl der Anbieter `robots.txt` später öffnen kann. Geplant ist ein Gedächtnis je Host (Tabelle `earthx_display_robots` mit Host, SHA-256 der `robots.txt` und Tag des Verbots, eine Migration): Einträge mit der Notiz `robots` und Blöcke mit `unchecked robots` warten `robots_retry_days` (30) und zählen keinen Versuch nach Regel 17. Zu Beginn jedes Laufs liest `gateway` die `robots.txt` je gemerktem Host; ein anderer Fingerabdruck macht die Einträge sofort wieder fällig.
+7. **`GetFeatureInfo` (A13a, Antworten Otto 03.12.2026): 8 statt 7 Anfragen je Eintrag.** Für einen neuen WMS-Block kommt nach bestandener Prüfung eine Probeanfrage dazu (`plans/anzeige/a13-wms-klick.md` §6). Das Budget rechnet **8 Anfragen je Eintrag**: Je Host und Lauf höchstens so viele Einträge, wie 8 Anfragen bei seinem Abstand in `budget_minutes` passen, höchstens `max_per_host` 500; im 1-s-Takt sind das 450 (A13 §15.1). Die Nachprobe für sichtbare Blöcke von vor A13 (`harvest-display --info-only`) rechnet mit höchstens 5 Anfragen je Block (Capabilities, bis zu drei Kacheln für eine Stelle, die Abfrage; A13 §16.2). Kein Ergebnis der Abfrage verbirgt je ein Bild (`info_state` `failed` ist kein Schutzfall nach Regel 2).
+
 
 ## 9. Kosten (Schätzung [A], Preise [S])
 
@@ -647,6 +654,7 @@ Regel (F13 = 1): A1 und A2 zuerst, dann nach Zahl. Ein Weg mit größerer Zahl r
 | **A10** | ADR „Vektoren im Rezept“ (zonale Statistik zuerst, §5.7) | — | C | A4 | ADR |
 | **A11** | nur bei Bedarf: Umprojektion von Kartenbildern für K1/K2 (K-c, §4.1), wenn der erste Lauf von A3 die Schwelle aus §4.1 überschreitet | offen | C, dann B | A3, erster Lauf | offen |
 | **A12** | Anzeige-Einträge in der Suche: A12a Backend (Filter `display`, Rang, `search_extent`, Zählung TIME), A12b Frontend (zwei PRs), A12c Vektoren | alle sichtbaren Blöcke | B | A3 (A12a), A12a (A12b), A4 PR 2 und A4b (A12c) | Plan `plans/anzeige/a12-anzeige-in-der-suche.md` |
+| **A13** | Klick auf ein WMS-Kartenbild: Attribute an der Stelle über `GetFeatureInfo` (Wunsch Otto, 02.12.2026): A13a Backend (zwei PRs: Probe, Migration, Nachprobe, Zählung; dann Abfrage und Route), A13b Frontend, A13c WMTS (ruht) | alle sichtbaren WMS-Blöcke mit Stufe `display`, die ihn anbieten | B | A3, A4 (Tafel „Attributes“) | Plan `plans/anzeige/a13-wms-klick.md` |
 | **A9** | OGC API Tiles/Maps (`map-ogcapi`): **ruht**, keine Einträge im Bestand; wieder vorlegen, wenn eine Zählung welche zeigt | 0 | A | A3 | 1 PR |
 
 **Warum A3 vor A4, obwohl Vektor zusammen mehr Einträge hat:** A4 hängt am Spike zu GDAL (neue Abhängigkeit im Image, F4) und braucht vier PRs. A3 braucht keine neue Abhängigkeit und bringt 10 001 Einträge mit zwei PRs. Außerdem zeigt A3 einen Teil der WFS-Einträge schon als Bild (Überschneidung oben). A4 bringt danach Klick und Export.

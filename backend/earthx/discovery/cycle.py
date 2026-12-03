@@ -466,6 +466,26 @@ def display_lines(display: Mapping[str, Any] | None) -> list[str]:
     return lines + ["Einzelheiten in `anzeige.md`."]
 
 
+def _info_section(display: Mapping[str, Any]) -> list[str]:
+    """The section "GetFeatureInfo" of ``anzeige.md`` (A13 §2.2, F13): results per step, profile and licence class, the
+    classes of format offered, how many layers of a block are queryable, and the highest load on one address (three
+    numbers; never an address or a host)."""
+    lines = ["", "## GetFeatureInfo je Schritt (new: Anfrage für neue Blöcke, recheck: Nachprobe), Profil, Lizenzklasse und Ergebnis", ""]
+    lines += [f"- {s} {p} {k} {r}: {n}" for s, p, k, r, n in display.get("info") or []] or ["- keine"]
+    lines += ["", "### Angeboten je Formatklasse (ein Dienst bietet meist mehrere)", ""]
+    lines += [f"- {s} {p} {k} {c}: {n}" for s, p, k, c, n in display.get("info_offered") or []] or ["- keine"]
+    lines += ["", "### Abfragbare Layer des Blocks (all, some, none)", ""]
+    lines += [f"- {s} {p} {k} {c}: {n}" for s, p, k, c, n in display.get("info_layers") or []] or ["- keine"]
+    empty = sum(n for *_, n in display.get("info_empty") or [])
+    lines += ["", f"Antworten ohne Treffer an der Stelle (`features: []`): {empty}"]
+    load = display.get("address_load") or {}
+    lines += ["", "### Höchste Last je aufgelöster Adresse (nur die Zahlen, F13)", "",
+              f"- Hosts auf einer Adresse: {load.get('hosts', 0)}",
+              f"- Anfragen an eine Adresse im Lauf: {load.get('requests', 0)}",
+              f"- Anfragen an eine Adresse in der dichtesten Minute: {load.get('per_minute', 0)}"]
+    return lines
+
+
 def display_file(display: Mapping[str, Any]) -> str:
     """``anzeige.md`` of a run: per profile and licence class, per stop, per check result, new hosts, guards."""
     queue = display.get("queue") or {}
@@ -491,6 +511,7 @@ def display_file(display: Mapping[str, Any]) -> str:
                  f" Block, `a12-anzeige-in-der-suche.md` F4: mehr als {TIME_SHARE:.0%} oder mehr als {TIME_ENTRIES})")
     lines += ["", "## Einzelheiten der Notizen", ""]
     lines += [f"- {p} {r} {d}: {n}" for p, r, d, n in display.get("note_details") or []] or ["- keine"]
+    lines += _info_section(display)
     lines += ["", "## Prüfung je Profil, Ergebnis und Grund", ""]
     lines += [f"- {p} {o} {r}: {n}" for p, o, r, n in display.get("checked") or []] or ["- keine"]
     lines += ["", "## Stichprobe tiefer je Profil, Ergebnis und Grund", ""]

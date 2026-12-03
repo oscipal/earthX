@@ -277,3 +277,64 @@ def test_a_wms_draws_the_overview_and_a_wmts_does_not() -> None:
     assert "WIDTH=512&HEIGHT=256&BBOX=1.0000,2.0000,3.0000,4.0000" in url
     wmts = BlockAddress(DisplayKind.MAP_WMTS, "https://maps.example.org/{z}/{x}/{y}.png", "v1")
     assert TILE_REQUESTS[DisplayKind.MAP_WMTS].image(wmts, (1.0, 2.0, 3.0, 4.0), 512, 512) is None
+
+
+# --- GetFeatureInfo (A13 plan §2, §6) ----------------------------------------------------------------------------------
+
+_INFO_130 = "https://maps.example.org/ows?map=/srv/water.map&SERVICE=WMS&VERSION=1.3.0&REQUEST=GetFeatureInfo&CRS=EPSG:3857"
+_INFO_111 = "https://maps.example.org/ows?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetFeatureInfo&SRS=EPSG:3857"
+
+
+def _queried(info_endpoint: str | None = _INFO_130, layers: str | None = "rivers", fmt: str | None = "application/json",
+             ) -> BlockAddress:
+    return BlockAddress(DisplayKind.MAP_WMS, "https://maps.example.org/ows?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&CRS=EPSG:3857",
+                        "v1", layer="rivers,lakes", style="", format="image/png", info_endpoint=info_endpoint,
+                        info_layers=layers, info_format=fmt)
+
+
+def _pairs(url: str) -> dict[str, str]:
+    return {key: unquote_value(value) for key, value in split_query(url)[1]}
+
+
+def test_a_wms_130_query_is_the_map_request_of_the_tile_with_the_pixel_as_i_and_j() -> None:
+    tile = Tile(5, 17, 11)
+    url = TILE_REQUESTS[DisplayKind.MAP_WMS].info(_queried(), tile, 100, 37, 256, 5)
+    got = _pairs(url or "")
+    drawn = _pairs(TILE_REQUESTS[DisplayKind.MAP_WMS].tile(_queried(), tile, 256))
+    assert got["I"] == "100" and got["J"] == "37" and "X" not in got and "Y" not in got
+    assert got["QUERY_LAYERS"] == "rivers" and got["LAYERS"] == "rivers,lakes"
+    assert got["INFO_FORMAT"] == "application/json" and got["FEATURE_COUNT"] == "5" and got["EXCEPTIONS"] == "XML"
+    assert got["REQUEST"] == "GetFeatureInfo" and got["VERSION"] == "1.3.0" and got["CRS"] == "EPSG:3857"
+    assert got["map"] == "/srv/water.map"
+    for name in ("BBOX", "WIDTH", "HEIGHT", "FORMAT", "STYLES"):
+        assert got[name] == drawn[name]  # the source sees the image the user clicked on
+
+
+def test_a_wms_111_query_uses_x_and_y_srs_and_the_exception_type_of_that_version() -> None:
+    url = TILE_REQUESTS[DisplayKind.MAP_WMS].info(_queried(_INFO_111), Tile(5, 17, 11), 3, 250, 256, 1)
+    got = _pairs(url or "")
+    assert got["X"] == "3" and got["Y"] == "250" and "I" not in got and "J" not in got
+    assert got["SRS"] == "EPSG:3857" and "CRS" not in got
+    assert got["EXCEPTIONS"] == "application/vnd.ogc.se_xml"
+
+
+@pytest.mark.parametrize(("i", "j"), [(-1, 0), (0, -1), (256, 0), (0, 256), (10**9, 5)])
+def test_a_pixel_outside_the_tile_is_no_request(i: int, j: int) -> None:
+    assert TILE_REQUESTS[DisplayKind.MAP_WMS].info(_queried(), Tile(5, 17, 11), i, j, 256, 5) is None
+
+
+@pytest.mark.parametrize("block", [_queried(None), _queried(layers=None), _queried(fmt=None)])
+def test_a_block_without_a_complete_query_asks_nothing(block: BlockAddress) -> None:
+    assert TILE_REQUESTS[DisplayKind.MAP_WMS].info(block, Tile(5, 17, 11), 1, 1, 256, 5) is None
+
+
+def test_a_value_with_reserved_characters_cannot_add_a_parameter() -> None:
+    block = _queried(layers="a&LAYERS=x,b#c", fmt="text/plain&I=1")
+    got = _pairs(TILE_REQUESTS[DisplayKind.MAP_WMS].info(block, Tile(5, 17, 11), 7, 2, 256, 5) or "")
+    assert got["QUERY_LAYERS"] == "a&LAYERS=x,b#c" and got["INFO_FORMAT"] == "text/plain&I=1" and got["I"] == "7"
+    assert got["LAYERS"] == "rivers,lakes"
+
+
+def test_a_wmts_has_no_query_yet() -> None:
+    block = BlockAddress(DisplayKind.MAP_WMTS, "https://tiles.example.org/{z}/{x}/{y}.png", "v1")
+    assert TILE_REQUESTS[DisplayKind.MAP_WMTS].info(block, Tile(5, 17, 11), 1, 1, 256, 5) is None

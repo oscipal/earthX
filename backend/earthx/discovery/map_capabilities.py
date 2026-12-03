@@ -29,15 +29,18 @@ from defusedxml import ElementTree as DefusedET
 from defusedxml.common import DefusedXmlException
 
 from earthx.catalog.display import DisplayKind
+from earthx.catalog.display_info import choose_format, format_class
 from earthx.catalog.display_tiles import BlockAddress, Bounds, quote_value, split_query, unquote_value, with_query
 from earthx.gateway import GatewayError, host_of
 
 __all__ = [
     "IMAGE_FORMATS",
     "Found",
+    "InfoOffer",
     "Refusal",
     "capabilities_url",
     "read_wms",
+    "read_wms_info",
     "read_wmts",
 ]
 
@@ -72,6 +75,24 @@ _MAX_ATTRIBUTION = 300
 
 
 @dataclass(frozen=True, slots=True)
+class InfoOffer:
+    """What the capabilities of a WMS say of ``GetFeatureInfo`` for the layers of a block (A13 §2.1): the address, the
+    ``QUERY_LAYERS`` and the ``INFO_FORMAT`` to ask with (all three or none) and the class of that format; else the code
+    why there is no query (``info_none``, ``info_address``, ``info_other_host``, ``info_not_queryable``,
+    ``info_no_format``). ``offered`` is every class of format the source lists, for the count of the run. Never shown."""
+
+    endpoint: str | None = None
+    layers: str | None = None
+    format: str | None = None
+    kind: str | None = None
+    reason: str | None = None
+    offered: tuple[str, ...] = ()
+    #: How many of the block's layers are queryable: ``all``, ``some`` or ``none`` (``None`` where the rules stopped
+    #: before the layers); counted by the run.
+    share: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class Found:
     """A block read from the capabilities, the attribution of the source, whether the service named EPSG:3857 by one
     of its :data:`ALIASES`, and whether the block is the service as a whole (F13)."""
@@ -83,6 +104,8 @@ class Found:
     #: Whether a layer of the block has a time axis (``Dimension`` named ``time``). Only counted, never used (A12a, T-b,
     #: Otto 02.12.2026): the tile is asked for without ``TIME``, as the service answers it by default.
     time_axis: bool = False
+    #: ``GetFeatureInfo`` of the block (A13); a service without it still has its image.
+    info: InfoOffer = InfoOffer(reason="info_none")
 
 
 class Refusal(str):
@@ -269,6 +292,9 @@ class _Layer:
     inside_named: bool = False
     #: Whether it or a layer enclosing it names a time dimension (a WMS layer inherits its parents' dimensions).
     time_axis: bool = False
+    #: ``queryable`` as the layer has it itself or inherits it from the layer enclosing it; absent everywhere it is 0
+    #: (WMS 1.3.0 7.2.4.7.1 and Table 7, 1.1.1 7.1.4.6 and Table 7).
+    queryable: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -279,6 +305,16 @@ class _Inherited:
     attribution: str | None = None
     zooms: tuple[int | None, int | None] = (None, None)
     time_axis: bool = False
+    queryable: bool = False
+
+
+def _queryable(layer: Element, inherited: bool) -> bool:
+    """The ``queryable`` of a layer: ``1`` or ``true`` (WMS 1.3.0 Table 6 allows both spellings, 1.1.1 only ``1``) is yes,
+    ``0`` or ``false`` no, an absent attribute is what the layer encloses it with, any other value is no."""
+    value = layer.get("queryable")
+    if value is None:
+        return inherited
+    return value.strip().lower() in ("1", "true")
 
 
 def _is_time(name: str | None) -> bool:
@@ -329,10 +365,11 @@ def _wms_layers(element: Element, inherited: _Inherited, depth: int, inside_name
         _attribution(_text(element, "Attribution", "Title")) or inherited.attribution,
         _wms_zooms(element, inherited.zooms),
         inherited.time_axis or any(_is_time(d.get("name")) for d in _kids(element, "Dimension")),
+        _queryable(element, inherited.queryable),
     )
     name = _text(element, "Name")
     yield _Layer(name, depth, own.codes, own.bounds, own.styles, own.attribution, own.zooms, _text(element, "Title"),
-                 inside_named, own.time_axis)
+                 inside_named, own.time_axis, own.queryable)
     for child in _kids(element, "Layer"):
         yield from _wms_layers(child, own, depth + 1, inside_named or name is not None)
 
@@ -382,6 +419,49 @@ def _wms_size_ok(root: Element) -> bool:
     return True
 
 
+def _get_map_endpoint(capability: Element | None, href: str, version: str, crs: str) -> tuple[str | None, str | None]:
+    """The address of ``GetMap`` of a block and ``None``, or ``None`` and the code why it may not go into one
+    (:func:`_unsafe`)."""
+    online = _href(_kid(capability, "Request", "GetMap", "DCPType", "HTTP", "Get", "OnlineResource")) or href
+    if (why := _unsafe(online.strip())) is not None:
+        return None, why
+    base, pairs = _service_base(online)
+    axis = "CRS" if version.startswith("1.3") else "SRS"
+    # The box of a tile is the same in every alias: metres east and north of Web Mercator.
+    endpoint = with_query(base, pairs, {"SERVICE": "WMS", "VERSION": version, "REQUEST": "GetMap", axis: crs})
+    return (None, why) if (why := _unsafe(endpoint)) is not None else (endpoint, None)
+
+
+def _info_offer(capability: Element | None, endpoint: str, chosen: Sequence[_Layer], version: str, crs: str) -> InfoOffer:
+    """``GetFeatureInfo`` of the layers of a block (A13 §2.1), in this order of the rules: the operation is listed; its
+    address (that of ``GetMap`` where it names none) is as safe as that of ``GetMap`` and on the same host (F8 = 1); at
+    least one layer of the block is queryable; one of its formats is one we read. Nothing here asks the service."""
+    operation = _kid(capability, "Request", "GetFeatureInfo")
+    if operation is None:
+        return InfoOffer(reason="info_none")
+    offered = [_text(f) or "" for f in _kids(operation, "Format")]
+    classes = tuple(sorted({kind for mime in offered if (kind := format_class(mime)) is not None}))
+    online = _href(_kid(operation, "DCPType", "HTTP", "Get", "OnlineResource"))
+    base, pairs = _service_base(online) if online else _service_base(endpoint)
+    axis = "CRS" if version.startswith("1.3") else "SRS"
+    address = with_query(base, pairs, {"SERVICE": "WMS", "VERSION": version, "REQUEST": "GetFeatureInfo", axis: crs})
+    if _unsafe(address) is not None:
+        return InfoOffer(reason="info_address", offered=classes)
+    try:
+        if host_of(address) != host_of(endpoint):
+            return InfoOffer(reason="info_other_host", offered=classes)
+    except (GatewayError, ValueError):
+        return InfoOffer(reason="info_address", offered=classes)
+    queryable = [layer.name for layer in chosen if layer.queryable and layer.name]
+    share = "all" if len(queryable) == len(chosen) else "some" if queryable else "none"
+    if not queryable:
+        return InfoOffer(reason="info_not_queryable", offered=classes, share=share)
+    taken = choose_format(offered)
+    if taken is None:
+        return InfoOffer(reason="info_no_format", offered=classes, share=share)
+    return InfoOffer(address, ",".join(queryable), taken[0], taken[1], offered=classes, share=share)
+
+
 def read_wms(body: bytes, href: str, title: str | None = None) -> Found | str:
     """The block ``map_wms`` of a WMS 1.1.1 or 1.3.0 from its capabilities, or the code of the note; ``title`` is that
     of the resource, only counted (:func:`_ambiguous`)."""
@@ -410,15 +490,9 @@ def read_wms(body: bytes, href: str, title: str | None = None) -> Found | str:
         return "format"
     if not _wms_size_ok(root):
         return "max_size"
-    online = _href(_kid(get_map, "DCPType", "HTTP", "Get", "OnlineResource")) or href
-    if (why := _unsafe(online.strip())) is not None:
-        return why
-    base, pairs = _service_base(online)
-    axis = "CRS" if version.startswith("1.3") else "SRS"
-    # The box of a tile is the same in every alias: metres east and north of Web Mercator.
-    endpoint = with_query(base, pairs, {"SERVICE": "WMS", "VERSION": version, "REQUEST": "GetMap", axis: crs})
-    if (why := _unsafe(endpoint)) is not None:
-        return why
+    endpoint, why = _get_map_endpoint(capability, href, version, crs)
+    if endpoint is None:
+        return why or "address"
     style = _param(href, "styles")
     legend = None
     if len(chosen) == 1 and chosen[0].styles and (style is None or "," not in style):
@@ -433,12 +507,41 @@ def read_wms(body: bytes, href: str, title: str | None = None) -> Found | str:
     names = ",".join(layer.name or "" for layer in chosen)
     bounds = _union([layer.bounds for layer in chosen])
     attribution = chosen[0].attribution
+    info = _info_offer(capability, endpoint, chosen, version, crs)
+    # The query is no part of the version: the version describes the image (A13 §2.3, F7).
     address = BlockAddress(
         DisplayKind.MAP_WMS, endpoint, _version(endpoint, names, style, image, legend, bounds, low, high, attribution),
         layer=names, style=style, format=image, legend=legend, bounds=bounds, min_zoom=low, max_zoom=high,
+        info_endpoint=info.endpoint, info_layers=info.layers, info_format=info.format,
     )
     return Found(address, attribution, alias=crs != WEB_MERCATOR, whole=_param(href, "layers") is None and len(chosen) > 1,
-                 time_axis=any(layer.time_axis for layer in chosen))
+                 time_axis=any(layer.time_axis for layer in chosen), info=info)
+
+
+def read_wms_info(body: bytes, block: BlockAddress) -> InfoOffer | str:
+    """``GetFeatureInfo`` of a block that exists already, from the capabilities of its service now (A13 §2.4, F9): the
+    layers and the code of the projection are those of the block, and the answer is the code why nothing may be written
+    where the service no longer matches it: ``capabilities_invalid``, ``layer_changed`` (a layer is not named any more),
+    ``format_changed`` (the image format is not offered) or ``address_changed`` (``GetMap`` is elsewhere). The block
+    itself stays as it is."""
+    root = _parse(body)
+    if root is None or _local(root.tag) not in ("WMS_Capabilities", "WMT_MS_Capabilities"):
+        return "capabilities_invalid"
+    version = (root.get("version") or "").strip() or ("1.3.0" if _local(root.tag) == "WMS_Capabilities" else "1.1.1")
+    capability = _kid(root, "Capability")
+    named = {layer.name: layer for element in _kids(capability, "Layer")
+             for layer in _wms_layers(element, _Inherited(), 0) if layer.name}
+    names = [name for name in (block.layer or "").split(",") if name]
+    if not names or any(name not in named for name in names):
+        return "layer_changed"
+    axis = "CRS" if version.startswith("1.3") else "SRS"
+    crs = next((unquote_value(value) for key, value in split_query(block.endpoint)[1] if key.upper() == axis), "")
+    if block.format not in {name.strip().lower() for name in (
+            _text(f) or "" for f in _kids(_kid(capability, "Request", "GetMap"), "Format"))}:
+        return "format_changed"
+    if _get_map_endpoint(capability, block.endpoint, version, crs)[0] != block.endpoint:
+        return "address_changed"
+    return _info_offer(capability, block.endpoint, [named[name] for name in names], version, crs)
 
 
 # --- WMTS -----------------------------------------------------------------------------------------------------------

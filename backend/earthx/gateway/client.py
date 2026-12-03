@@ -33,6 +33,7 @@ import re
 import secrets
 import ssl
 import time
+from collections import Counter
 from collections.abc import Awaitable, Callable, Iterator, Mapping
 from contextlib import AbstractAsyncContextManager, contextmanager, nullcontext
 from contextvars import ContextVar
@@ -205,6 +206,9 @@ class Gateway:
         self._robots_fingerprints: dict[str, str] = {}
         #: Hosts where a robots.txt Disallow was waived by the policy's exception (a harvest report names it).
         self.robots_waived: set[str] = set()
+        # The requests sent by (address, host, minute of the clock); only in memory, for a caller that counts the load on
+        # one address (A13 F13). Never logged, stored or put into a message.
+        self._load: Counter[tuple[str, str, int]] = Counter()
         self._transport = transport
         #: One pool per host, never shared between hosts (module doc).
         self._clients: dict[str, httpx.AsyncClient] = {}
@@ -251,6 +255,12 @@ class Gateway:
         """The Crawl-delay the robots.txt of ``host`` asked for, once this object has read it; ``None`` before or
         without one. The display step keeps a host that asks for a long one off the map (A3 F11)."""
         return self._crawl_delays.get(host.strip().lower().rstrip("."))
+
+    def address_load(self) -> Mapping[tuple[str, str, int], int]:
+        """The requests this object sent, by the address they went to, the host named and the minute (of its clock) they
+        were sent in, retries included. Held in memory only, for a run that counts how many hosts and requests fall on
+        one address (A13 F13, Otto 03.12.2026); the caller must not store or print the addresses."""
+        return dict(self._load)
 
     def robots_fingerprint(self, host: str) -> str | None:
         """SHA-256 (hex) of the robots.txt of ``host`` this object read; ``None`` before, or where it gave no rules (a
@@ -568,6 +578,7 @@ class Gateway:
         may_retry = retry
         for attempt in range(1, MAX_ATTEMPTS + 1):
             await self._space(checked.host)
+            self._load[(checked.address, checked.host, int(self._clock() // 60))] += 1
             started = time.monotonic()
             last = attempt == MAX_ATTEMPTS
             try:

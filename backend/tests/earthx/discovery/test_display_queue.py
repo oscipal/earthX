@@ -209,15 +209,20 @@ def test_a_profile_takes_at_most_its_amount_per_run() -> None:
 @pytest.mark.parametrize(
     ("rules", "interval", "cap"),
     [
-        (RULES, None, 500),  # 60 min at 1 s and 7 requests would be 514; max_per_host 500
-        (RULES, 2.0, 257),
-        (RULES, 0.2, 500),  # a probe never goes faster than 1 s
-        (replace(RULES, budget_minutes=10), None, 85),
+        (RULES, None, 450),  # 60 min at 1 s and 8 requests (the query of A13 is the eighth); max_per_host 500
+        (RULES, 2.0, 225),
+        (RULES, 0.2, 450),  # a probe never goes faster than 1 s
+        (replace(RULES, budget_minutes=10), None, 75),
         (replace(RULES, budget_minutes=1, max_per_host=500), 30.0, 1),
     ],
 )
 def test_a_host_takes_what_its_spacing_fits_into_the_budget(rules: DisplayRules, interval, cap: int) -> None:
     assert host_cap(rules, interval) == cap
+
+
+def test_a_step_with_fewer_requests_per_entry_takes_more_entries_up_to_the_most_per_host() -> None:
+    assert host_cap(RULES, None, requests=5) == 500  # 720 would fit, max_per_host 500
+    assert host_cap(replace(RULES, budget_minutes=10), None, requests=5) == 120
 
 
 def test_a_host_takes_at_most_its_amount_per_run_and_the_rest_waits_without_a_note() -> None:

@@ -1,7 +1,7 @@
 """The check step of the display way in a harvest run (adr/0039 §8.1, §8.4; A2 plan §6, §8).
 
     python -m earthx.discovery.display_run [--dry-run] [--json FILE] [--approvals DIR] [--day DAY] [--minutes N]
-                                           [--max-per-profile N]
+                                           [--max-per-profile N] [--info-only]
 
 1. The display queue (``discovery.display_queue``): for each entry due, the probe of its profile (``display_probe``)
    makes a block in ``display_review`` or a note with the code of an abort rule; a block whose source names an extent
@@ -20,6 +20,12 @@
    ``approvals/display/<day>-<n>.yaml`` with ``decided_by: rules`` or ``pending``. Until the first file exists the
    stack stays pending (trial, F4).
 
+5. ``GetFeatureInfo`` (A13): a map service whose capabilities offer it is asked once at a place its check showed
+   (``discovery.display_info``), and so are the visible blocks made before A13 that were not asked for ``recheck_days``
+   (the step ``info``; the capabilities again, up to three tiles for a place, the request). ``info_state`` is
+   ``offered`` or ``failed`` and never hides an image. ``--info-only`` does this step alone. The run counts
+   ``info`` per step, profile and licence class, and the highest load it put on one address (F13).
+
 Every request goes through ``gateway`` with ``robots.txt``; tiles with two connections per host and no spacing,
 probes one connection and 1 s apart (adr/0039 §8.6), ``hosts.yaml`` where it has a line. ``--dry-run`` does all of it
 in a transaction that is rolled back and writes no file. Nothing of a tile and no address, title or id of an entry is
@@ -36,8 +42,8 @@ import random
 import sys
 import time
 from collections import Counter
-from collections.abc import Callable, Collection, Mapping, Sequence
-from contextlib import AbstractAsyncContextManager
+from collections.abc import AsyncIterator, Callable, Collection, Mapping, Sequence
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -64,9 +70,11 @@ from earthx.catalog.display_checks import (
     assign_batch,
     drop_legend,
     due_blocks,
+    due_info_blocks,
     guard_checks,
     mark_deep,
     record_checks,
+    record_info,
     remember_robots,
     robots_memory,
     stack_rows,
@@ -84,11 +92,20 @@ from earthx.catalog.licences import LicenceTerm, load_licences
 from earthx.catalog.listed import BlockRule, BlockScope, load_blocked
 from earthx.catalog.registry import ConfigError
 from earthx.catalog.sources import read_sources
-from earthx.discovery.display_check import BlockCheck, Verdict, check_block
-from earthx.discovery.display_fetch import REQUEST_KIND, Answer, Fetch, Unanswered
+from earthx.discovery.display_check import BlockCheck, Spot, Verdict, check_block
+from earthx.discovery.display_fetch import REQUEST_KIND, TRANSIENT, Answer, Fetch, Unanswered
+from earthx.discovery.display_info import REQUESTS_PER_BLOCK, InfoProbe, InfoStep, ask_all, probe_info
+from earthx.discovery.display_load import AddressLoad
 from earthx.discovery.display_probe import PROBES, Draft, Note
-from earthx.discovery.display_queue import DisplayCandidate, build_display_queue, read_rows
+from earthx.discovery.display_queue import (
+    DisplayCandidate,
+    build_display_queue,
+    host_cap,
+    licence_class_of,
+    read_rows,
+)
 from earthx.discovery.display_vector import check_vectors, head_vectors, needs_head, take_passed
+from earthx.discovery.map_capabilities import InfoOffer
 from earthx.discovery.source_gateway import open_source_gateway
 from earthx.discovery.steering import Steering, load_steering
 from earthx.gateway import (
@@ -125,9 +142,18 @@ def _reason(error: GatewayError) -> str:
     return "gateway"
 
 
-#: What a probe met that says nothing of the service (A3 F10): the host rested or did not answer this run. Such a probe
-#: is ``unchecked``, counts for no attempt and comes again next run; a refusal of robots.txt stays a note (rule 7).
-TRANSIENT = frozenset({"host_resting", "unreachable", "misdirected"})
+def _counted(open_gateway: OpenGateway, load: AddressLoad) -> OpenGateway:
+    """``open_gateway`` that hands what each gateway sent, by address, to ``load`` when it closes (F13)."""
+
+    @asynccontextmanager
+    async def opened(policy: Policy) -> AsyncIterator[Gateway]:
+        async with open_gateway(policy) as gateway:
+            try:
+                yield gateway
+            finally:
+                load.absorb(gateway)
+
+    return opened
 
 
 def _crawl_delay(gateway: object, host: str) -> float:
@@ -235,6 +261,18 @@ class DisplayRun:
     #: What the step asked of the vector imports (A4): ``requested``, ``confirmed``, ``kept``, ``taken`` into a block;
     #: ``store_full``: imports the worker holds back while ``display/`` is at its cap (F11 of the A4b plan).
     imports: Counter[str] = field(default_factory=Counter)
+    #: Whether the run did the step ``info`` alone (``--info-only``).
+    info_only: bool = False
+    #: ``GetFeatureInfo`` (A13 §2.2), per step (``new``: the request for a block that was just made or is checked now,
+    #: ``recheck``: the step for visible blocks made before), profile and licence class: the results (``offered_<class>``
+    #: of the format taken, the codes of §2.1, ``failed_<code>``, ``unchecked_<code>``), the classes of format the sources
+    #: offered, how many layers of a block are queryable, and the answers that found nothing at the place.
+    info: Counter[tuple[str, str, str, str]] = field(default_factory=Counter)
+    info_offered: Counter[tuple[str, str, str, str]] = field(default_factory=Counter)
+    info_layers: Counter[tuple[str, str, str, str]] = field(default_factory=Counter)
+    info_empty: Counter[tuple[str, str, str]] = field(default_factory=Counter)
+    #: The highest load on one address (F13); only the three numbers are ever read out.
+    load: AddressLoad = field(default_factory=AddressLoad)
     due: int = 0
     checked: Counter[tuple[str, str, str]] = field(default_factory=Counter)
     #: What did not pass, by host, profile and reason (adr/0039 §8.4 rule 1: findings by pattern).
@@ -403,6 +441,116 @@ async def _head_all(
                                   max_crawl_delay=rules.max_crawl_delay, parallel=PARALLEL)
 
 
+async def _info_all(
+    asks: Sequence[tuple[DueBlock, Spot]], visits: Sequence[DueBlock], rules: DisplayRules, capabilities_bytes: int,
+    open_gateway: OpenGateway, hosts: Mapping[str, HostLimit], deadline: float, clock: Callable[[], float],
+) -> tuple[dict[str, InfoProbe], Mapping[str, InfoStep]]:
+    """The query of ``GetFeatureInfo`` (A13): the request for each block of ``asks`` at its place, and the step of
+    :func:`~earthx.discovery.display_info.ask_all` for each block of ``visits``; one connection per host, 1 s apart."""
+    blocks = [block for block, _ in asks] + list(visits)
+    if not blocks:
+        return {}, {}
+    policy = display_policy(frozenset(b.host for b in blocks), hosts, probe=True,
+                            max_bytes=max(capabilities_bytes, 2 * rules.max_info_bytes, 2 * rules.max_tile_bytes))
+    probes: dict[str, InfoProbe] = {}
+    async with open_gateway(policy) as gateway:
+        fetch = gateway_fetch(gateway, "info")
+        limit = asyncio.Semaphore(PARALLEL)
+
+        async def one(block: DueBlock, spot: Spot) -> None:
+            async with limit:
+                if clock() >= deadline:
+                    return
+                try:
+                    probes[block.dataset_id] = await probe_info(block.address, spot, fetch, rules)
+                except Exception:  # one broken answer must not end the run; only a code is kept
+                    probes[block.dataset_id] = InfoProbe("unchecked", "info_error")
+
+        await asyncio.gather(*(one(block, spot) for block, spot in asks))
+        steps = await ask_all(visits, rules, fetch, capabilities_bytes, deadline, clock, PARALLEL)
+    return probes, steps
+
+
+def _result_of(probe: InfoProbe) -> str:
+    """The code of a request's result for the count: ``offered_<class of the reader>``, ``failed_<code>``,
+    ``unchecked_<code>``."""
+    return f"offered_{probe.kind}" if probe.state == "offered" else f"{probe.state}_{probe.reason}"
+
+
+def _count_offer(run: DisplayRun, label: tuple[str, str, str], offer: InfoOffer, *, reason: bool) -> None:
+    """What the capabilities of one service offered (A13 §2.2): each class of format, how many of the block's layers
+    are queryable and, with ``reason``, the code why there is no query (a step counts that with its own result)."""
+    for kind in offer.offered:
+        run.info_offered[(*label, kind)] += 1
+    if offer.share is not None:
+        run.info_layers[(*label, offer.share)] += 1
+    if reason and offer.endpoint is None:
+        run.info[(*label, offer.reason or "info_none")] += 1
+
+
+def _info_fresh(
+    conn: psycopg.Connection, run: DisplayRun, blocks: Sequence[DueBlock], checks: Mapping[str, BlockCheck],
+    terms: Mapping[str, LicenceTerm], rules: DisplayRules, capabilities_bytes: int, open_gateway: OpenGateway,
+    hosts: Mapping[str, HostLimit], deadline: float, clock: Callable[[], float], at: datetime,
+) -> None:
+    """The request of ``GetFeatureInfo`` for each block that passed its check this run with a place to ask at, that has
+    the offer of its capabilities and was not asked yet (A13 §6); K5 has no query (F1)."""
+    asks = [(block, check.spot) for block in blocks
+            if (check := checks.get(block.dataset_id)) is not None and check.spot is not None
+            and check.verdict.outcome == "passed" and block.address.kind is DisplayKind.MAP_WMS
+            and block.address.info_endpoint is not None and block.info_state is None and block.tier == "display"]
+    probes, _ = asyncio.run(_info_all(asks, [], rules, capabilities_bytes, open_gateway, hosts, deadline, clock))
+    items = {}
+    for block, _spot in asks:
+        if (probe := probes.get(block.dataset_id)) is None:
+            continue
+        label = (block.profile, licence_class_of(block.license_ref, terms))
+        run.info[("new", *label, _result_of(probe))] += 1
+        run.info_empty[("new", *label)] += probe.empty
+        if probe.state != "unchecked":
+            items[block.dataset_id] = (block.address.info_endpoint, block.address.info_layers,
+                                       block.address.info_format, probe.state)
+    record_info(conn, items, at)
+
+
+def _info_recheck(
+    conn: psycopg.Connection, run: DisplayRun, profiles: Mapping[str, DisplayProfile], terms: Mapping[str, LicenceTerm],
+    rules: DisplayRules, blocked_hosts: Collection[str], open_gateway: OpenGateway, hosts: Mapping[str, HostLimit],
+    deadline: float, clock: Callable[[], float], at: datetime, limit: int | None,
+) -> None:
+    """The step ``info`` (A13 §2.4, F9): the visible WMS blocks not asked for ``recheck_days`` read ``GetFeatureInfo``
+    from their capabilities again and are asked once; at most ``info_per_run`` blocks, ``limit`` where the run is
+    lowered, and per host as many as fit into the budget at its spacing."""
+    profile = profiles.get("map-wms")
+    if profile is None:
+        return
+    taken: list[DueBlock] = []
+    per_host: Counter[str] = Counter()
+    for block in due_info_blocks(conn, rules, at, blocked_hosts=blocked_hosts):
+        spacing = hosts[block.host].interval_s if block.host in hosts else None
+        if len(taken) >= min(rules.info_per_run, limit or rules.info_per_run) \
+                or per_host[block.host] >= host_cap(rules, spacing, REQUESTS_PER_BLOCK):
+            continue
+        per_host[block.host] += 1
+        taken.append(block)
+    _, steps = asyncio.run(_info_all([], taken, rules, profile.max_bytes, open_gateway, hosts, deadline, clock))
+    items = {}
+    for block in taken:
+        if (step := steps.get(block.dataset_id)) is None:
+            continue
+        label = ("recheck", block.profile, licence_class_of(block.license_ref, terms))
+        if step.offer is not None:
+            _count_offer(run, label, step.offer, reason=False)
+        offered = step.probe is not None and step.probe.state == "offered"
+        run.info[(*label, _result_of(step.probe) if offered and step.probe is not None else step.result)] += 1
+        if step.probe is not None:
+            run.info_empty[label] += step.probe.empty
+        if step.write and step.offer is not None:
+            state = step.probe.state if step.probe is not None and step.probe.state in ("offered", "failed") else None
+            items[block.dataset_id] = (step.offer.endpoint, step.offer.layers, step.offer.format, state)
+    record_info(conn, items, at)
+
+
 def run_display(
     conn: psycopg.Connection,
     *,
@@ -417,12 +565,15 @@ def run_display(
     dry_run: bool,
     minutes: float | None = None,
     max_per_profile: int | None = None,
+    info_only: bool = False,
     open_gateway: OpenGateway = open_source_gateway,
     clock: Callable[[], float] = time.monotonic,
 ) -> DisplayRun:
-    """One run of the check step (module doc). The file is written only where the transaction commits."""
+    """One run of the check step (module doc). The file is written only where the transaction commits; ``info_only`` does
+    the step ``info`` alone."""
     files = read_display_approvals(approvals)
-    run = DisplayRun(dry_run=dry_run, trial=not files)
+    run = DisplayRun(dry_run=dry_run, trial=not files, info_only=info_only)
+    open_gateway = _counted(open_gateway, run.load)
     # Otto's tools: a revoked or rejected stack never comes back on its own (adr/0039 §8.4 no. 6). A stack pending for
     # him (not the trial, the first file) keeps its file valid for retry_days.
     revoked = [a.stem for a in files if a.revoked_on is not None or a.decision == "rejected"]
@@ -433,6 +584,10 @@ def run_display(
     if max_per_profile is not None:
         profiles = {name: replace(p, per_run=min(p.per_run, max_per_profile)) for name, p in profiles.items()}
     with conn.transaction(force_rollback=dry_run):
+        if info_only:
+            _info_recheck(conn, run, profiles, terms, rules, blocked_hosts, open_gateway, hosts, deadline, clock, started,
+                          max_per_profile)
+            return run
         intervals = {host: limit.interval_s for host, limit in hosts.items() if limit.interval_s is not None}
         # A robots.txt that refused us is read again, and nothing else asked of its host while it is the same (F17).
         remembered = robots_memory(conn)
@@ -470,6 +625,8 @@ def run_display(
                 continue
             write_block(conn, candidate.row.dataset_id, found.address, found.attribution, tier.value, started)
             run.blocks_made[candidate.profile.name] += 1
+            if candidate.profile.name == "map-wms" and tier.value == "display":
+                _count_offer(run, ("new", candidate.profile.name, candidate.licence_class), found.info, reason=True)
             if found.address.kind is DisplayKind.VECTOR:
                 # The block waits for its import (A4): the worker reads the file, the check takes its result.
                 run.imports[request_import(conn, candidate.row.dataset_id, profile=candidate.profile.name,
@@ -525,6 +682,12 @@ def run_display(
         # A passed import goes into its block only now, and only where the guard did not hold its result (A4).
         run.imports["taken"] += take_passed(conn, takes, started)
         run.hidden, run.restored = apply_rechecks(conn, started)
+        wms = profiles.get("map-wms")
+        if wms is not None:
+            _info_fresh(conn, run, blocks, checks, terms, rules, wms.max_bytes, open_gateway, hosts, deadline, clock,
+                        started)
+            _info_recheck(conn, run, profiles, terms, rules, blocked_hosts, open_gateway, hosts, deadline, clock, started,
+                          max_per_profile)
         stack = stack_rows(conn, started, revoked=revoked, blocked_hosts=blocked_hosts)
         if stack:
             known_hosts, known_profiles = visible_hosts_and_profiles(conn)
@@ -602,6 +765,12 @@ def run_numbers(run: DisplayRun) -> dict[str, Any]:
         "robots_held": dict(sorted(run.robots_held.items())),
         "robots_read": dict(sorted(run.robots_read.items())),
         "imports": dict(sorted(run.imports.items())),
+        "info_only": run.info_only,
+        "info": [[s, p, k, r, n] for (s, p, k, r), n in sorted(run.info.items())],
+        "info_offered": [[s, p, k, c, n] for (s, p, k, c), n in sorted(run.info_offered.items())],
+        "info_layers": [[s, p, k, c, n] for (s, p, k, c), n in sorted(run.info_layers.items())],
+        "info_empty": [[s, p, k, n] for (s, p, k), n in sorted(run.info_empty.items()) if n],
+        "address_load": run.load.peaks(),
         "due": run.due,
         "checked": [[p, o, r, n] for (p, o, r), n in sorted(run.checked.items())],
         "missed": [[h, p, r, n] for (h, p, r), n in sorted(run.missed.items())],
@@ -617,9 +786,27 @@ def run_numbers(run: DisplayRun) -> dict[str, Any]:
     }
 
 
+def info_lines(run: DisplayRun) -> list[str]:
+    """``GetFeatureInfo`` of the run in German (A13 §2.2, F13): counts per step, profile and licence class, never an id,
+    a host or an address."""
+    load = run.load.peaks()
+    lines = ["  GetFeatureInfo je Schritt (new: Anfrage für neue Blöcke, recheck: Nachprobe), Profil, Lizenzklasse und"
+             " Ergebnis:"]
+    lines += [f"    {s} {p} {k} {r}: {n}" for (s, p, k, r), n in sorted(run.info.items())] or ["    keine"]
+    lines.append("  GetFeatureInfo angeboten je Formatklasse (ein Dienst bietet meist mehrere):")
+    lines += [f"    {s} {p} {k} {c}: {n}" for (s, p, k, c), n in sorted(run.info_offered.items())] or ["    keine"]
+    lines.append("  GetFeatureInfo, abfragbare Layer des Blocks (all, some, none):")
+    lines += [f"    {s} {p} {k} {c}: {n}" for (s, p, k, c), n in sorted(run.info_layers.items())] or ["    keine"]
+    lines.append(f"  GetFeatureInfo ohne Treffer an der Stelle: {sum(run.info_empty.values())}")
+    lines.append(f"  Höchste Last je Adresse: Hosts {load['hosts']}, Anfragen im Lauf {load['requests']}, in der"
+                 f" dichtesten Minute {load['per_minute']}")
+    return lines
+
+
 def summary_text(run: DisplayRun) -> str:
     """The run in German for the window and the log: counts per profile, reason, host and source."""
-    lines = ["Anzeige-Prüfung" + (" (Probelauf: nichts wird freigegeben)" if run.trial else "")
+    lines = ["Anzeige-Prüfung" + (" (nur GetFeatureInfo)" if run.info_only else "")
+             + (" (Probelauf: nichts wird freigegeben)" if run.trial and not run.info_only else "")
              + (" (Trockenlauf: nichts gespeichert)" if run.dry_run else "")]
     lines.append("  Warteschlange, erkannt je Profil und Lizenzklasse:")
     lines += [f"    {p} {k}: {n}" for p, k, n in run.queue.get("recognised", [])] or ["    keine"]
@@ -637,6 +824,7 @@ def summary_text(run: DisplayRun) -> str:
     lines.append(f"  Vektor-Importe: {dict(sorted(run.imports.items())) or 'keine'}")
     lines.append(f"  robots.txt gemerkter Hosts: {dict(sorted(run.robots_read.items())) or 'keine'}; Blöcke nicht"
                  f" gefragt (robots.txt unverändert): {dict(sorted(run.robots_held.items())) or 'keine'}")
+    lines += info_lines(run)
     lines.append(f"  Blöcke fällig: {run.due}, geprüft: {sum(run.checked.values())}")
     lines += [f"    {p} {o} {r}: {n}" for (p, o, r), n in sorted(run.checked.items())]
     lines.append("  Übersichtsbild je Profil (changed: ohne Übersicht wäre es empty gewesen):")
@@ -672,6 +860,8 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--minutes", type=float, default=None, help="budget of this run (else display_rules.yaml)")
     parser.add_argument("--max-per-profile", type=int, default=None,
                         help="at most this many entries per profile in this run (below per_run of the profile)")
+    parser.add_argument("--info-only", action="store_true",
+                        help="only the step info: ask the visible map services for GetFeatureInfo (A13)")
     return parser.parse_args(argv)
 
 
@@ -700,7 +890,8 @@ def main(argv: list[str] | None = None) -> int:
         with psycopg.connect(autocommit=True) as conn:
             run = run_display(conn, rules=rules, profiles=profiles, terms=licences.terms, blocked=blocked,
                               steering=steering, hosts=hosts, approvals=args.approvals, day=day,
-                              dry_run=args.dry_run, minutes=args.minutes, max_per_profile=args.max_per_profile)
+                              dry_run=args.dry_run, minutes=args.minutes, max_per_profile=args.max_per_profile,
+                              info_only=args.info_only)
     except psycopg.Error as error:
         # Only the kind: the text of a database error can quote a row of foreign content.
         print(f"display check failed: database error {type(error).__name__}", file=sys.stderr)
