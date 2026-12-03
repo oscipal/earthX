@@ -178,9 +178,16 @@ ein Titel oder eine ID eines Eintrags.
 
 ### 2.2 Block
 
-Der Block gibt ein Python-Skript über die Standardeingabe an `python -` im Dienst `harvest` (Image `app`, Stand des
-Checkouts). Das Skript liest mit den Umgebungsvariablen `PG*` des Dienstes, lädt Profile und Lizenzen wie der
-Prüfschritt und schreibt CSV nach Standardausgabe; der Block legt sie in `$out` ab. Es ist ASCII, weil Windows
+Der Block gibt ein Python-Skript über die Standardeingabe an `python -` im Dienst `harvest-display`, mit dessen Image
+und Mounts (`docker compose --profile harvest run --rm --no-deps -T`, wie `a4b-bestand` in #513). Das Skript liest mit
+den Umgebungsvariablen `PG*` des Dienstes über eine Verbindung mit `read_only`, lädt Profile und Lizenzen wie der
+Prüfschritt und schreibt CSV nach Standardausgabe; der Block legt sie in `$out` ab.
+
+**Berichtigung 03.12.2026 (Ottos erster Lauf):** Im Dienst `harvest` warf `read_display_profiles` „display: the
+directory cannot be read (FileNotFoundError)“. Die Profile unter `backend/catalog/profiles/display/` kommen nicht ins
+Image; `harvest-display` bindet sie aus dem Checkout schreibgeschützt nach `/app/catalog/profiles/display` ein
+(`docker-compose.yml`), ebenso `display_rules.yaml`, `onboarding.yaml` und `blocked.yaml`. Der Block schreibt nichts in
+die Mounts. Es ist ASCII, weil Windows
 PowerShell 5.1 Text an native Programme in `$OutputEncoding` (ASCII) schickt. Keine `"` in Argumenten an `docker`.
 
 Aufruf aus dem Wurzelverzeichnis:
@@ -332,6 +339,7 @@ def main(what):
     profiles = read_display_profiles()
     terms = load_licences(read_sources()).terms
     with psycopg.connect() as conn:
+        conn.read_only = True
         if what == 'zip':
             print('reason,detail,imports')
             for reason, ext, n in conn.execute(ZIP_SQL):
@@ -386,7 +394,7 @@ foreach ($what in $files.Keys) {
     $path = Join-Path $out $files[$what]
     Remove-Item -LiteralPath $path -ErrorAction SilentlyContinue
     Write-Host "Zaehle $what ..."
-    $lines = $py | docker compose run --rm --no-deps -T --entrypoint python harvest - $what
+    $lines = $py | docker compose --profile harvest run --rm --no-deps -T --entrypoint python harvest-display - $what
     if ($LASTEXITCODE -ne 0) { throw "python endete mit Exit-Code $LASTEXITCODE bei $what" }
     $lines | Out-File -Encoding utf8 $path
     if (@($lines).Count -lt 1) { throw "$what ist leer" }
