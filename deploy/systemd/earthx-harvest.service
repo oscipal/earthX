@@ -7,6 +7,10 @@ Description=EarthX harvest run
 Documentation=file:///srv/earthx/betrieb/docs/betrieb.md
 Wants=docker.service
 After=docker.service network-online.target
+# Until the go-live gives the run its GitHub App (docs/betrieb.md §10.5 H5), the key file is empty and a run would only
+# stop at its checks: the timer's start is skipped instead, which is no failure of the unit and no finding of the
+# watcher. A start by hand is skipped as well; the script itself still refuses a half App.
+ConditionFileNotEmpty=/etc/earthx/secrets/github-app/private_key.pem
 
 [Service]
 Type=oneshot

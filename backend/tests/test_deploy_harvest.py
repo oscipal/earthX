@@ -20,6 +20,7 @@ import fcntl
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -980,13 +981,35 @@ def test_the_unit_runs_the_released_script_as_the_service_user() -> None:
         assert f"\n{line}\n" in unit, line
 
 
+def test_without_the_key_of_the_app_the_unit_is_skipped_not_failed(tmp_path: Path) -> None:
+    # Before the go-live the key file is empty (docs/betrieb.md §9.2): a skipped start, not a failed unit every night.
+    unit = SERVICE.read_text(encoding="utf-8")
+    [condition] = [line for line in unit.splitlines() if line.startswith("Condition")]
+    key = re.search(r'APP_KEY=\$\{EARTHX_HARVEST_APP_KEY:-([^}]+)\}', SCRIPT.read_text(encoding="utf-8")).group(1)
+    assert condition == f"ConditionFileNotEmpty={key}"
+    assert unit.index(condition) < unit.index("[Service]")
+    watch = (REPO / "deploy" / "monitoring" / "watch.sh").read_text(encoding="utf-8")
+    assert "--failed" not in watch and "is-failed" not in watch and "earthx-harvest" not in watch
+    analyze = shutil.which("systemd-analyze")
+    if analyze is None:
+        pytest.skip("systemd-analyze is not installed")
+    for content, holds in (("", False), ("-----BEGIN PRIVATE KEY-----\n", True), (None, False)):
+        path = tmp_path / "private_key.pem"
+        path.unlink(missing_ok=True)
+        if content is not None:
+            path.write_text(content)
+        result = subprocess.run([analyze, "condition", condition.replace(key, str(path))],
+                                capture_output=True, text=True, check=False)
+        assert (result.returncode == 0) is holds, (content, result.stdout + result.stderr)
+
+
 def test_the_timer_runs_nightly_at_the_answered_time() -> None:
     timer = TIMER.read_text(encoding="utf-8")
     assert "\nOnCalendar=*-*-* 20:15:00 UTC\n" in timer and "\nPersistent=true\n" in timer
 
 
 def test_setup_installs_the_units_and_switches_the_timer_on() -> None:
-    # R6 = 1: on with the Git path; without the App a run stops at its checks (§10.5).
+    # R6 = 1: on with the Git path; without the key of the App its start is skipped (§10.5).
     setup = SETUP.read_text(encoding="utf-8")
     assert 'put /etc/systemd/system/earthx-harvest.service 0644 <"$HERE/systemd/earthx-harvest.service"' in setup
     assert 'put /etc/systemd/system/earthx-harvest.timer 0644 <"$HERE/systemd/earthx-harvest.timer"' in setup

@@ -277,8 +277,8 @@ push() {
 
 # check_state SHA: STATE = pass, pending or fail for the required checks of SHA; FAILED = the names that failed
 # (not cancelled or skipped), as Get-CheckState in harvest-cycle.ps1. Only a success counts, and only runs of GitHub
-# Actions (another app could name a check alike). A refusal of the API
-# (401, 403, 404) is "unreadable": waiting would not change it (R12: whether the token may read the checks).
+# Actions (another app could name a check alike). A refusal of the API (401, 403, 404) is "unreadable": waiting would
+# not change it. R12 = 2 expects the check runs of the public repository to be readable; R12 = 1 is the way back.
 check_state() {
   local name conclusion line
   STATE=pass
