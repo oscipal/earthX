@@ -427,6 +427,19 @@ def test_the_step_and_the_worker_agree_on_failures_of_the_run() -> None:
     assert TRANSIENT_IMPORT == display_converts.RETRYABLE
 
 
+def test_the_step_counts_the_reason_the_worker_holds_copies_back_with(db: psycopg.Connection) -> None:
+    """`catalog` may not import `jobs`: the query of the step names the worker's code literally, and counts the rows the
+    worker's own count does."""
+    import inspect
+
+    from earthx.catalog import display_converts as step_side
+
+    assert f"reason = '{display_converts.STORE_FULL}'" in inspect.getsource(step_side.held_converts)
+    _entry(db, "held")
+    db.execute("UPDATE public.earthx_display_convert SET reason = %s", (display_converts.STORE_FULL,))
+    assert step_side.held_converts(db) == display_converts.held_by_store(db) == 1
+
+
 def test_the_reason_a_copy_waits_with_is_the_one_of_the_vector_imports() -> None:
     from earthx.jobs import display_import
 
