@@ -39,8 +39,11 @@ caddy respond --listen 127.0.0.3:8000 --header 'X-Stand-In: tiler' --header 'Con
 
 mkdir -p /srv/assets /run/secrets /var/www/catalog
 cp /check/catalog/hosts.yaml /var/www/catalog/hosts.yaml
-printf '<!doctype html><title>check</title>\n' >/srv/index.html
+# The page of the frontend as the repository holds it (title and meta tags with the name as an action), plus the script
+# tag Vite adds. A file that looks like an action is no template: assets go through the proxy as they are.
+{ cat /check/index.html; printf '<script type="module" src="/assets/app-check.js"></script>\n'; } >/srv/index.html
 head -c 4096 /dev/zero | tr '\0' 'a' >/srv/assets/app-check.js
+printf 'const x = "{{ env `EARTHX_PUBLIC_NAME` | html }}";\n' >/srv/assets/app-action.js
 printf 'check %s\n' "$(caddy hash-password --plaintext check)" >/run/secrets/proxy-basic-auth
 AUTH="Authorization: Basic $(printf 'check:check' | base64)"
 
@@ -80,6 +83,28 @@ done
 get / --header "$AUTH"
 expect '/ liefert index.html' "$status $(head -c 15 "$B")" '200 <!doctype html>'
 expect 'index.html wird jedes Mal geprueft' "$(header Cache-Control)" 'no-cache'
+# The display name in the page itself (M6): the tab, the source and the link preview carry it without JavaScript.
+if grep -qF '<title>Probe.Name — geo and satellite data viewer</title>' "$B"; then ok 'index.html: Titel mit dem Namen'; else bad 'index.html: Titel'; fi
+if grep -qF '<meta name="application-name" content="Probe.Name" />' "$B"; then ok 'index.html: application-name'; else bad 'index.html: application-name'; fi
+if grep -qF '<meta property="og:site_name" content="Probe.Name" />' "$B" \
+  && grep -qF '<meta property="og:title" content="Probe.Name — geo and satellite data viewer" />' "$B"; then
+  ok 'index.html: Open-Graph-Angaben mit dem Namen'
+else
+  bad 'index.html: Open-Graph-Angaben'
+fi
+if grep -q '{{\|}}' "$B"; then bad 'index.html: Template-Rest'; else ok 'index.html: ohne Template-Rest'; fi
+if grep -q '<script type="module" src="/assets/app-check.js">' "$B"; then ok 'index.html: Skript bleibt erhalten'; else bad 'index.html: Skript fehlt'; fi
+# A name full of what HTML must escape: the same action over the environment's contact value, which holds quotes.
+printf '<title>{{ env `EARTHX_CONTACT` | html }}</title><meta content="{{ env `EARTHX_CONTACT` | html }}" />\n' >/srv/escape.html
+get /escape.html --header "$AUTH"
+if grep -qF '<title>a&#34;b&lt;c&gt;&amp;d@probe.invalid</title><meta content="a&#34;b&lt;c&gt;&amp;d@probe.invalid" />' "$B"; then
+  ok 'index.html: Werte in Titel und Attribut maskiert'
+else
+  bad 'index.html: Werte in Titel und Attribut nicht maskiert'
+fi
+rm /srv/escape.html
+get /assets/app-action.js --header "$AUTH"
+if grep -qF '{{ env `EARTHX_PUBLIC_NAME` | html }}' "$B" && ! grep -q 'Probe.Name' "$B"; then ok 'Assets: kein Template'; else bad 'Assets: laufen durch das Template'; fi
 get /no-such-page --header "$AUTH"
 expect 'unbekannter Pfad' "$status" 404
 
