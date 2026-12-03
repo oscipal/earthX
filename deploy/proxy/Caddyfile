@@ -53,13 +53,14 @@
 	encode zstd gzip
 
 	# Set when the response is written, so a header of api or tiler with the same name is replaced, not doubled.
-	# The CSP only reports until adr/0034 §9 T3 enforces it before the first key (M5-45).
+	# The CSP only reports until adr/0034 §9 T3 enforces it before the first key (M5-45). Every host the frontend loads from
+	# is in it (backend/tests/compose/test_proxy_csp_hosts.py, deploy/proxy/check.sh): tiles, styles, glyphs, sprites, relief.
 	header {
 		defer
 		Strict-Transport-Security "max-age=31536000"
 		X-Content-Type-Options "nosniff"
 		Referrer-Policy "strict-origin-when-cross-origin"
-		Content-Security-Policy-Report-Only "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: https://server.arcgisonline.com https://tiles.openfreemap.org; connect-src 'self' https://server.arcgisonline.com https://tiles.openfreemap.org {$S3_PUBLIC_ENDPOINT}; font-src 'self'; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+		Content-Security-Policy-Report-Only "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: https://server.arcgisonline.com https://tiles.openfreemap.org https://s3.amazonaws.com; connect-src 'self' https://server.arcgisonline.com https://tiles.openfreemap.org https://s3.amazonaws.com {$S3_PUBLIC_ENDPOINT}; font-src 'self'; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 		-Server
 	}
 

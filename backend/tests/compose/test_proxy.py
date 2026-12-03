@@ -403,6 +403,9 @@ def test_the_check_runs_the_same_caddy_shut_off_from_everything() -> None:
     assert "ports" not in check
     assert check["extra_hosts"] == ["api:127.0.0.2", "tiler:127.0.0.3"]
     assert "./Caddyfile:/etc/caddy/Caddyfile:ro" in check["volumes"]
+    # The CSP check derives the hosts from the source of the frontend (M6-12 Z13), read-only.
+    assert "../../frontend/src:/check/frontend-src:ro" in check["volumes"]
+    assert "./csp-no-load-hosts.txt:/check/csp-no-load-hosts.txt:ro" in check["volumes"]
     assert check["environment"]["EARTHX_DOMAIN"] == "localhost"
     assert check["environment"]["EARTHX_ACME_CA"].startswith("https://acme-staging-v02.")
 

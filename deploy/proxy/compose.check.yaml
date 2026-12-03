@@ -32,4 +32,7 @@ services:
       - ../../frontend/index.html:/check/index.html:ro
       # check.sh copies hosts.yaml to /var/www/catalog, then swaps in one full of what HTML must escape.
       - ../../backend/catalog:/check/catalog:ro
+      # The source of the frontend and the list of hosts it only links to: the CSP check derives the hosts from them.
+      - ../../frontend/src:/check/frontend-src:ro
+      - ./csp-no-load-hosts.txt:/check/csp-no-load-hosts.txt:ro
     network_mode: none
