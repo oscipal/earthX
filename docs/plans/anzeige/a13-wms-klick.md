@@ -11,7 +11,10 @@
   - Unverändert bleiben `backend/`, `frontend/`, `scripts/`, Migrationen, Registry, Fixtures, `adr/0039`, der Leitfaden,
     die Pläne A3, A4 und A12, `.github/`, `.claude/` und `CLAUDE.md`.
   - Die Aufgaben in §10 sind Stufe B.
-- **Status:** Entwurf, Fragen F1–F12 offen (§13). Draft-PR [#505](https://github.com/oscipal/earthX/pull/505).
+- **Status:** **Angenommen** von Otto am 2026-12-03: F1–F12 jeweils Option 1 (Empfehlung). Damit hebt Otto den
+  Ausschluss von `GetFeatureInfo` in `adr/0039` §4.3 auf; der Nachtrag kommt mit A13a PR 1. Ottos Prüflauf
+  `a13-bestand` vom 03.12.2026 ist in §8.1a ausgewertet, die Prüfung von Budget und Abständen an den größten Hosts steht
+  in §15, mit einer neuen Frage F13. Draft-PR [#505](https://github.com/oscipal/earthX/pull/505).
 - **Grundlage:**
   - `ENTSCHEIDUNGEN_2026-09-18.md` §2 („Asset-Proxy mit Host-Allowlist“) und §4; `KLAERUNGEN.md` B8, B9, B11 (Nachtrag
     29.11.2026), B13 (Nachtrag 29.11.2026).
@@ -195,7 +198,7 @@ der neu dazukommt oder sich ändert, einen Klick [P, `display_queue.py`].
   - Grenzen: höchstens `info_per_run` (2 000) Blöcke je Lauf und `max_per_host` (500) je Host, nach Abstand gerechnet wie
     A3 F10.
 - Für neue Blöcke kostet die Abfrage nur die Probeanfrage: **8 statt 7 Anfragen je Eintrag** im Budget je Host
-  (`adr/0039` §8.7 Punkt 1).
+  (`adr/0039` §8.7 Punkt 1). Im 1-s-Takt sinkt die Grenze je Host damit von 500 auf 450 Einträge je Lauf (§15.1).
 - Ein Trockenlauf (`--dry-run --info-only`) zählt nur und rollt zurück. Das ist der Prüfblock `a13-abfragbar` (§8.2).
 
 ---
@@ -452,6 +455,48 @@ Get-Content (Join-Path $out 'hosts.csv') -TotalCount 12
 Erwartet: Zeilen je Art, Zustand und Stufe mit Zahlen, die WMS-Fassungen `1.3.0` und `1.1.1`, Hosts mit Zahl der Blöcke.
 Keine Kennung, keine Adresse.
 
+### 8.1a Ergebnis von `a13-bestand` (Otto, 03.12.2026, Stand 6864b57f) [M, Ottos Lauf]
+
+| Zustand | Stufe | Layer | WMS | Blöcke |
+|---|---|---|---|---|
+| `display_visible` | `display` | einer | 1.1.1 | 50 |
+| `display_visible` | `display` | einer | 1.3.0 | 502 |
+| `display_visible` | `display` | ganzer Dienst | 1.3.0 | 494 |
+| `display_visible` | `display_unmodified` (K5) | ganzer Dienst | 1.3.0 | 4 |
+| **sichtbar zusammen** | | | | **1 050** |
+| `display_review` | `display` | einer | 1.1.1 | 955 |
+| `display_review` | `display` | einer | 1.3.0 | 485 |
+| `display_review` | `display` | ganzer Dienst | 1.3.0 | 288 |
+| **wartend zusammen** | | | | **1 728** |
+
+**Größte Hosts der sichtbaren WMS** (`hosts.csv`, die 30 größten mit zusammen 878 von 1 050 Blöcken):
+
+| Host | Blöcke |
+|---|---|
+| `kommisdd.dresden.de` | 144 |
+| `geoserver.digitale-mrn.de` | 142 |
+| `sh.xplanboxcloud.dataport.de` | 113 |
+| `isk.geobasis-bb.de` | 66 |
+| `geoservice.norderstedt.de` | 50 |
+| `geowebdienste.frankfurt.de` | 41 |
+| `www.gdi-inspireumsetzer.de` | 37 |
+| übrige 23 der 30 | 8–26 je Host |
+
+- Darunter liegen 14 Brandenburger Hosts `www.geoportal-*.de` mit zusammen 163 Blöcken (8–26 je Host). Nach A3 §15 laufen
+  sie auf derselben Adresse. Weitere unter Platz 30 sind wahrscheinlich [A].
+
+**Was daraus folgt [A aus M]:**
+
+- **Nachprobe (F9):** 1 050 sichtbare Blöcke brauchen sie sofort. Die 1 728 wartenden wurden ebenfalls vor A13
+  geprobt; sie bekommen die Nachprobe, sobald sie sichtbar werden. Zusammen sind es 2 778 Blöcke und rund 5 600 Anfragen.
+- **1.1.1 (`X`/`Y`) ist nicht selten:** 50 von 1 050 sichtbaren Blöcken (5 %), aber 955 von 1 728 wartenden (55 %).
+  Beide Fassungen brauchen Tests und Fixtures in gleichem Maß (§11).
+- **Ganzer Dienst:** 498 der sichtbaren Blöcke (47 %) zeigen mehrere Layer. `QUERY_LAYERS` mit mehreren Layern ist
+  also der Regelfall, nicht die Ausnahme, und F4 (bis zu 5 Features untereinander mit Kopfzeile) trifft fast jeden
+  zweiten Klick.
+- **K5:** 4 sichtbare Blöcke bleiben nach F1 = 1 ohne Klick.
+- **WMTS:** kein einziger Block, weder sichtbar noch wartend. F11 = 1 (A13c ruht) passt dazu.
+
 ### 8.2 `a13-abfragbar`: wie viele sichtbare WMS abfragbar sind (kommt mit A13a PR 1)
 
 Dieser Block braucht den Schritt `info` aus §2.4. Er steht deshalb hier nur als Entwurf, **ohne Marker am Zeilenanfang**
@@ -505,12 +550,12 @@ Keine Importregel ändert sich (§1.2).
 
 | | Aufgabe | Inhalt | PRs | Stufe | Modell, Effort | hängt ab von |
 |---|---|---|---|---|---|---|
-| **A13a** | Backend | **PR 1:** Texte von 01-068r3 und 06-042 zu `GetFeatureInfo` und `queryable` prüfen und Abweichungen hier nachtragen; Probe liest `GetFeatureInfo`, `queryable`, Formate (§2.1); Migration (§2.3); Probeanfrage (§6); Nachprobe `info` mit `--info-only` (§2.4); Zählung `info` in `display.json` und `anzeige.md` (§2.2); Werte in `display_rules.yaml`; Nachträge `adr/0039`; Marker für `a13-abfragbar`. **PR 2** (gestapelt): `WmsRequest.info`, `access/feature_info.py` mit allen Lesern (§3), Route `…/info/…` (§4.1), Takt und `429` (§4.3), Log mit Platzhaltern, `earthx:display.info` | 2 | B | Sonnet, high (Umsetzung nach Plan; `projektplan.md` 3.2). Review von PR 2 mit dem Subagenten `reviewer` (Opus, high): fremde Antworten, XML, HTML | Antworten F1–F9; für PR 2 die Zahlen aus `a13-abfragbar` (F10) |
+| **A13a** | Backend | **PR 1:** Texte von 01-068r3 und 06-042 zu `GetFeatureInfo` und `queryable` prüfen und Abweichungen hier nachtragen; Probe liest `GetFeatureInfo`, `queryable`, Formate (§2.1); Migration (§2.3); Probeanfrage (§6); Nachprobe `info` mit `--info-only` (§2.4); Zählung `info` in `display.json` und `anzeige.md` (§2.2); Werte in `display_rules.yaml`; Nachträge `adr/0039`; Marker für `a13-abfragbar`. **PR 2** (gestapelt): `WmsRequest.info`, `access/feature_info.py` mit allen Lesern (§3), Route `…/info/…` (§4.1), Takt und `429` (§4.3), Log mit Platzhaltern, `earthx:display.info` | 2 | B | Sonnet, high (Umsetzung nach Plan; `projektplan.md` 3.2). Review von PR 2 mit dem Subagenten `reviewer` (Opus, high): fremde Antworten, XML, HTML | Antworten F1–F12 (03.12.2026), F13 (§15); PR 2 ohne Schwelle nach `a13-abfragbar` (F10 = 1) |
 | **A13b** | Frontend | Leitfaden §2 und §7 zuerst; Treffer nach §7.1 in `MapView.tsx`/`mapLayers.ts`; Store mit Zustand der Abfrage, Abbruch und Abstand; Tafel mit leer, Fehler, `429`; Einheitstests; Browser-Check `frontend/e2e/map-image-info.cjs` mit nachgestellter Route (hell und dunkel, 1280×800 und 360×740) | 1 | B | Sonnet, high (Frontend-Komponenten) | A13a PR 2; F4, F5 |
 | **A13c** | WMTS `GetFeatureInfo` | nur bei Bedarf nach der Zählung `wmts_info` (§2.1) | — | ruht | — | F11 |
 
-- **Reihenfolge:** A13a PR 1, dann Ottos `a13-abfragbar`, dann A13a PR 2, dann A13b. `a13-bestand` kann Otto sofort
-  laufen lassen.
+- **Reihenfolge:** A13a PR 1, dann Ottos `a13-abfragbar`, dann A13a PR 2, dann A13b. `a13-bestand` ist gelaufen
+  (§8.1a).
 - **Größe [A]:**
   - A13a PR 1 rund 350–450 Zeilen mit Tests und Fixtures.
   - A13a PR 2 rund 450–550 Zeilen. Die Leser und ihre Fixtures für bösartige Antworten machen den größten Teil aus.
@@ -585,7 +630,9 @@ einer echten Quelle (`adr/0002`, `CLAUDE.md`).
   prüft sie an 01-068r3 und 06-042, bevor der Code danach entsteht.
 - **Stufe C:** Alle Werte in §3.2, §4.3 und §4.5 sind Vorschläge [A].
 
-## 13. Fragen an Otto
+## 13. Fragen an Otto — beantwortet am 2026-12-03
+
+**Antworten (Otto, 03.12.2026): F1–F12 jeweils Option 1 (Empfehlung).** Die neue Frage F13 steht in §15.
 
 **F1 — Klick bei K5 (`display_unmodified`, §5)?**
 1. Kein Klick bei K5; die Abfrage gibt es nur für K1–K4. B11 bleibt unverändert **(Empfehlung)**
@@ -691,3 +738,54 @@ Code (`main`, f7658ad):
   [Joshua Rogers, Sandboxing arbitrary HTML](https://joshua.hu/rendering-sandboxing-arbitrary-html-content-iframe-interacting),
   [DOMPurify](https://github.com/cure53/DOMPurify/),
   [Chrome, Sanitizing untrusted HTML](https://developer.chrome.com/docs/modern-web-guidance/guides/security/sanitize-untrusted-html)
+
+## 15. Budget und Abstände an den größten Hosts (nach `a13-bestand`, 03.12.2026)
+
+Auftrag Otto (03.12.2026): prüfen, ob Budget und Abstände je Host aus F6, F7 und F9 zu den größten Hosts passen.
+
+**Grundlage:**
+- Zahlen aus §8.1a [M].
+- Regeln aus `display_rules.yaml` und dem Code [P]:
+  - Probe mit einer Verbindung und 1 s Abstand je Host;
+  - 32 Blöcke zugleich (`discovery/display_run.py` `PARALLEL`);
+  - `budget_minutes` 60, `max_per_host` 500;
+  - Takt, Plätze und Unterbrecher je **Hostname** (`catalog/source_hosts.py` `reserve`, `gateway/slots.py`), nicht je
+    Adresse.
+
+### 15.1 Rechnung [A]
+
+| Prüfung | Rechnung | Ergebnis |
+|---|---|---|
+| F9, größter Host (`kommisdd.dresden.de`, 144) | 144 × 2 Anfragen × 1 s ≈ 290 s | rund 5 min von 60; weit unter `max_per_host` 500 **passt** |
+| F9, alle 1 050 sichtbaren | 2 100 Anfragen; über die Hosts verteilt bestimmt der größte die Dauer (Dresden 288 s, `geoserver.digitale-mrn.de` 284 s, `sh.xplanboxcloud.dataport.de` 226 s) | ein Lauf; `info_per_run` 2 000 ≥ 1 050 **passt** |
+| F9 mit den 1 728 wartenden | 2 778 Blöcke, höchstens 2 000 je Lauf | zwei Läufe, sobald alle sichtbar sind **passt** |
+| F7, 8 statt 7 Anfragen je Eintrag | Grenze je Host im 1-s-Takt = min(500, 3 600 s ÷ Anfragen je Eintrag): bei 7 sind es 514, also 500; bei 8 sind es 450 | Die Grenze sinkt von 500 auf 450 Einträge je Lauf. Die größten sichtbaren Hosts liegen weit darunter. `www.geoportal.rlp.de` aus A3 (6 723 Dienste) braucht 15 statt 14 Läufe. Hinnehmbar; `max_per_host` bleibt 500 |
+| Nachprobe und Warteschlange im selben Budget je Host | Die Warteschlange geht vor, die Nachprobe nimmt, was je Host übrig bleibt | Füllt ein Host sein Budget mit neuen Einträgen, kommt seine Nachprobe im nächsten Lauf. Kein Eintrag verliert dadurch einen Versuch **passt** |
+| F6, Route mit 1 s je Host über alle Nutzer | Bei Dresden teilen sich 144 Ebenen eine Abfrage je Sekunde. Mit höchstens 2 s Wartezeit stehen bis zu 2 weitere an, die nächste bekommt `429` | Für heute passt es (ein Nutzer, in M6 wenige). Bei vielen Nutzern ist die Grenze eng, weil sie alle Ebenen eines Hosts zusammen trifft. Nachzusehen, wenn M6 Nutzerzahlen hat: Zahl der `429` mit Grund `busy` je Tag, ohne Host, Kennung oder Stelle |
+| F6, Kacheln und Abfrage teilen 2 Verbindungen je Host | Ein Kartenausschnitt lädt 12–20 Kacheln; die Abfrage wartet, bis eine Verbindung frei ist, Lesezeit 10 s | **passt** |
+
+### 15.2 Wo es nicht passt: viele Hosts auf einer Adresse
+
+- **Was es ist:** Die Brandenburger `www.geoportal-*.de` sind viele Hostnamen auf derselben Adresse (A3 §15: rund
+  2 450 WMS). Unter den 30 größten Hosts in §8.1a sind es 14 mit 163 sichtbaren Blöcken.
+- **Nachprobe:** Bei 32 Blöcken zugleich können alle 14 Hosts gleichzeitig an der Reihe sein. Jeder hält seinen
+  1-s-Takt, der Server dahinter bekommt aber bis zu 14 Anfragen je Sekunde statt einer.
+- **Unterbrecher:** Fällt dieser Server aus, zählt jeder Hostname seine Fehlschläge selbst. Bis alle 14 ruhen, gehen
+  bis zu 42 Anfragen an ihn statt 3.
+- **Einordnung:** Das Muster ist nicht neu mit A13.
+  - Die Prüfung der Kacheln aus A3 belastet dieselbe Adresse seit dem 30.11.2026 stärker: 2 Verbindungen je Host ohne
+    Abstand, also bis zu 28 Anfragen zugleich.
+  - Die Nachprobe kommt mit 2 Anfragen je Block dazu.
+  - Die Klicks betrifft es nur, wenn Nutzer zugleich auf Ebenen verschiedener Gemeinden klicken.
+- **Ergebnis:** Die Abstände je Host passen zu den größten Hosts. Für eine Gruppe von Hosts auf einer Adresse halten
+  sie die Last nicht, und das gilt schon für A3.
+
+**F13 — Takt für Hosts auf derselben Adresse?**
+1. A13 übernimmt die Regel von heute, also je Hostname. Der Lauf zählt zusätzlich, wie viele Hosts und Anfragen im Lauf
+   höchstens auf eine Adresse fielen; Adresse und Host erscheinen in der Ausgabe nicht. Dafür gibt `gateway` dem Lauf die
+   aufgelöste Adresse je Host, nur im Speicher. Nach der Zahl entscheidest du, ob `gateway` einen Takt je Adresse
+   bekommt, als eigene Aufgabe für alle Schritte **(Empfehlung)**
+2. Vor A13a eine eigene Aufgabe: `gateway` führt Takt, Plätze und Unterbrecher je aufgelöster Adresse statt je Hostname.
+   Das betrifft Probe, Prüfung, Kachelroute und Harvest. Es ist ein Eingriff in ein Sicherheitsmodul und braucht einen
+   eigenen Plan
+3. Nur die Nachprobe arbeitet Hosts derselben Adresse nacheinander ab; die Prüfung der Kacheln bleibt, wie sie ist
