@@ -26,9 +26,10 @@ RULES = DisplayRules(paid_offer=False)
 SWISS = CRS.from_epsg(2056)
 
 
-def _tiff(*, driver: str = "GTiff", crs: CRS | None = SWISS, **options: object) -> bytes:
-    data = (np.arange(256 * 256, dtype="uint16") % 251).reshape(256, 256)
-    profile = {"driver": driver, "width": 256, "height": 256, "count": 1, "dtype": "uint16",
+def _tiff(*, driver: str = "GTiff", crs: CRS | None = SWISS, width: int = 256, height: int = 256,
+          **options: object) -> bytes:
+    data = (np.arange(width * height, dtype="uint16") % 251).reshape(height, width)
+    profile = {"driver": driver, "width": width, "height": height, "count": 1, "dtype": "uint16",
                "transform": from_origin(2_600_000, 1_200_000, 10, 10), **options}
     if crs is not None:
         profile["crs"] = crs
@@ -39,6 +40,8 @@ def _tiff(*, driver: str = "GTiff", crs: CRS | None = SWISS, **options: object) 
 
 
 COG = _tiff(driver="COG", blocksize=128, overview_resampling="average")
+#: 6 000 strips of one row: their offsets and counts (48 KB) lie before the values of the GeoKeys.
+LONG_INDEX = _tiff(width=16, height=6000, blockysize=1)
 STRIPS = _tiff()
 TILED_NO_OVERVIEWS = _tiff(tiled=True, blockxsize=128, blockysize=128)
 PLAIN = _tiff(crs=None)
@@ -76,8 +79,8 @@ def part(body: bytes, total: int = 4_000_000, content_type: str | None = "image/
     return Answer(206, content_type, body[:16384], {"Content-Range": f"bytes 0-16383/{total}"})
 
 
-def whole(body: bytes, content_type: str | None = "application/octet-stream") -> Answer:
-    return Answer(200, content_type, body[:16384], {})
+def whole(body: bytes, content_type: str | None = "application/octet-stream", **headers: str) -> Answer:
+    return Answer(200, content_type, body[:16384], headers)
 
 
 def test_raster_file_has_its_probe() -> None:
@@ -112,6 +115,12 @@ def test_a_geotiff_without_an_epsg_code_is_crs_unknown() -> None:
     """Abort rule 11: a user-defined CRS has GeoKeys, but no code."""
     body = _tiff(crs=CRS.from_proj4("+proj=tmerc +lat_0=0 +lon_0=9.5 +k=1 +x_0=0 +y_0=0 +ellps=bessel +units=m"))
     assert probe(ok(), part(body))[0] == Note("crs_unknown")
+
+
+def test_geokeys_beyond_the_first_bytes_leave_the_crs_to_the_worker() -> None:
+    """A long strip index before the GeoKeys is no unknown CRS: the file is converted, and the worker reads its CRS."""
+    found, _ = probe(ok(), part(LONG_INDEX))
+    assert isinstance(found, Draft) and found.raster == RasterDraft("convert", "geotiff", 4_000_000)
 
 
 @pytest.mark.parametrize(
@@ -190,6 +199,22 @@ def test_a_file_without_any_size_stays_unknown() -> None:
     assert isinstance(found, Draft) and found.raster.size is None
 
 
+def test_without_head_and_range_the_length_of_the_whole_answer_names_the_size() -> None:
+    no_head = Answer(405, None, b"", {})
+    found, _ = probe(no_head, whole(STRIPS, **{"Content-Length": "4000000"}))
+    assert isinstance(found, Draft) and found.raster.size == 4_000_000
+    found, _ = probe(no_head, whole(STRIPS, **{"Content-Length": str(RULES.max_raster_bytes + 1)}))
+    assert found == Note("too_large")
+
+
+@pytest.mark.parametrize("headers", [{"Content-Length": "0"}, {"Content-Length": "900", "Content-Encoding": "gzip"}],
+                         ids=["zero", "encoded"])
+def test_a_length_of_zero_or_of_an_encoded_body_is_no_size(headers: dict[str, str]) -> None:
+    head = Answer(200, "image/tiff", b"", {"ETag": '"v1"', **headers})
+    found, _ = probe(head, part(COG, total=5000))
+    assert isinstance(found, Draft) and found.raster.size == 5000, "the total of the 206 names it instead"
+
+
 @pytest.mark.parametrize("status", [404, 403, 500])
 def test_a_head_that_is_no_200_is_a_note(status: int) -> None:
     found, asked = probe(Answer(status, None, b"", {}))
@@ -217,6 +242,9 @@ def test_the_version_follows_etag_and_size_not_the_bytes_read() -> None:
     assert first == _version(ok(), whole(COG)), "the same file, whether the server ranges or not"
     assert first != _version(ok(ETag='"v2"'), part(COG))
     assert first != _version(ok(size=4_000_001), part(COG))
+    no_head = Answer(405, None, b"", {})
+    ranged = Answer(206, "image/tiff", COG[:16384], {"ETag": '"v1"', "Content-Range": "bytes 0-16383/4000000"})
+    assert first == _version(no_head, ranged), "the same file, whether the server answers HEAD or not"
 
 
 def test_a_truncated_or_broken_tiff_header_never_raises() -> None:

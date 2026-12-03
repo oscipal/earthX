@@ -70,6 +70,8 @@ class TiffHeader:
     overviews: int | None
     epsg: int | None
     nodata: str | None
+    #: Whether the values of the GeoKey directory lay in the bytes: without them, a missing ``epsg`` says nothing.
+    geo_keys_read: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -237,6 +239,7 @@ def _tiff(data: bytes) -> FileFormat:
         overviews=overviews,
         epsg=epsg,
         nodata=tags.get(_GDAL_NODATA),
+        geo_keys_read=tags.get(_GEO_KEYS) is not None,
     )
     # A COG is tiled with its directories before the data, which GDAL notes in the ghost area; a TIFF without geo keys
     # is no geodata a full entry can place.

@@ -165,12 +165,15 @@ def _not_raster(content_type: str) -> Note | None:
 
 
 def _total(headers: Mapping[str, str], status: int) -> int | None:
-    """The size of the whole file: ``Content-Range`` of a ``206``, ``Content-Length`` of a ``200`` or a ``HEAD``."""
+    """The size of the whole file: ``Content-Range`` of a ``206``, ``Content-Length`` of a ``200`` or a ``HEAD``;
+    ``None`` where a server named none, ``0`` (a script that knows no size) or the size of an encoded body."""
+    if headers.get("content-encoding", "identity").strip().lower() != "identity":
+        return None
     if status == 206:
         total = headers.get("content-range", "").rpartition("/")[2].strip()
     else:
         total = headers.get("content-length", "").strip()
-    return int(total) if total.isascii() and total.isdigit() else None
+    return int(total) or None if total.isascii() and total.isdigit() else None
 
 
 def _signature(body: bytes, partial: bool, size: int | None) -> RasterDraft | Note:
@@ -183,7 +186,9 @@ def _signature(body: bytes, partial: bool, size: int | None) -> RasterDraft | No
         header = found.tiff
         if found.format == "tiff":
             return Note("no_georef")
-        if found.format in ("cog", "geotiff") and header is not None and header.epsg is None:
+        # Abort rule 11 only where the GeoKeys were read; values beyond the bytes (a long strip index before them in a
+        # large GeoTIFF) leave the CRS to the worker, which reads the whole file.
+        if found.format in ("cog", "geotiff") and header is not None and header.geo_keys_read and header.epsg is None:
             return Note("crs_unknown")
         tiled_with_overviews = header is not None and bool(header.tiled) and (header.overviews or 0) >= 1
         direct = partial and (found.format == "cog" or (found.format == "geotiff" and tiled_with_overviews))
@@ -238,7 +243,9 @@ async def probe_raster_file(
     got = {name.lower(): value for name, value in answer.headers.items()}
     if not headers and (note := _not_raster(_media_type(answer.content_type or got.get("content-type")))):
         return note
-    size = size if size is not None else _total(got, answer.status) if answer.status == 206 else None
+    # Without a size in the ``HEAD``: the total of a ``206``, or the length of a whole ``200`` (a server without
+    # ``HEAD`` and ``Range``), so that the limit, the order (F13) and the version see the same size on every road.
+    size = size if size is not None else _total(got, answer.status)
     if size is not None and size > limit:
         return Note("too_large")
     found = _signature(answer.body[:HEAD_BYTES], answer.status == 206, size)
