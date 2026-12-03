@@ -19,7 +19,7 @@ from earthx.discovery.display_fetch import Answer
 from earthx.discovery.display_probe import PROBES, Draft, Note, RasterDraft, probe_raster_file
 
 PROFILE = read_display_profiles()["raster-file"]
-HREF = "https://data.example.org/files/dem.php?id=7"
+HREF = "https://data.example.org/files/dem.tif?id=7"
 RULES = DisplayRules(paid_offer=False)
 
 
@@ -47,12 +47,12 @@ TILED_NO_OVERVIEWS = _tiff(tiled=True, blockxsize=128, blockysize=128)
 PLAIN = _tiff(crs=None)
 
 
-def answers(head: Answer, get: Answer | None = None) -> tuple[object, list[str]]:
+def answers(head: Answer, get: Answer | None = None, href: str = HREF) -> tuple[object, list[str]]:
     asked: list[str] = []
     head_answer = head
 
     async def fetch(url: str, *, head: bool = False, first: int | None = None) -> Answer:
-        assert url == HREF
+        assert url == href
         if head:
             asked.append("head")
             return head_answer
@@ -63,9 +63,10 @@ def answers(head: Answer, get: Answer | None = None) -> tuple[object, list[str]]
     return fetch, asked
 
 
-def probe(head: Answer, get: Answer | None = None, rules: DisplayRules = RULES) -> tuple[Draft | Note, list[str]]:
-    fetch, asked = answers(head, get)
-    return asyncio.run(probe_raster_file({"href": HREF, "format": "TIFF"}, PROFILE, fetch, rules=rules)), asked
+def probe(head: Answer, get: Answer | None = None, rules: DisplayRules = RULES,
+          href: str = HREF) -> tuple[Draft | Note, list[str]]:
+    fetch, asked = answers(head, get, href)
+    return asyncio.run(probe_raster_file({"href": href, "format": "TIFF"}, PROFILE, fetch, rules=rules)), asked
 
 
 def ok(content_type: str | None = "image/tiff", size: int | None = 4_000_000, **extra: str) -> Answer:
@@ -93,6 +94,14 @@ def test_a_cog_from_a_server_with_range_is_read_directly() -> None:
     assert isinstance(found, Draft) and found.raster == RasterDraft("direct", "cog", 4_000_000)
     assert (found.address.kind, found.address.endpoint, found.address.legend) == (DisplayKind.RASTER, HREF, "style")
     assert asked == ["head", "get:16384"]
+
+
+@pytest.mark.parametrize("href", ["https://data.example.org/files/dem.php?id=7", "https://data.example.org/dem.jpg",
+                                  "https://data.example.org/dem.tif/download"])
+def test_a_cog_at_an_address_gdal_does_not_read_in_place_is_converted(href: str) -> None:
+    """GDAL reads in place only `.tif` and `.tiff` (`gateway.gdal.ALLOWED_EXTENSIONS`); the query does not count."""
+    found, _ = probe(ok(), part(COG), href=href)
+    assert isinstance(found, Draft) and found.raster == RasterDraft("convert", "cog", 4_000_000)
 
 
 def test_a_cog_from_a_server_without_range_is_converted() -> None:
