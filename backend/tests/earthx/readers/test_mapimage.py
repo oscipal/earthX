@@ -169,3 +169,19 @@ async def test_shared_turns_that_fail_are_no_answer_for_this_tile() -> None:
         await reader.fetch(URL, HOSTS)
     await reader.aclose()
     assert raised.value.reason == "coordinator"
+
+
+async def test_a_reader_that_does_not_retry_asks_a_failing_source_once() -> None:
+    """The query of a click keeps the rhythm of its host: no second try after a ``503`` (A13 §4.3)."""
+    calls: list[str] = []
+
+    def failing(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        calls.append(request.url.path)
+        return httpx.Response(503)
+
+    reader = MapImageReader(_Gateways(failing), retry=False)
+    assert (await reader.fetch(URL, HOSTS)).status == 503
+    await reader.aclose()
+    assert len(calls) == 1

@@ -30,6 +30,7 @@ from earthx.gateway import (
 )
 
 __all__ = [
+    "INFO_DEADLINE_S",
     "INFO_READ_TIMEOUT_S",
     "MAX_IMAGE_BYTES",
     "MapImage",
@@ -42,8 +43,10 @@ __all__ = [
 MAX_IMAGE_BYTES = 2 * 1024 * 1024
 #: How long a tile may read.
 TILE_READ_TIMEOUT_S = 15.0
-#: How long the query of a click may read (A13 §4.2); a tile reads for 15 s.
+#: How long the query of a click may read (A13 §4.2).
 INFO_READ_TIMEOUT_S = 10.0
+#: All the query may take, waiting for the shared turn of the host and its places included.
+INFO_DEADLINE_S = 15.0
 #: How long a gateway replaced by a new set of hosts stays open for the requests still on it.
 LINGER_S = 60.0
 
@@ -111,7 +114,8 @@ def _reason(error: GatewayError) -> str:
 
 
 class MapImageReader:
-    """Fetches map images; one gateway per set of hosts, replaced when the set grows or shrinks."""
+    """Fetches map images; one gateway per set of hosts, replaced when the set grows or shrinks. ``retry=False`` for a
+    caller whose request must not be repeated (the query of a click keeps the rhythm of its host, A13 §4.3)."""
 
     def __init__(
         self,
@@ -119,10 +123,12 @@ class MapImageReader:
         policy_for: Callable[[frozenset[str]], Policy] = map_image_policy,
         *,
         linger_s: float = LINGER_S,
+        retry: bool = True,
     ) -> None:
         self._make = make_gateway
         self._policy_for = policy_for
         self._linger = linger_s
+        self._retry = retry
         self._current: tuple[frozenset[str], Gateway] | None = None
         self._closing: dict[asyncio.Task[None], Gateway] = {}
         self._lock = asyncio.Lock()
@@ -146,7 +152,7 @@ class MapImageReader:
         """The answer of the source to ``url``, through a gateway that may reach ``hosts`` and nothing else."""
         gateway = await self._gateway(hosts)
         try:
-            response = await gateway.get(url, retry=True)
+            response = await gateway.get(url, retry=self._retry)
         except UpstreamError as error:
             return MapImage(error.status_code, None, b"")
         except GatewayError as error:

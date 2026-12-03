@@ -591,7 +591,8 @@ def _servable(
         legend = row[8] if row[8] == "style" or (row[8] and _host(row[8]) not in blocked_hosts) else None
         # The query of a click (A13 §4.1, §5): only a block that passed the trial request, and only under the tier
         # ``display`` (K5 allows the unchanged image alone, F1 = 1); a tier that lost the query leaves the fields empty.
-        asks = row[19] == "offered" and tier is DisplayTier.DISPLAY and kind is DisplayKind.MAP_WMS
+        asks = (row[19] == "offered" and tier is DisplayTier.DISPLAY and kind is DisplayKind.MAP_WMS
+                and row[16] is not None and _host(row[16]) == host)
         found[row[0]] = BlockAddress(kind, row[2], row[3], row[4], row[5], row[6], row[7], legend, _box(row[9:13]),
                                      row[13], row[14], *(row[16:19] if asks else (None, None, None)))
     return found
@@ -668,7 +669,7 @@ def servable_blocks(
 async def servable_block(
     conn: Any, dataset_id: str, terms: Mapping[str, LicenceTerm], rules: DisplayRules, blocked_hosts: Collection[str]
 ) -> BlockAddress | Literal["gone"] | None:
-    """The block of one entry for the tile and legend routes of A3, on an async connection of ``api``: by the rule of
+    """The block of one entry for the tile, legend and click routes (A3, A13), on an async connection of ``api``: by the rule of
     :func:`servable_blocks`; ``"gone"`` for a tombstone (``410``), ``None`` where nothing may be served (``404``)."""
     async with conn.cursor() as cur:
         await cur.execute("SELECT state FROM public.earthx_listed_entry WHERE dataset_id = %s", (dataset_id,))

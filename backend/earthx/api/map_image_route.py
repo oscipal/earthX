@@ -45,7 +45,14 @@ from earthx.catalog.listed import BlockScope, load_blocked
 from earthx.catalog.source_hosts import PostgresHostCoordinator
 from earthx.catalog.sources import read_sources
 from earthx.gateway import Gateway, Policy, host_of
-from earthx.readers.mapimage import INFO_READ_TIMEOUT_S, MapImage, MapImageReader, MapImageUnavailable, map_image_policy
+from earthx.readers.mapimage import (
+    INFO_DEADLINE_S,
+    INFO_READ_TIMEOUT_S,
+    MapImage,
+    MapImageReader,
+    MapImageUnavailable,
+    map_image_policy,
+)
 
 __all__ = ["HOSTS_TTL_S", "MapImages", "open_map_images", "router"]
 
@@ -109,7 +116,8 @@ class MapImages:
         """The query of a click: within the number of queries at once, after the turn of its host, through the reader
         of the query. ``MapImageUnavailable`` with ``retry_after_s`` where it would have to wait longer than the rules
         allow (``429``, no request to the source)."""
-        assert self.info_reader is not None and self.turns is not None
+        if self.info_reader is None or self.turns is None:
+            raise MapImageUnavailable("no_info_reader")
         if self._asking >= self.rules.info_concurrent:
             raise MapImageUnavailable("busy", 1.0)
         self._asking += 1
@@ -123,10 +131,13 @@ class MapImages:
                 raise MapImageUnavailable("rhythm", float(max(1, math.ceil(wait))))
             if wait > 0:
                 await self.sleep(wait)
-            return await self.info_reader.fetch(url, hosts)
+            async with asyncio.timeout(INFO_DEADLINE_S):
+                return await self.info_reader.fetch(url, hosts)
         except MapImageUnavailable:
             raise
-        except Exception:  # the shared turns (Postgres) failed: no answer for this click, the next one asks again
+        except TimeoutError:
+            raise MapImageUnavailable("timeout") from None
+        except Exception:  # the shared turns or the allowlist (Postgres) failed: no answer for this click, the next one asks
             raise MapImageUnavailable("coordinator") from None
         finally:
             self._asking -= 1
@@ -198,7 +209,7 @@ async def open_map_images(pool: object, host_limits: Mapping[str, HostLimit]) ->
 
     coordinator = _SharedTurns()
     reader = MapImageReader(lambda p: Gateway(p, coordinator=coordinator), policy)
-    info_reader = MapImageReader(lambda p: Gateway(p, coordinator=coordinator), info_policy)
+    info_reader = MapImageReader(lambda p: Gateway(p, coordinator=coordinator), info_policy, retry=False)
     try:
         yield MapImages(pool, terms, rules, blocked, reader, info_reader=info_reader, turns=coordinator)
     finally:

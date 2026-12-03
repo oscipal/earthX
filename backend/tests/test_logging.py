@@ -508,6 +508,8 @@ class TestAJobIdentifierIsNotLogged:
             ("/listed/govdata-6f1c/legend", "/listed/{listedID}/legend"),
             ("/listed/govdata-6f1c/info/12/2140/1420/17/230", "/listed/{listedID}/info/{z}/{x}/{y}/{i}/{j}"),
             ("/listed//govdata-6f1c/info/12/2140", "/listed/{listedID}/info/{z}/{x}/{y}/{i}/{j}"),
+            ("/listed/govdata-6f1c/info/1//2/3/4/5", "/listed/{listedID}/info/{z}/{x}/{y}/{i}/{j}"),
+            ("/listed/govdata-6f1c/info/1/2/3/4/5/6/7", "/listed/{listedID}/info/{z}/{x}/{y}/{i}/{j}"),
             ("/listed/govdata-6f1c/vector/12/2140/1420.mvt", "/listed/{listedID}/vector/{z}/{x}/{y}.mvt"),
             ("/listed//govdata-6f1c/vector/12", "/listed/{listedID}/vector/{z}/{x}/{y}.mvt"),
             ("/listed/govdata-6f1c/style", "/listed/{listedID}/style"),

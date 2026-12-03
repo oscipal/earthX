@@ -6,11 +6,13 @@ The address comes from the block alone (``WmsRequest.info``); the browser gives 
 word of it goes on, so neither an error text of a service nor markup of a source ever reaches a browser: the route
 sends rows of text, nothing else. A place below or above the zoom levels of the block, or outside its extent, is asked of
 no one. A source that has nothing at the place is a fact (``features: []``), not a failure. Nothing of the place is kept:
-no cache here, and the time a browser may keep the answer is what the source allows (A13 §4.4).
+no cache here, and the time a browser may keep the answer is what the source allows, for that browser alone
+(``private``, A13 §4.4).
 """
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
@@ -58,8 +60,17 @@ async def feature_info(
         if error.retry_after_s is not None:
             return Refused(429, error.reason, error.retry_after_s)
         return Refused(502, error.reason)
-    info = read_info(answer.status, answer.content_type, answer.body,
-                     max_bytes=rules.max_info_bytes, count=rules.info_feature_count)
+    try:
+        # Off the event loop: the answer is a stranger's text of up to ``max_info_bytes``, and a reader may take long on it.
+        info = await asyncio.to_thread(read_info, answer.status, answer.content_type, answer.body,
+                                       max_bytes=rules.max_info_bytes, count=rules.info_feature_count)
+    except Exception:  # whatever a source writes, the browser gets a code, never a trace
+        return Refused(502, "info_unparsed")
     if isinstance(info, str):
         return Refused(502, info)
-    return InfoServed(info.as_json(), cache_control(answer.cache_control, answer.age))
+    return InfoServed(info.as_json(), _private(cache_control(answer.cache_control, answer.age)))
+
+
+def _private(value: str) -> str:
+    """The place of a click is not for a cache shared between users: the source's time, for the browser alone."""
+    return value if value in ("no-cache", "no-store") or value.startswith("private") else f"private, {value}"

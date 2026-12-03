@@ -62,7 +62,7 @@ _RESULT_PATH = re.compile(r"(/results/)/*[^/]+")
 # route only. The legend names the entry alone.
 _LISTED_MAP_PATH = re.compile(r"(/listed/)/*[^/]+(/map)(?:/[^/]*){0,3}")
 # A13: the same for the click, which names the entry, the tile and the pixel someone asked about.
-_LISTED_INFO_PATH = re.compile(r"(/listed/)/*[^/]+(/info)(?:/[^/]*){0,5}")
+_LISTED_INFO_PATH = re.compile(r"(/listed/)/*[^/]+(/info)(?:/.*)?$")
 _LISTED_LEGEND_PATH = re.compile(r"(/listed/)/*[^/]+(/legend)")
 # A4: the same for the tile and the style of a vector block.
 _LISTED_VECTOR_PATH = re.compile(r"(/listed/)/*[^/]+(/vector)(?:/[^/]*){0,3}")

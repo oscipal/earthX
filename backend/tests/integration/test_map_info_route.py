@@ -17,8 +17,11 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from earthx.access.feature_info import feature_info
+from earthx.access.map_images import Refused
 from earthx.api.map_image_route import MapImages, router
 from earthx.catalog.display import DisplayRules
+from earthx.catalog.display_tiles import Tile
 from earthx.logging import RequestIdMiddleware
 from earthx.readers.mapimage import MapImage, MapImageUnavailable
 from tests.integration.listed_rows import AsyncFace
@@ -101,7 +104,7 @@ def test_an_offered_block_answers_with_rows_and_nothing_of_the_source(conn: psyc
     assert response.status_code == 200
     assert response.json() == {"features": [{"layer": "rivers", "rows": [
         {"name": "name", "value": "Example Brook"}, {"name": "length_km", "value": "12.5"}, {"name": "class", "value": ""}]}]}
-    assert response.headers["x-earthx-source"] == "service" and response.headers["cache-control"] == "max-age=60"
+    assert response.headers["x-earthx-source"] == "service" and response.headers["cache-control"] == "private, max-age=60"
     url, hosts = rig.reader.asked[0]
     assert url.startswith(f"https://{HOST}/ows?") and "map=/srv/water.map" in url
     for key in ("QUERY_LAYERS=rivers,lakes", "INFO_FORMAT=application/json", "FEATURE_COUNT=5", "I=17", "J=230", "WIDTH=256"):
@@ -207,25 +210,48 @@ def test_a_place_off_the_grid_or_the_tile_is_not_found(conn: psycopg.Connection,
     assert rig.get(place).status_code in (404, 422) and rig.reader.asked == [] and rig.turns.taken == []
 
 
-@pytest.mark.parametrize(
-    ("answer", "reason"),
-    [
-        (MapImage(200, "text/xml", (FIXTURES / "exception.xml").read_bytes()), "service_exception"),
-        (MapImage(200, "application/json", (FIXTURES / "exception.xml").read_bytes()), "service_exception"),
-        (MapImage(500, None, b""), "http_500"),
-        (MapImage(404, None, b""), "http_404"),
-        (MapImage(200, "image/png", b"\x89PNG\r\n\x1a\n"), "info_type"),
-        (MapImage(200, "application/json", b"not json at all"), "info_unparsed"),
-        (MapImage(200, "application/json", b"{" * 50 + b"}" * 50), "info_unparsed"),
-        (MapImage(200, "application/json", b" " * (1024 * 1024 + 1)), "too_large"),
-        (MapImageUnavailable("robots"), "robots"),
-        (MapImageUnavailable("too_large"), "too_large"),
-        (MapImageUnavailable("host_resting"), "host_resting"),
-        (MapImageUnavailable("timeout"), "timeout"),
-    ],
-)
+_BAD_ANSWERS = [
+    (MapImage(200, "text/xml", (FIXTURES / "exception.xml").read_bytes()), "service_exception"),
+    (MapImage(200, "application/json", (FIXTURES / "exception.xml").read_bytes()), "service_exception"),
+    (MapImage(500, None, b""), "http_500"),
+    (MapImage(404, None, b""), "http_404"),
+    (MapImage(429, None, b""), "http_429"),
+    (MapImage(200, "image/png", b"\x89PNG\r\n\x1a\n"), "info_type"),
+    (MapImage(200, "application/json", b"not json at all"), "info_unparsed"),
+    (MapImage(200, "application/json", b"[" * 50 + b"]" * 50), "info_unparsed"),
+    (MapImage(200, "text/plain", b"free text, no pairs"), "info_unparsed"),
+    (MapImage(200, "text/xml; charset=utf-7", b"<a>+2AA-</a>"), "info_unparsed"),
+    (MapImage(200, "application/json", b" " * (1024 * 1024 + 1)), "too_large"),
+    (MapImageUnavailable("robots"), "robots"),
+    (MapImageUnavailable("too_large"), "too_large"),
+    (MapImageUnavailable("host_resting"), "host_resting"),
+    (MapImageUnavailable("timeout"), "timeout"),
+]
+
+
+@pytest.mark.parametrize(("answer", "reason"), _BAD_ANSWERS)
+def test_a_source_that_gave_nothing_to_read_is_a_code_with_its_reason(
+    answer: MapImage | MapImageUnavailable, reason: str
+) -> None:
+    from earthx.catalog.display import DisplayKind  # noqa: PLC0415
+    from earthx.catalog.display_tiles import BlockAddress  # noqa: PLC0415
+
+    block = BlockAddress(DisplayKind.MAP_WMS, f"https://{HOST}/ows?SERVICE=WMS&VERSION=1.3.0", "1.3.0", "rivers",
+                         info_endpoint=f"https://{HOST}/ows?SERVICE=WMS&VERSION=1.3.0", info_layers="rivers",
+                         info_format="application/json")
+
+    async def fetch(url: str) -> MapImage:
+        if isinstance(answer, MapImageUnavailable):
+            raise answer
+        return answer
+
+    result = asyncio.run(feature_info(block, Tile(10, 544, 355), 1, 1, fetch, RULES))
+    assert result == Refused(502, reason)
+
+
+@pytest.mark.parametrize(("answer", "_"), _BAD_ANSWERS)
 def test_a_source_that_gave_nothing_to_read_is_bad_gateway_without_its_words(
-    conn: psycopg.Connection, answer: MapImage | MapImageUnavailable, reason: str, caplog: pytest.LogCaptureFixture
+    conn: psycopg.Connection, answer: MapImage | MapImageUnavailable, _: str, caplog: pytest.LogCaptureFixture
 ) -> None:
     _offered(conn)
     with caplog.at_level("DEBUG"):
@@ -233,7 +259,18 @@ def test_a_source_that_gave_nothing_to_read_is_bad_gateway_without_its_words(
     assert response.status_code == 502 and response.content == b""
     assert "secret layer text" not in response.text and "ServiceException" not in response.text
     assert "secret layer text" not in caplog.text and HOST not in caplog.text
-    assert reason  # the code is for the numbers of the run; the route sends none to a browser
+
+
+def test_a_reader_that_breaks_on_an_answer_is_bad_gateway_not_a_trace(
+    conn: psycopg.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def breaks(*args: object, **kwargs: object) -> None:
+        raise UnicodeEncodeError("utf-8", "\ud800", 0, 1, "surrogates not allowed")
+
+    monkeypatch.setattr("earthx.access.feature_info.read_info", breaks)
+    _offered(conn)
+    response = _rig(conn).get()
+    assert response.status_code == 502 and response.content == b""
 
 
 def test_a_crowded_host_is_told_to_wait_and_is_not_asked(conn: psycopg.Connection) -> None:
@@ -353,3 +390,74 @@ def test_the_click_has_a_reader_of_its_own_policy_and_shares_the_turns_of_the_ti
 
     tile, click, shared = asyncio.run(run())
     assert tile == (2 * 1024 * 1024, 15.0) and click == (RULES.max_info_bytes, 10.0) and shared
+
+
+def test_a_crowd_in_the_process_is_told_to_wait_a_second_and_asks_no_one(conn: psycopg.Connection) -> None:
+    _offered(conn)
+    rig = _rig(conn, rules=replace(RULES, info_concurrent=0))
+    response = rig.get()
+    assert response.status_code == 429 and response.headers["retry-after"] == "1"
+    assert rig.reader.asked == [] and rig.turns.taken == []
+
+
+def test_a_turn_exactly_at_the_longest_wait_is_still_waited_for(conn: psycopg.Connection) -> None:
+    _offered(conn)
+    rig = _rig(conn, turns=_Turns(wait=2.0))
+    assert rig.get().status_code == 200 and rig.slept == [2.0]
+
+
+def test_what_the_browser_adds_to_the_address_changes_nothing_of_the_query(conn: psycopg.Connection) -> None:
+    _offered(conn)
+    rig = _rig(conn)
+    plain = rig.get()
+    tricked = rig.client.get(f"/listed/entry-a/info/{INSIDE}?I=999&QUERY_LAYERS=x&url=https://elsewhere.example.net/&BBOX=0")
+    assert plain.status_code == tricked.status_code == 200
+    assert rig.reader.asked[0] == rig.reader.asked[1] and "elsewhere" not in rig.reader.asked[1][0]
+
+
+def test_an_identifier_over_the_longest_is_not_found(conn: psycopg.Connection) -> None:
+    _offered(conn)
+    rig = _rig(conn)
+    assert rig.get(entry="x" * 257).status_code == 404 and rig.reader.asked == []
+
+
+def test_the_query_never_waits_longer_than_its_deadline(conn: psycopg.Connection, monkeypatch: pytest.MonkeyPatch) -> None:
+    class Hangs(_Reader):
+        async def fetch(self, url: str, hosts: frozenset[str]) -> MapImage:
+            await asyncio.sleep(60)
+            return GEOJSON
+
+    monkeypatch.setattr("earthx.api.map_image_route.INFO_DEADLINE_S", 0.05)
+    _offered(conn)
+    response = _rig(conn, Hangs()).get()
+    assert response.status_code == 502 and response.content == b""
+
+
+def test_a_click_that_is_given_up_gives_its_place_back() -> None:
+    started = asyncio.Event()
+
+    class Slow:
+        async def fetch(self, url: str, hosts: frozenset[str]) -> MapImage:
+            started.set()
+            await asyncio.sleep(60)
+            return GEOJSON
+
+    async def run() -> int:
+        service = _service(1, Slow())
+        task = asyncio.create_task(service.ask(f"https://{HOST}/ows?x=1"))
+        await started.wait()
+        assert service._asking == 1
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        return service._asking
+
+    assert asyncio.run(run()) == 0
+
+
+@pytest.mark.parametrize("host", ["maps.example.org", "xn--mnchen-3ya.example.org", "a" * 63 + ".example.org"])
+def test_the_key_of_the_turn_of_queries_is_a_name_the_coordinator_takes(host: str) -> None:
+    from earthx.api.map_image_route import info_key  # noqa: PLC0415
+    from earthx.gateway import normalize_host  # noqa: PLC0415
+
+    assert normalize_host(info_key(host)) == f"{host}.info.invalid"
