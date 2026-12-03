@@ -27,6 +27,8 @@ import type { BandClass } from '../bandClasses';
 import { datasetsFrom, maturityLabel, type DatasetOption } from '../datasets';
 import { CATALOGUE_ID } from '../dock';
 import { mapImageOf, SHOW_ON_MAP, WMS_KIND } from '../mapImage';
+import { formatCount } from '../numberFormat';
+import { MAX_WMS } from '../preferences';
 import { MAP_IMAGES_TITLE } from '../mapImageHits';
 import { vectorOf } from '../vector';
 import { useAppStore } from '../store';
@@ -92,12 +94,23 @@ function ShowOnMap({ dataset }: { dataset: DatasetOption }) {
 
 // "Add" or "Remove" of a single WMS (A12e, E3): wherever the entry is listed, in the group "WMS", in the group of its theme and in the hits (F4).
 // "Remove" waits while a search with it runs, as for a dataset.
+// "Add" is locked at the limit, with the reason in its tooltip (F10).
 function WmsAction({ dataset }: { dataset: DatasetOption }) {
   const added = useAppStore((s) => s.wmsAdded.some((x) => x.id === dataset.id));
+  const full = useAppStore((s) => s.wmsAdded.length >= MAX_WMS);
   const pickedWhileBusy = useAppStore((s) => s.wmsPickedIds.includes(dataset.id) && (s.searching || s.sceneLookupLoading));
   const add = useAppStore((s) => s.addWms);
   const remove = useAppStore((s) => s.removeWms);
-  return <AddOrRemove name={dataset.title} added={added} busy={pickedWhileBusy} onAdd={() => add({ id: dataset.id, title: dataset.title })} onRemove={() => remove(dataset.id)} />;
+  return (
+    <AddOrRemove
+      name={dataset.title}
+      added={added}
+      busy={pickedWhileBusy}
+      blocked={full ? TOO_MANY_WMS : null}
+      onAdd={() => add({ id: dataset.id, title: dataset.title })}
+      onRemove={() => remove(dataset.id)}
+    />
+  );
 }
 
 // "Add", "Remove", or the link to the source of a dataset that needs an account (W0); a listed entry its source and, with a map
@@ -259,9 +272,24 @@ const SEARCH_DELAY = 300;
 // The longest text the search takes (`catalog.search.MAX_QUERY_CHARS`).
 const MAX_SEARCH_CHARS = 200;
 
-// "Add" or "Remove" of an entry of "Search and area" that is not a dataset: the tile "WMS" and a single WMS. Locked while a search with it runs.
-function AddOrRemove({ name, added, busy, onAdd, onRemove }: { name: string; added: boolean; busy: boolean; onAdd: () => void; onRemove: () => void }) {
-  const reason = added && busy ? 'Wait until the search is finished' : null;
+// "Add" or "Remove" of an entry of "Search and area" that is not a dataset: the tile "WMS" and a single WMS. "Remove" is locked while a search
+// with it runs, "Add" where `blocked` gives a reason.
+function AddOrRemove({
+  name,
+  added,
+  busy,
+  blocked = null,
+  onAdd,
+  onRemove,
+}: {
+  name: string;
+  added: boolean;
+  busy: boolean;
+  blocked?: string | null;
+  onAdd: () => void;
+  onRemove: () => void;
+}) {
+  const reason = added ? (busy ? 'Wait until the search is finished' : null) : blocked;
   return (
     <button
       type="button"
@@ -281,6 +309,9 @@ function AddOrRemove({ name, added, busy, onAdd, onRemove }: { name: string; add
     </button>
   );
 }
+
+// Why "Add" of a single WMS is locked: as many as the search takes by `ids`.
+const TOO_MANY_WMS = `At most ${formatCount(MAX_WMS)} WMS in Search and area`;
 
 // What a WMS is, in the details of the row "WMS" (A12e, F3).
 const WMS_DESCRIPTION =

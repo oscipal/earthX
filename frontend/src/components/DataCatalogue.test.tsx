@@ -748,6 +748,24 @@ describe('the group "WMS" (A12e)', () => {
     expect(remove().textContent).toBe('Add');
   });
 
+  it('locks "Add" with its reason at 1,000 single WMS and still lets one of them be removed', () => {
+    const many = Array.from({ length: 1000 }, (_, i) => ({ id: `wms-${i}`, title: `WMS ${i}` }));
+    act(() => useAppStore.setState({ wmsAdded: many }));
+    const add = addOf(entry('Rivers map'));
+    expect(add.textContent).toBe('Add');
+    expect(add.getAttribute('aria-disabled')).toBe('true');
+    expect(add.getAttribute('data-tip')).toBe('At most 1,000 WMS in Search and area');
+    click(add);
+    expect(useAppStore.getState().wmsAdded).toHaveLength(1000);
+    act(() => useAppStore.setState({ wmsAdded: [...many.slice(1), { id: 'rivers', title: 'Rivers map' }] }));
+    const remove = addOf(entry('Rivers map'));
+    expect(remove.textContent).toBe('Remove');
+    expect(remove.hasAttribute('aria-disabled')).toBe(false);
+    click(remove);
+    expect(useAppStore.getState().wmsAdded).toHaveLength(999);
+    expect(addOf(entry('Rivers map')).hasAttribute('aria-disabled')).toBe(false);
+  });
+
   it('stays with "Addable only", while the other listed entries go', async () => {
     act(() => useAppStore.setState({ catalogueFilter: { bySearchPanel: false, addableOnly: true, region: '', from: '', to: '', category: '' } }));
     await act(async () => {});
