@@ -15,7 +15,7 @@
   WFS/OAPIF (A4 F6 = 1, Otto 01.12.2026; `projektplan.md` §4). A12c steht für die Vektoren in der Suche
   (`a12-anzeige-in-der-suche.md` §6, §8). Beide sind bisher ohne Plan. Dieser Plan füllt beide; eine neue Nummer
   braucht es nicht. Die Nachfolgenummer A14 bleibt frei.
-- **Autonomiestufe dieses Plans:** C, nur Dokumente.
+- **Autonomiestufe dieses Plans:** C, nur Dokumente. Draft-PR [#513](https://github.com/oscipal/earthX/pull/513).
   - Geändert sind nur dieser Plan und eine Zeile im Entscheidungslog.
   - Unverändert bleiben `backend/`, `frontend/`, `scripts/`, Migrationen, Registry, Fixtures, `adr/0039`, der
     Leitfaden, die Pläne A4, A12 und A13, `projektplan.md`, `.github/`, `.claude/` und `CLAUDE.md`.
@@ -553,7 +553,7 @@ Datei, K5, ohne Lizenz, WMS mit Block) und gab je Fall die erwartete Zeile. Die 
 Aufruf aus dem Wurzelverzeichnis:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr NNN -Name a4b-bestand
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 513 -Name a4b-bestand
 ```
 
 <!-- local-check:a4b-bestand -->
