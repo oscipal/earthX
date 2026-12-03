@@ -14,7 +14,7 @@
 - **Nummern:** **A4b** und **A12c** sind schon vergeben, und zwar genau für diesen Inhalt. A4b steht für die Dienste
   WFS/OAPIF (A4 F6 = 1, Otto 01.12.2026; `projektplan.md` §4). A12c steht für die Vektoren in der Suche
   (`a12-anzeige-in-der-suche.md` §6, §8). Beide sind bisher ohne Plan. Dieser Plan füllt beide; eine neue Nummer
-  braucht es nicht. Die Nachfolgenummer A14 bleibt frei.
+  braucht es nicht. A14 ist inzwischen für die Raster-Dateien vergeben (`a14-raster-dateien.md`).
 - **Stand 03.12.2026:** Otto hat F1–F9 beantwortet, alle mit 1; F1 und F2 mit Zusatz (§13a). Die Zahlen aus
   `a4b-bestand` stehen in §9a (fünf von acht Dateien). Noch ist kein Vektor importiert: Der erste Harvest nach A4 steht aus.
 - **Autonomiestufe dieses Plans:** C, nur Dokumente. Draft-PR [#513](https://github.com/oscipal/earthX/pull/513).
