@@ -1005,7 +1005,7 @@ Die Ebene trägt die Marke ihrer Art: „WMS“ bei `map_wms`; eine andere Art b
 - **PR 1, Regel (Otto 17.11.2026, Nachtrag 02.12.2026):** so direkt wie möglich, Viewer oder Download, sonst die Seite des Datensatzes. **Ein
   Maschinen-Endpunkt ist nie „Source“:** CSW (Pfad `csw`, `service=csw`, `request=GetRecords`, `GetRecordById`, `outputSchema`), Capabilities
   (`request=GetCapabilities`, `service=wms|wmts|wfs|wcs`, OGC-Pfade), reine XML-Antworten (ISO 19139, Endung `.xml`/`.rdf`, Format-Parameter
-  `xml`/`rdf`), dazu seit dem 03.12.2026 Kennungen, die erst auf Metadaten weiterleiten (mindestens `registry.gdi-de.org/id/…`, §10d.4).
+  `xml`/`rdf`), dazu seit dem 03.12.2026 Kennungen, die erst auf Metadaten weiterleiten (`registry.gdi-de.org/id/…`, `geoportal.sachsen.de/md/…`, §10d.4).
   Eine Stelle, `machine_endpoint` in `discovery/links.py`, gilt für jeden Rang und jede Quelle; die Liste aus dem Nachtrag vom
   23.11.2026 (`api_pattern`) geht darin auf. **Rückfall** ist die Seite des Datensatzes im Portal, aus dem geerntet wurde (Rang 3, `catalog_page`).
   Die Seite im Portal prüft die Regel nicht: Ihre Form steht je Quelle in `catalog_page`, eine Entscheidung in Git;
@@ -1025,8 +1025,8 @@ Die Ebene trägt die Marke ihrer Art: „WMS“ bei `map_wms`; eine andere Art b
 
 **Zweck (E5):** Zählt auf deinem Bestand, wie viele gelistete Einträge heute einen Link „Source“ haben, der ein Maschinen-Endpunkt oder eine Kennung
 mit Weiterleitung auf Metadaten ist, je Quelle, Rang des Links und Art, und wie viele davon einen sichtbaren WMS-Block haben. Seit dem Nachtrag vom
-03.12.2026 nennt er dazu die 20 häufigsten Hosts der Links „Source“ mit ihrem ersten Pfadstück, damit weitere Auflöser wie `registry.gdi-de.org/id/`
-auffallen. Er läuft auf dem Stand vor dem nächsten Harvest und liest nur. Die Ausgabe nennt Zahlen, Namen der Quellen (`govdata` usw.), Arten, Hosts
+03.12.2026 nennt er dazu die 20 häufigsten Hosts der Links „Source“ mit ihrem ersten Pfadstück und (F15) die 20 häufigsten Paare aus Host des Links
+und Host nach den Weiterleitungen der Linkprüfung (`earthx_link_check.final_host`), damit weitere Auflöser wie `registry.gdi-de.org/id/` auffallen. Er läuft auf dem Stand vor dem nächsten Harvest und liest nur. Die Ausgabe nennt Zahlen, Namen der Quellen (`govdata` usw.), Arten, Hosts
 und erste Pfadstücke; ein Pfadstück, das eine Kennung sein kann (Ziffern und länger als drei Zeichen, länger als 40 Zeichen oder mit `%`, `.`, `=`,
 `;`), steht als `/{id}`. Keine Kennung, keine volle Adresse.
 
@@ -1041,10 +1041,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -P
 $ErrorActionPreference = 'Continue'
 Remove-Item -LiteralPath (Join-Path $out 'links.csv') -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath (Join-Path $out 'hosts.csv') -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath (Join-Path $out 'redirects.csv') -ErrorAction SilentlyContinue
 $psql = 'PGPASSWORD=$POSTGRES_PASSWORD psql -h postgres -X -q -v ON_ERROR_STOP=1 -U $POSTGRES_USER -d $POSTGRES_DB -A -F , -P footer=off'
 $base = @'
 WITH l AS (
-  SELECT e.source_id, e.state,
+  SELECT e.dataset_id, e.source_id, e.state,
          coalesce(e.content #>> '{earthx:listing,source_rank}', '-') AS link_rank,
          coalesce(e.content #>> '{earthx:listing,source_url}',
                   (SELECT x ->> 'href' FROM jsonb_array_elements(e.content -> 'links') x WHERE x ->> 'rel' = 'via' LIMIT 1)) AS url,
@@ -1058,7 +1059,7 @@ $links = $base + @'
 , k AS (
   SELECT source_id, state, link_rank, wms,
          CASE WHEN url IS NULL THEN 'none'
-              WHEN url ~* '^https?://registry[.]gdi-de[.]org/id/' THEN 'resolver'
+              WHEN url ~* '^https?://(registry[.]gdi-de[.]org/id/|geoportal[.]sachsen[.]de/md/)' THEN 'resolver'
               WHEN url ~* '/csw([/?]|$)|[?&]service=csw(&|$)|request=getrecords|getrecordbyid|outputschema=' THEN 'csw'
               WHEN url ~* 'request=getcapabilities|[?&]service=(wms|wmts|wfs|wcs)(&|$)|/(wms|wfs|wcs|wmts|ows)([/?]|$)' THEN 'capabilities'
               WHEN url ~* 'xml_iso19139|[.](xml|rdf)([?#]|$)|[?&](f|format|outputformat)=(xml|rdf|application/xml|text/xml)(&|$)' THEN 'xml'
@@ -1082,6 +1083,16 @@ SELECT host,
        count(*) AS entries, count(*) FILTER (WHERE wms) AS with_wms
 FROM h GROUP BY 1, 2 ORDER BY 3 DESC, 1, 2 LIMIT 20;
 '@
+$redirects = $base + @'
+, r AS (
+  SELECT lower(substring(l.url FROM '^https?://([^/?#:@]+)')) AS link_host, lower(c.final_host) AS final_host, l.wms
+  FROM l JOIN public.earthx_link_check c ON c.dataset_id = l.dataset_id AND c.url = l.url
+  WHERE c.final_host IS NOT NULL
+)
+SELECT link_host, final_host, count(*) AS entries, count(*) FILTER (WHERE wms) AS with_wms
+FROM r WHERE link_host IS DISTINCT FROM final_host
+GROUP BY 1, 2 ORDER BY 3 DESC, 1, 2 LIMIT 20;
+'@
 Write-Host 'Zaehle Links Source, die Maschinen-Endpunkte oder Kennungen mit Weiterleitung sind (psql) ...'
 $lines = $links | docker compose run --rm --no-deps -T --entrypoint sh postgres -c $psql
 if ($LASTEXITCODE -ne 0) { throw "psql endete mit Exit-Code $LASTEXITCODE" }
@@ -1103,21 +1114,28 @@ foreach ($row in @($lines | Select-Object -Skip 1)) {
 }
 $lines | ForEach-Object { Write-Host $_ }
 Write-Host ('Veroeffentlicht mit Endpunkt oder Kennung als Source: {0}, davon mit sichtbarem WMS: {1}' -f $published, $wms)
-Write-Host ('Kennungen mit Weiterleitung (registry.gdi-de.org/id): {0}, davon veroeffentlicht: {1}' -f $resolver, $resolverPublished)
+Write-Host ('Kennungen mit Weiterleitung (registry.gdi-de.org/id, geoportal.sachsen.de/md): {0}, davon veroeffentlicht: {1}' -f $resolver, $resolverPublished)
 Write-Host 'Die 20 haeufigsten Hosts der Links Source mit erstem Pfadstueck (psql) ...'
 $top = $hosts | docker compose run --rm --no-deps -T --entrypoint sh postgres -c $psql
 if ($LASTEXITCODE -ne 0) { throw "psql endete mit Exit-Code $LASTEXITCODE" }
 $top | Out-File -Encoding utf8 (Join-Path $out 'hosts.csv')
 $top | ForEach-Object { Write-Host $_ }
+Write-Host 'Die 20 haeufigsten Paare aus Host des Links und Host nach den Weiterleitungen der Linkpruefung (psql) ...'
+$moved = $redirects | docker compose run --rm --no-deps -T --entrypoint sh postgres -c $psql
+if ($LASTEXITCODE -ne 0) { throw "psql endete mit Exit-Code $LASTEXITCODE" }
+$moved | Out-File -Encoding utf8 (Join-Path $out 'redirects.csv')
+$moved | ForEach-Object { Write-Host $_ }
 ```
 <!-- /local-check -->
 
 Erwartet:
 
 - `links.csv` mit den Spalten `source_id,state,link_rank,kind,entries,with_wms`. `kind` ist `resolver` (Kennung mit Weiterleitung, heute
-  `registry.gdi-de.org/id/`), `csw`, `capabilities`, `xml`, `api` oder `none` (kein Link).
+  `registry.gdi-de.org/id/` und `geoportal.sachsen.de/md/`), `csw`, `capabilities`, `xml`, `api` oder `none` (kein Link).
 - `hosts.csv` mit den Spalten `host,path,entries,with_wms`: die 20 häufigsten Paare aus Host und erstem Pfadstück über alle Einträge außer
   `tombstone`/`superseded`, die einen Link haben.
+- `redirects.csv` mit den Spalten `link_host,final_host,entries,with_wms`: die 20 häufigsten Paare, bei denen die Linkprüfung der heutigen Adresse
+  auf einem anderen Host endete. Nur Hosts und Zahlen; ein Eintrag ohne Prüfung seiner heutigen Adresse zählt nicht.
 - Zwei Schlusszeilen: die veröffentlichten Einträge mit Endpunkt oder Kennung, und die Kennungen mit Weiterleitung (gesamt und veröffentlicht).
   Nach dem nächsten Harvest mit PR 1 sollen beide 0 sein; ein Rest wären Funde ohne gespeicherte Rohantwort oder Handeinträge.
 
@@ -1227,6 +1245,19 @@ Linkprüfung, wo beide verschieden sind, die 20 häufigsten.
 1. Ja, als dritte Ausgabe `redirects.csv`, nur Hosts und Zahlen **(Empfehlung)**
 2. Nein, die Host-Liste reicht
 
+**Antworten Ottos vom 03.12.2026 (F12 bis F15):**
+
+- **F12 = 1:** Ein neuer Host ist eine neue Entscheidung. Die Einträge, deren Link auf die Portalseite zurückfällt, gehen nach dem nächsten Harvest
+  mit PR 1 nach `in_review` und kommen mit dem nächsten Stapel von `govdata` zurück. `_STAYS` bleibt unverändert.
+- **F13 = 1:** `doi.org` bleibt „Source“; eine DOI ist kein Auflöser im Sinn der Regel.
+- **F14:** Otto hat einen Eintrag geöffnet: `geoportal.sachsen.de/md/…` zeigt XML. `geoportal.sachsen.de/md/` steht damit in `_METADATA_RESOLVERS`,
+  nur dieser Pfad. Andere Seiten des Geoportals Sachsen bleiben Seiten, ebenso die Links des Geoportals Brandenburg (zeigen eine Webseite). Die
+  1 054 Einträge (144 mit WMS) fallen beim nächsten Harvest auf die Seite im Portal zurück; wo dabei der Host wechselt, gilt F12.
+- **F15 = 1:** Der Block schreibt zusätzlich `redirects.csv` (oben). Was dort nach einem weiteren Auflöser aussieht, entscheidet Otto; ein neuer
+  Auflöser ist eine Zeile in `_METADATA_RESOLVERS`.
+- **Nächster Lauf:** vor dem Merge von PR 1 einmal mit der Fassung samt `redirects.csv`, nach dem ersten Harvest danach noch einmal; dann soll
+  `resolver` 0 sein.
+
 ### 10d.5 Fragen an Otto (A12e)
 
 **Antworten Ottos vom 03.12.2026:** F1 bis F6 je Option 1, wie gebaut. F7 hängt an Ottos Prüfung eines BEV-Eintrags: zeigt „Source“ eine Webseite,
@@ -1279,7 +1310,8 @@ und nennen die Nachbarn mit (§10d.1).
 - **Suche:** `ST_Intersects(d.search_area, AOI)` nach dem Vorfilter über den Index auf `search_extent`; `display: ["wms"]` neben `map`.
 - **Regel „Source“:** `api_pattern` heißt jetzt `machine_endpoint` und kennt drei Muster mehr (CSW mit `GetRecords`/`GetRecordById`/`service=csw`/
   `outputSchema`, Capabilities mit `request=GetCapabilities` oder `service=wms|wmts|wfs|wcs`, XML-Antworten mit `xml_iso19139` oder Endung `.xml`/`.rdf`),
-  am 03.12.2026 ein viertes vor allen: Kennungen der Auflöser in `_METADATA_RESOLVERS` (`registry.gdi-de.org/id/`). Sie gilt in jedem Extraktor auf
+  am 03.12.2026 ein viertes vor allen: Kennungen der Auflöser in `_METADATA_RESOLVERS` (`registry.gdi-de.org/id/`,
+  `geoportal.sachsen.de/md/`). Sie gilt in jedem Extraktor auf
   Rang 1 und 2. Der Bericht `--classify` zählt die neuen Muster mit.
 - **Tests:** `tests/integration/test_display_search_area.py` (Ottos Fälle (a) und (b) mit erfundenen Umrissen und mit den Umrissen aus `regions.json`,
   Untereinheit vor Staat, Quelle ohne Staat, Puffer, Fußabdruck neben der Region, kein Ausmaß, Notiz nur bei Änderung, Rückweg der Migration, falsche
