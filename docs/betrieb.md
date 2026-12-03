@@ -448,6 +448,8 @@ Hat `earthx` auf dem neuen Server eine andere UID, meldet das Skript den Besitze
 
 ## 10. Go-Live: Secrets und Einstellungen (für M6-13)
 
+**Reihenfolge, Fristen und Vorbedingungen aller Go-Live-Schritte:** `docs/go-live.md` (M6-13a). Die Abschnitte §10–§10.5 enthalten die Befehle; die Anleitung ordnet sie und nennt je Schritt die Nummer hier. Rückmeldungen gehen an die Sitzung von M6-13b.
+
 Nach M6-05 §8 (Server eingerichtet) und vor dem ersten Start (M6-07). M6-04 §6.2 Schritt 4 (Hash der Sperre) und 5 (`.env`) sind hier Schritt 7 und 4. Dauer geschätzt [A], aktive Arbeit rund 2,5 Stunden.
 
 | # | Schritt | Wo | Dauer |
@@ -589,7 +591,7 @@ Der `harvester` ruft mit `EARTHX_HARVESTER_SCHEDULE=on` ab dem ersten Start Quel
 | N1 | **Anzeigename und Crawler-Token fest** (Q1 = 1, getrennt am 02.12.2026, `docs/ENTSCHEIDUNGSLOG.md`): `EARTHX_PUBLIC_NAME` ist der Anzeigename auf der Seite (ein Buchstabe, dann Buchstaben, Ziffern, `.`, `_`, `-`; bis 32 Zeichen). `EARTHX_CRAWLER_AGENT` ist das Token im User-Agent und das, was Betreiber in `robots.txt` schreiben: nur `A`–`Z`, `a`–`z`, `_`, `-`, 1 bis 32 Zeichen, **kein Punkt** (RFC 9309 §2.2.1). Beide Werte nur als Variablen in `compose.env`, nicht im Repo, in Issues oder Rückmeldungen; `check-secrets.sh` prüft die Form. Das Token danach nicht mehr ohne Übergang ändern (§11); der Anzeigename darf sich ändern; er steht auch im Titel und in den Meta-Angaben von `index.html` (der Proxy setzt ihn bei jedem Aufruf escaped ein), in den Datensatz-Seiten und in den Texten der Downloads, so dass `api`, `tiler`, `worker` und `proxy` ihn brauchen (`compose.prod.yaml`) | Otto | Schritt 4 | — |
 | N2 | **Funktionsadresse** unter der Domain mit Weiterleitung an Ottos Postfach beim Registrar (Q3 = 1); Probe-Mail von einem fremden Konto. Ist die Weiterleitung nicht kostenlos: erst Rückfrage. Wert: `EARTHX_CONTACT` | Registrar | Schritt 4 | 15 min |
 | N3 | **Name des Servers** (Q6 = 2): eine Subdomain nur für den Server, nicht die Domain selbst; Wert `EARTHX_SERVER_NAME`. Beim Registrar `A` und `AAAA` dieses Namens auf die Adressen, mit denen der Server hinausgeht (unten). Kein Zertifikat, keine Seite unter diesem Namen | Registrar, Server | Schritt 4 | 10 min |
-| N4 | **Antwort des Hosters zu O4** liegt vor: Ist ein höflicher Harvest über Tausende Hosts mit den Regeln von Hetzner vereinbar (M6-Plan §11)? Ohne Antwort oder bei „nein“ kein Deploy mit Takt; Rückmeldung an M6-13 | Hetzner-Support | Schritt 19 | Wartezeit |
+| N4 | **Antwort des Hosters zu O4** liegt vor: Ist ein höflicher Harvest über Tausende Hosts mit den Regeln von Hetzner vereinbar (M6-Plan §11)? Ohne Antwort oder bei „nein“ kein Deploy mit Takt; Rückmeldung an M6-13. **Frist seit 03.12.2026: vor der Bestellung** (`docs/go-live.md` V2) | Hetzner-Support | Bestellung | Wartezeit |
 | N5 | **Reverse-DNS** in Robot (*Server* → *IPs*): PTR derselben IPv4 und IPv6 auf den Namen aus N3 | Robot | Schritt 19 | 10 min |
 | N6 | **Prüfbefehl** unten, nach Ablauf der TTL: vier Zeilen `ok` | Server | Schritt 19 | 5 min + TTL |
 

@@ -215,6 +215,8 @@ Erwartet: 37 Zeilen `ok`, zuletzt `alles ok`. Die Ausgabe liegt danach in `..\ea
 
 ## 6. Für die Go-Live-Anleitung (M6-13)
 
+**Vermerk M6-13a (03.12.2026):** zusammengeführt in `docs/go-live.md`; dort gelten Reihenfolge und Nummern (Zuordnung in deren Spalte „Quelle“, Abweichungen in deren §6). Schritt 5 (`EARTHX_IMAGE_FRONTEND` in `.env`) und 6 (`up -d proxy` vor dem ersten Deploy) sind überholt: Images kommen aus `current.env`, das Staging-Zertifikat entsteht mit dem ersten Deploy.
+
 In Reihenfolge, nach M6-05 §8 (Server eingerichtet und von außen geprüft) und vor bzw. mit dem ersten Deploy aus M6-07. Dauer geschätzt [A], ohne Wartezeiten. Aktive Arbeit zusammen rund **1,75 Stunden**. Der Name steht hier als Beispiel; auf dem Server kommt er nur in `.env`.
 
 ### 6.1 DNS-Einträge (Porkbun)

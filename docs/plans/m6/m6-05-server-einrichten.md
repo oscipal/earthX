@@ -471,6 +471,8 @@ Weitere Namen (z. B. `www`) nur, wenn M6-04 sie braucht: ein Ursprung ohne Subdo
 
 ## 8. Für die Go-Live-Anleitung (M6-13)
 
+**Vermerk M6-13a (03.12.2026):** zusammengeführt in `docs/go-live.md`; dort gelten Reihenfolge und Nummern (Zuordnung in deren Spalte „Quelle“, Abweichungen in deren §6).
+
 Alles aus M6-05, was den echten Server braucht, in der Reihenfolge der Ausführung. Die Befehle stehen in den genannten Abschnitten; Dauer je Schritt geschätzt [A], ohne Wartezeit auf Hetzner. Aktive Arbeit zusammen rund **2 Stunden**.
 
 | # | Schritt | Wo | Dauer |
