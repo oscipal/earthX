@@ -1,13 +1,14 @@
 # ADR 0043 — Identität und Konten
 
-- **Status:** **Entwurf, zweite Runde.** Wartet auf die Antworten zu I1–I3, I10, I13, I14 und danach I12 (§12). Erst danach „vorgeschlagen“.
+- **Status:** **vorgeschlagen** (Otto, 03.12.2026, I12 = 1). Alle Rückfragen sind beantwortet (§12).
 - **Datum:** 2026-12-03
 - **Aufgabe:** M6-15 laut `docs/plans/m6/m6-server-und-konten.md` §6. **Vorgezogen** (Otto, 03.12.2026): wartet nicht auf M6-13b und M6-14; gebaut wird später. Die Nummer 0043 war beim Start frei: Auf `main` endet die Reihe mit 0042, der einzige offene PR ([#511](https://github.com/oscipal/earthX/pull/511), A13a) legt kein ADR an.
 - **Runden:**
   - **Runde 1** (03.12.2026): Empfehlung ohne eigene Konten (nur GitHub und ORCID).
   - **Runde 2** (03.12.2026, Korrektur Otto): Zum Start gibt es **eigene Konten mit E-Mail und Passwort**, mit Bestätigung und Zurücksetzen. Kein eigenes Passwort-Handling in `api`. Social-Login (Google, GitHub, ORCID u. a.) und Anmeldung über die Institution (SWITCH edu-ID, eduGAIN) kommen **später**, als Stufen in diesem ADR, nicht jetzt gebaut. I1, I2, I3 und I10 sind neu aufgerollt. Die Antworten zu I4–I9 und I11 stehen in §12.1.
+  - **Antworten Runde 2** (03.12.2026): I1 = 1 mit Pflichten für den Betrieb, I2 = 1, I3 = 1, I10 = 1, I13 = 1, I14 = 1, I12 = 1 (§12.2). Korrektur zu Port 25 (§7.6).
 - **Autonomiestufe:** C. Kein Produktivcode.
-  - Geändert sind nur dieses ADR und Zeilen im Entscheidungslog.
+  - Geändert sind dieses ADR, Zeilen im Entscheidungslog und, auf Ottos Auftrag vom 03.12.2026, drei Nachträge: `KLAERUNGEN.md` B8 (I13, I14), `docs/betrieb.md` §4.2 (Regeln für den IdP), `docs/plans/m6/m6-14-datenschutz.md` (Keycloak und Versanddienst im Bestand und bei den Auftragsbearbeitern).
   - Unverändert bleiben `backend/`, `frontend/`, `deploy/`, `compose.prod.yaml`, `.importlinter`, `.github/`, `.claude/`, `CODEOWNERS`, `CLAUDE.md`, Backlog und alle anderen ADRs und Pläne. Kein Konto, kein Dienst, keine Anmeldung bei einem Anbieter; keine Domain und kein Name im Text, nur Variablen (`EARTHX_DOMAIN`, `EARTHX_PUBLIC_NAME`).
 - **Grundlage:**
   - M6-Plan §2, §6 (M6-14 bis M6-18, M5-44 bis M5-48), §8, §9.2; `docs/plans/m6/m6-12-oeffentlicher-betrieb.md` §1a (S1–S3, S9), §4.3 (T1–T8), §6.3, §6.4, §7.
@@ -15,8 +16,9 @@
   - `projektuebersicht.md` §6 (Auth und Konten), §11 (Freemium); `architekturplan.md` 3.1 (`identity`), 9, 10, 11, 15.3.
   - `adr/0034` (A3, §5.2, §5.4, §9 T1–T12, §10, F2), `adr/0027` (W3, §6.3, R-Z), `adr/0042` (§6.3, §6.4 WAL in Teil 2, §7.1, §7.2 ein Ursprung, §11 Kosten, §12 Teil 3), `adr/0033` §14 (A3: Freigabe-Oberfläche mit Anmeldung), `adr/0013` (Queue, Läufe), `adr/0015` (signierte Ergebnis-Links); `KLAERUNGEN.md` B8.
   - Code [P]: `deploy/proxy/Caddyfile`, `compose.prod.yaml`, `.importlinter` (Vertrag `http-only-in-gateway`), `backend/earthx/jobs/` (`config.py`, `submit.py`, `queue.py`, `permalinks.py`), `backend/earthx/api/processing_route.py`, `backend/earthx/access/crop_rules.py`; `docs/betrieb.md` N2.
-  - Entscheidungslog ab 30.11.2026; Vorgaben Ottos vom 03.12.2026 (Runde 2, mit Nachtrag zu SWITCH edu-ID und eduGAIN).
-- **Betroffen (erst mit Ottos Antworten):** `architekturplan.md` 9, 10, 15.3; `projektuebersicht.md` §6, §16; `adr/0034` §5.2, §10, F2; `adr/0042` §5.5, §6.3, §11; `KLAERUNGEN.md` B8 (I13); `.importlinter` (I14); M6-Plan §6; M6-12 §6.4, T1–T6; `docs/betrieb.md`. Die Nachträge macht die erste Bau-Aufgabe (§10), nicht dieser PR.
+  - `docs/plans/m6/m6-14-datenschutz.md` (M6-14, nach dem Merge von #515: §2.3, §4, §5.2, E11, D2, D6); `docs/go-live.md` (M6-13a, Phase 0); `deploy/firewall/docker-user.sh` (Ausgang der Container).
+  - Entscheidungslog ab 30.11.2026; Vorgaben Ottos vom 03.12.2026 (Runde 2, mit Nachtrag zu SWITCH edu-ID und eduGAIN; Antworten zu Runde 2).
+- **Betroffen:** `architekturplan.md` 9, 10, 15.3; `projektuebersicht.md` §6, §16; `adr/0034` §5.2, §10, F2; `adr/0042` §5.5, §6.3, §11; `.importlinter` (I14); `deploy/firewall/docker-user.sh` (I13); M6-Plan §6; M6-12 §6.4, T1–T6. Die Nachträge macht die erste Bau-Aufgabe (§10), nicht dieser PR; schon in diesem PR nachgetragen sind `KLAERUNGEN.md` B8, `docs/betrieb.md` §4.2 und M6-14.
 
 ---
 
@@ -28,7 +30,7 @@ Wie `adr/0042` und M6-12:
 - **P:** am Primärdokument gelesen; im Repo mit Pfad.
 - **P\*:** Primärdokument gelesen, aber nicht auf der Seite des Herausgebers: als Quelltext auf GitHub (`raw.githubusercontent.com`), als Paketdaten auf `pypi.org` oder über das Abrufwerkzeug eines Hilfsagenten. Zitate sinngemäß; vor einer Annahme an der Quelle prüfen. Wo ich die Datei selbst gelesen habe, steht „selbst“.
 - **S:** Suchtreffer, Drittseite oder Vorwissen; Wortlaut nicht geprüft.
-- **O:** von Otto im M6-Chat geprüft (03.12.2026); aus dieser Sitzung nicht erreichbar.
+- **O:** von Otto im M6-Chat an der Quelle geprüft (03.12.2026); aus dieser Sitzung nicht erreichbar.
 - **nicht geprüft:** Seite aus der Sitzung nicht erreichbar; steht mit URL in §14.
 - **A:** eigene Ableitung.
 
@@ -40,11 +42,11 @@ Wie `adr/0042` und M6-12:
 
 ## 0. Kurzfassung
 
-1. **Keycloak auf dem Server (Option A1, Empfehlung, §4):** eigene Konten mit E-Mail und Passwort, Bestätigung, Zurücksetzen und Sperre nach Fehlversuchen sind eingebaut. Gehasht wird mit Argon2. `api` spricht nur OIDC mit Keycloak und hält als Backend for Frontend eine eigene Sitzung; es fasst nie ein Passwort an. Keycloak läuft unter `/auth/` desselben Ursprungs, mit eigener Datenbank im vorhandenen Postgres. Bedarf laut Hersteller rund 1,25 GB RAM; die Last entsteht beim Hashen. Preis dafür: ein weiterer Dienst mit häufigen Sicherheitsupdates (2026 mindestens 19 Advisories, eine kritisch).
-2. **Später ohne Umbau (§4.5, I2):** Social-Login (Stufe L1), SWITCH edu-ID über OIDC (L2) und eduGAIN über SAML (L3) kommen als Anbieter **in Keycloak** dazu; `api` und die Konten bleiben, wie sie sind. Für eduGAIN braucht es voraussichtlich einen SAML-Vermittler vor Keycloak. L2 und L3 setzen eine Aufnahme durch SWITCH voraus, die Otto klärt.
-3. **Passkeys (§4.6, I3):** Keycloak bringt sie mit; zum Start als freiwilliger zweiter Weg neben dem Passwort, Pflicht für die Rolle `operator` (Passkey oder TOTP).
-4. **E-Mail (§7.6, I10):** Versand über einen EU-Dienst per SMTP auf Port 587 (Vorschlag **Scaleway Transactional Email**, Paris, 300 Mails je Monat frei); neuer Auftragsbearbeiter für M6-14. Fristen neu: unbestätigte Konten 7 Tage, Bestätigungslink 24 h, Link zum Zurücksetzen 30 min, ruhende Konten 24 Monate mit Vorwarnung per Mail.
-5. **Zwei neue Fragen zu Regeln (§11):** Keycloak verbindet selbst nach außen (SMTP, später Anbieter), was B8 berührt (I13); `identity` braucht einen HTTP-Client zu Keycloak, den `.importlinter` heute verbietet (I14).
+1. **Keycloak auf dem Server (Option A1, entschieden I1 = 1, §4):** eigene Konten mit E-Mail und Passwort, Bestätigung, Zurücksetzen und Sperre nach Fehlversuchen sind eingebaut. Gehasht wird mit Argon2. `api` spricht nur OIDC mit Keycloak und hält als Backend for Frontend eine eigene Sitzung; es fasst nie ein Passwort an. Keycloak läuft unter `/auth/` desselben Ursprungs, mit eigener Datenbank im vorhandenen Postgres. Bedarf laut Hersteller rund 1,25 GB RAM; die Last entsteht beim Hashen. Preis dafür: ein weiterer Dienst mit häufigen Sicherheitsupdates (2026 mindestens 19 Advisories, eine kritisch). **Pflicht (Otto):** Image per Digest, Updates über Renovate oder Dependabot, kritische Lücken binnen 7 Tagen gepatcht; Regel in `docs/betrieb.md` §4.2.
+2. **Später ohne Umbau (§4.5, I2 = 1):** Social-Login (Stufe L1), SWITCH edu-ID über OIDC (L2) und eduGAIN über SAML (L3) kommen als Anbieter **in Keycloak** dazu; `api` und die Konten bleiben, wie sie sind. Für eduGAIN braucht es voraussichtlich einen SAML-Vermittler vor Keycloak. L2 und L3 setzen eine Aufnahme durch SWITCH voraus, die Otto klärt.
+3. **Passkeys (§4.6, I3 = 1):** Keycloak bringt sie mit; zum Start als freiwilliger zweiter Weg neben dem Passwort, Pflicht für die Rolle `operator` (Passkey oder TOTP).
+4. **E-Mail (§7.6, I10 = 1):** Versand über **Scaleway Transactional Email** per SMTP-Relay auf Port 587 (300 Mails je Monat frei, danach 0,25 € je 1 000, Betrieb nur in der EU [O]); neuer Auftragsbearbeiter, in M6-14 nachgetragen. Fristen neu: unbestätigte Konten 7 Tage, Bestätigungslink 24 h, Link zum Zurücksetzen 30 min, ruhende Konten 24 Monate mit Vorwarnung per Mail.
+5. **Zwei eng begrenzte Ausnahmen von B8, von Otto freigegeben (§11):** Keycloak darf nur zum SMTP-Relay (später nur zu den eingetragenen Login-Anbietern), technisch durch eine Liste erlaubter Ziele in der Firewall gesichert (I13 = 1); `identity` darf nur zur internen Adresse von Keycloak, mit eigenem Vertrag in `.importlinter` wie beim Objektspeicher (I14 = 1). Nachtrag in `KLAERUNGEN.md` B8.
 6. **Unverändert nach Ottos Antworten:** Registrierungspflicht und Stufen (§5), Kontingente und ihre Durchsetzung in Teil 2 (§6), Keys an Konto und Gerät mit Instanzschlüssel als Datei (§7.2), WAL vor der Öffnung (§7.5). Die ECC-Frage gehört nicht mehr hierher. Vorbehalt: M6-14 und der Rechtsrat können Felder und Fristen noch verengen.
 
 ---
@@ -71,7 +73,7 @@ Projektplan M6 lässt drei Entscheidungen bei Otto: **Identity-Provider**, **Reg
 - Betreiber ist eine Privatperson in der Schweiz ohne Einnahmen (M6-12 S1 = 4, S2 = 1 als Annahme, S3 = 1); revDSG, DSGVO nur bei Ausrichtung auf Nutzer in der EU;
 - Grenzen je Nutzer, Processing Units und Quota-Ledger gehören zu **Teil 3** (`adr/0042` §12, F16 = 1); die schlichten Grenzen je Konto kommen nach I9 = 1 schon in Teil 2.
 
-**Was die Vorziehung bedeutet [A]:** M6-14 (Datenschutzprüfung) liegt noch nicht vor. Alles, was hier personenbezogene Daten festlegt (Felder des Kontos, Fristen, Audit-Log, Auftragsbearbeiter), steht unter dem Vorbehalt von M6-14 und dem Rechtsrat aus M6-12 (R1, R2, R13). Das ADR wählt deshalb die Varianten mit den wenigsten Daten; M6-14 kann sie nur noch verengen. Mit Runde 2 kommen **E-Mail-Adresse und Passwort-Hash** dazu und mit dem Versanddienst ein **neuer Auftragsbearbeiter**.
+**Was die Vorziehung bedeutet [A]:** M6-14 (Datenschutzprüfung) lag beim Start dieses ADR nicht vor; seit dem Merge von #515 liegt der Plan `docs/plans/m6/m6-14-datenschutz.md` vor, und dieses ADR schreibt dessen §2.3 und §5.2 fort (E11). Alles, was hier personenbezogene Daten festlegt (Felder des Kontos, Fristen, Audit-Log, Auftragsbearbeiter), steht unter dem Vorbehalt von M6-14 und dem Rechtsrat aus M6-12 (R1, R2, R13). Das ADR wählt deshalb die Varianten mit den wenigsten Daten; M6-14 kann sie nur noch verengen. Mit Runde 2 kommen **E-Mail-Adresse und Passwort-Hash** dazu und mit dem Versanddienst ein **neuer Auftragsbearbeiter**.
 
 ---
 
@@ -124,7 +126,7 @@ Unabhängig von der Wahl gilt [A, P\* für das Muster]:
 
 | | Was läuft wo | Bemerkung |
 |---|---|---|
-| **A1 Keycloak selbst betrieben** | ein Dienst im Compose unter `/auth/` desselben Ursprungs; eigene Datenbank im vorhandenen Postgres | Empfehlung |
+| **A1 Keycloak selbst betrieben** | ein Dienst im Compose unter `/auth/` desselben Ursprungs; eigene Datenbank im vorhandenen Postgres | entschieden (I1 = 1) |
 | A2 authentik selbst betrieben | ein Dienst (Server und Worker) unter einem Pfad; Postgres | Sperre nach Fehlversuchen nur in der Enterprise-Lizenz |
 | A3 ZITADEL selbst betrieben | ein Dienst; eigener Hostname nötig | widerspricht F7 |
 | A4 Ory Kratos mit Hydra | zwei Dienste und eigene Oberfläche für Login und Zustimmung | ohne Sperre, ohne Selbstlöschung; SAML nur mit Enterprise-Lizenz |
@@ -150,7 +152,7 @@ Ausgeschieden ohne weitere Prüfung [P\* aus Runde 1]: **Kanidm** (nur allein au
 | Später: Social-Login (K8) | Google, Microsoft, GitHub, Facebook, LinkedIn u. a. eingebaut; ORCID über generisches OIDC [P\*] | OAuth-Sources [P\*] | Google, Microsoft, GitHub, generisches OIDC [P\*] | GitHub, Google, Microsoft, generisches OIDC [P\*] |
 | Später: SAML, eduGAIN (K8) | SAML-Broker mit Import der Metadaten je IdP aus URL oder Datei; **kein Aggregat und kein Discovery-Dienst**, üblich ist ein SAML-Vermittler davor [P\* bzw. S, Foren]; Organisationen ordnen IdPs Domains zu (seit 26) [P\*] | SAML-Source je IdP, Metadaten von Hand; kein Aggregat [P\*] | generisches SAML, Metadaten als Datei oder URL [P\*] | nur Enterprise [P\*] |
 | Unter einem Ursprung (K2) | ja: `http-relative-path=/auth`; nach außen nur `/realms/`, `/resources/` und `/.well-known/`, **nicht** `/admin/` und nicht der Realm `master` [P\* selbst, `reverseproxy.adoc`] | ja: `AUTHENTIK_WEB__PATH` [P\*] | **nein**: Pfad laut Forum nicht unterstützt [S], eigene Subdomain (Runde 1) | Pfad über `X-Forwarded-Prefix` nicht unterstützt (PR offen) [P\*] |
-| RAM, CPU (K9) | **rund 1,25 GB** Grundbedarf mit Caches und 10 000 Sitzungen; Heap 70 % der Grenze plus rund 300 MB; **1 vCPU je 15 Passwort-Logins pro Sekunde**, 150 % Reserve [P\* selbst, `perf_recommendations.adoc`] | mindestens 2 CPU, 2 GB [P\*] | rund 512 MB für den Dienst, Hash-Spitzen brauchen Kerne [P\*] | nicht belegt |
+| RAM, CPU (K9) | **rund 1,25 GB** Grundbedarf mit Caches und 10 000 Sitzungen [P\* selbst, `perf_recommendations.adoc`; O, Sizing-Guide auf keycloak.org]; Heap 70 % der Grenze plus rund 300 MB; **1 vCPU je 15 Passwort-Logins pro Sekunde**, 150 % Reserve [P\* selbst] | mindestens 2 CPU, 2 GB [P\*] | rund 512 MB für den Dienst, Hash-Spitzen brauchen Kerne [P\*] | nicht belegt |
 | Wartung, Updates (K1, K6) | vier Minor-Releases im Jahr [S]; Patches alle 1–3 Wochen; 26.8.2 vom 05.11.2026 mit 33 Sicherheitskorrekturen [P\*, Releases] | Quartalstakt, zwei Fassungen unterstützt [P\*] | Patches wöchentlich, v4.21.0 vom 01.12.2026 [P\*] | Sicherheitskorrekturen nur für die neueste Fassung [P\*] |
 | Sicherheitsmeldungen (K6) | 2026 mindestens 19, davon 1 kritisch (19.11.2026: Kontoübernahme über „Reset Credentials“) und rund 10 hoch; drei zum SAML-Broker [P\*, Advisories Seiten 1–3] | mindestens 30 von Mai bis November 2026, mehrere kritisch, viele zur SAML-Source [P\*] | mindestens 30 von Juli bis Dezember 2026, mehrere kritisch [P\*] | 1 hoch (03/2026) [P\*] |
 | Sprachen | Deutsch für Login, E-Mail und Konto-Konsole vorhanden [M, Dateien `messages_de.properties`] | nicht geprüft | nicht geprüft | Oberfläche selbst bauen |
@@ -186,12 +188,12 @@ Zum Start nur eigene Konten (Otto, Runde 2). Die Stufen kommen je als eigene Auf
 
 - WebAuthn Level 3 ist W3C Recommendation vom 25.08.2026; die RP-ID ist die Domain des Ursprungs oder ein registrierbarer Suffix davon [P\*, Runde 1]. Ein Passkey gilt nur für die Domain, unter der er angelegt wurde.
 - Keycloak führt Passkeys seit 26.4 als unterstützt, mit passwortlosem Login und Vorschlag im Formular (Conditional UI) [P\*]. Bei A1 hängen Passkeys an `EARTHX_DOMAIN` und überleben einen Wechsel der Software, bei D an der Domain des Anbieters.
-- **Vorschlag [A]:** Passkeys **ab dem Start als freiwilliger Weg**: nach der Registrierung mit Passwort kann man in der Konto-Konsole einen Passkey anlegen und sich danach ohne Passwort anmelden. Kein Zwang, weil nicht jedes Gerät sie kann. Für die Rolle `operator` **Pflicht**: Passkey oder TOTP als zweiter Faktor.
+- **Entschieden (I3 = 1) [A]:** Passkeys **ab dem Start als freiwilliger Weg**: nach der Registrierung mit Passwort kann man in der Konto-Konsole einen Passkey anlegen und sich danach ohne Passwort anmelden. Kein Zwang, weil nicht jedes Gerät sie kann. Für die Rolle `operator` **Pflicht**: Passkey oder TOTP als zweiter Faktor.
 - Passkey **statt** Passwort bei der Registrierung (ohne Passwort) erst später, wenn sich der freiwillige Weg bewährt hat.
 
-### 4.7 Empfehlung
+### 4.7 Empfehlung und Entscheidung (I1 = 1)
 
-**A1 Keycloak** [A]:
+**A1 Keycloak** (entschieden, I1 = 1) [A]:
 
 1. **Alles, was Otto für den Start verlangt, ist eingebaut** und belegt: Argon2, Bestätigung, Zurücksetzen, Sperre nach Fehlversuchen, Selbstlöschung, Passkeys, Deutsch. `api` fasst kein Passwort an (K5).
 2. **Spätere Stufen ohne Umbau:** Social-Login eingebaut, edu-ID als OIDC-Anbieter, eduGAIN über einen Vermittler als ein SAML-Anbieter. `api` sieht immer nur Keycloak (K8).
@@ -199,9 +201,11 @@ Zum Start nur eigene Konten (Otto, Runde 2). Die Stufen kommen je als eigene Auf
 4. **Daten auf dem eigenen Server**, kein Auftragsbearbeiter für Konten (K3); Apache-2.0 ohne Enterprise-Teile.
 5. **Ressourcen passen:** Grenze 2 GB und 2 CPU [A aus P\*]; die Summe der Grenzen steigt von rund 50 auf 52 GB der 64 GB. Bei 15 Logins pro Sekunde reicht eine vCPU; so viele erwartet die Plattform nicht.
 
-**Was A1 kostet:** ein weiterer Dienst mit hoher Dichte an Sicherheitsmeldungen. Darum [A]:
+**Was A1 kostet:** ein weiterer Dienst mit hoher Dichte an Sicherheitsmeldungen. Darum, als **Pflicht für Go-Live und Betrieb** (Otto, I1 = 1; Regel in `docs/betrieb.md` §4.2):
 
-- Image mit Digest (M6-07), Updates bei kritischen und hohen Meldungen **innerhalb von 7 Tagen**, sonst mit dem nächsten Release; Otto abonniert die Releases von Keycloak (M6-09 nennt den Weg).
+- **Image per Digest gepinnt** in `compose.prod.yaml`, wie heute Caddy.
+- **Update-Weg über Renovate oder Dependabot:** ein PR je neuer Fassung mit neuem Digest; Review und Deploy wie jeder PR. Einrichten in M6-17 PR 0 (berührt `.github/`, braucht dort Ottos Freigabe).
+- **Kritische Sicherheitslücken binnen 7 Tagen gepatcht**; hohe mit dem nächsten Release. Gibt es keinen Patch, wird `/auth/` am Proxy gesperrt (§7.4). Otto abonniert die Advisories von Keycloak (M6-09 nennt den Weg).
 - Nach außen nur `/auth/realms/<realm>/`, `/auth/resources/` und `/.well-known/` (Proxy); Admin-Konsole und Realm `master` nur über einen SSH-Tunnel.
 - Realm-Konfiguration als Datei im Repo ohne Secrets, beim Start importiert (`kc.sh import` [P\*]); Änderungen im Review.
 - Sperre nach Fehlversuchen an (temporär), Grenzen je IP am Proxy für `/auth/` (M6-12 §6.3), Mindestlänge des Passworts 12 und Blacklist häufiger Passwörter [A].
@@ -338,7 +342,7 @@ Nach M6-12 §6.4 und §7 kennt die Sperre zwei Stufen über `EARTHX_ACCESS`: `lo
 | frische Anmeldung | „Konto löschen“ und Änderung der E-Mail verlangen einen Login, der höchstens 10 Minuten alt ist (`max_age`) |
 | CSRF | `SameSite=Strict` und Pflicht-Kopfzeile `Content-Type: application/json` bei schreibenden Anfragen, wie `adr/0034` §5.2 |
 | mehrere Instanzen | Sitzung in Postgres (Schema `identity`); Cache im Prozess höchstens 60 s wie `adr/0034` §5.3 |
-| Aufruf von `api` zum IdP | Tausch des Codes, Schlüssel des IdP, Admin-API zum Löschen: ein schmaler HTTP-Client in `identity`, nur zur internen Adresse des IdP aus der Konfiguration (I14) |
+| Aufruf von `api` zum IdP | Tausch des Codes, Schlüssel des IdP, Admin-API zum Löschen: ein schmaler HTTP-Client in `identity`, nur zur internen Adresse des IdP aus der Konfiguration (I14 = 1). Der IdP nennt nach außen die öffentliche Adresse als `iss`, `api` erreicht ihn intern über das Docker-Netz (Keycloak: getrennte Adresse für den Rückkanal; Einstellung prüft der Bau) [A] |
 
 **Was wo liegt (K10):**
 
@@ -361,7 +365,7 @@ Nach M6-12 §6.4 und §7 kennt die Sperre zwei Stufen über `EARTHX_ACCESS`: `lo
 
 | | Bindung | Key auf anderem Gerät | Abfluss der Datenbank (T1) | Aufwand |
 |---|---|---|---|---|
-| **V1 Konto und Gerät (Empfehlung)** | Zeile bekommt den Eigentümer; entschlüsseln nur mit **Sitzung des Eigentümers und** Gerätecookie (Schlüsselteil) | nein, dort neu eingeben | wie `adr/0034` A3: Datenbank und Instanzschlüssel reichen nicht | klein: eine Spalte, eine Prüfung mehr |
+| **V1 Konto und Gerät (entschieden)** | Zeile bekommt den Eigentümer; entschlüsseln nur mit **Sitzung des Eigentümers und** Gerätecookie (Schlüsselteil) | nein, dort neu eingeben | wie `adr/0034` A3: Datenbank und Instanzschlüssel reichen nicht | klein: eine Spalte, eine Prüfung mehr |
 | V2 nur Konto | Schlüsselteil liegt unter dem Instanzschlüssel in der Datenbank | ja | schwächer, wie `adr/0034` A4: Datenbank und Instanzschlüssel öffnen alle Keys | klein |
 | V3 Passkey | Schlüsselteil aus der PRF-Erweiterung des Passkeys | ja, mit synchronisiertem Passkey | stark | entfällt mit A1: Die Passkeys hält der IdP, `api` sieht die PRF-Ausgabe nicht |
 
@@ -428,24 +432,24 @@ Nach M6-12 §6.4 und §7 kennt die Sperre zwei Stufen über `EARTHX_ACCESS`: `lo
 
 **Wozu:** Bestätigung der Adresse, Zurücksetzen des Passworts, Vorwarnung vor dem Löschen ruhender Konten. Absender ist der IdP (SMTP mit StartTLS, Zugangsdaten als Secret [P\*]), nicht `api`. Menge anfangs unter 1 000 Mails je Monat [A].
 
-**Eigener Versand vom Server scheidet aus:** Hetzner sperrt ausgehend Port 25 und 465 laut FAQ auch bei dedizierten Servern, freischaltbar auf Antrag [S, `docs.hetzner.com` nicht erreichbar]; Port 587 zu einem Relay ist offen [S]. Dazu kämen Ruf der IP und Blocklisten (nicht geprüft). Also ein Versanddienst über SMTP auf Port 587.
+**Eigener Versand vom Server scheidet aus:** Ob Hetzner Port 25 und 465 bei dedizierten Servern sperrt, ist **nicht geprüft**: Nutzerberichte nennen die Sperre für Cloud-Server, für dedizierte Server ist es nicht sicher [S; Korrektur Otto 03.12.2026; `docs.hetzner.com` nicht erreichbar]. **Die Begründung hängt nicht daran:** Zustellbarkeit über eine eigene IP (Ruf, Blocklisten, Reverse-DNS) ist ein eigener Betriebsaufwand. Also ein Relay über SMTP auf Port 587.
 
 | Dienst | Sitz, Daten | frei | Preis | SMTP | AV-Vertrag | Beleg |
 |---|---|---|---|---|---|---|
-| **Scaleway Transactional Email** | Frankreich; nur Region `fr-par` [P\*] | 300 Mails je Monat [P\*/S] | rund 0,25 € je 1 000 darüber [S] | ja [P\*] | DPA mit SCC erwähnt [S] | Doku als Quelltext [P\*], Preis [S] |
+| **Scaleway Transactional Email** | Frankreich; nur Region `fr-par` [P\*]; Betrieb nur in der EU, ohne Unterauftragsbearbeiter außerhalb der EU [O] | 300 Mails je Monat [O] | 0,25 € je 1 000 darüber [O] | ja [P\*] | ja [O] | Doku als Quelltext [P\*]; Preis und Bedingungen [O] |
 | Lettermint | Niederlande; Daten in der EU nach eigener Aussage [S] | 300 je Monat [S] | rund 10 € für 10 000 [S] | ja [S] | eigene DPA [S] | [S] |
 | Brevo | Frankreich [S] | 300 je Tag [S] | ab rund 9 USD für 5 000 [S] | nicht belegt | Teil der Bedingungen [S] | [S] |
 | Mailjet, Mailgun EU | Gruppe Sinch [S] | 200 je Tag bzw. 100 je Tag [S] | ab 9 bzw. 35 USD [S] | ja [S] | DPA mit SCC [S] | [S] |
 | Amazon SES | USA; Region Zürich ohne SMTP-Endpunkt [S] | keine Gratis-Stufe mehr für neue Konten [S] | rund 0,10–0,16 USD je 1 000 [S] | ja, nicht in Zürich [S] | nicht geprüft | [S] |
 | Infomaniak (Schweiz) | Schweiz | — | kein Produkt für Transaktions-Mails gefunden; nur Postfächer mit Tageslimit [S] | Postfach-SMTP | nicht geprüft | [S] |
 
-**Vorschlag [A]:** **Scaleway Transactional Email**, weil die Doku (als Quelltext gelesen) SMTP und die Region belegt und das freie Kontingent den Start abdeckt; bei 10 000 Mails je Monat rund 2,50 €. Zweite Wahl Lettermint. Ein Schweizer Dienst fand sich nicht. Vor der Wahl prüft Otto Preis, DPA und Logfrist an der Quelle (Seiten nicht erreichbar).
+**Entschieden (I10 = 1):** **Scaleway Transactional Email**. Die Doku belegt SMTP und die Region [P\*]; Otto hat Kontingent, Preis und Betrieb nur in der EU an der Quelle geprüft [O]. Das freie Kontingent deckt den Start; bei 10 000 Mails je Monat rund 2,43 € [A]. Ein Schweizer Dienst für Transaktions-Mails fand sich nicht. Die Logfrist des Dienstes prüft M6-14 im AV-Vertrag.
 
 **Folgen [A]:**
 
-- **Neuer Auftragsbearbeiter** für M6-14 (Empfängeradresse, Inhalt der Mails, Logs), Bekanntgabe nach Frankreich (EU, Angemessenheit nach revDSG [S]). Die Datenschutzerklärung nennt ihn (T1).
+- **Neuer Auftragsbearbeiter**, in M6-14 nachgetragen (§2.3 K10, §4 A15): Empfängeradresse, Inhalt der Mails, Logs; Bekanntgabe nach Frankreich (EU, Staatenliste [S]). Die Datenschutzerklärung nennt ihn (T1).
 - **DNS der Domain:** SPF und DKIM für den Dienst, DMARC (M6-04/M6-05, Otto). Absender eine Funktionsadresse unter der Domain (`EARTHX_MAIL_FROM`, Variable), Antworten an `EARTHX_CONTACT`.
-- **Zugang** als Secret (M6-06); der IdP verbindet sich selbst zum Relay. Das ist ein Weg nach außen, der nicht über `gateway` geht (I13).
+- **Zugang** als Secret (M6-06); der IdP verbindet sich selbst zum Relay. Das ist ein Weg nach außen, der nicht über `gateway` geht; Otto hat ihn eng begrenzt freigegeben (I13 = 1, §11).
 - **Inhalt** der Mails knapp, ohne Tracking-Pixel und ohne umgeschriebene Links (bei Diensten mit „Click Tracking“ ausschalten) [A].
 
 ---
@@ -472,7 +476,7 @@ Die Nummern setzen `adr/0034` §9 (T1–T12) fort; jene gelten weiter. Nicht zu 
 
 | Option | Was | Betrieb | Konten bei | Passwort in `api` | Später SSO, edu-ID, eduGAIN | Empfehlung |
 |---|---|---|---|---|---|---|
-| **A1** | Keycloak unter `/auth/` | ein Java-Dienst, 2 GB, Patch-Takt | uns | nein | eingebaut bzw. über Vermittler | **ja** |
+| **A1** | Keycloak unter `/auth/` | ein Java-Dienst, 2 GB, Patch-Takt | uns | nein | eingebaut bzw. über Vermittler | **ja** (entschieden) |
 | A2 | authentik | ein Dienst (Server, Worker), 2 GB | uns | nein | Sources je IdP | zweite Wahl |
 | A3 | ZITADEL selbst | eigener Hostname | uns | nein | ja | nein (F7) |
 | A4 | Kratos + Hydra | zwei Dienste, eigene Oberfläche | uns | nein | SAML nur Enterprise | nein |
@@ -488,9 +492,9 @@ Ohne zu bauen; Stufen, PRs und Modelle wie im M6-Plan §6, ergänzt um das, was 
 
 | Aufgabe | Inhalt nach diesem ADR | hängt ab von | FE |
 |---|---|---|---|
-| **M6-16** Logs ohne Kennungen | wie Plan; **dazu**: Job-, Lauf-, Permalink- und Bündel-IDs im Pfad sind Rechte und gehören wie `gateway_path` gekürzt oder gehasht; nie Sitzungskennung, Cookie, Konto-Kennung oder E-Mail im Klartext; Logs des IdP ohne IP und Query; Fangwert-Test um Sitzungs-Cookie und Logs des IdP erweitert | — | nein |
-| **M6-17 PR 0** IdP im Betrieb (neu, Stufe B) | Dienst `auth` (Keycloak) in `compose.prod.yaml` mit Digest, Grenze 2 GB und 2 CPU; Datenbank `keycloak` mit eigener Rolle im vorhandenen Postgres und in der Sicherung (M6-08); Proxy: `/auth/realms/<realm>/`, `/auth/resources/`, `/.well-known/` nach außen, Rest gesperrt; Realm als Datei im Repo ohne Secrets (Registrierung aus, Bestätigung an, Sperre an, Passwortregeln, Profil ohne Namen, Fristen §7.3, Deutsch und Englisch); Secrets (Client, Dienstkonto, SMTP, Admin) in M6-06; Herzschlag (M6-09); Handbuch: Update-Weg, Admin über SSH-Tunnel, Probebetrieb mit Registrierung, Mail und Passkey | Antworten I1, I10, I13 | Theme der Anmeldeseiten (einfach, Farben und Logo) |
-| **M6-17 PR 1** `identity` | Schema `identity` mit eigener Rolle; Konto, Sitzung, Audit-Log, Löschliste; Routen `/account/login`, `/account/callback`, `/account/logout`, `GET`/`DELETE /account`, `GET /account/export`; schmaler HTTP-Client zum IdP (I14); Rolle `operator` aus der Konfiguration; Stufe `EARTHX_ACCESS=accounts` mit Liste; Tests mit einem Fixture-IdP (OIDC) statt Keycloak in CI; Importregel: `api → identity`, `identity` importiert nichts Fachliches. `/auth/` gehört dem IdP, `/account/` der `api` [A] | PR 0; I14 | nein |
+| **M6-16** Logs ohne Kennungen | wie Plan; **dazu**: Job-, Lauf-, Permalink- und Bündel-IDs im Pfad sind Rechte und gehören wie `gateway_path` pseudonymisiert (HMAC mit täglich wechselndem Schlüssel, M6-14 D2); nie Sitzungskennung, Cookie, Konto-Kennung oder E-Mail im Klartext; Logs des IdP ohne IP und Query; Fangwert-Test um Sitzungs-Cookie und Logs des IdP erweitert | — | nein |
+| **M6-17 PR 0** IdP im Betrieb (neu, Stufe B) | Dienst `auth` (Keycloak) in `compose.prod.yaml`, **Image per Digest**, Grenze 2 GB und 2 CPU; **Renovate oder Dependabot** für das Image (`.github/`, mit Ottos Freigabe in dieser Aufgabe); Datenbank `keycloak` mit eigener Rolle im vorhandenen Postgres und in der Sicherung (M6-08); Proxy: `/auth/realms/<realm>/`, `/auth/resources/`, `/.well-known/` nach außen, Rest gesperrt; **eigenes Docker-Netz für Keycloak mit Liste erlaubter Ziele** in `deploy/firewall/docker-user.sh` (nur das Relay, Port 587; I13 = 1) und Prüfung in `check.sh` bzw. einem Test; Realm als Datei im Repo ohne Secrets (Registrierung aus, Bestätigung an, Sperre an, Passwortregeln, Profil ohne Namen, Fristen §7.3, Deutsch und Englisch); Secrets (Client, Dienstkonto, SMTP, Admin) in M6-06; Herzschlag (M6-09); Handbuch nach `docs/betrieb.md` §4.2; Probebetrieb mit Registrierung, Mail und Passkey | — | Theme der Anmeldeseiten (einfach, Farben und Logo) |
+| **M6-17 PR 1** `identity` | Schema `identity` mit eigener Rolle; Konto, Sitzung, Audit-Log, Löschliste; Routen `/account/login`, `/account/callback`, `/account/logout`, `GET`/`DELETE /account`, `GET /account/export`; schmaler HTTP-Client zum IdP in `earthx.identity.idp_client` mit eigenem Vertrag in `.importlinter` wie beim Objektspeicher und Test, dass nur die interne Adresse des IdP geht (I14 = 1); Nachtrag `architekturplan.md` 9 und 10; Rolle `operator` aus der Konfiguration; Stufe `EARTHX_ACCESS=accounts` mit Liste; Tests mit einem Fixture-IdP (OIDC) statt Keycloak in CI; Importregel: `api → identity`, `identity` importiert nichts Fachliches. `/auth/` gehört dem IdP, `/account/` der `api` [A] | PR 0 | nein |
 | **M6-17 PR 2** Jobs am Konto | Eigentümer an Job, Permalink, Bündel; `GET /processing/jobs` für das eigene Konto; Status nur für den Eigentümer; Slot-Sekunden je Lauf; Grenzen aus §6.2 als Abfrage (I9 = 1); Basic Auth für die schreibenden Routen fällt (Proxy, `access-public.caddy`); erster Job erst mit bestätigter E-Mail | PR 1 | nein |
 | **M6-18** Login im Frontend | Anmelden und Registrieren (Weiterleitung zum IdP), Abmelden, Konto-Seite (E-Mail, Passkey anlegen über die Konsole des IdP, Export, Löschen mit Bestätigung), Verbrauch im Kontingent („12 of 60 min today“, Wortlaut Vorschlag), Liste der Jobs vom Server statt `localStorage`, gesperrte Knöpfe mit Grund im Tooltip; Zustimmung zu den Nutzungsbedingungen beim ersten Login (T4) | M6-17 PR 2 | **ja** |
 | Stufe 3 (kein PR, Schritt Ottos) | `EARTHX_SIGNUP=open` und Registrierung im IdP an, nach T1–T7, WAL (§7.5), Versanddienst mit AV-Vertrag und DNS (§7.6) | M6-16, M6-17, M6-18, M6-14, Rechtsrat | — |
@@ -535,8 +539,8 @@ Dieses ADR schlägt nur Wortlaut vor; Nachträge macht M6-17 PR 0 bzw. PR 1 nach
 
 | Regel | heute | Vorschlag |
 |---|---|---|
-| `KLAERUNGEN.md` B8, `CLAUDE.md` „Unverrückbar“ | Ausgehende Requests nur über `gateway`, einzige Ausnahme der eigene Objektspeicher | **I13:** B8 gilt für den Code der Plattform. Der IdP ist ein fremder Dienst wie Caddy (der heute schon selbst zu Let's Encrypt verbindet). Er darf zum SMTP-Relay (Port 587) und ab L1 zu den Endpunkten der eingetragenen Anbieter verbinden; sonst nichts. Die Netzsperre auf Ebene des Servers (Egress-Proxy, Teil 3) bekommt diese Ziele als Liste |
-| `.importlinter` `http-only-in-gateway` | HTTP-Client nur in `gateway`; Ausnahme `earthx.objectstore.client -> botocore` | **I14:** zweite Ausnahme wie beim Objektspeicher: ein Modul `earthx.identity.idp_client` darf einen HTTP-Client importieren, nur zur internen Adresse des IdP aus der Konfiguration, mit Test, dass keine andere Adresse geht |
+| `KLAERUNGEN.md` B8, `CLAUDE.md` „Unverrückbar“ | Ausgehende Requests nur über `gateway`, einzige Ausnahme der eigene Objektspeicher | **Freigegeben (Otto, I13 = 1), Nachtrag in B8:** Der IdP darf nur zum SMTP-Relay (Port 587) und ab L1 nur zu den eingetragenen Login-Anbietern verbinden; technisch gesichert durch ein eigenes Docker-Netz und eine Liste erlaubter Ziele in `deploy/firewall/docker-user.sh` (M6-17 PR 0). `CLAUDE.md` nennt die Ausnahme nicht; ändern nur mit Ottos Freigabe (Rangfolge: `KLAERUNGEN.md` vor `CLAUDE.md`) |
+| `.importlinter` `http-only-in-gateway` | HTTP-Client nur in `gateway`; Ausnahme `earthx.objectstore.client -> botocore` | **Freigegeben (Otto, I14 = 1), Nachtrag in B8:** nur `earthx.identity.idp_client`, nur zur internen Adresse von Keycloak, nie nach außen; eigener Vertrag in `.importlinter` wie beim Objektspeicher, mit Test (M6-17 PR 1) |
 | `architekturplan.md` 9 | „OIDC-basierter Login (selbst gehosteter Identity-Provider oder verwalteter Dienst). Das Backend prüft nur signierte Tokens und bleibt zustandslos.“ | passt zu A1; Ergänzung: `api` als BFF, signierte Tokens beim Login, danach Sitzung in Postgres; Prozesse ohne Zustand (§4.1) |
 | `architekturplan.md` 10 | Identität: `user`, `api_key`, `quota_ledger`, `audit_log` | Teil 2: Konto, Sitzung, Audit-Log, Löschliste, Grenzen; E-Mail und Passwort im IdP; `api_key` und `quota_ledger` in Teil 3 |
 | `architekturplan.md` 15.3, `projektuebersicht.md` §16 | Identity-Provider offen; Registrierungspflicht offen | entschieden nach I1, I4 |
@@ -567,51 +571,28 @@ Dieses ADR schlägt nur Wortlaut vor; Nachträge macht M6-17 PR 0 bzw. PR 1 nach
 | I1, I2, I3, I10 | neu aufgerollt (Runde 2, unten) |
 | I12 | nach Runde 2 |
 
-### 12.2 Runde 2
+### 12.2 Runde 2: Antworten (Otto, 03.12.2026)
 
-Kurz beantwortbar: Nummer der Option je Frage; die Empfehlung steht jeweils zuerst.
-
-**I1 — Eigene Konten ohne eigenes Passwort-Handling: womit?** (§4)
-1. **Keycloak** auf dem Server unter `/auth/`, eigene Datenbank im vorhandenen Postgres, Grenze 2 GB und 2 CPU, Patch binnen 7 Tagen bei kritischen Meldungen, Probebetrieb vor dem Bau **(Empfehlung)**
-2. authentik auf dem Server (Sperre nach Fehlversuchen nur mit Abo; frei nur Grenze je IP)
-3. Verwalteter Dienst: ZITADEL Cloud, Region Schweiz (Vertragspartei ZITADEL Inc.; 100 DAU frei, dann 100 USD je Monat); Preise und DPA prüft Otto vorher
-4. Bibliothek in `api` (fastapi-users; Wartungsmodus, Passwörter in `api`)
-
-**I2 — Anmeldewege?** (§4.5)
-1. Zum Start nur eigene Konten; später als eigene Aufgaben L1 Social-Login (Google, Microsoft, GitHub, ORCID nach Bedarf), L2 SWITCH edu-ID nach Zusage von SWITCH, L3 eduGAIN über einen SAML-Vermittler mit ADR-Nachtrag **(Empfehlung)**
-2. Wie 1, aber L2 vor L1
-3. Wie 1, ohne L3
-
-**I3 — Passkeys?** (§4.6)
-1. Ab dem Start freiwillig neben dem Passwort (Konto-Konsole), Pflicht als zweiter Faktor (Passkey oder TOTP) nur für die Rolle `operator`; Registrierung ohne Passwort später **(Empfehlung)**
-2. Zum Start nur Passwort, Passkeys später
-3. Gleich auch Registrierung nur mit Passkey
-
-**I10 — E-Mail und Fristen?** (§7.3, §7.6; Vorbehalt M6-14)
-1. Versand über **Scaleway Transactional Email** (Frankreich, 300 Mails je Monat frei) per SMTP 587; Absender `EARTHX_MAIL_FROM` unter der Domain; SPF, DKIM, DMARC; Fristen wie §7.3 (unbestätigt 7 Tage, Bestätigungslink 24 h, Reset-Link 30 min, ruhend 24 Monate mit Vorwarnung, Audit 90 Tage); kein Name, keine IP **(Empfehlung)**
-2. Wie 1, aber Lettermint (Niederlande)
-3. Wie 1, aber ein Schweizer Anbieter, den Otto nennt (z. B. das Postfach der Domain, falls es SMTP-Versand erlaubt)
-4. Andere Fristen (bitte nennen)
-
-**I13 — B8 für den IdP?** (§11)
-1. B8 gilt für den Code der Plattform; der IdP darf selbst zum SMTP-Relay und ab L1 zu den eingetragenen Anbietern verbinden, sonst nirgendwohin; Nachtrag in `KLAERUNGEN.md` B8 mit M6-17 PR 0 **(Empfehlung)**
-2. Keine Ausnahme: Mails verschickt `api` über `gateway` (eigener Versandweg statt des IdP; mehr Code)
-
-**I14 — HTTP von `identity` zum IdP?** (§11)
-1. Zweite Ausnahme im Vertrag `http-only-in-gateway` wie beim Objektspeicher: `earthx.identity.idp_client` darf einen HTTP-Client importieren, nur zur internen Adresse des IdP, mit Test **(Empfehlung)**
-2. Über `gateway` mit einem Eintrag für die interne Adresse (lockert dort die Sperre privater Adressen)
-
-**I12 — Weiter mit dem ADR?**
-1. Mit den Antworten auf „vorgeschlagen“; die Nachträge aus §11 machen M6-17 PR 0 und PR 1 **(Empfehlung)**
-2. Mit Änderungen (bitte nennen)
+| Frage | Antwort |
+|---|---|
+| I1 Eigene Konten womit | **1, Keycloak**, mit Pflicht: Image per Digest gepinnt, Update-Weg über Renovate oder Dependabot, kritische Sicherheitslücken binnen 7 Tagen gepatcht; als Regel für Go-Live und Betrieb in `docs/betrieb.md` §4.2 |
+| I2 Anmeldewege | **1:** zum Start nur eigene Konten; später L1 Social-Login, L2 SWITCH edu-ID, L3 eduGAIN über SAML-Vermittler (§4.5) |
+| I3 Passkeys | **1:** freiwillig ab Start, Pflicht als zweiter Faktor für `operator` (§4.6) |
+| I10 E-Mail und Fristen | **1:** Scaleway Transactional Email; von Otto im M6-Chat geprüft: 300 Mails je Monat frei, danach 0,25 € je 1 000, Betrieb nur in der EU ohne Unterauftragsbearbeiter außerhalb der EU; neue Auftragsbearbeitung in M6-14 nachgetragen; Fristen wie §7.3 |
+| I13 B8 für den IdP | **1**, ausdrücklich freigegeben, eng begrenzt: nur Keycloak zum SMTP-Relay (später nur zu den eingetragenen Login-Anbietern), technisch durch eine Liste erlaubter Ziele gesichert; Nachtrag in `KLAERUNGEN.md` B8 |
+| I14 HTTP von `identity` | **1**, ausdrücklich freigegeben, eng begrenzt: nur `identity` zur internen Adresse von Keycloak, nie nach außen, mit Vertrag in `.importlinter` wie beim Objektspeicher; Nachtrag in `KLAERUNGEN.md` B8 |
+| I12 Weiter | **1:** ADR auf „vorgeschlagen“ |
+| Korrektur | Port 25: Nutzerberichte nennen die Sperre für Cloud-Server, für dedizierte Server nicht sicher; „nicht geprüft, Begründung unabhängig“ (§7.6) |
+| Beleg | Keycloak-Speicher im M6-Chat geprüft: Grundbedarf 1 250 MB mit 10 000 Sitzungen (Sizing-Guide auf keycloak.org) [O] |
 
 ---
 
 ## 13. Was offen bleibt
 
 - **SWITCH (Otto, vor L2 und L3):** Fragen, ob ein privates, nicht-gewerbliches Projekt als Dienst in edu-ID bzw. der Föderation aufgenommen wird, mit welchem Vertrag („Contractual Preparation“) und zu welchem Preis (SWITCH nennt Preise je Kundengruppe und eine Gebühr für Basic ab 2027 [S]). Bis dahin L2 und L3 nur geplant; der Start geht ohne sie.
-- **Vor der Wahl des Versanddienstes (Otto):** Preis, DPA, Logfrist und Firmensitz an der Quelle prüfen (alle Seiten aus der Sitzung nicht erreichbar).
-- **Probebetrieb Keycloak (M6-17 PR 0):** unter `/auth/` hinter Caddy mit Registrierung, Bestätigung, Zurücksetzen, Sperre, Passkey; gleiche Antwort für unbekannte Adressen; Abmelden ohne `id_token_hint`; Profil ohne Namen; Löschen unbestätigter Konten; Export mit oder ohne Hashes; Theme mit der CSP.
+- **Versanddienst:** Kontingent, Preis und Betrieb in der EU hat Otto geprüft [O]; offen bleiben die Logfrist und der Wortlaut des AV-Vertrags (M6-14, A15).
+- **`CLAUDE.md`:** Der Satz „einzige Ausnahme ist der eigene Objektspeicher“ nennt die Ausnahmen aus I13 und I14 nicht; ändern nur mit Ottos Freigabe.
+- **Probebetrieb Keycloak (M6-17 PR 0):** unter `/auth/` hinter Caddy mit Registrierung, Bestätigung, Zurücksetzen, Sperre, Passkey; Liste erlaubter Ziele (nur das Relay; wie sie bei wechselnden Adressen des Relays nachgeführt wird); Adresse für den Rückkanal; gleiche Antwort für unbekannte Adressen; Abmelden ohne `id_token_hint`; Profil ohne Namen; Löschen unbestätigter Konten; Export mit oder ohne Hashes; Theme mit der CSP.
 - **M6-14:** Felder (E-Mail im IdP), Fristen (§7.3), Löschliste, Auftragsbearbeiter Versanddienst, Datenhaltung in der Schweiz (`adr/0022` F7).
 - **Rechtsrat (M6-12 R1, R2, R13):** Vertreter in der EU und DSA mit Konten (T5, T6); Nutzungsbedingungen mit Zustimmung (T4).
 - **Messung nach Stufe 2:** Verteilung der Slot-Sekunden je Job; Werte aus §6.2 anpassen.
