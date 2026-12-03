@@ -10,7 +10,14 @@ import httpx
 import pytest
 
 from earthx.gateway import Gateway, Policy
-from earthx.readers.mapimage import MAX_IMAGE_BYTES, MapImage, MapImageReader, MapImageUnavailable, map_image_policy
+from earthx.readers.mapimage import (
+    INFO_READ_TIMEOUT_S,
+    MAX_IMAGE_BYTES,
+    MapImage,
+    MapImageReader,
+    MapImageUnavailable,
+    map_image_policy,
+)
 
 pytestmark = pytest.mark.anyio
 
@@ -54,6 +61,31 @@ def test_the_policy_is_that_of_tiles_with_the_lines_of_hosts_yaml() -> None:
         "maps.example.org": 0.5}
     assert policy.obey_robots and not policy.retry_rate_limited and not policy.log_paths
     assert policy.max_response_bytes == MAX_IMAGE_BYTES
+
+
+def test_the_query_of_a_click_asks_for_less_and_reads_for_less() -> None:
+    """A13 §4.2: at most ``max_info_bytes`` and ten seconds instead of two megabytes and fifteen; the rest is the policy of
+    tiles, the lines of ``hosts.yaml`` included."""
+    tile = map_image_policy(HOSTS, connections={"maps.example.org": 1})
+    click = map_image_policy(HOSTS, connections={"maps.example.org": 1}, max_bytes=1024 * 1024,
+                             read_timeout_s=INFO_READ_TIMEOUT_S)
+    assert (tile.max_response_bytes, tile.read_timeout_s) == (MAX_IMAGE_BYTES, 15.0)
+    assert (click.max_response_bytes, click.read_timeout_s) == (1024 * 1024, 10.0)
+    assert dict(click.host_connections) == dict(tile.host_connections) and click.obey_robots
+    assert not click.retry_rate_limited and not click.log_paths and click.allowed_hosts == HOSTS
+
+
+async def test_an_answer_larger_than_the_policy_is_a_code_and_nothing_is_kept() -> None:
+    def large(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        return httpx.Response(200, content=b"x" * 5000, headers={"content-type": "application/json"})
+
+    reader = MapImageReader(_Gateways(large), lambda hosts: map_image_policy(hosts, max_bytes=1000))
+    with pytest.raises(MapImageUnavailable) as raised:
+        await reader.fetch(URL, HOSTS)
+    await reader.aclose()
+    assert raised.value.reason == "too_large"
 
 
 async def test_an_answer_goes_on_as_it_came() -> None:
