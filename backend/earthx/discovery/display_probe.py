@@ -4,7 +4,7 @@
 :data:`PROBES` holds per display profile how its resource is probed through ``gateway`` (capabilities, header, size):
 ``map-wms`` and ``map-wmts`` read the capabilities of the service (A3, ``discovery.map_capabilities``); ``vector-file``
 asks the file for its size and version with a ``HEAD`` (A4, :func:`probe_vector_file`); ``raster-file`` asks the same and
-reads the first 16 KB (A14, :func:`probe_raster_file`); A4b adds ``vector-service``, A9 ``map-ogcapi``. A profile without
+reads the first 16 KB (A14, :func:`probe_raster_file`; the recheck is :func:`head_raster_file`); A4b adds ``vector-service``, A9 ``map-ogcapi``. A profile without
 a probe only recognises and counts (abort rule 16, A2 plan F5).
 
 A probe returns a :class:`Draft` (the block, in ``display_review`` until the check and the approval) or a :class:`Note`
@@ -32,6 +32,7 @@ __all__ = [
     "Note",
     "Probe",
     "RasterDraft",
+    "head_raster_file",
     "probe_raster_file",
     "probe_vector_file",
     "vector_version",
@@ -216,17 +217,9 @@ def _signature(body: bytes, partial: bool, size: int | None) -> RasterDraft | No
     return Note("not_raster", ("unknown",))
 
 
-async def probe_raster_file(
-    resource: Mapping[str, Any], profile: DisplayProfile, fetch: Fetch, *, rules: DisplayRules | None = None
-) -> Draft | Note:
-    """A ``HEAD`` and the first 16 KB of a raster file (A14 §5.2): a block of kind ``raster`` with the version of
-    :func:`vector_version` and its way (:class:`RasterDraft`), waiting for its job; or a note: ``http_<status>``, a page
-    (``landing_page``) or no raster (``not_raster``) by the type of the ``HEAD`` before anything is read, a size over
-    ``max_raster_bytes`` (``too_large``), and by the first bytes ``no_georef``, ``crs_unknown``, ``raster_zip`` (A14g),
-    ``raster_cube`` (A14c) or ``not_raster``. Read directly only a COG or a tiled GeoTIFF with overviews from a server
-    that answered ``206``, at an address ending in ``.tif`` or ``.tiff``; everything else is converted (F2)."""
-    limit = (rules or DisplayRules(paid_offer=False)).max_raster_bytes
-    href = str(resource.get("href") or "").strip()
+async def _head_of(href: str, fetch: Fetch, limit: int) -> tuple[dict[str, str], int | None] | Note:
+    """The ``HEAD`` of a raster file, as both :func:`probe_raster_file` and :func:`head_raster_file` read it: its headers
+    in lower case (none from a server without ``HEAD``) and the size it named, or the note it already decides."""
     head = await fetch(href, head=True)
     headers = {name.lower(): value for name, value in head.headers.items()}
     if head.status in _NO_HEAD:
@@ -238,6 +231,26 @@ async def probe_raster_file(
     size = _total(headers, 200)
     if size is not None and size > limit:
         return Note("too_large")
+    return headers, size
+
+
+def _raster_version(href: str, headers: Mapping[str, str], size: int | None) -> str:
+    """The version of a raster file: as :func:`vector_version`, with the size the whole file has."""
+    return vector_version(href, {"etag": headers.get("etag", ""), "last-modified": headers.get("last-modified", ""),
+                                 "content-length": "" if size is None else str(size)})
+
+
+async def _probe_raster(href: str, fetch: Fetch, limit: int, last: RasterDraft | None = None) -> Draft | Note:
+    """The probe of a raster file; with ``last`` (the way and format of an earlier job) a ``HEAD`` that named a size is
+    all it asks."""
+    head = await _head_of(href, fetch, limit)
+    if isinstance(head, Note):
+        return head
+    headers, size = head
+    if last is not None and headers and size is not None:
+        # The first bytes decide the way and format; only the version is wanted here, and it needs nothing else.
+        return Draft(BlockAddress(DisplayKind.RASTER, href, _raster_version(href, headers, size), legend="style"),
+                     raster=RasterDraft(last.mode, last.format, size))
     answer = await fetch(href, first=HEAD_BYTES)
     if answer.status not in (200, 206):
         return Note(f"http_{answer.status}")
@@ -256,10 +269,33 @@ async def probe_raster_file(
     found = _signature(answer.body[:HEAD_BYTES], in_place, size)
     if isinstance(found, Note):
         return found
-    named = headers or got
-    version = vector_version(href, {"etag": named.get("etag", ""), "last-modified": named.get("last-modified", ""),
-                                    "content-length": "" if size is None else str(size)})
-    return Draft(BlockAddress(DisplayKind.RASTER, href, version, legend="style"), raster=found)
+    return Draft(BlockAddress(DisplayKind.RASTER, href, _raster_version(href, headers or got, size), legend="style"),
+                 raster=found)
+
+
+async def probe_raster_file(
+    resource: Mapping[str, Any], profile: DisplayProfile, fetch: Fetch, *, rules: DisplayRules | None = None
+) -> Draft | Note:
+    """A ``HEAD`` and the first 16 KB of a raster file (A14 §5.2): a block of kind ``raster`` with the version of
+    :func:`vector_version` and its way (:class:`RasterDraft`), waiting for its job; or a note: ``http_<status>``, a page
+    (``landing_page``) or no raster (``not_raster``) by the type of the ``HEAD`` before anything is read, a size over
+    ``max_raster_bytes`` (``too_large``), and by the first bytes ``no_georef``, ``crs_unknown``, ``raster_zip`` (A14g),
+    ``raster_cube`` (A14c) or ``not_raster``. Read directly only a COG or a tiled GeoTIFF with overviews from a server
+    that answered ``206``, at an address ending in ``.tif`` or ``.tiff``; everything else is converted (F2)."""
+    limit = (rules or DisplayRules(paid_offer=False)).max_raster_bytes
+    return await _probe_raster(str(resource.get("href") or "").strip(), fetch, limit)
+
+
+async def head_raster_file(
+    resource: Mapping[str, Any], fetch: Fetch, *, rules: DisplayRules | None = None, last: RasterDraft | None = None
+) -> Draft | Note:
+    """The recheck of a raster file (A14 §5.4): one ``HEAD``, and the version :func:`probe_raster_file` would compute
+    from it, with the way and format of ``last`` (the job of the version before) and the size the ``HEAD`` named; or
+    the note the ``HEAD`` decides (``http_<status>``, ``landing_page``, ``not_raster``, ``too_large``). Without ``last``,
+    from a server that takes no ``HEAD`` and from one whose ``HEAD`` names no size, the whole probe runs: a ``HEAD`` alone
+    cannot give the same version there."""
+    limit = (rules or DisplayRules(paid_offer=False)).max_raster_bytes
+    return await _probe_raster(str(resource.get("href") or "").strip(), fetch, limit, last)
 
 
 #: Per display profile, its probe.

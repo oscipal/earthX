@@ -16,7 +16,7 @@ from rasterio.transform import from_origin
 from earthx.catalog.display import DisplayKind, DisplayRules
 from earthx.catalog.display_profiles import read_display_profiles
 from earthx.discovery.display_fetch import Answer
-from earthx.discovery.display_probe import PROBES, Draft, Note, RasterDraft, probe_raster_file
+from earthx.discovery.display_probe import PROBES, Draft, Note, RasterDraft, head_raster_file, probe_raster_file
 
 PROFILE = read_display_profiles()["raster-file"]
 HREF = "https://data.example.org/files/dem.tif?id=7"
@@ -260,3 +260,64 @@ def test_a_truncated_or_broken_tiff_header_never_raises() -> None:
     for body in (COG[:12], b"II*\x00\xff\xff\xff\x7f" + b"\x00" * 40, b"MM\x00+" + b"\x00" * 4):
         found, _ = probe(ok(), part(body))
         assert isinstance(found, Draft | Note)
+
+
+LAST = RasterDraft("convert", "geotiff", None)
+
+
+def head_only(head: Answer, last: RasterDraft | None = LAST, rules: DisplayRules = RULES) -> tuple[Draft | Note, list[str]]:
+    fetch, asked = answers(head)
+    return asyncio.run(head_raster_file({"href": HREF}, fetch, rules=rules, last=last)), asked
+
+
+@pytest.mark.parametrize("body", [COG, STRIPS], ids=["cog", "strips"])
+@pytest.mark.parametrize("headers", [{"ETag": '"v1"'}, {"ETag": '"v2"', "Last-Modified": "Mon, 01 Dec 2026 10:00:00 GMT"},
+                                     {}])
+def test_the_head_alone_names_the_version_the_probe_computes(body: bytes, headers: dict[str, str]) -> None:
+    head = ok(**headers)
+    probed, _ = probe(head, part(body))
+    named, asked = head_only(head)
+    assert isinstance(probed, Draft) and isinstance(named, Draft)
+    assert named.address == probed.address and asked == ["head"], "one HEAD, nothing read"
+    assert named.raster == RasterDraft(LAST.mode, LAST.format, 4_000_000), "the way of the last job, the size of the HEAD"
+
+
+def test_a_head_without_a_size_or_a_server_without_head_runs_the_whole_probe() -> None:
+    """A HEAD alone gives no version there that the probe would compute: a size from the Range answer is part of it."""
+    for head in (ok(size=None), Answer(405, None, b"", {"ETag": "ignored"}), Answer(501, None, b"", {})):
+        fetch, asked = answers(head, part(COG))
+        named = asyncio.run(head_raster_file({"href": HREF}, fetch, rules=RULES, last=LAST))
+        probed, _ = probe(head, part(COG))
+        assert isinstance(named, Draft) and isinstance(probed, Draft)
+        assert named == probed and asked == ["head", "get:16384"], "one HEAD and the Range, as the probe asks"
+
+
+def test_without_a_job_to_take_the_way_from_the_whole_probe_runs() -> None:
+    fetch, asked = answers(ok(), part(COG))
+    found = asyncio.run(head_raster_file({"href": HREF}, fetch, rules=RULES))
+    assert isinstance(found, Draft) and found.raster == RasterDraft("direct", "cog", 4_000_000)
+    assert asked == ["head", "get:16384"]
+
+
+@pytest.mark.parametrize(
+    ("head", "note"),
+    [
+        (Answer(404, None, b"", {}), Note("http_404")),
+        (Answer(503, None, b"", {}), Note("http_503")),
+        (ok("text/html; charset=utf-8"), Note("landing_page")),
+        (ok("application/pdf"), Note("not_raster", ("pdf",))),
+        (ok(size=3 * 1024**3), Note("too_large")),
+    ],
+)
+def test_a_head_that_shows_no_raster_is_the_note_of_the_probe(head: Answer, note: Note) -> None:
+    named, asked = head_only(head)
+    assert named == note and asked == ["head"]
+    assert probe(head)[0] == note
+
+
+def test_the_head_changes_the_version_with_the_file() -> None:
+    first, _ = head_only(ok(ETag='"a"'))
+    second, _ = head_only(ok(ETag='"b"'))
+    third, _ = head_only(ok(ETag='"a"', size=5_000_000))
+    assert isinstance(first, Draft) and isinstance(second, Draft) and isinstance(third, Draft)
+    assert len({first.address.version, second.address.version, third.address.version}) == 3
