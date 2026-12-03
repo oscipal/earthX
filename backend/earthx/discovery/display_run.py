@@ -274,7 +274,7 @@ class DisplayRun:
     #: ``store_full``: imports the worker holds back while ``display/`` is at its cap (F11 of the A4b plan).
     imports: Counter[str] = field(default_factory=Counter)
     #: What the step asked of the raster jobs (A14), by way (``direct``, ``convert``) and answer (``requested``,
-    #: ``confirmed``, ``kept``, ``taken`` into a block); ``all store_full``: jobs the worker holds back while ``display/``
+    #: ``confirmed``, ``kept``, ``taken`` into a block, ``refused`` by the table of the values); ``all store_full``: jobs the worker holds back while ``display/``
     #: is at its cap. And by way and size class of the ``HEAD``.
     converts: Counter[tuple[str, str]] = field(default_factory=Counter)
     raster_sizes: Counter[tuple[str, str]] = field(default_factory=Counter)
@@ -757,8 +757,7 @@ def run_display(
         run.groups = guard_checks(conn, started, rules)
         # A passed import goes into its block only now, and only where the guard did not hold its result (A4).
         run.imports["taken"] += take_passed(conn, takes, started)
-        for mode, taken in take_passed_rasters(conn, raster_takes, started).items():
-            run.converts[(mode, "taken")] += taken
+        run.converts.update(take_passed_rasters(conn, raster_takes, started))
         run.hidden, run.restored = apply_rechecks(conn, started)
         wms = profiles.get("map-wms")
         if wms is not None:

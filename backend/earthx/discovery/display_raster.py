@@ -9,9 +9,9 @@ and the step does what needs the source and the entry, as for a vector block (:m
    see: ``requested_at`` is the time of the run's transaction, the same for all its jobs;
 2. a due block gets one ``HEAD`` of its file (:func:`~earthx.discovery.display_probe.head_raster_file`; the whole probe
    where it has no job to take the way from): the same version as the job, done, is a confirmation (the worker extends
-   a copy, adr/0032 §5.3); a new version, a copy that expired, or a failure of the run past ``retry_days`` is a new
-   request with the way and format of the block's last job, while the block keeps its old version until the new job
-   passed. A job that waits or runs for the block's version needs no ``HEAD``: the block waits (``unchecked
+   a copy, adr/0032 §5.3); a copy that expired, or a failure of the run past ``retry_days`` is a new request with the
+   way and format of the block's last job; a new version is probed whole (16 KB), as it may have another way and
+   format, and asked for as that. The block keeps its old version until the new job passed. A job that waits or runs for the block's version needs no ``HEAD``: the block waits (``unchecked
    convert_pending``: no attempt, no finding about the host);
 3. the verdict from the job: failed (its code: an abort rule; a failure of the run is ``unchecked``), or passed and
    lying where the entry lies (:data:`~earthx.discovery.display_vector.MIN_SHARE_INSIDE` of the extent of the data
@@ -35,7 +35,7 @@ import psycopg
 
 from earthx.catalog.display import DisplayRules
 from earthx.catalog.display_checks import DueBlock
-from earthx.catalog.display_converts import ConvertRow, request_convert, take_convert
+from earthx.catalog.display_converts import REFUSED, TAKEN, ConvertRow, request_convert, take_convert_outcome
 from earthx.catalog.display_imports import TRANSIENT_IMPORT
 from earthx.discovery.display_check import BlockCheck, Verdict
 from earthx.discovery.display_fetch import Fetch, Unanswered
@@ -118,8 +118,8 @@ async def head_rasters(
     clock: Callable[[], float], crawl_delay: Callable[[str], float], max_crawl_delay: float, parallel: int,
 ) -> dict[str, Draft | Note]:
     """The ``HEAD`` of each block's file (:func:`~earthx.discovery.display_probe.head_raster_file`), the way and format
-    of the block's last job in the answer; a block without a job gets the whole probe. A host that asks for a long
-    Crawl-delay is a note (A3 F11)."""
+    of the block's last job in the answer where the version is that of the job; a block without a job, and a new version,
+    get the whole probe. A host that asks for a long Crawl-delay is a note (A3 F11)."""
     found: dict[str, Draft | Note] = {}
     limit = asyncio.Semaphore(parallel)
 
@@ -130,7 +130,8 @@ async def head_rasters(
             row = rows.get(block.dataset_id)
             last = None if row is None else RasterDraft(row.mode, row.format, None)
             try:
-                answer = await head_raster_file({"href": block.address.endpoint}, fetch, rules=rules, last=last)
+                answer = await head_raster_file({"href": block.address.endpoint}, fetch, rules=rules, last=last,
+                                                last_version=None if row is None else row.version)
             except Unanswered as error:
                 answer = Note(error.reason)
             except Exception:  # one broken answer must not end the run; only a code is kept
@@ -168,7 +169,7 @@ def check_rasters(
             checks[block.dataset_id] = BlockCheck(verdict)
             continue
         if action == "request" and isinstance(answer, Draft):
-            # The way and format of a new version are those of the last job: a ``HEAD`` cannot tell them (§5.4).
+            # The probe of a new version found its own way; the same version keeps that of the last job (§5.4).
             way = answer.raster or (RasterDraft(row.mode, row.format, None) if row is not None else None)
             version = answer.address.version
         else:
@@ -190,10 +191,13 @@ def check_rasters(
     return checks, takes, actions
 
 
-def take_passed(conn: psycopg.Connection, takes: Mapping[str, ConvertRow], now: datetime) -> Counter[str]:
-    """After the guard: take each passed job whose result is not guarded into its block; the number taken by way. A
-    guarded pass changes nothing, not even the version of a visible block (adr/0039 §8.4 rule 2)."""
-    taken: Counter[str] = Counter()
+def take_passed(
+    conn: psycopg.Connection, takes: Mapping[str, ConvertRow], now: datetime
+) -> Counter[tuple[str, str]]:
+    """After the guard: take each passed job whose result is not guarded into its block; the number by way and answer
+    (``taken``, or ``refused`` where the table of the values refused what the job brought). A guarded pass changes
+    nothing, not even the version of a visible block (adr/0039 §8.4 rule 2)."""
+    taken: Counter[tuple[str, str]] = Counter()
     if not takes:
         return taken
     open_ = {
@@ -204,6 +208,6 @@ def take_passed(conn: psycopg.Connection, takes: Mapping[str, ConvertRow], now: 
         ).fetchall()
     }
     for dataset_id, row in takes.items():
-        if dataset_id in open_ and take_convert(conn, dataset_id, row, now):
-            taken[row.mode] += 1
+        if dataset_id in open_ and (outcome := take_convert_outcome(conn, dataset_id, row, now)) in (TAKEN, REFUSED):
+            taken[(row.mode, outcome)] += 1
     return taken

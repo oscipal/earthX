@@ -265,9 +265,16 @@ def test_a_truncated_or_broken_tiff_header_never_raises() -> None:
 LAST = RasterDraft("convert", "geotiff", None)
 
 
-def head_only(head: Answer, last: RasterDraft | None = LAST, rules: DisplayRules = RULES) -> tuple[Draft | Note, list[str]]:
-    fetch, asked = answers(head)
-    return asyncio.run(head_raster_file({"href": HREF}, fetch, rules=rules, last=last)), asked
+def head_only(
+    head: Answer, last: RasterDraft | None = LAST, rules: DisplayRules = RULES, version: str | None = None,
+    get: Answer | None = None,
+) -> tuple[Draft | Note, list[str]]:
+    """The recheck with the last job's way and the version of that job (the one this ``HEAD`` gives, unless named)."""
+    if version is None:
+        probed, _ = probe(head, part(COG))
+        version = probed.address.version if isinstance(probed, Draft) else None
+    fetch, asked = answers(head, get)
+    return asyncio.run(head_raster_file({"href": HREF}, fetch, rules=rules, last=last, last_version=version)), asked
 
 
 @pytest.mark.parametrize("body", [COG, STRIPS], ids=["cog", "strips"])
@@ -286,10 +293,33 @@ def test_a_head_without_a_size_or_a_server_without_head_runs_the_whole_probe() -
     """A HEAD alone gives no version there that the probe would compute: a size from the Range answer is part of it."""
     for head in (ok(size=None), Answer(405, None, b"", {"ETag": "ignored"}), Answer(501, None, b"", {})):
         fetch, asked = answers(head, part(COG))
-        named = asyncio.run(head_raster_file({"href": HREF}, fetch, rules=RULES, last=LAST))
+        named = asyncio.run(head_raster_file({"href": HREF}, fetch, rules=RULES, last=LAST, last_version="v1"))
         probed, _ = probe(head, part(COG))
         assert isinstance(named, Draft) and isinstance(probed, Draft)
         assert named == probed and asked == ["head", "get:16384"], "one HEAD and the Range, as the probe asks"
+
+
+def test_a_new_version_is_probed_whole_for_its_own_way_and_format() -> None:
+    """A file that changed may be another kind of file: a COG that became strips is converted, not read in place."""
+    cog_head = ok(ETag='"v1"')
+    old, _ = probe(cog_head, part(COG))
+    assert isinstance(old, Draft) and old.raster == RasterDraft("direct", "cog", 4_000_000)
+    last = RasterDraft("direct", "cog", None)
+    new_head = ok(ETag='"v2"')
+    named, asked = head_only(new_head, last, version=old.address.version, get=part(STRIPS))
+    probed, _ = probe(new_head, part(STRIPS))
+    assert asked == ["head", "get:16384"], "a different version asks the first 16 KB"
+    assert isinstance(named, Draft) and named == probed
+    assert named.raster == RasterDraft("convert", "geotiff", 4_000_000) and named.address.version != old.address.version
+    same, asked = head_only(cog_head, last, version=old.address.version)
+    assert asked == ["head"] and isinstance(same, Draft) and same.raster == RasterDraft("direct", "cog", 4_000_000)
+
+
+def test_a_job_whose_version_is_not_known_is_probed_whole() -> None:
+    fetch, asked = answers(ok(), part(COG))
+    found = asyncio.run(head_raster_file({"href": HREF}, fetch, rules=RULES, last=LAST))
+    assert isinstance(found, Draft) and found.raster == RasterDraft("direct", "cog", 4_000_000)
+    assert asked == ["head", "get:16384"]
 
 
 def test_without_a_job_to_take_the_way_from_the_whole_probe_runs() -> None:

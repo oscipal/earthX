@@ -24,7 +24,22 @@ from psycopg.types.json import Jsonb
 from earthx.catalog.display_imports import MIN_DAYS_BETWEEN_VERSIONS, TRANSIENT_IMPORT, artifact_of
 from earthx.catalog.display_tiles import Bounds
 
-__all__ = ["ConvertRow", "confirm_convert", "held_converts", "read_converts", "request_convert", "take_convert"]
+__all__ = [
+    "MOVED",
+    "REFUSED",
+    "TAKEN",
+    "ConvertRow",
+    "confirm_convert",
+    "held_converts",
+    "read_converts",
+    "request_convert",
+    "take_convert",
+    "take_convert_outcome",
+]
+
+#: How :func:`take_convert_outcome` ended: the job is in the block; the job is no longer that version done and passed;
+#: the table refused what the job brought.
+TAKEN, MOVED, REFUSED = "taken", "moved", "refused"
 
 
 @dataclass(frozen=True, slots=True)
@@ -149,11 +164,16 @@ VALUES (%(dataset)s, %(version)s, %(mode)s, %(format)s, %(bands)s, %(data_type)s
 
 
 def take_convert(conn: psycopg.Connection, dataset_id: str, row: ConvertRow, checked_at: datetime) -> bool:
+    """Whether :func:`take_convert_outcome` took the job into the block."""
+    return take_convert_outcome(conn, dataset_id, row, checked_at) == TAKEN
+
+
+def take_convert_outcome(conn: psycopg.Connection, dataset_id: str, row: ConvertRow, checked_at: datetime) -> str:
     """Point the raster block of an entry at a passed job: its version, the files of a copy (none for a direct block),
     the extent of the data, the zoom levels and the values of the display, which replace the row of the block in
-    ``earthx_display_raster`` in the same transaction, so that both always carry the version of the block. ``False``
-    where the job is no longer that version done and passed (the worker's upkeep was faster), or where the table refuses
-    what the job brought (nothing of it stays).
+    ``earthx_display_raster`` in the same transaction, so that both always carry the version of the block. ``moved``
+    where the job is no longer that version done and passed (the worker's upkeep was faster), ``refused`` where the table
+    refuses what the job brought (nothing of it stays), else ``taken``.
 
     As for a vector block, a new version of a visible block takes no new approval (adr/0039 §8.4: only with a passed
     check); its result of the check follows the version and keeps its stack.
@@ -166,7 +186,7 @@ def take_convert(conn: psycopg.Connection, dataset_id: str, row: ConvertRow, che
         (dataset_id, row.version),
     ).fetchone()
     if still is None:
-        return False
+        return MOVED
     west, south, east, north = row.bounds
     look = row.look
     try:
@@ -179,7 +199,7 @@ def take_convert(conn: psycopg.Connection, dataset_id: str, row: ConvertRow, che
                  "max_zoom": row.max_zoom, "checked_at": checked_at},
             ).fetchone()
             if taken is None:
-                return False
+                return MOVED
             conn.execute("DELETE FROM public.earthx_display_raster WHERE dataset_id = %s", (dataset_id,))
             colormap = look.get("colormap")
             conn.execute(
@@ -195,5 +215,5 @@ def take_convert(conn: psycopg.Connection, dataset_id: str, row: ConvertRow, che
                 "UPDATE public.earthx_display_check SET version = %s WHERE dataset_id = %s", (row.version, dataset_id)
             )
     except (psycopg.errors.IntegrityError, psycopg.errors.DataError, KeyError, TypeError):
-        return False
-    return True
+        return REFUSED
+    return TAKEN

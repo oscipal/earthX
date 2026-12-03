@@ -240,17 +240,21 @@ def _raster_version(href: str, headers: Mapping[str, str], size: int | None) -> 
                                  "content-length": "" if size is None else str(size)})
 
 
-async def _probe_raster(href: str, fetch: Fetch, limit: int, last: RasterDraft | None = None) -> Draft | Note:
-    """The probe of a raster file; with ``last`` (the way and format of an earlier job) a ``HEAD`` that named a size is
-    all it asks."""
+async def _probe_raster(
+    href: str, fetch: Fetch, limit: int, last: RasterDraft | None = None, last_version: str | None = None
+) -> Draft | Note:
+    """The probe of a raster file; with ``last`` (the way and format of an earlier job) and the version of that job, a
+    ``HEAD`` that named a size and the same version is all it asks. Another version is another file: probed whole."""
     head = await _head_of(href, fetch, limit)
     if isinstance(head, Note):
         return head
     headers, size = head
     if last is not None and headers and size is not None:
-        # The first bytes decide the way and format; only the version is wanted here, and it needs nothing else.
-        return Draft(BlockAddress(DisplayKind.RASTER, href, _raster_version(href, headers, size), legend="style"),
-                     raster=RasterDraft(last.mode, last.format, size))
+        version = _raster_version(href, headers, size)
+        if version == last_version:
+            # The same file: the way and format of its job hold, and the version is all that is wanted here.
+            return Draft(BlockAddress(DisplayKind.RASTER, href, version, legend="style"),
+                         raster=RasterDraft(last.mode, last.format, size))
     answer = await fetch(href, first=HEAD_BYTES)
     if answer.status not in (200, 206):
         return Note(f"http_{answer.status}")
@@ -287,15 +291,17 @@ async def probe_raster_file(
 
 
 async def head_raster_file(
-    resource: Mapping[str, Any], fetch: Fetch, *, rules: DisplayRules | None = None, last: RasterDraft | None = None
+    resource: Mapping[str, Any], fetch: Fetch, *, rules: DisplayRules | None = None, last: RasterDraft | None = None,
+    last_version: str | None = None,
 ) -> Draft | Note:
     """The recheck of a raster file (A14 §5.4): one ``HEAD``, and the version :func:`probe_raster_file` would compute
-    from it, with the way and format of ``last`` (the job of the version before) and the size the ``HEAD`` named; or
-    the note the ``HEAD`` decides (``http_<status>``, ``landing_page``, ``not_raster``, ``too_large``). Without ``last``,
-    from a server that takes no ``HEAD`` and from one whose ``HEAD`` names no size, the whole probe runs: a ``HEAD`` alone
-    cannot give the same version there."""
+    from it, with the way and format of ``last`` (the last job of the block) and the size the ``HEAD`` named, where that
+    version is ``last_version``; or the note the ``HEAD`` decides (``http_<status>``, ``landing_page``, ``not_raster``,
+    ``too_large``). A file of another version may have another way and format (a COG that became strips): the whole
+    probe runs, as without ``last``, from a server that takes no ``HEAD`` and from one whose ``HEAD`` names no size, where
+    a ``HEAD`` alone cannot give the same version."""
     limit = (rules or DisplayRules(paid_offer=False)).max_raster_bytes
-    return await _probe_raster(str(resource.get("href") or "").strip(), fetch, limit, last)
+    return await _probe_raster(str(resource.get("href") or "").strip(), fetch, limit, last, last_version)
 
 
 #: Per display profile, its probe.

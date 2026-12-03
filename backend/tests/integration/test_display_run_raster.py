@@ -338,8 +338,9 @@ def test_the_deeper_verdict_of_the_job_is_the_one_of_the_sample(conn: psycopg.Co
     assert run.deferred["raster-file"] == 1, "an empty one deeper leaves the stack for the next run (A3b F15)"
 
 
-def test_a_new_version_asks_the_last_way_and_the_block_keeps_the_old_one(conn: psycopg.Connection,
-                                                                        tmp_path: Path) -> None:
+def test_a_new_version_is_probed_whole_and_the_block_keeps_the_old_one(conn: psycopg.Connection,
+                                                                      tmp_path: Path) -> None:
+    """The last job read a COG in place; the file of the new version is in strips: its way and format are found again."""
     files = _Files({"dem.tif": 1_000_000})
     old = _probed(conn, tmp_path, files)
     _worker_done(conn, "dem", mode="direct", look={**LOOK, "mode": "direct"})
@@ -349,14 +350,15 @@ def test_a_new_version_asks_the_last_way_and_the_block_keeps_the_old_one(conn: p
     files.sizes["dem.tif"] = 2_000_000
     files.asked.clear()
     # A new version replaces a job at most once a week (a file that dates itself now would ask at every run).
-    assert _run(conn, tmp_path, files).converts[("direct", "requested")] == 0
+    assert _run(conn, tmp_path, files).converts[("convert", "requested")] == 0
     conn.execute("UPDATE public.earthx_display_convert SET checked_at = checked_at - interval '8 days'")
     run = _run(conn, tmp_path, files)
-    assert files.asked.count(("HEAD", "dem.tif")) == 2 and ("GET", "dem.tif") not in files.asked
-    assert run.converts[("direct", "requested")] == 1
+    assert files.asked.count(("HEAD", "dem.tif")) == 2 and files.asked.count(("GET", "dem.tif")) == 2, \
+        "a new version is asked for its first 16 KB, in each run"
+    assert run.converts[("convert", "requested")] == 1 and run.converts[("direct", "requested")] == 0
     job = _job(conn, "dem")
     assert (job["status"], job["version"], job["mode"], job["format"], job["source_bytes"]) == (
-        "queued", job["version"], "direct", "cog", 2_000_000)
+        "queued", job["version"], "convert", "geotiff", 2_000_000)
     assert job["version"] != old and job["outcome"] is None and job["look"] is None
     assert _block(conn, "dem")["version"] == old, "the old version serves until the new job passed"
     assert _check(conn, "dem") == ("unchecked", "convert_pending")
@@ -428,7 +430,7 @@ def test_take_passed_takes_only_what_the_guard_left_open(conn: psycopg.Connectio
     now = datetime.now(UTC)
     assert not take_passed(conn, {"dem": row}, now) and _block(conn, "dem")["artifact"] is None
     conn.execute("UPDATE public.earthx_display_check SET guarded = false")
-    assert dict(take_passed(conn, {"dem": row}, now)) == {"convert": 1} and _block(conn, "dem")["artifact"] is not None
+    assert dict(take_passed(conn, {"dem": row}, now)) == {("convert", "taken"): 1} and _block(conn, "dem")["artifact"] is not None
     conn.execute("UPDATE public.earthx_display_convert SET status = 'expired'")
     assert not take_passed(conn, {"dem": row}, now), "the job moved on meanwhile"
 
@@ -445,7 +447,12 @@ def test_a_job_the_table_of_the_values_refuses_is_not_taken_and_ends_no_run(conn
     assert take_convert(conn, "dem", read_converts(conn, ["dem"])["dem"], datetime.now(UTC)) is False, "keys missing"
     with pytest.raises(ValueError):
         take_convert(conn, "dem", ConvertRow("v1", "convert", "queued", None, None, None), datetime.now(UTC))
-    assert _run(conn, tmp_path, files).converts[("convert", "taken")] == 0
+    assert dict(take_passed(conn, {"dem": read_converts(conn, ["dem"])["dem"]}, datetime.now(UTC))) == {
+        ("convert", "refused"): 1}, "a take the table refuses is counted, not lost"
+    run = _run(conn, tmp_path, files)
+    assert run.converts[("convert", "taken")] == 0 and run.converts[("convert", "refused")] == 1
+    assert ["convert", "refused", 1] in run_numbers(run)["converts"]
+    assert "convert refused 1" in summary_text(run)
 
 
 def test_jobs_held_back_for_room_are_counted(conn: psycopg.Connection, tmp_path: Path) -> None:
