@@ -604,10 +604,16 @@ Was die Dateien hergeben: `info.json` zählt nur nach Profil und Klasse; `info.t
 
 **Ergebnis:** Aus Dateien und Code lässt sich ein Fehler bei uns weder belegen noch ausschließen. Nichts spricht für einen Fehler in Achsenfolge, `I`/`J`, `QUERY_LAYERS`, `STYLES`; am ehesten bleibt eine Eigenheit eines einzelnen Dienstes (XPlanBox: 40 Blöcke desselben Hosts mit gleicher Antwort). Es wurde **nichts gebaut**. Offen als **F16** (siehe unten).
 
-**F16 — wie klären wir die 42 Ausnahmen?**
+**F16 — wie klären wir die 42 Ausnahmen? Antwort Otto (03.12.2026): 3** (die Optionen unten)
 1. Der Lauf zählt künftig den **Code** der Ausnahme (nur die Werte des Standards: `LayerNotQueryable`, `InvalidFormat`, `InvalidPoint`, `InvalidCRS`, `LayerNotDefined`, `StyleNotDefined`, `OperationNotSupported`, `MissingParameterValue`, `InvalidParameterValue`, `NoApplicableCode`, sonst `other`) und die Fassung, je Host und nur in der Ausgabe an Otto, nie der Text der Quelle. Ein kleiner PR mit Test; Otto lässt danach nur `--info-only` für die 40 + 2 Blöcke laufen **(Empfehlung)**
 2. Otto holt von Hand eine Antwort von `sh.xplanboxcloud.dataport.de` (eine Abfrage) und nennt Code und Fassung; ich baue nichts
 3. Nichts tun: Die 42 bleiben `failed` ohne Klick, die Zahl steht im Plan; A13b baut für 127 von 200 Blöcken (63 %)
+
+
+**Antworten Ottos (03.12.2026):**
+
+- **F16 = 3:** Die 40 Ausnahmen kommen von einem Dienst (`sh.xplanboxcloud.dataport.de`); wir bauen nichts. **Nachholen:** Zeigt der volle Harvest Service-Exceptions bei vielen Hosts, wird Option 1 nachgeholt (Code der Ausnahme und Fassung zählen, je Host, nie den Text der Quelle).
+- **F13 bestätigt:** Die 23 Brandenburger Hosts auf einer Adresse mit 147 Anfragen in der dichtesten Minute bestätigen die Entscheidung. Der **Takt je Adresse in `gateway`** kommt als **eigene Aufgabe** (alle Schritte: Probe, Prüfung, Kachelroute, Abfrage, Harvest) und **vor dem täglichen Harvest auf dem Server** (M6-10), wie in §15.3 vorgesehen. Sie ist noch nicht geplant (kein Plan, keine ADR-Fassung); das ist der nächste Schritt, nicht dieser PR.
 
 ---
 
@@ -888,6 +894,7 @@ Auftrag Otto (03.12.2026): prüfen, ob Budget und Abstände je Host aus F6, F7 u
 - **Entscheidung danach:** Nach dem ersten Lauf mit A13 entscheidet Otto anhand der Zahl, ob `gateway` einen Takt je
   Adresse bekommt. Das wäre eine eigene Aufgabe für alle Schritte (Probe, Prüfung, Kachelroute, Abfrage, Harvest).
 - **Spätester Zeitpunkt:** vor dem täglichen Harvest auf dem Server (M6-10).
+- **Bestätigt (Otto, 03.12.2026, §8.2a):** 23 Hosts auf einer Adresse, 147 Anfragen in der dichtesten Minute; der Takt je Adresse kommt als eigene Aufgabe vor dem Harvest auf dem Server.
 
 ---
 
