@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { ATTRIBUTE_PAGE_SIZE, attributePage, attributeRows, attributeText, type AttributeRow } from './featureAttributes';
+import { ATTRIBUTE_PAGE_SIZE, attributePage, attributeRows, attributeText, featureLines, type AttributeRow } from './featureAttributes';
 
 const rows = (n: number): AttributeRow[] => Array.from({ length: n }, (_, i) => ({ name: `n${i + 1}`, value: `v${i + 1}` }));
 
@@ -66,5 +66,26 @@ describe('the pages', () => {
     expect(page.rows).toHaveLength(9);
     expect(page.rows[0].name).toBe('n10');
     expect(attributePage(rows(3), 1, 0).rows).toHaveLength(1);
+  });
+});
+
+describe('the lines of the features of a WMS (A13, F4)', () => {
+  it('give each feature a head, the name of its layer or "Feature n" by its place, and then its rows', () => {
+    expect(featureLines([{ layer: 'Rivers', rows: rows(2) }, { layer: null, rows: rows(1) }, { layer: 'Gauges', rows: rows(1) }])).toEqual([
+      { name: 'Rivers', value: '', head: true },
+      ...rows(2),
+      { name: 'Feature 2', value: '', head: true },
+      ...rows(1),
+      { name: 'Gauges', value: '', head: true },
+      ...rows(1),
+    ]);
+  });
+
+  it('are none for no feature, and page like rows', () => {
+    expect(featureLines([])).toEqual([]);
+    const lines = featureLines([{ layer: 'A', rows: rows(14) }]);
+    expect(lines).toHaveLength(15);
+    expect(attributePage(lines, 1).rows).toHaveLength(3);
+    expect(attributePage(lines, 0).rows[0].head).toBe(true);
   });
 });
