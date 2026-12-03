@@ -311,11 +311,11 @@ class Gateway:
 
         ``first_bytes`` reads at most that many bytes of a 2xx body and closes the connection there, whatever the body's
         length (A14: a server that ignores ``Range`` sends a whole file of gigabytes); ``truncated`` says whether more
-        followed. Any other body is read under the policy's limit as without it.
+        followed. Any other body is read under the policy's limit as without it; ``first_bytes`` never raises it.
         """
         if first_bytes is not None and (isinstance(first_bytes, bool) or not isinstance(first_bytes, int)
-                                        or first_bytes <= 0):
-            raise ValueError("first_bytes must be a positive integer")
+                                        or not 0 < first_bytes <= self._policy.max_response_bytes):
+            raise ValueError("first_bytes must be a positive integer within the policy's max_response_bytes")
         with _named(kind):
             return await self._send("GET", url, params=params, headers=headers, retry=retry,
                                     sink=None if first_bytes is None else _Head(first_bytes))

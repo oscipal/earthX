@@ -81,7 +81,7 @@ class _Files:
 
     def get(self, url: str, headers: dict, first_bytes: int | None) -> GatewayResponse:
         self.asked.append(("GET", self._name(url)))
-        assert headers == {"Range": "bytes=0-16383"} and first_bytes == 16384
+        assert headers == {"Range": "bytes=0-16383", "Accept-Encoding": "identity"} and first_bytes == 16384
         return GatewayResponse(206, {"content-type": "image/tiff",
                                      "content-range": f"bytes 0-16383/{self.sizes[self._name(url)] or '*'}"},
                                TIFF[:16384])
@@ -141,7 +141,8 @@ def test_raster_files_are_probed_and_requested_smallest_first(conn: psycopg.Conn
     files = _Files({"big.tif": 900_000_000, "small.tif": 2_000_000, "unknown.tif": None, "middle.tif": 40_000_000})
     run = _run(conn, tmp_path, files)
     jobs = _jobs(conn)
-    assert [row[0] for row in jobs] == ["small", "middle", "big", "unknown"], "F13: the worker takes this order"
+    assert [row[0] for row in jobs] == ["small", "middle", "big", "unknown"], \
+        "F13: the order of the worker's claim, by the size the probe found"
     assert {row[1:3] for row in jobs} == {("convert", "geotiff")}
     assert jobs[-1][3] is None, "a source that names no size anywhere comes last"
     assert {row[4:] for row in jobs} == {("queued", "raster-file", "data.example.org")}

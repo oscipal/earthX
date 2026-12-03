@@ -17,7 +17,7 @@ from earthx.gateway.errors import ResponseTooLarge, UpstreamError
 
 HOST = "data.example.com"
 URL = f"https://{HOST}/files/dem.tif"
-POLICY = Policy(allowed_hosts=frozenset({HOST}), max_response_bytes=1000)
+POLICY = Policy(allowed_hosts=frozenset({HOST}), max_response_bytes=5000)
 
 pytestmark = pytest.mark.anyio
 
@@ -71,7 +71,7 @@ async def test_a_body_of_exactly_the_limit_is_not_truncated() -> None:
 
 
 async def test_without_first_bytes_the_policy_limit_still_holds() -> None:
-    gateway = build(lambda request: httpx.Response(200, content=b"a" * 2000))
+    gateway = build(lambda request: httpx.Response(200, content=b"a" * 6000))
     with pytest.raises(ResponseTooLarge):
         await gateway.get(URL)
 
@@ -83,8 +83,8 @@ async def test_an_error_body_keeps_the_policy_limit_and_its_excerpt() -> None:
     assert raised.value.status_code == 404
 
 
-@pytest.mark.parametrize("value", [0, -1, True, 1.5])
-async def test_first_bytes_is_a_positive_whole_number(value: object) -> None:
+@pytest.mark.parametrize("value", [0, -1, True, 1.5, 5001])
+async def test_first_bytes_is_a_positive_whole_number_within_the_policy(value: object) -> None:
     gateway = build(lambda request: httpx.Response(200, content=b""))
     with pytest.raises(ValueError):
         await gateway.get(URL, first_bytes=value)  # type: ignore[arg-type]

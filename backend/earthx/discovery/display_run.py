@@ -200,8 +200,9 @@ def gateway_fetch(gateway: Gateway, kind: str) -> Fetch:
             if head:
                 response = await gateway.head(url, retry=True, kind=named)
             elif first is not None:
-                response = await gateway.get(url, headers={"Range": f"bytes=0-{first - 1}"}, retry=True, kind=named,
-                                             first_bytes=first)
+                # Unencoded: the bytes and the total of a 206 are those of the file GDAL reads later.
+                response = await gateway.get(url, headers={"Range": f"bytes=0-{first - 1}", "Accept-Encoding": "identity"},
+                                             retry=True, kind=named, first_bytes=first)
             else:
                 response = await gateway.get(url, retry=True, kind=named)
         except UpstreamError as error:
