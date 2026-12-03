@@ -19,20 +19,22 @@ from earthx.catalog.entry_files import EntryFileError
 PROFILES = read_display_profiles()
 
 
-def test_the_checkout_has_the_six_forms_of_adr_0039() -> None:
+def test_the_checkout_has_the_forms_of_adr_0039_and_a14() -> None:
     assert {name: p.kind for name, p in PROFILES.items()} == {
         "map-wms": DisplayKind.MAP_WMS,
         "map-wmts": DisplayKind.MAP_WMTS,
         "map-ogcapi": DisplayKind.MAP_OGCAPI,
         "vector-file": DisplayKind.VECTOR,
         "raster-file": DisplayKind.RASTER,
+        "raster-cube": DisplayKind.RASTER,
         "vector-service": DisplayKind.VECTOR,
     }
     # The order of adr/0039 §8.3: map image, vector file, raster, vector service; and the amounts per run.
     assert sorted(PROFILES, key=lambda n: PROFILES[n].cost)[-1] == "vector-service"
     assert {p.per_run for p in PROFILES.values() if p.kind.is_map_image} == {2000}
     assert (PROFILES["vector-file"].per_run, PROFILES["raster-file"].per_run) == (200, 50)
-    assert {p.probe_from for p in PROFILES.values()} == {"A3", "A4", "A6", "A9"}
+    assert PROFILES["raster-cube"].per_run == 200
+    assert {p.probe_from for p in PROFILES.values()} == {"A3", "A4", "A9", "A14"}
 
 
 @pytest.mark.parametrize(
@@ -48,6 +50,11 @@ def test_the_checkout_has_the_six_forms_of_adr_0039() -> None:
         ({"href": "https://example.org/wms?service=wms#top"}, "map-wms"),
         ({"href": "https://example.org/data/dem.TIF?x=1"}, "raster-file"),
         ({"format": "ECW"}, "raster-file"),
+        ({"format": "NetCDF"}, "raster-cube"),
+        ({"media_type": "application/x-hdf5"}, "raster-cube"),
+        ({"href": "https://example.org/data/sst_2026.nc"}, "raster-cube"),
+        # A ZIP named a GeoTIFF is the raster-file's (A14 §2.5: 318 of them), the format before the extension.
+        ({"format": "GeoTIFF", "href": "https://example.org/dem.zip"}, "raster-file"),
         # The format decides before the address, as in the count of Anhang A.
         ({"format": "WFS", "href": "https://example.org/ows?service=WMS"}, "vector-service"),
     ],

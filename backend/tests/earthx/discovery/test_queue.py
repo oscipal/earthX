@@ -672,9 +672,9 @@ def test_the_context_takes_the_forms_from_the_display_profiles() -> None:
     from earthx.discovery.queue import load_context
 
     ctx = load_context(CATALOG_DIR, today=date(2026, 11, 29))
-    assert ctx.display_forms == {"cog": DisplayKind.RASTER, "geotiff": DisplayKind.RASTER, "tiff": DisplayKind.RASTER}
-    # No probe is hooked in before A3; raster-file's comes with A6.
-    assert ctx.display_waiting == {"cog": "A6", "geotiff": "A6", "tiff": "A6"}
+    assert ctx.display_forms == {name: DisplayKind.RASTER for name in ("cog", "geotiff", "tiff", "netcdf", "hdf5", "zarr")}
+    # raster-file has its probe since A14a; raster-cube's comes with A14c and only counts until then.
+    assert ctx.display_waiting == {"netcdf": "A14", "hdf5": "A14", "zarr": "A14"}
 
 
 # --- Reading and output -----------------------------------------------------------------------------------------------

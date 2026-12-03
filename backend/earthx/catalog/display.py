@@ -105,6 +105,8 @@ class DisplayRules:
     info_concurrent: int = 8
     #: At most this many visible blocks per run get their query asked for after the fact (A13 §2.4, F9).
     info_per_run: int = 2000
+    #: The largest raster file read or copied (A14 F3: 2 GB); a larger one is the note ``too_large``.
+    max_raster_bytes: int = 2 * 1024**3
 
 
 @dataclass(frozen=True, slots=True)
@@ -173,6 +175,7 @@ _WHOLE = {
     "info_feature_count": (1, 50),
     "info_concurrent": (1, 1000),
     "info_per_run": (1, 100_000),
+    "max_raster_bytes": (1024 * 1024, 64 * 1024**3),
 }
 #: The other numbers and their range (a share lies above 0 and at most 1).
 _NUMBER = {
