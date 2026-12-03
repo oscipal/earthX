@@ -881,4 +881,15 @@ Folgen für den Bau [P]:
   - **`Cache-Control: private`** für die Antwort: Die Stelle eines Klicks gehört in keinen Cache, den Nutzer teilen.
   - **Host der Abfrage:** `servable_block` gibt die Abfrage nur heraus, wenn ihr Host der von `GetMap` ist (F8) — auch wenn eine spätere Änderung der Probe es nicht mehr sichert.
   - **Log:** Der Platzhalter nimmt alles hinter `/info` mit (auch zu viele oder doppelte Segmente); `/information/…` bleibt, wie es ist, und trifft keine Route.
-  - **Offen gelassen:** `422` statt `404` für eine Zahl, die keine ist (wie bei Kacheln und Vektoren, FastAPI); Ausdehnung je Kachel, nicht je Pixel (wie bei Kacheln).
+
+### 17.1 Antworten Ottos zu PR 2 (03.12.2026) und Folgepunkte
+
+- **`a13-abfragbar`:** Otto lässt die Zählung nach dem Merge beider PRs und dem nächsten Harvest laufen (Migration 048 und Nachprobe sind nötig). PR 2 wartet nicht darauf (F10 = 1).
+- **8 Anfragen je Eintrag, Grenze 450 je Host:** bleibt.
+- **Gründe der Route** (`Refused.reason`) werden weder gezählt noch geloggt; **A13b** entscheidet, ob der Browser einen Grund braucht.
+- **`422` statt `404`** für eine Zahl, die keine ist: bleibt (wie bei Kachel und Vektor).
+- **Folgepunkte** (Kleinigkeiten des Reviews, bewusst nicht in PR 2):
+  1. `422`/`404`: Wollen wir für Kachel, Vektor und Klick gemeinsam `404` für Pfadzahlen, die keine Zahlen sind? FastAPI antwortet `422` und gibt die Eingabe im Körper zurück. Betrifft alle drei Routen, nicht nur den Klick.
+  2. Ausdehnung je Kachel statt je Pixel: Ein Klick am Rand einer Kachel, die die Ausdehnung schneidet, geht an die Quelle. Ein Prüfen je Pixel spart nur wenige Anfragen; erst bei Last durch solche Klicks neu bewerten.
+  3. `too_large` und die übrigen Gründe werden nicht gezählt (siehe oben, A13b).
+  4. Testhilfe: `_shown` in `tests/integration/test_map_image_route.py` wird von `test_map_info_route.py` importiert; bei der nächsten Änderung nach `tests/integration/listed_rows.py` verschieben.
