@@ -1,6 +1,6 @@
 # M6-14 — Datenschutzprüfung
 
-**Stand:** 03.12.2026, **Fassung 1** (Entwurf mit Rückfragen D1–D7 in §1; fertig erst nach Ottos Antworten).
+**Stand:** 03.12.2026, **Fassung 2, fertig.** Die Antworten Otto auf D1–D7 stehen in §1a; Fassung 1 (Rückfragen) ist der erste Commit im Draft-PR [#515](https://github.com/oscipal/earthX/pull/515).
 **Aufgabe:** M6-14 laut `docs/plans/m6/m6-server-und-konten.md` §6. **Entscheid Otto (03.12.2026):** vorgezogen, wartet nicht auf M6-13 bzw. M6-13b. **Stufe C:** nur Dokumente, kein Code, ein Draft-PR.
 **Grundlage:**
 - M6-Plan §2 (Zeile „Logs“), §4.4, §4.8, §6 (M6-14, M6-15, M6-16, M5-44 bis M5-48), §9.2 Punkt 1, §11 (O9, O11).
@@ -26,16 +26,18 @@
 
 1. **Bestand (§2):** 36 Orte mit Personenbezug oder Beziehbarkeit in Teil 1 (27 auf dem Server, 9 im Browser), dazu 9 Orte, die Teil 2 hinzufügt. Keine Konten, kein Cookie, kein Tracking. Personenbezogen sind vor allem drei Dinge: **IP-Adressen** (gekürzt im Proxy-Log, voll bei den Kachelanbietern im Browser), **Flächen (AOIs)** in Rezepten, Queue, `recipe.json`, Permalinks, Caches und Sicherungen, und **Ort und Zeit aus Kennungen** (Szenen-ID, Kachelkoordinaten) in den Logs.
 2. **Hauptbefund (neu gegenüber M6-12):** Nicht nur `gateway_path` trägt Kennungen. Das Access-Log des Proxys (7 Tage, gekürzte IP) und das des `tiler` (Journal, 14 Tage) schreiben den Pfad jeder Kachel: `/collections/<datensatz>/items/<szene>/tiles/WebMercatorQuad/<z>/<x>/<y>`. Zusammen mit Zeitstempel und /24-Präfix zeigt das, welchen Ort jemand wann angesehen hat [P, A]. `loggable_path` ersetzt diese Teile nur für Jobs, Ergebnisse, Permalinks, Bündel und gelistete Einträge.
-3. **Weitere Befunde:** Such- und Ortssuche-Cache werden nie aufgeräumt (abgelaufene Zeilen bleiben); `recipe.json` liegt 7 Tage im Objektspeicher (nicht nur im Arbeitsverzeichnis); der Browser hält Aufträge samt Fläche ohne Frist; eine Sicherung hält gelöschte Permalinks und Rezepte bis 30 Tage (Object Lock); eine fremde `X-Request-ID` wird übernommen und geloggt.
+3. **Weitere Befunde:** Such- und Ortssuche-Cache werden nie aufgeräumt (abgelaufene Zeilen bleiben); `recipe.json` liegt 7 Tage im Objektspeicher (nicht nur im Arbeitsverzeichnis); der Browser hält Aufträge samt Fläche ohne Frist; eine Sicherung hält gelöschte Permalinks und Rezepte bis 30 Tage (Object Lock). Eine `X-Request-ID` vom Browser übernimmt der Code nur bei passendem Format, sonst erzeugt er eine neue; das ist schon gebaut und getestet (E3).
 4. **Verzeichnis (§3):** neun Tätigkeiten V1–V9 für Teil 1 und V10 für Teil 2 als Entwurf nach dem Aufbau von DSG Art. 12 [S], mit Spalte für DSGVO Art. 30 [S], falls sie greift.
 5. **Empfänger (§4):** 14 Empfänger bzw. Auftragsbearbeiter; im Ausland außerhalb von EU/EWR liegen nach Vorwissen Esri und Amazon (USA, Kacheln im Browser), GitHub (USA, keine Nutzerdaten der Plattform außer freiwilligen Bug-Reports), ntfy.sh und Let's Encrypt (USA, keine Nutzerdaten) [S]. Jede Zeile ist ein Prüfpunkt für den Anwalt.
-6. **Folgenabschätzung (§5):** für Teil 1 eine Vorprüfung mit dem Ergebnis „voraussichtlich kein hohes Risiko“ [A]; für Konten und Keys (Teil 2) ein Entwurf mit Risiken, Maßnahmen aus `adr/0034` und offenen Punkten. Die Wiedervorlage ECC (`adr/0042` §5.5) geht als Punkt der Integrität hinein (D6).
-7. **Aufgaben (§6):** elf Befunde E1–E11, zugeordnet zu M6-16 (Logs, Fristen, Caches), M6-12 Teil B (Datenschutzerklärung), M6-15/M6-17 (Konten, Sicherung mit WAL), M5-45 (Keys) und zwei neuen kleinen Aufgaben. Nichts davon ist gebaut.
+6. **Folgenabschätzung (§5):** für Teil 1 eine Vorprüfung mit dem Ergebnis „voraussichtlich kein hohes Risiko“ [A]; für Konten und Keys (Teil 2) ein Entwurf mit Risiken, Maßnahmen aus `adr/0034` und offenen Punkten. Von der Wiedervorlage ECC (`adr/0042` §5.5) steht hier nur der Datenschutzteil (Integrität). Entschieden wird ECC vor der Bestellung des Servers in Phase 0 der Go-Live-Anleitung (M6-13a), nicht in M6-15 (D6).
+7. **Aufgaben (§6, D7 = 1):** elf Befunde E1–E11, zugeordnet zu M6-16 (Logs, Fristen, Caches), M6-12 Teil B (Datenschutzerklärung), M6-15/M6-17 (Konten, Sicherung mit WAL), M5-45 (Keys) und zwei neuen kleinen Aufgaben M6-21 und M6-22. Nichts davon ist gebaut. `gateway_path` wird in Prozessen mit Nutzeranfragen durch ein HMAC mit täglich wechselndem Schlüssel ersetzt: Das ist **pseudonym, nicht anonym** (D2).
 8. **Fragen an den Anwalt (§7):** R15–R24, ergänzend zu R1–R14.
 
 ---
 
 ## 1. Rückfragen an Otto (Fassung 1)
+
+Wortlaut der Fassung 1, beantwortet in §1a.
 
 **D1 — Kachelpfade in den Access-Logs (Proxy 7 Tage, `tiler` 14 Tage)?**
 1. Pfade maskieren wie `loggable_path`: Datensatz und Zoom bleiben, Szene sowie `x`/`y` werden Platzhalter; gleiche Regel im Proxy (Filter im Caddyfile) und in `loggable_path`; Fristen bleiben 7 bzw. 14 Tage **(Empfehlung)**
@@ -72,6 +74,21 @@
 2. alles in M6-16, das dann 2 PRs hat
 3. alles in den Backlog
 
+## 1a. Antworten Otto (03.12.2026)
+
+| Frage | Antwort | Folge im Plan |
+|---|---|---|
+| D1 | **1:** Kachelpfade maskieren wie `loggable_path`, Fristen 7 bzw. 14 Tage bleiben | E1 |
+| D2 | **1 mit Änderung:** `log_paths` in `api`, `tiler`, `worker` aus, im Harvest an; statt eines einfachen Hashes ein **HMAC mit täglich wechselndem Schlüssel** (nur im Speicher bzw. als kurzlebiges Secret), weil Szenen-IDs aufzählbar sind und ein einfacher Hash sich zurückrechnen lässt; Verknüpfung nur innerhalb eines Tages. Im Plan als **pseudonym, nicht anonym** bezeichnet | E2; P6 |
+| D3 | **1:** Löschung gegen Sicherungen offenlegen, Löschliste bei Wiederherstellung | E5 |
+| D4 | **1:** Caches in der stündlichen Runde von `jobs/cleanup.py` aufräumen, Teil von M6-16 | E4 |
+| D5 | **1:** Teil 1 Vorprüfung, Teil 2 Entwurf, den M6-15 fortschreibt | §5 |
+| D6 | **Nur der Datenschutzteil hier.** Die Entscheidung über ECC betrifft die Hardware und gehört **vor die Bestellung** (Phase 0 der Go-Live-Anleitung, **M6-13a**), nicht in M6-15. Otto gibt es an M6-13a weiter | §5.2 F8; §8 |
+| D7 | **1:** Nachträge in bestehenden Aufgaben, neue Nummern ab M6-21 | §6 |
+| Zusatz | Die vom Browser mitgeschickte Request-ID nur übernehmen, wenn sie dem erwarteten Format entspricht (Länge, Zeichensatz), sonst neu erzeugen; als Teil der passenden Aufgabe | E3 |
+
+**Zum Zusatz [P]:** Das tut der Code schon. `RequestIdMiddleware` übernimmt eine eingehende `X-Request-ID` nur, wenn sie `^[A-Za-z0-9-]{1,64}$` entspricht, sonst erzeugt sie eine neue (`backend/earthx/logging.py`, `_VALID_REQUEST_ID`); Tests dazu in `backend/tests/test_logging.py` (`test_an_incoming_request_id_that_does_not_match_the_allowed_shape_is_replaced`, `test_a_non_ascii_incoming_request_id_is_replaced`). E3 hält die Regel deshalb nur fest und schlägt vor, das Format enger auf das eigene zu setzen (32 Hex-Zeichen wie `uuid4().hex`).
+
 ---
 
 ## 2. Bestand: personenbezogene oder beziehbare Daten
@@ -88,7 +105,7 @@
 | P4 | Access-Log `api`, `worker`, `discovery` (`RequestIdMiddleware`) | Methode, Pfad mit Platzhaltern für Job, Ergebnis, Permalink, Bündel, gelistete Einträge; Status, Dauer, Request-ID; keine Query, keine IP, kein User-Agent | B (schwach) | Betrieb | Journal | 14 Tage | Hetzner | wie P1 | `backend/earthx/logging.py` (`loggable_path`, `RequestIdMiddleware`) | E3 (Request-ID) |
 | P5 | Access-Log `tiler` | wie P4, aber **Pfad der Kacheln mit Datensatz, Szene, `z/x/y`** (Platzhalter nur für Ergebnisse, gelistete Einträge, Mosaik ohne Szene) | B | Betrieb | Journal | 14 Tage | Hetzner | wie P1 | `api/tiler.py` (Middleware), `frontend/src/api.ts` (Kachelvorlagen) | **E1** |
 | P6 | `gateway`-Zeile | Host, Methode, **`gateway_path`** (Pfad zur Szene, zum COG), HMAC der Query (prozesslokaler Schlüssel), Status, Bytes, Dauer, Art | B | Betrieb, Höflichkeit gegenüber Quellen | Journal | 14 Tage | Hetzner | wie P1 | `gateway/client.py` (`_log`), `gateway/policy.py` (`log_paths`, Vorgabe an) | **E2** |
-| P7 | Request-ID | zufällig (`uuid4`) oder **vom Client übernommen**, wenn sie dem Muster entspricht; in Antwort und Log | B | Zuordnung von Fehlermeldungen | Journal; Antwort an den Browser | 14 Tage | — | wie P1 | `logging.py` (Muster, Übernahme) | **E3** |
+| P7 | Request-ID | zufällig (`uuid4`) oder **vom Client übernommen**, wenn sie dem Muster `^[A-Za-z0-9-]{1,64}$` entspricht, sonst neu erzeugt; in Antwort und Log | B | Zuordnung von Fehlermeldungen | Journal; Antwort an den Browser | 14 Tage | — | wie P1 | `logging.py` (Muster, Übernahme) | **E3** |
 | P8 | Rezept (`earthx_recipe.body`) | Auftrag mit **AOI** | P (Q8: „counts as personal data“) | Job ausführen, Ergebnis wiederverwenden | Postgres | solange Job oder Run darauf zeigt; Run 7 Tage nach Ende | Hetzner | CH: Art. 6; EU: lit. b (Leistung auf Anfrage) bzw. f | `catalog/migrations/006_jobs.sql`, `jobs/cleanup.py` | — |
 | P9 | Queue (`earthx_run`, `earthx_job`, `attachments`, `aoi_provenance`) | Status, Zeiten, Herkunft einer Fläche aus der Ortssuche (Lizenz, Quelle der Geometrie); Exporte mit Anhängen | B | Queue, Attribution | Postgres | 7 Tage nach Ende; gelöschter Job 1 Tag | Hetzner | wie P8 | `006_jobs.sql`, `007`, `011`; `jobs/submit.py` (`DELETE_TERM`) | — |
 | P10 | `recipe.json` im Arbeitsverzeichnis | Rezept mit AOI | P | Kind des Workers | Platte des Servers | bis Ende des Laufs (`rmtree`) | — | wie P8 | `jobs/worker.py` | — |
@@ -219,11 +236,13 @@ Pflicht nach DSG Art. 22 bei voraussichtlich hohem Risiko, insbesondere bei umfa
 | F5 | Kontingent oder Sperre beim Anbieter durch andere | falscher Key an der Anfrage | Key je Lesevorgang (T7), Grenzen je Key (T10) | gering |
 | F6 | Bewegungs- bzw. Interessenprofil über Konto + AOIs | Jobs, Permalinks, Logs am Konto | Logs ohne Kennungen (E1, E2); Fristen wie Teil 1; Audit ohne AOI | gering bis mittel |
 | F7 | Löschung unvollständig | Sicherung mit Object Lock und WAL | D3; Keys ohne Cookie nutzlos; Konto: Löschliste bei Wiederherstellung | mittel bis D3 entschieden |
-| F8 | Verlust oder unbemerkte Verfälschung von Konten | Speicherfehler ohne ECC (`adr/0042` §5.1), Plattenausfall | Daten-Prüfsummen, `checksum_failures`-Alarm, Restore-Test, WAL; Wiedervorlage ECC (D6) | mittel ohne ECC |
+| F8 | Verlust oder unbemerkte Verfälschung von Konten | Speicherfehler ohne ECC (`adr/0042` §5.1), Plattenausfall | Daten-Prüfsummen, `checksum_failures`-Alarm, Restore-Test, WAL; ECC-Entscheidung vor der Bestellung (M6-13a, D6) | mittel ohne ECC |
 | F9 | Nutzung im Namen des Nutzers ohne Grundlage | Plattform liest bei CDSE mit fremdem Key | Bedingungen des Anbieters (`adr/0027` F7), Rechtsrat | offen (R22) |
 | F10 | Identity-Provider im Ausland | Wahl in M6-15 | EU-Anbieter oder selbst betrieben (`adr/0042` Z7) | offen |
 
-**Offene Punkte für M6-15:** Wahl des Identity-Providers, Fristen für Audit und Konten, Löschweg, Rollen; Wiedervorlage ECC (D6); Bewertung von K3 (age-Identität auf dem Server, `adr/0042` §6.3) neu mit Konten.
+**Offene Punkte für M6-15:** Wahl des Identity-Providers, Fristen für Audit und Konten, Löschweg, Rollen; Bewertung von K3 (age-Identität auf dem Server, `adr/0042` §6.3) neu mit Konten.
+**Datenschutzteil der ECC-Frage (D6):** Ohne ECC kann ein gekipptes Bit eine Seite verfälschen, bevor Postgres ihre Prüfsumme rechnet; der Fehler bleibt dann unerkannt (`adr/0042` §5.1). Bis Teil 1 ist alles nachholbar; ab dem ersten Konto liegen Daten auf dem Server, die nur die Sicherung zurückbringt. Für die Integrität (DSG Art. 8 [S]) zählt deshalb: Mit Konten ist ECC eine Maßnahme gegen F8, die Prüfsummen, Restore-Test und WAL nicht ganz ersetzen [A]. Die Entscheidung gehört vor die Bestellung (M6-13a), weil ein späterer Umzug eine Wiederherstellung plus neue Einrichtungsgebühr ist (`adr/0042` §5.5).
+
 **Konsultation des EDÖB** (DSG Art. 23 [S]) nur, wenn nach den Maßnahmen ein hohes Restrisiko bleibt; nach diesem Entwurf nicht [A], Bestätigung R21.
 
 ---
@@ -233,9 +252,9 @@ Pflicht nach DSG Art. 22 bei voraussichtlich hohem Risiko, insbesondere bei umfa
 | # | Befund | Ziel | Umfang (Vorschlag) | Stufe | Wohin (D7) |
 |---|---|---|---|---|---|
 | E1 | Kachelpfade mit Szene und `z/x/y` in den Access-Logs von Proxy und `tiler` (P1, P2, P5) | kein Ort, keine Szene im Log | nach D1: Regel in `loggable_path` für Kachelpfade des `tiler` (Szene → `{itemID}`, `x/y` → `{x}/{y}`, Zoom bleibt); gleiche Regel als `replace`-Filter im Caddyfile (`redacted`); Gleichlauf-Test: dieselben Beispielpfade ergeben in beiden dieselbe Zeile; Fangwert-Szene darf in keinem Log stehen | B | M6-16 |
-| E2 | `gateway_path` mit Kennungen (P6) | kein Pfad einer Nutzeranfrage im Log | nach D2: `log_paths` je Prozess aus der Konfiguration, HMAC des Pfads; Test je Prozess | B | M6-16 |
-| E3 | fremde `X-Request-ID` wird übernommen (P7) | Kennung im Log stammt nie vom Client | eingehende ID nur intern vom Proxy übernehmen (Proxy setzt sie, Client-Kopfzeile wird verworfen) oder immer neu erzeugen; Test | B | M6-16 |
-| E4 | Such- und Ortssuche-Cache ohne Aufräumen (P15, P16) | Frist wirkt auch in der Tabelle | nach D4: `DELETE … WHERE expires_at < now()` in `jobs/cleanup.py` (Batches wie dort); Ortssuche: Schlüssel als HMAC mit Secret statt SHA-256 [A, verhindert Ausprobieren] | B | M6-16 |
+| E2 | `gateway_path` mit Kennungen (P6) | kein Pfad einer Nutzeranfrage im Klartext im Log; Verknüpfung höchstens innerhalb eines Tages | nach D2: `log_paths` je Prozess aus der Konfiguration (`api`, `tiler`, `worker` aus; `harvester` und Harvest-Lauf an); statt des Pfads `gateway_path_hmac` = HMAC-SHA256 mit **täglich wechselndem Schlüssel**, gekürzt wie `gateway_query_sha`. Der Schlüssel liegt nur im Speicher oder als kurzlebiges Secret, nie im Log, nie in der Sicherung, und wird nach dem Wechsel verworfen; ob alle Prozesse denselben Tagesschlüssel teilen (Verknüpfung über Prozesse) oder jeder seinen eigenen hat, entscheidet M6-16. Vorschlag [A]: derselbe Tagesschlüssel auch für `gateway_query_sha` (heute je Prozess, ohne Wechsel). **Bezeichnung: pseudonym, nicht anonym** (innerhalb eines Tages verknüpfbar; wer den Schlüssel des Tages hat, kann aufzählbare Szenen-IDs zurückrechnen). Tests: Fangwert-Szene nie im Log; zwei Tage ergeben verschiedene Werte; Schlüssel in keiner Ausgabe | B | M6-16 |
+| E3 | `X-Request-ID` vom Browser wird übernommen (P7) | eine übernommene ID hat das erwartete Format | Zusatz Otto: nur bei passendem Format (Länge, Zeichensatz) übernehmen, sonst neu erzeugen. **Gebaut und getestet** (§1a, Zusatz); bleibt als Regel im Fangwert-Test von M6-16. Vorschlag: Muster von `{1,64}` aus Buchstaben, Ziffern und `-` auf 32 Hex-Zeichen (eigenes Format) verengen | A | M6-16 |
+| E4 | Such- und Ortssuche-Cache ohne Aufräumen (P15, P16) | Frist wirkt auch in der Tabelle | nach D4: `DELETE … WHERE expires_at < now()` in `jobs/cleanup.py` (Batches wie dort); Ortssuche: Schlüssel als HMAC mit Secret statt SHA-256, aus demselben Grund wie D2 (ein einfacher Hash über einen Suchtext lässt sich durch Ausprobieren prüfen) [A] | B | M6-16 |
 | E5 | Sicherung hält Gelöschtes bis 30 Tage (P19) | Löschung nachvollziehbar und offengelegt | nach D3: Satz in `/privacy`; Löschliste im Handbuch (§12.4) für die Wiederherstellung; Teil 2 in M6-15 | C → B | M6-12 Teil B (Text), M6-08-Nachtrag (Handbuch) |
 | E6 | lokaler Dump vor Migrationen unverschlüsselt, Frist „die letzten zwei“ (P20) | Frist in Tagen | höchstens 30 Tage, sonst löschen; oder mit age verschlüsseln wie P19 | B | M6-16 |
 | E7 | Jobliste im Browser hält Aufträge mit Fläche ohne Frist (P29) | Fläche verschwindet mit dem Job | `order` eines abgelaufenen oder gelöschten Jobs nach z. B. 30 Tagen leeren, Zeile bleibt; Knopf „Clear list“ prüfen; Test in `jobShelf` | B | neu M6-21 (Frontend) |
@@ -243,6 +262,8 @@ Pflicht nach DSG Art. 22 bei voraussichtlich hohem Risiko, insbesondere bei umfa
 | E9 | „kein Nutzerdatum im Body“ der Herzschläge ist nur Kommentar (P21) | Regel als Test | Test: Body von `watch.sh` und `harvest-cycle.sh` ohne Pfad mit Kennungen, ohne IP, ohne Domain (Fangwerte) | B | M6-16 |
 | E10 | Fristen ohne Regel: Ausgaben des Harvest-Laufs (P22), Postfach der Funktionsadresse (P23) | jede Ablage hat eine Frist | Harvest-Ausgaben z. B. 90 Tage per Timer; Postfach: Regel im Handbuch (Otto) | B / Otto | neu M6-22 bzw. Handbuch |
 | E11 | Teil 2: Fristen und Löschweg für Konten, Audit, Kontingente, WAL (K1–K9) | Bestand vor M6-17 vollständig | M6-15 schreibt §2.3 und §5.2 fort; Fangwert-Test für Keys wie `adr/0034` §5.5 | C | M6-15, M6-17, M5-45 |
+
+**Bezeichnungen:** Platzhalter (E1) entfernen die Kennung, das Ergebnis ist ohne Bezug auf die Szene. HMAC-Werte (E2, `gateway_query_sha`, E4) sind **pseudonym, nicht anonym**; so stehen sie auch in der Datenschutzerklärung (E8).
 
 **Nicht als Befund:** Fristen 7 Tage (Proxy) und 14 Tage (Journal) bleiben nach D1 = 1 wie entschieden (`adr/0042` §6.5); O9 (Frist nach Aufsichtsbehörden) bleibt beim Anwalt (R4).
 
@@ -265,11 +286,13 @@ Pflicht nach DSG Art. 22 bei voraussichtlich hohem Risiko, insbesondere bei umfa
 
 ---
 
-## 8. Folgen für andere Dokumente (erst mit Ottos Antworten)
+## 8. Folgen für andere Dokumente
 
-- M6-Plan §6: M6-16 Umfang um E1–E4, E6, E9 erweitern; M6-21, M6-22 nach D7.
+Nicht in diesem PR; jeweils mit der genannten Aufgabe bzw. durch Otto.
+
+- M6-Plan §6: M6-16 Umfang um E1–E4, E6, E9 erweitern; neue Zeilen M6-21 (E7, Jobliste im Browser, Stufe B, Frontend) und M6-22 (E10, Frist der Harvest-Ausgaben, Stufe B).
 - M6-12: §2 um P5, P11, P15, P16, P19, P24 ergänzen bzw. auf diesen Plan verweisen; §5 Verweis auf R15–R24.
-- `adr/0042` §5.5: Nachtrag zu D6.
+- `adr/0042` §5.5 („in M6-14 bzw. M6-15, vor dem ersten Konto“): Nachtrag nach D6, Entscheidung über ECC vor der Bestellung in Phase 0 der Go-Live-Anleitung (M6-13a); Otto gibt es an M6-13a weiter. Der Datenschutzteil steht in §5.2.
 - `docs/betrieb.md` §12.4: Löschliste (E5), wenn D3 = 1.
 
 ---
