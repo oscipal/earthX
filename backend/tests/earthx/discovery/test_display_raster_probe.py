@@ -6,6 +6,7 @@ Every answer is made up here; the TIFFs are written by GDAL in memory, small and
 from __future__ import annotations
 
 import asyncio
+
 import numpy as np
 import pytest
 from rasterio.crs import CRS
@@ -22,7 +23,10 @@ HREF = "https://data.example.org/files/dem.php?id=7"
 RULES = DisplayRules(paid_offer=False)
 
 
-def _tiff(*, driver: str = "GTiff", crs: CRS | None = CRS.from_epsg(2056), **options: object) -> bytes:
+SWISS = CRS.from_epsg(2056)
+
+
+def _tiff(*, driver: str = "GTiff", crs: CRS | None = SWISS, **options: object) -> bytes:
     data = (np.arange(256 * 256, dtype="uint16") % 251).reshape(256, 256)
     profile = {"driver": driver, "width": 256, "height": 256, "count": 1, "dtype": "uint16",
                "transform": from_origin(2_600_000, 1_200_000, 10, 10), **options}
