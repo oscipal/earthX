@@ -3,8 +3,10 @@
 A raster block is not checked by fetching tiles: the worker checks its values where it reads or copies the file (F4).
 The step asks for the job after the probe and reads its verdict:
 
-1. after the probes of a run, the raster jobs are asked for in the order of their size by the ``HEAD``, the smallest
-   first and those without a size last (:func:`by_size`; F13, Otto 03.12.2026); the worker claims them in that order;
+1. after the probes of a run, the raster jobs are asked for with the size the probe found (F13, Otto 03.12.2026); the
+   worker claims them by that size, the smallest first and those without a size last, older runs before newer ones at
+   equal size (the index of migration 049). The step asks in the same order (:func:`by_size`), which only the counts
+   see: ``requested_at`` is the time of the run's transaction, the same for all its jobs;
 2. a due raster block waits for its job (``unchecked convert_pending``: no attempt, no finding about the host); a failed
    job is its code, a failure of the run (time, memory, a resting host) is ``unchecked``, as for the vector imports.
 
@@ -42,8 +44,8 @@ def size_class(size: int | None) -> str:
 
 
 def by_size(drafts: Sequence[tuple[T, RasterDraft]]) -> list[tuple[T, RasterDraft]]:
-    """The raster jobs of a run in the order they are asked for: by size, the smallest first, without a size last
-    (F13); equal sizes keep the order of the queue."""
+    """The raster jobs of a run in the order the worker takes them (F13): by size, the smallest first, without a size
+    last; equal sizes keep the order of the queue."""
     return sorted(drafts, key=lambda pair: (pair[1].size is None, pair[1].size or 0))
 
 
