@@ -14,7 +14,7 @@
   - Unverändert bleiben `backend/`, `frontend/`, `scripts/`, Migrationen, Registry, Profile, Fixtures, `adr/0039`, die
     Pläne A2, A4, A12, A13, der Leitfaden, `.github/`, `.claude/` und `CLAUDE.md`.
   - Die Aufgaben in §10 sind Stufe B, A14e ist Stufe C.
-- **Status:** Entwurf, offen (Claude, 03.12.2026). Fragen F1–F12 in §13; F12 beantwortet (Otto, 03.12.2026), dazu offener Punkt O1 (§13a). Draft-PR [#514](https://github.com/oscipal/earthX/pull/514).
+- **Status:** Entwurf, offen (Claude, 03.12.2026). Fragen F1–F12 in §13; F12 und O1 beantwortet (Otto, 03.12.2026): ein gemeinsamer Deckel `EARTHX_DISPLAY_STORE_CAP_GB` (§13a). Draft-PR [#514](https://github.com/oscipal/earthX/pull/514).
 - **Grundlage:**
   - `ENTSCHEIDUNGEN_2026-09-18.md` §2 (AOI-Zuschnitt über partielle COG-Reads, zweistufige Anzeige, Darstellung mit
     „Apply“, Download des AOI-Zuschnitts), §4, §5; `KLAERUNGEN.md` B8 (mit Nachtrag zum Objektspeicher), B9, B10, B11
@@ -61,8 +61,9 @@ Belegstufen wie in `adr/0039`:
    nur dieser Schritt über Range-Anfragen, wo der Server sie kann. Zarr und GRIB werden nur erkannt und gezählt
    (Bestand 0 bzw. außerhalb des Schnitts).
 4. **Kopie (§4):** verlustfrei nach `adr/0039` §6.2 unter `display/{dataset_id}/{fassung}/`, 30 Tage mit Verlängerung
-   nach Prüfung der Fassung (`adr/0032` §5.3, Nachtrag 01.12.2026). Grenze 2 GB je Datei (F3). **Deckel für alle
-   Raster-Kopien zusammen (F12, Otto): lokal höchstens 10 GB, auf dem Server 300 GB**, als Wert der Instanz. Gemessen: rund
+   nach Prüfung der Fassung (`adr/0032` §5.3, Nachtrag 01.12.2026). Grenze 2 GB je Datei (F3). **Deckel für alles
+   unter `display/`, Vektor und Raster zusammen (F12, O1, Otto): lokal 10 GB, auf dem Server 300 GB**, als ein Wert
+   der Instanz (`EARTHX_DISPLAY_STORE_CAP_GB`, kommt mit der Vektor-Session). Gemessen: rund
    **10 s je GB** Wandlung mit 4 Kernen, Kopie 0,8–0,9-mal so groß wie die Quelle (synthetisch). Engpass sind
    Download und Last an der Quelle, nicht Rechnen oder Speicher.
 5. **Prüfung (§5):** wie A2/A3/A4: Probe im Harvest (HEAD und die ersten 16 KB), Job im Worker (lesen bzw. kopieren,
@@ -421,7 +422,7 @@ und der PowerShell-Teil (keine Datenbank mit Inhalt und kein PowerShell in der S
 | Zahl | entscheidet |
 |---|---|
 | Anteil `GEOTIFF`/`TIFF` gegen `JPEG2000`, `ASC`, `IMG` | wie viel direkt bleiben könnte (nur TIFF kann COG sein); die Probe weiß es genau |
-| Größenklassen | Grenze F3; wie schnell der Deckel F12 (lokal 10 GB) voll ist; Dauer der ersten Läufe (§4.5) |
+| Größenklassen | Grenze F3; wie schnell der gemeinsame Deckel (lokal 10 GB) voll ist; Dauer der ersten Läufe (§4.5) |
 | Hosts | Takt und Budget je Host (§4.5) |
 | `vielfach.csv` | F5: wie viele Einträge mehrere Dateien haben |
 | `netcdf` je Quelle | ob A14c vor A14d kommt (Reihenfolge nach Zahl, `adr/0039` F13) |
@@ -566,18 +567,19 @@ Kerne, synthetische Daten (Sinusmuster mit Rauschen), Quelle GeoTIFF in Streifen
 
 - Zusammen mit den Vektoren (bis 300 GB, `adr/0039` §9) bleibt alles unter 1 TB; das ist bei Hetzner im Grundpreis
   [S]. Lokal (Garage) kostet es nichts. Den Preis über 1 TB fragt Otto vor A4/A6 bei Hetzner (`adr/0042` O-K3).
-- **Deckel für Raster-Kopien (F12, Otto 03.12.2026):** lokal höchstens **10 GB**, auf dem Server **300 GB**. Der Wert
-  ist eine Einstellung der Instanz, keine Regel in `display_rules.yaml` (die gilt über Git für alle Instanzen gleich):
-  `EARTHX_DISPLAY_RASTER_CAP_GB`, in `docker-compose.yml` mit der Vorgabe `10`, in `compose.prod.yaml` `300` — dasselbe
-  Muster wie `EARTHX_WORKER_MEMORY` (A4 F2). Er gilt für die Summe der Kopiegrößen in `earthx_display_convert`
-  (Zustand `done`, Frist nicht abgelaufen) zusammen mit der Quellgröße des neuen Auftrags. Geprüft wird an zwei
-  Stellen: im Harvest-Schritt, bevor ein Auftrag entsteht, und im Thread des Workers vor dem Upload (nicht im Kern,
-  B9). Ist der Deckel erreicht, wartet ein neuer Auftrag mit der Notiz `store_full`; der Lauf-Bericht nennt Stand und
-  Deckel. Ein Wert über dem freien Platz des Objektspeichers ist ein Fehler der Konfiguration; der Lauf meldet ihn,
-  prüft ihn aber nicht selbst. Direkte Blöcke und NetCDF-Schritte (unter 2 GB zusammen, Tabelle oben) zählen mit.
-- Lokal heißt das: Bei 200 MB im Mittel passen rund 60 Kopien, also gut ein Lauf mit `per_run` 50. Die übrigen
-  warten mit `store_full`, bis Kopien ablaufen oder Otto den Wert ändert. Für die Abnahme lokal reicht das.
-- **Vektoren haben keinen solchen Deckel** (offener Punkt O1, §13a).
+- **Deckel für den Speicher (F12, O1, Otto 03.12.2026):** ein einziger Wert für alles unter `display/`, Vektor- und
+  Raster-Kopien zusammen: `EARTHX_DISPLAY_STORE_CAP_GB`, in `docker-compose.yml` `10`, in `compose.prod.yaml` `300`.
+  Den Wert und die Prüfung baut die Vektor-Session für A4 (§13a); A14 legt keinen eigenen Wert an. Er ist eine
+  Einstellung der Instanz, keine Regel in `display_rules.yaml` (die gilt über Git für alle Instanzen gleich).
+- **Was A14 dazu beiträgt:** Raster-Kopien zählen mit. A14a nutzt dieselbe Prüfung wie A4 und sorgt dafür, dass die
+  Kopien aus `earthx_display_convert` (Zustand `done`, Frist nicht abgelaufen) in den Stand eingehen, zusammen mit der
+  Quellgröße des neuen Auftrags. Geprüft wird wie bei A4, bevor ein Auftrag entsteht und im Thread des Workers vor dem
+  Upload (nicht im Kern, B9). Ist der Deckel erreicht, wartet ein neuer Raster-Auftrag mit derselben Notiz wie ein
+  Vektor-Import (Vorschlag `store_full`; maßgeblich ist der Name aus der Vektor-Session); der Lauf-Bericht nennt Stand
+  und Deckel. NetCDF-Schritte zählen mit; direkte Blöcke belegen keinen Platz.
+- Lokal heißt das: 10 GB für Vektoren und Raster zusammen. Bei 200 MB im Mittel und ohne Vektoren passen rund 60
+  Raster-Kopien, also gut ein Lauf mit `per_run` 50; mit Vektoren entsprechend weniger. Die übrigen warten, bis Kopien
+  ablaufen oder Otto den Wert ändert. Für die Abnahme lokal reicht das.
 - Last an den Quellen: Abstand 1 s je Host beim Download (A4), `max_per_host` wie A3; ein Landesamt mit 200 DGM-Kacheln
   zu je 500 MB lädt rund 100 GB, verteilt auf Läufe. Deshalb F5 = 1 vorerst.
 
@@ -767,9 +769,9 @@ Wie bei WMS (A12e, Entscheidungen vom 02./03.12.2026), mit eigenem Namen:
 - `backend/catalog/profiles/display/raster-file.yaml` (`probe_from`), neu `raster-cube.yaml`.
 - Migrationen `earthx_display_convert`, `earthx_display_raster` mit Rückweg unter `migrations/down/`.
 - `display_rules.yaml`: `max_raster_bytes` (2 GB); sonst keine neue Regel.
-- `docker-compose.yml` (Dienste `harvester`, `harvest`, `harvest-display`, `worker`): `EARTHX_DISPLAY_RASTER_CAP_GB`
-  mit Vorgabe `10`; `compose.prod.yaml`: `300` (F12). `backend/tests/compose/` prüft beide Werte.
-- `docs/betrieb.md`: Deckel F12 und wie man ihn ändert.
+- Kein neuer Wert in `docker-compose.yml` oder `compose.prod.yaml`: `EARTHX_DISPLAY_STORE_CAP_GB` kommt mit der
+  Vektor-Session (F12, O1). A14a ergänzt nur die Dienste, die Raster-Aufträge anlegen oder ausführen, falls ihnen der
+  Wert dort noch fehlt, und die Zählung der Raster-Kopien; `docs/betrieb.md` nennt dann beide Arten von Kopien.
 - `adr/0039`: Nachtrag zu §6.2 (Prüfung an Werten, NetCDF als Kopie eines Schritts, Zarr ruht) und zu §10.2 (A6 → A14,
   F1).
 - Plan A2 §5 (Profil-Tabelle), Plan A12 §2.2 (`raster`), Leitfaden §2 (Kategorie), `docs/harvest/laeufe/README.md`.
@@ -785,7 +787,7 @@ fremden Binärdateien oder Entscheidungen Opus; Review mit `reviewer` (Opus, hig
 
 | | Aufgabe | Inhalt | PRs | Stufe | Modell, Effort | hängt ab von |
 |---|---|---|---|---|---|---|
-| **A14a** | Probe und Kopie (TIFF-Familie) | **PR 1:** Treiberseiten GDAL COG/GTiff/`/vsizip/` am Text prüfen und Abweichungen hier nachtragen; Profil `raster-cube` (nur zählen); Probe `raster-file` (§5.2); Migrationen `earthx_display_convert`, `earthx_display_raster`; Auftrag im Schritt; Zählung in `anzeige.md`. **PR 2** (gestapelt): Thread und Kind im Worker, Kern `processing/raster_convert.py` (Download, COG, Look, Prüfung an Werten), Upload und Rücklesen, Frist, `take_passed`, Probelauf `a14-probe` (`--max-files 10`) | 2 | B | Opus, high für PR 1 (Probe liest fremde Bytes); Sonnet, high für PR 2; Review beider mit `reviewer` (Opus, high) | F1–F5 (F12 beantwortet); `a14-bestand` |
+| **A14a** | Probe und Kopie (TIFF-Familie) | **PR 1:** Treiberseiten GDAL COG/GTiff/`/vsizip/` am Text prüfen und Abweichungen hier nachtragen; Profil `raster-cube` (nur zählen); Probe `raster-file` (§5.2); Migrationen `earthx_display_convert`, `earthx_display_raster`; Auftrag im Schritt; Zählung in `anzeige.md`. **PR 2** (gestapelt): Thread und Kind im Worker, Kern `processing/raster_convert.py` (Download, COG, Look, Prüfung an Werten), Upload und Rücklesen, Frist, `take_passed`, Probelauf `a14-probe` (`--max-files 10`) | 2 | B | Opus, high für PR 1 (Probe liest fremde Bytes); Sonnet, high für PR 2; Review beider mit `reviewer` (Opus, high) | F1–F5 (F12, O1 beantwortet); `a14-bestand`; Deckel `EARTHX_DISPLAY_STORE_CAP_GB` der Vektor-Session in `main` |
 | **A14b** | Kachel und Karte | **PR 1:** Route `…/raster/…` und TileJSON im `tiler`, Allowlist aus Blöcken, Leseschlüssel `display/`, Köpfe und Vermerk; bei F8 = 1 Zuschnitt und Download K1/K2. **PR 2:** Frontend-Ebene „Raster“ mit Look, „Apply“, Legende; Browser-Check mit nachgestellter Route (hell, dunkel, 1280×800, 360×740) | 2 | B | Sonnet, high | A14a PR 2; F8 |
 | **A14c** | NetCDF und HDF5 | **PR 1:** Probe `raster-cube` für NetCDF-3 und NetCDF-4/HDF5 (§3.3), Notizen, Zählung von Variablen, Gittern, Schritten. **PR 2:** Kopie eines Schritts im Kern (`/vsicurl/` mit Range, sonst Download bis zur Grenze), CF-Look und Einheit | 2 | B | Opus, high (CF, Gitter, fremde Dateien); Review `reviewer` (Opus, high) | A14a PR 2; F6, F7 |
 | **A14d** | Suche und Data catalogue | **PR 1:** Backend `display: ["raster"]`, `search_extent` aus der Probe, Zählung. **PR 2:** Frontend wie A12e (Kachel, Abschnitt, Gruppe, „Add“, Marke), Leitfaden §2 zuerst | 2 | B | Sonnet, high | A14b PR 2; F9, F10 |
@@ -808,10 +810,10 @@ fremden Binärdateien oder Entscheidungen Opus; Review mit `reviewer` (Opus, hig
 
 ## 11. Risiken und Grenzen
 
-- **Unbekannte Größen:** Ein großer Teil der Quellen nennt keine Größe [A]; erst die Probe misst. Deckel F12
-  (10 GB lokal, 300 GB Server) und Grenze F3 fangen das ab.
+- **Unbekannte Größen:** Ein großer Teil der Quellen nennt keine Größe [A]; erst die Probe misst. Der
+  gemeinsame Deckel (10 GB lokal, 300 GB Server) und Grenze F3 fangen das ab.
 - **Platz auf Ottos Rechner:** 33 GB frei (Otto, 03.12.2026). Garage, Docker-Images, Postgres und die Arbeitsordner
-  des Workers teilen ihn. Raster-Kopien sind auf 10 GB gedeckelt, Vektor-Kopien nicht (O1).
+  des Workers teilen ihn. Vektor- und Raster-Kopien zusammen sind auf 10 GB gedeckelt (F12, O1).
 - **Fremde Binärdateien:** TIFF, NetCDF und ZIP aus dem Netz werden von GDAL bzw. `h5py` geparst. Das geschieht nur im
   Kind-Prozess des Workers bzw. in der Probe mit Längenprüfung (`sniff`); GDAL-Treiber mit bekannten Lücken bleiben
   auf die Liste in §9 begrenzt. Review durch `reviewer` ist Pflicht (§10).
@@ -897,14 +899,15 @@ fremden Binärdateien oder Entscheidungen Opus; Review mit `reviewer` (Opus, hig
 3. Nie
 
 **F12 — Deckel für den Speicher (§4.5)?** **Beantwortet (Otto, 03.12.2026):** Lokal höchstens 10 GB, auf dem Server
-300 GB Raster-Kopien, als Wert in der Konfiguration. Umsetzung: `EARTHX_DISPLAY_RASTER_CAP_GB` (Vorgabe 10 in
-`docker-compose.yml`, 300 in `compose.prod.yaml`), darüber Notiz `store_full` (§4.5). Die Optionen waren: 1. 300 GB
+300 GB, als Wert in der Konfiguration. Mit O1 (§13a) ist das ein gemeinsamer Wert für alles unter `display/`:
+`EARTHX_DISPLAY_STORE_CAP_GB` (10 in `docker-compose.yml`, 300 in `compose.prod.yaml`); Raster-Kopien zählen mit
+(§4.5). Inhaltlich bleibt F12 gleich. Die Optionen waren: 1. 300 GB
 (Empfehlung), 2. kein Deckel, 3. 100 GB.
 
-### 13a. Offener Punkt aus F12
+### 13a. Punkt aus F12
 
-**O1 — Deckel für die Vektor-Kopien von A4.** Geprüft am Code auf diesem Branch [P]: A4 hat **keinen Deckel für den
-ganzen Speicher**, nur Grenzen je Datei und je Import:
+**O1 — Deckel für die Vektor-Kopien von A4.** Geprüft am Code auf diesem Branch [P], Stand vor der Vektor-Session:
+A4 hat **keinen Deckel für den ganzen Speicher**, nur Grenzen je Datei und je Import:
 
 | Stelle | Wert | was sie begrenzt |
 |---|---|---|
@@ -915,13 +918,15 @@ ganzen Speicher**, nur Grenzen je Datei und je Import:
 
 Was alle Vektor-Kopien zusammen belegen, prüft keine Stelle; `adr/0039` §9 schätzt 100–300 GB. Lokal (33 GB frei)
 kann das den Rechner füllen, bevor die Frist greift.
-1. Ein gemeinsamer Deckel für `display/` (Vektor und Raster), `EARTHX_DISPLAY_CAP_GB`, lokal 10 GB, Server 300 GB; A4
-   prüft ihn wie F12, Nachzug als kleiner PR vor A14a **(Empfehlung)**: ein Wert, ein Bericht, und lokal bleiben auch
+1. Ein gemeinsamer Deckel für `display/` (Vektor und Raster), `EARTHX_DISPLAY_STORE_CAP_GB`, lokal 10 GB, Server
+   300 GB; A4 prüft ihn wie F12, Nachzug als kleiner PR vor A14a **(Empfehlung)**: ein Wert, ein Bericht, und lokal bleiben auch
    zusammen höchstens 10 GB.
 2. Ein eigener Deckel für Vektoren (z. B. lokal 10 GB, Server 300 GB) neben F12; lokal zusammen bis 20 GB.
 3. Kein Deckel für Vektoren; nur `per_run` und die Frist begrenzen.
 
-Bei Option 1 wird F12 zum Anteil der Raster am gemeinsamen Deckel oder entfällt; das entscheidet Otto mit O1.
+**Beantwortet (Otto, 03.12.2026): 1, als ein einziger Wert.** Die Vektor-Session baut `EARTHX_DISPLAY_STORE_CAP_GB`
+für alles unter `display/` (`docker-compose.yml` 10, `compose.prod.yaml` 300). Raster-Kopien zählen mit; einen
+eigenen Wert für Raster gibt es nicht (§4.5, §9).
 
 ---
 
