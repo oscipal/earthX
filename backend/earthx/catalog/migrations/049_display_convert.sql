@@ -13,7 +13,8 @@
 -- `source` is the checked address of the file; it is never logged or handed to a browser (B8). `source_bytes` is its
 -- size as the probe's `HEAD` named it (the worker writes the size it read): the worker takes the smallest first, those
 -- without a size last (F13, Otto 03.12.2026). The data bounds (`west` … `north`, EPSG:4326) and zoom levels are what the
--- block takes over when the step accepts the job.
+-- block takes over when the step accepts the job; `look` holds the values of its display that the step writes into
+-- `earthx_display_raster` (050) with it: bands, data type, nodata, scale, unit, look, stretch, colour table, classes.
 --
 -- Additive: no column or check of an earlier migration changes. The way back is `down/049_display_convert.sql`.
 CREATE TABLE public.earthx_display_convert (
@@ -47,6 +48,7 @@ CREATE TABLE public.earthx_display_convert (
     north            double precision CHECK (north BETWEEN -90 AND 90),
     min_zoom         smallint         CHECK (min_zoom BETWEEN 0 AND 24),
     max_zoom         smallint         CHECK (max_zoom BETWEEN 0 AND 24),
+    look             jsonb            CHECK (jsonb_typeof(look) = 'object'),
     checked_at       timestamptz,
     confirmed_at     timestamptz,
     requested_at     timestamptz      NOT NULL DEFAULT now(),
@@ -58,6 +60,7 @@ CREATE TABLE public.earthx_display_convert (
                                 AND checked_at IS NOT NULL)),
     CHECK ((outcome IS NULL) = (check_reason IS NULL)),
     CHECK (outcome IS NULL OR (outcome = 'passed') = (check_reason = 'ok')),
+    CHECK (outcome IS DISTINCT FROM 'passed' OR look IS NOT NULL),
     CHECK ((deep_outcome IS NULL) = (deep_reason IS NULL)),
     CHECK (deep_outcome IS NULL OR (deep_outcome = 'passed') = (deep_reason = 'ok')),
     CHECK ((variable IS NULL) = (time_index IS NULL)),

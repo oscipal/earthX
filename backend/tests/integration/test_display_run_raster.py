@@ -17,11 +17,13 @@ from types import MappingProxyType
 
 import numpy as np
 import psycopg
+import pytest
 from rasterio.crs import CRS
 from rasterio.io import MemoryFile
 from rasterio.transform import from_origin
 
 from earthx.catalog.display import DisplayRules
+from earthx.catalog.display_converts import request_convert
 from earthx.catalog.display_profiles import read_display_profiles
 from earthx.catalog.licences import LicenceTerm
 from earthx.catalog.registry import LicenseInfo, LicenseTier
@@ -203,3 +205,21 @@ def test_an_entry_of_several_raster_files_is_not_probed(conn: psycopg.Connection
     run = _run(conn, tmp_path, files)
     assert files.asked == [] and _jobs(conn) == []
     assert ["many_files", "raster-file", 1] in run.queue["stops"]
+
+
+def test_a_new_version_asks_again_and_forgets_the_last_result(conn: psycopg.Connection) -> None:
+    _entry(conn, "dem", "dem.tif")
+    asked = {"profile": "raster-file", "source": "https://data.example.org/dem/dem.tif", "host": "data.example.org",
+             "mode": "convert", "format_": "geotiff", "size": 1000}
+    assert request_convert(conn, "dem", version="v0000001", **asked) == "requested"
+    conn.execute(
+        "UPDATE public.earthx_display_convert SET status = 'done', outcome = 'passed', check_reason = 'ok', west = 7,"
+        " south = 46, east = 8, north = 47, min_zoom = 0, max_zoom = 12, look = '{\"look\": \"grey\"}',"
+        " checked_at = now() - interval '30 days'"
+    )
+    with pytest.raises(psycopg.errors.CheckViolation), conn.transaction():
+        conn.execute("UPDATE public.earthx_display_convert SET look = NULL")
+    assert request_convert(conn, "dem", version="v0000001", **asked) == "kept"
+    assert request_convert(conn, "dem", version="v0000002", **asked) == "requested"
+    assert conn.execute("SELECT status, outcome, look FROM public.earthx_display_convert").fetchone() == (
+        "queued", None, None)

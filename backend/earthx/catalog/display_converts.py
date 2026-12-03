@@ -40,7 +40,7 @@ SET profile = %(profile)s, version = %(version)s, source = %(source)s, host = %(
     format = %(format)s, source_bytes = %(size)s, status = 'queued', attempts = 0, claim = NULL, worker = NULL,
     lease_until = NULL, reason = NULL, detail = NULL, outcome = NULL, check_reason = NULL, deep_outcome = NULL,
     deep_reason = NULL, seconds = NULL, peak_mb = NULL, west = NULL, south = NULL, east = NULL, north = NULL,
-    min_zoom = NULL, max_zoom = NULL, checked_at = NULL, confirmed_at = NULL, requested_at = now(), updated_at = now()
+    min_zoom = NULL, max_zoom = NULL, look = NULL, checked_at = NULL, confirmed_at = NULL, requested_at = now(), updated_at = now()
 WHERE dataset_id = %(dataset)s AND ({condition})
 RETURNING 1
 """
