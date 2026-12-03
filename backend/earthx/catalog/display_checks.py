@@ -47,10 +47,12 @@ __all__ = [
     "display_hosts",
     "drop_legend",
     "due_blocks",
+    "due_info_blocks",
     "NOT_UNANSWERED",
     "guard_checks",
     "mark_deep",
     "record_checks",
+    "record_info",
     "remember_robots",
     "robots_memory",
     "servable_block",
@@ -221,6 +223,11 @@ class DueBlock:
     state: str
     #: Whether its last check was refused by the host's robots.txt (A3b F17).
     refused: bool = False
+    #: The state of the block's query (``offered``, ``failed``; ``None``: not asked yet), its tier and the licence
+    #: reference of its entry (A13; the run counts by licence class).
+    info_state: str | None = None
+    tier: str | None = None
+    license_ref: str | None = None
 
     @property
     def host(self) -> str:
@@ -245,7 +252,8 @@ _DUE = """
            ST_YMax(e.footprint), e.extent_basis,
            (SELECT array_agg(ARRAY[ST_XMin(r.outline), ST_YMin(r.outline), ST_XMax(r.outline), ST_YMax(r.outline)])
             FROM public.earthx_region r WHERE r.code = ANY(e.regions)),
-           d.state, c.outcome = 'unchecked' AND c.reason = 'robots'
+           d.state, c.outcome = 'unchecked' AND c.reason = 'robots',
+           d.info_endpoint, d.info_layers, d.info_format, d.info_state, d.tier, e.license_ref
     FROM public.earthx_listed_display d
     JOIN public.earthx_listed_entry e ON e.dataset_id = d.dataset_id
     LEFT JOIN public.earthx_display_check c ON c.dataset_id = d.dataset_id
@@ -290,18 +298,56 @@ def due_blocks(
                            "attempts": rules.max_attempts, "revoked": list(revoked), "pending": list(pending),
                            "pinned": list(pinned)})
         rows = cur.fetchall()
-    found = []
-    for row in rows:
-        kind = DisplayKind(row[3])
-        address = BlockAddress(kind, row[4], row[5], row[6], row[7], row[8], row[9], row[10], _box(row[11:15]),
-                               row[15], row[16])
-        regions = [tuple(box) for box in row[22] or () if None not in box]
-        bounds = check_bounds(_box(row[17:21]), row[21], address.bounds, regions)  # type: ignore[arg-type]
-        block = DueBlock(row[0], row[1], row[2] or _PROFILE_OF_KIND[kind], address, bounds, row[23], bool(row[24]))
-        legend = _host(address.legend) if address.legend and address.legend != "style" else None
-        if block.host not in blocked_hosts and legend not in blocked_hosts:
-            found.append(block)
-    return found
+    return [block for row in rows if (block := _due_block(row, blocked_hosts)) is not None]
+
+
+def _due_block(row: Sequence[Any], blocked_hosts: Collection[str]) -> DueBlock | None:
+    """A row of :data:`_DUE` as a block; ``None`` where its host or its legend's is blocked."""
+    kind = DisplayKind(row[3])
+    address = BlockAddress(kind, row[4], row[5], row[6], row[7], row[8], row[9], row[10], _box(row[11:15]),
+                           row[15], row[16], info_endpoint=row[25], info_layers=row[26], info_format=row[27])
+    regions = [tuple(box) for box in row[22] or () if None not in box]
+    bounds = check_bounds(_box(row[17:21]), row[21], address.bounds, regions)  # type: ignore[arg-type]
+    block = DueBlock(row[0], row[1], row[2] or _PROFILE_OF_KIND[kind], address, bounds, row[23], bool(row[24]),
+                     row[28], row[29], row[30])
+    legend = _host(address.legend) if address.legend and address.legend != "style" else None
+    return None if block.host in blocked_hosts or legend in blocked_hosts else block
+
+
+#: The visible map images of a WMS that have not been asked for their query for ``recheck_days`` (A13 §2.4, F9), with
+#: the columns of :data:`_DUE`. K5 (``display_unmodified``) has no query (F1).
+_INFO_DUE = _DUE.split("    WHERE e.state")[0] + """    WHERE e.state = 'published' AND d.kind = 'map_wms' AND d.state = 'display_visible' AND d.tier = 'display'
+      AND (d.info_checked_at IS NULL OR d.info_checked_at < %(now)s - make_interval(days => %(recheck)s))
+    ORDER BY d.info_checked_at NULLS FIRST, d.dataset_id
+"""
+
+
+def due_info_blocks(
+    conn: psycopg.Connection, rules: DisplayRules, now: datetime, *, blocked_hosts: Collection[str] = ()
+) -> list[DueBlock]:
+    """The visible WMS blocks to ask for their query this run, the ones never asked first. A block on a blocked host is
+    never asked (``blocked.yaml``, scope ``host``)."""
+    with conn.cursor() as cur:
+        cur.execute(_INFO_DUE, {"now": now, "recheck": rules.recheck_days})
+        rows = cur.fetchall()
+    return [block for row in rows if (block := _due_block(row, blocked_hosts)) is not None]
+
+
+def record_info(conn: psycopg.Connection, items: Mapping[str, tuple[str | None, str | None, str | None, str | None]],
+                checked_at: datetime) -> int:
+    """Write what the query step found, per entry: ``(endpoint, layers, format, state)``, where ``state`` is ``offered``
+    or ``failed`` (the three first ``None`` for a source that offers no query, then ``state`` is ``None`` too), and the
+    time of the request. An entry the step could not ask is not among ``items`` and keeps its columns."""
+    with conn.cursor() as cur:
+        cur.executemany(
+            """
+            UPDATE public.earthx_listed_display
+            SET info_endpoint = %s, info_layers = %s, info_format = %s, info_state = %s, info_checked_at = %s
+            WHERE dataset_id = %s AND kind = 'map_wms'
+            """,
+            [(*values, checked_at, dataset_id) for dataset_id, values in sorted(items.items())],
+        )
+        return cur.rowcount
 
 
 def robots_memory(conn: psycopg.Connection) -> dict[str, str]:
@@ -337,14 +383,16 @@ def write_block(
     conn.execute(
         """
         INSERT INTO public.earthx_listed_display (dataset_id, kind, endpoint, layer, style, format, tile_matrix_set,
-            legend, attribution, version, artifact, bounds, min_zoom, max_zoom, checked_at, tier, state)
+            legend, attribution, version, artifact, bounds, min_zoom, max_zoom, checked_at, tier, state,
+            info_endpoint, info_layers, info_format)
         VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
                 CASE WHEN %s::float8 IS NOT NULL THEN ST_MakeEnvelope(%s, %s, %s, %s, 4326) END,
-                %s, %s, %s, %s, 'display_review')
+                %s, %s, %s, %s, 'display_review', %s, %s, %s)
         """,
         (dataset_id, address.kind.value, address.endpoint, address.layer, address.style, address.format,
          address.tile_matrix_set, address.legend, attribution, address.version, artifact,
-         *((bounds[0], *bounds) if bounds else (None,) * 5), address.min_zoom, address.max_zoom, checked_at, tier),
+         *((bounds[0], *bounds) if bounds else (None,) * 5), address.min_zoom, address.max_zoom, checked_at, tier,
+         address.info_endpoint, address.info_layers, address.info_format),
     )
 
 
