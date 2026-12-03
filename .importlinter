@@ -246,6 +246,7 @@ forbidden_modules =
     earthx.catalog.display_approvals
     earthx.catalog.display_checks
     earthx.catalog.display_imports
+    earthx.catalog.display_info
     earthx.catalog.display_profiles
     earthx.catalog.display_search
     earthx.catalog.display_store
