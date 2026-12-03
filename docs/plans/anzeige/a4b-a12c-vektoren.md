@@ -764,7 +764,10 @@ werden nachgetragen.
 
 **Noch kein Vektor importiert.** `pruefungen.csv` und `importe.csv` sind leer, denn der erste Harvest nach A4 steht noch
 aus. Zu Laufzeit, Speicher und Gründen gibt es deshalb noch keine Zahlen. Sie kommen aus dem ersten Lauf (`anzeige.md`
-des Laufs). Vor diesem Lauf kommt der Deckel für den Speicher unter `display/` (F10, F11; Entscheidungslog 03.12.2026).
+des Laufs). Vor diesem Lauf kommt der Deckel für den Speicher unter `display/` (F10, F11, Otto 03.12.2026): die
+Umgebungsvariable `EARTHX_DISPLAY_STORE_CAP_GB` im Dienst `worker`, lokal 10, auf dem Server 300, für alles unter
+`display/` (auch die Raster-Kopien aus A14). Am Deckel bleiben Aufträge `queued` mit `store_full`; der Lauf-Bericht
+zählt sie. Gebaut als eigener kleiner PR auf `main`.
 
 **Bestand (`wege.csv`, Einträge mit mindestens einem erkannten Profil):**
 
@@ -952,6 +955,8 @@ mit je rund 100 Einträgen; fast alle haben auch eine WMS-Adresse.
 | F7 | 1: Zuschnitt im Browser im Kachelprotokoll, Rückfall Umriss | §5.2 |
 | F8 | 1: Text aus §3.2 | §3.2 |
 | F9 | 1: A12c zuerst, A4b daneben | §10 |
+| F10 | 1, korrigiert: Deckel für alles unter `display/` als `EARTHX_DISPLAY_STORE_CAP_GB` im `worker` (Compose 10, Server 300), eigener PR vor dem ersten Harvest mit A4 | §9a |
+| F11 | 1: am Deckel bleiben Aufträge `queued` mit `store_full`, einmal protokolliert, im Lauf-Bericht gezählt | §9a |
 
 Die Empfehlungen in §3–§10 gelten damit als entschieden; Bau in Stufe B nach §10.
 
