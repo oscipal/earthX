@@ -1444,3 +1444,20 @@ describe('locked controls of the menu', () => {
   });
 });
 
+
+describe('the name in the head of the panel (M6)', () => {
+  afterEach(() => {
+    document.head.innerHTML = '';
+  });
+
+  it('is the one the proxy wrote into the page', () => {
+    document.head.innerHTML = '<meta name="application-name" content="Probe.Name">';
+    act(() => root.render(<ControlPanel />));
+    expect(container.querySelector('.brand h1')?.textContent).toBe('Probe.Name');
+  });
+
+  it('is the internal name where the page holds none', () => {
+    act(() => root.render(<ControlPanel />));
+    expect(container.querySelector('.brand h1')?.textContent).toBe('EarthX');
+  });
+});

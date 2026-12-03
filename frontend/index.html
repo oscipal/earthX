@@ -4,7 +4,15 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>EarthX — geo and satellite data viewer</title>
+    <!-- The proxy renders the actions below on every visit (deploy/proxy/Caddyfile); the dev server fills them in
+         (vite.config.ts). The name goes out escaped, and nothing else is read from the environment here. -->
+    <title>{{ env `EARTHX_PUBLIC_NAME` | html }} — geo and satellite data viewer</title>
+    <meta name="application-name" content="{{ env `EARTHX_PUBLIC_NAME` | html }}" />
+    <meta name="description" content="Geo and satellite data viewer" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="{{ env `EARTHX_PUBLIC_NAME` | html }}" />
+    <meta property="og:title" content="{{ env `EARTHX_PUBLIC_NAME` | html }} — geo and satellite data viewer" />
+    <meta property="og:description" content="Geo and satellite data viewer" />
   </head>
   <body>
     <div id="root"></div>

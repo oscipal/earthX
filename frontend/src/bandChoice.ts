@@ -7,6 +7,7 @@ import type { DownloadForm } from './api';
 import type { DownloadRequestInfo } from './download';
 import { formatNumber } from './numberFormat';
 import type { ExportLayout } from './processing';
+import { publicName } from './publicName';
 
 export const DEFAULT_FORM: DownloadForm = 'per_band';
 
@@ -233,7 +234,7 @@ const resolutionCell = (value: number | null): string => (value === null ? '-' :
 
 // `exports/BANDS.txt`: the list of the files and, by band number, what each band is and what was done to it (the same text the server writes).
 export function bandsFileText(args: { title: string; form: DownloadForm; files: readonly BandsFileEntry[] }): string {
-  const lines = ['EarthX band list', `Dataset: ${args.title}`, `Layout: ${formText(args.form)}`];
+  const lines = [`${publicName()} band list`, `Dataset: ${args.title}`, `Layout: ${formText(args.form)}`];
   for (const file of args.files) {
     lines.push('', `File: ${file.path}`, BANDS_COLUMNS);
     file.bands.forEach(({ band, resampling, exportResolution }, index) => {
