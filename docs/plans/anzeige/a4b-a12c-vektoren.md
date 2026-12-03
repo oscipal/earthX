@@ -16,7 +16,7 @@
   (`a12-anzeige-in-der-suche.md` §6, §8). Beide sind bisher ohne Plan. Dieser Plan füllt beide; eine neue Nummer
   braucht es nicht. Die Nachfolgenummer A14 bleibt frei.
 - **Stand 03.12.2026:** Otto hat F1–F9 beantwortet, alle mit 1; F1 und F2 mit Zusatz (§13a). Die Zahlen aus
-  `a4b-bestand` stehen in §9a. Noch ist kein Vektor importiert: Der erste Harvest nach A4 steht aus.
+  `a4b-bestand` stehen in §9a (fünf von acht Dateien). Noch ist kein Vektor importiert: Der erste Harvest nach A4 steht aus.
 - **Autonomiestufe dieses Plans:** C, nur Dokumente. Draft-PR [#513](https://github.com/oscipal/earthX/pull/513).
   - Geändert sind nur dieser Plan und eine Zeile im Entscheidungslog.
   - Unverändert bleiben `backend/`, `frontend/`, `scripts/`, Migrationen, Registry, Fixtures, `adr/0039`, der
@@ -758,12 +758,80 @@ alle acht CSV anhängen.
 
 ## 9a. Ergebnis der Zählung (Lauf Otto, 03.12.2026)
 
-- **Noch kein Vektor importiert.** Der erste Harvest nach A4 steht aus. `pruefungen.csv` und `importe.csv` sagen daher
-  noch nichts über Laufzeit, Speicher oder Gründe von Importen; diese Zahlen kommen aus dem ersten Lauf
-  (`anzeige.md` des Laufs).
-- **WMS und Vektor im selben Eintrag:** 855 der 1 050 sichtbaren WMS haben einen Vektor hinter sich (Otto, F2).
-- **Bestand, Formen der Adressen und größte Hosts:** stehen aus. Die acht CSV des Laufs liegen dieser Sitzung nicht vor
-  und werden nachgetragen, sobald sie da sind.
+Otto hat fünf der acht Dateien geschickt: `wege.csv`, `hosts.csv`, `je_eintrag.csv`, `pruefungen.csv` und
+`importe.csv`. Es fehlen noch `dienste.csv` (Formen der Adressen), `host_groessen.csv` und `bloecke.csv`. Ihre Zahlen
+werden nachgetragen.
+
+**Noch kein Vektor importiert.** `pruefungen.csv` und `importe.csv` sind leer, denn der erste Harvest nach A4 steht noch
+aus. Zu Laufzeit, Speicher und Gründen gibt es deshalb noch keine Zahlen. Sie kommen aus dem ersten Lauf (`anzeige.md`
+des Laufs). Vor diesem Lauf kommt der Deckel für den Speicher unter `display/` (F10, F11; Entscheidungslog 03.12.2026).
+
+**Bestand (`wege.csv`, Einträge mit mindestens einem erkannten Profil):**
+
+| | Einträge |
+|---|---|
+| mit einem erkannten Profil der Anzeige | 36 323 |
+| mit einem Vektor (Datei oder Dienst) | 25 978, davon 25 961 mit einer Lizenz, die Vektoren erlaubt |
+| mit Vektordienst (`vector-service`) | 14 326, davon 14 320 mit Lizenz für Vektoren, 6 nur Kartenbild (K5) |
+| nur Vektordienst, ohne anderes Profil | 7 128; das sind die „gut 7 000“ aus dem Auftrag |
+| mit Vektordatei (`vector-file`) | 14 476, davon 14 464 mit Lizenz für Vektoren, 12 nur Kartenbild |
+| mit Datei und Dienst zugleich | 2 824 |
+| keine Lizenz für die Anzeige (`none`) | 0 |
+
+**Vektor und Kartenbild im selben Eintrag (F2 = 1):**
+
+- Sichtbare WMS-Blöcke: 1 050. Davon haben 859 einen Vektor im Eintrag; 855 dieser Einträge haben eine Lizenz, die
+  Vektoren erlaubt (Ottos Zahl).
+- WMS-Blöcke in Prüfung (`display_review`): 1 728. Davon haben 611 einen Vektor im Eintrag.
+- Ohne Kartenbild (kein WMS, kein WMTS) und mit Lizenz für Vektoren:
+  - 7 913 Einträge mit Vektordienst. Die bekommen nach F2 = 1 den Vektor; das ist der Bestand für A4b.
+  - 10 676 Einträge mit Vektordatei. Die gehen über A4.
+  - Zusammen sind es 17 808 Einträge, denn manche haben Datei und Dienst.
+- Mit WMS-Adresse, aber noch ohne Block: 5 170 mit Vektordienst und 3 171 mit Vektordatei. Sie bekommen nach F2 = 1
+  zuerst die WMS-Probe. Den Vektor bekommen sie nur, wenn diese Probe endgültig scheitert (A4b PR 2).
+
+**Adressen je Eintrag (`je_eintrag.csv`, nur Vektordienste mit Lizenz für Vektoren):**
+
+| Vektordienste im Eintrag | Einträge |
+|---|---|
+| 1 | 13 133 |
+| 2–5 | 1 149 |
+| 6–20 | 38 |
+
+Ein Eintrag mit mehreren Adressen braucht die Wahl nach F3 (Typ in der Adresse, genau einer).
+
+**Größte Hosts (`hosts.csv`):** Gezählt sind die Einträge mit Vektordienst und Lizenz für Vektoren. Die Spalte „mit
+WMS“ zählt Einträge, die auch eine WMS-Adresse haben; die Spalte „mit Block“ zählt die Einträge, die schon einen
+Kartenbild-Block haben.
+
+| Host | Einträge | mit WMS | mit Block |
+|---|---|---|---|
+| `geodienste.hamburg.de` | 3 139 | 34 | 10 |
+| `inspire.govconnect.de` | 2 575 | 0 | 0 |
+| `vector.sitg.ge.ch` | 817 | 804 | 0 |
+| `gdi.berlin.de` | 463 | 0 | 0 |
+| `inspire.brandenburg.de` | 372 | 238 | 69 |
+| `www.geoportal.rlp.de` | 347 | 347 | 121 |
+| `kommisdd.dresden.de` | 342 | 342 | 167 |
+| `www.imis.bfs.de` | 303 | 0 | 0 |
+| `geoserver.digitale-mrn.de` | 264 | 263 | 149 |
+| `geo.ur.ch` | 257 | 257 | 0 |
+
+Auf den Plätzen 11–30 stehen Hosts mit 92 bis 243 Einträgen. Darunter sind viele Geoportale brandenburgischer Gemeinden
+mit je rund 100 Einträgen; fast alle haben auch eine WMS-Adresse.
+
+**Folgen für den Plan:**
+
+- **Last:** Zwei Hosts, `geodienste.hamburg.de` und `inspire.govconnect.de`, haben fast nie einen WMS. Auf sie
+  entfallen rund 5 700 der 7 913 Einträge, die nach F2 = 1 den Vektordienst bekommen, also rund 70 %. Mit 1 800 Seiten je Host und Lauf (F4) dauert der erste Durchgang dort
+  mehrere Läufe. Der Bericht zeigt den Rest je Host. Auf diese beiden Hosts hin wird das Budget nach dem ersten Lauf
+  geprüft.
+- **F2 = 1 hält viele Einträge zurück:** Bei Hosts wie `vector.sitg.ge.ch`, `geo.ur.ch` und `www.ogd.stadt-zuerich.ch`
+  hat fast jeder Eintrag auch einen WMS, aber noch keinen Block. Diese Einträge gehen zuerst den Weg über das
+  Kartenbild.
+- **Formen der Adressen** (WFS oder OAPIF, Fassung, `request`, `typeName`, Ausgabeformat): offen, bis `dienste.csv` da
+  ist. Davon hängt ab, wie viel die Typwahl nach F3 entscheidet und wie viele Adressen auf `GetCapabilities`
+  zurückgeführt werden müssen.
 
 ## 10. Schnitt in Aufgaben
 
