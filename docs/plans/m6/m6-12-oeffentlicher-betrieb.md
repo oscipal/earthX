@@ -255,6 +255,30 @@ Die Werte prüft M6-13 bzw. der erste Monat im Betrieb anhand der `429` im Acces
 
 ---
 
+### 6.7 Prüflauf: Name im Proxy (Umstellung der Oberfläche auf den öffentlichen Namen, [#512](https://github.com/oscipal/earthX/pull/512))
+
+Der Proxy setzt den Anzeigenamen (`EARTHX_PUBLIC_NAME`) in `index.html` ein (Titel, `application-name`, Open Graph; `docs/ui/leitfaden.md` §1 Punkt 7). `deploy/proxy/check.sh` rendert dafür die echte `frontend/index.html` mit Caddy und prüft die Seite; es ist in der Sitzung nicht gelaufen (kein Docker). Der Block ist `check.sh` als Ganzes, wie `m6-04-proxy` und `m6-11-proxy`: ein Wegwerf-Container (`run --rm --no-deps`) im Compose-Projekt `earthx-proxy-check`, ohne Netz und Ports, ohne Stack und Datenbank, Ausgabe nur nach `$out`. Er gibt nur die Zeilen `ok` und `FEHLER` aus; die volle Ausgabe liegt in `proxy-check.txt`. Aufruf:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 512 -Name m6-ui-name-proxy
+```
+
+<!-- local-check:m6-ui-name-proxy -->
+```powershell
+# Name im Proxy: Caddyfile, Infoseite und index.html des Branches mit Caddy gegen Stand-ins, ohne Domain, Server und Stack.
+$previous = $ErrorActionPreference
+$ErrorActionPreference = 'Continue'
+$lines = & docker compose -f deploy/proxy/compose.check.yaml run --rm --no-deps check 2>&1 | ForEach-Object { "$_" }
+$code = $LASTEXITCODE
+$ErrorActionPreference = $previous
+$lines | Set-Content -Path (Join-Path $out 'proxy-check.txt') -Encoding UTF8
+$lines | Where-Object { $_ -match '^(ok|FEHLER) ' } | ForEach-Object { Write-Host $_ }
+if ($code -ne 0) { throw "Pruefung des Proxys mit Exit $code; Einzelheiten in proxy-check.txt" }
+```
+<!-- /local-check -->
+
+Erwartet: nur Zeilen `ok`, keine `FEHLER`, Exit 0. Neu gegenüber `m6-11-proxy` sind sieben Zeilen: `index.html: Titel mit dem Namen`, `index.html: application-name`, `index.html: Open-Graph-Angaben mit dem Namen`, `index.html: ohne Template-Rest`, `index.html: Skript bleibt erhalten`, `index.html: Werte in Titel und Attribut maskiert` und `Assets: kein Template`. Die Gesamtzahl der `ok`-Zeilen ist nicht gemessen (54 bei `m6-11-proxy`, Stand §7f des Plans, plus die sieben neuen); maßgeblich ist, dass keine Zeile `FEHLER` lautet. Die Ausgabe in `..\earthx-ausgaben\512-m6-ui-name-proxy\proxy-check.txt` enthält keine Adressen. Zeigt der Lauf Abweichungen, melde die `FEHLER`-Zeilen an die Sitzung des PR.
+
 ## 7. Go-Live: Aufheben der Zugangssperre (F6, für M6-13 und `docs/betrieb.md`)
 
 Reihenfolge; jeder Schritt durch Otto.
