@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import App from './App';
 import { jobEntry, NOW } from './fixtures/jobEntries';
+import { NO_MAP_IMAGES } from './mapImageHits';
 import type { MapLayer } from './layers';
 import { resetJobs, useProcessingStore } from './processingStore';
 import { useAppStore } from './store';
@@ -72,6 +73,20 @@ describe('the symbols', () => {
   it('are six, in a navigation named "Main", each with its name for a screen reader: four panels, the Data catalogue second and "Settings" at the bottom', () => {
     expect(rail()).not.toBeNull();
     expect([...rail().querySelectorAll('button')].map((b) => b.getAttribute('aria-label'))).toEqual(['Search and area', 'Data catalogue', 'Layers', 'Jobs', 'Search results, No results yet: run a search first', 'Settings']);
+  });
+
+  it('open "Search results" for the map images of a search alone, and not before its first answer (A12b)', () => {
+    const results = () => symbol('results');
+    act(() => useAppStore.setState({ mapImages: { ...NO_MAP_IMAGES, phase: 'loading' } }));
+    expect(results().getAttribute('aria-disabled')).toBe('true');
+    click(results());
+    expect(useAppStore.getState().dock).toBe('controls');
+    act(() => useAppStore.setState({ mapImages: { ...NO_MAP_IMAGES, phase: 'ready' } }));
+    expect(results().hasAttribute('aria-disabled')).toBe(false);
+    click(results());
+    expect(useAppStore.getState().dock).toBe('results');
+    expect(slot('results')?.textContent).toContain('Map images');
+    act(() => useAppStore.setState({ mapImages: NO_MAP_IMAGES, dock: 'controls' }));
   });
 
   it('carry their tooltip as text that shows on hover and on focus, and no second one as `title`', () => {

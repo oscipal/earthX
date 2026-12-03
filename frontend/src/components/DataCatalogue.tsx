@@ -27,6 +27,7 @@ import type { BandClass } from '../bandClasses';
 import { datasetsFrom, maturityLabel, type DatasetOption } from '../datasets';
 import { CATALOGUE_ID } from '../dock';
 import { mapImageOf, SHOW_ON_MAP } from '../mapImage';
+import { MAP_IMAGES_TITLE } from '../mapImageHits';
 import { vectorOf } from '../vector';
 import { useAppStore } from '../store';
 import Badge from './Badge';
@@ -246,6 +247,40 @@ const PAGE = 50;
 const SEARCH_DELAY = 300;
 // The longest text the search takes (`catalog.search.MAX_QUERY_CHARS`).
 const MAX_SEARCH_CHARS = 200;
+
+// The fixed row "Map images" (A12b, F1), above the groups: "Add" puts the entry back into "Search and area", "Remove" takes it out, as for a dataset.
+function MapImagesRow() {
+  const added = useAppStore((s) => s.mapImagesAdded);
+  const pickedWhileBusy = useAppStore((s) => s.mapImagesPicked && (s.searching || s.sceneLookupLoading));
+  const add = useAppStore((s) => s.addMapImages);
+  const remove = useAppStore((s) => s.removeMapImages);
+  const reason = added && pickedWhileBusy ? 'Wait until the search is finished' : null;
+  return (
+    <ul className="catalogue-entries" aria-label="Map images">
+      <li className="catalogue-entry">
+        <span className="catalogue-entry-name plain">
+          <span className="catalogue-entry-title">{MAP_IMAGES_TITLE}</span>
+        </span>
+        <button
+          type="button"
+          className="btn catalogue-action"
+          aria-disabled={reason ? true : undefined}
+          aria-label={`${added ? 'Remove' : 'Add'} ${MAP_IMAGES_TITLE}`}
+          data-tip-level={reason ? undefined : 'advanced'}
+          data-tip={reason ?? (added ? 'Remove from Search and area' : 'Add to Search and area')}
+          onClick={() => {
+            if (reason) return;
+            if (added) remove();
+            else add();
+          }}
+        >
+          {added ? <TrashIcon lead size={14} /> : <PlusIcon lead size={14} />}
+          {added ? 'Remove' : 'Add'}
+        </button>
+      </li>
+    </ul>
+  );
+}
 
 // One entry of a group or of the hits: its name opens the details, at the right "Add", "Remove" or "Source".
 function EntryRow({ dataset, shownId, onShow }: { dataset: DatasetOption; shownId: string | null; onShow: (d: DatasetOption) => void }) {
@@ -582,6 +617,7 @@ export default function DataCatalogue() {
             />
           ) : (
             <>
+              <MapImagesRow />
               {categories.length === 0 && <p className="hint">Could not load the categories</p>}
               {none && <p className="hint">No datasets to show</p>}
               {categories.length > 0 &&
