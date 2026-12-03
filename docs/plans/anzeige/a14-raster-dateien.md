@@ -1010,6 +1010,55 @@ fremden Binärdateien oder Entscheidungen Opus; Review mit `reviewer` (Opus, hig
   nachgestellte Antworten ohne Range (`200`) und mit `206`; Prüfung leer, konstant, falsche Lage; Route mit jedem
   Zustand, `paid_offer` und K5. Keine reale Quelle (`adr/0002`).
 
+
+### 10a. Probelauf `a14-probe` (A14a PR 2)
+
+Läuft auf Ottos Rechner im Container des Workers (Stufe `worker`, mit seiner Speichergrenze). Er nimmt höchstens 10
+Rasterdateien veröffentlichter gelisteter Einträge, je Host eine, und schickt jede durch das echte Kind eines
+Raster-Auftrags als Kopie (`convert`, der teurere Weg): Download über `gateway`, verlustfreie COG, Look, Prüfung an
+Werten.
+
+- **Schreibt nichts** in Postgres (die Verbindung ist nur lesend, der Takt je Host bleibt im Prozess) und nichts in den
+  Objektspeicher; die Dateien liegen in einem temporären Ordner, der nach jeder Datei gelöscht wird. Braucht keine
+  Migration dieses Branches.
+- **Ausgaben** nennen Host, Format, Code und Zahlen (Sekunden, Spitze des Speichers, MB der Quelle und der Kopie), keine
+  Adresse und keine Kennung.
+- **Was er zeigt:** wie oft `passed`, `empty`, `monochrome`, `crs_unknown`, `format_unknown`, `too_large`,
+  `memory_limit`, `time_limit` usw. vorkommen, und Zeit, Speicher und Verhältnis Kopie/Quelle je Datei für §4.3.
+
+Aufruf aus dem Wurzelverzeichnis:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 523 -Name a14-probe
+```
+
+<!-- local-check:a14-probe -->
+```powershell
+$ErrorActionPreference = 'Continue'
+foreach ($name in @('raster.txt', 'raster.json', 'dauer.txt')) {
+    Remove-Item -LiteralPath (Join-Path $out $name) -ErrorAction SilentlyContinue
+}
+Write-Host 'Raster-Probelauf: hoechstens 10 Dateien, je Host eine; die Ausgabe folgt Zeile fuer Zeile ...'
+$utf8 = New-Object System.Text.UTF8Encoding $false
+$log = Join-Path $out 'raster.txt'
+$start = Get-Date
+docker compose run --rm --no-deps -T --build -v "${out}:/run" worker python -m earthx.jobs.raster_trial --max-files 10 --json /run/raster.json 2>&1 | ForEach-Object {
+    $text = "$_"
+    [System.IO.File]::AppendAllText($log, $text + "`n", $utf8)
+    $text
+}
+$code = $LASTEXITCODE
+"Dauer: {0:N0} s" -f ((Get-Date) - $start).TotalSeconds | Out-File -Encoding utf8 (Join-Path $out 'dauer.txt')
+if ($code -ne 0) { throw "raster_trial endete mit Exit-Code $code" }
+if (-not (Test-Path -LiteralPath $log) -or (Get-Item -LiteralPath $log).Length -eq 0) { throw 'raster.txt fehlt oder ist leer' }
+if (-not (Test-Path -LiteralPath (Join-Path $out 'raster.json'))) { throw 'raster.json fehlt' }
+Get-Content (Join-Path $out 'dauer.txt')
+```
+<!-- /local-check -->
+
+Erwartet: je Datei eine Zeile mit Host, Format, Code und Zahlen, am Ende die Zählung je Code und die Summen. Bitte
+`raster.txt` und `raster.json` anhängen.
+
 ---
 
 ## 11. Risiken und Grenzen
