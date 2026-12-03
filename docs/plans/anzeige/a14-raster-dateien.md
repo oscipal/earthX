@@ -14,7 +14,7 @@
   - Unverändert bleiben `backend/`, `frontend/`, `scripts/`, Migrationen, Registry, Profile, Fixtures, `adr/0039`, die
     Pläne A2, A4, A12, A13, der Leitfaden, `.github/`, `.claude/` und `CLAUDE.md`.
   - Die Aufgaben in §10 sind Stufe B, A14e ist Stufe C.
-- **Status:** Entwurf, offen (Claude, 03.12.2026). Fragen F1–F12 in §13; F12 und O1 beantwortet (Otto, 03.12.2026): ein gemeinsamer Deckel `EARTHX_DISPLAY_STORE_CAP_GB` (§13a). Draft-PR [#514](https://github.com/oscipal/earthX/pull/514).
+- **Status:** Entwurf, offen (Claude, 03.12.2026). Fragen F1–F12 in §13, alle beantwortet (Otto, 03.12.2026; F11 geändert); O1 beantwortet: ein gemeinsamer Deckel `EARTHX_DISPLAY_STORE_CAP_GB` (§13a). Ergebnis des Prüflaufs `a14-bestand` in §2.5. Draft-PR [#514](https://github.com/oscipal/earthX/pull/514).
 - **Grundlage:**
   - `ENTSCHEIDUNGEN_2026-09-18.md` §2 (AOI-Zuschnitt über partielle COG-Reads, zweistufige Anzeige, Darstellung mit
     „Apply“, Download des AOI-Zuschnitts), §4, §5; `KLAERUNGEN.md` B8 (mit Nachtrag zum Objektspeicher), B9, B10, B11
@@ -49,17 +49,22 @@ Belegstufen wie in `adr/0039`:
 1. **Was heute fehlt [P]:** Das Profil `raster-file` erkennt TIFF, JPEG2000, ASCII-Grid und ERDAS IMG, hat aber keine
    Probe (`probe_from: A6`; `discovery/display_probe.py`, `PROBES` ohne `raster-file`). Daher der Stopp
    `display_probe`. **NetCDF, HDF5, Zarr und GRIB erkennt kein Anzeige-Profil**: Die 1 761 sichtbaren NetCDF-Einträge
-   aus der Zählung von `adr/0039` (§10.1) kommen gar nicht erst in die Warteschlange. Raster in ZIP-Dateien landen im
-   Profil `vector-file` und scheitern dort mit `zip_none`.
+   aus der Zählung von `adr/0039` (§10.1) kommen gar nicht erst in die Warteschlange. Raster in ZIP-Dateien mit
+   Raster-Format (GeoTIFF, TIFF, ASCII-Grid) erkennt `raster-file`, weil `recognise` das Format vor der Endung liest
+   (§2.5).
 2. **Bestand (§2):** Ein Prüflauf `a14-bestand` zählt bei Otto je Gruppe (TIFF-Profil, NetCDF, HDF, Zarr, GRIB) Format,
    Endung, Lizenzklasse, Quelle, Zustand und Stand der Prüfung, dazu Größenklassen, Hosts, Dateien je Eintrag und
    Raster in ZIP. **Eine Größe aus `HEAD` ist nicht gespeichert** [P]; der Block liest stattdessen die Größe, die die
-   Quelle in ihren Metadaten nennt (CKAN `size`, `byte_size`, STAC `file:size`), aus den Rohantworten.
+   Quelle in ihren Metadaten nennt (CKAN `size`, `byte_size`, STAC `file:size`), aus den Rohantworten. **Ergebnis
+   (§2.5):** 1 736 Einträge im TIFF-Profil (1 582 mit genau einer Datei, 922 Zeilen `published`), 1 846 NetCDF (davon
+   1 757 BSH-Zeitreihen mit 6–50 Dateien), 318 Raster in ZIP, rund 150 Scheinlinks auf HTML/PHP/PDF und 960 NetCDF auf
+   XML; HDF 15, GRIB 4, Zarr 0.
 3. **Lesbarkeit (§3):** COG und gekachelte GeoTIFF mit Übersichten liest der vorhandene `CogReader` direkt über
    `gateway`. GeoTIFF in Streifen oder ohne Übersichten, JPEG2000, ASCII-Grid, IMG, NetCDF-3 und Raster in ZIP brauchen
    eine Kopie als COG. NetCDF-4/HDF5 wird als **Kopie eines Zeitschritts einer Variable** angezeigt; gelesen wird dafür
-   nur dieser Schritt über Range-Anfragen, wo der Server sie kann. Zarr und GRIB werden nur erkannt und gezählt
-   (Bestand 0 bzw. außerhalb des Schnitts).
+   nur dieser Schritt über Range-Anfragen, wo der Server sie kann, und nur bei Einträgen mit einer Datei (rund 90).
+   Zeitreihen aus vielen NetCDF-Dateien (BSH) sind ein späterer eigener Punkt (§3.5, A14h). Eine ZIP mit genau einem
+   Raster geht in den Kopierweg (F11, A14g). Zarr und GRIB werden nur erkannt und gezählt.
 4. **Kopie (§4):** verlustfrei nach `adr/0039` §6.2 unter `display/{dataset_id}/{fassung}/`, 30 Tage mit Verlängerung
    nach Prüfung der Fassung (`adr/0032` §5.3, Nachtrag 01.12.2026). Grenze 2 GB je Datei (F3). **Deckel für alles
    unter `display/`, Vektor und Raster zusammen (F12, O1, Otto): lokal 10 GB, auf dem Server 300 GB**, als ein Wert
@@ -75,10 +80,13 @@ Belegstufen wie in `adr/0039`:
 7. **Anzeige (§7):** Standard-Look aus der Kopie bzw. Datei (Farbtabelle der Datei, sonst Graustufen 2.–98. Perzentil;
    drei Bänder `uint8` als RGB), nodata aus Datei bzw. `_FillValue`, Einheit aus CF `units` bzw. GDAL-`UNITTYPE`,
    „Apply“ wie bei vollen Einträgen. Zeit: zuerst nur der letzte Schritt (F7).
-8. **Suche (§8):** eigene Kategorie wie „WMS“ (Name F9), Filter `display: ["raster"]`, „Add“, „Show on map“,
-   „Source“, Zuschnitt auf die AOI im Bild für alle Klassen, als Datei nur K1/K2.
-9. **Schnitt (§10):** A14a Probe und Kopie TIFF (2 PRs), A14b Kachel und Karte (2 PRs), A14c NetCDF/HDF5 (2 PRs),
-   A14d Suche und Data catalogue (2 PRs), A14e ADR Processing (Stufe C). Reihenfolge A14a → A14b → A14d ‖ A14c → A14e.
+8. **Suche (§8):** eigene Kategorie „Raster“ wie „WMS“ (F9), je Zeile eine Marke mit dem Format („GeoTIFF“,
+   „NetCDF“), Filter `display: ["raster"]`, „Add“ bis 1 000 (F10), „Show on map“, „Source“, Zuschnitt auf die AOI im
+   Bild für alle Klassen, als Datei nur K1/K2.
+9. **Schnitt (§10):** A14a Probe und Kopie TIFF (2 PRs), A14b Kachel und Karte (2 PRs), A14g Raster in ZIP (1 PR,
+   direkt nach A14b), A14c NetCDF/HDF5 mit einer Datei (2 PRs), A14d Suche und Data catalogue (2 PRs), A14e ADR
+   Processing (Stufe C), A14h NetCDF-Zeitreihen aus vielen Dateien (später). Reihenfolge A14a → A14b → A14g → A14c,
+   A14d nach A14b, dann A14e.
 
 ---
 
@@ -132,7 +140,7 @@ Belegstufen wie in `adr/0039`:
   `raster_cube` (HDF, GRIB) 16; COG und Zarr als eigene Angabe **0**; `archive` (ZIP) 5 073.
 - Die Zählung von `adr/0039` nimmt Format, Medientyp und Endung; die 821 der Zählung und die 608 des Laufs messen
   verschieden (Zählung inkl. Einträgen mit Kartendienst; der Lauf zählt je Eintrag nur das billigste Profil). Den
-  Unterschied klärt `a14-bestand` (§2).
+  Unterschied klärt `a14-bestand` (§2.5: die Warteschlange liest nur `published`).
 
 ### 1.4 Stand der Technik [S]
 
@@ -429,6 +437,85 @@ und der PowerShell-Teil (keine Datenbank mit Inhalt und kein PowerShell in der S
 | `zip.csv` | F11 |
 | `zarr`, `grib`, `hdf` | ob sie ruhen dürfen (§3.4) |
 
+### 2.5 Ergebnis [M, Ottos Lauf 03.12.2026]
+
+Lauf von PR 514 auf Stand 976b336, alle fünf Ausgaben ohne Fehler: `bestand.csv` 97 Zeilen, `groessen.csv` 40,
+`hosts.csv` 32, `vielfach.csv` 9, `zip.csv` 0. **`groessen.csv` liegt dem Plan nicht vor** (nicht mitgeschickt);
+die Größen in §4.5 bleiben deshalb Schätzung, bis sie nachgereicht ist.
+
+**Lesart:** `bestand.csv` zählt je Zeile die Einträge mit dieser Kombination aus Format, Endung, Lizenz, Quelle und
+Zustand. Ein Eintrag mit mehreren Ressourcen verschiedener Endung steht in mehreren Zeilen; die Summen je Gruppe (TIFF
+1 788, NetCDF 2 739) liegen deshalb über der Zahl der Einträge aus `vielfach.csv`. `hosts.csv` und `vielfach.csv`
+zählen jeden Eintrag einmal, über alle vier Zustände. Die Dateien beginnen mit einer BOM (`Out-File -Encoding utf8`
+unter PowerShell 5.1); beim Einlesen `utf-8-sig`.
+
+**Einträge je Gruppe** (`vielfach.csv`):
+
+| Gruppe | Einträge | 1 Datei | 2–5 | 6–50 | >50 |
+|---|---|---|---|---|---|
+| `raster-file` | 1 736 | 1 582 | 117 | 37 | 0 |
+| `netcdf` | 1 846 | 77 | 12 | 1 757 | 0 |
+| `hdf` | 15 | 15 | 0 | 0 | 0 |
+| `grib` | 4 | 1 | 3 | 0 | 0 |
+| `zarr` | 0 | | | | |
+
+**TIFF-Profil nach Endung und Zustand** (Zeilen von `bestand.csv`):
+
+| Endung | `published` | `link_hidden` | `in_review` | `needs_rule` | zusammen |
+|---|---|---|---|---|---|
+| `.tif`, `.tiff` | 369 | 745 | 7 | 7 | 1 128 |
+| ohne Endung | 156 | 27 | 3 | 1 | 187 |
+| `.zip` | 293 | 14 | 1 | 10 | 318 |
+| `.html`, `.php`, `.ashx`, `.pdf`, `.csv` | 104 | 46 | 0 | 2 | 152 |
+| `.asc` | 0 | 2 | 0 | 1 | 3 |
+| **zusammen** | **922** | **834** | **11** | **21** | **1 788** |
+
+- **Format laut Quelle:** `TIFF` 1 401, `GEOTIFF` 317, `GRIDASCII` 36 (nur in ZIP), `BIN` 14, `TIF` 9, `JPEG2000` 2,
+  Rest 9. Das Format der Quelle sagt wenig: `BIN`, `OCTET`, `UNKNOWN`, `PGPKEYS` kommen vor.
+- **Lizenz:** K1 920, K2 826, K1+K2 3 (Anzeige mit Export, 1 749); K3 3, K4 7, K3+K4 8 (Anzeige ohne Export, 18);
+  ohne Regel 21 (`needs_rule`); **K5 0**.
+- **Quellen:** `govdata` 1 409, `opendata-swiss` 379.
+- **Stand der Prüfung:** `no_check` 1 783, `block:map_wms` 4 (haben schon einen WMS-Block), `noted:layer_ambiguous` 1.
+- **Hosts:** `opendata.schleswig-holstein.de` 540, `lahr.terragis.de` 245, `ge.ch` 169,
+  `opendatarepo.lsh.uni-kiel.de` 161, `files.geo.so.ch` 69, `www.stadt-zuerich.ch` 55; die vier größten tragen 1 115
+  der 1 736 Einträge (64 %).
+
+**NetCDF:** 2 739 Zeilen, davon `.nc` 1 768, **`.xml` 960**, ohne Endung 8, `.csv` 3; K2 2 724; `govdata` 2 733;
+`published` 2 645. Host `gdi.bsh.de` mit 1 832 Einträgen, dazu `opendata.dwd.de` 8 und `www.envidat.ch` 6. Die 1 757
+Einträge mit 6–50 Dateien sind Zeitreihen des BSH, zusammen rund 74 000 Dateien (Otto).
+
+**HDF:** 15 (`opendata.dwd.de` 12, `data.ub.uni-muenchen.de` 3; `HDF5` 12, `HDF` 3). **GRIB:** 4 (3 × `.grib2` aus
+`fsdi-stac` auf `rgw.cscs.ch`, 1 aus `govdata`). **Zarr:** 0.
+
+**ZIP:** `zip.csv` ist leer. Kein Vektor-Import (A4) endete bisher mit `zip_none` oder `zip_many` und einer
+Raster-Endung.
+
+**Was daraus folgt:**
+
+1. **608 im Lauf gegen 922 `published`:** Die Warteschlange liest nur `published` (`discovery/display_queue.py:120`)
+   und stoppt vor der Probe noch bei Lizenz, `http_only`, Zugangsdaten, gesperrtem Host, Konto und Wartezeit
+   (`display_queue.py:226–252`) [P]. Dazu zählt `bestand.csv` Zeilen, nicht Einträge. Die 834 Zeilen in `link_hidden`
+   (fast alle `.tif`, K1/K2) kommen erst in die Warteschlange, wenn ihr Eintrag wieder `published` ist; das ist Sache
+   der Linkprüfung, nicht von A14.
+2. **Kandidaten für die Probe:** 525 Zeilen `published` mit `.tif`/`.tiff` oder ohne Endung. Ob `direct` oder
+   `convert`, sagt erst die Probe.
+3. **Raster in ZIP:** 318 Zeilen (Otto: rund 330), 293 davon `published`, fast alle K2 (289); `GEOTIFF` 198, `TIFF` 81,
+   `GRIDASCII` 36, `TIF` 3. Sie erreichen `vector-file` nie, weil `recognise` das Format vor der Endung liest
+   (`catalog/display_profiles.py:155`) [P]; daher ist `zip.csv` leer. ZIP mit dem Format `ZIP` (5 073 in `adr/0039`
+   §10.1) gehen weiter an `vector-file`; ein Raster darin endet dort mit `zip_none`. → F11 neu, A14g (§4.6).
+4. **Scheinlinks:** 152 Zeilen mit TIFF-Format zeigen auf `.html` (89), `.php` (47), `.ashx` (10), `.pdf` (5) oder
+   `.csv` (1); 960 NetCDF-Zeilen auf `.xml`; 2 `.asc` mit dem Format `PGPKEYS` sind Signaturen, kein ASCII-Grid.
+   `.php` und `.ashx` können echte Downloads sein. → Probe prüft den Inhaltstyp (§5.2).
+5. **NetCDF:** F6/F7 greifen nur für die rund 90 Einträge mit einer bis fünf Dateien; nach F5 kommen zuerst die 77
+   mit genau einer dran, die 12 mit 2–5 bekommen `many_files`. Die BSH-Zeitreihen sind ein eigener späterer Punkt
+   (§3.5).
+6. **HDF, GRIB, Zarr** sind zu wenige für einen eigenen Weg; sie ruhen weiter (§3.4).
+7. **Last und Läufe:** Mit `per_run` 50 braucht schon der veröffentlichte Teil ohne ZIP und Scheinlinks (525) gut zehn
+   Läufe; `max_per_host` 500 (`display_rules.yaml`) greift erst danach. Der Deckel von lokal 10 GB reicht für die 525
+   nur, wenn die Kopien im Mittel unter rund 19 MB bleiben; ob das so ist, zeigt `groessen.csv`.
+8. **Reihenfolge:** Nach Zahl (`adr/0039` F13) läge NetCDF vorn (1 846 gegen 1 736 Einträge), aber A14c erreicht
+   nur rund 90 davon. Otto: A14b vor A14c (§10).
+
 ---
 
 ## 3. Lesbarkeit aus der Ferne
@@ -450,7 +537,8 @@ und der PowerShell-Teil (keine Datenbank mit Inhalt und kein PowerShell in der S
 | HDF4, HDF-EOS | nein (GDAL-Treiber `HDF4` fehlt im Wheel) | gezählt, Notiz `driver_missing` (Regel 16) | M (`adr/0039`, 147 Treiber, `HDF5` ja, `HDF4` nicht gelistet) |
 | Zarr | nur mit konsolidierten Metadaten und Namen aus einem Katalog | gezählt, ruht (§3.4) | P (`zarr_reader.py`); `adr/0007` |
 | GRIB | Treiber vorhanden | gezählt, außerhalb des Schnitts (`adr/0039` §10.2 „Nicht im Schnitt“) | P |
-| ZIP mit einem Raster | `/vsizip//vsicurl/` springt nur in **unkomprimierten** Einträgen oder mit SOZip effizient | Kopie (Download des ZIP, Grenze wie §4.2), F11 | S (gdal.org VFS) |
+| ZIP mit genau einem Raster (GeoTIFF, TIFF, ASCII-Grid) | `/vsizip//vsicurl/` springt nur in **unkomprimierten** Einträgen oder mit SOZip effizient | Kopie wie eine Datei ohne Kacheln: entpacken, dann COG; 2 GB entpackt (F11, A14g, §4.6) | S (gdal.org VFS) |
+| ZIP mit mehreren Rastern | — | bleibt gelistet, Notiz `zip_many`, gezählt (F11) | Otto, 03.12.2026 |
 
 **Regel für „direkt“ [A]:** Die Probe liest `Range: bytes=0-16383`. Nur wenn der Server `206` antwortet **und** `sniff`
 COG oder „gekachelt mit mindestens einer weiteren IFD“ meldet, wird der Block `direct`. Ein Server ohne Range (`200`
@@ -499,7 +587,18 @@ oder `crs_wkt` → dieses; sonst Notiz `crs_unknown` (Regel 11); 2-D `lat`/`lon`
   Profil `raster-cube` erkennt Zarr und zählt nur (Stopp 16, „kommt mit A14f“), bis `a14-bestand` Einträge zeigt.
   Wiedervorlage wie A9.
 - **GRIB, HDF4/HDF-EOS:** erkannt und gezählt; GRIB bleibt nach `adr/0039` §10.2 außerhalb des Schnitts.
-- **Mosaik aus vielen Dateien** (z. B. ein DGM aus Kacheln): F5.
+- **Mosaik aus vielen Dateien** (z. B. ein DGM aus Kacheln): F5; 154 TIFF-Einträge mit 2–50 Dateien (§2.5).
+
+### 3.5 Später: NetCDF-Zeitreihen aus vielen Dateien (A14h)
+
+Die 1 757 BSH-Einträge mit 6–50 NetCDF-Dateien (zusammen rund 74 000, §2.5) sind Zeitreihen: je Datei ein Zeitraum.
+Für sie gelten F6/F7 nicht, und A14c baut sie nicht (Otto, 03.12.2026); bis dahin tragen sie die Notiz `many_files`.
+
+Bezug ist `adr/0029`: Dort liest `discovery` NetCDF-4 über Verweise je Zeitschritt ins Item, und genau das bräuchte
+eine Zeitreihe auch hier (Weg N-b aus §3.3, Verweise in Postgres statt im Item), dazu eine Zeitleiste. Offen für einen
+eigenen Plan: ob die 960 `.xml`-Ressourcen derselben Einträge Kataloge der Dateien sind (dann liefern sie die Liste
+ohne Raten) [A]; wie viele Zeilen Verweise bei rund 74 000 Dateien entstehen; ob gleiche Gitter je Reihe die Prüfung
+auf eine Datei je Reihe verkürzen. Wiedervorlage nach A14c mit den Zahlen der ersten Läufe.
 
 ---
 
@@ -526,7 +625,7 @@ Werte des Schritts bleiben unverändert.
 | Bänder | höchstens 16; mehr → Notiz `too_many_bands` | Anzeige nutzt 1 oder 3 |
 | Zeit je Job | 30 min, dann `time_limit` (wie A4) | |
 | Arbeitsspeicher | `GDAL_CACHEMAX` 512 MB im Kind; Abbruch durch die Grenze des Containers → `memory_limit` (wie A4 F2) | |
-| ZIP | genau ein Raster, keine Pfade nach außen, höchstens 1 000 Einträge (Regeln von A4) | |
+| ZIP | genau ein Raster (GeoTIFF, TIFF, ASCII-Grid), höchstens 2 GB entpackt, keine Pfade nach außen, höchstens 1 000 Einträge (Regeln von A4) | F11 (Otto, 03.12.2026); §4.6 |
 
 ### 4.3 Rechenzeit, Größe [M]
 
@@ -583,6 +682,25 @@ Kerne, synthetische Daten (Sinusmuster mit Rauschen), Quelle GeoTIFF in Streifen
 - Last an den Quellen: Abstand 1 s je Host beim Download (A4), `max_per_host` wie A3; ein Landesamt mit 200 DGM-Kacheln
   zu je 500 MB lädt rund 100 GB, verteilt auf Läufe. Deshalb F5 = 1 vorerst.
 
+### 4.6 Raster in ZIP (F11, A14g)
+
+Otto, 03.12.2026: Eine ZIP mit genau einem Raster (GeoTIFF, TIFF, ASCII-Grid) geht in denselben Kopierweg wie eine
+Datei ohne Kacheln: entpacken, dann COG. Grenze 2 GB entpackt. Mehrere Raster in einer ZIP bleiben gelistet und werden
+gezählt. Bestand: 318 Zeilen, 293 `published` (§2.5).
+
+- **Probe:** Die ersten Bytes `PK\x03\x04` machen den Entwurf `convert` mit `zip: true`. Kann der Server Range, liest
+  die Probe zusätzlich das Ende der Datei (höchstens 64 KB: Verzeichnis am Ende) und entscheidet schon dort über
+  `zip_none`, `zip_many` und `too_large` (Summe der entpackten Größen der Raster-Einträge laut Verzeichnis). Ist das
+  Verzeichnis größer oder fehlt Range, entscheidet der Job [A].
+- **Job:** Download bis 2 GB, dann die Prüfungen von A4 für ZIP (keine Pfade nach außen, höchstens 1 000 Einträge);
+  Raster sind `.tif`, `.tiff`, `.asc`. Erlaubte Beidateien im selben Ordner: `.tfw`, `.prj`, `.aux.xml`, `.ovr`; sie
+  liefern Lage und CRS, wo die Datei selbst keine hat. Andere Dateien (PDF, Text) stören nicht. Entpackt wird nur das
+  Raster und seine Beidateien; das Entpacken bricht ab, sobald 2 GB überschritten sind, auch wenn das Verzeichnis
+  weniger angab (`too_large`). Danach wie eine Datei ohne Kacheln (§4.1).
+- **Notizen:** `zip_none` (kein Raster), `zip_many` (mehr als eines; bleibt gelistet, gezählt im Lauf-Bericht),
+  `too_large`; ASCII-Grid ohne `.prj` → `crs_unknown` (Regel 11).
+- **Platz:** ZIP 2 GB + Raster 2 GB + COG und Übersichten passen in `DISK_BYTES` 8 GB (`jobs/display_import.py`).
+
 ---
 
 ## 5. Prüfung beim Harvest (analog A2/A3/A4)
@@ -599,15 +717,30 @@ zeigen. `probe_from` erlaubt das Muster `A[0-9]{1,2}`; A14 passt [P].
 
 ### 5.2 Probe (`discovery`)
 
-1. `HEAD` (wie `probe_vector_file`): `200` sonst `http_<status>`; HTML → `landing_page`; Größe über der Grenze →
-   `too_large`. Fassung = Hash aus Adresse, `ETag`, `Last-Modified`, Länge.
-2. `GET` mit `Range: bytes=0-16383`: `sniff`. Format passt nicht zur Endung → `not_raster`; TIFF ohne GeoKeys →
-   `no_georef`; EPSG unbekannt → `crs_unknown`. COG oder gekachelt mit Übersichten und `206` → Entwurf `direct`, sonst
-   `convert`.
-3. JPEG2000, ASCII-Grid, IMG: ohne Kopfprüfung `convert` (die Signatur prüft der Job).
-4. NetCDF/HDF5 (A14c): Kopf bzw. `h5py` nach §3.3, Entwurf mit Variable und Schritt oder Notiz `variable_ambiguous`,
+1. `HEAD` (wie `probe_vector_file`): `200` sonst `http_<status>`; Größe über der Grenze → `too_large`. Fassung = Hash
+   aus Adresse, `ETag`, `Last-Modified`, Länge.
+2. **Scheinlinks (Otto, 03.12.2026; §2.5: rund 150 TIFF auf HTML/PHP/ASHX/PDF, 960 NetCDF auf XML):** Der
+   `Content-Type` der `HEAD`-Antwort entscheidet vor jedem `GET`; Endung und Format der Quelle zählen dafür nicht.
+   `text/html`, `application/xhtml+xml` → Notiz `landing_page`; `application/pdf`, `application/xml`, `text/xml`,
+   `text/csv`, `application/json` → Notiz `not_raster` mit dem erkannten Typ als `detail` (`pdf`, `xml`, `csv`,
+   `json`). Nichts wird geladen. Endungen `.php`, `.ashx` oder keine Endung sind kein Grund für eine Notiz: Ein Skript
+   kann eine TIFF liefern.
+3. `GET` mit `Range: bytes=0-16383` nur bei Raster-, ZIP- oder neutralem Typ (`image/tiff`, `image/jp2`,
+   `application/zip`, `application/x-netcdf`, `application/octet-stream`, `text/plain`, fehlend). Die ersten Bytes
+   entscheiden: TIFF/BigTIFF, JPEG2000-Signatur, `ncols` (ASCII-Grid), ZIP `PK\x03\x04`, NetCDF `CDF\x01`/`CDF\x02`,
+   HDF5 `\x89HDF`. Beginnt der Körper mit `<` → `landing_page` bzw. `not_raster` (`xml`); `-----BEGIN PGP` →
+   `not_raster` (`signature`, die 2 `.asc` mit `PGPKEYS`); sonst passt die Signatur nicht → `not_raster`. Antwortet
+   der Server `200` mit ganzem Körper, bricht das Lesen nach 16 KB ab.
+4. TIFF: `sniff`; ohne GeoKeys → `no_georef`; EPSG unbekannt → `crs_unknown`. COG oder gekachelt mit Übersichten und
+   `206` → Entwurf `direct`, sonst `convert`. JPEG2000, ASCII-Grid, IMG → `convert`.
+5. ZIP: bis A14g Notiz `raster_zip` (gezählt); ab A14g nach §4.6.
+6. NetCDF/HDF5 (A14c): Kopf bzw. `h5py` nach §3.3, Entwurf mit Variable und Schritt oder Notiz `variable_ambiguous`,
    `grid_curvilinear`, `extra_dimension`, `crs_unknown`, `no_time_axis` (kein Hinweis, nur gezählt).
-5. Eintrag mit mehreren Raster-Ressourcen: nach F5.
+7. Eintrag mit mehreren Raster-Ressourcen: nach F5 Notiz `many_files`, gezählt (dazu die BSH-Zeitreihen, §3.5).
+
+Alle Notizen stehen mit Zahl im Lauf-Bericht (`anzeige.md`) je Profil; `landing_page` und `not_raster` je Host, damit
+eine Quelle mit vielen Scheinlinks auffällt. Tests mit nachgestellten Antworten: HTML, PDF, XML und PGP hinter `.tif`,
+TIFF hinter `.php`, ASCII-Grid als `text/plain`, falscher `Content-Type` mit richtiger Signatur.
 
 Der Entwurf ist noch kein Block: Wie bei Vektoren schreibt der Schritt einen Auftrag (§5.3); der Block entsteht erst,
 wenn der Job ihn bestanden hat.
@@ -619,7 +752,8 @@ wenn der Job ihn bestanden hat.
   `done`, `failed`, `expired`, Lease, `reason`, `detail`, Messwerte (`source_bytes`, `seconds`, `peak_mb`), Ausdehnung,
   Zoomstufen, Ergebnis der Prüfung und `deep_outcome`. Eine eigene Tabelle, weil 044 bei `done` Vektor-Felder verlangt
   und eine Migration nichts Früheres ändern darf (A1 F3).
-- **`earthx_display_raster`** (neu, additiv): je Block die Werte der Anzeige: `mode`, Bänder, Datentyp, nodata,
+- **`earthx_display_raster`** (neu, additiv): je Block die Werte der Anzeige: `mode`, `format` (für die Marke, §8),
+  Bänder, Datentyp, nodata,
   `scale`/`offset`, Einheit, Look (`rescale`, `colormap`, `rgb`), Variable, Zeitschritt und Zahl der Schritte,
   `has_colormap`. Fremdschlüssel auf `earthx_listed_display`.
 - **Hülle (`jobs`):** ein zweiter Thread neben dem Vektor-Import, gleiches Muster: Lease, Abstand je Host (1 s),
@@ -740,7 +874,7 @@ Der Job rechnet den Look einmal aus der gröbsten Übersicht der Kopie bzw. Quel
   Allowlist aus §3.2) und rendert mit rio-tiler; keine neue Importregel. Den Leseschlüssel des `tiler` für `display/`
   prüft A14b PR 1 (`adr/0015`).
 - Frontend: Ebene „Raster“ wie die Ebene voller Einträge mit Darstellungssteuerung und „Apply“, Legende aus dem Look,
-  Marke der Kategorie (F9). Kein Klick auf Werte in A14 (`adr/0039` §3 nennt Klick nur für Vektoren); ein Wert am Punkt
+  Marke mit dem Format (F9, §8). Kein Klick auf Werte in A14 (`adr/0039` §3 nennt Klick nur für Vektoren); ein Wert am Punkt
   wäre eine Folgeaufgabe.
 
 ---
@@ -755,12 +889,19 @@ Wie bei WMS (A12e, Entscheidungen vom 02./03.12.2026), mit eigenem Namen:
 | Kachel in „Search and area“ | „WMS“, einzelne WMS nach den Datensätzen | „Raster“ (F9), einzelne nach den WMS, vor „Add dataset“ |
 | Abschnitt in „Search results“ | „WMS by fit“ / „by title“ | „Raster by fit“ / „by title“ |
 | Gruppe im Data catalogue | „WMS“ mit Beschreibung rechts | „Raster“ mit kurzer englischer Beschreibung; zusätzlich in der Gruppe des Themas (A12e F4) |
-| je Eintrag | „Add“, „Show on map“, „Source“; Marke „No legend“ | „Add“, „Show on map“, „Source“; Marke „Raster“; „No legend“ entfällt (Legende aus dem Look) |
-| Grenze „Add“ | 1 000 WMS | F10 |
+| je Eintrag | „Add“, „Show on map“, „Source“; Marke „No legend“ | „Add“, „Show on map“, „Source“; Marke mit dem Format (F9); „No legend“ entfällt (Legende aus dem Look) |
+| Grenze „Add“ | 1 000 WMS | eigene Grenze, 1 000 Raster (F10): „At most 1,000 raster files in Search and area“ |
 | Zuschnitt auf die AOI | Maske im Bild (`cropToAoi`), K5 nur Umriss | Maske im Bild für K1–K4; Datei („Download“ des AOI-Zuschnitts) nur K1/K2 (F8) |
 | `search_extent` | Hülle des Fußabdrucks, mit Region beschnitten | gleich; dazu die Ausdehnung der Datei aus der Probe, wenn der Eintrag keinen Fußabdruck hat |
 
 „Addable only“ (A12e F5) zeigt die Gruppe „Raster“ wie „WMS“. Alle Texte englisch, Leitfaden §2 zuerst (A14d).
+
+**Marke mit dem Format (F9, Otto 03.12.2026):** Wie „WMS“ bei Kartenbildern und „Vector“ bei Vektoren trägt jede Zeile
+eine Marke (`Badge`), hier mit dem Format: „GeoTIFF“ (auch COG), „JPEG2000“, „ASCII Grid“, „ERDAS IMG“, „NetCDF“,
+„HDF5“. Sie steht an der Zeile, an der Kachel eines einzelnen Rasters und an der Ebene. Das Format kommt aus der Probe
+bzw. dem Job (`format` in `earthx_display_raster`), nie aus dem Format-Feld der Quelle (dort stehen `BIN`, `OCTET`,
+`UNKNOWN`, §2.5); ein Raster aus einer ZIP trägt das Format des Rasters. Auslegung: keine zweite Marke „Raster“; die
+Kategorie heißt „Raster“, die Marke nennt das Format. Die Wörter kommen vorher in Leitfaden §2.
 
 ---
 
@@ -772,9 +913,11 @@ Wie bei WMS (A12e, Entscheidungen vom 02./03.12.2026), mit eigenem Namen:
 - Kein neuer Wert in `docker-compose.yml` oder `compose.prod.yaml`: `EARTHX_DISPLAY_STORE_CAP_GB` kommt mit der
   Vektor-Session (F12, O1). A14a ergänzt nur die Dienste, die Raster-Aufträge anlegen oder ausführen, falls ihnen der
   Wert dort noch fehlt, und die Zählung der Raster-Kopien; `docs/betrieb.md` nennt dann beide Arten von Kopien.
-- `adr/0039`: Nachtrag zu §6.2 (Prüfung an Werten, NetCDF als Kopie eines Schritts, Zarr ruht) und zu §10.2 (A6 → A14,
-  F1).
-- Plan A2 §5 (Profil-Tabelle), Plan A12 §2.2 (`raster`), Leitfaden §2 (Kategorie), `docs/harvest/laeufe/README.md`.
+- `adr/0039`: Nachtrag zu §6.2 (Prüfung an Werten, NetCDF als Kopie eines Schritts, ZIP mit einem Raster als Kopie,
+  Zarr ruht) und zu §10.2 (A6 → A14, F1).
+- Plan A2 §5 (Profil-Tabelle), Plan A12 §2.2 (`raster`), Leitfaden §2 (Kategorie „Raster“, Marken mit dem Format,
+  Grenze von „Add“), `docs/harvest/laeufe/README.md` (Notizen `landing_page`, `not_raster`, `raster_zip`, `zip_many`,
+  `many_files`).
 - **Keine Importregel ändert sich**; keine neue Abhängigkeit (GDAL des Wheels hat `GTiff`, `COG`, `JP2OpenJPEG`,
   `AAIGrid`, `HFA`, `netCDF`, `HDF5`, `Zarr`, `GRIB` [M, `adr/0039`]).
 
@@ -789,20 +932,25 @@ fremden Binärdateien oder Entscheidungen Opus; Review mit `reviewer` (Opus, hig
 |---|---|---|---|---|---|---|
 | **A14a** | Probe und Kopie (TIFF-Familie) | **PR 1:** Treiberseiten GDAL COG/GTiff/`/vsizip/` am Text prüfen und Abweichungen hier nachtragen; Profil `raster-cube` (nur zählen); Probe `raster-file` (§5.2); Migrationen `earthx_display_convert`, `earthx_display_raster`; Auftrag im Schritt; Zählung in `anzeige.md`. **PR 2** (gestapelt): Thread und Kind im Worker, Kern `processing/raster_convert.py` (Download, COG, Look, Prüfung an Werten), Upload und Rücklesen, Frist, `take_passed`, Probelauf `a14-probe` (`--max-files 10`) | 2 | B | Opus, high für PR 1 (Probe liest fremde Bytes); Sonnet, high für PR 2; Review beider mit `reviewer` (Opus, high) | F1–F5 (F12, O1 beantwortet); `a14-bestand`; Deckel `EARTHX_DISPLAY_STORE_CAP_GB` der Vektor-Session in `main` |
 | **A14b** | Kachel und Karte | **PR 1:** Route `…/raster/…` und TileJSON im `tiler`, Allowlist aus Blöcken, Leseschlüssel `display/`, Köpfe und Vermerk; bei F8 = 1 Zuschnitt und Download K1/K2. **PR 2:** Frontend-Ebene „Raster“ mit Look, „Apply“, Legende; Browser-Check mit nachgestellter Route (hell, dunkel, 1280×800, 360×740) | 2 | B | Sonnet, high | A14a PR 2; F8 |
-| **A14c** | NetCDF und HDF5 | **PR 1:** Probe `raster-cube` für NetCDF-3 und NetCDF-4/HDF5 (§3.3), Notizen, Zählung von Variablen, Gittern, Schritten. **PR 2:** Kopie eines Schritts im Kern (`/vsicurl/` mit Range, sonst Download bis zur Grenze), CF-Look und Einheit | 2 | B | Opus, high (CF, Gitter, fremde Dateien); Review `reviewer` (Opus, high) | A14a PR 2; F6, F7 |
+| **A14g** | Raster in ZIP | ein PR, direkt nach A14b: Probe liest das Verzeichnis am Ende (§4.6), Kern entpackt mit den ZIP-Regeln von A4 und gibt das Raster an den Kopierweg; Notizen `zip_none`, `zip_many`, `too_large`; Fixtures: ZIP mit einem TIFF, mit TIFF und `.tfw`, mit ASCII-Grid und `.prj`, mit zwei Rastern, Bombe (Verzeichnis lügt), Pfad nach außen | 1 | B | Opus, high (fremde ZIP); Review `reviewer` (Opus, high) | A14a PR 2; F11 |
+| **A14c** | NetCDF und HDF5 mit einer Datei | **PR 1:** Probe `raster-cube` für NetCDF-3 und NetCDF-4/HDF5 (§3.3), Notizen, Zählung von Variablen, Gittern, Schritten; Einträge mit mehreren Dateien `many_files`. **PR 2:** Kopie eines Schritts im Kern (`/vsicurl/` mit Range, sonst Download bis zur Grenze), CF-Look und Einheit | 2 | B | Opus, high (CF, Gitter, fremde Dateien); Review `reviewer` (Opus, high) | A14g; F6, F7 |
 | **A14d** | Suche und Data catalogue | **PR 1:** Backend `display: ["raster"]`, `search_extent` aus der Probe, Zählung. **PR 2:** Frontend wie A12e (Kachel, Abschnitt, Gruppe, „Add“, Marke), Leitfaden §2 zuerst | 2 | B | Sonnet, high | A14b PR 2; F9, F10 |
 | **A14e** | ADR „Processing auf gelisteten Rastern“ | Eingabeart im Rezept, Runner, Kern ohne Objektspeicher, Provenienz, Grenzen, Einheit (§6.2); danach Bau als eigene Aufgabe | ADR | C | Opus, xhigh (`architect`) | A14b; F8 |
-| **A14f** | ruht | Zarr, GRIB, Raster in ZIP, Mosaik vieler Dateien, Zeitleiste; je nach Zahlen aus `a14-bestand` und den ersten Läufen | — | — | — | F5, F11 |
+| **A14f** | ruht | Zarr, GRIB, HDF4, Mosaik vieler Dateien; je nach Zahlen der ersten Läufe | — | — | — | F5 |
+| **A14h** | später: NetCDF-Zeitreihen aus vielen Dateien | eigener Plan mit Bezug `adr/0029` (§3.5), Zeitleiste | — | — | — | A14c; Zahlen der ersten Läufe |
 
-- **Reihenfolge:** `a14-bestand` (jetzt, mit diesem PR) → A14a PR 1 → A14a PR 2 mit Ottos Probelauf → A14b → A14d,
-  parallel A14c nach A14a PR 2 → A14e. Zeigt `a14-bestand` deutlich mehr NetCDF als TIFF, rückt A14c vor A14b
-  (Regel F13 von `adr/0039`: nach Zahl, soweit die Abhängigkeiten es zulassen).
+- **Reihenfolge (Otto, 03.12.2026):** A14a PR 1 → A14a PR 2 mit Ottos Probelauf → A14b → A14g → A14c; A14d nach
+  A14b PR 2; A14e nach A14b. A14b (GeoTIFF) kommt vor A14c (NetCDF), obwohl NetCDF mehr Einträge hat: A14c erreicht nur
+  rund 90 davon (§2.5).
+- **Warum ZIP nicht in A14b:** A14b sind Route und Frontend, je rund 350 Zeilen. Das Entpacken gehört zu Probe und Kern
+  des Kopierwegs und brächte A14b PR 1 auf rund 600 Zeilen mit einem dritten Thema. Daher A14g als eigene kleine
+  Aufgabe direkt danach (Ottos zweite Möglichkeit).
 - **Größe [A]:** A14a PR 1 rund 400 Zeilen, PR 2 rund 500 (Kern und Fixtures), A14b je rund 350, A14c je rund 350,
-  A14d je rund 300. Abweichungen über dem Richtwert stehen im PR.
+  A14g rund 350, A14d je rund 300. Abweichungen über dem Richtwert stehen im PR.
 - **Gesamtabnahme des Blocks** (A1 F7): nennt heute A6; mit F1 = 1 tritt A14a+A14b an seine Stelle.
 - **Tests beim Bau:** synthetische Fixtures unter `tests/fixtures/display/raster/` (COG, gekacheltes TIFF ohne
   Übersichten, Streifen-TIFF, TIFF ohne GeoKeys, BigTIFF-Kopf, JPEG2000 klein, ASCII-Grid, NetCDF-3 und NetCDF-4 mit
-  CF, krummliniges Gitter, Datei mit falscher Signatur, abgeschnittene Datei, ZIP mit Pfad nach außen); Probe gegen
+  CF, krummliniges Gitter, Datei mit falscher Signatur, abgeschnittene Datei, Scheinlinks nach §5.2, ZIP nach §4.6); Probe gegen
   nachgestellte Antworten ohne Range (`200`) und mit `206`; Prüfung leer, konstant, falsche Lage; Route mit jedem
   Zustand, `paid_offer` und K5. Keine reale Quelle (`adr/0002`).
 
@@ -822,7 +970,11 @@ fremden Binärdateien oder Entscheidungen Opus; Review mit `reviewer` (Opus, hig
 - **Standard-Look ohne Kenntnis der Daten:** Perzentile machen jedes Raster sichtbar, aber nicht immer sinnvoll
   (z. B. Klassen ohne Tabelle). Die Prüfung erkennt leer und konstant, nicht „falsch gefärbt“.
 - **NetCDF-Vielfalt:** Krummlinige Gitter, Ensembles und Höhenstufen bleiben vorerst ohne Bild; die Zählung zeigt, ob
-  sich ein Weg lohnt.
+  sich ein Weg lohnt. Der große Bestand (BSH-Zeitreihen) bleibt bis A14h ohne Bild.
+- **Wenige große Hosts:** Vier Hosts tragen 64 % der TIFF-Einträge (§2.5). Fällt einer aus oder ändert seine Adressen,
+  trifft es viele Blöcke auf einmal; der Schutz je Host und Profil (`guard_*`) hält dann die Freigabe an.
+- **Scheinlinks hinter echten Endungen:** Eine Quelle kann HTML mit `image/tiff` ausliefern. Die Signatur in den
+  ersten Bytes fängt das ab (§5.2 Schritt 3).
 - **Stufe C:** Zeiten, Größen und Kosten außer §4.3 sind Schätzungen [A]; die Primärdokumente von GDAL sind nicht
   vollständig gelesen [S].
 
@@ -832,12 +984,17 @@ fremden Binärdateien oder Entscheidungen Opus; Review mit `reviewer` (Opus, hig
 
 - **Entscheidungslog:** eine Zeile für diesen Entwurf (offen).
 - **Nach den Antworten:** Nachträge in `adr/0039` (§6.2, §10.2), Plan A2 §5, Plan A12 §2.2, Leitfaden §2.
-- **Nach `a14-bestand`:** Auswertung als §2.5 in diesem Plan; Reihenfolge A14b/A14c nach Zahl.
+- **Nach `a14-bestand`:** Auswertung in §2.5; `groessen.csv` fehlt noch für §4.5.
 - **M6:** Speicher für `display/` im Hetzner Object Storage zählt mit; Preis über 1 TB (`adr/0042` O-K3).
 
 ---
 
 ## 13. Fragen an Otto
+
+**Antworten (Otto, 03.12.2026):** F1–F8 = 1. F9 = 1, dazu je Zeile eine Marke mit dem Format (§8). F10 = 1. F11
+geändert (unten). F12 wie §13a: gemeinsamer Deckel `EARTHX_DISPLAY_STORE_CAP_GB`. Reihenfolge A14b vor A14c; F6/F7
+nur für Einträge mit einer Datei, Zeitreihen aus vielen Dateien später (§3.5); die Probe erkennt Scheinlinks (§5.2).
+Die Empfehlungen unten sind damit Beschluss, außer bei F11.
 
 **F1 — Nummer und Verhältnis zu A6?** `adr/0039` §10.2 und die Gesamtabnahme (A1 F7) nennen A6 „Raster“.
 1. A14 ersetzt A6: Nachtrag in `adr/0039` §10.2, die Abnahme nennt A14a+A14b statt A6 **(Empfehlung)**
@@ -893,10 +1050,11 @@ fremden Binärdateien oder Entscheidungen Opus; Review mit `reviewer` (Opus, hig
 2. Gemeinsame Grenze von 1 000 für WMS und Raster
 3. Keine eigene Grenze
 
-**F11 — Raster in ZIP-Dateien (§3.1)?**
-1. Zählen (`zip.csv`, `zip_none` mit Raster-Endung), Entscheidung nach der Zahl in A14f **(Empfehlung)**
-2. Gleich in A14a: Der Vektor-Import gibt ZIP mit genau einem Raster an die Raster-Kopie weiter
-3. Nie
+**F11 — Raster in ZIP-Dateien (§3.1)?** **Geändert beantwortet (Otto, 03.12.2026):** Die Zählung zeigt rund 330
+Einträge mit Raster in einer ZIP (§2.5: 318 Zeilen). Eine ZIP mit genau einem Raster (GeoTIFF, TIFF, ASCII-Grid) geht
+in denselben Kopierweg wie eine Datei ohne Kacheln (entpacken, dann COG), Grenze 2 GB entpackt; mehrere Raster bleiben
+gelistet und werden gezählt. Umsetzung als A14g direkt nach A14b (§4.6, §10). Die Optionen waren: 1. zählen, dann
+entscheiden (Empfehlung), 2. gleich in A14a über den Vektor-Import, 3. nie.
 
 **F12 — Deckel für den Speicher (§4.5)?** **Beantwortet (Otto, 03.12.2026):** Lokal höchstens 10 GB, auf dem Server
 300 GB, als Wert in der Konfiguration. Mit O1 (§13a) ist das ein gemeinsamer Wert für alles unter `display/`:
