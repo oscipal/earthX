@@ -33,7 +33,7 @@ Die Seiten `hetzner.com`, `docs.hetzner.com`, `postgresql.org` und `backblaze.co
 ## 0. Kurzfassung
 
 1. **Ein dedizierter Server bei Hetzner:** AX42-1 in Falkenstein (FSN1), AMD Ryzen 7 PRO 8700GE mit 8 Kernen und 16 Threads, 64 GB DDR5 **ohne ECC**, 2 × 512 GB NVMe im RAID 1 (mdadm), 1 Gbit/s, Traffic unbegrenzt. Preis 97,30 € plus 1,70 € für die IPv4, also **99,00 € je Monat**, einmalig 49 € Einrichtung [P, Otto, Konfigurator 30.11.2026] (§4).
-2. **ECC fehlt bewusst:** ECC kostet bei Hetzner in jeder Klasse rund 90 € je Monat mehr. Ausgleich: Postgres mit Daten-Prüfsummen ab dem ersten Start, nächtliche Sicherung mit Object Lock, monatlicher Restore-Test. **Wiedervorlage ECC in M6-14/M6-15, vor dem ersten Konto** (§5).
+2. **ECC fehlt bewusst:** ECC kostet bei Hetzner in jeder Klasse rund 90 € je Monat mehr. Ausgleich: Postgres mit Daten-Prüfsummen ab dem ersten Start, nächtliche Sicherung mit Object Lock, monatlicher Restore-Test. **Wiedervorlage ECC vor der Bestellung** (§5.5, Nachtrag M6-13a vom 03.12.2026; vorher „in M6-14/M6-15, vor dem ersten Konto“).
 3. **Standort gemessen (M6-01):** Von FSN1 sind AWS Frankfurt 5 ms, Wien 10 ms und Warschau 22 ms entfernt. Nachteil gegenüber Frankfurt: **+0,8 s nur bei kalten Kacheln aus Oregon**; für EU-Quellen abgeleitet rund +0,1 s (§4.3).
 4. **Betrieb wie lokal:** Docker Compose mit Überlagerung für Produktion, Images aus GHCR per Digest, Deployment aus `main` nach grüner CI, Secrets als Dateien auf dem Server, Überwachung von außen plus Beszel, Proxy mit TLS (§6, §7).
 5. **Harvest auf dem Server** über eine eigene GitHub-App (`adr/0025` §6.5 P2), täglich nachts; Erstbefüllung durch neues Ernten (§8; wieder offen, Vermerk in §8.3).
@@ -241,6 +241,8 @@ M6-05 und M6-09 (M6-Plan §4.2): mdadm mit regelmäßiger Prüfung der Spiegel, 
 ### 5.5 Wiedervorlage ECC
 
 **Wann:** in **M6-14** (Datenschutzprüfung) bzw. **M6-15** (ADR „Identität und Konten“), **vor dem ersten Konto**.
+
+**Nachtrag M6-13a (Otto, 03.12.2026):** Die Wiedervorlage kommt vor: Sie ist eine Hardware-Entscheidung und fällt **vor der Bestellung** in Phase 0 der Go-Live-Anleitung (`docs/go-live.md`, V11), nicht in M6-14/M6-15. Optionen und Prüfung der Preise (O-K4) bleiben wie unten.
 
 **Warum dort:** Bis dahin ist alles auf dem Server nachholbar oder liegt in Git. Ab dem ersten Konto liegen Daten auf dem Server, die nur die Sicherung zurückbringt. Dann kommt mit F9 auch pgBackRest mit WAL dazu.
 
