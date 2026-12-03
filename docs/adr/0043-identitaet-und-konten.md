@@ -1,19 +1,22 @@
 # ADR 0043 — Identität und Konten
 
-- **Status:** **Entwurf**, wartet auf die Antworten zu I1–I12 (§12). Erst danach „vorgeschlagen“.
+- **Status:** **Entwurf, zweite Runde.** Wartet auf die Antworten zu I1–I3, I10, I13, I14 und danach I12 (§12). Erst danach „vorgeschlagen“.
 - **Datum:** 2026-12-03
 - **Aufgabe:** M6-15 laut `docs/plans/m6/m6-server-und-konten.md` §6. **Vorgezogen** (Otto, 03.12.2026): wartet nicht auf M6-13b und M6-14; gebaut wird später. Die Nummer 0043 war beim Start frei: Auf `main` endet die Reihe mit 0042, der einzige offene PR ([#511](https://github.com/oscipal/earthX/pull/511), A13a) legt kein ADR an.
+- **Runden:**
+  - **Runde 1** (03.12.2026): Empfehlung ohne eigene Konten (nur GitHub und ORCID).
+  - **Runde 2** (03.12.2026, Korrektur Otto): Zum Start gibt es **eigene Konten mit E-Mail und Passwort**, mit Bestätigung und Zurücksetzen. Kein eigenes Passwort-Handling in `api`. Social-Login (Google, GitHub, ORCID u. a.) und Anmeldung über die Institution (SWITCH edu-ID, eduGAIN) kommen **später**, als Stufen in diesem ADR, nicht jetzt gebaut. I1, I2, I3 und I10 sind neu aufgerollt. Die Antworten zu I4–I9 und I11 stehen in §12.1.
 - **Autonomiestufe:** C. Kein Produktivcode.
-  - Geändert sind nur dieses ADR und eine Zeile im Entscheidungslog.
+  - Geändert sind nur dieses ADR und Zeilen im Entscheidungslog.
   - Unverändert bleiben `backend/`, `frontend/`, `deploy/`, `compose.prod.yaml`, `.importlinter`, `.github/`, `.claude/`, `CODEOWNERS`, `CLAUDE.md`, Backlog und alle anderen ADRs und Pläne. Kein Konto, kein Dienst, keine Anmeldung bei einem Anbieter; keine Domain und kein Name im Text, nur Variablen (`EARTHX_DOMAIN`, `EARTHX_PUBLIC_NAME`).
 - **Grundlage:**
   - M6-Plan §2, §6 (M6-14 bis M6-18, M5-44 bis M5-48), §8, §9.2; `docs/plans/m6/m6-12-oeffentlicher-betrieb.md` §1a (S1–S3, S9), §4.3 (T1–T8), §6.3, §6.4, §7.
   - `projektplan.md` §4 M6 („Deine Entscheidungen: Identity-Provider; Registrierungspflicht ja/nein; Kontingente Free“) und M7 (7h: Arbeitsbereiche, eigene Daten per URL); Tabelle der offenen Entscheidungen („anonym ansehen, Login ab Jobs/Downloads/API“).
   - `projektuebersicht.md` §6 (Auth und Konten), §11 (Freemium); `architekturplan.md` 3.1 (`identity`), 9, 10, 11, 15.3.
-  - `adr/0034` (A3, §5.2, §5.4, §9 T1–T12, §10, F2), `adr/0027` (W3, §6.3, R-Z), `adr/0042` (§5.5 Wiedervorlage ECC, §6.3, §6.4 WAL in Teil 2, §7.1, §7.2 ein Ursprung, §11 Kosten, §12 Teil 3), `adr/0033` §14 (A3: Freigabe-Oberfläche mit Anmeldung), `adr/0013` (Queue, Läufe), `adr/0015` (signierte Ergebnis-Links).
-  - Code [P]: `deploy/proxy/Caddyfile`, `compose.prod.yaml`, `backend/earthx/jobs/` (`config.py`, `submit.py`, `queue.py`, `permalinks.py`), `backend/earthx/api/processing_route.py`, `backend/earthx/access/crop_rules.py`, `.importlinter`.
-  - Entscheidungslog ab 30.11.2026.
-- **Betroffen (erst mit Ottos Antworten):** `architekturplan.md` 9, 10, 15.3; `projektuebersicht.md` §6, §16; `adr/0034` §5.2, §10; M6-Plan §6; M6-12 §6.4, T1–T6; `docs/betrieb.md`. Die Nachträge macht die erste Bau-Aufgabe (§10), nicht dieser PR.
+  - `adr/0034` (A3, §5.2, §5.4, §9 T1–T12, §10, F2), `adr/0027` (W3, §6.3, R-Z), `adr/0042` (§6.3, §6.4 WAL in Teil 2, §7.1, §7.2 ein Ursprung, §11 Kosten, §12 Teil 3), `adr/0033` §14 (A3: Freigabe-Oberfläche mit Anmeldung), `adr/0013` (Queue, Läufe), `adr/0015` (signierte Ergebnis-Links); `KLAERUNGEN.md` B8.
+  - Code [P]: `deploy/proxy/Caddyfile`, `compose.prod.yaml`, `.importlinter` (Vertrag `http-only-in-gateway`), `backend/earthx/jobs/` (`config.py`, `submit.py`, `queue.py`, `permalinks.py`), `backend/earthx/api/processing_route.py`, `backend/earthx/access/crop_rules.py`; `docs/betrieb.md` N2.
+  - Entscheidungslog ab 30.11.2026; Vorgaben Ottos vom 03.12.2026 (Runde 2, mit Nachtrag zu SWITCH edu-ID und eduGAIN).
+- **Betroffen (erst mit Ottos Antworten):** `architekturplan.md` 9, 10, 15.3; `projektuebersicht.md` §6, §16; `adr/0034` §5.2, §10, F2; `adr/0042` §5.5, §6.3, §11; `KLAERUNGEN.md` B8 (I13); `.importlinter` (I14); M6-Plan §6; M6-12 §6.4, T1–T6; `docs/betrieb.md`. Die Nachträge macht die erste Bau-Aufgabe (§10), nicht dieser PR.
 
 ---
 
@@ -21,14 +24,15 @@
 
 Wie `adr/0042` und M6-12:
 
-- **M:** in dieser Sitzung gemessen; hier nur die Erreichbarkeit der Quellen.
+- **M:** in dieser Sitzung gemessen; hier nur die Erreichbarkeit der Quellen und das Vorhandensein von Dateien.
 - **P:** am Primärdokument gelesen; im Repo mit Pfad.
-- **P\*:** Primärdokument gelesen, aber nicht auf der Seite des Herausgebers: als Quelltext auf GitHub (`raw.githubusercontent.com`) oder über das Abrufwerkzeug eines Hilfsagenten. Zitate sinngemäß; vor einer Annahme an der Quelle prüfen.
+- **P\*:** Primärdokument gelesen, aber nicht auf der Seite des Herausgebers: als Quelltext auf GitHub (`raw.githubusercontent.com`), als Paketdaten auf `pypi.org` oder über das Abrufwerkzeug eines Hilfsagenten. Zitate sinngemäß; vor einer Annahme an der Quelle prüfen. Wo ich die Datei selbst gelesen habe, steht „selbst“.
 - **S:** Suchtreffer, Drittseite oder Vorwissen; Wortlaut nicht geprüft.
+- **O:** von Otto im M6-Chat geprüft (03.12.2026); aus dieser Sitzung nicht erreichbar.
 - **nicht geprüft:** Seite aus der Sitzung nicht erreichbar; steht mit URL in §14.
 - **A:** eigene Ableitung.
 
-**Erreichbarkeit (03.12.2026) [M]:** Mit `curl` antwortete aus der Sitzung nur `raw.githubusercontent.com` (`200`); `api.github.com` mit `403`; keine Antwort von `www.keycloak.org`, `zitadel.com`, `goauthentik.io`, `www.authelia.com`, `kanidm.com`, `pocket-id.org`, `www.ory.sh`, `auth0.com`, `www.hanko.io`, `logto.io`, `docs.github.com`, `info.orcid.org`, `openid.net`. Drei Hilfsagenten haben recherchiert; was sie erreicht haben, steht in §14.
+**Erreichbarkeit (03.12.2026) [M]:** Mit `curl` antworteten aus der Sitzung nur `raw.githubusercontent.com` und `pypi.org` (`200`); `github.com` mit `400`, `api.github.com` mit `403`. Keine Antwort von `www.keycloak.org`, `zitadel.com`, `docs.goauthentik.io`, `help.switch.ch`, `wiki.geant.org`, `www.infomaniak.com`, `www.brevo.com`. Die Hilfsagenten fanden zusätzlich `docs.hetzner.com`, `lettermint.co`, `docs.aws.amazon.com` und die Preisseiten aller Dienste nicht erreichbar. In Runde 1 recherchierten drei Hilfsagenten, in Runde 2 vier; was sie erreicht haben, steht in §14.
 
 **Preise** sind netto, mit dem Stand der Quelle. Nichts ist bestellt, kein Konto angelegt.
 
@@ -36,37 +40,38 @@ Wie `adr/0042` und M6-12:
 
 ## 0. Kurzfassung
 
-1. **Kein eigener Identity-Provider (Option C, Empfehlung, §4):** `api` meldet als Backend for Frontend über **GitHub** (OAuth 2.0, GitHub liefert kein OIDC) und **ORCID** (OIDC) an; **Passkeys** kommen später als eigener Anmeldeweg ohne Passwort und ohne E-Mail. Kein weiterer Dienst auf dem Server, kein Passwort, keine Pflicht-E-Mail. Zweite Wahl: **Keycloak** unter `/auth/` desselben Ursprungs. Dienste (ZITADEL Cloud, Hanko, Auth0 u. a.) nicht empfohlen.
-2. **Registrierungspflicht (§5):** Lesen, Suche, Karte und geteilte Links ohne Konto; Jobs, Permalinks anlegen, AOI-Upload, Keys und später Arbeitsbereiche nur mit Konto. Übergang von der Basic Auth in Stufen über `EARTHX_ACCESS`: `public` (Go-Live) → `accounts` nur für Otto → Registrierung offen erst nach T1–T7, WAL und ECC-Entscheid.
-3. **Kontingente Free (§6):** gemessen in **Slot-Sekunden** (Wanduhr eines Laufs). Je Konto 1 laufender Lauf und 3 wartende, **60 Slot-Minuten je Tag, 10 Slot-Stunden je 30 Tage**, 10 GB Ergebnisse, 50 GB Ausgang je 30 Tage, 50 Permalinks. Grundlage: 1 440 Slot-Stunden je Monat, die Hälfte für Konten. Schlimmster Fall mit 100 vollen Konten rund +10 € je Monat. Durchsetzung schlicht in Teil 2, Ledger in Teil 3.
-4. **Sitzung und Keys (§7):** `__Host-`-Cookie, nur Hash in Postgres, 14 Tage ohne Nutzung, höchstens 30; keine Tokens des Anbieters gespeichert. Keys an **Konto und Gerät** gebunden (V1): Die Eigenschaft aus `adr/0034` A3 bleibt, die Übernahme beim ersten Login entfällt. Instanzschlüssel als Datei. „Konto löschen“ entfernt in einem Schritt Konto, Sitzungen, Keys, Jobs, Ergebnisse und Permalinks; eine Löschliste wirkt auch nach einem Restore. Rückweg über `EARTHX_ACCESS=public`.
-5. **Folgen (§10):** M6-17 in zwei PRs (`identity`, dann Jobs am Konto mit Kontingent), M6-18 Frontend, M5-45 baut die Keys direkt am Konto; M5-44 hängt nicht am Login; M6-16 bekommt die IDs im Pfad dazu.
-6. **Zwölf Rückfragen I1–I12 (§12).** Vorbehalt: M6-14 und der Rechtsrat können Felder und Fristen noch verengen.
+1. **Keycloak auf dem Server (Option A1, Empfehlung, §4):** eigene Konten mit E-Mail und Passwort, Bestätigung, Zurücksetzen und Sperre nach Fehlversuchen sind eingebaut. Gehasht wird mit Argon2. `api` spricht nur OIDC mit Keycloak und hält als Backend for Frontend eine eigene Sitzung; es fasst nie ein Passwort an. Keycloak läuft unter `/auth/` desselben Ursprungs, mit eigener Datenbank im vorhandenen Postgres. Bedarf laut Hersteller rund 1,25 GB RAM; die Last entsteht beim Hashen. Preis dafür: ein weiterer Dienst mit häufigen Sicherheitsupdates (2026 mindestens 19 Advisories, eine kritisch).
+2. **Später ohne Umbau (§4.5, I2):** Social-Login (Stufe L1), SWITCH edu-ID über OIDC (L2) und eduGAIN über SAML (L3) kommen als Anbieter **in Keycloak** dazu; `api` und die Konten bleiben, wie sie sind. Für eduGAIN braucht es voraussichtlich einen SAML-Vermittler vor Keycloak. L2 und L3 setzen eine Aufnahme durch SWITCH voraus, die Otto klärt.
+3. **Passkeys (§4.6, I3):** Keycloak bringt sie mit; zum Start als freiwilliger zweiter Weg neben dem Passwort, Pflicht für die Rolle `operator` (Passkey oder TOTP).
+4. **E-Mail (§7.6, I10):** Versand über einen EU-Dienst per SMTP auf Port 587 (Vorschlag **Scaleway Transactional Email**, Paris, 300 Mails je Monat frei); neuer Auftragsbearbeiter für M6-14. Fristen neu: unbestätigte Konten 7 Tage, Bestätigungslink 24 h, Link zum Zurücksetzen 30 min, ruhende Konten 24 Monate mit Vorwarnung per Mail.
+5. **Zwei neue Fragen zu Regeln (§11):** Keycloak verbindet selbst nach außen (SMTP, später Anbieter), was B8 berührt (I13); `identity` braucht einen HTTP-Client zu Keycloak, den `.importlinter` heute verbietet (I14).
+6. **Unverändert nach Ottos Antworten:** Registrierungspflicht und Stufen (§5), Kontingente und ihre Durchsetzung in Teil 2 (§6), Keys an Konto und Gerät mit Instanzschlüssel als Datei (§7.2), WAL vor der Öffnung (§7.5). Die ECC-Frage gehört nicht mehr hierher. Vorbehalt: M6-14 und der Rechtsrat können Felder und Fristen noch verengen.
 
 ---
 
 ## 1. Kontext und Frage
 
-Projektplan M6 lässt drei Entscheidungen bei Otto: **Identity-Provider**, **Registrierungspflicht**, **Kontingente Free**. `adr/0034` §10 fügt die **Bindung der Sitzung an ein Konto** hinzu, `adr/0042` §5.5 die **Wiedervorlage ECC vor dem ersten Konto**, M6-12 §4.3 die Pflichten T1–T8 für Konten. Dieses ADR legt dafür Optionen mit Kriterien und Empfehlungen vor; gebaut wird später (M6-17, M6-18, M5-44 bis M5-48).
+Projektplan M6 lässt drei Entscheidungen bei Otto: **Identity-Provider**, **Registrierungspflicht**, **Kontingente Free**. `adr/0034` §10 fügt die **Bindung der Sitzung an ein Konto** hinzu, M6-12 §4.3 die Pflichten T1–T8 für Konten. Dieses ADR legt dafür Optionen mit Kriterien und Empfehlungen vor; gebaut wird später (M6-17, M6-18, M5-44 bis M5-48).
 
 **Fragen:**
 
-1. Wer meldet Nutzer an: ein eigener Identity-Provider auf dem Server, ein Dienst, oder nur fremde Konten (GitHub, ORCID) und Passkeys?
+1. Wie bekommen wir eigene Konten (E-Mail und Passwort, Bestätigung, Zurücksetzen) ohne eigenes Passwort-Handling, so dass Social-Login und Institutionen später ohne Umbau dazukommen?
 2. Was geht ohne Konto, was braucht eines, und wie fällt die Basic Auth vor `/processing` (S9)?
 3. Wie viel darf ein kostenloses Konto rechnen, speichern und laden, gemessen an den Kosten des einen Servers?
-4. Wie sieht die Sitzung aus, wie hängen die Keys aus `adr/0034` am Konto, was löscht „Konto löschen“, und wie kommt man zurück?
+4. Wie sieht die Sitzung aus, wie hängen die Keys aus `adr/0034` am Konto, was löscht „Konto löschen“, wie kommt man zurück, und wer verschickt die Mails?
 5. Was folgt für M6-16 bis M6-18 und M5-44 bis M5-48?
 
 **Fest vorgegeben:**
 
+- **Otto, 03.12.2026 (Runde 2):** eigene Konten mit E-Mail und Passwort zum Start, mit Bestätigung und Zurücksetzen; **kein eigenes Passwort-Handling in `api`**; Social-Login, SWITCH edu-ID und eduGAIN später und ohne Umbau; Passkeys, wenn die gewählte Lösung sie mitbringt;
 - ein Server, ein Ursprung ohne Subdomains (`adr/0042` §7.2, F7 = 1), Proxy Caddy, Secrets als Dateien (`adr/0042` §6.3);
-- Modulgrenzen nach `architekturplan.md` 3.1; `identity` ist heute leer, `.importlinter` verbietet `identity` jeden Import und `jobs → identity` (die Lockerung `jobs → identity` ist mit `adr/0034` F3 = 1 schon entschieden);
+- Modulgrenzen nach `architekturplan.md` 3.1; `identity` ist heute leer, `.importlinter` verbietet `identity` jeden Import und `jobs → identity` (die Lockerung `jobs → identity` ist mit `adr/0034` F3 = 1 schon entschieden); HTTP-Clients nur in `gateway` (Vertrag `http-only-in-gateway`, Ausnahme `objectstore`);
 - ausgehende Requests nur über `gateway` (B8), außer zum eigenen Objektspeicher;
 - keine Secrets, keine Domain, keine Namen im Repo;
 - Betreiber ist eine Privatperson in der Schweiz ohne Einnahmen (M6-12 S1 = 4, S2 = 1 als Annahme, S3 = 1); revDSG, DSGVO nur bei Ausrichtung auf Nutzer in der EU;
-- Grenzen je Nutzer, Processing Units und Quota-Ledger gehören zu **Teil 3** (`adr/0042` §12, F16 = 1).
+- Grenzen je Nutzer, Processing Units und Quota-Ledger gehören zu **Teil 3** (`adr/0042` §12, F16 = 1); die schlichten Grenzen je Konto kommen nach I9 = 1 schon in Teil 2.
 
-**Was die Vorziehung bedeutet [A]:** M6-14 (Datenschutzprüfung) liegt noch nicht vor. Alles, was hier personenbezogene Daten festlegt (Felder des Kontos, Fristen, Audit-Log, Auftragsverarbeiter), steht unter dem Vorbehalt von M6-14 und dem Rechtsrat aus M6-12 (R1, R2, R13). Das ADR wählt deshalb die Varianten mit den wenigsten Daten; M6-14 kann sie nur noch verengen.
+**Was die Vorziehung bedeutet [A]:** M6-14 (Datenschutzprüfung) liegt noch nicht vor. Alles, was hier personenbezogene Daten festlegt (Felder des Kontos, Fristen, Audit-Log, Auftragsbearbeiter), steht unter dem Vorbehalt von M6-14 und dem Rechtsrat aus M6-12 (R1, R2, R13). Das ADR wählt deshalb die Varianten mit den wenigsten Daten; M6-14 kann sie nur noch verengen. Mit Runde 2 kommen **E-Mail-Adresse und Passwort-Hash** dazu und mit dem Versanddienst ein **neuer Auftragsbearbeiter**.
 
 ---
 
@@ -76,14 +81,16 @@ Projektplan M6 lässt drei Entscheidungen bei Otto: **Identity-Provider**, **Reg
 |---|---|---|
 | K1 | Eine Person betreibt alles; wenig zusätzliche Dienste, Upgrades und Sicherheitsmeldungen | `adr/0042` Z1 |
 | K2 | Auf dem einen Server, unter einem Ursprung ohne Subdomain, oder als Dienst ohne Bindung an den Server | `adr/0042` §7.2 |
-| K3 | Sitz und Datenschutz: Daten in der EU bzw. Schweiz, AV-Vertrag möglich, möglichst keine US-Mutter (CLOUD Act) | `adr/0042` Z7; M6-12 §3, R6 |
+| K3 | Sitz und Datenschutz: Daten in der Schweiz bzw. EU, AV-Vertrag möglich, möglichst keine US-Mutter (CLOUD Act) | `adr/0042` Z7; M6-12 §3, R6 |
 | K4 | Kosten: unter einem kleinen Bruchteil der rund 108 € je Monat aus `adr/0042` §11 | `adr/0042` §11 |
-| K5 | Sicherheit: keine Passwörter bei uns, wenn es geht; Passkeys; kurze Sitzungen; kein Token im Browser | `architekturplan.md` 11; `adr/0034` §9 |
-| K6 | Standard: OIDC (Authorization Code mit PKCE); Ausstieg zu einem anderen Anbieter ohne Datenverlust | `architekturplan.md` 9; Prinzip „kein Lock-in“ |
-| K7 | Login über bestehende Konten der Zielgruppe (GitHub, ORCID) | Auftrag |
-| K8 | Datenminimierung: so wenig Angaben je Konto wie möglich (keine Pflicht-E-Mail, kein Klarname) | `projektuebersicht.md` §6; revDSG Art. 6 [S] |
-| K9 | Löschen in einem Schritt, samt Keys und Daten; Rückweg ohne Umbau | `adr/0034` §10; M6-12 T4 |
-| K10 | Modulgrenzen, B8, B9 unverändert; Prozesse bleiben ohne Zustand (mehrere Instanzen) | `architekturplan.md` 3.1; Prinzip 16 |
+| K5 | Konten ohne eigenes Passwort-Handling: bewährtes Hashing, Bestätigung der E-Mail, Zurücksetzen, Sperre nach Fehlversuchen, alles eingebaut | Otto, Runde 2 |
+| K6 | Sicherheit: Passkeys, kurze Sitzungen, kein Token im Browser, Sicherheitsupdates in kurzer Frist verfügbar | `architekturplan.md` 11; `adr/0034` §9 |
+| K7 | Standard: `api` spricht nur OIDC (Authorization Code mit PKCE); Ausstieg zu einem anderen Anbieter ohne Datenverlust | `architekturplan.md` 9; Prinzip „kein Lock-in“ |
+| K8 | **Später ohne Umbau:** Social-Login (OIDC/OAuth), SWITCH edu-ID (OIDC), eduGAIN (SAML-Vermittlung, Metadaten der Föderation) | Otto, Runde 2 mit Nachtrag |
+| K9 | Ressourcen auf dem einen Server: RAM und CPU neben `postgres`, `tiler`, `worker` | `compose.prod.yaml`; `adr/0042` §4 |
+| K10 | Datenminimierung: E-Mail ja, sonst so wenig wie möglich (kein Klarname, keine IP) | `projektuebersicht.md` §6; revDSG Art. 6 [S] |
+| K11 | Löschen in einem Schritt, samt Keys und Daten; Rückweg ohne Umbau | `adr/0034` §10; M6-12 T4 |
+| K12 | Modulgrenzen, B8, B9 unverändert oder ausdrücklich von Otto gelockert; Prozesse bleiben ohne Zustand (mehrere Instanzen) | `architekturplan.md` 3.1; Prinzip 16 |
 
 ---
 
@@ -92,84 +99,125 @@ Projektplan M6 lässt drei Entscheidungen bei Otto: **Identity-Provider**, **Reg
 Stand `main` 419f6f0.
 
 - **`identity`** ist ein leeres Modul (`backend/earthx/identity/__init__.py`); `.importlinter` hält es ohne Importe. Ziel laut `architekturplan.md` 3.1: „Konten, API-Keys, Quotas, Audit“; 10: Tabellen `user`, `api_key`, `quota_ledger`, `audit_log` in eigenem Schema mit eigener DB-Rolle.
-- **Proxy** (`deploy/proxy/Caddyfile`): ein Ursprung `{$EARTHX_DOMAIN}`; Basic Auth für alles außer `/health` und `/about/crawler` (F6 = 1). Nach dem Go-Live bleibt Basic Auth nur für schreibende Anfragen unter `/processing/*` und für `/aoi/upload` (M6-12 §6.4, S9 = 1). CSP berichtend mit `form-action 'self'` und `frame-ancestors 'none'`; erzwungen erst mit M5-45 (`adr/0034` T3).
+- **HTTP nur in `gateway`:** Der Vertrag `http-only-in-gateway` in `.importlinter` verbietet allen Modulen außer `gateway` den direkten Import eines HTTP-Clients; einzige Ausnahme ist `earthx.objectstore.client -> botocore`. Ein Login über OIDC braucht aber einen Aufruf vom Server zum IdP (Code gegen Token tauschen, Schlüssel laden). Das war schon in Runde 1 offen und ist jetzt I14.
+- **Proxy** (`deploy/proxy/Caddyfile`): ein Ursprung `{$EARTHX_DOMAIN}`; Basic Auth für alles außer `/health` und `/about/crawler` (F6 = 1). Nach dem Go-Live bleibt Basic Auth nur für schreibende Anfragen unter `/processing/*` und für `/aoi/upload` (M6-12 §6.4, S9 = 1). CSP berichtend mit `form-action 'self'` und `frame-ancestors 'none'`; erzwungen erst mit M5-45 (`adr/0034` T3). Das Zugangs-Log schneidet die Query ab (Snippet `redacted`).
+- **Ressourcen** (`compose.prod.yaml`): Grenzen `postgres` 28 GB, `worker` 8 GB, `tiler` 6 GB, `api` 4 GB, `harvester` 4 GB, `proxy` 512 MB; zusammen rund 50 GB der 64 GB. Läufe der Harvest-Schritte kommen zeitweise dazu.
+- **E-Mail:** Die Plattform verschickt heute keine Mail. `EARTHX_CONTACT` ist eine Funktionsadresse mit Weiterleitung beim Registrar (`docs/betrieb.md` N2); einen SMTP-Zugang gibt es nicht.
 - **Jobs ohne Eigentümer:** `POST /processing/processes/{id}/execution`, `GET /processing/jobs/{id}`, `DELETE`, Ergebnisse, `POST /processing/bundles`, `POST`/`GET`/`DELETE /processing/permalinks` (`api/processing_route.py`). Die Job-ID ist das einzige Recht; das Frontend hält die Liste der Jobs in `localStorage` (`frontend/src/jobShelf.ts`), Permalinks mit Löschschlüssel (`jobs/permalinks.py`: `delete_key_hash`).
 - **Läufe werden geteilt:** Mehrere Jobs mit gleichem Rezept teilen einen Lauf (`jobs/submit.py`: `run_key`, `cache_key`). Wer einen Lauf ausgelöst hat, steht nirgends.
 - **Grenzen heute:** `worker` mit 2 Slots (`jobs/config.py`), auf dem Server 4 CPU und 8 GB (`compose.prod.yaml`); höchstens 4 laufende Läufe und 2 je Host für alle Worker (`earthx_job_limits`, Migration 006); Laufzeit eines Laufs = Schätzung × 2, mindestens 600 s (`jobs/submit.py`); Speicher je Lauf 1,5 GB (`processing/plan.py`); Export höchstens 5 GB je Job (`access/crop_rules.py`), Bündel höchstens 25 GB (`api/processing_route.py`); Ergebnisse 7 Tage (`objectstore/results.py`). Es gibt keine Grenze je Nutzer oder je IP außer den geplanten Grenzen am Proxy (M6-12 §6.3).
 - **Keys der Nutzer** (`adr/0034`, noch nicht gebaut): Cookie `__Host-earthx-keys` mit Sitzungskennung und Schlüsselteil; Datenschlüssel = HKDF(Instanzschlüssel ‖ Schlüsselteil); Freigabe je Lauf für Jobs; §10: „Login bindet die Sitzung an ein Konto (beim ersten Login übernimmt das Konto die Zeilen der Sitzung, auf Bestätigung)“.
 
 ---
+## 4. Punkt 1: Eigene Konten und Identity-Provider
 
-## 4. Punkt 1: Identity-Provider
+### 4.1 Rolle des IdP: `api` als BFF, Konten im IdP
 
-### 4.1 Rolle des IdP: `api` als BFF
+Unabhängig von der Wahl gilt [A, P\* für das Muster]:
 
-Unabhängig von der Wahl gilt [A, P\* für das Muster]: `api` ist der einzige Client, führt den Login über Authorization Code mit PKCE und hält danach eine eigene Sitzung (§7.1). Der IdP liefert nur beim Login die Identität. `architekturplan.md` 9 („Das Backend prüft nur signierte Tokens und bleibt zustandslos“) gilt damit so: Signierte Tokens prüft `api` **beim Login**; danach prüft es die Sitzung in Postgres. Die Prozesse bleiben ohne Zustand (K10). Programme (Python-Client, Teil 3) bekommen API-Keys am Konto, keine IdP-Tokens (`architekturplan.md` 9).
+- Der **IdP hält die Konten**: E-Mail, Passwort-Hash, Passkeys, Bestätigung, Zurücksetzen, Sperre. Er zeigt die Seiten für Anmeldung, Registrierung und Zurücksetzen.
+- **`api` ist der einzige Client** des IdP (vertraulicher Client, Authorization Code mit PKCE) und hält danach eine eigene Sitzung (§7.1). `api` sieht nie ein Passwort; es kennt vom Konto nur die Kennung `sub` des IdP.
+- **Spätere Anbieter** (Social-Login, SWITCH edu-ID, eduGAIN) hängt der IdP als vorgelagerte Anbieter an („Identity Brokering“). Für `api` bleibt es ein OIDC-Anbieter mit denselben Kennungen; nichts in `api` oder im Schema `identity` ändert sich (K8).
+- `architekturplan.md` 9 („OIDC-basierter Login, selbst gehosteter Identity-Provider oder verwalteter Dienst. Das Backend prüft nur signierte Tokens und bleibt zustandslos“) gilt damit so: Signierte Tokens prüft `api` **beim Login**; danach prüft es die Sitzung in Postgres. Die Prozesse bleiben ohne Zustand (K12). Programme (Python-Client, Teil 3) bekommen API-Keys am Konto, keine IdP-Tokens.
 
 ### 4.2 Optionen
 
-| | Was läuft wo | Anmeldung |
+| | Was läuft wo | Bemerkung |
 |---|---|---|
-| **A1 Keycloak selbst betrieben** | eigener Dienst im Compose unter `/auth/` desselben Ursprungs; Datenbank im vorhandenen Postgres | Passkeys ohne Passwort, GitHub eingebaut, ORCID über generisches OIDC, auf Wunsch E-Mail und Passwort |
-| A2 authentik selbst betrieben | eigener Dienst (mindestens zwei Container) unter `/authentik/` | Passkeys, GitHub-Source; ORCID nicht in der Liste |
-| A3 ZITADEL selbst betrieben | eigener Dienst (mindestens zwei Container), **eigene Subdomain** nötig | Passkeys, GitHub, generisches OIDC |
-| B1 ZITADEL Cloud (Region CH oder EU) | Dienst des Anbieters | wie A3 |
-| B2 Hanko Cloud (Frankfurt) | Dienst des Anbieters | Passkeys, OAuth/OIDC-Anbieter |
-| B3 Auth0, Cognito, Entra, Clerk, Logto, Ory Network, Cloud-IAM | Dienst des Anbieters | je nach Plan |
-| **C ohne eigenen IdP** | nichts Neues: `identity` ist OIDC-/OAuth-Client der fremden Anbieter (Authlib) | **GitHub** (OAuth 2.0) und **ORCID** (OIDC); **Passkeys** als eigener Anmeldeweg später (`py_webauthn`) |
+| **A1 Keycloak selbst betrieben** | ein Dienst im Compose unter `/auth/` desselben Ursprungs; eigene Datenbank im vorhandenen Postgres | Empfehlung |
+| A2 authentik selbst betrieben | ein Dienst (Server und Worker) unter einem Pfad; Postgres | Sperre nach Fehlversuchen nur in der Enterprise-Lizenz |
+| A3 ZITADEL selbst betrieben | ein Dienst; eigener Hostname nötig | widerspricht F7 |
+| A4 Ory Kratos mit Hydra | zwei Dienste und eigene Oberfläche für Login und Zustimmung | ohne Sperre, ohne Selbstlöschung; SAML nur mit Enterprise-Lizenz |
+| L1 Bibliothek in `api` (fastapi-users) | Python-Paket in `identity` | Passwörter in `api`; Wartungsmodus |
+| L2 SuperTokens | Java-Dienst (Core) und Python-SDK in `api` | Teile nur mit Lizenzschlüssel |
+| D1 ZITADEL Cloud, Region Schweiz | Dienst des Anbieters | Vertragspartner laut DPA ZITADEL Inc. [S] |
+| D2 Hanko Cloud | Dienst des Anbieters (Kiel) | AGB nur für Geschäftskunden [S] |
+| D3 Cloud-IAM (Keycloak als Dienst) | Dienst des Anbieters (Frankreich) | Gratis-Stufe nur auf AWS, sonst ab rund 110 € je Monat [S] |
+| D4 Auth0, Ory Network, Logto | Dienst des Anbieters | US-Firmen bzw. Sitz nicht belegt |
 
-Ausgeschieden [P\* über Hilfsagent]: **Kanidm** läuft nur allein auf einem Hostnamen ab `/` und kennt keinen Login über fremde Konten; **Authelia** unterstützt einen Unterpfad nur als Notlösung und hat keine Registrierung und keine fremden Konten; **Pocket ID** ist leicht und nur mit Passkeys, aber ohne belegten Login über GitHub oder ORCID; **Ory** (Kratos + Hydra) verlangt eigene Oberflächen für Login und Zustimmung, mindestens drei Dienste.
+Ausgeschieden ohne weitere Prüfung [P\* aus Runde 1]: **Kanidm** (nur allein auf einem Hostnamen ab `/`), **Authelia** (keine Registrierung), **Pocket ID** (nur Passkeys, kein Passwort).
 
-### 4.3 Befunde je Option
+### 4.3 Befunde: selbst betrieben
 
-| Kriterium | A1 Keycloak | A2 authentik | A3/B1 ZITADEL | B2 Hanko Cloud | C ohne IdP |
+| Kriterium | **A1 Keycloak** | A2 authentik | A3 ZITADEL | A4 Kratos (+ Hydra) |
+|---|---|---|---|---|
+| Lizenz | Apache-2.0 [P\*] | MIT; `authentik/enterprise/` proprietär, in Produktion nur mit Abo [P\*] | AGPL-3.0, Teile Apache-2.0/MIT [P\*] | Apache-2.0; SAML, SCIM, Organisationen, CAPTCHA nur mit Ory Enterprise License [P\*] |
+| Passwort-Hashing (K5) | **Argon2** Standard seit 25.0.0 (5 Iterationen, rund 7 MB je Hash); Regeln für Länge, Zeichen, Blacklist, nicht Benutzername/E-Mail [P\* selbst] | PBKDF2 für neue Passwörter, Argon2 nur zum Prüfen importierter Hashes [P\* selbst, `settings.py`] | bcrypt, Kosten 14 [P\*] | bcrypt Standard, Argon2 wählbar; Prüfung gegen bekannte Lecks (HIBP) an [P\*] |
+| Registrierung, Bestätigung, Zurücksetzen (K5) | eingebaut: Selbstregistrierung mit „Verify email“, „Forgot password“ mit 30 s Pause zwischen Mails, SMTP mit StartTLS [P\*] | über Flows und E-Mail-Stage [P\*] | Registrierung und Reset-Mail; Bestätigung bei Registrierung nicht belegt [P\*] | Bestätigung und Wiederherstellung (Link 1 h) [P\*] |
+| Sperre nach Fehlversuchen (K5) | **eingebaut**, standardmäßig aus; temporär (Wartezeit wächst ab 1 min bis 15 min, Rücksetzen nach 12 h), dauerhaft oder beides; Vorgabe 30 Fehlversuche; dieselbe Meldung wie bei falschem Passwort; Zähler in der Datenbank (26.8.0) [P\* selbst] | **nur Enterprise** („Password lockout :ak-enterprise“) [P\* selbst]; frei nur eine Reputation Policy je IP oder Benutzername [P\*] | Lockout Policy, Standard aus, Entsperren nur durch den Admin [P\*] | keine; Grenzen muss der Betreiber selbst setzen [P\*] |
+| Konto selbst löschen (K11) | eingebaut (Required Action „Delete Account“, Rolle `delete-account`) [P\*] | über eigenen Flow [S] | per API mit Recht `user.self.delete` [P\*] | nicht vorgesehen, nur durch den Admin [P\*] |
+| Passkeys (K6, I3) | **unterstützt** seit 26.4 (Conditional UI und Modal UI), passwortloser Login; RP-ID ist die Domain des Ursprungs [P\*] | seit 2025.12 mit Autofill [P\*] | ja, an die Domain gebunden [P\*] | im Schema, standardmäßig aus [P\*] |
+| Später: Social-Login (K8) | Google, Microsoft, GitHub, Facebook, LinkedIn u. a. eingebaut; ORCID über generisches OIDC [P\*] | OAuth-Sources [P\*] | Google, Microsoft, GitHub, generisches OIDC [P\*] | GitHub, Google, Microsoft, generisches OIDC [P\*] |
+| Später: SAML, eduGAIN (K8) | SAML-Broker mit Import der Metadaten je IdP aus URL oder Datei; **kein Aggregat und kein Discovery-Dienst**, üblich ist ein SAML-Vermittler davor [P\* bzw. S, Foren]; Organisationen ordnen IdPs Domains zu (seit 26) [P\*] | SAML-Source je IdP, Metadaten von Hand; kein Aggregat [P\*] | generisches SAML, Metadaten als Datei oder URL [P\*] | nur Enterprise [P\*] |
+| Unter einem Ursprung (K2) | ja: `http-relative-path=/auth`; nach außen nur `/realms/`, `/resources/` und `/.well-known/`, **nicht** `/admin/` und nicht der Realm `master` [P\* selbst, `reverseproxy.adoc`] | ja: `AUTHENTIK_WEB__PATH` [P\*] | **nein**: Pfad laut Forum nicht unterstützt [S], eigene Subdomain (Runde 1) | Pfad über `X-Forwarded-Prefix` nicht unterstützt (PR offen) [P\*] |
+| RAM, CPU (K9) | **rund 1,25 GB** Grundbedarf mit Caches und 10 000 Sitzungen; Heap 70 % der Grenze plus rund 300 MB; **1 vCPU je 15 Passwort-Logins pro Sekunde**, 150 % Reserve [P\* selbst, `perf_recommendations.adoc`] | mindestens 2 CPU, 2 GB [P\*] | rund 512 MB für den Dienst, Hash-Spitzen brauchen Kerne [P\*] | nicht belegt |
+| Wartung, Updates (K1, K6) | vier Minor-Releases im Jahr [S]; Patches alle 1–3 Wochen; 26.8.2 vom 05.11.2026 mit 33 Sicherheitskorrekturen [P\*, Releases] | Quartalstakt, zwei Fassungen unterstützt [P\*] | Patches wöchentlich, v4.21.0 vom 01.12.2026 [P\*] | Sicherheitskorrekturen nur für die neueste Fassung [P\*] |
+| Sicherheitsmeldungen (K6) | 2026 mindestens 19, davon 1 kritisch (19.11.2026: Kontoübernahme über „Reset Credentials“) und rund 10 hoch; drei zum SAML-Broker [P\*, Advisories Seiten 1–3] | mindestens 30 von Mai bis November 2026, mehrere kritisch, viele zur SAML-Source [P\*] | mindestens 30 von Juli bis Dezember 2026, mehrere kritisch [P\*] | 1 hoch (03/2026) [P\*] |
+| Sprachen | Deutsch für Login, E-Mail und Konto-Konsole vorhanden [M, Dateien `messages_de.properties`] | nicht geprüft | nicht geprüft | Oberfläche selbst bauen |
+
+### 4.4 Befunde: Bibliothek und Dienste
+
+| | L1 fastapi-users | L2 SuperTokens | D1 ZITADEL Cloud | D2 Hanko Cloud | D3 Cloud-IAM |
 |---|---|---|---|---|---|
-| Lizenz | Apache-2.0 [P\*] | MIT, aber `authentik/enterprise/` unter Abo-Lizenz [P\*] | AGPL-3.0, Teile Apache-2.0/MIT [P\*]; Wechsel von Apache Anfang 2025 [S] | Dienst; Quelltext AGPL [S] | Authlib BSD-3-Clause, `py_webauthn` BSD-3-Clause [P\*] |
-| Unter einem Ursprung (K2) | ja: Pfad über `http-relative-path` bzw. Pfad im `hostname` [P\*, Keycloak-Doku `hostname.adoc`] | ja: `AUTHENTIK_WEB__PATH` [P\*] | Pfad nicht belegt, eigene Subdomain wahrscheinlich [P\*/S] | Domain des Anbieters | entfällt |
-| Zusätzlicher Betrieb (K1) | ein Java-Dienst; RAM nicht belegt; Patch-Releases etwa monatlich, 26.8.2 vom 05.11.2026 mit vielen Sicherheitskorrekturen; kritische Advisory am 19.11.2026 [P\*, Releases und Advisories auf GitHub] | zwei Dienste; zwei kritische Advisories am 25.11.2026 [P\*] | wöchentliche Patches; acht Advisories am 01.12.2026, davon zwei kritisch; Upgrades verlangen neue Rechte und Kopfzeilen [P\*] | keiner; Ausfall und Änderungen beim Anbieter | keiner; zwei Python-Bibliotheken; **eigener Code** für Login-Ablauf, Verknüpfung, später Passkeys |
-| Sitz, Datenschutz (K3) | eigener Server in DE, Betreiber Otto | wie A1 | A3 wie A1; B1: CAOS AG, St. Gallen, **Mutter ZITADEL Inc. (USA)**, Regionen CH und EU auf Google Cloud [S] | Hanko GmbH, DE [S, Vorwissen]; AWS Frankfurt [S, Drittseite]; AV-Vertrag nicht gefunden | eigener Server; GitHub (USA) und ORCID (Sitz USA [S, Vorwissen]) erfahren nur, dass sich jemand bei uns anmeldet |
-| Kosten (K4) | 0 € Lizenz; RAM und Zeit | 0 € | A3 0 €; B1 Gratis-Stufe widersprüchlich (100 DAU bis 25 000 Anfragen), Pro 100 $ [S] | 10 000 MAU frei, Pro 29 $ + 0,01 $ je MAU [S] | 0 € |
-| Passkeys (K5) | ja, auch ohne Passwort und ohne Login-Namen [P\*, `webauthn.adoc`] | ja, über eine Stage im Flow; Passwort ganz aus nicht belegt [P\*] | ja; „nur Passkey“ nicht belegt [P\*/S] | ja, auch nur Passkey [S, README] | später, eigener Code mit `py_webauthn` (3.0.1 vom 25.09.2026) [P\*] |
-| OIDC-Standard (K6) | zertifiziert [S]; Plattform bleibt OIDC-Client | nicht belegt | zertifiziert [P\*, README-Badge] | nicht belegt | Plattform ist OIDC-Client von ORCID; GitHub ist **kein** OIDC („does not issue ID tokens“) [P\*, github/docs] |
-| GitHub, ORCID (K7) | GitHub eingebaut [P\*]; ORCID über generisches OIDC [P\* Datei, ORCID selbst nicht belegt] | GitHub ja, ORCID nicht in der Liste [P\*] | GitHub ja, generisches OIDC ja [P\*/S] | eigene OAuth/OIDC-Verbindungen [S] | beide direkt |
-| Daten bei uns (K8) | je Nutzer ein Konto im IdP (Name oder E-Mail meist Pflicht, abschaltbar nicht belegt), Passkeys | wie A1 | wie A1 bzw. beim Anbieter | beim Anbieter | nur `(Anbieter, Subjekt)`; kein Passwort, keine E-Mail |
-| Ausstieg (K6, K9) | Export über Admin-API [S]; Passkeys an unsere Domain gebunden, bleiben | wie A1 | A3 wie A1; B1: Passkeys an die Domain des Anbieters gebunden, beim Wechsel verloren [A, WebAuthn rpId] | wie B1; Export nicht belegt | Konten hängen an `(Anbieter, Subjekt)`; ein IdP lässt sich später als weiterer Anmeldeweg dazunehmen |
+| Stand | 15.0.5 vom 27.03.2026, MIT; **„This project is now in maintenance mode“**, ein Nachfolger ist angekündigt [P\*] | Core 12.5.1 (Apache-2.0, `ee/` mit eigener Lizenz), Python-SDK 0.31.4 vom 21.10.2026 [P\*] | Dienst [S] | Dienst [S] | Keycloak als Dienst [S] |
+| Passwort, Bestätigung, Zurücksetzen | Routen dafür; Argon2 über `pwdlib`; **Mails und Ablauf in `api`** [P\*] | eingebaut [P\*] | eingebaut [S] | eingebaut [S] | wie A1 |
+| Sperre nach Fehlversuchen | nicht gefunden [P\*, README und Doku] | nicht eingebaut, Eigenbau empfohlen [S] | Lockout Policy [S] | nicht gefunden [S] | wie A1 |
+| Passkeys | nicht gefunden | seit SDK 0.30.0; MFA kostenpflichtig [P\*, S] | ja [S] | ja [S] | wie A1 |
+| SAML (eduGAIN) | nein | Rezept seit SDK 0.31.0, Lizenz offen [P\*] | ja [S] | Zusatz je Verbindung [S] | wie A1 |
+| Sitz, Datenschutz (K3) | eigener Server | eigener Server | Region Schweiz wählbar [S]; DPA vom 08.05.2025 mit **ZITADEL Inc.** als Vertragspartei, Unterauftrag Google Cloud [S] | Kiel; DPA vom 11.08.2026; **AGB nur für Geschäftskunden** [S] | Frankreich; Gratis-Stufe nur auf AWS [S] |
+| Kosten (K4) | 0 € | Core frei; MFA rund 0,01 USD je MAU, mindestens 100 USD je Monat [S] | 100 DAU frei, Pro 100 USD je Monat [S] | 10 000 MAU frei [S] | 100 Nutzer frei, sonst rund 110–225 € je Monat [S] |
+| Passkeys beim Wechsel | bleiben (unsere Domain) | bleiben | an die Domain des Anbieters gebunden, außer mit eigener Domain (Subdomain, F7) [A] | wie D1 | wie D1 |
 
-**Rechtsfolge je Option [A, kein Rechtsrat]:** A und C halten Kontodaten auf dem eigenen Server (Hetzner ist schon Auftragsbearbeiter, M6-12 Z7). B fügt einen Auftragsbearbeiter hinzu (T3), bei US-Mutter mit Bekanntgabe ins Ausland (revDSG Art. 16 [S]). Bei C geben GitHub und ORCID die Anmeldung als eigene Verantwortliche heraus; die Datenschutzerklärung nennt sie (T1).
+**Rechtsfolge je Option [A, kein Rechtsrat]:** A und L halten die Konten auf dem eigenen Server; Hetzner ist schon Auftragsbearbeiter (M6-12 Z7). D fügt einen Auftragsbearbeiter für alle Konten hinzu (T3), bei D1 mit US-Vertragspartei und Bekanntgabe ins Ausland (revDSG Art. 16 [S]). Den Versanddienst für E-Mails (§7.6) brauchen alle Optionen außer D.
 
-### 4.4 Login über bestehende Konten
+### 4.5 Spätere Anbieter als Stufen (I2, nicht bauen)
 
-| Weg | Befund | Folge [A] |
-|---|---|---|
-| **GitHub** | Nur OAuth 2.0, kein `id_token` [P\*]. GitHub Apps sind gegenüber OAuth Apps „preferred“ und können Nutzer-Tokens ausstellen [P\*]. PKCE mit `S256`, Code 10 min gültig; Tokens einer OAuth App ohne Ablauf, ablaufende Tokens (8 h) wählbar [P\*]. Profil mit `read:user`, E-Mail nur mit `user:email` [P\*] | eigene **GitHub App nur für den Login** (getrennt von der Harvest-App aus M6-10), ohne Rechte am Repo, ohne E-Mail; Kennung = numerische Nutzer-ID aus `GET /user`; Token sofort verwerfen |
-| **ORCID** | OIDC mit Scope `openid` (ersetzt `/authenticate`), `id_token` in der Antwort [S]. Public API gebührenfrei, **nur nicht-kommerziell**, Zugangsdaten an eine Person gebunden, ORCID kann den Zugang jederzeit beenden [S, Bedingungen nicht geprüft]. Keine E-Mail im Token [S] | passt zu S3 = 1 (keine Einnahmen); **T8:** bei Einnahmen oder Gewerbe neu prüfen (Member API, kostenpflichtig [S]). Client registriert Otto selbst |
-| Google | OIDC; App startet im Testmodus mit höchstens 100 Testnutzern; Verifizierung je nach Scopes [S] | nicht zum Start; weiterer US-Anbieter, Testmodus und Verifizierung als Hürde [A] |
-| SWITCH edu-ID, eduGAIN, EGI Check-in | Beitritt als Partner nur mit Unterstützung eines Mitglieds bzw. nach Sicherheitsanforderungen; für Privatpersonen keine Kategorie gefunden [S] | nicht zum Start; Wiedervorlage, falls eine Hochschule mitträgt |
+Zum Start nur eigene Konten (Otto, Runde 2). Die Stufen kommen je als eigene Aufgabe nach Stufe 3 der Registrierung (§5.2); jede ändert nur die Konfiguration des IdP, nicht `api` [A].
 
-**Verknüpfen:** Ein Konto kann mehrere Wege haben. Verknüpft wird nur im angemeldeten Zustand („Add GitHub“ auf der Konto-Seite), **nie automatisch über eine gleiche E-Mail** (Kontoübernahme, §8).
+| Stufe | Was | Befund | Voraussetzung [A] |
+|---|---|---|---|
+| **L1 Social-Login** | Google, Microsoft, GitHub, ORCID | In Keycloak eingebaut außer ORCID [P\*]; ORCID über generisches OIDC; ORCID gibt per OIDC keine E-Mail heraus, eine Erweiterung dafür ist nur bis Keycloak 22 als verträglich genannt [P\*, README `keycloak-orcid`]. ORCID Public API nur nicht-kommerziell [S, Runde 1] | je Anbieter eine Registrierung durch Otto; bei ORCID fragt Keycloak beim ersten Login nach der E-Mail und bestätigt sie; Reihenfolge nach Bedarf der Nutzer |
+| **L2 SWITCH edu-ID (OIDC)** | Schweizer Hochschulen und alle edu-ID-Konten | OIDC mit Scopes `openid` und `https://eduid.ch/scope/userinfo.read`; MFA erzwingt der Dienst über einen `acr`-Claim [S; Seiten O]. Aufnahme als „Federation Partner Basic“ für Organisationen außerhalb der SWITCH-Gemeinschaft, mit **Mehrwert für die Hochschulen**, Vertrag aus Service Description, Bedingungen und Antrag; Basic derzeit gebührenfrei, ab 2027 mit Gebühr [S] | Antwort von SWITCH, ob ein privates, nicht-gewerbliches Projekt aufgenommen wird, mit Vertrag und Preis (§13, Otto). In Keycloak ein OIDC-Anbieter |
+| **L3 eduGAIN (SAML via SWITCH)** | Hochschulen weltweit | Ein Dienst kommt über genau eine Föderation in eduGAIN [S]; SWITCH bietet Interfederation für Dienste an, für Basic als kostenpflichtige Option [S; Preise unklar]. Keycloak liest kein Metadaten-Aggregat und hat keinen Discovery-Dienst; üblich ist ein SAML-Vermittler (z. B. SATOSA mit pyFF), den Keycloak als **einen** IdP sieht [S, Foren]. 2026 betrafen drei Keycloak-Advisories den SAML-Broker [P\*] | L2 und Antwort von SWITCH; dann eigener ADR-Nachtrag für den Vermittler (weiterer Dienst, Discovery, Pflichten der Föderation wie Sirtfi und Code of Conduct, nicht geprüft) |
 
-### 4.5 Passkeys
+**Verknüpfen:** Meldet sich jemand später über einen Anbieter an, dessen E-Mail schon ein Konto hat, verknüpft der IdP **nur nach Nachweis** (Anmeldung mit dem Passwort des Kontos oder Bestätigung per Mail), nie automatisch über die gleiche Adresse (Kontoübernahme, §8 T14) [A; Einstellung des „First Broker Login“ prüft der Bau]. Keycloak-Organisationen können später einer Mail-Domain der Hochschule ihren IdP zuordnen, so dass die Anmeldeseite nach der Adresse den Weg wählt („wie bei Overleaf“) [P\* Funktion, A Einsatz].
 
-- WebAuthn Level 3 ist W3C Recommendation; der Quelltext der Spezifikation nennt Level 3, Status REC, Datum 25.08.2026 [P\*, `w3c/webauthn` `index.bs`]. Die RP-ID ist die Domain des Ursprungs oder ein registrierbarer Suffix davon [P\*, ebd.]: Ein Passkey gilt nur für die Domain, unter der er angelegt wurde.
-- **Folge für die Wahl [A]:** Bei A1, A2 und C hängen Passkeys an `EARTHX_DOMAIN` und überleben einen Wechsel der Software. Bei B hängen sie an der Domain des Anbieters und sind beim Wechsel verloren. Ein Wechsel der Domain macht in jedem Fall alle Passkeys ungültig (Kanidm warnt ausdrücklich davor [P\*]).
-- **Passkey als eigenes Konto ohne fremden Anbieter** (Option C, später): kein Passwort, keine E-Mail. Verlust aller Passkeys heißt Verlust des Kontos, wenn kein zweiter Weg verknüpft ist; synchronisierte Passkeys mildern das [S]. Darum empfiehlt die Konto-Seite einen zweiten Weg.
+### 4.6 Passkeys (I3)
 
-### 4.6 Empfehlung
+- WebAuthn Level 3 ist W3C Recommendation vom 25.08.2026; die RP-ID ist die Domain des Ursprungs oder ein registrierbarer Suffix davon [P\*, Runde 1]. Ein Passkey gilt nur für die Domain, unter der er angelegt wurde.
+- Keycloak führt Passkeys seit 26.4 als unterstützt, mit passwortlosem Login und Vorschlag im Formular (Conditional UI) [P\*]. Bei A1 hängen Passkeys an `EARTHX_DOMAIN` und überleben einen Wechsel der Software, bei D an der Domain des Anbieters.
+- **Vorschlag [A]:** Passkeys **ab dem Start als freiwilliger Weg**: nach der Registrierung mit Passwort kann man in der Konto-Konsole einen Passkey anlegen und sich danach ohne Passwort anmelden. Kein Zwang, weil nicht jedes Gerät sie kann. Für die Rolle `operator` **Pflicht**: Passkey oder TOTP als zweiter Faktor.
+- Passkey **statt** Passwort bei der Registrierung (ohne Passwort) erst später, wenn sich der freiwillige Weg bewährt hat.
 
-**Option C** [A]:
+### 4.7 Empfehlung
 
-1. **Kein zusätzlicher Dienst** auf dem einen Server, kein Patch-Takt eines IdP. Die Befunde in §4.3 zeigen bei allen drei selbst betriebenen Kandidaten im November und Dezember 2026 kritische Sicherheitsmeldungen; jede verlangt von Otto ein zeitnahes Update.
-2. **Am wenigsten Daten:** keine Passwörter, keine E-Mail, kein SMTP-Dienst, kein Konto im IdP; im Konto nur `(Anbieter, Subjekt)`. Ein Verlust der Konto-Tabelle ist fast verschmerzbar (§7.4), was die Wiedervorlage ECC entlastet (§7.5).
-3. **Passt zur Zielgruppe [A]:** Forschende haben oft eine ORCID iD, Entwickler ein GitHub-Konto. Wer keines hat, bekommt später den Passkey-Weg.
-4. **Kein Weg ist verbaut:** Ein Keycloak (A1) lässt sich später als weiterer Anmeldeweg (`iss`, `sub`) dazunehmen, ohne Konten umzubauen.
+**A1 Keycloak** [A]:
 
-**Was C kostet:** eigener Code für Login-Ablauf (`state`, `nonce`, PKCE, Prüfung des `id_token`), Verknüpfung und später WebAuthn. Das ist sicherheitskritisch: Planung und Review mit Opus (Projektplan M6), Tests gegen einen Fixture-Anbieter, und für Passkeys nur die geprüfte Bibliothek, nie eigene Kryptografie. Die ORCID-Bedingungen (nicht-kommerziell) binden an S3 = 1.
+1. **Alles, was Otto für den Start verlangt, ist eingebaut** und belegt: Argon2, Bestätigung, Zurücksetzen, Sperre nach Fehlversuchen, Selbstlöschung, Passkeys, Deutsch. `api` fasst kein Passwort an (K5).
+2. **Spätere Stufen ohne Umbau:** Social-Login eingebaut, edu-ID als OIDC-Anbieter, eduGAIN über einen Vermittler als ein SAML-Anbieter. `api` sieht immer nur Keycloak (K8).
+3. **Ein Ursprung:** Betrieb unter `/auth/` ist dokumentiert, mit klarer Liste, was nach außen darf (K2).
+4. **Daten auf dem eigenen Server**, kein Auftragsbearbeiter für Konten (K3); Apache-2.0 ohne Enterprise-Teile.
+5. **Ressourcen passen:** Grenze 2 GB und 2 CPU [A aus P\*]; die Summe der Grenzen steigt von rund 50 auf 52 GB der 64 GB. Bei 15 Logins pro Sekunde reicht eine vCPU; so viele erwartet die Plattform nicht.
 
-**Zweite Wahl A1 Keycloak**, wenn Otto Konten mit E-Mail und Passwort will, mehr Anbieter braucht oder den Login-Code nicht selbst pflegen will. Dann unter `/auth/` desselben Ursprungs, Datenbank im vorhandenen Postgres (eigene DB und Rolle), Passkeys ohne Passwort, Registrierung nur über GitHub, ORCID und Passkey. **Nicht empfohlen** sind B (zusätzlicher Auftragsbearbeiter, US-Mutter bei ZITADEL, Passkeys an fremder Domain, Preise nicht belegt) und A2/A3 (zwei Dienste, Subdomain bzw. Abo-Lizenzteile, Dichte der Advisories).
+**Was A1 kostet:** ein weiterer Dienst mit hoher Dichte an Sicherheitsmeldungen. Darum [A]:
+
+- Image mit Digest (M6-07), Updates bei kritischen und hohen Meldungen **innerhalb von 7 Tagen**, sonst mit dem nächsten Release; Otto abonniert die Releases von Keycloak (M6-09 nennt den Weg).
+- Nach außen nur `/auth/realms/<realm>/`, `/auth/resources/` und `/.well-known/` (Proxy); Admin-Konsole und Realm `master` nur über einen SSH-Tunnel.
+- Realm-Konfiguration als Datei im Repo ohne Secrets, beim Start importiert (`kc.sh import` [P\*]); Änderungen im Review.
+- Sperre nach Fehlversuchen an (temporär), Grenzen je IP am Proxy für `/auth/` (M6-12 §6.3), Mindestlänge des Passworts 12 und Blacklist häufiger Passwörter [A].
+- Probebetrieb vor dem Bau von M6-17: Keycloak unter `/auth/` hinter Caddy mit Registrierung, Mail und Passkey auf einem Testserver oder lokal (§10, M6-17 PR 0).
+
+**Zweite Wahl A2 authentik**, falls Keycloak im Probebetrieb scheitert: Die Sperre nach Fehlversuchen fehlt in der freien Fassung; sie müsste durch die Reputation Policy und die Grenze am Proxy ersetzt werden, was K5 nur teilweise erfüllt, und neue Passwörter hasht es mit PBKDF2. **Nicht empfohlen:**
+
+- A3 ZITADEL (eigener Hostname, F7);
+- A4 Kratos (keine Sperre, keine Selbstlöschung, eigene Oberfläche, SAML nur mit Enterprise-Lizenz);
+- L1 und L2: Passwörter und Abläufe in `api` bzw. ein Java-Dienst mit Lizenzteilen, ohne eingebaute Sperre. L1 widerspricht „kein eigenes Passwort-Handling in `api`“.
+- D1–D4: neuer Auftragsbearbeiter für alle Konten, Passkeys an fremder Domain, Kosten ab einigen hundert aktiven Nutzern bzw. AGB nicht für Privatpersonen; bei D1 US-Vertragspartei. D3 wäre der Ausweg, wenn Otto Keycloak später nicht mehr selbst betreiben will: dieselbe Software, Export und Import ohne Umbau [A].
 
 ---
-
 ## 5. Punkt 2: Registrierungspflicht
+
+**Antwort Otto (03.12.2026): I4 = 1, I5 = 1.** Der Abschnitt gilt wie vorgeschlagen; Runde 2 passt nur die Stufen an den IdP an.
 
 ### 5.1 Was ohne Konto geht und was ein Konto braucht
 
@@ -179,11 +227,11 @@ Ausgeschieden [P\* über Hilfsagent]: **Kanidm** läuft nur allein auf einem Hos
 | Karte: Kacheln, Darstellung, Kartenbilder und Vektorkacheln gelisteter Einträge, Vorschau eines Operators als Kachel | **ja**, Grenzen je IP | ja | offen |
 | Ergebnis-Link und Permalink **lesen** | **ja** | ja | offen |
 | AOI zeichnen, Ortssuche, letzte AOI | **ja** (im Browser) | ja | offen |
-| AOI hochladen (`/aoi/upload`) | **nein** (I5) | ja | Basic Auth |
+| AOI hochladen (`/aoi/upload`) | **nein** (I5 = 1) | ja | Basic Auth |
 | Jobs: Processing, Zuschnitt und Export, Bündel (`POST`/`DELETE` unter `/processing`) | nein | **ja**, im Kontingent (§6) | Basic Auth |
 | Job-Status und Ergebnisse eines Jobs (`GET /processing/jobs/{id}`) | nur über einen geteilten Ergebnis-Link | **nur der Eigentümer** | Job-ID ist das Recht |
 | Permalink **anlegen** und löschen | nein | **ja** | Basic Auth |
-| Keys der Nutzer (`adr/0034`) | **nein** (I7) | ja, an Konto und Gerät gebunden (§7.2) | noch nicht gebaut |
+| Keys der Nutzer (`adr/0034`) | **nein** (I7 = 1) | ja, an Konto und Gerät gebunden (§7.2) | noch nicht gebaut |
 | Arbeitsbereiche, eigene Daten per URL, Benachrichtigungen (M7, 7h) | nein | ja, später | — |
 | API für Programme (Python-Client, Teil 3) | lesen ohne Konto wie oben | API-Key am Konto (`architekturplan.md` 9; Teil 3) | — |
 | Freigabe-Oberfläche gelisteter Einträge (`adr/0033` A3) | nein | nur Rolle `operator`, später | — |
@@ -204,18 +252,21 @@ Nach M6-12 §6.4 und §7 kennt die Sperre zwei Stufen über `EARTHX_ACCESS`: `lo
 |---|---|---|---|---|
 | 0 heute | `locked` | Basic Auth | Basic Auth | — |
 | 1 Go-Live (M6-12 G8) | `public` | offen | Basic Auth (nur Otto) | — |
-| 2 Konten für Otto | `accounts` | offen | **Sitzung** statt Basic Auth; Registrierung geschlossen, Liste erlaubter Konten in Ottos Konfiguration | Otto (Rolle `operator`), auf Wunsch einzelne Testpersonen |
-| 3 Konten für alle | `accounts` mit `EARTHX_SIGNUP=open` | offen | Sitzung, Kontingent Free | jeder, der sich anmeldet |
+| 2 Konten für Otto | `accounts` | offen | **Sitzung** statt Basic Auth; Registrierung im IdP aus, Otto legt Konten in der Admin-Konsole an; `api` nimmt nur Konten aus der Liste in Ottos Konfiguration an | Otto (Rolle `operator`), auf Wunsch einzelne Testpersonen |
+| 3 Konten für alle | `accounts` mit `EARTHX_SIGNUP=open` | offen | Sitzung, Kontingent Free; Registrierung im IdP an | jeder mit bestätigter E-Mail |
 
+- **Doppelte Sperre [A]:** In Stufe 2 sind Registrierung im IdP **und** die Liste in `api` zu; ein Fehler an einer Stelle öffnet die Plattform nicht.
 - **Stufe 2** kommt mit M6-17 PR 2 (§10). In demselben Release fällt die Basic Auth für die schreibenden Routen; `api` antwortet ohne Sitzung `401` mit `WWW-Authenticate` ohne Basic, damit der Browser keinen Dialog zeigt. Die Prüfung liegt dann in `api`, nicht mehr am Proxy (der Proxy kennt keine Konten).
-- **Stufe 3** erst, wenn gilt: Datenschutzerklärung erweitert (T1), Nutzungsbedingungen mit Zustimmung (T4), Rechtsrat zu R1/R2 erneut (T5, T6), M6-16 gebaut (T7), Kontingente aktiv (§6.4), Sicherung mit WAL und die Wiedervorlage ECC entschieden (§7.5).
-- **Rückweg:** `EARTHX_ACCESS=public` und Release; der Proxy legt die Basic Auth wieder vor die schreibenden Routen (Sekunden, wie M6-12 G10). Konten und Sitzungen bleiben in der Datenbank, werden aber nicht mehr angenommen.
+- **Stufe 3** erst, wenn gilt: Datenschutzerklärung erweitert (T1), Nutzungsbedingungen mit Zustimmung (T4), Rechtsrat zu R1/R2 erneut (T5, T6), M6-16 gebaut (T7), Kontingente aktiv (§6.4), Sicherung mit WAL (§7.5), Versanddienst mit AV-Vertrag und SPF, DKIM, DMARC der Domain (§7.6).
+- **Rückweg:** `EARTHX_ACCESS=public` und Release; der Proxy legt die Basic Auth wieder vor die schreibenden Routen (Sekunden, wie M6-12 G10), die Registrierung im IdP geht aus. Konten und Sitzungen bleiben in der Datenbank, werden aber nicht mehr angenommen.
 - **Frontend:** Statt der Datei `/about/access.json` aus dem Vorschlag in M6-12 §6.4 fragt das Frontend `GET /account` (`200` mit Konto, `401` ohne, `404` wenn die Stufe keine Konten kennt). Gesperrte Knöpfe zeigen den Grund im Tooltip („Sign in to run jobs“, Wortlaut Vorschlag).
 - **Jobs aus Stufe 0 und 1** (Otto über Basic Auth) haben keinen Eigentümer. Sie laufen nach 7 Tagen ab; eine Übernahme lohnt nicht [A].
 
 ---
 
 ## 6. Punkt 3: Kontingente für Free
+
+**Antwort Otto (03.12.2026): I8 = 1 (Werte wie §6.2), I9 = 1 (schlichte Grenzen in Teil 2).**
 
 ### 6.1 Was der eine Server hergibt [P, A]
 
@@ -265,35 +316,46 @@ Nach M6-12 §6.4 und §7 kennt die Sperre zwei Stufen über `EARTHX_ACCESS`: `lo
 
 `adr/0042` §12 (F16 = 1) legt „Grenzen je Nutzer“, Processing Units und Quota-Ledger in **Teil 3**. Stufe 3 (Konten für alle, §5.2) braucht aber Grenzen je Konto, sonst kann ein Konto den Worker füllen.
 
-- **Vorschlag [A]:** Die Grenzen aus §6.2 kommen **schlicht in Teil 2** (M6-17 PR 2): Eigentümer am Job, Slot-Sekunden am Lauf, Summen per Abfrage, eine Zeile mit den Werten. Kein Ledger, keine Processing Units, keine Preise. Teil 3 ersetzt die Abfrage später durch den Ledger mit derselben Schnittstelle. Das ändert F16 nur im Schnitt, nicht im Ziel (I9).
+- **Entschieden (I9 = 1):** Die Grenzen aus §6.2 kommen **schlicht in Teil 2** (M6-17 PR 2): Eigentümer am Job, Slot-Sekunden am Lauf, Summen per Abfrage, eine Zeile mit den Werten. Kein Ledger, keine Processing Units, keine Preise. Teil 3 ersetzt die Abfrage später durch den Ledger mit derselben Schnittstelle. Das ändert F16 nur im Schnitt, nicht im Ziel.
 - **Fairness in der Queue:** Heute nimmt der Worker die ältesten Läufe zuerst. Mit „1 laufender Lauf je Konto“ kommt ein Konto nie zweimal dran, bevor ein anderes wartet; eine Rundenfolge je Konto ist damit für Teil 2 nicht nötig [A].
 
 ---
 
-## 7. Punkt 4: Sitzung, Keys am Konto, Löschen, Rückweg
+## 7. Punkt 4: Sitzung, Keys am Konto, Löschen, Rückweg, E-Mail
 
-### 7.1 Sitzung
+### 7.1 Sitzung und Konto
 
-**Muster:** `api` ist **Backend for Frontend (BFF)**: Es führt den Login als vertraulicher Client (Authorization Code mit PKCE) und hält danach nur eine eigene Sitzung. Der Browser sieht nie ein Token des IdP. Das ist die Empfehlung der IETF-Arbeitsfassung „OAuth 2.0 for Browser-Based Applications“ für Anwendungen mit eigenem Backend [P\*]: Der BFF ist vertraulicher Client, Tokens bleiben im Backend, eine XSS-Lücke kann keine Tokens mitnehmen, nur Anfragen über die Seite stellen. Für das Cookie nennt sie `Secure` und `HttpOnly` (MUST), `SameSite=Strict`, `Path=/`, kein `Domain`, Präfix `__Host-` (SHOULD) [P\*]. Das passt zu `adr/0034` §5.2 und zum einen Ursprung: Das Cookie erreicht auch die Kacheln.
+**Muster:** `api` ist **Backend for Frontend (BFF)**: Es führt den Login als vertraulicher Client des IdP (Authorization Code mit PKCE) und hält danach nur eine eigene Sitzung. Der Browser sieht nie ein Token des IdP. Das ist die Empfehlung der IETF-Arbeitsfassung „OAuth 2.0 for Browser-Based Applications“ für Anwendungen mit eigenem Backend [P\*]: Der BFF ist vertraulicher Client, Tokens bleiben im Backend, eine XSS-Lücke kann keine Tokens mitnehmen, nur Anfragen über die Seite stellen. Für das Cookie nennt sie `Secure` und `HttpOnly` (MUST), `SameSite=Strict`, `Path=/`, kein `Domain`, Präfix `__Host-` (SHOULD) [P\*]. Das passt zu `adr/0034` §5.2 und zum einen Ursprung: Das Cookie erreicht auch die Kacheln.
 
 | Teil | Vorschlag [A] |
 |---|---|
 | Cookie | `__Host-earthx-session`: `Secure`, `HttpOnly`, `SameSite=Strict`, `Path=/`, ohne `Domain`; Inhalt 256 Bit Zufall; in Postgres nur als Hash |
-| Login-Vorgang | eigenes kurzes Cookie `__Host-earthx-login` (`SameSite=Lax`, 10 min) mit `state`, `nonce` und PKCE-Verifier, weil die Rückkehr vom Anbieter eine Navigation von einer fremden Seite ist und ein `Strict`-Cookie dort fehlt |
-| Fristen | 14 Tage ohne Nutzung, höchstens 30 Tage; neue Sitzungskennung bei jedem Login (gegen Session Fixation) |
-| Tokens des IdP | **werden nicht gespeichert.** `api` prüft beim Login das `id_token` (OIDC) bzw. holt bei GitHub einmal `GET /user` und verwirft das Token danach. Kein Refresh-Token, nichts zu stehlen |
-| Abmelden | löscht die Sitzungszeile; bei einem eigenen IdP zusätzlich dessen Abmeldung (RP-initiated Logout) |
-| frische Anmeldung | „Konto löschen“ verlangt einen Login, der höchstens 10 Minuten alt ist (`max_age` bzw. neuer Durchlauf) |
+| Login-Vorgang | eigenes kurzes Cookie `__Host-earthx-login` (`SameSite=Lax`, 10 min) mit `state`, `nonce` und PKCE-Verifier, weil die Rückkehr vom IdP eine Navigation ist, bei der ein `Strict`-Cookie fehlen kann |
+| Fristen in `api` | 14 Tage ohne Nutzung, höchstens 30 Tage; neue Sitzungskennung bei jedem Login (gegen Session Fixation) |
+| Fristen im IdP | Sitzung des IdP kurz (30 min ohne Nutzung, höchstens 10 h): Sie dient nur dem Login, danach trägt die Sitzung von `api` |
+| Tokens des IdP | **werden nicht gespeichert.** `api` prüft beim Login das `id_token` (Signatur, `iss`, `aud`, `nonce`, `exp`) und verwirft es. Kein Refresh-Token, nichts zu stehlen |
+| Abmelden | löscht die Sitzungszeile und beendet die Sitzung im IdP (RP-initiated Logout) [A; ob Keycloak ohne `id_token_hint` eine Bestätigung zeigt, prüft der Bau] |
+| frische Anmeldung | „Konto löschen“ und Änderung der E-Mail verlangen einen Login, der höchstens 10 Minuten alt ist (`max_age`) |
 | CSRF | `SameSite=Strict` und Pflicht-Kopfzeile `Content-Type: application/json` bei schreibenden Anfragen, wie `adr/0034` §5.2 |
 | mehrere Instanzen | Sitzung in Postgres (Schema `identity`); Cache im Prozess höchstens 60 s wie `adr/0034` §5.3 |
+| Aufruf von `api` zum IdP | Tausch des Codes, Schlüssel des IdP, Admin-API zum Löschen: ein schmaler HTTP-Client in `identity`, nur zur internen Adresse des IdP aus der Konfiguration (I14) |
 
-**Konto:** interne Kennung (Zufall), Erstellungszeit, letzte Anmeldung, Rolle (`user`, `operator`), Zustimmung zu den Nutzungsbedingungen mit Fassung und Zeitpunkt (T4). Dazu je Anmeldeweg eine Zeile `(Anbieter, Subjekt)`: `iss` + `sub` bei OIDC, die numerische Nutzer-ID bei GitHub (nie Login-Name oder E-Mail, die sich ändern können). **Keine Pflicht-E-Mail, kein Name, keine IP** (K8). Eine E-Mail kommt erst, wenn eine Funktion sie braucht (Benachrichtigungen, M7), und dann freiwillig.
+**Was wo liegt (K10):**
 
-**Rolle `operator`:** Otto. Gesetzt über eine Liste von Konto-Kennungen in Ottos Konfiguration (`compose.env`, nicht im Repo), nicht über die Oberfläche. Der Operator hat kein Kontingent (§6.2) und später die Freigabe-Oberfläche (`adr/0033` A3); er sieht nie einen Key.
+| Ort | Daten |
+|---|---|
+| IdP (Datenbank `keycloak`) | E-Mail (Pflicht, bestätigt), Passwort-Hash (Argon2), Passkeys, Zeitpunkte, Zähler der Fehlversuche. **Kein Vor- und Nachname**: Die Felder kommen aus dem Benutzerprofil des Realms heraus [A; Einstellung prüft der Bau]. Ereignisse des IdP („Save events“) bleiben aus, weil sie IP-Adressen tragen [A; Feldliste nicht geprüft] |
+| `api` (Schema `identity`) | interne Kennung (Zufall), `(iss, sub)` des IdP, Erstellungszeit, letzte Anmeldung, Rolle (`user`, `operator`), Zustimmung zu den Nutzungsbedingungen mit Fassung und Zeitpunkt (T4). **Keine E-Mail, kein Name, keine IP** |
+| Versanddienst | Empfängeradresse und Inhalt der Mails (Bestätigung, Zurücksetzen, Vorwarnung), so lange wie der Dienst Logs hält (§7.6) |
 
-**Audit-Log** (`architekturplan.md` 10, `adr/0034` §10): Ereignis, Zeitpunkt, Konto-Kennung, Anbieter eines Keys, Lauf-ID; **nie** Inhalt eines Keys, keine AOI, keine IP. Ereignisse: Login, Abmelden, Konto angelegt, gelöscht, exportiert; Key gespeichert, entfernt, abgelehnt; Lauf mit Key; Aktion des Operators. Frist 90 Tage [A, M6-14 prüft].
+`api` braucht die E-Mail nicht; wer sie zeigen will (Konto-Seite), fragt den IdP oder liest sie aus dem `id_token` beim Login, ohne sie zu speichern.
 
+**Rolle `operator`:** Otto. Gesetzt über eine Liste von Konto-Kennungen in Ottos Konfiguration (`compose.env`, nicht im Repo), nicht über die Oberfläche. Für diese Rolle verlangt der IdP einen zweiten Faktor (Passkey oder TOTP, §4.6). Der Operator hat kein Kontingent (§6.2) und später die Freigabe-Oberfläche (`adr/0033` A3); er sieht nie einen Key. Die Admin-Konsole des IdP ist ein eigener Zugang im Realm `master`, nur über SSH-Tunnel.
+
+**Audit-Log** (`architekturplan.md` 10, `adr/0034` §10): Ereignis, Zeitpunkt, Konto-Kennung, Anbieter eines Keys, Lauf-ID; **nie** Inhalt eines Keys, keine AOI, keine IP, keine E-Mail. Ereignisse: Login, Abmelden, Konto angelegt, gelöscht, exportiert; Key gespeichert, entfernt, abgelehnt; Lauf mit Key; Aktion des Operators. Frist 90 Tage [A, M6-14 prüft].
 ### 7.2 Keys am Konto (`adr/0034` §10)
+
+**Antwort Otto (03.12.2026): I6 = 1, I7 = 1.**
 
 `adr/0034` A3 bindet einen Key an eine anonyme Sitzung: Datenschlüssel = HKDF(Instanzschlüssel ‖ Schlüsselteil aus dem Cookie `__Host-earthx-keys`). Mit Konten gibt es drei Wege:
 
@@ -301,83 +363,122 @@ Nach M6-12 §6.4 und §7 kennt die Sperre zwei Stufen über `EARTHX_ACCESS`: `lo
 |---|---|---|---|---|
 | **V1 Konto und Gerät (Empfehlung)** | Zeile bekommt den Eigentümer; entschlüsseln nur mit **Sitzung des Eigentümers und** Gerätecookie (Schlüsselteil) | nein, dort neu eingeben | wie `adr/0034` A3: Datenbank und Instanzschlüssel reichen nicht | klein: eine Spalte, eine Prüfung mehr |
 | V2 nur Konto | Schlüsselteil liegt unter dem Instanzschlüssel in der Datenbank | ja | schwächer, wie `adr/0034` A4: Datenbank und Instanzschlüssel öffnen alle Keys | klein |
-| V3 Passkey | Schlüsselteil aus der PRF-Erweiterung des Passkeys | ja, mit synchronisiertem Passkey | stark | groß; nur bei Login mit Passkey, nicht mit GitHub oder ORCID |
+| V3 Passkey | Schlüsselteil aus der PRF-Erweiterung des Passkeys | ja, mit synchronisiertem Passkey | stark | entfällt mit A1: Die Passkeys hält der IdP, `api` sieht die PRF-Ausgabe nicht |
 
-**Empfehlung V1 [A]:** Sie hält die Eigenschaft, für die Otto `adr/0034` A3 gewählt hat (Datenbank allein nutzlos), und kostet fast nichts. Der Nachteil (neu eingeben am zweiten Gerät) ist bei einem Key je Anbieter klein. Abmelden lässt die Zeile liegen, sie ist aber ohne Sitzung des Eigentümers nicht nutzbar. Freigaben je Lauf (`adr/0034` §5.4) bleiben, wie sie sind, und tragen die Konto-Kennung.
+**V1 (entschieden) [A]:** Sie hält die Eigenschaft, für die Otto `adr/0034` A3 gewählt hat (Datenbank allein nutzlos), und kostet fast nichts. Der Nachteil (neu eingeben am zweiten Gerät) ist bei einem Key je Anbieter klein. Abmelden lässt die Zeile liegen, sie ist aber ohne Sitzung des Eigentümers nicht nutzbar. Freigaben je Lauf (`adr/0034` §5.4) bleiben, wie sie sind, und tragen die Konto-Kennung.
 
-**Keys nur mit Konto (I7):** Im öffentlichen Betrieb gibt es keine anonyme Key-Sitzung. Weil M5-45 nach dem Plan ohnehin nach M6-17 kommt (M6-Plan §6), gibt es nie anonyme Zeilen, und die Übernahme „beim ersten Login, auf Bestätigung“ aus `adr/0034` §10 entfällt [A]. Sie bleibt nur nötig, falls Otto M5-45 vor M6-17 baut.
+**Keys nur mit Konto (I7 = 1):** Im öffentlichen Betrieb gibt es keine anonyme Key-Sitzung. Weil M5-45 nach dem Plan ohnehin nach M6-17 kommt (M6-Plan §6), gibt es nie anonyme Zeilen, und die Übernahme „beim ersten Login, auf Bestätigung“ aus `adr/0034` §10 entfällt [A]. Sie bleibt nur nötig, falls Otto M5-45 vor M6-17 baut.
 
 **Instanzschlüssel (`adr/0034` F2: „in der Cloud aus einem KMS (M6)“):** Hetzner bietet für den dedizierten Server kein KMS an [S, Vorwissen]. Optionen:
 
-1. **Datei** unter den Secrets des Servers (Compose `secrets:`, 0600) wie alle anderen (`adr/0042` §6.3), mit Fassungsnummer, im Notfallpaket, Rotation jährlich **(Empfehlung)**. Wer den Server übernimmt, hat ihn; das war mit T2 in `adr/0034` schon hingenommen.
+1. **Datei** unter den Secrets des Servers (Compose `secrets:`, 0600) wie alle anderen (`adr/0042` §6.3), mit Fassungsnummer, im Notfallpaket, Rotation jährlich **(entschieden, I6 = 1)**. Wer den Server übernimmt, hat ihn; das war mit T2 in `adr/0034` schon hingenommen.
 2. KMS eines zweiten Anbieters (z. B. Scaleway Key Manager [S, nicht geprüft]): ein weiterer Dienst mit Netzweg bei jedem Entschlüsseln; schützt nicht gegen einen übernommenen Server, der das KMS ja aufrufen darf.
 3. OpenBao oder Vault auf dem Server: ein weiterer Dienst, der denselben Server teilt; kein Gewinn gegen T2 [A].
 
 ### 7.3 Konto löschen
 
-„Delete account“ auf der Konto-Seite, nach frischer Anmeldung (§7.1), in **einer** Transaktion plus Aufräumen danach:
+„Delete account“ auf der Konto-Seite der Plattform, nach frischer Anmeldung (§7.1). `api` löscht in **einer** Transaktion bei sich und danach das Konto im IdP über dessen Admin-API (Dienstkonto mit dem einzigen Recht, Nutzer zu verwalten). Scheitert der zweite Schritt, steht die Kennung in der Löschliste, und ein Wiederholungslauf erledigt ihn [A]. Die eigene Löschfunktion der Konto-Konsole des IdP bleibt aus, damit es nur einen Weg gibt.
 
 | Was | wie |
 |---|---|
-| Konto, Anmeldewege, Sitzungen | gelöscht; alle Sitzungen des Kontos enden sofort |
+| Konto, Sitzungen | gelöscht; alle Sitzungen des Kontos enden sofort |
+| Konto im IdP (E-Mail, Passwort-Hash, Passkeys) | über die Admin-API gelöscht |
 | Keys und Freigaben je Lauf | gelöscht; das Gerätecookie ist danach wertlos und wird mit der Antwort gelöscht |
 | laufende und wartende Jobs | abgebrochen (`DELETE` wie heute) |
 | Jobs, Ergebnisse, Bündel | Zeilen gelöscht; die Objekte im Speicher löscht die Aufräumrunde (`jobs/cleanup.py`), höchstens 7 Tage ohnehin |
 | Permalinks des Kontos | gelöscht |
 | Zähler der Kontingente | gelöscht |
 | Audit-Log | Zeilen des Kontos gelöscht bis auf eine Zeile „Konto gelöscht“ mit Hash der Kennung und Zeitpunkt [A, M6-14 prüft] |
-| eigener IdP (falls Option A) | Konto dort über dessen Admin-API gelöscht |
-| fremde Anbieter (GitHub, ORCID) | nur unsere Verknüpfung; die Seite sagt, wo man die Freigabe beim Anbieter widerruft |
-| Sicherungen | Dumps liegen 30 Tage unter Object Lock (`adr/0042` §6.4) und lassen sich nicht löschen. Darum: **Löschliste** mit Hash der gelöschten Konto-Kennungen; jede Wiederherstellung spielt sie nach dem Restore ab. Die Datenschutzerklärung nennt die 30 Tage (T1) |
+| Versanddienst | nichts zu tun; seine Logs laufen nach der Frist des Dienstes ab (§7.6). Die Datenschutzerklärung nennt sie |
+| Sicherungen | Dumps liegen 30 Tage unter Object Lock (`adr/0042` §6.4) und lassen sich nicht löschen. Darum: **Löschliste** mit Hash der gelöschten Konto-Kennungen und der `sub` des IdP; jede Wiederherstellung spielt sie nach dem Restore ab, **in `api` und im IdP**. Die Datenschutzerklärung nennt die 30 Tage (T1) |
 
-**Auskunft und Export:** `GET /account/export` liefert JSON mit Konto, Anmeldewegen (ohne Tokens), Jobs, Permalinks, Status der Keys (nie die Keys) und Zähler (revDSG Art. 25 [S]; DSGVO Art. 15, 20 [S], falls anwendbar).
+**Auskunft und Export:** `GET /account/export` liefert JSON mit Konto, E-Mail und angelegten Passkeys (Name, Datum) aus dem IdP, Jobs, Permalinks, Status der Keys (nie die Keys) und Zähler (revDSG Art. 25 [S]; DSGVO Art. 15, 20 [S], falls anwendbar). Der Passwort-Hash gehört nicht dazu [A].
 
-**Ruhende Konten:** Löschen nach 24 Monaten ohne Login [A]. Ohne E-Mail gibt es keine Vorwarnung; die Nutzungsbedingungen nennen die Frist. M6-14 prüft die Frist.
+**Fristen (I10, neu mit E-Mail) [A, M6-14 prüft]:**
+
+| Was | Frist |
+|---|---|
+| Konto ohne bestätigte E-Mail | gelöscht nach **7 Tagen** (Aufräumrunde über die Admin-API; ob Keycloak das selbst kann, ist nicht belegt) |
+| Link zur Bestätigung | **24 h** gültig |
+| Link zum Zurücksetzen | **30 min** gültig, einmal nutzbar |
+| Sitzung in `api` | 14 Tage ohne Nutzung, höchstens 30 (§7.1) |
+| Sitzung im IdP | 30 min ohne Nutzung, höchstens 10 h (§7.1) |
+| Sperre nach Fehlversuchen | temporär; Wartezeit wächst ab 1 min bis 15 min, Zähler zurück nach 12 h (Vorgaben von Keycloak [P\*]); Schwelle 10 statt 30 Fehlversuche |
+| Audit-Log | 90 Tage |
+| ruhendes Konto | gelöscht nach **24 Monaten** ohne Login; **Vorwarnung per Mail 30 Tage vorher** (neu mit E-Mail) |
+| Logs des Versanddienstes | Frist des Dienstes, im AV-Vertrag zu prüfen (§7.6) |
 
 ### 7.4 Rückweg
 
 | Fall | Weg |
 |---|---|
-| Konten abschalten (Fehler, Rechtsrat) | `EARTHX_ACCESS=public`, Release; Basic Auth wieder vor den schreibenden Routen (§5.2). Daten bleiben bis zur Entscheidung |
-| Konten ganz zurücknehmen | Down-Migration löscht das Schema `identity`; Jobs verlieren den Eigentümer und laufen nach 7 Tagen ab; zurück zu S9 |
-| Anmeldeweg fällt aus (GitHub gesperrt, ORCID ändert Bedingungen) | Konten hängen an der internen Kennung, nicht am Anbieter. Wer einen zweiten Weg verknüpft hat, meldet sich darüber an; Sitzungen laufen bis zu ihrer Frist weiter. Darum empfiehlt die Konto-Seite einen zweiten Weg (z. B. Passkey) |
-| Wechsel des IdP (Option A oder B) | Konten tragen `(iss, sub)` je Weg; ein neuer IdP heißt neue Zeilen beim nächsten Login über einen verknüpften Weg. Bei einem eigenen IdP mit Passwörtern oder Passkeys dort: Export nötig (§4) |
-| Daten verloren (Restore) | Konten verlieren höchstens den Stand seit der Sicherung (RPO); mit WAL (pgBackRest, F9 Teil 2) Minuten. Bei Option C trägt das Konto fast nichts, was ein Nutzer nicht neu anlegen kann: Login legt es wieder an, Keys gibt er neu ein [A] |
+| Konten abschalten (Fehler, Rechtsrat) | `EARTHX_ACCESS=public`, Release; Basic Auth wieder vor den schreibenden Routen, Registrierung im IdP aus (§5.2). Daten bleiben bis zur Entscheidung |
+| Konten ganz zurücknehmen | Down-Migration löscht das Schema `identity`; der Dienst des IdP und seine Datenbank fallen weg; Jobs verlieren den Eigentümer und laufen nach 7 Tagen ab; zurück zu S9 |
+| IdP fällt aus | Neue Logins scheitern; bestehende Sitzungen in `api` laufen bis zu ihrer Frist weiter, weil `api` den IdP danach nicht mehr fragt [A]. Der Herzschlag aus M6-09 bekommt den IdP dazu |
+| Sicherheitslücke im IdP ohne Patch | Registrierung und Login im IdP aus (Proxy sperrt `/auth/`), bestehende Sitzungen bleiben; im Notfall `EARTHX_ACCESS=public` |
+| Wechsel des IdP | Konten in `api` tragen `(iss, sub)`; der neue IdP braucht die Konten mit Passwort-Hashes. `kc.sh export` schreibt Nutzer in Dateien, bei gestopptem Server [P\*]; ob die Hashes dabei sind, sagt die Doku nicht [P\*] → vor einem Wechsel prüfen. Am einfachsten ist ein Wechsel zu Keycloak als Dienst (D3): dieselbe Software [A]. Passkeys bleiben gültig, solange die Domain bleibt |
+| Versanddienst fällt aus oder wird gewechselt | Bestätigung und Zurücksetzen gehen nicht; Login mit Passwort geht weiter. Wechsel = SMTP-Zugang und DNS-Einträge (SPF, DKIM) tauschen, keine Codeänderung |
+| Daten verloren (Restore) | Konten verlieren höchstens den Stand seit der Sicherung (RPO); mit WAL Minuten. Die Datenbank des IdP liegt im selben Postgres und hat dieselbe Sicherung; danach Löschliste abspielen (§7.3) |
 
-### 7.5 Wiedervorlage ECC und WAL (`adr/0042` §5.5, F9)
+### 7.5 WAL (`adr/0042` F9)
 
-Ab dem ersten fremden Konto liegen Daten auf dem Server, die nur die Sicherung zurückbringt. `adr/0042` verlangt dafür zwei Entscheidungen **vor dem ersten Konto**:
+**Antwort Otto (03.12.2026), I11:** pgBackRest mit WAL-Archiv **vor der Öffnung** (Stufe 3), nicht schon vor Stufe 2 (dort hat nur Otto ein Konto). Die Datenbank des IdP ist im selben Cluster und damit dabei. Die Frage nach ECC-Speicher ist eine Entscheidung über die Hardware **vor der Bestellung** (Phase 0 der Go-Live-Anleitung, M6-13a) und gehört nicht in dieses ADR.
 
-- **WAL:** pgBackRest mit WAL-Archiv kommt mit Teil 2 (F9 = 1). Vorschlag: Pflicht vor Stufe 3, nicht vor Stufe 2 (in Stufe 2 hat nur Otto ein Konto) [A].
-- **ECC:** die drei Optionen aus `adr/0042` §5.5. Vorschlag **Option 3 (AX42-1 behalten)**, wenn bis Stufe 3 kein Prüfsummenfehler auftrat und die Restore-Tests grün sind [A]. Grund: Mit V1 und Option C liegen im Konto nur Kennung, Anmeldewege, Jobs von höchstens 7 Tagen, Permalinks und verschlüsselte Keys; der Schaden eines unbemerkt gekippten Bits ist klein, und +90 € je Monat würden die Kosten fast verdoppeln. Mit einem eigenen IdP (Option A) läge dort mehr (Passkeys, ggf. E-Mail), dann neu abwägen (I11).
+### 7.6 E-Mail (I10)
+
+**Wozu:** Bestätigung der Adresse, Zurücksetzen des Passworts, Vorwarnung vor dem Löschen ruhender Konten. Absender ist der IdP (SMTP mit StartTLS, Zugangsdaten als Secret [P\*]), nicht `api`. Menge anfangs unter 1 000 Mails je Monat [A].
+
+**Eigener Versand vom Server scheidet aus:** Hetzner sperrt ausgehend Port 25 und 465 laut FAQ auch bei dedizierten Servern, freischaltbar auf Antrag [S, `docs.hetzner.com` nicht erreichbar]; Port 587 zu einem Relay ist offen [S]. Dazu kämen Ruf der IP und Blocklisten (nicht geprüft). Also ein Versanddienst über SMTP auf Port 587.
+
+| Dienst | Sitz, Daten | frei | Preis | SMTP | AV-Vertrag | Beleg |
+|---|---|---|---|---|---|---|
+| **Scaleway Transactional Email** | Frankreich; nur Region `fr-par` [P\*] | 300 Mails je Monat [P\*/S] | rund 0,25 € je 1 000 darüber [S] | ja [P\*] | DPA mit SCC erwähnt [S] | Doku als Quelltext [P\*], Preis [S] |
+| Lettermint | Niederlande; Daten in der EU nach eigener Aussage [S] | 300 je Monat [S] | rund 10 € für 10 000 [S] | ja [S] | eigene DPA [S] | [S] |
+| Brevo | Frankreich [S] | 300 je Tag [S] | ab rund 9 USD für 5 000 [S] | nicht belegt | Teil der Bedingungen [S] | [S] |
+| Mailjet, Mailgun EU | Gruppe Sinch [S] | 200 je Tag bzw. 100 je Tag [S] | ab 9 bzw. 35 USD [S] | ja [S] | DPA mit SCC [S] | [S] |
+| Amazon SES | USA; Region Zürich ohne SMTP-Endpunkt [S] | keine Gratis-Stufe mehr für neue Konten [S] | rund 0,10–0,16 USD je 1 000 [S] | ja, nicht in Zürich [S] | nicht geprüft | [S] |
+| Infomaniak (Schweiz) | Schweiz | — | kein Produkt für Transaktions-Mails gefunden; nur Postfächer mit Tageslimit [S] | Postfach-SMTP | nicht geprüft | [S] |
+
+**Vorschlag [A]:** **Scaleway Transactional Email**, weil die Doku (als Quelltext gelesen) SMTP und die Region belegt und das freie Kontingent den Start abdeckt; bei 10 000 Mails je Monat rund 2,50 €. Zweite Wahl Lettermint. Ein Schweizer Dienst fand sich nicht. Vor der Wahl prüft Otto Preis, DPA und Logfrist an der Quelle (Seiten nicht erreichbar).
+
+**Folgen [A]:**
+
+- **Neuer Auftragsbearbeiter** für M6-14 (Empfängeradresse, Inhalt der Mails, Logs), Bekanntgabe nach Frankreich (EU, Angemessenheit nach revDSG [S]). Die Datenschutzerklärung nennt ihn (T1).
+- **DNS der Domain:** SPF und DKIM für den Dienst, DMARC (M6-04/M6-05, Otto). Absender eine Funktionsadresse unter der Domain (`EARTHX_MAIL_FROM`, Variable), Antworten an `EARTHX_CONTACT`.
+- **Zugang** als Secret (M6-06); der IdP verbindet sich selbst zum Relay. Das ist ein Weg nach außen, der nicht über `gateway` geht (I13).
+- **Inhalt** der Mails knapp, ohne Tracking-Pixel und ohne umgeschriebene Links (bei Diensten mit „Click Tracking“ ausschalten) [A].
 
 ---
-
 ## 8. Bedrohungen (Ergänzung zu `adr/0034` §9)
 
 Die Nummern setzen `adr/0034` §9 (T1–T12) fort; jene gelten weiter. Nicht zu verwechseln mit den Pflichten T1–T8 aus M6-12 §4.3, die dieses ADR sonst meint.
 
 | # | Bedrohung | Maßnahme [A] |
 |---|---|---|
-| T13 | **Kontoübernahme beim Anbieter** (GitHub- oder ORCID-Konto gestohlen) | liegt beim Anbieter; für die Rolle `operator` nur ein Weg mit zweitem Faktor bzw. Passkey; Aktionen des Operators im Audit-Log |
-| T14 | **Übernahme über Verknüpfung** (gleiche E-Mail bei zwei Anbietern) | nie automatisch verknüpfen; nur angemeldet und nach frischer Anmeldung beim neuen Weg |
-| T15 | **Login-CSRF, offene Weiterleitung** | `state`, `nonce`, PKCE; Rücksprung nur auf relative Pfade der eigenen App; `iss` und `aud` des `id_token` prüfen |
-| T16 | **Kontingent-Farming** (viele GitHub-Konten) | Grenzen je IP am Proxy für `/auth/*` (eigene Gruppe in M6-12 §6.3, Vorschlag 10 je Minute); Läufe des Betriebs vor Free in der Queue; Registrierung in Stufe 3 abschaltbar (`EARTHX_SIGNUP`) |
-| T17 | **Sitzungsklau über XSS** | `HttpOnly`; CSP erzwingen **spätestens vor Stufe 3**, mit M5-45 oder M6-18, was zuerst kommt (bisher erst M5-45) |
-| T18 | **Code oder Token im Log** | Rücksprung `/auth/callback?code=…`: der Proxy schneidet die Query schon heute ab (`Caddyfile`, Snippet `redacted`) [P]; `api` loggt den Pfad ohne Query; Fangwert-Test aus M6-16 deckt den Code ab |
-| T19 | **Diebstahl der Client-Secrets** (GitHub, ORCID) | Secrets als Dateien wie `adr/0042` §6.3; Wirkung begrenzt: wer sie hat, kann sich als unsere App ausgeben, aber keine Konten bei uns übernehmen, weil der Rücksprung nur an unsere Adresse geht |
+| T13 | **Passwort erraten, Credential Stuffing** | Sperre nach Fehlversuchen im IdP (temporär, §7.3) mit derselben Meldung wie bei falschem Passwort [P\*]; Grenzen je IP am Proxy für `/auth/` (eigene Gruppe in M6-12 §6.3, Vorschlag 10 je Minute); Mindestlänge 12 und Blacklist häufiger Passwörter; Passkeys als Angebot; Rolle `operator` nur mit zweitem Faktor |
+| T14 | **Übernahme über Verknüpfung** (später: gleiche E-Mail bei einem Anbieter) | nie automatisch verknüpfen; nur nach Anmeldung mit dem bestehenden Konto oder Bestätigung per Mail (§4.5) |
+| T15 | **Login-CSRF, offene Weiterleitung** | `state`, `nonce`, PKCE; im IdP genau eine erlaubte Rücksprung-Adresse; Rücksprung in der App nur auf relative Pfade; `iss` und `aud` des `id_token` prüfen |
+| T16 | **Kontingent-Farming, Spam-Registrierungen** (viele Mail-Adressen) | Bestätigung der E-Mail vor dem ersten Job; Grenzen je IP für Registrierung am Proxy; unbestätigte Konten nach 7 Tagen weg; Registrierung abschaltbar (Stufe 2); Läufe des Betriebs vor Free in der Queue. Ein CAPTCHA kommt erst bei Bedarf, und dann keines eines US-Anbieters (eigene Frage) |
+| T17 | **Sitzungsklau über XSS** | `HttpOnly`; CSP erzwingen **spätestens vor Stufe 3**, mit M5-45 oder M6-18, was zuerst kommt; die Seiten des IdP unter `/auth/` bekommen die CSP des Proxys mit (Theme prüft der Bau gegen den Test aus M6-12 Z13) |
+| T18 | **Code oder Token im Log** | Rücksprung `/account/callback?code=…`: der Proxy schneidet die Query schon heute ab (`Caddyfile`, Snippet `redacted`) [P]; `api` loggt den Pfad ohne Query; Logs des IdP ohne Query und ohne IP; Fangwert-Test aus M6-16 deckt Code, Sitzungs-Cookie und Logs des IdP ab |
+| T19 | **Diebstahl von Secrets** (Client-Secret `api`↔IdP, Dienstkonto für die Admin-API, SMTP-Zugang, Admin des IdP) | Secrets als Dateien wie `adr/0042` §6.3; Dienstkonto nur mit dem Recht, Nutzer zu verwalten; Admin-Konsole und Realm `master` nicht über den Proxy erreichbar [P\*, Keycloak-Empfehlung] |
+| T20 | **Missbrauch der Mail-Funktionen** (Mail-Bombing über „Passwort vergessen“, Abfrage, ob eine Adresse ein Konto hat) | Pause zwischen Mails je Konto (Keycloak: 30 s [P\*]); Grenzen je IP am Proxy; gleiche Antwort für bekannte und unbekannte Adressen [A; Verhalten von Keycloak prüft der Bau] |
+| T21 | **Lücke im IdP** (2026 eine kritische Meldung zur Kontoübernahme über „Reset Credentials“ [P\*]) | Patch bei kritisch und hoch binnen 7 Tagen (§4.7); im Notfall `/auth/` am Proxy sperren, bestehende Sitzungen bleiben (§7.4); nur die nötigen Pfade nach außen; SAML erst mit L3 und dann über einen Vermittler |
+| T22 | **Gefälschte Mails im Namen der Plattform** | SPF, DKIM, DMARC der Domain (§7.6); Mails ohne Links außer dem einen zur Bestätigung bzw. zum Zurücksetzen |
 
 ---
 
 ## 9. Optionen im Überblick
 
-| Option | IdP | Betrieb | Daten bei uns | Ausstieg | Empfehlung |
-|---|---|---|---|---|---|
-| **C** | keiner; GitHub, ORCID, später Passkeys | nichts Neues; eigener Login-Code | `(Anbieter, Subjekt)` | jederzeit IdP dazunehmen | **ja** |
-| A1 | Keycloak unter `/auth/` | ein Java-Dienst, monatliche Updates | Konto im IdP, Passkeys | Export, Passkeys bleiben | zweite Wahl |
-| A2 | authentik | zwei Dienste, Abo-Lizenz für Teile | wie A1 | wie A1 | nein |
-| A3 | ZITADEL selbst | zwei Dienste, eigene Subdomain (ändert F7) | wie A1 | wie A1 | nein |
-| B | ZITADEL Cloud, Hanko, Auth0 u. a. | keiner | beim Anbieter; neuer Auftragsbearbeiter | Passkeys verloren | nein |
+| Option | Was | Betrieb | Konten bei | Passwort in `api` | Später SSO, edu-ID, eduGAIN | Empfehlung |
+|---|---|---|---|---|---|---|
+| **A1** | Keycloak unter `/auth/` | ein Java-Dienst, 2 GB, Patch-Takt | uns | nein | eingebaut bzw. über Vermittler | **ja** |
+| A2 | authentik | ein Dienst (Server, Worker), 2 GB | uns | nein | Sources je IdP | zweite Wahl |
+| A3 | ZITADEL selbst | eigener Hostname | uns | nein | ja | nein (F7) |
+| A4 | Kratos + Hydra | zwei Dienste, eigene Oberfläche | uns | nein | SAML nur Enterprise | nein |
+| L1 | fastapi-users | keiner | uns | **ja** | nur OAuth | nein |
+| L2 | SuperTokens | ein Java-Dienst | uns | Abläufe im SDK | SAML-Rezept, Lizenz offen | nein |
+| D1–D4 | ZITADEL Cloud, Hanko, Cloud-IAM, Auth0 u. a. | keiner | Anbieter | nein | je nach Plan | nein; D3 als späterer Ausweg |
 
 ---
 
@@ -387,23 +488,26 @@ Ohne zu bauen; Stufen, PRs und Modelle wie im M6-Plan §6, ergänzt um das, was 
 
 | Aufgabe | Inhalt nach diesem ADR | hängt ab von | FE |
 |---|---|---|---|
-| **M6-16** Logs ohne Kennungen | wie Plan; **dazu**: Job-, Lauf-, Permalink- und Bündel-IDs im Pfad sind Rechte und gehören wie `gateway_path` gekürzt oder gehasht; nie Sitzungskennung, Cookie, Konto-Kennung im Klartext; Fangwert-Test um ein Sitzungs-Cookie erweitert | — (unabhängig von der IdP-Wahl) | nein |
-| **M6-17 PR 1** `identity` | Schema `identity` mit eigener Rolle; Konto, Anmeldewege, Sitzung, Audit-Log, Löschliste; Routen `/auth/login/{weg}`, `/auth/callback/{weg}`, `/auth/logout`, `GET`/`DELETE /account`, `GET /account/export`; Rolle `operator` aus der Konfiguration; Stufe `EARTHX_ACCESS=accounts` mit geschlossener Registrierung; Tests mit Fixture-Anbieter (OIDC und GitHub-artig) statt echter Konten; Importregel: `api → identity`, `identity` importiert nichts Fachliches | Antworten I1–I4 | nein |
-| **M6-17 PR 2** Jobs am Konto | Eigentümer an Job, Permalink, Bündel; `GET /processing/jobs` für das eigene Konto; Status nur für den Eigentümer; Slot-Sekunden je Lauf; Grenzen aus §6.2 als Abfrage (falls I9 = 1); Basic Auth für die schreibenden Routen fällt (Proxy, `access-public.caddy`) | PR 1; I8, I9 | nein |
-| **M6-18** Login im Frontend | Anmelden (Knöpfe je Weg), Abmelden, Konto-Seite (Anmeldewege, zweiter Weg empfohlen, Export, Löschen mit Bestätigung), Verbrauch im Kontingent („12 of 60 min today“, Wortlaut Vorschlag), Liste der Jobs vom Server statt `localStorage`, gesperrte Knöpfe mit Grund im Tooltip; Zustimmung zu den Nutzungsbedingungen beim ersten Login (T4) | M6-17 PR 2 | **ja** |
-| Stufe 3 (kein PR, Schritt Ottos) | `EARTHX_SIGNUP=open` nach T1–T7, WAL (pgBackRest) und ECC-Entscheid (§7.5) | M6-16, M6-17, M6-18, M6-14, Rechtsrat | — |
+| **M6-16** Logs ohne Kennungen | wie Plan; **dazu**: Job-, Lauf-, Permalink- und Bündel-IDs im Pfad sind Rechte und gehören wie `gateway_path` gekürzt oder gehasht; nie Sitzungskennung, Cookie, Konto-Kennung oder E-Mail im Klartext; Logs des IdP ohne IP und Query; Fangwert-Test um Sitzungs-Cookie und Logs des IdP erweitert | — | nein |
+| **M6-17 PR 0** IdP im Betrieb (neu, Stufe B) | Dienst `auth` (Keycloak) in `compose.prod.yaml` mit Digest, Grenze 2 GB und 2 CPU; Datenbank `keycloak` mit eigener Rolle im vorhandenen Postgres und in der Sicherung (M6-08); Proxy: `/auth/realms/<realm>/`, `/auth/resources/`, `/.well-known/` nach außen, Rest gesperrt; Realm als Datei im Repo ohne Secrets (Registrierung aus, Bestätigung an, Sperre an, Passwortregeln, Profil ohne Namen, Fristen §7.3, Deutsch und Englisch); Secrets (Client, Dienstkonto, SMTP, Admin) in M6-06; Herzschlag (M6-09); Handbuch: Update-Weg, Admin über SSH-Tunnel, Probebetrieb mit Registrierung, Mail und Passkey | Antworten I1, I10, I13 | Theme der Anmeldeseiten (einfach, Farben und Logo) |
+| **M6-17 PR 1** `identity` | Schema `identity` mit eigener Rolle; Konto, Sitzung, Audit-Log, Löschliste; Routen `/account/login`, `/account/callback`, `/account/logout`, `GET`/`DELETE /account`, `GET /account/export`; schmaler HTTP-Client zum IdP (I14); Rolle `operator` aus der Konfiguration; Stufe `EARTHX_ACCESS=accounts` mit Liste; Tests mit einem Fixture-IdP (OIDC) statt Keycloak in CI; Importregel: `api → identity`, `identity` importiert nichts Fachliches. `/auth/` gehört dem IdP, `/account/` der `api` [A] | PR 0; I14 | nein |
+| **M6-17 PR 2** Jobs am Konto | Eigentümer an Job, Permalink, Bündel; `GET /processing/jobs` für das eigene Konto; Status nur für den Eigentümer; Slot-Sekunden je Lauf; Grenzen aus §6.2 als Abfrage (I9 = 1); Basic Auth für die schreibenden Routen fällt (Proxy, `access-public.caddy`); erster Job erst mit bestätigter E-Mail | PR 1 | nein |
+| **M6-18** Login im Frontend | Anmelden und Registrieren (Weiterleitung zum IdP), Abmelden, Konto-Seite (E-Mail, Passkey anlegen über die Konsole des IdP, Export, Löschen mit Bestätigung), Verbrauch im Kontingent („12 of 60 min today“, Wortlaut Vorschlag), Liste der Jobs vom Server statt `localStorage`, gesperrte Knöpfe mit Grund im Tooltip; Zustimmung zu den Nutzungsbedingungen beim ersten Login (T4) | M6-17 PR 2 | **ja** |
+| Stufe 3 (kein PR, Schritt Ottos) | `EARTHX_SIGNUP=open` und Registrierung im IdP an, nach T1–T7, WAL (§7.5), Versanddienst mit AV-Vertrag und DNS (§7.6) | M6-16, M6-17, M6-18, M6-14, Rechtsrat | — |
+| L1–L3 (später, je eigene Aufgabe) | Social-Login, SWITCH edu-ID, eduGAIN über Vermittler (§4.5); nur Konfiguration des IdP, L3 mit ADR-Nachtrag | Stufe 3; bei L2 und L3 Antwort von SWITCH | Knöpfe auf der Anmeldeseite (Theme) |
 | **M5-44** Registry, Schloss | unverändert nach `adr/0034` §10; hängt nicht am Login | Entscheidung zu `adr/0034` (gefallen) | **ja** |
-| **M5-45** Ablage der Keys | nach **V1** (§7.2): Spalte Eigentümer, Prüfung „Sitzung des Eigentümers und Gerätecookie“; keine anonymen Zeilen (I7), damit **keine Übernahme beim ersten Login**; Instanzschlüssel als Datei (I6); Audit „Key gespeichert, entfernt, abgelehnt“; CSP erzwingen (T3); Formular nur angemeldet | M5-44, M6-17 PR 1 | **ja** |
+| **M5-45** Ablage der Keys | nach **V1** (§7.2): Spalte Eigentümer, Prüfung „Sitzung des Eigentümers und Gerätecookie“; keine anonymen Zeilen (I7 = 1), damit keine Übernahme beim ersten Login; Instanzschlüssel als Datei (I6 = 1); Audit „Key gespeichert, entfernt, abgelehnt“; CSP erzwingen (T3); Formular nur angemeldet | M5-44, M6-17 PR 1 | **ja** |
 | **M5-46** `gateway` | unverändert (`adr/0034` §10) | M5-45; Messpunkte M1–M3 | nein |
 | **M5-47** Kacheln mit Key | dazu: `tiler`-Routen lesen die Sitzung (60-s-Cache), `403` mit `X-EarthX-Locked` ohne Sitzung des Eigentümers | M5-45, M5-46 | ja (Schloss, Status) |
 | **M5-48** Jobs mit Key | dazu: Freigabe je Lauf mit Konto-Kennung; Audit „Lauf mit Key“; Lauf mit Key zählt ins Kontingent wie jeder andere | M5-47 | nein |
-| **M6-20** Abnahme | §9.2 Punkt 2 präzisiert: Konto löschen entfernt Konto, Sitzungen, Keys, Jobs, Permalinks; Löschliste wirkt nach einem Restore | alle | nein |
+| **M6-20** Abnahme | §9.2 Punkt 2 präzisiert: Konto löschen entfernt Konto in `api` und im IdP, Sitzungen, Keys, Jobs, Permalinks; Löschliste wirkt nach einem Restore in beiden | alle | nein |
 
 **Reihenfolge [A]:**
 
 ```mermaid
 flowchart LR
-  ADR[ADR 0043 Antworten] --> P1[M6-17 PR 1 identity]
+  ADR[ADR 0043 Antworten] --> P0[M6-17 PR 0 IdP im Betrieb]
+  P0 --> P1[M6-17 PR 1 identity]
   P1 --> P2[M6-17 PR 2 Jobs am Konto]
   P2 --> FE[M6-18 Frontend]
   K44[M5-44 Registry] --> K45[M5-45 Keys am Konto]
@@ -412,107 +516,108 @@ flowchart LR
   M16[M6-16 Logs] --> S3[Stufe 3 offen]
   FE --> S3
   M14[M6-14 Datenschutz] --> S3
+  S3 --> L1[L1 Social-Login]
+  L1 -.-> L2[L2 edu-ID]
+  L2 -.-> L3[L3 eduGAIN]
 ```
 
 - **M5-44 kann sofort** nach diesem ADR (oder schon jetzt) laufen; es braucht keinen Login.
+- **M6-17 PR 0 braucht keinen Server:** Der Probebetrieb läuft lokal mit Compose; auf dem Server kommt der Dienst mit dem nächsten Deploy. Ohne Versanddienst kann PR 0 mit einem lokalen Mail-Fänger getestet werden [A].
 - **M5-45 hängt nur an M6-17 PR 1** (Konto und Sitzung), nicht an PR 2 oder M6-18; das Formular für Keys braucht aber den Anmelde-Knopf aus M6-18, also in M5-45 PR 2 (Frontend) nach M6-18 [A].
-- **Frontend-Anteil insgesamt:** M6-18 (ein PR), M5-44, M5-45 PR 2, M5-47; dazu der Schalter der Sperre aus M6-12 §6.4, der mit M6-18 durch `GET /account` ersetzt wird. Absprache mit der A-Reihe wegen App-Rahmen und Processing-Panel (M6-Plan §7).
-- **Je nach IdP (I1) kommt Betrieb dazu:** Option A braucht einen Dienst in `compose.prod.yaml` (M6-03), einen Pfad im Proxy und in der CSP (M6-04, M6-12 Z13), eine Datenbank in der Sicherung (M6-08), einen Herzschlag (M6-09), Secrets (M6-06) und eine Zeile im Handbuch. Option C braucht nur die Client-Secrets von GitHub und ORCID in den Secrets (M6-06) und eine Zeile im Handbuch, wie Otto sie anlegt.
+- **Frontend-Anteil insgesamt:** M6-18 (ein PR), Theme des IdP (in PR 0), M5-44, M5-45 PR 2, M5-47; dazu der Schalter der Sperre aus M6-12 §6.4, der mit M6-18 durch `GET /account` ersetzt wird. Absprache mit der A-Reihe wegen App-Rahmen und Processing-Panel (M6-Plan §7).
+- **Betrieb kommt dazu** (gegenüber Runde 1): ein Dienst in `compose.prod.yaml` (M6-03), Pfade im Proxy und in der CSP (M6-04, M6-12 Z13), eine Datenbank in der Sicherung (M6-08), ein Herzschlag (M6-09), Secrets (M6-06), DNS-Einträge für Mail (M6-04/M6-05), Update-Weg im Handbuch.
 
 ---
 
 ## 11. Widersprüche zu bestehenden Regeln
 
-Dieses ADR schlägt nur Wortlaut vor; Nachträge macht M6-17 PR 1 nach Ottos Antworten.
+Dieses ADR schlägt nur Wortlaut vor; Nachträge macht M6-17 PR 0 bzw. PR 1 nach Ottos Antworten.
 
 | Regel | heute | Vorschlag |
 |---|---|---|
-| `architekturplan.md` 9 | „OIDC-basierter Login (selbst gehosteter Identity-Provider oder verwalteter Dienst). Das Backend prüft nur signierte Tokens und bleibt zustandslos.“ | Login über fremde Anbieter (OIDC bzw. OAuth 2.0) mit `api` als BFF; signierte Tokens beim Login, danach Sitzung in Postgres; Prozesse ohne Zustand (§4.1) |
-| `architekturplan.md` 10 | Identität: `user`, `api_key`, `quota_ledger`, `audit_log` | Teil 2: Konto, Anmeldewege, Sitzung, Audit-Log, Löschliste, Grenzen; `api_key` und `quota_ledger` in Teil 3 |
+| `KLAERUNGEN.md` B8, `CLAUDE.md` „Unverrückbar“ | Ausgehende Requests nur über `gateway`, einzige Ausnahme der eigene Objektspeicher | **I13:** B8 gilt für den Code der Plattform. Der IdP ist ein fremder Dienst wie Caddy (der heute schon selbst zu Let's Encrypt verbindet). Er darf zum SMTP-Relay (Port 587) und ab L1 zu den Endpunkten der eingetragenen Anbieter verbinden; sonst nichts. Die Netzsperre auf Ebene des Servers (Egress-Proxy, Teil 3) bekommt diese Ziele als Liste |
+| `.importlinter` `http-only-in-gateway` | HTTP-Client nur in `gateway`; Ausnahme `earthx.objectstore.client -> botocore` | **I14:** zweite Ausnahme wie beim Objektspeicher: ein Modul `earthx.identity.idp_client` darf einen HTTP-Client importieren, nur zur internen Adresse des IdP aus der Konfiguration, mit Test, dass keine andere Adresse geht |
+| `architekturplan.md` 9 | „OIDC-basierter Login (selbst gehosteter Identity-Provider oder verwalteter Dienst). Das Backend prüft nur signierte Tokens und bleibt zustandslos.“ | passt zu A1; Ergänzung: `api` als BFF, signierte Tokens beim Login, danach Sitzung in Postgres; Prozesse ohne Zustand (§4.1) |
+| `architekturplan.md` 10 | Identität: `user`, `api_key`, `quota_ledger`, `audit_log` | Teil 2: Konto, Sitzung, Audit-Log, Löschliste, Grenzen; E-Mail und Passwort im IdP; `api_key` und `quota_ledger` in Teil 3 |
 | `architekturplan.md` 15.3, `projektuebersicht.md` §16 | Identity-Provider offen; Registrierungspflicht offen | entschieden nach I1, I4 |
 | `projektuebersicht.md` §6 | Registrierungspflicht „Entscheidung offen“ | Tabelle §5.1 |
-| `adr/0034` §10 | Übernahme der Sitzungszeilen beim ersten Login, auf Bestätigung | entfällt, wenn Keys nur mit Konto (I7); Bindung V1 |
-| `adr/0034` F2 | Instanzschlüssel „in der Cloud aus einem KMS (M6)“ | Datei unter den Secrets des Servers (I6) |
-| `adr/0042` §12 (F16 = 1) | Grenzen je Nutzer in Teil 3 | einfache Grenzen je Konto in Teil 2, Ledger und Processing Units in Teil 3 (I9) |
+| `adr/0034` §10 | Übernahme der Sitzungszeilen beim ersten Login, auf Bestätigung | entfällt (I7 = 1); Bindung V1 |
+| `adr/0034` F2 | Instanzschlüssel „in der Cloud aus einem KMS (M6)“ | Datei unter den Secrets des Servers (I6 = 1) |
+| `adr/0042` §5.5 | Wiedervorlage ECC vor dem ersten Konto | gehört zur Phase 0 der Go-Live-Anleitung (M6-13a), vor der Bestellung (Otto, I11) |
+| `adr/0042` §11 | Kosten ohne Mail | plus Versanddienst, beim Start 0 € (freies Kontingent), bei 10 000 Mails rund 2,50 € je Monat [S] |
+| `adr/0042` §12 (F16 = 1) | Grenzen je Nutzer in Teil 3 | einfache Grenzen je Konto in Teil 2, Ledger und Processing Units in Teil 3 (I9 = 1) |
+| M6-12 §4.3 T3 | Auftragsbearbeiter laut Liste | plus Versanddienst (§7.6) |
 | M6-12 §6.4 | Vorschlag `/about/access.json` | `GET /account` meldet Stufe und Anmeldung (§5.2) |
-| M6-Plan §6 | M6-15 hängt von M6-14 ab | vorgezogen (Otto, 03.12.2026); Vorbehalt M6-14 (§1) |
+| M6-Plan §6 | M6-15 hängt von M6-14 ab; M6-17 in zwei PRs | vorgezogen (Otto, 03.12.2026); Vorbehalt M6-14 (§1); M6-17 bekommt PR 0 für den IdP |
 
 ---
-
 ## 12. Rückfragen an Otto
+
+### 12.1 Runde 1: Antworten (Otto, 03.12.2026)
+
+| Frage | Antwort |
+|---|---|
+| I4 Registrierungspflicht und Stufen | **1** (§5) |
+| I5 AOI-Upload | **1**, mit Konto |
+| I6 Instanzschlüssel | **1**, Datei unter den Secrets |
+| I7 Keys am Konto | **1**, Konto und Gerät (V1), keine Übernahme |
+| I8 Kontingente Free | **1**, Werte wie §6.2 |
+| I9 Durchsetzung | **1**, schlichte Grenzen in Teil 2 |
+| I11 WAL und ECC | WAL mit pgBackRest vor der Öffnung **ja**; ECC ist eine Hardware-Entscheidung vor der Bestellung (Phase 0, M6-13a), nicht in diesem ADR |
+| I1, I2, I3, I10 | neu aufgerollt (Runde 2, unten) |
+| I12 | nach Runde 2 |
+
+### 12.2 Runde 2
 
 Kurz beantwortbar: Nummer der Option je Frage; die Empfehlung steht jeweils zuerst.
 
-**I1 — Identity-Provider?** (§4)
-1. Kein eigener IdP: `api` meldet über GitHub und ORCID an, Passkeys später als eigener Weg **(Empfehlung)**
-2. Keycloak selbst betrieben unter `/auth/` desselben Ursprungs
-3. Verwalteter Dienst (ZITADEL Cloud Region CH, oder Hanko Cloud Frankfurt); Preise und AV-Vertrag prüft Otto vorher
-4. ZITADEL oder authentik selbst betrieben (ZITADEL mit eigener Subdomain, ändert F7)
+**I1 — Eigene Konten ohne eigenes Passwort-Handling: womit?** (§4)
+1. **Keycloak** auf dem Server unter `/auth/`, eigene Datenbank im vorhandenen Postgres, Grenze 2 GB und 2 CPU, Patch binnen 7 Tagen bei kritischen Meldungen, Probebetrieb vor dem Bau **(Empfehlung)**
+2. authentik auf dem Server (Sperre nach Fehlversuchen nur mit Abo; frei nur Grenze je IP)
+3. Verwalteter Dienst: ZITADEL Cloud, Region Schweiz (Vertragspartei ZITADEL Inc.; 100 DAU frei, dann 100 USD je Monat); Preise und DPA prüft Otto vorher
+4. Bibliothek in `api` (fastapi-users; Wartungsmodus, Passwörter in `api`)
 
-**I2 — Anmeldewege zum Start?** (§4.4)
-1. GitHub (eigene GitHub App nur für den Login) und ORCID **(Empfehlung)**
-2. Dazu Google
-3. Nur GitHub
-4. Nur ORCID
+**I2 — Anmeldewege?** (§4.5)
+1. Zum Start nur eigene Konten; später als eigene Aufgaben L1 Social-Login (Google, Microsoft, GitHub, ORCID nach Bedarf), L2 SWITCH edu-ID nach Zusage von SWITCH, L3 eduGAIN über einen SAML-Vermittler mit ADR-Nachtrag **(Empfehlung)**
+2. Wie 1, aber L2 vor L1
+3. Wie 1, ohne L3
 
-**I3 — Passkeys?** (§4.5)
-1. Als eigener Anmeldeweg ohne Passwort und E-Mail, eigener PR nach M6-18, mit `py_webauthn`; die Konto-Seite empfiehlt einen zweiten Weg **(Empfehlung)**
-2. Gleich mit M6-17
-3. Vorerst keine
+**I3 — Passkeys?** (§4.6)
+1. Ab dem Start freiwillig neben dem Passwort (Konto-Konsole), Pflicht als zweiter Faktor (Passkey oder TOTP) nur für die Rolle `operator`; Registrierung ohne Passwort später **(Empfehlung)**
+2. Zum Start nur Passwort, Passkeys später
+3. Gleich auch Registrierung nur mit Passkey
 
-**I4 — Registrierungspflicht und Stufen?** (§5)
-1. Wie §5.1 (lesen ohne Konto; Jobs, Permalinks, Upload, Keys mit Konto) und Stufen 1–3 über `EARTHX_ACCESS` und `EARTHX_SIGNUP` wie §5.2 **(Empfehlung)**
-2. Wie 1, aber ohne Stufe 2 (gleich offen, sobald gebaut)
-3. Alles nur mit Konto
+**I10 — E-Mail und Fristen?** (§7.3, §7.6; Vorbehalt M6-14)
+1. Versand über **Scaleway Transactional Email** (Frankreich, 300 Mails je Monat frei) per SMTP 587; Absender `EARTHX_MAIL_FROM` unter der Domain; SPF, DKIM, DMARC; Fristen wie §7.3 (unbestätigt 7 Tage, Bestätigungslink 24 h, Reset-Link 30 min, ruhend 24 Monate mit Vorwarnung, Audit 90 Tage); kein Name, keine IP **(Empfehlung)**
+2. Wie 1, aber Lettermint (Niederlande)
+3. Wie 1, aber ein Schweizer Anbieter, den Otto nennt (z. B. das Postfach der Domain, falls es SMTP-Versand erlaubt)
+4. Andere Fristen (bitte nennen)
 
-**I5 — AOI-Upload?**
-1. Mit Konto, wie S9 **(Empfehlung)**
-2. Ohne Konto mit eigener Grenze je IP am Proxy
-3. Später ins Frontend verlagern, dann ohne Konto (eigene Aufgabe)
+**I13 — B8 für den IdP?** (§11)
+1. B8 gilt für den Code der Plattform; der IdP darf selbst zum SMTP-Relay und ab L1 zu den eingetragenen Anbietern verbinden, sonst nirgendwohin; Nachtrag in `KLAERUNGEN.md` B8 mit M6-17 PR 0 **(Empfehlung)**
+2. Keine Ausnahme: Mails verschickt `api` über `gateway` (eigener Versandweg statt des IdP; mehr Code)
 
-**I6 — Instanzschlüssel für die Keys (`adr/0034` F2)?** (§7.2)
-1. Datei unter den Secrets des Servers, mit Fassungsnummer, im Notfallpaket, Rotation jährlich **(Empfehlung)**
-2. KMS eines zweiten Anbieters
-3. OpenBao auf dem Server
-
-**I7 — Keys am Konto (`adr/0034` §10)?** (§7.2)
-1. Keys nur mit Konto; Bindung an Konto **und** Gerät (V1); Übernahme beim ersten Login entfällt **(Empfehlung)**
-2. Nur an das Konto (V2, auf allen Geräten; Datenbank plus Instanzschlüssel öffnen alle Keys)
-3. Anonyme Key-Sitzungen bleiben neben Konten, mit Übernahme beim ersten Login
-
-**I8 — Kontingente Free?** (§6.2)
-1. Wie §6.2: 1 laufender und 3 wartende Jobs, 60 Slot-Minuten je Tag, 10 Slot-Stunden je 30 Tage, 10 GB Ergebnisse, 50 GB Ausgang je 30 Tage, 50 Permalinks; Werte in Postgres, Anpassung nach Messung **(Empfehlung)**
-2. Strenger: 30 Minuten je Tag, 5 Stunden je 30 Tage
-3. Großzügiger: 2 laufende Jobs, 120 Minuten je Tag, 20 Stunden je 30 Tage
-
-**I9 — Durchsetzung der Kontingente?** (§6.4)
-1. Einfache Grenzen je Konto in Teil 2 (M6-17 PR 2); Ledger und Processing Units bleiben Teil 3 (ändert den Schnitt von F16) **(Empfehlung)**
-2. Stufe 3 (Registrierung offen) wartet auf Teil 3
-
-**I10 — Daten im Konto und Fristen?** (§7.1, §7.3; Vorbehalt M6-14)
-1. Keine Pflicht-E-Mail, kein Name, keine IP; Sitzung 14 Tage ohne Nutzung, höchstens 30; Audit-Log 90 Tage; ruhende Konten nach 24 Monaten löschen; Löschliste für Restores **(Empfehlung)**
-2. Wie 1, aber E-Mail Pflicht (Kontakt, Wiederherstellung; braucht SMTP und Bestätigung)
-3. Andere Fristen (bitte nennen)
-
-**I11 — WAL und ECC vor dem ersten fremden Konto (`adr/0042` §5.5)?** (§7.5)
-1. pgBackRest mit WAL vor Stufe 3; AX42-1 bleibt, wenn bis dahin kein Prüfsummenfehler auftrat und die Restore-Tests grün sind **(Empfehlung)**
-2. Umzug auf AX42-2 (ECC, +90 € je Monat) vor Stufe 3
-3. Erst beim Schritt zu Stufe 3 entscheiden
+**I14 — HTTP von `identity` zum IdP?** (§11)
+1. Zweite Ausnahme im Vertrag `http-only-in-gateway` wie beim Objektspeicher: `earthx.identity.idp_client` darf einen HTTP-Client importieren, nur zur internen Adresse des IdP, mit Test **(Empfehlung)**
+2. Über `gateway` mit einem Eintrag für die interne Adresse (lockert dort die Sperre privater Adressen)
 
 **I12 — Weiter mit dem ADR?**
-1. Mit den Antworten auf „vorgeschlagen“; die Nachträge aus §11 macht M6-17 PR 1 **(Empfehlung)**
+1. Mit den Antworten auf „vorgeschlagen“; die Nachträge aus §11 machen M6-17 PR 0 und PR 1 **(Empfehlung)**
 2. Mit Änderungen (bitte nennen)
 
 ---
 
 ## 13. Was offen bleibt
 
-- **Vor dem Bau (Otto):** ORCID-Bedingungen der Public API und Registrierung eines Clients durch eine Privatperson im Wortlaut lesen (`info.orcid.org` war aus der Sitzung nicht erreichbar); GitHub App für den Login anlegen erst mit M6-17.
-- **M6-14:** Felder des Kontos, Frist des Audit-Logs (90 Tage), ruhende Konten (24 Monate), Löschliste, Auftragsbearbeiter (bei Option C keiner neu, GitHub und ORCID als eigene Verantwortliche), Datenhaltung in der Schweiz (`adr/0022` F7).
+- **SWITCH (Otto, vor L2 und L3):** Fragen, ob ein privates, nicht-gewerbliches Projekt als Dienst in edu-ID bzw. der Föderation aufgenommen wird, mit welchem Vertrag („Contractual Preparation“) und zu welchem Preis (SWITCH nennt Preise je Kundengruppe und eine Gebühr für Basic ab 2027 [S]). Bis dahin L2 und L3 nur geplant; der Start geht ohne sie.
+- **Vor der Wahl des Versanddienstes (Otto):** Preis, DPA, Logfrist und Firmensitz an der Quelle prüfen (alle Seiten aus der Sitzung nicht erreichbar).
+- **Probebetrieb Keycloak (M6-17 PR 0):** unter `/auth/` hinter Caddy mit Registrierung, Bestätigung, Zurücksetzen, Sperre, Passkey; gleiche Antwort für unbekannte Adressen; Abmelden ohne `id_token_hint`; Profil ohne Namen; Löschen unbestätigter Konten; Export mit oder ohne Hashes; Theme mit der CSP.
+- **M6-14:** Felder (E-Mail im IdP), Fristen (§7.3), Löschliste, Auftragsbearbeiter Versanddienst, Datenhaltung in der Schweiz (`adr/0022` F7).
 - **Rechtsrat (M6-12 R1, R2, R13):** Vertreter in der EU und DSA mit Konten (T5, T6); Nutzungsbedingungen mit Zustimmung (T4).
 - **Messung nach Stufe 2:** Verteilung der Slot-Sekunden je Job; Werte aus §6.2 anpassen.
-- **Nicht belegt** und für die Empfehlung nicht tragend: RAM im Leerlauf der IdPs, OIDC-Zertifizierungsprofile außer ZITADEL, Authelia und Hydra, Export und Selbstlöschung in den IdPs, AV-Verträge und Preise der Dienste (alle Preisseiten nicht erreichbar).
-- **Passkeys:** Browser-Unterstützung 2026 nicht erhoben; prüft die Aufgabe, die sie baut.
+- **Vor L1:** ORCID-Bedingungen der Public API im Wortlaut (`info.orcid.org` nicht erreichbar); bei Google Testmodus und Verifizierung [S, Runde 1].
+- **Vor L3:** SAML-Vermittler (SATOSA oder anderer), Discovery, Pflichten der Föderation (Sirtfi, Data Protection Code of Conduct, REFEDS R&S), alles nicht geprüft.
+- **Nicht belegt** und für die Empfehlung nicht tragend: Preise und DPA der Dienste D1–D4 aus Primärquellen; Supportdauer einer Keycloak-Fassung; ob Keycloak unbestätigte Konten selbst löscht.
 
 ---
 
@@ -520,24 +625,35 @@ Kurz beantwortbar: Nummer der Option je Frage; die Empfehlung steht jeweils zuer
 
 **Im Repo (P, 03.12.2026):** wie unter „Grundlage“.
 
-**P\* — Quelltext auf GitHub, in dieser Sitzung selbst gelesen (03.12.2026):**
-- IETF OAuth WG, „OAuth 2.0 for Browser-Based Applications“, Arbeitsfassung im Repo der Arbeitsgruppe (Abschnitte BFF, Cookie Security): https://raw.githubusercontent.com/oauth-wg/oauth-browser-based-apps/main/draft-ietf-oauth-browser-based-apps.md
-- W3C Web Authentication Level 3, Quelltext (Status REC, 25.08.2026; RP-ID): https://raw.githubusercontent.com/w3c/webauthn/main/index.bs
-- Keycloak: https://raw.githubusercontent.com/keycloak/keycloak/main/docs/guides/server/hostname.adoc · https://raw.githubusercontent.com/keycloak/keycloak/main/docs/documentation/server_admin/topics/authentication/webauthn.adoc · https://raw.githubusercontent.com/keycloak/keycloak/main/docs/documentation/server_admin/topics/identity-broker/social-login.adoc · https://raw.githubusercontent.com/keycloak/keycloak/main/LICENSE.txt
-- Lizenzen: https://raw.githubusercontent.com/zitadel/zitadel/main/LICENSE · https://raw.githubusercontent.com/goauthentik/authentik/main/LICENSE · https://raw.githubusercontent.com/kanidm/kanidm/master/LICENSE.md · https://raw.githubusercontent.com/pocket-id/pocket-id/main/README.md
+**M — in dieser Sitzung geprüft (03.12.2026):** Erreichbarkeit der Hosts mit `curl` (siehe Methode); Dateien `messages_de.properties` für Login, E-Mail und Konto-Konsole im Repo von Keycloak vorhanden (`themes/src/main/resources-community/theme/base/login/messages/`, `…/email/messages/`, `js/apps/account-ui/maven-resources-community/theme/keycloak.v3/account/messages/`).
+
+**P\* — Quelltext auf GitHub bzw. PyPI, selbst gelesen (03.12.2026):**
+- IETF OAuth WG, „OAuth 2.0 for Browser-Based Applications“ (Abschnitte BFF, Cookie Security): https://raw.githubusercontent.com/oauth-wg/oauth-browser-based-apps/main/draft-ietf-oauth-browser-based-apps.md
+- W3C Web Authentication Level 3 (Status REC, 25.08.2026; RP-ID): https://raw.githubusercontent.com/w3c/webauthn/main/index.bs
+- Keycloak: https://raw.githubusercontent.com/keycloak/keycloak/main/docs/guides/high-availability/partials/concepts/perf_recommendations.adoc · https://raw.githubusercontent.com/keycloak/keycloak/main/docs/documentation/server_admin/topics/threat/brute-force.adoc · https://raw.githubusercontent.com/keycloak/keycloak/main/docs/documentation/server_admin/topics/authentication/password-policies.adoc · https://raw.githubusercontent.com/keycloak/keycloak/main/docs/guides/server/reverseproxy.adoc · https://raw.githubusercontent.com/keycloak/keycloak/main/docs/guides/server/hostname.adoc · https://raw.githubusercontent.com/keycloak/keycloak/main/docs/documentation/server_admin/topics/authentication/webauthn.adoc · https://raw.githubusercontent.com/keycloak/keycloak/main/LICENSE.txt
+- authentik: https://raw.githubusercontent.com/goauthentik/authentik/main/website/docs/enterprise/enterprise-features.mdx · https://raw.githubusercontent.com/goauthentik/authentik/main/website/docs/add-secure-apps/flows-stages/stages/password/index.mdx · https://raw.githubusercontent.com/goauthentik/authentik/main/authentik/root/settings.py
+- Scaleway Transactional Email: https://raw.githubusercontent.com/scaleway/docs-content/main/pages/transactional-email/reference-content/tem-capabilities-and-limits.mdx
+- Lizenzen (Runde 1): https://raw.githubusercontent.com/zitadel/zitadel/main/LICENSE · https://raw.githubusercontent.com/goauthentik/authentik/main/LICENSE · https://raw.githubusercontent.com/kanidm/kanidm/master/LICENSE.md · https://raw.githubusercontent.com/pocket-id/pocket-id/main/README.md
 
 **P\* — über Hilfsagenten gelesen (03.12.2026), sinngemäß:**
-- GitHub: https://raw.githubusercontent.com/github/docs/main/content/apps/github-authentication-discovery-endpoints.md · https://raw.githubusercontent.com/github/docs/main/content/apps/oauth-apps/building-oauth-apps/differences-between-github-apps-and-oauth-apps.md · https://raw.githubusercontent.com/github/docs/main/content/apps/oauth-apps/building-oauth-apps/best-practices-for-creating-an-oauth-app.md · https://raw.githubusercontent.com/github/docs/main/content/apps/oauth-apps/building-oauth-apps/scopes-for-oauth-apps.md · https://raw.githubusercontent.com/github/docs/main/content/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps.md · https://raw.githubusercontent.com/github/docs/main/content/apps/oauth-apps/building-oauth-apps/rate-limits-for-oauth-apps.md
-- Bibliotheken: https://pypi.org/pypi/webauthn/json · https://raw.githubusercontent.com/duo-labs/py_webauthn/master/CHANGELOG.md · https://github.com/authlib/authlib · https://pypi.org/pypi/Authlib/json
-- IdPs: https://raw.githubusercontent.com/zitadel/zitadel/main/LICENSING.md · https://raw.githubusercontent.com/zitadel/zitadel/main/README.md · https://raw.githubusercontent.com/zitadel/zitadel/main/apps/docs/content/self-hosting/manage/custom-domain.mdx · https://github.com/zitadel/zitadel/releases · https://github.com/zitadel/zitadel/security/advisories · https://raw.githubusercontent.com/goauthentik/authentik/main/authentik/enterprise/LICENSE · https://raw.githubusercontent.com/goauthentik/authentik/main/website/docs/install-config/configuration/configuration.mdx · https://raw.githubusercontent.com/goauthentik/authentik/main/website/docs/add-secure-apps/flows-stages/stages/authenticator_webauthn/index.mdx · https://github.com/goauthentik/authentik/tree/main/website/docs/users-sources/sources/social-logins · https://github.com/goauthentik/authentik/security/advisories · https://github.com/keycloak/keycloak/releases · https://github.com/keycloak/keycloak/security/advisories · https://raw.githubusercontent.com/kanidm/kanidm/master/book/src/choosing_a_domain_name.md · https://raw.githubusercontent.com/kanidm/kanidm/master/book/src/supported_features.md · https://raw.githubusercontent.com/authelia/authelia/master/README.md · https://github.com/authelia/authelia/discussions/4882 · https://raw.githubusercontent.com/pocket-id/pocket-id/main/CHANGELOG.md · https://github.com/pocket-id/pocket-id/security/advisories · https://raw.githubusercontent.com/ory/kratos/master/README.md · https://raw.githubusercontent.com/ory/hydra/master/README.md
-- CDSE-Kontingente: https://raw.githubusercontent.com/eu-cdse/documentation/publish/Quotas.qmd · https://raw.githubusercontent.com/eu-cdse/documentation/publish/APIs/openEO/openEO.qmd · https://raw.githubusercontent.com/eu-cdse/documentation/publish/APIs/openEO/credit_usage.qmd · https://dataspace.copernicus.eu/node/3068
+- Keycloak (Stand `main`, Entwicklungsfassung 27.0.0; für 26.8 sinngemäß): https://raw.githubusercontent.com/keycloak/keycloak/main/docs/documentation/release_notes/topics/25_0_0.adoc · …/26_0_0.adoc · …/26_4_0.adoc · …/26_8_0.adoc (unter `docs/documentation/release_notes/topics/`) · https://raw.githubusercontent.com/keycloak/keycloak/main/docs/documentation/server_admin/topics/users/con-user-registration.adoc · https://raw.githubusercontent.com/keycloak/keycloak/main/docs/documentation/server_admin/topics/users/proc-enabling-user-registration.adoc · https://raw.githubusercontent.com/keycloak/keycloak/main/docs/documentation/server_admin/topics/login-settings/forgot-password.adoc · https://raw.githubusercontent.com/keycloak/keycloak/main/docs/documentation/server_admin/topics/realms/email.adoc · https://raw.githubusercontent.com/keycloak/keycloak/main/docs/documentation/server_admin/topics/users/proc-allow-user-to-delete-account.adoc · https://raw.githubusercontent.com/keycloak/keycloak/main/docs/documentation/server_admin/topics/account.adoc · https://raw.githubusercontent.com/keycloak/keycloak/main/docs/documentation/server_admin/topics/authentication/passkeys.adoc · https://raw.githubusercontent.com/keycloak/keycloak/main/docs/documentation/server_admin/topics/identity-broker/social-login.adoc · https://raw.githubusercontent.com/keycloak/keycloak/main/docs/documentation/server_admin/topics/identity-broker/saml.adoc · https://raw.githubusercontent.com/keycloak/keycloak/main/docs/documentation/server_admin/topics/organizations/intro.adoc · https://raw.githubusercontent.com/keycloak/keycloak/main/docs/guides/server/db.adoc · https://raw.githubusercontent.com/keycloak/keycloak/main/docs/guides/server/importExport.adoc · https://raw.githubusercontent.com/keycloak/keycloak/main/docs/documentation/server_admin/topics/realms/themes.adoc · https://github.com/keycloak/keycloak/releases · https://github.com/keycloak/keycloak/security/advisories (Seiten 1–3) · https://raw.githubusercontent.com/loculus-project/keycloak-orcid/main/README.md
+- authentik: https://raw.githubusercontent.com/goauthentik/authentik/main/authentik/enterprise/LICENSE · https://raw.githubusercontent.com/goauthentik/authentik/main/website/docs/customize/policies/types/reputation.mdx · https://raw.githubusercontent.com/goauthentik/authentik/main/website/docs/add-secure-apps/flows-stages/stages/authenticator_webauthn/index.mdx · https://raw.githubusercontent.com/goauthentik/authentik/main/website/docs/users-sources/sources/protocols/saml/index.mdx · https://raw.githubusercontent.com/goauthentik/authentik/main/website/docs/install-config/configuration/configuration.mdx · https://raw.githubusercontent.com/goauthentik/authentik/main/website/docs/install-config/install/docker-compose.mdx · https://raw.githubusercontent.com/goauthentik/authentik/main/website/docs/releases/2025/v2025.10.mdx · https://raw.githubusercontent.com/goauthentik/authentik/main/SECURITY.md · https://github.com/goauthentik/authentik/security/advisories
+- ZITADEL: https://raw.githubusercontent.com/zitadel/zitadel/main/LICENSING.md · https://raw.githubusercontent.com/zitadel/zitadel/main/cmd/defaults.yaml · https://raw.githubusercontent.com/zitadel/zitadel/main/apps/docs/content/guides/manage/console/default-settings.mdx · https://raw.githubusercontent.com/zitadel/zitadel/main/apps/docs/content/concepts/features/passkeys.mdx · https://raw.githubusercontent.com/zitadel/zitadel/main/apps/docs/content/self-hosting/manage/custom-domain.mdx · https://raw.githubusercontent.com/zitadel/zitadel/main/apps/docs/content/guides/manage/user/self-deletion.mdx · https://github.com/zitadel/zitadel/security/advisories
+- Ory: https://raw.githubusercontent.com/ory/kratos/master/LICENSE · https://raw.githubusercontent.com/ory/kratos/master/README.md · https://raw.githubusercontent.com/ory/kratos/master/embedx/config.schema.json · https://raw.githubusercontent.com/ory/docs/master/docs/kratos/concepts/security.mdx · https://raw.githubusercontent.com/ory/docs/master/docs/self-hosted/oel/index.mdx · https://raw.githubusercontent.com/ory/kratos/master/SECURITY.md · https://github.com/ory/kratos/pull/4555 · https://github.com/ory/kratos/security/advisories
+- Bibliotheken: https://pypi.org/pypi/fastapi-users/json · https://raw.githubusercontent.com/fastapi-users/fastapi-users/master/README.md · https://raw.githubusercontent.com/fastapi-users/fastapi-users/master/docs/configuration/password-hash.md · https://raw.githubusercontent.com/supertokens/supertokens-core/master/README.md · https://raw.githubusercontent.com/supertokens/supertokens-core/master/ee/LICENSE.md · https://raw.githubusercontent.com/supertokens/supertokens-python/master/CHANGELOG.md · https://pypi.org/pypi/webauthn/json · https://pypi.org/pypi/Authlib/json
+- Scaleway: https://raw.githubusercontent.com/scaleway/docs-content/main/pages/transactional-email/faq.mdx
+- Runde 1 (GitHub-Login, CDSE-Kontingente u. a.): https://raw.githubusercontent.com/github/docs/main/content/apps/oauth-apps/building-oauth-apps/differences-between-github-apps-and-oauth-apps.md · https://raw.githubusercontent.com/eu-cdse/documentation/publish/Quotas.qmd · https://raw.githubusercontent.com/eu-cdse/documentation/publish/APIs/openEO/credit_usage.qmd
+
+**O — von Otto im M6-Chat geprüft (03.12.2026), aus der Sitzung nicht erreichbar:** https://help.switch.ch/eduid/docs/services/openid-connect/ · https://help.switch.ch/eduid/service/ · https://help.switch.ch/eduid/service/guide/start/ · wiki.geant.org, „How to join eduGAIN as Service Provider“. Die Aussagen in §4.5 zu SWITCH stammen aus Suchtreffern zu diesen und benachbarten Seiten [S]; Otto kann sie gegen seine Lektüre halten.
 
 **S — Suchtreffer, Wortlaut nicht geprüft (Seiten aus der Sitzung nicht erreichbar):**
-- Dienste: https://help.zitadel.com/corporate-structure-contracting-entities · https://help.zitadel.com/where-is-zitadel-cloud-data-stored · https://zitadel.com/pricing · https://zitadel.com/blog/apache-to-agpl · https://hanko.io/pricing · https://github.com/teamhanko/hanko · https://auth0.com/pricing · https://logto.io/pricing · https://cloud-iam.com/pricing · https://aws.amazon.com/cognito/pricing · https://learn.microsoft.com/en-gb/entra/external-id/external-identities-pricing · https://clerk.com/changelog/2026-02-05-new-plans-more-value · https://www.ory.com/blog/why-ciam-and-b2b-platforms-fail-data-residency
-- ORCID: https://info.orcid.org/ufaqs/what-is-an-oauth-scope-and-which-scopes-does-orcid-support · https://info.orcid.org/public-client-terms-of-service/ · https://info.orcid.org/documentation/integration-guide/registering-a-public-api-client/
-- Weitere Wege: https://support.google.com/cloud/answer/10311615 · https://help.switch.ch/eduid/about/participants/partners/join/ · https://docs.egi.eu/providers/check-in/sp/
-- Kontingente: https://developers.google.com/earth-engine/guides/noncommercial_tiers · https://docs.terrascope.be/QuotasAndLimitations.html
-- OIDF: https://openid.net/certification/certified-openid-providers-profiles/
+- SWITCH: https://help.switch.ch/eduid/docs/services/start · https://help.switch.ch/eduid/federation/participants/partners/join/ · https://help.switch.ch/eduid/docs/gen/pricing · https://help.switch.ch/eduid/docs/services/openid-connect/scopes/ · https://help.switch.ch/eduid/docs/services/openid-connect/mfa · https://help.switch.ch/aai/interfederation · https://wiki.geant.org/x/vACLKg
+- Keycloak: https://www.keycloak.org/2024/10/release-updates · https://forum.keycloak.org/t/integrating-keycloak-with-the-incommon-federation/11061
+- ZITADEL: https://questions.zitadel.com/m/1315978451215192064 · https://zitadel.com/pricing · https://zitadel.com/docs/legal/data-processing-agreement · https://help.zitadel.com/where-is-zitadel-cloud-data-stored
+- Dienste: https://hanko.io/pricing · https://www.hanko.io/dpa · https://www.hanko.io/terms · https://cloud-iam.com/pricing · https://www.ory.sh/pricing · https://logto.io/terms/dpa · https://auth0.com/pricing · https://supertokens.com/pricing
+- Versand: https://scaleway.com/transactional-email-tem · https://lettermint.co/pricing · https://lettermint.co/dpa · https://help.brevo.com/hc/en-us/articles/208589409 · https://www.mailjet.com/plans-and-pricing/ · https://www.mailgun.com/pricing · https://docs.aws.amazon.com/general/latest/gr/ses.html · https://aws.amazon.com/about-aws/whats-new/2026/07/amazon-ses-pricing-plans/ · https://postmarkapp.com/pricing · https://www.infomaniak.com/en/support/faq/2065/outgoing-e-mail-limits
+- Hetzner: https://docs.hetzner.com/de/robot/dedicated-server/faq/faq/ · https://meta.discourse.org/t/ports-blocked-hetzner-cloud-server/225146
+- Runde 1: https://info.orcid.org/public-client-terms-of-service/ · https://support.google.com/cloud/answer/10311615 · https://developers.google.com/earth-engine/guides/noncommercial_tiers
 - Recht: revDSG Art. 6, 16, 25 und DSGVO Art. 15, 20 wie M6-12 §8 (nicht geprüft): https://www.fedlex.admin.ch/eli/cc/2022/491/de · https://eur-lex.europa.eu/eli/reg/2016/679/oj
 
-**Nicht geprüft (Host aus der Sitzung nicht erreichbar):** https://www.keycloak.org · https://docs.goauthentik.io · https://kanidm.github.io · https://pocket-id.org · https://www.authelia.com · https://docs.github.com · https://orcid.org/.well-known/openid-configuration · https://docs.authlib.org · https://www.w3.org/TR/webauthn-3/ · Scaleway Key Manager: https://www.scaleway.com/en/key-manager/
+**Nicht geprüft (Host aus der Sitzung nicht erreichbar):** https://www.keycloak.org · https://docs.goauthentik.io · https://zitadel.com/docs · https://help.switch.ch · https://wiki.geant.org · https://www.infomaniak.com · https://www.brevo.com · https://lettermint.co · https://docs.hetzner.com · https://www.w3.org/TR/webauthn-3/
