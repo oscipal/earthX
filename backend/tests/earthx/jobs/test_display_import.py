@@ -264,3 +264,93 @@ def test_the_step_and_the_worker_agree_on_failures_of_the_run() -> None:
     from earthx.catalog.display_imports import TRANSIENT_IMPORT
 
     assert TRANSIENT_IMPORT == display_imports.RETRYABLE
+
+
+def _fill(store: Store, size: int) -> None:
+    """Something else under `display/` (a raster copy of A14, say): the cap counts every object there."""
+    store.s3._internal.put_object(Bucket=store.s3._config.bucket, Key="display/other/v0009/copy.tif", Body=b"x" * size)
+
+
+def _capped(store: Store, tmp_path: Path, cap: int):
+    importer = _importer(store, tmp_path, "succeed")
+    object.__setattr__(importer._config, "display_store_max_bytes", cap)
+    return importer
+
+
+def test_below_the_cap_the_import_runs(db: psycopg.Connection, store: Store, tmp_path: Path, entry: str) -> None:
+    _fill(store, 99)
+    importer = _capped(store, tmp_path, 100)
+    job = display_imports.claim(db, worker="test-worker", lease_seconds=30)
+    assert importer.room(db, job) is True
+    assert importer.import_one(db, job) == "passed"
+
+
+def test_at_the_cap_the_import_waits_queued_and_is_logged_once(
+    db: psycopg.Connection, store: Store, tmp_path: Path, entry: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    """F11 of the A4b plan (Otto, 03.12.2026): no attempt used up, the reason kept for the step's count."""
+    from earthx.catalog.display_imports import held_by_store
+
+    caplog.set_level(logging.INFO, logger="earthx.jobs")
+    _fill(store, 100)
+    importer = _capped(store, tmp_path, 100)
+    for _ in range(2):
+        job = display_imports.claim(db, worker="test-worker", lease_seconds=30)
+        assert importer.room(db, job) is False
+        assert (_row(db)["status"], _row(db)["reason"], _row(db)["attempts"]) == ("queued", "store_full", 0)
+    assert caplog.text.count("display store full") == 1
+    assert held_by_store(db) == 1
+    assert sorted(display_keys(store)) == ["display/other/v0009/copy.tif"], "nothing of the entry was written"
+
+    store.s3.delete_objects(["display/other/v0009/copy.tif"])
+    job = display_imports.claim(db, worker="test-worker", lease_seconds=30)
+    assert _row(db)["reason"] is None, "the claim clears the reason"
+    assert importer.room(db, job) is True
+    assert "display store below its cap" in caplog.text
+    assert importer.import_one(db, job) == "passed"
+    assert held_by_store(db) == 0
+
+
+def test_a_store_that_cannot_be_listed_runs_no_import(
+    db: psycopg.Connection, store: Store, tmp_path: Path, entry: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from earthx.objectstore.errors import StoreUnavailable
+
+    def unavailable(store: Store) -> int:
+        raise StoreUnavailable("object store ListObjectsV2 failed")
+
+    monkeypatch.setattr(display_import, "display_bytes", unavailable)
+    importer = _capped(store, tmp_path, 100)
+    job = display_imports.claim(db, worker="test-worker", lease_seconds=30)
+    assert importer.room(db, job) is False
+    assert (_row(db)["status"], _row(db)["reason"], _row(db)["attempts"]) == ("queued", None, 0)
+    assert list(display_keys(store)) == []
+
+
+def test_the_thread_holds_imports_back_and_waits(
+    db: psycopg.Connection, store: Store, tmp_path: Path, entry: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stopping = threading.Event()
+    waits: list[float] = []
+
+    def wait(seconds: float) -> bool:
+        waits.append(seconds)
+        stopping.set()
+        return True
+
+    _fill(store, 100)
+    importer = _importer(store, tmp_path, "succeed", stopping)
+    object.__setattr__(importer._config, "display_store_max_bytes", 100)
+    monkeypatch.setattr(stopping, "wait", wait)
+    importer.run()
+    assert waits == [display_import.STORE_FULL_WAIT_S]
+    assert (_row(db)["status"], _row(db)["reason"]) == ("queued", "store_full")
+
+
+def test_the_step_counts_the_reason_the_worker_holds_imports_back_with() -> None:
+    """`catalog` may not import `jobs`: the query of the step names the worker's code literally."""
+    import inspect
+
+    from earthx.catalog import display_imports as step_side
+
+    assert f"reason = '{display_import.STORE_FULL}'" in inspect.getsource(step_side.held_by_store)

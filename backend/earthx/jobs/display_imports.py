@@ -221,10 +221,17 @@ def finish_failed(conn: psycopg.Connection, job: Import, code: str, detail: tupl
     )
 
 
-def release(conn: psycopg.Connection, job: Import) -> bool:
-    """Give the import back without using up its attempt (the worker stops)."""
+def release(conn: psycopg.Connection, job: Import, reason: str | None = None) -> bool:
+    """Give the import back without using up its attempt: the worker stops, or holds it back with ``reason``
+    (``store_full``, which the step counts while the import waits; the next claim clears it)."""
+    if reason is not None and not _CODE.match(reason):
+        raise ValueError("a reason is a code of lowercase letters, digits and '_'")
     return _own(
-        conn, job, "status = 'queued', attempts = attempts - 1, worker = NULL, lease_until = NULL, claim = NULL", {}
+        conn,
+        job,
+        "status = 'queued', attempts = attempts - 1, worker = NULL, lease_until = NULL, claim = NULL,"
+        " reason = %(reason)s",
+        {"reason": reason},
     )
 
 

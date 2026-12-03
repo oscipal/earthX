@@ -21,6 +21,12 @@ worker); it said nothing for longer than the time of an import (``time_limit``).
 
 **Between imports,** once an hour, the files the step confirmed are extended and those past their term deleted.
 
+**A cap on ``display/``** (F10, F11 of the A4b plan, Otto 03.12.2026): before an import runs, the thread adds up every
+object under ``display/``, the raster copies of A14 included. At ``EARTHX_DISPLAY_STORE_CAP_GB`` or above
+(:attr:`WorkerConfig.display_store_max_bytes`), it gives the import back as ``queued`` with the reason ``store_full``,
+without using up an attempt, logs that once and waits :data:`STORE_FULL_WAIT_S`; the step counts the imports held back.
+A store it cannot list holds the import back the same way, without the reason. Upkeep goes on, so space comes free.
+
 The thread logs the dataset id, the outcome and the code, never an address.
 """
 
@@ -47,11 +53,28 @@ from earthx.jobs import display_imports
 from earthx.jobs.config import WorkerConfig
 from earthx.jobs.entry import ChildTarget
 from earthx.jobs.source_hosts import HostTurns, SourceHosts, TurnKeeper
-from earthx.objectstore.display import DISPLAY_FILES, delete_artifact, extend_artifact, read_range, upload_artifact
+from earthx.objectstore.display import (
+    DISPLAY_FILES,
+    delete_artifact,
+    display_bytes,
+    extend_artifact,
+    read_range,
+    upload_artifact,
+)
 from earthx.objectstore.errors import ObjectStoreError, ResultNotFound
 from earthx.objectstore.results import Store
 
-__all__ = ["DISK_BYTES", "SPACING_S", "STALL_SECONDS", "WORKDIR", "DisplayImporter", "Failed", "tools_present"]
+__all__ = [
+    "DISK_BYTES",
+    "SPACING_S",
+    "STALL_SECONDS",
+    "STORE_FULL",
+    "STORE_FULL_WAIT_S",
+    "WORKDIR",
+    "DisplayImporter",
+    "Failed",
+    "tools_present",
+]
 
 LOGGER = logging.getLogger("earthx.jobs")
 
@@ -66,6 +89,10 @@ STALL_SECONDS = 1800.0 + 300.0
 #: The longest wait for the turn of a paused or crowded host; the thread is the only one of the imports, and one host
 #: must not hold the others up for hours. The import goes back with ``host_resting`` and is tried again an hour later.
 MAX_TURN_WAIT_S = 600.0
+#: The reason an import waits with while ``display/`` is at its cap, and how long the thread waits then before it looks
+#: again: the upkeep frees space once an hour, and listing the store before every poll would cost more than it finds.
+STORE_FULL = "store_full"
+STORE_FULL_WAIT_S = 600.0
 #: The names the core uses for its files; `jobs` may not import it in the supervisor, a test holds them together.
 JOB_NAME, RESULT_NAME = "job.json", "result.json"
 _TILES = "tiles.pmtiles"
@@ -122,6 +149,8 @@ class DisplayImporter:
         self._connect = connect
         self._database_ok = database_ok
         self._target = target if target is not None else ChildTarget("earthx.jobs.display_child", "run_child")
+        #: Whether ``display/`` was at its cap when last looked at, so that the change is logged once, not every wait.
+        self._full = False
 
     # --- the thread ------------------------------------------------------------------
 
@@ -144,6 +173,9 @@ class DisplayImporter:
                 if self._stopping.is_set():
                     display_imports.release(conn, job)
                     break
+                if not self.room(conn, job):
+                    self._stopping.wait(STORE_FULL_WAIT_S)
+                    continue
                 self.import_one(conn, job)
             except psycopg.Error as error:
                 LOGGER.warning("worker database error", extra={"where": "display", "error": type(error).__name__})
@@ -155,6 +187,29 @@ class DisplayImporter:
             except Exception as error:  # noqa: BLE001 - the import it held runs out its lease; only the class is logged
                 LOGGER.error("display import thread failed", extra={"error": type(error).__name__})
                 self._stopping.wait(1.0)
+
+    def room(self, conn: psycopg.Connection, job: display_imports.Import) -> bool:
+        """Whether ``display/`` is below its cap; if not, ``job`` goes back to the queue without using up its attempt."""
+        cap = self._config.display_store_max_bytes
+        try:
+            used = display_bytes(self._store)
+        except ObjectStoreError as error:
+            LOGGER.warning("display store cannot be listed", extra={"error": type(error).__name__})
+            display_imports.release(conn, job)
+            return False
+        if used < cap:
+            if self._full:
+                LOGGER.info("display store below its cap", extra={"used_gb": round(used / 1024**3, 2)})
+            self._full = False
+            return True
+        if not self._full:
+            LOGGER.warning(
+                "display store full",
+                extra={"code": STORE_FULL, "used_gb": round(used / 1024**3, 2), "cap_gb": round(cap / 1024**3, 2)},
+            )
+        self._full = True
+        display_imports.release(conn, job, STORE_FULL)
+        return False
 
     def upkeep(self, conn: psycopg.Connection) -> None:
         """Extend the files the step confirmed (adr/0032 §5.3) and delete those past their term (adr/0039 §5.2).
