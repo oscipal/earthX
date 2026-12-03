@@ -69,6 +69,8 @@ RETRYABLE = frozenset(
         "http_502",
         "http_503",
         "http_504",
+        # A range read of a raster read in place that met a server error (A14 §5.4: deferred, like a 5xx of a file).
+        "http_5xx",
     }
 )
 # Every other code is a finding about the source of this version (abort rules 2, 3, 7, 8, 9, 11, 12, 13, 16) and stays.
