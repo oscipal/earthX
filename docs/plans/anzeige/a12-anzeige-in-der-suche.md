@@ -1153,6 +1153,80 @@ Auswertung:
   Hosts: Was dort nach einem Auflöser aussieht, entscheidet Otto.
 - **Zweiter Lauf:** vor dem nächsten Harvest mit der erweiterten Fassung (Zahl der Kennungen und Hosts heute), dann nach dem Harvest (Kennungen 0).
 
+**Ergebnis des zweiten Laufs (Otto, 03.12.2026, Stand `32e6820e`, vor dem nächsten Harvest) [M]:** Alle Kennungen kommen von `govdata`, alle auf
+Rang 2 (Seite des Datensatzes aus `url` oder den `page_extras`).
+
+| Zustand | Kennungen `registry.gdi-de.org/id/` | davon mit sichtbarem WMS |
+|---|---|---|
+| `published` | 684 | 29 |
+| `link_hidden` | 2 313 | 0 |
+| `needs_rule` | 510 | 0 |
+| `not_geodata` | 146 | 0 |
+| `in_review` | 3 | 0 |
+| **gesamt** | **3 656** | **29** |
+
+Andere Arten (`csw`, `capabilities`, `xml`, `api`, `none`): keine.
+
+Die 20 häufigsten Hosts der Links „Source“ (`hosts.csv`, Host und erstes Pfadstück, alle Zustände außer `tombstone`/`superseded`):
+
+| Host | Pfad | Einträge | mit WMS | Einordnung [A] |
+|---|---|---|---|---|
+| www.govdata.de | /suche | 72 261 | 451 | Portalseite (Rang 3) |
+| opendata.schleswig-holstein.de | /dataset | 22 946 | 1 | Datensatzseite |
+| open.bydata.de | /datasets | 17 697 | 26 | Datensatzseite |
+| www.geoportal.rlp.de | /map | 12 080 | 41 | Viewer |
+| region.statistik-nord.de | /detail_timeline | 9 644 | 0 | Seite |
+| www.gkd.bayern.de | /de | 7 810 | 0 | Seite |
+| opendata.swiss | /de | 6 902 | 27 | Portalseite |
+| **registry.gdi-de.org** | **/id** | **3 656** | **29** | **Auflöser, ab PR 1 nie „Source“** |
+| open.rlp.de | /dataset | 3 254 | 0 | Datensatzseite |
+| www.bfs.admin.ch | /asset | 2 674 | 0 | Download |
+| mobilithek.info | / | 2 221 | 0 | Seite, Pfad nach `#` oder `?` (offen, s. u.) |
+| doi.org | /{id} | 2 015 | 0 | Auflöser von DOIs (F13) |
+| www.statistik.sachsen.de | /genonline | 1 927 | 0 | Seite |
+| ckan.open.nrw.de | /dataset | 1 385 | 1 | Datensatzseite |
+| www.geoportal.rlp.de | /dataset | 1 110 | 0 | Datensatzseite |
+| geoportal.sachsen.de | /md | 1 054 | 144 | unklar, vielleicht Auflöser (F14) |
+| opendata.ruhr | /dataset | 1 036 | 0 | Datensatzseite |
+| data.geo.admin.ch | /browser | 926 | 0 | Viewer |
+| datenregister.berlin.de | /dataset | 887 | 0 | Datensatzseite |
+| open-data.dortmund.de | /explore | 813 | 0 | Seite |
+
+Auswertung:
+
+- **Kreis Viersen ist kein Einzelfall:** 3 656 Einträge von `govdata` nennen eine Kennung der GDI-DE-Registry, 684 davon sind veröffentlicht,
+  29 mit sichtbarem WMS. Nach dem nächsten Harvest mit PR 1 fallen alle auf die Seite bei GovData (Rang 3) zurück.
+- **Folge für die Freigabe (F12):** Der Host des Links gehört zu dem, was eine Freigabe trägt (`_DECISION` in `catalog/listing_store.py`:
+  Lizenzregel, Herausgeber, Konto, Lieferung, `link_host`). Wechselt der Host von `registry.gdi-de.org` zu `www.govdata.de`, geht ein Eintrag in
+  `published` oder `link_hidden` zurück nach `in_review`; die Freigabe wird geleert. Er kommt erst mit einem neuen Stapel von `govdata` und bestandener
+  Linkprüfung der neuen Adresse wieder zurück. Betroffen sind 684 veröffentlichte Einträge (29 mit WMS) und 2 313 in `link_hidden`. Bleibt der Host
+  gleich, bleibt der Eintrag veröffentlicht. Das gilt erst, wenn PR 1 in `main` ist und danach geerntet wird.
+- **Weitere Auflöser:** In den 20 häufigsten Paaren stehen nur zwei weitere Kandidaten: `doi.org` (F13) und `geoportal.sachsen.de/md` (F14).
+  `mobilithek.info` steht mit leerem ersten Pfadstück da, weil ihre Adressen hinter `#` oder `?` weitergehen; nach der Form ist das eine Seite der
+  Plattform, kein Auflöser [A].
+- **Grenze:** Die Liste zeigt nur die 20 häufigsten Paare; ein seltener Auflöser fällt darin nicht auf. Die Linkprüfung kennt für jeden geprüften
+  Link den Host am Ende der Weiterleitungen (`earthx_link_check.final_host`). So lassen sich Auflöser ohne Abruf finden (F15).
+
+**A12e-F12 — Freigaben bei Wechsel des Hosts:** 684 veröffentlichte Einträge (29 mit WMS) und 2 313 in `link_hidden` wechseln beim nächsten Harvest
+den Host ihres Links und gehen zurück nach `in_review`.
+1. So lassen: Ein neuer Host ist eine neue Entscheidung; sie kommen mit dem nächsten Stapel von `govdata` zurück **(Empfehlung)**
+2. Ein Wechsel von einem Maschinen-Endpunkt auf die Portalseite der eigenen Quelle behält die Freigabe (Lockerung der Regel in `_STAYS`)
+3. PR 1 erst nach einem Stapel mergen, der ohnehin ansteht, damit beides zusammen geprüft wird
+
+**A12e-F13 — `doi.org` (2 015 Einträge, keiner mit WMS):** Eine DOI leitet im Browser in der Regel auf die Landing Page des Datensatzes weiter.
+1. Bleibt „Source“, kein Auflöser im Sinn der Regel **(Empfehlung)**
+2. Auch `doi.org` wird nie „Source“; die DOI steht weiter als eigener Link (`cite-as`)
+
+**A12e-F14 — `geoportal.sachsen.de/md` (1 054 Einträge, 144 mit WMS):** Ich kann nicht sehen, ob die Adresse auf eine Seite oder auf XML führt
+(`adr/0002`). Bitte einen Eintrag öffnen.
+1. Er zeigt eine Seite: bleibt „Source“ **(Empfehlung, falls Seite)**
+2. Er zeigt XML: `geoportal.sachsen.de/md/` kommt in `_METADATA_RESOLVERS`
+
+**A12e-F15 — Auflöser über die Linkprüfung finden:** Der Block `a12e-links` zählt zusätzlich je Paar aus Host des Links und `final_host` der
+Linkprüfung, wo beide verschieden sind, die 20 häufigsten.
+1. Ja, als dritte Ausgabe `redirects.csv`, nur Hosts und Zahlen **(Empfehlung)**
+2. Nein, die Host-Liste reicht
+
 ### 10d.5 Fragen an Otto (A12e)
 
 **Antworten Ottos vom 03.12.2026:** F1 bis F6 je Option 1, wie gebaut. F7 hängt an Ottos Prüfung eines BEV-Eintrags: zeigt „Source“ eine Webseite,
