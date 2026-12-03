@@ -410,7 +410,7 @@ scp earthx:notfall-<datum>.* .
 
 ```powershell
 fc.exe /b E:\notfall-<datum>.tar.age F:\notfall-<datum>.tar.age
-docker run --rm -it -v ${PWD}:/p:ro -v C:\<checkout>\deploy:/d:ro alpine:3.22 sh -c 'apk add -q age bash coreutils tar && mkdir -p /etc/earthx && age -d /p/notfall-<datum>.tar.age | tar -x --no-same-owner -C /etc/earthx && ls -R /etc/earthx/secrets && env EARTHX_IMAGE_POSTGRES=pruefung EARTHX_IMAGE_APP=pruefung EARTHX_IMAGE_SEARCH=pruefung EARTHX_IMAGE_FRONTEND=pruefung bash /d/check-secrets.sh --owner root'
+docker run --rm -it -v ${PWD}:/p:ro -v C:\<checkout>\deploy:/d:ro alpine:3.22 sh -c 'apk add -q age bash coreutils tar && mkdir -p /etc/earthx && age -d /p/notfall-<datum>.tar.age | tar -x --no-same-owner -C /etc/earthx && ls -R /etc/earthx/secrets && env EARTHX_IMAGE_POSTGRES=pruefung EARTHX_IMAGE_APP=pruefung EARTHX_IMAGE_WORKER=pruefung EARTHX_IMAGE_SEARCH=pruefung EARTHX_IMAGE_FRONTEND=pruefung bash /d/check-secrets.sh --owner root'
 ```
 
 Erwartet: `fc` meldet keine Unterschiede; die Dateiliste entspricht dem Manifest; `all … checks passed`. Halbjährlich dazu die **Wiederherstellungscodes (S14)**: je Konto (Hetzner, Scaleway, GitHub, Registrar) ein Eintrag im Passwortmanager und das Papier vorhanden, beide mit demselben Stand, mindestens drei unbenutzte Codes; sonst beim Anbieter neu erzeugen und beides ersetzen.
@@ -570,7 +570,7 @@ Auswertung nach M6-05 §6.1; Ergebnis als Zeile in die Rückmeldung (Schritt 23)
    ```bash
    . /var/lib/earthx/release/current.env
    /srv/earthx/betrieb/deploy/release.sh status > /tmp/vorher.txt
-   /srv/earthx/betrieb/deploy/release.sh deploy "$EARTHX_RELEASE_COMMIT" "$EARTHX_IMAGE_POSTGRES" "$EARTHX_IMAGE_APP" "$EARTHX_IMAGE_SEARCH" "$EARTHX_IMAGE_FRONTEND" --probe-red; echo "exit $?"
+   /srv/earthx/betrieb/deploy/release.sh deploy "$EARTHX_RELEASE_COMMIT" "$EARTHX_IMAGE_POSTGRES" "$EARTHX_IMAGE_APP" "$EARTHX_IMAGE_WORKER" "$EARTHX_IMAGE_SEARCH" "$EARTHX_IMAGE_FRONTEND" --probe-red; echo "exit $?"
    /srv/earthx/betrieb/deploy/release.sh status | diff /tmp/vorher.txt - && echo unveraendert; rm /tmp/vorher.txt
    tail -n 1 /var/lib/earthx/release/history.log
    ```
@@ -674,7 +674,7 @@ Erwartet: 13 Zeilen `ok`. Eine Zeile `FEHLER`: kein Go-Live; `sudo iptables -S D
 
 ### 10.3 Go-Live: Sicherung (M6-08)
 
-Nach §10 Schritt 8 und **vor dem ersten Deploy (§10.1)**: `check-secrets.sh` verlangt ab M6-08 die Dateien der Sicherung, und `release.sh` (M6-07) startet ohne sie nicht. Plan: `docs/plans/m6/m6-08-sicherung.md` (§7 Rechte, §6 Werkzeug). Bucket-Name, Konto- und Application-ID stehen nur im Passwortmanager und in `compose.env`, nie im Repo oder Chat. Dauer geschätzt [A], aktive Arbeit rund 1,5 Stunden.
+Schritte 1–9 nach §10 Schritt 8 und **vor dem ersten Deploy (§10.1)**: `check-secrets.sh` verlangt ab M6-08 die Dateien der Sicherung, und `release.sh` (M6-07) startet ohne sie nicht. Schritte 10 und 11 **nach dem ersten Deploy**: Die Sicherung liest aus dem laufenden `postgres` (`docs/go-live.md` P5.1). Plan: `docs/plans/m6/m6-08-sicherung.md` (§7 Rechte, §6 Werkzeug). Bucket-Name, Konto- und Application-ID stehen nur im Passwortmanager und in `compose.env`, nie im Repo oder Chat. Dauer geschätzt [A], aktive Arbeit rund 1,5 Stunden.
 
 | # | Schritt | Wo | Dauer |
 |---|---|---|---|
