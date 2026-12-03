@@ -219,10 +219,10 @@ Die CSP bleibt berichtend; erzwungen wird erst mit M5-45. Kein Quelltext des Fro
 - **`deploy/proxy/check.sh`** leitet die Hosts im Container aus dem eingehängten Quelltext (`compose.check.yaml`, nur lesend) ab und prüft sie gegen die gelieferte Kopfzeile.
 - **Offen, nicht entschieden (nicht in diesem PR):** Quicklooks und Originale laden direkt vom Host der Quelle (D14: `new Image` und `fetch` mit CORS auf `href` aus dem STAC). Diese Hosts stehen im Katalog, nicht im Quelltext, und fehlen in der CSP; vor M5-45 braucht es eine Entscheidung (Frage in der Abschlussnachricht des PR).
 
-Prüflauf für Otto (nach dem Öffnen des PR; `<n>` = PR-Nummer):
+Prüflauf für Otto:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr <n> -Name m6-12-csp-hosts
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 510 -Name m6-12-csp-hosts
 ```
 
 <!-- local-check:m6-12-csp-hosts -->
