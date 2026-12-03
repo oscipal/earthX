@@ -52,6 +52,7 @@ import { clipAoiOf, useProcessingStore } from '../processingStore';
 import { flipIdOf } from '../layerFlip';
 import { layersForMap, viewLayerOf, viewShown } from '../viewLayer';
 import { outlinesOf } from '../mapImageHits';
+import { clickTargetOf } from '../mapImageInfo';
 import { viewLayersOf } from '../mapImageView';
 import { loadPixelOutline, shownViewOf, useAppStore } from '../store';
 import type { Bbox, StacItem, ToolMode } from '../types';
@@ -372,15 +373,19 @@ export default function MapView() {
     map.on('click', (e) => {
       const st = useAppStore.getState();
       if (st.toolMode !== 'none') return;
-      // A feature of a vector layer that is shown: its attributes open in the settings bar. A click that hits none leaves them (A4, F5).
-      const feature = vectorFeatureAt(map, e.point);
-      if (feature || st.featureHit) st.setFeatureHit(feature);
-      if (feature) return;
       const { lng, lat } = e.lngLat;
+      // The topmost layer that is shown and hits answers, and only it (A13, F5): a feature of a vector layer opens its attributes in the settings bar, a
+      // map image whose source offers the click asks it. A click that hits none leaves the bar, as before (A4, F5).
+      const target = clickTargetOf([...viewLayersOf(st), ...st.layers], vectorFeatureAt(map, e.point), lng, lat, map.getZoom());
+      st.chooseClickTarget(target);
+      if (target) return;
       // Toggle the frame under the cursor, among the scenes that are drawn.
       const hit = resultsOnMapOf(st).clickable.find((it) => pointInFootprint(lng, lat, it.geometry, it.bbox));
       if (hit) st.toggleSelected(hit.id);
     });
+
+    // A double click zooms the map and asks nothing: the question of its clicks is dropped (A13, F6).
+    map.on('dblclick', () => useAppStore.getState().dropImageAsk());
 
     return () => {
       readyRef.current = false;

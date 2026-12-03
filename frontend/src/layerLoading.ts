@@ -67,9 +67,9 @@ export function viewWaitsForMosaic(s: Pick<AppState, 'focusMode' | 'showDownload
   return passesOf(Object.entries(view.downloaded), view.groups).some((pass) => viewOfPass(view.dataset?.id ?? null, pass, s.mosaics).kind === 'pending');
 }
 
-// Whether anything the map draws is loading now, before any delay: a layer, or the view waiting for its mosaic. The busy toast
-// (`components/StatusBar.tsx`) shows it whether the layer manager is open or not.
-export const isMapLoading = (s: AppState): boolean => s.mapLoading.length > 0 || viewWaitsForMosaic(s);
+// Whether anything the map draws is loading now, before any delay: a layer, the view waiting for its mosaic, or the attributes a click on a map image
+// asked for (A13). The busy toast (`components/StatusBar.tsx`) shows it whether the layer manager is open or not.
+export const isMapLoading = (s: AppState): boolean => s.mapLoading.length > 0 || viewWaitsForMosaic(s) || !!s.imageAsk;
 
 export function setMapLoading(owners: readonly string[]): void {
   useAppStore.setState({ mapLoading: [...owners] });

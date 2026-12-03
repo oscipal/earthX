@@ -58,6 +58,9 @@ import { hasMapImagesResults, NO_MAP_IMAGES, type MapImagesState } from './mapIm
 import { layersToAdd } from './mapImageView';
 import { dropMapImages, loadMoreMapImages, retryMapImages, searchMapImages } from './mapImagesSearch';
 import { attributeRows, type AttributeRow } from './featureAttributes';
+import { layerShownName } from './layerName';
+import { askInfoAfterGap, cancelInfoQuestion } from './mapImageAsk';
+import { type ClickTarget, type InfoAnswer, type InfoPlace } from './mapImageInfo';
 import { fetchVectorStyle, styleOfLayer, vectorLayer, withVectorStyle } from './vector';
 import { bandLayerOf, isResultExpired, restyledTileUrl } from './resultLayer';
 import { buildTileUrl, footprintsFC } from './mapLayers';
@@ -447,6 +450,39 @@ function addToPanel(datasetId: string): boolean {
   useAppStore.setState({ addedDatasetIds });
   saveAddedDatasets(addedDatasetIds);
   return true;
+}
+
+// --- The attributes of a map image (A13b) ---
+
+// The click on a map image a question is asked for: the layer (its shown name stays with it, a picture of the search being no layer of the list), the
+// entry of the route and the place.
+export interface ImageAsk {
+  layerId: string;
+  name: string;
+  entryId: string;
+  place: InfoPlace;
+}
+
+// What came back: the ask and the answer, with the time a `busy` answer may be asked again (`null` otherwise).
+export interface ImageHit extends ImageAsk {
+  answer: InfoAnswer;
+  retryAt: number | null;
+}
+
+// Starts the question of `ask` (after the gap) and keeps the answer, unless the click was dropped or another one took the place of it meanwhile.
+function askImage(set: (partial: Partial<AppState>) => void, get: () => AppState, ask: ImageAsk): void {
+  askInfoAfterGap(ask.entryId, ask.place, (answer) => {
+    if (get().imageAsk !== ask) return;
+    // An answer takes the bar from the attributes of a vector as well.
+    set({ imageAsk: null, featureHit: null, imageHit: { ...ask, answer, retryAt: answer.kind === 'busy' ? Date.now() + answer.retryAfter * 1000 : null } });
+  });
+}
+
+// What a layer that goes away or is hidden ends: the question for it and the attributes of it.
+function endedImage(s: Pick<AppState, 'imageAsk' | 'imageHit'>, layerId: string): Partial<AppState> {
+  const asked = s.imageAsk?.layerId === layerId;
+  if (asked) cancelInfoQuestion();
+  return { ...(asked ? { imageAsk: null } : {}), ...(s.imageHit?.layerId === layerId ? { imageHit: null } : {}) };
 }
 
 // A layer id prefix, unique per call: the clock alone gives two pins within one
@@ -1775,6 +1811,11 @@ export interface AppState {
   layers: MapLayer[]; // pinned images (top of list = top of map)
   // The feature of a vector layer the last click hit, with its attributes as text; `null` while none is chosen.
   featureHit: { layerId: string; rows: AttributeRow[] } | null;
+  // What the source of a map image answered to the last click on it (A13b): the bar shows it like the attributes of a vector. It stays until the next
+  // answer or a click that hits nothing; `retryAt` (ms) is the time a `busy` answer may be asked again.
+  imageHit: ImageHit | null;
+  // The click on a map image whose question waits or is on its way; the busy toast says "Loading data" while it lasts (`layerLoading.ts`).
+  imageAsk: ImageAsk | null;
   // How many of `layers` lie above the entry "Results" (`resultsEntry.ts`, NM4-59): 0 is on top.
   resultsAt: number;
   // The layer whose scenes `selectLayer` put into the full-resolution view. While
@@ -2043,6 +2084,15 @@ export interface AppState {
   showVectorLayer: (collection: Collection) => Promise<void>;
   // The attributes of the feature a click on the map hit, or `null` for a click that hit none (A4, F5): the settings bar shows them.
   setFeatureHit: (hit: { layerId: string; properties: Record<string, unknown> } | null) => void;
+  // A click on the map was taken by `target` (the topmost layer that hit, `mapImageInfo.ts::clickTargetOf`), or by nothing (A13, F5). A feature of a
+  // vector opens its attributes; a map image asks its source, after the gap, and the bar that is open stays until the answer; nothing closes both.
+  chooseClickTarget: (target: ClickTarget | null) => void;
+  // Asks the source for the same place again ("Retry").
+  retryImageInfo: () => void;
+  // Closes the attributes of a map image and drops the question that is on its way.
+  closeImageHit: () => void;
+  // Drops the question that waits or is on its way, as a double click does (it zooms and asks nothing).
+  dropImageAsk: () => void;
   // Marks the result layers whose job's results are about to go (M4-13c-5).
   expireResultLayers: (now: number) => void;
   // The result layers of deleted jobs (`until`: job to the end of its day, in ms): locked while the day lasts, gone
@@ -2235,6 +2285,8 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   layers: [],
   featureHit: null,
+  imageHit: null,
+  imageAsk: null,
   resultsAt: 0,
   viewLayerId: null,
   viewOfLayer: false,
@@ -2725,6 +2777,31 @@ export const useAppStore = create<AppState>((set, get) => ({
     await loadVectorStyle(set, get, layer.id, collection.id);
   },
   setFeatureHit: (hit) => set({ featureHit: hit ? { layerId: hit.layerId, rows: attributeRows(hit.properties) } : null }),
+  chooseClickTarget: (target) => {
+    if (target?.kind === 'image') {
+      const ask: ImageAsk = { layerId: target.layer.id, name: layerShownName(target.layer), entryId: target.entryId, place: target.place };
+      set({ imageAsk: ask });
+      askImage(set, get, ask);
+      return;
+    }
+    cancelInfoQuestion();
+    set({ imageAsk: null, imageHit: null, featureHit: target ? { layerId: target.layerId, rows: attributeRows(target.properties) } : null });
+  },
+  retryImageInfo: () => {
+    const hit = get().imageHit;
+    if (!hit) return;
+    const ask: ImageAsk = { layerId: hit.layerId, name: hit.name, entryId: hit.entryId, place: hit.place };
+    set({ imageAsk: ask });
+    askImage(set, get, ask);
+  },
+  closeImageHit: () => {
+    cancelInfoQuestion();
+    set({ imageAsk: null, imageHit: null });
+  },
+  dropImageAsk: () => {
+    cancelInfoQuestion();
+    set({ imageAsk: null });
+  },
   // Pins a derived picture at the top of the list.
   pinDerivedLayer: (input) => {
     const s = get();
@@ -2832,6 +2909,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     set((s) => ({
       layers: s.layers.filter((l) => l.id !== id),
       ...(s.featureHit?.layerId === id ? { featureHit: null } : {}),
+      ...endedImage(s, id),
       resultsAt: resultsAtAfterRemoving(s.layers, s.resultsAt, (l) => l.id !== id),
       ...(s.resultViewLayerId === id ? { resultViewLayerId: null } : {}),
     })),
@@ -2867,6 +2945,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     set((s) => ({
       layers: s.layers.map((l) => (l.id === id ? { ...l, visible: !l.visible } : l)),
       ...(s.featureHit?.layerId === id ? { featureHit: null } : {}),
+      ...endedImage(s, id),
     })),
   // The opacity is part of what the settings of a layer keep with "Save": while they are open it is set aside once (NM4-54, Otto, 1.11.2026).
   setLayerOpacity: (id, opacity) =>
