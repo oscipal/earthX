@@ -136,7 +136,7 @@ Spalten:
 | Z10 | **Überwachung**: healthchecks.io, Better Stack, ntfy.sh | wie Z7; Bekanntgabe ins Ausland | nicht geprüft: https://healthchecks.io/privacy/, https://betterstack.com/dpa, https://docs.ntfy.sh/privacy/ | Sperre | keine Daten von Nutzern bei den Diensten (`adr/0042` §6.5) [A]; Zeile in `/privacy` nur, wenn der Rechtsrat es verlangt | R6, O11: AV-Vertrag nötig, wenn nur Checknamen, Zeitpunkte und die Adresse des Servers übertragen werden? |
 | Z11 | **GitHub** (Repo, Images, Harvest-App) | — | nicht geprüft: https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement | — | keine Daten von Nutzern der Plattform [A]; der Link `/source` führt Besucher zu GitHub (eigene Handlung des Besuchers) | R6: nur Bestätigung |
 | Z12 | **Kacheln fremder Anbieter im Browser** (B5–B7): Esri, OpenFreeMap, Amazon; Übermittlung der IP, teils in die USA | DSG Art. 16, 17, 19 [S]; DSGVO Art. 6, 44 ff. [S] | nicht geprüft | Sperre | S7 = 1: je Anbieter in `/privacy` mit Zweck, Empfänger, Staat; Tooltip der Basemap nennt die Herkunft schon (`basemaps.ts`) | R4: Rechtsgrundlage (berechtigtes Interesse oder Einwilligung) und Übermittlung in die USA (Garantie, Staatenliste) |
-| Z13 | **CSP: Host des Reliefs ergänzen** (`s3.amazonaws.com` in `img-src`/`connect-src`) | — (Technik; Folge von S7 = 1) | `deploy/proxy/Caddyfile` [P] | M5-45 | Zeile in der CSP des Proxys; Teil B oder M5-45, je nachdem, was zuerst kommt | — |
+| Z13 | **CSP: Host des Reliefs ergänzen** (`s3.amazonaws.com` in `img-src`/`connect-src`) | — (Technik; Folge von S7 = 1) | `deploy/proxy/Caddyfile` [P] | M5-45 | Zeile in der CSP des Proxys; Teil B oder M5-45, je nachdem, was zuerst kommt. **Umgesetzt** als eigener kleiner PR, siehe §6.1a | — |
 | Z14 | **Speichern im Browser** (B10) | FMG Art. 45c [S]; ePrivacy-RL Art. 5 Abs. 3 über nationales Recht [S] | nicht geprüft: fedlex SR 784.10; eur-lex 2002/58 | Sperre | Abschnitt in `/privacy`: Schlüssel, Zweck, kein Versand, Löschen über den Browser; kein Banner, solange nur Einstellungen und eigene Jobs gespeichert sind [A] | R8: Fallen Einstellungen, Jobliste und Permalink-Schlüssel unter „unbedingt erforderlich“? |
 | Z15 | **Log-Fristen** (B1: 7 Tage, Journal 14 Tage) | DSG Art. 6 Abs. 4 (Löschen, wenn nicht mehr nötig) [S]; O9 | nicht geprüft | Sperre | gebaut (M6-04, M6-09); in `/privacy` nennen | R4 (mit O9) |
 
@@ -208,6 +208,38 @@ Stufe B, zwei PRs, beide nach Ottos Auftrag. Name nach außen „Munin.earth“ 
 | CSP | `deploy/proxy/Caddyfile` | `https://s3.amazonaws.com` in `img-src` und `connect-src` (Z13) |
 | Tests | `backend/tests/compose/test_proxy.py`, neuer `test_legal_pages.py`, `check.sh` | Gleichlauf: jeder Pfad aus `vite.config.ts` liegt in genau einer Gruppe der Grenzen; Seiten maskieren Markup; `429` mit `Retry-After` nach N+1 Anfragen; schreibende Pfade unter `public` verlangen Basic Auth, lesende nicht; `/source` zeigt auf den Commit |
 | Handbuch | `docs/betrieb.md` §10.6 (neu) | Go-Live §7 |
+
+### 6.1a Z13 umgesetzt: Hosts des Frontends in der CSP (eigener PR, Stufe B)
+
+Die CSP bleibt berichtend; erzwungen wird erst mit M5-45. Kein Quelltext des Frontends ändert sich.
+
+- **Ermittelt** aus den String-Literalen in `frontend/src` (ohne Tests und Fixtures): Satellit (`server.arcgisonline.com`, Kachelvorlage), OpenFreeMap (`tiles.openfreemap.org`: Vektorkacheln, Styles, Glyphen, Sprites; alles auf einem Host) und das Relief samt 3D-Gelände (`s3.amazonaws.com`, Kachelvorlage). MapLibre lädt Kacheln, Styles, Glyphen und Sprites per `fetch`, deshalb steht jeder Host in `connect-src`; Hosts mit Kachelvorlage stehen zusätzlich in `img-src`, wie bei den beiden anderen. Schriften der Seite liegen im eigenen Bundle (`font-src 'self'`).
+- **Ergänzt:** `https://s3.amazonaws.com` in `img-src` und `connect-src` des Caddyfile.
+- **Nur Links, kein Laden:** `deploy/proxy/csp-no-load-hosts.txt` (doi.org, github.com, openfreemap.org, openmaptiles.org, www.openstreetmap.org, dazu die URL-Basen `local` und `localhost`). Ein neuer Host im Quelltext, der weder in der CSP noch dort steht, macht `backend/tests/compose/test_proxy_csp_hosts.py` rot; ebenso ein Host in der CSP, den das Frontend nicht mehr nutzt.
+- **`deploy/proxy/check.sh`** leitet die Hosts im Container aus dem eingehängten Quelltext (`compose.check.yaml`, nur lesend) ab und prüft sie gegen die gelieferte Kopfzeile.
+- **Offen, nicht entschieden (nicht in diesem PR):** Quicklooks und Originale laden direkt vom Host der Quelle (D14: `new Image` und `fetch` mit CORS auf `href` aus dem STAC). Diese Hosts stehen im Katalog, nicht im Quelltext, und fehlen in der CSP; vor M5-45 braucht es eine Entscheidung (Frage in der Abschlussnachricht des PR).
+
+Prüflauf für Otto (nach dem Öffnen des PR; `<n>` = PR-Nummer):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr <n> -Name m6-12-csp-hosts
+```
+
+<!-- local-check:m6-12-csp-hosts -->
+```powershell
+# M6-12 Z13: die Caddyfile des Branches mit Caddy gegen Stand-ins; die CSP-Zeilen gegen die Hosts des Frontends.
+$previous = $ErrorActionPreference
+$ErrorActionPreference = 'Continue'
+$lines = & docker compose -f deploy/proxy/compose.check.yaml run --rm --no-deps check 2>&1 | ForEach-Object { "$_" }
+$code = $LASTEXITCODE
+$ErrorActionPreference = $previous
+$lines | Set-Content -Path (Join-Path $out 'proxy-check.txt') -Encoding UTF8
+$lines | Where-Object { $_ -match 'CSP' -or $_ -match '^FEHLER ' -or $_ -match '^alles ok|Abweichung' } | ForEach-Object { Write-Host $_ }
+if ($code -ne 0) { throw "Pruefung des Proxys mit Exit $code; Einzelheiten in proxy-check.txt" }
+```
+<!-- /local-check -->
+
+Erwartet: die Zeile `ok      CSP: alle 3 Hosts des Frontends stehen in connect-src, Kachel-Hosts auch in img-src`, dazu die CSP-Zeilen je Pfad, zuletzt `alles ok`.
 
 ### 6.2 Werte im Impressum
 
