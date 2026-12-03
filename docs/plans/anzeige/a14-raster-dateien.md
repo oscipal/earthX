@@ -14,7 +14,7 @@
   - Unverändert bleiben `backend/`, `frontend/`, `scripts/`, Migrationen, Registry, Profile, Fixtures, `adr/0039`, die
     Pläne A2, A4, A12, A13, der Leitfaden, `.github/`, `.claude/` und `CLAUDE.md`.
   - Die Aufgaben in §10 sind Stufe B, A14e ist Stufe C.
-- **Status:** Entwurf, offen (Claude, 03.12.2026). Fragen F1–F12 in §13, alle beantwortet (Otto, 03.12.2026; F11 geändert); O1 beantwortet: ein gemeinsamer Deckel `EARTHX_DISPLAY_STORE_CAP_GB` (§13a). Ergebnis des Prüflaufs `a14-bestand` in §2.5. Draft-PR [#514](https://github.com/oscipal/earthX/pull/514).
+- **Status:** Entwurf, offen (Claude, 03.12.2026). Fragen F1–F12 in §13, alle beantwortet (Otto, 03.12.2026; F11 geändert), F13 offen; O1 beantwortet: ein gemeinsamer Deckel `EARTHX_DISPLAY_STORE_CAP_GB` (§13a). Ergebnis des Prüflaufs `a14-bestand` in §2.5. Draft-PR [#514](https://github.com/oscipal/earthX/pull/514).
 - **Grundlage:**
   - `ENTSCHEIDUNGEN_2026-09-18.md` §2 (AOI-Zuschnitt über partielle COG-Reads, zweistufige Anzeige, Darstellung mit
     „Apply“, Download des AOI-Zuschnitts), §4, §5; `KLAERUNGEN.md` B8 (mit Nachtrag zum Objektspeicher), B9, B10, B11
@@ -69,8 +69,10 @@ Belegstufen wie in `adr/0039`:
    nach Prüfung der Fassung (`adr/0032` §5.3, Nachtrag 01.12.2026). Grenze 2 GB je Datei (F3). **Deckel für alles
    unter `display/`, Vektor und Raster zusammen (F12, O1, Otto): lokal 10 GB, auf dem Server 300 GB**, als ein Wert
    der Instanz (`EARTHX_DISPLAY_STORE_CAP_GB`, kommt mit der Vektor-Session). Gemessen: rund
-   **10 s je GB** Wandlung mit 4 Kernen, Kopie 0,8–0,9-mal so groß wie die Quelle (synthetisch). Engpass sind
-   Download und Last an der Quelle, nicht Rechnen oder Speicher.
+   **10 s je GB** Wandlung mit 4 Kernen, Kopie 0,8–0,9-mal so groß wie die Quelle (synthetisch). Bekannte Größen
+   (§4.5): 1 117 Dateien bis 2 GB mit zusammen 32 GB, 1 037 davon unter 10 MB; ein typischer Lauf belegt rund 2 GB,
+   die 8 Dateien von 1–2 GB allein schon mehr als den lokalen Deckel. Lokal ist der Speicher der Engpass, auf dem
+   Server Download und Last an der Quelle.
 5. **Prüfung (§5):** wie A2/A3/A4: Probe im Harvest (HEAD und die ersten 16 KB), Job im Worker (lesen bzw. kopieren,
    dann Prüfung der Werte im Kern wie A4 F3), Stapel, Stichprobe, Freigabe nach `display_rules.yaml` ohne neue Regel.
    Zwei neue Tabellen statt einer Änderung von Migration 044 (die ist additiv festgeschrieben).
@@ -440,8 +442,8 @@ und der PowerShell-Teil (keine Datenbank mit Inhalt und kein PowerShell in der S
 ### 2.5 Ergebnis [M, Ottos Lauf 03.12.2026]
 
 Lauf von PR 514 auf Stand 976b336, alle fünf Ausgaben ohne Fehler: `bestand.csv` 97 Zeilen, `groessen.csv` 40,
-`hosts.csv` 32, `vielfach.csv` 9, `zip.csv` 0. **`groessen.csv` liegt dem Plan nicht vor** (nicht mitgeschickt);
-die Größen in §4.5 bleiben deshalb Schätzung, bis sie nachgereicht ist.
+`hosts.csv` 32, `vielfach.csv` 9, `zip.csv` 0. `groessen.csv` kam nachgereicht und ist in §4.5
+ausgewertet.
 
 **Lesart:** `bestand.csv` zählt je Zeile die Einträge mit dieser Kombination aus Format, Endung, Lizenz, Quelle und
 Zustand. Ein Eintrag mit mehreren Ressourcen verschiedener Endung steht in mehreren Zeilen; die Summen je Gruppe (TIFF
@@ -511,8 +513,8 @@ Raster-Endung.
    (§3.5).
 6. **HDF, GRIB, Zarr** sind zu wenige für einen eigenen Weg; sie ruhen weiter (§3.4).
 7. **Last und Läufe:** Mit `per_run` 50 braucht schon der veröffentlichte Teil ohne ZIP und Scheinlinks (525) gut zehn
-   Läufe; `max_per_host` 500 (`display_rules.yaml`) greift erst danach. Der Deckel von lokal 10 GB reicht für die 525
-   nur, wenn die Kopien im Mittel unter rund 19 MB bleiben; ob das so ist, zeigt `groessen.csv`.
+   Läufe; `max_per_host` 500 (`display_rules.yaml`) greift erst danach. Ob der lokale Deckel von 10 GB für einen Lauf
+   reicht, steht in §4.5: meist ja, außer der Lauf trifft die wenigen großen Dateien.
 8. **Reihenfolge:** Nach Zahl (`adr/0039` F13) läge NetCDF vorn (1 846 gegen 1 736 Einträge), aber A14c erreicht
    nur rund 90 davon. Otto: A14b vor A14c (§10).
 
@@ -653,16 +655,57 @@ Kerne, synthetische Daten (Sinusmuster mit Rauschen), Quelle GeoTIFF in Streifen
 - **Neue Fassung:** neue Kopie unter neuem Präfix; der Block wechselt erst nach bestandener Prüfung; die alte läuft ab.
 - **Direkte Blöcke** haben keine Dateien; nur ihre Fassung wird je Lauf mit `HEAD` bestätigt.
 
-### 4.5 Kosten [A, Preise S]
+### 4.5 Kosten [M, Ottos Lauf 03.12.2026; Rest A, Preise S]
 
-| Posten | TIFF-Profil (608 wartend) | NetCDF (1 761 sichtbar) |
+**Größen aus `groessen.csv`.** Gezählt sind Dateien (Ressourcen), nicht Einträge, über alle vier Zustände. Die Größe ist
+die Angabe der Quelle in ihrer Rohantwort, keine Messung; MB = 10⁶ Byte.
+
+| TIFF-Profil, Größe laut Quelle | Dateien | zusammen | davon K1–K4 (anzeigbar) |
+|---|---|---|---|
+| unter 10 MB | 1 041 | 2,4 GB | 1 037 Dateien, 2,4 GB (Mittel 2,3 MB) |
+| 10–100 MB | 31 | 1,0 GB | 31, 1,0 GB |
+| 100 MB–1 GB | 41 | 18,3 GB | 41, 18,3 GB |
+| 1–2 GB | 10 | 13,6 GB | 8, 10,8 GB |
+| 2–10 GB | 22 | 66,2 GB | 22, 66,2 GB → `too_large` (F3) |
+| über 10 GB | 1 | 21,8 GB | 1 → `too_large` (F3) |
+| unbekannt | 1 247 | — | 1 165 |
+| **zusammen** | **2 393** | **123,2 GB bekannt** | **bis 2 GB: 1 117 Dateien, 32,4 GB** |
+
+- Die bekannten Größen sind stark schief: 93 % der Dateien liegen unter 10 MB, aber 49 Dateien von 100 MB bis 2 GB
+  tragen 29 GB der 32 GB. Mittel 29 MB, typische Datei 2–3 MB.
+- Nur K1/K2: 1 067 Dateien bis 2 GB mit 22,6 GB; die K3/K4-Dateien sind groß (40 GB über 2 GB).
+- 1 247 Dateien (52 %) ohne Angabe; 1 100 davon K2. Ob sie wie die bekannten verteilt sind, weiß erst die Probe.
+- **NetCDF:** 73 946 von 73 964 Dateien ohne Angabe (die BSH-Reihen, §3.5). Bekannt: 11 Dateien bis 2 GB (0,4 GB)
+  und 7 von 2–10 GB (30,8 GB, `too_large`). A14c kopiert ohnehin nur einen Schritt (0,2–1 MB, `adr/0029` §4).
+
+| Posten | TIFF-Profil | NetCDF (A14c, rund 90 Einträge) |
 |---|---|---|
-| Speicher | Kopie 0,8–1,3 × Quelle; **bei 200 MB im Mittel rund 100–160 GB**; unbekannt, bis `groessen.csv` vorliegt | ein Schritt je Eintrag, 0,2–1 MB (`adr/0029` §4) → unter 2 GB |
-| erster Download | eine volle Datei je Kopie, bei 200 MB im Mittel rund 120 GB; direkte Blöcke: 16 KB | je Eintrag 8–9 Range-Anfragen und rund 1 MB (`adr/0029` §4), ohne Range die ganze Datei (130–200 MB) |
-| laufend | 1 `HEAD` je 30 Tage, neue Kopie nur bei neuer Fassung | wie links; neue Schritte ändern die Fassung täglich bei laufenden Reihen (F7) |
-| Rechnen | ≈ 10 s/GB mit 4 Kernen → 608 × 200 MB in rund 20 min | vernachlässigbar |
+| Speicher | Kopie 0,8–1,3 × Quelle; **bekannter Bestand bis 2 GB: 26–42 GB**; mit den unbekannten, wenn sie gleich verteilt sind, etwa das Doppelte | ein Schritt je Eintrag, 0,2–1 MB → unter 0,1 GB |
+| erster Download | eine volle Datei je Kopie: 32 GB bekannt; direkte Blöcke: 16 KB | je Eintrag 8–9 Range-Anfragen und rund 1 MB, ohne Range die ganze Datei |
+| laufend | 1 `HEAD` je 30 Tage, neue Kopie nur bei neuer Fassung | wie links; neue Schritte ändern die Fassung bei laufenden Reihen (F7) |
+| Rechnen | ≈ 10 s/GB mit 4 Kernen → 32 GB in rund 5–6 min | vernachlässigbar |
 | Egress der Plattform | wie heutige Raster-Kacheln, 20–80 KB je Kachel | wie links |
-| Läufe | `per_run` 50 → rund 13 Läufe; Budget je Host zusätzlich | `per_run` 200 (§5.1) → rund 9 Läufe |
+| Läufe | `per_run` 50; die 525 Kandidaten in `published` (§2.5) in gut zehn Läufen | `per_run` 200 → ein Lauf |
+
+**Reicht der lokale Deckel von 10 GB für einen Lauf?** Ein Lauf legt höchstens 50 Raster-Aufträge an (`per_run`).
+
+| Fall | Quelle | Kopie (× 0,8–1,3) | passt in 10 GB? |
+|---|---|---|---|
+| typisch: 50 Dateien wie der bekannte Bestand (Mittel 29 MB) | 1,5 GB | 1,2–1,9 GB | ja, etwa fünf solche Läufe, bevor Kopien ablaufen |
+| nur kleine (unter 10 MB, Mittel 2,3 MB) | 0,1 GB | 0,1–0,15 GB | ja |
+| der Lauf trifft alle 8 anzeigbaren Dateien von 1–2 GB | 10,8 GB | 8,6–14 GB | **nein**, schon diese 8 allein |
+| ungünstigster Fall: 50 × 2 GB | 100 GB | 80–130 GB | nein |
+
+- **Ergebnis:** Für einen gewöhnlichen Lauf reicht der Deckel, mit viel Abstand. Er reicht nicht, wenn ein Lauf an die
+  großen Dateien gerät: die 49 Dateien von 100 MB bis 2 GB (29 GB) passen lokal nie alle, die 8 von 1–2 GB allein
+  schon nicht. Den ganzen bekannten Bestand (26–42 GB als Kopie) zeigt die lokale Instanz nie auf einmal, der Server
+  (300 GB, zusammen mit den Vektoren) schon.
+- **Der Lauf scheitert daran nicht:** Der Deckel wird je Auftrag geprüft (Stand plus Quellgröße des neuen Auftrags).
+  Ein großer wartet mit `store_full`, kleinere dahinter laufen weiter, solange Platz ist; der Bericht nennt Stand und
+  Deckel. Ohne bekannte Größe zählt die Größe aus `HEAD` der Probe; fehlt auch die, bricht der Download beim Deckel ab
+  wie bei der Grenze F3.
+- **Was offen bleibt:** In welcher Reihenfolge ein Lauf die Aufträge anlegt, entscheidet, ob lokal wenige große oder
+  viele kleine Kopien Platz bekommen. Das ist F13.
 
 - Zusammen mit den Vektoren (bis 300 GB, `adr/0039` §9) bleibt alles unter 1 TB; das ist bei Hetzner im Grundpreis
   [S]. Lokal (Garage) kostet es nichts. Den Preis über 1 TB fragt Otto vor A4/A6 bei Hetzner (`adr/0042` O-K3).
@@ -958,8 +1001,8 @@ fremden Binärdateien oder Entscheidungen Opus; Review mit `reviewer` (Opus, hig
 
 ## 11. Risiken und Grenzen
 
-- **Unbekannte Größen:** Ein großer Teil der Quellen nennt keine Größe [A]; erst die Probe misst. Der
-  gemeinsame Deckel (10 GB lokal, 300 GB Server) und Grenze F3 fangen das ab.
+- **Unbekannte Größen:** 1 247 von 2 393 Dateien im TIFF-Profil (52 %) und fast alle NetCDF-Dateien nennen keine
+  Größe (§4.5); erst die Probe misst. Der gemeinsame Deckel (10 GB lokal, 300 GB Server) und Grenze F3 fangen das ab.
 - **Platz auf Ottos Rechner:** 33 GB frei (Otto, 03.12.2026). Garage, Docker-Images, Postgres und die Arbeitsordner
   des Workers teilen ihn. Vektor- und Raster-Kopien zusammen sind auf 10 GB gedeckelt (F12, O1).
 - **Fremde Binärdateien:** TIFF, NetCDF und ZIP aus dem Netz werden von GDAL bzw. `h5py` geparst. Das geschieht nur im
@@ -984,7 +1027,7 @@ fremden Binärdateien oder Entscheidungen Opus; Review mit `reviewer` (Opus, hig
 
 - **Entscheidungslog:** eine Zeile für diesen Entwurf (offen).
 - **Nach den Antworten:** Nachträge in `adr/0039` (§6.2, §10.2), Plan A2 §5, Plan A12 §2.2, Leitfaden §2.
-- **Nach `a14-bestand`:** Auswertung in §2.5; `groessen.csv` fehlt noch für §4.5.
+- **Nach `a14-bestand`:** Auswertung in §2.5, Größen in §4.5.
 - **M6:** Speicher für `display/` im Hetzner Object Storage zählt mit; Preis über 1 TB (`adr/0042` O-K3).
 
 ---
@@ -1061,6 +1104,14 @@ entscheiden (Empfehlung), 2. gleich in A14a über den Vektor-Import, 3. nie.
 `EARTHX_DISPLAY_STORE_CAP_GB` (10 in `docker-compose.yml`, 300 in `compose.prod.yaml`); Raster-Kopien zählen mit
 (§4.5). Inhaltlich bleibt F12 gleich. Die Optionen waren: 1. 300 GB
 (Empfehlung), 2. kein Deckel, 3. 100 GB.
+
+**F13 — Reihenfolge der Raster-Aufträge in einem Lauf (§4.5)?** Lokal passen die 8 Dateien von 1–2 GB nicht
+zusammen in den Deckel, Hunderte kleine schon.
+1. Kleine zuerst: Der Schritt legt die Aufträge eines Laufs nach der Größe aus `HEAD` an, aufsteigend, ohne Größe
+   zuletzt; auf beiden Instanzen gleich, keine neue Einstellung **(Empfehlung)**: lokal zeigt die Abnahme viele
+   Einträge, auf dem Server ändert es nur die Reihenfolge.
+2. Reihenfolge wie die Warteschlange heute; große Dateien belegen lokal den Platz, bis sie ablaufen.
+3. Lokal eine kleinere Grenze je Datei (z. B. 500 MB) als weiterer Wert der Instanz.
 
 ### 13a. Punkt aus F12
 
