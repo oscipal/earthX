@@ -528,8 +528,20 @@ Eine Grenze für Massenabrufe aus WFS der GDI-DE ist nicht belegt [S]. Gegenmitt
 ## 9. Bestand zählen: `a4b-bestand` (nur lesend)
 
 - **Was der Block tut:**
-  - Er liest die lokale Datenbank mit dem Code von `main` im Image des Dienstes `worker` (`docker compose run --rm
-    --no-deps`, Verbindung `read_only`).
+  - Er liest die lokale Datenbank im Dienst `harvest-display`, mit dessen Image und Mounts (`docker compose --profile
+    harvest run --rm --no-deps -T`, Verbindung `read_only`).
+  - **Warum dieser Dienst (Berichtigung 03.12.2026, Ottos erster Lauf):** Die Profile unter
+    `backend/catalog/profiles/display/` kommen nicht ins Image. `backend/Dockerfile` kopiert aus `catalog/` nur
+    einzelne Dateien und Ordner, darunter `display_rules.yaml`, `sources` und `licenses`, nicht aber `profiles`. Im Image
+    `worker` warf `read_display_profiles` deshalb „display: the directory cannot be read (FileNotFoundError)“.
+    - Der Harvest liest die Profile aus dem Checkout: Der Dienst `harvest-display` in `docker-compose.yml` bindet
+      `./backend/catalog/profiles/display` schreibgeschützt nach `/app/catalog/profiles/display` ein, ebenso
+      `display_rules.yaml`, `onboarding.yaml` und `blocked.yaml`.
+    - Dort sucht der Code: `DISPLAY_PROFILES_DIR = PROFILES_DIR / "display"` (`backend/earthx/catalog/display_profiles.py`)
+      mit `PROFILES_DIR = …/catalog/profiles` neben dem Paket (`backend/earthx/catalog/profiles.py`), im Image also
+      `/app/catalog/profiles/display`.
+    - Der Block nimmt denselben Dienst, damit Erkennung und Regeln dieselben sind wie im Lauf.
+    - Der einzige zusätzliche Mount ist `$out` nach `/run`, für die Ausgabe.
   - Er ruft keine Quelle ab, startet keinen Dienst und wendet keine Migration an (`docs/lokale-pruefung.md`).
   - Erkannt wird mit der echten Erkennung der Profile (`recognise`), denn die SQL-Näherung aus `a4-zaehlung` traf
     `vector-service` nicht (`a4-vektor.md` §12). Die Lizenz kommt aus `terms.yaml` des Images.
@@ -704,8 +716,8 @@ if __name__ == '__main__':
         main(connection)
     print('Fertig.')
 '@
-Write-Host 'Zaehle mit dem Code von main im Image worker (nur lesend, keine Quelle) ...'
-$script | docker compose run --rm --no-deps -T -v "${out}:/run" --entrypoint python worker - /run
+Write-Host 'Zaehle im Dienst harvest-display mit dessen Mounts der Profile (nur lesend, keine Quelle) ...'
+$script | docker compose --profile harvest run --rm --no-deps -T -v "${out}:/run" --entrypoint python harvest-display - /run
 if ($LASTEXITCODE -ne 0) { throw "Zaehlung endete mit Exit-Code $LASTEXITCODE" }
 foreach ($name in @('wege.csv', 'dienste.csv', 'hosts.csv', 'bloecke.csv', 'importe.csv')) {
     $path = Join-Path $out $name
@@ -834,7 +846,7 @@ alle acht CSV anhängen.
 `display_search.py`, `display_store.py`, Migrationen 042–047; `backend/catalog/display_rules.yaml`,
 `backend/catalog/profiles/display/vector-service.yaml`; `frontend/src/vector.ts`, `aoiClip.ts`, `store.ts`,
 `components/DataCatalogue.tsx`, `ControlPanel.tsx`, `ResultsPanel.tsx`, `MapImagesList.tsx`; `frontend/package.json`;
-`docker-compose.yml` (Dienst `worker`).
+`docker-compose.yml` (Dienste `worker`, `harvest-display`); `backend/Dockerfile`; `backend/earthx/catalog/profiles.py`.
 
 **Außerhalb [P\* bzw. S, abgerufen am 03.12.2026]:**
 
