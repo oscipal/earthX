@@ -252,6 +252,11 @@ class TestBandsTxtMatchesTheFiles:
                     if form == "multi_band":
                         assert {row[5] for row in rows} == {"20"}
 
+    def test_head_names_the_platform_by_its_public_name(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("EARTHX_PUBLIC_NAME", "Probe.Name")
+        with _zip(ALL) as archive:
+            assert archive.read("exports/BANDS.txt").decode().splitlines()[0] == "Probe.Name band list"
+
     def test_head_names_the_layout_the_common_resolution_and_the_notes(self) -> None:
         with _zip(ALL, form="multi_band", common=20, bands_notes=["Note: scenes were reprojected."]) as archive:
             head = archive.read("exports/BANDS.txt").decode().split("\n\n")[0].splitlines()

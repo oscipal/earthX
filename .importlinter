@@ -363,6 +363,7 @@ allow_indirect_imports = True
 ; listed here.
 source_modules =
     earthx.logging
+    earthx.public_name
     earthx.catalog
     earthx.adapters
     earthx.readers
@@ -422,6 +423,7 @@ type = forbidden
 allow_indirect_imports = True
 source_modules =
     earthx.logging
+    earthx.public_name
     earthx.gateway
     earthx.catalog
     earthx.adapters

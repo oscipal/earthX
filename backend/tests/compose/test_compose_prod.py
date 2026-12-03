@@ -551,6 +551,12 @@ def test_the_token_is_required_apart_from_the_display_name() -> None:
         _interpolate(_environment("api")["EARTHX_USER_AGENT"], {"EARTHX_PUBLIC_NAME": "Name", "EARTHX_DOMAIN": "x.invalid"})
 
 
+@pytest.mark.parametrize("name", ["api", "tiler", "worker"])
+def test_the_services_that_write_texts_for_users_get_the_display_name(name: str) -> None:
+    """The title of a dataset's page, BANDS.txt and the methods text name the platform (M6, public name)."""
+    assert _environment(name)["EARTHX_PUBLIC_NAME"] == "${EARTHX_PUBLIC_NAME:?the display name of the platform (M6-11)}"
+
+
 def test_the_proxy_gets_the_name_and_the_token() -> None:
     assert {"EARTHX_PUBLIC_NAME", "EARTHX_CRAWLER_AGENT"} <= set(PROD["proxy"]["environment"])
 

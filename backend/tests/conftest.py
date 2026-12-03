@@ -216,6 +216,12 @@ def no_network(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 
 
 @pytest.fixture(autouse=True)
+def no_public_name(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Texts name the internal platform unless a test sets EARTHX_PUBLIC_NAME, whatever the shell it runs in has set."""
+    monkeypatch.delenv("EARTHX_PUBLIC_NAME", raising=False)
+
+
+@pytest.fixture(autouse=True)
 def no_read_limit_left_over() -> Iterator[None]:
     """Take the counter per host a tiler app set for its process away after each test (M5-36 §5.2).
 
