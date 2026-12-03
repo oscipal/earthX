@@ -56,3 +56,8 @@ def test_the_worker_still_gets_no_credentials_in_the_file() -> None:
         stripped = line.strip()
         if stripped.startswith(("PGPASSWORD", "S3_SECRET_KEY", "S3_ACCESS_KEY")):
             assert "${" in stripped or "_FILE" in stripped, stripped
+
+
+def test_the_cap_on_display_files_is_10_gb_on_a_laptop() -> None:
+    """F10 of the A4b plan (Otto, 03.12.2026): for everything under `display/`, set like EARTHX_WORKER_MEMORY."""
+    assert WORKER["environment"]["EARTHX_DISPLAY_STORE_CAP_GB"] == "${EARTHX_DISPLAY_STORE_CAP_GB:-10}"

@@ -301,6 +301,8 @@ services:
     environment:
       <<: [*s3-env, *db-env]
       EARTHX_PUBLIC_NAME: *public-name
+      # The cap on `display/` on the server (F10 of the A4b plan, Otto 03.12.2026); the base sets the laptop's 10.
+      EARTHX_DISPLAY_STORE_CAP_GB: "300"
     volumes: !reset []
     secrets:
       - *db-secret
