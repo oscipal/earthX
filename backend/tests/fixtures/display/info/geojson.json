@@ -1,0 +1,4 @@
+{"type": "FeatureCollection", "features": [
+  {"type": "Feature", "id": "rivers.1", "geometry": {"type": "Point", "coordinates": [11.4, 48.3]},
+   "properties": {"name": "Example Brook", "length_km": 12.5, "class": null}}
+]}

@@ -149,6 +149,12 @@ mit den Umrissen der Region; passt die Ausdehnung der Quelle nicht zur Region, d
 (`region_only` in diesem Fall). `search_extent` ist danach die Hülle von `search_area`. `catalog-load` schreibt beide im
 Schritt `display blocks`, nur wo sich ein Wert ändert; der erste Lauf nach der Migration rechnet jeden Block neu.
 
+`048_display_info.sql` — `GetFeatureInfo` eines WMS-Blocks (A13a, `docs/plans/anzeige/a13-wms-klick.md` §2.3):
+`info_endpoint` (Adresse der Abfrage auf dem Host von `GetMap`), `info_layers` (`QUERY_LAYERS`), `info_format`
+(`INFO_FORMAT`), `info_checked_at` (Tag der letzten Probeanfrage, auch für einen Dienst ohne Abfrage) und `info_state`
+(`offered` nur nach bestandener Probeanfrage, sonst `failed`). Keine dieser Spalten gehört zur Fassung des Blocks; nichts
+davon geht an den Browser.
+
 Die Buchführungstabelle `earthx_migrations` gehört nicht hierher, sondern dem Läufer
 (`earthx/catalog/schema.py`) und wird von ihm angelegt. Sonst müsste jedes
 Migrationsverzeichnis sie erneut mitbringen.

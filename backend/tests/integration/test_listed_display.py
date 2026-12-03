@@ -246,6 +246,53 @@ def test_only_a_visible_block_is_served_and_never_with_an_address(conn: psycopg.
     assert _served(conn, "entry-b") == {}
 
 
+def _offered(conn: psycopg.Connection, dataset_id: str, state: str | None) -> None:
+    conn.execute(
+        "UPDATE public.earthx_listed_display SET info_endpoint = endpoint, info_layers = 'rivers', "
+        "info_format = 'application/json', info_state = %s, info_checked_at = now() WHERE dataset_id = %s",
+        (state, dataset_id),
+    )
+
+
+def test_a_block_that_offers_the_click_says_so_and_nothing_more(conn: psycopg.Connection) -> None:
+    """A13 §4.1: ``info`` is a fact of the block (it passed its trial request), never its address, layers or format."""
+    _entry(conn, "entry-a", "lic-k1")
+    _block(conn, "entry-a")
+    assert "info" not in _served(conn, "entry-a")["earthx:display"]
+    _offered(conn, "entry-a", "offered")
+    served = _served(conn, "entry-a")["earthx:display"]
+    assert served["info"] is True
+    assert "rivers" not in json.dumps(served) and "application/json" not in json.dumps(served)
+    assert ENDPOINT not in json.dumps(served)
+
+
+@pytest.mark.parametrize("state", ["failed", None])
+def test_a_block_that_failed_or_never_tried_the_click_does_not_offer_it(conn: psycopg.Connection, state: str | None) -> None:
+    _entry(conn, "entry-a", "lic-k1")
+    _block(conn, "entry-a")
+    _offered(conn, "entry-a", state)
+    assert "info" not in _served(conn, "entry-a")["earthx:display"]
+
+
+def test_k5_does_not_offer_the_click_but_keeps_its_image(conn: psycopg.Connection) -> None:
+    """F1 = 1: for K5 only the unchanged image is allowed (KLAERUNGEN B11)."""
+    _entry(conn, "entry-k5", "lic-k5")
+    _block(conn, "entry-k5", tier="display_unmodified")
+    _offered(conn, "entry-k5", "offered")
+    apply_display_licences(conn, TERMS, OFF)
+    served = _served(conn, "entry-k5")["earthx:display"]
+    assert served["tier"] == "display_unmodified" and "info" not in served
+
+
+def test_k4_stops_offering_the_click_with_the_image_while_there_is_a_paid_offer(conn: psycopg.Connection) -> None:
+    _entry(conn, "entry-k4", "lic-k4")
+    _block(conn, "entry-k4")
+    _offered(conn, "entry-k4", "offered")
+    assert _served(conn, "entry-k4")["earthx:display"]["info"] is True
+    apply_display_licences(conn, TERMS, ON)
+    assert _served(conn, "entry-k4") == {}
+
+
 def test_k4_is_not_served_while_there_is_a_paid_offer(conn: psycopg.Connection) -> None:
     _entry(conn, "entry-k4", "lic-k4")
     _block(conn, "entry-k4")
@@ -292,12 +339,12 @@ _SHAPE = """
 
 def test_the_migration_goes_back_and_forth(conn: psycopg.Connection) -> None:
     shape = conn.execute(_SHAPE).fetchone()
-    # The later migrations that add to the table go first (047, A12e; 046, A12a).
-    for name in ("047_display_search_area", "046_display_search_extent", "042_listed_display"):
+    # The later migrations that add to the table go first (048, A13a; 047, A12e; 046, A12a).
+    for name in ("048_display_info", "047_display_search_area", "046_display_search_extent", "042_listed_display"):
         conn.execute((MIGRATIONS_DIR / "down" / f"{name}.sql").read_text(encoding="utf-8"))
     assert conn.execute("SELECT to_regclass('public.earthx_listed_display')").fetchone()[0] is None
     assert conn.execute("SELECT 1 FROM public.earthx_migrations WHERE version = '042'").fetchone() is None
-    assert apply_migrations(conn) == ("042", "046", "047")
+    assert apply_migrations(conn) == ("042", "046", "047", "048")
     assert conn.execute(_SHAPE).fetchone() == shape
 
 

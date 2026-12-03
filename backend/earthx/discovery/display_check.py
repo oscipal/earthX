@@ -46,16 +46,23 @@ from earthx.catalog.display_tiles import (
 from earthx.discovery.display_fetch import Answer, Fetch, Unanswered, labelled
 
 __all__ = [
+    "INFO_WINDOW",
     "VERDICTS",
     "BlockCheck",
     "Fetch",
     "Answer",
+    "Spot",
     "Unanswered",
     "Verdict",
+    "best_pixel",
     "check_block",
     "decode",
     "judge_images",
+    "spot_of",
 ]
+
+#: The side in pixels of the window whose centre a query of ``GetFeatureInfo`` asks about (A13 §6).
+INFO_WINDOW = 32
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,6 +72,15 @@ class Verdict:
     outcome: str
     reason: str
     margin: float | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Spot:
+    """A place on a tile of the check, where it shows something: the tile and the pixel (``i`` across, ``j`` down)."""
+
+    tile: Tile
+    i: int
+    j: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,6 +96,9 @@ class BlockCheck:
     #: ``moved`` (tiles taken elsewhere), ``changed`` (moved, and the three places would all have been empty by the
     #: overview while the verdict is not ``empty``: how often the overview changes the result, A3b).
     overview: str = "none"
+    #: Where the first tile that shows something has the most covered pixels: the place the query of a block is tried at
+    #: (A13 §6). ``None`` where the check did not pass.
+    spot: Spot | None = None
 
 
 _UNREADABLE = Verdict("failed", "undecodable")
@@ -123,6 +142,19 @@ def decode(body: bytes, size: int, height: int | None = None) -> np.ndarray | No
 
 def _cover(image: np.ndarray) -> float:
     return float(np.count_nonzero(image[..., 3])) / (image.shape[0] * image.shape[1])
+
+
+def best_pixel(image: np.ndarray, window: int = INFO_WINDOW) -> tuple[int, int] | None:
+    """The centre (``i`` across, ``j`` down) of the window of ``window`` pixels square with the most covering pixels
+    (alpha > 0); the first of equal ones from the top left. ``None`` for an image that covers nothing."""
+    covered = image[..., 3] > 0
+    if not covered.any():
+        return None
+    side = max(1, min(window, *covered.shape))
+    table = np.pad(covered.astype(np.int64).cumsum(0).cumsum(1), ((1, 0), (1, 0)))
+    sums = table[side:, side:] - table[:-side, side:] - table[side:, :-side] + table[:-side, :-side]
+    j, i = np.unravel_index(int(np.argmax(sums)), sums.shape)
+    return int(i) + side // 2, int(j) + side // 2
 
 
 def _colours_and_spread(images: Sequence[np.ndarray]) -> tuple[int, float]:
@@ -218,6 +250,18 @@ def _shows(answer: Answer, rules: DisplayRules) -> bool:
     return not isinstance(image, Verdict) and _cover(image) >= rules.min_cover_share
 
 
+def spot_of(inside: Sequence[Tile], answers: Sequence[Answer], rules: DisplayRules) -> Spot | None:
+    """The place for the query of a block: of the first tile inside whose image covers ``min_cover_share``, the pixel at
+    the centre of the window with most cover (A13 §6)."""
+    for tile, answer in zip(inside, answers, strict=False):
+        image = _image(answer, rules.tile_size, rules.max_tile_bytes)
+        if isinstance(image, Verdict) or _cover(image) < rules.min_cover_share:
+            continue
+        if (pixel := best_pixel(image)) is not None:
+            return Spot(tile, *pixel)
+    return None
+
+
 def _under_shown(level: Sequence[Tile], answers: Sequence[Answer], centre: Tile, rules: DisplayRules) -> list[Tile]:
     """The tiles of the next zoom under the tiles of ``level`` that show something, nearest ``centre`` first, at most
     :data:`DEEP_TILES`."""
@@ -306,11 +350,12 @@ async def check_block(
     if view == "changed" and verdict.reason == "empty":
         view = "moved"
     legend = await _legend(block, fetch, rules) if verdict.outcome == "passed" else None
+    spot = spot_of(inside, answers[:-1], rules) if verdict.outcome == "passed" else None
     if not deep or verdict.outcome != "passed":
-        return BlockCheck(verdict, None, legend, overview=view)
+        return BlockCheck(verdict, None, legend, overview=view, spot=spot)
     deeper = Verdict("passed", "ok", verdict.margin)
     if tiles.deep_outside is None:
-        return BlockCheck(verdict, Verdict("unchecked", "no_outside"), legend, overview=view)
+        return BlockCheck(verdict, Verdict("unchecked", "no_outside"), legend, overview=view, spot=spot)
     level, level_answers, narrowed = list(inside), answers[:-1], False
     for grid in tiles.deep:
         centre = grid[len(grid) // 2]
@@ -324,4 +369,4 @@ async def check_block(
             deeper = result
             break
         level, level_answers = chosen, got[:-1]
-    return BlockCheck(verdict, deeper, legend, narrowed, view)
+    return BlockCheck(verdict, deeper, legend, narrowed, view, spot)

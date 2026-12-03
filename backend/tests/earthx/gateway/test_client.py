@@ -364,6 +364,31 @@ async def test_the_crawl_delay_of_a_host_is_known_once_its_robots_txt_was_read()
     assert gateway.crawl_delay(OTHER) is None
 
 
+async def test_the_load_on_an_address_is_counted_by_host_and_minute_and_retries_count_too() -> None:
+    """A13 F13: two names on one address, the requests per address and minute, kept in memory only."""
+    now = [120.0]
+    handler, _ = replies(httpx.Response(503), httpx.Response(200, content=b"ok"))
+    gateway = Gateway(POLICY, transport=httpx.MockTransport(handler), resolve=public, sleep=lambda _: asyncio.sleep(0),
+                      clock=lambda: now[0])
+    async with gateway:
+        await gateway.get(URL)  # a 503 and its retry: two requests
+        now[0] = 200.0
+        await gateway.get(f"https://{OTHER}/a")
+    load = gateway.address_load()
+    assert load == {("93.184.216.34", HOST, 2): 2, ("93.184.216.34", OTHER, 3): 1}
+    load.clear()  # a copy: the caller cannot change what the gateway holds
+    assert len(gateway.address_load()) == 2
+
+
+async def test_a_request_the_policy_refuses_is_not_counted_as_load() -> None:
+    handler, _ = replies(httpx.Response(200, content=b"ok"))
+    gateway, _ = build(handler)
+    async with gateway:
+        with pytest.raises(UrlRejected):
+            await gateway.get("https://not-allowed.example.org/")
+    assert gateway.address_load() == {}
+
+
 async def test_each_host_has_a_pool_of_its_own_even_on_one_address() -> None:
     handler, seen = replies(httpx.Response(200, content=b"ok"))
     gateway, _ = build(handler)  # both names resolve to the same address

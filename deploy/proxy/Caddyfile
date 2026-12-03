@@ -6,6 +6,7 @@
 # No name, address or secret in this file. backend/tests/compose/test_proxy.py keeps the paths below the same as the
 # proxy of frontend/vite.config.ts; deploy/proxy/check.sh runs this file against stand-ins (plan §5). The page
 # /about/crawler (M6-11) reads EARTHX_PUBLIC_NAME, EARTHX_CRAWLER_AGENT, EARTHX_CONTACT and EARTHX_SERVER_NAME as well.
+# index.html of the frontend (M6, public name) reads EARTHX_PUBLIC_NAME: title and meta tags carry it without JavaScript.
 
 # F10 = 1: no full address of a visitor in any log; no query string (AOIs, search terms) and no request headers.
 (redacted) {
@@ -91,11 +92,14 @@
 	}
 
 	# The static files of the frontend image. Vite names its assets after their content; index.html is checked on every
-	# visit so a deploy reaches the browser at once.
+	# visit so a deploy reaches the browser at once. The pages (not the assets) go through the templates: index.html holds
+	# the display name as `{{ env ... | html }}` in its title and meta tags, escaped (frontend/index.html; the dev server
+	# renders the same action). The templates read nothing else of the environment.
 	handle {
 		root * /srv
 		@asset path /assets/*
 		@page not path /assets/*
+		templates @page
 		header @asset Cache-Control "public, max-age=31536000, immutable"
 		header @page Cache-Control "no-cache"
 		file_server

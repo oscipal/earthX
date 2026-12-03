@@ -73,6 +73,11 @@ Der M1-Test "kein Request außerhalb des Gateways" besteht deshalb aus: (a) stat
 
 **Nachtrag 2026-10-05 (`adr/0015`, F2):** Der eigene Objektspeicher ist ein Plattformdienst, kein Weg nach außen. Sein Client liegt im Modul `objectstore`; die einzige Ausnahme vom Client-Verbot ist der Import `earthx.objectstore.client -> botocore` (eine Zeile `ignore_imports` im Vertrag `http-only-in-gateway`). Der Endpunkt kommt ausschließlich aus der Konfiguration, nie aus Rezept, Anfrage oder Datenbank. Die Verbotsliste wird dabei um `botocore`, `urllib3` und weitere S3-Clients verschärft. Für Datenquellen gilt diese Auflösung unverändert.
 
+**Nachtrag 2026-12-03 (`adr/0043`, I13 und I14, Freigabe Otto):** Zwei weitere Ausnahmen, beide eng begrenzt; sonst gilt B8 unverändert.
+
+1. **Identity-Provider (Keycloak, I13 = 1):** Der Dienst `auth` ist kein Code der Plattform, sondern ein fremder Dienst wie der Proxy. Er darf nur zum SMTP-Relay des Versanddienstes (Port 587) und, ab Stufe L1 von `adr/0043` §4.5, nur zu den eingetragenen Login-Anbietern verbinden. Technisch gesichert durch ein eigenes Docker-Netz und eine Liste erlaubter Ziele in `deploy/firewall/docker-user.sh`; alles andere sperrt die Firewall und protokolliert es. Gebaut in M6-17 PR 0.
+2. **`identity` zum Identity-Provider (I14 = 1):** Nur das Modul `earthx.identity.idp_client` darf einen HTTP-Client importieren, nur zur internen Adresse von Keycloak aus der Konfiguration, nie nach außen. Eigener Vertrag in `.importlinter` wie beim Objektspeicher, mit Test; gebaut in M6-17 PR 1.
+
 ### B9. "Reine Funktion" trotz I/O; lokaler Runner — *Festgelegt (Begriff präzisiert)*
 
 Gemeint ist: Der Worker-Kern ist **plattformunabhängig und zustandslos**. Er hat keinen Zugriff auf Plattformdienste (Datenbank, Queue, Objektspeicher, interne APIs) und hält keinen Zustand zwischen Aufrufen. Lesender Zugriff auf die **Datenquellen** ist erlaubt und nötig, und zwar über die Bibliothek `gateway`, die deshalb auch im lokalen Runner mitläuft. Die Allowlist ergibt sich dort aus den aufgelösten Asset-Adressen des Rezepts. "Umgeht das Fetch-Gateway" im Architekturplan 7.7 meint nur: Die Zugriffe kommen von der IP des Nutzers statt von der Plattform.

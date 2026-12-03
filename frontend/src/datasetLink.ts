@@ -1,4 +1,4 @@
-// `?dataset=<id>` (M5-25, plan F3): the link "Open in EarthX" of a dataset's own page opens the app with the Data
+// `?dataset=<id>` (M5-25, plan F3): the link "Open in <name>" of a dataset's own page opens the app with the Data
 // catalogue at that dataset's details. The parameter goes from the address once it has been read, like `?permalink=`, so
 // that a reload does not open the window again.
 

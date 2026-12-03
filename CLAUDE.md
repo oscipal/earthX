@@ -17,7 +17,8 @@ Die Datei ist nur noch Beschreibung des Code-Stands vom 13.08.2026.
 ## Unverrückbar
 
 - Modulgrenzen laut `docs/architekturplan.md` 3.1; Importregeln nie lockern.
-- Ausgehende Requests nur über `gateway`; einzige Ausnahme ist der eigene Objektspeicher über earthx.objectstore (KLAERUNGEN B8, Nachtrag, adr/0015).
+- Ausgehende Requests nur über `gateway`; Ausnahmen: der eigene Objektspeicher über earthx.objectstore (KLAERUNGEN B8, Nachtrag, adr/0015) sowie I13 und I14 (nächste Zeile).
+- Weitere eng begrenzte Ausnahmen von „nur über gateway“: Keycloak nur zum SMTP-Relay (I13) und `identity` nur zur internen Adresse des IdP (I14); siehe KLAERUNGEN B8, Nachtrag 2026-12-03, und `docs/adr/0043-identitaet-und-konten.md`.
 - Worker-Kern zustandslos und ohne Plattformdienste — keine Datenbank, Queue,
   Objektspeicher oder interne API (KLAERUNGEN B9). Lesen der Datenquellen über
   `gateway` ist erlaubt.

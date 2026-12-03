@@ -34,6 +34,8 @@ LISTED_DISPLAY = """
                   'tier', d.tier,
                   'attribution', d.attribution,
                   'legend', d.legend IS NOT NULL,
+                  'info', CASE WHEN d.info_state = 'offered' AND d.tier = 'display' AND d.kind = 'map_wms'
+                               THEN true END,
                   'bounds', CASE WHEN d.bounds IS NOT NULL THEN jsonb_build_array(
                       ST_XMin(d.bounds), ST_YMin(d.bounds), ST_XMax(d.bounds), ST_YMax(d.bounds)) END,
                   'min_zoom', d.min_zoom,
