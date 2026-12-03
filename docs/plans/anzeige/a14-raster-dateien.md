@@ -618,6 +618,14 @@ Kompression DEFLATE (Prädiktor 2 bei Ganzzahl, 3 bei Gleitkomma) und Übersicht
 Ganzzahl mit höchstens 64 Werten `mode`). Bei NetCDF ist die Kopie ein Ausschnitt (eine Variable, ein Schritt); die
 Werte des Schritts bleiben unverändert.
 
+**Nachtrag A14a PR 1 (03.12.2026) [M]:** Die Treiberseiten auf gdal.org waren aus der Sitzung nicht erreichbar. Gelesen
+ist stattdessen die Liste der Erstellungsoptionen, die der COG-Treiber des Wheels selbst meldet (GDAL 3.12.2 in
+`rasterio` 1.5.2). Abweichend von dem, was der Plan stillschweigend annimmt, sind die Vorgaben dort: `COMPRESS` LZW,
+`PREDICTOR` FALSE, `OVERVIEW_RESAMPLING` ohne genannte Vorgabe, `BLOCKSIZE` 512. Der Kern setzt
+deshalb `COMPRESS=DEFLATE`, `PREDICTOR` (2 oder 3) und `OVERVIEW_RESAMPLING` (`average` oder `mode`) ausdrücklich;
+`BLOCKSIZE=512` ebenfalls, damit eine andere Vorgabe späterer Fassungen nichts ändert. `/vsizip/` (SOZip) ist nicht am
+Text geprüft; das holt A14g nach (Frage F1 im PR).
+
 ### 4.2 Grenzen je Datei (Vorschlag [A])
 
 | Grenze | Wert | Grund |
