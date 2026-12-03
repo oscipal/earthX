@@ -1,0 +1,11 @@
+# Hosts the frontend source (frontend/src, without tests and fixtures) names without loading anything from them in the
+# browser: links the visitor follows, and the bases `new URL` needs. Read by backend/tests/compose/test_proxy_csp_hosts.py
+# and deploy/proxy/check.sh. Every other host in the source is loaded by the browser and must stand in the CSP of the
+# Caddyfile. Add a host here only if the page never fetches from it; one host per line.
+doi.org
+github.com
+local
+localhost
+openfreemap.org
+openmaptiles.org
+www.openstreetmap.org

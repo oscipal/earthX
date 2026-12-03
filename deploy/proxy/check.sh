@@ -132,6 +132,34 @@ for p in / /stac /collections/x/tiles/1/2/3.png /about/crawler; do
   expect "$p kein Server-Kopf" "$(header Server)" ''
 done
 
+# CSP hosts (M6-12 Z13): every host the source of the frontend names, except those only linked to (csp-no-load-hosts.txt),
+# is in connect-src of the policy served; a host with a tile template ({z}) is in img-src as well.
+get / --header "$AUTH"
+csp=$(header Content-Security-Policy-Report-Only)
+directive() { printf '%s' "$csp" | tr ';' '\n' | sed -n "s/^ *$1 //p"; }
+grep -v '^[[:space:]]*#' /check/csp-no-load-hosts.txt >"$WORK/no-load"
+# load_hosts PATTERN: the hosts of the matches in the source, without tests and fixtures and without the linked hosts.
+load_hosts() {
+  find /check/frontend-src -type f \( -name '*.ts' -o -name '*.tsx' \) ! -name '*.test.*' ! -path '*/fixtures/*' -exec cat {} + \
+    | grep -oE "$1" | sed -E 's#^https?://##; s#[^A-Za-z0-9.-].*$##' | sort -u | grep -vxF -f "$WORK/no-load"
+}
+connect=$(directive connect-src)
+image=$(directive img-src)
+n=0
+before=$fails
+for h in $(load_hosts 'https?://[A-Za-z0-9.-]+'); do
+  n=$((n + 1))
+  case " $connect " in *" https://$h "*) ;; *) bad "CSP: $h fehlt in connect-src" ;; esac
+done
+for h in $(load_hosts 'https?://[A-Za-z0-9.-]+[^ ]*\{z\}'); do
+  case " $image " in *" https://$h "*) ;; *) bad "CSP: $h fehlt in img-src" ;; esac
+done
+if [ "$n" -eq 0 ]; then
+  bad 'CSP: keine Hosts im Quelltext des Frontends gefunden'
+elif [ "$fails" = "$before" ]; then
+  ok "CSP: alle $n Hosts des Frontends stehen in connect-src, Kachel-Hosts auch in img-src"
+fi
+
 # Tiles: cache headers as the tiler set them, no compression of an image.
 get /collections/x/tiles/1/2/3.png --header "$AUTH" --header 'Accept-Encoding: gzip, zstd'
 expect 'Kachel Cache-Control' "$(header Cache-Control)" 'public, max-age=3600'
