@@ -569,7 +569,7 @@ def apply_display_changes(conn: psycopg.Connection) -> int:
 _SERVABLE = """
     SELECT d.dataset_id, d.kind, d.endpoint, d.version, d.layer, d.style, d.format, d.tile_matrix_set, d.legend,
            ST_XMin(d.bounds), ST_YMin(d.bounds), ST_XMax(d.bounds), ST_YMax(d.bounds), d.min_zoom, d.max_zoom,
-           e.license_ref
+           e.license_ref, d.info_endpoint, d.info_layers, d.info_format, d.info_state
     FROM public.earthx_listed_display d
     JOIN public.earthx_listed_entry e ON e.dataset_id = d.dataset_id
     WHERE d.state = 'display_visible' AND d.tier IS NOT NULL AND d.approved_on IS NOT NULL
@@ -589,8 +589,11 @@ def _servable(
         if tier is None or not tier.allows(kind) or host is None or host in blocked_hosts:
             continue
         legend = row[8] if row[8] == "style" or (row[8] and _host(row[8]) not in blocked_hosts) else None
+        # The query of a click (A13 §4.1, §5): only a block that passed the trial request, and only under the tier
+        # ``display`` (K5 allows the unchanged image alone, F1 = 1); a tier that lost the query leaves the fields empty.
+        asks = row[19] == "offered" and tier is DisplayTier.DISPLAY and kind is DisplayKind.MAP_WMS
         found[row[0]] = BlockAddress(kind, row[2], row[3], row[4], row[5], row[6], row[7], legend, _box(row[9:13]),
-                                     row[13], row[14])
+                                     row[13], row[14], *(row[16:19] if asks else (None, None, None)))
     return found
 
 
