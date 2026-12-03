@@ -1005,7 +1005,8 @@ Die Ebene trägt die Marke ihrer Art: „WMS“ bei `map_wms`; eine andere Art b
 - **PR 1, Regel (Otto 17.11.2026, Nachtrag 02.12.2026):** so direkt wie möglich, Viewer oder Download, sonst die Seite des Datensatzes. **Ein
   Maschinen-Endpunkt ist nie „Source“:** CSW (Pfad `csw`, `service=csw`, `request=GetRecords`, `GetRecordById`, `outputSchema`), Capabilities
   (`request=GetCapabilities`, `service=wms|wmts|wfs|wcs`, OGC-Pfade), reine XML-Antworten (ISO 19139, Endung `.xml`/`.rdf`, Format-Parameter
-  `xml`/`rdf`). Eine Stelle, `machine_endpoint` in `discovery/links.py`, gilt für jeden Rang und jede Quelle; die Liste aus dem Nachtrag vom
+  `xml`/`rdf`), dazu seit dem 03.12.2026 Kennungen, die erst auf Metadaten weiterleiten (mindestens `registry.gdi-de.org/id/…`, §10d.4).
+  Eine Stelle, `machine_endpoint` in `discovery/links.py`, gilt für jeden Rang und jede Quelle; die Liste aus dem Nachtrag vom
   23.11.2026 (`api_pattern`) geht darin auf. **Rückfall** ist die Seite des Datensatzes im Portal, aus dem geerntet wurde (Rang 3, `catalog_page`).
   Die Seite im Portal prüft die Regel nicht: Ihre Form steht je Quelle in `catalog_page`, eine Entscheidung in Git;
   `bev-atom.yaml` nennt dort einen GeoNetwork-Datensatz (`/srv/api/records/{id}`), der im Browser eine Seite zeigt (F7).
@@ -1022,9 +1023,12 @@ Die Ebene trägt die Marke ihrer Art: „WMS“ bei `map_wms`; eine andere Art b
 
 ### 10d.4 Prüflauf bei Otto: Links „Source“, die Maschinen-Endpunkte sind (`a12e-links`)
 
-**Zweck (E5):** Zählt auf deinem Bestand, wie viele gelistete Einträge heute einen Link „Source“ haben, der ein Maschinen-Endpunkt ist, je Quelle,
-Rang des Links und Art des Endpunkts, und wie viele davon einen sichtbaren WMS-Block haben. Er läuft auf dem Stand vor dem nächsten Harvest und liest
-nur. Die Ausgabe nennt Zahlen, Namen der Quellen (`govdata` usw.) und Arten, keine Kennung, keine Adresse.
+**Zweck (E5):** Zählt auf deinem Bestand, wie viele gelistete Einträge heute einen Link „Source“ haben, der ein Maschinen-Endpunkt oder eine Kennung
+mit Weiterleitung auf Metadaten ist, je Quelle, Rang des Links und Art, und wie viele davon einen sichtbaren WMS-Block haben. Seit dem Nachtrag vom
+03.12.2026 nennt er dazu die 20 häufigsten Hosts der Links „Source“ mit ihrem ersten Pfadstück, damit weitere Auflöser wie `registry.gdi-de.org/id/`
+auffallen. Er läuft auf dem Stand vor dem nächsten Harvest und liest nur. Die Ausgabe nennt Zahlen, Namen der Quellen (`govdata` usw.), Arten, Hosts
+und erste Pfadstücke; ein Pfadstück, das eine Kennung sein kann (Ziffern und länger als drei Zeichen, länger als 40 Zeichen oder mit `%`, `.`, `=`,
+`;`), steht als `/{id}`. Keine Kennung, keine volle Adresse.
 
 **Aufruf** aus dem Wurzelverzeichnis (PR #507):
 
@@ -1036,8 +1040,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -P
 ```powershell
 $ErrorActionPreference = 'Continue'
 Remove-Item -LiteralPath (Join-Path $out 'links.csv') -ErrorAction SilentlyContinue
-$psql = 'PGPASSWORD=$POSTGRES_PASSWORD psql -h postgres -X -q -v ON_ERROR_STOP=1 -U $POSTGRES_USER -d $POSTGRES_DB'
-$sql = @'
+Remove-Item -LiteralPath (Join-Path $out 'hosts.csv') -ErrorAction SilentlyContinue
+$psql = 'PGPASSWORD=$POSTGRES_PASSWORD psql -h postgres -X -q -v ON_ERROR_STOP=1 -U $POSTGRES_USER -d $POSTGRES_DB -A -F , -P footer=off'
+$base = @'
 WITH l AS (
   SELECT e.source_id, e.state,
          coalesce(e.content #>> '{earthx:listing,source_rank}', '-') AS link_rank,
@@ -1047,12 +1052,16 @@ WITH l AS (
                  WHERE d.dataset_id = e.dataset_id AND d.kind = 'map_wms' AND d.state = 'display_visible') AS wms
   FROM public.earthx_listed_entry e
   WHERE e.state NOT IN ('tombstone', 'superseded')
-), k AS (
+)
+'@
+$links = $base + @'
+, k AS (
   SELECT source_id, state, link_rank, wms,
          CASE WHEN url IS NULL THEN 'none'
+              WHEN url ~* '^https?://registry[.]gdi-de[.]org/id/' THEN 'resolver'
               WHEN url ~* '/csw([/?]|$)|[?&]service=csw(&|$)|request=getrecords|getrecordbyid|outputschema=' THEN 'csw'
               WHEN url ~* 'request=getcapabilities|[?&]service=(wms|wmts|wfs|wcs)(&|$)|/(wms|wfs|wcs|wmts|ows)([/?]|$)' THEN 'capabilities'
-              WHEN url ~* 'xml_iso19139|\.(xml|rdf)([?#]|$)|[?&](f|format|outputformat)=(xml|rdf|application/xml|text/xml)(&|$)' THEN 'xml'
+              WHEN url ~* 'xml_iso19139|[.](xml|rdf)([?#]|$)|[?&](f|format|outputformat)=(xml|rdf|application/xml|text/xml)(&|$)' THEN 'xml'
               WHEN url ~* '/api/hub/|/api/(3/)?action/|/arcgis/rest/|/rest/services([/?]|$)|/srv/api([/?]|$)|/sparql([/?]|$)|/oai([/?]|$)|[?&]verb=|/api([/?]|$)|/api/v[0-9]' THEN 'api'
               ELSE 'page' END AS kind
   FROM l
@@ -1060,27 +1069,57 @@ WITH l AS (
 SELECT source_id, state, link_rank, kind, count(*) AS entries, count(*) FILTER (WHERE wms) AS with_wms
 FROM k WHERE kind <> 'page' GROUP BY 1, 2, 3, 4 ORDER BY 1, 2, 3, 4;
 '@
-Write-Host 'Zaehle Links Source, die Maschinen-Endpunkte sind (psql) ...'
-$lines = $sql | docker compose run --rm --no-deps -T --entrypoint sh postgres -c ($psql + ' -A -F , -P footer=off')
+$hosts = $base + @'
+, h AS (
+  SELECT lower(substring(url FROM '^https?://([^/?#:@]+)')) AS host,
+         substring(url FROM '^https?://[^/?#]+/([^/?#]*)') AS part, wms
+  FROM l WHERE url IS NOT NULL
+)
+SELECT host,
+       CASE WHEN part IS NULL OR part = '' THEN '/'
+            WHEN (part ~ '[0-9]' AND length(part) > 3) OR length(part) > 40 OR part ~ '[%.=;]' THEN '/{id}'
+            ELSE '/' || lower(part) END AS path,
+       count(*) AS entries, count(*) FILTER (WHERE wms) AS with_wms
+FROM h GROUP BY 1, 2 ORDER BY 3 DESC, 1, 2 LIMIT 20;
+'@
+Write-Host 'Zaehle Links Source, die Maschinen-Endpunkte oder Kennungen mit Weiterleitung sind (psql) ...'
+$lines = $links | docker compose run --rm --no-deps -T --entrypoint sh postgres -c $psql
 if ($LASTEXITCODE -ne 0) { throw "psql endete mit Exit-Code $LASTEXITCODE" }
 $lines | Out-File -Encoding utf8 (Join-Path $out 'links.csv')
 $published = 0
 $wms = 0
+$resolver = 0
+$resolverPublished = 0
 foreach ($row in @($lines | Select-Object -Skip 1)) {
     $cells = "$row".Split(',')
+    if ($cells[3] -eq 'resolver') {
+        $resolver += [int]$cells[4]
+        if ($cells[1] -eq 'published') { $resolverPublished += [int]$cells[4] }
+    }
     if ($cells[1] -eq 'published' -and $cells[3] -ne 'none') {
         $published += [int]$cells[4]
         $wms += [int]$cells[5]
     }
 }
 $lines | ForEach-Object { Write-Host $_ }
-Write-Host ('Veroeffentlicht mit Endpunkt als Source: {0}, davon mit sichtbarem WMS: {1}' -f $published, $wms)
+Write-Host ('Veroeffentlicht mit Endpunkt oder Kennung als Source: {0}, davon mit sichtbarem WMS: {1}' -f $published, $wms)
+Write-Host ('Kennungen mit Weiterleitung (registry.gdi-de.org/id): {0}, davon veroeffentlicht: {1}' -f $resolver, $resolverPublished)
+Write-Host 'Die 20 haeufigsten Hosts der Links Source mit erstem Pfadstueck (psql) ...'
+$top = $hosts | docker compose run --rm --no-deps -T --entrypoint sh postgres -c $psql
+if ($LASTEXITCODE -ne 0) { throw "psql endete mit Exit-Code $LASTEXITCODE" }
+$top | Out-File -Encoding utf8 (Join-Path $out 'hosts.csv')
+$top | ForEach-Object { Write-Host $_ }
 ```
 <!-- /local-check -->
 
-Erwartet: `links.csv` mit den Spalten `source_id,state,link_rank,kind,entries,with_wms`; `kind` ist `csw`, `capabilities`, `xml`, `api` oder `none`
-(kein Link). Die Zeile am Schluss zählt die veröffentlichten Einträge mit Endpunkt. Nach dem nächsten Harvest mit PR 1 soll sie 0 sein; ein Rest
-wären Funde ohne gespeicherte Rohantwort oder Handeinträge.
+Erwartet:
+
+- `links.csv` mit den Spalten `source_id,state,link_rank,kind,entries,with_wms`. `kind` ist `resolver` (Kennung mit Weiterleitung, heute
+  `registry.gdi-de.org/id/`), `csw`, `capabilities`, `xml`, `api` oder `none` (kein Link).
+- `hosts.csv` mit den Spalten `host,path,entries,with_wms`: die 20 häufigsten Paare aus Host und erstem Pfadstück über alle Einträge außer
+  `tombstone`/`superseded`, die einen Link haben.
+- Zwei Schlusszeilen: die veröffentlichten Einträge mit Endpunkt oder Kennung, und die Kennungen mit Weiterleitung (gesamt und veröffentlicht).
+  Nach dem nächsten Harvest mit PR 1 sollen beide 0 sein; ein Rest wären Funde ohne gespeicherte Rohantwort oder Handeinträge.
 
 **Ergebnis (Ottos Lauf vom 03.12.2026, Stand `2c9539a4`, Bestand vor dem nächsten Harvest) [M]:** `links.csv` hat nur den Kopf, keine Zeile.
 
@@ -1095,25 +1134,31 @@ wären Funde ohne gespeicherte Rohantwort oder Handeinträge.
 
 Auswertung:
 
-- **Kein Eintrag hat heute einen Maschinen-Endpunkt als „Source“, auch „Radverkehrskonzept Kreis Viersen“ nicht.** Die Regel vom 23.11.2026 fing
-  einen Pfad `…/csw?REQUEST=GetRecords…` auf Rang 1 und 2 schon ab (Muster „OGC-Pfad“ mit `csw`), und keine Form `catalog_page` (Rang 3) ist eine
-  CSW-Adresse. Der CSW-Link, auf den Otto am 02.12. kam, ist damit nicht der gespeicherte Link „Source“ des Eintrags. Vermutlich führt erst die Seite,
-  auf die „Source“ zeigt (die Seite des Datensatzes im Portal), weiter zum CSW-Datensatz [A]; das lässt sich ohne Abruf der Quelle nicht prüfen
-  (`adr/0002`). Eine solche Seite ist nach der Regel ein gültiges „Source“.
-- **Nach dem nächsten Harvest:** Die Zahl bleibt 0. `machine_endpoint` kennt alle Muster der Regel vom 23.11. und drei mehr, kann also nur weitere
-  Links ausschließen, keinen zulassen; der Rückfall auf Rang 3 ist eine Form aus `catalog_page`. Was PR 1 ändert, betrifft also Funde, die der
-  nächste oder ein späterer Harvest bringt (CSW-Abfragen ohne Pfad `csw`, Capabilities ohne OGC-Pfad, XML-Antworten), nicht den heutigen Bestand.
+- **Kein Eintrag hat eine Adresse, die selbst wie ein Maschinen-Endpunkt aussieht.** Die Regel vom 23.11.2026 fing einen Pfad
+  `…/csw?REQUEST=GetRecords…` auf Rang 1 und 2 schon ab (Muster „OGC-Pfad“ mit `csw`), und keine Form `catalog_page` (Rang 3) ist eine CSW-Adresse.
+- **Kreis Viersen (Otto, 03.12.2026) [M]:** Gespeichert ist eine Kennung der GDI-DE-Registry (`https://registry.gdi-de.org/id/<Kennung>`). Sie
+  leitet beim Aufruf auf den CSW-XML-Eintrag weiter; die Adresse selbst trifft kein Muster, deshalb zählte der Lauf sie nicht. Meine Vermutung, die
+  Portalseite führe erst zum CSW, war falsch.
+- **Folge (Nachtrag 03.12.2026, Otto):** Eine Kennungs-Adresse, die erst auf Metadaten weiterleitet, ist nie „Source“, mindestens
+  `registry.gdi-de.org/id/…`. `discovery/links.py` führt solche Auflöser als Host und Pfadanfang in `_METADATA_RESOLVERS`; das Muster steht als
+  erstes in `machine_endpoint` und gilt wie die übrigen auf Rang 1 und 2. Rückfall wie bisher: die Seite des Datensatzes im Portal (Rang 3). Andere
+  Seiten desselben Hosts und dieselben Wörter an anderer Stelle einer Adresse trifft die Regel nicht. Der Lauf zählt die Kennungen jetzt als
+  `resolver` und listet die häufigsten Hosts, damit weitere Auflöser auffallen; ein neuer Auflöser ist eine Zeile in `_METADATA_RESOLVERS` und eine
+  Entscheidung Ottos.
+- **Nach dem nächsten Harvest:** Die Regel ändert `links.py` und damit die Version der Extraktoren; jeder Fund mit gespeicherter Rohantwort wird ohne
+  Anfrage neu abgeleitet. Die Kennungen fallen dann auf die Portalseite zurück; der zweite Lauf soll `resolver` 0 zeigen.
 - **`bev-atom` (F7):** `api` ist 0, also führt heute kein Eintrag auf die Form `/srv/api/records/{id}` (sie fiele unter `/srv/api`). Entweder hat
   `bev-atom` keinen gelisteten Eintrag, oder seine Funde haben eine eigene Seite; die Form der Portalseite greift heute nirgends.
-- **Grenze des Laufs:** Eine leere Ausgabe unterscheidet nicht zwischen „kein Endpunkt“ und „keine Einträge“. Dass es Einträge gibt, zeigt Ottos
-  Test vom 02.12. (`zuerich.txt`, acht WMS-Treffer); ein zweiter Lauf ist nicht nötig.
+- **Grenze des Laufs:** Er sieht nur die gespeicherte Adresse, nicht, wohin sie weiterleitet (kein Abruf, `adr/0002`). Deshalb die Liste der
+  Hosts: Was dort nach einem Auflöser aussieht, entscheidet Otto.
+- **Zweiter Lauf:** vor dem nächsten Harvest mit der erweiterten Fassung (Zahl der Kennungen und Hosts heute), dann nach dem Harvest (Kennungen 0).
 
 ### 10d.5 Fragen an Otto (A12e)
 
 **Antworten Ottos vom 03.12.2026:** F1 bis F6 je Option 1, wie gebaut. F7 hängt an Ottos Prüfung eines BEV-Eintrags: zeigt „Source“ eine Webseite,
 gilt Option 1; zeigt es XML, bekommt die Portalseite von `bev-atom` die Form der lesbaren GeoNetwork-Oberfläche statt `/srv/api/records/{id}` und wird
-nicht ausgenommen. Das Ergebnis der Prüfung fehlt in der Antwort; bis dahin bleibt Option 1 gebaut. Nach §10d.4 nutzt heute kein Eintrag die Form
-von `bev-atom`.
+nicht ausgenommen. Nachtrag vom selben Tag: Der BEV-Eintrag zeigt eine Webseite, also **F7 = 1**, wie gebaut. Nach §10d.4 nutzt heute kein
+Eintrag die Form von `bev-atom`.
 
 **A12e-F1 — Welche Region beschneidet die Fläche eines geernteten Eintrags mit eigenem Rechteck (Fall b)?** Seine Regionen kommen aus dem Rechteck
 und nennen die Nachbarn mit (§10d.1).
@@ -1144,7 +1189,7 @@ und nennen die Nachbarn mit (§10d.1).
 2. Die einzelnen zuerst, mit eigener Marke
 
 **A12e-F7 — Die Seite im Portal (Rang 3, `catalog_page` je Quelle) und die Regel:**
-1. Sie bleibt ungeprüft, denn ihre Form hat Otto je Quelle festgelegt; `bev-atom` behält `/srv/api/records/{id}` **(Empfehlung, gebaut; Otto: 1, falls „Source“ eine Webseite zeigt)**
+1. Sie bleibt ungeprüft, denn ihre Form hat Otto je Quelle festgelegt; `bev-atom` behält `/srv/api/records/{id}` **(Empfehlung, gebaut; Otto: 1, der BEV-Eintrag zeigt eine Webseite)**
 2. Auch sie wird geprüft; `bev-atom` braucht dann eine andere Form, sonst verlieren seine Funde ohne eigene Seite den Link (`no_link`)
 
 ### 10d.6 Umsetzung PR 1 (Stand 02.12.2026)
@@ -1159,8 +1204,9 @@ und nennen die Nachbarn mit (§10d.1).
   Capabilities.
 - **Suche:** `ST_Intersects(d.search_area, AOI)` nach dem Vorfilter über den Index auf `search_extent`; `display: ["wms"]` neben `map`.
 - **Regel „Source“:** `api_pattern` heißt jetzt `machine_endpoint` und kennt drei Muster mehr (CSW mit `GetRecords`/`GetRecordById`/`service=csw`/
-  `outputSchema`, Capabilities mit `request=GetCapabilities` oder `service=wms|wmts|wfs|wcs`, XML-Antworten mit `xml_iso19139` oder Endung `.xml`/`.rdf`).
-  Sie gilt in jedem Extraktor auf Rang 1 und 2. Der Bericht `--classify` zählt die neuen Muster mit.
+  `outputSchema`, Capabilities mit `request=GetCapabilities` oder `service=wms|wmts|wfs|wcs`, XML-Antworten mit `xml_iso19139` oder Endung `.xml`/`.rdf`),
+  am 03.12.2026 ein viertes vor allen: Kennungen der Auflöser in `_METADATA_RESOLVERS` (`registry.gdi-de.org/id/`). Sie gilt in jedem Extraktor auf
+  Rang 1 und 2. Der Bericht `--classify` zählt die neuen Muster mit.
 - **Tests:** `tests/integration/test_display_search_area.py` (Ottos Fälle (a) und (b) mit erfundenen Umrissen und mit den Umrissen aus `regions.json`,
   Untereinheit vor Staat, Quelle ohne Staat, Puffer, Fußabdruck neben der Region, kein Ausmaß, Notiz nur bei Änderung, Rückweg der Migration, falsche
   Notiz), `test_links.py` (neue Muster, Rückfall auf die Seite im Portal), `test_listed_files.py` (kein Handeintrag mit Endpunkt), `wms` in der Route.
