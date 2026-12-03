@@ -1,8 +1,10 @@
 # Required check "Harvest data paths" (M6-10; docs/plans/m6/m6-10-harvest-server.md §7.3, R8, R9).
 #
-# A pull request of a harvest run (branch harvest/*, or opened by the harvest App) may change the data of a run only,
-# and in backend/catalog/licenses/ only add lines; the rules and their reasons are in deploy/harvest-paths.py. Every
-# other pull request passes at once, so the required check is never missing.
+# A pull request of a harvest run (branch harvest/*, or opened, pushed to or edited by the harvest App) may change the
+# data of a run only, and in backend/catalog/licenses/ only add lines; the rules and their reasons are in
+# deploy/harvest-paths.py. Which pull request that is decides the first step, without a checkout and without the
+# script: every other pull request passes at once, so the required check never blocks one. A pull request of a harvest
+# run fails while main has no script yet; it stays closed until this check is merged.
 #
 # The rules run from the base (main): the job checks out the base and reads the head as data with git, so a pull
 # request cannot change what it is checked by. The App cannot change this file either: files under .github/workflows/
@@ -29,29 +31,59 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
+      # The same choice as the start of deploy/harvest-paths.py; a test keeps both alike.
+      - name: Pull request of a harvest run?
+        id: scope
+        env:
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          SENDER: ${{ github.event.sender.login }}
+          APP_LOGIN: ${{ vars.HARVEST_APP_LOGIN }}
+        run: |
+          strict=false
+          case $HEAD_REF in harvest/*) strict=true ;; esac
+          if [ -n "$APP_LOGIN" ] && { [ "$AUTHOR" = "$APP_LOGIN" ] || [ "$SENDER" = "$APP_LOGIN" ]; }; then
+            strict=true
+          fi
+          echo "strict=$strict" >> "$GITHUB_OUTPUT"
+          if [ "$strict" = false ]; then echo "Not a pull request of a harvest run: nothing to check."; fi
+
       - uses: actions/checkout@v4
+        if: steps.scope.outputs.strict == 'true'
         with:
           ref: ${{ github.event.pull_request.base.sha }}
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Rules on main
+        if: steps.scope.outputs.strict == 'true'
+        run: |
+          if [ ! -f deploy/harvest-paths.py ]; then
+            echo "::error::deploy/harvest-paths.py is missing on main: a pull request of a harvest run cannot be checked and stays closed until the check is merged (M6-10)."
+            exit 1
+          fi
+
       - uses: actions/setup-python@v5
+        if: steps.scope.outputs.strict == 'true'
         with:
           python-version: "3.12"
 
       # PyYAML only, pinned and hash-checked from the lock file, as the docs checks of ci.yml do.
       - name: PyYAML from the lock file
+        if: steps.scope.outputs.strict == 'true'
         run: |
           awk '/^[A-Za-z0-9]/ { keep = ($1 ~ /^pyyaml==/) } keep && !/^ *#/' \
             backend/requirements-dev.lock > "$RUNNER_TEMP/harvest-paths.lock"
           python -m pip install --require-hashes --only-binary :all: -r "$RUNNER_TEMP/harvest-paths.lock"
 
       - name: Head of the pull request, as data
+        if: steps.scope.outputs.strict == 'true'
         env:
           NUMBER: ${{ github.event.pull_request.number }}
         run: git fetch --no-tags --quiet origin "+refs/pull/${NUMBER}/head:refs/remotes/pull/head"
 
       - name: Paths and licences
+        if: steps.scope.outputs.strict == 'true'
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}

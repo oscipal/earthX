@@ -6,6 +6,8 @@ pull request, and runs the check as the workflow does, from the base, with base 
 
 from __future__ import annotations
 
+import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -242,7 +244,7 @@ def test_the_workflow_checks_with_the_rules_of_the_base_and_holds_nothing() -> N
     assert flow["permissions"] == {"contents": "read"}
     [job] = flow["jobs"].values()
     assert job["name"] == "Harvest data paths"
-    checkout = job["steps"][0]
+    [checkout] = [step for step in job["steps"] if step.get("uses", "").startswith("actions/checkout@")]
     assert checkout["with"]["ref"] == "${{ github.event.pull_request.base.sha }}"
     assert checkout["with"]["persist-credentials"] is False
     run = "\n".join(step.get("run", "") for step in job["steps"])
@@ -250,3 +252,113 @@ def test_the_workflow_checks_with_the_rules_of_the_base_and_holds_nothing() -> N
     assert "vars.HARVEST_APP_LOGIN" in text and '--sender "$SENDER"' in run
     assert "edited" in flow[True]["pull_request"]["types"]  # a new base is checked again
 
+
+# --- the workflow, step by step ----------------------------------------------------------------------------------
+# A small runner for the steps of harvest-paths.yml: `if`, `env` with the values of the event, `run` under bash -e as
+# on GitHub, and GITHUB_OUTPUT. The checkout is the test's repository on its base; installing PyYAML and fetching the
+# head are left out (network; the head is a local commit here).
+
+STRICT = "steps.scope.outputs.strict == 'true'"
+OFFLINE = {"PyYAML from the lock file", "Head of the pull request, as data"}
+
+
+def run_workflow(repo: Path, tmp: Path, branch: str, author: str, sender: str, app: str, base: str = "",
+                 head: str = "") -> tuple[int, str, list[str]]:
+    """(exit code, output, names of the steps that ran) of the job for one pull request."""
+    flow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    [job] = flow["jobs"].values()
+    event = {"github.event.pull_request.head.ref": branch, "github.event.pull_request.user.login": author,
+             "github.event.sender.login": sender, "vars.HARVEST_APP_LOGIN": app,
+             "github.event.pull_request.base.sha": base, "github.event.pull_request.head.sha": head,
+             "github.event.pull_request.number": "7"}
+    bin_dir = tmp / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    if not (bin_dir / "python").exists():
+        (bin_dir / "python").symlink_to(sys.executable)
+    output_file = tmp / "github_output"
+    output_file.write_text("")
+    outputs: dict[str, str] = {}
+    log, ran, where = [], [], tmp
+    for step in job["steps"]:
+        name = step.get("name") or step["uses"]
+        if "if" in step:
+            assert step["if"] == STRICT, name
+            if outputs.get("strict") != "true":
+                continue
+        ran.append(name)
+        if "uses" in step:
+            if step["uses"].startswith("actions/checkout@"):
+                where = repo
+            continue
+        if name in OFFLINE:
+            continue
+        env = {key: re.sub(r"\$\{\{ *([^} ]+) *\}\}", lambda m: event[m.group(1)], str(value))
+               for key, value in step.get("env", {}).items()}
+        result = subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", step["run"]], cwd=where,
+                                env={"PATH": f"{bin_dir}:/usr/bin:/bin", "GITHUB_OUTPUT": str(output_file), **env},
+                                capture_output=True, text=True, check=False)
+        log.append(result.stdout + result.stderr)
+        outputs.update(line.split("=", 1) for line in output_file.read_text().splitlines() if "=" in line)
+        if result.returncode:
+            return result.returncode, "".join(log), ran
+    return 0, "".join(log), ran
+
+
+def on_main(repo: Path, with_script: bool) -> tuple[str, str]:
+    """Commit the head, put main (with or without the script) into the work tree; (base, head)."""
+    _, head = commit(repo)
+    git(repo, "switch", "-q", "main")
+    if with_script:
+        (repo / "deploy").mkdir(exist_ok=True)
+        shutil.copy(CHECK, repo / "deploy" / "harvest-paths.py")
+        git(repo, "add", "-A")
+        git(repo, "commit", "-q", "-m", "the check on main")
+    return git(repo, "rev-parse", "main"), head
+
+
+@pytest.mark.parametrize("with_script", [False, True])
+def test_any_other_pull_request_passes_without_the_script(repo: Path, tmp_path: Path, with_script: bool) -> None:
+    (repo / "backend/app.py").write_text("changed\n")
+    base, head = on_main(repo, with_script)
+    code, out, ran = run_workflow(repo, tmp_path, "claude/some-task", "otto", "otto", APP, base, head)
+    assert code == 0 and "nothing to check" in out
+    assert ran == ["Pull request of a harvest run?"]  # no checkout, no script, no Python
+
+
+@pytest.mark.parametrize("branch,author,sender", [(BRANCH, APP, APP), ("claude/some-task", "otto", APP),
+                                                  ("harvest/2026-12-03-2015", "otto", "otto")])
+def test_a_pull_request_of_a_harvest_run_fails_while_main_has_no_script(repo: Path, tmp_path: Path, branch: str,
+                                                                        author: str, sender: str) -> None:
+    (repo / "docs/harvest/a.md").write_text("x\n")
+    base, head = on_main(repo, with_script=False)
+    code, out, ran = run_workflow(repo, tmp_path, branch, author, sender, APP, base, head)
+    assert code == 1 and "deploy/harvest-paths.py is missing on main" in out
+    assert ran[-1] == "Rules on main"
+
+
+def test_with_the_script_on_main_a_pull_request_of_the_app_is_checked(repo: Path, tmp_path: Path) -> None:
+    (repo / "docs/harvest/a.md").write_text("x\n")
+    base, head = on_main(repo, with_script=True)
+    code, out, ran = run_workflow(repo, tmp_path, BRANCH, APP, APP, APP, base, head)
+    assert code == 0 and "Only data of a harvest run" in out, out
+    assert ran[-1] == "Paths and licences"
+
+
+def test_with_the_script_on_main_code_in_a_pull_request_of_the_app_is_refused(repo: Path, tmp_path: Path) -> None:
+    (repo / "backend/app.py").write_text("changed\n")
+    base, head = on_main(repo, with_script=True)
+    code, out, _ = run_workflow(repo, tmp_path, BRANCH, APP, APP, APP, base, head)
+    assert code == 1 and "backend/app.py: outside the data of a harvest run" in out
+
+
+@pytest.mark.parametrize("branch", ["harvest/x", "claude/a", "main"])
+@pytest.mark.parametrize("author,sender,app", [(APP, "otto", APP), ("otto", APP, APP), ("otto", "otto", APP),
+                                               ("", "", ""), (APP, APP, ""), ("otto", "otto", "otto")])
+def test_the_workflow_and_the_script_choose_the_same_pull_requests(tmp_path: Path, branch: str, author: str,
+                                                                   sender: str, app: str) -> None:
+    _, _, ran = run_workflow(tmp_path, tmp_path, branch, author, sender, app)
+    strict_in_workflow = len(ran) > 1
+    script = subprocess.run([sys.executable, str(CHECK), "--repo", str(tmp_path), "--base", "x", "--head", "y",
+                             "--branch", branch, "--author", author, "--sender", sender, "--app-login", app],
+                            capture_output=True, text=True, check=False)
+    assert strict_in_workflow is ("nothing to check" not in script.stdout), script.stdout
