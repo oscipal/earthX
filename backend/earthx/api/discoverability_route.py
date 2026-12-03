@@ -26,6 +26,7 @@ from fastapi.responses import HTMLResponse, PlainTextResponse
 from earthx.catalog.collection import to_stac_collection
 from earthx.catalog.registry import DatasetConfig, DatasetRegistry, LegalStatus
 from earthx.catalog.schema_org import to_schema_org_dataset
+from earthx.public_name import public_name
 
 __all__ = ["SITEMAP_MAX_URLS", "build_router"]
 
@@ -90,6 +91,7 @@ def _extent_text(collection: Mapping[str, Any]) -> tuple[str | None, str | None]
 
 def _page(collection: Mapping[str, Any], dataset: Mapping[str, Any], page_url: str | None, app_url: str) -> str:
     esc = html.escape
+    platform = public_name()
     title = str(collection.get("title") or collection["id"])
     description = str(collection.get("description") or "")
     meta = description if len(description) <= _META_DESCRIPTION_MAX else description[: _META_DESCRIPTION_MAX - 1] + "…"
@@ -114,13 +116,13 @@ def _page(collection: Mapping[str, Any], dataset: Mapping[str, Any], page_url: s
     return (
         '<!doctype html><html lang="en"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
-        f"<title>{esc(title)} – EarthX</title>"
+        f"<title>{esc(title)} – {esc(platform)}</title>"
         f'<meta name="description" content="{esc(meta)}">{canonical}'
         f"<style>{_STYLE}</style>"
         f'<script type="application/ld+json">{_json_ld(dataset)}</script>'
         f"</head><body><main><h1>{esc(title)}</h1><p>{esc(description)}</p>"
         f"<table>{table}</table>"
-        f'<a class="open" href="{esc(app_url)}">Open in EarthX</a>'
+        f'<a class="open" href="{esc(app_url)}">Open in {esc(platform)}</a>'
         "</main></body></html>"
     )
 
@@ -161,6 +163,7 @@ def build_router(
             page_url=page_url,
             catalog_url=f"{public_base}/" if public_base else None,
             items_url=f"{public_base}/stac/collections/{dataset_id}/items" if public_base else None,
+            catalog_name=public_name(),
         )
         app_url = f"{public_base or ''}/?dataset={dataset_id}"
         return HTMLResponse(_page(collection, dataset, page_url, app_url), headers={"Cache-Control": _CACHE_CONTROL})

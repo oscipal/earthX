@@ -15,8 +15,8 @@ services:
       EARTHX_DOMAIN: localhost
       EARTHX_ACME_CA: https://acme-staging-v02.api.letsencrypt.org/directory
       S3_PUBLIC_ENDPOINT: https://fsn1.your-objectstorage.com
-      # The page /about/crawler (M6-11): a display name with a dot, which the token may not have; contact and server
-      # name full of what HTML must escape.
+      # The page /about/crawler (M6-11) and the title and meta tags of index.html: a display name with a dot, which the
+      # token may not have; contact and server name full of what HTML must escape.
       EARTHX_PUBLIC_NAME: Probe.Name
       EARTHX_CRAWLER_AGENT: ProbeToken
       EARTHX_CONTACT: a"b<c>&d@probe.invalid
@@ -28,6 +28,11 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - ./check.sh:/check/check.sh:ro
       - ./about:/var/www/about:ro
+      # check.sh serves the page of the frontend as index.html, with a stand-in for the script Vite adds.
+      - ../../frontend/index.html:/check/index.html:ro
       # check.sh copies hosts.yaml to /var/www/catalog, then swaps in one full of what HTML must escape.
       - ../../backend/catalog:/check/catalog:ro
+      # The source of the frontend and the list of hosts it only links to: the CSP check derives the hosts from them.
+      - ../../frontend/src:/check/frontend-src:ro
+      - ./csp-no-load-hosts.txt:/check/csp-no-load-hosts.txt:ro
     network_mode: none

@@ -214,3 +214,20 @@ def test_an_unusable_public_address_stops_the_start_without_its_value(raw: str) 
     with pytest.raises(ValueError, match=PUBLIC_URL_ENV) as raised:
         resolve_public_base({PUBLIC_URL_ENV: raw})
     assert raw not in str(raised.value)
+
+
+def test_the_page_and_its_json_ld_carry_the_public_name(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("EARTHX_PUBLIC_NAME", "Probe.Name")
+    page = client_for().get("/datasets/esa-worldcover-2021").text
+    assert re.search(r"<title>[^<]* \u2013 Probe\.Name</title>", page)
+    assert f'href="{BASE}/?dataset=esa-worldcover-2021">Open in Probe.Name</a>' in page
+    assert json_ld(page)["includedInDataCatalog"]["name"] == "Probe.Name"
+    assert "EarthX" not in page
+
+
+@pytest.mark.parametrize("value", ["<script>alert(1)</script>", 'a"><img src=x>', "Probe Name"])
+def test_a_name_that_is_no_name_never_reaches_the_page_as_markup(monkeypatch: pytest.MonkeyPatch, value: str) -> None:
+    monkeypatch.setenv("EARTHX_PUBLIC_NAME", value)
+    page = client_for().get("/datasets/esa-worldcover-2021").text
+    assert "Open in EarthX</a>" in page
+    assert "<script>alert" not in page and "<img src=x>" not in page

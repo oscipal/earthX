@@ -179,3 +179,10 @@ def test_the_collection_is_not_changed(worldcover: dict[str, Any]) -> None:
     before = copy.deepcopy(worldcover)
     _dataset(worldcover)
     assert worldcover == before
+
+
+def test_the_catalogue_carries_the_name_it_is_given(worldcover: dict[str, Any]) -> None:
+    dataset = to_schema_org_dataset(
+        worldcover, page_url=None, catalog_url=None, items_url=None, catalog_name="Probe.Name"
+    )
+    assert dataset["includedInDataCatalog"] == {"@type": "DataCatalog", "name": "Probe.Name"}

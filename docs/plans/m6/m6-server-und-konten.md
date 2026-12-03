@@ -251,9 +251,10 @@ Spalten: **Stufe** nach Projektplan §1.2; **PRs** geschätzt [A]; **FE** = Fron
 | **M6-10** | Takt und Harvest auf dem Server | B | 2 | M6-07, M6-06, F12, F13, F14 | nein | Schritte in `harvest-cycle.ps1` |
 | **M6-11** | Ausgehende IP und Höflichkeit | B | 1 | M6-05, F11 | nein | nein |
 | **M6-12** | Öffentlicher Betrieb: Rechtstexte und Grenzen je IP | C, dann B | 1–2 | M6-04, F6, Rechtsrat | **ja** (Links im App-Rahmen) | App-Rahmen im Frontend |
-| **M6-13** | Abnahme Teil 1 | C | 1 | alle oben | nein | nein |
+| **M6-13a** | Go-Live-Anleitung (`docs/go-live.md`) | C | 1 | M6-03–M6-12 | nein | nein |
+| **M6-13b** | Abnahme Teil 1 mit Belegen am Server | C | 1 | M6-13a, Go-Live am Server | nein | nein |
 
-**Summe Teil 1:** 13 Aufgaben, 16–19 PRs, davon 2 Stufe C mit Ottos Messung bzw. Entscheidung.
+**Summe Teil 1:** 13 Aufgaben, 16–19 PRs, davon 2 Stufe C mit Ottos Messung bzw. Entscheidung. **Nachtrag 03.12.2026:** M6-13 ist in M6-13a und M6-13b geteilt (14 Aufgaben, 17–20 PRs).
 
 ### M6-01 — Rechenort messen
 
@@ -369,6 +370,9 @@ Spalten: **Stufe** nach Projektplan §1.2; **PRs** geschätzt [A]; **FE** = Fron
 
 - **Ziel:** Belege je Kriterium aus §9.1, Auswertung nach Projektplan §3.5.
 - **Stufe C**, 1 PR. **Frontend:** nein.
+- **Nachtrag 03.12.2026 (Entscheid Otto): geteilt.**
+  - **M6-13a — Go-Live-Anleitung** (jetzt, ohne Server): `docs/go-live.md`, eine geordnete Anleitung aus `docs/betrieb.md` §10–§10.5 und den Plänen M6-03 bis M6-12, mit Vorbedingungen und Fristen, offenen Prüfpunkten am Server und dem Beleg je Kriterium aus §9.1 (Antworten Otto G1–G10). Stufe C, 1 PR.
+  - **M6-13b — Abnahme Teil 1** (am Server, nach dem Go-Live): Belege nach `docs/go-live.md` §5 sammeln und auswerten; dazu der `local-check` mit gitleaks über die ganze History (G9 = 2: Image per Digest, Compose-Datei, `docker compose run --rm --no-deps`, Ausgabe nur Zahl der Funde und Regel-IDs). Die Abnahme geht mit aktiver Zugangssperre (§9.1 Punkt 10, erste Variante; G7 = 1); das Aufheben der Sperre ist Phase P7 der Anleitung. Stufe C, 1 PR.
 
 ---
 
@@ -376,8 +380,8 @@ Spalten: **Stufe** nach Projektplan §1.2; **PRs** geschätzt [A]; **FE** = Fron
 
 | Nr. | Aufgabe | Stufe | PRs | hängt ab von | FE |
 |---|---|---|---|---|---|
-| **M6-14** | Datenschutzprüfung | C | 1 | M6-13 | nein |
-| **M6-15** | ADR „Identität und Konten“ | C | 1 | M6-14 | nein |
+| **M6-14** | Datenschutzprüfung | C | 1 | — (gestartet 03.12.2026) | nein |
+| **M6-15** | ADR „Identität und Konten“ | C | 1 | — (parallel zu M6-14, gestartet 03.12.2026) | nein |
 | **M6-16** | Logs ohne Kennungen, Fristen | B | 1 | M6-14 | nein |
 | **M6-17** | Login und Konten im Backend | B | 2 | M6-15 | nein |
 | **M6-18** | Login im Frontend | B | 1 | M6-17 | **ja** |
@@ -390,6 +394,8 @@ Spalten: **Stufe** nach Projektplan §1.2; **PRs** geschätzt [A]; **FE** = Fron
 | **M6-20** | Abnahme M6 | C | 1 | alle oben, F16 | nein |
 
 **Summe Teil 2:** 7 eigene Aufgaben (8–9 PRs) und M5-44 bis M5-48 (7–9 PRs). Die Nummern M5-44 bis M5-48 bleiben, weil `adr/0034` §10 und die Pläne sie so nennen [A].
+
+**Nachtrag 03.12.2026 (Otto):** M6-14 und M6-15 laufen vorgezogen und parallel, ohne auf M6-13b und die A-Reihe zu warten; M6-15 nimmt Befunde aus M6-14 nachträglich auf. M6-16 bis M6-18 und M5-44 bis M5-48 werden gebaut, sobald die A-Reihe Plätze frei lässt; M6-16 berührt `gateway` und wird mit der A-Reihe abgestimmt. M6-19 bleibt nach der A-Reihe. Die Wiedervorlage ECC liegt nicht mehr in M6-14/M6-15, sondern vor der Bestellung (`adr/0042` §5.5, Nachtrag M6-13a; `docs/go-live.md` V11).
 
 ### M6-14 — Datenschutzprüfung
 
@@ -470,29 +476,37 @@ flowchart LR
   M05 --> M11[M6-11 Ausgehende IP]
   M07 --> M10[M6-10 Takt und Harvest]
   M04 --> M12[M6-12 Oeffentlicher Betrieb]
-  M08 --> M13[M6-13 Abnahme Teil 1]
-  M09 --> M13
-  M10 --> M13
-  M11 --> M13
-  M12 --> M13
-  M13 --> M14[M6-14 Datenschutz]
-  AR[A3-A11 fertig] --> M14
-  M14 --> M15[M6-15 ADR Identitaet]
+  M08 --> M13a[M6-13a Go-Live-Anleitung]
+  M09 --> M13a
+  M10 --> M13a
+  M11 --> M13a
+  M12 --> M13a
+  M13a --> GL[Go-Live am Server]
+  GL --> M13b[M6-13b Abnahme Teil 1]
+  S[Start 03.12.2026] --> M14[M6-14 Datenschutz]
+  S --> M15[M6-15 ADR Identitaet]
+  M14 -.->|Befunde nachtraeglich| M15
   M14 --> M16[M6-16 Logs]
+  AP[A-Reihe laesst Plaetze frei] -.-> M16
+  AP -.-> M17[M6-17 Login Backend]
+  AP -.-> K44[M5-44]
+  AR[A3-A11 fertig] --> M19[M6-19 API Look]
   M15 --> M17[M6-17 Login Backend]
   M17 --> M18[M6-18 Login Frontend]
   M15 --> K44[M5-44]
   K44 --> K45[M5-45]
   M17 --> K45
   K45 --> K46[M5-46] --> K47[M5-47] --> K48[M5-48]
-  AR --> M19[M6-19 API Look]
   K48 --> M20[M6-20 Abnahme M6]
   M16 --> M20
   M18 --> M20
   M19 --> M20
+  M13b --> M20
 ```
 
 Parallel möglich [A]: M6-03 neben M6-05; M6-08, M6-09, M6-11 nebeneinander nach M6-05; M6-12 (Teil C) jederzeit nach F6. Der kritische Pfad von Teil 1 ist M6-02 → M6-05 → M6-06 → M6-07 → M6-10.
+
+**Nachtrag 03.12.2026 (Otto):** M6-13 ist geteilt: M6-13a (Go-Live-Anleitung, jetzt) und M6-13b (Abnahme am Server nach dem Go-Live). M6-14 und M6-15 starten vorgezogen und parallel (Kante `S`); gestrichelt: M6-15 nimmt Befunde aus M6-14 nachträglich auf, M6-16 bis M6-18 und M5-44 bis M5-48 warten auf freie Plätze neben der A-Reihe, nicht auf deren Ende. M6-19 bleibt nach der A-Reihe.
 
 ---
 

@@ -26,6 +26,7 @@ import Popover from './Popover';
 import Tip from './Tip';
 import Toolbar from './Toolbar';
 import { counted } from '../plural';
+import { publicName } from '../publicName';
 
 // M3-12, F6 (Otto, 26.09.2026): a dataset without a time axis
 // (`capabilities.time_range=False`, the DEM) answers a search the same for
@@ -694,7 +695,7 @@ export default function ControlPanel() {
         <div className="brand">
           <span className="brand-mark" />
           <div>
-            <h1>EarthX</h1>
+            <h1>{publicName()}</h1>
             <p>Geo and satellite data viewer</p>
           </div>
         </div>

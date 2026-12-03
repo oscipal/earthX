@@ -41,6 +41,7 @@ from earthx.processing.recipe import (
     recipe_from_data,
 )
 from earthx.processing.upgrade import is_version_1, upgrade_recipe
+from earthx.public_name import public_name
 
 __all__ = ["DatasetFacts", "methods_of", "methods_text", "recipe_with_methods"]
 
@@ -227,9 +228,9 @@ def _software_sentence(provenance: Provenance) -> str:
         where = f"It was recomputed on the user's own machine with the EarthX runner {provenance.runner_version}"
         where += f" (self-attested{when})"
     elif provenance.kind == "sync-download":
-        where = f"It was cut on the EarthX platform{when}"
+        where = f"It was cut on the {public_name()} platform{when}"
     else:
-        where = f"It was processed on the EarthX platform{when}"
+        where = f"It was processed on the {public_name()} platform{when}"
     return f"{where}. Software: {software}." if software else f"{where}."
 
 

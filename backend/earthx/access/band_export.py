@@ -49,6 +49,7 @@ from shapely.geometry.base import BaseGeometry
 
 from earthx.access.crop_rules import asset_gsd, merge_first_valid, rasterize_aoi
 from earthx.catalog.registry import ClassRow, Look
+from earthx.public_name import public_name
 from earthx.readers.reference_store import REFS_KEY
 
 __all__ = [
@@ -712,7 +713,7 @@ def bands_text(
     ``files`` are in the order of the ZIP; ``notes`` are lines for the head, such as the one that scenes
     of several coordinate systems were combined.
     """
-    lines = ["EarthX band list", f"Dataset: {title}", f"Layout: {_FORM_TEXT[form]}"]
+    lines = [f"{public_name()} band list", f"Dataset: {title}", f"Layout: {_FORM_TEXT[form]}"]
     if common_resolution is not None:
         lines.append(f"Common resolution: {format_resolution(common_resolution)} m")
     lines.extend(notes)
