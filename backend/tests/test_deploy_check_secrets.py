@@ -151,6 +151,7 @@ def box(tmp_path: Path) -> Secrets:
     box.write("monitoring/harvest_heartbeat_url", "")
     box.write("monitoring/ntfy_topic", _value("monitoring/ntfy_topic", URLSAFE, 40))
     box.write("monitoring/beszel_hub_key", "")
+    box.write("github-app/private_key.pem", "")
     box.settings = {
         "POSTGRES_USER": "earthx",
         "POSTGRES_DB": "earthx",
@@ -222,6 +223,48 @@ def test_a_key_of_the_hub_passes_with_and_without_a_comment(box: Secrets) -> Non
         result = box.run()
         assert result.returncode == 0, result.stdout
         assert "ok    monitoring/beszel_hub_key: form" in result.stdout.splitlines()
+
+
+def _app_key() -> str:
+    key = subprocess.run(["openssl", "genrsa", "-traditional", "2048"], capture_output=True, text=True, check=True)
+    return key.stdout.strip()
+
+
+def test_the_app_of_the_harvest_run_is_off_or_complete(box: Secrets) -> None:
+    result = box.run()
+    assert "ok    github-app/private_key.pem: empty, off" in result.stdout.splitlines()
+    assert "ok    settings: EARTHX_HARVEST_APP_CLIENT_ID empty, off" in result.stdout.splitlines()
+    box.write("github-app/private_key.pem", _app_key())
+    box.settings["EARTHX_HARVEST_APP_CLIENT_ID"] = "Iv23li" + _value("settings/EARTHX_HARVEST_APP_CLIENT_ID", HEX, 14)
+    box.write_settings()
+    result = box.run()
+    assert result.returncode == 0, result.stdout
+    assert "ok    github-app/private_key.pem: form" in result.stdout.splitlines()
+    assert "ok    settings: EARTHX_HARVEST_APP_CLIENT_ID form" in result.stdout.splitlines()
+    assert "PRIVATE KEY" not in result.stdout.replace("github-app/private_key.pem", "")
+
+
+@pytest.mark.parametrize("key,client,message", [
+    ("pem", "", "EARTHX_HARVEST_APP_CLIENT_ID is missing for the key of the App"),
+    ("", "Iv23liabcdef12", "EARTHX_HARVEST_APP_CLIENT_ID is set, but github-app/private_key.pem is empty or not valid"),
+    ("pem", "Iv23 li", "EARTHX_HARVEST_APP_CLIENT_ID is not a client ID"),
+    ("pem", "1234567", "EARTHX_HARVEST_APP_CLIENT_ID is not a client ID"),
+    ("-----BEGIN CERTIFICATE-----\nMIIBqz\n-----END CERTIFICATE-----", "Iv23liabcdef12", "want the private key of the App"),
+    ("ghp_" + "a" * 36, "Iv23liabcdef12", "want the private key of the App"),
+    ("crlf", "Iv23liabcdef12", "want the private key of the App"),
+])
+def test_a_half_or_wrong_app_is_refused(box: Secrets, key: str, client: str, message: str) -> None:
+    if key == "pem":
+        key = _app_key()
+    elif key == "crlf":
+        key = _app_key().replace("\n", "\r\n")
+    box.write("github-app/private_key.pem", key)
+    if client:
+        box.settings["EARTHX_HARVEST_APP_CLIENT_ID"] = client
+    box.write_settings()
+    result = box.run()
+    assert result.returncode == 1
+    assert any(message in line for line in _fails(result)), result.stdout
 
 
 def test_the_display_name_may_hold_a_dot_and_a_hyphen_the_token_may_not(box: Secrets) -> None:
@@ -607,8 +650,11 @@ def test_the_files_of_the_host_are_the_ones_the_backup_reads_and_none_compose_mo
     assert not set(host) & set(_script_array("SECRET_FILES"))
     backup = (REPO / "deploy" / "backup" / "earthx-backup.sh").read_text(encoding="utf-8")
     read = set(re.findall(r"\b((?:backup|monitoring)/[a-z0-9_]+)\b", backup))
-    # The rest are the files of the watcher, the harvest heartbeat and Beszel (M6-09), checked against them below.
-    assert read == set(host) - MONITORING_FILES
+    # The rest are the files of the watcher, the harvest heartbeat and Beszel (M6-09), checked against them below,
+    # and the key of the harvest run's App (M6-10).
+    assert read == set(host) - MONITORING_FILES - {"github-app/private_key.pem"}
+    harvest = (REPO / "deploy" / "harvest-cycle.sh").read_text(encoding="utf-8")
+    assert "github-app/private_key.pem" in harvest and "EARTHX_HARVEST_APP_CLIENT_ID" in harvest
     settings = set(re.findall(r"setting (EARTHX_[A-Z_]+)", backup))
     assert settings == set(_script_array("HOST_SETTINGS"))
 
@@ -642,7 +688,8 @@ def test_the_example_names_every_setting_and_holds_no_value() -> None:
     assert all(len(pair) == 2 for pair in pairs), "only NAME= lines and comments"
     assert [value for _, value in pairs if value] == [], "no example values in the repo"
     assert {name for name, _ in pairs} == (
-        set(_script_array("SETTINGS")) | set(_script_array("HOST_SETTINGS")) | {"POSTGRES_PASSWORD"}
+        set(_script_array("SETTINGS")) | set(_script_array("HOST_SETTINGS")) | set(_script_array("OPTIONAL_SETTINGS"))
+        | {"POSTGRES_PASSWORD"}
     )
 
 
