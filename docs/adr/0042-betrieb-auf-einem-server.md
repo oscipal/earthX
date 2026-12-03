@@ -36,7 +36,7 @@ Die Seiten `hetzner.com`, `docs.hetzner.com`, `postgresql.org` und `backblaze.co
 2. **ECC fehlt bewusst:** ECC kostet bei Hetzner in jeder Klasse rund 90 € je Monat mehr. Ausgleich: Postgres mit Daten-Prüfsummen ab dem ersten Start, nächtliche Sicherung mit Object Lock, monatlicher Restore-Test. **Wiedervorlage ECC in M6-14/M6-15, vor dem ersten Konto** (§5).
 3. **Standort gemessen (M6-01):** Von FSN1 sind AWS Frankfurt 5 ms, Wien 10 ms und Warschau 22 ms entfernt. Nachteil gegenüber Frankfurt: **+0,8 s nur bei kalten Kacheln aus Oregon**; für EU-Quellen abgeleitet rund +0,1 s (§4.3).
 4. **Betrieb wie lokal:** Docker Compose mit Überlagerung für Produktion, Images aus GHCR per Digest, Deployment aus `main` nach grüner CI, Secrets als Dateien auf dem Server, Überwachung von außen plus Beszel, Proxy mit TLS (§6, §7).
-5. **Harvest auf dem Server** über eine eigene GitHub-App (`adr/0025` §6.5 P2), täglich nachts; Erstbefüllung durch neues Ernten (§8).
+5. **Harvest auf dem Server** über eine eigene GitHub-App (`adr/0025` §6.5 P2), täglich nachts; Erstbefüllung durch neues Ernten (§8; wieder offen, Vermerk in §8.3).
 6. **Objektspeicher:** Hetzner Object Storage als verwalteter S3 (`adr/0012` K7) (§9).
 7. **Skalierung:** in die Breite mit zustandslosen `worker` und `tiler` auf weiteren Servern, Postgres vertikal per Umzug. Wie ein dedizierter Server privat mit weiteren Servern verbunden wird, steht als Recherche in §10, ohne Entscheidung.
 8. **Kosten Teil 1:** rund **107–108 € je Monat** netto, dazu 49 € einmalig (§11). Die Werte im M6-Plan §4.1 und §10 (46–57 € für den Server) sind überholt.
@@ -89,7 +89,7 @@ Fragen im Wortlaut: M6-Plan §12. „= 1“ heißt Empfehlung angenommen.
 | F11 Ausgehende IP | 1: eine feste Adresse, Reverse-DNS, Infoseite, keine Rotation | §7.3 |
 | F12 Git-Weg | 1: P2 mit eigener GitHub-App, Pflicht-Check auf Datenpfade | §8.1 |
 | F13 Takt | 1: täglich nachts; Doppelklick nur noch als Probelauf | §8.2 |
-| F14 Erstbefüllung | 1: neu ernten | §8.3 |
+| F14 Erstbefüllung | 1: neu ernten; wieder offen (Otto, 30.11.2026 18:43, Vermerk M6-10) | §8.3 |
 | F15 Vektorsuche | 1: Modell bleibt im Prozess `api` | §9.2 |
 | F16 Rest von M6 | 1: eigener Teil 3 nach Teil 2 | §12 |
 | F17 Objektspeicher | 1: Hetzner Object Storage (`adr/0012` K7) | §9.1 |
@@ -374,6 +374,8 @@ Drei Folgen [A]:
 **Entscheidung:** neu ernten auf dem Server (`adr/0033` §13, Zeile „M6 oder später“); die ersten Läufe dauern länger, Linkprüfung und Anzeige-Prüfung holen über mehrere Läufe auf. Folge für die Prüfsummen: §5.2.
 
 **Verworfen:** Dump von Ottos lokaler Datenbank (trägt lokalen Zustand mit).
+
+**Vermerk M6-10 (02.12.2026): wieder offen** (Otto, 30.11.2026 18:43, mit dem Entscheid „Teil 1 ohne Server vorbereiten“); Entscheid vor der Bestellung. Beide Wege mit Dauer und Folgen in `docs/plans/m6/m6-10-harvest-server.md` §8, Empfehlung „neu ernten, Dump nur als Rückfall“; der Go-Live-Schritt in `docs/betrieb.md` §10.5 fragt die Entscheidung ab. Bis dahin gelten die Folgen oben (§5.2) als Folgen der Empfehlung.
 
 ---
 

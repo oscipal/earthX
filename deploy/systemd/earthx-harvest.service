@@ -1,0 +1,28 @@
+# The nightly harvest run (M6-10, docs/plans/m6/m6-10-harvest-server.md §3, §4; docs/betrieb.md §14). Started by
+# earthx-harvest.timer; installed by deploy/setup.sh. Runs as earthx, which owns the clones and the outputs and is in
+# the group docker. The script comes from the checkout of the operation (the running release) and works in the harvest
+# clone. Exit 4 (a lock stayed held) is a finding of the run, sent as a heartbeat, not a failure of the unit.
+[Unit]
+Description=EarthX harvest run
+Documentation=file:///srv/earthx/betrieb/docs/betrieb.md
+Wants=docker.service
+After=docker.service network-online.target
+
+[Service]
+Type=oneshot
+User=earthx
+Group=earthx
+UMask=0027
+ExecStart=/srv/earthx/betrieb/deploy/harvest-cycle.sh
+SuccessExitStatus=4
+SyslogIdentifier=earthx-harvest
+# Below the services of the platform; the steps wait on hosts, not on the processor.
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+# The longest run of the first nights: harvest, link check (180 min), display check (60 min), and with the Git path
+# up to 90 min for the required checks.
+TimeoutStartSec=14h
+PrivateTmp=yes
+NoNewPrivileges=yes
+ProtectSystem=full
