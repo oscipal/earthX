@@ -93,7 +93,7 @@ from earthx.catalog.listed import BlockRule, BlockScope, load_blocked
 from earthx.catalog.registry import ConfigError
 from earthx.catalog.sources import read_sources
 from earthx.discovery.display_check import BlockCheck, Spot, Verdict, check_block
-from earthx.discovery.display_fetch import REQUEST_KIND, TRANSIENT, Answer, Fetch, Unanswered
+from earthx.discovery.display_fetch import REQUEST_KIND, TRANSIENT, Answer, Fetch, Unanswered, labelled
 from earthx.discovery.display_info import REQUESTS_PER_BLOCK, InfoProbe, InfoStep, ask_all, probe_info
 from earthx.discovery.display_load import AddressLoad
 from earthx.discovery.display_probe import PROBES, Draft, Note
@@ -190,11 +190,16 @@ def gateway_fetch(gateway: Gateway, kind: str) -> Fetch:
     """A fetch through ``gateway``: an answer of the source with its status, or :class:`Unanswered` with a code. Its
     log lines name the request ``kind``, or what :func:`labelled` set around it (A3b)."""
 
-    async def fetch(url: str, *, head: bool = False) -> Answer:
+    async def fetch(url: str, *, head: bool = False, first: int | None = None) -> Answer:
         named = REQUEST_KIND.get() or kind
         try:
-            response = await (gateway.head(url, retry=True, kind=named) if head
-                              else gateway.get(url, retry=True, kind=named))
+            if head:
+                response = await gateway.head(url, retry=True, kind=named)
+            elif first is not None:
+                response = await gateway.get(url, headers={"Range": f"bytes=0-{first - 1}"}, retry=True, kind=named,
+                                             first_bytes=first)
+            else:
+                response = await gateway.get(url, retry=True, kind=named)
         except UpstreamError as error:
             if error.status_code == 421:
                 # Misdirected even on a fresh connection: nothing the service said (Otto, 30.11.2026).
@@ -349,6 +354,7 @@ def _host(url: object) -> str:
 async def _probe_all(
     due: Sequence[DisplayCandidate], open_gateway: OpenGateway, hosts: Mapping[str, HostLimit], deadline: float,
     clock: Callable[[], float], max_crawl_delay: float, refused: dict[str, str] | None = None,
+    rules: DisplayRules | None = None,
 ) -> list[tuple[DisplayCandidate, Draft | Note]]:
     if not due:
         return []
@@ -364,7 +370,9 @@ async def _probe_all(
                 if clock() >= deadline or candidate.resource is None:
                     return
                 try:
-                    found = await PROBES[candidate.profile.name](candidate.resource, candidate.profile, fetch)
+                    asked = labelled("file", fetch) if candidate.profile.kind is DisplayKind.RASTER else fetch
+                    found = await PROBES[candidate.profile.name](candidate.resource, candidate.profile, asked,
+                                                                 rules=rules)
                 except Unanswered as error:
                     found = Note(error.reason)
                 except Exception:  # one broken document must not end the run; only a code is kept
@@ -601,7 +609,7 @@ def run_display(
         run.queue = queue.numbers()
         results: list[CheckResult] = []
         for candidate, found in asyncio.run(_probe_all(queue.due, open_gateway, hosts, deadline, clock,
-                                                       rules.max_crawl_delay, refused)):
+                                                       rules.max_crawl_delay, refused, rules)):
             host = _host(candidate.resource.get("href") if candidate.resource else None)
             if isinstance(found, Draft) and extent_mismatch(found.address.bounds, candidate.row.footprint,
                                                             candidate.row.extent_basis):

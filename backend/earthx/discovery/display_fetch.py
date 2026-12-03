@@ -39,19 +39,22 @@ class Unanswered(Exception):
 
 
 class Fetch(Protocol):
-    """Fetches one address through ``gateway`` (``head``: a ``HEAD``, the body stays empty); raises
-    :class:`Unanswered` where there is no answer."""
+    """Fetches one address through ``gateway`` (``head``: a ``HEAD``, the body stays empty; ``first``: a ``GET`` of
+    ``Range: bytes=0-<first - 1>`` that reads at most ``first`` bytes, also of a server that sends the whole file, A14);
+    raises :class:`Unanswered` where there is no answer."""
 
-    def __call__(self, url: str, *, head: bool = False) -> Awaitable[Answer]: ...
+    def __call__(self, url: str, *, head: bool = False, first: int | None = None) -> Awaitable[Answer]: ...
 
 
 def labelled(kind: str, fetch: Fetch) -> Fetch:
     """``fetch`` with its requests named ``kind`` in the log (:data:`REQUEST_KIND`)."""
 
-    async def named(url: str, *, head: bool = False) -> Answer:
+    async def named(url: str, *, head: bool = False, first: int | None = None) -> Answer:
         token = REQUEST_KIND.set(kind)
         try:
-            return await (fetch(url, head=True) if head else fetch(url))
+            if head:
+                return await fetch(url, head=True)
+            return await (fetch(url) if first is None else fetch(url, first=first))
         finally:
             REQUEST_KIND.reset(token)
 
