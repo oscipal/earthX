@@ -347,7 +347,7 @@ Spalten: **Stufe** nach Projektplan §1.2; **PRs** geschätzt [A]; **FE** = Fron
 - **Frontend:** nein. **Überschneidung:** `discovery` wird nicht geändert, nur über Compose aufgerufen; die Schrittliste in `harvest-cycle.ps1` (A2 hat den Schritt „Anzeige“ eingefügt, A3/A4 fügen voraussichtlich weitere ein) über den Gleichlauf-Test.
 
 - **Nachtrag M6-05 (30.11.2026, J3):** Der Harvest-Lauf hält die gemeinsame Sperre geteilt, solange er läuft: `flock -s /run/lock/earthx.lock <lauf>`; damit startet der Server nach einem Update nicht mitten im Lauf neu. Die eigene Sperre gegen zwei gleichzeitige Läufe bleibt Sache von M6-10 (`docs/plans/m6/m6-05-server-einrichten.md` §3.6).
-- **Nachtrag M6-10 (02.12.2026):** umgesetzt in zwei PRs nach `docs/plans/m6/m6-10-harvest-server.md` (Otto R1–R11). PR 1 Lauf auf Linux ([#503](https://github.com/oscipal/earthX/pull/503)), PR 2 Git-Weg über eine eigene GitHub-App und der Pflicht-Check „Harvest data paths“. `scripts/harvest-cycle.ps1` bleibt bis zum Go-Live unverändert (R10); die Umstellung auf den Probelauf, F14, die App und die Rulesets sind Go-Live-Schritte in `docs/betrieb.md` §10.5. Offen: O13 (erster Lauf), R12 (Recht *Checks* der App).
+- **Nachtrag M6-10 (02.12.2026):** umgesetzt in zwei PRs nach `docs/plans/m6/m6-10-harvest-server.md` (Otto R1–R11). PR 1 Lauf auf Linux ([#503](https://github.com/oscipal/earthX/pull/503)), PR 2 Git-Weg über eine eigene GitHub-App und der Pflicht-Check „Harvest data paths“. `scripts/harvest-cycle.ps1` bleibt bis zum Go-Live unverändert (R10); die Umstellung auf den Probelauf, F14, die App und die Rulesets sind Go-Live-Schritte in `docs/betrieb.md` §10.5. R12 = 2 (kein Recht *Checks*, öffentliches Repo; Rückweg R12 = 1). O13 erwartet erfüllt (nur Ereignisse des `GITHUB_TOKEN` starten keine Workflows); beides bestätigt der erste Lauf.
 
 ### M6-11 — Ausgehende IP und Höflichkeit
 
@@ -564,7 +564,7 @@ Nicht enthalten: Rechtsrat (M6-12, M6-14), Teil 2 (Identity-Provider je nach M6-
 | O10 | CLOUD Act bei EU-Anbietern mit US-Tochter; AVV bei netcup, UpCloud | offen | Rechtsrat, nur falls relevant |
 | O11 | Standort und AVV des externen Überwachungsdienstes | M6-09: healthchecks.io in Deutschland bei Hetzner [S]; beim Dienst keine Daten von Nutzern, AVV voraussichtlich nicht nötig [A] (`adr/0042` §6.5, Nachtrag M6-09) | M6-12, M6-14 mit Rechtsrat |
 | O12 | Ob `gh attestation verify` eine Referenz per Digest annimmt | S | M6-07 |
-| O13 | Ob PRs einer GitHub-App die Pflicht-Checks auslösen (Backlog „Onboarding V5, V7“) | S: Ereignisse eines App-Tokens starten Workflows, nur die des eingebauten `GITHUB_TOKEN` nicht | M6-10 PR 2 gebaut; zeigt der erste Lauf (`docs/betrieb.md` §10.5 H8) |
+| O13 | Ob PRs einer GitHub-App die Pflicht-Checks auslösen (Backlog „Onboarding V5, V7“) | S: Ereignisse eines App-Tokens starten Workflows, nur die des eingebauten `GITHUB_TOKEN` nicht | M6-10 PR 2 gebaut; erwartet erfüllt (das Installations-Token einer eigenen App ist nicht das `GITHUB_TOKEN`), bestätigt der erste Lauf (`docs/betrieb.md` §10.5 H8) |
 | O14 | Rechtstexte (Impressum, Datenschutzerklärung, Nutzungsbedingungen), Attribution der Basiskarte (UI-02) | offen | Otto mit Rechtsrat, M6-12 |
 | O15 | Primärtexte RFC 9309, 9110, 6585 | S | bei Bedarf; die Regeln sind in `gateway` schon umgesetzt (M5-18) |
 

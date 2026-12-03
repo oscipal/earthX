@@ -1,6 +1,6 @@
 # M6-10 — Takt und Harvest auf dem Server
 
-**Stand:** 02.12.2026, **Fassung 3** (Antworten Otto R1–R11, §12a; PR 1 [#503](https://github.com/oscipal/earthX/pull/503) und PR 2 gebaut; neue Frage R12 und Annahmen in §12b). **Aufgabe:** M6-10 laut `docs/plans/m6/m6-server-und-konten.md` §5. **Stufe B**, zwei Draft-PRs auf `claude/`-Branches: PR 1 Lauf auf Linux, PR 2 Git-Weg und Abschluss.
+**Stand:** 03.12.2026, **Fassung 4** (Antworten Otto R1–R11, §12a, und R12, §12b; PR 1 [#503](https://github.com/oscipal/earthX/pull/503) und PR 2 [#506](https://github.com/oscipal/earthX/pull/506) gebaut). **Aufgabe:** M6-10 laut `docs/plans/m6/m6-server-und-konten.md` §5. **Stufe B**, zwei Draft-PRs auf `claude/`-Branches: PR 1 Lauf auf Linux, PR 2 Git-Weg und Abschluss.
 
 **Grundlage:** M6-Plan §2, §5 (M6-10 und die Nachträge von M6-05, M6-07, M6-09), §7, §11 (O4, O13), §12 (F12–F14), §12a; `adr/0042` §5.2, §8.1–§8.3, §13a (G5 = 1); `adr/0025` §6.5 mit Nachträgen; `adr/0033` §8.5; `docs/plans/m5/m5-67-harvest-automatisch.md` §3, §10, §22–§22b (Regeln zum Mergen); `docs/plans/m6/m6-05-server-einrichten.md` §3.6 (J3); `m6-06-secrets.md` §3 (S8); `m6-07-deployment.md` §3 (M3, M4); `m6-08-sicherung.md` §3a, §4c, §11a (N4 = 1); `m6-09-ueberwachung.md` §7 (S9c); `m6-11-ausgehende-ip.md` §0 Punkt 5; `scripts/harvest-cycle.ps1`; `compose.prod.yaml`, `docker-compose.yml`; `deploy/setup.sh`, `check-secrets.sh`, `release.sh`, `backup/`, `monitoring/heartbeat.sh`, `monitoring/watch.sh`; `docs/betrieb.md`; `docs/lokale-pruefung.md`; `backend/Dockerfile`; `backend/earthx/discovery/schedule.py` (nur gelesen).
 
@@ -150,14 +150,14 @@ Wie M5-67 §10, angepasst: kein Docker-Start; „Plattform läuft nicht“ (kein
 
 ### 7.4 Go-Live für Otto (`docs/betrieb.md` §10.5, nur beschrieben)
 
-Mit PR 2 schaltet `setup.sh` den Timer ein (R6 = 1). Ohne App (S8 und Client-ID leer) endet jeder Lauf in „Pruefen“ und erntet nichts; darum kommt die App erst nach F14. Reihenfolge in `docs/betrieb.md` §10.5:
+Mit PR 2 schaltet `setup.sh` den Timer ein (R6 = 1). Solange der Schlüssel der App (S8) leer ist, überspringt systemd den Start (`ConditionFileNotEmpty`, Otto 03.12.2026): kein Lauf, keine gescheiterte Unit, kein Befund; darum kommt die App erst nach F14. Reihenfolge in `docs/betrieb.md` §10.5:
 
 1. **H1** Vorher: O4, `SHOW data_checksums` = `on`, PR 2 in `main`.
 2. **H2** Entscheidung F14 abfragen (§8; vor der Bestellung); **H3** Erstbefüllung danach (bei „neu ernten“ sind es die Läufe ab H8).
 3. **H4 Ruleset `main`:** PR Pflicht, kein Pflicht-Review (sonst kein Merge der App, M5-67 §11), Pflicht-Checks die vier plus „Harvest data paths“, kein Force-Push, kein Löschen, keine Ausnahme für die App.
-4. **H5** GitHub-App anlegen (nur dieses Repo; `contents` und `pull_requests` Lesen und Schreiben, `metadata` Lesen, kein `workflows`, kein Webhook; `checks` Lesen nach R12); Client-ID in `compose.env`, Schlüssel nach S8; `check-secrets.sh`; Notfallpaket neu.
+4. **H5** GitHub-App anlegen (nur dieses Repo; `contents` und `pull_requests` Lesen und Schreiben, `metadata` Lesen, kein `workflows`, kein `checks` (R12 = 2), kein Webhook); Client-ID in `compose.env`, Schlüssel nach S8; `check-secrets.sh`; Notfallpaket neu.
 5. **H6** Repo-Variable `HARVEST_APP_LOGIN` (R9). **H7** Check `harvest` beim Herzschlag-Dienst (§5), URL nach S9c.
-6. **H8** Ein Lauf von Hand; zeigt O13 und R12.
+6. **H8** Ein Lauf von Hand; bestätigt O13 und R12 (§12b).
 7. **H9** Doppelklick umstellen (R10, eigener kleiner Auftrag, erst jetzt). **H10** Ruleset `harvest/*`: Anlegen, Ändern, Löschen nur für die App (Bypass-Liste) und Otto.
 
 ---
@@ -292,11 +292,12 @@ Scheitert eine Annahme, endet der Lauf mit `FEHLER in Git` bzw. `Merge` und dem 
 - Die Client-ID wird gelesen wie in `check-secrets.sh` (Anführungszeichen, CR).
 - Es zählen nur Check-Runs von GitHub Actions; Nummer und sha aus der API werden vor der Nutzung geprüft.
 - Beim gescheiterten Push steht der Grund in `protokoll.txt` statt einer fremden Zeile.
-- Bei R12 Option 1 gehört der Folge-PR zum Go-Live (`docs/betrieb.md` §10.5 H8).
+- Bei R12 Option 1 gehört der Folge-PR zum Go-Live (`docs/betrieb.md` §10.5 H8); mit R12 = 2 ist er nur noch der Rückweg.
 
-**R12 — Darf die App die Checks lesen?** Der Lauf liest `GET /repos/…/commits/<sha>/check-runs` mit dem Token der Installation. Ob dafür *Checks: Read-only* nötig ist oder bei einem öffentlichen Repo `metadata` reicht, ließ sich in der Sitzung nicht nachlesen.
-1. Die App bekommt zusätzlich *Checks: Read-only* (nur lesen, ändert nichts am Repo); das Token wird dann auch auf `checks: read` eingeschränkt (ein kleiner Folge-PR, eine Zeile in `app_token`) **(Empfehlung)**
-2. Ohne *Checks*; H8 zeigt, ob es reicht. Wenn nicht („nicht lesbar“), wie 1
-3. Den Status statt über Check-Runs über `GET …/commits/<sha>/status` lesen (zählt nur alte Commit-Status, nicht Actions; passt nicht zu M5-67)
+**R12 — Darf die App die Checks lesen?** Der Lauf liest `GET /repos/…/commits/<sha>/check-runs` mit dem Token der Installation (nur `contents` und `pull_requests`).
 
-**O13** bleibt offen wie §7.2 Punkt 6: H8 zeigt, ob PRs eines App-Tokens die CI auslösen.
+**Antwort Otto (03.12.2026): R12 = 2, kein Recht *Checks* für die App.** Begründung: Die REST-Doku zu Check-Runs (https://docs.github.com/en/rest/checks/runs, Abschnitt „List check runs for a Git reference“) sagt, dass der Endpunkt ohne Anmeldung bzw. ohne die genannten Rechte nutzbar ist, wenn nur öffentliche Ressourcen abgefragt werden; das Repo ist öffentlich. Das Handbuch nennt *Checks: Read-only* nicht mehr, `app_token` fordert es nicht an. **Rückweg:** Schlägt das Lesen im ersten Lauf (H8) trotzdem fehl („Checks: nicht lesbar“), gilt R12 = 1 (Recht für die App, Folge-PR für `checks: "read"` in `app_token`); so in `docs/betrieb.md` §10.5 H8 und §14.
+
+**O13, Erwartung (Otto, 03.12.2026):** Laut Doku erzeugen nur Ereignisse des eingebauten `GITHUB_TOKEN` keine neuen Workflow-Läufe (https://docs.github.com/en/actions/using-workflows/triggering-a-workflow, „Triggering a workflow from a workflow“); das Installations-Token einer eigenen App ist nicht gemeint. Erwartet ist also, dass PRs der App die vier Checks aus `ci.yml` und „Harvest data paths“ auslösen. Die Bestätigung bleibt H8.
+
+**Timer vor dem Go-Live (Otto, 03.12.2026):** `earthx-harvest.service` trägt `ConditionFileNotEmpty` auf den Schlüssel der App. Solange S8 leer ist, überspringt systemd jeden Start, statt ihn jede Nacht als `failed` enden zu lassen; der Wächter prüft keine Units und meldet daraus nichts. Ein Test prüft die Bedingung mit `systemd-analyze condition` und den Pfad gegen den des Skripts.
