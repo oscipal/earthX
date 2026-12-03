@@ -551,6 +551,70 @@ Erwartet: Zahlen je Format und Grund (`info.txt` unter „GetFeatureInfo“), di
 Kennung, keine Adresse, kein Host. Der Lauf schreibt nichts in die Datenbank (`--dry-run`) und nichts ins Repo. Die
 Zeilen der Anfragen im Protokoll nennen den Host des Dienstes wie bei `a3-probe`; sie gehen mit `info.txt` nur an Otto.
 
+
+### 8.2a Ergebnis von `a13-abfragbar` (Otto, 03.12.2026, nach dem Merge von #511 und #518) [M, Ottos Lauf]
+
+200 sichtbare WMS, Trockenlauf der Nachprobe, nichts gespeichert (`info.json`, `info.txt`).
+
+| Ergebnis der Nachprobe | Blöcke |
+|---|---|
+| **lesbar (`offered`)** | **127**: 81 GML, 45 JSON, 1 plain; davon 13 ohne Treffer an der Stelle (`features: []`) |
+| `failed_service_exception` | **42** (alle Profil `map-wms`, Klasse K2) |
+| `address_changed` (Dienst passt nicht mehr zum Block) | 16 (K1 3, K1+K2 13) |
+| `info_not_queryable` | 6 |
+| `failed_too_large` | 3 |
+| `unchecked_http_500` (kein `failed`, kommt wieder) | 3 |
+| `no_spot` (keine Kachel mit Deckung) | 2 |
+| `failed_info_unparsed` | 1 |
+
+- **Angebotene Formatklassen** (ein Dienst bietet meist mehrere), alle 200 Blöcke: plain 184, html 183, gml 144, json 97, xml 75 (Summen aus `info_offered`).
+- **Abfragbare Layer:** alle 106, einige 72, keine 6 (`info_layers`). Bei „einige“ fragt der Klick nur die abfragbaren Layer (§2.1).
+- **Höchste Last je Adresse (F13):** 23 Hosts, 256 Anfragen im Lauf, 147 in der dichtesten Minute.
+
+#### Die Hosts hinter der Adresse mit 23 Namen [A aus M]
+
+`info.json` nennt keinen Host (F13). Das Protokoll `info.txt` nennt ihn je Anfrage. Genau 23 Hosts mit dem Namensmuster `www.geoportal-*` haben dort zusammen **256** Anfragen, so viele wie „Anfragen im Lauf“ der höchsten Last, und in der dichtesten Minute 150 (Uhrzeitminute; die 147 sind ein gleitendes Fenster). Das passt zu A3 §15.2 und §8.1a (Brandenburger Hosts auf derselben Adresse). **Die Adresse selbst wurde nicht aufgelöst; die Zuordnung folgt aus den Zahlen, nicht aus einer Abfrage.**
+
+`www.geoportal-amt-brueck.de`, `www.geoportal-amt-neustadt-dosse.de`, `www.geoportal-amt-odervorland.de`, `www.geoportal-barnim-oderbruch.de`, `www.geoportal-baruth-mark.de`, `www.geoportal-beeskow.de`, `www.geoportal-bernau.de`, `www.geoportal-biesenthal-barnim.de`, `www.geoportal-grossbeeren.de`, `www.geoportal-grossraeschen.de`, `www.geoportal-gruenheide.de`, `www.geoportal-lenzenelbe.de`, `www.geoportal-neuzelle.de`, `www.geoportal-petershagen-eggersdorf.de`, `www.geoportal-rhinow.de`, `www.geoportal-rietz-neuendorf.de`, `www.geoportal-schoenwalde-glien.de`, `www.geoportal-schwedt.eu`, `www.geoportal-teltow.de`, `www.geoportal-trebbin.de`, `www.geoportal-wandlitz.de`, `www.geoportal-werder-havel.de`, `www.geoportal-wriezen.de`
+
+Mit 1 s Abstand je Host (nicht je Adresse) trafen alle 23 zusammen die eine Adresse mit bis zu 150 Anfragen in einer Minute. Ob die Quelle das auf Dauer duldet, ist die Frage von F13 (Takt je Adresse in `gateway`), sie bleibt bei Otto.
+
+#### Die 42 `service_exception` [A aus M, Ursache offen]
+
+Was die Dateien hergeben: `info.json` zählt nur nach Profil und Klasse; `info.txt` nennt je Anfrage Host, Status und **Größe der Antwort**, aber weder Fassung (`VERSION`) noch Text noch Code der Ausnahme. Eine Aufschlüsselung der 42 nach Fassung ist deshalb **nicht möglich**; nach Host nur mittelbar:
+
+| Host | Abfragen | Befund |
+|---|---|---|
+| `sh.xplanboxcloud.dataport.de` | 40 (alle Status 200) | **alle 40 Antworten sind genau 268 Byte groß.** Eine echte Treffer-Antwort hat je Layer und Wert eine andere Größe; 13 leere Antworten gab es im ganzen Lauf, und 40 gleich große Antworten sind keine Treffer. Es sind sehr wahrscheinlich 40 der 42 Ausnahmen, mit demselben Text. |
+| `kommisdd.dresden.de` | 22 | 18 Antworten ab 1 kB (Treffer), 4 unter 1 kB (leer oder Ausnahme) |
+| `isk.geobasis-bb.de` | 4 | 3 × `500` (gezählt als `unchecked_http_500`), 1 × 876 Byte |
+| übrige Hosts | 110 | höchstens ein oder zwei kleine Antworten je Host (204 bis 964 Byte); sie machen die übrigen 2 Ausnahmen, 13 leeren Antworten und die 1 `info_unparsed` aus |
+
+**Kann unsere Anfrage schuld sein?** Am Code geprüft (`catalog/display_tiles.py` `WmsRequest.info`, `discovery/map_capabilities.py` `_info_offer`, `catalog/display_info.py`):
+
+| Verdacht | Befund |
+|---|---|
+| Achsenfolge bei 1.3.0 mit EPSG:4326 | **Entfällt:** Blöcke gibt es nur mit EPSG:3857 (sonst `no_3857`, A3); dort stehen Ost und Nord in beiden Fassungen in der Reihenfolge `BBOX=west,süd,ost,nord` (`WmsRequest._map`). Dieselbe Zeichenkette fragt die Kachel, die die Prüfung bestanden hat. |
+| `I`/`J` gegen `X`/`Y` | **Entfällt:** nach `VERSION` der Abfrage-Adresse (`startswith("1.3")`), die aus `version` der Capabilities kommt; beide Fassungen sind in `tests/catalog/test_display_tiles.py` und `tests/earthx/discovery/test_map_capabilities_info.py` geprüft. |
+| `INFO_FORMAT` | Nur Formate, die der Dienst selbst in `GetFeatureInfo` nennt, im Wortlaut des Dienstes. Ein Dienst, der ein Format nennt und nicht liefert, wäre der Fehler des Dienstes. |
+| `QUERY_LAYERS` | Teilmenge von `LAYERS`, nur Layer mit `queryable` nach den Regeln von 06-042 (§16.1). Nennt der Dienst einen Layer abfragbar und antwortet `LayerNotQueryable`, liegt es am Dienst. |
+| `STYLES` | Wie in der Kachel, die denselben Dienst fehlerfrei malt. |
+| `EXCEPTIONS` | `XML` (1.3.0) bzw. `application/vnd.ogc.se_xml` (1.1.1): die einzigen Werte, die der Standard für `GetFeatureInfo` kennt (§16.1). **Einziger Unterschied zur Kachel, den wir nicht belegen können:** die Kachel schickt `EXCEPTIONS` nicht. |
+| Falsch erkannte Ausnahme | `_EXCEPTION` sucht `ServiceException`, `ServiceExceptionReport` und `ExceptionReport` als Element in den ersten Bytes; Treffer-Antworten tragen das nicht. 40 gleich große Antworten sprechen nicht für Zufall. |
+
+**Ergebnis:** Aus Dateien und Code lässt sich ein Fehler bei uns weder belegen noch ausschließen. Nichts spricht für einen Fehler in Achsenfolge, `I`/`J`, `QUERY_LAYERS`, `STYLES`; am ehesten bleibt eine Eigenheit eines einzelnen Dienstes (XPlanBox: 40 Blöcke desselben Hosts mit gleicher Antwort). Es wurde **nichts gebaut**. Offen als **F16** (siehe unten).
+
+**F16 — wie klären wir die 42 Ausnahmen? Antwort Otto (03.12.2026): 3** (die Optionen unten)
+1. Der Lauf zählt künftig den **Code** der Ausnahme (nur die Werte des Standards: `LayerNotQueryable`, `InvalidFormat`, `InvalidPoint`, `InvalidCRS`, `LayerNotDefined`, `StyleNotDefined`, `OperationNotSupported`, `MissingParameterValue`, `InvalidParameterValue`, `NoApplicableCode`, sonst `other`) und die Fassung, je Host und nur in der Ausgabe an Otto, nie der Text der Quelle. Ein kleiner PR mit Test; Otto lässt danach nur `--info-only` für die 40 + 2 Blöcke laufen **(Empfehlung)**
+2. Otto holt von Hand eine Antwort von `sh.xplanboxcloud.dataport.de` (eine Abfrage) und nennt Code und Fassung; ich baue nichts
+3. Nichts tun: Die 42 bleiben `failed` ohne Klick, die Zahl steht im Plan; A13b baut für 127 von 200 Blöcken (63 %)
+
+
+**Antworten Ottos (03.12.2026):**
+
+- **F16 = 3:** Die 40 Ausnahmen kommen von einem Dienst (`sh.xplanboxcloud.dataport.de`); wir bauen nichts. **Nachholen:** Zeigt der volle Harvest Service-Exceptions bei vielen Hosts, wird Option 1 nachgeholt (Code der Ausnahme und Fassung zählen, je Host, nie den Text der Quelle).
+- **F13 bestätigt:** Die 23 Brandenburger Hosts auf einer Adresse mit 147 Anfragen in der dichtesten Minute bestätigen die Entscheidung. Der **Takt je Adresse in `gateway`** kommt als **eigene Aufgabe** (alle Schritte: Probe, Prüfung, Kachelroute, Abfrage, Harvest) und **vor dem täglichen Harvest auf dem Server** (M6-10), wie in §15.3 vorgesehen. Sie ist noch nicht geplant (kein Plan, keine ADR-Fassung); das ist der nächste Schritt, nicht dieser PR.
+
 ---
 
 ## 9. Regeln und Dokumente, die sich ändern
@@ -830,6 +894,7 @@ Auftrag Otto (03.12.2026): prüfen, ob Budget und Abstände je Host aus F6, F7 u
 - **Entscheidung danach:** Nach dem ersten Lauf mit A13 entscheidet Otto anhand der Zahl, ob `gateway` einen Takt je
   Adresse bekommt. Das wäre eine eigene Aufgabe für alle Schritte (Probe, Prüfung, Kachelroute, Abfrage, Harvest).
 - **Spätester Zeitpunkt:** vor dem täglichen Harvest auf dem Server (M6-10).
+- **Bestätigt (Otto, 03.12.2026, §8.2a):** 23 Hosts auf einer Adresse, 147 Anfragen in der dichtesten Minute; der Takt je Adresse kommt als eigene Aufgabe vor dem Harvest auf dem Server.
 
 ---
 
