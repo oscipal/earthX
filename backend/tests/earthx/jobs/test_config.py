@@ -66,3 +66,28 @@ def test_nan_and_infinity_are_no_usable_interval() -> None:
     for value in ("nan", "inf", "-inf"):
         with pytest.raises(WorkerConfigError):
             WorkerConfig.from_environ({"WORKER_POLL_SECONDS": value})
+
+
+
+GB = 1024**3
+
+
+def test_without_the_variable_the_cap_on_display_files_is_10_gb() -> None:
+    """F10 of the A4b plan (Otto, 03.12.2026), as `docker-compose.yml` sets it."""
+    assert WorkerConfig.from_environ({}).display_store_max_bytes == 10 * GB
+    assert WorkerConfig.from_environ({"EARTHX_DISPLAY_STORE_CAP_GB": ""}).display_store_max_bytes == 10 * GB
+
+
+@pytest.mark.parametrize(("raw", "gb"), [("1", 1), ("300", 300), ("100000", 100_000)])
+def test_the_variable_sets_the_cap(raw: str, gb: int) -> None:
+    assert WorkerConfig.from_environ({"EARTHX_DISPLAY_STORE_CAP_GB": raw}).display_store_max_bytes == gb * GB
+
+
+@pytest.mark.parametrize("raw", ["0", "-1", "100001", "1.5", "ten", "10GB"])
+def test_a_bad_cap_stops_the_start_and_names_the_variable_not_the_value(raw: str) -> None:
+    with pytest.raises(WorkerConfigError) as raised:
+        WorkerConfig.from_environ({"EARTHX_DISPLAY_STORE_CAP_GB": raw})
+    assert str(raised.value) in (
+        "EARTHX_DISPLAY_STORE_CAP_GB is not a whole number",
+        "EARTHX_DISPLAY_STORE_CAP_GB must be a whole number from 1 to 100000",
+    )

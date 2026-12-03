@@ -597,3 +597,8 @@ def test_every_network_is_a_plain_bridge() -> None:
 def test_the_markers_keep_unknown_tags_out() -> None:
     with pytest.raises(yaml.constructor.ConstructorError):
         yaml.load("a: !nonsense 1", Loader=_Loader)
+
+
+def test_the_server_caps_display_files_at_300_gb() -> None:
+    """F10 of the A4b plan (Otto, 03.12.2026): the base's 10 GB is the laptop's."""
+    assert _environment("worker")["EARTHX_DISPLAY_STORE_CAP_GB"] == "300"

@@ -6,6 +6,9 @@ others. The cap on concurrent runs and the limit per host are not here; they are
 row in the database that every supervisor reads (`earthx_job_limits`), so more
 containers or a different environment never raise them quietly.
 
+The cap on everything under ``display/`` in the object store (vector imports, later the raster copies of A14) is
+``EARTHX_DISPLAY_STORE_CAP_GB``: 10 in ``docker-compose.yml``, 300 in ``compose.prod.yaml`` (Otto, 03.12.2026).
+
 A bad value stops the start and names the variable, never the value.
 """
 
@@ -21,6 +24,10 @@ from pathlib import Path
 __all__ = ["WorkerConfig", "WorkerConfigError"]
 
 DEFAULT_WORKDIR = Path(tempfile.gettempdir()) / "earthx-runs"
+STORE_CAP_VARIABLE = "EARTHX_DISPLAY_STORE_CAP_GB"
+#: The least and largest cap in GB.
+STORE_CAP_GB = (1, 100_000)
+GB = 1024**3
 
 
 class WorkerConfigError(ValueError):
@@ -52,6 +59,8 @@ class WorkerConfig:
     #: `/health` answers 200 if the database was reached within this long.
     health_seconds: float = 30.0
     workdir: Path = field(default=DEFAULT_WORKDIR)
+    #: At most this many bytes under ``display/``; at or above it, the imports wait (F10, F11 of the A4b plan).
+    display_store_max_bytes: int = 10 * GB
 
     def __post_init__(self) -> None:
         if self.slots < 1:
@@ -85,4 +94,14 @@ class WorkerConfig:
                 raise WorkerConfigError(f"{variable} is not a number") from None
         if environ.get("WORKER_WORKDIR"):
             values["workdir"] = Path(environ["WORKER_WORKDIR"])
+        raw = environ.get(STORE_CAP_VARIABLE)
+        if raw:
+            low, high = STORE_CAP_GB
+            try:
+                cap = int(raw)
+            except ValueError:
+                raise WorkerConfigError(f"{STORE_CAP_VARIABLE} is not a whole number") from None
+            if not low <= cap <= high:
+                raise WorkerConfigError(f"{STORE_CAP_VARIABLE} must be a whole number from {low} to {high}")
+            values["display_store_max_bytes"] = cap * GB
         return cls(**values)  # type: ignore[arg-type]

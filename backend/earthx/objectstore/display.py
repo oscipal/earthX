@@ -29,6 +29,7 @@ __all__ = [
     "DISPLAY_TTL",
     "artifact_prefix",
     "delete_artifact",
+    "display_bytes",
     "display_keys",
     "display_lifecycle_ok",
     "extend_artifact",
@@ -155,6 +156,11 @@ def extend_artifact(
 def display_keys(store: Store) -> Iterator[str]:
     """Every key under ``display/``."""
     return store.s3.list_keys(DISPLAY_PREFIX)
+
+
+def display_bytes(store: Store) -> int:
+    """The bytes of every object under ``display/``, whatever wrote it (vector imports now, raster copies later)."""
+    return sum(size for _, size in store.s3.list_sizes(DISPLAY_PREFIX))
 
 
 def delete_artifact(store: Store, dataset_id: str, version: str) -> None:
