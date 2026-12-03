@@ -1,0 +1,857 @@
+# A4b und A12c — Vektoren auf den Stand von WMS
+
+- **Aufgabe:** Auftrag von Otto vom 03.12.2026. Für Vektordaten soll es dieselbe fertige Kette geben wie für WMS, ohne
+  Ausbau darüber hinaus:
+  1. Harvest prüft und gibt frei;
+  2. eigene Kategorie im Data catalogue (eigene Bezeichnung, nicht „WMS“) mit kurzer Beschreibung, „Add“, „Show on
+     map“, „Source“;
+  3. Suche über die AOI mit Zuschnitt;
+  4. Klick zeigt die Attribute im Inspector;
+  5. monatliche Nachprüfung.
+
+  Betroffen sind die Vektordateien aus A4 (PMTiles) und die Vektordienste WFS und OGC API Features (OAPIF, gut 7 000
+  Einträge).
+- **Nummern:** **A4b** und **A12c** sind schon vergeben, und zwar genau für diesen Inhalt. A4b steht für die Dienste
+  WFS/OAPIF (A4 F6 = 1, Otto 01.12.2026; `projektplan.md` §4). A12c steht für die Vektoren in der Suche
+  (`a12-anzeige-in-der-suche.md` §6, §8). Beide sind bisher ohne Plan. Dieser Plan füllt beide; eine neue Nummer
+  braucht es nicht. Die Nachfolgenummer A14 bleibt frei.
+- **Autonomiestufe dieses Plans:** C, nur Dokumente.
+  - Geändert sind nur dieser Plan und eine Zeile im Entscheidungslog.
+  - Unverändert bleiben `backend/`, `frontend/`, `scripts/`, Migrationen, Registry, Fixtures, `adr/0039`, der
+    Leitfaden, die Pläne A4, A12 und A13, `projektplan.md`, `.github/`, `.claude/` und `CLAUDE.md`.
+  - Die Aufgaben in §10 sind Stufe B.
+- **Grundlage:**
+  - `ENTSCHEIDUNGEN_2026-09-18.md` §2 (AOI-Zuschnitt, „anklicken, auswählen, bestätigen“, Asset-Proxy mit Allowlist), §4;
+  - `KLAERUNGEN.md` B8, B9, B11 (Nachträge 27.11. und 29.11.2026), B13 (Nachtrag 29.11.2026);
+  - `adr/0002`; `adr/0039` §3, §5, §7, §8, §10, §13;
+  - die Pläne `a4-vektor.md` (§3–§7, §12–§16), `a12-anzeige-in-der-suche.md` (§2, §4, §6, §8, §10d) und `a13-wms-klick.md`
+    (§1, §7);
+  - `docs/ui/leitfaden.md` §1, §2, §4, §7, §9; `docs/lokale-pruefung.md`; `projektplan.md` 1.2, 3.2;
+  - Entscheidungslog bis 03.12.2026; Code auf `main` (419f6f0).
+- **Keine Quelle abgerufen** (`adr/0002`): kein Dienst, keine Capabilities, keine `robots.txt`. Der Stand der Technik
+  stammt aus Spezifikationen, Herstellerdokumentation und Issues (§8, Quellen in §14).
+
+Belegstufen wie in `adr/0039`:
+
+- **M:** in dieser Sitzung gemessen. Gemessen ist nur die Logik des Zählblocks aus §9, und zwar gegen erfundene Zeilen
+  ohne Datenbank.
+- **P:** im Repo gelesen, mit Pfad.
+- **P\*:** Primärdokument außerhalb des Repos gelesen; der Abrufdienst liefert nur eine Zusammenfassung, nicht den
+  Wortlaut.
+- **S:** nur Suchtreffer.
+- **A:** eigene Ableitung.
+
+---
+
+## 0. Kurzfassung
+
+1. **Stand je Glied der Kette (§1):**
+   - Vektordateien haben seit A4 (#482, #487) Prüfung, Freigabe, Nachprüfung, Ebene „Vector“ und Klick mit
+     Attributen im Inspector.
+   - Es fehlen eine eigene Kategorie, „Add“ und die Suche mit Zuschnitt.
+   - Vektordienste haben nur Erkennung und Zählung; ihre Probe fehlt (Stopp `display_probe`, 7 107 Einträge am
+     01.12.2026).
+2. **Wiederverwendet (§2):** fast alles.
+   - Aus A4: Import-Job, Kern mit `ogr2ogr` und `tippecanoe`, Prüfung, Frist, MVT-Route, Stil, Ebene, Inspector.
+   - Aus A12/A12e: Collection Search mit `display`, Suchfläche mit Regionsbeschnitt, Rang, Gruppe mit „Add“, Kachel,
+     Abschnitt, Ansicht.
+   - Neu sind nur: Probe und Seitenleser für WFS/OAPIF (A4b), der Name `vector` im Filter, die Verallgemeinerung der
+     WMS-Oberfläche auf eine zweite Art sowie der Zuschnitt von Vektorkacheln (A12c).
+3. **Bezeichnung (§3, F1):** Empfehlung ist **eine gemeinsame Kategorie „Vector data“** für Dateien und Dienste, mit
+   der vorhandenen Marke „Vector“. Für den Nutzer verhalten sich beide gleich (Kopie, Klick, gleiche Ebene). Der Weg
+   zur Quelle steckt nur in „Source“.
+4. **Ein Eintrag mit WMS und Vektor (§3.3, F2):**
+   - Heute bekommt ein solcher Eintrag immer den WMS-Block; die Warteschlange nimmt das billigste Profil.
+   - `adr/0039` §3 sagt dagegen „Daten vor Bild“. Das ist eine offene Frage.
+   - Empfehlung: Das Bild bleibt, der Vektor kommt nur ohne Kartenbild-Block. Ist die WMS-Probe endgültig gescheitert,
+     nimmt die Warteschlange das nächste Profil. Die Zählung in §9 sagt, wie viele das betrifft.
+5. **WFS/OAPIF (§4):** Import nach PMTiles wie in `adr/0039` F3 = 1 entschieden, keine Abfrage zur Laufzeit (A7 bleibt
+   außerhalb).
+   - Seiten holt ein eigener Leser über `gateway`; `ogr2ogr` liest nur lokal.
+   - WFS 2.0 mit `ImplementsResultPaging`, `sortBy` und `resultType=hits`; OAPIF über `next`-Links.
+   - Grenzen: 500 000 Objekte, 1 GB, eine Anfrage je Sekunde und Host; dazu ein Budget je Host in Anfragen statt in
+     Einträgen (F4, F5).
+   - Mehrere Feature-Typen ohne Wahl bleiben gelistet und werden gezählt (F3).
+6. **Nachprüfung (§4.6, F6):** Die Fassung eines Dienstes ergibt sich aus Typbeschreibung, Zahl und erster Seite.
+   Nachgeprüft wird wie bei Dateien nach 20 Tagen; spätestens nach 180 Tagen wird neu importiert.
+7. **Suche mit Zuschnitt (§5, F7):**
+   - Suchfläche, Regionsbeschnitt und Rang aus A12a/A12e gelten unverändert; bei Vektoren ist `bounds` die echte
+     Ausdehnung der Daten.
+   - Zuschnitt: MapLibre kann keine Ebene maskieren, und `within` prüft keine Flächen [P\*].
+   - Empfehlung: Schnitt im Browser in einem Kachelprotokoll wie `earthx-clip` (MVT lesen, an der AOI schneiden,
+     neu schreiben). Die AOI verlässt den Browser nie.
+8. **Lizenz (§6):** nichts Neues. Vektoren gibt es für K1–K4, K4 nur bei `paid_offer: false`; K5 bekommt keinen Vektor
+   (`display_unmodified`). Export gibt es nicht (A8 bleibt außerhalb).
+9. **Zählung (§9):** Der Block `a4b-bestand` liest nur und ruft keine Quelle ab. Er nutzt die echte Erkennung der
+   Profile und zählt:
+   - Kombinationen der Wege je Eintrag mit Lizenz und Block;
+   - Form der WFS/OAPIF-Adressen;
+   - Hosts;
+   - Prüfungen und Importe aus A4.
+10. **Schnitt (§10):**
+    - **A12c** (Kategorie, Suche, Zuschnitt) zuerst, weil die Dateien schon da sind, mit zwei PRs;
+    - **A4b** (WFS/OAPIF) daneben, ebenfalls mit zwei PRs.
+    - Modell und Effort stehen je PR.
+11. **Fragen F1–F9 (§13)**, jede mit Empfehlung.
+
+---
+
+## 1. Ottos Kette, Glied für Glied
+
+| Glied | WMS (gebaut) | Vektordateien (A4, gemergt) | Vektordienste WFS/OAPIF |
+|---|---|---|---|
+| Harvest prüft und gibt frei | A2, A3, A3b: Probe, Block, maschinelle Prüfung, Stapel, Freigabe nach Regeln | **da:** Probe `HEAD`, Auftrag, Import im Worker, Prüfung an lokalen Dateien und Rücklesen, Stapel (`a4-vektor.md` §13) | **fehlt:** Profil `vector-service` erkennt nur; Stopp `display_probe` (`display_probe.py`, `PROBES` ohne `vector-service`) [P] |
+| eigene Kategorie mit Beschreibung | Gruppe „WMS“ über den anderen, erste Zeile mit Beschreibung in den Angaben (A12e E3, F3) | **fehlt:** steht nur in der Gruppe seines Themas mit „Show on map“ (`DataCatalogue.tsx`) | **fehlt** |
+| „Add“, „Show on map“, „Source“ | je Eintrag, auch in der Themengruppe (F4); Kachel einzelner WMS, `earthx.wms` | „Show on map“ und „Source“ da, **„Add“ fehlt** | **fehlt** |
+| Suche über die AOI mit Zuschnitt | Kachel „WMS“, Abschnitt „WMS by fit“, Ansicht und Ebene mit `earthx-clip` (A12b) | **fehlt:** `display` kennt nur `map` und `wms` (`display_search.py`, `DISPLAY_GROUPS`) [P] | **fehlt** |
+| Klick zeigt Attribute | A13 (GetFeatureInfo), geplant | **da:** Tafel „Attributes“ im Inspector (`FeatureAttributes.tsx`, A4 F5) | kommt mit dem Block von selbst |
+| monatliche Nachprüfung | Rotation `recheck_days` 30 | **da:** `HEAD` nach 20 Tagen, Verlängern bzw. Neuimport (`display_vector.py`) | **fehlt:** kein `HEAD` bei Diensten (§4.6) |
+
+## 2. Was wiederverwendet wird
+
+| Aus | Teil | Für | Änderung |
+|---|---|---|---|
+| A4 | Auftrag `earthx_display_import`, Hülle `jobs/display_import.py`, Kind, Takt je Host aus Postgres | Dienste | keine; `profile` kennt schon `vector-service` (Migration 044) |
+| A4 | Kern `processing/vector_import.py`: `ogr2ogr` ohne Netz → FlatGeobuf, `tippecanoe` → PMTiles, Stil, Prüfung von 3 Kacheln, Speichergrenze | Dienste | Eingang: ein Ordner mit Seiten statt einer Datei (§4.3) |
+| A4 | `readers/vector_source.py` (über `gateway`, nur der Host der Quelle, `robots.txt`, 1 s, Crawl-delay) | Dienste | ein zweiter Einstieg `fetch_pages` (§4.3) |
+| A4 | Probe-Logik `display_vector.py` (Fassung bestätigen, neuer Auftrag, Ergebnis übernehmen, `outside_extent`, `no_extent`) | Dienste | Probe je Profil statt fest `HEAD` |
+| A4 | Route `…/vector/{z}/{x}/{y}.mvt`, `…/style`, Ebene „Vector“, Legende, Tafel „Attributes“ | beide | keine |
+| A3 | `map_capabilities.py`: XML nur mit `defusedxml`, lokale Namen, Regeln für die Wahl eines Layers samt Titelabgleich (`_choose_wms`) | WFS-Probe | Vorbild für `feature_capabilities.py` |
+| A3/A3b | Budget je Host (F10), Schutz je Host und Profil (F14), `robots.txt` mit Gedächtnis (F17), Crawl-delay (F11) | Dienste | Budget in Anfragen (F4) |
+| A12a | Collection Search mit `display`, `ids`, Rang „fit“/„title“, Keyset, `servable_block` | beide | Name `vector` in `DISPLAY_GROUPS` |
+| A12e | `search_area` mit Regionsbeschnitt, `region_only`, Puffer (E1, F1, F2) | beide | keine; gilt schon für jeden Block (`apply_search_extents`) [P] |
+| A12e | Regel „Source“: kein Maschinen-Endpunkt, sondern Portalseite (`machine_endpoint`, auch `service=wfs`) | Dienste | keine [P] |
+| A12b/A12e | Gruppe im Data catalogue, Kachel im Search panel, Abschnitt in „Search results“, Ansicht „Temporary“, „Add to layers“, Grenze 1 000, schmale Fenster | beide | Verallgemeinerung auf eine Art (§7) |
+| A13 | Tafel „Attributes“ für WMS-Klicks | — | keine Berührung; beide nutzen dieselbe Tafel |
+
+## 3. Bezeichnung, Kategorie, ein Block je Eintrag
+
+### 3.1 Bezeichnung (F1)
+
+Der Name „WMS“ beschreibt, was der Nutzer bekommt: das Bild des Anbieters, unverändert. Bei Vektoren bekommt er in
+beiden Fällen dasselbe: eine Kopie der Daten als Vektorkacheln, mit eigenem Stil und Attributen per Klick. Ob die
+Quelle eine Datei oder ein WFS war, merkt er nur am Link „Source“ [A].
+
+| | Option | Folge |
+|---|---|---|
+| 1 | **Gemeinsam: „Vector data“** für Gruppe, Kachel und Abschnitt; Marke „Vector“ an Zeile, Kachel und Ebene, wie seit A4 an der Ebene | `display: ["vector"]` reicht, keine Migration; ein Abschnitt, eine Kachel |
+| 2 | Getrennt: „Vector files“ und „WFS“ (OAPIF mit zwölf Einträgen darunter) | Die Art des Blocks unterscheidet beides nicht (`kind` ist für beide `vector`, Migration 042); es braucht eine neue Spalte für die Form (aus `earthx_display_check.profile` oder dem Auftrag) und eine Migration. „WFS“ wäre für OAPIF falsch |
+| 3 | Getrennt: „Vector files“ und „Feature services“ | wie 2, ohne den falschen Namen |
+
+- Texte nach Option 1 (Englisch, Leitfaden §2): „Vector data by fit“ / „Vector data by title“, „No vector data in the
+  AOI — draw a larger AOI or change the dates“, „2 vector datasets“ in der Seitenleiste, „Added n vector datasets to
+  layers.“ Grenze „At most 1,000 vector datasets in Search and area“.
+- Abgelehnt: „Vectors“ und „Features“. Ein „Feature“ ist im Inspector schon ein einzelnes Objekt (Tafel „Attributes“).
+
+### 3.2 Beschreibung der Gruppe (F8)
+
+Sie steht wie bei „WMS“ in den Angaben, wenn man die erste Zeile der Gruppe anklickt (A12e F3). Vorschlag:
+
+> Vector data are points, lines and areas with attributes, from files and feature services (WFS) of the providers.
+> EarthX keeps a copy for the map: click a feature to see its attributes. For viewing only, without processing and
+> without download; the full data stay with the provider (Source).
+
+### 3.3 Ein Eintrag mit Kartenbild und Vektor (F2)
+
+**Befund [P]:**
+
+- Ein Eintrag hat höchstens einen Block (`earthx_listed_display`, Schlüssel `dataset_id`).
+- Die Warteschlange nimmt nur Einträge ohne Block und wählt je Eintrag das billigste Profil mit Probe (`display_queue.py`,
+  `_decide`; Kosten: Kartenbild 1, Datei 2, Raster, Dienst 3).
+- Ein Eintrag mit WMS und WFS bekommt also immer den WMS-Block und nie einen Vektor.
+- Scheitert die WMS-Probe (`no_3857`, `layer_ambiguous` …), wartet er `retry_days` und versucht wieder WMS, bis
+  `max_attempts`. Danach ist er draußen, ohne dass sein WFS je geprobt wurde.
+- `adr/0039` §3 sagt dagegen: „Daten vor Bild … Das Kartenbild ist der Rückfall.“ Das ist gebaut so nicht umgesetzt.
+
+**Bei Geoportalen kommt das häufig vor** [A]: Hamburg und govconnect bieten WMS und WFS oft im selben Eintrag an
+(`a4-vektor.md` §12: `geodienste.hamburg.de` hat 3 412 Einträge mit WFS). Wie viele es sind, zählt `wege.csv` in §9.
+
+| | Option | Folge |
+|---|---|---|
+| 1 | **Bild bleibt; Vektor nur für Einträge ohne Kartenbild-Block.** Neu ist ein Rückfall: Ist die Notiz der WMS-Probe endgültig (`max_attempts` erreicht oder ein Grund, der sich ohne neue Fassung nicht ändert: `no_3857`, `layer_ambiguous`, `format`), nimmt die Warteschlange das nächste Profil | kein Umbau am Block; Nachtrag zu `adr/0039` §3 („Bild vor Daten, solange ein Bild sichtbar ist“); ein Eintrag steht in genau einer Gruppe |
+| 2 | Daten vor Bild wie in `adr/0039` §3: Einträge mit sichtbarem WMS bekommen einen Vektor-Auftrag; besteht der Import, ersetzt der Vektor-Block das Bild | Der Eintrag wechselt von „WMS“ zu „Vector data“; Legende und Kartografie des Anbieters gehen verloren (A5 ist nicht gebaut), ebenso der Klick aus A13; ein einzeln aufgenommenes WMS (`earthx.wms`) verschwindet aus „Search and area“ |
+| 3 | Zwei Blöcke je Eintrag (Schlüssel `dataset_id, kind`) | Der Eintrag steht in beiden Gruppen. Das bedeutet Migration und Umbau an Block, Prüfung, Stapel, Freigabedatei, `servable_block`, Suche und `earthx:display` (ein Objekt je Eintrag). Das ist ein Ausbau und nicht Teil von „dieselbe Kette“ |
+
+**Empfehlung 1.** Option 3 wird erst dann eine eigene Aufgabe, wenn die Zählung zeigt, dass die meisten Vektoren
+hinter einem sichtbaren WMS liegen.
+
+## 4. WFS und OAPIF (A4b)
+
+### 4.1 Laufzeit oder Umwandlung: entschieden
+
+`adr/0039` F3 = 1 (Otto, 28.11.2026) legt fest: Dateien und Dienste bis zur Grenze werden vorab importiert (FlatGeobuf
+und PMTiles im Objektspeicher). Über der Grenze kommt das Kartenbild der Quelle, sonst live ab einem Mindestzoom.
+Das Letzte ist A7 und gehört nicht zu Ottos Kette („ohne Ausbau darüber hinaus“). Ein Dienst über der Grenze bleibt
+gelistet und bekommt die Notiz `too_many`.
+
+Der Stand der Technik bestätigt diesen Weg (§8.5):
+
+- Bei 1 Anfrage je Sekunde und Host erzeugt eine Live-Abfrage Last je Nutzer und Zoom.
+- Ein Serverlimit schneidet je Ausschnitt still ab.
+- MapLibre hat keinen WFS-Client.
+- Die Werkzeuge für Live-Kacheln (TiPg, pg_featureserv, Martin) setzen PostGIS voraus, nicht einen fremden WFS [P\*].
+
+### 4.2 Probe (`discovery`, Profil `vector-service`)
+
+Neu ist ein reiner Leser `discovery/feature_capabilities.py` nach dem Vorbild von `map_capabilities.py`: XML nur mit
+`defusedxml`, lokale Namen, keine Adresse im Log.
+
+**WFS:**
+
+1. **Capabilities**, eine Anfrage, höchstens 2 MB (`probe.max_bytes`). Gefragt wird `AcceptVersions=2.0.0,1.1.0` bzw.
+   `VERSION` aus der Adresse.
+2. **Feature-Typ:** wie bei WMS (A3 F13, `_choose_wms`):
+   - `typeName`/`typeNames` in der Adresse, sonst genau ein Typ, sonst der Typ, dessen Titel dem Titel der Ressource
+     gleicht;
+   - sonst Notiz `type_ambiguous` mit der Zahl der Typen als Detail (F3).
+3. **Adresse von GetFeature** aus `OperationsMetadata` (DCP Get):
+   - Sie muss auf dem Host der Ressource liegen, sonst Notiz `endpoint_offhost`; die Allowlist des Imports kennt nur
+     diesen Host (`adr/0039` §8.6, A4).
+   - Nur `https`, ohne Nutzer oder Schlüssel (Regel 2).
+4. **Paging:**
+   - WFS 2.0 mit Constraint `ImplementsResultPaging = TRUE`: Seiten mit `startIndex`/`count`.
+   - Ohne Paging: nur, wenn die Zahl der Objekte bekannt und höchstens `CountDefault` (bzw. eine Seite) ist; sonst
+     Notiz `paging_missing`. WFS 1.x hat Paging nur als Erweiterung des Herstellers [P\*, GDAL `wfs.rst`].
+5. **Zahl:** `GetFeature` mit `resultType=hits`.
+   - `numberMatched` (2.0) bzw. `numberOfFeatures` (1.1); über 500 000 → `too_many`.
+   - `unknown` ist ein normaler Fall [P\*, WFS 2.0 §7.7.4.2]: Dann begrenzt der Import selbst (§4.4).
+6. **Ausgabeformat:** GeoJSON, wo `outputFormat` es anbietet (`application/json`, `application/geo+json`, `json`),
+   sonst GML (Pflicht nach WFS 2.0 §7.6.3.7 [P\*]).
+7. **CRS:** `DefaultCRS` des Typs. Umprojiziert wird lokal durch `ogr2ogr`, nicht beim Server. Ein unbekanntes CRS
+   gibt Regel 11.
+8. **Ausdehnung:** `WGS84BoundingBox`. Für die Lage ohne Fußabdruck gilt F11 = 1 aus `adr/0039`.
+
+**OAPIF** (12 sichtbare Einträge, `adr/0039` §10.1):
+
+1. Die Adresse wird nach ihrer Form gelesen: Landing Page, `/collections`, `/collections/{id}` oder
+   `/collections/{id}/items`.
+   - Bei Landing Page und `/collections` mit mehr als einer Collection gilt die Typwahl wie bei WFS.
+2. `/collections/{id}` (JSON, höchstens 2 MB): `extent`, `crs`, `itemType = feature`, Link `items`.
+3. Zahl: `items?limit=1` mit `numberMatched`. Das Feld ist optional [P\*, OGC 17-069r4]; fehlt es, ist die Zahl
+   `unknown`.
+
+**Ergebnis:**
+
+- Ein Block-Entwurf `vector` mit Fassung (§4.6) und `legend = style`, dazu ein Auftrag in `earthx_display_import` wie
+  bei Dateien.
+- Die Probe kostet 2–3 Anfragen: Capabilities bzw. Collection, Hits und, nach F6, die erste Seite.
+
+### 4.3 Import: Seiten über `gateway`, `ogr2ogr` nur lokal
+
+Es bleibt bei A4 §2.3: `ogr2ogr` bekommt nie eine Adresse. Die GDAL-Treiber WFS und OAPIF werden nicht benutzt, weil
+sie Folgeseiten selbst holen würden.
+
+- **Seitenleser** `fetch_pages` in `readers/vector_source.py`:
+  - **WFS 2.0:** `GetFeature` mit `typeNames`, `startIndex`, `count` = Seitengröße und `sortBy`. Sortiert wird auf
+    einem eindeutigen Feld, wenn `DescribeFeatureType` eines nennt (gml:id genügt nicht). Ohne Sortierfeld laufen die
+    Seiten ohne `sortBy`, und die Vollständigkeit wird danach geprüft (unten).
+    - Paging ohne Sortierung gilt in Foren von GeoServer und MapServer als unzuverlässig [S].
+  - **OAPIF:** `items?limit=…`, danach nur `next`-Links [P\*: `next` ist nur SHOULD, die Seite darf kleiner sein als
+    `limit`]. Ein `next` auf einen anderen Host beendet den Import mit `redirect_offhost`.
+  - **Seitengröße:** `min(CountDefault, 5 000)` [A]; ohne Angabe 1 000 (die Vorgabe von GDAL für OAPIF [P\*]). Eine
+    Seite darf höchstens 64 MB groß sein.
+  - **Ende:** die erste Seite mit weniger Objekten als angefragt, ein fehlendes `next` oder die Zahl erreicht.
+  - **Takt:** dieselbe Anfrage über `gateway` wie bei Dateien: nur der Host der Quelle, eine Verbindung, 1 s Abstand,
+    `robots.txt`, Unterbrecher, Pacer je Host im Worker.
+  - Jede Seite liegt als Datei im Arbeitsverzeichnis (`page-00001.json` bzw. `.gml`).
+- **Vollständigkeit:**
+  - Ist die Zahl bekannt, muss die Summe der Objekte ihr gleichen. Auch die gml:id bzw. `id` müssen eindeutig sein.
+    Sonst gibt es die Notiz `paging_unstable` und keinen Block.
+  - Ist die Zahl `unknown` und endet der Import genau auf einer runden Zahl gleich dem Limit eines Servers (die
+    Seitengröße oder `CountDefault`), heißt die Notiz `truncated`. Das gilt als Verdacht auf stilles Abschneiden [P\*
+    WFS 2.0 §7.6.3.4: ohne `count` gelten die Grenzen des Servers; S zu GeoServer, MapServer und deegree].
+- **Lesen:**
+  - `ogr2ogr` hängt die Seiten nacheinander an `data.fgb` an (`-append`). GeoJSON liest der Treiber GeoJSON.
+  - GML liest der Treiber GML mit den Sperren aus A4 §15: `-if GML`, kein Nachladen von Schemas (`DOWNLOAD_SCHEMA=NO`
+    bzw. `GML_DOWNLOAD_SCHEMA=NO` ab GDAL 3.10 [P\*]), `GML_SKIP_RESOLVE_ELEMS=ALL`, keine Seite mit `<!DOCTYPE`.
+  - Dass GDAL gespeicherte GetFeature-Seiten sauber liest, ist nicht belegt [P\*: `gml.rst` nennt WFS-Dokumente nur am
+    Rand]. Das prüfen der erste Test mit synthetischen Seiten und der Probelauf (§10).
+- **Ab dort ist alles A4:** Spalten nach §5.4 des ADR, `tippecanoe`, Stil, Prüfung, Upload, Block.
+
+### 4.4 Größengrenzen (F5)
+
+| Größe | Grenze | darüber |
+|---|---|---|
+| Objekte (`numberMatched`) | 500 000 (`adr/0039` §5.4) | Notiz `too_many` (Regel 8); A7 bleibt außerhalb |
+| Objekte bei `unknown` | Abbruch beim 500 001. Objekt | `too_many` |
+| Summe der Seiten | 1 GB (wie `MAX_SOURCE_BYTES` der Dateien) | `too_large` |
+| eine Seite | 64 MB | `too_large` |
+| Seiten je Import | 500 (500 000 / 1 000) | `too_many` |
+| Zeit, Speicher | wie A4: 30 min je Werkzeug, 4 GB, Worker 6 GB | `timeout`, `memory_limit` |
+
+**Rechnung [A]:**
+
+- 500 000 Objekte in Seiten zu 5 000 sind 100 Anfragen mit mindestens 100 s Abstand. Dazu kommt die Übertragung von
+  geschätzt 0,5–1 GB GML bzw. weniger GeoJSON.
+- `tippecanoe` schafft das nach dem Spike in rund 1 min (A4 §2.4, 1 Mio. Punkte in 51 s).
+- Der Engpass ist die Quelle, nicht der Worker.
+
+### 4.5 Grenzen je Host (F4)
+
+Die größten Hosts sind `geodienste.hamburg.de` mit 3 412 und `inspire.govconnect.de` mit 2 580 Einträgen mit WFS
+(`a4-vektor.md` §12, Näherung).
+
+- **Heute** begrenzt das Budget je Host die Einträge je Lauf: `host_cap` = Einträge, deren 7 Anfragen in
+  `budget_minutes` passen, höchstens 500 (A3 F10, `display_queue.py`).
+- **Bei einem Dienst** hängt die Last aber an der Zahl der Seiten: 1 bis 500 Anfragen je Eintrag.
+
+**Vorschlag:**
+
+- Die Probe kostet 3 Anfragen und zählt im Budget des Laufs wie bisher (`REQUESTS_PER_ENTRY` je Profil).
+- Die Aufträge eines Laufs bekommen je Host ein Budget an Seiten: höchstens `service_pages_per_host` (1 800, das ist
+  30 min bei 1 s).
+  - Geschätzt wird aus Zahl und Seitengröße der Probe, bei `unknown` mit 50 Seiten.
+  - Was nicht passt, wartet ohne Notiz auf den nächsten Lauf, wie heute.
+- Der Worker hält 1 s je Host über alle Aufträge (Pacer, A4) und arbeitet Aufträge desselben Hosts nacheinander ab.
+
+**Folge [A]:**
+
+- Hamburg mit 3 412 Einträgen und im Mittel geschätzt 3 Seiten braucht rund 6 Läufe statt 7.
+- Große Dienste stellen sich nicht mehr vor kleine; Kleines läuft schnell durch.
+- Wie viele Seiten ein Lauf wirklich braucht, misst der Probelauf (§10, A4b PR 1).
+
+### 4.6 Fassung und monatliche Nachprüfung (F6)
+
+Ein Dienst hat kein `ETag` für den Datenbestand. Vorschlag für die Fassung: ein kurzer Hash aus
+
+- der Beschreibung des Typs (das Element `FeatureType` der Capabilities bzw. die JSON der Collection, ohne Felder,
+  die sich je Anfrage ändern, etwa `timeStamp`);
+- `numberMatched`;
+- dem Hash der ersten Seite mit 100 Objekten, sortiert wie beim Import.
+
+**Nachprüfung wie bei Dateien** (`display_vector.py`):
+
+- 20 Tage nach der letzten Bestätigung ist der Block fällig.
+- Die Probe kostet 3 Anfragen.
+  - Gleiche Fassung: bestätigen, der Worker verlängert die Dateien.
+  - Neue Fassung: neuer Auftrag; der alte Block bleibt bis zum bestandenen Import.
+  - Quelle weg: Die Dateien laufen ab, der Block wird `display_hidden` (`check_failed`).
+- Neu ist eine Höchstdauer: Nach `service_max_age_days` (180) ohne neuen Import gibt es einen neuen Auftrag, auch bei
+  gleicher Fassung. Der Grund: Die Fassung sieht eine Änderung mitten im Bestand nicht, wenn Zahl und erste Seite
+  gleich bleiben [A].
+- Schutz je Host und Profil, `robots.txt`-Gedächtnis und `Crawl-delay` gelten wie bei allen Blöcken.
+
+### 4.7 Neue Notizen und Abbruchregeln
+
+Alle stehen in `adr/0039` §8.5 schon als Regel; neu sind nur die Codes:
+
+| Code | Regel | Fall |
+|---|---|---|
+| `type_ambiguous` | 5 sinngemäß | mehrere Feature-Typen bzw. Collections ohne Wahl (F3) |
+| `endpoint_offhost` | 2 bzw. §8.6 | GetFeature liegt auf einem anderen Host als die Ressource |
+| `paging_missing` | 8 | mehr als eine Seite, aber kein Paging |
+| `paging_unstable` | 10 | Summe oder Kennungen passen nicht zur Zahl |
+| `truncated` | 10 | Verdacht auf stilles Abschneiden (§4.3) |
+| `too_many` | 8 | über 500 000 Objekte |
+| `wfs_version` | 16 | nur WFS 1.0.0 ohne Zahl und ohne Paging, gezählt |
+
+### 4.8 Sicherheit
+
+- Fremde Antworten (XML, GML, JSON) liest nur der Kern im Kind des Workers, mit Zeit- und Speichergrenze, ohne Netz
+  für GDAL (A4 §2.3: toter Proxy, keine erlaubte Endung).
+- Capabilities liest `defusedxml`. JSON wird mit Größengrenze gelesen.
+- Keine Adresse, kein Typname und keine Kennung in Log und Lauf-Bericht; nur Codes, Hosts und Zahlen (wie A4).
+- **Review:** A4b PR 1 liest fremde Antworten. Das Review macht Opus mit Effort high (Subagent `reviewer`), wie bei
+  A13a PR 2.
+
+## 5. Suche über die AOI mit Zuschnitt (A12c)
+
+### 5.1 Suche: aus A12a und A12e, unverändert
+
+- `DISPLAY_GROUPS` bekommt `vector: ("vector",)`. Die OpenAPI-Beschreibung nennt den Namen; ein Test prüft `400` für
+  unbekannte Namen weiter.
+- **Fläche:**
+  - `search_area` gilt schon für jeden Block (A12e E1).
+  - Bei Vektoren ist `bounds` die Ausdehnung der importierten Daten, nicht die der Capabilities. Fall (a) aus A12e
+    (Capabilities viel zu groß) tritt deshalb kaum auf.
+  - Ein Eintrag ohne Fußabdruck wird über die Datenausdehnung, beschnitten mit seiner Region, gefunden [P,
+    `display_store.py`].
+- Rang „fit“/„title“, Keyset, `numberMatched`, Zeitraum des Eintrags, `ids` für einzelne Einträge und Grenze 1 000
+  gelten wie bei WMS.
+- K5 kommt nicht vor: `display_unmodified` erlaubt keinen Vektor (`DisplayTier.allows`) [P].
+
+### 5.2 Zuschnitt einer Vektorebene (F7)
+
+**Befund [P\*]:**
+
+- MapLibre kann eine Ebene nicht auf ein Polygon maskieren. Die Issues dazu sind geschlossen, ohne Maske:
+  maplibre-gl-js #7328, style-spec #1842 und #1661 (Blend-Modi ohne Maske).
+- `within` wertet nur Punkte und Linien aus und gibt für Flächen und Multi-Geometrien `false`.
+- `distance` kennt Punkt, Linie und Fläche, gibt aber für Multi-Geometrien `NaN`.
+- Mapbox GL JS v3 hat eine experimentelle Ebene `clip` [S]; MapLibre hat sie nicht.
+- **Im Repo** [P]:
+  - `aoiClip.ts` schneidet Rasterkacheln im Browser in einem eigenen Protokoll `earthx-clip`.
+  - `polyclip-ts` ist schon eine Abhängigkeit (`groupOutline.ts`).
+  - `@mapbox/vector-tile` und `pbf` liegen als Abhängigkeiten von `maplibre-gl` in `node_modules`, aber nicht in
+    `package.json`.
+
+| | Option | Folge |
+|---|---|---|
+| Zv-a | **Schnitt im Browser im Kachelprotokoll:** Die Vektorquelle der Ebene zeigt auf `earthx-clip://…mvt`. Der Handler holt die Kachel, liest sie (`@mapbox/vector-tile`, `pbf`), schneidet Flächen mit `polyclip-ts` und Linien mit einem eigenen Schnitt an der AOI in Kachelkoordinaten, verwirft Punkte außerhalb und schreibt die Kachel neu (`pbf`, rund 150 Zeilen Schreiber oder `vt-pbf` [P\*, Lizenz nicht geprüft]). Kacheln außerhalb der Hülle der AOI werden nicht geholt, Kacheln ganz innen unverändert durchgereicht | echter Zuschnitt wie bei WMS; die AOI verlässt den Browser nie (wie Z-a, A12 F5); Attribute bleiben, der Klick zeigt sie; zwei Pakete werden direkte Abhängigkeiten (schon im Bundle über MapLibre [A]); Kosten je Randkachel im Browser, zu messen im Browser-Check |
+| Zv-b | Kein Zuschnitt: der Umriss der AOI über der Ebene, Kacheln außerhalb der Hülle nicht geholt (wie K5, A12 F6 = 2) | billig; erfüllt „mit Zuschnitt“ nicht |
+| Zv-c | Filter je Objekt (`distance` = 0 bzw. `within`): nur Objekte, die die AOI treffen, ganz und ungeschnitten | kein Schnitt, Objekte ragen über die AOI; Multi-Geometrien fallen ganz weg (`NaN`) [P\*]; Ergebnis je Geometrieart verschieden |
+| Zv-d | Schnitt auf dem Server | AOI in der Anfrage und Zustand am Server; widerspricht `adr/0026` §4.5 und B9. **Scheidet aus** |
+
+**Empfehlung Zv-a.** Zv-b bleibt der Rückfall: Kann der Browser eine Kachel nicht schneiden, zeichnet er sie ganz und
+den Umriss darüber, ohne Meldung.
+
+- **Datenschutz:** wie `aoiClip.ts`, die AOI liegt nur im Speicher (WeakMap) und nie in einer URL.
+- **Lizenz:** Der Schnitt geschieht beim Nutzer an einer Kopie, die für K1–K4 ohnehin eine Bearbeitung ist
+  (`adr/0039` §7.1) [A, kein Rechtsrat].
+
+### 5.3 Zeile, Ansicht, Ebene
+
+Wie WMS (A12 §5, A12e), mit Marke „Vector“:
+
+- **Zeile:** Kästchen, Titel, Herausgeber, Zeitraum, „Vector“, „Source“; kein Vorschaubild und keine Marke „No
+  legend“, denn die Legende kommt immer aus dem eigenen Stil.
+- **Klick auf die Zeile:** wählt sie aus und zeigt die Hülle.
+- **Gewählte Zeilen:** Ansicht „Temporary“, zugeschnitten nach F7.
+- **„Add to layers“:** Ebene „Vector“ aus A4 mit `restore.aoi` und Zuschnitt.
+- **Klick auf ein Objekt:** Tafel „Attributes“, unverändert (A4 F5).
+- **Unter `min_zoom`:** Grund im Tooltip der Zeile (`zoomHint.ts`, Vektorkacheln 512 px).
+
+## 6. Lizenzstufen
+
+Es gibt nichts Neues zu entscheiden [P, `catalog/display.py`; `KLAERUNGEN.md` B11 mit Nachtrag 29.11.2026]:
+
+| Klasse | Vektor (Dateien und Dienste) | Export |
+|---|---|---|
+| K1, K2 | ja | nein in dieser Kette; A8 (Zuschnitt und Export) bleibt außerhalb |
+| K3 | ja, mit Vermerk der Lizenz (F7 = 1) | nein |
+| K4 | ja, solange `paid_offer: false`; danach `licence_switch` | nein |
+| K5 | **nein**, nur das unveränderte Kartenbild (`display_unmodified`) | nein |
+| K6, K7, unbekannt | nein | nein |
+
+- Zusammengesetzte Lizenzen tragen die Einschränkungen aller Teile (A2a F1 = 1).
+- Am 01.12.2026 waren unter den erkannten Diensten 7 K4, 2 K3 und kein K5 (`docs/harvest/laeufe/2026-12-01/anzeige.md`).
+- Die Klasse stuft weiter nur Otto ein; dieser Plan ändert keine Einstufung.
+
+## 7. Frontend: eine Art mehr statt einer Kopie
+
+Die Kette für WMS ist im Frontend namentlich gebaut [P]:
+
+- `store.ts` hat rund 90 Stellen mit `mapImage…`/`wms`;
+- dazu `DataCatalogue.tsx`, `ControlPanel.tsx`, `ResultsPanel.tsx`, `MapImagesList.tsx`, `MapImagesView.tsx`,
+  `mapImagesSearch.ts` und `api.ts` (`display: ['wms']`).
+
+Eine Kopie für Vektoren hieße, alles doppelt zu pflegen.
+
+**Plan:** eine Beschreibung je Art, aus der dieselben Bauteile ihre Texte und Wege nehmen:
+
+| Feld | WMS | Vector data |
+|---|---|---|
+| Name in `display` | `wms` | `vector` |
+| Name der Kachel, der Gruppe, des Abschnitts | „WMS“ | „Vector data“ |
+| Marke | „WMS“ | „Vector“ |
+| Kopf der Liste | „WMS by fit/title“ | „Vector data by fit/title“ |
+| Leerzustand, Zähler, Grenze | wie A12e | wie §3.1 |
+| Schlüssel im Browser (Kachel, einzelne) | `earthx.mapimages`, `earthx.wms` (bleiben) | `earthx.vectordata`, `earthx.vector` |
+| Ebene | `mapImageLayer` | `vectorLayer` |
+| Zuschnitt | `earthx-clip` (Bild) | `earthx-clip` (MVT, F7) |
+| Marke „No legend“ | ja | nein |
+
+- Der Zustand in `store.ts` wird je Art geführt (ein Objekt je Art statt fester Felder). Die gespeicherten Schlüssel
+  von WMS bleiben, damit bei Nutzern nichts verloren geht.
+- Reihenfolge in „Search and area“: Datensätze, dann die Kachel „WMS“ bzw. einzelne WMS wie heute, dann „Vector data“
+  bzw. einzelne Vektoren, vor „Add dataset“ (A12e F8 sinngemäß).
+- Im Data catalogue: Gruppe „WMS“, dann „Vector data“, dann die Themen.
+- Leitfaden §1/§2: neue Begriffe „Vector data“ (Kachel, Gruppe, Abschnitt), „Vector data by fit/title“; die Marke
+  „Vector“ steht künftig auch an Zeile und Kachel. Die Begriffe kommen vor dem Bau in den Leitfaden.
+- „Addable only“ zeigt die Gruppe „Vector data“ weiter, wie „WMS“ (A12e F5 sinngemäß).
+
+## 8. Stand der Technik
+
+Recherche am 03.12.2026 durch den Subagenten `researcher`. Nicht erreichbar waren gdal.org, maplibre.org,
+docs.geoserver.org, mapserver.org und pro.arcgis.com. GDAL ist deshalb über den Quelltext der Doku auf GitHub (Branch
+`master`) gelesen, nicht über die Fassung 3.10.
+
+### 8.1 WFS 2.0 (OGC 09-025r2) [P\*]
+
+- Paging mit `startIndex`/`count` (§7.6.3.4, §7.6.3.5). Server zeigen es mit dem Constraint `ImplementsResultPaging`
+  an (§7.7.4.4.1); ein voreingestelltes `count` steht als `CountDefault` in den Capabilities.
+- `resultType=hits` liefert nur die Zahl (§7.6.3.6). Kann der Server sie nicht bestimmen, steht `unknown` (§7.7.4.2).
+- Sortiert wird vor der Begrenzung durch `count` (§7.9.2.5.4).
+- Das Standardformat ist `application/gml+xml; version=3.2`; GML ist Pflicht (§7.1, §7.6.3.7), GeoJSON nur möglich.
+- WFS 1.0/1.1 kennt Paging nur als Erweiterung des Herstellers (GDAL `wfs.rst` [P\*]; QGIS Server [S]).
+
+### 8.2 Grenzen der Server [S]
+
+| Server | Grenze |
+|---|---|
+| GeoServer | „Maximum number of features“, laut Suchtreffer vorgegeben auf 1 000 000; Paging auch für 1.x |
+| MapServer | `wfs_maxfeatures`; bei 2.0 an der Grenze `unknown` |
+| ArcGIS Server | `maxRecordCount` 1 000 bzw. 2 000; abgeschnitten heißt `exceededTransferLimit` |
+| deegree | `QueryMaxFeatures` vorgegeben 15 000 (3.4), `EnableResponsePaging` aus |
+
+Folgerung [A]: Grenzen schneiden still ab. Darum prüft der Import die Vollständigkeit selbst (§4.3) und verlässt sich
+weder auf die Zahl noch auf eine Seitengröße.
+
+### 8.3 OGC API Features Part 1 (OGC 17-069r4) [P\*]
+
+- `limit` ist optional. Default und Maximum setzt der Server (Beispiel 10 bzw. 10 000). Eine Antwort darf weniger
+  Objekte enthalten.
+- `next` ist nur SHOULD. `numberMatched` und `numberReturned` darf der Server weglassen.
+- Vorgabe-CRS ist CRS84. `extent` der Collection ist optional. GeoJSON und GML sind getrennte Konformanzklassen.
+
+### 8.4 GDAL [P\*, `master`]
+
+- Der Treiber WFS erkennt Paging bei 2.0 selbst, bei 1.x nur mit `OGR_WFS_PAGING_ALLOWED`. Ohne Angabe des Servers
+  sind es Seiten zu 100.
+- Der Treiber OAPIF arbeitet nur mit Adressen im Netz (`OAPIF:`), mit Seiten zu 1 000.
+- Beide holen selbst nach. Deshalb liest A4b die Seiten über `gateway`, und `ogr2ogr` liest nur lokal (A4 §2.3).
+- GML: `GML_SKIP_RESOLVE_ELEMS=ALL` ist die Vorgabe. Schemas lädt GDAL nur bei Antworten, die nach WFS aussehen; ab 3.10
+  gibt es `GML_DOWNLOAD_SCHEMA` bzw. die Option `DOWNLOAD_SCHEMA`. Beides wird auf `NO` gesetzt.
+- Dass gespeicherte GetFeature-Seiten sauber gelesen werden, ist nicht belegt und wird getestet.
+
+### 8.5 Abfrage zur Laufzeit
+
+- ldproxy liest einen WFS als Quelle und gibt OGC API Features aus [P\*].
+- TiPg und pg_featureserv brauchen PostGIS [P\*]. GeoServer kachelt nur eigene Layer [S].
+- OpenLayers lädt WFS je Ausschnitt [S]; MapLibre hat keinen WFS-Client [A].
+- Bewertung [A]: Last je Nutzer und Zoom beim Anbieter, stilles Abschneiden je Ausschnitt, kein Takt über alle Nutzer.
+  Bei 1 Anfrage je Sekunde und Host ist der Import der planbare Weg, wie `adr/0039` F3 = 1.
+
+### 8.6 MapLibre [P\*]
+
+- `within` gilt nur für Punkt und Linie (`within.ts`).
+- `distance` gilt für Punkt, Linie und Fläche, nicht für Multi-Geometrien (`distance.ts`).
+- Die Issues zu Maske und Clip sind geschlossen, ohne eine Maske einzuführen: #7328 am 05.09.2026 (Rat des Maintainers:
+  Filter, `addProtocol` oder eigene Kacheln), style-spec #1842 am 27.08.2026, #1661 am 28.10.2026.
+- `addProtocol` gibt `{data: ArrayBuffer}` zurück. `vt-pbf` schreibt Vektorkacheln; seine Lizenz ist nicht geprüft.
+
+### 8.7 Nutzungsbedingungen
+
+Eine Grenze für Massenabrufe aus WFS der GDI-DE ist nicht belegt [S]. Gegenmittel sind wie bei allen Hosts Takt,
+`robots.txt`, Unterbrecher, Budget je Host und die Sperre in `blocked.yaml` (`adr/0039` §4.4, §8.6).
+
+## 9. Bestand zählen: `a4b-bestand` (nur lesend)
+
+- **Was der Block tut:**
+  - Er liest die lokale Datenbank mit dem Code von `main` im Image des Dienstes `worker` (`docker compose run --rm
+    --no-deps`, Verbindung `read_only`).
+  - Er ruft keine Quelle ab, startet keinen Dienst und wendet keine Migration an (`docs/lokale-pruefung.md`).
+  - Erkannt wird mit der echten Erkennung der Profile (`recognise`), denn die SQL-Näherung aus `a4-zaehlung` traf
+    `vector-service` nicht (`a4-vektor.md` §12). Die Lizenz kommt aus `terms.yaml` des Images.
+- **Ausgabe:** nur Codes, Hosts und Zahlen; keine Kennung, keine Adresse, kein Titel.
+
+| Datei | Inhalt | wofür |
+|---|---|---|
+| `wege.csv` | `profiles; licence; block; entries`: je Eintrag die erkannten Profile (z. B. `map-wms+vector-service`), Lizenz (`vector`, `map_only` = K5, `none`), Block (`kind:state` oder `-`) | F2: wie viele Vektoren hinter einem sichtbaren WMS liegen; Zahl der Dateien und Dienste ohne Bild |
+| `dienste.csv` | je Ressource `vector-service` (Lizenz `vector`): Dienst (`wfs`, `oapif`), `https`, `version`, `request`, `typename` ja/nein, Ausgabeformat (`json`, `gml`), Form der OAPIF-Adresse | F3, §4.2: wie oft die Adresse den Typ nennt, wie oft nur Capabilities |
+| `je_eintrag.csv` | Einträge nach Zahl ihrer WFS-Ressourcen (1, 2–5, 6–20, >20) | F3 |
+| `hosts.csv` | die 30 größten Hosts mit WFS: Einträge, davon mit WMS-Ressource, davon mit Kartenbild-Block | F4 |
+| `host_groessen.csv` | Hosts nach Zahl der Einträge (1, 2–10, 11–100, 101–500, >500) | F4 |
+| `bloecke.csv` | Blöcke je Art, Zustand, Grund | Stand von A4 |
+| `pruefungen.csv` | Prüfungen der Profile `vector-*` je Ergebnis und Grund | Stand von A4 |
+| `importe.csv` | Importe je Profil, Status, Grund: Zahl, Sekunden (Median, 90 %), Spitze in MB, größte Zahl der Objekte | §4.4 |
+
+**Geprüft [M]:** Die Python-Logik lief in dieser Sitzung gegen erfundene Zeilen (WFS mit und ohne Typ, OAPIF,
+Datei, K5, ohne Lizenz, WMS mit Block) und gab je Fall die erwartete Zeile. Die drei SQL-Abfragen am Ende
+(`bloecke`, `pruefungen`, `importe`) liefen nicht gegen Postgres, und PowerShell gibt es in der Sitzung nicht.
+
+Aufruf aus dem Wurzelverzeichnis:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr NNN -Name a4b-bestand
+```
+
+<!-- local-check:a4b-bestand -->
+```powershell
+$ErrorActionPreference = 'Stop'
+foreach ($name in @('wege.csv', 'dienste.csv', 'je_eintrag.csv', 'hosts.csv', 'host_groessen.csv', 'bloecke.csv', 'pruefungen.csv', 'importe.csv')) {
+    Remove-Item -LiteralPath (Join-Path $out $name) -ErrorAction SilentlyContinue
+}
+$script = @'
+import csv
+import os
+import sys
+from collections import Counter, defaultdict
+from urllib.parse import parse_qsl, urlsplit
+
+import psycopg
+
+from earthx.catalog.display import DisplayKind, DisplayTier, read_display_rules
+from earthx.catalog.display_profiles import format_token, read_display_profiles, recognise
+from earthx.catalog.display_store import grant_of_ref
+from earthx.catalog.licences import load_licences
+from earthx.catalog.sources import read_sources
+from earthx.discovery.display_queue import read_rows
+
+OUT = sys.argv[1] if len(sys.argv) > 1 else '/run'
+TOP_HOSTS = 30
+
+
+def write(name, head, rows):
+    with open(os.path.join(OUT, name), 'w', encoding='utf-8', newline='') as handle:
+        out = csv.writer(handle, delimiter=';')
+        out.writerow(head)
+        out.writerows(rows)
+    print(f'{name}: {len(rows)} Zeilen')
+
+
+def licence(ref, terms, rules):
+    tier = grant_of_ref(ref or '', terms, rules).tier
+    if tier is None:
+        return 'none'
+    return 'vector' if tier.allows(DisplayKind.VECTOR) else 'map_only'
+
+
+def service_of(resource, parts, query):
+    if format_token(resource.get('format')) == 'OGCAPIFEATURES' or '/collections' in parts.path.lower():
+        return 'oapif'
+    return 'wfs' if query.get('service', '').lower() == 'wfs' or 'WFS' in format_token(resource.get('format')) else 'other'
+
+
+def output_kind(value):
+    value = value.lower()
+    if not value:
+        return '-'
+    if 'json' in value:
+        return 'json'
+    if 'gml' in value or 'xml' in value:
+        return 'gml'
+    return 'other'
+
+
+def oapif_path(path):
+    steps = [step for step in path.lower().split('/') if step]
+    if 'collections' not in steps:
+        return 'landing'
+    rest = steps[steps.index('collections') + 1:]
+    return {0: 'collections', 1: 'collection'}.get(len(rest), 'items' if rest[1:2] == ['items'] else 'other')
+
+
+def bucket(n, edges):
+    for low, high, name in edges:
+        if low <= n <= high:
+            return name
+    return edges[-1][2]
+
+
+def main(conn):
+    rules, profiles = read_display_rules(), read_display_profiles()
+    terms = load_licences(read_sources()).terms
+    with conn.cursor() as cur:
+        cur.execute('SELECT dataset_id, kind, state FROM public.earthx_listed_display')
+        blocks = {row[0]: f'{row[1]}:{row[2]}' for row in cur.fetchall()}
+    ways, services, per_entry = Counter(), Counter(), Counter()
+    host_entries, host_wms, host_map_block = Counter(), Counter(), Counter()
+    for row in read_rows(conn):
+        found = [(p.name, r) for r in row.resources if (p := recognise(r, profiles)) is not None]
+        if not found:
+            continue
+        names = sorted({name for name, _ in found})
+        lic = licence(row.license_ref, terms, rules)
+        block = blocks.get(row.dataset_id, '-')
+        ways[('+'.join(names), lic, block)] += 1
+        wfs = [r for name, r in found if name == 'vector-service']
+        if not wfs or lic != 'vector':
+            continue
+        per_entry[bucket(len(wfs), [(1, 1, '1'), (2, 5, '2-5'), (6, 20, '6-20'), (21, 10**9, '>20')])] += 1
+        hosts = set()
+        for resource in wfs:
+            href = str(resource.get('href') or '').strip()
+            parts = urlsplit(href)
+            query = {k.lower(): v for k, v in parse_qsl(parts.query, keep_blank_values=True)}
+            kind = service_of(resource, parts, query)
+            services[(
+                kind,
+                'https' if parts.scheme.lower() == 'https' else 'other',
+                query.get('version', '-') or '-',
+                (query.get('request', '-') or '-').lower(),
+                'yes' if {'typename', 'typenames'} & query.keys() else 'no',
+                output_kind(query.get('outputformat', '')),
+                oapif_path(parts.path) if kind == 'oapif' else '-',
+            )] += 1
+            if parts.hostname:
+                hosts.add(parts.hostname.lower())
+        for host in hosts:
+            host_entries[host] += 1
+            if 'map-wms' in names:
+                host_wms[host] += 1
+            if block.startswith('map_'):
+                host_map_block[host] += 1
+    write('wege.csv', ['profiles', 'licence', 'block', 'entries'],
+          [[*key, n] for key, n in sorted(ways.items())])
+    write('dienste.csv', ['service', 'scheme', 'version', 'request', 'typename', 'outputformat', 'oapif_path', 'resources'],
+          [[*key, n] for key, n in sorted(services.items(), key=lambda kv: (-kv[1], kv[0]))])
+    write('je_eintrag.csv', ['vector_service_resources', 'entries'], sorted(per_entry.items()))
+    write('hosts.csv', ['host', 'entries', 'with_wms_resource', 'with_map_block'],
+          [[h, n, host_wms[h], host_map_block[h]] for h, n in host_entries.most_common(TOP_HOSTS)])
+    sizes = Counter(bucket(n, [(1, 1, '1'), (2, 10, '2-10'), (11, 100, '11-100'), (101, 500, '101-500'),
+                               (501, 10**9, '>500')]) for n in host_entries.values())
+    write('host_groessen.csv', ['entries_per_host', 'hosts'], sorted(sizes.items()))
+    with conn.cursor() as cur:
+        cur.execute("SELECT kind, state, coalesce(hidden_reason, '-'), count(*) FROM public.earthx_listed_display"
+                    " GROUP BY 1, 2, 3 ORDER BY 1, 2, 3")
+        write('bloecke.csv', ['kind', 'state', 'hidden_reason', 'blocks'], cur.fetchall())
+        cur.execute("SELECT profile, outcome, reason, count(*) FROM public.earthx_display_check"
+                    " WHERE profile LIKE 'vector-%' GROUP BY 1, 2, 3 ORDER BY 1, 4 DESC")
+        write('pruefungen.csv', ['profile', 'outcome', 'reason', 'entries'], cur.fetchall())
+        cur.execute("SELECT profile, status, coalesce(reason, coalesce(check_reason, '-')), count(*),"
+                    " round(percentile_cont(0.5) WITHIN GROUP (ORDER BY seconds)::numeric, 1),"
+                    " round(percentile_cont(0.9) WITHIN GROUP (ORDER BY seconds)::numeric, 1),"
+                    " round(max(peak_mb)::numeric), max(features)"
+                    " FROM public.earthx_display_import GROUP BY 1, 2, 3 ORDER BY 1, 4 DESC")
+        write('importe.csv', ['profile', 'status', 'reason', 'imports', 'seconds_p50', 'seconds_p90', 'peak_mb_max',
+                              'features_max'], cur.fetchall())
+
+
+if __name__ == '__main__':
+    with psycopg.connect() as connection:
+        connection.read_only = True
+        main(connection)
+    print('Fertig.')
+'@
+Write-Host 'Zaehle mit dem Code von main im Image worker (nur lesend, keine Quelle) ...'
+$script | docker compose run --rm --no-deps -T -v "${out}:/run" --entrypoint python worker - /run
+if ($LASTEXITCODE -ne 0) { throw "Zaehlung endete mit Exit-Code $LASTEXITCODE" }
+foreach ($name in @('wege.csv', 'dienste.csv', 'hosts.csv', 'bloecke.csv', 'importe.csv')) {
+    $path = Join-Path $out $name
+    if (-not (Test-Path -LiteralPath $path)) { throw "$name fehlt" }
+    Write-Host "== $name"
+    Get-Content -LiteralPath $path -TotalCount 25
+}
+```
+<!-- /local-check -->
+
+Erwartet: je Datei eine Zeile „<name>: n Zeilen“, am Ende „Fertig.“, dann die ersten Zeilen von fünf Dateien. Bitte
+alle acht CSV anhängen.
+
+## 10. Schnitt in Aufgaben
+
+| | PR | Inhalt | Stufe | Modell, Effort | hängt ab von |
+|---|---|---|---|---|---|
+| **A12c** | PR 1: Kategorie und „Add“ | Leitfaden (Begriffe §3.1, §7); `vector` in `DISPLAY_GROUPS` mit Tests (unbekannter Name, `entry=full`, K5 nie, K4 bei `paid_offer`); Frontend: Beschreibung je Art statt fester WMS-Felder (§7), Gruppe „Vector data“ mit Beschreibung (F8), „Add“/„Remove“, „Show on map“, „Source“ in Gruppe und Themengruppe; Kachel „Vector data“ und Kacheln einzelner Vektoren in „Search and area“, Grenze 1 000; Browser-Checks (`data-catalogue.cjs`, `dataset-pages.cjs`) und Einheitstests; WMS bleibt unverändert sichtbar | B | Sonnet, high (Frontend-Komponenten, Refactoring; Projektplan 3.2); Review Opus, high wegen des Umbaus von `store.ts` | F1, F8 |
+| | PR 2: Suche und Zuschnitt | Abschnitt „Vector data“ in „Search results“ mit Seiten, Leerzustand, Fehler und „Retry“; Ansicht „Temporary“; „Add to layers“ mit `restore.aoi`; Zuschnitt nach F7 (Kachelprotokoll für MVT mit `polyclip-ts`, `@mapbox/vector-tile`, `pbf` als direkte Abhängigkeiten); Browser-Check `vector-search.cjs` mit synthetischen Kacheln (Fläche über dem Rand der AOI, Linie, Punkt, Multi-Fläche, Kachel ganz innen und ganz außen, AOI mit Loch); Messung der Zeit je Randkachel | B | Opus, high (neuer Weg: Kacheln im Browser lesen und schneiden) | PR 1, F7 |
+| **A4b** | PR 1: Probe und Import | `feature_capabilities.py` (WFS 2.0/1.1, OAPIF; Typwahl F3; Paging; Zahl; Format; CRS); Probe `vector-service` in `PROBES`; `fetch_pages` in `readers/vector_source.py`; Kern liest Ordner mit Seiten; Vollständigkeit (§4.3); Grenzen (F5); Budget an Seiten je Host (F4); Notizen §4.7; Fixtures synthetisch unter `tests/fixtures/display/` (Capabilities 2.0 mit und ohne Paging, 1.1, mehrere Typen, GetFeature fremder Host, GML-Seiten mit `<!DOCTYPE` und XXE, GeoJSON-Seiten, OAPIF mit und ohne `next`/`numberMatched`, `next` auf fremden Host, Seiten mit doppelten Kennungen, stilles Abschneiden); Probebefehl `display_trial --profile vector-service` und Prüfblock `a4b-probe` (höchstens 10 Dienste, je Host einer, schreibt nichts) | B | Opus, high (fremde Antworten, `gateway`, Seitenleser); Review Opus, high | F3–F5; am besten nach `a4b-bestand` |
+| | PR 2: Nachprüfung und Rückfall | Fassung und Höchstdauer (F6) in `display_vector.py`; Rückfall der Warteschlange auf das nächste Profil nach endgültiger WMS-Notiz (F2 = 1) bzw. was F2 sagt; Zahlen im Lauf-Bericht (`anzeige.md`: Notizen, Seiten je Host, `truncated`, `paging_unstable`); Nachtrag `adr/0039` §3 (F2) und §10.2 | B | Sonnet, high (Umsetzung nach Plan) | PR 1, F2, F6 |
+
+- **Reihenfolge (F9):** Die beiden Aufgaben berühren sich nicht (A4b: `discovery`, `readers`, `processing`, `jobs`;
+  A12c: `frontend`, `catalog/display_search.py`). Sie können nebeneinander laufen.
+  - **A12c zuerst**, weil die Vektordateien aus A4 schon Blöcke haben: Mit A12c PR 1 sind sie sofort in der eigenen
+    Kategorie zu finden.
+  - Die Dienste aus A4b erscheinen danach von selbst in derselben Kategorie (F1 = 1).
+- **Größe [A]:**
+  - A12c PR 1 rund 400–500 Zeilen (der Umbau von `store.ts` ist der größte Teil); liegt er über dem Richtwert, steht
+    die Abweichung im PR.
+  - A12c PR 2 rund 350 Zeilen; A4b PR 1 rund 400 Zeilen ohne Fixtures; A4b PR 2 rund 200 Zeilen.
+- **Höchstens zwei PRs je Aufgabe:** eingehalten. PR 2 liegt jeweils auf einem zweiten `claude/`-Branch auf PR 1
+  (`projektplan.md` §1.3).
+- **Tests und Lint vor „fertig“:** `ruff check backend`, `pytest`, `lint-imports --config .importlinter`,
+  `npm run lint`, `npx tsc -b --pretty false`, Browser-Checks.
+- **Importregeln:** Keine Regel ändert sich [P, `.importlinter`]. Der Seitenleser liegt in `readers` (darf `gateway`),
+  die Probe in `discovery`, der Lesebaustein in `discovery`, der Kern in `processing`.
+
+## 11. Regeln und Dokumente, die sich ändern
+
+| Dokument | Änderung | wann |
+|---|---|---|
+| `docs/ui/leitfaden.md` §2 | „Vector data“ (Kachel, Gruppe, Abschnitt), „Vector data by fit/title“, Marke „Vector“ an Zeile und Kachel, Grenze 1 000 | A12c PR 1, vor dem Bau |
+| `adr/0026` §17 | Nachtrag: `display` kennt `vector` | A12c PR 1 |
+| `adr/0039` §3 | Nachtrag nach F2 (bei F2 = 1: „Bild, solange eines sichtbar ist; Rückfall auf Daten nach endgültiger Notiz“) | A4b PR 2 |
+| `adr/0039` §8.5, §10.2 | Codes aus §4.7; A4b und A12c gebaut | A4b PR 2 |
+| `backend/catalog/display_rules.yaml` | `service_pages_per_host`, `service_max_age_days` | A4b PR 1 bzw. PR 2 |
+| `projektplan.md` §4 | A4b und A12c im Stand | Otto oder die nächste Doku-Runde, nicht hier |
+| `docs/ENTSCHEIDUNGSLOG.md` | eine Zeile je Antwort und PR | laufend |
+
+## 12. Risiken und Grenzen
+
+- **Last an kleinen Diensten:** Ein WFS einer Gemeinde ist nicht für 500 Seiten gebaut [A]. Gegenmittel sind Takt,
+  Budget je Host, Unterbrecher und der Schutz je Host. Ein Anbieter, der Abrufe verbietet, steht in `robots.txt` bzw.
+  `blocked.yaml`.
+- **Stilles Abschneiden:** §4.3 erkennt es nur, wenn die Zahl bekannt ist oder das Ende auf einer Grenze des Servers
+  liegt. Ein Dienst, der ohne Zahl bei einer unrunden Grenze abschneidet, zeigt zu wenig [A].
+- **Veraltete Kopie:** Zwischen Nachprüfung und Änderung beim Anbieter liegen bis zu 20 Tage; eine Änderung ohne
+  andere Zahl und erste Seite sieht erst die Höchstdauer (F6).
+- **Personenbezug in Attributen:** wie `adr/0039` §13; Rücknahme über `blocked.yaml`.
+- **Zuschnitt im Browser:** Kosten je Randkachel sind nicht gemessen. Sehr dichte Kacheln (Flurstücke) könnten das
+  Zeichnen verzögern [A]; der Rückfall Zv-b greift bei Fehlern, nicht bei Langsamkeit.
+- **F2 = 1** lässt einen Teil der Vektoren hinter dem Bild. Wie groß dieser Teil ist, zeigt erst `wege.csv`.
+- **Belege:** Die Grenzen der Server und der Stand von GeoServer sind nur S; die OGC-Texte sind P\* als
+  Zusammenfassung, nicht im Wortlaut geprüft. Vor Code nach §4.2/§4.3 liest der Bau die Abschnitte nach.
+
+## 13. Fragen an Otto
+
+**F1 — Bezeichnung und Kategorie (§3.1)?**
+1. Eine gemeinsame Kategorie „Vector data“ für Dateien und Dienste, Marke „Vector“ **(Empfehlung)**
+2. Getrennt „Vector files“ und „WFS“ (OAPIF darunter); braucht eine Spalte für die Form und eine Migration
+3. Getrennt „Vector files“ und „Feature services“
+
+**F2 — Ein Eintrag mit WMS und Vektor (§3.3)?**
+1. Das Bild bleibt; Vektor nur ohne Kartenbild-Block, mit Rückfall auf das nächste Profil nach endgültiger WMS-Notiz;
+   Nachtrag zu `adr/0039` §3 **(Empfehlung; nach der Zählung `a4b-bestand` neu ansehen)**
+2. Daten vor Bild wie in `adr/0039` §3: Der Vektor ersetzt das Bild nach bestandenem Import
+3. Zwei Blöcke je Eintrag, der Eintrag steht in beiden Gruppen (eigene Aufgabe, Ausbau)
+
+**F3 — WFS mit mehreren Feature-Typen und ohne Typ in der Adresse (§4.2)?**
+1. Wahl wie bei WMS (Typ in der Adresse, genau einer, Titel gleich), sonst gelistet lassen und `type_ambiguous` mit
+   der Zahl der Typen zählen; danach entscheidest du, wie bei A3 F13 **(Empfehlung)**
+2. Bis zu 10 Typen als Ebenen einer PMTiles-Datei
+3. Den Typ mit den meisten Objekten nehmen
+
+**F4 — Grenzen je Host beim Import (§4.5)?**
+1. 1 s je Host wie bisher, dazu je Host und Lauf höchstens 1 800 Seiten (30 min), geschätzt aus der Zahl der Probe
+   **(Empfehlung)**
+2. Feste Zahl: höchstens 50 Dienste je Host und Lauf
+3. Nur 1 s je Host, ohne Budget
+
+**F5 — Größengrenzen der Dienste (§4.4)?**
+1. Wie `adr/0039` §5.4: 500 000 Objekte, 1 GB, 64 MB je Seite, 500 Seiten; darüber `too_many` und gelistet
+   **(Empfehlung)**
+2. Niedriger: 100 000 Objekte, schont die Anbieter
+3. Höher: 2 Mio. Objekte (passt nach A4 §2.4 in die Zeit)
+
+**F6 — Fassung und Nachprüfung eines Dienstes (§4.6)?**
+1. Hash aus Typbeschreibung, Zahl und erster Seite; Nachprüfung nach 20 Tagen wie bei Dateien; spätestens nach 180 Tagen
+   neu importieren **(Empfehlung)**
+2. Nur Typbeschreibung und Zahl, ohne Höchstdauer
+3. Jeden Monat neu importieren
+
+**F7 — Zuschnitt einer Vektorebene auf die AOI (§5.2)?**
+1. Im Browser im Kachelprotokoll schneiden (Flächen, Linien, Punkte); Rückfall Umriss **(Empfehlung)**
+2. Kein Schnitt, nur der Umriss der AOI darüber (wie K5)
+3. Nur Objekte zeigen, die die AOI treffen, ungeschnitten (Multi-Geometrien fehlen dann)
+
+**F8 — Beschreibung der Gruppe „Vector data“ (§3.2)?**
+1. Der Text aus §3.2 **(Empfehlung)**
+2. Kürzer: „Points, lines and areas with attributes, copied from the providers for viewing: no processing, no download.“
+
+**F9 — Reihenfolge (§10)?**
+1. A12c zuerst (Dateien sofort in der Kategorie), A4b daneben; die Dienste erscheinen danach von selbst
+   **(Empfehlung)**
+2. A4b zuerst, A12c danach
+3. Nacheinander in einer Sitzung: A12c PR 1, A4b PR 1, A12c PR 2, A4b PR 2
+
+## 14. Quellen
+
+**Im Repo [P]:** `CLAUDE.md`; `docs/ENTSCHEIDUNGEN_2026-09-18.md`; `docs/KLAERUNGEN.md`; `docs/adr/0039-alles-anzeigbare-auf-die-karte.md`;
+`docs/plans/anzeige/a4-vektor.md`, `a12-anzeige-in-der-suche.md`, `a13-wms-klick.md`; `docs/ui/leitfaden.md`;
+`docs/lokale-pruefung.md`; `docs/projektplan.md` 1.2, 3.2, §4; `docs/harvest/laeufe/2026-12-01/anzeige.md`. Code:
+`backend/earthx/discovery/display_probe.py`, `display_queue.py`, `display_vector.py`, `map_capabilities.py`;
+`backend/earthx/readers/vector_source.py`; `backend/earthx/catalog/display.py`, `display_profiles.py`,
+`display_search.py`, `display_store.py`, Migrationen 042–047; `backend/catalog/display_rules.yaml`,
+`backend/catalog/profiles/display/vector-service.yaml`; `frontend/src/vector.ts`, `aoiClip.ts`, `store.ts`,
+`components/DataCatalogue.tsx`, `ControlPanel.tsx`, `ResultsPanel.tsx`, `MapImagesList.tsx`; `frontend/package.json`;
+`docker-compose.yml` (Dienst `worker`).
+
+**Außerhalb [P\* bzw. S, abgerufen am 03.12.2026]:**
+
+- OGC: https://docs.ogc.org/is/09-025r2/09-025r2.html (WFS 2.0), https://docs.ogc.org/is/17-069r4/17-069r4.html (OAPIF Part 1)
+- GDAL: https://raw.githubusercontent.com/OSGeo/gdal/master/doc/source/drivers/vector/wfs.rst, …/oapif.rst, …/gml.rst
+- MapLibre: https://raw.githubusercontent.com/maplibre/maplibre-style-spec/main/src/expression/definitions/within.ts,
+  …/distance.ts, https://github.com/maplibre/maplibre-gl-js/issues/7328,
+  https://github.com/maplibre/maplibre-style-spec/issues/1842, https://github.com/maplibre/maplibre-style-spec/issues/1661,
+  https://raw.githubusercontent.com/maplibre/maplibre-gl-js/main/src/index.ts, https://raw.githubusercontent.com/mapbox/vt-pbf/master/README.md,
+  https://docs.mapbox.com/mapbox-gl-js/example/clip-layer/ (S)
+- Laufzeit: https://raw.githubusercontent.com/interactive-instruments/ldproxy/master/README.md,
+  https://raw.githubusercontent.com/developmentseed/tipg/main/README.md,
+  https://raw.githubusercontent.com/CrunchyData/pg_featureserv/master/README.md,
+  https://openlayers.org/en/latest/examples/vector-wfs.html (S), https://docs.geoserver.org/main/en/user/extensions/vectortiles/tutorial.html (S)
+- Server-Grenzen (S): https://www.mail-archive.com/geoserver-users@lists.sourceforge.net/msg30421.html,
+  https://discourse.osgeo.org/t/geoserver-users-wfs-query-with-limit-and-offset/47192, https://trac.osgeo.org/mapserver/ticket/4128,
+  https://lists.osgeo.org/pipermail/gdal-dev/2023-November/057862.html, https://mapserver.gis.umn.edu/fr/development/rfc/ms-rfc-105.html,
+  https://download.deegree.org/documentation/3.4.3/html/_sources/webservices.txt,
+  https://support.esri.com/en-us/knowledge-base/how-to-return-more-than-1000-query-results-for-arcgis-s-000001159,
+  https://docs.qgis.org/3.44/en/docs/server_manual/services/wfs.html
