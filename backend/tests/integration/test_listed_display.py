@@ -12,6 +12,7 @@ from types import MappingProxyType
 
 import psycopg
 import pytest
+from psycopg.types.json import Jsonb
 
 from earthx.catalog.display import DisplayRules
 from earthx.catalog.display_store import LISTED_DISPLAY, apply_display_licences
@@ -353,3 +354,40 @@ def test_every_way_back_belongs_to_a_migration() -> None:
     forward = {path.name for path in MIGRATIONS_DIR.glob("*.sql")}
     back = {path.name for path in (MIGRATIONS_DIR / "down").iterdir()}
     assert back and back <= forward
+
+
+def _look(conn: psycopg.Connection, **values: object) -> None:
+    row = {"dataset_id": "entry-a", "version": "abcd1234", "mode": "convert", "format": "geotiff", "bands": 1,
+           "data_type": "uint16", "look": "grey", "rescale_min": 0.0, "rescale_max": 10.0, **values}
+    columns = ", ".join(row)
+    marks = ", ".join(["%s"] * len(row))
+    conn.execute(f"INSERT INTO public.earthx_display_raster ({columns}) VALUES ({marks})", tuple(row.values()))
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        {"look": "colormap", "rescale_min": None, "rescale_max": None},
+        {"colormap": Jsonb({"0": [0, 0, 0, 255]})},
+        {"look": "classes", "rescale_min": None, "rescale_max": None, "classes": []},
+        {"classes": [1, 2]},
+        {"look": "grey", "rescale_min": None, "rescale_max": None},
+        {"bands": 17},
+        {"variable": "tas"},
+    ],
+)
+def test_the_raster_look_refuses_what_its_kind_does_not_have(conn: psycopg.Connection, values: dict) -> None:
+    """050: a colour table only with ``colormap``, class values only with ``classes`` (A14 §5.3, §7.1)."""
+    _entry(conn, "entry-a", "lic-k1")
+    _block(conn, "entry-a", kind="raster", layer=None, format=None, legend="style")
+    with pytest.raises(psycopg.errors.CheckViolation):
+        _look(conn, **values)
+
+
+def test_a_raster_look_with_its_table_or_classes_is_kept(conn: psycopg.Connection) -> None:
+    _entry(conn, "entry-a", "lic-k1")
+    _block(conn, "entry-a", kind="raster", layer=None, format=None, legend="style")
+    _look(conn, look="colormap", rescale_min=None, rescale_max=None, colormap=Jsonb({"0": [0, 0, 0, 255]}))
+    conn.execute("DELETE FROM public.earthx_display_raster")
+    _look(conn, look="classes", rescale_min=None, rescale_max=None, classes=[1, 5, 9])
+    assert conn.execute("SELECT classes FROM public.earthx_display_raster").fetchone() == ([1, 5, 9],)

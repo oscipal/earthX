@@ -17,6 +17,7 @@ import hashlib
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
+from urllib.parse import urlsplit
 
 from earthx.catalog.display import DisplayKind, DisplayRules
 from earthx.catalog.display_profiles import DisplayProfile
@@ -177,7 +178,8 @@ def _total(headers: Mapping[str, str], status: int) -> int | None:
 
 
 def _signature(body: bytes, partial: bool, size: int | None) -> RasterDraft | Note:
-    """The way of a file by its first bytes (A14 §3.1, §5.2 steps 3–5)."""
+    """The way of a file by its first bytes (A14 §3.1, §5.2 steps 3–5); ``partial``: the server answered ``Range``
+    for an address GDAL may read in place."""
     text = body.lstrip()
     if not body:
         return Note("not_raster", ("empty",))
@@ -223,7 +225,7 @@ async def probe_raster_file(
     (``landing_page``) or no raster (``not_raster``) by the type of the ``HEAD`` before anything is read, a size over
     ``max_raster_bytes`` (``too_large``), and by the first bytes ``no_georef``, ``crs_unknown``, ``raster_zip`` (A14g),
     ``raster_cube`` (A14c) or ``not_raster``. Read directly only a COG or a tiled GeoTIFF with overviews from a server
-    that answered ``206``; everything else is converted (F2)."""
+    that answered ``206``, at an address ending in ``.tif`` or ``.tiff``; everything else is converted (F2)."""
     limit = (rules or DisplayRules(paid_offer=False)).max_raster_bytes
     href = str(resource.get("href") or "").strip()
     head = await fetch(href, head=True)
@@ -248,7 +250,10 @@ async def probe_raster_file(
     size = size if size is not None else _total(got, answer.status)
     if size is not None and size > limit:
         return Note("too_large")
-    found = _signature(answer.body[:HEAD_BYTES], answer.status == 206, size)
+    # GDAL reads in place only addresses ending in `.tif`/`.tiff` (`gateway.gdal.ALLOWED_EXTENSIONS`): a COG behind
+    # `.php` is copied.
+    in_place = answer.status == 206 and urlsplit(href).path.lower().endswith((".tif", ".tiff"))
+    found = _signature(answer.body[:HEAD_BYTES], in_place, size)
     if isinstance(found, Note):
         return found
     named = headers or got
