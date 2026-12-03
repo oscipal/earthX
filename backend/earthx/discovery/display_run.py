@@ -385,9 +385,12 @@ async def _probe_all(
                 if clock() >= deadline or candidate.resource is None:
                     return
                 try:
-                    asked = labelled("file", fetch) if candidate.profile.kind is DisplayKind.RASTER else fetch
-                    found = await PROBES[candidate.profile.name](candidate.resource, candidate.profile, asked,
-                                                                 rules=rules)
+                    probe = PROBES[candidate.profile.name]
+                    if candidate.profile.kind is DisplayKind.RASTER:
+                        # The probe of a file knows the limit of a copy (F3); the others take no rules.
+                        found = await probe(candidate.resource, candidate.profile, labelled("file", fetch), rules=rules)
+                    else:
+                        found = await probe(candidate.resource, candidate.profile, fetch)
                 except Unanswered as error:
                     found = Note(error.reason)
                 except Exception:  # one broken document must not end the run; only a code is kept

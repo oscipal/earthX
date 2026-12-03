@@ -78,7 +78,7 @@ class Note:
 
 
 #: Probes one resource (a distribution: ``format``, ``media_type``, ``href``) with the profile that recognised it; the
-#: rules of the run come as the keyword ``rules`` (``None``: the values of the checkout).
+#: probe of a raster file also takes the rules of the run as the keyword ``rules`` (``None``: those of the checkout).
 Probe = Callable[..., Awaitable[Draft | Note]]
 
 
@@ -86,9 +86,7 @@ def _map_probe(service: str, read: Callable[[bytes, str, str | None], Found | st
     """One request for the capabilities of the service (abort rule 3: ``200``, at most ``probe.max_bytes``), read into
     a block or a note."""
 
-    async def probe(
-        resource: Mapping[str, Any], profile: DisplayProfile, fetch: Fetch, *, rules: DisplayRules | None = None
-    ) -> Draft | Note:
+    async def probe(resource: Mapping[str, Any], profile: DisplayProfile, fetch: Fetch) -> Draft | Note:
         href = str(resource.get("href") or "").strip()
         answer = await fetch(capabilities_url(href, service))
         if answer.status != 200:
@@ -119,9 +117,7 @@ def vector_version(href: str, headers: Mapping[str, str]) -> str:
     return hashlib.sha256("\n".join(parts).encode("utf-8")).hexdigest()[:16]
 
 
-async def probe_vector_file(
-    resource: Mapping[str, Any], profile: DisplayProfile, fetch: Fetch, *, rules: DisplayRules | None = None
-) -> Draft | Note:
+async def probe_vector_file(resource: Mapping[str, Any], profile: DisplayProfile, fetch: Fetch) -> Draft | Note:
     """One ``HEAD`` of the file (A4): a block of kind ``vector`` with the version of :func:`vector_version`, waiting for
     its import; a note for a page instead of a file (``landing_page``), a size over :data:`MAX_SOURCE_BYTES`
     (``too_large``) or an answer that is no ``200`` (``http_<status>``). The file itself is read only by the import."""
