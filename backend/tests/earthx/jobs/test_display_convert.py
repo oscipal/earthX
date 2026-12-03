@@ -19,6 +19,7 @@ import pytest
 from earthx.catalog.display_converts import request_convert
 from earthx.jobs import display_convert, display_converts
 from earthx.jobs.config import WorkerConfig
+from earthx.jobs.display_import import DisplayImporter
 from earthx.jobs.entry import ChildTarget
 from earthx.objectstore.display import RASTER_FILES, display_keys, read_range, upload_artifact
 from earthx.objectstore.errors import StoreUnavailable
@@ -198,6 +199,39 @@ def test_every_other_end_is_a_code_never_a_crash_of_the_worker(
 def test_the_details_of_a_failure_are_kept(db: psycopg.Connection, store: Store, tmp_path: Path, entry: str) -> None:
     assert _run(db, store, tmp_path, "note") == "too_large"
     assert _row(db)["detail"] == ["head:binary"]
+
+
+@pytest.mark.parametrize(
+    "detail", ["bands:17", "dtype:complex64", "files:outside", "size:pixels", "size:copy", "head:binary", "ext:.xtf"]
+)
+def test_the_details_the_raster_core_names_pass_the_supervisor_and_an_address_does_not(detail: str) -> None:
+    class Process:
+        def kill(self) -> None:
+            raise AssertionError("a failure with details is no wrong message")
+
+    said = [detail, "size:https://data.example.org/a", "size:a//b", "size:", "size:UPPER", "pixels", "other:1"]
+    kind, (code, kept) = DisplayImporter._read(("failed", "too_large", said), None, Process())  # type: ignore[arg-type]
+    assert (kind, code, kept) == ("failed", "too_large", (detail,))
+
+
+def test_the_convert_thread_logs_no_dataset_id(
+    db: psycopg.Connection, store: Store, tmp_path: Path, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    _entry(db, "entry-secret-a")
+    assert _run(db, store, tmp_path, "succeed") == "passed"
+    _entry(db, "entry-secret-b")
+
+    def broken(*args: Any, **kwargs: Any) -> None:
+        raise RuntimeError("entry-secret-b")
+
+    monkeypatch.setattr(display_convert.DisplayConverter, "_publish", broken)
+    assert _run(db, store, tmp_path, "succeed") == "unknown"
+    records = [record for record in caplog.records if record.name == "earthx.jobs"]
+    assert {record.getMessage() for record in records} >= {"display convert ended", "display convert failed"}
+    for record in records:
+        assert "entry-secret" not in " ".join([record.getMessage(), *(str(value) for value in vars(record).values())])
+        assert not hasattr(record, "dataset")
 
 
 def test_too_little_disk_ends_before_the_child(

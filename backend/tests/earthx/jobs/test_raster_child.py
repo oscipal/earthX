@@ -11,6 +11,7 @@ import multiprocessing
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -19,8 +20,11 @@ import rasterio
 from rasterio.transform import from_origin
 
 from earthx.jobs import raster_child
+from earthx.jobs.display_convert import MAX_DIRECT_REQUESTS
+from earthx.jobs.display_import import DisplayImporter, Failed
 from earthx.jobs.raster_child import run_child
-from earthx.processing.raster_convert import RasterFailed
+from earthx.processing import raster_convert
+from earthx.processing.raster_convert import RasterFailed, gateway_open
 from tests.earthx.jobs import raster_targets
 
 FORBIDDEN = ("psycopg", "psycopg_pool", "asyncpg", "botocore", "boto3", "earthx.objectstore")
@@ -110,6 +114,50 @@ def test_a_direct_read_goes_through_the_read_in_place(tmp_path: Path, monkeypatc
     assert opened == ["https://data.example.org/a.tif"] and conn.sent[-1][0] == "done"
     assert conn.sent[0] == ("pace", "data.example.org") and conn.sent[-2] == ("account", "data.example.org", 4, False, None)
     assert sorted(path.name for path in workdir.iterdir()) == ["job.json", "result.json"]
+
+
+def test_a_direct_read_of_many_requests_is_one_message_the_raster_thread_takes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A 4-band COG read in place makes about 130 requests in one turn: one ``account``, which the raster thread takes
+    (``MAX_DIRECT_REQUESTS``) and the limit of a vector import refuses."""
+
+    @contextmanager
+    def counted() -> Iterator[Any]:
+        yield SimpleNamespace(take=lambda: (250, 0))
+
+    def run_convert(workdir: Path, *, fetch: Any, open_remote: Any, beat: Any) -> dict[str, Any]:
+        with open_remote("https://data.example.org/a.tif"):
+            pass
+        return {"outcome": "passed", "peak_mb": 0.0}
+
+    monkeypatch.setattr(raster_convert, "counting_gdal_lines", lambda **kwargs: counted())
+    monkeypatch.setattr(raster_child, "run_convert", run_convert)
+    monkeypatch.setattr(raster_child, "gateway_open", lambda pacer: gateway_open(pacer, resolve=lambda host, port: ("93.184.216.34",)))
+    conn = Pipe()
+    raster_child._run(_workdir(tmp_path, mode="direct", format="cog"), conn)
+    accounts = [message for message in conn.sent if message[0] == "account"]
+    assert [message[2] for message in accounts] == [250]
+
+    class Turns:
+        def __init__(self) -> None:
+            self.accounted: list[int] = []
+
+        def ask(self, host: str) -> None: ...
+
+        def account(self, host: str, requests: int, failed: bool, retry_after: float | None) -> None:
+            self.accounted.append(requests)
+
+    class Process:
+        def kill(self) -> None:
+            raise AssertionError("the supervisor killed the child")
+
+    turns = Turns()
+    for message in conn.sent:
+        DisplayImporter._read(message, turns, Process(), MAX_DIRECT_REQUESTS)  # type: ignore[arg-type]
+    assert turns.accounted == [250]
+    with pytest.raises(Failed):
+        DisplayImporter._read(accounts[0], Turns(), SimpleNamespace(kill=lambda: None))  # type: ignore[arg-type]
 
 
 def test_a_refusal_goes_over_the_pipe_as_its_code_and_detail(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -81,9 +81,9 @@ _LEASE_LOST = "lease_lost"
 
 #: At most this many details of a failure, each a short token (``ext:.gdb``, ``ctype:text/html``, ``rule:root``).
 MAX_DETAIL = 16
-#: The kinds of detail there are (`processing.vector_import`, `gateway.robots`); a value never holds ``//``, so no address
-#: passes for one.
-_DETAIL = re.compile(r"^(ext|dir|ctype|head|group|rule|depth):(?!/)(?!.*//)[a-z0-9.+/-]{1,32}$")
+#: The kinds of detail there are (`processing.vector_import`, `processing.raster_convert`, `gateway.robots`); a value never
+#: holds ``//``, so no address passes for one.
+_DETAIL = re.compile(r"^(ext|dir|ctype|head|group|rule|depth|bands|dtype|files|size):(?!/)(?!.*//)[a-z0-9.+/-]{1,32}$")
 
 
 def is_detail(value: object) -> bool:

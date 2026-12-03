@@ -33,7 +33,7 @@ shutdown: the job is given back; the child's code; ``memory_limit``, ``child_cra
 
 **Between jobs,** once an hour, the copies the step confirmed are extended and those past their term deleted.
 
-The thread logs the dataset id, the outcome and the code, never an address.
+The thread logs the outcome, the way, the attempt and the time, never an address or the id of a dataset.
 """
 
 from __future__ import annotations
@@ -80,6 +80,10 @@ from earthx.objectstore.results import Store
 __all__ = ["MAX_SOURCE_BYTES", "WORKDIR", "DisplayConverter"]
 
 LOGGER = logging.getLogger("earthx.jobs")
+
+#: The most range requests a raster read in place may account in its one turn: a block per band and tile, 3 tiles and
+#: up to 18 deeper ones, 16 bands at most (a 4-band COG with separate planes makes about 130).
+MAX_DIRECT_REQUESTS = 10_000
 
 #: The work directory of the one job of this container, inside ``WorkerConfig.workdir``.
 WORKDIR = "display-convert"
@@ -134,6 +138,7 @@ class DisplayConverter:
         self._runner = DisplayImporter(
             config, store, name=name, context=context, stopping=stopping, connect=connect, database_ok=database_ok,
             target=target if target is not None else ChildTarget("earthx.jobs.raster_child", "run_child"),
+            max_requests=MAX_DIRECT_REQUESTS,
         )
         #: Whether jobs were held back by the cap when last looked at, so the change is logged once, not at every wait.
         self._full = False
@@ -244,7 +249,7 @@ class DisplayConverter:
         LOGGER.log(
             logging.INFO if outcome in ("passed", "failed_check", "released", STORE_FULL) else logging.WARNING,
             "display convert ended",
-            extra={"dataset": job.dataset_id, "mode": job.mode, "attempt": job.attempt, "outcome": outcome,
+            extra={"mode": job.mode, "attempt": job.attempt, "outcome": outcome,
                    "seconds": round(time.monotonic() - started, 1)},
         )
         return outcome
@@ -301,7 +306,7 @@ class DisplayConverter:
         except psycopg.Error:
             raise
         except Exception as error:  # noqa: BLE001 - a bug is named by its class and tried once more
-            LOGGER.error("display convert failed", extra={"dataset": job.dataset_id, "error": type(error).__name__})
+            LOGGER.error("display convert failed", extra={"error": type(error).__name__})
             display_converts.finish_failed(conn, job, "unknown")
             return "unknown"
 
