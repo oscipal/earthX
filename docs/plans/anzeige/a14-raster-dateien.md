@@ -14,7 +14,7 @@
   - Unverändert bleiben `backend/`, `frontend/`, `scripts/`, Migrationen, Registry, Profile, Fixtures, `adr/0039`, die
     Pläne A2, A4, A12, A13, der Leitfaden, `.github/`, `.claude/` und `CLAUDE.md`.
   - Die Aufgaben in §10 sind Stufe B, A14e ist Stufe C.
-- **Status:** Entwurf, offen (Claude, 03.12.2026). Fragen F1–F12 in §13, alle beantwortet (Otto, 03.12.2026; F11 geändert), F13 offen; O1 beantwortet: ein gemeinsamer Deckel `EARTHX_DISPLAY_STORE_CAP_GB` (§13a). Ergebnis des Prüflaufs `a14-bestand` in §2.5. Draft-PR [#514](https://github.com/oscipal/earthX/pull/514).
+- **Status:** Entwurf, offen (Claude, 03.12.2026). Fragen F1–F12 in §13, alle beantwortet (Otto, 03.12.2026; F11 geändert), F13 beantwortet (Otto, 03.12.2026: kleine zuerst); O1 beantwortet: ein gemeinsamer Deckel `EARTHX_DISPLAY_STORE_CAP_GB` (§13a). Ergebnis des Prüflaufs `a14-bestand` in §2.5. Draft-PR [#514](https://github.com/oscipal/earthX/pull/514).
 - **Grundlage:**
   - `ENTSCHEIDUNGEN_2026-09-18.md` §2 (AOI-Zuschnitt über partielle COG-Reads, zweistufige Anzeige, Darstellung mit
     „Apply“, Download des AOI-Zuschnitts), §4, §5; `KLAERUNGEN.md` B8 (mit Nachtrag zum Objektspeicher), B9, B10, B11
@@ -704,8 +704,11 @@ die Angabe der Quelle in ihrer Rohantwort, keine Messung; MB = 10⁶ Byte.
   Ein großer wartet mit `store_full`, kleinere dahinter laufen weiter, solange Platz ist; der Bericht nennt Stand und
   Deckel. Ohne bekannte Größe zählt die Größe aus `HEAD` der Probe; fehlt auch die, bricht der Download beim Deckel ab
   wie bei der Grenze F3.
-- **Was offen bleibt:** In welcher Reihenfolge ein Lauf die Aufträge anlegt, entscheidet, ob lokal wenige große oder
-  viele kleine Kopien Platz bekommen. Das ist F13.
+- **Reihenfolge (F13, Otto 03.12.2026): kleine Dateien zuerst.** Der Schritt legt die Raster-Aufträge eines Laufs nach
+  der Größe aus `HEAD` der Probe an, aufsteigend; Aufträge ohne Größe kommen zuletzt. Der Worker nimmt sie in dieser
+  Reihenfolge; wartende Aufträge früherer Läufe (`store_full`) ordnen sich nach derselben Regel ein. Gilt auf beiden
+  Instanzen gleich, keine neue Einstellung. Lokal bekommen damit viele kleine Kopien Platz, bevor eine große den
+  Deckel füllt; auf dem Server ändert sich nur die Reihenfolge.
 
 - Zusammen mit den Vektoren (bis 300 GB, `adr/0039` §9) bleibt alles unter 1 TB; das ist bei Hetzner im Grundpreis
   [S]. Lokal (Garage) kostet es nichts. Den Preis über 1 TB fragt Otto vor A4/A6 bei Hetzner (`adr/0042` O-K3).
@@ -991,6 +994,8 @@ fremden Binärdateien oder Entscheidungen Opus; Review mit `reviewer` (Opus, hig
 - **Größe [A]:** A14a PR 1 rund 400 Zeilen, PR 2 rund 500 (Kern und Fixtures), A14b je rund 350, A14c je rund 350,
   A14g rund 350, A14d je rund 300. Abweichungen über dem Richtwert stehen im PR.
 - **Gesamtabnahme des Blocks** (A1 F7): nennt heute A6; mit F1 = 1 tritt A14a+A14b an seine Stelle.
+- **Reihenfolge F13** gehört zu A14a PR 1 (Auftrag im Schritt) und PR 2 (Worker nimmt in dieser Reihenfolge); Test:
+  Aufträge mit 3 Größen und einer ohne Größe, Deckel knapp, die kleinen laufen, der große wartet mit `store_full`.
 - **Tests beim Bau:** synthetische Fixtures unter `tests/fixtures/display/raster/` (COG, gekacheltes TIFF ohne
   Übersichten, Streifen-TIFF, TIFF ohne GeoKeys, BigTIFF-Kopf, JPEG2000 klein, ASCII-Grid, NetCDF-3 und NetCDF-4 mit
   CF, krummliniges Gitter, Datei mit falscher Signatur, abgeschnittene Datei, Scheinlinks nach §5.2, ZIP nach §4.6); Probe gegen
@@ -1105,13 +1110,9 @@ entscheiden (Empfehlung), 2. gleich in A14a über den Vektor-Import, 3. nie.
 (§4.5). Inhaltlich bleibt F12 gleich. Die Optionen waren: 1. 300 GB
 (Empfehlung), 2. kein Deckel, 3. 100 GB.
 
-**F13 — Reihenfolge der Raster-Aufträge in einem Lauf (§4.5)?** Lokal passen die 8 Dateien von 1–2 GB nicht
-zusammen in den Deckel, Hunderte kleine schon.
-1. Kleine zuerst: Der Schritt legt die Aufträge eines Laufs nach der Größe aus `HEAD` an, aufsteigend, ohne Größe
-   zuletzt; auf beiden Instanzen gleich, keine neue Einstellung **(Empfehlung)**: lokal zeigt die Abnahme viele
-   Einträge, auf dem Server ändert es nur die Reihenfolge.
-2. Reihenfolge wie die Warteschlange heute; große Dateien belegen lokal den Platz, bis sie ablaufen.
-3. Lokal eine kleinere Grenze je Datei (z. B. 500 MB) als weiterer Wert der Instanz.
+**F13 — Reihenfolge der Raster-Aufträge in einem Lauf (§4.5)?** **Beantwortet (Otto, 03.12.2026): 1.** Kleine
+Dateien zuerst, nach der Größe aus `HEAD`, ohne Größe zuletzt, auf beiden Instanzen gleich (§4.5). Die Optionen waren:
+1. kleine zuerst (Empfehlung), 2. Reihenfolge wie heute, 3. lokal eine kleinere Grenze je Datei.
 
 ### 13a. Punkt aus F12
 
