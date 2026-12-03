@@ -518,7 +518,7 @@ Dieser Block braucht den Schritt `info` aus §2.4 und gilt ab A13a PR 1 (Marker 
 Aufruf aus dem Wurzelverzeichnis (die Nummer ist die des PR 1 von A13a):
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr <PR 1 von A13a> -Name a13-abfragbar
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 511 -Name a13-abfragbar
 ```
 
 <!-- local-check:a13-abfragbar -->
