@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ServiceExceptionReport version="1.1.1">
+  <ServiceException code="LayerNotQueryable">secret layer text of the source</ServiceException>
+</ServiceExceptionReport>

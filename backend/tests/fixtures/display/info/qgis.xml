@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<GetFeatureInfoResponse>
+  <Layer name="rivers">
+    <Feature id="1">
+      <Attribute name="name" value="Example Brook"/>
+      <Attribute name="class" value="3"/>
+    </Feature>
+  </Layer>
+</GetFeatureInfoResponse>
