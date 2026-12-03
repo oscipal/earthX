@@ -6,7 +6,9 @@ pull request, and runs the check as the workflow does, from the base, with base 
 
 from __future__ import annotations
 
+import ast
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -255,11 +257,15 @@ def test_the_workflow_checks_with_the_rules_of_the_base_and_holds_nothing() -> N
 
 # --- the workflow, step by step ----------------------------------------------------------------------------------
 # A small runner for the steps of harvest-paths.yml: `if`, `env` with the values of the event, `run` under bash -e as
-# on GitHub, and GITHUB_OUTPUT. The checkout is the test's repository on its base; installing PyYAML and fetching the
-# head are left out (network; the head is a local commit here).
+# on GitHub, RUNNER_TEMP and GITHUB_OUTPUT. The checkout is the test's repository on its base. Two steps need the
+# network and are stood in for: the venv of the check becomes a wrapper around the interpreter of these tests
+# (sys.executable, which has PyYAML), and the head is a local commit, so nothing is fetched. A `python` of the PATH
+# fails loudly: the check must run with the interpreter of its venv.
 
 STRICT = "steps.scope.outputs.strict == 'true'"
-OFFLINE = {"PyYAML from the lock file", "Head of the pull request, as data"}
+VENV_STEP = "PyYAML from the lock file"
+FETCH_STEP = "Head of the pull request, as data"
+VENV_PYTHON = "$RUNNER_TEMP/harvest-paths/bin/python"
 
 
 def run_workflow(repo: Path, tmp: Path, branch: str, author: str, sender: str, app: str, base: str = "",
@@ -271,10 +277,12 @@ def run_workflow(repo: Path, tmp: Path, branch: str, author: str, sender: str, a
              "github.event.sender.login": sender, "vars.HARVEST_APP_LOGIN": app,
              "github.event.pull_request.base.sha": base, "github.event.pull_request.head.sha": head,
              "github.event.pull_request.number": "7"}
-    bin_dir = tmp / "bin"
-    bin_dir.mkdir(exist_ok=True)
-    if not (bin_dir / "python").exists():
-        (bin_dir / "python").symlink_to(sys.executable)
+    bin_dir, runner_temp = tmp / "bin", tmp / "runner"
+    for name in ("python", "python3"):
+        stub = bin_dir / name
+        stub.parent.mkdir(exist_ok=True)
+        stub.write_text("#!/bin/sh\necho 'a python of the PATH was used' >&2\nexit 97\n")
+        stub.chmod(0o755)
     output_file = tmp / "github_output"
     output_file.write_text("")
     outputs: dict[str, str] = {}
@@ -290,12 +298,19 @@ def run_workflow(repo: Path, tmp: Path, branch: str, author: str, sender: str, a
             if step["uses"].startswith("actions/checkout@"):
                 where = repo
             continue
-        if name in OFFLINE:
+        if name == FETCH_STEP:
+            continue
+        if name == VENV_STEP:
+            venv_python = Path(VENV_PYTHON.replace("$RUNNER_TEMP", str(runner_temp)))
+            venv_python.parent.mkdir(parents=True, exist_ok=True)
+            venv_python.write_text(f"#!/bin/sh\nexec {shlex.quote(sys.executable)} \"$@\"\n")
+            venv_python.chmod(0o755)
             continue
         env = {key: re.sub(r"\$\{\{ *([^} ]+) *\}\}", lambda m: event[m.group(1)], str(value))
                for key, value in step.get("env", {}).items()}
         result = subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", step["run"]], cwd=where,
-                                env={"PATH": f"{bin_dir}:/usr/bin:/bin", "GITHUB_OUTPUT": str(output_file), **env},
+                                env={"PATH": f"{bin_dir}:/usr/bin:/bin", "GITHUB_OUTPUT": str(output_file),
+                                     "RUNNER_TEMP": str(runner_temp), **env},
                                 capture_output=True, text=True, check=False)
         log.append(result.stdout + result.stderr)
         outputs.update(line.split("=", 1) for line in output_file.read_text().splitlines() if "=" in line)
@@ -362,3 +377,60 @@ def test_the_workflow_and_the_script_choose_the_same_pull_requests(tmp_path: Pat
                              "--branch", branch, "--author", author, "--sender", sender, "--app-login", app],
                             capture_output=True, text=True, check=False)
     assert strict_in_workflow is ("nothing to check" not in script.stdout), script.stdout
+
+
+# --- the environment of the check --------------------------------------------------------------------------------
+
+def _steps() -> dict[str, dict]:
+    flow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    [job] = flow["jobs"].values()
+    return {step.get("name") or step["uses"].split("@")[0]: step for step in job["steps"]}
+
+
+def test_the_check_runs_with_exactly_the_environment_the_script_needs(tmp_path: Path) -> None:
+    # What the script imports beyond the standard library ...
+    tree = ast.parse(CHECK.read_text(encoding="utf-8"))
+    imported = {alias.name.split(".")[0] for node in ast.walk(tree) if isinstance(node, ast.Import)
+                for alias in node.names}
+    imported |= {node.module.split(".")[0] for node in ast.walk(tree)
+                 if isinstance(node, ast.ImportFrom) and node.module and node.level == 0}
+    assert {name for name in imported if name not in sys.stdlib_module_names and name != "__future__"} == {"yaml"}
+    # ... is exactly what the venv step installs: PyYAML from the lock file, pinned with hashes, nothing more.
+    steps = _steps()
+    install = steps[VENV_STEP]["run"]
+    lock = tmp_path / "harvest-paths.lock"
+    (tmp_path / "backend").mkdir()
+    shutil.copy(REPO / "backend" / "requirements-dev.lock", tmp_path / "backend" / "requirements-dev.lock")
+    subprocess.run(["bash", "-eo", "pipefail", "-c", install.split("\npython -m venv")[0]], cwd=tmp_path, check=True,
+                   env={"PATH": "/usr/bin:/bin", "RUNNER_TEMP": str(tmp_path)})
+    requirements = [line for line in lock.read_text().splitlines() if re.match(r"^[A-Za-z0-9]", line)]
+    assert len(requirements) == 1 and re.fullmatch(r"pyyaml==[0-9.]+ \\", requirements[0]), requirements
+    assert lock.read_text().count("--hash=sha256:") >= 1
+    assert 'python -m venv "$RUNNER_TEMP/harvest-paths"' in install
+    pip = " ".join(install.split("\\\n"))
+    assert f'"{VENV_PYTHON}" -m pip install' in pip
+    for flag in ("--require-hashes", "--only-binary :all:", "--no-deps", '-r "$RUNNER_TEMP/harvest-paths.lock"'):
+        assert flag in pip, flag
+    assert "--index-url" not in pip and "--extra-index-url" not in pip and "http" not in pip  # the package index only
+    # The script runs with that interpreter and with no other.
+    check = steps["Paths and licences"]["run"]
+    assert check.lstrip().startswith(f'"{VENV_PYTHON}" deploy/harvest-paths.py ')
+    assert re.search(r"(^|\s)python3? ", check) is None
+    # The Python of ci.yml, and every action by commit.
+    ci = yaml.safe_load((REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
+    assert steps["actions/setup-python"]["with"]["python-version"] == ci["env"]["PYTHON_VERSION"]
+    for line in WORKFLOW.read_text(encoding="utf-8").splitlines():
+        if "uses:" in line:
+            assert re.search(r"uses: [\w-]+/[\w-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+$", line), line
+
+
+def test_without_pyyaml_the_script_refuses(tmp_path: Path) -> None:
+    # An interpreter without PyYAML (isolated, site-packages off) must not pass a pull request.
+    result = subprocess.run([sys.executable, "-I", "-S", str(CHECK), "--base", "a", "--head", "b", "--branch", BRANCH,
+                             "--author", APP, "--app-login", APP], capture_output=True, text=True, check=False,
+                            cwd=tmp_path)
+    if result.returncode == 0:
+        pytest.fail(result.stdout)
+    if "PyYAML is missing" not in result.stdout:
+        pytest.skip("this interpreter has PyYAML outside site-packages")
+    assert result.returncode == 2

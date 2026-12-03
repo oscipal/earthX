@@ -19,7 +19,8 @@ Strict means:
   terms.yaml and grant-to-all.yaml are read from the base (main), the lines before the change from the merge base:
   a harvest branch starts at the running release, which can be behind main.
 
-Exit 0: passed; 1: refused, one line per finding; 2: wrong arguments or git failed. Needs PyYAML.
+Exit 0: passed; 1: refused, one line per finding; 2: wrong arguments, git failed or PyYAML missing. Needs PyYAML and
+nothing else outside the standard library.
 """
 
 from __future__ import annotations
@@ -30,7 +31,11 @@ import subprocess
 import sys
 from pathlib import PurePosixPath
 
-import yaml
+try:
+    import yaml
+except ModuleNotFoundError:  # a refusal, never a pass: the workflow installs PyYAML into its own venv
+    print("Cannot run: PyYAML is missing; run with the interpreter of .github/workflows/harvest-paths.yml.")
+    sys.exit(2)
 
 PATHS = (
     "backend/catalog/approvals/",
