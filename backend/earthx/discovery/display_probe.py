@@ -22,7 +22,7 @@ from earthx.catalog.display import DisplayKind
 from earthx.catalog.display_profiles import DisplayProfile
 from earthx.catalog.display_tiles import BlockAddress
 from earthx.discovery.display_fetch import Fetch
-from earthx.discovery.map_capabilities import Found, capabilities_url, read_wms, read_wmts
+from earthx.discovery.map_capabilities import Found, InfoOffer, capabilities_url, read_wms, read_wmts
 
 __all__ = ["MAX_SOURCE_BYTES", "PROBES", "Draft", "Note", "Probe", "probe_vector_file", "vector_version"]
 
@@ -40,6 +40,8 @@ class Draft:
     whole: bool = False
     #: The service has a time axis; only counted (A12a, T-b).
     time_axis: bool = False
+    #: What the capabilities say of ``GetFeatureInfo`` for the block (A13); the block already carries its fields.
+    info: InfoOffer = InfoOffer()
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,7 +73,7 @@ def _map_probe(service: str, read: Callable[[bytes, str, str | None], Found | st
         found = read(answer.body, href, title if isinstance(title, str) else None)
         if isinstance(found, str):
             return Note(str(found), getattr(found, "detail", ()))
-        return Draft(found.address, found.attribution, found.alias, found.whole, found.time_axis)
+        return Draft(found.address, found.attribution, found.alias, found.whole, found.time_axis, found.info)
 
     return probe
 

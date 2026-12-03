@@ -35,20 +35,21 @@ from earthx.discovery.steering import Steering
 from earthx.gateway import host_of
 
 __all__ = ["REQUESTS_PER_ENTRY", "DisplayCandidate", "DisplayQueue", "ListedRow", "build_display_queue", "host_cap",
-           "read_rows"]
+           "licence_class_of", "read_rows"]
 
 #: The requests a map service costs at first: capabilities, the overview (A3b), three tiles inside, one outside, one
-#: legend.
-REQUESTS_PER_ENTRY = 7
+#: legend, one query of ``GetFeatureInfo`` (A13; Otto 03.12.2026: 8 instead of 7).
+REQUESTS_PER_ENTRY = 8
 #: The spacing of a probe on a host without a line in ``hosts.yaml`` (adr/0039 §8.6).
 PROBE_INTERVAL_S = 1.0
 
 
-def host_cap(rules: DisplayRules, interval_s: float | None = None) -> int:
+def host_cap(rules: DisplayRules, interval_s: float | None = None, requests: int = REQUESTS_PER_ENTRY) -> int:
     """How many entries of one host a run takes (A3 F10): what fits into ``budget_minutes`` at the host's spacing and
-    :data:`REQUESTS_PER_ENTRY` requests each, at most ``max_per_host``, at least one."""
+    ``requests`` each (:data:`REQUESTS_PER_ENTRY` unless the step says otherwise), at most ``max_per_host``, at least
+    one."""
     spacing = max(PROBE_INTERVAL_S, interval_s or 0.0)
-    return max(1, min(rules.max_per_host, int(rules.budget_minutes * 60 / (REQUESTS_PER_ENTRY * spacing))))
+    return max(1, min(rules.max_per_host, int(rules.budget_minutes * 60 / (requests * spacing))))
 
 
 @dataclass(frozen=True, slots=True)
@@ -146,6 +147,10 @@ def _class(license_ref: str | None, terms: Mapping[str, LicenceTerm]) -> str:
         return "none"
     classes = [term.licence_class if (term := terms.get(ref)) else None for ref in license_ref.split("+")]
     return "unknown" if None in classes else "+".join(sorted(set(c for c in classes if c)))
+
+
+#: The class of the licences of an entry as the run counts it (``K1``, ``K2+K3``, ``unknown``, ``none``).
+licence_class_of = _class
 
 
 def _host(href: object) -> str | None:
