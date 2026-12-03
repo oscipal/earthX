@@ -104,6 +104,7 @@ Die Container starten von selbst (`restart: unless-stopped`, M6-03); `… ps` ze
 | Sicherheitsupdates von Ubuntu | automatisch (`unattended-upgrades`) | täglich |
 | übrige Pakete, Docker | von Hand, unten | monatlich und bei Sicherheitsmeldungen von Docker |
 | Plattform (Images) | Deploy aus `main` nach grüner CI (M6-07, §4.1); zurück mit `release.sh rollback` | mit jedem Merge |
+| Identity-Provider Keycloak (ab M6-17) | PR von Renovate oder Dependabot mit neuem Digest, dann wie die Plattform (§4.2) | je Fassung; kritische Lücken binnen 7 Tagen |
 | Einrichtung (`deploy/`) | `setup.sh` erneut (§2) | nach einem Merge unter `deploy/` |
 | Ubuntu-Fassung | Neuinstallation nach §6, nicht `do-release-upgrade` | vor Ende des Supports |
 
@@ -176,6 +177,18 @@ Ein Deploy aus GitHub geht nur vorwärts: der Commit muss den laufenden enthalte
 ```bash
 gh attestation verify oci://<referenz mit @sha256:…> --repo oscipal/earthX
 ```
+
+### 4.2 Identity-Provider Keycloak (ab M6-17 PR 0; `adr/0043` §4.7, I1)
+
+**Regel für Go-Live und Betrieb (Otto, 03.12.2026).** Ohne alle drei Punkte kein `EARTHX_ACCESS=accounts` (Stufe 2) und keine offene Registrierung (Stufe 3):
+
+| Pflicht | Wie |
+|---|---|
+| Image per Digest gepinnt | Fassung und Digest in `compose.prod.yaml`, wie beim Proxy; nie ein Tag ohne Digest |
+| Update-Weg über Renovate oder Dependabot | ein PR je neuer Fassung mit neuem Digest; Review, CI und Deploy wie jeder PR (§4.1). Eingerichtet in M6-17 PR 0 |
+| kritische Sicherheitslücken binnen 7 Tagen gepatcht | Frist ab Veröffentlichung der Meldung; hohe mit dem nächsten Release. Gibt es binnen 7 Tagen keinen Patch: `/auth/` am Proxy sperren; bestehende Sitzungen der Plattform laufen weiter, neue Anmeldungen nicht (`adr/0043` §7.4) |
+
+Otto abonniert die Sicherheitsmeldungen von Keycloak. Befehle, Admin-Zugang über SSH-Tunnel und Liste erlaubter Ziele für den Ausgang (`KLAERUNGEN.md` B8, Nachtrag 2026-12-03) beschreibt M6-17 PR 0 hier.
 
 ## 5. RAID und Platten
 
