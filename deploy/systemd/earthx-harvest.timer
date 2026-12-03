@@ -1,0 +1,12 @@
+# Daily at 20:15 UTC (F13 = 1, R5 = 1): ends before the reboot window at 04:00 as a rule; the backup at 01:15 may run
+# beside it (N4 = 1). Persistent: a run missed while the server was off starts after the next boot. Installed by
+# deploy/setup.sh; switched on with the Git path (M6-10 PR 2, docs/betrieb.md §10.5).
+[Unit]
+Description=EarthX daily harvest run
+
+[Timer]
+OnCalendar=*-*-* 20:15:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target

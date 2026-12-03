@@ -29,8 +29,9 @@ SECRET_FILES=(
 )
 S3_PROCESSES=(s3-api s3-tiler s3-jobs)
 # The files processes on the host read, not compose: the backup and its restore test (M6-08), the watcher and the
-# heartbeat of the harvest run, Beszel's agent (M6-09; docs/betrieb.md §9.1). The heartbeats, the ntfy topic and the
-# hub's key may be empty, which turns them off (Beszel: not set up yet).
+# heartbeat of the harvest run, Beszel's agent (M6-09), the key of the harvest run's GitHub App (S8, M6-10;
+# docs/betrieb.md §9.1). The heartbeats, the ntfy topic, the hub's key and the App's key may be empty, which turns them
+# off (Beszel or the App: not set up yet).
 HEARTBEATS=(backup restore_test watch_critical watch_warning harvest)
 HOST_FILES=(
   backup/s3_access_key
@@ -44,10 +45,12 @@ HOST_FILES=(
   monitoring/harvest_heartbeat_url
   monitoring/ntfy_topic
   monitoring/beszel_hub_key
+  github-app/private_key.pem
 )
 EMPTY_ALLOWED=' monitoring/backup_heartbeat_url monitoring/restore_test_heartbeat_url '
 EMPTY_ALLOWED+='monitoring/watch_critical_heartbeat_url monitoring/watch_warning_heartbeat_url '
 EMPTY_ALLOWED+='monitoring/harvest_heartbeat_url monitoring/ntfy_topic monitoring/beszel_hub_key '
+EMPTY_ALLOWED+='github-app/private_key.pem '
 
 # What compose.prod.yaml requires (`${X:?…}`) and docker-compose.yml reads for Postgres; the same names as
 # .env.prod.example. A value may come from the environment instead of the file, as release.sh passes the images.
@@ -73,6 +76,14 @@ HOST_SETTINGS=(
   EARTHX_BACKUP_BUCKET
   EARTHX_BACKUP_REGION
 )
+# What the harvest run reads (M6-10): the client ID of its GitHub App, empty with an empty key (not set up yet). An
+# identifier, not a secret, but never in the repository.
+OPTIONAL_SETTINGS=(
+  EARTHX_HARVEST_APP_CLIENT_ID
+)
+# The private key of the App as GitHub hands it out (PKCS#1), or the same key as PKCS#8: lines of base64 between the
+# two markers, nothing else.
+PEM='^-----BEGIN (RSA )?PRIVATE KEY-----'$'\n''[A-Za-z0-9+/='$'\n'']+'$'\n''-----END (RSA )?PRIVATE KEY-----$'
 # A setting whose name has one of these words (between underscores) or PASSWORD in it holds a secret; secrets belong
 # in files. EARTHX_SECRETS_DIR and PGPASSFILE name a place, not a value.
 SECRET_WORDS=' PASSWORD PASSWD PASS SECRET TOKEN KEY APIKEY CREDENTIAL CREDENTIALS PRIVATE '
@@ -168,6 +179,16 @@ for rel in "${ALL_FILES[@]}"; do
     fi
     values[$rel]=$value
     ok "$rel: $keys key(s)"
+    continue
+  fi
+  if [ "$rel" = github-app/private_key.pem ]; then
+    # The PEM file GitHub hands out for the App (PKCS#1), or the same key as PKCS#8.
+    if [[ $value =~ $PEM ]]; then
+      values[$rel]=$value
+      ok "$rel: form"
+    else
+      fail "$rel: want the private key of the App as GitHub hands it out (PEM), or an empty file (off)"
+    fi
     continue
   fi
   well_formed "$rel" || continue
@@ -343,6 +364,20 @@ if [ -n "${values[monitoring/beszel_hub_key]+set}" ]; then
     ok "monitoring/beszel_hub_key: form"
   else
     fail "monitoring/beszel_hub_key: want the one line of the hub's public key as Beszel shows it, or an empty file (off)"
+  fi
+fi
+for name in "${OPTIONAL_SETTINGS[@]}"; do
+  [ -n "$(setting "$name")" ] || ok "settings: $name empty, off"
+done
+# The App of the harvest run (M6-10): its client ID and its key together, or neither.
+client=$(setting EARTHX_HARVEST_APP_CLIENT_ID)
+if [ -n "${values[github-app/private_key.pem]+set}" ] && [ -z "$client" ]; then
+  fail "settings: EARTHX_HARVEST_APP_CLIENT_ID is missing for the key of the App"
+elif [ -n "$client" ] && [ -z "${values[github-app/private_key.pem]+set}" ]; then
+  fail "settings: EARTHX_HARVEST_APP_CLIENT_ID is set, but github-app/private_key.pem is empty or not valid"
+elif [ -n "$client" ]; then
+  if [[ $client =~ ^[A-Za-z0-9.]{8,64}$ ]]; then ok "settings: EARTHX_HARVEST_APP_CLIENT_ID form"; else
+    fail "settings: EARTHX_HARVEST_APP_CLIENT_ID is not a client ID (8-64 of A-Z a-z 0-9 .)"
   fi
 fi
 region=$(setting EARTHX_BACKUP_REGION)
