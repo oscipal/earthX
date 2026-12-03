@@ -119,7 +119,7 @@ Belegstufen wie in `adr/0039`:
 |---|---|---|
 | WMS 1.3.0, Operation | `GetFeatureInfo` ist **optional**. Die Anfrage trägt fast alle Parameter von `GetMap` (`LAYERS`, `STYLES`, `CRS`, `BBOX`, `WIDTH`, `HEIGHT`, `FORMAT`) und dazu `QUERY_LAYERS`, `INFO_FORMAT`, `I`, `J` (Pixel, Ursprung oben links), optional `FEATURE_COUNT` (Vorgabe 1) und `EXCEPTIONS` | Esri-WMS-Hilfe; GeoServer, WMS reference; SuperMap; GeoTools |
 | WMS 1.1.1 | statt `I`/`J` die Parameter `X`/`Y`, sonst gleich; `SRS` statt `CRS` | GeoServer, WMS reference; SuperMap 1.1.1 |
-| abfragbar | Layer-Attribut `queryable` in den Capabilities; nur solche Layer sind für `QUERY_LAYERS` gedacht. Nach meinem Wissen erbt ein Layer `queryable` von seinem Eltern-Layer, wenn er es nicht selbst setzt; **am Text von 06-042 zu prüfen** | GeoTools („Layer must have queryable set to true“); IDL; 06-042 nicht gelesen |
+| abfragbar | Layer-Attribut `queryable` in den Capabilities; nur solche Layer sind für `QUERY_LAYERS` gedacht. Ein Layer erbt `queryable` von seinem Eltern-Layer, und ein eigener Wert ersetzt den geerbten; Vorgabe `0` (**an den Texten von 06-042 und 01-068r3 geprüft, §16.1**) | 06-042 §7.2.4.7.1, §7.2.4.8; 01-068r3 §7.1.4.6, §7.1.4.7; GeoTools („Layer must have queryable set to true“); IDL |
 | Formate | Die angebotenen `INFO_FORMAT` stehen unter `Capability/Request/GetFeatureInfo/Format`; der Standard schreibt keines vor | Oracle MapViewer; Esri-WMS-Hilfe |
 | GeoServer | `text/plain` (Vorgabe), `application/vnd.ogc.gml` (GML 2), `application/vnd.ogc.gml/3.1.1`, `text/html` (FreeMarker-Vorlagen), `application/json` (GeoJSON). GeoServer empfiehlt selbst WFS statt GetFeatureInfo, wo es WFS gibt | GeoServer, WMS reference; Tutorials „HTML output format“, „GeoJSON output format“ |
 | MapServer | `text/plain`, `application/vnd.ogc.gml` (`msGMLOutput`), `text/html` über Vorlagen. Attribute erscheinen in `text/plain` nur mit `wms_include_items`/`ows_include_items`; GML 2 enthält die Geometrie in der Vorgabe nicht | MapServer, WMS Server; mapserver-users 2015 |
@@ -499,8 +499,7 @@ Keine Kennung, keine Adresse.
 
 ### 8.2 `a13-abfragbar`: wie viele sichtbare WMS abfragbar sind (kommt mit A13a PR 1)
 
-Dieser Block braucht den Schritt `info` aus §2.4. Er steht deshalb hier nur als Entwurf, **ohne Marker am Zeilenanfang**
-(`docs/lokale-pruefung.md`, „Marker“). A13a PR 1 setzt den Marker, wenn der Schritt gebaut ist.
+Dieser Block braucht den Schritt `info` aus §2.4 und gilt ab A13a PR 1 (Marker gesetzt).
 
 - **Was er tut:** einen Trockenlauf der Nachprobe, höchstens 200 sichtbare WMS, 20 min Budget, mit 1 s
   Abstand und `robots.txt`.
@@ -516,15 +515,41 @@ Dieser Block braucht den Schritt `info` aus §2.4. Er steht deshalb hier nur als
   - Ergebnis der Probeanfrage (`offered`, `failed` mit Grund, `unchecked`);
   - Anteil von `features: []`.
 
-```text
-    <!-- local-check:a13-abfragbar -->   ← in A13a PR 1 an den Zeilenanfang
-    docker compose --profile harvest run --rm --no-deps -T --build -v "${out}:/run" harvest-display `
-        --dry-run --info-only --max-per-profile 200 --minutes 20 --json /run/info.json
-    (Ausgabe Zeile für Zeile nach info.txt, Dauer nach dauer.txt, Exit-Code und Dateien prüfen, wie a3-probe)
+Aufruf aus dem Wurzelverzeichnis (die Nummer ist die des PR 1 von A13a):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 511 -Name a13-abfragbar
 ```
 
-Erwartet: Zahlen je Format und Grund, keine Kennung, keine Adresse, keine Hosts außer im Abschnitt „je Host“ der
-Gruppen mit Fehlschlägen (wie `deep_missed` in A3).
+<!-- local-check:a13-abfragbar -->
+```powershell
+$ErrorActionPreference = 'Continue'
+foreach ($name in @('info.txt', 'info.json', 'dauer.txt')) {
+    Remove-Item -LiteralPath (Join-Path $out $name) -ErrorAction SilentlyContinue
+}
+Write-Host 'Trockenlauf der Nachprobe GetFeatureInfo, höchstens 200 sichtbare WMS, 20 min; die Ausgabe folgt Zeile für Zeile ...'
+$utf8 = New-Object System.Text.UTF8Encoding $false
+$log = Join-Path $out 'info.txt'
+$mount = $out + ':/run'
+$start = Get-Date
+docker compose --profile harvest run --rm --no-deps -T --build -v $mount harvest-display --dry-run --info-only --max-per-profile 200 --minutes 20 --json /run/info.json 2>&1 | ForEach-Object {
+    $text = "$_"
+    [System.IO.File]::AppendAllText($log, $text + "`
+", $utf8)
+    $text
+}
+$code = $LASTEXITCODE
+'Dauer: {0:N0} s' -f ((Get-Date) - $start).TotalSeconds | Out-File -Encoding utf8 (Join-Path $out 'dauer.txt')
+if ($code -ne 0) { throw "harvest-display endete mit Exit-Code $code" }
+if (-not (Test-Path -LiteralPath $log) -or (Get-Item -LiteralPath $log).Length -eq 0) { throw 'info.txt fehlt oder ist leer' }
+if (-not (Test-Path -LiteralPath (Join-Path $out 'info.json'))) { throw 'info.json fehlt' }
+Get-Content -LiteralPath $log | Select-String -Pattern 'GetFeatureInfo|Höchste Last|^    (new|recheck) ' | Select-Object -First 80
+```
+<!-- /local-check -->
+
+Erwartet: Zahlen je Format und Grund (`info.txt` unter „GetFeatureInfo“), die höchste Last je Adresse als drei Zahlen, keine
+Kennung, keine Adresse, kein Host. Der Lauf schreibt nichts in die Datenbank (`--dry-run`) und nichts ins Repo. Die
+Zeilen der Anfragen im Protokoll nennen den Host des Dienstes wie bei `a3-probe`; sie gehen mit `info.txt` nur an Otto.
 
 ---
 
@@ -805,3 +830,66 @@ Auftrag Otto (03.12.2026): prüfen, ob Budget und Abstände je Host aus F6, F7 u
 - **Entscheidung danach:** Nach dem ersten Lauf mit A13 entscheidet Otto anhand der Zahl, ob `gateway` einen Takt je
   Adresse bekommt. Das wäre eine eigene Aufgabe für alle Schritte (Probe, Prüfung, Kachelroute, Abfrage, Harvest).
 - **Spätester Zeitpunkt:** vor dem täglichen Harvest auf dem Server (M6-10).
+
+---
+
+## 16. Bau von A13a PR 1: geprüfte Texte und Abweichungen vom Plan
+
+### 16.1 Die OGC-Texte (Auftrag Otto, 03.12.2026)
+
+Gelesen wurden WMS 1.3.0 (06-042) und WMS 1.1.1 (01-068r3) als PDF von `docs.ogc.org` [P]. Ergebnis, mit den Stellen:
+
+| Frage | WMS 1.3.0 (06-042) | WMS 1.1.1 (01-068r3) |
+|---|---|---|
+| Erbt ein Layer `queryable`? | **Ja, und ein eigener Wert ersetzt den geerbten.** §7.2.4.7.1: Die Attribute (darunter `queryable`) können von Kind-Layern „inherited or replaced“ werden; Table 7 in §7.2.4.8: „Attributes listed in Table 6“ = `replace`; §7.4.1: die Operation gilt nur für Layer, für die `queryable="1"` „defined or inherited“ ist. Vorgabe `0` | **Ja, ebenso.** §7.1.4.6: „Each of these attributes can be inherited or replaced by subsidiary layers“, Vorgabe `0`; §7.1.4.6.1; Table 7 (Beginn der Tabelle bei §7.1.4.7). §7.3.1: „defined or inherited (Section 7.1.4.6.1)“ |
+| Schreibweise | `0`, `false`, `1`, `true` (Table 6 in §7.2.4.7.1; Schema: `xs:boolean`, Vorgabe `0`) | nur `0` und `1` (Table 6; DTD: `queryable (0 \| 1) "0"`) |
+| `EXCEPTIONS` bei `GetFeatureInfo` | nur **`XML`** (§7.4.3.8: „No other values are defined … for the WMS GetFeatureInfo request“; MIME `text/xml`, Annex E.2). `INIMAGE` und `BLANK` gelten nur für `GetMap` (§7.3.3.11) | nur **`application/vnd.ogc.se_xml`** (§7.3.3.9, Vorgabe; „not other values are defined“). Die Bildformen gelten nur für `GetMap` |
+| `INFO_FORMAT` | **Pflicht** (§7.4.3.5) | optional (§7.3.3.6) |
+| `FEATURE_COUNT` | je **Layer** (§7.4.3.6), Vorgabe 1 | Vorgabe 1 (§7.3.3.7), ohne den Zusatz „je Layer“ |
+| Pixel | `I`, `J` (§7.4.3.3) | `X`, `Y` |
+
+Folgen für den Bau [P]:
+- Die Annahme aus §1.3 und §2.1 stimmt: `queryable` wird geerbt, ein eigener Wert (auch `0`) ersetzt ihn. Zusätzlich liest der Code `true` und `false` bei 1.3.0.
+- Die Abfrage schickt `EXCEPTIONS=XML` (1.3.0) bzw. `EXCEPTIONS=application/vnd.ogc.se_xml` (1.1.1), also den einen Wert, den die Fassung für diese Operation kennt, damit eine Ausnahme als XML kommt und `service_exception` sie erkennt.
+- `INFO_FORMAT` hat bei 1.1.1 keine Pflicht; die Abfrage schickt es immer, weil sonst die Antwort nicht lesbar vorhersagbar ist.
+- Ein Dienst, dessen Capabilities kein `Format` unter `GetFeatureInfo` nennen, hat nach beiden Fassungen keine Abfrage in einer uns bekannten Form: `info_no_format`.
+
+### 16.2 Abweichungen und Ergänzungen beim Bau
+
+- **F14 = 1: die Leser liegen in `catalog/display_info.py`, nicht in `access/feature_info.py`.** Probe und Route müssen dieselben Leser benutzen, damit besteht, was der Klick zeigt. `discovery` darf `access` nicht importieren (`.importlinter`, `architekturplan.md` 3.1), beide dürfen `catalog`. PR 2 bekommt `access/feature_info.py` nur als dünne Schicht über `readers` und `catalog.display_info`.
+- **F15 = 1: die Nachprobe holt eine Kachel.** Die Probeanfrage braucht einen Pixel, der etwas zeigt (§6); ein bestehender Block hat keinen gemerkten. Die Nachprobe holt `GetCapabilities`, bis zu drei Kacheln (Mitte zuerst, bis zur ersten, die etwas zeigt) und die Abfrage: **höchstens 5 statt 2 Anfragen je Block**. Die Grenze je Host rechnet mit 5 (`display_info.REQUESTS_PER_BLOCK`).
+- **Neue Blöcke: 8 Anfragen je Eintrag** (`REQUESTS_PER_ENTRY` 7 → 8, Grenze je Host im 1-s-Takt 450). Die Probeanfrage läuft nach bestandener Prüfung mit dem Pixel der Prüfung (`BlockCheck.spot`), mit einer Verbindung und 1 s Abstand.
+- **`info_state` bleibt leer, bis die Probeanfrage lief.** `write_block` schreibt Adresse, Ebenen und Format der Abfrage mit; der Zustand `offered` oder `failed` und `info_checked_at` kommen erst mit der Anfrage. Kein Zustand heißt: kein Klick.
+- **K5 (`display_unmodified`) wird nicht gefragt** (F1 = 1), weder in der Prüfung noch in der Nachprobe.
+- **Ohne Antwort bleibt der Block, wie er war.** `unchecked` (ruhender Host, Zeitüberschreitung, `429`, `5xx`) schreibt nichts, auch kein Datum, und kommt im nächsten Lauf wieder. Eine Verweigerung durch `robots.txt` ist dagegen `failed` mit dem Grund `robots`.
+- **Stimmt der Dienst nicht mehr mit dem Block überein** (Layer weg, Bildformat weg, `GetMap` woanders), schreibt die Nachprobe nichts (`layer_changed`, `format_changed`, `address_changed`); die Prüfung des Bilds urteilt.
+- **Größe:** PR 1 liegt über dem Richtwert von 400 Zeilen. Es sind drei Teile, die zusammen die Zählung bilden (Probe und Migration, Schritt `info`, Adresslast); die Tests machen den größten Teil aus. Die Zahl steht im PR-Text.
+
+## 17. Bau von A13a PR 2: Abweichungen und Ergänzungen
+
+- **Ein zweiter Reader mit eigener Richtlinie statt eines Parameters je Anfrage.** `Gateway.get` kennt keine Grenze je Anfrage; die Richtlinie gilt je Gateway. Die Route hält deshalb neben dem Reader der Kacheln einen zweiten (`MapImages.info_reader`) mit `max_info_bytes` und 10 s Lesezeit (`readers.mapimage.INFO_READ_TIMEOUT_S`). Beide bauen ihr Gateway mit demselben Koordinator in Postgres: Plätze, Unterbrecher und Takte der Hosts bleiben geteilt (§4.2). Zeilen aus `hosts.yaml` gelten für beide, auch eine längere Lesezeit.
+- **Schlüssel des Takts: `<host>.info.invalid`.** `.invalid` ist eine Domain, die es nach RFC 6761 nie gibt; der Schlüssel kann also keinem Host einer Quelle gleichen und liegt in derselben Tabelle `earthx_source_host`, ohne Migration. Die Zeile nennt nur den Host, wie bisher.
+- **`429` hat zwei Gründe:** Takt (`rhythm`, `Retry-After` = die Wartezeit, aufgerundet, mindestens 1 s) und Zahl der Abfragen im Prozess (`busy`, `Retry-After: 1`). In beiden Fällen geht nichts an die Quelle. Fällt der Koordinator aus, kommt `502` mit dem Grund `coordinator`, wie bei Kacheln. Kein zweiter Versuch bei `429` der Quelle: sie ist `502` `http_429`.
+- **Zu große Antwort:** `ResponseTooLarge` des Gateways wird als Grund `too_large` gemeldet (vorher `gateway`, auch bei Kacheln). Der Grund steht in `Refused.reason` für spätere Zahlen; heute zählt ihn nichts.
+- **`servable_block` gibt die Felder der Abfrage nur heraus, wenn** `info_state = 'offered'`, die Stufe `display` ist (K5 nie, F1 = 1) und der Block `map_wms` ist. Eine Quelle, die später `failed` meldet oder deren Lizenz die Stufe senkt, verliert damit den Klick, nicht das Bild.
+- **`earthx:display.info`** ist `true` unter denselben Bedingungen und fehlt sonst. Adresse, Ebenen und Format der Abfrage stehen nie im Dokument (B8).
+- **Fixtures** liegen unter `backend/tests/fixtures/display/info/` (synthetisch, `example.org`); die Leser prüfen ihre bösartigen Fälle in `tests/catalog/test_display_info.py` mit Texten im Test.
+- **Nach dem Review von PR 2 (Subagent `reviewer`, Opus, high):**
+  - **Leser unter Last:** Das Muster für `name = value` brauchte bei einer Zeile mit langem Leerraum quadratische Zeit (40 kB: 6,5 s, 1 MB: über eine Stunde, in der Event-Loop). Die Muster der Zeilen sind jetzt auf gestrippte Zeilen und ein Ende mit `.*` bzw. Zeilenende umgestellt, und `read_info` läuft in der Route in einem Thread (`asyncio.to_thread`). Die Probe aus PR 1 benutzt dieselben Leser und hat damit den Fehler ebenfalls verloren.
+  - **Zeichensatz:** Ein `charset` wie `utf-7` konnte beim Umkodieren eine Ausnahme werfen (`500` statt `502`). `_in_utf8` fängt `UnicodeError`; die Route macht aus jeder Ausnahme des Lesers `502 info_unparsed`.
+  - **Keine Wiederholung, eine Frist:** Der Reader der Abfrage versucht nach `5xx` oder Zeitüberschreitung nicht noch einmal (`retry=False`), sonst unterliefe die Wiederholung den Takt von §4.3. Die ganze Abfrage, das Warten auf den geteilten Takt im Gateway eingeschlossen, darf `INFO_DEADLINE_S` (15 s) dauern; danach `502 timeout`, und der Platz im Prozess ist wieder frei.
+  - **`Cache-Control: private`** für die Antwort: Die Stelle eines Klicks gehört in keinen Cache, den Nutzer teilen.
+  - **Host der Abfrage:** `servable_block` gibt die Abfrage nur heraus, wenn ihr Host der von `GetMap` ist (F8) — auch wenn eine spätere Änderung der Probe es nicht mehr sichert.
+  - **Log:** Der Platzhalter nimmt alles hinter `/info` mit (auch zu viele oder doppelte Segmente); `/information/…` bleibt, wie es ist, und trifft keine Route.
+
+### 17.1 Antworten Ottos zu PR 2 (03.12.2026) und Folgepunkte
+
+- **`a13-abfragbar`:** Otto lässt die Zählung nach dem Merge beider PRs und dem nächsten Harvest laufen (Migration 048 und Nachprobe sind nötig). PR 2 wartet nicht darauf (F10 = 1).
+- **8 Anfragen je Eintrag, Grenze 450 je Host:** bleibt.
+- **Gründe der Route** (`Refused.reason`) werden weder gezählt noch geloggt; **A13b** entscheidet, ob der Browser einen Grund braucht.
+- **`422` statt `404`** für eine Zahl, die keine ist: bleibt (wie bei Kachel und Vektor).
+- **Folgepunkte** (Kleinigkeiten des Reviews, bewusst nicht in PR 2):
+  1. `422`/`404`: Wollen wir für Kachel, Vektor und Klick gemeinsam `404` für Pfadzahlen, die keine Zahlen sind? FastAPI antwortet `422` und gibt die Eingabe im Körper zurück. Betrifft alle drei Routen, nicht nur den Klick.
+  2. Ausdehnung je Kachel statt je Pixel: Ein Klick am Rand einer Kachel, die die Ausdehnung schneidet, geht an die Quelle. Ein Prüfen je Pixel spart nur wenige Anfragen; erst bei Last durch solche Klicks neu bewerten.
+  3. `too_large` und die übrigen Gründe werden nicht gezählt (siehe oben, A13b).
+  4. Testhilfe: `_shown` in `tests/integration/test_map_image_route.py` wird von `test_map_info_route.py` importiert; bei der nächsten Änderung nach `tests/integration/listed_rows.py` verschieben.

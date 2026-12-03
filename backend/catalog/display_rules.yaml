@@ -61,3 +61,14 @@ max_crawl_delay: 1.0
 # 0.4 to 4 s at 10^6 visible blocks. The same limit as the exact count of numberMatched. To be measured again once there
 # are more than 10^4 visible blocks.
 search_rank_up_to: 10000
+
+# GetFeatureInfo of a map image (A13, Otto 03.12.2026): the largest answer read and how many features of it are asked for
+# (FEATURE_COUNT, only so many are read). The route keeps info_interval_s apart per host over all users, lets a query wait
+# at most info_max_wait_s (then 429) and runs at most info_concurrent per process. The step asks the sources of visible
+# blocks that were made before A13 at most info_per_run times per run, with max_per_host and the spacing of the host.
+max_info_bytes: 1048576
+info_feature_count: 5
+info_interval_s: 1.0
+info_max_wait_s: 2.0
+info_concurrent: 8
+info_per_run: 2000

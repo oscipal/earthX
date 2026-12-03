@@ -410,7 +410,7 @@ scp earthx:notfall-<datum>.* .
 
 ```powershell
 fc.exe /b E:\notfall-<datum>.tar.age F:\notfall-<datum>.tar.age
-docker run --rm -it -v ${PWD}:/p:ro -v C:\<checkout>\deploy:/d:ro alpine:3.22 sh -c 'apk add -q age bash coreutils tar && mkdir -p /etc/earthx && age -d /p/notfall-<datum>.tar.age | tar -x --no-same-owner -C /etc/earthx && ls -R /etc/earthx/secrets && env EARTHX_IMAGE_POSTGRES=pruefung EARTHX_IMAGE_APP=pruefung EARTHX_IMAGE_SEARCH=pruefung EARTHX_IMAGE_FRONTEND=pruefung bash /d/check-secrets.sh --owner root'
+docker run --rm -it -v ${PWD}:/p:ro -v C:\<checkout>\deploy:/d:ro alpine:3.22 sh -c 'apk add -q age bash coreutils tar && mkdir -p /etc/earthx && age -d /p/notfall-<datum>.tar.age | tar -x --no-same-owner -C /etc/earthx && ls -R /etc/earthx/secrets && env EARTHX_IMAGE_POSTGRES=pruefung EARTHX_IMAGE_APP=pruefung EARTHX_IMAGE_WORKER=pruefung EARTHX_IMAGE_SEARCH=pruefung EARTHX_IMAGE_FRONTEND=pruefung bash /d/check-secrets.sh --owner root'
 ```
 
 Erwartet: `fc` meldet keine Unterschiede; die Dateiliste entspricht dem Manifest; `all … checks passed`. Halbjährlich dazu die **Wiederherstellungscodes (S14)**: je Konto (Hetzner, Scaleway, GitHub, Registrar) ein Eintrag im Passwortmanager und das Papier vorhanden, beide mit demselben Stand, mindestens drei unbenutzte Codes; sonst beim Anbieter neu erzeugen und beides ersetzen.
@@ -447,6 +447,8 @@ Hat `earthx` auf dem neuen Server eine andere UID, meldet das Skript den Besitze
 | S15 | Paket mit der alten Passphrase ist unbrauchbar: sofort neues Paket mit neuer Passphrase (der Server hat die Werte) | neues Paket mit neuer Passphrase, alte Kopien ersetzen |
 
 ## 10. Go-Live: Secrets und Einstellungen (für M6-13)
+
+**Reihenfolge, Fristen und Vorbedingungen aller Go-Live-Schritte:** `docs/go-live.md` (M6-13a). Die Abschnitte §10–§10.5 enthalten die Befehle; die Anleitung ordnet sie und nennt je Schritt die Nummer hier. Rückmeldungen gehen an die Sitzung von M6-13b.
 
 Nach M6-05 §8 (Server eingerichtet) und vor dem ersten Start (M6-07). M6-04 §6.2 Schritt 4 (Hash der Sperre) und 5 (`.env`) sind hier Schritt 7 und 4. Dauer geschätzt [A], aktive Arbeit rund 2,5 Stunden.
 
@@ -570,7 +572,7 @@ Auswertung nach M6-05 §6.1; Ergebnis als Zeile in die Rückmeldung (Schritt 23)
    ```bash
    . /var/lib/earthx/release/current.env
    /srv/earthx/betrieb/deploy/release.sh status > /tmp/vorher.txt
-   /srv/earthx/betrieb/deploy/release.sh deploy "$EARTHX_RELEASE_COMMIT" "$EARTHX_IMAGE_POSTGRES" "$EARTHX_IMAGE_APP" "$EARTHX_IMAGE_SEARCH" "$EARTHX_IMAGE_FRONTEND" --probe-red; echo "exit $?"
+   /srv/earthx/betrieb/deploy/release.sh deploy "$EARTHX_RELEASE_COMMIT" "$EARTHX_IMAGE_POSTGRES" "$EARTHX_IMAGE_APP" "$EARTHX_IMAGE_WORKER" "$EARTHX_IMAGE_SEARCH" "$EARTHX_IMAGE_FRONTEND" --probe-red; echo "exit $?"
    /srv/earthx/betrieb/deploy/release.sh status | diff /tmp/vorher.txt - && echo unveraendert; rm /tmp/vorher.txt
    tail -n 1 /var/lib/earthx/release/history.log
    ```
@@ -586,10 +588,10 @@ Der `harvester` ruft mit `EARTHX_HARVESTER_SCHEDULE=on` ab dem ersten Start Quel
 
 | # | Schritt | Wo | vor | Dauer |
 |---|---|---|---|---|
-| N1 | **Anzeigename und Crawler-Token fest** (Q1 = 1, getrennt am 02.12.2026, `docs/ENTSCHEIDUNGSLOG.md`): `EARTHX_PUBLIC_NAME` ist der Anzeigename auf der Seite (ein Buchstabe, dann Buchstaben, Ziffern, `.`, `_`, `-`; bis 32 Zeichen). `EARTHX_CRAWLER_AGENT` ist das Token im User-Agent und das, was Betreiber in `robots.txt` schreiben: nur `A`–`Z`, `a`–`z`, `_`, `-`, 1 bis 32 Zeichen, **kein Punkt** (RFC 9309 §2.2.1). Beide Werte nur als Variablen in `compose.env`, nicht im Repo, in Issues oder Rückmeldungen; `check-secrets.sh` prüft die Form. Das Token danach nicht mehr ohne Übergang ändern (§11); der Anzeigename darf sich ändern | Otto | Schritt 4 | — |
+| N1 | **Anzeigename und Crawler-Token fest** (Q1 = 1, getrennt am 02.12.2026, `docs/ENTSCHEIDUNGSLOG.md`): `EARTHX_PUBLIC_NAME` ist der Anzeigename auf der Seite (ein Buchstabe, dann Buchstaben, Ziffern, `.`, `_`, `-`; bis 32 Zeichen). `EARTHX_CRAWLER_AGENT` ist das Token im User-Agent und das, was Betreiber in `robots.txt` schreiben: nur `A`–`Z`, `a`–`z`, `_`, `-`, 1 bis 32 Zeichen, **kein Punkt** (RFC 9309 §2.2.1). Beide Werte nur als Variablen in `compose.env`, nicht im Repo, in Issues oder Rückmeldungen; `check-secrets.sh` prüft die Form. Das Token danach nicht mehr ohne Übergang ändern (§11); der Anzeigename darf sich ändern; er steht auch im Titel und in den Meta-Angaben von `index.html` (der Proxy setzt ihn bei jedem Aufruf escaped ein), in den Datensatz-Seiten und in den Texten der Downloads, so dass `api`, `tiler`, `worker` und `proxy` ihn brauchen (`compose.prod.yaml`) | Otto | Schritt 4 | — |
 | N2 | **Funktionsadresse** unter der Domain mit Weiterleitung an Ottos Postfach beim Registrar (Q3 = 1); Probe-Mail von einem fremden Konto. Ist die Weiterleitung nicht kostenlos: erst Rückfrage. Wert: `EARTHX_CONTACT` | Registrar | Schritt 4 | 15 min |
 | N3 | **Name des Servers** (Q6 = 2): eine Subdomain nur für den Server, nicht die Domain selbst; Wert `EARTHX_SERVER_NAME`. Beim Registrar `A` und `AAAA` dieses Namens auf die Adressen, mit denen der Server hinausgeht (unten). Kein Zertifikat, keine Seite unter diesem Namen | Registrar, Server | Schritt 4 | 10 min |
-| N4 | **Antwort des Hosters zu O4** liegt vor: Ist ein höflicher Harvest über Tausende Hosts mit den Regeln von Hetzner vereinbar (M6-Plan §11)? Ohne Antwort oder bei „nein“ kein Deploy mit Takt; Rückmeldung an M6-13 | Hetzner-Support | Schritt 19 | Wartezeit |
+| N4 | **Antwort des Hosters zu O4** liegt vor: Ist ein höflicher Harvest über Tausende Hosts mit den Regeln von Hetzner vereinbar (M6-Plan §11)? Ohne Antwort oder bei „nein“ kein Deploy mit Takt; Rückmeldung an M6-13. **Frist seit 03.12.2026: vor der Bestellung** (`docs/go-live.md` V2) | Hetzner-Support | Bestellung | Wartezeit |
 | N5 | **Reverse-DNS** in Robot (*Server* → *IPs*): PTR derselben IPv4 und IPv6 auf den Namen aus N3 | Robot | Schritt 19 | 10 min |
 | N6 | **Prüfbefehl** unten, nach Ablauf der TTL: vier Zeilen `ok` | Server | Schritt 19 | 5 min + TTL |
 
@@ -674,7 +676,7 @@ Erwartet: 13 Zeilen `ok`. Eine Zeile `FEHLER`: kein Go-Live; `sudo iptables -S D
 
 ### 10.3 Go-Live: Sicherung (M6-08)
 
-Nach §10 Schritt 8 und **vor dem ersten Deploy (§10.1)**: `check-secrets.sh` verlangt ab M6-08 die Dateien der Sicherung, und `release.sh` (M6-07) startet ohne sie nicht. Plan: `docs/plans/m6/m6-08-sicherung.md` (§7 Rechte, §6 Werkzeug). Bucket-Name, Konto- und Application-ID stehen nur im Passwortmanager und in `compose.env`, nie im Repo oder Chat. Dauer geschätzt [A], aktive Arbeit rund 1,5 Stunden.
+Schritte 1–9 nach §10 Schritt 8 und **vor dem ersten Deploy (§10.1)**: `check-secrets.sh` verlangt ab M6-08 die Dateien der Sicherung, und `release.sh` (M6-07) startet ohne sie nicht. Schritte 10 und 11 **nach dem ersten Deploy**: Die Sicherung liest aus dem laufenden `postgres` (`docs/go-live.md` P5.1). Plan: `docs/plans/m6/m6-08-sicherung.md` (§7 Rechte, §6 Werkzeug). Bucket-Name, Konto- und Application-ID stehen nur im Passwortmanager und in `compose.env`, nie im Repo oder Chat. Dauer geschätzt [A], aktive Arbeit rund 1,5 Stunden.
 
 | # | Schritt | Wo | Dauer |
 |---|---|---|---|

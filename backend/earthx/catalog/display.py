@@ -95,6 +95,16 @@ class DisplayRules:
     #: A search for map images orders by fit up to this many hits and by title above it (A12 plan F3 = 1): the rank costs
     #: time with the number of hits, and above it ``numberMatched`` is no longer exact either.
     search_rank_up_to: int = 10_000
+    #: GetFeatureInfo (A13): the largest answer read, and how many features of it (``FEATURE_COUNT``).
+    max_info_bytes: int = 1024 * 1024
+    info_feature_count: int = 5
+    #: The route spaces its queries this far apart per host over all users, waits at most ``info_max_wait_s`` for its
+    #: turn and runs at most ``info_concurrent`` at once per process (A13 §4.3; used by the route, A13a PR 2).
+    info_interval_s: float = 1.0
+    info_max_wait_s: float = 2.0
+    info_concurrent: int = 8
+    #: At most this many visible blocks per run get their query asked for after the fact (A13 §2.4, F9).
+    info_per_run: int = 2000
 
 
 @dataclass(frozen=True, slots=True)
@@ -159,6 +169,10 @@ _WHOLE = {
     "recheck_days": (1, 365),
     "max_per_host": (1, 100_000),
     "search_rank_up_to": (1, 1_000_000),
+    "max_info_bytes": (1024, 16 * 1024 * 1024),
+    "info_feature_count": (1, 50),
+    "info_concurrent": (1, 1000),
+    "info_per_run": (1, 100_000),
 }
 #: The other numbers and their range (a share lies above 0 and at most 1).
 _NUMBER = {
@@ -171,6 +185,8 @@ _NUMBER = {
     "min_spread": (0.0, 127.5),
     # gateway waits at most 30 s for a Crawl-delay (M5-18 F5).
     "max_crawl_delay": (0.0, 30.0),
+    "info_interval_s": (0.0, 60.0),
+    "info_max_wait_s": (0.0, 60.0),
 }
 
 
