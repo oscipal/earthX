@@ -154,6 +154,13 @@ class TestTheParagraph:
         data["provenance"]["kind"] = "sync-download"
         assert "It was cut on the EarthX platform" in methods_text(data)
 
+    def test_the_platform_is_named_by_its_public_name(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("EARTHX_PUBLIC_NAME", "Probe.Name")
+        data = json.loads(document(band_math()))
+        assert "It was processed on the Probe.Name platform on 2026-10-20. " in methods_text(data)
+        data["provenance"]["kind"] = "sync-download"
+        assert "It was cut on the Probe.Name platform" in methods_text(data)
+
     def test_a_local_run_says_so(self) -> None:
         data = json.loads(document(band_math()))
         data["provenance"].update(execution="local", self_attested=True, runner_version="0.4.1+gabcdef0")

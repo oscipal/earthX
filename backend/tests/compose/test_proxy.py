@@ -156,6 +156,29 @@ def test_besides_them_only_the_health_check_the_static_pages_and_the_frontend() 
     assert "try_files" not in CADDYFILE, "no fallback to index.html: the app has no paths of its own"
 
 
+INDEX = (REPO / "frontend" / "index.html").read_text(encoding="utf-8")
+NAME_ACTION = "{{ env `EARTHX_PUBLIC_NAME` | html }}"
+
+
+def test_the_pages_of_the_frontend_go_through_the_templates_but_its_assets_do_not() -> None:
+    """The display name stands in title and meta tags of index.html, rendered per request (M6, public name)."""
+    block = _block(CADDYFILE, "\thandle {")
+    assert re.search(r"@page not path /assets/\*\n\s*templates @page\n", block)
+    assert block.count("templates") == 1
+    assert "header @page Cache-Control \"no-cache\"" in block, "a deploy reaches the browser at once"
+
+
+def test_index_html_reads_the_display_name_and_nothing_else_of_the_environment() -> None:
+    actions = re.findall(r"\{\{.*?\}\}", INDEX)
+    assert actions and set(actions) == {NAME_ACTION}, "one escaped action, as the page for operators escapes"
+    # The dev server renders the same action (frontend/vite.config.ts), so the two cannot drift apart.
+    assert NAME_ACTION in VITE.replace("\\", "")
+
+
+def test_the_check_serves_the_real_index_html() -> None:
+    assert "../../frontend/index.html:/check/index.html:ro" in CHECK["services"]["check"]["volumes"]
+
+
 def static_page(text: str, path: str) -> str:
     """The file a static page serves, after checking that its block serves that one file and passes nothing on."""
     block = [line.strip() for line in _block(text, f"\thandle {path} {{").strip().splitlines()]

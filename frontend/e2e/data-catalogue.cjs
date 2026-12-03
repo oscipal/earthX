@@ -19,7 +19,7 @@
 //   - a value of the details runs out of its column;
 //   - "Last checked" does not show the day of a passed health check, or a red one without "failed" and a warning, or
 //     hides the entry with the red check (M5-24);
-//   - `?dataset=<id>` (the link "Open in EarthX" of a dataset's own page, M5-25) does not open the window at that
+//   - `?dataset=<id>` (the link "Open in <name>" of a dataset's own page, M5-25) does not open the window at that
 //     dataset's details, or stays in the address;
 //   - the group "WMS" (A12e) is not the first group, its row "WMS" has no "Remove" or does not show what a WMS is in the details, its entries
 //     (asked with `display: ["wms"]`) lack "Show on map", "Source" or "Add", "Add" does not put the entry into "Search and area" as a tile with the

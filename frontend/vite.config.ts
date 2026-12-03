@@ -1,4 +1,5 @@
 import react from '@vitejs/plugin-react'
+import type { Plugin } from 'vite'
 import { defineConfig } from 'vitest/config'
 
 // The dev server proxies /stac to the earthx STAC API so the frontend can use
@@ -13,8 +14,19 @@ import { defineConfig } from 'vitest/config'
 const apiTarget = process.env.VITE_API_PROXY ?? 'http://localhost:8000'
 const tilerTarget = process.env.VITE_TILER_PROXY ?? 'http://localhost:8001'
 
+// `index.html` holds the actions the proxy renders in production (deploy/proxy/Caddyfile). The dev server renders the one
+// action it knows the way the proxy does, with the name from EARTHX_PUBLIC_NAME or, without it, the internal one.
+const NAME_ACTION = /\{\{ env `EARTHX_PUBLIC_NAME` \| html \}\}/g
+const escapeHtml = (text: string): string =>
+  text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&#34;').replace(/'/g, '&#39;')
+const devName: Plugin = {
+  name: 'earthx-dev-public-name',
+  apply: 'serve',
+  transformIndexHtml: (html) => html.replace(NAME_ACTION, escapeHtml(process.env.EARTHX_PUBLIC_NAME || 'EarthX')),
+}
+
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), devName],
   server: {
     port: 5173,
     proxy: {
