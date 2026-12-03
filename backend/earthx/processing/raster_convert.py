@@ -8,10 +8,11 @@ it leaves:
   ``look.json`` (the standard look, §7.1) and ``result.json``; the source is deleted once the copy is written;
 * ``direct``: ``result.json`` only; the file is read where it lies and nothing is written.
 
-``result.json`` holds the verdict of the check on values (§5.4: three tiles, then 3 × 3 tiles in two deeper zoom levels),
-the extent in EPSG:4326 (the step compares it with the entry's, as ``discovery.display_vector.share_inside`` does), the
-columns of ``earthx_display_raster`` (migration 050), the numbers of the run and, for a copy, three byte ranges of
-``data.tif`` with their hashes for the read-back after the upload.
+``result.json`` holds the verdict of the check on values (§5.4: three tiles, then up to nine tiles under those that show
+something in each of two deeper zoom levels, as the check of A3b), the extent in EPSG:4326 (the step compares it with the
+entry's, as ``discovery.display_vector.share_inside`` does), the columns of ``earthx_display_raster`` (migration 050),
+the numbers of the run and, for a copy, three byte ranges of ``data.tif`` with their hashes for the read-back after the
+upload.
 
 **The file is read by GDAL of the rasterio wheel, in this process**, with one driver named by the file's first bytes
 (never the one GDAL would guess, so a VRT behind a ``.tif`` is ``format_unknown``). While a local file is read, GDAL runs
@@ -29,6 +30,7 @@ import hashlib
 import json
 import math
 import re
+import shutil
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
@@ -84,6 +86,12 @@ _BLOCK_SIZE = 512
 _METRES_PER_PIXEL_Z0 = 156543.03392804097
 _JOB_FORMAT = re.compile(r"^[a-z0-9_]{2,32}$")
 _UNIT_MAX = 64
+#: The values of ``classes`` are stored as PostgreSQL ``integer`` (migration 050).
+_INT32 = (-(2**31), 2**31 - 1)
+#: Below this much free space in the work directory a failed write of the copy is a full disk.
+_DISK_MARGIN = 64 * 1024**2
+#: What GDAL says of a full disk: its errors are no ``OSError`` with an ``errno``.
+_FULL_DISK_WORDS = ("no space", "file too large")
 #: How far past the edge of the globe a transformed extent may reach (the rounding of a pixel edge) before it is no extent.
 _EDGE_DEGREES = 1e-6
 #: What GDAL reads of a local file (no ``/vsicurl/`` can be followed from inside a file), set around every local read.
@@ -123,6 +131,8 @@ class RasterLimits:
     max_bands: int = 16
     seconds: float = 1800.0
     gdal_cache_mb: int = 512
+    #: The most the copy may take: the worker guarantees 8 GB free at the start and the source is at most 2 GB.
+    max_copy_bytes: int = 6 * 1024**3
 
 
 # --- the source file -------------------------------------------------------------------------------------------------
@@ -156,7 +166,7 @@ def _driver_of(path: Path) -> str:
         return "JP2OpenJPEG"
     if head.startswith(b"EHFA_HEADER_TAG"):
         return "HFA"
-    if re.match(rb"\s*ncols\s", head[:64], re.IGNORECASE):
+    if re.match(rb"\s*(ncols|nrows)\s", head[:64], re.IGNORECASE):
         return "AAIGrid"
     raise RasterFailed("format_unknown", (f"head:{_head_kind(head)}",))
 
@@ -283,9 +293,10 @@ def _facts(src: Any, limits: RasterLimits) -> _Facts:
     if src.count > limits.max_bands:
         raise RasterFailed("too_many_bands", (f"bands:{src.count}",))
     if src.width * src.height > limits.max_pixels_per_band:
-        raise RasterFailed("too_large", ("pixels",))
+        raise RasterFailed("too_large", ("size:pixels",))
     if len(set(src.dtypes)) != 1 or np.dtype(src.dtypes[0]).kind not in "uif":
-        raise RasterFailed("undecodable", ("dtype",))
+        kind = src.dtypes[0] if len(set(src.dtypes)) == 1 else "mixed"
+        raise RasterFailed("undecodable", (f"dtype:{kind}",))
     bounds = _extent(src)
     palette = None
     if src.colorinterp[0] == ColorInterp.palette:
@@ -334,7 +345,9 @@ def _look(src: Any, facts: _Facts) -> _Look:
     values = _sample(src)
     classes = np.unique(values)
     if facts.bands == 1 and facts.integer and 0 < classes.size <= MAX_CLASSES:
-        return _Look("classes", classes=[int(v) for v in classes])
+        found = [int(v) for v in classes]
+        if _INT32[0] <= found[0] and found[-1] <= _INT32[1]:  # the column is an ``integer``: a wider value is a grey one
+            return _Look("classes", classes=found)
     return _Look("grey", rescale=_percentiles(values, facts))
 
 
@@ -398,6 +411,13 @@ def _grid(tile: Tile, z: int) -> list[Tile]:
     return list(dict.fromkeys(
         Tile(z, (centre.x + dx) % n, centre.y + dy) for dy in (-1, 0, 1) for dx in (-1, 0, 1) if 0 <= centre.y + dy < n
     ))
+
+
+def _under(shown: Sequence[Tile], centre: Tile) -> list[Tile]:
+    """The tiles of the next zoom under the tiles of ``shown``, nearest ``centre`` first, at most nine (the deep check of
+    A3b: a level fails as empty only where no tile under a parent that showed something shows anything)."""
+    children = dict.fromkeys(Tile(t.z + 1, 2 * t.x + dx, 2 * t.y + dy) for t in shown for dy in (0, 1) for dx in (0, 1))
+    return sorted(children, key=lambda t: ((t.x - centre.x) ** 2 + (t.y - centre.y) ** 2, t))[:9]
 
 
 def _deep_levels(z: int) -> list[int]:
@@ -480,7 +500,8 @@ def _fail(verdict: _Verdict, phase: str, reason: str) -> _Verdict:
 
 
 def _check(src: Any, path: AssetPath, facts: _Facts, look: _Look, ctx: _Clock) -> _Verdict:
-    """The check on values of §5.4: three tiles, and if they show something, 3 × 3 tiles in two deeper zoom levels.
+    """The check on values of §5.4: three tiles, and if they show something, up to nine tiles under the ones that do in each
+    of two deeper zoom levels (:func:`_under`).
 
     A read that fails for the source (a timeout, a 5xx) is no verdict but a :class:`RasterFailed` the step tries again; any
     other failure of a read is ``undecodable``. The place of the extent is not checked here (the step compares).
@@ -498,11 +519,17 @@ def _check(src: Any, path: AssetPath, facts: _Facts, look: _Look, ctx: _Clock) -
                 return _fail(verdict, "shallow", "monochrome")
             verdict.deep_outcome, verdict.deep_reason = "passed", "ok"
             deep: list[_Stat] = []
-            for level in _deep_levels(verdict.content[0].z):
-                stats = [stat for _, stat in _read_tiles(reader, _grid(verdict.content[0], level), ctx)]
-                if not any(stat.content for stat in stats):
+            shown = verdict.content
+            for level in _deep_levels(shown[0].z):
+                if level == shown[0].z + 1:
+                    wanted = _under(shown, _tile_at(*_centre_of(verdict.content[0]), level))
+                else:  # the extent stops at the zoom of the check: the 3 × 3 tiles there
+                    wanted = _grid(verdict.content[0], level)
+                found = _read_tiles(reader, wanted, ctx)
+                if not any(stat.content for _, stat in found):
                     return _fail(verdict, "deep", "empty")
-                deep += stats
+                shown = [tile for tile, stat in found if stat.content]
+                deep += [stat for _, stat in found]
             if not exempt and _flat(deep):
                 return _fail(verdict, "deep", "monochrome")
     except RasterFailed:
@@ -603,11 +630,32 @@ def _cog_options(facts: _Facts, classes: bool) -> dict[str, Any]:
 
 
 def _layout(dataset: Any) -> tuple[Any, ...]:
-    """What a lossless copy keeps: the grid, the data type, the nodata value, the place on the globe and the scaling.
+    """What a lossless copy keeps: the grid, the data type, the nodata value of each band, the place on the globe and the
+    scaling.
     The place, not the CRS object: a copy may spell the same geographic CRS with the other axis order."""
     place = tuple(round(value, 9) for value in transform_bounds(dataset.crs, "EPSG:4326", *dataset.bounds))
-    return (dataset.width, dataset.height, dataset.count, dataset.dtypes, repr(dataset.nodata), place,
+    return (dataset.width, dataset.height, dataset.count, dataset.dtypes, repr(dataset.nodatavals), place,
             dataset.transform, dataset.scales, dataset.offsets)
+
+
+def _copy_bytes(facts: _Facts) -> int:
+    """What the copy takes at most: the pixels as they are, a third more for the overviews, no gain from DEFLATE."""
+    return facts.width * facts.height * facts.bands * np.dtype(facts.data_type).itemsize * 4 // 3
+
+
+def _free_bytes(path: Path) -> int:
+    """The free bytes of the file system of ``path`` (the seam of the tests)."""
+    return shutil.disk_usage(path).free
+
+
+def _disk_is_full(workdir: Path, error: Exception) -> bool:
+    """Whether a failed write of the copy ran out of disk: the system says so, GDAL says so, or hardly any room is left."""
+    if type(error) is OSError or any(word in str(error).lower() for word in _FULL_DISK_WORDS):
+        return True
+    try:
+        return _free_bytes(workdir) < _DISK_MARGIN
+    except OSError:
+        return False
 
 
 def _write_copy(workdir: Path, limits: RasterLimits) -> int:
@@ -624,6 +672,11 @@ def _write_copy(workdir: Path, limits: RasterLimits) -> int:
         if outside:
             raise RasterFailed("format_unknown", ("files:outside",))
         facts = _facts(src, limits)
+        if len({repr(value) for value in src.nodatavals}) > 1:
+            # GeoTIFF holds one nodata value for all bands: a copy would change what the other bands mean.
+            raise RasterFailed("convert_failed")
+        if _copy_bytes(facts) > limits.max_copy_bytes:
+            raise RasterFailed("too_large", ("size:copy",))
         classes = False
         if facts.bands == 1 and facts.integer and facts.palette is None:
             try:
@@ -634,13 +687,11 @@ def _write_copy(workdir: Path, limits: RasterLimits) -> int:
         target = workdir / DATA_NAME
         try:
             rasterio.shutil.copy(src, str(target), driver="COG", **_cog_options(facts, classes))
-        except OSError as error:
+        except Exception as error:
+            # Measured before the half-written copy goes: GDAL reports a full disk as its own error, not as an ``OSError``.
+            full = _disk_is_full(workdir, error)
             target.unlink(missing_ok=True)
-            # RasterioIOError is an OSError too: the disk is full only where the system says so.
-            raise RasterFailed("disk_space" if type(error) is OSError else "undecodable") from None
-        except Exception:
-            target.unlink(missing_ok=True)
-            raise RasterFailed("undecodable") from None
+            raise RasterFailed("disk_space" if full else "undecodable") from None
         files = [Path(name) for name in src.files]
         original = _layout(src)
     with rasterio.open(target, driver="GTiff") as copy:
