@@ -65,15 +65,16 @@ _PATH_LANGUAGES = frozenset({"de", "fr", "it", "en", "rm"})
 
 
 #: Hosts and leading paths of identifiers that, when called, only pass on to a metadata record (Otto, 03.12.2026, A12e):
-#: the identifier of the GDI-DE registry leads to the XML of a CSW, so it is no page for people.
-_METADATA_RESOLVERS = ("registry.gdi-de.org/id/",)
+#: the identifier of the GDI-DE registry leads to the XML of a CSW, an address under /md/ of the Geoportal Sachsen to XML;
+#: no page for people. Only these paths: other pages of the hosts, and other geoportals, stay pages.
+_METADATA_RESOLVERS = ("registry.gdi-de.org/id/", "geoportal.sachsen.de/md/")
 
 #: Address patterns of machine endpoints, most specific first, that ``report --classify`` counts among the links
 #: "Source" (Otto, 23.11.2026): an API is no page for people. The first four are the endpoints Otto named on 02.12.2026
 #: and 03.12.2026 (A12e): CSW, capabilities, bare XML answers, whatever the path, and identifiers that pass on to them.
 _MACHINE_PATTERNS = (
     (
-        "Kennung mit Weiterleitung auf Metadaten (registry.gdi-de.org/id/)",
+        "Kennung mit Weiterleitung auf Metadaten",
         re.compile(r"^https?://(?:" + "|".join(re.escape(r) for r in _METADATA_RESOLVERS) + ")", re.IGNORECASE),
     ),
     (

@@ -18,6 +18,7 @@ from earthx.discovery.links import (
     machine_endpoint,
 )
 
+RESOLVER = "Kennung mit Weiterleitung auf Metadaten"
 VIEWER = LinkRank.VIEWER_OR_DOWNLOAD_PAGE
 DATASET = LinkRank.DATASET_PAGE
 CATALOGUE = LinkRank.CATALOGUE_PAGE
@@ -376,8 +377,9 @@ def test_a_find_without_a_free_link_is_stale_once_one_is_free() -> None:
 @pytest.mark.parametrize(
     ("url", "pattern"),
     [
-        ("https://registry.gdi-de.org/id/de.xx/00000000-0000-4000-8000-000000000000", "Kennung mit Weiterleitung auf Metadaten (registry.gdi-de.org/id/)"),
-        ("https://Registry.GDI-DE.org/id/de.xx/abc", "Kennung mit Weiterleitung auf Metadaten (registry.gdi-de.org/id/)"),
+        ("https://registry.gdi-de.org/id/de.xx/00000000-0000-4000-8000-000000000000", RESOLVER),
+        ("https://Registry.GDI-DE.org/id/de.xx/abc", RESOLVER),
+        ("https://geoportal.sachsen.de/md/00000000-0000-4000-8000-000000000000", RESOLVER),
         ("https://gdk.example.de/gdi/srv/ger/csw?REQUEST=GetRecords&typeNames=gmd:MD_Metadata", "CSW (GetRecords, GetRecordById)"),
         ("https://geo.example.de/catalog?request=GetRecordById&id=x", "CSW (GetRecords, GetRecordById)"),
         ("https://geo.example.de/catalog?service=CSW&version=2.0.2", "CSW (GetRecords, GetRecordById)"),
@@ -472,9 +474,15 @@ def test_a_page_with_xml_in_its_words_is_no_endpoint() -> None:
         "https://www.example.de/registry.gdi-de.org/id/x",
         "https://example.org/?next=https://registry.gdi-de.org/id/x",
         "https://registry.gdi-de.org.example.org/id/x",
+        "https://geoportal.sachsen.de/",
+        "https://geoportal.sachsen.de/cps/karte.html",
+        "https://geoportal.sachsen.de/mdx/x",
+        "https://geoportal.brandenburg.de/md/x",
+        "https://geoportal.brandenburg.de/detailansichtdienst/render?view=gdibb",
     ],
 )
 def test_only_the_identifiers_of_a_resolver_are_endpoints(url: str) -> None:
     """Otto, 03.12.2026 (A12e): an identifier that passes on to a metadata record is never "Source"; other pages of the
-    same host, and the same words elsewhere in an address, are not judged by that rule."""
-    assert machine_endpoint(url) != "Kennung mit Weiterleitung auf Metadaten (registry.gdi-de.org/id/)"
+    same host, the same words elsewhere in an address and other geoportals (Brandenburg shows a page) are not judged by
+    that rule."""
+    assert machine_endpoint(url) != RESOLVER
