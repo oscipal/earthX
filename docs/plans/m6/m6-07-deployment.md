@@ -291,6 +291,8 @@ Alle Tests laufen in der CI im Job „Backend — lint and tests“ (pytest), oh
 
 ## 6. Go-Live (Schritte für `docs/betrieb.md` §10, PR 2)
 
+**Vermerk M6-13a (03.12.2026):** zusammengeführt in `docs/go-live.md`; dort gelten Reihenfolge und Nummern (Zuordnung in deren Spalte „Quelle“, Abweichungen in deren §6).
+
 Nach §10 Schritt 13 (Secrets fertig), in dieser Reihenfolge [A]:
 
 | # | Schritt | Wo |

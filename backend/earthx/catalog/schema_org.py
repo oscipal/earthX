@@ -9,6 +9,8 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from earthx.public_name import DEFAULT_NAME
+
 __all__ = ["DESCRIPTION_MAX", "to_schema_org_dataset"]
 
 #: Google Dataset Search reads at most this many characters of a description.
@@ -71,12 +73,18 @@ def _temporal(collection: Mapping[str, Any]) -> str | None:
 
 
 def to_schema_org_dataset(
-    collection: Mapping[str, Any], *, page_url: str | None, catalog_url: str | None, items_url: str | None
+    collection: Mapping[str, Any],
+    *,
+    page_url: str | None,
+    catalog_url: str | None,
+    items_url: str | None,
+    catalog_name: str = DEFAULT_NAME,
 ) -> dict[str, object]:
     """The ``Dataset`` of ``collection``.
 
     ``page_url`` is the dataset's own page, ``catalog_url`` the platform's home, ``items_url`` the item list of a full
-    entry in the platform's STAC API; each is ``None`` where there is no absolute address for it.
+    entry in the platform's STAC API; each is ``None`` where there is no absolute address for it. ``catalog_name`` is
+    the platform's public name (``earthx.public_name``).
     """
     dataset: dict[str, object] = {
         "@context": "https://schema.org/",
@@ -114,7 +122,7 @@ def to_schema_org_dataset(
         dataset["distribution"] = distribution
     if collection.get("earthx:entry") == "listed" and (source := _link(collection, "via")) is not None:
         dataset["isBasedOn"] = source["href"]
-    catalog: dict[str, object] = {"@type": "DataCatalog", "name": "EarthX"}
+    catalog: dict[str, object] = {"@type": "DataCatalog", "name": catalog_name}
     if catalog_url:
         catalog["url"] = catalog_url
     dataset["includedInDataCatalog"] = catalog

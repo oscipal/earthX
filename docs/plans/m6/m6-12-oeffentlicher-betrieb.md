@@ -136,7 +136,7 @@ Spalten:
 | Z10 | **Überwachung**: healthchecks.io, Better Stack, ntfy.sh | wie Z7; Bekanntgabe ins Ausland | nicht geprüft: https://healthchecks.io/privacy/, https://betterstack.com/dpa, https://docs.ntfy.sh/privacy/ | Sperre | keine Daten von Nutzern bei den Diensten (`adr/0042` §6.5) [A]; Zeile in `/privacy` nur, wenn der Rechtsrat es verlangt | R6, O11: AV-Vertrag nötig, wenn nur Checknamen, Zeitpunkte und die Adresse des Servers übertragen werden? |
 | Z11 | **GitHub** (Repo, Images, Harvest-App) | — | nicht geprüft: https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement | — | keine Daten von Nutzern der Plattform [A]; der Link `/source` führt Besucher zu GitHub (eigene Handlung des Besuchers) | R6: nur Bestätigung |
 | Z12 | **Kacheln fremder Anbieter im Browser** (B5–B7): Esri, OpenFreeMap, Amazon; Übermittlung der IP, teils in die USA | DSG Art. 16, 17, 19 [S]; DSGVO Art. 6, 44 ff. [S] | nicht geprüft | Sperre | S7 = 1: je Anbieter in `/privacy` mit Zweck, Empfänger, Staat; Tooltip der Basemap nennt die Herkunft schon (`basemaps.ts`) | R4: Rechtsgrundlage (berechtigtes Interesse oder Einwilligung) und Übermittlung in die USA (Garantie, Staatenliste) |
-| Z13 | **CSP: Host des Reliefs ergänzen** (`s3.amazonaws.com` in `img-src`/`connect-src`) | — (Technik; Folge von S7 = 1) | `deploy/proxy/Caddyfile` [P] | M5-45 | Zeile in der CSP des Proxys; Teil B oder M5-45, je nachdem, was zuerst kommt | — |
+| Z13 | **CSP: Host des Reliefs ergänzen** (`s3.amazonaws.com` in `img-src`/`connect-src`) | — (Technik; Folge von S7 = 1) | `deploy/proxy/Caddyfile` [P] | M5-45 | Zeile in der CSP des Proxys; Teil B oder M5-45, je nachdem, was zuerst kommt. **Umgesetzt** als eigener kleiner PR, siehe §6.1a | — |
 | Z14 | **Speichern im Browser** (B10) | FMG Art. 45c [S]; ePrivacy-RL Art. 5 Abs. 3 über nationales Recht [S] | nicht geprüft: fedlex SR 784.10; eur-lex 2002/58 | Sperre | Abschnitt in `/privacy`: Schlüssel, Zweck, kein Versand, Löschen über den Browser; kein Banner, solange nur Einstellungen und eigene Jobs gespeichert sind [A] | R8: Fallen Einstellungen, Jobliste und Permalink-Schlüssel unter „unbedingt erforderlich“? |
 | Z15 | **Log-Fristen** (B1: 7 Tage, Journal 14 Tage) | DSG Art. 6 Abs. 4 (Löschen, wenn nicht mehr nötig) [S]; O9 | nicht geprüft | Sperre | gebaut (M6-04, M6-09); in `/privacy` nennen | R4 (mit O9) |
 
@@ -209,6 +209,41 @@ Stufe B, zwei PRs, beide nach Ottos Auftrag. Name nach außen „Munin.earth“ 
 | Tests | `backend/tests/compose/test_proxy.py`, neuer `test_legal_pages.py`, `check.sh` | Gleichlauf: jeder Pfad aus `vite.config.ts` liegt in genau einer Gruppe der Grenzen; Seiten maskieren Markup; `429` mit `Retry-After` nach N+1 Anfragen; schreibende Pfade unter `public` verlangen Basic Auth, lesende nicht; `/source` zeigt auf den Commit |
 | Handbuch | `docs/betrieb.md` §10.6 (neu) | Go-Live §7 |
 
+### 6.1a Z13 umgesetzt: Hosts des Frontends in der CSP (eigener PR, Stufe B)
+
+Die CSP bleibt berichtend; erzwungen wird erst mit M5-45. Kein Quelltext des Frontends ändert sich.
+
+- **Ermittelt** aus den String-Literalen in `frontend/src` (ohne Tests und Fixtures): Satellit (`server.arcgisonline.com`, Kachelvorlage), OpenFreeMap (`tiles.openfreemap.org`: Vektorkacheln, Styles, Glyphen, Sprites; alles auf einem Host) und das Relief samt 3D-Gelände (`s3.amazonaws.com`, Kachelvorlage). MapLibre lädt Kacheln, Styles, Glyphen und Sprites per `fetch`, deshalb steht jeder Host in `connect-src`; Hosts mit Kachelvorlage stehen zusätzlich in `img-src`, wie bei den beiden anderen. Schriften der Seite liegen im eigenen Bundle (`font-src 'self'`).
+- **Ergänzt:** `https://s3.amazonaws.com` in `img-src` und `connect-src` des Caddyfile.
+- **Nur Links, kein Laden:** `deploy/proxy/csp-no-load-hosts.txt` (doi.org, github.com, openfreemap.org, openmaptiles.org, www.openstreetmap.org, dazu die URL-Basen `local` und `localhost`). Ein neuer Host im Quelltext, der weder in der CSP noch dort steht, macht `backend/tests/compose/test_proxy_csp_hosts.py` rot; ebenso ein Host in der CSP, den das Frontend nicht mehr nutzt.
+- **`deploy/proxy/check.sh`** leitet die Hosts im Container aus dem eingehängten Quelltext (`compose.check.yaml`, nur lesend) ab und prüft sie gegen die gelieferte Kopfzeile.
+- **Quicklooks und Originale (Entscheidung Otto, 03.12.2026: nur berichten, nichts bauen).** Beide laden direkt vom Host der Quelle (D14); diese Hosts stehen im Katalog, nicht im Quelltext, und fehlen deshalb in der CSP. Bis M5-45 meldet die berichtende CSP sie nur.
+  - **Quicklooks** laden als Bild (`new Image` mit `crossOrigin`, `mapLayers.ts`): `img-src`.
+  - **Originale** laden **per `fetch`** (`HEAD` und `GET`, `mode: 'cors'`, ohne Cookies; `originalsRun.ts`, `originalsZip.ts`), aber nur, wo die Sammlung `earthx:access.cors = true` hat (`originals.ts::chooseWay`): als ZIP über den Service Worker (dort gilt die CSP der Worker-Datei, also ebenfalls `connect-src`) oder Datei für Datei über die Seite. Ohne CORS (`navigate`) und bei Dateien über 500 MB löst die Seite einen gewöhnlichen Download des Browsers aus (Navigation); das berührt `img-src` und `connect-src` nicht. Als bloßer Link laden Originale also nur ohne CORS; mit CORS sind es `fetch`-Ziele. Stand `main`: 6 Dateien in `backend/catalog` setzen `cors: true`.
+  - **Vorschlag für M5-45 (nicht gebaut):** `img-src 'self' data: blob: https:` (Bilder führen keinen Code aus; die IP an die Quelle steht ohnehin in der Datenschutzerklärung, Z12). `connect-src` bleibt eng: nur die Hosts, die das Frontend per `fetch` abruft, also die der Sammlungen mit `cors: true`, beim Release aus dem Katalog erzeugt. Die volle Liste aller Hosts aus `hosts.yaml` geht nicht, weil Hunderte Hosts die Kopfzeile sprengen. `hosts.yaml` kennt das CORS-Merkmal nicht; die Erzeugung liest `earthx:access.cors` und `asset_hosts` der Einträge. Der Test `test_proxy_csp_hosts.py` müsste dann `img-src https:` als gewollt zulassen (heute verbietet `test_no_directive_opens_to_an_address_or_a_wildcard_host` nur `*`, Adressen und `http://`; das Wort `https:` allein verbietet `test_the_csp_reports_on_a_tight_policy`, das mit M5-45 angepasst wird).
+
+Prüflauf für Otto:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 510 -Name m6-12-csp-hosts
+```
+
+<!-- local-check:m6-12-csp-hosts -->
+```powershell
+# M6-12 Z13: die Caddyfile des Branches mit Caddy gegen Stand-ins; die CSP-Zeilen gegen die Hosts des Frontends.
+$previous = $ErrorActionPreference
+$ErrorActionPreference = 'Continue'
+$lines = & docker compose -f deploy/proxy/compose.check.yaml run --rm --no-deps check 2>&1 | ForEach-Object { "$_" }
+$code = $LASTEXITCODE
+$ErrorActionPreference = $previous
+$lines | Set-Content -Path (Join-Path $out 'proxy-check.txt') -Encoding UTF8
+$lines | Where-Object { $_ -match 'CSP' -or $_ -match '^FEHLER ' -or $_ -match '^alles ok|Abweichung' } | ForEach-Object { Write-Host $_ }
+if ($code -ne 0) { throw "Pruefung des Proxys mit Exit $code; Einzelheiten in proxy-check.txt" }
+```
+<!-- /local-check -->
+
+Erwartet: die Zeile `ok      CSP: alle 3 Hosts des Frontends stehen in connect-src, Kachel-Hosts auch in img-src`, dazu die CSP-Zeilen je Pfad, zuletzt `alles ok`.
+
 ### 6.2 Werte im Impressum
 
 Nur in Ottos Konfiguration (`/etc/earthx/secrets/compose.env`, M6-06), nicht im Repo, nicht in der Notfallkopie im Klartext außerhalb des Passwortmanagers. Sie sind nicht geheim, aber persönlich. Die Seiten zeigen sie; kein Log nennt sie.
@@ -254,6 +289,30 @@ Die Werte prüft M6-13 bzw. der erste Monat im Betrieb anhand der `429` im Acces
 3. Weg, wie das Frontend die Sperre erfährt (§6.4).
 
 ---
+
+### 6.7 Prüflauf: Name im Proxy (Umstellung der Oberfläche auf den öffentlichen Namen, [#512](https://github.com/oscipal/earthX/pull/512))
+
+Der Proxy setzt den Anzeigenamen (`EARTHX_PUBLIC_NAME`) in `index.html` ein (Titel, `application-name`, Open Graph; `docs/ui/leitfaden.md` §1 Punkt 7). `deploy/proxy/check.sh` rendert dafür die echte `frontend/index.html` mit Caddy und prüft die Seite; es ist in der Sitzung nicht gelaufen (kein Docker). Der Block ist `check.sh` als Ganzes, wie `m6-04-proxy` und `m6-11-proxy`: ein Wegwerf-Container (`run --rm --no-deps`) im Compose-Projekt `earthx-proxy-check`, ohne Netz und Ports, ohne Stack und Datenbank, Ausgabe nur nach `$out`. Er gibt nur die Zeilen `ok` und `FEHLER` aus; die volle Ausgabe liegt in `proxy-check.txt`. Aufruf:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 512 -Name m6-ui-name-proxy
+```
+
+<!-- local-check:m6-ui-name-proxy -->
+```powershell
+# Name im Proxy: Caddyfile, Infoseite und index.html des Branches mit Caddy gegen Stand-ins, ohne Domain, Server und Stack.
+$previous = $ErrorActionPreference
+$ErrorActionPreference = 'Continue'
+$lines = & docker compose -f deploy/proxy/compose.check.yaml run --rm --no-deps check 2>&1 | ForEach-Object { "$_" }
+$code = $LASTEXITCODE
+$ErrorActionPreference = $previous
+$lines | Set-Content -Path (Join-Path $out 'proxy-check.txt') -Encoding UTF8
+$lines | Where-Object { $_ -match '^(ok|FEHLER) ' } | ForEach-Object { Write-Host $_ }
+if ($code -ne 0) { throw "Pruefung des Proxys mit Exit $code; Einzelheiten in proxy-check.txt" }
+```
+<!-- /local-check -->
+
+Erwartet: nur Zeilen `ok`, keine `FEHLER`, Exit 0. Neu gegenüber `m6-11-proxy` sind sieben Zeilen: `index.html: Titel mit dem Namen`, `index.html: application-name`, `index.html: Open-Graph-Angaben mit dem Namen`, `index.html: ohne Template-Rest`, `index.html: Skript bleibt erhalten`, `index.html: Werte in Titel und Attribut maskiert` und `Assets: kein Template`. Die Gesamtzahl der `ok`-Zeilen ist nicht gemessen (54 bei `m6-11-proxy`, Stand §7f des Plans, plus die sieben neuen); maßgeblich ist, dass keine Zeile `FEHLER` lautet. Die Ausgabe in `..\earthx-ausgaben\512-m6-ui-name-proxy\proxy-check.txt` enthält keine Adressen. Zeigt der Lauf Abweichungen, melde die `FEHLER`-Zeilen an die Sitzung des PR.
 
 ## 7. Go-Live: Aufheben der Zugangssperre (F6, für M6-13 und `docs/betrieb.md`)
 
