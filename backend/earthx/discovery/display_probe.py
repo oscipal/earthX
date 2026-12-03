@@ -17,7 +17,6 @@ import hashlib
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
-from urllib.parse import urlsplit
 
 from earthx.catalog.display import DisplayKind, DisplayRules
 from earthx.catalog.display_profiles import DisplayProfile
@@ -252,7 +251,8 @@ async def probe_raster_file(
         return Note("too_large")
     # GDAL reads in place only addresses ending in `.tif`/`.tiff` (`gateway.gdal.ALLOWED_EXTENSIONS`): a COG behind
     # `.php` is copied.
-    in_place = answer.status == 206 and urlsplit(href).path.lower().endswith((".tif", ".tiff"))
+    path = href.split("#", 1)[0].split("?", 1)[0].lower()
+    in_place = answer.status == 206 and path.endswith((".tif", ".tiff"))
     found = _signature(answer.body[:HEAD_BYTES], in_place, size)
     if isinstance(found, Note):
         return found
