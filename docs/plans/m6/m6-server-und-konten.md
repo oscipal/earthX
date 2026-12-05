@@ -392,6 +392,7 @@ Spalten: **Stufe** nach Projektplan §1.2; **PRs** geschätzt [A]; **FE** = Fron
 | **M5-48** | Jobs mit Key | B | 1–2 | M5-47 | nein |
 | **M6-19** | API für Bänder mit gemessenem Look | B | 1 | A-Reihe fertig | nein |
 | **M6-20** | Abnahme M6 | C | 1 | alle oben, F16 | nein |
+| **M6-22** | Frist für die Ausgaben des Harvest-Laufs (E10 aus M6-14: 90 Tage per Timer, jüngster erfolgreicher Lauf bleibt; Postfach der Funktionsadresse als Entwurf im Handbuch, R25 an den Anwalt) | B | 1 | M6-10, M6-14 | nein |
 
 **Summe Teil 2:** 7 eigene Aufgaben (8–9 PRs) und M5-44 bis M5-48 (7–9 PRs). Die Nummern M5-44 bis M5-48 bleiben, weil `adr/0034` §10 und die Pläne sie so nennen [A].
 

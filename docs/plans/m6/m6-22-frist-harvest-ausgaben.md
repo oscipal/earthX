@@ -1,6 +1,6 @@
 # M6-22 — Frist für die Ausgaben des Harvest-Laufs
 
-**Stand:** 05.12.2026, **Fassung 1 (Rückfragen).** **Aufgabe:** M6-22 laut `docs/plans/m6/m6-server-und-konten.md` §6 (Zeile folgt mit dem Bau) und Befund E10 aus `docs/plans/m6/m6-14-datenschutz.md` §6 (D7 = 1). **Stufe B**, ein Draft-PR auf einem `claude/`-Branch. Dieser Commit enthält nur den Plan; gebaut wird nach den Antworten.
+**Stand:** 05.12.2026, **Fassung 2 (gebaut).** Die Antworten Otto F1–F6 stehen in §2a; Fassung 1 (Rückfragen) ist der erste Commit im Draft-PR [#524](https://github.com/oscipal/earthX/pull/524). **Aufgabe:** M6-22 laut `docs/plans/m6/m6-server-und-konten.md` §6 (Zeile folgt mit dem Bau) und Befund E10 aus `docs/plans/m6/m6-14-datenschutz.md` §6 (D7 = 1). **Stufe B**, ein Draft-PR auf einem `claude/`-Branch.
 
 **Grundlage:** `m6-14-datenschutz.md` (P22 „Ausgaben ohne Frist“, P23 „Postfach ohne Regel“, E10, D7); `m6-10-harvest-server.md` §3.2 (Ausgaben, „Aufräumen nach 30 Tagen als Vorschlag im Handbuch, nicht automatisch“), §4 (Sperren); `deploy/harvest-cycle.sh`; `deploy/systemd/earthx-harvest.{service,timer}`; `deploy/setup.sh` (Schritt 8 und 12); `deploy/monitoring/watch.sh`; `docs/betrieb.md` §7.4, §10.2 (N2), §11, §14; `docs/go-live.md`; `scripts/harvest-cycle.ps1` (nur gelesen).
 
@@ -51,8 +51,25 @@
 1. Nur das Journal (`journalctl -t earthx-harvest-prune`), kein Herzschlag; ein Fehler macht die Unit `failed` und zeigt sich im Handbuch-Befehl `systemctl --failed`; der Wächter prüft keine Units **(Empfehlung, kein neuer Dienst bei healthchecks)**
 2. Herzschlag `prune` wie bei Sicherung und Harvest (neuer Check in `healthchecks`, neues Secret, Änderung an `watch.sh`, `betrieb.md` §13)
 
-## 3. Was ich nach den Antworten anfasse
+## 2a. Antworten Otto (05.12.2026)
+
+| Frage | Antwort |
+|---|---|
+| F1 | 90 Tage |
+| F2 | 1: `fertig` bei Exit 0; der jüngste Lauf mit `fertig` bleibt immer, auch über der Frist; Läufe ohne `fertig` sind nach der Frist normal löschbar |
+| F3 | 1: eigener Timer mit `deploy/harvest-prune.sh`, `Persistent=true` |
+| F4 | 1: Hinweis plus PowerShell-Zeile im Handbuch, `scripts/` unverändert |
+| F5 | 1 als Entwurf im Handbuch (12 Monate, Nachweis ohne Inhalt 3 Jahre), deutlich „Entwurf, prüft der Anwalt“; neue Frage an den Anwalt im M6-12-Plan (R25, Verweis P23) |
+| F6 | 1: nur Journal |
+
+Abweichungen vom Entwurf in §1, alle klein: Das Alter zählt in ganzen Tagen nach dem Namen; ein Ordner genau 90 Tage zurück bleibt, 91 Tage geht. Die gemeinsame Sperre wartet bis 10 min (nicht länger: ein Deploy oder Neustart hält sie selten lange, der nächste Tag holt nach). Ein Fehler beim Löschen (Exit 1) macht die Unit `failed`.
+
+## 3. Gebaut
+
+Alles wie hier aufgelistet, in einem PR.
 
 `deploy/harvest-prune.sh` (neu); `deploy/systemd/earthx-harvest-prune.{service,timer}` (neu, bei F3 = 1); `deploy/setup.sh` Schritt 8 (Units); `deploy/harvest-cycle.sh` nur bei F2 = 1; `backend/tests/test_deploy_harvest_prune.py` (neu) und bei Bedarf `test_deploy_setup.py`; `docs/betrieb.md` §7.4, §11/§14 (Frist, Befehl von Hand, lokaler Ordner, Postfach); `docs/go-live.md` nur, wenn ein Schritt nötig wird (Timer läuft nach `setup.sh` von allein; vermutlich nur ein Prüfpunkt); M6-Plan §6 (Zeile M6-22); `docs/plans/m6/m6-14-datenschutz.md` §6 (Vermerk E10 gebaut); Zeile im `ENTSCHEIDUNGSLOG.md`. Nichts unter `frontend/`, `backend/earthx/`, `.github/`.
+
+**Geprüft:** `backend/tests/test_deploy_harvest_prune.py` (neu), `test_deploy_harvest.py` (Marke `fertig`), `test_deploy_setup.py`, shellcheck 0.9.0.
 
 **Prüfläufe:** kein `local-check`-Block: Das Skript braucht nur Bash und `flock`; die Tests laufen in der CI und hier.
