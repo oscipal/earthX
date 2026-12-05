@@ -50,6 +50,7 @@ async def search_place(request: Request, body: GeocodeRequest) -> dict:
     if pool is None:
         raise HTTPException(status_code=503, detail="place search is not available")
     base_url = request.app.state.earthx_geocoder_url
+    cache_secret = request.app.state.earthx_geocode_cache_secret
 
     started = time.monotonic()
     try:
@@ -60,6 +61,7 @@ async def search_place(request: Request, body: GeocodeRequest) -> dict:
                 base_url=base_url,
                 cache=PostgresGeocodeCache(conn),
                 rate_slot=PostgresRateSlot(conn),
+                cache_secret=cache_secret,
             )
     except InvalidQuery as error:
         LOGGER.info("geocode rejected", extra={"reason": "invalid_query"})

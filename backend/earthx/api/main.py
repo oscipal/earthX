@@ -205,13 +205,14 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
                 )
                 # M3-07a: a second, separate gateway that can reach only the geocoder's
                 # host — never a dataset's asset host, and no dataset route can reach it
-                # either. None of the three attributes below are set at all when place
+                # either. None of the attributes below are set at all when place
                 # search is off; the route treats their absence as "not available".
                 geocoder = build_geocoder()
                 if geocoder is not None:
                     geocoder_gateway, geocoder_config = geocoder
                     app.state.earthx_geocoder_gateway = geocoder_gateway
                     app.state.earthx_geocoder_url = geocoder_config.base_url
+                    app.state.earthx_geocode_cache_secret = geocoder_config.cache_secret
                 try:
                     yield
                 finally:
