@@ -354,3 +354,8 @@ Freigabekarte eingetragene Freigabe wirkt dagegen sofort in derselben Sitzung
    bekommen je einen eigenen lokalen Ordner, kein gemeinsames Netzlaufwerk und kein
    gemeinsames Volume. In Sitzungen und CI läuft kein zweiter Worker; der Vermerk
    betrifft nur den Betrieb.
+7. **Gelernt aus den Läufen bis 05.12.2026 (Otto, 05.12.2026, F3 = 1):** Vier Regeln für Starttexte und Sitzungen, die Code oder Prüfläufe berühren.
+   - **Wächtertests:** Die Tests unter `backend/tests/earthx/readers/` und `backend/tests/earthx/processing/` gehören in den Testsatz jeder Sitzung, die `processing` oder `readers` berührt (Anlass: #523, die CI war an `readers/test_cog.py::test_only_two_places_build_an_asset_path` und `processing/test_no_direct_open.py` rot).
+   - **Images vom PR-Stand:** Vor einem Prüflauf, der neuen Code in Harvest-Profilen braucht, baut Otto die Images vom Stand des PR (`gh pr checkout`, `docker compose --profile harvest build`, zurück auf `main`); sonst läuft der Block mit altem Code.
+   - **Platz lokal:** Der Build-Cache darf geleert werden (am 03.12.2026 von 32 auf 11 GB). **Volumes (Datenbank, Objektspeicher) nie leeren.**
+   - **`shellcheck`:** Die CI nutzt 0.9.0, die Fassung der Sitzung weicht ab. Starttexte mit Shell-Skripten nennen die Fassung und vermeiden Muster wie SC2015 (zweimal erst in der CI rot: M6-07, M6-09).
