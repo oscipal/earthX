@@ -14,7 +14,7 @@
   - Unverändert bleiben `backend/`, `frontend/`, `scripts/`, Migrationen, Registry, Profile, Fixtures, `adr/0039`, die
     Pläne A2, A4, A12, A13, der Leitfaden, `.github/`, `.claude/` und `CLAUDE.md`.
   - Die Aufgaben in §10 sind Stufe B, A14e ist Stufe C.
-- **Status:** Entwurf, offen (Claude, 03.12.2026). Fragen F1–F12 in §13, alle beantwortet (Otto, 03.12.2026; F11 geändert), F13 beantwortet (Otto, 03.12.2026: kleine zuerst); O1 beantwortet: ein gemeinsamer Deckel `EARTHX_DISPLAY_STORE_CAP_GB` (§13a). Ergebnis des Prüflaufs `a14-bestand` in §2.5. Draft-PR [#514](https://github.com/oscipal/earthX/pull/514). A14a: Draft-PRs [#522](https://github.com/oscipal/earthX/pull/522) und [#523](https://github.com/oscipal/earthX/pull/523), Fragen F1–F9 beantwortet (Otto, 05.12.2026), Probelauf `a14-probe` in §10a.
+- **Status:** Entwurf, offen (Claude, 03.12.2026). Fragen F1–F12 in §13, alle beantwortet (Otto, 03.12.2026; F11 geändert), F13 beantwortet (Otto, 03.12.2026: kleine zuerst); O1 beantwortet: ein gemeinsamer Deckel `EARTHX_DISPLAY_STORE_CAP_GB` (§13a). Ergebnis des Prüflaufs `a14-bestand` in §2.5. Draft-PR [#514](https://github.com/oscipal/earthX/pull/514). A14a: Draft-PRs [#522](https://github.com/oscipal/earthX/pull/522) und [#523](https://github.com/oscipal/earthX/pull/523), Fragen F1–F9 beantwortet (Otto, 05.12.2026), Probelauf `a14-probe` in §10a, Messwerte in §4.3.
 - **Grundlage:**
   - `ENTSCHEIDUNGEN_2026-09-18.md` §2 (AOI-Zuschnitt über partielle COG-Reads, zweistufige Anzeige, Darstellung mit
     „Apply“, Download des AOI-Zuschnitts), §4, §5; `KLAERUNGEN.md` B8 (mit Nachtrag zum Objektspeicher), B9, B10, B11
@@ -655,6 +655,38 @@ Kerne, synthetische Daten (Sinusmuster mit Rauschen), Quelle GeoTIFF in Streifen
   Ein Kern statt vier: etwa das Drei- bis Vierfache [A].
 - Der Engpass ist der **Download**: 2 GB bei 20–50 MB/s sind 40–100 s, bei einem langsamen Amt mehr [A].
 
+**Echte Dateien, Probelauf `a14-probe` (Ottos Rechner, 05.12.2026) [M]:** 6 Dateien von 4 Hosts, alle `passed`. Der
+Probelauf kopiert jede Datei bis 2 GB, um zu messen; die drei Dateien von ge.ch hätte der Schritt **direkt** gelesen
+(Probe `direct cog`), sie wären keine Kopie. Zeit mit Download, im Container des Workers.
+
+| Host | Format (Probe) | Quelle | Kopie | Kopie/Quelle | Zeit | s je MB | Spitze Speicher |
+|---|---|---|---|---|---|---|---|
+| ge.ch | `cog` (direkt) | 9,7 MB | 6,4 MB | 0,66 | 6,7 s | 0,69 | 233 MB |
+| ge.ch | `cog` (direkt) | 12,0 MB | 7,4 MB | 0,62 | 6,1 s | 0,51 | 234 MB |
+| ge.ch | `cog` (direkt) | 70,4 MB | 129,7 MB | 1,84 | 32,5 s | 0,46 | 773 MB |
+| data.geobasis-bb.de | `tiff_unread` | 202,6 MB | 274,6 MB | 1,36 | 53,7 s | 0,27 | 707 MB |
+| geoportal.freiburg.de | `geotiff` | 221,3 MB | 206,8 MB | 0,93 | 34,7 s | 0,16 | 603 MB |
+| www.geodaten-mv.de | `tiff_unread` (Größe unbekannt) | 2,0 MB | 3,9 MB | 1,95 | 4,8 s | 2,4 | 276 MB |
+| **Summe** | | **518,0 MB** | **628,8 MB** | **1,21** | **138,5 s** | **0,27** | höchstens **773 MB** |
+
+- **Kompression:** Die Kopie ist DEFLATE mit Prädiktor (2 bei Ganzzahl, 3 bei Gleitkomma), Kacheln 512, mit
+  Übersichten (§4.1, `processing/raster_convert.py`). Die Kompression der **Quellen** hat der Probelauf **nicht
+  gelesen**: Er gibt sie nicht aus, und die Probe hält sie nicht fest. Erklärung [A], nicht gemessen: Eine Kopie wird
+  größer, wenn die Quelle verlustbehaftet (JPEG) oder stärker (ZSTD, LERC) komprimiert ist, und bei einer Quelle ohne
+  Übersichten um bis zu rund ein Drittel. Bei sehr kleinen Dateien (2 MB) wiegen Kopf und Übersichten mehr.
+- **Verhältnis:** im Mittel 1,21 (Summe Kopie/Summe Quelle), einzeln 0,62–1,95. Nur die drei Dateien, die auch der
+  Schritt kopieren würde: 485,3 MB aus 425,9 MB, **1,14**.
+- **Folge für den Deckel:** `EARTHX_DISPLAY_STORE_CAP_GB` ist lokal 10 GB, für Vektor- und Raster-Kopien zusammen.
+  Bei 1,21 passen rund **8,3 GB Quellen** darunter (bei 1,14 rund 8,8 GB), im ungünstigsten gemessenen Fall (1,95) rund
+  5,1 GB; abzüglich der Vektor-Kopien. In `compose.prod.yaml` (300 GB) entsprechend rund 250 GB Quellen. Sechs Dateien
+  von vier Hosts sind wenig; die Zahl ersetzt keine Zählung im ersten Lauf (F7, A14b).
+- **Zeit:** 0,27 s je MB über alles, einschließlich Download auf Ottos Leitung; kleine Dateien haben einen festen
+  Anteil von rund 5 s (0,5–2,4 s je MB). Linear hochgerechnet braucht eine Datei von 2 GB rund 9 min [A], unter den
+  30 min je Auftrag (§4.2).
+- **Speicher:** Spitze 773 MB im Kind (ge.ch, 70 MB Quelle, 130 MB Kopie), 603–707 MB bei 200 MB Quellen. Die Spitze
+  folgt nicht der Größe der Quelle; `GDAL_CACHEMAX` 512 MB ist ihr größter Teil [A]. Weit unter der Grenze des
+  Containers (6 GB).
+
 ### 4.4 Lebenszyklus
 
 - Ablage `display/{dataset_id}/{fassung}/data.tif` und `look.json` (Werte des Standard-Looks, §7.1); `artifact` im
@@ -1090,6 +1122,11 @@ Zahlen, am Ende die Zählung je Code und die Summen. Bitte `raster.txt`, `raster
 `crawl_delay` 1. Kein Fehler des Kerns sichtbar; §4.3 ist damit **nicht gemessen**. Der Probelauf wählt nach dem
 Format-Feld der Quelle und umgeht die Probe (§5.2): Die Seiten hätte schon die Probe als `landing_page` erkannt, ohne
 etwas zu laden. `head:binary` ist vermutlich ein ZIP (A14g), das der Kern nicht beim Namen nennt.
+
+**Zweiter Lauf, mit Probe (Ottos Lauf, 05.12.2026) [M]:** 44 Dateien geprobt: `landing_page` 15, `robots` 5,
+`crawl_delay` 4, `http_403` 4, `raster_zip` 4, `host_resting` 3, `not_raster` 2, `no_georef` 1, **Entwürfe 6** (3 ×
+`direct cog` von ge.ch, 3 × `convert`). Alle 6 als Kopie durch das Kind: **6 × `passed`**. Mehr als 6 gibt der Bestand
+in der Auswahl nicht her (alle 44 Adressen der Auswahl von 19 Hosts, je Host höchstens 3). Messwerte in §4.3.
 
 ---
 
