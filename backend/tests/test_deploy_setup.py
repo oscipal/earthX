@@ -11,6 +11,7 @@ import ipaddress
 import re
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -240,9 +241,12 @@ def _in_namespace(script: str, **env: str) -> subprocess.CompletedProcess[str]:
     probe = subprocess.run(["unshare", "-rn", "iptables", "-w", "-n", "-L", "FORWARD"], capture_output=True)
     if probe.returncode != 0:
         pytest.skip("no network namespace without root here")
-    return subprocess.run(["unshare", "-rn", "bash", "-c", script], capture_output=True, text=True,
-                          env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "SCRIPT": str(DOCKER_USER),
-                               "EARTHX_AUTH_SETTINGS": "/nonexistent", "EARTHX_AUTH_STATUS": "/dev/null", **env})
+    # unshare -rn shares the file system: the status file goes to a directory of its own, never to a system path.
+    with tempfile.TemporaryDirectory() as status_dir:
+        return subprocess.run(["unshare", "-rn", "bash", "-c", script], capture_output=True, text=True,
+                              env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "SCRIPT": str(DOCKER_USER),
+                                   "EARTHX_AUTH_SETTINGS": "/nonexistent",
+                                   "EARTHX_AUTH_STATUS": f"{status_dir}/status", **env})
 
 
 DOCKERS_JUMP = "for t in iptables ip6tables; do $t -N DOCKER-USER; $t -A FORWARD -j DOCKER-USER; done; "
@@ -369,6 +373,20 @@ def test_the_relay_setting_is_read_as_text_never_run(relay: Relay) -> None:
     run = relay.run('bash "$SCRIPT" >/dev/null')
     assert run.returncode == 0, run.stderr
     assert not marker.exists()
+
+
+@pytest.mark.parametrize("kind", ["directory", "link"])
+def test_the_status_file_never_replaces_anything_but_a_regular_file(relay: Relay, kind: str) -> None:
+    target = relay.dir / "target"
+    target.write_text("kept\n")
+    if kind == "directory":
+        relay.status.mkdir()
+    else:
+        relay.status.symlink_to(target)
+    run = relay.run('bash "$SCRIPT"')
+    assert run.returncode == 1 and "no regular file" in run.stderr
+    assert target.read_text() == "kept\n"
+    assert relay.status.is_dir() if kind == "directory" else relay.status.is_symlink()
 
 
 def test_the_refresh_needs_the_chains_and_takes_no_other_argument(relay: Relay) -> None:

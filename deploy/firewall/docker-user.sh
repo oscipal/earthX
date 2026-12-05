@@ -107,6 +107,11 @@ relay_allows() {
   done
   allowed=$(grep -c . <<<"$wanted" || true)
   if [ -n "$host" ]; then state='set'; fi
+  # The file is replaced whole: only a regular file or none, never a device or a link to one.
+  if [ -L "$STATUS" ] || { [ -e "$STATUS" ] && [ ! -f "$STATUS" ]; }; then
+    echo "docker-user: the status file is no regular file; not written" >&2
+    return 1
+  fi
   printf 'relay=%s\nallowed=%s\n' "$state" "$allowed" >"$STATUS.tmp"
   chmod 0644 "$STATUS.tmp"
   mv -f "$STATUS.tmp" "$STATUS"
