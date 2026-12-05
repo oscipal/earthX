@@ -1,12 +1,12 @@
-# A raster file (adr/0039 §8.2): the TIFF header the probe already reads, else size and signature; shown directly where
-# it is tiled with overviews, else converted to a COG (A6). ECW and MrSID need a proprietary SDK: recognised and never
-# shown (abort rule 12).
+# A raster file (adr/0039 §8.2; A14 plan §5.2): HEAD, then the first 16 KB by Range; the TIFF header says whether it is
+# read directly (a COG, or tiled with overviews, from a server that answers 206) or converted to a COG by the worker
+# (A14a PR 2). ECW and MrSID need a proprietary SDK: recognised and never shown (abort rule 12).
 profile: raster-file
 way: display
 kind: raster
 cost: 2
 per_run: 50
-probe_from: A6
+probe_from: A14
 recognizes:
   formats: [TIFF, TIF, GEOTIFF, COG, JPEG2000, JP2, ASCIIGRID, AAIGRID, GRIDASCII, ASC, ESRIASCIIGRID, IMG, HFA,
             ERDASIMAGINE]

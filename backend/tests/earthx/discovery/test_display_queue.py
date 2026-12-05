@@ -259,3 +259,28 @@ def test_a_refusal_waits_for_its_robots_txt_not_for_days_or_attempts() -> None:
                                  steering=Steering(pin=("src.r1",)), probes=ALL_PROBES, now=NOW,
                                  robots_known={"maps.example.org"})
     assert [c.row.dataset_id for c in pinned.due] == ["src.r1"]
+
+
+def test_an_entry_of_several_raster_files_stops_as_many_files() -> None:
+    """A14 F5 (Otto, 03.12.2026): only an entry of one raster file is probed; a mosaic is A14f."""
+    second = {**TIF, "href": "https://files.example.org/dem_2.tif"}
+    queue = _queue([_row("src.many", TIF, second), _row("src.twice", TIF, dict(TIF)), _row("src.one", TIF)])
+    assert _stops(queue) == {"src.many": "many_files"}
+    assert sorted(c.row.dataset_id for c in queue.due) == ["src.one", "src.twice"]
+    assert queue.numbers()["stops"] == [["many_files", "raster-file", 1]]
+
+
+def test_a_second_resource_of_another_form_or_over_http_is_no_second_raster_file() -> None:
+    plain = {**TIF, "href": "http://files.example.org/dem_2.tif"}
+    queue = _queue([_row("src.mixed", TIF, SHP), _row("src.http", TIF, plain)])
+    assert not queue.stopped
+    assert {c.row.dataset_id: c.profile.name for c in queue.due} == {"src.mixed": "vector-file", "src.http": "raster-file"}
+
+
+def test_a_cube_only_counts_until_its_probe_comes() -> None:
+    from earthx.discovery.display_probe import PROBES
+
+    queue = _queue([_row("src.nc", {"format": "NetCDF", "href": "https://files.example.org/sst.nc"})],
+                   probes=frozenset(PROBES))
+    assert _stops(queue) == {"src.nc": "display_probe"}
+    assert queue.numbers()["recognised"] == [["raster-cube", "K1", 1]]

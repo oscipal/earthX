@@ -95,6 +95,8 @@ SHIPPED_TABLES = (
     "public.earthx_link_check",
     "public.earthx_display_robots",
     "public.earthx_display_import",
+    "public.earthx_display_convert",
+    "public.earthx_display_raster",
     "public.earthx_display_check",
     "public.earthx_listed_display",
     "public.earthx_listing_batch_entry",
