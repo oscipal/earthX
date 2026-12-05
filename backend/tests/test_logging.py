@@ -298,17 +298,25 @@ class TestRequestIdMiddleware:
         assert request_id
         assert response.json()["request_id_seen_by_handler"] == request_id
 
-    def test_an_incoming_request_id_is_kept_not_replaced(self) -> None:
+    def test_an_incoming_request_id_of_our_own_shape_is_kept_not_replaced(self) -> None:
+        """M6-16 L5 = 1: 32 lowercase hex characters, the shape of `uuid4().hex`."""
+        own = "0123456789abcdef0123456789abcdef"
         client = TestClient(RequestIdMiddleware(_echo_app()))
-        response = client.get("/echo", headers={REQUEST_ID_HEADER: "caller-supplied-id"})
-        assert response.headers[REQUEST_ID_HEADER] == "caller-supplied-id"
-        assert response.json()["request_id_seen_by_handler"] == "caller-supplied-id"
+        response = client.get("/echo", headers={REQUEST_ID_HEADER: own})
+        assert response.headers[REQUEST_ID_HEADER] == own
+        assert response.json()["request_id_seen_by_handler"] == own
 
     @pytest.mark.parametrize(
         "bad_incoming_id",
         [
             "",
-            "a" * 65,  # one over the limit
+            "a" * 65,
+            "a" * 31,  # one under our shape
+            "a" * 33,  # one over it
+            "0123456789ABCDEF0123456789ABCDEF",  # upper case is not ours
+            "01234567-89ab-cdef-0123-456789abcdef",  # a uuid with dashes is not ours either
+            "caller-supplied-id",  # a caller's own text, such as a name (M6-16 L5 = 1)
+            "g" * 32,
             "has spaces",
             "has/slash",
             "has\nnewline",
@@ -324,7 +332,7 @@ class TestRequestIdMiddleware:
         response = client.get("/echo", headers={REQUEST_ID_HEADER: bad_incoming_id})
         request_id = response.headers[REQUEST_ID_HEADER]
         assert request_id != bad_incoming_id
-        assert re.fullmatch(r"[A-Za-z0-9-]{1,64}", request_id)
+        assert re.fullmatch(r"[0-9a-f]{32}", request_id)
         assert response.json()["request_id_seen_by_handler"] == request_id
 
     def test_a_non_ascii_incoming_request_id_is_replaced(self) -> None:
@@ -357,7 +365,7 @@ class TestRequestIdMiddleware:
         start = next(m for m in sent if m["type"] == "http.response.start")
         header_value = next(v for k, v in start["headers"] if k == REQUEST_ID_HEADER.encode()).decode()
         assert header_value != "hat-ümlaut"
-        assert re.fullmatch(r"[A-Za-z0-9-]{1,64}", header_value)
+        assert re.fullmatch(r"[0-9a-f]{32}", header_value)
         assert seen["request_id"] == header_value
 
     def test_two_requests_without_a_supplied_id_get_different_ids(self) -> None:
@@ -502,7 +510,7 @@ class TestAJobIdentifierIsNotLogged:
             ("/processing/jobs/", "/processing/jobs/"),
             ("/processing/jobs", "/processing/jobs"),
             ("/processing/processes/recipe", "/processing/processes/recipe"),
-            ("/stac/collections/x/items/AAAAAAAAAAAAAAAAAAAAAA", "/stac/collections/x/items/AAAAAAAAAAAAAAAAAAAAAA"),
+            ("/stac/collections/x/items/AAAAAAAAAAAAAAAAAAAAAA", "/stac/collections/x/items/{itemID}"),
             ("/listed/govdata-6f1c/map/12/2140/1420", "/listed/{listedID}/map/{z}/{x}/{y}"),
             ("/listed//govdata-6f1c/map/12", "/listed/{listedID}/map/{z}/{x}/{y}"),
             ("/listed/govdata-6f1c/legend", "/listed/{listedID}/legend"),
@@ -583,7 +591,7 @@ class TestAResultIdentifierIsNotLogged:
     @pytest.mark.parametrize(
         ("path", "logged"),
         [
-            (f"/results/{ID}/tiles/WebMercatorQuad/1/2/3", "/results/{resultID}/tiles/WebMercatorQuad/1/2/3"),
+            (f"/results/{ID}/tiles/WebMercatorQuad/1/2/3", "/results/{resultID}/tiles/WebMercatorQuad/1/{x}/{y}"),
             (f"/results/{ID}/WebMercatorQuad/tilejson.json", "/results/{resultID}/WebMercatorQuad/tilejson.json"),
             # NM4-65: the statistics of a result lie under the same prefix and are logged like its tiles.
             (f"/results/{ID}/statistics", "/results/{resultID}/statistics"),
@@ -595,7 +603,7 @@ class TestAResultIdentifierIsNotLogged:
             (f"/processing/jobs/{ID}/results", "/processing/jobs/{jobID}/results"),
             ("/results/", "/results/"),
             ("/results", "/results"),
-            ("/collections/a/items/b/tiles/WebMercatorQuad/1/2/3", "/collections/a/items/b/tiles/WebMercatorQuad/1/2/3"),
+            ("/collections/a/items/b/tiles/WebMercatorQuad/1/2/3", "/collections/a/items/{itemID}/tiles/WebMercatorQuad/1/{x}/{y}"),
         ],
     )  # fmt: skip
     def test_the_path_as_the_access_log_writes_it(self, path: str, logged: str) -> None:
