@@ -25,6 +25,7 @@ from earthx.jobs.display_import import DisplayImporter, Failed
 from earthx.jobs.raster_child import run_child
 from earthx.processing import raster_convert
 from earthx.processing.raster_convert import RasterFailed, gateway_open
+from earthx.readers.cog import AssetPath, local_path
 from tests.earthx.jobs import raster_targets
 
 FORBIDDEN = ("psycopg", "psycopg_pool", "asyncpg", "botocore", "boto3", "earthx.objectstore")
@@ -100,10 +101,10 @@ def test_a_direct_read_goes_through_the_read_in_place(tmp_path: Path, monkeypatc
 
     def factory(pacer: Any):
         @contextmanager
-        def open_remote(url: str) -> Iterator[str]:
+        def open_remote(url: str) -> Iterator[AssetPath]:
             opened.append(url)
             pacer.wait("data.example.org")
-            yield str(source)
+            yield local_path(source.parent, source.name, dataset_id="raster", item_id="file", asset="data")
             pacer.account("data.example.org", 4)
 
         return open_remote
