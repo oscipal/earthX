@@ -1,5 +1,6 @@
 // The map image of a listed entry (adr/0039 §4, A3): the picture the source paints, passed on unchanged through `api`. Its layer
-// has nothing to set but its opacity: no look, no band, no processing, no download, and a click shows no values (adr/0039 §4.3).
+// has nothing to set but its opacity: no look, no band, no processing, no download. Where the source answers `GetFeatureInfo`, a click on it shows the
+// attributes at that place (adr/0039 §4.3, A13).
 
 import { clipTileUrl } from './aoiClip';
 import { BASE } from './api';
@@ -29,6 +30,9 @@ export function mapImageOf(collection: Collection): EarthxDisplay | null {
 const route = (entryId: string) => `${BASE}/listed/${encodeURIComponent(entryId)}`;
 export const mapImageTileUrl = (entryId: string): string => `${route(entryId)}/map/{z}/{x}/{y}`;
 export const mapImageLegendUrl = (entryId: string): string => `${route(entryId)}/legend`;
+// The question of a click: the tile the source shows at the place and the pixel in it (`mapImageInfo.ts::infoPlace`).
+export const mapImageInfoUrl = (entryId: string, place: { z: number; x: number; y: number; i: number; j: number }): string =>
+  `${route(entryId)}/info/${place.z}/${place.x}/${place.y}/${place.i}/${place.j}`;
 
 function boundsOf(display: EarthxDisplay): Bbox {
   const b = display.bounds;
@@ -80,7 +84,13 @@ export function mapImageLayer(collection: Collection, id: string, aoi: GeoJSON.G
     visible: true,
     opacity: 1,
     derived: 'map_image',
-    mapImage: { entryId: collection.id, legendUrl: display.legend ? mapImageLegendUrl(collection.id) : null, kind: display.kind ?? undefined },
+    mapImage: {
+      entryId: collection.id,
+      legendUrl: display.legend ? mapImageLegendUrl(collection.id) : null,
+      kind: display.kind ?? undefined,
+      // Only a WMS is asked, and never one whose tier is shown as the source made it (K5, A13 F1): the block says `info` for neither.
+      ...(display.kind === WMS_KIND && display.info === true && display.tier !== UNMODIFIED_TIER ? { info: true } : {}),
+    },
     overlays: [
       {
         kind: 'raster',

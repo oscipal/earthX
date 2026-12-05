@@ -74,7 +74,7 @@ describe('"Add to layers"', () => {
 });
 
 describe('the bar for the view', () => {
-  const base = { focusMode: true, resultViewLayerId: null, layers: [], featureHit: null };
+  const base = { focusMode: true, resultViewLayerId: null, layers: [], featureHit: null, imageHit: null };
 
   it('opens for chosen rows, before the view of scenes, and gives the bar back when none is chosen', () => {
     expect(inspectorKindOf({ ...base, ...slice(['a']) })).toBe('mapImages');
