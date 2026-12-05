@@ -60,6 +60,47 @@ def test_a_broken_drafts_file_is_refused_and_gone(tmp_path: Path, bad: object) -
     assert "example.org" not in str(raised.value) and not path.exists()
 
 
+def test_the_limit_of_a_copy_is_that_of_the_display_rules() -> None:
+    """The probe judges by display_rules.yaml, the child by its own constant: both say the same (F3)."""
+    from earthx.catalog.display import read_display_rules
+
+    assert read_display_rules().max_raster_bytes == MAX_SOURCE_BYTES
+
+
+def _probed(host: str, mode: str, fmt: str, size: int | None):  # type: ignore[no-untyped-def]
+    from earthx.catalog.display import DisplayKind
+    from earthx.catalog.display_tiles import BlockAddress
+    from earthx.discovery.display_probe import Draft, RasterDraft
+    from earthx.discovery.raster_trial_probe import Probed
+
+    href = f"https://{host}/f"
+    return Probed(host, href, Draft(BlockAddress(DisplayKind.RASTER, href, "v", legend="style"),
+                                    raster=RasterDraft(mode, fmt, size)))
+
+
+def test_every_draft_of_the_probe_is_read_by_the_trial(tmp_path: Path) -> None:
+    """The contract between discovery.raster_trial_probe and this trial: keys, formats and ways."""
+    from earthx.discovery.raster_trial_probe import _drafts
+
+    formats = ("cog", "geotiff", "tiff", "jpeg2000", "asciigrid", "img")
+    probed = [_probed(f"{fmt}.example.org", "convert", fmt, 1000) for fmt in formats]
+    probed.append(_probed("big.example.org", "direct", "cog", MAX_SOURCE_BYTES + 1))
+    written = _drafts(probed, 10, MAX_SOURCE_BYTES)
+    drafts = raster_trial.read_drafts(_write(tmp_path / "d.json", written), 12)
+    assert [d["format"] for d in drafts] == [*formats, "cog"]
+    assert [d["mode"] for d in drafts] == ["convert"] * 6 + ["direct"]
+
+
+def test_direct_reads_never_push_a_copy_out(tmp_path: Path) -> None:
+    from earthx.discovery.raster_trial_probe import MAX_DIRECT, _drafts
+
+    probed = [_probed(f"d{n}.example.org", "direct", "cog", MAX_SOURCE_BYTES + 1) for n in range(5)]
+    probed += [_probed(f"c{n}.example.org", "convert", "geotiff", None) for n in range(5)]
+    written = _drafts(probed, 10, MAX_SOURCE_BYTES)
+    drafts = raster_trial.read_drafts(_write(tmp_path / "d.json", written), 10 + MAX_DIRECT)
+    assert [d["mode"] for d in drafts] == ["convert"] * 5 + ["direct"] * MAX_DIRECT
+
+
 @pytest.mark.parametrize("count", ["0", "51", "-3"])
 def test_the_number_of_files_is_bounded(count: str) -> None:
     with pytest.raises(SystemExit):

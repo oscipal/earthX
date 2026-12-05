@@ -1033,7 +1033,8 @@ selben Container (P1, Otto 05.12.2026):
    `hosts.yaml`, bis 10 Entwürfe kopiert werden dürfen (höchstens 2 GB oder ohne Größe) oder 120 Dateien geprobt
    sind. Seiten, Scheinlinks, ZIP und Würfel enden hier als Notiz, ohne Download.
 2. **Kind** (`earthx.jobs.raster_trial`): jeder Entwurf durch das echte Kind eines Raster-Auftrags, als Kopie
-   (`convert`, der teurere Weg), eine Datei über 2 GB als direktes Lesen (F4). Kleine zuerst (F13).
+   (`convert`, der teurere Weg), kleine zuerst (F13); danach höchstens 2 Dateien über 2 GB als direktes Lesen (F4),
+   die keine Kopie verdrängen.
 
 Die Entwürfe mit den Adressen liegen nur in `/tmp` des Containers und werden nach dem Lesen gelöscht (`jobs` darf
 `discovery` nicht importieren). Gibt der Bestand in 120 Proben keine 5 kopierbaren Entwürfe her, sagt es die Ausgabe.
@@ -1060,10 +1061,10 @@ $ErrorActionPreference = 'Continue'
 foreach ($name in @('raster.txt', 'raster.json', 'raster-probe.json', 'dauer.txt')) {
     Remove-Item -LiteralPath (Join-Path $out $name) -ErrorAction SilentlyContinue
 }
-Write-Host 'Raster-Probelauf: erst die Probe wie im Schritt, dann hoechstens 10 Dateien durch das Kind; die Ausgabe folgt Zeile fuer Zeile ...'
+Write-Host 'Raster-Probelauf: erst die Probe wie im Schritt, dann hoechstens 10 Kopien und 2 direkte Lesungen durch das Kind; die Ausgabe folgt Zeile fuer Zeile ...'
 $utf8 = New-Object System.Text.UTF8Encoding $false
 $log = Join-Path $out 'raster.txt'
-$steps = 'python -m earthx.discovery.raster_trial_probe --want 10 --max-probes 120 --drafts /tmp/raster-drafts.json --json /run/raster-probe.json && python -m earthx.jobs.raster_trial --drafts /tmp/raster-drafts.json --max-files 10 --json /run/raster.json'
+$steps = 'python -m earthx.discovery.raster_trial_probe --want 10 --max-probes 120 --drafts /tmp/raster-drafts.json --json /run/raster-probe.json && python -m earthx.jobs.raster_trial --drafts /tmp/raster-drafts.json --max-files 12 --json /run/raster.json'
 $start = Get-Date
 docker compose run --rm --no-deps -T --build -v "${out}:/run" worker sh -c $steps 2>&1 | Where-Object { "$_" -notmatch 'earthx\.gateway' } | ForEach-Object {
     $text = "$_"

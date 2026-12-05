@@ -6,6 +6,7 @@ The rows live in a transaction that is rolled back; nothing of the shared databa
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -45,13 +46,18 @@ def entries(conn: psycopg.Connection) -> None:
     _entry(conn, "tp-f", [{"format": "COG", "href": f"https://hidden{DOMAIN}/g.tif"}], state="link_hidden")
     _entry(conn, "tp-g", [{"format": "GeoTIFF", "href": f"https://user:secret@eight{DOMAIN}/i.tif"}])
     _entry(conn, "tp-h", [{"format": "TIFF", "href": f"{one}/a.tif"}])
+    # The same address without an extension, once as a page and once as a raster: the raster counts.
+    _entry(conn, "tp-i", [{"format": "HTML", "href": f"https://four{DOMAIN}/file"}])
+    _entry(conn, "tp-j", [{"format": "GeoTIFF", "href": f"https://four{DOMAIN}/file"}])
 
 
 def test_extension_first_one_per_host_first_and_at_most_three_per_host(conn: psycopg.Connection, entries: None) -> None:
-    picked = _ours(trial.pick_sources(conn, 200, "a14"))
+    picked = _ours(trial.pick_sources(conn, 10**6, "a14"))
     hosts = [href.split("/")[2] for href in picked]
-    first_round = hosts[:3]
-    assert sorted(first_round) == [f"one{DOMAIN}", f"three{DOMAIN}", f"two{DOMAIN}"], "every host once before a second"
+    first_round = hosts[:4]
+    assert sorted(first_round) == [f"four{DOMAIN}", f"one{DOMAIN}", f"three{DOMAIN}", f"two{DOMAIN}"], \
+        "every host once before a second"
+    assert f"https://four{DOMAIN}/file" in picked, "an address another entry names a raster is not lost to a page"
     assert hosts.count(f"one{DOMAIN}") == trial.PER_HOST
     assert len(picked) == len(set(picked)), "an address shared by two entries is probed once"
     assert f"https://three{DOMAIN}/dem.asc" in picked, "an extension alone is enough"
@@ -60,7 +66,7 @@ def test_extension_first_one_per_host_first_and_at_most_three_per_host(conn: psy
     ones = [href for href in picked if f"one{DOMAIN}" in href]
     assert ones[0].split("?")[0].lower().endswith((".tif", ".tiff")), "a host offers its file with an extension first"
     assert f"https://one{DOMAIN}/get.php?id=1" not in ones[:2]
-    assert _ours(trial.pick_sources(conn, 200, "a14")) == picked, "the same seed picks the same files"
+    assert _ours(trial.pick_sources(conn, 10**6, "a14")) == picked, "the same seed picks the same files"
 
 
 def test_the_main_run_reads_only_and_writes_drafts_and_counts_without_addresses(
@@ -93,6 +99,8 @@ def test_the_main_run_reads_only_and_writes_drafts_and_counts_without_addresses(
             yield gateway
 
     monkeypatch.setattr(trial, "pick_sources", pick)
+    gateway_logger = logging.getLogger("earthx.gateway")
+    monkeypatch.setattr(gateway_logger, "level", gateway_logger.level)
     drafts, counts = tmp_path / "drafts.json", tmp_path / "probe.json"
     argv = ["--want", "5", "--drafts", str(drafts), "--json", str(counts)]
     assert trial.main(argv, open_gateway=opener) == 0

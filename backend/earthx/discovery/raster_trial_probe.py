@@ -52,6 +52,8 @@ PER_HOST = 3
 MAX_PROBES = 200
 #: Probes at the same time; the gateway keeps one connection per host, 1 s apart.
 BATCH = 8
+#: Direct reads over the limit at most, after the copies: a direct read may make many requests (F4).
+MAX_DIRECT = 2
 #: What a probe may read at most (`probe.max_bytes` of the profile); the Range asks for 16 KB.
 PROBE_BYTES = 2 * 1024**2
 
@@ -70,7 +72,7 @@ WITH r AS (
          lower(split_part(split_part(href, '#', 1), '?', 1)) ~ %(extensions)s AS ext
   FROM r
   WHERE href ~ '^https://[^/?#\\s@]+([/?#]|$)'
-  ORDER BY href, md5(dataset_id || %(seed)s)
+  ORDER BY href, (fmt = ANY(%(formats)s)) DESC, md5(dataset_id || %(seed)s)
 ), ranked AS (
   SELECT host, fmt, href, ext, md5(href || %(seed)s) AS spread,
          row_number() OVER (PARTITION BY host ORDER BY ext DESC, md5(href || %(seed)s)) AS nth
@@ -160,18 +162,20 @@ async def probe_sources(
 
 
 def _drafts(probed: Sequence[Probed], want: int, limit: int) -> list[dict[str, Any]]:
-    """The drafts for the child, smallest first and of unknown size last (F13): every one read in place over ``limit``
-    and at most ``want`` copies."""
-    chosen = [item for item in probed if isinstance(item.found, Draft)]
-    copies = [item for item in chosen if item.copyable(limit)][:want]
-    chosen = [item for item in chosen if item in copies or not item.copyable(limit)]
-    out = []
-    for item in chosen:
+    """The drafts for the child: at most ``want`` copies, smallest first and of unknown size last (F13), then at most
+    :data:`MAX_DIRECT` read in place over ``limit``, so that no direct read pushes a copy out."""
+    drafts = [item for item in probed if isinstance(item.found, Draft)]
+    copies = [item for item in drafts if item.copyable(limit)][:want]
+    direct = [item for item in drafts if not item.copyable(limit)][:MAX_DIRECT]
+
+    def row(item: Probed) -> dict[str, Any]:
         raster = item.found.raster  # type: ignore[union-attr]
         assert raster is not None
-        out.append({"host": item.host, "format": raster.format, "mode": raster.mode, "size": raster.size,
-                    "href": item.href})
-    return sorted(out, key=lambda draft: (draft["size"] is None, draft["size"] or 0))
+        return {"host": item.host, "format": raster.format, "mode": raster.mode, "size": raster.size,
+                "href": item.href}
+
+    by_size = sorted((row(item) for item in copies), key=lambda draft: (draft["size"] is None, draft["size"] or 0))
+    return by_size + [row(item) for item in direct]
 
 
 def _parse_args(argv: list[str]) -> argparse.Namespace:
@@ -192,7 +196,8 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
 
 def _write_private(path: Path, text: str) -> None:
     """``text`` into ``path``, readable by this user only."""
-    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    os.fchmod(descriptor, 0o600)
     with os.fdopen(descriptor, "w", encoding="utf-8") as file:
         file.write(text)
 
@@ -228,7 +233,11 @@ def main(argv: list[str] | None = None, open_gateway: OpenGateway = Gateway) -> 
             detail = f" {' '.join(summary['detail'])}" if summary["detail"] else ""
             print(f"  {index} {item.host}: {summary['code']}{detail}", flush=True)
 
-    probed = asyncio.run(probe_sources(sources, open_gateway, hosts, rules, args.want, report))
+    try:
+        probed = asyncio.run(probe_sources(sources, open_gateway, hosts, rules, args.want, report))
+    except Exception as error:  # the class only: a message may quote an address
+        print(f"Raster-Proben abgebrochen ({type(error).__name__})", flush=True)
+        return 4
     drafts = _drafts(probed, args.want, rules.max_raster_bytes)
     _write_private(args.drafts, json.dumps(drafts))
     copies = sum(item.copyable(rules.max_raster_bytes) for item in probed)

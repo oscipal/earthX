@@ -18,6 +18,7 @@ import pytest
 from earthx.catalog.display import DisplayRules
 from earthx.catalog.display_profiles import format_token, read_display_profiles
 from earthx.discovery import raster_trial_probe as trial
+from earthx.discovery.display_fetch import TRANSIENT
 from earthx.discovery.display_probe import Draft, Note, RasterDraft
 from earthx.gateway import Gateway, Policy
 from tests.earthx.discovery.test_display_raster_probe import COG, STRIPS
@@ -129,6 +130,31 @@ def test_robots_and_a_long_crawl_delay_are_notes_as_in_the_step() -> None:
     assert not any("closed.example.org" in line for line in asked)
 
 
+def test_an_unreachable_host_and_a_broken_probe_are_notes_and_the_run_goes_on(monkeypatch: pytest.MonkeyPatch) -> None:
+    files = {"ok.example.org/f.tif": STRIPS, "broken.example.org/f.tif": STRIPS}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.headers["host"] == "down.example.org":
+            raise httpx.ConnectError("refused", request=request)
+        return _server(files, [])(request)
+
+    real = trial.head_raster_file
+
+    async def probe(resource, fetch, *, rules):  # type: ignore[no-untyped-def]
+        if "broken" in resource["href"]:
+            raise RuntimeError("a parser fell over")
+        return await real(resource, fetch, rules=rules)
+
+    monkeypatch.setattr(trial, "head_raster_file", probe)
+    sources = ["https://down.example.org/f.tif", "https://broken.example.org/f.tif", "https://ok.example.org/f.tif"]
+    probed = asyncio.run(trial.probe_sources(sources, _opener(handler, []), {}, RULES, want=5))
+    found = {item.host: item.found for item in probed}
+    assert isinstance(found["down.example.org"], Note) and found["down.example.org"].reason in TRANSIENT, \
+        "no answer: a code of the gateway, as in the step"
+    assert found["broken.example.org"] == Note("probe_error")
+    assert isinstance(found["ok.example.org"], Draft)
+
+
 def test_an_address_without_a_host_is_left_out() -> None:
     probed, asked, policies = _probe(["https://", "https://exa mple.org/x.tif"], {}, want=1)
     assert probed == [] and asked == [] and policies == []
@@ -143,14 +169,16 @@ def _probed(host: str, mode: str, size: int | None, href: str = "") -> trial.Pro
                                           raster=RasterDraft(mode, "geotiff", size)))
 
 
-def test_the_drafts_are_the_copies_wanted_and_every_direct_read_smallest_first() -> None:
+def test_the_drafts_are_the_copies_wanted_smallest_first_then_a_few_direct_reads() -> None:
     limit = RULES.max_raster_bytes
     probed = [_probed("a", "convert", 900), trial.Probed("n", "https://n/x.tif", Note("landing_page")),
               _probed("b", "convert", None), _probed("c", "direct", limit + 1), _probed("d", "convert", 100),
-              _probed("e", "convert", 50)]
+              _probed("f", "direct", limit + 2), _probed("g", "direct", limit + 3), _probed("e", "convert", 50)]
     drafts = trial._drafts(probed, 3, limit)
     assert [(d["host"], d["mode"], d["size"]) for d in drafts] == [
-        ("d", "convert", 100), ("a", "convert", 900), ("c", "direct", limit + 1), ("b", "convert", None)]
+        ("d", "convert", 100), ("a", "convert", 900), ("b", "convert", None), ("c", "direct", limit + 1),
+        ("f", "direct", limit + 2)], "the copies first, then at most MAX_DIRECT direct reads"
+    assert trial.MAX_DIRECT == 2
 
 
 def test_a_summary_names_no_address() -> None:
