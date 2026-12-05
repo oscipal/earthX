@@ -1,0 +1,12 @@
+# Daily at 03:15 UTC (M6-22): after the backup at 01:15, before the reboot window at 04:00. A run of the harvest that
+# still goes on makes the script skip; the next day catches up. Persistent: a start missed while the server was off
+# is made up after the next boot. Installed by deploy/setup.sh.
+[Unit]
+Description=EarthX daily retention of the harvest outputs
+
+[Timer]
+OnCalendar=*-*-* 03:15:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target
