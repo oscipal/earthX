@@ -2,7 +2,7 @@
 
 Alle Schritte vom ersten Konto bis zum Aufheben der Zugangssperre in einer Reihenfolge, die ihre Abhängigkeiten einhält. Die Befehle stehen im Betriebshandbuch `docs/betrieb.md` und in den Plänen M6-03 bis M6-12; hier stehen Reihenfolge, Fristen, erwartetes Ergebnis, Rückweg und Dauer.
 
-- **Stand:** 03.12.2026, M6-13a (Entscheid Otto 03.12.2026: M6-13 geteilt, M6-13a ist diese Anleitung, M6-13b die Abnahme Teil 1 mit Belegen am Server). Antworten Otto G1–G10 vom 03.12.2026 (`docs/ENTSCHEIDUNGSLOG.md`).
+- **Stand:** 03.12.2026, M6-13a (Entscheid Otto 03.12.2026: M6-13 geteilt, M6-13a ist diese Anleitung, M6-13b die Abnahme Teil 1 mit Belegen am Server). Antworten Otto G1–G10 vom 03.12.2026 (`docs/ENTSCHEIDUNGSLOG.md`). Nachtrag 05.12.2026 (M6-17a): Keycloak in P3.7a, P4.19, P5.2 und Phase P8.
 - **Stufe C:** nur Dokumente. Nichts ist bestellt, kein Konto angelegt.
 - **Grundlage:** `docs/betrieb.md` §9–§14; Pläne `docs/plans/m6/m6-03-produktions-compose.md` bis `docs/plans/m6/m6-12-oeffentlicher-betrieb.md`; `docs/adr/0042-betrieb-auf-einem-server.md`; M6-Plan `docs/plans/m6/m6-server-und-konten.md` §9.1, §11; Entscheidungslog.
 - **Rangfolge:** `ENTSCHEIDUNGEN_2026-09-18.md` > `KLAERUNGEN.md` > Plandokumente und Handbuch > diese Anleitung. Weicht ein Plan von dieser Anleitung ab, nennt §6 die Stelle.
@@ -45,6 +45,7 @@ Alle Schritte vom ersten Konto bis zum Aufheben der Zugangssperre in einer Reihe
 | P5 | erste Sicherung, Restore-Test, Überwachung, signierte Links | nach P4 | ~2,5 h |
 | P6 | Harvest mit GitHub-App, erster Lauf H8 | nach P5, V6 und V7 | ~2 h, dazu Lauf und Erstbefüllung |
 | P7 | Aufheben der Zugangssperre | nach V9, V10; zuletzt | nach M6-12 §7 |
+| P8 | Konten: dauerhafter Admin von Keycloak, Versanddienst, Relay (M6-17a) | nach P5; vor `EARTHX_ACCESS=accounts` (M6-17b) | ~2 h, dazu DNS-Wartezeit |
 
 Zwischen P1 und P5.1 endet `earthx-backup.service` jede Nacht mit Exit 1 (`setup.sh` schaltet den Timer ein, Secrets bzw. `postgres` fehlen); `systemctl --failed` zeigt das, erwartet. Der Wächter prüft keine Units und meldet nichts, solange seine URLs leer sind. `earthx-harvest.timer` wird übersprungen, solange S8 leer ist (`docs/betrieb.md` §10.5).
 
@@ -106,6 +107,7 @@ Alles in der Secrets-Shell, wo nicht anders genannt. Befehle: `docs/betrieb.md` 
 | P3.5 | Sicherung: S6 (Schlüssel der Application aus P0.10), S7 mit `age-keygen`, S16 und S17 leer | Secrets-Shell | Dateien unter `backup/`, `monitoring/` | §9.3 S6, S7 | 10 min | §10.3 S7 |
 | P3.6 | Ü0: S9a–S9e leer anlegen | Secrets-Shell | `ok monitoring/…: empty, off` | — | 2 min | §10.4 Ü0 |
 | P3.7 | S8 leer anlegen (GitHub-App aus) | Secrets-Shell | `empty, off` | — | 2 min | §9.2 |
+| P3.7a | **Keycloak (M6-17a):** S18 und S19 mit `openssl rand -hex 32`, S20–S22 leer; `EARTHX_SMTP_HOST`, `EARTHX_SMTP_USER`, `EARTHX_MAIL_FROM` in `compose.env` leer; P3.8 prüft sie mit | Secrets-Shell | in P3.8 `ok` für die fünf Dateien und die drei Einstellungen (leer = aus), kein `FAIL` | Dateien neu schreiben (vor dem ersten Start) | 5 min | `docs/betrieb.md` §9.2 (S18–S22) |
 | P3.8 | `/srv/earthx/betrieb/deploy/check-secrets.sh` | SSH-earthx | alles `ok` außer `EARTHX_IMAGE_…` (die gibt erst `release.sh`) | je Zeile `FAIL` den genannten Wert bzw. die Datei | 2 min | §10 S8, §10.3 S8 |
 | P3.9 | **N6:** Reverse-DNS mit passendem Vorwärtseintrag | SSH-Admin | vier Zeilen `ok` | P2.2, P2.3, TTL | 5 min | §10.2 N6 |
 | P3.10 | **age auf dem Server, Probe S7:** Zufallsdatei ver- und entschlüsseln | Secrets-Shell | `age-ok` | Paar neu (`age-keygen`), solange es keine Sicherung gibt | 5 min | §10 S12 |
@@ -133,13 +135,14 @@ Alles in der Secrets-Shell, wo nicht anders genannt. Befehle: `docs/betrieb.md` 
 | P4.16 | **O-M1:** `measure-tiles` mit `cop-dem-glo-30`, Rechteck aus M6-01 (nur aus Ottos Unterlagen), kalt und warm, dazu Q0 | SSH-earthx | Zahlen; Auswertung nach M6-05 §6.1 (+0,1 s je kalter Kachel abgeleitet) | — | 20 min | §10.1 S21 |
 | P4.17 | **Abnahme 9.1 Punkt 3:** ein kleiner Doku-PR gemergt kommt ohne Handgriff an; dann `--probe-red` mit der laufenden Fassung (zu einer ruhigen Zeit; Dienste starten zweimal neu) | GitHub, SSH-earthx | Lauf `Release` beide Jobs grün, `release.sh status` zeigt den Commit; `exit 2`, `back on <commit>`, `unveraendert`, `probe-red <commit> back-on-current` | `release.sh rollback` (§4.1) | 25 min | §10.1 S22 |
 | P4.18 | **N7–N9:** Infoseite ohne Anmeldung, User-Agent aller Dienste, Sperre privater Netze aus jedem Dienst | SSH-earthx, SSH-Admin | `200 text/html; charset=utf-8`, Zeilen = Hosts; je Dienst `ok`; 13 Zeilen `ok` | kein Go-Live bei `FEHLER`: `iptables -S DOCKER-USER`, `earthx-docker-user` | 20 min | §10.2 N7–N9 |
+| P4.19 | **Keycloak (M6-17a, K2 = 1):** im Log des Jobs `auth-db`; als `earthx` `dc ps auth` (gesund), `sudo iptables -S EARTHX-AUTH \| tail -n1` und `cat /run/earthx-auth-egress`; durch den Proxy mit Basic Auth `/auth/admin/` und `/auth/realms/master/` | SSH-earthx, SSH-Admin, Browser | `healthy`; `-A EARTHX-AUTH -j EARTHX-AUTH-BLOCKED`; `relay=unset`, `allowed=0`; beide `404`; `/auth/realms/earthx/.well-known/openid-configuration` zeigt JSON mit `issuer` = `https://<domain>/auth/realms/earthx` | `dc logs --tail 100 auth`; `dc stop auth` lässt die Plattform unberührt (Plan M6-17a §6) | 10 min | `docs/betrieb.md` §4.2 |
 
 ### P5 — Sicherung, Überwachung, signierte Links
 
 | # | Schritt | Wo | Erwartet | Rückweg | Dauer | Quelle |
 |---|---|---|---|---|---|---|
 | P5.1 | **Erste Sicherung von Hand:** `sudo systemctl start earthx-backup && journalctl -u earthx-backup -n 15 --no-pager` (braucht ein laufendes `postgres`, darum erst hier) | SSH-Admin | `backup <zeitpunkt>: done in … s` | Tabelle in `docs/betrieb.md` §12.2 | 10 min | §10.3 S10 |
-| P5.2 | **Restore-Test von Hand:** `sudo systemctl start earthx-restore-test && journalctl -u earthx-restore-test -n 25 --no-pager` | SSH-Admin | `restore-test …: ok`, `differences 0`, RPO und RTO als Zahlen | Tabelle in §12.3 | 20 min | §12.3 |
+| P5.2 | **Restore-Test von Hand:** `sudo systemctl start earthx-restore-test && journalctl -u earthx-restore-test -n 25 --no-pager` | SSH-Admin | `restore-test …: ok`, `differences 0`, RPO und RTO als Zahlen; ab M6-17a auch Zeilen `keycloak: …` mit `differences 0` (P5.1 hat dann `dump keycloak:`) | Tabelle in §12.3 | 20 min | §12.3 |
 | P5.3 | **Ü6:** Ping-URLs S9a, S9b, S16, S17 und das ntfy-Thema S9d auf den Server; S9c bleibt leer | Secrets-Shell | `form` je gefüllter Datei, kein `FAIL` | Datei leeren (= aus) | 15 min | §10.4 Ü6 |
 | P5.4 | **Beszel** (Hub, Tunnel, System `server`, Schlüssel S9e) | SSH-earthx, PC | System mit Werten, `hub` und `agent` `healthy` | `dm down`, Datei S9e leeren | 20 min | §10.4 Ü7b, §13.1 |
 | P5.5 | **Ü8 Probe:** `sudo -u earthx earthx-watch --dry-run; echo "exit $?"`, Timer | SSH-Admin | `exit 0`, nur `ok`; beide Herzschläge `ok sent`; Checks grün | Befunde nach §13 lösen | 10 min | §10.4 Ü8 |
@@ -167,6 +170,24 @@ Erst mit V6 und V7. Reihenfolge innerhalb der Phase geändert gegenüber §10.5:
 
 Erst mit V9 und V10; Schritte M6-12 §7 G1–G10, jeder durch Otto. Bis dahin bleibt die Sperre; M6-13b nimmt mit aktiver Sperre ab (G7 = 1). Kurz: Freigabe des Anwalts, Vertreter in der EU und AV-Verträge nach R1/R6, Esri nach R7, Werte `EARTHX_LEGAL_*` in `compose.env`, Seiten und Links live, Grenzen je IP mit Probe `429`, dann `EARTHX_ACCESS=public` mit Release. Rückweg: `EARTHX_ACCESS=locked`, Release (Sekunden).
 
+### P8 — Konten: Keycloak, Versanddienst, Relay (M6-17a)
+
+Nach P5, vor M6-17b live (`EARTHX_ACCESS=accounts`). Bis dahin läuft Keycloak hinter der Sperre ohne Mail. Befehle: `docs/betrieb.md` §4.2.
+
+| # | Schritt | Wo | Erwartet | Rückweg | Dauer | Quelle |
+|---|---|---|---|---|---|---|
+| P8.1 | **Sicherheitsmeldungen** von Keycloak abonnieren (GitHub, Repo von Keycloak: *Watch → Custom → Security alerts*); prüfen, dass Dependabot `compose.prod.yaml` liest (*Insights → Dependency graph → Dependabot*) | GitHub | Abo aktiv; Dependabot listet `compose.prod.yaml`, `deploy/auth/compose.probe.yaml`, `deploy/proxy/compose.check.yaml` | — | 10 min | `docs/betrieb.md` §4.2; Plan M6-17a §3.9 |
+| P8.2 | **Admin-Tunnel** (K6 = 1): `ssh -N -L 18081:127.0.0.1:18081 earthx`, dann `http://localhost:18081/auth/admin/`, Anmeldung als `bootstrap-admin` mit S19 | PC | Admin-Konsole, Realm `master` | Tunnel zu, nichts geändert | 5 min | §4.2 |
+| P8.3 | **Dauerhafter Admin:** im Realm `master` Benutzer anlegen, Rolle `admin`, Pflichtaktion *Configure OTP*; abmelden, als neuer Admin mit TOTP anmelden; `bootstrap-admin` löschen; Passwort und TOTP-Wiederherstellung in den Passwortmanager | Browser (Tunnel), Telefon | Anmeldung nur mit TOTP; `bootstrap-admin` weg | solange `bootstrap-admin` noch da ist: neu anlegen | 15 min | `adr/0043` I3; Plan M6-17a §3.1 |
+| P8.4 | **`kcadm` mit dem dauerhaften Admin** (Plan M6-17a §8): Anmeldung nach §4.2 versuchen | SSH-earthx | geht, oder Meldung zum zweiten Faktor; Ergebnis als Zeile | geht nicht: Realm-Änderungen nach K5 in der Admin-Konsole | 5 min | §4.2 |
+| P8.5 | **Versanddienst:** Konto mit 2FA und AV-Vertrag (kostenpflichtig: erst Rückfrage); Absender unter der Domain; SPF, DKIM, DMARC beim Registrar | Versanddienst, Registrar | Domain beim Dienst bestätigt | Einträge löschen, Konto kündigen | 45 min + DNS | `adr/0043` §7.6 |
+| P8.6 | **Relay eintragen:** `EARTHX_SMTP_HOST`, `EARTHX_SMTP_USER`, `EARTHX_MAIL_FROM` in `compose.env`; S20 über die verdeckte Eingabe; `check-secrets.sh`; `sudo systemctl start earthx-auth-egress.service`; `cat /run/earthx-auth-egress` | Secrets-Shell, SSH-Admin | kein `FAIL`; `relay=set`, `allowed=` mindestens 1 | alle vier leeren, Dienst erneut starten | 15 min | §4.2, §9.2 |
+| P8.7 | **SMTP im Realm `earthx`:** Admin-Konsole → *Realm settings → Email*: Host, Port 587, StartTLS, Benutzer, Absender wie in `compose.env`, Passwort `${vault.smtp_password}`; *Test connection* an die Funktionsadresse | Browser (Tunnel) | Testmail kommt an; `journalctl -k -g earthx-auth-blocked --since -10min \| wc -l` = `0` | Felder leeren | 15 min | Plan M6-17a §3.5 (SMTP) |
+| P8.8 | **Wächter:** `sudo -u earthx earthx-watch --dry-run` | SSH-Admin | `ok mail: the firewall allows … address(es) of the relay`, kein Befund zu `auth` | §13 | 5 min | `docs/betrieb.md` §13 |
+| P8.9 | **Notfallpaket 4** (mit S18–S20), prüfen | SSH-Admin, PC | wie P3.11 | — | 30 min | §9.4 |
+
+S21 und S22 (Client-Secrets) setzt M6-17b mit eigenen Schritten.
+
 ## 3. Offene Prüfpunkte am Server
 
 | Punkt | Was | Schritt |
@@ -186,6 +207,7 @@ Erst mit V9 und V10; Schritte M6-12 §7 G1–G10, jeder durch Otto. Bis dahin bl
 | O13, R12 | CI für PRs der App; Lesen der Checks ohne Recht | P6.6 |
 | erster Lauf H8 | Git-Weg, Annahmen aus M6-10 §12b (Client-ID als `iss`, Rumpf des Tokens, Merge mit `sha`) | P6.6 |
 | O-S2 | Lebenszyklus gegen Sperre, alte Versionen, Löschmarken | D3 |
+| Keycloak am Server (M6-17a) | erster Start mit `start` (Dauer), Netz `auth-out` mit Bridge `br-earthx-kc`, `kcadm` mit zweitem Faktor | P4.19, P8.4 |
 
 ## 4. Nach dem Go-Live
 

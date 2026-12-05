@@ -104,7 +104,7 @@ Die Container starten von selbst (`restart: unless-stopped`, M6-03); `… ps` ze
 | Sicherheitsupdates von Ubuntu | automatisch (`unattended-upgrades`) | täglich |
 | übrige Pakete, Docker | von Hand, unten | monatlich und bei Sicherheitsmeldungen von Docker |
 | Plattform (Images) | Deploy aus `main` nach grüner CI (M6-07, §4.1); zurück mit `release.sh rollback` | mit jedem Merge |
-| Identity-Provider Keycloak (ab M6-17) | PR von Renovate oder Dependabot mit neuem Digest, dann wie die Plattform (§4.2) | je Fassung; kritische Lücken binnen 7 Tagen |
+| Identity-Provider Keycloak und Caddy (ab M6-17a) | PR von Dependabot mit Tag und Digest, dann wie die Plattform (§4.2) | je Fassung; kritische Lücken bei Keycloak binnen 7 Tagen |
 | Einrichtung (`deploy/`) | `setup.sh` erneut (§2) | nach einem Merge unter `deploy/` |
 | Ubuntu-Fassung | Neuinstallation nach §6, nicht `do-release-upgrade` | vor Ende des Supports |
 
@@ -124,7 +124,7 @@ Ein Update von Docker startet den Daemon neu; die Container laufen dabei weiter 
 
 **Weg:** Merge in `main` → CI grün → Workflow `Release` baut die fünf Images (`earthx-postgres`, `-app`, `-worker`, `-search`, `-frontend`; `-worker` seit A4) in GHCR, je mit Digest und Herkunftsbescheinigung → Job `deploy` (Umgebung `production`, nur mit Repo-Variable `EARTHX_DEPLOY=on`) ruft per SSH als `earthx` `deploy/release.sh` auf. Der Schlüssel darf nichts anderes (`command=` in `authorized_keys`, `ForceCommand` in `00-earthx.conf`).
 
-**Was `release.sh deploy` tut** (Plan `docs/plans/m6/m6-07-deployment.md` §3.3): Sperre der Releases und gemeinsame Sperre `/run/lock/earthx.lock` exklusiv für die ganze Dauer (wartet bis 30 min auf Harvest-Lauf oder Sicherung); Commit aus `main` auschecken, der den laufenden enthält (nur vorwärts); Images nur aus dem GHCR-Konto des Repos (Besitzer aus `origin` des Klons); `check-secrets.sh`; Images per Digest holen; Postgres starten, `SHOW data_checksums` = `on`; bei neuer Migration oder neuem pgstac vorher `pg_dump -Fc` nach `dumps/` (die letzten zwei bleiben; ohne Dump kein Release); `pgstac-migrate`, `catalog-load`; `postgres api tiler worker harvester proxy` mit `up -d --wait`; `/health` durch den Proxy; bei Fehler zurück auf die Fassung davor. Über SSH (ins öffentliche Log des Workflows) gehen nur die eigenen Zeilen von `release.sh` und von `check-secrets.sh`; die Ausgabe von Docker, Compose, `pgstac-migrate` und `catalog-load` steht nur in `last.log` auf dem Server.
+**Was `release.sh deploy` tut** (Plan `docs/plans/m6/m6-07-deployment.md` §3.3): Sperre der Releases und gemeinsame Sperre `/run/lock/earthx.lock` exklusiv für die ganze Dauer (wartet bis 30 min auf Harvest-Lauf oder Sicherung); Commit aus `main` auschecken, der den laufenden enthält (nur vorwärts); Images nur aus dem GHCR-Konto des Repos (Besitzer aus `origin` des Klons); `check-secrets.sh`; Images per Digest holen; Postgres starten, `SHOW data_checksums` = `on`; bei neuer Migration oder neuem pgstac vorher `pg_dump -Fc` nach `dumps/` (die letzten zwei bleiben; ohne Dump kein Release); ab M6-17a `auth-db` (Rolle und Datenbank `keycloak`, `deploy/auth/db.sh`); `pgstac-migrate`, `catalog-load`; `postgres api tiler worker harvester proxy auth` mit `up -d --wait` (`auth-db` und `auth` nur, wenn die Fassung `auth` kennt); `/health` durch den Proxy; bei Fehler zurück auf die Fassung davor. Über SSH (ins öffentliche Log des Workflows) gehen nur die eigenen Zeilen von `release.sh` und von `check-secrets.sh`; die Ausgabe von Docker, Compose, `pgstac-migrate` und `catalog-load` steht nur in `last.log` auf dem Server.
 
 **Ausgang** (Exit-Code; derselbe im Job `deploy`):
 
@@ -188,7 +188,47 @@ gh attestation verify oci://<referenz mit @sha256:…> --repo oscipal/earthX
 | Update-Weg über Renovate oder Dependabot | ein PR je neuer Fassung mit neuem Digest; Review, CI und Deploy wie jeder PR (§4.1). Eingerichtet in M6-17 PR 0 |
 | kritische Sicherheitslücken binnen 7 Tagen gepatcht | Frist ab Veröffentlichung der Meldung; hohe mit dem nächsten Release. Gibt es binnen 7 Tagen keinen Patch: `/auth/` am Proxy sperren; bestehende Sitzungen der Plattform laufen weiter, neue Anmeldungen nicht (`adr/0043` §7.4) |
 
-Otto abonniert die Sicherheitsmeldungen von Keycloak. Befehle, Admin-Zugang über SSH-Tunnel und Liste erlaubter Ziele für den Ausgang (`KLAERUNGEN.md` B8, Nachtrag 2026-12-03) beschreibt M6-17 PR 0 hier.
+Otto abonniert die Sicherheitsmeldungen von Keycloak (§10, P8).
+
+Gebaut mit M6-17a (Plan `docs/plans/m6/m6-17a-idp-betrieb.md`): Dienst `auth` in `compose.prod.yaml` (Image von `quay.io`, Tag und Digest), eigene Datenbank `keycloak` mit Rolle `keycloak` (`deploy/auth/db.sh`), Realm `earthx` aus `deploy/auth/realm/` (nur beim ersten Start), Theme `earthx`, Blacklist aus SecLists (MIT). Bis `EARTHX_ACCESS=accounts` (M6-17b, M6-12) liegt `/auth/` wie alles hinter der Basic Auth; der Proxy lässt nur `/auth/realms/earthx/` und `/auth/resources/` durch, der Rest von `/auth/` (Admin-Konsole, Realm `master`, `/auth/.well-known/`) ist `404`.
+
+**Update-Weg.** `.github/dependabot.yml` schaut täglich nach neuen Fassungen von Keycloak und Caddy in den Compose-Dateien (`/`, `deploy/auth`, `deploy/proxy`) und öffnet je Fassung einen PR mit neuem Tag und Digest. Review: Release Notes von Keycloak auf Migrationen und geänderte Standards lesen; CI; Merge; Deploy wie §4.1. Ein Sprung über eine Hauptfassung (z. B. 26 → 27) erst nach dem Probebetrieb aus Plan §5 mit der neuen Fassung. Keycloak migriert sein Schema beim Start selbst und nicht zurück: Vor einem solchen Merge eine Sicherung von Hand (§12.2); zurück nur mit `release.sh rollback` **und** dem Einspielen der Datenbank `keycloak` aus dieser Sicherung (§12.4, unten).
+
+**Notweg ohne Patch** (kritische Lücke, nach 7 Tagen kein Patch): PR, der im `Caddyfile` den Block `handle @auth_public` durch `respond 404` ersetzt; Merge und Deploy wie §4.1. Neue Anmeldungen gehen nicht mehr, bestehende Sitzungen der Plattform laufen weiter (`adr/0043` §7.4). `dc stop auth` wirkt schneller, ist aber nur bis zum nächsten Deploy von Dauer.
+
+**Admin-Zugang (K6 = 1).** Die Admin-Konsole und der Realm `master` sind von außen nie erreichbar; Keycloak lauscht für den Admin nur auf `127.0.0.1:18081` des Servers. Von Ottos Rechner:
+
+```bash
+ssh -N -L 18081:127.0.0.1:18081 earthx
+```
+
+Dann im Browser `http://localhost:18081/auth/admin/`. Der Bootstrap-Admin (`bootstrap-admin`, Passwort S19) gilt nur bis zum dauerhaften Admin mit zweitem Faktor (P8); danach wird er gelöscht. S19 bleibt als Datei liegen, Keycloak liest sie nach dem ersten Start nicht mehr.
+
+**Realm ändern (K5 = 1).** Der Import läuft nur beim ersten Start; eine spätere Änderung an `deploy/auth/realm/earthx-realm.json` wirkt auf dem Server nicht von selbst. Darum kommt jede Änderung als PR mit beidem: der geänderten Datei (für einen Neuaufbau) und dem `kcadm`-Schritt, der sie auf dem laufenden Realm nachzieht. Nach dem Deploy, in der Shell aus §9.3:
+
+```bash
+dc exec auth /opt/keycloak/bin/kcadm.sh config credentials --config /tmp/kcadm.config --server http://localhost:8080/auth --realm master --user <admin>
+dc exec auth /opt/keycloak/bin/kcadm.sh update realms/earthx --config /tmp/kcadm.config -s '<feld>=<wert>'
+dc exec auth rm -f /tmp/kcadm.config
+```
+
+`kcadm` fragt das Passwort verdeckt ab; es steht nie in einer Befehlszeile. Offen (prüft P8): Ob `kcadm` sich mit dem dauerhaften Admin samt zweitem Faktor noch anmelden kann; die Anmeldung über die Befehlszeile fragt keinen Code ab [S]. Geht es nicht, macht Otto denselben Schritt in der Admin-Konsole über den Tunnel; der `kcadm`-Schritt im PR beschreibt dann, was zu ändern ist.
+
+**Ausgang nur zum Relay (I13, K3 = 1).** Keycloak hat zwei Netze: `auth` (intern, ohne Weg nach außen) und `auth-out` (Bridge `br-earthx-kc`). Die Kette `EARTHX-AUTH` (aus `DOCKER-USER`, vor allen anderen Regeln) lässt von dort nur TCP 587 zu den Adressen von `EARTHX_SMTP_HOST` hinaus, alles andere wird geloggt und abgewiesen. `earthx-docker-user` löst den Host beim Start von Docker auf, `earthx-auth-egress.timer` alle 15 min; neue Adressen kommen zuerst dazu, alte gehen danach. Leerer oder nicht auflösbarer Host: keine Erlaubnis, keine Mail, der Rest läuft. Kein Lauf nennt den Host oder eine Adresse.
+
+```bash
+sudo iptables -S EARTHX-AUTH
+cat /run/earthx-auth-egress
+systemctl list-timers earthx-auth-egress.timer
+journalctl -t earthx-auth-egress -n 5 --no-pager
+journalctl -k -g earthx-auth-blocked --since today | wc -l
+```
+
+Erwartet: die Kette endet mit `-j EARTHX-AUTH-BLOCKED`, darüber je Adresse des Relays eine Zeile `--dport 587 … -j RETURN` (ohne Relay keine); die Statusdatei `relay=set|unset` und `allowed=<zahl>`, nicht älter als 15 min; keine Zeile `earthx-auth-blocked`. Jede solche Zeile heißt: Keycloak wollte woandershin als zum Relay; den Zeitpunkt mit `dc logs --since … auth` vergleichen, die Kernel-Zeilen (enthalten Adressen) nicht weitergeben. Nach einem Wechsel des Relays: `compose.env` ändern, dann `sudo systemctl start earthx-auth-egress.service`.
+
+**Nach einem Rückweg auf eine Fassung vor M6-17a** (`release.sh rollback`): `release.sh` startet `auth` nur, wenn die Fassung den Dienst kennt; ein schon laufender Container `auth` bleibt aber stehen und läuft weiter. Entweder so lassen (er stört die alte Fassung nicht) oder `docker stop earthx-auth-1`. Die Datenbank `keycloak` bleibt.
+
+**Wiederherstellen der Datenbank `keycloak`:** §12.4. Danach legt der nächste Deploy (Schritt `auth-db`) das Passwort der Rolle aus S18 neu an; `globals.sql` der Sicherung enthält keine Passwörter.
 
 ## 5. RAID und Platten
 
@@ -307,6 +347,11 @@ Grundlage: `adr/0042` §6.3 (F8 = 1); Plan `docs/plans/m6/m6-06-secrets.md` (Bef
 | S9e | öffentlicher Schlüssel des Beszel-Hubs (`ssh-ed25519 …`), leer = Beszel noch nicht eingerichtet; kein Geheimnis | der Agent nimmt nur diesen Schlüssel an (§13.1) | `monitoring/beszel_hub_key` | Beszel-Agent | M6-09 |
 | S16 | Herzschlag der Sicherung: eine URL, leer = aus | M6-09 alarmiert, wenn er über 26 h ausbleibt | `monitoring/backup_heartbeat_url` | Sicherung | M6-08 |
 | S17 | Herzschlag des Restore-Tests: eine URL, leer = aus | M6-09 alarmiert, wenn er über 35 Tage ausbleibt | `monitoring/restore_test_heartbeat_url` | Restore-Test | M6-08 |
+| S18 | Passwort der Rolle `keycloak` in Postgres: 32+ Zeichen `0-9a-f`, nicht gleich S1 | Verbindung von Keycloak zu seiner Datenbank | `auth/db_password` | `auth`; `release.sh` (Schritt `auth-db`) | M6-17a |
+| S19 | Passwort des Bootstrap-Admins: 32+ Zeichen `0-9a-f` | nur der erste Start von Keycloak; ab dem dauerhaften Admin (§10, P8) ohne Wirkung | `auth/admin_password` | `auth` | M6-17a |
+| S20 | Schlüssel des Mail-Relays (eine Zeile), leer = keine Mail; mit `EARTHX_SMTP_HOST`, `EARTHX_SMTP_USER`, `EARTHX_MAIL_FROM` alle oder keiner | Mails von Keycloak (Bestätigung, Zurücksetzen) | `auth-vault/earthx_smtp__password` (Name nach dem Vault von Keycloak: Realm `earthx`, Schlüssel `smtp_password`) | `auth` | M6-17a |
+| S21 | Secret des Clients `earthx-api`, leer bis M6-17b | Anmeldung über `api` (BFF) | `auth/client_secret` | ab M6-17b `api` | M6-17b |
+| S22 | Secret des Dienstkontos `earthx-admin-api`, leer bis M6-17b | Admin-API für Löschen und Aufräumen | `auth/service_secret` | ab M6-17b `api` | M6-17b |
 
 **Hingenommen und vorgemerkt (K3 = 1):** Wer den Server übernimmt, kann mit der age-Identität auch alte Sicherungen entschlüsseln. Das ist hingenommen, weil er die laufende Datenbank ohnehin hat. Neu bewerten mit Teil 2 (Konten, Keys).
 
@@ -317,7 +362,7 @@ Grundlage: `adr/0042` §6.3 (F8 = 1); Plan `docs/plans/m6/m6-06-secrets.md` (Bef
 | S10 | privater Deploy-Schlüssel (ed25519, ohne Passphrase) | nur Secret `DEPLOY_SSH_KEY` der GitHub-Umgebung `production` (nicht rücklesbar); auf dem Server der öffentliche Teil in `~earthx/.ssh/authorized_keys` mit `command="/srv/earthx/betrieb/deploy/release.sh",restrict`. Daneben in der Umgebung: Secret `DEPLOY_HOST` (Adresse), Variable `DEPLOY_KNOWN_HOST` (Host-Key als `earthx-prod <typ> <schlüssel>`, keine Secrets) | M6-07 |
 | S11 | S3-Schlüssel des Besitzers (Hetzner) | Passwortmanager; legt Bucket, Policy, Lebenszyklus an | M6-06 |
 | S12 | Admin-SSH-Schlüssel mit Passphrase, Passwort des Admins | Ottos Rechner, Passwortmanager (§8) | M6-05 |
-| S13 | Zugänge zu Hetzner (Robot, Console), Scaleway, Registrar, GitHub, Überwachungsdienst | Passwortmanager, je mit 2FA | Otto |
+| S13 | Zugänge zu Hetzner (Robot, Console), Scaleway, Registrar, GitHub, Überwachungsdienst; ab P8 Versanddienst und dauerhafter Admin von Keycloak (Passwort, TOTP) | Passwortmanager, je mit 2FA | Otto |
 | S14 | **Wiederherstellungscodes der 2FA** von Hetzner, Scaleway, GitHub und Registrar | **Passwortmanager und Papier**; nie auf dem Server, nie im Notfallpaket; halbjährlich geprüft (§9.4) | Otto |
 | S15 | Passphrase des Notfallpakets | **Papier an einem dritten Ort**; nicht auf den USB-Sticks, nicht im Eintrag des Pakets im Passwortmanager | Otto |
 
@@ -372,6 +417,16 @@ mkdir -p -m 0700 github-app && { [ -e github-app/private_key.pem ] || : > github
 
 Erwartet: `ok` mit `empty, off` für die Datei und die Einstellung, keine Zeile `FAIL`.
 
+**S18–S22 Keycloak** (M6-17a; vor dem ersten Deploy mit `auth`). S18 und S19 entstehen hier, S20–S22 bleiben leer, bis der Relay (§10, P8) bzw. M6-17b sie füllt; `EARTHX_SMTP_HOST`, `EARTHX_SMTP_USER` und `EARTHX_MAIL_FROM` bleiben in `compose.env` leer:
+
+```bash
+mkdir -p -m 0700 auth auth-vault && openssl rand -hex 32 > auth/db_password && openssl rand -hex 32 > auth/admin_password
+for f in auth-vault/earthx_smtp__password auth/client_secret auth/service_secret; do [ -e "$f" ] || : > "$f"; done
+/srv/earthx/betrieb/deploy/check-secrets.sh | grep -e auth -e SMTP -e MAIL_FROM
+```
+
+Erwartet: `ok` für alle fünf Dateien und die drei Einstellungen (leer = aus), keine Zeile `FAIL`. Den Schlüssel des Relays später wie S2 über die verdeckte Eingabe: `read -rsp 'smtp key: ' v; printf '%s\n' "$v" > auth-vault/earthx_smtp__password; unset v; echo`.
+
 **Danach:** Notfallpaket (§9.4).
 
 ### 9.3 Rotation
@@ -394,6 +449,10 @@ dc() { docker compose --project-directory /srv/earthx/betrieb -f /srv/earthx/bet
 | S9d | neues Thema im Passwortmanager erzeugen, in der ntfy-App abonnieren, in healthchecks.io bei der Integration ntfy ändern, Datei schreiben (§10.4, Ü6); altes Thema in der App abbestellen | keiner |
 | S9e | entsteht beim Einrichten des Hubs; nur neu, wenn der Hub neu eingerichtet wird (§13.1, Schritt 3–4) | keiner |
 | S16, S17 | beim Dienst der Überwachung neu erzeugen, Datei schreiben (`printf '%s\n' "$v" > monitoring/…` aus der verdeckten Eingabe wie in §9.2) | keiner |
+| S18 | `openssl rand -hex 32 > auth/db_password`; `check-secrets.sh`; als `earthx` den Schritt `auth-db` von Hand: `dc exec -T postgres bash -s < /srv/earthx/betrieb/deploy/auth/db.sh` (setzt das Passwort der Rolle aus der Datei); dann `dc up -d --force-recreate auth` | Anmeldung rund 1–2 min; die Plattform läuft weiter |
+| S19 | entfällt nach P8 (der Bootstrap-Admin ist gelöscht); davor wie S18 schreiben und `dc up -d --force-recreate auth` | Anmeldung 1–2 min |
+| S20 | neuen Schlüssel beim Versanddienst, Datei über die verdeckte Eingabe (§9.2) schreiben, in der Admin-Konsole (Tunnel, §4.2) *Realm settings → Email → Test connection*; danach den alten Schlüssel beim Dienst löschen | keiner |
+| S21, S22 | ab M6-17b; dort beschrieben | — |
 | S10 | neues Paar wie §10 Schritt 15, neue Zeile in `authorized_keys` dazu, Secret `DEPLOY_SSH_KEY` ersetzen, mit §10 Schritt 18 prüfen, alte Zeile entfernen, lokale Kopie löschen | keiner |
 | S11 | neuer Schlüssel in der Console, Passwortmanager, alten löschen | keiner |
 | S12 | §8 | keiner |
@@ -973,7 +1032,7 @@ Grundlage: `adr/0042` §6.4 (F9 = 1, G2 = 1), Plan `docs/plans/m6/m6-08-sicherun
 
 - **Täglich 01:15 UTC** `earthx-backup.timer` → `earthx-backup.service` (als `earthx`) → `/usr/local/sbin/earthx-backup backup`. Nach einem Ausfall des Servers holt systemd die verpasste Sicherung beim Start nach.
 - Hält die Sperre `/run/lock/earthx.lock` **geteilt**: kein Neustart (§3) und kein Deploy (M6-07) während der Sicherung; ein Harvest-Lauf darf parallel laufen (N4 = 1), der Dump liest einen festen Schnappschuss. Hält ein Deploy die Sperre, wartet die Sicherung bis 2 h, dann Exit 4.
-- **Ein Satz je Nacht** unter `earthx/<zeitpunkt>/` im Bucket: `globals.sql.age` (Rollen ohne Passwörter), `db.dump.age.000` … (`pg_dump -Fc`, Teile ≤ 4 GiB), `manifest.age` (Zeitpunkt, Fassung, Zeilen je Tabelle aus demselben Schnappschuss). Alles mit age an `backup/age_recipient` verschlüsselt, schon im Container-Strom; unverschlüsselt liegt nichts auf der Platte. Das Manifest kommt zuletzt: Ein Satz ohne Manifest ist unvollständig.
+- **Ein Satz je Nacht** unter `earthx/<zeitpunkt>/` im Bucket: `globals.sql.age` (Rollen ohne Passwörter), `db.dump.age.000` … (`pg_dump -Fc`, Teile ≤ 4 GiB), `manifest.age` (Zeitpunkt, Fassung, Zeilen je Tabelle aus demselben Schnappschuss). Ab M6-17a dazu, wenn die Datenbank `keycloak` existiert, `keycloak.dump.age.000` … aus einem eigenen Schnappschuss; ihre Zeilen im Manifest beginnen mit `keycloak:`. Sätze von vorher haben ihn nicht und bleiben lesbar. Alles mit age an `backup/age_recipient` verschlüsselt, schon im Container-Strom; unverschlüsselt liegt nichts auf der Platte. Das Manifest kommt zuletzt: Ein Satz ohne Manifest ist unvollständig.
 - Danach der Herzschlag (S16), wenn die Datei eine URL hat.
 - **Nicht gesichert:** Objektspeicher, Ausgaben, Logs, Secrets (Notfallpaket), Zustand der Releases, Images (Plan §2).
 
@@ -1003,8 +1062,8 @@ Erwartet im Journal: `backup <zeitpunkt>: done in … s`. Die Zeilen nennen Grö
 1. Liste des Buckets; **RPO**: Alter des neuesten vollständigen Satzes und größte Lücke der letzten 31 Tage; Zahl der Sätze und Alter des ältesten (über 33 Tage: `WARNING`, Lebenszyklus prüfen, §10.2 Schritt 12).
 2. Neuesten vollständigen Satz holen; **RTO** beginnt.
 3. Wegwerf-Container aus dem Image des laufenden `postgres` (mit Prüfsummen, 8 GB, 4 Threads) in einem internen Netz ohne Weg nach außen, Label `earthx.restore-test`.
-4. Rollen und Datenbank einspielen, entschlüsselt nur im Datenstrom.
-5. Zeilen jeder Tabelle gegen das Manifest (gleich), `pg_amcheck` (Heap und B-Tree), `SHOW data_checksums` = `on`.
+4. Rollen und Datenbank einspielen, entschlüsselt nur im Datenstrom; ab M6-17a auch die Datenbank `keycloak` (Zeile `data keycloak: … s`).
+5. Zeilen jeder Tabelle gegen das Manifest (gleich), `pg_amcheck` (Heap und B-Tree), `SHOW data_checksums` = `on`; für `keycloak` dasselbe, die Zeilen beginnen mit `keycloak:`. Ein Satz von vor M6-17a meldet `keycloak: not in this set (before M6-17a)`.
 6. `catalog-load` mit dem Image des laufenden `api` gegen die Kopie; **RTO** endet. Es ist die Zeit der Datenbank; Server, `setup.sh`, Secrets und Deploy kommen beim Totalverlust dazu (§6).
 7. Container, Volume und Netz entfernen (auch nach einem Fehler; ein Rest eines abgebrochenen Laufs wird beim nächsten entfernt), Herzschlag S17.
 
@@ -1036,8 +1095,10 @@ sudo -u earthx env STATE_DIRECTORY=/var/lib/earthx/sicherung /usr/local/sbin/ear
 ```
 
 - Ohne Angabe nimmt `restore` den neuesten vollständigen Satz; einen bestimmten mit `restore <zeitpunkt>` (`YYYYMMDDTHHMMSSZ`, wie im Journal der Sicherung).
-- Es verweigert, solange ein anderer Container des Projekts läuft oder in der Datenbank schon eine Tabelle liegt (außer denen der Extensions des Images), und ändert dann nichts. Es hält die Sperre exklusiv.
-- Danach `SHOW data_checksums` = `on` (`adr/0042` §5.2) und der Deploy der letzten Fassung (M6-07): `pgstac-migrate` und `catalog-load` bringen das Schema auf den Stand des Releases.
+- Es verweigert, solange ein anderer Container des Projekts läuft oder in der Datenbank schon eine Tabelle liegt (außer denen der Extensions des Images), und ändert dann nichts; ebenso, wenn die Datenbank `keycloak` existiert und eine Tabelle hält. Es hält die Sperre exklusiv.
+- Enthält der Satz die Datenbank `keycloak` (M6-17a), spielt es sie mit ein und vergleicht ihre Zeilen; die Rolle `keycloak` kommt aus `globals.sql` ohne Passwort.
+- Danach `SHOW data_checksums` = `on` (`adr/0042` §5.2) und der Deploy der letzten Fassung (M6-07): `auth-db` setzt das Passwort der Rolle `keycloak` aus S18, `pgstac-migrate` und `catalog-load` bringen das Schema auf den Stand des Releases.
+- **Nur die Datenbank `keycloak` zurück** (z. B. nach einem Update von Keycloak, §4.2): nicht mit `restore`, das die ganze Plattform verlangt. Rückmeldung; der Weg dafür ist noch nicht gebaut (Plan M6-17a §8).
 - Gemessene Dauer: RTO des letzten Restore-Tests (Journal).
 
 **Einen lokalen Dump vor einer Migration (M6-07, unverschlüsselt) einspielen:** §4.1, Rückweg Stufe 3, über dieselbe Stufe `pg-steps.sh restore`.
@@ -1062,6 +1123,8 @@ Plan `docs/plans/m6/m6-09-ueberwachung.md`. Der Wächter `earthx-watch` läuft a
 | `reboot: pending for <n> days` | Warnung | eine Sperre hängt? `cat /proc/locks`, laufende Sicherung oder Harvest-Lauf; §3 |
 | `schedule: last health run <n> h ago` | Warnung | `dc logs --tail 100 harvester` (Takt, M5-24) |
 | `lock: held exclusively for <n> min` | Warnung | `release.sh status`, `last.log` (§4.1) |
+| `mail: the firewall allows no address of the relay; Keycloak sends no mail` | Warnung (nur mit `EARTHX_SMTP_HOST`) | Relay löst nicht oder nur privat auf: `journalctl -t earthx-auth-egress -n 5`; Host in `compose.env` prüfen; §4.2 |
+| `mail: no status of the relay's allows (earthx-auth-egress.timer)`, `mail: the status … is older than 60 min` | Warnung (nur mit `EARTHX_SMTP_HOST`) | `systemctl status earthx-auth-egress.timer`; `sudo systemctl start earthx-auth-egress.service`; §4.2 |
 
 **Logs:** Alle Container schreiben ins Journal (`docker logs` und `dc logs` lesen weiter), Tag = Name des Containers: `journalctl -t earthx-api-1 --since -1h`. Frist 14 Tage, höchstens 4 GiB, 20 GiB bleiben frei. Ein Container, der vor dem Wechsel erzeugt wurde, schreibt bis zum nächsten Deploy noch mit `local`. Das Access-Log des Proxys bleibt eine Datei im Volume `proxy-logs`, 7 Tage, mit gekürzter IP (M6-04).
 

@@ -505,4 +505,6 @@ Antwort genügt als Zahl je Frage, z. B. „F1 = 1, F2 = 2, F3 = 1“.
 - **M6-16:** Fangwert-Test über die Logs des IdP.
 - **M5-45:** CSP erzwingen, dabei die Seiten unter `/auth/` (T17).
 - **Ob Keycloak beim Export Passwort-Hashes mitnimmt** (`adr/0043` §13): nicht für den Betrieb nötig; prüft ein späterer Wechsel.
+- **Nur die Datenbank `keycloak` zurückspielen** (z. B. nach einem misslungenen Update von Keycloak): `earthx-backup restore` spielt nur alles zusammen in eine leere Plattform ein. Ein eigener Schritt kommt mit dem ersten Update über eine Hauptfassung oder mit pgBackRest (`adr/0043` §7.5); bis dahin `docs/betrieb.md` §4.2, §12.4.
+- **`kcadm` mit zweitem Faktor:** ob der dauerhafte Admin mit TOTP sich über `kcadm` anmelden kann, prüft Otto in P8 (`docs/betrieb.md` §4.2); sonst gehen Realm-Änderungen nach K5 über die Admin-Konsole im Tunnel.
 - **Versanddienst:** Konto, DNS und AV-Vertrag macht Otto (Phase P8); Logfrist prüft M6-14 (A15).
