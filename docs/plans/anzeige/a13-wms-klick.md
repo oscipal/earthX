@@ -643,7 +643,7 @@ Keine Importregel ändert sich (§1.2).
 | **A13b** | Frontend | Leitfaden §2 und §7 zuerst; Treffer nach §7.1 in `MapView.tsx`/`mapLayers.ts`; Store mit Zustand der Abfrage, Abbruch und Abstand; Tafel mit leer, Fehler, `429`; Einheitstests; Browser-Check `frontend/e2e/map-image-info.cjs` mit nachgestellter Route (hell und dunkel, 1280×800 und 360×740) | 1 | B | Sonnet, high (Frontend-Komponenten) | A13a PR 2; F4, F5 |
 | **A13c** | WMTS `GetFeatureInfo` | nur bei Bedarf nach der Zählung `wmts_info` (§2.1) | — | ruht | — | F11 |
 
-- **Ergebnis A13b (03.12.2026):** gebaut, Draft-PR offen; Abweichungen und offene Fragen F17 und F18 in §18.
+- **Ergebnis A13b (03.12.2026):** gebaut, Draft-PR offen; Abweichungen und die Antworten zu F17 und F18 in §18.
 - **Reihenfolge:** A13a PR 1, dann Ottos `a13-abfragbar`, dann A13a PR 2, dann A13b. `a13-bestand` ist gelaufen
   (§8.1a).
 - **Größe [A]:**
@@ -788,12 +788,12 @@ beantwortet (§15.3).
 1. Als Text, nicht klickbar. Ein Link führte den Nutzer an `gateway` vorbei zu einem fremden Host **(Empfehlung)**
 2. Klickbar, nur `https`, in einem neuen Fenster mit `rel="noopener noreferrer"`
 
-**F17 — Was zeigt die Tafel, wenn die Route `502` gibt (§7.2, §17.1)?** Die Route nennt keinen Grund (A13 §17.1); der Browser kann „Quelle gab keine Attribute“ und „Netz oder Antwort kaputt“ nur nach Status trennen.
+**F17 — Was zeigt die Tafel, wenn die Route `502` gibt (§7.2, §17.1)? Antwort Otto 05.12.2026: 2.** Die Route nennt keinen Grund (A13 §17.1); der Browser kann „Quelle gab keine Attribute“ und „Netz oder Antwort kaputt“ nur nach Status trennen.
 1. Ein Zustand „The source gave no attributes“ mit „Retry“, wie gebaut und wie §7.2
 2. Zwei Zustände nach dem, was der Browser weiß: `502` = „The source gave no attributes“, Netzfehler oder Antwort ohne die Form = neuer Text „Attributes could not be loaded“, beide mit „Retry“; kein Eingriff am Backend **(Empfehlung)**
 3. Die Route schickt einen Grund im Körper von `502` (neuer PR in A13a); „nicht lesbar“ bekommt dann kein „Retry“
 
-**F18 — Kopfzeilen der Features und Seiten (§7.2)?**
+**F18 — Kopfzeilen der Features und Seiten (§7.2)? Antwort Otto 05.12.2026: 3.**
 1. Wie gebaut: Die Kopfzeile ist eine fette Zeile über beiden Spalten und zählt als Zeile; eine Seite kann mitten in einem Feature beginnen
 2. Die Kopfzeile steht auf einer Folgeseite noch einmal
 3. Wie 2, und eine Kopfzeile bleibt nie allein am Ende einer Seite **(Empfehlung)**
@@ -970,7 +970,7 @@ Folgen für den Bau [P]:
   3. `too_large` und die übrigen Gründe werden nicht gezählt (siehe oben, A13b).
   4. Testhilfe: `_shown` in `tests/integration/test_map_image_route.py` wird von `test_map_info_route.py` importiert; bei der nächsten Änderung nach `tests/integration/listed_rows.py` verschieben.
 
-## 18. Bau von A13b: Abweichungen und offene Fragen
+## 18. Bau von A13b: Abweichungen und Antworten
 
 Gebaut nach §7 und den Antworten in §13; das Backend ist unverändert. Neu: `mapImageInfo.ts` (Treffer, Kachel und Pixel, Antwort lesen), `mapImageAsk.ts` (Abstand, eine Abfrage, Abbruch), Zustand und Aktionen im Store, `FeatureAttributes.tsx` mit allen Zuständen, Prüfung gegen die Kacheln der Karte im Browser (`frontend/e2e/map-image-info.cjs`).
 
@@ -979,4 +979,6 @@ Gebaut nach §7 und den Antworten in §13; das Backend ist unverändert. Neu: `m
 - **Zustände:** `204` und `features: []` = leer; `429` = ausgelastet mit gesperrtem „Retry“ bis `Retry-After`; `404`/`410` = weg, ohne „Retry“; `502`, Netzfehler und Antwort in falscher Form = „The source gave no attributes“ mit „Retry“ (F17).
 - **Größe:** rund 1700 geänderte Zeilen, davon rund 1200 Tests und Browser-Check, rund 500 Code, Styles und Dokumente. Der Richtwert von 400 ist damit überschritten (Code etwa 500, Tests 1200); geteilt wurde nicht, weil Treffer, Store und Tafel ohne einander nicht prüfbar sind. Otto liest die Abweichung im PR.
 - **Geprüft:** `npx tsc -b`, `npm run lint`, alle Einheitstests des Frontends, `e2e/map-image-info.cjs` (hell und dunkel) samt Gegenprobe, die den Kachelvergleich bricht. Nicht gelaufen: `ruff`, `lint-imports`, `test_module_boundaries.py` (Backend unberührt).
-- **Offen:** F17 und F18 (§13).
+- **Antworten Otto (05.12.2026):** F17 = 2, F18 = 3, die drei Abweichungen angenommen. Umgesetzt: `502` = „The source gave no attributes“ (`refused`); Netzfehler, Antwort ohne die Form und jeder andere Status außer 204, 404, 410, 429 = „Attributes could not be loaded“ (`unavailable`), beide mit „Retry“. Eine Folgeseite wiederholt die Kopfzeile ihres Features, eine Kopfzeile steht nie allein am Seitenende (`headedPages`, mindestens zwei Zeilen je Seite, wo es Kopfzeilen gibt).
+- **Browser-Check dazu:** `map-image-info.cjs` prüft `502`, abgebrochenes Netz, Antwort ohne die Form und `503` (je Text und „Retry“) sowie je Seite Kopf am Anfang, keinen am Ende und die Zeilen in der Reihenfolge der Quelle; 6 von 6 Läufen. Eine Gegenprobe für die neuen Prüfungen ist nicht gelaufen.
+- **Offen:** nichts.
