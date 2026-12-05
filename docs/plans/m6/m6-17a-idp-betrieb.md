@@ -1,6 +1,6 @@
 # M6-17a — Identity-Provider im Betrieb
 
-**Stand:** 05.12.2026, **Fassung 1** (Plan mit Fragen K1–K10 an Otto; noch nichts gebaut). **Aufgabe:** M6-17a = M6-17 PR 0 laut `docs/adr/0043-identitaet-und-konten.md` §10. **Stufe B**, genau ein Draft-PR. Gebaut wird erst nach Ottos Antworten (§7).
+**Stand:** 05.12.2026, **Fassung 1** (Plan mit Fragen K1–K10 an Otto; noch nichts gebaut). **Aufgabe:** M6-17a = M6-17 PR 0 laut `docs/adr/0043-identitaet-und-konten.md` §10. **Stufe B**, genau ein Draft-PR ([#525](https://github.com/oscipal/earthX/pull/525)). Gebaut wird erst nach Ottos Antworten (§7).
 
 **Grundlage:** `adr/0043` (§4.3, §4.7, §5.2, §7.1, §7.3, §7.4, §7.6, §8, §10, §11, §12, §13 „Probebetrieb“); `KLAERUNGEN.md` B8 (Nachtrag 2026-12-03, I13); `CLAUDE.md` „Unverrückbar“; M6-Plan `docs/plans/m6/m6-server-und-konten.md` §6; `docs/plans/m6/m6-14-datenschutz.md` (K9, K10, E11); `adr/0042` (§6.3, §6.4, §7.2, §11); `docs/betrieb.md` §4, §4.2, §9; `docs/go-live.md`; `compose.prod.yaml`; `deploy/proxy/` (`Caddyfile`, `check.sh`, `compose.check.yaml`); `deploy/firewall/docker-user.sh`; `deploy/check-secrets.sh`; `deploy/backup/`; `deploy/monitoring/watch.sh`; `deploy/release.sh`; `docs/lokale-pruefung.md`; Tests unter `backend/tests/` (`compose/test_compose_prod.py`, `compose/test_proxy.py`, `compose/test_proxy_csp_hosts.py`, `test_deploy_setup.py`, `test_deploy_check_secrets.py`, `test_deploy_backup.py`, `test_deploy_release.py`, `test_deploy_watch.py`).
 
