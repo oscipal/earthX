@@ -408,7 +408,8 @@ jobs:
         run: |
           secrets_dir="$RUNNER_TEMP/prod-secrets"
           for file in postgres/password postgres/pgpass s3-api/access_key s3-api/secret_key s3-tiler/access_key \
-            s3-tiler/secret_key s3-jobs/access_key s3-jobs/secret_key proxy/basic_auth; do
+            s3-tiler/secret_key s3-jobs/access_key s3-jobs/secret_key proxy/basic_auth \
+            auth/db_password auth/admin_password auth-vault/earthx_smtp__password; do
             mkdir -p "$secrets_dir/$(dirname "$file")"
             echo ci-placeholder > "$secrets_dir/$file"
           done
