@@ -15,6 +15,7 @@ No server, no Docker, no network. Each test builds in `tmp_path`:
 
 from __future__ import annotations
 
+import datetime
 import hashlib
 import json
 import os
@@ -77,7 +78,9 @@ def step():
             return "auth-db"
         script = " ".join(rest)
         if "pg_dump" in script:
-            return "dump"
+            return "dump-keycloak" if script.endswith(" keycloak") else "dump"
+        if "datname" in script:
+            return "auth-exists"
         return "checksums" if "data_checksums" in script else "size"
     if command == "run":
         return "run-" + rest[-1]
@@ -110,6 +113,11 @@ if name == "size":
 if name == "dump":
     sys.stdout.write("PGDMP dump of the test")
     sys.exit(1 if scenario.get("dump_fail") else 0)
+if name == "dump-keycloak":
+    sys.stdout.write("PGDMP dump of keycloak")
+    sys.exit(1 if scenario.get("auth_dump_fail") else 0)
+if name == "auth-exists":
+    print(scenario.get("keycloak_db", 1))
 if name.startswith("run-") and name[4:] in scenario.get("run_fail", []):
     sys.exit(1)
 '''
@@ -1108,6 +1116,101 @@ def test_a_network_named_like_a_service_does_not_make_a_service(release: Release
     assert "auth-db" not in release.steps()
     up = next(c for c in release.calls() if c["step"] == "up-long")
     assert "auth" not in _long_running_of_the_swap(up)
+
+
+# --- a new image of Keycloak (M6-17a F5) ----------------------------------------------------------------------------
+
+def _keycloak(digit: str) -> str:
+    return PROD_SERVICES.replace(
+        "  auth:\n", f"  auth:\n    image: quay.io/keycloak/keycloak:26.8.{digit}@sha256:{digit * 64}\n"
+    )
+
+
+@pytest.fixture
+def keycloak_update(release: Release) -> Release:
+    """k1 runs Keycloak 26.8.1; k3 after it changes only another file; k2 after both brings 26.8.2."""
+    release.commits["k1"] = _commit(release.origin, "keycloak one", {"compose.prod.yaml": _keycloak("1")})
+    release.commits["k3"] = _commit(release.origin, "no keycloak change", {"README.md": "three\n"})
+    release.commits["k2"] = _commit(release.origin, "keycloak two", {"compose.prod.yaml": _keycloak("2")})
+    assert release.deploy("k1", "one").returncode == 0
+    release.forget_calls()
+    return release
+
+
+def _keycloak_dumps(release: Release) -> list[str]:
+    return [path.name for path in release.dumps() if path.name.endswith("_keycloak.dump")]
+
+
+def test_a_new_image_of_keycloak_is_dumped_before_its_database_is_touched(keycloak_update: Release) -> None:
+    release = keycloak_update
+    result = release.deploy("k2", "two")
+    assert result.returncode == 0, result.stdout
+    steps = release.steps()
+    assert steps.index("auth-exists") < steps.index("dump-keycloak") < steps.index("auth-db") < steps.index("up-long")
+    assert "dump of keycloak before the change of its image" in result.stdout
+    [name] = _keycloak_dumps(release)
+    assert name.endswith(f"_{release.commits['k2']}_keycloak.dump")
+    assert (release.state / "dumps" / name).read_bytes() == b"PGDMP dump of keycloak"
+    assert (release.state / "dumps" / name).stat().st_mode & 0o777 == 0o600
+    assert "dump" not in steps, "no migration: no dump of the platform"
+
+
+def test_the_same_image_of_keycloak_or_none_yet_needs_no_dump(keycloak_update: Release) -> None:
+    release = keycloak_update
+    assert release.deploy("k3", "two").returncode == 0
+    assert "dump-keycloak" not in release.steps() and "auth-exists" not in release.steps()
+    release.scenario(keycloak_db=0)
+    assert release.deploy("k2", "three").returncode == 0
+    assert "dump-keycloak" not in release.steps() and _keycloak_dumps(release) == []
+
+
+def test_a_failed_dump_of_keycloak_stops_the_release_before_its_database_is_touched(keycloak_update: Release) -> None:
+    release = keycloak_update
+    release.scenario(auth_dump_fail=True)
+    result = release.deploy("k2", "two")
+    assert result.returncode == 1 and "no dump of keycloak, no new image of Keycloak" in result.stdout
+    assert "auth-db" not in release.steps() and "up-long" not in release.steps()
+    assert release.dumps() == []
+    assert release.state_of("current")["EARTHX_RELEASE_COMMIT"] == release.commits["k1"]
+
+
+def test_the_way_back_leaves_keycloak_on_its_new_image(keycloak_update: Release) -> None:
+    release = keycloak_update
+    release.scenario(unhealthy=[ref("app", "red")])
+    result = release.deploy("k2", "red")
+    assert result.returncode == 2, result.stdout
+    swaps = [_long_running_of_the_swap(c) for c in release.calls() if c["step"] == "up-long"]
+    assert swaps[0][-1] == "auth" and "auth" not in swaps[1]
+    assert "auth stays on its image" in result.stdout
+
+
+def test_a_rollback_over_a_new_image_of_keycloak_leaves_it(keycloak_update: Release) -> None:
+    release = keycloak_update
+    assert release.deploy("k2", "two").returncode == 0
+    release.forget_calls()
+    result = release.run("rollback")
+    assert result.returncode == 0, result.stdout
+    [swap] = [_long_running_of_the_swap(c) for c in release.calls() if c["step"] == "up-long"]
+    assert "auth" not in swap and "api" in swap
+    assert "auth stays on its image" in result.stdout
+
+
+def test_dumps_of_keycloak_last_14_days_and_two_at_most_beside_those_of_the_platform(keycloak_update: Release) -> None:
+    release = keycloak_update
+    dumps = release.state / "dumps"
+    now = datetime.datetime.now(datetime.timezone.utc)
+    def stamp(days: float) -> str:
+        return (now - datetime.timedelta(days=days)).strftime("%Y%m%dT%H%M%SZ")
+    old, recent, newer = (dumps / f"{stamp(d)}_x_keycloak.dump" for d in (15, 3, 1))
+    platform_old = dumps / f"{stamp(30)}_y.dump"
+    for path in (old, recent, newer, platform_old):
+        path.write_bytes(b"PGDMP")
+    assert release.deploy("k3", "two").returncode == 0
+    assert not old.exists() and recent.exists() and newer.exists(), "older than 14 days, even without a new dump"
+    assert platform_old.exists(), "the platform's dumps keep their own rule (M6-16 L8)"
+    assert release.deploy("k2", "three").returncode == 0
+    assert not recent.exists() and newer.exists() and len(_keycloak_dumps(release)) == 2
+    assert platform_old.exists()
 
 
 def test_a_checkout_without_any_long_running_service_is_no_release(release: Release) -> None:
