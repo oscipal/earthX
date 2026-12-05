@@ -25,12 +25,10 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-import hmac
 import json
 import logging
 import random
 import re
-import secrets
 import ssl
 import time
 from collections import Counter
@@ -44,6 +42,7 @@ from urllib.parse import urlencode
 
 import httpx
 
+from earthx.gateway import day_key
 from earthx.gateway.checks import CheckedUrl, check_url
 from earthx.gateway.coordinator import MAX_SHARED_WAIT_S, HostCoordinator
 from earthx.gateway.errors import (
@@ -150,23 +149,6 @@ def _retry_after_seconds(value: str | None) -> float | None:
 def _dumps(payload: Any) -> bytes:
     """Serialize a JSON body here, where the ``json`` module is not shadowed."""
     return json.dumps(payload, separators=(",", ":")).encode("utf-8")
-
-
-# Generated fresh on every process start, never logged and never persisted anywhere
-# (review of PR #85, following up on PR #76): a plain, unsalted hash of the query
-# string is not enough — a bbox's four floats come from a map UI with limited
-# precision over a bounded range, small enough that someone who can see the digest
-# can guess candidate bboxes and recompute `sha256(query)` until one matches. Keyed
-# with a secret that dies with the process closes that: a guess can no longer be
-# checked against the observed digest without it.
-_QUERY_DIGEST_KEY = secrets.token_bytes(32)
-
-
-def _query_digest(url: str) -> str:
-    """An HMAC of the query string, keyed per process start — the AOI must not
-    reach a log, and an unkeyed hash of it is guessable (see `_QUERY_DIGEST_KEY`)."""
-    query = httpx.URL(url).query
-    return hmac.new(_QUERY_DIGEST_KEY, query, hashlib.sha256).hexdigest()[:12] if query else ""
 
 
 class Gateway:
@@ -710,14 +692,18 @@ class Gateway:
         response: GatewayResponse | None = None,
         error: str | None = None,
     ) -> None:
-        """One line per attempt. Never the query string — the AOI lives there."""
+        """One line per attempt. Never the query string — the AOI lives there — but an HMAC of it under the key of the
+        day (M6-16 E2, L4 = 1); the path likewise unless the policy logs paths (harvest only). Pseudonymous, not
+        anonymous: see :mod:`earthx.gateway.day_key`."""
+        url = httpx.URL(checked.url)
         LOGGER.info(
             "gateway request",
             extra={
                 "gateway_host": checked.host,
                 "gateway_method": method,
-                "gateway_path": httpx.URL(checked.url).path if self._policy.log_paths else None,
-                "gateway_query_sha": _query_digest(checked.url),
+                "gateway_path": url.path if self._policy.log_paths else None,
+                "gateway_path_hmac": None if self._policy.log_paths else day_key.digest(url.path),
+                "gateway_query_sha": day_key.digest(url.query),
                 "gateway_status": response.status_code if response else None,
                 "gateway_bytes": len(response.content) + response.streamed_bytes if response else 0,
                 "gateway_duration_ms": round((time.monotonic() - started) * 1000, 1),
