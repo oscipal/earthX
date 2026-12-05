@@ -1037,3 +1037,19 @@ def test_git_gets_the_token_only_from_the_helper_and_its_environment(tmp_path: P
     assert "username=x-access-token\npassword=ghs_from_the_environment\n" in fill("github.com").stdout
     assert "ghs_" not in fill("elsewhere.invalid").stdout  # a pushurl or insteadOf to another host gets nothing
     assert "ghs_" not in helper
+
+
+def test_a_finished_run_leaves_the_mark_the_retention_keeps(run: Run) -> None:
+    # harvest-prune.sh (M6-22) keeps the newest folder with `fertig` beyond its deadline.
+    assert run().returncode == 0
+    assert (run.run_dirs()[0] / "fertig").is_file()
+
+
+def test_a_failed_run_and_a_busy_one_leave_no_mark(run: Run) -> None:
+    result = run(fail={"harvest-cycle decide": {"code": 1}})
+    assert result.returncode == 1
+    assert not (run.run_dirs()[0] / "fertig").exists()
+    with open(run.out / "lauf.lock", "a") as held:
+        fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        assert run().returncode == 4
+    assert [p for p in run.run_dirs() if (p / "fertig").exists()] == []

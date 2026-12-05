@@ -46,7 +46,7 @@ Alle Schritte vom ersten Konto bis zum Aufheben der Zugangssperre in einer Reihe
 | P6 | Harvest mit GitHub-App, erster Lauf H8 | nach P5, V6 und V7 | ~2 h, dazu Lauf und Erstbefüllung |
 | P7 | Aufheben der Zugangssperre | nach V9, V10; zuletzt | nach M6-12 §7 |
 
-Zwischen P1 und P5.1 endet `earthx-backup.service` jede Nacht mit Exit 1 (`setup.sh` schaltet den Timer ein, Secrets bzw. `postgres` fehlen); `systemctl --failed` zeigt das, erwartet. Der Wächter prüft keine Units und meldet nichts, solange seine URLs leer sind. `earthx-harvest.timer` wird übersprungen, solange S8 leer ist (`docs/betrieb.md` §10.5).
+Zwischen P1 und P5.1 endet `earthx-backup.service` jede Nacht mit Exit 1 (`setup.sh` schaltet den Timer ein, Secrets bzw. `postgres` fehlen); `systemctl --failed` zeigt das, erwartet. Der Wächter prüft keine Units und meldet nichts, solange seine URLs leer sind. `earthx-harvest.timer` wird übersprungen, solange S8 leer ist (`docs/betrieb.md` §10.5). `earthx-harvest-prune.timer` (Frist der Ausgaben, M6-22) läuft ab `setup.sh` ohne Secret und löscht erst nach 90 Tagen etwas; ein erfolgreicher Lauf (P6.6) hinterlässt `fertig` in seinem Ordner (`docs/betrieb.md` §14). Die Frist des Postfachs der Funktionsadresse (Entwurf, prüft der Anwalt) steht in `docs/betrieb.md` §11; sie ist kein Schritt dieser Anleitung.
 
 ### P0 — ohne Server
 
