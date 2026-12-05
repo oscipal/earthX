@@ -1,0 +1,417 @@
+# Takt je Adresse in `gateway` (V7, A13 F13)
+
+**Stand:** 05.12.2026, **Fassung 1, Plan zur Entscheidung.** **Aufgabe:** `docs/go-live.md` V7; `docs/plans/anzeige/a13-wms-klick.md` §15.3 und §8.2a (F13 bestätigt, Otto 03.12.2026: eigene Aufgabe für alle Schritte, vor dem täglichen Harvest auf dem Server). **Stufe B**; dieser PR ist nur der Plan (kein Code). Draft-PR: siehe Entscheidungslog, Zeile vom 05.12.2026.
+
+**Grundlage:** `architekturplan.md` 3.1 (Modulgrenzen; `gateway` darf nichts Fachliches importieren); `adr/0002` (Sitzungen rufen keine Quelle ab; Tests mit Attrappen); `adr/0039` §8.4, §8.7 Punkt 7; `KLAERUNGEN.md` B8, B9, B13 (Nachtrag M5-36 zu `hosts.yaml`); `docs/plans/m6/m6-11-ausgehende-ip.md` §2, §7c (Q9, Tabelle der Dienste), §7a (Q7: IPv4 bevorzugt), §9 (Folgeaufgabe `worker`); `docs/plans/anzeige/a13-wms-klick.md` §15, §8.2a; M6-Plan §6 (M6-16); `docs/lokale-pruefung.md`. Code gelesen [P]: `backend/earthx/gateway/` (`client.py`, `checks.py`, `resolver.py`, `slots.py`, `pacer.py`, `coordinator.py`, `policy.py`), `backend/catalog/hosts.yaml`, `backend/earthx/catalog/source_hosts.py`, Migration `022_source_host.sql`, `backend/earthx/jobs/source_hosts.py`, `backend/earthx/discovery/{display_run,display_queue,display_load,source_gateway,cycle}.py`, `backend/earthx/readers/{mapimage,access}.py`, `backend/earthx/api/map_image_route.py`, `backend/earthx/logging.py`, `scripts/harvest-cycle.ps1`, `scripts/local-check.ps1`.
+
+Belegstufen wie in `adr/0042`: **M** gemessen (hier nur Ottos Lauf aus A13 §8.2a), **P** im Repo gelesen, **S** Quelle außerhalb, in der Sitzung geprüft oder ausdrücklich nicht geprüft, **A** eigene Ableitung.
+
+---
+
+## 0. Kurzfassung
+
+1. **Die Adresse kommt als zweite Stufe dazu und ersetzt nichts.** Jede Anfrage braucht wie heute Platz und Takt ihres **Hosts** (mit `Crawl-delay`, `Retry-After`, Unterbrecher) und zusätzlich Platz und Takt ihrer **Adresse**. Damit kann keine Grenze eines Anbieters lockerer werden als heute; es kann nur langsamer werden.
+2. **Schlüssel der Adresse ist die Adresse, zu der `gateway` ohnehin verbindet** (`CheckedUrl.address`, aus der Prüfung vor jeder Anfrage). Keine zusätzliche Auflösung, kein neuer Cache (F1).
+3. **Gruppiert werden nur Hosts ohne eigene Zeile in `hosts.yaml`**, also gelistete Einträge auf den Vorgaben (Probe, Prüfung, Kachelroute, Abfrage, Linkprüfung, Dateiprüfung). Hosts mit eigener Zeile (S3, STAC-APIs, CKAN-Kataloge) bleiben je Host. Für gelistete Hosts hinter einem CDN gibt es eine Ausnahmeliste in `hosts.yaml`, anfangs leer (F2).
+4. **Grenze der Adresse:** Jede Anfrage bringt die Grenze ihres Hosts auf die Adresse mit; die Adresse verhält sich wie ein Host (F3). Bei 23 Brandenburger Hosts auf den Vorgaben heißt das: zusammen höchstens 1 Verbindung und 1 s Abstand in der Probe statt 23 und rund 150 Anfragen in der Minute (A13 §8.2a).
+5. **Geteilt wird, wie der Host heute geteilt wird:** über Postgres, wo der Aufrufer einen Koordinator hat (alle Schritte von `discovery`, Kachelroute und Abfrage), sonst im Prozess. Neu in Postgres ist ein Schlüssel `addr:<adresse>` in den bestehenden Tabellen, ohne Migration (F5).
+6. **Zwei PRs:** PR 1 `gateway`, `ReadSlots` und Koordinator; PR 2 die Aufrufer (Politiken, Budget je Adresse, `hosts.yaml`, Infoseite). **Vor M6-16**, das ebenfalls `gateway` ändert. Die Aufträge des `worker` werden hier **nicht** an `hosts.yaml` gebunden (F7).
+7. **Zählung:** `local-check`-Block `takt-adresse-zaehlung` (§6) liest nur `protokoll.txt` des letzten Harvest-Laufs und löst die Hostnamen daraus im Container über `gateway.resolve_host` auf (F9). Ausgabe nur Zahlen; Hostnamen je Gruppe in einer eigenen Datei nur für Otto (F10).
+
+## 1. Ausgangslage [P]
+
+### 1.1 Wo heute Grenzen gelten
+
+| Weg | Grenze aus | Takt, Plätze, Unterbrecher | geteilt über | Hosts |
+|---|---|---|---|---|
+| Harvest der Kataloge, Register, Health-Check, `materialize` | `hosts.yaml` | je Host | Postgres (`source_gateway`, `PostgresHostCoordinator`) | alle mit eigener Zeile |
+| Anzeige-Lauf: Probe, Prüfung der Kacheln, Probeanfrage, Nachprobe `info` (`display_run.display_policy`) | Vorgaben (Probe 1 Verbindung, Prüfung 2; 1 s Abstand) und `hosts.yaml` | je Host | Postgres | gelistete, fast alle ohne Zeile |
+| Linkprüfung, Dateiprüfung (`linkcheck.link_policy`, `propose.file_policy`) | Vorgaben | je Host | Postgres | gelistete |
+| Kachelroute und Abfrage (`map_image_route`, `readers.mapimage.map_image_policy`) | 2 Verbindungen, kein Abstand; Abfrage eigener Schlüssel `<host>.info.invalid` mit 1 s | je Host | Postgres | gelistete |
+| Kacheln und Suche voller Einträge (`api`, `tiler`, `policy_from_registry`) | `hosts.yaml`, geteilt durch `EARTHX_SOURCE_INSTANCES` | Platz je Prozess (`ReadSlots`), kein Abstand | im Prozess | volle Einträge |
+| Direkte Rasterblöcke (A14) im `tiler` über GDAL | Vorgaben | Platz je Prozess (`ReadSlots`) | im Prozess | gelistete |
+| Pyramidenbau, Download- und Wandel-Aufträge (`jobs`) | `hosts.yaml` bzw. 1 Verbindung, 1 s | je Host | Postgres über den Aufseher (`jobs.source_hosts`) | volle bzw. gelistete |
+| Aufträge des `worker` (Ausschnitte, Berechnungen; `read_access_for`) | Vorgabe der `Policy`: 6 je Host und Auftrag | keiner | keiner | volle (M6-11 §9) |
+
+### 1.2 Was schon da ist
+
+- `check_url` löst vor **jeder** Anfrage auf und gibt alle Adressen zurück; der Client verbindet zu `addresses[0]` und löst nicht ein zweites Mal auf (`checks.py`, `client.py`). Die Adresse jeder Anfrage ist also bekannt, ohne zusätzliche Auflösung.
+- `CachingResolver` (5 s, `resolver.py`) in `api`, `tiler` und `readers.access`; `discovery` löst je Anfrage über das System auf.
+- `Gateway.address_load()` zählt seit A13a je (Adresse, Host, Minute), nur im Speicher; der Anzeige-Lauf gibt daraus drei Zahlen aus (`display_load.py`, `anzeige.md`).
+- Ein Pool je Host (wegen `421`, A3) bleibt unverändert.
+- Die Zeilen in `earthx_source_host` nennen heute nur Hosts; der Kommentar der Migration 022 sagt ausdrücklich „never … an address“.
+
+### 1.3 Befund aus A13 [M]
+
+23 Hosts `www.geoportal-*` auf einer Adresse, 256 Anfragen im Trockenlauf der Nachprobe, **147 in den dichtesten 60 s** (150 in einer Uhrzeitminute), bei 1 s Abstand je Host. Unterbrecher: bis alle Hosts einer ausgefallenen Adresse ruhen, gehen bis zu dreimal so viele Anfragen an sie wie Hosts darauf liegen (A13 §15.2).
+
+## 2. Stand der Technik
+
+| Aussage | Stand | Quelle |
+|---|---|---|
+| Apache Nutch: `fetcher.queue.mode` = `byHost` (Vorgabe), `byDomain` oder `byIP`; `fetcher.server.delay` 5 s und `fetcher.threads.per.queue` 1 gelten je Warteschlange. Bei `byIP` löst `FetchItem` jede URL einzeln auf (`InetAddress.getByName`), ohne eigenen Cache; was nicht auflöst, wird übersprungen | **geprüft** [S], Quelltext und `nutch-default.xml` auf GitHub, 05.12.2026 | `apache/nutch` `conf/nutch-default.xml`, `src/java/org/apache/nutch/fetcher/FetchItem.java` |
+| NUTCH-1713 „stellte auf IP um, weil viele Subdomains auf einem Server liegen“ | **nicht geprüft.** Die Seite des Issues war aus der Sitzung nicht erreichbar; Suchauszüge widersprechen sich (einer nennt eine Anwenderanfrage, um „mindestens eine Minute je Server“ einzuhalten). Das Issue steht in keinem der gelesenen Änderungsprotokolle; die Vorgabe von Nutch blieb `byHost` | `issues.apache.org/jira/browse/NUTCH-1713` (nicht erreicht) |
+| Scrapy: mit `CONCURRENT_REQUESTS_PER_IP` > 0 gelten Grenze und `DOWNLOAD_DELAY` je IP statt je Domain | **geprüft** [S] für Fassung 2.13.0 (`docs/topics/settings.rst`) | `scrapy/scrapy` Tag 2.13.0 |
+| Scrapy bestimmt die IP aus seinem DNS-Cache (`dnscache`, ohne TTL, Größe `DNSCACHE_SIZE`); ohne Eintrag bleibt der Hostname der Schlüssel | **geprüft** [S], Quelltext `core/downloader/__init__.py`, `resolver.py` | `scrapy/scrapy` master |
+| Scrapy 2.14.0 (05.01.2026) erklärt `CONCURRENT_REQUESTS_PER_IP` für veraltet („use `CONCURRENT_REQUESTS_PER_DOMAIN` instead“); ob es später entfernt wurde, ist offen | **geprüft** [S] (Release Notes) | `scrapy/scrapy` `docs/news.rst` |
+| Heritrix: `IPQueueAssignmentPolicy` ordnet nach Ziel-IP, ohne IP wie nach Hostname | **geprüft** [S] | `internetarchive/heritrix3` |
+| Eine Crawler-Doku, die ausdrücklich vor Drosselung je IP hinter CDNs warnt | **nicht geprüft**; nur indirekte Hinweise aus Suchauszügen | — |
+
+**Folgerung [A]:** Die Werkzeuge kennen den Takt je IP als **Ersatz** für den Takt je Host (eine Warteschlange je IP). Hier kommt er **dazu**, weil `Crawl-delay` und `robots.txt` je Host gelten (RFC 9309) und der Host als Einheit für Unterbrecher und Schutz je Host bleibt. Dass Scrapy die Einstellung zurückzieht, spricht dafür, sie nicht pauschal für alle Hosts zu setzen (§3.3).
+
+## 3. Entwurf
+
+### 3.1 Zwei Stufen: Host und Adresse
+
+- Eine Anfrage an einen gruppierten Host (§3.3) nimmt nacheinander: Platz des Hosts, Platz der Adresse, Takt des Hosts, Takt der Adresse. Sie gibt beide Plätze am Ende zurück, auch nach Fehler oder Abbruch.
+- Reihenfolge der Plätze fest (erst Host, dann Adresse), damit sich zwei Anfragen nie gegenseitig blockieren.
+- Alles, was eine Anfrage ist, zählt: `robots.txt`, jeder Schritt einer Weiterleitung, jede Wiederholung.
+- Der Takt der Adresse wird wie der des Hosts reserviert und außerhalb der Sperre abgewartet (`_space`). Liegt der Takt der Adresse mehr als `MAX_SHARED_WAIT_S` (60 s) entfernt, ruht nicht der Host, sondern die Anfrage endet mit **`AddressBusy`** (Unterart von `HostResting`, eigener Grund `address_busy`); siehe §3.6.
+- Ohne Gruppe (Host mit eigener Zeile, Ausnahme, keine Gruppierung in der Politik) bleibt alles wie heute, Zeile für Zeile.
+
+### 3.2 Auflösung: wann, wie oft, welche Adresse (F1)
+
+- **Wann:** nur dort, wo `gateway` heute auflöst, vor jeder Anfrage in `check_url`. Keine neue Auflösung, kein eigener Gruppen-Cache.
+- **Wie oft:** wie heute: in `api`, `tiler` und `readers` über `CachingResolver` (5 s, kürzer als übliche TTL), in `discovery` je Anfrage über das System. Der Schlüssel folgt damit jeder Änderung im DNS nach höchstens 5 s.
+- **Welche Adresse:** die, zu der verbunden wird (`CheckedUrl.address` = `addresses[0]`). Die Last landet dort; ein Schlüssel aus einer anderen Adresse der Menge würde sie verfehlen.
+- **Mehrere Adressen je Name:** Ein Name mit Round Robin verteilt seine Anfragen über mehrere Schlüssel und bekommt so effektiv mehr; das sind meist größere Anlagen [A]. Ein Name mit einer Adresse (das Muster der Brandenburger Hosts nach A13) hat genau einen Schlüssel.
+- **IPv4 zuerst:** Auf dem Server haben alle Dienste außer `proxy` nur IPv4 (M6-11 §2, „Netze“), `getaddrinfo` sortiert unbrauchbare Ziele nach hinten [S, glibc nach RFC 3484/6724, nicht in der Sitzung geprüft]; der Schlüssel ist dort also eine IPv4. Kommt doch eine IPv6, ist der Schlüssel die volle Adresse (kein /64; Alternative in F1).
+
+### 3.3 Wer gruppiert wird: CDN und Shared Hosting (F2)
+
+Problem: Hinter einer CDN-Adresse liegen fremde Sites ohne gemeinsamen Server; sie sollen sich nicht gegenseitig ausbremsen. Hinter Shared Hosting liegt ein Server; dort ist das Bremsen gewollt. Am Namen lässt sich beides nicht unterscheiden (die 23 Brandenburger Hosts haben 23 verschiedene registrierbare Domains) [A].
+
+**Regel (Empfehlung):**
+
+1. Gruppiert wird nur, wo die `Policy` es verlangt (`group_by_address=True`). Das setzen die Politiken der Wege mit gelisteten Hosts (§4, PR 2); `policy_from_registry`, `source_gateway` für die Kataloge und alle anderen bleiben aus.
+2. Hosts mit eigener Zeile in `hosts.yaml` werden nie gruppiert: ihre Grenzen sind einzeln mit dem Anbieter abgestimmt, und dort liegen S3 und große APIs.
+3. Hosts (und ihre Subdomains) in der neuen Liste `address_separate` in `hosts.yaml` werden nie gruppiert. Sie ist anfangs leer; Otto trägt Hosts ein, wenn die Zählung (§6, `gruppen-hosts.txt`) eine CDN-Gruppe zeigt.
+
+**Fehlerrichtung:** Eine fälschlich gruppierte CDN-Adresse macht nur langsamer; eine fälschlich nicht gruppierte Adresse eines kleinen Servers belastet ihn wie heute. Die Regel irrt in die sichere Richtung.
+
+### 3.4 Grenze der Adresse, `Crawl-delay`, `Retry-After`, Unterbrecher (F3, F4)
+
+- **Grenze:** Jede Anfrage nimmt den Platz der Adresse mit der Verbindungszahl **ihres Hosts** und schiebt den Takt der Adresse um den Abstand **ihres Hosts** weiter. Bei Mitgliedern auf denselben Vorgaben ist das genau „die strengste der Mitglieder“; bei gemischten Mitgliedern hält jede Anfrage ihre eigene Grenze (eine Anfrage mit 1 Verbindung wartet, bis Platz 1 frei ist). So braucht kein Prozess eine Liste der Mitglieder.
+- **`Crawl-delay`:** gilt wie heute nur für den Takt seines Hosts (`max(Abstand, Crawl-delay)`); die Adresse übernimmt ihn nicht. `robots.txt` regelt den Host (RFC 9309), nicht den Server.
+- **`Retry-After`** (`429`, `503`): schiebt den Takt des Hosts **und** der Adresse; ein `429` eines Shared Hostings meint meist den ganzen Server bzw. unsere IP [A].
+- **Unterbrecher der Adresse:** zählt nur Fehler des Servers: keine Verbindung, Zeitüberschreitung, `429`, `502`, `503`, `504`. Ein `500` zählt nur für den Host (eine kaputte Site soll ihre 22 Nachbarn nicht pausieren). Schwelle, Pause und Verdopplung wie beim Host (3, 300 s, bis 3 600 s). Damit gehen an eine ausgefallene Adresse 3 Anfragen statt bis zu 3 × Zahl der Hosts.
+- **`421`:** wie heute nur ein neuer Pool des Hosts, kein Fehler, weder für Host noch Adresse.
+
+### 3.5 Teilen über Prozess und Postgres (F5)
+
+| Aufrufer | Host heute | Adresse neu |
+|---|---|---|
+| mit Koordinator (`discovery`, `map_image_route`) | `earthx_source_reserve`/`acquire`/`report` mit dem Host | dieselben Funktionen mit dem Schlüssel `addr:<adresse>`; gilt über alle Prozesse |
+| ohne Koordinator (`Gateway` ohne `coordinator`) | Abstand und Plätze im Objekt | ebenso im Objekt, eigener Zähler je Adresse |
+| `ReadSlots` im `tiler` (direkte Rasterblöcke, A14) | Platz je Host und Prozess | Platz je Adresse und Prozess; Anteil je Prozess wie beim Host (`instance_share`) (F11) |
+
+- `addr:` kann keinem Hostnamen gleichen (kein `:` in Namen), braucht keine Migration (`host text`), und die Abfrage (`<host>.info.invalid`) bleibt getrennt. Der Koordinator gibt den Schlüssel unverändert an die Funktionen; `normalize_host` gilt nur für Hosts.
+- Der Kommentar von Migration 022 und die Docstrings in `catalog/source_hosts.py` werden im PR nachgetragen („a row names a host or, as `addr:…`, an address; never a dataset or an AOI“). Eine Migration nur für den Kommentar entfällt; der Nachtrag steht in der README der Migrationen.
+- `jobs.source_hosts` (Aufseher) bleibt unverändert, solange F7 = 1 gilt.
+
+### 3.6 Planung der Läufe: Budget und Schutz je Host (F6)
+
+Heute nimmt der Anzeige-Lauf je Host so viele Einträge, wie bei dessen Abstand ins Budget passen (`display_queue.host_cap`, im 1-s-Takt 450 je Host). Mit einer Adresse für 23 Hosts passt das nicht mehr: Die Anfragen warten auf den Takt der Adresse, 32 parallele Blöcke stehen an einer Adresse an, und die Zeit läuft für alle anderen Hosts ab.
+
+**Empfehlung:**
+
+- `Gateway.address_of(host)` gibt der Planung die Adresse eines Hosts, über denselben Resolver und dieselbe Prüfung wie eine Anfrage, nur im Speicher. Der Anzeige-Lauf ruft sie einmal je Host vor der Auswahl auf und rechnet `host_cap` **je Adresse**: Die Einträge aller Hosts einer Adresse teilen sich, was bei einem Host ins Budget passt, reihum verteilt.
+- Ebenso begrenzt er die Blöcke in Arbeit je Adresse auf deren Plätze, damit `PARALLEL` (32) nicht an einer Adresse hängt.
+- `address_busy` ist wie `unchecked robots` ein Ergebnis ohne Antwort, das **nie** für den Schutz je Host oder Profil zählt (`adr/0039` §8.4 Regel 2; `adr/0033` §8.5 für die Linkprüfung) und keinen Versuch nach Regel 17 verbraucht. Der Eintrag kommt im nächsten Lauf wieder.
+- Linkprüfung und Dateiprüfung bekommen nur diese Regel, keine Planung je Adresse (ihre Mengen je Host sind klein) [A].
+
+### 3.7 Aufträge des `worker` (F7)
+
+Die Folgeaufgabe aus M6-11 §9 (Aufträge lesen ohne Grenze je Host, 6 Verbindungen je Host und Auftrag) betrifft **volle Einträge**, also Hosts mit eigener Zeile in `hosts.yaml`. Die werden nach §3.3 nicht gruppiert; die beiden Themen hängen nicht zusammen. Sie zu verbinden hieße, den Weg der Takte vom Kind über den Aufseher (`jobs.source_hosts`, B9) umzubauen, und das sprengt zwei PRs. **Empfehlung:** eigene Aufgabe nach PR 2, mit den Download- und Wandel-Aufträgen der Anzeige (A4, A14), die dann auch den Schlüssel der Adresse über die Leitung zum Aufseher geben. Für V7 ist sie keine Bedingung.
+
+### 3.8 Log und Ausgaben (F8)
+
+- **Nie** im Log, in einer Ausgabe, einer Fehlermeldung oder einem Bericht: Adresse, Schlüssel `addr:…`, ein Hash davon, AOI, Kennungen, `href`, signierte URLs.
+- Neu in der Zeile `gateway request` zwei Zahlen: `gateway_wait_ms` (Wartezeit auf Takt und Plätze von Host und Adresse, auf ganze ms) und `gateway_address_hosts` (wie viele Hosts dieser Prozess bisher auf derselben Adresse gesehen hat; `null` ohne Gruppe).
+- Öffnet der Unterbrecher einer Adresse, schreibt der Koordinator eine Zeile mit dem Host der auslösenden Anfrage, der Zahl der Hosts und der Pause, wie heute beim Host; nie die Adresse.
+- `AddressBusy` und der Grund `address_busy` nennen keinen Wert. Ein Test mit Fangwerten (Adresse der Attrappe, `addr:`-Schlüssel) verlangt, dass keiner davon in Log, Fehlertext, `display.json`, `anzeige.md` oder `linkcheck.json` steht.
+- Die Infoseite `/about/crawler` sagt in einem Satz, dass Hosts ohne eigene Zeile, die sich eine Adresse teilen, deren Grenze gemeinsam einhalten (Zahl per Test aus dem Code wie in M6-11 §3.1).
+
+### 3.9 Was sich nicht ändert
+
+- Keine Grenze eines Anbieters wird umgangen: Host-Grenzen, `robots.txt`, `Crawl-delay`, `Retry-After`, Unterbrecher je Host gelten unverändert; die Adresse kommt nur dazu.
+- `gateway` bleibt ohne Datenbank und ohne Fachliches (B8, B9): Ob gruppiert wird und welche Hosts ausgenommen sind, kommt mit der `Policy` herein.
+- Allowlist, Prüfung der Adressen (`check_addresses`), Pool je Host, `421`, User-Agent: unverändert.
+- Keine neue Auflösung außer `address_of` (eine je Host und Lauf in der Planung).
+
+## 4. Schnitt, Reihenfolge, Modell
+
+| PR | Inhalt | Größe [A] | Modell, Effort |
+|---|---|---|---|
+| **PR 1** `gateway` und Koordinator | `Policy`: `group_by_address`, `address_separate` (wie die Allowlist mit Subdomains), Prüfung der Werte; `Gateway`: Platz und Takt je Adresse mit und ohne Koordinator, `AddressBusy`, Unterbrecher-Regel §3.4, `Retry-After` auf beide, `address_of`, zwei Log-Felder; `ReadSlots`: Zähler je Adresse (F11); `catalog/source_hosts.py`: Schlüssel `addr:` durchreichen, Docstring; README der Migrationen. Tests §5.1 | ~150 Code, ~250 Tests | **Opus, high** (Eingriff in ein Sicherheitsmodul, Nebenläufigkeit über Postgres). Review mit `reviewer` (Opus, high) |
+| **PR 2** Aufrufer | `hosts.yaml`: Liste `address_separate` (leer) und Lader `catalog/hosts.py`; Politiken `display_policy`, `map_image_policy`, `link_policy`, `file_policy` setzen die Gruppierung, Ausnahmen = Hosts mit Zeile ∪ `address_separate`; Anzeige-Lauf plant je Adresse (§3.6); `address_busy` in den Ergebnissen und im Schutz; Infoseite und ihr Test; Nachträge §9. Tests §5.2 | ~150 Code, ~200 Tests, Doku | **Sonnet, high** (Umsetzung nach Plan); Review mit `reviewer` (Opus, high) |
+
+- **Reihenfolge:** PR 1 → PR 2 → Ottos Harvest → Block `takt-adresse-zaehlung` (§6) → V7 erfüllt. PR 2 ist auf PR 1 gestapelt.
+- **M6-16** (Logs ohne Kennungen) ändert ebenfalls `gateway` (`_log`, `log_paths` je Prozess, HMAC des Pfads). **M6-16 nach PR 1.** Grund: PR 1 ändert `_send`, `_attempt`, `_space` und fügt `_log` zwei Felder hinzu; M6-16 setzt seine Regel auf die fertige Zeile und prüft die neuen Felder gleich mit seinem Fangwert-Test. M6-16 kann parallel zu PR 2 laufen; PR 2 berührt den Kern von `gateway` nicht. Umgekehrt (M6-16 zuerst) ginge auch, verschiebt aber V7, und V7 ist eine Bedingung vor H8 (`docs/go-live.md` P6.6), M6-16 nicht.
+- **Danach:** Folgeaufgabe §3.7 (Aufträge des `worker`).
+
+## 5. Tests
+
+Keine Sitzung ruft eine Quelle ab (`adr/0002`). Alle Tests mit **Attrappe des Resolvers** (Funktion `host → Adressen`, über den bestehenden Parameter `resolve`) und Attrappe des Transports (`httpx.MockTransport`), Uhr und `sleep` injiziert; Koordinator-Tests gegen das Postgres der Sitzung (T-C).
+
+### 5.1 PR 1
+
+- Zwei Hosts auf einer Adresse, Abstand 1 s: die Starts liegen je Adresse 1 s auseinander; zwei Hosts auf zwei Adressen: nicht. Ebenso Plätze (1 bzw. 2).
+- Host mit Zeile, Host in `address_separate` (auch Subdomain), Politik ohne Gruppierung: kein Takt je Adresse (Gegenprobe: mit Gruppierung derselbe Fall rot).
+- `Crawl-delay` 5 s eines Hosts: sein Takt 5 s, die Adresse und der Nachbar 1 s.
+- `Retry-After` schiebt Host und Adresse; `500` dreimal: Host pausiert, Adresse nicht; Zeitüberschreitung dreimal über drei Hosts: Adresse pausiert, alle drei ruhen.
+- Adresse wechselt zwischen zwei Anfragen (Attrappe): die zweite nimmt den neuen Schlüssel.
+- Takt der Adresse > 60 s: `AddressBusy`, Host ruht nicht, nichts gesendet.
+- `robots.txt`, Weiterleitung und Wiederholung zählen auf die Adresse.
+- Abbruch während des Wartens auf den Platz der Adresse: der Platz des Hosts kommt zurück (kein Leck); Reihenfolge Host vor Adresse (kein Deadlock bei zwei Hosts, zwei Plätzen).
+- Fehlerhafte Eingaben: `address_separate` mit IP, leerem Namen, Muster mit `*`; `group_by_address` kein bool.
+- Zweckfremd: ein Aufrufer gibt einen Host `addr:1.2.3.4` an: `UrlRejected` vor jeder Auflösung.
+- Koordinator: zwei Gateways auf einer Verbindung des Sitzungs-Postgres teilen Takt und Plätze der Adresse; Schlüssel `addr:` landet unverändert in `earthx_source_host`.
+- Fangwerte: Adresse und `addr:`-Schlüssel stehen in keiner Logzeile und keinem Fehlertext.
+
+### 5.2 PR 2
+
+- Planung: 23 Hosts auf einer Adresse mit je 100 Blöcken bekommen zusammen `host_cap` eines Hosts, reihum; ein Host auf eigener Adresse daneben seinen vollen Anteil.
+- `address_busy` zählt nicht für den Schutz je Host und Profil und verbraucht keinen Versuch.
+- `hosts.yaml`: Lader lehnt `address_separate` mit IP, Duplikat, Host mit eigener Zeile ab; die Infoseite liest die neue Liste nicht aus (nur die Tabelle der Hosts).
+- Jede Politik der gelisteten Wege setzt die Gruppierung; `policy_from_registry` und die Kataloge nicht (Test über die Funktionen, die eine `Policy` bauen, wie M6-11 §3.1).
+
+### 5.3 In jeder Sitzung
+
+`ruff check backend`, `lint-imports --config .importlinter`, die geänderten Testdateien, `backend/tests/test_module_boundaries.py`; die volle Suite prüft die CI.
+
+## 6. Zählung für Otto: `takt-adresse-zaehlung`
+
+**Wozu:** die höchste Last je Adresse und Minute aus dem Protokoll eines echten Harvest-Laufs, für alle Schritte des Laufs (nicht nur die Nachprobe wie A13). Einmal **jetzt** nach dem nächsten Harvest (Ausgangswert), einmal nach PR 2 (Abnahme von V7).
+
+**Was er tut:**
+
+- Er liest nur `protokoll.txt` des jüngsten Laufs in `earthx-ausgaben` (Ordnername `JJJJ-MM-TT_HHMM`), schreibgeschützt eingehängt. Er schreibt nur nach `$out`, nichts in die Datenbank, nichts ins Repo, startet keinen Dienst.
+- Er wertet die Zeilen `gateway request` aus: Host, Zeitpunkt, Dauer, Art (`gateway_kind`). Weil `harvest-cycle.ps1` jede Ausgabe auch in eine Datei je Schritt schreibt, liest er nur `protokoll.txt` (sonst zählte er doppelt).
+- **Auflösung (F9):** im Container mit dem Image des Harvest, über `earthx.gateway.resolve_host`, den Resolver von `gateway`; nur die Hostnamen aus dem Protokoll, je Host einmal, 16 zugleich. Es geht keine HTTP-Anfrage an eine Quelle. Die Adressen bleiben im Speicher des Containers. Einschränkung [A]: Er löst nach dem Lauf auf, nicht währenddessen; ein Host, dessen Adresse sich seitdem geändert hat, zählt zur neuen.
+- **Nicht im Protokoll:** Kacheln und Abfragen aus dem Browser (`api`) und Aufträge des `worker`; sie laufen nicht im Harvest-Lauf.
+
+**Ausgabe:**
+
+- `zaehlung.txt` (zum Weitergeben, nur Zahlen): Zeilen, Hosts, nicht auflösbare Hosts, Adressen, Adressen mit mindestens zwei Hosts; höchste Last je Host und je Adresse als Anfragen im Lauf, in einer Uhrzeitminute, in 60 s gleitend und gleichzeitig; Minuten mit mehr als 60 Anfragen an eine Adresse; die zehn Adressen mit der höchsten Last (Rang, Hosts, die vier Zahlen, Anfragen je Art).
+- `gruppen-hosts.txt` (**nur für Otto, nicht weitergeben**, F10): je Adresse mit mindestens zwei Hosts deren Rang aus `zaehlung.txt` und die Hostnamen, ohne Adresse. Daraus erkennt Otto CDN-Gruppen für `address_separate`.
+
+**Erwartet:** vor PR 1 etwa die Zahlen aus A13 (§1.3) oder höher, weil jetzt alle Schritte zählen. Nach PR 2: je Adresse gleichzeitig höchstens die Verbindungen eines Hosts (1 in der Probe, 2 in der Prüfung), Anfragen in 60 s je Adresse etwa wie je Host.
+
+Aufruf (Nummer dieses PR):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 525 -Name takt-adresse-zaehlung
+```
+
+<!-- local-check:takt-adresse-zaehlung -->
+```powershell
+# Takt je Adresse: hoechste Last je aufgeloester Adresse im letzten Harvest-Lauf, nur aus seinem protokoll.txt. Liest nur.
+$ErrorActionPreference = 'Continue'
+$utf8 = New-Object System.Text.UTF8Encoding $false
+$root = Split-Path -Parent $out
+$runs = @(Get-ChildItem -LiteralPath $root -Directory | Where-Object { $_.Name -match '^\d{4}-\d{2}-\d{2}_\d{4}$' -and (Test-Path -LiteralPath (Join-Path $_.FullName 'protokoll.txt')) } | Sort-Object Name)
+if ($runs.Count -eq 0) { throw 'Kein Harvest-Lauf mit protokoll.txt in earthx-ausgaben gefunden' }
+$run = $runs[$runs.Count - 1]
+Write-Host ('Lauf: ' + $run.Name + '; Hostnamen werden im Container ueber gateway.resolve_host aufgeloest ...')
+foreach ($name in @('zaehlung.txt', 'zaehlung.json', 'gruppen-hosts.txt', 'zaehlung.py')) {
+    Remove-Item -LiteralPath (Join-Path $out $name) -ErrorAction SilentlyContinue
+}
+$py = @'
+import collections, json, sys
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
+from earthx.gateway import AddressRejected, resolve_host
+
+rows = []
+with open('/lauf/protokoll.txt', encoding='utf-8', errors='replace') as f:
+    for line in f:
+        line = line.strip()
+        if not line.startswith('{') or 'gateway request' not in line:
+            continue
+        try:
+            d = json.loads(line)
+            end = datetime.fromisoformat(d['timestamp']).timestamp()
+        except (ValueError, KeyError, TypeError):
+            continue
+        if d.get('message') != 'gateway request' or not d.get('gateway_host'):
+            continue
+        took = float(d.get('gateway_duration_ms') or 0) / 1000.0
+        rows.append((d['gateway_host'], end - took, end, d.get('gateway_kind') or '-'))
+if not rows:
+    print('FEHLER keine Zeile gateway request im Protokoll')
+    sys.exit(2)
+
+def first(host):
+    try:
+        return resolve_host(host)[0]
+    except AddressRejected:
+        return None
+
+hosts = sorted({r[0] for r in rows})
+with ThreadPoolExecutor(16) as pool:
+    address = dict(zip(hosts, pool.map(first, hosts)))
+
+def load(items):
+    ends = sorted(e for _, e, _ in items)
+    minutes = collections.Counter(int(e // 60) for e in ends)
+    j = slide = 0
+    for i, e in enumerate(ends):
+        while ends[j] <= e - 60:
+            j += 1
+        slide = max(slide, i - j + 1)
+    now = most = 0
+    for _, step in sorted([(s, 1) for s, _, _ in items] + [(e, -1) for _, e, _ in items]):
+        now += step
+        most = max(most, now)
+    return {'requests': len(ends), 'minute': max(minutes.values()), 'sliding': slide, 'concurrent': most,
+            'minutes_over_60': sum(1 for n in minutes.values() if n > 60)}
+
+by_host = collections.defaultdict(list)
+by_address = collections.defaultdict(list)
+for host, start, end, kind in rows:
+    by_host[host].append((start, end, kind))
+    by_address[address[host] or 'host:' + host].append((start, end, kind))
+members = collections.defaultdict(set)
+for host in hosts:
+    members[address[host] or 'host:' + host].add(host)
+per_host = [load(v) for v in by_host.values()]
+groups = []
+for key, items in by_address.items():
+    entry = load(items)
+    entry['hosts'] = len(members[key])
+    entry['kinds'] = dict(collections.Counter(k for _, _, k in items).most_common())
+    groups.append((key, entry))
+groups.sort(key=lambda g: (g[1]['sliding'], g[1]['requests']), reverse=True)
+top = lambda values, field: max(v[field] for v in values)
+shared = [g for g in groups if g[1]['hosts'] >= 2]
+result = {
+    'lines': len(rows), 'hosts': len(hosts), 'unresolved': sum(1 for h in hosts if address[h] is None),
+    'addresses': len(groups), 'shared_addresses': len(shared), 'hosts_on_shared': sum(g[1]['hosts'] for g in shared),
+    'per_host': {f: top(per_host, f) for f in ('requests', 'minute', 'sliding', 'concurrent')},
+    'per_address': {f: top([g[1] for g in groups], f) for f in ('hosts', 'requests', 'minute', 'sliding', 'concurrent')},
+    'minutes_over_60': sum(g[1]['minutes_over_60'] for g in groups),
+    'top': [dict(rank=i + 1, **g[1]) for i, g in enumerate(groups[:10])],
+}
+text = [
+    'Zeilen gateway request: %d' % result['lines'],
+    'Hosts: %d, davon jetzt nicht aufloesbar: %d' % (result['hosts'], result['unresolved']),
+    'Adressen: %d, davon mit mindestens 2 Hosts: %d (zusammen %d Hosts)' % (
+        result['addresses'], result['shared_addresses'], result['hosts_on_shared']),
+    'Hoechste Last je Host: im Lauf {requests}, Uhrzeitminute {minute}, 60 s gleitend {sliding}, gleichzeitig {concurrent}'.format(**result['per_host']),
+    'Hoechste Last je Adresse: Hosts {hosts}, im Lauf {requests}, Uhrzeitminute {minute}, 60 s gleitend {sliding}, gleichzeitig {concurrent}'.format(**result['per_address']),
+    'Minuten mit mehr als 60 Anfragen an eine Adresse: %d' % result['minutes_over_60'],
+    'Die zehn Adressen mit der hoechsten Last (60 s gleitend), ohne Adresse:',
+]
+for t in result['top']:
+    kinds = ', '.join('%s %d' % kv for kv in t['kinds'].items())
+    text.append('  {rank}. Hosts {hosts}, im Lauf {requests}, Uhrzeitminute {minute}, 60 s {sliding}, gleichzeitig {concurrent}; '.format(**t) + kinds)
+with open('/aus/zaehlung.txt', 'w', encoding='utf-8') as f:
+    f.write('\n'.join(text) + '\n')
+with open('/aus/zaehlung.json', 'w', encoding='utf-8') as f:
+    json.dump(result, f, indent=1)
+with open('/aus/gruppen-hosts.txt', 'w', encoding='utf-8') as f:
+    f.write('Nur fuer Otto, nicht weitergeben: Hostnamen je Adresse mit mindestens 2 Hosts, Rang wie in zaehlung.txt.\n')
+    for i, (key, entry) in enumerate(groups):
+        if entry['hosts'] >= 2:
+            f.write('%d. %s\n' % (i + 1, ', '.join(sorted(members[key]))))
+print('\n'.join(text))
+'@
+[System.IO.File]::WriteAllText((Join-Path $out 'zaehlung.py'), $py, $utf8)
+$lauf = $run.FullName + ':/lauf:ro'
+$aus = $out + ':/aus'
+docker compose --profile harvest run --rm --no-deps -T --entrypoint python -v $lauf -v $aus harvest /aus/zaehlung.py 2>&1 | ForEach-Object { "$_" }
+$code = $LASTEXITCODE
+if ($code -ne 0) { throw "Zaehlung endete mit Exit-Code $code" }
+if (-not (Test-Path -LiteralPath (Join-Path $out 'zaehlung.txt'))) { throw 'zaehlung.txt fehlt' }
+```
+<!-- /local-check -->
+
+Erwartet: `zaehlung.txt` mit Zahlen, ohne Adresse und ohne Host; `gruppen-hosts.txt` mit Hostnamen, ohne Adresse, bleibt bei Otto. Exit-Code 0. Läuft nicht während eines Harvest (das Skript prüft `lauf.lock`). Die Python-Zeilen liegen nur als `zaehlung.py` in `$out`, nicht im Repo; ein Test der Auswertung kommt erst, wenn sie als Modul in den Code wandert (nicht Teil dieser Aufgabe).
+
+## 7. Fragen
+
+**F1 — Schlüssel und Auflösung?**
+1. Die Adresse, zu der verbunden wird, aus der Auflösung, die `gateway` vor jeder Anfrage ohnehin macht; Caches wie heute (5 s in `api`, `tiler`, `readers`; System in `discovery`); IPv6 mit voller Adresse **(Empfehlung)**
+2. Ein eigener Cache der Gruppen (z. B. 300 s, wie Scrapys `dnscache`) mit der kleinsten IPv4 der Menge als Schlüssel: stabiler bei Round Robin, aber der Schlüssel kann von der Adresse der Verbindung abweichen
+3. wie 1, IPv6 nach /64 gruppiert
+
+**F2 — Welche Hosts werden gruppiert (CDN, Shared Hosting)?**
+1. Nur auf Wegen mit gelisteten Hosts und nur Hosts ohne eigene Zeile in `hosts.yaml`; dazu Ausnahmeliste `address_separate` in `hosts.yaml`, anfangs leer, Otto pflegt sie nach der Zählung **(Empfehlung)**
+2. Alle Hosts aller Wege, Ausnahmen nur über die Liste (auch S3 und Kataloge)
+3. Nur ausdrückliche Gruppen mit Namensmustern in `hosts.yaml` (z. B. `www.geoportal-*.de`), keine Auflösung; neue Fälle bleiben unerkannt
+4. CDN-Netze aus veröffentlichten Listen der Anbieter ausnehmen (müssten regelmäßig abgerufen und gepflegt werden)
+
+**F3 — Welche Grenze gilt für eine Adresse?**
+1. Jede Anfrage bringt die Grenze ihres Hosts mit; bei Mitgliedern auf denselben Vorgaben ist das die strengste. Keine Liste der Mitglieder nötig **(Empfehlung)**
+2. Die strengste aller bekannten Mitglieder (braucht eine Tabelle Host → Adresse in Postgres)
+3. Ein fester Wert für alle Adressen in `display_rules.yaml` (z. B. 2 Verbindungen, 1 s)
+
+**F4 — Unterbrecher und `Retry-After` der Adresse?**
+1. Unterbrecher der Adresse nur für Fehler des Servers (keine Verbindung, Zeitüberschreitung, `429`, `502`–`504`), `500` nur für den Host; `Retry-After` schiebt Host und Adresse **(Empfehlung)**
+2. Unterbrecher der Adresse für dieselben Fehler wie beim Host
+3. Kein Unterbrecher der Adresse, nur Takt und Plätze
+
+**F5 — Steht die Adresse als Schlüssel in Postgres?**
+1. Ja, als `addr:<adresse>` in `earthx_source_host` und `earthx_source_lease`, ohne Migration; nie in Log, Ausgabe oder Bericht; Kommentar der Migration 022 im README nachgetragen. Die Adressen öffentlicher Server sind kein Personenbezug [A] **(Empfehlung)**
+2. Ein HMAC der Adresse mit einem gemeinsamen Schlüssel aller Dienste (neues Secret in `compose.env`, M6-06)
+3. Ein HMAC mit Tagesschlüssel wie M6-16 E2 (wartet auf M6-16; Takte beginnen täglich neu)
+
+**F6 — Wie plant der Lauf mit Adressen?**
+1. Anzeige-Lauf plant Budget und Blöcke in Arbeit je Adresse (`Gateway.address_of`, eine Auflösung je Host und Lauf); `address_busy` zählt nie für den Schutz und verbraucht keinen Versuch; Linkprüfung und Dateiprüfung nur diese Regel **(Empfehlung)**
+2. Nur die Regel für `address_busy`, Planung weiter je Host (Lauf hängt bei großen Gruppen bis zum Budget)
+3. Wie 1, auch für Linkprüfung und Dateiprüfung
+
+**F7 — Werden die Aufträge des `worker` in dieser Aufgabe an `hosts.yaml` gebunden?**
+1. Nein: eigene Aufgabe nach PR 2, zusammen mit dem Schlüssel der Adresse für die Download- und Wandel-Aufträge der Anzeige (Umbau des Wegs Kind → Aufseher); keine Bedingung für V7 **(Empfehlung)**
+2. Ja, in PR 2 (über 400 Zeilen, drei Module mehr)
+3. Ja, als dritter PR dieser Aufgabe
+
+**F8 — Was kommt ins Log?**
+1. Zwei Zahlen je Anfrage (`gateway_wait_ms`, `gateway_address_hosts`); bei der Pause einer Adresse eine Zeile mit dem auslösenden Host und der Zahl der Hosts. Nie Adresse, Schlüssel oder Hash **(Empfehlung)**
+2. Nichts Neues
+3. Eine pseudonyme Kennung der Adresse (HMAC) je Zeile, um Gruppen im Log zu verfolgen (gegen „keine Hashes“)
+
+**F9 — Löst der Zählblock Namen auf, und ist das mit „nur über `gateway`“ vereinbar?**
+Nach meiner Lesart ja: Die Auflösung läuft durch `earthx.gateway.resolve_host`, also durch `gateway` selbst, und es geht keine HTTP-Anfrage an eine Quelle. Sie ist aber eine DNS-Anfrage je Host von deinem Rechner aus, außerhalb eines Laufs. Deshalb frage ich:
+1. Auflösen im Container über `gateway.resolve_host`, nur Hostnamen aus dem Protokoll, je Host einmal (Block in §6) **(Empfehlung)**
+2. Nicht auflösen: der Block zählt nur je Host und übernimmt die drei Zahlen aus `anzeige.md` (nur der Anzeige-Lauf)
+3. Auflösen mit `Resolve-DnsName` auf dem Rechner (nicht über `gateway`)
+
+**F10 — Hostnamen der Gruppen in der Zählung?**
+1. Eigene Datei `gruppen-hosts.txt`, nur Hostnamen, keine Adresse, nur für Otto (wie `info.txt` in A13) **(Empfehlung)**
+2. Nur Zahlen; CDN-Gruppen erst, wenn sie auffallen
+
+**F11 — Direkte Rasterblöcke im `tiler` (A14, GDAL, Platz je Prozess)?**
+1. `ReadSlots` bekommt einen Zähler je Adresse für gruppierte Hosts, Anteil je Prozess wie beim Host; in PR 1 **(Empfehlung)**
+2. Nicht in dieser Aufgabe; nur die Wege über den Client von `gateway`
+
+**F12 — Wo steht die Entscheidung als ADR?**
+1. Nachträge in `adr/0025` §6.2 (Abstand je Host) und `adr/0039` §8.4, mit PR 1 bzw. PR 2 **(Empfehlung)**
+2. Eigenes ADR 0044 „Takt je Adresse“ vor PR 1
+
+## 8. Risiken [A]
+
+- **CDN fälschlich gruppiert:** langsamer, nie mehr Last (§3.3). Gegenmittel `address_separate`; die Zählung zeigt Gruppen.
+- **Kachelroute für eine Gemeinde langsamer:** 2 Verbindungen je Adresse statt je Host. Heute ein Nutzer; mit vielen Nutzern zählt `busy` aus A13 §15.1 auch für Adressen. Nachsehen, wenn M6 Nutzerzahlen hat.
+- **Laufzeit:** Die rund 2 450 Brandenburger WMS aus A3 brauchen bei 1 s je Adresse und 8 Anfragen je Eintrag rund 5,4 h; mit Budget je Adresse sind das 6 Läufe statt einem. Das ist der Zweck.
+- **Round Robin:** Ein Name mit mehreren Adressen wird schwächer gebremst als einer mit einer (§3.2). Zeigt die Zählung so eine Gruppe mit hoher Last, F1 Option 2.
+- **DNS-Last der Planung:** eine Auflösung je Host und Lauf zusätzlich, bei Tausenden Hosts Tausende Anfragen an den Resolver von Docker; gleich viele wie die erste Anfrage je Host heute ohnehin [A].
+
+## 9. Dokumente, die sich bei der Umsetzung ändern
+
+| Dokument | Änderung | PR |
+|---|---|---|
+| `adr/0025` §6.2, `adr/0039` §8.4 | Nachtrag nach F12 | PR 1, PR 2 |
+| `KLAERUNGEN.md` B13 | Nachtrag: `hosts.yaml` hat die Liste `address_separate` (Hosts gelisteter Einträge, eine Zeile je Host gilt nur für `hosts`) | PR 2 |
+| `backend/earthx/catalog/migrations/README.md` | Schlüssel `addr:` in den Tabellen von 022 | PR 1 |
+| `deploy/proxy/about/crawler.html` | ein Satz zur Adresse (§3.8) | PR 2 |
+| `docs/go-live.md` V7 | „Takt je Adresse gebaut (PR 1 und PR 2 in `main`), Zählung nach dem nächsten Harvest“ | PR 2 |
+| `docs/plans/m6/m6-11-ausgehende-ip.md` §9 | Verweis auf die Folgeaufgabe §3.7 | PR 2 |
+| `docs/ENTSCHEIDUNGSLOG.md` | Antworten F1–F12; je PR eine Zeile | dieser PR und beide |
+
+## 10. Quellen
+
+**Im Repo (P):** wie „Grundlage“.
+
+**Extern (S):** `apache/nutch` (`conf/nutch-default.xml`, `src/java/org/apache/nutch/fetcher/FetchItem.java`, `CHANGES.md`) und `scrapy/scrapy` (`docs/topics/settings.rst` Tag 2.13.0, `docs/news.rst`, `scrapy/core/downloader/__init__.py`, `scrapy/resolver.py`), `internetarchive/heritrix3` (`IPQueueAssignmentPolicy.java`, Wiki „Processor Settings“), je über GitHub gelesen am 05.12.2026 (Subagent `researcher`). **Nicht erreicht:** `issues.apache.org` (NUTCH-1713), `docs.scrapy.org`; RFC 9309, RFC 3484/6724 und `gai.conf(5)` aus Vorwissen, nicht abgerufen.
