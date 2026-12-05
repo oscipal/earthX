@@ -9,8 +9,9 @@
 #
 # deploy: refuses a commit that is not on main or does not contain the running release; takes the lock of releases and, for the whole run, the shared lock of harvest runs, backups and reboots
 # exclusively; checks out <commit> from main, checks the secrets, pulls the five images by digest, starts Postgres and
-# checks its data checksums, dumps the database before a new migration (keeps two), runs pgstac-migrate and
-# catalog-load once, swaps the long-running services and waits for their health and for /health through the proxy.
+# checks its data checksums, dumps the database before a new migration (keeps two), gives Keycloak its role and
+# database (deploy/auth/db.sh), runs pgstac-migrate and catalog-load once, swaps the long-running services and waits
+# for their health and for /health through the proxy.
 # On a failure after the swap it returns to the release that ran before. rollback: to the release before the running
 # one. status: both releases. --probe-red, by hand only (refused over SSH): rolls the running release out again with
 # every step, recreating the services, then takes the health check as red and goes the real way back; expected exit 2,
@@ -37,8 +38,9 @@ SETTINGS=$SECRETS/compose.env
 DUMPS=$STATE/dumps
 KEEP_DUMPS=2
 # The services with `restart: unless-stopped` in compose.prod.yaml; backend/tests/test_deploy_release.py keeps both
-# the same. --no-deps on these keeps the one-shot steps from running a second time.
-LONG_RUNNING=(postgres api tiler worker harvester proxy)
+# the same. --no-deps on these keeps the one-shot steps from running a second time. A release before M6-17a has no
+# `auth`: `long_running` leaves out what the checkout does not define, so the way back to it works.
+LONG_RUNNING=(postgres api tiler worker harvester proxy auth)
 IMAGES=(postgres app worker search frontend)
 # A change under these paths between two releases is a new migration: a dump before it (adr/0042 §6.2, M5 = 2).
 MIGRATIONS=backend/earthx/catalog/migrations
@@ -245,18 +247,34 @@ health() {
   log "health via proxy: ok"
 }
 
+# defines SERVICE: whether compose.prod.yaml of the checkout defines SERVICE.
+defines() { grep -Eq "^  $1:( |\$)" "$CHECKOUT/compose.prod.yaml"; }
+
+# long_running: the services of LONG_RUNNING that compose.prod.yaml of the checkout defines, one per line.
+long_running() {
+  local service
+  for service in "${LONG_RUNNING[@]}"; do
+    if defines "$service"; then echo "$service"; fi
+  done
+}
+
 # activate COMMIT REF...: this release's checkout and images, the long-running services swapped, then health.
 activate() {
-  local commit=$1
+  local commit=$1 services
   shift
   git_co checkout --quiet --detach "$commit" || return 1
   use_images "$@"
   export EARTHX_RELEASE_COMMIT=$commit # the version in the User-Agent of the services (M6-11 Q8)
-  log "starting ${LONG_RUNNING[*]}"
+  mapfile -t services < <(long_running)
+  if [ "${#services[@]}" -eq 0 ]; then
+    log "compose.prod.yaml of $commit defines none of the long-running services"
+    return 1
+  fi
+  log "starting ${services[*]}"
   # A probe swaps images that are already running; recreating makes the swap and the way back real.
   local recreate=()
   [ "${probe:-0}" -eq 0 ] || recreate=(--force-recreate)
-  quiet dc up -d --wait --wait-timeout 300 --no-deps "${recreate[@]}" "${LONG_RUNNING[@]}" || {
+  quiet dc up -d --wait --wait-timeout 300 --no-deps "${recreate[@]}" "${services[@]}" || {
     log "a service did not become healthy (last.log)"
     return 1
   }
@@ -398,7 +416,9 @@ git_co checkout --quiet --detach "$new_commit" || fail_early "checkout failed"
 check_secrets "${new_refs[@]}" || fail_early "check-secrets.sh failed"
 
 for ref in "${new_refs[@]}"; do quiet docker pull --quiet "$ref" || fail_early "pull failed: $ref"; done
-quiet dc pull --quiet proxy || fail_early "pull of the proxy failed"
+pulled=(proxy)
+if defines auth; then pulled+=(auth); fi
+quiet dc pull --quiet "${pulled[@]}" || fail_early "pull failed: ${pulled[*]}"
 
 postgres_started=1
 quiet dc up -d --wait --wait-timeout 300 --no-deps postgres || fail_early "postgres did not become healthy (last.log)"
@@ -412,6 +432,12 @@ schema_newer=0
 if [ "$have_current" -eq 1 ] && [ "$probe" -eq 0 ] && new_migration "$cur_commit" "$new_commit"; then
   schema_newer=1
   dump "$new_commit" || fail_early "no dump, no release"
+fi
+
+# M6-17a: the role and the database of Keycloak, and the role's password again after a restore (deploy/auth/db.sh).
+if defines auth; then
+  log "auth-db"
+  quiet dc exec -T postgres bash -s <"$CHECKOUT/deploy/auth/db.sh" || fail_early "the database of Keycloak failed (last.log)"
 fi
 
 log "pgstac-migrate, catalog-load"

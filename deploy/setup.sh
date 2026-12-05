@@ -311,12 +311,16 @@ usermod -aG docker "$SERVICE_USER"
 note "Docker $(docker version --format '{{.Server.Version}}'), Compose $compose"
 
 # --- 10. Egress and ingress of containers: DOCKER-USER ----------------------------------------------------------
-step "10/12 containers: no private networks, from outside only 80 and 443 (DOCKER-USER)"
+step "10/12 containers: no private networks, inbound only 80 and 443, Keycloak out only to the relay (DOCKER-USER)"
 put /usr/local/sbin/earthx-docker-user 0755 <"$HERE/firewall/docker-user.sh" || true
 put /etc/systemd/system/earthx-docker-user.service 0644 <"$HERE/systemd/earthx-docker-user.service" || true
+# M6-17a (I13): the relay's allows for Keycloak follow its addresses every 15 minutes.
+put /etc/systemd/system/earthx-auth-egress.service 0644 <"$HERE/systemd/earthx-auth-egress.service" || true
+put /etc/systemd/system/earthx-auth-egress.timer 0644 <"$HERE/systemd/earthx-auth-egress.timer" || true
 systemctl daemon-reload
 systemctl enable -q earthx-docker-user.service
 systemctl restart earthx-docker-user.service || die "DOCKER-USER not set: journalctl -u earthx-docker-user"
+systemctl enable -q --now earthx-auth-egress.timer
 
 # --- 11. RAID and disks -----------------------------------------------------------------------------------------
 step "11/12 monitoring: RAID and SMART events (tag earthx-hw), monthly RAID check, journal 14 days, watcher"

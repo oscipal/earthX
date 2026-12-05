@@ -11,6 +11,7 @@ import ipaddress
 import re
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -24,6 +25,8 @@ REBOOT = DEPLOY / "maintenance" / "reboot-if-needed.sh"
 REBOOT_TIMER = DEPLOY / "systemd" / "earthx-reboot.timer.in"
 FIREWALL_UNIT = DEPLOY / "systemd" / "earthx-firewall.service"
 DOCKER_USER_UNIT = DEPLOY / "systemd" / "earthx-docker-user.service"
+AUTH_EGRESS_UNIT = DEPLOY / "systemd" / "earthx-auth-egress.service"
+AUTH_EGRESS_TIMER = DEPLOY / "systemd" / "earthx-auth-egress.timer"
 CHECK_SECRETS = DEPLOY / "check-secrets.sh"
 RELEASE = DEPLOY / "release.sh"
 SHIP = DEPLOY / "ship.sh"
@@ -33,7 +36,10 @@ PROBE = DEPLOY / "backup" / "probe-bucket.sh"
 WATCH = DEPLOY / "monitoring" / "watch.sh"
 HEARTBEAT = DEPLOY / "monitoring" / "heartbeat.sh"
 HARVEST = DEPLOY / "harvest-cycle.sh"
-SCRIPTS = [SETUP, DOCKER_USER, HW_EVENT, REBOOT, CHECK_SECRETS, RELEASE, SHIP, BACKUP, PG_STEPS, PROBE, WATCH, HEARTBEAT, HARVEST]
+AUTH_START = DEPLOY / "auth" / "start.sh"
+AUTH_DB = DEPLOY / "auth" / "db.sh"
+SCRIPTS = [SETUP, DOCKER_USER, HW_EVENT, REBOOT, CHECK_SECRETS, RELEASE, SHIP, BACKUP, PG_STEPS, PROBE, WATCH, HEARTBEAT, HARVEST,
+           AUTH_START, AUTH_DB]
 
 
 def text(path: Path) -> str:
@@ -92,10 +98,14 @@ PUBLIC_HOSTS = {
     "s3.$REGION.scw.cloud",
     # The way back of the watcher's critical findings (M6-09, P11 = 1); the topic is a secret on the server.
     "ntfy.sh",
+    # The namespace of the SVG logo in Keycloak's theme (M6-17a); never requested.
+    "www.w3.org",
 }
+# Data of others, checked by its hash (backend/tests/test_deploy_auth.py): the list of common passwords (M6-17a K7).
+NOT_OURS = {DEPLOY / "auth" / "blacklist" / "10k-most-common.txt"}
 
 
-@pytest.mark.parametrize("path", sorted(DEPLOY.rglob("*.*")), ids=lambda p: p.name)
+@pytest.mark.parametrize("path", sorted(set(DEPLOY.rglob("*.*")) - NOT_OURS), ids=lambda p: p.name)
 def test_no_address_host_name_or_secret_of_ours(path: Path) -> None:
     body = text(path)
     # A shell variable (`https://$domain/health` in release.sh, M6-07) or a value of a template (`{{ $domain | html }}`
@@ -225,14 +235,18 @@ def test_the_docker_user_unit_follows_every_start_of_docker() -> None:
         assert line in unit, line
 
 
-def _in_namespace(script: str) -> subprocess.CompletedProcess[str]:
+def _in_namespace(script: str, **env: str) -> subprocess.CompletedProcess[str]:
     if not shutil.which("unshare") or not shutil.which("iptables"):
         pytest.skip("unshare or iptables is not installed")
     probe = subprocess.run(["unshare", "-rn", "iptables", "-w", "-n", "-L", "FORWARD"], capture_output=True)
     if probe.returncode != 0:
         pytest.skip("no network namespace without root here")
-    return subprocess.run(["unshare", "-rn", "bash", "-c", script], capture_output=True, text=True,
-                          env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "SCRIPT": str(DOCKER_USER)})
+    # unshare -rn shares the file system: the status file goes to a directory of its own, never to a system path.
+    with tempfile.TemporaryDirectory() as status_dir:
+        return subprocess.run(["unshare", "-rn", "bash", "-c", script], capture_output=True, text=True,
+                              env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "SCRIPT": str(DOCKER_USER),
+                                   "EARTHX_AUTH_SETTINGS": "/nonexistent",
+                                   "EARTHX_AUTH_STATUS": f"{status_dir}/status", **env})
 
 
 DOCKERS_JUMP = "for t in iptables ip6tables; do $t -N DOCKER-USER; $t -A FORWARD -j DOCKER-USER; done; "
@@ -245,6 +259,7 @@ def test_docker_user_in_a_namespace_gives_the_same_chain_twice() -> None:
     first, second, egress_v6 = (part.strip().splitlines() for part in run.stdout.split("=="))
     assert first == second
     assert first[1] == "-A DOCKER-USER -m conntrack --ctstate RELATED,ESTABLISHED -j RETURN"
+    assert first[2] == "-A DOCKER-USER -i br-earthx-kc -j EARTHX-AUTH", "Keycloak's network before the general rules"
     assert first[-1] == "-A DOCKER-USER -j DROP"
     assert "-A DOCKER-USER -i br-+ -j EARTHX-EGRESS" in first
     assert "-A DOCKER-USER -p tcp -m conntrack --ctorigdstport 443 -j RETURN" in first
@@ -256,6 +271,136 @@ def test_docker_user_fails_when_docker_does_not_jump_to_the_chain() -> None:
     run = _in_namespace('bash "$SCRIPT"')
     assert run.returncode != 0
     assert "does not jump to DOCKER-USER" in run.stderr
+
+
+# --- Keycloak's way out: only the SMTP relay (M6-17a, KLAERUNGEN B8 I13) -----------------------------------------
+
+class Relay:
+    """docker-user.sh in a namespace with compose.env, a stand-in for getent and the status file under tmp_path."""
+
+    def __init__(self, tmp_path: Path) -> None:
+        self.dir = tmp_path
+        bin_dir = tmp_path / "bin"
+        bin_dir.mkdir()
+        getent = bin_dir / "getent"
+        getent.write_text('#!/bin/sh\n[ "$1 $2" = "ahostsv4 relay.example.test" ] && cat "$ANSWER"\n')
+        getent.chmod(0o755)
+        self.settings = tmp_path / "compose.env"
+        self.answer = tmp_path / "answer"
+        self.status = tmp_path / "status"
+        self.settings.write_text('EARTHX_DOMAIN=example.test\nEARTHX_SMTP_HOST="relay.example.test"\n')
+        self.answer.write_text("")
+
+    def run(self, script: str) -> subprocess.CompletedProcess[str]:
+        return _in_namespace(DOCKERS_JUMP + script, PATH=f"{self.dir / 'bin'}:/usr/sbin:/usr/bin:/sbin:/bin",
+                             EARTHX_AUTH_SETTINGS=str(self.settings), EARTHX_AUTH_STATUS=str(self.status),
+                             ANSWER=str(self.answer))
+
+    def resolves(self, *addresses: str) -> str:
+        """The script line that makes getent answer with these addresses, as getent ahostsv4 prints them."""
+        lines = "".join(f"{a} STREAM relay.example.test\\n{a} DGRAM\\n" for a in addresses)
+        return f'printf "{lines}" > "$ANSWER"; '
+
+
+@pytest.fixture
+def relay(tmp_path: Path) -> Relay:
+    return Relay(tmp_path)
+
+
+def _allows(listing: str) -> list[str]:
+    return [line for line in listing.splitlines() if line.startswith("-A EARTHX-AUTH ")]
+
+
+def test_keycloak_reaches_only_port_587_of_the_relays_public_addresses(relay: Relay) -> None:
+    relay.answer.write_text("203.0.113.5 STREAM relay.example.test\n203.0.113.5 DGRAM\n10.0.0.1 STREAM\n"
+                            "169.254.169.254 STREAM\n203.0.113.9 STREAM\n")
+    run = relay.run('bash "$SCRIPT" && iptables -S EARTHX-AUTH && echo == && ip6tables -S EARTHX-AUTH '
+                    '&& echo == && iptables -S EARTHX-AUTH-BLOCKED')
+    assert run.returncode == 0, run.stderr
+    v4, v6, blocked = run.stdout.split("==")
+    assert _allows(v4) == [
+        "-A EARTHX-AUTH -d 203.0.113.9/32 -p tcp -m tcp --dport 587 -j RETURN",
+        "-A EARTHX-AUTH -d 203.0.113.5/32 -p tcp -m tcp --dport 587 -j RETURN",
+        "-A EARTHX-AUTH -j EARTHX-AUTH-BLOCKED",
+    ]
+    assert _allows(v6) == ["-A EARTHX-AUTH -j EARTHX-AUTH-BLOCKED"], "auth-out has no IPv6: everything is rejected"
+    assert '--log-prefix "earthx-auth-blocked: "' in blocked and "-j REJECT" in blocked
+    assert "blocked address" in run.stderr
+    assert relay.status.read_text() == "relay=set\nallowed=2\n"
+    assert relay.status.stat().st_mode & 0o777 == 0o644
+    for secret in ("relay.example.test", "203.0.113", "10.0.0.1"):
+        assert secret not in run.stdout.split("-N EARTHX-AUTH")[0] + run.stderr, secret
+
+
+def test_the_refresh_adds_new_addresses_before_it_drops_old_ones(relay: Relay) -> None:
+    run = relay.run(relay.resolves("203.0.113.5", "203.0.113.9") + 'bash "$SCRIPT" >/dev/null && '
+                    + relay.resolves("203.0.113.9", "203.0.113.7")
+                    + 'bash -x "$SCRIPT" --relay 2>"$ANSWER.trace" >/dev/null && iptables -S EARTHX-AUTH '
+                    '&& echo == && grep -E "iptables -w -[ID] EARTHX-AUTH" "$ANSWER.trace"')
+    assert run.returncode == 0, run.stderr
+    chain, trace = run.stdout.split("==")
+    assert _allows(chain) == [
+        "-A EARTHX-AUTH -d 203.0.113.7/32 -p tcp -m tcp --dport 587 -j RETURN",
+        "-A EARTHX-AUTH -d 203.0.113.9/32 -p tcp -m tcp --dport 587 -j RETURN",
+        "-A EARTHX-AUTH -j EARTHX-AUTH-BLOCKED",
+    ]
+    steps = trace.strip().splitlines()
+    assert len(steps) == 2 and "-I EARTHX-AUTH 1 -d 203.0.113.7" in steps[0] and "-D EARTHX-AUTH -d 203.0.113.5" in steps[1]
+
+
+def test_the_refresh_leaves_the_rest_of_the_firewall_alone(relay: Relay) -> None:
+    run = relay.run(relay.resolves("203.0.113.5") + 'bash "$SCRIPT" >/dev/null && iptables -S DOCKER-USER > "$ANSWER.before" '
+                    '&& iptables -S EARTHX-EGRESS >> "$ANSWER.before" && bash "$SCRIPT" --relay >/dev/null '
+                    '&& iptables -S DOCKER-USER > "$ANSWER.after" && iptables -S EARTHX-EGRESS >> "$ANSWER.after" '
+                    '&& cmp "$ANSWER.before" "$ANSWER.after"')
+    assert run.returncode == 0, run.stdout + run.stderr
+
+
+@pytest.mark.parametrize("settings", ["", "EARTHX_SMTP_HOST=\n", "EARTHX_SMTP_HOST=relay.example.test;reboot\n",
+                                      "EARTHX_SMTP_HOST=unknown.example.test\n"],
+                         ids=["no-setting", "empty", "no-host-name", "unknown"])
+def test_without_a_resolvable_relay_keycloak_reaches_nothing(relay: Relay, settings: str) -> None:
+    relay.settings.write_text(settings)
+    run = relay.run(relay.resolves("203.0.113.5") + 'bash "$SCRIPT" >/dev/null && iptables -S EARTHX-AUTH')
+    assert run.returncode == 0, run.stderr
+    assert _allows(run.stdout) == ["-A EARTHX-AUTH -j EARTHX-AUTH-BLOCKED"]
+    assert relay.status.read_text().endswith("allowed=0\n")
+
+
+def test_the_relay_setting_is_read_as_text_never_run(relay: Relay) -> None:
+    marker = relay.dir / "ran"
+    relay.settings.write_text(f"EARTHX_SMTP_HOST=$(touch {marker})\ntouch {marker}\n")
+    run = relay.run('bash "$SCRIPT" >/dev/null')
+    assert run.returncode == 0, run.stderr
+    assert not marker.exists()
+
+
+@pytest.mark.parametrize("kind", ["directory", "link"])
+def test_the_status_file_never_replaces_anything_but_a_regular_file(relay: Relay, kind: str) -> None:
+    target = relay.dir / "target"
+    target.write_text("kept\n")
+    if kind == "directory":
+        relay.status.mkdir()
+    else:
+        relay.status.symlink_to(target)
+    run = relay.run('bash "$SCRIPT"')
+    assert run.returncode == 1 and "no regular file" in run.stderr
+    assert target.read_text() == "kept\n"
+    assert relay.status.is_dir() if kind == "directory" else relay.status.is_symlink()
+
+
+def test_the_refresh_needs_the_chains_and_takes_no_other_argument(relay: Relay) -> None:
+    missing = relay.run('bash "$SCRIPT" --relay')
+    assert missing.returncode == 1 and "EARTHX-AUTH is missing" in missing.stderr
+    wrong = relay.run('bash "$SCRIPT" --all')
+    assert wrong.returncode == 2 and "usage" in wrong.stderr
+
+
+def test_the_refresh_runs_every_15_minutes_after_the_docker_user_rules() -> None:
+    unit, timer = text(AUTH_EGRESS_UNIT), text(AUTH_EGRESS_TIMER)
+    assert "ExecStart=/usr/local/sbin/earthx-docker-user --relay" in unit
+    assert "Requisite=earthx-docker-user.service" in unit and "After=earthx-docker-user.service" in unit
+    assert "OnUnitActiveSec=15min" in timer and "WantedBy=timers.target" in timer
 
 
 # --- the required steps of setup.sh ------------------------------------------------------------------------------
@@ -360,6 +505,7 @@ def test_neither_nftables_service_nor_ufw_manages_the_firewall() -> None:
     '"ip6tables": true',
     "systemctl enable -q earthx-firewall.service",
     "systemctl enable -q earthx-docker-user.service",
+    "systemctl enable -q --now earthx-auth-egress.timer",
     'usermod -aG docker "$SERVICE_USER"',
     "passwd -l root",
     "mdadm bind9-dnsutils age",

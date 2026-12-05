@@ -1,0 +1,11 @@
+# Every 15 minutes (M6-17a K3 = 1): a change of the relay's addresses stops mail for at most that long.
+[Unit]
+Description=EarthX allows of the SMTP relay every 15 minutes
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=15min
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target

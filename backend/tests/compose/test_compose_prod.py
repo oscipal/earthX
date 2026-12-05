@@ -61,8 +61,8 @@ PROD = PROD_FILE["services"]
 WITHOUT_ENTRY: dict[str, str] = {}
 
 # Services of this overlay that docker-compose.yml does not have: the proxy of M6-04, the one with ports
-# (backend/tests/compose/test_proxy.py).
-OWN_SERVICES: frozenset[str] = frozenset({"proxy"})
+# (backend/tests/compose/test_proxy.py), and Keycloak of M6-17a (tests below).
+OWN_SERVICES: frozenset[str] = frozenset({"proxy", "auth"})
 
 # Garage is the local store only (adr/0012 K7, adr/0042 §9.1).
 REMOVED = {"objectstore", "objectstore-secrets", "objectstore-init"}
@@ -82,9 +82,10 @@ S3_SERVICES = {"api": "s3-api", "tiler": "s3-tiler", "worker": "s3-jobs"}
 S3_ENDPOINT = "https://fsn1.your-objectstorage.com"
 
 # AX42-1: 64 GB, 16 threads (adr/0042 §4.2). The long-running services, the proxy and the largest one-off step leave
-# this much for the system and the page cache outside the containers.
+# this much for the system and the page cache outside the containers. 8 GB until Keycloak's 2 GB came (adr/0043 §4.7
+# point 5: the sum of the limits rises from about 50 to 52 GB), which leave 7.5.
 HOST_MEMORY = 64 * 2**30
-HOST_RESERVE = 8 * 2**30
+HOST_RESERVE = 7 * 2**30
 HOST_THREADS = 16
 
 INTERPOLATION = re.compile(r"\$\{([^}]*)\}")
@@ -317,7 +318,7 @@ def test_every_reader_of_the_password_file_runs_as_root() -> None:
 def test_the_key_files_lie_outside_the_checkout() -> None:
     secrets = PROD_FILE["secrets"]
     keys = {f"{own}-{part}" for own in S3_SERVICES.values() for part in ("access-key", "secret-key")}
-    assert set(secrets) == keys | {"proxy-basic-auth", "postgres-password", "pgpass"}
+    assert set(secrets) == keys | {"proxy-basic-auth", "postgres-password", "pgpass", *AUTH_SECRETS}
     for name, entry in secrets.items():
         assert set(entry) == {"file"}, f"{name}: only a file, never an inline value"
         assert re.fullmatch(r"\$\{EARTHX_SECRETS_DIR:\?[^}]+\}/[a-z0-9-]+/[a-z_]+", entry["file"]), name
@@ -584,14 +585,40 @@ def test_a_mode_outside_the_bridges_is_caught(mode: str) -> None:
     assert _bypasses_the_egress_block(mode)
 
 
+# The one bridge with a name of its own: Keycloak's way out, which deploy/firewall/docker-user.sh lets out only to the
+# SMTP relay (M6-17a, KLAERUNGEN B8 I13). It starts with `br-`, so the general rules for `br-+` hold for it too.
+NAMED_BRIDGES = {"auth-out": "br-earthx-kc"}
+
+
+def _named_bridges(networks: dict[str, Any]) -> dict[str, str]:
+    found = {}
+    for name, network in networks.items():
+        options = (_plain(network) or {}).get("driver_opts") or {}
+        if "com.docker.network.bridge.name" in options:
+            found[name] = options["com.docker.network.bridge.name"]
+    return found
+
+
 def test_every_network_is_a_plain_bridge() -> None:
     networks = {**(yaml.safe_load(BASE_TEXT).get("networks") or {}), **(PROD_FILE.get("networks") or {})}
     assert "edge" in networks
     for name, network in networks.items():
         network = _plain(network) or {}
         assert network.get("driver", "bridge") == "bridge", name
-        assert "com.docker.network.bridge.name" not in (network.get("driver_opts") or {}), name
         assert not network.get("external"), name
+    assert _named_bridges(networks) == NAMED_BRIDGES
+    assert all(bridge.startswith("br-") for bridge in NAMED_BRIDGES.values())
+
+
+def test_the_firewall_knows_the_named_bridge() -> None:
+    script = (REPO / "deploy" / "firewall" / "docker-user.sh").read_text(encoding="utf-8")
+    assert f"AUTH_BRIDGE={NAMED_BRIDGES['auth-out']}\n" in script
+
+
+@pytest.mark.parametrize("bridge", ["earthx-kc", "br-other"])
+def test_another_named_bridge_is_caught(bridge: str) -> None:
+    networks = {**PROD_FILE["networks"], "auth-out": {"driver_opts": {"com.docker.network.bridge.name": bridge}}}
+    assert _named_bridges(networks) != NAMED_BRIDGES
 
 
 def test_the_markers_keep_unknown_tags_out() -> None:
@@ -602,3 +629,97 @@ def test_the_markers_keep_unknown_tags_out() -> None:
 def test_the_server_caps_display_files_at_300_gb() -> None:
     """F10 of the A4b plan (Otto, 03.12.2026): the base's 10 GB is the laptop's."""
     assert _environment("worker")["EARTHX_DISPLAY_STORE_CAP_GB"] == "300"
+
+
+# --- Keycloak (M6-17a, docs/plans/m6/m6-17a-idp-betrieb.md §3.1; adr/0043 §4.7) ----------------------------------
+
+AUTH = PROD["auth"]
+AUTH_SECRETS = {
+    "auth-db-password": "/run/secrets/auth-db-password",
+    "auth-admin-password": "/run/secrets/auth-admin-password",
+    "auth-smtp-password": "/run/secrets/auth-vault/earthx_smtp__password",
+}
+KEYCLOAK_IMAGE = re.compile(r"quay\.io/keycloak/keycloak:(\d+\.\d+\.\d+)@sha256:[0-9a-f]{64}")
+
+
+def _services_on(network: str) -> set[str]:
+    return {name for name, entry in PROD.items() if not isinstance(entry, Reset) and network in (entry.get("networks") or {})}
+
+
+def test_keycloak_runs_the_image_of_its_project_by_tag_and_digest() -> None:
+    """K10 = 1: quay.io, where Keycloak publishes it; Dependabot proposes each new version with both (K9)."""
+    assert "build" not in AUTH
+    assert KEYCLOAK_IMAGE.fullmatch(AUTH["image"]), AUTH["image"]
+
+
+@pytest.mark.parametrize("image", [
+    "quay.io/keycloak/keycloak:26.8.2",
+    "docker.io/keycloak/keycloak:26.8.2@sha256:" + "0" * 64,
+    "quay.io/keycloak/keycloak:latest@sha256:" + "0" * 64,
+])
+def test_an_image_without_digest_tag_or_from_elsewhere_is_caught(image: str) -> None:
+    assert not KEYCLOAK_IMAGE.fullmatch(image)
+
+
+def test_keycloak_has_its_limits_logs_restart_and_health_check() -> None:
+    assert _limits("auth") == {"memory": "2g", "cpus": "2"}
+    assert AUTH["logging"] == {"driver": "journald", "options": {"tag": "{{.Name}}"}}
+    assert AUTH["restart"] == "unless-stopped"
+    test = " ".join(AUTH["healthcheck"]["test"])
+    assert "/dev/tcp/127.0.0.1/9000" in test and "/health/ready" in test
+    assert AUTH["depends_on"] == {"postgres": {"condition": "service_healthy"}}
+
+
+def test_keycloak_starts_through_the_script_that_hands_it_the_passwords() -> None:
+    assert AUTH["entrypoint"] == ["bash", "/earthx/start.sh"]
+    assert "./deploy/auth/start.sh:/earthx/start.sh:ro" in AUTH["volumes"]
+    assert AUTH["tmpfs"] == ["/run/earthx-kc:mode=0700"]
+    # Root reads the files of `earthx` (mode 0600), as every reader of a secret here.
+    assert AUTH["user"] == "0"
+    assert not {"cap_drop", "userns_mode"} & set(AUTH)
+
+
+def test_keycloak_gets_its_secrets_as_files_and_no_value_in_the_environment() -> None:
+    assert _secret_targets("auth") == AUTH_SECRETS
+    env = AUTH["environment"]
+    assert not [key for key in env if SECRET_NAME.search(key) and not key.endswith("_FILE")]
+    assert env["KC_VAULT"] == "file"
+    assert AUTH_SECRETS["auth-smtp-password"].startswith(env["KC_VAULT_DIR"] + "/")
+    for source in AUTH_SECRETS:
+        assert re.fullmatch(r"\$\{EARTHX_SECRETS_DIR:\?[^}]+\}/auth(-vault)?/[a-z_]+", PROD_FILE["secrets"][source]["file"])
+
+
+def test_keycloak_lives_under_auth_of_the_public_name_behind_the_proxy() -> None:
+    env = AUTH["environment"]
+    assert re.fullmatch(r"https://\$\{EARTHX_DOMAIN:\?[^}]+\}/auth", env["KC_HOSTNAME"])
+    assert env["KC_HTTP_RELATIVE_PATH"] == "/auth"
+    assert env["KC_PROXY_HEADERS"] == "xforwarded"
+    assert env["KC_HOSTNAME_ADMIN"] == "http://localhost:18081/auth"
+    assert env["KC_DB"] == "postgres" and env["KC_DB_URL_DATABASE"] == env["KC_DB_USERNAME"] == "keycloak"
+    assert set(env) >= {"EARTHX_DOMAIN", "EARTHX_PUBLIC_NAME"}, "the placeholders of the realm file"
+
+
+def test_only_postgres_reads_the_password_of_the_role_besides_keycloak() -> None:
+    holders = {name for name, entry in PROD.items() if not isinstance(entry, Reset)
+               and "auth-db-password" in {s["source"] for s in entry.get("secrets") or []}}
+    assert holders == {"auth", "postgres"}
+    assert _secret_targets("postgres")["auth-db-password"] == AUTH_SECRETS["auth-db-password"]
+    for secret in ("auth-admin-password", "auth-smtp-password"):
+        assert [name for name, entry in PROD.items() if not isinstance(entry, Reset)
+                and secret in {s["source"] for s in entry.get("secrets") or []}] == ["auth"]
+
+
+def test_keycloak_reaches_postgres_and_the_proxy_without_a_way_out_and_leaves_alone() -> None:
+    networks = PROD_FILE["networks"]
+    assert networks["auth"] == {"internal": True}
+    assert _services_on("auth") == {"auth", "postgres", "proxy"}
+    assert _services_on("auth-out") == {"auth"}
+    assert set(AUTH["networks"]) == {"auth", "auth-out"}
+    assert "network_mode" not in AUTH
+    # Postgres keeps the default network, where api, tiler, the worker and the harvest reach it.
+    assert set(PROD["postgres"]["networks"]) == {"default", "auth"}
+
+
+def test_the_probe_runs_the_same_keycloak() -> None:
+    probe = yaml.safe_load((REPO / "deploy" / "auth" / "compose.probe.yaml").read_text(encoding="utf-8"))
+    assert probe["services"]["auth"]["image"] == AUTH["image"]

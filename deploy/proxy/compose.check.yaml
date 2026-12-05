@@ -3,7 +3,7 @@
 #   docker compose -f deploy/proxy/compose.check.yaml run --rm --no-deps check
 #
 # A project of its own, apart from the stack: one container of the image compose.prod.yaml pins, with the Caddyfile of
-# the checkout. The names api and tiler point at stand-ins inside the container; no port is published, nothing is read
+# the checkout. The names api, tiler and auth point at stand-ins inside the container; no port is published, nothing is read
 # from a database and nothing leaves the container.
 name: earthx-proxy-check
 
@@ -24,6 +24,7 @@ services:
     extra_hosts:
       - "api:127.0.0.2"
       - "tiler:127.0.0.3"
+      - "auth:127.0.0.4"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - ./check.sh:/check/check.sh:ro

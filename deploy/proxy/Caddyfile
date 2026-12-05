@@ -7,6 +7,7 @@
 # proxy of frontend/vite.config.ts; deploy/proxy/check.sh runs this file against stand-ins (plan §5). The page
 # /about/crawler (M6-11) reads EARTHX_PUBLIC_NAME, EARTHX_CRAWLER_AGENT, EARTHX_CONTACT and EARTHX_SERVER_NAME as well.
 # index.html of the frontend (M6, public name) reads EARTHX_PUBLIC_NAME: title and meta tags carry it without JavaScript.
+# The open paths of Keycloak under /auth/ go to the service `auth` (M6-17a).
 
 # F10 = 1: no full address of a visitor in any log; no query string (AOIs, search terms) and no request headers.
 (redacted) {
@@ -77,6 +78,22 @@
 		header Content-Type "text/html; charset=utf-8"
 		header Cache-Control "no-cache"
 		file_server
+	}
+
+	# Keycloak (M6-17a, adr/0043 §4.7; K4 = 1): outside only the realm earthx (login, OIDC, its discovery) and the
+	# static files of the theme; 404 for the rest of /auth/, the admin console, the realm master and /auth/.well-known/
+	# among it. Keycloak never sees a visitor's address: the header is dropped, so no IP lands in its sessions or logs
+	# (M6-14 K10); its lockout counts per account, the limits per address stay here (M6-12 §6.3).
+	@auth_public path /auth/realms/earthx/* /auth/resources/*
+	handle /auth/* {
+		handle @auth_public {
+			reverse_proxy auth:8080 {
+				header_up -X-Forwarded-For
+			}
+		}
+		handle {
+			respond 404
+		}
 	}
 
 	# The same paths as the proxy of the dev server (frontend/vite.config.ts), each with its subpaths.

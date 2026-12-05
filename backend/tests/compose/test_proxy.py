@@ -145,7 +145,7 @@ def handles(text: str) -> list[str]:
     return [h.strip() for h in re.findall(r"^\thandle( [^{]*)?\{", text, re.MULTILINE)]
 
 
-EXPECTED_HANDLES = ["/health", *STATIC_PAGES, "@api", "@tiler", ""]
+EXPECTED_HANDLES = ["/health", *STATIC_PAGES, "/auth/*", "@api", "@tiler", ""]
 
 
 def test_besides_them_only_the_health_check_the_static_pages_and_the_frontend() -> None:
@@ -162,7 +162,7 @@ NAME_ACTION = "{{ env `EARTHX_PUBLIC_NAME` | html }}"
 
 def test_the_pages_of_the_frontend_go_through_the_templates_but_its_assets_do_not() -> None:
     """The display name stands in title and meta tags of index.html, rendered per request (M6, public name)."""
-    block = _block(CADDYFILE, "\thandle {")
+    block = _block(CADDYFILE, "\n\thandle {")
     assert re.search(r"@page not path /assets/\*\n\s*templates @page\n", block)
     assert block.count("templates") == 1
     assert "header @page Cache-Control \"no-cache\"" in block, "a deploy reaches the browser at once"
@@ -216,7 +216,7 @@ def test_a_static_page_lies_outside_every_route_of_the_dev_server_and_the_proxy(
 @pytest.mark.parametrize(
     "change",
     [
-        ("\t\tfile_server\n\t}\n\n\t# The same paths", "\t\treverse_proxy api:8000\n\t}\n\n\t# The same paths"),
+        ("\t\tfile_server\n\t}\n\n\t# Keycloak", "\t\treverse_proxy api:8000\n\t}\n\n\t# Keycloak"),
         ("rewrite * /about/crawler.html", "rewrite * /about/{path}"),
         ("root * /var/www", "root * /"),
     ],
@@ -305,6 +305,54 @@ def test_text_is_compressed() -> None:
     assert re.search(r"^\tencode zstd gzip$", CADDYFILE, re.MULTILINE)
 
 
+# --- Keycloak under /auth/ (M6-17a, K4 = 1) ---------------------------------------------------------------------
+
+# The paths of Keycloak open to visitors: the realm earthx (login, OIDC endpoints, its discovery) and the static files of
+# the themes. Everything else under /auth/ answers 404: the admin console, the realm master, /auth/.well-known/.
+AUTH_PUBLIC = ["/auth/realms/earthx/*", "/auth/resources/*"]
+CHECK_SH = (REPO / "deploy" / "proxy" / "check.sh").read_text(encoding="utf-8")
+
+
+def _auth_block() -> str:
+    return _block(CADDYFILE, "\thandle /auth/* {")
+
+
+def test_only_the_realm_and_the_theme_files_reach_keycloak() -> None:
+    assert re.search(r"^\t@auth_public path (.+)$", CADDYFILE, re.MULTILINE)[1].split() == AUTH_PUBLIC
+    inner = [h.strip() for h in re.findall(r"^\t\thandle( [^{]*)?\{", _auth_block(), re.MULTILINE)]
+    assert inner == ["@auth_public", ""], "the open paths first, then 404 for the rest"
+    assert re.search(r"handle \{\s*respond 404\s*\}", _auth_block())
+    assert CADDYFILE.count("reverse_proxy auth:8080") == 1
+
+
+def test_keycloak_gets_no_address_of_a_visitor() -> None:
+    """M6-14 K10, T18: no IP in the sessions or logs of the IdP; Proto and Host stay for its URLs."""
+    proxy = _block(_auth_block(), "reverse_proxy auth:8080 {")
+    assert proxy.split() == ["header_up", "-X-Forwarded-For"]
+    assert "trusted_proxies" not in CADDYFILE, "a forwarded address of a visitor would be passed on"
+
+
+@pytest.mark.parametrize("path", ["/auth/realms/master/*", "/auth/admin/*", "/auth/.well-known/*", "/auth/*",
+                                  "/auth/realms/*"])
+def test_no_wider_path_is_open(path: str) -> None:
+    assert path not in AUTH_PUBLIC
+
+
+def test_auth_stays_behind_the_lock() -> None:
+    """K2 = 1: /auth/ is closed to visitors until the stage `accounts` of M6-12 (M6-17b)."""
+    locked = re.search(r"^\t@locked not path (.+)$", CADDYFILE, re.MULTILINE)[1].split()
+    assert not [path for path in locked if path.startswith("/auth")]
+
+
+def test_the_check_asks_every_open_and_closed_path_of_keycloak() -> None:
+    assert "$(paths auth_public)" in CHECK_SH
+    for path in ("/auth/admin/", "/auth/realms/master/", "/auth/.well-known/openid-configuration", "/auth/", "/authx"):
+        assert path in CHECK_SH, path
+    assert "xff=[] proto=[https] host=[localhost]" in CHECK_SH
+    assert "AUTH_STAND_IN=127.0.0.4:8080\n" in CHECK_SH and "http://$AUTH_STAND_IN {" in CHECK_SH
+    assert "admin off" in CHECK_SH
+
+
 # --- lock and log -----------------------------------------------------------------------------------------------
 
 
@@ -347,9 +395,11 @@ def test_every_log_drops_the_full_address_the_query_and_the_headers() -> None:
 
 
 def test_only_the_proxy_publishes_ports() -> None:
+    """Besides it only Keycloak's admin console, on the server's loopback for an SSH tunnel (M6-17a K6 = 1)."""
     published = {name: _effective(name, "ports", []) for name in (set(BASE) | set(PROD)) - REMOVED}
-    assert {name for name, ports in published.items() if ports} == {"proxy"}
+    assert {name for name, ports in published.items() if ports} == {"proxy", "auth"}
     assert PROD["proxy"]["ports"] == ["80:80", "443:443", "443:443/udp"]
+    assert PROD["auth"]["ports"] == ["127.0.0.1:18081:8080"]
     assert "network_mode" not in PROD["proxy"]
 
 
@@ -401,7 +451,7 @@ def test_the_check_runs_the_same_caddy_shut_off_from_everything() -> None:
     assert check["image"] == PROD["proxy"]["image"]
     assert check["network_mode"] == "none"
     assert "ports" not in check
-    assert check["extra_hosts"] == ["api:127.0.0.2", "tiler:127.0.0.3"]
+    assert check["extra_hosts"] == ["api:127.0.0.2", "tiler:127.0.0.3", "auth:127.0.0.4"]
     assert "./Caddyfile:/etc/caddy/Caddyfile:ro" in check["volumes"]
     # The CSP check derives the hosts from the source of the frontend (M6-12 Z13), read-only.
     assert "../../frontend/src:/check/frontend-src:ro" in check["volumes"]
@@ -412,10 +462,12 @@ def test_the_check_runs_the_same_caddy_shut_off_from_everything() -> None:
 
 def test_only_the_proxy_takes_visitors_over_ipv6() -> None:
     """L2 = 1: the proxy's gateway is the dual-stack network `edge`; every other service stays on IPv4 only."""
-    assert PROD_FILE["networks"] == {"edge": {"enable_ipv6": True}}
+    assert PROD_FILE["networks"]["edge"] == {"enable_ipv6": True}
+    assert [name for name, net in PROD_FILE["networks"].items() if (net or {}).get("enable_ipv6")] == ["edge"]
     networks = PROD["proxy"]["networks"]
-    assert set(networks) == {"edge", "default"}, "default reaches api and tiler"
-    assert networks["edge"]["gw_priority"] > (networks["default"] or {}).get("gw_priority", 0)
-    others = [name for name in (set(BASE) | set(PROD)) - REMOVED - {"proxy"} if "networks" in (PROD.get(name) or {})]
-    assert not others
+    assert set(networks) == {"edge", "default", "auth"}, "default reaches api and tiler, auth Keycloak (M6-17a)"
+    assert networks["edge"]["gw_priority"] > max((n or {}).get("gw_priority", 0) for k, n in networks.items() if k != "edge")
+    # Besides the proxy only Postgres and Keycloak have networks of their own (M6-17a; test_compose_prod.py).
+    others = {name for name in (set(BASE) | set(PROD)) - REMOVED - {"proxy"} if "networks" in (PROD.get(name) or {})}
+    assert others == {"postgres", "auth"}
     assert all("networks" not in entry for entry in BASE.values()), "a service of the base on another network"

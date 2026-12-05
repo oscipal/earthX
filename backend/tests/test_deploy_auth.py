@@ -1,0 +1,343 @@
+"""Keycloak in operation (M6-17a, docs/plans/m6/m6-17a-idp-betrieb.md; adr/0043): the files under `deploy/auth/`.
+
+The scripts run with stand-ins for `kc.sh` and `psql`; Keycloak itself runs only in the probe (plan §5). The realm and
+the theme are read as files.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import subprocess
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+AUTH = ROOT / "deploy" / "auth"
+START = AUTH / "start.sh"
+DB = AUTH / "db.sh"
+
+DB_VALUE = "d" * 40
+ADMIN_VALUE = "a" * 48
+
+
+def _stub(path: Path, body: str) -> Path:
+    path.write_text("#!/usr/bin/env bash\n" + body)
+    path.chmod(0o755)
+    return path
+
+
+# --- start.sh -----------------------------------------------------------------------------------------------------
+
+@pytest.fixture
+def box(tmp_path: Path) -> Path:
+    secrets = tmp_path / "secrets"
+    secrets.mkdir()
+    (secrets / "auth-db-password").write_text(DB_VALUE + "\n")
+    (secrets / "auth-admin-password").write_text(ADMIN_VALUE + "\n")
+    _stub(tmp_path / "kc.sh", 'printf "%s\\n" "$@" > "$OUT/args"; env > "$OUT/env"\n')
+    return tmp_path
+
+
+def _start(box: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    env = {"PATH": os.environ["PATH"], "OUT": str(box), "EARTHX_AUTH_SECRETS": str(box / "secrets"),
+           "EARTHX_AUTH_CONF_DIR": str(box / "conf"), "EARTHX_AUTH_KC": str(box / "kc.sh")}
+    return subprocess.run(["bash", str(START), *args], capture_output=True, text=True, env=env, check=False)
+
+
+def test_start_hands_both_passwords_to_keycloak_in_a_file_only_it_reads(box: Path) -> None:
+    result = _start(box, "--optimized-not-used")
+    assert result.returncode == 0, result.stderr
+    conf = box / "conf" / "keycloak.conf"
+    assert conf.read_text() == f"db-password={DB_VALUE}\nbootstrap-admin-password={ADMIN_VALUE}\n"
+    assert conf.stat().st_mode & 0o777 == 0o600
+    assert (box / "args").read_text().splitlines() == [
+        "start", f"--config-file={conf}", "--import-realm", "--optimized-not-used",
+    ]
+    seen = (box / "args").read_text() + (box / "env").read_text() + result.stdout + result.stderr
+    assert DB_VALUE not in seen and ADMIN_VALUE not in seen
+
+
+@pytest.mark.parametrize(("name", "value", "message"), [
+    ("auth-db-password", None, "auth-db-password: missing"),
+    ("auth-admin-password", None, "auth-admin-password: missing"),
+    ("auth-db-password", "", "auth-db-password: want 32 or more"),
+    ("auth-admin-password", "short0123", "auth-admin-password: want 32 or more"),
+    ("auth-db-password", "Z" * 40, "auth-db-password: want 32 or more"),
+    ("auth-db-password", "d" * 40 + "\nsecond-line", "auth-db-password: want 32 or more"),
+])
+def test_start_stops_before_keycloak_on_a_missing_or_malformed_secret(
+    box: Path, name: str, value: str | None, message: str,
+) -> None:
+    path = box / "secrets" / name
+    if value is None:
+        path.unlink()
+    else:
+        path.write_text(value)
+    result = _start(box)
+    assert result.returncode == 1
+    assert message in result.stderr
+    assert not (box / "args").exists(), "kc.sh must not start"
+    if value:
+        assert value not in result.stderr
+
+
+# --- db.sh --------------------------------------------------------------------------------------------------------
+
+@pytest.fixture
+def db_box(tmp_path: Path) -> Path:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    _stub(bin_dir / "psql", 'printf "%s\\n" "$@" > "$OUT/args"; cat > "$OUT/sql"; env > "$OUT/env"\n')
+    (tmp_path / "password").write_text(DB_VALUE + "\n")
+    return tmp_path
+
+
+def _db(db_box: Path, **env: str) -> subprocess.CompletedProcess[str]:
+    base = {"PATH": f"{db_box / 'bin'}:{os.environ['PATH']}", "OUT": str(db_box), "POSTGRES_USER": "platform_owner",
+            "POSTGRES_DB": "platform", "EARTHX_AUTH_DB_PASSWORD_FILE": str(db_box / "password")}
+    return subprocess.run(["bash", "-s"], stdin=DB.open(), capture_output=True, text=True, env={**base, **env},
+                          check=False)
+
+
+def test_db_gives_keycloak_its_role_and_database_and_reads_the_password_itself(db_box: Path) -> None:
+    result = _db(db_box)
+    assert result.returncode == 0, result.stderr
+    args = (db_box / "args").read_text().splitlines()
+    assert args == ["-X", "-q", "-v", "ON_ERROR_STOP=1", "-v", "platform=platform"]
+    env = (db_box / "env").read_text()
+    assert "PGUSER=platform_owner" in env and "PGDATABASE=platform" in env
+    sql = (db_box / "sql").read_text()
+    for needle in (
+        "\\set VERBOSITY sqlstate",
+        "SET log_min_error_statement = panic;",
+        "SET log_statement = 'none';",
+        "CREATE ROLE keycloak;",
+        "ALTER ROLE keycloak LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;",
+        '\\set value `cat "$EARTHX_AUTH_DB_PASSWORD_FILE"`',
+        "CREATE DATABASE keycloak OWNER keycloak;",
+        "REVOKE ALL ON DATABASE keycloak FROM PUBLIC;",
+        'REVOKE CONNECT ON DATABASE :"platform" FROM PUBLIC;',
+    ):
+        assert needle in sql, needle
+    # The settings that keep the value out of the server's log come before it is read.
+    assert sql.index("log_min_error_statement") < sql.index("\\set value")
+    assert sql.index("\\set value") < sql.index("\\unset value")
+    seen = "\n".join(args) + sql + env + result.stdout + result.stderr
+    assert DB_VALUE not in seen
+
+
+@pytest.mark.parametrize(("change", "message"), [
+    ({"EARTHX_AUTH_DB_PASSWORD_FILE": "/nonexistent/password"}, "password file of the role keycloak is missing"),
+    ({"POSTGRES_DB": "keycloak"}, "may not be named keycloak"),
+    ({"POSTGRES_USER": ""}, "POSTGRES_USER"),
+])
+def test_db_stops_before_psql_on_wrong_input(db_box: Path, change: dict[str, str], message: str) -> None:
+    result = _db(db_box, **change)
+    assert result.returncode != 0
+    assert message in result.stderr
+    assert not (db_box / "args").exists()
+
+
+@pytest.mark.parametrize("value", ["", "short0123", "Z" * 40, "d" * 40 + "\nmore"])
+def test_db_refuses_a_malformed_password_without_showing_it(db_box: Path, value: str) -> None:
+    (db_box / "password").write_text(value)
+    result = _db(db_box)
+    assert result.returncode == 1
+    assert "want 32 or more of 0-9a-f" in result.stderr
+    assert not (db_box / "args").exists()
+    if value:
+        assert value not in result.stderr
+
+
+# --- the realm earthx (plan §3.5) ---------------------------------------------------------------------------------
+
+REALM_FILE = AUTH / "realm" / "earthx-realm.json"
+REALM_TEXT = REALM_FILE.read_text(encoding="utf-8")
+REALM = json.loads(REALM_TEXT)
+# The only values the file takes from the environment of the service, through Keycloak's placeholders.
+PLACEHOLDERS = {"EARTHX_DOMAIN", "EARTHX_PUBLIC_NAME"}
+
+
+def _profile() -> dict[str, Any]:
+    (component,) = REALM["components"]["org.keycloak.userprofile.UserProfileProvider"]
+    assert component["providerId"] == "declarative-user-profile"
+    (config,) = component["config"]["kc.user.profile.config"]
+    return json.loads(config)
+
+
+def _client(client_id: str) -> dict[str, Any]:
+    (client,) = [c for c in REALM["clients"] if c["clientId"] == client_id]
+    return client
+
+
+def test_the_realm_reads_only_its_two_placeholders() -> None:
+    assert set(re.findall(r"\$\{([^}]*)\}", REALM_TEXT)) == PLACEHOLDERS
+    assert REALM["displayName"] == REALM["displayNameHtml"] == "${EARTHX_PUBLIC_NAME}"
+
+
+def test_the_realm_holds_no_secret_address_or_mail() -> None:
+    def keys(value: Any) -> list[str]:
+        if isinstance(value, dict):
+            return [*value, *(k for v in value.values() for k in keys(v))]
+        if isinstance(value, list):
+            return [k for v in value for k in keys(v)]
+        return []
+
+    assert not [k for k in keys(REALM) if k in {"secret", "password", "credentials", "smtpServer", "identityProviders"}]
+    assert not re.search(r"\b\d{1,3}(\.\d{1,3}){3}\b", REALM_TEXT)
+    assert "@" not in REALM_TEXT
+    hosts = set(re.findall(r"https?://([^/\"]+)", REALM_TEXT))
+    assert hosts == {"${EARTHX_DOMAIN}"}
+
+
+def test_nobody_registers_and_every_address_is_confirmed() -> None:
+    """Stage 2 of adr/0043 §5.2 (K5): Otto opens the registration with the stage `accounts` of M6-17b."""
+    assert REALM["registrationAllowed"] is False
+    assert REALM["verifyEmail"] is True
+    assert REALM["registrationEmailAsUsername"] is True and REALM["loginWithEmailAllowed"] is True
+    assert REALM["duplicateEmailsAllowed"] is False and REALM["editUsernameAllowed"] is False
+    assert REALM["resetPasswordAllowed"] is True and REALM["rememberMe"] is False
+
+
+def test_the_lockout_is_temporary_after_ten_failures() -> None:
+    """adr/0043 §7.3: 10 failures, then a wait from 1 to 15 minutes, counted over 12 hours."""
+    assert REALM["bruteForceProtected"] is True and REALM["permanentLockout"] is False
+    assert REALM["failureFactor"] == 10
+    assert (REALM["waitIncrementSeconds"], REALM["maxFailureWaitSeconds"]) == (60, 900)
+    assert REALM["maxDeltaTimeSeconds"] == 12 * 3600
+
+
+def test_the_password_policy() -> None:
+    rules = REALM["passwordPolicy"].split(" and ")
+    assert rules == ["length(12)", "notUsername", "notEmail", "passwordBlacklist(10k-most-common.txt)",
+                     "hashAlgorithm(argon2)"]
+
+
+def test_the_deadlines_of_links_and_sessions() -> None:
+    """adr/0043 §7.1, §7.3: confirmation 24 h, reset 30 min, session 30 min idle and 10 h at most."""
+    attributes = REALM["attributes"]
+    assert attributes["actionTokenGeneratedByUserLifespan.verify-email"] == "86400"
+    assert attributes["actionTokenGeneratedByUserLifespan.reset-credentials"] == "1800"
+    assert REALM["actionTokenGeneratedByUserLifespan"] == 1800
+    assert (REALM["ssoSessionIdleTimeout"], REALM["ssoSessionMaxLifespan"]) == (1800, 36000)
+    assert REALM["accessTokenLifespan"] == 300
+
+
+def test_no_events_are_kept_or_logged() -> None:
+    """The listener jboss-logging writes addresses into the log (adr/0043 T18)."""
+    assert REALM["eventsEnabled"] is False and REALM["adminEventsEnabled"] is False
+    assert REALM["adminEventsDetailsEnabled"] is False
+    assert REALM["eventsListeners"] == []
+
+
+def test_english_only_with_the_theme_of_the_platform() -> None:
+    """K1 = 1: the rule `interface texts English only` comes before adr/0043 §10."""
+    assert REALM["internationalizationEnabled"] is False
+    assert REALM["supportedLocales"] == ["en"] and REALM["defaultLocale"] == "en"
+    assert REALM["loginTheme"] == REALM["emailTheme"] == "earthx"
+
+
+def test_the_profile_holds_the_address_and_no_name() -> None:
+    profile = _profile()
+    assert [a["name"] for a in profile["attributes"]] == ["username", "email"]
+    assert "unmanagedAttributePolicy" not in profile, "no attribute outside the list"
+    assert "firstName" not in REALM_TEXT and "lastName" not in REALM_TEXT
+
+
+def test_the_client_of_api_takes_the_code_flow_with_pkce_to_one_address() -> None:
+    client = _client("earthx-api")
+    assert client["publicClient"] is False and "secret" not in client
+    assert client["standardFlowEnabled"] is True
+    assert client["implicitFlowEnabled"] is False and client["directAccessGrantsEnabled"] is False
+    assert client["serviceAccountsEnabled"] is False
+    assert client["redirectUris"] == ["https://${EARTHX_DOMAIN}/account/callback"]
+    assert client["attributes"]["pkce.code.challenge.method"] == "S256"
+    assert client["attributes"]["post.logout.redirect.uris"] == "https://${EARTHX_DOMAIN}/"
+    assert client["webOrigins"] == [] and client["fullScopeAllowed"] is False
+    assert REALM["scopeMappings"] == [{"client": "earthx-api", "roles": ["operator"]}]
+
+
+def test_the_admin_client_is_a_service_account_that_manages_users_only() -> None:
+    client = _client("earthx-admin-api")
+    assert client["serviceAccountsEnabled"] is True and "secret" not in client
+    assert client["standardFlowEnabled"] is False and client["directAccessGrantsEnabled"] is False
+    assert client["implicitFlowEnabled"] is False and client["redirectUris"] == []
+    (user,) = REALM["users"]
+    assert user["serviceAccountClientId"] == "earthx-admin-api"
+    assert user["clientRoles"] == {"realm-management": ["manage-users", "view-users"]}
+    assert "realmRoles" not in user and "credentials" not in user
+    assert [c["clientId"] for c in REALM["clients"]] == ["earthx-api", "earthx-admin-api"]
+
+
+def _flow(alias: str) -> list[tuple[str, str]]:
+    (flow,) = [f for f in REALM["authenticationFlows"] if f["alias"] == alias]
+    return [(e.get("flowAlias") or e["authenticator"], e["requirement"]) for e in flow["authenticationExecutions"]]
+
+
+def test_an_operator_logs_in_with_a_second_factor() -> None:
+    """adr/0043 I3 = 1, K6 = 1: passkey or TOTP for the role operator; voluntary passkeys for everyone else."""
+    assert REALM["browserFlow"] == "earthx browser"
+    assert _flow("earthx browser") == [("auth-cookie", "ALTERNATIVE"), ("earthx forms", "ALTERNATIVE")]
+    assert _flow("earthx forms") == [("auth-username-password-form", "REQUIRED"),
+                                     ("earthx operator second factor", "CONDITIONAL")]
+    assert _flow("earthx operator second factor") == [
+        ("conditional-user-role", "REQUIRED"), ("webauthn-authenticator", "ALTERNATIVE"), ("auth-otp-form", "ALTERNATIVE"),
+    ]
+    (config,) = REALM["authenticatorConfig"]
+    assert config == {"alias": "earthx operator", "config": {"condUserRole": "operator", "negate": "false"}}
+    assert [r["name"] for r in REALM["roles"]["realm"]] == ["operator"]
+    assert REALM["webAuthnPolicyPasswordlessPasskeysEnabled"] is True
+    assert REALM["webAuthnPolicyPasswordlessUserVerificationRequirement"] == "required"
+
+
+# --- theme and blacklist (plan §3.6, K7 = 1) ----------------------------------------------------------------------
+
+THEME = AUTH / "theme" / "earthx"
+BLACKLIST = AUTH / "blacklist" / "10k-most-common.txt"
+
+
+def test_the_theme_loads_nothing_from_elsewhere_and_runs_no_script() -> None:
+    files = [p for p in THEME.rglob("*") if p.is_file()]
+    assert sorted(p.relative_to(THEME).as_posix() for p in files) == [
+        "email/theme.properties", "login/resources/css/earthx.css", "login/resources/img/logo.svg",
+        "login/theme.properties",
+    ]
+    for path in files:
+        text = path.read_text(encoding="utf-8")
+        assert not re.search(r"https?://(?!www\.w3\.org/2000/svg)", text), path.name
+        assert "<script" not in text and "@import" not in text, path.name
+
+
+def test_the_theme_builds_on_keycloaks_own_and_is_always_dark() -> None:
+    login = (THEME / "login" / "theme.properties").read_text(encoding="utf-8")
+    assert "\nparent=keycloak.v2\n" in login
+    assert "\nstyles=css/styles.css css/earthx.css\n" in login, "keycloak.v2's own styles first"
+    assert "pf-v5-theme-dark" in login
+    assert "\nparent=base\n" in (THEME / "email" / "theme.properties").read_text(encoding="utf-8")
+
+
+def test_the_logo_and_the_colours_are_the_frontends() -> None:
+    assert (THEME / "login/resources/img/logo.svg").read_bytes() == (ROOT / "frontend/public/favicon.svg").read_bytes()
+    tokens = (ROOT / "frontend" / "src" / "tokens.css").read_text(encoding="utf-8")
+    tech = tokens[tokens.index(".app[data-theme='tech']"):]
+    tech = tech[: tech.index("}")]
+    css = (THEME / "login/resources/css/earthx.css").read_text(encoding="utf-8")
+    for token in ("accent", "text", "muted", "danger", "on-accent", "map-bg"):
+        value = re.search(rf"--{token}: ([^;]+);", tech)[1]
+        assert value in css, token
+
+
+def test_the_blacklist_is_the_one_of_seclists_and_named_in_the_policy() -> None:
+    """K7 = 1: SecLists 2026.2, Passwords/Common-Credentials/10k-most-common.txt, MIT (plan §3.5)."""
+    raw = BLACKLIST.read_bytes()
+    assert hashlib.sha256(raw).hexdigest() == "68782d6a4a19a4768d5f15dd66bd534e7a33055cc755411e33f16d18c50fdcce"
+    license_text = (AUTH / "blacklist" / "LICENSE-SecLists.txt").read_text(encoding="utf-8")
+    assert license_text.startswith("MIT License") and "Daniel Miessler" in license_text
+    assert f"passwordBlacklist({BLACKLIST.name})" in REALM["passwordPolicy"]
+    compose = (ROOT / "compose.prod.yaml").read_text(encoding="utf-8")
+    assert "./deploy/auth/blacklist:/opt/keycloak/data/password-blacklists:ro" in compose
