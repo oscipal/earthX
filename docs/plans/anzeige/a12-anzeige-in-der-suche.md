@@ -172,6 +172,9 @@ Lesarten von Ottos Wunsch:
   steht. Ein Block zählt als sichtbar mit derselben Regel wie die Kachelroute (`servable_block`,
   `catalog/display_checks.py:477-535`), also auch mit `paid_offer` und Sperren. Sonst fände die Suche Bilder, deren
   Kachel `404` gibt.
+- **Nachtrag 2026-12-05 (A14a):** Blöcke der Art `raster` entstehen mit A14a (Probe, Kopie, Prüfung); sichtbar werden
+  sie erst mit der Route von A14b. Den Wert `raster` im Filter `display` bringt A14d
+  (`plans/anzeige/a14-raster-dateien.md` §8, §10).
 - `display` mit `entry=full` gibt `400`. `ids` (E-a) gibt es in der Collection Search schon nicht. Für E-a reicht
   `ids` als Liste der Kennungen im Body, mit denselben Filtern.
 - Ein neuer Treffer im Index der Textsuche entsteht nicht. Mit `q` gilt die Hybrid-Suche wie heute, mit `display` als
