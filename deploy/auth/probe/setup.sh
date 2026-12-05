@@ -41,6 +41,16 @@ case $listeners in
   *'"eventsListeners":[]'*) ok "realm eventsListeners leer" ;;
   *) bad "realm eventsListeners nicht leer" ;;
 esac
+# Required actions: with a list in the realm file Keycloak imports only those; UPDATE_EMAIL (F8 = 1) is on there.
+actions=$(kc get authentication/required-actions -r earthx --fields alias,enabled --format csv --noquotes)
+for alias in VERIFY_EMAIL UPDATE_PASSWORD UPDATE_PROFILE UPDATE_EMAIL webauthn-register webauthn-register-passwordless \
+  CONFIGURE_TOTP; do
+  if printf '%s\n' "$actions" | grep -qx "$alias,true"; then
+    ok "realm Pflichtaktion $alias an"
+  else
+    bad "realm Pflichtaktion $alias nicht an"
+  fi
+done
 profile=$(kc get users/profile -r earthx | tr -d ' \n')
 case $profile in
   *'"name":"firstName"'* | *'"name":"lastName"'*) bad "Profil hat Namensfelder" ;;

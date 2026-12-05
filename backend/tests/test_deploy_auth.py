@@ -201,6 +201,45 @@ def test_the_realm_reads_only_its_two_placeholders() -> None:
     assert REALM["displayName"] == REALM["displayNameHtml"] == "${EARTHX_PUBLIC_NAME}"
 
 
+# The required actions of Keycloak 26.8.2 as it adds them to a realm without a list (DefaultRequiredActions), with
+# UPDATE_EMAIL on (F8 = 1). With a list in the file Keycloak imports only the list, so it has to be whole.
+DEFAULT_REQUIRED_ACTIONS = {
+    "TERMS_AND_CONDITIONS": ("Terms and Conditions", False, 20),
+    "UPDATE_PROFILE": ("Update Profile", True, 40),
+    "VERIFY_EMAIL": ("Verify Email", True, 50),
+    "CONFIGURE_TOTP": ("Configure OTP", True, 54),
+    "UPDATE_PASSWORD": ("Update Password", True, 57),
+    "delete_account": ("Delete Account", False, 60),
+    "UPDATE_EMAIL": ("Update Email", False, 70),
+    "webauthn-register": ("Webauthn Register", True, 80),
+    "webauthn-register-passwordless": ("Webauthn Register Passwordless", True, 90),
+    "VERIFY_PROFILE": ("Verify Profile", True, 100),
+    "delete_credential": ("Delete Credential", True, 110),
+    "idp_link": ("Linking Identity Provider", True, 120),
+    "CONFIGURE_RECOVERY_AUTHN_CODES": ("Recovery Authentication Codes", True, 130),
+    "update_user_locale": ("Update User Locale", True, 1000),
+}
+
+
+def test_the_realm_lists_keycloaks_required_actions_with_update_email_on() -> None:
+    """Probe 4, B5: without a list Keycloak adds UPDATE_EMAIL switched off, so U6 returned an error."""
+    actions = {action["alias"]: action for action in REALM["requiredActions"]}
+    assert set(actions) == set(DEFAULT_REQUIRED_ACTIONS)
+    for alias, (name, enabled, priority) in DEFAULT_REQUIRED_ACTIONS.items():
+        action = actions[alias]
+        assert action["providerId"] == alias and action["name"] == name and action["priority"] == priority
+        assert action["defaultAction"] is False
+        assert action["enabled"] is (True if alias == "UPDATE_EMAIL" else enabled), alias
+
+
+def test_the_probe_checks_the_required_actions_it_needs() -> None:
+    setup = (AUTH / "probe" / "setup.sh").read_text(encoding="utf-8")
+    needed = re.search(r"for alias in (.*?); do", setup, re.DOTALL)[1].replace("\\\n", " ").split()
+    assert "UPDATE_EMAIL" in needed and set(needed) <= set(DEFAULT_REQUIRED_ACTIONS)
+    on = {action["alias"] for action in REALM["requiredActions"] if action["enabled"]}
+    assert set(needed) <= on
+
+
 def test_the_realm_holds_no_secret_address_or_mail() -> None:
     def keys(value: Any) -> list[str]:
         if isinstance(value, dict):
