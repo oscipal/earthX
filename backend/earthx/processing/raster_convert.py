@@ -143,6 +143,11 @@ def _head_kind(head: bytes) -> str:
     text = head.lstrip(b"\xef\xbb\xbf \t\r\n").lower()
     if not head:
         return "empty"
+    if head.startswith(b"PK\x03\x04"):
+        # A raster in a ZIP comes with A14g (P2, Otto 05.12.2026).
+        return "zip"
+    if head.startswith(b"\x1f\x8b"):
+        return "gzip"
     if text.startswith((b"<!doctype html", b"<html", b"<head", b"<body")) or b"<html" in text[:1024]:
         return "html"
     if text.startswith(b"%pdf"):

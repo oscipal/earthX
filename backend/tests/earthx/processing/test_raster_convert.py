@@ -486,7 +486,8 @@ def test_a_vrt_behind_a_tif_name_is_not_opened(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     ("content", "kind"),
-    [(b"<html><body>no</body></html>", "html"), (b"%PDF-1.7 ...", "pdf"), (b"", "empty"), (b"\x89PNG\r\n\x1a\n\x00", "binary")],
+    [(b"<html><body>no</body></html>", "html"), (b"%PDF-1.7 ...", "pdf"), (b"", "empty"), (b"\x89PNG\r\n\x1a\n\x00", "binary"),
+     (b"PK\x03\x04\x14\x00\x00\x00", "zip"), (b"\x1f\x8b\x08\x00\x00\x00", "gzip")],
 )
 def test_other_content_is_format_unknown_with_the_kind_of_its_head(tmp_path: Path, content: bytes, kind: str) -> None:
     source = tmp_path / "in.bin"
