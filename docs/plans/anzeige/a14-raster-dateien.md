@@ -14,7 +14,7 @@
   - Unverändert bleiben `backend/`, `frontend/`, `scripts/`, Migrationen, Registry, Profile, Fixtures, `adr/0039`, die
     Pläne A2, A4, A12, A13, der Leitfaden, `.github/`, `.claude/` und `CLAUDE.md`.
   - Die Aufgaben in §10 sind Stufe B, A14e ist Stufe C.
-- **Status:** Entwurf, offen (Claude, 03.12.2026). Fragen F1–F12 in §13, alle beantwortet (Otto, 03.12.2026; F11 geändert), F13 beantwortet (Otto, 03.12.2026: kleine zuerst); O1 beantwortet: ein gemeinsamer Deckel `EARTHX_DISPLAY_STORE_CAP_GB` (§13a). Ergebnis des Prüflaufs `a14-bestand` in §2.5. Draft-PR [#514](https://github.com/oscipal/earthX/pull/514).
+- **Status:** Entwurf, offen (Claude, 03.12.2026). Fragen F1–F12 in §13, alle beantwortet (Otto, 03.12.2026; F11 geändert), F13 beantwortet (Otto, 03.12.2026: kleine zuerst); O1 beantwortet: ein gemeinsamer Deckel `EARTHX_DISPLAY_STORE_CAP_GB` (§13a). Ergebnis des Prüflaufs `a14-bestand` in §2.5. Draft-PR [#514](https://github.com/oscipal/earthX/pull/514). A14a: Draft-PRs [#522](https://github.com/oscipal/earthX/pull/522) und [#523](https://github.com/oscipal/earthX/pull/523), Fragen F1–F9 beantwortet (Otto, 05.12.2026), Probelauf `a14-probe` in §10a.
 - **Grundlage:**
   - `ENTSCHEIDUNGEN_2026-09-18.md` §2 (AOI-Zuschnitt über partielle COG-Reads, zweistufige Anzeige, Darstellung mit
     „Apply“, Download des AOI-Zuschnitts), §4, §5; `KLAERUNGEN.md` B8 (mit Nachtrag zum Objektspeicher), B9, B10, B11
@@ -846,7 +846,7 @@ Raster-Spalte der Tabelle in `adr/0039` §8.4.
 - **Nachprüfung:** je `recheck_days` (30) ein `HEAD`; gleiche Fassung verlängert, neue Fassung erzeugt einen neuen
   Auftrag; ohne Antwort zählt es wie bei Kartenbildern.
 - **Laufdateien:** `anzeige.md` bekommt je Profil Modus (`direct`, `convert`), Notizen, Größenklassen, Sekunden und
-  MB je Job, neue Hosts.
+  MB je Job, neue Hosts. Sekunden und MB je Job kommen mit A14b (F7, §10).
 
 ---
 
@@ -974,8 +974,10 @@ Kategorie heißt „Raster“, die Marke nennt das Format. Die Wörter kommen vo
 - `adr/0039`: Nachtrag zu §6.2 (Prüfung an Werten, NetCDF als Kopie eines Schritts, ZIP mit einem Raster als Kopie,
   Zarr ruht) und zu §10.2 (A6 → A14, F1).
 - Plan A2 §5 (Profil-Tabelle), Plan A12 §2.2 (`raster`), Leitfaden §2 (Kategorie „Raster“, Marken mit dem Format,
-  Grenze von „Add“), `docs/harvest/laeufe/README.md` (Notizen `landing_page`, `not_raster`, `raster_zip`, `zip_many`,
-  `many_files`).
+  Grenze von „Add“), `docs/harvest/befunde.md` (Notizen `landing_page`, `not_raster`, `raster_zip`, `zip_many`,
+  `many_files`). **Nachtrag A14a (F3, Otto 05.12.2026):** `docs/harvest/laeufe/README.md` gibt es nicht; die Notizen
+  stehen in einem Abschnitt von `docs/harvest/befunde.md`, keine neue README. `adr/0039`, Plan A2 §5 und A12 §2.2 sind
+  mit A14a PR 2 nachgetragen; Leitfaden §2 bleibt bei A14d, wie §8 sagt (die Wörter vor der Oberfläche).
 - **Keine Importregel ändert sich**; keine neue Abhängigkeit (GDAL des Wheels hat `GTiff`, `COG`, `JP2OpenJPEG`,
   `AAIGrid`, `HFA`, `netCDF`, `HDF5`, `Zarr`, `GRIB` [M, `adr/0039`]).
 
@@ -1006,6 +1008,11 @@ fremden Binärdateien oder Entscheidungen Opus; Review mit `reviewer` (Opus, hig
 - **Größe [A]:** A14a PR 1 rund 400 Zeilen, PR 2 rund 500 (Kern und Fixtures), A14b je rund 350, A14c je rund 350,
   A14g rund 350, A14d je rund 300. Abweichungen über dem Richtwert stehen im PR.
 - **Gesamtabnahme des Blocks** (A1 F7): nennt heute A6; mit F1 = 1 tritt A14a+A14b an seine Stelle.
+- **Vorgemerkt für A14b (Otto, 05.12.2026; aus A14a):**
+  - **F7:** Sekunden und MB je Auftrag in `anzeige.md` (§5.4 „Laufdateien“) zählt der Schritt bei der ersten Übernahme
+    (Fassung des Blocks ≠ Fassung des Auftrags); keine neue Spalte.
+  - **F8:** Ein direkter Block, dessen Fassung sich geändert hat, ist bis zur Prüfung verborgen (§3.2); das gehört zur
+    Route im `tiler`, A14b PR 1. Bis dahin liest GDAL schon die neue Datei.
 - **Reihenfolge F13** gehört zu A14a PR 1 (Auftrag im Schritt) und PR 2 (Worker nimmt in dieser Reihenfolge); Test:
   Aufträge mit 3 Größen und einer ohne Größe, Deckel knapp, die kleinen laufen, der große wartet mit `store_full`.
 - **Tests beim Bau:** synthetische Fixtures unter `tests/fixtures/display/raster/` (COG, gekacheltes TIFF ohne
@@ -1062,6 +1069,12 @@ Get-Content (Join-Path $out 'dauer.txt')
 
 Erwartet: je Datei eine Zeile mit Host, Format, Code und Zahlen, am Ende die Zählung je Code und die Summen. Bitte
 `raster.txt` und `raster.json` anhängen.
+
+**Ergebnis (Ottos Lauf zu #523) [M]:** 10 Dateien von 10 Hosts, **0 bestanden**, 0 MB geladen und kopiert:
+`format_unknown` 6 (5 × `head:html`, 1 × `head:binary` nach 26,7 MB), `too_large` 1, `robots` 1, `http_403` 1,
+`crawl_delay` 1. Kein Fehler des Kerns sichtbar; §4.3 ist damit **nicht gemessen**. Der Probelauf wählt nach dem
+Format-Feld der Quelle und umgeht die Probe (§5.2): Die Seiten hätte schon die Probe als `landing_page` erkannt, ohne
+etwas zu laden. `head:binary` ist vermutlich ein ZIP (A14g), das der Kern nicht beim Namen nennt.
 
 ---
 
