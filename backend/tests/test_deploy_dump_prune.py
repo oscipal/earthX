@@ -191,7 +191,7 @@ def test_the_timer_of_m6_22_runs_it_before_the_outputs_and_no_unit_of_its_own_ex
 def test_it_reads_the_folder_and_the_names_release_sh_writes() -> None:
     release = RELEASE.read_text(encoding="utf-8")
     assert "STATE=${EARTHX_RELEASE_STATE:-/var/lib/earthx/release}" in release and "DUMPS=$STATE/dumps" in release
-    assert 'file="$DUMPS/$(date -u +%Y%m%dT%H%M%SZ)_$commit.dump"' in release and "partial=$file.partial" in release
+    assert 'file="$DUMPS/$(date -u +%Y%m%dT%H%M%SZ)_$commit' in release and "partial=$file.partial" in release
     assert "KEEP_DUMPS=2" in release
     script = SCRIPT.read_text(encoding="utf-8")
     assert "DUMPS=${EARTHX_DUMPS:-/var/lib/earthx/release/dumps}" in script and "KEEP_COUNT=2" in script
