@@ -871,10 +871,10 @@ Plan A14: TIFF-Profil 1 736 Einträge, davon 1 117 Dateien bis 2 GB (zusammen 32
 
 ### 16.5 Stand der Reihenfolge in §10.2
 
+- **Raster zuerst (Otto, 05.12.2026, F2 = 1):** A14b, A14d, A14g (A14a ist gemergt); Processing danach.
 - **Nach dem nächsten Harvest:** Abnahme des Klicks bei WMS, Prüflauf `a12e-links`, danach der Bau von A4b und A12c (der Harvest bringt die ersten Vektoren aus A4).
-- **Raster:** laut Plan A14b, A14d, A14g (A14a ist gemergt); Processing danach.
 - **Ruhen:** A11, A13c (WMTS), A9 und A14f (Zarr), bis Otto sie anfordert oder eine Zählung die Schwelle zeigt.
-- **Nicht entschieden:** ob A14b vor oder nach A4b und A12c gebaut wird. Die Richtung vom 03.12.2026 nennt Raster als Schwerpunkt und Vektoren als „auf denselben Stand“, legt aber keine Reihenfolge fest; die Frage steht in der Doku-Runde 05.12.2026 (F2). Bis dahin gilt die Reihenfolge von §10.2.
+- **Konkretisierung:** Die Richtung vom 03.12.2026 nannte Raster als Schwerpunkt und Vektoren als „auf denselben Stand“ ohne Reihenfolge; Otto hat sie am 05.12.2026 festgelegt (Zeile „Reihenfolge Raster vor Vektoren“ im Entscheidungslog).
 
 ---
 
