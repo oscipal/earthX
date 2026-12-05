@@ -27,6 +27,30 @@ get() {
 }
 # header NAME: every value of that header in the last response, one per line.
 header() { sed -n "s/^  $1: //Ip" "$H" | tr -d '\r'; }
+# seen PATH [wget options]: as get, but through the relay below: $status and the headers in $H are those of the proxy,
+# on any status. Busybox wget stops at a status of 400 or more before it reads the headers.
+seen() {
+  path=$1
+  shift
+  : >"$H"
+  : >"$B"
+  wget -S -q -T 10 -O "$B" "$@" "http://$RELAY$path" 2>"$H"
+  status=$(header X-Check-Status)
+}
+# secure LABEL: the security headers of the last response; a header of the same name from upstream is replaced, not
+# doubled.
+secure() {
+  expect "$1 HSTS" "$(header Strict-Transport-Security)" 'max-age=31536000'
+  expect "$1 X-Content-Type-Options" "$(header X-Content-Type-Options)" 'nosniff'
+  expect "$1 Referrer-Policy" "$(header Referrer-Policy)" 'strict-origin-when-cross-origin'
+  csp=$(header Content-Security-Policy-Report-Only)
+  case $csp in
+    "default-src 'self';"*"connect-src 'self'"*"$S3_PUBLIC_ENDPOINT;"*) ok "$1 CSP berichtet" ;;
+    *) bad "$1 CSP: [$csp]" ;;
+  esac
+  expect "$1 keine erzwungene CSP" "$(header Content-Security-Policy)" ''
+  expect "$1 kein Server-Kopf" "$(header Server)" ''
+}
 # paths NAME: the paths of the matcher @NAME in the Caddyfile, `/x/*` as `/x/sub`.
 paths() { sed -n "s/^[[:space:]]*@$1 path //p" "$CADDYFILE" | tr ' ' '\n' | sed 's#/\*$#/sub#'; }
 
@@ -52,6 +76,34 @@ http://$AUTH_STAND_IN {
 CADDY
 caddy run --config "$WORK/auth.caddy" --adapter caddyfile >"$WORK/auth.log" 2>&1 &
 
+# The relay for seen: a third Caddy passes every response of the proxy under test on as 200, with its headers (not
+# its length) and its status in X-Check-Status. It drops its own Server header first, so one seen is the proxy's.
+RELAY=127.0.0.5:8081
+cat >"$WORK/relay.caddy" <<CADDY
+{
+	admin off
+	auto_https off
+}
+http://$RELAY {
+	reverse_proxy https://127.0.0.1 {
+		header_up Host localhost
+		transport http {
+			tls_insecure_skip_verify
+			tls_server_name localhost
+		}
+		handle_response {
+			header -Server
+			header X-Check-Status {rp.status_code}
+			copy_response_headers {
+				exclude Content-Length Content-Encoding Transfer-Encoding
+			}
+			respond 200
+		}
+	}
+}
+CADDY
+caddy run --config "$WORK/relay.caddy" --adapter caddyfile >"$WORK/relay.log" 2>&1 &
+
 mkdir -p /srv/assets /run/secrets /var/www/catalog
 cp /check/catalog/hosts.yaml /var/www/catalog/hosts.yaml
 # The page of the frontend as the repository holds it (title and meta tags with the name as an action), plus the script
@@ -71,6 +123,12 @@ i=0
 until get /health && [ "$status" = 200 ]; do
   i=$((i + 1))
   [ "$i" -lt 30 ] || { bad 'Caddy antwortet nicht'; exit 1; }
+  sleep 1
+done
+i=0
+until seen /health && [ "$status" = 200 ]; do
+  i=$((i + 1))
+  [ "$i" -lt 30 ] || { cat "$WORK/relay.log"; bad 'Relay der Pruefung antwortet nicht'; exit 1; }
   sleep 1
 done
 
@@ -179,20 +237,16 @@ else
 fi
 cp /check/catalog/hosts.yaml /var/www/catalog/hosts.yaml
 
-# Headers on the page, on api and on tiler; a header of the same name from upstream is replaced, not doubled.
-for p in / /stac /collections/x/tiles/1/2/3.png /about/crawler /auth/realms/earthx/account /auth/admin/; do
-  get "$p" --header "$AUTH"
-  expect "$p HSTS" "$(header Strict-Transport-Security)" 'max-age=31536000'
-  expect "$p X-Content-Type-Options" "$(header X-Content-Type-Options)" 'nosniff'
-  expect "$p Referrer-Policy" "$(header Referrer-Policy)" 'strict-origin-when-cross-origin'
-  csp=$(header Content-Security-Policy-Report-Only)
-  case $csp in
-    "default-src 'self';"*"connect-src 'self'"*"$S3_PUBLIC_ENDPOINT;"*) ok "$p CSP berichtet" ;;
-    *) bad "$p CSP: [$csp]" ;;
-  esac
-  expect "$p keine erzwungene CSP" "$(header Content-Security-Policy)" ''
-  expect "$p kein Server-Kopf" "$(header Server)" ''
+# Security headers on every response: the page, api, tiler, Keycloak, the page for operators, and the answers Caddy
+# writes itself: 404 under /auth/, 404 of a missing file, 401 of the Basic Auth (502 without api: at the end).
+for p in / /stac /collections/x/tiles/1/2/3.png /about/crawler /auth/realms/earthx/account /auth/admin/ /no-such-page; do
+  seen "$p" --header "$AUTH"
+  secure "$p ($status)"
 done
+seen /stac
+expect '/stac ohne Anmeldung: Status' "$status" 401
+if [ -n "$(header WWW-Authenticate)" ]; then ok '/stac ohne Anmeldung: Aufforderung'; else bad '/stac ohne Anmeldung: keine Aufforderung'; fi
+secure "/stac ($status)"
 
 # CSP hosts (M6-12 Z13): every host the source of the frontend names, except those only linked to (csp-no-load-hosts.txt),
 # is in connect-src of the policy served; a host with a tile template ({z}) is in img-src as well.
@@ -258,6 +312,8 @@ kill "$api_pid"
 sleep 1
 get '/stac/search?bbox=1.5,2.5,3.5,4.5' --header "$AUTH"
 expect 'ohne api' "$status" 502
+seen /stac --header "$AUTH"
+secure "/stac ohne api ($status)"
 if grep -q '"status":502' "$WORK/caddy.log" && ! grep -Eq "$FULL" "$WORK/caddy.log"; then
   ok 'Fehler-Log: gekuerzt, ohne Abfrage und Kopfzeilen'
 else
