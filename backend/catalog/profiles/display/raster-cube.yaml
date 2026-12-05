@@ -1,5 +1,6 @@
 # A raster cube: NetCDF, HDF5, Zarr, GRIB (A14 plan §5.1). Recognised and counted only (abort rule 16) until A14c hooks
-# in the probe for NetCDF and HDF5 of one file; Zarr and GRIB stay counted (A14f).
+# in the probe for NetCDF and HDF5 of one file; Zarr and GRIB stay counted (A14f). Zarr is not sniffed until A14f
+# (F5, Otto 05.12.2026): an onboarding candidate in Zarr is listed again instead of held on the display way.
 profile: raster-cube
 way: display
 kind: raster
@@ -10,6 +11,6 @@ recognizes:
   formats: [NETCDF, NC, NETCDF4, HDF5, H5, ZARR, GRIB, GRIB2]
   media_types: [application/x-netcdf, application/netcdf, application/x-hdf5]
   extensions: [.nc, .nc4, .h5, .hdf5, .zarr, .grib, .grb2]
-  sniffed: [netcdf, hdf5, zarr]
+  sniffed: [netcdf, hdf5]
 probe:
   max_bytes: 2097152

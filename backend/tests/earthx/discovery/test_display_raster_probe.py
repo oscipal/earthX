@@ -40,6 +40,7 @@ def _tiff(*, driver: str = "GTiff", crs: CRS | None = SWISS, width: int = 256, h
 
 
 COG = _tiff(driver="COG", blocksize=128, overview_resampling="average")
+COG_NO_OVERVIEWS = _tiff(driver="COG", blocksize=128, overviews="NONE")
 #: 6 000 strips of one row: their offsets and counts (48 KB) lie before the values of the GeoKeys.
 LONG_INDEX = _tiff(width=16, height=6000, blockysize=1)
 STRIPS = _tiff()
@@ -189,16 +190,41 @@ def test_a_wrong_type_with_a_right_signature_is_a_raster() -> None:
     assert isinstance(found, Draft) and found.raster.mode == "direct"
 
 
-def test_a_file_over_the_limit_is_too_large_before_it_is_read() -> None:
-    found, asked = probe(ok(size=RULES.max_raster_bytes + 1))
+OVER = RULES.max_raster_bytes + 1
+
+
+def test_a_file_over_the_limit_gdal_cannot_read_in_place_is_too_large_before_it_is_read() -> None:
+    found, asked = probe(ok(size=OVER), href="https://data.example.org/files/dem.php?id=7")
     assert found == Note("too_large") and asked == ["head"]
     small = DisplayRules(paid_offer=False, max_raster_bytes=1024 * 1024)
-    assert probe(ok(size=1024 * 1024 + 1), rules=small)[0] == Note("too_large")
+    found, asked = probe(ok(size=1024 * 1024 + 1), rules=small, href="https://data.example.org/dem.jp2")
+    assert found == Note("too_large") and asked == ["head"]
+
+
+def test_a_cog_over_the_limit_with_internal_overviews_is_read_directly() -> None:
+    """F4 (Otto 05.12.2026): the limit holds for copies; a COG over it is read in place if it has overviews."""
+    found, asked = probe(ok(size=OVER), part(COG, total=OVER))
+    assert isinstance(found, Draft) and found.raster == RasterDraft("direct", "cog", OVER)
+    assert asked == ["head", "get:16384"]
+
+
+@pytest.mark.parametrize(("get", "case"), [
+    (part(COG_NO_OVERVIEWS, total=OVER), "cog_without_overviews"),
+    (part(TILED_NO_OVERVIEWS, total=OVER), "tiled_without_overviews"),
+    (part(STRIPS, total=OVER), "strips"),
+    (whole(COG), "without_range"),
+    (part(b"\x00\x00\x00\x0cjP  \r\n\x87\n" + b"\x00" * 64, total=OVER), "jpeg2000"),
+    (part(b"PK\x03\x04" + b"\x00" * 64, total=OVER), "zip"),
+], ids=lambda value: value if isinstance(value, str) else "")
+def test_a_file_over_the_limit_that_would_be_copied_is_too_large(get: Answer, case: str) -> None:
+    assert probe(ok(size=OVER), get)[0] == Note("too_large"), case
 
 
 def test_without_a_size_in_the_head_the_range_names_it() -> None:
-    found, _ = probe(ok(size=None), part(COG, total=RULES.max_raster_bytes + 1))
+    found, _ = probe(ok(size=None), part(STRIPS, total=OVER))
     assert found == Note("too_large")
+    found, _ = probe(ok(size=None), part(COG, total=OVER))
+    assert isinstance(found, Draft) and found.raster == RasterDraft("direct", "cog", OVER)
     found, _ = probe(ok(size=None), part(COG, total=5000))
     assert isinstance(found, Draft) and found.raster.size == 5000
 
@@ -336,13 +362,31 @@ def test_without_a_job_to_take_the_way_from_the_whole_probe_runs() -> None:
         (Answer(503, None, b"", {}), Note("http_503")),
         (ok("text/html; charset=utf-8"), Note("landing_page")),
         (ok("application/pdf"), Note("not_raster", ("pdf",))),
-        (ok(size=3 * 1024**3), Note("too_large")),
     ],
 )
 def test_a_head_that_shows_no_raster_is_the_note_of_the_probe(head: Answer, note: Note) -> None:
     named, asked = head_only(head)
     assert named == note and asked == ["head"]
     assert probe(head)[0] == note
+
+
+def test_a_file_over_the_limit_at_an_address_gdal_cannot_read_is_too_large_by_its_head() -> None:
+    href = "https://data.example.org/files/dem.php?id=7"
+    fetch, asked = answers(ok(size=OVER), href=href)
+    found = asyncio.run(head_raster_file({"href": href}, fetch, rules=RULES, last=LAST, last_version="v1"))
+    assert found == Note("too_large") and asked == ["head"]
+
+
+def test_a_direct_file_over_the_limit_is_probed_whole_and_stays_with_its_overviews() -> None:
+    """F4: a recheck never makes a same-version direct block too_large; its 16 KB show the overviews again."""
+    last = RasterDraft("direct", "cog", None)
+    named, asked = head_only(ok(size=OVER), last, get=part(COG, total=OVER))
+    assert isinstance(named, Draft) and named.raster == RasterDraft("direct", "cog", OVER)
+    assert asked == ["head", "get:16384"]
+    gone, _ = head_only(ok(size=OVER), last, version=named.address.version, get=part(COG_NO_OVERVIEWS, total=OVER))
+    assert gone == Note("too_large"), "without overviews a file over the limit is no direct block"
+    copied, _ = head_only(ok(size=OVER), LAST, version=named.address.version, get=part(STRIPS, total=OVER))
+    assert copied == Note("too_large"), "a copy over the limit, under a lowered limit, too"
 
 
 def test_the_head_changes_the_version_with_the_file() -> None:
