@@ -9,7 +9,7 @@
 - Code: `backend/earthx/logging.py` (`loggable_path`, `RequestIdMiddleware`), `backend/earthx/gateway/client.py` (`_log`, `_query_digest`), `gateway/policy.py` (`log_paths`), `jobs/cleanup.py`, `adapters/nominatim.py` (`_cache_key`), `adapters/federated_search.py`, `catalog/migrations/002`, `005`, `deploy/proxy/Caddyfile`, `deploy/proxy/check.sh`, `deploy/release.sh` (`dump`), `deploy/monitoring/watch.sh`, `heartbeat.sh`, `deploy/harvest-cycle.sh` (`redact`), `compose.prod.yaml`, `docs/betrieb.md`.
 - Offene Draft-PRs am 05.12.2026: #522 (A14a Teil 1, `gateway/client.py`), #523 (A14a Teil 2, `compose.prod.yaml`), #524 (M6-22, `harvest-cycle.sh`, `betrieb.md`, M6-Plan §6, `m6-14` E10), #525 (M6-17a, Plan).
 
-**In diesem Commit:** nur dieser Plan und eine Zeile im Entscheidungslog. Kein Code.
+**In diesem PR:** der Plan (Fassung 1 mit den Rückfragen, Fassung 2 mit den Antworten und dem Stand des Baus) und PR 1 „Logs“ laut §4; PR 2 „Fristen“ folgt auf einem eigenen Branch.
 **Grenzen:** Modulgrenzen bleiben; `gateway` bleibt der einzige Weg nach außen; keine reale Quelle (`adr/0002`), Fangwerte nur im Testcode und erkennbar unecht; keine Secrets, IPs, Hostnamen, Domain oder Konto-IDs im Repo oder PR, nur Variablen; nichts unter `frontend/` und `.github/`.
 
 Belegstufen: **P** im Repo gelesen (mit Pfad), **M** in dieser Sitzung gemessen, **S** Vorwissen, nicht geprüft, **A** eigene Ableitung.
@@ -60,6 +60,7 @@ Nicht im Umfang: Logs von Keycloak (M6-17a/M6-17b; hier nur der Platzhalter), Fr
 - **B6 Lauf-ID:** `run_id` ist `bigint GENERATED ALWAYS AS IDENTITY` und verlässt die Datenbank nie (`006_jobs.sql`, Kommentar oben). Der `worker` schreibt sie in fünf Zeilen (`"run": run_id`). Mit ihr kommt niemand an ein Ergebnis; nach außen trägt der Lauf die `result_id` (maskiert). „Lauf-IDs“ in `adr/0043` §10 trifft deshalb erst die Freigabe je Lauf (M5-48), nicht den Bestand [A].
 - **B7 Dump vor Migrationen** (`deploy/release.sh`, `dump`): `pg_dump -Fc` nach `/var/lib/earthx/release/dumps/`, `umask 077`, `KEEP_DUMPS=2`; gelöscht wird nur beim nächsten Release mit Migration, eine Frist in Tagen gibt es nicht. Die age-Identität der Sicherung liegt auf demselben Server (`earthx-backup.sh`, `backup/age_identity`); eine Verschlüsselung mit age schützt den Dump also nicht gegen jemanden mit Zugang zum Server, nur gegen eine Kopie der Platte ohne das Secret-Verzeichnis [A].
 - **B8 Herzschläge:** `watch.sh` schreibt Befundzeilen mit Diensten, Mounts, Geräten und Zahlen; `harvest-cycle.sh` schreibt `FEHLER in <Schritt> (Exit n), Lauf <Zeit>` bzw. `BELEGT …` und filtert seine Zeilen mit `redact` (URLs, IPv4, Hex ab 16 Zeichen, Hostnamen mit einer festen Liste von Endungen). IPv6 und Hostnamen mit anderen Endungen fängt `redact` nicht [A]. Tests: `backend/tests/test_deploy_watch.py`, `test_harvest_cycle_script.py`.
+- **B10 Annahme eines Auftrags** (beim Bau gefunden [M], Suche nach `extra=` mit Kennungen in `backend/earthx`): Die Warnung „no version for an input“ (`api/intake.py`, `_warn_no_version`) schrieb die Szene als `order_item` im Klartext. Seit PR 1 steht dort `order_item_hmac` mit dem Tagesschlüssel (§3.2). `order_recipe_id` in „order accepted“ und „job placed“ bleibt: Die Rezept-ID gibt keinen Zugriff auf ein Ergebnis und ist die Kennung, die ein Bug-Report nennt (`adr/0014` F15); `test_processing_route.py` hält fest, dass die Job-ID dabei nicht im Log steht. Die anderen Zeilen nennen Anzahlen, keine Kennungen (`processing/core.py` `scenes` ist eine Zahl).
 - **B9 Prüfung des Proxys:** `deploy/proxy/check.sh` läuft im gepinnten Caddy-Image (`compose.check.yaml`, `network_mode: none`), nicht in der CI. In dieser Sitzung läuft kein Docker-Daemon [M]; die Prüfung mit dem echten Caddy macht Otto mit dem Block in §7.
 
 ---
@@ -89,6 +90,8 @@ Nicht im Umfang: Logs von Keycloak (M6-17a/M6-17b; hier nur der Platzhalter), Fr
 - **Caddy:** `check.sh` ruft jeden Pfad der Liste über den Proxy auf und vergleicht `request>uri` im Access-Log mit der erwarteten Zeile. Damit gilt die Liste auch für den echten Filter. Mehrere Ersetzungen auf einem Feld gehen nach Vorwissen über den Filter `multi_regexp` (seit Caddy 2.7) [S, nicht geprüft]; `check.sh` beweist es im gepinnten Image 2.11.9 (§7).
 - Ein Test prüft außerdem, dass jede Route aus der OpenAPI von `api` und `tiler` mit `{…}` im Pfad in der Liste vorkommt; eine neue Route mit Kennung fällt so auf.
 
+**Gebaut (PR 1):** 14 Regeln als `PATH_RULES` in `backend/earthx/logging.py`, Ersetzung in der Schreibweise von Go (`${1}`), für Python umgeschrieben. Das Snippet `redacted` im Caddyfile trägt dieselben Paare Wort für Wort nach dem Abschneiden der Query (`test_log_paths_match.py` vergleicht beide). `_hide_result_id` ist die Regel `(^|[^}])(/results/)…`: Sie trifft `/results/<id>` überall außer direkt hinter `{jobID}`. Die Liste hat 54 Pfade; die OpenAPI-Prüfung umfasst auch `worker` und `harvester` (dort nur `/health`). Ein Pfad von 64 kB läuft durch alle Regeln in unter 2 s.
+
 ### 3.2 E2: `gateway_path_hmac`
 
 - `Policy.log_paths` bekommt die Vorgabe aus `EARTHX_GATEWAY_LOG_PATHS` (`on` = an, sonst aus), gelesen wie `user_agent_from_env`; ausdrücklich gesetzte Werte (Kartenbilder, Vektorquellen: `False`) bleiben.
@@ -103,17 +106,20 @@ Nach L5 = 1: `_VALID_REQUEST_ID = ^[0-9a-f]{32}$`. Eine ID in anderem Format wir
 
 ### 3.4 Fangwert-Test
 
-`backend/tests/test_log_canaries.py`, Fangwerte erkennbar unecht und nur im Testcode (`adr/0034` §5.5):
+`backend/tests/test_log_canaries.py` (gebaut in PR 1). Fangwerte sind erkennbar unecht, enthalten `fangwert` und stehen nur im Testcode und in `deploy/proxy/log-paths.txt` (`adr/0034` §5.5). Gesucht wird ohne Rücksicht auf Groß- und Kleinschreibung in jeder JSON-Zeile, wie der Prozess sie schreibt (`JsonFormatter`, alle Stufen).
 
-| Fangwert | Weg | geprüft in |
+| Fall | Weg | Fangwerte |
 |---|---|---|
-| Szene `FANGWERT-SZENE-…` | Kachel, `info`, `point` im `tiler` (Fixture-Quelle über `tests/fixtures`, `MockTransport`); `/stac/…/items/<szene>` in `api`; Lesen im Kind des `worker` mit dem synthetischen Rezept aus `tests/fixtures/runner` | allen JSON-Zeilen der Prozesse (`JsonFormatter`), `gateway_*`-Feldern, dem Filter des Proxys (Python-Übersetzung, §3.1) |
-| Job-ID im Format von `token_urlsafe(16)` | `GET`/`DELETE /processing/jobs/<id>`, `…/events`, `…/results`, Permalink, Bündel, `/results/<id>/tiles/…` | wie oben |
-| Request-ID, die das Muster verfehlt | Kopfzeile `X-Request-ID` an `api` und `tiler` | Log und Antwort (neue ID) |
-| Suchtext | `GET /geocode?q=…` über `gateway` an einen Fixture-Nominatim | Log (`gateway_query_sha` statt Text), Cache-Schlüssel (nach E4 kein SHA-256 des Texts) |
+| Pfade | jeder Pfad der Liste per `GET` an `api`, `tiler`, `worker` und `harvester`, dazu `DELETE` und `POST` auf einen Job; Antwort beantwortet oder abgelehnt | Szene, Auswahl, Ergebnis, Job, Permalink, Bündel, `listed`; Zahl der Zeilen `request handled` = Zahl der Requests |
+| Request-ID | Kopfzeile `X-Request-ID: fangwert-request-id-0000` bei jedem Request | kommt nicht ins Log; die Antwort trägt eine neue ID aus 32 Hex-Zeichen (außer bei 500, die Starlettes äußerste Schicht ohne Kopfzeile schickt) |
+| Proxy | die Regeln des Caddyfile (Python-Übersetzung, §3.1) auf jeden Pfad der Liste | wie Pfade |
+| `gateway` | Abruf einer Szene mit Suchtext in der Query, `EARTHX_GATEWAY_LOG_PATHS` nicht gesetzt | Szene, Suchtext; die Zeile trägt `gateway_path_hmac` |
+| Ortssuche | `geocode` mit Fixture-Antwort über `gateway` (`MockTransport`) | Suchtext; die Zeile trägt `gateway_query_sha` |
+| `worker` | das echte Kind (`spawn`, Log auf stdout wie im Betrieb) auf einer synthetischen Szene und auf einer fehlenden Datei | Szene (Kennung und Adresse) in stdout und stderr |
+| Annahme | `test_intake.py`: Warnung ohne Version | Szene nur als `order_item_hmac` (B10) |
 
-Dazu: zwei Tage (Uhr im Test gestellt) ergeben für denselben Pfad verschiedene `gateway_path_hmac`; innerhalb eines Tages gleiche. Kein Schlüssel in einer Ausgabe (der Test liest den Schlüssel über eine Testhilfe und sucht ihn als Hex und Base64 im Log).
-**Platzhalter (`adr/0043` §10, M6-17b):** eine Liste `LATER = {"session cookie": "M6-17b", "account id": "M6-17b", "email": "M6-17b", "keycloak log": "M6-17b"}` mit einem Test, der nur prüft, dass jeder Eintrag eine Aufgabe nennt. Kein übersprungener Test; M6-17b ersetzt die Einträge durch Fälle.
+Tageswechsel, zwei Prozesse, Kind nach `fork` und „Schlüssel in keiner Ausgabe“ (Hex, Base64, `repr`) prüft `backend/tests/earthx/gateway/test_day_key.py`; `log_paths` nur bei genau `on` `test_client.py`.
+**Platzhalter (`adr/0043` §10, M6-17b):** `LATER = {"session cookie", "account id", "email", "keycloak log"}`, jeweils mit „M6-17b“; ein Test prüft nur, dass jeder Eintrag eine Aufgabe nennt. Kein übersprungener Test; M6-17b ersetzt die Einträge durch Fälle.
 
 ### 3.5 E4: Caches
 
@@ -122,7 +128,7 @@ Dazu: zwei Tage (Uhr im Test gestellt) ergeben für denselben Pfad verschiedene 
 
 ### 3.6 E6: Dump vor Migrationen
 
-Nach L8 = 1: `deploy/release.sh` behält „die letzten zwei“ und löscht zusätzlich jeden Dump, dessen Zeit im Namen älter als 14 Tage ist; ein täglicher Timer `earthx-dump-expiry.timer` ruft dafür `release.sh --expire-dumps` auf (ohne Sperre des Deploys, nur Dateien unter `dumps/`). `setup.sh` schaltet ihn ein; `docs/betrieb.md` §1 (Tabelle der Timer) und §4.1. Test in `test_deploy_release.py` mit gestellter Zeit.
+Nach L8 = 1 mit Ergänzung: höchstens **14 Tage** und höchstens **zwei** Dumps. `deploy/release.sh` behält wie heute die letzten zwei; zusätzlich wird jeder Dump gelöscht, dessen Zeit im Namen älter als 14 Tage ist. #524 (M6-22) ist gemergt, also hängt das tägliche Löschen am Timer `earthx-harvest-prune.timer` statt an einer eigenen Unit; wie genau (eigener Aufruf in der Unit oder Schritt in `deploy/harvest-prune.sh`), legt PR 2 fest und nennt es im Plan. `docs/betrieb.md` §4.1 und §14. Test mit gestellter Zeit.
 
 ### 3.7 E9: Herzschläge
 
@@ -139,13 +145,16 @@ Nach L8 = 1: `deploy/release.sh` behält „die letzten zwei“ und löscht zus�
 | Datei | Änderung |
 |---|---|
 | `backend/earthx/logging.py` | Regeln §3.1, Muster der Request-ID |
+| `backend/earthx/api/intake.py` | B10: `order_item_hmac` |
 | `deploy/proxy/Caddyfile`, `check.sh`, neu `log-paths.txt`; `compose.check.yaml` (Datei einbinden) | Filter, Prüfung |
 | `backend/earthx/gateway/policy.py`, `client.py`, neu `day_key.py` | E2 |
 | `compose.prod.yaml`, `docker-compose.yml` | `EARTHX_GATEWAY_LOG_PATHS` für Harvest |
-| Tests: `test_logging.py`, neu `test_log_paths_match.py`, neu `test_log_canaries.py`, `earthx/gateway/test_client*.py`, `compose/test_compose_prod.py`, `compose/test_proxy.py` | |
-| `docs/betrieb.md` (§1 Logs, §13), M6-Plan §6, `m6-14` (E1–E3), Entscheidungslog | Nachträge |
+| Tests: `test_logging.py`, neu `test_log_paths_match.py`, neu `test_log_canaries.py`, `earthx/gateway/test_client.py`, neu `earthx/gateway/test_day_key.py`, `earthx/api/test_intake.py`, `earthx/api/test_download_route.py` (Request-ID im neuen Format), `compose/test_compose_prod.py` | |
+| `docs/betrieb.md` (§13, neu §15), M6-Plan §6, `m6-14` (E1–E3), Entscheidungslog | Nachträge |
 
 Schätzung [A]: rund 200 Zeilen Code und Konfiguration, 350 Zeilen Tests, dazu dieser Plan. **Über 400 Zeilen**; die Tests machen den größten Teil aus. Lässt sich PR 1 nicht unter 600 halten, wandert der Fangwert-Test für den `worker` in PR 2.
+
+**Gebaut [M, `git diff --stat` gegen `main`]:** rund 360 Zeilen Code und Konfiguration (davon 59 die Liste `log-paths.txt`), rund 620 Zeilen Tests, dazu Plan und Nachträge. Damit deutlich über dem Richtwert und über 600. Der `worker`-Fall im Fangwert-Test ist rund 45 Zeilen; ihn nach PR 2 zu schieben, brächte PR 1 nicht unter 600, deshalb bleibt er hier. Teilen ließe sich PR 1 entlang E1/E3 (Pfade, Proxy) und E2 (`gateway`); das entscheidet Otto im Review.
 
 **PR 2 „Fristen“** (neuer Branch `claude/m6-16-retention-…` von `main`, unabhängig von PR 1):
 
@@ -160,7 +169,7 @@ Schätzung [A]: rund 200 Zeilen Code und Konfiguration, 350 Zeilen Tests, dazu d
 
 Schätzung: rund 150 Zeilen Code, 250 Zeilen Tests.
 
-**Nachträge** (verteilt wie oben): M6-Plan §6 Zeile M6-16 mit E1–E4, E6, E9; Zeilen M6-17a/M6-17b (Teilung aus #525, falls dort noch nicht gemergt); Hinweis „M6-21 geht in M6-18 auf (Otto 05.12.2026)“; Zeile M6-22 nur, wenn #524 sie nicht schon gebracht hat. `m6-14` §6: Status je Befund. `docs/betrieb.md`: Fristen je Log und Ablage, Tagesschlüssel, „pseudonym, nicht anonym“.
+**Nachträge** (verteilt wie oben): M6-Plan §6 Zeile M6-16 mit E1–E4, E6, E9; Hinweis „M6-21 geht in M6-18 auf (Otto 05.12.2026)“. Die Zeilen M6-17a/M6-17b bringt #525 (nicht gemergt); dieser PR trägt sie nicht ein, sondern verweist darauf, damit nichts doppelt steht. Die Zeile M6-22 hat #524 schon gebracht. `m6-14` §6: Status je Befund. `docs/betrieb.md`: Fristen je Log und Ablage, Tagesschlüssel, „pseudonym, nicht anonym“.
 
 ---
 
