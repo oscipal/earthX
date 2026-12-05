@@ -40,6 +40,8 @@ from tests.catalog.synthetic_zarr import SYNTHETIC_ZARR
 FIXTURE = Path(__file__).resolve().parents[3] / "tests" / "fixtures" / "earth_search" / "item_asset_hosts.json"
 DATASET = SENTINEL_2_L2A.dataset_id
 ITEM_ID = "SYNTH_T00AAA_20260724T100000_L2A"
+# M3-22: the shape a request ID is taken in (M6-16 L5 = 1).
+REQUEST_ID = "3e22a0000000000000000000000000aa"
 
 GOOD_AOI = {"type": "Polygon", "coordinates": [[[7.1, 46.1], [7.2, 46.1], [7.2, 46.2], [7.1, 46.2], [7.1, 46.1]]]}
 OUTSIDE_AOI = {"type": "Polygon", "coordinates": [[[50, 50], [51, 50], [51, 51], [50, 51], [50, 50]]]}
@@ -695,13 +697,13 @@ class TestAFileThatDoesNotReadBack:
             response = client.post(
                 f"/collections/{DATASET}/download",
                 json={"groups": [[ITEM_ID]], "assets": ["visual"], "aoi": GOOD_AOI},
-                headers={"x-request-id": "m3-22-test-id"},
+                headers={"x-request-id": REQUEST_ID},
             )
         assert response.status_code == 500
-        assert response.headers["x-request-id"] == "m3-22-test-id"
+        assert response.headers["x-request-id"] == REQUEST_ID
         detail = response.json()["detail"]
         assert detail.startswith("a generated file did not pass verification")
-        assert "m3-22-test-id" in detail
+        assert REQUEST_ID in detail
         assert "could not be read from the source" not in detail
         assert any(record.exc_info for record in caplog.records)
 

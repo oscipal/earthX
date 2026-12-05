@@ -2,7 +2,7 @@
 
 Wie der Server von EarthX eingerichtet, neu gestartet, aktualisiert und wiederhergestellt wird. Für eine Person ohne Vorwissen über diesen Server (`adr/0042` §2, Z1).
 
-- **Stand:** 02.12.2026, M6-05, M6-06 (Secrets, §9, §10), M6-07 (Deploy, §4.1, §10.1), M6-11 (ausgehende Anfragen, §10.2, §11), M6-08 (Sicherung, §10.3, §12), M6-09 (Überwachung, §10.4, §13) und M6-10 (Harvest-Lauf mit Git-Weg, §9, §10.5, §14). Teile, die erst spätere Aufgaben bauen, sind mit ihrer Nummer markiert und werden dort ergänzt.
+- **Stand:** 02.12.2026, M6-05, M6-06 (Secrets, §9, §10), M6-07 (Deploy, §4.1, §10.1), M6-11 (ausgehende Anfragen, §10.2, §11), M6-08 (Sicherung, §10.3, §12), M6-09 (Überwachung, §10.4, §13), M6-10 (Harvest-Lauf mit Git-Weg, §9, §10.5, §14) und M6-16 PR 1 (Logs ohne Kennungen, §15). Teile, die erst spätere Aufgaben bauen, sind mit ihrer Nummer markiert und werden dort ergänzt.
 - **Grundlage:** `adr/0042`; `docs/plans/m6/m6-05-server-einrichten.md` (Installation, Prüfungen); `deploy/setup.sh`; `compose.prod.yaml`.
 - **Nie hier:** Adressen, Hostnamen, die Domain, Schlüssel, Passwörter, Konto-IDs. Sie liegen bei Otto: `~\.ssh\config` (Alias `earthx`), Passwortmanager, Notfallpaket (§9.4).
 
@@ -1065,7 +1065,7 @@ Plan `docs/plans/m6/m6-09-ueberwachung.md`. Der Wächter `earthx-watch` läuft a
 | `schedule: last health run <n> h ago` | Warnung | `dc logs --tail 100 harvester` (Takt, M5-24) |
 | `lock: held exclusively for <n> min` | Warnung | `release.sh status`, `last.log` (§4.1) |
 
-**Logs:** Alle Container schreiben ins Journal (`docker logs` und `dc logs` lesen weiter), Tag = Name des Containers: `journalctl -t earthx-api-1 --since -1h`. Frist 14 Tage, höchstens 4 GiB, 20 GiB bleiben frei. Ein Container, der vor dem Wechsel erzeugt wurde, schreibt bis zum nächsten Deploy noch mit `local`. Das Access-Log des Proxys bleibt eine Datei im Volume `proxy-logs`, 7 Tage, mit gekürzter IP (M6-04).
+**Logs:** Alle Container schreiben ins Journal (`docker logs` und `dc logs` lesen weiter), Tag = Name des Containers: `journalctl -t earthx-api-1 --since -1h`. Frist 14 Tage, höchstens 4 GiB, 20 GiB bleiben frei. Ein Container, der vor dem Wechsel erzeugt wurde, schreibt bis zum nächsten Deploy noch mit `local`. Das Access-Log des Proxys bleibt eine Datei im Volume `proxy-logs`, 7 Tage, mit gekürzter IP (M6-04). Kennungen in Pfaden ersetzen beide durch Platzhalter (M6-16, §15).
 
 **Herzschlag aus eigenen Läufen** (M6-10): `earthx-heartbeat <name> [ok|fail|start|log] [--body <datei>]` liest `monitoring/<name>_heartbeat_url`; leer = aus. Der Body nennt keine Adresse, keinen Host und keinen Pfad mit Kennungen.
 
@@ -1149,3 +1149,16 @@ journalctl -t earthx-harvest -f
 Eine gescheiterte oder pausierte Quelle, eine gescheiterte Linkprüfung, Anzeige, Kandidaten- oder Registersuche beenden den Lauf nicht; sie stehen als `*-fehler.txt` bzw. `quellen-pause.txt` im Ordner und im Bericht des Laufs. Pausen (Exit 75) setzt der nächste Lauf fort.
 
 **Nach einem Abbruch durch ein Signal** (Zeitlimit, `systemctl stop`, Neustart von Hand): Der Lauf startet keinen Container mehr, committet und pusht nichts; ein offener PR bleibt, wie er ist. Die Container von `compose run` laufen unter Docker, nicht in der Unit, und können die Sperren überdauern. Daher zuerst `docker ps --filter name=-run-` und laufende Schritte mit `docker stop` beenden. Danach `sudo -u earthx git -C /srv/earthx/harvest status`: Halbe Dateien eines Schritts verwirft Otto mit `sudo -u earthx git -C /srv/earthx/harvest checkout -- . && sudo -u earthx git -C /srv/earthx/harvest clean -fd backend/catalog docs/harvest`, sonst meldet der nächste Lauf „ungesicherte Aenderungen“.
+
+## 15. Logs ohne Kennungen (M6-16)
+
+Plan `docs/plans/m6/m6-16-logs-ohne-kennungen.md`, Befunde E1–E3 aus `docs/plans/m6/m6-14-datenschutz.md`, `adr/0043` §10. Eine Logzeile nennt keine Szene, keine Auswahl, keinen Job, keinen Permalink, kein Bündel, kein Ergebnis, keinen Ort und keinen Suchtext. Was übrig bleibt, reicht für die Fehlersuche: Datensatz, Zoomstufe, Asset, Status, Dauer, Request-ID, Zeit.
+
+- **Pfade:** `api`, `tiler`, `worker` und `harvester` schreiben je Request eine Zeile mit dem Pfad ohne Query (`request handled`). Kennungen stehen darin als Platzhalter: `{itemID}`, `{selectionID}` (Mosaik und Übersicht; die Kennung ist ein Hash über die Szenen und ließe sich zurückrechnen), `{x}/{y}` einer Kachel, `{lon},{lat}` eines Punkts, `{jobID}`, `{permalinkID}`, `{bundleID}`, `{resultID}`, `{listedID}`. Datensatz und Zoomstufe bleiben.
+- **Proxy:** Das Access-Log (Volume `proxy-logs`, 7 Tage, IP gekürzt, ohne Query) ersetzt dieselben Kennungen mit denselben Regeln (`deploy/proxy/Caddyfile`, Snippet `redacted`). Eine neue Route mit Kennung braucht eine Zeile in `deploy/proxy/log-paths.txt`, sonst schlägt die CI fehl; Backend und Caddyfile prüft `backend/tests/test_log_paths_match.py`, den echten Proxy der Prüflauf `m6-16-proxy-log` (Plan §7).
+- **Request-ID:** Eine mitgeschickte `X-Request-ID` wird nur übernommen, wenn sie genau 32 Zeichen `0-9a-f` hat (die Form, die das Backend selbst erzeugt); jede andere wird ersetzt. Das Frontend schickt keine.
+- **`gateway`:** Statt Pfad und Query stehen `gateway_path_hmac` und `gateway_query_sha` in der Zeile: HMAC-SHA256, 12 Hex-Zeichen, mit einem **Tagesschlüssel**. Der Schlüssel ist zufällig, gilt für einen Prozess und einen UTC-Tag und liegt nur im Speicher, nie in einer Datei, einem Log, der Datenbank oder einer Sicherung. **Pseudonym, nicht anonym:** Wer den Schlüssel hätte, könnte den Wert für jede bekannte Szene nachrechnen. Gleiche Abrufe erkennt man innerhalb eines Tages und eines Prozesses wieder, über einen Neustart oder Mitternacht UTC hinweg nicht. Eine bestimmte Szene lässt sich im Log daher nicht suchen; dafür Datensatz, Zeit und Request-ID nehmen.
+- **Ausnahme Harvest:** Nur die Schritte des Harvest-Laufs (`harvest`, `harvest-tick`, `harvest-linkcheck`, `harvest-display`, `harvest-propose`, `harvest-registers`) und der Dienst `harvester` setzen `EARTHX_GATEWAY_LOG_PATHS=on` (Compose) und schreiben den Pfad: Sie lesen öffentliche Kataloge, für niemanden. Die Einstellung nie bei `api`, `tiler` oder `worker` setzen; nur der genaue Wert `on` schaltet ein.
+- **Annahme eines Auftrags:** Die Warnung „no version for an input“ nennt die Szene als `order_item_hmac` (derselbe Tagesschlüssel). `order_recipe_id` bleibt im Klartext: Sie gibt keinen Zugriff auf ein Ergebnis und ist die Kennung, die ein Bug-Report nennt (`adr/0014` F15).
+- **Fristen:** Journal 14 Tage (§13), Access-Log des Proxys 7 Tage. Die Fristen der Caches, des Dumps vor Migrationen und die Herzschläge folgen mit M6-16 PR 2.
+- **Noch nicht abgedeckt:** Sitzung, Konto, E-Mail und das Log von Keycloak (`adr/0043` §10) kommen mit M6-17b in den Fangwert-Test (`backend/tests/test_log_canaries.py`, Liste `LATER`).

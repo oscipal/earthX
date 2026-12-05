@@ -116,7 +116,16 @@ from earthx.catalog.registry import (
     acquisition_day,
     overpass_key,
 )
-from earthx.gateway import Gateway, GatewayError, Policy, UpstreamError, UrlRejected, UrlTooLong, inspect_url
+from earthx.gateway import (
+    Gateway,
+    GatewayError,
+    Policy,
+    UpstreamError,
+    UrlRejected,
+    UrlTooLong,
+    day_key,
+    inspect_url,
+)
 from earthx.processing.errors import AoiOutsideInputs, JobTooLarge, RecipeInvalid, UnknownOperator, UnsupportedRecipe
 from earthx.processing.export import Attachments, AttachmentsInvalid
 from earthx.processing.methods import DatasetFacts, recipe_with_methods
@@ -1445,7 +1454,7 @@ def _warn_no_version(target: _Target, error: GatewayError) -> None:
         "no version for an input; the result will not be cached",
         extra={
             "order_dataset": target.ref.dataset_id,
-            "order_item": target.ref.item_id,
+            "order_item_hmac": day_key.digest(target.ref.item_id),  # M6-16: no scene in a log line
             "order_asset": target.ref.asset,
             "order_error": type(error).__name__,
             "order_upstream_status": getattr(error, "status_code", None),
