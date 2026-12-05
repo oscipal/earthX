@@ -1,10 +1,24 @@
 # M6-17a — Identity-Provider im Betrieb
 
-**Stand:** 05.12.2026, **Fassung 1** (Plan mit Fragen K1–K10 an Otto; noch nichts gebaut). **Aufgabe:** M6-17a = M6-17 PR 0 laut `docs/adr/0043-identitaet-und-konten.md` §10. **Stufe B**, genau ein Draft-PR ([#525](https://github.com/oscipal/earthX/pull/525)). Gebaut wird erst nach Ottos Antworten (§7).
+**Stand:** 05.12.2026, **Fassung 2**: gebaut nach Ottos Antworten zu K1–K10 (§7); offen sind der Probebetrieb (§5), der Digest von `quay.io` und die Fragen F1–F3 (§7a). Fassung 1 vom selben Tag war der Plan mit den Fragen. **Aufgabe:** M6-17a = M6-17 PR 0 laut `docs/adr/0043-identitaet-und-konten.md` §10. **Stufe B**, genau ein Draft-PR ([#525](https://github.com/oscipal/earthX/pull/525)).
 
 **Grundlage:** `adr/0043` (§4.3, §4.7, §5.2, §7.1, §7.3, §7.4, §7.6, §8, §10, §11, §12, §13 „Probebetrieb“); `KLAERUNGEN.md` B8 (Nachtrag 2026-12-03, I13); `CLAUDE.md` „Unverrückbar“; M6-Plan `docs/plans/m6/m6-server-und-konten.md` §6; `docs/plans/m6/m6-14-datenschutz.md` (K9, K10, E11); `adr/0042` (§6.3, §6.4, §7.2, §11); `docs/betrieb.md` §4, §4.2, §9; `docs/go-live.md`; `compose.prod.yaml`; `deploy/proxy/` (`Caddyfile`, `check.sh`, `compose.check.yaml`); `deploy/firewall/docker-user.sh`; `deploy/check-secrets.sh`; `deploy/backup/`; `deploy/monitoring/watch.sh`; `deploy/release.sh`; `docs/lokale-pruefung.md`; Tests unter `backend/tests/` (`compose/test_compose_prod.py`, `compose/test_proxy.py`, `compose/test_proxy_csp_hosts.py`, `test_deploy_setup.py`, `test_deploy_check_secrets.py`, `test_deploy_backup.py`, `test_deploy_release.py`, `test_deploy_watch.py`).
 
-**Grenzen:** kein Konto, kein Server, kein kostenpflichtiger Dienst; keine reale Quelle (`adr/0002`). Kein Secret, keine IP, kein Hostname des Servers, keine Domain, keine Konto-ID, keine E-Mail-Adresse, kein Name im Repo oder PR, nur Variablen. Keine IP, Query, Token oder Cookies in Logs. Keycloak verbindet sich nach außen nur zum Relay (I13). Nicht angefasst: `backend/earthx/` (`identity` kommt in M6-17b), `frontend/`, `CLAUDE.md`, `.importlinter`; unter `.github/` nur die neue Datei `.github/dependabot.yml` (Freigabe im Auftrag).
+**Grenzen:** kein Konto, kein Server, kein kostenpflichtiger Dienst; keine reale Quelle (`adr/0002`). Kein Secret, keine IP, kein Hostname des Servers, keine Domain, keine Konto-ID, keine E-Mail-Adresse, kein Name im Repo oder PR, nur Variablen. Keine IP, Query, Token oder Cookies in Logs. Keycloak verbindet sich nach außen nur zum Relay (I13). Nicht angefasst: `backend/earthx/` (`identity` kommt in M6-17b), `frontend/`, `CLAUDE.md`, `.importlinter`; unter `.github/` nur die neue Datei `.github/dependabot.yml` (Freigabe im Auftrag, bestätigt mit K9).
+
+**Änderungen gegenüber Fassung 1** (beim Bau, keine neue Entscheidung außer F1–F3 in §7a):
+
+- **`auth-db` ist kein Compose-Dienst**, sondern das Skript `deploy/auth/db.sh`, das `release.sh` mit `dc exec -T postgres bash -s` im laufenden Postgres-Container ausführt. Dort liegt die Datei des Passworts schon, `psql` verbindet über den lokalen Socket; kein weiterer Dienst, kein Netz, kein Image. `REVOKE CONNECT … FROM PUBLIC` auf beiden Datenbanken; ein eigenes `GRANT CONNECT` braucht es nicht, der Besitzer darf verbinden.
+- **`auth` läuft als `user: "0"`** wie jeder Leser einer Secret-Datei von `earthx` (Modus 0600); Keycloak liest die Passwörter über `start.sh`, nie aus der Umgebung.
+- **Admin:** K6 = 1 umgesetzt als Port `127.0.0.1:18081` und `KC_HOSTNAME_ADMIN=http://localhost:18081/auth`; der Bootstrap-Admin heißt fest `bootstrap-admin` (keine Einstellung `EARTHX_AUTH_ADMIN_USER`). Für `operator` verlangt der eigene Anmelde-Ablauf `earthx browser` nach dem Passwort einen zweiten Faktor, Security Key (WebAuthn) oder TOTP (`adr/0043` I3, K6).
+- **Healthcheck nur mit `bash`:** das Image hat kein `curl` und nicht sicher `grep`.
+- **Herkunft des Images (K10 = 1):** `quay.io/keycloak/keycloak:26.8.2`, bis zum Ergebnis von Teil 1 der Probe nur mit Tag. Der in Fassung 1 genannte Digest stammt aus dem Repository `keycloak/keycloak` auf **Docker Hub** (`sha256:7e66a96e4739239070aeaf72e4c5decf0f7f682cfc725b9f7ea2b336eaba38b3`, Stand 19.11.2026) und wird nicht verwendet. Bis zum Pinnen ist genau ein Test rot (`test_keycloak_runs_the_image_of_its_project_by_tag_and_digest`).
+- **Sicherung:** die Zeilen der zweiten Datenbank stehen im selben Manifest mit Präfix `keycloak:`; dazu `meta auth_parts` und `auth_toc_entries`. Ein Set ohne diese Zeilen (vor M6-17a) bleibt lesbar, eines, dessen Manifest Teile nennt, die fehlen, gilt als unvollständig. `restore` lehnt eine Datenbank `keycloak` ab, die schon Tabellen hat.
+- **`release.sh`** zieht `auth` mit dem Proxy, führt `db.sh` vor `pgstac-migrate` aus und tauscht `auth` mit den Dauerläufern, aber nur, wenn die `compose.prod.yaml` des Checkouts `auth` kennt: Der Rückweg zu einem Release vor M6-17a bleibt möglich (der Container `auth` läuft dann verwaist weiter, `docs/betrieb.md` §4.2).
+- **Wächter:** die Statusdatei `/run/earthx-auth-egress` schreibt `docker-user.sh --relay`; der Wächter warnt, wenn sie fehlt, nicht lesbar, älter als 60 min ist oder 0 Adressen meldet, solange `EARTHX_SMTP_HOST` gesetzt ist. Die Datei wird nur ersetzt, wenn sie eine normale Datei ist (ein Test hatte `/dev/null` der Sitzung ersetzt; behoben).
+- **Speicher:** Die Summe der Grenzen samt größtem Einmal-Schritt steigt auf 56,5 GB, es bleiben 7,5 GB statt der 8 GB, die der Test bisher für System und Page-Cache forderte. Der Test fordert jetzt 7 GB (F1).
+- **Update-Weg (K9 = 2):** Keycloak und Caddy; Dependabot liest die Compose-Dateien in `/`, `/deploy/auth` (Probe) und `/deploy/proxy` (`compose.check.yaml`).
+- **Probebetrieb:** drei Teile statt zwei (§5); Keycloak bekommt in der Probe keinen Port, `kcadm` läuft im Container; drei Hilfsskripte unter `deploy/auth/probe/`. Der Passkey wird über `kc_action` angelegt statt über die Konto-Konsole, weil diese hinter der Basic Auth vermutlich nicht geht (B12, F3).
 
 **Belegstufen** wie `adr/0042`: **M** in dieser Sitzung gemessen, **P** im Repo gelesen, **P\*** Primärquelle als Quelltext gelesen, **S** Vorwissen oder Suchtreffer, **A** eigene Ableitung. `quay.io` ist aus der Sitzung nicht erreichbar [M]; Docker Hub und Maven Central schon [M].
 
@@ -12,16 +26,16 @@
 
 ## 0. Kurzfassung
 
-1. **Dienst `auth`** (Keycloak 26.8.2, neueste Fassung laut Maven Central [M]) nur in `compose.prod.yaml`, Image mit Tag und Digest, Grenzen 2 GB und 2 CPU, Healthcheck über die Management-Schnittstelle. Secrets kommen als Dateien; ein kleines Startskript schreibt Datenbank- und Admin-Passwort in eine Konfigurationsdatei im `tmpfs` des Containers, nie in die Umgebung (`adr/0042` §6.3). Das SMTP-Passwort liest Keycloak über seinen Datei-Vault.
-2. **Datenbank `keycloak`** mit Rolle `keycloak` im vorhandenen Postgres, angelegt und mit Passwort versehen durch einen idempotenten Einmal-Schritt `auth-db` bei jedem Release; die Rolle darf nur ihre Datenbank. Die Sicherung aus M6-08 nimmt die Datenbank als zweiten Dump mit, der Restore-Test spielt beide ein.
+1. **Dienst `auth`** (Keycloak 26.8.2, neueste Fassung laut Maven Central [M]) nur in `compose.prod.yaml`, Image von `quay.io` (Digest nach Teil 1 der Probe), Grenzen 2 GB und 2 CPU, Healthcheck über die Management-Schnittstelle. Secrets kommen als Dateien; ein kleines Startskript schreibt Datenbank- und Admin-Passwort in eine Konfigurationsdatei im `tmpfs` des Containers, nie in die Umgebung (`adr/0042` §6.3). Das SMTP-Passwort liest Keycloak über seinen Datei-Vault.
+2. **Datenbank `keycloak`** mit Rolle `keycloak` im vorhandenen Postgres, angelegt und mit Passwort versehen durch das idempotente Skript `deploy/auth/db.sh`, das `release.sh` bei jedem Release im Postgres-Container ausführt; die Rolle darf nur ihre Datenbank. Die Sicherung aus M6-08 nimmt die Datenbank als zweiten Dump mit, der Restore-Test spielt beide ein.
 3. **Proxy:** nach außen nur `/auth/realms/earthx/` und `/auth/resources/`; alles andere unter `/auth/` antwortet `404`, auch Realm `master` und `/auth/admin/`. Keycloak bekommt keine IP des Besuchers (Caddy entfernt `X-Forwarded-For` für `/auth/`). Kopfzeilen und CSP wie überall; der CSP-Test aus M6-12 Z13 bleibt grün.
 4. **Netz und Firewall (I13):** zwei Netze. `auth` ist `internal` (Keycloak, Postgres, Proxy; später `api`), `auth-out` hat einen festen Bridge-Namen und nur Keycloak. `docker-user.sh` lässt aus `auth-out` nur TCP 587 zu den aufgelösten Adressen des Relays durch, alles andere wird protokolliert und abgewiesen (IPv4 und IPv6). Test im Netz-Namespace wie heute.
 5. **Realm `earthx` als Datei** ohne Secrets: Registrierung aus, Bestätigung an, Sperre nach 10 Fehlversuchen (temporär, 1 bis 15 min, 12 h), Passwort ab 12 Zeichen mit Blacklist, nicht Benutzername oder E-Mail, Argon2; Profil nur E-Mail; Fristen nach §7.3 (Bestätigung 24 h, Zurücksetzen 30 min, IdP-Sitzung 30 min bzw. 10 h); Ereignisse aus; Clients `earthx-api` und `earthx-admin-api` ohne Secret; Passkeys freiwillig.
 6. **Theme `earthx`** für Anmeldung und Mails: Farben der HUD-Tafeln, Logo aus `frontend/public/favicon.svg`, Name aus `EARTHX_PUBLIC_NAME` (über den Anzeigenamen des Realms).
 7. **Secrets** (Datenbank, Admin, SMTP, Client, Dienstkonto) nur als Namen in `check-secrets.sh`, `docs/betrieb.md` §9.1 und den Compose-`secrets:`.
 8. **Überwachung:** `auth` in die Dienstliste des Wächters und von `release.sh`; ein Befund „auth nicht gesund“ geht auf den kritischen Herzschlag (M6-09).
-9. **Update-Weg:** `.github/dependabot.yml`, Ökosystem `docker-compose`, nur das Keycloak-Image (K9); Handbuch `docs/betrieb.md` §4.2 mit Update-Weg, 7-Tage-Frist und Sperre von `/auth/` als Notweg.
-10. **Probebetrieb** (`adr/0043` §13) als zwei `local-check`-Blöcke mit eigenem Wegwerf-Projekt `earthx-auth-probe` (eigene Ports nur auf `127.0.0.1`, Mail-Fänger statt Relay, nichts aus Ottos Stack, am Ende `down -v`); Otto prüft im Browser Registrierung, Bestätigung, Zurücksetzen, Sperre, Passkey, Abmelden ohne `id_token_hint`, gleiche Antwort für unbekannte Adressen und Profil ohne Namen (§5).
+9. **Update-Weg:** `.github/dependabot.yml`, Ökosystem `docker-compose`, Keycloak und Caddy (K9 = 2); Handbuch `docs/betrieb.md` §4.2 mit Update-Weg, 7-Tage-Frist und Sperre von `/auth/` als Notweg.
+10. **Probebetrieb** (`adr/0043` §13) als zwei `local-check`-Blöcke mit Browser-Schritten dazwischen, mit eigenem Wegwerf-Projekt `earthx-auth-probe` (eigene Ports nur auf `127.0.0.1`, Mail-Fänger statt Relay, nichts aus Ottos Stack, am Ende `down -v`); Otto prüft im Browser Registrierung, Bestätigung, Zurücksetzen, Sperre, Passkey, Abmelden ohne `id_token_hint`, gleiche Antwort für unbekannte Adressen und Profil ohne Namen (§5).
 11. **Nachträge** nach `adr/0043` „Betroffen“ und §11 (§3.11); `adr/0043` auf „angenommen“; M6-Plan §6: M6-17 geteilt in M6-17a und M6-17b.
 
 ---
@@ -31,20 +45,20 @@
 | Teil | Dateien |
 |---|---|
 | Plan, Log | dieser Plan; Zeilen in `docs/ENTSCHEIDUNGSLOG.md` |
-| Dienst | `compose.prod.yaml` (Dienste `auth`, `auth-db`, Netze `auth`, `auth-out`, Secrets); neu `deploy/auth/start.sh` (Startskript), `deploy/auth/db.sh` (Einmal-Schritt) |
+| Dienst | `compose.prod.yaml` (Dienst `auth`, Netze `auth`, `auth-out`, Secrets); neu `deploy/auth/start.sh` (Startskript), `deploy/auth/db.sh` (Rolle und Datenbank, aus `release.sh`) |
 | Realm, Theme | neu `deploy/auth/realm/earthx-realm.json`, `deploy/auth/blacklist/` (K7), `deploy/auth/theme/earthx/` (`login/`, `email/`) |
 | Proxy | `deploy/proxy/Caddyfile`; `deploy/proxy/check.sh` und `compose.check.yaml` (Pfade unter `/auth/`, Stand-in für Keycloak) |
 | Firewall | `deploy/firewall/docker-user.sh`; Timer zum Nachführen nach K3 (`deploy/systemd/earthx-auth-egress.{service,timer}`, `deploy/setup.sh` installiert sie) |
 | Secrets | `deploy/check-secrets.sh`; `.env.prod.example` (neue Einstellungen ohne Werte) |
 | Sicherung | `deploy/backup/earthx-backup.sh`, `deploy/backup/pg-steps.sh` (zweite Datenbank, K8) |
 | Betrieb | `deploy/release.sh` (`auth-db`, `auth` in der Liste), `deploy/monitoring/watch.sh` (`auth` in der Liste) |
-| Update-Weg | neu `.github/dependabot.yml` |
-| Probebetrieb | neu `deploy/auth/compose.probe.yaml` (Projekt `earthx-auth-probe`); Blöcke in §5 dieses Plans |
+| Update-Weg | neu `.github/dependabot.yml` (Keycloak und Caddy) |
+| Probebetrieb | neu `deploy/auth/compose.probe.yaml` (Projekt `earthx-auth-probe`), `deploy/auth/probe/` (`setup.sh`, `check.sh`, `accounts.sh`); Blöcke in §5 dieses Plans |
 | Tests | §4 |
 | Handbuch | `docs/betrieb.md` §4, §4.2 (neu ausgeführt), §9.1, §9.2, §9.3, §12 (Sicherung: zweite Datenbank), §13 (Wächter); `docs/go-live.md` (§6 dieses Plans) |
 | Nachträge | §3.11 |
 
-**Größe:** Der Richtwert von 400 Zeilen wird überschritten: geschätzt rund 300 Zeilen Code und Konfiguration, 250 Zeilen Tests, 200 Zeilen Realm und Theme (Daten), 250 Zeilen Dokumente und Nachträge, dazu die Blacklist (K7, eingebunden, nicht geschrieben). Otto hat genau einen PR verlangt; die Commits bleiben thematisch getrennt (Dienst, Datenbank und Sicherung, Proxy, Firewall, Realm und Theme, Secrets, Betrieb, Update-Weg, Probebetrieb, Dokumente).
+**Größe:** Der Richtwert von 400 Zeilen wird deutlich überschritten: gebaut rund 2 400 Zeilen außerhalb von `docs/` und der Blacklist (davon gut die Hälfte Tests, rund 250 Zeilen Realm und Theme als Daten, rund 250 Zeilen Probe), dazu die Dokumente und die Blacklist (K7, 10 001 Zeilen, eingebunden, nicht geschrieben). Die Schätzung der Fassung 1 lag zu tief, vor allem bei Tests, Sicherung und Probe. Otto hat genau einen PR verlangt; die Commits bleiben thematisch getrennt (Dienst, Datenbank und Sicherung, Proxy, Firewall, Realm und Theme, Secrets, Betrieb, Update-Weg, Probebetrieb, Dokumente).
 
 ---
 
@@ -56,7 +70,7 @@
 - `deploy/backup/`: ein Dump von `POSTGRES_DB` plus `pg_dumpall --globals-only --no-role-passwords`; der Restore-Test spielt genau diese eine Datenbank ein. Rollen kommen ohne Passwort zurück, darum setzt `auth-db` das Passwort bei jedem Lauf neu.
 - `deploy/release.sh`: `LONG_RUNNING=(postgres api tiler worker harvester proxy)` mit `up --no-deps`; Einmal-Schritte `pgstac-migrate`, `catalog-load` vor dem Tausch. `watch.sh` hält dieselbe Liste (`test_deploy_watch.py`).
 - `CLAUDE.md` nennt die Ausnahmen I13 und I14 schon; keine Änderung nötig.
-- Keycloak 26.8.2 ist die neueste Fassung auf Maven Central [M]; auf Docker Hub zeigt `keycloak/keycloak:26.8.2` auf `sha256:7e66a96e4739239070aeaf72e4c5decf0f7f682cfc725b9f7ea2b336eaba38b3` (Stand 19.11.2026; der Tag wurde viermal neu gebaut, darum der Digest) [M]. `quay.io`, der Ort aus der Doku von Keycloak, ist aus der Sitzung nicht erreichbar [M].
+- Keycloak 26.8.2 ist die neueste Fassung auf Maven Central [M]; auf Docker Hub zeigt `keycloak/keycloak:26.8.2` auf `sha256:7e66a96e4739239070aeaf72e4c5decf0f7f682cfc725b9f7ea2b336eaba38b3` (Repository `keycloak/keycloak` auf Docker Hub, Stand 19.11.2026; der Tag wurde viermal neu gebaut, darum der Digest) [M]. Nach K10 = 1 gilt `quay.io`; dieser Digest wird nicht verwendet. `quay.io`, der Ort aus der Doku von Keycloak, ist aus der Sitzung nicht erreichbar [M]; den Digest liefert Teil 1 der Probe.
 
 ---
 
@@ -64,18 +78,18 @@
 
 ### 3.1 Dienst `auth`
 
-- **Image:** `quay.io/keycloak/keycloak:26.8.2@sha256:…` (K10). Kein eigenes Image: Ein Build in der CI hieße eine Änderung am Workflow `Release` (`.github/`, nicht freigegeben). Darum startet Keycloak mit `start` statt `start --optimized`; die Build-Optionen (`db=postgres`, `health-enabled`, `http-relative-path=/auth`) wendet der erste Start selbst an (rund 20–40 s länger [S]; prüft der Probebetrieb).
-- **Grenzen:** `memory: 2g`, `cpus: "2"`; Heap nach Vorgabe von Keycloak 70 % der Grenze [P\*]. Summe der Dauerläufer von rund 50 auf 52 GB (`test_the_limits_fit_the_server` rechnet mit).
+- **Image:** `quay.io/keycloak/keycloak:26.8.2`, Digest nach Teil 1 der Probe (K10 = 1). Kein eigenes Image: Ein Build in der CI hieße eine Änderung am Workflow `Release` (`.github/`, nicht freigegeben). Darum startet Keycloak mit `start` statt `start --optimized`; die Build-Optionen (`db=postgres`, `health-enabled`, `http-relative-path=/auth`) wendet der erste Start selbst an (rund 20–40 s länger [S]; prüft der Probebetrieb).
+- **Grenzen:** `memory: 2g`, `cpus: "2"`; Heap nach Vorgabe von Keycloak 70 % der Grenze [P\*]. Summe der Grenzen samt größtem Einmal-Schritt 56,5 GB (`test_the_limits_fit_the_server`, F1).
 - **Start:** `deploy/auth/start.sh` (eingebunden, `entrypoint`) liest `/run/secrets/auth-db-password` und `/run/secrets/auth-admin-password`, schreibt `db-password=…` und `bootstrap-admin-password=…` mit `umask 077` in `/run/earthx-kc/keycloak.conf` (`tmpfs`) und startet `kc.sh start --config-file=… --import-realm`. Kein Secret in der Umgebung, in `docker inspect` oder in einer Befehlszeile. Der Bootstrap-Admin ist vorübergehend; Otto legt den dauerhaften Admin mit zweitem Faktor an und löscht ihn (§6).
-- **Einstellungen** (Umgebung, keine Secrets): `KC_DB=postgres`, `KC_DB_URL_HOST=postgres`, `KC_DB_URL_DATABASE=keycloak`, `KC_DB_USERNAME=keycloak`, `KC_HTTP_RELATIVE_PATH=/auth`, `KC_HTTP_ENABLED=true` (TLS endet am Proxy), `KC_HOSTNAME=https://${EARTHX_DOMAIN}/auth`, `KC_HOSTNAME_BACKCHANNEL_DYNAMIC=true` (für `api` intern, M6-17b), `KC_PROXY_HEADERS=xforwarded`, `KC_HEALTH_ENABLED=true`, `KC_VAULT=file`, `KC_VAULT_DIR=/run/secrets/auth-vault`, `KC_LOG_CONSOLE_OUTPUT=json` ohne HTTP-Access-Log, `KC_BOOTSTRAP_ADMIN_USERNAME` aus `compose.env` (K6).
-- **Healthcheck:** `bash` über `/dev/tcp` gegen `127.0.0.1:9000/health/ready` (das Image hat kein `curl` [S]); `restart: unless-stopped`; `depends_on: postgres` (gesund). Port 8080 nur in den Netzen; den Admin-Zugang regelt K6.
+- **Einstellungen** (Umgebung, keine Secrets): `KC_DB=postgres`, `KC_DB_URL_HOST=postgres`, `KC_DB_URL_DATABASE=keycloak`, `KC_DB_USERNAME=keycloak`, `KC_HTTP_RELATIVE_PATH=/auth`, `KC_HTTP_ENABLED=true` (TLS endet am Proxy), `KC_HOSTNAME=https://${EARTHX_DOMAIN}/auth`, `KC_HOSTNAME_BACKCHANNEL_DYNAMIC=true` (für `api` intern, M6-17b), `KC_PROXY_HEADERS=xforwarded`, `KC_HEALTH_ENABLED=true`, `KC_VAULT=file`, `KC_VAULT_DIR=/run/secrets/auth-vault`, `KC_LOG_CONSOLE_OUTPUT=json` ohne HTTP-Access-Log, `KC_BOOTSTRAP_ADMIN_USERNAME=bootstrap-admin`, `KC_HOSTNAME_ADMIN=http://localhost:18081/auth` (K6 = 1).
+- **Healthcheck:** nur `bash` über `/dev/tcp` gegen `127.0.0.1:9000/health/ready` (das Image hat kein `curl` und nicht sicher `grep` [S]); `restart: unless-stopped`; `depends_on: postgres` (gesund). Port 8080 nur in den Netzen und auf `127.0.0.1:18081` des Servers für den SSH-Tunnel (K6 = 1).
 - **Logs:** Journal wie alle Dienste. Keycloak bekommt keine Besucher-IP (§3.3); Ereignis-Listener aus (§3.5). Den Fangwert-Test für Logs des IdP erweitert M6-16; hier prüft der Probebetrieb die Logs auf IP, Query, Code und Cookie (§5).
 
 ### 3.2 Datenbank und Sicherung (K8)
 
-- **`auth-db`** (Image `EARTHX_IMAGE_POSTGRES`, hat `psql`; Einmal-Schritt wie `catalog-load`): legt Rolle `keycloak` (`LOGIN`, nicht Superuser) und Datenbank `keycloak` (Besitzer `keycloak`) an, wenn sie fehlen; setzt das Passwort aus der Datei neu (nach einer Wiederherstellung fehlt es, §2); `REVOKE CONNECT … FROM PUBLIC` auf beiden Datenbanken, `GRANT CONNECT` an die Rolle nur auf `keycloak`. Das Passwort liest `psql` selbst aus der Datei (`\set` mit Backticks), nie über die Befehlszeile; davor `SET log_min_error_statement = panic` und `VERBOSITY sqlstate`, damit ein Fehler den Wert weder ins Server-Log noch auf den Bildschirm schreibt.
-- **`release.sh`:** `auth-db` nach dem Start von Postgres und vor dem Tausch (`dc run --rm --no-deps auth-db`); `auth` in `LONG_RUNNING`.
-- **Sicherung:** `earthx-backup.sh` schreibt neben `db.dump.age.*` einen zweiten Satz `keycloak.dump.age.*`, wenn die Datenbank existiert; Manifest mit Zeilenzahlen je Datenbank; Restore-Test und `restore` spielen beide ein und vergleichen beide. Sets ohne zweiten Dump (vor M6-17a) bleiben lesbar.
+- **`deploy/auth/db.sh`** (läuft im Postgres-Container, `psql` über den lokalen Socket): legt Rolle `keycloak` (`LOGIN`, nicht Superuser) und Datenbank `keycloak` (Besitzer `keycloak`) an, wenn sie fehlen; setzt das Passwort aus der Datei neu (nach einer Wiederherstellung fehlt es, §2); `REVOKE CONNECT … FROM PUBLIC` auf beiden Datenbanken; die Rolle verbindet als Besitzer nur zu `keycloak`. Das Passwort liest `psql` selbst aus der Datei (`\set` mit Backticks), nie über die Befehlszeile; davor `SET log_min_error_statement = panic` und `VERBOSITY sqlstate`, damit ein Fehler den Wert weder ins Server-Log noch auf den Bildschirm schreibt.
+- **`release.sh`:** Schritt `auth-db` nach dem Start von Postgres und vor `pgstac-migrate` (`dc exec -T postgres bash -s < deploy/auth/db.sh`); `auth` in `LONG_RUNNING`; beides nur, wenn der Checkout `auth` kennt.
+- **Sicherung:** `earthx-backup.sh` schreibt neben `db.dump.age.*` einen zweiten Satz `keycloak.dump.age.*`, wenn die Datenbank existiert (`pg-steps.sh exists`); Manifest mit Zeilenzahlen je Datenbank (Präfix `keycloak:`); Restore-Test und `restore` spielen beide ein, zählen und prüfen beide (`pg_amcheck`). Sets ohne zweiten Dump (vor M6-17a) bleiben lesbar.
 - **Später (`adr/0043` §7.5):** Mit pgBackRest und WAL vor Stufe 3 sichert der Cluster beide Datenbanken; der zweite Dump bleibt bis dahin.
 
 ### 3.3 Proxy
@@ -106,14 +120,16 @@ Datei `deploy/auth/realm/earthx-realm.json`, beim ersten Start importiert (`--im
 |---|---|---|
 | Anmeldung | `registrationAllowed: false`, `registrationEmailAsUsername: true`, `loginWithEmailAllowed: true`, `duplicateEmailsAllowed: false`, `verifyEmail: true`, `resetPasswordAllowed: true`, `rememberMe: false`, `editUsernameAllowed: false` | §5.2 Stufe 2, K5 |
 | Sperre | `bruteForceProtected: true`, `permanentLockout: false`, `failureFactor: 10`, `waitIncrementSeconds: 60`, `maxFailureWaitSeconds: 900`, `maxDeltaTimeSeconds: 43200` | §7.3 |
-| Passwort | `length(12) and notUsername and notEmail and passwordBlacklist(…) and hashAlgorithm(argon2)` | §4.7, K7 |
+| Passwort | `length(12) and notUsername and notEmail and passwordBlacklist(10k-most-common.txt) and hashAlgorithm(argon2)` | §4.7, K7 |
+| Blacklist (K7 = 1) | SecLists, Tag `2026.2` (Commit `145f1f45ba7bc5fd6b3966d3a79bf95654deb20e`), Datei `Passwords/Common-Credentials/10k-most-common.txt`, MIT-Lizenz (Copyright (c) 2018 Daniel Miessler), SHA-256 `68782d6a4a19a4768d5f15dd66bd534e7a33055cc755411e33f16d18c50fdcce`, 10 001 Zeilen; Lizenztext daneben in `LICENSE-SecLists.txt`. Nur 10 Einträge haben 12 oder mehr Zeichen (F2) | K7 |
 | Fristen | Bestätigungslink 24 h, Link zum Zurücksetzen 30 min (je Aktion), `ssoSessionIdleTimeout` 30 min, `ssoSessionMaxLifespan` 10 h, Access-Token 5 min | §7.1, §7.3 |
 | Profil | nur `username` (= E-Mail) und `email`; `firstName`, `lastName` entfernt | §7.1, K10 |
 | Ereignisse | `eventsEnabled: false`, `adminEventsEnabled: false`, `eventsListeners: []` (der Standard-Listener `jboss-logging` schreibt IPs ins Log [S]) | §7.1, T18 |
 | Pflichtaktionen | `VERIFY_EMAIL`, `UPDATE_PASSWORD`, Passkey anlegen an; `delete_account` aus (ein Löschweg über `api`, §7.3) | §4.6, §7.3 |
 | Passkeys | WebAuthn passwortlos mit Vorschlag im Formular, RP-ID = Domain; freiwillig | §4.6 |
+| `operator` | Anmelde-Ablauf `earthx browser`: Cookie, sonst Formular; danach für die Rolle `operator` (Bedingung `conditional-user-role`) ein zweiter Faktor, Security Key oder TOTP | I3, K6 |
 | Clients | `earthx-api`: vertraulich, Code-Flow mit PKCE `S256`, eine Rücksprung-Adresse `https://${EARTHX_DOMAIN}/account/callback`, Abmelde-Rücksprung `https://${EARTHX_DOMAIN}/`, keine Direct Grants, kein Implicit. `earthx-admin-api`: nur Dienstkonto mit `manage-users` und `view-users`. Beide **ohne Secret** in der Datei; die Werte setzt Otto mit M6-17b (§6) | §7.1, §7.3, T15, T19 |
-| Sprache | K1 | — |
+| Sprache | nur Englisch (K1 = 1): `internationalizationEnabled: false`, `supportedLocales: [en]` | K1, Projektregel |
 | Theme | `loginTheme`, `emailTheme`: `earthx`; Konto-Konsole Standard | §3.6 |
 | SMTP | nicht in der Datei: Otto trägt Host, Benutzer, Absender aus `compose.env` und `${vault.smtp_password}` mit einem `kcadm`-Schritt ein (§6), Port 587, StartTLS | §7.6 |
 
@@ -133,7 +149,7 @@ Nicht in Keycloak, sondern in M6-17b (Aufräumrunde über die Admin-API): unbest
 | S21 | `auth/client_secret` | 32+ Zeichen, ab M6-17b | ja | ab M6-17b `api` |
 | S22 | `auth/service_secret` | 32+ Zeichen, ab M6-17b | ja | ab M6-17b `api` |
 
-Neue Einstellungen in `compose.env` (keine Secrets): `EARTHX_SMTP_HOST`, `EARTHX_SMTP_USER`, `EARTHX_MAIL_FROM` (leer = keine Mail; alle drei mit S20 zusammen oder keiner) und nach K6 `EARTHX_AUTH_ADMIN_USER`. `check-secrets.sh` prüft Form, Rechte, „zusammen oder keiner“ und dass S18 ≠ Postgres-Passwort.
+Neue Einstellungen in `compose.env` (keine Secrets): `EARTHX_SMTP_HOST`, `EARTHX_SMTP_USER`, `EARTHX_MAIL_FROM` (leer = keine Mail; alle drei mit S20 zusammen oder keiner; der Absender gehört zur Domain). `check-secrets.sh` prüft Form, Rechte, „zusammen oder keiner“ und dass S18 ≠ Postgres-Passwort.
 
 ### 3.8 Überwachung
 
@@ -141,7 +157,7 @@ Neue Einstellungen in `compose.env` (keine Secrets): `EARTHX_SMTP_HOST`, `EARTHX
 
 ### 3.9 Update-Weg (K9)
 
-`.github/dependabot.yml`: `package-ecosystem: docker-compose`, Verzeichnisse `/` und `/deploy/auth` (Probe-Datei), täglich, `allow` nur `quay.io/keycloak/keycloak`, ein PR je Fassung mit Tag und Digest. Dependabot liest Compose-Dateien mit Namen wie `compose.prod.yaml` [S]; ob es die Datei findet, sieht Otto nach dem Merge unter *Insights → Dependency graph → Dependabot* (§6). Ein Test hält das Image in `compose.prod.yaml` und `compose.probe.yaml` gleich.
+`.github/dependabot.yml`: `package-ecosystem: docker-compose`, Verzeichnisse `/`, `/deploy/auth` (Probe) und `/deploy/proxy` (`compose.check.yaml`), täglich, `allow` nur `*keycloak/keycloak` und `caddy` (K9 = 2), ein PR je Fassung mit Tag und Digest. Dependabot liest Compose-Dateien mit Namen wie `compose.prod.yaml` [S]; ob es die Datei findet, sieht Otto nach dem Merge unter *Insights → Dependency graph → Dependabot* (§6). Tests halten das Image in `compose.prod.yaml` und `compose.probe.yaml` gleich und die Verzeichnisse gleich den Compose-Dateien, die Keycloak oder Caddy nennen.
 
 ### 3.10 Handbuch und Go-Live
 
@@ -168,13 +184,13 @@ Alle ohne Netz und ohne Docker (die Sitzung hat keine Images); Keycloak selbst p
 
 | Datei | was |
 |---|---|
-| `compose/test_compose_prod.py` | `auth` und `auth-db` als eigene Dienste; Digest und Tag; Grenzen 2 GB/2 CPU, Summe passt; Journal; kein Secret in der Umgebung; Secrets nur als Dateien; Netze: `auth` intern, `auth-out` mit genau dem Namen `br-earthx-kc` und nur `auth` darin; kein anderer Dienst in `auth-out`; `proxy` und `postgres` in `auth`; `auth` nur in diesen beiden Netzen; Image gleich in der Probe-Datei; Fehlerfälle: zweiter Dienst in `auth-out`, Bridge-Name ohne `br-`, Tag ohne Digest |
+| `compose/test_compose_prod.py` | `auth` als eigener Dienst; Digest und Tag; Grenzen 2 GB/2 CPU, Summe passt; Journal; kein Secret in der Umgebung; Secrets nur als Dateien; Netze: `auth` intern, `auth-out` mit genau dem Namen `br-earthx-kc` und nur `auth` darin; kein anderer Dienst in `auth-out`; `proxy` und `postgres` in `auth`; `auth` nur in diesen beiden Netzen; Image gleich in der Probe-Datei; Fehlerfälle: zweiter Dienst in `auth-out`, Bridge-Name ohne `br-`, Tag ohne Digest |
 | `compose/test_proxy.py` | Pfade unter `/auth/` (nur die zwei offen), `X-Forwarded-For` entfernt, Gleichlauf mit `check.sh` |
 | `test_deploy_setup.py` | `docker-user.sh` im Namespace (§3.4) samt Fehlerfällen; Timer und Unit; `setup.sh` installiert sie |
 | `test_deploy_check_secrets.py` | S18–S22 und die drei Einstellungen: fehlt, leer, Form, Rechte, „zusammen oder keiner“, gleiches Passwort wie Postgres, Wert in `compose.env` |
 | `test_deploy_backup.py` | zweiter Dump mit und ohne Datenbank `keycloak`; alte Sets ohne zweiten Dump; Manifest |
-| `test_deploy_release.py`, `test_deploy_watch.py` | Listen gleich, `auth-db` vor dem Tausch |
-| neu `test_deploy_auth.py` | `start.sh` mit Stub für `kc.sh`: Werte nur in der Datei (0600), nie in Umgebung oder Argumenten, fehlende Datei bricht ab; `db.sh`: Passwort nicht in der Befehlszeile, `log_min_error_statement`; Realm-Datei: Werte der Tabelle §3.5, kein Secret, keine Adresse, kein Name, Platzhalter nur aus einer erlaubten Liste, Profil ohne Namen, Listener leer, Clients ohne Secret und mit genau einer Rücksprung-Adresse; Theme ohne fremde Hosts und ohne Skript; `dependabot.yml` nur Keycloak |
+| `test_deploy_release.py`, `test_deploy_watch.py` | Listen gleich, `auth-db` vor dem Tausch; Checkout ohne `auth`; Warnung zum Relay |
+| neu `test_deploy_auth.py` | `start.sh` mit Stub für `kc.sh`: Werte nur in der Datei (0600), nie in Umgebung oder Argumenten, fehlende Datei bricht ab; `db.sh`: Passwort nicht in der Befehlszeile, `log_min_error_statement`; Realm-Datei: Werte der Tabelle §3.5, kein Secret, keine Adresse, kein Name, Platzhalter nur aus einer erlaubten Liste, Profil ohne Namen, Listener leer, Clients ohne Secret und mit genau einer Rücksprung-Adresse; Theme ohne fremde Hosts und ohne Skript; `dependabot.yml` nur Keycloak und Caddy |
 
 Dazu `ruff check backend`, `lint-imports`, `test_module_boundaries.py`, `shellcheck` 0.9.0 über alle geänderten Skripte (wie die CI).
 
@@ -182,37 +198,249 @@ Dazu `ruff check backend`, `lint-imports`, `test_module_boundaries.py`, `shellch
 
 ## 5. Probebetrieb (`adr/0043` §13)
 
-**Rahmen:** Ottos Rechner, Docker Desktop, PowerShell 5.1. Eigenes Projekt `earthx-auth-probe` aus `deploy/auth/compose.probe.yaml`: Postgres (`postgres:16-alpine`, Digest), Keycloak (Image wie `compose.prod.yaml`), Caddy mit der echten `Caddyfile` (Domain `http://localhost:18080`, Basic Auth `probe`/`probe` als Wegwerfwert), Mailpit als Mail-Fänger (`axllent/mailpit`, Digest). Ports nur auf `127.0.0.1`: 18080 (Proxy), 18025 (Mailpit), 18081 (Admin, falls K6 = 1). Keine Datei, kein Volume, kein Netz aus Ottos Stack; die Firewall prüft nur der Test (§4), unter Docker Desktop gibt es `DOCKER-USER` nicht.
+**Rahmen:** Ottos Rechner, Docker Desktop, PowerShell 5.1. Eigenes Projekt `earthx-auth-probe` aus `deploy/auth/compose.probe.yaml`: Postgres (`postgres:16-alpine`, Digest), Keycloak (Image wie `compose.prod.yaml`), Caddy mit der echten `Caddyfile` (Domain `http://localhost:18080`, Basic Auth `probe`/`probe` als Wegwerfwert), Mailpit als Mail-Fänger (`axllent/mailpit` v1.34.1, Digest). Ports nur auf `127.0.0.1`: 18080 (Proxy) und 18025 (Mailpit). Keycloak, Postgres und der Proxy hängen am internen Netz `probe` ohne Weg nach außen; Proxy und Mailpit zusätzlich an `front` für ihre Ports. Keycloak bekommt in der Probe keinen Port: `kcadm` läuft im Container. Keine Datei, kein Volume, kein Netz aus Ottos Stack; die Firewall prüft nur der Test (§4), unter Docker Desktop gibt es `DOCKER-USER` nicht.
 
-**Über `http://localhost`:** Der Browser behandelt `localhost` als sicheren Kontext; Passkeys gehen dort ohne Zertifikat [S]. RP-ID ist `localhost`.
+**Über `http://localhost`:** Der Browser behandelt `localhost` als sicheren Kontext; Passkeys gehen dort ohne Zertifikat [S]. RP-ID ist `localhost`. Mit Caddys eigenem Zertifikat für `https://localhost` würde Chrome WebAuthn wegen des Zertifikatsfehlers verweigern [S].
 
-**Ausnahme von „kein up“:** Nur diese zwei Blöcke starten bzw. beenden ein Projekt, und nur `earthx-auth-probe` (Auftrag Otto). Die Vorprüfung von `local-check.ps1` lehnt Zeilen mit `compose … up/down` ab; die Blöcke rufen Compose darum über eine Variable mit festem Projektnamen auf. Das steht im Block als Kommentar, damit Otto es vor dem J/N sieht. Damit der Stack nach dem Rückweg des Skripts auf `main` weiterläuft, kopiert der erste Block die nötigen Dateien nach `$out` und startet von dort.
+**Ausnahme von „kein up“ (Auftrag Otto, nur für diese Aufgabe):** Nur diese zwei Blöcke starten bzw. beenden ein Projekt, und nur `earthx-auth-probe`. Die Vorprüfung von `local-check.ps1` lehnt Zeilen mit `compose … up/down` ab; die Blöcke rufen Compose darum über die Variable `$dc` mit festem Projektnamen auf. Das steht im Kopf jedes Blocks, damit Otto es vor dem J/N sieht. Damit das Projekt nach dem Rückweg des Skripts weiterläuft, kopiert der erste Block `deploy/auth` und die `Caddyfile` nach `$out\probe` und startet von dort; dort liegen auch die Wegwerf-Secrets (zufällige Hex-Werte, Hash von `probe`). Der zweite Block entfernt diese Kopie wieder.
 
-**Blöcke** (kommen mit dem Bau in diesen Abschnitt, Aufruf dann mit PR-Nummer):
+**Hilfsskripte** (`deploy/auth/probe/`, nur in der Probe): `setup.sh` (im Container `auth`: Realm-Werte aus §3.5 per `kcadm get`, dann Registrierung an, SMTP auf Mailpit, Rücksprung auf `http://localhost:18080`, Konto `op@probe.invalid` mit Rolle `operator` ohne Passwort), `check.sh` (im Container `proxy`: Pfade, Kopfzeilen, Theme, Registrierungsformular durch die echte `Caddyfile`), `accounts.sh` (im Container `auth`: Zustand der Probekonten). Alle geben je Prüfung eine Zeile `ok`/`FEHLER` oder Zahlen aus, keine Secrets.
 
-1. `m6-17a-probe-start`: Dateien nach `$out\probe`, Digests von `quay.io` und Docker Hub vergleichen (K10), `up -d --wait`, Realm mit `kcadm` für die Probe öffnen (Registrierung an, SMTP auf Mailpit ohne TLS), dann automatische Prüfungen mit je einer Zeile `ok`/`FEHLER`: Startdauer; Discovery `200` mit `issuer` `…/auth/realms/earthx`; `/auth/resources/…` `200`; `404` für `/auth/admin/`, `/auth/realms/master/`, `/auth/.well-known/`, `/auth/`; Kopfzeilen; Realm-Werte aus §3.5 per `kcadm get` (Fristen, Sperre, Passwortregel, Listener, Profil ohne Namen). Der Stack läuft danach weiter.
-2. Otto im Browser (unten).
-3. `m6-17a-probe-end`: Mailpit-API (Anzahl Mails je Empfänger, Links je Mail, keine Bilder), Sperrstatus des Probekontos, Logs von Keycloak und Caddy nach IP, Query, `code=`, `session_state`, Cookie und Passwort durchsuchen, dann `down -v` und Kontrolle, dass kein Container, Volume oder Netz des Projekts übrig ist.
+### 5.1 Teil 1: `m6-17a-probe-start`
 
-**Browser, Schritt für Schritt** (Adressen nur `localhost`; Mail-Adressen `a@probe.invalid` und `b@probe.invalid`, die es nirgends gibt):
+Aufruf:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 525 -Name m6-17a-probe-start
+```
+
+Was er tut: prüft, dass das Projekt nicht schon läuft; kopiert die Dateien; schreibt die Wegwerf-Secrets; zieht das Keycloak-Image von `quay.io` und gibt seinen Digest aus (K10); startet Postgres, legt mit `db.sh` Rolle und Datenbank `keycloak` an (wie `release.sh`), startet den Rest mit `--wait` und misst die Zeit bis „gesund“; dann `setup.sh`, `check.sh` und die Prüfung des Proxys mit Stand-ins (`m6-04-proxy`); zuletzt schreibt er die Adressen für den Browser nach `$out\urls.txt`. Das Projekt läuft danach weiter.
+
+<!-- local-check:m6-17a-probe-start -->
+```powershell
+# M6-17a Probebetrieb, Teil 1 von 3 (Plan 5.1): startet das Wegwerf-Projekt earthx-auth-probe und prueft es.
+# AUSNAHME von kein up (Auftrag Otto, nur fuer diese Aufgabe): eigener Projektname earthx-auth-probe, eigene Ports nur
+# auf 127.0.0.1 (18080 Proxy, 18025 Mailpit), eigene Volumes und Netze, Mailpit statt Relay. Ottos Stack bleibt
+# unberuehrt. Compose laeuft ueber die Variable $dc mit festem Projektnamen; darum greift die Vorpruefung nicht.
+# Am Ende entfernt Teil 3 (m6-17a-probe-end) das Projekt mit down -v.
+# Die Dateien kommen nach $out\probe, damit das Projekt nach dem Rueckweg des Skripts weiterlaeuft; die Secrets dort
+# sind Wegwerfwerte (zufaellige Hex-Werte, Hash von probe).
+$fails = 0
+function Run([string[]]$Cmd) {
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    $script:Lines = @(& $Cmd[0] $Cmd[1..($Cmd.Count - 1)] 2>&1 | ForEach-Object { "$_" })
+    $script:Code = $LASTEXITCODE
+    $ErrorActionPreference = $previous
+    $script:Lines | Add-Content -Path (Join-Path $out 'docker.txt') -Encoding UTF8
+}
+function Show([string]$Pattern) { $script:Lines | Where-Object { $_ -match $Pattern } | ForEach-Object { Write-Host $_ } }
+
+Run @('docker', 'ps', '-aq', '--filter', 'label=com.docker.compose.project=earthx-auth-probe')
+if ($script:Code -ne 0) { throw 'Docker antwortet nicht.' }
+if (@($script:Lines | Where-Object { $_ }).Count) { throw 'Das Projekt earthx-auth-probe gibt es schon; erst Teil 3 (m6-17a-probe-end).' }
+
+$probe = Join-Path $out 'probe'
+if (Test-Path -LiteralPath $probe) { Remove-Item -LiteralPath $probe -Recurse -Force }
+$auth = Join-Path $probe 'deploy\auth'
+$proxy = Join-Path $probe 'deploy\proxy'
+New-Item -ItemType Directory -Force -Path $proxy | Out-Null
+Copy-Item -Recurse -Path deploy\auth -Destination $auth
+Copy-Item -Path deploy\proxy\Caddyfile -Destination $proxy
+$file = Join-Path $auth 'compose.probe.yaml'
+$images = @(Get-Content -LiteralPath $file | ForEach-Object { if ($_ -match '^\s+image: (\S+)$') { $Matches[1] } })
+$keycloak = @($images | Where-Object { $_ -like 'quay.io/keycloak/keycloak:*' })[0]
+$caddy = @($images | Where-Object { $_ -like 'caddy:*' })[0]
+
+$secrets = Join-Path $auth 'probe-secrets'
+New-Item -ItemType Directory -Force -Path $secrets | Out-Null
+$rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+$noBom = New-Object System.Text.UTF8Encoding $false
+function Put([string]$Name, [string]$Value) { [System.IO.File]::WriteAllText((Join-Path $secrets $Name), $Value, $noBom) }
+function Hex { $bytes = New-Object byte[] 32; $rng.GetBytes($bytes); -join ($bytes | ForEach-Object { $_.ToString('x2') }) }
+Put 'postgres_password' (Hex)
+Put 'auth_db_password' (Hex)
+Put 'auth_admin_password' (Hex)
+Put 'auth_smtp_password' ''
+Run @('docker', 'run', '--rm', '--network', 'none', $caddy, 'caddy', 'hash-password', '--plaintext', 'probe')
+$hash = @($script:Lines | Where-Object { $_ -match '^\$2[aby]\$' })[0]
+if ($script:Code -ne 0 -or -not $hash) { throw 'caddy hash-password ist gescheitert (docker.txt).' }
+Put 'proxy_basic_auth' ("probe $hash`n")
+
+# K10: der Digest des Images von quay.io, fuer das Pinning nach der Probe.
+Run @('docker', 'pull', '--quiet', $keycloak)
+if ($script:Code -ne 0) { throw "Pull von $keycloak ist gescheitert (docker.txt)." }
+Run @('docker', 'image', 'inspect', '--format', '{{json .RepoDigests}}', $keycloak)
+$digests = @(($script:Lines -join '') | ConvertFrom-Json | ForEach-Object { $_ } | Where-Object { $_ -like 'quay.io/keycloak/keycloak@sha256:*' })
+Write-Host "image   $keycloak"
+foreach ($digest in $digests) { Write-Host "digest  $digest" }
+if (-not $digests) { Write-Host 'FEHLER  kein Digest von quay.io'; $fails++ }
+
+$dc = @('compose', '-p', 'earthx-auth-probe', '-f', $file)
+$started = Get-Date
+Run (@('docker') + $dc + @('up', '-d', '--wait', '--wait-timeout', '180', 'postgres'))
+if ($script:Code -ne 0) { throw 'Postgres der Probe wurde nicht gesund (docker.txt); danach Teil 3.' }
+Run (@('docker') + $dc + @('exec', '-T', 'postgres', 'bash', '/earthx/db.sh'))
+Show '^auth db:'
+if ($script:Code -ne 0) { throw 'db.sh ist gescheitert (docker.txt); danach Teil 3.' }
+Run (@('docker') + $dc + @('up', '-d', '--wait', '--wait-timeout', '420'))
+$seconds = [int]((Get-Date) - $started).TotalSeconds
+if ($script:Code -ne 0) {
+    Run (@('docker') + $dc + @('logs', '--no-color', '--tail', '60', 'auth'))
+    $script:Lines | Where-Object { $_ -match 'ERROR|FATAL' } | Select-Object -First 5 | ForEach-Object { Write-Host $_.Substring(0, [Math]::Min(300, $_.Length)) }
+    throw "Das Projekt wurde nach $seconds s nicht gesund (docker.txt); danach Teil 3."
+}
+Write-Host "ok      Start bis gesund: $seconds s"
+
+Run (@('docker') + $dc + @('exec', '-T', 'auth', 'bash', '/probe/setup.sh'))
+Show '^(ok|FEHLER|setup:)'
+if ($script:Code -ne 0) { $fails++ }
+Run (@('docker') + $dc + @('exec', '-T', 'proxy', 'sh', '/probe/check.sh'))
+Show '^(ok|FEHLER|check:)'
+if ($script:Code -ne 0) { $fails++ }
+Run @('docker', 'compose', '-f', 'deploy/proxy/compose.check.yaml', 'run', '--rm', '--no-deps', 'check')
+Show '^FEHLER |alles ok|Abweichung'
+if ($script:Code -ne 0) { $fails++ }
+
+$query = 'client_id=earthx-api&response_type=code&scope=openid&code_challenge=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&code_challenge_method=S256&redirect_uri=http://localhost:18080/account/callback'
+$login = "http://localhost:18080/auth/realms/earthx/protocol/openid-connect/auth?$query"
+$urls = @(
+    "U1 Anmelden:        $login",
+    "U2 Passkey anlegen: $login&kc_action=webauthn-register-passwordless",
+    "U3 Profil:          $login&kc_action=UPDATE_PROFILE",
+    'U4 Abmelden:        http://localhost:18080/auth/realms/earthx/protocol/openid-connect/logout?client_id=earthx-api',
+    'U5 Konto-Konsole:   http://localhost:18080/auth/realms/earthx/account',
+    'Mailpit:            http://localhost:18025',
+    'Basic Auth:         probe / probe'
+)
+$urls | Set-Content -Path (Join-Path $out 'urls.txt') -Encoding UTF8
+$urls | ForEach-Object { Write-Host $_ }
+if ($fails -gt 0) { throw "$fails Schritt(e) mit FEHLER; das Projekt laeuft weiter, Ende mit Teil 3 (m6-17a-probe-end)." }
+Write-Host 'Probe laeuft. Weiter mit den Browser-Schritten B1-B13 (Plan 5.2), dann Teil 3 (m6-17a-probe-end).'
+```
+<!-- /local-check -->
+
+### 5.2 Teil 2: Otto im Browser
+
+Adressen nur `localhost`, die langen Adressen U1–U5 stehen in `$out\urls.txt` von Teil 1. Mail-Adressen `a@probe.invalid`, `b@probe.invalid` und `op@probe.invalid` gibt es nirgends. Ein privates Fenster des Browsers hält alte Sitzungen fern. „Angemeldet“ heißt: der Browser landet auf `http://localhost:18080/account/callback?…` (Seite `404`, weil die Probe kein Frontend hat; die Adresszeile zählt).
 
 | # | Otto tut | erwartet | Zeile zurück |
 |---|---|---|---|
-| B1 | `http://localhost:18080/auth/realms/earthx/account` öffnen, Basic Auth `probe`/`probe` | Anmeldeseite mit Logo, Farben, Name `Probe.Name` | `B1 theme: ja/nein` |
-| B2 | „Register“: `a@probe.invalid`, Passwort `kurz` | Fehler Mindestlänge; Formular ohne Vor- und Nachname | `B2 policy: ja/nein; name-fields: none/<welche>` |
-| B3 | Passwort mit 12+ Zeichen, das die E-Mail enthält; dann `password12345` (Blacklist, K7); dann ein gutes | erst Fehler (E-Mail), dann Fehler (Blacklist), dann Seite „Verify email“ | `B3 notEmail: ja/nein; blacklist: ja/nein; verify-page: ja/nein` |
-| B4 | `http://localhost:18025`: Mail öffnen, Link klicken | eine Mail, ein Link, Konto-Konsole öffnet | `B4 mail: <anzahl>; links: <anzahl>; verified: ja/nein` |
-| B5 | Konto-Konsole „Personal info“ | nur E-Mail, kein Name | `B5 profile: email-only/<felder>` |
-| B6 | „Signing in“ → Passkey anlegen (Windows Hello), abmelden, mit Passkey anmelden | Anmeldung ohne Passwort | `B6 passkey: ja/nein` |
-| B7 | abmelden; „Forgot password“ für `b@probe.invalid`, dann für `a@probe.invalid` | dieselbe Meldung für beide; Mailpit zeigt nur eine neue Mail (an `a`) | `B7 same-text: ja/nein; mails-b: 0/<n>` |
-| B8 | Link aus der Mail, neues Passwort setzen, anmelden | geht | `B8 reset: ja/nein` |
-| B9 | abmelden; elfmal falsches Passwort für `a@probe.invalid`, dann das richtige | ab dem 11. Versuch dieselbe Meldung wie bei falschem Passwort, auch mit richtigem Passwort; nach rund 1 min geht es wieder | `B9 lock-text-same: ja/nein; unlock-after-wait: ja/nein` |
-| B10 | `http://localhost:18080/auth/realms/earthx/protocol/openid-connect/logout?client_id=earthx-api` (ohne `id_token_hint`) | Seite mit Rückfrage „Do you want to log out?“, nach „Logout“ abgemeldet | `B10 logout-confirm: ja/nein` |
-| B11 | F12 → Konsole auf den Seiten B1–B9 | CSP-Meldungen (berichtend) | `B11 csp-reports: <anzahl>` und die Direktiven, ohne Adressen |
+| B1 | U1 öffnen, Basic Auth `probe`/`probe` | Anmeldeseite mit Logo, dunklen Farben, Name `Probe.Name`; nur Englisch, keine Sprachwahl | `B1 theme: ja/nein; language-switch: none/<welche>` |
+| B2 | „Register“: `a@probe.invalid`, Passwort `kurz` | Fehler Mindestlänge; Formular nur mit Email, Password, Confirm password | `B2 policy: ja/nein; name-fields: none/<welche>` |
+| B3 | Passwort `a@probe.invalid`; dann `unbelievable` (12 Zeichen, auf der Liste, K7); dann ein eigenes gutes | erst Fehler (gleich E-Mail), dann Fehler (Blacklist), dann Seite „Verify email“ | `B3 notEmail: ja/nein; blacklist: ja/nein; verify-page: ja/nein` |
+| B4 | `http://localhost:18025`: Mail öffnen, Link klicken | eine Mail, ein Link, danach angemeldet | `B4 mail: <anzahl>; links: <anzahl>; verified: ja/nein` |
+| B5 | U3 | Formular nur mit Email, ohne Namen | `B5 profile: email-only/<felder>` |
+| B6 | U2: Passkey anlegen (Windows Hello); U4 und „Logout“; U1: mit Passkey anmelden, ohne Passwort | Anmeldung ohne Passwort | `B6 passkey-created: ja/nein; passkey-login: ja/nein` |
+| B7 | U4, „Logout“; U1, „Forgot password?“ für `b@probe.invalid`, dann für `a@probe.invalid` | dieselbe Meldung für beide; Mailpit zeigt nur eine neue Mail (an `a`) | `B7 same-text: ja/nein; mails-b: <anzahl>` |
+| B8 | Link aus der Mail, neues Passwort setzen | danach angemeldet | `B8 reset: ja/nein` |
+| B9 | U4, „Logout“; U1: elfmal falsches Passwort für `a@probe.invalid`, dann das richtige; dann gut 1 min warten und noch einmal das richtige | ab dem 11. Versuch dieselbe Meldung wie bei falschem Passwort, auch mit richtigem Passwort; nach der Wartezeit geht es | `B9 lock-text-same: ja/nein; unlock-after-wait: ja/nein` |
+| B10 | U4 (ohne `id_token_hint`) | Seite mit Rückfrage „Do you want to log out?“, nach „Logout“ abgemeldet | `B10 logout-confirm: ja/nein` |
+| B11 | U1, „Forgot password?“ für `op@probe.invalid`, Link aus Mailpit, Passwort setzen; Security Key anlegen (Windows Hello); U4, „Logout“; U1 als `op@probe.invalid` mit Passwort | nach dem Passwort die Frage nach dem Security Key; mit Windows Hello angemeldet. `a@probe.invalid` wurde in B8 nicht gefragt | `B11 op-key-registered: ja/nein; op-second-factor: ja/nein` |
+| B12 | U5 (Konto-Konsole) | vermutlich **geht nicht** hinter der Basic Auth: die Konsole schickt ihre Anfragen mit eigenem `Authorization`-Kopf, den die Basic Auth des Proxys abweist (§7a, F3) | `B12 account-console: geht/geht-nicht (<was zu sehen ist, ohne Adressen>)` |
+| B13 | F12 → Konsole auf den Seiten B1–B11 | CSP-Meldungen (berichtend) | `B13 csp-reports: <anzahl>` und die Direktiven, ohne Adressen |
 
-**Rückgabe an die Sitzung:** die Zeilen B1–B11 und die Datei `lauf.txt` beider Blöcke (nur `ok`/`FEHLER`, Zahlen, Fassung, Digests). Keine Screenshots, keine Adressen außer `localhost`, keine Passwörter.
+### 5.3 Teil 3: `m6-17a-probe-end`
 
-**Grün** heißt: alle Zeilen `ok`, B1–B10 wie erwartet, B11 notiert (die CSP wird erst mit M5-45 erzwungen; Verstöße kommen als Aufgabe dorthin). Erst dann ist M6-17a „fertig“.
+Aufruf:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 525 -Name m6-17a-probe-end
+```
+
+Was er tut: liest über die API von Mailpit jede Mail (Empfänger, Betreff, Zahl der Links, fremde Links, Bilder); `accounts.sh` gibt je Probekonto Bestätigung, Art der Anmeldedaten, gezählte Fehlversuche, offene Pflichtaktionen und Rollen aus; durchsucht die Logs von Keycloak und Caddy (dazu Caddys Access-Log) nach IP, `code=`, `session_state`, Cookies von Keycloak, dem Basic-Auth-Wert und Mail-Adressen und gibt nur Zahlen aus. Danach, auch nach einem Fehler: `down -v --remove-orphans`, Kontrolle, dass kein Container, Volume oder Netz des Projekts übrig ist, und Löschen der Kopie samt Wegwerf-Secrets im Ausgabeordner von Teil 1. Die vollen Logs bleiben in `$out\logs.txt` nur auf Ottos Rechner.
+
+<!-- local-check:m6-17a-probe-end -->
+```powershell
+# M6-17a Probebetrieb, Teil 3 von 3 (Plan 5.3): wertet Mails, Konten und Logs aus und entfernt das Wegwerf-Projekt.
+# AUSNAHME von kein down (Auftrag Otto, nur fuer diese Aufgabe): nur das Projekt earthx-auth-probe mit eigenem Namen,
+# eigenen Ports und eigenen Volumes; am Ende down -v und die Kontrolle, dass nichts davon uebrig ist. Ottos Stack
+# bleibt unberuehrt. Compose laeuft ueber die Variable $dc mit festem Projektnamen; darum greift die Vorpruefung nicht.
+# Die Dateien liegen seit Teil 1 im Ausgabeordner von m6-17a-probe-start; dieser Block loescht die Kopie am Ende.
+$fails = 0
+function Run([string[]]$Cmd) {
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    $script:Lines = @(& $Cmd[0] $Cmd[1..($Cmd.Count - 1)] 2>&1 | ForEach-Object { "$_" })
+    $script:Code = $LASTEXITCODE
+    $ErrorActionPreference = $previous
+    $script:Lines | Add-Content -Path (Join-Path $out 'docker.txt') -Encoding UTF8
+}
+function Line([bool]$Good, [string]$Text) {
+    if ($Good) { Write-Host "ok      $Text" } else { Write-Host "FEHLER  $Text"; $script:fails++ }
+}
+
+$start = Join-Path (Split-Path $out -Parent) ((Split-Path $out -Leaf) -replace 'probe-end$', 'probe-start')
+$probe = Join-Path $start 'probe'
+$file = Join-Path $probe 'deploy\auth\compose.probe.yaml'
+if (-not (Test-Path -LiteralPath $file)) { throw 'Keine Dateien von Teil 1 (m6-17a-probe-start) gefunden.' }
+$dc = @('compose', '-p', 'earthx-auth-probe', '-f', $file)
+try {
+    $api = 'http://127.0.0.1:18025/api/v1'
+    $list = Invoke-RestMethod -Uri "$api/messages?limit=200" -TimeoutSec 20
+    Write-Host "mails: $($list.messages_count)"
+    foreach ($m in @($list.messages)) {
+        $to = @($m.To | ForEach-Object { $_.Address }) -join ','
+        $one = Invoke-RestMethod -Uri "$api/message/$($m.ID)" -TimeoutSec 20
+        $html = [string]$one.HTML
+        $links = @([regex]::Matches($html + ' ' + [string]$one.Text, 'https?://[^\s<>]+') | ForEach-Object { $_.Value.TrimEnd([char]34, [char]39) } | Sort-Object -Unique)
+        $foreign = @($links | Where-Object { $_ -notlike 'http://localhost:18080/*' }).Count
+        $images = [regex]::Matches($html, '<img\b', 'IgnoreCase').Count
+        Write-Host ('mail an {0}: {1}; links {2} (fremd {3}); bilder {4}' -f $to, $m.Subject, $links.Count, $foreign, $images)
+    }
+
+    Run (@('docker') + $dc + @('exec', '-T', 'auth', 'bash', '/probe/accounts.sh'))
+    $script:Lines | Where-Object { $_ -match '^kont' } | ForEach-Object { Write-Host $_ }
+    Line ($script:Code -eq 0) 'Zustand der Konten gelesen'
+
+    Run (@('docker') + $dc + @('logs', '--no-color', 'auth', 'proxy'))
+    $logs = $script:Lines
+    Run (@('docker') + $dc + @('exec', '-T', 'proxy', 'cat', '/var/log/caddy/access.log'))
+    $access = $script:Lines
+    ($logs + $access) | Set-Content -Path (Join-Path $out 'logs.txt') -Encoding UTF8
+    $patterns = [ordered]@{
+        'code=' = 'code='
+        'session_state' = 'session_state'
+        'Cookie von Keycloak' = 'KEYCLOAK_(SESSION|IDENTITY)|AUTH_SESSION_ID|KC_RESTART'
+        'Wert der Basic Auth' = 'cHJvYmU6cHJvYmU'
+        'Mail-Adresse' = '@probe\.invalid'
+    }
+    foreach ($source in @(@{ Name = 'logs auth+proxy'; Lines = $logs }, @{ Name = 'access.log'; Lines = $access })) {
+        foreach ($key in $patterns.Keys) {
+            $hits = @($source.Lines | Where-Object { $_ -match $patterns[$key] }).Count
+            Line ($hits -eq 0) "$($source.Name): $key $hits Treffer"
+        }
+        # Caddys Access-Log kuerzt jede IP auf /24 (endet auf .0); jede andere Adresse ist ein Treffer.
+        $ips = @($source.Lines | ForEach-Object { [regex]::Matches($_, '\b(?:\d{1,3}\.){3}\d{1,3}\b') | ForEach-Object { $_.Value } } |
+            Where-Object { $_ -ne '0.0.0.0' -and $_ -ne '127.0.0.1' -and $_ -notlike '*.0' }).Count
+        Line ($ips -eq 0) "$($source.Name): IP $ips Treffer"
+        $queries = @($source.Lines | Where-Object { $_ -match '"uri":"[^"]*\?[^"]' }).Count
+        Line ($queries -eq 0) "$($source.Name): Query im Pfad $queries Treffer"
+    }
+} finally {
+    Run (@('docker') + $dc + @('down', '-v', '--remove-orphans'))
+    Line ($script:Code -eq 0) 'down -v'
+    $label = 'label=com.docker.compose.project=earthx-auth-probe'
+    Run @('docker', 'ps', '-aq', '--filter', $label)
+    $containers = @($script:Lines | Where-Object { $_ }).Count
+    Run @('docker', 'volume', 'ls', '-q', '--filter', $label)
+    $volumes = @($script:Lines | Where-Object { $_ }).Count
+    Run @('docker', 'network', 'ls', '-q', '--filter', $label)
+    $networks = @($script:Lines | Where-Object { $_ }).Count
+    Line (($containers + $volumes + $networks) -eq 0) "nichts uebrig: Container $containers, Volumes $volumes, Netze $networks"
+    Remove-Item -LiteralPath $probe -Recurse -Force
+    Line (-not (Test-Path -LiteralPath $probe)) 'Kopie mit Wegwerf-Secrets geloescht'
+}
+if ($fails -gt 0) { throw "$fails Pruefung(en) mit FEHLER." }
+Write-Host 'Probe beendet: alles ok.'
+```
+<!-- /local-check -->
+
+### 5.4 Rückgabe und „grün“
+
+**Rückgabe an die Sitzung:** die Zeilen B1–B13 und die Datei `lauf.txt` beider Blöcke (nur `ok`/`FEHLER`, Zahlen, Betreffzeilen, Digest). Keine Screenshots, keine Adressen außer `localhost`, keine Passwörter. Die Dateien `docker.txt`, `urls.txt` und `logs.txt` bleiben auf Ottos Rechner.
+
+**Grün** heißt: alle Zeilen `ok`, ein Digest von `quay.io`, B1–B11 wie erwartet, B12 und B13 notiert (B12 entscheidet F3 in §7a; die CSP wird erst mit M5-45 erzwungen, Verstöße kommen als Aufgabe dorthin). Danach pinne ich den Digest in `compose.prod.yaml` und `compose.probe.yaml`; der dann einzige rote Test (`test_keycloak_runs_the_image_of_its_project_by_tag_and_digest`) wird grün. Erst dann ist M6-17a „fertig“.
 
 ---
 
@@ -230,55 +458,44 @@ Rückweg je Schritt: Dienst stoppen (`dc stop auth`) lässt die Plattform unber�
 
 ---
 
-## 7. Fragen an Otto
+## 7. Antworten Ottos (05.12.2026)
 
-Antwort genügt als Zahl je Frage, z. B. „K1 = 1, K2 = 1 …“.
+Die Fragen K1–K10 mit allen Optionen stehen in Fassung 1 dieses Plans (Git-Verlauf des PR); hier nur, was gilt.
 
-**K1 — Sprache des Realms.** Projektregel „Oberflächentexte nur Englisch“ (Log 22.09.2026, 08.10.2026; Rechtstexte S6 = 2); `adr/0043` §10 nennt für den Realm Englisch und Deutsch.
-1. **Nur Englisch** (Empfehlung): wie die übrige Oberfläche und die Rechtstexte; keine Sprachwahl auf der Anmeldeseite, Mails englisch. Nachtrag in `adr/0043` §10.
-2. Englisch und Deutsch mit Sprachwahl (Keycloak bringt Deutsch mit); weicht von der Projektregel ab.
-3. Englisch, Deutsch erst mit den deutschen Rechtstexten (falls der Rechtsrat sie verlangt).
+| # | Frage | Antwort | umgesetzt in |
+|---|---|---|---|
+| K1 | Sprache des Realms | 1: nur Englisch; die Projektregel „Oberflächentexte nur Englisch“ geht vor `adr/0043` | Realm (§3.5); Nachtrag `adr/0043` |
+| K2 | Ab wann läuft `auth` | 1: ab dem nächsten Deploy immer; `/auth/` bleibt hinter der Sperre bis `accounts` | `compose.prod.yaml`, `release.sh`, Wächter |
+| K3 | Liste erlaubter Ziele | 1: Auflösen beim Start von Docker und alle 15 min per Timer | `docker-user.sh`, `earthx-auth-egress.{service,timer}` |
+| K4 | `/.well-known/` | 1: nur `/auth/realms/earthx/` und `/auth/resources/` offen | `Caddyfile`, `check.sh` |
+| K5 | Änderungen am Realm | 1: Import beim ersten Start, danach Datei plus `kcadm`-Schritt im selben PR | `docs/betrieb.md` §4.2 |
+| K6 | Admin-Zugang | 1: wie Beszel nur `127.0.0.1` und SSH-Tunnel; zweiter Faktor für `operator` nach I3 im Realm | `compose.prod.yaml` (Port 18081), Realm (Ablauf `earthx browser`) |
+| K7 | Blacklist | 1: SecLists im Repo; Quelle, Fassung und Lizenz im Plan (§3.5) | `deploy/auth/blacklist/` |
+| K8 | Datenbank | 1: eigene Datenbank und Rolle, zweiter Dump | `db.sh`, Sicherung |
+| K9 | Dependabot | 2: Keycloak und Caddy; unter `.github/` nur die neue Datei `dependabot.yml` | `.github/dependabot.yml` |
+| K10 | Herkunft des Images | 1: `quay.io`; den Digest von Docker Hub nicht verwenden; Teil 1 der Probe gibt den Digest von `quay.io` aus | §5.1; Pinnen nach Ottos Rückgabe |
 
-**K2 — Ab wann läuft `auth` auf dem Server?**
-1. **Ab dem nächsten Deploy immer** (Empfehlung): `/auth/` bleibt bis `EARTHX_ACCESS=accounts` (M6-17b) hinter der Sperre, also für Besucher unerreichbar; Go-Live Teil 1 bekommt vier kurze Schritte (§6). Einfach, im Betrieb laufend geprüft; kostet 2 GB Grenze.
-2. Schalter `EARTHX_AUTH=on|off` in `compose.env`, Vorgabe `off`: `release.sh`, Wächter und `check-secrets.sh` richten sich danach. Go-Live Teil 1 unverändert, dafür mehr Bedingungen im Code.
+Zu den Probe-Blöcken (Otto): Compose über eine Variable aufzurufen ist für diese Aufgabe in Ordnung, weil das Wegwerf-Projekt einen eigenen Namen hat; der Kopf jedes Blocks sagt es.
 
-**K3 — Liste erlaubter Ziele nachführen** (Adressen des Relays können wechseln).
-1. **Auflösen beim Start von Docker und alle 15 min per Timer** (Empfehlung): Host als Einstellung, nur öffentliche Adressen; ein Wechsel stört Mails höchstens 15 min.
-2. Feste Netze des Anbieters als Liste in `compose.env`, von Otto gepflegt; ein Wechsel sperrt Mails, bis Otto nachträgt.
-3. Port 587 zu jeder öffentlichen Adresse (einfach, aber nicht „nur zum Relay“ wie I13).
+## 7a. Neue Fragen (Fassung 2)
 
-**K4 — `/.well-known/` aus dem Auftrag.** Keycloak unter `/auth` bedient `/auth/.well-known/` (Metadaten nach RFC 8414 mit eingeschobenem Pfad) [P\*, `reverseproxy.adoc`]; die OIDC-Discovery liegt unter `/auth/realms/earthx/`. Die Wurzel `/.well-known/` gehört dem Proxy (ACME, später `security.txt`).
-1. **Nur `/auth/realms/earthx/` und `/auth/resources/` offen**, `/auth/.well-known/` `404` (Empfehlung): `api` und Browser brauchen es nicht.
-2. Dazu `/auth/.well-known/` offen.
-3. Wurzel `/.well-known/` an Keycloak (nicht empfohlen).
+Antwort genügt als Zahl je Frage, z. B. „F1 = 1, F2 = 2, F3 = 1“.
 
-**K5 — Änderungen am Realm nach dem ersten Import.** `--import-realm` überspringt einen vorhandenen Realm; `--override` würde ihn samt Konten neu anlegen.
-1. **Import beim ersten Start; jede spätere Änderung ändert die Datei und bringt im selben PR einen `kcadm`-Schritt für `docs/betrieb.md` §4.2**, den Otto nach dem Deploy ausführt (Empfehlung für jetzt: wenige Änderungen erwartet, kein weiterer Dienst).
-2. Eigenes Skript mit `kcadm` bei jedem Release, das Einstellungen, Profil, Clients und Pflichtaktionen aus Dateien angleicht (Datei bleibt Wahrheit; rund 120 Zeilen mehr in diesem PR).
-3. `keycloak-config-cli` als Einmal-Schritt (weiteres Image mit Digest und Update-Weg).
+**F1 — Reserve für System und Page-Cache.** Mit `auth` (2 GB) ergeben die Grenzen der Dauerläufer 52,5 GB, mit dem größten Einmal-Schritt (4 GB) 56,5 GB; von 64 GB bleiben 7,5 GB. Der Test forderte bisher 8 GB, jetzt 7 GB.
+1. **7 GB als Reserve behalten** (Empfehlung): Postgres nutzt seinen Page-Cache ohnehin innerhalb und außerhalb der 28 GB; die Grenzen sind Obergrenzen, keine Belegung.
+2. `worker` von 8 auf 7,5 GB, die Reserve bleibt 8 GB.
+3. `postgres` von 28 auf 27,5 GB, die Reserve bleibt 8 GB.
 
-**K6 — Admin-Zugang** (Realm `master`, nie über den Proxy).
-1. **Port 8080 von `auth` nur auf `127.0.0.1:18081` des Servers, Zugang über SSH-Tunnel** (Empfehlung, wie `adr/0043` §4.7); Admin-Konsole im Browser; der Test erlaubt genau diese Ausnahme vom „kein Port“.
-2. Kein Port; nur `kcadm.sh` im Container (`dc exec auth …`). Kleinere Fläche, aber keine Konsole.
+**F2 — Die Blacklist wirkt kaum.** Von den 10 001 Einträgen haben nur 10 mindestens 12 Zeichen (z. B. `unbelievable`); kürzere lehnt schon `length(12)` ab. Die Liste kostet nichts, schützt aber fast nur vor diesen 10.
+1. So lassen und den Befund in `adr/0043` festhalten.
+2. **Folge-PR mit einer größeren Liste aus SecLists (MIT), beim Einbinden auf 12 und mehr Zeichen gefiltert** (Empfehlung; Datei, Größe und Lizenz nennt der Folge-PR, Otto entscheidet dort).
+3. Blacklist ganz weg, nur `length(12)`, `notUsername`, `notEmail`.
 
-**K7 — Blacklist häufiger Passwörter** (Keycloak bringt keine Liste mit [S]).
-1. **Liste der 10 000 häufigsten Passwörter aus SecLists (MIT-Lizenz) im Repo** unter `deploy/auth/blacklist/` mit Lizenzhinweis (Empfehlung; rund 80 KB).
-2. Ohne Blacklist, nur Länge 12, nicht Benutzername und nicht E-Mail.
-3. Andere Liste nach Ottos Wahl.
+**F3 — Konto-Konsole hinter der Basic Auth** (bestätigt oder widerlegt B12). Die Konto-Konsole von Keycloak holt ihre Daten mit `Authorization: Bearer …`; die Basic Auth des Proxys (bis M6-12) sieht diesen Kopf und antwortet `401`. Passkeys legt man laut `adr/0043` I3 in der Konto-Konsole an.
+1. **Nichts ändern** (Empfehlung): Konten gehen erst mit `EARTHX_ACCESS=accounts` live, und dann fällt die Basic Auth für `/auth/` ohnehin (K2); bis dahin reicht `kc_action` für Tests. Nachtrag in M6-12 §6.4, dass `/auth/` mit `accounts` aus der Basic Auth fällt.
+2. `/auth/realms/earthx/account/*` schon jetzt von der Basic Auth ausnehmen (öffnet einen Pfad vor M6-12).
 
-**K8 — Wo liegt die Datenbank von Keycloak?**
-1. **Eigene Datenbank `keycloak` mit eigener Rolle, Sicherung mit zweitem Dump** (Empfehlung, wie `adr/0043`): getrennt von der Plattform; ein Restore der Plattform nach einer Migration (`docs/betrieb.md` §4.1, Stufe 3) setzt keine Konten zurück.
-2. Schema `keycloak` in der Datenbank der Plattform: Sicherung unverändert, aber jeder Restore der Plattform setzt auch die Konten zurück.
-
-**K9 — Welche Images bekommt Dependabot?**
-1. Nur Keycloak (Auftrag).
-2. **Keycloak und Caddy** (Empfehlung): Caddy steht als einziger Dienst im Netz; dieselbe Datei, eine Zeile mehr in `allow`; `compose.check.yaml` zieht mit.
-3. Alle Images mit Digest (dazu Beszel, Mailpit, Postgres der Probe).
-
-**K10 — Herkunft des Images.**
-1. **`quay.io/keycloak/keycloak`** (Empfehlung; Ort laut Doku von Keycloak). Der Digest stammt von Docker Hub [M]; der Block `m6-17a-probe-start` vergleicht beide und bricht bei Ungleichheit ab.
-2. `docker.io/keycloak/keycloak` (aus der Sitzung geprüft; Konto `keycloak` auf Docker Hub).
+**Bitte zurückgeben** (kein Entscheid): die Zeile `digest  quay.io/keycloak/keycloak@sha256:…` aus Teil 1, die Zeilen B1–B13 und `lauf.txt` beider Blöcke.
 
 ---
 
