@@ -1,6 +1,6 @@
 # M6-16 — Logs ohne Kennungen, Fristen
 
-**Stand:** 05.12.2026, **Fassung 1 (Rückfragen L1–L9 in §8)**, Draft-PR [#526](https://github.com/oscipal/earthX/pull/526). Gebaut wird erst nach den Antworten.
+**Stand:** 05.12.2026, **Fassung 2** (Antworten Otto L1–L9 in §8a; PR 1 „Logs“ gebaut in Draft-PR [#526](https://github.com/oscipal/earthX/pull/526)). Fassung 1 (Rückfragen) ist der erste Commit dieses PR.
 **Aufgabe:** M6-16 laut `docs/plans/m6/m6-server-und-konten.md` §6, erweitert um die Befunde E1–E4, E6, E9 aus `docs/plans/m6/m6-14-datenschutz.md` §6 und die Zeile M6-16 in `docs/adr/0043-identitaet-und-konten.md` §10. **Stufe B**, höchstens zwei Draft-PRs auf `claude/`-Branches.
 **Grundlage:**
 - `m6-14-datenschutz.md`: §1a (D1, D2, D4, Zusatz), §2 (P1–P7, P15, P16, P20, P21), §6 (E1–E4, E6, E9).
@@ -249,6 +249,21 @@ if ($code -ne 0) { throw "check.sh meldet Fehler (Exit $code), siehe proxy-check
 3. Nirgends; auch der Harvest schreibt nur den HMAC
 
 ---
+
+## 8a. Antworten Otto (05.12.2026)
+
+| Frage | Antwort | Folge |
+|---|---|---|
+| L1 | **1:** #526 ist PR 1 „Logs“ (E1, E2, E3, Fangwert-Test); PR 2 „Fristen“ (E4, E6, E9) auf neuem Branch | §4 |
+| L2 | **1:** Tagesschlüssel je Prozess | §3.2 |
+| L3 | **1:** nur im Speicher, neu beim ersten Gebrauch eines UTC-Tags, nie in Datei, Log, Datenbank oder Sicherung | §3.2 |
+| L4 | **1:** `gateway_query_sha` mit demselben Tagesschlüssel | §3.2 |
+| L5 | **1:** nur genau 32 Hex-Zeichen (Kleinschreibung); das Frontend schickt keine `X-Request-ID`, das Backend erzeugt `uuid4().hex` | §3.3 |
+| L6 | **1:** maskiert lassen, dazu die neuen Befunde: im Proxy **alle** Regeln aus `loggable_path`, nicht nur Kachelpfade; Auswahl-ID von Mosaik und Übersicht maskieren; `/point/{lon},{lat}` maskieren; Szene in `/stac/collections/…/items/<szene>` maskieren. Alle als Fangwerte in den Test | §3.1, §3.4 |
+| L7 | **1:** neues Secret `geocode/cache_key` in `check-secrets.sh` und der Secret-Liste; ein Wechsel leert den Cache faktisch, im Handbuch vermerken | §3.5 (PR 2) |
+| L8 | **1 mit Ergänzung:** höchstens 14 Tage **und** höchstens zwei Dumps. Ist #524 (M6-22) beim Bau gemergt, hängt das Löschen an dessen Timer statt an einer dritten Unit; sonst eigene Unit wie M6-22 | §3.6 (PR 2); #524 ist gemergt, also Timer von M6-22 |
+| L9 | **1:** `EARTHX_GATEWAY_LOG_PATHS=on` nur im `harvester` und in den Schritten des Harvest-Laufs | §3.2 |
+| Reihenfolge | #524 vor #526 gemergt; vor dem Push `main` holen; mit #525 nur die Zeilen M6-17a/M6-17b abgleichen; #522 nur an `_log` berühren | §4 |
 
 ## 9. Reihenfolge
 
