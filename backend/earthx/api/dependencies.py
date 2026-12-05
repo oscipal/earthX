@@ -20,9 +20,11 @@ from __future__ import annotations
 import logging
 import os
 import re
+import secrets
 from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from pathlib import Path
 
 from psycopg_pool import AsyncConnectionPool
 
@@ -42,6 +44,10 @@ _VECTOR_POOL_MAX_SIZE = 5
 # registry's (below). An unset `EARTHX_GEOCODER_URL` turns place search off — the
 # safe end of the range, like an empty `EARTHX_ALLOWED_HOSTS`.
 GEOCODER_URL_ENV = "EARTHX_GEOCODER_URL"
+# M6-16 E4 (L7 = 1): the file of the secret the keys of the place-search cache are made with, 64 hex characters
+# (`geocode/cache_key`, docs/betrieb.md §9.1, S18). Unset (laptop, CI): a random secret per process start.
+GEOCODE_KEY_FILE_ENV = "EARTHX_GEOCODE_KEY_FILE"
+_GEOCODE_KEY = re.compile(r"[0-9a-f]{64}")
 # M5-18 §3.1: dropped in favour of the instance's one `EARTHX_USER_AGENT`; only named to warn when still set.
 RETIRED_GEOCODER_USER_AGENT_ENV = "EARTHX_GEOCODER_USER_AGENT"
 
@@ -68,6 +74,30 @@ _GEOCODER_READ_TIMEOUT_S = 10.0
 @dataclass(frozen=True, slots=True)
 class GeocoderConfig:
     base_url: str
+    cache_secret: bytes = field(repr=False)
+
+
+class GeocodeKeyError(ValueError):
+    """The file of the cache secret is set but not usable; the message names the variable, never the path or a value."""
+
+
+def geocode_cache_secret(environ: Mapping[str, str] | None = None) -> bytes:
+    """The secret of the place-search cache's keys (M6-16 E4): from ``EARTHX_GEOCODE_KEY_FILE``, else random.
+
+    Without the file a process draws its own secret, so the cache only finds what this process wrote; on the server
+    the file is set and every process of `api` shares the rows (docs/betrieb.md §9.1, S18).
+    """
+    values = environ if environ is not None else os.environ
+    path = values.get(GEOCODE_KEY_FILE_ENV, "").strip()
+    if not path:
+        return secrets.token_bytes(32)
+    try:
+        value = Path(path).read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeDecodeError):
+        raise GeocodeKeyError(f"{GEOCODE_KEY_FILE_ENV} names a file that cannot be read") from None
+    if not _GEOCODE_KEY.fullmatch(value):
+        raise GeocodeKeyError(f"{GEOCODE_KEY_FILE_ENV} names a file without 64 hex characters")
+    return bytes.fromhex(value)
 
 
 def resolve_geocoder_config(environ: Mapping[str, str] | None = None) -> GeocoderConfig | None:
@@ -81,7 +111,12 @@ def resolve_geocoder_config(environ: Mapping[str, str] | None = None) -> Geocode
     raw = values.get(GEOCODER_URL_ENV, "").strip()
     if not raw:
         return None
-    return GeocoderConfig(base_url=raw.rstrip("/"))
+    try:
+        secret = geocode_cache_secret(values)
+    except GeocodeKeyError as error:
+        LOGGER.warning(f"{error}; place search stays off")
+        return None
+    return GeocoderConfig(base_url=raw.rstrip("/"), cache_secret=secret)
 
 
 def warn_retired_settings(environ: Mapping[str, str] | None = None) -> None:
