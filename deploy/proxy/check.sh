@@ -39,7 +39,8 @@ seen() {
 }
 # secure LABEL [SERVER]: the security headers of the last response; a header of the same name from upstream is replaced,
 # not doubled. Server header: none, but `Caddy` (no version) on a response Caddy writes itself for an error of a route,
-# set before any handler, which only a deferred delete would remove (Caddyfile).
+# set before any handler, which only a deferred delete would remove (Caddyfile; F11 = 1). The relay says whether the
+# proxy sent one (X-Check-Server-Present yes/no); without that answer the check fails.
 secure() {
   expect "$1 HSTS" "$(header Strict-Transport-Security)" 'max-age=31536000'
   expect "$1 X-Content-Type-Options" "$(header X-Content-Type-Options)" 'nosniff'
@@ -50,7 +51,11 @@ secure() {
     *) bad "$1 CSP: [$csp]" ;;
   esac
   expect "$1 keine erzwungene CSP" "$(header Content-Security-Policy)" ''
-  expect "$1 Server-Kopf" "$(header X-Check-Server)" "${2:-}"
+  if [ -n "${2:-}" ]; then
+    expect "$1 Server-Kopf" "$(header X-Check-Server-Present) $(header X-Check-Server)" "yes $2"
+  else
+    expect "$1 kein Server-Kopf" "$(header X-Check-Server-Present)" no
+  fi
 }
 # paths NAME: the paths of the matcher @NAME in the Caddyfile, `/x/*` as `/x/sub`.
 paths() { sed -n "s/^[[:space:]]*@$1 path //p" "$CADDYFILE" | tr ' ' '\n' | sed 's#/\*$#/sub#'; }
@@ -81,8 +86,9 @@ CADDY
 caddy run --config "$WORK/auth.caddy" --adapter caddyfile >"$WORK/auth.log" 2>&1 &
 
 # The relay for seen: a third Caddy passes every response of the proxy under test on as 200, with its headers (not
-# its length), its status in X-Check-Status and its Server header in X-Check-Server. The relay's own Server header
-# and the copied one go.
+# its length) and its status in X-Check-Status. The relay's own Server header and the copied one go; whether the proxy
+# sent one is in X-Check-Server-Present, its value in X-Check-Server. Two handlers, because Caddy leaves the placeholder
+# of a header the response does not have as it is ({http.reverse_proxy.header.Server}, probe 4).
 RELAY=127.0.0.5:8081
 cat >"$WORK/relay.caddy" <<CADDY
 {
@@ -97,9 +103,20 @@ cat >"$WORK/relay.caddy" <<CADDY
 			tls_insecure_skip_verify
 			tls_server_name localhost
 		}
+		@no_server header !Server
+		handle_response @no_server {
+			header -Server
+			header X-Check-Status {rp.status_code}
+			header X-Check-Server-Present no
+			copy_response_headers {
+				exclude Content-Length Content-Encoding Transfer-Encoding
+			}
+			respond 200
+		}
 		handle_response {
 			header -Server
 			header X-Check-Status {rp.status_code}
+			header X-Check-Server-Present yes
 			header X-Check-Server {rp.header.Server}
 			copy_response_headers {
 				exclude Content-Length Content-Encoding Transfer-Encoding

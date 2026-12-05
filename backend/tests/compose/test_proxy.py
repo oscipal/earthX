@@ -9,6 +9,8 @@ map image, A4 vector tiles) fails it until the Caddyfile passes the path on as w
 from __future__ import annotations
 
 import re
+import subprocess
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -377,6 +379,66 @@ def test_the_stand_in_of_keycloak_answers_whatever_host_the_proxy_passes_on() ->
     port = re.search(r"reverse_proxy auth:(\d+)", CADDYFILE)
     assert port and f"\n:{port[1]} {{\n\tbind $AUTH_STAND_IN\n" in CHECK_SH
     assert not re.search(r"^https?://\S+ \{$", CHECK_SH, re.MULTILINE), "no site of a stand-in named after a host"
+
+
+
+def test_the_relay_of_the_check_says_whether_the_proxy_sent_a_server_header() -> None:
+    """Probe 4: Caddy leaves the placeholder of a header the response lacks as it is, so the relay answered
+    `{http.reverse_proxy.header.Server}` for a response without Server. One handler for a response without the header,
+    one for a response with it; both say which in X-Check-Server-Present."""
+    relay = CHECK_SH[CHECK_SH.index("reverse_proxy https://localhost {"):]
+    relay = relay[: relay.index("\nCADDY\n")]
+    assert re.search(r"^\t\t@no_server header !Server$", relay, re.MULTILINE)
+    handlers = re.findall(r"^\t\thandle_response( @no_server)? \{\n(.*?)^\t\t\}$", relay, re.MULTILINE | re.DOTALL)
+    assert [matcher for matcher, _ in handlers] == [" @no_server", ""], "the one without a header first"
+    without, with_ = (body for _, body in handlers)
+    assert "header X-Check-Server-Present no" in without and "X-Check-Server " not in without
+    assert "header X-Check-Server-Present yes" in with_ and "header X-Check-Server {rp.header.Server}" in with_
+    for body in (without, with_):
+        assert "header -Server" in body and "header X-Check-Status {rp.status_code}" in body
+
+
+def _secure(headers: str, server: str) -> str:
+    """Runs `secure` of check.sh on the headers of one response as busybox wget -S prints them."""
+    helpers = [re.search(rf"^{name}\(\) \{{.*?(?:\}}$)", CHECK_SH, re.MULTILINE | re.DOTALL)[0]
+               for name in ("ok", "bad", "expect", "header")]
+    secure = re.search(r"^secure\(\) \{\n.*?^\}$", CHECK_SH, re.MULTILINE | re.DOTALL)[0]
+    lines = [
+        "HTTP/1.1 200 OK",
+        "Strict-Transport-Security: max-age=31536000",
+        "X-Content-Type-Options: nosniff",
+        "Referrer-Policy: strict-origin-when-cross-origin",
+        "Content-Security-Policy-Report-Only: default-src 'self'; connect-src 'self' https://s3.example; x",
+    ] + [line for line in headers.splitlines() if line]
+    script = "\n".join(["set -u", "fails=0", 'H="$1"', "S3_PUBLIC_ENDPOINT=https://s3.example", *helpers, secure,
+                        'secure probe "$2"'])
+    with tempfile.TemporaryDirectory() as tmp:
+        file = Path(tmp) / "headers"
+        file.write_text("".join(f"  {line}\r\n" for line in lines), encoding="utf-8")
+        result = subprocess.run(["sh", "-c", script, "sh", str(file), server], capture_output=True, text=True,
+                                check=True)
+    return result.stdout
+
+
+@pytest.mark.parametrize(
+    ("headers", "server", "good"),
+    [
+        ("X-Check-Server-Present: no", "", True),
+        ("X-Check-Server-Present: yes\nX-Check-Server: Caddy", "Caddy", True),
+        ("X-Check-Server-Present: no", "Caddy", False),
+        ("X-Check-Server-Present: yes\nX-Check-Server: Caddy", "", False),
+        ("X-Check-Server-Present: yes\nX-Check-Server: Caddy/2.11.9", "Caddy", False),
+        ("X-Check-Server: {http.reverse_proxy.header.Server}", "", False),
+        ("X-Check-Server: {http.reverse_proxy.header.Server}", "Caddy", False),
+        ("", "", False),
+    ],
+    ids=["missing", "present", "missing-but-wanted", "present-but-unwanted", "with-version", "placeholder",
+         "placeholder-wanted", "no-answer-of-the-relay"],
+)
+def test_the_check_of_the_server_header_tells_missing_from_present(headers: str, server: str, good: bool) -> None:
+    out = _secure(headers, server)
+    assert out.count("ok      ") >= 5
+    assert ("FEHLER" not in out) is good, out
 
 
 # --- lock and log -----------------------------------------------------------------------------------------------
