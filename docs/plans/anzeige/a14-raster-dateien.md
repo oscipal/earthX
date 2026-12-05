@@ -133,6 +133,8 @@ Belegstufen wie in `adr/0039`:
 | `.importlinter` | `discovery` nur `adapters`, `catalog`, `gateway`; `processing` nur `access`, `readers`, `catalog`; `h5py` nur in `discovery` | Probe in `discovery`, Wandlung und Prüfung in `processing`, Hülle in `jobs`; keine Regel ändert sich |
 | `earthx_listed_entry.content -> 'earthx:distributions'` | nur `href`, `format`, `media_type`, `title` | **keine Größe gespeichert**; die Rohantwort in `earthx_raw_record.raw_gzip` hat sie oft (§2.1) |
 
+**Nachtrag A14a PR 2 (05.12.2026, Otto):** Der Kern öffnet keine Datei selbst und baut keinen Pfad (Wächter `processing/test_no_direct_open.py`, `readers/test_cog.py`; Erlaubnislisten unverändert). `readers/cog.py` bekommt dafür `local_path` (Pfad einer über `gateway` geholten Datei im Arbeitsordner: schlichter Name, kein `..`, kein Link) und `open_file` (öffnet mit dem einen Treiber, den der Aufrufer aus den ersten Bytes nennt; nur `GTiff`, `JP2OpenJPEG`, `HFA`, `AAIGrid`, kein VRT). Quelle, Kopie und direkte Lesung gehen darüber.
+
 ### 1.3 Zahlen [M, Ottos Lauf]
 
 - **Lauf 01.12.2026** (`docs/harvest/laeufe/2026-12-01/anzeige.md`): `raster-file` erkannt K1 379, K1+K2 1, K2 224,
