@@ -538,6 +538,53 @@ Aus den Plänen von A3 und A3b, dem Plan M6-06 und Ottos Befunden (Doku-Runde 01
 | UI 4: Aktionen der Ansicht als Panel unten | Die Aktionen der Ansicht stehen unten im Bildschirm, als Panel wie die Suchergebnisse. Nach „Crop to AOI“ sind „Download full scene“ und „Whole scene“ im Processing-Menü nicht sichtbar (ausgeblendet, nicht gesperrt). Das ist eine Ausnahme von der Leitfaden-Regel „gesperrt mit Grund statt ausblenden“ und wird im Leitfaden (`docs/ui/leitfaden.md`) vermerkt. „Change image“ heißt neu „Back to search results“ (Wortlaut im Lauf festlegen) und öffnet die Suchergebnisse wieder (Otto, 30.11.2026) | offen; nächster UI-Sammellauf |
 | UI 5: Suchergebnisse und Layer-Manager | Suchergebnisse erscheinen nie im Layer-Manager, liegen sichtbar immer zuoberst und bleiben ausblendbar (Otto, 30.11.2026) | offen; nächster UI-Sammellauf |
 
+## Neue Punkte nach der Richtung der A-Reihe (Stand 05.12.2026)
+
+Aus der Restliste zu WMS (Otto, 03.12.2026 14:46 bis 14:51: WMS abschließen, Vektoren auf denselben Stand, Schwerpunkt Raster; `adr/0039` §16) und aus den Plänen A4 bis A14 (Doku-Runde 05.12.2026). Die Richtung selbst steht im Projektplan §4 und im Entscheidungslog (Zeile „Richtung der A-Reihe“). Otto hat die Änderung am Backlog dafür ausdrücklich erlaubt (05.12.2026); die Pflegeregel oben bleibt unverändert. Schon eingetragene Punkte sind nicht doppelt aufgenommen: SLD mit GeoServer-Erweiterungen oder `.lyrx`, Hosts `ge.ch` und `gdi.bsh.de`, Bänder mit gemessenem Look, Blöcke eines ruhenden Hosts neu fragen (oben, Stand 01.12.2026).
+
+**Vor dem Abschluss von WMS**
+
+| Punkt | Inhalt | Stand |
+|---|---|---|
+| Abnahme: Klick ins Bild | Die Nachprobe von A13a (#511, #518, #520) markiert erst im nächsten Harvest, welche WMS abfragbar sind; vorher zeigt ein Klick (A13b, #521) nichts. Danach Kette einmal durchklicken (Otto). Suche und Data catalogue sind abgenommen (05.12.2026) | offen; nach dem nächsten Harvest; Abnahme Otto |
+| Prüflauf `a12e-links` nach dem nächsten Harvest | Aus der gespeicherten `block.ps1`; `resolver` muss 0 sein. Dazu `display.json` und `timeouts.txt` auswerten: Zeilen mit `"gateway_error": "timeout"` nach `gateway_host` und `gateway_kind` zählen (Vermutung: Übersichtsbilder mit 512 px, `plans/anzeige/a3b-stichprobe-uebersicht.md` §12) | offen; nach dem nächsten Harvest |
+
+**Vor dem täglichen Harvest auf dem Server (M6)**
+
+| Punkt | Inhalt | Stand |
+|---|---|---|
+| Takt je Adresse in `gateway` | Viele Hostnamen auf einer Adresse bekommen heute je Name einen eigenen Takt: 23 Brandenburger Hosts `www.geoportal-*.de`, dichteste Minute 147 Anfragen (A13 F13, `docs/go-live.md` V7) | Plan-Session (Stufe C) am 05.12.2026 gestartet; Bau spätestens vor H8 |
+| Freigabe der Anzeige auf dem Server | Wer gibt dort `decision: approved` frei: nach den Regeln aus M5-67 automatisch oder weiter Otto? (`docs/go-live.md` V6; Empfehlung M6-Chat: nach Regeln wie lokal) | offen; mit dem M6-Chat klären, vor H8 |
+| `robots.txt` beim Namenswechsel | Die Prüfung soll auch Gruppen für das alte Token beachten (EarthX → MuninEarth), weil der lokale Harvest heute ein anderes Token sendet. Folgeaufgabe aus M6-11 Q1 (`plans/m6/m6-11-ausgehende-ip.md` §7f, §9); betrifft den Code von A3b und `gateway` | offen; Stufe B |
+| Aufträge des `worker` an `hosts.yaml` binden | Ausschnitte und Berechnungen lesen heute ohne Grenze je Host und ohne Abstand (bis 6 Verbindungen je Host und Auftrag); vor dem öffentlichen Betrieb (`plans/m6/m6-11-ausgehende-ip.md` §7c, §9) | offen; vor dem öffentlichen Betrieb |
+| Sofortsperre eines Hosts | Es gibt keinen Schalter, der einen Host für alle Abrufe sperrt; `blocked.yaml` blendet nur Einträge aus, `hosts.yaml` wirkt mit bis zu 300 s Abstand (`plans/m6/m6-11-ausgehende-ip.md` §9) | offen |
+
+**WMS: bewusst liegen gelassen (nur auf Wunsch oder bei Fehlern)**
+
+| Punkt | Inhalt | Stand |
+|---|---|---|
+| WMTS | 52 Dienste warten, meist ohne EPSG:3857 (Harvest 01.12.2026); A13c (Klick bei WMTS) ruht | ruht |
+| A11 Umprojektion | 153 Dienste ohne EPSG:3857, davon 110 mit EPSG:2056 (Schweiz); K1/K2: 152 von 1 880, unter der Schwelle von `adr/0039` §4.1. Folge: In der Schweiz (z. B. Fribourg) gibt es heute kaum WMS-Treffer, was Otto am 05.12.2026 als richtig bestätigt hat | bewusst liegen gelassen |
+| PNG-Export der WMS-Ansicht | Mit Quellenangabe, nur für Lizenzen, die es erlauben (nicht K5); nicht beauftragt | nur auf Wunsch |
+| `display` zusammen mit `q` | Textsuche plus WMS-Filter als eigener kleiner PR (A12a-F1 = 1); bis dahin `400` | später |
+| Grenzen von A12b | „Zoom to layer“ über den Antimeridian; kein Test für die Lage der Ansicht über „Search results“ in `MapView` | später |
+| Neu-Messung der Suche | Ab 10 000 sichtbaren Kartenbildern oder rund 300 000 veröffentlichten Einträgen (Deutschland heute 160 ms mit Seq Scan über rund 91 000 Einträge, `a12a-index`) | beobachten |
+| Regel für „Source“ über den End-Host | Statt einer Liste von Auflösern eine Regel über den End-Host der Linkprüfung (z. B. alles, was bei `gdk.gdi-de.org` endet); Grundlage `redirects.csv` aus `a12e-links` | später |
+| Unerreichbare Hosts beim Anbieter | `geodaten.statistik.rlp.de` (TLS, `robots.txt` nicht lesbar) und `mdi.niedersachsen.de` (503); beim Anbieter, nicht bei uns | bewusst liegen gelassen |
+| GetFeatureInfo | 42 Exceptions im Bestand (40 von `sh.xplanboxcloud.dataport.de`), 16 Blöcke mit GetFeatureInfo auf anderem Host (A13a F16 = 3: nichts bauen, nur gezählt); zeigt der volle Harvest Ausnahmen bei vielen Hosts, wird Code und Fassung zählen nachgeholt | beobachten |
+| `ckan.py` merkt die Lizenz je Ressource | Aus A2a F8 = 1: 5 489 wartende Kartendienste bei govdata mit gemischter Lizenz bleiben bis dahin gesperrt (`adr/0039` §14, `plans/anzeige/a2a-lizenzregeln.md` §9) | offen; Stufe B; Otto plant |
+
+**Kleinkram und Test-Wackler aus derselben Arbeit**
+
+| Punkt | Inhalt | Stand |
+|---|---|---|
+| Trefferliste der Szenen scrollt | Widerspruch zum Leitfaden (kein Panel scrollt); Seiten wie bei „WMS“ (`plans/anzeige/a12-anzeige-in-der-suche.md` §12). Die Session hat es bewusst nicht eingetragen | offen; eigene kleine UI-Aufgabe |
+| `local-check.ps1` bei gemergtem PR | `gh pr checkout` scheitert, wenn der Branch nach dem Merge gelöscht ist (`couldn't find remote ref`); Notlösung am 02.12.2026: gespeicherte `block.ps1` direkt ausführen. Fällt der Checkout weg, den Block aus dem Plan auf `main` nehmen, mit Hinweis im Kopf der Ausgabe | offen; Stufe A; Änderung an `scripts/local-check.ps1` und `docs/lokale-pruefung.md` nur auf Ottos Auftrag |
+| Zombie-Container bei `docker compose up` | Am 02.12.2026 verhinderte ein Zombie-Container das Neuerstellen („PID … is zombie and can not be killed“); gelöst mit `docker compose down`, `wsl --shutdown`, Docker Desktop neu. Docker rät zu `--init`: prüfen, welche Dienste `init: true` brauchen, zusammen mit „Container laufen als root“ (oben) | offen |
+| Test-Wackler: Name der Test-Datenbank | `test_startup` und die API-Tests bekommen in dieser Reihenfolge denselben Namen für die Test-Datenbank (auch auf `main`, 83 Fehler); in der CI ist die Reihenfolge anders, deshalb grün. Zusammen mit dem Wackler `test_display_check.py` (oben) | offen; Stufe A |
+| Test-Wackler: geteilte Daten | Tests dürfen geteilte Daten (Regionen) nicht umschreiben: Tests von `test_display_search_area.py` löschten Regionen (Fremdschlüssel `earthx_municipality_canton_fkey`), behoben in #507 (A12e) | behoben; Regel für neue Tests |
+| Test-Wackler: `test_deploy_release.py` | Einmal rot in der CI (`test_the_owner_of_the_images_is_the_owner_of_the_repository_in_lower_case`, „s3-jobs/secret_key: form“, 1 Problem in 37 Prüfungen), danach grün. Nicht reproduziert (60 Läufe); alle Werte der Fixtures sind jetzt fest (#504). **Tritt er wieder auf: das Log des roten Jobs sofort sichern („View raw logs“), bevor ein Re-run es ersetzt** | behoben (#504, gemergt 02.12.2026); Wiedervorlage bei Wiederkehr |
+
 ## Verworfen bzw. nur bei Bedarf
 
 - Zarr im Viewer generell durch COG ersetzen (Daten umwandeln): nein. Davon getrennt steht Punkt 15 (Zarr-Datensatz als Doppel entfernen). Jeder Datensatz bleibt bei seiner Quelle. Nur falls Zarr im Viewer langsam auffällt, folgt eine Messung (Stufe C) zu GeoZarr-Multiscales und Quicklooks.

@@ -93,6 +93,9 @@ MAX_TURN_WAIT_S = 600.0
 #: again: the upkeep frees space once an hour, and listing the store before every poll would cost more than it finds.
 STORE_FULL = "store_full"
 STORE_FULL_WAIT_S = 600.0
+#: The most requests one turn of a child may account: a vector file is one download. A raster read in place makes one
+#: range request per block and band it reads (``earthx.jobs.display_convert`` passes its own limit).
+MAX_REQUESTS = 100
 #: The names the core uses for its files; `jobs` may not import it in the supervisor, a test holds them together.
 JOB_NAME, RESULT_NAME = "job.json", "result.json"
 _TILES = "tiles.pmtiles"
@@ -140,6 +143,7 @@ class DisplayImporter:
         connect: Callable[[], psycopg.Connection],
         database_ok: Callable[[], None],
         target: Callable[[str, Any], None] | None = None,
+        max_requests: int = MAX_REQUESTS,
     ) -> None:
         self._config = config
         self._store = store
@@ -149,6 +153,7 @@ class DisplayImporter:
         self._connect = connect
         self._database_ok = database_ok
         self._target = target if target is not None else ChildTarget("earthx.jobs.display_child", "run_child")
+        self._max_requests = max_requests
         #: Whether ``display/`` was at its cap when last looked at, so that the change is logged once, not every wait.
         self._full = False
 
@@ -381,7 +386,7 @@ class DisplayImporter:
                     if pipe.poll(min(0.5, due if due is not None else 0.5)):
                         message = pipe.recv()
                         last_word = time.monotonic()
-                        final = self._read(message, turns, process)
+                        final = self._read(message, turns, process, self._max_requests)
                     if turns.step():
                         pipe.send(("go",))
                 except (EOFError, OSError):
@@ -411,7 +416,9 @@ class DisplayImporter:
         return final[1]
 
     @staticmethod
-    def _read(message: Any, turns: TurnKeeper, process: multiprocessing.process.BaseProcess) -> tuple[str, Any] | None:
+    def _read(
+        message: Any, turns: TurnKeeper, process: multiprocessing.process.BaseProcess, max_requests: int = MAX_REQUESTS
+    ) -> tuple[str, Any] | None:
         """One message of the child: its end, or a turn asked for or accounted; another shape ends it as ``rejected``."""
         try:
             if isinstance(message, tuple) and message:
@@ -433,7 +440,7 @@ class DisplayImporter:
                     _, host, requests, failed, retry_after = message
                     if (
                         isinstance(host, str)
-                        and isinstance(requests, int) and not isinstance(requests, bool) and 0 <= requests <= 100
+                        and isinstance(requests, int) and not isinstance(requests, bool) and 0 <= requests <= max_requests
                         and isinstance(failed, bool)
                         and (retry_after is None or (isinstance(retry_after, (int, float)) and 0 <= retry_after))
                     ):  # fmt: skip

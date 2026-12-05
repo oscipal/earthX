@@ -8,6 +8,8 @@
 - **Nachtrag 2026-11-28 (Otto, im PR):** Die Freigabe der Anzeige läuft wie seit M5-67 (`backend/catalog/approval_rules.yaml`, `adr/0033` §8.5) automatisch nach festen Regeln. Die Stichprobe prüft eine Maschine: Kachel abrufen, nicht leer, nicht einfarbig, richtige Lage. Otto sieht sich nichts einzeln an. Eingearbeitet in §0, §3, §8.1, §8.3–§8.6, §10, §11, §12 (F10, F11) und §13.
 - **Nachtrag 2026-12-01 (Doku-Runde, nach A3 und A3b):** Schutz je Host und Profil (§8.4 Regel 2), Stichprobe (§8.4 Regel 4), Abbruchregel 5 (§8.5) und die Nachträge zu Probe und Prüfung (§8.7) folgen den Antworten Ottos zu A3 (F1–F14, 30.11.2026) und A3b (F15–F17, 01.12.2026); §10.1 nennt die Zahlen des ersten echten Laufs und des A3b-Probelaufs. Die Entscheidungen von 2026-11-28 bleiben, wo der Nachtrag nichts anderes sagt.
 - **Nachtrag 2026-12-02 (A12, Otto 02.12.2026; A12a gebaut):** Anzeige-Einträge sind über die Collection Search mit dem Filter `display` auffindbar (`adr/0026` §17), mit eigener Suchfläche `search_extent` im Block (Migration 046) und der Zählung von `Dimension name="time"` je Profil im Lauf-Bericht (`plans/anzeige/a12-anzeige-in-der-suche.md`, §3 hier: unverändert, nur gezählt).
+- **Nachtrag 2026-12-05 (A14a, Otto 03.12. und 05.12.2026):** A6 läuft als A14 (`plans/anzeige/a14-raster-dateien.md`, F1); A14a baut Probe, Kopie und Prüfung der TIFF-Familie. Eingearbeitet in §6.2 und §10.2.
+- **Nachtrag 2026-12-05 (Richtung der A-Reihe, Otto 03.12.2026; Doku-Runde 05.12.2026):** WMS wird abgeschlossen statt ausgebaut, Vektoren kommen auf denselben Stand, der Schwerpunkt liegt auf Raster-Dateien. Die Entscheidungen von 2026-11-28 bleiben; der Nachtrag ändert Reihenfolge und Gewicht, nicht den Schnitt (§16). Zahlen des zweiten Laufs vom 01.12.2026 in §10.1.
 - **Datum:** 2026-11-28.
 - **Aufgabe:** Auftrag von Otto vom 28.11.2026, Stufe C. Die Nummer 0039 war beim Start frei: Auf `main` endet die Reihe mit 0038, und von den offenen PRs ändert nur #437/#438 ein ADR (0026).
 - **Autonomiestufe:** C. Kein Produktivcode.
@@ -368,6 +370,11 @@ Nicht sinnvoll in dieser Plattform: Topologie-Korrektur, Netzwerkanalyse, Geokod
 - Gelesen wird die Kopie mit dem vorhandenen COG-Reader. Der `tiler` öffnet sie über `objectstore` wie Pyramiden und Ergebnisse [P, `architekturplan.md` 3.1, Nachtrag M4-13c-5]; keine Importregel ändert sich.
 - **Ehrlichkeit:** Kopf `X-EarthX-Source: copy`. Die Wandlung ist eine technische Formatänderung; die Werte sind die der Quelle. Die Kachel trägt den Vermerk für unveränderte Daten, solange keine Darstellung (Stretch, Colormap) gewählt ist. Mit Darstellung gilt der Vermerk für geänderte Daten wie heute.
 - **Grenzen [A]:** je Datei höchstens 2 GB. Kachel-Datensätze aus vielen Dateien (z. B. DGM1 eines Landes) erst nach Messung im Spike. Sie brauchen je Datei einen Job und je Host Abstand (`adr/0032` §8.1: 45 000 Dateien ≈ 3–6 h).
+- **Nachtrag 2026-12-05 (A14a):**
+  - **Direkt** nur bei einer Antwort `206` auf `Range`, einer Adresse auf `.tif`/`.tiff` und einem COG oder gekachelten GeoTIFF mit Übersichten; gekachelt ohne Übersichten wird kopiert (A14 F2).
+  - **2 GB gelten für Kopien** (A14 F3, A14a F4): Eine Datei darüber wird nur direkt gelesen, wenn sie direkt lesbar ist und interne Übersichten hat, sonst `too_large`. Alle Kopien unter `display/` teilen einen Deckel `EARTHX_DISPLAY_STORE_CAP_GB` (A14 O1); kleine Dateien zuerst (A14 F13).
+  - **Prüfung an Werten:** Der Worker liest an der Kopie bzw. der Quelle Kacheln in drei Zoomstufen (`empty`, `monochrome`, `undecodable`), nicht nur Metadaten.
+  - **NetCDF/HDF5** werden als Kopie eines Schritts angezeigt (A14c), **ZIP mit genau einem Raster** als Kopie (A14g); **Zarr** ruht und wird bis A14f nicht aus den ersten Bytes erkannt (A14a F5).
 - **Anzeige, nicht Processing:** Ein Raster auf dem Anzeige-Weg bekommt eine Standard-Darstellung aus Metadaten (Graustufen mit Perzentilen bzw. Farbtabelle, wo die Datei eine hat) und die Steuerung mit „Apply“. Statistik, Zuschnitt und Jobs bleiben beim vollen Weg (§3). Ein K1/K2-Raster mit Kopie ist danach ein guter Kandidat für den vollen Weg (`adr/0031` §8, „Gelistet heißt nicht für immer“).
 
 ## 7. Lizenz
@@ -635,6 +642,15 @@ Die Spalte „Lizenz unbekannt“ oben war ein Fehler der Zählung. Ein Eintrag 
 - **Probelauf `a3b-probe` (01.12.):** 200 Proben, 1 429 fällige Blöcke, Stapel 777. `empty` in der Prüfung 3 statt 112; in der Stichprobe 5 von 30 `empty`, alle zurückgestellt (§8.4). Das Übersichtsbild: 532 Stellen verschoben (`moved`), 218 unverändert (`same`), 39 leer, 32 ohne Übersicht, 608 ohne Bild (fast nur Blöcke ohne Antwort); `changed` zählt 0, weil die Schätzung aus der Übersicht nicht trifft. Die verlässliche Zahl ist der Vergleich 112 → 3.
 - **Folge für den Schnitt:** Keine neue Aufgabe und keine Änderung der Reihenfolge. A4 spaltet seine Dienste ab: **A4b** (WFS und OAPIF) ist eine eigene Aufgabe (A4 F6 = 1, Otto 01.12.2026; Plan in [#482](https://github.com/oscipal/earthX/pull/482)).
 
+**Nachtrag 2026-12-05 (Harvest vom 01.12.2026 abends, zweiter Lauf und erste echte Freigabe) [M, Ottos Lauf].** Der Stapel `2026-12-01-1.yaml` trägt `decision: approved` und hat 1 050 Einträge (govdata 1 000, opendata-swiss 50); je Profil, Klasse und Grund stehen die Zahlen in `docs/harvest/laeufe/2026-12-01/anzeige.md`, die Antworten auf Ottos vier Fragen in `plans/anzeige/a3b-stichprobe-uebersicht.md` §13. Hier nur, was den Schnitt betrifft:
+
+- **Prüfung:** 2 639 fällige Prüfungen, 1 264 bestanden, 111 durchgefallen (93 `empty`, 7 `outside_not_empty`, 6 `not_image`, 3 `http_404`, 1 `http_403`, 1 `monochrome`); ungeprüft blieben 702 wegen `robots` (alle auf dem einen Host `komserv4gdi.service24.rlp.de`), 547 wegen `host_resting`, 8 `unreachable`, 4 `gateway` und 1 `http_500`. Die tiefere Stichprobe: 23 bestanden, 5 `empty`, 2 ungeprüft.
+- **Stapel:** Eine Obergrenze je Profil und Lauf gibt es nicht; die 1 000 bei govdata sind Zufall (1 264 bestanden, davon 207 bei geschützten Hosts und 7 zurückgestellt, bleiben 1 050). Bestandene Blöcke geschützter Hosts warten auf den nächsten Lauf.
+- **Warteschlange `map-wms`:** 2 000 fällig, 13 480 später; 52 WMTS warten weiter (Notiz am 30.11.; neu ab 07.12., ohne EPSG:3857 bis A11).
+- **A11:** 153 Dienste ohne EPSG:3857, davon 110 mit EPSG:2056; bei K1/K2 sind es 152 von 1 880 geprobten, also unter der Schwelle von §4.1 (über 10 % oder über 500). Der Lauf legte keinen Befund A11 an; A11 bleibt bewusst liegen (§16).
+- **Nachprüfung:** `hidden` 0, `restored` 0.
+- **Folge:** `komserv4gdi` fällt mit F17 (`robots.txt` mit Fingerabdruck merken, `plans/anzeige/a3b-stichprobe-uebersicht.md` §12, #498) ab dem zweiten Lauf aus der Prüfung. Keine neue Aufgabe und keine Änderung der Reihenfolge.
+
 ### 10.2 Aufgaben in dieser Reihenfolge
 
 Regel (F13 = 1): A1 und A2 zuerst, dann nach Zahl. Ein Weg mit größerer Zahl rückt vor, soweit die Abhängigkeiten es zulassen.
@@ -656,6 +672,8 @@ Regel (F13 = 1): A1 und A2 zuerst, dann nach Zahl. Ein Weg mit größerer Zahl r
 | **A12** | Anzeige-Einträge in der Suche: A12a Backend (Filter `display`, Rang, `search_extent`, Zählung TIME), A12b Frontend (zwei PRs), A12c Vektoren | alle sichtbaren Blöcke | B | A3 (A12a), A12a (A12b), A4 PR 2 und A4b (A12c) | Plan `plans/anzeige/a12-anzeige-in-der-suche.md` |
 | **A13** | Klick auf ein WMS-Kartenbild: Attribute an der Stelle über `GetFeatureInfo` (Wunsch Otto, 02.12.2026): A13a Backend (zwei PRs: Probe, Migration, Nachprobe, Zählung; dann Abfrage und Route), A13b Frontend, A13c WMTS (ruht) | alle sichtbaren WMS-Blöcke mit Stufe `display`, die ihn anbieten | B | A3, A4 (Tafel „Attributes“) | Plan `plans/anzeige/a13-wms-klick.md` |
 | **A9** | OGC API Tiles/Maps (`map-ogcapi`): **ruht**, keine Einträge im Bestand; wieder vorlegen, wenn eine Zählung welche zeigt | 0 | A | A3 | 1 PR |
+
+**Nachtrag 2026-12-05 (A14a):** A6 ist A14 mit den Teilen A14a (Probe und Kopie), A14b (Kachel und Karte), A14g (ZIP), A14c (NetCDF/HDF5), A14d (Suche), A14e (ADR Processing) und A14f (ruht); Reihenfolge und Umfang in `plans/anzeige/a14-raster-dateien.md` §10.
 
 **Warum A3 vor A4, obwohl Vektor zusammen mehr Einträge hat:** A4 hängt am Spike zu GDAL (neue Abhängigkeit im Image, F4) und braucht vier PRs. A3 braucht keine neue Abhängigkeit und bringt 10 001 Einträge mit zwei PRs. Außerdem zeigt A3 einen Teil der WFS-Einträge schon als Bild (Überschneidung oben). A4 bringt danach Klick und Export.
 
@@ -817,6 +835,46 @@ Regel (F13 = 1): A1 und A2 zuerst, dann nach Zahl. Ein Weg mit größerer Zahl r
 - Raster: https://gdal.org/drivers/raster/cog.html, https://github.com/cogeotiff/rio-cogeo, https://www.cogeo.org/developers-guide.html, https://lists.osgeo.org/pipermail/gdal-dev/2024-November/059805.html, https://gdal.org/drivers/raster/ecw.html
 - Lizenz: https://creativecommons.org/licenses/by-nd/4.0/legalcode, https://creativecommons.org/licenses/by/4.0/legalcode
 - Preise: https://www.hetzner.com/storage/object-storage/pricing/, https://docs.hetzner.com/storage/object-storage/overview, https://developers.cloudflare.com/r2/pricing/, https://www.cloudzero.com/blog/s3-pricing
+
+## 16. Nachtrag 2026-12-05: Richtung 03.12.2026
+
+Wortlaut Otto, 03.12.2026, 14:46 bis 14:51: „Ich will mich nicht zu sehr auf die WMS-Dienste fixieren. Es soll einfach einen fertigen Workflow dafür geben.“ und „Vektoren auf denselben Stand bringen. Alles notieren, was noch fehlt bei WMS. Ich will den Fokus aber auf TIFFs, GeoTIFFs, NetCDF, Zarr usw. legen.“ Der Nachtrag ändert nicht §3 (drei Wege), §7 (Lizenz) oder §8 (Freigabe nach festen Regeln), sondern Reihenfolge und Gewicht innerhalb von §10.2. Die Restliste zu WMS steht im Backlog („Neue Punkte nach der Richtung der A-Reihe“), der Stand im Projektplan §4, die Entscheidung im Entscheidungslog (Zeile „Richtung der A-Reihe“).
+
+### 16.1 Richtung
+
+1. **WMS wird abgeschlossen, nicht weiter ausgebaut.** A13a und A13b sind gemergt; es fehlt die Abnahme (Kette einmal durchklicken). Danach gibt es nur Fehlerbehebungen oder ausdrückliche Wünsche.
+2. **Vektoren kommen auf denselben Stand wie WMS.** Der Plan (A4b und A12c, #513) und der Speicherdeckel für `display/` (#519) sind gemergt; gebaut wird nach dem nächsten Harvest.
+3. **Schwerpunkt: Raster-Dateien** (GeoTIFF/COG, TIFF, NetCDF, Zarr) aus gelisteten Einträgen. Anders als WMS sind das echte Daten: Ziel ist Anzeige **und** Processing, wo Lizenz und Technik es erlauben (Folgeaufgabe Processing, §14, Otto 29.11.2026). Plan A14 (#514) und A14a (#522, #523) sind gemergt.
+
+### 16.2 Was „WMS fertig“ heißt
+
+Die Kette läuft ohne Handarbeit:
+
+| Schritt | Stand 05.12.2026 |
+|---|---|
+| Harvest findet, prüft und gibt frei (A1 bis A3b, F17) | läuft |
+| Suche über AOI und Data catalogue: Kategorie „WMS“ mit „Add“, „Show on map“, „Source“ (A12 bis A12e) | läuft; Abnahme ok (Otto, 05.12.2026) |
+| Anzeige zugeschnitten, Legende oder „No legend“, Link zum Anbieter | läuft |
+| Klick zeigt Attribute (`GetFeatureInfo`, A13a, A13b) | gemergt; aktiv nach der Nachprobe im nächsten Harvest |
+| Monatliche Nachprüfung hält den Bestand aktuell | läuft |
+| Abnahme durch Otto | Suche und Katalog ok; Klick nach dem nächsten Harvest |
+
+Vor dem Abschluss fehlen die Abnahme des Klicks und der Prüflauf `a12e-links` nach dem nächsten Harvest (`resolver` = 0). Vor dem täglichen Harvest auf dem Server (M6) fehlen der Takt je Adresse in `gateway` (A13 F13, `docs/go-live.md` V7), die Klärung, wer dort die Anzeige freigibt (V6), und die Beachtung früherer Namen in der `robots.txt`-Prüfung (EarthX → MuninEarth). Bewusst liegen bleiben: WMTS (A13c), A11 (Umprojektion; Folge: in der Schweiz gibt es heute kaum WMS-Treffer, was Otto am 05.12.2026 als richtig bestätigt hat), der PNG-Export der WMS-Ansicht, `display` zusammen mit `q`, SLD mit GeoServer-Erweiterungen oder `.lyrx` und die weiteren Punkte der Backlog-Liste.
+
+### 16.3 Vektoren: gleicher Stand wie WMS
+
+Heute werden Vektordateien mit A4 zu PMTiles (Ansicht mit Attributen), sichtbar ab dem nächsten Harvest; noch kein Vektor ist importiert. Der Bestand: rund 18 000 Einträge nur mit Vektoren, rund 8 000 mit WMS und Vektoren. „Gleicher Stand“ heißt dieselbe Kette: Harvest prüft und gibt frei, eine eigene Kategorie im Data catalogue mit eigener Bezeichnung (nicht „WMS“) mit „Add“, „Show on map“, „Source“, Suche über AOI mit Zuschnitt, Klick zeigt Attribute, Nachprüfung. Bau: A4b (WFS, OAPIF) und A12c (Vektoren in Suche und Data catalogue). Der Speicher unter `display/` hat einen gemeinsamen Deckel (`EARTHX_DISPLAY_STORE_CAP_GB`, lokal 10, Server 300 GB; Vektoren und Raster-Kopien zählen zusammen).
+
+### 16.4 Raster: Schwerpunkt
+
+Plan A14: TIFF-Profil 1 736 Einträge, davon 1 117 Dateien bis 2 GB (zusammen 32 GB) und 23 Dateien über 2 GB (88 GB); NetCDF 1 757 BSH-Zeitreihen (rund 74 000 Dateien); rund 318 ZIP-Zeilen. A14a baut Probe, verlustfreie COG-Kopie und Worker unter dem gemeinsamen Deckel; direkt lesbare COGs werden nicht kopiert, Dateien über 2 GB nur mit internen Übersichten direkt gelesen. Probelauf vom 05.12.2026: 6 von 6 bestanden, 0,27 s je MB, Speicherspitze 773 MB, Kopie zu Quelle 1,14 bis 1,21. Als Nächstes laut Plan: A14b (Anzeige über den `tiler`), A14d (Suche und Marke), A14g (ZIP); Zarr (A14f) ruht. Processing auf diesen Rastern folgt nach der Anzeige (§14, Folgeaufgabe Processing, und A14e).
+
+### 16.5 Stand der Reihenfolge in §10.2
+
+- **Raster zuerst (Otto, 05.12.2026, F2 = 1):** A14b, A14d, A14g (A14a ist gemergt); Processing danach.
+- **Nach dem nächsten Harvest:** Abnahme des Klicks bei WMS, Prüflauf `a12e-links`, danach der Bau von A4b und A12c (der Harvest bringt die ersten Vektoren aus A4).
+- **Ruhen:** A11, A13c (WMTS), A9 und A14f (Zarr), bis Otto sie anfordert oder eine Zählung die Schwelle zeigt.
+- **Konkretisierung:** Die Richtung vom 03.12.2026 nannte Raster als Schwerpunkt und Vektoren als „auf denselben Stand“ ohne Reihenfolge; Otto hat sie am 05.12.2026 festgelegt (Zeile „Reihenfolge Raster vor Vektoren“ im Entscheidungslog).
 
 ---
 

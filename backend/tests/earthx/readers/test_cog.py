@@ -9,10 +9,16 @@ the way around it.
 
 from __future__ import annotations
 
+from pathlib import Path
+
+import numpy as np
 import pytest
+import rasterio
+from rasterio.errors import RasterioIOError
+from rasterio.transform import from_origin
 
 from earthx.gateway import Policy, UrlRejected, check_url
-from earthx.readers.cog import AssetPath, CogReader, asset_path
+from earthx.readers.cog import AssetPath, CogReader, asset_host, asset_path, local_path, open_file
 
 HOST = "assets.example.invalid"
 HREF = f"https://{HOST}/collection/item/TCI.tif"
@@ -124,3 +130,66 @@ def test_only_two_places_build_an_asset_path() -> None:
             if isinstance(node, ast.Call) and getattr(node.func, "id", getattr(node.func, "attr", None)) == "AssetPath":
                 builders.add(str(path.relative_to(package)))
     assert builders == {"readers/cog.py", "api/result_tiles.py"}
+
+
+def _tiff(path: Path) -> Path:
+    with rasterio.open(path, "w", driver="GTiff", width=4, height=4, count=1, dtype="uint8", crs="EPSG:4326",
+                       transform=from_origin(8.0, 49.0, 0.1, 0.1)) as out:
+        out.write(np.ones((1, 4, 4), dtype="uint8"))
+    return path
+
+
+def test_a_fetched_file_has_a_path_on_disk_and_no_host(tmp_path: Path) -> None:
+    path = local_path(tmp_path, "source.bin", dataset_id="raster", item_id="source", asset="data")
+    assert isinstance(path, AssetPath) and path == str(tmp_path.resolve() / "source.bin")
+    assert (path.dataset_id, path.item_id, path.asset, path.georeferencing) == ("raster", "source", "data", "geotransform")
+    assert asset_host(path) is None
+
+
+@pytest.mark.parametrize("name", ["../x.tif", "a/b.tif", ".hidden", "", "/etc/passwd", "/vsicurl/https://a.example.org/x.tif",
+                                  "x" * 200])
+def test_a_local_name_that_is_no_plain_file_name_is_refused(tmp_path: Path, name: str) -> None:
+    with pytest.raises(ValueError):
+        local_path(tmp_path, name, dataset_id="raster", item_id="file", asset="data")
+
+
+def test_a_local_file_behind_a_link_or_outside_a_directory_is_refused(tmp_path: Path) -> None:
+    outside = _tiff(tmp_path / "outside.tif")
+    work = tmp_path / "work"
+    work.mkdir()
+    (work / "source.bin").symlink_to(outside)
+    with pytest.raises(ValueError, match="inside"):
+        local_path(work, "source.bin", dataset_id="raster", item_id="file", asset="data")
+    with pytest.raises(ValueError, match="directory"):
+        local_path(outside, "x.tif", dataset_id="raster", item_id="file", asset="data")
+    with pytest.raises(FileNotFoundError):
+        local_path(tmp_path / "missing", "x.tif", dataset_id="raster", item_id="file", asset="data")
+    with pytest.raises(ValueError):
+        local_path(str(work), "x.tif", dataset_id="raster", item_id="file", asset="data")  # type: ignore[arg-type]
+
+
+def test_a_file_is_opened_by_the_driver_named_and_no_other(tmp_path: Path) -> None:
+    _tiff(tmp_path / "data.tif")
+    tiff = local_path(tmp_path, "data.tif", dataset_id="raster", item_id="copy", asset="data")
+    with open_file(tiff, driver="GTiff") as dataset:
+        assert dataset.driver == "GTiff" and dataset.count == 1
+    # A VRT behind a .tif names another file; by the driver of a TIFF it is nothing.
+    (tmp_path / "page.tif").write_text(
+        '<VRTDataset rasterXSize="4" rasterYSize="4"><VRTRasterBand dataType="Byte" band="1"><SimpleSource>'
+        f"<SourceFilename>{tmp_path / 'data.tif'}</SourceFilename><SourceBand>1</SourceBand></SimpleSource>"
+        "</VRTRasterBand></VRTDataset>")
+    vrt = local_path(tmp_path, "page.tif", dataset_id="raster", item_id="file", asset="data")
+    with pytest.raises(RasterioIOError):
+        open_file(vrt, driver="GTiff")
+
+
+@pytest.mark.parametrize("driver", ["VRT", "GDAL", "", "netCDF"])
+def test_a_driver_that_may_name_other_files_is_refused(tmp_path: Path, driver: str) -> None:
+    _tiff(tmp_path / "data.tif")
+    with pytest.raises(ValueError, match="one of"):
+        open_file(local_path(tmp_path, "data.tif", dataset_id="raster", item_id="copy", asset="data"), driver=driver)
+
+
+def test_a_plain_string_is_not_opened_by_open_file(tmp_path: Path) -> None:
+    with pytest.raises(TypeError, match="AssetPath"):
+        open_file(str(_tiff(tmp_path / "data.tif")), driver="GTiff")  # type: ignore[arg-type]

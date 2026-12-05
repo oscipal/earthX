@@ -69,6 +69,8 @@ RETRYABLE = frozenset(
         "http_502",
         "http_503",
         "http_504",
+        # A range read of a raster read in place that met a server error (A14 §5.4: deferred, like a 5xx of a file).
+        "http_5xx",
     }
 )
 # Every other code is a finding about the source of this version (abort rules 2, 3, 7, 8, 9, 11, 12, 13, 16) and stays.
@@ -79,9 +81,9 @@ _LEASE_LOST = "lease_lost"
 
 #: At most this many details of a failure, each a short token (``ext:.gdb``, ``ctype:text/html``, ``rule:root``).
 MAX_DETAIL = 16
-#: The kinds of detail there are (`processing.vector_import`, `gateway.robots`); a value never holds ``//``, so no address
-#: passes for one.
-_DETAIL = re.compile(r"^(ext|dir|ctype|head|group|rule|depth):(?!/)(?!.*//)[a-z0-9.+/-]{1,32}$")
+#: The kinds of detail there are (`processing.vector_import`, `processing.raster_convert`, `gateway.robots`); a value never
+#: holds ``//``, so no address passes for one.
+_DETAIL = re.compile(r"^(ext|dir|ctype|head|group|rule|depth|bands|dtype|files|size):(?!/)(?!.*//)[a-z0-9.+/-]{1,32}$")
 
 
 def is_detail(value: object) -> bool:

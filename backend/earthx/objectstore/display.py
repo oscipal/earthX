@@ -3,7 +3,8 @@
 A vector import leaves three files per listed entry and version of its source, at
 ``display/{dataset_id}/{version}/``: ``data.fgb`` (the features, for a click, a crop and an export), ``tiles.pmtiles``
 (the vector tiles the map reads by range) and ``style.json`` (the automatic style). The prefix is the block's
-``artifact`` (migration 042); a new version is a new prefix and the old one is never read again.
+``artifact`` (migration 042); a new version is a new prefix and the old one is never read again. A raster copy (A14)
+leaves two files at the same place instead, ``data.tif`` (a lossless COG) and ``look.json`` (:data:`RASTER_FILES`).
 
 **How long.** Like a pyramid (``adr/0032`` §5.3, A4 F3 of ``adr/0039``): every object carries ``checked-at``, the time
 its source was last confirmed, and goes 30 days after it (:data:`DISPLAY_TTL`). A confirmed version is extended by a
@@ -14,7 +15,7 @@ from __future__ import annotations
 
 import contextlib
 import re
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -27,6 +28,7 @@ __all__ = [
     "DISPLAY_PREFIX",
     "DISPLAY_RULE_DAYS",
     "DISPLAY_TTL",
+    "RASTER_FILES",
     "artifact_prefix",
     "delete_artifact",
     "display_bytes",
@@ -47,6 +49,11 @@ DISPLAY_FILES = {
     "data.fgb": "application/flatgeobuf",
     "tiles.pmtiles": "application/vnd.pmtiles",
     "style.json": "application/json",
+}
+#: The files of one raster copy and what they are served as (A14, docs/plans/anzeige/a14-raster-dateien.md §4.4).
+RASTER_FILES = {
+    "data.tif": "image/tiff; application=geotiff; profile=cloud-optimized",
+    "look.json": "application/json",
 }
 
 # As the checks of `earthx_listed_display.artifact` (migration 042) and `earthx_listed_entry.dataset_id` (021).
@@ -78,8 +85,10 @@ def upload_artifact(
     *,
     checked_at: datetime,
     beat: Callable[[], None] | None = None,
+    files: Mapping[str, str] = DISPLAY_FILES,
 ) -> None:
-    """Upload the three files of one version from ``workdir``, each with ``checked-at``.
+    """Upload the files of one version from ``workdir`` (``files``: name and content type; by default the three of a
+    vector import, :data:`RASTER_FILES` for a raster copy), each with ``checked-at``.
 
     A large file goes in parts, which carry no metadata; it gets ``checked-at`` by a copy onto itself afterwards. A
     failure leaves what was uploaded to :func:`delete_artifact` of the caller and the bucket rule. ``beat`` is called
@@ -89,7 +98,7 @@ def upload_artifact(
         raise ValueError("checked_at must be timezone-aware")
     prefix = artifact_prefix(dataset_id, version)
     metadata = {CHECKED_AT: checked_at.isoformat()}
-    for name, content_type in DISPLAY_FILES.items():
+    for name, content_type in files.items():
         path, key = workdir / name, prefix + name
         if beat is not None:
             beat()
@@ -114,7 +123,7 @@ def upload_artifact(
 
 def read_range(store: Store, dataset_id: str, version: str, name: str, offset: int, length: int) -> bytes:
     """``length`` bytes from ``offset`` of one file of a version (the read-back of an import, later the tile route)."""
-    if name not in DISPLAY_FILES:
+    if name not in DISPLAY_FILES and name not in RASTER_FILES:
         raise ValueError("not a file of the display way")
     if offset < 0 or length <= 0:
         raise ValueError("a range starts at 0 or later and has at least one byte")
@@ -130,9 +139,15 @@ def read_range(store: Store, dataset_id: str, version: str, name: str, offset: i
 
 
 def extend_artifact(
-    store: Store, dataset_id: str, version: str, checked_at: datetime, beat: Callable[[], None] | None = None
+    store: Store,
+    dataset_id: str,
+    version: str,
+    checked_at: datetime,
+    beat: Callable[[], None] | None = None,
+    files: Mapping[str, str] = DISPLAY_FILES,
 ) -> int:
-    """Give every file of a version a new ``checked-at`` by a copy onto itself; the number rewritten.
+    """Give every file of a version (those named in ``files``) a new ``checked-at`` by a copy onto itself; the number
+    rewritten.
 
     Only after the source confirmed the version (the caller's condition). A version without files returns 0; a file
     that vanishes meanwhile raises :class:`~earthx.objectstore.errors.ResultNotFound`.
@@ -142,12 +157,12 @@ def extend_artifact(
     count = 0
     for key in store.s3.list_keys(artifact_prefix(dataset_id, version)):
         name = key.rsplit("/", 1)[-1]
-        if name not in DISPLAY_FILES:
+        if name not in files:
             continue
         if beat is not None:
             beat()
         store.s3.rewrite_object(
-            key, content_type=DISPLAY_FILES[name], cache_control=None, metadata={CHECKED_AT: checked_at.isoformat()}
+            key, content_type=files[name], cache_control=None, metadata={CHECKED_AT: checked_at.isoformat()}
         )
         count += 1
     return count
@@ -159,7 +174,7 @@ def display_keys(store: Store) -> Iterator[str]:
 
 
 def display_bytes(store: Store) -> int:
-    """The bytes of every object under ``display/``, whatever wrote it (vector imports now, raster copies later)."""
+    """The bytes of every object under ``display/``, whatever wrote it (vector imports and raster copies)."""
     return sum(size for _, size in store.s3.list_sizes(DISPLAY_PREFIX))
 
 
