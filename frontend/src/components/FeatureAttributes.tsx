@@ -5,7 +5,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
-import { ATTRIBUTE_PAGE_SIZE, attributePage, featureLines, type AttributeLine } from '../featureAttributes';
+import { ATTRIBUTE_PAGE_SIZE, headedPage, featureLines, type AttributeLine } from '../featureAttributes';
 import { layerShownName } from '../layerName';
 import { useAppStore, type ImageHit } from '../store';
 import { InspectorHead, InspectorSection } from './InspectorParts';
@@ -14,6 +14,7 @@ import Pager from './Pager';
 
 export const NO_FEATURES = 'No features at this point — click on something the image shows';
 export const NO_ATTRIBUTES = 'The source gave no attributes';
+export const NOT_LOADED = 'Attributes could not be loaded';
 export const WMS_GONE = 'This WMS is no longer available';
 export const SOURCE_BUSY = 'The source is busy — try again in a moment';
 
@@ -47,7 +48,7 @@ function AttributesBar({ title, onClose, lines, hit, state }: { title: string; o
   const listRef = useRef<HTMLUListElement>(null);
   const windowSize = useWindowSize();
   const size = useFittingRows(listRef, `${windowSize}|${lines.length}|${title}`);
-  const page = attributePage(lines, at.hit === hit ? at.page : 0, size);
+  const page = headedPage(lines, at.hit === hit ? at.page : 0, size);
   return (
     <div className="viewer-controls feature-attributes">
       <InspectorHead title={title} onClose={onClose} />
@@ -129,11 +130,12 @@ function imageState(hit: ImageHit): React.ReactNode {
         </p>
       );
     case 'busy':
+    case 'refused':
     case 'unavailable':
       return (
         <div className="attr-state">
           <p className="error" role="alert">
-            {NO_ATTRIBUTES}
+            {hit.answer.kind === 'unavailable' ? NOT_LOADED : NO_ATTRIBUTES}
           </p>
           <RetryButton retryAt={hit.retryAt} />
         </div>

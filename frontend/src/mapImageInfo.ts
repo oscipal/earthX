@@ -97,13 +97,15 @@ export interface InfoFeature {
   rows: AttributeRow[];
 }
 
-// What a question to the route came to. `busy` is `429` (`retryAfter` seconds), `gone` is `404` or `410`, `unavailable` is every other failure: `502`,
-// a network that failed, an answer that is no JSON of the shape. The route gives no reason for `502` (A13 §17.1), so none is told apart here.
+// What a question to the route came to. `busy` is `429` (`retryAfter` seconds), `gone` is `404` or `410`, `refused` is `502` (the source gave no
+// attributes; the route names no reason, A13 §17.1, so none is told apart), `unavailable` is every other failure: another status, a network that failed,
+// an answer that is no JSON of the shape (F17).
 export type InfoAnswer =
   | { kind: 'features'; features: InfoFeature[] }
   | { kind: 'empty' }
   | { kind: 'busy'; retryAfter: number }
   | { kind: 'gone' }
+  | { kind: 'refused' }
   | { kind: 'unavailable' };
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -134,6 +136,7 @@ export function infoAnswerOfStatus(status: number, retryAfter: string | null | u
   if (status === 204) return { kind: 'empty' };
   if (status === 429) return { kind: 'busy', retryAfter: retryAfterOf(retryAfter) };
   if (status === 404 || status === 410) return { kind: 'gone' };
+  if (status === 502) return { kind: 'refused' };
   if (status !== 200) return { kind: 'unavailable' };
   return body().then(infoAnswerOf, (): InfoAnswer => ({ kind: 'unavailable' }));
 }
