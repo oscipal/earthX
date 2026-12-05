@@ -26,8 +26,16 @@ SECRET_FILES=(
   s3-jobs/access_key
   s3-jobs/secret_key
   proxy/basic_auth
+  auth/db_password
+  auth/admin_password
+  auth-vault/earthx_smtp__password
 )
 S3_PROCESSES=(s3-api s3-tiler s3-jobs)
+# The secrets of Keycloak's clients (M6-17a S21, S22): api reads them from M6-17b on; empty until then.
+LATER_FILES=(
+  auth/client_secret
+  auth/service_secret
+)
 # The files processes on the host read, not compose: the backup and its restore test (M6-08), the watcher and the
 # heartbeat of the harvest run, Beszel's agent (M6-09), the key of the harvest run's GitHub App (S8, M6-10;
 # docs/betrieb.md §9.1). The heartbeats, the ntfy topic, the hub's key and the App's key may be empty, which turns them
@@ -51,6 +59,8 @@ EMPTY_ALLOWED=' monitoring/backup_heartbeat_url monitoring/restore_test_heartbea
 EMPTY_ALLOWED+='monitoring/watch_critical_heartbeat_url monitoring/watch_warning_heartbeat_url '
 EMPTY_ALLOWED+='monitoring/harvest_heartbeat_url monitoring/ntfy_topic monitoring/beszel_hub_key '
 EMPTY_ALLOWED+='github-app/private_key.pem '
+# M6-17a: no key of the relay is no mail (Keycloak's vault); the client secrets come with M6-17b.
+EMPTY_ALLOWED+='auth-vault/earthx_smtp__password auth/client_secret auth/service_secret '
 
 # What compose.prod.yaml requires (`${X:?…}`) and docker-compose.yml reads for Postgres; the same names as
 # .env.prod.example. A value may come from the environment instead of the file, as release.sh passes the images.
@@ -80,7 +90,13 @@ HOST_SETTINGS=(
 # identifier, not a secret, but never in the repository.
 OPTIONAL_SETTINGS=(
   EARTHX_HARVEST_APP_CLIENT_ID
+  EARTHX_SMTP_HOST
+  EARTHX_SMTP_USER
+  EARTHX_MAIL_FROM
 )
+# The relay of Keycloak's mails (M6-17a, KLAERUNGEN B8 I13): the host deploy/firewall/docker-user.sh lets Keycloak
+# reach on port 587, the user and the sender, with the key in auth-vault/; all four or none (no mail yet).
+SMTP_SETTINGS=(EARTHX_SMTP_HOST EARTHX_SMTP_USER EARTHX_MAIL_FROM)
 # The private key of the App as GitHub hands it out (PKCS#1), or the same key as PKCS#8: lines of base64 between the
 # two markers, nothing else.
 PEM='^-----BEGIN (RSA )?PRIVATE KEY-----'$'\n''[A-Za-z0-9+/='$'\n'']+'$'\n''-----END (RSA )?PRIVATE KEY-----$'
@@ -140,7 +156,7 @@ if [ -L "$DIR" ] || [ ! -d "$DIR" ]; then
   exit 1
 fi
 access "$DIR" "secrets dir" 8#077 0700 && ok "secrets dir"
-ALL_FILES=("${SECRET_FILES[@]}" "${HOST_FILES[@]}")
+ALL_FILES=("${SECRET_FILES[@]}" "${LATER_FILES[@]}" "${HOST_FILES[@]}")
 declare -A subs=()
 for rel in "${ALL_FILES[@]}"; do
   sub=${rel%%/*}
@@ -192,6 +208,16 @@ for rel in "${ALL_FILES[@]}"; do
     continue
   fi
   well_formed "$rel" || continue
+  if [ "$rel" = auth-vault/earthx_smtp__password ]; then
+    # Keycloak's vault takes the file as it is: a newline at the end would be part of the key.
+    IFS= read -r -d '' raw <"$path" || true
+    if [[ $raw == *$'\n' ]]; then
+      unset raw
+      fail "$rel: newline at the end; write it with printf '%s'"
+      continue
+    fi
+    unset raw
+  fi
   values[$rel]=$value
   ok "$rel"
 done
@@ -274,6 +300,23 @@ if [ -n "${values[postgres/password]+set}" ]; then
     fail "postgres/password: want at least 32 characters of 0-9a-f (openssl rand -hex 32)"
   fi
 fi
+# Keycloak (M6-17a): the password of the role keycloak and of the first admin, as for Postgres; the role has its own.
+for rel in auth/db_password auth/admin_password; do
+  [ -n "${values[$rel]+set}" ] || continue
+  if [[ ${values[$rel]} =~ ^[0-9a-f]{32,}$ ]]; then ok "$rel: form"; else
+    fail "$rel: want at least 32 characters of 0-9a-f (openssl rand -hex 32)"
+  fi
+done
+if [ -n "${values[auth/db_password]+set}" ] && [ -n "${values[postgres/password]+set}" ] \
+  && [ "${values[auth/db_password]}" = "${values[postgres/password]}" ]; then
+  fail "auth/db_password equals postgres/password; the role keycloak has its own"
+fi
+for rel in "${LATER_FILES[@]}"; do
+  [ -n "${values[$rel]+set}" ] || continue
+  if [[ ${values[$rel]} =~ ^[A-Za-z0-9._~-]{32,}$ ]]; then ok "$rel: form"; else
+    fail "$rel: want at least 32 of A-Z a-z 0-9 . _ ~ - as Keycloak shows it, or an empty file (until M6-17b)"
+  fi
+done
 if [ -n "${values[postgres/pgpass]+set}" ]; then
   # Split in bash: a here-string could land in a temporary file.
   if [[ ! ${values[postgres/pgpass]} =~ ^([^:]*):([^:]*):([^:]*):([^:]*):([^:]+)$ ]]; then
@@ -379,6 +422,37 @@ elif [ -n "$client" ]; then
   if [[ $client =~ ^[A-Za-z0-9.]{8,64}$ ]]; then ok "settings: EARTHX_HARVEST_APP_CLIENT_ID form"; else
     fail "settings: EARTHX_HARVEST_APP_CLIENT_ID is not a client ID (8-64 of A-Z a-z 0-9 .)"
   fi
+fi
+# The relay (M6-17a): host, user, sender and key together, or none of them.
+domain=$(setting EARTHX_DOMAIN)
+smtp_set=0
+for name in "${SMTP_SETTINGS[@]}"; do
+  [ -z "$(setting "$name")" ] || smtp_set=$((smtp_set + 1))
+done
+smtp_key=0
+[ -z "${values[auth-vault/earthx_smtp__password]+set}" ] || smtp_key=1
+if [ "$smtp_set" -eq 0 ] && [ "$smtp_key" -eq 0 ]; then
+  :
+elif [ "$smtp_set" -lt "${#SMTP_SETTINGS[@]}" ] || [ "$smtp_key" -eq 0 ]; then
+  fail "settings: EARTHX_SMTP_HOST, EARTHX_SMTP_USER, EARTHX_MAIL_FROM and auth-vault/earthx_smtp__password: all or none"
+else
+  smtp_ok=1
+  if [[ ! $(setting EARTHX_SMTP_HOST) =~ ^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]+$ ]]; then
+    fail "settings: EARTHX_SMTP_HOST: want the lower-case host name of the relay"
+    smtp_ok=0
+  fi
+  if [[ ! $(setting EARTHX_SMTP_USER) =~ ^[^[:space:]\"\']{1,128}$ ]]; then
+    fail "settings: EARTHX_SMTP_USER: want one word, no space or quote"
+    smtp_ok=0
+  fi
+  if [[ ! $(setting EARTHX_MAIL_FROM) =~ ^[A-Za-z0-9._+-]+@([a-z0-9-]+\.)+[a-z]+$ ]]; then
+    fail "settings: EARTHX_MAIL_FROM: want one mail address"
+    smtp_ok=0
+  elif [ -n "$domain" ] && [[ $(setting EARTHX_MAIL_FROM) != *"@$domain" && $(setting EARTHX_MAIL_FROM) != *".$domain" ]]; then
+    fail "settings: EARTHX_MAIL_FROM: want an address of EARTHX_DOMAIN or a name under it (SPF, DKIM, DMARC)"
+    smtp_ok=0
+  fi
+  [ "$smtp_ok" -eq 0 ] || ok "settings: the relay of Keycloak's mails"
 fi
 region=$(setting EARTHX_BACKUP_REGION)
 if [ -n "$region" ]; then
