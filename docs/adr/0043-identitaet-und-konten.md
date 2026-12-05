@@ -610,9 +610,11 @@ Gebaut in M6-17a (= PR 0 aus §10; Plan `docs/plans/m6/m6-17a-idp-betrieb.md`, A
 - **`/.well-known/` (K4 = 1):** offen sind nur `/auth/realms/earthx/` (mit der Discovery des Realms) und `/auth/resources/`; `/auth/.well-known/`, die Admin-Konsole und der Realm `master` antworten `404`.
 - **Admin (K6 = 1):** nur über `127.0.0.1:18081` und einen SSH-Tunnel, wie Beszel. Der zweite Faktor für `operator` (I3) steht im Realm als eigener Anmelde-Ablauf (Security Key oder TOTP nach der Rolle).
 - **Image (K10 = 1):** `quay.io/keycloak/keycloak`, Tag und Digest; den Digest liefert der Probebetrieb. Update-Weg über Dependabot für Keycloak und Caddy (K9 = 2).
-- **Blacklist (K7 = 1):** SecLists `10k-most-common.txt` (MIT). Befund: nur 10 Einträge haben 12 oder mehr Zeichen; ob eine größere, gefilterte Liste kommt, fragt der Plan (F2).
+- **Blacklist (K7 = 1):** SecLists `10k-most-common.txt` (MIT). Befund: nur 10 Einträge haben 12 oder mehr Zeichen. F2 = 2 (Otto, 05.12.2026): Die größere, auf 12 Zeichen gefilterte Liste aus SecLists kommt mit M6-17b; Quelle, Fassung und Lizenz in dessen Plan.
 - **Herzschlag (§10, PR 0):** kein eigener externer Check, solange `/auth/` hinter der Basic Auth liegt; der Wächter (M6-09) prüft den Dienst und warnt, wenn die Firewall keine Adresse des Relays erlaubt.
 - **SMTP:** nicht in der Realm-Datei; Otto trägt das Relay in Phase P8 der Go-Live-Anleitung ein (`docs/go-live.md`).
+- **Ausgang (I13; F4 = 1, Otto 05.12.2026):** dazu UDP und TCP 53 nur zu den Resolvern des Servers, aus der Konfiguration des Rechners, solange eine Adresse des Relays erlaubt ist (`KLAERUNGEN.md` B8, Nachtrag 05.12.2026).
+- **Update von Keycloak (F5 = 1):** `release.sh` sichert vor jedem Wechsel des Images die Datenbank `keycloak` lokal (höchstens zwei Dumps, 14 Tage); der Rückweg lässt `auth` auf seinem Image. Rückweg nach einem fehlerhaften Update: Image zurück plus diesen Dump (`docs/betrieb.md` §4.2).
 
 ## 14. Quellen
 
