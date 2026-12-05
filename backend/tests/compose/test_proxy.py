@@ -347,9 +347,11 @@ def test_every_log_drops_the_full_address_the_query_and_the_headers() -> None:
 
 
 def test_only_the_proxy_publishes_ports() -> None:
+    """Besides it only Keycloak's admin console, on the server's loopback for an SSH tunnel (M6-17a K6 = 1)."""
     published = {name: _effective(name, "ports", []) for name in (set(BASE) | set(PROD)) - REMOVED}
-    assert {name for name, ports in published.items() if ports} == {"proxy"}
+    assert {name for name, ports in published.items() if ports} == {"proxy", "auth"}
     assert PROD["proxy"]["ports"] == ["80:80", "443:443", "443:443/udp"]
+    assert PROD["auth"]["ports"] == ["127.0.0.1:18081:8080"]
     assert "network_mode" not in PROD["proxy"]
 
 
@@ -412,10 +414,12 @@ def test_the_check_runs_the_same_caddy_shut_off_from_everything() -> None:
 
 def test_only_the_proxy_takes_visitors_over_ipv6() -> None:
     """L2 = 1: the proxy's gateway is the dual-stack network `edge`; every other service stays on IPv4 only."""
-    assert PROD_FILE["networks"] == {"edge": {"enable_ipv6": True}}
+    assert PROD_FILE["networks"]["edge"] == {"enable_ipv6": True}
+    assert [name for name, net in PROD_FILE["networks"].items() if (net or {}).get("enable_ipv6")] == ["edge"]
     networks = PROD["proxy"]["networks"]
-    assert set(networks) == {"edge", "default"}, "default reaches api and tiler"
-    assert networks["edge"]["gw_priority"] > (networks["default"] or {}).get("gw_priority", 0)
-    others = [name for name in (set(BASE) | set(PROD)) - REMOVED - {"proxy"} if "networks" in (PROD.get(name) or {})]
-    assert not others
+    assert set(networks) == {"edge", "default", "auth"}, "default reaches api and tiler, auth Keycloak (M6-17a)"
+    assert networks["edge"]["gw_priority"] > max((n or {}).get("gw_priority", 0) for k, n in networks.items() if k != "edge")
+    # Besides the proxy only Postgres and Keycloak have networks of their own (M6-17a; test_compose_prod.py).
+    others = {name for name in (set(BASE) | set(PROD)) - REMOVED - {"proxy"} if "networks" in (PROD.get(name) or {})}
+    assert others == {"postgres", "auth"}
     assert all("networks" not in entry for entry in BASE.values()), "a service of the base on another network"
