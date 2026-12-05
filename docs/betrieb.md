@@ -308,6 +308,7 @@ Grundlage: `adr/0042` §6.3 (F8 = 1); Plan `docs/plans/m6/m6-06-secrets.md` (Bef
 | S9e | öffentlicher Schlüssel des Beszel-Hubs (`ssh-ed25519 …`), leer = Beszel noch nicht eingerichtet; kein Geheimnis | der Agent nimmt nur diesen Schlüssel an (§13.1) | `monitoring/beszel_hub_key` | Beszel-Agent | M6-09 |
 | S16 | Herzschlag der Sicherung: eine URL, leer = aus | M6-09 alarmiert, wenn er über 26 h ausbleibt | `monitoring/backup_heartbeat_url` | Sicherung | M6-08 |
 | S17 | Herzschlag des Restore-Tests: eine URL, leer = aus | M6-09 alarmiert, wenn er über 35 Tage ausbleibt | `monitoring/restore_test_heartbeat_url` | Restore-Test | M6-08 |
+| S18 | Schlüssel des Caches der Ortssuche: 64 Zeichen `0-9a-f` | Schlüssel der Cache-Zeilen als HMAC statt Hash des Suchtexts (M6-16 E4); ohne gültige Datei bleibt die Ortssuche aus | `geocode/cache_key` | `api` (`EARTHX_GEOCODE_KEY_FILE`) | M6-16 |
 
 **Hingenommen und vorgemerkt (K3 = 1):** Wer den Server übernimmt, kann mit der age-Identität auch alte Sicherungen entschlüsseln. Das ist hingenommen, weil er die laufende Datenbank ohnehin hat. Neu bewerten mit Teil 2 (Konten, Keys).
 
@@ -354,6 +355,12 @@ cd /srv/earthx/betrieb && docker run --rm -it "$(grep -m1 -o 'caddy:[^ ]*' compo
 cd /etc/earthx/secrets && mkdir -p proxy && read -rp 'Benutzer: ' u && read -rsp 'Hash: ' h && printf '%s %s\n' "$u" "$h" > proxy/basic_auth; unset h; echo
 ```
 
+**S18 Schlüssel der Ortssuche** (M6-16):
+
+```bash
+mkdir -p geocode && openssl rand -hex 32 > geocode/cache_key
+```
+
 **Prüfen** (als `earthx`; Exit-Code 0 und `all … checks passed`, sonst je Fehler eine Zeile `FAIL`, nie ein Wert):
 
 ```bash
@@ -388,6 +395,7 @@ dc() { docker compose --project-directory /srv/earthx/betrieb -f /srv/earthx/bet
 | S1 | `new=$(openssl rand -hex 32)`; `printf "ALTER ROLE %s PASSWORD '%s';\n" '<user>' "$new" \| dc exec -T postgres psql -U '<user>' -d '<db>' -v ON_ERROR_STOP=1` (über stdin, nie in einer Befehlszeile); dann beide Dateien wie in §9.2 neu schreiben (`printf '%s\n' "$new" > postgres/password`, `pgpass` mit `"$new"`), `unset new`; `check-secrets.sh`; `dc up -d --force-recreate api tiler worker harvester`. Einmal-Schritte lesen die Datei beim nächsten Lauf | Sekunden |
 | S2–S4 | neuen Schlüssel in der Console, in der Bucket-Policy mit denselben Rechten freigeben; Dateien schreiben (§9.2); `check-secrets.sh`; `dc up -d --force-recreate <api\|tiler\|worker>`; danach den alten Schlüssel aus der Policy nehmen und löschen | keiner |
 | S5 | neuer Hash (§9.2), `dc up -d --force-recreate proxy`; das neue Passwort an alle, die Zugang haben sollen | keiner |
+| S18 | Datei neu schreiben wie in §9.2, `check-secrets.sh`, `dc up -d --force-recreate api`. **Ein Wechsel leert den Cache faktisch:** Keine alte Zeile wird mehr gefunden; die Ortssuche fragt wieder die Quelle (höchstens eine Anfrage je Sekunde), die alten Zeilen löscht die stündliche Runde nach ihrem Ablauf (höchstens 30 Tage) | keiner; bis der Cache wieder gefüllt ist, antwortet die Ortssuche langsamer |
 | S6 | neuen API-Schlüssel der Application `earthx-backup` anlegen (die Bucket Policy nennt die Application, nicht den Schlüssel), Dateien wie in §10.3 Schritt 7 schreiben, `check-secrets.sh`, `sudo systemctl start earthx-backup` und im Journal `done` abwarten (§12.2), dann den alten Schlüssel löschen | keiner |
 | S7 | neues Paar mit `age-keygen`; der neue Empfänger gilt ab der nächsten Sicherung. **Die alte Identität bleibt auf dem Server und im Notfallpaket, bis die letzte damit verschlüsselte Sicherung abgelaufen ist** (30 Tage Object Lock), sonst sind diese Sicherungen unlesbar (M6-08) | keiner |
 | S8 | in den Einstellungen der App einen neuen privaten Schlüssel erzeugen, Datei schreiben, nächsten Harvest-Lauf abwarten, alten Schlüssel in GitHub löschen (M6-10) | keiner |
@@ -474,7 +482,7 @@ Nach M6-05 §8 (Server eingerichtet) und vor dem ersten Start (M6-07). M6-04 §6
 | 4 | `compose.env` aus `.env.prod.example` (§9.2), mit den Werten aus §10.2 N1–N3 | Server | 10 min |
 | 5 | S1 Postgres-Passwort und `pgpass` | Server | 5 min |
 | 6 | S2–S4 in die Dateien | Server | 10 min |
-| 7 | S5 Basic Auth; Passwort in den Passwortmanager | Server | 5 min |
+| 7 | S5 Basic Auth; Passwort in den Passwortmanager; S18 Schlüssel der Ortssuche | Server | 5 min |
 | 8 | `check-secrets.sh`: alles bis auf die Images `ok` | Server | 2 min |
 | 9 | Notfallpaket erstellen, Passwortmanager und zwei Sticks; Passphrase auf Papier am dritten Ort | Server, Ottos Rechner | 30 min |
 | 10 | **Erstprobe mit age** (in der Sitzung von M6-06 nicht gelaufen, unten): das Paket aus Schritt 9 auf einem zweiten Rechner entschlüsseln, Dateiliste gegen das Manifest, `check-secrets.sh` gegen die entpackte Kopie (§9.4) | Ottos Rechner | 15 min |
