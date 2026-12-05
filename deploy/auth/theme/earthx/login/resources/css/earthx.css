@@ -16,9 +16,12 @@
   color: var(--earthx-text);
 }
 
+/* The name as the app writes it: keycloak.v2 sets the heading in capitals with wide letter spacing. */
 #kc-header-wrapper {
   color: var(--earthx-text);
   text-align: center;
+  text-transform: none;
+  letter-spacing: normal;
 }
 
 #kc-header-wrapper::before {
@@ -54,8 +57,9 @@
   color: var(--earthx-accent);
 }
 
+/* Red for errors only: the message of every kind carries .kc-feedback-text, its kind is on the alert around it. */
 .pf-v5-c-helper-text__item.pf-m-error,
-.kc-feedback-text {
+.pf-v5-c-alert.pf-m-danger .kc-feedback-text {
   color: var(--earthx-danger);
 }
 

@@ -353,6 +353,16 @@ def test_the_logo_and_the_colours_are_the_frontends() -> None:
         assert value in css, token
 
 
+def test_the_heading_keeps_the_case_of_the_name_and_only_errors_are_red() -> None:
+    """Probe 3, B1 and B7: keycloak.v2 writes the heading in capitals; a success message was red like an error."""
+    css = (THEME / "login/resources/css/earthx.css").read_text(encoding="utf-8")
+    found = re.findall(r"([^{}]+?)\s*\{([^}]*)\}", re.sub(r"/\*.*?\*/", "", css, flags=re.DOTALL))
+    rules = {selector.strip(): body for selector, body in found}
+    assert "text-transform: none;" in rules["#kc-header-wrapper"]
+    red = [selector for selector, body in rules.items() if "var(--earthx-danger)" in body and "color:" in body]
+    assert red == [".pf-v5-c-helper-text__item.pf-m-error,\n.pf-v5-c-alert.pf-m-danger .kc-feedback-text"]
+
+
 def test_the_blacklist_is_the_one_of_seclists_and_named_in_the_policy() -> None:
     """K7 = 1: SecLists 2026.2, Passwords/Common-Credentials/10k-most-common.txt, MIT (plan §3.5)."""
     raw = BLACKLIST.read_bytes()
