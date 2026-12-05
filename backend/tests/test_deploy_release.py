@@ -160,6 +160,7 @@ class Release:
             "EARTHX_RELEASE_OWNER": os.environ.get("USER") or _me(),
             "EARTHX_RELEASE_LOCK_WAIT": "1",
             "EARTHX_RELEASE_HEALTH_WAIT": "0",
+            "EARTHX_RELEASE_AUTH_FIREWALL": str(self.tmp / "auth-egress"),
             "FAKE_SCENARIO": str(self.tmp / "scenario.json"),
             "FAKE_LOG": str(self.log),
             "FAKE_DIR": str(self.tmp),
@@ -319,6 +320,7 @@ def release(tmp_path: Path, box: Secrets) -> Iterator[Release]:  # noqa: F811 (t
     commits["side"] = _commit(origin, "beside main", {"README.md": "side\n"})
     _git(origin, "checkout", "-q", "main")
 
+    (tmp_path / "auth-egress").write_text("relay=unset\nallowed=0\n")  # setup.sh has set the chain EARTHX-AUTH
     checkout = tmp_path / "betrieb"
     subprocess.run(["git", "clone", "-q", str(origin), str(checkout)], check=True, env=_git_env())
     _git(checkout, "checkout", "-q", "--detach", commits["c1"])
@@ -1086,6 +1088,26 @@ def test_a_release_before_keycloak_neither_pulls_nor_prepares_nor_starts_it(rele
     assert release.run("rollback", ssh=True).returncode == 0
     swaps = [c for c in release.calls() if c["step"] == "up-long"]
     assert [_long_running_of_the_swap(c) for c in swaps] == [["postgres", "api", "tiler", "worker", "harvester", "proxy"]]
+
+
+def test_keycloak_waits_for_its_firewall(release: Release) -> None:
+    """Without the chain EARTHX-AUTH (setup.sh not run since M6-17a) Keycloak would reach every public address."""
+    (release.tmp / "auth-egress").unlink()
+    result = release.deploy("c1", "one")
+    assert result.returncode == 1
+    assert "the firewall of Keycloak is not set: run deploy/setup.sh first" in result.stdout
+    assert "auth-db" not in release.steps() and "up-long" not in release.steps()
+    assert not [c for c in release.calls() if c["step"] == "pull"]
+
+
+def test_a_network_named_like_a_service_does_not_make_a_service(release: Release) -> None:
+    before = PROD_SERVICES.replace("  auth:\n    restart: unless-stopped\n", "") + "networks:\n  auth:\n    internal: true\n"
+    release.commits["net"] = _commit(release.origin, "network only", {"compose.prod.yaml": before})
+    (release.tmp / "auth-egress").unlink()
+    assert release.deploy("net", "one").returncode == 0
+    assert "auth-db" not in release.steps()
+    up = next(c for c in release.calls() if c["step"] == "up-long")
+    assert "auth" not in _long_running_of_the_swap(up)
 
 
 def test_a_checkout_without_any_long_running_service_is_no_release(release: Release) -> None:

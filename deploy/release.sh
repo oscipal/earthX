@@ -34,6 +34,8 @@ SHARED_LOCK=${EARTHX_RELEASE_SHARED_LOCK:-/run/lock/earthx.lock}
 OWNER=${EARTHX_RELEASE_OWNER:-earthx}
 LOCK_WAIT=${EARTHX_RELEASE_LOCK_WAIT:-1800}
 HEALTH_WAIT=${EARTHX_RELEASE_HEALTH_WAIT:-120}
+# Written by earthx-docker-user once the chain EARTHX-AUTH stands (deploy/firewall/docker-user.sh, M6-17a).
+AUTH_FIREWALL=${EARTHX_RELEASE_AUTH_FIREWALL:-/run/earthx-auth-egress}
 SETTINGS=$SECRETS/compose.env
 DUMPS=$STATE/dumps
 KEEP_DUMPS=2
@@ -247,8 +249,13 @@ health() {
   log "health via proxy: ok"
 }
 
-# defines SERVICE: whether compose.prod.yaml of the checkout defines SERVICE.
-defines() { grep -Eq "^  $1:( |\$)" "$CHECKOUT/compose.prod.yaml"; }
+# defines SERVICE: whether compose.prod.yaml of the checkout defines SERVICE under `services:` (a network or volume of
+# the same name does not count).
+defines() {
+  awk -v want="  $1:" '/^[^ #]/ { in_services = ($0 ~ /^services:/) }
+    in_services && (substr($0, 1, length(want)) == want) && (length($0) == length(want) || substr($0, length(want) + 1, 1) == " ") { found = 1 }
+    END { exit !found }' "$CHECKOUT/compose.prod.yaml"
+}
 
 # long_running: the services of LONG_RUNNING that compose.prod.yaml of the checkout defines, one per line.
 long_running() {
@@ -414,6 +421,10 @@ fi
 git_co checkout --quiet --detach "$new_commit" || fail_early "checkout failed"
 
 check_secrets "${new_refs[@]}" || fail_early "check-secrets.sh failed"
+# Without the chain EARTHX-AUTH Keycloak would reach every public address (KLAERUNGEN B8 I13).
+if defines auth && [ ! -f "$AUTH_FIREWALL" ]; then
+  fail_early "the firewall of Keycloak is not set: run deploy/setup.sh first (docs/betrieb.md §4.2)"
+fi
 
 for ref in "${new_refs[@]}"; do quiet docker pull --quiet "$ref" || fail_early "pull failed: $ref"; done
 pulled=(proxy)
