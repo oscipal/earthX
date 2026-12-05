@@ -245,7 +245,8 @@ def _in_namespace(script: str, **env: str) -> subprocess.CompletedProcess[str]:
     with tempfile.TemporaryDirectory() as status_dir:
         return subprocess.run(["unshare", "-rn", "bash", "-c", script], capture_output=True, text=True,
                               env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "SCRIPT": str(DOCKER_USER),
-                                   "EARTHX_AUTH_SETTINGS": "/nonexistent",
+                                   "EARTHX_AUTH_SETTINGS": "/nonexistent", "EARTHX_AUTH_RESOLV": "/nonexistent",
+                                   "EARTHX_AUTH_RESOLV_UPSTREAM": "/nonexistent",
                                    "EARTHX_AUTH_STATUS": f"{status_dir}/status", **env})
 
 
@@ -276,7 +277,8 @@ def test_docker_user_fails_when_docker_does_not_jump_to_the_chain() -> None:
 # --- Keycloak's way out: only the SMTP relay (M6-17a, KLAERUNGEN B8 I13) -----------------------------------------
 
 class Relay:
-    """docker-user.sh in a namespace with compose.env, a stand-in for getent and the status file under tmp_path."""
+    """docker-user.sh in a namespace with compose.env, a stand-in for getent, the status file and the server's resolver
+    files (resolv.conf and that of systemd-resolved; no nameserver until a test writes one) under tmp_path."""
 
     def __init__(self, tmp_path: Path) -> None:
         self.dir = tmp_path
@@ -288,12 +290,16 @@ class Relay:
         self.settings = tmp_path / "compose.env"
         self.answer = tmp_path / "answer"
         self.status = tmp_path / "status"
+        self.resolv = tmp_path / "resolv.conf"
+        self.upstream = tmp_path / "resolved.conf"
+        self.resolv.write_text("search example.test\n")
         self.settings.write_text('EARTHX_DOMAIN=example.test\nEARTHX_SMTP_HOST="relay.example.test"\n')
         self.answer.write_text("")
 
     def run(self, script: str) -> subprocess.CompletedProcess[str]:
         return _in_namespace(DOCKERS_JUMP + script, PATH=f"{self.dir / 'bin'}:/usr/sbin:/usr/bin:/sbin:/bin",
                              EARTHX_AUTH_SETTINGS=str(self.settings), EARTHX_AUTH_STATUS=str(self.status),
+                             EARTHX_AUTH_RESOLV=str(self.resolv), EARTHX_AUTH_RESOLV_UPSTREAM=str(self.upstream),
                              ANSWER=str(self.answer))
 
     def resolves(self, *addresses: str) -> str:
@@ -326,7 +332,7 @@ def test_keycloak_reaches_only_port_587_of_the_relays_public_addresses(relay: Re
     assert _allows(v6) == ["-A EARTHX-AUTH -j EARTHX-AUTH-BLOCKED"], "auth-out has no IPv6: everything is rejected"
     assert '--log-prefix "earthx-auth-blocked: "' in blocked and "-j REJECT" in blocked
     assert "blocked address" in run.stderr
-    assert relay.status.read_text() == "relay=set\nallowed=2\n"
+    assert relay.status.read_text() == "relay=set\nallowed=2\nresolvers=0\n"
     assert relay.status.stat().st_mode & 0o777 == 0o644
     for secret in ("relay.example.test", "203.0.113", "10.0.0.1"):
         assert secret not in run.stdout.split("-N EARTHX-AUTH")[0] + run.stderr, secret
@@ -354,11 +360,65 @@ def test_a_refresh_without_an_answer_keeps_the_allows_a_changed_setting_drops_th
     assert keep.returncode == 0, keep.stderr
     assert "did not resolve" in keep.stderr and "203.0.113" not in keep.stderr
     assert _allows(keep.stdout)[0] == "-A EARTHX-AUTH -d 203.0.113.5/32 -p tcp -m tcp --dport 587 -j RETURN"
-    assert relay.status.read_text() == "relay=set\nallowed=1\n"
+    assert relay.status.read_text() == "relay=set\nallowed=1\nresolvers=0\n"
     drop = relay.run(relay.resolves("203.0.113.5") + 'bash "$SCRIPT" >/dev/null && '
                      f'echo EARTHX_SMTP_HOST= > {relay.settings} && bash "$SCRIPT" --relay >/dev/null && iptables -S EARTHX-AUTH')
     assert drop.returncode == 0, drop.stderr
     assert _allows(drop.stdout) == ["-A EARTHX-AUTH -j EARTHX-AUTH-BLOCKED"]
+
+
+def _dns(address: str) -> list[str]:
+    return [f"-A EARTHX-AUTH -d {address}/32 -p {proto} -m {proto} --dport 53 -j RETURN" for proto in ("tcp", "udp")]
+
+
+def test_with_a_relay_keycloak_reaches_only_port_53_of_the_servers_public_resolvers(relay: Relay) -> None:
+    relay.resolv.write_text("# nameserver 198.51.100.99\nsearch example.test\nnameserver 198.51.100.53\n"
+                            "nameserver 192.168.1.1\nnameserver 127.0.0.1\nnameserver 2001:db8::53\n"
+                            "  nameserver\t198.51.100.54\noptions edns0\n")
+    run = relay.run(relay.resolves("203.0.113.5") + 'bash "$SCRIPT" && iptables -S EARTHX-AUTH')
+    assert run.returncode == 0, run.stderr
+    allows = _allows(run.stdout)
+    assert sorted(allows[:-1]) == sorted(
+        [*_dns("198.51.100.53"), *_dns("198.51.100.54"),
+         "-A EARTHX-AUTH -d 203.0.113.5/32 -p tcp -m tcp --dport 587 -j RETURN"]
+    ), "no other port, no private, loopback or IPv6 resolver, no commented line"
+    assert allows[-1] == "-A EARTHX-AUTH -j EARTHX-AUTH-BLOCKED"
+    assert run.stderr.count("a resolver of the server has a blocked address") == 2
+    assert relay.status.read_text() == "relay=set\nallowed=1\nresolvers=2\n"
+    for secret in ("198.51.100", "192.168", "127.0.0.1", "203.0.113"):
+        assert secret not in run.stdout.split("-N EARTHX-AUTH")[0] + run.stderr, secret
+
+
+@pytest.mark.parametrize(("upstream", "allowed"), [("nameserver 198.51.100.53\n", ["198.51.100.53"]), (None, [])],
+                         ids=["upstream", "no-upstream"])
+def test_behind_the_stub_of_systemd_resolved_its_own_resolvers_count(
+    relay: Relay, upstream: str | None, allowed: list[str]
+) -> None:
+    relay.resolv.write_text("nameserver 127.0.0.53\noptions edns0 trust-ad\n")
+    if upstream is not None:
+        relay.upstream.write_text(upstream)
+    run = relay.run(relay.resolves("203.0.113.5") + 'bash "$SCRIPT" >/dev/null && iptables -S EARTHX-AUTH')
+    assert run.returncode == 0, run.stderr
+    assert sorted(_allows(run.stdout)[:-2]) == sorted(rule for address in allowed for rule in _dns(address))
+    assert relay.status.read_text() == f"relay=set\nallowed=1\nresolvers={len(allowed)}\n"
+
+
+def test_the_refresh_follows_the_resolvers_new_ones_first_and_drops_them_with_the_relay(relay: Relay) -> None:
+    relay.resolv.write_text("nameserver 198.51.100.53\n")
+    run = relay.run(relay.resolves("203.0.113.5") + 'bash "$SCRIPT" >/dev/null && '
+                    f'echo nameserver 198.51.100.54 > {relay.resolv} && '
+                    'bash -x "$SCRIPT" --relay 2>"$ANSWER.trace" >/dev/null && iptables -S EARTHX-AUTH && echo == && '
+                    'grep -E "iptables -w -[ID] EARTHX-AUTH" "$ANSWER.trace" && echo == && '
+                    f'echo EARTHX_SMTP_HOST= > {relay.settings} && bash "$SCRIPT" --relay >/dev/null && '
+                    'iptables -S EARTHX-AUTH')
+    assert run.returncode == 0, run.stderr
+    chain, trace, dropped = run.stdout.split("==")
+    assert sorted(_allows(chain)[:-2]) == sorted(_dns("198.51.100.54"))
+    steps = trace.strip().splitlines()
+    assert len(steps) == 4 and all("-I EARTHX-AUTH 1 -d 198.51.100.54" in step for step in steps[:2])
+    assert all("-D EARTHX-AUTH -d 198.51.100.53" in step for step in steps[2:])
+    assert _allows(dropped) == ["-A EARTHX-AUTH -j EARTHX-AUTH-BLOCKED"]
+    assert relay.status.read_text() == "relay=unset\nallowed=0\nresolvers=0\n"
 
 
 def test_the_refresh_leaves_the_rest_of_the_firewall_alone(relay: Relay) -> None:
@@ -374,10 +434,11 @@ def test_the_refresh_leaves_the_rest_of_the_firewall_alone(relay: Relay) -> None
                          ids=["no-setting", "empty", "no-host-name", "unknown"])
 def test_without_a_resolvable_relay_keycloak_reaches_nothing(relay: Relay, settings: str) -> None:
     relay.settings.write_text(settings)
+    relay.resolv.write_text("nameserver 198.51.100.53\n")
     run = relay.run(relay.resolves("203.0.113.5") + 'bash "$SCRIPT" >/dev/null && iptables -S EARTHX-AUTH')
     assert run.returncode == 0, run.stderr
     assert _allows(run.stdout) == ["-A EARTHX-AUTH -j EARTHX-AUTH-BLOCKED"]
-    assert relay.status.read_text().endswith("allowed=0\n")
+    assert relay.status.read_text().endswith("allowed=0\nresolvers=0\n"), "no relay, no name to look up"
 
 
 def test_the_relay_setting_is_read_as_text_never_run(relay: Relay) -> None:

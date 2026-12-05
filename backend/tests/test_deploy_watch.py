@@ -411,22 +411,26 @@ def test_without_a_relay_the_mail_is_not_checked(server: Server) -> None:
 
 
 def test_a_relay_the_firewall_allows_is_fine(server: Server) -> None:
-    _with_relay(server, "relay=set\nallowed=2\n")
+    _with_relay(server, "relay=set\nallowed=2\nresolvers=1\n")
     result = server.run()
     assert result.returncode == 0, result.stdout
-    assert "ok        mail: the firewall allows 2 address(es) of the relay" in result.stdout
+    assert "ok        mail: the firewall allows 2 address(es) of the relay and 1 resolver(s)" in result.stdout
     assert "relay.example.test" not in result.stdout + "".join(server.bodies())
 
 
 @pytest.mark.parametrize(
     ("status", "minutes_old", "line"),
     [
-        ("relay=set\nallowed=0\n", 1, "mail: the firewall allows no address of the relay; Keycloak sends no mail"),
+        ("relay=set\nallowed=0\nresolvers=0\n", 1,
+         "mail: the firewall allows no address of the relay; Keycloak sends no mail"),
+        ("relay=set\nallowed=2\nresolvers=0\n", 1,
+         "mail: the firewall allows no resolver of the server; Keycloak cannot look up the relay"),
         (None, 1, "mail: no status of the relay's allows (earthx-auth-egress.timer)"),
-        ("relay=set\nallowed=many\n", 1, "mail: no status of the relay's allows (earthx-auth-egress.timer)"),
-        ("relay=set\nallowed=2\n", 61, "mail: the status of the relay's allows is older than 60 min"),
+        ("relay=set\nallowed=many\nresolvers=1\n", 1, "mail: no status of the relay's allows (earthx-auth-egress.timer)"),
+        ("relay=set\nallowed=2\n", 1, "mail: no status of the relay's allows (earthx-auth-egress.timer)"),
+        ("relay=set\nallowed=2\nresolvers=1\n", 61, "mail: the status of the relay's allows is older than 60 min"),
     ],
-    ids=["no-allow", "no-status", "malformed", "stale"],
+    ids=["no-allow", "no-resolver", "no-status", "malformed", "before-f4", "stale"],
 )
 def test_a_relay_keycloak_cannot_reach_warns_and_is_not_critical(
     server: Server, status: str | None, minutes_old: float, line: str

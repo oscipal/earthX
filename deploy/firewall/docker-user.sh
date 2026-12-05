@@ -10,13 +10,16 @@
 #   (bridge br-earthx-kc) only TCP 587 to the addresses of the SMTP relay, before the rules above; everything else
 #   from there is logged and rejected. The relay is EARTHX_SMTP_HOST of compose.env, read as text and resolved here;
 #   only public IPv4 addresses count. Unset or not resolvable: no allow, so no mail, and the rest stays as it is.
+#   While a relay address is allowed, also UDP and TCP 53 to the server's own resolvers (KLAERUNGEN B8, addendum
+#   05.12.2026; plan §7a F4), read from the server's configuration as Docker reads it, never from the repository:
+#   Keycloak finds the relay by its name through Docker's embedded DNS, which asks them from Keycloak's network.
 #
 #   earthx-docker-user            all chains, after every start of Docker (earthx-docker-user.service)
 #   earthx-docker-user --relay    only the relay's allows in EARTHX-AUTH, every 15 min (earthx-auth-egress.timer):
 #                                 new addresses go in before stale ones go out, so a valid one is never missing.
 #
-# Both write the status file the watcher reads (relay set or not, number of allowed addresses). No output names the
-# relay or an address.
+# Both write the status file the watcher reads (relay set or not, number of allowed relay addresses and resolvers). No
+# output names the relay, a resolver or an address.
 #
 # Docker evaluates DOCKER-USER before its own rules and never changes it (docs.docker.com, "Docker with iptables").
 # A packet this chain lets through goes on to Docker's rules (RETURN), so Docker's isolation between networks stays.
@@ -38,8 +41,11 @@ BRIDGES=(docker0 br-+)
 INBOUND=(tcp:80 tcp:443 udp:443)
 AUTH_BRIDGE=br-earthx-kc
 AUTH_PORT=587
+DNS_PORT=53
 SETTINGS=${EARTHX_AUTH_SETTINGS:-/etc/earthx/secrets/compose.env}
 STATUS=${EARTHX_AUTH_STATUS:-/run/earthx-auth-egress}
+RESOLV=${EARTHX_AUTH_RESOLV:-/etc/resolv.conf}
+RESOLV_UPSTREAM=${EARTHX_AUTH_RESOLV_UPSTREAM:-/run/systemd/resolve/resolv.conf}
 
 # in_v4 ADDRESS NETWORK...: whether the dotted IPv4 ADDRESS lies in one of the networks.
 in_v4() {
@@ -92,40 +98,67 @@ relay_addresses() {
   done <<<"$answer" | sort -u
 }
 
-# relay_allows: brings the allows at the top of EARTHX-AUTH to the relay's addresses, new ones first, and writes the
-# status file.
-relay_allows() {
-  local host address wanted current allowed state=unset resolved=0
+# nameservers FILE: the addresses of its `nameserver` lines; nothing for a file that cannot be read.
+nameservers() {
+  if [ -r "$1" ]; then sed -n 's/^[[:space:]]*nameserver[[:space:]]\{1,\}\([^[:space:]#;]*\).*$/\1/p' "$1"; fi
+}
+
+# resolver_addresses: the server's resolvers as Docker hands them on to a container's embedded DNS: those of
+# /etc/resolv.conf or, behind the local stub of systemd-resolved (127.0.0.53), those of systemd-resolved itself. Public
+# IPv4 addresses only (auth-out has no IPv6), one per line.
+resolver_addresses() {
+  local servers address
+  servers=$(nameservers "$RESOLV")
+  if grep -qxF 127.0.0.53 <<<"$servers" && [ -r "$RESOLV_UPSTREAM" ]; then servers=$(nameservers "$RESOLV_UPSTREAM"); fi
+  while read -r address; do
+    if [[ ! $address =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]; then continue; fi
+    if in_v4 "$address" "${BLOCKED_V4[@]}"; then
+      echo "docker-user: a resolver of the server has a blocked address; not allowed" >&2
+    else
+      echo "$address"
+    fi
+  done <<<"$servers" | sort -u
+}
+
+# auth_allows: brings the allows at the top of EARTHX-AUTH to TCP 587 of the relay's addresses and, while one of them
+# is allowed, UDP and TCP 53 of the server's resolvers; new ones first, then the stale ones out. Writes the status file.
+auth_allows() {
+  local host relays resolvers='' wanted='' current address proto port allowed dns state=unset resolved=0
   host=$(relay_host)
   current=$(iptables -w -S EARTHX-AUTH |
-    sed -n "s|^-A EARTHX-AUTH -d \([0-9.]*\)/32 -p tcp -m tcp --dport $AUTH_PORT -j RETURN\$|\1|p")
-  wanted=$(relay_addresses "$host") || resolved=$?
+    sed -n 's|^-A EARTHX-AUTH -d \([0-9.]*\)/32 -p \([a-z]*\) -m [a-z]* --dport \([0-9]*\) -j RETURN$|\1 \2 \3|p')
+  relays=$(relay_addresses "$host") || resolved=$?
   # A name that does not resolve for a moment keeps the allows it had; a wrong or emptied setting drops them.
-  if [ "$resolved" = 3 ] && [ -n "$current" ]; then
+  if [ "$resolved" = 3 ] && grep -q " tcp $AUTH_PORT\$" <<<"$current"; then
     echo "docker-user: the allows of the last answer stay" >&2
-    wanted=$current
+    relays=$(sed -n "s/ tcp $AUTH_PORT\$//p" <<<"$current")
   fi
-  for address in $wanted; do
-    if ! grep -qxF "$address" <<<"$current"; then
-      iptables -w -I EARTHX-AUTH 1 -d "$address" -p tcp --dport "$AUTH_PORT" -j RETURN
+  if [ -n "$relays" ]; then resolvers=$(resolver_addresses); fi
+  for address in $relays; do wanted+="$address tcp $AUTH_PORT"$'\n'; done
+  for address in $resolvers; do wanted+="$address udp $DNS_PORT"$'\n'"$address tcp $DNS_PORT"$'\n'; done
+  while read -r address proto port; do
+    if [ -n "$address" ] && ! grep -qxF "$address $proto $port" <<<"$current"; then
+      iptables -w -I EARTHX-AUTH 1 -d "$address" -p "$proto" --dport "$port" -j RETURN
     fi
-  done
-  for address in $current; do
-    if ! grep -qxF "$address" <<<"$wanted"; then
-      iptables -w -D EARTHX-AUTH -d "$address" -p tcp --dport "$AUTH_PORT" -j RETURN
+  done <<<"$wanted"
+  while read -r address proto port; do
+    if [ -n "$address" ] && ! grep -qxF "$address $proto $port" <<<"$wanted"; then
+      iptables -w -D EARTHX-AUTH -d "$address" -p "$proto" --dport "$port" -j RETURN
     fi
-  done
-  allowed=$(grep -c . <<<"$wanted" || true)
+  done <<<"$current"
+  allowed=$(grep -c . <<<"$relays" || true)
+  dns=$(grep -c . <<<"$resolvers" || true)
   if [ -n "$host" ]; then state='set'; fi
   # The file is replaced whole: only a regular file or none, never a device or a link to one.
   if [ -L "$STATUS" ] || { [ -e "$STATUS" ] && [ ! -f "$STATUS" ]; }; then
     echo "docker-user: the status file is no regular file; not written" >&2
     return 1
   fi
-  printf 'relay=%s\nallowed=%s\n' "$state" "$allowed" >"$STATUS.tmp"
+  printf 'relay=%s\nallowed=%s\nresolvers=%s\n' "$state" "$allowed" "$dns" >"$STATUS.tmp"
   chmod 0644 "$STATUS.tmp"
   mv -f "$STATUS.tmp" "$STATUS"
-  echo "docker-user: EARTHX-AUTH allows $allowed relay addresses on port $AUTH_PORT (relay $state)"
+  echo "docker-user: EARTHX-AUTH allows $allowed relay addresses on port $AUTH_PORT" \
+    "and $dns resolvers on port $DNS_PORT (relay $state)"
 }
 
 # auth_rules IPT REJECT: the chain for Keycloak's network; for IPv6 it rejects all (auth-out has no IPv6).
@@ -187,7 +220,7 @@ case ${1-} in
       echo "docker-user: EARTHX-AUTH is missing; earthx-docker-user.service sets it after the start of Docker" >&2
       exit 1
     fi
-    relay_allows
+    auth_allows
     exit 0
     ;;
   *) echo "usage: earthx-docker-user [--relay]" >&2; exit 2 ;;
@@ -197,5 +230,5 @@ auth_rules iptables icmp-admin-prohibited
 auth_rules ip6tables icmp6-adm-prohibited
 rules iptables icmp-admin-prohibited "${BLOCKED_V4[@]}"
 rules ip6tables icmp6-adm-prohibited "${BLOCKED_V6[@]}"
-relay_allows
+auth_allows
 echo "docker-user: DOCKER-USER set for IPv4 (${#BLOCKED_V4[@]} networks) and IPv6 (${#BLOCKED_V6[@]} networks)"
