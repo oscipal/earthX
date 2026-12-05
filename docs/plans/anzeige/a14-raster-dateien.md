@@ -1024,18 +1024,29 @@ fremden Binärdateien oder Entscheidungen Opus; Review mit `reviewer` (Opus, hig
 
 ### 10a. Probelauf `a14-probe` (A14a PR 2)
 
-Läuft auf Ottos Rechner im Container des Workers (Stufe `worker`, mit seiner Speichergrenze). Er nimmt höchstens 10
-Rasterdateien veröffentlichter gelisteter Einträge, je Host eine, und schickt jede durch das echte Kind eines
-Raster-Auftrags als Kopie (`convert`, der teurere Weg): Download über `gateway`, verlustfreie COG, Look, Prüfung an
-Werten.
+Läuft auf Ottos Rechner im Container des Workers (Stufe `worker`, mit seiner Speichergrenze), in zwei Schritten im
+selben Container (P1, Otto 05.12.2026):
 
-- **Schreibt nichts** in Postgres (die Verbindung ist nur lesend, der Takt je Host bleibt im Prozess) und nichts in den
-  Objektspeicher; die Dateien liegen in einem temporären Ordner, der nach jeder Datei gelöscht wird. Braucht keine
+1. **Probe wie im Schritt** (`earthx.discovery.raster_trial_probe`): Rasterdateien veröffentlichter gelisteter
+   Einträge, Adressen mit Raster-Endung zuerst und je Host eine vor einer zweiten (höchstens 3 je Host). Jede bekommt
+   die Probe von §5.2 (`HEAD` und 16 KB) über `gateway` mit robots.txt, einer Verbindung je Host und den Grenzen aus
+   `hosts.yaml`, bis 10 Entwürfe kopiert werden dürfen (höchstens 2 GB oder ohne Größe) oder 120 Dateien geprobt
+   sind. Seiten, Scheinlinks, ZIP und Würfel enden hier als Notiz, ohne Download.
+2. **Kind** (`earthx.jobs.raster_trial`): jeder Entwurf durch das echte Kind eines Raster-Auftrags, als Kopie
+   (`convert`, der teurere Weg), eine Datei über 2 GB als direktes Lesen (F4). Kleine zuerst (F13).
+
+Die Entwürfe mit den Adressen liegen nur in `/tmp` des Containers und werden nach dem Lesen gelöscht (`jobs` darf
+`discovery` nicht importieren). Gibt der Bestand in 120 Proben keine 5 kopierbaren Entwürfe her, sagt es die Ausgabe.
+
+- **Schreibt nichts** in Postgres (die Verbindungen sind nur lesend, der Takt je Host bleibt im Prozess) und nichts in
+  den Objektspeicher; die Dateien liegen in einem temporären Ordner, der nach jeder Datei gelöscht wird. Braucht keine
   Migration dieses Branches.
-- **Ausgaben** nennen Host, Format, Code und Zahlen (Sekunden, Spitze des Speichers, MB der Quelle und der Kopie), keine
-  Adresse und keine Kennung.
-- **Was er zeigt:** wie oft `passed`, `empty`, `monochrome`, `crs_unknown`, `format_unknown`, `too_large`,
-  `memory_limit`, `time_limit` usw. vorkommen, und Zeit, Speicher und Verhältnis Kopie/Quelle je Datei für §4.3.
+- **Ausgaben** nennen Host, Format, Weg, Code und Zahlen (Sekunden, Spitze des Speichers, MB der Quelle und der
+  Kopie), keine Adresse, keine Kennung und keinen Hash: Die Zeilen der einzelnen Anfragen des `gateway` bleiben aus
+  `raster.txt` heraus.
+- **Was er zeigt:** in `raster-probe.json` die Notizen der Probe je Code und Host; in `raster.json` wie oft `passed`,
+  `empty`, `monochrome`, `crs_unknown`, `format_unknown`, `too_large`, `memory_limit`, `time_limit` usw. vorkommen, und
+  Zeit, Speicher und Verhältnis Kopie/Quelle je Datei für §4.3.
 
 Aufruf aus dem Wurzelverzeichnis:
 
@@ -1046,31 +1057,34 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -P
 <!-- local-check:a14-probe -->
 ```powershell
 $ErrorActionPreference = 'Continue'
-foreach ($name in @('raster.txt', 'raster.json', 'dauer.txt')) {
+foreach ($name in @('raster.txt', 'raster.json', 'raster-probe.json', 'dauer.txt')) {
     Remove-Item -LiteralPath (Join-Path $out $name) -ErrorAction SilentlyContinue
 }
-Write-Host 'Raster-Probelauf: hoechstens 10 Dateien, je Host eine; die Ausgabe folgt Zeile fuer Zeile ...'
+Write-Host 'Raster-Probelauf: erst die Probe wie im Schritt, dann hoechstens 10 Dateien durch das Kind; die Ausgabe folgt Zeile fuer Zeile ...'
 $utf8 = New-Object System.Text.UTF8Encoding $false
 $log = Join-Path $out 'raster.txt'
+$steps = 'python -m earthx.discovery.raster_trial_probe --want 10 --max-probes 120 --drafts /tmp/raster-drafts.json --json /run/raster-probe.json && python -m earthx.jobs.raster_trial --drafts /tmp/raster-drafts.json --max-files 10 --json /run/raster.json'
 $start = Get-Date
-docker compose run --rm --no-deps -T --build -v "${out}:/run" worker python -m earthx.jobs.raster_trial --max-files 10 --json /run/raster.json 2>&1 | ForEach-Object {
+docker compose run --rm --no-deps -T --build -v "${out}:/run" worker sh -c $steps 2>&1 | Where-Object { "$_" -notmatch 'earthx\.gateway' } | ForEach-Object {
     $text = "$_"
     [System.IO.File]::AppendAllText($log, $text + "`n", $utf8)
     $text
 }
 $code = $LASTEXITCODE
 "Dauer: {0:N0} s" -f ((Get-Date) - $start).TotalSeconds | Out-File -Encoding utf8 (Join-Path $out 'dauer.txt')
-if ($code -ne 0) { throw "raster_trial endete mit Exit-Code $code" }
+if ($code -ne 0) { throw "Raster-Probelauf endete mit Exit-Code $code" }
 if (-not (Test-Path -LiteralPath $log) -or (Get-Item -LiteralPath $log).Length -eq 0) { throw 'raster.txt fehlt oder ist leer' }
-if (-not (Test-Path -LiteralPath (Join-Path $out 'raster.json'))) { throw 'raster.json fehlt' }
+foreach ($name in @('raster-probe.json', 'raster.json')) {
+    if (-not (Test-Path -LiteralPath (Join-Path $out $name))) { throw "$name fehlt" }
+}
 Get-Content (Join-Path $out 'dauer.txt')
 ```
 <!-- /local-check -->
 
-Erwartet: je Datei eine Zeile mit Host, Format, Code und Zahlen, am Ende die Zählung je Code und die Summen. Bitte
-`raster.txt` und `raster.json` anhängen.
+Erwartet: je Probe eine Zeile mit Host und Weg oder Notiz, dann je Datei eine Zeile mit Host, Format, Weg, Code und
+Zahlen, am Ende die Zählung je Code und die Summen. Bitte `raster.txt`, `raster-probe.json` und `raster.json` anhängen.
 
-**Ergebnis (Ottos Lauf zu #523) [M]:** 10 Dateien von 10 Hosts, **0 bestanden**, 0 MB geladen und kopiert:
+**Ergebnis des ersten Laufs (Ottos Lauf zu #523, noch ohne Probe) [M]:** 10 Dateien von 10 Hosts, **0 bestanden**, 0 MB geladen und kopiert:
 `format_unknown` 6 (5 × `head:html`, 1 × `head:binary` nach 26,7 MB), `too_large` 1, `robots` 1, `http_403` 1,
 `crawl_delay` 1. Kein Fehler des Kerns sichtbar; §4.3 ist damit **nicht gemessen**. Der Probelauf wählt nach dem
 Format-Feld der Quelle und umgeht die Probe (§5.2): Die Seiten hätte schon die Probe als `landing_page` erkannt, ohne
