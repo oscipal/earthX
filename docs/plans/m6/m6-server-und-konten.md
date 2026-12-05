@@ -426,6 +426,8 @@ Spalten: **Stufe** nach Projektplan §1.2; **PRs** geschätzt [A]; **FE** = Fron
 
 Wie `adr/0034` §10, mit den Ergänzungen für M6 aus derselben Stelle: Sitzung an das Konto gebunden (beim ersten Login übernimmt das Konto die Zeilen der Sitzung, auf Bestätigung), Instanzschlüssel nach M6-15, Audit der Key-Nutzung (Zeitpunkt, Anbieter, nie Inhalt), Grenzen je Nutzer, Folgenabschätzung aus M6-14 vor dem ersten fremden Key. Messpunkte M1–M3 macht Otto vor M5-46 (`adr/0034` §14). Der Egress-Proxy mit Key-Hosts (`adr/0034` T8) hängt an F16.
 
+**Nachtrag 05.12.2026 (M6-17a F10 = 1, [#525](https://github.com/oscipal/earthX/pull/525)):** Die Seiten des IdP unter `/auth/` bekommen eine eigene CSP am Proxy: Hashes der festen Inline-Teile von Keycloak, `'unsafe-hashes'` für die festen Handler, ein überschriebenes `template.ftl` im Theme `earthx` für das Skript mit Wert je Sitzung; die Probe aus M6-17a misst die Hashes bei jedem Update. Frist nach `adr/0043` T17: erzwungen spätestens vor Stufe 3 (Öffnung), mit M5-45 oder M6-18, was zuerst kommt; keine Voraussetzung für Stufe 2 (`accounts`). Befund im Plan M6-17a §7a F10.
+
 ### M6-19 — API für Bänder mit gemessenem Look
 
 - **Ziel:** `adr/0041` Punkt 3: Eine Kachel nur mit `asset` zeigt auch Bänder mit gemessenem Look (Sentinel-2 `blue`, Sentinel-1 `vh`), Bereich aus der Statistik der Szene mit Cache (Statistik-Cache aus `adr/0006`).

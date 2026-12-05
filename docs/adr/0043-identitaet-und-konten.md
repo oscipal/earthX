@@ -617,6 +617,8 @@ Gebaut in M6-17a (= PR 0 aus §10; Plan `docs/plans/m6/m6-17a-idp-betrieb.md`, A
 - **Ausgang (I13; F4 = 1, Otto 05.12.2026):** dazu UDP und TCP 53 nur zu den Resolvern des Servers, aus der Konfiguration des Rechners, solange eine Adresse des Relays erlaubt ist (`KLAERUNGEN.md` B8, Nachtrag 05.12.2026).
 - **Update von Keycloak (F5 = 1):** `release.sh` sichert vor jedem Wechsel des Images die Datenbank `keycloak` lokal (höchstens zwei Dumps, 14 Tage); der Rückweg lässt `auth` auf seinem Image. Rückweg nach einem fehlerhaften Update: Image zurück plus diesen Dump (`docs/betrieb.md` §4.2).
 - **Registrierung (F6 = 1):** Passwort erst nach der Bestätigung der Adresse (§4.6, Nachtrag).
+- **Adresse ändern (F8 = 1):** über die Aktion `UPDATE_EMAIL` von Keycloak, mit Bestätigung an die neue Adresse; die App verlinkt sie mit M6-17b. Ein eigenes Theme für die Konto-Konsole kommt mit M6-17b (F9 = 1).
+- **CSP der Seiten unter `/auth/` (F10 = 1, zu T17):** eine eigene CSP am Proxy statt der allgemeinen, weil keycloak.v2 Inline-Skripte und -Handler hat: Hashes der festen Teile, `'unsafe-hashes'` für die festen Handler, ein überschriebenes `template.ftl` für das Skript mit Wert je Sitzung. Die Frist aus T17 bleibt: erzwungen spätestens vor Stufe 3, mit M5-45 oder M6-18, was zuerst kommt; keine Voraussetzung für Stufe 2.
 
 ## 14. Quellen
 
