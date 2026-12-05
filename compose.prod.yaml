@@ -460,9 +460,9 @@ services:
     networks:
       auth: {}
       auth-out: {}
-    # The image has no curl; bash asks the management port.
+    # The image has neither curl nor grep for certain; bash alone asks the management port.
     healthcheck:
-      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && while IFS= read -r line <&3; do [[ $$line == *UP* ]] && exit 0; done; exit 1"]
       interval: 30s
       timeout: 5s
       retries: 3
