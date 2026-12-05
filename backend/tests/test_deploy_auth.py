@@ -56,10 +56,31 @@ def test_start_hands_both_passwords_to_keycloak_in_a_file_only_it_reads(box: Pat
     assert conf.read_text() == f"db-password={DB_VALUE}\nbootstrap-admin-password={ADMIN_VALUE}\n"
     assert conf.stat().st_mode & 0o777 == 0o600
     assert (box / "args").read_text().splitlines() == [
-        "start", f"--config-file={conf}", "--import-realm", "--optimized-not-used",
+        f"--config-file={conf}", "start", "--import-realm", "--optimized-not-used",
     ]
     seen = (box / "args").read_text() + (box / "env").read_text() + result.stdout + result.stderr
     assert DB_VALUE not in seen and ADMIN_VALUE not in seen
+
+
+def test_the_config_file_is_an_option_of_kc_sh_before_its_command(box: Path) -> None:
+    """kc.sh knows `--config-file` only before the command; after `start` it exits 2 with "Unknown option" (probe
+    05.12.2026). Extra options of start.sh go after `start`."""
+    assert _start(box, "--verbose-not-used").returncode == 0
+    args = (box / "args").read_text().splitlines()
+    assert args[0].startswith("--config-file=") and args[1] == "start"
+    assert not any(arg.startswith("--config-file") for arg in args[1:])
+    calls = [line for line in START.read_text().splitlines() if '"$KC"' in line and not line.lstrip().startswith("#")]
+    assert calls == ['exec "$KC" --config-file="$conf" start --import-realm "$@"']
+
+
+def test_kcadm_takes_its_config_after_the_command() -> None:
+    """The other way round for kcadm.sh: `--config` is an option of each command (`get`, `update`, `config credentials`,
+    …), so it follows the command, in the probe's scripts and in the handbook."""
+    wrappers = [line for path in sorted((AUTH / "probe").glob("*.sh")) for line in path.read_text().splitlines()
+                if "$KCADM" in line and not line.lstrip().startswith(("#", "KCADM="))]
+    assert wrappers and set(wrappers) == {'kc() { "$KCADM" "$@" --config "$CONFIG"; }'}
+    handbook = [line for line in (ROOT / "docs" / "betrieb.md").read_text().splitlines() if "kcadm.sh " in line]
+    assert handbook and all(re.search(r"kcadm\.sh (config credentials|[a-z-]+ \S+) --config ", line) for line in handbook)
 
 
 @pytest.mark.parametrize(("name", "value", "message"), [

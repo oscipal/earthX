@@ -8,7 +8,8 @@
 # configuration file on the container's tmpfs, readable by the process alone, and hands it to kc.sh: the database
 # password of the role `keycloak` and the password of the temporary bootstrap admin of the realm `master`. No value
 # lands in the environment, in `docker inspect` or on a command line; the output names files, never values. The
-# SMTP password stays out of here: Keycloak reads it through its file vault (KC_VAULT_DIR).
+# SMTP password stays out of here: Keycloak reads it through its file vault (KC_VAULT_DIR). `--config-file` is an
+# option of kc.sh itself and goes before the command; after `start` Keycloak stops with "Unknown option".
 set -euo pipefail
 
 SECRETS=${EARTHX_AUTH_SECRETS:-/run/secrets}
@@ -34,4 +35,4 @@ conf=$CONF_DIR/keycloak.conf
 printf '%s=%s\n' db-password "$db" bootstrap-admin-password "$admin" >"$conf"
 unset db admin
 
-exec "$KC" start --config-file="$conf" --import-realm "$@"
+exec "$KC" --config-file="$conf" start --import-realm "$@"
