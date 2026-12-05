@@ -667,6 +667,9 @@ def test_keycloak_has_its_limits_logs_restart_and_health_check() -> None:
     assert AUTH["restart"] == "unless-stopped"
     test = " ".join(AUTH["healthcheck"]["test"])
     assert "/dev/tcp/127.0.0.1/9000" in test and "/health/ready" in test
+    # The status line, not a word of the body: a body with one check UP and the whole DOWN answers 503.
+    assert "' 200 '" in test and "UP" not in test
+    assert AUTH["environment"]["KC_CACHE"] == "local", "one node: no cluster port, no cluster addresses in the log"
     assert AUTH["depends_on"] == {"postgres": {"condition": "service_healthy"}}
 
 
@@ -722,4 +725,9 @@ def test_keycloak_reaches_postgres_and_the_proxy_without_a_way_out_and_leaves_al
 
 def test_the_probe_runs_the_same_keycloak() -> None:
     probe = yaml.safe_load((REPO / "deploy" / "auth" / "compose.probe.yaml").read_text(encoding="utf-8"))
-    assert probe["services"]["auth"]["image"] == AUTH["image"]
+    auth = probe["services"]["auth"]
+    assert auth["image"] == AUTH["image"]
+    assert auth["healthcheck"]["test"] == AUTH["healthcheck"]["test"]
+    differ = {"KC_HOSTNAME", "KC_HOSTNAME_ADMIN", "EARTHX_DOMAIN", "EARTHX_PUBLIC_NAME"}
+    same = {k: v for k, v in AUTH["environment"].items() if k not in differ}
+    assert {k: v for k, v in auth["environment"].items() if k not in differ} == same

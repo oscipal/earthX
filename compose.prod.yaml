@@ -428,6 +428,8 @@ services:
       KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
       KC_PROXY_HEADERS: xforwarded
       KC_HEALTH_ENABLED: "true"
+      # One node: no cluster, no port of its own, no addresses of the cluster in the log.
+      KC_CACHE: local
       # The SMTP password through the vault, as vault.smtp_password in the realm's settings (S20); the other secrets go
       # through start.sh.
       KC_VAULT: file
@@ -460,9 +462,10 @@ services:
     networks:
       auth: {}
       auth-out: {}
-    # The image has neither curl nor grep for certain; bash alone asks the management port.
+    # The image has neither curl nor grep for certain; bash alone asks the management port and reads the status line
+    # (503 while a check is down).
     healthcheck:
-      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && while IFS= read -r line <&3; do [[ $$line == *UP* ]] && exit 0; done; exit 1"]
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && IFS= read -r line <&3 && [[ $$line == 'HTTP/'*' 200 '* ]]"]
       interval: 30s
       timeout: 5s
       retries: 3

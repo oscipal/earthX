@@ -48,6 +48,7 @@ services:
       KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
       KC_PROXY_HEADERS: xforwarded
       KC_HEALTH_ENABLED: "true"
+      KC_CACHE: local
       KC_VAULT: file
       KC_VAULT_DIR: /run/secrets/auth-vault
       KC_LOG_CONSOLE_OUTPUT: json
@@ -71,7 +72,7 @@ services:
         target: /run/secrets/auth-vault/earthx_smtp__password
     networks: [probe]
     healthcheck:
-      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && while IFS= read -r line <&3; do [[ $$line == *UP* ]] && exit 0; done; exit 1"]
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && IFS= read -r line <&3 && [[ $$line == 'HTTP/'*' 200 '* ]]"]
       interval: 10s
       timeout: 5s
       retries: 3
