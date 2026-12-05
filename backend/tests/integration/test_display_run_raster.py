@@ -278,6 +278,21 @@ def _probed(conn: psycopg.Connection, tmp_path: Path, files: _Files, name: str =
     return _block(conn, name)["version"]
 
 
+def test_the_block_names_the_format_the_worker_found_not_the_guess_of_the_probe(
+    conn: psycopg.Connection, tmp_path: Path
+) -> None:
+    """P3 (Otto 05.12.2026): a TIFF whose first directory lay beyond the 16 KB of the probe is `tiff_unread` in the job;
+    the block carries the format of the opened file, which the badge of the search shows (F9)."""
+    files = _Files({"dem.tif": 1_000_000})
+    _probed(conn, tmp_path, files)
+    conn.execute("UPDATE public.earthx_display_convert SET format = 'tiff_unread' WHERE dataset_id = 'dem'")
+    _worker_done(conn, "dem", look={**LOOK, "format": "geotiff"})
+    _run(conn, tmp_path, files)
+    (values,) = _values(conn, "dem")
+    assert values["format"] == "geotiff"
+    assert _job(conn, "dem")["format"] == "tiff_unread", "the job keeps what the probe saw"
+
+
 def test_a_passed_copy_is_taken_with_its_files_and_its_values(conn: psycopg.Connection, tmp_path: Path) -> None:
     files = _Files({"dem.tif": 1_000_000})
     version = _probed(conn, tmp_path, files)

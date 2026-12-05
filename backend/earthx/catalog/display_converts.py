@@ -204,7 +204,7 @@ def take_convert_outcome(conn: psycopg.Connection, dataset_id: str, row: Convert
             colormap = look.get("colormap")
             conn.execute(
                 _VALUES,
-                {"dataset": dataset_id, "version": row.version, "mode": row.mode, "format": row.format or look["format"],
+                {"dataset": dataset_id, "version": row.version, "mode": row.mode, "format": look["format"],
                  "bands": look["bands"], "data_type": look["data_type"], "nodata": look.get("nodata"),
                  "value_scale": look.get("value_scale"), "value_offset": look.get("value_offset"),
                  "unit": look.get("unit"), "look": look["look"], "rescale_min": look.get("rescale_min"),

@@ -338,12 +338,23 @@ def test_the_stretch_of_a_raster_with_no_spread_in_the_overview_is_not_empty(tmp
 # --- other formats ---------------------------------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize(("driver", "options", "label"), [("GTiff", {}, "geotiff"),
+                                                         ("COG", {"blocksize": 256}, "cog")])
+def test_the_format_is_that_of_the_opened_source_not_the_guess_of_the_probe(
+    tmp_path: Path, driver: str, options: dict[str, Any], label: str
+) -> None:
+    """P3 (Otto 05.12.2026): a first directory beyond 16 KB is `tiff_unread` in the probe; the block names the file."""
+    source = _write(tmp_path / "in.tif", _surface(shape=(600, 700)), driver=driver, **options)
+    result, _ = _convert(tmp_path, source, job={"format": "tiff_unread"})
+    assert result["outcome"] == "passed" and result["raster"]["format"] == label
+
+
 @pytest.mark.parametrize(("driver", "name", "label"), [("JP2OpenJPEG", "in.jp2", "jpeg2000"), ("HFA", "in.img", "img")])
 def test_jpeg2000_and_erdas_imagine_are_copied(tmp_path: Path, driver: str, name: str, label: str) -> None:
     array = (_surface(shape=(600, 700)) * 40).astype("uint8")
     source = _write(tmp_path / name, array, driver=driver)
-    result, workdir = _convert(tmp_path, source, job={"format": label})
-    assert result["outcome"] == "passed" and result["raster"]["format"] == label
+    result, workdir = _convert(tmp_path, source, job={"format": "tiff_unread"})
+    assert result["outcome"] == "passed" and result["raster"]["format"] == label, "the driver names it, not the job"
     with rasterio.open(workdir / DATA_NAME) as out, rasterio.open(source) as original:
         assert np.array_equal(out.read(), original.read()), "the values the source decodes to"
 
@@ -1007,7 +1018,7 @@ def test_a_direct_read_writes_nothing_but_its_result(tmp_path: Path) -> None:
     array = (_surface() * 1000).astype("uint16")
     remote = _cog(tmp_path, array)
     opened: list[str] = []
-    workdir = _job(tmp_path / "work", mode="direct", format="cog")
+    workdir = _job(tmp_path / "work", mode="direct", format="geotiff")  # the file says cog (P3)
 
     def no_download(*args: Any) -> None:
         raise AssertionError("a direct read downloads nothing")

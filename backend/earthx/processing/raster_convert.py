@@ -663,8 +663,21 @@ def _disk_is_full(workdir: Path, error: Exception) -> bool:
         return False
 
 
-def _write_copy(workdir: Path, limits: RasterLimits) -> int:
-    """Open the source, refuse what is not a raster of ours, and write ``data.tif``; the source goes afterwards."""
+#: The format of an opened file by its driver (P3, Otto 05.12.2026); a GeoTIFF is ``cog`` where GDAL reads its layout so.
+_FORMATS = {"JP2OpenJPEG": "jpeg2000", "HFA": "img", "AAIGrid": "asciigrid"}
+
+
+def _format_of(src: Any) -> str:
+    """The format of the file ``src`` is, as the block and the badge of the search name it (F9): ``cog``, ``geotiff``,
+    ``jpeg2000``, ``img``, ``asciigrid``. Not the guess of the probe, which may not have seen the first directory."""
+    if src.driver in _FORMATS:
+        return _FORMATS[src.driver]
+    return "cog" if src.tags(ns="IMAGE_STRUCTURE").get("LAYOUT") == "COG" else "geotiff"
+
+
+def _write_copy(workdir: Path, limits: RasterLimits) -> tuple[int, str]:
+    """Open the source, refuse what is not a raster of ours, and write ``data.tif``; the source goes afterwards. Returns
+    the size of the copy and the format of the source."""
     root = workdir.resolve()
     source = workdir / SOURCE_NAME
     driver = _driver_of(source)
@@ -699,6 +712,7 @@ def _write_copy(workdir: Path, limits: RasterLimits) -> int:
             raise RasterFailed("disk_space" if full else "undecodable") from None
         files = [Path(name) for name in src.files]
         original = _layout(src)
+        source_format = _format_of(src)
     with rasterio.open(target, driver="GTiff") as copy:
         written = _layout(copy)
     if written != original:
@@ -706,7 +720,7 @@ def _write_copy(workdir: Path, limits: RasterLimits) -> int:
         raise RasterFailed("convert_failed")
     for name in files:
         name.unlink(missing_ok=True)
-    return target.stat().st_size
+    return target.stat().st_size, source_format
 
 
 def _blocks(src: Any, tiles: Sequence[Tile], facts: _Facts) -> list[dict[str, Any]]:
@@ -742,11 +756,11 @@ def _readback(target: Path, src: Any, tiles: Sequence[Tile], facts: _Facts) -> l
     return ranges
 
 
-def _raster(job: Mapping[str, Any], facts: _Facts, look: _Look) -> dict[str, Any]:
-    """The columns of ``earthx_display_raster`` (migration 050) that the file decides."""
+def _raster(job: Mapping[str, Any], format_: str, facts: _Facts, look: _Look) -> dict[str, Any]:
+    """The columns of ``earthx_display_raster`` (migration 050) that the file decides; ``format_`` that of the source."""
     return {
         "mode": job["mode"],
-        "format": job["format"],
+        "format": format_,
         "bands": facts.bands,
         "data_type": facts.data_type,
         "nodata": facts.nodata,
@@ -760,9 +774,11 @@ def _raster(job: Mapping[str, Any], facts: _Facts, look: _Look) -> dict[str, Any
 
 
 def _examine(
-    path: AssetPath, job: Mapping[str, Any], limits: RasterLimits, ctx: _Clock, *, copy: Path | None
+    path: AssetPath, job: Mapping[str, Any], limits: RasterLimits, ctx: _Clock, *, copy: Path | None,
+    source_format: str | None = None,
 ) -> dict[str, Any]:
-    """The facts, the look and the check of the file at ``path``; for a copy also its read-back."""
+    """The facts, the look and the check of the file at ``path``; for a copy also its read-back. ``source_format``: the
+    format of the source a copy was made from; a file read in place names its own."""
     try:
         src = rasterio.open(path, driver="GTiff")
     except Exception as error:
@@ -770,6 +786,7 @@ def _examine(
         raise RasterFailed(_SOURCE_CODES.get(kind or "", "undecodable")) from None
     with src:
         facts = _facts(src, limits)
+        format_ = source_format or _format_of(src)
         ctx.tick()
         try:
             look = _look(src, facts)
@@ -791,7 +808,7 @@ def _examine(
         "bounds": [west, south, east, north],
         "min_zoom": 0,
         "max_zoom": _native_zoom(facts),
-        "raster": _raster(job, facts, look),
+        "raster": _raster(job, format_, facts, look),
         "look_data": {"colormap": look.colormap, "classes": look.classes},
         "readback": readback,
     }
@@ -827,11 +844,11 @@ def run_convert(
         source_bytes = _download(job, workdir / SOURCE_NAME, fetch, limits)
         ctx.tick()
         with _env(workdir, limits, local=True):
-            size = _write_copy(workdir, limits)
+            size, source_format = _write_copy(workdir, limits)
             ctx.tick()
             target = workdir / DATA_NAME
             local = AssetPath(str(target), dataset_id="raster", item_id="copy", asset="data")
-            result = _examine(local, job, limits, ctx, copy=target)
+            result = _examine(local, job, limits, ctx, copy=target, source_format=source_format)
         look = {**result["raster"], **result["look_data"]}
         (workdir / LOOK_NAME).write_text(json.dumps(look, allow_nan=False), encoding="utf-8")
         result.update(source_bytes=source_bytes, files=[DATA_NAME, LOOK_NAME],
