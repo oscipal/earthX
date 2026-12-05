@@ -219,7 +219,11 @@ class Release:
         )
 
     def dumps(self) -> list[Path]:
-        return sorted((self.state / "dumps").glob("*"))
+        """The dumps before migrations; Keycloak's are in their own folder below (keycloak_dumps)."""
+        return sorted(path for path in (self.state / "dumps").glob("*") if not path.is_dir())
+
+    def keycloak_dumps(self) -> list[Path]:
+        return sorted((self.state / "dumps" / "keycloak").glob("*"))
 
 
 def _me() -> str:
@@ -1138,7 +1142,7 @@ def keycloak_update(release: Release) -> Release:
 
 
 def _keycloak_dumps(release: Release) -> list[str]:
-    return [path.name for path in release.dumps() if path.name.endswith("_keycloak.dump")]
+    return [path.name for path in release.keycloak_dumps()]
 
 
 def test_a_new_image_of_keycloak_is_dumped_before_its_database_is_touched(keycloak_update: Release) -> None:
@@ -1149,10 +1153,12 @@ def test_a_new_image_of_keycloak_is_dumped_before_its_database_is_touched(keyclo
     assert steps.index("auth-exists") < steps.index("dump-keycloak") < steps.index("auth-db") < steps.index("up-long")
     assert "dump of keycloak before the change of its image" in result.stdout
     [name] = _keycloak_dumps(release)
-    assert name.endswith(f"_{release.commits['k2']}_keycloak.dump")
-    assert (release.state / "dumps" / name).read_bytes() == b"PGDMP dump of keycloak"
-    assert (release.state / "dumps" / name).stat().st_mode & 0o777 == 0o600
-    assert "dump" not in steps, "no migration: no dump of the platform"
+    # The names of deploy/dump-prune.sh (M6-16 L8), which expires the folder dumps/keycloak/ like dumps/.
+    assert re.fullmatch(rf"\d{{8}}T\d{{6}}Z_{release.commits['k2']}\.dump", name)
+    assert re.fullmatch(r"[0-9a-f]{7,40}", release.commits["k2"])
+    assert (release.state / "dumps" / "keycloak" / name).read_bytes() == b"PGDMP dump of keycloak"
+    assert (release.state / "dumps" / "keycloak" / name).stat().st_mode & 0o777 == 0o600
+    assert "dump" not in steps and release.dumps() == [], "no migration: no dump of the platform"
 
 
 def test_the_same_image_of_keycloak_or_none_yet_needs_no_dump(keycloak_update: Release) -> None:
@@ -1201,8 +1207,8 @@ def test_dumps_of_keycloak_last_14_days_and_two_at_most_beside_those_of_the_plat
     now = datetime.datetime.now(datetime.timezone.utc)
     def stamp(days: float) -> str:
         return (now - datetime.timedelta(days=days)).strftime("%Y%m%dT%H%M%SZ")
-    old, recent, newer = (dumps / f"{stamp(d)}_x_keycloak.dump" for d in (15, 3, 1))
-    platform_old = dumps / f"{stamp(30)}_y.dump"
+    old, recent, newer = (dumps / "keycloak" / f"{stamp(d)}_abcdef1.dump" for d in (15, 3, 1))
+    platform_old = dumps / f"{stamp(30)}_abcdef2.dump"
     for path in (old, recent, newer, platform_old):
         path.write_bytes(b"PGDMP")
     assert release.deploy("k3", "two").returncode == 0

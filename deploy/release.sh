@@ -39,8 +39,10 @@ AUTH_FIREWALL=${EARTHX_RELEASE_AUTH_FIREWALL:-/run/earthx-auth-egress}
 SETTINGS=$SECRETS/compose.env
 DUMPS=$STATE/dumps
 KEEP_DUMPS=2
-# Dumps of Keycloak's database before a change of its image (M6-17a F5): two at most, none older than 14 days
-# (M6-16 L8); the daily expiry of M6-16 takes them along by the time in their name.
+# Dumps of Keycloak's database before a change of its image (M6-17a F5): a folder of their own below DUMPS, named
+# like the others (<time>_<commit>.dump), so deploy/dump-prune.sh of M6-16 (L8) expires them when started on this
+# folder, and counted apart from the dumps before migrations. Two at most, none older than 14 days.
+AUTH_DUMPS=$DUMPS/keycloak
 AUTH_DUMP_DAYS=14
 # The services with `restart: unless-stopped` in compose.prod.yaml; backend/tests/test_deploy_release.py keeps both
 # the same. --no-deps on these keeps the one-shot steps from running a second time. A release before M6-17a has no
@@ -178,7 +180,7 @@ if [ "$action" = status ]; then
 fi
 
 # --- locks and output: held until this script ends -----------------------------------------------------------------
-mkdir -p "$STATE" "$DUMPS"
+mkdir -p "$STATE" "$DUMPS" "$AUTH_DUMPS"
 exec 8>"$STATE/lock"
 # Before last.log is touched, so a refused run leaves the log of the running one alone.
 flock -n 8 || { log "busy: another release runs"; exit 4; }
@@ -317,22 +319,24 @@ new_migration() {
   [ "$(grep -E '^pypgstac' <<<"$old")" != "$(grep -E '^pypgstac' <<<"$new")" ]
 }
 
-# dump COMMIT [keycloak]: pg_dump -Fc of the running database, or of Keycloak's, into dumps/. Of each kind the last
-# KEEP_DUMPS stay; Keycloak's also no longer than AUTH_DUMP_DAYS. Never uploaded (M6-08).
+# dump COMMIT [keycloak]: pg_dump -Fc of the running database into dumps/, or of Keycloak's into dumps/keycloak/. Of
+# each kind the last KEEP_DUMPS stay; Keycloak's also no longer than AUTH_DUMP_DAYS. Never uploaded (M6-08).
 dump() {
-  local commit=$1 kind=${2:-} label="before the migration" size free file partial
+  local commit=$1 kind=${2:-} label="before the migration" folder=$DUMPS size free file partial
   # shellcheck disable=SC2016 # expanded inside the container
   local database='"$POSTGRES_DB"' sized='current_database()'
-  if [ "$kind" = keycloak ]; then database=keycloak sized="'keycloak'" label="of keycloak before the change of its image"; fi
+  if [ "$kind" = keycloak ]; then
+    database=keycloak sized="'keycloak'" label="of keycloak before the change of its image" folder=$AUTH_DUMPS
+  fi
   size=$(psql_value "SELECT pg_database_size($sized)") || { log "dump: size of the database unknown"; return 1; }
   [[ $size =~ ^[0-9]+$ ]] || { log "dump: size of the database unknown"; return 1; }
-  free=$(df -B1 --output=avail "$DUMPS" | tail -n1 | tr -d ' ') || free=""
+  free=$(df -B1 --output=avail "$folder" | tail -n1 | tr -d ' ') || free=""
   [[ $free =~ ^[0-9]+$ ]] || { log "dump: free space unknown"; return 1; }
   if [ "$free" -lt $((size + 5 * 1024 * 1024 * 1024)) ]; then
     log "dump: not enough space (database $((size / 1048576)) MB plus 5 GB wanted, $((free / 1048576)) MB free)"
     return 1
   fi
-  file="$DUMPS/$(date -u +%Y%m%dT%H%M%SZ)_$commit${kind:+_$kind}.dump"
+  file="$folder/$(date -u +%Y%m%dT%H%M%SZ)_$commit.dump"
   partial=$file.partial
   log "dump $label ($((size / 1048576)) MB of data)"
   # shellcheck disable=SC2016 # $POSTGRES_USER is expanded inside the container
@@ -342,8 +346,7 @@ dump() {
     return 1
   fi
   mv -f "$partial" "$file" || { log "dump: could not name the file"; return 1; }
-  find "$DUMPS" -maxdepth 1 -name "*.dump" ! -name "*_keycloak.dump" -print0 | sort -z | head -z -n "-$KEEP_DUMPS" |
-    xargs -0 -r rm -f
+  find "$DUMPS" -maxdepth 1 -type f -name "*.dump" -print0 | sort -z | head -z -n "-$KEEP_DUMPS" | xargs -0 -r rm -f
   expire_auth_dumps
   log "dump written: $(basename "$file")"
 }
@@ -353,12 +356,13 @@ dump() {
 expire_auth_dumps() {
   local oldest path name
   oldest=$(date -u -d "$AUTH_DUMP_DAYS days ago" +%Y%m%dT%H%M%SZ)
-  for path in "$DUMPS"/*_keycloak.dump; do
+  for path in "$AUTH_DUMPS"/*.dump; do
     [ -f "$path" ] || continue
     name=$(basename "$path")
     if [[ ! $name =~ ^[0-9]{8}T[0-9]{6}Z_ ]] || [[ ${name%%_*} < $oldest ]]; then rm -f -- "$path"; fi
   done
-  find "$DUMPS" -maxdepth 1 -name "*_keycloak.dump" -print0 | sort -z | head -z -n "-$KEEP_DUMPS" | xargs -0 -r rm -f
+  find "$AUTH_DUMPS" -maxdepth 1 -type f -name "*.dump" -print0 | sort -z | head -z -n "-$KEEP_DUMPS" |
+    xargs -0 -r rm -f
 }
 
 # forget REF...: removes images that are neither in the current nor in the previous release (keep).
