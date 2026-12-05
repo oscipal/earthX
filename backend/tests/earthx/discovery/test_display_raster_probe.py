@@ -40,6 +40,7 @@ def _tiff(*, driver: str = "GTiff", crs: CRS | None = SWISS, width: int = 256, h
 
 
 COG = _tiff(driver="COG", blocksize=128, overview_resampling="average")
+COG_NO_OVERVIEWS = _tiff(driver="COG", blocksize=128, overviews="NONE")
 #: 6 000 strips of one row: their offsets and counts (48 KB) lie before the values of the GeoKeys.
 LONG_INDEX = _tiff(width=16, height=6000, blockysize=1)
 STRIPS = _tiff()
@@ -189,16 +190,41 @@ def test_a_wrong_type_with_a_right_signature_is_a_raster() -> None:
     assert isinstance(found, Draft) and found.raster.mode == "direct"
 
 
-def test_a_file_over_the_limit_is_too_large_before_it_is_read() -> None:
-    found, asked = probe(ok(size=RULES.max_raster_bytes + 1))
+OVER = RULES.max_raster_bytes + 1
+
+
+def test_a_file_over_the_limit_gdal_cannot_read_in_place_is_too_large_before_it_is_read() -> None:
+    found, asked = probe(ok(size=OVER), href="https://data.example.org/files/dem.php?id=7")
     assert found == Note("too_large") and asked == ["head"]
     small = DisplayRules(paid_offer=False, max_raster_bytes=1024 * 1024)
-    assert probe(ok(size=1024 * 1024 + 1), rules=small)[0] == Note("too_large")
+    found, asked = probe(ok(size=1024 * 1024 + 1), rules=small, href="https://data.example.org/dem.jp2")
+    assert found == Note("too_large") and asked == ["head"]
+
+
+def test_a_cog_over_the_limit_with_internal_overviews_is_read_directly() -> None:
+    """F4 (Otto 05.12.2026): the limit holds for copies; a COG over it is read in place if it has overviews."""
+    found, asked = probe(ok(size=OVER), part(COG, total=OVER))
+    assert isinstance(found, Draft) and found.raster == RasterDraft("direct", "cog", OVER)
+    assert asked == ["head", "get:16384"]
+
+
+@pytest.mark.parametrize(("get", "case"), [
+    (part(COG_NO_OVERVIEWS, total=OVER), "cog_without_overviews"),
+    (part(TILED_NO_OVERVIEWS, total=OVER), "tiled_without_overviews"),
+    (part(STRIPS, total=OVER), "strips"),
+    (whole(COG), "without_range"),
+    (part(b"\x00\x00\x00\x0cjP  \r\n\x87\n" + b"\x00" * 64, total=OVER), "jpeg2000"),
+    (part(b"PK\x03\x04" + b"\x00" * 64, total=OVER), "zip"),
+], ids=lambda value: value if isinstance(value, str) else "")
+def test_a_file_over_the_limit_that_would_be_copied_is_too_large(get: Answer, case: str) -> None:
+    assert probe(ok(size=OVER), get)[0] == Note("too_large"), case
 
 
 def test_without_a_size_in_the_head_the_range_names_it() -> None:
-    found, _ = probe(ok(size=None), part(COG, total=RULES.max_raster_bytes + 1))
+    found, _ = probe(ok(size=None), part(STRIPS, total=OVER))
     assert found == Note("too_large")
+    found, _ = probe(ok(size=None), part(COG, total=OVER))
+    assert isinstance(found, Draft) and found.raster == RasterDraft("direct", "cog", OVER)
     found, _ = probe(ok(size=None), part(COG, total=5000))
     assert isinstance(found, Draft) and found.raster.size == 5000
 

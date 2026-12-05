@@ -176,9 +176,10 @@ def _total(headers: Mapping[str, str], status: int) -> int | None:
     return int(total) or None if total.isascii() and total.isdigit() else None
 
 
-def _signature(body: bytes, partial: bool, size: int | None) -> RasterDraft | Note:
+def _signature(body: bytes, partial: bool, size: int | None, *, large: bool = False) -> RasterDraft | Note:
     """The way of a file by its first bytes (A14 §3.1, §5.2 steps 3–5); ``partial``: the server answered ``Range``
-    for an address GDAL may read in place."""
+    for an address GDAL may read in place; ``large``: the file is over ``max_raster_bytes`` and is read in place only
+    with internal overviews (F4, Otto 05.12.2026)."""
     text = body.lstrip()
     if not body:
         return Note("not_raster", ("empty",))
@@ -191,8 +192,10 @@ def _signature(body: bytes, partial: bool, size: int | None) -> RasterDraft | No
         # large GeoTIFF) leave the CRS to the worker, which reads the whole file.
         if found.format in ("cog", "geotiff") and header is not None and header.geo_keys_read and header.epsg is None:
             return Note("crs_unknown")
-        tiled_with_overviews = header is not None and bool(header.tiled) and (header.overviews or 0) >= 1
+        overviews = header is not None and (header.overviews or 0) >= 1
+        tiled_with_overviews = overviews and header is not None and bool(header.tiled)
         direct = partial and (found.format == "cog" or (found.format == "geotiff" and tiled_with_overviews))
+        direct = direct and (overviews or not large)
         # A first directory beyond the bytes (``tiff_unread``) is converted: the worker reads the whole file anyway.
         return RasterDraft("direct" if direct else "convert", found.format, size)
     for magic, name in _CONVERTED:
@@ -224,7 +227,9 @@ async def probe_raster_file(
     (``landing_page``) or no raster (``not_raster``) by the type of the ``HEAD`` before anything is read, a size over
     ``max_raster_bytes`` (``too_large``), and by the first bytes ``no_georef``, ``crs_unknown``, ``raster_zip`` (A14g),
     ``raster_cube`` (A14c) or ``not_raster``. Read directly only a COG or a tiled GeoTIFF with overviews from a server
-    that answered ``206``, at an address ending in ``.tif`` or ``.tiff``; everything else is converted (F2)."""
+    that answered ``206``, at an address ending in ``.tif`` or ``.tiff``; everything else is converted (F2). The limit
+    holds for copies: a file over it is read directly if it may be and has internal overviews, else it is
+    ``too_large`` (F4)."""
     limit = (rules or DisplayRules(paid_offer=False)).max_raster_bytes
     href = str(resource.get("href") or "").strip()
     head = await fetch(href, head=True)
@@ -235,8 +240,12 @@ async def probe_raster_file(
         return Note(f"http_{head.status}")
     if headers and (note := _not_raster(_media_type(head.content_type or headers.get("content-type")))):
         return note
+    # GDAL reads in place only addresses ending in `.tif`/`.tiff` (`gateway.gdal.ALLOWED_EXTENSIONS`): a COG behind
+    # `.php` is copied.
+    path = href.split("#", 1)[0].split("?", 1)[0].lower()
+    readable = path.endswith((".tif", ".tiff"))
     size = _total(headers, 200)
-    if size is not None and size > limit:
+    if size is not None and size > limit and not readable:
         return Note("too_large")
     answer = await fetch(href, first=HEAD_BYTES)
     if answer.status not in (200, 206):
@@ -247,13 +256,10 @@ async def probe_raster_file(
     # Without a size in the ``HEAD``: the total of a ``206``, or the length of a whole ``200`` (a server without
     # ``HEAD`` and ``Range``), so that the limit, the order (F13) and the version see the same size on every road.
     size = size if size is not None else _total(got, answer.status)
-    if size is not None and size > limit:
+    large = size is not None and size > limit
+    found = _signature(answer.body[:HEAD_BYTES], answer.status == 206 and readable, size, large=large)
+    if large and not (isinstance(found, RasterDraft) and found.mode == "direct"):
         return Note("too_large")
-    # GDAL reads in place only addresses ending in `.tif`/`.tiff` (`gateway.gdal.ALLOWED_EXTENSIONS`): a COG behind
-    # `.php` is copied.
-    path = href.split("#", 1)[0].split("?", 1)[0].lower()
-    in_place = answer.status == 206 and path.endswith((".tif", ".tiff"))
-    found = _signature(answer.body[:HEAD_BYTES], in_place, size)
     if isinstance(found, Note):
         return found
     named = headers or got
