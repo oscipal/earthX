@@ -14,8 +14,9 @@ entry's, as ``discovery.display_vector.share_inside`` does), the columns of ``ea
 the numbers of the run and, for a copy, three byte ranges of ``data.tif`` with their hashes for the read-back after the
 upload.
 
-**The file is read by GDAL of the rasterio wheel, in this process**, with one driver named by the file's first bytes
-(never the one GDAL would guess, so a VRT behind a ``.tif`` is ``format_unknown``). While a local file is read, GDAL runs
+**The file is read by GDAL of the rasterio wheel, in this process**, opened through ``readers`` (:func:`~earthx.readers.cog.
+open_file`) with one driver named by the file's first bytes (never the one GDAL would guess, so a VRT behind a ``.tif`` is
+``format_unknown``); the path of a file on disk comes from :func:`~earthx.readers.cog.local_path`. While a local file is read, GDAL runs
 with every way out closed: a dead proxy, no retry and no ``/vsicurl/`` extension allowed, so that nothing inside a file
 can reach the network (plan §2.3). A direct read goes through ``open_remote``, which clears the address first
 (:func:`gateway_open`, KLAERUNGEN B8).
@@ -48,7 +49,7 @@ from rio_tiler.errors import TileOutsideBounds
 
 from earthx.catalog.display_tiles import Tile
 from earthx.readers.access import counting_gdal_lines, read_access_for
-from earthx.readers.cog import AssetPath, CogReader, asset_host, asset_path
+from earthx.readers.cog import AssetPath, CogReader, asset_host, asset_path, local_path, open_file
 from earthx.readers.errors import AssetRejected
 from earthx.readers.failures import retry_after, source_failure_kind
 from earthx.readers.vector_source import Pacer, SourceFailed, fetch_source
@@ -675,14 +676,22 @@ def _format_of(src: Any) -> str:
     return "cog" if src.tags(ns="IMAGE_STRUCTURE").get("LAYOUT") == "COG" else "geotiff"
 
 
+def _local(workdir: Path, name: str, item: str) -> AssetPath:
+    """The path ``readers`` gives a file of the run in ``workdir``: the fetched source or the copy."""
+    try:
+        return local_path(workdir, name, dataset_id="raster", item_id=item, asset="data")
+    except (OSError, ValueError):
+        raise RasterFailed("undecodable") from None
+
+
 def _write_copy(workdir: Path, limits: RasterLimits) -> tuple[int, str]:
     """Open the source, refuse what is not a raster of ours, and write ``data.tif``; the source goes afterwards. Returns
     the size of the copy and the format of the source."""
     root = workdir.resolve()
-    source = workdir / SOURCE_NAME
-    driver = _driver_of(source)
+    source = _local(workdir, SOURCE_NAME, "source")
+    driver = _driver_of(Path(source))
     try:
-        src = rasterio.open(source, driver=driver)
+        src = open_file(source, driver=driver)
     except Exception:
         raise RasterFailed("undecodable") from None
     with src:
@@ -713,7 +722,7 @@ def _write_copy(workdir: Path, limits: RasterLimits) -> tuple[int, str]:
         files = [Path(name) for name in src.files]
         original = _layout(src)
         source_format = _format_of(src)
-    with rasterio.open(target, driver="GTiff") as copy:
+    with open_file(_local(workdir, DATA_NAME, "copy"), driver="GTiff") as copy:
         written = _layout(copy)
     if written != original:
         target.unlink(missing_ok=True)
@@ -780,7 +789,7 @@ def _examine(
     """The facts, the look and the check of the file at ``path``; for a copy also its read-back. ``source_format``: the
     format of the source a copy was made from; a file read in place names its own."""
     try:
-        src = rasterio.open(path, driver="GTiff")
+        src = open_file(path, driver="GTiff")
     except Exception as error:
         kind = source_failure_kind(error)
         raise RasterFailed(_SOURCE_CODES.get(kind or "", "undecodable")) from None
@@ -835,9 +844,7 @@ def run_convert(
     if job["mode"] == "direct":
         with _env(workdir, limits, local=False), open_remote(job["source"]) as remote:
             if not isinstance(remote, AssetPath):
-                if str(remote).startswith("/vsi"):
-                    raise TypeError("a remote file is opened from an AssetPath built by readers (KLAERUNGEN B8)")
-                remote = AssetPath(str(remote), dataset_id="raster", item_id="file", asset="data")
+                raise TypeError("a remote file is opened from an AssetPath built by readers (KLAERUNGEN B8)")
             result = _examine(remote, job, limits, ctx, copy=None)
         result.update(source_bytes=None, files=[], file_bytes={})
     else:
@@ -847,8 +854,8 @@ def run_convert(
             size, source_format = _write_copy(workdir, limits)
             ctx.tick()
             target = workdir / DATA_NAME
-            local = AssetPath(str(target), dataset_id="raster", item_id="copy", asset="data")
-            result = _examine(local, job, limits, ctx, copy=target, source_format=source_format)
+            result = _examine(_local(workdir, DATA_NAME, "copy"), job, limits, ctx, copy=target,
+                              source_format=source_format)
         look = {**result["raster"], **result["look_data"]}
         (workdir / LOOK_NAME).write_text(json.dumps(look, allow_nan=False), encoding="utf-8")
         result.update(source_bytes=source_bytes, files=[DATA_NAME, LOOK_NAME],

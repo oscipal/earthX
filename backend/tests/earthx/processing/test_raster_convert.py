@@ -38,7 +38,7 @@ from earthx.processing.raster_convert import (
     gateway_open,
     run_convert,
 )
-from earthx.readers.cog import AssetPath
+from earthx.readers.cog import AssetPath, local_path
 from earthx.readers.vector_source import SourceFailed
 
 URL = "https://secret-host.example.org/very/secret-name.tif"
@@ -1007,9 +1007,9 @@ def _cog(tmp_path: Path, array: np.ndarray, **options: Any) -> Path:
 
 def _remote(path: Path, opened: list[str]) -> Callable[[str], Any]:
     @contextmanager
-    def open_remote(url: str) -> Iterator[str]:
+    def open_remote(url: str) -> Iterator[AssetPath]:
         opened.append(url)
-        yield str(path)
+        yield local_path(path.parent, path.name, dataset_id="raster", item_id="file", asset="data")
 
     return open_remote
 
@@ -1056,10 +1056,15 @@ def test_a_direct_read_gives_the_same_verdicts(tmp_path: Path) -> None:
         run_convert(workdir, fetch=_nothing_remote, open_remote=_remote(far, []))
 
 
-def test_a_direct_read_opens_only_what_the_gateway_cleared(tmp_path: Path) -> None:
+@pytest.mark.parametrize("plain", ["/vsicurl/https://data.example.org/x.tif", "local"])
+def test_a_direct_read_opens_only_what_the_gateway_cleared(tmp_path: Path, plain: str) -> None:
+    """A plain string is opened by no one, a remote address nor a file on disk: the path comes from readers."""
+    if plain == "local":
+        plain = str(_cog(tmp_path, (_surface() * 1000).astype("uint16")))
+
     @contextmanager
     def plain_string(url: str) -> Iterator[str]:
-        yield "/vsicurl/https://data.example.org/x.tif"
+        yield plain
 
     workdir = _job(tmp_path / "work", mode="direct", format="cog")
     with pytest.raises(TypeError, match="AssetPath"):
