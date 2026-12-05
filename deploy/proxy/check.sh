@@ -1,7 +1,7 @@
 #!/bin/sh
 # Runs deploy/proxy/Caddyfile without a domain, server or stack (M6-04, plan §5): inside one throwaway container of the
 # pinned Caddy image, started by compose.check.yaml with `docker compose ... run --rm --no-deps check`. Stand-ins answer
-# for api and tiler, the frontend is two small files and the domain is `localhost` with Caddy's own CA, so nothing
+# for api, tiler and Keycloak (auth), the frontend is two small files and the domain is `localhost` with Caddy's own CA, so nothing
 # leaves the container. Prints one line per check, `ok ...` or `FEHLER ...`, without addresses; exits 1 on a failure.
 set -u
 
@@ -37,6 +37,20 @@ caddy respond --listen 127.0.0.3:8000 --header 'X-Stand-In: tiler' --header 'Con
   --header 'Cache-Control: public, max-age=3600' --header 'ETag: "tile-1"' \
   --header 'X-Content-Type-Options: stand-in' --body "$(head -c 2048 /dev/zero | tr '\0' 't')" >/dev/null 2>&1 &
 
+# Keycloak (M6-17a) at the address compose.check.yaml gives the name auth: it answers with the forwarded headers it got,
+# so the check sees what the proxy passes on. A Caddy of its own without admin endpoint, beside the one under test.
+cat >"$WORK/auth.caddy" <<'CADDY'
+{
+	admin off
+	auto_https off
+}
+http://127.0.0.4:8080 {
+	header X-Stand-In auth
+	respond "xff=[{header.X-Forwarded-For}] proto=[{header.X-Forwarded-Proto}] host=[{header.X-Forwarded-Host}]"
+}
+CADDY
+caddy run --config "$WORK/auth.caddy" --adapter caddyfile >"$WORK/auth.log" 2>&1 &
+
 mkdir -p /srv/assets /run/secrets /var/www/catalog
 cp /check/catalog/hosts.yaml /var/www/catalog/hosts.yaml
 # The page of the frontend as the repository holds it (title and meta tags with the name as an action), plus the script
@@ -64,7 +78,8 @@ get /health
 expect '/health ohne Anmeldung' "$status $(header X-Stand-In)" '200 api'
 get /about/crawler
 expect '/about/crawler ohne Anmeldung' "$status" 200
-for p in / /assets/app-check.js /about /about/crawler/x /about/crawler.html /about/crawler.html/ $(paths api) $(paths tiler); do
+for p in / /assets/app-check.js /about /about/crawler/x /about/crawler.html /about/crawler.html/ $(paths api) $(paths tiler) \
+  $(paths auth_public) /auth/admin/; do
   get "$p"
   [ "$status" = 401 ] || bad "$p ohne Anmeldung: $status statt 401"
 done
@@ -80,6 +95,27 @@ for name in api tiler; do
   done
   ok "alle Pfade von @$name gehen an $name"
 done
+# Keycloak (M6-17a, K4 = 1): the realm earthx and the theme's files reach it, without the visitor's address; the rest
+# of /auth/ is 404, the admin console and the realm master among it. /auth itself and /authx are no path of Keycloak.
+for p in $(paths auth_public) /auth/realms/earthx/.well-known/openid-configuration; do
+  get "$p" --header "$AUTH" --header 'X-Forwarded-For: 192.0.2.7'
+  [ "$status $(header X-Stand-In)" = '200 auth' ] || bad "$p: $status $(header X-Stand-In) statt auth"
+done
+ok 'Realm earthx und /auth/resources/ gehen an auth'
+get /auth/realms/earthx/account --header "$AUTH" --header 'X-Forwarded-For: 192.0.2.7'
+expect 'Keycloak bekommt keine Adresse, aber Schema und Host' "$(cat "$B")" 'xff=[] proto=[https] host=[localhost]'
+for p in /auth/ /auth/admin/ /auth/admin/master/console/ /auth/realms/master/ /auth/realms/master/protocol/openid-connect/token \
+  /auth/.well-known/openid-configuration /auth/realms/earthxy/ /auth/js/keycloak.js /auth/health/ready /auth/metrics; do
+  get "$p" --header "$AUTH"
+  [ "$status $(header X-Stand-In)" = '404 ' ] || bad "$p: $status $(header X-Stand-In) statt 404"
+done
+ok 'der Rest von /auth/ ist 404, ohne auth'
+for p in /auth /authx; do
+  get "$p" --header "$AUTH"
+  [ "$(header X-Stand-In)" = '' ] || bad "$p erreicht auth"
+done
+ok '/auth und /authx erreichen auth nicht'
+
 get / --header "$AUTH"
 expect '/ liefert index.html' "$status $(head -c 15 "$B")" '200 <!doctype html>'
 expect 'index.html wird jedes Mal geprueft' "$(header Cache-Control)" 'no-cache'
@@ -143,7 +179,7 @@ fi
 cp /check/catalog/hosts.yaml /var/www/catalog/hosts.yaml
 
 # Headers on the page, on api and on tiler; a header of the same name from upstream is replaced, not doubled.
-for p in / /stac /collections/x/tiles/1/2/3.png /about/crawler; do
+for p in / /stac /collections/x/tiles/1/2/3.png /about/crawler /auth/realms/earthx/account /auth/admin/; do
   get "$p" --header "$AUTH"
   expect "$p HSTS" "$(header Strict-Transport-Security)" 'max-age=31536000'
   expect "$p X-Content-Type-Options" "$(header X-Content-Type-Options)" 'nosniff'
