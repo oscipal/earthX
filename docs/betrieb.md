@@ -1077,7 +1077,7 @@ Plan `docs/plans/m6/m6-09-ueberwachung.md`. Der Wächter `earthx-watch` läuft a
 
 **Logs:** Alle Container schreiben ins Journal (`docker logs` und `dc logs` lesen weiter), Tag = Name des Containers: `journalctl -t earthx-api-1 --since -1h`. Frist 14 Tage, höchstens 4 GiB, 20 GiB bleiben frei. Ein Container, der vor dem Wechsel erzeugt wurde, schreibt bis zum nächsten Deploy noch mit `local`. Das Access-Log des Proxys bleibt eine Datei im Volume `proxy-logs`, 7 Tage, mit gekürzter IP (M6-04).
 
-**Herzschlag aus eigenen Läufen** (M6-10): `earthx-heartbeat <name> [ok|fail|start|log] [--body <datei>]` liest `monitoring/<name>_heartbeat_url`; leer = aus. Der Body nennt keine Adresse, keinen Host und keinen Pfad mit Kennungen.
+**Herzschlag aus eigenen Läufen** (M6-10): `earthx-heartbeat <name> [ok|fail|start|log] [--body <datei>]` liest `monitoring/<name>_heartbeat_url`; leer = aus. Der Body nennt keine Adresse, keinen Host und keinen Pfad mit Kennungen. Fangwert-Tests prüfen das (M6-16 E9): `watch.sh` filtert jede Befundzeile (IPv4, IPv6, Domain aus `EARTHX_DOMAIN`, langes Hex, Wörter ab 20 Zeichen mit Ziffer werden `<ip>`, `<domain>`, `<hex>`, `<id>`); `harvest-cycle.sh` schreibt in den Body nur Schritt und Zeit, `redact` filtert die Zeilen fürs Journal ebenso nach IPv6 und der Domain.
 
 ### 13.1 Beszel
 
