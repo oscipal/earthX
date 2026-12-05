@@ -483,7 +483,7 @@ aber anfällig: Der Stencil-Zustand stört darüber liegende Ebenen (maplibre-gl
 |---|---|
 | Process | Processing nur auf dem vollen Weg (`adr/0039` §3); die Folgeaufgabe „einfaches Processing für Raster aus dem Weg Anzeige“ (`adr/0039` §14) schließt Kartendienste aus |
 | Download, Download crop | kein Export für Kartenbilder (`adr/0039` §3, §7.1); bei K5 schon gar nicht. Der ganze Datensatz bleibt über „Source“ bei der Quelle (Prinzip 10) |
-| Werte per Klick | kein GetFeatureInfo (`adr/0039` §4.3) |
+| Werte per Klick | in der Zeile keine; ein Klick auf das Bild auf der Karte zeigt seit A13 die Attribute (`adr/0039` §4.3, `a13-wms-klick.md`, A13b) |
 | Darstellung, „Apply“, Looks | am Bild ist nur die Deckkraft einstellbar (`adr/0039` §4.3) |
 | Vorschaubild in der Zeile | eine Kachel je Zeile wäre je Treffer eine Anfrage an die Quelle; bei 20 Zeilen je Seite und Tausenden Hosts ist das eine vermeidbare Last, und Vorab-Laden ist bei manchen Anbietern verboten (`adr/0039` §4.4) [A] |
 | Zeitleiste, Zeitschritte | ohne TIME im Block gibt es keine Zeitschritte (§3) |
