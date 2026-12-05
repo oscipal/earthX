@@ -434,7 +434,7 @@ smtp_key=0
 if [ "$smtp_set" -eq 0 ] && [ "$smtp_key" -eq 0 ]; then
   :
 elif [ "$smtp_set" -lt "${#SMTP_SETTINGS[@]}" ] || [ "$smtp_key" -eq 0 ]; then
-  fail "settings: EARTHX_SMTP_HOST, EARTHX_SMTP_USER, EARTHX_MAIL_FROM and auth-vault/earthx_smtp__password: all or none"
+  fail "settings: EARTHX_SMTP_HOST, EARTHX_SMTP_USER, EARTHX_MAIL_FROM and the vault file of the relay: all or none"
 else
   smtp_ok=1
   if [[ ! $(setting EARTHX_SMTP_HOST) =~ ^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]+$ ]]; then
