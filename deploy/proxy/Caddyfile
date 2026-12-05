@@ -21,6 +21,17 @@
 	}
 }
 
+# The security headers of every response, used twice in the site. The CSP only reports until adr/0034 §9 T3 enforces it
+# before the first key (M5-45). Every host the frontend loads from is in it (backend/tests/compose/test_proxy_csp_hosts.py,
+# deploy/proxy/check.sh): tiles, styles, glyphs, sprites, relief.
+(security_headers) {
+	Strict-Transport-Security "max-age=31536000"
+	X-Content-Type-Options "nosniff"
+	Referrer-Policy "strict-origin-when-cross-origin"
+	Content-Security-Policy-Report-Only "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: https://server.arcgisonline.com https://tiles.openfreemap.org https://s3.amazonaws.com; connect-src 'self' https://server.arcgisonline.com https://tiles.openfreemap.org https://s3.amazonaws.com {$S3_PUBLIC_ENDPOINT}; font-src 'self'; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+	-Server
+}
+
 {
 	# Only Let's Encrypt: the CAA record of the domain names it alone (plan §6).
 	acme_ca {$EARTHX_ACME_CA}
@@ -53,16 +64,17 @@
 
 	encode zstd gzip
 
-	# Set when the response is written, so a header of api or tiler with the same name is replaced, not doubled.
-	# The CSP only reports until adr/0034 §9 T3 enforces it before the first key (M5-45). Every host the frontend loads from
-	# is in it (backend/tests/compose/test_proxy_csp_hosts.py, deploy/proxy/check.sh): tiles, styles, glyphs, sprites, relief.
+	# The security headers on every response (security_headers above), set twice. Early, before any route: a response
+	# Caddy writes itself for an error of a route (401 of the Basic Auth, 404 of a missing file, 502 without a service)
+	# keeps only what was set before, so it carries them too, without `Server: Caddy`. Deferred, when the response is
+	# written: a header of api, tiler or Keycloak with the same name replaces the early one, not doubled. No
+	# handle_errors: Caddy would log a handled 502 at debug level only, and the error log is to show it.
+	header {
+		import security_headers
+	}
 	header {
 		defer
-		Strict-Transport-Security "max-age=31536000"
-		X-Content-Type-Options "nosniff"
-		Referrer-Policy "strict-origin-when-cross-origin"
-		Content-Security-Policy-Report-Only "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: https://server.arcgisonline.com https://tiles.openfreemap.org https://s3.amazonaws.com; connect-src 'self' https://server.arcgisonline.com https://tiles.openfreemap.org https://s3.amazonaws.com {$S3_PUBLIC_ENDPOINT}; font-src 'self'; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
-		-Server
+		import security_headers
 	}
 
 	handle /health {
