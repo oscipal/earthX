@@ -486,6 +486,18 @@ def _info_section(display: Mapping[str, Any]) -> list[str]:
     return lines
 
 
+def _raster_section(display: Mapping[str, Any]) -> list[str]:
+    """The section "Raster" of ``anzeige.md`` (A14 §5.2, §5.4): jobs by way and answer, size classes by the ``HEAD``,
+    pages and other files behind a raster resource per host."""
+    lines = ["", "## Raster: Aufträge je Weg (direct, convert) und Antwort", ""]
+    lines += [f"- {m} {a}: {n}" for m, a, n in display.get("converts") or []] or ["- keine"]
+    lines += ["", "## Raster: Größe laut HEAD je Weg", ""]
+    lines += [f"- {m} {c}: {n}" for m, c, n in display.get("raster_sizes") or []] or ["- keine"]
+    lines += ["", "## Raster: Scheinlinks je Profil, Notiz und Host", ""]
+    lines += [f"- {p} {r} {h}: {n}" for p, r, h, n in display.get("sham_links") or []] or ["- keine"]
+    return lines
+
+
 def display_file(display: Mapping[str, Any]) -> str:
     """``anzeige.md`` of a run: per profile and licence class, per stop, per check result, new hosts, guards."""
     queue = display.get("queue") or {}
@@ -511,6 +523,7 @@ def display_file(display: Mapping[str, Any]) -> str:
                  f" Block, `a12-anzeige-in-der-suche.md` F4: mehr als {TIME_SHARE:.0%} oder mehr als {TIME_ENTRIES})")
     lines += ["", "## Einzelheiten der Notizen", ""]
     lines += [f"- {p} {r} {d}: {n}" for p, r, d, n in display.get("note_details") or []] or ["- keine"]
+    lines += _raster_section(display)
     lines += _info_section(display)
     lines += ["", "## Prüfung je Profil, Ergebnis und Grund", ""]
     lines += [f"- {p} {o} {r}: {n}" for p, o, r, n in display.get("checked") or []] or ["- keine"]

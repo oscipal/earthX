@@ -672,9 +672,22 @@ def test_the_context_takes_the_forms_from_the_display_profiles() -> None:
     from earthx.discovery.queue import load_context
 
     ctx = load_context(CATALOG_DIR, today=date(2026, 11, 29))
-    assert ctx.display_forms == {"cog": DisplayKind.RASTER, "geotiff": DisplayKind.RASTER, "tiff": DisplayKind.RASTER}
-    # No probe is hooked in before A3; raster-file's comes with A6.
-    assert ctx.display_waiting == {"cog": "A6", "geotiff": "A6", "tiff": "A6"}
+    assert ctx.display_forms == {name: DisplayKind.RASTER for name in ("cog", "geotiff", "tiff", "netcdf", "hdf5")}
+    # raster-file has its probe since A14a; raster-cube's comes with A14c and only counts until then. Zarr is not
+    # sniffed until A14f (F5): such a candidate is listed, not held.
+    assert ctx.display_waiting == {"netcdf": "A14", "hdf5": "A14"}
+
+
+def test_a_zarr_candidate_is_listed_until_a14f() -> None:
+    """F5 (Otto 05.12.2026): Zarr has no display profile that sniffs it, so it is not held on the display way."""
+    from earthx.catalog.datasets import CATALOG_DIR
+    from earthx.discovery.queue import load_context
+
+    forms = load_context(CATALOG_DIR, today=date(2026, 11, 29)).display_forms
+    ctx = _context(steering=STEERING, display_forms=forms)
+    decision = decide(_entry("p", source="portal", change=_format_of("zarr")), ctx)
+    assert decision.way is Way.LISTED and "display_form" in _codes(decision)
+    assert decide(_entry("p", source="portal", change=_format_of("netcdf")), ctx).way is Way.DISPLAY
 
 
 # --- Reading and output -----------------------------------------------------------------------------------------------

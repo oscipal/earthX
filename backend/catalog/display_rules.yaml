@@ -7,6 +7,10 @@
 # and comes back without a new import when it is false again.
 paid_offer: false
 
+# The largest raster file the worker reads or copies, in bytes (A14 plan F3, Otto 03.12.2026: 2 GB as adr/0039 §6.2): a
+# larger one by the size its HEAD names is the note too_large; one without a size stops reading there.
+max_raster_bytes: 2147483648
+
 # Minutes of checking per run; what is left comes next run.
 budget_minutes: 60
 # Width and height of a tile asked for, in pixels (256 or 512, adr/0039 §4.2), and the largest tile and legend read.

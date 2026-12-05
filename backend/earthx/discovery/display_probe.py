@@ -3,9 +3,9 @@
 
 :data:`PROBES` holds per display profile how its resource is probed through ``gateway`` (capabilities, header, size):
 ``map-wms`` and ``map-wmts`` read the capabilities of the service (A3, ``discovery.map_capabilities``); ``vector-file``
-asks the file for its size and version with a ``HEAD`` (A4, :func:`probe_vector_file`); A4b adds ``vector-service``, A6
-``raster-file``, A9 ``map-ogcapi``. A profile without a probe only recognises and counts (abort
-rule 16, A2 plan F5).
+asks the file for its size and version with a ``HEAD`` (A4, :func:`probe_vector_file`); ``raster-file`` asks the same and
+reads the first 16 KB (A14, :func:`probe_raster_file`); A4b adds ``vector-service``, A9 ``map-ogcapi``. A profile without
+a probe only recognises and counts (abort rule 16, A2 plan F5).
 
 A probe returns a :class:`Draft` (the block, in ``display_review`` until the check and the approval) or a :class:`Note`
 with the code of an abort rule (``no_3857``, ``layer_ambiguous``, ``format``, ``too_large`` …). It never writes.
@@ -18,13 +18,35 @@ from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from earthx.catalog.display import DisplayKind
+from earthx.catalog.display import DisplayKind, DisplayRules
 from earthx.catalog.display_profiles import DisplayProfile
 from earthx.catalog.display_tiles import BlockAddress
 from earthx.discovery.display_fetch import Fetch
 from earthx.discovery.map_capabilities import Found, InfoOffer, capabilities_url, read_wms, read_wmts
+from earthx.discovery.probe import HEAD_BYTES, sniff
 
-__all__ = ["MAX_SOURCE_BYTES", "PROBES", "Draft", "Note", "Probe", "probe_vector_file", "vector_version"]
+__all__ = [
+    "MAX_SOURCE_BYTES",
+    "PROBES",
+    "Draft",
+    "Note",
+    "Probe",
+    "RasterDraft",
+    "probe_raster_file",
+    "probe_vector_file",
+    "vector_version",
+]
+
+
+@dataclass(frozen=True, slots=True)
+class RasterDraft:
+    """What the probe of a raster file found (A14 §5.2): ``direct`` (read where it lies) or ``convert`` (copied as a COG
+    by the worker), the format by its first bytes (``cog``, ``geotiff``, ``tiff``, ``jpeg2000``, ``asciigrid``, ``img``)
+    and the size the source named, ``None`` where it named none."""
+
+    mode: str
+    format: str
+    size: int | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,6 +64,8 @@ class Draft:
     time_axis: bool = False
     #: What the capabilities say of ``GetFeatureInfo`` for the block (A13); the block already carries its fields.
     info: InfoOffer = InfoOffer()
+    #: The way and format of a raster block (A14); ``None`` for every other kind.
+    raster: RasterDraft | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,9 +77,9 @@ class Note:
     detail: tuple[str, ...] = ()
 
 
-#: Probes one resource (a distribution: ``format``, ``media_type``, ``href``) with the profile that recognised it.
-Probe = Callable[[Mapping[str, Any], DisplayProfile, Fetch], Awaitable[Draft | Note]]
-
+#: Probes one resource (a distribution: ``format``, ``media_type``, ``href``) with the profile that recognised it; the
+#: probe of a raster file also takes the rules of the run as the keyword ``rules`` (``None``: those of the checkout).
+Probe = Callable[..., Awaitable[Draft | Note]]
 
 
 def _map_probe(service: str, read: Callable[[bytes, str, str | None], Found | str]) -> Probe:
@@ -113,9 +137,141 @@ async def probe_vector_file(resource: Mapping[str, Any], profile: DisplayProfile
     return Draft(BlockAddress(DisplayKind.VECTOR, href, vector_version(href, headers), legend="style"))
 
 
+#: What a ``HEAD`` may say of a raster file that is surely none (A14 §5.2, Otto 03.12.2026), with the detail counted.
+_NOT_RASTER_TYPES = {"application/pdf": "pdf", "application/xml": "xml", "text/xml": "xml", "text/csv": "csv",
+                     "application/json": "json"}
+#: The first bytes of a raster file the worker converts, by format (A14 §3.1).
+_CONVERTED = ((b"\x00\x00\x00\x0cjP  \r\n\x87\n", "jpeg2000"), (b"\xffO\xffQ", "jpeg2000"),
+              (b"EHFA_HEADER_TAG", "img"))
+#: The first bytes of what is no raster of this profile, by the detail counted.
+_OTHER_SIGNATURES = ((b"%PDF", "pdf"), (b"-----BEGIN PGP", "signature"), (b"\x89PNG", "png"), (b"\xff\xd8\xff", "jpeg"),
+                     (b"\x1f\x8b", "gzip"), (b"{", "json"))
+
+
+def _media_type(value: str | None) -> str:
+    return (value or "").split(";", 1)[0].strip().lower()
+
+
+def _not_raster(content_type: str) -> Note | None:
+    """A note for a type that is a page or surely no raster; ``None`` for a raster, a ZIP, a neutral or another type,
+    whose first bytes decide. The extension and the format of the source never count here."""
+    if content_type in _PAGE_TYPES:
+        return Note("landing_page")
+    if content_type in _NOT_RASTER_TYPES:
+        return Note("not_raster", (_NOT_RASTER_TYPES[content_type],))
+    if content_type.endswith(("+xml", "+json")):
+        return Note("not_raster", (content_type.rsplit("+", 1)[1],))
+    return None
+
+
+def _total(headers: Mapping[str, str], status: int) -> int | None:
+    """The size of the whole file: ``Content-Range`` of a ``206``, ``Content-Length`` of a ``200`` or a ``HEAD``;
+    ``None`` where a server named none, ``0`` (a script that knows no size) or the size of an encoded body."""
+    if headers.get("content-encoding", "identity").strip().lower() != "identity":
+        return None
+    if status == 206:
+        total = headers.get("content-range", "").rpartition("/")[2].strip()
+    else:
+        total = headers.get("content-length", "").strip()
+    return int(total) or None if total.isascii() and total.isdigit() else None
+
+
+def _signature(body: bytes, partial: bool, size: int | None, *, large: bool = False) -> RasterDraft | Note:
+    """The way of a file by its first bytes (A14 §3.1, §5.2 steps 3–5); ``partial``: the server answered ``Range``
+    for an address GDAL may read in place; ``large``: the file is over ``max_raster_bytes`` and is read in place only
+    with internal overviews (F4, Otto 05.12.2026)."""
+    text = body.lstrip()
+    if not body:
+        return Note("not_raster", ("empty",))
+    if body[:4] in (b"II*\x00", b"MM\x00*", b"II+\x00", b"MM\x00+"):
+        found = sniff(body[:HEAD_BYTES])
+        header = found.tiff
+        if found.format == "tiff":
+            return Note("no_georef")
+        # Abort rule 11 only where the GeoKeys were read; values beyond the bytes (a long strip index before them in a
+        # large GeoTIFF) leave the CRS to the worker, which reads the whole file.
+        if found.format in ("cog", "geotiff") and header is not None and header.geo_keys_read and header.epsg is None:
+            return Note("crs_unknown")
+        overviews = header is not None and (header.overviews or 0) >= 1
+        tiled_with_overviews = overviews and header is not None and bool(header.tiled)
+        direct = partial and (found.format == "cog" or (found.format == "geotiff" and tiled_with_overviews))
+        direct = direct and (overviews or not large)
+        # A first directory beyond the bytes (``tiff_unread``) is converted: the worker reads the whole file anyway.
+        return RasterDraft("direct" if direct else "convert", found.format, size)
+    for magic, name in _CONVERTED:
+        if body.startswith(magic):
+            return RasterDraft("convert", name, size)
+    if text[:5].lower() in (b"ncols", b"nrows"):
+        return RasterDraft("convert", "asciigrid", size)
+    if body[:4] == b"PK\x03\x04":
+        # A ZIP comes with A14g (F11): until then counted.
+        return Note("raster_zip")
+    format_ = sniff(body[:HEAD_BYTES]).format
+    if format_ in ("netcdf", "hdf5", "hdf4"):
+        # A cube behind a raster-file resource: its probe comes with A14c.
+        return Note("raster_cube", (format_,))
+    if text[:1] == b"<":
+        start = text[:512].lower()
+        return Note("landing_page") if b"<html" in start or b"<!doctype html" in start else Note("not_raster", ("xml",))
+    for magic, name in _OTHER_SIGNATURES:
+        if text.startswith(magic):
+            return Note("not_raster", (name,))
+    return Note("not_raster", ("unknown",))
+
+
+async def probe_raster_file(
+    resource: Mapping[str, Any], profile: DisplayProfile, fetch: Fetch, *, rules: DisplayRules | None = None
+) -> Draft | Note:
+    """A ``HEAD`` and the first 16 KB of a raster file (A14 §5.2): a block of kind ``raster`` with the version of
+    :func:`vector_version` and its way (:class:`RasterDraft`), waiting for its job; or a note: ``http_<status>``, a page
+    (``landing_page``) or no raster (``not_raster``) by the type of the ``HEAD`` before anything is read, a size over
+    ``max_raster_bytes`` (``too_large``), and by the first bytes ``no_georef``, ``crs_unknown``, ``raster_zip`` (A14g),
+    ``raster_cube`` (A14c) or ``not_raster``. Read directly only a COG or a tiled GeoTIFF with overviews from a server
+    that answered ``206``, at an address ending in ``.tif`` or ``.tiff``; everything else is converted (F2). The limit
+    holds for copies: a file over it is read directly if it may be and has internal overviews, else it is
+    ``too_large`` (F4)."""
+    limit = (rules or DisplayRules(paid_offer=False)).max_raster_bytes
+    href = str(resource.get("href") or "").strip()
+    head = await fetch(href, head=True)
+    headers = {name.lower(): value for name, value in head.headers.items()}
+    if head.status in _NO_HEAD:
+        headers = {}
+    elif head.status != 200:
+        return Note(f"http_{head.status}")
+    if headers and (note := _not_raster(_media_type(head.content_type or headers.get("content-type")))):
+        return note
+    # GDAL reads in place only addresses ending in `.tif`/`.tiff` (`gateway.gdal.ALLOWED_EXTENSIONS`): a COG behind
+    # `.php` is copied.
+    path = href.split("#", 1)[0].split("?", 1)[0].lower()
+    readable = path.endswith((".tif", ".tiff"))
+    size = _total(headers, 200)
+    if size is not None and size > limit and not readable:
+        return Note("too_large")
+    answer = await fetch(href, first=HEAD_BYTES)
+    if answer.status not in (200, 206):
+        return Note(f"http_{answer.status}")
+    got = {name.lower(): value for name, value in answer.headers.items()}
+    if not headers and (note := _not_raster(_media_type(answer.content_type or got.get("content-type")))):
+        return note
+    # Without a size in the ``HEAD``: the total of a ``206``, or the length of a whole ``200`` (a server without
+    # ``HEAD`` and ``Range``), so that the limit, the order (F13) and the version see the same size on every road.
+    size = size if size is not None else _total(got, answer.status)
+    large = size is not None and size > limit
+    found = _signature(answer.body[:HEAD_BYTES], answer.status == 206 and readable, size, large=large)
+    if large and not (isinstance(found, RasterDraft) and found.mode == "direct"):
+        return Note("too_large")
+    if isinstance(found, Note):
+        return found
+    named = headers or got
+    version = vector_version(href, {"etag": named.get("etag", ""), "last-modified": named.get("last-modified", ""),
+                                    "content-length": "" if size is None else str(size)})
+    return Draft(BlockAddress(DisplayKind.RASTER, href, version, legend="style"), raster=found)
+
+
 #: Per display profile, its probe.
 PROBES: dict[str, Probe] = {
     "map-wms": _map_probe("WMS", read_wms),
     "map-wmts": _map_probe("WMTS", read_wmts),
     "vector-file": probe_vector_file,
+    "raster-file": probe_raster_file,
 }

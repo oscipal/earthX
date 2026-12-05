@@ -587,7 +587,9 @@ oder `crs_wkt` → dieses; sonst Notiz `crs_unknown` (Regel 11); 2-D `lat`/`lon`
 
 - **Zarr:** Bestand 0 in der Zählung von `adr/0039`. `zarr_reader.py` braucht Namen und CRS aus einem Katalog. Das
   Profil `raster-cube` erkennt Zarr und zählt nur (Stopp 16, „kommt mit A14f“), bis `a14-bestand` Einträge zeigt.
-  Wiedervorlage wie A9.
+  Wiedervorlage wie A9. **Nachtrag A14a (F5, Otto 05.12.2026):** `zarr` steht bis A14f nicht in `sniffed`; ein
+  Onboarding-Kandidat in Zarr wird wieder gelistet statt auf dem Anzeige-Weg gehalten. Gelistete Zarr-Einträge zählt
+  der Anzeige-Schritt weiter über Format und Endung.
 - **GRIB, HDF4/HDF-EOS:** erkannt und gezählt; GRIB bleibt nach `adr/0039` §10.2 außerhalb des Schnitts.
 - **Mosaik aus vielen Dateien** (z. B. ein DGM aus Kacheln): F5; 154 TIFF-Einträge mit 2–50 Dateien (§2.5).
 
@@ -618,11 +620,19 @@ Kompression DEFLATE (Prädiktor 2 bei Ganzzahl, 3 bei Gleitkomma) und Übersicht
 Ganzzahl mit höchstens 64 Werten `mode`). Bei NetCDF ist die Kopie ein Ausschnitt (eine Variable, ein Schritt); die
 Werte des Schritts bleiben unverändert.
 
+**Nachtrag A14a PR 1 (03.12.2026) [M]:** Die Treiberseiten auf gdal.org waren aus der Sitzung nicht erreichbar. Gelesen
+ist stattdessen die Liste der Erstellungsoptionen, die der COG-Treiber des Wheels selbst meldet (GDAL 3.12.2 in
+`rasterio` 1.5.2). Abweichend von dem, was der Plan stillschweigend annimmt, sind die Vorgaben dort: `COMPRESS` LZW,
+`PREDICTOR` FALSE, `OVERVIEW_RESAMPLING` ohne genannte Vorgabe, `BLOCKSIZE` 512. Der Kern setzt
+deshalb `COMPRESS=DEFLATE`, `PREDICTOR` (2 oder 3) und `OVERVIEW_RESAMPLING` (`average` oder `mode`) ausdrücklich;
+`BLOCKSIZE=512` ebenfalls, damit eine andere Vorgabe späterer Fassungen nichts ändert. `/vsizip/` (SOZip) ist nicht am
+Text geprüft; das holt A14g nach (Frage F1 im PR).
+
 ### 4.2 Grenzen je Datei (Vorschlag [A])
 
 | Grenze | Wert | Grund |
 |---|---|---|
-| Größe der Quelle | 2 GB (`adr/0039` §6.2; F3); unbekannte Größe: Abbruch beim Lesen über 2 GB, Notiz `too_large` | `DISK_BYTES` 8 GB des Worker-Arbeitsordners (`jobs/display_import.py`): Quelle + Kopie + Übersichten |
+| Größe der Quelle | 2 GB (`adr/0039` §6.2; F3); unbekannte Größe: Abbruch beim Lesen über 2 GB, Notiz `too_large`. Die Grenze gilt für Kopien: Eine Datei über 2 GB wird nur direkt gelesen, wenn sie direkt lesbar ist (§5.2 Schritt 4) **und** interne Übersichten hat; sonst `too_large` (A14a F4, Otto 05.12.2026) | `DISK_BYTES` 8 GB des Worker-Arbeitsordners (`jobs/display_import.py`): Quelle + Kopie + Übersichten |
 | Pixel | höchstens 4·10⁹ Pixel je Band | Speicher von GDAL beim Bau der Übersichten [A] |
 | Bänder | höchstens 16; mehr → Notiz `too_many_bands` | Anzeige nutzt 1 oder 3 |
 | Zeit je Job | 30 min, dann `time_limit` (wie A4) | |
@@ -756,7 +766,7 @@ gezählt. Bestand: 318 Zeilen, 293 `published` (§2.5).
 | Profil | erkennt | Kosten | je Lauf | Probe |
 |---|---|---|---|---|
 | `raster-file` (besteht) | wie heute | 2 | 50 | A14a |
-| `raster-cube` (neu) | `NETCDF`, `NC`, `NETCDF4`, `HDF5`, `H5`, `ZARR`, `GRIB`, `GRIB2`; `application/x-netcdf`, `application/netcdf`, `application/x-hdf5`; `.nc`, `.nc4`, `.h5`, `.hdf5`, `.zarr`, `.grib`, `.grb2`; `sniffed: [netcdf, hdf5, zarr]` | 2 | 200 | A14c (NetCDF/HDF5); Zarr, GRIB nur gezählt |
+| `raster-cube` (neu) | `NETCDF`, `NC`, `NETCDF4`, `HDF5`, `H5`, `ZARR`, `GRIB`, `GRIB2`; `application/x-netcdf`, `application/netcdf`, `application/x-hdf5`; `.nc`, `.nc4`, `.h5`, `.hdf5`, `.zarr`, `.grib`, `.grb2`; `sniffed: [netcdf, hdf5]` (Zarr nicht bis A14f, A14a F5) | 2 | 200 | A14c (NetCDF/HDF5); Zarr, GRIB nur gezählt |
 
 `raster-cube` kommt in A14a PR 1 ohne Probe (nur zählen, Stopp 16), damit die Laufdateien NetCDF ab dem nächsten Lauf
 zeigen. `probe_from` erlaubt das Muster `A[0-9]{1,2}`; A14 passt [P].
@@ -764,7 +774,9 @@ zeigen. `probe_from` erlaubt das Muster `A[0-9]{1,2}`; A14 passt [P].
 ### 5.2 Probe (`discovery`)
 
 1. `HEAD` (wie `probe_vector_file`): `200` sonst `http_<status>`; Größe über der Grenze → `too_large`. Fassung = Hash
-   aus Adresse, `ETag`, `Last-Modified`, Länge.
+   aus Adresse, `ETag`, `Last-Modified`, Länge. **Nachtrag A14a (F4, Otto 05.12.2026):** Über der Grenze wird eine
+   Adresse auf `.tif`/`.tiff` noch mit 16 KB gelesen; `direct` mit mindestens einer internen Übersicht nach Schritt 4
+   bleibt erlaubt, alles andere ist `too_large`.
 2. **Scheinlinks (Otto, 03.12.2026; §2.5: rund 150 TIFF auf HTML/PHP/ASHX/PDF, 960 NetCDF auf XML):** Der
    `Content-Type` der `HEAD`-Antwort entscheidet vor jedem `GET`; Endung und Format der Quelle zählen dafür nicht.
    `text/html`, `application/xhtml+xml` → Notiz `landing_page`; `application/pdf`, `application/xml`, `text/xml`,
