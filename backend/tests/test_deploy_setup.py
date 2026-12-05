@@ -97,10 +97,14 @@ PUBLIC_HOSTS = {
     "s3.$REGION.scw.cloud",
     # The way back of the watcher's critical findings (M6-09, P11 = 1); the topic is a secret on the server.
     "ntfy.sh",
+    # The namespace of the SVG logo in Keycloak's theme (M6-17a); never requested.
+    "www.w3.org",
 }
+# Data of others, checked by its hash (backend/tests/test_deploy_auth.py): the list of common passwords (M6-17a K7).
+NOT_OURS = {DEPLOY / "auth" / "blacklist" / "10k-most-common.txt"}
 
 
-@pytest.mark.parametrize("path", sorted(DEPLOY.rglob("*.*")), ids=lambda p: p.name)
+@pytest.mark.parametrize("path", sorted(set(DEPLOY.rglob("*.*")) - NOT_OURS), ids=lambda p: p.name)
 def test_no_address_host_name_or_secret_of_ours(path: Path) -> None:
     body = text(path)
     # A shell variable (`https://$domain/health` in release.sh, M6-07) or a value of a template (`{{ $domain | html }}`
