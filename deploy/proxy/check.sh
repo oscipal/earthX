@@ -37,8 +37,9 @@ seen() {
   wget -S -q -T 10 -O "$B" "$@" "http://$RELAY$path" 2>"$H"
   status=$(header X-Check-Status)
 }
-# secure LABEL: the security headers of the last response; a header of the same name from upstream is replaced, not
-# doubled.
+# secure LABEL [SERVER]: the security headers of the last response; a header of the same name from upstream is replaced,
+# not doubled. Server header: none, but `Caddy` (no version) on a response Caddy writes itself for an error of a route,
+# set before any handler, which only a deferred delete would remove (Caddyfile).
 secure() {
   expect "$1 HSTS" "$(header Strict-Transport-Security)" 'max-age=31536000'
   expect "$1 X-Content-Type-Options" "$(header X-Content-Type-Options)" 'nosniff'
@@ -49,7 +50,7 @@ secure() {
     *) bad "$1 CSP: [$csp]" ;;
   esac
   expect "$1 keine erzwungene CSP" "$(header Content-Security-Policy)" ''
-  expect "$1 kein Server-Kopf" "$(header Server)" ''
+  expect "$1 Server-Kopf" "$(header X-Check-Server)" "${2:-}"
 }
 # paths NAME: the paths of the matcher @NAME in the Caddyfile, `/x/*` as `/x/sub`.
 paths() { sed -n "s/^[[:space:]]*@$1 path //p" "$CADDYFILE" | tr ' ' '\n' | sed 's#/\*$#/sub#'; }
@@ -80,7 +81,8 @@ CADDY
 caddy run --config "$WORK/auth.caddy" --adapter caddyfile >"$WORK/auth.log" 2>&1 &
 
 # The relay for seen: a third Caddy passes every response of the proxy under test on as 200, with its headers (not
-# its length) and its status in X-Check-Status. It drops its own Server header first, so one seen is the proxy's.
+# its length), its status in X-Check-Status and its Server header in X-Check-Server. The relay's own Server header
+# and the copied one go.
 RELAY=127.0.0.5:8081
 cat >"$WORK/relay.caddy" <<CADDY
 {
@@ -98,6 +100,7 @@ cat >"$WORK/relay.caddy" <<CADDY
 		handle_response {
 			header -Server
 			header X-Check-Status {rp.status_code}
+			header X-Check-Server {rp.header.Server}
 			copy_response_headers {
 				exclude Content-Length Content-Encoding Transfer-Encoding
 			}
@@ -243,14 +246,16 @@ cp /check/catalog/hosts.yaml /var/www/catalog/hosts.yaml
 
 # Security headers on every response: the page, api, tiler, Keycloak, the page for operators, and the answers Caddy
 # writes itself: 404 under /auth/, 404 of a missing file, 401 of the Basic Auth (502 without api: at the end).
-for p in / /stac /collections/x/tiles/1/2/3.png /about/crawler /auth/realms/earthx/account /auth/admin/ /no-such-page; do
+for p in / /stac /collections/x/tiles/1/2/3.png /about/crawler /auth/realms/earthx/account /auth/admin/; do
   seen "$p" --header "$AUTH"
   secure "$p ($status)"
 done
+seen /no-such-page --header "$AUTH"
+secure "/no-such-page ($status)" Caddy
 seen /stac
 expect '/stac ohne Anmeldung: Status' "$status" 401
 if [ -n "$(header WWW-Authenticate)" ]; then ok '/stac ohne Anmeldung: Aufforderung'; else bad '/stac ohne Anmeldung: keine Aufforderung'; fi
-secure "/stac ($status)"
+secure "/stac ($status)" Caddy
 
 # CSP hosts (M6-12 Z13): every host the source of the frontend names, except those only linked to (csp-no-load-hosts.txt),
 # is in connect-src of the policy served; a host with a tile template ({z}) is in img-src as well.
@@ -317,7 +322,7 @@ sleep 1
 get '/stac/search?bbox=1.5,2.5,3.5,4.5' --header "$AUTH"
 expect 'ohne api' "$status" 502
 seen /stac --header "$AUTH"
-secure "/stac ohne api ($status)"
+secure "/stac ohne api ($status)" Caddy
 if grep -q '"status":502' "$WORK/caddy.log" && ! grep -Eq "$FULL" "$WORK/caddy.log"; then
   ok 'Fehler-Log: gekuerzt, ohne Abfrage und Kopfzeilen'
 else

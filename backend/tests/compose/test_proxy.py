@@ -91,7 +91,7 @@ def _security_headers() -> str:
 
 def _headers() -> dict[str, str]:
     lines = [line.strip() for line in _security_headers().splitlines() if line.strip()]
-    pairs = [re.fullmatch(r'(\S+) "(.*)"', line) for line in lines if line != "-Server"]
+    pairs = [re.fullmatch(r'(\S+) "(.*)"', line) for line in lines]
     assert all(pairs), lines
     return {pair[1]: pair[2] for pair in pairs if pair}
 
@@ -290,16 +290,17 @@ def test_the_security_headers() -> None:
     assert headers["X-Content-Type-Options"] == "nosniff"
     assert headers["Referrer-Policy"] == "strict-origin-when-cross-origin"
     assert "Content-Security-Policy" not in headers, "enforced only with adr/0034 §9 T3 (M5-45)"
-    assert "-Server" in _security_headers().split()
 
 
 def test_the_security_headers_are_set_before_any_route_and_again_when_the_response_is_written() -> None:
     """Early for a response Caddy writes itself for an error of a route (401, 404 of a missing file, 502), which keeps
     only what was set before; deferred so a header of api, tiler or Keycloak with the same name is replaced, not doubled.
-    No handle_errors: a handled 502 would reach the error log only at debug level."""
+    The early block holds set operations only: Caddy defers a header block with a delete in it. So the Server header
+    goes in the deferred block alone. No handle_errors: a handled 502 would reach the error log only at debug level."""
     site = _block(CADDYFILE, "\n{$EARTHX_DOMAIN} {")
     blocks = [block.split() for block in re.findall(r"^\theader \{\n(.*?)^\t\}$", site, re.MULTILINE | re.DOTALL)]
-    assert blocks == [["import", "security_headers"], ["defer", "import", "security_headers"]]
+    assert blocks == [["import", "security_headers"], ["defer", "import", "security_headers", "-Server"]]
+    assert not re.search(r"^\s*-", _security_headers(), re.MULTILINE), "a delete would defer the early block"
     assert not re.search(r"^\s*handle_errors\b", CADDYFILE, re.MULTILINE)
 
 
