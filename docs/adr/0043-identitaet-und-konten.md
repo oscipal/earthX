@@ -609,7 +609,7 @@ Gebaut in M6-17a (= PR 0 aus §10; Plan `docs/plans/m6/m6-17a-idp-betrieb.md`, A
 - **Sprache (K1 = 1):** nur Englisch. Die Projektregel „Oberflächentexte nur Englisch“ (UI-01 §4) geht vor „Deutsch und Englisch“ in §10 (PR 0) und der Zeile „Sprachen“ in §4; der Realm hat keine Übersetzungen.
 - **`/.well-known/` (K4 = 1):** offen sind nur `/auth/realms/earthx/` (mit der Discovery des Realms) und `/auth/resources/`; `/auth/.well-known/`, die Admin-Konsole und der Realm `master` antworten `404`.
 - **Admin (K6 = 1):** nur über `127.0.0.1:18081` und einen SSH-Tunnel, wie Beszel. Der zweite Faktor für `operator` (I3) steht im Realm als eigener Anmelde-Ablauf (Security Key oder TOTP nach der Rolle).
-- **Image (K10 = 1):** `quay.io/keycloak/keycloak`, Tag und Digest; den Digest liefert der Probebetrieb. Update-Weg über Dependabot für Keycloak und Caddy (K9 = 2).
+- **Image (K10 = 1):** `quay.io/keycloak/keycloak`, Tag und Digest; der Digest stammt aus Ottos Pull von `quay.io` (gepinnt 05.12.2026). Update-Weg über Dependabot für Keycloak und Caddy (K9 = 2).
 - **Blacklist (K7 = 1):** SecLists `10k-most-common.txt` (MIT). Befund: nur 10 Einträge haben 12 oder mehr Zeichen. F2 = 2 (Otto, 05.12.2026): Die größere, auf 12 Zeichen gefilterte Liste aus SecLists kommt mit M6-17b; Quelle, Fassung und Lizenz in dessen Plan.
 - **Herzschlag (§10, PR 0):** kein eigener externer Check, solange `/auth/` hinter der Basic Auth liegt; der Wächter (M6-09) prüft den Dienst und warnt, wenn die Firewall keine Adresse des Relays erlaubt.
 - **SMTP:** nicht in der Realm-Datei; Otto trägt das Relay in Phase P8 der Go-Live-Anleitung ein (`docs/go-live.md`).
