@@ -82,7 +82,7 @@ from earthx.catalog.display_checks import (
     visible_hosts_and_profiles,
     write_block,
 )
-from earthx.catalog.display_converts import read_converts, request_convert
+from earthx.catalog.display_converts import ConvertRow, held_converts, read_converts, request_convert
 from earthx.catalog.display_imports import held_by_store, read_imports, request_import
 from earthx.catalog.display_profiles import DisplayProfile, read_display_profiles
 from earthx.catalog.display_store import grant_of_ref
@@ -105,7 +105,9 @@ from earthx.discovery.display_queue import (
     licence_class_of,
     read_rows,
 )
-from earthx.discovery.display_raster import by_size, check_rasters, size_class
+from earthx.discovery.display_raster import by_size, check_rasters, head_rasters, size_class
+from earthx.discovery.display_raster import needs_head as raster_needs_head
+from earthx.discovery.display_raster import take_passed as take_passed_rasters
 from earthx.discovery.display_vector import check_vectors, head_vectors, needs_head, take_passed
 from earthx.discovery.map_capabilities import InfoOffer
 from earthx.discovery.source_gateway import open_source_gateway
@@ -271,8 +273,9 @@ class DisplayRun:
     #: What the step asked of the vector imports (A4): ``requested``, ``confirmed``, ``kept``, ``taken`` into a block;
     #: ``store_full``: imports the worker holds back while ``display/`` is at its cap (F11 of the A4b plan).
     imports: Counter[str] = field(default_factory=Counter)
-    #: The raster jobs asked for after a probe (A14), by way (``direct``, ``convert``) and answer (``requested``,
-    #: ``kept``), and by way and size class of the ``HEAD``.
+    #: What the step asked of the raster jobs (A14), by way (``direct``, ``convert``) and answer (``requested``,
+    #: ``confirmed``, ``kept``, ``taken`` into a block, ``refused`` by the table of the values); ``all store_full``: jobs the worker holds back while ``display/``
+    #: is at its cap. And by way and size class of the ``HEAD``.
     converts: Counter[tuple[str, str]] = field(default_factory=Counter)
     raster_sizes: Counter[tuple[str, str]] = field(default_factory=Counter)
     #: Pages and other files behind a raster resource, by profile, note and host (A14 §5.2).
@@ -465,6 +468,22 @@ async def _head_all(
     async with open_gateway(policy) as gateway:
         return await head_vectors(blocks, profile, gateway_fetch(gateway, "file"), deadline=deadline, clock=clock,
                                   crawl_delay=lambda host: _crawl_delay(gateway, host),
+                                  max_crawl_delay=rules.max_crawl_delay, parallel=PARALLEL)
+
+
+async def _head_raster_all(
+    blocks: Sequence[DueBlock], rows: Mapping[str, ConvertRow], profiles: Mapping[str, DisplayProfile],
+    rules: DisplayRules, open_gateway: OpenGateway, hosts: Mapping[str, HostLimit], deadline: float,
+    clock: Callable[[], float],
+) -> dict[str, Draft | Note]:
+    """The ``HEAD`` of the files of the due raster blocks, one connection per host 1 s apart like a probe (A14 §5.4)."""
+    profile = profiles.get("raster-file")
+    if profile is None or not blocks:
+        return {}
+    policy = display_policy(frozenset(b.host for b in blocks), hosts, probe=True, max_bytes=profile.max_bytes)
+    async with open_gateway(policy) as gateway:
+        return await head_rasters(blocks, rows, labelled("file", gateway_fetch(gateway, "file")), rules=rules,
+                                  deadline=deadline, clock=clock, crawl_delay=lambda host: _crawl_delay(gateway, host),
                                   max_crawl_delay=rules.max_crawl_delay, parallel=PARALLEL)
 
 
@@ -696,9 +715,23 @@ def run_display(
             if row is not None and row.status == "failed" and block.dataset_id in checks:
                 for item in row.detail:
                     run.note_details[(block.profile, row.reason or "import_failed", item)] += 1
-        # Raster blocks wait for the verdict of their job; nothing is asked of the source (A14 F4).
+        # Raster blocks: one HEAD each like the vector files, then the verdict of their job (A14 F4, §5.4).
         raster_blocks = [block for block in blocks if block.address.kind is DisplayKind.RASTER]
-        checks.update(check_rasters(raster_blocks, read_converts(conn, [b.dataset_id for b in raster_blocks])))
+        converts = read_converts(conn, [block.dataset_id for block in raster_blocks])
+        raster_heads = asyncio.run(_head_raster_all(
+            [b for b in raster_blocks if raster_needs_head(b, converts.get(b.dataset_id))], converts, profiles, rules,
+            open_gateway, hosts, deadline, clock))
+        raster_checks, raster_takes, raster_actions = check_rasters(conn, raster_blocks, raster_heads, converts,
+                                                                    retry_days=rules.retry_days)
+        checks.update(raster_checks)
+        run.converts.update(raster_actions)
+        if waiting := held_converts(conn):
+            run.converts[("all", "store_full")] = waiting
+        for block in raster_blocks:
+            row = converts.get(block.dataset_id)
+            if row is not None and row.status == "failed" and block.dataset_id in checks:
+                for item in row.detail:
+                    run.note_details[(block.profile, row.reason or "convert_failed", item)] += 1
         checks.update(asyncio.run(_check_all([block for block in blocks if not _from_job(block)],
                                              frozenset(), rules, open_gateway, hosts, deadline, clock, refused)))
         by_id = {block.dataset_id: block for block in blocks}
@@ -724,6 +757,7 @@ def run_display(
         run.groups = guard_checks(conn, started, rules)
         # A passed import goes into its block only now, and only where the guard did not hold its result (A4).
         run.imports["taken"] += take_passed(conn, takes, started)
+        run.converts.update(take_passed_rasters(conn, raster_takes, started))
         run.hidden, run.restored = apply_rechecks(conn, started)
         wms = profiles.get("map-wms")
         if wms is not None:

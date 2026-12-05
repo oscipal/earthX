@@ -5,7 +5,8 @@ its own, one connection that listens for the wake-up call, and one for the sweep
 clean-up: with the default two slots, four connections. With ``pyramids`` it holds one more thread, ``overview``, with
 a connection of its own: it builds overview pyramids in a child and is no slot (:mod:`earthx.jobs.overview_builder`).
 With ``display`` it holds one more, ``display``, for the vector imports of the display way
-(:mod:`earthx.jobs.display_import`). A slot picks up a run, writes the recipe into a work directory, starts a child
+(:mod:`earthx.jobs.display_import`), and with ``raster`` one more, ``display-convert``, for the raster copies of the same
+way (:mod:`earthx.jobs.display_convert`). A slot picks up a run, writes the recipe into a work directory, starts a child
 through ``get_context("spawn")``, and then only watches: it reads the pipe, renews the lease, writes the progress,
 passes on a cancel, and decides from what the child said, or did not say, how the run ends.
 
@@ -60,6 +61,8 @@ import psycopg
 from earthx.jobs import overview_upkeep, overviews, queue
 from earthx.jobs.cleanup import cleanup
 from earthx.jobs.config import WorkerConfig
+from earthx.jobs.display_convert import WORKDIR as CONVERT_WORKDIR
+from earthx.jobs.display_convert import DisplayConverter
 from earthx.jobs.display_import import WORKDIR as DISPLAY_WORKDIR
 from earthx.jobs.display_import import DisplayImporter
 from earthx.jobs.entry import ChildTarget
@@ -127,6 +130,8 @@ class Supervisor:
         source_limits: Mapping[str, HostTurns] | None = None,
         display: bool = False,
         display_target: Callable[[str, Any], None] | None = None,
+        raster: bool = False,
+        raster_target: Callable[[str, Any], None] | None = None,
     ) -> None:
         self.config = config
         self.store = store
@@ -168,6 +173,22 @@ class Supervisor:
             if display
             else None
         )
+        #: The raster copies of the display way (A14): they need no tool of the image but the raster libraries every
+        #: worker carries, so they do not wait for the tools of the vector imports.
+        self._display_converter = (
+            DisplayConverter(
+                config,
+                store,
+                name=self.name,
+                context=self._context,
+                stopping=self._stopping,
+                connect=self._connect,
+                database_ok=self._database_ok,
+                target=raster_target,
+            )
+            if raster
+            else None
+        )
         self._wakes = [threading.Event() for _ in range(config.slots)]
         self._threads: list[threading.Thread] = []
         self._last_database_ok = 0.0
@@ -194,6 +215,10 @@ class Supervisor:
         if self._display_importer is not None:
             # Like the pyramid: an import takes up to half an hour and must not hold a slot of the users' runs.
             self._threads.append(threading.Thread(target=self._display_importer.run, name="display", daemon=True))
+        if self._display_converter is not None:
+            self._threads.append(
+                threading.Thread(target=self._display_converter.run, name="display-convert", daemon=True)
+            )
         for thread in self._threads:
             thread.start()
         self._started = True
@@ -236,7 +261,7 @@ class Supervisor:
         root = self.config.workdir
         root.mkdir(parents=True, exist_ok=True)
         for entry in root.iterdir():
-            ours = _RUN_DIRECTORY.match(entry.name) or entry.name in (OVERVIEW_WORKDIR, DISPLAY_WORKDIR)
+            ours = _RUN_DIRECTORY.match(entry.name) or entry.name in (OVERVIEW_WORKDIR, DISPLAY_WORKDIR, CONVERT_WORKDIR)
             if ours and entry.is_dir() and not entry.is_symlink():
                 shutil.rmtree(entry, ignore_errors=True)
 

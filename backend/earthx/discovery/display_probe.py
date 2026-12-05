@@ -4,7 +4,7 @@
 :data:`PROBES` holds per display profile how its resource is probed through ``gateway`` (capabilities, header, size):
 ``map-wms`` and ``map-wmts`` read the capabilities of the service (A3, ``discovery.map_capabilities``); ``vector-file``
 asks the file for its size and version with a ``HEAD`` (A4, :func:`probe_vector_file`); ``raster-file`` asks the same and
-reads the first 16 KB (A14, :func:`probe_raster_file`); A4b adds ``vector-service``, A9 ``map-ogcapi``. A profile without
+reads the first 16 KB (A14, :func:`probe_raster_file`; the recheck is :func:`head_raster_file`); A4b adds ``vector-service``, A9 ``map-ogcapi``. A profile without
 a probe only recognises and counts (abort rule 16, A2 plan F5).
 
 A probe returns a :class:`Draft` (the block, in ``display_review`` until the check and the approval) or a :class:`Note`
@@ -32,6 +32,7 @@ __all__ = [
     "Note",
     "Probe",
     "RasterDraft",
+    "head_raster_file",
     "probe_raster_file",
     "probe_vector_file",
     "vector_version",
@@ -219,6 +220,70 @@ def _signature(body: bytes, partial: bool, size: int | None, *, large: bool = Fa
     return Note("not_raster", ("unknown",))
 
 
+async def _head_of(href: str, fetch: Fetch, limit: int) -> tuple[dict[str, str], int | None] | Note:
+    """The ``HEAD`` of a raster file, as both :func:`probe_raster_file` and :func:`head_raster_file` read it: its headers
+    in lower case (none from a server without ``HEAD``) and the size it named, or the note it already decides."""
+    head = await fetch(href, head=True)
+    headers = {name.lower(): value for name, value in head.headers.items()}
+    if head.status in _NO_HEAD:
+        headers = {}
+    elif head.status != 200:
+        return Note(f"http_{head.status}")
+    if headers and (note := _not_raster(_media_type(head.content_type or headers.get("content-type")))):
+        return note
+    size = _total(headers, 200)
+    if size is not None and size > limit and not _readable(href):
+        return Note("too_large")
+    return headers, size
+
+
+def _readable(href: str) -> bool:
+    """Whether GDAL may read the file in place: only addresses ending in `.tif`/`.tiff`
+    (`gateway.gdal.ALLOWED_EXTENSIONS`); a COG behind `.php` is copied."""
+    return href.split("#", 1)[0].split("?", 1)[0].lower().endswith((".tif", ".tiff"))
+
+
+def _raster_version(href: str, headers: Mapping[str, str], size: int | None) -> str:
+    """The version of a raster file: as :func:`vector_version`, with the size the whole file has."""
+    return vector_version(href, {"etag": headers.get("etag", ""), "last-modified": headers.get("last-modified", ""),
+                                 "content-length": "" if size is None else str(size)})
+
+
+async def _probe_raster(
+    href: str, fetch: Fetch, limit: int, last: RasterDraft | None = None, last_version: str | None = None
+) -> Draft | Note:
+    """The probe of a raster file; with ``last`` (the way and format of an earlier job) and the version of that job, a
+    ``HEAD`` that named a size and the same version is all it asks. Another version is another file: probed whole."""
+    head = await _head_of(href, fetch, limit)
+    if isinstance(head, Note):
+        return head
+    headers, size = head
+    if last is not None and headers and size is not None and size <= limit:
+        version = _raster_version(href, headers, size)
+        if version == last_version:
+            # The same file: the way and format of its job hold, and the version is all that is wanted here. A file
+            # over the limit is probed whole: it stays only if it is still read in place with overviews (F4).
+            return Draft(BlockAddress(DisplayKind.RASTER, href, version, legend="style"),
+                         raster=RasterDraft(last.mode, last.format, size))
+    answer = await fetch(href, first=HEAD_BYTES)
+    if answer.status not in (200, 206):
+        return Note(f"http_{answer.status}")
+    got = {name.lower(): value for name, value in answer.headers.items()}
+    if not headers and (note := _not_raster(_media_type(answer.content_type or got.get("content-type")))):
+        return note
+    # Without a size in the ``HEAD``: the total of a ``206``, or the length of a whole ``200`` (a server without
+    # ``HEAD`` and ``Range``), so that the limit, the order (F13) and the version see the same size on every road.
+    size = size if size is not None else _total(got, answer.status)
+    large = size is not None and size > limit
+    found = _signature(answer.body[:HEAD_BYTES], answer.status == 206 and _readable(href), size, large=large)
+    if large and not (isinstance(found, RasterDraft) and found.mode == "direct"):
+        return Note("too_large")
+    if isinstance(found, Note):
+        return found
+    return Draft(BlockAddress(DisplayKind.RASTER, href, _raster_version(href, headers or got, size), legend="style"),
+                 raster=found)
+
+
 async def probe_raster_file(
     resource: Mapping[str, Any], profile: DisplayProfile, fetch: Fetch, *, rules: DisplayRules | None = None
 ) -> Draft | Note:
@@ -231,41 +296,21 @@ async def probe_raster_file(
     holds for copies: a file over it is read directly if it may be and has internal overviews, else it is
     ``too_large`` (F4)."""
     limit = (rules or DisplayRules(paid_offer=False)).max_raster_bytes
-    href = str(resource.get("href") or "").strip()
-    head = await fetch(href, head=True)
-    headers = {name.lower(): value for name, value in head.headers.items()}
-    if head.status in _NO_HEAD:
-        headers = {}
-    elif head.status != 200:
-        return Note(f"http_{head.status}")
-    if headers and (note := _not_raster(_media_type(head.content_type or headers.get("content-type")))):
-        return note
-    # GDAL reads in place only addresses ending in `.tif`/`.tiff` (`gateway.gdal.ALLOWED_EXTENSIONS`): a COG behind
-    # `.php` is copied.
-    path = href.split("#", 1)[0].split("?", 1)[0].lower()
-    readable = path.endswith((".tif", ".tiff"))
-    size = _total(headers, 200)
-    if size is not None and size > limit and not readable:
-        return Note("too_large")
-    answer = await fetch(href, first=HEAD_BYTES)
-    if answer.status not in (200, 206):
-        return Note(f"http_{answer.status}")
-    got = {name.lower(): value for name, value in answer.headers.items()}
-    if not headers and (note := _not_raster(_media_type(answer.content_type or got.get("content-type")))):
-        return note
-    # Without a size in the ``HEAD``: the total of a ``206``, or the length of a whole ``200`` (a server without
-    # ``HEAD`` and ``Range``), so that the limit, the order (F13) and the version see the same size on every road.
-    size = size if size is not None else _total(got, answer.status)
-    large = size is not None and size > limit
-    found = _signature(answer.body[:HEAD_BYTES], answer.status == 206 and readable, size, large=large)
-    if large and not (isinstance(found, RasterDraft) and found.mode == "direct"):
-        return Note("too_large")
-    if isinstance(found, Note):
-        return found
-    named = headers or got
-    version = vector_version(href, {"etag": named.get("etag", ""), "last-modified": named.get("last-modified", ""),
-                                    "content-length": "" if size is None else str(size)})
-    return Draft(BlockAddress(DisplayKind.RASTER, href, version, legend="style"), raster=found)
+    return await _probe_raster(str(resource.get("href") or "").strip(), fetch, limit)
+
+
+async def head_raster_file(
+    resource: Mapping[str, Any], fetch: Fetch, *, rules: DisplayRules | None = None, last: RasterDraft | None = None,
+    last_version: str | None = None,
+) -> Draft | Note:
+    """The recheck of a raster file (A14 §5.4): one ``HEAD``, and the version :func:`probe_raster_file` would compute
+    from it, with the way and format of ``last`` (the last job of the block) and the size the ``HEAD`` named, where that
+    version is ``last_version``; or the note the ``HEAD`` decides (``http_<status>``, ``landing_page``, ``not_raster``,
+    ``too_large``). A file of another version may have another way and format (a COG that became strips): the whole
+    probe runs, as without ``last``, from a server that takes no ``HEAD`` and from one whose ``HEAD`` names no size, where
+    a ``HEAD`` alone cannot give the same version, and for a file over the limit, which must show its overviews (F4)."""
+    limit = (rules or DisplayRules(paid_offer=False)).max_raster_bytes
+    return await _probe_raster(str(resource.get("href") or "").strip(), fetch, limit, last, last_version)
 
 
 #: Per display profile, its probe.

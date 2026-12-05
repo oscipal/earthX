@@ -269,6 +269,12 @@ _DUE = """
                   SELECT 1 FROM public.earthx_display_import i
                   WHERE i.dataset_id = d.dataset_id AND i.status = 'done' AND i.outcome = 'passed'
                     AND i.checked_at < %(now)s - make_interval(days => %(confirm)s)
+                    AND (i.confirmed_at IS NULL OR i.confirmed_at <= i.checked_at)))
+              -- The same for the copy of a raster block (A14 §4.4); a direct block has no files.
+              OR (d.kind = 'raster' AND EXISTS (
+                  SELECT 1 FROM public.earthx_display_convert i
+                  WHERE i.dataset_id = d.dataset_id AND i.status = 'done' AND i.mode = 'convert'
+                    AND i.outcome = 'passed' AND i.checked_at < %(now)s - make_interval(days => %(confirm)s)
                     AND (i.confirmed_at IS NULL OR i.confirmed_at <= i.checked_at)))))
         -- What waits for an approval: every run, unless its last failure waits its days or came max_attempts times
         -- (abort rule 17: then only with a new version, which only a new probe brings, or pin), or Otto revoked or

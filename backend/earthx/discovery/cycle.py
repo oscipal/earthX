@@ -487,9 +487,9 @@ def _info_section(display: Mapping[str, Any]) -> list[str]:
 
 
 def _raster_section(display: Mapping[str, Any]) -> list[str]:
-    """The section "Raster" of ``anzeige.md`` (A14 §5.2, §5.4): jobs by way and answer, size classes by the ``HEAD``,
-    pages and other files behind a raster resource per host."""
-    lines = ["", "## Raster: Aufträge je Weg (direct, convert) und Antwort", ""]
+    """The section "Raster" of ``anzeige.md`` (A14 §5.2, §5.4): jobs by way and answer (``requested``, ``confirmed``,
+    ``kept``, ``taken``), size classes by the ``HEAD``, pages and other files behind a raster resource per host."""
+    lines = ["", "## Raster: Aufträge je Weg (direct, convert) und Antwort (all store_full: wartet auf Platz)", ""]
     lines += [f"- {m} {a}: {n}" for m, a, n in display.get("converts") or []] or ["- keine"]
     lines += ["", "## Raster: Größe laut HEAD je Weg", ""]
     lines += [f"- {m} {c}: {n}" for m, c, n in display.get("raster_sizes") or []] or ["- keine"]
