@@ -1,0 +1,20 @@
+# Retention of the harvest outputs (M6-22, docs/plans/m6/m6-22-frist-harvest-ausgaben.md; docs/betrieb.md §14). Started
+# by earthx-harvest-prune.timer; installed by deploy/setup.sh. Runs as earthx, which owns the outputs. The script comes
+# from the checkout of the operation. It skips itself while a harvest run or a deploy holds a lock (exit 0).
+[Unit]
+Description=EarthX retention of the harvest outputs
+Documentation=file:///srv/earthx/betrieb/docs/betrieb.md
+
+[Service]
+Type=oneshot
+User=earthx
+Group=earthx
+UMask=0027
+ExecStart=/srv/earthx/betrieb/deploy/harvest-prune.sh
+SyslogIdentifier=earthx-harvest-prune
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=1h
+PrivateTmp=yes
+NoNewPrivileges=yes
+ProtectSystem=full
