@@ -1,6 +1,6 @@
 # M6-16 — Logs ohne Kennungen, Fristen
 
-**Stand:** 05.12.2026, **Fassung 1 (Rückfragen L1–L9 in §8).** Gebaut wird erst nach den Antworten.
+**Stand:** 05.12.2026, **Fassung 1 (Rückfragen L1–L9 in §8)**, Draft-PR [#526](https://github.com/oscipal/earthX/pull/526). Gebaut wird erst nach den Antworten.
 **Aufgabe:** M6-16 laut `docs/plans/m6/m6-server-und-konten.md` §6, erweitert um die Befunde E1–E4, E6, E9 aus `docs/plans/m6/m6-14-datenschutz.md` §6 und die Zeile M6-16 in `docs/adr/0043-identitaet-und-konten.md` §10. **Stufe B**, höchstens zwei Draft-PRs auf `claude/`-Branches.
 **Grundlage:**
 - `m6-14-datenschutz.md`: §1a (D1, D2, D4, Zusatz), §2 (P1–P7, P15, P16, P20, P21), §6 (E1–E4, E6, E9).
@@ -183,10 +183,10 @@ Schätzung: rund 150 Zeilen Code, 250 Zeilen Tests.
 
 ## 7. Prüflauf für Otto (nach dem Bau von PR 1)
 
-Startet die Prüfung des Proxys aus `check.sh` im gepinnten Caddy-Image ohne Netz; seit PR 1 vergleicht sie die Zeilen des Access-Logs mit `deploy/proxy/log-paths.txt`. Die Ausgabe enthält nur `ok`/`FEHLER` je Prüfung, keine Adresse. Regeln: `docs/lokale-pruefung.md`. Aufruf (die PR-Nummer trage ich nach dem Öffnen ein):
+Startet die Prüfung des Proxys aus `check.sh` im gepinnten Caddy-Image ohne Netz; seit PR 1 vergleicht sie die Zeilen des Access-Logs mit `deploy/proxy/log-paths.txt`. Die Ausgabe enthält nur `ok`/`FEHLER` je Prüfung, keine Adresse. Regeln: `docs/lokale-pruefung.md`. Aufruf:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr <PR> -Name m6-16-proxy-log
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 526 -Name m6-16-proxy-log
 ```
 
 <!-- local-check:m6-16-proxy-log -->
