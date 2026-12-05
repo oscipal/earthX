@@ -1,0 +1,128 @@
+# The probe of Keycloak (M6-17a; docs/plans/m6/m6-17a-idp-betrieb.md §5; adr/0043 §13): a throwaway project on Otto's
+# computer, started by the local check m6-17a-probe-start and removed with its volumes by m6-17a-probe-end.
+#
+# Its own project name, its own ports on 127.0.0.1 only, Mailpit instead of the relay; no file, volume or network of
+# the local stack. The block copies deploy/auth and the Caddyfile to $out and starts from there, so the project keeps
+# running after the script has gone back to its branch; it writes throwaway secrets to probe-secrets/ beside this file
+# there. Keycloak, Postgres and the proxy sit on the internal network `probe` alone, without a way out; the proxy and
+# Mailpit also on `front`, for their ports. The proxy runs the real Caddyfile on http://localhost:18080 (a secure
+# context for passkeys without a certificate), with Basic Auth probe/probe as in front of the server until M6-12.
+name: earthx-auth-probe
+
+services:
+  postgres:
+    image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
+    environment:
+      POSTGRES_USER: earthx
+      POSTGRES_DB: earthx
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres-password
+    volumes:
+      - ./db.sh:/earthx/db.sh:ro
+    secrets:
+      - source: probe-postgres
+        target: /run/secrets/postgres-password
+      - source: probe-auth-db
+        target: /run/secrets/auth-db-password
+    networks: [probe]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-q", "-U", "earthx", "-d", "earthx"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # As in compose.prod.yaml, but the public name is http://localhost:18080 and no port is published: the block works
+  # in the container with kcadm.
+  auth:
+    image: quay.io/keycloak/keycloak:26.8.2
+    user: "0"
+    entrypoint: ["bash", "/earthx/start.sh"]
+    environment:
+      KC_DB: postgres
+      KC_DB_URL_HOST: postgres
+      KC_DB_URL_DATABASE: keycloak
+      KC_DB_USERNAME: keycloak
+      KC_HTTP_ENABLED: "true"
+      KC_HTTP_RELATIVE_PATH: /auth
+      KC_HTTP_MANAGEMENT_RELATIVE_PATH: /
+      KC_HOSTNAME: http://localhost:18080/auth
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_PROXY_HEADERS: xforwarded
+      KC_HEALTH_ENABLED: "true"
+      KC_VAULT: file
+      KC_VAULT_DIR: /run/secrets/auth-vault
+      KC_LOG_CONSOLE_OUTPUT: json
+      KC_BOOTSTRAP_ADMIN_USERNAME: bootstrap-admin
+      EARTHX_DOMAIN: localhost:18080
+      EARTHX_PUBLIC_NAME: Probe.Name
+    volumes:
+      - ./start.sh:/earthx/start.sh:ro
+      - ./realm:/opt/keycloak/data/import:ro
+      - ./blacklist:/opt/keycloak/data/password-blacklists:ro
+      - ./theme/earthx:/opt/keycloak/themes/earthx:ro
+      - ./probe:/probe:ro
+    tmpfs:
+      - /run/earthx-kc:mode=0700
+    secrets:
+      - source: probe-auth-db
+        target: /run/secrets/auth-db-password
+      - source: probe-auth-admin
+        target: /run/secrets/auth-admin-password
+      - source: probe-auth-smtp
+        target: /run/secrets/auth-vault/earthx_smtp__password
+    networks: [probe]
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && while IFS= read -r line <&3; do [[ $$line == *UP* ]] && exit 0; done; exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 240s
+    depends_on:
+      postgres:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits: {memory: 2g, cpus: "2"}
+
+  proxy:
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    ports:
+      - "127.0.0.1:18080:18080"
+    environment:
+      EARTHX_DOMAIN: http://localhost:18080
+      EARTHX_ACME_CA: https://acme-staging-v02.api.letsencrypt.org/directory
+      S3_PUBLIC_ENDPOINT: https://fsn1.your-objectstorage.com
+      EARTHX_PUBLIC_NAME: Probe.Name
+      EARTHX_CRAWLER_AGENT: ProbeToken
+      EARTHX_CONTACT: contact@probe.invalid
+      EARTHX_SERVER_NAME: server.probe.invalid
+    volumes:
+      - ../proxy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./probe:/probe:ro
+    secrets:
+      - source: probe-basic-auth
+        target: /run/secrets/proxy-basic-auth
+    networks: [probe, front]
+
+  # The mail catcher in place of the relay: SMTP on 1025 for Keycloak, its web page and API on 127.0.0.1:18025.
+  mailpit:
+    image: axllent/mailpit:v1.34.1@sha256:1c0beb8db617aa61841cfcbb166529a6c246f606059038e3b0bf08d609fbfb3d
+    ports:
+      - "127.0.0.1:18025:8025"
+    networks: [probe, front]
+
+networks:
+  probe:
+    internal: true
+  front: {}
+
+secrets:
+  probe-postgres:
+    file: ./probe-secrets/postgres_password
+  probe-auth-db:
+    file: ./probe-secrets/auth_db_password
+  probe-auth-admin:
+    file: ./probe-secrets/auth_admin_password
+  probe-auth-smtp:
+    file: ./probe-secrets/auth_smtp_password
+  probe-basic-auth:
+    file: ./probe-secrets/proxy_basic_auth

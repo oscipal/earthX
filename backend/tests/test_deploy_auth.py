@@ -341,3 +341,37 @@ def test_the_blacklist_is_the_one_of_seclists_and_named_in_the_policy() -> None:
     assert f"passwordBlacklist({BLACKLIST.name})" in REALM["passwordPolicy"]
     compose = (ROOT / "compose.prod.yaml").read_text(encoding="utf-8")
     assert "./deploy/auth/blacklist:/opt/keycloak/data/password-blacklists:ro" in compose
+
+
+
+# --- update path (K9 = 2) -------------------------------------------------------------------------------------------
+
+DEPENDABOT = ROOT / ".github" / "dependabot.yml"
+WATCHED = re.compile(r"^\s+image: (quay\.io/keycloak/keycloak|caddy):", re.M)
+
+
+def _dependabot_update() -> dict[str, Any]:
+    import yaml
+
+    config = yaml.safe_load(DEPENDABOT.read_text(encoding="utf-8"))
+    assert config["version"] == 2
+    [update] = config["updates"]
+    return update
+
+
+def test_dependabot_watches_only_keycloak_and_caddy_in_the_compose_files() -> None:
+    update = _dependabot_update()
+    assert update["package-ecosystem"] == "docker-compose"
+    assert update["schedule"]["interval"] == "daily"
+    assert [a["dependency-name"] for a in update["allow"]] == ["*keycloak/keycloak", "caddy"]
+    assert "registries" not in update, "both registries are public"
+
+
+def test_dependabot_reads_every_compose_file_that_names_keycloak_or_caddy() -> None:
+    named = {
+        "/" + path.parent.relative_to(ROOT).as_posix().removeprefix(".")
+        for path in [*ROOT.glob("*.y*ml"), *ROOT.glob("deploy/**/*.y*ml")]
+        if WATCHED.search(path.read_text(encoding="utf-8"))
+    }
+    assert named == {"/", "/deploy/auth", "/deploy/proxy"}
+    assert sorted(_dependabot_update()["directories"]) == sorted(named)
