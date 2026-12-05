@@ -190,6 +190,7 @@ Zum Start nur eigene Konten (Otto, Runde 2). Die Stufen kommen je als eigene Auf
 - Keycloak führt Passkeys seit 26.4 als unterstützt, mit passwortlosem Login und Vorschlag im Formular (Conditional UI) [P\*]. Bei A1 hängen Passkeys an `EARTHX_DOMAIN` und überleben einen Wechsel der Software, bei D an der Domain des Anbieters.
 - **Entschieden (I3 = 1) [A]:** Passkeys **ab dem Start als freiwilliger Weg**: nach der Registrierung mit Passwort kann man in der Konto-Konsole einen Passkey anlegen und sich danach ohne Passwort anmelden. Kein Zwang, weil nicht jedes Gerät sie kann. Für die Rolle `operator` **Pflicht**: Passkey oder TOTP als zweiter Faktor.
 - Passkey **statt** Passwort bei der Registrierung (ohne Passwort) erst später, wenn sich der freiwillige Weg bewährt hat.
+- **Nachtrag M6-17a (05.12.2026, F6 = 1):** „Registrierung mit Passwort“ heißt: Das Formular fragt nur die E-Mail; das Passwort setzt man nach dem Link der Bestätigungsmail, mit derselben Richtlinie. So macht es Keycloak 26 mit `verifyEmail`; kein Konto hat ein Passwort vor bestätigter Adresse.
 
 ### 4.7 Empfehlung und Entscheidung (I1 = 1)
 
@@ -615,6 +616,7 @@ Gebaut in M6-17a (= PR 0 aus §10; Plan `docs/plans/m6/m6-17a-idp-betrieb.md`, A
 - **SMTP:** nicht in der Realm-Datei; Otto trägt das Relay in Phase P8 der Go-Live-Anleitung ein (`docs/go-live.md`).
 - **Ausgang (I13; F4 = 1, Otto 05.12.2026):** dazu UDP und TCP 53 nur zu den Resolvern des Servers, aus der Konfiguration des Rechners, solange eine Adresse des Relays erlaubt ist (`KLAERUNGEN.md` B8, Nachtrag 05.12.2026).
 - **Update von Keycloak (F5 = 1):** `release.sh` sichert vor jedem Wechsel des Images die Datenbank `keycloak` lokal (höchstens zwei Dumps, 14 Tage); der Rückweg lässt `auth` auf seinem Image. Rückweg nach einem fehlerhaften Update: Image zurück plus diesen Dump (`docs/betrieb.md` §4.2).
+- **Registrierung (F6 = 1):** Passwort erst nach der Bestätigung der Adresse (§4.6, Nachtrag).
 
 ## 14. Quellen
 
