@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { ATTRIBUTE_PAGE_SIZE, attributePage, attributeRows, attributeText, featureLines, type AttributeRow } from './featureAttributes';
+import { ATTRIBUTE_PAGE_SIZE, attributePage, attributeRows, attributeText, featureLines, headedPage, headedPages, type AttributeRow } from './featureAttributes';
 
 const rows = (n: number): AttributeRow[] => Array.from({ length: n }, (_, i) => ({ name: `n${i + 1}`, value: `v${i + 1}` }));
 
@@ -81,11 +81,56 @@ describe('the lines of the features of a WMS (A13, F4)', () => {
     ]);
   });
 
-  it('are none for no feature, and page like rows', () => {
+  it('are none for no feature', () => {
     expect(featureLines([])).toEqual([]);
-    const lines = featureLines([{ layer: 'A', rows: rows(14) }]);
-    expect(lines).toHaveLength(15);
-    expect(attributePage(lines, 1).rows).toHaveLength(3);
-    expect(attributePage(lines, 0).rows[0].head).toBe(true);
+    expect(featureLines([{ layer: 'A', rows: rows(14) }])).toHaveLength(15);
+  });
+});
+
+describe('the pages of lines with heads (A13, F18)', () => {
+  const names = (page: readonly { name: string; head?: true }[]) => page.map((line) => (line.head ? `[${line.name}]` : line.name));
+  const lines = (...sizes: number[]) => featureLines(sizes.map((n, i) => ({ layer: `F${i + 1}`, rows: rows(n) })));
+
+  it('repeat the head of a feature on the page that goes on with it', () => {
+    const pages = headedPages(lines(14), 12);
+    expect(pages).toHaveLength(2);
+    expect(pages[0]).toHaveLength(12);
+    expect(names(pages[1])).toEqual(['[F1]', 'n12', 'n13', 'n14']);
+  });
+
+  it('keep a head from ending a page: it goes to the next page with its rows', () => {
+    const pages = headedPages(lines(10, 3), 12);
+    expect(names(pages[0])).toHaveLength(11);
+    expect(pages[0].at(-1)!.head).toBeUndefined();
+    expect(names(pages[1])[0]).toBe('[F2]');
+    expect(pages[1]).toHaveLength(4);
+  });
+
+  it('put a head and at least one row on every page, whatever the size', () => {
+    for (const size of [0, 1, 2, 3, 5]) {
+      for (const page of headedPages(lines(4, 1, 3), size)) {
+        expect(page[0].head).toBe(true);
+        expect(page.at(-1)!.head).toBeUndefined();
+        expect(page.length).toBeLessThanOrEqual(Math.max(2, size));
+      }
+    }
+  });
+
+  it('lose no row and repeat none that is not a head', () => {
+    const all = lines(14, 1, 7);
+    const rowsOf = headedPages(all, 5).flat().filter((line) => !line.head);
+    expect(rowsOf).toEqual(all.filter((line) => !line.head));
+  });
+
+  it('are one empty page for no line, and a page out of range is the nearest', () => {
+    expect(headedPages([], 12)).toEqual([[]]);
+    expect(headedPage(lines(14), 99, 12)).toMatchObject({ page: 1, pages: 2 });
+    expect(headedPage(lines(14), -1, 12).page).toBe(0);
+    expect(headedPage(lines(14), Number.NaN, 12).page).toBe(0);
+  });
+
+  it('page lines without heads like plain rows, down to one row', () => {
+    expect(headedPages(rows(5), 1)).toHaveLength(5);
+    expect(headedPages(rows(13), 12)).toHaveLength(2);
   });
 });

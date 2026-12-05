@@ -79,15 +79,18 @@ describe('the attributes of a WMS in the settings bar', () => {
     expect(heads()).toEqual(['Feature 1']);
   });
 
-  it('pages the heads and the rows together, 12 lines at a time', () => {
+  it('pages the heads and the rows together, 12 lines at a time, a head again where a feature goes on, never a head alone at the end', () => {
     answer({ kind: 'features', features: [feature('First', 14), feature('Second', 14)] });
     expect(bar()!.querySelectorAll('.attr-rows li')).toHaveLength(12);
     expect(range()).toBe('1 / 3');
     click(bar()!.querySelector('.attr-pages [aria-label="Next page"]')!);
     expect(range()).toBe('2 / 3');
+    expect(heads()).toEqual(['First', 'Second']);
+    expect(bar()!.querySelectorAll('.attr-rows li')).toHaveLength(12);
     click(bar()!.querySelector('.attr-pages [aria-label="Next page"]')!);
-    expect(bar()!.querySelectorAll('.attr-rows li')).toHaveLength(6);
     expect(range()).toBe('3 / 3');
+    expect(heads()).toEqual(['Second']);
+    expect(bar()!.querySelectorAll('.attr-rows li')).toHaveLength(8);
   });
 
   it('shows a value as text, never as markup, and a link as text', () => {
@@ -124,8 +127,8 @@ describe('a WMS that gives no rows', () => {
     expect(bar()!.querySelector('.vc-title')!.textContent).toBe('Map rivers');
   });
 
-  it('says the source gave no attributes, with "Retry", which asks the same place again', () => {
-    answer({ kind: 'unavailable' });
+  it('says a refusing source gave no attributes, with "Retry", which asks the same place again', () => {
+    answer({ kind: 'refused' });
     const state = bar()!.querySelector('.attr-state')!;
     expect(state.querySelector('.error')!.textContent).toBe('The source gave no attributes');
     expect(state.querySelector('.error')!.getAttribute('role')).toBe('alert');
@@ -137,6 +140,15 @@ describe('a WMS that gives no rows', () => {
     expect(useAppStore.getState().imageAsk).toMatchObject({ layerId: 'L1', place });
     vi.advanceTimersByTime(INFO_MIN_GAP_MS);
     expect(fetch).toHaveBeenCalledWith('/listed/rivers/info/9/1/2/3/4', expect.anything());
+  });
+
+  it('says the attributes could not be loaded where the network or the answer failed, with "Retry"', () => {
+    answer({ kind: 'unavailable' });
+    const state = bar()!.querySelector('.attr-state')!;
+    expect(state.querySelector('.error')!.textContent).toBe('Attributes could not be loaded');
+    expect(state.querySelector('.error')!.getAttribute('role')).toBe('alert');
+    expect(retryButton()).toBeDefined();
+    expect(retryButton()!.getAttribute('aria-disabled')).toBeNull();
   });
 
   it('locks "Retry" of a busy source with the reason until the time it named has passed', () => {
@@ -171,7 +183,7 @@ describe('a WMS that gives no rows', () => {
   });
 
   it('closes with the red x in each state', () => {
-    for (const kind of ['empty', 'unavailable', 'gone'] as const) {
+    for (const kind of ['empty', 'refused', 'unavailable', 'gone'] as const) {
       answer({ kind });
       click(bar()!.querySelector('.close-x')!);
       expect(bar()).toBeNull();

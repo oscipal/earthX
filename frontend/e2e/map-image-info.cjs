@@ -4,10 +4,11 @@
 //   - a click on the picture does not ask the route once, 500 ms or more after the click, for the tile the map drew there (a tile the map asked of the source
 //     of the picture itself, at the level it asked) and the pixel under the pointer (computed here again from the point under the pointer);
 //   - the answer does not open the settings bar with the section "Attributes": a head for each feature, its rows as text (markup stays text), the pages
-//     "n / n" of at most 12 lines, the arrows turning through all of them, or the bar scrolls or leaves the window;
+//     "n / n" of at most 12 lines, each starting with a head (repeated where a feature goes on) and none ending with one, the arrows turning through all of them, or the bar scrolls or leaves the window;
 //   - "Loading data" does not stand in the status line while a slow answer is awaited;
 //   - nothing at the place does not say "No features at this point …", a source that gave nothing (`502`) does not say "The source gave no attributes" with
-//     a "Retry" that asks the same tile and pixel again, a busy source (`429`, `Retry-After: 2`) does not lock "Retry" with the reason for about two
+//     a "Retry" that asks the same tile and pixel again, a network that failed, an answer of no shape or another status (`503`) does not say "Attributes
+//     could not be loaded" with a "Retry", a busy source (`429`, `Retry-After: 2`) does not lock "Retry" with the reason for about two
 //     seconds, or a WMS that is gone (`410`) does not say "This WMS is no longer available" without "Retry";
 //   - three clicks within a third of a second ask more than once, or the question is not the one of the last click; a double click asks at all;
 //   - a click on a picture of the tier `display_unmodified` or of an entry without `info` asks, or hides the picture below it from the click;
@@ -163,6 +164,9 @@ async function run(browser, theme, viewport, problems, shown) {
       if (mode === 'slow') await new Promise((resolve) => setTimeout(resolve, 1500));
       if (mode === 'empty') return json({ features: [] });
       if (mode === 'nothing') return r.fulfill({ status: 502, body: '' });
+      if (mode === 'broken') return r.abort('connectionreset');
+      if (mode === 'shape') return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ features: 'none' }) });
+      if (mode === 'down') return r.fulfill({ status: 503, body: '' });
       if (mode === 'busy') return r.fulfill({ status: 429, headers: { 'retry-after': '2' }, body: '' });
       if (mode === 'gone') return r.fulfill({ status: 410, body: '' });
       return r.fulfill({ status: 200, contentType: 'application/json', headers: { 'cache-control': 'private, no-cache', 'x-earthx-source': 'service' }, body: JSON.stringify(ROWS) });
@@ -233,27 +237,47 @@ async function run(browser, theme, viewport, problems, shown) {
   // --- the answer in the settings bar ---
   if (!(await barOpen())) problems.push('the answer did not open the settings bar');
   else {
-    // The lines of all pages, in order: a head for each feature, its rows. A window that is low holds fewer lines on a page, never more than 12.
-    const names = [];
-    const values = [];
-    let pages = 0;
-    for (let guard = 0; guard < 8; guard += 1) {
-      const lines = await bar.locator('.attr-rows li').count();
-      if (lines > 12 || lines === 0) problems.push(`a page has ${lines} lines`);
+    // The lines of all pages, in order. A window that is low holds fewer lines on a page, never more than 12. Every page starts with a head, the head of the
+    // feature its first row belongs to (repeated where the feature goes on), and none ends with a head (A13 F18).
+    const pageLines = [];
+    for (let guard = 0; guard < 16; guard += 1) {
+      const lines = [];
       for (const li of await bar.locator('.attr-rows li').all()) {
-        names.push((await li.locator('.attr-name, .attr-title').first().textContent()) ?? '');
-        values.push((await li.locator('.attr-value').count()) ? await li.locator('.attr-value').textContent() : null);
+        const head = (await li.getAttribute('class')) === 'attr-head';
+        lines.push({
+          head,
+          name: ((await li.locator('.attr-name, .attr-title').first().textContent()) ?? ''),
+          value: (await li.locator('.attr-value').count()) ? await li.locator('.attr-value').textContent() : null,
+        });
       }
-      pages += 1;
+      if (lines.length > 12 || lines.length === 0) problems.push(`a page has ${lines.length} lines`);
+      pageLines.push(lines);
       const next = bar.locator('.attr-pages [aria-label="Next page"]');
       if ((await next.getAttribute('aria-disabled')) === 'true') break;
       await next.click();
     }
+    const pages = pageLines.length;
     const counter = (await bar.locator('.attr-pages .dataset-page-count').textContent())?.trim();
     if (counter !== `${pages} / ${pages}`) problems.push(`the pages say "${counter}" on the last of ${pages}`);
-    const want = ['Rivers', ...Array.from({ length: 11 }, (_, n) => `attribute_${n + 1}`), 'note', 'Feature 2', 'gauge', 'long'];
-    if (JSON.stringify(names) !== JSON.stringify(want)) problems.push(`the lines are ${JSON.stringify(names)}`);
-    if (values[12] !== ROWS.features[0].rows[11].value || values[14] !== 'https://data.example.org/gauge') problems.push('a value is not as the source wrote it');
+    pageLines.forEach((lines, n) => {
+      if (!lines[0]?.head) problems.push(`page ${n + 1} does not start with a head`);
+      if (lines.at(-1)?.head) problems.push(`page ${n + 1} ends with a head`);
+    });
+    const rows = [];
+    for (const lines of pageLines) {
+      let owner = '';
+      for (const line of lines) {
+        if (line.head) owner = line.name;
+        else rows.push({ owner, name: line.name, value: line.value });
+      }
+    }
+    const want = [
+      ...Array.from({ length: 11 }, (_, n) => ({ owner: 'Rivers', name: `attribute_${n + 1}`, value: `value ${n + 1}` })),
+      { owner: 'Rivers', name: 'note', value: ROWS.features[0].rows[11].value },
+      { owner: 'Feature 2', name: 'gauge', value: 'https://data.example.org/gauge' },
+      { owner: 'Feature 2', name: 'long', value: 'x'.repeat(400) },
+    ];
+    if (JSON.stringify(rows) !== JSON.stringify(want)) problems.push(`the rows are ${JSON.stringify(rows).slice(0, 300)}`);
     if (pages < 2) problems.push('16 lines are on one page');
     if ((await bar.locator('.vc-title').textContent()) !== 'Rivers map') problems.push('the head of the bar does not carry the name of the layer');
     if ((await bar.locator('.attr-rows img, .attr-rows b, .attr-rows a').count()) !== 0) problems.push('a value was drawn as markup');
@@ -299,6 +323,15 @@ async function run(browser, theme, viewport, problems, shown) {
     const again = questions.at(-1);
     if (questions.length !== asked() || JSON.stringify([again.z, again.x, again.y, again.i, again.j]) !== JSON.stringify([last.z, last.x, last.y, last.i, last.j])) problems.push('"Retry" did not ask the same tile and pixel');
     if ((await bar.locator('.attr-head').count()) === 0) problems.push('"Retry" did not bring the rows');
+  }
+
+  // Not a refusal of the source but a failure on the way: the network, an answer of no shape, another status. Another text, the same "Retry".
+  for (const failure of ['broken', 'shape', 'down']) {
+    const failText = await stateOf(failure);
+    if (failText !== 'Attributes could not be loaded') problems.push(`${failure} says "${failText}"`);
+    if ((await retry.count()) !== 1) problems.push(`${failure} does not offer "Retry"`);
+    else if ((await retry.getAttribute('aria-disabled')) === 'true') problems.push(`"Retry" is locked after ${failure}`);
+    if (failure === 'broken') await page.screenshot({ path: path.join(OUT, `map-image-info-failed-${theme}-${viewport}.png`) });
   }
 
   const busyText = await stateOf('busy');

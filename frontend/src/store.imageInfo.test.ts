@@ -97,7 +97,7 @@ describe('a click on a map image', () => {
   });
 
   it('is an answer of each kind in its own state', async () => {
-    const kinds = new Map<number, string>([[200, 'features'], [204, 'empty'], [404, 'gone'], [410, 'gone'], [429, 'busy'], [502, 'unavailable'], [503, 'unavailable'], [500, 'unavailable']]);
+    const kinds = new Map<number, string>([[200, 'features'], [204, 'empty'], [404, 'gone'], [410, 'gone'], [429, 'busy'], [502, 'refused'], [503, 'unavailable'], [500, 'unavailable']]);
     for (const [status, kind] of kinds) {
       state().chooseClickTarget(target());
       await answered(status === 200 ? json(rowsAnswer) : new Response(null, { status, headers: status === 429 ? { 'Retry-After': '2' } : {} }));

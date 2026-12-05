@@ -216,13 +216,14 @@ describe('the answer of the route', () => {
     }
   });
 
-  it('reads the status: 204 is nothing there, 429 busy, 404 and 410 gone, every other status unavailable', async () => {
+  it('reads the status: 204 is nothing there, 429 busy, 404 and 410 gone, 502 refused, every other status unavailable', async () => {
     const never = () => Promise.reject(new Error('the body of this status is not read'));
     expect(infoAnswerOfStatus(204, null, never)).toEqual({ kind: 'empty' });
     expect(infoAnswerOfStatus(429, '3', never)).toEqual({ kind: 'busy', retryAfter: 3 });
     expect(infoAnswerOfStatus(404, null, never)).toEqual({ kind: 'gone' });
     expect(infoAnswerOfStatus(410, null, never)).toEqual({ kind: 'gone' });
-    for (const status of [400, 401, 403, 422, 500, 502, 503, 504, 302, 201]) expect(infoAnswerOfStatus(status, null, never)).toEqual({ kind: 'unavailable' });
+    expect(infoAnswerOfStatus(502, null, never)).toEqual({ kind: 'refused' });
+    for (const status of [400, 401, 403, 422, 500, 503, 504, 302, 201]) expect(infoAnswerOfStatus(status, null, never)).toEqual({ kind: 'unavailable' });
     expect(await infoAnswerOfStatus(200, null, async () => body([]))).toEqual({ kind: 'empty' });
     expect(await infoAnswerOfStatus(200, null, async () => Promise.reject(new SyntaxError('not JSON')))).toEqual({ kind: 'unavailable' });
   });
