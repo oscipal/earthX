@@ -189,6 +189,7 @@ Spalten:
 | R12 | K4 (nicht kommerziell) bei einer Plattform ohne Einnahmen | Z21 |
 | R13 | Nutzungsbedingungen ohne Zustimmung; Haftungsausschluss; Gerichtsstand | Z22, T4 |
 | R14 | Barrierefreiheit nicht anwendbar? | Z25 |
+| R25 | **Frist des Postfachs der Funktionsadresse** (P23 in `m6-14-datenschutz.md` §2, Befund E10; Entwurf in `docs/betrieb.md` §11, M6-22): Mails von Betreibern und Nutzern 12 Monate nach der letzten Mail des Vorgangs; bei Auskunft, Berichtigung oder Löschung Mail nach Erledigung löschen und einen Nachweis ohne Inhalt (Datum, Art, Erledigung) 3 Jahre führen; ein offener Streit oder eine Frist einer Behörde hält die Frist an. Sind 12 Monate und 3 Jahre angemessen (CH: DSG Art. 6 Abs. 4, Art. 25; EU: DSGVO Art. 5 Abs. 1 lit. e, Art. 12, falls sie greift)? Genügt ein Nachweis ohne Namen für den Nachweis der Erledigung? | P23, E10 |
 
 ---
 

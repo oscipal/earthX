@@ -27,6 +27,7 @@ __all__ = [
     "ImportRow",
     "artifact_of",
     "confirm_import",
+    "held_by_store",
     "read_imports",
     "request_import",
     "take_import",
@@ -137,6 +138,14 @@ def read_imports(conn: psycopg.Connection, dataset_ids: Collection[str]) -> dict
         bounds = None if any(value is None for value in box) else (box[0], box[1], box[2], box[3])
         found[row[0]] = ImportRow(row[1], row[2], row[3], row[4], row[5], bounds, row[10], row[11], tuple(row[12] or ()))
     return found
+
+
+def held_by_store(conn: psycopg.Connection) -> int:
+    """The imports the worker holds back because ``display/`` is at its cap (reason ``store_full``, F11 of the A4b
+    plan); as ``earthx.jobs.display_import.STORE_FULL``, which a test holds together with this."""
+    return conn.execute(
+        "SELECT count(*) FROM public.earthx_display_import WHERE status = 'queued' AND reason = 'store_full'"
+    ).fetchone()[0]
 
 
 def take_import(conn: psycopg.Connection, dataset_id: str, row: ImportRow, checked_at: datetime) -> bool:

@@ -221,13 +221,17 @@ class S3:
         )
 
     def list_keys(self, prefix: str) -> Iterator[str]:
+        return (key for key, _ in self.list_sizes(prefix))
+
+    def list_sizes(self, prefix: str) -> Iterator[tuple[str, int]]:
+        """Every key under ``prefix`` with its size in bytes."""
         token: str | None = None
         while True:
             kwargs = {"Bucket": self._config.bucket, "Prefix": prefix}
             if token:
                 kwargs["ContinuationToken"] = token
             page = self._call("ListObjectsV2", lambda kwargs=kwargs: self._internal.list_objects_v2(**kwargs))
-            yield from (item["Key"] for item in page.get("Contents", []))
+            yield from ((item["Key"], int(item.get("Size", 0))) for item in page.get("Contents", []))
             token = page.get("NextContinuationToken")
             if not page.get("IsTruncated") or not token:
                 return

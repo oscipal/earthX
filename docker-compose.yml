@@ -693,6 +693,9 @@ services:
     environment:
       # M5-18: the one User-Agent of this instance, on every outgoing request; empty = the built-in one.
       EARTHX_USER_AGENT: ${EARTHX_USER_AGENT:-}
+      # F10 of the A4b plan (Otto, 03.12.2026): at most this many GB under `display/` in the object store, for all of
+      # it (vector imports, later the raster copies of A14); at the cap the worker holds the imports back (`store_full`).
+      EARTHX_DISPLAY_STORE_CAP_GB: ${EARTHX_DISPLAY_STORE_CAP_GB:-10}
       # M4-08a: the queue lives in Postgres (migration 006, applied by
       # catalog-load); same libpq-style names as api and catalog-load. The slots,
       # lease, heartbeat and polling interval (WORKER_*) keep their defaults here

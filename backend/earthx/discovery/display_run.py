@@ -83,7 +83,7 @@ from earthx.catalog.display_checks import (
     write_block,
 )
 from earthx.catalog.display_converts import read_converts, request_convert
-from earthx.catalog.display_imports import read_imports, request_import
+from earthx.catalog.display_imports import held_by_store, read_imports, request_import
 from earthx.catalog.display_profiles import DisplayProfile, read_display_profiles
 from earthx.catalog.display_store import grant_of_ref
 from earthx.catalog.display_tiles import BlockAddress, extent_mismatch
@@ -268,7 +268,8 @@ class DisplayRun:
     robots_held: Counter[str] = field(default_factory=Counter)
     #: Remembered refusing hosts by what their robots.txt did: ``same``, ``changed``, ``unreadable``.
     robots_read: Counter[str] = field(default_factory=Counter)
-    #: What the step asked of the vector imports (A4): ``requested``, ``confirmed``, ``kept``, ``taken`` into a block.
+    #: What the step asked of the vector imports (A4): ``requested``, ``confirmed``, ``kept``, ``taken`` into a block;
+    #: ``store_full``: imports the worker holds back while ``display/`` is at its cap (F11 of the A4b plan).
     imports: Counter[str] = field(default_factory=Counter)
     #: The raster jobs asked for after a probe (A14), by way (``direct``, ``convert``) and answer (``requested``,
     #: ``kept``), and by way and size class of the ``HEAD``.
@@ -685,6 +686,9 @@ def run_display(
                                       open_gateway, hosts, deadline, clock))
         checks, takes, actions = check_vectors(conn, vectors, heads, rows, retry_days=rules.retry_days)
         run.imports.update(actions)
+        if waiting := held_by_store(conn):
+            # Waiting for room under `display/`, not for the host (F11 of the A4b plan).
+            run.imports["store_full"] = waiting
         for block in vectors:
             # What the worker counted of a failed import (extensions in a ZIP, the media type of a page, the kind of a
             # robots rule; Otto, 01.12.2026), as the details of a note of a map service are counted.

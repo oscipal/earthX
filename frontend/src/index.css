@@ -547,6 +547,27 @@ svg.lucide.icon-lead {
 .inspector .attr-name {
   color: var(--muted);
 }
+/* The head of a feature of a map image (A13, F4): one line over its rows, in the colour of a section head, not the capitals of one. */
+.inspector .attr-rows li.attr-head {
+  display: block;
+  min-width: 0;
+}
+.inspector .attr-title {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+}
+/* No rows: what the source said instead, with "Retry" under an error that can be asked again. */
+.inspector .attr-state {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: 0;
+}
 .processing-panel .vc-render,
 .inspector .vc-render {
   display: flex;

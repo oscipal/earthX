@@ -129,8 +129,9 @@ export interface MapLayer {
   note?: string;
   // Of a `result` layer (M4-13c-5).
   result?: ResultLayerInfo;
-  // Of a `map_image` layer (A3): the listed entry it shows, and the address of the source's legend on our route.
-  mapImage?: { entryId: string; legendUrl: string | null; kind?: string };
+  // Of a `map_image` layer (A3): the listed entry it shows, and the address of the source's legend on our route. `info`: a click on the picture asks
+  // the source for the attributes there (A13; `earthx:display.info`, never set for a block of the tier `display_unmodified`).
+  mapImage?: { entryId: string; legendUrl: string | null; kind?: string; info?: boolean };
   // Of a `vector` layer (A4): the listed entry it shows, and whether its block asks for a legend from the style.
   vector?: { entryId: string; legend: boolean };
 }

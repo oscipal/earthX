@@ -72,6 +72,8 @@ export interface EarthxDisplay {
   bounds?: number[] | null;
   min_zoom?: number | null;
   max_zoom?: number | null;
+  // Whether a click on the picture shows the attributes at that place (A13); the address, layers and format of the question stay at the server.
+  info?: boolean | null;
 }
 
 export interface EarthxHealth {
