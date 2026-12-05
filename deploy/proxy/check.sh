@@ -85,7 +85,7 @@ cat >"$WORK/relay.caddy" <<CADDY
 	auto_https off
 }
 http://$RELAY {
-	reverse_proxy https://127.0.0.1 {
+	reverse_proxy https://localhost {
 		header_up Host localhost
 		transport http {
 			tls_insecure_skip_verify
