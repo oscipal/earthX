@@ -69,32 +69,42 @@ relay_host() {
   printf '%s' "$host"
 }
 
-# relay_addresses HOST: its public IPv4 addresses, one per line; nothing for an empty or unknown host.
+# relay_addresses HOST: its public IPv4 addresses, one per line; nothing for an empty host or no host name. Exit 3
+# when the name does not resolve at all, so a refresh can keep what it has.
 relay_addresses() {
-  local host=$1 address
+  local host=$1 address answer
   [ -n "$host" ] || return 0
   if [[ ! $host =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]]; then
     echo "docker-user: EARTHX_SMTP_HOST is no host name; no relay allowed" >&2
     return 0
   fi
-  { getent ahostsv4 "$host" 2>/dev/null || true; } | while read -r address _; do
+  if ! answer=$(getent ahostsv4 "$host" 2>/dev/null) || [ -z "$answer" ]; then
+    echo "docker-user: EARTHX_SMTP_HOST did not resolve" >&2
+    return 3
+  fi
+  while read -r address _; do
     if [[ ! $address =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]; then continue; fi
     if in_v4 "$address" "${BLOCKED_V4[@]}"; then
       echo "docker-user: the relay resolves to a blocked address; not allowed" >&2
     else
       echo "$address"
     fi
-  done | sort -u
+  done <<<"$answer" | sort -u
 }
 
 # relay_allows: brings the allows at the top of EARTHX-AUTH to the relay's addresses, new ones first, and writes the
 # status file.
 relay_allows() {
-  local host address wanted current allowed state=unset
+  local host address wanted current allowed state=unset resolved=0
   host=$(relay_host)
-  wanted=$(relay_addresses "$host")
   current=$(iptables -w -S EARTHX-AUTH |
     sed -n "s|^-A EARTHX-AUTH -d \([0-9.]*\)/32 -p tcp -m tcp --dport $AUTH_PORT -j RETURN\$|\1|p")
+  wanted=$(relay_addresses "$host") || resolved=$?
+  # A name that does not resolve for a moment keeps the allows it had; a wrong or emptied setting drops them.
+  if [ "$resolved" = 3 ] && [ -n "$current" ]; then
+    echo "docker-user: the allows of the last answer stay" >&2
+    wanted=$current
+  fi
   for address in $wanted; do
     if ! grep -qxF "$address" <<<"$current"; then
       iptables -w -I EARTHX-AUTH 1 -d "$address" -p tcp --dport "$AUTH_PORT" -j RETURN

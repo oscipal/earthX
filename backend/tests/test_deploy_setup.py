@@ -348,6 +348,19 @@ def test_the_refresh_adds_new_addresses_before_it_drops_old_ones(relay: Relay) -
     assert len(steps) == 2 and "-I EARTHX-AUTH 1 -d 203.0.113.7" in steps[0] and "-D EARTHX-AUTH -d 203.0.113.5" in steps[1]
 
 
+def test_a_refresh_without_an_answer_keeps_the_allows_a_changed_setting_drops_them(relay: Relay) -> None:
+    keep = relay.run(relay.resolves("203.0.113.5") + 'bash "$SCRIPT" >/dev/null && : > "$ANSWER" && '
+                     'bash "$SCRIPT" --relay >/dev/null && iptables -S EARTHX-AUTH')
+    assert keep.returncode == 0, keep.stderr
+    assert "did not resolve" in keep.stderr and "203.0.113" not in keep.stderr
+    assert _allows(keep.stdout)[0] == "-A EARTHX-AUTH -d 203.0.113.5/32 -p tcp -m tcp --dport 587 -j RETURN"
+    assert relay.status.read_text() == "relay=set\nallowed=1\n"
+    drop = relay.run(relay.resolves("203.0.113.5") + 'bash "$SCRIPT" >/dev/null && '
+                     f'echo EARTHX_SMTP_HOST= > {relay.settings} && bash "$SCRIPT" --relay >/dev/null && iptables -S EARTHX-AUTH')
+    assert drop.returncode == 0, drop.stderr
+    assert _allows(drop.stdout) == ["-A EARTHX-AUTH -j EARTHX-AUTH-BLOCKED"]
+
+
 def test_the_refresh_leaves_the_rest_of_the_firewall_alone(relay: Relay) -> None:
     run = relay.run(relay.resolves("203.0.113.5") + 'bash "$SCRIPT" >/dev/null && iptables -S DOCKER-USER > "$ANSWER.before" '
                     '&& iptables -S EARTHX-EGRESS >> "$ANSWER.before" && bash "$SCRIPT" --relay >/dev/null '
