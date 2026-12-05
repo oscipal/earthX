@@ -363,8 +363,19 @@ def test_the_check_asks_every_open_and_closed_path_of_keycloak() -> None:
     for path in ("/auth/admin/", "/auth/realms/master/", "/auth/.well-known/openid-configuration", "/auth/", "/authx"):
         assert path in CHECK_SH, path
     assert "xff=[] proto=[https] host=[localhost]" in CHECK_SH
-    assert "AUTH_STAND_IN=127.0.0.4:8080\n" in CHECK_SH and "http://$AUTH_STAND_IN {" in CHECK_SH
     assert "admin off" in CHECK_SH
+
+
+def test_the_stand_in_of_keycloak_answers_whatever_host_the_proxy_passes_on() -> None:
+    """The proxy passes the Host of the request on (localhost); a stand-in site named after its address matched no
+    request and answered an empty 200 (probe 2, 05.12.2026). Any host on the port of the Caddyfile, bound to the
+    address compose.check.yaml gives the name auth."""
+    address = re.search(r"^AUTH_STAND_IN=(\S+)$", CHECK_SH, re.MULTILINE)
+    assert address and re.fullmatch(r"\d+(\.\d+){3}", address[1])
+    assert f"auth:{address[1]}" in CHECK["services"]["check"]["extra_hosts"]
+    port = re.search(r"reverse_proxy auth:(\d+)", CADDYFILE)
+    assert port and f"\n:{port[1]} {{\n\tbind $AUTH_STAND_IN\n" in CHECK_SH
+    assert not re.search(r"^https?://\S+ \{$", CHECK_SH, re.MULTILINE), "no site of a stand-in named after a host"
 
 
 # --- lock and log -----------------------------------------------------------------------------------------------
