@@ -190,7 +190,9 @@
       "enabled": true,
       "defaultAction": false,
       "priority": 70,
-      "config": {}
+      "config": {
+        "max_auth_age": "0"
+      }
     },
     {
       "alias": "webauthn-register",

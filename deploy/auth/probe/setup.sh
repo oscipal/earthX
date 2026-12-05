@@ -51,6 +51,10 @@ for alias in VERIFY_EMAIL UPDATE_PASSWORD UPDATE_PROFILE UPDATE_EMAIL webauthn-r
     bad "realm Pflichtaktion $alias nicht an"
   fi
 done
+case $(kc get authentication/required-actions/UPDATE_EMAIL/config -r earthx | tr -d ' \n') in
+  *'"max_auth_age":"0"'*) ok "realm UPDATE_EMAIL verlangt frische Anmeldung" ;;
+  *) bad "realm UPDATE_EMAIL ohne max_auth_age 0" ;;
+esac
 profile=$(kc get users/profile -r earthx | tr -d ' \n')
 case $profile in
   *'"name":"firstName"'* | *'"name":"lastName"'*) bad "Profil hat Namensfelder" ;;

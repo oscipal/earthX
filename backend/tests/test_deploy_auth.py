@@ -232,12 +232,22 @@ def test_the_realm_lists_keycloaks_required_actions_with_update_email_on() -> No
         assert action["enabled"] is (True if alias == "UPDATE_EMAIL" else enabled), alias
 
 
+def test_changing_the_address_always_asks_to_log_in_again() -> None:
+    """Otto 05.12.2026: a fresh login before UPDATE_EMAIL. Keycloak reads max_auth_age from the action's config
+    (RequiredActionProvider.getMaxAuthAge, "0 means that re-authentication is always requested"); other actions keep
+    the default of five minutes."""
+    configs = {action["alias"]: action["config"] for action in REALM["requiredActions"]}
+    assert configs.pop("UPDATE_EMAIL") == {"max_auth_age": "0"}
+    assert all(config == {} for config in configs.values())
+
+
 def test_the_probe_checks_the_required_actions_it_needs() -> None:
     setup = (AUTH / "probe" / "setup.sh").read_text(encoding="utf-8")
     needed = re.search(r"for alias in (.*?); do", setup, re.DOTALL)[1].replace("\\\n", " ").split()
     assert "UPDATE_EMAIL" in needed and set(needed) <= set(DEFAULT_REQUIRED_ACTIONS)
     on = {action["alias"] for action in REALM["requiredActions"] if action["enabled"]}
     assert set(needed) <= on
+    assert "required-actions/UPDATE_EMAIL/config" in setup and "\"max_auth_age\":\"0\"" in setup
 
 
 def test_the_realm_holds_no_secret_address_or_mail() -> None:
