@@ -62,6 +62,15 @@ if grep -q 'name="email"' "$B"; then ok "Registrierung Feld email"; else bad "Re
 for name in password password-confirm firstName lastName username; do
   if grep -q "name=\"$name\"" "$B"; then bad "Registrierung mit Feld $name"; else ok "Registrierung ohne Feld $name"; fi
 done
+# The second email field comes from the theme's script in the browser (plan §3.6); B-steps of the probe try it.
+script=$(grep -o '/auth/resources/[^"]*/login/earthx/js/earthx-email-confirm.js' "$B" | head -n 1)
+if [ -n "$script" ]; then
+  ok "Registrierung mit Skript fuer das zweite Feld"
+  get "$script" auth
+  expect "Skript unter /auth/resources/" "$status" 200
+else
+  bad "Registrierung ohne Skript fuer das zweite Feld"
+fi
 
 for path in /auth/ /auth/admin/ /auth/admin/master/console/ /auth/realms/master/ \
   /auth/realms/master/.well-known/openid-configuration /auth/.well-known/openid-configuration /auth/health/ready \

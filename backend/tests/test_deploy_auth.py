@@ -371,11 +371,11 @@ THEME = AUTH / "theme" / "earthx"
 BLACKLIST = AUTH / "blacklist" / "10k-most-common.txt"
 
 
-def test_the_theme_loads_nothing_from_elsewhere_and_runs_no_script() -> None:
+def test_the_theme_loads_nothing_from_elsewhere_and_has_no_inline_script() -> None:
     files = [p for p in THEME.rglob("*") if p.is_file()]
     assert sorted(p.relative_to(THEME).as_posix() for p in files) == [
         "email/theme.properties", "login/resources/css/earthx.css", "login/resources/img/logo.svg",
-        "login/theme.properties",
+        "login/resources/js/earthx-email-confirm.js", "login/theme.properties",
     ]
     for path in files:
         text = path.read_text(encoding="utf-8")
@@ -410,6 +410,32 @@ def test_the_heading_keeps_the_case_of_the_name_and_only_errors_are_red() -> Non
     assert "text-transform: none;" in rules["#kc-header-wrapper"]
     red = [selector for selector, body in rules.items() if "var(--earthx-danger)" in body and "color:" in body]
     assert red == [".pf-v5-c-helper-text__item.pf-m-error,\n.pf-v5-c-alert.pf-m-danger .kc-feedback-text"]
+
+
+EMAIL_CONFIRM = THEME / "login/resources/js/earthx-email-confirm.js"
+
+
+def test_the_second_email_field_comes_from_a_file_of_the_theme() -> None:
+    """Otto 05.12.2026: the field is part of the theme, compared in the browser, no inline script (T17), no Java.
+    keycloak.v2's template.ftl loads `scripts` as <script src> from the theme's resources."""
+    login = (THEME / "login" / "theme.properties").read_text(encoding="utf-8")
+    assert re.findall(r"^scripts=(.*)$", login, re.M) == ["js/earthx-email-confirm.js"]
+    assert not list(THEME.rglob("*.ftl")), "no template of keycloak.v2 overridden"
+    assert not list(AUTH.rglob("*.jar")), "no extension of Keycloak"
+
+
+def test_the_second_email_field_is_never_sent_and_only_guards_against_typos() -> None:
+    """The copy of the email field loses every attribute but class, type and maxlength, so it has no name and is not
+    part of the form data; a mismatch stops the submit with the English message, cancelling does not compare."""
+    script = EMAIL_CONFIRM.read_text(encoding="utf-8")
+    assert "var FORMS = ['kc-register-form', 'kc-update-email-form'];" in script
+    assert "var MESSAGE = 'Email addresses do not match';" in script
+    assert "if (['class', 'type', 'maxlength'].indexOf(attributes[k].name) < 0) {" in script
+    assert not re.search(r"setAttribute\('name'|\.name\s*=[^=]", script), "the script never gives the copy a name"
+    assert "event.submitter.name === 'cancel-aia'" in script
+    assert "event.preventDefault();" in script and "return value.trim().toLowerCase();" in script
+    for forbidden in ("innerHTML", "fetch(", "XMLHttpRequest", "eval(", "localStorage", "document.cookie", "http"):
+        assert forbidden not in script, forbidden
 
 
 def test_the_blacklist_is_the_one_of_seclists_and_named_in_the_policy() -> None:
