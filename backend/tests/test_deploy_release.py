@@ -42,6 +42,12 @@ DOMAIN = "platform.invalid"
 WHOLE_PART = 16
 GITHUB = "https://github.com/Owner/earthX"
 
+# The services of compose.prod.yaml in the checkouts of the tests, in its layout: release.sh swaps those it finds.
+PROD_SERVICES = "services:\n" + "".join(
+    f"  {name}:\n    restart: unless-stopped\n"
+    for name in ("postgres", "api", "tiler", "worker", "harvester", "proxy", "auth")
+)
+
 DOCKER_STUB = r'''#!PYTHON
 """Stand-in for docker: logs the call, answers after the scenario."""
 import json, os, pathlib, sys, time
@@ -67,6 +73,8 @@ def step():
     if command == "up":
         return "up-long" if "api" in rest else "up-postgres"
     if command == "exec":
+        if rest[-2:] == ["bash", "-s"]:
+            return "auth-db"
         script = " ".join(rest)
         if "pg_dump" in script:
             return "dump"
@@ -280,7 +288,8 @@ def release(tmp_path: Path, box: Secrets) -> Iterator[Release]:  # noqa: F811 (t
     base = {
         "deploy/check-secrets.sh": CHECK_SECRETS.read_text(encoding="utf-8"),
         "docker-compose.yml": "services: {}\n",
-        "compose.prod.yaml": "services: {}\n",
+        "compose.prod.yaml": PROD_SERVICES,
+        "deploy/auth/db.sh": "exit 0\n",
         ".gitignore": ".env\n",
         "backend/requirements.txt": "pypgstac[psycopg]==0.9.12\n",
         "backend/earthx/catalog/migrations/001_first.sql": "SELECT 1;\n",
@@ -341,9 +350,10 @@ def test_a_first_release_runs_every_step_in_order(release: Release) -> None:
     result = release.deploy("c2", "one", ssh=True)
     assert result.returncode == 0, result.stdout
     assert release.steps() == [
-        *["pull"] * (len(IMAGES) + 1),  # the images and the proxy
+        *["pull"] * (len(IMAGES) + 1),  # the images, then the proxy with Keycloak
         "up-postgres",
         "checksums",
+        "auth-db",
         "run-pgstac-migrate",
         "run-catalog-load",
         "up-long",
@@ -352,12 +362,13 @@ def test_a_first_release_runs_every_step_in_order(release: Release) -> None:
     calls = release.calls()
     n = len(IMAGES)
     assert [c["args"] for c in calls[:n]] == [["pull", "--quiet", r] for r in refs("one")]
-    assert calls[n]["args"][-3:] == ["pull", "--quiet", "proxy"]
+    assert calls[n]["args"][-4:] == ["pull", "--quiet", "proxy", "auth"]
     assert calls[n + 1]["args"][-6:] == ["up", "-d", "--wait", "--wait-timeout", "300", "--no-deps", "postgres"][-6:]
-    assert calls[n + 3]["args"][-3:] == ["run", "--rm", "pgstac-migrate"]
-    assert calls[n + 4]["args"][-4:] == ["run", "--rm", "--no-deps", "catalog-load"]
-    up = calls[n + 5]["args"]
-    assert up[up.index("--no-deps") + 1 :] == ["postgres", "api", "tiler", "worker", "harvester", "proxy"]
+    assert calls[n + 3]["args"][-5:] == ["exec", "-T", "postgres", "bash", "-s"]
+    assert calls[n + 4]["args"][-3:] == ["run", "--rm", "pgstac-migrate"]
+    assert calls[n + 5]["args"][-4:] == ["run", "--rm", "--no-deps", "catalog-load"]
+    up = calls[n + 6]["args"]
+    assert up[up.index("--no-deps") + 1 :] == ["postgres", "api", "tiler", "worker", "harvester", "proxy", "auth"]
     assert all(c["app"] == ref("app", "one") for c in calls if c["step"] != "pull")
     assert release.head() == release.commits["c2"]
     assert release.state_of("current") == {
@@ -1043,3 +1054,42 @@ def test_a_rollback_swaps_with_the_previous_commit(release: Release) -> None:
     release.forget_calls()
     assert release.run("rollback", ssh=True).returncode == 0
     assert _commits_of_the_swaps(release) == [release.commits["c1"]]
+
+
+# --- Keycloak (M6-17a) -----------------------------------------------------------------------------------------------
+
+
+def _long_running_of_the_swap(call: dict) -> list[str]:
+    return call["args"][call["args"].index("--no-deps") + 1 :]
+
+
+def test_a_release_before_keycloak_neither_pulls_nor_prepares_nor_starts_it(release: Release) -> None:
+    """The way back to a release from before M6-17a: what its checkout does not define is left out."""
+    before = PROD_SERVICES.replace("  auth:\n    restart: unless-stopped\n", "")
+    release.commits["before"] = _commit(release.origin, "before keycloak", {"compose.prod.yaml": before})
+    _git(release.origin, "rm", "-q", "deploy/auth/db.sh")
+    _git(release.origin, "commit", "-q", "-m", "without the script of keycloak")
+    release.commits["before"] = _git(release.origin, "rev-parse", "HEAD")
+    release.commits["after"] = _commit(
+        release.origin, "with keycloak", {"compose.prod.yaml": PROD_SERVICES, "deploy/auth/db.sh": "exit 0\n"}
+    )
+
+    assert release.deploy("before", "one").returncode == 0
+    assert "auth-db" not in release.steps()
+    pulls = [c["args"] for c in release.calls() if c["step"] == "pull"]
+    assert pulls[-1][-3:] == ["pull", "--quiet", "proxy"]
+    up = next(c for c in release.calls() if c["step"] == "up-long")
+    assert "auth" not in _long_running_of_the_swap(up)
+
+    assert release.deploy("after", "two").returncode == 0
+    release.forget_calls()
+    assert release.run("rollback", ssh=True).returncode == 0
+    swaps = [c for c in release.calls() if c["step"] == "up-long"]
+    assert [_long_running_of_the_swap(c) for c in swaps] == [["postgres", "api", "tiler", "worker", "harvester", "proxy"]]
+
+
+def test_a_checkout_without_any_long_running_service_is_no_release(release: Release) -> None:
+    release.commits["empty"] = _commit(release.origin, "no services", {"compose.prod.yaml": "services: {}\n"})
+    assert release.deploy("empty", "one").returncode == 3  # a first release: nothing to return to
+    assert "defines none of the long-running services" in (release.state / "last.log").read_text()
+    assert "up-long" not in release.steps()
