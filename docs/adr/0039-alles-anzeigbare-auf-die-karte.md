@@ -8,6 +8,7 @@
 - **Nachtrag 2026-11-28 (Otto, im PR):** Die Freigabe der Anzeige läuft wie seit M5-67 (`backend/catalog/approval_rules.yaml`, `adr/0033` §8.5) automatisch nach festen Regeln. Die Stichprobe prüft eine Maschine: Kachel abrufen, nicht leer, nicht einfarbig, richtige Lage. Otto sieht sich nichts einzeln an. Eingearbeitet in §0, §3, §8.1, §8.3–§8.6, §10, §11, §12 (F10, F11) und §13.
 - **Nachtrag 2026-12-01 (Doku-Runde, nach A3 und A3b):** Schutz je Host und Profil (§8.4 Regel 2), Stichprobe (§8.4 Regel 4), Abbruchregel 5 (§8.5) und die Nachträge zu Probe und Prüfung (§8.7) folgen den Antworten Ottos zu A3 (F1–F14, 30.11.2026) und A3b (F15–F17, 01.12.2026); §10.1 nennt die Zahlen des ersten echten Laufs und des A3b-Probelaufs. Die Entscheidungen von 2026-11-28 bleiben, wo der Nachtrag nichts anderes sagt.
 - **Nachtrag 2026-12-02 (A12, Otto 02.12.2026; A12a gebaut):** Anzeige-Einträge sind über die Collection Search mit dem Filter `display` auffindbar (`adr/0026` §17), mit eigener Suchfläche `search_extent` im Block (Migration 046) und der Zählung von `Dimension name="time"` je Profil im Lauf-Bericht (`plans/anzeige/a12-anzeige-in-der-suche.md`, §3 hier: unverändert, nur gezählt).
+- **Nachtrag 2026-12-05 (A14a, Otto 03.12. und 05.12.2026):** A6 läuft als A14 (`plans/anzeige/a14-raster-dateien.md`, F1); A14a baut Probe, Kopie und Prüfung der TIFF-Familie. Eingearbeitet in §6.2 und §10.2.
 - **Datum:** 2026-11-28.
 - **Aufgabe:** Auftrag von Otto vom 28.11.2026, Stufe C. Die Nummer 0039 war beim Start frei: Auf `main` endet die Reihe mit 0038, und von den offenen PRs ändert nur #437/#438 ein ADR (0026).
 - **Autonomiestufe:** C. Kein Produktivcode.
@@ -368,6 +369,11 @@ Nicht sinnvoll in dieser Plattform: Topologie-Korrektur, Netzwerkanalyse, Geokod
 - Gelesen wird die Kopie mit dem vorhandenen COG-Reader. Der `tiler` öffnet sie über `objectstore` wie Pyramiden und Ergebnisse [P, `architekturplan.md` 3.1, Nachtrag M4-13c-5]; keine Importregel ändert sich.
 - **Ehrlichkeit:** Kopf `X-EarthX-Source: copy`. Die Wandlung ist eine technische Formatänderung; die Werte sind die der Quelle. Die Kachel trägt den Vermerk für unveränderte Daten, solange keine Darstellung (Stretch, Colormap) gewählt ist. Mit Darstellung gilt der Vermerk für geänderte Daten wie heute.
 - **Grenzen [A]:** je Datei höchstens 2 GB. Kachel-Datensätze aus vielen Dateien (z. B. DGM1 eines Landes) erst nach Messung im Spike. Sie brauchen je Datei einen Job und je Host Abstand (`adr/0032` §8.1: 45 000 Dateien ≈ 3–6 h).
+- **Nachtrag 2026-12-05 (A14a):**
+  - **Direkt** nur bei einer Antwort `206` auf `Range`, einer Adresse auf `.tif`/`.tiff` und einem COG oder gekachelten GeoTIFF mit Übersichten; gekachelt ohne Übersichten wird kopiert (A14 F2).
+  - **2 GB gelten für Kopien** (A14 F3, A14a F4): Eine Datei darüber wird nur direkt gelesen, wenn sie direkt lesbar ist und interne Übersichten hat, sonst `too_large`. Alle Kopien unter `display/` teilen einen Deckel `EARTHX_DISPLAY_STORE_CAP_GB` (A14 O1); kleine Dateien zuerst (A14 F13).
+  - **Prüfung an Werten:** Der Worker liest an der Kopie bzw. der Quelle Kacheln in drei Zoomstufen (`empty`, `monochrome`, `undecodable`), nicht nur Metadaten.
+  - **NetCDF/HDF5** werden als Kopie eines Schritts angezeigt (A14c), **ZIP mit genau einem Raster** als Kopie (A14g); **Zarr** ruht und wird bis A14f nicht aus den ersten Bytes erkannt (A14a F5).
 - **Anzeige, nicht Processing:** Ein Raster auf dem Anzeige-Weg bekommt eine Standard-Darstellung aus Metadaten (Graustufen mit Perzentilen bzw. Farbtabelle, wo die Datei eine hat) und die Steuerung mit „Apply“. Statistik, Zuschnitt und Jobs bleiben beim vollen Weg (§3). Ein K1/K2-Raster mit Kopie ist danach ein guter Kandidat für den vollen Weg (`adr/0031` §8, „Gelistet heißt nicht für immer“).
 
 ## 7. Lizenz
@@ -656,6 +662,8 @@ Regel (F13 = 1): A1 und A2 zuerst, dann nach Zahl. Ein Weg mit größerer Zahl r
 | **A12** | Anzeige-Einträge in der Suche: A12a Backend (Filter `display`, Rang, `search_extent`, Zählung TIME), A12b Frontend (zwei PRs), A12c Vektoren | alle sichtbaren Blöcke | B | A3 (A12a), A12a (A12b), A4 PR 2 und A4b (A12c) | Plan `plans/anzeige/a12-anzeige-in-der-suche.md` |
 | **A13** | Klick auf ein WMS-Kartenbild: Attribute an der Stelle über `GetFeatureInfo` (Wunsch Otto, 02.12.2026): A13a Backend (zwei PRs: Probe, Migration, Nachprobe, Zählung; dann Abfrage und Route), A13b Frontend, A13c WMTS (ruht) | alle sichtbaren WMS-Blöcke mit Stufe `display`, die ihn anbieten | B | A3, A4 (Tafel „Attributes“) | Plan `plans/anzeige/a13-wms-klick.md` |
 | **A9** | OGC API Tiles/Maps (`map-ogcapi`): **ruht**, keine Einträge im Bestand; wieder vorlegen, wenn eine Zählung welche zeigt | 0 | A | A3 | 1 PR |
+
+**Nachtrag 2026-12-05 (A14a):** A6 ist A14 mit den Teilen A14a (Probe und Kopie), A14b (Kachel und Karte), A14g (ZIP), A14c (NetCDF/HDF5), A14d (Suche), A14e (ADR Processing) und A14f (ruht); Reihenfolge und Umfang in `plans/anzeige/a14-raster-dateien.md` §10.
 
 **Warum A3 vor A4, obwohl Vektor zusammen mehr Einträge hat:** A4 hängt am Spike zu GDAL (neue Abhängigkeit im Image, F4) und braucht vier PRs. A3 braucht keine neue Abhängigkeit und bringt 10 001 Einträge mit zwei PRs. Außerdem zeigt A3 einen Teil der WFS-Einträge schon als Bild (Überschneidung oben). A4 bringt danach Klick und Export.
 

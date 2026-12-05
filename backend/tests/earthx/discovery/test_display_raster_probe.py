@@ -16,7 +16,7 @@ from rasterio.transform import from_origin
 from earthx.catalog.display import DisplayKind, DisplayRules
 from earthx.catalog.display_profiles import read_display_profiles
 from earthx.discovery.display_fetch import Answer
-from earthx.discovery.display_probe import PROBES, Draft, Note, RasterDraft, probe_raster_file
+from earthx.discovery.display_probe import PROBES, Draft, Note, RasterDraft, head_raster_file, probe_raster_file
 
 PROFILE = read_display_profiles()["raster-file"]
 HREF = "https://data.example.org/files/dem.tif?id=7"
@@ -286,3 +286,112 @@ def test_a_truncated_or_broken_tiff_header_never_raises() -> None:
     for body in (COG[:12], b"II*\x00\xff\xff\xff\x7f" + b"\x00" * 40, b"MM\x00+" + b"\x00" * 4):
         found, _ = probe(ok(), part(body))
         assert isinstance(found, Draft | Note)
+
+
+LAST = RasterDraft("convert", "geotiff", None)
+
+
+def head_only(
+    head: Answer, last: RasterDraft | None = LAST, rules: DisplayRules = RULES, version: str | None = None,
+    get: Answer | None = None,
+) -> tuple[Draft | Note, list[str]]:
+    """The recheck with the last job's way and the version of that job (the one this ``HEAD`` gives, unless named)."""
+    if version is None:
+        probed, _ = probe(head, part(COG))
+        version = probed.address.version if isinstance(probed, Draft) else None
+    fetch, asked = answers(head, get)
+    return asyncio.run(head_raster_file({"href": HREF}, fetch, rules=rules, last=last, last_version=version)), asked
+
+
+@pytest.mark.parametrize("body", [COG, STRIPS], ids=["cog", "strips"])
+@pytest.mark.parametrize("headers", [{"ETag": '"v1"'}, {"ETag": '"v2"', "Last-Modified": "Mon, 01 Dec 2026 10:00:00 GMT"},
+                                     {}])
+def test_the_head_alone_names_the_version_the_probe_computes(body: bytes, headers: dict[str, str]) -> None:
+    head = ok(**headers)
+    probed, _ = probe(head, part(body))
+    named, asked = head_only(head)
+    assert isinstance(probed, Draft) and isinstance(named, Draft)
+    assert named.address == probed.address and asked == ["head"], "one HEAD, nothing read"
+    assert named.raster == RasterDraft(LAST.mode, LAST.format, 4_000_000), "the way of the last job, the size of the HEAD"
+
+
+def test_a_head_without_a_size_or_a_server_without_head_runs_the_whole_probe() -> None:
+    """A HEAD alone gives no version there that the probe would compute: a size from the Range answer is part of it."""
+    for head in (ok(size=None), Answer(405, None, b"", {"ETag": "ignored"}), Answer(501, None, b"", {})):
+        fetch, asked = answers(head, part(COG))
+        named = asyncio.run(head_raster_file({"href": HREF}, fetch, rules=RULES, last=LAST, last_version="v1"))
+        probed, _ = probe(head, part(COG))
+        assert isinstance(named, Draft) and isinstance(probed, Draft)
+        assert named == probed and asked == ["head", "get:16384"], "one HEAD and the Range, as the probe asks"
+
+
+def test_a_new_version_is_probed_whole_for_its_own_way_and_format() -> None:
+    """A file that changed may be another kind of file: a COG that became strips is converted, not read in place."""
+    cog_head = ok(ETag='"v1"')
+    old, _ = probe(cog_head, part(COG))
+    assert isinstance(old, Draft) and old.raster == RasterDraft("direct", "cog", 4_000_000)
+    last = RasterDraft("direct", "cog", None)
+    new_head = ok(ETag='"v2"')
+    named, asked = head_only(new_head, last, version=old.address.version, get=part(STRIPS))
+    probed, _ = probe(new_head, part(STRIPS))
+    assert asked == ["head", "get:16384"], "a different version asks the first 16 KB"
+    assert isinstance(named, Draft) and named == probed
+    assert named.raster == RasterDraft("convert", "geotiff", 4_000_000) and named.address.version != old.address.version
+    same, asked = head_only(cog_head, last, version=old.address.version)
+    assert asked == ["head"] and isinstance(same, Draft) and same.raster == RasterDraft("direct", "cog", 4_000_000)
+
+
+def test_a_job_whose_version_is_not_known_is_probed_whole() -> None:
+    fetch, asked = answers(ok(), part(COG))
+    found = asyncio.run(head_raster_file({"href": HREF}, fetch, rules=RULES, last=LAST))
+    assert isinstance(found, Draft) and found.raster == RasterDraft("direct", "cog", 4_000_000)
+    assert asked == ["head", "get:16384"]
+
+
+def test_without_a_job_to_take_the_way_from_the_whole_probe_runs() -> None:
+    fetch, asked = answers(ok(), part(COG))
+    found = asyncio.run(head_raster_file({"href": HREF}, fetch, rules=RULES))
+    assert isinstance(found, Draft) and found.raster == RasterDraft("direct", "cog", 4_000_000)
+    assert asked == ["head", "get:16384"]
+
+
+@pytest.mark.parametrize(
+    ("head", "note"),
+    [
+        (Answer(404, None, b"", {}), Note("http_404")),
+        (Answer(503, None, b"", {}), Note("http_503")),
+        (ok("text/html; charset=utf-8"), Note("landing_page")),
+        (ok("application/pdf"), Note("not_raster", ("pdf",))),
+    ],
+)
+def test_a_head_that_shows_no_raster_is_the_note_of_the_probe(head: Answer, note: Note) -> None:
+    named, asked = head_only(head)
+    assert named == note and asked == ["head"]
+    assert probe(head)[0] == note
+
+
+def test_a_file_over_the_limit_at_an_address_gdal_cannot_read_is_too_large_by_its_head() -> None:
+    href = "https://data.example.org/files/dem.php?id=7"
+    fetch, asked = answers(ok(size=OVER), href=href)
+    found = asyncio.run(head_raster_file({"href": href}, fetch, rules=RULES, last=LAST, last_version="v1"))
+    assert found == Note("too_large") and asked == ["head"]
+
+
+def test_a_direct_file_over_the_limit_is_probed_whole_and_stays_with_its_overviews() -> None:
+    """F4: a recheck never makes a same-version direct block too_large; its 16 KB show the overviews again."""
+    last = RasterDraft("direct", "cog", None)
+    named, asked = head_only(ok(size=OVER), last, get=part(COG, total=OVER))
+    assert isinstance(named, Draft) and named.raster == RasterDraft("direct", "cog", OVER)
+    assert asked == ["head", "get:16384"]
+    gone, _ = head_only(ok(size=OVER), last, version=named.address.version, get=part(COG_NO_OVERVIEWS, total=OVER))
+    assert gone == Note("too_large"), "without overviews a file over the limit is no direct block"
+    copied, _ = head_only(ok(size=OVER), LAST, version=named.address.version, get=part(STRIPS, total=OVER))
+    assert copied == Note("too_large"), "a copy over the limit, under a lowered limit, too"
+
+
+def test_the_head_changes_the_version_with_the_file() -> None:
+    first, _ = head_only(ok(ETag='"a"'))
+    second, _ = head_only(ok(ETag='"b"'))
+    third, _ = head_only(ok(ETag='"a"', size=5_000_000))
+    assert isinstance(first, Draft) and isinstance(second, Draft) and isinstance(third, Draft)
+    assert len({first.address.version, second.address.version, third.address.version}) == 3

@@ -133,6 +133,10 @@ Kandidaten-Datei, `discovery/probe.py`); auf oberster Ebene `proprietary` (erkan
 in höchstens einem Profil. Wie in der Zählung entscheidet das Format vor der Adresse: Eine WFS-Ressource mit Format `GML`
 gilt als `vector-file`.
 
+**Nachtrag 2026-12-05 (A14a):** `raster-file` hat seine Probe mit `probe_from: A14`; neu ist `raster-cube` (NetCDF,
+HDF5, Zarr, GRIB nach Format, Medientyp und Endung; `sniffed: [netcdf, hdf5]`, Zarr nicht bis A14f), das bis A14c nur
+erkennt und zählt (Stopp 16). Plan `plans/anzeige/a14-raster-dateien.md` §5.1.
+
 | Profil | `kind` | Kosten | je Lauf | Probe von |
 |---|---|---|---|---|
 | `map-wms` | `map_wms` | 0 | 2000 | A3 |

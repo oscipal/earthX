@@ -146,6 +146,26 @@ abgehakt unter „Erledigt“.
 - [ ] **LIZENZ Weitergabe unter gleichen Bedingungen — Wenn Sie das Materia** · seit 2026-11-30 · zuletzt 2026-12-01 · 2 Funde warten auf eine Einstufung von Otto.
 <!-- auto:end -->
 
+## Lesehilfe: Notizen der Raster-Dateien in `anzeige.md` (A14)
+
+Was die Probe `raster-file`, der Schritt und der Worker zählen (`docs/plans/anzeige/a14-raster-dateien.md` §5.2–§5.4,
+A14a F3). Kein Befund für sich: Ein Befund ist ein Host oder Profil, bei dem eine Notiz auffällt.
+
+- `landing_page`: Der Link führt auf eine Seite statt auf eine Datei (Inhaltstyp der `HEAD`-Antwort oder `<html` in den
+  ersten Bytes). Gezählt je Host; viele bei einem Host sind ein Hinweis an die Quelle, kein Fehler der Plattform.
+- `not_raster` mit Typ (`pdf`, `xml`, `csv`, `json`, `png`, `jpeg`, `gzip`, `signature`, `empty`, `unknown`): Datei, aber
+  kein Raster dieses Profils. Gezählt je Host.
+- `raster_zip`: ein ZIP hinter einer Raster-Ressource; gezählt, bis A14g es entpackt. `zip_many` (mehr als ein Raster
+  im ZIP) gibt es erst mit A14g.
+- `raster_cube`: NetCDF oder HDF5 hinter einer `raster-file`-Ressource; wartet auf A14c.
+- `many_files`: Ein Eintrag hat mehrere Raster-Adressen; die Warteschlange hält ihn (Mosaik, A14f).
+- `too_large`: Kopie über 2 GB, oder eine Datei über 2 GB, die nicht direkt mit internen Übersichten lesbar ist (F4).
+- `no_georef`, `crs_unknown`: TIFF ohne GeoKeys bzw. ohne EPSG-Code (Abbruchregel 11).
+- `convert_pending`: Der Block wartet auf seinen Auftrag im Worker; `store_full`: Der Auftrag passt nicht unter den
+  Deckel `EARTHX_DISPLAY_STORE_CAP_GB` und wartet, kleinere laufen weiter.
+- Codes des Workers mit Detail, z. B. `format_unknown` mit `head:html` oder `head:binary`: In der geladenen Datei
+  fand der Worker kein lesbares Raster; das Detail sagt, wie ihre ersten Bytes aussahen.
+
 ## Erledigt
 
 - [x] **H-2026-11-24-07** · 2026-11-24 · Lauf · Der erste Probelauf brach nach `spellings` ab: `spellings.yaml` war mit
