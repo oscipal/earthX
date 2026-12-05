@@ -70,7 +70,9 @@ PATH_RULES: tuple[tuple[str, str], ...] = (
 )
 
 _GO_GROUP = re.compile(r"\$\{(\d+)\}")
-_PATH_RULES = tuple((re.compile(pattern), _GO_GROUP.sub(r"\\g<\1>", replacement)) for pattern, replacement in PATH_RULES)
+_PATH_RULES = tuple(
+    (re.compile(pattern), _GO_GROUP.sub(r"\\g<\1>", replacement)) for pattern, replacement in PATH_RULES
+)
 
 
 def loggable_path(path: str | None) -> str | None:

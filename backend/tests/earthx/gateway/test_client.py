@@ -530,7 +530,16 @@ class TestThePathIsLoggedAsAnHmacOfTheDay:
 
 @pytest.mark.parametrize(
     ("value", "logs"),
-    [("on", True), (" on ", True), ("ON", False), ("1", False), ("yes", False), ("true", False), ("", False), ("off", False)],
+    [
+        ("on", True),
+        (" on ", True),
+        ("ON", False),
+        ("1", False),
+        ("yes", False),
+        ("true", False),
+        ("", False),
+        ("off", False),
+    ],
 )
 def test_only_on_turns_the_paths_on(value: str, logs: bool) -> None:
     assert log_paths_from_env({LOG_PATHS_ENV: value}) is logs
