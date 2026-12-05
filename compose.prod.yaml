@@ -261,7 +261,7 @@ services:
         target: /run/secrets/objectstore/access_key
       - source: s3-api-secret-key
         target: /run/secrets/objectstore/secret_key
-      # M6-16 E4: the secret of the place-search cache's keys (docs/betrieb.md §9.1, S18).
+      # M6-16 E4: the secret of the place-search cache's keys (docs/betrieb.md §9.1, S23).
       - source: geocode-cache-key
         target: /run/secrets/geocode/cache_key
     depends_on: !override

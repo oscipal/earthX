@@ -275,7 +275,7 @@ if [ -n "${values[postgres/password]+set}" ]; then
     fail "postgres/password: want at least 32 characters of 0-9a-f (openssl rand -hex 32)"
   fi
 fi
-# M6-16 E4: the secret of the place-search cache's keys, as `openssl rand -hex 32` writes it; api refuses anything else.
+# M6-16 E4, S23: the secret of the place-search cache's keys, as `openssl rand -hex 32` writes it; api refuses anything else.
 if [ -n "${values[geocode/cache_key]+set}" ]; then
   if [[ ${values[geocode/cache_key]} =~ ^[0-9a-f]{64}$ ]]; then
     ok "geocode/cache_key: form"
