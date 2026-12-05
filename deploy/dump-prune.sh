@@ -11,7 +11,9 @@
 #
 # Only regular files in the folder of the dumps with the names release.sh gives them; a link is never followed and
 # never removed, other names stay. No lock: release.sh writes a new dump, which is never past the deadline, and both
-# only ever remove. The output has counts and sizes only, never a name.
+# only ever remove. The output has counts and sizes only, never the name of a dump; each line names the folder by its
+# last part (`keycloak`), the folder `dumps` of release.sh by the one it lies in (`release`), as the unit calls the
+# script once for each.
 #
 # Exit 0: done; 1: a dump could not be removed or the folder is unusable; 2: wrong arguments.
 set -euo pipefail
@@ -20,6 +22,13 @@ DUMPS=${EARTHX_DUMPS:-/var/lib/earthx/release/dumps}
 KEEP_DAYS=${EARTHX_DUMP_KEEP_DAYS:-14}
 KEEP_COUNT=2
 DUMP_NAME='^([0-9]{8})T([0-9]{2})([0-9]{2})([0-9]{2})Z_[0-9a-f]{7,40}\.dump(\.partial)?$'
+FOLDER=${DUMPS%/}
+FOLDER=${FOLDER##*/}
+if [ "$FOLDER" = dumps ]; then
+  FOLDER=${DUMPS%/}
+  FOLDER=${FOLDER%/*}
+  FOLDER=${FOLDER##*/}
+fi
 
 say() { printf '%s\n' "$*"; }
 size() { numfmt --to=iec-i --suffix=B "$1"; }
@@ -28,11 +37,11 @@ size() { numfmt --to=iec-i --suffix=B "$1"; }
 [[ $KEEP_DAYS =~ ^[1-9][0-9]{0,3}$ ]] || { say "Frist: EARTHX_DUMP_KEEP_DAYS ist keine ganze Zahl ab 1." >&2; exit 2; }
 
 if [ ! -e "$DUMPS" ]; then
-  say "Dumps: keine (Ordner fehlt, noch kein Release mit Migration)."
+  say "Dumps ($FOLDER): Ordner fehlt, nichts zu tun."
   exit 0
 fi
 if [ -L "$DUMPS" ] || [ ! -d "$DUMPS" ]; then
-  say "FEHLER: Ordner der Dumps ist ein Link oder kein Ordner; nichts geloescht." >&2
+  say "FEHLER ($FOLDER): Ordner der Dumps ist ein Link oder kein Ordner; nichts geloescht." >&2
   exit 1
 fi
 
@@ -78,8 +87,8 @@ for name in "${names[@]}"; do
   fi
 done
 
-say "Dumps: $removed geloescht ($(size "$bytes")), $kept bleiben, Frist $KEEP_DAYS Tage, hoechstens $KEEP_COUNT."
+say "Dumps ($FOLDER): $removed geloescht ($(size "$bytes")), $kept bleiben, Frist $KEEP_DAYS Tage, hoechstens $KEEP_COUNT."
 if [ "$failed" -gt 0 ]; then
-  say "FEHLER: $failed Dumps liessen sich nicht loeschen." >&2
+  say "FEHLER ($FOLDER): $failed Dumps liessen sich nicht loeschen." >&2
   exit 1
 fi

@@ -51,8 +51,8 @@ class Dumps:
 
 @pytest.fixture
 def dumps(tmp_path: Path) -> Dumps:
-    root = tmp_path / "dumps"
-    root.mkdir()
+    root = tmp_path / "release" / "dumps"
+    root.mkdir(parents=True)
     return Dumps(root)
 
 
@@ -63,7 +63,7 @@ def test_a_dump_older_than_14_days_goes_and_a_newer_one_stays(dumps: Dumps) -> N
     result = dumps.prune()
     assert result.returncode == 0, result.stderr
     assert dumps.names() == {new}
-    assert "Dumps: 1 geloescht (2.0KiB), 1 bleiben, Frist 14 Tage, hoechstens 2." in result.stdout
+    assert "Dumps (release): 1 geloescht (2.0KiB), 1 bleiben, Frist 14 Tage, hoechstens 2." in result.stdout
 
 
 def test_the_deadline_counts_from_the_time_in_the_name_not_from_the_file(dumps: Dumps) -> None:
@@ -140,7 +140,7 @@ def test_no_name_of_a_dump_is_in_the_output(dumps: Dumps) -> None:
 
 def test_without_the_folder_there_is_nothing_to_do(tmp_path: Path) -> None:
     result = Dumps(tmp_path / "none").prune()
-    assert result.returncode == 0 and "noch kein Release mit Migration" in result.stdout
+    assert result.returncode == 0 and result.stdout == "Dumps (none): Ordner fehlt, nichts zu tun.\n"
 
 
 def test_a_folder_that_is_a_link_is_refused(tmp_path: Path) -> None:
@@ -163,7 +163,7 @@ def test_a_dump_that_cannot_be_removed_fails_the_run(dumps: Dumps) -> None:
         result = dumps.prune()
     finally:
         dumps.root.chmod(0o700)
-    assert result.returncode == 1 and "1 Dumps liessen sich nicht loeschen" in result.stderr
+    assert result.returncode == 1 and "FEHLER (release): 1 Dumps liessen sich nicht loeschen." in result.stderr
 
 
 @pytest.mark.parametrize(
@@ -208,13 +208,23 @@ def test_the_dumps_of_keycloak_go_by_the_same_rules_in_their_own_folder(dumps: D
     result = Dumps(keycloak).prune()
     assert result.returncode == 0, result.stderr
     assert {p.name for p in keycloak.iterdir()} == set(own[:2])
-    assert "2 geloescht" in result.stdout and "Frist 14 Tage, hoechstens 2." in result.stdout
+    assert result.stdout.startswith("Dumps (keycloak): 2 geloescht")
     assert dumps.names() == {platform[0], "keycloak"}
 
 
 def test_before_the_first_dump_of_keycloak_its_missing_folder_is_no_error(dumps: Dumps) -> None:
     result = Dumps(dumps.root / "keycloak").prune()
     assert result.returncode == 0 and not (dumps.root / "keycloak").exists()
+    assert result.stdout == "Dumps (keycloak): Ordner fehlt, nichts zu tun.\n"
+
+
+def test_a_slash_at_the_end_of_the_folder_changes_no_name_in_the_line(dumps: Dumps) -> None:
+    keycloak = dumps.root / "keycloak"
+    keycloak.mkdir()
+    result = dumps.prune(EARTHX_DUMPS=f"{keycloak}/")
+    assert result.returncode == 0 and result.stdout.startswith("Dumps (keycloak): 0 geloescht")
+    result = dumps.prune(EARTHX_DUMPS=f"{dumps.root}/")
+    assert result.stdout.startswith("Dumps (release): 0 geloescht")
 
 
 def test_it_reads_the_folder_and_the_names_release_sh_writes() -> None:
