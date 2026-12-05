@@ -817,9 +817,12 @@ ADDRESSES = ("198.51.100.23", "2001:db8:4f2a::17", "4f2a", CANARY_DOMAIN)
 
 def test_no_canary_reaches_the_heartbeat_and_no_address_or_domain_the_journal(run: Run) -> None:
     (run.tmp / "secrets" / "compose.env").write_text(
-        f"EARTHX_DOMAIN={CANARY_DOMAIN}\nEARTHX_HARVEST_APP_CLIENT_ID={CLIENT_ID}\n")
-    line = (f"Traceback: failed to read /data/items/{SCENE}/B04.tif from 198.51.100.23, "
-            f"then [2001:db8:4f2a::17]:443, fe80::1 and {CANARY_DOMAIN.upper()} at 10:42:07")
+        f"EARTHX_DOMAIN={CANARY_DOMAIN}\nEARTHX_HARVEST_APP_CLIENT_ID={CLIENT_ID}\n"
+    )
+    line = (
+        f"Traceback: failed to read /data/items/{SCENE}/B04.tif from 198.51.100.23, "
+        f"then [2001:db8:4f2a::17]:443, fe80::1 and {CANARY_DOMAIN.upper()} at 10:42:07"
+    )
     result = run(fail={"harvest-cycle decide": {"code": 1, "say": line}})
     assert result.returncode == 1
     folder = run.run_dirs()[0]

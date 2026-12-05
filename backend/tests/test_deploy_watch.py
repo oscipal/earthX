@@ -694,12 +694,13 @@ def test_no_canary_from_a_mount_an_extra_disk_or_a_hardware_event_reaches_a_body
     server: Server, tmp_path: Path
 ) -> None:
     (server.secrets / "compose.env").write_text(f"EARTHX_DOMAIN={CANARY_DOMAIN}\n", encoding="utf-8")
-    server.put("df", "\n".join([
+    rows = [
         DF_OK,
         df_row(f"/srv/fangwert/{SCENE}", 460, 85),
         df_row(f"/mnt/{IPV6}", 460, 20, 85),
         df_row(f"/mnt/{CANARY_DOMAIN.upper()}", 460, 85),
-    ]))
+    ]
+    server.put("df", "\n".join(rows))
     extra = tmp_path / "items" / SCENE
     extra.mkdir(parents=True)
     server.put("df_extra", "")
