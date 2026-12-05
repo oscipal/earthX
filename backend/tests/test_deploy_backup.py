@@ -163,7 +163,7 @@ elif step == "shm":
 elif step == "reason":
     sys.stdout.write(sys.stdin.read())
 elif step == "empty":
-    print(os.environ.get("FAKE_AUTH_TABLES" if auth else "FAKE_TABLES", "0"))
+    print(os.environ.get("FAKE_AUTH_TABLES", "5") if auth else os.environ.get("FAKE_TABLES", "0"))
 else:
     sys.exit(9)
 """,
@@ -738,6 +738,16 @@ def test_with_the_database_of_keycloak_its_dump_goes_into_the_same_set_before_th
     assert "upload: 4 objects" in out
 
 
+def test_a_database_of_keycloak_without_a_table_is_left_out(server: Server) -> None:
+    """auth-db created it, but Keycloak never started on it (a release stopped after the step)."""
+    result = server.run("backup", FAKE_AUTH_DB="1", FAKE_AUTH_TABLES="0")
+    assert result.returncode == 0, result.stderr
+    assert "keycloak: no table yet; not in this set" in result.stdout
+    [backup_set] = server.sets()
+    assert not list(backup_set.glob("keycloak.*"))
+    assert not [line for line in _manifest(server, backup_set) if line[0].startswith("keycloak:")]
+
+
 @pytest.mark.parametrize(
     ("env", "message"),
     [
@@ -818,14 +828,15 @@ def test_a_set_whose_manifest_names_a_dump_of_keycloak_it_lacks_is_incomplete(ba
     assert "restored" not in server.log
 
 
-def test_a_restore_brings_back_both_databases_and_refuses_a_keycloak_with_tables(
+def test_a_restore_brings_back_both_databases_only_into_a_cluster_without_keycloak(
     backed_up_with_keycloak: Server,
 ) -> None:
     server = backed_up_with_keycloak
-    result = server.run("restore", FAKE_AUTH_DB="1", FAKE_AUTH_TABLES="92")
-    assert result.returncode == 1 and "the database keycloak holds 92 table(s); nothing changed" in result.stderr
-    assert "restored" not in server.log
-    result = server.run("restore", FAKE_AUTH_DB="1")
+    for tables in ("92", "0"):
+        result = server.run("restore", FAKE_AUTH_DB="1", FAKE_AUTH_TABLES=tables)
+        assert result.returncode == 1 and "the database keycloak exists already" in result.stderr
+        assert "nothing changed" in result.stderr and "restored" not in server.log
+    result = server.run("restore")
     assert result.returncode == 0, result.stderr
     assert "restored into c0ffee" in server.log and "restored keycloak into c0ffee" in server.log
     assert "keycloak: differences 0" in result.stdout and "auth-db" in result.stdout

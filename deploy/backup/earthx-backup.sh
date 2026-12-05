@@ -197,6 +197,11 @@ cmd_backup() {
   size=$(in_postgres size) || die "size of the database unknown"
   [[ $size =~ ^[0-9]+$ ]] || die "size of the database unknown"
   auth=$(in_postgres exists "$AUTH_DB") || die "the databases cannot be listed"
+  # Created by the step auth-db before Keycloak's first start: without a table yet, there is nothing to keep.
+  if [ "$auth" = 1 ] && [ "$(in_auth "$POSTGRES" empty)" = 0 ]; then
+    log "$AUTH_DB: no table yet; not in this set"
+    auth=0
+  fi
   if [ "$auth" = 1 ]; then
     auth_size=$(in_auth "$POSTGRES" size) || die "size of the database $AUTH_DB unknown"
     [[ $auth_size =~ ^[0-9]+$ ]] || die "size of the database $AUTH_DB unknown"
@@ -464,11 +469,9 @@ cmd_restore() {
   [ "$others" -eq 0 ] || die "restore: $others other container(s) of project $PROJECT run; start postgres alone (docs/betrieb.md §12.4)"
   tables=$(in_postgres empty) || die "restore: the database cannot be read"
   [ "$tables" = 0 ] || die "restore: the database holds $tables table(s); nothing changed"
+  # Its role would exist too, and the roles of the set would stop at it: only into a cluster without it.
   auth=$(in_postgres exists "$AUTH_DB") || die "restore: the databases cannot be listed"
-  if [ "$auth" = 1 ]; then
-    tables=$(in_auth "$POSTGRES" empty) || die "restore: the database $AUTH_DB cannot be read"
-    [ "$tables" = 0 ] || die "restore: the database $AUTH_DB holds $tables table(s); nothing changed"
-  fi
+  [ "$auth" = 0 ] || die "restore: the database $AUTH_DB exists already (a deploy ran?); nothing changed (docs/betrieb.md §12.4)"
   # The HNSW index is built in parallel, in one segment of about maintenance_work_mem in /dev/shm (plan §4c).
   in_postgres shm || die "restore: /dev/shm too small for the index build; nothing changed"
   list_sets
