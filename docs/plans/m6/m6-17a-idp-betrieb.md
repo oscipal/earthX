@@ -1,6 +1,6 @@
 # M6-17a — Identity-Provider im Betrieb
 
-**Stand:** 05.12.2026, **Fassung 2**: gebaut nach Ottos Antworten zu K1–K10 (§7) und F1–F5 (§7a, F4 und F5 nachgebaut); offen sind der Probebetrieb (§5) und F6 (§7a); der Digest von `quay.io` ist gepinnt. Fassung 1 vom selben Tag war der Plan mit den Fragen. **Aufgabe:** M6-17a = M6-17 PR 0 laut `docs/adr/0043-identitaet-und-konten.md` §10. **Stufe B**, genau ein Draft-PR ([#525](https://github.com/oscipal/earthX/pull/525)).
+**Stand:** 05.12.2026, **Fassung 2**: gebaut nach Ottos Antworten zu K1–K10 (§7) und F1–F5 (§7a, F4 und F5 nachgebaut); offen sind der Probebetrieb (§5), F6 und F7 (§7a); der Digest von `quay.io` ist gepinnt. Fassung 1 vom selben Tag war der Plan mit den Fragen. **Aufgabe:** M6-17a = M6-17 PR 0 laut `docs/adr/0043-identitaet-und-konten.md` §10. **Stufe B**, genau ein Draft-PR ([#525](https://github.com/oscipal/earthX/pull/525)).
 
 **Grundlage:** `adr/0043` (§4.3, §4.7, §5.2, §7.1, §7.3, §7.4, §7.6, §8, §10, §11, §12, §13 „Probebetrieb“); `KLAERUNGEN.md` B8 (Nachtrag 2026-12-03, I13); `CLAUDE.md` „Unverrückbar“; M6-Plan `docs/plans/m6/m6-server-und-konten.md` §6; `docs/plans/m6/m6-14-datenschutz.md` (K9, K10, E11); `adr/0042` (§6.3, §6.4, §7.2, §11); `docs/betrieb.md` §4, §4.2, §9; `docs/go-live.md`; `compose.prod.yaml`; `deploy/proxy/` (`Caddyfile`, `check.sh`, `compose.check.yaml`); `deploy/firewall/docker-user.sh`; `deploy/check-secrets.sh`; `deploy/backup/`; `deploy/monitoring/watch.sh`; `deploy/release.sh`; `docs/lokale-pruefung.md`; Tests unter `backend/tests/` (`compose/test_compose_prod.py`, `compose/test_proxy.py`, `compose/test_proxy_csp_hosts.py`, `test_deploy_setup.py`, `test_deploy_check_secrets.py`, `test_deploy_backup.py`, `test_deploy_release.py`, `test_deploy_watch.py`).
 
@@ -542,6 +542,10 @@ Die Fragen, wie sie gestellt waren:
 **F6 — Passwort erst nach der Bestätigung der Adresse** (zweiter Probestart, 05.12.2026). Keycloak 26.8.2 zeigt bei `verifyEmail: true` im Formular der Registrierung kein Passwortfeld; das Passwort setzt man nach dem Link der Mail auf der Seite „Update password“, mit derselben Richtlinie (Länge, Blacklist, nicht E-Mail). Keycloak nennt das die sicherere Wahl; die Option für das Passwort im Formular (`always_set_password_on_register_form`) ist als veraltet markiert und kann wegfallen [P\*, `RegistrationPassword`]. `adr/0043` §4.6 spricht von „Registrierung mit Passwort“, ohne die Reihenfolge festzulegen.
 1. **So lassen** (Empfehlung): kein Konto mit Passwort vor bestätigter Adresse; nichts zu bauen, die Probe prüft schon diesen Ablauf (B2–B4); Nachtrag in `adr/0043`.
 2. Passwort im Formular: eigener Ablauf der Registrierung im Realm mit der veralteten Option; Probe zurück auf den alten Ablauf.
+
+**F7 — Platzhalter der CI für die Secrets von Keycloak** (beim Lauf der Tests nach dem zweiten Probestart gefunden). Der Schritt „Production overlay resolves (compose config)“ in `.github/workflows/ci.yml` legt für jede Secret-Datei von `compose.prod.yaml` eine Wegwerf-Datei an; `backend/tests/test_release_workflow.py` (`test_ci_checks_the_overlay_and_the_frontend_image_before_the_merge`) verlangt das. Es fehlen `auth/db_password`, `auth/admin_password` und `auth-vault/earthx_smtp__password`; der Test ist darum rot. Die Änderung läge unter `.github/`, wo dieser PR nur `dependabot.yml` anlegen darf.
+1. **Freigabe, in `ci.yml` nur diese drei Pfade an die Liste `for file in …` des Schritts anzuhängen** (Empfehlung; eine Zeile, sonst nichts unter `.github/`).
+2. Otto ändert `ci.yml` selbst.
 
 **Bitte zurückgeben** (kein Entscheid): die Zeile `digest  quay.io/keycloak/keycloak@sha256:…` aus Teil 1, die Zeilen B1–B13 und `lauf.txt` beider Blöcke.
 
