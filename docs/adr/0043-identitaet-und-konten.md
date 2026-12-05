@@ -1,6 +1,6 @@
 # ADR 0043 — Identität und Konten
 
-- **Status:** **vorgeschlagen** (Otto, 03.12.2026, I12 = 1). Alle Rückfragen sind beantwortet (§12).
+- **Status:** **angenommen** (Otto, 05.12.2026, mit den Antworten zu M6-17a K1–K10; vorher vorgeschlagen, 03.12.2026, I12 = 1). Alle Rückfragen sind beantwortet (§12). Umsetzung und Abweichungen: §13a.
 - **Datum:** 2026-12-03
 - **Aufgabe:** M6-15 laut `docs/plans/m6/m6-server-und-konten.md` §6. **Vorgezogen** (Otto, 03.12.2026): wartet nicht auf M6-13b und M6-14; gebaut wird später. Die Nummer 0043 war beim Start frei: Auf `main` endet die Reihe mit 0042, der einzige offene PR ([#511](https://github.com/oscipal/earthX/pull/511), A13a) legt kein ADR an.
 - **Runden:**
@@ -601,6 +601,18 @@ Dieses ADR schlägt nur Wortlaut vor; Nachträge macht M6-17 PR 0 bzw. PR 1 nach
 - **Nicht belegt** und für die Empfehlung nicht tragend: Preise und DPA der Dienste D1–D4 aus Primärquellen; Supportdauer einer Keycloak-Fassung; ob Keycloak unbestätigte Konten selbst löscht.
 
 ---
+
+## 13a. Nachtrag M6-17a (05.12.2026)
+
+Gebaut in M6-17a (= PR 0 aus §10; Plan `docs/plans/m6/m6-17a-idp-betrieb.md`, Antworten Ottos K1–K10 vom 05.12.2026). PR 1 und PR 2 heißen jetzt **M6-17b**. Abweichungen von §10 und Präzisierungen:
+
+- **Sprache (K1 = 1):** nur Englisch. Die Projektregel „Oberflächentexte nur Englisch“ (UI-01 §4) geht vor „Deutsch und Englisch“ in §10 (PR 0) und der Zeile „Sprachen“ in §4; der Realm hat keine Übersetzungen.
+- **`/.well-known/` (K4 = 1):** offen sind nur `/auth/realms/earthx/` (mit der Discovery des Realms) und `/auth/resources/`; `/auth/.well-known/`, die Admin-Konsole und der Realm `master` antworten `404`.
+- **Admin (K6 = 1):** nur über `127.0.0.1:18081` und einen SSH-Tunnel, wie Beszel. Der zweite Faktor für `operator` (I3) steht im Realm als eigener Anmelde-Ablauf (Security Key oder TOTP nach der Rolle).
+- **Image (K10 = 1):** `quay.io/keycloak/keycloak`, Tag und Digest; den Digest liefert der Probebetrieb. Update-Weg über Dependabot für Keycloak und Caddy (K9 = 2).
+- **Blacklist (K7 = 1):** SecLists `10k-most-common.txt` (MIT). Befund: nur 10 Einträge haben 12 oder mehr Zeichen; ob eine größere, gefilterte Liste kommt, fragt der Plan (F2).
+- **Herzschlag (§10, PR 0):** kein eigener externer Check, solange `/auth/` hinter der Basic Auth liegt; der Wächter (M6-09) prüft den Dienst und warnt, wenn die Firewall keine Adresse des Relays erlaubt.
+- **SMTP:** nicht in der Realm-Datei; Otto trägt das Relay in Phase P8 der Go-Live-Anleitung ein (`docs/go-live.md`).
 
 ## 14. Quellen
 

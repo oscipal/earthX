@@ -384,6 +384,8 @@ Spalten: **Stufe** nach Projektplan §1.2; **PRs** geschätzt [A]; **FE** = Fron
 | **M6-15** | ADR „Identität und Konten“ | C | 1 | — (parallel zu M6-14, gestartet 03.12.2026) | nein |
 | **M6-16** | Logs ohne Kennungen, Fristen | B | 1 | M6-14 | nein |
 | **M6-17** | Login und Konten im Backend | B | 2 | M6-15 | nein |
+| **M6-17a** | *Nachtrag M6-17a (05.12.2026):* Identity-Provider im Betrieb (= PR 0 aus `adr/0043` §10): Keycloak, Datenbank, Proxy, Firewall, Sicherung, Wächter, Dependabot, Probebetrieb | B | 1 | M6-15 | Theme |
+| **M6-17b** | *Nachtrag M6-17a (05.12.2026):* `identity`, Routen `/account/…`, Jobs am Konto (= PR 1 und PR 2 aus `adr/0043` §10); ersetzt die Zeile M6-17 | B | 2 | M6-17a | nein |
 | **M6-18** | Login im Frontend | B | 1 | M6-17 | **ja** |
 | **M5-44** | Registry für Keys, Schloss (`adr/0034` §10) | B | 1 | M6-15 | **ja** |
 | **M5-45** | Ablage der Keys, an Konto gebunden, CSP | B | 2 | M5-44, M6-17 | **ja** |

@@ -206,7 +206,7 @@ Gelesen über einen Hilfsagenten (Quellen §15). Die Doku von CDSE lag als Quell
   - Status (`valid`, `invalid`, `expired`, `unchecked`), `checked_at`, `expires_at` (Ablauf des Keys, falls bekannt), `last_used_at`;
   - keine IP, kein User-Agent, keine AOI.
 - **Schlüssel:** Datenschlüssel = HKDF(Instanzschlüssel ‖ Schlüsselteil aus dem Cookie, Kontext „Anbieter + Sitzung“). Die Kennung des Anbieters steht als zusätzliche Daten in GCM, damit ein Chiffrat nicht unter einem anderen Anbieter gilt.
-- **Instanzschlüssel:** aus der Konfiguration wie die Schlüssel des Objektspeichers (`docker-compose.yml` erzeugt sie lokal in eigenen Volumes). Nie in der Datenbank, nie im Repo, nie mit Vorgabewert: ohne ihn startet `api` nicht mit Key-Routen. Eine Fassungsnummer erlaubt Rotation. In der Cloud später aus einem KMS (M6). **Ein Secret im Betrieb ist „nie ohne Otto“** (Projektplan 1.1): F2.
+- **Instanzschlüssel:** aus der Konfiguration wie die Schlüssel des Objektspeichers (`docker-compose.yml` erzeugt sie lokal in eigenen Volumes). Nie in der Datenbank, nie im Repo, nie mit Vorgabewert: ohne ihn startet `api` nicht mit Key-Routen. Eine Fassungsnummer erlaubt Rotation. In der Cloud später aus einem KMS (M6). **Ein Secret im Betrieb ist „nie ohne Otto“** (Projektplan 1.1): F2. *Nachtrag M6-17a (05.12.2026), `adr/0043` §7.2, I6 = 1, I7 = 1:* Instanzschlüssel als Datei unter den Secrets des Servers (kein KMS); jede Zeile bekommt den Eigentümer, entschlüsselt wird nur mit Sitzung des Eigentümers **und** Gerätecookie (Bindung V1); keine anonymen Zeilen.
 - **Frist:** 30 Tage ohne Nutzung, höchstens bis `expires_at`; danach löscht die Aufräumrunde (`jobs/cleanup.py`-Muster, unter Advisory Lock wie M5-35 B2). „Remove key“ löscht sofort.
 
 **Routen** (in `api`, Präfix z. B. `/keys`):
@@ -461,7 +461,7 @@ Je Aufgabe höchstens zwei PRs (M5-Plan §2 Punkt 11). Nummern ab M5-44 (auf `ma
 
 - **Bezug zu M5-31 (Radar):** M5-31 entscheidet die Kette und die Eingaben. Braucht sie vollständige GRD oder SLC von CDSE, setzen die Radar-Operatoren auf diesen Daten M5-48 voraus. M5-31 kann parallel entschieden werden; Operatoren, die mit dem anonymen GRD aus AWS auskommen (DS-05a bis DS-05d), hängen nicht daran.
 - **UI-07** (Reiter im Processing-Panel) wartet laut M5-Plan auf die Entscheidung zu diesem ADR, nicht auf die Umsetzung: Der Reiter „Radar“ zeigt Operatoren auf Key-Daten mit Schloss, bis M5-48 da ist.
-- **M6:** Login bindet die Sitzung an ein Konto (beim ersten Login übernimmt das Konto die Zeilen der Sitzung, auf Bestätigung); Quotas und Rate Limits je Nutzer; Egress-Proxy mit Key-Hosts; Instanzschlüssel aus einem KMS; Audit-Log der Key-Nutzung (Zeitpunkt, Anbieter, nie Inhalt); Datenschutz-Folgenabschätzung; Lasttest mit Key-Daten.
+- **M6:** Login bindet die Sitzung an ein Konto (beim ersten Login übernimmt das Konto die Zeilen der Sitzung, auf Bestätigung; *Nachtrag M6-17a (05.12.2026): entfällt nach `adr/0043` I7 = 1, Keys nur mit Konto, Bindung V1*); Quotas und Rate Limits je Nutzer; Egress-Proxy mit Key-Hosts; Instanzschlüssel aus einem KMS; Audit-Log der Key-Nutzung (Zeitpunkt, Anbieter, nie Inhalt); Datenschutz-Folgenabschätzung; Lasttest mit Key-Daten.
 - **Doku-Nachträge** (mit M5-44, erster Commit): `adr/0027` (F6, §4 W3, §6.1, R-Z nach F4), `projektuebersicht.md` Prinzip 2 und §6, `KLAERUNGEN` B8, `architekturplan.md` 3.1 (Zeile `identity`, ggf. `jobs`), 6.5, 11, 12.3; M5-Plan §2 Punkte 3, 6, 9 und §6.2 (Aufgaben M5-44 bis M5-48); die Sätze in `ENTSCHEIDUNGEN` §1/§3 im Wortlaut aus §12 als „Nachtrag Otto“, freigegeben mit dem Merge (F10).
 
 ---
@@ -520,7 +520,7 @@ Damit gelten auch die Auslegungen, die die Fragen offenlegten: R-Z für die Frei
 3. Auf dem Server ohne Bindung an die Sitzung (A4)
 4. Gar nicht vor M6 (`adr/0027` F6 bleibt)
 
-**F2 — Frist und Schlüssel der Instanz?**
+**F2 — Frist und Schlüssel der Instanz?** *(Nachtrag M6-17a (05.12.2026): „in der Cloud aus einem KMS“ ersetzt durch eine Datei unter den Secrets des Servers, `adr/0043` I6 = 1.)*
 1. 30 Tage ohne Nutzung, höchstens bis zum Ablauf des Keys, löschbar per Knopf; Schlüssel der Instanz lokal erzeugt wie die Objektspeicher-Schlüssel, in der Cloud aus einem KMS (M6) **(Empfehlung)**
 2. 7 Tage ohne Nutzung
 3. Nur bis zum Schließen des Browsers

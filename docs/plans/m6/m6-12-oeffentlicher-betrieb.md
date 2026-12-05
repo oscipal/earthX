@@ -273,6 +273,7 @@ Die Werte prüft M6-13 bzw. der erste Monat im Betrieb anhand der `429` im Acces
 - **`access-public.caddy`:** Basic Auth nur noch für `POST`, `PUT`, `PATCH` und `DELETE` unter `/processing/*` sowie für `/aoi/upload`. `POST /stac/search`, `POST /coverage` und `POST /geocode` lesen nur und bleiben offen.
 - **Frontend:** Die Knöpfe für Processing, Share und den Upload einer AOI sind für Besucher gesperrt; der Grund steht im Tooltip (Leitfaden). Wie das Frontend den Zustand erfährt, entscheidet Teil B. **Vorschlag [A]:** eine Datei `/about/access.json` vom Proxy, die `EARTHX_ACCESS` meldet. Otto arbeitet bis Teil 2 über die Basic Auth, die der Browser nach einem Login auf einer geschützten Route mitschickt. Das Mitsenden prüft Teil B im Browser.
 - **Frontend-PR:** Er gehört mit den Links (§6.5) in einen eigenen PR.
+- **Nachtrag M6-17a (05.12.2026) (Otto K2 = 1, `adr/0043` §5.2):** `/auth/` (Keycloak) bleibt hinter der Basic Auth, auch unter `public`, bis `EARTHX_ACCESS=accounts` (M6-17b); erst dann fällt die Basic Auth für `/auth/`. Den Zustand meldet `GET /account` der `api` statt `/about/access.json`. Die Konto-Konsole von Keycloak geht hinter der Basic Auth vermutlich nicht (eigener `Authorization`-Kopf; Plan M6-17a §7a F3).
 
 ### 6.5 PR 2 — Links im App-Rahmen (Frontend, ~60 Zeilen [A])
 
