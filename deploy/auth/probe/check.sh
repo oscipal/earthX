@@ -54,12 +54,12 @@ if [ -n "$css" ]; then
   expect "Logo unter /auth/resources/" "$status" 200
 fi
 
+# Only the address: with verifyEmail Keycloak asks for the password after the link of the mail (UPDATE_PASSWORD), where
+# the policy applies; the form shows no password field (RegistrationPassword, Keycloak 26; plan §7a F6).
 get "/auth/realms/earthx/protocol/openid-connect/registrations?$QUERY" auth
 expect "Registrierung" "$status" 200
-for name in email password password-confirm; do
-  if grep -q "name=\"$name\"" "$B"; then ok "Registrierung Feld $name"; else bad "Registrierung ohne Feld $name"; fi
-done
-for name in firstName lastName username; do
+if grep -q 'name="email"' "$B"; then ok "Registrierung Feld email"; else bad "Registrierung ohne Feld email"; fi
+for name in password password-confirm firstName lastName username; do
   if grep -q "name=\"$name\"" "$B"; then bad "Registrierung mit Feld $name"; else ok "Registrierung ohne Feld $name"; fi
 done
 
