@@ -18,6 +18,8 @@ SCRIPT = REPO / "deploy" / "dump-prune.sh"
 SERVICE = REPO / "deploy" / "systemd" / "earthx-harvest-prune.service"
 RELEASE = REPO / "deploy" / "release.sh"
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
+# The dumps of Keycloak before a new image (M6-17a F12): a folder of their own below the dumps.
+KEYCLOAK_DUMPS = "/var/lib/earthx/release/dumps/keycloak"
 
 
 def name_of(ago: timedelta, suffix: str = "") -> str:
@@ -182,10 +184,37 @@ def test_the_timer_of_m6_22_runs_it_before_the_outputs_and_no_unit_of_its_own_ex
     starts = [line for line in unit.splitlines() if line.startswith("ExecStart=")]
     assert starts == [
         "ExecStart=/srv/earthx/betrieb/deploy/dump-prune.sh",
+        f"ExecStart=/usr/bin/env EARTHX_DUMPS={KEYCLOAK_DUMPS} /srv/earthx/betrieb/deploy/dump-prune.sh",
         "ExecStart=/srv/earthx/betrieb/deploy/harvest-prune.sh",
     ]
     assert not list((REPO / "deploy" / "systemd").glob("*dump*"))
     assert os.access(SCRIPT, os.X_OK)
+
+
+def test_the_dumps_of_keycloak_go_by_the_same_rules_in_their_own_folder(dumps: Dumps) -> None:
+    keycloak = dumps.root / "keycloak"
+    keycloak.mkdir()
+    platform = [name_of(days(n)) for n in (1, 20)]
+    for name in platform:
+        dumps.add(name)
+    own = [name_of(days(n)) for n in (1, 2, 3, 15)]
+    for name in own:
+        (keycloak / name).write_bytes(b"x")
+    # The unit's two calls, in its order: the folder of the platform leaves the subfolder alone, the second call
+    # prunes the subfolder only.
+    assert dumps.prune().returncode == 0
+    assert dumps.names() == {platform[0], "keycloak"}
+    assert {p.name for p in keycloak.iterdir()} == set(own)
+    result = Dumps(keycloak).prune()
+    assert result.returncode == 0, result.stderr
+    assert {p.name for p in keycloak.iterdir()} == set(own[:2])
+    assert "2 geloescht" in result.stdout and "Frist 14 Tage, hoechstens 2." in result.stdout
+    assert dumps.names() == {platform[0], "keycloak"}
+
+
+def test_before_the_first_dump_of_keycloak_its_missing_folder_is_no_error(dumps: Dumps) -> None:
+    result = Dumps(dumps.root / "keycloak").prune()
+    assert result.returncode == 0 and not (dumps.root / "keycloak").exists()
 
 
 def test_it_reads_the_folder_and_the_names_release_sh_writes() -> None:
