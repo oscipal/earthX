@@ -1,6 +1,6 @@
 # Takt je Adresse in `gateway` (V7, A13 F13)
 
-**Stand:** 05.12.2026, **Fassung 1, Plan zur Entscheidung.** **Aufgabe:** `docs/go-live.md` V7; `docs/plans/anzeige/a13-wms-klick.md` §15.3 und §8.2a (F13 bestätigt, Otto 03.12.2026: eigene Aufgabe für alle Schritte, vor dem täglichen Harvest auf dem Server). **Stufe B**; dieser PR ist nur der Plan (kein Code). Draft-PR [#529](https://github.com/oscipal/earthX/pull/529).
+**Stand:** 05.12.2026, **Fassung 2, entschieden:** F1–F12 = 1 (Otto, 05.12.2026, §7a); Zählung nach dem nächsten Harvest in §6a. **Aufgabe:** `docs/go-live.md` V7; `docs/plans/anzeige/a13-wms-klick.md` §15.3 und §8.2a (F13 bestätigt, Otto 03.12.2026: eigene Aufgabe für alle Schritte, vor dem täglichen Harvest auf dem Server). **Stufe B**; dieser PR ist nur der Plan (kein Code). Draft-PR [#529](https://github.com/oscipal/earthX/pull/529).
 
 **Grundlage:** `architekturplan.md` 3.1 (Modulgrenzen; `gateway` darf nichts Fachliches importieren); `adr/0002` (Sitzungen rufen keine Quelle ab; Tests mit Attrappen); `adr/0039` §8.4, §8.7 Punkt 7; `KLAERUNGEN.md` B8, B9, B13 (Nachtrag M5-36 zu `hosts.yaml`); `docs/plans/m6/m6-11-ausgehende-ip.md` §2, §7c (Q9, Tabelle der Dienste), §7a (Q7: IPv4 bevorzugt), §9 (Folgeaufgabe `worker`); `docs/plans/anzeige/a13-wms-klick.md` §15, §8.2a; M6-Plan §6 (M6-16); `docs/lokale-pruefung.md`. Code gelesen [P]: `backend/earthx/gateway/` (`client.py`, `checks.py`, `resolver.py`, `slots.py`, `pacer.py`, `coordinator.py`, `policy.py`), `backend/catalog/hosts.yaml`, `backend/earthx/catalog/source_hosts.py`, Migration `022_source_host.sql`, `backend/earthx/jobs/source_hosts.py`, `backend/earthx/discovery/{display_run,display_queue,display_load,source_gateway,cycle}.py`, `backend/earthx/readers/{mapimage,access}.py`, `backend/earthx/api/map_image_route.py`, `backend/earthx/logging.py`, `scripts/harvest-cycle.ps1`, `scripts/local-check.ps1`.
 
@@ -50,7 +50,7 @@ Belegstufen wie in `adr/0042`: **M** gemessen (hier nur Ottos Lauf aus A13 §8.2
 | Aussage | Stand | Quelle |
 |---|---|---|
 | Apache Nutch: `fetcher.queue.mode` = `byHost` (Vorgabe), `byDomain` oder `byIP`; `fetcher.server.delay` 5 s und `fetcher.threads.per.queue` 1 gelten je Warteschlange. Bei `byIP` löst `FetchItem` jede URL einzeln auf (`InetAddress.getByName`), ohne eigenen Cache; was nicht auflöst, wird übersprungen | **geprüft** [S], Quelltext und `nutch-default.xml` auf GitHub, 05.12.2026 | `apache/nutch` `conf/nutch-default.xml`, `src/java/org/apache/nutch/fetcher/FetchItem.java` |
-| NUTCH-1713 „stellte auf IP um, weil viele Subdomains auf einem Server liegen“ | **nicht geprüft.** Die Seite des Issues war aus der Sitzung nicht erreichbar; Suchauszüge widersprechen sich (einer nennt eine Anwenderanfrage, um „mindestens eine Minute je Server“ einzuhalten). Das Issue steht in keinem der gelesenen Änderungsprotokolle; die Vorgabe von Nutch blieb `byHost` | `issues.apache.org/jira/browse/NUTCH-1713` (nicht erreicht) |
+| NUTCH-1713: Umstellung auf `byIP`, weil viele Sites bis zu einigen tausend Subdomains auf einem Server mit einer IP betreiben | **geprüft** [S] von Otto im Planungs-Chat am 05.12.2026 (aus der Sitzung war die Seite nicht erreichbar). Die Vorgabe von Nutch blieb `byHost` (`nutch-default.xml`) | `issues.apache.org/jira/browse/NUTCH-1713` |
 | Scrapy: mit `CONCURRENT_REQUESTS_PER_IP` > 0 gelten Grenze und `DOWNLOAD_DELAY` je IP statt je Domain | **geprüft** [S] für Fassung 2.13.0 (`docs/topics/settings.rst`) | `scrapy/scrapy` Tag 2.13.0 |
 | Scrapy bestimmt die IP aus seinem DNS-Cache (`dnscache`, ohne TTL, Größe `DNSCACHE_SIZE`); ohne Eintrag bleibt der Hostname der Schlüssel | **geprüft** [S], Quelltext `core/downloader/__init__.py`, `resolver.py` | `scrapy/scrapy` master |
 | Scrapy 2.14.0 (05.01.2026) erklärt `CONCURRENT_REQUESTS_PER_IP` für veraltet („use `CONCURRENT_REQUESTS_PER_DOMAIN` instead“); ob es später entfernt wurde, ist offen | **geprüft** [S] (Release Notes) | `scrapy/scrapy` `docs/news.rst` |
@@ -122,7 +122,7 @@ Heute nimmt der Anzeige-Lauf je Host so viele Einträge, wie bei dessen Abstand 
 
 ### 3.7 Aufträge des `worker` (F7)
 
-Die Folgeaufgabe aus M6-11 §9 (Aufträge lesen ohne Grenze je Host, 6 Verbindungen je Host und Auftrag) betrifft **volle Einträge**, also Hosts mit eigener Zeile in `hosts.yaml`. Die werden nach §3.3 nicht gruppiert; die beiden Themen hängen nicht zusammen. Sie zu verbinden hieße, den Weg der Takte vom Kind über den Aufseher (`jobs.source_hosts`, B9) umzubauen, und das sprengt zwei PRs. **Empfehlung:** eigene Aufgabe nach PR 2, mit den Download- und Wandel-Aufträgen der Anzeige (A4, A14), die dann auch den Schlüssel der Adresse über die Leitung zum Aufseher geben. Für V7 ist sie keine Bedingung.
+Die Folgeaufgabe aus M6-11 §9 (Aufträge lesen ohne Grenze je Host, 6 Verbindungen je Host und Auftrag) betrifft **volle Einträge**, also Hosts mit eigener Zeile in `hosts.yaml`. Die werden nach §3.3 nicht gruppiert; die beiden Themen hängen nicht zusammen. Sie zu verbinden hieße, den Weg der Takte vom Kind über den Aufseher (`jobs.source_hosts`, B9) umzubauen, und das sprengt zwei PRs. **Entschieden (F7 = 1):** eigene Aufgabe „Aufträge des `worker` an `hosts.yaml`“ nach PR 2, **vor dem öffentlichen Betrieb (M6-11)**, mit den Download- und Wandel-Aufträgen der Anzeige (A4, A14), die dann auch den Schlüssel der Adresse über die Leitung zum Aufseher geben. Für V7 ist sie keine Bedingung.
 
 ### 3.8 Log und Ausgaben (F8)
 
@@ -148,7 +148,7 @@ Die Folgeaufgabe aus M6-11 §9 (Aufträge lesen ohne Grenze je Host, 6 Verbindun
 
 - **Reihenfolge:** PR 1 → PR 2 → Ottos Harvest → Block `takt-adresse-zaehlung` (§6) → V7 erfüllt. PR 2 ist auf PR 1 gestapelt.
 - **M6-16** (Logs ohne Kennungen) ändert ebenfalls `gateway` (`_log`, `log_paths` je Prozess, HMAC des Pfads). **M6-16 nach PR 1.** Grund: PR 1 ändert `_send`, `_attempt`, `_space` und fügt `_log` zwei Felder hinzu; M6-16 setzt seine Regel auf die fertige Zeile und prüft die neuen Felder gleich mit seinem Fangwert-Test. M6-16 kann parallel zu PR 2 laufen; PR 2 berührt den Kern von `gateway` nicht. Umgekehrt (M6-16 zuerst) ginge auch, verschiebt aber V7, und V7 ist eine Bedingung vor H8 (`docs/go-live.md` P6.6), M6-16 nicht.
-- **Danach:** Folgeaufgabe §3.7 (Aufträge des `worker`).
+- **Danach:** Folgeaufgabe §3.7 „Aufträge des `worker` an `hosts.yaml`“, vor dem öffentlichen Betrieb (M6-11).
 
 ## 5. Tests
 
@@ -329,6 +329,10 @@ if (-not (Test-Path -LiteralPath (Join-Path $out 'zaehlung.txt'))) { throw 'zaeh
 
 Erwartet: `zaehlung.txt` mit Zahlen, ohne Adresse und ohne Host; `gruppen-hosts.txt` mit Hostnamen, ohne Adresse, bleibt bei Otto. Exit-Code 0. Läuft nicht während eines Harvest (das Skript prüft `lauf.lock`). Die Python-Zeilen liegen nur als `zaehlung.py` in `$out`, nicht im Repo; ein Test der Auswertung kommt erst, wenn sie als Modul in den Code wandert (nicht Teil dieser Aufgabe).
 
+## 6a. Ergebnis der Zählung
+
+Steht aus: Otto lässt `takt-adresse-zaehlung` nach dem Harvest vom 05.12.2026 laufen (Ausgangswert vor PR 1).
+
 ## 7. Fragen
 
 **F1 — Schlüssel und Auflösung?**
@@ -390,6 +394,14 @@ Nach meiner Lesart ja: Die Auflösung läuft durch `earthx.gateway.resolve_host`
 1. Nachträge in `adr/0025` §6.2 (Abstand je Host) und `adr/0039` §8.4, mit PR 1 bzw. PR 2 **(Empfehlung)**
 2. Eigenes ADR 0044 „Takt je Adresse“ vor PR 1
 
+## 7a. Antworten Otto (05.12.2026)
+
+- **F1–F12 = 1** (jeweils die Empfehlung). Damit gilt §3 wie geschrieben; die Schnitte und Modelle aus §4 bleiben.
+- **F7:** Die Folgeaufgabe heißt „Aufträge des `worker` an `hosts.yaml`“ und kommt **vor dem öffentlichen Betrieb (M6-11)**; für V7 ist sie keine Bedingung (§3.7).
+- **F9:** Die Auflösung im Zählblock über `gateway.resolve_host` ist freigegeben.
+- **NUTCH-1713:** von Otto geprüft, in §2 eingetragen.
+- **Zählung:** Otto lässt nach dem Harvest am 05.12.2026 den Block `takt-adresse-zaehlung` laufen; die Zahlen kommen in §6a.
+
 ## 8. Risiken [A]
 
 - **CDN fälschlich gruppiert:** langsamer, nie mehr Last (§3.3). Gegenmittel `address_separate`; die Zählung zeigt Gruppen.
@@ -407,11 +419,11 @@ Nach meiner Lesart ja: Die Auflösung läuft durch `earthx.gateway.resolve_host`
 | `backend/earthx/catalog/migrations/README.md` | Schlüssel `addr:` in den Tabellen von 022 | PR 1 |
 | `deploy/proxy/about/crawler.html` | ein Satz zur Adresse (§3.8) | PR 2 |
 | `docs/go-live.md` V7 | „Takt je Adresse gebaut (PR 1 und PR 2 in `main`), Zählung nach dem nächsten Harvest“ | PR 2 |
-| `docs/plans/m6/m6-11-ausgehende-ip.md` §9 | Verweis auf die Folgeaufgabe §3.7 | PR 2 |
+| `docs/plans/m6/m6-11-ausgehende-ip.md` §9 | Verweis auf die Folgeaufgabe §3.7, vor dem öffentlichen Betrieb | PR 2 |
 | `docs/ENTSCHEIDUNGSLOG.md` | Antworten F1–F12; je PR eine Zeile | dieser PR und beide |
 
 ## 10. Quellen
 
 **Im Repo (P):** wie „Grundlage“.
 
-**Extern (S):** `apache/nutch` (`conf/nutch-default.xml`, `src/java/org/apache/nutch/fetcher/FetchItem.java`, `CHANGES.md`) und `scrapy/scrapy` (`docs/topics/settings.rst` Tag 2.13.0, `docs/news.rst`, `scrapy/core/downloader/__init__.py`, `scrapy/resolver.py`), `internetarchive/heritrix3` (`IPQueueAssignmentPolicy.java`, Wiki „Processor Settings“), je über GitHub gelesen am 05.12.2026 (Subagent `researcher`). **Nicht erreicht:** `issues.apache.org` (NUTCH-1713), `docs.scrapy.org`; RFC 9309, RFC 3484/6724 und `gai.conf(5)` aus Vorwissen, nicht abgerufen.
+**Extern (S):** `apache/nutch` (`conf/nutch-default.xml`, `src/java/org/apache/nutch/fetcher/FetchItem.java`, `CHANGES.md`) und `scrapy/scrapy` (`docs/topics/settings.rst` Tag 2.13.0, `docs/news.rst`, `scrapy/core/downloader/__init__.py`, `scrapy/resolver.py`), `internetarchive/heritrix3` (`IPQueueAssignmentPolicy.java`, Wiki „Processor Settings“), je über GitHub gelesen am 05.12.2026 (Subagent `researcher`). NUTCH-1713 von Otto im Planungs-Chat geprüft (05.12.2026). **Nicht erreicht aus der Sitzung:** `issues.apache.org`, `docs.scrapy.org`; RFC 9309, RFC 3484/6724 und `gai.conf(5)` aus Vorwissen, nicht abgerufen.
