@@ -363,7 +363,7 @@ Aufruf:
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 525 -Name m6-17a-probe-end
 ```
 
-Was er tut: liest über die API von Mailpit jede Mail (Empfänger, Betreff, Zahl der Links, fremde Links, Bilder); `accounts.sh` gibt je Probekonto Bestätigung, Art der Anmeldedaten, gezählte Fehlversuche, offene Pflichtaktionen und Rollen aus; durchsucht die Logs von Keycloak und Caddy (dazu Caddys Access-Log) nach IP, `code=`, `session_state`, Cookies von Keycloak, dem Basic-Auth-Wert und Mail-Adressen und gibt nur Zahlen aus. Danach, auch nach einem Fehler: `down -v --remove-orphans` für `earthx-auth-probe` und das Projekt des Proxy-Checks `earthx-auth-probe-check`, Kontrolle, dass kein Container, Volume oder Netz der beiden übrig ist, und erst dann Löschen der Kopie samt Wegwerf-Secrets im Ausgabeordner von Teil 1. Fehlen die Dateien von Teil 1, entfernt er das Projekt nur über seinen Namen. Die vollen Logs bleiben in `$out\logs.txt` nur auf Ottos Rechner.
+Was er tut: liest über die API von Mailpit jede Mail (Empfänger, Betreff, Zahl der Links, fremde Links, Bilder); `accounts.sh` gibt je Probekonto Bestätigung, Art der Anmeldedaten, gezählte Fehlversuche, offene Pflichtaktionen und Rollen aus; durchsucht die Logs von Keycloak und Caddy (dazu Caddys Access-Log) nach IP, `code=`, `session_state`, Cookies von Keycloak, dem Basic-Auth-Wert und Mail-Adressen und gibt nur Zahlen aus. Jede gefundene Adresse beschreibt er, ohne sie zu nennen: Dienst, Logger, JSON-Feld, Art (privat, Loopback, Dokumentation, öffentlich) und das Feld mit Platzhaltern statt Adressen, Mail-Adressen, Query und langer Zeichenfolgen. Eine Adresse in einer Fehlermeldung zum Upstream (`dial tcp`) oder zum DNS (`lookup … on`) gehört einem Dienst oder Resolver; sie wird gezählt, ist aber kein FEHLER (Probe 3: 29 Treffer ohne Zuordnung, §5.4). Danach, auch nach einem Fehler: `down -v --remove-orphans` für `earthx-auth-probe` und das Projekt des Proxy-Checks `earthx-auth-probe-check`, Kontrolle, dass kein Container, Volume oder Netz der beiden übrig ist, und erst dann Löschen der Kopie samt Wegwerf-Secrets im Ausgabeordner von Teil 1. Fehlen die Dateien von Teil 1, entfernt er das Projekt nur über seinen Namen. Die vollen Logs bleiben in `$out\logs.txt` nur auf Ottos Rechner. Danach, auch nach einem Fehler: `down -v --remove-orphans` für `earthx-auth-probe` und das Projekt des Proxy-Checks `earthx-auth-probe-check`, Kontrolle, dass kein Container, Volume oder Netz der beiden übrig ist, und erst dann Löschen der Kopie samt Wegwerf-Secrets im Ausgabeordner von Teil 1. Fehlen die Dateien von Teil 1, entfernt er das Projekt nur über seinen Namen. Die vollen Logs bleiben in `$out\logs.txt` nur auf Ottos Rechner.
 
 <!-- local-check:m6-17a-probe-end -->
 ```powershell
@@ -383,6 +383,61 @@ function Run([string[]]$Cmd) {
 }
 function Line([bool]$Good, [string]$Text) {
     if ($Good) { Write-Host "ok      $Text" } else { Write-Host "FEHLER  $Text"; $script:fails++ }
+}
+# Adressen in den Logs: 0.0.0.0, 127.0.0.1 und die auf /24 gekuerzten (enden auf .0) zaehlen nicht. Jede andere wird
+# nur beschrieben, nie ausgegeben: Dienst, Logger, JSON-Feld, Art der Adresse und das Feld mit Platzhaltern. Eine Adresse
+# in einer Fehlermeldung von Go zum Upstream (dial tcp ADRESSE:PORT) oder zum DNS (lookup NAME on ADRESSE:53) gehoert
+# einem Dienst oder Resolver, nicht einem Besucher: gezaehlt und beschrieben, aber kein FEHLER.
+$ipPattern = '\b(?:\d{1,3}\.){3}\d{1,3}\b'
+function IpCounts([string]$Ip) { $Ip -ne '0.0.0.0' -and $Ip -ne '127.0.0.1' -and $Ip -notlike '*.0' }
+function IpKind([string]$Ip) {
+    $o = @($Ip.Split('.') | ForEach-Object { [int]$_ })
+    if (@($o | Where-Object { $_ -gt 255 }).Count) { return 'keine-adresse' }
+    if ($o[0] -eq 127) { return 'loopback' }
+    if ($o[0] -eq 10 -or ($o[0] -eq 172 -and $o[1] -ge 16 -and $o[1] -le 31) -or ($o[0] -eq 192 -and $o[1] -eq 168)) { return 'privat' }
+    if (@('192.0.2', '198.51.100', '203.0.113') -contains ('{0}.{1}.{2}' -f $o[0], $o[1], $o[2])) { return 'doku' }
+    return 'oeffentlich'
+}
+function Counted([string]$Text) { @([regex]::Matches($Text, $ipPattern) | Where-Object { IpCounts $_.Value }).Count }
+function Masked([string]$Text) {
+    $Text = [regex]::Replace($Text, $ipPattern, [System.Text.RegularExpressions.MatchEvaluator] {
+        param($m) if (IpCounts $m.Value) { '<' + (IpKind $m.Value) + '>' } else { '<ip>' } })
+    $Text = [regex]::Replace($Text, '\S+@\S+', '<mail>')
+    $Text = [regex]::Replace($Text, '\?\S*', '?<query>')
+    $Text = [regex]::Replace($Text, '[A-Za-z0-9_+/=-]{20,}', '<lang>')
+    if ($Text.Length -gt 160) { $Text = $Text.Substring(0, 160) + '...' }
+    return $Text
+}
+function IpFields($Node, [string]$Path) {
+    if ($null -eq $Node) { return }
+    if ($Node -is [string]) {
+        if ((Counted $Node) -gt 0) { [pscustomobject]@{ Path = $Path; Value = $Node } }
+    } elseif ($Node -is [array]) {
+        foreach ($v in $Node) { IpFields $v $Path }
+    } elseif ($Node -is [pscustomobject]) {
+        foreach ($p in $Node.PSObject.Properties) { IpFields $p.Value ($Path + '>' + $p.Name).TrimStart('>') }
+    }
+}
+function IpHits([string[]]$Lines) {
+    foreach ($line in $Lines) {
+        if ((Counted $line) -eq 0) { continue }
+        $service = '-'
+        $text = $line
+        if ($line -match '^([\w-]+)\s+\|\s?(.*)$') { $service = $Matches[1]; $text = $Matches[2] }
+        $entry = $null
+        try { $entry = $text | ConvertFrom-Json -ErrorAction Stop } catch { $entry = $null }
+        if ($entry -is [pscustomobject]) {
+            $logger = '{0}{1}' -f $entry.logger, $entry.loggerName
+            $found = @(IpFields $entry '')
+        } else {
+            $logger = '-'
+            $found = @([pscustomobject]@{ Path = 'Text'; Value = $text })
+        }
+        foreach ($f in $found) {
+            $rest = [regex]::Replace($f.Value, "(dial tcp |lookup \S+ on )$ipPattern(:\d+)?", '')
+            [pscustomobject]@{ Service = $service; Logger = $logger; Path = $f.Path; Infra = ((Counted $rest) -eq 0); Text = (Masked $f.Value) }
+        }
+    }
 }
 
 $start = Join-Path (Split-Path $out -Parent) ((Split-Path $out -Leaf) -replace 'probe-end$', 'probe-start')
@@ -428,10 +483,13 @@ try {
             $hits = @($source.Lines | Where-Object { $_ -match $patterns[$key] }).Count
             Line ($hits -eq 0) "$($source.Name): $key $hits Treffer"
         }
-        # Caddys Access-Log kuerzt jede IP auf /24 (endet auf .0); jede andere Adresse ist ein Treffer.
-        $ips = @($source.Lines | ForEach-Object { [regex]::Matches($_, '\b(?:\d{1,3}\.){3}\d{1,3}\b') | ForEach-Object { $_.Value } } |
-            Where-Object { $_ -ne '0.0.0.0' -and $_ -ne '127.0.0.1' -and $_ -notlike '*.0' }).Count
-        Line ($ips -eq 0) "$($source.Name): IP $ips Treffer"
+        # Caddys Access-Log kuerzt jede IP auf /24 (endet auf .0); jede andere Adresse wird beschrieben (IpHits oben).
+        $hits = @(IpHits $source.Lines)
+        $infra = @($hits | Where-Object { $_.Infra }).Count
+        Line (($hits.Count - $infra) -eq 0) "$($source.Name): IP $($hits.Count - $infra) Treffer"
+        if ($infra -gt 0) { Line $true "$($source.Name): $infra Adresse(n) von Diensten oder Resolvern (dial tcp, lookup on)" }
+        $hits | Group-Object { '{0} | {1} | {2} | {3} | {4}' -f $_.Service, $_.Logger, $_.Path, $(if ($_.Infra) { 'Dienst' } else { 'Treffer' }), $_.Text } |
+            Sort-Object Count -Descending | Select-Object -First 20 | ForEach-Object { Write-Host ('        {0}x {1}' -f $_.Count, $_.Name) }
         $queries = @($source.Lines | Where-Object { $_ -match '"uri":"[^"]*\?[^"]' }).Count
         Line ($queries -eq 0) "$($source.Name): Query im Pfad $queries Treffer"
     }
