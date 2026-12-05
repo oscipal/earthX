@@ -60,7 +60,7 @@ def db(jobs_database: str, monkeypatch: pytest.MonkeyPatch) -> Iterator[psycopg.
 def reset(connection: psycopg.Connection) -> None:
     connection.execute(
         "TRUNCATE public.earthx_job, public.earthx_run, public.earthx_recipe, public.earthx_permalink, public.earthx_bundle, "
-        "public.earthx_stats_cache, public.earthx_mosaic_selection, public.earthx_overview, public.earthx_overview_request, "
+        "public.earthx_stats_cache, public.earthx_search_cache, public.earthx_geocode_cache, public.earthx_mosaic_selection, public.earthx_overview, public.earthx_overview_request, "
         "public.earthx_overview_upkeep, public.earthx_overview_omitted, public.earthx_overview_host, public.earthx_materialize_runs, "
         "public.earthx_source_host, public.earthx_source_lease, public.earthx_display_import RESTART IDENTITY"
     )
