@@ -39,12 +39,13 @@ caddy respond --listen 127.0.0.3:8000 --header 'X-Stand-In: tiler' --header 'Con
 
 # Keycloak (M6-17a) at the address compose.check.yaml gives the name auth: it answers with the forwarded headers it got,
 # so the check sees what the proxy passes on. A Caddy of its own without admin endpoint, beside the one under test.
-cat >"$WORK/auth.caddy" <<'CADDY'
+AUTH_STAND_IN=127.0.0.4:8080
+cat >"$WORK/auth.caddy" <<CADDY
 {
 	admin off
 	auto_https off
 }
-http://127.0.0.4:8080 {
+http://$AUTH_STAND_IN {
 	header X-Stand-In auth
 	respond "xff=[{header.X-Forwarded-For}] proto=[{header.X-Forwarded-Proto}] host=[{header.X-Forwarded-Host}]"
 }

@@ -349,7 +349,8 @@ def test_the_check_asks_every_open_and_closed_path_of_keycloak() -> None:
     for path in ("/auth/admin/", "/auth/realms/master/", "/auth/.well-known/openid-configuration", "/auth/", "/authx"):
         assert path in CHECK_SH, path
     assert "xff=[] proto=[https] host=[localhost]" in CHECK_SH
-    assert "http://127.0.0.4:8080" in CHECK_SH and "admin off" in CHECK_SH
+    assert "AUTH_STAND_IN=127.0.0.4:8080\n" in CHECK_SH and "http://$AUTH_STAND_IN {" in CHECK_SH
+    assert "admin off" in CHECK_SH
 
 
 # --- lock and log -----------------------------------------------------------------------------------------------
