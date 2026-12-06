@@ -1,0 +1,109 @@
+# A candidate for a full entry (M5-20 plan §14.1; adr/0031 §4.4, §8), written by `discovery propose` in a harvest run.
+# What was harvested, the proposed id and how the full entry takes over the listed row (`takeover`), the licence with
+# its decision by rules (F15 = 1) and the result of Verify. The fields under `onboarding` are for the onboarding of the
+# full entry. To take a candidate out, block its entry in backend/catalog/blocked.yaml; this file is never deleted.
+source_id: fsdi-stac
+source_key: ch.meteoschweiz.ogd-radar-precip
+listed_id: fsdi-stac.ch.meteoschweiz.ogd-radar-precip
+listed_state: published
+first_proposed: 2026-12-06
+proposed_id: ch.meteoschweiz.ogd-radar-precip
+takeover:
+  via: coll
+  key: coll:data.geo.admin.ch/ch.meteoschweiz.ogd-radar-precip
+harvested:
+  title: Radar products precipitation - PRECIP, PRECIP-SV (Side View) and CombiPrecip
+    (CPC)
+  description: Precipitation data, updated every 5, 10 and 60 minutes and available
+    for the last 14 days. The PRECIP product is the baseline weather radar product
+    for precipitation estimation at ground. It combines the data from all five C-band
+    Swiss weather radar stations. The PRECIP-SV product is a version of the PRECIP
+    product with additional "Side-View" (SV) to visualize the vertical cross-sections
+    along the x- and y-axis. The CombiPrecip (CPC) product combines in real-time the
+    precipitation information from the weather radar network with the MeteoSwiss ground
+    stations (rain-gauges).
+  publisher: Federal Office of Meteorology and Climatology MeteoSwiss
+  keywords:
+  - other
+  doi: null
+  licence_statements:
+  - CC-BY
+  bbox:
+  - 5.96
+  - 45.82
+  - 10.49
+  - 47.81
+  extent_basis: source
+  temporal:
+  - '2026-12-06T04:00:20.183185Z'
+  - '2026-12-06T04:00:20.188143Z'
+  source_url: https://data.geo.admin.ch/browser/index.html#/collections/ch.meteoschweiz.ogd-radar-precip
+  landing_url: https://data.geo.admin.ch/browser/index.html#/collections/ch.meteoschweiz.ogd-radar-precip
+  distributions: []
+licence:
+  license_ref:
+  - cc-by
+  license_rule: fsdi-stac/Federal Office of Meteorology and Climatology MeteoSwiss/cc-by
+  license:
+    spdx_id: null
+    name: Creative Commons Attribution (ohne Versionsangabe)
+    url: https://creativecommons.org/licenses/
+    commercial_use: true
+    distribution: true
+    derivatives: true
+    share_alike: false
+    attribution_required: true
+    tier: processing
+    attribution_modified: © Federal Office of Meteorology and Climatology MeteoSwiss
+      (modified)
+    attribution_unmodified: © Federal Office of Meteorology and Climatology MeteoSwiss
+    terms_url: null
+  legal_status: cleared
+  decided_by: rules
+  decided_on: 2026-12-06
+verify:
+  checked_on: 2026-12-06
+  files:
+  - href: https://data.geo.admin.ch/ch.meteoschweiz.ogd-radar-precip/20261122-ch/cpc2632600000_00060.001.h5
+    outcome: passed
+    reason: ok
+    status: 206
+    media_type: application/x-hdf5
+    length: 222858
+    accept_ranges: bytes
+    partial: true
+    cors: any
+    final_host: data.geo.admin.ch
+    format:
+      format: hdf5
+  - href: https://data.geo.admin.ch/ch.meteoschweiz.ogd-radar-precip/20261123-ch/cpc2632700009_00060.001.h5
+    outcome: passed
+    reason: ok
+    status: 206
+    media_type: application/x-hdf5
+    length: 347406
+    accept_ranges: bytes
+    partial: true
+    cors: any
+    final_host: data.geo.admin.ch
+    format:
+      format: hdf5
+  - href: https://data.geo.admin.ch/ch.meteoschweiz.ogd-radar-precip/20261124-ch/cpc2632800008_00060.001.h5
+    outcome: passed
+    reason: ok
+    status: 206
+    media_type: application/x-hdf5
+    length: 103724
+    accept_ranges: bytes
+    partial: true
+    cors: any
+    final_host: data.geo.admin.ch
+    format:
+      format: hdf5
+  items: 3
+  account: none
+  data_region: null
+onboarding:
+  way: null
+  profile: null
+  notes: null

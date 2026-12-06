@@ -1,0 +1,426 @@
+{
+ "collection": {
+  "description": "The flow-path map shows the new calculated flow paths for surface runoff (L-factor of the universal soil loss equation or of the erosion risk map) on the agriculturally productive areas within the field blocks. The flow paths are based on theSwissALTI3D terrain model and multiple-flow algorithms. They illustrate the areas where the topography would cause the water to collect and run off. The darker the colour, the greater the possible runoff levels, and hence also the erosion risk. This map does a good job of illustrating the erosion risk for linear erosion in slope depressions (thalweg erosion) and possible damage outside of the field block (off-site damage), e.g. on roads and in bodies of water.",
+  "earthx:access": {
+   "account": "none",
+   "account_provider": null,
+   "delivery": "download"
+  },
+  "earthx:category": "other",
+  "earthx:coverage_states": null,
+  "earthx:data_kind": "raster",
+  "earthx:distributions": [],
+  "earthx:entry": "listed",
+  "earthx:extent_basis": "source",
+  "earthx:legal_note": null,
+  "earthx:legal_status": "cleared",
+  "earthx:license_flags": {
+   "attribution_modified": "© Federal Office for Agriculture - FOAG (modified)",
+   "attribution_required": true,
+   "attribution_unmodified": "© Federal Office for Agriculture - FOAG",
+   "commercial_use": true,
+   "derivatives": true,
+   "distribution": true,
+   "name": "opendata.swiss: Freie Nutzung, Quellenangabe ist Pflicht",
+   "share_alike": false,
+   "spdx_id": null,
+   "terms_notice": null,
+   "terms_url": null,
+   "tier": "catalog",
+   "url": "https://opendata.swiss/en/terms-of-use#terms_by"
+  },
+  "earthx:listing": {
+   "approved_on": "2026-11-21",
+   "license_rule": "fsdi-stac/Federal Office for Agriculture - FOAG/opendata-swiss-by",
+   "publisher": "Federal Office for Agriculture - FOAG",
+   "source_id": "fsdi-stac",
+   "source_key": "ch.blw.erosion-fliesswegkarte",
+   "source_rank": 1,
+   "source_url": "https://data.geo.admin.ch/browser/index.html#/collections/ch.blw.erosion-fliesswegkarte"
+  },
+  "earthx:maturity": "stable",
+  "extent": {
+   "spatial": {
+    "bbox": [
+     [
+      5.94377089883162,
+      45.8162663806021,
+      10.5113670066153,
+      47.8138222273755
+     ]
+    ]
+   },
+   "temporal": {
+    "interval": [
+     [
+      "2019-04-30T00:00:00Z",
+      "2019-04-30T00:00:00Z"
+     ]
+    ]
+   }
+  },
+  "id": "fsdi-stac.ch.blw.erosion-fliesswegkarte",
+  "keywords": [
+   "other"
+  ],
+  "license": "proprietary",
+  "links": [
+   {
+    "href": "https://data.geo.admin.ch/browser/index.html#/collections/ch.blw.erosion-fliesswegkarte",
+    "rel": "via",
+    "title": "Source"
+   },
+   {
+    "href": "https://opendata.swiss/en/terms-of-use#terms_by",
+    "rel": "license",
+    "title": "opendata.swiss: Freie Nutzung, Quellenangabe ist Pflicht"
+   }
+  ],
+  "providers": [
+   {
+    "name": "Federal Office for Agriculture - FOAG",
+    "roles": [
+     "licensor"
+    ]
+   }
+  ],
+  "stac_extensions": [],
+  "stac_version": "1.0.0",
+  "title": "Flow-path map for erosion risk",
+  "type": "Collection"
+ },
+ "items": [
+  {
+   "assets": {
+    "erosion-fliesswegkarte_26_2056.tif": {
+     "created": "2023-03-20T13:43:18.138124Z",
+     "file:checksum": "1220f90027da90c4dfec03f6c29b7a7d695e488f7747dfd1844f57c07654cdf380c7",
+     "href": "https://data.geo.admin.ch/ch.blw.erosion-fliesswegkarte/erosion-fliesswegkarte_26/erosion-fliesswegkarte_26_2056.tif",
+     "proj:epsg": 2056,
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2025-01-18T21:58:10.050443Z"
+    }
+   },
+   "bbox": [
+    6.96157614591375,
+    47.4358129610886,
+    7.70456375002797,
+    47.6010887172151
+   ],
+   "collection": "ch.blw.erosion-fliesswegkarte",
+   "geometry": {
+    "coordinates": [
+     [
+      [
+       6.96305527779673,
+       47.4358129610886
+      ],
+      [
+       7.7037438272509,
+       47.4364936640746
+      ],
+      [
+       7.70456375002797,
+       47.6010887172151
+      ],
+      [
+       6.96157614591375,
+       47.6004059049341
+      ],
+      [
+       6.96305527779673,
+       47.4358129610886
+      ]
+     ]
+    ],
+    "type": "Polygon"
+   },
+   "id": "erosion-fliesswegkarte_26",
+   "links": [
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.blw.erosion-fliesswegkarte/items/erosion-fliesswegkarte_26",
+     "rel": "self"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/",
+     "rel": "root"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.blw.erosion-fliesswegkarte",
+     "rel": "parent"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.blw.erosion-fliesswegkarte",
+     "rel": "collection"
+    },
+    {
+     "href": "https://data.geo.admin.ch/browser/index.html#/collections/ch.blw.erosion-fliesswegkarte/items/erosion-fliesswegkarte_26",
+     "rel": "alternate",
+     "title": "STAC Browser",
+     "type": "text/html"
+    }
+   ],
+   "properties": {
+    "created": "2023-03-20T10:21:57.885189Z",
+    "datetime": "2019-04-30T00:00:00Z",
+    "title": "Flow-path map - 26",
+    "updated": "2025-01-18T21:58:10.050443Z"
+   },
+   "stac_version": "1.0.0",
+   "type": "Feature"
+  },
+  {
+   "assets": {
+    "erosion-fliesswegkarte_27_2056.tif": {
+     "created": "2023-03-20T13:46:16.706539Z",
+     "file:checksum": "122029e9fff3b544457f5440100179bd440729daea8e2f7189539c771a9ea6539c92",
+     "href": "https://data.geo.admin.ch/ch.blw.erosion-fliesswegkarte/erosion-fliesswegkarte_27/erosion-fliesswegkarte_27_2056.tif",
+     "proj:epsg": 2056,
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2025-01-18T21:58:10.185868Z"
+    }
+   },
+   "bbox": [
+    7.70374382592529,
+    47.4306470426277,
+    8.64009166732361,
+    47.8138222273755
+   ],
+   "collection": "ch.blw.erosion-fliesswegkarte",
+   "geometry": {
+    "coordinates": [
+     [
+      [
+       7.70374382592529,
+       47.4364936640777
+      ],
+      [
+       8.63157663574616,
+       47.4306470426277
+      ],
+      [
+       8.64009166732361,
+       47.8079342803632
+      ],
+      [
+       7.70563114701597,
+       47.8138222273755
+      ],
+      [
+       7.70374382592529,
+       47.4364936640777
+      ]
+     ]
+    ],
+    "type": "Polygon"
+   },
+   "id": "erosion-fliesswegkarte_27",
+   "links": [
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.blw.erosion-fliesswegkarte/items/erosion-fliesswegkarte_27",
+     "rel": "self"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/",
+     "rel": "root"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.blw.erosion-fliesswegkarte",
+     "rel": "parent"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.blw.erosion-fliesswegkarte",
+     "rel": "collection"
+    },
+    {
+     "href": "https://data.geo.admin.ch/browser/index.html#/collections/ch.blw.erosion-fliesswegkarte/items/erosion-fliesswegkarte_27",
+     "rel": "alternate",
+     "title": "STAC Browser",
+     "type": "text/html"
+    }
+   ],
+   "properties": {
+    "created": "2023-03-20T10:22:34.988222Z",
+    "datetime": "2019-04-30T00:00:00Z",
+    "title": "Flow-path map - 27",
+    "updated": "2025-01-18T21:58:10.185868Z"
+   },
+   "stac_version": "1.0.0",
+   "type": "Feature"
+  },
+  {
+   "assets": {
+    "erosion-fliesswegkarte_28_2056.tif": {
+     "created": "2023-03-20T15:50:22.835682Z",
+     "file:checksum": "1220f274d10ce4552d021dfb7f0e507efa78438da7e4e9facde2001860e50f66c9f5",
+     "href": "https://data.geo.admin.ch/ch.blw.erosion-fliesswegkarte/erosion-fliesswegkarte_28/erosion-fliesswegkarte_28_2056.tif",
+     "proj:epsg": 2056,
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2025-01-18T21:58:10.320752Z"
+    }
+   },
+   "bbox": [
+    8.63157663574616,
+    47.4173524534444,
+    9.57392126759362,
+    47.800812273338
+   ],
+   "collection": "ch.blw.erosion-fliesswegkarte",
+   "geometry": {
+    "coordinates": [
+     [
+      [
+       8.63157663574616,
+       47.4306470426277
+      ],
+      [
+       9.55907455039847,
+       47.4173524534444
+      ],
+      [
+       9.57392126759362,
+       47.7874254905752
+      ],
+      [
+       8.63992978553899,
+       47.800812273338
+      ],
+      [
+       8.63157663574616,
+       47.4306470426277
+      ]
+     ]
+    ],
+    "type": "Polygon"
+   },
+   "id": "erosion-fliesswegkarte_28",
+   "links": [
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.blw.erosion-fliesswegkarte/items/erosion-fliesswegkarte_28",
+     "rel": "self"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/",
+     "rel": "root"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.blw.erosion-fliesswegkarte",
+     "rel": "parent"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.blw.erosion-fliesswegkarte",
+     "rel": "collection"
+    },
+    {
+     "href": "https://data.geo.admin.ch/browser/index.html#/collections/ch.blw.erosion-fliesswegkarte/items/erosion-fliesswegkarte_28",
+     "rel": "alternate",
+     "title": "STAC Browser",
+     "type": "text/html"
+    }
+   ],
+   "properties": {
+    "created": "2023-03-20T10:23:14.062135Z",
+    "datetime": "2019-04-30T00:00:00Z",
+    "title": "Flow-path map - 28",
+    "updated": "2025-01-18T21:58:10.320752Z"
+   },
+   "stac_version": "1.0.0",
+   "type": "Feature"
+  }
+ ],
+ "verify": {
+  "account": "none",
+  "checked_on": "2026-12-06",
+  "data_region": null,
+  "files": [
+   {
+    "cors": "any",
+    "final_host": "data.geo.admin.ch",
+    "format": {
+     "format": "cog",
+     "tiff": {
+      "bands": 1,
+      "data_type": "float32",
+      "epsg": 2056,
+      "geo_keys_read": true,
+      "height": 20894,
+      "nodata": "nan",
+      "overviews": 7,
+      "tile_size": [
+       256,
+       256
+      ],
+      "tiled": true,
+      "width": 35001
+     }
+    },
+    "href": "https://data.geo.admin.ch/ch.blw.erosion-fliesswegkarte/erosion-fliesswegkarte_26/erosion-fliesswegkarte_26_2056.tif",
+    "length": 206947108,
+    "media_type": "image/tiff; application=geotiff; profile=cloud-optimized",
+    "outcome": "passed",
+    "partial": true,
+    "reason": "ok",
+    "status": 206
+   },
+   {
+    "cors": "any",
+    "final_host": "data.geo.admin.ch",
+    "format": {
+     "format": "cog",
+     "tiff": {
+      "bands": 1,
+      "data_type": "float32",
+      "epsg": 2056,
+      "geo_keys_read": true,
+      "height": 20894,
+      "nodata": "nan",
+      "overviews": 7,
+      "tile_size": [
+       256,
+       256
+      ],
+      "tiled": true,
+      "width": 35001
+     }
+    },
+    "href": "https://data.geo.admin.ch/ch.blw.erosion-fliesswegkarte/erosion-fliesswegkarte_27/erosion-fliesswegkarte_27_2056.tif",
+    "length": 861645947,
+    "media_type": "image/tiff; application=geotiff; profile=cloud-optimized",
+    "outcome": "passed",
+    "partial": true,
+    "reason": "ok",
+    "status": 206
+   },
+   {
+    "cors": "any",
+    "final_host": "data.geo.admin.ch",
+    "format": {
+     "format": "cog",
+     "tiff": {
+      "bands": 1,
+      "data_type": "float32",
+      "epsg": 2056,
+      "geo_keys_read": true,
+      "height": 20894,
+      "nodata": "nan",
+      "overviews": 7,
+      "tile_size": [
+       256,
+       256
+      ],
+      "tiled": true,
+      "width": 35001
+     }
+    },
+    "href": "https://data.geo.admin.ch/ch.blw.erosion-fliesswegkarte/erosion-fliesswegkarte_28/erosion-fliesswegkarte_28_2056.tif",
+    "length": 1316186551,
+    "media_type": "image/tiff; application=geotiff; profile=cloud-optimized",
+    "outcome": "passed",
+    "partial": true,
+    "reason": "ok",
+    "status": 206
+   }
+  ],
+  "items": 3
+ }
+}
