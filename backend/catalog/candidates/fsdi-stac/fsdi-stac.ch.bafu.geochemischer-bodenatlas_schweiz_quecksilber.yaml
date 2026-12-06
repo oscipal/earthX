@@ -1,0 +1,106 @@
+# A candidate for a full entry (M5-20 plan §14.1; adr/0031 §4.4, §8), written by `discovery propose` in a harvest run.
+# What was harvested, the proposed id and how the full entry takes over the listed row (`takeover`), the licence with
+# its decision by rules (F15 = 1) and the result of Verify. The fields under `onboarding` are for the onboarding of the
+# full entry. To take a candidate out, block its entry in backend/catalog/blocked.yaml; this file is never deleted.
+source_id: fsdi-stac
+source_key: ch.bafu.geochemischer-bodenatlas_schweiz_quecksilber
+listed_id: fsdi-stac.ch.bafu.geochemischer-bodenatlas_schweiz_quecksilber
+listed_state: published
+first_proposed: 2026-12-06
+proposed_id: ch.bafu.geochemischer-bodenatlas_schweiz_quecksilber
+takeover:
+  via: coll
+  key: coll:data.geo.admin.ch/ch.bafu.geochemischer-bodenatlas_schweiz_quecksilber
+harvested:
+  title: 'Geochemical soil atlas of Switzerland: Mercury'
+  description: 'Interpolierte Element-Konzentrationen (mg/kg Feinerde) in den Oberböden
+    (0–20 cm) der Schweiz. Für die Ordinary Kriging Interpolationen (1 km x 1 km)
+    wurden Messdaten von insgesamt 1''201 Standorten des Biodiversitätsmonitorings
+    Schweiz, der Nationalen Bodenbeobachtung und des europäischen geochemischen Bodenatlas
+    berücksichtigt. Die Element-Konzentrationen wurden in Königswasser Aufschlüssen
+    (HNO₃:HCl:H₂O) von getrockneten (40°C), gesiebten (< 2 mm) und anschliessend gemahlenen
+    Bodenproben mittels induktiv gekoppelter Plasma Massenspektrometrie analysiert.
+    Standorte mit bekannter anthropogener Überprägung der Element-Konzentrationen
+    (Punktquellen) wurden vorgängig ausgeschlossen. Bei den Ergebnissen des geochemischen
+    Bodenatlas handelt es sich um eine Momentaufnahme der Element-Konzentrationen
+    in den Oberböden der Schweiz (Probenahmezeitraum 2011–2015). Die interpolierten
+    Karten dienen der verbesserten Visualisierung von Regionen mit erhöhten resp.
+    tiefen Konzentrationen. Es können daraus jedoch keine parzellenscharfen Informationen
+    oder definitive Rückschlüsse auf die Geologie, die Bioverfügbarkeit, die prozentualen
+    Verteilung der geogenen und anthropogenen Quellen sowie die Belastung des Bodens
+    abgeleitet werden. Zitat Publikation: J. E. Reusser, M. B. Siegenthaler, L. H.
+    E. Winkel, D. Wächter, R. Kretzschmar, R. G. Meuli: Geochemischer Bodenatlas der
+    Schweiz. Agroscope; Zürich, 2023.'
+  publisher: Federal Office for the Environment FOEN
+  keywords:
+  - other
+  doi: null
+  licence_statements:
+  - https://opendata.swiss/en/terms-of-use#terms_open
+  bbox:
+  - 5.96
+  - 45.82
+  - 10.49
+  - 47.81
+  extent_basis: source
+  temporal:
+  - '2023-06-30T00:00:00Z'
+  - '2023-06-30T00:00:00Z'
+  source_url: https://data.geo.admin.ch/browser/index.html#/collections/ch.bafu.geochemischer-bodenatlas_schweiz_quecksilber
+  landing_url: https://data.geo.admin.ch/browser/index.html#/collections/ch.bafu.geochemischer-bodenatlas_schweiz_quecksilber
+  distributions: []
+licence:
+  license_ref:
+  - opendata-swiss-open
+  license_rule: fsdi-stac/Federal Office for the Environment FOEN/opendata-swiss-open
+  license:
+    spdx_id: null
+    name: 'opendata.swiss: Freie Nutzung'
+    url: https://opendata.swiss/en/terms-of-use#terms_open
+    commercial_use: true
+    distribution: true
+    derivatives: true
+    share_alike: false
+    attribution_required: false
+    tier: processing
+    attribution_modified: null
+    attribution_unmodified: null
+    terms_url: null
+  legal_status: cleared
+  decided_by: rules
+  decided_on: 2026-12-06
+verify:
+  checked_on: 2026-12-06
+  files:
+  - href: https://data.geo.admin.ch/ch.bafu.geochemischer-bodenatlas_schweiz_quecksilber/geochemischer-bodenatlas_schweiz_quecksilber/geochemischer-bodenatlas_schweiz_quecksilber_2056.tif
+    outcome: passed
+    reason: ok
+    status: 206
+    media_type: image/tiff; application=geotiff; profile=cloud-optimized
+    length: 18694
+    accept_ranges: bytes
+    partial: true
+    cors: any
+    final_host: data.geo.admin.ch
+    format:
+      format: cog
+      tiff:
+        width: 516
+        height: 331
+        bands: 1
+        data_type: uint8
+        tiled: true
+        tile_size:
+        - 256
+        - 256
+        overviews: 0
+        epsg: 2056
+        nodata: null
+        geo_keys_read: true
+  items: 1
+  account: none
+  data_region: null
+onboarding:
+  way: null
+  profile: null
+  notes: null

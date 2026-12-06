@@ -1,0 +1,47 @@
+# A STAC catalogue a register lists (M5-21, docs/plans/m5/m5-21-neue-quellen.md §3.4), written by `discovery
+# registers`. A proposal, never a source: a file under sources/ is Otto's release. Otto sets `decision` to accepted
+# or rejected (with `reason`); the step keeps it and renews only what the register and the root say.
+registered_as: stac-index.fotoshi
+title: Fotoshi STAC API
+summary: Fotoshi is a global, community-driven photographic mapping platform providing openly licensed, georeferenced photographs
+  of places, buildings, landmarks, businesses and infrastructure. The STAC API supports spatial and temporal discovery of
+  photographs, with camera orientation and field-of-view metadata where available. Designed for GIS, OpenStreetMap, cultural
+  heritage, geospatial computer vision and place-based research.
+url: https://api.fotoshi.com/v1/stac
+host: api.fotoshi.com
+kind: api
+access: public
+index_updated: '2026-12-02T19:00:30.292Z'
+known_as: null
+check:
+  result: passed
+  checked_on: 2026-12-06
+  stac_version: 1.0.0
+  conformance:
+  - http://www.opengis.net/spec/ogcapi-features-1/1.0/conf/core
+  - http://www.opengis.net/spec/ogcapi-features-1/1.0/conf/geojson
+  - http://www.opengis.net/spec/ogcapi-features-1/1.0/conf/oas30
+  - https://api.stacspec.org/v1.0.0/collections
+  - https://api.stacspec.org/v1.0.0/core
+  - https://api.stacspec.org/v1.0.0/item-search
+  - https://api.stacspec.org/v1.0.0/item-search#fields
+  - https://api.stacspec.org/v1.0.0/item-search#filter
+  - https://api.stacspec.org/v1.0.0/item-search#sort
+  capabilities:
+    core: true
+    collections: true
+    item_search: true
+    filter: false
+    cql2_json: false
+    cql2_text: false
+    query: false
+    sort: true
+    fields: true
+    collection_search: false
+    free_text: false
+  search_methods:
+  - GET
+  - POST
+  root_type: Catalog
+  children: 1
+decision: pending

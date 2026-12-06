@@ -1,0 +1,211 @@
+{
+ "collection": {
+  "description": "The thermal continentality in °C was calculated as the difference between the highest and lowest value of the daily variation of the temperature of the year in the period under investigation (1981-2010). The map shows the thermal continentality at 1000 m a.s.l. in the year. The resulting map has a spatial resolution of 25 m x 25 m. It was used for modelling altitudinal belts of forest vegetation.",
+  "earthx:access": {
+   "account": "none",
+   "account_provider": null,
+   "delivery": "download"
+  },
+  "earthx:category": "other",
+  "earthx:coverage_states": null,
+  "earthx:data_kind": "raster",
+  "earthx:distributions": [],
+  "earthx:entry": "listed",
+  "earthx:extent_basis": "source",
+  "earthx:legal_note": null,
+  "earthx:legal_status": "cleared",
+  "earthx:license_flags": {
+   "attribution_modified": null,
+   "attribution_required": false,
+   "attribution_unmodified": null,
+   "commercial_use": true,
+   "derivatives": true,
+   "distribution": true,
+   "name": "opendata.swiss: Freie Nutzung",
+   "share_alike": false,
+   "spdx_id": null,
+   "terms_notice": null,
+   "terms_url": null,
+   "tier": "catalog",
+   "url": "https://opendata.swiss/en/terms-of-use#terms_open"
+  },
+  "earthx:listing": {
+   "approved_on": "2026-11-27",
+   "license_rule": "fsdi-stac/Federal Office for the Environment FOEN/opendata-swiss-open",
+   "publisher": "Federal Office for the Environment FOEN",
+   "source_id": "fsdi-stac",
+   "source_key": "ch.bafu.wald-kontinentalitaet_jahr_1000m_1981_2010",
+   "source_rank": 1,
+   "source_url": "https://data.geo.admin.ch/browser/index.html#/collections/ch.bafu.wald-kontinentalitaet_jahr_1000m_1981_2010"
+  },
+  "earthx:maturity": "stable",
+  "extent": {
+   "spatial": {
+    "bbox": [
+     [
+      5.96,
+      45.82,
+      10.49,
+      47.81
+     ]
+    ]
+   },
+   "temporal": {
+    "interval": [
+     [
+      "2021-01-01T00:00:00Z",
+      "2021-01-01T00:00:00Z"
+     ]
+    ]
+   }
+  },
+  "id": "fsdi-stac.ch.bafu.wald-kontinentalitaet_jahr_1000m_1981_2010",
+  "keywords": [
+   "other"
+  ],
+  "license": "proprietary",
+  "links": [
+   {
+    "href": "https://data.geo.admin.ch/browser/index.html#/collections/ch.bafu.wald-kontinentalitaet_jahr_1000m_1981_2010",
+    "rel": "via",
+    "title": "Source"
+   },
+   {
+    "href": "https://opendata.swiss/en/terms-of-use#terms_open",
+    "rel": "license",
+    "title": "opendata.swiss: Freie Nutzung"
+   }
+  ],
+  "providers": [
+   {
+    "name": "Federal Office for the Environment FOEN",
+    "roles": [
+     "licensor"
+    ]
+   }
+  ],
+  "stac_extensions": [],
+  "stac_version": "1.0.0",
+  "title": "Thermal continentality at 1000 m a.s.l. in the year, period 1981-2010",
+  "type": "Collection"
+ },
+ "items": [
+  {
+   "assets": {
+    "wald-kontinentalitaet_jahr_1000m_1981_2010_2056.tif": {
+     "created": "2022-09-05T13:17:02.539573Z",
+     "file:checksum": "12204ff94dcd84746cf215f5fd24e0bbbd7e6b903e44bc832abf0083eee872cc2240",
+     "href": "https://data.geo.admin.ch/ch.bafu.wald-kontinentalitaet_jahr_1000m_1981_2010/wald-kontinentalitaet_jahr_1000m_1981_2010/wald-kontinentalitaet_jahr_1000m_1981_2010_2056.tif",
+     "proj:epsg": 2056,
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2025-01-18T13:19:08.355340Z"
+    }
+   },
+   "bbox": [
+    5.96,
+    45.82,
+    10.49,
+    47.81
+   ],
+   "collection": "ch.bafu.wald-kontinentalitaet_jahr_1000m_1981_2010",
+   "geometry": {
+    "coordinates": [
+     [
+      [
+       5.96,
+       45.82
+      ],
+      [
+       5.96,
+       47.81
+      ],
+      [
+       10.49,
+       47.81
+      ],
+      [
+       10.49,
+       45.82
+      ],
+      [
+       5.96,
+       45.82
+      ]
+     ]
+    ],
+    "type": "Polygon"
+   },
+   "id": "wald-kontinentalitaet_jahr_1000m_1981_2010",
+   "links": [
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.bafu.wald-kontinentalitaet_jahr_1000m_1981_2010/items/wald-kontinentalitaet_jahr_1000m_1981_2010",
+     "rel": "self"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/",
+     "rel": "root"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.bafu.wald-kontinentalitaet_jahr_1000m_1981_2010",
+     "rel": "parent"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.bafu.wald-kontinentalitaet_jahr_1000m_1981_2010",
+     "rel": "collection"
+    },
+    {
+     "href": "https://data.geo.admin.ch/browser/index.html#/collections/ch.bafu.wald-kontinentalitaet_jahr_1000m_1981_2010/items/wald-kontinentalitaet_jahr_1000m_1981_2010",
+     "rel": "alternate",
+     "title": "STAC Browser",
+     "type": "text/html"
+    }
+   ],
+   "properties": {
+    "created": "2022-09-05T13:15:43.119130Z",
+    "datetime": "2021-01-01T00:00:00Z",
+    "title": "Continentality 1000 m 1995",
+    "updated": "2025-01-18T13:19:08.355340Z"
+   },
+   "stac_version": "1.0.0",
+   "type": "Feature"
+  }
+ ],
+ "verify": {
+  "account": "none",
+  "checked_on": "2026-12-06",
+  "data_region": null,
+  "files": [
+   {
+    "accept_ranges": "bytes",
+    "cors": "any",
+    "final_host": "data.geo.admin.ch",
+    "format": {
+     "format": "cog",
+     "tiff": {
+      "bands": 1,
+      "data_type": "float32",
+      "epsg": 2056,
+      "geo_keys_read": true,
+      "height": 8827,
+      "nodata": "-3.40282306073709653e+38",
+      "overviews": 6,
+      "tile_size": [
+       512,
+       512
+      ],
+      "tiled": true,
+      "width": 13939
+     }
+    },
+    "href": "https://data.geo.admin.ch/ch.bafu.wald-kontinentalitaet_jahr_1000m_1981_2010/wald-kontinentalitaet_jahr_1000m_1981_2010/wald-kontinentalitaet_jahr_1000m_1981_2010_2056.tif",
+    "length": 131745184,
+    "media_type": "image/tiff",
+    "outcome": "passed",
+    "partial": true,
+    "reason": "ok",
+    "status": 206
+   }
+  ],
+  "items": 1
+ }
+}

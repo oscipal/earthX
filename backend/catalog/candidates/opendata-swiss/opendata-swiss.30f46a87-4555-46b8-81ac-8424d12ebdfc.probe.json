@@ -1,0 +1,147 @@
+{
+ "collection": {
+  "description": "La carte du canton de Genève a été levée en 16 feuilles à la planchette entre 1837 et 1838 au 1: 12 500, puis gravée sur cuivre au 1: 25 000 et publiée en 1842 (AEG P.P. 300 ; lien vers les images disponibles sur Adhémar - base de consultation des Archives d'Etat). Ce travail a servi de base à l'établissement de la carte du canton de Genève intégrée à la carte de la Suisse au 1:100 000 (feuille XVI). L'établissement de ces documents est l'un des premiers travaux du bureau topographique créé par Guillaume-Henri Dufour et peut être considéré comme son chef-d'oeuvre. Il y expérimente notamment une nouvelle manière d'exprimer le relief par des hachures, qui remplace les courbes de niveaux tracées à l'équidistance de 4 mètres du plan manuscrit. Auteur : La carte est établie sous la direction de l'ingénieur et futur général Guillaume-Henri Dufour (1787-1875), formé à l'Ecole polytechnique de Paris (1807-1809) et à l'école d'application du génie de Metz (1809-1810). Nommé ingénieur cantonal à Genève en 1817, il conduit l'établissement du cadastre cantonal entre 1845 et 1856 (consultable sur le site des Archives d'Etat du canton de Genève).",
+  "earthx:access": {
+   "account": "none",
+   "account_provider": null,
+   "delivery": "download"
+  },
+  "earthx:category": "boundaries",
+  "earthx:coverage_states": null,
+  "earthx:data_kind": "raster",
+  "earthx:distributions": [
+   {
+    "format": "API",
+    "href": "https://raster.sitg.ge.ch/arcgis/rest/services",
+    "media_type": null,
+    "title": "0"
+   },
+   {
+    "format": "TIFF",
+    "href": "https://ge.ch/sitg/geodata/SITG/COG-DATA/HISTO_CARTE_DUFOUR_1842.tif",
+    "media_type": "image/tiff",
+    "title": "TIFF_COG"
+   }
+  ],
+  "earthx:entry": "listed",
+  "earthx:extent_basis": "place",
+  "earthx:legal_note": null,
+  "earthx:legal_status": "cleared",
+  "earthx:license_flags": {
+   "attribution_modified": null,
+   "attribution_required": false,
+   "attribution_unmodified": null,
+   "commercial_use": true,
+   "derivatives": true,
+   "distribution": true,
+   "name": "opendata.swiss: Freie Nutzung",
+   "share_alike": false,
+   "spdx_id": null,
+   "terms_notice": null,
+   "terms_url": null,
+   "tier": "catalog",
+   "url": "https://opendata.swiss/en/terms-of-use#terms_open"
+  },
+  "earthx:listing": {
+   "approved_on": "2026-11-23",
+   "license_rule": "opendata-swiss/Kanton Genf/opendata-swiss-open",
+   "publisher": "Kanton Genf",
+   "source_id": "opendata-swiss",
+   "source_key": "30f46a87-4555-46b8-81ac-8424d12ebdfc",
+   "source_rank": 3,
+   "source_url": "https://opendata.swiss/de/dataset/carte-dufour-1842"
+  },
+  "earthx:maturity": "stable",
+  "extent": {
+   "spatial": {
+    "bbox": [
+     [
+      5.9548,
+      46.1305,
+      6.2812,
+      46.3318
+     ]
+    ]
+   },
+   "temporal": {
+    "interval": [
+     [
+      null,
+      null
+     ]
+    ]
+   }
+  },
+  "id": "opendata-swiss.30f46a87-4555-46b8-81ac-8424d12ebdfc",
+  "keywords": [
+   "boundaries",
+   "addresses",
+   "cadastre"
+  ],
+  "license": "proprietary",
+  "links": [
+   {
+    "href": "https://opendata.swiss/de/dataset/carte-dufour-1842",
+    "rel": "via",
+    "title": "Source"
+   },
+   {
+    "href": "https://opendata.swiss/en/terms-of-use#terms_open",
+    "rel": "license",
+    "title": "opendata.swiss: Freie Nutzung"
+   }
+  ],
+  "providers": [
+   {
+    "name": "Kanton Genf",
+    "roles": [
+     "licensor"
+    ]
+   }
+  ],
+  "stac_extensions": [],
+  "stac_version": "1.0.0",
+  "title": "Carte Dufour 1842",
+  "type": "Collection"
+ },
+ "items": [],
+ "verify": {
+  "account": "none",
+  "checked_on": "2026-12-06",
+  "data_region": null,
+  "files": [
+   {
+    "accept_ranges": "bytes",
+    "cors": "any",
+    "final_host": "ge.ch",
+    "format": {
+     "big_tiff": true,
+     "format": "cog",
+     "tiff": {
+      "bands": 3,
+      "data_type": "uint8",
+      "epsg": 2056,
+      "geo_keys_read": true,
+      "height": 13281,
+      "nodata": null,
+      "overviews": 5,
+      "tile_size": [
+       512,
+       512
+      ],
+      "tiled": true,
+      "width": 13883
+     }
+    },
+    "href": "https://ge.ch/sitg/geodata/SITG/COG-DATA/HISTO_CARTE_DUFOUR_1842.tif",
+    "length": 73785812,
+    "media_type": "image/tiff",
+    "outcome": "passed",
+    "partial": true,
+    "reason": "ok",
+    "status": 206
+   }
+  ],
+  "items": 0
+ }
+}
