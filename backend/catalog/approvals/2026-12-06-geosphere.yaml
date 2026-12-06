@@ -1,0 +1,222 @@
+# Approval of a run of the harvest (adr/0033 §8; M5-20 plan §12), written by `discovery report`. Check the sample in
+# the report beside this file: open each link, compare licence, publisher, access, extent and that it is geodata; set
+# `ok: true` or `ok: false` for every entry. Then set `decision` (approved or rejected) and `decided_on` (the day).
+# `excluded_rules` takes licence rules whose entries stay out; `revoked_on` hides again what this file published.
+# `excluded_entries` are entries with a warning sign (M5-67 plan §5, in the report); they stay out and wait.
+# Only entries whose own link passed the automatic check become visible (M5-67 plan §4). Never a name, an address or the words of a request here: the repository is public.
+source_id: geosphere
+batch_id: 31
+fingerprint: 9d86b6074133b67467da89e856c70ffb7888618f549d7cd519722dad14f13a6d
+created_on: 2026-12-06
+entries: 43
+decision: approved
+decided_on: 2026-12-06
+excluded_rules: []
+revoked_on: null
+sample:
+- dataset_id: geosphere.grid.historical.apolis-v2-1d-100m
+  why: new_rule
+  title: APOLIS - Solar radiation data set in Austria
+  source_url: https://data.hub.geosphere.at/dataset/apolis-v2-1d-100m
+  license_rule: geosphere/GeoSphere Austria/cc-by-4.0
+  ok: false
+  check:
+    outcome: unchecked
+    reason: guarded
+    status: 200
+    final_host: data.hub.geosphere.at
+- dataset_id: geosphere.grid.historical.inca-v1-1h-1km
+  why: new_host
+  title: INCA analysis - large domain
+  source_url: https://data.hub.geosphere.at/dataset/inca-v1-1h-1km
+  license_rule: geosphere/GeoSphere Austria/cc-by-4.0
+  ok: false
+  check:
+    outcome: unchecked
+    reason: guarded
+    status: 200
+    final_host: data.hub.geosphere.at
+- dataset_id: geosphere.grid.historical.inca-v2-1h-1km
+  why: new_access
+  title: INCA analysis hourly
+  source_url: https://data.hub.geosphere.at/dataset/inca-v2-1h-1km
+  license_rule: geosphere/GeoSphere Austria/cc-by-4.0
+  ok: false
+  check:
+    outcome: unchecked
+    reason: guarded
+    status: 200
+    final_host: data.hub.geosphere.at
+- dataset_id: geosphere.timeseries.historical.spartacus-v2-1d-1km
+  why: random
+  title: SPARTACUS - Spatial Dataset for Climate in Austria
+  source_url: https://data.hub.geosphere.at/dataset/spartacus-v2-1d-1km
+  license_rule: geosphere/GeoSphere Austria/cc-by-4.0
+  ok: false
+  check:
+    outcome: unchecked
+    reason: guarded
+    status: 200
+    final_host: data.hub.geosphere.at
+- dataset_id: geosphere.grid.historical.spartacus-v3-1m-1km
+  why: random
+  title: SPARTACUS - Spatial Climate Observation Dataset for Austria - Version 3
+  source_url: https://data.hub.geosphere.at/dataset/spartacus-v3-1m-1km
+  license_rule: geosphere/GeoSphere Austria/cc-by-4.0
+  ok: false
+  check:
+    outcome: unchecked
+    reason: guarded
+    status: 200
+    final_host: data.hub.geosphere.at
+- dataset_id: geosphere.station.historical.klima-v1-10min
+  why: random
+  title: ZEHNMIN
+  source_url: https://data.hub.geosphere.at/dataset/klima-v1-10min
+  license_rule: geosphere/GeoSphere Austria/cc-by-4.0
+  ok: false
+  check:
+    outcome: unchecked
+    reason: guarded
+    status: 200
+    final_host: data.hub.geosphere.at
+- dataset_id: geosphere.timeseries.historical.spartacus-v3-1y-1km
+  why: random
+  title: SPARTACUS - Spatial Climate Observation Dataset for Austria - Version 3
+  source_url: https://data.hub.geosphere.at/dataset/spartacus-v3-1y-1km
+  license_rule: geosphere/GeoSphere Austria/cc-by-4.0
+  ok: false
+  check:
+    outcome: unchecked
+    reason: guarded
+    status: 200
+    final_host: data.hub.geosphere.at
+- dataset_id: geosphere.station.historical.klima-v2-1y
+  why: random
+  title: 'Stationsdaten-v2 (1 y): Stationsdaten für Österreich in jährlicher Auflösung
+    mit Qualitätsinformationen'
+  source_url: https://data.hub.geosphere.at/dataset/klima-v2-1y
+  license_rule: geosphere/GeoSphere Austria/cc-by-4.0
+  ok: false
+  check:
+    outcome: unchecked
+    reason: guarded
+    status: 200
+    final_host: data.hub.geosphere.at
+- dataset_id: geosphere.timeseries.historical.spartacus-v3-1d-1km
+  why: random
+  title: SPARTACUS - Spatial Climate Observation Dataset for Austria - Version 3
+  source_url: https://data.hub.geosphere.at/dataset/spartacus-v3-1d-1km
+  license_rule: geosphere/GeoSphere Austria/cc-by-4.0
+  ok: false
+  check:
+    outcome: unchecked
+    reason: guarded
+    status: 200
+    final_host: data.hub.geosphere.at
+- dataset_id: geosphere.timeseries.historical.spartacus-v2-1m-1km
+  why: random
+  title: SPARTACUS - Spatial Dataset for Climate in Austria
+  source_url: https://data.hub.geosphere.at/dataset/spartacus-v2-1m-1km
+  license_rule: geosphere/GeoSphere Austria/cc-by-4.0
+  ok: false
+  check:
+    outcome: unchecked
+    reason: guarded
+    status: 200
+    final_host: data.hub.geosphere.at
+- dataset_id: geosphere.station.historical.histalp-v1-1y
+  why: random
+  title: HISTALP
+  source_url: https://data.hub.geosphere.at/dataset/histalp-v1-1y
+  license_rule: geosphere/GeoSphere Austria/cc-by-4.0
+  ok: false
+  check:
+    outcome: unchecked
+    reason: guarded
+    status: 200
+    final_host: data.hub.geosphere.at
+- dataset_id: geosphere.grid.historical.spartacus-v3-1y-1km
+  why: random
+  title: SPARTACUS - Spatial Climate Observation Dataset for Austria - Version 3
+  source_url: https://data.hub.geosphere.at/dataset/spartacus-v3-1y-1km
+  license_rule: geosphere/GeoSphere Austria/cc-by-4.0
+  ok: false
+  check:
+    outcome: unchecked
+    reason: guarded
+    status: 200
+    final_host: data.hub.geosphere.at
+- dataset_id: geosphere.timeseries.historical.spartacus-v1-1d-1km
+  why: random
+  title: SPARTACUS - Spatial Reanalysis Dataset for Climate in Austria
+  source_url: https://data.hub.geosphere.at/dataset/spartacus-v1-1d-1km
+  license_rule: geosphere/GeoSphere Austria/cc-by-4.0
+  ok: false
+  check:
+    outcome: unchecked
+    reason: guarded
+    status: 200
+    final_host: data.hub.geosphere.at
+- dataset_id: geosphere.station.historical.klima-v2-1h
+  why: random
+  title: 'Stationsdaten-v2 (1 h): Stationsdaten für Österreich in stündlicher Auflösung
+    mit Qualitätsinformationen'
+  source_url: https://data.hub.geosphere.at/dataset/klima-v2-1h
+  license_rule: geosphere/GeoSphere Austria/cc-by-4.0
+  ok: false
+  check:
+    outcome: unchecked
+    reason: guarded
+    status: 200
+    final_host: data.hub.geosphere.at
+- dataset_id: geosphere.station.current.tawes-v1-10min
+  why: random
+  title: TAWES
+  source_url: https://data.hub.geosphere.at/dataset/tawes-v1-10min
+  license_rule: geosphere/GeoSphere Austria/cc-by-4.0
+  ok: false
+  check:
+    outcome: unchecked
+    reason: guarded
+    status: 200
+    final_host: data.hub.geosphere.at
+- dataset_id: geosphere.grid.historical.winfore-v1-1d-1km
+  why: random
+  title: WINFORE - Water balance information and forecasting for Austria
+  source_url: https://data.hub.geosphere.at/dataset/winfore-v1-1d-1km
+  license_rule: geosphere/GeoSphere Austria/cc-by-4.0
+  ok: false
+  check:
+    outcome: unchecked
+    reason: guarded
+    status: 200
+    final_host: data.hub.geosphere.at
+- dataset_id: geosphere.timeseries.historical.spartacus-v3-1q-1km
+  why: random
+  title: SPARTACUS - Spatial Climate Observation Dataset for Austria - Version 3
+  source_url: https://data.hub.geosphere.at/dataset/spartacus-v3-1q-1km
+  license_rule: geosphere/GeoSphere Austria/cc-by-4.0
+  ok: false
+  check:
+    outcome: unchecked
+    reason: guarded
+    status: 200
+    final_host: data.hub.geosphere.at
+- dataset_id: geosphere.station.historical.klima-v2-1m
+  why: random
+  title: 'Stationsdaten-v2 (1 m): Stationsdaten für Österreich in monatlicher Auflösung
+    mit Qualitätsinformationen'
+  source_url: https://data.hub.geosphere.at/dataset/klima-v2-1m
+  license_rule: geosphere/GeoSphere Austria/cc-by-4.0
+  ok: false
+  check:
+    outcome: unchecked
+    reason: guarded
+    status: 200
+    final_host: data.hub.geosphere.at
+excluded_entries:
+- geosphere.station.historical.klima-v1-1d
+- geosphere.station.historical.klima-v1-1h
+- geosphere.station.historical.klima-v1-1m
+decided_by: rules
