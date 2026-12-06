@@ -3,7 +3,7 @@
 // A4: the vector layers on the map. A vector overlay is a source and the layers its style asks for (a fill and its outline for a polygon), laid
 // where the list puts them, with the colours of the theme; its opacity and eye reach every layer of it; a click finds its topmost feature.
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { liveMap, lyr } from './fixtures/liveMap';
 import type { MapLayer } from './layers';
@@ -166,6 +166,66 @@ describe('a click on the map', () => {
     const { map } = fakeMap([{ layer: { id: 'basemap-water' }, properties: { a: 1 } }]);
     syncLayers(map, [withStyle('V1', CLASSES)]);
     expect(vectorFeatureAt(map, { x: 1, y: 1 })).toBeNull();
+  });
+});
+
+// Reach of a click: a point or a line is found within a few pixels, more on a touch screen; an area keeps its small reach.
+describe('the reach of a click', () => {
+  type Box = [[number, number], [number, number]];
+  const LINES = { version: 1, layer: 'data', geometry: 'line', colour: 3, classes: null };
+  const touch = (coarse: boolean) => vi.stubGlobal('matchMedia', (q: string) => ({ matches: coarse && q === '(pointer: coarse)' }));
+  // A map that answers by distance: `at` gives the pixel distance of each feature from the click.
+  const mapWith = (at: Record<string, number>, properties: Record<string, Record<string, unknown>> = {}) => {
+    const fake = fakeMap();
+    fake.query.mockImplementation(((box: Box, opts: { layers: string[] }) => {
+      const reach = (box[1][0] - box[0][0]) / 2;
+      return opts.layers.filter((id) => id in at && at[id] <= reach).map((id) => ({ layer: { id }, properties: properties[id] ?? { id } }));
+    }) as never);
+    return fake;
+  };
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('is 5 pixels for a point and a line with a mouse, and 22 on a touch screen', () => {
+    for (const [coarse, reach] of [[false, 5], [true, 22]] as const) {
+      touch(coarse);
+      const { map, query } = fakeMap();
+      syncLayers(map, [withStyle('P1', POINTS)]);
+      vectorFeatureAt(map, { x: 100, y: 50 });
+      expect(query).toHaveBeenLastCalledWith([[100 - reach, 50 - reach], [100 + reach, 50 + reach]], { layers: [lyr('P1')] });
+      syncLayers(map, [withStyle('L1', LINES)]);
+      vectorFeatureAt(map, { x: 100, y: 50 });
+      expect(query).toHaveBeenLastCalledWith([[100 - reach, 50 - reach], [100 + reach, 50 + reach]], { layers: [lyr('L1')] });
+    }
+  });
+
+  it('finds a point 15 pixels away on a touch screen, but not with a mouse', () => {
+    const { map } = mapWith({ [lyr('P1')]: 15 });
+    syncLayers(map, [withStyle('P1', POINTS)]);
+    touch(false);
+    expect(vectorFeatureAt(map, { x: 100, y: 50 })).toBeNull();
+    touch(true);
+    expect(vectorFeatureAt(map, { x: 100, y: 50 })?.layerId).toBe('P1');
+  });
+
+  it('does not widen for an area: a click 4 pixels beside it hits nothing, also on a touch screen', () => {
+    touch(true);
+    const { map, query } = mapWith({ [lyr('V1')]: 4, [`${lyr('V1')}-line`]: 4 });
+    syncLayers(map, [withStyle('V1', CLASSES)]);
+    expect(vectorFeatureAt(map, { x: 100, y: 50 })).toBeNull();
+    expect(query).toHaveBeenCalledWith([[97, 47], [103, 53]], { layers: [lyr('V1'), `${lyr('V1')}-line`] });
+  });
+
+  it('keeps the order of the layers where a point lies beside an area that is not hit', () => {
+    touch(false);
+    const props = { [lyr('V1')]: { kind: 'area' }, [lyr('P1')]: { kind: 'point' } };
+    // The list puts the area above the point, but the click is beside the area (4 px) and on the point (5 px).
+    const beside = mapWith({ [lyr('V1')]: 4, [lyr('P1')]: 5 }, props);
+    syncLayers(beside.map, [withStyle('V1', CLASSES), withStyle('P1', POINTS)]);
+    expect(vectorFeatureAt(beside.map, { x: 100, y: 50 })).toEqual({ layerId: 'P1', properties: { kind: 'point' } });
+    // On the area (2 px) the topmost layer answers, as before.
+    const on = mapWith({ [lyr('V1')]: 2, [lyr('P1')]: 5 }, props);
+    syncLayers(on.map, [withStyle('V1', CLASSES), withStyle('P1', POINTS)]);
+    expect(vectorFeatureAt(on.map, { x: 100, y: 50 })?.layerId).toBe('V1');
   });
 });
 
