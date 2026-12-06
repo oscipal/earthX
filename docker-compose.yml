@@ -116,6 +116,7 @@ services:
     entrypoint: ["python", "-m", "earthx.discovery.harvest"]
     environment:
       EARTHX_USER_AGENT: ${EARTHX_USER_AGENT:-}
+      EARTHX_GATEWAY_LOG_PATHS: "on"
       EARTHX_PROFILE: ${EARTHX_PROFILE:-}
       PGHOST: postgres
       PGPORT: "5432"
@@ -215,6 +216,7 @@ services:
     entrypoint: ["python", "-m", "earthx.discovery.schedule"]
     environment:
       EARTHX_USER_AGENT: ${EARTHX_USER_AGENT:-}
+      EARTHX_GATEWAY_LOG_PATHS: "on"
       EARTHX_PROFILE: ${EARTHX_PROFILE:-}
       PGHOST: postgres
       PGPORT: "5432"
@@ -241,6 +243,7 @@ services:
       - ./backend/catalog/linkcheck.yaml:/app/catalog/linkcheck.yaml:ro
     environment:
       EARTHX_USER_AGENT: ${EARTHX_USER_AGENT:-}
+      EARTHX_GATEWAY_LOG_PATHS: "on"
       PGHOST: postgres
       PGPORT: "5432"
       PGUSER: ${POSTGRES_USER}
@@ -271,6 +274,7 @@ services:
       - ./backend/catalog/blocked.yaml:/app/catalog/blocked.yaml:ro
     environment:
       EARTHX_USER_AGENT: ${EARTHX_USER_AGENT:-}
+      EARTHX_GATEWAY_LOG_PATHS: "on"
       PGHOST: postgres
       PGPORT: "5432"
       PGUSER: ${POSTGRES_USER}
@@ -299,6 +303,7 @@ services:
     environment:
       HOME: /tmp
       EARTHX_USER_AGENT: ${EARTHX_USER_AGENT:-}
+      EARTHX_GATEWAY_LOG_PATHS: "on"
       PGHOST: postgres
       PGPORT: "5432"
       PGUSER: ${POSTGRES_USER}
@@ -324,6 +329,7 @@ services:
     environment:
       HOME: /tmp
       EARTHX_USER_AGENT: ${EARTHX_USER_AGENT:-}
+      EARTHX_GATEWAY_LOG_PATHS: "on"
       PGHOST: postgres
       PGPORT: "5432"
       PGUSER: ${POSTGRES_USER}
@@ -739,6 +745,9 @@ services:
       # "EarthX Harvest" runs one pass of it (`harvest-tick`).
       EARTHX_HARVESTER_SCHEDULE: ${EARTHX_HARVESTER_SCHEDULE:-off}
       EARTHX_USER_AGENT: ${EARTHX_USER_AGENT:-}
+      # M6-16 E2 (L9 = 1): the harvest fetches for no one, so its gateway lines name the path; api, tiler
+      # and worker log an HMAC of it instead. The same in every harvest step below and in compose.prod.yaml.
+      EARTHX_GATEWAY_LOG_PATHS: "on"
       EARTHX_PROFILE: ${EARTHX_PROFILE:-}
       PGHOST: postgres
       PGPORT: "5432"
