@@ -145,6 +145,66 @@ class TestTheStatisticsCache:
         assert any(getattr(record, "statistics", None) == 1 for record in caplog.records)
 
 
+class TestTheSearchCaches:
+    """M6-16 E4 (D4 = 1): expired rows of the item search's and the place search's cache go with the hourly sweep."""
+
+    @staticmethod
+    def _search(db: psycopg.Connection, key: str, ends_in: str) -> None:
+        db.execute(
+            "INSERT INTO public.earthx_search_cache (cache_key, dataset_id, payload, expires_at) "
+            "VALUES (%s, 'synthetic', '{}'::jsonb, clock_timestamp() + %s::interval)",
+            (key, ends_in),
+        )
+
+    @staticmethod
+    def _place(db: psycopg.Connection, key: str, ends_in: str) -> None:
+        db.execute(
+            "INSERT INTO public.earthx_geocode_cache (cache_key, payload, expires_at) "
+            "VALUES (%s, '{}'::jsonb, clock_timestamp() + %s::interval)",
+            (key, ends_in),
+        )
+
+    def test_what_has_expired_is_gone_and_the_rest_stays(self, db: psycopg.Connection, store: Store) -> None:
+        self._search(db, "a" * 64, "-1 minute")
+        self._search(db, "b" * 64, "1 minute")
+        self._place(db, "c" * 64, "-1 minute")
+        self._place(db, "d" * 64, "29 days")
+        result = cleanup(db, store)
+        assert (result.searches, result.places, result.total) == (1, 1, 2)
+        assert [r[0] for r in db.execute("SELECT cache_key FROM public.earthx_search_cache")] == ["b" * 64]
+        assert [r[0] for r in db.execute("SELECT cache_key FROM public.earthx_geocode_cache")] == ["d" * 64]
+
+    def test_a_row_inside_its_term_stays(self, db: psycopg.Connection, store: Store) -> None:
+        db.execute(
+            "INSERT INTO public.earthx_geocode_cache (cache_key, payload, expires_at) "
+            "VALUES (%s, '{}'::jsonb, clock_timestamp() + interval '1 hour')",
+            ("e" * 64,),
+        )
+        assert cleanup(db, store).places == 0 and _count(db, "earthx_geocode_cache") == 1
+
+    def test_batches_go_on_until_none_is_left(self, db: psycopg.Connection, store: Store) -> None:
+        for index in range(5):
+            self._search(db, f"{index}" * 64, "-1 day")
+            self._place(db, f"{index}" * 64, "-1 day")
+        result = cleanup(db, store, batch=2)
+        assert (result.searches, result.places) == (5, 5)
+        assert _count(db, "earthx_search_cache") == 0 and _count(db, "earthx_geocode_cache") == 0
+
+    def test_the_log_counts_and_names_no_key(
+        self, db: psycopg.Connection, store: Store, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        self._search(db, "f" * 64, "-1 minute")
+        self._place(db, "9" * 64, "-1 minute")
+        with caplog.at_level(logging.INFO, logger="earthx.jobs"):
+            cleanup(db, store)
+        assert all(
+            "f" * 64 not in own_log_text(record) and "9" * 64 not in own_log_text(record) for record in caplog.records
+        )
+        assert any(
+            getattr(record, "searches", None) == 1 and getattr(record, "places", None) == 1 for record in caplog.records
+        )
+
+
 class TestTheMosaicSelections:
     """M5-30b part 3: an expired selection of a mosaic goes with the hourly sweep; the rest stays."""
 

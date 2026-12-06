@@ -260,6 +260,7 @@ services:
       EARTHX_PUBLIC_URL: *public-url
       EARTHX_PUBLIC_NAME: *public-name
       EARTHX_TILER_URL: *public-url
+      EARTHX_GEOCODE_KEY_FILE: /run/secrets/geocode/cache_key
     # The key files of M6-06 at the paths docker-compose.yml names in S3_*_KEY_FILE.
     volumes: !reset []
     secrets:
@@ -268,6 +269,9 @@ services:
         target: /run/secrets/objectstore/access_key
       - source: s3-api-secret-key
         target: /run/secrets/objectstore/secret_key
+      # M6-16 E4: the secret of the place-search cache's keys (docs/betrieb.md §9.1, S23).
+      - source: geocode-cache-key
+        target: /run/secrets/geocode/cache_key
     depends_on: !override
       postgres:
         condition: service_healthy
@@ -427,6 +431,8 @@ secrets:
     file: ${EARTHX_SECRETS_DIR:?absolute directory of the key files (M6-06)}/s3-jobs/access_key
   s3-jobs-secret-key:
     file: ${EARTHX_SECRETS_DIR:?absolute directory of the key files (M6-06)}/s3-jobs/secret_key
+  geocode-cache-key:
+    file: ${EARTHX_SECRETS_DIR:?absolute directory of the key files (M6-06)}/geocode/cache_key
   # `<user> <bcrypt hash>` of the lock until M6-12 (F6 = 1).
   proxy-basic-auth:
     file: ${EARTHX_SECRETS_DIR:?absolute directory of the key files (M6-06)}/proxy/basic_auth

@@ -1,6 +1,6 @@
 # M6-16 — Logs ohne Kennungen, Fristen
 
-**Stand:** 05.12.2026, **Fassung 2** (Antworten Otto L1–L9 in §8a; PR 1 „Logs“ gebaut in Draft-PR [#526](https://github.com/oscipal/earthX/pull/526)). Fassung 1 (Rückfragen) ist der erste Commit dieses PR.
+**Stand:** 06.12.2026, **Fassung 3** (Antworten Otto L1–L9 in §8a; PR 1 „Logs“ gemergt mit [#526](https://github.com/oscipal/earthX/pull/526); PR 2 „Fristen“ gebaut in Draft-PR [#527](https://github.com/oscipal/earthX/pull/527), Antworten dazu in §8b). Fassung 1 (Rückfragen) ist der erste Commit von #526.
 **Aufgabe:** M6-16 laut `docs/plans/m6/m6-server-und-konten.md` §6, erweitert um die Befunde E1–E4, E6, E9 aus `docs/plans/m6/m6-14-datenschutz.md` §6 und die Zeile M6-16 in `docs/adr/0043-identitaet-und-konten.md` §10. **Stufe B**, höchstens zwei Draft-PRs auf `claude/`-Branches.
 **Grundlage:**
 - `m6-14-datenschutz.md`: §1a (D1, D2, D4, Zusatz), §2 (P1–P7, P15, P16, P20, P21), §6 (E1–E4, E6, E9).
@@ -125,16 +125,20 @@ Tageswechsel, zwei Prozesse, Kind nach `fork` und „Schlüssel in keiner Ausgab
 
 - `cleanup_batch`: zwei `DELETE … WHERE cache_key IN (SELECT … WHERE expires_at < clock_timestamp() ORDER BY expires_at LIMIT %s)` wie bei `earthx_stats_cache`; `CleanupResult` bekommt `searches` und `places`, `total` zählt sie mit.
 - Ortssuche nach L7 = 1: `_cache_key` = HMAC-SHA256 mit dem Secret aus `EARTHX_GEOCODE_KEY_FILE` (Datei `geocode/cache_key`, 32 zufällige Bytes, M6-06). Neu: Eintrag in `compose.prod.yaml` (`secrets:`, nur `api`), `deploy/check-secrets.sh`, `docs/betrieb.md` §9.1. Ohne Datei (Laptop, CI) ein zufälliger Schlüssel je Prozessstart: Der Cache trifft dann nur bis zum Neustart. Alte Zeilen mit SHA-256-Schlüssel trifft niemand mehr; sie laufen nach höchstens 30 Tagen ab und gehen mit der Runde.
+- **Gebaut (PR 2):** wie oben. Das Secret heißt **S23** (S18–S22 vergibt M6-17a). Die Datei muss 64 Zeichen `0-9a-f` haben (`openssl rand -hex 32`); eine unlesbare Datei oder eine Datei in anderer Form schaltet die Ortssuche ab, die Warnung nennt nur die Variable. `check-secrets.sh` prüft die Form. Die Logzeile der Runde nennt nur Zahlen (`searches`, `places`).
 
 ### 3.6 E6: Dump vor Migrationen
 
-Nach L8 = 1 mit Ergänzung: höchstens **14 Tage** und höchstens **zwei** Dumps. `deploy/release.sh` behält wie heute die letzten zwei; zusätzlich wird jeder Dump gelöscht, dessen Zeit im Namen älter als 14 Tage ist. #524 (M6-22) ist gemergt, also hängt das tägliche Löschen am Timer `earthx-harvest-prune.timer` statt an einer eigenen Unit; wie genau (eigener Aufruf in der Unit oder Schritt in `deploy/harvest-prune.sh`), legt PR 2 fest und nennt es im Plan. `docs/betrieb.md` §4.1 und §14. Test mit gestellter Zeit.
+Nach L8 = 1 mit Ergänzung: höchstens **14 Tage** und höchstens **zwei** Dumps. `deploy/release.sh` behält wie heute die letzten zwei; zusätzlich wird jeder Dump gelöscht, dessen Zeit im Namen älter als 14 Tage ist. #524 (M6-22) ist gemergt, also hängt das tägliche Löschen am Timer `earthx-harvest-prune.timer` statt an einer eigenen Unit. `docs/betrieb.md` §4.1 und §14. Test mit gestellter Zeit.
+
+**Gebaut (PR 2):** eigenes Skript `deploy/dump-prune.sh`, als erstes `ExecStart` in `earthx-harvest-prune.service` (vor `harvest-prune.sh`; scheitert es, gilt die Unit als gescheitert). Das Alter zählt nach der Zeit im Namen; ein `.partial` geht nur nach der Frist; Links werden nie verfolgt oder gelöscht, andere Namen bleiben. Ausgabe nur Zahl und Größe, je Ordner eine Zeile (`Dumps (release): …`). **Dumps von Keycloak** (M6-17a F12): Sie liegen in `dumps/keycloak/`; ein zweites `ExecStart` ruft dasselbe Skript mit `EARTHX_DUMPS=/var/lib/earthx/release/dumps/keycloak` auf (`Dumps (keycloak): …`, ein fehlender Ordner ist kein Fehler). Täglich löscht nur `dump-prune.sh`, kein `release.sh --expire-dumps`.
 
 ### 3.7 E9: Herzschläge
 
 - `test_deploy_watch.py`: ein Lauf mit Befunden, bei dem Dienstname, Mount und Meldung Fangwerte tragen (Pfad mit Szene, IPv4, IPv6, Domain aus `EARTHX_DOMAIN`), und die Bodies an beide Herzschläge und an ntfy.sh ohne sie.
-- `test_harvest_cycle_script.py`: ein Schritt endet mit einer Fehlermeldung voller Fangwerte; `herzschlag.txt`, der Body und das Journal enthalten keinen. Fehlen IPv6 oder die Domain in `redact`, kommen sie dazu (Domain als Wert aus `EARTHX_DOMAIN`, nicht als Text im Repo).
+- `test_harvest_cycle_script.py`: ein Schritt endet mit einer Fehlermeldung voller Fangwerte; `herzschlag.txt` und der Body enthalten keinen, das Journal keine Adresse und keine Domain. Fehlen IPv6 oder die Domain in `redact`, kommen sie dazu (Domain als Wert aus `EARTHX_DOMAIN`, nicht als Text im Repo). Szenen und Datensätze öffentlicher Kataloge darf das Journal nennen (Antwort 1 = 1 zu #527, §8b): Der Harvest-Lauf berührt keine Nutzerdaten, und eine Regel für Kennungen träfe dort auch Datensatz-IDs.
 - **Konflikt mit #524** (M6-22, `finish()` in `harvest-cycle.sh`): andere Stelle als `redact`; kein Konflikt erwartet.
+- **Gebaut (PR 2):** Die Tests zeigten beide Lücken. `watch.sh`: Mount-Punkte, `--extra-disk` und Meldungen von mdadm trugen alle vier Fangwerte in die Bodies und an ntfy.sh; jede Zeile geht jetzt durch `scrub` (IPv4 und IPv6 → `<ip>`, Domain → `<domain>`, Hex ab 16 Zeichen → `<hex>`, Wörter ab 20 Zeichen mit einer Ziffer → `<id>`; Wörter von smartd ohne Ziffer bleiben). Die Tests liegen in `test_deploy_watch.py` und, für den Harvest-Lauf, in `test_deploy_harvest.py`, wo der Lauf echt mit gestellten Werkzeugen läuft. `harvest-cycle.sh`: Body und `herzschlag.txt` waren frei; ins Journal kamen IPv6 und eine Domain mit einer Endung außerhalb der Liste, `redact` ersetzt beide jetzt.
 
 ---
 
@@ -156,7 +160,7 @@ Schätzung [A]: rund 200 Zeilen Code und Konfiguration, 350 Zeilen Tests, dazu d
 
 **Gebaut [M, `git diff --stat` gegen `main`]:** rund 360 Zeilen Code und Konfiguration (davon 59 die Liste `log-paths.txt`), rund 620 Zeilen Tests, dazu Plan und Nachträge. Damit deutlich über dem Richtwert und über 600. Der `worker`-Fall im Fangwert-Test ist rund 45 Zeilen; ihn nach PR 2 zu schieben, brächte PR 1 nicht unter 600, deshalb bleibt er hier. Teilen ließe sich PR 1 entlang E1/E3 (Pfade, Proxy) und E2 (`gateway`); das entscheidet Otto im Review.
 
-**PR 2 „Fristen“** (neuer Branch `claude/m6-16-retention-…` von `main`, unabhängig von PR 1):
+**PR 2 „Fristen“** (Branch `claude/m6-16-retention`, Draft-PR [#527](https://github.com/oscipal/earthX/pull/527); die Tabelle ist die Planung, gebaut ist der Stand darunter):
 
 | Datei | Änderung |
 |---|---|
@@ -168,6 +172,8 @@ Schätzung [A]: rund 200 Zeilen Code und Konfiguration, 350 Zeilen Tests, dazu d
 | `docs/betrieb.md` (§1, §4.1, §9.1, §13), `m6-14` (E4, E6, E9), Entscheidungslog | Nachträge |
 
 Schätzung: rund 150 Zeilen Code, 250 Zeilen Tests.
+
+**Gebaut [M]:** statt `release.sh` und einer eigenen Unit `deploy/dump-prune.sh` an `earthx-harvest-prune.service` (§3.6); `test_deploy_dump_prune.py` statt `test_deploy_release.py`; der Harvest-Fall in `test_deploy_harvest.py`. Rund 310 Zeilen Code, Konfiguration und Handbuch, rund 510 Zeilen Tests.
 
 **Nachträge** (verteilt wie oben): M6-Plan §6 Zeile M6-16 mit E1–E4, E6, E9; Hinweis „M6-21 geht in M6-18 auf (Otto 05.12.2026)“. Die Zeilen M6-17a/M6-17b bringt #525 (nicht gemergt); dieser PR trägt sie nicht ein, sondern verweist darauf, damit nichts doppelt steht. Die Zeile M6-22 hat #524 schon gebracht. `m6-14` §6: Status je Befund. `docs/betrieb.md`: Fristen je Log und Ablage, Tagesschlüssel, „pseudonym, nicht anonym“.
 
@@ -275,6 +281,16 @@ if ($code -ne 0) { throw "check.sh meldet Fehler (Exit $code), siehe proxy-check
 | L8 | **1 mit Ergänzung:** höchstens 14 Tage **und** höchstens zwei Dumps. Ist #524 (M6-22) beim Bau gemergt, hängt das Löschen an dessen Timer statt an einer dritten Unit; sonst eigene Unit wie M6-22 | §3.6 (PR 2); #524 ist gemergt, also Timer von M6-22 |
 | L9 | **1:** `EARTHX_GATEWAY_LOG_PATHS=on` nur im `harvester` und in den Schritten des Harvest-Laufs | §3.2 |
 | Reihenfolge | #524 vor #526 gemergt; vor dem Push `main` holen; mit #525 nur die Zeilen M6-17a/M6-17b abgleichen; #522 nur an `_log` berühren | §4 |
+
+## 8b. Antworten Otto zu PR 2 (05.12.2026)
+
+| Frage | Antwort | Folge |
+|---|---|---|
+| 1 Szenen im Journal des Harvest-Laufs | **1:** erlaubt, keine Nutzerdaten; Body und `herzschlag.txt` bleiben frei | §3.7 |
+| 2 §15 und Plan | **ja:** nach dem Merge von #526 `main` übernehmen, nachtragen | dieser Stand |
+| Nummer des Secrets | **S23** (S18–S22 vergibt M6-17a, #525); wer später gemergt wird, gleicht die Liste ab | §3.5 |
+| Dumps von Keycloak (F12 aus #525) | in `dumps/keycloak/`, zweiter Aufruf von `dump-prune.sh` in derselben Unit, Skript unverändert; jede Zeile nennt den Ordner, ein fehlender Ordner heißt „Ordner fehlt, nichts zu tun“ | §3.6 |
+| Tägliches Löschen der Dumps | nur `dump-prune.sh`, kein `release.sh --expire-dumps`; Handbuch und Kommentar in `release.sh` gleicht #525 an | §3.6 |
 
 ## 9. Reihenfolge
 

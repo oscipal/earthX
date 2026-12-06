@@ -346,7 +346,7 @@ def test_every_reader_of_the_password_file_runs_as_root() -> None:
 def test_the_key_files_lie_outside_the_checkout() -> None:
     secrets = PROD_FILE["secrets"]
     keys = {f"{own}-{part}" for own in S3_SERVICES.values() for part in ("access-key", "secret-key")}
-    assert set(secrets) == keys | {"proxy-basic-auth", "postgres-password", "pgpass"}
+    assert set(secrets) == keys | {"proxy-basic-auth", "postgres-password", "pgpass", "geocode-cache-key"}
     for name, entry in secrets.items():
         assert set(entry) == {"file"}, f"{name}: only a file, never an inline value"
         assert re.fullmatch(r"\$\{EARTHX_SECRETS_DIR:\?[^}]+\}/[a-z0-9-]+/[a-z_]+", entry["file"]), name

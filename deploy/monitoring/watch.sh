@@ -15,7 +15,8 @@
 # stay reported until then.
 #
 # The output and the bodies name services, mount points, arrays, devices and counts: no value of a secret, no
-# domain, no address. Exit 0: nothing found; 1: a critical finding; 3: warnings only; 2: wrong arguments.
+# domain, no address, no identifier (scrub, M6-16 E9). Exit 0: nothing found; 1: a critical finding; 3: warnings
+# only; 2: wrong arguments.
 set -euo pipefail
 export LC_ALL=C
 
@@ -77,11 +78,24 @@ if [ ! -d "$STATE" ] || [ ! -w "$STATE" ]; then
   exit 2
 fi
 
+# An IPv6 address, written out (8 groups) or shortened with ::, as in redact of harvest-cycle.sh.
+IPV6='([0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4}|([0-9A-Fa-f]{1,4}:)+:([0-9A-Fa-f]{1,4}(:[0-9A-Fa-f]{1,4})*)?|::[0-9A-Fa-f]{1,4}(:[0-9A-Fa-f]{1,4})*'
+# scrub LINE: a line as it goes to the journal and the bodies, without an address, the domain or an identifier
+# (M6-16 E9): IPv4 and IPv6 become <ip>, the domain <domain>, long hex <hex>, and a word of 20 or more of
+# A-Z a-z 0-9 _ - with a digit in it <id> (a scene, a job); a word of smartd like OfflineUncorrectableSector stays.
+scrub() {
+  local rules=(-e 's/\b[0-9]{1,3}(\.[0-9]{1,3}){3}\b/<ip>/g' -e "s/$IPV6/<ip>/g")
+  [ -z "$domain_re" ] || rules+=(-e "s/$domain_re/<domain>/gI")
+  rules+=(-e 's/[0-9A-Fa-f]{16,}/<hex>/g' -e 's/[A-Za-z0-9_-]{20,}/<<&>>/g' -e 's/<<([A-Za-z_-]*)>>/\1/g'
+    -e 's/<<[A-Za-z0-9_-]*>>/<id>/g')
+  sed -E "${rules[@]}" <<<"$*"
+}
 critical=()
 warning=()
-crit() { critical+=("$*"); printf 'CRITICAL  %s\n' "$*"; }
-warn() { warning+=("$*"); printf 'WARNING   %s\n' "$*"; }
-ok() { printf 'ok        %s\n' "$*"; }
+domain_re=""
+crit() { local line; line=$(scrub "$*"); critical+=("$line"); printf 'CRITICAL  %s\n' "$line"; }
+warn() { local line; line=$(scrub "$*"); warning+=("$line"); printf 'WARNING   %s\n' "$line"; }
+ok() { printf 'ok        %s\n' "$(scrub "$*")"; }
 now=$(date +%s)
 
 # setting NAME: a value of compose.env (M6-06), read in bash; no secret lives there.
@@ -98,6 +112,8 @@ if [ -r "$SECRETS/compose.env" ]; then
   done <"$SECRETS/compose.env"
 fi
 domain=${settings[EARTHX_DOMAIN]-}
+# Only a name of letters, digits, dots and hyphens becomes a rule of scrub; another one reaches no line either.
+if [[ $domain =~ ^[A-Za-z0-9.-]+$ ]]; then domain_re=${domain//./\\.}; fi
 
 # --- the shared lock: a deploy or a reboot holds it exclusively ----------------------------------------------------
 # Read from /proc/locks, never taken: a watcher holding it for a moment would postpone the reboot by a day.

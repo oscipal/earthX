@@ -26,6 +26,7 @@ SECRET_FILES=(
   s3-jobs/access_key
   s3-jobs/secret_key
   proxy/basic_auth
+  geocode/cache_key
 )
 S3_PROCESSES=(s3-api s3-tiler s3-jobs)
 # The files processes on the host read, not compose: the backup and its restore test (M6-08), the watcher and the
@@ -272,6 +273,14 @@ if [ -n "${values[postgres/password]+set}" ]; then
     ok "postgres/password: form"
   else
     fail "postgres/password: want at least 32 characters of 0-9a-f (openssl rand -hex 32)"
+  fi
+fi
+# M6-16 E4, S23: the secret of the place-search cache's keys, as `openssl rand -hex 32` writes it; api refuses anything else.
+if [ -n "${values[geocode/cache_key]+set}" ]; then
+  if [[ ${values[geocode/cache_key]} =~ ^[0-9a-f]{64}$ ]]; then
+    ok "geocode/cache_key: form"
+  else
+    fail "geocode/cache_key: want 64 characters of 0-9a-f (openssl rand -hex 32)"
   fi
 fi
 if [ -n "${values[postgres/pgpass]+set}" ]; then
