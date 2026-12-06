@@ -22,6 +22,7 @@ from earthx.gateway.errors import UrlRejected, UrlTooLong
 ALLOWED_HOSTS_ENV = "EARTHX_ALLOWED_HOSTS"
 USER_AGENT_ENV = "EARTHX_USER_AGENT"
 SOURCE_INSTANCES_ENV = "EARTHX_SOURCE_INSTANCES"
+LOG_PATHS_ENV = "EARTHX_GATEWAY_LOG_PATHS"
 # Project name and repository, no person's mail address (adr/0025 F9).
 DEFAULT_USER_AGENT = "EarthX/0.1 (+https://github.com/oscipal/earthX)"
 MAX_USER_AGENT_CHARS = 256
@@ -101,6 +102,15 @@ def user_agent_from_env(environ: Mapping[str, str] | None = None) -> str:
         raise ValueError(f"{USER_AGENT_ENV}: {error}") from None
 
 
+def log_paths_from_env(environ: Mapping[str, str] | None = None) -> bool:
+    """``EARTHX_GATEWAY_LOG_PATHS``: whether a request's line in the log names its path; only ``on`` says yes.
+
+    Off unless set (M6-16 E2, L9 = 1): a process that fetches for users logs an HMAC of the path instead. Only the
+    harvester and the steps of a harvest run, which fetch for no one, set it (``compose.prod.yaml``).
+    """
+    return (environ if environ is not None else os.environ).get(LOG_PATHS_ENV, "").strip() == "on"
+
+
 def source_instances_from_env(environ: Mapping[str, str] | None = None) -> int:
     """``EARTHX_SOURCE_INSTANCES``: how many processes ``api`` and ``tiler`` may run at once, together; 1 if unset or empty.
 
@@ -178,9 +188,10 @@ class Policy:
     # Per host, overriding ``read_timeout_s`` for the requests of the gateway, matched like ``host_intervals``: a
     # catalogue that answers slowly at times (opendata.swiss, Otto 19.11.2026; hosts.yaml ``timeout_s``).
     host_read_timeouts: Mapping[str, float] = field(default_factory=dict, hash=False)
-    # Whether a request's line in the log names its path. A map tile of a WMTS carries its zoom, row and column in the
-    # path, which tells where someone looks (A3 plan §5); its gateway logs the host alone.
-    log_paths: bool = True
+    # Whether a request's line in the log names its path, or an HMAC of it under the key of the day (M6-16 E2). Off
+    # unless the process sets EARTHX_GATEWAY_LOG_PATHS=on; a path names a scene or a map tile, which tells where
+    # someone looks (A3 plan §5). A map image's or vector source's gateway says off whatever the process says.
+    log_paths: bool = field(default_factory=log_paths_from_env)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "allowed_hosts", frozenset(normalize_host(h) for h in self.allowed_hosts))

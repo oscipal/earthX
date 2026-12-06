@@ -382,7 +382,7 @@ Spalten: **Stufe** nach Projektplan §1.2; **PRs** geschätzt [A]; **FE** = Fron
 |---|---|---|---|---|---|
 | **M6-14** | Datenschutzprüfung | C | 1 | — (gestartet 03.12.2026) | nein |
 | **M6-15** | ADR „Identität und Konten“ | C | 1 | — (parallel zu M6-14, gestartet 03.12.2026) | nein |
-| **M6-16** | Logs ohne Kennungen, Fristen | B | 1 | M6-14 | nein |
+| **M6-16** | Logs ohne Kennungen, Fristen; *Nachtrag 05.12.2026:* E1–E4, E6, E9 aus M6-14, Plan `docs/plans/m6/m6-16-logs-ohne-kennungen.md` (PR 1 Logs, PR 2 Fristen) | B | 2 | M6-14 | nein |
 | **M6-17** | Login und Konten im Backend | B | 2 | M6-15 | nein |
 | **M6-18** | Login im Frontend | B | 1 | M6-17 | **ja** |
 | **M5-44** | Registry für Keys, Schloss (`adr/0034` §10) | B | 1 | M6-15 | **ja** |
@@ -393,6 +393,8 @@ Spalten: **Stufe** nach Projektplan §1.2; **PRs** geschätzt [A]; **FE** = Fron
 | **M6-19** | API für Bänder mit gemessenem Look | B | 1 | A-Reihe fertig | nein |
 | **M6-20** | Abnahme M6 | C | 1 | alle oben, F16 | nein |
 | **M6-22** | Frist für die Ausgaben des Harvest-Laufs (E10 aus M6-14: 90 Tage per Timer, jüngster erfolgreicher Lauf bleibt; Postfach der Funktionsadresse als Entwurf im Handbuch, R25 an den Anwalt) | B | 1 | M6-10, M6-14 | nein |
+
+**Nachtrag 05.12.2026 (Otto, L1 und D7 in M6-16):** M6-21 (E7 aus M6-14, Jobliste im Browser) bekommt keine eigene Zeile, sondern geht in M6-18 auf. Die Teilung von M6-17 in M6-17a und M6-17b trägt [#525](https://github.com/oscipal/earthX/pull/525) ein.
 
 **Summe Teil 2:** 7 eigene Aufgaben (8–9 PRs) und M5-44 bis M5-48 (7–9 PRs). Die Nummern M5-44 bis M5-48 bleiben, weil `adr/0034` §10 und die Pläne sie so nennen [A].
 
@@ -415,6 +417,7 @@ Spalten: **Stufe** nach Projektplan §1.2; **PRs** geschätzt [A]; **FE** = Fron
 - **Ziel:** „kein personenbezogenes Datum in Logs“ (Abnahme des Projektplans M6) für die Befunde aus M6-14.
 - **Umfang:** `gateway_path` durch Host plus gekürzten Pfad bzw. Hash ersetzen, Frist je Log, Fangwert-Test wie `adr/0034` §5.5.
 - **Stufe B**, 1 PR. **Frontend:** nein. **Überschneidung:** `gateway` — deshalb nach der A-Reihe.
+- **Nachtrag 05.12.2026:** Umfang nach M6-14 §6 und `adr/0043` §10, Plan `docs/plans/m6/m6-16-logs-ohne-kennungen.md`. PR 1 „Logs“: Kennungen in Pfaden als Platzhalter in Backend und Proxy mit einer Regel (E1), `gateway_path` nur im Harvest, sonst HMAC mit Tagesschlüssel, pseudonym, nicht anonym (E2), Request-ID nur in eigener Form (E3), Fangwert-Test. PR 2 „Fristen“: Caches löschen, Schlüssel der Ortssuche als HMAC (E4), Frist des Dumps vor Migrationen (E6), Herzschläge ohne Kennungen (E9). 2 PRs.
 
 ### M6-17, M6-18 — Login und Konten
 

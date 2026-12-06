@@ -32,62 +32,58 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 REQUEST_ID_HEADER = "x-request-id"
 
-# An incoming request ID is only trusted if it looks like one of ours or a
-# reasonable caller's — short and free of characters that could break a log
-# line or a downstream header. Anything else is replaced, not rejected.
-_VALID_REQUEST_ID = re.compile(r"^[A-Za-z0-9-]{1,64}$")
+# An incoming request ID is only trusted if it has the shape of our own (`uuid4().hex`, M6-16 L5 = 1): nothing a
+# caller writes there, a name or any other text of its own, reaches a log line. Anything else is replaced, not rejected.
+_VALID_REQUEST_ID = re.compile(r"^[0-9a-f]{32}$")
 
-# M4-08b F6: the `jobID` in `/processing/jobs/{jobID}/…` is the way to a job's result (Q9: 128 bits,
-# no account), so the access log names the route, not the job — the worker's logs never carry it
-# either. Whatever stands in that segment, a valid identifier or not, is replaced.
-# Anywhere in the path, so a prefix such as a `root_path` does not hide it, and through any
-# number of slashes in front of the segment.
-_JOB_PATH = re.compile(r"(/processing/jobs/)/*[^/]+")
+#: M6-16: how a path reaches a log line, as ``(pattern, replacement)`` in the order they apply. The proxy's access log
+#: (``deploy/proxy/Caddyfile``, snippet ``redacted``) applies the same pairs, word for word, with Go's ``regexp``;
+#: ``backend/tests/test_log_paths_match.py`` keeps both the same and runs them on ``deploy/proxy/log-paths.txt``. So
+#: each pattern stays in what Go and Python read alike (no look-around, no back-reference) and each replacement names
+#: its groups as Go does, ``${1}``. Whatever stands in a replaced segment, a valid identifier or not, is replaced, and
+#: through any number of slashes in front of it; anywhere in the path, so a prefix such as a ``root_path`` does not hide
+#: it.
+PATH_RULES: tuple[tuple[str, str], ...] = (
+    # A3, A13, A4: the tile, click, legend, vector tile and style of a listed entry name the entry and the place.
+    (r"(/listed/)/*[^/]+(/info)(?:/.*)?$", "${1}{listedID}${2}/{z}/{x}/{y}/{i}/{j}"),
+    (r"(/listed/)/*[^/]+(/legend)", "${1}{listedID}${2}"),
+    (r"(/listed/)/*[^/]+(/map)(?:/[^/]*){0,3}", "${1}{listedID}${2}/{z}/{x}/{y}"),
+    (r"(/listed/)/*[^/]+(/style)", "${1}{listedID}${2}"),
+    (r"(/listed/)/*[^/]+(/vector)(?:/[^/]*){0,3}", "${1}{listedID}${2}/{z}/{x}/{y}.mvt"),
+    # M4-19e, UI-01e, M4-08b F6: a permalink, a bundle and a job are each the way to an order or a result (rights,
+    # adr/0043 §10). Creating one has no segment after the collection, so nothing is replaced there.
+    (r"(/processing/permalinks/)/*[^/]+", "${1}{permalinkID}"),
+    (r"(/processing/bundles/)/*[^/]+", "${1}{bundleID}"),
+    (r"(/processing/jobs/)/*[^/]+", "${1}{jobID}"),
+    # M4-13c-5: the `result_id` of the tiler is the way to a result's tiles. The `results` after a job
+    # (`/processing/jobs/{jobID}/results/result.tif`) is followed by the name of a file, not an identifier.
+    (r"(^|[^}])(/results/)/*[^/]+", "${1}${2}{resultID}"),
+    # M6-16 E1: a scene, in the tiler and in the STAC API, tells which place someone looks at.
+    (r"(/items/)/*[^/]+", "${1}{itemID}"),
+    # M6-16 E1: a selection's id is a hash over its scenes, which can be listed and so recomputed. `overview` has the
+    # literal routes `tiles` and `footprints`, which only a selection is followed by `/tiles/` or a `tilejson.json`.
+    (r"(/mosaic/)/*[^/]+", "${1}{selectionID}"),
+    (r"(/overview/)/*[^/]+(/tiles/|/[^/]+/tilejson\.json)", "${1}{selectionID}${2}"),
+    # M6-16 E1: the point of a click is a place; so are the column and row of a tile. Matrix set and zoom stay.
+    (r"(/point/)/*[^/]+", "${1}{lon},{lat}"),
+    (r"(/tiles/[^/]+/[^/]+/)[^/]+(/[^/.@]+)?", "${1}{x}/{y}"),
+)
 
-# M4-19e: the identifier of a permalink is the way to an order with its area (Q8), kept out of the log
-# like the `jobID`. Creating one has no segment after `permalinks`, so nothing is replaced there.
-_PERMALINK_PATH = re.compile(r"(/processing/permalinks/)/*[^/]+")
-
-# UI-01e: the identifier of a bundle is the way to the results of several jobs, kept out of the log like the `jobID`.
-# Creating one has no segment after `bundles`, so nothing is replaced there.
-_BUNDLE_PATH = re.compile(r"(/processing/bundles/)/*[^/]+")
-
-# M4-13c-5: the `result_id` in `/results/{result_id}/…` of the tiler is the way to a result's tiles, as
-# the `jobID` is the way to its files, and is kept out of the log the same way. The `results` segment
-# after a job (`/processing/jobs/{jobID}/results/result.tif`) is the name of a file, not an identifier.
-_RESULT_PATH = re.compile(r"(/results/)/*[^/]+")
-
-
-# A3: the tile of a listed entry's map image names the entry and the place someone looks at; the access log keeps the
-# route only. The legend names the entry alone.
-_LISTED_MAP_PATH = re.compile(r"(/listed/)/*[^/]+(/map)(?:/[^/]*){0,3}")
-# A13: the same for the click, which names the entry, the tile and the pixel someone asked about.
-_LISTED_INFO_PATH = re.compile(r"(/listed/)/*[^/]+(/info)(?:/.*)?$")
-_LISTED_LEGEND_PATH = re.compile(r"(/listed/)/*[^/]+(/legend)")
-# A4: the same for the tile and the style of a vector block.
-_LISTED_VECTOR_PATH = re.compile(r"(/listed/)/*[^/]+(/vector)(?:/[^/]*){0,3}")
-_LISTED_STYLE_PATH = re.compile(r"(/listed/)/*[^/]+(/style)")
-
-
-def _hide_result_id(match: re.Match[str]) -> str:
-    if match.string[: match.start()].endswith("{jobID}"):
-        return match.group(0)
-    return f"{match.group(1)}{{resultID}}"
+_GO_GROUP = re.compile(r"\$\{(\d+)\}")
+_PATH_RULES = tuple(
+    (re.compile(pattern), _GO_GROUP.sub(r"\\g<\1>", replacement)) for pattern, replacement in PATH_RULES
+)
 
 
 def loggable_path(path: str | None) -> str | None:
-    """``path`` as the access log writes it: a job's identifier replaced by ``{jobID}``, a result's by ``{resultID}``,
-    a permalink's by ``{permalinkID}``, a bundle's by ``{bundleID}``, a listed entry's map tile by
-    ``/listed/{listedID}/map/{z}/{x}/{y}``, a click on it by ``/listed/{listedID}/info/{z}/{x}/{y}/{i}/{j}``, a vector
-    tile by ``/listed/{listedID}/vector/{z}/{x}/{y}.mvt``, a legend or style by ``/listed/{listedID}/legend`` or
-    ``…/style``."""
+    """``path`` as the access log writes it: every identifier that is a right (job, result, permalink, bundle) or tells
+    a place (scene, selection, listed entry, tile column and row, point) replaced by a placeholder such as ``{jobID}``,
+    ``{itemID}`` or ``{x}/{y}`` (:data:`PATH_RULES`); dataset, matrix set and zoom stay."""
     if not path:
         return path
-    path = _LISTED_INFO_PATH.sub(r"\1{listedID}\2/{z}/{x}/{y}/{i}/{j}", path)
-    path = _LISTED_MAP_PATH.sub(r"\1{listedID}\2/{z}/{x}/{y}", _LISTED_LEGEND_PATH.sub(r"\1{listedID}\2", path))
-    path = _LISTED_VECTOR_PATH.sub(r"\1{listedID}\2/{z}/{x}/{y}.mvt", _LISTED_STYLE_PATH.sub(r"\1{listedID}\2", path))
-    path = _BUNDLE_PATH.sub(r"\1{bundleID}", _PERMALINK_PATH.sub(r"\1{permalinkID}", path))
-    return _RESULT_PATH.sub(_hide_result_id, _JOB_PATH.sub(r"\1{jobID}", path))
+    for pattern, replacement in _PATH_RULES:
+        path = pattern.sub(replacement, path)
+    return path
 
 
 # Coarse on purpose: a populated grid cell this size hides where inside it a
