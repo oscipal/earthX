@@ -1,12 +1,17 @@
 // A second email field on the pages for registration and for changing the address (plan M6-17a §3.6, Otto
 // 05.12.2026). It guards against typos only; the password and the confirmation mail carry the security. The field
-// has no name, so the browser never sends it and Keycloak never sees it.
+// has no name, so the browser never sends it and Keycloak never sees it. On changing the address Keycloak fills the
+// field with the current address; it is emptied and called "New email" (probe 5, B5), unless Keycloak sent the page
+// back with an error for the address typed.
 (function () {
   'use strict';
 
   var MESSAGE = 'Email addresses do not match';
-  var LABEL = 'Confirm email';
-  var FORMS = ['kc-register-form', 'kc-update-email-form'];
+  var LABELS = {
+    'kc-register-form': [null, 'Confirm email'],
+    'kc-update-email-form': ['New email', 'Confirm new email']
+  };
+  var FORMS = Object.keys(LABELS);
 
   function normal(value) {
     return value.trim().toLowerCase();
@@ -33,7 +38,14 @@
     }
     var label = copy.querySelector('label[for="email"]');
     label.setAttribute('for', 'email-confirm');
-    copy.querySelector('.pf-v5-c-form__label-text').textContent = LABEL;
+    var labels = LABELS[form.id];
+    copy.querySelector('.pf-v5-c-form__label-text').textContent = labels[1];
+    if (labels[0]) {
+      group.querySelector('.pf-v5-c-form__label-text').textContent = labels[0];
+      if (!document.getElementById('input-error-email')) {
+        email.value = '';
+      }
+    }
     var errors = copy.querySelector('#input-error-container-email');
     errors.id = 'input-error-container-email-confirm';
     errors.textContent = '';

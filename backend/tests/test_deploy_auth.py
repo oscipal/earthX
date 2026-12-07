@@ -428,7 +428,8 @@ def test_the_second_email_field_is_never_sent_and_only_guards_against_typos() ->
     """The copy of the email field loses every attribute but class, type and maxlength, so it has no name and is not
     part of the form data; a mismatch stops the submit with the English message, cancelling does not compare."""
     script = EMAIL_CONFIRM.read_text(encoding="utf-8")
-    assert "var FORMS = ['kc-register-form', 'kc-update-email-form'];" in script
+    assert "'kc-register-form': [null, 'Confirm email']," in script
+    assert "'kc-update-email-form': ['New email', 'Confirm new email']" in script
     assert "var MESSAGE = 'Email addresses do not match';" in script
     assert "if (['class', 'type', 'maxlength'].indexOf(attributes[k].name) < 0) {" in script
     assert not re.search(r"setAttribute\('name'|\.name\s*=[^=]", script), "the script never gives the copy a name"
@@ -436,6 +437,14 @@ def test_the_second_email_field_is_never_sent_and_only_guards_against_typos() ->
     assert "event.preventDefault();" in script and "return value.trim().toLowerCase();" in script
     for forbidden in ("innerHTML", "fetch(", "XMLHttpRequest", "eval(", "localStorage", "document.cookie", "http"):
         assert forbidden not in script, forbidden
+
+
+def test_the_first_field_for_a_new_address_starts_empty_unless_keycloak_reports_an_error() -> None:
+    """Probe 5, B5: Keycloak fills the field of UPDATE_EMAIL with the current address. The script empties it, but keeps
+    what someone typed when Keycloak sends the page back with an error for it (input-error-email)."""
+    script = EMAIL_CONFIRM.read_text(encoding="utf-8")
+    assert re.search(r"if \(!document\.getElementById\('input-error-email'\)\) \{\s+email\.value = '';\s+\}", script)
+    assert "if (labels[0]) {" in script, "only the page for changing the address renames and empties the first field"
 
 
 def test_the_blacklist_is_the_one_of_seclists_and_named_in_the_policy() -> None:
