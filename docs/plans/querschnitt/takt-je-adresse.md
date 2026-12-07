@@ -245,7 +245,7 @@ if not rows:
 def first(host):
     try:
         return resolve_host(host)[0]
-    except AddressRejected:
+    except (AddressRejected, UnicodeError, ValueError):
         return None
 
 hosts = sorted({r[0] for r in rows})
@@ -320,14 +320,14 @@ print('\n'.join(text))
 [System.IO.File]::WriteAllText((Join-Path $out 'zaehlung.py'), $py, $utf8)
 $lauf = $run.FullName + ':/lauf:ro'
 $aus = $out + ':/aus'
-docker compose --profile harvest run --rm --no-deps -T --entrypoint python -v $lauf -v $aus harvest /aus/zaehlung.py 2>&1 | ForEach-Object { "$_" }
+docker compose --profile harvest run --rm --no-deps -T --entrypoint python -e PYTHONPATH=/app -v $lauf -v $aus harvest /aus/zaehlung.py 2>&1 | ForEach-Object { "$_" }
 $code = $LASTEXITCODE
 if ($code -ne 0) { throw "Zaehlung endete mit Exit-Code $code" }
 if (-not (Test-Path -LiteralPath (Join-Path $out 'zaehlung.txt'))) { throw 'zaehlung.txt fehlt' }
 ```
 <!-- /local-check -->
 
-Erwartet: `zaehlung.txt` mit Zahlen, ohne Adresse und ohne Host; `gruppen-hosts.txt` mit Hostnamen, ohne Adresse, bleibt bei Otto. Exit-Code 0. Läuft nicht während eines Harvest (das Skript prüft `lauf.lock`). Die Python-Zeilen liegen nur als `zaehlung.py` in `$out`, nicht im Repo; ein Test der Auswertung kommt erst, wenn sie als Modul in den Code wandert (nicht Teil dieser Aufgabe).
+Erwartet: `zaehlung.txt` mit Zahlen, ohne Adresse und ohne Host; `gruppen-hosts.txt` mit Hostnamen, ohne Adresse, bleibt bei Otto. Exit-Code 0. Läuft nicht während eines Harvest (das Skript prüft `lauf.lock`). Die Python-Zeilen liegen nur als `zaehlung.py` in `$out`, nicht im Repo. Weil Python dann `/aus` statt des Arbeitsverzeichnisses `/app` in den Suchpfad legt und `earthx` im Image nicht installiert ist, setzt der Block `PYTHONPATH=/app` (erster Lauf am 06.12.2026: `ModuleNotFoundError`). Ein Name, der sich nicht mehr auflösen lässt (auch ein IDNA-Fehler, der kein `OSError` ist), zählt als nicht auflösbar und bricht die Zählung nicht ab; ein Test der Auswertung kommt erst, wenn sie als Modul in den Code wandert (nicht Teil dieser Aufgabe).
 
 ## 6a. Ergebnis der Zählung
 
