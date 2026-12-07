@@ -1,6 +1,6 @@
 # Takt je Adresse in `gateway` (V7, A13 F13)
 
-**Stand:** 07.12.2026, **Fassung 3:** F1–F12 = 1 (Otto, 05.12.2026, §7a); Ausgangswert der Zählung in §6a; **F13 offen** (Mindestabstand, §7b). **Aufgabe:** `docs/go-live.md` V7; `docs/plans/anzeige/a13-wms-klick.md` §15.3 und §8.2a (F13 bestätigt, Otto 03.12.2026: eigene Aufgabe für alle Schritte, vor dem täglichen Harvest auf dem Server). **Stufe B**; dieser PR ist nur der Plan (kein Code). Draft-PR [#529](https://github.com/oscipal/earthX/pull/529).
+**Stand:** 07.12.2026, **Fassung 4:** F1–F12 = 1 (Otto, 05.12.2026, §7a); Ausgangswert der Zählung in §6a; F13 = 1 (Otto, 07.12.2026, §7a, §7b). **Aufgabe:** `docs/go-live.md` V7; `docs/plans/anzeige/a13-wms-klick.md` §15.3 und §8.2a (F13 bestätigt, Otto 03.12.2026: eigene Aufgabe für alle Schritte, vor dem täglichen Harvest auf dem Server). **Stufe B**; dieser PR ist nur der Plan (kein Code). Draft-PR [#529](https://github.com/oscipal/earthX/pull/529).
 
 **Grundlage:** `architekturplan.md` 3.1 (Modulgrenzen; `gateway` darf nichts Fachliches importieren); `adr/0002` (Sitzungen rufen keine Quelle ab; Tests mit Attrappen); `adr/0039` §8.4, §8.7 Punkt 7; `KLAERUNGEN.md` B8, B9, B13 (Nachtrag M5-36 zu `hosts.yaml`); `docs/plans/m6/m6-11-ausgehende-ip.md` §2, §7c (Q9, Tabelle der Dienste), §7a (Q7: IPv4 bevorzugt), §9 (Folgeaufgabe `worker`); `docs/plans/anzeige/a13-wms-klick.md` §15, §8.2a; M6-Plan §6 (M6-16); `docs/lokale-pruefung.md`. Code gelesen [P]: `backend/earthx/gateway/` (`client.py`, `checks.py`, `resolver.py`, `slots.py`, `pacer.py`, `coordinator.py`, `policy.py`), `backend/catalog/hosts.yaml`, `backend/earthx/catalog/source_hosts.py`, Migration `022_source_host.sql`, `backend/earthx/jobs/source_hosts.py`, `backend/earthx/discovery/{display_run,display_queue,display_load,source_gateway,cycle}.py`, `backend/earthx/readers/{mapimage,access}.py`, `backend/earthx/api/map_image_route.py`, `backend/earthx/logging.py`, `scripts/harvest-cycle.ps1`, `scripts/local-check.ps1`.
 
@@ -336,13 +336,13 @@ Ausgangswert vor PR 1 [M, Ottos Lauf]: Harvest-Lauf vom 06.12.2026 (Ordner `2026
 | Rang (60 s gleitend) | Hosts | Anfragen im Lauf | in 60 s gleitend | gleichzeitig |
 |---|---|---|---|---|
 | 1 | **38** | **2 772** | **464** | **13** |
-| 2 | 1 | nicht übermittelt | **314** | 2 |
+| 2 | 1 | **823**, vor allem Kacheln | **314** | 2 |
 | 4 | nicht übermittelt | **2 346** | nicht übermittelt | nicht übermittelt |
 
 **Was daraus folgt [A aus M]:**
 
 - **Höchste Last je Adresse:** 464 Anfragen in 60 s an eine Adresse mit 38 Hosts, rund dreimal so viel wie in A13 (147 bei 23 Hosts, nur Nachprobe). Jetzt zählen alle Schritte des Laufs, und mehr Hosts liegen auf der Adresse.
-- **Rang 2 ist ein einzelner Host** mit 314 Anfragen in 60 s bei nur 2 gleichzeitig. 2 gleichzeitig ohne Abstand passt zur Prüfung der Kacheln (`display_policy` mit `probe=False`: 2 Verbindungen, `min_interval_s` 0) [A, die Arten aus `zaehlung.txt` lagen nicht vor]. Die Gruppierung nach F1–F12 ändert hier nichts: Der Host hat schon heute 2 Plätze.
+- **Rang 2 ist ein einzelner Host** mit 314 Anfragen in 60 s bei nur 2 gleichzeitig. 2 gleichzeitig ohne Abstand passt zur Prüfung der Kacheln (`display_policy` mit `probe=False`: 2 Verbindungen, `min_interval_s` 0); laut Otto sind die 823 Anfragen des Hosts im Lauf vor allem Kacheln. Die Gruppierung nach F1–F12 ändert hier nichts: Der Host hat schon heute 2 Plätze.
 - **Grenze der Adresse allein reicht nicht:** Für Rang 1 senkt sie die 13 gleichzeitigen auf 2, aber nicht das Tempo; mit kurzen Antworten schaffen 2 Verbindungen ohne Abstand weiter Hunderte Anfragen in der Minute. Daraus folgt F13 (§7b).
 - **CDN und Shared Hosting (Otto, 07.12.2026):** Unter den geteilten Adressen liegen auch S3-Buckets und GitHub Pages. S3-Buckets haben eine eigene Zeile in `hosts.yaml` und werden nach §3.3 nicht gruppiert; GitHub Pages ist ein CDN und wird nur langsamer. **Keine Ausnahme nötig;** `address_separate` bleibt leer.
 
@@ -413,13 +413,14 @@ Nach meiner Lesart ja: Die Auflösung läuft durch `earthx.gateway.resolve_host`
 3. Kein Mindestabstand, nur die Plätze (Stand nach F1–F12)
 4. Ein größerer Abstand wie die Vorgaben von Nutch (5 s) oder Heritrix (mindestens 3 s): Rang 1 bräuchte 2,3 bzw. 3,9 h, also 3 bzw. 4 Läufe
 
-## 7a. Antworten Otto (05.12.2026)
+## 7a. Antworten Otto (05.12.2026 und 07.12.2026)
 
 - **F1–F12 = 1** (jeweils die Empfehlung). Damit gilt §3 wie geschrieben; die Schnitte und Modelle aus §4 bleiben.
 - **F7:** Die Folgeaufgabe heißt „Aufträge des `worker` an `hosts.yaml`“ und kommt **vor dem öffentlichen Betrieb (M6-11)**; für V7 ist sie keine Bedingung (§3.7).
 - **F9:** Die Auflösung im Zählblock über `gateway.resolve_host` ist freigegeben.
 - **NUTCH-1713:** von Otto geprüft, in §2 eingetragen.
-- **Zählung:** Otto lässt nach dem Harvest am 05.12.2026 den Block `takt-adresse-zaehlung` laufen; die Zahlen kommen in §6a.
+- **Zählung:** Otto ließ den Block nach dem Harvest vom 06.12.2026 laufen; Zahlen in §6a.
+- **F13 = 1 (07.12.2026):** 1 s je Host und Adresse in allen Schritten des Harvest-Laufs für Hosts ohne eigene Zeile in `hosts.yaml` (neu nur für die Prüfung der Kacheln); die Kachelroute der Nutzer bleibt ohne Abstand, mit 2 Plätzen je Adresse. Umsetzung in PR 2; Budget unverändert (§7b.2).
 
 ## 7b. F13: Rechnung und Stand der Technik
 
@@ -431,7 +432,7 @@ Nach meiner Lesart ja: Die Auflösung läuft durch `earthx.gateway.resolve_host`
 |---|---|---|---|---|---|
 | Rang 1 (38 Hosts) | 2 772 | 464 | ≤ 60 | 2 772 s ≈ **46 min** | 77 % |
 | Rang 4 | 2 346 | — | ≤ 60 | 2 346 s ≈ **39 min** | 65 % |
-| Rang 2 (1 Host) | nicht übermittelt | 314 | ≤ 60 | Anfragen im Lauf × 1 s | — |
+| Rang 2 (1 Host) | 823 | 314 | ≤ 60 | 823 s ≈ **14 min** | 23 % |
 
 - **Ein Lauf reicht für beide Gruppen,** solange die Antworten im Mittel unter 1 s bleiben. Bei 1,3 s im Mittel bräuchte Rang 1 rund 60 min und erreicht das Ende des Budgets.
 - **Was nicht fertig wird, wartet:** Nach dem Ende des Budgets startet der Lauf keinen Block mehr (`display_run.py`, Prüfung von `deadline` vor jedem Block) [P]; die übrigen bleiben fällig und kommen im nächsten Lauf. Ob sie dabei als „ohne Antwort“ für den Schutz je Host zählen, prüft PR 2 im Code und im Test; sie dürfen es nicht.
