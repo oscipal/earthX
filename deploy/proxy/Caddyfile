@@ -10,12 +10,30 @@
 # The open paths of Keycloak under /auth/ go to the service `auth` (M6-17a).
 
 # F10 = 1: no full address of a visitor in any log; no query string (AOIs, search terms) and no request headers.
+# M6-16 E1: no identifier in a path that is a right or tells a place (job, result, scene, tile column and row, ...).
 (redacted) {
 	format filter {
 		request>remote_ip ip_mask 24 48
 		request>client_ip ip_mask 24 48
 		request>remote_port delete
 		request>uri regexp \?.*$ ?
+		# M6-16 E1: the identifiers of the path, the same pairs in the same order as PATH_RULES in
+		# backend/earthx/logging.py (backend/tests/test_log_paths_match.py). Caddy merges them into one multi_regexp,
+		# applied after the query is cut; a `?` that follows a replaced segment goes with it.
+		request>uri regexp `(/listed/)/*[^/]+(/info)(?:/.*)?$` `${1}{listedID}${2}/{z}/{x}/{y}/{i}/{j}`
+		request>uri regexp `(/listed/)/*[^/]+(/legend)` `${1}{listedID}${2}`
+		request>uri regexp `(/listed/)/*[^/]+(/map)(?:/[^/]*){0,3}` `${1}{listedID}${2}/{z}/{x}/{y}`
+		request>uri regexp `(/listed/)/*[^/]+(/style)` `${1}{listedID}${2}`
+		request>uri regexp `(/listed/)/*[^/]+(/vector)(?:/[^/]*){0,3}` `${1}{listedID}${2}/{z}/{x}/{y}.mvt`
+		request>uri regexp `(/processing/permalinks/)/*[^/]+` `${1}{permalinkID}`
+		request>uri regexp `(/processing/bundles/)/*[^/]+` `${1}{bundleID}`
+		request>uri regexp `(/processing/jobs/)/*[^/]+` `${1}{jobID}`
+		request>uri regexp `(^|[^}])(/results/)/*[^/]+` `${1}${2}{resultID}`
+		request>uri regexp `(/items/)/*[^/]+` `${1}{itemID}`
+		request>uri regexp `(/mosaic/)/*[^/]+` `${1}{selectionID}`
+		request>uri regexp `(/overview/)/*[^/]+(/tiles/|/[^/]+/tilejson\.json)` `${1}{selectionID}${2}`
+		request>uri regexp `(/point/)/*[^/]+` `${1}{lon},{lat}`
+		request>uri regexp `(/tiles/[^/]+/[^/]+/)[^/]+(/[^/.@]+)?` `${1}{x}/{y}`
 		request>headers delete
 		resp_headers delete
 	}

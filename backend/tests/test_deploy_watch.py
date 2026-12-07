@@ -736,6 +736,56 @@ def test_without_a_topic_ntfy_is_off_and_a_failed_send_is_retried_next_run(serve
     assert "ntfy: critical sent" in server.run().stdout
 
 
+# --- no identifier, address or domain in a body (M6-16 E9, P21) ----------------------------------------------------
+
+# Canaries: a path with a scene, an IPv4 and an IPv6 address and the domain, which comes from EARTHX_DOMAIN only.
+SCENE = "S2B_MSIL2A_20261201T101329_N0511_R022_T32UNE_20261201T120000"
+IPV4 = "198.51.100.23"
+IPV6 = "2001:db8:4f2a::17"
+CANARY_DOMAIN = "karte.fangwert.test"
+CANARIES = (SCENE, IPV4, IPV6, CANARY_DOMAIN, "4f2a")
+
+
+def test_no_canary_from_a_mount_an_extra_disk_or_a_hardware_event_reaches_a_body_or_ntfy(
+    server: Server, tmp_path: Path
+) -> None:
+    (server.secrets / "compose.env").write_text(f"EARTHX_DOMAIN={CANARY_DOMAIN}\n", encoding="utf-8")
+    rows = [
+        DF_OK,
+        df_row(f"/srv/fangwert/{SCENE}", 460, 85),
+        df_row(f"/mnt/{IPV6}", 460, 20, 85),
+        df_row(f"/mnt/{CANARY_DOMAIN.upper()}", 460, 85),
+    ]
+    server.put("df", "\n".join(rows))
+    extra = tmp_path / "items" / SCENE
+    extra.mkdir(parents=True)
+    server.put("df_extra", "")
+    server.put("journal", f"raid Fail /dev/md0 {IPV4} {CANARY_DOMAIN} /data/items/{SCENE}\n")
+    _ntfy(server)
+    server.put("service_down", "")
+    result = server.run("--extra-disk", str(extra))
+    assert result.returncode == 1, result.stdout + result.stderr
+    critical, by_ntfy, warning = server.bodies()
+    assert critical == by_ntfy
+    for text in (critical, warning, result.stdout + result.stderr):
+        for canary in CANARIES:
+            assert canary.lower() not in text.lower(), (canary, text)
+    # The finding stays readable: which mount, how full, which event.
+    assert "disk /srv/fangwert/<id>: 85 % used" in critical
+    assert "inodes /mnt/<ip>: 85 % used" in warning
+    assert "disk /mnt/<domain>: 85 % used" in critical
+    assert "/items/<id>: df failed" in critical
+    assert "raid Fail /dev/md0 <ip> <domain> /data/items/<id>" in critical
+
+
+def test_a_word_of_smartd_without_a_digit_and_a_short_name_stay(server: Server) -> None:
+    server.put("journal", "disk /dev/nvme1n1 OfflineUncorrectableSector: Device: /dev/nvme1n1, 8 sectors\n")
+    server.put("df", DF_OK.replace(df_row("/", 460, 20), df_row("/", 460, 85)))
+    server.run()
+    (body,) = server.bodies()
+    assert "disk /dev/nvme1n1 OfflineUncorrectableSector" in body and "disk /: 85 % used" in body
+
+
 # --- the heartbeat --------------------------------------------------------------------------------------------------
 
 

@@ -1,0 +1,146 @@
+{
+ "collection": {
+  "description": "Les données montrent l'effet d'îlot de chaleur (en °C) dans l'espace urbain du canton de Genève qui a été modélisé avec le modèle climatique urbain FITNAH-3D. La surchauffe nocturne de la zone aménagée est basée sur la différence de température par rapport aux zones couvertes de gazon de toute la zone d'étude. L'effet d'îlot de chaleur constitue l'écart par rapport à cette valeur de référence. Valeurs de référence / température moyenne de l'air à 2 m du gazon: P2: ≈ 16,9 °C Conditions supposées: Les résultats sont basés sur une situation météorologique estivale autochtone (condition météorologique de rayonnement à vent faible). Ils sont valables pour la zone de résidence humaine à 2 m du sol et représentent la situation de nuit à 4:00 heures (refroidissement maximal). Le paramètre climatique est considéré à la fois dans sa caractéristique actuelle et future (y compris le changement climatique et le développement futur). Les augmentations de température supposées pour les périodes futures se réfèrent aux résultats des scénarios climatiques pour la Suisse (CH2018). Les hausses de température correspondent au signal de changement estival moyen du scénario RCP 8.5 pour l'Ouest de la Suisse. Période climatique: P2: période future 2045-2074 (\"2060\") -> + 2,6 °C par rapport à P0 Rappel : conformément aux CGU, les informations relatives à l'analyse climatique sont sans valeur juridique.",
+  "earthx:access": {
+   "account": "none",
+   "account_provider": null,
+   "delivery": "download"
+  },
+  "earthx:category": "nature",
+  "earthx:coverage_states": null,
+  "earthx:data_kind": "raster",
+  "earthx:distributions": [
+   {
+    "format": "API",
+    "href": "https://raster.sitg.ge.ch/arcgis/rest/services",
+    "media_type": null,
+    "title": "0"
+   },
+   {
+    "format": "TIFF",
+    "href": "https://ge.ch/sitg/geodata/SITG/COG-DATA/CLIMAT_ILOT_CHALEUR_4H00_P2_2020.tif",
+    "media_type": "image/tiff",
+    "title": "TIFF_COG"
+   }
+  ],
+  "earthx:entry": "listed",
+  "earthx:extent_basis": "place",
+  "earthx:legal_note": null,
+  "earthx:legal_status": "cleared",
+  "earthx:license_flags": {
+   "attribution_modified": null,
+   "attribution_required": false,
+   "attribution_unmodified": null,
+   "commercial_use": true,
+   "derivatives": true,
+   "distribution": true,
+   "name": "opendata.swiss: Freie Nutzung",
+   "share_alike": false,
+   "spdx_id": null,
+   "terms_notice": null,
+   "terms_url": null,
+   "tier": "catalog",
+   "url": "https://opendata.swiss/en/terms-of-use#terms_open"
+  },
+  "earthx:listing": {
+   "approved_on": "2026-11-23",
+   "license_rule": "opendata-swiss/Kanton Genf/opendata-swiss-open",
+   "publisher": "Kanton Genf",
+   "source_id": "opendata-swiss",
+   "source_key": "5d265ba2-ec9d-4b0b-93bd-153139f9adcd",
+   "source_rank": 3,
+   "source_url": "https://opendata.swiss/de/dataset/analyse-climatique-2020-ilot-de-chaleur-nocturne-2045-2074"
+  },
+  "earthx:maturity": "stable",
+  "extent": {
+   "spatial": {
+    "bbox": [
+     [
+      5.9548,
+      46.1305,
+      6.2812,
+      46.3318
+     ]
+    ]
+   },
+   "temporal": {
+    "interval": [
+     [
+      null,
+      null
+     ]
+    ]
+   }
+  },
+  "id": "opendata-swiss.5d265ba2-ec9d-4b0b-93bd-153139f9adcd",
+  "keywords": [
+   "nature",
+   "environment"
+  ],
+  "license": "proprietary",
+  "links": [
+   {
+    "href": "https://opendata.swiss/de/dataset/analyse-climatique-2020-ilot-de-chaleur-nocturne-2045-2074",
+    "rel": "via",
+    "title": "Source"
+   },
+   {
+    "href": "https://opendata.swiss/en/terms-of-use#terms_open",
+    "rel": "license",
+    "title": "opendata.swiss: Freie Nutzung"
+   }
+  ],
+  "providers": [
+   {
+    "name": "Kanton Genf",
+    "roles": [
+     "licensor"
+    ]
+   }
+  ],
+  "stac_extensions": [],
+  "stac_version": "1.0.0",
+  "title": "Analyse climatique 2020 - Ilot de chaleur nocturne 2045-2074",
+  "type": "Collection"
+ },
+ "items": [],
+ "verify": {
+  "account": "none",
+  "checked_on": "2026-12-06",
+  "data_region": null,
+  "files": [
+   {
+    "accept_ranges": "bytes",
+    "cors": "any",
+    "final_host": "ge.ch",
+    "format": {
+     "big_tiff": true,
+     "format": "cog",
+     "tiff": {
+      "bands": 1,
+      "data_type": "float32",
+      "epsg": 2056,
+      "geo_keys_read": true,
+      "height": 2575,
+      "nodata": "-3.3999999521443642e+38",
+      "overviews": 3,
+      "tile_size": [
+       512,
+       512
+      ],
+      "tiled": true,
+      "width": 2720
+     }
+    },
+    "href": "https://ge.ch/sitg/geodata/SITG/COG-DATA/CLIMAT_ILOT_CHALEUR_4H00_P2_2020.tif",
+    "length": 4477266,
+    "media_type": "image/tiff",
+    "outcome": "passed",
+    "partial": true,
+    "reason": "ok",
+    "status": 206
+   }
+  ],
+  "items": 0
+ }
+}

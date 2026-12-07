@@ -1,0 +1,218 @@
+{
+ "collection": {
+  "description": "Berücksichtigt sind Nutzungsaspekte gemäss Dokument «Freistehende Photovoltaikanlagen: Methodische Grundlage des Bundes», insbesondere aus den Bereichen Einstrahlung, Topographie, Bodenbeschaffenheit und Erschliessung. Zu wichtigen weiteren Aspekten wie der Anbindung ans Elektrizitätsnetz oder Naturgefahren haben zum Zeitpunkt der Kartenproduktion (2025) zweckmässige, schweizweit verfügbare Geodaten gefehlt. Der Karteninhalt stellt somit eine erste Einschätzung der beteiligten Bundesstellen dar. Für das raumplanerische Ausweisen von Eignungsgebieten gemäss Artikel 10 Energiegesetz sind weitere, in dieser Karte nicht dargestellte Nutzungsinteressen zu berücksichtigen.",
+  "earthx:access": {
+   "account": "none",
+   "account_provider": null,
+   "delivery": "download"
+  },
+  "earthx:category": "other",
+  "earthx:coverage_states": null,
+  "earthx:data_kind": "raster",
+  "earthx:distributions": [],
+  "earthx:entry": "listed",
+  "earthx:extent_basis": "source",
+  "earthx:legal_note": null,
+  "earthx:legal_status": "cleared",
+  "earthx:license_flags": {
+   "attribution_modified": "© Federal Office for Spatial Development - ARE (modified)",
+   "attribution_required": true,
+   "attribution_unmodified": "© Federal Office for Spatial Development - ARE",
+   "commercial_use": true,
+   "derivatives": true,
+   "distribution": true,
+   "name": "opendata.swiss: Freie Nutzung, Quellenangabe ist Pflicht",
+   "share_alike": false,
+   "spdx_id": null,
+   "terms_notice": null,
+   "terms_url": null,
+   "tier": "catalog",
+   "url": "https://opendata.swiss/en/terms-of-use#terms_by"
+  },
+  "earthx:listing": {
+   "approved_on": "2026-11-21",
+   "license_rule": "fsdi-stac/Federal Office for Spatial Development - ARE/opendata-swiss-by",
+   "publisher": "Federal Office for Spatial Development - ARE",
+   "source_id": "fsdi-stac",
+   "source_key": "ch.are.solaranlagen-nutzungsaspekte",
+   "source_rank": 1,
+   "source_url": "https://data.geo.admin.ch/browser/index.html#/collections/ch.are.solaranlagen-nutzungsaspekte"
+  },
+  "earthx:maturity": "stable",
+  "extent": {
+   "spatial": {
+    "bbox": [
+     [
+      5.96,
+      45.82,
+      10.49,
+      47.81
+     ]
+    ]
+   },
+   "temporal": {
+    "interval": [
+     [
+      "2025-07-02T00:00:00Z",
+      "2025-07-02T00:00:00Z"
+     ]
+    ]
+   }
+  },
+  "id": "fsdi-stac.ch.are.solaranlagen-nutzungsaspekte",
+  "keywords": [
+   "other"
+  ],
+  "license": "proprietary",
+  "links": [
+   {
+    "href": "https://data.geo.admin.ch/browser/index.html#/collections/ch.are.solaranlagen-nutzungsaspekte",
+    "rel": "via",
+    "title": "Source"
+   },
+   {
+    "href": "https://opendata.swiss/en/terms-of-use#terms_by",
+    "rel": "license",
+    "title": "opendata.swiss: Freie Nutzung, Quellenangabe ist Pflicht"
+   }
+  ],
+  "providers": [
+   {
+    "name": "Federal Office for Spatial Development - ARE",
+    "roles": [
+     "licensor"
+    ]
+   }
+  ],
+  "stac_extensions": [],
+  "stac_version": "1.0.0",
+  "title": "Solaranlagen: Nutzungsaspekte",
+  "type": "Collection"
+ },
+ "items": [
+  {
+   "assets": {
+    "solaranlagen-nutzungsaspekte.zip": {
+     "created": "2025-07-03T11:53:49.387931Z",
+     "file:checksum": "122006ae0b5775a65e47e6511b8637a2ef09a08e601fa9d21609f72b47f7ac3b63bb",
+     "href": "https://data.geo.admin.ch/ch.are.solaranlagen-nutzungsaspekte/solaranlagen-nutzungsaspekte/solaranlagen-nutzungsaspekte.zip",
+     "title": "Additional files",
+     "type": "application/zip",
+     "updated": "2025-07-03T11:54:28.739249Z"
+    },
+    "solaranlagen-nutzungsaspekte_2056.tif": {
+     "created": "2025-06-06T08:50:14.493917Z",
+     "file:checksum": "12207bfca361a5c66c0121639e675fa103e7124369c7d908c8b654bfbf3708dbf641",
+     "href": "https://data.geo.admin.ch/ch.are.solaranlagen-nutzungsaspekte/solaranlagen-nutzungsaspekte/solaranlagen-nutzungsaspekte_2056.tif",
+     "proj:epsg": 2056,
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2025-08-18T14:34:06.348647Z"
+    }
+   },
+   "bbox": [
+    5.96,
+    45.82,
+    10.49,
+    47.81
+   ],
+   "collection": "ch.are.solaranlagen-nutzungsaspekte",
+   "geometry": {
+    "coordinates": [
+     [
+      [
+       5.96,
+       45.82
+      ],
+      [
+       5.96,
+       47.81
+      ],
+      [
+       10.49,
+       47.81
+      ],
+      [
+       10.49,
+       45.82
+      ],
+      [
+       5.96,
+       45.82
+      ]
+     ]
+    ],
+    "type": "Polygon"
+   },
+   "id": "solaranlagen-nutzungsaspekte",
+   "links": [
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.are.solaranlagen-nutzungsaspekte/items/solaranlagen-nutzungsaspekte",
+     "rel": "self"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/",
+     "rel": "root"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.are.solaranlagen-nutzungsaspekte",
+     "rel": "parent"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.are.solaranlagen-nutzungsaspekte",
+     "rel": "collection"
+    },
+    {
+     "href": "https://data.geo.admin.ch/browser/index.html#/collections/ch.are.solaranlagen-nutzungsaspekte/items/solaranlagen-nutzungsaspekte",
+     "rel": "alternate",
+     "title": "STAC Browser",
+     "type": "text/html"
+    }
+   ],
+   "properties": {
+    "created": "2025-06-06T08:49:40.829831Z",
+    "datetime": "2025-07-02T00:00:00Z",
+    "updated": "2025-08-18T14:34:06.348647Z"
+   },
+   "stac_version": "1.0.0",
+   "type": "Feature"
+  }
+ ],
+ "verify": {
+  "account": "none",
+  "checked_on": "2026-12-06",
+  "data_region": null,
+  "files": [
+   {
+    "accept_ranges": "bytes",
+    "cors": "any",
+    "final_host": "data.geo.admin.ch",
+    "format": {
+     "format": "cog",
+     "tiff": {
+      "bands": 1,
+      "data_type": "int32",
+      "epsg": 2056,
+      "geo_keys_read": true,
+      "height": 4700,
+      "nodata": "0",
+      "overviews": 4,
+      "tile_size": [
+       512,
+       512
+      ],
+      "tiled": true,
+      "width": 7330
+     }
+    },
+    "href": "https://data.geo.admin.ch/ch.are.solaranlagen-nutzungsaspekte/solaranlagen-nutzungsaspekte/solaranlagen-nutzungsaspekte_2056.tif",
+    "length": 4810300,
+    "media_type": "image/tiff; application=geotiff; profile=cloud-optimized",
+    "outcome": "passed",
+    "partial": true,
+    "reason": "ok",
+    "status": 206
+   }
+  ],
+  "items": 1
+ }
+}

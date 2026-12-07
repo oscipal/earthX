@@ -155,6 +155,18 @@ Schritt `display blocks`, nur wo sich ein Wert ändert; der erste Lauf nach der 
 (`offered` nur nach bestandener Probeanfrage, sonst `failed`). Keine dieser Spalten gehört zur Fassung des Blocks; nichts
 davon geht an den Browser.
 
+`049_display_convert.sql` — die Raster-Aufträge des Wegs „Anzeige“ (A14a, `docs/plans/anzeige/a14-raster-dateien.md`
+§5.3): `earthx_display_convert`, je gelistetem Eintrag der Auftrag für die letzte Fassung seiner Raster-Datei mit dem Weg
+der Probe (`direct` oder `convert`), dem Format nach den ersten Bytes, der Größe laut `HEAD` (der Worker nimmt die
+kleinsten zuerst, F13), Zustand, Lease, Ergebnis der eigenen Prüfung an Werten (auch der tieferen), Ausdehnung,
+Zoomstufen, Frist und Bestätigung. Eine eigene Tabelle neben 044, weil deren Prüfungen bei `done` Vektor-Felder
+verlangen; die Naht zwischen `discovery` und `jobs` wie dort.
+
+`050_display_raster.sql` — was ein Raster-Block zeigt (A14a, Plan §5.3, §7.1): `earthx_display_raster`, je Raster-Block
+Weg, Format (für die Marke der Suche, F9), Bänder, Datentyp, nodata, Skalierung, Einheit und der Standard-Look
+(Farbtabelle, RGB, Klassen oder Graustufen mit Streckung), bei NetCDF Variable, gezeigter Schritt und Zahl der Schritte.
+Geschrieben, wenn der Schritt einen bestandenen Auftrag in den Block übernimmt (A14a PR 2).
+
 Die Buchführungstabelle `earthx_migrations` gehört nicht hierher, sondern dem Läufer
 (`earthx/catalog/schema.py`) und wird von ihm angelegt. Sonst müsste jedes
 Migrationsverzeichnis sie erneut mitbringen.

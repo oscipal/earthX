@@ -40,6 +40,7 @@ __all__ = [
     "MIN_EXTENT_DEGREES",
     "MIN_SHARE_INSIDE",
     "PENDING",
+    "UNANSWERED",
     "check_vectors",
     "head_vectors",
     "needs_head",
@@ -88,7 +89,7 @@ def vector_verdict(block: DueBlock, found: Draft | Note, row: ImportRow | None) 
     a failure of the run to try again), ``confirm`` (the same version done: its files are extended), ``take`` (confirm,
     and after the guard the passed import goes into the block), ``none``."""
     if isinstance(found, Note):
-        if found.reason in _UNANSWERED:
+        if found.reason in UNANSWERED:
             return Verdict("unchecked", found.reason), "none"
         return Verdict("failed", found.reason), "none"
     version = found.address.version
@@ -115,8 +116,9 @@ def vector_verdict(block: DueBlock, found: Draft | Note, row: ImportRow | None) 
     return Verdict("passed", "ok", round(share - MIN_SHARE_INSIDE, 4)), "take"
 
 
-#: The notes of a ``HEAD`` that are no answer of the file (the gateway's own codes, as for a map image).
-_UNANSWERED = frozenset(
+#: The notes of a ``HEAD`` that are no answer of the file (the gateway's own codes, as for a map image); the raster step
+#: reads them the same.
+UNANSWERED = frozenset(
     {"unreachable", "timeout", "host_resting", "robots", "misdirected", "tls", "transport", "probe_error", "gateway",
      "http_429", "http_500", "http_502", "http_503", "http_504"}
 )

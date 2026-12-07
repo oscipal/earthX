@@ -809,6 +809,36 @@ def test_a_failed_decision_ends_the_run_with_its_files_on_the_branch_and_a_clean
     assert len(run.run_dirs()) == 2
 
 
+# Canaries (M6-16 E9): a path with a scene, IPv4, IPv6 and the domain, which only EARTHX_DOMAIN names.
+SCENE = "S2B_MSIL2A_20261201T101329_N0511_R022_T32UNE_20261201T120000"
+CANARY_DOMAIN = "karte.fangwert.test"
+ADDRESSES = ("198.51.100.23", "2001:db8:4f2a::17", "4f2a", CANARY_DOMAIN)
+
+
+def test_no_canary_reaches_the_heartbeat_and_no_address_or_domain_the_journal(run: Run) -> None:
+    (run.tmp / "secrets" / "compose.env").write_text(
+        f"EARTHX_DOMAIN={CANARY_DOMAIN}\nEARTHX_HARVEST_APP_CLIENT_ID={CLIENT_ID}\n"
+    )
+    line = (
+        f"Traceback: failed to read /data/items/{SCENE}/B04.tif from 198.51.100.23, "
+        f"then [2001:db8:4f2a::17]:443, fe80::1 and {CANARY_DOMAIN.upper()} at 10:42:07"
+    )
+    result = run(fail={"harvest-cycle decide": {"code": 1, "say": line}})
+    assert result.returncode == 1
+    folder = run.run_dirs()[0]
+    body = run.heartbeats()[-1]
+    assert body.startswith("harvest fail --body") and "FEHLER in Freigabe (Exit 1)" in body
+    for text in (body, (folder / "herzschlag.txt").read_text()):
+        for canary in (SCENE, *ADDRESSES):
+            assert canary.lower() not in text.lower(), (canary, text)
+    # The journal and the file of the error name the scene of a public catalog, never an address or the domain.
+    for text in (result.stdout + result.stderr, (folder / "lauf-fehler.txt").read_text()):
+        for canary in ADDRESSES:
+            assert canary.lower() not in text.lower(), (canary, text)
+    assert "from <ip>, then [<ip>]:443, <ip> and <domain> at 10:42:07" in result.stdout
+    assert "198.51.100.23" in (folder / "protokoll.txt").read_text()  # the whole line stays in the folder of the run
+
+
 def test_a_failed_summary_runs_once(run: Run) -> None:
     result = run(fail={"harvest-cycle summary": {"code": 1}})
     assert result.returncode == 1 and "FEHLER in Laufdateien" in result.stdout
@@ -1037,3 +1067,19 @@ def test_git_gets_the_token_only_from_the_helper_and_its_environment(tmp_path: P
     assert "username=x-access-token\npassword=ghs_from_the_environment\n" in fill("github.com").stdout
     assert "ghs_" not in fill("elsewhere.invalid").stdout  # a pushurl or insteadOf to another host gets nothing
     assert "ghs_" not in helper
+
+
+def test_a_finished_run_leaves_the_mark_the_retention_keeps(run: Run) -> None:
+    # harvest-prune.sh (M6-22) keeps the newest folder with `fertig` beyond its deadline.
+    assert run().returncode == 0
+    assert (run.run_dirs()[0] / "fertig").is_file()
+
+
+def test_a_failed_run_and_a_busy_one_leave_no_mark(run: Run) -> None:
+    result = run(fail={"harvest-cycle decide": {"code": 1}})
+    assert result.returncode == 1
+    assert not (run.run_dirs()[0] / "fertig").exists()
+    with open(run.out / "lauf.lock", "a") as held:
+        fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        assert run().returncode == 4
+    assert [p for p in run.run_dirs() if (p / "fertig").exists()] == []

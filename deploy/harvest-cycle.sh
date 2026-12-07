@@ -15,6 +15,8 @@
 # so no deploy or reboot runs into it while a backup may (N4 = 1). Heartbeat `harvest` (start, ok, fail; M6-09).
 # Everything the steps print goes to /var/lib/earthx/ausgaben/<day>_<time>/, never into the repository except
 # through the commits of the run. The journal gets the lines of the run only, with addresses and long hex removed.
+# A run that ends with exit 0 leaves the empty file `fertig` there; harvest-prune.sh (M6-22) removes folders after the
+# deadline and keeps the newest one with it.
 #
 # Git path (M6-10 PR 2, plan §7; the rules of M5-67): the run closes own pull requests of earlier runs that no run can
 # finish, pushes its branch harvest/<day>-<HHMM> with the token of its GitHub App, opens a pull request with the
@@ -30,6 +32,14 @@ set -o errtrace
 CLONE=${EARTHX_HARVEST_CLONE:-/srv/earthx/harvest}
 OPERATION=${EARTHX_OPERATION_CLONE:-/srv/earthx/betrieb}
 SETTINGS=${EARTHX_SETTINGS:-/etc/earthx/secrets/compose.env}
+# For redact: an IPv6 address, written out (8 groups) or shortened with ::, and the domain as a pattern, read once;
+# only a name of letters, digits, dots and hyphens.
+IPV6='([0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4}|([0-9A-Fa-f]{1,4}:)+:([0-9A-Fa-f]{1,4}(:[0-9A-Fa-f]{1,4})*)?|::[0-9A-Fa-f]{1,4}(:[0-9A-Fa-f]{1,4})*'
+DOMAIN_RE=""
+if [ -r "$SETTINGS" ]; then
+  DOMAIN_RE=$(tr -d '\r' <"$SETTINGS" | sed -E -n "s/^EARTHX_DOMAIN=([\"']?)([A-Za-z0-9.-]+)\\1\$/\\2/p" | tail -n1 \
+    | sed 's/\./\\./g')
+fi
 RELEASE=${EARTHX_RELEASE_STATE:-/var/lib/earthx/release/current.env}
 OUT_ROOT=${EARTHX_HARVEST_OUT:-/var/lib/earthx/ausgaben}
 LOCK=${EARTHX_LOCK:-/run/lock/earthx.lock}
@@ -101,11 +111,14 @@ FAILED=""
 PR=""
 PUSHED=0
 
-# Addresses, host names and long hex (hashes, identifiers) out of a line that goes to the journal or a heartbeat.
+# Addresses (IPv4 and IPv6), the domain, host names and long hex (hashes, identifiers) out of a line that goes to
+# the journal or a heartbeat. The domain is the value of EARTHX_DOMAIN, whatever its ending (M6-16 E9).
 redact() {
-  sed -E -e 's#[A-Za-z][A-Za-z0-9+.-]*://[^[:space:]"]*#<url>#g' -e 's/[0-9A-Fa-f]{16,}/<hex>/g' \
-    -e 's/\b[0-9]{1,3}(\.[0-9]{1,3}){3}\b/<ip>/g' \
-    -e 's/\b[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.(com|org|net|int|gov|edu|eu|de|at|ch|fr|it|nl|be|dk|se|no|fi|es|pl|uk|io|invalid)\b/<host>/g'
+  local rules=(-e 's#[A-Za-z][A-Za-z0-9+.-]*://[^[:space:]"]*#<url>#g' -e 's/[0-9A-Fa-f]{16,}/<hex>/g'
+    -e 's/\b[0-9]{1,3}(\.[0-9]{1,3}){3}\b/<ip>/g' -e "s/$IPV6/<ip>/g")
+  [ -z "$DOMAIN_RE" ] || rules+=(-e "s/$DOMAIN_RE/<domain>/gI")
+  rules+=(-e 's/\b[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.(com|org|net|int|gov|edu|eu|de|at|ch|fr|it|nl|be|dk|se|no|fi|es|pl|uk|io|invalid)\b/<host>/g')
+  sed -E "${rules[@]}"
 }
 
 say() {
@@ -411,6 +424,8 @@ finish() {
   # A trap on a signal runs inside the redirection of the step it interrupted: back to the journal.
   exec 1>&6 2>&7
   if [ "$code" -eq 0 ]; then
+    # The mark of a finished run for harvest-prune.sh (M6-22): the newest folder with it is never removed.
+    if [ -n "$RUN_DIR" ]; then : >"$RUN_DIR/fertig"; fi
     [ "$STARTED" -eq 0 ] || heartbeat ok
   elif [ "$code" -eq 4 ] && [ -n "$BUSY" ]; then
     MESSAGE="BELEGT: $ERROR"

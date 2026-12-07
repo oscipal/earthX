@@ -10,5 +10,25 @@ kind: api
 access: public
 index_updated: '2024-05-31T07:47:06.182Z'
 known_as: null
-check: null
+check:
+  result: passed
+  checked_on: 2026-12-06
+  stac_version: 1.0.0
+  conformance:
+  - https://api.stacspec.org/v1.0.0/core
+  capabilities:
+    core: true
+    collections: false
+    item_search: false
+    filter: false
+    cql2_json: false
+    cql2_text: false
+    query: false
+    sort: false
+    fields: false
+    collection_search: false
+    free_text: false
+  search_methods: []
+  root_type: Catalog
+  children: 3
 decision: pending

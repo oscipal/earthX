@@ -172,6 +172,9 @@ Lesarten von Ottos Wunsch:
   steht. Ein Block zählt als sichtbar mit derselben Regel wie die Kachelroute (`servable_block`,
   `catalog/display_checks.py:477-535`), also auch mit `paid_offer` und Sperren. Sonst fände die Suche Bilder, deren
   Kachel `404` gibt.
+- **Nachtrag 2026-12-05 (A14a):** Blöcke der Art `raster` entstehen mit A14a (Probe, Kopie, Prüfung); sichtbar werden
+  sie erst mit der Route von A14b. Den Wert `raster` im Filter `display` bringt A14d
+  (`plans/anzeige/a14-raster-dateien.md` §8, §10).
 - `display` mit `entry=full` gibt `400`. `ids` (E-a) gibt es in der Collection Search schon nicht. Für E-a reicht
   `ids` als Liste der Kennungen im Body, mit denselben Filtern.
 - Ein neuer Treffer im Index der Textsuche entsteht nicht. Mit `q` gilt die Hybrid-Suche wie heute, mit `display` als
@@ -1318,6 +1321,49 @@ und nennen die Nachbarn mit (§10d.1).
   Notiz), `test_links.py` (neue Muster, Rückfall auf die Seite im Portal), `test_listed_files.py` (kein Handeintrag mit Endpunkt), `wms` in der Route.
 - **Kosten:** `catalog-load` rechnet die Fläche jedes Blocks in jedem Lauf (Schnitt mit dem Umriss), schreibt aber nur Änderungen. Bei 1 050 Blöcken
   unerheblich; bei 10⁵ Blöcken zu messen [A].
+
+### 10d.6a Nachtrag A12f: Die Regel „Source“ erreicht alle Funde (Stand 06.12.2026)
+
+**Befund (Ottos Prüflauf `a12e-links` nach dem Harvest vom 06.12.2026) [M]:** Weiter 1 320 veröffentlichte GovData-Einträge (220 mit sichtbarem WMS)
+mit Kennungs-Link als „Source“ (Rang 2, Art `resolver`); gesamt 4 172 Kennungen in allen Zuständen. Erwartet war 0 (§10d.4, „nach dem nächsten Harvest“).
+
+**Ursache [P, mit Test belegt]:** Die Regel (`machine_endpoint`) ist richtig; ein Kennungs-Link fällt auf Rang 3 zurück, wo ein Fund neu abgeleitet wird.
+Die Neuableitung erreichte aber nicht jeden Fund: `_reextract(outdated_only=True)` lief nur am Ende eines inkrementellen Laufs oder einer unveränderten
+Liste. Ein voller CKAN-Durchgang, der am Seitenbudget (`max_pages_per_run`) stoppt, erreichte sie nie; er leitet nur die Funde seiner Seiten neu ab. GovData liest
+400 Seiten zu 50 Zeilen, also rund 20 000 von 170 507 Funden (12 %) je Lauf, und der Durchgang läuft über mehr als `full_every_days` (7) hinaus, der
+nächste volle ist also sofort wieder fällig; der inkrementelle Lauf, der alles nachzieht, kommt nicht dran. Ottos Zahlen passen: Kennungen
+`registry.gdi-de.org/id` 3 656 → 3 225 und `geoportal.sachsen.de/md` 1 054 → 947, zusammen rund 540 (11 %) in einem Lauf mit neuem Code. Die
+Freigabe veröffentlichte währenddessen weiter Einträge mit Kennung (772 neue Einträge laut Bericht vom 06.12.2026), die beim Wechsel des Hosts (F12) wieder
+nach `in_review` gehen.
+
+**Antworten Ottos (06.12.2026):** A12f-F1 = 1 (am Ende jedes Laufs nachziehen), A12f-F2 = 1 (ein Lauf, nicht in Stapeln), A12f-F3 = 1 (Folge für
+die Freigaben wie in F12, PR erst mit dem nächsten Harvest wirksam).
+
+**Gebaut (Stufe B, nur Backend, ein PR):**
+
+- `_settle` (`discovery/harvest.py`) leitet am Ende **jedes** Laufs, auch bei Seitenbudget, 429 oder Fehler der Quelle, zuerst jeden Fund mit anderer Version der
+  Extraktion aus der gespeicherten Rohantwort neu ab (ohne Anfrage), dann folgt der Abgleich der Sammelseiten wie bisher. Nach einer Versionsänderung heilt der erste
+  Lauf alle; später findet die Abfrage keinen Fund. Ein Fund ohne gespeicherte Rohantwort (über 1 MB, `too_large`) bleibt unverändert. Der Bericht nennt die
+  Zahl („Fund neu abgeleitet wegen einer neuen Version der Extraktion (ohne Anfrage)“).
+- Freigabe-Regel, `_STAYS`, `_DECISION` und F12 bleiben unverändert.
+- **Tests** (`test_harvest_ckan.py`): voller Lauf am Seitenbudget leitet alle veralteten Funde neu ab (Rang 2 → 3), der zweite Lauf nichts mehr; ein von der Quelle
+  gestoppter Lauf (429) ebenso; ein Fund ohne Rohantwort bleibt und der Lauf geht weiter; ohne veraltete Funde leitet ein Lauf nichts neu ab.
+  `test_harvest_command.py` zählt jetzt die gelieferten Rohantworten statt den Aufruf der Abfrage zu verbieten.
+
+**Zeitpunkt:** Der nächste Harvest kommt erst nach der Aufgabe „Takt je Adresse“ in `gateway` (`docs/plans/nach-m4-backlog.md`); er ist der erste Lauf
+mit dieser Änderung. Der erste GovData-Lauf leitet rund 150 000 Funde ohne Anfrage neu ab (einige Minuten, Lease je 500er-Stapel erneuert). Wechselt dabei der
+Host, gehen rund 1 320 veröffentlichte Einträge (220 mit WMS) und 2 222 in `link_hidden` nach `in_review` zurück und kommen mit dem nächsten Stapel von
+`govdata` wieder (F12, Otto: 1). Bis dahin fehlen die 220 WMS-Einträge in der Suche.
+
+**Prüflauf nach dem ersten Harvest mit PR #531:** derselbe Block `a12e-links` (§10d.4; er liegt in dieser Datei, die PR #531 ändert). Aufruf aus dem
+Wurzelverzeichnis:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 531 -Name a12e-links
+```
+
+Erwartet: `links.csv` ohne Zeile mit `resolver` (alle Zustände) und beide Schlusszeilen 0. Ein Rest wären Funde ohne gespeicherte Rohantwort. Zeigt der Block
+danach weitere Auflöser in `redirects.csv`, entscheidet Otto (F15).
 
 ### 10d.7 Umsetzung PR 2 (Stand 03.12.2026)
 

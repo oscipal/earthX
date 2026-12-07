@@ -82,10 +82,11 @@ from earthx.catalog.display_checks import (
     visible_hosts_and_profiles,
     write_block,
 )
+from earthx.catalog.display_converts import ConvertRow, held_converts, read_converts, request_convert
 from earthx.catalog.display_imports import held_by_store, read_imports, request_import
 from earthx.catalog.display_profiles import DisplayProfile, read_display_profiles
 from earthx.catalog.display_store import grant_of_ref
-from earthx.catalog.display_tiles import extent_mismatch
+from earthx.catalog.display_tiles import BlockAddress, extent_mismatch
 from earthx.catalog.entry_files import EntryFileError
 from earthx.catalog.hosts import HostLimit
 from earthx.catalog.licences import LicenceTerm, load_licences
@@ -93,10 +94,10 @@ from earthx.catalog.listed import BlockRule, BlockScope, load_blocked
 from earthx.catalog.registry import ConfigError
 from earthx.catalog.sources import read_sources
 from earthx.discovery.display_check import BlockCheck, Spot, Verdict, check_block
-from earthx.discovery.display_fetch import REQUEST_KIND, TRANSIENT, Answer, Fetch, Unanswered
+from earthx.discovery.display_fetch import REQUEST_KIND, TRANSIENT, Answer, Fetch, Unanswered, labelled
 from earthx.discovery.display_info import REQUESTS_PER_BLOCK, InfoProbe, InfoStep, ask_all, probe_info
 from earthx.discovery.display_load import AddressLoad
-from earthx.discovery.display_probe import PROBES, Draft, Note
+from earthx.discovery.display_probe import PROBES, Draft, Note, RasterDraft
 from earthx.discovery.display_queue import (
     DisplayCandidate,
     build_display_queue,
@@ -104,6 +105,9 @@ from earthx.discovery.display_queue import (
     licence_class_of,
     read_rows,
 )
+from earthx.discovery.display_raster import by_size, check_rasters, head_rasters, size_class
+from earthx.discovery.display_raster import needs_head as raster_needs_head
+from earthx.discovery.display_raster import take_passed as take_passed_rasters
 from earthx.discovery.display_vector import check_vectors, head_vectors, needs_head, take_passed
 from earthx.discovery.map_capabilities import InfoOffer
 from earthx.discovery.source_gateway import open_source_gateway
@@ -127,6 +131,8 @@ __all__ = ["HARD_FAILURES", "DisplayRun", "choose_sample", "decide_stack", "defe
 OpenGateway = Callable[[Policy], AbstractAsyncContextManager[Gateway]]
 #: Blocks checked at the same time; each host keeps its own limits in the gateway.
 PARALLEL = 32
+#: Notes of a raster probe counted per host as well (A14 §5.2): a page or another file behind the resource.
+SHAM_LINKS = frozenset({"landing_page", "not_raster"})
 
 
 def _reason(error: GatewayError) -> str:
@@ -190,11 +196,17 @@ def gateway_fetch(gateway: Gateway, kind: str) -> Fetch:
     """A fetch through ``gateway``: an answer of the source with its status, or :class:`Unanswered` with a code. Its
     log lines name the request ``kind``, or what :func:`labelled` set around it (A3b)."""
 
-    async def fetch(url: str, *, head: bool = False) -> Answer:
+    async def fetch(url: str, *, head: bool = False, first: int | None = None) -> Answer:
         named = REQUEST_KIND.get() or kind
         try:
-            response = await (gateway.head(url, retry=True, kind=named) if head
-                              else gateway.get(url, retry=True, kind=named))
+            if head:
+                response = await gateway.head(url, retry=True, kind=named)
+            elif first is not None:
+                # Unencoded: the bytes and the total of a 206 are those of the file GDAL reads later.
+                response = await gateway.get(url, headers={"Range": f"bytes=0-{first - 1}", "Accept-Encoding": "identity"},
+                                             retry=True, kind=named, first_bytes=first)
+            else:
+                response = await gateway.get(url, retry=True, kind=named)
         except UpstreamError as error:
             if error.status_code == 421:
                 # Misdirected even on a fresh connection: nothing the service said (Otto, 30.11.2026).
@@ -261,6 +273,13 @@ class DisplayRun:
     #: What the step asked of the vector imports (A4): ``requested``, ``confirmed``, ``kept``, ``taken`` into a block;
     #: ``store_full``: imports the worker holds back while ``display/`` is at its cap (F11 of the A4b plan).
     imports: Counter[str] = field(default_factory=Counter)
+    #: What the step asked of the raster jobs (A14), by way (``direct``, ``convert``) and answer (``requested``,
+    #: ``confirmed``, ``kept``, ``taken`` into a block, ``refused`` by the table of the values); ``all store_full``: jobs the worker holds back while ``display/``
+    #: is at its cap. And by way and size class of the ``HEAD``.
+    converts: Counter[tuple[str, str]] = field(default_factory=Counter)
+    raster_sizes: Counter[tuple[str, str]] = field(default_factory=Counter)
+    #: Pages and other files behind a raster resource, by profile, note and host (A14 §5.2).
+    sham_links: Counter[tuple[str, str, str]] = field(default_factory=Counter)
     #: Whether the run did the step ``info`` alone (``--info-only``).
     info_only: bool = False
     #: ``GetFeatureInfo`` (A13 §2.2), per step (``new``: the request for a block that was just made or is checked now,
@@ -340,6 +359,11 @@ def decide_stack(
     return reasons
 
 
+def _from_job(block: DueBlock) -> bool:
+    """A vector or raster block: the worker checked it where it read the file (A4 F3, A14 F4); no tile is fetched."""
+    return block.address.kind in (DisplayKind.VECTOR, DisplayKind.RASTER)
+
+
 def _host(url: object) -> str:
     try:
         return (host_of(url.strip()) if isinstance(url, str) else "") or "invalid"
@@ -350,6 +374,7 @@ def _host(url: object) -> str:
 async def _probe_all(
     due: Sequence[DisplayCandidate], open_gateway: OpenGateway, hosts: Mapping[str, HostLimit], deadline: float,
     clock: Callable[[], float], max_crawl_delay: float, refused: dict[str, str] | None = None,
+    rules: DisplayRules | None = None,
 ) -> list[tuple[DisplayCandidate, Draft | Note]]:
     if not due:
         return []
@@ -365,7 +390,12 @@ async def _probe_all(
                 if clock() >= deadline or candidate.resource is None:
                     return
                 try:
-                    found = await PROBES[candidate.profile.name](candidate.resource, candidate.profile, fetch)
+                    probe = PROBES[candidate.profile.name]
+                    if candidate.profile.kind is DisplayKind.RASTER:
+                        # The probe of a file knows the limit of a copy (F3); the others take no rules.
+                        found = await probe(candidate.resource, candidate.profile, labelled("file", fetch), rules=rules)
+                    else:
+                        found = await probe(candidate.resource, candidate.profile, fetch)
                 except Unanswered as error:
                     found = Note(error.reason)
                 except Exception:  # one broken document must not end the run; only a code is kept
@@ -438,6 +468,22 @@ async def _head_all(
     async with open_gateway(policy) as gateway:
         return await head_vectors(blocks, profile, gateway_fetch(gateway, "file"), deadline=deadline, clock=clock,
                                   crawl_delay=lambda host: _crawl_delay(gateway, host),
+                                  max_crawl_delay=rules.max_crawl_delay, parallel=PARALLEL)
+
+
+async def _head_raster_all(
+    blocks: Sequence[DueBlock], rows: Mapping[str, ConvertRow], profiles: Mapping[str, DisplayProfile],
+    rules: DisplayRules, open_gateway: OpenGateway, hosts: Mapping[str, HostLimit], deadline: float,
+    clock: Callable[[], float],
+) -> dict[str, Draft | Note]:
+    """The ``HEAD`` of the files of the due raster blocks, one connection per host 1 s apart like a probe (A14 §5.4)."""
+    profile = profiles.get("raster-file")
+    if profile is None or not blocks:
+        return {}
+    policy = display_policy(frozenset(b.host for b in blocks), hosts, probe=True, max_bytes=profile.max_bytes)
+    async with open_gateway(policy) as gateway:
+        return await head_rasters(blocks, rows, labelled("file", gateway_fetch(gateway, "file")), rules=rules,
+                                  deadline=deadline, clock=clock, crawl_delay=lambda host: _crawl_delay(gateway, host),
                                   max_crawl_delay=rules.max_crawl_delay, parallel=PARALLEL)
 
 
@@ -601,13 +647,14 @@ def run_display(
                                     robots_known=known)
         run.queue = queue.numbers()
         results: list[CheckResult] = []
+        rasters: list[tuple[tuple[DisplayCandidate, BlockAddress, str], RasterDraft]] = []
         for candidate, found in asyncio.run(_probe_all(queue.due, open_gateway, hosts, deadline, clock,
-                                                       rules.max_crawl_delay, refused)):
+                                                       rules.max_crawl_delay, refused, rules)):
             host = _host(candidate.resource.get("href") if candidate.resource else None)
             if isinstance(found, Draft) and extent_mismatch(found.address.bounds, candidate.row.footprint,
                                                             candidate.row.extent_basis):
                 found = Note("extent_mismatch")
-            result = found.reason if isinstance(found, Note) else "_".join(
+            result = found.reason if isinstance(found, Note) else found.raster.mode if found.raster else "_".join(
                 ["whole_service"] * found.whole + ["3857_alias"] * found.crs_alias) or "block"
             run.probed[(candidate.profile.name, candidate.licence_class, result)] += 1
             if isinstance(found, Draft) and found.time_axis:
@@ -616,6 +663,9 @@ def run_display(
                 run.notes[(candidate.profile.name, found.reason)] += 1
                 for item in found.detail:
                     run.note_details[(candidate.profile.name, found.reason, item)] += 1
+                if found.reason in SHAM_LINKS and candidate.profile.kind is DisplayKind.RASTER:
+                    # Per host, so that a source with many sham links shows (A14 §5.2, Otto 03.12.2026).
+                    run.sham_links[(candidate.profile.name, found.reason, host)] += 1
                 outcome = "unchecked" if found.reason in TRANSIENT else "noted"
                 results.append(CheckResult(candidate.row.dataset_id, candidate.profile.name, host, None, outcome,
                                            found.reason))
@@ -632,6 +682,15 @@ def run_display(
                 run.imports[request_import(conn, candidate.row.dataset_id, profile=candidate.profile.name,
                                            version=found.address.version, source=found.address.endpoint,
                                            host=host)] += 1
+            if found.raster is not None:
+                rasters.append(((candidate, found.address, host), found.raster))
+        for (candidate, address, host), raster in by_size(rasters):
+            # The block waits for its job (A14), asked for the smallest first (F13).
+            asked = request_convert(conn, candidate.row.dataset_id, profile=candidate.profile.name,
+                                    version=address.version, source=address.endpoint, host=host, mode=raster.mode,
+                                    format_=raster.format, size=raster.size, retry_days=rules.retry_days)
+            run.converts[(raster.mode, asked)] += 1
+            run.raster_sizes[(raster.mode, size_class(raster.size))] += 1
         record_checks(conn, results, started)
         blocks = due_blocks(conn, rules, started, revoked, pending=pending, pinned=steering.pin,
                             blocked_hosts=blocked_hosts)
@@ -656,12 +715,29 @@ def run_display(
             if row is not None and row.status == "failed" and block.dataset_id in checks:
                 for item in row.detail:
                     run.note_details[(block.profile, row.reason or "import_failed", item)] += 1
-        checks.update(asyncio.run(_check_all([block for block in blocks if block.address.kind is not DisplayKind.VECTOR],
+        # Raster blocks: one HEAD each like the vector files, then the verdict of their job (A14 F4, §5.4).
+        raster_blocks = [block for block in blocks if block.address.kind is DisplayKind.RASTER]
+        converts = read_converts(conn, [block.dataset_id for block in raster_blocks])
+        raster_heads = asyncio.run(_head_raster_all(
+            [b for b in raster_blocks if raster_needs_head(b, converts.get(b.dataset_id))], converts, profiles, rules,
+            open_gateway, hosts, deadline, clock))
+        raster_checks, raster_takes, raster_actions = check_rasters(conn, raster_blocks, raster_heads, converts,
+                                                                    retry_days=rules.retry_days)
+        checks.update(raster_checks)
+        run.converts.update(raster_actions)
+        if waiting := held_converts(conn):
+            run.converts[("all", "store_full")] = waiting
+        for block in raster_blocks:
+            row = converts.get(block.dataset_id)
+            if row is not None and row.status == "failed" and block.dataset_id in checks:
+                for item in row.detail:
+                    run.note_details[(block.profile, row.reason or "convert_failed", item)] += 1
+        checks.update(asyncio.run(_check_all([block for block in blocks if not _from_job(block)],
                                              frozenset(), rules, open_gateway, hosts, deadline, clock, refused)))
         by_id = {block.dataset_id: block for block in blocks}
         results = []
         for block in blocks:
-            if block.bounds is None and block.address.kind is not DisplayKind.VECTOR:
+            if block.bounds is None and not _from_job(block):
                 results.append(CheckResult(block.dataset_id, block.profile, block.host, block.address.version,
                                            "noted", "no_extent"))
             elif (check := checks.get(block.dataset_id)) is not None:
@@ -681,6 +757,7 @@ def run_display(
         run.groups = guard_checks(conn, started, rules)
         # A passed import goes into its block only now, and only where the guard did not hold its result (A4).
         run.imports["taken"] += take_passed(conn, takes, started)
+        run.converts.update(take_passed_rasters(conn, raster_takes, started))
         run.hidden, run.restored = apply_rechecks(conn, started)
         wms = profiles.get("map-wms")
         if wms is not None:
@@ -694,11 +771,12 @@ def run_display(
             sample = choose_sample(stack, rules, known_hosts=known_hosts, known_profiles=known_profiles,
                                    seed=day.toordinal())
             deep_checks = asyncio.run(_check_all(
-                [by_id[row.dataset_id] for row, _ in sample if by_id[row.dataset_id].address.kind is not DisplayKind.VECTOR],
+                [by_id[row.dataset_id] for row, _ in sample if not _from_job(by_id[row.dataset_id])],
                 frozenset(row.dataset_id for row, _ in sample), rules, open_gateway, hosts, float("inf"), clock))
-            # A vector block has nothing deeper to ask the source for: its tiles were checked where they were made (F3).
+            # A vector or raster block has nothing deeper to ask the source for: its job checked it where it read it (F3;
+            # A14 F4).
             deep_checks.update({row.dataset_id: checks[row.dataset_id] for row, _ in sample
-                                if by_id[row.dataset_id].address.kind is DisplayKind.VECTOR and row.dataset_id in checks})
+                                if _from_job(by_id[row.dataset_id]) and row.dataset_id in checks})
             deep = {i: c.deep or c.verdict for i, c in deep_checks.items()}
             deep.update({row.dataset_id: Verdict("unchecked", "not_checked") for row, _ in sample
                          if row.dataset_id not in deep})
@@ -765,6 +843,9 @@ def run_numbers(run: DisplayRun) -> dict[str, Any]:
         "robots_held": dict(sorted(run.robots_held.items())),
         "robots_read": dict(sorted(run.robots_read.items())),
         "imports": dict(sorted(run.imports.items())),
+        "converts": [[m, a, n] for (m, a), n in sorted(run.converts.items())],
+        "raster_sizes": [[m, c, n] for (m, c), n in sorted(run.raster_sizes.items())],
+        "sham_links": [[p, r, h, n] for (p, r, h), n in sorted(run.sham_links.items())],
         "info_only": run.info_only,
         "info": [[s, p, k, r, n] for (s, p, k, r), n in sorted(run.info.items())],
         "info_offered": [[s, p, k, c, n] for (s, p, k, c), n in sorted(run.info_offered.items())],
@@ -822,6 +903,8 @@ def summary_text(run: DisplayRun) -> str:
     lines.append("  Einzelheiten der Notizen (CRS ohne EPSG:3857, Art der mehrdeutigen Layer):")
     lines += [f"    {p} {r} {d}: {n}" for (p, r, d), n in sorted(run.note_details.items())] or ["    keine"]
     lines.append(f"  Vektor-Importe: {dict(sorted(run.imports.items())) or 'keine'}")
+    lines.append(f"  Raster-Aufträge je Weg: {', '.join(f'{m} {a} {n}' for (m, a), n in sorted(run.converts.items())) or 'keine'};"
+                 f" je Größe: {', '.join(f'{m} {c} {n}' for (m, c), n in sorted(run.raster_sizes.items())) or 'keine'}")
     lines.append(f"  robots.txt gemerkter Hosts: {dict(sorted(run.robots_read.items())) or 'keine'}; Blöcke nicht"
                  f" gefragt (robots.txt unverändert): {dict(sorted(run.robots_held.items())) or 'keine'}")
     lines += info_lines(run)

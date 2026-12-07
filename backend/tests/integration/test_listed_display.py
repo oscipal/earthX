@@ -12,6 +12,7 @@ from types import MappingProxyType
 
 import psycopg
 import pytest
+from psycopg.types.json import Jsonb
 
 from earthx.catalog.display import DisplayRules
 from earthx.catalog.display_store import LISTED_DISPLAY, apply_display_licences
@@ -339,12 +340,13 @@ _SHAPE = """
 
 def test_the_migration_goes_back_and_forth(conn: psycopg.Connection) -> None:
     shape = conn.execute(_SHAPE).fetchone()
-    # The later migrations that add to the table go first (048, A13a; 047, A12e; 046, A12a).
-    for name in ("048_display_info", "047_display_search_area", "046_display_search_extent", "042_listed_display"):
+    # The later migrations that add to the table or refer to it go first (050, A14a; 048, A13a; 047, A12e; 046, A12a).
+    for name in ("050_display_raster", "048_display_info", "047_display_search_area", "046_display_search_extent",
+                 "042_listed_display"):
         conn.execute((MIGRATIONS_DIR / "down" / f"{name}.sql").read_text(encoding="utf-8"))
     assert conn.execute("SELECT to_regclass('public.earthx_listed_display')").fetchone()[0] is None
     assert conn.execute("SELECT 1 FROM public.earthx_migrations WHERE version = '042'").fetchone() is None
-    assert apply_migrations(conn) == ("042", "046", "047", "048")
+    assert apply_migrations(conn) == ("042", "046", "047", "048", "050")
     assert conn.execute(_SHAPE).fetchone() == shape
 
 
@@ -352,3 +354,40 @@ def test_every_way_back_belongs_to_a_migration() -> None:
     forward = {path.name for path in MIGRATIONS_DIR.glob("*.sql")}
     back = {path.name for path in (MIGRATIONS_DIR / "down").iterdir()}
     assert back and back <= forward
+
+
+def _look(conn: psycopg.Connection, **values: object) -> None:
+    row = {"dataset_id": "entry-a", "version": "abcd1234", "mode": "convert", "format": "geotiff", "bands": 1,
+           "data_type": "uint16", "look": "grey", "rescale_min": 0.0, "rescale_max": 10.0, **values}
+    columns = ", ".join(row)
+    marks = ", ".join(["%s"] * len(row))
+    conn.execute(f"INSERT INTO public.earthx_display_raster ({columns}) VALUES ({marks})", tuple(row.values()))
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        {"look": "colormap", "rescale_min": None, "rescale_max": None},
+        {"colormap": Jsonb({"0": [0, 0, 0, 255]})},
+        {"look": "classes", "rescale_min": None, "rescale_max": None, "classes": []},
+        {"classes": [1, 2]},
+        {"look": "grey", "rescale_min": None, "rescale_max": None},
+        {"bands": 17},
+        {"variable": "tas"},
+    ],
+)
+def test_the_raster_look_refuses_what_its_kind_does_not_have(conn: psycopg.Connection, values: dict) -> None:
+    """050: a colour table only with ``colormap``, class values only with ``classes`` (A14 §5.3, §7.1)."""
+    _entry(conn, "entry-a", "lic-k1")
+    _block(conn, "entry-a", kind="raster", layer=None, format=None, legend="style")
+    with pytest.raises(psycopg.errors.CheckViolation):
+        _look(conn, **values)
+
+
+def test_a_raster_look_with_its_table_or_classes_is_kept(conn: psycopg.Connection) -> None:
+    _entry(conn, "entry-a", "lic-k1")
+    _block(conn, "entry-a", kind="raster", layer=None, format=None, legend="style")
+    _look(conn, look="colormap", rescale_min=None, rescale_max=None, colormap=Jsonb({"0": [0, 0, 0, 255]}))
+    conn.execute("DELETE FROM public.earthx_display_raster")
+    _look(conn, look="classes", rescale_min=None, rescale_max=None, classes=[1, 5, 9])
+    assert conn.execute("SELECT classes FROM public.earthx_display_raster").fetchone() == ([1, 5, 9],)

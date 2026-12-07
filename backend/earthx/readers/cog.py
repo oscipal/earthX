@@ -27,11 +27,18 @@ carries the method the registry names; a file that disagrees with it is not read
 **Radar geometry (DS-04d, adr/0018 §9.5).** A GCP file is shown by the spline, but never delivered placed by it:
 crop, export and job read :attr:`CogReader.raw`, the file's own pixel grid, and write its GCPs along. A file the
 platform wrote itself (a job result) is read ``as_written``: by its GCPs where it carries them, else by its geotransform.
+
+**A file the worker fetched (A14).** A raster copy fetches its source through ``gateway`` into the work directory of
+its run; it is opened from there, not from its address. :func:`local_path` makes the path of such a file: a plain name
+inside that directory, nothing that leaves it. :func:`open_file` opens a path by the one driver its caller names,
+never by the one GDAL would guess, so that a VRT behind a ``.tif`` reads no other file.
 """
 
 from __future__ import annotations
 
+import re
 from contextlib import ExitStack
+from pathlib import Path
 from typing import Any, Literal, get_args
 
 import numpy
@@ -52,9 +59,12 @@ __all__ = [
     "AS_WRITTEN",
     "AssetPath",
     "CogReader",
+    "FILE_DRIVERS",
     "Georeferencing",
     "asset_host",
     "asset_path",
+    "local_path",
+    "open_file",
     "source_host",
     "warp_options",
 ]
@@ -158,6 +168,43 @@ def asset_path(
     )
 
 
+#: A plain file name in a work directory: no separator, no leading dot (the rule of ``processing.workfile``).
+_LOCAL_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+
+#: The drivers :func:`open_file` opens: each reads one file and names no other (no VRT, no subdataset).
+FILE_DRIVERS = frozenset({"GTiff", "JP2OpenJPEG", "HFA", "AAIGrid"})
+
+
+def local_path(directory: Path, name: str, *, dataset_id: str, item_id: str, asset: str) -> AssetPath:
+    """The path of the file ``name`` the worker fetched through ``gateway`` into ``directory`` (A14), or ``ValueError``.
+
+    No address: the file is on disk, and :func:`asset_host` gives ``None`` for it. ``name`` is a plain file name; the file
+    lies directly in ``directory``, not behind ``..`` and not behind a symbolic link.
+    """
+    if not isinstance(directory, Path) or not isinstance(name, str) or not _LOCAL_NAME.match(name) or ".." in name:
+        raise ValueError("a local file is a plain file name in a directory")
+    root = directory.resolve(strict=True)
+    if not root.is_dir():
+        raise ValueError("a local file lies in a directory")
+    path = root / name
+    if path.is_symlink() or path.resolve().parent != root:
+        raise ValueError("a local file stays inside its directory")
+    return AssetPath(str(path), dataset_id=dataset_id, item_id=item_id, asset=asset)
+
+
+def open_file(path: AssetPath, *, driver: str) -> rasterio.DatasetReader:
+    """``path`` opened by ``driver`` and by no other, for a reader that takes the dataset (``CogReader(path, dataset=…)``).
+
+    The caller names the driver from what it knows of the file (its first bytes, or the extension the gateway allows);
+    GDAL does not choose one by the content. ``path`` comes from :func:`asset_path` or :func:`local_path`.
+    """
+    if not isinstance(path, AssetPath):
+        raise TypeError("a file is opened from an AssetPath built by earthx.readers.cog, not from a plain string (KLAERUNGEN B8)")
+    if driver not in FILE_DRIVERS:
+        raise ValueError(f"a file is opened by one of {sorted(FILE_DRIVERS)}")
+    return rasterio.open(path, driver=driver)
+
+
 class CogReader(Reader):
     """rio-tiler's rasterio reader, narrowed to paths that passed the gateway.
 
@@ -167,7 +214,8 @@ class CogReader(Reader):
 
     One exception to "every path comes from ``asset_path``", agreed in adr/0015 §14c:
     ``api/result_tiles.py`` builds the path of a job result from a URL that
-    ``earthx.objectstore`` signed. A test lists the places that build an ``AssetPath``.
+    ``earthx.objectstore`` signed. A file the worker fetched through ``gateway`` has its path from
+    :func:`local_path`, in this module. A test lists the places that build an ``AssetPath``.
 
     The file is opened here rather than by rio-tiler, to check it against ``input.georeferencing``: a
     ``gcp_tps`` file must carry GCPs and is read through a thin-plate spline (module docstring), a

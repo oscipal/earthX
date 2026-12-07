@@ -1,0 +1,102 @@
+# A candidate for a full entry (M5-20 plan §14.1; adr/0031 §4.4, §8), written by `discovery propose` in a harvest run.
+# What was harvested, the proposed id and how the full entry takes over the listed row (`takeover`), the licence with
+# its decision by rules (F15 = 1) and the result of Verify. The fields under `onboarding` are for the onboarding of the
+# full entry. To take a candidate out, block its entry in backend/catalog/blocked.yaml; this file is never deleted.
+source_id: fsdi-stac
+source_key: ch.bafu.wald-obere_waldgrenze
+listed_id: fsdi-stac.ch.bafu.wald-obere_waldgrenze
+listed_state: published
+first_proposed: 2026-12-06
+proposed_id: ch.bafu.wald-obere_waldgrenze
+takeover:
+  via: coll
+  key: coll:data.geo.admin.ch/ch.bafu.wald-obere_waldgrenze
+harvested:
+  title: Determination and modelling of the upper timberline for the standard periods
+    1961–1990 and 1981–2010, and the future period 2070–2099
+  description: This map shows the natural upper timberline (excluding anthropogenic
+    influences and without considering shrub forest) modelled for the periods 1961–1990,
+    1981–2010 and 2070–2099. The following representative concentration pathways (RCPs)
+    and model combinations were used to model the future timberline:<br> - RCP 2.6
+    (Paris Agreement compliance scenario), with the model combination DMI_HIRHAM_ECEARTH_EUR11
+    as the projection for slight climate change, <br> - RCP 4.5 (limited mitigation
+    scenario), with the model combination SMHI-RCA_MPIESM_EUR44 as the projection
+    for moderate climate change, <br> - RCP 8.5 (no mitigation scenario) with the
+    model combination CLMCOM-CCLM5_HADGEM_EUR44 as the projection for strong climate
+    change. <br> The position of the upper timberline according to the digital height
+    model (DHM25) is a function of the mean daily temperature high in July, the mean
+    July precipitation, the mean snow-free period, the exposure, the slope and the
+    bedrock.
+  publisher: Federal Office for the Environment FOEN
+  keywords:
+  - other
+  doi: null
+  licence_statements:
+  - https://opendata.swiss/en/terms-of-use#terms_open
+  bbox:
+  - 5.96
+  - 45.82
+  - 10.49
+  - 47.81
+  extent_basis: source
+  temporal:
+  - '2021-01-01T00:00:00Z'
+  - '2021-01-01T00:00:00Z'
+  source_url: https://data.geo.admin.ch/browser/index.html#/collections/ch.bafu.wald-obere_waldgrenze
+  landing_url: https://data.geo.admin.ch/browser/index.html#/collections/ch.bafu.wald-obere_waldgrenze
+  distributions: []
+licence:
+  license_ref:
+  - opendata-swiss-open
+  license_rule: fsdi-stac/Federal Office for the Environment FOEN/opendata-swiss-open
+  license:
+    spdx_id: null
+    name: 'opendata.swiss: Freie Nutzung'
+    url: https://opendata.swiss/en/terms-of-use#terms_open
+    commercial_use: true
+    distribution: true
+    derivatives: true
+    share_alike: false
+    attribution_required: false
+    tier: processing
+    attribution_modified: null
+    attribution_unmodified: null
+    terms_url: null
+  legal_status: cleared
+  decided_by: rules
+  decided_on: 2026-12-06
+verify:
+  checked_on: 2026-12-06
+  files:
+  - href: https://data.geo.admin.ch/ch.bafu.wald-obere_waldgrenze/wald-obere_waldgrenze/wald-obere_waldgrenze_2056.tif
+    outcome: passed
+    reason: ok
+    status: 206
+    media_type: image/tiff
+    length: 2906986
+    accept_ranges: bytes
+    partial: true
+    cors: any
+    final_host: data.geo.admin.ch
+    format:
+      format: cog
+      tiff:
+        width: 13939
+        height: 8827
+        bands: 1
+        data_type: uint8
+        tiled: true
+        tile_size:
+        - 512
+        - 512
+        overviews: 5
+        epsg: null
+        nodata: '15'
+        geo_keys_read: true
+  items: 1
+  account: none
+  data_region: null
+onboarding:
+  way: null
+  profile: null
+  notes: null

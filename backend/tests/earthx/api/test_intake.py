@@ -37,7 +37,7 @@ from earthx.api.intake import (
 )
 from earthx.api.item_source import MaterializedCatalogUnavailable, MaterializedItemNotFound, Stage, fetch_item_or_refuse
 from earthx.catalog.registry import AcquisitionYears, DataFormat, DatasetConfig, DatasetRegistry, LicenseTier
-from earthx.gateway import Gateway, Policy, UpstreamError
+from earthx.gateway import Gateway, Policy, UpstreamError, day_key
 from earthx.processing.export import AttachmentsInvalid
 from earthx.processing.operators import OperatorRegistry, Tier
 from earthx.processing.plan import export_outputs
@@ -440,8 +440,9 @@ class TestCopernicusDem:
         warnings = [record for record in caplog.records if record.levelno == logging.WARNING]
         assert len(warnings) == 1
         assert warnings[0].order_error == "UpstreamError"  # type: ignore[attr-defined]
-        assert warnings[0].order_item == "DEM_N47_E009"  # type: ignore[attr-defined]
+        assert warnings[0].order_item_hmac == day_key.digest("DEM_N47_E009")  # type: ignore[attr-defined]
         assert "https://" not in own_log_text(warnings[0])
+        assert "DEM_N47_E009" not in own_log_text(warnings[0])
 
     async def test_a_head_that_times_out_goes_on_without_a_version(self, caplog: pytest.LogCaptureFixture) -> None:
         def slow(request: httpx.Request) -> httpx.Response:

@@ -1,0 +1,161 @@
+# A candidate for a full entry (M5-20 plan §14.1; adr/0031 §4.4, §8), written by `discovery propose` in a harvest run.
+# What was harvested, the proposed id and how the full entry takes over the listed row (`takeover`), the licence with
+# its decision by rules (F15 = 1) and the result of Verify. The fields under `onboarding` are for the onboarding of the
+# full entry. To take a candidate out, block its entry in backend/catalog/blocked.yaml; this file is never deleted.
+source_id: fsdi-stac
+source_key: ch.swisstopo.geologie-swissbedrock
+listed_id: fsdi-stac.ch.swisstopo.geologie-swissbedrock
+listed_state: published
+first_proposed: 2026-12-06
+proposed_id: ch.swisstopo.geologie-swissbedrock
+takeover:
+  via: coll
+  key: coll:data.geo.admin.ch/ch.swisstopo.geologie-swissbedrock
+harvested:
+  title: swissBEDROCK3D
+  description: swissBEDROCK3D is a comprehensive dataset that provides detailed information
+    on Switzerland's bedrock surface. In addition to the bedrock elevation model (BEM),
+    it includes information on the thickness of unconsolidated deposits (TMUD), details
+    on uncertainty, authors and changes compared to previous versions. The dataset
+    is structured as a multi-band raster dataset (10 x 10 meter raster cell size)
+    with <a href="https://www.geocat.ch/geonetwork/srv/api/records/f7836146-3f9a-4807-9011-618800409236/attachments/Attribute_Table.pdf?approved=true"
+    target="_blank">11 information bands</a> per cell. It supports versioning for
+    transparency and traceability and is maintained through automated updates within
+    defined areas using new borehole and mapping information or replacements with
+    third-party contributions. The full swissBEDROCK3D dataset can be <a href="https://www.swisstopo.admin.ch/en/3d-swissbedrock-en"
+    target="_blank">downloaded here</a> or viewed and queried on <a href="https://viewer.swissgeol.ch/?lon=8.41012&lat=46.83165&elevation=425641&heading=0&pitch=-90&map=ch.swisstopo.pixelkarte-grau&map_transparency=0.00&layers=ch.swisstopo.swissbedrock-geotiff&layers_visibility=true&layers_transparency=0.50&layers_timestamp="
+    target="_blank">viewer.swissgeol.ch</a> on a per-cell basis. A <a href="https://www.geocat.ch/geonetwork/srv/api/records/f7836146-3f9a-4807-9011-618800409236/attachments/swissBEDROCK_ReleaseNotes_R1.pdf?approved=true"
+    target="_blank">release notes</a> file is provided detailing the origin and characteristics
+    of the various model components. More information on the methodological overview
+    and workflow can be found in the <a href="https://www.geocat.ch/geonetwork/srv/api/records/f7836146-3f9a-4807-9011-618800409236/attachments/swissBEDROCK_model_description.pdf?approved=true"
+    target="_blank">model description</a>. 3D models represent a simplification of
+    the real geological settings. The user acknowledges that the authors have taken
+    every reasonable effort to ensure that information contained in the presented
+    3D geological model is as accurate as possible. There is no guarantee that the
+    given data related to a definite point in the subsurface is accurate. Under no
+    circumstances will the publisher be liable for any loss or damage of a material
+    or immaterial nature arising from access to, use or non-use of published information,
+    or from misuse or technical breakdown.
+  publisher: Federal Office of Topography swisstopo
+  keywords:
+  - other
+  doi: null
+  licence_statements:
+  - https://www.swisstopo.admin.ch/ogd-conditions
+  bbox:
+  - 5.8807872
+  - 45.7810046
+  - 9.6976364
+  - 47.8467456
+  extent_basis: source
+  temporal:
+  - '2026-10-15T00:00:00Z'
+  - '2026-10-15T00:00:00Z'
+  source_url: https://data.geo.admin.ch/browser/index.html#/collections/ch.swisstopo.geologie-swissbedrock
+  landing_url: https://data.geo.admin.ch/browser/index.html#/collections/ch.swisstopo.geologie-swissbedrock
+  distributions: []
+licence:
+  license_ref:
+  - swisstopo-ogd
+  license_rule: fsdi-stac/Federal Office of Topography swisstopo/swisstopo-ogd
+  license:
+    spdx_id: null
+    name: 'swisstopo: Nutzungsbedingungen für kostenlose Geodaten und Geodienste (OGD)'
+    url: https://www.swisstopo.admin.ch/ogd-conditions
+    commercial_use: true
+    distribution: true
+    derivatives: true
+    share_alike: false
+    attribution_required: true
+    tier: processing
+    attribution_modified: © swisstopo (modified)
+    attribution_unmodified: © swisstopo
+    terms_url: null
+  legal_status: cleared
+  decided_by: rules
+  decided_on: 2026-12-06
+verify:
+  checked_on: 2026-12-06
+  files:
+  - href: https://data.geo.admin.ch/ch.swisstopo.geologie-swissbedrock/geologie-swissbedrock_2480-1100/geologie-swissbedrock_2480-1100_10_2056.tif
+    outcome: passed
+    reason: ok
+    status: 206
+    media_type: image/tiff; application=geotiff; profile=cloud-optimized
+    length: 60060
+    partial: true
+    cors: any
+    final_host: data.geo.admin.ch
+    format:
+      format: cog
+      tiff:
+        width: 1000
+        height: 1000
+        bands: 11
+        data_type: float32
+        tiled: true
+        tile_size:
+        - 1008
+        - 1008
+        overviews: 3
+        epsg: 2056
+        nodata: '-9999'
+        geo_keys_read: true
+      big_tiff: true
+  - href: https://data.geo.admin.ch/ch.swisstopo.geologie-swissbedrock/geologie-swissbedrock_2480-1110/geologie-swissbedrock_2480-1110_10_2056.tif
+    outcome: passed
+    reason: ok
+    status: 206
+    media_type: image/tiff; application=geotiff; profile=cloud-optimized
+    length: 1260709
+    partial: true
+    cors: any
+    final_host: data.geo.admin.ch
+    format:
+      format: cog
+      tiff:
+        width: 1000
+        height: 1000
+        bands: 11
+        data_type: float32
+        tiled: true
+        tile_size:
+        - 1008
+        - 1008
+        overviews: 3
+        epsg: 2056
+        nodata: '-9999'
+        geo_keys_read: true
+      big_tiff: true
+  - href: https://data.geo.admin.ch/ch.swisstopo.geologie-swissbedrock/geologie-swissbedrock_2480-1120/geologie-swissbedrock_2480-1120_10_2056.tif
+    outcome: passed
+    reason: ok
+    status: 206
+    media_type: image/tiff; application=geotiff; profile=cloud-optimized
+    length: 60547
+    partial: true
+    cors: any
+    final_host: data.geo.admin.ch
+    format:
+      format: cog
+      tiff:
+        width: 1000
+        height: 1000
+        bands: 11
+        data_type: float32
+        tiled: true
+        tile_size:
+        - 1008
+        - 1008
+        overviews: 3
+        epsg: 2056
+        nodata: '-9999'
+        geo_keys_read: true
+      big_tiff: true
+  items: 3
+  account: none
+  data_region: null
+onboarding:
+  way: null
+  profile: null
+  notes: null

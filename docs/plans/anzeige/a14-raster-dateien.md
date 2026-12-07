@@ -14,7 +14,7 @@
   - Unverändert bleiben `backend/`, `frontend/`, `scripts/`, Migrationen, Registry, Profile, Fixtures, `adr/0039`, die
     Pläne A2, A4, A12, A13, der Leitfaden, `.github/`, `.claude/` und `CLAUDE.md`.
   - Die Aufgaben in §10 sind Stufe B, A14e ist Stufe C.
-- **Status:** Entwurf, offen (Claude, 03.12.2026). Fragen F1–F12 in §13, alle beantwortet (Otto, 03.12.2026; F11 geändert), F13 beantwortet (Otto, 03.12.2026: kleine zuerst); O1 beantwortet: ein gemeinsamer Deckel `EARTHX_DISPLAY_STORE_CAP_GB` (§13a). Ergebnis des Prüflaufs `a14-bestand` in §2.5. Draft-PR [#514](https://github.com/oscipal/earthX/pull/514).
+- **Status:** Entwurf, offen (Claude, 03.12.2026). Fragen F1–F12 in §13, alle beantwortet (Otto, 03.12.2026; F11 geändert), F13 beantwortet (Otto, 03.12.2026: kleine zuerst); O1 beantwortet: ein gemeinsamer Deckel `EARTHX_DISPLAY_STORE_CAP_GB` (§13a). Ergebnis des Prüflaufs `a14-bestand` in §2.5. Draft-PR [#514](https://github.com/oscipal/earthX/pull/514). A14a: Draft-PRs [#522](https://github.com/oscipal/earthX/pull/522) und [#523](https://github.com/oscipal/earthX/pull/523), Fragen F1–F9 beantwortet (Otto, 05.12.2026), Probelauf `a14-probe` in §10a, Messwerte in §4.3.
 - **Grundlage:**
   - `ENTSCHEIDUNGEN_2026-09-18.md` §2 (AOI-Zuschnitt über partielle COG-Reads, zweistufige Anzeige, Darstellung mit
     „Apply“, Download des AOI-Zuschnitts), §4, §5; `KLAERUNGEN.md` B8 (mit Nachtrag zum Objektspeicher), B9, B10, B11
@@ -132,6 +132,8 @@ Belegstufen wie in `adr/0039`:
 | `backend/Dockerfile`, Stufe `worker` | `gdal-bin` 3.10.3 (Debian trixie) neben dem GDAL 3.12.2 aus dem `rasterio`-Wheel | Wandlung mit dem Wheel-GDAL im Kind (§4.3), keine neue Abhängigkeit |
 | `.importlinter` | `discovery` nur `adapters`, `catalog`, `gateway`; `processing` nur `access`, `readers`, `catalog`; `h5py` nur in `discovery` | Probe in `discovery`, Wandlung und Prüfung in `processing`, Hülle in `jobs`; keine Regel ändert sich |
 | `earthx_listed_entry.content -> 'earthx:distributions'` | nur `href`, `format`, `media_type`, `title` | **keine Größe gespeichert**; die Rohantwort in `earthx_raw_record.raw_gzip` hat sie oft (§2.1) |
+
+**Nachtrag A14a PR 2 (05.12.2026, Otto):** Der Kern öffnet keine Datei selbst und baut keinen Pfad (Wächter `processing/test_no_direct_open.py`, `readers/test_cog.py`; Erlaubnislisten unverändert). `readers/cog.py` bekommt dafür `local_path` (Pfad einer über `gateway` geholten Datei im Arbeitsordner: schlichter Name, kein `..`, kein Link) und `open_file` (öffnet mit dem einen Treiber, den der Aufrufer aus den ersten Bytes nennt; nur `GTiff`, `JP2OpenJPEG`, `HFA`, `AAIGrid`, kein VRT). Quelle, Kopie und direkte Lesung gehen darüber.
 
 ### 1.3 Zahlen [M, Ottos Lauf]
 
@@ -587,7 +589,9 @@ oder `crs_wkt` → dieses; sonst Notiz `crs_unknown` (Regel 11); 2-D `lat`/`lon`
 
 - **Zarr:** Bestand 0 in der Zählung von `adr/0039`. `zarr_reader.py` braucht Namen und CRS aus einem Katalog. Das
   Profil `raster-cube` erkennt Zarr und zählt nur (Stopp 16, „kommt mit A14f“), bis `a14-bestand` Einträge zeigt.
-  Wiedervorlage wie A9.
+  Wiedervorlage wie A9. **Nachtrag A14a (F5, Otto 05.12.2026):** `zarr` steht bis A14f nicht in `sniffed`; ein
+  Onboarding-Kandidat in Zarr wird wieder gelistet statt auf dem Anzeige-Weg gehalten. Gelistete Zarr-Einträge zählt
+  der Anzeige-Schritt weiter über Format und Endung.
 - **GRIB, HDF4/HDF-EOS:** erkannt und gezählt; GRIB bleibt nach `adr/0039` §10.2 außerhalb des Schnitts.
 - **Mosaik aus vielen Dateien** (z. B. ein DGM aus Kacheln): F5; 154 TIFF-Einträge mit 2–50 Dateien (§2.5).
 
@@ -618,11 +622,19 @@ Kompression DEFLATE (Prädiktor 2 bei Ganzzahl, 3 bei Gleitkomma) und Übersicht
 Ganzzahl mit höchstens 64 Werten `mode`). Bei NetCDF ist die Kopie ein Ausschnitt (eine Variable, ein Schritt); die
 Werte des Schritts bleiben unverändert.
 
+**Nachtrag A14a PR 1 (03.12.2026) [M]:** Die Treiberseiten auf gdal.org waren aus der Sitzung nicht erreichbar. Gelesen
+ist stattdessen die Liste der Erstellungsoptionen, die der COG-Treiber des Wheels selbst meldet (GDAL 3.12.2 in
+`rasterio` 1.5.2). Abweichend von dem, was der Plan stillschweigend annimmt, sind die Vorgaben dort: `COMPRESS` LZW,
+`PREDICTOR` FALSE, `OVERVIEW_RESAMPLING` ohne genannte Vorgabe, `BLOCKSIZE` 512. Der Kern setzt
+deshalb `COMPRESS=DEFLATE`, `PREDICTOR` (2 oder 3) und `OVERVIEW_RESAMPLING` (`average` oder `mode`) ausdrücklich;
+`BLOCKSIZE=512` ebenfalls, damit eine andere Vorgabe späterer Fassungen nichts ändert. `/vsizip/` (SOZip) ist nicht am
+Text geprüft; das holt A14g nach (Frage F1 im PR).
+
 ### 4.2 Grenzen je Datei (Vorschlag [A])
 
 | Grenze | Wert | Grund |
 |---|---|---|
-| Größe der Quelle | 2 GB (`adr/0039` §6.2; F3); unbekannte Größe: Abbruch beim Lesen über 2 GB, Notiz `too_large` | `DISK_BYTES` 8 GB des Worker-Arbeitsordners (`jobs/display_import.py`): Quelle + Kopie + Übersichten |
+| Größe der Quelle | 2 GB (`adr/0039` §6.2; F3); unbekannte Größe: Abbruch beim Lesen über 2 GB, Notiz `too_large`. Die Grenze gilt für Kopien: Eine Datei über 2 GB wird nur direkt gelesen, wenn sie direkt lesbar ist (§5.2 Schritt 4) **und** interne Übersichten hat; sonst `too_large` (A14a F4, Otto 05.12.2026) | `DISK_BYTES` 8 GB des Worker-Arbeitsordners (`jobs/display_import.py`): Quelle + Kopie + Übersichten |
 | Pixel | höchstens 4·10⁹ Pixel je Band | Speicher von GDAL beim Bau der Übersichten [A] |
 | Bänder | höchstens 16; mehr → Notiz `too_many_bands` | Anzeige nutzt 1 oder 3 |
 | Zeit je Job | 30 min, dann `time_limit` (wie A4) | |
@@ -644,6 +656,38 @@ Kerne, synthetische Daten (Sinusmuster mit Rauschen), Quelle GeoTIFF in Streifen
   dagegen eine **größere** Kopie [A]. `adr/0039` §9 schätzte 1–3 min je GB; gemessen ist das Wandeln deutlich schneller.
   Ein Kern statt vier: etwa das Drei- bis Vierfache [A].
 - Der Engpass ist der **Download**: 2 GB bei 20–50 MB/s sind 40–100 s, bei einem langsamen Amt mehr [A].
+
+**Echte Dateien, Probelauf `a14-probe` (Ottos Rechner, 05.12.2026) [M]:** 6 Dateien von 4 Hosts, alle `passed`. Der
+Probelauf kopiert jede Datei bis 2 GB, um zu messen; die drei Dateien von ge.ch hätte der Schritt **direkt** gelesen
+(Probe `direct cog`), sie wären keine Kopie. Zeit mit Download, im Container des Workers.
+
+| Host | Format (Probe) | Quelle | Kopie | Kopie/Quelle | Zeit | s je MB | Spitze Speicher |
+|---|---|---|---|---|---|---|---|
+| ge.ch | `cog` (direkt) | 9,7 MB | 6,4 MB | 0,66 | 6,7 s | 0,69 | 233 MB |
+| ge.ch | `cog` (direkt) | 12,0 MB | 7,4 MB | 0,62 | 6,1 s | 0,51 | 234 MB |
+| ge.ch | `cog` (direkt) | 70,4 MB | 129,7 MB | 1,84 | 32,5 s | 0,46 | 773 MB |
+| data.geobasis-bb.de | `tiff_unread` | 202,6 MB | 274,6 MB | 1,36 | 53,7 s | 0,27 | 707 MB |
+| geoportal.freiburg.de | `geotiff` | 221,3 MB | 206,8 MB | 0,93 | 34,7 s | 0,16 | 603 MB |
+| www.geodaten-mv.de | `tiff_unread` (Größe unbekannt) | 2,0 MB | 3,9 MB | 1,95 | 4,8 s | 2,4 | 276 MB |
+| **Summe** | | **518,0 MB** | **628,8 MB** | **1,21** | **138,5 s** | **0,27** | höchstens **773 MB** |
+
+- **Kompression:** Die Kopie ist DEFLATE mit Prädiktor (2 bei Ganzzahl, 3 bei Gleitkomma), Kacheln 512, mit
+  Übersichten (§4.1, `processing/raster_convert.py`). Die Kompression der **Quellen** hat der Probelauf **nicht
+  gelesen**: Er gibt sie nicht aus, und die Probe hält sie nicht fest. Erklärung [A], nicht gemessen: Eine Kopie wird
+  größer, wenn die Quelle verlustbehaftet (JPEG) oder stärker (ZSTD, LERC) komprimiert ist, und bei einer Quelle ohne
+  Übersichten um bis zu rund ein Drittel. Bei sehr kleinen Dateien (2 MB) wiegen Kopf und Übersichten mehr.
+- **Verhältnis:** im Mittel 1,21 (Summe Kopie/Summe Quelle), einzeln 0,62–1,95. Nur die drei Dateien, die auch der
+  Schritt kopieren würde: 485,3 MB aus 425,9 MB, **1,14**.
+- **Folge für den Deckel:** `EARTHX_DISPLAY_STORE_CAP_GB` ist lokal 10 GB, für Vektor- und Raster-Kopien zusammen.
+  Bei 1,21 passen rund **8,3 GB Quellen** darunter (bei 1,14 rund 8,8 GB), im ungünstigsten gemessenen Fall (1,95) rund
+  5,1 GB; abzüglich der Vektor-Kopien. In `compose.prod.yaml` (300 GB) entsprechend rund 250 GB Quellen. Sechs Dateien
+  von vier Hosts sind wenig; die Zahl ersetzt keine Zählung im ersten Lauf (F7, A14b).
+- **Zeit:** 0,27 s je MB über alles, einschließlich Download auf Ottos Leitung; kleine Dateien haben einen festen
+  Anteil von rund 5 s (0,5–2,4 s je MB). Linear hochgerechnet braucht eine Datei von 2 GB rund 9 min [A], unter den
+  30 min je Auftrag (§4.2).
+- **Speicher:** Spitze 773 MB im Kind (ge.ch, 70 MB Quelle, 130 MB Kopie), 603–707 MB bei 200 MB Quellen. Die Spitze
+  folgt nicht der Größe der Quelle; `GDAL_CACHEMAX` 512 MB ist ihr größter Teil [A]. Weit unter der Grenze des
+  Containers (6 GB).
 
 ### 4.4 Lebenszyklus
 
@@ -756,7 +800,7 @@ gezählt. Bestand: 318 Zeilen, 293 `published` (§2.5).
 | Profil | erkennt | Kosten | je Lauf | Probe |
 |---|---|---|---|---|
 | `raster-file` (besteht) | wie heute | 2 | 50 | A14a |
-| `raster-cube` (neu) | `NETCDF`, `NC`, `NETCDF4`, `HDF5`, `H5`, `ZARR`, `GRIB`, `GRIB2`; `application/x-netcdf`, `application/netcdf`, `application/x-hdf5`; `.nc`, `.nc4`, `.h5`, `.hdf5`, `.zarr`, `.grib`, `.grb2`; `sniffed: [netcdf, hdf5, zarr]` | 2 | 200 | A14c (NetCDF/HDF5); Zarr, GRIB nur gezählt |
+| `raster-cube` (neu) | `NETCDF`, `NC`, `NETCDF4`, `HDF5`, `H5`, `ZARR`, `GRIB`, `GRIB2`; `application/x-netcdf`, `application/netcdf`, `application/x-hdf5`; `.nc`, `.nc4`, `.h5`, `.hdf5`, `.zarr`, `.grib`, `.grb2`; `sniffed: [netcdf, hdf5]` (Zarr nicht bis A14f, A14a F5) | 2 | 200 | A14c (NetCDF/HDF5); Zarr, GRIB nur gezählt |
 
 `raster-cube` kommt in A14a PR 1 ohne Probe (nur zählen, Stopp 16), damit die Laufdateien NetCDF ab dem nächsten Lauf
 zeigen. `probe_from` erlaubt das Muster `A[0-9]{1,2}`; A14 passt [P].
@@ -764,7 +808,9 @@ zeigen. `probe_from` erlaubt das Muster `A[0-9]{1,2}`; A14 passt [P].
 ### 5.2 Probe (`discovery`)
 
 1. `HEAD` (wie `probe_vector_file`): `200` sonst `http_<status>`; Größe über der Grenze → `too_large`. Fassung = Hash
-   aus Adresse, `ETag`, `Last-Modified`, Länge.
+   aus Adresse, `ETag`, `Last-Modified`, Länge. **Nachtrag A14a (F4, Otto 05.12.2026):** Über der Grenze wird eine
+   Adresse auf `.tif`/`.tiff` noch mit 16 KB gelesen; `direct` mit mindestens einer internen Übersicht nach Schritt 4
+   bleibt erlaubt, alles andere ist `too_large`.
 2. **Scheinlinks (Otto, 03.12.2026; §2.5: rund 150 TIFF auf HTML/PHP/ASHX/PDF, 960 NetCDF auf XML):** Der
    `Content-Type` der `HEAD`-Antwort entscheidet vor jedem `GET`; Endung und Format der Quelle zählen dafür nicht.
    `text/html`, `application/xhtml+xml` → Notiz `landing_page`; `application/pdf`, `application/xml`, `text/xml`,
@@ -834,7 +880,7 @@ Raster-Spalte der Tabelle in `adr/0039` §8.4.
 - **Nachprüfung:** je `recheck_days` (30) ein `HEAD`; gleiche Fassung verlängert, neue Fassung erzeugt einen neuen
   Auftrag; ohne Antwort zählt es wie bei Kartenbildern.
 - **Laufdateien:** `anzeige.md` bekommt je Profil Modus (`direct`, `convert`), Notizen, Größenklassen, Sekunden und
-  MB je Job, neue Hosts.
+  MB je Job, neue Hosts. Sekunden und MB je Job kommen mit A14b (F7, §10).
 
 ---
 
@@ -962,8 +1008,10 @@ Kategorie heißt „Raster“, die Marke nennt das Format. Die Wörter kommen vo
 - `adr/0039`: Nachtrag zu §6.2 (Prüfung an Werten, NetCDF als Kopie eines Schritts, ZIP mit einem Raster als Kopie,
   Zarr ruht) und zu §10.2 (A6 → A14, F1).
 - Plan A2 §5 (Profil-Tabelle), Plan A12 §2.2 (`raster`), Leitfaden §2 (Kategorie „Raster“, Marken mit dem Format,
-  Grenze von „Add“), `docs/harvest/laeufe/README.md` (Notizen `landing_page`, `not_raster`, `raster_zip`, `zip_many`,
-  `many_files`).
+  Grenze von „Add“), `docs/harvest/befunde.md` (Notizen `landing_page`, `not_raster`, `raster_zip`, `zip_many`,
+  `many_files`). **Nachtrag A14a (F3, Otto 05.12.2026):** `docs/harvest/laeufe/README.md` gibt es nicht; die Notizen
+  stehen in einem Abschnitt von `docs/harvest/befunde.md`, keine neue README. `adr/0039`, Plan A2 §5 und A12 §2.2 sind
+  mit A14a PR 2 nachgetragen; Leitfaden §2 bleibt bei A14d, wie §8 sagt (die Wörter vor der Oberfläche).
 - **Keine Importregel ändert sich**; keine neue Abhängigkeit (GDAL des Wheels hat `GTiff`, `COG`, `JP2OpenJPEG`,
   `AAIGrid`, `HFA`, `netCDF`, `HDF5`, `Zarr`, `GRIB` [M, `adr/0039`]).
 
@@ -994,6 +1042,11 @@ fremden Binärdateien oder Entscheidungen Opus; Review mit `reviewer` (Opus, hig
 - **Größe [A]:** A14a PR 1 rund 400 Zeilen, PR 2 rund 500 (Kern und Fixtures), A14b je rund 350, A14c je rund 350,
   A14g rund 350, A14d je rund 300. Abweichungen über dem Richtwert stehen im PR.
 - **Gesamtabnahme des Blocks** (A1 F7): nennt heute A6; mit F1 = 1 tritt A14a+A14b an seine Stelle.
+- **Vorgemerkt für A14b (Otto, 05.12.2026; aus A14a):**
+  - **F7:** Sekunden und MB je Auftrag in `anzeige.md` (§5.4 „Laufdateien“) zählt der Schritt bei der ersten Übernahme
+    (Fassung des Blocks ≠ Fassung des Auftrags); keine neue Spalte.
+  - **F8:** Ein direkter Block, dessen Fassung sich geändert hat, ist bis zur Prüfung verborgen (§3.2); das gehört zur
+    Route im `tiler`, A14b PR 1. Bis dahin liest GDAL schon die neue Datei.
 - **Reihenfolge F13** gehört zu A14a PR 1 (Auftrag im Schritt) und PR 2 (Worker nimmt in dieser Reihenfolge); Test:
   Aufträge mit 3 Größen und einer ohne Größe, Deckel knapp, die kleinen laufen, der große wartet mit `store_full`.
 - **Tests beim Bau:** synthetische Fixtures unter `tests/fixtures/display/raster/` (COG, gekacheltes TIFF ohne
@@ -1001,6 +1054,81 @@ fremden Binärdateien oder Entscheidungen Opus; Review mit `reviewer` (Opus, hig
   CF, krummliniges Gitter, Datei mit falscher Signatur, abgeschnittene Datei, Scheinlinks nach §5.2, ZIP nach §4.6); Probe gegen
   nachgestellte Antworten ohne Range (`200`) und mit `206`; Prüfung leer, konstant, falsche Lage; Route mit jedem
   Zustand, `paid_offer` und K5. Keine reale Quelle (`adr/0002`).
+
+
+### 10a. Probelauf `a14-probe` (A14a PR 2)
+
+Läuft auf Ottos Rechner im Container des Workers (Stufe `worker`, mit seiner Speichergrenze), in zwei Schritten im
+selben Container (P1, Otto 05.12.2026):
+
+1. **Probe wie im Schritt** (`earthx.discovery.raster_trial_probe`): Rasterdateien veröffentlichter gelisteter
+   Einträge, Adressen mit Raster-Endung zuerst und je Host eine vor einer zweiten (höchstens 3 je Host). Jede bekommt
+   die Probe von §5.2 (`HEAD` und 16 KB) über `gateway` mit robots.txt, einer Verbindung je Host und den Grenzen aus
+   `hosts.yaml`, bis 10 Entwürfe kopiert werden dürfen (höchstens 2 GB oder ohne Größe) oder 120 Dateien geprobt
+   sind. Seiten, Scheinlinks, ZIP und Würfel enden hier als Notiz, ohne Download.
+2. **Kind** (`earthx.jobs.raster_trial`): jeder Entwurf durch das echte Kind eines Raster-Auftrags, als Kopie
+   (`convert`, der teurere Weg), kleine zuerst (F13); danach höchstens 2 Dateien über 2 GB als direktes Lesen (F4),
+   die keine Kopie verdrängen.
+
+Die Entwürfe mit den Adressen liegen nur in `/tmp` des Containers und werden nach dem Lesen gelöscht (`jobs` darf
+`discovery` nicht importieren). Gibt der Bestand in 120 Proben keine 5 kopierbaren Entwürfe her, sagt es die Ausgabe.
+
+- **Schreibt nichts** in Postgres (die Verbindungen sind nur lesend, der Takt je Host bleibt im Prozess) und nichts in
+  den Objektspeicher; die Dateien liegen in einem temporären Ordner, der nach jeder Datei gelöscht wird. Braucht keine
+  Migration dieses Branches.
+- **Ausgaben** nennen Host, Format, Weg, Code und Zahlen (Sekunden, Spitze des Speichers, MB der Quelle und der
+  Kopie), keine Adresse, keine Kennung und keinen Hash: Die Zeilen der einzelnen Anfragen des `gateway` bleiben aus
+  `raster.txt` heraus.
+- **Was er zeigt:** in `raster-probe.json` die Notizen der Probe je Code und Host; in `raster.json` wie oft `passed`,
+  `empty`, `monochrome`, `crs_unknown`, `format_unknown`, `too_large`, `memory_limit`, `time_limit` usw. vorkommen, und
+  Zeit, Speicher und Verhältnis Kopie/Quelle je Datei für §4.3.
+
+Aufruf aus dem Wurzelverzeichnis:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 523 -Name a14-probe
+```
+
+<!-- local-check:a14-probe -->
+```powershell
+$ErrorActionPreference = 'Continue'
+foreach ($name in @('raster.txt', 'raster.json', 'raster-probe.json', 'dauer.txt')) {
+    Remove-Item -LiteralPath (Join-Path $out $name) -ErrorAction SilentlyContinue
+}
+Write-Host 'Raster-Probelauf: erst die Probe wie im Schritt, dann hoechstens 10 Kopien und 2 direkte Lesungen durch das Kind; die Ausgabe folgt Zeile fuer Zeile ...'
+$utf8 = New-Object System.Text.UTF8Encoding $false
+$log = Join-Path $out 'raster.txt'
+$steps = 'python -m earthx.discovery.raster_trial_probe --want 10 --max-probes 120 --drafts /tmp/raster-drafts.json --json /run/raster-probe.json && python -m earthx.jobs.raster_trial --drafts /tmp/raster-drafts.json --max-files 12 --json /run/raster.json'
+$start = Get-Date
+docker compose run --rm --no-deps -T --build -v "${out}:/run" worker sh -c $steps 2>&1 | Where-Object { "$_" -notmatch 'earthx\.gateway' } | ForEach-Object {
+    $text = "$_"
+    [System.IO.File]::AppendAllText($log, $text + "`n", $utf8)
+    $text
+}
+$code = $LASTEXITCODE
+"Dauer: {0:N0} s" -f ((Get-Date) - $start).TotalSeconds | Out-File -Encoding utf8 (Join-Path $out 'dauer.txt')
+if ($code -ne 0) { throw "Raster-Probelauf endete mit Exit-Code $code" }
+if (-not (Test-Path -LiteralPath $log) -or (Get-Item -LiteralPath $log).Length -eq 0) { throw 'raster.txt fehlt oder ist leer' }
+foreach ($name in @('raster-probe.json', 'raster.json')) {
+    if (-not (Test-Path -LiteralPath (Join-Path $out $name))) { throw "$name fehlt" }
+}
+Get-Content (Join-Path $out 'dauer.txt')
+```
+<!-- /local-check -->
+
+Erwartet: je Probe eine Zeile mit Host und Weg oder Notiz, dann je Datei eine Zeile mit Host, Format, Weg, Code und
+Zahlen, am Ende die Zählung je Code und die Summen. Bitte `raster.txt`, `raster-probe.json` und `raster.json` anhängen.
+
+**Ergebnis des ersten Laufs (Ottos Lauf zu #523, noch ohne Probe) [M]:** 10 Dateien von 10 Hosts, **0 bestanden**, 0 MB geladen und kopiert:
+`format_unknown` 6 (5 × `head:html`, 1 × `head:binary` nach 26,7 MB), `too_large` 1, `robots` 1, `http_403` 1,
+`crawl_delay` 1. Kein Fehler des Kerns sichtbar; §4.3 ist damit **nicht gemessen**. Der Probelauf wählt nach dem
+Format-Feld der Quelle und umgeht die Probe (§5.2): Die Seiten hätte schon die Probe als `landing_page` erkannt, ohne
+etwas zu laden. `head:binary` ist vermutlich ein ZIP (A14g), das der Kern nicht beim Namen nennt.
+
+**Zweiter Lauf, mit Probe (Ottos Lauf, 05.12.2026) [M]:** 44 Dateien geprobt: `landing_page` 15, `robots` 5,
+`crawl_delay` 4, `http_403` 4, `raster_zip` 4, `host_resting` 3, `not_raster` 2, `no_georef` 1, **Entwürfe 6** (3 ×
+`direct cog` von ge.ch, 3 × `convert`). Alle 6 als Kopie durch das Kind: **6 × `passed`**. Mehr als 6 gibt der Bestand
+in der Auswahl nicht her (alle 44 Adressen der Auswahl von 19 Hosts, je Host höchstens 3). Messwerte in §4.3.
 
 ---
 

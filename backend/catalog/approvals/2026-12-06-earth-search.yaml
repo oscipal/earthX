@@ -1,0 +1,51 @@
+# Approval of a run of the harvest (adr/0033 §8; M5-20 plan §12), written by `discovery report`. Check the sample in
+# the report beside this file: open each link, compare licence, publisher, access, extent and that it is geodata; set
+# `ok: true` or `ok: false` for every entry. Then set `decision` (approved or rejected) and `decided_on` (the day).
+# `excluded_rules` takes licence rules whose entries stay out; `revoked_on` hides again what this file published.
+# `excluded_entries` are entries with a warning sign (M5-67 plan §5, in the report); they stay out and wait.
+# Only entries whose own link passed the automatic check become visible (M5-67 plan §4). Never a name, an address or the words of a request here: the repository is public.
+source_id: earth-search
+batch_id: 29
+fingerprint: 8523cd7cde4f846f89f94455ff00fc787106c03194e7a8138328ef49106fed8e
+created_on: 2026-12-06
+entries: 3
+decision: approved
+decided_on: 2026-12-06
+excluded_rules: []
+revoked_on: null
+sample:
+- dataset_id: earth-search.sentinel-2-l1c
+  why: all
+  title: Sentinel-2 Level-1C
+  source_url: https://radiantearth.github.io/stac-browser/#/external/earth-search.aws.element84.com/v1/collections/sentinel-2-l1c
+  license_rule: earth-search/ESA/copernicus-sentinel-data
+  ok: false
+  check:
+    outcome: failed
+    reason: no_title
+    status: 200
+    final_host: radiantearth.github.io
+- dataset_id: earth-search.sentinel-2-l2a
+  why: all
+  title: Sentinel-2 Level-2A
+  source_url: https://radiantearth.github.io/stac-browser/#/external/earth-search.aws.element84.com/v1/collections/sentinel-2-l2a
+  license_rule: earth-search/ESA/copernicus-sentinel-data
+  ok: false
+  check:
+    outcome: failed
+    reason: no_title
+    status: 200
+    final_host: radiantearth.github.io
+- dataset_id: earth-search.sentinel-2-pre-c1-l2a
+  why: all
+  title: Sentinel-2 Pre-Collection 1 Level-2A
+  source_url: https://radiantearth.github.io/stac-browser/#/external/earth-search.aws.element84.com/v1/collections/sentinel-2-pre-c1-l2a
+  license_rule: earth-search/ESA/copernicus-sentinel-data
+  ok: false
+  check:
+    outcome: failed
+    reason: no_title
+    status: 200
+    final_host: radiantearth.github.io
+excluded_entries: []
+decided_by: rules

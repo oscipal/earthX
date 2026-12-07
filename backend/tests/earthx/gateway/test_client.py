@@ -7,17 +7,27 @@ import contextlib
 import hashlib
 import json
 import logging
-import secrets
+import re
 import ssl
 from collections.abc import AsyncIterator, Callable
 
 import httpx
 import pytest
 
-from earthx.gateway import AddressRejected, HostResting, Policy, UrlRejected, UrlTooLong, client
+from earthx.gateway import (
+    LOG_PATHS_ENV,
+    AddressRejected,
+    HostResting,
+    Policy,
+    UrlRejected,
+    UrlTooLong,
+    client,
+    day_key,
+    log_paths_from_env,
+)
 from earthx.gateway.client import Gateway, GatewayResponse
 from earthx.gateway.errors import ResponseTooLarge, TooManyRedirects, UpstreamError, UpstreamTimeout
-from tests.conftest import own_log_text
+from tests.conftest import format_without_timestamp, own_log_text
 
 HOST = "earth-search.aws.element84.com"
 OTHER = "cdn.example.org"
@@ -450,42 +460,90 @@ class TestQueryDigestIsKeyedNotAPlainHash:
     """Review of PR #85: a bbox's four floats come off a map UI with limited
     precision over a bounded range — small enough that a plain, unsalted hash of
     the query string can be brute-forced by recomputing it over candidate bboxes.
-    `_query_digest` must be an HMAC keyed with a secret that never leaves the
-    process, not `sha256(query)` on its own.
+    The query's digest must be an HMAC keyed with a secret that never leaves the
+    process, not `sha256(query)` on its own; since M6-16 (L4 = 1) the key of the day.
     """
 
-    def test_the_digest_is_not_a_plain_sha256_of_the_query_string(self) -> None:
-        query = b"bbox=5.1,45.2,15.3,55.4"
-        url = f"https://{HOST}/v1/aggregate?{query.decode()}"
-        assert client._query_digest(url) != hashlib.sha256(query).hexdigest()[:12]
-
-    def test_the_same_query_digests_the_same_way_within_one_process(self) -> None:
-        url = f"https://{HOST}/v1/aggregate?bbox=5.1,45.2,15.3,55.4"
-        assert client._query_digest(url) == client._query_digest(url)
-
-    def test_a_different_process_key_changes_the_digest_for_the_same_query(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        url = f"https://{HOST}/v1/aggregate?bbox=5.1,45.2,15.3,55.4"
-        before = client._query_digest(url)
-        monkeypatch.setattr(client, "_QUERY_DIGEST_KEY", secrets.token_bytes(32))
-        after = client._query_digest(url)
-        assert before != after
-
-    def test_the_key_is_generated_fresh_and_long_enough_to_resist_guessing(self) -> None:
-        assert isinstance(client._QUERY_DIGEST_KEY, bytes)
-        assert len(client._QUERY_DIGEST_KEY) >= 32
-
-    async def test_the_key_never_appears_in_a_log_line(self, caplog: pytest.LogCaptureFixture) -> None:
+    async def _logged(self, caplog: pytest.LogCaptureFixture, **params: str) -> logging.LogRecord:
         handler, _ = replies(httpx.Response(200, json={}))
         gateway, _ = build(handler)
+        caplog.clear()
         with caplog.at_level(logging.INFO, logger="earthx.gateway"):
             async with gateway:
-                await gateway.get(f"https://{HOST}/v1/aggregate", params={"bbox": "5.1,45.2,15.3,55.4"})
-        key_hex = client._QUERY_DIGEST_KEY.hex()
-        written = " ".join(own_log_text(record) for record in caplog.records)
-        assert key_hex not in written
-        assert str(client._QUERY_DIGEST_KEY) not in written
+                await gateway.get(f"https://{HOST}/v1/aggregate", params=params)
+        return caplog.records[0]
+
+    async def test_the_digest_is_not_a_plain_sha256_of_the_query_string(self, caplog: pytest.LogCaptureFixture) -> None:
+        record = await self._logged(caplog, bbox="5.1,45.2,15.3,55.4")
+        query = httpx.URL(f"https://{HOST}/v1/aggregate", params={"bbox": "5.1,45.2,15.3,55.4"}).query
+        assert record.gateway_query_sha == day_key.digest(query)
+        assert record.gateway_query_sha != hashlib.sha256(query).hexdigest()[:12]
+
+    async def test_the_same_query_digests_the_same_way_within_one_day(self, caplog: pytest.LogCaptureFixture) -> None:
+        first = await self._logged(caplog, bbox="5.1,45.2,15.3,55.4")
+        second = await self._logged(caplog, bbox="5.1,45.2,15.3,55.4")
+        assert first.gateway_query_sha == second.gateway_query_sha
+
+    async def test_no_query_has_no_digest(self, caplog: pytest.LogCaptureFixture) -> None:
+        assert (await self._logged(caplog)).gateway_query_sha == ""
+
+
+class TestThePathIsLoggedAsAnHmacOfTheDay:
+    """M6-16 E2: a process that fetches for users logs an HMAC of the path, never the path; the harvest logs the path."""
+
+    PATH = "/collections/ds-1/items/FANGWERT_SZENE_GATEWAY/asset.tif"
+
+    async def _logged(self, caplog: pytest.LogCaptureFixture, policy: Policy | None = None) -> logging.LogRecord:
+        handler, _ = replies(httpx.Response(200, content=b"x"))
+        gateway, _ = build(handler, policy)
+        caplog.clear()
+        with caplog.at_level(logging.INFO, logger="earthx.gateway"):
+            async with gateway:
+                await gateway.get(f"https://{HOST}{self.PATH}")
+        return caplog.records[0]
+
+    async def test_without_the_setting_the_path_is_an_hmac(
+        self, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.delenv(LOG_PATHS_ENV, raising=False)
+        record = await self._logged(caplog, Policy(allowed_hosts=frozenset({HOST})))
+        assert record.gateway_path is None
+        assert record.gateway_path_hmac == day_key.digest(self.PATH)
+        assert re.fullmatch(r"[0-9a-f]{12}", record.gateway_path_hmac)
+        assert "FANGWERT" not in format_without_timestamp(record)
+
+    async def test_a_harvest_logs_the_path_and_no_hmac(
+        self, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv(LOG_PATHS_ENV, "on")
+        record = await self._logged(caplog, Policy(allowed_hosts=frozenset({HOST})))
+        assert record.gateway_path == self.PATH
+        assert record.gateway_path_hmac is None
+
+    async def test_a_policy_that_says_off_wins_over_the_process(
+        self, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv(LOG_PATHS_ENV, "on")
+        record = await self._logged(caplog, Policy(allowed_hosts=frozenset({HOST}), log_paths=False))
+        assert record.gateway_path is None and record.gateway_path_hmac
+
+
+@pytest.mark.parametrize(
+    ("value", "logs"),
+    [
+        ("on", True),
+        (" on ", True),
+        ("ON", False),
+        ("1", False),
+        ("yes", False),
+        ("true", False),
+        ("", False),
+        ("off", False),
+    ],
+)
+def test_only_on_turns_the_paths_on(value: str, logs: bool) -> None:
+    assert log_paths_from_env({LOG_PATHS_ENV: value}) is logs
+    assert log_paths_from_env({}) is False
 
 
 class TestTheQueryStringStaysOurRefusal:

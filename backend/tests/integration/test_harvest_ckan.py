@@ -20,6 +20,7 @@ import pytest
 
 from earthx.catalog.registry import ConfigError, Maturity
 from earthx.catalog.sources import CkanFilter, RobotsException, SourceConfig, SourceProtocol
+from earthx.discovery.extract import extractor_version
 from earthx.discovery.harvest import SourceResting, explain_links, measure, report, run_harvest
 from earthx.gateway import Gateway, Policy
 
@@ -573,6 +574,96 @@ async def test_a_run_reads_at_most_its_pages_and_the_next_goes_on(db: psycopg.Co
     # 5 and 6, then 7: the last page ends the listing, so the budget does not stop the pass.
     assert (second.status, second.resumed_at, second.resume_at, second.gone_unchecked) == ("done", 4, None, None)
     assert len(_states(db, capped)) == 7
+
+
+def _resolver_page(key: str) -> str:
+    return f"https://registry.gdi-de.org/id/de.nw/{key}"
+
+
+def _as_derived_by_an_older_rule(db: psycopg.Connection, source: SourceConfig) -> None:
+    """Every find as an extractor before the rule on identifiers would have left it: the identifier as the link at rank
+    2, another version."""
+    db.execute(
+        "UPDATE public.earthx_record_state SET extractor_version = 'old', extracted = extracted"
+        " || jsonb_build_object('source_rank', 2, 'source_url', 'https://registry.gdi-de.org/id/de.nw/' || source_key)"
+        " WHERE source_id = %s",
+        (source.source_id,),
+    )
+
+
+def _links(db: psycopg.Connection, source: SourceConfig) -> dict[str, tuple[str, str]]:
+    rows = db.execute(
+        "SELECT source_key, extracted ->> 'source_rank', extractor_version FROM public.earthx_record_state"
+        " WHERE source_id = %s",
+        (source.source_id,),
+    ).fetchall()
+    return {key[-1:]: (rank, version) for key, rank, version in rows}
+
+
+def _with_identifiers(count: int) -> list[dict[str, Any]]:
+    return [_package(str(i), url=_resolver_page(str(i))) for i in range(1, count + 1)]
+
+
+async def test_a_full_run_stopped_by_its_page_budget_derives_the_outdated_finds_again(
+    db: psycopg.Connection, source: SourceConfig
+) -> None:
+    # A12f: a pass over many runs reads a few pages a run; the finds on the others kept the link of the older rule (an
+    # identifier that passes on to metadata, rank 2) until the pass came to their page.
+    capped = replace(source, max_pages_per_run=1)
+    catalogue = Catalogue(_with_identifiers(7), size=2)
+    await run_harvest(db, source, gateway=_gateway(catalogue))
+    assert {rank for rank, _ in _links(db, source).values()} == {"3"}
+    _as_derived_by_an_older_rule(db, source)
+    version = extractor_version(capped)
+
+    first = await run_harvest(db, capped, gateway=_gateway(catalogue), full=True)
+    assert (first.kind, first.status, first.stop_reason) == ("full", "interrupted", "page_budget")
+    assert first.outdated_settled == 5 and first.counts.requests == 1
+    assert _links(db, source) == {str(i): ("3", version) for i in range(1, 8)}
+    assert "neu abgeleitet wegen einer neuen Version der Extraktion (ohne Anfrage): 5" in report(capped, first)
+
+    # Nothing is left for the next run, which goes on with the pass as before.
+    second = await run_harvest(db, capped, gateway=_gateway(catalogue), full=True)
+    assert second.outdated_settled == 0 and second.resumed_at == 2
+    assert "neuen Version der Extraktion" not in report(capped, second)
+
+
+async def test_a_run_the_source_stopped_derives_the_outdated_finds_again_too(
+    db: psycopg.Connection, source: SourceConfig
+) -> None:
+    await run_harvest(db, source, gateway=_gateway(Catalogue(_with_identifiers(5), size=2)))
+    _as_derived_by_an_older_rule(db, source)
+    refusing = Catalogue(_with_identifiers(5), size=2)
+    refusing.refuse_from = 0
+    result = await run_harvest(db, source, gateway=_gateway(refusing), full=True, sleep=_no_wait)
+    assert (result.status, result.stop_reason, result.outdated_settled) == ("interrupted", "rate_limited", 5)
+    assert {rank for rank, _ in _links(db, source).values()} == {"3"}
+
+
+async def test_a_find_without_a_kept_raw_answer_stays_as_it_is_and_the_run_goes_on(
+    db: psycopg.Connection, source: SourceConfig
+) -> None:
+    # A raw answer over 1 MB is not kept (`too_large`): such a find is judged again when the source names it.
+    capped = replace(source, max_pages_per_run=1)
+    catalogue = Catalogue(_with_identifiers(5), size=2)
+    await run_harvest(db, source, gateway=_gateway(catalogue))
+    _as_derived_by_an_older_rule(db, source)
+    db.execute(
+        "UPDATE public.earthx_raw_record SET raw_gzip = NULL WHERE source_id = %s AND source_key LIKE '%%5'",
+        (source.source_id,),
+    )
+    result = await run_harvest(db, capped, gateway=_gateway(catalogue), full=True)
+    assert (result.status, result.outdated_settled) == ("interrupted", 2)
+    links = _links(db, source)
+    assert links["5"] == ("2", "old") and {links[str(i)][0] for i in range(1, 5)} == {"3"}
+
+
+async def test_a_run_with_nothing_outdated_derives_nothing_again(db: psycopg.Connection, source: SourceConfig) -> None:
+    capped = replace(source, max_pages_per_run=1)
+    catalogue = Catalogue(_with_identifiers(5), size=2)
+    await run_harvest(db, source, gateway=_gateway(catalogue))
+    result = await run_harvest(db, capped, gateway=_gateway(catalogue), full=True)
+    assert (result.status, result.outdated_settled, result.counts.found_changed) == ("interrupted", 0, 0)
 
 
 async def test_an_incremental_pass_goes_on_over_runs_under_a_cap(db: psycopg.Connection, source: SourceConfig) -> None:

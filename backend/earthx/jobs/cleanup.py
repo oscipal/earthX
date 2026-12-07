@@ -14,7 +14,10 @@ had moved would point at deleted bytes (adr/0015 F13, as amended in §7.1). A pe
 (M4-19e, adr/0015 §13), a bundle of jobs likewise (UI-01e). An entry of the statistics cache goes when its
 ``expires_at`` has passed (NM4-19 KE9): the measure of an area is keyed by a hash over its AOI and lives no longer
 than a recipe, seven days; the statistics of one asset, thirty. A mosaic selection (M5-30b part 3) goes the same way when
-its ``expires_at`` has passed: seven days, which creating it again moves. Nothing here is lengthened by looking.
+its ``expires_at`` has passed: seven days, which creating it again moves. The caches of the item search and of the
+place search go the same way once their ``expires_at`` has passed (M6-16 E4): a row there names an area or stands for
+a search text, so the term must hold in the table too, not only for the reader. Nothing here is lengthened by
+looking.
 
 **A deleted job (NM4-27)** goes when its term ends (``deleted_until``), earlier than its run would. Its row goes
 always. The result goes with it only if nothing else needs it: no job on the run is alive, none is still inside its
@@ -63,6 +66,10 @@ class CleanupResult:
     statistics: int = 0
     #: Expired selections of mosaic tiles (M5-30b part 3).
     selections: int = 0
+    #: Expired entries of the item search's cache (M6-16 E4).
+    searches: int = 0
+    #: Expired entries of the place search's cache (M6-16 E4).
+    places: int = 0
 
     @property
     def total(self) -> int:
@@ -75,6 +82,8 @@ class CleanupResult:
             + self.deleted_jobs
             + self.statistics
             + self.selections
+            + self.searches
+            + self.places
         )
 
 
@@ -158,6 +167,24 @@ def cleanup_batch(conn: psycopg.Connection, store: Store, *, batch: int = BATCH)
             """,
             (batch,),
         ).rowcount
+        searches = conn.execute(
+            """
+            DELETE FROM public.earthx_search_cache WHERE cache_key IN (
+                SELECT cache_key FROM public.earthx_search_cache
+                WHERE expires_at < clock_timestamp() ORDER BY expires_at LIMIT %s
+            )
+            """,
+            (batch,),
+        ).rowcount
+        places = conn.execute(
+            """
+            DELETE FROM public.earthx_geocode_cache WHERE cache_key IN (
+                SELECT cache_key FROM public.earthx_geocode_cache
+                WHERE expires_at < clock_timestamp() ORDER BY expires_at LIMIT %s
+            )
+            """,
+            (batch,),
+        ).rowcount
         return CleanupResult(
             runs=runs,
             jobs=jobs,
@@ -168,6 +195,8 @@ def cleanup_batch(conn: psycopg.Connection, store: Store, *, batch: int = BATCH)
             deleted_jobs=deleted_jobs,
             statistics=statistics,
             selections=selections,
+            searches=searches,
+            places=places,
         )
 
 
@@ -238,11 +267,12 @@ def _deleted_jobs(conn: psycopg.Connection, store: Store, batch: int) -> tuple[i
 def cleanup(conn: psycopg.Connection, store: Store, *, batch: int = BATCH) -> CleanupResult:
     """Batches until nothing expired is left; the sum of what was deleted."""
     runs = jobs = recipes = objects = permalinks = bundles = deleted_jobs = statistics = selections = 0
+    searches = places = 0
     while True:
         done = cleanup_batch(conn, store, batch=batch)
         if done is None or done.total == 0:
             break
-        runs, jobs, recipes, objects, permalinks, bundles, deleted_jobs, statistics, selections = (
+        runs, jobs, recipes, objects, permalinks, bundles, deleted_jobs, statistics, selections, searches, places = (
             runs + done.runs,
             jobs + done.jobs,
             recipes + done.recipes,
@@ -252,6 +282,8 @@ def cleanup(conn: psycopg.Connection, store: Store, *, batch: int = BATCH) -> Cl
             deleted_jobs + done.deleted_jobs,
             statistics + done.statistics,
             selections + done.selections,
+            searches + done.searches,
+            places + done.places,
         )
         if (
             done.runs < batch
@@ -261,12 +293,16 @@ def cleanup(conn: psycopg.Connection, store: Store, *, batch: int = BATCH) -> Cl
             and done.deleted_jobs < batch
             and done.statistics < batch
             and done.selections < batch
+            and done.searches < batch
+            and done.places < batch
         ):
             break
-    result = CleanupResult(runs, jobs, recipes, objects, permalinks, bundles, deleted_jobs, statistics, selections)
+    result = CleanupResult(
+        runs, jobs, recipes, objects, permalinks, bundles, deleted_jobs, statistics, selections, searches, places
+    )
     if result.total:
         LOGGER.info(
-            "expired runs, deleted jobs, permalinks, bundles, statistics and selections cleaned up",
+            "expired runs, deleted jobs, permalinks, bundles, statistics, selections and caches cleaned up",
             extra={
                 "runs": runs,
                 "jobs": jobs,
@@ -277,6 +313,8 @@ def cleanup(conn: psycopg.Connection, store: Store, *, batch: int = BATCH) -> Cl
                 "deleted_jobs": deleted_jobs,
                 "statistics": statistics,
                 "selections": selections,
+                "searches": searches,
+                "places": places,
             },
         )
     return result

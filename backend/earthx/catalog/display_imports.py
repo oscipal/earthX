@@ -45,7 +45,7 @@ TRANSIENT_IMPORT = frozenset(
     {
         "child_crashed", "disk_space", "host_resting", "lease_lost", "memory_limit", "stalled", "time_limit", "timeout",
         "tool_failed", "unknown", "unreachable", "upload_failed", "readback_failed", "http_429", "http_500",
-        "http_502", "http_503", "http_504",
+        "http_502", "http_503", "http_504", "http_5xx",
     }
 )
 

@@ -1,0 +1,25 @@
+# Retention of the harvest outputs (M6-22, docs/plans/m6/m6-22-frist-harvest-ausgaben.md; docs/betrieb.md §14) and of
+# the dumps before migrations (M6-16 E6, L8 = 1: on this timer, no unit of its own; docs/betrieb.md §4.1) and before a
+# new image of Keycloak (M6-17a F12: the same script on their folder, the same 14 days and two at most). Started by
+# earthx-harvest-prune.timer; installed by deploy/setup.sh. Runs as earthx, which owns the outputs and the dumps. The
+# scripts come from the checkout of the operation, the dumps first; a failing step stops the unit as failed. The prune
+# of the outputs skips itself while a harvest run or a deploy holds a lock (exit 0).
+[Unit]
+Description=EarthX retention of the harvest outputs and the dumps
+Documentation=file:///srv/earthx/betrieb/docs/betrieb.md
+
+[Service]
+Type=oneshot
+User=earthx
+Group=earthx
+UMask=0027
+ExecStart=/srv/earthx/betrieb/deploy/dump-prune.sh
+ExecStart=/usr/bin/env EARTHX_DUMPS=/var/lib/earthx/release/dumps/keycloak /srv/earthx/betrieb/deploy/dump-prune.sh
+ExecStart=/srv/earthx/betrieb/deploy/harvest-prune.sh
+SyslogIdentifier=earthx-harvest-prune
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=1h
+PrivateTmp=yes
+NoNewPrivileges=yes
+ProtectSystem=full

@@ -264,6 +264,11 @@ put /etc/systemd/system/earthx-harvest.service 0644 <"$HERE/systemd/earthx-harve
 put /etc/systemd/system/earthx-harvest.timer 0644 <"$HERE/systemd/earthx-harvest.timer" || true
 systemctl daemon-reload
 systemctl enable -q --now earthx-harvest.timer
+# The retention of the outputs of those runs (M6-22): its script too stays in the checkout of the operation.
+put /etc/systemd/system/earthx-harvest-prune.service 0644 <"$HERE/systemd/earthx-harvest-prune.service" || true
+put /etc/systemd/system/earthx-harvest-prune.timer 0644 <"$HERE/systemd/earthx-harvest-prune.timer" || true
+systemctl daemon-reload
+systemctl enable -q --now earthx-harvest-prune.timer
 
 # --- 9. Docker from Docker's apt repository ---------------------------------------------------------------------
 step "9/12 docker from download.docker.com"

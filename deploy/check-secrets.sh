@@ -29,6 +29,7 @@ SECRET_FILES=(
   auth/db_password
   auth/admin_password
   auth-vault/earthx_smtp__password
+  geocode/cache_key
 )
 S3_PROCESSES=(s3-api s3-tiler s3-jobs)
 # The secrets of Keycloak's clients (M6-17a S21, S22): api reads them from M6-17b on; empty until then.
@@ -317,6 +318,14 @@ for rel in "${LATER_FILES[@]}"; do
     fail "$rel: want at least 32 of A-Z a-z 0-9 . _ ~ - as Keycloak shows it, or an empty file (until M6-17b)"
   fi
 done
+# M6-16 E4, S23: the secret of the place-search cache's keys, as `openssl rand -hex 32` writes it; api refuses anything else.
+if [ -n "${values[geocode/cache_key]+set}" ]; then
+  if [[ ${values[geocode/cache_key]} =~ ^[0-9a-f]{64}$ ]]; then
+    ok "geocode/cache_key: form"
+  else
+    fail "geocode/cache_key: want 64 characters of 0-9a-f (openssl rand -hex 32)"
+  fi
+fi
 if [ -n "${values[postgres/pgpass]+set}" ]; then
   # Split in bash: a here-string could land in a temporary file.
   if [[ ! ${values[postgres/pgpass]} =~ ^([^:]*):([^:]*):([^:]*):([^:]*):([^:]+)$ ]]; then

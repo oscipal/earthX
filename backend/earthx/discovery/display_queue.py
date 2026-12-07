@@ -7,7 +7,8 @@ names a user, password or key, or lies behind an account; its format needs a pro
 ``blocked.yaml`` names it, its publisher, its source or the host of the resource; Otto holds it or sends it
 ``way: listed``; or its last note or failure is younger than ``retry_days``, or came ``max_attempts`` times (then only
 ``pin`` brings it back: abort rule 17 wants a new version, which only a probe could tell). A profile without a probe
-recognises and counts only (abort rule 16).
+recognises and counts only (abort rule 16); an entry of several raster files of one profile stops as ``many_files``
+(A14 F5).
 
 Order: ``pin``, then the cost of the form (map image, vector file, raster, vector service), the categories in turn, the
 oldest approval first; per profile at most its amount per run, and per host at most what its spacing fits into the
@@ -25,7 +26,7 @@ from typing import Any
 
 import psycopg
 
-from earthx.catalog.display import DisplayRules
+from earthx.catalog.display import DisplayKind, DisplayRules
 from earthx.catalog.display_profiles import DisplayProfile, format_token, recognise
 from earthx.catalog.display_store import grant_of_ref
 from earthx.catalog.display_tiles import Bounds
@@ -258,6 +259,9 @@ def _decide(
     if not ready:
         return stop("display_probe", min(found, key=lambda pair: (pair[0].cost, pair[0].name))[0])
     profile, resource = min(ready, key=lambda pair: (pair[0].cost, pair[0].name))
+    if profile.kind is DisplayKind.RASTER and len({str(r.get("href") or "").strip() for p, r in ready if p is profile}) > 1:
+        # An entry of several raster files waits for a mosaic (A14 F5, Otto 03.12.2026: A14f); counted, not probed.
+        return stop("many_files", profile)
     if _refused(row) and row.dataset_id not in steering.pin and _host(resource.get("href")) in robots_known:
         # The robots.txt that refused it is the one the host still has: it is not asked again (A3b F17).
         return stop("robots_known", profile)

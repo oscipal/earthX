@@ -616,14 +616,20 @@ async def test_the_run_reads_a_raw_answer_only_of_a_find_it_derives_again(
         asked.append(list(keys))
         return real(conn, source_id, keys)
 
-    def forbidden(*args: Any, **kwargs: Any) -> Any:
-        raise AssertionError("a raw answer was read for the index")
+    read: list[str] = []
+    real_records = harvest_module.raw_records
+
+    def counting(*args: Any, **kwargs: Any) -> Any:
+        # The end of every run asks for the finds another version derived (A12f); with none, no raw answer comes back.
+        for key, raw, state in real_records(*args, **kwargs):
+            read.append(key)
+            yield key, raw, state
 
     monkeypatch.setattr(harvest_module, "raw_of_keys", spy)
-    monkeypatch.setattr(harvest_module, "raw_records", forbidden)
+    monkeypatch.setattr(harvest_module, "raw_records", counting)
     result = await run_harvest(db, source, gateway=_gateway(catalogue))
-    assert (result.counts.found_unchanged, result.links_settled, asked) == (3, 0, [])
+    assert (result.counts.found_unchanged, result.links_settled, asked, read) == (3, 0, [], [])
     # `d` names the page of `b`: `b` and `d` are derived again, `a` and `c` are not read.
     later = Catalogue([*catalogue.collections, _naming("d", "https://geo.example.ch/themen/b")])
     await run_harvest(db, source, gateway=_gateway(later))
-    assert asked == [["b", "d"]]
+    assert (asked, read) == ([["b", "d"]], [])

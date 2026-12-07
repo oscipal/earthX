@@ -25,12 +25,10 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-import hmac
 import json
 import logging
 import random
 import re
-import secrets
 import ssl
 import time
 from collections import Counter
@@ -44,6 +42,7 @@ from urllib.parse import urlencode
 
 import httpx
 
+from earthx.gateway import day_key
 from earthx.gateway.checks import CheckedUrl, check_url
 from earthx.gateway.coordinator import MAX_SHARED_WAIT_S, HostCoordinator
 from earthx.gateway.errors import (
@@ -111,12 +110,21 @@ class GatewayResponse:
     elapsed_s: float = 0.0
     #: The bytes :meth:`Gateway.download` wrote to its file; ``content`` stays empty there.
     streamed_bytes: int = 0
+    #: ``content`` is only the head of a longer body: :meth:`Gateway.get` with ``first_bytes`` stopped reading there.
+    truncated: bool = False
     #: The address that answered, after the redirects the gateway followed (M5-67: a link check needs to see where a
     #: link lands). Empty where a response was built by hand.
     url: str = ""
 
     def json(self) -> Any:
         return json.loads(self.content)
+
+
+@dataclass(frozen=True)
+class _Head:
+    """A 2xx body is read only up to ``max_bytes`` and then dropped (:meth:`Gateway.get` with ``first_bytes``)."""
+
+    max_bytes: int
 
 
 @dataclass(frozen=True)
@@ -150,23 +158,6 @@ def _retry_after_seconds(value: str | None) -> float | None:
 def _dumps(payload: Any) -> bytes:
     """Serialize a JSON body here, where the ``json`` module is not shadowed."""
     return json.dumps(payload, separators=(",", ":")).encode("utf-8")
-
-
-# Generated fresh on every process start, never logged and never persisted anywhere
-# (review of PR #85, following up on PR #76): a plain, unsalted hash of the query
-# string is not enough — a bbox's four floats come from a map UI with limited
-# precision over a bounded range, small enough that someone who can see the digest
-# can guess candidate bboxes and recompute `sha256(query)` until one matches. Keyed
-# with a secret that dies with the process closes that: a guess can no longer be
-# checked against the observed digest without it.
-_QUERY_DIGEST_KEY = secrets.token_bytes(32)
-
-
-def _query_digest(url: str) -> str:
-    """An HMAC of the query string, keyed per process start — the AOI must not
-    reach a log, and an unkeyed hash of it is guessable (see `_QUERY_DIGEST_KEY`)."""
-    query = httpx.URL(url).query
-    return hmac.new(_QUERY_DIGEST_KEY, query, hashlib.sha256).hexdigest()[:12] if query else ""
 
 
 class Gateway:
@@ -285,6 +276,7 @@ class Gateway:
         headers: Mapping[str, str] | None = None,
         retry: bool = True,
         kind: str | None = None,
+        first_bytes: int | None = None,
     ) -> GatewayResponse:
         """Fetch a URL, assembling the query string here.
 
@@ -298,9 +290,17 @@ class Gateway:
         not a retried one).
 
         ``kind`` names what the request is for in its log lines (``gateway_kind``), a short code such as ``tile``.
+
+        ``first_bytes`` reads at most that many bytes of a 2xx body and closes the connection there, whatever the body's
+        length (A14: a server that ignores ``Range`` sends a whole file of gigabytes); ``truncated`` says whether more
+        followed. Any other body is read under the policy's limit as without it; ``first_bytes`` never raises it.
         """
+        if first_bytes is not None and (isinstance(first_bytes, bool) or not isinstance(first_bytes, int)
+                                        or not 0 < first_bytes <= self._policy.max_response_bytes):
+            raise ValueError("first_bytes must be a positive integer within the policy's max_response_bytes")
         with _named(kind):
-            return await self._send("GET", url, params=params, headers=headers, retry=retry)
+            return await self._send("GET", url, params=params, headers=headers, retry=retry,
+                                    sink=None if first_bytes is None else _Head(first_bytes))
 
     async def head(
         self,
@@ -383,7 +383,7 @@ class Gateway:
         within: Policy | None = None,
         robots: bool = True,
         robots_redirects: bool = False,
-        sink: _Sink | None = None,
+        sink: _Sink | _Head | None = None,
     ) -> GatewayResponse:
         target = self._assemble(url, params)
         redirects = 0
@@ -571,7 +571,7 @@ class Gateway:
         content: bytes | None,
         retry: bool,
         redirects: int,
-        sink: _Sink | None = None,
+        sink: _Sink | _Head | None = None,
     ) -> GatewayResponse:
         # `get()` defaults `retry` to True and `post_json()` to False — this is no
         # longer a per-method rule (M3-07a): the caller's flag decides for both.
@@ -620,7 +620,7 @@ class Gateway:
         *,
         headers: Mapping[str, str] | None,
         content: bytes | None,
-        sink: _Sink | None = None,
+        sink: _Sink | _Head | None = None,
     ) -> GatewayResponse:
         # A caller does not get to set Host: it decides which certificate the
         # connection is checked against, and that is the gateway's call. Nor the
@@ -646,10 +646,13 @@ class Gateway:
         started = time.monotonic()
         response = await client.send(request, stream=True)
         streamed = 0
+        truncated = False
         try:
             if method == "HEAD":
                 body = b""
-            elif sink is not None and 200 <= response.status_code < 300:
+            elif isinstance(sink, _Head) and 200 <= response.status_code < 300:
+                body, truncated = await self._head_of(response, sink.max_bytes)
+            elif isinstance(sink, _Sink) and 200 <= response.status_code < 300:
                 streamed = await self._stream(response, sink)
                 body = b""
             else:
@@ -662,6 +665,7 @@ class Gateway:
             content=body,
             elapsed_s=time.monotonic() - started,
             streamed_bytes=streamed,
+            truncated=truncated,
         )
 
     async def _read(self, response: httpx.Response) -> bytes:
@@ -677,6 +681,21 @@ class Gateway:
                 raise ResponseTooLarge(size, limit)
             chunks.append(chunk)
         return b"".join(chunks)
+
+    async def _head_of(self, response: httpx.Response, limit: int) -> tuple[bytes, bool]:
+        """The first ``limit`` bytes of the body and whether more followed; the rest is never read."""
+        chunks: list[bytes] = []
+        size = 0
+        async for chunk in response.aiter_bytes():
+            if not chunk:
+                continue
+            if size >= limit:
+                return b"".join(chunks), True
+            chunks.append(chunk[: limit - size])
+            size += len(chunks[-1])
+            if len(chunk) > len(chunks[-1]):
+                return b"".join(chunks), True
+        return b"".join(chunks), False
 
     async def _stream(self, response: httpx.Response, sink: _Sink) -> int:
         """Write the body to ``sink.path`` from the start, in chunks, under the sink's cap; the bytes written."""
@@ -710,14 +729,18 @@ class Gateway:
         response: GatewayResponse | None = None,
         error: str | None = None,
     ) -> None:
-        """One line per attempt. Never the query string — the AOI lives there."""
+        """One line per attempt. Never the query string — the AOI lives there — but an HMAC of it under the key of the
+        day (M6-16 E2, L4 = 1); the path likewise unless the policy logs paths (harvest only). Pseudonymous, not
+        anonymous: see :mod:`earthx.gateway.day_key`."""
+        url = httpx.URL(checked.url)
         LOGGER.info(
             "gateway request",
             extra={
                 "gateway_host": checked.host,
                 "gateway_method": method,
-                "gateway_path": httpx.URL(checked.url).path if self._policy.log_paths else None,
-                "gateway_query_sha": _query_digest(checked.url),
+                "gateway_path": url.path if self._policy.log_paths else None,
+                "gateway_path_hmac": None if self._policy.log_paths else day_key.digest(url.path),
+                "gateway_query_sha": day_key.digest(url.query),
                 "gateway_status": response.status_code if response else None,
                 "gateway_bytes": len(response.content) + response.streamed_bytes if response else 0,
                 "gateway_duration_ms": round((time.monotonic() - started) * 1000, 1),

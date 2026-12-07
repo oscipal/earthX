@@ -38,8 +38,12 @@ HEARTBEAT = DEPLOY / "monitoring" / "heartbeat.sh"
 HARVEST = DEPLOY / "harvest-cycle.sh"
 AUTH_START = DEPLOY / "auth" / "start.sh"
 AUTH_DB = DEPLOY / "auth" / "db.sh"
-SCRIPTS = [SETUP, DOCKER_USER, HW_EVENT, REBOOT, CHECK_SECRETS, RELEASE, SHIP, BACKUP, PG_STEPS, PROBE, WATCH, HEARTBEAT, HARVEST,
-           AUTH_START, AUTH_DB]
+PRUNE = DEPLOY / "harvest-prune.sh"
+DUMP_PRUNE = DEPLOY / "dump-prune.sh"
+SCRIPTS = [
+    SETUP, DOCKER_USER, HW_EVENT, REBOOT, CHECK_SECRETS, RELEASE, SHIP, BACKUP, PG_STEPS, PROBE, WATCH, HEARTBEAT, HARVEST, PRUNE,
+    DUMP_PRUNE, AUTH_START, AUTH_DB,
+]  # fmt: skip
 
 
 def text(path: Path) -> str:

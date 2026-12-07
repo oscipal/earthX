@@ -36,4 +36,6 @@ services:
       # The source of the frontend and the list of hosts it only links to: the CSP check derives the hosts from them.
       - ../../frontend/src:/check/frontend-src:ro
       - ./csp-no-load-hosts.txt:/check/csp-no-load-hosts.txt:ro
+      # M6-16 E1: the paths and the lines the access log must write for them.
+      - ./log-paths.txt:/check/log-paths.txt:ro
     network_mode: none
