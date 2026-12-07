@@ -83,6 +83,7 @@ def build_client(
     app.state.earthx_cache_pool = pool
     if geocoder_url is not None:
         app.state.earthx_geocoder_url = geocoder_url
+        app.state.earthx_geocode_cache_secret = bytes(range(32))
     return TestClient(app)
 
 

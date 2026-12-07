@@ -1,0 +1,429 @@
+{
+ "collection": {
+  "description": "swissBEDROCK3D is a comprehensive dataset that provides detailed information on Switzerland's bedrock surface. In addition to the bedrock elevation model (BEM), it includes information on the thickness of unconsolidated deposits (TMUD), details on uncertainty, authors and changes compared to previous versions. The dataset is structured as a multi-band raster dataset (10 x 10 meter raster cell size) with <a href=\"https://www.geocat.ch/geonetwork/srv/api/records/f7836146-3f9a-4807-9011-618800409236/attachments/Attribute_Table.pdf?approved=true\" target=\"_blank\">11 information bands</a> per cell. It supports versioning for transparency and traceability and is maintained through automated updates within defined areas using new borehole and mapping information or replacements with third-party contributions. The full swissBEDROCK3D dataset can be <a href=\"https://www.swisstopo.admin.ch/en/3d-swissbedrock-en\" target=\"_blank\">downloaded here</a> or viewed and queried on <a href=\"https://viewer.swissgeol.ch/?lon=8.41012&lat=46.83165&elevation=425641&heading=0&pitch=-90&map=ch.swisstopo.pixelkarte-grau&map_transparency=0.00&layers=ch.swisstopo.swissbedrock-geotiff&layers_visibility=true&layers_transparency=0.50&layers_timestamp=\" target=\"_blank\">viewer.swissgeol.ch</a> on a per-cell basis. A <a href=\"https://www.geocat.ch/geonetwork/srv/api/records/f7836146-3f9a-4807-9011-618800409236/attachments/swissBEDROCK_ReleaseNotes_R1.pdf?approved=true\" target=\"_blank\">release notes</a> file is provided detailing the origin and characteristics of the various model components. More information on the methodological overview and workflow can be found in the <a href=\"https://www.geocat.ch/geonetwork/srv/api/records/f7836146-3f9a-4807-9011-618800409236/attachments/swissBEDROCK_model_description.pdf?approved=true\" target=\"_blank\">model description</a>. 3D models represent a simplification of the real geological settings. The user acknowledges that the authors have taken every reasonable effort to ensure that information contained in the presented 3D geological model is as accurate as possible. There is no guarantee that the given data related to a definite point in the subsurface is accurate. Under no circumstances will the publisher be liable for any loss or damage of a material or immaterial nature arising from access to, use or non-use of published information, or from misuse or technical breakdown.",
+  "earthx:access": {
+   "account": "none",
+   "account_provider": null,
+   "delivery": "download"
+  },
+  "earthx:category": "other",
+  "earthx:coverage_states": null,
+  "earthx:data_kind": "raster",
+  "earthx:distributions": [],
+  "earthx:entry": "listed",
+  "earthx:extent_basis": "source",
+  "earthx:legal_note": null,
+  "earthx:legal_status": "cleared",
+  "earthx:license_flags": {
+   "attribution_modified": "© swisstopo (modified)",
+   "attribution_required": true,
+   "attribution_unmodified": "© swisstopo",
+   "commercial_use": true,
+   "derivatives": true,
+   "distribution": true,
+   "name": "swisstopo: Nutzungsbedingungen für kostenlose Geodaten und Geodienste (OGD)",
+   "share_alike": false,
+   "spdx_id": null,
+   "terms_notice": null,
+   "terms_url": null,
+   "tier": "catalog",
+   "url": "https://www.swisstopo.admin.ch/ogd-conditions"
+  },
+  "earthx:listing": {
+   "approved_on": "2026-12-01",
+   "license_rule": "fsdi-stac/Federal Office of Topography swisstopo/swisstopo-ogd",
+   "publisher": "Federal Office of Topography swisstopo",
+   "source_id": "fsdi-stac",
+   "source_key": "ch.swisstopo.geologie-swissbedrock",
+   "source_rank": 1,
+   "source_url": "https://data.geo.admin.ch/browser/index.html#/collections/ch.swisstopo.geologie-swissbedrock"
+  },
+  "earthx:maturity": "stable",
+  "extent": {
+   "spatial": {
+    "bbox": [
+     [
+      5.8807872,
+      45.7810046,
+      9.6976364,
+      47.8467456
+     ]
+    ]
+   },
+   "temporal": {
+    "interval": [
+     [
+      "2026-10-15T00:00:00Z",
+      "2026-10-15T00:00:00Z"
+     ]
+    ]
+   }
+  },
+  "id": "fsdi-stac.ch.swisstopo.geologie-swissbedrock",
+  "keywords": [
+   "other"
+  ],
+  "license": "proprietary",
+  "links": [
+   {
+    "href": "https://data.geo.admin.ch/browser/index.html#/collections/ch.swisstopo.geologie-swissbedrock",
+    "rel": "via",
+    "title": "Source"
+   },
+   {
+    "href": "https://www.swisstopo.admin.ch/ogd-conditions",
+    "rel": "license",
+    "title": "swisstopo: Nutzungsbedingungen für kostenlose Geodaten und Geodienste (OGD)"
+   }
+  ],
+  "providers": [
+   {
+    "name": "Federal Office of Topography swisstopo",
+    "roles": [
+     "licensor"
+    ]
+   }
+  ],
+  "stac_extensions": [],
+  "stac_version": "1.0.0",
+  "title": "swissBEDROCK3D",
+  "type": "Collection"
+ },
+ "items": [
+  {
+   "assets": {
+    "geologie-swissbedrock_2480-1100_10_2056.tif": {
+     "created": "2025-07-28T13:19:37.959908Z",
+     "file:checksum": "1220B69C5D82FCB014C3F7409C54605328A9A535FB6EA45388061979A42CA7BF6CB2",
+     "gsd": 10.0,
+     "href": "https://data.geo.admin.ch/ch.swisstopo.geologie-swissbedrock/geologie-swissbedrock_2480-1100/geologie-swissbedrock_2480-1100_10_2056.tif",
+     "proj:epsg": 2056,
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2026-11-30T09:20:07.114775Z"
+    }
+   },
+   "bbox": [
+    5.8859317,
+    46.0408462,
+    6.0176417,
+    46.1324922
+   ],
+   "collection": "ch.swisstopo.geologie-swissbedrock",
+   "geometry": {
+    "coordinates": [
+     [
+      [
+       5.8859317,
+       46.1307839
+      ],
+      [
+       5.8884914,
+       46.0408462
+      ],
+      [
+       6.0176417,
+       46.0425517
+      ],
+      [
+       6.0152951,
+       46.1324922
+      ],
+      [
+       5.8859317,
+       46.1307839
+      ]
+     ]
+    ],
+    "type": "Polygon"
+   },
+   "id": "geologie-swissbedrock_2480-1100",
+   "links": [
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.swisstopo.geologie-swissbedrock/items/geologie-swissbedrock_2480-1100",
+     "rel": "self"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/",
+     "rel": "root"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.swisstopo.geologie-swissbedrock",
+     "rel": "parent"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.swisstopo.geologie-swissbedrock",
+     "rel": "collection"
+    },
+    {
+     "href": "https://data.geo.admin.ch/browser/index.html#/collections/ch.swisstopo.geologie-swissbedrock/items/geologie-swissbedrock_2480-1100",
+     "rel": "alternate",
+     "title": "STAC Browser",
+     "type": "text/html"
+    }
+   ],
+   "properties": {
+    "created": "2025-07-28T13:19:37.751839Z",
+    "datetime": "2026-10-15T00:00:00Z",
+    "updated": "2026-11-30T09:20:07.114775Z"
+   },
+   "stac_version": "1.0.0",
+   "type": "Feature"
+  },
+  {
+   "assets": {
+    "geologie-swissbedrock_2480-1110_10_2056.tif": {
+     "created": "2025-07-28T13:19:38.115600Z",
+     "file:checksum": "1220B5A5A5590A76C7A3133F6471B835AFEACD723300745C32F592033FB34F6F3354",
+     "gsd": 10.0,
+     "href": "https://data.geo.admin.ch/ch.swisstopo.geologie-swissbedrock/geologie-swissbedrock_2480-1110/geologie-swissbedrock_2480-1110_10_2056.tif",
+     "proj:epsg": 2056,
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2026-11-30T09:19:54.849247Z"
+    }
+   },
+   "bbox": [
+    5.8833637,
+    46.1307839,
+    6.0152951,
+    46.2224332
+   ],
+   "collection": "ch.swisstopo.geologie-swissbedrock",
+   "geometry": {
+    "coordinates": [
+     [
+      [
+       5.8833637,
+       46.2207221
+      ],
+      [
+       5.8859317,
+       46.1307839
+      ],
+      [
+       6.0152951,
+       46.1324922
+      ],
+      [
+       6.0129407,
+       46.2224332
+      ],
+      [
+       5.8833637,
+       46.2207221
+      ]
+     ]
+    ],
+    "type": "Polygon"
+   },
+   "id": "geologie-swissbedrock_2480-1110",
+   "links": [
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.swisstopo.geologie-swissbedrock/items/geologie-swissbedrock_2480-1110",
+     "rel": "self"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/",
+     "rel": "root"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.swisstopo.geologie-swissbedrock",
+     "rel": "parent"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.swisstopo.geologie-swissbedrock",
+     "rel": "collection"
+    },
+    {
+     "href": "https://data.geo.admin.ch/browser/index.html#/collections/ch.swisstopo.geologie-swissbedrock/items/geologie-swissbedrock_2480-1110",
+     "rel": "alternate",
+     "title": "STAC Browser",
+     "type": "text/html"
+    }
+   ],
+   "properties": {
+    "created": "2025-07-28T13:19:37.809702Z",
+    "datetime": "2026-10-15T00:00:00Z",
+    "updated": "2026-11-30T09:19:54.849247Z"
+   },
+   "stac_version": "1.0.0",
+   "type": "Feature"
+  },
+  {
+   "assets": {
+    "geologie-swissbedrock_2480-1120_10_2056.tif": {
+     "created": "2025-07-28T13:27:43.673314Z",
+     "file:checksum": "122078354F6D76DAE4AA1F9BF2E2CB035AC63F292968FDD766C9A7E48182B212FCC9",
+     "gsd": 10.0,
+     "href": "https://data.geo.admin.ch/ch.swisstopo.geologie-swissbedrock/geologie-swissbedrock_2480-1120/geologie-swissbedrock_2480-1120_10_2056.tif",
+     "proj:epsg": 2056,
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2026-11-30T09:20:48.712628Z"
+    }
+   },
+   "bbox": [
+    5.8807872,
+    46.2207221,
+    6.0129407,
+    46.3123746
+   ],
+   "collection": "ch.swisstopo.geologie-swissbedrock",
+   "geometry": {
+    "coordinates": [
+     [
+      [
+       5.8807872,
+       46.3106606
+      ],
+      [
+       5.8833637,
+       46.2207221
+      ],
+      [
+       6.0129407,
+       46.2224332
+      ],
+      [
+       6.0105786,
+       46.3123746
+      ],
+      [
+       5.8807872,
+       46.3106606
+      ]
+     ]
+    ],
+    "type": "Polygon"
+   },
+   "id": "geologie-swissbedrock_2480-1120",
+   "links": [
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.swisstopo.geologie-swissbedrock/items/geologie-swissbedrock_2480-1120",
+     "rel": "self"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/",
+     "rel": "root"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.swisstopo.geologie-swissbedrock",
+     "rel": "parent"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.swisstopo.geologie-swissbedrock",
+     "rel": "collection"
+    },
+    {
+     "href": "https://data.geo.admin.ch/browser/index.html#/collections/ch.swisstopo.geologie-swissbedrock/items/geologie-swissbedrock_2480-1120",
+     "rel": "alternate",
+     "title": "STAC Browser",
+     "type": "text/html"
+    }
+   ],
+   "properties": {
+    "created": "2025-07-28T13:27:43.495060Z",
+    "datetime": "2026-10-15T00:00:00Z",
+    "updated": "2026-11-30T09:20:48.712628Z"
+   },
+   "stac_version": "1.0.0",
+   "type": "Feature"
+  }
+ ],
+ "verify": {
+  "account": "none",
+  "checked_on": "2026-12-06",
+  "data_region": null,
+  "files": [
+   {
+    "cors": "any",
+    "final_host": "data.geo.admin.ch",
+    "format": {
+     "big_tiff": true,
+     "format": "cog",
+     "tiff": {
+      "bands": 11,
+      "data_type": "float32",
+      "epsg": 2056,
+      "geo_keys_read": true,
+      "height": 1000,
+      "nodata": "-9999",
+      "overviews": 3,
+      "tile_size": [
+       1008,
+       1008
+      ],
+      "tiled": true,
+      "width": 1000
+     }
+    },
+    "href": "https://data.geo.admin.ch/ch.swisstopo.geologie-swissbedrock/geologie-swissbedrock_2480-1100/geologie-swissbedrock_2480-1100_10_2056.tif",
+    "length": 60060,
+    "media_type": "image/tiff; application=geotiff; profile=cloud-optimized",
+    "outcome": "passed",
+    "partial": true,
+    "reason": "ok",
+    "status": 206
+   },
+   {
+    "cors": "any",
+    "final_host": "data.geo.admin.ch",
+    "format": {
+     "big_tiff": true,
+     "format": "cog",
+     "tiff": {
+      "bands": 11,
+      "data_type": "float32",
+      "epsg": 2056,
+      "geo_keys_read": true,
+      "height": 1000,
+      "nodata": "-9999",
+      "overviews": 3,
+      "tile_size": [
+       1008,
+       1008
+      ],
+      "tiled": true,
+      "width": 1000
+     }
+    },
+    "href": "https://data.geo.admin.ch/ch.swisstopo.geologie-swissbedrock/geologie-swissbedrock_2480-1110/geologie-swissbedrock_2480-1110_10_2056.tif",
+    "length": 1260709,
+    "media_type": "image/tiff; application=geotiff; profile=cloud-optimized",
+    "outcome": "passed",
+    "partial": true,
+    "reason": "ok",
+    "status": 206
+   },
+   {
+    "cors": "any",
+    "final_host": "data.geo.admin.ch",
+    "format": {
+     "big_tiff": true,
+     "format": "cog",
+     "tiff": {
+      "bands": 11,
+      "data_type": "float32",
+      "epsg": 2056,
+      "geo_keys_read": true,
+      "height": 1000,
+      "nodata": "-9999",
+      "overviews": 3,
+      "tile_size": [
+       1008,
+       1008
+      ],
+      "tiled": true,
+      "width": 1000
+     }
+    },
+    "href": "https://data.geo.admin.ch/ch.swisstopo.geologie-swissbedrock/geologie-swissbedrock_2480-1120/geologie-swissbedrock_2480-1120_10_2056.tif",
+    "length": 60547,
+    "media_type": "image/tiff; application=geotiff; profile=cloud-optimized",
+    "outcome": "passed",
+    "partial": true,
+    "reason": "ok",
+    "status": 206
+   }
+  ],
+  "items": 3
+ }
+}

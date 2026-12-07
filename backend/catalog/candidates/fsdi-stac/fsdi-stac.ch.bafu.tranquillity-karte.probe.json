@@ -1,0 +1,210 @@
+{
+ "collection": {
+  "description": "The \"Tranquillity Map of the Swiss Plateau\" illustrates where areas of near-natural character and low noise pollution still exist near large settlements within the Swiss Plateau. These areas are suitable for quiet recreation. To create the map, the biogeographical region of the Central Plateau was divided into a grid of 100 x 100 m cell size. By calculating various positive and negative factors that influence the experience of tranquillity and recreation through eyes and ears respectively, a \"tranquillity\" value was calculated for each grid cell.",
+  "earthx:access": {
+   "account": "none",
+   "account_provider": null,
+   "delivery": "download"
+  },
+  "earthx:category": "other",
+  "earthx:coverage_states": null,
+  "earthx:data_kind": "raster",
+  "earthx:distributions": [],
+  "earthx:entry": "listed",
+  "earthx:extent_basis": "source",
+  "earthx:legal_note": null,
+  "earthx:legal_status": "cleared",
+  "earthx:license_flags": {
+   "attribution_modified": null,
+   "attribution_required": false,
+   "attribution_unmodified": null,
+   "commercial_use": true,
+   "derivatives": true,
+   "distribution": true,
+   "name": "opendata.swiss: Freie Nutzung",
+   "share_alike": false,
+   "spdx_id": null,
+   "terms_notice": null,
+   "terms_url": null,
+   "tier": "catalog",
+   "url": "https://opendata.swiss/en/terms-of-use#terms_open"
+  },
+  "earthx:listing": {
+   "approved_on": "2026-11-27",
+   "license_rule": "fsdi-stac/Federal Office for the Environment FOEN/opendata-swiss-open",
+   "publisher": "Federal Office for the Environment FOEN",
+   "source_id": "fsdi-stac",
+   "source_key": "ch.bafu.tranquillity-karte",
+   "source_rank": 1,
+   "source_url": "https://data.geo.admin.ch/browser/index.html#/collections/ch.bafu.tranquillity-karte"
+  },
+  "earthx:maturity": "stable",
+  "extent": {
+   "spatial": {
+    "bbox": [
+     [
+      5.96,
+      45.82,
+      10.49,
+      47.81
+     ]
+    ]
+   },
+   "temporal": {
+    "interval": [
+     [
+      "2021-08-24T00:00:00Z",
+      "2021-08-24T00:00:00Z"
+     ]
+    ]
+   }
+  },
+  "id": "fsdi-stac.ch.bafu.tranquillity-karte",
+  "keywords": [
+   "other"
+  ],
+  "license": "proprietary",
+  "links": [
+   {
+    "href": "https://data.geo.admin.ch/browser/index.html#/collections/ch.bafu.tranquillity-karte",
+    "rel": "via",
+    "title": "Source"
+   },
+   {
+    "href": "https://opendata.swiss/en/terms-of-use#terms_open",
+    "rel": "license",
+    "title": "opendata.swiss: Freie Nutzung"
+   }
+  ],
+  "providers": [
+   {
+    "name": "Federal Office for the Environment FOEN",
+    "roles": [
+     "licensor"
+    ]
+   }
+  ],
+  "stac_extensions": [],
+  "stac_version": "1.0.0",
+  "title": "Tranquillity Map",
+  "type": "Collection"
+ },
+ "items": [
+  {
+   "assets": {
+    "tranquillity-karte_2056.tif": {
+     "created": "2023-01-11T07:41:21.711547Z",
+     "file:checksum": "122064f6a09903f338f91ffc3e4a84386f1df603880b801ab742007ecae559c4d0f7",
+     "href": "https://data.geo.admin.ch/ch.bafu.tranquillity-karte/tranquillity-karte/tranquillity-karte_2056.tif",
+     "proj:epsg": 2056,
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2025-01-18T20:37:08.296909Z"
+    }
+   },
+   "bbox": [
+    5.96,
+    45.82,
+    10.49,
+    47.81
+   ],
+   "collection": "ch.bafu.tranquillity-karte",
+   "geometry": {
+    "coordinates": [
+     [
+      [
+       5.96,
+       45.82
+      ],
+      [
+       5.96,
+       47.81
+      ],
+      [
+       10.49,
+       47.81
+      ],
+      [
+       10.49,
+       45.82
+      ],
+      [
+       5.96,
+       45.82
+      ]
+     ]
+    ],
+    "type": "Polygon"
+   },
+   "id": "tranquillity-karte",
+   "links": [
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.bafu.tranquillity-karte/items/tranquillity-karte",
+     "rel": "self"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/",
+     "rel": "root"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.bafu.tranquillity-karte",
+     "rel": "parent"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.bafu.tranquillity-karte",
+     "rel": "collection"
+    },
+    {
+     "href": "https://data.geo.admin.ch/browser/index.html#/collections/ch.bafu.tranquillity-karte/items/tranquillity-karte",
+     "rel": "alternate",
+     "title": "STAC Browser",
+     "type": "text/html"
+    }
+   ],
+   "properties": {
+    "created": "2023-01-11T07:40:23.483618Z",
+    "datetime": "2021-08-24T00:00:00Z",
+    "updated": "2025-01-18T20:37:08.296909Z"
+   },
+   "stac_version": "1.0.0",
+   "type": "Feature"
+  }
+ ],
+ "verify": {
+  "account": "none",
+  "checked_on": "2026-12-06",
+  "data_region": null,
+  "files": [
+   {
+    "accept_ranges": "bytes",
+    "cors": "any",
+    "final_host": "data.geo.admin.ch",
+    "format": {
+     "format": "cog",
+     "tiff": {
+      "bands": 1,
+      "data_type": "float32",
+      "epsg": 2056,
+      "geo_keys_read": true,
+      "height": 2857,
+      "nodata": "-3.4028234663852886e+38",
+      "overviews": 3,
+      "tile_size": [
+       512,
+       512
+      ],
+      "tiled": true,
+      "width": 3835
+     }
+    },
+    "href": "https://data.geo.admin.ch/ch.bafu.tranquillity-karte/tranquillity-karte/tranquillity-karte_2056.tif",
+    "length": 6740970,
+    "media_type": "image/tiff",
+    "outcome": "passed",
+    "partial": true,
+    "reason": "ok",
+    "status": 206
+   }
+  ],
+  "items": 1
+ }
+}

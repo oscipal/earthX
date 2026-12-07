@@ -1,0 +1,144 @@
+# A candidate for a full entry (M5-20 plan §14.1; adr/0031 §4.4, §8), written by `discovery propose` in a harvest run.
+# What was harvested, the proposed id and how the full entry takes over the listed row (`takeover`), the licence with
+# its decision by rules (F15 = 1) and the result of Verify. The fields under `onboarding` are for the onboarding of the
+# full entry. To take a candidate out, block its entry in backend/catalog/blocked.yaml; this file is never deleted.
+source_id: fsdi-stac
+source_key: ch.blw.erosion-fliesswegkarte
+listed_id: fsdi-stac.ch.blw.erosion-fliesswegkarte
+listed_state: published
+first_proposed: 2026-12-06
+proposed_id: ch.blw.erosion-fliesswegkarte
+takeover:
+  via: coll
+  key: coll:data.geo.admin.ch/ch.blw.erosion-fliesswegkarte
+harvested:
+  title: Flow-path map for erosion risk
+  description: The flow-path map shows the new calculated flow paths for surface runoff
+    (L-factor of the universal soil loss equation or of the erosion risk map) on the
+    agriculturally productive areas within the field blocks. The flow paths are based
+    on theSwissALTI3D terrain model and multiple-flow algorithms. They illustrate
+    the areas where the topography would cause the water to collect and run off. The
+    darker the colour, the greater the possible runoff levels, and hence also the
+    erosion risk. This map does a good job of illustrating the erosion risk for linear
+    erosion in slope depressions (thalweg erosion) and possible damage outside of
+    the field block (off-site damage), e.g. on roads and in bodies of water.
+  publisher: Federal Office for Agriculture - FOAG
+  keywords:
+  - other
+  doi: null
+  licence_statements:
+  - https://opendata.swiss/en/terms-of-use/#terms_by
+  bbox:
+  - 5.94377089883162
+  - 45.8162663806021
+  - 10.5113670066153
+  - 47.8138222273755
+  extent_basis: source
+  temporal:
+  - '2019-04-30T00:00:00Z'
+  - '2019-04-30T00:00:00Z'
+  source_url: https://data.geo.admin.ch/browser/index.html#/collections/ch.blw.erosion-fliesswegkarte
+  landing_url: https://data.geo.admin.ch/browser/index.html#/collections/ch.blw.erosion-fliesswegkarte
+  distributions: []
+licence:
+  license_ref:
+  - opendata-swiss-by
+  license_rule: fsdi-stac/Federal Office for Agriculture - FOAG/opendata-swiss-by
+  license:
+    spdx_id: null
+    name: 'opendata.swiss: Freie Nutzung, Quellenangabe ist Pflicht'
+    url: https://opendata.swiss/en/terms-of-use#terms_by
+    commercial_use: true
+    distribution: true
+    derivatives: true
+    share_alike: false
+    attribution_required: true
+    tier: processing
+    attribution_modified: © Federal Office for Agriculture - FOAG (modified)
+    attribution_unmodified: © Federal Office for Agriculture - FOAG
+    terms_url: null
+  legal_status: cleared
+  decided_by: rules
+  decided_on: 2026-12-06
+verify:
+  checked_on: 2026-12-06
+  files:
+  - href: https://data.geo.admin.ch/ch.blw.erosion-fliesswegkarte/erosion-fliesswegkarte_26/erosion-fliesswegkarte_26_2056.tif
+    outcome: passed
+    reason: ok
+    status: 206
+    media_type: image/tiff; application=geotiff; profile=cloud-optimized
+    length: 206947108
+    partial: true
+    cors: any
+    final_host: data.geo.admin.ch
+    format:
+      format: cog
+      tiff:
+        width: 35001
+        height: 20894
+        bands: 1
+        data_type: float32
+        tiled: true
+        tile_size:
+        - 256
+        - 256
+        overviews: 7
+        epsg: 2056
+        nodata: nan
+        geo_keys_read: true
+  - href: https://data.geo.admin.ch/ch.blw.erosion-fliesswegkarte/erosion-fliesswegkarte_27/erosion-fliesswegkarte_27_2056.tif
+    outcome: passed
+    reason: ok
+    status: 206
+    media_type: image/tiff; application=geotiff; profile=cloud-optimized
+    length: 861645947
+    partial: true
+    cors: any
+    final_host: data.geo.admin.ch
+    format:
+      format: cog
+      tiff:
+        width: 35001
+        height: 20894
+        bands: 1
+        data_type: float32
+        tiled: true
+        tile_size:
+        - 256
+        - 256
+        overviews: 7
+        epsg: 2056
+        nodata: nan
+        geo_keys_read: true
+  - href: https://data.geo.admin.ch/ch.blw.erosion-fliesswegkarte/erosion-fliesswegkarte_28/erosion-fliesswegkarte_28_2056.tif
+    outcome: passed
+    reason: ok
+    status: 206
+    media_type: image/tiff; application=geotiff; profile=cloud-optimized
+    length: 1316186551
+    partial: true
+    cors: any
+    final_host: data.geo.admin.ch
+    format:
+      format: cog
+      tiff:
+        width: 35001
+        height: 20894
+        bands: 1
+        data_type: float32
+        tiled: true
+        tile_size:
+        - 256
+        - 256
+        overviews: 7
+        epsg: 2056
+        nodata: nan
+        geo_keys_read: true
+  items: 3
+  account: none
+  data_region: null
+onboarding:
+  way: null
+  profile: null
+  notes: null

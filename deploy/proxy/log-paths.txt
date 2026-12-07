@@ -1,0 +1,59 @@
+# M6-16 E1: how a path reaches the access log, one line each: the path, a tab, the line in the log.
+# The same list for backend/earthx/logging.py (PATH_RULES, loggable_path) and the filter in the Caddyfile:
+# backend/tests/test_log_paths_match.py runs both on it and asks for a path of every route of api and tiler with a
+# parameter; deploy/proxy/check.sh asks the proxy for each path and finds the line in its access log.
+# Every identifier is a canary: no `fangwert` in any line of the log. Paths without a query, with single slashes.
+/collections/ds-1/items/FANGWERT_SZENE_A/tiles/WebMercatorQuad/12/1/2.png	/collections/ds-1/items/{itemID}/tiles/WebMercatorQuad/12/{x}/{y}.png
+/collections/ds-1/items/FANGWERT_SZENE_A/tiles/WebMercatorQuad/12/1/2	/collections/ds-1/items/{itemID}/tiles/WebMercatorQuad/12/{x}/{y}
+/collections/ds-1/items/FANGWERT_SZENE_A/tiles/WebMercatorQuad/12/1/2@2x.png	/collections/ds-1/items/{itemID}/tiles/WebMercatorQuad/12/{x}/{y}@2x.png
+/collections/ds-1/items/FANGWERT_SZENE_A/tiles/WebMercatorQuad	/collections/ds-1/items/{itemID}/tiles/WebMercatorQuad
+/collections/ds-1/items/FANGWERT_SZENE_A/tiles	/collections/ds-1/items/{itemID}/tiles
+/collections/ds-1/items/FANGWERT_SZENE_A/WebMercatorQuad/tilejson.json	/collections/ds-1/items/{itemID}/WebMercatorQuad/tilejson.json
+/collections/ds-1/items/FANGWERT_SZENE_A/info	/collections/ds-1/items/{itemID}/info
+/collections/ds-1/items/FANGWERT_SZENE_A/info.geojson	/collections/ds-1/items/{itemID}/info.geojson
+/collections/ds-1/items/FANGWERT_SZENE_A/statistics	/collections/ds-1/items/{itemID}/statistics
+/collections/ds-1/items/FANGWERT_SZENE_A/point/1.5,2.5	/collections/ds-1/items/{itemID}/point/{lon},{lat}
+/collections/ds-1/mosaic/FANGWERTAUSWAHL/tiles/WebMercatorQuad/9/3/4.png	/collections/ds-1/mosaic/{selectionID}/tiles/WebMercatorQuad/9/{x}/{y}.png
+/collections/ds-1/mosaic/FANGWERTAUSWAHL/tiles/WebMercatorQuad/9/3/4	/collections/ds-1/mosaic/{selectionID}/tiles/WebMercatorQuad/9/{x}/{y}
+/collections/ds-1/mosaic/FANGWERTAUSWAHL/WebMercatorQuad/tilejson.json	/collections/ds-1/mosaic/{selectionID}/WebMercatorQuad/tilejson.json
+/collections/ds-1/overview/FANGWERTAUSWAHL/tiles/WebMercatorQuad/9/3/4.png	/collections/ds-1/overview/{selectionID}/tiles/WebMercatorQuad/9/{x}/{y}.png
+/collections/ds-1/overview/FANGWERTAUSWAHL/tiles/WebMercatorQuad/9/3/4	/collections/ds-1/overview/{selectionID}/tiles/WebMercatorQuad/9/{x}/{y}
+/collections/ds-1/overview/tiles/WebMercatorQuad/9/3/4.png	/collections/ds-1/overview/tiles/WebMercatorQuad/9/{x}/{y}.png
+/collections/ds-1/overview/tiles/WebMercatorQuad/9/3/4	/collections/ds-1/overview/tiles/WebMercatorQuad/9/{x}/{y}
+/collections/ds-1/overview/footprints	/collections/ds-1/overview/footprints
+/collections/ds-1/mosaic	/collections/ds-1/mosaic
+/collections/ds-1/scene-order	/collections/ds-1/scene-order
+/collections/ds-1/bands	/collections/ds-1/bands
+/collections/ds-1/pixel	/collections/ds-1/pixel
+/collections/ds-1/download	/collections/ds-1/download
+/collections/ds-1/statistics	/collections/ds-1/statistics
+/results/FANGWERTERGEBNIS_00000/tiles/WebMercatorQuad/14/5/6.png	/results/{resultID}/tiles/WebMercatorQuad/14/{x}/{y}.png
+/results/FANGWERTERGEBNIS_00000/tiles/WebMercatorQuad/14/5/6	/results/{resultID}/tiles/WebMercatorQuad/14/{x}/{y}
+/results/FANGWERTERGEBNIS_00000/WebMercatorQuad/tilejson.json	/results/{resultID}/WebMercatorQuad/tilejson.json
+/results/FANGWERTERGEBNIS_00000/statistics	/results/{resultID}/statistics
+/stac/collections/ds-1/items/FANGWERT_SZENE_A	/stac/collections/ds-1/items/{itemID}
+/stac/collections/ds-1/items	/stac/collections/ds-1/items
+/stac/collections/ds-1	/stac/collections/ds-1
+/processing/jobs/FANGWERTJOB_0000000000	/processing/jobs/{jobID}
+/processing/jobs/FANGWERTJOB_0000000000/events	/processing/jobs/{jobID}/events
+/processing/jobs/FANGWERTJOB_0000000000/results	/processing/jobs/{jobID}/results
+/processing/jobs/FANGWERTJOB_0000000000/results/result.tif	/processing/jobs/{jobID}/results/result.tif
+/processing/jobs/FANGWERTJOB_0000000000/restore	/processing/jobs/{jobID}/restore
+/processing/jobs	/processing/jobs
+/processing/permalinks/FANGWERTLINK_000000000	/processing/permalinks/{permalinkID}
+/processing/permalinks	/processing/permalinks
+/processing/bundles/FANGWERTBUENDEL_000000	/processing/bundles/{bundleID}
+/processing/bundles	/processing/bundles
+/processing/processes/crop	/processing/processes/crop
+/processing/processes/crop/estimate	/processing/processes/crop/estimate
+/processing/processes/crop/execution	/processing/processes/crop/execution
+/processing/crs/EPSG:2056	/processing/crs/EPSG:2056
+/listed/fangwert-listed/map/12/1/2	/listed/{listedID}/map/{z}/{x}/{y}
+/listed/fangwert-listed/info/12/1/2/3/4	/listed/{listedID}/info/{z}/{x}/{y}/{i}/{j}
+/listed/fangwert-listed/legend	/listed/{listedID}/legend
+/listed/fangwert-listed/vector/12/1/2.mvt	/listed/{listedID}/vector/{z}/{x}/{y}.mvt
+/listed/fangwert-listed/style	/listed/{listedID}/style
+/datasets/ds-1	/datasets/ds-1
+/coverage/ds-1	/coverage/ds-1
+/sitemaps/datasets.xml	/sitemaps/datasets.xml
+/colormaps	/colormaps

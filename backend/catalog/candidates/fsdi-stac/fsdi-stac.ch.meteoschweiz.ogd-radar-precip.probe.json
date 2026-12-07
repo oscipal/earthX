@@ -1,0 +1,146 @@
+{
+ "collection": {
+  "description": "Precipitation data, updated every 5, 10 and 60 minutes and available for the last 14 days. The PRECIP product is the baseline weather radar product for precipitation estimation at ground. It combines the data from all five C-band Swiss weather radar stations. The PRECIP-SV product is a version of the PRECIP product with additional \"Side-View\" (SV) to visualize the vertical cross-sections along the x- and y-axis. The CombiPrecip (CPC) product combines in real-time the precipitation information from the weather radar network with the MeteoSwiss ground stations (rain-gauges).",
+  "earthx:access": {
+   "account": "none",
+   "account_provider": null,
+   "delivery": "download"
+  },
+  "earthx:category": "other",
+  "earthx:coverage_states": null,
+  "earthx:data_kind": "raster",
+  "earthx:distributions": [],
+  "earthx:entry": "listed",
+  "earthx:extent_basis": "source",
+  "earthx:legal_note": null,
+  "earthx:legal_status": "cleared",
+  "earthx:license_flags": {
+   "attribution_modified": "© Federal Office of Meteorology and Climatology MeteoSwiss (modified)",
+   "attribution_required": true,
+   "attribution_unmodified": "© Federal Office of Meteorology and Climatology MeteoSwiss",
+   "commercial_use": true,
+   "derivatives": true,
+   "distribution": true,
+   "name": "Creative Commons Attribution (ohne Versionsangabe)",
+   "share_alike": false,
+   "spdx_id": null,
+   "terms_notice": null,
+   "terms_url": null,
+   "tier": "catalog",
+   "url": "https://creativecommons.org/licenses/"
+  },
+  "earthx:listing": {
+   "approved_on": "2026-11-21",
+   "license_rule": "fsdi-stac/Federal Office of Meteorology and Climatology MeteoSwiss/cc-by",
+   "publisher": "Federal Office of Meteorology and Climatology MeteoSwiss",
+   "source_id": "fsdi-stac",
+   "source_key": "ch.meteoschweiz.ogd-radar-precip",
+   "source_rank": 1,
+   "source_url": "https://data.geo.admin.ch/browser/index.html#/collections/ch.meteoschweiz.ogd-radar-precip"
+  },
+  "earthx:maturity": "stable",
+  "extent": {
+   "spatial": {
+    "bbox": [
+     [
+      5.96,
+      45.82,
+      10.49,
+      47.81
+     ]
+    ]
+   },
+   "temporal": {
+    "interval": [
+     [
+      "2026-12-06T04:00:20.183185Z",
+      "2026-12-06T04:00:20.188143Z"
+     ]
+    ]
+   }
+  },
+  "id": "fsdi-stac.ch.meteoschweiz.ogd-radar-precip",
+  "keywords": [
+   "other"
+  ],
+  "license": "proprietary",
+  "links": [
+   {
+    "href": "https://data.geo.admin.ch/browser/index.html#/collections/ch.meteoschweiz.ogd-radar-precip",
+    "rel": "via",
+    "title": "Source"
+   },
+   {
+    "href": "https://creativecommons.org/licenses/",
+    "rel": "license",
+    "title": "Creative Commons Attribution (ohne Versionsangabe)"
+   }
+  ],
+  "providers": [
+   {
+    "name": "Federal Office of Meteorology and Climatology MeteoSwiss",
+    "roles": [
+     "licensor"
+    ]
+   }
+  ],
+  "stac_extensions": [],
+  "stac_version": "1.0.0",
+  "title": "Radar products precipitation - PRECIP, PRECIP-SV (Side View) and CombiPrecip (CPC)",
+  "type": "Collection"
+ },
+ "items": [],
+ "verify": {
+  "account": "none",
+  "checked_on": "2026-12-06",
+  "data_region": null,
+  "files": [
+   {
+    "accept_ranges": "bytes",
+    "cors": "any",
+    "final_host": "data.geo.admin.ch",
+    "format": {
+     "format": "hdf5"
+    },
+    "href": "https://data.geo.admin.ch/ch.meteoschweiz.ogd-radar-precip/20261122-ch/cpc2632600000_00060.001.h5",
+    "length": 222858,
+    "media_type": "application/x-hdf5",
+    "outcome": "passed",
+    "partial": true,
+    "reason": "ok",
+    "status": 206
+   },
+   {
+    "accept_ranges": "bytes",
+    "cors": "any",
+    "final_host": "data.geo.admin.ch",
+    "format": {
+     "format": "hdf5"
+    },
+    "href": "https://data.geo.admin.ch/ch.meteoschweiz.ogd-radar-precip/20261123-ch/cpc2632700009_00060.001.h5",
+    "length": 347406,
+    "media_type": "application/x-hdf5",
+    "outcome": "passed",
+    "partial": true,
+    "reason": "ok",
+    "status": 206
+   },
+   {
+    "accept_ranges": "bytes",
+    "cors": "any",
+    "final_host": "data.geo.admin.ch",
+    "format": {
+     "format": "hdf5"
+    },
+    "href": "https://data.geo.admin.ch/ch.meteoschweiz.ogd-radar-precip/20261124-ch/cpc2632800008_00060.001.h5",
+    "length": 103724,
+    "media_type": "application/x-hdf5",
+    "outcome": "passed",
+    "partial": true,
+    "reason": "ok",
+    "status": 206
+   }
+  ],
+  "items": 3
+ }
+}

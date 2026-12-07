@@ -8,6 +8,9 @@ same as the other adapter tests.
 
 from __future__ import annotations
 
+import hashlib
+import re
+
 import httpx
 import pytest
 
@@ -15,6 +18,7 @@ from earthx.adapters.nominatim import (
     ATTRIBUTION,
     RateLimited,
     UpstreamShapeError,
+    _cache_key,
     geocode,
     normalize_query_text,
 )
@@ -73,13 +77,17 @@ class BrokenCache:
         raise RuntimeError("cache is down")
 
 
-async def _geocode(text: str, *, gateway: Gateway, cache=None, rate_slot=None):
+CACHE_SECRET = bytes(range(32))
+
+
+async def _geocode(text: str, *, gateway: Gateway, cache=None, rate_slot=None, cache_secret=CACHE_SECRET):
     return await geocode(
         text,
         gateway=gateway,
         base_url=BASE_URL,
         cache=cache,
         rate_slot=rate_slot or FakeRateSlot(),
+        cache_secret=cache_secret,
     )
 
 
@@ -295,3 +303,43 @@ class TestGeocode:
         async with gateway:
             await _geocode("qwxzyvkplm", gateway=gateway, cache=cache)
         assert cache.sets == 1
+
+
+class TestTheCacheKeyIsKeyed:
+    """M6-16 E4 (L7 = 1): a plain hash of a search text can be checked by trying texts; the key is an HMAC."""
+
+    def test_the_key_is_neither_the_text_nor_a_plain_hash_of_it(self) -> None:
+        key = _cache_key("musterstadt", CACHE_SECRET)
+        assert re.fullmatch(r"[0-9a-f]{64}", key)
+        assert "musterstadt" not in key
+        assert key != hashlib.sha256(b"musterstadt").hexdigest()
+        assert key != _cache_key("musterstadt", b"\x01" * 32)
+
+    def test_the_same_text_and_secret_give_the_same_key(self) -> None:
+        assert _cache_key("musterstadt", CACHE_SECRET) == _cache_key("musterstadt", CACHE_SECRET)
+
+    async def test_a_new_secret_finds_no_row_of_the_old_one(self) -> None:
+        cache = FakeCache()
+        gateway, seen = answering(
+            httpx.Response(200, json=load("search_hit_with_outline")),
+            httpx.Response(200, json=load("search_hit_with_outline")),
+        )
+        async with gateway:
+            await _geocode("Musterstadt", gateway=gateway, cache=cache)
+            second = await _geocode("Musterstadt", gateway=gateway, cache=cache, cache_secret=b"\x02" * 32)
+        assert second.from_cache is False
+        assert len(seen) == 2
+
+    @pytest.mark.parametrize("secret", [None, b""])
+    async def test_a_cache_without_its_secret_is_refused_before_any_request(self, secret: bytes | None) -> None:
+        gateway, seen = answering(httpx.Response(200, json=load("search_empty")))
+        async with gateway:
+            with pytest.raises(ValueError, match="secret"):
+                await _geocode("Musterstadt", gateway=gateway, cache=FakeCache(), cache_secret=secret)
+        assert seen == []
+
+    async def test_without_a_cache_no_secret_is_needed(self) -> None:
+        gateway, _ = answering(httpx.Response(200, json=load("search_empty")))
+        async with gateway:
+            response = await _geocode("Musterstadt", gateway=gateway, cache_secret=None)
+        assert response.results == ()

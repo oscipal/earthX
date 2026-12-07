@@ -216,6 +216,32 @@ else
   bad 'Log fehlt'
 fi
 
+# M6-16 E1: every path of log-paths.txt reaches the access log as the line next to it, without its identifiers.
+TAB=$(printf '\t')
+n=0
+while IFS=$TAB read -r path line; do
+  case $path in '' | '#'*) continue ;; esac
+  get "$path" --header "$AUTH"
+  n=$((n + 1))
+done </check/log-paths.txt
+get '/processing/jobs/FANGWERTJOB_0000000000/events?after=1' --header "$AUTH"
+sleep 1
+missing=0
+while IFS=$TAB read -r path line; do
+  case $path in '' | '#'*) continue ;; esac
+  if ! grep -qF "\"uri\":\"$line\"" "$log"; then
+    bad "Log: $line fehlt"
+    missing=$((missing + 1))
+  fi
+done </check/log-paths.txt
+[ "$missing" -gt 0 ] || ok "Log: alle $n Pfade aus log-paths.txt maskiert"
+if grep -qi fangwert "$log"; then bad 'Log: eine Kennung aus log-paths.txt steht im Log'; else ok 'Log: keine Kennung aus log-paths.txt'; fi
+if grep -qF '"uri":"/processing/jobs/{jobID}' "$log" && ! grep -qF 'after=' "$log"; then
+  ok 'Log: Kennung und Abfrage zusammen weg'
+else
+  bad 'Log: Kennung mit Abfrage nicht maskiert'
+fi
+
 # Error log on stderr (F10 = 1): with api gone, a failed request is logged as redacted as the access log.
 kill "$api_pid"
 sleep 1

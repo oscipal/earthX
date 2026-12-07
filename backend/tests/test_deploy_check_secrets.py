@@ -139,6 +139,7 @@ def box(tmp_path: Path) -> Secrets:
         box.write(f"{process}/access_key", _value(f"{process}/access_key", HEX.upper(), 20))
         box.write(f"{process}/secret_key", _value(f"{process}/secret_key", URLSAFE, 40))
     box.write("proxy/basic_auth", f"otto {_bcrypt()}")
+    box.write("geocode/cache_key", _value("geocode/cache_key", HEX, 64))
     box.write("backup/s3_access_key", "SCW" + _value("backup/s3_access_key", HEX.upper(), 17))
     box.write("backup/s3_secret_key", _uuid("backup/s3_secret_key"))
     recipient, identity = _age_pair()
@@ -409,6 +410,15 @@ BROKEN: dict[str, tuple[Callable[[Secrets], None], str]] = {
         lambda box: box.write("postgres/pgpass", box.values["postgres/password"]),
         "postgres/pgpass: want postgres:5432:<db>:<user>:<password>",
     ),
+    "geocode key short": (
+        _rewrite("geocode/cache_key", _value("geocode/short", HEX, 62)),
+        "geocode/cache_key: want 64 characters of 0-9a-f (openssl rand -hex 32)",
+    ),
+    "geocode key in upper case": (
+        _rewrite("geocode/cache_key", _value("geocode/upper", HEX, 64).upper()),
+        "geocode/cache_key: want 64 characters of 0-9a-f (openssl rand -hex 32)",
+    ),
+    "geocode key missing": (_remove("geocode/cache_key"), "geocode/cache_key: missing or not a regular file"),
     "short access key": (_rewrite("s3-tiler/access_key", "ab12"), "s3-tiler/access_key: want at least 8 characters"),
     "secret key with a space inside": (
         _rewrite("s3-tiler/secret_key", "abcdefgh ijklmnopqr"),

@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import hmac
 import json
 import logging
 import re
@@ -201,12 +202,12 @@ def normalize_query_text(text: str) -> str:
     return normalized
 
 
-def _cache_key(query: str) -> str:
-    """A hash of the normalised text and every fixed parameter that shapes the
-    answer — never the text itself (projektplan.md 7, point 6). Plain SHA-256, the
-    same construction `federated_search.search_fingerprint` uses for a search: the
-    input space here is free text, not a handful of floats, so there is no narrow
-    domain to guess and no need for the keyed HMAC `gateway`'s query digest uses."""
+def _cache_key(query: str, secret: bytes) -> str:
+    """An HMAC of the normalised text and every fixed parameter that shapes the
+    answer — never the text itself (projektplan.md 7, point 6). Keyed with
+    ``secret`` (M6-16 E4, L7): a plain hash of a search text can be checked by
+    trying texts, so whoever reads the table could tell whether a place was
+    searched for. A new secret leaves every row unfound until it expires."""
     payload = json.dumps(
         {
             "q": query.casefold(),
@@ -220,7 +221,7 @@ def _cache_key(query: str) -> str:
         separators=(",", ":"),
         sort_keys=True,
     )
-    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+    return hmac.new(secret, payload.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
 def _point_count(geom: Any) -> int:
@@ -400,6 +401,7 @@ async def geocode(
     base_url: str,
     cache: GeocodeCache | None,
     rate_slot: RateSlot,
+    cache_secret: bytes | None = None,
     max_wait_s: float = MAX_WAIT_S,
 ) -> GeocodeResponse:
     """Resolve a place name to an outline and a bounding box.
@@ -408,10 +410,13 @@ async def geocode(
     :class:`RateLimited` when no slot is available soon enough or the source itself
     is rate-limiting us, :class:`UpstreamShapeError` for an answer that cannot be
     read, and whatever :mod:`earthx.gateway` raises for everything else upstream.
-    A cache hit takes neither a slot nor a request.
+    A cache hit takes neither a slot nor a request. A ``cache`` needs the
+    ``cache_secret`` its keys are made with.
     """
+    if cache is not None and not cache_secret:
+        raise ValueError("a geocode cache needs the secret of its keys")
     query = normalize_query_text(text)
-    key = _cache_key(query)
+    key = _cache_key(query, cache_secret or b"")
     cached = await _cache_get(cache, key)
     if cached is not None:
         return cached

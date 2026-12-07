@@ -224,6 +224,35 @@ def test_the_schedule_runs_only_in_the_harvester() -> None:
     assert [name for name in KEPT if "EARTHX_HARVESTER_SCHEDULE" in _environment(name)] == ["harvester"]
 
 
+#: M6-16 E2 (L9 = 1): the services that fetch for no one and so log the paths of their requests: the harvester and the
+#: steps of a harvest run that ask sources. Every other service logs an HMAC of the path (earthx.gateway.day_key).
+PATHS_LOGGED = {
+    "harvester",
+    "harvest",
+    "harvest-tick",
+    "harvest-linkcheck",
+    "harvest-display",
+    "harvest-propose",
+    "harvest-registers",
+}
+
+
+def test_only_the_harvest_logs_the_paths_of_the_gateway_on_the_server() -> None:
+    on = {name for name in KEPT if _environment(name).get("EARTHX_GATEWAY_LOG_PATHS") == "on"}
+    assert PATHS_LOGGED <= on
+    harvest_steps = {name for name in KEPT if name.startswith("harvest")}
+    assert on <= harvest_steps, "api, tiler, worker and the tools log an HMAC of the path (M6-16 L9 = 1)"
+    assert not {"api", "tiler", "worker"} & on
+    for name in KEPT:
+        assert _environment(name).get("EARTHX_GATEWAY_LOG_PATHS") in (None, "on"), name
+
+
+def test_only_the_harvest_logs_the_paths_of_the_gateway_on_a_laptop() -> None:
+    on = {name for name, service in BASE.items() if (service.get("environment") or {}).get("EARTHX_GATEWAY_LOG_PATHS")}
+    assert on == PATHS_LOGGED
+    assert all(BASE[name]["environment"]["EARTHX_GATEWAY_LOG_PATHS"] == "on" for name in on)
+
+
 def test_postgres_is_set_for_64_gb_and_checks_its_pages() -> None:
     settings = _postgres_settings()
     shared_buffers, cache = _bytes(settings["shared_buffers"]), _bytes(settings["effective_cache_size"])
@@ -317,7 +346,7 @@ def test_every_reader_of_the_password_file_runs_as_root() -> None:
 def test_the_key_files_lie_outside_the_checkout() -> None:
     secrets = PROD_FILE["secrets"]
     keys = {f"{own}-{part}" for own in S3_SERVICES.values() for part in ("access-key", "secret-key")}
-    assert set(secrets) == keys | {"proxy-basic-auth", "postgres-password", "pgpass"}
+    assert set(secrets) == keys | {"proxy-basic-auth", "postgres-password", "pgpass", "geocode-cache-key"}
     for name, entry in secrets.items():
         assert set(entry) == {"file"}, f"{name}: only a file, never an inline value"
         assert re.fullmatch(r"\$\{EARTHX_SECRETS_DIR:\?[^}]+\}/[a-z0-9-]+/[a-z_]+", entry["file"]), name
