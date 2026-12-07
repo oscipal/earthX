@@ -1,6 +1,6 @@
 # Takt je Adresse in `gateway` (V7, A13 F13)
 
-**Stand:** 05.12.2026, **Fassung 2, entschieden:** F1–F12 = 1 (Otto, 05.12.2026, §7a); Zählung nach dem nächsten Harvest in §6a. **Aufgabe:** `docs/go-live.md` V7; `docs/plans/anzeige/a13-wms-klick.md` §15.3 und §8.2a (F13 bestätigt, Otto 03.12.2026: eigene Aufgabe für alle Schritte, vor dem täglichen Harvest auf dem Server). **Stufe B**; dieser PR ist nur der Plan (kein Code). Draft-PR [#529](https://github.com/oscipal/earthX/pull/529).
+**Stand:** 07.12.2026, **Fassung 3:** F1–F12 = 1 (Otto, 05.12.2026, §7a); Ausgangswert der Zählung in §6a; **F13 offen** (Mindestabstand, §7b). **Aufgabe:** `docs/go-live.md` V7; `docs/plans/anzeige/a13-wms-klick.md` §15.3 und §8.2a (F13 bestätigt, Otto 03.12.2026: eigene Aufgabe für alle Schritte, vor dem täglichen Harvest auf dem Server). **Stufe B**; dieser PR ist nur der Plan (kein Code). Draft-PR [#529](https://github.com/oscipal/earthX/pull/529).
 
 **Grundlage:** `architekturplan.md` 3.1 (Modulgrenzen; `gateway` darf nichts Fachliches importieren); `adr/0002` (Sitzungen rufen keine Quelle ab; Tests mit Attrappen); `adr/0039` §8.4, §8.7 Punkt 7; `KLAERUNGEN.md` B8, B9, B13 (Nachtrag M5-36 zu `hosts.yaml`); `docs/plans/m6/m6-11-ausgehende-ip.md` §2, §7c (Q9, Tabelle der Dienste), §7a (Q7: IPv4 bevorzugt), §9 (Folgeaufgabe `worker`); `docs/plans/anzeige/a13-wms-klick.md` §15, §8.2a; M6-Plan §6 (M6-16); `docs/lokale-pruefung.md`. Code gelesen [P]: `backend/earthx/gateway/` (`client.py`, `checks.py`, `resolver.py`, `slots.py`, `pacer.py`, `coordinator.py`, `policy.py`), `backend/catalog/hosts.yaml`, `backend/earthx/catalog/source_hosts.py`, Migration `022_source_host.sql`, `backend/earthx/jobs/source_hosts.py`, `backend/earthx/discovery/{display_run,display_queue,display_load,source_gateway,cycle}.py`, `backend/earthx/readers/{mapimage,access}.py`, `backend/earthx/api/map_image_route.py`, `backend/earthx/logging.py`, `scripts/harvest-cycle.ps1`, `scripts/local-check.ps1`.
 
@@ -25,7 +25,7 @@ Belegstufen wie in `adr/0042`: **M** gemessen (hier nur Ottos Lauf aus A13 §8.2
 | Weg | Grenze aus | Takt, Plätze, Unterbrecher | geteilt über | Hosts |
 |---|---|---|---|---|
 | Harvest der Kataloge, Register, Health-Check, `materialize` | `hosts.yaml` | je Host | Postgres (`source_gateway`, `PostgresHostCoordinator`) | alle mit eigener Zeile |
-| Anzeige-Lauf: Probe, Prüfung der Kacheln, Probeanfrage, Nachprobe `info` (`display_run.display_policy`) | Vorgaben (Probe 1 Verbindung, Prüfung 2; 1 s Abstand) und `hosts.yaml` | je Host | Postgres | gelistete, fast alle ohne Zeile |
+| Anzeige-Lauf: Probe, Prüfung der Kacheln, Probeanfrage, Nachprobe `info` (`display_run.display_policy`) | Vorgaben (Probe 1 Verbindung und 1 s Abstand, Prüfung der Kacheln 2 Verbindungen ohne Abstand) und `hosts.yaml` | je Host | Postgres | gelistete, fast alle ohne Zeile |
 | Linkprüfung, Dateiprüfung (`linkcheck.link_policy`, `propose.file_policy`) | Vorgaben | je Host | Postgres | gelistete |
 | Kachelroute und Abfrage (`map_image_route`, `readers.mapimage.map_image_policy`) | 2 Verbindungen, kein Abstand; Abfrage eigener Schlüssel `<host>.info.invalid` mit 1 s | je Host | Postgres | gelistete |
 | Kacheln und Suche voller Einträge (`api`, `tiler`, `policy_from_registry`) | `hosts.yaml`, geteilt durch `EARTHX_SOURCE_INSTANCES` | Platz je Prozess (`ReadSlots`), kein Abstand | im Prozess | volle Einträge |
@@ -144,7 +144,7 @@ Die Folgeaufgabe aus M6-11 §9 (Aufträge lesen ohne Grenze je Host, 6 Verbindun
 | PR | Inhalt | Größe [A] | Modell, Effort |
 |---|---|---|---|
 | **PR 1** `gateway` und Koordinator | `Policy`: `group_by_address`, `address_separate` (wie die Allowlist mit Subdomains), Prüfung der Werte; `Gateway`: Platz und Takt je Adresse mit und ohne Koordinator, `AddressBusy`, Unterbrecher-Regel §3.4, `Retry-After` auf beide, `address_of`, zwei Log-Felder; `ReadSlots`: Zähler je Adresse (F11); `catalog/source_hosts.py`: Schlüssel `addr:` durchreichen, Docstring; README der Migrationen. Tests §5.1 | ~150 Code, ~250 Tests | **Opus, high** (Eingriff in ein Sicherheitsmodul, Nebenläufigkeit über Postgres). Review mit `reviewer` (Opus, high) |
-| **PR 2** Aufrufer | `hosts.yaml`: Liste `address_separate` (leer) und Lader `catalog/hosts.py`; Politiken `display_policy`, `map_image_policy`, `link_policy`, `file_policy` setzen die Gruppierung, Ausnahmen = Hosts mit Zeile ∪ `address_separate`; Anzeige-Lauf plant je Adresse (§3.6); `address_busy` in den Ergebnissen und im Schutz; Infoseite und ihr Test; Nachträge §9. Tests §5.2 | ~150 Code, ~200 Tests, Doku | **Sonnet, high** (Umsetzung nach Plan); Review mit `reviewer` (Opus, high) |
+| **PR 2** Aufrufer | `hosts.yaml`: Liste `address_separate` (leer) und Lader `catalog/hosts.py`; Politiken `display_policy`, `map_image_policy`, `link_policy`, `file_policy` setzen die Gruppierung, Ausnahmen = Hosts mit Zeile ∪ `address_separate`; Anzeige-Lauf plant je Adresse (§3.6); nach F13 = 1 hält die Prüfung der Kacheln 1 s Abstand (`display_policy`, ein Wert); `address_busy` in den Ergebnissen und im Schutz; Infoseite und ihr Test; Nachträge §9. Tests §5.2 | ~150 Code, ~200 Tests, Doku | **Sonnet, high** (Umsetzung nach Plan); Review mit `reviewer` (Opus, high) |
 
 - **Reihenfolge:** PR 1 → PR 2 → Ottos Harvest → Block `takt-adresse-zaehlung` (§6) → V7 erfüllt. PR 2 ist auf PR 1 gestapelt.
 - **M6-16** (Logs ohne Kennungen) ändert ebenfalls `gateway` (`_log`, `log_paths` je Prozess, HMAC des Pfads). **M6-16 nach PR 1.** Grund: PR 1 ändert `_send`, `_attempt`, `_space` und fügt `_log` zwei Felder hinzu; M6-16 setzt seine Regel auf die fertige Zeile und prüft die neuen Felder gleich mit seinem Fangwert-Test. M6-16 kann parallel zu PR 2 laufen; PR 2 berührt den Kern von `gateway` nicht. Umgekehrt (M6-16 zuerst) ginge auch, verschiebt aber V7, und V7 ist eine Bedingung vor H8 (`docs/go-live.md` P6.6), M6-16 nicht.
@@ -196,7 +196,7 @@ Keine Sitzung ruft eine Quelle ab (`adr/0002`). Alle Tests mit **Attrappe des Re
 - `zaehlung.txt` (zum Weitergeben, nur Zahlen): Zeilen, Hosts, nicht auflösbare Hosts, Adressen, Adressen mit mindestens zwei Hosts; höchste Last je Host und je Adresse als Anfragen im Lauf, in einer Uhrzeitminute, in 60 s gleitend und gleichzeitig; Minuten mit mehr als 60 Anfragen an eine Adresse; die zehn Adressen mit der höchsten Last (Rang, Hosts, die vier Zahlen, Anfragen je Art).
 - `gruppen-hosts.txt` (**nur für Otto, nicht weitergeben**, F10): je Adresse mit mindestens zwei Hosts deren Rang aus `zaehlung.txt` und die Hostnamen, ohne Adresse. Daraus erkennt Otto CDN-Gruppen für `address_separate`.
 
-**Erwartet:** vor PR 1 etwa die Zahlen aus A13 (§1.3) oder höher, weil jetzt alle Schritte zählen. Nach PR 2: je Adresse gleichzeitig höchstens die Verbindungen eines Hosts (1 in der Probe, 2 in der Prüfung), Anfragen in 60 s je Adresse etwa wie je Host.
+**Erwartet:** vor PR 1 etwa die Zahlen aus A13 (§1.3) oder höher, weil jetzt alle Schritte zählen (Ergebnis §6a). Nach PR 2: je Adresse gleichzeitig höchstens die Verbindungen eines Hosts (1 in der Probe, 2 in der Prüfung); mit F13 = 1 zusätzlich höchstens 60 Anfragen je Adresse in 60 s.
 
 Aufruf (Nummer dieses PR):
 
@@ -331,7 +331,20 @@ Erwartet: `zaehlung.txt` mit Zahlen, ohne Adresse und ohne Host; `gruppen-hosts.
 
 ## 6a. Ergebnis der Zählung
 
-Steht aus: Otto lässt `takt-adresse-zaehlung` nach dem Harvest vom 05.12.2026 laufen (Ausgangswert vor PR 1).
+Ausgangswert vor PR 1 [M, Ottos Lauf]: Harvest-Lauf vom 06.12.2026 (Ordner `2026-12-06_1246`), Block `takt-adresse-zaehlung` nach der Korrektur `PYTHONPATH=/app` (erster Versuch am 06.12.2026: `ModuleNotFoundError`, §6). Die Zahlen stammen aus Ottos Rückmeldung; `zaehlung.txt` selbst lag der Sitzung nicht vor, die übrigen Zeilen (Zahl der Adressen, höchste Last je Host) stehen deshalb nicht hier.
+
+| Rang (60 s gleitend) | Hosts | Anfragen im Lauf | in 60 s gleitend | gleichzeitig |
+|---|---|---|---|---|
+| 1 | **38** | **2 772** | **464** | **13** |
+| 2 | 1 | nicht übermittelt | **314** | 2 |
+| 4 | nicht übermittelt | **2 346** | nicht übermittelt | nicht übermittelt |
+
+**Was daraus folgt [A aus M]:**
+
+- **Höchste Last je Adresse:** 464 Anfragen in 60 s an eine Adresse mit 38 Hosts, rund dreimal so viel wie in A13 (147 bei 23 Hosts, nur Nachprobe). Jetzt zählen alle Schritte des Laufs, und mehr Hosts liegen auf der Adresse.
+- **Rang 2 ist ein einzelner Host** mit 314 Anfragen in 60 s bei nur 2 gleichzeitig. 2 gleichzeitig ohne Abstand passt zur Prüfung der Kacheln (`display_policy` mit `probe=False`: 2 Verbindungen, `min_interval_s` 0) [A, die Arten aus `zaehlung.txt` lagen nicht vor]. Die Gruppierung nach F1–F12 ändert hier nichts: Der Host hat schon heute 2 Plätze.
+- **Grenze der Adresse allein reicht nicht:** Für Rang 1 senkt sie die 13 gleichzeitigen auf 2, aber nicht das Tempo; mit kurzen Antworten schaffen 2 Verbindungen ohne Abstand weiter Hunderte Anfragen in der Minute. Daraus folgt F13 (§7b).
+- **CDN und Shared Hosting (Otto, 07.12.2026):** Unter den geteilten Adressen liegen auch S3-Buckets und GitHub Pages. S3-Buckets haben eine eigene Zeile in `hosts.yaml` und werden nach §3.3 nicht gruppiert; GitHub Pages ist ein CDN und wird nur langsamer. **Keine Ausnahme nötig;** `address_separate` bleibt leer.
 
 ## 7. Fragen
 
@@ -394,6 +407,12 @@ Nach meiner Lesart ja: Die Auflösung läuft durch `earthx.gateway.resolve_host`
 1. Nachträge in `adr/0025` §6.2 (Abstand je Host) und `adr/0039` §8.4, mit PR 1 bzw. PR 2 **(Empfehlung)**
 2. Eigenes ADR 0044 „Takt je Adresse“ vor PR 1
 
+**F13 — Mindestabstand für gelistete Hosts ohne eigene Zeile in `hosts.yaml`?** (neu nach §6a, Rechnung und Quellen in §7b)
+1. 1 s je Host und damit je Adresse (F3) in **allen Schritten des Harvest-Laufs**: Probe, Prüfung der Kacheln, Probeanfrage und Nachprobe, Linkprüfung, Dateiprüfung. Neu ist das nur für die Prüfung (heute 0 s); die anderen haben schon 1 s. Die Kachelroute der Nutzer bleibt ohne Abstand und hält nur die Plätze (2 je Adresse); die Abfrage hat schon 1 s. Budget unverändert. In PR 2 **(Empfehlung)**
+2. Wie 1, auch für die Kachelroute (eine Kartenansicht mit 12–20 Kacheln bräuchte 12–20 s)
+3. Kein Mindestabstand, nur die Plätze (Stand nach F1–F12)
+4. Ein größerer Abstand wie die Vorgaben von Nutch (5 s) oder Heritrix (mindestens 3 s): Rang 1 bräuchte 2,3 bzw. 3,9 h, also 3 bzw. 4 Läufe
+
 ## 7a. Antworten Otto (05.12.2026)
 
 - **F1–F12 = 1** (jeweils die Empfehlung). Damit gilt §3 wie geschrieben; die Schnitte und Modelle aus §4 bleiben.
@@ -401,6 +420,38 @@ Nach meiner Lesart ja: Die Auflösung läuft durch `earthx.gateway.resolve_host`
 - **F9:** Die Auflösung im Zählblock über `gateway.resolve_host` ist freigegeben.
 - **NUTCH-1713:** von Otto geprüft, in §2 eingetragen.
 - **Zählung:** Otto lässt nach dem Harvest am 05.12.2026 den Block `takt-adresse-zaehlung` laufen; die Zahlen kommen in §6a.
+
+## 7b. F13: Rechnung und Stand der Technik
+
+### 7b.1 Dauer des Anzeige-Laufs mit 1 s [A aus M]
+
+`gateway` hält den Abstand von Start zu Start (`_space`). Mit 1 s je Adresse gehen höchstens 60 Anfragen in der Minute an eine Adresse; antwortet sie langsamer als 1 s, bestimmt in der Probe (1 Verbindung) die Antwortzeit das Tempo.
+
+| Gruppe | Anfragen im Lauf | heute in 60 s | mit 1 s in 60 s | Dauer mit 1 s (Untergrenze) | Anteil am Budget (60 min) |
+|---|---|---|---|---|---|
+| Rang 1 (38 Hosts) | 2 772 | 464 | ≤ 60 | 2 772 s ≈ **46 min** | 77 % |
+| Rang 4 | 2 346 | — | ≤ 60 | 2 346 s ≈ **39 min** | 65 % |
+| Rang 2 (1 Host) | nicht übermittelt | 314 | ≤ 60 | Anfragen im Lauf × 1 s | — |
+
+- **Ein Lauf reicht für beide Gruppen,** solange die Antworten im Mittel unter 1 s bleiben. Bei 1,3 s im Mittel bräuchte Rang 1 rund 60 min und erreicht das Ende des Budgets.
+- **Was nicht fertig wird, wartet:** Nach dem Ende des Budgets startet der Lauf keinen Block mehr (`display_run.py`, Prüfung von `deadline` vor jedem Block) [P]; die übrigen bleiben fällig und kommen im nächsten Lauf. Ob sie dabei als „ohne Antwort“ für den Schutz je Host zählen, prüft PR 2 im Code und im Test; sie dürfen es nicht.
+- **Der Anzeige-Lauf wird länger:** Er läuft parallel über alle Adressen, seine Dauer bestimmt die größte Gruppe, also künftig rund 46–60 min statt der heutigen Dauer [A]. Der Harvest-Lauf auf dem Server (Timer 20:15 UTC, M6-10) verträgt das; `budget_minutes` deckelt ihn.
+
+### 7b.2 Muss das Budget angepasst werden?
+
+**Nein [A, P].** `display_queue.host_cap` rechnet schon heute mit mindestens 1 s je Anfrage (`PROBE_INTERVAL_S`) und 8 Anfragen je Eintrag: 3 600 s ÷ 8 s = 450 Einträge je Host und Lauf. Nach F6 = 1 gilt dieselbe Formel je Adresse. Mit 1 s Abstand stimmt die Annahme der Formel dann auch für die Prüfung; bisher war sie dort zu vorsichtig. `budget_minutes` 60 und `max_per_host` 500 bleiben. Es gibt keinen Puffer: Eine Adresse mit vollen 450 Einträgen füllt das Budget genau. Endet der Lauf regelmäßig am Budget, ist `budget_minutes` der Hebel (Otto); heute ist das nicht nötig.
+
+### 7b.3 Stand der Technik
+
+| Werkzeug | Vorgabe für den Abstand | Stand | Quelle |
+|---|---|---|---|
+| Apache Nutch | `fetcher.server.delay` **5,0 s** zwischen zwei Anfragen an denselben Server („might get overridden by a Crawl-Delay“, gilt bei `fetcher.threads.per.queue` = 1); `fetcher.server.min.delay` 0 s bei mehr Threads je Warteschlange | geprüft [S], 07.12.2026 | `apache/nutch` master, `conf/nutch-default.xml` |
+| Scrapy | `DOWNLOAD_DELAY` Vorgabe **0** („Minimum seconds to wait between 2 consecutive requests to the same domain“, zufällig gestreut durch `RANDOMIZE_DOWNLOAD_DELAY`); `CONCURRENT_REQUESTS_PER_DOMAIN` 8; AutoThrottle startet mit 5 s und zielt auf 1 Anfrage zugleich je Website (`AUTOTHROTTLE_TARGET_CONCURRENCY` 1,0); die Doku rät, erst die Verbindungen auf 1 zu senken und dann den Abstand zu erhöhen | geprüft [S], Fassung 2.13.0, 07.12.2026 | `scrapy/scrapy` 2.13.0, `docs/topics/settings.rst`, `docs/topics/autothrottle.rst` |
+| Heritrix 3 | im Standardprofil `delayFactor` 5,0 (fünfmal die Dauer der letzten Anfrage), `minDelayMs` **3 000**, `maxDelayMs` 30 000, `Crawl-delay` bis 300 s | geprüft [S], 07.12.2026 (Werte als Kommentar der Vorgaben im Profil) | `internetarchive/heritrix3` master, `engine/src/main/resources/org/archive/crawler/restlet/profile-crawler-beans.cxml` |
+| RFC 9309 | regelt `Crawl-delay` nicht; `gateway` liest ihn trotzdem (bis 30 s) | Vorwissen, nicht abgerufen | RFC 9309 |
+| Plattform heute | 1 s je Host für Probe, Linkprüfung, Dateiprüfung, Abfrage, Vektor-Download (`adr/0025` §6.2, A4, A13); 0,25 s für den Pyramidenbau (Fair Use der FSDI) | [P] | `display_run.py`, `linkcheck.py`, `propose.py`, `gateway/pacer.py` |
+
+**Einordnung [A]:** 1 s liegt unter den Vorgaben von Nutch (5 s) und Heritrix (≥ 3 s), die für breites Crawling ganzer Websites gedacht sind, und über Scrapys 0. Für die Plattform ist 1 s der Wert, den alle anderen Schritte schon halten; die Prüfung ist die Ausnahme. Mit 1 s je Adresse (F3) bekommt ein Server mit 38 Hosts zusammen dieselbe Last wie ein Host. Ein größerer Abstand (Option 4) verteilt Rang 1 auf mehrere Läufe, ohne dass ein Anbieter das verlangt hat; wer mehr will, sagt es per `Crawl-delay` oder `429`, und beides hält `gateway` schon ein.
 
 ## 8. Risiken [A]
 
