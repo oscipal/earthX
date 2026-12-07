@@ -213,6 +213,8 @@ class HarvestResult:
     failure_waited_s: float = 0.0
     #: How many finds the run derived again at its end because a collective page changed their link (Otto, 21.11.2026).
     links_settled: int = 0
+    #: How many finds the run derived again at its end because another extractor version had judged them (A12f).
+    outdated_settled: int = 0
     #: A CKAN pass over several runs (Otto, 18./19.11.2026): how many packages it had read when this run went on with
     #: it, and how many when this one stopped before the pass was through (the next run goes on after the last key).
     resumed_at: int | None = None
@@ -250,6 +252,8 @@ class _Run:
     touched: set[str] = field(default_factory=set)
     #: How many finds :func:`_settle` derived again because a collective page changed their link.
     links_settled: int = 0
+    #: How many finds :func:`_settle` derived again because another extractor version had judged them.
+    outdated_settled: int = 0
 
 
 def _retry_after_s(value: str | None, now: datetime) -> float | None:
@@ -576,11 +580,18 @@ def _build_index(run: _Run) -> None:
 
 
 def _settle(run: _Run) -> None:
-    """The end of a run: finds whose link does not fit the collective pages of the source as they stand now are derived
-    again from their raw answers, only those. A find another one made a collective page of is one, also if it did not
-    change; so is one whose page stopped being collective. Comparing the stored links with what the index holds, not
-    with what this run did, also mends a run that ended early (Otto, 21.11.2026). Reads no raw answer but the stale
-    ones."""
+    """The end of every run, whether it read its listing to the end or stopped at a budget.
+
+    First the finds another extractor version judged are derived again from their raw answers, without a request (A12f):
+    a pass over several runs reads only its pages, and a source whose pass is always open never ends a run on the
+    incremental path, so a changed rule would reach one page after the other over many runs. After a change of version
+    the first run mends them all; later runs find none.
+
+    Then the finds whose link does not fit the collective pages of the source as they stand now are derived again, only
+    those. A find another one made a collective page of is one, also if it did not change; so is one whose page stopped
+    being collective. Comparing the stored links with what the index holds, not with what this run did, also mends a
+    run that ended early (Otto, 21.11.2026). Reads no raw answer but the outdated and the stale ones."""
+    run.outdated_settled = _reextract(run, outdated_only=True)
     shared = run.index.shared()
     stale = run.index.stale(shared)
     run.shared = shared
@@ -717,6 +728,7 @@ async def run_harvest(
         failures=0 if fetch is None else fetch.failures,
         failure_waited_s=0.0 if fetch is None else fetch.failure_waited_s,
         links_settled=run.links_settled,
+        outdated_settled=run.outdated_settled,
         resumed_at=resumed_at,
         resume_at=None if still_open is None else still_open.read,
         rest_until=rest_until,
@@ -816,6 +828,10 @@ def report(source: SourceConfig, result: HarvestResult) -> str:
         lines.append(
             f"  Link „Source“ neu abgeleitet wegen einer Sammelseite (gleiche Adresse bei mehreren Funden):"
             f" {result.links_settled}"
+        )
+    if result.outdated_settled:
+        lines.append(
+            f"  Fund neu abgeleitet wegen einer neuen Version der Extraktion (ohne Anfrage): {result.outdated_settled}"
         )
     if result.failures:
         lines.append(
