@@ -385,7 +385,7 @@ Spalten: **Stufe** nach Projektplan §1.2; **PRs** geschätzt [A]; **FE** = Fron
 | **M6-16** | Logs ohne Kennungen, Fristen | B | 1 | M6-14 | nein |
 | **M6-17** | Login und Konten im Backend | B | 2 | M6-15 | nein |
 | **M6-17a** | *Nachtrag M6-17a (05.12.2026):* Identity-Provider im Betrieb (= PR 0 aus `adr/0043` §10): Keycloak, Datenbank, Proxy, Firewall, Sicherung, Wächter, Dependabot, Probebetrieb | B | 1 | M6-15 | Theme |
-| **M6-17b** | *Nachtrag M6-17a (05.12.2026):* `identity`, Routen `/account/…`, Jobs am Konto (= PR 1 und PR 2 aus `adr/0043` §10); ersetzt die Zeile M6-17. Offener Punkt (F2 = 2, Otto 05.12.2026): größere Blacklist aus SecLists, auf die Mindestlänge des Realms (12) gefiltert, Quelle, Fassung und Lizenz im Plan | B | 2 | M6-17a | nein |
+| **M6-17b** | *Nachtrag M6-17a (05.12.2026):* `identity`, Routen `/account/…`, Jobs am Konto (= PR 1 und PR 2 aus `adr/0043` §10); ersetzt die Zeile M6-17. Offener Punkt (F2 = 2, Otto 05.12.2026): größere Blacklist aus SecLists, auf die Mindestlänge des Realms (12) gefiltert, Quelle, Fassung und Lizenz im Plan. Offener Punkt (F14 = 1, Otto 07.12.2026): Hinweis an die alte Adresse nach `UPDATE_EMAIL` aus der App. Der Mailversand der App ist ein neuer ausgehender Weg und braucht vorher Ottos Freigabe in `KLAERUNGEN.md` B8; M6-17b legt ihn als Frage mit Optionen vor und baut ihn nicht ohne Freigabe | B | 2 | M6-17a | nein |
 | **M6-18** | Login im Frontend | B | 1 | M6-17 | **ja** |
 | **M5-44** | Registry für Keys, Schloss (`adr/0034` §10) | B | 1 | M6-15 | **ja** |
 | **M5-45** | Ablage der Keys, an Konto gebunden, CSP | B | 2 | M5-44, M6-17 | **ja** |
