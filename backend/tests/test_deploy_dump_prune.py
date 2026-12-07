@@ -230,7 +230,10 @@ def test_a_slash_at_the_end_of_the_folder_changes_no_name_in_the_line(dumps: Dum
 def test_it_reads_the_folder_and_the_names_release_sh_writes() -> None:
     release = RELEASE.read_text(encoding="utf-8")
     assert "STATE=${EARTHX_RELEASE_STATE:-/var/lib/earthx/release}" in release and "DUMPS=$STATE/dumps" in release
-    assert 'file="$DUMPS/$(date -u +%Y%m%dT%H%M%SZ)_$commit' in release and "partial=$file.partial" in release
+    # M6-17a F5, F12: dump() writes into $DUMPS, or into $AUTH_DUMPS for Keycloak's database, the folder of the
+    # second call of this script.
+    assert "folder=$DUMPS" in release and "AUTH_DUMPS=$DUMPS/keycloak" in release and "folder=$AUTH_DUMPS" in release
+    assert 'file="$folder/$(date -u +%Y%m%dT%H%M%SZ)_$commit' in release and "partial=$file.partial" in release
     assert "KEEP_DUMPS=2" in release
     script = SCRIPT.read_text(encoding="utf-8")
     assert "DUMPS=${EARTHX_DUMPS:-/var/lib/earthx/release/dumps}" in script and "KEEP_COUNT=2" in script
