@@ -1188,24 +1188,43 @@ const setOpacityOf = (map: MapLibreMap, lyrId: string, placed: PlacedOverlay, op
   }
 };
 
+// How far from a click a feature still counts as hit, in pixels of the screen (the half side of the box the map is asked about). Points and
+// lines are thin, so they get more reach, and on a touch screen more again; an area keeps what it had, so that a click beside it hits nothing.
+export const CLICK_REACH = { area: 3, mouse: 5, touch: 22 } as const;
+
+const touchScreen = (): boolean => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+
+const boxAround = (point: { x: number; y: number }, reach: number): [[number, number], [number, number]] => [
+  [point.x - reach, point.y - reach],
+  [point.x + reach, point.y + reach],
+];
+
 // What a click at `point` hits of the vector layers that are shown (A4): the pinned layer and the properties of its topmost feature, in the
-// order the tile wrote them. `null` where there is none.
+// order the tile wrote them. `null` where there is none. A point or a line is found within `CLICK_REACH`; an area, with its outline, only
+// where it is (within `CLICK_REACH.area`). Of several hits the topmost layer answers, as before.
 export function vectorFeatureAt(map: MapLibreMap, point: { x: number; y: number }): { layerId: string; properties: Record<string, unknown> } | null {
-  const ids = [...placedOverlays.values()].filter((p) => p.vector && p.visible).flatMap((p) => p.parts);
+  const shown = [...placedOverlays.values()].filter((p) => p.vector && p.visible);
+  const ids = shown.flatMap((p) => p.parts);
   if (ids.length === 0) return null;
-  // A few pixels round the click, so that a thin line or a point is hit.
-  const box: [[number, number], [number, number]] = [
-    [point.x - CLICK_REACH, point.y - CLICK_REACH],
-    [point.x + CLICK_REACH, point.y + CLICK_REACH],
-  ];
-  const [hit] = map.queryRenderedFeatures(box, { layers: ids });
+  const areaIds = shown.filter((p) => p.vector?.geometry === 'polygon').flatMap((p) => p.parts);
+  const near = boxAround(point, CLICK_REACH.area);
+  let hits: ReturnType<MapLibreMap['queryRenderedFeatures']>;
+  if (areaIds.length === ids.length) {
+    hits = map.queryRenderedFeatures(near, { layers: ids });
+  } else {
+    // One question over the wide box keeps the order of the layers; the hits of an area are kept only if the narrow box finds them too.
+    hits = map.queryRenderedFeatures(boxAround(point, touchScreen() ? CLICK_REACH.touch : CLICK_REACH.mouse), { layers: ids });
+    if (areaIds.length > 0) {
+      const key = (f: { layer: { id: string }; properties: unknown }) => `${f.layer.id}\u0000${JSON.stringify(f.properties)}`;
+      const onArea = new Set(map.queryRenderedFeatures(near, { layers: areaIds }).map(key));
+      hits = hits.filter((f) => !areaIds.includes(f.layer.id) || onArea.has(key(f)));
+    }
+  }
+  const [hit] = hits;
   if (!hit) return null;
   const owner = [...placedOverlays.values()].find((p) => p.parts.includes(hit.layer.id));
   return owner ? { layerId: owner.layerId, properties: { ...hit.properties } } : null;
 }
-
-// How far from the click a feature still counts as hit, in pixels of the screen.
-const CLICK_REACH = 3;
 
 // Returns how many overlays the budget left out (`overlayBudgetNote`). `resultsAt`: how many layers of the list lie
 // above "Results" (`store.ts`); none where it is left out, as before NM4-59. `flipId`: the layer "Flip through layers" draws
