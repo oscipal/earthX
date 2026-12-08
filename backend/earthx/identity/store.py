@@ -1,0 +1,302 @@
+"""SQL on the schema `identity` (migration 051; plan §3.2, §3.6, §3.7), over a connection of the role
+`earthx_identity`. Every function takes an open connection and leaves the transaction to the caller, except where a
+step of the way of deletion must be one transaction of its own (:func:`finish_deletion`).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime
+
+from psycopg import AsyncConnection
+
+from earthx.identity.sessions import IDLE, TOUCH_EVERY, Session, digest
+
+AUDIT_DAYS = 90
+# How long the mark of a sent notice to an old address is kept: longer than the realm keeps its events (7 days).
+NOTICE_DAYS = 30
+
+
+@dataclass(frozen=True)
+class Login:
+    state: str
+    nonce: str
+    verifier: str
+    return_to: str
+    action: str | None
+    fresh: bool
+    retried: bool
+
+
+@dataclass(frozen=True)
+class Account:
+    account_id: str
+    subject: str
+    role: str
+    email_verified: bool
+    created_at: datetime
+    last_login_at: datetime
+
+
+# --- Login ------------------------------------------------------------------------------------------------------------
+
+
+async def put_login(conn: AsyncConnection, login_hash: bytes, login: Login, expires_at: datetime) -> None:
+    await conn.execute(
+        "INSERT INTO identity.login (login_hash, state, nonce, verifier, return_to, action, fresh, retried, expires_at)"
+        " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
+        (login_hash, login.state, login.nonce, login.verifier, login.return_to, login.action, login.fresh,
+         login.retried, expires_at),
+    )
+
+
+async def take_login(conn: AsyncConnection, login_hash: bytes) -> Login | None:
+    """The login under way, once: it is gone after this call, whatever the callback then finds."""
+    row = await (
+        await conn.execute(
+            "DELETE FROM identity.login WHERE login_hash = %s"
+            " RETURNING state, nonce, verifier, return_to, action, fresh, retried, expires_at > now()",
+            (login_hash,),
+        )
+    ).fetchone()
+    if row is None or not row[7]:
+        return None
+    return Login(*row[:7])
+
+
+# --- Account and session ----------------------------------------------------------------------------------------------
+
+
+async def sign_in(
+    conn: AsyncConnection, *, account_id: str, issuer: str, subject: str, role: str, email_verified: bool
+) -> tuple[Account, bool] | None:
+    """The account of ``(issuer, subject)``, made at its first login, with role and confirmation set again; ``None`` while
+    it is being deleted. The second value says whether it was made now."""
+    row = await (
+        await conn.execute(
+            "INSERT INTO identity.account (account_id, issuer, subject, role, email_verified)"
+            " VALUES (%s, %s, %s, %s, %s)"
+            " ON CONFLICT (issuer, subject) DO UPDATE"
+            " SET role = excluded.role, email_verified = excluded.email_verified, last_login_at = now()"
+            " WHERE identity.account.state = 'active'"
+            " RETURNING account_id, subject, role, email_verified, created_at, last_login_at, xmax = 0",
+            (account_id, issuer, subject, role, email_verified),
+        )
+    ).fetchone()
+    if row is None:
+        return None
+    return Account(*row[:6]), row[6]
+
+
+async def open_session(
+    conn: AsyncConnection,
+    *,
+    session_hash: bytes,
+    account_id: str,
+    auth_time: datetime,
+    idp_session: str | None,
+    lifetime_days: int,
+) -> None:
+    await conn.execute(
+        "INSERT INTO identity.session (session_hash, account_id, auth_time, idp_session, expires_at)"
+        " VALUES (%s, %s, %s, %s, now() + make_interval(days => %s))",
+        (session_hash, account_id, auth_time, idp_session, lifetime_days),
+    )
+
+
+async def read_session(conn: AsyncConnection, session_hash: bytes) -> Session | None:
+    """The session if it is neither past its end nor idle too long, and its account is active."""
+    row = await (
+        await conn.execute(
+            "SELECT s.session_hash, s.account_id, a.subject, a.role, a.email_verified, s.auth_time, s.last_seen_at,"
+            " s.expires_at FROM identity.session s JOIN identity.account a USING (account_id)"
+            " WHERE s.session_hash = %s AND s.expires_at > now() AND s.last_seen_at > now() - %s"
+            " AND a.state = 'active'",
+            (session_hash, IDLE),
+        )
+    ).fetchone()
+    return Session(*row) if row is not None else None
+
+
+async def touch_session(conn: AsyncConnection, session_hash: bytes) -> None:
+    """Marks the use, at most every :data:`~earthx.identity.sessions.TOUCH_EVERY`, so a page with many calls writes once."""
+    await conn.execute(
+        "UPDATE identity.session SET last_seen_at = now() WHERE session_hash = %s AND last_seen_at < now() - %s",
+        (session_hash, TOUCH_EVERY),
+    )
+
+
+async def close_session(conn: AsyncConnection, session_hash: bytes) -> tuple[str, str | None] | None:
+    """Deletes the session; its account and the session of the IdP, to end that one too (A13)."""
+    row = await (
+        await conn.execute(
+            "DELETE FROM identity.session WHERE session_hash = %s RETURNING account_id, idp_session", (session_hash,)
+        )
+    ).fetchone()
+    return (row[0], row[1]) if row is not None else None
+
+
+async def account(conn: AsyncConnection, account_id: str) -> Account | None:
+    row = await (
+        await conn.execute(
+            "SELECT account_id, subject, role, email_verified, created_at, last_login_at FROM identity.account"
+            " WHERE account_id = %s AND state = 'active'",
+            (account_id,),
+        )
+    ).fetchone()
+    return Account(*row) if row is not None else None
+
+
+async def last_logins(conn: AsyncConnection) -> dict[str, tuple[str, datetime]]:
+    """The internal ID and the last login per `sub`, for the sweep over the users of the IdP (§3.7)."""
+    rows = await (
+        await conn.execute("SELECT subject, account_id, last_login_at FROM identity.account WHERE state = 'active'")
+    ).fetchall()
+    return {subject: (account_id, at) for subject, account_id, at in rows}
+
+
+# --- Audit ------------------------------------------------------------------------------------------------------------
+
+
+async def audit(conn: AsyncConnection, account_id: str, event: str) -> None:
+    await conn.execute("INSERT INTO identity.audit (account_id, event) VALUES (%s, %s)", (account_id, event))
+
+
+async def audit_rows(conn: AsyncConnection, account_id: str) -> list[tuple[datetime, str]]:
+    return list(
+        await (
+            await conn.execute(
+                "SELECT at, event FROM identity.audit WHERE account_id = %s ORDER BY at, audit_id", (account_id,)
+            )
+        ).fetchall()
+    )
+
+
+# --- Deletion (adr/0043 §7.3; plan §3.6) ------------------------------------------------------------------------------
+
+
+async def start_deletion(conn: AsyncConnection, account_id: str) -> str | None:
+    """Step 1: the account takes no request any more and every session of it is gone. Returns its `sub`."""
+    row = await (
+        await conn.execute(
+            "UPDATE identity.account SET state = 'deleting' WHERE account_id = %s RETURNING subject", (account_id,)
+        )
+    ).fetchone()
+    await conn.execute("DELETE FROM identity.session WHERE account_id = %s", (account_id,))
+    return row[0] if row is not None else None
+
+
+async def finish_deletion(conn: AsyncConnection, account_id: str, subject: str) -> None:
+    """Step 3, in one transaction: the audit rows of the account go but one with the hash, the account goes, and the
+    deletion list keeps the hashes and, until the IdP has deleted the user, the `sub`."""
+    async with conn.transaction():
+        await conn.execute("DELETE FROM identity.audit WHERE account_id = %s", (account_id,))
+        await conn.execute(
+            "INSERT INTO identity.audit (account_hash, event) VALUES (%s, 'account_deleted')", (digest(account_id),)
+        )
+        await conn.execute("DELETE FROM identity.account WHERE account_id = %s", (account_id,))
+        await conn.execute(
+            "INSERT INTO identity.deletion (subject_hash, account_hash, idp_subject_pending) VALUES (%s, %s, %s)"
+            " ON CONFLICT (subject_hash) DO UPDATE SET idp_subject_pending = excluded.idp_subject_pending",
+            (digest(subject), digest(account_id), subject),
+        )
+
+
+async def list_deleted_subject(conn: AsyncConnection, subject: str) -> None:
+    """A user of the IdP without an account here that the sweep deleted (dormant): on the list as well, hash only."""
+    await conn.execute(
+        "INSERT INTO identity.deletion (subject_hash) VALUES (%s) ON CONFLICT (subject_hash) DO NOTHING",
+        (digest(subject),),
+    )
+
+
+async def idp_deleted(conn: AsyncConnection, subject: str) -> None:
+    """Step 4 done: the `sub` in clear goes from the list."""
+    await conn.execute(
+        "UPDATE identity.deletion SET idp_subject_pending = NULL WHERE subject_hash = %s", (digest(subject),)
+    )
+
+
+async def pending_idp_deletions(conn: AsyncConnection) -> list[str]:
+    rows = await (
+        await conn.execute("SELECT idp_subject_pending FROM identity.deletion WHERE idp_subject_pending IS NOT NULL")
+    ).fetchall()
+    return [row[0] for row in rows]
+
+
+async def accounts_being_deleted(conn: AsyncConnection) -> list[tuple[str, str]]:
+    rows = await (
+        await conn.execute("SELECT account_id, subject FROM identity.account WHERE state = 'deleting'")
+    ).fetchall()
+    return [(row[0], row[1]) for row in rows]
+
+
+async def deleted_subjects(conn: AsyncConnection, subjects: list[str]) -> set[str]:
+    """Which of ``subjects`` the deletion list names: after a restore they are deleted again (§7.3, A12)."""
+    if not subjects:
+        return set()
+    hashes = {digest(subject): subject for subject in subjects}
+    rows = await (
+        await conn.execute(
+            "SELECT subject_hash FROM identity.deletion WHERE subject_hash = ANY(%s)", (list(hashes),)
+        )
+    ).fetchall()
+    return {hashes[bytes(row[0])] for row in rows}
+
+
+async def accounts_on_the_list(conn: AsyncConnection) -> list[tuple[str, str]]:
+    """Accounts here whose `sub` the deletion list names: a restore brought them back."""
+    rows = await (
+        await conn.execute(
+            "SELECT a.account_id, a.subject FROM identity.account a"
+            " JOIN identity.deletion d ON d.subject_hash = sha256(convert_to(a.subject, 'UTF8'))"
+        )
+    ).fetchall()
+    return [(row[0], row[1]) for row in rows]
+
+
+# --- Notices (I15) ----------------------------------------------------------------------------------------------------
+
+
+async def claim_notice(conn: AsyncConnection, kind: str, key: str) -> bool:
+    """Whether this mail is still to send; marks it as sent. A failed send gives it back (:func:`drop_notice`)."""
+    row = await (
+        await conn.execute(
+            "INSERT INTO identity.notice (kind, key_hash) VALUES (%s, %s) ON CONFLICT DO NOTHING RETURNING 1",
+            (kind, digest(key)),
+        )
+    ).fetchone()
+    return row is not None
+
+
+async def drop_notice(conn: AsyncConnection, kind: str, key: str) -> None:
+    await conn.execute("DELETE FROM identity.notice WHERE kind = %s AND key_hash = %s", (kind, digest(key)))
+
+
+async def warned_at(conn: AsyncConnection, subject: str) -> datetime | None:
+    row = await (
+        await conn.execute(
+            "SELECT sent_at FROM identity.notice WHERE kind = 'dormant_warning' AND key_hash = %s", (digest(subject),)
+        )
+    ).fetchone()
+    return row[0] if row is not None else None
+
+
+# --- Upkeep -----------------------------------------------------------------------------------------------------------
+
+
+async def expire(conn: AsyncConnection) -> dict[str, int]:
+    """Sessions and logins past their end, audit rows over 90 days, marks of old notices (§3.7); counts only."""
+    counts = {}
+    for name, sql, values in (
+        ("sessions", "DELETE FROM identity.session WHERE expires_at <= now() OR last_seen_at <= now() - %s", (IDLE,)),
+        ("logins", "DELETE FROM identity.login WHERE expires_at <= now()", ()),
+        ("audit", "DELETE FROM identity.audit WHERE at < now() - make_interval(days => %s)", (AUDIT_DAYS,)),
+        (
+            "notices",
+            "DELETE FROM identity.notice WHERE kind = 'email_changed' AND sent_at < now() - make_interval(days => %s)",
+            (NOTICE_DAYS,),
+        ),
+    ):
+        counts[name] = (await conn.execute(sql, values)).rowcount
+    return counts
