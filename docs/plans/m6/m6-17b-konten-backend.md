@@ -1,7 +1,7 @@
 # M6-17b — Login und Konten im Backend
 
 **Stand:** 08.12.2026, **Fassung 1: Plan mit Fragen A1–A14, noch nichts gebaut.** Gebaut wird erst nach Ottos Antworten (§9).
-**Aufgabe:** M6-17b = M6-17 PR 1 und PR 2 laut `docs/adr/0043-identitaet-und-konten.md` §10 (Nachtrag §13a). **Stufe B**, höchstens zwei Draft-PRs auf `claude/`-Branches: PR 1 (`identity`) trägt diesen Plan, PR 2 (Jobs am Konto) folgt auf eigenem Branch nach PR 1.
+**Aufgabe:** M6-17b = M6-17 PR 1 und PR 2 laut `docs/adr/0043-identitaet-und-konten.md` §10 (Nachtrag §13a). **Stufe B**, höchstens zwei Draft-PRs auf `claude/`-Branches: PR 1 (`identity`, [#542](https://github.com/oscipal/earthX/pull/542)) trägt diesen Plan, PR 2 (Jobs am Konto) folgt auf eigenem Branch nach PR 1.
 
 **Grundlage:** `adr/0043` (§4.1, §4.6, §5.1, §5.2, §6.2–§6.4, §7.1, §7.3, §7.4, §7.6, §8 T13–T22, §10 Zeilen „M6-17 PR 1“ und „M6-17 PR 2“, §11, §13a); `KLAERUNGEN.md` B8 (Nachtrag 2026-12-03, I13 und I14; Nachtrag 2026-12-05); `architekturplan.md` 3.1, 9, 10; `docs/plans/m6/m6-17a-idp-betrieb.md` (§3, §7a F2, F8, F9, F13, F14, §8); `docs/plans/m6/m6-14-datenschutz.md` (K1–K9, D3, E5, E11); `docs/plans/m6/m6-16-logs-ohne-kennungen.md` §3.4 (Platzhalter `LATER`); `docs/plans/m6/m6-12-oeffentlicher-betrieb.md` §6.4, §7; `deploy/auth/`, `compose.prod.yaml`, `deploy/proxy/Caddyfile`, `.importlinter`, `docs/betrieb.md` §4.2, §9, §12.4, `docs/go-live.md` P7, P8; Code [P]: `backend/earthx/api/processing_route.py`, `backend/earthx/jobs/` (`submit.py`, `queue.py`, `permalinks.py`, `bundles.py`, `cleanup.py`), Migrationen `006`, `012`, `014`, `backend/tests/test_log_canaries.py`, `backend/tests/compose/test_proxy.py`.
 
