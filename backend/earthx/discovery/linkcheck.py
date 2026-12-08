@@ -39,7 +39,7 @@ import psycopg
 from earthx.catalog.datasets import CATALOG_DIR, registry
 from earthx.catalog.entry_files import EntryFileError, read_yaml
 from earthx.catalog.glossary import normalize
-from earthx.catalog.hosts import HostLimit
+from earthx.catalog.hosts import HostLimit, address_separate_of
 from earthx.catalog.link_checks import (
     Applied,
     DueLink,
@@ -56,6 +56,7 @@ from earthx.discovery.harvest import source_policy
 from earthx.discovery.links import is_start_page, url_parts
 from earthx.discovery.source_gateway import open_source_gateway
 from earthx.gateway import (
+    AddressBusy,
     AddressRejected,
     Gateway,
     GatewayError,
@@ -479,7 +480,8 @@ def link_pattern(url: str, identifiers: Sequence[str] = ()) -> str:
 
 def link_policy(allowed: frozenset[str], hosts: Mapping[str, HostLimit], rules: LinkRules) -> Policy:
     """Exactly the hosts in ``allowed``; those of ``hosts.yaml`` with their limits, the others one connection and 1 s
-    apart; ``robots.txt`` obeyed, no exception; a ``429`` not tried again here (the next run comes)."""
+    apart, and hosts without a line share the turn and the places of their address (Takt je Adresse); ``robots.txt``
+    obeyed, no exception; a ``429`` not tried again here (the next run comes)."""
     known = {host: hosts[host] for host in allowed if host in hosts}
     return Policy(
         allowed_hosts=allowed,
@@ -488,6 +490,8 @@ def link_policy(allowed: frozenset[str], hosts: Mapping[str, HostLimit], rules: 
         host_intervals={host: limit.interval_s for host, limit in known.items() if limit.interval_s is not None},
         host_read_timeouts={host: limit.timeout_s for host, limit in known.items() if limit.timeout_s is not None},
         min_interval_s=_DEFAULT_INTERVAL_S,
+        group_by_address=True,
+        address_separate=address_separate_of(hosts),
         obey_robots=True,
         max_redirects=5,
         max_response_bytes=rules.max_page_bytes,
@@ -519,6 +523,9 @@ def _error(error: GatewayError) -> tuple[str, str, int | None]:
         return "failed", "bad_address", None
     if isinstance(error, TooManyRedirects):
         return "failed", "too_many_redirects", None
+    if isinstance(error, AddressBusy):
+        # Before HostResting, which it is a kind of: no answer, and counted for no guard (Takt je Adresse §3.6).
+        return "unchecked", "address_busy", None
     if isinstance(error, HostResting):
         return "unchecked", "host_resting", None
     if isinstance(error, ResponseTooLarge):

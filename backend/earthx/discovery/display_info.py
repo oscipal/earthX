@@ -17,12 +17,14 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import nullcontext
 from dataclasses import dataclass, replace
 
 from earthx.catalog.display import DisplayRules
 from earthx.catalog.display_checks import DueBlock
 from earthx.catalog.display_info import read_info
 from earthx.catalog.display_tiles import TILE_REQUESTS, BlockAddress, Bounds, check_tiles
+from earthx.discovery.display_addresses import Hold
 from earthx.discovery.display_check import Spot, spot_of
 from earthx.discovery.display_fetch import TRANSIENT, Fetch, Unanswered, labelled
 from earthx.discovery.map_capabilities import InfoOffer, capabilities_url, read_wms_info
@@ -127,14 +129,16 @@ async def _ask(block: DueBlock, fetch: Fetch, rules: DisplayRules, max_bytes: in
 
 async def ask_all(
     blocks: Sequence[DueBlock], rules: DisplayRules, fetch: Fetch, max_bytes: int, deadline: float,
-    clock: Callable[[], float], parallel: int,
+    clock: Callable[[], float], parallel: int, hold: Hold | None = None,
 ) -> Mapping[str, InfoStep]:
-    """:func:`ask_visible` for every block until ``deadline``; blocks of one host take their turns in the gateway."""
+    """:func:`ask_visible` for every block until ``deadline``; blocks of one host take their turns in the gateway, and
+    ``hold`` (the place of a block on its host's address, :class:`~earthx.discovery.display_addresses.Places`) is taken
+    before the block takes one of the ``parallel`` places."""
     limit = asyncio.Semaphore(parallel)
     steps: dict[str, InfoStep] = {}
 
     async def one(block: DueBlock) -> None:
-        async with limit:
+        async with hold(block.host) if hold is not None else nullcontext(), limit:
             if clock() >= deadline:
                 return
             try:

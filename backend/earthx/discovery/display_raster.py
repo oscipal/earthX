@@ -28,6 +28,7 @@ from __future__ import annotations
 import asyncio
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import nullcontext
 from datetime import datetime
 from typing import TypeVar
 
@@ -37,6 +38,7 @@ from earthx.catalog.display import DisplayRules
 from earthx.catalog.display_checks import DueBlock
 from earthx.catalog.display_converts import REFUSED, TAKEN, ConvertRow, request_convert, take_convert_outcome
 from earthx.catalog.display_imports import TRANSIENT_IMPORT
+from earthx.discovery.display_addresses import Hold
 from earthx.discovery.display_check import BlockCheck, Verdict
 from earthx.discovery.display_fetch import Fetch, Unanswered
 from earthx.discovery.display_probe import Draft, Note, RasterDraft, head_raster_file
@@ -116,6 +118,7 @@ def raster_verdict(block: DueBlock, found: Draft | Note, row: ConvertRow | None)
 async def head_rasters(
     blocks: Sequence[DueBlock], rows: Mapping[str, ConvertRow], fetch: Fetch, *, rules: DisplayRules, deadline: float,
     clock: Callable[[], float], crawl_delay: Callable[[str], float], max_crawl_delay: float, parallel: int,
+    hold: Hold | None = None,
 ) -> dict[str, Draft | Note]:
     """The ``HEAD`` of each block's file (:func:`~earthx.discovery.display_probe.head_raster_file`), the way and format
     of the block's last job in the answer where the version is that of the job; a block without a job, and a new version,
@@ -124,7 +127,7 @@ async def head_rasters(
     limit = asyncio.Semaphore(parallel)
 
     async def one(block: DueBlock) -> None:
-        async with limit:
+        async with hold(block.host) if hold is not None else nullcontext(), limit:
             if clock() >= deadline:
                 return
             row = rows.get(block.dataset_id)

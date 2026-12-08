@@ -132,9 +132,11 @@ class Group:
     guarded: bool
 
 
-#: Results without an answer that say nothing of the host: a refusal of ``robots.txt`` (the provider's decision) and a
-#: vector block waiting for its import or for the extent of its data (A4: our own backlog, never the source's failure).
-NOT_UNANSWERED = ("robots", "import_pending", "extent_pending", "convert_pending")
+#: Results without an answer that say nothing of the host: a refusal of ``robots.txt`` (the provider's decision), a
+#: vector block waiting for its import or for the extent of its data (A4: our own backlog, never the source's failure),
+#: and a request that waited too long for the turn of the address it shares with other hosts (``address_busy``; Takt je
+#: Adresse §3.6: the host did not rest, it is the address that was busy).
+NOT_UNANSWERED = ("robots", "import_pending", "extent_pending", "convert_pending", "address_busy")
 
 
 def guard_checks(conn: psycopg.Connection, since: datetime, rules: DisplayRules) -> list[Group]:

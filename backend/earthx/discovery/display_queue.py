@@ -12,14 +12,15 @@ recognises and counts only (abort rule 16); an entry of several raster files of 
 
 Order: ``pin``, then the cost of the form (map image, vector file, raster, vector service), the categories in turn, the
 oldest approval first; per profile at most its amount per run, and per host at most what its spacing fits into the
-budget of a run, at most ``max_per_host`` (A3 F10). What is left waits for the next run, without a note. Entries with a block are not here: the step checks
+budget of a run, at most ``max_per_host`` (A3 F10). Hosts that share an address share that amount too, handed out to
+its hosts in turn (Takt je Adresse §3.6). What is left waits for the next run, without a note. Entries with a block are not here: the step checks
 those again by rotation. Only codes and numbers leave this module; never an address or a title.
 """
 
 from __future__ import annotations
 
-from collections import Counter, defaultdict
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections import Counter, defaultdict, deque
+from collections.abc import Collection, Hashable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from typing import Any
@@ -36,7 +37,7 @@ from earthx.discovery.steering import Steering
 from earthx.gateway import host_of
 
 __all__ = ["REQUESTS_PER_ENTRY", "DisplayCandidate", "DisplayQueue", "ListedRow", "build_display_queue", "host_cap",
-           "licence_class_of", "read_rows"]
+           "licence_class_of", "queue_hosts", "read_rows"]
 
 #: The requests a map service costs at first: capabilities, the overview (A3b), three tiles inside, one outside, one
 #: legend, one query of ``GetFeatureInfo`` (A13; Otto 03.12.2026: 8 instead of 7).
@@ -51,6 +52,13 @@ def host_cap(rules: DisplayRules, interval_s: float | None = None, requests: int
     one."""
     spacing = max(PROBE_INTERVAL_S, interval_s or 0.0)
     return max(1, min(rules.max_per_host, int(rules.budget_minutes * 60 / (requests * spacing))))
+
+
+def queue_hosts(rows: Iterable[ListedRow], blocked_hosts: Collection[str] = ()) -> frozenset[str]:
+    """The hosts of the resources of the entries that have no block yet, but not those ``blocked.yaml`` names: the hosts
+    a run may plan by address before it knows which entries it takes (a superset, resolved once per run)."""
+    found = {_host(r.get("href")) for row in rows if not row.has_block for r in row.resources}
+    return frozenset(host for host in found if host is not None and host not in blocked_hosts)
 
 
 @dataclass(frozen=True, slots=True)
@@ -287,6 +295,30 @@ def _in_turn(candidates: Sequence[DisplayCandidate]) -> list[DisplayCandidate]:
     return ordered
 
 
+def _in_turn_of_hosts(
+    ordered: Sequence[DisplayCandidate], address_of: Mapping[str, Hashable | None]
+) -> list[DisplayCandidate]:
+    """``ordered`` with the entries of each address handed out to its hosts in turn: the places the address's entries
+    hold in the order stay, the entries on them change, so that the first host of the order does not take the whole
+    amount of the address (Takt je Adresse §3.6)."""
+    places: dict[Hashable, list[int]] = defaultdict(list)
+    for index, candidate in enumerate(ordered):
+        if (group := address_of.get(_host(candidate.resource.get("href") if candidate.resource else None) or "")) is not None:
+            places[group].append(index)
+    result = list(ordered)
+    for positions in places.values():
+        by_host: dict[str, deque[DisplayCandidate]] = {}
+        for index in positions:
+            candidate = ordered[index]
+            by_host.setdefault(_host(candidate.resource.get("href")) or "", deque()).append(candidate)  # type: ignore[union-attr]
+        turn: list[DisplayCandidate] = []
+        while any(by_host.values()):
+            turn += [queue.popleft() for queue in by_host.values() if queue]
+        for index, candidate in zip(positions, turn, strict=True):
+            result[index] = candidate
+    return result
+
+
 def build_display_queue(
     rows: Iterable[ListedRow],
     *,
@@ -299,10 +331,13 @@ def build_display_queue(
     now: datetime,
     host_intervals: Mapping[str, float] | None = None,
     robots_known: Collection[str] = (),
+    address_of: Mapping[str, Hashable | None] | None = None,
 ) -> DisplayQueue:
     """The queue of one run from the published entries (:func:`read_rows`); ``host_intervals`` are the spacings of
     ``hosts.yaml``, for the amount per host; ``robots_known`` the hosts whose robots.txt is still the one that refused
-    (A3b F17): an entry it refused stops there (``robots_known``)."""
+    (A3b F17): an entry it refused stops there (``robots_known``). ``address_of`` names the address each host
+    shares with others (``None``: it stands alone): the hosts of one address together take what fits into the budget
+    at the spacing of one host (:func:`host_cap`), as the gateway lets them send no more than one host would."""
     queue = DisplayQueue()
     ready: list[DisplayCandidate] = []
     for row in rows:
@@ -319,13 +354,21 @@ def build_display_queue(
     first = [by_id.pop(i) for i in steering.pin if i in by_id]
     taken: Counter[str] = Counter()
     per_host: Counter[str] = Counter()
+    per_address: Counter[Hashable] = Counter()
     intervals = host_intervals or {}
-    for candidate in first + _in_turn(list(by_id.values())):
+    groups = address_of or {}
+    rest = _in_turn(list(by_id.values()))
+    ordered = first + (_in_turn_of_hosts(rest, groups) if groups else rest)  # a pinned entry keeps its place
+    for candidate in ordered:
         host = _host(candidate.resource.get("href") if candidate.resource else None) or ""
+        group = groups.get(host)
         if (taken[candidate.profile.name] < candidate.profile.per_run
-                and per_host[host] < host_cap(rules, intervals.get(host))):
+                and per_host[host] < host_cap(rules, intervals.get(host))
+                and (group is None or per_address[group] < host_cap(rules))):
             taken[candidate.profile.name] += 1
             per_host[host] += 1
+            if group is not None:
+                per_address[group] += 1
             queue.due.append(candidate)
         else:
             queue.later.append(candidate)

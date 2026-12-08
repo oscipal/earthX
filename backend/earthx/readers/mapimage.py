@@ -14,10 +14,11 @@ Nothing of a tile, its address or the path of a WMTS tile is logged.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 
 from earthx.gateway import (
+    AddressBusy,
     Gateway,
     GatewayError,
     HostResting,
@@ -78,13 +79,18 @@ def map_image_policy(
     connections: Mapping[str, int] | None = None,
     intervals: Mapping[str, float] | None = None,
     read_timeouts: Mapping[str, float] | None = None,
+    address_separate: Iterable[str] = (),
     max_bytes: int = MAX_IMAGE_BYTES,
     read_timeout_s: float = TILE_READ_TIMEOUT_S,
 ) -> Policy:
-    """Exactly ``hosts``; two connections per host and no spacing unless ``hosts.yaml`` says otherwise. The query of a
-    click asks for a smaller answer and a shorter read (A13 §4.2): ``max_bytes`` and ``read_timeout_s``."""
+    """Exactly ``hosts``; two connections per host and no spacing unless ``hosts.yaml`` says otherwise (F13 = 1: the
+    tiles of a user stay unspaced). A host without a line in ``hosts.yaml`` (``connections`` holds them all) and not in
+    ``address_separate`` shares the places of its address with the others of it (Takt je Adresse). The query of a click
+    asks for a smaller answer and a shorter read (A13 §4.2): ``max_bytes`` and ``read_timeout_s``."""
     return Policy(
         allowed_hosts=hosts,
+        group_by_address=True,
+        address_separate=frozenset(connections or ()) | frozenset(address_separate),
         max_connections_per_host=2,
         host_connections={h: n for h, n in (connections or {}).items() if h in hosts},
         host_intervals={h: s for h, s in (intervals or {}).items() if h in hosts},
@@ -102,6 +108,8 @@ def map_image_policy(
 def _reason(error: GatewayError) -> str:
     if isinstance(error, RobotsDisallowed):
         return "robots"
+    if isinstance(error, AddressBusy):
+        return "address_busy"
     if isinstance(error, HostResting):
         return "host_resting"
     if isinstance(error, ResponseTooLarge):

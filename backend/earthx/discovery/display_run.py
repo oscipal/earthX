@@ -42,7 +42,7 @@ import random
 import sys
 import time
 from collections import Counter
-from collections.abc import AsyncIterator, Callable, Collection, Mapping, Sequence
+from collections.abc import AsyncIterator, Callable, Collection, Hashable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime
@@ -88,11 +88,12 @@ from earthx.catalog.display_profiles import DisplayProfile, read_display_profile
 from earthx.catalog.display_store import grant_of_ref
 from earthx.catalog.display_tiles import BlockAddress, extent_mismatch
 from earthx.catalog.entry_files import EntryFileError
-from earthx.catalog.hosts import HostLimit
+from earthx.catalog.hosts import HostLimit, address_separate_of
 from earthx.catalog.licences import LicenceTerm, load_licences
 from earthx.catalog.listed import BlockRule, BlockScope, load_blocked
 from earthx.catalog.registry import ConfigError
 from earthx.catalog.sources import read_sources
+from earthx.discovery.display_addresses import AddressPlans, places_of
 from earthx.discovery.display_check import BlockCheck, Spot, Verdict, check_block
 from earthx.discovery.display_fetch import REQUEST_KIND, TRANSIENT, Answer, Fetch, Unanswered, labelled
 from earthx.discovery.display_info import REQUESTS_PER_BLOCK, InfoProbe, InfoStep, ask_all, probe_info
@@ -103,6 +104,7 @@ from earthx.discovery.display_queue import (
     build_display_queue,
     host_cap,
     licence_class_of,
+    queue_hosts,
     read_rows,
 )
 from earthx.discovery.display_raster import by_size, check_rasters, head_rasters, size_class
@@ -113,6 +115,7 @@ from earthx.discovery.map_capabilities import InfoOffer
 from earthx.discovery.source_gateway import open_source_gateway
 from earthx.discovery.steering import Steering, load_steering
 from earthx.gateway import (
+    AddressBusy,
     Gateway,
     GatewayError,
     HostResting,
@@ -141,6 +144,9 @@ def _reason(error: GatewayError) -> str:
     if type(error) is UrlRejected and error.host:
         # The first hop is the source's own host, which the policy allows: this is a redirect elsewhere (Otto 01.12.2026).
         return "redirect_offhost"
+    if isinstance(error, AddressBusy):
+        # Before HostResting, which it is a kind of: the host does not rest, the address was busy (Takt je Adresse §3.6).
+        return "address_busy"
     if isinstance(error, HostResting):
         return "host_resting"
     if isinstance(error, UpstreamUnreachable):
@@ -221,16 +227,23 @@ def gateway_fetch(gateway: Gateway, kind: str) -> Fetch:
 
 
 def display_policy(allowed: frozenset[str], hosts: Mapping[str, HostLimit], *, probe: bool, max_bytes: int) -> Policy:
-    """Exactly ``allowed``; tiles two connections per host without spacing, probes one connection 1 s apart; a line of
-    ``hosts.yaml`` overrides; ``robots.txt`` obeyed; a ``429`` not tried again (the next run comes)."""
+    """Exactly ``allowed``; tiles two connections per host, probes one; every step 1 s apart (Takt je Adresse F13 = 1, a
+    host without a line in ``hosts.yaml`` keeps that spacing for its address too); a line of ``hosts.yaml`` overrides,
+    and a line without ``interval_s`` leaves the check of the tiles unspaced as before; ``robots.txt`` obeyed; a ``429``
+    not tried again (the next run comes)."""
     known = {host: hosts[host] for host in allowed if host in hosts}
+    intervals = {host: limit.interval_s for host, limit in known.items() if limit.interval_s is not None}
+    if not probe:
+        intervals |= {host: 0.0 for host, limit in known.items() if limit.interval_s is None}
     return Policy(
         allowed_hosts=allowed,
         max_connections_per_host=1 if probe else 2,
         host_connections={host: limit.connections for host, limit in known.items()},
-        host_intervals={host: limit.interval_s for host, limit in known.items() if limit.interval_s is not None},
+        host_intervals=intervals,
         host_read_timeouts={host: limit.timeout_s for host, limit in known.items() if limit.timeout_s is not None},
-        min_interval_s=1.0 if probe else 0.0,
+        min_interval_s=1.0,
+        group_by_address=True,
+        address_separate=address_separate_of(hosts),
         obey_robots=True,
         max_redirects=3,
         max_response_bytes=max_bytes,
@@ -374,19 +387,21 @@ def _host(url: object) -> str:
 async def _probe_all(
     due: Sequence[DisplayCandidate], open_gateway: OpenGateway, hosts: Mapping[str, HostLimit], deadline: float,
     clock: Callable[[], float], max_crawl_delay: float, refused: dict[str, str] | None = None,
-    rules: DisplayRules | None = None,
+    rules: DisplayRules | None = None, plans: AddressPlans | None = None,
 ) -> list[tuple[DisplayCandidate, Draft | Note]]:
     if not due:
         return []
     allowed = frozenset(_host(c.resource.get("href")) for c in due if c.resource is not None)
     biggest = max(c.profile.max_bytes for c in due)
     results: list[tuple[DisplayCandidate, Draft | Note]] = []
-    async with open_gateway(display_policy(allowed, hosts, probe=True, max_bytes=biggest)) as gateway:
+    policy = display_policy(allowed, hosts, probe=True, max_bytes=biggest)
+    async with open_gateway(policy) as gateway:
         fetch = gateway_fetch(gateway, "capabilities")
         limit = asyncio.Semaphore(PARALLEL)
+        _, places = await places_of(plans, gateway, allowed, policy.max_connections_per_host)
 
         async def one(candidate: DisplayCandidate) -> None:
-            async with limit:
+            async with places.hold(_host(candidate.resource.get("href")) if candidate.resource else ""), limit:
                 if clock() >= deadline or candidate.resource is None:
                     return
                 try:
@@ -422,6 +437,7 @@ def _note_refusal(refused: dict[str, str] | None, gateway: object, host: str, fo
 async def _check_all(
     blocks: Sequence[DueBlock], deep: frozenset[str], rules: DisplayRules, open_gateway: OpenGateway,
     hosts: Mapping[str, HostLimit], deadline: float, clock: Callable[[], float], refused: dict[str, str] | None = None,
+    plans: AddressPlans | None = None,
 ) -> dict[str, BlockCheck]:
     """The check of every block; one whose tile host asks for a Crawl-delay above ``max_crawl_delay`` fails it (F11),
     so it is never stacked and a visible one is hidden."""
@@ -436,9 +452,10 @@ async def _check_all(
     async with open_gateway(policy) as gateway:
         fetch = gateway_fetch(gateway, "tile")
         limit = asyncio.Semaphore(PARALLEL)
+        _, places = await places_of(plans, gateway, allowed, policy.max_connections_per_host)
 
         async def one(block: DueBlock) -> None:
-            async with limit:
+            async with places.hold(block.host), limit:
                 if clock() >= deadline:
                     return
                 assert block.bounds is not None
@@ -459,6 +476,7 @@ async def _check_all(
 async def _head_all(
     blocks: Sequence[DueBlock], profiles: Mapping[str, DisplayProfile], rules: DisplayRules,
     open_gateway: OpenGateway, hosts: Mapping[str, HostLimit], deadline: float, clock: Callable[[], float],
+    plans: AddressPlans | None = None,
 ) -> dict[str, Draft | Note]:
     """The ``HEAD`` of the files of the due vector blocks, one connection per host 1 s apart like a probe (A4)."""
     profile = profiles.get("vector-file")
@@ -466,15 +484,16 @@ async def _head_all(
         return {}
     policy = display_policy(frozenset(b.host for b in blocks), hosts, probe=True, max_bytes=profile.max_bytes)
     async with open_gateway(policy) as gateway:
+        _, places = await places_of(plans, gateway, policy.allowed_hosts, policy.max_connections_per_host)
         return await head_vectors(blocks, profile, gateway_fetch(gateway, "file"), deadline=deadline, clock=clock,
                                   crawl_delay=lambda host: _crawl_delay(gateway, host),
-                                  max_crawl_delay=rules.max_crawl_delay, parallel=PARALLEL)
+                                  max_crawl_delay=rules.max_crawl_delay, parallel=PARALLEL, hold=places.hold)
 
 
 async def _head_raster_all(
     blocks: Sequence[DueBlock], rows: Mapping[str, ConvertRow], profiles: Mapping[str, DisplayProfile],
     rules: DisplayRules, open_gateway: OpenGateway, hosts: Mapping[str, HostLimit], deadline: float,
-    clock: Callable[[], float],
+    clock: Callable[[], float], plans: AddressPlans | None = None,
 ) -> dict[str, Draft | Note]:
     """The ``HEAD`` of the files of the due raster blocks, one connection per host 1 s apart like a probe (A14 §5.4)."""
     profile = profiles.get("raster-file")
@@ -482,14 +501,16 @@ async def _head_raster_all(
         return {}
     policy = display_policy(frozenset(b.host for b in blocks), hosts, probe=True, max_bytes=profile.max_bytes)
     async with open_gateway(policy) as gateway:
+        _, places = await places_of(plans, gateway, policy.allowed_hosts, policy.max_connections_per_host)
         return await head_rasters(blocks, rows, labelled("file", gateway_fetch(gateway, "file")), rules=rules,
                                   deadline=deadline, clock=clock, crawl_delay=lambda host: _crawl_delay(gateway, host),
-                                  max_crawl_delay=rules.max_crawl_delay, parallel=PARALLEL)
+                                  max_crawl_delay=rules.max_crawl_delay, parallel=PARALLEL, hold=places.hold)
 
 
 async def _info_all(
     asks: Sequence[tuple[DueBlock, Spot]], visits: Sequence[DueBlock], rules: DisplayRules, capabilities_bytes: int,
     open_gateway: OpenGateway, hosts: Mapping[str, HostLimit], deadline: float, clock: Callable[[], float],
+    plans: AddressPlans | None = None,
 ) -> tuple[dict[str, InfoProbe], Mapping[str, InfoStep]]:
     """The query of ``GetFeatureInfo`` (A13): the request for each block of ``asks`` at its place, and the step of
     :func:`~earthx.discovery.display_info.ask_all` for each block of ``visits``; one connection per host, 1 s apart."""
@@ -502,9 +523,10 @@ async def _info_all(
     async with open_gateway(policy) as gateway:
         fetch = gateway_fetch(gateway, "info")
         limit = asyncio.Semaphore(PARALLEL)
+        _, places = await places_of(plans, gateway, policy.allowed_hosts, policy.max_connections_per_host)
 
         async def one(block: DueBlock, spot: Spot) -> None:
-            async with limit:
+            async with places.hold(block.host), limit:
                 if clock() >= deadline:
                     return
                 try:
@@ -513,7 +535,7 @@ async def _info_all(
                     probes[block.dataset_id] = InfoProbe("unchecked", "info_error")
 
         await asyncio.gather(*(one(block, spot) for block, spot in asks))
-        steps = await ask_all(visits, rules, fetch, capabilities_bytes, deadline, clock, PARALLEL)
+        steps = await ask_all(visits, rules, fetch, capabilities_bytes, deadline, clock, PARALLEL, hold=places.hold)
     return probes, steps
 
 
@@ -538,6 +560,7 @@ def _info_fresh(
     conn: psycopg.Connection, run: DisplayRun, blocks: Sequence[DueBlock], checks: Mapping[str, BlockCheck],
     terms: Mapping[str, LicenceTerm], rules: DisplayRules, capabilities_bytes: int, open_gateway: OpenGateway,
     hosts: Mapping[str, HostLimit], deadline: float, clock: Callable[[], float], at: datetime,
+    plans: AddressPlans | None = None,
 ) -> None:
     """The request of ``GetFeatureInfo`` for each block that passed its check this run with a place to ask at, that has
     the offer of its capabilities and was not asked yet (A13 §6); K5 has no query (F1)."""
@@ -545,7 +568,7 @@ def _info_fresh(
             if (check := checks.get(block.dataset_id)) is not None and check.spot is not None
             and check.verdict.outcome == "passed" and block.address.kind is DisplayKind.MAP_WMS
             and block.address.info_endpoint is not None and block.info_state is None and block.tier == "display"]
-    probes, _ = asyncio.run(_info_all(asks, [], rules, capabilities_bytes, open_gateway, hosts, deadline, clock))
+    probes, _ = asyncio.run(_info_all(asks, [], rules, capabilities_bytes, open_gateway, hosts, deadline, clock, plans))
     items = {}
     for block, _spot in asks:
         if (probe := probes.get(block.dataset_id)) is None:
@@ -562,24 +585,33 @@ def _info_fresh(
 def _info_recheck(
     conn: psycopg.Connection, run: DisplayRun, profiles: Mapping[str, DisplayProfile], terms: Mapping[str, LicenceTerm],
     rules: DisplayRules, blocked_hosts: Collection[str], open_gateway: OpenGateway, hosts: Mapping[str, HostLimit],
-    deadline: float, clock: Callable[[], float], at: datetime, limit: int | None,
+    deadline: float, clock: Callable[[], float], at: datetime, limit: int | None, plans: AddressPlans | None = None,
 ) -> None:
     """The step ``info`` (A13 §2.4, F9): the visible WMS blocks not asked for ``recheck_days`` read ``GetFeatureInfo``
     from their capabilities again and are asked once; at most ``info_per_run`` blocks, ``limit`` where the run is
-    lowered, and per host as many as fit into the budget at its spacing."""
+    lowered, and per host as many as fit into the budget at its spacing, and the hosts of one address together as many
+    as fit for one host (Takt je Adresse §3.6)."""
     profile = profiles.get("map-wms")
     if profile is None:
         return
+    plans = plans if plans is not None else AddressPlans()
+    due = list(due_info_blocks(conn, rules, at, blocked_hosts=blocked_hosts))
+    asyncio.run(_plan_addresses(plans, {block.host for block in due}, open_gateway, hosts))
     taken: list[DueBlock] = []
     per_host: Counter[str] = Counter()
-    for block in due_info_blocks(conn, rules, at, blocked_hosts=blocked_hosts):
+    per_address: Counter[Hashable] = Counter()
+    for block in due:
         spacing = hosts[block.host].interval_s if block.host in hosts else None
+        group = plans.group_of(block.host)
         if len(taken) >= min(rules.info_per_run, limit or rules.info_per_run) \
-                or per_host[block.host] >= host_cap(rules, spacing, REQUESTS_PER_BLOCK):
+                or per_host[block.host] >= host_cap(rules, spacing, REQUESTS_PER_BLOCK) \
+                or (group is not None and per_address[group] >= host_cap(rules, None, REQUESTS_PER_BLOCK)):
             continue
         per_host[block.host] += 1
+        if group is not None:
+            per_address[group] += 1
         taken.append(block)
-    _, steps = asyncio.run(_info_all([], taken, rules, profile.max_bytes, open_gateway, hosts, deadline, clock))
+    _, steps = asyncio.run(_info_all([], taken, rules, profile.max_bytes, open_gateway, hosts, deadline, clock, plans))
     items = {}
     for block in taken:
         if (step := steps.get(block.dataset_id)) is None:
@@ -595,6 +627,17 @@ def _info_recheck(
             state = step.probe.state if step.probe is not None and step.probe.state in ("offered", "failed") else None
             items[block.dataset_id] = (step.offer.endpoint, step.offer.layers, step.offer.format, state)
     record_info(conn, items, at)
+
+
+async def _plan_addresses(
+    plans: AddressPlans, names: Collection[str], open_gateway: OpenGateway, hosts: Mapping[str, HostLimit]
+) -> None:
+    """Ask for the address of each of ``names`` not asked yet in this run: one resolution per host, nothing sent (§3.9)."""
+    todo = sorted(set(names) - plans.groups().keys())
+    if not todo:
+        return
+    async with open_gateway(display_policy(frozenset(todo), hosts, probe=True, max_bytes=1024)) as gateway:
+        await plans.resolve(gateway, todo)
 
 
 def run_display(
@@ -629,10 +672,11 @@ def run_display(
     started = datetime.now(UTC)
     if max_per_profile is not None:
         profiles = {name: replace(p, per_run=min(p.per_run, max_per_profile)) for name, p in profiles.items()}
+    plans = AddressPlans()
     with conn.transaction(force_rollback=dry_run):
         if info_only:
             _info_recheck(conn, run, profiles, terms, rules, blocked_hosts, open_gateway, hosts, deadline, clock, started,
-                          max_per_profile)
+                          max_per_profile, plans)
             return run
         intervals = {host: limit.interval_s for host, limit in hosts.items() if limit.interval_s is not None}
         # A robots.txt that refused us is read again, and nothing else asked of its host while it is the same (F17).
@@ -642,14 +686,16 @@ def run_display(
         run.robots_read = Counter("same" if h in known else "unreadable" if now_read.get(h) is None else "changed"
                                   for h in remembered)
         refused: dict[str, str] = {}
-        queue = build_display_queue(read_rows(conn), profiles=profiles, terms=terms, rules=rules, blocked=blocked,
+        listed = read_rows(conn)
+        asyncio.run(_plan_addresses(plans, queue_hosts(listed, blocked_hosts), open_gateway, hosts))
+        queue = build_display_queue(listed, profiles=profiles, terms=terms, rules=rules, blocked=blocked,
                                     steering=steering, probes=frozenset(PROBES), now=started, host_intervals=intervals,
-                                    robots_known=known)
+                                    robots_known=known, address_of=plans.groups())
         run.queue = queue.numbers()
         results: list[CheckResult] = []
         rasters: list[tuple[tuple[DisplayCandidate, BlockAddress, str], RasterDraft]] = []
         for candidate, found in asyncio.run(_probe_all(queue.due, open_gateway, hosts, deadline, clock,
-                                                       rules.max_crawl_delay, refused, rules)):
+                                                       rules.max_crawl_delay, refused, rules, plans)):
             host = _host(candidate.resource.get("href") if candidate.resource else None)
             if isinstance(found, Draft) and extent_mismatch(found.address.bounds, candidate.row.footprint,
                                                             candidate.row.extent_basis):
@@ -702,7 +748,7 @@ def run_display(
         vectors = [block for block in blocks if block.address.kind is DisplayKind.VECTOR]
         rows = read_imports(conn, [block.dataset_id for block in vectors])
         heads = asyncio.run(_head_all([b for b in vectors if needs_head(b, rows.get(b.dataset_id))], profiles, rules,
-                                      open_gateway, hosts, deadline, clock))
+                                      open_gateway, hosts, deadline, clock, plans))
         checks, takes, actions = check_vectors(conn, vectors, heads, rows, retry_days=rules.retry_days)
         run.imports.update(actions)
         if waiting := held_by_store(conn):
@@ -720,7 +766,7 @@ def run_display(
         converts = read_converts(conn, [block.dataset_id for block in raster_blocks])
         raster_heads = asyncio.run(_head_raster_all(
             [b for b in raster_blocks if raster_needs_head(b, converts.get(b.dataset_id))], converts, profiles, rules,
-            open_gateway, hosts, deadline, clock))
+            open_gateway, hosts, deadline, clock, plans))
         raster_checks, raster_takes, raster_actions = check_rasters(conn, raster_blocks, raster_heads, converts,
                                                                     retry_days=rules.retry_days)
         checks.update(raster_checks)
@@ -733,7 +779,7 @@ def run_display(
                 for item in row.detail:
                     run.note_details[(block.profile, row.reason or "convert_failed", item)] += 1
         checks.update(asyncio.run(_check_all([block for block in blocks if not _from_job(block)],
-                                             frozenset(), rules, open_gateway, hosts, deadline, clock, refused)))
+                                             frozenset(), rules, open_gateway, hosts, deadline, clock, refused, plans)))
         by_id = {block.dataset_id: block for block in blocks}
         results = []
         for block in blocks:
@@ -762,9 +808,9 @@ def run_display(
         wms = profiles.get("map-wms")
         if wms is not None:
             _info_fresh(conn, run, blocks, checks, terms, rules, wms.max_bytes, open_gateway, hosts, deadline, clock,
-                        started)
+                        started, plans)
             _info_recheck(conn, run, profiles, terms, rules, blocked_hosts, open_gateway, hosts, deadline, clock, started,
-                          max_per_profile)
+                          max_per_profile, plans)
         stack = stack_rows(conn, started, revoked=revoked, blocked_hosts=blocked_hosts)
         if stack:
             known_hosts, known_profiles = visible_hosts_and_profiles(conn)
@@ -772,7 +818,8 @@ def run_display(
                                    seed=day.toordinal())
             deep_checks = asyncio.run(_check_all(
                 [by_id[row.dataset_id] for row, _ in sample if not _from_job(by_id[row.dataset_id])],
-                frozenset(row.dataset_id for row, _ in sample), rules, open_gateway, hosts, float("inf"), clock))
+                frozenset(row.dataset_id for row, _ in sample), rules, open_gateway, hosts, float("inf"), clock,
+                plans=plans))
             # A vector or raster block has nothing deeper to ask the source for: its job checked it where it read it (F3;
             # A14 F4).
             deep_checks.update({row.dataset_id: checks[row.dataset_id] for row, _ in sample

@@ -52,7 +52,7 @@ import yaml
 
 from earthx.catalog.datasets import CATALOG_DIR, registry
 from earthx.catalog.entry_files import EntryFileError, dump_yaml
-from earthx.catalog.hosts import HostLimit
+from earthx.catalog.hosts import HostLimit, address_separate_of
 from earthx.catalog.licences import LicenceCatalogue, load_licences
 from earthx.catalog.registry import MAX_LISTING_IDENTIFIER_CHARS, ConfigError, LicenseInfo, LicenseTier
 from earthx.catalog.sources import SourceConfig, SourceProtocol, read_sources
@@ -65,6 +65,7 @@ from earthx.discovery.probe import HEAD_BYTES, sniff
 from earthx.discovery.report import _full_members
 from earthx.discovery.source_gateway import open_source_gateway
 from earthx.gateway import (
+    AddressBusy,
     Gateway,
     GatewayError,
     Policy,
@@ -293,6 +294,8 @@ def _failed(href: str, error: GatewayError) -> FileCheck:
         return FileCheck(href, "unchecked" if transient else "failed", f"http_{code}", status=code)
     if isinstance(error, UrlRejected) and "allowlist" in str(error.reason):
         return FileCheck(href, "unchecked", "redirect_host")
+    if isinstance(error, AddressBusy):
+        return FileCheck(href, "unchecked", "address_busy")
     return FileCheck(href, "unchecked", type(error).__name__.lower())
 
 
@@ -345,7 +348,8 @@ async def _check_file(gateway: Gateway, href: str) -> FileCheck:
 
 
 def file_policy(allowed: frozenset[str], hosts: Mapping[str, HostLimit]) -> Policy:
-    """Exactly the hosts of the files; ``hosts.yaml`` limits where it has them, else one connection and 1 s apart. No
+    """Exactly the hosts of the files; ``hosts.yaml`` limits where it has them, else one connection and 1 s apart, shared with the other hosts of the address (Takt
+    je Adresse). No
     ``robots.txt`` for a ``HEAD`` and a ``Range`` of a file (A6); room for 16 KB and a host that sends a little more."""
     known = {host: hosts[host] for host in allowed if host in hosts}
     return Policy(
@@ -355,6 +359,8 @@ def file_policy(allowed: frozenset[str], hosts: Mapping[str, HostLimit]) -> Poli
         host_intervals={host: limit.interval_s for host, limit in known.items() if limit.interval_s is not None},
         host_read_timeouts={host: limit.timeout_s for host, limit in known.items() if limit.timeout_s is not None},
         min_interval_s=1.0,
+        group_by_address=True,
+        address_separate=address_separate_of(hosts),
         obey_robots=False,
         max_redirects=5,
         max_response_bytes=4 * HEAD_BYTES,

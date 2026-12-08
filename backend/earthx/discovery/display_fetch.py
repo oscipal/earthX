@@ -12,9 +12,10 @@ from typing import Protocol
 
 __all__ = ["REQUEST_KIND", "TRANSIENT", "Answer", "Fetch", "Unanswered", "labelled"]
 
-#: What a request met that says nothing of the service (A3 F10): the host rested or did not answer this run. Such a
-#: probe is ``unchecked``, counts for no attempt and comes again next run; a refusal of robots.txt stays a note (rule 7).
-TRANSIENT = frozenset({"host_resting", "unreachable", "misdirected"})
+#: What a request met that says nothing of the service (A3 F10): the host rested or did not answer this run, or its
+#: address was busy (``address_busy``, Takt je Adresse §3.6). Such a probe is ``unchecked``, counts for no attempt and
+#: comes again next run; a refusal of robots.txt stays a note (rule 7).
+TRANSIENT = frozenset({"host_resting", "unreachable", "misdirected", "address_busy"})
 
 #: What the display step asks for (``capabilities``, ``overview``, ``tile``, ``legend``, ``file``, ``info``), named in the log line
 #: of each attempt; set around one fetch by :func:`labelled`, so that the fetch keeps taking an address alone (A3b).
