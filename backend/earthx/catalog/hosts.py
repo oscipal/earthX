@@ -9,7 +9,7 @@ the shells turn it into a :class:`~earthx.gateway.Policy`.
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
@@ -18,10 +18,11 @@ from earthx.catalog.entry_files import EntryFileError, read_yaml
 from earthx.gateway import UrlRejected, normalize_host
 from earthx.gateway.policy import MAX_CONNECTIONS_PER_HOST, MAX_INTERVAL_S, MAX_READ_TIMEOUT_S
 
-__all__ = ["HOSTS_FILE", "HostLimit", "load_host_limits"]
+__all__ = ["HOSTS_FILE", "HostLimit", "HostLimits", "address_separate_of", "load_address_separate", "load_host_limits"]
 
 HOSTS_FILE = "hosts.yaml"
 _FIELDS = {"connections", "interval_s", "timeout_s", "reason"}
+_KEYS = {"hosts", "address_separate"}
 
 
 @dataclass(frozen=True, slots=True)
@@ -40,12 +41,82 @@ class HostLimit:
     timeout_s: float | None = None
 
 
+class HostLimits(Mapping[str, HostLimit]):
+    """The limits by host, and the hosts that keep their own turn although they have no line (``address_separate``,
+    Takt je Adresse §3.3). A mapping like any other; ``address_separate`` only matters to those who build a
+    :class:`~earthx.gateway.Policy` that groups by address (:func:`address_separate_of`)."""
+
+    __slots__ = ("_limits", "address_separate")
+
+    def __init__(self, limits: Mapping[str, HostLimit], address_separate: frozenset[str] = frozenset()) -> None:
+        self._limits: Mapping[str, HostLimit] = MappingProxyType(dict(limits))
+        self.address_separate = frozenset(address_separate)
+
+    def __getitem__(self, host: str) -> HostLimit:
+        return self._limits[host]
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._limits)
+
+    def __len__(self) -> int:
+        return len(self._limits)
+
+
+def address_separate_of(hosts: Mapping[str, HostLimit]) -> frozenset[str]:
+    """The hosts a policy that groups by address leaves out: every host with a line of its own (its limits were agreed
+    with the source one by one: S3 buckets, STAC APIs, CKAN catalogues) and those ``hosts.yaml`` names in
+    ``address_separate``, with their subdomains (Takt je Adresse §3.3). A plain mapping has no list of its own."""
+    return frozenset(hosts) | getattr(hosts, "address_separate", frozenset())
+
+
+def _read(path: Path) -> dict[str, object]:
+    data = read_yaml(path)
+    if (
+        not isinstance(data, dict)
+        or "hosts" not in data
+        or not set(data) <= _KEYS
+        or not isinstance(data["hosts"], dict)
+        or not data["hosts"]
+    ):
+        raise EntryFileError(
+            f"{path.name}: one key 'hosts', a mapping of host names to their limits, and the optional key 'address_separate'"
+        )
+    return data
+
+
 def load_host_limits(path: Path) -> Mapping[str, HostLimit]:
     """The limits of ``path`` by host, or :class:`EntryFileError` naming the file, the host and the field."""
-    data = read_yaml(path)
-    if not isinstance(data, dict) or set(data) != {"hosts"} or not isinstance(data["hosts"], dict) or not data["hosts"]:
-        raise EntryFileError(f"{path.name}: one key 'hosts', a mapping of host names to their limits")
-    return MappingProxyType({host: _limit(path.name, host, value) for host, value in data["hosts"].items()})
+    data = _read(path)
+    return MappingProxyType({host: _limit(path.name, host, value) for host, value in data["hosts"].items()})  # type: ignore[attr-defined]
+
+
+def load_address_separate(path: Path) -> frozenset[str]:
+    """The hosts of ``address_separate`` in ``path`` (a list of host names, absent or empty at first), or
+    :class:`EntryFileError`. A name is written in the spelling of the gateway, appears once, is no IP address and no
+    pattern, and names no host that has a line of its own already (nor a subdomain of one): such a host is kept apart
+    anyway, and a second place for it would only hide which of the two decides."""
+    data = _read(path)
+    listed = data.get("address_separate", [])
+    if not isinstance(listed, list):
+        raise EntryFileError(f"{path.name}: address_separate is a list of host names")
+    own = set(data["hosts"])  # type: ignore[arg-type]
+    found: list[str] = []
+    for host in listed:
+        where = f"{path.name}: address_separate"
+        if not isinstance(host, str):
+            raise EntryFileError(f"{where}: a host name is text")
+        try:
+            spelled = normalize_host(host)
+        except UrlRejected as error:
+            raise EntryFileError(f"{where}: not a host name ({error.reason})") from None
+        if spelled != host:
+            raise EntryFileError(f"{where}: write the host as {spelled}")
+        if host in found:
+            raise EntryFileError(f"{where}: {host} stands twice")
+        if any(host == line or host.endswith("." + line) for line in own):
+            raise EntryFileError(f"{where}: {host} has a line in hosts already and is kept apart for that")
+        found.append(host)
+    return frozenset(found)
 
 
 def _limit(name: str, host: str, value: object) -> HostLimit:

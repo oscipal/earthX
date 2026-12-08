@@ -3,6 +3,11 @@
 # M5-19) has one entry here, and every entry here belongs to such a host. `connections`: requests or GDAL readers at
 # once; `interval_s`: the least time between the starts of two requests, left out where the source sets no rule. `api` and `tiler` share `connections` among their
 # instances (EARTHX_SOURCE_INSTANCES); tiles and search keep no interval (G3).
+#
+# `address_separate` (docs/plans/querschnitt/takt-je-adresse.md §3.3): listed hosts without a line here share the turn
+# and the places of the address they connect to. A host named below (and its subdomains) keeps its own, as every host with
+# a line does; for a host behind a CDN, whose neighbours are strangers. Empty until the count of the harvest shows one.
+address_separate: []
 
 hosts:
   data.geo.admin.ch:

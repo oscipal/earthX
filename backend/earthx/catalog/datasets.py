@@ -22,7 +22,7 @@ from pathlib import Path
 import earthx
 from earthx.catalog.categories import CATEGORIES_FILE, read_categories
 from earthx.catalog.entry_files import EntryFileError, load_entry, load_retired
-from earthx.catalog.hosts import HOSTS_FILE, HostLimit, load_host_limits
+from earthx.catalog.hosts import HOSTS_FILE, HostLimit, load_address_separate, load_host_limits
 from earthx.catalog.registry import ConfigError, DatasetConfig, DatasetRegistry, LegalStatus
 from earthx.catalog.sources import read_sources
 
@@ -128,6 +128,7 @@ def read_registry(catalog_dir: Path = CATALOG_DIR, prototype_dir: Path | None = 
         hosts=hosts,
         seed_hosts=seed_hosts,
         source_ids=frozenset(sources),
+        address_separate=load_address_separate(catalog_dir / HOSTS_FILE),
     )
 
 
@@ -136,6 +137,8 @@ def _with_prototype_hosts(hosts: dict[str, HostLimit], path: Path) -> dict[str, 
     if not path.is_file():
         return hosts
     own = load_host_limits(path)
+    if load_address_separate(path):
+        raise EntryFileError(f"prototype {HOSTS_FILE}: address_separate is kept in the released file only")
     if twice := sorted(hosts.keys() & own.keys()):
         raise EntryFileError(f"prototype {HOSTS_FILE}: a host has limits in the released file already: {', '.join(twice)}")
     return {**hosts, **own}

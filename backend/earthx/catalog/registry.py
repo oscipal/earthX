@@ -3009,6 +3009,7 @@ class DatasetRegistry:
         hosts: Mapping[str, HostLimit] | None = None,
         seed_hosts: frozenset[str] = frozenset(),
         source_ids: frozenset[str] | None = None,
+        address_separate: frozenset[str] = frozenset(),
     ) -> None:
         self._by_id = {entry.dataset_id: entry for entry in entries}
         if len(self._by_id) != len(entries):
@@ -3025,6 +3026,7 @@ class DatasetRegistry:
             self._check_substitute(entry)
         self._listings = self._check_listings(source_ids)
         self._hosts: Mapping[str, HostLimit] = MappingProxyType(dict(hosts or {}))
+        self._address_separate = frozenset(address_separate)
         if hosts is not None:
             self._check_hosts(seed_hosts)
 
@@ -3062,8 +3064,11 @@ class DatasetRegistry:
 
     @property
     def host_limits(self) -> Mapping[str, HostLimit]:
-        """The limits per host of hosts.yaml (M5-36), empty for a registry built without them (tests)."""
-        return self._hosts
+        """The limits per host of hosts.yaml (M5-36), empty for a registry built without them (tests). It also carries
+        the list ``address_separate`` for the policies that group by address (Takt je Adresse §3.3)."""
+        from earthx.catalog.hosts import HostLimits  # hosts.py reads entry files, which read this module
+
+        return HostLimits(self._hosts, self._address_separate)
 
     def _check_substitute(self, entry: DatasetConfig) -> None:
         """Where the entries meet: what a dataset with ``overview: substitute`` draws below its ``min_zoom`` must be fit to draw.
