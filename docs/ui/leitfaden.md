@@ -61,6 +61,7 @@
 | AOI coverage | **der erste Filter** in „Advanced search“, für alle Datensätze; der Filter „mindestens n % der AOI von den Umrissen der Szenen gedeckt“ (Schieber und Zahl, gesperrt ohne AOI); misst Umrisse, nicht gültige Pixel (DS-03c) | „Coverage“ (so heißt die Karte), „Overlap“ |
 | Copy original scene name | kopiert die Kennungen der Szenen in die Zwischenablage | |
 | Download crop / Download full scene(s) / Download | Zuschnitt der AOI / ganze Szenen / ein Layer; die Formen heißen „One file per band“, „One file per resolution“, „One multi-band file“ (NM4-75) | |
+| Download at the provider | der Download-Knopf einer Ebene aus einem gelisteten Eintrag (WMS, Vektoren), den EarthX nicht selbst anbietet: öffnet in einem neuen Tab die Seite des Anbieters, denselben Link wie „Source“ (`earthx:listing.source_url`, nur `https`, nie ein Maschinen-Endpunkt); ohne Link gesperrt, Tooltip „No page at the provider to download from“; Symbol `download`, Platz „Download“ der Zeile (`LayerDownload`) | |
 | — none — / — choose — | kein Wert, auch die gesperrte Colormap bei RGB / Pflichtwahl ohne Vorgabe | „–“ |
 | Choose | auswählen, im Text | „Pick“ |
 | finished | Status eines Jobs („Finished“); in Zusammenfassungen klein („3 finished · 1 running“) | „done“ |

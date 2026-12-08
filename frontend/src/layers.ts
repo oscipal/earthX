@@ -131,9 +131,9 @@ export interface MapLayer {
   result?: ResultLayerInfo;
   // Of a `map_image` layer (A3): the listed entry it shows, and the address of the source's legend on our route. `info`: a click on the picture asks
   // the source for the attributes there (A13; `earthx:display.info`, never set for a block of the tier `display_unmodified`).
-  mapImage?: { entryId: string; legendUrl: string | null; kind?: string; info?: boolean };
+  mapImage?: { entryId: string; legendUrl: string | null; kind?: string; info?: boolean; source?: string | null };
   // Of a `vector` layer (A4): the listed entry it shows, and whether its block asks for a legend from the style.
-  vector?: { entryId: string; legend: boolean };
+  vector?: { entryId: string; legend: boolean; source?: string | null };
 }
 
 // What a layer made of a job's result knows about it. Not the tile URL (that is
@@ -195,6 +195,14 @@ export interface ResultLayerInfo {
 
 // The reason in the tooltip of every control a layer of a deleted job locks in the layer manager, the eye too (UI-04: a locked control
 // says why).
+// The page at the provider of a layer made of a listed entry (the link "Source" of the entry): `undefined` for a layer of another kind, `null`
+// where the entry has no page to link to.
+export const providerPageOf = (layer: MapLayer): string | null | undefined =>
+  layer.derived === 'map_image' ? (layer.mapImage?.source ?? null) : layer.derived === 'vector' ? (layer.vector?.source ?? null) : undefined;
+
+export const PROVIDER_DOWNLOAD_TIP = 'Download at the provider';
+export const NO_PROVIDER_PAGE_TIP = 'No page at the provider to download from';
+
 export const LOCKED_LAYER_TIP = 'Job deleted: restore it first';
 // The reason in the tooltip of every control an expired result locks; the (i) of the row says the rest.
 export const EXPIRED_LAYER_TIP = 'Expired: start the job again';

@@ -3,7 +3,7 @@
 // (`featureAttributes.ts`).
 
 import { BASE } from './api';
-import { isListed } from './catalogue';
+import { isListed, listedSourceOf } from './catalogue';
 import type { MapLayer } from './layers';
 import { mapImageAttribution } from './mapImage';
 import type { Bbox, Collection, EarthxDisplay } from './types';
@@ -46,7 +46,7 @@ export function vectorLayer(collection: Collection, id: string): MapLayer | null
     visible: true,
     opacity: 1,
     derived: 'vector',
-    vector: { entryId: collection.id, legend: display.legend === true },
+    vector: { entryId: collection.id, legend: display.legend === true, source: listedSourceOf(collection) },
     overlays: [
       {
         kind: 'vector',

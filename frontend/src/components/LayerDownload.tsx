@@ -6,7 +6,7 @@ import type { ReactNode } from 'react';
 
 import { canDownloadLayer, decideDownloadOutcomeForLayer, layerDownloadKind } from '../download';
 import { downloadsIndexOnly, indexDownloadBlock, indexOfferedFor } from '../indexDownload';
-import { LOCKED_LAYER_TIP, type MapLayer } from '../layers';
+import { LOCKED_LAYER_TIP, NO_PROVIDER_PAGE_TIP, PROVIDER_DOWNLOAD_TIP, providerPageOf, type MapLayer } from '../layers';
 import { isJobId, resultUrl } from '../processing';
 import { ZIP_LABEL } from '../processingStore';
 import { RESULT_ZIP } from '../resultLayer';
@@ -42,6 +42,21 @@ export default function LayerDownload({ layer, className = 'icon-btn sm', label,
   if (kind === 'zip' && layer.result) {
     return (
       <a className={className} data-col={col} href={resultUrl(layer.result.jobID, RESULT_ZIP) + styleQuery(resultLayerStyle(layer), styleFormat)} download rel="noopener noreferrer" data-tip-level="advanced" data-tip={ZIP_LABEL} aria-label={ZIP_LABEL}>
+        {text}
+      </a>
+    );
+  }
+  const provider = providerPageOf(layer);
+  if (provider !== undefined && kind === null) {
+    if (provider === null) {
+      return (
+        <button type="button" className={className} data-col={col} disabled data-tip={NO_PROVIDER_PAGE_TIP} aria-label={label ? undefined : 'Download'}>
+          {text}
+        </button>
+      );
+    }
+    return (
+      <a className={className} data-col={col} href={provider} target="_blank" rel="noopener noreferrer" data-tip-level="advanced" data-tip={PROVIDER_DOWNLOAD_TIP} aria-label={label ? undefined : PROVIDER_DOWNLOAD_TIP}>
         {text}
       </a>
     );
