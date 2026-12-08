@@ -80,7 +80,7 @@ def test_kcadm_takes_its_config_after_the_command() -> None:
                 if "$KCADM" in line and not line.lstrip().startswith(("#", "KCADM="))]
     assert wrappers and set(wrappers) == {'kc() { "$KCADM" "$@" --config "$CONFIG"; }'}
     handbook = [line for line in (ROOT / "docs" / "betrieb.md").read_text().splitlines() if "kcadm.sh " in line]
-    assert handbook and all(re.search(r"kcadm\.sh (config credentials|[a-z-]+ \S+) --config ", line) for line in handbook)
+    assert handbook and all(re.search(r"kcadm\.sh (config credentials|add-roles|[a-z-]+ \S+) --config ", line) for line in handbook)
 
 
 @pytest.mark.parametrize(("name", "value", "message"), [
