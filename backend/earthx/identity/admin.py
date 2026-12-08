@@ -19,6 +19,9 @@ from earthx.identity.idp_client import IdpClient, IdpError
 _ADMIN = f"/admin/realms/{REALM}"
 _TOKEN_PATH = f"/realms/{REALM}/protocol/openid-connect/token"
 PAGE = 100
+# A bound for the walk through the users: a realm of the platform stays far below; an IdP that keeps answering full
+# pages ends the walk with an error instead of holding the sweep.
+MAX_USERS = 1_000_000
 # Renew the token of the service account this long before it runs out.
 _TOKEN_MARGIN_S = 30.0
 
@@ -103,6 +106,8 @@ class Admin:
             if len(page) < PAGE:
                 return
             first += PAGE
+            if first >= MAX_USERS:
+                raise IdpError("admin-users", 200, "more users than the sweep walks")
 
     async def passkeys(self, subject: str) -> list[Passkey]:
         answer = await self._call("admin-credentials", "GET", f"/users/{subject}/credentials", expect=(200, 404))
