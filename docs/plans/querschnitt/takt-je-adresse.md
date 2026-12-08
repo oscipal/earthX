@@ -482,7 +482,7 @@ Nach meiner Lesart ja: Die Auflösung läuft durch `earthx.gateway.resolve_host`
 
 ## 11. Umsetzung PR 1 (QS-1a, 08.12.2026)
 
-**Gebaut** (Draft-PR, Branch `claude/eloquent-feynman-rvv0w7`):
+**Gebaut** (Draft-PR [#543](https://github.com/oscipal/earthX/pull/543), Branch `claude/eloquent-feynman-rvv0w7`):
 
 | Teil | Datei | Stand |
 |---|---|---|
