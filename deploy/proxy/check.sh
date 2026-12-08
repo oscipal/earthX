@@ -162,7 +162,7 @@ expect '/health ohne Anmeldung' "$status $(header X-Stand-In)" '200 api'
 get /about/crawler
 expect '/about/crawler ohne Anmeldung' "$status" 200
 for p in / /assets/app-check.js /about /about/crawler/x /about/crawler.html /about/crawler.html/ $(paths api) $(paths tiler) \
-  $(paths auth_public) /auth/admin/; do
+  $(paths auth_public) /auth/admin/ $(paths account); do
   get "$p"
   [ "$status" = 401 ] || bad "$p ohne Anmeldung: $status statt 401"
 done
@@ -170,13 +170,16 @@ ok 'alles ausser /health verlangt eine Anmeldung'
 get /stac --header 'Authorization: Basic d3Jvbmc6d3Jvbmc='
 expect 'falsches Passwort' "$status" 401
 
-# Routes: every path of @api and @tiler reaches its stand-in, everything else is a file of the frontend.
-for name in api tiler; do
+# Routes: every path of @api, @tiler and @account (M6-17b) reaches its stand-in, everything else is a file of the
+# frontend.
+for name in api tiler account; do
+  upstream=$name
+  [ "$name" != account ] || upstream=api
   for p in $(paths "$name"); do
     get "$p" --header "$AUTH"
-    [ "$status $(header X-Stand-In)" = "200 $name" ] || bad "$p: $status $(header X-Stand-In) statt $name"
+    [ "$status $(header X-Stand-In)" = "200 $upstream" ] || bad "$p: $status $(header X-Stand-In) statt $upstream"
   done
-  ok "alle Pfade von @$name gehen an $name"
+  ok "alle Pfade von @$name gehen an $upstream"
 done
 # Keycloak (M6-17a, K4 = 1): the realm earthx and the theme's files reach it, without the visitor's address; the rest
 # of /auth/ is 404, the admin console and the realm master among it. /auth itself and /authx are no path of Keycloak.
@@ -185,14 +188,15 @@ for p in $(paths auth_public) /auth/realms/earthx/.well-known/openid-configurati
   [ "$status $(header X-Stand-In)" = '200 auth' ] || bad "$p: $status $(header X-Stand-In) statt auth"
 done
 ok 'Realm earthx und /auth/resources/ gehen an auth'
-get /auth/realms/earthx/account --header "$AUTH" --header 'X-Forwarded-For: 192.0.2.7'
+get /auth/realms/earthx/protocol/openid-connect/certs --header "$AUTH" --header 'X-Forwarded-For: 192.0.2.7'
 expect 'Keycloak bekommt keine Adresse, aber Schema und Host' "$(cat "$B")" 'xff=[] proto=[https] host=[localhost]'
 for p in /auth/ /auth/admin/ /auth/admin/master/console/ /auth/realms/master/ /auth/realms/master/protocol/openid-connect/token \
-  /auth/.well-known/openid-configuration /auth/realms/earthxy/ /auth/js/keycloak.js /auth/health/ready /auth/metrics; do
+  /auth/.well-known/openid-configuration /auth/realms/earthxy/ /auth/js/keycloak.js /auth/health/ready /auth/metrics \
+  /auth/realms/earthx/account /auth/realms/earthx/account/ /auth/realms/earthx/account/credentials; do
   get "$p" --header "$AUTH"
   [ "$status $(header X-Stand-In)" = '404 ' ] || bad "$p: $status $(header X-Stand-In) statt 404"
 done
-ok 'der Rest von /auth/ ist 404, ohne auth'
+ok 'der Rest von /auth/ ist 404, ohne auth, die Konto-Konsole darunter'
 for p in /auth /authx; do
   get "$p" --header "$AUTH"
   [ "$(header X-Stand-In)" = '' ] || bad "$p erreicht auth"
@@ -263,7 +267,8 @@ cp /check/catalog/hosts.yaml /var/www/catalog/hosts.yaml
 
 # Security headers on every response: the page, api, tiler, Keycloak, the page for operators, and the answers Caddy
 # writes itself: 404 under /auth/, 404 of a missing file, 401 of the Basic Auth (502 without api: at the end).
-for p in / /stac /collections/x/tiles/1/2/3.png /about/crawler /auth/realms/earthx/account /auth/admin/; do
+for p in / /stac /collections/x/tiles/1/2/3.png /about/crawler /auth/realms/earthx/protocol/openid-connect/certs \
+  /auth/admin/ /account; do
   seen "$p" --header "$AUTH"
   secure "$p ($status)"
 done
