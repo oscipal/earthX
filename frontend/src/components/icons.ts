@@ -31,6 +31,7 @@ import {
   Info,
   LayoutGrid,
   List,
+  Lock,
   ClipboardList,
   Layers,
   Library,
@@ -115,6 +116,7 @@ export const InfoIcon = icon('InfoIcon', Info);
 export const LayersIcon = icon('LayersIcon', Layers);
 export const LibraryIcon = icon('LibraryIcon', Library);
 export const JobsIcon = icon('JobsIcon', ClipboardList);
+export const LockIcon = icon('LockIcon', Lock);
 export const MapPinIcon = icon('MapPinIcon', MapPin);
 export const MinusIcon = icon('MinusIcon', Minus);
 export const MonitorIcon = icon('MonitorIcon', Monitor);

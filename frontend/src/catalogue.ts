@@ -10,7 +10,7 @@ import { quickPresetsOf } from './quickPresets';
 import { formatCount, formatNumber } from './numberFormat';
 import { catalogueUnit, trueColorOf } from './processingOrder';
 import type { CatalogueFilterState } from './store';
-import type { Collection } from './types';
+import type { Collection, KeyProvider } from './types';
 
 // A category of the Data catalogue as `GET /catalogue/categories` gives it, in the order of the groups (M5-40 H4): the
 // file `backend/catalog/categories.yaml` is the one place they are decided. A collection without a category, or with
@@ -74,6 +74,27 @@ export function accountOf(collection: Collection): string | null {
   const account = collection['earthx:access']?.account;
   return typeof account === 'string' && account !== '' && account !== 'none' ? account : null;
 }
+
+// The provider whose key unlocks a dataset (W3, `adr/0034` §8.3), or `null`: such a dataset carries the lock instead of
+// the mark "Account". A listed entry never does, it has no way to read with a key.
+export function lockOf(collection: Collection): KeyProvider | null {
+  const access = collection['earthx:access'];
+  const provider = access?.provider;
+  if (isListed(collection) || !access?.account_paths?.includes('W3') || !provider) return null;
+  const { id, title, fields, create_key_url } = provider;
+  const fine = [id, title, create_key_url].every((v) => typeof v === 'string' && v !== '') && Array.isArray(fields);
+  return fine && create_key_url.startsWith('https://') ? provider : null;
+}
+
+// The labels of the fields of a key (`providers.yaml`, `fields`).
+export const KEY_FIELD_LABELS: Readonly<Record<string, string>> = {
+  access_key_id: 'Access key ID',
+  secret_access_key: 'Secret access key',
+  expires_on: 'Expires on',
+};
+
+// Why the form of a key stores nothing yet: keys come with an account (M5-45, `adr/0043` I7 = 1; M5-44 plan R5 = 1).
+export const STORE_KEY_LOCK = 'Sign in to store a key';
 
 // A prototype source (`adr/0024` R8): only `unclear` marks one, with the note of what is unclear.
 export function prototypeNote(collection: Collection): string | null {
