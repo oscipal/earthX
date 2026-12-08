@@ -453,11 +453,12 @@ class Gateway:
             if robots and self._policy.obey_robots:
                 await self._check_robots(checked)
             group = self._group(checked)
-            slot = (
-                self._slots.aslot(checked.host, checked.address if group else None)
-                if self._policy.allows_host(checked.host)
-                else nullcontext()
-            )
+            if not self._policy.allows_host(checked.host):
+                slot: AbstractAsyncContextManager[object] = nullcontext()
+            elif group is None:
+                slot = self._slots.aslot(checked.host)
+            else:
+                slot = self._slots.aslot(checked.host, checked.address)
             cap = self._policy.connections_for(checked.host)
             asked = self._clock()
             async with slot, self._place(checked.host, cap), self._place(group.key if group else None, cap):
