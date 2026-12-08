@@ -273,6 +273,7 @@ forbidden_modules =
     earthx.catalog.pgstac
     earthx.catalog.places
     earthx.catalog.profiles
+    earthx.catalog.providers
     earthx.catalog.schedule_runs
     earthx.catalog.schema
     earthx.catalog.schema_org

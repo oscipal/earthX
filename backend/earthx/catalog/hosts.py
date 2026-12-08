@@ -15,13 +15,14 @@ from pathlib import Path
 from types import MappingProxyType
 
 from earthx.catalog.entry_files import EntryFileError, read_yaml
+from earthx.catalog.providers import PROVIDER_ID
 from earthx.gateway import UrlRejected, normalize_host
 from earthx.gateway.policy import MAX_CONNECTIONS_PER_HOST, MAX_INTERVAL_S, MAX_READ_TIMEOUT_S
 
 __all__ = ["HOSTS_FILE", "HostLimit", "load_host_limits"]
 
 HOSTS_FILE = "hosts.yaml"
-_FIELDS = {"connections", "interval_s", "timeout_s", "reason"}
+_FIELDS = {"connections", "interval_s", "timeout_s", "reason", "credential"}
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,6 +39,9 @@ class HostLimit:
     #: The read timeout of a request to the host, ``None`` for the gateway's default (Otto, 19.11.2026: a catalogue that
     #: answers slowly at times). Holds for the gateway's requests, not for GDAL's.
     timeout_s: float | None = None
+    #: The provider of ``providers.yaml`` whose user keys may go to this host (adr/0034 §8.2), ``None`` for a host no
+    #: key goes to.
+    credential: str | None = None
 
 
 def load_host_limits(path: Path) -> Mapping[str, HostLimit]:
@@ -57,7 +61,9 @@ def _limit(name: str, host: str, value: object) -> HostLimit:
     if spelled != host:
         raise EntryFileError(f"{where}: write the host as {spelled}")
     if not isinstance(value, dict) or not {"connections", "reason"} <= set(value) <= _FIELDS:
-        raise EntryFileError(f"{where}: needs connections and reason, may have interval_s and timeout_s, nothing else")
+        raise EntryFileError(
+            f"{where}: needs connections and reason, may have interval_s, timeout_s and credential, nothing else"
+        )
     connections, interval, reason = value["connections"], value.get("interval_s"), value["reason"]
     if (
         isinstance(connections, bool)
@@ -83,5 +89,18 @@ def _limit(name: str, host: str, value: object) -> HostLimit:
     ):
         raise EntryFileError(f"{where}: timeout_s is a number of seconds from 1 to {MAX_READ_TIMEOUT_S:g}")
     return HostLimit(
-        connections, None if interval is None else float(interval), reason, None if timeout is None else float(timeout)
+        connections,
+        None if interval is None else float(interval),
+        reason,
+        None if timeout is None else float(timeout),
+        _credential(where, value.get("credential")),
     )
+
+
+def _credential(where: str, credential: object) -> str | None:
+    """The provider named by ``credential``; whether ``providers.yaml`` knows it is checked by the registry."""
+    if credential is None:
+        return None
+    if not isinstance(credential, str) or not PROVIDER_ID.fullmatch(credential):
+        raise EntryFileError(f"{where}: credential is the id of a provider of providers.yaml")
+    return credential

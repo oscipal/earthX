@@ -27,6 +27,7 @@ from earthx.gateway import host_of, normalize_host
 
 if TYPE_CHECKING:
     from earthx.catalog.hosts import HostLimit
+    from earthx.catalog.providers import KeyProvider
 
 # Circumference at the equator, in kilometres. Geotile level z splits it into
 # 2**z columns, so a cell is EARTH_CIRCUMFERENCE_KM / 2**z wide (adr/0004 §5).
@@ -253,7 +254,8 @@ class AccountKind(Enum):
 
 
 class AccountPath(Enum):
-    """The ways to read an account source beyond the link (adr/0027 §5). None is released in M5."""
+    """The ways to read an account source beyond the link (adr/0027 §5). Only ``W3`` is released, the user's own key on
+    the platform (adr/0034 §8.1, M5-44)."""
 
     W2A = "W2a"
     W2B = "W2b"
@@ -2680,10 +2682,17 @@ class DatasetConfig:
             isinstance(path, AccountPath) for path in access.account_paths
         ):
             raise ConfigError(f"{self.dataset_id}: access.account_paths is a tuple of AccountPath")
-        # No way beyond the link (W0) is released (adr/0027 §9): a value here comes with a decision of Otto and a change
-        # of this check, never with an entry alone.
-        if access.account_paths:
-            raise ConfigError(f"{self.dataset_id}: access.account_paths stays empty, no account path is released")
+        # Of the ways beyond the link (W0) only W3 is released (adr/0034 §8.1): another comes with a decision of Otto and
+        # a change of this check, never with an entry alone.
+        if set(access.account_paths) - {AccountPath.W3} or len(set(access.account_paths)) != len(access.account_paths):
+            raise ConfigError(f"{self.dataset_id}: access.account_paths is empty or [W3], no other path is released")
+        user_key = AccountPath.W3 in access.account_paths
+        if user_key and access.account is not AccountKind.FREE_ACCOUNT:
+            # requester_pays and the keys of CLMS wait for the research M6-28 (M5-44 plan, R1 = 1).
+            raise ConfigError(f"{self.dataset_id}: access.account_paths W3 needs access.account free_account")
+        if user_key and self.legal_status is LegalStatus.UNCLEAR:
+            # A prototype reads with Otto's own account (W5, adr/0027 §4.6), never with a user's key (M5-44 plan, R8 = 1).
+            raise ConfigError(f"{self.dataset_id}: a prototype entry has no access.account_paths W3")
         provider = access.account_provider
         if provider is not None and (not isinstance(provider, str) or not provider.strip()):
             raise ConfigError(f"{self.dataset_id}: access.account_provider is a name or null")
@@ -2701,10 +2710,12 @@ class DatasetConfig:
         # `anonymous_token` is held to the same tier until Otto has taken the sentence of adr/0018 §12 into
         # ENTSCHEIDUNGEN_2026-09-18.md (part B, Planetary Computer RTC; adr/0027 §6.1 "bis dahin wie free_account"). DS-04
         # does not lift it: Sentinel-1 GRD over Earth Search needs no token (M5-13 plan §8a, correction to F3).
-        if access.account is not AccountKind.NONE and self.license.tier is not LicenseTier.CATALOG:
+        # With W3 the tier may be higher: the user's key unlocks the layer and processing; the tier stays Otto's (adr/0034
+        # §8.1).
+        if access.account is not AccountKind.NONE and self.license.tier is not LicenseTier.CATALOG and not user_key:
             raise ConfigError(
                 f"{self.dataset_id}: access.account {access.account.value} allows licence tier catalog only "
-                "(adr/0027 §6.1)"
+                "without access.account_paths W3 (adr/0027 §6.1, adr/0034 §8.1)"
             )
 
     def _check_license_tier(self) -> None:
@@ -3009,6 +3020,7 @@ class DatasetRegistry:
         hosts: Mapping[str, HostLimit] | None = None,
         seed_hosts: frozenset[str] = frozenset(),
         source_ids: frozenset[str] | None = None,
+        providers: Mapping[str, KeyProvider] | None = None,
     ) -> None:
         self._by_id = {entry.dataset_id: entry for entry in entries}
         if len(self._by_id) != len(entries):
@@ -3027,6 +3039,8 @@ class DatasetRegistry:
         self._hosts: Mapping[str, HostLimit] = MappingProxyType(dict(hosts or {}))
         if hosts is not None:
             self._check_hosts(seed_hosts)
+        self._providers: Mapping[str, KeyProvider] = MappingProxyType(dict(providers or {}))
+        self._check_user_keys(hosts is not None)
 
     def _check_listings(self, source_ids: frozenset[str] | None) -> Mapping[str, str]:
         """The listings the entries name (``also_listed_as``) by key: each in a source of the harvest seed (where the
@@ -3064,6 +3078,63 @@ class DatasetRegistry:
     def host_limits(self) -> Mapping[str, HostLimit]:
         """The limits per host of hosts.yaml (M5-36), empty for a registry built without them (tests)."""
         return self._hosts
+
+    def _check_user_keys(self, with_hosts: bool) -> None:
+        """Where the entries with ``W3``, ``providers.yaml`` and the ``credential`` of ``hosts.yaml`` meet (adr/0034 §8.1,
+        §8.2): every entry names a provider of the file and reads its assets from that provider's key hosts only, its
+        catalogue from none; every provider has such an entry; and, where the limits are known, every key host has a
+        line with the provider's ``credential`` and every ``credential`` belongs to a key host of its provider."""
+        with_key = {provider_id: [] for provider_id in self._providers}
+        for entry in self._by_id.values():
+            if AccountPath.W3 not in entry.access.account_paths:
+                continue
+            provider = self._providers.get(entry.access.account_provider or "")
+            if provider is None:
+                raise ConfigError(
+                    f"{entry.dataset_id}: access.account_provider {entry.access.account_provider!r} is no provider of "
+                    "providers.yaml"
+                )
+            with_key[provider.provider_id].append(entry)
+            asset_hosts = {normalize_host(host) for host in entry.source.asset_hosts}
+            if outside := sorted(asset_hosts - provider.key_hosts):
+                raise ConfigError(
+                    f"{entry.dataset_id}: the asset hosts {', '.join(outside)} are no key hosts of {provider.provider_id}"
+                )
+            if host_of(entry.source.endpoint) in provider.key_hosts:
+                raise ConfigError(
+                    f"{entry.dataset_id}: the catalogue host is read without a key and is no key host (adr/0034 §8.1)"
+                )
+            if entry.license.tier is not LicenseTier.CATALOG and provider.path_checked_at is None:
+                raise ConfigError(
+                    f"{entry.dataset_id}: above the tier catalog, providers.yaml needs the path_checked_at of "
+                    f"{provider.provider_id} (adr/0034 §8.1)"
+                )
+        if unused := sorted(provider_id for provider_id, entries in with_key.items() if not entries):
+            raise ConfigError(f"providers.yaml names providers no entry with W3 reads from: {', '.join(unused)}")
+        if not with_hosts:
+            return
+        for provider in self._providers.values():
+            for host in sorted(provider.key_hosts):
+                limit = self._hosts.get(host)
+                if limit is None or limit.credential != provider.provider_id:
+                    raise ConfigError(f"hosts.yaml: {host} needs credential: {provider.provider_id} (providers.yaml)")
+        key_hosts = {host: provider.provider_id for provider in self._providers.values() for host in provider.key_hosts}
+        for host, limit in self._hosts.items():
+            if limit.credential is not None and key_hosts.get(host) != limit.credential:
+                raise ConfigError(
+                    f"hosts.yaml: {host} has credential {limit.credential}, but is no key host of it in providers.yaml"
+                )
+
+    @property
+    def providers(self) -> Mapping[str, KeyProvider]:
+        """The providers of providers.yaml whose datasets a user unlocks with a key (adr/0034 §8.2)."""
+        return self._providers
+
+    def key_provider(self, entry: DatasetConfig) -> KeyProvider | None:
+        """The provider whose key unlocks ``entry``, ``None`` for an entry without ``W3``."""
+        if AccountPath.W3 not in entry.access.account_paths:
+            return None
+        return self._providers[entry.access.account_provider or ""]
 
     def _check_substitute(self, entry: DatasetConfig) -> None:
         """Where the entries meet: what a dataset with ``overview: substitute`` draws below its ``min_zoom`` must be fit to draw.
