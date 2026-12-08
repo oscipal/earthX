@@ -119,7 +119,7 @@ Nach L5 = 1: `_VALID_REQUEST_ID = ^[0-9a-f]{32}$`. Eine ID in anderem Format wir
 | Annahme | `test_intake.py`: Warnung ohne Version | Szene nur als `order_item_hmac` (B10) |
 
 Tageswechsel, zwei Prozesse, Kind nach `fork` und „Schlüssel in keiner Ausgabe“ (Hex, Base64, `repr`) prüft `backend/tests/earthx/gateway/test_day_key.py`; `log_paths` nur bei genau `on` `test_client.py`.
-**Platzhalter (`adr/0043` §10, M6-17b):** `LATER = {"session cookie", "account id", "email", "keycloak log"}`, jeweils mit „M6-17b“; ein Test prüft nur, dass jeder Eintrag eine Aufgabe nennt. Kein übersprungener Test; M6-17b ersetzt die Einträge durch Fälle.
+**Platzhalter (`adr/0043` §10, M6-17b):** `LATER = {"session cookie", "account id", "email", "keycloak log"}`, jeweils mit „M6-17b“; ein Test prüft nur, dass jeder Eintrag eine Aufgabe nennt. Kein übersprungener Test; M6-17b ersetzt die Einträge durch Fälle. *Nachtrag M6-17b (08.12.2026):* `LATER` ist durch `ELSEWHERE` ersetzt: Sitzung, Konto und E-Mail prüft `backend/tests/integration/test_account_log_canaries.py`, die Logs von Keycloak die Probe in `docs/plans/m6/m6-17b-konten-backend.md` §5.1.
 
 ### 3.5 E4: Caches
 

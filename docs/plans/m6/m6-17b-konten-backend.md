@@ -59,7 +59,7 @@ PR 1 ändert am Verhalten der Plattform nichts, solange `EARTHX_ACCESS` nicht `a
 | Migration | `backend/earthx/catalog/migrations/051_identity.sql` (+ `down/`), README-Zeile |
 | Importregeln | `.importlinter` (Vertrag `identity` bleibt; neuer Vertrag `http-in-identity-only-in-idp-client`, `ignore_imports` `earthx.identity.idp_client -> httpx`); `backend/tests/test_module_boundaries.py` |
 | Abhängigkeit | `backend/requirements.txt`, Locks (A2) |
-| Betrieb | `compose.prod.yaml` (`api` ins Netz `auth`, Secrets S21, S22, S24 und S25, Variablen); `docker-compose.yml` (Rolle und Variablen für den Laptop, ohne Keycloak); `deploy/identity/db.sh` (Passwort der Rolle, aus `release.sh` wie `deploy/auth/db.sh`, A5); `deploy/release.sh`; `deploy/check-secrets.sh`; `.env.prod.example`; `deploy/proxy/Caddyfile` und `check.sh` (Route `/account`, A4; Konto-Konsole `404`, A7) |
+| Betrieb | `compose.prod.yaml` (`api` ins Netz `auth`, Secrets S21, S22, S24 und S25, Variablen); `docker-compose.yml` unverändert (auf dem Laptop ohne Keycloak, also `locked`; die Rolle legt Migration 051 an); `deploy/identity/db.sh` (Passwort der Rolle, aus `release.sh` wie `deploy/auth/db.sh`, A5); `deploy/release.sh`; `deploy/check-secrets.sh`; `.env.prod.example`; `deploy/proxy/Caddyfile` und `check.sh` (Route `/account`, A4; Konto-Konsole `404`, A7) |
 | Realm | `deploy/auth/realm/earthx-realm.json` und `kcadm`-Schritt im Handbuch (K5): Mapper für die Rolle (A6), Ereignis `UPDATE_EMAIL` 7 Tage (A8), `view-events` für das Dienstkonto; Blacklist nach A9 |
 | CI | `.github/workflows/ci.yml`: Platzhalter `auth/client_secret`, `auth/service_secret`, `identity/db_password`, `identity/smtp_password` an die Liste des Schritts „Production overlay resolves“ |
 | Tests | §5 |
