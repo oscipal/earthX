@@ -160,7 +160,7 @@ Logzeile der Runde nur mit Zahlen. Ein Fehler beim IdP bricht die Runde nicht ab
 | Sitzungs-Cookie | Login gegen den Fixture-IdP, dann `GET /account`, `DELETE /account`, `POST /account/logout` mit Cookie; dazu ein gefälschtes Cookie | Wert des Cookies, Hash als Hex, Login-Cookie, `code`, `state` |
 | Konto-Kennung | Konto mit festem `account_id` und `sub` als Fangwert | `account_id`, `sub`, ihre Hashes |
 | E-Mail | Fixture-IdP liefert `fangwert@example.invalid` im `id_token` und über die Admin-API, auch in Fehlerantworten | Adresse, lokaler Teil |
-| Logs von Keycloak | A11 | — |
+| Logs von Keycloak | Probe §5.1 (A11), Fangwert-Adressen und falsches Passwort | Adresse, Passwort, `code`, Cookies |
 
 Dazu: Pfad `/account/callback?code=…&state=…` im Access-Log ohne Query (Snippet `redacted`, schon heute) und in der Logzeile von `api` (Pfad ohne Query, `logging.py`); Regel in `deploy/proxy/log-paths.txt`, falls nötig.
 
@@ -245,7 +245,7 @@ A3 = 1 mit Einschränkung (Otto, 08.12.2026): Der Schalter kennt nur die Stufen 
 
 ## 5. Tests
 
-Alle ohne Netz und ohne Keycloak; der **Fixture-IdP** ist ein kleiner OIDC-Anbieter in Python im Testcode (`backend/tests/fixtures/oidc_idp.py`): eigener RSA-Schlüssel je Testlauf (über `cryptography` aus dem Dev-Lock bzw. der Bibliothek nach A2), Endpunkte Token, Schlüssel und Admin als `httpx.MockTransport`, mit Schaltern für jeden Fehlerfall. Datenbank wie die anderen Integrationstests.
+Alle ohne Netz und ohne Keycloak; der **Fixture-IdP** ist ein kleiner OIDC-Anbieter in Python im Testcode (`backend/tests/earthx/identity/oidc_idp.py`): eigener RSA-Schlüssel je Testlauf (über `cryptography` aus dem Dev-Lock bzw. der Bibliothek nach A2), Endpunkte Token, Schlüssel und Admin als `httpx.MockTransport`, mit Schaltern für jeden Fehlerfall. Datenbank wie die anderen Integrationstests.
 
 | Datei | was |
 |---|---|
@@ -262,6 +262,254 @@ Alle ohne Netz und ohne Keycloak; der **Fixture-IdP** ist ein kleiner OIDC-Anbie
 | `tests/test_deploy_auth.py` | Realm: Mapper, Ereignisse nur nach A8, Konsole nach A7, Blacklist nach A9 (Datei, Länge ≥ 12, Herkunft, Lizenz) |
 | PR 2: `tests/earthx/jobs/test_limits.py`, `tests/integration/test_processing_owner.py` | jede Grenze am Rand und darüber; Cache-Treffer zählt nicht; 1 laufender Lauf je Konto im `claim`; fremder Job `404` wie unbekannter; Jobs ohne Eigentümer; unbestätigte E-Mail `403`; `GET /processing/jobs` nur eigene; Ausgang beim Ausstellen; Operator ohne Kontingent; Löschweg Schritt 2 |
 
+### 5.1 Probe gegen Keycloak (A11)
+
+Die Tests oben laufen ohne Keycloak. Was nur der echte Keycloak 26.8.2 zeigen kann, prüft eine Probe auf Ottos Rechner: Fangwerte in den Logs von Keycloak und Proxy (Platzhalter „Logs von Keycloak“ aus §3.9), das Entfernen eines Passkeys über `kc_action=delete_credential:<Kennung>` (A7), das leere erste Feld von „E-Mail ändern“ (M6-17a §8) und die gespeicherten Ereignisse `UPDATE_EMAIL` mit den Feldern `previous_email` und `updated_email` (A8). Rahmen wie M6-17a §5: eigenes Projekt `earthx-auth-probe` aus `deploy/auth/compose.probe.yaml`, Ports nur auf `127.0.0.1` (18080 Proxy, 18025 Mailpit), Wegwerf-Secrets, am Ende `down -v`. Neu ist nur `deploy/auth/probe/fangwert.sh` (im Container `auth`, gibt Zahlen und die Namen der Felder aus, nie Werte; `passkey` gibt die Kennung für den Link, die der Block nur in eine Datei schreibt).
+
+**Ausnahme von „kein up/down“ (A11 = 1, Otto 08.12.2026, nur für diese Aufgabe):** wie M6-17a: nur das Projekt `earthx-auth-probe` (und der Proxy-Check `earthx-auth-probe-check`), Compose über die Variable `$dc` mit festem Projektnamen; das steht im Kopf jedes Blocks.
+
+Die Probe hat keine `api`: Der Rücksprung nach `/account/callback` endet mit `502` (seit PR 1 geht `/account` an `api`); die Adresszeile zählt als angemeldet. Fangwerte: die Adressen `fangwert@probe.invalid` und `fangwert-neu@probe.invalid`, das falsche Passwort `fangwert-falsch-1234`.
+
+Aufruf Teil 1:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 542 -Name m6-17b-probe-start
+```
+
+<!-- local-check:m6-17b-probe-start -->
+```powershell
+# M6-17b Probe, Teil 1 von 4 (Plan 5.1): startet das Wegwerf-Projekt earthx-auth-probe mit dem Realm und dem
+# Caddyfile dieses PR und prueft beide.
+# AUSNAHME von kein up (A11 = 1, Otto 08.12.2026, nur fuer diese Aufgabe): eigener Projektname earthx-auth-probe,
+# eigene Ports nur auf 127.0.0.1 (18080 Proxy, 18025 Mailpit), eigene Volumes und Netze, Mailpit statt Relay. Ottos
+# Stack bleibt unberuehrt. Compose laeuft ueber die Variable $dc mit festem Projektnamen; darum greift die Vorpruefung
+# nicht. Der Check des Proxys laeuft im Wegwerf-Projekt earthx-auth-probe-check. Teil 4 (m6-17b-probe-end) entfernt
+# beide mit down -v. Die Dateien kommen nach $out\probe; die Secrets dort sind Wegwerfwerte.
+$fails = 0
+function Run([string[]]$Cmd) {
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    $script:Lines = @(& $Cmd[0] $Cmd[1..($Cmd.Count - 1)] 2>&1 | ForEach-Object { "$_" })
+    $script:Code = $LASTEXITCODE
+    $ErrorActionPreference = $previous
+    $script:Lines | Add-Content -Path (Join-Path $out 'docker.txt') -Encoding UTF8
+}
+function Show([string]$Pattern) { $script:Lines | Where-Object { $_ -match $Pattern } | ForEach-Object { Write-Host $_ } }
+
+foreach ($project in @('earthx-auth-probe', 'earthx-auth-probe-check')) {
+    foreach ($kind in @(@('ps', '-aq'), @('volume', 'ls', '-q'), @('network', 'ls', '-q'))) {
+        Run (@('docker') + $kind + @('--filter', "label=com.docker.compose.project=$project"))
+        if ($script:Code -ne 0) { throw 'Docker antwortet nicht.' }
+        if (@($script:Lines | Where-Object { $_ }).Count) { throw "Vom Projekt $project ist noch etwas da ($($kind[0])); erst Teil 4 (m6-17b-probe-end)." }
+    }
+}
+
+$probe = Join-Path $out 'probe'
+if (Test-Path -LiteralPath $probe) { Remove-Item -LiteralPath $probe -Recurse -Force }
+$auth = Join-Path $probe 'deploy\auth'
+$proxy = Join-Path $probe 'deploy\proxy'
+New-Item -ItemType Directory -Force -Path $proxy | Out-Null
+Copy-Item -Recurse -Path deploy\auth -Destination $auth
+Copy-Item -Path deploy\proxy\Caddyfile -Destination $proxy
+$file = Join-Path $auth 'compose.probe.yaml'
+$images = @(Get-Content -LiteralPath $file | ForEach-Object { if ($_ -match '^\s+image: (\S+)$') { $Matches[1] } })
+$caddy = @($images | Where-Object { $_ -like 'caddy:*' })[0]
+
+$secrets = Join-Path $auth 'probe-secrets'
+New-Item -ItemType Directory -Force -Path $secrets | Out-Null
+$rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+$noBom = New-Object System.Text.UTF8Encoding $false
+function Put([string]$Name, [string]$Value) { [System.IO.File]::WriteAllText((Join-Path $secrets $Name), $Value, $noBom) }
+function Hex { $bytes = New-Object byte[] 32; $rng.GetBytes($bytes); -join ($bytes | ForEach-Object { $_.ToString('x2') }) }
+Put 'postgres_password' (Hex)
+Put 'auth_db_password' (Hex)
+Put 'auth_admin_password' (Hex)
+Put 'auth_smtp_password' ''
+Run @('docker', 'run', '--rm', '--network', 'none', $caddy, 'caddy', 'hash-password', '--plaintext', 'probe')
+$hash = @($script:Lines | Where-Object { $_ -match '^\$2[aby]\$' })[0]
+if ($script:Code -ne 0 -or -not $hash) { throw 'caddy hash-password ist gescheitert (docker.txt).' }
+Put 'proxy_basic_auth' ("probe $hash`n")
+
+$dc = @('compose', '-p', 'earthx-auth-probe', '-f', $file)
+$started = Get-Date
+Run (@('docker') + $dc + @('up', '-d', '--wait', '--wait-timeout', '180', 'postgres'))
+if ($script:Code -ne 0) { throw 'Postgres der Probe wurde nicht gesund (docker.txt); danach Teil 4.' }
+Run (@('docker') + $dc + @('exec', '-T', 'postgres', 'bash', '/earthx/db.sh'))
+Show '^auth db:'
+if ($script:Code -ne 0) { throw 'db.sh ist gescheitert (docker.txt); danach Teil 4.' }
+Run (@('docker') + $dc + @('up', '-d', '--wait', '--wait-timeout', '420'))
+$seconds = [int]((Get-Date) - $started).TotalSeconds
+if ($script:Code -ne 0) { throw "Das Projekt wurde nach $seconds s nicht gesund (docker.txt); danach Teil 4." }
+Write-Host "ok      Start bis gesund: $seconds s"
+
+# setup.sh prueft den Realm dieses PR (Mapper earthx_roles, nur UPDATE_EMAIL gespeichert, 7 Tage, neue Blacklist).
+Run (@('docker') + $dc + @('exec', '-T', 'auth', 'bash', '/probe/setup.sh'))
+Show '^(ok|FEHLER|setup:)'
+if ($script:Code -ne 0) { $fails++ }
+Run (@('docker') + $dc + @('exec', '-T', 'proxy', 'sh', '/probe/check.sh'))
+Show '^(ok|FEHLER|check:)'
+if ($script:Code -ne 0) { $fails++ }
+# Der Check des Proxys mit Stand-ins: /account geht an api, die Konto-Konsole ist 404 (A4, A7).
+Run @('docker', 'compose', '-p', 'earthx-auth-probe-check', '-f', 'deploy/proxy/compose.check.yaml', 'run', '--rm', '--no-deps', 'check')
+Show '^FEHLER |alles ok|Abweichung|account|Konto-Konsole'
+if ($script:Code -ne 0) { $fails++ }
+
+$query = 'client_id=earthx-api&response_type=code&scope=openid&code_challenge=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&code_challenge_method=S256&redirect_uri=http://localhost:18080/account/callback'
+$login = "http://localhost:18080/auth/realms/earthx/protocol/openid-connect/auth?$query"
+$urls = @(
+    "U1 Anmelden:        $login",
+    "U2 Passkey anlegen: $login&kc_action=webauthn-register-passwordless",
+    "U6 E-Mail aendern:  $login&kc_action=UPDATE_EMAIL",
+    'U4 Abmelden:        http://localhost:18080/auth/realms/earthx/protocol/openid-connect/logout?client_id=earthx-api',
+    'U5 Konto-Konsole:   http://localhost:18080/auth/realms/earthx/account',
+    'Mailpit:            http://localhost:18025',
+    'Basic Auth:         probe / probe'
+)
+$urls | Set-Content -Path (Join-Path $out 'urls.txt') -Encoding UTF8
+$urls | ForEach-Object { Write-Host $_ }
+if ($fails -gt 0) { throw "$fails Schritt(e) mit FEHLER; das Projekt laeuft weiter, Ende mit Teil 4 (m6-17b-probe-end)." }
+Write-Host 'Probe laeuft. Weiter mit C1-C5 (Plan 5.1), dann Teil 3 (m6-17b-probe-passkey).'
+```
+<!-- /local-check -->
+
+**Teil 2: Otto im Browser.** Privates Fenster, Adressen aus `$out\urls.txt` von Teil 1; „angemeldet“ heißt: Adresszeile `http://localhost:18080/account/callback?…` (Seite `502`, die Probe hat keine `api`).
+
+| # | Otto tut | erwartet | Zeile zurück |
+|---|---|---|---|
+| C1 | U1, Basic Auth `probe`/`probe`; „Register“ mit zweimal `fangwert@probe.invalid`; in Mailpit den Link; ein eigenes gutes Passwort | angemeldet | `C1 registered: ja/nein` |
+| C2 | U4, „Logout“; U1 mit `fangwert@probe.invalid` und dem Passwort `fangwert-falsch-1234`; dann mit dem richtigen | erst „Invalid username or password“, dann angemeldet | `C2 wrong-password-refused: ja/nein; login: ja/nein` |
+| C3 | U6; Passwort; im Formular erst nur hinsehen, dann zweimal `fangwert-neu@probe.invalid`, „Submit“; Link der Mail in Mailpit | „New email“ und „Confirm new email“ sind beide leer (M6-17a §8); eine Mail an die neue Adresse; danach angemeldet | `C3 first-field: leer/<was drinsteht, ohne Adresse>; mail-to-new: <anzahl>; login: ja/nein` |
+| C4 | U2: Passkey anlegen (Windows Hello) | angemeldet | `C4 passkey-created: ja/nein` |
+| C5 | U5 (Konto-Konsole) | `404` vom Proxy (A7) | `C5 console: 404/<status>` |
+
+Danach Teil 3; er schreibt den Link zum Entfernen des Passkeys in eine Datei, nicht auf den Bildschirm:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 542 -Name m6-17b-probe-passkey
+```
+
+<!-- local-check:m6-17b-probe-passkey -->
+```powershell
+# M6-17b Probe, Teil 3 von 4 (Plan 5.1): liest die Kennung des Passkeys aus C4 und schreibt den Link
+# kc_action=delete_credential:<Kennung> nach $out\passkey-url.txt (A7). Nur exec im laufenden Wegwerf-Projekt
+# earthx-auth-probe (Compose ueber $dc mit festem Projektnamen); kein up, kein down. Die Kennung kommt nicht auf den
+# Bildschirm und nicht ins Protokoll.
+$start = Join-Path (Split-Path $out -Parent) ((Split-Path $out -Leaf) -replace 'probe-passkey$', 'probe-start')
+$file = Join-Path $start 'probe\deploy\auth\compose.probe.yaml'
+if (-not (Test-Path -LiteralPath $file)) { throw 'Keine Dateien von Teil 1 (m6-17b-probe-start) gefunden.' }
+$dc = @('compose', '-p', 'earthx-auth-probe', '-f', $file)
+$previous = $ErrorActionPreference
+$ErrorActionPreference = 'Continue'
+$lines = @(& docker @dc exec -T auth bash /probe/fangwert.sh passkey 2>&1 | ForEach-Object { "$_" })
+$code = $LASTEXITCODE
+$ErrorActionPreference = $previous
+if ($code -ne 0) { $lines | Where-Object { $_ -match '^fangwert:' } | ForEach-Object { Write-Host $_ }; throw 'Kein Passkey gefunden (C4 wiederholen).' }
+$id = @($lines | ForEach-Object { if ($_ -match '^passkey ([0-9a-f-]{36})$') { $Matches[1] } })[0]
+if (-not $id) { throw 'Die Antwort von fangwert.sh hat keine Kennung.' }
+$query = 'client_id=earthx-api&response_type=code&scope=openid&code_challenge=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&code_challenge_method=S256&redirect_uri=http://localhost:18080/account/callback'
+"U7 Passkey entfernen: http://localhost:18080/auth/realms/earthx/protocol/openid-connect/auth?$query&kc_action=delete_credential:$id" |
+    Set-Content -Path (Join-Path $out 'passkey-url.txt') -Encoding UTF8
+Write-Host "ok      Link in $(Join-Path $out 'passkey-url.txt'). Weiter mit C6, dann Teil 4 (m6-17b-probe-end)."
+```
+<!-- /local-check -->
+
+| # | Otto tut | erwartet | Zeile zurück |
+|---|---|---|---|
+| C6 | U7 aus `passkey-url.txt` (Teil 3) öffnen; bestätigen | Rückfrage mit dem Namen des Passkeys; danach angemeldet, der Passkey ist weg (Teil 4 zählt ihn) | `C6 confirm-page: ja/nein; login: ja/nein` |
+
+Danach Teil 4: zählt die Mails in Mailpit, ruft `fangwert.sh report` (Passkeys `0`, Ereignisse `UPDATE_EMAIL` mit den Feldern `previous_email` und `updated_email`), durchsucht die Logs von `auth` und `proxy` und Caddys Access-Log nach `fangwert` und den Mustern aus M6-17a (`code=`, `session_state`, Cookies von Keycloak, Basic-Auth-Wert, Query im Pfad) und gibt nur Zahlen aus; danach, auch nach einem Fehler, `down -v` beider Projekte, Kontrolle, dass nichts übrig ist, und Löschen der Kopie.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 542 -Name m6-17b-probe-end
+```
+
+<!-- local-check:m6-17b-probe-end -->
+```powershell
+# M6-17b Probe, Teil 4 von 4 (Plan 5.1): wertet Mails, Konto, Ereignisse und Logs aus und entfernt das Wegwerf-Projekt.
+# AUSNAHME von kein down (A11 = 1, Otto 08.12.2026, nur fuer diese Aufgabe): nur die Projekte earthx-auth-probe und
+# earthx-auth-probe-check; am Ende down -v und die Kontrolle, dass nichts davon uebrig ist. Ottos Stack bleibt
+# unberuehrt. Compose laeuft ueber die Variable $dc mit festem Projektnamen; darum greift die Vorpruefung nicht.
+$fails = 0
+function Run([string[]]$Cmd) {
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    $script:Lines = @(& $Cmd[0] $Cmd[1..($Cmd.Count - 1)] 2>&1 | ForEach-Object { "$_" })
+    $script:Code = $LASTEXITCODE
+    $ErrorActionPreference = $previous
+    $script:Lines | Add-Content -Path (Join-Path $out 'docker.txt') -Encoding UTF8
+}
+function Line([bool]$Good, [string]$Text) {
+    if ($Good) { Write-Host "ok      $Text" } else { Write-Host "FEHLER  $Text"; $script:fails++ }
+}
+
+$start = Join-Path (Split-Path $out -Parent) ((Split-Path $out -Leaf) -replace 'probe-end$', 'probe-start')
+$probe = Join-Path $start 'probe'
+$file = Join-Path $probe 'deploy\auth\compose.probe.yaml'
+$haveFiles = Test-Path -LiteralPath $file
+if ($haveFiles) { $dc = @('compose', '-p', 'earthx-auth-probe', '-f', $file) } else { $dc = @('compose', '-p', 'earthx-auth-probe') }
+$dcCheck = @('compose', '-p', 'earthx-auth-probe-check')
+try {
+    if (-not $haveFiles) { throw 'Keine Dateien von Teil 1 (m6-17b-probe-start) gefunden; das Projekt wird nur entfernt.' }
+    $list = Invoke-RestMethod -Uri 'http://127.0.0.1:18025/api/v1/messages?limit=200' -TimeoutSec 20
+    Write-Host "mails: $($list.messages_count)"
+    foreach ($m in @($list.messages)) {
+        $to = @($m.To | ForEach-Object { $_.Address }) -join ','
+        Write-Host ('mail an {0}: {1}' -f $to, $m.Subject)
+    }
+
+    Run (@('docker') + $dc + @('exec', '-T', 'auth', 'bash', '/probe/fangwert.sh', 'report'))
+    $script:Lines | Where-Object { $_ -match '^(fangwert|events)' } | ForEach-Object { Write-Host $_ }
+    Line ($script:Code -eq 0) 'Konto und Ereignisse gelesen'
+    Line (@($script:Lines | Where-Object { $_ -match 'neue-adresse=yes passkeys=0 ' }).Count -eq 1) 'neue Adresse, Passkey entfernt (A7)'
+    Line (@($script:Lines | Where-Object { $_ -match '^events UPDATE_EMAIL: [1-9].*previous_email.*updated_email|^events UPDATE_EMAIL: [1-9].*updated_email.*previous_email' }).Count -eq 1) 'UPDATE_EMAIL mit previous_email und updated_email (A8)'
+
+    Run (@('docker') + $dc + @('logs', '--no-color', 'auth', 'proxy'))
+    $logs = $script:Lines
+    Run (@('docker') + $dc + @('exec', '-T', 'proxy', 'cat', '/var/log/caddy/access.log'))
+    $access = $script:Lines
+    ($logs + $access) | Set-Content -Path (Join-Path $out 'logs.txt') -Encoding UTF8
+    $patterns = [ordered]@{
+        'Fangwert' = '(?i)fangwert'
+        'code=' = 'code='
+        'session_state' = 'session_state'
+        'Cookie von Keycloak' = 'KEYCLOAK_(SESSION|IDENTITY)|AUTH_SESSION_ID|KC_RESTART'
+        'Wert der Basic Auth' = 'cHJvYmU6cHJvYmU'
+        'Mail-Adresse' = '@probe\.invalid'
+        'Query im Pfad' = '"uri":"[^"]*\?[^"]'
+    }
+    foreach ($source in @(@{ Name = 'logs auth+proxy'; Lines = $logs }, @{ Name = 'access.log'; Lines = $access })) {
+        foreach ($key in $patterns.Keys) {
+            $hits = @($source.Lines | Where-Object { $_ -match $patterns[$key] }).Count
+            Line ($hits -eq 0) "$($source.Name): $key $hits Treffer"
+        }
+    }
+} finally {
+    Run (@('docker') + $dc + @('down', '-v', '--remove-orphans'))
+    Line ($script:Code -eq 0) 'down -v earthx-auth-probe'
+    Run (@('docker') + $dcCheck + @('down', '-v', '--remove-orphans'))
+    Line ($script:Code -eq 0) 'down -v earthx-auth-probe-check'
+    $left = 0
+    foreach ($project in @('earthx-auth-probe', 'earthx-auth-probe-check')) {
+        $label = "label=com.docker.compose.project=$project"
+        Run @('docker', 'ps', '-aq', '--filter', $label)
+        $containers = @($script:Lines | Where-Object { $_ }).Count
+        Run @('docker', 'volume', 'ls', '-q', '--filter', $label)
+        $volumes = @($script:Lines | Where-Object { $_ }).Count
+        Run @('docker', 'network', 'ls', '-q', '--filter', $label)
+        $networks = @($script:Lines | Where-Object { $_ }).Count
+        $left += $containers + $volumes + $networks
+        Line (($containers + $volumes + $networks) -eq 0) "$project, nichts uebrig: Container $containers, Volumes $volumes, Netze $networks"
+    }
+    if ($left -eq 0 -and (Test-Path -LiteralPath $probe)) { Remove-Item -LiteralPath $probe -Recurse -Force }
+    Line (-not (Test-Path -LiteralPath $probe)) 'Kopie mit Wegwerf-Secrets geloescht'
+}
+if ($fails -gt 0) { throw "$fails Pruefung(en) mit FEHLER." }
+Write-Host 'Probe beendet: alles ok.'
+```
+<!-- /local-check -->
+
+**Rückgabe:** die Zeilen C1–C6 und die Ausgabe der Teile 1, 3 und 4 (ohne `logs.txt`, `docker.txt` und `passkey-url.txt`; die bleiben auf Ottos Rechner). „Grün“ heißt: kein `FEHLER`, C1–C6 wie erwartet.
+
 Vor „fertig“ laufen: die Tests der geänderten Module, `test_module_boundaries.py`, `test_release_workflow.py`, die Compose-Tests (`tests/compose/`), `ruff check backend`, `lint-imports --config .importlinter` (mit `PYTHONPATH=backend`), `shellcheck` 0.9.0 über geänderte Skripte; nie zwei Läufe gleichzeitig. Die volle Suite läuft in der CI.
 
 ---
@@ -274,7 +522,7 @@ Vor „fertig“ laufen: die Tests der geänderten Module, `test_module_boundari
 | P8.11 | Realm-Schritte aus §3.10 mit `kcadm` (Handbuch §4.2) | nach PR 1 |
 | P8.12 | Otto legt sein Konto in der Admin-Konsole an (E-Mail, Pflichtaktionen Passwort und Passkey oder TOTP, Rolle `operator`), trägt die `sub` in `EARTHX_ACCOUNTS` und `EARTHX_OPERATORS` ein | vor `accounts` |
 | P8.13 | `EARTHX_ACCESS=accounts`, Release; Probe: `GET /account` `401`, Login, `GET /account` `200` mit Rolle `operator`, Abmelden; mit PR 2 ein Job ohne Basic Auth | nach PR 2; nach den Pflichten aus `docs/betrieb.md` §4.2 (Image per Digest, Update-Weg, Frist 7 Tage) |
-| Rückweg | `EARTHX_ACCESS=public` (bzw. `locked`), Release; Konten und Sitzungen bleiben, werden nicht angenommen | jederzeit |
+| Rückweg | `EARTHX_ACCESS=locked`, Release; Konten und Sitzungen bleiben, werden nicht angenommen | jederzeit |
 
 ---
 

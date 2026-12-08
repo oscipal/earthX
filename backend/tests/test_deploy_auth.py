@@ -529,3 +529,53 @@ def test_every_allowed_image_has_a_group_that_spans_all_directories() -> None:
         assert matching[0]["group-by"] == "dependency-name"
     assert len(groups) == len(update["allow"]), "no group without an allowed image"
     assert len(update["directories"]) == 3, "group-by only works across the listed directories"
+
+
+# --- the probe of M6-17b (docs/plans/m6/m6-17b-konten-backend.md §5.1, A11) ---------------------------------------
+
+FANGWERT = AUTH / "probe" / "fangwert.sh"
+EVENTS = ('[ { "type" : "UPDATE_EMAIL", "details" : { "previous_email" : "fangwert@probe.invalid", '
+          '"updated_email" : "fangwert-neu@probe.invalid" } } ]')
+
+
+def _fangwert(tmp_path: Path, mode: str, credentials: str) -> subprocess.CompletedProcess[str]:
+    kcadm = _stub(tmp_path / "kcadm", f"""case "$*" in
+  *"config credentials"*) exit 0 ;;
+  *"username=fangwert-neu@probe.invalid"*) echo 0d5c1f3e-1111-4222-8333-944455566677 ;;
+  *"username=fangwert@probe.invalid"*) echo ;;
+  *credentials*) printf '{credentials}' ;;
+  *"get users/"*) echo true ;;
+  *"get events"*) echo '{EVENTS}' ;;
+esac
+""")
+    script = FANGWERT.read_text(encoding="utf-8").replace("/opt/keycloak/bin/kcadm.sh", str(kcadm))
+    script = script.replace("/run/secrets/auth-admin-password", "/dev/null")
+    return subprocess.run(["bash", "-s", mode], input=script, capture_output=True, text=True, check=False)
+
+
+def test_the_canary_report_names_the_fields_of_the_events_but_no_value(tmp_path: Path) -> None:
+    result = _fangwert(tmp_path, "report", "c1,password\\n")
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines() == [
+        "fangwert konto: neue-adresse=yes passkeys=0 verified=true",
+        "events UPDATE_EMAIL: 1; details: [previous_email updated_email]",
+    ]
+    assert "@" not in result.stdout + result.stderr
+
+
+def test_the_canary_passkey_is_given_only_when_there_is_exactly_one(tmp_path: Path) -> None:
+    one = _fangwert(tmp_path, "passkey", "c1,password\\nc2,webauthn-passwordless\\n")
+    assert one.returncode == 0 and one.stdout == "passkey c2\n"
+    for credentials in ("c1,password\\n", "c2,webauthn-passwordless\\nc3,webauthn-passwordless\\n"):
+        result = _fangwert(tmp_path, "passkey", credentials)
+        assert result.returncode == 1 and result.stdout == ""
+    assert _fangwert(tmp_path, "other", "").returncode == 2
+
+
+def test_the_plan_runs_the_canary_probe_in_three_blocks_with_the_pr_number() -> None:
+    plan = (ROOT / "docs" / "plans" / "m6" / "m6-17b-konten-backend.md").read_text(encoding="utf-8")
+    names = re.findall(r"^<!-- local-check:(m6-17b-probe-[a-z-]+) -->$", plan, re.MULTILINE)
+    assert names == ["m6-17b-probe-start", "m6-17b-probe-passkey", "m6-17b-probe-end"]
+    for name in names:
+        assert f"local-check.ps1 -Pr 542 -Name {name}" in plan
+    assert "/probe/fangwert.sh passkey" in plan and "'/probe/fangwert.sh', 'report'" in plan
