@@ -251,7 +251,7 @@ class TestTheTurnOfTheAddress:
 
     async def test_a_host_paused_while_its_request_waits_for_the_address_is_not_asked(self) -> None:
         """Review QS-1a: the host's turn comes after the wait for the address, so its breaker is seen."""
-        coordinator = Recorder({KEY: 10.0, A: MAX_SHARED_WAIT_S + 1})
+        coordinator = Recorder({KEY: 10.0, A: 300.0}, {A: 300.0})
         sent = Starts(Clock())
         async with gateway(Clock(), sent, policy(), coordinator=coordinator) as gw:
             with pytest.raises(HostResting) as resting:
@@ -261,7 +261,32 @@ class TestTheTurnOfTheAddress:
             ("reserve", KEY),
             ("pause_left", KEY),
             ("reserve", A),
+            ("pause_left", A),
         ]
+
+    async def test_a_host_crowded_but_not_paused_behind_a_busy_address_does_not_rest(self) -> None:
+        """Review QS-1a: turns a grouped request gave up crowd its host; that is the address's doing, not the host's."""
+        coordinator = Recorder({KEY: 10.0, A: MAX_SHARED_WAIT_S + 1})
+        sent = Starts(Clock())
+        async with gateway(Clock(), sent, policy(), coordinator=coordinator) as gw:
+            with pytest.raises(AddressBusy):
+                await gw.get(f"https://{A}/x")
+        assert not sent.seen
+
+    async def test_a_grouped_request_waits_at_most_two_minutes_in_all_and_takes_no_turn_beyond(self) -> None:
+        asked: list[float] = []
+
+        class Counting(Recorder):
+            async def reserve(self, key: str, interval_s: float, max_wait_s: float) -> float:
+                asked.append(max_wait_s)
+                return await super().reserve(key, interval_s, max_wait_s)
+
+        coordinator = Counting({KEY: 50.0, A: 50.0})
+        sent = Starts(Clock())
+        async with gateway(Clock(), sent, policy(), coordinator=coordinator) as gw:
+            with pytest.raises(AddressBusy):
+                await gw.get(f"https://{A}/x")
+        assert asked == [MAX_SHARED_WAIT_S, MAX_SHARED_WAIT_S, 20.0] and not sent.seen
 
     async def test_turns_that_never_come_free_together_end_as_address_busy(self) -> None:
         coordinator = Recorder({KEY: 1.0, A: 1.0})

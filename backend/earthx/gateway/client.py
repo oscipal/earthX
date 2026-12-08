@@ -111,6 +111,8 @@ ROBOTS_MAX_AGE_S = 24 * 3600.0
 MAX_CRAWL_DELAY_S = 30.0
 #: How often a grouped request takes the turns of host and address again before it ends as ``AddressBusy`` (``_space``).
 _MAX_TURN_ROUNDS = 4
+#: What a grouped request may wait for its turns in all, as long as a host's turn and pause together could take before.
+_MAX_GROUPED_WAIT_S = 2 * MAX_SHARED_WAIT_S
 
 
 @dataclass(frozen=True)
@@ -590,31 +592,47 @@ class Gateway:
         host paused meanwhile would be asked. So the two turns are taken again in turn until one is free at once
         after the other was waited for; a turn given up that way is lost, which is only slower. The address comes
         first, so that ``AddressBusy`` (a turn more than a minute off, with or without a coordinator) costs no turn
-        of the host. More than ``_MAX_TURN_ROUNDS`` rounds end as ``AddressBusy`` too; no host rests for it.
+        of the host. More than ``_MAX_TURN_ROUNDS`` rounds, or more than ``_MAX_GROUPED_WAIT_S`` of waiting in all,
+        end as ``AddressBusy`` too; a host rests only when it is paused itself.
         """
         interval = self._policy.interval_for(host)
         own = max(interval, self._crawl_delays.get(host, 0.0))
         if group is None:
-            await self._turn(host, own, host=host, address=False)
+            await self._turn(host, own, host=host)
             return
-        await self._turn(group.key, interval, host=host, address=True)
+        budget = _MAX_GROUPED_WAIT_S
+        budget -= await self._turn(group.key, interval, host=host, address=True, within=budget)
         for _ in range(_MAX_TURN_ROUNDS):
-            if not await self._turn(host, own, host=host, address=False):
+            waited = await self._turn(host, own, host=host, within=budget)
+            if not waited:
                 return
-            if not await self._turn(group.key, interval, host=host, address=True):
+            budget -= waited
+            waited = await self._turn(group.key, interval, host=host, address=True, within=budget)
+            if not waited:
                 return
+            budget -= waited
         raise AddressBusy(host=host)
 
-    async def _turn(self, key: str, interval: float, *, host: str, address: bool) -> bool:
-        """Take the next turn of a host or an address and wait for it; whether there was anything to wait for."""
+    async def _turn(
+        self, key: str, interval: float, *, host: str, address: bool = False, within: float | None = None
+    ) -> float:
+        """Take the next turn of a host or an address and wait for it; the seconds waited.
+
+        ``within`` is what a grouped request may still wait in all: a turn further off is not taken and ends the
+        request as :class:`AddressBusy`, unless the host itself is paused, which lets it rest as before. Without it a
+        host's turn is kept as it always was.
+        """
+        limit = MAX_SHARED_WAIT_S if within is None else max(0.0, min(MAX_SHARED_WAIT_S, within))
         if self._coordinator is not None:
-            delay = await self._coordinator.reserve(key, interval, MAX_SHARED_WAIT_S)
-            if delay > MAX_SHARED_WAIT_S:
+            delay = await self._coordinator.reserve(key, interval, limit)
+            if delay > limit:
                 if address:
+                    raise AddressBusy(host=host)
+                if within is not None and await self._coordinator.pause_left(key) <= 0:
                     raise AddressBusy(host=host)
                 raise HostResting("the host's next turn is more than a minute away (paused or crowded)", host=host)
             if delay <= 0:
-                return False
+                return 0.0
             await self._sleep(delay)
             # The breaker may have paused the host while this turn was waiting; a paused host is asked by no one.
             left = await self._coordinator.pause_left(key)
@@ -624,20 +642,20 @@ class Gateway:
                 raise HostResting("the host was paused after repeated failures", host=host)
             if left > 0:
                 await self._sleep(left)
-            return True
+            return delay + left
         if interval <= 0:
-            return False
+            return 0.0
         lock = self._spacing_locks.setdefault(key, asyncio.Lock())
         async with lock:
             now = self._clock()
             start = max(now, self._next_start.get(key, now))
-            if address and start - now > MAX_SHARED_WAIT_S:
+            if within is not None and start - now > limit:
                 raise AddressBusy(host=host)
             self._next_start[key] = start + interval
         if start <= now:
-            return False
+            return 0.0
         await self._sleep(start - now)
-        return True
+        return start - now
 
     def _assemble(self, url: str, params: Mapping[str, Any] | None) -> str:
         """Put the query string on, and name what is wrong with the result ourselves.
