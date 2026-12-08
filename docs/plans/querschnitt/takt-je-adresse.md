@@ -543,7 +543,7 @@ Die Fragen F14–F18 sind beantwortet (§7a, jeweils Option 1).
 
 ## 12. Umsetzung PR 2 (QS-1b, 08.12.2026)
 
-**Gebaut** (Branch `claude/qs-1b-takt-je-adresse-aufrufer`, Draft-PR siehe unten):
+**Gebaut** (Branch `claude/qs-1b-takt-je-adresse-aufrufer`, Draft-PR [#545](https://github.com/oscipal/earthX/pull/545)):
 
 | Teil | Datei | Stand |
 |---|---|---|
@@ -570,7 +570,7 @@ Die Fragen F14–F18 sind beantwortet (§7a, jeweils Option 1).
 Aufruf (Nummer dieses PR):
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr PRNUMMER -Name takt-adresse-wartezeit
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 545 -Name takt-adresse-wartezeit
 ```
 
 <!-- local-check:takt-adresse-wartezeit -->
