@@ -2,7 +2,7 @@
 # The steps of the backup that run inside a Postgres container (M6-08; docs/plans/m6/m6-08-sicherung.md §3, §4).
 #
 #   bash pg-steps.sh <step>      steps: size, globals, dump, toc, count, restore-globals, restore, check, empty,
-#                                roundtrip, copy-options, reason, shm
+#                                exists <database>, roundtrip, copy-options, reason, shm
 #
 # deploy/backup/earthx-backup.sh runs this file in the running postgres container (`docker exec -u postgres`), where
 # the local socket needs no password, and in the throwaway container of the restore test. The connection comes from
@@ -346,11 +346,16 @@ case ${1:-} in
   restore) restore ;;
   check) check ;;
   empty) empty ;;
+  # exists NAME: 1 when the cluster has the database NAME (Keycloak's, M6-17a), else 0.
+  exists)
+    psql -X -q -A -t -v ON_ERROR_STOP=1 -v name="${2:?exists NAME}" \
+      <<<"SELECT count(*) FROM pg_database WHERE datname = :'name';"
+    ;;
   roundtrip) roundtrip ;;
   copy-options) printf '%s\n' "$COPY_OPTIONS" ;;
   shm) shm ;;
   reason) reason ;;
   # compare WANT GOT: on the host, two files of table<TAB>rows (earthx-backup.sh).
   compare) compare "$2" "$3" ;;
-  *) printf 'usage: pg-steps.sh size|globals|dump|toc|count|restore-globals|restore|check|empty|roundtrip\n' >&2; exit 2 ;;
+  *) printf 'usage: pg-steps.sh size|globals|dump|toc|count|restore-globals|restore|check|empty|exists|roundtrip\n' >&2; exit 2 ;;
 esac

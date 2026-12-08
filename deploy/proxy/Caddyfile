@@ -7,6 +7,7 @@
 # proxy of frontend/vite.config.ts; deploy/proxy/check.sh runs this file against stand-ins (plan §5). The page
 # /about/crawler (M6-11) reads EARTHX_PUBLIC_NAME, EARTHX_CRAWLER_AGENT, EARTHX_CONTACT and EARTHX_SERVER_NAME as well.
 # index.html of the frontend (M6, public name) reads EARTHX_PUBLIC_NAME: title and meta tags carry it without JavaScript.
+# The open paths of Keycloak under /auth/ go to the service `auth` (M6-17a).
 
 # F10 = 1: no full address of a visitor in any log; no query string (AOIs, search terms) and no request headers.
 # M6-16 E1: no identifier in a path that is a right or tells a place (job, result, scene, tile column and row, ...).
@@ -36,6 +37,16 @@
 		request>headers delete
 		resp_headers delete
 	}
+}
+
+# The security headers of every response, used twice in the site. The CSP only reports until adr/0034 §9 T3 enforces it
+# before the first key (M5-45). Every host the frontend loads from is in it (backend/tests/compose/test_proxy_csp_hosts.py,
+# deploy/proxy/check.sh): tiles, styles, glyphs, sprites, relief.
+(security_headers) {
+	Strict-Transport-Security "max-age=31536000"
+	X-Content-Type-Options "nosniff"
+	Referrer-Policy "strict-origin-when-cross-origin"
+	Content-Security-Policy-Report-Only "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: https://server.arcgisonline.com https://tiles.openfreemap.org https://s3.amazonaws.com; connect-src 'self' https://server.arcgisonline.com https://tiles.openfreemap.org https://s3.amazonaws.com {$S3_PUBLIC_ENDPOINT}; font-src 'self'; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 }
 
 {
@@ -70,15 +81,19 @@
 
 	encode zstd gzip
 
-	# Set when the response is written, so a header of api or tiler with the same name is replaced, not doubled.
-	# The CSP only reports until adr/0034 §9 T3 enforces it before the first key (M5-45). Every host the frontend loads from
-	# is in it (backend/tests/compose/test_proxy_csp_hosts.py, deploy/proxy/check.sh): tiles, styles, glyphs, sprites, relief.
+	# The security headers on every response (security_headers above), set twice. Early, before any route: a response
+	# Caddy writes itself for an error of a route (401 of the Basic Auth, 404 of a missing file, 502 without a service)
+	# keeps only what was set before, so it carries them too. Only set operations there: Caddy defers a header block
+	# with a delete in it (headers/caddyfile.go), so `Server: Caddy`, set before any handler, stays on those responses.
+	# Deferred, when the response is written: a header of api, tiler or Keycloak with the same name replaces the early
+	# one, not doubled, and the Server header goes. No handle_errors: Caddy would log a handled 502 at debug level only,
+	# and the error log is to show it.
+	header {
+		import security_headers
+	}
 	header {
 		defer
-		Strict-Transport-Security "max-age=31536000"
-		X-Content-Type-Options "nosniff"
-		Referrer-Policy "strict-origin-when-cross-origin"
-		Content-Security-Policy-Report-Only "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: https://server.arcgisonline.com https://tiles.openfreemap.org https://s3.amazonaws.com; connect-src 'self' https://server.arcgisonline.com https://tiles.openfreemap.org https://s3.amazonaws.com {$S3_PUBLIC_ENDPOINT}; font-src 'self'; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+		import security_headers
 		-Server
 	}
 
@@ -95,6 +110,22 @@
 		header Content-Type "text/html; charset=utf-8"
 		header Cache-Control "no-cache"
 		file_server
+	}
+
+	# Keycloak (M6-17a, adr/0043 §4.7; K4 = 1): outside only the realm earthx (login, OIDC, its discovery) and the
+	# static files of the theme; 404 for the rest of /auth/, the admin console, the realm master and /auth/.well-known/
+	# among it. Keycloak never sees a visitor's address: the header is dropped, so no IP lands in its sessions or logs
+	# (M6-14 K10); its lockout counts per account, the limits per address stay here (M6-12 §6.3).
+	@auth_public path /auth/realms/earthx/* /auth/resources/*
+	handle /auth/* {
+		handle @auth_public {
+			reverse_proxy auth:8080 {
+				header_up -X-Forwarded-For
+			}
+		}
+		handle {
+			respond 404
+		}
 	}
 
 	# The same paths as the proxy of the dev server (frontend/vite.config.ts), each with its subpaths.

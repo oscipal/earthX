@@ -717,6 +717,7 @@ verbundener Runner folgen später (7f).
 - API-Keys pro Nutzer, gehasht gespeichert.
 - **Processing Units** als einheitliche Verbrauchswährung (Vorbild: Kontingentmodell der Copernicus-Dienste): Kostenmodelle der Operatoren → Schätzung vor dem Job → Abbuchung nach Abschluss in einem Quota-Ledger. Freemium und spätere Bezahl-Tiers sind dann nur andere Kontingente.
 - Lizenz-Flags wirken hier mit: Eingaben mit `commercial_use = false` sind für kostenpflichtige Operatoren gesperrt, bis die Rechtsfrage geklärt ist.
+- *Nachtrag M6-17a (05.12.2026), `adr/0043`):* Identity-Provider ist **Keycloak** auf dem Server unter `/auth/` desselben Ursprungs, mit eigener Datenbank im vorhandenen Postgres (gebaut in M6-17a). Eigene Konten mit E-Mail und Passwort; Social-Login, SWITCH edu-ID und eduGAIN später als Anbieter in Keycloak. `api` ist **Backend for Frontend**: prüft signierte Tokens beim Login, hält danach eine eigene Sitzung in Postgres und fasst nie ein Passwort an; die Prozesse bleiben ohne Zustand (M6-17b). Registrierungspflicht nach `adr/0043` §5.1: Ansehen ohne Konto, Jobs, Permalinks und Keys mit Konto.
 
 ---
 
@@ -729,7 +730,7 @@ verbundener Runner folgen später (7f).
 | Discovery | `harvest_run`, `raw_record`, `record_state`, `review_item` | Rohantworten mit Inhalts-Hash |
 | Virtuelle Stores | `virtual_store` | Verweis auf Icechunk-Repo im Objektspeicher, Quell-ETags |
 | Processing | `operator` (gespiegelt aus Code), `recipe`, `job`, `job_event`, `result`, `runner` | `result.expires_at` steuert das Aufräumen; `job.execution_target` (cloud/local), `result.self_attested`; `runner` nur für den verbundenen Modus |
-| Identität | `user`, `api_key`, `quota_ledger`, `audit_log` | getrenntes Schema, eigene DB-Rolle |
+| Identität | `user`, `api_key`, `quota_ledger`, `audit_log` | getrenntes Schema, eigene DB-Rolle. *Nachtrag M6-17a (05.12.2026), `adr/0043` §11:* Teil 2 legt Konto, Sitzung, Audit-Log, Löschliste und einfache Grenzen an (M6-17b); E-Mail und Passwort liegen im IdP (Datenbank `keycloak`, eigene Rolle); `api_key` und `quota_ledger` erst in Teil 3 |
 
 Regeln: Migrationen versioniert (Alembic); jede Komponente hat eine eigene DB-Rolle mit minimalen Rechten; personenbezogene Daten (Konto, AOIs in Rezepten, Suchanfragen) sind markiert und haben Aufbewahrungsfristen; Logs enthalten keine exakten AOIs.
 
@@ -884,7 +885,7 @@ Normalisierung folgen je als eigene Aufgabe (`plans/m4/m4-processing-kern.md`).
 |---|---|
 | Cloud-Anbieter | erst nach Inkrement 4 entscheiden; Kriterien: Datennähe, Egress, EU/CH, kein Lock-in |
 | Cloud-Anbieter — *Nachtrag M6-02 (30.11.2026)* | **entschieden** (Otto, 30.11.2026; `adr/0042`): Hetzner Dedicated AX42-1 in FSN1 mit Hetzner Object Storage in FSN1, Sicherung bei Scaleway; Identity-Provider bleibt offen bis M6-15 |
-| Identity-Provider | selbst gehostet vs. verwaltet; nach Datenschutz- und Betriebsaufwand |
+| Identity-Provider | selbst gehostet vs. verwaltet; nach Datenschutz- und Betriebsaufwand. *Nachtrag M6-17a (05.12.2026):* **entschieden** (Otto, `adr/0043` I1 = 1): Keycloak selbst gehostet; im Betrieb seit M6-17a, Konten mit M6-17b |
 | Volle openEO-API anbieten | erst, wenn ein Partner oder Nutzer sie verlangt; Rezept bleibt übersetzbar |
 | Redis ja/nein | erst einführen, wenn Postgres als Cache messbar nicht reicht |
 | Kartenbibliothek | MapLibre bleibt; GeoZarr-Rendering ist derzeit in OpenLayers weiter, zarr-layer deckt MapLibre ab |

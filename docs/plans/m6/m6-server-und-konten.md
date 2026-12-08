@@ -384,6 +384,8 @@ Spalten: **Stufe** nach Projektplan §1.2; **PRs** geschätzt [A]; **FE** = Fron
 | **M6-15** | ADR „Identität und Konten“ | C | 1 | — (parallel zu M6-14, gestartet 03.12.2026) | nein |
 | **M6-16** | Logs ohne Kennungen, Fristen; *Nachtrag 05.12.2026:* E1–E4, E6, E9 aus M6-14, Plan `docs/plans/m6/m6-16-logs-ohne-kennungen.md` (PR 1 Logs, PR 2 Fristen) | B | 2 | M6-14 | nein |
 | **M6-17** | Login und Konten im Backend | B | 2 | M6-15 | nein |
+| **M6-17a** | *Nachtrag M6-17a (05.12.2026):* Identity-Provider im Betrieb (= PR 0 aus `adr/0043` §10): Keycloak, Datenbank, Proxy, Firewall, Sicherung, Wächter, Dependabot, Probebetrieb | B | 1 | M6-15 | Theme |
+| **M6-17b** | *Nachtrag M6-17a (05.12.2026):* `identity`, Routen `/account/…`, Jobs am Konto (= PR 1 und PR 2 aus `adr/0043` §10); ersetzt die Zeile M6-17. Offener Punkt (F2 = 2, Otto 05.12.2026): größere Blacklist aus SecLists, auf die Mindestlänge des Realms (12) gefiltert, Quelle, Fassung und Lizenz im Plan. Offener Punkt (F14 = 1, Otto 07.12.2026): Hinweis an die alte Adresse nach `UPDATE_EMAIL` aus der App. Der Mailversand der App ist ein neuer ausgehender Weg und braucht vorher Ottos Freigabe in `KLAERUNGEN.md` B8; M6-17b legt ihn als Frage mit Optionen vor und baut ihn nicht ohne Freigabe | B | 2 | M6-17a | nein |
 | **M6-18** | Login im Frontend | B | 1 | M6-17 | **ja** |
 | **M5-44** | Registry für Keys, Schloss (`adr/0034` §10) | B | 1 | M6-15 | **ja** |
 | **M5-45** | Ablage der Keys, an Konto gebunden, CSP | B | 2 | M5-44, M6-17 | **ja** |
@@ -427,6 +429,8 @@ Spalten: **Stufe** nach Projektplan §1.2; **PRs** geschätzt [A]; **FE** = Fron
 ### M5-44 bis M5-48 — Schlüssel der Nutzer
 
 Wie `adr/0034` §10, mit den Ergänzungen für M6 aus derselben Stelle: Sitzung an das Konto gebunden (beim ersten Login übernimmt das Konto die Zeilen der Sitzung, auf Bestätigung), Instanzschlüssel nach M6-15, Audit der Key-Nutzung (Zeitpunkt, Anbieter, nie Inhalt), Grenzen je Nutzer, Folgenabschätzung aus M6-14 vor dem ersten fremden Key. Messpunkte M1–M3 macht Otto vor M5-46 (`adr/0034` §14). Der Egress-Proxy mit Key-Hosts (`adr/0034` T8) hängt an F16.
+
+**Nachtrag 05.12.2026 (M6-17a F10 = 1, [#525](https://github.com/oscipal/earthX/pull/525)):** Die Seiten des IdP unter `/auth/` bekommen eine eigene CSP am Proxy: Hashes der festen Inline-Teile von Keycloak, `'unsafe-hashes'` für die festen Handler, ein überschriebenes `template.ftl` im Theme `earthx` für das Skript mit Wert je Sitzung; die Probe aus M6-17a misst die Hashes bei jedem Update. Frist nach `adr/0043` T17: erzwungen spätestens vor Stufe 3 (Öffnung), mit M5-45 oder M6-18, was zuerst kommt; keine Voraussetzung für Stufe 2 (`accounts`). Befund im Plan M6-17a §7a F10.
 
 ### M6-19 — API für Bänder mit gemessenem Look
 

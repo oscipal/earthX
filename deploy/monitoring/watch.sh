@@ -29,11 +29,12 @@ PROC_LOCKS=${EARTHX_WATCH_PROC_LOCKS:-/proc/locks}
 MDSTAT=${EARTHX_WATCH_MDSTAT:-/proc/mdstat}
 REBOOT_FLAG=${EARTHX_WATCH_REBOOT_FLAG:-/run/reboot-required}
 HEARTBEAT=${EARTHX_WATCH_HEARTBEAT:-/usr/local/sbin/earthx-heartbeat}
+AUTH_EGRESS=${EARTHX_WATCH_AUTH_EGRESS:-/run/earthx-auth-egress}
 PROJECT=earthx
 
 # The services with `restart: unless-stopped` in compose.prod.yaml; backend/tests/test_deploy_watch.py keeps both the
 # same, as for release.sh.
-SERVICES=(postgres api tiler worker harvester proxy)
+SERVICES=(postgres api tiler worker harvester proxy auth)
 # Beszel, deploy/monitoring/compose.yaml; the same test keeps the list and the file the same.
 MONITORING_PROJECT=earthx-monitoring
 MONITORING=(hub agent)
@@ -47,6 +48,8 @@ CERT_DAYS=10
 REBOOT_DAYS=7
 SCHEDULE_HOURS=26
 LOCK_MINUTES=60
+# earthx-auth-egress.timer writes its status every 15 min; older than this, the refresh has stopped.
+AUTH_EGRESS_MINUTES=60
 FS_TYPES=' ext4 xfs btrfs '
 HW_KEEP=20
 # The way back to ntfy.sh sends at most once in this many seconds (P11 = 1).
@@ -282,6 +285,29 @@ if [ -r "$RELEASE_STATE/history.log" ]; then
   if [ -z "$last" ] || [ "${last#* }" = ok ]; then ok "deploy: ${last:-none yet}"; else crit "deploy: last ${last% *} ended ${last#* }"; fi
 else
   ok "deploy: none yet"
+fi
+
+# --- mail of Keycloak (M6-17a): the firewall lets it reach the relay -------------------------------------------------
+# The watcher cannot read the chain EARTHX-AUTH; the status file of docker-user.sh --relay says what it holds. Without
+# an allow of the relay, or of a resolver to find it by (F4), Keycloak sends no mail: no confirmation, no reset. A
+# warning; the service itself is in SERVICES.
+if [ -n "${settings[EARTHX_SMTP_HOST]-}" ]; then
+  allowed='' resolvers=''
+  if [ -r "$AUTH_EGRESS" ]; then
+    allowed=$(sed -n 's/^allowed=\([0-9][0-9]*\)$/\1/p' "$AUTH_EGRESS")
+    resolvers=$(sed -n 's/^resolvers=\([0-9][0-9]*\)$/\1/p' "$AUTH_EGRESS")
+  fi
+  if [ -z "$allowed" ] || [ -z "$resolvers" ]; then
+    warn "mail: no status of the relay's allows (earthx-auth-egress.timer)"
+  elif [ $(((now - $(stat -c %Y -- "$AUTH_EGRESS")) / 60)) -ge "$AUTH_EGRESS_MINUTES" ]; then
+    warn "mail: the status of the relay's allows is older than $AUTH_EGRESS_MINUTES min"
+  elif [ "$allowed" -eq 0 ]; then
+    warn "mail: the firewall allows no address of the relay; Keycloak sends no mail"
+  elif [ "$resolvers" -eq 0 ]; then
+    warn "mail: the firewall allows no resolver of the server; Keycloak cannot look up the relay"
+  else
+    ok "mail: the firewall allows $allowed address(es) of the relay and $resolvers resolver(s)"
+  fi
 fi
 
 # --- pending reboot (M6-05 §3.6) ------------------------------------------------------------------------------------

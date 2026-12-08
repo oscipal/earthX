@@ -119,6 +119,8 @@ Zwei Themen, die getrennt behandelt werden:
 
 Vorschlag zur Registrierungspflicht (Entscheidung offen, siehe Abschnitt 16): anonymes Suchen und Ansehen, Login erst für Jobs, größere Downloads, API-Keys und Chatbot. Senkt die Einstiegshürde und reduziert die Menge personenbezogener Daten.
 
+*Nachtrag M6-17a (05.12.2026):* **Entschieden** in `adr/0043` (Otto, I4 = 1, I5 = 1; Tabelle §5.1): Katalog, Suche, Karte und geteilte Ergebnisse ohne Konto; Jobs, Upload einer AOI, Permalinks anlegen und Keys der Nutzer nur mit Konto. Eigene Konten mit E-Mail und Passwort im selbst gehosteten Keycloak (I1 = 1).
+
 ---
 
 ## 7. GUI & Viewer
@@ -319,7 +321,7 @@ Maßstab für "Jetzt": Was beweist den Kern Suche → Verarbeitung → Download 
 
 | Thema | Stand / Empfehlung |
 |---|---|
-| Registrierungspflicht für alles vs. anonymes Suchen/Ansehen | Empfehlung: anonym ansehen, Login ab Jobs/Downloads/API |
+| Registrierungspflicht für alles vs. anonymes Suchen/Ansehen | Empfehlung: anonym ansehen, Login ab Jobs/Downloads/API. *Nachtrag M6-17a (05.12.2026):* entschieden nach `adr/0043` §5.1 (Otto, I4 = 1); Identity-Provider Keycloak (I1 = 1), im Betrieb seit M6-17a |
 | Processing auf NC-Daten hinter Bezahlschranke | Rechtsrat einholen; bis dahin NC nur im Gratis-Tier |
 | ESA-only-Scope vs. ursprüngliche Quellenbreite | Empfehlung: mindestens eine Nicht-STAC-Quelle (Hansen-Bucket oder Zenodo), bevor das Adapter-Interface vereinheitlicht wird |
 | Konkrete Auswahl der nächsten 2–4 Datenquellen | offen |

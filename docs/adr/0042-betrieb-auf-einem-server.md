@@ -244,6 +244,8 @@ M6-05 und M6-09 (M6-Plan §4.2): mdadm mit regelmäßiger Prüfung der Spiegel, 
 
 **Nachtrag M6-13a (Otto, 03.12.2026):** Die Wiedervorlage kommt vor: Sie ist eine Hardware-Entscheidung und fällt **vor der Bestellung** in Phase 0 der Go-Live-Anleitung (`docs/go-live.md`, V11), nicht in M6-14/M6-15. Optionen und Prüfung der Preise (O-K4) bleiben wie unten.
 
+*Nachtrag M6-17a (05.12.2026):* Die Wiedervorlage bleibt vor der Bestellung (`docs/go-live.md` V11); `adr/0043` §0 Punkt 6 verweist darauf, die Konten ändern daran nichts.
+
 **Warum dort:** Bis dahin ist alles auf dem Server nachholbar oder liegt in Git. Ab dem ersten Konto liegen Daten auf dem Server, die nur die Sicherung zurückbringt. Dann kommt mit F9 auch pgBackRest mit WAL dazu.
 
 **Optionen:**
@@ -288,6 +290,7 @@ Ein Umzug ist eine Wiederherstellung nach dem Handbuch (M6-05, M6-08) plus eine 
 - **Einstellungen (K2 = 1):** `EARTHX_SECRETS_DIR/compose.env`, ohne Secret, über einen Verweis `.env` in beiden Klonen.
 - **Prüfung:** `deploy/check-secrets.sh` vor jedem Start (M6-07), ohne Werte oder Hashes in der Ausgabe.
 - **Sicherung (K3 = 1):** die age-Identität liegt auch auf dem Server; wer ihn übernimmt, kann alte Sicherungen entschlüsseln. Hingenommen, neu bewerten mit Teil 2.
+- **Nachtrag M6-17a (05.12.2026):** Secrets S18–S22 für Keycloak (Passwort der Datenbank, Bootstrap-Admin, Schlüssel des Mail-Relays, ab M6-17b zwei Client-Secrets); Liste, Anlegen und Rotation in `docs/betrieb.md` §9.
 - **Notfallpaket (K4 = 1):** auf dem Server mit `age -p` verschlüsselt, im Passwortmanager und auf zwei USB-Sticks; Passphrase auf Papier an einem dritten Ort; Wiederherstellungscodes der Konten nicht im Paket, sondern im Passwortmanager und auf Papier; Prüfung nach jedem neuen Paket und halbjährlich.
 
 ### 6.4 Sicherung (F9 = 1)
@@ -479,6 +482,8 @@ Netto je Monat, Stand 30.11.2026. Die Werte im M6-Plan §4.1 und §10 (Server 46
 | Zum Vergleich | ECC: AX42-2 statt AX42-1 | +90,00 | P, Otto, Konfigurator 30.11.2026 |
 
 Nicht enthalten: Umsatzsteuer, Rechtsrat (M6-12, M6-14), Teil 2.
+
+*Nachtrag M6-17a (05.12.2026):* Teil 2 bringt Keycloak (2 GB RAM und 2 CPU als Grenze auf demselben Server, keine Mehrkosten) und den Versanddienst für Mails (beim Start im freien Kontingent 0 €, bei 10 000 Mails rund 2,50 € je Monat [S], `adr/0043` §7.6).
 
 **Offene Punkte zu Preisen und Vertrag:**
 

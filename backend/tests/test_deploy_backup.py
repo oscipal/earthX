@@ -46,6 +46,7 @@ def save():
     json.dump(state, open(state_path, "w"))
 fail = os.environ.get("FAKE_FAIL", "")
 COUNTS = "count\tpgstac.items\t7\ncount\tpublic.earthx_listed\t5\n"
+AUTH_COUNTS = "count\tpublic.realm\t2\ncount\tpublic.user_entity\t3\ncount\tpublic.user_session\t0\n"
 cmd = args[0]
 if cmd == "ps":
     text = " ".join(args)
@@ -102,16 +103,26 @@ if cmd == "run":
 assert cmd == "exec", args
 if "-i" not in args:
     sys.exit(1 if os.environ.get("FAKE_NOT_READY") else 0)
+# The database of a step: the platform's, or Keycloak's with `-e PGDATABASE=keycloak` (M6-17a).
+db = "platform"
+if args[4] == "-e":
+    assert args[5] == "PGDATABASE=keycloak", args
+    db = "keycloak"
+    args = args[:4] + args[6:]
 target = args[4]
 assert args[1:4] == ["-i", "-u", "postgres"] and args[5:7] == ["bash", "-c"] and args[8] == "pg-steps", args
 step = args[9]
-if step == fail:
+auth = db == "keycloak"
+if step == fail and os.environ.get("FAKE_FAIL_DB", db) == db:
     sys.stderr.write("pg_dump: error: something broke\n")
     sys.exit(1)
 if target != "c0ffee":
     assert target in state["containers"], "a step in a container that is not there"
-if step == "size":
-    print(os.environ.get("FAKE_DB_BYTES", "1048576"))
+if step == "exists":
+    assert args[10:] == ["keycloak"], args
+    print(os.environ.get("FAKE_AUTH_DB", "0"))
+elif step == "size":
+    print("65536" if auth else os.environ.get("FAKE_DB_BYTES", "1048576"))
 elif step == "globals":
     sys.stdout.write("CREATE ROLE pgstac_read;\n")
 elif step == "dump":
@@ -121,9 +132,9 @@ elif step == "dump":
         held = subprocess.run(["flock", "-n", "-x", os.environ["EARTHX_LOCK"], "true"]).returncode != 0
         open(probe, "w").write("held" if held else "free")
     sys.stderr.write("manifest\tmeta\tsnapshot_time\t2026-12-01T01:15:00Z\n")
-    sys.stderr.write("manifest\tmeta\tdatabase_bytes\t1048576\n")
-    sys.stderr.write("".join("manifest\t" + line + "\n" for line in COUNTS.splitlines()))
-    body = b"PGDMP" + ("%s\n" % os.environ["FAKE_ROW"]).encode()
+    sys.stderr.write("manifest\tmeta\tdatabase_bytes\t%s\n" % ("65536" if auth else "1048576"))
+    sys.stderr.write("".join("manifest\t" + line + "\n" for line in (AUTH_COUNTS if auth else COUNTS).splitlines()))
+    body = b"PGDMP" + (b"keycloak " if auth else b"") + ("%s\n" % os.environ["FAKE_ROW"]).encode()
     size = int(os.environ.get("FAKE_DUMP_BYTES", "3000"))
     sys.stdout.buffer.write((body * (size // len(body) + 1))[:size])
 elif step == "toc":
@@ -135,12 +146,14 @@ elif step == "toc":
 elif step == "restore-globals":
     assert sys.stdin.read() == "CREATE ROLE pgstac_read;\n"
 elif step == "restore":
-    assert sys.stdin.buffer.read().startswith(b"PGDMP")
-    open(os.environ["FAKE_LOG"], "a").write("restored into " + target + "\n")
+    data = sys.stdin.buffer.read()
+    assert data.startswith(b"PGDMPkeycloak " if auth else b"PGDMP") and (auth or b"keycloak" not in data)
+    open(os.environ["FAKE_LOG"], "a").write("restored " + ("keycloak " if auth else "") + "into " + target + "\n")
 elif step == "count":
-    sys.stdout.write(os.environ.get("FAKE_COPY_COUNTS", COUNTS).replace("\\t", "\t").replace("\\n", "\n"))
+    counts = os.environ.get("FAKE_AUTH_COUNTS", AUTH_COUNTS) if auth else os.environ.get("FAKE_COPY_COUNTS", COUNTS)
+    sys.stdout.write(counts.replace("\\t", "\t").replace("\\n", "\n"))
 elif step == "check":
-    code = int(os.environ.get("FAKE_CHECK_EXIT", "0"))
+    code = int(os.environ.get("FAKE_AUTH_CHECK_EXIT" if auth else "FAKE_CHECK_EXIT", "0"))
     print("amcheck\t" + ("ok" if code == 0 else "failed:%d" % code))
     print("checksums\ton")
     sys.exit(code)
@@ -150,7 +163,7 @@ elif step == "shm":
 elif step == "reason":
     sys.stdout.write(sys.stdin.read())
 elif step == "empty":
-    print(os.environ.get("FAKE_TABLES", "0"))
+    print(os.environ.get("FAKE_AUTH_TABLES", "5") if auth else os.environ.get("FAKE_TABLES", "0"))
 else:
     sys.exit(9)
 """,
@@ -692,6 +705,145 @@ def test_a_restore_holds_the_lock_alone(backed_up: Server) -> None:
     assert result.returncode == 4 and "restored into" not in backed_up.log
 
 
+# --- the database of Keycloak (M6-17a) ------------------------------------------------------------------------------
+
+
+def test_without_the_database_of_keycloak_the_set_has_no_second_dump(server: Server) -> None:
+    assert server.run("backup").returncode == 0
+    [backup_set] = server.sets()
+    assert not list(backup_set.glob("keycloak.*"))
+    manifest = _manifest(server, backup_set)
+    assert not [line for line in manifest if line[0].startswith("keycloak:") or line[1].startswith("auth_")]
+
+
+def test_with_the_database_of_keycloak_its_dump_goes_into_the_same_set_before_the_manifest(server: Server) -> None:
+    result = server.run("backup", FAKE_AUTH_DB="1")
+    assert result.returncode == 0, result.stderr
+    [backup_set] = server.sets()
+    assert sorted(p.name for p in backup_set.iterdir()) == [
+        "db.dump.age.000", "globals.sql.age", "keycloak.dump.age.000", "manifest.age",
+    ]
+    assert server.decrypt(backup_set / "keycloak.dump.age.000").startswith(b"PGDMPkeycloak ")
+    assert b"keycloak" not in server.decrypt(backup_set / "db.dump.age.000")
+    calls = [line for line in server.log.splitlines() if line.startswith("rclone ")]
+    targets = [re.search(r"sicherung:\S+/(\S+)", line).group(1) for line in calls]  # type: ignore[union-attr]
+    assert targets == ["globals.sql.age", "db.dump.age.000", "keycloak.dump.age.000", "manifest.age"]
+    manifest = _manifest(server, backup_set)
+    assert ["meta", "auth_parts", "1"] in manifest and ["meta", "auth_toc_entries", "442"] in manifest
+    assert ["keycloak:count", "public.user_entity", "3"] in manifest
+    assert ["keycloak:meta", "database_bytes", "65536"] in manifest
+    assert ["count", "pgstac.items", "7"] in manifest and ["count", "public.realm", "2"] not in manifest
+    out = result.stdout
+    assert "dump keycloak: " in out and "3 tables, 5 rows" in out and "check keycloak: 442 entries" in out
+    assert "upload: 4 objects" in out
+
+
+def test_a_database_of_keycloak_without_a_table_is_left_out(server: Server) -> None:
+    """auth-db created it, but Keycloak never started on it (a release stopped after the step)."""
+    result = server.run("backup", FAKE_AUTH_DB="1", FAKE_AUTH_TABLES="0")
+    assert result.returncode == 0, result.stderr
+    assert "keycloak: no table yet; not in this set" in result.stdout
+    [backup_set] = server.sets()
+    assert not list(backup_set.glob("keycloak.*"))
+    assert not [line for line in _manifest(server, backup_set) if line[0].startswith("keycloak:")]
+
+
+@pytest.mark.parametrize(
+    ("env", "message"),
+    [
+        ({"FAKE_FAIL": "dump", "FAKE_FAIL_DB": "keycloak"}, "dump keycloak: pg_dump or age failed"),
+        ({"FAKE_FAIL": "toc", "FAKE_FAIL_DB": "keycloak"}, "check keycloak: the dump does not decrypt"),
+        ({"FAKE_FAIL": "size", "FAKE_FAIL_DB": "keycloak"}, "size of the database keycloak unknown"),
+        ({"FAKE_UPLOAD_FAIL": "keycloak.dump"}, "upload of keycloak.dump.age.000 failed"),
+    ],
+    ids=["dump", "toc", "size", "upload"],
+)
+def test_a_failure_of_the_second_dump_leaves_no_complete_set(server: Server, env: dict[str, str], message: str) -> None:
+    result = server.run("backup", FAKE_AUTH_DB="1", **env)
+    assert result.returncode == 1 and message in result.stderr
+    assert not list(server.bucket.rglob("manifest.age"))
+    assert server.heartbeats == ""
+
+
+@pytest.fixture
+def backed_up_with_keycloak(server: Server) -> Server:
+    """One set with the dump of Keycloak, the newest, after an older one from before M6-17a."""
+    assert server.run("backup").returncode == 0
+    [old] = server.sets()
+    old.rename(old.parent / _stamp(1))
+    time.sleep(1.1)
+    assert server.run("backup", FAKE_AUTH_DB="1").returncode == 0
+    Path(server.env["FAKE_LOG"]).unlink()
+    Path(server.env["FAKE_HEARTBEATS"]).unlink()
+    return server
+
+
+def test_a_restore_test_loads_counts_and_checks_the_database_of_keycloak_too(backed_up_with_keycloak: Server) -> None:
+    server = backed_up_with_keycloak
+    newest = server.sets()[-1].name
+    result = server.run("restore-test")
+    assert result.returncode == 0, result.stderr
+    out = result.stdout
+    assert "keycloak: count 3 tables, 5 rows in the dump, 5 rows in the copy" in out
+    assert "keycloak: differences 0 (rows 0, missing 0, extra 0)" in out
+    assert "keycloak: amcheck ok checksums on" in out
+    assert f"restored into earthx-restore-{newest}" in server.log
+    assert f"restored keycloak into earthx-restore-{newest}" in server.log
+    assert _state(server) == {"containers": [], "networks": []}
+
+
+@pytest.mark.parametrize(
+    ("env", "message"),
+    [
+        ({"FAKE_AUTH_COUNTS": "count\\tpublic.realm\\t2\\ncount\\tpublic.user_entity\\t2\\n"
+                              "count\\tpublic.user_session\\t0\\n"}, "keycloak: differences 1 (rows 1"),
+        ({"FAKE_AUTH_CHECK_EXIT": "2"}, "keycloak: amcheck failed:2"),
+    ],
+    ids=["counts", "amcheck"],
+)
+def test_a_restore_test_fails_on_the_database_of_keycloak_alone(
+    backed_up_with_keycloak: Server, env: dict[str, str], message: str
+) -> None:
+    result = backed_up_with_keycloak.run("restore-test", **env)
+    assert result.returncode == 1 and message in result.stdout and "FAILED" in result.stderr
+    assert backed_up_with_keycloak.heartbeats == ""
+    assert _state(backed_up_with_keycloak) == {"containers": [], "networks": []}
+
+
+def test_a_set_from_before_keycloak_still_passes_the_restore_test(backed_up_with_keycloak: Server) -> None:
+    server = backed_up_with_keycloak
+    shutil.rmtree(server.sets()[-1])
+    result = server.run("restore-test")
+    assert result.returncode == 0, result.stderr
+    assert "keycloak: not in this set (before M6-17a)" in result.stdout
+    assert "restored keycloak" not in server.log
+
+
+def test_a_set_whose_manifest_names_a_dump_of_keycloak_it_lacks_is_incomplete(backed_up_with_keycloak: Server) -> None:
+    server = backed_up_with_keycloak
+    newest = server.sets()[-1]
+    (newest / "keycloak.dump.age.000").unlink()
+    result = server.run("restore-test")
+    assert result.returncode == 1 and f"set {newest.name} is incomplete: the dump of keycloak" in result.stderr
+    assert "restored" not in server.log
+
+
+def test_a_restore_brings_back_both_databases_only_into_a_cluster_without_keycloak(
+    backed_up_with_keycloak: Server,
+) -> None:
+    server = backed_up_with_keycloak
+    for tables in ("92", "0"):
+        result = server.run("restore", FAKE_AUTH_DB="1", FAKE_AUTH_TABLES=tables)
+        assert result.returncode == 1 and "the database keycloak exists already" in result.stderr
+        assert "nothing changed" in result.stderr and "restored" not in server.log
+    result = server.run("restore")
+    assert result.returncode == 0, result.stderr
+    assert "restored into c0ffee" in server.log and "restored keycloak into c0ffee" in server.log
+    assert "keycloak: differences 0" in result.stdout and "auth-db" in result.stdout
+    result = server.run("restore", FAKE_AUTH_COUNTS="count\\tpublic.realm\\t1\\n")
+    assert result.returncode == 1 and "the counts of keycloak differ from the manifest" in result.stderr
+
+
 def _state_or_empty(server: Server) -> dict[str, list[str]]:
     path = Path(server.env["FAKE_STATE"])
     return _state(server) if path.exists() else {"containers": [], "networks": []}
@@ -740,6 +892,22 @@ def container(tmp_path: Path) -> dict[str, str]:
         "POSTGRES_DB": "earthx",
         "FAKE_LOG": str(tmp_path / "container.log"),
     }
+
+
+def test_the_name_of_the_database_goes_to_psql_as_a_variable_never_into_the_sql(tmp_path: Path) -> None:
+    bin_dir = tmp_path / "xbin"
+    bin_dir.mkdir()
+    (bin_dir / "psql").write_text(
+        f"#!{sys.executable}\nimport json, sys\nprint(json.dumps([sys.argv[1:], sys.stdin.read()]))\n", encoding="utf-8"
+    )
+    (bin_dir / "psql").chmod(0o755)
+    env = {"PATH": f"{bin_dir}:{os.environ['PATH']}", "POSTGRES_USER": "earthx", "POSTGRES_DB": "earthx"}
+    result = subprocess.run(["bash", str(PG_STEPS), "exists", "x'; DROP"], capture_output=True, text=True, env=env)
+    argv, sql = json.loads(result.stdout)
+    assert "name=x'; DROP" in argv and "-c" not in argv
+    assert sql.strip() == "SELECT count(*) FROM pg_database WHERE datname = :'name';"
+    missing = subprocess.run(["bash", str(PG_STEPS), "exists"], capture_output=True, text=True, env=env)
+    assert missing.returncode != 0 and "exists NAME" in missing.stderr
 
 
 def _sql_lines(sql: str) -> str:

@@ -1,6 +1,6 @@
 # ADR 0043 — Identität und Konten
 
-- **Status:** **vorgeschlagen** (Otto, 03.12.2026, I12 = 1). Alle Rückfragen sind beantwortet (§12).
+- **Status:** **angenommen** (Otto, 05.12.2026, mit den Antworten zu M6-17a K1–K10; vorher vorgeschlagen, 03.12.2026, I12 = 1). Alle Rückfragen sind beantwortet (§12). Umsetzung und Abweichungen: §13a.
 - **Datum:** 2026-12-03
 - **Aufgabe:** M6-15 laut `docs/plans/m6/m6-server-und-konten.md` §6. **Vorgezogen** (Otto, 03.12.2026): wartet nicht auf M6-13b und M6-14; gebaut wird später. Die Nummer 0043 war beim Start frei: Auf `main` endet die Reihe mit 0042, der einzige offene PR ([#511](https://github.com/oscipal/earthX/pull/511), A13a) legt kein ADR an.
 - **Runden:**
@@ -190,6 +190,7 @@ Zum Start nur eigene Konten (Otto, Runde 2). Die Stufen kommen je als eigene Auf
 - Keycloak führt Passkeys seit 26.4 als unterstützt, mit passwortlosem Login und Vorschlag im Formular (Conditional UI) [P\*]. Bei A1 hängen Passkeys an `EARTHX_DOMAIN` und überleben einen Wechsel der Software, bei D an der Domain des Anbieters.
 - **Entschieden (I3 = 1) [A]:** Passkeys **ab dem Start als freiwilliger Weg**: nach der Registrierung mit Passwort kann man in der Konto-Konsole einen Passkey anlegen und sich danach ohne Passwort anmelden. Kein Zwang, weil nicht jedes Gerät sie kann. Für die Rolle `operator` **Pflicht**: Passkey oder TOTP als zweiter Faktor.
 - Passkey **statt** Passwort bei der Registrierung (ohne Passwort) erst später, wenn sich der freiwillige Weg bewährt hat.
+- **Nachtrag M6-17a (05.12.2026, F6 = 1):** „Registrierung mit Passwort“ heißt: Das Formular fragt nur die E-Mail; das Passwort setzt man nach dem Link der Bestätigungsmail, mit derselben Richtlinie. So macht es Keycloak 26 mit `verifyEmail`; kein Konto hat ein Passwort vor bestätigter Adresse.
 
 ### 4.7 Empfehlung und Entscheidung (I1 = 1)
 
@@ -601,6 +602,24 @@ Dieses ADR schlägt nur Wortlaut vor; Nachträge macht M6-17 PR 0 bzw. PR 1 nach
 - **Nicht belegt** und für die Empfehlung nicht tragend: Preise und DPA der Dienste D1–D4 aus Primärquellen; Supportdauer einer Keycloak-Fassung; ob Keycloak unbestätigte Konten selbst löscht.
 
 ---
+
+## 13a. Nachtrag M6-17a (05.12.2026)
+
+Gebaut in M6-17a (= PR 0 aus §10; Plan `docs/plans/m6/m6-17a-idp-betrieb.md`, Antworten Ottos K1–K10 vom 05.12.2026). PR 1 und PR 2 heißen jetzt **M6-17b**. Abweichungen von §10 und Präzisierungen:
+
+- **Sprache (K1 = 1):** nur Englisch. Die Projektregel „Oberflächentexte nur Englisch“ (UI-01 §4) geht vor „Deutsch und Englisch“ in §10 (PR 0) und der Zeile „Sprachen“ in §4; der Realm hat keine Übersetzungen.
+- **`/.well-known/` (K4 = 1):** offen sind nur `/auth/realms/earthx/` (mit der Discovery des Realms) und `/auth/resources/`; `/auth/.well-known/`, die Admin-Konsole und der Realm `master` antworten `404`.
+- **Admin (K6 = 1):** nur über `127.0.0.1:18081` und einen SSH-Tunnel, wie Beszel. Der zweite Faktor für `operator` (I3) steht im Realm als eigener Anmelde-Ablauf (Security Key oder TOTP nach der Rolle).
+- **Image (K10 = 1):** `quay.io/keycloak/keycloak`, Tag und Digest; der Digest stammt aus Ottos Pull von `quay.io` (gepinnt 05.12.2026). Update-Weg über Dependabot für Keycloak und Caddy (K9 = 2).
+- **Blacklist (K7 = 1):** SecLists `10k-most-common.txt` (MIT). Befund: nur 10 Einträge haben 12 oder mehr Zeichen. F2 = 2 (Otto, 05.12.2026): Die größere, auf 12 Zeichen gefilterte Liste aus SecLists kommt mit M6-17b; Quelle, Fassung und Lizenz in dessen Plan.
+- **Herzschlag (§10, PR 0):** kein eigener externer Check, solange `/auth/` hinter der Basic Auth liegt; der Wächter (M6-09) prüft den Dienst und warnt, wenn die Firewall keine Adresse des Relays erlaubt.
+- **SMTP:** nicht in der Realm-Datei; Otto trägt das Relay in Phase P8 der Go-Live-Anleitung ein (`docs/go-live.md`).
+- **Ausgang (I13; F4 = 1, Otto 05.12.2026):** dazu UDP und TCP 53 nur zu den Resolvern des Servers, aus der Konfiguration des Rechners, solange eine Adresse des Relays erlaubt ist (`KLAERUNGEN.md` B8, Nachtrag 05.12.2026).
+- **Update von Keycloak (F5 = 1):** `release.sh` sichert vor jedem Wechsel des Images die Datenbank `keycloak` lokal (höchstens zwei Dumps, 14 Tage); der Rückweg lässt `auth` auf seinem Image. Rückweg nach einem fehlerhaften Update: Image zurück plus diesen Dump (`docs/betrieb.md` §4.2).
+- **Registrierung (F6 = 1):** Passwort erst nach der Bestätigung der Adresse (§4.6, Nachtrag).
+- **Adresse ändern (F8 = 1):** über die Aktion `UPDATE_EMAIL` von Keycloak, mit Bestätigung an die neue Adresse; die App verlinkt sie mit M6-17b. Ein eigenes Theme für die Konto-Konsole kommt mit M6-17b (F9 = 1).
+- **Vorgabe Otto 05.12.2026:** vor `UPDATE_EMAIL` immer eine neue Anmeldung (`max_auth_age` `0` der Aktion); die Adresse wird bei Registrierung und Änderung zweimal eingegeben, verglichen im Browser durch ein Skript des Themes `earthx` (keine Erweiterung, kein Inline-Skript). Zweck des zweiten Felds ist Schutz vor Tippfehlern; die Sicherheit tragen Passwort und Bestätigungsmail. Antworten 07.12.2026 (M6-17a §7a): F13 = 1, die neue Anmeldung geht mit Passwort oder Passkey; F14 = 1, den Hinweis an die alte Adresse (in Keycloak 26.8.2 ohne Java nicht vorhanden) schickt mit M6-17b die App. Der Mailversand der App ist ein neuer ausgehender Weg und braucht vorher Ottos Freigabe in `KLAERUNGEN.md` B8; M6-17b legt ihn als Frage mit Optionen vor und baut ihn nicht ohne Freigabe.
+- **CSP der Seiten unter `/auth/` (F10 = 1, zu T17):** eine eigene CSP am Proxy statt der allgemeinen, weil keycloak.v2 Inline-Skripte und -Handler hat: Hashes der festen Teile, `'unsafe-hashes'` für die festen Handler, ein überschriebenes `template.ftl` für das Skript mit Wert je Sitzung. Die Frist aus T17 bleibt: erzwungen spätestens vor Stufe 3, mit M5-45 oder M6-18, was zuerst kommt; keine Voraussetzung für Stufe 2.
 
 ## 14. Quellen
 

@@ -36,7 +36,7 @@ GIB = 1024**3
 
 ALL_UP = "\n".join(
     f"{name}|running|Up 3 hours{' (healthy)' if name != 'harvester' else ''}"
-    for name in ("postgres", "api", "tiler", "worker", "harvester", "proxy")
+    for name in ("postgres", "api", "tiler", "worker", "harvester", "proxy", "auth")
 ) + "\ncatalog-load|exited|Exited (0) 3 hours ago\n"
 MDSTAT_OK = textwrap.dedent(
     """\
@@ -194,6 +194,7 @@ def server(tmp_path: Path) -> Iterator[Server]:
         "EARTHX_WATCH_REBOOT_FLAG": str(tmp_path / "reboot-required"),
         "EARTHX_WATCH_HEARTBEAT": str(HEARTBEAT),
         "EARTHX_HEARTBEAT_SECRETS": str(secrets),
+        "EARTHX_WATCH_AUTH_EGRESS": str(tmp_path / "auth-egress"),
     }
     srv = Server(tmp_path, fake, secrets, tmp_path / "state", tmp_path / "release", lock, env)
     srv.put("containers", ALL_UP)
@@ -252,6 +253,8 @@ CRITICAL_CASES = {
                            "service api: restarting"),
     "service missing": ("containers", ALL_UP.replace("proxy|running|Up 3 hours (healthy)\n", ""),
                         "service proxy: no container"),
+    "keycloak unhealthy": ("containers", ALL_UP.replace("auth|running|Up 3 hours (healthy)", "auth|running|Up (unhealthy)"),
+                           "service auth: unhealthy"),
     "health through the proxy": ("health_code", "502", "health through the proxy: HTTP 502"),
     "disk 80 %": ("df", DF_OK.replace(df_row("/", 460, 20), df_row("/", 460, 80)), "disk /: 80 % used"),
     "disk below 40 GiB free": ("df", DF_OK.replace(df_row("/", 460, 20), df_row("/", 150, 75)), "disk /: 37 GiB free"),
@@ -385,6 +388,59 @@ def test_a_reboot_pending_for_seven_days_warns_and_six_days_do_not(server: Serve
     assert result.returncode == 3
     assert server.pings() == [CRITICAL_URL, WARNING_URL + "/fail"]
     assert "reboot: pending for 7 days" in server.bodies()[0]
+
+
+# --- mail of Keycloak (M6-17a) -------------------------------------------------------------------------------------
+
+
+def _with_relay(server: Server, status: str | None, minutes_old: float = 1) -> Path:
+    (server.secrets / "compose.env").write_text(
+        f"EARTHX_DOMAIN={DOMAIN}\nPOSTGRES_USER=earthx\nEARTHX_SMTP_HOST=relay.example.test\n", encoding="utf-8"
+    )
+    path = Path(server.env["EARTHX_WATCH_AUTH_EGRESS"])
+    if status is not None:
+        path.write_text(status, encoding="utf-8")
+        _age(path, minutes_old / 1440)
+    return path
+
+
+def test_without_a_relay_the_mail_is_not_checked(server: Server) -> None:
+    result = server.run()
+    assert result.returncode == 0
+    assert "mail:" not in result.stdout
+
+
+def test_a_relay_the_firewall_allows_is_fine(server: Server) -> None:
+    _with_relay(server, "relay=set\nallowed=2\nresolvers=1\n")
+    result = server.run()
+    assert result.returncode == 0, result.stdout
+    assert "ok        mail: the firewall allows 2 address(es) of the relay and 1 resolver(s)" in result.stdout
+    assert "relay.example.test" not in result.stdout + "".join(server.bodies())
+
+
+@pytest.mark.parametrize(
+    ("status", "minutes_old", "line"),
+    [
+        ("relay=set\nallowed=0\nresolvers=0\n", 1,
+         "mail: the firewall allows no address of the relay; Keycloak sends no mail"),
+        ("relay=set\nallowed=2\nresolvers=0\n", 1,
+         "mail: the firewall allows no resolver of the server; Keycloak cannot look up the relay"),
+        (None, 1, "mail: no status of the relay's allows (earthx-auth-egress.timer)"),
+        ("relay=set\nallowed=many\nresolvers=1\n", 1, "mail: no status of the relay's allows (earthx-auth-egress.timer)"),
+        ("relay=set\nallowed=2\n", 1, "mail: no status of the relay's allows (earthx-auth-egress.timer)"),
+        ("relay=set\nallowed=2\nresolvers=1\n", 61, "mail: the status of the relay's allows is older than 60 min"),
+    ],
+    ids=["no-allow", "no-resolver", "no-status", "malformed", "before-f4", "stale"],
+)
+def test_a_relay_keycloak_cannot_reach_warns_and_is_not_critical(
+    server: Server, status: str | None, minutes_old: float, line: str
+) -> None:
+    _with_relay(server, status, minutes_old)
+    result = server.run()
+    assert result.returncode == 3, result.stdout
+    assert server.pings() == [CRITICAL_URL, WARNING_URL + "/fail"]
+    assert line in server.bodies()[0]
+    assert_clean_output(result)
 
 
 def test_a_schedule_without_a_health_run_for_26_hours_warns(server: Server) -> None:

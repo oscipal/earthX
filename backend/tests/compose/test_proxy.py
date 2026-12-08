@@ -9,6 +9,8 @@ map image, A4 vector tiles) fails it until the Caddyfile passes the path on as w
 from __future__ import annotations
 
 import re
+import subprocess
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -84,9 +86,14 @@ def _directive_block(name: str) -> str:
     return _block(site, match.group(0))
 
 
+def _security_headers() -> str:
+    """The snippet both header blocks of the site import."""
+    return _block(CADDYFILE, "\n(security_headers) {")
+
+
 def _headers() -> dict[str, str]:
-    lines = [line.strip() for line in _directive_block("header").splitlines() if line.strip()]
-    pairs = [re.fullmatch(r'(\S+) "(.*)"', line) for line in lines if line not in ("defer", "-Server")]
+    lines = [line.strip() for line in _security_headers().splitlines() if line.strip()]
+    pairs = [re.fullmatch(r'(\S+) "(.*)"', line) for line in lines]
     assert all(pairs), lines
     return {pair[1]: pair[2] for pair in pairs if pair}
 
@@ -145,7 +152,7 @@ def handles(text: str) -> list[str]:
     return [h.strip() for h in re.findall(r"^\thandle( [^{]*)?\{", text, re.MULTILINE)]
 
 
-EXPECTED_HANDLES = ["/health", *STATIC_PAGES, "@api", "@tiler", ""]
+EXPECTED_HANDLES = ["/health", *STATIC_PAGES, "/auth/*", "@api", "@tiler", ""]
 
 
 def test_besides_them_only_the_health_check_the_static_pages_and_the_frontend() -> None:
@@ -162,7 +169,7 @@ NAME_ACTION = "{{ env `EARTHX_PUBLIC_NAME` | html }}"
 
 def test_the_pages_of_the_frontend_go_through_the_templates_but_its_assets_do_not() -> None:
     """The display name stands in title and meta tags of index.html, rendered per request (M6, public name)."""
-    block = _block(CADDYFILE, "\thandle {")
+    block = _block(CADDYFILE, "\n\thandle {")
     assert re.search(r"@page not path /assets/\*\n\s*templates @page\n", block)
     assert block.count("templates") == 1
     assert "header @page Cache-Control \"no-cache\"" in block, "a deploy reaches the browser at once"
@@ -216,7 +223,7 @@ def test_a_static_page_lies_outside_every_route_of_the_dev_server_and_the_proxy(
 @pytest.mark.parametrize(
     "change",
     [
-        ("\t\tfile_server\n\t}\n\n\t# The same paths", "\t\treverse_proxy api:8000\n\t}\n\n\t# The same paths"),
+        ("\t\tfile_server\n\t}\n\n\t# Keycloak", "\t\treverse_proxy api:8000\n\t}\n\n\t# Keycloak"),
         ("rewrite * /about/crawler.html", "rewrite * /about/{path}"),
         ("root * /var/www", "root * /"),
     ],
@@ -258,7 +265,7 @@ def test_the_tiles_pass_through_untouched() -> None:
     tiler = _block(CADDYFILE, "handle @tiler {")
     assert tiler.split() == ["reverse_proxy", "tiler:8000"]
     assert not re.search(r"^\t(header|request_header)\s+@tiler", CADDYFILE, re.MULTILINE)
-    assert "Cache-Control" not in _directive_block("header")
+    assert "Cache-Control" not in _security_headers()
 
 
 # --- TLS and headers --------------------------------------------------------------------------------------------
@@ -285,8 +292,18 @@ def test_the_security_headers() -> None:
     assert headers["X-Content-Type-Options"] == "nosniff"
     assert headers["Referrer-Policy"] == "strict-origin-when-cross-origin"
     assert "Content-Security-Policy" not in headers, "enforced only with adr/0034 §9 T3 (M5-45)"
-    body = _directive_block("header").split()
-    assert "defer" in body, "replace a header of api or tiler instead of sending it twice"
+
+
+def test_the_security_headers_are_set_before_any_route_and_again_when_the_response_is_written() -> None:
+    """Early for a response Caddy writes itself for an error of a route (401, 404 of a missing file, 502), which keeps
+    only what was set before; deferred so a header of api, tiler or Keycloak with the same name is replaced, not doubled.
+    The early block holds set operations only: Caddy defers a header block with a delete in it. So the Server header
+    goes in the deferred block alone. No handle_errors: a handled 502 would reach the error log only at debug level."""
+    site = _block(CADDYFILE, "\n{$EARTHX_DOMAIN} {")
+    blocks = [block.split() for block in re.findall(r"^\theader \{\n(.*?)^\t\}$", site, re.MULTILINE | re.DOTALL)]
+    assert blocks == [["import", "security_headers"], ["defer", "import", "security_headers", "-Server"]]
+    assert not re.search(r"^\s*-", _security_headers(), re.MULTILINE), "a delete would defer the early block"
+    assert not re.search(r"^\s*handle_errors\b", CADDYFILE, re.MULTILINE)
 
 
 def test_the_csp_reports_on_a_tight_policy() -> None:
@@ -303,6 +320,125 @@ def test_the_csp_reports_on_a_tight_policy() -> None:
 
 def test_text_is_compressed() -> None:
     assert re.search(r"^\tencode zstd gzip$", CADDYFILE, re.MULTILINE)
+
+
+# --- Keycloak under /auth/ (M6-17a, K4 = 1) ---------------------------------------------------------------------
+
+# The paths of Keycloak open to visitors: the realm earthx (login, OIDC endpoints, its discovery) and the static files of
+# the themes. Everything else under /auth/ answers 404: the admin console, the realm master, /auth/.well-known/.
+AUTH_PUBLIC = ["/auth/realms/earthx/*", "/auth/resources/*"]
+CHECK_SH = (REPO / "deploy" / "proxy" / "check.sh").read_text(encoding="utf-8")
+
+
+def _auth_block() -> str:
+    return _block(CADDYFILE, "\thandle /auth/* {")
+
+
+def test_only_the_realm_and_the_theme_files_reach_keycloak() -> None:
+    assert re.search(r"^\t@auth_public path (.+)$", CADDYFILE, re.MULTILINE)[1].split() == AUTH_PUBLIC
+    inner = [h.strip() for h in re.findall(r"^\t\thandle( [^{]*)?\{", _auth_block(), re.MULTILINE)]
+    assert inner == ["@auth_public", ""], "the open paths first, then 404 for the rest"
+    assert re.search(r"handle \{\s*respond 404\s*\}", _auth_block())
+    assert CADDYFILE.count("reverse_proxy auth:8080") == 1
+
+
+def test_keycloak_gets_no_address_of_a_visitor() -> None:
+    """M6-14 K10, T18: no IP in the sessions or logs of the IdP; Proto and Host stay for its URLs."""
+    proxy = _block(_auth_block(), "reverse_proxy auth:8080 {")
+    assert proxy.split() == ["header_up", "-X-Forwarded-For"]
+    assert "trusted_proxies" not in CADDYFILE, "a forwarded address of a visitor would be passed on"
+
+
+@pytest.mark.parametrize("path", ["/auth/realms/master/*", "/auth/admin/*", "/auth/.well-known/*", "/auth/*",
+                                  "/auth/realms/*"])
+def test_no_wider_path_is_open(path: str) -> None:
+    assert path not in AUTH_PUBLIC
+
+
+def test_auth_stays_behind_the_lock() -> None:
+    """K2 = 1: /auth/ is closed to visitors until the stage `accounts` of M6-12 (M6-17b)."""
+    locked = re.search(r"^\t@locked not path (.+)$", CADDYFILE, re.MULTILINE)[1].split()
+    assert not [path for path in locked if path.startswith("/auth")]
+
+
+def test_the_check_asks_every_open_and_closed_path_of_keycloak() -> None:
+    assert "$(paths auth_public)" in CHECK_SH
+    for path in ("/auth/admin/", "/auth/realms/master/", "/auth/.well-known/openid-configuration", "/auth/", "/authx"):
+        assert path in CHECK_SH, path
+    assert "xff=[] proto=[https] host=[localhost]" in CHECK_SH
+    assert "admin off" in CHECK_SH
+
+
+def test_the_stand_in_of_keycloak_answers_whatever_host_the_proxy_passes_on() -> None:
+    """The proxy passes the Host of the request on (localhost); a stand-in site named after its address matched no
+    request and answered an empty 200 (probe 2, 05.12.2026). Any host on the port of the Caddyfile, bound to the
+    address compose.check.yaml gives the name auth."""
+    address = re.search(r"^AUTH_STAND_IN=(\S+)$", CHECK_SH, re.MULTILINE)
+    assert address and re.fullmatch(r"\d+(\.\d+){3}", address[1])
+    assert f"auth:{address[1]}" in CHECK["services"]["check"]["extra_hosts"]
+    port = re.search(r"reverse_proxy auth:(\d+)", CADDYFILE)
+    assert port and f"\n:{port[1]} {{\n\tbind $AUTH_STAND_IN\n" in CHECK_SH
+    assert not re.search(r"^https?://\S+ \{$", CHECK_SH, re.MULTILINE), "no site of a stand-in named after a host"
+
+
+
+def test_the_relay_of_the_check_says_whether_the_proxy_sent_a_server_header() -> None:
+    """Probe 4: Caddy leaves the placeholder of a header the response lacks as it is, so the relay answered
+    `{http.reverse_proxy.header.Server}` for a response without Server. One handler for a response without the header,
+    one for a response with it; both say which in X-Check-Server-Present."""
+    relay = CHECK_SH[CHECK_SH.index("reverse_proxy https://localhost {"):]
+    relay = relay[: relay.index("\nCADDY\n")]
+    assert re.search(r"^\t\t@no_server header !Server$", relay, re.MULTILINE)
+    handlers = re.findall(r"^\t\thandle_response( @no_server)? \{\n(.*?)^\t\t\}$", relay, re.MULTILINE | re.DOTALL)
+    assert [matcher for matcher, _ in handlers] == [" @no_server", ""], "the one without a header first"
+    without, with_ = (body for _, body in handlers)
+    assert "header X-Check-Server-Present no" in without and "X-Check-Server " not in without
+    assert "header X-Check-Server-Present yes" in with_ and "header X-Check-Server {rp.header.Server}" in with_
+    for body in (without, with_):
+        assert "header -Server" in body and "header X-Check-Status {rp.status_code}" in body
+
+
+def _secure(headers: str, server: str) -> str:
+    """Runs `secure` of check.sh on the headers of one response as busybox wget -S prints them."""
+    helpers = [re.search(rf"^{name}\(\) \{{.*?(?:\}}$)", CHECK_SH, re.MULTILINE | re.DOTALL)[0]
+               for name in ("ok", "bad", "expect", "header")]
+    secure = re.search(r"^secure\(\) \{\n.*?^\}$", CHECK_SH, re.MULTILINE | re.DOTALL)[0]
+    lines = [
+        "HTTP/1.1 200 OK",
+        "Strict-Transport-Security: max-age=31536000",
+        "X-Content-Type-Options: nosniff",
+        "Referrer-Policy: strict-origin-when-cross-origin",
+        "Content-Security-Policy-Report-Only: default-src 'self'; connect-src 'self' https://s3.example; x",
+    ] + [line for line in headers.splitlines() if line]
+    script = "\n".join(["set -u", "fails=0", 'H="$1"', "S3_PUBLIC_ENDPOINT=https://s3.example", *helpers, secure,
+                        'secure probe "$2"'])
+    with tempfile.TemporaryDirectory() as tmp:
+        file = Path(tmp) / "headers"
+        file.write_text("".join(f"  {line}\r\n" for line in lines), encoding="utf-8")
+        result = subprocess.run(["sh", "-c", script, "sh", str(file), server], capture_output=True, text=True,
+                                check=True)
+    return result.stdout
+
+
+@pytest.mark.parametrize(
+    ("headers", "server", "good"),
+    [
+        ("X-Check-Server-Present: no", "", True),
+        ("X-Check-Server-Present: yes\nX-Check-Server: Caddy", "Caddy", True),
+        ("X-Check-Server-Present: no", "Caddy", False),
+        ("X-Check-Server-Present: yes\nX-Check-Server: Caddy", "", False),
+        ("X-Check-Server-Present: yes\nX-Check-Server: Caddy/2.11.9", "Caddy", False),
+        ("X-Check-Server: {http.reverse_proxy.header.Server}", "", False),
+        ("X-Check-Server: {http.reverse_proxy.header.Server}", "Caddy", False),
+        ("", "", False),
+    ],
+    ids=["missing", "present", "missing-but-wanted", "present-but-unwanted", "with-version", "placeholder",
+         "placeholder-wanted", "no-answer-of-the-relay"],
+)
+def test_the_check_of_the_server_header_tells_missing_from_present(headers: str, server: str, good: bool) -> None:
+    out = _secure(headers, server)
+    assert out.count("ok      ") >= 5
+    assert ("FEHLER" not in out) is good, out
 
 
 # --- lock and log -----------------------------------------------------------------------------------------------
@@ -347,9 +483,11 @@ def test_every_log_drops_the_full_address_the_query_and_the_headers() -> None:
 
 
 def test_only_the_proxy_publishes_ports() -> None:
+    """Besides it only Keycloak's admin console, on the server's loopback for an SSH tunnel (M6-17a K6 = 1)."""
     published = {name: _effective(name, "ports", []) for name in (set(BASE) | set(PROD)) - REMOVED}
-    assert {name for name, ports in published.items() if ports} == {"proxy"}
+    assert {name for name, ports in published.items() if ports} == {"proxy", "auth"}
     assert PROD["proxy"]["ports"] == ["80:80", "443:443", "443:443/udp"]
+    assert PROD["auth"]["ports"] == ["127.0.0.1:18081:8080"]
     assert "network_mode" not in PROD["proxy"]
 
 
@@ -401,7 +539,7 @@ def test_the_check_runs_the_same_caddy_shut_off_from_everything() -> None:
     assert check["image"] == PROD["proxy"]["image"]
     assert check["network_mode"] == "none"
     assert "ports" not in check
-    assert check["extra_hosts"] == ["api:127.0.0.2", "tiler:127.0.0.3"]
+    assert check["extra_hosts"] == ["api:127.0.0.2", "tiler:127.0.0.3", "auth:127.0.0.4"]
     assert "./Caddyfile:/etc/caddy/Caddyfile:ro" in check["volumes"]
     # The CSP check derives the hosts from the source of the frontend (M6-12 Z13), read-only.
     assert "../../frontend/src:/check/frontend-src:ro" in check["volumes"]
@@ -412,10 +550,12 @@ def test_the_check_runs_the_same_caddy_shut_off_from_everything() -> None:
 
 def test_only_the_proxy_takes_visitors_over_ipv6() -> None:
     """L2 = 1: the proxy's gateway is the dual-stack network `edge`; every other service stays on IPv4 only."""
-    assert PROD_FILE["networks"] == {"edge": {"enable_ipv6": True}}
+    assert PROD_FILE["networks"]["edge"] == {"enable_ipv6": True}
+    assert [name for name, net in PROD_FILE["networks"].items() if (net or {}).get("enable_ipv6")] == ["edge"]
     networks = PROD["proxy"]["networks"]
-    assert set(networks) == {"edge", "default"}, "default reaches api and tiler"
-    assert networks["edge"]["gw_priority"] > (networks["default"] or {}).get("gw_priority", 0)
-    others = [name for name in (set(BASE) | set(PROD)) - REMOVED - {"proxy"} if "networks" in (PROD.get(name) or {})]
-    assert not others
+    assert set(networks) == {"edge", "default", "auth"}, "default reaches api and tiler, auth Keycloak (M6-17a)"
+    assert networks["edge"]["gw_priority"] > max((n or {}).get("gw_priority", 0) for k, n in networks.items() if k != "edge")
+    # Besides the proxy only Postgres and Keycloak have networks of their own (M6-17a; test_compose_prod.py).
+    others = {name for name in (set(BASE) | set(PROD)) - REMOVED - {"proxy"} if "networks" in (PROD.get(name) or {})}
+    assert others == {"postgres", "auth"}
     assert all("networks" not in entry for entry in BASE.values()), "a service of the base on another network"

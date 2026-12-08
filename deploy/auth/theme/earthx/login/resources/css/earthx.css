@@ -1,0 +1,69 @@
+/* The colours of the HUD panels, theme `tech` of frontend/src/tokens.css; the logo is frontend/public/favicon.svg. */
+:root {
+  --earthx-bg: #04070a;
+  --earthx-panel: rgb(6, 12, 16);
+  --earthx-line: rgba(120, 220, 255, 0.32);
+  --earthx-accent: #19e0ff;
+  --earthx-on-accent: #04141a;
+  --earthx-text: #d7f2ff;
+  --earthx-muted: #7fa8b8;
+  --earthx-danger: #ff5a6e;
+  --keycloak-card-top-color: var(--earthx-accent);
+}
+
+.login-pf body {
+  background: var(--earthx-bg);
+  color: var(--earthx-text);
+}
+
+/* The name as the app writes it: keycloak.v2 sets the heading in capitals with wide letter spacing. */
+#kc-header-wrapper {
+  color: var(--earthx-text);
+  text-align: center;
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+#kc-header-wrapper::before {
+  content: "";
+  display: block;
+  width: 48px;
+  height: 46px;
+  margin: 0 auto 0.75rem;
+  background: url("../img/logo.svg") no-repeat center / contain;
+}
+
+.pf-v5-c-login__main {
+  --pf-v5-c-login__main--BackgroundColor: var(--earthx-panel);
+  border: 1px solid var(--earthx-line);
+  color: var(--earthx-text);
+}
+
+.pf-v5-c-form-control {
+  --pf-v5-c-form-control--focus--after--BorderBottomColor: var(--earthx-accent);
+}
+
+.pf-v5-c-button.pf-m-primary {
+  --pf-v5-c-button--m-primary--BackgroundColor: var(--earthx-accent);
+  --pf-v5-c-button--m-primary--hover--BackgroundColor: var(--earthx-accent);
+  --pf-v5-c-button--m-primary--focus--BackgroundColor: var(--earthx-accent);
+  --pf-v5-c-button--m-primary--Color: var(--earthx-on-accent);
+  --pf-v5-c-button--m-primary--hover--Color: var(--earthx-on-accent);
+  --pf-v5-c-button--m-primary--focus--Color: var(--earthx-on-accent);
+}
+
+.pf-v5-c-button.pf-m-link,
+.login-pf a {
+  color: var(--earthx-accent);
+}
+
+/* Red for errors only: the message of every kind carries .kc-feedback-text, its kind is on the alert around it. */
+.pf-v5-c-helper-text__item.pf-m-error,
+.pf-v5-c-alert.pf-m-danger .kc-feedback-text {
+  color: var(--earthx-danger);
+}
+
+.pf-v5-c-login__main-footer-band,
+.pf-v5-c-form__helper-text {
+  color: var(--earthx-muted);
+}

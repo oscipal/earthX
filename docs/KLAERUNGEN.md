@@ -76,6 +76,8 @@ Der M1-Test "kein Request außerhalb des Gateways" besteht deshalb aus: (a) stat
 **Nachtrag 2026-12-03 (`adr/0043`, I13 und I14, Freigabe Otto):** Zwei weitere Ausnahmen, beide eng begrenzt; sonst gilt B8 unverändert.
 
 1. **Identity-Provider (Keycloak, I13 = 1):** Der Dienst `auth` ist kein Code der Plattform, sondern ein fremder Dienst wie der Proxy. Er darf nur zum SMTP-Relay des Versanddienstes (Port 587) und, ab Stufe L1 von `adr/0043` §4.5, nur zu den eingetragenen Login-Anbietern verbinden. Technisch gesichert durch ein eigenes Docker-Netz und eine Liste erlaubter Ziele in `deploy/firewall/docker-user.sh`; alles andere sperrt die Firewall und protokolliert es. Gebaut in M6-17 PR 0.
+
+   **Nachtrag 2026-12-05 zu I13 (Plan `docs/plans/m6/m6-17a-idp-betrieb.md` §7a, F4 = 1, ausdrücklich freigegeben von Otto):** Damit Keycloak den Namen des Relays auflösen kann, darf aus seinem Netz zusätzlich UDP und TCP auf Port 53 zu den Resolvern des Servers gehen, sonst nichts. Die Resolver kommen aus der Konfiguration des Rechners (`/etc/resolv.conf`, hinter dem Stub von systemd-resolved dessen eigene), nie fest aus dem Repo; nur öffentliche IPv4-Adressen, und nur solange eine Adresse des Relays freigegeben ist. Gebaut in `deploy/firewall/docker-user.sh` (Kette `EARTHX-AUTH`) mit Tests in der Firewall-Prüfung (`backend/tests/test_deploy_setup.py`).
 2. **`identity` zum Identity-Provider (I14 = 1):** Nur das Modul `earthx.identity.idp_client` darf einen HTTP-Client importieren, nur zur internen Adresse von Keycloak aus der Konfiguration, nie nach außen. Eigener Vertrag in `.importlinter` wie beim Objektspeicher, mit Test; gebaut in M6-17 PR 1.
 
 ### B9. "Reine Funktion" trotz I/O; lokaler Runner — *Festgelegt (Begriff präzisiert)*

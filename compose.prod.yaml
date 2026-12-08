@@ -8,6 +8,9 @@
 # has an entry here; backend/tests/compose/test_compose_prod.py fails for a new service of the base file until it has
 # one.
 #
+# Two services of its own, without an entry in docker-compose.yml: the proxy (M6-04) and Keycloak, the identity provider
+# under /auth/ (M6-17a, adr/0043).
+#
 # Needs Docker Compose 2.24.4 or newer (`!reset`, `!override`) and, for the proxy's image mount, Docker Engine 28.1 or
 # newer. No value of a secret, no address of our server and no domain in this file. What the server provides is a
 # required variable: an unset or empty one stops every compose command with this overlay, so nothing falls back to a
@@ -20,8 +23,8 @@
 #   S3_BUCKET            the bucket in the Hetzner Object Storage (M6-06)
 #
 # Limits are for the AX42-1 (8 cores, 16 threads, 64 GB; adr/0042 §4.2) after the budget of the M6 plan §3. `cpus`
-# counts threads. The long-running services together hold 50 GB, which leaves room for one harvest step at a time,
-# the proxy, the system and the kernel's page cache.
+# counts threads. The long-running services together hold 50 GB and Keycloak 2 GB (adr/0043 §4.7), which leaves room
+# for one harvest step at a time, the proxy, the system and the kernel's page cache.
 
 # One project for every checkout on the server (operation and harvest, M6-05, M6-10): without a fixed name the project
 # would be named after the folder, and a checkout in another folder would start on volumes of its own, empty.
@@ -157,6 +160,13 @@ services:
     secrets:
       - source: postgres-password
         target: /run/secrets/postgres-password
+      # M6-17a: read by deploy/auth/db.sh, which release.sh runs in this container (role and database keycloak).
+      - source: auth-db-password
+        target: /run/secrets/auth-db-password
+    # `auth` carries Keycloak's connection to its database; it has no way out (M6-17a).
+    networks:
+      default: {}
+      auth: {}
     deploy:
       resources:
         limits: {memory: 28g, cpus: "8"}
@@ -398,14 +408,98 @@ services:
       edge:
         gw_priority: 1
       default: {}
+      # The open paths under /auth/ go to Keycloak (M6-17a).
+      auth: {}
     logging: *logging
     deploy:
       resources:
         limits: {memory: 512m, cpus: "2"}
 
+  # M6-17a (adr/0043 §4.7; docs/plans/m6/m6-17a-idp-betrieb.md §3.1): Keycloak, the identity provider. The proxy passes
+  # /auth/realms/earthx/ and /auth/resources/ on to it and answers 404 for the rest of /auth/. The image as Keycloak
+  # publishes it (quay.io), started with `start`, so the first start builds the options itself; deploy/auth/start.sh
+  # hands it the passwords in a file. The realm comes from deploy/auth/realm on the first start only (K5 = 1).
+  auth:
+    image: quay.io/keycloak/keycloak:26.8.2@sha256:7e66a96e4739239070aeaf72e4c5decf0f7f682cfc725b9f7ea2b336eaba38b3
+    restart: unless-stopped
+    # Root in the container, as every reader of a secret file of `earthx` (mode 0600) here.
+    user: "0"
+    entrypoint: ["bash", "/earthx/start.sh"]
+    environment:
+      KC_DB: postgres
+      KC_DB_URL_HOST: postgres
+      KC_DB_URL_DATABASE: keycloak
+      KC_DB_USERNAME: keycloak
+      # TLS ends at the proxy; Keycloak serves plain HTTP inside the networks only.
+      KC_HTTP_ENABLED: "true"
+      KC_HTTP_RELATIVE_PATH: /auth
+      KC_HTTP_MANAGEMENT_RELATIVE_PATH: /
+      KC_HOSTNAME: https://${EARTHX_DOMAIN:?the public name of the platform, without scheme (M6-04)}/auth
+      # K6 = 1: the admin console of the realm master only through an SSH tunnel to the port below.
+      KC_HOSTNAME_ADMIN: http://localhost:18081/auth
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_PROXY_HEADERS: xforwarded
+      KC_HEALTH_ENABLED: "true"
+      # One node: no cluster, no port of its own, no addresses of the cluster in the log.
+      KC_CACHE: local
+      # The SMTP password through the vault, as vault.smtp_password in the realm's settings (S20); the other secrets go
+      # through start.sh.
+      KC_VAULT: file
+      KC_VAULT_DIR: /run/secrets/auth-vault
+      KC_LOG_CONSOLE_OUTPUT: json
+      # Temporary: Otto creates the lasting admin with a second factor and deletes this one (docs/go-live.md P8).
+      KC_BOOTSTRAP_ADMIN_USERNAME: bootstrap-admin
+      # Placeholders of the realm file.
+      EARTHX_DOMAIN: ${EARTHX_DOMAIN:?the public name of the platform, without scheme (M6-04)}
+      EARTHX_PUBLIC_NAME: ${EARTHX_PUBLIC_NAME:?the display name of the platform (M6-11)}
+    volumes:
+      - ./deploy/auth/start.sh:/earthx/start.sh:ro
+      - ./deploy/auth/realm:/opt/keycloak/data/import:ro
+      - ./deploy/auth/blacklist:/opt/keycloak/data/password-blacklists:ro
+      - ./deploy/auth/theme/earthx:/opt/keycloak/themes/earthx:ro
+    tmpfs:
+      - /run/earthx-kc:mode=0700
+    secrets:
+      - source: auth-db-password
+        target: /run/secrets/auth-db-password
+      - source: auth-admin-password
+        target: /run/secrets/auth-admin-password
+      - source: auth-smtp-password
+        target: /run/secrets/auth-vault/earthx_smtp__password
+    # K6 = 1: only on the server's loopback, reached through an SSH tunnel; never through the proxy.
+    ports:
+      - "127.0.0.1:18081:8080"
+    # `auth` to Postgres and the proxy, without a way out; `auth-out` with its own bridge name, which
+    # deploy/firewall/docker-user.sh lets out only to the SMTP relay (KLAERUNGEN B8 I13).
+    networks:
+      auth: {}
+      auth-out: {}
+    # The image has neither curl nor grep for certain; bash alone asks the management port and reads the status line
+    # (503 while a check is down).
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && IFS= read -r line <&3 && [[ $$line == 'HTTP/'*' 200 '* ]]"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 180s
+    depends_on:
+      postgres:
+        condition: service_healthy
+    logging: *logging
+    deploy:
+      resources:
+        limits: {memory: 2g, cpus: "2"}
+
 networks:
   edge:
     enable_ipv6: true
+  # M6-17a: Keycloak, Postgres and the proxy (from M6-17b api too); no route out.
+  auth:
+    internal: true
+  # Keycloak's way out, to the SMTP relay only (deploy/firewall/docker-user.sh, chain EARTHX-AUTH).
+  auth-out:
+    driver_opts:
+      com.docker.network.bridge.name: br-earthx-kc
 
 volumes:
   proxy-data:
@@ -436,3 +530,11 @@ secrets:
   # `<user> <bcrypt hash>` of the lock until M6-12 (F6 = 1).
   proxy-basic-auth:
     file: ${EARTHX_SECRETS_DIR:?absolute directory of the key files (M6-06)}/proxy/basic_auth
+  # M6-17a (S18-S20): the role keycloak in Postgres, the temporary bootstrap admin and the key of the SMTP relay (empty:
+  # no mail). The client secrets S21, S22 come with M6-17b.
+  auth-db-password:
+    file: ${EARTHX_SECRETS_DIR:?absolute directory of the key files (M6-06)}/auth/db_password
+  auth-admin-password:
+    file: ${EARTHX_SECRETS_DIR:?absolute directory of the key files (M6-06)}/auth/admin_password
+  auth-smtp-password:
+    file: ${EARTHX_SECRETS_DIR:?absolute directory of the key files (M6-06)}/auth-vault/earthx_smtp__password

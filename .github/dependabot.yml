@@ -1,0 +1,19 @@
+# Update path of the images that face the internet (M6-17a, adr/0043 §4.7 point 3; K9 = 2): Keycloak and Caddy.
+# Dependabot opens a pull request with the new tag and digest; it is merged and rolled out like any other change
+# (docs/betrieb.md §4.2). Other images only with Otto's consent. backend/tests/test_deploy_auth.py keeps the
+# directories the same as the compose files that name these images.
+version: 2
+updates:
+  - package-ecosystem: docker-compose
+    directories:
+      - "/"
+      - "/deploy/auth"
+      - "/deploy/proxy"
+    schedule:
+      interval: daily
+    allow:
+      - dependency-name: "*keycloak/keycloak"
+      - dependency-name: "caddy"
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "deps"

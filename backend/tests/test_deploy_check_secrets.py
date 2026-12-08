@@ -50,10 +50,10 @@ class Secrets:
     def env_file(self) -> Path:
         return self.root / "compose.env"
 
-    def write(self, rel: str, value: str, mode: int = 0o600) -> None:
+    def write(self, rel: str, value: str, mode: int = 0o600, newline: str = "\n") -> None:
         path = self.root / rel
         path.parent.mkdir(mode=0o700, exist_ok=True)
-        path.write_text(value + "\n", encoding="utf-8")
+        path.write_text(value + newline, encoding="utf-8")
         path.chmod(mode)
         self.values[rel] = value
 
@@ -153,6 +153,11 @@ def box(tmp_path: Path) -> Secrets:
     box.write("monitoring/ntfy_topic", _value("monitoring/ntfy_topic", URLSAFE, 40))
     box.write("monitoring/beszel_hub_key", "")
     box.write("github-app/private_key.pem", "")
+    box.write("auth/db_password", _value("auth/db_password", HEX, 64))
+    box.write("auth/admin_password", _value("auth/admin_password", HEX, 64))
+    box.write("auth/client_secret", "")
+    box.write("auth/service_secret", "")
+    box.write("auth-vault/earthx_smtp__password", "", newline="")
     box.settings = {
         "POSTGRES_USER": "earthx",
         "POSTGRES_DB": "earthx",
@@ -266,6 +271,98 @@ def test_a_half_or_wrong_app_is_refused(box: Secrets, key: str, client: str, mes
     result = box.run()
     assert result.returncode == 1
     assert any(message in line for line in _fails(result)), result.stdout
+
+
+SMTP_KEY = "auth-vault/earthx_smtp__password"
+
+
+def _relay(box: Secrets) -> None:
+    box.write(SMTP_KEY, _value(SMTP_KEY, URLSAFE, 40), newline="")
+    box.settings.update(EARTHX_SMTP_HOST="smtp.relay.invalid", EARTHX_SMTP_USER=_uuid("smtp/user"),
+                        EARTHX_MAIL_FROM="noreply@platform.invalid")
+    box.write_settings()
+
+
+def test_keycloak_runs_without_mail_and_client_secrets_until_they_are_set(box: Secrets) -> None:
+    result = box.run()
+    assert result.returncode == 0, result.stdout
+    lines = result.stdout.splitlines()
+    for rel in (SMTP_KEY, "auth/client_secret", "auth/service_secret"):
+        assert f"ok    {rel}: empty, off" in lines
+    assert "ok    auth/db_password: form" in lines and "ok    auth/admin_password: form" in lines
+
+
+def test_the_relay_passes_with_host_user_sender_and_key(box: Secrets) -> None:
+    _relay(box)
+    for sender in ("noreply@platform.invalid", "noreply@mail.platform.invalid"):
+        box.settings["EARTHX_MAIL_FROM"] = sender
+        box.write_settings()
+        result = box.run()
+        assert result.returncode == 0, result.stdout
+        assert "ok    settings: the relay of Keycloak's mails" in result.stdout.splitlines()
+
+
+def test_the_client_secrets_pass_as_keycloak_shows_them(box: Secrets) -> None:
+    box.write("auth/client_secret", _value("auth/client_secret", string.ascii_letters + string.digits, 32))
+    box.write("auth/service_secret", _value("auth/service_secret", string.ascii_letters + string.digits, 32))
+    result = box.run()
+    assert result.returncode == 0, result.stdout
+    assert "ok    auth/client_secret: form" in result.stdout.splitlines()
+
+
+@pytest.mark.parametrize(("change", "message"), [
+    ({"EARTHX_SMTP_HOST": None}, "settings: EARTHX_SMTP_HOST, EARTHX_SMTP_USER, EARTHX_MAIL_FROM and"),
+    ({"EARTHX_MAIL_FROM": None}, "settings: EARTHX_SMTP_HOST, EARTHX_SMTP_USER, EARTHX_MAIL_FROM and"),
+    ({"key": ""}, "settings: EARTHX_SMTP_HOST, EARTHX_SMTP_USER, EARTHX_MAIL_FROM and"),
+    ({"key": "newline"}, f"{SMTP_KEY}: newline at the end"),
+    ({"EARTHX_SMTP_HOST": "Relay_Host"}, "settings: EARTHX_SMTP_HOST: want the lower-case host name"),
+    ({"EARTHX_SMTP_HOST": "relay.invalid;reboot"}, "settings: EARTHX_SMTP_HOST: want the lower-case host name"),
+    ({"EARTHX_SMTP_USER": "two words"}, "settings: EARTHX_SMTP_USER: want one word"),
+    ({"EARTHX_MAIL_FROM": "noreply"}, "settings: EARTHX_MAIL_FROM: want one mail address"),
+    ({"EARTHX_MAIL_FROM": "noreply@other.invalid"}, "settings: EARTHX_MAIL_FROM: want an address of EARTHX_DOMAIN"),
+    ({"EARTHX_MAIL_FROM": "noreply@notplatform.invalid"}, "settings: EARTHX_MAIL_FROM: want an address of EARTHX_DOMAIN"),
+], ids=["no-host", "no-sender", "no-key", "key-newline", "host-case", "host-shell", "user-space", "sender-form",
+        "sender-other-domain", "sender-suffix-only"])
+def test_a_half_or_wrong_relay_is_refused(box: Secrets, change: dict[str, str | None], message: str) -> None:
+    _relay(box)
+    key = change.pop("key", None)
+    if key == "":
+        box.write(SMTP_KEY, "", newline="")
+    elif key == "newline":
+        box.write(SMTP_KEY, _value(SMTP_KEY, URLSAFE, 40), newline="\n")
+    _settings(**change)(box)
+    result = box.run()
+    assert result.returncode == 1, result.stdout
+    assert any(line.startswith(message) for line in _fails(result)), _fails(result)
+
+
+@pytest.mark.parametrize(("rel", "value", "message"), [
+    ("auth/db_password", "abc123", "auth/db_password: want at least 32 characters of 0-9a-f"),
+    ("auth/admin_password", "G" * 40, "auth/admin_password: want at least 32 characters of 0-9a-f"),
+    ("auth/db_password", "", "auth/db_password: empty"),
+    ("auth/admin_password", "", "auth/admin_password: empty"),
+    ("auth/client_secret", "short", "auth/client_secret: want at least 32"),
+    ("auth/service_secret", "a b" * 20, "auth/service_secret: want at least 32"),
+])
+def test_a_wrong_secret_of_keycloak_is_refused(box: Secrets, rel: str, value: str, message: str) -> None:
+    box.write(rel, value)
+    result = box.run()
+    assert result.returncode == 1
+    assert any(line.startswith(message) for line in _fails(result)), _fails(result)
+
+
+def test_the_role_keycloak_has_a_password_of_its_own(box: Secrets) -> None:
+    box.write("auth/db_password", box.values["postgres/password"])
+    result = box.run()
+    assert result.returncode == 1
+    assert "auth/db_password equals postgres/password; the role keycloak has its own" in _fails(result)
+
+
+def test_the_files_of_keycloak_are_mounted_or_come_with_m6_17b() -> None:
+    later = _script_array("LATER_FILES")
+    assert later == ["auth/client_secret", "auth/service_secret"]
+    assert not set(later) & set(_script_array("SECRET_FILES"))
+    assert {"auth/db_password", "auth/admin_password", SMTP_KEY} <= set(_script_array("SECRET_FILES"))
 
 
 def test_the_display_name_may_hold_a_dot_and_a_hyphen_the_token_may_not(box: Secrets) -> None:
@@ -568,7 +665,7 @@ BROKEN: dict[str, tuple[Callable[[Secrets], None], str]] = {
         lambda box: box.write("monitoring/watch_warning_heartbeat_url", box.values["monitoring/watch_critical_heartbeat_url"]),
         "monitoring/watch_warning_heartbeat_url: the same URL as monitoring/watch_critical_heartbeat_url",
     ),
-    "ntfy topic too short": (_rewrite("monitoring/ntfy_topic", "earthx-alarms"), "monitoring/ntfy_topic: want 32 to 64"),
+    "ntfy topic too short": (_rewrite("monitoring/ntfy_topic", "platform-alarms"), "monitoring/ntfy_topic: want 32 to 64"),
     "ntfy topic with a slash": (
         _rewrite("monitoring/ntfy_topic", "a" * 31 + "/b"),
         "monitoring/ntfy_topic: want 32 to 64",

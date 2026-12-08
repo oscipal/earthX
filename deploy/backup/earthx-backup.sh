@@ -9,6 +9,8 @@
 # postgres container, encrypts both with age to the recipient (S7) on the way out, so nothing unencrypted lands on
 # the disk, and uploads them with a manifest of row counts to a bucket with Object Lock (COMPLIANCE, 30 days). The
 # manifest goes last: a set without one is incomplete. On success a heartbeat (M6-09), if its file holds a URL.
+# The database of Keycloak (M6-17a, adr/0043 §4.7), while it exists, goes into the same set as a second dump
+# `keycloak.dump.age.*`; its lines in the manifest start with `keycloak:`. Sets from before have none and stay readable.
 #
 # restore-test (monthly, earthx-restore-test.service): the newest complete set into a throwaway container from the
 # image of the running postgres, on an internal network; counts against the manifest, pg_amcheck, catalog-load with
@@ -39,6 +41,8 @@ HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 PG_STEPS=${EARTHX_BACKUP_PG_STEPS:-$HERE/pg-steps.sh}
 [ -f "$PG_STEPS" ] || PG_STEPS=/usr/local/lib/earthx/backup-pg-steps.sh
 
+# The second database of the cluster (deploy/auth/db.sh).
+AUTH_DB=keycloak
 # The throwaway container and network of a restore test carry this label; whatever has it is removed.
 RESTORE_LABEL=earthx.restore-test
 # Seconds the throwaway postgres may take to set its cluster up.
@@ -119,7 +123,7 @@ take_lock() {
 }
 
 # in_postgres STEP: runs a step of pg-steps.sh in the postgres container; stdin and stdout pass through.
-in_postgres() { docker exec -i -u postgres "$POSTGRES" bash -c "$(<"$PG_STEPS")" pg-steps "$@"; }
+in_postgres() { in_container "$POSTGRES" "$@"; }
 
 # s3 ARGS...: rclone against the backup bucket. The keys go into the environment of this one call, never into a
 # command line or a file; no config file is read. Never a command that deletes (the key could not anyway).
@@ -156,14 +160,53 @@ heartbeat() {
 bytes() { stat -c %s -- "$@" | awk '{ s += $1 } END { print s + 0 }'; }
 since() { echo $(($(date +%s) - $1)); }
 
+# dump_db NAME RUN LABEL: one database through age into the parts $work/NAME.dump.age.*, its manifest lines into
+# $work/NAME.log; then the table of contents read back from the encrypted parts, as the restore will read them (age
+# itself refuses a file that is cut short or changed). RUN is in_container or in_auth; LABEL follows `dump` and
+# `check` in the output. Sets PARTS (the file names) and TOC.
+dump_db() {
+  local name=$1 run=$2 label=$3 t lines tables rows
+  t=$(date +%s)
+  if ! "$run" "$POSTGRES" dump 2>"$work/$name.log" | age -R "$SECRETS_DIR/backup/age_recipient" \
+    | split --bytes="$PART_BYTES" --numeric-suffixes --suffix-length=3 - "$work/$name.dump.age."; then
+    grep -v $'^manifest\t' "$work/$name.log" | head -n 20 >&2 || true
+    die "dump$label: pg_dump or age failed"
+  fi
+  mapfile -t PARTS < <(find "$work" -maxdepth 1 -name "$name.dump.age.*" -printf '%f\n' | sort)
+  [ "${#PARTS[@]}" -gt 0 ] || die "dump$label: no output"
+  lines=$(grep -c $'^manifest\t' "$work/$name.log" || true)
+  tables=$(grep -c $'^manifest\tcount\t' "$work/$name.log" || true)
+  [ "$tables" -gt 0 ] || die "dump$label: no table counted"
+  [ "$lines" -gt "$tables" ] || die "dump$label: no meta lines"
+  rows=$(awk -F'\t' '$2 == "count" { s += $4 } END { print s + 0 }' "$work/$name.log")
+  log "dump$label: $(bytes "${PARTS[@]/#/$work/}") bytes in ${#PARTS[@]} part(s), $tables tables, $rows rows, $(since "$t") s"
+
+  t=$(date +%s)
+  TOC=$(cat "${PARTS[@]/#/$work/}" | age -d -i "$IDENTITY" | "$run" "$POSTGRES" toc | awk -F'\t' '$1 == "toc" { print $2 }') \
+    || die "check$label: the dump does not decrypt or has no readable table of contents"
+  [[ $TOC =~ ^[1-9][0-9]*$ ]] || die "check$label: the dump has no readable table of contents"
+  log "check$label: $TOC entries in the table of contents, $(since "$t") s"
+}
+
 cmd_backup() {
-  local started stamp work t parts=() n part uploaded lines tables rows size free need
+  local started stamp work t parts=() auth_parts=() n auth_n=0 part uploaded size free need auth auth_size
   started=$(date +%s)
   preflight
   take_lock -s
 
   size=$(in_postgres size) || die "size of the database unknown"
   [[ $size =~ ^[0-9]+$ ]] || die "size of the database unknown"
+  auth=$(in_postgres exists "$AUTH_DB") || die "the databases cannot be listed"
+  # Created by the step auth-db before Keycloak's first start: without a table yet, there is nothing to keep.
+  if [ "$auth" = 1 ] && [ "$(in_auth "$POSTGRES" empty)" = 0 ]; then
+    log "$AUTH_DB: no table yet; not in this set"
+    auth=0
+  fi
+  if [ "$auth" = 1 ]; then
+    auth_size=$(in_auth "$POSTGRES" size) || die "size of the database $AUTH_DB unknown"
+    [[ $auth_size =~ ^[0-9]+$ ]] || die "size of the database $AUTH_DB unknown"
+    size=$((size + auth_size))
+  fi
   free=$(df --output=avail -B1 "$WORK_ROOT" | tail -n1 | tr -d ' ')
   [[ $free =~ ^[0-9]+$ ]] || die "free space unknown"
   # A custom dump compresses JSON and text three- to fivefold (plan M6-07 §3.4a); half the size plus 2 GiB is room.
@@ -182,28 +225,14 @@ cmd_backup() {
     || die "globals: pg_dumpall or age failed"
   log "globals: $(bytes "$work/globals.sql.age") bytes, $(since "$t") s"
 
-  t=$(date +%s)
-  if ! in_postgres dump 2>"$work/dump.log" | age -R "$SECRETS_DIR/backup/age_recipient" \
-    | split --bytes="$PART_BYTES" --numeric-suffixes --suffix-length=3 - "$work/db.dump.age."; then
-    grep -v $'^manifest\t' "$work/dump.log" | head -n 20 >&2 || true
-    die "dump: pg_dump or age failed"
+  dump_db db in_container ""
+  parts=("${PARTS[@]}")
+  n=$TOC
+  if [ "$auth" = 1 ]; then
+    dump_db "$AUTH_DB" in_auth " $AUTH_DB"
+    auth_parts=("${PARTS[@]}")
+    auth_n=$TOC
   fi
-  mapfile -t parts < <(find "$work" -maxdepth 1 -name 'db.dump.age.*' -printf '%f\n' | sort)
-  [ "${#parts[@]}" -gt 0 ] || die "dump: no output"
-  lines=$(grep -c $'^manifest\t' "$work/dump.log" || true)
-  tables=$(grep -c $'^manifest\tcount\t' "$work/dump.log" || true)
-  [ "$tables" -gt 0 ] || die "dump: no table counted"
-  [ "$lines" -gt "$tables" ] || die "dump: no meta lines"
-  rows=$(awk -F'\t' '$2 == "count" { s += $4 } END { print s + 0 }' "$work/dump.log")
-  log "dump: $(bytes "${parts[@]/#/$work/}") bytes in ${#parts[@]} part(s), $tables tables, $rows rows, $(since "$t") s"
-
-  # The table of contents must be readable from the encrypted parts, as the restore will read them; age itself
-  # refuses a file that is cut short or changed.
-  t=$(date +%s)
-  n=$(cat "${parts[@]/#/$work/}" | age -d -i "$IDENTITY" | in_postgres toc | awk -F'\t' '$1 == "toc" { print $2 }') \
-    || die "check: the dump does not decrypt or has no readable table of contents"
-  [[ $n =~ ^[1-9][0-9]*$ ]] || die "check: the dump has no readable table of contents"
-  log "check: $n entries in the table of contents, $(since "$t") s"
 
   {
     printf 'meta\tformat\t1\n'
@@ -211,17 +240,22 @@ cmd_backup() {
     printf 'meta\tpostgres_image\t%s\n' "$PG_IMAGE"
     printf 'meta\tparts\t%s\n' "${#parts[@]}"
     printf 'meta\ttoc_entries\t%s\n' "$n"
-    grep $'^manifest\t' "$work/dump.log" | cut -f2-
+    if [ "$auth" = 1 ]; then
+      printf 'meta\tauth_parts\t%s\n' "${#auth_parts[@]}"
+      printf 'meta\tauth_toc_entries\t%s\n' "$auth_n"
+    fi
+    grep $'^manifest\t' "$work/db.log" | cut -f2-
+    if [ "$auth" = 1 ]; then grep $'^manifest\t' "$work/$AUTH_DB.log" | cut -f2- | sed "s/^/$AUTH_DB:/"; fi
   } | age -R "$SECRETS_DIR/backup/age_recipient" -o "$work/manifest.age" || die "manifest: age failed"
-  rm -f "$work/dump.log"
+  rm -f "$work/db.log" "$work/$AUTH_DB.log"
 
   t=$(date +%s)
   upload "$work/globals.sql.age" "$stamp/globals.sql.age"
-  for part in "${parts[@]}"; do upload "$work/$part" "$stamp/$part"; done
+  for part in "${parts[@]}" "${auth_parts[@]}"; do upload "$work/$part" "$stamp/$part"; done
   # Last: only a set with a manifest is complete (plan §3 step 8).
   upload "$work/manifest.age" "$stamp/manifest.age"
-  uploaded=$(bytes "$work"/*.age "${parts[@]/#/$work/}")
-  log "upload: $((${#parts[@]} + 2)) objects, $uploaded bytes, $(since "$t") s"
+  uploaded=$(bytes "$work"/*.age "$work"/*.dump.age.*)
+  log "upload: $((${#parts[@]} + ${#auth_parts[@]} + 2)) objects, $uploaded bytes, $(since "$t") s"
 
   log "backup $stamp: done in $(since "$started") s"
   heartbeat monitoring/backup_heartbeat_url
@@ -272,12 +306,24 @@ fetch() {
   fi
 }
 
-# manifest DIR: the decrypted manifest; meta MANIFEST KEY: one of its meta values.
+# manifest DIR: the decrypted manifest; meta MANIFEST KEY [KIND]: one of its meta values, of the platform's database
+# or, with KIND `keycloak:meta`, of Keycloak's.
 manifest() { age -d -i "$IDENTITY" "$1/manifest.age" || die "the manifest does not decrypt with backup/age_identity"; }
-meta() { awk -F'\t' -v key="$2" '$1 == "meta" && $2 == key { print $3 }' <<<"$1"; }
+meta() { awk -F'\t' -v key="$2" -v kind="${3:-meta}" '$1 == kind && $2 == key { print $3 }' <<<"$1"; }
 
-# load_set DIR TARGET: roles and database of the set in DIR into the container TARGET (pg-steps.sh restore-globals,
-# restore); decrypted only in the pipe.
+# auth_parts MANIFEST DIR STAMP: the number of parts of Keycloak's dump the set holds, 0 for a set without it (before
+# M6-17a); stops when the manifest names parts the download lacks.
+auth_parts() {
+  local want got
+  want=$(meta "$1" auth_parts)
+  [ -n "$want" ] || { echo 0; return 0; }
+  got=$(find "$2" -maxdepth 1 -name "$AUTH_DB.dump.age.*" | wc -l)
+  if [[ ! $want =~ ^[1-9][0-9]*$ ]] || [ "$got" -ne "$want" ]; then die "set $3 is incomplete: the dump of $AUTH_DB"; fi
+  echo "$want"
+}
+
+# load_set DIR TARGET AUTH: roles and database of the set in DIR into the container TARGET (pg-steps.sh
+# restore-globals, restore), and the database of Keycloak when AUTH is not 0; decrypted only in the pipe.
 load_set() {
   local t
   t=$(date +%s)
@@ -291,19 +337,33 @@ load_set() {
     die "restore: the database failed"
   fi
   log "data: $(since "$t") s"
+  [ "$3" != 0 ] || return 0
+  t=$(date +%s)
+  cat "$1/$AUTH_DB".dump.age.* | age -d -i "$IDENTITY" | in_auth "$2" restore || die "restore: the database $AUTH_DB failed"
+  log "data $AUTH_DB: $(since "$t") s"
 }
 
+# in_container TARGET STEP...: a step of pg-steps.sh in the container TARGET, in the database of the platform;
+# in_auth TARGET STEP...: the same in the database of Keycloak.
 in_container() {
   local target=$1
   shift
   docker exec -i -u postgres "$target" bash -c "$(<"$PG_STEPS")" pg-steps "$@"
 }
+in_auth() {
+  local target=$1
+  shift
+  docker exec -i -u postgres -e PGDATABASE="$AUTH_DB" "$target" bash -c "$(<"$PG_STEPS")" pg-steps "$@"
+}
 
-# compare_counts MANIFEST TARGET DIR: the rows of every table in TARGET against the manifest; 1 on any difference.
+# compare_counts MANIFEST TARGET DIR [auth]: the rows of every table in TARGET against the manifest, of the platform's
+# database or of Keycloak's; 1 on any difference.
 compare_counts() {
-  awk -F'\t' '$1 == "count" { print $2 "\t" $3 }' <<<"$1" | sort >"$3/want.counts"
-  in_container "$2" count | cut -f2- | sort >"$3/got.counts" || die "count: the copy cannot be counted"
-  PGUSER=- PGDATABASE=- bash "$PG_STEPS" compare "$3/want.counts" "$3/got.counts" | tr '\t' ' '
+  local kind=count run=in_container label=''
+  if [ "${4:-}" = auth ]; then kind=$AUTH_DB:count run=in_auth label="$AUTH_DB: "; fi
+  awk -F'\t' -v kind="$kind" '$1 == kind { print $2 "\t" $3 }' <<<"$1" | sort >"$3/want.counts"
+  "$run" "$2" count | cut -f2- | sort >"$3/got.counts" || die "count: the copy cannot be counted"
+  PGUSER=- PGDATABASE=- bash "$PG_STEPS" compare "$3/want.counts" "$3/got.counts" | tr '\t' ' ' | sed "s/^/$label/"
 }
 
 remove_throwaways() {
@@ -317,7 +377,7 @@ remove_throwaways() {
 }
 
 cmd_restore_test() {
-  local t0 t stamp work copy net search_image man size free need ready same=0 sound=0 loaded=0 check copy_options
+  local t0 t stamp work copy net search_image man size free need ready same=0 sound=0 loaded=0 check copy_options auth
   preflight
   local api
   api=$(service_container api) || die "the api container does not run; its image is the image of catalog-load"
@@ -338,9 +398,11 @@ cmd_restore_test() {
   t0=$(date +%s)
   fetch "$stamp" "$work"
   man=$(manifest "$work")
-  log "download: $(bytes "$work"/*.age "$work"/db.dump.age.*) bytes, $(since "$t0") s"
+  auth=$(auth_parts "$man" "$work" "$stamp")
+  log "download: $(bytes "$work"/*.age "$work"/*.dump.age.*) bytes, $(since "$t0") s"
   size=$(meta "$man" database_bytes)
   [[ $size =~ ^[0-9]+$ ]] || die "the manifest has no size of the database"
+  size=$((size + $(meta "$man" database_bytes "$AUTH_DB:meta" | grep -E '^[0-9]+$' || echo 0)))
   free=$(df --output=avail -B1 "$(docker info --format '{{.DockerRootDir}}')" | tail -n1 | tr -d ' ')
   # The copy with its indexes, WAL up to 1 GB, the mapped segment of an index build (1 GB, COPY_OPTIONS), margin.
   need=$((size * 2 + 3221225472))
@@ -365,11 +427,18 @@ cmd_restore_test() {
     sleep 1
   done
   [ "$ready" -eq 1 ] || die "the throwaway postgres did not start"
-  load_set "$work" "$copy"
+  load_set "$work" "$copy" "$auth"
 
   compare_counts "$man" "$copy" "$work" || same=1
   check=$(in_container "$copy" check) || sound=1
   log "$(tr '\t\n' '  ' <<<"$check")"
+  if [ "$auth" != 0 ]; then
+    compare_counts "$man" "$copy" "$work" auth || same=1
+    check=$(in_auth "$copy" check) || sound=1
+    log "$AUTH_DB: $(tr '\t\n' '  ' <<<"$check")"
+  else
+    log "$AUTH_DB: not in this set (before M6-17a)"
+  fi
 
   t=$(date +%s)
   if docker run --rm --label "$RESTORE_LABEL=1" --network "$net" --memory 4g \
@@ -393,13 +462,16 @@ cmd_restore_test() {
 }
 
 cmd_restore() {
-  local stamp=${1:-} work man others tables
+  local stamp=${1:-} work man others tables auth
   preflight
   take_lock -x
   others=$(docker ps -q --filter "label=com.docker.compose.project=$PROJECT" | grep -cvx "$POSTGRES" || true)
   [ "$others" -eq 0 ] || die "restore: $others other container(s) of project $PROJECT run; start postgres alone (docs/betrieb.md §12.4)"
   tables=$(in_postgres empty) || die "restore: the database cannot be read"
   [ "$tables" = 0 ] || die "restore: the database holds $tables table(s); nothing changed"
+  # Its role would exist too, and the roles of the set would stop at it: only into a cluster without it.
+  auth=$(in_postgres exists "$AUTH_DB") || die "restore: the databases cannot be listed"
+  [ "$auth" = 0 ] || die "restore: the database $AUTH_DB exists already (a deploy ran?); nothing changed (docs/betrieb.md §12.4)"
   # The HNSW index is built in parallel, in one segment of about maintenance_work_mem in /dev/shm (plan §4c).
   in_postgres shm || die "restore: /dev/shm too small for the index build; nothing changed"
   list_sets
@@ -412,9 +484,13 @@ cmd_restore() {
   log "restore $stamp into the postgres of the platform"
   fetch "$stamp" "$work"
   man=$(manifest "$work")
-  load_set "$work" "$POSTGRES"
+  auth=$(auth_parts "$man" "$work" "$stamp")
+  load_set "$work" "$POSTGRES" "$auth"
   compare_counts "$man" "$POSTGRES" "$work" || die "restore $stamp: the counts differ from the manifest"
-  log "restore $stamp: done; next the deploy of M6-07 (pgstac-migrate, catalog-load), docs/betrieb.md §6"
+  if [ "$auth" != 0 ]; then
+    compare_counts "$man" "$POSTGRES" "$work" auth || die "restore $stamp: the counts of $AUTH_DB differ from the manifest"
+  fi
+  log "restore $stamp: done; next the deploy of M6-07 (auth-db, pgstac-migrate, catalog-load), docs/betrieb.md §6"
 }
 
 case ${1:-} in

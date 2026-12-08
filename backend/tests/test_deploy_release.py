@@ -15,6 +15,7 @@ No server, no Docker, no network. Each test builds in `tmp_path`:
 
 from __future__ import annotations
 
+import datetime
 import hashlib
 import json
 import os
@@ -42,6 +43,12 @@ DOMAIN = "platform.invalid"
 WHOLE_PART = 16
 GITHUB = "https://github.com/Owner/earthX"
 
+# The services of compose.prod.yaml in the checkouts of the tests, in its layout: release.sh swaps those it finds.
+PROD_SERVICES = "services:\n" + "".join(
+    f"  {name}:\n    restart: unless-stopped\n"
+    for name in ("postgres", "api", "tiler", "worker", "harvester", "proxy", "auth")
+)
+
 DOCKER_STUB = r'''#!PYTHON
 """Stand-in for docker: logs the call, answers after the scenario."""
 import json, os, pathlib, sys, time
@@ -67,9 +74,13 @@ def step():
     if command == "up":
         return "up-long" if "api" in rest else "up-postgres"
     if command == "exec":
+        if rest[-2:] == ["bash", "-s"]:
+            return "auth-db"
         script = " ".join(rest)
         if "pg_dump" in script:
-            return "dump"
+            return "dump-keycloak" if script.endswith(" keycloak") else "dump"
+        if "datname" in script:
+            return "auth-exists"
         return "checksums" if "data_checksums" in script else "size"
     if command == "run":
         return "run-" + rest[-1]
@@ -102,6 +113,11 @@ if name == "size":
 if name == "dump":
     sys.stdout.write("PGDMP dump of the test")
     sys.exit(1 if scenario.get("dump_fail") else 0)
+if name == "dump-keycloak":
+    sys.stdout.write("PGDMP dump of keycloak")
+    sys.exit(1 if scenario.get("auth_dump_fail") else 0)
+if name == "auth-exists":
+    print(scenario.get("keycloak_db", 1))
 if name.startswith("run-") and name[4:] in scenario.get("run_fail", []):
     sys.exit(1)
 '''
@@ -152,6 +168,7 @@ class Release:
             "EARTHX_RELEASE_OWNER": os.environ.get("USER") or _me(),
             "EARTHX_RELEASE_LOCK_WAIT": "1",
             "EARTHX_RELEASE_HEALTH_WAIT": "0",
+            "EARTHX_RELEASE_AUTH_FIREWALL": str(self.tmp / "auth-egress"),
             "FAKE_SCENARIO": str(self.tmp / "scenario.json"),
             "FAKE_LOG": str(self.log),
             "FAKE_DIR": str(self.tmp),
@@ -202,7 +219,11 @@ class Release:
         )
 
     def dumps(self) -> list[Path]:
-        return sorted((self.state / "dumps").glob("*"))
+        """The dumps before migrations; Keycloak's are in their own folder below (keycloak_dumps)."""
+        return sorted(path for path in (self.state / "dumps").glob("*") if not path.is_dir())
+
+    def keycloak_dumps(self) -> list[Path]:
+        return sorted((self.state / "dumps" / "keycloak").glob("*"))
 
 
 def _me() -> str:
@@ -280,7 +301,8 @@ def release(tmp_path: Path, box: Secrets) -> Iterator[Release]:  # noqa: F811 (t
     base = {
         "deploy/check-secrets.sh": CHECK_SECRETS.read_text(encoding="utf-8"),
         "docker-compose.yml": "services: {}\n",
-        "compose.prod.yaml": "services: {}\n",
+        "compose.prod.yaml": PROD_SERVICES,
+        "deploy/auth/db.sh": "exit 0\n",
         ".gitignore": ".env\n",
         "backend/requirements.txt": "pypgstac[psycopg]==0.9.12\n",
         "backend/earthx/catalog/migrations/001_first.sql": "SELECT 1;\n",
@@ -310,6 +332,7 @@ def release(tmp_path: Path, box: Secrets) -> Iterator[Release]:  # noqa: F811 (t
     commits["side"] = _commit(origin, "beside main", {"README.md": "side\n"})
     _git(origin, "checkout", "-q", "main")
 
+    (tmp_path / "auth-egress").write_text("relay=unset\nallowed=0\n")  # setup.sh has set the chain EARTHX-AUTH
     checkout = tmp_path / "betrieb"
     subprocess.run(["git", "clone", "-q", str(origin), str(checkout)], check=True, env=_git_env())
     _git(checkout, "checkout", "-q", "--detach", commits["c1"])
@@ -341,9 +364,10 @@ def test_a_first_release_runs_every_step_in_order(release: Release) -> None:
     result = release.deploy("c2", "one", ssh=True)
     assert result.returncode == 0, result.stdout
     assert release.steps() == [
-        *["pull"] * (len(IMAGES) + 1),  # the images and the proxy
+        *["pull"] * (len(IMAGES) + 1),  # the images, then the proxy with Keycloak
         "up-postgres",
         "checksums",
+        "auth-db",
         "run-pgstac-migrate",
         "run-catalog-load",
         "up-long",
@@ -352,12 +376,13 @@ def test_a_first_release_runs_every_step_in_order(release: Release) -> None:
     calls = release.calls()
     n = len(IMAGES)
     assert [c["args"] for c in calls[:n]] == [["pull", "--quiet", r] for r in refs("one")]
-    assert calls[n]["args"][-3:] == ["pull", "--quiet", "proxy"]
+    assert calls[n]["args"][-4:] == ["pull", "--quiet", "proxy", "auth"]
     assert calls[n + 1]["args"][-6:] == ["up", "-d", "--wait", "--wait-timeout", "300", "--no-deps", "postgres"][-6:]
-    assert calls[n + 3]["args"][-3:] == ["run", "--rm", "pgstac-migrate"]
-    assert calls[n + 4]["args"][-4:] == ["run", "--rm", "--no-deps", "catalog-load"]
-    up = calls[n + 5]["args"]
-    assert up[up.index("--no-deps") + 1 :] == ["postgres", "api", "tiler", "worker", "harvester", "proxy"]
+    assert calls[n + 3]["args"][-5:] == ["exec", "-T", "postgres", "bash", "-s"]
+    assert calls[n + 4]["args"][-3:] == ["run", "--rm", "pgstac-migrate"]
+    assert calls[n + 5]["args"][-4:] == ["run", "--rm", "--no-deps", "catalog-load"]
+    up = calls[n + 6]["args"]
+    assert up[up.index("--no-deps") + 1 :] == ["postgres", "api", "tiler", "worker", "harvester", "proxy", "auth"]
     assert all(c["app"] == ref("app", "one") for c in calls if c["step"] != "pull")
     assert release.head() == release.commits["c2"]
     assert release.state_of("current") == {
@@ -1043,3 +1068,159 @@ def test_a_rollback_swaps_with_the_previous_commit(release: Release) -> None:
     release.forget_calls()
     assert release.run("rollback", ssh=True).returncode == 0
     assert _commits_of_the_swaps(release) == [release.commits["c1"]]
+
+
+# --- Keycloak (M6-17a) -----------------------------------------------------------------------------------------------
+
+
+def _long_running_of_the_swap(call: dict) -> list[str]:
+    return call["args"][call["args"].index("--no-deps") + 1 :]
+
+
+def test_a_release_before_keycloak_neither_pulls_nor_prepares_nor_starts_it(release: Release) -> None:
+    """The way back to a release from before M6-17a: what its checkout does not define is left out."""
+    before = PROD_SERVICES.replace("  auth:\n    restart: unless-stopped\n", "")
+    release.commits["before"] = _commit(release.origin, "before keycloak", {"compose.prod.yaml": before})
+    _git(release.origin, "rm", "-q", "deploy/auth/db.sh")
+    _git(release.origin, "commit", "-q", "-m", "without the script of keycloak")
+    release.commits["before"] = _git(release.origin, "rev-parse", "HEAD")
+    release.commits["after"] = _commit(
+        release.origin, "with keycloak", {"compose.prod.yaml": PROD_SERVICES, "deploy/auth/db.sh": "exit 0\n"}
+    )
+
+    assert release.deploy("before", "one").returncode == 0
+    assert "auth-db" not in release.steps()
+    pulls = [c["args"] for c in release.calls() if c["step"] == "pull"]
+    assert pulls[-1][-3:] == ["pull", "--quiet", "proxy"]
+    up = next(c for c in release.calls() if c["step"] == "up-long")
+    assert "auth" not in _long_running_of_the_swap(up)
+
+    assert release.deploy("after", "two").returncode == 0
+    release.forget_calls()
+    assert release.run("rollback", ssh=True).returncode == 0
+    swaps = [c for c in release.calls() if c["step"] == "up-long"]
+    assert [_long_running_of_the_swap(c) for c in swaps] == [["postgres", "api", "tiler", "worker", "harvester", "proxy"]]
+
+
+def test_keycloak_waits_for_its_firewall(release: Release) -> None:
+    """Without the chain EARTHX-AUTH (setup.sh not run since M6-17a) Keycloak would reach every public address."""
+    (release.tmp / "auth-egress").unlink()
+    result = release.deploy("c1", "one")
+    assert result.returncode == 1
+    assert "the firewall of Keycloak is not set: run deploy/setup.sh first" in result.stdout
+    assert "auth-db" not in release.steps() and "up-long" not in release.steps()
+    assert not [c for c in release.calls() if c["step"] == "pull"]
+
+
+def test_a_network_named_like_a_service_does_not_make_a_service(release: Release) -> None:
+    before = PROD_SERVICES.replace("  auth:\n    restart: unless-stopped\n", "") + "networks:\n  auth:\n    internal: true\n"
+    release.commits["net"] = _commit(release.origin, "network only", {"compose.prod.yaml": before})
+    (release.tmp / "auth-egress").unlink()
+    assert release.deploy("net", "one").returncode == 0
+    assert "auth-db" not in release.steps()
+    up = next(c for c in release.calls() if c["step"] == "up-long")
+    assert "auth" not in _long_running_of_the_swap(up)
+
+
+# --- a new image of Keycloak (M6-17a F5) ----------------------------------------------------------------------------
+
+def _keycloak(digit: str) -> str:
+    return PROD_SERVICES.replace(
+        "  auth:\n", f"  auth:\n    image: quay.io/keycloak/keycloak:26.8.{digit}@sha256:{digit * 64}\n"
+    )
+
+
+@pytest.fixture
+def keycloak_update(release: Release) -> Release:
+    """k1 runs Keycloak 26.8.1; k3 after it changes only another file; k2 after both brings 26.8.2."""
+    release.commits["k1"] = _commit(release.origin, "keycloak one", {"compose.prod.yaml": _keycloak("1")})
+    release.commits["k3"] = _commit(release.origin, "no keycloak change", {"README.md": "three\n"})
+    release.commits["k2"] = _commit(release.origin, "keycloak two", {"compose.prod.yaml": _keycloak("2")})
+    assert release.deploy("k1", "one").returncode == 0
+    release.forget_calls()
+    return release
+
+
+def _keycloak_dumps(release: Release) -> list[str]:
+    return [path.name for path in release.keycloak_dumps()]
+
+
+def test_a_new_image_of_keycloak_is_dumped_before_its_database_is_touched(keycloak_update: Release) -> None:
+    release = keycloak_update
+    result = release.deploy("k2", "two")
+    assert result.returncode == 0, result.stdout
+    steps = release.steps()
+    assert steps.index("auth-exists") < steps.index("dump-keycloak") < steps.index("auth-db") < steps.index("up-long")
+    assert "dump of keycloak before the change of its image" in result.stdout
+    [name] = _keycloak_dumps(release)
+    # The names of deploy/dump-prune.sh (M6-16 L8), which expires the folder dumps/keycloak/ like dumps/.
+    assert re.fullmatch(rf"\d{{8}}T\d{{6}}Z_{release.commits['k2']}\.dump", name)
+    assert re.fullmatch(r"[0-9a-f]{7,40}", release.commits["k2"])
+    assert (release.state / "dumps" / "keycloak" / name).read_bytes() == b"PGDMP dump of keycloak"
+    assert (release.state / "dumps" / "keycloak" / name).stat().st_mode & 0o777 == 0o600
+    assert "dump" not in steps and release.dumps() == [], "no migration: no dump of the platform"
+
+
+def test_the_same_image_of_keycloak_or_none_yet_needs_no_dump(keycloak_update: Release) -> None:
+    release = keycloak_update
+    assert release.deploy("k3", "two").returncode == 0
+    assert "dump-keycloak" not in release.steps() and "auth-exists" not in release.steps()
+    release.scenario(keycloak_db=0)
+    assert release.deploy("k2", "three").returncode == 0
+    assert "dump-keycloak" not in release.steps() and _keycloak_dumps(release) == []
+
+
+def test_a_failed_dump_of_keycloak_stops_the_release_before_its_database_is_touched(keycloak_update: Release) -> None:
+    release = keycloak_update
+    release.scenario(auth_dump_fail=True)
+    result = release.deploy("k2", "two")
+    assert result.returncode == 1 and "no dump of keycloak, no new image of Keycloak" in result.stdout
+    assert "auth-db" not in release.steps() and "up-long" not in release.steps()
+    assert release.dumps() == []
+    assert release.state_of("current")["EARTHX_RELEASE_COMMIT"] == release.commits["k1"]
+
+
+def test_the_way_back_leaves_keycloak_on_its_new_image(keycloak_update: Release) -> None:
+    release = keycloak_update
+    release.scenario(unhealthy=[ref("app", "red")])
+    result = release.deploy("k2", "red")
+    assert result.returncode == 2, result.stdout
+    swaps = [_long_running_of_the_swap(c) for c in release.calls() if c["step"] == "up-long"]
+    assert swaps[0][-1] == "auth" and "auth" not in swaps[1]
+    assert "auth stays on its image" in result.stdout
+
+
+def test_a_rollback_over_a_new_image_of_keycloak_leaves_it(keycloak_update: Release) -> None:
+    release = keycloak_update
+    assert release.deploy("k2", "two").returncode == 0
+    release.forget_calls()
+    result = release.run("rollback")
+    assert result.returncode == 0, result.stdout
+    [swap] = [_long_running_of_the_swap(c) for c in release.calls() if c["step"] == "up-long"]
+    assert "auth" not in swap and "api" in swap
+    assert "auth stays on its image" in result.stdout
+
+
+def test_dumps_of_keycloak_last_14_days_and_two_at_most_beside_those_of_the_platform(keycloak_update: Release) -> None:
+    release = keycloak_update
+    dumps = release.state / "dumps"
+    now = datetime.datetime.now(datetime.timezone.utc)
+    def stamp(days: float) -> str:
+        return (now - datetime.timedelta(days=days)).strftime("%Y%m%dT%H%M%SZ")
+    old, recent, newer = (dumps / "keycloak" / f"{stamp(d)}_abcdef1.dump" for d in (15, 3, 1))
+    platform_old = dumps / f"{stamp(30)}_abcdef2.dump"
+    for path in (old, recent, newer, platform_old):
+        path.write_bytes(b"PGDMP")
+    assert release.deploy("k3", "two").returncode == 0
+    assert not old.exists() and recent.exists() and newer.exists(), "older than 14 days, even without a new dump"
+    assert platform_old.exists(), "the platform's dumps keep their own rule (M6-16 L8)"
+    assert release.deploy("k2", "three").returncode == 0
+    assert not recent.exists() and newer.exists() and len(_keycloak_dumps(release)) == 2
+    assert platform_old.exists()
+
+
+def test_a_checkout_without_any_long_running_service_is_no_release(release: Release) -> None:
+    release.commits["empty"] = _commit(release.origin, "no services", {"compose.prod.yaml": "services: {}\n"})
+    assert release.deploy("empty", "one").returncode == 3  # a first release: nothing to return to
+    assert "defines none of the long-running services" in (release.state / "last.log").read_text()
+    assert "up-long" not in release.steps()
