@@ -11,7 +11,9 @@ The connection must be in autocommit and must not be the one of the caller's tra
 transaction would be seen by the other instances only at its commit, and would hold the row's lock until then. A failure
 of the database is the caller's: whoever cannot take a turn does not send.
 
-The rows name a host and nothing else: no dataset, no address, no AOI.
+A row names a host or, as ``addr:…``, an address (Takt je Adresse §3.5, F5 = 1); never a dataset or an AOI. A key of an
+address goes on to the functions unchanged and never to a log line: a line about an address names the host of the
+attempt that caused it and how many hosts this process saw on the address.
 """
 
 from __future__ import annotations
@@ -27,7 +29,7 @@ from typing import Any
 
 import psycopg
 
-from earthx.gateway import normalize_host
+from earthx.gateway import ADDRESS_KEY_PREFIX, check_address_key, normalize_host
 from earthx.gateway.policy import MAX_INTERVAL_S
 
 __all__ = [
@@ -61,6 +63,18 @@ _REPORT = "SELECT opened, recovered, pause_s FROM public.earthx_source_report(%s
 _ACQUIRE = "SELECT public.earthx_source_acquire(%s, %s, %s, %s)"
 _RENEW = "SELECT public.earthx_source_renew(%s, %s, %s, %s)"
 _RELEASE = "SELECT public.earthx_source_release(%s, %s, %s)"
+
+
+def _key(name: str) -> str:
+    """A host in the gateway's one spelling, or an address's key as it is (checked, never normalized as a host)."""
+    if name.startswith(ADDRESS_KEY_PREFIX):
+        return check_address_key(name)
+    return normalize_host(name)
+
+
+def _about(key: str) -> dict[str, object]:
+    """What a log line about a place may name: the host, or for an address only that it is one."""
+    return {"scope": "address"} if key.startswith(ADDRESS_KEY_PREFIX) else {"host": key}
 
 
 def _seconds(value: float, upper: float, what: str) -> float:
@@ -98,23 +112,40 @@ class PostgresHostCoordinator:
         """Seconds until the host's next turn; taken and moved on by ``interval_s`` unless more than ``max_wait_s`` off."""
         interval = _seconds(interval_s, MAX_INTERVAL_S, "an interval per host")
         max_wait = _seconds(max_wait_s, MAX_PAUSE_S, "a longest wait for a turn")
-        (wait,) = await self._one(_RESERVE, (normalize_host(host), interval, max_wait))
+        (wait,) = await self._one(_RESERVE, (_key(host), interval, max_wait))
         return max(0.0, wait)
 
     async def pause_left(self, host: str) -> float:
         """Seconds the host is still paused, 0 if it is not."""
-        (left,) = await self._one(_PAUSE_LEFT, (normalize_host(host),))
+        (left,) = await self._one(_PAUSE_LEFT, (_key(host),))
         return left
 
-    async def report(self, host: str, *, failed: bool, retry_after_s: float | None = None) -> None:
-        """A success resets the breaker; a failure counts, pauses the host at the threshold, and applies ``Retry-After``."""
-        name = normalize_host(host)
+    async def report(
+        self,
+        host: str,
+        *,
+        failed: bool,
+        retry_after_s: float | None = None,
+        trigger: str | None = None,
+        hosts: int | None = None,
+    ) -> None:
+        """A success resets the breaker; a failure counts, pauses the host at the threshold, and applies ``Retry-After``.
+
+        For an address's key, the line of a pause or a recovery names ``trigger`` (the host of the attempt) and
+        ``hosts`` (how many the process saw on the address) in place of the address."""
+        name = _key(host)
         retry_after = 0.0 if retry_after_s is None or math.isnan(retry_after_s) else retry_after_s
         retry_after = min(max(float(retry_after), 0.0), MAX_RETRY_AFTER_S)
         opened, recovered, pause_s = await self._one(
             _REPORT, (name, bool(failed), retry_after, BREAKER_THRESHOLD, PAUSE_S, MAX_PAUSE_S)
         )
-        if opened:
+        if name.startswith(ADDRESS_KEY_PREFIX):
+            about: dict[str, object] = {"host": trigger, "address_hosts": hosts}
+            if opened:
+                LOGGER.warning("source address paused", extra={**about, "pause_s": round(pause_s)})
+            elif recovered:
+                LOGGER.info("source address answers again", extra=about)
+        elif opened:
             LOGGER.warning("source host paused", extra={"host": name, "pause_s": round(pause_s)})
         elif recovered:
             LOGGER.info("source host answers again", extra={"host": name})
@@ -124,7 +155,7 @@ class PostgresHostCoordinator:
         """One of the host's ``cap`` places, renewed while the block runs and given back after it; yields its number."""
         if isinstance(cap, bool) or not isinstance(cap, int) or cap < 1:
             raise ValueError("a cap of places is a whole number, 1 or more")
-        name = normalize_host(host)
+        name = _key(host)
         holder = uuid.uuid4()
         slot = await self._acquire(name, cap, holder)
         # Stopped by a signal rather than cancelled, so that a renewal under way finishes on the shared connection.
@@ -139,7 +170,7 @@ class PostgresHostCoordinator:
                 await self._one(_RELEASE, (name, slot, holder))
             except psycopg.Error as error:
                 # The place runs out by itself within its term; the caller's own outcome must not be replaced by this.
-                LOGGER.warning("source place not given back", extra={"host": name, "error": type(error).__name__})
+                LOGGER.warning("source place not given back", extra={**_about(name), "error": type(error).__name__})
 
     async def _acquire(self, host: str, cap: int, holder: uuid.UUID) -> int:
         while True:
@@ -159,11 +190,11 @@ class PostgresHostCoordinator:
             try:
                 (renewed,) = await self._one(_RENEW, (host, slot, holder, self._term))
             except psycopg.Error as error:
-                LOGGER.warning("source place not renewed", extra={"host": host, "error": type(error).__name__})
+                LOGGER.warning("source place not renewed", extra={**_about(host), "error": type(error).__name__})
                 continue
             if not renewed:
                 # Taken over after its term ran out (this instance stood still too long); the request ends as it is.
-                LOGGER.warning("source place lost", extra={"host": host})
+                LOGGER.warning("source place lost", extra=_about(host))
                 return
 
     async def _one(self, sql: str, params: tuple[Any, ...]) -> tuple[Any, ...]:
