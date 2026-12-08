@@ -66,8 +66,9 @@ _RELEASE = "SELECT public.earthx_source_release(%s, %s, %s)"
 
 
 def _key(name: str) -> str:
-    """A host in the gateway's one spelling, or an address's key as it is (checked, never normalized as a host)."""
-    if name.startswith(ADDRESS_KEY_PREFIX):
+    """A host in the gateway's one spelling, or an address's key as it is (checked, never normalized as a host). No
+    host name holds a ``:``, so anything with one is checked as a key, whose error repeats nothing of it."""
+    if ":" in name:
         return check_address_key(name)
     return normalize_host(name)
 

@@ -27,7 +27,7 @@ class _Waiter:
 
     __slots__ = ("event", "future", "granted", "limit", "loop")
 
-    def __init__(self, loop: asyncio.AbstractEventLoop | None = None, limit: int = 1) -> None:
+    def __init__(self, loop: asyncio.AbstractEventLoop | None, limit: int) -> None:
         self.limit = limit
         self.granted = False
         self.loop = loop
@@ -76,8 +76,9 @@ class ReadSlots:
     the policy does not allow gets no slot (:class:`~earthx.gateway.UrlRejected`). Knows nothing of datasets. A slot
     is not reentrant: a holder must not ask for the same host again, or it may wait for itself.
 
-    An address (Takt je Adresse F11) is counted like a host, and only where the caller hands it in, for a host its
-    policy groups: each holder brings its host's cap, so a holder of a host with cap 1 waits until no one holds the
+    An address (Takt je Adresse F11) is counted like a host, wherever the caller hands one in; the caller does so only
+    for a host its policy groups (the counter does not check, and counting more is only slower). Each holder brings its
+    host's cap, so a holder of a host with cap 1 waits until no one holds the
     address. The same goes for reentrance: a holder must not ask for a second host on the address it holds.
     """
 
@@ -147,6 +148,9 @@ class ReadSlots:
             self._release(key)
 
     def _name(self, host: str) -> str:
+        if ":" in host:
+            # No host name holds one; an address or its key must not come back in the error (Takt je Adresse §3.8).
+            raise UrlRejected("a host name holds no ':'")
         name = normalize_host(host)
         if not self._policy.allows_host(name):
             raise UrlRejected("host is not on the allowlist", host=name)
@@ -154,7 +158,9 @@ class ReadSlots:
 
     def _take_or_queue(self, key: str, limit: int, loop: asyncio.AbstractEventLoop | None) -> _Waiter | None:
         with self._lock:
-            state = self._hosts.setdefault(key, _Held())
+            state = self._hosts.get(key)
+            if state is None:
+                state = self._hosts[key] = _Held()
             if state.held < limit and not state.waiters:
                 state.held += 1
                 return None

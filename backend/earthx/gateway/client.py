@@ -109,6 +109,8 @@ MAX_ROBOTS_REDIRECTS = 5
 ROBOTS_MAX_AGE_S = 24 * 3600.0
 # A Crawl-delay above this lets the host rest for the run instead of stalling it (M5-18 F5).
 MAX_CRAWL_DELAY_S = 30.0
+#: How often a grouped request takes the turns of host and address again before it ends as ``AddressBusy`` (``_space``).
+_MAX_TURN_ROUNDS = 4
 
 
 @dataclass(frozen=True)
@@ -135,7 +137,8 @@ class GatewayResponse:
 @dataclass(frozen=True)
 class AddressGroup:
     """The address a grouped host's requests go to (:meth:`Gateway.address_of`), to compare and count hosts by. Prints
-    nothing of the address: a run plans with it and never writes it (Takt je Adresse §3.6, §3.8)."""
+    nothing of the address: a run plans with it and never writes it (Takt je Adresse §3.6, §3.8). ``repr`` hides it,
+    ``dataclasses.asdict``, ``vars`` and ``pickle`` do not: such a value never goes into an output."""
 
     _key: str = field(repr=False)
 
@@ -145,8 +148,15 @@ _ADDRESS_HOSTS: defaultdict[str, set[str]] = defaultdict(set)
 _ADDRESS_HOSTS_LOCK = threading.Lock()
 
 
+#: Past this many addresses the count starts afresh, so that a long-running process does not grow with every address
+#: DNS ever gave it.
+_MAX_ADDRESSES_COUNTED = 4096
+
+
 def _hosts_on(key: str, host: str) -> int:
     with _ADDRESS_HOSTS_LOCK:
+        if key not in _ADDRESS_HOSTS and len(_ADDRESS_HOSTS) >= _MAX_ADDRESSES_COUNTED:
+            _ADDRESS_HOSTS.clear()
         seen = _ADDRESS_HOSTS[key]
         seen.add(host)
         return len(seen)
@@ -567,40 +577,56 @@ class Gateway:
         return self._coordinator.place(key, cap)
 
     async def _space(self, host: str, group: _Group | None) -> None:
-        """Wait until the spacing of this host, and then of its address, allows the next start (adr/0025 §6.2).
+        """Wait until the spacing of this host, and of its address, allows the next start (adr/0025 §6.2).
 
         The start is reserved under the lock and waited for outside it, so six
         concurrent requests still start one interval apart. With a coordinator the
         turn is the shared one (M5-37), taken even without an interval, because a
         paused host moves it; a turn more than a minute off lets the host rest.
-        The address keeps the host's interval without its ``Crawl-delay``; a turn of it more than a minute off ends the
-        request as :class:`AddressBusy`, with or without a coordinator, and lets no host rest (Takt je Adresse §3.4).
+
+        For a grouped host (Takt je Adresse §3.1, §3.4) the address keeps the host's interval without its
+        ``Crawl-delay``. A turn waited for is only good for the moment it comes: had the request waited for the
+        address after the host's turn, two requests to one host could go out closer than its ``Crawl-delay``, and a
+        host paused meanwhile would be asked. So the two turns are taken again in turn until one is free at once
+        after the other was waited for; a turn given up that way is lost, which is only slower. The address comes
+        first, so that ``AddressBusy`` (a turn more than a minute off, with or without a coordinator) costs no turn
+        of the host. More than ``_MAX_TURN_ROUNDS`` rounds end as ``AddressBusy`` too; no host rests for it.
         """
         interval = self._policy.interval_for(host)
-        await self._turn(host, max(interval, self._crawl_delays.get(host, 0.0)), host=host, address=False)
-        if group is not None:
-            await self._turn(group.key, interval, host=host, address=True)
+        own = max(interval, self._crawl_delays.get(host, 0.0))
+        if group is None:
+            await self._turn(host, own, host=host, address=False)
+            return
+        await self._turn(group.key, interval, host=host, address=True)
+        for _ in range(_MAX_TURN_ROUNDS):
+            if not await self._turn(host, own, host=host, address=False):
+                return
+            if not await self._turn(group.key, interval, host=host, address=True):
+                return
+        raise AddressBusy(host=host)
 
-    async def _turn(self, key: str, interval: float, *, host: str, address: bool) -> None:
+    async def _turn(self, key: str, interval: float, *, host: str, address: bool) -> bool:
+        """Take the next turn of a host or an address and wait for it; whether there was anything to wait for."""
         if self._coordinator is not None:
             delay = await self._coordinator.reserve(key, interval, MAX_SHARED_WAIT_S)
             if delay > MAX_SHARED_WAIT_S:
                 if address:
                     raise AddressBusy(host=host)
                 raise HostResting("the host's next turn is more than a minute away (paused or crowded)", host=host)
-            if delay > 0:
-                await self._sleep(delay)
-                # The breaker may have paused the host while this turn was waiting; a paused host is asked by no one.
-                left = await self._coordinator.pause_left(key)
-                if left > MAX_SHARED_WAIT_S:
-                    if address:
-                        raise AddressBusy(host=host, paused=True)
-                    raise HostResting("the host was paused after repeated failures", host=host)
-                if left > 0:
-                    await self._sleep(left)
-            return
+            if delay <= 0:
+                return False
+            await self._sleep(delay)
+            # The breaker may have paused the host while this turn was waiting; a paused host is asked by no one.
+            left = await self._coordinator.pause_left(key)
+            if left > MAX_SHARED_WAIT_S:
+                if address:
+                    raise AddressBusy(host=host, paused=True)
+                raise HostResting("the host was paused after repeated failures", host=host)
+            if left > 0:
+                await self._sleep(left)
+            return True
         if interval <= 0:
-            return
+            return False
         lock = self._spacing_locks.setdefault(key, asyncio.Lock())
         async with lock:
             now = self._clock()
@@ -608,8 +634,10 @@ class Gateway:
             if address and start - now > MAX_SHARED_WAIT_S:
                 raise AddressBusy(host=host)
             self._next_start[key] = start + interval
-        if start > now:
-            await self._sleep(start - now)
+        if start <= now:
+            return False
+        await self._sleep(start - now)
+        return True
 
     def _assemble(self, url: str, params: Mapping[str, Any] | None) -> str:
         """Put the query string on, and name what is wrong with the result ourselves.
@@ -675,7 +703,7 @@ class Gateway:
             except httpx.TransportError as exc:
                 kind = _transport_kind(exc)
                 self._log(method, checked, started, attempt, redirects, error=kind, wait=wait, group=group)
-                await self._report(checked.host, group, failed=True, address_failed=kind != "tls")
+                await self._report(checked.host, group, failed=True, address_failed=None if kind == "tls" else True)
                 if last or not may_retry:
                     raise UpstreamUnreachable(f"{checked.host} could not be reached") from exc
             else:
@@ -707,8 +735,8 @@ class Gateway:
         retry_after: str | None = None,
     ) -> None:
         """Tell the coordinator how the attempt ended, for the host and then its address; a ``Retry-After`` in whole
-        seconds goes with both. ``address_failed`` is ``None`` for an answer the address neither counts nor resets on
-        (a ``500``, Takt je Adresse §3.4)."""
+        seconds goes with both. ``address_failed`` is ``None`` for an end the address neither counts nor resets on (a
+        ``500``, a failed TLS handshake; Takt je Adresse §3.4, F14, F15)."""
         if self._coordinator is None:
             return
         seconds = _retry_after_seconds(retry_after)

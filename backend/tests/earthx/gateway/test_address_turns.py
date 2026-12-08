@@ -9,7 +9,8 @@ from __future__ import annotations
 import asyncio
 import logging
 import ssl
-from collections.abc import AsyncIterator, Callable
+from collections import defaultdict
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 
 import httpx
@@ -28,6 +29,7 @@ from earthx.gateway import (
     UrlRejected,
     address_key,
     check_address_key,
+    client,
 )
 from earthx.gateway.client import Gateway
 
@@ -69,14 +71,40 @@ class Clock:
             self.now += seconds
 
 
-class Hosts:
-    """Any count of hosts on an address from 1 up: the process counts across tests that share an address."""
+class Virtual:
+    """Time that passes only when every request waits: each ``sleep`` waits for its moment, and :meth:`run` moves the
+    clock to the earliest one once the requests have nothing else to do."""
 
-    def __eq__(self, other: object) -> bool:
-        return isinstance(other, int) and other >= 1
+    def __init__(self) -> None:
+        self.now = 0.0
+        self._waiting: list[tuple[float, asyncio.Future[None]]] = []
+
+    def __call__(self) -> float:
+        return self.now
+
+    async def sleep(self, seconds: float) -> None:
+        moment = asyncio.get_running_loop().create_future()
+        self._waiting.append((self.now + seconds, moment))
+        await moment
+
+    async def run(self, *requests: Awaitable[object]) -> None:
+        tasks = [asyncio.ensure_future(request) for request in requests]
+        while not all(task.done() for task in tasks):
+            for _ in range(50):
+                await asyncio.sleep(0)
+            if self._waiting:
+                self._waiting.sort(key=lambda waiting: waiting[0])
+                at, moment = self._waiting.pop(0)
+                self.now = max(self.now, at)
+                moment.set_result(None)
+        for task in tasks:
+            task.result()
 
 
-SEEN = Hosts()
+@pytest.fixture(autouse=True)
+def fresh_count(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The hosts per address are counted per process; each test counts from nothing."""
+    monkeypatch.setattr(client, "_ADDRESS_HOSTS", defaultdict(set))
 
 
 class Starts:
@@ -199,6 +227,50 @@ class TestTheTurnOfTheAddress:
         assert sent.start(B, "/robots.txt") - sent.start(A, "/y") == 1.0
         assert sent.start(B, "/z") - sent.start(B, "/robots.txt") == 1.0
 
+    async def test_a_crawl_delay_holds_for_two_requests_that_waited_together_for_a_busy_address(self) -> None:
+        """Review QS-1a: both waited for the address, which was booked; they must still go out a Crawl-delay apart."""
+        time = Virtual()
+        sent: dict[str, float] = {}
+
+        def answer(request: httpx.Request) -> httpx.Response:
+            if request.url.path == "/robots.txt":
+                text = "User-agent: *\nCrawl-delay: 5\n" if request.headers["host"] == A else ""
+                return httpx.Response(200, text=text)
+            sent[request.url.path] = time()
+            return httpx.Response(200)
+
+        given = policy(min_interval_s=1.0, obey_robots=True, host_intervals={B: 20.0})
+        async with Gateway(given, transport=httpx.MockTransport(answer), resolve=resolver({}), sleep=time.sleep,
+                           clock=time) as gw:
+            await time.run(gw.read_robots(A), gw.read_robots(B))
+            await time.run(gw.get(f"https://{B}/neighbour"))
+            await time.run(gw.get(f"https://{A}/one"), gw.get(f"https://{A}/two"))
+        first, second = sorted((sent["/one"], sent["/two"]))
+        assert first - sent["/neighbour"] >= 20.0
+        assert second - first >= 5.0
+
+    async def test_a_host_paused_while_its_request_waits_for_the_address_is_not_asked(self) -> None:
+        """Review QS-1a: the host's turn comes after the wait for the address, so its breaker is seen."""
+        coordinator = Recorder({KEY: 10.0, A: MAX_SHARED_WAIT_S + 1})
+        sent = Starts(Clock())
+        async with gateway(Clock(), sent, policy(), coordinator=coordinator) as gw:
+            with pytest.raises(HostResting) as resting:
+                await gw.get(f"https://{A}/x")
+        assert not isinstance(resting.value, AddressBusy) and not sent.seen
+        assert [call[:2] for call in coordinator.calls if call[0] in ("reserve", "pause_left")] == [
+            ("reserve", KEY),
+            ("pause_left", KEY),
+            ("reserve", A),
+        ]
+
+    async def test_turns_that_never_come_free_together_end_as_address_busy(self) -> None:
+        coordinator = Recorder({KEY: 1.0, A: 1.0})
+        sent = Starts(Clock())
+        async with gateway(Clock(), sent, policy(), coordinator=coordinator) as gw:
+            with pytest.raises(AddressBusy):
+                await gw.get(f"https://{A}/x")
+        assert not sent.seen and len(coordinator.of("reserve", A)) == client._MAX_TURN_ROUNDS
+
     async def test_a_turn_of_the_address_more_than_a_minute_off_sends_nothing_and_lets_no_host_rest(self) -> None:
         clock = Clock(moves=False)
         sent = Starts(clock)
@@ -245,7 +317,7 @@ class TestTheTurnOfTheAddress:
 
 
 class TestTheCoordinator:
-    async def test_the_host_comes_first_the_address_second_with_the_hosts_cap_and_interval(self) -> None:
+    async def test_places_host_first_turns_address_first_both_with_the_hosts_cap_and_interval(self) -> None:
         coordinator = Recorder()
         given = policy(host_connections={A: 2}, host_intervals={A: 1.5})
         async with gateway(Clock(), Starts(Clock()), given, coordinator=coordinator) as gw:
@@ -253,10 +325,10 @@ class TestTheCoordinator:
         assert coordinator.calls == [
             ("place", A, 2),
             ("place", KEY, 2),
-            ("reserve", A, 1.5),
             ("reserve", KEY, 1.5),
+            ("reserve", A, 1.5),
             ("report", A, False, None, None, None),
-            ("report", KEY, False, None, A, SEEN),
+            ("report", KEY, False, None, A, 1),
             ("release", KEY),
             ("release", A),
         ]
@@ -268,7 +340,7 @@ class TestTheCoordinator:
             with pytest.raises(UpstreamError):
                 await gw.get(f"https://{A}/x", retry=False)
         assert coordinator.of("report", A) == [("report", A, True, 7.0, None, None)]
-        assert coordinator.of("report", KEY) == [("report", KEY, True, 7.0, A, SEEN)]
+        assert coordinator.of("report", KEY) == [("report", KEY, True, 7.0, A, 1)]
 
     async def test_a_500_counts_for_the_host_alone_a_timeout_for_both(self) -> None:
         coordinator = Recorder()
@@ -287,7 +359,7 @@ class TestTheCoordinator:
         assert [call[2] for call in coordinator.of("report", B)] == [True]
         assert [call[2:5] for call in coordinator.of("report", KEY)] == [(True, None, B)]
 
-    async def test_a_failed_tls_handshake_is_the_hosts_and_does_not_count_for_the_address(self) -> None:
+    async def test_a_failed_tls_handshake_is_the_hosts_and_neither_counts_nor_resets_for_the_address(self) -> None:
         coordinator = Recorder()
 
         def answer(request: httpx.Request) -> httpx.Response:
@@ -297,7 +369,7 @@ class TestTheCoordinator:
             with pytest.raises(UpstreamUnreachable):
                 await gw.get(f"https://{A}/x", retry=False)
         assert [call[2] for call in coordinator.of("report", A)] == [True]
-        assert [call[2] for call in coordinator.of("report", KEY)] == [False]
+        assert coordinator.of("report", KEY) == []
 
     @pytest.mark.parametrize(
         ("delays", "paused", "is_paused"),
@@ -317,6 +389,27 @@ class TestTheCoordinator:
         assert busy.value.paused is is_paused and not sent.seen
         assert not coordinator.of("report", A) and not coordinator.of("report", KEY)
         assert coordinator.calls[-2:] == [("release", KEY), ("release", A)]
+
+    async def test_a_request_cancelled_while_it_waits_for_the_addresss_place_gives_the_hosts_back(self) -> None:
+        class Blocking(Recorder):
+            @asynccontextmanager
+            async def place(self, key: str, cap: int) -> AsyncIterator[int]:
+                self.calls.append(("place", key, cap))
+                try:
+                    if key == KEY:
+                        await asyncio.Event().wait()
+                    yield 1
+                finally:
+                    self.calls.append(("release", key))
+
+        coordinator = Blocking()
+        async with gateway(Clock(), Starts(Clock()), policy(), coordinator=coordinator) as gw:
+            waiting = asyncio.create_task(gw.get(f"https://{A}/x"))
+            await until(lambda: ("place", KEY, 6) in coordinator.calls)
+            waiting.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await waiting
+        assert coordinator.calls == [("place", A, 6), ("place", KEY, 6), ("release", KEY), ("release", A)]
 
     async def test_without_grouping_the_coordinator_is_asked_as_before(self) -> None:
         coordinator = Recorder()
@@ -456,8 +549,10 @@ class TestWhatIsRefused:
                 await gw.get("https://addr:93.184.216.34/x")
         with pytest.raises(UrlRejected):
             gw.address_of("addr:93.184.216.34")
-        with pytest.raises(UrlRejected):
-            ReadSlots(policy()).slot("addr:93.184.216.34").__enter__()
+        for spelling in ("addr:93.184.216.34", "ADDR:93.184.216.34", " addr:93.184.216.34"):
+            with pytest.raises(UrlRejected) as refused:
+                ReadSlots(policy()).slot(spelling).__enter__()
+            assert "93.184.216.34" not in str(refused.value) and "addr" not in str(refused.value).lower()
         assert asked == []
 
     @pytest.mark.parametrize(

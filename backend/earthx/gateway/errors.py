@@ -41,9 +41,9 @@ class HostResting(GatewayError):
 
 
 class AddressBusy(HostResting):
-    """The turn of the address a grouped host connects to is more than a minute off, or the address is paused (Takt
-    je Adresse §3.1, §3.6). Nothing was sent; the host does not rest, the request waits for the next run. Names the
-    host and never the address."""
+    """The turn of the address a grouped host connects to is more than a minute off (paused or booked), or the address
+    was paused while the request waited (``paused``) (Takt je Adresse §3.1, §3.6). This attempt was not sent; the host
+    does not rest, the request waits for the next run. Names the host and never the address."""
 
     REASON = "address_busy"
 
@@ -51,7 +51,7 @@ class AddressBusy(HostResting):
         GatewayError.__init__(
             self,
             f"{self.REASON}: the address of host {host!r} is "
-            + ("paused after repeated failures" if paused else "booked for more than a minute"),
+            + ("paused after repeated failures" if paused else "paused or booked for more than a minute"),
         )
         self.reason = self.REASON
         self.host = host

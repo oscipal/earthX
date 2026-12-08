@@ -167,10 +167,47 @@ async def test_three_500s_pause_their_host_and_not_the_address(conns, unique: Un
     assert await _rows(conns[1], unique.key) == (0, False)
 
 
-@pytest.mark.parametrize("key", ["addr:not-an-address", "addr:2A00:1450::1", "addr:"])
+async def test_a_host_paused_by_another_instance_while_its_request_waits_for_the_address_is_not_asked(
+    conns, unique: Unique
+) -> None:
+    """Review QS-1a: the breaker of the host opens while the request sleeps for the address's turn."""
+    host = unique.hosts[0]
+    sent: list[str] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        sent.append(request.headers["host"])
+        return httpx.Response(200, json={})
+
+    other = PostgresHostCoordinator(conns[1])
+    await other.reserve(unique.key, LONG, LONG)  # the address is booked for LONG seconds
+
+    async def meanwhile(seconds: float) -> None:
+        for _ in range(3):
+            await other.report(host, failed=True)
+
+    policy = Policy(allowed_hosts=frozenset(unique.hosts), group_by_address=True)
+    gateway = Gateway(policy, transport=httpx.MockTransport(answer), resolve=unique.resolve, sleep=meanwhile,
+                      coordinator=PostgresHostCoordinator(conns[0]))
+    async with gateway:
+        with pytest.raises(HostResting) as resting:
+            await gateway.get(f"https://{host}/x")
+    assert not isinstance(resting.value, AddressBusy) and sent == []
+
+
+@pytest.mark.parametrize(
+    "key", ["addr:not-an-address", "addr:2A00:1450::1", "addr:", "ADDR:93.184.216.34", "x:93.184.216.34"]
+)
 async def test_a_key_that_is_no_address_in_its_one_spelling_is_refused_before_the_database(conns, key: str) -> None:
     coordinator = PostgresHostCoordinator(conns[0])
+    calls = [
+        lambda: coordinator.reserve(key, 1.0, 60.0),
+        lambda: coordinator.pause_left(key),
+        lambda: coordinator.report(key, failed=True),
+    ]
+    for call in calls:
+        with pytest.raises(ValueError, match="not the key of an address") as refused:
+            await call()
+        assert "93.184" not in str(refused.value) and "2A00" not in str(refused.value)
     with pytest.raises(ValueError, match="not the key of an address"):
-        await coordinator.reserve(key, 1.0, 60.0)
-    with pytest.raises(ValueError, match="not the key of an address"):
-        await coordinator.report(key, failed=True)
+        async with coordinator.place(key, 1):
+            pass

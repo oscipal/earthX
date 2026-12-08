@@ -196,7 +196,7 @@ class TestOnTheEventLoop:
         held = slots.slot(HOST)
         held.__enter__()
         with slots._lock:
-            stale = _Waiter(gone)
+            stale = _Waiter(gone, 1)
             slots._hosts[HOST].waiters.append(stale)
         gone.close()
         took = []
