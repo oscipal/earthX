@@ -167,6 +167,13 @@ Weg, Format (für die Marke der Suche, F9), Bänder, Datentyp, nodata, Skalierun
 (Farbtabelle, RGB, Klassen oder Graustufen mit Streckung), bei NetCDF Variable, gezeigter Schritt und Zahl der Schritte.
 Geschrieben, wenn der Schritt einen bestandenen Auftrag in den Block übernimmt (A14a PR 2).
 
+`051_identity.sql` — die Konten der Plattform (M6-17b PR 1, `docs/plans/m6/m6-17b-konten-backend.md` §3.2,
+`adr/0043` §7.1, §7.3): eigenes Schema `identity` unter der eigenen Rolle `earthx_identity`, die außerhalb davon kein
+Recht hat (A5). Konto (interne Kennung, `iss` und `sub` des IdP, Rolle, bestätigte Adresse), Sitzung (nur der Hash der
+Kennung aus dem Cookie, Fristen, `auth_time`, `sid` des IdP), Login-Vorgang (10 min), Audit-Log (90 Tage), Löschliste
+(nur Hashes) und die Buchung der Mails nach I15. Keine E-Mail, kein Name, keine IP. Die Rolle legt die Migration nur an,
+wo sie fehlt; Anmeldung und Passwort gibt ihr `deploy/identity/db.sh` beim Release.
+
 Die Buchführungstabelle `earthx_migrations` gehört nicht hierher, sondern dem Läufer
 (`earthx/catalog/schema.py`) und wird von ihm angelegt. Sonst müsste jedes
 Migrationsverzeichnis sie erneut mitbringen.
