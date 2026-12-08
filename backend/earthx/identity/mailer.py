@@ -64,7 +64,10 @@ class Mailer:
 
     def send(self, template: str, recipient: str) -> None:
         """One mail, synchronous (`api` calls it in a thread). Raises :class:`MailError` on any failure."""
-        message = self.message(template, recipient)
+        try:
+            message = self.message(template, recipient)
+        except (ValueError, TypeError) as error:
+            raise MailError(f"{template}: the message cannot be built ({type(error).__name__})") from None
         started = time.monotonic()
         outcome = "failed"
         try:

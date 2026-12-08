@@ -128,3 +128,11 @@ def test_the_real_class_reaches_the_relay_only(monkeypatch: pytest.MonkeyPatch) 
     with pytest.raises(MailError, match="OSError"):
         Mailer(CONFIG).send("email_changed", RECIPIENT)
     assert opened == [("relay.example.invalid", 587)]
+
+
+@pytest.mark.parametrize("recipient", ["fangwert@example.invalid\r\nBcc: other@example.invalid", "a@b\nc"])
+def test_an_address_that_would_break_a_header_is_a_mail_error_before_any_connection(recipient: str) -> None:
+    with pytest.raises(MailError, match="cannot be built") as raised:
+        Mailer(CONFIG, smtp_class=FakeSmtp).send("email_changed", recipient)
+    assert "fangwert" not in str(raised.value)
+    assert FakeSmtp.instances == []

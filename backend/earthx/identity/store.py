@@ -258,15 +258,20 @@ async def accounts_on_the_list(conn: AsyncConnection) -> list[tuple[str, str]]:
 # --- Notices (I15) ----------------------------------------------------------------------------------------------------
 
 
-async def claim_notice(conn: AsyncConnection, kind: str, key: str) -> bool:
-    """Whether this mail is still to send; marks it as sent. A failed send gives it back (:func:`drop_notice`)."""
+async def notice_sent(conn: AsyncConnection, kind: str, key: str) -> bool:
     row = await (
         await conn.execute(
-            "INSERT INTO identity.notice (kind, key_hash) VALUES (%s, %s) ON CONFLICT DO NOTHING RETURNING 1",
-            (kind, digest(key)),
+            "SELECT 1 FROM identity.notice WHERE kind = %s AND key_hash = %s", (kind, digest(key))
         )
     ).fetchone()
     return row is not None
+
+
+async def mark_notice(conn: AsyncConnection, kind: str, key: str) -> None:
+    """The mail went out; ``sent_at`` is the moment of the warning that the deletion waits 30 days after."""
+    await conn.execute(
+        "INSERT INTO identity.notice (kind, key_hash) VALUES (%s, %s) ON CONFLICT DO NOTHING", (kind, digest(key))
+    )
 
 
 async def drop_notice(conn: AsyncConnection, kind: str, key: str) -> None:

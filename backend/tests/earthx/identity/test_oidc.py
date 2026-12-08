@@ -170,6 +170,7 @@ def test_the_actions_of_the_account_page_are_allowed(action) -> None:
 
 
 @pytest.mark.parametrize("action", ["delete_account", "UPDATE_EMAIL:x", "delete_credential", "delete_credential:a/b",
-                                    "delete_credential:" + "a" * 65, "", "TERMS_AND_CONDITIONS"])
+                                    "delete_credential:" + "a" * 65, "", "TERMS_AND_CONDITIONS",
+                                    "delete_credential:\u00e9", "delete_credential:\u0663", "delete_credential:a_b"])
 def test_any_other_action_is_refused(action) -> None:
     assert not valid_action(action)
