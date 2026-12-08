@@ -163,6 +163,9 @@ services:
       # M6-17a: read by deploy/auth/db.sh, which release.sh runs in this container (role and database keycloak).
       - source: auth-db-password
         target: /run/secrets/auth-db-password
+      # M6-17b: read by deploy/identity/db.sh, the same way (login and password of the role earthx_identity, S24).
+      - source: identity-db-password
+        target: /run/secrets/identity-db-password
     # `auth` carries Keycloak's connection to its database; it has no way out (M6-17a).
     networks:
       default: {}
@@ -271,6 +274,22 @@ services:
       EARTHX_PUBLIC_NAME: *public-name
       EARTHX_TILER_URL: *public-url
       EARTHX_GEOCODE_KEY_FILE: /run/secrets/geocode/cache_key
+      # M6-17b (docs/plans/m6/m6-17b-konten-backend.md §3.5): accounts only with EARTHX_ACCESS=accounts; without it,
+      # `locked` and every route under /account a 404, so these defaults are the state before M6-17b. The lists name
+      # `sub` values of the IdP; the mail of I15 goes out only with an account of its own at the relay.
+      EARTHX_ACCESS: ${EARTHX_ACCESS:-locked}
+      EARTHX_SIGNUP: ${EARTHX_SIGNUP:-}
+      EARTHX_ACCOUNTS: ${EARTHX_ACCOUNTS:-}
+      EARTHX_OPERATORS: ${EARTHX_OPERATORS:-}
+      EARTHX_IDP_INTERNAL_URL: http://auth:8080/auth
+      EARTHX_IDP_CLIENT_SECRET_FILE: /run/secrets/identity/client_secret
+      EARTHX_IDP_SERVICE_SECRET_FILE: /run/secrets/identity/service_secret
+      EARTHX_IDENTITY_PGPASSFILE: /run/secrets/identity/pgpass
+      EARTHX_SMTP_HOST: ${EARTHX_SMTP_HOST:-}
+      EARTHX_MAIL_FROM: ${EARTHX_MAIL_FROM:-}
+      EARTHX_CONTACT: ${EARTHX_CONTACT:?the mail address for operators of the sources (M6-11)}
+      EARTHX_IDENTITY_SMTP_USER: ${EARTHX_IDENTITY_SMTP_USER:-}
+      EARTHX_IDENTITY_SMTP_PASSWORD_FILE: /run/secrets/identity/smtp_password
     # The key files of M6-06 at the paths docker-compose.yml names in S3_*_KEY_FILE.
     volumes: !reset []
     secrets:
@@ -282,6 +301,20 @@ services:
       # M6-16 E4: the secret of the place-search cache's keys (docs/betrieb.md §9.1, S23).
       - source: geocode-cache-key
         target: /run/secrets/geocode/cache_key
+      # M6-17b: the client secrets of earthx-api and earthx-admin-api (S21, S22), the password file of the role
+      # earthx_identity (S24, A5) and the key of identity's own account at the SMTP relay (S25, I15; empty: no mail).
+      - source: auth-client-secret
+        target: /run/secrets/identity/client_secret
+      - source: auth-service-secret
+        target: /run/secrets/identity/service_secret
+      - source: identity-pgpass
+        target: /run/secrets/identity/pgpass
+      - source: identity-smtp-password
+        target: /run/secrets/identity/smtp_password
+    # M6-17b: `auth` carries the calls of identity to the internal address of Keycloak (I14); no way out there.
+    networks:
+      default: {}
+      auth: {}
     depends_on: !override
       postgres:
         condition: service_healthy
@@ -493,7 +526,7 @@ services:
 networks:
   edge:
     enable_ipv6: true
-  # M6-17a: Keycloak, Postgres and the proxy (from M6-17b api too); no route out.
+  # M6-17a: Keycloak, Postgres and the proxy; since M6-17b api too (I14). No route out.
   auth:
     internal: true
   # Keycloak's way out, to the SMTP relay only (deploy/firewall/docker-user.sh, chain EARTHX-AUTH).
@@ -531,10 +564,23 @@ secrets:
   proxy-basic-auth:
     file: ${EARTHX_SECRETS_DIR:?absolute directory of the key files (M6-06)}/proxy/basic_auth
   # M6-17a (S18-S20): the role keycloak in Postgres, the temporary bootstrap admin and the key of the SMTP relay (empty:
-  # no mail). The client secrets S21, S22 come with M6-17b.
+  # no mail).
   auth-db-password:
     file: ${EARTHX_SECRETS_DIR:?absolute directory of the key files (M6-06)}/auth/db_password
   auth-admin-password:
     file: ${EARTHX_SECRETS_DIR:?absolute directory of the key files (M6-06)}/auth/admin_password
   auth-smtp-password:
     file: ${EARTHX_SECRETS_DIR:?absolute directory of the key files (M6-06)}/auth-vault/earthx_smtp__password
+  # M6-17b (S21, S22, S24, S25): the client secrets of earthx-api and earthx-admin-api, the password of the role
+  # earthx_identity (the value for deploy/identity/db.sh, the pgpass line for api) and the key of identity's own
+  # account at the SMTP relay (empty: no mail of the app).
+  auth-client-secret:
+    file: ${EARTHX_SECRETS_DIR:?absolute directory of the key files (M6-06)}/auth/client_secret
+  auth-service-secret:
+    file: ${EARTHX_SECRETS_DIR:?absolute directory of the key files (M6-06)}/auth/service_secret
+  identity-db-password:
+    file: ${EARTHX_SECRETS_DIR:?absolute directory of the key files (M6-06)}/identity/db_password
+  identity-pgpass:
+    file: ${EARTHX_SECRETS_DIR:?absolute directory of the key files (M6-06)}/identity/pgpass
+  identity-smtp-password:
+    file: ${EARTHX_SECRETS_DIR:?absolute directory of the key files (M6-06)}/identity/smtp_password

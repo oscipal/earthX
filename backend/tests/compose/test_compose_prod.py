@@ -347,7 +347,8 @@ def test_every_reader_of_the_password_file_runs_as_root() -> None:
 def test_the_key_files_lie_outside_the_checkout() -> None:
     secrets = PROD_FILE["secrets"]
     keys = {f"{own}-{part}" for own in S3_SERVICES.values() for part in ("access-key", "secret-key")}
-    assert set(secrets) == keys | {"proxy-basic-auth", "postgres-password", "pgpass", "geocode-cache-key", *AUTH_SECRETS}
+    assert set(secrets) == keys | {"proxy-basic-auth", "postgres-password", "pgpass", "geocode-cache-key", *AUTH_SECRETS,
+                            *IDENTITY_SECRETS, "identity-db-password"}
     for name, entry in secrets.items():
         assert set(entry) == {"file"}, f"{name}: only a file, never an inline value"
         assert re.fullmatch(r"\$\{EARTHX_SECRETS_DIR:\?[^}]+\}/[a-z0-9-]+/[a-z_]+", entry["file"]), name
@@ -360,8 +361,18 @@ def test_it_names_no_value_of_a_secret() -> None:
                 pytest.fail(f"{name}: {variable} is set in compose.prod.yaml; it belongs in a file (adr/0042 §6.3)")
 
 
-# The one variable with a default: the release's commit in the User-Agent, `dev` where no release set it (M6-11 Q2).
-DEFAULTED = {"EARTHX_RELEASE_COMMIT:-dev"}
+# The variables with a default: the release's commit in the User-Agent, `dev` where no release set it (M6-11 Q2), and
+# the settings of the accounts (M6-17b §3.5), whose defaults are the state before them: `locked`, no lists, no mail.
+DEFAULTED = {
+    "EARTHX_RELEASE_COMMIT:-dev",
+    "EARTHX_ACCESS:-locked",
+    "EARTHX_SIGNUP:-",
+    "EARTHX_ACCOUNTS:-",
+    "EARTHX_OPERATORS:-",
+    "EARTHX_SMTP_HOST:-",
+    "EARTHX_MAIL_FROM:-",
+    "EARTHX_IDENTITY_SMTP_USER:-",
+}
 
 
 def test_every_variable_it_reads_is_required() -> None:
@@ -744,7 +755,7 @@ def test_only_postgres_reads_the_password_of_the_role_besides_keycloak() -> None
 def test_keycloak_reaches_postgres_and_the_proxy_without_a_way_out_and_leaves_alone() -> None:
     networks = PROD_FILE["networks"]
     assert networks["auth"] == {"internal": True}
-    assert _services_on("auth") == {"auth", "postgres", "proxy"}
+    assert _services_on("auth") == {"auth", "postgres", "proxy", "api"}
     assert _services_on("auth-out") == {"auth"}
     assert set(AUTH["networks"]) == {"auth", "auth-out"}
     assert "network_mode" not in AUTH
@@ -760,3 +771,44 @@ def test_the_probe_runs_the_same_keycloak() -> None:
     differ = {"KC_HOSTNAME", "KC_HOSTNAME_ADMIN", "EARTHX_DOMAIN", "EARTHX_PUBLIC_NAME"}
     same = {k: v for k, v in AUTH["environment"].items() if k not in differ}
     assert {k: v for k, v in auth["environment"].items() if k not in differ} == same
+
+
+# --- identity in api (M6-17b, docs/plans/m6/m6-17b-konten-backend.md §3.5; adr/0043 §7.1) -------------------------
+
+IDENTITY_SECRETS = {
+    "auth-client-secret": "/run/secrets/identity/client_secret",
+    "auth-service-secret": "/run/secrets/identity/service_secret",
+    "identity-pgpass": "/run/secrets/identity/pgpass",
+    "identity-smtp-password": "/run/secrets/identity/smtp_password",
+}
+
+
+def _holders(secret: str) -> set[str]:
+    return {name for name, entry in PROD.items() if not isinstance(entry, Reset)
+            and secret in {s["source"] for s in entry.get("secrets") or []}}
+
+
+def test_api_gets_the_secrets_of_identity_as_files_where_its_settings_point() -> None:
+    targets = _secret_targets("api")
+    assert {source: targets[source] for source in IDENTITY_SECRETS} == IDENTITY_SECRETS
+    env = _environment("api")
+    assert env["EARTHX_IDP_CLIENT_SECRET_FILE"] == IDENTITY_SECRETS["auth-client-secret"]
+    assert env["EARTHX_IDP_SERVICE_SECRET_FILE"] == IDENTITY_SECRETS["auth-service-secret"]
+    assert env["EARTHX_IDENTITY_PGPASSFILE"] == IDENTITY_SECRETS["identity-pgpass"]
+    assert env["EARTHX_IDENTITY_SMTP_PASSWORD_FILE"] == IDENTITY_SECRETS["identity-smtp-password"]
+    for source in [*IDENTITY_SECRETS, "identity-db-password"]:
+        assert re.fullmatch(r"\$\{EARTHX_SECRETS_DIR:\?[^}]+\}/(auth|identity)/[a-z_]+", PROD_FILE["secrets"][source]["file"])
+
+
+def test_only_api_reads_the_secrets_of_identity_and_only_postgres_the_password_of_its_role() -> None:
+    for source in IDENTITY_SECRETS:
+        assert _holders(source) == {"api"}, source
+    assert _holders("identity-db-password") == {"postgres"}
+    assert _secret_targets("postgres")["identity-db-password"] == "/run/secrets/identity-db-password"
+
+
+def test_api_calls_keycloak_at_its_internal_address_and_starts_locked() -> None:
+    env = _environment("api")
+    assert env["EARTHX_IDP_INTERNAL_URL"] == "http://auth:8080/auth"
+    assert env["EARTHX_ACCESS"] == "${EARTHX_ACCESS:-locked}"
+    assert set(PROD["api"]["networks"]) == {"default", "auth"}
