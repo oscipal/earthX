@@ -53,6 +53,7 @@ providers:
     create_key_url: https://www.example.org/keys
     terms_url: https://www.example.org/terms
     results_shareable: true             # Pflicht, ohne Vorgabe (F6); setzt Otto je Anbieter
+    path_checked_at: null               # Datum des letzten Prüflaufs; Pflicht über „catalog“ (R4)
 ```
 
 Startcheck des Laders (wie `catalog/hosts.py`, Fehler mit Datei, Anbieter und Feld):
