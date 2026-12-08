@@ -14,7 +14,7 @@ import asyncio
 import threading
 from collections import deque
 from collections.abc import AsyncIterator, Iterator
-from contextlib import AsyncExitStack, ExitStack, asynccontextmanager, contextmanager
+from contextlib import AsyncExitStack, asynccontextmanager, contextmanager
 
 from earthx.gateway.coordinator import address_key
 from earthx.gateway.errors import UrlRejected
@@ -94,11 +94,27 @@ class ReadSlots:
     @contextmanager
     def slot(self, host: str, address: str | None = None) -> Iterator[None]:
         """Wait in this thread for a free slot of ``host`` (and then of ``address``), hold them for the block."""
+        with self.host_slot(host), self.address_slot(host, address):
+            yield
+
+    @contextmanager
+    def host_slot(self, host: str) -> Iterator[None]:
+        """Only the slot of ``host``: for a caller that takes several hosts and then the addresses, in that order
+        (:meth:`address_slot`), as the reader of a mosaic does (Takt je Adresse F16)."""
         name = self._name(host)
-        limit = self._policy.connections_for(name)
-        with ExitStack() as stack:
-            for key in self._keys(name, address):
-                stack.enter_context(self._hold(key, limit))
+        with self._hold(name, self._policy.connections_for(name)):
+            yield
+
+    @contextmanager
+    def address_slot(self, host: str, address: str | None) -> Iterator[None]:
+        """One place of ``address`` with the cap of ``host``; nothing for ``None``. The caller holds the slot of every
+        host it takes before the places of the addresses it takes, and takes those in the order of their keys: two
+        callers then never wait for each other."""
+        if address is None:
+            yield
+            return
+        name = self._name(host)
+        with self._hold(address_key(address), self._policy.connections_for(name)):
             yield
 
     @asynccontextmanager

@@ -65,6 +65,7 @@ __all__ = [
     "asset_path",
     "local_path",
     "open_file",
+    "source_address",
     "source_host",
     "warp_options",
 ]
@@ -92,7 +93,7 @@ class AssetPath(str):
     statistics cache is keyed on these three values (adr/0006 §5 "Zu Frage 3").
     """
 
-    __slots__ = ("asset", "dataset_id", "georeferencing", "item_id")
+    __slots__ = ("_address", "asset", "dataset_id", "georeferencing", "item_id")
 
     def __new__(
         cls,
@@ -102,6 +103,7 @@ class AssetPath(str):
         item_id: str,
         asset: str,
         georeferencing: Georeferencing | Literal["as_written"] = "geotransform",
+        address: str | None = None,
     ) -> AssetPath:
         if georeferencing not in (*get_args(Georeferencing), AS_WRITTEN):
             raise ValueError(f"georeferencing is one of {(*get_args(Georeferencing), AS_WRITTEN)}")
@@ -110,6 +112,7 @@ class AssetPath(str):
         self.item_id = item_id
         self.asset = asset
         self.georeferencing = georeferencing
+        self._address = address
         return self
 
 
@@ -119,6 +122,13 @@ def asset_host(path: AssetPath) -> str | None:
         raise TypeError("the host of a path is read from an AssetPath, not from a plain string")
     prefix = "/vsicurl/"
     return host_of(path[len(prefix) :]) if path.startswith(prefix) else None
+
+
+def source_address(path: AssetPath) -> str | None:
+    """The address GDAL connects to for ``path`` where the policy that cleared it groups its host by address (Takt je
+    Adresse F16), else ``None``. Only for the counter of reads (``readers.limits``): never into a log, an output or a
+    message."""
+    return getattr(path, "_address", None)
 
 
 def source_host(path: AssetPath) -> str | None:
@@ -165,6 +175,7 @@ def asset_path(
         item_id=item_id,
         asset=asset,
         georeferencing=georeferencing,
+        address=checked.address if policy.groups_by_address(checked.host) else None,
     )
 
 
@@ -244,7 +255,7 @@ class CogReader(Reader):
     def _open(self) -> None:
         if not self.dataset:
             # A slot of the host from open to close, where the process counts them (M5-36 §5.2).
-            self._ctx_stack.enter_context(read_slot(source_host(self.input)))
+            self._ctx_stack.enter_context(read_slot(source_host(self.input), source_address(self.input)))
             self.dataset = self._ctx_stack.enter_context(rasterio.open(self.input))
         self.raw = self.dataset
         gcps, gcp_crs = self.dataset.gcps
