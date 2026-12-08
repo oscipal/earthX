@@ -5,7 +5,8 @@
 //   - the entry does not offer "Show on map" beside "Source", or an entry without vector tiles offers it;
 //   - "Show on map" does not put one layer at the top of the layer manager, marked "Vector", or a second click makes a second or reads the style
 //     again;
-//   - the row of the layer offers processing or a download (their places stay empty), or has no "Zoom to layer";
+//   - the row of the layer offers processing (its place stays empty), has no "Zoom to layer", or its download is not the page of the provider
+//     (a link of `Source` in a new tab, "Download at the provider"); a layer without a link must keep the button locked, a layer of scenes its own;
 //   - after "Zoom to layer" the map asks no tile of the route `/listed/{id}/vector/{z}/{x}/{y}.mvt`, or the browser asks a host of the source
 //     (`*.example.org`) itself, or the attribution of the block is not on the map;
 //   - the legend over the map or under the row does not list the classes of the style with swatches in the colours of the palette;
@@ -224,10 +225,11 @@ async function check(browser, theme, viewport) {
   const layerRow = rows.first();
   const mark = await layerRow.locator('.lm-name .badge').allTextContents();
   if (JSON.stringify(mark) !== JSON.stringify(['Vector'])) problems.push(`the row is marked ${JSON.stringify(mark)}`);
-  for (const col of ['process', 'download']) {
-    const tag = await layerRow.locator(`[data-col="${col}"]`).evaluate((el) => `${el.tagName}.${el.className}`).catch(() => 'none');
-    if (tag !== 'SPAN.lm-slot') problems.push(`the place "${col}" holds ${tag}`);
-  }
+  const processTag = await layerRow.locator('[data-col="process"]').evaluate((el) => `${el.tagName}.${el.className}`).catch(() => 'none');
+  if (processTag !== 'SPAN.lm-slot') problems.push(`the place "process" holds ${processTag}`);
+  // The download is the page of the provider, the link of "Source", in a new tab (A12g).
+  const provider = await layerRow.locator('[data-col="download"]').evaluate((el) => ({ tag: el.tagName, href: el.getAttribute('href'), target: el.target, tip: el.getAttribute('data-tip') })).catch(() => null);
+  if (!provider || provider.tag !== 'A' || !/^https:\/\/data\.example\.org\//.test(provider.href ?? '') || provider.target !== '_blank' || provider.tip !== 'Download at the provider') problems.push(`the download holds ${JSON.stringify(provider)}`);
   const zoom = layerRow.locator('button[data-col="zoom"]');
   if ((await zoom.count()) !== 1) problems.push('the row has no "Zoom to layer"');
   else await zoom.click();

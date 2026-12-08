@@ -4,7 +4,7 @@
 
 import { clipTileUrl } from './aoiClip';
 import { BASE } from './api';
-import { isListed } from './catalogue';
+import { isListed, listedSourceOf } from './catalogue';
 import type { MapLayer } from './layers';
 import type { Bbox, Collection, EarthxDisplay } from './types';
 
@@ -88,6 +88,7 @@ export function mapImageLayer(collection: Collection, id: string, aoi: GeoJSON.G
       entryId: collection.id,
       legendUrl: display.legend ? mapImageLegendUrl(collection.id) : null,
       kind: display.kind ?? undefined,
+      source: listedSourceOf(collection),
       // Only a WMS is asked, and never one whose tier is shown as the source made it (K5, A13 F1): the block says `info` for neither.
       ...(display.kind === WMS_KIND && display.info === true && display.tier !== UNMODIFIED_TIER ? { info: true } : {}),
     },

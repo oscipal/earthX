@@ -2,7 +2,8 @@
 // in the light and the dark theme, at 1280×800, 1280×360 and 360×740; it fails when
 //   - the entry does not offer "Show on map" beside "Source" and, as a WMS, "Add" (A12e), or an entry without a map image offers them;
 //   - "Show on map" does not put one layer at the top of the layer manager, marked "WMS" (A12e), or a second click makes a second;
-//   - the row of the layer offers processing or a download (their places stay empty), or has no "Zoom to layer";
+//   - the row of the layer offers processing (its place stays empty), has no "Zoom to layer", or its download is not the page of the provider
+//     (a link of `Source` in a new tab, "Download at the provider"); a layer without a link must keep the button locked, a layer of scenes its own;
 //   - after "Zoom to layer" the map asks no tile of the route `/listed/{id}/map/{z}/{x}/{y}`, or the browser asks a host of the source
 //     (`*.example.org`) itself; the basemap of the app comes from its own host and is not counted;
 //   - the legend over the map does not show the picture of the source, or the legend or the layer manager scrolls or leaves the window;
@@ -139,10 +140,29 @@ async function check(browser, theme, viewport) {
   const row = rows.first();
   const mark = await row.locator('.lm-name .badge').allTextContents();
   if (JSON.stringify(mark) !== JSON.stringify(['WMS'])) problems.push(`the row is marked ${JSON.stringify(mark)}`);
-  for (const col of ['process', 'download']) {
-    const tag = await row.locator(`[data-col="${col}"]`).evaluate((el) => `${el.tagName}.${el.className}`).catch(() => 'none');
-    if (tag !== 'SPAN.lm-slot') problems.push(`the place "${col}" holds ${tag}`);
-  }
+  const processTag = await row.locator('[data-col="process"]').evaluate((el) => `${el.tagName}.${el.className}`).catch(() => 'none');
+  if (processTag !== 'SPAN.lm-slot') problems.push(`the place "process" holds ${processTag}`);
+  // The download is the page of the provider, the link of "Source", in a new tab (A12g).
+  const provider = await row.locator('[data-col="download"]').evaluate((el) => ({ tag: el.tagName, href: el.getAttribute('href'), target: el.target, tip: el.getAttribute('data-tip') })).catch(() => null);
+  if (!provider || provider.tag !== 'A' || !/^https:\/\/data\.example\.org\//.test(provider.href ?? '') || provider.target !== '_blank' || provider.tip !== 'Download at the provider') problems.push(`the download holds ${JSON.stringify(provider)}`);
+  // A layer of an entry without a link keeps the button, locked with the reason; a layer of scenes keeps its own download.
+  const others = await page.evaluate(async () => {
+    const { useAppStore } = await import('/src/store.ts');
+    const { mapImageLayer } = await import('/src/mapImage.ts');
+    const bare = { id: 'bare', title: 'Bare map', 'earthx:entry': 'listed', 'earthx:listing': {}, 'earthx:display': { kind: 'map_wms', bounds: [11.2, 48.2, 11.6, 48.4] } };
+    const noLink = mapImageLayer(bare, 'MB0');
+    const scenes = { ...noLink, id: 'MS0', name: 'Scenes', derived: undefined, mapImage: undefined, restore: { ...noLink.restore, itemIds: ['a'], datasetId: 'x' } };
+    useAppStore.setState((s) => ({ layers: [...s.layers, noLink, scenes], resultsAt: s.layers.length + 2 }));
+    await new Promise((r) => setTimeout(r, 300));
+    const place = (name) => {
+      const li = [...document.querySelectorAll('.layer-row')].find((r) => r.querySelector('.lm-name')?.textContent?.includes(name));
+      const el = li?.querySelector('[data-col="download"]');
+      return el ? { tag: el.tagName, disabled: el.hasAttribute('disabled'), href: el.getAttribute('href'), tip: el.getAttribute('data-tip') } : null;
+    };
+    return { noLink: place('Bare map'), scenes: place('Scenes') };
+  });
+  if (!others.noLink || others.noLink.tag !== 'BUTTON' || !others.noLink.disabled || others.noLink.href || !others.noLink.tip) problems.push(`the layer without a link holds ${JSON.stringify(others.noLink)}`);
+  if (!others.scenes || others.scenes.tag !== 'BUTTON' || others.scenes.href || others.scenes.tip === 'Download at the provider') problems.push(`the layer of scenes holds ${JSON.stringify(others.scenes)}`);
   const zoom = row.locator('button[data-col="zoom"]');
   if ((await zoom.count()) !== 1) problems.push('the row has no "Zoom to layer"');
   else await zoom.click();
@@ -150,7 +170,7 @@ async function check(browser, theme, viewport) {
 
   const tiles = asked.filter((p) => /^\/listed\/rivers\/map\//.test(p));
   if (tiles.length === 0) problems.push('the map asked no tile of the route');
-  const foreign = asked.filter((p) => p.startsWith('source') || (p.startsWith('/listed/') && !p.startsWith('/listed/rivers/')));
+  const foreign = asked.filter((p) => p.startsWith('source') || (p.startsWith('/listed/') && !p.startsWith('/listed/rivers/') && !p.startsWith('/listed/bare/')));
   if (foreign.length) problems.push(`the page asked ${JSON.stringify([...new Set(foreign)])}`);
 
   if (await page.locator('.map-legend.folded:not(.unfolded), .map-legend.docked:not(.unfolded)').count()) {

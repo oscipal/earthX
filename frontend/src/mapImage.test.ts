@@ -38,7 +38,7 @@ describe('the layer of a map image', () => {
     const layer = mapImageLayer(listed(), 'M10')!;
     expect(mapImageTileUrl('govdata-ab/c d')).toBe('/listed/govdata-ab%2Fc%20d/map/{z}/{x}/{y}');
     expect(layer).toMatchObject({ id: 'M10', name: 'Rivers map', visible: true, opacity: 1, derived: 'map_image' });
-    expect(layer.mapImage).toEqual({ entryId: 'govdata-ab/c d', legendUrl: mapImageLegendUrl('govdata-ab/c d'), kind: 'map_wms' });
+    expect(layer.mapImage).toEqual({ entryId: 'govdata-ab/c d', legendUrl: mapImageLegendUrl('govdata-ab/c d'), kind: 'map_wms', source: 'https://data.example.org/rivers' });
     expect(layer.overlays).toEqual([
       { kind: 'raster', tileUrl: '/listed/govdata-ab%2Fc%20d/map/{z}/{x}/{y}', bounds: [6, 47, 15, 55], minZoom: 4, maxZoom: 16, attribution: 'Example Survey' },
     ]);

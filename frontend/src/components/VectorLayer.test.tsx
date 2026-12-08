@@ -68,9 +68,9 @@ describe('the row of a vector layer in the layer manager', () => {
     expect(badges[0].hasAttribute('data-tip')).toBe(false);
   });
 
-  it('has the places of a map image: eye, rename, opacity, arrows, zoom and remove; process and download stay empty', () => {
-    for (const col of ['eye', 'rename', 'opacity', 'up', 'down', 'zoom', 'remove']) expect(rowOf().querySelector(`[data-col="${col}"]`), col).not.toBeNull();
-    for (const col of ['process', 'download']) expect(rowOf().querySelector(`[data-col="${col}"]`)!.className, col).toBe('lm-slot');
+  it('has the places of a map image: eye, rename, opacity, arrows, zoom, download at the provider and remove; process stays empty', () => {
+    for (const col of ['eye', 'rename', 'opacity', 'up', 'down', 'zoom', 'download', 'remove']) expect(rowOf().querySelector(`[data-col="${col}"]`), col).not.toBeNull();
+    expect(rowOf().querySelector('[data-col="process"]')!.className).toBe('lm-slot');
   });
 
   it('shows the legend of the style under its row: a row per class, the value as written', () => {
