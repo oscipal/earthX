@@ -1,6 +1,6 @@
 # M5-44 — Registry für Keys und Schloss: Plan
 
-**Stand:** 08.12.2026, Plan mit Fragen R1–R8 an Otto (§7). **Stufe B mit Frontend**, ein Draft-PR. Gebaut wird erst nach den Antworten.
+**Stand:** 08.12.2026, **Fassung 2:** R1–R8 = 1 (Otto, 08.12.2026, §7a); gebaut nach §8. **Stufe B mit Frontend**, ein Draft-PR [#541](https://github.com/oscipal/earthX/pull/541).
 **Aufgabe:** M5-44 aus `adr/0034` §10 (Zeile M5-44); M6-Plan §6 (Zeile M5-44, hängt von M6-15 ab, erledigt); `adr/0043` §10 (Zeile M5-44: „unverändert nach `adr/0034` §10; hängt nicht am Login“).
 **Grundlagen:** `adr/0034` (§4 W3, §8, §10, §12, Antworten F1–F10), `adr/0027` (§4.4 W3, §6.1, R-Z), `adr/0043` (§7.2, §10, §11, §13a: I6 = 1, I7 = 1, Bindung V1), M6-Plan §6, M5-Plan §2 Punkte 3, 6, 9, 10 und §6.2 (Zeile M5-44 bis M5-48), `plans/m5/m5-36-grenzen-je-host.md` (G1), `plans/querschnitt/takt-je-adresse.md` (§3.3, §4 PR 2), `docs/ui/leitfaden.md` (§2, §3, §4, §8a), `adr/0002`.
 
@@ -134,7 +134,7 @@ Richtwert [A]: Code ohne Tests und Doku etwa 250 Zeilen (Backend rund 150, Front
 
 **Läufe in der Sitzung** (nacheinander, nie zwei gleichzeitig): `pytest` für `backend/tests/catalog` und die geänderten Testdateien, `test_module_boundaries.py`, `test_registry_smoke_offline.py`, `test_plans_layout.py`, `test_decision_log_format.py`; `ruff check backend`; `lint-imports --config .importlinter`; im Frontend `npx tsc -b --pretty false`, `npm run lint`, `vitest` der geänderten Dateien, Browser-Check `data-catalogue.cjs`. Die volle Suite läuft in der CI.
 
-**Lokal bei Otto:** Ein `local-check`-Block, der die Registry mit Ottos Prototyp-Ordner lädt (nur lesen, `docker compose run --rm --no-deps`), kommt mit dem Bau-Commit in §8 dieses Plans, falls R8 den Prototyp-Ordner berührt.
+**Lokal bei Otto:** kein Block. Nach R8 = 1 lehnt der Lader nur `W3` und `credential` im Prototyp-Ordner ab; beides kann dort heute nicht stehen, weil der Lader `credential` bisher gar nicht kannte und `account_paths` leer sein musste.
 
 ## 6. Abweichungen zwischen `adr/0034` (November) und heute
 
@@ -204,6 +204,13 @@ Richtwert [A]: Code ohne Tests und Doku etwa 250 Zeilen (Backend rund 150, Front
 **R8 — Prototyp-Einträge mit `W3`?**
 1. Nein: Der Startcheck lehnt `W3` und `credential` im Prototyp-Ordner ab; Prototypen lesen mit Ottos Konto über W5 (`adr/0027`, `adr/0024`) **(Empfehlung)**
 2. Ja, mit den Anbietern der freigegebenen `providers.yaml`
+
+## 7a. Antworten Otto (08.12.2026)
+
+- **R1 = 1:** Format offen für weitere Arten, vorerst nur `s3`, `W3` nur mit `free_account`. Die Key-Arten von CLMS und AWS (samt `W3` mit `requester_pays`) untersucht die eigene Recherche **M6-28**, Stufe C, vor M5-45. Vermerkt im M5-Plan §6.2 und im M6-Plan §6.
+- **R2 = 1, R3 = 1, R4 = 1, R5 = 1, R7 = 1, R8 = 1:** jeweils die Empfehlung.
+- **R6 = 1:** Nachträge nach heutigem Stand (`adr/0043` I7 = 1); der Absatz „M5-44 bis M5-48“ im M6-Plan wird mit nachgezogen.
+- **Zu #529:** `credential` optional, oberste Ebene von `hosts.yaml` unverändert. Wer später gemergt wird, holt `main` und löst die Textkonflikte im Lader.
 
 ## 8. Umsetzung
 
