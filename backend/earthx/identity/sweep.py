@@ -56,8 +56,13 @@ async def _users(accounts: Accounts, users: list[User], moment: datetime, counts
                 # A restore of the IdP's database brought back a user that was deleted (A12).
                 counts["deleted_again" if await accounts.delete_in_idp(user.subject) else "idp_failed"] += 1
             elif not user.email_verified and moment - user.created_at > UNVERIFIED:
-                await accounts.admin.delete_user(user.subject)
-                counts["unverified_deleted"] += 1
+                # Signed in once without a confirmed address: the whole way of §3.6, so no account stays behind.
+                if user.subject in known:
+                    done = await accounts.delete_account(known[user.subject][0])
+                else:
+                    await accounts.admin.delete_user(user.subject)
+                    done = True
+                counts["unverified_deleted" if done else "idp_failed"] += 1
             else:
                 await _dormant(accounts, user, known.get(user.subject), moment, counts)
         except IdpError:

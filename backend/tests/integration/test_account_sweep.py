@@ -61,6 +61,19 @@ async def test_unconfirmed_users_go_after_seven_days(idp, require_postgres_env) 
     assert counts["unverified_deleted"] == 1 and set(idp.users) == {SUBJECT, THIRD}
 
 
+async def test_an_unconfirmed_account_that_signed_in_goes_the_whole_way(idp, require_postgres_env) -> None:
+    """Signed in once without a confirmed address: after 7 days no account, no session stays here, the list has it."""
+    idp.users[SUBJECT].email_verified = False
+    idp.users[SUBJECT].created_ms = ago(8)
+    async with open_accounts(idp) as accounts, browser(app_with(accounts)) as client:
+        await sign_in(client, idp)
+        counts = await sweep.daily(accounts)
+        assert counts["unverified_deleted"] == 1 and SUBJECT not in idp.users
+        assert await rows(accounts, "SELECT 1 FROM identity.account") == []
+        assert await rows(accounts, "SELECT 1 FROM identity.session") == []
+        assert await rows(accounts, "SELECT subject_hash FROM identity.deletion") == [(digest(SUBJECT),)]
+
+
 async def test_the_service_account_is_never_one_of_the_sweeps(idp, require_postgres_env) -> None:
     service = idp.add_user(OTHER_SUBJECT, email_verified=False, created_ms=ago(400))
     service.email = "service-account-earthx-admin-api"
@@ -121,6 +134,26 @@ async def test_a_failed_warning_is_sent_again_next_time(idp, relay, require_post
         assert (await sweep.daily(accounts))["mail_failed"] == 1
         FakeSmtp.fail_at = None
         assert (await sweep.daily(accounts))["dormant_warned"] == 1
+
+
+async def test_a_warning_counts_only_once_the_relay_took_it(idp, relay, require_postgres_env) -> None:
+    """§3.7: no mark before the mail went out, so a crash or a failure never makes a warning that was not given."""
+    idp.users[SUBJECT].created_ms = ago(705)
+    FakeSmtp.fail_at = "send"
+    async with open_accounts(idp, mailer=mailer()) as accounts:
+        assert (await sweep.daily(accounts))["mail_failed"] == 1
+        assert await rows(accounts, "SELECT 1 FROM identity.notice") == []
+        later = await sweep.daily(accounts, datetime.now(UTC) + timedelta(days=60))
+        assert later["dormant_deleted"] == 0 and SUBJECT in idp.users
+
+
+async def test_an_address_that_breaks_the_header_fails_one_mail_not_the_round(idp, relay, require_postgres_env):
+    idp.users[SUBJECT].created_ms = ago(705)
+    idp.users[SUBJECT].email = "fangwert@example.invalid\r\nBcc: other@example.invalid"
+    idp.add_user(OTHER_SUBJECT, email_verified=False, created_ms=ago(8))
+    async with open_accounts(idp, mailer=mailer()) as accounts:
+        counts = await sweep.daily(accounts)
+    assert counts["mail_failed"] == 1 and counts["unverified_deleted"] == 1 and relay == []
 
 
 async def test_an_unfinished_deletion_is_finished_by_the_next_round(idp, require_postgres_env) -> None:
