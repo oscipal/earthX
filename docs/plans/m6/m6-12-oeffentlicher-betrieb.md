@@ -190,6 +190,8 @@ Spalten:
 | R13 | Nutzungsbedingungen ohne Zustimmung; Haftungsausschluss; Gerichtsstand | Z22, T4 |
 | R14 | Barrierefreiheit nicht anwendbar? | Z25 |
 | R25 | **Frist des Postfachs der Funktionsadresse** (P23 in `m6-14-datenschutz.md` §2, Befund E10; Entwurf in `docs/betrieb.md` §11, M6-22): Mails von Betreibern und Nutzern 12 Monate nach der letzten Mail des Vorgangs; bei Auskunft, Berichtigung oder Löschung Mail nach Erledigung löschen und einen Nachweis ohne Inhalt (Datum, Art, Erledigung) 3 Jahre führen; ein offener Streit oder eine Frist einer Behörde hält die Frist an. Sind 12 Monate und 3 Jahre angemessen (CH: DSG Art. 6 Abs. 4, Art. 25; EU: DSGVO Art. 5 Abs. 1 lit. e, Art. 12, falls sie greift)? Genügt ein Nachweis ohne Namen für den Nachweis der Erledigung? | P23, E10 |
+| R26 | **Kosten auf dem Konto des Nutzers** (M6-28 K9 = 1, `docs/plans/m6/m6-28-key-arten-clms-aws.md` §4): Bei Quellen mit „Requester Pays“ (z. B. Landsat in AWS) zahlt der Nutzer jeden Abruf, den die Plattform mit seinem Key macht, auch Wiederholungen nach Fehlern der Plattform. Haftet der Betreiber für Kosten, die sein Code auf dem fremden Konto auslöst? Was muss er vorher anzeigen, und genügen Schätzung, Bestätigung und ein Deckel je Key? Heute nicht gebaut (K1 = 1: vorerst nicht über die Plattform) | T2 |
+| R27 | **Nachweise von AWS und CLMS über eine fremde Plattform** (M6-28 K9 = 1, §3.2, §3.3): AWS rät, Access Keys nicht an Dritte zu geben; die Doku des CLMS regelt Dienstschlüssel in fremden Anwendungen nicht. Darf die Plattform solche Nachweise annehmen und damit im Namen des Nutzers lesen (wie R22 in `m6-14-datenschutz.md` für CDSE)? Heute nicht gebaut (K1 = 1, K5 = 1) | T2 |
 
 ---
 
