@@ -1,11 +1,11 @@
 # M6-17b — Login und Konten im Backend
 
-**Stand:** 08.12.2026, **Fassung 1: Plan mit Fragen A1–A14, noch nichts gebaut.** Gebaut wird erst nach Ottos Antworten (§9).
+**Stand:** 08.12.2026, **Fassung 2: Antworten Ottos zu A1–A14 vom 08.12.2026 (§9a), PR 1 im Bau.** Fassung 1 war der Plan mit den Fragen (§9, Git-Verlauf des PR).
 **Aufgabe:** M6-17b = M6-17 PR 1 und PR 2 laut `docs/adr/0043-identitaet-und-konten.md` §10 (Nachtrag §13a). **Stufe B**, höchstens zwei Draft-PRs auf `claude/`-Branches: PR 1 (`identity`, [#542](https://github.com/oscipal/earthX/pull/542)) trägt diesen Plan, PR 2 (Jobs am Konto) folgt auf eigenem Branch nach PR 1.
 
 **Grundlage:** `adr/0043` (§4.1, §4.6, §5.1, §5.2, §6.2–§6.4, §7.1, §7.3, §7.4, §7.6, §8 T13–T22, §10 Zeilen „M6-17 PR 1“ und „M6-17 PR 2“, §11, §13a); `KLAERUNGEN.md` B8 (Nachtrag 2026-12-03, I13 und I14; Nachtrag 2026-12-05); `architekturplan.md` 3.1, 9, 10; `docs/plans/m6/m6-17a-idp-betrieb.md` (§3, §7a F2, F8, F9, F13, F14, §8); `docs/plans/m6/m6-14-datenschutz.md` (K1–K9, D3, E5, E11); `docs/plans/m6/m6-16-logs-ohne-kennungen.md` §3.4 (Platzhalter `LATER`); `docs/plans/m6/m6-12-oeffentlicher-betrieb.md` §6.4, §7; `deploy/auth/`, `compose.prod.yaml`, `deploy/proxy/Caddyfile`, `.importlinter`, `docs/betrieb.md` §4.2, §9, §12.4, `docs/go-live.md` P7, P8; Code [P]: `backend/earthx/api/processing_route.py`, `backend/earthx/jobs/` (`submit.py`, `queue.py`, `permalinks.py`, `bundles.py`, `cleanup.py`), Migrationen `006`, `012`, `014`, `backend/tests/test_log_canaries.py`, `backend/tests/compose/test_proxy.py`.
 
-**Grenzen:** `frontend/` bleibt unberührt (M6-18). Kein Konto, kein Server, kein kostenpflichtiger Dienst; keine reale Quelle (`adr/0002`). Keine Secrets, IPs, Hostnamen, Domain, Konto-IDs, E-Mail-Adressen oder Namen im Repo oder PR, nur Variablen. Nie Sitzungskennung, Cookie, Token, Konto-Kennung oder E-Mail im Klartext in Logs. Ausgehend aus `identity` nur zur internen Adresse von Keycloak (I14). Unter `.github/` nur Platzhalter neuer Secrets an die Liste im Schritt „Production overlay resolves“ von `.github/workflows/ci.yml` (Freigabe im Auftrag). Der Mailversand der App (F14) wird nicht gebaut ohne Ottos Freigabe (A8).
+**Grenzen:** `frontend/` bleibt unberührt (M6-18). Kein Konto, kein Server, kein kostenpflichtiger Dienst; keine reale Quelle (`adr/0002`). Keine Secrets, IPs, Hostnamen, Domain, Konto-IDs, E-Mail-Adressen oder Namen im Repo oder PR, nur Variablen. Nie Sitzungskennung, Cookie, Token, Konto-Kennung oder E-Mail im Klartext in Logs. Ausgehend aus `identity` nur zur internen Adresse von Keycloak (I14). Unter `.github/` nur Platzhalter neuer Secrets an die Liste im Schritt „Production overlay resolves“ von `.github/workflows/ci.yml` (Freigabe im Auftrag). Mailversand der App nur nach I15 (A8 = 1, Freigabe Otto 08.12.2026): nur `identity`, nur zum SMTP-Relay auf Port 587, eigener Zugang, nur feste Vorlagen.
 
 **Belegstufen** wie `adr/0042`: **M** in dieser Sitzung gemessen, **P** im Repo gelesen, **P\*** Primärquelle als Quelltext gelesen, **S** Vorwissen oder Suchtreffer, Wortlaut nicht geprüft, **A** eigene Ableitung.
 
@@ -54,17 +54,16 @@ PR 1 ändert am Verhalten der Plattform nichts, solange `EARTHX_ACCESS` nicht `a
 
 | Teil | Dateien |
 |---|---|
-| Modul | `backend/earthx/identity/`: `config.py` (Einstellungen, Listen, Stufe), `store.py` (SQL auf Schema `identity`, eigene Verbindung), `sessions.py` (Kennung, Hash, Fristen, Cache ≤ 60 s), `oidc.py` (Login-Vorgang: `state`, `nonce`, PKCE, Prüfung des `id_token`), `idp_client.py` (HTTP zur internen Adresse), `admin.py` (Admin-API: Nutzer lesen, Credentials, löschen, Sitzung beenden), `audit.py` |
+| Modul | `backend/earthx/identity/`: `config.py` (Einstellungen, Listen, Stufe), `store.py` (SQL auf Schema `identity`, eigene Verbindung), `sessions.py` (Kennung, Hash, Fristen, Cache ≤ 60 s), `oidc.py` (Login-Vorgang: `state`, `nonce`, PKCE, Prüfung des `id_token`), `idp_client.py` (HTTP zur internen Adresse), `admin.py` (Admin-API: Nutzer lesen, Credentials, Ereignisse, löschen, Sitzung beenden), `mailer.py` (I15, §3.12), `audit.py` |
 | Routen | `backend/earthx/api/account_route.py` (`/account/…`), `backend/earthx/api/account_sweep.py` (Aufräumrunde und Löschweg, setzt `identity` und `jobs` zusammen), Einbindung in `api/main.py` |
 | Migration | `backend/earthx/catalog/migrations/051_identity.sql` (+ `down/`), README-Zeile |
 | Importregeln | `.importlinter` (Vertrag `identity` bleibt; neuer Vertrag `http-in-identity-only-in-idp-client`, `ignore_imports` `earthx.identity.idp_client -> httpx`); `backend/tests/test_module_boundaries.py` |
 | Abhängigkeit | `backend/requirements.txt`, Locks (A2) |
-| Betrieb | `compose.prod.yaml` (`api` ins Netz `auth`, Secrets S21, S22 und S24, Variablen); `docker-compose.yml` (Rolle und Variablen für den Laptop, ohne Keycloak); `deploy/identity/db.sh` (Passwort der Rolle, aus `release.sh` wie `deploy/auth/db.sh`, A5); `deploy/release.sh`; `deploy/check-secrets.sh`; `.env.prod.example`; `deploy/proxy/Caddyfile` und `check.sh` (Route `/account`, A4) |
-| Realm | `deploy/auth/realm/earthx-realm.json` und `kcadm`-Schritt im Handbuch (K5): Rückkanal-Logout aus, Mapper für die Rolle (A6), Ereignis `UPDATE_EMAIL` nur bei A8 = 1, Konto-Konsole nach A7; Blacklist nach A9 |
-| Theme | nur bei A7 = 2/3: `deploy/auth/theme/earthx/account/` |
-| CI | `.github/workflows/ci.yml`: Platzhalter `auth/client_secret`, `auth/service_secret`, `identity/db_password` an die Liste des Schritts „Production overlay resolves“ |
+| Betrieb | `compose.prod.yaml` (`api` ins Netz `auth`, Secrets S21, S22, S24 und S25, Variablen); `docker-compose.yml` (Rolle und Variablen für den Laptop, ohne Keycloak); `deploy/identity/db.sh` (Passwort der Rolle, aus `release.sh` wie `deploy/auth/db.sh`, A5); `deploy/release.sh`; `deploy/check-secrets.sh`; `.env.prod.example`; `deploy/proxy/Caddyfile` und `check.sh` (Route `/account`, A4; Konto-Konsole `404`, A7) |
+| Realm | `deploy/auth/realm/earthx-realm.json` und `kcadm`-Schritt im Handbuch (K5): Mapper für die Rolle (A6), Ereignis `UPDATE_EMAIL` 7 Tage (A8), `view-events` für das Dienstkonto; Blacklist nach A9 |
+| CI | `.github/workflows/ci.yml`: Platzhalter `auth/client_secret`, `auth/service_secret`, `identity/db_password`, `identity/smtp_password` an die Liste des Schritts „Production overlay resolves“ |
 | Tests | §5 |
-| Dokumente | `architekturplan.md` 9, 10 (Nachträge); `docs/betrieb.md` §4.2, §9.1–§9.3, §12.4; `docs/go-live.md` P8 (neue Zeilen); `adr/0043` §13a (Nachtrag M6-17b); M6-Plan Zeile M6-17b; `KLAERUNGEN.md` B8 nur bei A8 = 1; `docs/ENTSCHEIDUNGSLOG.md` |
+| Dokumente | `architekturplan.md` 9, 10 (Nachträge); `docs/betrieb.md` §4.2, §9.1–§9.3, §12.4; `docs/go-live.md` P8 (neue Zeilen); `adr/0043` §13a (Nachtrag M6-17b); M6-Plan Zeile M6-17b; `KLAERUNGEN.md` B8 (I15) und `CLAUDE.md` „Unverrückbar“ (Auftrag Otto, A8); `docs/ENTSCHEIDUNGSLOG.md` |
 
 ### 3.2 Datenmodell (Schema `identity`, Migration 051)
 
@@ -89,7 +88,7 @@ Alle unter `/account`; ohne `EARTHX_ACCESS=accounts` antwortet jede `404` (`adr/
 | `GET /account/login?return_to=<relativer Pfad>` | legt den Login-Vorgang an, setzt `__Host-earthx-login` (`Secure`, `HttpOnly`, `SameSite=Lax`, `Path=/` (Pflicht für `__Host-`), 10 min) und leitet mit `302` zur Anmeldeseite (`response_type=code`, `scope=openid`, `state`, `nonce`, `code_challenge` S256). `return_to` nur relative Pfade ohne `//` und ohne `\` (T15). Mit `?fresh=1`: `max_age=0` und `prompt=login` für die frische Anmeldung vor dem Löschen |
 | `GET /account/callback` | prüft Cookie und `state`, tauscht den Code über `idp_client` (Client-Secret S21), prüft das `id_token` (Signatur über die Schlüssel des Realms, `iss` = öffentliche Adresse des Realms, `aud` = `earthx-api`, `azp`, `nonce`, `exp`, `iat`, `auth_time`), verwirft es; legt das Konto beim ersten Login an, neue Sitzungskennung bei jedem Login (Session Fixation), Audit `login`; `302` auf `return_to`. **Rücksprung mit Fehler:** `error=temporarily_unavailable` mit `error_description=authentication_expired` startet die Anmeldung einmal neu (Vorgang mit `retried`), ein zweiter solcher Rücksprung zeigt eine Fehlerseite statt einer Schleife (M6-17a §8). Jeder andere Fehler: Fehlerseite ohne Wert aus der Query |
 | `POST /account/logout` | löscht die Sitzungszeile, das Cookie und beendet die Sitzung im IdP (A13); Audit `logout`; `204` |
-| `GET /account` | `200` mit Rolle, E-Mail und Bestätigung (beim IdP gelesen, nie gespeichert), Anlage, letzte Anmeldung, Stufe, Links für „Change email“ (`kc_action=UPDATE_EMAIL`, F8), „Change password“ (`kc_action=UPDATE_PASSWORD`), „Add passkey“ (`kc_action=webauthn-register-passwordless`) und je nach A7 die Konto-Konsole; `401` ohne Sitzung (`WWW-Authenticate: Session`, nie `Basic`); `404` ohne Stufe `accounts` |
+| `GET /account` | `200` mit Rolle, E-Mail und Bestätigung (beim IdP gelesen, nie gespeichert), Anlage, letzte Anmeldung, Stufe, Passkeys (Name, Datum) über die Admin-API, Links für „Change email“ (`kc_action=UPDATE_EMAIL`, F8), „Change password“ (`kc_action=UPDATE_PASSWORD`), „Add passkey“ (`kc_action=webauthn-register-passwordless`) und je Passkey „Remove“ (`kc_action=delete_credential:<Kennung>`, A7); kein Link zur Konto-Konsole; `401` ohne Sitzung (`WWW-Authenticate: Session`, nie `Basic`); `404` ohne Stufe `accounts` |
 | `DELETE /account` | nur mit einer Anmeldung, die höchstens 10 min alt ist (`auth_time`), sonst `401` mit `"reauth": "/account/login?fresh=1"`; Löschweg §3.6; `204`, Cookie gelöscht |
 | `GET /account/export` | JSON nach `adr/0043` §7.3: Konto, E-Mail und Passkeys (Name, Datum) aus dem IdP, Audit-Zeilen des Kontos; mit PR 2 Jobs, Permalinks, Bündel, Zähler. Kein Passwort-Hash, keine Credential-Daten. Audit `exported`. `Content-Disposition: attachment` |
 
@@ -107,13 +106,15 @@ Alle unter `/account`; ohne `EARTHX_ACCESS=accounts` antwortet jede `404` (`adr/
 
 | Variable | Wert | Herkunft |
 |---|---|---|
-| `EARTHX_ACCESS` | `locked` (Vorgabe), `public`, `accounts` | `compose.env`; dieselbe Variable wie M6-12 (A3) |
+| `EARTHX_ACCESS` | `locked` (Vorgabe) oder `accounts`; `public` kommt mit M6-12 Teil B | `compose.env`; dieselbe Variable wie M6-12 (A3) |
 | `EARTHX_SIGNUP` | leer oder `open` (Stufe 3) | `compose.env`; `open` erst nach den Bedingungen von `adr/0043` §5.2 (Schritt Ottos) |
 | `EARTHX_ACCOUNTS` | Liste von `sub` des IdP, Komma | `compose.env`, nicht im Repo; ohne `EARTHX_SIGNUP=open` nimmt `api` nur diese Konten an (doppelte Sperre, §5.2) |
 | `EARTHX_OPERATORS` | Liste von `sub` | `compose.env`; Rolle `operator` nach A6 |
 | `EARTHX_IDP_INTERNAL_URL` | `http://auth:8080/auth` | fest in `compose.prod.yaml` |
 | `EARTHX_IDP_PUBLIC_URL` | `https://${EARTHX_DOMAIN}/auth` | aus `EARTHX_DOMAIN` |
-| Secrets | S21 `auth/client_secret`, S22 `auth/service_secret`, neu S24 `identity/db_password` (A5) | Dateien unter `EARTHX_SECRETS_DIR`, nur in `api` |
+| `EARTHX_SMTP_HOST`, `EARTHX_MAIL_FROM` | dieselben Werte wie für Keycloak (M6-17a) | `compose.env` |
+| `EARTHX_IDENTITY_SMTP_USER` | eigener Zugang beim Versanddienst (I15) | `compose.env` |
+| Secrets | S21 `auth/client_secret`, S22 `auth/service_secret`, neu S24 `identity/db_password` (A5), neu S25 `identity/smtp_password` (A8) | Dateien unter `EARTHX_SECRETS_DIR`, nur in `api` |
 
 Die Listen nennen `sub` statt der internen Kennung, weil Otto ein Konto vor dem ersten Login in der Admin-Konsole anlegt und dort nur die `sub` sieht (Stufe 2). `check-secrets.sh` prüft Form (UUID), nicht Werte.
 
@@ -135,10 +136,11 @@ Einmal am Tag in `api` (Hintergrundaufgabe im Lebenszyklus, nur eine Instanz zug
 | Was | Regel | Quelle |
 |---|---|---|
 | unbestätigte Konten im IdP | `emailVerified = false` und älter als 7 Tage → im IdP gelöscht (Admin-API, Liste seitenweise) | `adr/0043` §7.3, I10 |
-| ruhende Konten | letzte Anmeldung (in `api`, sonst Anlage im IdP) vor mehr als 24 Monaten weniger 30 Tagen → Vorwarnung (A8), `warned_at`; nach 24 Monaten und mindestens 30 Tagen seit `warned_at` → Löschweg §3.6. Ohne Mailweg (A8 = 3): keine Löschung ruhender Konten, Zeile im Bericht | §7.3 |
+| ruhende Konten | letzte Anmeldung (in `api`, sonst Anlage im IdP) vor mehr als 24 Monaten weniger 30 Tagen → Vorwarnung per Mail (§3.12), `warned_at`; nach 24 Monaten und mindestens 30 Tagen seit `warned_at` → Löschweg §3.6. Ohne gelungene Vorwarnung keine Löschung | §7.3 |
 | Sitzungen, Login-Vorgänge | abgelaufene gelöscht | §7.1 |
 | Audit | älter als 90 Tage gelöscht | §7.1 |
 | Löschliste | offene Schritte §3.6 wiederholt, Abgleich nach Wiederherstellung | §7.3 |
+| Hinweis an die alte Adresse | Ereignisse `UPDATE_EMAIL` seit der letzten Runde über die Admin-API, je Ereignis eine Mail an `previous_email`; alle 5 min, Kennung des Ereignisses in `identity.notified` gegen doppelte Mails | F14, §3.12 |
 
 Logzeile der Runde nur mit Zahlen. Ein Fehler beim IdP bricht die Runde nicht ab, sondern zählt.
 
@@ -167,10 +169,17 @@ Dazu: Pfad `/account/callback?code=…&state=…` im Access-Log ohne Query (Snip
 Nach K5 (M6-17a): Datei und `kcadm`-Schritt im selben PR, im Handbuch §4.2.
 
 - **Rolle `operator` im Token** (A6): Mapper „realm roles“ nur für `earthx-api`, Claim im `id_token`.
-- **Ereignis `UPDATE_EMAIL`** (nur bei A8 = 1): `eventsEnabled: true`, `enabledEventTypes: ["UPDATE_EMAIL"]`, `eventsExpiration` 7 Tage, Listener weiter leer; Ereignisse tragen laut Keycloak die IP des Absenders, hier die des Proxys (Caddy entfernt `X-Forwarded-For` für `/auth/`, M6-17a §3.3) [P\*, A].
-- **Konto-Konsole** nach A7.
-- **Blacklist** nach A9.
-- **Dienstkonto** `earthx-admin-api`: `manage-users`, `view-users`, bei A8 = 1 dazu `view-events`; nichts sonst.
+- **Ereignis `UPDATE_EMAIL`** (A8 = 1): `eventsEnabled: true`, `enabledEventTypes: ["UPDATE_EMAIL"]`, `eventsExpiration` 7 Tage, Listener weiter leer; Ereignisse tragen laut Keycloak die IP des Absenders, hier die des Proxys (Caddy entfernt `X-Forwarded-For` für `/auth/`, M6-17a §3.3) [P\*, A].
+- **Konto-Konsole** (A7): bleibt im Realm, wird nicht verlinkt; der Proxy antwortet für `/auth/realms/earthx/account/*` mit `404`.
+- **Blacklist** (A9): `xato-net-1000000-min12.txt`.
+- **Dienstkonto** `earthx-admin-api`: `manage-users`, `view-users`, `view-events`; nichts sonst.
+
+### 3.12 Mails der App (I15, A8 = 1)
+
+- `earthx.identity.mailer` ist die einzige Stelle mit `smtplib` (Vertrag in `.importlinter`, `smtplib` in den Verbotslisten aller anderen Module). Ziel nur `EARTHX_SMTP_HOST`, Port fest `587`, `STARTTLS` Pflicht (ohne Angebot des Servers kein Versand), Prüfung des Zertifikats mit dem Standard-Kontext, Zeitgrenze 10 s; Anmeldung mit `EARTHX_IDENTITY_SMTP_USER` und S25.
+- **Nur zwei feste Vorlagen**, Text im Code, kein Feld aus einer Anfrage: `email_changed` (an die alte Adresse: Adresse geändert, wenn nicht du, melde dich unter der Adresse des Betreibers) und `dormant_warning` (Konto wird in 30 Tagen gelöscht, Anmelden verhindert es). Einzige Variable ist die Adresse der Plattform aus `EARTHX_DOMAIN`. Empfänger ist die Adresse aus der Admin-API, nie aus einer Anfrage an `api`.
+- Logzeilen nur mit Vorlage, Ergebnis und Dauer; nie Adresse oder Text.
+- Test: Der Mailer öffnet genau eine Verbindung zu `(EARTHX_SMTP_HOST, 587)`; ein anderer Port, ein Host aus der Umgebung eines Proxys, ein Server ohne `STARTTLS` und eine Vorlage außerhalb der zwei sind Fehler; kein anderes Modul importiert `smtplib`.
 
 ### 3.11 Nachträge in PR 1
 
@@ -180,7 +189,8 @@ Nach K5 (M6-17a): Datei und `kcadm`-Schritt im selben PR, im Handbuch §4.2.
 | `architekturplan.md` 10 | Tabellen von §3.2 mit Rolle `earthx_identity`; Grenzen je Konto in `jobs` (PR 2) |
 | `adr/0043` §13a | Nachtrag M6-17b: Abweichungen aus den Antworten (§9) |
 | M6-Plan, Zeile M6-17b | Stand und PR-Nummern |
-| `docs/betrieb.md` | §4.2 (Realm-Schritte, Konten zulassen, Operator), §9.1–§9.3 (S21, S22, S24), §12.4 (Löschliste nach Wiederherstellung) |
+| `docs/betrieb.md` | §4.2 (Realm-Schritte, Konten zulassen, Operator), §9.1–§9.3 (S21, S22, S24, S25), §12.4 (nach jeder Wiederherstellung: Löschanfragen seit der letzten Sicherung prüfen und erneut ausführen, A12) |
+| `KLAERUNGEN.md` B8, `CLAUDE.md` | Nachtrag I15 (A8) |
 | `docs/go-live.md` | P8.10 ff. (§6) |
 | `docs/ENTSCHEIDUNGSLOG.md` | Plan; Antworten A1–A14 |
 
@@ -225,7 +235,7 @@ Unter `locked` und `public` bleibt alles wie heute (die Basic Auth am Proxy sch�
 
 ### 4.4 Proxy
 
-Nach A3. Bei A3 = 1: `deploy/proxy/access-locked.caddy` (wie heute), `access-public.caddy` (M6-12 §6.4), `access-accounts.caddy` (Lesen offen, keine Basic Auth vor `/processing`, `/aoi/upload` und `/auth/`); `Caddyfile` mit `import access-{$EARTHX_ACCESS}.caddy`; `check.sh` prüft alle drei; `check-secrets.sh` lehnt einen unbekannten Wert ab. Die Rechtstexte, Grenzen je IP und die Prüfung der Pflichtwerte für `public` bleiben bei M6-12 Teil B.
+A3 = 1 mit Einschränkung (Otto, 08.12.2026): Der Schalter kennt nur die Stufen `locked` (wie heute) und `accounts`. `public` baut M6-12 Teil B; es startet erst mit gesetzten Rechtstexten. PR 2: `deploy/proxy/access-locked.caddy`, `access-accounts.caddy` (keine Basic Auth vor `/processing`, `/aoi/upload` und `/auth/`); `Caddyfile` mit `import access-{$EARTHX_ACCESS}.caddy`; `check.sh` prüft beide; `check-secrets.sh` lehnt jeden anderen Wert ab.
 
 ### 4.5 Dateien
 
@@ -371,3 +381,33 @@ Antwort je Frage mit der Nummer genügt („A1 = 1“). Empfehlung jeweils als e
 **A14 — Stufe-2-Liste `EARTHX_ACCOUNTS`.**
 1. **Nach `sub` des IdP**, eingetragen von dir nach dem Anlegen in der Admin-Konsole (Empfehlung, §3.5).
 2. Nach E-Mail-Adresse (lesbarer, aber eine Adresse ist änderbar und läge in `compose.env`).
+
+---
+
+## 9a. Antworten Ottos (08.12.2026)
+
+| Nr. | Antwort | umgesetzt in |
+|---|---|---|
+| A1 | 1: zwei PRs wie §2 | §2 |
+| A2 | 1: `PyJWT[crypto]`, nur `jwt.decode` mit `["RS256"]`, Schlüssel über `idp_client` | `identity/oidc.py`, `requirements.txt` |
+| A3 | 1 mit Einschränkung: Der Schalter am Proxy kennt nur die Stufen **gesperrt** und `accounts`; `public` baut M6-12 Teil B, das erst mit gesetzten Rechtstexten startet. Otto schrieb „closed“; gelesen als die gesperrte Stufe, die in M6-12 und `adr/0043` `locked` heißt (Name bleibt `locked`, Rückfrage im PR) | §3.5, §4.4 (PR 2) |
+| A4 | 1: eigener Block `/account` im `Caddyfile` wie `/health` | `Caddyfile`, `test_proxy.py` |
+| A5 | 1: Rolle `earthx_identity`, S24 `identity/db_password`, eigene `pgpass` nur für `api` | Migration 051, `deploy/identity/db.sh`, Compose |
+| A6 | 1: Liste **und** Realm-Rolle | `identity/oidc.py`, Realm-Mapper |
+| A7 | 1: Konsole nicht verlinken, am Proxy `404`; alles über `kc_action`. **Beleg zum Entfernen eines Passkeys** unten | `Caddyfile`, `GET /account` |
+| A8 | 1: **I15 freigegeben (Otto, 08.12.2026)**, eng: nur `identity`, nur zum SMTP-Relay Port 587, eigener Zugang als Secret, nur feste Vorlagen ohne freien Text (Hinweis an die alte Adresse, Vorwarnung vor dem Löschen ruhender Konten); Nachtrag in `KLAERUNGEN.md` B8 und `CLAUDE.md` „Unverrückbar“; Test, dass `identity` nur dieses eine Ziel erreicht | `identity/mailer.py`, `.importlinter`, §3.12 |
+| A9 | 1: Sammlung von Mark Burnett; Quelle unten | `deploy/auth/blacklist/` |
+| A10 | 1 | PR 2 |
+| A11 | 1: Erweiterung der Probe aus M6-17a mit der Ausnahme `$dc` | §5.1 (Block) |
+| A12 | 1, dazu ein Schritt im Handbuch nach jeder Wiederherstellung: Löschanfragen seit der letzten Sicherung prüfen und erneut ausführen | `docs/betrieb.md` §12.4 |
+| A13 | 1: `sid` und Admin-API | `identity/admin.py`, `POST /account/logout` |
+| A14 | 1: nach `sub` | §3.5 |
+
+**Beleg A7 — Passkey entfernen ohne Konsole** [P\*, Quelltext von Keycloak am Tag `26.8.2`, selbst gelesen 08.12.2026]:
+
+- `AuthorizationEndpoint.performActionOnParameters`: ein `kc_action` mit Doppelpunkt wird geteilt, der Teil danach wird `kc_action_parameter` (`Constants.KC_ACTION_PARAMETER`). Der Link heißt also `kc_action=delete_credential:<Kennung des Credentials>`.
+- `DeleteCredentialAction` (`PROVIDER_ID = "delete_credential"`, `InitiatedActionSupport.SUPPORTED`) liest diese Kennung, zeigt die Rückfrage `delete-credential.ftl` mit dem Namen des Passkeys und löscht ihn erst nach Bestätigung über `CredentialDeleteHelper.removeCredential`. Fehlt die Kennung oder gehört sie nicht dem Nutzer, bricht die Aktion ohne Löschung ab (`MISSING_CREDENTIAL_ID`, `CREDENTIAL_NOT_FOUND`).
+- `CredentialDeleteHelper` löscht nur, was der Anbieter als entfernbar meldet; `WebAuthnPasswordlessCredentialProvider` meldet `removeable(true)`. Wer eine Stufe der Anmeldung (LoA) für den Typ braucht, muss mit dieser Stufe angemeldet sein; im Ablauf `earthx browser` ist keine Stufe gesetzt.
+- Die Aktion `delete_credential` ist im Realm an (M6-17a). Die Kennungen und Namen der Passkeys liest `api` über die Admin-API (`GET /admin/realms/earthx/users/{sub}/credentials`) und baut je Passkey einen Link. Am echten Keycloak prüft es die Probe (§5.1, A11).
+
+**Quelle A9 — Blacklist:** SecLists, Tag `2026.2`, Commit `145f1f45ba7bc5fd6b3966d3a79bf95654deb20e` (derselbe wie die Liste aus M6-17a), Datei `Passwords/Common-Credentials/xato-net-10-million-passwords-1000000.txt`, 1 000 000 Zeilen, SHA-256 `424a3e03a17df0a2bc2b3ca749d81b04e79d59cb7aeec8876a5a3f308d0caf51` [M]. Die Daten sind die Sammlung von Mark Burnett, 2015 von ihm als gemeinfrei veröffentlicht („Today I Am Releasing Ten Million Passwords“, Medium) [O, Angabe Otto 08.12.2026]; nur Passwörter, keine Benutzernamen. SecLists selbst steht unter MIT (Lizenztext schon im Ordner). Eingebunden als `xato-net-1000000-min12.txt`: nur Zeilen mit mindestens 12 Zeichen, klein geschrieben, ohne Doppel, in der Reihenfolge der Quelle; 46 146 Zeilen, SHA-256 `463363d6be260dec0b2bb9cbad7a808811cfadc55436afb245312f3c336528a1` [M]; keine Zeile mit der Form einer E-Mail- oder Web-Adresse [M]. Die alte Liste `10k-most-common.txt` bleibt für einen Release liegen, weil der Realm auf dem Server sie nennt, bis der `kcadm`-Schritt (§6) die neue einträgt; danach entfernt ein späterer PR sie.
