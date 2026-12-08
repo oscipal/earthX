@@ -504,6 +504,8 @@ Die Anzeige wird freigegeben wie gelistete Einträge seit M5-67 (`adr/0033` §8.
 - Ein Wechsel von Lizenz, Herausgeber oder Host des Dienstes verbirgt den Block bis zur nächsten Freigabe (wie `adr/0033` §11).
 - Im Lauf-Bericht steht nur, was seit dem letzten Lauf sichtbar wurde und was verborgen ist, als Zahlen je Quelle, Profil und Grund (wie M5-67 §8).
 
+- **Nachtrag 2026-12-08 (QS-1b, `plans/querschnitt/takt-je-adresse.md`):** Die Prüfung läuft je Adresse mit höchstens einem Block je Adresse zugleich und 1 s Mindestabstand je Host und Adresse für gelistete Hosts ohne eigene Zeile in `hosts.yaml`. Wartete eine Anfrage zu lange auf ihre Adresse, ist das Ergebnis `address_busy`: keine Antwort, kein Versuch, kein Beitrag zum Schutz je Host und Profil.
+
 ### 8.5 Abbruchregeln
 
 Die Automatik schreibt in diesen Fällen eine Notiz in den Bericht; der Eintrag bleibt gelistet. Sie baut nie Code und ändert keine gemeinsame Datei.

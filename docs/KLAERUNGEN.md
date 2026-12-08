@@ -126,6 +126,8 @@ Gestuft, mit gleichbleibender Schnittstelle:
 
 **Nachtrag 2026-11-29 (`adr/0039` §3, §10.2 A1; Otto, 29.11.2026, F6 = 1 im PR zu A1, #469):** Der Anzeige-Block gelisteter Einträge liegt nur in Postgres (`earthx_listed_display`, Migration 042), keine Datei je Eintrag; die Regeln des Anzeige-Wegs (`backend/catalog/display_rules.yaml`) liegen in Git. Die Anzeige-Stufe je Block ist eine abgeleitete Kopie, die `catalog-load` aus `terms.yaml` und `display_rules.yaml` schreibt.
 
+**Nachtrag 2026-12-08 (QS-1b, `plans/querschnitt/takt-je-adresse.md`):** `hosts.yaml` hat neben `hosts` die Liste `address_separate` (Hostnamen wie die Allowlist, mit Subdomains; keine IP, kein Muster, keine Doppelten, kein Host mit eigener Zeile). Hosts darin und Hosts mit eigener Zeile teilen ihre Adresse nicht mit anderen Hosts; alle übrigen gelisteten Hosts takten je Adresse. Die Liste ist leer.
+
 ### B14. Skills — *Vorerst nicht im Repo* (Stand 19.09.2026)
 
 Die drei Skills (`atomic-commits`, `code-cleanup`, `readme-updater`) liegen weiterhin nur in Ottos persönlicher Claude-Code-Umgebung. Sie werden **vorerst nicht** ins Repo kopiert.

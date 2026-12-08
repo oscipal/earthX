@@ -541,3 +541,98 @@ Die Fragen F14–F18 sind beantwortet (§7a, jeweils Option 1).
 2. Neue Migration: Grenze n vergibt die Plätze von n abwärts, so dass Platz 1 zuletzt belegt wird
 3. Frist für das Warten auf einen Platz der Adresse, danach `AddressBusy` (Änderung in `catalog/source_hosts.py`, ohne Migration)
 
+## 12. Umsetzung PR 2 (QS-1b, 08.12.2026)
+
+**Gebaut** (Branch `claude/qs-1b-takt-je-adresse-aufrufer`, Draft-PR siehe unten):
+
+| Teil | Datei | Stand |
+|---|---|---|
+| `address_separate` in `hosts.yaml` (leer) und Lader `HostLimits`, `load_address_separate`, `address_separate_of`; geprüft: Schreibweise, keine IP, kein Muster, keine Doppelten, kein Host mit eigener Zeile | `catalog/hosts.yaml`, `catalog/hosts.py`, `catalog/registry.py`, `catalog/datasets.py` | gebaut |
+| `display_policy`, `link_policy`, `file_policy`, `map_image_policy` gruppieren; `address_separate` = Hosts mit Zeile ∪ Liste | `discovery/display_run.py`, `linkcheck.py`, `propose.py`, `readers/mapimage.py`, `api/map_image_route.py` | gebaut |
+| F13: `display_policy` mit 1 s Mindestabstand; ein Host mit eigener Zeile **ohne** Intervall bleibt in der Prüfung der Kacheln bei 0 (kein Abstand, den die Zeile nicht kennt); die Kachelroute der Nutzer bleibt ohne Abstand | `discovery/display_run.py` | gebaut |
+| Planung je Adresse: lauf-weiter Cache `AddressPlans` (jeder Host einmal), Warteschlange mit Kappe je Adresse, in der Probe, den Prüfungen, `HEAD` und der Info höchstens ein Block je Adresse zugleich; Blöcke, die nach dem Budget nicht mehr starten, haben kein Ergebnis | `discovery/display_addresses.py`, `display_queue.py`, `display_*.py` | gebaut |
+| `AddressBusy` vor `HostResting` gefangen: `address_busy`, in `UNANSWERED`, `TRANSIENT` und `NOT_UNANSWERED`, zählt nie für den Schutz, verbraucht keinen Versuch; Link-Prüfung, `check_file` und Kartenbild ebenso | `discovery/display_fetch.py`, `catalog/display_checks.py`, `linkcheck.py`, `propose.py`, `readers/mapimage.py` | gebaut |
+| F16: Adresse im GDAL-Weg: `AssetPath.source_address()`, `read_slot(host, address)`, `read_slots(places)` (Hosts zuerst, dann Adressen, sortiert), `ReadSlots.slot(host, address)` | `readers/cog.py`, `readers/limits.py`, `gateway/slots.py`, `processing/tile.py` | gebaut; **wirkt erst**, wo die Politik des Prozesses gruppiert (`policy_from_registry` des `tiler` tut das noch nicht) |
+| `Gateway.address_of` fragt Hosts mit eigener Zeile und ungültige URLs nicht erst auf | `gateway/client.py` | gebaut |
+| Infoseite: geteilte Adressen und Prüfung der Kacheln (2 Verbindungen, 1 s) | `deploy/proxy/about/crawler.html` | gebaut |
+| Tests | `tests/catalog/test_address_separate.py`, `tests/earthx/discovery/test_address_run.py`, `test_address_busy.py`, `tests/earthx/readers/test_limits_addresses.py`, Schutz in `tests/integration/test_display_run_maps.py`; angepasst `test_crawler_page`, `test_linkcheck`, `test_propose` | grün |
+
+`address_separate` bleibt leer: Ob ein Host (CDN) eigene Takte bekommt, entscheidet Otto nach der Zählung (`gruppen-hosts.txt`), nicht dieser PR.
+
+**Offen, Frage F19 (Wirkung von F16):** Der GDAL-Weg gibt die Adresse jetzt an `ReadSlots`, aber `policy_from_registry` des `tiler` setzt `group_by_address` nicht; bis dahin ändert sich dort nichts (kein Schaden, kein Gewinn).
+1. Eigene Folgeaufgabe „`tiler` gruppiert“ nach der ersten Zählung mit PR 2 **(Empfehlung)**: Erst sehen, wie viele Hosts sich eine Adresse teilen.
+2. Im selben PR; der Richtwert von 400 Zeilen ist ohnehin überschritten.
+
+**F18 (beobachten, nicht ändern):** Der Block `takt-adresse-wartezeit` liest nur `protokoll.txt` des jüngsten Harvest-Laufs und zählt je `gateway_kind` die Zeilen mit `gateway_address_hosts` ≠ `null` und die Wartezeit `gateway_wait_ms` (Median, 95 %, Höchstwert, Zahl über 10 s). Er löst nichts auf und schreibt keine Hostnamen. Die Kachelroute der Nutzer steht nicht im Protokoll des Laufs; gemischte Grenzen zeigen sich dort nur, wenn die Probe lange wartet.
+
+**Erwartet nach dem nächsten Harvest:** (1) `takt-adresse-zaehlung`: je Adresse gleichzeitig höchstens 2 Verbindungen (1 in der Probe) und Minuten über 60 Anfragen an eine Adresse nahe 0 (F13 = 1 s). (2) `takt-adresse-wartezeit`: Wartezeit der Probe im Median unter 1 s; Zeilen über 10 s selten. Zeigt sich Gegenteiliges, ist das die Frage F18 Option 2 oder 3, nicht eine Änderung in diesem PR.
+
+Aufruf (Nummer dieses PR):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr PRNUMMER -Name takt-adresse-wartezeit
+```
+
+<!-- local-check:takt-adresse-wartezeit -->
+```powershell
+# Takt je Adresse: Wartezeit auf Plaetze und Takte im letzten Harvest-Lauf, nur aus seinem protokoll.txt. Liest nur.
+$ErrorActionPreference = 'Continue'
+$utf8 = New-Object System.Text.UTF8Encoding $false
+$root = Split-Path -Parent $out
+$runs = @(Get-ChildItem -LiteralPath $root -Directory | Where-Object { $_.Name -match '^\d{4}-\d{2}-\d{2}_\d{4}$' -and (Test-Path -LiteralPath (Join-Path $_.FullName 'protokoll.txt')) } | Sort-Object Name)
+if ($runs.Count -eq 0) { throw 'Kein Harvest-Lauf mit protokoll.txt in earthx-ausgaben gefunden' }
+$run = $runs[$runs.Count - 1]
+Write-Host ('Lauf: ' + $run.Name)
+foreach ($name in @('wartezeit.txt', 'wartezeit.py')) {
+    Remove-Item -LiteralPath (Join-Path $out $name) -ErrorAction SilentlyContinue
+}
+$py = @'
+import collections, json, sys
+
+waits = collections.defaultdict(list)
+shared = collections.Counter()
+lines = collections.Counter()
+with open('/lauf/protokoll.txt', encoding='utf-8', errors='replace') as f:
+    for line in f:
+        line = line.strip()
+        if not line.startswith('{') or 'gateway request' not in line:
+            continue
+        try:
+            d = json.loads(line)
+        except ValueError:
+            continue
+        if d.get('message') != 'gateway request':
+            continue
+        kind = d.get('gateway_kind') or '-'
+        lines[kind] += 1
+        if d.get('gateway_address_hosts') is not None:
+            shared[kind] += 1
+        if isinstance(d.get('gateway_wait_ms'), (int, float)):
+            waits[kind].append(d['gateway_wait_ms'])
+if not lines:
+    print('FEHLER keine Zeile gateway request im Protokoll')
+    sys.exit(2)
+
+def at(values, share):
+    return values[min(len(values) - 1, int(len(values) * share))] if values else 0
+
+text = ['Zeilen gateway request: %d, mit gateway_address_hosts: %d' % (sum(lines.values()), sum(shared.values()))]
+for kind, count in sorted(lines.items()):
+    w = sorted(waits[kind])
+    text.append('  %s: Zeilen %d, mit Gruppe %d, Wartezeit ms: Median %d, 95%% %d, Hoechst %d, ueber 10 s: %d' % (
+        kind, count, shared[kind], at(w, 0.5), at(w, 0.95), w[-1] if w else 0, sum(1 for v in w if v > 10000)))
+with open('/aus/wartezeit.txt', 'w', encoding='utf-8') as f:
+    f.write('\n'.join(text) + '\n')
+print('\n'.join(text))
+'@
+[System.IO.File]::WriteAllText((Join-Path $out 'wartezeit.py'), $py, $utf8)
+$lauf = $run.FullName + ':/lauf:ro'
+$aus = $out + ':/aus'
+docker compose --profile harvest run --rm --no-deps -T --entrypoint python -e PYTHONPATH=/app -v $lauf -v $aus harvest /aus/wartezeit.py 2>&1 | ForEach-Object { "$_" }
+$code = $LASTEXITCODE
+if ($code -ne 0) { throw "Wartezeit endete mit Exit-Code $code" }
+if (-not (Test-Path -LiteralPath (Join-Path $out 'wartezeit.txt'))) { throw 'wartezeit.txt fehlt' }
+```
+<!-- /local-check -->
+
+Erwartet: `wartezeit.txt` mit Zahlen je Art, ohne Host und ohne Adresse; Exit-Code 0.
