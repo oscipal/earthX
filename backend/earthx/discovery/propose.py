@@ -348,9 +348,9 @@ async def _check_file(gateway: Gateway, href: str) -> FileCheck:
 
 
 def file_policy(allowed: frozenset[str], hosts: Mapping[str, HostLimit]) -> Policy:
-    """Exactly the hosts of the files; ``hosts.yaml`` limits where it has them, else one connection and 1 s apart, shared with the other hosts of the address (Takt
-    je Adresse). No
-    ``robots.txt`` for a ``HEAD`` and a ``Range`` of a file (A6); room for 16 KB and a host that sends a little more."""
+    """Exactly the hosts of the files; ``hosts.yaml`` limits where it has them, else one connection and 1 s apart, and
+    the same turn for the hosts of one address (Takt je Adresse). No ``robots.txt`` for a ``HEAD`` and a ``Range`` of a
+    file (A6); room for 16 KB and a host that sends a little more."""
     known = {host: hosts[host] for host in allowed if host in hosts}
     return Policy(
         allowed_hosts=allowed,

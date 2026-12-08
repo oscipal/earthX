@@ -74,13 +74,16 @@ class Answers:
         return self.files.get(request.url.path, self.default)(request)
 
     def opener(self):  # type: ignore[no-untyped-def]
-        async def nosleep(_: float) -> None:
-            return None
+        now = [0.0]
+
+        async def nosleep(seconds: float) -> None:
+            now[0] += seconds  # time moves by what the gateway waits: the turns of a grouped host are then free at once
 
         @asynccontextmanager
         async def open_gateway(policy: Policy) -> AsyncIterator[Gateway]:
             transport = httpx.MockTransport(self.handle)
-            async with Gateway(policy, transport=transport, resolve=lambda h, p: ("93.184.216.34",), sleep=nosleep) as gateway:
+            async with Gateway(policy, transport=transport, resolve=lambda h, p: ("93.184.216.34",), sleep=nosleep,
+                           clock=lambda: now[0]) as gateway:
                 yield gateway
 
         return open_gateway

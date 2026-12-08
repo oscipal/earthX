@@ -35,8 +35,9 @@ def test_the_formats_and_extensions_are_those_of_the_profile() -> None:
     assert trial.PROBE_BYTES == profile.max_bytes
 
 
-def _public(_host: str, _port: int) -> tuple[str, ...]:
-    return ("93.184.216.34",)
+def _public(host: str, _port: int) -> tuple[str, ...]:
+    """An address of its own for each host: hosts on one address wait for each other's turn (Takt je Adresse)."""
+    return (f"93.184.{sum(host.encode()) % 200}.{len(host) % 200 + 1}",)
 
 
 def _server(files: dict[str, bytes], asked: list[str], *, robots: dict[str, str] | None = None,
@@ -69,13 +70,16 @@ def _server(files: dict[str, bytes], asked: list[str], *, robots: dict[str, str]
 
 
 def _opener(handler: Callable[[httpx.Request], httpx.Response], policies: list[Policy]):  # type: ignore[no-untyped-def]
-    async def nosleep(_: float) -> None:
-        return None
+    now = [0.0]
+
+    async def nosleep(seconds: float) -> None:
+        now[0] += seconds  # time moves only by what the gateway waits: the turns of a grouped host are then free at once
 
     @asynccontextmanager
     async def open_gateway(policy: Policy) -> AsyncIterator[Gateway]:
         policies.append(policy)
-        async with Gateway(policy, transport=httpx.MockTransport(handler), resolve=_public, sleep=nosleep) as gateway:
+        async with Gateway(policy, transport=httpx.MockTransport(handler), resolve=_public, sleep=nosleep,
+                           clock=lambda: now[0]) as gateway:
             yield gateway
 
     return open_gateway

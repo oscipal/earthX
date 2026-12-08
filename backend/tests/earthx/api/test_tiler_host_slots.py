@@ -52,23 +52,23 @@ def spy(monkeypatch: pytest.MonkeyPatch) -> Iterator[Spy]:
     host = lambda path: sources.HOST  # noqa: E731  — the host of every synthetic scene
     monkeypatch.setattr("earthx.readers.cog.asset_host", host)
     seen = Spy()
-    take, slot, aslot = ReadSlots._take_or_queue, ReadSlots.slot, ReadSlots.aslot
+    take, slot, aslot = ReadSlots._take_or_queue, ReadSlots.host_slot, ReadSlots.aslot
 
     def counted(self, name, *rest):
         waiter = take(self, name, *rest)
         seen.most = max(seen.most, self._hosts[name].held)
         return waiter
 
-    def in_thread(self, host, *address):
+    def in_thread(self, host):
         seen.sides.append("thread")
-        return slot(self, host, *address)
+        return slot(self, host)
 
     def in_loop(self, host, *address):
         seen.sides.append("loop")
         return aslot(self, host, *address)
 
     monkeypatch.setattr(ReadSlots, "_take_or_queue", counted)
-    monkeypatch.setattr(ReadSlots, "slot", in_thread)
+    monkeypatch.setattr(ReadSlots, "host_slot", in_thread)  # ``slot`` and ``read_slots`` both take the host's place here
     monkeypatch.setattr(ReadSlots, "aslot", in_loop)
     yield seen
 
