@@ -310,7 +310,7 @@ def test_it_names_no_other_shell_and_starts_the_block_with_the_shell_it_runs_in(
 def test_the_steps_come_in_the_order_of_the_task() -> None:
     order = [
         "$Step = 'Pruefen'", "Assert-No-Harvest", "$Step = 'Branch'", "'git', 'branch', '--show-current'",
-        "@('gh', 'pr', 'checkout', \"$Pr\")", "@('gh', 'pr', 'diff', \"$Pr\", '--name-only')", "Find-LocalChecks $changed",
+        "@('gh', 'pr', 'view', \"$Pr\"", "@('gh', 'pr', 'checkout', \"$Pr\")", "@('gh', 'pr', 'diff', \"$Pr\", '--name-only')", "Find-LocalChecks $changed",
         "$Refused", "Read-Host 'Diesen Block ausfuehren? (J/N)'", "Is-Inside $OutDir $Repo", "New-Item -ItemType Directory",
         "Native-Show \"block $($block.Name)\"", "Restore-Branch", "Restore-Images", "Release-Lock",
     ]
@@ -406,14 +406,15 @@ def test_it_changes_nothing_but_the_branch_and_never_forces() -> None:
         assert forbidden not in CODE, forbidden
     # The one thing it deletes is its own lock.
     assert set(re.findall(r"Remove-Item ([^\n]*)", CODE)) == {"-LiteralPath $Lock -ErrorAction SilentlyContinue"}
-    # git: only status, branch, rev-parse and switch.
-    assert set(re.findall(r"@\('git', '([a-z-]+)'", CODE)) == {"status", "branch", "rev-parse", "switch"}
+    # git: only status, branch, rev-parse and switch; fetch and show for the plan files of a merged pull request.
+    assert set(re.findall(r"@\('git', '([a-z-]+)'", CODE)) == {"status", "branch", "rev-parse", "switch", "fetch", "show"}
+    assert "@('git', 'fetch', 'origin', 'main')" in CODE
 
 
 def test_it_fetches_no_source_and_starts_no_service_itself() -> None:
     for forbidden in ("Invoke-WebRequest", "Invoke-RestMethod", "curl", "wget", "WebClient", "Start-BitsTransfer", "http://", "https://"):
         assert forbidden not in CODE, forbidden
-    assert set(re.findall(r"'gh', '([a-z]+)', '([a-z-]+)'", CODE)) == {("auth", "status"), ("pr", "checkout"), ("pr", "diff")}
+    assert set(re.findall(r"'gh', '([a-z]+)', '([a-z-]+)'", CODE)) == {("auth", "status"), ("pr", "view"), ("pr", "checkout"), ("pr", "diff")}
     assert set(re.findall(r"'docker', '([a-z]+)'", CODE)) == {"ps", "compose", "image"}
     # compose: read the configuration, and build again what a block overwrote; never up/start/run/exec/down.
     verbs = set(re.findall(r"'docker', 'compose', '--profile', 'harvest', '([a-z]+)'", CODE))
@@ -486,3 +487,59 @@ def test_it_lists_its_files_with_the_path_and_marks_old_ones() -> None:
 def test_lines_never_unrolls_its_array() -> None:
     lines = CODE[CODE.index("function Lines") : CODE.index("function Tail")]
     assert "return ,$found" in lines and "2>$null" in lines
+
+
+# --- a merged pull request -------------------------------------------------------------------------------------
+
+MERGED = CODE[CODE.index("$Step = 'Checkout'") : CODE.index("$Step = 'Bestaetigung'")]
+
+
+def test_the_state_of_the_pull_request_is_read_before_anything_is_checked_out() -> None:
+    assert MERGED.index("'gh', 'pr', 'view', \"$Pr\", '--json', 'state'") < MERGED.index("'gh', 'pr', 'checkout'")
+    assert "-ceq 'MERGED'" in MERGED
+    # An unreadable answer stops; it never falls back to a checkout.
+    assert "throw \"Checkout: Der Stand von PR $Pr ist nicht zu lesen" in MERGED
+    assert "throw \"Checkout: Die Antwort von gh pr view" in MERGED
+
+
+def test_a_merged_pull_request_is_not_checked_out_and_its_block_comes_from_main() -> None:
+    merged = MERGED[MERGED.index("if ($Merged) {") : MERGED.index("} else {")]
+    assert "'gh', 'pr', 'checkout'" not in merged and "CheckedOut" not in merged
+    assert "@('git', 'fetch', 'origin', 'main')" in merged and "$Ref = 'origin/main'" in merged
+    # The checkout, and the way back, belong to the open pull request alone.
+    opened = MERGED[MERGED.index("} else {") :]
+    assert "'gh', 'pr', 'checkout'" in opened and "$script:CheckedOut = $true" in opened
+    assert "if (-not $script:Original -or -not $script:CheckedOut) { return $true }" in CODE
+    assert "Find-LocalChecks $changed $Ref" in MERGED
+
+
+def test_the_head_of_the_output_says_where_the_block_comes_from() -> None:
+    assert "$Origin = 'PR gemergt, Block von main'" in MERGED
+    assert '$Origin = "$Origin, Stand $commit"' in MERGED
+    after = CODE[CODE.index("$Step = 'Bestaetigung'") :]
+    assert "if ($Merged) { Write-Host $Origin }" in after
+    log_head = after[after.index("Say \"Lokale Pruefung") :]
+    assert log_head.index("if ($Merged) { Say $Origin }") < log_head.index("Say \"PR $Pr, Block")
+
+
+def test_no_block_on_main_gives_a_clear_message_and_runs_nothing() -> None:
+    assert "PR $Pr ist gemergt, aber auf main (Stand $commit) gibt es in seinen Plan-Dateien" in MERGED
+    assert MERGED.index("ist gemergt, aber auf main") < MERGED.index("keinen Block local-check. Format")
+    # Still before the question J/N, which stays for a merged pull request too.
+    assert CODE.index("ist gemergt, aber auf main") < CODE.index("Read-Host")
+    assert "if ($Merged)" not in CODE[CODE.index("$answer = Read-Host") : CODE.index("$Step = 'Ausgabe'")]
+
+
+def test_the_plan_files_are_read_from_the_ref_and_a_missing_file_is_skipped() -> None:
+    reader = CODE[CODE.index("function Get-RefText") : CODE.index("function Find-LocalChecks")]
+    assert "@('git', 'show', \"$Ref`:$File\")" in reader
+    assert "-ne 0) { return $null }" in reader
+    find = CODE[CODE.index("function Find-LocalChecks") : CODE.index("function Take-Lock")]
+    assert find.index("-cnotmatch $PlanPathPattern") < find.index("Get-RefText $Ref $file")
+    assert "if ($null -eq $text) { continue }" in find
+    # Without a ref the checkout is read as before.
+    assert "[System.IO.File]::ReadAllText($path, $Utf8)" in find
+
+
+def test_the_doc_describes_the_merged_case() -> None:
+    assert "gemergt" in DOC and "origin/main" in DOC and "PR gemergt, Block von main, Stand" in DOC
