@@ -1,12 +1,12 @@
 # M6-28 — Key-Arten von CLMS und AWS Requester Pays: Bericht
 
-**Stand:** 08.12.2026, **Fassung 1** (Bericht mit Fragen K1–K9 an Otto). **Aufgabe:** M6-28 laut M5-44 R1 = 1 (`docs/plans/m5/m5-44-registry-schloss.md` §7a, Draft-PR [#541](https://github.com/oscipal/earthX/pull/541)) und dem Nachtrag im M6-Plan §6 dort; vor M5-45. **Stufe C:** nur Doku, kein Code, ein Draft-PR auf einem `claude/`-Branch.
+**Stand:** 08.12.2026, **Fassung 2: fertig.** Otto hat K1–K9 am 08.12.2026 beantwortet, alle = 1 (§9a); K2–K4 entfallen damit und bleiben für später stehen. Fassung 1 war der Bericht mit den Fragen (Draft-PR [#544](https://github.com/oscipal/earthX/pull/544)). **Aufgabe:** M6-28 laut M5-44 R1 = 1 (`docs/plans/m5/m5-44-registry-schloss.md` §7a, [#541](https://github.com/oscipal/earthX/pull/541), gemergt) und dem Nachtrag im M6-Plan §6 dort; vor M5-45. **Stufe C:** nur Doku, kein Code, ein Draft-PR auf einem `claude/`-Branch.
 
 **Anlass:** M5-44 lässt das Format von `providers.yaml` offen für weitere Arten, baut aber nur die Art `s3`, und `W3` nur mit `free_account`. Der M5-Plan §6.2 (Otto, 16.11.2026) nennt neben CDSE auch CORINE über den Copernicus Land Monitoring Service (CLMS, „API-Schlüssel des EU-Login-Kontos“) und Landsat C2 L2 mit eigenem AWS-Zugang für Requester Pays („Kosten trägt der Nutzer, vor dem Freischalten klar angezeigt“). Bevor M5-45 die Ablage baut, soll klar sein, welche Nachweise diese Anbieter verlangen.
 
-**Grundlage:** `adr/0034` (§4, §5.2, §5.4, §6, §7, §8.1, §8.2, §9, §10, §12, §14); `adr/0027` (§3.1, §3.4, §3.7, §4 Wege W0–W5, §6.1, §6.4 R-Z); `adr/0043` (§7.2 V1, I6, I7, §10); `docs/plans/m5/m5-44-registry-schloss.md` (R1–R8) mit `backend/catalog/providers.yaml` und `backend/earthx/catalog/providers.py` auf dem Branch von #541 (noch nicht auf `main`); M5-Plan `docs/plans/m5/m5-discovery-und-suche.md` §6.2 (Zeile M5-44 bis M5-48); `backend/catalog/listed/corine-land-cover.yaml`, `backend/catalog/listed/landsat-c2-l2.yaml`; `backend/earthx/catalog/registry.py` (`AccountKind`, `_check_access`); `adr/0018` (Teil B, anonymes Token), `adr/0022` §4.2, `adr/0023` §6.2; `architekturplan.md` 6.4; `projektplan.md` 1.1; `KLAERUNGEN.md` B8; `ENTSCHEIDUNGEN_2026-09-18.md` §1, §3. Die Wege W0–W5 stehen in `adr/0027` §4; `adr/0034` §4 ist der Stand der Technik, §8.1 gibt W3 seine heutige Bedeutung.
+**Grundlage:** `adr/0034` (§4, §5.2, §5.4, §6, §7, §8.1, §8.2, §9, §10, §12, §14); `adr/0027` (§3.1, §3.4, §3.7, §4 Wege W0–W5, §6.1, §6.4 R-Z); `adr/0043` (§7.2 V1, I6, I7, §10); `docs/plans/m5/m5-44-registry-schloss.md` (R1–R8) mit `backend/catalog/providers.yaml` und `backend/earthx/catalog/providers.py` (seit #541 auf `main`); M5-Plan `docs/plans/m5/m5-discovery-und-suche.md` §6.2 (Zeile M5-44 bis M5-48); `backend/catalog/listed/corine-land-cover.yaml`, `backend/catalog/listed/landsat-c2-l2.yaml`; `backend/earthx/catalog/registry.py` (`AccountKind`, `_check_access`); `adr/0018` (Teil B, anonymes Token), `adr/0022` §4.2, `adr/0023` §6.2; `architekturplan.md` 6.4; `projektplan.md` 1.1; `KLAERUNGEN.md` B8; `ENTSCHEIDUNGEN_2026-09-18.md` §1, §3. Die Wege W0–W5 stehen in `adr/0027` §4; `adr/0034` §4 ist der Stand der Technik, §8.1 gibt W3 seine heutige Bedeutung.
 
-**Grenzen:** kein Code, kein Konto, kein Key, keine Anfrage an eine Datenquelle (`adr/0002`). Keine Adresse eines Token- oder Daten-Endpunkts, keine Konto-ID, kein Name im Text. Nichts unter `.github/`. Geändert sind nur dieser Bericht und eine Zeile im Entscheidungslog.
+**Grenzen:** kein Code, kein Konto, kein Key, keine Anfrage an eine Datenquelle (`adr/0002`). Keine Adresse eines Token- oder Daten-Endpunkts, keine Konto-ID, kein Name im Text. Nichts unter `.github/`. Geändert sind dieser Bericht, eine Zeile im Entscheidungslog und, nach K9 = 1, zwei Fragen in der Agenda für den Anwalt (`docs/plans/m6/m6-12-oeffentlicher-betrieb.md` §5, R26, R27).
 
 ---
 
@@ -33,8 +33,8 @@ Belegstufen wie in `adr/0034`:
 3. **Format:** Die Art `s3` aus M5-44 trägt AWS nur mit drei Zusätzen je Anbieter (Region, Adressierung, Kostenmodell). CLMS braucht eine neue Art mit Token-Austausch und einem eigenen Anmelde-Host. Der Lader aus #541 kennt eine feste Feldmenge je Anbieter; ein Unterblock je Art und ein Block `billing` passen ohne Bruch hinein (§6).
 4. **M5-45** sollte die Nachweise als undurchsichtiges Objekt je Art ablegen (keine Spalten je Feld), damit neue Arten keine Migration brauchen; dazu bei Requester Pays die Zustimmung zu den Kosten und den Deckel des Nutzers (§7).
 5. **CLMS stößt an zwei Grenzen, die AWS nicht hat:** Der Token-Austausch ist „Token-Logik“ (`ENTSCHEIDUNGEN` §3, Nachtrag B8 „es holt und speichert keinen“), und der Auftragsweg liefert keine Kacheln. Für CORINE (eine feste Karte, Copernicus-Lizenz) liegt ein anderer Weg näher (`adr/0027` §3.7): CDSE nimmt bis Ende 2026 alle CLMS-Produkte als COG auf [P\*]; liegt CORINE dort, reicht der schon entschiedene S3-Key von CDSE [A].
-6. **Landsat** hat mit dem anonymen Token des Planetary Computer (`adr/0018` Teil B, `anonymous_token`) einen Weg ohne Kosten und ohne Key, der an Ottos Messung hängt [S] (§5).
-7. **Empfehlung** (K1, K5): Requester Pays und CLMS-Key **vorerst nicht** in M5-45 bis M5-48; zuerst die Wege ohne neue Art prüfen: Landsat anonym über den Planetary Computer, CORINE über CDSE. Geht Otto anders vor, gelten die Leitplanken in K2–K4 (nur Jobs, Bestätigung mit Kostenschätzung, Deckel je Key, Key nur mit Lese-Policy).
+6. **Landsat** hat mit dem anonymen Token des Planetary Computer (`adr/0018` Teil B, `anonymous_token`) einen Weg ohne Kosten und ohne Key, der an Ottos Messung hängt; der Planetary Computer gibt für `landsat-c2-l2` weiter anonyme SAS-Tokens aus [P\*, im Chat geprüft] (§5).
+7. **Entschieden** (Otto, 08.12.2026, K1 = 1, K5 = 1): Requester Pays und CLMS-Key **vorerst nicht** über `W3`, also nicht in M5-45 bis M5-48; zuerst die Wege ohne neue Art: Landsat anonym über den Planetary Computer, CORINE über CDSE. Die Leitplanken K2–K4 (nur Jobs, Bestätigung mit Kostenschätzung, Deckel je Key, Key nur mit Lese-Policy) bleiben für später stehen, falls K1 neu entschieden wird.
 8. **Nachträge zu `adr/0034`** (§8): §6.2 um CLMS und AWS, §8.1 und `adr/0027` §6.1 zu `W3` mit `requester_pays`, §8.2 Format, §6.3 Prüfung, §7 Cache, §9 zwei neue Bedrohungen (Kostenschaden, zu breiter Key).
 
 ---
@@ -47,7 +47,7 @@ Welche Nachweise verlangen CLMS und AWS (für Landsat in Requester Pays), vergli
 
 ## 2. Befund im Repo [P]
 
-- **`providers.yaml` und Lader (Branch von #541):** Die Datei ist leer (`providers: {}`). `load_providers` verlangt **genau** die Felder `title`, `credential`, `fields`, `check`, `key_hosts`, `connections_per_key`, `create_key_url`, `terms_url`, `results_shareable`, `path_checked_at` (`_FIELDS`, `set(value) != _FIELDS` ist ein Ladefehler). `CredentialKind` kennt nur `S3`; `_KINDS` legt je Art Pflichtfelder, freiwillige Felder und Prüfwege fest (`s3`: `access_key_id`, `secret_access_key`, optional `expires_on`; Prüfweg `s3_head`). Der Docstring nennt M6-28 als Quelle weiterer Arten. Neue Arten sind also vorgesehen; **anbieterweite Zusätze je Art** (Region, Kostenmodell, Anmelde-Host) sieht das Format noch nicht vor.
+- **`providers.yaml` und Lader (#541):** Die Datei ist leer (`providers: {}`). `load_providers` verlangt **genau** die Felder `title`, `credential`, `fields`, `check`, `key_hosts`, `connections_per_key`, `create_key_url`, `terms_url`, `results_shareable`, `path_checked_at` (`_FIELDS`, `set(value) != _FIELDS` ist ein Ladefehler). `CredentialKind` kennt nur `S3`; `_KINDS` legt je Art Pflichtfelder, freiwillige Felder und Prüfwege fest (`s3`: `access_key_id`, `secret_access_key`, optional `expires_on`; Prüfweg `s3_head`). Der Docstring nennt M6-28 als Quelle weiterer Arten. Neue Arten sind also vorgesehen; **anbieterweite Zusätze je Art** (Region, Kostenmodell, Anmelde-Host) sieht das Format noch nicht vor.
 - **`AccountKind`** (`catalog/registry.py`) kennt `none`, `anonymous_token`, `free_account`, `requester_pays`, `paid`. Nach `adr/0027` §6.1 bleibt `account_paths` bei `requester_pays` **leer**, „weil jeder Leseweg ein kostenpflichtiger Dienst ist (nie ohne Otto, Projektplan 1.1)“; der Startcheck erzwingt das. M5-44 R1 = 1 hält `W3` nur mit `free_account`.
 - **Gelistete Einträge (M5-17):**
   - `corine-land-cover`: `account: free_account`, `account_provider: EU Login`, `delivery: download`, Lizenz „Copernicus data and information policy“ mit Weitergabe und Bearbeitung, `legal_status: cleared`.
@@ -84,6 +84,7 @@ Gelesen in den Quelltexten der API-Doku (`eea/clms-api-docs`, Branch `master`, l
 - **Anonyme Wege für CORINE:**
   - CDSE nimmt die Produkte des CLMS auf: „We expect the entire CLMS portfolio to be available on the CDSE by the end of 2026“, Raster als COG, Vektoren als FlatGeobuf, mit STAC (CDSE-Meldung vom 23.03.2026) [P\*]. Als erste nennt die Meldung Urban Atlas, Straßenbäume und Vegetationsmerkmale, **nicht CORINE**; ob CORINE heute dort liegt, ist offen. Auch dort brauchen Downloads ein CDSE-Konto (`adr/0034` §6.1); CORINE käme dann mit dem schon entschiedenen S3-Key von CDSE, ohne neue Art [A].
   - Die Bedingungen von CDSE (§3) behandeln Inhalte außer Sentinel als für nicht-kommerzielle Nutzung und gewähren kein Recht zur Weitergabe [P\*]. Ob das für CLMS-Produkte auf CDSE gilt, ist ein eigener Prüfpunkt [A].
+  - Den Stand der Migration führt die EEA wöchentlich auf einer Statusseite („CLMS → CDSE Migration Status“, `library.land.copernicus.eu`) [Quelle genannt von Otto, 08.12.2026]; **der Stand für CORINE dort ist offen.**
   - Kartendienste und Datenkatalog der EEA ohne Konto: nicht gelesen, offen [S].
 - **Einordnung [A]:** `free_account`, Anbieter `clms` (nicht „EU Login“, das ist der Identitätsdienst). `W3` ginge nur für Jobs und nur mit Token-Austausch (§5); `W4` (lokaler Runner, Nutzer gibt den Schlüssel selbst) wäre regelkonform, braucht aber denselben Austausch im Runner. Liegt CORINE auf CDSE, fällt der Datensatz unter den Anbieter `cdse` und braucht keine eigene Art.
 
@@ -136,7 +137,7 @@ Gelesen in den Quelltexten der API-Doku (`eea/clms-api-docs`, Branch `master`, l
 - **Kacheln kosten bei jedem Verschieben der Karte**, in kleinen, für den Nutzer unsichtbaren Beträgen. Eine Anzeige „vor dem Freischalten“ (Otto 16.11.) deckt das nur als Pauschale ab.
 - **Jobs** sind die großen Posten; sie lassen sich vorher schätzen (`adr/0032` §10.3 „Kostenschätzung statt Grenze“) und bestätigen.
 - **Fehler der Plattform kosten fremdes Geld:** Wiederholungen nach Fehlern, doppelte Lesevorgänge, eine Schleife. Damit haftet die Plattform faktisch für ihr Verhalten auf dem Konto des Nutzers; das ist eine Rechtsfrage für den Rechtsrat (K9).
-- **Kein harter Deckel bei AWS:** Budgets warnen und können Rechte entziehen, aber verzögert (Daten einige Male am Tag); ob die neueren „Spend Limits“ von AWS Requester-Pays-Kosten hart begrenzen, ist offen [S]. Ein Deckel muss also bei der Plattform liegen (Bytes je Key und Tag).
+- **Kein harter Deckel bei AWS:** Budgets warnen und können Rechte entziehen, aber verzögert (Daten einige Male am Tag); AWS bietet seit 2026 „Spend Limits“, die bei Erreichen Ressourcen pausieren [P\*, im Chat geprüft, Otto 08.12.2026; Doku „create-spend-limit“ im Account-Handbuch von AWS]; ob das auch Abrufe aus **fremden** Requester-Pays-Buckets stoppt, ist **nicht belegt** [S]. Ein Deckel muss also bei der Plattform liegen (Bytes je Key und Tag).
 - **Cache:** Ein Treffer im Lesepuffer kostet niemanden; eine Lücke zahlt, wer fragt (`adr/0034` §7.3). Fragen zwei Nutzer gleichzeitig dieselbe Lücke, darf die Plattform die Anfragen **nicht** zu einer zusammenlegen, die mit dem Key des einen für beide liest, sonst zahlt A für B (Ergänzung zu T7).
 - **Prüfung kostet:** Die Prüfung `s3_head` ist eine bezahlte Anfrage (Bruchteile eines Cents), ebenso jede Prüfung nach 6 h (`adr/0034` §6.3). Vernachlässigbar, aber ein Prüforakel für gestohlene AWS-Keys ist wertvoller als für CDSE (T6).
 - **Preise ändern sich:** Eine Kostenschätzung braucht eine Preistabelle mit Datum und Quelle, die jemand pflegt (Feld `billing` in §6), und den Satz „Schätzung; es gilt die Rechnung von AWS“.
@@ -151,7 +152,7 @@ Gelesen in den Quelltexten der API-Doku (`eea/clms-api-docs`, Branch `master`, l
 | **W3** auf der Plattform | nur Jobs, nur mit Token-Austausch (Regeländerung `ENTSCHEIDUNGEN` §3, B8) | technisch wie CDSE; Regeländerung `adr/0027` §6.1 und Leitplanken (K1–K4) |
 | W4 lokaler Runner | regelkonform, Austausch im Runner (berührt §3 nur, wenn der Runner das Token holt, `adr/0027` §4.5) | regelkonform: Nutzer gibt `AWS_*` und `AWS_REQUEST_PAYER` selbst; Plattform löst keine Kosten aus |
 | W5 Ottos Konto | lokal wie BIOMASS | lokal |
-| Weg ohne neue Art | CDSE (alle CLMS-Produkte bis Ende 2026 [P\*], CORINE offen) mit dem S3-Key von CDSE; EEA-Dienste ohne Konto offen [S] | Planetary Computer, anonymes SAS-Token (`anonymous_token`, `adr/0018` Teil B, nach Ottos Messung) [S]; Region Azure West Europe [S]; `adr/0022` F6 erlaubt PC bisher nur für S1 RTC [P in `adr/0023` §6.3] |
+| Weg ohne neue Art | CDSE (alle CLMS-Produkte bis Ende 2026 [P\*], CORINE offen) mit dem S3-Key von CDSE; EEA-Dienste ohne Konto offen [S] | Planetary Computer, anonymes SAS-Token (`anonymous_token`, `adr/0018` Teil B, nach Ottos Messung); weiter angeboten für `landsat-c2-l2`, „you don't have to be a registered Planetary Computer user“ [P\*, im Chat geprüft]; Region Azure West Europe [S]; `adr/0022` F6 erlaubt PC bisher nur für S1 RTC [P in `adr/0023` §6.3] |
 
 **`free_account` gegen `requester_pays` [A]:** Die Unterscheidung bleibt richtig und wird wichtiger: `free_account` heißt „Konto, kein Geld“, `requester_pays` heißt „Konto und Geld je Abruf“. `W3` mit `requester_pays` sollte nie still erlaubt sein, sondern nur zusammen mit einem Block `billing` beim Anbieter (§6), den der Startcheck verlangt.
 
@@ -230,22 +231,24 @@ Vorschlag, eingetragen erst nach Ottos Antworten (K7):
 
 ## 9. Fragen an Otto
 
+Beantwortet am 08.12.2026, alle = 1 (§9a). K2–K4 entfallen mit K1 = 1; sie stehen **für später, falls K1 neu entschieden wird**.
+
 **K1 — Requester Pays überhaupt anbieten?**
 1. Vorerst **nicht über W3**. Landsat zuerst über den anonymen Weg (Planetary Computer, `anonymous_token`) prüfen, nach Ottos Messung (`adr/0018` Teil B) und einer Antwort zu `adr/0022` F6 (PC bisher nur für S1 RTC); bis dahin bleibt Landsat gelistet. Requester Pays nur über W4 (lokaler Runner, Nutzer handelt selbst) **(Empfehlung)**
 2. Ja, über W3 wie am 16.11. festgelegt, mit den Leitplanken aus K2–K4
 3. Gar nicht, auch nicht im Runner
 
-**K2 — Falls Requester Pays über W3: was schaltet der Key frei?**
+**K2 — Falls Requester Pays über W3: was schaltet der Key frei?** *(für später, falls K1 neu entschieden wird)*
 1. Nur Jobs, mit Kostenschätzung und Bestätigung je Job; Karte mit Coverage und Footprints, kein Raster **(Empfehlung)**
 2. Jobs und Kacheln, Kacheln mit Hinweis an der Ebene und Deckel
 3. Nur Zuschnitt (Download), keine Jobs
 
-**K3 — Kostendeckel bei Requester Pays?**
+**K3 — Kostendeckel bei Requester Pays?** *(für später, falls K1 neu entschieden wird)*
 1. Deckel der Plattform je Key in GB je Tag, vom Nutzer gesetzt, Vorgabe 5 GB; darüber Ablehnung mit eigenem Text; Bestätigung je Job über 1 GB **(Empfehlung)**
 2. Nur Hinweis vor dem Freischalten (Stand 16.11.), kein Deckel
 3. Fester Deckel für alle, nicht einstellbar
 
-**K4 — Welche AWS-Nachweise nimmt die Plattform an?**
+**K4 — Welche AWS-Nachweise nimmt die Plattform an?** *(für später, falls K1 neu entschieden wird)*
 1. Schlüssel eines eigenen IAM-Nutzers mit reiner Lese-Policy für den Bucket; das Formular zeigt die Policy zum Kopieren und verlangt ein Häkchen „This key can only read usgs-landsat“; Frist 30 Tage wie `adr/0034` **(Empfehlung)**
 2. Nur temporäre Nachweise (STS, mit Session-Token, höchstens 36 h), je Sitzung neu einzugeben
 3. Rolle mit External ID (Muster von AWS) — braucht ein eigenes AWS-Konto der Plattform, also gegen „kein eigener Key“
@@ -275,7 +278,21 @@ Vorschlag, eingetragen erst nach Ottos Antworten (K7):
 2. Erst, wenn Requester Pays über W3 gebaut wird
 3. Nicht nötig
 
+## 9a. Antworten Otto (08.12.2026)
+
+| Frage | Antwort | Folge |
+|---|---|---|
+| K1 | **1:** Requester Pays vorerst nicht über `W3`; Landsat über den Planetary Computer prüfen; Requester Pays nur im lokalen Runner (W4) | Landsat bleibt gelistet bis zur Messung (`adr/0018` Teil B) und einer Antwort zu `adr/0022` F6; Punkt 11 in §11 im Chat geprüft (P\*) |
+| K2–K4 | entfallen mit K1 = 1 | stehen in §9 für später, falls K1 neu entschieden wird |
+| K5 | **1:** CLMS-Key vorerst nicht; CORINE über CDSE, sobald es dort liegt | CORINE bleibt gelistet; Stand auf der Statusseite der EEA (§3.2), für CORINE offen |
+| K6 | **1:** Unterblock je Art, Pflichtblock `billing`, `token_host` nur bei Austausch-Arten; `billing.model: none` mit dem ersten CDSE-Eintrag (M5-47) | Nachtrag zum Format mit M5-47 (§6) |
+| K7 | **1:** Nachträge zu `adr/0034` und `adr/0027` im ersten Commit der Aufgabe, die den ersten Anbieter außer CDSE baut; mit K1 = 1 und K5 = 1 nur §6.2 als kurzer Nachtrag mit M5-45 | M5-45 trägt `adr/0034` §6.2 nach (CLMS und AWS: vorerst nicht, Verweis auf diesen Bericht) |
+| K8 | **1;** mit K1 = 1 und K5 = 1 entfallen die Messpunkte N1–N6 vorerst | §10 ruht |
+| K9 | **1:** zwei Fragen auf die Agenda für den Anwalt | `m6-12-oeffentlicher-betrieb.md` §5, R26 (Kosten auf dem Konto des Nutzers) und R27 (Nachweise von AWS und CLMS über eine fremde Plattform) |
+
 ## 10. Messpunkte für Otto
+
+**Ruhen vorerst** (K8 = 1 mit K1 = 1 und K5 = 1); sie gelten wieder, wenn K1 oder K5 neu entschieden wird.
 
 Mit eigenen Konten, lokal, nie in CI oder Cloud-Sitzungen; keine Adresse, keine Item-ID, keine Konto-ID und kein Key ins Repo.
 
@@ -293,14 +310,14 @@ Alles mit S, vor einer Annahme an der Quelle zu lesen:
 1. CLMS: Ist die API-Doku (`eea/clms-api-docs`, Stand Januar 2025) noch aktuell; Ablauf, Zahl und Reichweite der Dienstschlüssel; Bedeutung von `ip_range`; braucht der Download-Link einen Nachweis (§3.2).
 2. CLMS: Nutzungsbedingungen des Portals zu fremden Anwendungen; Datenschutz-Hinweis (Protokolle, IP) (§3.2).
 3. CLMS: Datenpolitik und Delegierte VO (EU) 1159/2013 im Wortlaut zu Weitergabe und Bearbeitung; kostenlos für alle (§3.2).
-4. CORINE ohne neue Art: liegt es auf CDSE (Migrationsstand, Katalog), gelten dort die Bedingungen von CDSE §3 für Nicht-Sentinel-Inhalte; Kartendienste und Datenkatalog der EEA ohne Konto (§3.2, §5).
+4. CORINE ohne neue Art: liegt es auf CDSE (Migrationsstand laut Statusseite der EEA, Katalog), gelten dort die Bedingungen von CDSE §3 für Nicht-Sentinel-Inhalte; Kartendienste und Datenkatalog der EEA ohne Konto (§3.2, §5).
 5. AWS: Signatur V4 als Pflicht für Requester Pays (§3.3).
 6. AWS: genügt `s3:GetObject` auf `arn:aws:s3:::usgs-landsat/*`, braucht es `s3:ListBucket`, lässt die Bucket-Policy fremde Konten zu (§3.3).
 7. AWS: Preise in `us-west-2` (GET, Transfer ins Internet, Freikontingent und ob es für Requester Pays gilt) mit Datum (§4).
 8. AWS: Customer Agreement zu Nachweisen in Drittdiensten (§3.3).
-9. AWS: Budgets, Budget Actions und „Spend Limits“ — harter Stopp für Requester-Pays-Kosten? (§4)
+9. AWS: Budgets und Budget Actions als harter Stopp; „Spend Limits“ gibt es seit 2026 und pausieren Ressourcen (im Chat geprüft, P\*), ob sie Abrufe aus fremden Requester-Pays-Buckets stoppen, ist nicht belegt (§4).
 10. USGS: Seite „Landsat Commercial Cloud Data Access“, Bedingungen und Hinweise zu Drittplattformen (§3.3).
-11. Planetary Computer: wird `landsat-c2-l2` mit anonymem SAS-Token weiter angeboten, Bedingungen, Verhältnis zu „Planetary Computer Pro“ (§5).
+11. ~~Planetary Computer: wird `landsat-c2-l2` mit anonymem SAS-Token weiter angeboten~~ **P\*, im Chat geprüft (Otto, 08.12.2026):** ja, anonyme SAS-Tokens, „you don't have to be a registered Planetary Computer user“. Offen bleiben die Bedingungen für Drittplattformen und das Verhältnis zu „Planetary Computer Pro“ (§5).
 12. Landsat-COGs mit inneren Übersichten (§7, N6).
 
 ## 12. Quellen
@@ -334,7 +351,15 @@ Alles mit S, vor einer Annahme an der Quelle zu lesen:
   - https://raw.githubusercontent.com/OSGeo/gdal/master/doc/source/user/virtual_file_systems.rst
   - https://raw.githubusercontent.com/OSGeo/gdal/master/doc/source/user/configoptions.rst
 
-**Nicht erreichbar (DNS, außerhalb der erlaubten Domains):** https://docs.aws.amazon.com/AmazonS3/latest/userguide/RequesterPaysBuckets.html, https://aws.amazon.com/s3/pricing/, https://aws.amazon.com/ec2/pricing/on-demand/, https://aws.amazon.com/agreement/, https://www.usgs.gov/landsat-missions/landsat-commercial-cloud-data-access, https://planetarycomputer.microsoft.com/docs/concepts/sas, https://learn.microsoft.com/en-us/azure/planetary-computer/get-collection-sas-token, https://eea.github.io/clms-api-docs/, https://land.copernicus.eu/en/data-policy, https://land.copernicus.eu/en/personal-data-protection, https://library.land.copernicus.eu/products/CDSE_Migration_CLMS_CDSE_Migration_Status.html, https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32013R1159, https://www.eea.europa.eu/en/about/privacy; `403`: https://dataspace.copernicus.eu/node/11.
+**P\* (im Chat geprüft, Otto, 08.12.2026):**
+
+- Planetary Computer, SAS-Tokens: https://planetarycomputer.microsoft.com/docs/concepts/sas
+- CDSE-Meldung zu CLMS, 23.03.2026: https://dataspace.copernicus.eu/node/3136 (auch oben)
+- AWS Spend Limits: https://docs.aws.amazon.com/accounts/latest/reference/create-spend-limit.html (Wirkung auf fremde Requester-Pays-Buckets nicht belegt)
+
+**Genannt als Quelle, Stand für CORINE offen:** Statusseite der EEA „CLMS → CDSE Migration Status“ (wöchentlich), https://library.land.copernicus.eu/products/CDSE_Migration_CLMS_CDSE_Migration_Status.html
+
+**Nicht erreichbar aus der Sitzung (DNS, außerhalb der erlaubten Domains):** https://docs.aws.amazon.com/AmazonS3/latest/userguide/RequesterPaysBuckets.html, https://aws.amazon.com/s3/pricing/, https://aws.amazon.com/ec2/pricing/on-demand/, https://aws.amazon.com/agreement/, https://www.usgs.gov/landsat-missions/landsat-commercial-cloud-data-access, https://planetarycomputer.microsoft.com/docs/concepts/sas, https://learn.microsoft.com/en-us/azure/planetary-computer/get-collection-sas-token, https://eea.github.io/clms-api-docs/, https://land.copernicus.eu/en/data-policy, https://land.copernicus.eu/en/personal-data-protection, https://library.land.copernicus.eu/products/CDSE_Migration_CLMS_CDSE_Migration_Status.html, https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32013R1159, https://www.eea.europa.eu/en/about/privacy; `403`: https://dataspace.copernicus.eu/node/11.
 
 **S:** Vorwissen und Suchtreffer zu Preisen, Budgets, Planetary Computer, Datenpolitik und Datenschutz des CLMS, Migrationsstand von CLMS auf CDSE (§11).
 
@@ -342,4 +367,4 @@ Alles mit S, vor einer Annahme an der Quelle zu lesen:
 
 ## 13. Prüfung
 
-`pytest backend/tests/test_plans_layout.py backend/tests/test_decision_log_format.py` aus der Repo-Wurzel: 9 bestanden (08.12.2026). Kein Code geändert; Lint und weitere Tests betreffen diesen Bericht nicht.
+`pytest backend/tests/test_plans_layout.py backend/tests/test_decision_log_format.py` aus der Repo-Wurzel: 9 bestanden (08.12.2026, Fassung 1 und Fassung 2). Kein Code geändert; Lint und weitere Tests betreffen diesen Bericht nicht.
