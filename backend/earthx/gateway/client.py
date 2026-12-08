@@ -19,6 +19,12 @@ fails (adr/0005 §3.8). One exception to the allowlist: a ``robots.txt`` that
 redirects is followed up to five hops to any host (RFC 9309 §2.3.1.2; Otto, A3
 F12, 30.11.2026), each hop over ``https`` to a public address like every other,
 and only to read the rules; nothing of it goes to a caller.
+
+Takt je Adresse (``docs/plans/querschnitt/takt-je-adresse.md`` §3): for a host the policy groups, the address the
+request connects to is a second step next to the host, never in its place. Each attempt keeps the host's places and
+turn as before and then the address's, with the host's own cap and interval; ``Crawl-delay`` stays the host's. The
+address goes to no log line, output or message: its key only to the coordinator, and to the caller of
+:meth:`Gateway.address_of` as a value that prints nothing.
 """
 
 from __future__ import annotations
@@ -30,12 +36,13 @@ import logging
 import random
 import re
 import ssl
+import threading
 import time
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Awaitable, Callable, Iterator, Mapping
 from contextlib import AbstractAsyncContextManager, contextmanager, nullcontext
 from contextvars import ContextVar
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
@@ -44,8 +51,9 @@ import httpx
 
 from earthx.gateway import day_key
 from earthx.gateway.checks import CheckedUrl, check_url
-from earthx.gateway.coordinator import MAX_SHARED_WAIT_S, HostCoordinator
+from earthx.gateway.coordinator import MAX_SHARED_WAIT_S, HostCoordinator, address_key
 from earthx.gateway.errors import (
+    AddressBusy,
     AddressRejected,
     HostResting,
     ResponseTooLarge,
@@ -84,6 +92,10 @@ def _named(kind: str | None) -> Iterator[None]:
 RETRY_STATUS = frozenset({429, 502, 503, 504})
 # What a shared breaker counts as a failure of the host besides no answer at all (M5-37 §4.1): every other answer is one.
 FAILURE_STATUS = frozenset({429, 500, 502, 503, 504})
+# What counts for the breaker of an address (Takt je Adresse §3.4, F4 = 1): only what tells of the server, besides no
+# connection and no answer in time. A 500 is one site's fault and counts for its host alone; nor does a failed TLS
+# handshake, which is about one name's certificate.
+ADDRESS_FAILURE_STATUS = frozenset({429, 502, 503, 504})
 REDIRECT_STATUS = frozenset({301, 302, 303, 307, 308})
 #: A connection that carried another host's name (module doc): ours to fix, never the host's failure.
 MISDIRECTED_STATUS = 421
@@ -118,6 +130,34 @@ class GatewayResponse:
 
     def json(self) -> Any:
         return json.loads(self.content)
+
+
+@dataclass(frozen=True)
+class AddressGroup:
+    """The address a grouped host's requests go to (:meth:`Gateway.address_of`), to compare and count hosts by. Prints
+    nothing of the address: a run plans with it and never writes it (Takt je Adresse §3.6, §3.8)."""
+
+    _key: str = field(repr=False)
+
+
+#: The hosts this process saw on each address it grouped by, for ``gateway_address_hosts``; in memory only.
+_ADDRESS_HOSTS: defaultdict[str, set[str]] = defaultdict(set)
+_ADDRESS_HOSTS_LOCK = threading.Lock()
+
+
+def _hosts_on(key: str, host: str) -> int:
+    with _ADDRESS_HOSTS_LOCK:
+        seen = _ADDRESS_HOSTS[key]
+        seen.add(host)
+        return len(seen)
+
+
+@dataclass(frozen=True)
+class _Group:
+    """The address of one hop of a grouped host: its key and how many hosts this process saw on it."""
+
+    key: str
+    hosts: int
 
 
 @dataclass(frozen=True)
@@ -252,6 +292,15 @@ class Gateway:
         were sent in, retries included. Held in memory only, for a run that counts how many hosts and requests fall on
         one address (A13 F13, Otto 03.12.2026); the caller must not store or print the addresses."""
         return dict(self._load)
+
+    def address_of(self, host: str) -> AddressGroup | None:
+        """The address a request to ``host`` would connect to now, for a run that plans per address (Takt je Adresse
+        §3.6); ``None`` for a host the policy does not group. The same resolver and check as a request, and nothing
+        sent; refused for the same reasons (:class:`UrlRejected`, :class:`AddressRejected`)."""
+        checked = check_url(f"https://{host}/", self._policy, resolve=self._resolve)
+        if not self._policy.groups_by_address(checked.host):
+            return None
+        return AddressGroup(address_key(checked.address))
 
     def robots_fingerprint(self, host: str) -> str | None:
         """SHA-256 (hex) of the robots.txt of ``host`` this object read; ``None`` before, or where it gave no rules (a
@@ -403,10 +452,18 @@ class Gateway:
             checked = check_url(target, policy, resolve=self._resolve)
             if robots and self._policy.obey_robots:
                 await self._check_robots(checked)
-            slot = self._slots.aslot(checked.host) if self._policy.allows_host(checked.host) else nullcontext()
-            async with slot, self._place(checked.host):
+            group = self._group(checked)
+            slot = (
+                self._slots.aslot(checked.host, checked.address if group else None)
+                if self._policy.allows_host(checked.host)
+                else nullcontext()
+            )
+            cap = self._policy.connections_for(checked.host)
+            asked = self._clock()
+            async with slot, self._place(checked.host, cap), self._place(group.key if group else None, cap):
                 response = await self._attempt(
-                    method, checked, headers=headers, content=content, retry=retry, redirects=redirects, sink=sink
+                    method, checked, headers=headers, content=content, retry=retry, redirects=redirects, sink=sink,
+                    group=group, waited=self._clock() - asked,
                 )
             if response.status_code == MISDIRECTED_STATUS and not misdirected:
                 # Our connection, not the host: once more on a fresh one (module doc).
@@ -494,41 +551,62 @@ class Gateway:
             return HostResting("robots.txt asks for a longer crawl delay than we wait", host=host)
         return rules
 
-    def _place(self, host: str) -> AbstractAsyncContextManager[object]:
-        """One of the host's places across all instances when a coordinator is handed in, else nothing more to hold."""
-        if self._coordinator is None:
-            return nullcontext()
-        return self._coordinator.place(host, self._policy.connections_for(host))
+    def _group(self, checked: CheckedUrl) -> _Group | None:
+        """The address of this hop, for a host the policy groups (Takt je Adresse §3.3); else ``None``."""
+        if not self._policy.groups_by_address(checked.host):
+            return None
+        key = address_key(checked.address)
+        return _Group(key, _hosts_on(key, checked.host))
 
-    async def _space(self, host: str) -> None:
-        """Wait until this host's spacing allows the next start (adr/0025 §6.2).
+    def _place(self, key: str | None, cap: int) -> AbstractAsyncContextManager[object]:
+        """One of the ``cap`` places of a host or address across all instances when a coordinator is handed in, else
+        nothing more to hold."""
+        if self._coordinator is None or key is None:
+            return nullcontext()
+        return self._coordinator.place(key, cap)
+
+    async def _space(self, host: str, group: _Group | None) -> None:
+        """Wait until the spacing of this host, and then of its address, allows the next start (adr/0025 §6.2).
 
         The start is reserved under the lock and waited for outside it, so six
         concurrent requests still start one interval apart. With a coordinator the
         turn is the shared one (M5-37), taken even without an interval, because a
         paused host moves it; a turn more than a minute off lets the host rest.
+        The address keeps the host's interval without its ``Crawl-delay``; a turn of it more than a minute off ends the
+        request as :class:`AddressBusy`, with or without a coordinator, and lets no host rest (Takt je Adresse §3.4).
         """
-        interval = max(self._policy.interval_for(host), self._crawl_delays.get(host, 0.0))
+        interval = self._policy.interval_for(host)
+        await self._turn(host, max(interval, self._crawl_delays.get(host, 0.0)), host=host, address=False)
+        if group is not None:
+            await self._turn(group.key, interval, host=host, address=True)
+
+    async def _turn(self, key: str, interval: float, *, host: str, address: bool) -> None:
         if self._coordinator is not None:
-            delay = await self._coordinator.reserve(host, interval, MAX_SHARED_WAIT_S)
+            delay = await self._coordinator.reserve(key, interval, MAX_SHARED_WAIT_S)
             if delay > MAX_SHARED_WAIT_S:
+                if address:
+                    raise AddressBusy(host=host)
                 raise HostResting("the host's next turn is more than a minute away (paused or crowded)", host=host)
             if delay > 0:
                 await self._sleep(delay)
                 # The breaker may have paused the host while this turn was waiting; a paused host is asked by no one.
-                left = await self._coordinator.pause_left(host)
+                left = await self._coordinator.pause_left(key)
                 if left > MAX_SHARED_WAIT_S:
+                    if address:
+                        raise AddressBusy(host=host, paused=True)
                     raise HostResting("the host was paused after repeated failures", host=host)
                 if left > 0:
                     await self._sleep(left)
             return
         if interval <= 0:
             return
-        lock = self._spacing_locks.setdefault(host, asyncio.Lock())
+        lock = self._spacing_locks.setdefault(key, asyncio.Lock())
         async with lock:
             now = self._clock()
-            start = max(now, self._next_start.get(host, now))
-            self._next_start[host] = start + interval
+            start = max(now, self._next_start.get(key, now))
+            if address and start - now > MAX_SHARED_WAIT_S:
+                raise AddressBusy(host=host)
+            self._next_start[key] = start + interval
         if start > now:
             await self._sleep(start - now)
 
@@ -572,32 +650,42 @@ class Gateway:
         retry: bool,
         redirects: int,
         sink: _Sink | _Head | None = None,
+        group: _Group | None = None,
+        waited: float = 0.0,
     ) -> GatewayResponse:
         # `get()` defaults `retry` to True and `post_json()` to False — this is no
         # longer a per-method rule (M3-07a): the caller's flag decides for both.
         may_retry = retry
         for attempt in range(1, MAX_ATTEMPTS + 1):
-            await self._space(checked.host)
+            asked = self._clock()
+            await self._space(checked.host, group)
+            # The places were waited for once, before the first attempt; each attempt waits for its own turns.
+            wait = self._clock() - asked + (waited if attempt == 1 else 0.0)
             self._load[(checked.address, checked.host, int(self._clock() // 60))] += 1
             started = time.monotonic()
             last = attempt == MAX_ATTEMPTS
             try:
                 response = await self._once(method, checked, headers=headers, content=content, sink=sink)
             except httpx.TimeoutException as exc:
-                self._log(method, checked, started, attempt, redirects, error="timeout")
-                await self._report(checked.host, failed=True)
+                self._log(method, checked, started, attempt, redirects, error="timeout", wait=wait, group=group)
+                await self._report(checked.host, group, failed=True, address_failed=True)
                 if last or not may_retry:
                     raise UpstreamTimeout(f"{checked.host} did not answer in time") from exc
             except httpx.TransportError as exc:
-                self._log(method, checked, started, attempt, redirects, error=_transport_kind(exc))
-                await self._report(checked.host, failed=True)
+                kind = _transport_kind(exc)
+                self._log(method, checked, started, attempt, redirects, error=kind, wait=wait, group=group)
+                await self._report(checked.host, group, failed=True, address_failed=kind != "tls")
                 if last or not may_retry:
                     raise UpstreamUnreachable(f"{checked.host} could not be reached") from exc
             else:
-                self._log(method, checked, started, attempt, redirects, response=response)
+                self._log(method, checked, started, attempt, redirects, response=response, wait=wait, group=group)
                 await self._report(
                     checked.host,
+                    group,
                     failed=response.status_code in FAILURE_STATUS,
+                    address_failed=(
+                        None if response.status_code == 500 else response.status_code in ADDRESS_FAILURE_STATUS
+                    ),
                     retry_after=response.headers.get("retry-after"),
                 )
                 rate_limited = response.status_code == 429 and not self._policy.retry_rate_limited
@@ -608,10 +696,26 @@ class Gateway:
             await self._wait(attempt, None)
         raise AssertionError("unreachable: the last attempt either returns or raises")
 
-    async def _report(self, host: str, *, failed: bool, retry_after: str | None = None) -> None:
-        """Tell the coordinator how the attempt ended; a ``Retry-After`` in whole seconds goes with it."""
-        if self._coordinator is not None:
-            await self._coordinator.report(host, failed=failed, retry_after_s=_retry_after_seconds(retry_after))
+    async def _report(
+        self,
+        host: str,
+        group: _Group | None,
+        *,
+        failed: bool,
+        address_failed: bool | None,
+        retry_after: str | None = None,
+    ) -> None:
+        """Tell the coordinator how the attempt ended, for the host and then its address; a ``Retry-After`` in whole
+        seconds goes with both. ``address_failed`` is ``None`` for an answer the address neither counts nor resets on
+        (a ``500``, Takt je Adresse §3.4)."""
+        if self._coordinator is None:
+            return
+        seconds = _retry_after_seconds(retry_after)
+        await self._coordinator.report(host, failed=failed, retry_after_s=seconds)
+        if group is not None and address_failed is not None:
+            await self._coordinator.report(
+                group.key, failed=address_failed, retry_after_s=seconds, trigger=host, hosts=group.hosts
+            )
 
     async def _once(
         self,
@@ -728,10 +832,13 @@ class Gateway:
         *,
         response: GatewayResponse | None = None,
         error: str | None = None,
+        wait: float = 0.0,
+        group: _Group | None = None,
     ) -> None:
         """One line per attempt. Never the query string — the AOI lives there — but an HMAC of it under the key of the
         day (M6-16 E2, L4 = 1); the path likewise unless the policy logs paths (harvest only). Pseudonymous, not
-        anonymous: see :mod:`earthx.gateway.day_key`."""
+        anonymous: see :mod:`earthx.gateway.day_key`. Of the address only two numbers (Takt je Adresse §3.8, F8 = 1):
+        the wait for places and turns of host and address, and how many hosts this process saw on the address."""
         url = httpx.URL(checked.url)
         LOGGER.info(
             "gateway request",
@@ -748,5 +855,7 @@ class Gateway:
                 "gateway_redirects": redirects,
                 "gateway_error": error,
                 "gateway_kind": _KIND.get(),
+                "gateway_wait_ms": round(wait * 1000),
+                "gateway_address_hosts": group.hosts if group else None,
             },
         )

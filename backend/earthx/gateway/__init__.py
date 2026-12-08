@@ -8,9 +8,16 @@ The GDAL configuration follows in M1-03c.
 """
 
 from earthx.gateway.checks import CheckedUrl, check_url
-from earthx.gateway.client import Gateway, GatewayResponse
-from earthx.gateway.coordinator import MAX_SHARED_WAIT_S, HostCoordinator
+from earthx.gateway.client import AddressGroup, Gateway, GatewayResponse
+from earthx.gateway.coordinator import (
+    ADDRESS_KEY_PREFIX,
+    MAX_SHARED_WAIT_S,
+    HostCoordinator,
+    address_key,
+    check_address_key,
+)
 from earthx.gateway.errors import (
+    AddressBusy,
     AddressRejected,
     GatewayError,
     HostResting,
@@ -47,6 +54,7 @@ from earthx.gateway.robots import RobotsRules
 from earthx.gateway.slots import ReadSlots
 
 __all__ = [
+    "ADDRESS_KEY_PREFIX",
     "ALLOWED_HOSTS_ENV",
     "DEFAULT_USER_AGENT",
     "MAX_SHARED_WAIT_S",
@@ -54,6 +62,8 @@ __all__ = [
     "LOG_PATHS_ENV",
     "SOURCE_INSTANCES_ENV",
     "USER_AGENT_ENV",
+    "AddressBusy",
+    "AddressGroup",
     "AddressRejected",
     "CachingResolver",
     "CheckedUrl",
@@ -76,6 +86,8 @@ __all__ = [
     "UrlParts",
     "UrlRejected",
     "UrlTooLong",
+    "address_key",
+    "check_address_key",
     "check_robots_exception_path",
     "check_url",
     "host_of",
