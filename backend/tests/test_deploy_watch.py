@@ -93,6 +93,12 @@ FAKES = {
         [ -e "$FAKE/journal" ] && cat "$FAKE/journal"
         echo "-- cursor: s=cursor$(date +%s%N)"
     """,
+    "systemctl": r"""
+        printf '%s\n' "$*" >>"$FAKE/systemctl.calls"
+        [ -e "$FAKE/systemctl_broken" ] && exit 1
+        [ -e "$FAKE/failed_units" ] && cat "$FAKE/failed_units"
+        exit 0
+    """,
     "df": r"""
         echo 'Type 1B-blocks Avail Use% IUse% Mounted on'
         case " $* " in
@@ -784,6 +790,76 @@ def test_a_word_of_smartd_without_a_digit_and_a_short_name_stay(server: Server) 
     server.run()
     (body,) = server.bodies()
     assert "disk /dev/nvme1n1 OfflineUncorrectableSector" in body and "disk /: 85 % used" in body
+
+
+# --- failed units (M6-25) -------------------------------------------------------------------------------------------
+
+
+def _failed(*units: str) -> str:
+    return "".join(f"{unit} loaded failed failed Description of {unit}\n" for unit in units)
+
+
+def test_no_failed_unit_is_fine(server: Server) -> None:
+    server.put("failed_units", "")
+    result = server.run()
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "ok        units: no earthx unit failed" in result.stdout
+    assert "list-units --state=failed" in server.calls("systemctl")
+
+
+def test_a_failed_unit_warns_with_its_name_and_is_not_critical(server: Server) -> None:
+    server.put("failed_units", _failed("earthx-harvest-prune.service"))
+    result = server.run()
+    assert result.returncode == 3, result.stdout + result.stderr
+    assert server.pings() == [CRITICAL_URL, WARNING_URL + "/fail"]
+    assert server.bodies() == ["unit earthx-harvest-prune.service: failed\n"]
+    assert "Description" not in result.stdout
+
+
+def test_several_failed_units_are_one_line_each(server: Server) -> None:
+    server.put("failed_units", _failed("earthx-backup.service", "earthx-harvest-prune.service", "earthx-backup.service"))
+    result = server.run()
+    assert result.returncode == 3
+    assert server.bodies() == ["unit earthx-backup.service: failed\nunit earthx-harvest-prune.service: failed\n"]
+    assert "0 critical, 2 warning" in result.stdout
+
+
+def test_a_failed_unit_of_another_name_is_ignored(server: Server) -> None:
+    server.put("failed_units", _failed("apt-daily.service", "myearthx-job.service", "docker-earthx-x.service"))
+    result = server.run()
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert server.pings() == [CRITICAL_URL, WARNING_URL]
+
+
+def test_only_the_earthx_unit_among_other_failed_ones_is_reported(server: Server) -> None:
+    server.put("failed_units", _failed("apt-daily.service", "earthx-restore-test.service"))
+    server.run()
+    assert server.bodies() == ["unit earthx-restore-test.service: failed\n"]
+
+
+def test_the_warning_is_gone_once_the_unit_is_no_longer_failed(server: Server) -> None:
+    server.put("failed_units", _failed("earthx-backup.service"))
+    assert server.run().returncode == 3
+    server.drop("failed_units")
+    server.reset_calls()
+    assert server.run().returncode == 0
+    assert server.pings() == [CRITICAL_URL, WARNING_URL]
+
+
+def test_a_unit_name_passes_through_the_filter(server: Server) -> None:
+    server.put("failed_units", _failed(f"earthx-{SCENE}.service", f"earthx-{IPV4}.service"))
+    result = server.run()
+    (body,) = server.bodies()
+    for text in (body, result.stdout):
+        assert SCENE not in text and IPV4 not in text
+    assert body == "unit earthx-<ip>.service: failed\nunit <id>.service: failed\n"
+
+
+def test_a_systemctl_that_does_not_answer_warns(server: Server) -> None:
+    server.put("systemctl_broken", "")
+    result = server.run()
+    assert result.returncode == 3
+    assert server.bodies() == ["units: systemctl not reachable\n"]
 
 
 # --- the heartbeat --------------------------------------------------------------------------------------------------
