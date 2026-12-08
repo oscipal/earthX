@@ -73,7 +73,7 @@ class TestTheLoadCheck:
 def catalog(tmp_path: Path) -> Path:
     copy = tmp_path / "catalog"
     shutil.copytree(CATALOG_DIR / "datasets", copy / "datasets")
-    for name in ("retired.yaml", "hosts.yaml", "categories.yaml"):
+    for name in ("retired.yaml", "hosts.yaml", "providers.yaml", "categories.yaml"):
         shutil.copy(CATALOG_DIR / name, copy / name)
     shutil.copytree(CATALOG_DIR / "sources", copy / "sources")
     return copy

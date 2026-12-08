@@ -3,6 +3,8 @@
 # M5-19) has one entry here, and every entry here belongs to such a host. `connections`: requests or GDAL readers at
 # once; `interval_s`: the least time between the starts of two requests, left out where the source sets no rule. `api` and `tiler` share `connections` among their
 # instances (EARTHX_SOURCE_INSTANCES); tiles and search keep no interval (G3).
+# `credential: <provider>` marks a key host of a provider of providers.yaml, the only hosts a user's key may go to
+# (adr/0034 §8.2); left out everywhere else.
 
 hosts:
   data.geo.admin.ch:
