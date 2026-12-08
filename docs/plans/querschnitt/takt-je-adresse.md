@@ -559,7 +559,7 @@ Die Fragen F14–F18 sind beantwortet (§7a, jeweils Option 1).
 
 `address_separate` bleibt leer: Ob ein Host (CDN) eigene Takte bekommt, entscheidet Otto nach der Zählung (`gruppen-hosts.txt`), nicht dieser PR.
 
-**Offen, Frage F19 (Wirkung von F16):** Der GDAL-Weg gibt die Adresse jetzt an `ReadSlots`, aber `policy_from_registry` des `tiler` setzt `group_by_address` nicht; bis dahin ändert sich dort nichts (kein Schaden, kein Gewinn).
+**F19 (Wirkung von F16), beantwortet: nicht in diesem PR, Folgeaufgabe QS-2 (unten):** Der GDAL-Weg gibt die Adresse jetzt an `ReadSlots`, aber `policy_from_registry` des `tiler` setzt `group_by_address` nicht; bis dahin ändert sich dort nichts (kein Schaden, kein Gewinn).
 1. Eigene Folgeaufgabe „`tiler` gruppiert“ nach der ersten Zählung mit PR 2 **(Empfehlung)**: Erst sehen, wie viele Hosts sich eine Adresse teilen.
 2. Im selben PR; der Richtwert von 400 Zeilen ist ohnehin überschritten.
 
@@ -637,11 +637,21 @@ if (-not (Test-Path -LiteralPath (Join-Path $out 'wartezeit.txt'))) { throw 'war
 
 Erwartet: `wartezeit.txt` mit Zahlen je Art, ohne Host und ohne Adresse; Exit-Code 0.
 
-**Befunde des Reviews (`reviewer`, 08.12.2026):**
+**Befunde des Reviews (`reviewer`, 08.12.2026) und Antworten Otto (08.12.2026):**
 
-- **F20 — Verbirgt `address_busy` in der Linkprüfung veröffentlichte Einträge? (offen, Blocker für den Merge)** `address_busy` zählt nicht für den Schutz (§3.6), `apply_results` verbirgt aber jeden veröffentlichten Eintrag ohne bestandene Prüfung und ohne Schutz. Pausiert eine geteilte Adresse, enden alle weiteren Links aller Hosts darauf als `address_busy`; je Host kommen keine 20 gezählten Ergebnisse zusammen, der Schutz greift nicht (ohne Gruppierung wäre es `host_resting` und gezählt). Nicht geändert, weil es die Regel „ein ausfallender Host verbirgt nichts“ berührt (A18, `adr/0033` §8.5).
-  1. In der Linkprüfung `address_busy` nicht speichern, das alte Ergebnis bleibt **(Empfehlung)**
-  2. `address_busy` aus dem Verbergen ausnehmen
-  3. `address_busy` dort wie `TRANSIENT` für den Schutz zählen
-- **F19 ergänzt:** Vor dem Gruppieren des `tiler` sind zu klären: die Reihenfolge der Plätze, wo Dateien nacheinander geöffnet werden (`processing/tile.py`, `OperatorTileReader`, Mosaik ab der zweiten Szene: Adresse gehalten, Host gewünscht, Verklemmung möglich), und `api/pass_filter.py` und `api/aoi_cloud_filter.py`, die nur `slot(host)` nehmen.
-- **Nicht gebaut:** Der Fangwert-Test für `display.json`, `anzeige.md` und `linkcheck.json` mit Attrappe, die eine Adresse liefert (ersatzweise `test_the_run_numbers_name_no_address`); ein Verklemmungstest mit gegenläufigen Reihenfolgen von Host und Adresse.
+- **F20 = 1, umgesetzt:** In der Linkprüfung wird `address_busy` nicht gespeichert; das alte Ergebnis bleibt, der Link bleibt fällig, der Bericht zählt ihn als „ohne Platz an einer geteilten Adresse“ (`LinkRun.busy`, `address_busy` in `linkcheck.json`). Grund: Ein gespeichertes `address_busy` hätte veröffentlichte Einträge verborgen, wenn eine geteilte Adresse pausiert und kein Host die Zahl des Schutzes erreicht. Test: `tests/integration/test_link_checks.py` (ohne die Änderung rot).
+- **F19 = nicht in diesem PR:** siehe QS-2.
+- **S1 gebaut:** `test_no_file_of_a_run_and_no_log_line_names_an_address` (`tests/earthx/discovery/test_address_run.py`): Probe und Linkprüfung über ein Gateway, das Hosts nach der Adresse einer Attrappe gruppiert; `display.json`, `anzeige.md`, `linkcheck.json`, die Zusammenfassung und die Logzeilen enthalten weder Adresse noch `addr:`.
+
+### QS-2 (Folgeaufgabe, fällig vor dem öffentlichen Betrieb)
+
+Zusammen mit „Aufträge des `worker` an `hosts.yaml`“ (M6-11 §9):
+
+- Kachelroute der Nutzer nach Adresse gruppieren (`policy_from_registry` des `tiler` setzt heute `group_by_address` nicht; F16 aus QS-1b wirkt erst dann).
+- Reihenfolge der Plätze, wo Dateien nacheinander geöffnet werden (`processing/tile.py`: `OperatorTileReader`, Mosaik ab der zweiten Szene): Adresse gehalten, Host gewünscht, Verklemmung möglich.
+- `api/pass_filter.py` und `api/aoi_cloud_filter.py` nehmen nur `slot(host)` ohne Adresse.
+
+### Backlog
+
+- Verklemmungstest für `read_slots` mit gegenläufigen Reihenfolgen von Host und Adresse (der Test in QS-1b nutzt gleiche Reihenfolgen).
+- Postgres-Simulation gemischter Grenzen (Probe mit Grenze 1 gegen Kachelroute mit Grenze 2, F18); bis dahin nur Beobachtung mit `takt-adresse-wartezeit`.

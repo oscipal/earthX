@@ -846,6 +846,8 @@ class LinkRun:
     applied: Applied = field(default_factory=lambda: Applied(0, 0, 0))
     #: Links left unchecked by a form of ``link_forms``: ``(form, reason)`` → number.
     forms: Counter[tuple[str, str]] = field(default_factory=Counter)
+    #: Links whose turn at a shared address was too far off: not kept, the earlier result stands and the link stays due.
+    busy: int = 0
 
 
 def run_linkcheck(
@@ -872,6 +874,10 @@ def run_linkcheck(
             due, rules=rules, hosts=hosts, open_gateway=open_gateway, deadline=deadline, clock=clock, sources=sources
         )
     )
+    run.busy = sum(1 for r in run.results if r.reason == "address_busy")
+    # No answer of the link and none of its host: a kept result would hide a published entry when a shared address
+    # pauses and no host reaches the count of the guard (Takt je Adresse F20).
+    run.results = [r for r in run.results if r.reason != "address_busy"]
     for result in run.results:
         if result.reason in ("no_safe_check", "form_unconfirmed") and (matched := link_form(rules, result.url)):
             run.forms[(matched[0].link, result.reason)] += 1
@@ -894,7 +900,7 @@ def summary_text(run: LinkRun, hosts: Mapping[str, HostLimit], *, top: int = 20)
         "Linkprüfung" + (" (Probelauf: nichts verborgen, nichts freigegeben)" if run.dry_run else ""),
         f"  fällig {run.due}, geprüft {len(run.results)}: bestanden {outcomes['passed']}, durchgefallen"
         f" {outcomes['failed']}, nicht prüfbar {outcomes['unchecked']}; übrig für den nächsten Lauf"
-        f" {run.due - len(run.results)}",
+        f" {run.due - len(run.results)}" + (f" (davon {run.busy} ohne Platz an einer geteilten Adresse)" if run.busy else ""),
         "  Gründe: " + (", ".join(f"{k} {n}" for k, n in reasons.most_common()) or "keine"),
         f"  {'würde verbergen' if run.dry_run else 'verborgen'} {run.applied.hidden},"
         f" {'würde zurückholen' if run.dry_run else 'zurückgeholt'} {run.applied.restored},"
@@ -940,6 +946,7 @@ def run_numbers(run: LinkRun, hosts: Mapping[str, HostLimit], *, top: int = 30) 
         "dry_run": run.dry_run,
         "due": run.due,
         "checked": len(run.results),
+        "address_busy": run.busy,
         "outcomes": dict(Counter(r.outcome for r in run.results)),
         "reasons": dict(Counter(r.reason for r in run.results if r.outcome != "passed")),
         "applied": {"hidden": run.applied.hidden, "restored": run.applied.restored,

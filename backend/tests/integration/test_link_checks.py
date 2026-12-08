@@ -335,3 +335,38 @@ def test_a_run_that_breaks_off_before_the_guard_keeps_no_result(world: World, mo
     assert world.conn.execute(
         "SELECT count(*) FROM public.earthx_link_check WHERE dataset_id = %s", (_id(world, "a"),)
     ).fetchone() == (0,)
+
+
+def test_a_link_without_a_turn_at_its_address_keeps_no_result_and_hides_nothing(world: World) -> None:
+    # Takt je Adresse F20: no answer of the link and none of its host. A kept result would hide a published entry when a
+    # shared address pauses, because no host then reaches the count of the guard.
+    from contextlib import asynccontextmanager
+
+    from earthx.discovery.linkcheck import load_link_rules, run_linkcheck, summary_text
+    from earthx.gateway import AddressBusy
+
+    class Busy:
+        async def get(self, *args: object, **kwargs: object) -> object:
+            raise AddressBusy(host="amt.example.org")
+
+        async def head(self, *args: object, **kwargs: object) -> object:
+            raise AddressBusy(host="amt.example.org")
+
+    @asynccontextmanager
+    async def open_gateway(policy):  # type: ignore[no-untyped-def]
+        yield Busy()
+
+    _published(world, "gut", "tot")
+    world.conn.execute("DELETE FROM public.earthx_link_check WHERE dataset_id LIKE %s", (f"{world.ckan.source_id}.%",))
+    record_results(world.conn, [_result(world, "gut"), _result(world, "tot")], datetime.now(UTC) - timedelta(days=90))
+    run = run_linkcheck(
+        world.conn, rules=load_link_rules(), hosts={}, dry_run=False, open_gateway=open_gateway, minutes=5,
+        only=[world.ckan.source_id],
+    )
+    assert run.busy >= 2 and not [r for r in run.results if r.reason == "address_busy"]
+    assert (world.row("gut")["state"], world.row("tot")["state"]) == ("published", "published")
+    assert world.conn.execute(
+        "SELECT count(*) FROM public.earthx_link_check WHERE dataset_id LIKE %s AND reason = 'address_busy'",
+        (f"{world.ckan.source_id}.%",),
+    ).fetchone() == (0,)
+    assert "ohne Platz an einer geteilten Adresse" in summary_text(run, {})

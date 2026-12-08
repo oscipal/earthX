@@ -370,3 +370,41 @@ def test_hosts_with_a_line_and_in_the_list_keep_their_own_turn_in_every_step() -
     assert [policy.groups_by_address(h) for h in ("s3.example.org", "cdn.example.org", "img.cdn.example.org", HOSTS[0])] == [
         False, False, False, True]
     assert replace(policy, group_by_address=False).groups_by_address(HOSTS[0]) is False
+
+
+@pytest.mark.anyio
+async def test_no_file_of_a_run_and_no_log_line_names_an_address(caplog: pytest.LogCaptureFixture) -> None:
+    # Takt je Adresse §3.8: a gateway that groups hosts by their address (a stand-in resolver gives them one) runs the
+    # probe of the display and the link check; their files and the lines of the log carry no address and no key.
+    from earthx.catalog.link_checks import DueLink
+    from earthx.discovery import linkcheck
+
+    clock = _Time()
+    addresses = {HOSTS[0]: SHARED, HOSTS[1]: SHARED, HOSTS[2]: ELSEWHERE}
+    caplog.set_level("DEBUG")
+
+    found = await _probe_all(_candidates(HOSTS, 2), _opener(addresses, clock), {}, float("inf"), clock, 1.0,
+                             plans=AddressPlans())
+    run = display_run.DisplayRun(dry_run=True, trial=False)
+    for _, note in found:
+        run.probed[("map-wms", "K1", note.reason)] += 1
+    assert run.probed
+    display_json = json.dumps(display_run.run_numbers(run), default=str)
+    display_md = display_run.summary_text(run)
+
+    due = [DueLink(f"t.{n}", "t", "in_review", f"https://{host}/daten/{n}", "X", (str(n),), 0)
+           for n, host in enumerate(HOSTS)]
+    link_run = linkcheck.LinkRun(dry_run=True, due=len(due))
+    link_run.results = await linkcheck.check_links(
+        due, rules=linkcheck.load_link_rules(), hosts={}, open_gateway=_opener(addresses, clock),
+        deadline=float("inf"), clock=clock)
+    assert len(link_run.results) == len(due)
+    link_json = json.dumps(linkcheck.run_numbers(link_run, {}), default=str)
+    link_md = linkcheck.summary_text(link_run, {})
+
+    log = "\n".join(f"{r.getMessage()} {r.__dict__}" for r in caplog.records)
+    assert "gateway request" in log
+    for name, text in (("display.json", display_json), ("anzeige.md", display_md), ("linkcheck.json", link_json),
+                       ("linkcheck.md", link_md), ("log", log)):
+        assert not any(secret in text for secret in SECRET), name
+        assert "addr:" not in text, name
