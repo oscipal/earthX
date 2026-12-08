@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The probe only (M6-17a, docs/plans/m6/m6-17a-idp-betrieb.md §5): in the container `auth` of the project
+# The probe only (M6-17a, docs/plans/m6/m6-17a-idp-betrieb.md §5; M6-17b §5.1): in the container `auth` of the project
 # earthx-auth-probe, never on the server. Reads the realm earthx as the import left it, one line `ok` or `FEHLER` per
 # value of plan §3.5, then opens it for the browser steps: registration on, mail to Mailpit, the return addresses on
 # http://localhost:18080 and the account op@probe.invalid with the role operator, without a password; Otto sets one
@@ -29,17 +29,22 @@ for pair in registrationEmailAsUsername=true loginWithEmailAllowed=true duplicat
   resetPasswordAllowed=true rememberMe=false editUsernameAllowed=false bruteForceProtected=true \
   permanentLockout=false failureFactor=10 waitIncrementSeconds=60 maxFailureWaitSeconds=900 \
   ssoSessionIdleTimeout=1800 ssoSessionMaxLifespan=36000 accessTokenLifespan=300 \
-  actionTokenGeneratedByUserLifespan=1800 eventsEnabled=false adminEventsEnabled=false \
+  actionTokenGeneratedByUserLifespan=1800 eventsEnabled=true eventsExpiration=604800 adminEventsEnabled=false \
   internationalizationEnabled=false loginTheme=earthx emailTheme=earthx sslRequired=external; do
   expect "realm ${pair%%=*}" "$(field "${pair%%=*}")" "${pair#*=}"
 done
 expect "realm passwordPolicy" "$(field passwordPolicy)" \
-  "length(12) and notUsername and notEmail and passwordBlacklist(10k-most-common.txt) and hashAlgorithm(argon2)"
+  "length(12) and notUsername and notEmail and passwordBlacklist(xato-net-1000000-min12.txt) and hashAlgorithm(argon2)"
 expect "realm browserFlow" "$(field browserFlow)" "earthx browser"
 listeners=$(kc get events/config -r earthx | tr -d ' \n')
 case $listeners in
   *'"eventsListeners":[]'*) ok "realm eventsListeners leer" ;;
   *) bad "realm eventsListeners nicht leer" ;;
+esac
+# M6-17b A8 = 1: only UPDATE_EMAIL is stored, for 7 days, for the notice to the previous address.
+case $listeners in
+  *'"enabledEventTypes":["UPDATE_EMAIL"]'*) ok "realm speichert nur UPDATE_EMAIL" ;;
+  *) bad "realm speichert andere Ereignisse als UPDATE_EMAIL" ;;
 esac
 # Required actions: with a list in the realm file Keycloak imports only those; UPDATE_EMAIL (F8 = 1) is on there.
 actions=$(kc get authentication/required-actions -r earthx --fields alias,enabled --format csv --noquotes)
@@ -64,6 +69,12 @@ esac
 client=$(kc get clients -r earthx -q clientId=earthx-api --fields id --format csv --noquotes)
 redirects=$(kc get "clients/$client" -r earthx --fields redirectUris --format csv --noquotes)
 expect "client earthx-api redirectUris" "$redirects" "https://localhost:18080/account/callback"
+# M6-17b A6 = 1: the realm role in the id_token of api, claim earthx_roles.
+mapper=$(kc get "clients/$client/protocol-mappers/models" -r earthx | tr -d ' \n')
+case $mapper in
+  *'"protocolMapper":"oidc-usermodel-realm-role-mapper"'*'"claim.name":"earthx_roles"'*) ok "client earthx-api Rolle im id_token" ;;
+  *) bad "client earthx-api ohne Mapper earthx_roles" ;;
+esac
 
 # --- opened for the browser steps -------------------------------------------------------------------------------------
 kc update realms/earthx -s registrationAllowed=true \

@@ -284,7 +284,7 @@ def test_the_lockout_is_temporary_after_ten_failures() -> None:
 
 def test_the_password_policy() -> None:
     rules = REALM["passwordPolicy"].split(" and ")
-    assert rules == ["length(12)", "notUsername", "notEmail", "passwordBlacklist(10k-most-common.txt)",
+    assert rules == ["length(12)", "notUsername", "notEmail", "passwordBlacklist(xato-net-1000000-min12.txt)",
                      "hashAlgorithm(argon2)"]
 
 
@@ -298,10 +298,12 @@ def test_the_deadlines_of_links_and_sessions() -> None:
     assert REALM["accessTokenLifespan"] == 300
 
 
-def test_no_events_are_kept_or_logged() -> None:
-    """The listener jboss-logging writes addresses into the log (adr/0043 T18)."""
-    assert REALM["eventsEnabled"] is False and REALM["adminEventsEnabled"] is False
-    assert REALM["adminEventsDetailsEnabled"] is False
+def test_only_the_change_of_an_address_is_kept_for_a_week_and_nothing_is_logged() -> None:
+    """The listener jboss-logging writes addresses into the log (adr/0043 T18). M6-17b A8 = 1: the event UPDATE_EMAIL
+    is stored for 7 days, so that `identity` writes to the previous address (F14); no other event, no admin event."""
+    assert REALM["eventsEnabled"] is True and REALM["enabledEventTypes"] == ["UPDATE_EMAIL"]
+    assert REALM["eventsExpiration"] == 7 * 86400
+    assert REALM["adminEventsEnabled"] is False and REALM["adminEventsDetailsEnabled"] is False
     assert REALM["eventsListeners"] == []
 
 
@@ -332,6 +334,17 @@ def test_the_client_of_api_takes_the_code_flow_with_pkce_to_one_address() -> Non
     assert REALM["scopeMappings"] == [{"client": "earthx-api", "roles": ["operator"]}]
 
 
+def test_the_realm_role_reaches_the_id_token_of_api_alone() -> None:
+    """M6-17b A6 = 1: `api` makes an operator only with the role in the id_token (claim `earthx_roles`)."""
+    (mapper,) = _client("earthx-api")["protocolMappers"]
+    assert mapper["protocolMapper"] == "oidc-usermodel-realm-role-mapper"
+    assert mapper["config"]["claim.name"] == "earthx_roles" and mapper["config"]["multivalued"] == "true"
+    assert mapper["config"]["id.token.claim"] == "true"
+    for token in ("access.token.claim", "userinfo.token.claim", "introspection.token.claim"):
+        assert mapper["config"][token] == "false"
+    assert "protocolMappers" not in _client("earthx-admin-api")
+
+
 def test_the_admin_client_is_a_service_account_that_manages_users_only() -> None:
     client = _client("earthx-admin-api")
     assert client["serviceAccountsEnabled"] is True and "secret" not in client
@@ -339,7 +352,7 @@ def test_the_admin_client_is_a_service_account_that_manages_users_only() -> None
     assert client["implicitFlowEnabled"] is False and client["redirectUris"] == []
     (user,) = REALM["users"]
     assert user["serviceAccountClientId"] == "earthx-admin-api"
-    assert user["clientRoles"] == {"realm-management": ["manage-users", "view-users"]}
+    assert user["clientRoles"] == {"realm-management": ["manage-users", "view-users", "view-events"]}
     assert "realmRoles" not in user and "credentials" not in user
     assert [c["clientId"] for c in REALM["clients"]] == ["earthx-api", "earthx-admin-api"]
 
@@ -368,7 +381,8 @@ def test_an_operator_logs_in_with_a_second_factor() -> None:
 # --- theme and blacklist (plan §3.6, K7 = 1) ----------------------------------------------------------------------
 
 THEME = AUTH / "theme" / "earthx"
-BLACKLIST = AUTH / "blacklist" / "10k-most-common.txt"
+BLACKLIST = AUTH / "blacklist" / "xato-net-1000000-min12.txt"
+OLD_BLACKLIST = AUTH / "blacklist" / "10k-most-common.txt"
 
 
 def test_the_theme_loads_nothing_from_elsewhere_and_has_no_inline_script() -> None:
@@ -447,10 +461,23 @@ def test_the_first_field_for_a_new_address_starts_empty_unless_keycloak_reports_
     assert "if (labels[0]) {" in script, "only the page for changing the address renames and empties the first field"
 
 
-def test_the_blacklist_is_the_one_of_seclists_and_named_in_the_policy() -> None:
-    """K7 = 1: SecLists 2026.2, Passwords/Common-Credentials/10k-most-common.txt, MIT (plan §3.5)."""
+def test_the_blacklist_is_the_filtered_collection_and_named_in_the_policy() -> None:
+    """M6-17b A9 = 1: SecLists 2026.2, xato-net-10-million-passwords-1000000.txt (the public-domain collection of Mark
+    Burnett), lines of 12 characters or more, lower case, without duplicates. Source and filter in SOURCE.txt."""
     raw = BLACKLIST.read_bytes()
-    assert hashlib.sha256(raw).hexdigest() == "68782d6a4a19a4768d5f15dd66bd534e7a33055cc755411e33f16d18c50fdcce"
+    assert hashlib.sha256(raw).hexdigest() == "463363d6be260dec0b2bb9cbad7a808811cfadc55436afb245312f3c336528a1"
+    lines = raw.decode("ascii").split("\n")
+    assert lines[-1] == "" and len(lines) - 1 == 46_146
+    words = lines[:-1]
+    assert all(len(word) >= 12 and word == word.lower() and word.strip() == word for word in words)
+    assert len(set(words)) == len(words)
+    assert not [word for word in words if re.search(r"[^@\s]+@[^@\s]+\.[a-z]{2,}$|https?://|www\.", word)]
+    source = (AUTH / "blacklist" / "SOURCE.txt").read_text(encoding="utf-8")
+    assert "145f1f45ba7bc5fd6b3966d3a79bf95654deb20e" in source and "Mark Burnett" in source
+    assert "463363d6be260dec0b2bb9cbad7a808811cfadc55436afb245312f3c336528a1" in source
+    # The list of M6-17a stays for one release: the realm on the server names it until the kcadm step (plan §6).
+    old = OLD_BLACKLIST.read_bytes()
+    assert hashlib.sha256(old).hexdigest() == "68782d6a4a19a4768d5f15dd66bd534e7a33055cc755411e33f16d18c50fdcce"
     license_text = (AUTH / "blacklist" / "LICENSE-SecLists.txt").read_text(encoding="utf-8")
     assert license_text.startswith("MIT License") and "Daniel Miessler" in license_text
     assert f"passwordBlacklist({BLACKLIST.name})" in REALM["passwordPolicy"]
