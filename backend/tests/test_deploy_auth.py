@@ -490,3 +490,15 @@ def test_dependabot_reads_every_compose_file_that_names_keycloak_or_caddy() -> N
     }
     assert named == {"/", "/deploy/auth", "/deploy/proxy"}
     assert sorted(_dependabot_update()["directories"]) == sorted(named)
+
+
+def test_every_allowed_image_has_a_group_that_spans_all_directories() -> None:
+    update = _dependabot_update()
+    groups = update["groups"]
+    for allowed in update["allow"]:
+        name = allowed["dependency-name"]
+        matching = [g for g in groups.values() if name in g["patterns"]]
+        assert len(matching) == 1, f"{name} needs exactly one group"
+        assert matching[0]["group-by"] == "dependency-name"
+    assert len(groups) == len(update["allow"]), "no group without an allowed image"
+    assert len(update["directories"]) == 3, "group-by only works across the listed directories"

@@ -2,6 +2,9 @@
 # Dependabot opens a pull request with the new tag and digest; it is merged and rolled out like any other change
 # (docs/betrieb.md §4.2). Other images only with Otto's consent. backend/tests/test_deploy_auth.py keeps the
 # directories the same as the compose files that name these images.
+# One group per image with group-by: dependency-name: an update of one image comes as one pull request over all
+# directories (the probe and production must run the same image, test_the_probe_runs_the_same_keycloak). Key and form:
+# https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference#group-by-groups
 version: 2
 updates:
   - package-ecosystem: docker-compose
@@ -15,5 +18,14 @@ updates:
       - dependency-name: "*keycloak/keycloak"
       - dependency-name: "caddy"
     open-pull-requests-limit: 5
+    groups:
+      keycloak:
+        group-by: dependency-name
+        patterns:
+          - "*keycloak/keycloak"
+      caddy:
+        group-by: dependency-name
+        patterns:
+          - "caddy"
     commit-message:
       prefix: "deps"
