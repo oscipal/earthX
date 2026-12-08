@@ -72,7 +72,7 @@ def test_an_address_the_policy_refuses_is_refused_before_a_path_exists() -> None
     with pytest.raises(AssetRejected):
         cog.asset_path("https://elsewhere.invalid/a.tif", policy(group_by_address=True), dataset_id="d", item_id="i",
                        asset="a", resolve=resolve)
-    with pytest.raises(AssetRejected) as raised:
+    with pytest.raises(AssetRejected):
         cog.asset_path(f"https://{A}/a.tif", policy(group_by_address=True), dataset_id="d", item_id="i", asset="a",
                        resolve=lambda host, port: ("10.0.0.7",))
     assert cog.source_address(path(A)) == SHARED
