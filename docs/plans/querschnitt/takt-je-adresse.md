@@ -1,6 +1,6 @@
 # Takt je Adresse in `gateway` (V7, A13 F13)
 
-**Stand:** 07.12.2026, **Fassung 4:** F1–F12 = 1 (Otto, 05.12.2026, §7a); Ausgangswert der Zählung in §6a; F13 = 1 (Otto, 07.12.2026, §7a, §7b). **Aufgabe:** `docs/go-live.md` V7; `docs/plans/anzeige/a13-wms-klick.md` §15.3 und §8.2a (F13 bestätigt, Otto 03.12.2026: eigene Aufgabe für alle Schritte, vor dem täglichen Harvest auf dem Server). **Stufe B**; dieser PR ist nur der Plan (kein Code). Draft-PR [#529](https://github.com/oscipal/earthX/pull/529).
+**Stand:** 07.12.2026, **Fassung 4:** F1–F12 = 1 (Otto, 05.12.2026, §7a); Ausgangswert der Zählung in §6a; F13 = 1 (Otto, 07.12.2026, §7a, §7b). **08.12.2026:** PR 1 (QS-1a) gebaut, Stand und Übergabe an PR 2 in §11; Fragen F14–F16 dort. **Aufgabe:** `docs/go-live.md` V7; `docs/plans/anzeige/a13-wms-klick.md` §15.3 und §8.2a (F13 bestätigt, Otto 03.12.2026: eigene Aufgabe für alle Schritte, vor dem täglichen Harvest auf dem Server). **Stufe B**; dieser PR ist nur der Plan (kein Code). Draft-PR [#529](https://github.com/oscipal/earthX/pull/529).
 
 **Grundlage:** `architekturplan.md` 3.1 (Modulgrenzen; `gateway` darf nichts Fachliches importieren); `adr/0002` (Sitzungen rufen keine Quelle ab; Tests mit Attrappen); `adr/0039` §8.4, §8.7 Punkt 7; `KLAERUNGEN.md` B8, B9, B13 (Nachtrag M5-36 zu `hosts.yaml`); `docs/plans/m6/m6-11-ausgehende-ip.md` §2, §7c (Q9, Tabelle der Dienste), §7a (Q7: IPv4 bevorzugt), §9 (Folgeaufgabe `worker`); `docs/plans/anzeige/a13-wms-klick.md` §15, §8.2a; M6-Plan §6 (M6-16); `docs/lokale-pruefung.md`. Code gelesen [P]: `backend/earthx/gateway/` (`client.py`, `checks.py`, `resolver.py`, `slots.py`, `pacer.py`, `coordinator.py`, `policy.py`), `backend/catalog/hosts.yaml`, `backend/earthx/catalog/source_hosts.py`, Migration `022_source_host.sql`, `backend/earthx/jobs/source_hosts.py`, `backend/earthx/discovery/{display_run,display_queue,display_load,source_gateway,cycle}.py`, `backend/earthx/readers/{mapimage,access}.py`, `backend/earthx/api/map_image_route.py`, `backend/earthx/logging.py`, `scripts/harvest-cycle.ps1`, `scripts/local-check.ps1`.
 
@@ -479,3 +479,45 @@ Nach meiner Lesart ja: Die Auflösung läuft durch `earthx.gateway.resolve_host`
 **Im Repo (P):** wie „Grundlage“.
 
 **Extern (S):** `apache/nutch` (`conf/nutch-default.xml`, `src/java/org/apache/nutch/fetcher/FetchItem.java`, `CHANGES.md`) und `scrapy/scrapy` (`docs/topics/settings.rst` Tag 2.13.0, `docs/news.rst`, `scrapy/core/downloader/__init__.py`, `scrapy/resolver.py`), `internetarchive/heritrix3` (`IPQueueAssignmentPolicy.java`, Wiki „Processor Settings“), je über GitHub gelesen am 05.12.2026 (Subagent `researcher`). NUTCH-1713 von Otto im Planungs-Chat geprüft (05.12.2026). **Nicht erreicht aus der Sitzung:** `issues.apache.org`, `docs.scrapy.org`; RFC 9309, RFC 3484/6724 und `gai.conf(5)` aus Vorwissen, nicht abgerufen.
+
+## 11. Umsetzung PR 1 (QS-1a, 08.12.2026)
+
+**Gebaut** (Draft-PR, Branch `claude/eloquent-feynman-rvv0w7`):
+
+| Teil | Datei | Stand |
+|---|---|---|
+| `Policy.group_by_address` (bool, sonst `ValueError`), `Policy.address_separate` (Hostnamen wie die Allowlist, mit Subdomains; IP, leer, Muster, `addr:…` und eine einzelne Zeichenkette abgelehnt), `Policy.groups_by_address(host)` | `gateway/policy.py` | gebaut |
+| Schlüssel `addr:<adresse>` in einer Schreibweise (`address_key`, `check_address_key`; Fehlertext ohne Wert); `HostCoordinator.report` mit `trigger` und `hosts` | `gateway/coordinator.py` | gebaut |
+| `AddressBusy` (Unterart von `HostResting`, `reason = "address_busy"`, `paused`), Text nennt nur den Host | `gateway/errors.py` | gebaut |
+| `ReadSlots.slot(host, address)` / `aslot(host, address)`: Platz je Adresse nach dem des Hosts, jede Anfrage mit der Grenze ihres Hosts; Warteschlange streng in Reihenfolge, eine Anfrage mit Grenze 1 wird nicht überholt (F11) | `gateway/slots.py` | gebaut |
+| `Gateway`: Plätze Host → Adresse (Prozess, dann Koordinator), Takt Host → Adresse je Versuch, `AddressBusy` über 60 s mit und ohne Koordinator, Bericht an die Adresse nach §3.4, `address_of(host)` (gibt einen Wert `AddressGroup` zurück, der vergleichbar ist und nichts von der Adresse ausgibt; `None` ohne Gruppe), Log-Felder `gateway_wait_ms` und `gateway_address_hosts` | `gateway/client.py` | gebaut |
+| Koordinator: Schlüssel `addr:` unverändert an die Funktionen von 022, Logzeilen `source address paused` / `source address answers again` mit `host` (auslösender Host), `address_hosts`, `pause_s`; Zeilen zu Plätzen einer Adresse nur mit `scope: address` | `catalog/source_hosts.py` | gebaut |
+| Hülle `_SharedTurns` reicht `trigger` und `hosts` weiter (sonst bräche die Kachelroute, sobald PR 2 dort gruppiert) | `api/map_image_route.py` | gebaut |
+| Nachtrag Schlüssel `addr:` | `catalog/migrations/README.md` | geschrieben |
+| Nachtrag nach F12 | `adr/0025` §6.2 | geschrieben |
+| Tests §5.1 | `tests/earthx/gateway/test_address_turns.py` (Attrappen), `tests/integration/test_source_addresses.py` (Postgres der Sitzung, eigene Hosts und Adresse je Test), Fangwerte in `tests/test_log_canaries.py` | grün; Gegenprobe ohne Gruppierung im Client: 18 Tests rot |
+
+**Umgesetzt nach Empfehlung, bitte bestätigen (F14, F15):** siehe unten. Ohne Gruppierung in der `Policy` ändert sich für keinen Aufrufer etwas; in `main` gruppiert nach PR 1 noch niemand.
+
+**Übergabe an PR 2 (QS-1b):**
+
+- Politiken `display_policy`, `map_image_policy`, `link_policy`, `file_policy` setzen `group_by_address=True` und `address_separate` = Hosts mit eigener Zeile in `hosts.yaml` ∪ Liste `address_separate` aus `hosts.yaml` (Lader in `catalog/hosts.py`).
+- Planung je Adresse mit `Gateway.address_of(host)`: gleiche Werte heißen gleiche Adresse; `None` heißt eigene Gruppe. Der Wert darf in keine Ausgabe (`display.json`, `anzeige.md`, `linkcheck.json`); der Fangwert-Test bekommt diese Dateien in PR 2.
+- `AddressBusy` fangen, bevor `HostResting` gefangen wird (sonst ruht der Host für den Lauf): Ergebnis `address_busy`, zählt nie für den Schutz je Host oder Profil und verbraucht keinen Versuch (§3.6). `paused=True` heißt: die Adresse ist nach Fehlern pausiert, ebenfalls `address_busy`.
+- Log-Felder: `gateway_wait_ms` (ganze ms, Wartezeit auf Plätze und Takte; die Plätze zählen beim ersten Versuch eines Schritts) und `gateway_address_hosts` (Hosts auf der Adresse, die **dieser Prozess** bisher gesehen hat, über alle Gateways; `null` ohne Gruppe). Die Zählung §6 bleibt unverändert.
+- F13 = 1 (1 s für die Prüfung der Kacheln in `display_policy`), Infoseite, `KLAERUNGEN.md` B13, `go-live.md` V7, M6-11 §9, `adr/0039` §8.4 laut §9.
+- Andere Implementierungen von `HostCoordinator`, die eine gruppierende `Policy` bekommen, müssen `report(..., trigger=, hosts=)` annehmen (heute nur `PostgresHostCoordinator` und `_SharedTurns`).
+
+**F14 — Zählt ein TLS-Fehler für den Unterbrecher der Adresse?** (§3.4 nennt „keine Verbindung“; ein TLS-Fehler ist eine Verbindung, deren Zertifikat oder Protokoll für **einen** Namen nicht passt)
+1. Nein, nur für den Host (so umgesetzt) **(Empfehlung)**: Ein Zertifikat gehört zu einem Namen; eine Site mit abgelaufenem Zertifikat soll ihre Nachbarn nicht pausieren.
+2. Ja, wie jede Transportstörung.
+
+**F15 — Was macht ein `500` mit dem Unterbrecher der Adresse?** (§3.4: „zählt nur für den Host“)
+1. Weder zählen noch zurücksetzen: die Adresse wird für diesen Versuch nicht gefragt (so umgesetzt) **(Empfehlung)**: strenger, weil Zeitüberschreitungen anderer Hosts dazwischen weiterzählen.
+2. Als Erfolg der Adresse, der ihre Fehlerfolge zurücksetzt (der Server hat geantwortet).
+
+**F16 — Wer gibt im `tiler` die Adresse an `ReadSlots` (direkte Rasterblöcke über GDAL, A14)?** `ReadSlots` kann es seit PR 1 (F11); `readers.limits.read_slot` und `CogReader` kennen nur den Host, und GDAL löst selbst auf. §4 weist das Durchreichen keinem PR zu.
+1. PR 2: `read_slot` nimmt die Adresse aus der Prüfung (`check_url` in `cog.asset_path`) mit, wo die `Policy` des Prozesses gruppiert; die Regel „kein zweiter Platz derselben Adresse im selben Kontext“ wie bei Hosts **(Empfehlung)**
+2. Eigene Folgeaufgabe nach PR 2 (direkte Rasterblöcke bleiben bis dahin je Host)
+3. Nicht nötig, weil die Politik dieses Wegs nicht gruppiert wird (dann bleibt F11 ohne Aufrufer)
+
