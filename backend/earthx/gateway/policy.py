@@ -192,8 +192,18 @@ class Policy:
     # unless the process sets EARTHX_GATEWAY_LOG_PATHS=on; a path names a scene or a map tile, which tells where
     # someone looks (A3 plan §5). A map image's or vector source's gateway says off whatever the process says.
     log_paths: bool = field(default_factory=log_paths_from_env)
+    # Takt je Adresse (docs/plans/querschnitt/takt-je-adresse.md §3.1, §3.3): a request to a grouped host also takes a
+    # place and a turn of the address it connects to, with the host's own cap and interval. Off unless a caller of
+    # listed hosts sets it; hosts in ``address_separate`` (and their subdomains) are never grouped.
+    group_by_address: bool = False
+    address_separate: frozenset[str] = frozenset()
 
     def __post_init__(self) -> None:
+        if not isinstance(self.group_by_address, bool):
+            raise ValueError("group_by_address is True or False")
+        if isinstance(self.address_separate, str):
+            raise ValueError("address_separate is a set of host names, not one string")
+        object.__setattr__(self, "address_separate", frozenset(normalize_host(h) for h in self.address_separate))
         object.__setattr__(self, "allowed_hosts", frozenset(normalize_host(h) for h in self.allowed_hosts))
         check_user_agent(self.user_agent)
         object.__setattr__(self, "min_interval_s", _check_interval(self.min_interval_s))
@@ -249,6 +259,13 @@ class Policy:
         if not prefixes or any(segment in (".", "..") for segment in path.split("/")):
             return False
         return any(path.startswith(prefix) for prefix in prefixes)
+
+    def groups_by_address(self, host: str) -> bool:
+        """Whether a request to ``host`` also keeps the turn and places of its address: the policy groups, and the
+        host is neither in ``address_separate`` nor a subdomain of one there."""
+        return self.group_by_address and not any(
+            host == separate or host.endswith("." + separate) for separate in self.address_separate
+        )
 
     def allows_host(self, host: str) -> bool:
         """True for the host itself and for its real subdomains, nothing else."""

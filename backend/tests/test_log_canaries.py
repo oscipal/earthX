@@ -21,7 +21,7 @@ import httpx
 import pytest
 from starlette.testclient import TestClient
 
-from earthx.gateway import LOG_PATHS_ENV, Gateway, Policy, day_key
+from earthx.gateway import LOG_PATHS_ENV, Gateway, GatewayError, Policy, address_key, day_key
 from earthx.logging import REQUEST_ID_HEADER, JsonFormatter
 from tests.earthx.adapters.conftest import NOMINATIM_POLICY, load_nominatim
 from tests.earthx.adapters.test_nominatim import BASE_URL, FakeRateSlot
@@ -155,6 +155,42 @@ def test_a_place_search_logs_no_search_text(lines: list[str], monkeypatch: pytes
     assert CANARY.search(str(seen[0].url)), "the search text did reach the source"
     assert [line for line in lines if '"gateway_query_sha"' in line]
     assert not _caught(lines)
+
+
+def test_a_grouped_host_leaves_neither_its_address_nor_its_key_in_a_line_or_an_error(lines: list[str]) -> None:
+    """Takt je Adresse §3.8: the address of the stand-in and its key ``addr:…`` reach no log line and no error text,
+    whether the request is answered, times out or ends as ``AddressBusy``."""
+    address = "93.184.216.37"
+    hosts = [f"www.geoportal-{n}.example.invalid" for n in range(3)]
+    errors: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.headers["host"] == hosts[1]:
+            raise httpx.ConnectTimeout("slow", request=request)
+        return httpx.Response(200, content=b"x")
+
+    async def no_wait(seconds: float) -> None:
+        return None
+
+    async def fetch() -> None:
+        policy = Policy(allowed_hosts=frozenset(hosts), group_by_address=True, min_interval_s=40.0)
+        gateway = Gateway(policy, transport=httpx.MockTransport(handler), resolve=lambda host, port: (address,),
+                          sleep=no_wait, clock=lambda: 1000.0)
+        async with gateway:
+            assert address not in repr(gateway.address_of(hosts[0]))
+            for host in hosts:
+                try:
+                    await gateway.get(f"https://{host}/x", retry=False)
+                except GatewayError as error:
+                    kinds.append(type(error).__name__)
+                    errors.append(f"{error!s} {error!r}")
+
+    kinds: list[str] = []
+    asyncio.run(fetch())
+    assert kinds == ["UpstreamTimeout", "AddressBusy"]
+    assert len([line for line in lines if '"gateway request"' in line]) == 2
+    for text in lines + errors:
+        assert address not in text and address_key(address) not in text
 
 
 def _child_recipe(href: str) -> str:

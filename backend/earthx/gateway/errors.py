@@ -40,6 +40,24 @@ class HostResting(GatewayError):
         self.host = host
 
 
+class AddressBusy(HostResting):
+    """The turn of the address a grouped host connects to is more than a minute off (paused or booked), or the address
+    was paused while the request waited (``paused``) (Takt je Adresse §3.1, §3.6). This attempt was not sent; the host
+    does not rest, the request waits for the next run. Names the host and never the address."""
+
+    REASON = "address_busy"
+
+    def __init__(self, *, host: str, paused: bool = False) -> None:
+        GatewayError.__init__(
+            self,
+            f"{self.REASON}: the address of host {host!r} is "
+            + ("paused after repeated failures" if paused else "paused or booked for more than a minute"),
+        )
+        self.reason = self.REASON
+        self.host = host
+        self.paused = paused
+
+
 class AddressRejected(GatewayError):
     """The host does not resolve, or resolves to an address we must not connect to."""
 

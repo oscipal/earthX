@@ -167,8 +167,18 @@ class _SharedTurns:
     async def pause_left(self, host: str) -> float:
         return await (await self._current()).pause_left(host)
 
-    async def report(self, host: str, *, failed: bool, retry_after_s: float | None = None) -> None:
-        await (await self._current()).report(host, failed=failed, retry_after_s=retry_after_s)
+    async def report(
+        self,
+        host: str,
+        *,
+        failed: bool,
+        retry_after_s: float | None = None,
+        trigger: str | None = None,
+        hosts: int | None = None,
+    ) -> None:
+        await (await self._current()).report(
+            host, failed=failed, retry_after_s=retry_after_s, trigger=trigger, hosts=hosts
+        )
 
     @asynccontextmanager
     async def place(self, host: str, cap: int) -> AsyncIterator[int]:

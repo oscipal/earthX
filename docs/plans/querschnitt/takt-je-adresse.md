@@ -1,6 +1,6 @@
 # Takt je Adresse in `gateway` (V7, A13 F13)
 
-**Stand:** 07.12.2026, **Fassung 4:** F1–F12 = 1 (Otto, 05.12.2026, §7a); Ausgangswert der Zählung in §6a; F13 = 1 (Otto, 07.12.2026, §7a, §7b). **Aufgabe:** `docs/go-live.md` V7; `docs/plans/anzeige/a13-wms-klick.md` §15.3 und §8.2a (F13 bestätigt, Otto 03.12.2026: eigene Aufgabe für alle Schritte, vor dem täglichen Harvest auf dem Server). **Stufe B**; dieser PR ist nur der Plan (kein Code). Draft-PR [#529](https://github.com/oscipal/earthX/pull/529).
+**Stand:** 07.12.2026, **Fassung 4:** F1–F12 = 1 (Otto, 05.12.2026, §7a); Ausgangswert der Zählung in §6a; F13 = 1 (Otto, 07.12.2026, §7a, §7b). **08.12.2026:** PR 1 (QS-1a) gebaut, Stand und Übergabe an PR 2 in §11; F14–F18 = 1 (Otto, 08.12.2026, §7a), §3.1 nach F17 nachgeführt. **Aufgabe:** `docs/go-live.md` V7; `docs/plans/anzeige/a13-wms-klick.md` §15.3 und §8.2a (F13 bestätigt, Otto 03.12.2026: eigene Aufgabe für alle Schritte, vor dem täglichen Harvest auf dem Server). **Stufe B**; dieser PR ist nur der Plan (kein Code). Draft-PR [#529](https://github.com/oscipal/earthX/pull/529).
 
 **Grundlage:** `architekturplan.md` 3.1 (Modulgrenzen; `gateway` darf nichts Fachliches importieren); `adr/0002` (Sitzungen rufen keine Quelle ab; Tests mit Attrappen); `adr/0039` §8.4, §8.7 Punkt 7; `KLAERUNGEN.md` B8, B9, B13 (Nachtrag M5-36 zu `hosts.yaml`); `docs/plans/m6/m6-11-ausgehende-ip.md` §2, §7c (Q9, Tabelle der Dienste), §7a (Q7: IPv4 bevorzugt), §9 (Folgeaufgabe `worker`); `docs/plans/anzeige/a13-wms-klick.md` §15, §8.2a; M6-Plan §6 (M6-16); `docs/lokale-pruefung.md`. Code gelesen [P]: `backend/earthx/gateway/` (`client.py`, `checks.py`, `resolver.py`, `slots.py`, `pacer.py`, `coordinator.py`, `policy.py`), `backend/catalog/hosts.yaml`, `backend/earthx/catalog/source_hosts.py`, Migration `022_source_host.sql`, `backend/earthx/jobs/source_hosts.py`, `backend/earthx/discovery/{display_run,display_queue,display_load,source_gateway,cycle}.py`, `backend/earthx/readers/{mapimage,access}.py`, `backend/earthx/api/map_image_route.py`, `backend/earthx/logging.py`, `scripts/harvest-cycle.ps1`, `scripts/local-check.ps1`.
 
@@ -63,7 +63,8 @@ Belegstufen wie in `adr/0042`: **M** gemessen (hier nur Ottos Lauf aus A13 §8.2
 
 ### 3.1 Zwei Stufen: Host und Adresse
 
-- Eine Anfrage an einen gruppierten Host (§3.3) nimmt nacheinander: Platz des Hosts, Platz der Adresse, Takt des Hosts, Takt der Adresse. Sie gibt beide Plätze am Ende zurück, auch nach Fehler oder Abbruch.
+- Eine Anfrage an einen gruppierten Host (§3.3) nimmt nacheinander: Platz des Hosts, Platz der Adresse, dann je Versuch Takt der Adresse und Takt des Hosts. Sie gibt beide Plätze am Ende zurück, auch nach Fehler oder Abbruch.
+- **Takte (F17 = 1, Otto 08.12.2026; geändert gegenüber Fassung 4, die „Takt des Hosts, Takt der Adresse“ nannte):** Ein abgewarteter Takt gilt nur für den Moment, in dem er kommt. Musste die Anfrage auf den Takt der Adresse warten, nimmt sie den des Hosts danach; musste sie auf den des Hosts warten, nimmt sie den der Adresse neu, und so fort, bis einer nach dem Warten auf den anderen sofort frei ist. Höchstens 4 Runden und zusammen höchstens 120 s Warten; ein Takt, der das überschritte, wird nicht genommen, die Anfrage endet als `AddressBusy`. Ein aufgegebener Takt verfällt (nur langsamer). So gelten `Crawl-delay` und Pause des Hosts genau wie ohne Gruppe, und `AddressBusy` am Anfang kostet keinen Takt des Hosts. Ein Host ruht nur, wenn er selbst pausiert ist. Grund: Mit der Reihenfolge Host vor Adresse gingen zwei Anfragen, die zusammen auf eine belegte Adresse warteten, enger als `Crawl-delay` hinaus, und eine Pause des Hosts während des Wartens blieb ungesehen (Review von PR 1, §11).
 - Reihenfolge der Plätze fest (erst Host, dann Adresse), damit sich zwei Anfragen nie gegenseitig blockieren.
 - Alles, was eine Anfrage ist, zählt: `robots.txt`, jeder Schritt einer Weiterleitung, jede Wiederholung.
 - Der Takt der Adresse wird wie der des Hosts reserviert und außerhalb der Sperre abgewartet (`_space`). Liegt der Takt der Adresse mehr als `MAX_SHARED_WAIT_S` (60 s) entfernt, ruht nicht der Host, sondern die Anfrage endet mit **`AddressBusy`** (Unterart von `HostResting`, eigener Grund `address_busy`); siehe §3.6.
@@ -421,6 +422,7 @@ Nach meiner Lesart ja: Die Auflösung läuft durch `earthx.gateway.resolve_host`
 - **NUTCH-1713:** von Otto geprüft, in §2 eingetragen.
 - **Zählung:** Otto ließ den Block nach dem Harvest vom 06.12.2026 laufen; Zahlen in §6a.
 - **F13 = 1 (07.12.2026):** 1 s je Host und Adresse in allen Schritten des Harvest-Laufs für Hosts ohne eigene Zeile in `hosts.yaml` (neu nur für die Prüfung der Kacheln); die Kachelroute der Nutzer bleibt ohne Abstand, mit 2 Plätzen je Adresse. Umsetzung in PR 2; Budget unverändert (§7b.2).
+- **F14–F18 (08.12.2026, zu PR 1, §11):** F14 = 1 (TLS-Fehler nur für den Host), F15 = 1 (`500` weder zählen noch zurücksetzen), F16 = 1 (Adresse im GDAL-Weg des `tiler`, in PR 2 / QS-1b), F17 = 1 (erst Takt der Adresse, dann des Hosts, im Wechsel; §3.1 nachgeführt), F18 = 1 (Plätze bei gemischten Grenzen in PR 2 beobachten, keine Änderung).
 
 ## 7b. F13: Rechnung und Stand der Technik
 
@@ -479,3 +481,63 @@ Nach meiner Lesart ja: Die Auflösung läuft durch `earthx.gateway.resolve_host`
 **Im Repo (P):** wie „Grundlage“.
 
 **Extern (S):** `apache/nutch` (`conf/nutch-default.xml`, `src/java/org/apache/nutch/fetcher/FetchItem.java`, `CHANGES.md`) und `scrapy/scrapy` (`docs/topics/settings.rst` Tag 2.13.0, `docs/news.rst`, `scrapy/core/downloader/__init__.py`, `scrapy/resolver.py`), `internetarchive/heritrix3` (`IPQueueAssignmentPolicy.java`, Wiki „Processor Settings“), je über GitHub gelesen am 05.12.2026 (Subagent `researcher`). NUTCH-1713 von Otto im Planungs-Chat geprüft (05.12.2026). **Nicht erreicht aus der Sitzung:** `issues.apache.org`, `docs.scrapy.org`; RFC 9309, RFC 3484/6724 und `gai.conf(5)` aus Vorwissen, nicht abgerufen.
+
+## 11. Umsetzung PR 1 (QS-1a, 08.12.2026)
+
+**Gebaut** (Draft-PR [#543](https://github.com/oscipal/earthX/pull/543), Branch `claude/eloquent-feynman-rvv0w7`):
+
+| Teil | Datei | Stand |
+|---|---|---|
+| `Policy.group_by_address` (bool, sonst `ValueError`), `Policy.address_separate` (Hostnamen wie die Allowlist, mit Subdomains; IP, leer, Muster, `addr:…` und eine einzelne Zeichenkette abgelehnt), `Policy.groups_by_address(host)` | `gateway/policy.py` | gebaut |
+| Schlüssel `addr:<adresse>` in einer Schreibweise (`address_key`, `check_address_key`; Fehlertext ohne Wert); `HostCoordinator.report` mit `trigger` und `hosts` | `gateway/coordinator.py` | gebaut |
+| `AddressBusy` (Unterart von `HostResting`, `reason = "address_busy"`, `paused`), Text nennt nur den Host | `gateway/errors.py` | gebaut |
+| `ReadSlots.slot(host, address)` / `aslot(host, address)`: Platz je Adresse nach dem des Hosts, jede Anfrage mit der Grenze ihres Hosts; Warteschlange streng in Reihenfolge, eine Anfrage mit Grenze 1 wird nicht überholt (F11) | `gateway/slots.py` | gebaut |
+| `Gateway`: Plätze Host → Adresse (Prozess, dann Koordinator), Takte je Versuch erst Adresse, dann Host, im Wechsel neu genommen, bis einer nach dem Warten auf den anderen sofort frei ist (F17), `AddressBusy` über 60 s mit und ohne Koordinator und nach 4 Runden, Bericht an die Adresse nach §3.4, `address_of(host)` (gibt einen Wert `AddressGroup` zurück, der vergleichbar ist und nichts von der Adresse ausgibt; `None` ohne Gruppe), Log-Felder `gateway_wait_ms` und `gateway_address_hosts` | `gateway/client.py` | gebaut |
+| Koordinator: Schlüssel `addr:` unverändert an die Funktionen von 022, Logzeilen `source address paused` / `source address answers again` mit `host` (auslösender Host), `address_hosts`, `pause_s`; Zeilen zu Plätzen einer Adresse nur mit `scope: address` | `catalog/source_hosts.py` | gebaut |
+| Hülle `_SharedTurns` reicht `trigger` und `hosts` weiter (sonst bräche die Kachelroute, sobald PR 2 dort gruppiert) | `api/map_image_route.py` | gebaut |
+| Nachtrag Schlüssel `addr:` | `catalog/migrations/README.md` | geschrieben |
+| Nachtrag nach F12 | `adr/0025` §6.2 | geschrieben |
+| Tests §5.1 | `tests/earthx/gateway/test_address_turns.py` (Attrappen, virtuelle Zeit für zwei gleichzeitige Anfragen), `tests/integration/test_source_addresses.py` (Postgres der Sitzung, eigene Hosts und Adresse je Test), Fangwerte in `tests/test_log_canaries.py` | grün; Gegenprobe ohne Gruppierung im Client: 18 Tests rot; mit der Reihenfolge aus §3.1 in Fassung 4 (Host, dann Adresse, einmal): 4 Tests rot, darunter `Crawl-delay` und Pause des Hosts |
+
+**Antworten Otto (08.12.2026):** F14–F18 jeweils 1 (§7a); F14, F15 und F17 waren schon so umgesetzt, F16 und F18 gehören zu PR 2. Ohne Gruppierung in der `Policy` ändert sich für keinen Aufrufer etwas; in `main` gruppiert nach PR 1 noch niemand.
+
+**Befund aus dem Review (`reviewer`, 08.12.2026), Abweichung von §3.1 in Fassung 4 (mit F17 = 1 angenommen, §3.1 nachgeführt):** Mit der Reihenfolge „Takt des Hosts, dann Takt der Adresse“ gilt der Takt des Hosts für den Moment seiner Reservierung, gesendet wird aber erst nach dem Warten auf die Adresse. Zwei Anfragen an einen Host mit `Crawl-delay` 5 s, die beide auf eine belegte Adresse warten, gingen dann 1 s auseinander hinaus; eine Pause des Hosts, die während des Wartens auf die Adresse beginnt, würde nicht gesehen. Beides lockert eine Grenze des Anbieters und widerspricht §3.9. Umgesetzt ist deshalb F17 Option 1. Ohne Koordinator und ohne `Retry-After` gibt es weiterhin keinen Unterbrecher je Adresse (wie beim Host); „`Retry-After` schiebt beide“ gilt mit Koordinator. Antworten `4xx` (auch `421`) gelten der Adresse als Erfolg und setzen ihre Fehlerfolge zurück, wie beim Host.
+
+**Übergabe an PR 2 (QS-1b):**
+
+- Politiken `display_policy`, `map_image_policy`, `link_policy`, `file_policy` setzen `group_by_address=True` und `address_separate` = Hosts mit eigener Zeile in `hosts.yaml` ∪ Liste `address_separate` aus `hosts.yaml` (Lader in `catalog/hosts.py`).
+- Planung je Adresse mit `Gateway.address_of(host)`: gleiche Werte heißen gleiche Adresse; `None` heißt eigene Gruppe. Der Wert darf in keine Ausgabe (`display.json`, `anzeige.md`, `linkcheck.json`); der Fangwert-Test bekommt diese Dateien in PR 2.
+- `AddressBusy` fangen, bevor `HostResting` gefangen wird (sonst ruht der Host für den Lauf): Ergebnis `address_busy`, zählt nie für den Schutz je Host oder Profil und verbraucht keinen Versuch (§3.6). `paused=True` heißt nur, dass die Pause der Adresse während des Wartens begann; eine schon laufende Pause zeigt sich als Takt über 60 s (`paused=False`). Beides ist `address_busy`.
+- Log-Felder: `gateway_wait_ms` (ganze ms, Wartezeit auf Plätze und Takte; die Plätze zählen beim ersten Versuch eines Schritts) und `gateway_address_hosts` (Hosts auf der Adresse, die **dieser Prozess** bisher gesehen hat, über alle Gateways; `null` ohne Gruppe). Die Zählung §6 bleibt unverändert.
+- F16 = 1: Adresse im GDAL-Weg des `tiler` an `ReadSlots` geben, wie in F16 Option 1 beschrieben.
+- F18 = 1: Warten der Probe auf einen Platz der Adresse neben der Kachelroute beobachten; Änderung nur nach neuer Frage.
+- F13 = 1 (1 s für die Prüfung der Kacheln in `display_policy`), Infoseite, `KLAERUNGEN.md` B13, `go-live.md` V7, M6-11 §9, `adr/0039` §8.4 laut §9.
+- Andere Implementierungen von `HostCoordinator`, die eine gruppierende `Policy` bekommen, müssen `report(..., trigger=, hosts=)` annehmen (heute nur `PostgresHostCoordinator` und `_SharedTurns`).
+- `AddressGroup` verbirgt die Adresse in `repr` und `str`, nicht in `dataclasses.asdict`, `vars` oder `pickle`: nie in eine Ausgabe geben.
+- Offen, nicht Teil dieser Aufgabe: `AddressRejected` (Host löst nicht oder auf eine nicht öffentliche Adresse auf) nennt die Adresse im Fehlertext, seit vor PR 1; `address_of` kann ihn werfen. Ein Aufrufer, der den Text in einen Bericht schreibt, muss das vermeiden; eine Änderung von `errors.py` dazu wäre eine eigene Aufgabe zu M6-16.
+
+Die Fragen F14–F18 sind beantwortet (§7a, jeweils Option 1).
+
+**F14 — Zählt ein TLS-Fehler für den Unterbrecher der Adresse?** (§3.4 nennt „keine Verbindung“; ein TLS-Fehler ist eine Verbindung, deren Zertifikat oder Protokoll für **einen** Namen nicht passt)
+1. Nein, nur für den Host (so umgesetzt) **(Empfehlung)**: Ein Zertifikat gehört zu einem Namen; eine Site mit abgelaufenem Zertifikat soll ihre Nachbarn nicht pausieren.
+2. Ja, wie jede Transportstörung.
+
+**F15 — Was macht ein `500` mit dem Unterbrecher der Adresse?** (§3.4: „zählt nur für den Host“)
+1. Weder zählen noch zurücksetzen: die Adresse wird für diesen Versuch nicht gefragt (so umgesetzt) **(Empfehlung)**: strenger, weil Zeitüberschreitungen anderer Hosts dazwischen weiterzählen.
+2. Als Erfolg der Adresse, der ihre Fehlerfolge zurücksetzt (der Server hat geantwortet).
+
+**F16 — Wer gibt im `tiler` die Adresse an `ReadSlots` (direkte Rasterblöcke über GDAL, A14)?** `ReadSlots` kann es seit PR 1 (F11); `readers.limits.read_slot` und `CogReader` kennen nur den Host, und GDAL löst selbst auf. §4 weist das Durchreichen keinem PR zu.
+1. PR 2: `read_slot` nimmt die Adresse aus der Prüfung (`check_url` in `cog.asset_path`) mit, wo die `Policy` des Prozesses gruppiert; die Regel „kein zweiter Platz derselben Adresse im selben Kontext“ wie bei Hosts; wo mehrere Plätze in einem Block genommen werden (`read_slots`, `api/pass_filter.py`), erst alle Hosts, dann alle Adressen, sortiert, sonst warten zwei Anfragen aufeinander **(Empfehlung)**
+2. Eigene Folgeaufgabe nach PR 2 (direkte Rasterblöcke bleiben bis dahin je Host)
+3. Nicht nötig, weil die Politik dieses Wegs nicht gruppiert wird (dann bleibt F11 ohne Aufrufer)
+
+**F17 — Reihenfolge der Takte (Abweichung von §3.1, aus dem Review)?**
+1. Erst der Takt der Adresse, dann der des Hosts; musste die Anfrage auf den einen warten, wird der andere neu genommen, bis einer sofort frei ist. Höchstens 4 Runden und zusammen höchstens 120 s Warten (so lange wie vorher Takt und Restpause eines Hosts); ein Takt, der das überschritte, wird nicht genommen, die Anfrage endet als `AddressBusy`. Ein Host ruht nur, wenn er selbst pausiert ist; ein bloß voller Takt des Hosts hinter einer belegten Adresse ist `address_busy`. Ein so aufgegebener Takt verfällt (nur langsamer, auch für die Nachbarn auf der Adresse; ein Host mit `Crawl-delay` und mehreren Anfragen zugleich endet daher öfter als `address_busy`, PR 2 plant mit einer Anfrage je Host zugleich in der Probe). `Crawl-delay` und Pause des Hosts gelten genau wie heute, `AddressBusy` am Anfang kostet keinen Takt des Hosts (so umgesetzt) **(Empfehlung)**
+2. Reihenfolge aus §3.1 und danach den Zeiger des Hosts auf „Start + max(Abstand, `Crawl-delay`)“ schieben und die Pause des Hosts erneut prüfen; mit Koordinator braucht das eine neue Funktion in einer Migration
+3. Reihenfolge aus §3.1 ohne Ausgleich (lockert `Crawl-delay` und Unterbrecher je Host unter Last; nicht zulässig nach §3.9)
+
+**F18 — Plätze einer Adresse in Postgres bei gemischten Grenzen (für PR 2)?** `earthx_source_acquire` vergibt den niedrigsten freien Platz. Eine Anfrage mit Grenze 1 (Probe) braucht Platz 1, eine mit Grenze 2 (Kachelroute) nimmt ihn zuerst, und das Fragen nach einem Platz hat keine Reihenfolge; die Probe kann an einer Adresse, an der auch Kacheln laufen, lange warten. Im Prozess (`ReadSlots`) wird sie dagegen nicht überholt. Wirkt erst, wenn PR 2 beide Wege gruppiert.
+1. In PR 2 beobachten: Das Warten auf einen Platz bleibt ohne Frist wie beim Host; die Probe läuft im Harvest, die Kachelroute bei Nutzern, sie treffen sich selten **(Empfehlung)**
+2. Neue Migration: Grenze n vergibt die Plätze von n abwärts, so dass Platz 1 zuletzt belegt wird
+3. Frist für das Warten auf einen Platz der Adresse, danach `AddressBusy` (Änderung in `catalog/source_hosts.py`, ohne Migration)
+

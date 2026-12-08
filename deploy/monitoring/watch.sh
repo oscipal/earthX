@@ -5,7 +5,7 @@
 #
 # Checks the platform and the host and reports on two heartbeats of the external service: `watch_critical`
 # (services, disk, data checksums, RAID and SMART, certificate, deploy) and `watch_warning` (pending reboot, schedule,
-# inodes, a lock held long). Each gets its own signal on every run, the critical one first: `ok` when its class has no
+# inodes, a lock held long, a failed earthx-* unit). Each gets its own signal on every run, the critical one first: `ok` when its class has no
 # finding, `fail` with one line per finding otherwise, so a critical finding never waits behind an open warning.
 # When the critical `fail` does not reach the service, the lines go straight to ntfy.sh, at most once an hour (P11).
 # Run by earthx-watch.timer every 5 minutes as earthx; by hand: sudo -u earthx earthx-watch.
@@ -308,6 +308,20 @@ if [ -n "${settings[EARTHX_SMTP_HOST]-}" ]; then
   else
     ok "mail: the firewall allows $allowed address(es) of the relay and $resolvers resolver(s)"
   fi
+fi
+
+# --- failed units (M6-25): a timer of earthx that ended in failure ----------------------------------------------------
+# A prune, a backup or a harvest run that failed leaves its unit `failed` until it runs well again or someone resets
+# it (`systemctl reset-failed <unit>`, docs/betrieb.md §13). A warning, one line with the name of the unit only.
+if units=$(systemctl list-units --state=failed --plain --no-legend --no-pager 'earthx-*' 2>/dev/null); then
+  failed=$(awk '$1 ~ /^earthx-[A-Za-z0-9_.@:-]+$/ { print $1 }' <<<"$units" | sort -u)
+  if [ -n "$failed" ]; then
+    while IFS= read -r unit; do warn "unit $unit: failed"; done <<<"$failed"
+  else
+    ok "units: no earthx unit failed"
+  fi
+else
+  warn "units: systemctl not reachable"
 fi
 
 # --- pending reboot (M6-05 §3.6) ------------------------------------------------------------------------------------
