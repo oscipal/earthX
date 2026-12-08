@@ -237,6 +237,14 @@ Unter `locked` und `public` bleibt alles wie heute (die Basic Auth am Proxy sch�
 
 A3 = 1 mit Einschränkung (Otto, 08.12.2026): Der Schalter kennt nur die Stufen `locked` (wie heute) und `accounts`. `public` baut M6-12 Teil B; es startet erst mit gesetzten Rechtstexten. PR 2: `deploy/proxy/access-locked.caddy`, `access-accounts.caddy` (keine Basic Auth vor `/processing`, `/aoi/upload` und `/auth/`); `Caddyfile` mit `import access-{$EARTHX_ACCESS}.caddy`; `check.sh` prüft beide; `check-secrets.sh` lehnt jeden anderen Wert ab.
 
+### 4.4a Ausgang von `api` auf Port 587 (I15, Otto 08.12.2026)
+
+Seit PR 1 hängt `api` im Netz `auth` und hat ihren normalen Weg nach außen; dass `identity.mailer` nur das Relay erreicht, sichern bisher nur `.importlinter` (`smtp-only-in-identity-mailer`) und die Tests. PR 2 begrenzt Ziele auf TCP 587 aus dem Container `api` per Firewall auf die Adressen von `EARTHX_SMTP_HOST`, mit derselben Liste und Nachführung wie für Keycloak (I13, `docs/betrieb.md` Ausgang nur zum Relay): eigene Regeln in der Kette aus `DOCKER-USER`, aufgelöst beim Start von Docker und alle 15 min durch denselben Timer, neue Freigaben zuerst, alte danach; leerer oder nicht auflösbarer Host → kein Ziel auf 587. Anderer Verkehr von `api` bleibt unberührt. Tests wie bei Keycloak (`test_deploy_auth.py`: Regeln, Reihenfolge, leerer Host, kein Host oder keine Adresse im Lauf); Handbuch-Prüfung in `docs/betrieb.md` ergänzt.
+
+### 4.4b Login-Vorgänge in jeder Runde löschen (Otto 08.12.2026)
+
+PR 1: Ein Login-Vorgang (`identity.login`) gilt 10 min (`LOGIN_LIFETIME`); `take_login` löscht ihn beim Rückweg und lehnt einen abgelaufenen ab. Ein nie abgeschlossener Vorgang bleibt aber bis zur Tagesrunde liegen (`store.expire`, §3.7). PR 2 löscht abgelaufene Login-Vorgänge in jeder 5-Minuten-Runde (eigene Abfrage in `store`, aus `sweep.notices` bzw. einem eigenen Schritt der Runde), sodass ein nicht abgeschlossener Login spätestens nach 15 min weg ist. Test: Login anlegen, Uhr über die Frist, eine Runde ohne Tagesteil → Zeile weg, ein nicht abgelaufener Vorgang bleibt; Zählwert in der Logzeile der Runde.
+
 ### 4.5 Dateien
 
 `backend/earthx/jobs/` (`submit.py`, `queue.py`, `permalinks.py`, `bundles.py`, `cleanup.py`, neu `limits.py`), Migration `052_job_owner.sql` (+ `down/`), `backend/earthx/api/processing_route.py`, `aoi_upload_route.py`, `account_route.py` (Export, Verbrauch in `GET /account`), `account_sweep.py` (Schritt 2 des Löschwegs), Proxy nach §4.4, Tests §5, `docs/betrieb.md` (Werte ändern), Nachträge.
@@ -638,7 +646,7 @@ Antwort je Frage mit der Nummer genügt („A1 = 1“). Empfehlung jeweils als e
 |---|---|---|
 | A1 | 1: zwei PRs wie §2 | §2 |
 | A2 | 1: `PyJWT[crypto]`, nur `jwt.decode` mit `["RS256"]`, Schlüssel über `idp_client` | `identity/oidc.py`, `requirements.txt` |
-| A3 | 1 mit Einschränkung: Der Schalter am Proxy kennt nur die Stufen **gesperrt** und `accounts`; `public` baut M6-12 Teil B, das erst mit gesetzten Rechtstexten startet. Otto schrieb „closed“; gelesen als die gesperrte Stufe, die in M6-12 und `adr/0043` `locked` heißt (Name bleibt `locked`, Rückfrage im PR) | §3.5, §4.4 (PR 2) |
+| A3 | 1 mit Einschränkung: Der Schalter am Proxy kennt nur die Stufen **gesperrt** und `accounts`; `public` baut M6-12 Teil B, das erst mit gesetzten Rechtstexten startet. Otto schrieb „closed“; gelesen als die gesperrte Stufe, die in M6-12 und `adr/0043` `locked` heißt (Name bleibt `locked`, Rückfrage im PR); **bestätigt: `locked` (Otto, 08.12.2026)** | §3.5, §4.4 (PR 2) |
 | A4 | 1: eigener Block `/account` im `Caddyfile` wie `/health` | `Caddyfile`, `test_proxy.py` |
 | A5 | 1: Rolle `earthx_identity`, S24 `identity/db_password`, eigene `pgpass` nur für `api` | Migration 051, `deploy/identity/db.sh`, Compose |
 | A6 | 1: Liste **und** Realm-Rolle | `identity/oidc.py`, Realm-Mapper |
