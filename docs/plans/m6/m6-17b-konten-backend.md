@@ -169,7 +169,7 @@ Dazu: Pfad `/account/callback?code=…&state=…` im Access-Log ohne Query (Snip
 Nach K5 (M6-17a): Datei und `kcadm`-Schritt im selben PR, im Handbuch §4.2.
 
 - **Rolle `operator` im Token** (A6): Mapper „realm roles“ nur für `earthx-api`, Claim im `id_token`.
-- **Ereignis `UPDATE_EMAIL`** (A8 = 1): `eventsEnabled: true`, `enabledEventTypes: ["UPDATE_EMAIL"]`, `eventsExpiration` 7 Tage, Listener weiter leer; Ereignisse tragen laut Keycloak die IP des Absenders, hier die des Proxys (Caddy entfernt `X-Forwarded-For` für `/auth/`, M6-17a §3.3) [P\*, A].
+- **Ereignis `UPDATE_EMAIL`** (A8 = 1): `eventsEnabled: true`, `enabledEventTypes: ["UPDATE_EMAIL"]`, `eventsExpiration` 7 Tage, Listener weiter leer; Ereignisse tragen laut Keycloak die IP des Absenders, hier die des Proxys (Caddy entfernt `X-Forwarded-For` für `/auth/`, M6-17a §3.3) [P\*, A]. Die Details eines Ereignisses enthalten laut Probe vom 08.12.2026 außer `previous_email` und `updated_email` auch `previous_username`, `updated_username`, `token_id`, `code_id`, `redirect_uri` und weitere Angaben des Ablaufs [M]. `identity` liest davon nur `previous_email` und `updated_email` (`identity/admin.py`, `email_changes`; `updated_email` nur zum Vergleich im Speicher) und vom Ereignis selbst `id`, `userId` und `time`, nur als Schlüssel gegen doppelte Mails, gespeichert als SHA-256 in `identity.notice`. Nichts davon kommt in ein Log oder eine Tabelle im Klartext. Das ganze Ereignis samt Details löscht Keycloak nach `eventsExpiration` (7 Tage) selbst; Admin-Ereignisse sind aus.
 - **Konto-Konsole** (A7): bleibt im Realm, wird nicht verlinkt; der Proxy antwortet für `/auth/realms/earthx/account/*` mit `404`.
 - **Blacklist** (A9): `xato-net-1000000-min12.txt`.
 - **Dienstkonto** `earthx-admin-api`: `manage-users`, `view-users`, `view-events`; nichts sonst.
@@ -516,6 +516,8 @@ Write-Host 'Probe beendet: alles ok.'
 ```
 <!-- /local-check -->
 
+**Ergebnis der Probe (Otto, 08.12.2026, Stand `45c80367`):** alle drei Teile grün, kein FEHLER. C1 ja; C2 falsches Passwort abgewiesen, dann angemeldet; C3 erstes Feld leer, eine Mail an die neue Adresse; den Link der Mail im zweiten Tab geöffnet zeigte Keycloak die Seite „email updated“ statt des `502` der Probe ohne `api` (der Link ist ein Aktions-Token und braucht die Sitzung des ersten Tabs nicht, erwartet); C4 ja, erst im zweiten Versuch (Handy über QR): der erste Versuch zeigte keinen Fehler, Teil 3 fand aber 0 Passkeys; C5 `404`; C6 Rückfrage, dann angemeldet, Passkey weg. Zusatz: „Forgot password?“ mit alter und neuer Adresse gibt nur eine Mail, an die neue (Teil 4: 3 Mails, keine an die alte). Teil 4: Ereignis `UPDATE_EMAIL` mit `previous_email` und `updated_email`, alle Fangwerte 0 Treffer, nichts übrig.
+
 **Rückgabe:** die Zeilen C1–C6 und die Ausgabe der Teile 1, 3 und 4 (ohne `logs.txt`, `docker.txt` und `passkey-url.txt`; die bleiben auf Ottos Rechner). „Grün“ heißt: kein `FEHLER`, C1–C6 wie erwartet.
 
 Vor „fertig“ laufen: die Tests der geänderten Module, `test_module_boundaries.py`, `test_release_workflow.py`, die Compose-Tests (`tests/compose/`), `ruff check backend`, `lint-imports --config .importlinter` (mit `PYTHONPATH=backend`), `shellcheck` 0.9.0 über geänderte Skripte; nie zwei Läufe gleichzeitig. Die volle Suite läuft in der CI.
@@ -549,6 +551,7 @@ Beide deutlich über dem Richtwert von 400 Zeilen (A1). Commits bleiben thematis
 
 ## 8. Offen, nicht in M6-17b
 
+- **Passkey wirklich gespeichert?** (Probe 08.12.2026, C4; Otto): Ein Versuch mit dem Handy über QR endete ohne Fehler, ohne dass Keycloak einen Passkey gespeichert hatte. M6-18: Nach dem Rücksprung aus `kc_action=webauthn-register-passwordless` zeigt die Oberfläche, ob ein neuer Passkey in der Liste aus `GET /account` steht, und sagt es sonst ausdrücklich; nie nur „fertig“.
 - **CSP für `/auth/`** (M6-17a F10): erzwungen mit M5-45 oder M6-18; keine Voraussetzung für `accounts`.
 - **Zustimmung zu den Nutzungsbedingungen** (T4): Felder und Route mit M6-18, wenn der Text steht (M6-12).
 - **Keys am Konto** (M5-45): Spalte Eigentümer, Prüfung „Sitzung und Gerätecookie“; baut auf der Sitzung aus PR 1.
