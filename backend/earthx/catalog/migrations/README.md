@@ -78,6 +78,12 @@ von `catalog-load`, gelesen von `api` je Seite.
 Verbindung im Autocommit. Die Regeln liegen als Funktionen `earthx_source_*` in derselben Datei (`CREATE OR REPLACE`),
 damit `catalog` und `jobs`, die kein gemeinsames Modul importieren dürfen, dieselben aufrufen. Änderungen an diesen
 Regeln kommen nur per neuer Migration (Otto, 16.11.2026).
+Nachtrag Takt je Adresse (`docs/plans/querschnitt/takt-je-adresse.md` §3.5, F5 = 1): Eine Zeile beider Tabellen nennt
+einen Host oder, als `addr:<adresse>`, eine Adresse, zu der Anfragen gruppierter Hosts verbinden; nie einen Datensatz
+oder eine AOI. Der Kommentar „never … an address“ in der Migration gilt damit nicht mehr; die Migration selbst bleibt
+unverändert (`test_migrations_stay_unchanged.py`), eine Migration nur für den Kommentar entfällt. Kein Hostname enthält
+`:`, also kann kein Schlüssel einer Adresse einem Host gleichen. Der Schlüssel steht nie in einem Log, einer Ausgabe oder
+einem Bericht.
 
 `023_source_account.sql` — die Funktion `earthx_source_account` aus M5-37 PR 2: Ein Pyramidenbau nimmt vor jeder Datei
 einen Zug; die Anfragen, die GDAL für die Datei stellte, verrechnet sie danach mit dem Zug des Hosts (wie

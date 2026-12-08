@@ -84,6 +84,13 @@ export interface EarthxHealth {
   last_passed_at?: string | null;
 }
 
+export interface KeyProvider {
+  id: string;
+  title: string;
+  fields: string[];
+  create_key_url: string;
+}
+
 export interface CollectionAccess {
   token_free_checked_at?: string | null;
   method?: string | null;
@@ -91,6 +98,12 @@ export interface CollectionAccess {
   // What reading the assets needs (`adr/0027` §6.1): `none` is anonymous; any other value makes the dataset a catalogue
   // entry with a link (W0). Every collection carries it since M5-13; a collection without it reads as `none`.
   account?: string | null;
+  // The identity service of an account source; with W3 the id of its provider in `providers.yaml` (`adr/0034` §8.1).
+  account_provider?: string | null;
+  // The ways beyond the link released for the dataset; only `W3`, the user's own key, is released (M5-44).
+  account_paths?: string[];
+  // With W3 only: what the lock and the form show (M5-44 plan R3 = 1).
+  provider?: KeyProvider;
   // How the source hands the data out, on a listed entry (M5-40, `adr/0027` §6.1 addendum): download, service, order,
   // on_request.
   delivery?: string | null;

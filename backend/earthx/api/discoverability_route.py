@@ -156,7 +156,7 @@ def build_router(
         config = entries.get(dataset_id) if _ID.fullmatch(dataset_id) else None
         if config is None:
             raise HTTPException(status_code=404)
-        collection = to_stac_collection(config)
+        collection = to_stac_collection(config, registry.key_provider(config))
         page_url = f"{public_base}/datasets/{dataset_id}" if public_base else None
         dataset = to_schema_org_dataset(
             collection,

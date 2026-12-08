@@ -54,18 +54,18 @@ def spy(monkeypatch: pytest.MonkeyPatch) -> Iterator[Spy]:
     seen = Spy()
     take, slot, aslot = ReadSlots._take_or_queue, ReadSlots.slot, ReadSlots.aslot
 
-    def counted(self, name, loop):
-        waiter = take(self, name, loop)
+    def counted(self, name, *rest):
+        waiter = take(self, name, *rest)
         seen.most = max(seen.most, self._hosts[name].held)
         return waiter
 
-    def in_thread(self, host):
+    def in_thread(self, host, *address):
         seen.sides.append("thread")
-        return slot(self, host)
+        return slot(self, host, *address)
 
-    def in_loop(self, host):
+    def in_loop(self, host, *address):
         seen.sides.append("loop")
-        return aslot(self, host)
+        return aslot(self, host, *address)
 
     monkeypatch.setattr(ReadSlots, "_take_or_queue", counted)
     monkeypatch.setattr(ReadSlots, "slot", in_thread)

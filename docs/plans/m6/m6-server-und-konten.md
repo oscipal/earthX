@@ -430,6 +430,8 @@ Spalten: **Stufe** nach Projektplan §1.2; **PRs** geschätzt [A]; **FE** = Fron
 
 Wie `adr/0034` §10, mit den Ergänzungen für M6 aus derselben Stelle: Sitzung an das Konto gebunden (beim ersten Login übernimmt das Konto die Zeilen der Sitzung, auf Bestätigung), Instanzschlüssel nach M6-15, Audit der Key-Nutzung (Zeitpunkt, Anbieter, nie Inhalt), Grenzen je Nutzer, Folgenabschätzung aus M6-14 vor dem ersten fremden Key. Messpunkte M1–M3 macht Otto vor M5-46 (`adr/0034` §14). Der Egress-Proxy mit Key-Hosts (`adr/0034` T8) hängt an F16.
 
+**Nachtrag 08.12.2026 (M5-44, `adr/0043` I7 = 1, R6 = 1 in `plans/m5/m5-44-registry-schloss.md`):** Die Übernahme der Sitzungszeilen beim ersten Login entfällt: Keys gibt es nur mit Konto, an Konto und Gerät gebunden (Bindung V1), keine anonymen Zeilen. Der Instanzschlüssel ist eine Datei unter den Secrets des Servers (I6 = 1). Neu vor M5-45: **M6-28**, Recherche der Key-Arten von CLMS und AWS (Requester Pays), Stufe C (Otto, 08.12.2026, R1 = 1).
+
 **Nachtrag 05.12.2026 (M6-17a F10 = 1, [#525](https://github.com/oscipal/earthX/pull/525)):** Die Seiten des IdP unter `/auth/` bekommen eine eigene CSP am Proxy: Hashes der festen Inline-Teile von Keycloak, `'unsafe-hashes'` für die festen Handler, ein überschriebenes `template.ftl` im Theme `earthx` für das Skript mit Wert je Sitzung; die Probe aus M6-17a misst die Hashes bei jedem Update. Frist nach `adr/0043` T17: erzwungen spätestens vor Stufe 3 (Öffnung), mit M5-45 oder M6-18, was zuerst kommt; keine Voraussetzung für Stufe 2 (`accounts`). Befund im Plan M6-17a §7a F10.
 
 ### M6-19 — API für Bänder mit gemessenem Look

@@ -1205,6 +1205,7 @@ Plan `docs/plans/m6/m6-09-ueberwachung.md`. Der Wächter `earthx-watch` läuft a
 | `hw: <n> event(s) since the last ack: …` | kritisch | `journalctl -t earthx-hw` (voller Text), §5; danach `sudo -u earthx earthx-watch ack hw` |
 | `cert: <n> days left`, `cert: not readable` | kritisch | `dc logs --tail 200 proxy` (ACME), DNS und CAA (M6-04) |
 | `deploy: last deploy ended …` | kritisch | §4.1; bleibt rot bis zum nächsten erfolgreichen Deploy |
+| `unit earthx-<name>.service: failed` (M6-25), `units: systemctl not reachable` | Warnung | `systemctl status <unit>` und `journalctl -u <unit> -n 50` (Ursache, z. B. Prune §14, Sicherung §12); die Warnung verschwindet, sobald die Unit wieder erfolgreich lief oder nach `sudo systemctl reset-failed <unit>`; nur der Name der Unit steht in der Meldung, Units ohne Präfix `earthx-` zählen nicht |
 | `reboot: pending for <n> days` | Warnung | eine Sperre hängt? `cat /proc/locks`, laufende Sicherung oder Harvest-Lauf; §3 |
 | `schedule: last health run <n> h ago` | Warnung | `dc logs --tail 100 harvester` (Takt, M5-24) |
 | `lock: held exclusively for <n> min` | Warnung | `release.sh status`, `last.log` (§4.1) |

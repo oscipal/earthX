@@ -16,7 +16,16 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 
-from earthx.catalog.registry import UNSCALED, DatasetConfig, FilterKind, LicenseInfo, class_key, doi_name
+from earthx.catalog.providers import KeyProvider
+from earthx.catalog.registry import (
+    UNSCALED,
+    AccountPath,
+    DatasetConfig,
+    FilterKind,
+    LicenseInfo,
+    class_key,
+    doi_name,
+)
 
 # STAC 1.0 for now, because that is what pgstac and Earth Search speak. The licence
 # value below is tied to it: STAC 1.1 dropped "proprietary" in favour of "other",
@@ -257,6 +266,15 @@ def _providers(config: DatasetConfig) -> list[dict[str, object]]:
     return published
 
 
+def _key_provider(provider: KeyProvider) -> dict[str, object]:
+    return {
+        "id": provider.provider_id,
+        "title": provider.title,
+        "fields": list(provider.fields),
+        "create_key_url": provider.create_key_url,
+    }
+
+
 def _links(config: DatasetConfig) -> list[dict[str, str]]:
     links = [{"rel": "license", "href": config.license.url, "title": config.license.name}]
     name = doi_name(config.doi)
@@ -265,12 +283,18 @@ def _links(config: DatasetConfig) -> list[dict[str, str]]:
     return links
 
 
-def to_stac_collection(config: DatasetConfig) -> dict[str, object]:
+def to_stac_collection(config: DatasetConfig, provider: KeyProvider | None = None) -> dict[str, object]:
     """Build the STAC Collection for a registry entry.
 
     Returns a plain dictionary, freshly built on every call: no caller can reach
-    back into the frozen entry through a shared list.
+    back into the frozen entry through a shared list. ``provider`` is the provider
+    whose key unlocks an entry with ``W3`` (``DatasetRegistry.key_provider``), and
+    ``None`` for every other entry.
     """
+    if (AccountPath.W3 in config.access.account_paths) != (provider is not None) or (
+        provider is not None and provider.provider_id != config.access.account_provider
+    ):
+        raise ValueError(f"{config.dataset_id}: the provider of its key goes with access.account_paths W3, and only there")
     scientific = _scientific(config)
     collection: dict[str, object] = {
         "type": "Collection",
@@ -337,6 +361,8 @@ def to_stac_collection(config: DatasetConfig) -> dict[str, object]:
             "account": config.access.account.value,
             "account_provider": config.access.account_provider,
             "account_paths": [path.value for path in config.access.account_paths],
+            # adr/0034 §8.3, M5-44 R3 = 1: what the lock and the form show; the key hosts and limits stay inside.
+            **({"provider": _key_provider(provider)} if provider is not None else {}),
         },
         # Mirrors and alternative formats are harvested from M5 on (architekturplan.md 7).
         "earthx:distributions": [],

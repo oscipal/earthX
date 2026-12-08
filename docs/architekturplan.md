@@ -45,6 +45,7 @@ Die Plattform besteht aus fünf Ebenen mit klaren Nahtstellen: **Discovery** (Qu
 - Keine dauerhafte Rohdatenhaltung; abgeleitete Produkte nur mit Ablaufdatum.
 - Vorerst nur token-freie Datenquellen.
 - Die fertige Plattform enthält nichts, was einen Token braucht; BIOMASS kommt darin nicht vor. Token-Logik (`auth.py`, MAAP-OIDC) wird nicht übernommen und nicht generalisiert.
+  - *Nachtrag M5-44 (08.12.2026, `adr/0034` §12):* Ausnahme wie `ENTSCHEIDUNGEN` §1/§3: Datensätze, die der Nutzer mit seinem eigenen Key freischaltet; Nachweis des Nutzers je Lesevorgang an GDAL, nie prozessweit. Die Plattform hat keinen eigenen Key.
 - `decomp.py` wird als Operator mit Quad-Pol-Capability übernommen, nie als allgemeine Funktion.
 - Zarr-Quellen bekommen `zarr_reader.py`, getrennt von `cog.py`; `DatasetConfig`-Registry in `datasets.py` mit `format`-Feld; Routen mit `dataset`-Argument.
 - Das `DataSourceAdapter`-Interface wird nicht vorab designt. Dieser Plan legt deshalb nur **Nahtstellen und Zuständigkeiten** fest, keine Methodensignaturen.
@@ -138,9 +139,9 @@ flowchart TB
 | `readers` | Formate: `cog.py`, `zarr_reader.py`, später virtuelle Stores | `gateway` |
 | `access` | Zugriffsauflösung (Asset → Reader und geprüfte Adresse, 6.1), Tiles, Quicklooks, Statistik, Download-Vermittlung | `readers`, `catalog` |
 | `processing` | Rezepte, Operator-Registry, Kostenmodell, Provenienz | `access`, `readers`, `catalog` |
-| `jobs` | Queue, Aufseher und Kindprozesse der Worker, Fortschritt, Abbruch, Ablauf, Ergebnisse | `processing`, `objectstore`; psycopg (Q4, `adr/0013`) |
+| `jobs` | Queue, Aufseher und Kindprozesse der Worker, Fortschritt, Abbruch, Ablauf, Ergebnisse | `processing`, `objectstore`; psycopg (Q4, `adr/0013`); `identity` nur für die Freigaben je Lauf (`adr/0034` F3, umgesetzt mit M5-48) |
 | `discovery` | Harvester, Normalisierung, Verifikation, Review | `adapters`, `catalog`, `gateway` |
-| `identity` | Konten, API-Keys, Quotas, Audit | — |
+| `identity` | Konten, API-Keys, Quotas, Audit; Keys der Nutzer für Quellen, an Konto und Gerät gebunden (`adr/0034`, `adr/0043` §7.2) | — |
 | `objectstore` | Zugang zum eigenen Objektspeicher: Upload, signierte URLs, Löschen, Prüfen der Ablaufregel; ein Endpunkt aus der Konfiguration (`adr/0015`) | nichts Fachliches |
 | `runner` | Lokaler Runner offline: Rezeptdatei lesen und prüfen, Hosts nennen, Kern ausführen, Ergebnis und Provenienz in einen lokalen Ordner schreiben (`adr/0016`) | `processing`; aus `catalog` nur `datasets` und `registry` (Hosts der Registry, F4); kein psycopg, kein `objectstore` |
 | `api` | HTTP-Routen, setzt alles zusammen | alle |
@@ -303,7 +304,7 @@ Jeder Datensatz ist eine STAC Collection, jede Szene ein STAC Item. Genutzte Ext
 | `earthx:capabilities` | Flags: ROI, Zeitraum, Band-Math, Interpolation erlaubt, Reprojektion (M4 R3, `adr/0014` F6; Methoden außer `nearest` brauchen zusätzlich Interpolation), ML geeignet, ... `time_range=False` (bisher nur der DEM) heißt: kein Datensatz mit Aufnahmeachse, ein gewählter Zeitraum ändert die Antwort nicht. Sowohl `/coverage` (M3-11c) als auch `/stac/search` (M3-12) verwerfen `datetime` dann vor jeder Anfrage und nennen das in `ignored_filters` der Antwort, statt den Filter still anzuwenden oder eine Suche wegen eines Zeitraums leer zu melden, der ohnehin nichts bedeutet |
 | `earthx:license_flags` | `commercial_use`, `derivatives`, `share_alike`, `attribution_required` + SPDX-Kennung |
 | `earthx:legal_status`, `earthx:legal_note` | Ob die Rechtslage geklärt ist (`cleared`/`unclear`, nur Otto setzt es); `unclear` ⇔ ID mit Präfix `proto-` (Prototyp-Quelle), dann ein Satz, was unklar ist, sonst `null`. Ohne Vorgabewert (B10; `adr/0024` R3, M5-13) |
-| `earthx:access` | token-frei geprüft am (`null` bei Konto-Quellen), Methode, CORS vorhanden; seit M5-13 `account` (`none`, `anonymous_token`, `free_account`, `requester_pays`), `account_provider` und `account_paths` (in M5 immer leer). Alles außer `none` ist höchstens Stufe „Katalogeintrag“ (`adr/0027` §6.1; `anonymous_token` bis zur Übernahme des Satzes aus `adr/0018` §12 in ENTSCHEIDUNGEN) |
+| `earthx:access` | token-frei geprüft am (`null` bei Konto-Quellen), Methode, CORS vorhanden; seit M5-13 `account` (`none`, `anonymous_token`, `free_account`, `requester_pays`), `account_provider` und `account_paths` (in M5 immer leer; *Nachtrag M5-44:* `W3` freigegeben nach `adr/0034` §8.1, dazu `provider` mit `id`, `title`, `fields`, `create_key_url` bei `W3`). Alles außer `none` ist höchstens Stufe „Katalogeintrag“ (`adr/0027` §6.1; `anonymous_token` bis zur Übernahme des Satzes aus `adr/0018` §12 in ENTSCHEIDUNGEN) |
 | `earthx:distributions` | Fundorte/Spiegel mit Format, Region, Präferenz |
 | `earthx:health` | Status. Kein Prüfdatum (M2-08-3, 2026-09-23): das frühere Feld trug das Datum des Onboarding-Checks, nicht das einer Prüfung — ein echtes Prüfdatum kommt mit den Health-Checks in M5, auf einem eigenen Feld |
 | `earthx:default_render` | Standard-Visualisierung in den Feldnamen der STAC-`render`-Extension (`title`, `assets`, `rescale`, `colormap_name`, `expression`, `resampling`), dazu `asset_selection` (DS-04b, F2): `all` (jedes Asset der Liste) oder `first_present` (das erste Asset der Liste, das das Item trägt, allein gezeichnet, mit dem `rescale`-Paar an derselben Stelle) |
@@ -419,6 +420,8 @@ Aggregation ist die vierte der ursprünglich genannten Fähigkeiten, entschieden
 
 Auth ist bewusst eine spätere Fähigkeit (Token pro Connector) und in der Zielarchitektur zunächst nicht vorhanden.
 
+*Nachtrag M5-44 (08.12.2026, `adr/0034` §12):* vorgezogen: Token pro Connector nach `adr/0034`, für Datensätze mit `W3`; die Fähigkeiten der Adapter ändern sich nicht, der Nachweis reist als eigenes Objekt über `access` und `readers` an `gateway` (`adr/0034` §5.4).
+
 ### 6.2 Reader und erweiterte Format-Hierarchie
 
 Reader hängen am Format, nicht an der Quelle. Dispatch über das `format`-Feld, wie bereits entschieden.
@@ -526,6 +529,8 @@ er schiebt den Zeiger vor, alle Instanzen warten mit. `gateway` bekommt dafür n
 Protokoll (`HostCoordinator`), die Fassung in Postgres liegt bei den Hüllen. Kacheln und
 Suche bleiben beim Teilbudget je Instanz; Token-Bucket und Bündelung über Instanzen
 bleiben offen bis M6.
+
+**Nachtrag M5-44 (08.12.2026, `adr/0034` §12, F4):** Für Key-Hosts aus der Registry (`credential` in `hosts.yaml`) liest GDAL über `/vsis3/`, weiter über `https`; der Nachweis des Nutzers geht nur an diese Hosts, je Lesevorgang und nie bei Weiterleitung. Gebaut in M5-46.
 
 ---
 
@@ -760,6 +765,8 @@ Regeln: Migrationen versioniert (Alembic); jede Komponente hat eine eigene DB-Ro
 | Ergebnisse | signierte URLs mit kurzer Laufzeit, Ablaufdatum |
 | Lieferkette | gepinnte Abhängigkeiten, automatischer Scan in der CI |
 
+**Nachtrag M5-44 (08.12.2026, `adr/0034` §9 T2, §12):** „Reader in Prozessen ohne Secrets“ gilt für Daten mit dem Key eines Nutzers nicht: Ein Prozess hält nur die Keys der Anfragen, die er gerade bedient (Cache höchstens 60 s), Jobs mit Key laufen im eigenen Kind je Lauf; getrennte Pools und Egress-Proxy kommen mit M6.
+
 ---
 
 ## 12. Deployment, Skalierung, Beobachtbarkeit
@@ -814,6 +821,8 @@ belegt durch einen Test des Ablaufs (`adr/0012` §9 Punkt 5).
 
 **Nachtrag 14.11.2026 (M5-30b, `adr/0032` §5.2, §5.3, §10.2):** Zwei Änderungen an der Tabelle. Die Zeile „Anwendung“ trägt statt „Such-IDs für Mosaike“ die **Auswahl-IDs** der Mosaike (Postgres, Inhalts-Hash, 7 Tage, `410` und neu anlegen). Neu die Zeile **Übersicht**: Kacheln der Übersichtspyramide von GLO-30 und WorldCover im Objektspeicher unter `overviews/{dataset}/{fassung}/{z}/{x}/{y}.tif`, die Fassung im Pfad, Ablauf 30 Tage ab `checked-at` und nur verlängert, wenn eine Prüfung die Fassung der Quelle bestätigt hat (Auslegung von Prinzip 1), Prototyp-Quellen 7 Tage ohne Verlängerung; als Sicherung eine Regel von 31 Tagen am Bucket. Anders als die Zeile „Ergebnis“ hat die Übersicht keinen Nutzer und kein Rezept: sie ist ein Zwischenprodukt für die Anzeige.
 
+**Nachtrag M5-44 (08.12.2026, `adr/0034` §7.2, F6):** Für Daten mit dem Key eines Nutzers: nach außen jede Antwort `private, no-store`; Ergebnis-Cache je Nutzer, Lesepuffer im Prozess gemeinsam hinter der Prüfung des Keys; keine Pyramide aus Nutzer-Keys.
+
 ### 12.4 Beobachtbarkeit
 
 OpenTelemetry-Traces über `api → tiler/worker → gateway → Quelle`; Metriken: Latenz und Fehlerquote pro Upstream-Host, Cache-Trefferquoten, Queue-Länge und Wartezeit, Units pro Nutzer, Harvest-Durchsatz, Anteil `stale`/`broken`. Lasttests mit simulierten gleichzeitigen Nutzern vor der Migration; das erwartbar erste Limit sind die Quellen, nicht die eigenen Server.
@@ -837,6 +846,8 @@ OpenTelemetry-Traces über `api → tiler/worker → gateway → Quelle`; Metrik
 | Funktionen und Designentscheidungen des Prototyps | AOI-Auswahl, Quicklook-Overlays mit Zeitleiste, Auswahl-/Bestätigungsablauf, AOI-Zuschnitt über partielle COG-Reads, zweistufige Anzeige, Stitching, Coverage Map, LRU-Disk-Cache, dunkles Kartendesign mit Theme-Umschalter, polarimetrische Auswertung — werden auf token-freie Datensätze übertragen (ENTSCHEIDUNGEN §2) |
 
 Vorgehen nach dem Strangler-Muster: Neues entsteht neben dem Bestehenden hinter denselben Routen-Präfixen. Bestehender Code darf dabei umgebaut, verschoben und umbenannt werden. Der Prototyp selbst ist entfernt, sobald seine Funktionen token-frei liefen (`adr/0008-prototyp-entfernen.md`); als Referenz bleibt der Tag `prototype-biomass`.
+
+**Nachtrag M5-44 (08.12.2026, `adr/0034` §12):** `auth.py` bleibt ausgeschlossen; Keys der Nutzer kommen nach `adr/0034` neu, nicht aus dem Prototyp.
 
 ---
 

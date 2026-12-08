@@ -21,6 +21,7 @@ from importlib.metadata import version as installed_version
 import psycopg
 
 from earthx.catalog.collection import to_stac_collection
+from earthx.catalog.providers import KeyProvider
 from earthx.catalog.registry import PROTOTYPE_PREFIX, DatasetConfig, DatasetRegistry, ItemHolding
 
 # pgstac.upsert_items stages a batch through `items_staging_upsert`; a very large
@@ -100,9 +101,9 @@ def use_pgstac_search_path(conn: psycopg.Connection) -> None:
     conn.execute("SET search_path TO pgstac, public")
 
 
-def load_collection(conn: psycopg.Connection, config: DatasetConfig) -> None:
-    """Write one registry entry as a STAC collection. Idempotent."""
-    collection = to_stac_collection(config)
+def load_collection(conn: psycopg.Connection, config: DatasetConfig, provider: KeyProvider | None = None) -> None:
+    """Write one registry entry as a STAC collection, with the provider of its key where it has ``W3``. Idempotent."""
+    collection = to_stac_collection(config, provider)
     with conn.cursor() as cur:
         cur.execute("SELECT pgstac.upsert_collection(%s::jsonb)", (json.dumps(collection),))
 
@@ -145,7 +146,7 @@ def load_registry(conn: psycopg.Connection, registry: DatasetRegistry) -> LoadOu
     use_pgstac_search_path(conn)
     written = []
     for config in registry:
-        load_collection(conn, config)
+        load_collection(conn, config, registry.key_provider(config))
         written.append(config.dataset_id)
     return LoadOutcome(tuple(written), remove_gone_collections(conn, registry))
 

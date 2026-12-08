@@ -11,6 +11,9 @@ import { fetchCataloguePage, fetchCatalogueSearch, fetchWmsCataloguePage, type C
 import { LOCK_NEEDS_AOI } from '../aoiFilter';
 import {
   accountOf,
+  KEY_FIELD_LABELS,
+  lockOf,
+  STORE_KEY_LOCK,
   type BandLine,
   activeFilters,
   catalogueRows,
@@ -32,11 +35,12 @@ import { MAX_WMS } from '../preferences';
 import { MAP_IMAGES_TITLE } from '../mapImageHits';
 import { vectorOf } from '../vector';
 import { useAppStore } from '../store';
+import type { KeyProvider } from '../types';
 import Badge from './Badge';
 import ClearableInput from './ClearableInput';
 import CloseButton from './CloseButton';
 import { DateField } from './DateField';
-import { ArrowLeftIcon, ChevronDownIcon, ChevronRightIcon, ClearIcon, LayersIcon, PlusIcon, SearchIcon, TrashIcon } from './icons';
+import { ArrowLeftIcon, ChevronDownIcon, ChevronRightIcon, ClearIcon, LayersIcon, LockIcon, PlusIcon, SearchIcon, TrashIcon } from './icons';
 import Popover from './Popover';
 import Tip from './Tip';
 
@@ -44,11 +48,85 @@ function Marks({ dataset }: { dataset: DatasetOption }) {
   // A listed entry carries no mark (M5-40 plan F6).
   if (isListed(dataset.collection)) return null;
   const maturity = maturityLabel(dataset.collection);
+  const lock = lockOf(dataset.collection);
   return (
     <>
       {prototypeNote(dataset.collection) && <Badge>Prototype</Badge>}
-      {accountOf(dataset.collection) && <Badge>Account</Badge>}
+      {lock ? <LockMark provider={lock} /> : accountOf(dataset.collection) && <Badge>Account</Badge>}
       {maturity && <Badge>{maturity}</Badge>}
+    </>
+  );
+}
+
+// The lock of a dataset a user unlocks with a key of their own (`adr/0034` §8.3, an exception to "no marks"). Closed until
+// keys can be stored (M5-45), which brings the open and the rejected lock.
+function LockMark({ provider }: { provider: KeyProvider }) {
+  const tip = `Needs a key from ${provider.title}`;
+  return (
+    <span className="catalogue-lock" role="img" aria-label={tip} data-tip={tip}>
+      <LockIcon size={14} />
+    </span>
+  );
+}
+
+// The least width of the form of a key (px): its fields and the link stay on one line each.
+const KEY_FORM_WIDTH = 260;
+
+// "Unlock" and its small form beside the dataset: the fields of the provider's key and the link to create one. Nothing is
+// stored or sent: fields and "Unlock" are locked until keys come with an account (M5-45; M5-44 plan R5 = 1).
+function UnlockAction({ dataset, provider }: { dataset: DatasetOption; provider: KeyProvider }) {
+  const [open, setOpen] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  return (
+    <>
+      <button
+        ref={button}
+        type="button"
+        className="btn catalogue-action"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-label={`Unlock ${dataset.title}`}
+        data-tip-level="advanced"
+        data-tip={`Needs a key from ${provider.title}`}
+        onClick={() => setOpen((v) => !v)}
+      >
+        <LockIcon lead size={14} />
+        Unlock
+      </button>
+      <Popover anchorRef={button} open={open} onClose={() => setOpen(false)} className="catalogue-key-popup" role="dialog" ariaLabel={`Key for ${provider.title}`} focusOnOpen form minWidth={KEY_FORM_WIDTH}>
+        <div className="catalogue-key">
+          {provider.fields.map((field) => {
+            const label = KEY_FIELD_LABELS[field] ?? field;
+            return field === 'expires_on' ? (
+              <label key={field} className="catalogue-key-field">
+                {label}
+                <DateField value="" onChange={() => undefined} label={label} bounds={null} disabled lockReason={STORE_KEY_LOCK} />
+              </label>
+            ) : (
+              <label key={field} className="catalogue-key-field">
+                {label}
+                <input
+                  type={field === 'secret_access_key' ? 'password' : 'text'}
+                  name={field}
+                  value=""
+                  readOnly
+                  aria-disabled="true"
+                  autoComplete="off"
+                  spellCheck={false}
+                  data-tip={STORE_KEY_LOCK}
+                />
+              </label>
+            );
+          })}
+          <a className="catalogue-key-create" href={provider.create_key_url} target="_blank" rel="noopener noreferrer">
+            Create a key at {provider.title}
+          </a>
+          <button type="button" className="btn catalogue-key-unlock" aria-disabled="true" data-tip={STORE_KEY_LOCK}>
+            <LockIcon lead />
+            Unlock
+          </button>
+        </div>
+      </Popover>
     </>
   );
 }
@@ -156,6 +234,20 @@ function RowAction({ dataset }: { dataset: DatasetOption }) {
     );
   }
   const [source] = sourceRow(dataset.collection);
+  const lock = lockOf(dataset.collection);
+  if (lock) {
+    // "Source" stays beside "Unlock" until a dataset with a key can be added (M5-47; M5-44 plan R2 = 1).
+    return (
+      <>
+        <UnlockAction dataset={dataset} provider={lock} />
+        {source?.href && (
+          <a className="btn catalogue-action" href={source.href} target="_blank" rel="noopener noreferrer" data-tip-level="advanced" data-tip="Open at the source">
+            Source
+          </a>
+        )}
+      </>
+    );
+  }
   if (accountOf(dataset.collection) && source?.href) {
     return (
       <a className="btn catalogue-action" href={source.href} target="_blank" rel="noopener noreferrer" data-tip-level="advanced" data-tip="Needs an account at the source">
