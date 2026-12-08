@@ -11,6 +11,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -34,6 +35,10 @@ ACTIONS = ("UPDATE_EMAIL", "UPDATE_PASSWORD", "webauthn-register-passwordless", 
 
 class TokenError(Exception):
     """The id_token is not one this login may accept. The message names the check, never a claim's value."""
+
+
+class UnknownKeyError(TokenError):
+    """No key of the realm has the `kid` of the token: the realm may have a new key since the last read."""
 
 
 @dataclass(frozen=True)
@@ -93,7 +98,7 @@ def valid_action(action: str | None) -> bool:
     if name not in ACTIONS:
         return False
     if name == "delete_credential":
-        return 1 <= len(argument) <= 64 and all(c.isalnum() or c == "-" for c in argument)
+        return re.fullmatch(r"[A-Za-z0-9-]{1,64}", argument) is not None
     return argument == ""
 
 
@@ -176,7 +181,7 @@ def _signing_key(keys: Mapping[str, Any], kid: object) -> Any:
             return jwt.PyJWK.from_dict(dict(candidate), algorithm="RS256").key
         except jwt.PyJWTError:
             raise TokenError("key unusable") from None
-    raise TokenError("no key of the realm with this kid")
+    raise UnknownKeyError("no key of the realm with this kid")
 
 
 def _check_times(claims: Mapping[str, Any], now: datetime) -> None:

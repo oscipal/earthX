@@ -80,6 +80,7 @@ class FixtureIdp:
 
     def __init__(self, key: rsa.RSAPrivateKey | None = None) -> None:
         self.key = key or new_key()
+        self.kid = KID  # the key of the realm: a new key and kid stand for a rotation
         self.users: dict[str, FixtureUser] = {}
         self.codes: dict[str, _Code] = {}
         self.sessions: set[str] = set()
@@ -134,7 +135,7 @@ class FixtureIdp:
         if kind == "token":
             return self._token(dict(_form(request)))
         if kind == "certs":
-            return httpx.Response(200, json={"keys": [jwk_of(self.key)]})
+            return httpx.Response(200, json={"keys": [jwk_of(self.key, self.kid)]})
         if request.headers.get("authorization") != f"Bearer {SERVICE_TOKEN}":
             return httpx.Response(401, json={"error": "HTTP 401 Unauthorized"})
         return self._admin(request, path)
@@ -188,7 +189,7 @@ class FixtureIdp:
                 claims.pop(name, None)
             else:
                 claims[name] = value
-        token = jwt.encode(claims, self.sign_with or self.key, algorithm="RS256", headers={"kid": KID} | self.header)
+        token = jwt.encode(claims, self.sign_with or self.key, algorithm="RS256", headers={"kid": self.kid} | self.header)
         return httpx.Response(200, json={"id_token": token, "access_token": "unused", "refresh_token": "unused"})
 
     def _admin(self, request: httpx.Request, path: str) -> httpx.Response:

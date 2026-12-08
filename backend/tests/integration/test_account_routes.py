@@ -8,7 +8,8 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 
 from earthx.identity import sessions
-from tests.earthx.identity.oidc_idp import OTHER_SUBJECT, PUBLIC_URL, SUBJECT, FixtureIdp, new_key
+from earthx.identity.sessions import SessionCache
+from tests.earthx.identity.oidc_idp import OTHER_SUBJECT, PUBLIC_URL, SUBJECT, FixtureIdp, config, new_key
 from tests.integration.identity_support import app_with, browser, open_accounts, sign_in
 
 pytestmark = pytest.mark.anyio
@@ -368,3 +369,32 @@ async def test_the_callback_query_stays_out_of_every_value_it_answers(idp, requi
     location = answer.headers["location"]
     assert back["code"] not in location and back["state"] not in location
     assert parse_qs(urlsplit(location).query) == {}
+
+
+async def test_a_session_follows_the_lists_as_they_are_now(idp, require_postgres_env) -> None:
+    """A14, A6: taken off EARTHX_OPERATORS a session is a user's again; taken off EARTHX_ACCOUNTS it ends."""
+    idp.users[SUBJECT].roles = ("operator",)
+    async with open_accounts(idp, operators=frozenset({SUBJECT}), accounts=frozenset({SUBJECT})) as accounts:
+        async with browser(app_with(accounts)) as client:
+            await sign_in(client, idp)
+            assert (await client.get("/account")).json()["role"] == "operator"
+            accounts.config = config(operators=frozenset(), accounts=frozenset({SUBJECT}))
+            accounts.cache = SessionCache()
+            assert (await client.get("/account")).json()["role"] == "user"
+            accounts.config = config(operators=frozenset(), accounts=frozenset())
+            accounts.cache = SessionCache()
+            assert (await client.get("/account")).status_code == 401
+
+
+async def test_a_new_key_of_the_realm_is_read_once_more(idp, require_postgres_env) -> None:
+    async with open_accounts(idp) as accounts, browser(app_with(accounts)) as client:
+        assert (await sign_in(client, idp)).status_code == 302
+        idp.key, idp.kid = new_key(), "rotated"
+        assert (await sign_in(client, idp)).status_code == 302
+        assert [kind for kind, _, _ in idp.calls].count("certs") == 2
+
+
+async def test_an_action_with_letters_outside_ascii_is_refused_before_the_database(idp, require_postgres_env) -> None:
+    async with open_accounts(idp) as accounts, browser(app_with(accounts)) as client:
+        answer = await client.get("/account/login", params={"action": "delete_credential:\u00e9\u0663"})
+        assert answer.status_code == 400

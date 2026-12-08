@@ -11,7 +11,7 @@ import hmac
 import logging
 import time
 from collections.abc import Awaitable, Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Any
 
@@ -140,9 +140,16 @@ class Accounts:
             raise LoginRefused("no code")
         try:
             token = await oidc.exchange_code(self.client, self.config, code=code, verifier=login.verifier)
-            claims = oidc.verify_id_token(
-                token, await self._realm_keys(), issuer=self.config.issuer, nonce=login.nonce
-            )
+            try:
+                claims = oidc.verify_id_token(
+                    token, await self._realm_keys(), issuer=self.config.issuer, nonce=login.nonce
+                )
+            except oidc.UnknownKeyError:
+                # A new key of the realm (rotation): read the keys once more, at most once per sign-in.
+                self._keys = None
+                claims = oidc.verify_id_token(
+                    token, await self._realm_keys(), issuer=self.config.issuer, nonce=login.nonce
+                )
         except IdpError as error:
             LOGGER.warning("login failed at the IdP", extra={"step": error.kind, "status": error.status})
             raise LoginRefused("the IdP could not be reached") from None
@@ -208,9 +215,21 @@ class Accounts:
             found = await store.read_session(conn, session_hash)
             if found is not None:
                 await store.touch_session(conn, session_hash)
+        if found is None:
+            return None
+        found = self._as_configured(found)
         if found is not None:
             self.cache.put(found)
         return found
+
+    def _as_configured(self, session: Session) -> Session | None:
+        """The lists of the configuration as they are now, not as they were at the sign-in: an account taken off
+        EARTHX_ACCOUNTS has no session, one taken off EARTHX_OPERATORS is a user again (A6, A14)."""
+        if not self.config.may_log_in(session.subject):
+            return None
+        if session.role == oidc.OPERATOR_ROLE and session.subject not in self.config.operators:
+            return replace(session, role="user")
+        return session
 
     async def logout(self, session_id: str | None) -> None:
         if not plausible(session_id):
@@ -239,7 +258,7 @@ class Accounts:
         passkeys = await self.admin.passkeys(account.subject)
         login = "/account/login?return_to=/account&action="
         return {
-            "role": account.role,
+            "role": session.role,
             "email": user.email if user else None,
             "email_verified": user.email_verified if user else account.email_verified,
             "created": _iso(account.created_at),
@@ -313,14 +332,13 @@ class Accounts:
         return True
 
     async def send(self, conn: AsyncConnection, kind: str, key: str, recipient: str) -> bool:
-        """One mail of I15 at most once per ``key``; a failure gives the mark back for the next round."""
-        if self.mailer is None or not await store.claim_notice(conn, kind, key):
+        """One mail of I15 per ``key``, marked only after the relay took it: a warning that did not go out never
+        counts as given (§3.7). The lock of the sweep keeps two rounds apart; a crash between the two steps sends the
+        mail once more, never not at all."""
+        if self.mailer is None or await store.notice_sent(conn, kind, key):
             return False
-        try:
-            await asyncio.to_thread(self.mailer.send, kind, recipient)
-        except Exception:
-            await store.drop_notice(conn, kind, key)
-            raise
+        await asyncio.to_thread(self.mailer.send, kind, recipient)
+        await store.mark_notice(conn, kind, key)
         return True
 
 

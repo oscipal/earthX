@@ -116,7 +116,7 @@ Alle unter `/account`; ohne `EARTHX_ACCESS=accounts` antwortet jede `404` (`adr/
 | `EARTHX_IDENTITY_SMTP_USER` | eigener Zugang beim Versanddienst (I15) | `compose.env` |
 | Secrets | S21 `auth/client_secret`, S22 `auth/service_secret`, neu S24 `identity/db_password` (A5), neu S25 `identity/smtp_password` (A8) | Dateien unter `EARTHX_SECRETS_DIR`, nur in `api` |
 
-Die Listen nennen `sub` statt der internen Kennung, weil Otto ein Konto vor dem ersten Login in der Admin-Konsole anlegt und dort nur die `sub` sieht (Stufe 2). `check-secrets.sh` prüft Form (UUID), nicht Werte.
+Die Listen nennen `sub` statt der internen Kennung, weil Otto ein Konto vor dem ersten Login in der Admin-Konsole anlegt und dort nur die `sub` sieht (Stufe 2). `check-secrets.sh` prüft Form (UUID), nicht Werte. Die Listen gelten bei jedem Lesen einer Sitzung, nicht nur beim Login: Wer aus `EARTHX_ACCOUNTS` fällt, hat nach dem Neustart von `api` keine Sitzung mehr, wer aus `EARTHX_OPERATORS` fällt, ist wieder `user` (höchstens 60 s Cache).
 
 ### 3.6 Löschen und Löschliste (`adr/0043` §7.3)
 
