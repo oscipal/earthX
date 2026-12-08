@@ -11,6 +11,7 @@ import {
   catalogueRows,
   firstVisitDatasets,
   knownDatasets,
+  lockOf,
   notAddableReason,
   prototypeNote,
   resolutionText,
@@ -129,6 +130,35 @@ describe('marks', () => {
     ['requester_pays', 'requester_pays'],
   ])('reads an account of %j as %j', (account, expected) => {
     expect(accountOf(collection('x', 'optical', { 'earthx:access': { cors: null, account } }))).toBe(expected);
+  });
+
+  const PROVIDER = { id: 'example', title: 'Example Space Agency', fields: ['access_key_id', 'secret_access_key'], create_key_url: 'https://www.example.org/keys' };
+  const keyed = (access: Record<string, unknown>, extra: Partial<Collection> = {}) =>
+    collection('k', 'radar', { 'earthx:access': { cors: null, account: 'free_account', account_provider: 'example', ...access }, ...extra } as Partial<Collection>);
+
+  it('locks a dataset with W3 and its provider (M5-44)', () => {
+    expect(lockOf(keyed({ account_paths: ['W3'], provider: PROVIDER }))).toEqual(PROVIDER);
+  });
+
+  it.each([
+    ['without W3', { account_paths: [], provider: PROVIDER }],
+    ['without the provider', { account_paths: ['W3'] }],
+    ['without paths', { provider: PROVIDER }],
+    ['with a provider without a title', { account_paths: ['W3'], provider: { ...PROVIDER, title: '' } }],
+    ['with a link that is no https', { account_paths: ['W3'], provider: { ...PROVIDER, create_key_url: 'javascript:alert(1)' } }],
+    ['with fields that are no list', { account_paths: ['W3'], provider: { ...PROVIDER, fields: 'access_key_id' } }],
+  ])('has no lock %s', (_name, access) => {
+    expect(lockOf(keyed(access))).toBeNull();
+  });
+
+  it('puts no lock on a listed entry, which has no way to read with a key', () => {
+    expect(lockOf(keyed({ account_paths: ['W3'], provider: PROVIDER }, { 'earthx:entry': 'listed' } as Partial<Collection>))).toBeNull();
+  });
+
+  it('keeps "Account" for a dataset with a key: it cannot be added until M5-47', () => {
+    const dataset = datasetsFrom([keyed({ account_paths: ['W3'], provider: PROVIDER })])[0];
+    expect(accountOf(dataset.collection)).toBe('free_account');
+    expect(notAddableReason(dataset)).toBe('This source needs an account: open it at the source');
   });
 
   it('marks a prototype only at "unclear", with its note or a plain one', () => {

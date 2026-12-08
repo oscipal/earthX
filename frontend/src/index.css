@@ -3395,6 +3395,48 @@ button.pm-open:hover {
   color: var(--text);
   font-size: var(--text-sm);
 }
+/* The lock of a dataset unlocked with a user's key (M5-44, `adr/0034` §8.3), where the mark "Account" stood. */
+.catalogue-lock {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  margin-left: var(--space-2);
+  color: var(--accent-2);
+}
+/* The pop-up of "Unlock": the fields of the key one under the other, the link to the provider and "Unlock". */
+.popover.catalogue-key-popup {
+  padding: var(--space-3);
+}
+.catalogue-key {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.catalogue-key-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+.catalogue-key-field input[type='password'] {
+  width: 100%;
+  min-height: var(--control-height);
+  padding: var(--space-1) var(--space-2);
+  background: var(--input-bg);
+  border: var(--line-width) solid var(--panel-border);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  font-size: var(--text-sm);
+}
+.catalogue-key-create {
+  color: var(--accent);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+.catalogue-key-unlock {
+  align-self: flex-start;
+}
 .catalogue-error {
   padding: var(--space-1);
 }
