@@ -1,0 +1,14 @@
+Password blacklists of the realm earthx (M6-17a K7, M6-17b A9; docs/plans/m6/m6-17b-konten-backend.md §9a).
+Keycloak reads only the file the password policy names (passwordBlacklist(...)).
+
+xato-net-1000000-min12.txt (named by the policy since M6-17b)
+  Source:    SecLists, tag 2026.2, commit 145f1f45ba7bc5fd6b3966d3a79bf95654deb20e,
+             Passwords/Common-Credentials/xato-net-10-million-passwords-1000000.txt
+             (1 000 000 lines, SHA-256 424a3e03a17df0a2bc2b3ca749d81b04e79d59cb7aeec8876a5a3f308d0caf51)
+  Data:      the collection of Mark Burnett, released by him into the public domain in 2015 ("Today I Am Releasing
+             Ten Million Passwords"); passwords only, no user names. SecLists itself: MIT, LICENSE-SecLists.txt.
+  Filtered:  lines of 12 characters or more, lower case, without duplicates, in the order of the source;
+             46 146 lines, SHA-256 463363d6be260dec0b2bb9cbad7a808811cfadc55436afb245312f3c336528a1.
+
+10k-most-common.txt (M6-17a; stays for one release, until the kcadm step of M6-17b names the new file on the server)
+  Source:    SecLists, tag 2026.2, same commit, Passwords/Common-Credentials/10k-most-common.txt, MIT.
