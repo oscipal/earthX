@@ -326,7 +326,13 @@ def test_the_access_log_names_no_entry_and_no_place(
         AsyncFace(conn), TERMS, RULES, frozenset(), _Reader(), info_reader=_Reader(), turns=_Turns())  # type: ignore[arg-type]
     assert TestClient(app).get(f"/listed/entry-a/info/{INSIDE}").status_code == 200
     assert [json.loads(line)["path"] for line in access_log_lines] == ["/listed/{listedID}/info/{z}/{x}/{y}/{i}/{j}"]
-    assert all("entry-a" not in line and "544" not in line and "230" not in line for line in access_log_lines)
+    # Only the fields a name or a place could land in: `request_id` (random hex), `timestamp` and
+    # `duration_ms` (measured) can hold "544" or "230" by chance without the code being wrong.
+    for raw in access_log_lines:
+        fields = json.loads(raw)
+        assert isinstance(fields["duration_ms"], int | float)
+        carried = json.dumps({k: v for k, v in fields.items() if k not in {"request_id", "timestamp", "duration_ms"}})
+        assert "entry-a" not in carried and "544" not in carried and "230" not in carried
 
 
 # --- at most so many at once ----------------------------------------------------------------------------------------
