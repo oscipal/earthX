@@ -75,7 +75,6 @@ def test_an_address_the_policy_refuses_is_refused_before_a_path_exists() -> None
     with pytest.raises(AssetRejected) as raised:
         cog.asset_path(f"https://{A}/a.tif", policy(group_by_address=True), dataset_id="d", item_id="i", asset="a",
                        resolve=lambda host, port: ("10.0.0.7",))
-    assert "10.0.0.7" in str(raised.value.__cause__) or True  # the refusal keeps its own text; ours never repeats it
     assert cog.source_address(path(A)) == SHARED
 
 
@@ -164,7 +163,6 @@ def test_an_address_that_is_no_address_is_refused_without_repeating_it(counter: 
 def test_the_places_of_several_files_are_taken_hosts_first_and_addresses_after_in_one_order(counter: ReadSlots) -> None:
     """Two readers that take the same files in another order never wait for each other."""
     failures: list[str] = []
-    both = threading.Barrier(2)
 
     def run(places: list[tuple[str | None, str | None]]) -> None:
         for _ in range(200):

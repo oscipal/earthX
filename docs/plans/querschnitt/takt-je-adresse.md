@@ -549,8 +549,8 @@ Die Fragen F14–F18 sind beantwortet (§7a, jeweils Option 1).
 |---|---|---|
 | `address_separate` in `hosts.yaml` (leer) und Lader `HostLimits`, `load_address_separate`, `address_separate_of`; geprüft: Schreibweise, keine IP, kein Muster, keine Doppelten, kein Host mit eigener Zeile | `catalog/hosts.yaml`, `catalog/hosts.py`, `catalog/registry.py`, `catalog/datasets.py` | gebaut |
 | `display_policy`, `link_policy`, `file_policy`, `map_image_policy` gruppieren; `address_separate` = Hosts mit Zeile ∪ Liste | `discovery/display_run.py`, `linkcheck.py`, `propose.py`, `readers/mapimage.py`, `api/map_image_route.py` | gebaut |
-| F13: `display_policy` mit 1 s Mindestabstand; ein Host mit eigener Zeile **ohne** Intervall bleibt in der Prüfung der Kacheln bei 0 (kein Abstand, den die Zeile nicht kennt); die Kachelroute der Nutzer bleibt ohne Abstand | `discovery/display_run.py` | gebaut |
-| Planung je Adresse: lauf-weiter Cache `AddressPlans` (jeder Host einmal), Warteschlange mit Kappe je Adresse, in der Probe, den Prüfungen, `HEAD` und der Info höchstens ein Block je Adresse zugleich; Blöcke, die nach dem Budget nicht mehr starten, haben kein Ergebnis | `discovery/display_addresses.py`, `display_queue.py`, `display_*.py` | gebaut |
+| F13: `display_policy` mit 1 s Mindestabstand; ein Host mit eigener Zeile (auch seine Subdomain, die 1 s bekommt, weil nur der genaue Name die Zeile findet) **ohne** Intervall bleibt in der Prüfung der Kacheln bei 0 (kein Abstand, den die Zeile nicht kennt); die Kachelroute der Nutzer bleibt ohne Abstand | `discovery/display_run.py` | gebaut |
+| Planung je Adresse: lauf-weiter Cache `AddressPlans` (jeder Host einmal), Warteschlange mit Kappe je Adresse, in der Probe, `HEAD` und der Info höchstens ein Block je Adresse zugleich, in der Prüfung der Kacheln höchstens die Verbindungen des Hosts (2); Blöcke, die nach dem Budget nicht mehr starten, haben kein Ergebnis | `discovery/display_addresses.py`, `display_queue.py`, `display_*.py` | gebaut |
 | `AddressBusy` vor `HostResting` gefangen: `address_busy`, in `UNANSWERED`, `TRANSIENT` und `NOT_UNANSWERED`, zählt nie für den Schutz, verbraucht keinen Versuch; Link-Prüfung, `check_file` und Kartenbild ebenso | `discovery/display_fetch.py`, `catalog/display_checks.py`, `linkcheck.py`, `propose.py`, `readers/mapimage.py` | gebaut |
 | F16: Adresse im GDAL-Weg: `AssetPath.source_address()`, `read_slot(host, address)`, `read_slots(places)` (Hosts zuerst, dann Adressen, sortiert), `ReadSlots.slot(host, address)` | `readers/cog.py`, `readers/limits.py`, `gateway/slots.py`, `processing/tile.py` | gebaut; **wirkt erst**, wo die Politik des Prozesses gruppiert (`policy_from_registry` des `tiler` tut das noch nicht) |
 | `Gateway.address_of` fragt Hosts mit eigener Zeile und ungültige URLs nicht erst auf | `gateway/client.py` | gebaut |
@@ -636,3 +636,12 @@ if (-not (Test-Path -LiteralPath (Join-Path $out 'wartezeit.txt'))) { throw 'war
 <!-- /local-check -->
 
 Erwartet: `wartezeit.txt` mit Zahlen je Art, ohne Host und ohne Adresse; Exit-Code 0.
+
+**Befunde des Reviews (`reviewer`, 08.12.2026):**
+
+- **F20 — Verbirgt `address_busy` in der Linkprüfung veröffentlichte Einträge? (offen, Blocker für den Merge)** `address_busy` zählt nicht für den Schutz (§3.6), `apply_results` verbirgt aber jeden veröffentlichten Eintrag ohne bestandene Prüfung und ohne Schutz. Pausiert eine geteilte Adresse, enden alle weiteren Links aller Hosts darauf als `address_busy`; je Host kommen keine 20 gezählten Ergebnisse zusammen, der Schutz greift nicht (ohne Gruppierung wäre es `host_resting` und gezählt). Nicht geändert, weil es die Regel „ein ausfallender Host verbirgt nichts“ berührt (A18, `adr/0033` §8.5).
+  1. In der Linkprüfung `address_busy` nicht speichern, das alte Ergebnis bleibt **(Empfehlung)**
+  2. `address_busy` aus dem Verbergen ausnehmen
+  3. `address_busy` dort wie `TRANSIENT` für den Schutz zählen
+- **F19 ergänzt:** Vor dem Gruppieren des `tiler` sind zu klären: die Reihenfolge der Plätze, wo Dateien nacheinander geöffnet werden (`processing/tile.py`, `OperatorTileReader`, Mosaik ab der zweiten Szene: Adresse gehalten, Host gewünscht, Verklemmung möglich), und `api/pass_filter.py` und `api/aoi_cloud_filter.py`, die nur `slot(host)` nehmen.
+- **Nicht gebaut:** Der Fangwert-Test für `display.json`, `anzeige.md` und `linkcheck.json` mit Attrappe, die eine Adresse liefert (ersatzweise `test_the_run_numbers_name_no_address`); ein Verklemmungstest mit gegenläufigen Reihenfolgen von Host und Adresse.

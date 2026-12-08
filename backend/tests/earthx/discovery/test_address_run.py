@@ -131,10 +131,6 @@ def _resolver(addresses: dict[str, str]):
     return resolve
 
 
-def _gateway(policy: Policy, addresses: dict[str, str] | None = None) -> Gateway:
-    return Gateway(policy, transport=httpx.MockTransport(lambda r: httpx.Response(200)), resolve=_resolver(addresses or {}))
-
-
 HOSTS = [f"www.geoportal-{c}.example.org" for c in "abc"]
 
 
