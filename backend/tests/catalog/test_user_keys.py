@@ -164,6 +164,8 @@ class TestTheProvidersFile:
             ({"create_key_url": "https://www.example.org:8443/keys"}, "create_key_url is an https address"),
             ({"terms_url": "https://www.example.org/terms#key"}, "terms_url is an https address"),
             ({"terms_url": "https://[::1"}, "terms_url is an https address"),
+            ({"terms_url": "https:///terms"}, "terms_url is an https address"),
+            ({"terms_url": "https://www..example.org/terms"}, "terms_url is an https address"),
             ({"terms_url": None}, "terms_url is an https address"),
             ({"results_shareable": "yes"}, "results_shareable is true or false"),
             ({"results_shareable": None}, "results_shareable is true or false"),

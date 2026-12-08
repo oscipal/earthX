@@ -16,7 +16,6 @@ from datetime import date
 from enum import Enum
 from pathlib import Path
 from types import MappingProxyType
-from urllib.parse import urlsplit
 
 from earthx.catalog.entry_files import EntryFileError, read_yaml
 from earthx.gateway import UrlRejected, normalize_host
@@ -39,6 +38,7 @@ _FIELDS = {
     "path_checked_at",
 }
 _DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
+_HOST = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*")
 
 
 class CredentialKind(Enum):
@@ -173,20 +173,15 @@ def _key_hosts(where: str, hosts: object) -> frozenset[str]:
 
 def _page(where: str, field: str, url: object) -> str:
     """A public page of the provider: ``https``, a host, no user, port, query or fragment (no identifier in the repo)."""
-    try:
-        parts = urlsplit(url) if isinstance(url, str) else None
-        fit = (
-            parts is not None
-            and parts.scheme == "https"
-            and bool(parts.hostname)
-            and parts.username is None
-            and parts.port is None
-            and not parts.query
-            and not parts.fragment
-            and not any(character.isspace() for character in url)
-        )
-    except ValueError:
-        fit = False
+    # Split by hand: urllib is the gateway's alone (.importlinter, http-only-in-gateway).
+    rest = url.removeprefix("https://") if isinstance(url, str) and url.startswith("https://") else None
+    host = rest.partition("/")[0] if rest is not None else ""
+    fit = (
+        rest is not None
+        and _HOST.fullmatch(host) is not None
+        and not any(character in url for character in "?#")
+        and not any(character.isspace() for character in url)
+    )
     if not fit:
         raise EntryFileError(f"{where}: {field} is an https address without user, port, query or fragment")
     return url
