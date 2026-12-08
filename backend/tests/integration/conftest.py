@@ -113,6 +113,12 @@ SHIPPED_TABLES = (
     "public.earthx_materialize_unit",
     "public.earthx_health_check",
     "public.earthx_schedule_run",
+    "identity.session",
+    "identity.login",
+    "identity.audit",
+    "identity.deletion",
+    "identity.notice",
+    "identity.account",
 )
 
 

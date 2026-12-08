@@ -115,9 +115,14 @@
 	# Keycloak (M6-17a, adr/0043 §4.7; K4 = 1): outside only the realm earthx (login, OIDC, its discovery) and the
 	# static files of the theme; 404 for the rest of /auth/, the admin console, the realm master and /auth/.well-known/
 	# among it. Keycloak never sees a visitor's address: the header is dropped, so no IP lands in its sessions or logs
-	# (M6-14 K10); its lockout counts per account, the limits per address stay here (M6-12 §6.3).
+	# (M6-14 K10); its lockout counts per account, the limits per address stay here (M6-12 §6.3). The account console of
+	# the realm is 404 too (M6-17b A7 = 1): the page /account of api and the actions of Keycloak (kc_action) replace it.
 	@auth_public path /auth/realms/earthx/* /auth/resources/*
+	@auth_console path /auth/realms/earthx/account /auth/realms/earthx/account/*
 	handle /auth/* {
+		handle @auth_console {
+			respond 404
+		}
 		handle @auth_public {
 			reverse_proxy auth:8080 {
 				header_up -X-Forwarded-For
@@ -126,6 +131,13 @@
 		handle {
 			respond 404
 		}
+	}
+
+	# The accounts in api (M6-17b, adr/0043 §7.1; A4 = 1): login, callback, logout, the account and its export. A path of
+	# the server alone, as /health: the dev server runs without Keycloak, so frontend/vite.config.ts has no route for it.
+	@account path /account /account/*
+	handle @account {
+		reverse_proxy api:8000
 	}
 
 	# The same paths as the proxy of the dev server (frontend/vite.config.ts), each with its subpaths.

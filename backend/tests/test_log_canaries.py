@@ -36,13 +36,14 @@ SEARCH_TEXT = "Fangwertweg 7, Fangwertdorf"
 WORKER_ITEM = "FANGWERT_SZENE_WORKER"
 GATEWAY_HOST = "store.example.invalid"
 
-#: What a log line must not carry and M6-17b adds as cases here (`adr/0043` §10): Keycloak's own log, and sessions
-#: and accounts, which do not exist before M6-17. No skipped test stands in for them.
-LATER = {
-    "session cookie": "M6-17b",
-    "account id": "M6-17b",
-    "email": "M6-17b",
-    "keycloak log": "M6-17b",
+#: The cases of M6-17b (`adr/0043` §10, plan `docs/plans/m6/m6-17b-konten-backend.md` §3.9) and where they are
+#: checked: sessions and accounts need Postgres, so their canaries run with the T-C tests; Keycloak's own log needs a
+#: Keycloak, which CI does not run, so its canaries are in the local check of the plan (A11 = 1).
+ELSEWHERE = {
+    "session cookie": "backend/tests/integration/test_account_log_canaries.py",
+    "account id": "backend/tests/integration/test_account_log_canaries.py",
+    "email": "backend/tests/integration/test_account_log_canaries.py",
+    "keycloak log": "docs/plans/m6/m6-17b-konten-backend.md",
 }
 
 
@@ -246,5 +247,9 @@ def test_a_worker_child_logs_no_scene_it_reads(
     assert not CANARY.search(out + err)
 
 
-def test_every_later_case_names_the_task_that_adds_it() -> None:
-    assert LATER and all(re.fullmatch(r"M6-\d+[a-z]?", task) for task in LATER.values())
+def test_every_case_checked_elsewhere_names_a_file_that_checks_it() -> None:
+    repo = Path(__file__).resolve().parents[2]
+    for case, where in ELSEWHERE.items():
+        text = (repo / where).read_text(encoding="utf-8")
+        assert "fangwert" in text.lower(), case
+    assert "<!-- local-check:m6-17b-probe" in (repo / ELSEWHERE["keycloak log"]).read_text(encoding="utf-8")

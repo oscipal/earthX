@@ -38,11 +38,12 @@ HEARTBEAT = DEPLOY / "monitoring" / "heartbeat.sh"
 HARVEST = DEPLOY / "harvest-cycle.sh"
 AUTH_START = DEPLOY / "auth" / "start.sh"
 AUTH_DB = DEPLOY / "auth" / "db.sh"
+IDENTITY_DB = DEPLOY / "identity" / "db.sh"
 PRUNE = DEPLOY / "harvest-prune.sh"
 DUMP_PRUNE = DEPLOY / "dump-prune.sh"
 SCRIPTS = [
     SETUP, DOCKER_USER, HW_EVENT, REBOOT, CHECK_SECRETS, RELEASE, SHIP, BACKUP, PG_STEPS, PROBE, WATCH, HEARTBEAT, HARVEST, PRUNE,
-    DUMP_PRUNE, AUTH_START, AUTH_DB,
+    DUMP_PRUNE, AUTH_START, AUTH_DB, IDENTITY_DB,
 ]  # fmt: skip
 
 
@@ -106,7 +107,7 @@ PUBLIC_HOSTS = {
     "www.w3.org",
 }
 # Data of others, checked by its hash (backend/tests/test_deploy_auth.py): the list of common passwords (M6-17a K7).
-NOT_OURS = {DEPLOY / "auth" / "blacklist" / "10k-most-common.txt"}
+NOT_OURS = {DEPLOY / "auth" / "blacklist" / name for name in ("10k-most-common.txt", "xato-net-1000000-min12.txt")}
 
 
 @pytest.mark.parametrize("path", sorted(set(DEPLOY.rglob("*.*")) - NOT_OURS), ids=lambda p: p.name)

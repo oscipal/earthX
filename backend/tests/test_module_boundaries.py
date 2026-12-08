@@ -155,18 +155,38 @@ def test_h5py_is_confined_to_discovery(config: configparser.ConfigParser) -> Non
     assert _modules(config, section, "forbidden_modules") == {"h5py"}
 
 
-def test_the_one_exception_to_the_client_contract_is_one_import(config: configparser.ConfigParser) -> None:
-    """adr/0015 F2: the object store's client, and nothing else, may import `botocore`.
+def test_the_exceptions_to_the_client_contract_are_one_import_each(config: configparser.ConfigParser) -> None:
+    """adr/0015 F2: the object store's client may import `botocore`; I14 (M6-17b): `identity.idp_client` may import
+    `httpx`, to the internal address of the IdP; I15: `identity.mailer` may import `smtplib`, to the SMTP relay.
 
     An exception for a module rather than an import would let a second file in
-    `objectstore` open connections unseen (measured, adr/0015 §3.5).
+    `objectstore` or `identity` open connections unseen (measured, adr/0015 §3.5).
     """
-    section = "importlinter:contract:http-only-in-gateway"
-    lines = [line.strip() for line in config.get(section, "ignore_imports").splitlines() if line.strip()]
-    assert lines == ["earthx.objectstore.client -> botocore"]
+    expected = {
+        "http-only-in-gateway": ["earthx.objectstore.client -> botocore", "earthx.identity.idp_client -> httpx"],
+        "identity-http-only-to-idp": ["earthx.identity.idp_client -> httpx"],
+        "smtp-only-in-identity-mailer": ["earthx.identity.mailer -> smtplib"],
+    }
     for contract in config.sections():
-        if contract != section:
-            assert not config.has_option(contract, "ignore_imports"), contract
+        name = contract.removeprefix("importlinter:contract:")
+        lines = [line.strip() for line in config.get(contract, "ignore_imports", fallback="").splitlines() if line]
+        assert lines == expected.get(name, []), contract
+
+
+def test_identity_reaches_no_client_but_its_own(config: configparser.ConfigParser) -> None:
+    """I14: no other file of `identity` imports an HTTP or S3 client; the list is the one of `gateway`'s contract."""
+    section = "importlinter:contract:identity-http-only-to-idp"
+    assert _modules(config, section, "source_modules") == {"identity"}
+    assert _modules(config, section, "forbidden_modules") == _modules(
+        config, "importlinter:contract:http-only-in-gateway", "forbidden_modules"
+    )
+
+
+def test_mail_leaves_only_through_the_mailer_of_identity(config: configparser.ConfigParser) -> None:
+    """I15 (Otto, 08.12.2026): `smtplib` in no module of the package but `identity.mailer`, root modules included."""
+    section = "importlinter:contract:smtp-only-in-identity-mailer"
+    assert _modules(config, section, "source_modules") == ALL_MODULES | _root_modules()
+    assert _modules(config, section, "forbidden_modules") == {"smtplib"}
 
 
 def test_the_worker_core_reaches_no_database(config: configparser.ConfigParser) -> None:

@@ -35,6 +35,8 @@ from stac_fastapi.pgstac.db import close_db_connection, connect_to_db
 from stac_fastapi.pgstac.models.extensions import Extensions
 
 from earthx.adapters import ADAPTER_SPECS, AdapterSpecs, check_adapter_specs
+from earthx.api.account_route import router as account_router
+from earthx.api.account_sweep import open_accounts, sweeping
 from earthx.api.aoi_cloud_filter import settle
 from earthx.api.aoi_upload_route import router as aoi_upload_router
 from earthx.api.catalogue_route import router as catalogue_router
@@ -68,6 +70,7 @@ from earthx.catalog.registry import DatasetRegistry
 from earthx.catalog.search_index import check_embeddings, check_search_index
 from earthx.gateway import CachingResolver, ReadSlots, source_instances_from_env, user_agent_from_env
 from earthx.gateway.gdal import gdal_options
+from earthx.identity.config import from_environ as identity_config
 from earthx.logging import RequestIdMiddleware, configure_logging
 from earthx.objectstore.results import Store
 from earthx.processing.index_presets import check_index_presets
@@ -150,6 +153,8 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     # The job API signs result links, so the process does not start without the object store's
     # configuration (M4-08b F7): a missing value names itself in the error, never its value.
     store = Store.from_environ()
+    # M6-17b: accounts only with EARTHX_ACCESS=accounts; a missing or unusable setting stops the start, naming itself.
+    accounts_config = identity_config()
     await connect_to_db(app, postgres_settings=postgres_settings(), add_write_connection_pool=False)
     try:
         async with AsyncExitStack() as vectors_stack, cache_pool() as pool:
@@ -176,6 +181,10 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
             )
             # A4: the vector tiles and style of listed entries, read from the display files of the object store.
             app.state.earthx_vector_tiles = open_vector_tiles(pool, store)
+            # M6-17b: the accounts and their upkeep (plan §3.7); `None` while they are off, and `/account` is a 404.
+            accounts = await vectors_stack.enter_async_context(open_accounts(accounts_config))
+            await vectors_stack.enter_async_context(sweeping(accounts))
+            app.state.earthx_accounts = accounts
             # `timeout`: a request that waits for one of the four connections waits 5 s, not 30,
             # so a flood of job requests cannot hold every worker thread of the process for long
             # (the health check shares them).
@@ -225,6 +234,7 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
                         await geocoder_gateway.aclose()
             finally:
                 app.state.earthx_job_api = None
+                app.state.earthx_accounts = None
                 await events.stop()
                 await asyncio.to_thread(job_pool.close)
     finally:
@@ -278,6 +288,8 @@ def build_app(
     # (`earthx_job_api`) is set once the process has its pools.
     app.state.earthx_operators = operators
     app.state.earthx_job_api = None
+    # M6-17b: what the lifespan opens for `/account` (`identity`), only with EARTHX_ACCESS=accounts.
+    app.state.earthx_accounts = None
     # DS-03: the search measures the cloud share of a scene itself (`api.aoi_cloud_filter`), so this process reads
     # rasters like the tiler: the registry's allowlist, the gateway's GDAL options, and one limit on the readers
     # per host that every search and the gateway of the process share (plan §6.9 F2d, M5-36 §4.1). The caps are this
@@ -305,6 +317,8 @@ def build_app(
     # M4-08b: the job API under its own prefix, in the form of OGC API – Processes with no
     # conformance claimed (adr/0014 §15d).
     app.include_router(processing_router)
+    # M6-17b: sign-in and account under `/account` (adr/0043 §7.1); every route a 404 while accounts are off.
+    app.include_router(account_router)
     # A3: the tiles and legend of a listed entry's map image, outside `/stac` (adr/0039 §4.2).
     app.include_router(map_image_router)
     # A4: the vector tiles and the style of a listed entry's vector block, outside `/stac` as well.

@@ -142,14 +142,14 @@ def test_a_copy_of_the_runs_template_has_pgstac_and_every_earthx_table(require_p
         with psycopg.connect(dbname=name) as connection:
             assert connection.execute("SELECT to_regnamespace('pgstac') IS NOT NULL").fetchone() == (True,)
             assert set(applied_migrations(connection)) == {m.version for m in discover_migrations()}
-        assert {table.removeprefix("public.") for table in SHIPPED_TABLES} <= _tables(name)
+        assert set(SHIPPED_TABLES) <= _tables(name)
     finally:
         drop_worker_database(name, configured)
 
 
 def _tables(name: str) -> set[str]:
     with psycopg.connect(dbname=name) as connection:
-        return {row[0] for row in connection.execute("SELECT tablename FROM pg_tables WHERE schemaname = 'public'")}
+        return {f"{schema}.{table}" for schema, table in connection.execute("SELECT schemaname, tablename FROM pg_tables")}
 
 
 def test_a_worker_database_has_pgstac_and_every_earthx_table_and_is_dropped_again(require_postgres_env: None) -> None:
@@ -162,7 +162,7 @@ def test_a_worker_database_has_pgstac_and_every_earthx_table_and_is_dropped_agai
             assert connection.execute("SELECT to_regnamespace('pgstac') IS NOT NULL").fetchone() == (True,)
             assert connection.execute("SELECT 1 FROM pg_extension WHERE extname = 'postgis'").fetchone() == (1,)
             assert set(applied_migrations(connection)) == {m.version for m in discover_migrations()}
-        assert {table.removeprefix("public.") for table in SHIPPED_TABLES} <= _tables(name)
+        assert set(SHIPPED_TABLES) <= _tables(name)
     finally:
         drop_worker_database(name, configured)
     with psycopg.connect(dbname=configured) as connection:
@@ -179,6 +179,6 @@ def test_a_database_of_its_own_can_be_made_without_the_earthx_migrations(require
             assert connection.execute("SELECT to_regnamespace('pgstac') IS NOT NULL").fetchone() == (True,)
             assert applied_migrations(connection) == {}
             assert apply_migrations(connection) == tuple(m.version for m in discover_migrations())
-        assert {table.removeprefix("public.") for table in SHIPPED_TABLES} <= _tables(name)
+        assert set(SHIPPED_TABLES) <= _tables(name)
     finally:
         drop_worker_database(name, configured)
