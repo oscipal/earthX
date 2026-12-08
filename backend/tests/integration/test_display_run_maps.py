@@ -302,6 +302,13 @@ def test_probes_without_an_answer_guard_nothing(conn: psycopg.Connection) -> Non
     assert _guarded(conn, since) == {("host", "mdi.example.org")}  # checks of blocks still count
 
 
+def test_blocks_that_met_a_busy_address_guard_nothing(conn: psycopg.Connection) -> None:
+    # Takt je Adresse §3.6: the wait for an address says nothing about the host; it never counts for the guard.
+    busy = [("busy.example.org", "map-wms", "unchecked", "address_busy")] * 69
+    assert _guarded(conn, _results(conn, busy, "b")) == set()
+    assert _guarded(conn, _results(conn, busy, "q", version=None)) == set()
+
+
 def test_otto_s_trial_run_guards_nothing(conn: psycopg.Connection) -> None:
     rows = ([("h1.example.org", "map-wms", "passed", "ok")] * 16 + [("h2.example.org", "map-wms", "failed", "empty")]
             + [("h3.example.org", "map-wms", "unchecked", "robots")] * 5 + [("h4.example.org", "map-wms", "unchecked",
