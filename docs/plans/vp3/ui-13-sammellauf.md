@@ -13,7 +13,7 @@
 | 3 | „Crop to AOI“ blendet die Suchergebnisse ganz aus | 2 | F4 |
 | 4 | Aktionen der Ansicht als Panel unten; nach „Crop to AOI“ „Download full scene“ und „Whole scene“ ausgeblendet; „Back to search results“ | 2 | F5, F6 |
 | 5 | Suchergebnisse nie im Layer-Manager, immer zuoberst, ausblendbar | 2 | F7 (Widerspruch zum Leitfaden) |
-| 6 | Suchpanel bei 1280×360: kein Scrollen | 1 | F8 |
+| 6 | Suchpanel bei 1280×360: kein Scrollen | 1 | F8 (nach der Browserprüfung ersetzt, §8) |
 | 7 | Kalender der Datumsfelder bei 1280×360 | 1 | F9 |
 | 8 | Trefferliste der Szenen in Seiten wie „WMS“ | 2 | F10 |
 | 9 | Browser-Check `frontend/e2e/dem-layers.cjs` im schmalen Fenster | 1 und 2 | — (A5) |
@@ -75,7 +75,7 @@ darunter, wo die Ansicht Zeitschritte hat, die Zeitleiste wie heute. Der Abschni
 
 **Punkt 5 (F7 = 1):** Der Eintrag „Search results“ und „Put search results on top of the layers“ entfallen. Ergebnisse, Ansicht und Vorschau liegen immer über allen Layern (heute `resultsAt = 0`, fest). Ausblenden mit dem Auge im Kopf von „Search results“ (Ergebnisse) und dem Auge im Kopf der Seitenleiste (Ansicht), wie heute. Der Grund „unter der Zoomstufe“ und die Notiz der Pyramide stehen im Tooltip des Auges im Kopf von „Search results“, in beiden Stufen, solange er gilt. Die Legende zeigt die Ansicht zuoberst.
 
-**Punkt 6 (F8 = 1):** Das Panel scrollt nie. Die vier Abschnitte aus Punkt 1 klappen über ihren Kopf (Chevron, wie die Legenden im Layer-Manager); reicht die Höhe nicht, klappen sie von unten her von selbst ein, der zuletzt geöffnete zuletzt, der Fuß mit „Search“ nie. Ein eingeklappter Kopf zeigt seinen Wert klein in `--muted` („Acquisition date · 2026-03-15 → 2026-04-01“, „Datasets · 2“, „Area of interest · Rectangle“). Bei geringer Höhe stehen „Advanced search“ und „Search“ nebeneinander (spart etwa 40 px). Rechnung bei 1280×360: Kopf 33 + vier Köpfe etwa 100 + Fuß etwa 50 lässt etwa 150 px für einen offenen Abschnitt; jeder passt allein.
+**Punkt 6 (F8 = 1; nach Ottos Browserprüfung ersetzt, siehe §8):** Das Panel scrollt nie. Die vier Abschnitte aus Punkt 1 klappen über ihren Kopf (Chevron, wie die Legenden im Layer-Manager); reicht die Höhe nicht, klappen sie von unten her von selbst ein, der zuletzt geöffnete zuletzt, der Fuß mit „Search“ nie. Ein eingeklappter Kopf zeigt seinen Wert klein in `--muted` („Acquisition date · 2026-03-15 → 2026-04-01“, „Datasets · 2“, „Area of interest · Rectangle“). Bei geringer Höhe stehen „Advanced search“ und „Search“ nebeneinander (spart etwa 40 px). Rechnung bei 1280×360: Kopf 33 + vier Köpfe etwa 100 + Fuß etwa 50 lässt etwa 150 px für einen offenen Abschnitt; jeder passt allein.
 
 **Punkt 7 (F9 = 1):** Nach Punkt 6 liegt das Datumsfeld ohne Scrollen im Panel; der Kalender behält `keepWhole`. Der Check des Kalenders läuft zusätzlich mit Touch bei 1280×360 und 740×360.
 
@@ -126,7 +126,7 @@ darunter, wo die Ansicht Zeitschritte hat, die Zeitleiste wie heute. Der Abschni
 1. Eintrag und „Put search results on top of the layers“ entfallen; Ergebnisse, Ansicht und Vorschau immer zuoberst; Grund der Zoomstufe und Notiz der Pyramide im Tooltip des Auges im Kopf von „Search results“; Leitfaden an allen fünf Stellen nachgeführt. **Empfehlung.**
 2. Wie 1, aber der Grund der Zoomstufe als Meldung in der Statuszeile, solange er gilt.
 
-**F8 – Suchpanel scrollt nie (Punkt 6)**
+**F8 – Suchpanel scrollt nie (Punkt 6)** — *nach Ottos Browserprüfung von #548 ersetzt, siehe §8.*
 1. Abschnitte klappen über ihren Kopf, bei Platzmangel von unten her von selbst; eingeklappt mit ihrem Wert im Kopf; bei geringer Höhe „Advanced search“ und „Search“ nebeneinander. **Empfehlung.**
 2. Wie 1, aber ohne Wert im eingeklappten Kopf.
 3. Breites, niedriges Fenster (ab 900 px): zwei Spalten (680 px), Scene name und AOI links, Datensätze, Datum und Fuß rechts; darunter wie 1.
@@ -155,7 +155,7 @@ Sollen die Werte an echten Pixeln belegt werden, braucht die Cloud-Umgebung Zugr
 **In der Sitzung, je PR** (nie zwei Läufe gleichzeitig): `npx tsc -b --pretty false`, `npm run lint`, `npx vitest run` (frontend); Browser-Checks bei 1280×800, 1280×360 und 360×740, hell und dunkel: `dem-layers.cjs`, `ui-12-search-panel.cjs`, `ui-12-layout.cjs`, `narrow-windows.cjs`, `dataset-pages.cjs`, `advanced-search.cjs`, `within-aoi.cjs`, `map-images-search.cjs` (PR 1); `dem-layers.cjs`, `selection-block.cjs`, `layer-rows.cjs`, `layer-order.cjs`, `layer-tooltips.cjs`, `results-layer.cjs`, `map-legend.cjs`, `many-scenes.cjs`, `group-heads.cjs`, `process-crop.cjs`, `view-steps.cjs` (PR 2); neu `ui-13-search-panel.cjs` (Punkte 1, 2, 6, 7, 10: Kontrast der Linie an Pixeln der Karte) und `ui-13-view.cjs` (Punkte 3, 4, 5, 8). Mit Backend (PR 1, F2 = 1): Tests von `backend/tests/integration/test_api_federating.py` und der neuen Tests, `test_module_boundaries.py`, `ruff check backend`, `lint-imports --config .importlinter` mit `PYTHONPATH=backend`.
 
 **Ottos Browserprüfung nach dem Bau** (je Fenster 1920×1080, 1280×360, 360×740, hell und dunkel):
-1. „Search and area“ öffnen: vier Abschnitte mit Linien, nichts scrollt, „Clear AOI“ und der Kopf ganz zu sehen; bei 1280×360 klappen Abschnitte ein, ein Kopf öffnet seinen Abschnitt wieder.
+1. „Search and area“ öffnen: vier Abschnitte mit Linien, alle offen, „Clear AOI“ und der Kopf ganz zu sehen; bei 1920×1080, 1536×864, 1366×768, 1280×720 und 360×740 kein Scrollbalken, „Datasets“ mit so vielen Reihen, wie passen; bei 1280×360 darf das Panel scrollen, „Datasets“ hat mindestens eine Reihe.
 2. Ohne Datensatz einen Szenennamen eingeben (z. B. eine Sentinel-2-Szene) und „Search“: Treffer im passenden Datensatz; ein erfundener Name: keine Ergebnisse, Meldung unten.
 3. Datumsfeld: Kalender ganz, ohne Scrollen.
 4. Suchen, Szene ankreuzen, Seiten der Trefferliste blättern (bis über die geladenen hinaus).
@@ -171,10 +171,11 @@ Sollen die Werte an echten Pixeln belegt werden, braucht die Cloud-Umgebung Zugr
 - **F7:** Leitfaden §2, §3, §4, §7 und §9 im selben PR (PR 2) nachführen; die Ausnahme von „gesperrt mit Grund statt ausblenden“ (Punkt 4) mit Datum und „Otto 09.12.“.
 - **F11 / Punkt 10:** Keine Messung an echten Kacheln, keine Änderung der erlaubten Hosts. Der Browser-Check prüft gegen die Beispielfarben aus §2; die echte Sichtbarkeit beurteilt Otto (§7, Schritt 9).
 - **Nebenbefund `ui-12-search-panel.cjs`:** In PR 1 mit beheben, wenn es am Check liegt; liegt es am Frontend, im Bericht melden.
+- **Browserprüfung von #548 (Otto, 09.12.2026), F8 ersetzt:** Einklappen gefällt nicht; alle Abschnitte immer offen und klar getrennt (Linie, Überschrift). Bei den Standardgrößen 1920×1080, 1536×864, 1366×768, 1280×720 und 360×740 scrollt das Panel nicht; Platz schafft „Datasets“ mit so vielen Datensätzen je Seite, wie in die verbleibende Höhe passen, der Rest auf weiteren Seiten (Seitenpfeile wie heute). Nur kleinere Fenster (z. B. 1280×360, 740×360) dürfen scrollen, mit mindestens einer Reihe Datensätze je Seite. Im Leitfaden als Ausnahme von „Panels scrollen nie“ mit der Liste der Größen. Frage 1 entfällt; die halbierten Abstände unter 480 px nur, wenn noch nötig. Browser-Checks auf allen fünf Standardgrößen: Panel ohne Scrollbalken.
 
 ## 9. Stand PR 1 (09.12.2026)
 
 - Gebaut: Punkte 1, 2, 6, 7 (nur Check), 10 und das Blättern aus Punkt 9; PR 2 (Punkte 3, 4, 5, 8, Rest von 9) folgt auf PR 1.
-- **Auslegung beim Bau:** Bei 1280×360 passte „Area of interest“ allein nicht neben die Köpfe der anderen (40 px zu wenig). In Fenstern unter 480 px Höhe sind die Abstände des Panels deshalb halb so groß (Tokens `--space-1`/`--space-2` statt `--space-2`/`--space-4`); damit passt jeder Abschnitt allein.
+- **Nach der Browserprüfung (F8 ersetzt, §8):** Kein Einklappen mehr; die Abschnitte sind immer offen, `panelSections.ts` und der Wert im eingeklappten Kopf sind weg. Bei 1280×720 bleiben unter dem letzten Abschnitt weniger als eine Reihe Kacheln frei; die halbierten Abstände unter 480 px Höhe und „Advanced search“ neben „Search“ sind darum nicht mehr nötig und entfallen. Gemessen mit `ui-13-search-panel.cjs` bei allen fünf Standardgrößen und bei 1280×360 und 740×360, hell und dunkel.
 - **Nebenbefund `ui-12-search-panel.cjs`:** lag am Check. Die Anfrage ohne `entry` stellt die Gruppe „WMS“ (`display: ['wms']`), die „Addable only“ absichtlich nicht filtert (A12e F5). Der Check zählt jetzt nur die Anfragen der Datensätze.
-- **#548 Frage 1 = 2 (Otto, 09.12.2026):** Im niedrigen Fenster bleibt beim Start „Area of interest“ offen, nicht „Scene name“. „Scene name“ klappt vor „Area of interest“ ein; sonst bleibt es bei „von unten her“.
+- **#548 Frage 1 = 2 (Otto, 09.12.2026):** entfällt mit der Browserprüfung (kein Einklappen).
