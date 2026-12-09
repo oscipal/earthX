@@ -556,6 +556,104 @@ function reopenedSectionState(s: AppState, section: ResultSection | null) {
 
 type ViewableDataset = Extract<DatasetOption, { viewable: true }>;
 
+// What "Clear search results" leaves, and a scene name found nowhere (UI-13 F3): no sections, no ticks, no view.
+function noResults() {
+  return {
+    sections: [],
+    openSectionId: null,
+    ...forgetSearch(),
+    items: [],
+    groups: [],
+    activeGroupIndex: 0,
+    expandedGroupIndex: 0,
+    selectedIds: [],
+    dock: 'controls' as const,
+    playing: false,
+    notice: null,
+    ...LEAVE_FOCUS,
+  };
+}
+
+interface Looked {
+  sections: ResultSection[];
+  // Why no dataset has the scene, where that is something else than "it has none".
+  error: string | null;
+}
+
+function nameSection(dataset: ViewableDataset, items: StacItem[], notes: string[]): ResultSection {
+  const section = { datasetId: dataset.id, origin: 'name' as const, incomplete: false, groupingError: null, notes };
+  if (items.length === 0) return { ...section, items: [], groups: [] };
+  try {
+    return { ...section, items, groups: buildGroups(items, dataset.resultsGroupBy) };
+  } catch (e) {
+    // `MissingProperty` in practice; anything else must not leave the lookup locked either.
+    const message = (e as Error).message;
+    return { ...section, items: [], groups: [], notes: [`Grouping failed: ${message}`], groupingError: message };
+  }
+}
+
+const isInvalidName = (failure: unknown) => failure instanceof api.HttpError && failure.status === 400;
+
+// The name in each chosen dataset, one request each; every dataset gets its section, with what it answered.
+async function lookInChosen(chosen: ViewableDataset[], name: string): Promise<Looked> {
+  const answers = await Promise.all(
+    chosen.map((dataset) =>
+      api.fetchItem(dataset.id, name).then(
+        (item) => ({ item, failure: null }),
+        (e: unknown) => ({ item: undefined, failure: e as Error }),
+      ),
+    ),
+  );
+  const sections = chosen.map((dataset, i): ResultSection => {
+    const { item, failure } = answers[i];
+    if (item) return nameSection(dataset, [item], []);
+    const note = !failure
+      ? `No scene named "${name}".`
+      : isInvalidName(failure)
+        ? 'Not a valid scene name for this dataset.'
+        : `Scene lookup failed: ${failure.message}`;
+    return nameSection(dataset, [], [note]);
+  });
+  const several = chosen.length > 1;
+  const failed = answers.find(({ failure }) => failure && !isInvalidName(failure));
+  const grouping = sections.find((section) => section.groupingError);
+  const error = failed
+    ? `Scene lookup failed${several ? ` (${chosen[answers.indexOf(failed)].title})` : ''}: ${failed.failure?.message}`
+    : grouping
+      ? `Grouping failed: ${grouping.groupingError}`
+      : answers.every(({ failure }) => isInvalidName(failure))
+        ? 'Not a valid scene name.'
+        : several
+          ? `No scene named "${name}" in the selected datasets — the catalogues name the same scene differently.`
+          : `No scene named "${name}" in ${chosen[0].title} — the two catalogues name the same scene differently.`;
+  return { sections, error };
+}
+
+// The name in every full dataset, one search with the name alone (UI-13 F2 = 1): a section for each dataset that has
+// the scene, and for one whose source did not answer.
+async function lookEverywhere(datasets: DatasetOption[], name: string): Promise<Looked> {
+  let page: api.ItemPage;
+  try {
+    page = await api.searchItems({ collections: [], ids: [name] });
+  } catch (e) {
+    return { sections: [], error: isInvalidName(e) ? 'Not a valid scene name.' : `Scene lookup failed: ${(e as Error).message}` };
+  }
+  const viewable = datasets.filter((d): d is ViewableDataset => d.viewable === true);
+  const sections: ResultSection[] = [];
+  for (const dataset of viewable) {
+    const items = page.features.filter((item) => item.collection === dataset.id && item.id === name);
+    const missed = page.incompleteCollections.some((x) => x.collection === dataset.id);
+    if (items.length > 0 || missed) sections.push(nameSection(dataset, items, missed ? ['Scene lookup failed: the source did not answer.'] : []));
+  }
+  const grouping = sections.find((section) => section.groupingError);
+  const error = grouping
+    ? `Grouping failed: ${grouping.groupingError}`
+    : page.incompleteCollections.length > 0
+      ? `No scene named "${name}" in the datasets that answered.`
+      : null;
+  return { sections, error };
+}
+
 function viewableDatasets(datasets: DatasetOption[], ids: readonly string[]): ViewableDataset[] {
   return ids
     .map((id) => datasets.find((d) => d.id === id))
@@ -2625,21 +2723,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
   reopenControls: () => set((s) => ({ dock: s.dock ?? 'controls' })),
   clearSearchResults: () => {
-    set({
-      sections: [],
-      openSectionId: null,
-      ...forgetSearch(),
-      items: [],
-      groups: [],
-      activeGroupIndex: 0,
-      expandedGroupIndex: 0,
-      selectedIds: [],
-      dock: 'controls',
-      playing: false,
-      error: null,
-      notice: null,
-      ...LEAVE_FOCUS,
-    });
+    set({ ...noResults(), error: null });
   },
   clearAll: () => {
     set({
@@ -4204,79 +4288,38 @@ export const useAppStore = create<AppState>((set, get) => ({
   // name usually hits one of them — no dataset stands in for another. The first
   // with the scene opens in the dropdown; every other says in its box what it
   // answered. Unlike `runSearch`, this needs neither an AOI nor a date range and
-  // leaves both untouched. When no dataset has the scene only `error` changes;
-  // results, selection, AOI and date range stay exactly as they were (M2-17 F4).
+  // leaves both untouched. With no dataset chosen the name is looked for in every full dataset with one search (UI-13,
+  // Otto 09.12.2026, F2 = 1), and only the datasets that have it get a section. When no dataset has the scene the
+  // results go and the status line says so (UI-13 F3 = 1, replaces M2-17 F4); AOI and date range stay.
   findSceneByName: async () => {
     const { sceneNameQuery, selectedDatasetIds, datasets } = get();
     const name = sceneNameQuery.trim();
     if (!name) return;
     const chosen = viewableDatasets(datasets, selectedDatasetIds);
-    if (chosen.length === 0) {
-      const blocked = datasets.find((d) => selectedDatasetIds.includes(d.id));
-      set({ error: blocked && !blocked.viewable ? `This dataset cannot be shown yet: ${blocked.reason}` : 'Choose a dataset to search.' });
+    const blocked = datasets.find((d) => selectedDatasetIds.includes(d.id));
+    if (chosen.length === 0 && blocked && !blocked.viewable) {
+      set({ error: `This dataset cannot be shown yet: ${blocked.reason}` });
       return;
     }
     set({ sceneLookupLoading: true, error: null, ...setResultsOnMap(true) });
     const gen = searchGen;
-    const answers = await Promise.all(
-      chosen.map((dataset) =>
-        api.fetchItem(dataset.id, name).then(
-          (item) => ({ item, failure: null }),
-          (e: unknown) => ({ item: undefined, failure: e as Error }),
-        ),
-      ),
-    );
+    const looked = chosen.length > 0 ? await lookInChosen(chosen, name) : await lookEverywhere(datasets, name);
     // A search, "Clear all" or a change of the ticks came first: this answer is stale.
     if (gen !== searchGen) {
       set({ sceneLookupLoading: false });
       return;
     }
-    const invalid = (failure: Error | null) => failure instanceof api.HttpError && failure.status === 400;
-    const sections = chosen.map((dataset, i): ResultSection => {
-      const { item, failure } = answers[i];
-      const section = { datasetId: dataset.id, origin: 'name' as const, incomplete: false, groupingError: null };
-      if (!item) {
-        const note = !failure
-          ? `No scene named "${name}".`
-          : invalid(failure)
-            ? 'Not a valid scene name for this dataset.'
-            : `Scene lookup failed: ${failure.message}`;
-        return { ...section, items: [], groups: [], notes: [note] };
-      }
-      try {
-        return { ...section, items: [item], groups: buildGroups([item], dataset.resultsGroupBy), notes: [] };
-      } catch (e) {
-        // `MissingProperty` in practice; anything else must not leave the lookup locked either.
-        const message = (e as Error).message;
-        return { ...section, items: [], groups: [], notes: [`Grouping failed: ${message}`], groupingError: message };
-      }
-    });
+    const { sections, error: failed } = looked;
     const open = firstSectionWithItems(sections);
     if (!open) {
-      const several = chosen.length > 1;
-      const failed = answers.find(({ failure }) => failure && !invalid(failure));
-      const grouping = sections.find((section) => section.groupingError);
-      let error: string;
-      if (failed) {
-        const where = several ? ` (${chosen[answers.indexOf(failed)].title})` : '';
-        error = `Scene lookup failed${where}: ${failed.failure?.message}`;
-      } else if (grouping) {
-        error = `Grouping failed: ${grouping.groupingError}`;
-      } else if (answers.every(({ failure }) => invalid(failure))) {
-        error = 'Not a valid scene name.';
-      } else {
-        error = several
-          ? `No scene named "${name}" in the selected datasets — the catalogues name the same scene differently.`
-          : `No scene named "${name}" in ${chosen[0].title} — the two catalogues name the same scene differently.`;
-      }
-      set({ error, sceneLookupLoading: false });
+      set({ ...noResults(), error: failed ?? `No scene named "${name}".`, sceneLookupLoading: false });
       return;
     }
     const item = open.items[0];
-    const dataset = chosen.find((d) => d.id === open.datasetId);
+    const dataset = viewableDatasets(datasets, [open.datasetId])[0];
     const foundIn = sections.filter((section) => section.items.length > 0);
     const where =
-      chosen.length > 1 ? ` in ${foundIn.map((x) => chosen.find((d) => d.id === x.datasetId)?.title).join(', ')}` : '';
+      sections.length > 1 ? ` in ${foundIn.map((x) => datasets.find((d) => d.id === x.datasetId)?.title).join(', ')}` : '';
     const bbox = item.bbox ?? (item.geometry ? polygonBbox(item.geometry) : null);
     set({
       sections,

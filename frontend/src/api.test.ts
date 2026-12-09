@@ -46,6 +46,11 @@ describe('buildSearchBody', () => {
     });
   });
 
+  it('sends a scene name alone, with no collections, to search every full dataset (UI-13 F2)', () => {
+    expect(buildSearchBody({ collections: [], ids: ['S2B_42'] })).toEqual({ ids: ['S2B_42'] });
+    expect(buildSearchBody({ collections: ['dem'], ids: [] })).toEqual({ collections: ['dem'] });
+  });
+
   it('carries more than one collection at once (M3-13 — the backend now answers a mixed page)', () => {
     const body = buildSearchBody({ collections: ['sentinel-2-c1-l2a', 'cop-dem-glo-30'] });
     expect(body.collections).toEqual(['sentinel-2-c1-l2a', 'cop-dem-glo-30']);

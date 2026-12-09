@@ -387,8 +387,11 @@ export async function geocodePlace(q: string): Promise<PlaceSearchResponse> {
 export interface SearchQuery {
   // M3-13: a list, not one dataset — the backend answers a search naming more
   // than one collection with a genuine mixed page (`api/mixed_search.py`); the
-  // viewer sends every dataset ticked in the control panel (M3-10).
+  // viewer sends every dataset ticked in the control panel (M3-10). Empty: every full dataset (UI-13, a scene name with
+  // no dataset chosen), and no `collections` in the body.
   collections: string[];
+  // Scene names, exact (M3-08). UI-13 F2 = 1 sends one name and nothing else.
+  ids?: string[];
   bbox?: Bbox;
   // M3-08: a polygon or point AOI searches by its true shape instead of its bbox
   // (`geoUtils.ts::searchArea` decides which of the two a caller sends — never
@@ -490,7 +493,8 @@ export function nextTokenFrom(links: StacLink[] | undefined): string | null {
 // (`backend/earthx/adapters/federated_search.py`) — `bbox`/`intersects` are
 // mutually exclusive there, so a caller sends at most one (`geoUtils.searchArea`).
 export function buildSearchBody(q: SearchQuery): Record<string, unknown> {
-  const body: Record<string, unknown> = { collections: q.collections };
+  const body: Record<string, unknown> = q.collections.length > 0 ? { collections: q.collections } : {};
+  if (q.ids && q.ids.length > 0) body.ids = q.ids;
   if (q.bbox) body.bbox = q.bbox;
   if (q.intersects) body.intersects = q.intersects;
   if (q.datetime) body.datetime = q.datetime;

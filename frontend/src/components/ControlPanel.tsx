@@ -666,18 +666,18 @@ export default function ControlPanel() {
   // since the name lookup needs neither AOI nor date range (adr/0001 Z1).
   const hasSceneName = sceneNameQuery.trim().length > 0;
   const busy = searching || sceneLookupLoading;
-  // The scene-name lookup and the search both ask every ticked dataset.
-  // The filters of "Advanced search" belong to the search of an area; the lookup of a name does not read them.
-  // "WMS" is searched by the area and takes no scene name (A12b).
+  // The scene-name lookup and the search both ask every ticked dataset; a name with no dataset chosen asks every full
+  // dataset (UI-13 F2 = 1). The filters of "Advanced search" belong to the search of an area; the lookup of a name does
+  // not read them. "WMS" is searched by the area and takes no scene name (A12b).
   const hasDatasets = !!datasetId && selectedCount > 0;
-  const canSearch = !busy && (hasSceneName ? hasDatasets : (hasDatasets || wmsPicked) && !!aoi && !filtersWrong);
+  const canSearch = !busy && (hasSceneName || ((hasDatasets || wmsPicked) && !!aoi && !filtersWrong));
   // Why "Search" is held back, for its tooltip (UI-04: a locked control says why).
   const searchBlock = busy
     ? 'A search is running'
-    : (selectedCount === 0 || !datasetId) && !(wmsPicked && !hasSceneName)
-      ? 'Choose a dataset to search'
-      : hasSceneName
-        ? null
+    : hasSceneName
+      ? null
+      : !hasDatasets && !wmsPicked
+        ? 'Choose a dataset to search'
         : !aoi
           ? 'Choose a tool to define an AOI, or enter a scene name'
           : filtersWrong

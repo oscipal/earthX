@@ -941,12 +941,18 @@ describe('DatasetPicker: choosing datasets (M3-10)', () => {
       expect(tipOf(searchButton())).toBe('');
     });
 
-    it('does not let a scene name search WMS', () => {
+    it('lets a scene name search every full dataset, whatever WMS is picked (UI-13 F2)', () => {
       setUp([]);
       act(() => tile().click());
       act(() => useAppStore.setState({ aoi, sceneNameQuery: 'S2C_T32TNT' }));
-      expect(searchButton().disabled).toBe(true);
-      expect(tipOf(searchButton())).toBe('Choose a dataset to search');
+      expect(searchButton().disabled).toBe(false);
+      expect(tipOf(searchButton())).toBe('');
+    });
+
+    it('lets a scene name search with nothing picked at all (UI-13 F2)', () => {
+      setUp([]);
+      act(() => useAppStore.setState({ sceneNameQuery: 'S2C_T32TNT' }));
+      expect(searchButton().disabled).toBe(false);
     });
 
     it('keeps the old reason where nothing is picked', () => {
@@ -1014,14 +1020,12 @@ describe('DatasetPicker: choosing datasets (M3-10)', () => {
       expect(buttons()[0].getAttribute('aria-pressed')).toBe('true');
     });
 
-    it('lets "Search" run with it alone once there is an AOI, never with a scene name, and is locked while a search runs', () => {
+    it('lets "Search" run with it alone once there is an AOI, and is locked while a search runs', () => {
       withWms();
       act(() => wms()[0].click());
       expect(tipOf(searchButton())).toBe('Choose a tool to define an AOI, or enter a scene name');
       act(() => useAppStore.setState({ aoi }));
       expect(searchButton().disabled).toBe(false);
-      act(() => useAppStore.setState({ sceneNameQuery: 'S2C_T32TNT' }));
-      expect(tipOf(searchButton())).toBe('Choose a dataset to search');
       act(() => useAppStore.setState({ sceneNameQuery: '', searching: true }));
       expect(wms()[0].disabled).toBe(true);
       act(() => useAppStore.setState({ searching: false }));
