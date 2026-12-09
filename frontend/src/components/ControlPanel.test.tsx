@@ -1380,7 +1380,8 @@ describe('DatasetPicker: choosing datasets (M3-10)', () => {
         layOut(330);
         setUp([]);
         act(() => chevron('Acquisition date').click());
-        expect(opened()).toEqual(['Scene name', 'Acquisition date']);
+        // "Scene name" folds before "Area of interest" (#548 question 1 = 2).
+        expect(opened()).toEqual(['Area of interest', 'Acquisition date']);
       });
 
       it('leaves a section closed by hand closed, and lets the room go to another', () => {
@@ -1413,7 +1414,8 @@ describe('DatasetPicker: choosing datasets (M3-10)', () => {
       it('keeps one section open even where none fits', () => {
         layOut(40);
         setUp([]);
-        expect(opened()).toHaveLength(1);
+        // The area, not the scene name above it (#548 question 1 = 2).
+        expect(opened()).toEqual(['Area of interest']);
       });
     });
   });

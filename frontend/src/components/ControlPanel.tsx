@@ -717,6 +717,9 @@ function CoverageButton() {
   );
 }
 
+// In a low window the area stays open longest, not the scene name above it (Otto, 09.12.2026, #548 question 1 = 2).
+const FOLD_LAST = ['aoi'];
+
 export default function ControlPanel() {
   const aoi = useAppStore((s) => s.aoi);
   const searching = useAppStore((s) => s.searching);
@@ -814,7 +817,7 @@ export default function ControlPanel() {
         }
         return { id, head: headSizes.current.get(id) ?? headHeight, body: bodySizes.current.get(id) ?? 0 };
       });
-      const next = sectionsThatFit(sizes, room, openedLast, closed);
+      const next = sectionsThatFit(sizes, room, openedLast, closed, FOLD_LAST);
       setFitted((was) => (was && was.size === next.size && [...next].every((id) => was.has(id)) ? was : next));
     };
     measure();

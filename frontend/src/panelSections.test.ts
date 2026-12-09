@@ -40,6 +40,18 @@ describe('sectionsThatFit (UI-13 F8)', () => {
     expect(open(-50, ['datasets'])).toEqual(['datasets']);
   });
 
+  it('closes those named to fold last after the others, the first named last (#548 question 1 = 2)', () => {
+    const last = (room: number, foldLast: string[], openedLast: string[] = []) =>
+      [...sectionsThatFit(SIZES, room, openedLast, new Set(), foldLast)].sort();
+    expect(last(80 + 100, ['aoi'])).toEqual(['aoi']);
+    expect(last(80 + 130, ['aoi'])).toEqual(['aoi', 'scene']);
+    expect(last(0, ['aoi'])).toEqual(['aoi']);
+    expect(last(0, ['aoi', 'scene'])).toEqual(['aoi']);
+    expect(last(0, ['scene', 'aoi'])).toEqual(['scene']);
+    // Opened by hand still closes last of all.
+    expect(last(80 + 30, ['aoi'], ['date'])).toEqual(['date']);
+  });
+
   it('has nothing to do without sections', () => {
     expect([...sectionsThatFit([], 100, ['x'], new Set())]).toEqual([]);
   });
