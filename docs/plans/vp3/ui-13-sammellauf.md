@@ -171,6 +171,8 @@ Sollen die Werte an echten Pixeln belegt werden, braucht die Cloud-Umgebung Zugr
 - **F7:** Leitfaden §2, §3, §4, §7 und §9 im selben PR (PR 2) nachführen; die Ausnahme von „gesperrt mit Grund statt ausblenden“ (Punkt 4) mit Datum und „Otto 09.12.“.
 - **F11 / Punkt 10:** Keine Messung an echten Kacheln, keine Änderung der erlaubten Hosts. Der Browser-Check prüft gegen die Beispielfarben aus §2; die echte Sichtbarkeit beurteilt Otto (§7, Schritt 9).
 - **Nebenbefund `ui-12-search-panel.cjs`:** In PR 1 mit beheben, wenn es am Check liegt; liegt es am Frontend, im Bericht melden.
+- **Vorrang Punkte 3 und 4 (Otto, 09.12.2026):** Punkte 3 und 4 kommen als eigener PR 2a auf PR 1 vorweg; Punkte 5, 8 und der Rest von 9 folgen in PR 2b. Die Leitfaden-Stellen von Punkt 4 (§1, §2, §3, §4, §7, §9, §10) führt PR 2a nach, die von F7 (Punkt 5) PR 2b.
+- **Schmales Fenster (Otto, 09.12.2026, Rückfrage beim Bau von PR 2a):** Bei 360×740 ist über dem Blatt der Seitenleiste nur etwa 226×200 px Platz; sechs Aktionen in zwei Reihen und die Zeitleiste bräuchten etwa 265 px und deckten „Zoom to selection“. Unter 900 px stehen die Aktionen darum oben im Blatt unter seinem Kopf, zwei Reihen zu drei, das Symbol über dem Text; der Block über dem Blatt behält die Zeitleiste (ändert F6 für schmale Fenster).
 - **Browserprüfung von #548 (Otto, 09.12.2026), F8 ersetzt:** Einklappen gefällt nicht; alle Abschnitte immer offen und klar getrennt (Linie, Überschrift). Bei den Standardgrößen 1920×1080, 1536×864, 1366×768, 1280×720 und 360×740 scrollt das Panel nicht; Platz schafft „Datasets“ mit so vielen Datensätzen je Seite, wie in die verbleibende Höhe passen, der Rest auf weiteren Seiten (Seitenpfeile wie heute). Nur kleinere Fenster (z. B. 1280×360, 740×360) dürfen scrollen, mit mindestens einer Reihe Datensätze je Seite. Im Leitfaden als Ausnahme von „Panels scrollen nie“ mit der Liste der Größen. Frage 1 entfällt; die halbierten Abstände unter 480 px nur, wenn noch nötig. Browser-Checks auf allen fünf Standardgrößen: Panel ohne Scrollbalken.
 
 ## 9. Stand PR 1 (09.12.2026)
@@ -179,3 +181,9 @@ Sollen die Werte an echten Pixeln belegt werden, braucht die Cloud-Umgebung Zugr
 - **Nach der Browserprüfung (F8 ersetzt, §8):** Kein Einklappen mehr; die Abschnitte sind immer offen, `panelSections.ts` und der Wert im eingeklappten Kopf sind weg. Bei 1280×720 bleiben unter dem letzten Abschnitt weniger als eine Reihe Kacheln frei; die halbierten Abstände unter 480 px Höhe und „Advanced search“ neben „Search“ sind darum nicht mehr nötig und entfallen. Gemessen mit `ui-13-search-panel.cjs` bei allen fünf Standardgrößen und bei 1280×360 und 740×360, hell und dunkel.
 - **Nebenbefund `ui-12-search-panel.cjs`:** lag am Check. Die Anfrage ohne `entry` stellt die Gruppe „WMS“ (`display: ['wms']`), die „Addable only“ absichtlich nicht filtert (A12e F5). Der Check zählt jetzt nur die Anfragen der Datensätze.
 - **#548 Frage 1 = 2 (Otto, 09.12.2026):** entfällt mit der Browserprüfung (kein Einklappen).
+
+## 10. Stand PR 2a (09.12.2026)
+
+- Gebaut: Punkte 3 und 4 (F4, F5, F6 mit dem schmalen Fenster aus §8).
+- **Auslegungen:** Die Häkchen bleiben nach „Crop to AOI“; das rote x der Seitenleiste lässt die Ergebnisse ausgeblendet, nur „Back to search results“ zeigt sie wieder. „Whole scene“ fehlt nur in der zugeschnittenen Ansicht der Suche; die Einstellungen einer angehefteten Zuschnitt-Ebene behalten es gesperrt mit Grund. Die Zeitleiste steht in der Ansicht auch bei ausgeblendeten Ergebnissen. Nach „Crop to AOI“ teilen sich die fünf Knöpfe die Breite des Blocks.
+- Offen für PR 2b: Punkte 5 und 8, der Rest von Punkt 9 (`dem-layers.cjs` ohne Eintrag „Search results“).
