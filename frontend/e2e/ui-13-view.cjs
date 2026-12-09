@@ -1,5 +1,5 @@
-// Browser check of UI-13 points 3 and 4 (Otto, 09.12.2026), with made-up scenes (no backend), at 1920 x 1080, 1280 x 800 and
-// 360 x 740, in the light and the dark theme. It fails when
+// Browser check of UI-13 points 3 and 4 (Otto, 09.12.2026), with made-up scenes (no backend), at 1920 x 1080, 1280 x 800, 1280 x 360
+// and 360 x 740, in the light and the dark theme. It fails when
 //   3. "Crop to AOI" or "View whole scene" leaves the results on the map or their panel open, or drops the ticks;
 //   4. the actions of the view are not in the block at the bottom of the map in one row (under 900 px: at the top of the sheet of the
 //      settings in two rows of three, and the block holds the timeline alone), the block has an "x", a button is cut or leaves the
@@ -21,7 +21,7 @@ const BASE = process.env.BASE ?? 'http://localhost:5173';
 const OUT = process.env.OUT ?? path.join(require('node:os').tmpdir(), 'earthx-ui-13-view');
 const ONLY = process.env.ONLY;
 const THEMES = { light: 'normal', dark: 'tech' };
-const VIEWPORTS = { large: { width: 1920, height: 1080 }, wide: { width: 1280, height: 800 }, narrow: { width: 360, height: 740 } };
+const VIEWPORTS = { large: { width: 1920, height: 1080 }, wide: { width: 1280, height: 800 }, low: { width: 1280, height: 360 }, narrow: { width: 360, height: 740 } };
 const DAYS = ['2026-07-03', '2026-07-02', '2026-07-01'];
 const AOI = { type: 'Polygon', coordinates: [[[0, 40], [10, 40], [10, 50], [0, 50], [0, 40]]] };
 const CROP = ['Back to search results', 'Process', 'Add to layers', 'Add all to layers', 'Download crop'];
