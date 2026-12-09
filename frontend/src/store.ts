@@ -2250,7 +2250,8 @@ export interface AppState {
   downloadAs: 'raw' | 'index';
   setDownloadAs: (what: 'raw' | 'index') => void;
   setDownloadStyleFormat: (format: StyleFormat) => void;
-  // `merge` (the default): with a view open, the scenes picked are added to it, as if its scenes and the new ones were ticked together (UI-03e).
+  // `merge` (the default, the buttons of the selection): with a view open, the scenes picked are added to it, as if its scenes and the new
+  // ones were ticked together (UI-03e); the results are hidden.
   enterFocus: (cropToAoi: boolean, merge?: boolean) => Promise<void>;
   loadMosaics: () => Promise<void>;
   addAllToLayers: () => void;
@@ -3615,10 +3616,10 @@ export const useAppStore = create<AppState>((set, get) => ({
       cropToAoi,
       // The view keeps the area it is opened with; a point its own copy, which the outline of its pixel belongs to (M5-69).
       viewAoi: cropToAoi ? (s.aoi?.type === 'Point' ? { ...s.aoi } : s.aoi) : null,
-      // A crop takes the results off the map and drops the tick of the scenes it was made of, so that their quicklooks
-      // do not lie beside the crop; the view does not hang on the choice any more, and a scene ticked again shows like any
-      // other (Otto, 27.10.2026). The whole scene keeps the tick and the switch.
-      ...(cropToAoi ? { selectedIds: s.selectedIds.filter((id) => !(id in all)), ...setResultsOnMap(false) } : {}),
+      // "Crop to AOI" and "View whole scene" hide the results altogether (UI-13 F4, Otto, 9.12.2026): nothing of them on the map, their
+      // panel shut. The list, the ticks, the page and the open group stay for "Back to search results". A view that opens by itself for
+      // a dataset without quicklooks (`merge` false) leaves them as they are.
+      ...(merge ? { ...setResultsOnMap(false), ...(s.dock === 'results' ? { dock: null } : {}) } : {}),
       showDownloaded: true,
       downloaded: all,
       ...(open
@@ -3657,8 +3658,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   // "Clear" in the view: takes the view off the map, nothing else. The choice of scenes, what was pinned and show or hide
   // of the results stay.
   exitFocus: () => set({ ...LEAVE_FOCUS }),
-  // "Change image": takes the view off the map and opens the results to choose another scene. Show or hide stays.
-  // "Change image" goes back to the search results: they are shown and their row goes on top of the layer manager (Otto, 2.11.2026).
+  // "Back to search results" (UI-13 F5, before "Change image"): takes the view off the map, shows the results and opens their panel.
   changeImage: () => set((s) => ({ ...LEAVE_FOCUS, ...setResultsOnMap(true), resultsAt: 0, ...(hasResultsPanel(s.sections) ? { dock: 'results' as const } : {}) })),
   showImage: (key) =>
     set((s) => {

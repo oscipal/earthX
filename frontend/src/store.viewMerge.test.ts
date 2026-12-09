@@ -58,8 +58,8 @@ describe('"Crop to AOI" with a view open', () => {
     expect(Object.keys(state().downloaded).sort()).toEqual(['A1', 'A2']);
     expect(imagesNow().map((image) => image.ids.sort())).toEqual([['A1', 'A2']]);
     expect(state().focusMode).toBe(true);
-    // A crop drops the tick of the scenes it was made of, as it always did.
-    expect(state().selectedIds).toEqual([]);
+    // The ticks stay (UI-13 F4 = 1).
+    expect(state().selectedIds).toEqual(['A2']);
   });
 
   it('makes another day a new step of the view', async () => {
