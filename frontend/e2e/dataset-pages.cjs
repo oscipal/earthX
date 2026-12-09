@@ -251,6 +251,7 @@ async function check(browser, { theme, viewport }) {
   await shot('5-dates');
 
   // 6. Nothing leaves the panel; no sideways scroll.
+  await openSection(page, 'Datasets');
   const panel = await rect(page.locator('.control-panel'));
   for (const part of [grid, page.locator('.dataset-pages'), advanced]) {
     const box = await rect(part);
