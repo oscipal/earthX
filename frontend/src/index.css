@@ -1186,9 +1186,9 @@ svg.lucide.icon-lead {
 }
 
 /* The dock keeps the same gap below as above (16px, `.top-left`): the panel is at
-   most as tall as the window minus both gaps. It never scrolls (UI-13, F8 = 1): the
-   sections fold from the bottom up where they do not fit (`sectionsThatFit`), and the
-   footer with "Search" stays under them at any window height. */
+   most as tall as the window minus both gaps. Up to the standard sizes it does not
+   scroll (UI-13, Otto 09.12.2026): "Datasets" takes as many rows as are left; only a
+   smaller window scrolls the sections. The footer with "Search" stays under them. */
 .control-panel {
   display: flex;
   flex-direction: column;
@@ -1203,9 +1203,9 @@ svg.lucide.icon-lead {
   gap: var(--space-2);
   padding: var(--space-4) var(--space-4) var(--space-3);
   min-height: 0;
-  overflow: hidden;
+  overflow-y: auto;
 }
-/* Nothing inside is squeezed to make room: a section that does not fit folds. */
+/* Nothing inside is squeezed to make room: "Datasets" gives up rows, and below one row the sections scroll. */
 .control-body > * {
   flex-shrink: 0;
 }
@@ -1222,9 +1222,6 @@ svg.lucide.icon-lead {
   flex-direction: column;
   gap: var(--space-2);
 }
-.control-section-body[hidden] {
-  display: none;
-}
 .control-section-head {
   display: flex;
   align-items: center;
@@ -1239,46 +1236,12 @@ svg.lucide.icon-lead {
 .control-section-head .multi-select-toggle {
   margin-left: auto;
 }
-/* Closed, the head shows the value of its section, cut where it is too long (the whole in the tooltip). */
-.control-section-value {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--text-xs);
-  color: var(--muted);
-}
 .control-footer {
   display: flex;
   flex-direction: column;
   gap: var(--space-1-5);
   padding: var(--space-3) var(--space-4) var(--space-4);
   border-top: 1px solid var(--panel-border);
-}
-.control-actions {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1-5);
-}
-/* A low window (1280 x 360): "Advanced search" and "Search" side by side and the spaces of the panel halved, so that any one
-   section fits open beside the heads of the others. */
-@media (max-height: 480px) {
-  .control-actions {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .control-body {
-    gap: var(--space-1);
-    padding: var(--space-2) var(--space-4);
-  }
-  .control-section {
-    gap: var(--space-1);
-    padding-top: var(--space-1);
-  }
-  .control-footer {
-    padding: var(--space-2) var(--space-4);
-  }
 }
 
 .brand {

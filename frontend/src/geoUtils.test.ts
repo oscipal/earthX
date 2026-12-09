@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { aoiKind, coordsBbox, MAX_INTERSECTS_POINTS, quicklookAoiPixelRings, quicklookCoords, searchArea, unionBboxShortest } from './geoUtils';
+import { coordsBbox, MAX_INTERSECTS_POINTS, quicklookAoiPixelRings, quicklookCoords, searchArea, unionBboxShortest } from './geoUtils';
 import type { Coords4 } from './geoUtils';
 import type { StacAsset, StacItem } from './types';
 
@@ -344,21 +344,5 @@ describe('unionBboxShortest', () => {
     expect(unionBboxShortest([null, undefined])).toBeNull();
     expect(unionBboxShortest([[Number.NaN, 0, 1, 1]])).toBeNull();
     expect(unionBboxShortest([null, [1, 2, 3, 4]])).toEqual([1, 2, 3, 4]);
-  });
-});
-
-describe('aoiKind (UI-13, F8 = 1)', () => {
-  it('names a point, a rectangle and any other shape as the tools do', () => {
-    expect(aoiKind({ type: 'Point', coordinates: [10, 50] })).toBe('Point');
-    expect(aoiKind({ type: 'Polygon', coordinates: [[[0, 0], [2, 0], [2, 1], [0, 1], [0, 0]]] })).toBe('Rectangle');
-    expect(aoiKind({ type: 'Polygon', coordinates: [[[0, 0], [2, 0], [1, 1], [0, 0]]] })).toBe('Polygon');
-  });
-
-  it('calls a slanted four-corner ring, a polygon with a hole and an uploaded multipolygon a polygon', () => {
-    expect(aoiKind({ type: 'Polygon', coordinates: [[[0, 0], [2, 1], [1, 3], [-1, 2], [0, 0]]] })).toBe('Polygon');
-    const square = [[0, 0], [4, 0], [4, 4], [0, 4], [0, 0]];
-    const hole = [[1, 1], [2, 1], [2, 2], [1, 2], [1, 1]];
-    expect(aoiKind({ type: 'Polygon', coordinates: [square, hole] })).toBe('Polygon');
-    expect(aoiKind({ type: 'MultiPolygon', coordinates: [[square]] })).toBe('Polygon');
   });
 });

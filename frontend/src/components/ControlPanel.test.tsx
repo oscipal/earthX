@@ -1097,9 +1097,6 @@ describe('DatasetPicker: choosing datasets (M3-10)', () => {
       try {
         setUpMany();
         act(() => root.render(<ControlPanel />));
-        // So little room closes the sections from the bottom up (UI-13, F8 = 1); opened by hand, "Datasets" stays open.
-        const head = container.querySelector('.control-section-head button[aria-label="Datasets"]') as HTMLButtonElement;
-        if (head.getAttribute('aria-expanded') === 'false') act(() => head.click());
         // One row of two tiles: "WMS" and the first dataset.
         expect(titles()).toHaveLength(1);
         expect(count()).toBe('1 / 6');
@@ -1275,21 +1272,12 @@ describe('DatasetPicker: choosing datasets (M3-10)', () => {
     expect(scroll.querySelector('.dataset-list')).not.toBeNull();
   });
 
-  describe('the sections of the panel (UI-13, F1 = 1, F8 = 1)', () => {
+  describe('the sections of the panel (UI-13, F1 = 1; always open, Otto 09.12.2026)', () => {
     function heads(): HTMLElement[] {
       return [...container.querySelectorAll('.control-body > .control-section > .control-section-head')] as HTMLElement[];
     }
-    function chevron(title: string): HTMLButtonElement {
-      return container.querySelector(`.control-section-head button[aria-label="${title}"]`) as HTMLButtonElement;
-    }
-    function opened(): string[] {
-      return heads().filter((h) => h.querySelector('button')!.getAttribute('aria-expanded') === 'true').map((h) => h.querySelector('.control-section-title')!.textContent ?? '');
-    }
-    function value(section: string): string | null {
-      return container.querySelector(`[data-section="${section}"] .control-section-value`)?.textContent ?? null;
-    }
 
-    it('has four sections in the order of the plan, each with its title and open', () => {
+    it('has four sections in the order of the plan, each with its title, a body and nothing to fold them', () => {
       setUp([]);
       expect(heads().map((h) => h.querySelector('.control-section-title')!.textContent)).toEqual([
         'Scene name',
@@ -1297,7 +1285,9 @@ describe('DatasetPicker: choosing datasets (M3-10)', () => {
         'Datasets',
         'Acquisition date',
       ]);
-      expect(opened()).toHaveLength(4);
+      expect(container.querySelectorAll('.control-section > .control-section-body')).toHaveLength(4);
+      expect(container.querySelector('.control-section-head button[aria-expanded]')).toBeNull();
+      expect(container.querySelector('.control-section-body[hidden]')).toBeNull();
       expect(container.querySelector('.control-scroll')).toBeNull();
     });
 
@@ -1306,117 +1296,6 @@ describe('DatasetPicker: choosing datasets (M3-10)', () => {
       const extras = [...container.querySelectorAll('.aoi-extras > *')].map((b) => b.textContent?.trim());
       expect(extras).toEqual(['Upload AOI', 'Last AOI', 'Clear AOI']);
       expect(container.querySelector('.toolbar')!.textContent).not.toContain('Clear AOI');
-    });
-
-    it('closes and opens a section at its head; closed, the body is hidden and the head shows the value', () => {
-      setUp(['optical']);
-      useAppStore.setState({ dateFrom: '2026-03-15', dateTo: '2026-04-01' });
-      act(() => chevron('Acquisition date').click());
-      expect(chevron('Acquisition date').getAttribute('aria-expanded')).toBe('false');
-      expect((container.querySelector('#control-section-date') as HTMLElement).hidden).toBe(true);
-      expect(value('date')).toBe('2026-03-15 → 2026-04-01');
-      act(() => chevron('Acquisition date').click());
-      expect(chevron('Acquisition date').getAttribute('aria-expanded')).toBe('true');
-      expect(value('date')).toBeNull();
-    });
-
-    it('keeps what was typed in a closed section', () => {
-      setUp([]);
-      act(() => useAppStore.setState({ sceneNameQuery: 'S2B_42' }));
-      act(() => chevron('Scene name').click());
-      expect(value('scene')).toBe('S2B_42');
-      act(() => chevron('Scene name').click());
-      expect((container.querySelector('#scene-name-input') as HTMLInputElement).value).toBe('S2B_42');
-    });
-
-    it('names the AOI, the chosen dataset and how many are chosen in the closed heads, and nothing where nothing is set', () => {
-      setUp(['optical']);
-      for (const title of ['Scene name', 'Area of interest', 'Datasets']) act(() => chevron(title).click());
-      expect(value('scene')).toBeNull();
-      expect(value('aoi')).toBeNull();
-      expect(value('datasets')).toBe('Optical imagery');
-      act(() => useAppStore.setState({ aoi: { type: 'Polygon', coordinates: [[[0, 0], [2, 0], [2, 1], [0, 1], [0, 0]]] }, selectedDatasetIds: ['optical', 'dem'] }));
-      expect(value('aoi')).toBe('Rectangle');
-      expect(value('datasets')).toBe('2');
-      expect(container.querySelector('[data-section="datasets"] .control-section-value')?.getAttribute('data-tip-cut')).toBe('');
-    });
-
-    describe('in a window too low for all of them', () => {
-      // A made-up layout: the head of the panel 30 px, each head 20 px, each open body 100 px; the body of the panel `height` tall.
-      function layOut(height: number) {
-        vi.stubGlobal('ResizeObserver', class {
-          callback: () => void;
-          constructor(callback: () => void) {
-            this.callback = callback;
-          }
-          observe() {
-            this.callback();
-          }
-          disconnect() {}
-        });
-        vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(height);
-        vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
-          if (this.classList.contains('brand')) return 30;
-          if (this.classList.contains('control-section-head')) return 20;
-          if (this.classList.contains('control-section')) return (this.querySelector('.control-section-body') as HTMLElement).hidden ? 20 : 120;
-          return 0;
-        });
-      }
-      afterEach(() => {
-        vi.restoreAllMocks();
-        vi.unstubAllGlobals();
-      });
-
-      it('closes sections from the bottom up until the rest fits, and opens them again where there is room', () => {
-        layOut(330);
-        setUp([]);
-        expect(opened()).toEqual(['Scene name', 'Area of interest']);
-        layOut(1000);
-        act(() => root.render(<ControlPanel />));
-        expect(opened()).toHaveLength(4);
-      });
-
-      it('keeps the section opened by hand open and closes another', () => {
-        layOut(330);
-        setUp([]);
-        act(() => chevron('Acquisition date').click());
-        // "Scene name" folds before "Area of interest" (#548 question 1 = 2).
-        expect(opened()).toEqual(['Area of interest', 'Acquisition date']);
-      });
-
-      it('leaves a section closed by hand closed, and lets the room go to another', () => {
-        layOut(330);
-        setUp([]);
-        act(() => chevron('Scene name').click());
-        expect(opened()).toEqual(['Area of interest', 'Datasets']);
-        layOut(1000);
-        act(() => root.render(<ControlPanel />));
-        expect(opened()).toEqual(['Area of interest', 'Datasets', 'Acquisition date']);
-      });
-
-      it('does not open and close a section in turn whose head is taller open than closed', () => {
-        layOut(413);
-        // The head of "Datasets" open is 26 px (what stands beside its title wraps), closed 20 px: 383 px hold the three
-        // first sections only with the closed head.
-        vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
-          const section = this.closest('.control-section');
-          const open = !(section?.querySelector('.control-section-body') as HTMLElement | null)?.hidden;
-          const tall = section?.getAttribute('data-section') === 'datasets' && open ? 6 : 0;
-          if (this.classList.contains('brand')) return 30;
-          if (this.classList.contains('control-section-head')) return 20 + tall;
-          if (this.classList.contains('control-section')) return open ? 120 + tall : 20;
-          return 0;
-        });
-        setUp([]);
-        expect(opened()).toEqual(['Scene name', 'Area of interest']);
-      });
-
-      it('keeps one section open even where none fits', () => {
-        layOut(40);
-        setUp([]);
-        // The area, not the scene name above it (#548 question 1 = 2).
-        expect(opened()).toEqual(['Area of interest']);
-      });
     });
   });
 
@@ -1441,17 +1320,14 @@ describe('DatasetPicker: choosing datasets (M3-10)', () => {
     it('opens the choice of dataset over the panel, moving nothing in it', () => {
       setUp(['optical', 'dem']);
       const panel = container.querySelector('.control-panel')!;
-      // The heads of the sections carry aria-expanded too; only the button's own state may change.
-      const closed = (html: string) => html.replace(/aria-expanded="true"/g, 'aria-expanded="false"');
-      const before = closed(panel.innerHTML);
+      const before = panel.innerHTML;
       act(() => button().click());
       const choice = container.querySelector('.coverage-choice') as HTMLElement;
       expect(choice).not.toBeNull();
       expect(panel.contains(choice)).toBe(false);
       expect(choice.style.position).toBe('fixed');
       // Only the button's own state changes; nothing is inserted into the panel.
-      expect(closed(panel.innerHTML)).toBe(before);
-      expect(button().getAttribute('aria-expanded')).toBe('true');
+      expect(panel.innerHTML.replace(/aria-expanded="true"/, 'aria-expanded="false"')).toBe(before);
     });
 
     it('is worked with the keyboard: arrow down opens it at the first entry, arrows move, Escape closes nothing', () => {

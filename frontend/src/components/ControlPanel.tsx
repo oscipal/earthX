@@ -8,7 +8,7 @@ import { DATASETS_PER_ROW, pageCount, pageOf, pageSlice, rowsThatFit, START_DATA
 import { dateBounds, todayUtc } from '../dateBounds';
 import { acquisitionNote, maturityLabel, maturityNote, type DatasetOption } from '../datasets';
 import { CATALOGUE_ID } from '../dock';
-import { aoiKind, polygonBbox } from '../geoUtils';
+import { polygonBbox } from '../geoUtils';
 import { WMS_MARK } from '../mapImage';
 import { MAP_IMAGES_TITLE } from '../mapImageHits';
 import type { WmsEntry } from '../preferences';
@@ -20,67 +20,24 @@ import AdvancedSearch from './AdvancedSearch';
 import Badge from './Badge';
 import { DateField } from './DateField';
 import ClearableInput from './ClearableInput';
-import { ChevronDownIcon, ChevronRightIcon, CoverageIcon, HistoryIcon, PlusIcon, UploadIcon } from './icons';
+import { CoverageIcon, HistoryIcon, PlusIcon, UploadIcon } from './icons';
 import Pager from './Pager';
 import Popover from './Popover';
 import Tip from './Tip';
 import Toolbar, { ClearAoiButton } from './Toolbar';
 import { counted } from '../plural';
 import { publicName } from '../publicName';
-import { sectionsThatFit, type SectionSize } from '../panelSections';
 
-// A section of "Search and area" (UI-13, Otto 09.12.2026, F1 = 1, F8 = 1): a head with the chevron, the title and what sits
-// beside it, a line above (CSS), and the body. Closed, the head shows the value of the section, cut where it is too long; the
-// body stays mounted, so what is typed in it stays.
-interface SectionState {
-  open: boolean;
-  onToggle: () => void;
-}
-
-// A length from a computed style; none (as in tests without the style sheet) counts as 0.
-const px = (value: string) => parseFloat(value) || 0;
-
-function PanelSection({
-  id,
-  title,
-  value,
-  state,
-  beside,
-  children,
-}: {
-  id: string;
-  title: string;
-  value?: string | null;
-  state: SectionState;
-  beside?: React.ReactNode;
-  children: React.ReactNode;
-}) {
-  const bodyId = `control-section-${id}`;
+// A section of "Search and area" (UI-13, Otto 09.12.2026, F1 = 1): a head with the title and what sits beside it, a line above
+// (CSS), and the body. Always open (Otto's check of #548, 09.12.2026: no folding).
+function PanelSection({ id, title, beside, children }: { id: string; title: string; beside?: React.ReactNode; children: React.ReactNode }) {
   return (
     <section className="control-section" data-section={id} aria-label={title}>
       <div className="control-section-head">
-        <button
-          type="button"
-          className="icon-btn sm quiet"
-          aria-expanded={state.open}
-          aria-controls={bodyId}
-          aria-label={title}
-          data-tip-level="advanced" data-tip={state.open ? 'Collapse' : 'Expand'}
-          onClick={state.onToggle}
-        >
-          {state.open ? <ChevronDownIcon size={14} /> : <ChevronRightIcon size={14} />}
-        </button>
         <span className="field-label control-section-title">{title}</span>
-        {!state.open && value && (
-          <span className="control-section-value" data-tip={value} data-tip-cut="">
-            {value}
-          </span>
-        )}
-        {state.open && beside}
+        {beside}
       </div>
-      <div className="control-section-body" id={bodyId} hidden={!state.open}>
-        {children}
-      </div>
+      <div className="control-section-body">{children}</div>
     </section>
   );
 }
@@ -95,7 +52,7 @@ function PanelSection({
 // UI-05 (Otto, 06.11.2026): no text under the fields. Locked, the acquisition period stands in their tooltip; with some
 // of the ticked datasets without a time axis, behind an (i) at the label. The days offered are those of the ticked
 // datasets with one (`dateBounds`).
-function AcquisitionDateFields({ state }: { state: SectionState }) {
+function AcquisitionDateFields() {
   const datasets = useAppStore((s) => s.datasets);
   const selectedDatasetIds = useAppStore((s) => s.selectedDatasetIds);
   const dateFrom = useAppStore((s) => s.dateFrom);
@@ -117,8 +74,6 @@ function AcquisitionDateFields({ state }: { state: SectionState }) {
     <PanelSection
       id="date"
       title="Acquisition date"
-      value={dateFrom && dateTo ? `${dateFrom} → ${dateTo}` : null}
-      state={state}
       beside={!locked && notes.length > 0 && <Tip text={reason} />}
     >
       <div className="date-row">
@@ -431,7 +386,7 @@ function AddDatasetTile() {
   );
 }
 
-function DatasetPicker({ state, children }: { state: SectionState; children: React.ReactNode }) {
+function DatasetPicker({ children }: { children: React.ReactNode }) {
   const allDatasets = useAppStore((s) => s.datasets);
   const addedDatasetIds = useAppStore((s) => s.addedDatasetIds);
   const revealed = useAppStore((s) => s.revealedDataset);
@@ -450,14 +405,6 @@ function DatasetPicker({ state, children }: { state: SectionState; children: Rea
   const anchorId = useAppStore((s) => s.lastPickedDatasetId ?? s.selectedDatasetIds[0] ?? s.wmsPickedIds.at(-1) ?? null);
   const toggle = useAppStore((s) => s.toggleDatasetSelected);
   const busy = useAppStore((s) => s.searching || s.sceneLookupLoading);
-  const mapImagesPicked = useAppStore((s) => s.mapImagesPicked);
-  const wmsPickedIds = useAppStore((s) => s.wmsPickedIds);
-  // What is chosen, for the head of the closed section: the title of one, else how many.
-  const chosenNames = [
-    ...(mapImagesAdded && mapImagesPicked ? [MAP_IMAGES_TITLE] : []),
-    ...datasets.filter((d) => selectedDatasetIds.includes(d.id)).map((d) => d.title),
-    ...wmsAdded.filter((w) => wmsPickedIds.includes(w.id)).map((w) => w.title),
-  ];
   const listRef = useRef<HTMLDivElement>(null);
   const [rows, setRows] = useState(START_DATASET_ROWS);
   const [page, setPage] = useState(0);
@@ -507,8 +454,6 @@ function DatasetPicker({ state, children }: { state: SectionState; children: Rea
     <PanelSection
       id="datasets"
       title="Datasets"
-      value={chosenNames.length === 1 ? chosenNames[0] : chosenNames.length > 1 ? String(chosenNames.length) : null}
-      state={state}
       beside={
         <>
           <MaturityTip />
@@ -717,9 +662,6 @@ function CoverageButton() {
   );
 }
 
-// In a low window the area stays open longest, not the scene name above it (Otto, 09.12.2026, #548 question 1 = 2).
-const FOLD_LAST = ['aoi'];
-
 export default function ControlPanel() {
   const aoi = useAppStore((s) => s.aoi);
   const searching = useAppStore((s) => s.searching);
@@ -763,73 +705,9 @@ export default function ControlPanel() {
     else void runSearch();
   };
 
-  // F8 = 1: which sections are open. One the user closed stays closed; the others close from the bottom up where they do not
-  // fit (`sectionsThatFit`), and open again where there is room.
-  const [closed, setClosed] = useState<ReadonlySet<string>>(() => new Set());
-  const [openedLast, setOpenedLast] = useState<readonly string[]>([]);
-  const [fitted, setFitted] = useState<ReadonlySet<string> | null>(null);
-  const bodyRef = useRef<HTMLDivElement>(null);
-  // The heights each section's head and body had when it was last open; a closed body has none to measure. The head counts
-  // as it is open, also while closed (it may be taller open, with what stands beside its title), so that a section that
-  // fits only closed is not opened again and closed in turn.
-  const bodySizes = useRef(new Map<string, number>());
-  const headSizes = useRef(new Map<string, number>());
-  const isOpen = (id: string) => !closed.has(id) && (fitted?.has(id) ?? true);
-  const section = (id: string): SectionState => ({
-    open: isOpen(id),
-    onToggle: () => {
-      if (isOpen(id)) {
-        setClosed((was) => new Set(was).add(id));
-      } else {
-        setClosed((was) => new Set([...was].filter((other) => other !== id)));
-        setOpenedLast((was) => [...was.filter((other) => other !== id), id]);
-      }
-    },
-  });
-
-  useLayoutEffect(() => {
-    const body = bodyRef.current;
-    if (!body || typeof ResizeObserver === 'undefined') return;
-    const measure = () => {
-      const style = getComputedStyle(body);
-      const gap = px(style.rowGap);
-      const children = [...body.children] as HTMLElement[];
-      const sections = children.filter((child) => child.classList.contains('control-section'));
-      const others = children.reduce((sum, child) => (sections.includes(child) ? sum : sum + child.offsetHeight), 0);
-      const room = body.clientHeight - px(style.paddingTop) - px(style.paddingBottom) - others - gap * (children.length - 1);
-      const sizes: SectionSize[] = sections.map((el) => {
-        const id = el.dataset.section ?? '';
-        const head = el.querySelector<HTMLElement>('.control-section-head');
-        const own = getComputedStyle(el);
-        const headHeight = (head?.offsetHeight ?? 0) + px(own.borderTopWidth) + px(own.paddingTop) + px(own.paddingBottom);
-        const sectionBody = el.querySelector<HTMLElement>('.control-section-body');
-        if (sectionBody && !sectionBody.hidden) {
-          headSizes.current.set(id, headHeight);
-          // The datasets count with one row of tiles: `DatasetPicker` fills what is left with more.
-          const list = sectionBody.querySelector<HTMLElement>('.dataset-list');
-          let spare = 0;
-          if (list) {
-            const grid = getComputedStyle(list);
-            const rows = px(list.style.getPropertyValue('--dataset-rows')) || 1;
-            spare = (rows - 1) * (px(grid.gridAutoRows) + px(grid.rowGap));
-          }
-          bodySizes.current.set(id, el.offsetHeight - headHeight - spare);
-        }
-        return { id, head: headSizes.current.get(id) ?? headHeight, body: bodySizes.current.get(id) ?? 0 };
-      });
-      const next = sectionsThatFit(sizes, room, openedLast, closed, FOLD_LAST);
-      setFitted((was) => (was && was.size === next.size && [...next].every((id) => was.has(id)) ? was : next));
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(body);
-    for (const child of body.children) observer.observe(child);
-    return () => observer.disconnect();
-  });
-
   return (
     <div className="panel dock-panel control-panel">
-      <div className="control-body" ref={bodyRef}>
+      <div className="control-body">
         <div className="brand">
           <span className="brand-mark" />
           <div>
@@ -838,32 +716,30 @@ export default function ControlPanel() {
           </div>
         </div>
 
-        <PanelSection id="scene" title="Scene name" value={sceneNameQuery.trim() || null} state={section('scene')}>
+        <PanelSection id="scene" title="Scene name">
           <SceneNameField onSubmit={search} />
         </PanelSection>
 
-        <PanelSection id="aoi" title="Area of interest" value={aoi ? aoiKind(aoi) : null} state={section('aoi')}>
+        <PanelSection id="aoi" title="Area of interest">
           <PlaceSearchField />
           <Toolbar />
           <AoiExtras />
         </PanelSection>
 
-        <DatasetPicker state={section('datasets')}>
+        <DatasetPicker>
           <CoverageButton />
           <CoverageLegend />
         </DatasetPicker>
 
-        <AcquisitionDateFields state={section('date')} />
+        <AcquisitionDateFields />
       </div>
 
-      {/* Below the sections, never folded away, so "Search" is on screen at any window height. */}
+      {/* Outside the scrolling part, so "Search" is on screen at any window height. */}
       <div className="control-footer">
-        <div className="control-actions">
-          <AdvancedSearch />
-          <button type="button" className="btn primary" disabled={!canSearch} data-tip={canSearch ? undefined : (searchBlock ?? undefined)} onClick={search}>
-            {sceneLookupLoading ? 'Finding…' : searching ? 'Searching…' : 'Search'}
-          </button>
-        </div>
+        <AdvancedSearch />
+        <button type="button" className="btn primary" disabled={!canSearch} data-tip={canSearch ? undefined : (searchBlock ?? undefined)} onClick={search}>
+          {sceneLookupLoading ? 'Finding…' : searching ? 'Searching…' : 'Search'}
+        </button>
 
         {count > 0 && <p className="result-count">{counted(count, 'scene')} found</p>}
         {filtersWrong && !hasSceneName && <p className="error">Correct the filters in Advanced search.</p>}
