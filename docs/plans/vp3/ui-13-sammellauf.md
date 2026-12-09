@@ -171,3 +171,9 @@ Sollen die Werte an echten Pixeln belegt werden, braucht die Cloud-Umgebung Zugr
 - **F7:** Leitfaden §2, §3, §4, §7 und §9 im selben PR (PR 2) nachführen; die Ausnahme von „gesperrt mit Grund statt ausblenden“ (Punkt 4) mit Datum und „Otto 09.12.“.
 - **F11 / Punkt 10:** Keine Messung an echten Kacheln, keine Änderung der erlaubten Hosts. Der Browser-Check prüft gegen die Beispielfarben aus §2; die echte Sichtbarkeit beurteilt Otto (§7, Schritt 9).
 - **Nebenbefund `ui-12-search-panel.cjs`:** In PR 1 mit beheben, wenn es am Check liegt; liegt es am Frontend, im Bericht melden.
+
+## 9. Stand PR 1 (09.12.2026)
+
+- Gebaut: Punkte 1, 2, 6, 7 (nur Check), 10 und das Blättern aus Punkt 9; PR 2 (Punkte 3, 4, 5, 8, Rest von 9) folgt auf PR 1.
+- **Auslegung beim Bau:** Bei 1280×360 passte „Area of interest“ allein nicht neben die Köpfe der anderen (40 px zu wenig). In Fenstern unter 480 px Höhe sind die Abstände des Panels deshalb halb so groß (Tokens `--space-1`/`--space-2` statt `--space-2`/`--space-4`); damit passt jeder Abschnitt allein.
+- **Nebenbefund `ui-12-search-panel.cjs`:** lag am Check. Die Anfrage ohne `entry` stellt die Gruppe „WMS“ (`display: ['wms']`), die „Addable only“ absichtlich nicht filtert (A12e F5). Der Check zählt jetzt nur die Anfragen der Datensätze.
