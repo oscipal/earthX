@@ -1261,11 +1261,23 @@ svg.lucide.icon-lead {
   flex-direction: column;
   gap: var(--space-1-5);
 }
-/* A low window: "Advanced search" and "Search" side by side, which leaves the sections a row more. */
+/* A low window (1280 x 360): "Advanced search" and "Search" side by side and the spaces of the panel halved, so that any one
+   section fits open beside the heads of the others. */
 @media (max-height: 480px) {
   .control-actions {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .control-body {
+    gap: var(--space-1);
+    padding: var(--space-2) var(--space-4);
+  }
+  .control-section {
+    gap: var(--space-1);
+    padding-top: var(--space-1);
+  }
+  .control-footer {
+    padding: var(--space-2) var(--space-4);
   }
 }
 
