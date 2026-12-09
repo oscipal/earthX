@@ -1186,9 +1186,9 @@ svg.lucide.icon-lead {
 }
 
 /* The dock keeps the same gap below as above (16px, `.top-left`): the panel is at
-   most as tall as the window minus both gaps. Its content scrolls, the search
-   button and the hints under it stay put in a footer of their own, so "Search" is
-   on screen at any window height. */
+   most as tall as the window minus both gaps. Up to the standard sizes it does not
+   scroll (UI-13, Otto 09.12.2026): "Datasets" takes as many rows as are left; only a
+   smaller window scrolls the sections. The footer with "Search" stays under them. */
 .control-panel {
   display: flex;
   flex-direction: column;
@@ -1196,17 +1196,45 @@ svg.lucide.icon-lead {
   max-height: calc(100dvh - 32px);
   overflow: hidden;
 }
-.control-scroll {
+.control-body {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
   gap: var(--space-2);
   padding: var(--space-4) var(--space-4) var(--space-3);
   min-height: 0;
   overflow-y: auto;
 }
-/* Whatever does not fit scrolls; nothing inside is squeezed to make room. */
-.control-scroll > * {
+/* Nothing inside is squeezed to make room: "Datasets" gives up rows, and below one row the sections scroll. */
+.control-body > * {
   flex-shrink: 0;
+}
+/* The four sections of "Search and area" (UI-13, F1 = 1): a fine line above each, more room between them than inside. */
+.control-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1-5);
+  padding-top: var(--space-1-5);
+  border-top: var(--line-width) solid var(--line-soft);
+}
+.control-section-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.control-section-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  min-height: var(--control-height-sm);
+}
+.control-section-head .field-label {
+  margin: 0;
+  flex-shrink: 0;
+}
+.control-section-head .multi-select-toggle {
+  margin-left: auto;
 }
 .control-footer {
   display: flex;
@@ -1421,15 +1449,11 @@ textarea:autofill {
   grid-template-columns: repeat(3, 1fr);
   gap: var(--space-1-5);
 }
-/* The AOI tools: three in a row, "Clear AOI" under them over the full width. */
+/* The AOI tools: three in a row. */
 .tool-btn {
   justify-content: flex-start;
   padding-inline: var(--space-1);
   overflow-wrap: normal;
-}
-.tool-wide {
-  grid-column: 1 / -1;
-  justify-content: center;
 }
 
 /* --- place search (M3-07b) --- */
@@ -1493,12 +1517,14 @@ textarea:autofill {
 }
 
 /* --- AOI upload / last row --- */
+/* Under the tools and in their columns: Upload AOI · Last AOI · Clear AOI (UI-13, F1 = 1). */
 .aoi-extras {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--space-1-5);
 }
 .aoi-extras .btn {
-  flex: 1;
+  padding-inline: var(--space-1);
 }
 
 
@@ -2219,17 +2245,6 @@ textarea:autofill {
 /* --- grouped (mosaic) results --- */
 .result-group {
   border-bottom: 1px solid var(--panel-border);
-}
-.dataset-label {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-.dataset-label > span:first-child,
-.date-label {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
 }
 .multi-select-toggle {
   display: inline-flex;

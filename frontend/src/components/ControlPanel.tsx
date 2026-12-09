@@ -24,9 +24,23 @@ import { CoverageIcon, HistoryIcon, PlusIcon, UploadIcon } from './icons';
 import Pager from './Pager';
 import Popover from './Popover';
 import Tip from './Tip';
-import Toolbar from './Toolbar';
+import Toolbar, { ClearAoiButton } from './Toolbar';
 import { counted } from '../plural';
 import { publicName } from '../publicName';
+
+// A section of "Search and area" (UI-13, Otto 09.12.2026, F1 = 1): a head with the title and what sits beside it, a line above
+// (CSS), and the body. Always open (Otto's check of #548, 09.12.2026: no folding).
+function PanelSection({ id, title, beside, children }: { id: string; title: string; beside?: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <section className="control-section" data-section={id} aria-label={title}>
+      <div className="control-section-head">
+        <span className="field-label control-section-title">{title}</span>
+        {beside}
+      </div>
+      <div className="control-section-body">{children}</div>
+    </section>
+  );
+}
 
 // M3-12, F6 (Otto, 26.09.2026): a dataset without a time axis
 // (`capabilities.time_range=False`, the DEM) answers a search the same for
@@ -57,17 +71,17 @@ function AcquisitionDateFields() {
   const reason = notes.join('\n');
   const bounds = dateBounds(datasets, selectedDatasetIds, todayUtc());
   return (
-    <>
-      <div className="field-label date-label">
-        <span>Acquisition date</span>
-        {!locked && notes.length > 0 && <Tip text={reason} />}
-      </div>
+    <PanelSection
+      id="date"
+      title="Acquisition date"
+      beside={!locked && notes.length > 0 && <Tip text={reason} />}
+    >
       <div className="date-row">
         <DateField value={dateFrom} onChange={setDateFrom} label="From date" disabled={locked} bounds={bounds} lockReason={reason} />
         <span>→</span>
         <DateField value={dateTo} onChange={setDateTo} label="To date" disabled={locked} bounds={bounds} lockReason={reason} />
       </div>
-    </>
+    </PanelSection>
   );
 }
 
@@ -252,6 +266,7 @@ function AoiExtras() {
           <HistoryIcon size={14} lead />Last AOI
         </span>
       </button>
+      <ClearAoiButton />
     </div>
   );
 }
@@ -285,11 +300,9 @@ function SceneNameField({ onSubmit }: { onSubmit: () => void }) {
   const setQuery = useAppStore((s) => s.setSceneNameQuery);
   return (
     <div className="scene-name-field">
-      <label className="field-label" htmlFor="scene-name-input">
-        Scene name
-      </label>
       <ClearableInput
         id="scene-name-input"
+        aria-label="Scene name"
         value={query}
         placeholder="e.g. S2C_T32TNT_20260920T103025_L2A"
         onChange={setQuery}
@@ -373,7 +386,7 @@ function AddDatasetTile() {
   );
 }
 
-function DatasetPicker() {
+function DatasetPicker({ children }: { children: React.ReactNode }) {
   const allDatasets = useAppStore((s) => s.datasets);
   const addedDatasetIds = useAppStore((s) => s.addedDatasetIds);
   const revealed = useAppStore((s) => s.revealedDataset);
@@ -415,11 +428,11 @@ function DatasetPicker() {
 
   useLayoutEffect(() => {
     const list = listRef.current;
-    const scroll = list?.closest('.control-scroll');
+    const scroll = list?.closest('.control-body');
     const panel = scroll?.parentElement;
     if (!list || !scroll || !panel || typeof ResizeObserver === 'undefined') return;
-    // The room is the panel's height without what stands beside the scrolling part (the footer with "Search"): the
-    // scrolling part itself is only as tall as its content, so its own height shows a lack of room, never room to spare.
+    // The room is the panel's height without what stands beside the sections (the footer with "Search"), less what the
+    // sections take: the content is measured to its last element, so a body taller than it does not count as room.
     const measure = () => {
       const grid = getComputedStyle(list);
       const step = parseFloat(grid.gridAutoRows) + parseFloat(grid.rowGap);
@@ -438,15 +451,17 @@ function DatasetPicker() {
 
 
   return (
-    <>
-      <div className="field-label dataset-label">
-        <span>
-          Datasets
+    <PanelSection
+      id="datasets"
+      title="Datasets"
+      beside={
+        <>
           <MaturityTip />
           <Pager label="Pages of datasets" className="dataset-pages" page={shownPage} pages={pages} onPage={setPage} />
-        </span>
-        <MultiSelectToggle />
-      </div>
+          <MultiSelectToggle />
+        </>
+      }
+    >
       <div
         ref={listRef}
         className="dataset-list"
@@ -476,7 +491,8 @@ function DatasetPicker() {
           );
         })}
       </div>
-    </>
+      {children}
+    </PanelSection>
   );
 }
 
@@ -666,18 +682,18 @@ export default function ControlPanel() {
   // since the name lookup needs neither AOI nor date range (adr/0001 Z1).
   const hasSceneName = sceneNameQuery.trim().length > 0;
   const busy = searching || sceneLookupLoading;
-  // The scene-name lookup and the search both ask every ticked dataset.
-  // The filters of "Advanced search" belong to the search of an area; the lookup of a name does not read them.
-  // "WMS" is searched by the area and takes no scene name (A12b).
+  // The scene-name lookup and the search both ask every ticked dataset; a name with no dataset chosen asks every full
+  // dataset (UI-13 F2 = 1). The filters of "Advanced search" belong to the search of an area; the lookup of a name does
+  // not read them. "WMS" is searched by the area and takes no scene name (A12b).
   const hasDatasets = !!datasetId && selectedCount > 0;
-  const canSearch = !busy && (hasSceneName ? hasDatasets : (hasDatasets || wmsPicked) && !!aoi && !filtersWrong);
+  const canSearch = !busy && (hasSceneName || ((hasDatasets || wmsPicked) && !!aoi && !filtersWrong));
   // Why "Search" is held back, for its tooltip (UI-04: a locked control says why).
   const searchBlock = busy
     ? 'A search is running'
-    : (selectedCount === 0 || !datasetId) && !(wmsPicked && !hasSceneName)
-      ? 'Choose a dataset to search'
-      : hasSceneName
-        ? null
+    : hasSceneName
+      ? null
+      : !hasDatasets && !wmsPicked
+        ? 'Choose a dataset to search'
         : !aoi
           ? 'Choose a tool to define an AOI, or enter a scene name'
           : filtersWrong
@@ -691,7 +707,7 @@ export default function ControlPanel() {
 
   return (
     <div className="panel dock-panel control-panel">
-      <div className="control-scroll">
+      <div className="control-body">
         <div className="brand">
           <span className="brand-mark" />
           <div>
@@ -700,17 +716,20 @@ export default function ControlPanel() {
           </div>
         </div>
 
-        <SceneNameField onSubmit={search} />
+        <PanelSection id="scene" title="Scene name">
+          <SceneNameField onSubmit={search} />
+        </PanelSection>
 
-        <label className="field-label">Area of interest</label>
-        <PlaceSearchField />
-        <Toolbar />
-        <AoiExtras />
+        <PanelSection id="aoi" title="Area of interest">
+          <PlaceSearchField />
+          <Toolbar />
+          <AoiExtras />
+        </PanelSection>
 
-        <DatasetPicker />
-        <CoverageButton />
-
-        <CoverageLegend />
+        <DatasetPicker>
+          <CoverageButton />
+          <CoverageLegend />
+        </DatasetPicker>
 
         <AcquisitionDateFields />
       </div>

@@ -1366,16 +1366,18 @@ describe('looking up a scene by name in every ticked dataset (M3-10 F8)', () => 
     [{}, `No scene named "${NAME}" in the selected datasets — the catalogues name the same scene differently.`],
     [{ optical: 400, 'optical-zarr': 400, dem: 400 }, 'Not a valid scene name.'],
     [{ 'optical-zarr': 503 }, 'Scene lookup failed (Optical (Zarr)): status 503'],
-  ])('when no dataset has the scene, only the error changes (%o)', async (answers, error) => {
+  ])('when no dataset has the scene, the results go and the error says why (UI-13 F3) (%o)', async (answers, error) => {
     vi.stubGlobal('fetch', routed(byToken));
     await search();
-    const before = useAppStore.getState();
+    const aoi = useAppStore.getState().aoi;
     vi.stubGlobal('fetch', catalogues(answers as Record<string, number>));
     await lookUp();
     const state = useAppStore.getState();
     expect(state.error).toBe(error);
-    expect(state.sections).toBe(before.sections);
-    expect(state.searchContext).toBe(before.searchContext);
+    expect(state.sections).toEqual([]);
+    expect(state.selectedIds).toEqual([]);
+    expect(state.searchContext).toBeNull();
+    expect(state.aoi).toBe(aoi);
     expect(state.sceneLookupLoading).toBe(false);
   });
 
@@ -1409,6 +1411,85 @@ describe('looking up a scene by name in every ticked dataset (M3-10 F8)', () => 
     useAppStore.setState({ sceneLookupLoading: true });
     useAppStore.getState().toggleDatasetSelected('dem');
     expect(useAppStore.getState().selectedDatasetIds).toEqual(['optical', 'optical-zarr', 'dem']);
+  });
+});
+
+describe('a scene name with no dataset chosen (UI-13 F2 = 1, F3 = 1)', () => {
+  const NAME = 'S2B_42';
+  function stac(answer: number | Record<string, unknown>) {
+    return vi.fn(async (url: string) => {
+      if (String(url).includes('/statistics')) return jsonResponse({});
+      if (typeof answer !== 'number') return jsonResponse(answer);
+      return { ok: false, status: answer, statusText: '', json: async () => ({ detail: `status ${answer}` }) } as Response;
+    });
+  }
+  const lookUp = () => {
+    useAppStore.setState({ selectedDatasetIds: [], datasetId: null, sceneNameQuery: NAME });
+    return useAppStore.getState().findSceneByName();
+  };
+
+  it('asks once with the name alone, and only the datasets with the scene get a section', async () => {
+    vi.stubGlobal('fetch', stac(searchAnswer([opticalScene(NAME, 'optical-zarr', '2026-07-24')])));
+    await lookUp();
+    expect(vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith('/stac/search'))).toHaveLength(1);
+    expect(searchBody(0)).toEqual({ ids: [NAME] });
+    const state = useAppStore.getState();
+    expect(state.sections.map((s) => [s.datasetId, s.items.length, s.notes])).toEqual([['optical-zarr', 1, []]]);
+    expect(state.openSectionId).toBe('optical-zarr');
+    expect(state.selectedIds).toEqual([NAME]);
+    expect(state.error).toBeNull();
+  });
+
+  it('shows every dataset that has the name', async () => {
+    vi.stubGlobal('fetch', stac(searchAnswer([opticalScene(NAME, 'optical', '2026-07-24'), demTile(NAME)])));
+    await lookUp();
+    expect(useAppStore.getState().sections.map((s) => s.datasetId)).toEqual(['optical', 'dem']);
+    expect(useAppStore.getState().notice).toBe(`Scene ${NAME}, found by name in Optical, Elevation.`);
+  });
+
+  it('takes nothing but the name it asked for, of a dataset it knows', async () => {
+    const other = opticalScene('S2B_43', 'optical', '2026-07-24');
+    const unknown = opticalScene(NAME, 'not-a-dataset', '2026-07-24');
+    vi.stubGlobal('fetch', stac(searchAnswer([other, unknown])));
+    await lookUp();
+    expect(useAppStore.getState().sections).toEqual([]);
+    expect(useAppStore.getState().error).toBe(`No scene named "${NAME}".`);
+  });
+
+  it('with no dataset having it, the results go and the AOI stays', async () => {
+    vi.stubGlobal('fetch', routed(byToken));
+    await search();
+    const aoi = useAppStore.getState().aoi;
+    vi.stubGlobal('fetch', stac(searchAnswer([])));
+    await lookUp();
+    const state = useAppStore.getState();
+    expect(state.error).toBe(`No scene named "${NAME}".`);
+    expect(state.sections).toEqual([]);
+    expect(state.aoi).toBe(aoi);
+    expect(state.sceneLookupLoading).toBe(false);
+  });
+
+  it('names a source that did not answer beside a hit, and says the rest answered where there is none', async () => {
+    const missed = { incomplete_collections: [{ collection: 'dem', reason: 'timeout' }] };
+    vi.stubGlobal('fetch', stac(searchAnswer([opticalScene(NAME, 'optical', '2026-07-24')], missed)));
+    await lookUp();
+    expect(useAppStore.getState().sections.map((s) => [s.datasetId, s.items.length, s.notes])).toEqual([
+      ['optical', 1, []],
+      ['dem', 0, ['Scene lookup failed: the source did not answer.']],
+    ]);
+    vi.stubGlobal('fetch', stac(searchAnswer([], missed)));
+    await lookUp();
+    expect(useAppStore.getState().error).toBe(`No scene named "${NAME}" in the datasets that answered.`);
+  });
+
+  it.each([
+    [400, 'Not a valid scene name.'],
+    [502, 'Scene lookup failed: status 502'],
+  ])('an answer %i is the error, and the results go', async (status, error) => {
+    vi.stubGlobal('fetch', stac(status));
+    await lookUp();
+    expect(useAppStore.getState().error).toBe(error);
+    expect(useAppStore.getState().sections).toEqual([]);
   });
 });
 

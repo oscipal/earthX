@@ -76,9 +76,15 @@ async function run(browser, theme, size) {
   const shot = (step) => page.screenshot({ path: path.join(OUT, `ui-12-${theme}-${size}-${step}.png`) });
   const store = (fn, arg) => page.evaluate(fn, arg);
   const open = async (dock) => store(async (d) => (await import('/src/store.ts')).useAppStore.setState({ dock: d, catalogueOpen: false, error: null }), dock);
+  // "Add dataset" is the last tile: the pages of a low window are turned to it.
+  const toAddDataset = async () => {
+    const next = page.locator('.dataset-pages [aria-label="Next page"]');
+    while ((await page.locator('.dataset-list .add-dataset').count()) === 0 && (await next.getAttribute('aria-disabled')) !== 'true') await next.click();
+  };
 
   // 11. "Add dataset" is an action.
   await open('controls');
+  await toAddDataset();
   const tile = page.locator('.dataset-list .add-dataset');
   const look = await tile.evaluate((el) => {
     const s = getComputedStyle(el);
@@ -156,13 +162,16 @@ async function run(browser, theme, size) {
 
   // 7. "Add dataset" opens the catalogue with "Addable only".
   await open('controls');
+  await toAddDataset();
   bodies.length = 0;
   await page.locator('.dataset-list .add-dataset').click();
   await page.locator('.catalogue').waitFor();
   await page.waitForTimeout(400);
   const button = page.locator('.catalogue-filters-btn');
   if ((await button.textContent()) !== 'Filters · 1') fail(`the button reads "${await button.textContent()}" after "Add dataset"`);
-  if (bodies.length === 0 || bodies.some((b) => b.entry !== 'full')) fail(`the catalogue asked ${JSON.stringify(bodies.map((b) => b.entry ?? null))}, not only the full entries`);
+  // The group "WMS" asks for its entries without `entry`: "Addable only" leaves it as it is (A12e F5); the datasets ask for the full ones.
+  const datasetBodies = () => bodies.filter((b) => !b.display);
+  if (datasetBodies().length === 0 || datasetBodies().some((b) => b.entry !== 'full')) fail(`the catalogue asked ${JSON.stringify(datasetBodies().map((b) => b.entry ?? null))}, not only the full entries`);
   await button.click();
   const addable = page.locator('.catalogue-filters-popup .catalogue-addable input[role="switch"]');
   if (!(await addable.isChecked())) fail('"Addable only" is off in the pop-up');
@@ -171,7 +180,7 @@ async function run(browser, theme, size) {
   await page.locator('.catalogue-filters-popup button[aria-label="Clear addable only"]').click();
   await page.waitForTimeout(400);
   if (await addable.isChecked()) fail('the "×" left "Addable only" on');
-  if (bodies.length === 0 || bodies.some((b) => 'entry' in b)) fail('after the "×" the catalogue still asks for the full entries only');
+  if (datasetBodies().length === 0 || datasetBodies().some((b) => 'entry' in b)) fail('after the "×" the catalogue still asks for the full entries only');
   await page.mouse.click(VIEWPORTS[size].width - 5, VIEWPORTS[size].height - 5);
 
   // 9. One scroll bar for the catalogue and the processing panel.

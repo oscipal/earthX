@@ -143,8 +143,8 @@ describe('when the button is there', () => {
     pick('optical');
     const footer = container.querySelector('.control-footer')!;
     expect(button()!.nextElementSibling).toBe(searchButton());
-    expect(button()!.parentElement).toBe(footer);
-    expect(container.querySelector('.control-scroll')!.contains(button())).toBe(false);
+    expect(footer.contains(button())).toBe(true);
+    expect(container.querySelector('.control-body')!.contains(button())).toBe(false);
   });
 });
 
