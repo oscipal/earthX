@@ -1,6 +1,6 @@
 # UI-13 — UI-Sammellauf: Suche → Szene → Ansicht
 
-**Stand:** 09.12.2026, Auftrag Otto (vorgezogen, Stufe B, Frontend; Punkt 2 mit Backend-Teil). Nachtrag Otto vom selben Tag: Punkt 10 (Linie der AOI). Plan mit Fragen F1–F11, **gebaut wird erst nach den Antworten.**
+**Stand:** 09.12.2026, Auftrag Otto (vorgezogen, Stufe B, Frontend; Punkt 2 mit Backend-Teil). Nachtrag Otto vom selben Tag: Punkt 10 (Linie der AOI). Plan mit Fragen F1–F11; **Antworten Otto vom 09.12.2026 in §8, alle = 1.**
 **Grundlage:** `docs/plans/nach-m4-backlog.md` (Zeilen „UI 1“ bis „UI 5“ vom 30.11.2026, „Suchpanel bei 1280×360“, „Browser-Check `dem-layers.cjs`“), Entscheidungslog 27./28.11.2026 (Kalender), `docs/ui/leitfaden.md`, Vorbild `docs/plans/vp3/ui-12-sammellauf.md`.
 **Regeln:** Oberflächentexte nur Englisch, kein Zusatztext, Panels scrollen nie (Ausnahme nur die Seitenleiste rechts), Symbole aus Lucide, Schließen nur mit dem roten x. Wo ein Punkt einer Regel des Leitfadens widerspricht, steht er als Frage da (außer Punkt 4, den Otto als Ausnahme entschieden hat).
 
@@ -144,7 +144,7 @@ darunter, wo die Ansicht Zeitschritte hat, die Zeitleiste wie heute. Der Abschni
 2. Wie 1, aber Kern Weiß statt Cyan (gegen den Rand 20:1, gegen helle Flächen trägt der Rand); die AOI verliert ihre Farbe.
 3. Eine Farbe ohne Rand, die je Basiskarte und Thema wechselt (Cyan auf dunklen, dunkles Blau auf hellen Karten); auf dem Satellitenbild mit mittleren Tönen bleibt sie unter 3:1.
 
-Sollen die Werte an echten Pixeln belegt werden, braucht die Cloud-Umgebung Zugriff auf `server.arcgisonline.com` und `tiles.openfreemap.org`; sonst misst der Browser-Check von PR 1 nur gegen die Hintergründe aus §2 und gegen `--map-bg`.
+Sollen die Werte an echten Pixeln belegt werden, braucht die Cloud-Umgebung Zugriff auf `server.arcgisonline.com` und `tiles.openfreemap.org`; sonst misst der Browser-Check von PR 1 nur gegen die Hintergründe aus §2 und gegen `--map-bg` (Antwort: so, §8).
 
 ## 6. Nicht im Umfang
 
@@ -163,8 +163,11 @@ Sollen die Werte an echten Pixeln belegt werden, braucht die Cloud-Umgebung Zugr
 6. „Back to search results“: Ansicht weg, Ergebnisse und Panel zurück.
 7. „View whole scene“: „Download full scene“ und „Whole scene“ da.
 8. Layer-Manager: kein Eintrag „Search results“; einen Layer anheften: Ergebnisse liegen darüber; Auge im Kopf von „Search results“ blendet sie aus und ein.
-9. AOI zeichnen und jede Basiskarte wählen (Satellite, Streets, Grey, Outlines; hell und dunkel), dazu „3D“ und das Overlay „Relief“: die Linie ist überall klar zu sehen, auch über hellem Fels, Schnee und Siedlung; ein K5-WMS zeigt seinen Umriss in derselben Linie.
+9. AOI zeichnen und auf dem Satellitenbild, einer hellen und einer dunklen Basiskarte („Grey“, „Outlines“ hell und dunkel) und in 3D ansehen: die Linie ist überall klar zu sehen, auch über hellem Fels, Schnee und Siedlung; ein K5-WMS zeigt seinen Umriss in derselben Linie. Die echte Sichtbarkeit beurteilt Otto; der Browser-Check prüft nur gegen die Beispielfarben aus §2.
 
-## 8. Antworten Otto
+## 8. Antworten Otto (09.12.2026)
 
-*(offen)*
+- **F1–F11 = 1.** Gebaut wird nach den Empfehlungen in §3, PR 1 zuerst, PR 2 auf PR 1 aufbauend.
+- **F7:** Leitfaden §2, §3, §4, §7 und §9 im selben PR (PR 2) nachführen; die Ausnahme von „gesperrt mit Grund statt ausblenden“ (Punkt 4) mit Datum und „Otto 09.12.“.
+- **F11 / Punkt 10:** Keine Messung an echten Kacheln, keine Änderung der erlaubten Hosts. Der Browser-Check prüft gegen die Beispielfarben aus §2; die echte Sichtbarkeit beurteilt Otto (§7, Schritt 9).
+- **Nebenbefund `ui-12-search-panel.cjs`:** In PR 1 mit beheben, wenn es am Check liegt; liegt es am Frontend, im Bericht melden.
