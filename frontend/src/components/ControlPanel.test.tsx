@@ -794,7 +794,7 @@ describe('DatasetPicker: choosing datasets (M3-10)', () => {
   it('shows "Select multiple datasets" as a small check box beside the label', () => {
     setUp([]);
     expect(multiButton().type).toBe('checkbox');
-    expect(container.querySelector('.dataset-label')?.textContent).toContain('Select multiple datasets');
+    expect(container.querySelector('[data-section="datasets"] .control-section-head')?.textContent).toContain('Select multiple datasets');
   });
 
   it('"Select multiple datasets" lets clicks switch datasets on and off; ending it keeps the last one', () => {
@@ -1097,6 +1097,9 @@ describe('DatasetPicker: choosing datasets (M3-10)', () => {
       try {
         setUpMany();
         act(() => root.render(<ControlPanel />));
+        // So little room closes the sections from the bottom up (UI-13, F8 = 1); opened by hand, "Datasets" stays open.
+        const head = container.querySelector('.control-section-head button[aria-label="Datasets"]') as HTMLButtonElement;
+        if (head.getAttribute('aria-expanded') === 'false') act(() => head.click());
         // One row of two tiles: "WMS" and the first dataset.
         expect(titles()).toHaveLength(1);
         expect(count()).toBe('1 / 6');
@@ -1161,9 +1164,10 @@ describe('DatasetPicker: choosing datasets (M3-10)', () => {
     it('stands in the heading row, right of "Datasets" and before "Select multiple datasets", not under the grid', () => {
       setUpMany();
       const pages = container.querySelector('.dataset-pages')!;
-      const heading = container.querySelector('.dataset-label')!;
+      const heading = container.querySelector('[data-section="datasets"] .control-section-head')!;
       expect(heading.contains(pages)).toBe(true);
-      expect(pages.parentElement?.firstChild?.textContent).toBe('Datasets');
+      expect(heading.querySelector('.control-section-title')?.textContent).toBe('Datasets');
+      expect(heading.querySelector('.control-section-title')!.compareDocumentPosition(pages) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       expect(pages.compareDocumentPosition(heading.querySelector('.multi-select-toggle')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       expect(container.querySelector('.dataset-list')!.contains(pages)).toBe(false);
       expect(container.querySelector('.dataset-list')!.nextElementSibling?.classList.contains('dataset-pages')).toBe(false);
@@ -1227,7 +1231,7 @@ describe('DatasetPicker: choosing datasets (M3-10)', () => {
     it('stay usable while one ticked dataset has a time axis, and name each one without behind an (i)', () => {
       setUp(['optical', 'dem']);
       expect(dateInputs().every((i) => !i.disabled)).toBe(true);
-      expect(container.querySelector('.date-label .tip')?.getAttribute('data-tip')).toBe(
+      expect(container.querySelector('[data-section="date"] .control-section-head .tip')?.getAttribute('data-tip')).toBe(
         'Elevation model: No time axis – acquired Dec 2010 to Jan 2015',
       );
       expect(container.textContent).not.toContain('No time axis');
@@ -1238,19 +1242,19 @@ describe('DatasetPicker: choosing datasets (M3-10)', () => {
       expect(dateInputs().every((i) => i.disabled)).toBe(true);
       // one dataset: the note without a title prefix, as before
       expect(tipOf(dateInputs()[0])).toBe('No time axis – acquired Dec 2010 to Jan 2015');
-      expect(container.querySelector('.date-label .tip')).toBeNull();
+      expect(container.querySelector('[data-section="date"] .control-section-head .tip')).toBeNull();
     });
 
     it('have no (i) and no tooltip with a time axis only', () => {
       setUp(['optical']);
-      expect(container.querySelector('.date-label .tip')).toBeNull();
+      expect(container.querySelector('[data-section="date"] .control-section-head .tip')).toBeNull();
       expect(dateInputs()[0].hasAttribute('data-tip')).toBe(false);
     });
   });
 
   it('names the maturity of every ticked dataset in a warning at "Datasets", by title once there are several, not as a paragraph', () => {
     setUp(['optical', 'dem']);
-    const tip = container.querySelector('.dataset-label .tip.warn');
+    const tip = container.querySelector('[data-section="datasets"] .control-section-head .tip.warn');
     expect(tip?.getAttribute('data-tip')).toBe('Optical imagery: staging: the provider may withdraw this collection without notice');
     expect(container.textContent).not.toContain('without notice');
     expect(container.querySelector('.dataset-notes')).toBeNull();
@@ -1258,17 +1262,143 @@ describe('DatasetPicker: choosing datasets (M3-10)', () => {
 
   it('has no warning at "Datasets" while every ticked dataset is settled', () => {
     setUp(['dem']);
-    expect(container.querySelector('.dataset-label .tip')).toBeNull();
+    expect(container.querySelector('[data-section="datasets"] .control-section-head .tip')).toBeNull();
   });
 
-  it('keeps the search button in a footer of its own, outside the scrolling part', () => {
+  it('keeps the search button in a footer of its own, under the sections', () => {
     setUp(['optical']);
     const panel = container.querySelector('.control-panel')!;
-    const scroll = panel.querySelector('.control-scroll')!;
+    const scroll = panel.querySelector('.control-body')!;
     const footer = panel.querySelector('.control-footer')!;
     expect(footer.querySelector('.btn.primary')).not.toBeNull();
     expect(scroll.querySelector('.btn.primary')).toBeNull();
     expect(scroll.querySelector('.dataset-list')).not.toBeNull();
+  });
+
+  describe('the sections of the panel (UI-13, F1 = 1, F8 = 1)', () => {
+    function heads(): HTMLElement[] {
+      return [...container.querySelectorAll('.control-body > .control-section > .control-section-head')] as HTMLElement[];
+    }
+    function chevron(title: string): HTMLButtonElement {
+      return container.querySelector(`.control-section-head button[aria-label="${title}"]`) as HTMLButtonElement;
+    }
+    function opened(): string[] {
+      return heads().filter((h) => h.querySelector('button')!.getAttribute('aria-expanded') === 'true').map((h) => h.querySelector('.control-section-title')!.textContent ?? '');
+    }
+    function value(section: string): string | null {
+      return container.querySelector(`[data-section="${section}"] .control-section-value`)?.textContent ?? null;
+    }
+
+    it('has four sections in the order of the plan, each with its title and open', () => {
+      setUp([]);
+      expect(heads().map((h) => h.querySelector('.control-section-title')!.textContent)).toEqual([
+        'Scene name',
+        'Area of interest',
+        'Datasets',
+        'Acquisition date',
+      ]);
+      expect(opened()).toHaveLength(4);
+      expect(container.querySelector('.control-scroll')).toBeNull();
+    });
+
+    it('puts "Clear AOI" in the row of "Upload AOI" and "Last AOI", not under the tools', () => {
+      setUp([]);
+      const extras = [...container.querySelectorAll('.aoi-extras > *')].map((b) => b.textContent?.trim());
+      expect(extras).toEqual(['Upload AOI', 'Last AOI', 'Clear AOI']);
+      expect(container.querySelector('.toolbar')!.textContent).not.toContain('Clear AOI');
+    });
+
+    it('closes and opens a section at its head; closed, the body is hidden and the head shows the value', () => {
+      setUp(['optical']);
+      useAppStore.setState({ dateFrom: '2026-03-15', dateTo: '2026-04-01' });
+      act(() => chevron('Acquisition date').click());
+      expect(chevron('Acquisition date').getAttribute('aria-expanded')).toBe('false');
+      expect((container.querySelector('#control-section-date') as HTMLElement).hidden).toBe(true);
+      expect(value('date')).toBe('2026-03-15 → 2026-04-01');
+      act(() => chevron('Acquisition date').click());
+      expect(chevron('Acquisition date').getAttribute('aria-expanded')).toBe('true');
+      expect(value('date')).toBeNull();
+    });
+
+    it('keeps what was typed in a closed section', () => {
+      setUp([]);
+      act(() => useAppStore.setState({ sceneNameQuery: 'S2B_42' }));
+      act(() => chevron('Scene name').click());
+      expect(value('scene')).toBe('S2B_42');
+      act(() => chevron('Scene name').click());
+      expect((container.querySelector('#scene-name-input') as HTMLInputElement).value).toBe('S2B_42');
+    });
+
+    it('names the AOI, the chosen dataset and how many are chosen in the closed heads, and nothing where nothing is set', () => {
+      setUp(['optical']);
+      for (const title of ['Scene name', 'Area of interest', 'Datasets']) act(() => chevron(title).click());
+      expect(value('scene')).toBeNull();
+      expect(value('aoi')).toBeNull();
+      expect(value('datasets')).toBe('Optical imagery');
+      act(() => useAppStore.setState({ aoi: { type: 'Polygon', coordinates: [[[0, 0], [2, 0], [2, 1], [0, 1], [0, 0]]] }, selectedDatasetIds: ['optical', 'dem'] }));
+      expect(value('aoi')).toBe('Rectangle');
+      expect(value('datasets')).toBe('2');
+      expect(container.querySelector('[data-section="datasets"] .control-section-value')?.getAttribute('data-tip-cut')).toBe('');
+    });
+
+    describe('in a window too low for all of them', () => {
+      // A made-up layout: the head of the panel 30 px, each head 20 px, each open body 100 px; the body of the panel `height` tall.
+      function layOut(height: number) {
+        vi.stubGlobal('ResizeObserver', class {
+          callback: () => void;
+          constructor(callback: () => void) {
+            this.callback = callback;
+          }
+          observe() {
+            this.callback();
+          }
+          disconnect() {}
+        });
+        vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(height);
+        vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
+          if (this.classList.contains('brand')) return 30;
+          if (this.classList.contains('control-section-head')) return 20;
+          if (this.classList.contains('control-section')) return (this.querySelector('.control-section-body') as HTMLElement).hidden ? 20 : 120;
+          return 0;
+        });
+      }
+      afterEach(() => {
+        vi.restoreAllMocks();
+        vi.unstubAllGlobals();
+      });
+
+      it('closes sections from the bottom up until the rest fits, and opens them again where there is room', () => {
+        layOut(330);
+        setUp([]);
+        expect(opened()).toEqual(['Scene name', 'Area of interest']);
+        layOut(1000);
+        act(() => root.render(<ControlPanel />));
+        expect(opened()).toHaveLength(4);
+      });
+
+      it('keeps the section opened by hand open and closes another', () => {
+        layOut(330);
+        setUp([]);
+        act(() => chevron('Acquisition date').click());
+        expect(opened()).toEqual(['Scene name', 'Acquisition date']);
+      });
+
+      it('leaves a section closed by hand closed, and lets the room go to another', () => {
+        layOut(330);
+        setUp([]);
+        act(() => chevron('Scene name').click());
+        expect(opened()).toEqual(['Area of interest', 'Datasets']);
+        layOut(1000);
+        act(() => root.render(<ControlPanel />));
+        expect(opened()).toEqual(['Area of interest', 'Datasets', 'Acquisition date']);
+      });
+
+      it('keeps one section open even where none fits', () => {
+        layOut(40);
+        setUp([]);
+        expect(opened()).toHaveLength(1);
+      });
+    });
   });
 
   describe('the "Coverage" button (M3-10, Otto 30.09.2026)', () => {
@@ -1292,14 +1422,17 @@ describe('DatasetPicker: choosing datasets (M3-10)', () => {
     it('opens the choice of dataset over the panel, moving nothing in it', () => {
       setUp(['optical', 'dem']);
       const panel = container.querySelector('.control-panel')!;
-      const before = panel.innerHTML;
+      // The heads of the sections carry aria-expanded too; only the button's own state may change.
+      const closed = (html: string) => html.replace(/aria-expanded="true"/g, 'aria-expanded="false"');
+      const before = closed(panel.innerHTML);
       act(() => button().click());
       const choice = container.querySelector('.coverage-choice') as HTMLElement;
       expect(choice).not.toBeNull();
       expect(panel.contains(choice)).toBe(false);
       expect(choice.style.position).toBe('fixed');
       // Only the button's own state changes; nothing is inserted into the panel.
-      expect(panel.innerHTML.replace(/aria-expanded="true"/, 'aria-expanded="false"')).toBe(before);
+      expect(closed(panel.innerHTML)).toBe(before);
+      expect(button().getAttribute('aria-expanded')).toBe('true');
     });
 
     it('is worked with the keyboard: arrow down opens it at the first entry, arrows move, Escape closes nothing', () => {

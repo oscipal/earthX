@@ -87,7 +87,7 @@ const viewButton = (text: string): HTMLButtonElement => {
 // The red x of the settings bar: it closes the view and drops it, as "Clear" did (Otto, 2.11.2026).
 const viewClose = () => container.querySelector<HTMLButtonElement>('aside.inspector .vc-head .close-x')!;
 const pinnedLayer = (id: string) => ({ id, name: id, visible: true, opacity: 1, overlays: [], restore: { datasetId: DATASET, itemIds: [], groupItemIds: [], downloaded: {}, appliedRender: {}, selectedIds: [] } }) as never;
-const areaClear = () => [...container.querySelectorAll<HTMLButtonElement>('.toolbar button')].find((b) => b.textContent?.includes('Clear'))!;
+const areaClear = () => [...container.querySelectorAll<HTMLButtonElement>('.aoi-extras button')].find((b) => b.textContent?.includes('Clear'))!;
 const flush = () => act(async () => { for (let i = 0; i < 40; i++) await Promise.resolve(); });
 
 beforeEach(async () => {

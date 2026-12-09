@@ -349,6 +349,12 @@ function isAxisAlignedRectangle(geom: GeoJSON.Geometry): boolean {
   return xs.size === 2 && ys.size === 2;
 }
 
+// What the AOI is, in the words of the tools, for the head of the closed section "Area of interest" (UI-13, F8 = 1).
+export function aoiKind(geom: GeoJSON.Geometry): 'Point' | 'Rectangle' | 'Polygon' {
+  if (geom.type === 'Point' || geom.type === 'MultiPoint') return 'Point';
+  return isAxisAlignedRectangle(geom) ? 'Rectangle' : 'Polygon';
+}
+
 export interface SearchArea {
   bbox?: Bbox;
   intersects?: GeoJSON.Geometry;

@@ -173,7 +173,7 @@ async function check(browser, { theme, viewport }) {
     if (panel === 'controls') {
       const tools = await page.evaluate(() => {
         const bar = document.querySelector('.toolbar');
-        const scroller = document.querySelector('.control-scroll');
+        const scroller = document.querySelector('.control-body');
         return { bar: bar?.getBoundingClientRect().toJSON(), barScroll: bar ? bar.scrollWidth - bar.clientWidth : 0, scrollerOverflow: scroller ? scroller.scrollWidth - scroller.clientWidth : 0, buttons: [...document.querySelectorAll('.toolbar > *')].map((el) => el.getBoundingClientRect().toJSON()) };
       });
       if (tools.barScroll > 0.5) problems.push(`controls: the toolbar is ${tools.barScroll}px wider than its box`);

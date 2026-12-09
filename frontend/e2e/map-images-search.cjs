@@ -133,7 +133,7 @@ async function check(browser, theme, viewport, mode) {
   }
   const scrollsPanel = await page.locator('#dock-controls').evaluate((el) => [el, ...el.querySelectorAll('*')].some((n) => {
     const s = getComputedStyle(n);
-    return /(auto|scroll)/.test(s.overflowY) && n.scrollHeight > n.clientHeight + 1 && !n.classList.contains('control-scroll');
+    return /(auto|scroll)/.test(s.overflowY) && n.scrollHeight > n.clientHeight + 1;
   })).catch(() => false);
   if (scrollsPanel) problems.push('"Search and area" scrolls');
 
