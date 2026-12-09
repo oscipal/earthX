@@ -330,10 +330,11 @@ describe('with a view of the search open', () => {
     expect(closeButton()).toBeNull();
   });
 
-  it('is there while the results are hidden and after the "x" of the block was pressed', () => {
+  it('is there while the results are hidden and after the "x" of the block was pressed, without the timeline of their passes', () => {
     useAppStore.setState({ focusMode: true, resultsOnMap: false, selectionBlockClosed: true });
     render(false, true, true);
     expect(labels()).toEqual(ALL);
+    expect(container.querySelector('.time-slider')).toBeNull();
   });
 
   it('has no "Download full scene" in a view cut to the AOI: hidden, not locked', () => {
@@ -370,11 +371,14 @@ describe('with a view of the search open', () => {
 
     it('leaves the actions to the sheet: the timeline alone, or no block where there is none', () => {
       narrow(true);
-      useAppStore.setState({ focusMode: true, cropToAoi: true });
+      useAppStore.setState({ focusMode: true, cropToAoi: true, resultsOnMap: true });
       render(false, true, true);
       expect(labels()).toEqual([]);
       expect(container.querySelector('.time-slider')).not.toBeNull();
       render(false, false, true);
+      expect(container.querySelector('[data-testid="selection-block"]')).toBeNull();
+      useAppStore.setState({ resultsOnMap: false });
+      render(false, true, true);
       expect(container.querySelector('[data-testid="selection-block"]')).toBeNull();
     });
 

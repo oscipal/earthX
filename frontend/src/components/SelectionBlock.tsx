@@ -12,8 +12,8 @@
 // The "x" only hides the block: the ticks, the results on the map and the layers stay as they are. A click on a scene,
 // an opened group or new results bring it back (`store.ts::selectionBlockClosed`).
 //
-// A view of the search turns the block into the panel of the view (UI-13 F6 = 1, Otto 09.12.2026): its actions (`ViewActions`) and the
-// timeline, whether the results are shown or not, and no "x"; the view closes with the x of the settings bar or "Back to search results".
+// A view of the search turns the block into the panel of the view (UI-13 F6 = 1, Otto 09.12.2026): its actions (`ViewActions`), whether
+// the results are shown or not, and no "x"; the timeline browses the passes of the results and is there while they are shown, as before; the view closes with the x of the settings bar or "Back to search results".
 // Scenes ticked beside the view bring the buttons of the selection above the actions. In a narrow window the actions stand at the top
 // of the sheet of the settings instead (Otto, 09.12.2026: above the sheet there is no room for them and the timeline).
 
@@ -34,13 +34,14 @@ export default function SelectionBlock({ bar, timeline, actions }: { bar: boolea
   const narrow = useNarrowWindow();
   if (actions) {
     const withBar = bar && resultsOnMap;
-    if (narrow && !withBar && !timeline) return null;
+    const withTimeline = timeline && resultsOnMap;
+    if (narrow && !withBar && !withTimeline) return null;
     return (
       <Draggable id="selection" className="fill">
         <div className="panel selection-block view-block" data-testid="selection-block">
           {withBar && <ViewBar />}
           {!narrow && <ViewActions />}
-          {timeline && <TimeSlider />}
+          {withTimeline && <TimeSlider />}
         </div>
       </Draggable>
     );
