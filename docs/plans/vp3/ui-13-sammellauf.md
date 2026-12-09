@@ -177,3 +177,4 @@ Sollen die Werte an echten Pixeln belegt werden, braucht die Cloud-Umgebung Zugr
 - Gebaut: Punkte 1, 2, 6, 7 (nur Check), 10 und das Blättern aus Punkt 9; PR 2 (Punkte 3, 4, 5, 8, Rest von 9) folgt auf PR 1.
 - **Auslegung beim Bau:** Bei 1280×360 passte „Area of interest“ allein nicht neben die Köpfe der anderen (40 px zu wenig). In Fenstern unter 480 px Höhe sind die Abstände des Panels deshalb halb so groß (Tokens `--space-1`/`--space-2` statt `--space-2`/`--space-4`); damit passt jeder Abschnitt allein.
 - **Nebenbefund `ui-12-search-panel.cjs`:** lag am Check. Die Anfrage ohne `entry` stellt die Gruppe „WMS“ (`display: ['wms']`), die „Addable only“ absichtlich nicht filtert (A12e F5). Der Check zählt jetzt nur die Anfragen der Datensätze.
+- **#548 Frage 1 = 2 (Otto, 09.12.2026):** Im niedrigen Fenster bleibt beim Start „Area of interest“ offen, nicht „Scene name“. „Scene name“ klappt vor „Area of interest“ ein; sonst bleibt es bei „von unten her“.
