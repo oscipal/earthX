@@ -64,6 +64,12 @@ const WMS = [{ id: 'wms-a', title: 'A made-up map service with a long title to b
 const TILES = TITLES.length + WMS.length + 2;
 const TODAY = new Date().toISOString().slice(0, 10);
 
+// A section of "Search and area" that the window folded is opened at its head (UI-13, F8 = 1).
+async function openSection(page, title) {
+  const head = page.locator(`.control-section-head button[aria-label="${title}"]`);
+  if ((await head.getAttribute('aria-expanded')) === 'false') await head.click();
+}
+
 async function check(browser, { theme, viewport }) {
   const label = `${theme} ${viewport}`;
   const problems = [];
@@ -120,7 +126,8 @@ async function check(browser, { theme, viewport }) {
   const scrolls = () => scroll.evaluate((el) => el.scrollHeight > el.clientHeight + 1);
 
   await page.goto(BASE);
-  await page.waitForSelector('.dataset-toggle');
+  await page.waitForSelector('.dataset-toggle', { state: 'attached' });
+  await openSection(page, 'Datasets');
   await page.waitForTimeout(400);
 
   // 1. A page: as many rows as fit, no upper limit; the panel does not scroll unless it is down to one row.
@@ -219,6 +226,7 @@ async function check(browser, { theme, viewport }) {
   // 5. The dates: filled with and held to the days of the optical dataset; a typed day stays until the next choice; locked
   // with the period for the elevation one; an (i) for both.
   await store((s) => { s.getState().setMultiSelect(true); s.getState().toggleDatasetSelected('optical'); });
+  await openSection(page, 'Acquisition date');
   const from = page.locator('input[aria-label="From date"]');
   const to = page.locator('input[aria-label="To date"]');
   const filled = async () => [await from.inputValue(), await to.inputValue()].join(' → ');

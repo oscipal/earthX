@@ -224,7 +224,7 @@ async function check(browser, { name, theme, viewport }) {
   const BASE_COLOUR = COLOURS.base[name];
 
   await page.goto(BASE);
-  await page.waitForSelector('.dataset-toggle');
+  await page.waitForSelector('.dataset-toggle', { state: 'attached' });
   // The thumbnails of the list have the colour of the quicklooks; the count is of the map.
   await page.addStyleTag({ content: '.result-thumb { visibility: hidden !important; }' });
   await page.evaluate(async ({ aoi }) => (await import('/src/store.ts')).useAppStore.getState().setAoi(aoi), { aoi: AOI });
@@ -365,7 +365,7 @@ async function checkTicks(browser, { theme, viewport }) {
   const group = (index) => page.locator('.result-group-head').nth(index);
 
   await page.goto(BASE);
-  await page.waitForSelector('.dataset-toggle');
+  await page.waitForSelector('.dataset-toggle', { state: 'attached' });
   await page.addStyleTag({ content: '.result-thumb { visibility: hidden !important; }' });
   await page.evaluate(async ({ aoi }) => (await import('/src/store.ts')).useAppStore.getState().setAoi(aoi), { aoi: AOI });
   await frame(page, viewport);
@@ -464,7 +464,7 @@ async function checkOrder(browser, { theme, viewport }) {
   };
 
   await page.goto(BASE);
-  await page.waitForSelector('.dataset-toggle');
+  await page.waitForSelector('.dataset-toggle', { state: 'attached' });
   await page.addStyleTag({ content: '.result-thumb { visibility: hidden !important; }' });
   await page.evaluate(async ({ aoi }) => (await import('/src/store.ts')).useAppStore.getState().setAoi(aoi), { aoi: AOI });
   await frame(page, viewport);

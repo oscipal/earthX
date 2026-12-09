@@ -97,6 +97,12 @@ const STEPS = [
 
 const overlap = (a, b) => a.x < b.x + b.width - 0.5 && b.x < a.x + a.width - 0.5 && a.y < b.y + b.height - 0.5 && b.y < a.y + a.height - 0.5;
 
+// A section of "Search and area" that the window folded is opened at its head (UI-13, F8 = 1).
+async function openSection(page, title) {
+  const head = page.locator(`.control-section-head button[aria-label="${title}"]`);
+  if ((await head.getAttribute('aria-expanded')) === 'false') await head.click();
+}
+
 async function check(browser, { theme, viewport }) {
   const label = `${theme} ${viewport}`;
   const problems = [];
@@ -177,7 +183,8 @@ async function check(browser, { theme, viewport }) {
   };
 
   await page.goto(BASE);
-  await page.waitForSelector('.dataset-toggle');
+  await page.waitForSelector('.dataset-toggle', { state: 'attached' });
+  await openSection(page, 'Datasets');
   await page.locator('.dataset-toggle', { hasText: 'Sentinel-2 L2A' }).first().click();
 
   // 1. Without an AOI and dates the switch is there and locked, with the reason in its tooltip.
@@ -224,6 +231,7 @@ async function check(browser, { theme, viewport }) {
   await store((s, aoi) => s.setState({ aoi }), area);
 
   // 3. The DEM alone has the button, locked with its reason (UI-05), and so no switch.
+  await openSection(page, 'Datasets');
   await page.locator('.dataset-toggle', { hasText: 'Sentinel-2 L2A' }).first().click();
   await page.locator('.dataset-toggle', { hasText: 'Copernicus DEM' }).first().click();
   expect('no locked button for the DEM alone', (await button.count()) === 1 && (await button.getAttribute('aria-disabled')) === 'true');

@@ -96,6 +96,12 @@ function matches(item, query) {
 
 const overlap = (a, b) => a.x < b.x + b.width - 0.5 && b.x < a.x + a.width - 0.5 && a.y < b.y + b.height - 0.5 && b.y < a.y + a.height - 0.5;
 
+// A section of "Search and area" that the window folded is opened at its head (UI-13, F8 = 1).
+async function openSection(page, title) {
+  const head = page.locator(`.control-section-head button[aria-label="${title}"]`);
+  if ((await head.getAttribute('aria-expanded')) === 'false') await head.click();
+}
+
 async function check(browser, { theme, viewport }) {
   const label = `${theme} ${viewport}`;
   const problems = [];
@@ -161,6 +167,7 @@ async function check(browser, { theme, viewport }) {
   const inside = (inner, outer, slack = 1) => inner.x >= outer.x - slack && inner.y >= outer.y - slack && inner.x + inner.width <= outer.x + outer.width + slack && inner.y + inner.height <= outer.y + outer.height + slack;
   // The datasets stand on pages (UI-05); in a small window the one wanted may be on another page, so turn the pages first.
   const pick = async (title) => {
+    await openSection(page, 'Datasets');
     const toggle = page.locator('.dataset-toggle', { hasText: title }).first();
     const next = page.locator('.dataset-pages [aria-label="Next page"]');
     const previous = page.locator('.dataset-pages [aria-label="Previous page"]');
@@ -172,7 +179,7 @@ async function check(browser, { theme, viewport }) {
   const view = VIEWPORTS[viewport];
 
   await page.goto(BASE);
-  await page.waitForSelector('.dataset-toggle');
+  await page.waitForSelector('.dataset-toggle', { state: 'attached' });
   await store((s, aoi) => { s.getState().setAoi(aoi); s.getState().flyTo([9.2, 46.6, 12.2, 48.4]); }, AOI);
 
   // 1. The DEM alone has no filters: the button is there, locked with the reason (UI-05, Otto 06.11.2026), and opens nothing.
