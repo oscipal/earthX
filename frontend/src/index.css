@@ -173,7 +173,43 @@ body.dragging * {
   font-size: var(--text-md);
   line-height: var(--leading-tight);
 }
-/* The line above the timeline stands with the buttons and with the hint alike. */
+/* The actions of a view of the search (UI-13 F6 = 1): one row of one width over the whole block (five after "Crop to AOI", six for the
+   whole scene). No "x": the block has no head then. Under 900 px they stand at the top of the sheet in two rows of three (Otto,
+   09.12.2026). */
+.view-actions {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+}
+.view-actions > button {
+  min-width: 0;
+  min-height: 44px;
+  line-height: 1.25;
+}
+@media (max-width: 899px) {
+  .view-actions {
+    grid-auto-flow: row;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-1-5);
+    padding: var(--space-2) var(--space-2);
+  }
+  /* The icon above its label, which breaks between words only. */
+  .view-actions > button {
+    flex-direction: column;
+    padding: var(--space-1);
+    font-size: var(--text-xs);
+    overflow-wrap: normal;
+  }
+  .inspector .view-actions {
+    border-bottom: var(--line-width) solid var(--panel-border);
+  }
+}
+/* The line above the timeline stands with the buttons and with the hint alike, and between the buttons of the selection and the
+   actions of the view. */
+.selection-block > .download-bar + .view-actions,
+.selection-block > .view-actions + .time-slider,
 .selection-block > .select-hint + .time-slider,
 .selection-block > .download-bar + .time-slider {
   border-top: 1px solid var(--panel-border);

@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { datasetsFrom } from '../datasets';
 import { useAppStore } from '../store';
 import type { Collection, DownloadedInfo, StacItem, TimeStepGroup } from '../types';
+import ViewActions from './ViewActions';
 import ViewerControls from './ViewerControls';
 import { tipOf } from '../fixtures/tips';
 
@@ -88,7 +89,12 @@ function mount(downloaded: Record<string, DownloadedInfo>, sections = [S2_SECTIO
       dock: null,
       resultsOnMap: true,
     });
-    root.render(<ViewerControls />);
+    root.render(
+      <>
+        <ViewerControls />
+        <ViewActions />
+      </>,
+    );
   });
 }
 

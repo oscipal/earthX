@@ -503,7 +503,7 @@ describe('the cropped view', () => {
       shownImage: shown,
     });
 
-  it('is one object as the layer is, with the area to choose and "AOI only" of the view to begin with', async () => {
+  it('is one object as the layer is, with "AOI only" alone: a view cut to the AOI has no "Whole scene" (UI-13, Otto 09.12.2026)', async () => {
     search();
     viewOf(['S2B_A', 'S2B_B']);
     await render();
@@ -511,7 +511,17 @@ describe('the cropped view', () => {
     await flush();
     expect(store().fixed).toEqual({ itemIds: ['S2B_A', 'S2B_B'], aoi: AOI, result: null });
     expect(runAs()).toBeNull();
-    expect([...selection().querySelectorAll('[aria-label="Area"] button')].map((b) => [b.textContent, b.getAttribute('aria-pressed')])).toEqual([['Whole scene', 'false'], ['AOI only', 'true']]);
+    expect([...selection().querySelectorAll('[aria-label="Area"] button')].map((b) => [b.textContent, b.getAttribute('aria-pressed')])).toEqual([['AOI only', 'true']]);
+  });
+
+  it('keeps "Whole scene" for a view of the whole scene', async () => {
+    search();
+    viewOf(['S2B_A', 'S2B_B']);
+    useAppStore.setState({ cropToAoi: false, viewAoi: null });
+    await render();
+    await store().processFocusView();
+    await flush();
+    expect([...selection().querySelectorAll('[aria-label="Area"] button')].map((b) => b.textContent)).toEqual(['Whole scene', 'AOI only']);
   });
 
   it('offers the passes of its dataset, with the pass the head shows as the one a job is for', async () => {

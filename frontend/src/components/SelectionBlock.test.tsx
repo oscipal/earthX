@@ -5,7 +5,7 @@
 
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useBandPositions } from '../bandPositions';
 import CSS from '../index.css?raw';
@@ -37,7 +37,7 @@ const GROUPS = [
 let container: HTMLDivElement;
 let root: Root;
 const state = () => useAppStore.getState();
-const render = (bar: boolean, timeline: boolean) => act(() => root.render(<SelectionBlock bar={bar} timeline={timeline} />));
+const render = (bar: boolean, timeline: boolean, actions = false) => act(() => root.render(<SelectionBlock bar={bar} timeline={timeline} actions={actions} />));
 const block = () => container.querySelector('.selection-block');
 const closeButton = () => container.querySelector<HTMLButtonElement>('.selection-block .close-x');
 
@@ -270,29 +270,29 @@ describe('with the results hidden on the map', () => {
   });
 });
 
-// Otto, 3.11.2026 (zu #282): with a view open the block is there as long as the search results are shown.
-describe('with a view open', () => {
-  const view = { focusMode: true, resultView: false, hasSelection: false, tickedBesideView: false, hasGroups: true };
+// Otto, 3.11.2026 (zu #282): with a view open from the layer manager the block is there as long as the search results are shown.
+describe('with a view of a layer open', () => {
+  const view = { focusMode: true, viewOfLayer: true, resultView: false, hasSelection: false, tickedBesideView: false, hasGroups: true };
 
   it('says "Select a scene" and has the timeline with nothing ticked beside the view', () => {
-    expect(selectionBlockModeOf(view)).toEqual({ bar: false, timeline: true });
+    expect(selectionBlockModeOf(view)).toEqual({ bar: false, timeline: true, actions: false });
     const { bar, timeline } = selectionBlockModeOf(view);
-    useAppStore.setState({ focusMode: true, selectedIds: [] });
+    useAppStore.setState({ focusMode: true, viewOfLayer: true, selectedIds: [] });
     render(bar, timeline);
     expect(container.querySelector('.select-hint')!.textContent).toBe('Select a scene');
     expect(container.querySelector('.time-slider')).not.toBeNull();
   });
 
   it('has the buttons of the scenes ticked beside the view', () => {
-    expect(selectionBlockModeOf({ ...view, tickedBesideView: true })).toEqual({ bar: true, timeline: true });
-    useAppStore.setState({ focusMode: true, selectedIds: ['b'] });
+    expect(selectionBlockModeOf({ ...view, tickedBesideView: true })).toEqual({ bar: true, timeline: true, actions: false });
+    useAppStore.setState({ focusMode: true, viewOfLayer: true, selectedIds: ['b'] });
     render(true, true);
     expect([...container.querySelectorAll('.download-bar button')].map((b) => b.textContent)).toContain('Crop to AOI');
     expect(container.querySelector('.select-hint')).toBeNull();
   });
 
   it('is not there while the results are hidden, and is back with the eye', () => {
-    useAppStore.setState({ focusMode: true, resultsOnMap: false });
+    useAppStore.setState({ focusMode: true, viewOfLayer: true, resultsOnMap: false });
     render(false, true);
     expect(container.innerHTML).toBe('');
     useAppStore.setState({ resultsOnMap: true });
@@ -301,14 +301,89 @@ describe('with a view open', () => {
   });
 
   it('has no timeline where the search has no time steps: the hint alone', () => {
-    expect(selectionBlockModeOf({ ...view, hasGroups: false })).toEqual({ bar: false, timeline: false });
+    expect(selectionBlockModeOf({ ...view, hasGroups: false })).toEqual({ bar: false, timeline: false, actions: false });
   });
 
   it('is what it was for a result of a job and for browsing', () => {
-    expect(selectionBlockModeOf({ focusMode: false, resultView: true, hasSelection: true, tickedBesideView: false, hasGroups: true })).toEqual({ bar: true, timeline: false });
-    expect(selectionBlockModeOf({ focusMode: false, resultView: true, hasSelection: false, tickedBesideView: false, hasGroups: true })).toEqual({ bar: false, timeline: false });
-    expect(selectionBlockModeOf({ focusMode: false, resultView: false, hasSelection: true, tickedBesideView: false, hasGroups: true })).toEqual({ bar: true, timeline: true });
+    const other = { focusMode: false, viewOfLayer: false, tickedBesideView: false, hasGroups: true };
+    expect(selectionBlockModeOf({ ...other, resultView: true, hasSelection: true })).toEqual({ bar: true, timeline: false, actions: false });
+    expect(selectionBlockModeOf({ ...other, resultView: true, hasSelection: false })).toEqual({ bar: false, timeline: false, actions: false });
+    expect(selectionBlockModeOf({ ...other, resultView: false, hasSelection: true })).toEqual({ bar: true, timeline: true, actions: false });
     // Ticks the view is made of are no scenes beside it: the buttons are not shown for them.
     expect(selectionBlockModeOf({ ...view, hasSelection: true, tickedBesideView: false }).bar).toBe(false);
+  });
+});
+
+// UI-13 F6 = 1 (Otto, 09.12.2026): a view of the search makes the block the panel of the view.
+describe('with a view of the search open', () => {
+  const view = { focusMode: true, viewOfLayer: false, resultView: false, hasSelection: false, tickedBesideView: false, hasGroups: true };
+  const labels = () => [...container.querySelectorAll('.view-actions button')].map((b) => b.textContent);
+  const ALL = ['Back to search results', 'Process', 'Add to layers', 'Add all to layers', 'Download crop', 'Download full scene'];
+
+  it('has the actions of the view and the timeline, no hint and no "x"', () => {
+    expect(selectionBlockModeOf(view)).toEqual({ bar: false, timeline: true, actions: true });
+    useAppStore.setState({ focusMode: true, cropToAoi: false });
+    render(false, true, true);
+    expect(labels()).toEqual(ALL);
+    expect(container.querySelector('.time-slider')).not.toBeNull();
+    expect(container.querySelector('.select-hint')).toBeNull();
+    expect(closeButton()).toBeNull();
+  });
+
+  it('is there while the results are hidden and after the "x" of the block was pressed', () => {
+    useAppStore.setState({ focusMode: true, resultsOnMap: false, selectionBlockClosed: true });
+    render(false, true, true);
+    expect(labels()).toEqual(ALL);
+  });
+
+  it('has no "Download full scene" in a view cut to the AOI: hidden, not locked', () => {
+    useAppStore.setState({ focusMode: true, cropToAoi: true });
+    render(false, true, true);
+    expect(labels()).toEqual(ALL.filter((label) => label !== 'Download full scene'));
+  });
+
+  it('puts the buttons of scenes ticked beside the view above the actions while the results are shown', () => {
+    expect(selectionBlockModeOf({ ...view, tickedBesideView: true })).toEqual({ bar: true, timeline: true, actions: true });
+    useAppStore.setState({ focusMode: true, selectedIds: ['b'], resultsOnMap: true });
+    render(true, true, true);
+    const bar = container.querySelector('.download-bar')!;
+    expect(bar.nextElementSibling?.classList.contains('view-actions')).toBe(true);
+    useAppStore.setState({ resultsOnMap: false });
+    render(true, true, true);
+    expect(container.querySelector('.download-bar')).toBeNull();
+  });
+
+  it('"Back to search results" closes the view, shows the results and opens their panel', () => {
+    useAppStore.setState({ focusMode: true, resultsOnMap: false, dock: null, sections: [{ datasetId: 'x', items: [], groups: [] }] as never });
+    render(false, true, true);
+    const back = [...container.querySelectorAll<HTMLButtonElement>('.view-actions button')][0];
+    expect(back.getAttribute('data-tip')).toBe('Close this view and show the search results');
+    act(() => back.click());
+    expect(state().focusMode).toBe(false);
+    expect(state().resultsOnMap).toBe(true);
+  });
+
+  // Otto, 09.12.2026: under 900 px there is no room above the sheet for the actions and the timeline.
+  describe('in a narrow window', () => {
+    const narrow = (matches: boolean) => vi.stubGlobal('matchMedia', (query: string) => ({ matches: matches && query === '(max-width: 899px)', addEventListener: () => {}, removeEventListener: () => {} }));
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('leaves the actions to the sheet: the timeline alone, or no block where there is none', () => {
+      narrow(true);
+      useAppStore.setState({ focusMode: true, cropToAoi: true });
+      render(false, true, true);
+      expect(labels()).toEqual([]);
+      expect(container.querySelector('.time-slider')).not.toBeNull();
+      render(false, false, true);
+      expect(container.querySelector('[data-testid="selection-block"]')).toBeNull();
+    });
+
+    it('keeps the buttons of scenes ticked beside the view', () => {
+      narrow(true);
+      useAppStore.setState({ focusMode: true, selectedIds: ['b'], resultsOnMap: true, sections: [] });
+      render(true, false, true);
+      expect(container.querySelector('.download-bar')).not.toBeNull();
+      expect(labels()).toEqual([]);
+    });
   });
 });

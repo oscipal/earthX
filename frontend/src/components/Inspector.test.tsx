@@ -19,6 +19,7 @@ import { NOTHING_TO_SAVE } from '../render';
 import { useAppStore } from '../store';
 import type { Collection, DownloadedInfo, StacItem } from '../types';
 import Inspector from './Inspector';
+import ViewActions from './ViewActions';
 import LayerManager from './LayerManager';
 import { tipOf } from '../fixtures/tips';
 import { confirmRemoval } from '../fixtures/confirmRemoval';
@@ -75,6 +76,17 @@ const state = () => useAppStore.getState();
 const aside = () => container.querySelector<HTMLElement>('aside.inspector');
 
 // The view of the search: two scenes of different days, so there is a step to take; or one.
+// The settings bar and, for a view of the search, its actions in the block at the bottom of the map (UI-13 F6 = 1), as the app has them.
+function Bar() {
+  const viewOfSearch = useAppStore((s) => s.focusMode && !s.viewOfLayer);
+  return (
+    <>
+      <Inspector />
+      {viewOfSearch && <ViewActions />}
+    </>
+  );
+}
+
 function openView(over: Partial<ReturnType<typeof state>> = {}) {
   act(() => {
     useAppStore.setState({
@@ -150,7 +162,7 @@ const type = (input: HTMLInputElement, value: string) =>
     input.dispatchEvent(new Event('input', { bubbles: true }));
   });
 const field = (name: string) => [...container.querySelectorAll<HTMLLabelElement>('.inspector label.vc-field')].find((l) => l.querySelector('span')?.textContent === name)!;
-const button = (label: string) => [...container.querySelectorAll<HTMLButtonElement>('.inspector button')].find((b) => b.textContent?.trim() === label)!;
+const button = (label: string) => [...container.querySelectorAll<HTMLButtonElement>('.inspector button, .view-actions button')].find((b) => b.textContent?.trim() === label)!;
 const labels = () => [...container.querySelectorAll('.inspector label.vc-field > span')].map((s) => s.textContent);
 const headings = () => [...container.querySelectorAll('.inspector .insp-heading')].map((h) => h.textContent);
 
@@ -162,7 +174,7 @@ const KINDS: [string, () => void, string][] = [
 
 describe('the places', () => {
   it.each(KINDS)('is an aside named for what it sets, with the head, then "Display", then "Actions": %s', (_, open, name) => {
-    act(() => root.render(<Inspector />));
+    act(() => root.render(<Bar />));
     expect(aside()).toBeNull();
     open();
     expect(aside()!.getAttribute('aria-label')).toBe(name);
@@ -176,11 +188,12 @@ describe('the places', () => {
     expect(rows[1].classList.contains('insp-row2')).toBe(true);
     // The dataset here has neither presets nor a colour picture: "Quick processing" has nothing to offer and is not there (Otto,
     // 3.11.2026); a result never has it. With them it stands between the two (`ViewIndex.test.tsx`).
-    expect(headings()).toEqual(['Display', 'Actions']);
+    // The actions of a view of the search are in the block at the bottom of the map (UI-13 F6 = 1).
+    expect(headings()).toEqual(name === 'Image settings' && state().viewOfLayer === false && state().focusMode ? ['Display'] : ['Display', 'Actions']);
   });
 
   it.each(KINDS)('has the same fields in the same order, the opacity under them and the buttons last: %s', (_, open) => {
-    act(() => root.render(<Inspector />));
+    act(() => root.render(<Bar />));
     open();
     expect(labels()).toEqual(['Band', 'vmin', 'vmax', 'Colormap', 'Opacity']);
     const order = [
@@ -202,7 +215,7 @@ describe('the places', () => {
   });
 
   it('puts the title, the mark, the eye and the x of the view of the search in row 1, and the dataset and the time step in row 2', () => {
-    act(() => root.render(<Inspector />));
+    act(() => root.render(<Bar />));
     openView();
     const [one, two] = [...aside()!.querySelector('.vc-head')!.children].map((row) => [...row.children].map((el) => el.className));
     expect(one).toEqual(['vc-title', 'badge', 'icon-btn eye', 'close-x']);
@@ -212,7 +225,7 @@ describe('the places', () => {
 
   // Otto, 2.11.2026: no arrows beside the date where there is only one.
   it('puts the date of a layer in the place of the time step, without arrows, and no eye', () => {
-    act(() => root.render(<Inspector />));
+    act(() => root.render(<Bar />));
     openPinnedView();
     const row = aside()!.querySelector('.insp-row2')!;
     expect(row.querySelector('.vc-step-text')!.textContent).toBe('2026-07-01');
@@ -224,31 +237,32 @@ describe('the places', () => {
   });
 
   it('leaves the date empty for a layer without one, without arrows', () => {
-    act(() => root.render(<Inspector />));
+    act(() => root.render(<Bar />));
     openResult();
     expect(aside()!.querySelector('.insp-row2 .vc-step-text')!.textContent).toBe('');
     expect(aside()!.querySelectorAll('.insp-row2 .vc-step')).toHaveLength(0);
   });
 
   it('has "Display" with no capital letters of its own: the title is as written', () => {
-    act(() => root.render(<Inspector />));
+    act(() => root.render(<Bar />));
     openResult();
     expect(aside()!.querySelector('.vc-title')!.textContent).toBe('Result R1');
   });
 
-  // Otto, 2.11.2026: in pairs, and no "Clear": the red x closes the view and drops it.
-  it('has the actions of the search in pairs, the downloads of the shown image last, and no "Clear"', () => {
-    act(() => root.render(<Inspector />));
-    openView();
-    expect([...aside()!.querySelectorAll('.vc-actions > *')].map((b) => b.textContent)).toEqual([
-      'Change image', 'Process', 'Add to layers', 'Add all to layers', 'Download crop', 'Download full scene',
+  // Otto, 2.11.2026: no "Clear": the red x closes the view and drops it. The actions are in the block at the bottom (UI-13 F6 = 1).
+  it('has the actions of the search outside the bar, the downloads of the shown image last, and no "Clear"', () => {
+    act(() => root.render(<Bar />));
+    openView({ cropToAoi: false });
+    expect(aside()!.querySelector('.vc-actions')).toBeNull();
+    expect([...container.querySelectorAll('.view-actions > *')].map((b) => b.textContent)).toEqual([
+      'Back to search results', 'Process', 'Add to layers', 'Add all to layers', 'Download crop', 'Download full scene',
     ]);
     expect(aside()!.querySelector('.vc-head .close-x')!.getAttribute('data-tip')).toBe('Close and drop this view');
   });
 
   // Otto, 2.11.2026: "Process", the download of the row of the layer manager, a copy as drawn now, and the bin.
   it('has the actions of a layer: process, download, a copy as it is drawn now, remove', () => {
-    act(() => root.render(<Inspector />));
+    act(() => root.render(<Bar />));
     openPinnedView();
     const actions = () => [...aside()!.querySelectorAll('.vc-actions > *')];
     expect(actions().map((b) => b.textContent || b.getAttribute('aria-label'))).toEqual(['Process', 'Download', 'Add current view to layers', 'Remove layer']);
@@ -258,7 +272,7 @@ describe('the places', () => {
   });
 
   it('keeps the place of the download empty for a layer that offers none, and the other actions', () => {
-    act(() => root.render(<Inspector />));
+    act(() => root.render(<Bar />));
     openResult([result('R1', { expired: true })]);
     expect(headings()).toEqual(['Display', 'Actions']);
     expect([...aside()!.querySelectorAll('.vc-actions > *')].map((b) => b.textContent || b.getAttribute('aria-label'))).toEqual(['Process', null, 'Add current view to layers', 'Remove layer']);
@@ -267,7 +281,7 @@ describe('the places', () => {
 
 describe('the swap', () => {
   it('keeps the same element when the view gives way to a layer and a layer to another one, and swaps the content', () => {
-    act(() => root.render(<Inspector />));
+    act(() => root.render(<Bar />));
     openView();
     const bar = aside()!;
     expect(bar.querySelector('.vc-head .badge')).not.toBeNull();
@@ -284,7 +298,7 @@ describe('the swap', () => {
   });
 
   it('starts the fields of another layer over, and the old layer goes back to what was saved', () => {
-    act(() => root.render(<Inspector />));
+    act(() => root.render(<Bar />));
     openResult();
     act(() => state().setLayerOpacity('R1', 0.3));
     act(() => state().selectLayer('R2'));
@@ -295,7 +309,7 @@ describe('the swap', () => {
 
 describe('closing', () => {
   it('closes the settings of a result with the x and puts back what was not saved', () => {
-    act(() => root.render(<Inspector />));
+    act(() => root.render(<Bar />));
     openResult();
     act(() => state().setLayerOpacity('R1', 0.2));
     click(aside()!.querySelector('.close-x'));
@@ -305,7 +319,7 @@ describe('closing', () => {
   });
 
   it('keeps what was saved: the x after "Save"', () => {
-    act(() => root.render(<Inspector />));
+    act(() => root.render(<Bar />));
     openResult();
     act(() => state().setLayerOpacity('R1', 0.2));
     click(button('Save'));
@@ -320,7 +334,7 @@ describe('closing', () => {
     ['the pinned view', () => openPinnedView()],
     ['the view of the search', () => openView()],
   ])('stays open on Escape for %s, with what was changed in it', (_, openIt) => {
-    act(() => root.render(<Inspector />));
+    act(() => root.render(<Bar />));
     openIt();
     const kind = inspectorKindOf(state());
     type(field('vmin').querySelector('input')!, '7');
@@ -333,7 +347,7 @@ describe('closing', () => {
   });
 
   it('closes the pinned view with the x, and the layer stays', () => {
-    act(() => root.render(<Inspector />));
+    act(() => root.render(<Bar />));
     openPinnedView();
     click(aside()!.querySelector('.close-x'));
     expect(aside()).toBeNull();
@@ -342,7 +356,7 @@ describe('closing', () => {
   });
 
   it('puts a pinned layer back as saved when the view closes without "Save"', () => {
-    act(() => root.render(<Inspector />));
+    act(() => root.render(<Bar />));
     openPinnedView();
     act(() => state().setLayerOpacity('L1', 0.1));
     expect(state().layers[0].saved).toBeDefined();
@@ -351,7 +365,7 @@ describe('closing', () => {
   });
 
   it('closes the view of the search with the x and drops it, as "Clear" did; the tick and the switch stay', () => {
-    act(() => root.render(<Inspector />));
+    act(() => root.render(<Bar />));
     openView({ selectedIds: ['s1'], resultsOnMap: false });
     click(aside()!.querySelector('.close-x'));
     expect(aside()).toBeNull();
@@ -364,7 +378,7 @@ describe('closing', () => {
   it('gives the focus back to what had it when the bar opened, if that is still there, and nowhere else', () => {
     const opener = document.createElement('button');
     document.body.append(opener);
-    act(() => root.render(<Inspector />));
+    act(() => root.render(<Bar />));
     opener.focus();
     openResult();
     expect(document.activeElement).toBe(opener);
@@ -385,7 +399,7 @@ describe('closing', () => {
   it('leaves the focus where it is when nothing outside the bar had it at the opening', () => {
     const other = document.createElement('input');
     document.body.append(other);
-    act(() => root.render(<Inspector />));
+    act(() => root.render(<Bar />));
     openResult();
     other.focus();
     click(aside()!.querySelector('.close-x'));
@@ -398,7 +412,7 @@ describe('closing', () => {
 describe('what does not apply is locked, with its reason', () => {
   // Otto, 2.11.2026 (replaces the locked opacity of the same day): the view of the search has an opacity of its own.
   it('lets the opacity of the view of the search be set, 1 for every new view, and gives it to the layer it is pinned to', () => {
-    act(() => root.render(<Inspector />));
+    act(() => root.render(<Bar />));
     openView();
     const slider = () => field('Opacity').querySelector('input')!;
     expect(slider().disabled).toBe(false);
@@ -417,7 +431,7 @@ describe('what does not apply is locked, with its reason', () => {
   });
 
   it('gives its opacity to the layer "Add to layers" makes, and keeps it between 0 and 1', async () => {
-    act(() => root.render(<Inspector />));
+    act(() => root.render(<Bar />));
     openView();
     act(() => state().setViewOpacity(0.35));
     click(button('Add to layers'));
@@ -434,7 +448,7 @@ describe('what does not apply is locked, with its reason', () => {
   });
 
   it('sets the opacity of the pinned layer that draws the view in its place, where there is one', () => {
-    act(() => root.render(<Inspector />));
+    act(() => root.render(<Bar />));
     openView({ cropToAoi: false, viewAoi: null, viewOfLayer: false, viewLayerId: 'L1', layers: [pinned()], appliedRender: { rescale: '0,3000' }, downloaded: { s0: info('s0') }, items: [scene('s0', '2026-07-01')], groups: [{ key: ['a'], label: 'Day 1', items: [scene('s0', '2026-07-01')] }] });
     const slider = field('Opacity').querySelector('input')!;
     expect(slider.disabled).toBe(false);
@@ -448,7 +462,7 @@ describe('what does not apply is locked, with its reason', () => {
   });
 
   it('locks the colormap of a picture of three bands as "— none —", and says why', () => {
-    act(() => root.render(<Inspector />));
+    act(() => root.render(<Bar />));
     openResult([result('R1', { bands: RESULT_BANDS, band: RGB, colour: { red: 0, green: 1, blue: 2 } } as never)]);
     const select = field('Colormap').querySelector('select')!;
     expect(select.disabled).toBe(true);
@@ -457,7 +471,7 @@ describe('what does not apply is locked, with its reason', () => {
   });
 
   it('has no arrows at a layer, which holds one image (Otto, 2.11.2026)', () => {
-    act(() => root.render(<Inspector />));
+    act(() => root.render(<Bar />));
     for (const open of [openPinnedView, () => openResult()]) {
       open();
       expect(aside()!.querySelectorAll('.vc-step')).toHaveLength(0);
@@ -466,7 +480,7 @@ describe('what does not apply is locked, with its reason', () => {
   });
 
   it('keeps the band of a picture of one band in its place, locked: "This image has one band"', () => {
-    act(() => root.render(<Inspector />));
+    act(() => root.render(<Bar />));
     for (const open of [() => openView(), () => openResult([result('R1', { bands: [RESULT_BANDS[0]] })])]) {
       open();
       expect(field('Band').querySelector('select')!.disabled).toBe(true);
@@ -476,13 +490,13 @@ describe('what does not apply is locked, with its reason', () => {
   });
 
   it('frees the band of a result of several bands', () => {
-    act(() => root.render(<Inspector />));
+    act(() => root.render(<Bar />));
     openResult([result('R1', { bands: RESULT_BANDS })]);
     expect(field('Band').querySelector('select')!.disabled).toBe(false);
   });
 
   it('locks "Add all to layers" for one image, with the reason, and frees it for several', () => {
-    act(() => root.render(<Inspector />));
+    act(() => root.render(<Bar />));
     openView({ downloaded: { s0: info('s0') } });
     expect(button('Add all to layers').disabled).toBe(true);
     expect(tipOf(button('Add all to layers'))).toBe('There is only one image');
@@ -491,15 +505,15 @@ describe('what does not apply is locked, with its reason', () => {
   });
 
   it('locks "Apply" and "Save" with the reason while there is nothing to do', () => {
-    act(() => root.render(<Inspector />));
+    act(() => root.render(<Bar />));
     openResult();
     expect(button('Save').getAttribute('aria-disabled')).toBe('true');
     expect(tipOf(button('Save'))).toBe(NOTHING_TO_SAVE);
   });
 
   it('locks the downloads of the view without an AOI and without a COG dataset, with the reason', () => {
-    act(() => root.render(<Inspector />));
-    openView({ aoi: null });
+    act(() => root.render(<Bar />));
+    openView({ aoi: null, cropToAoi: false });
     expect(button('Download crop').disabled).toBe(true);
     expect(tipOf(button('Download crop'))).toBe(DRAW_AOI_TO_CROP);
     act(() => useAppStore.setState({ datasets: datasetsFrom([{ ...collection, 'earthx:format': 'zarr' } as Collection]) }));
@@ -510,8 +524,8 @@ describe('what does not apply is locked, with its reason', () => {
 
 describe('the downloads of the view', () => {
   it('open the dialog for the scenes of the shown image, not for the ticks', () => {
-    act(() => root.render(<Inspector />));
-    openView({ selectedIds: ['s1'] });
+    act(() => root.render(<Bar />));
+    openView({ selectedIds: ['s1'], cropToAoi: false });
     click(button('Download crop'));
     expect(state().downloadSelection).toBe(true);
     expect(state().downloadView?.items.map((it) => it.id)).toEqual(['s0']);
@@ -521,7 +535,7 @@ describe('the downloads of the view', () => {
   });
 
   it('follow the step: the next image is the one downloaded', () => {
-    act(() => root.render(<Inspector />));
+    act(() => root.render(<Bar />));
     openView();
     click(aside()!.querySelector('[aria-label="Next image"]'));
     click(button('Download crop'));
@@ -561,7 +575,7 @@ describe('the download of a layer', () => {
 
 describe('the processing panel in the same column', () => {
   it('hides the bar and keeps it mounted: what was typed is still there when the panel closes', () => {
-    act(() => root.render(<Inspector />));
+    act(() => root.render(<Bar />));
     openResult();
     const bar = aside()!;
     type(field('vmax').querySelector('input')!, '0.5');
@@ -575,7 +589,7 @@ describe('the processing panel in the same column', () => {
   });
 
   it('is hidden at once when the panel is already open as the bar opens, and shows when it closes', () => {
-    act(() => root.render(<Inspector />));
+    act(() => root.render(<Bar />));
     act(() => useProcessingStore.setState({ open: true }));
     openView();
     expect(aside()!.hidden).toBe(true);
@@ -594,7 +608,7 @@ describe('a layer that goes while its bar is open', () => {
   });
 
   it('closes the bar of a result whose layer is gone by another way, also when the id stays set', () => {
-    act(() => root.render(<Inspector />));
+    act(() => root.render(<Bar />));
     openResult();
     act(() => useAppStore.setState({ layers: [] }));
     expect(aside()).toBeNull();
@@ -611,7 +625,7 @@ describe('a layer that goes while its bar is open', () => {
 
 describe('a view without an image', () => {
   it('shows the bar with the fields and no step', () => {
-    act(() => root.render(<Inspector />));
+    act(() => root.render(<Bar />));
     openView({ downloaded: {}, items: [], groups: [] });
     expect(aside()).not.toBeNull();
     expect(aside()!.querySelector('.vc-stepper')).toBeNull();
@@ -621,7 +635,7 @@ describe('a view without an image', () => {
 
 describe('the sheet under 900 px', () => {
   it('has a grip that folds the bar to its head and back, with aria-expanded', () => {
-    act(() => root.render(<Inspector />));
+    act(() => root.render(<Bar />));
     openResult();
     const grip = aside()!.querySelector<HTMLButtonElement>('.pp-grip')!;
     expect(grip.getAttribute('aria-expanded')).toBe('true');
@@ -636,7 +650,7 @@ describe('the sheet under 900 px', () => {
   });
 
   it('opens unfolded again after it was closed folded', () => {
-    act(() => root.render(<Inspector />));
+    act(() => root.render(<Bar />));
     openResult();
     click(aside()!.querySelector('.pp-grip'));
     click(aside()!.querySelector('.close-x'));
@@ -728,7 +742,7 @@ describe('the actions of a layer', () => {
   });
 
   it('refuses an empty name: the layer keeps the one it had', () => {
-    act(() => root.render(<Inspector />));
+    act(() => root.render(<Bar />));
     openResult();
     click(container.querySelector('.inspector button[aria-label="Rename layer"]'));
     rename('   ');
@@ -740,13 +754,13 @@ describe('the actions of a layer', () => {
   });
 
   it('has no rename in the view of the search, which is no layer', () => {
-    act(() => root.render(<Inspector />));
+    act(() => root.render(<Bar />));
     openView();
     expect(container.querySelector('.inspector button[aria-label="Rename layer"], .inspector .vc-title-btn')).toBeNull();
   });
 
   it('removes the layer by the bin, as the layer manager does: the view of a pinned layer stays as a temporary picture', () => {
-    act(() => root.render(<Inspector />));
+    act(() => root.render(<Bar />));
     openPinnedView();
     click(actionButton('Remove layer'));
     confirmRemoval();
@@ -755,7 +769,7 @@ describe('the actions of a layer', () => {
   });
 
   it('removes a result layer by the bin, and its settings close with it', () => {
-    act(() => root.render(<Inspector />));
+    act(() => root.render(<Bar />));
     openResult();
     click(actionButton('Remove layer'));
     confirmRemoval();
@@ -765,7 +779,7 @@ describe('the actions of a layer', () => {
   });
 
   it('adds a copy as it is drawn now, above the layer, which goes back to what it was saved with; the settings are the copy\'s', async () => {
-    act(() => root.render(<Inspector />));
+    act(() => root.render(<Bar />));
     openPinnedView();
     act(() => state().setPendingVmax('1000'));
     await act(async () => {
@@ -783,7 +797,7 @@ describe('the actions of a layer', () => {
   });
 
   it('adds a copy of a result layer drawn as it is now, and leaves the result layer as saved', async () => {
-    act(() => root.render(<Inspector />));
+    act(() => root.render(<Bar />));
     openResult([{ ...result('R1', { savedTileUrl: '/results/AbCdEfGhIjKlMnOpQrSt_-/tiles/{z}/{x}/{y}?colormap_name=viridis&rescale=0%2C5' }) }]);
     await act(async () => {
       actionButton('Add current view to layers').click();

@@ -3,16 +3,12 @@
 // that was product-specific (products.ts, removed with M2-07a).
 //
 // Otto, 27.10.2026 (zu #211): what does not fit the head is cut with "…" and given in full as the tooltip.
-// "Change image" leaves the view, keeps the choice of scenes and shows the search results; the red x takes the view off the map and
-// drops it, as "Clear" did (Otto, 2.11.2026: no "Clear" any more).
+// The red x takes the view off the map and drops it, as "Clear" did (Otto, 2.11.2026: no "Clear" any more); its other actions are in
+// the block at the bottom of the map (`ViewActions.tsx`, UI-13).
 
 import { useMemo, useState } from 'react';
 
 import { pageCount, pageSlice } from '../datasetPages';
-import { DRAW_AOI_TO_CROP, hasOriginalFiles, noOriginalsReason } from '../download';
-import { originalsTitle, scenesOf, summaryOf, summaryText } from '../originals';
-import { processBlockReason } from '../processingOrder';
-import { useProcessingStore } from '../processingStore';
 import { defaultRenderOf, drawsClasses, showsColormap } from '../datasets';
 import { isComposite, presetsForBands, quickPresetsOf } from '../quickPresets';
 import { trueColorOf } from '../processingOrder';
@@ -35,7 +31,6 @@ import { useQuickRows } from '../inspectorFitContext';
 import { QUICK_PER_ROW } from '../inspectorFit';
 import { InspectorHead, InspectorSection, LayerStepper, Stepper } from './InspectorParts';
 import Pager from './Pager';
-import { ArrowLeftIcon, CogIcon, DownloadIcon, PlusIcon } from './icons';
 import LayerActions from './LayerActions';
 import OpacityRow from './OpacityRow';
 import PresetParamControls from './PresetParamControls';
@@ -46,6 +41,8 @@ import RenderFields, { NO_COLORMAP } from './RenderFields';
 import ScaleHistograms from './ScaleHistograms';
 import ClassHistogram from './ClassHistogram';
 import { useHistograms } from './useHistograms';
+import ViewActions from './ViewActions';
+import { useNarrowWindow } from '../narrowWindow';
 
 const INDEX_ONLY_TIP = 'This layer holds the index only';
 const CLASS_COLOURS = 'Classes';
@@ -91,24 +88,12 @@ export default function ViewerControls() {
   });
   const focusLoading = useAppStore((s) => s.focusLoading);
   const cropToAoi = useAppStore((s) => s.cropToAoi);
-  const aoi = useAppStore((s) => s.aoi);
-  const openDownloadForView = useAppStore((s) => s.openDownloadForView);
   const viewAoi = useAppStore((s) => s.viewAoi);
   const layers = useAppStore((s) => s.layers);
   const exitFocus = useAppStore((s) => s.exitFocus);
-  const changeImage = useAppStore((s) => s.changeImage);
-  const addCurrentToLayers = useAppStore((s) => s.addCurrentToLayers);
-  const addAllToLayers = useAppStore((s) => s.addAllToLayers);
   const pinLoading = useAppStore((s) => s.pinLoading);
   const showDownloaded = useAppStore((s) => s.showDownloaded);
   const toggleDownloaded = useAppStore((s) => s.toggleDownloaded);
-  const processBlock = useAppStore((s) =>
-    processBlockReason(
-      s.datasets.find((d) => d.id === s.datasetId),
-      Object.keys(s.downloaded).length,
-    ),
-  );
-  const processFocusView = useProcessingStore((s) => s.processFocusView);
   // The images of the view (NM4-53): the head, the row of steps and the buttons speak of the one that is shown.
   const downloaded = useAppStore((s) => s.downloaded);
   const sections = useAppStore((s) => s.sections);
@@ -160,18 +145,7 @@ export default function ViewerControls() {
   const count = shown?.ids.length ?? Object.keys(downloaded).length;
   // What the head cuts short, in full.
   const here = shown ? imagesOfDataset(images, shown.datasetId) : [];
-  // What "Download full scene" will load, told in its tooltip.
-  const originalsSummary = useMemo(() => {
-    const dataset = shown ? datasets.find((d) => d.id === shown.datasetId) : undefined;
-    if (!shown || !dataset) return '';
-    const wanted = sectionsForView({ sections, openSectionId, datasetId, items, groups })
-      .filter((section) => section.datasetId === shown.datasetId)
-      .flatMap((section) => section.items)
-      .filter((it) => shown.ids.includes(it.id));
-    return summaryText(summaryOf(dataset.collection, scenesOf(dataset.collection, [{ label: '', items: wanted }])));
-  }, [shown, datasets, sections, openSectionId, datasetId, items, groups]);
   const shownDataset = shown ? datasets.find((d) => d.id === shown.datasetId) : undefined;
-  const originalsAllowed = hasOriginalFiles(shownDataset);
 
   // What the fields hold (chosen, drawn after "Apply") and what the map draws now.
   const chosen = viewIndexOf({ index: pendingIndex, presetParams: pendingPresetParams }, shownDataset?.collection);
@@ -185,6 +159,7 @@ export default function ViewerControls() {
   // Opened from the layer manager: the box of every layer, not the view with its row of buttons (NM4-65, Otto, 1.11.2026). A view that
   // is still open from the search keeps all of it, also once its image is pinned.
   const compact = viewOfLayer && layer !== null;
+  const narrow = useNarrowWindow();
   // A layer pinned with an index of "Quick processing" is that index alone (UI-03d).
   const indexOnly = compact && layer.restore.indexOnly === true;
   // One dropdown "Band" (NM4-45, Otto, 31.10.2026): the standard picture first ("RGB" where the dataset has a true-colour one) and the
@@ -357,6 +332,9 @@ export default function ViewerControls() {
           </>
         )}
       </InspectorHead>
+      {/* The actions of a view of the search stand in the block at the bottom of the map; in a narrow window there is no room for them
+          above the sheet, and they stand at its top (Otto, 09.12.2026). */}
+      {narrow && !viewOfLayer && <ViewActions />}
 
       <div className="insp-body">
         <InspectorSection title="Display">
@@ -477,6 +455,7 @@ export default function ViewerControls() {
           </InspectorSection>
         ) : null}
 
+        {/* The actions of a view of the search are in the block at the bottom of the map (`ViewActions`, UI-13 F6 = 1). */}
         {compact ? (
           <InspectorSection title="Actions">
             <LayerActions
@@ -487,61 +466,7 @@ export default function ViewerControls() {
               }}
             />
           </InspectorSection>
-        ) : (
-          <InspectorSection title="Actions">
-            {/* In pairs (Otto, 2.11.2026): what to look at next, what to keep, what to download. */}
-            <div className="vc-actions">
-              <button type="button" className="btn" data-tip-level="advanced" data-tip="Remove this view, show the search results and choose another scene" onClick={() => changeImage()}>
-                <ArrowLeftIcon lead />Change image
-              </button>
-              <button
-                type="button"
-                className="btn"
-                disabled={processBlock !== null}
-                data-tip-level="advanced" data-tip={processBlock ?? 'Build a processing job for the scenes of this view'}
-                onClick={() => void processFocusView()}
-              >
-                <CogIcon lead />Process
-              </button>
-              <button
-                type="button"
-                className="btn"
-                data-tip-level="advanced" data-tip={images.length > 1 ? 'Add the image that is shown to the layers' : 'Add this image to the layers'}
-                disabled={pinLoading}
-                onClick={() => addCurrentToLayers()}
-              >
-                {pinLoading ? 'Loading…' : (<><PlusIcon lead />Add to layers</>)}
-              </button>
-              <button
-                type="button"
-                className="btn"
-                data-tip-level="advanced" data-tip={images.length > 1 ? `Add all ${images.length} images of the view to the layers, one layer each` : 'There is only one image'}
-                disabled={pinLoading || images.length <= 1}
-                onClick={() => addAllToLayers()}
-              >
-                {pinLoading ? 'Loading…' : (<><PlusIcon lead />Add all to layers</>)}
-              </button>
-              <button
-                type="button"
-                className="btn"
-                disabled={!aoi}
-                data-tip-level="advanced" data-tip={aoi ? 'Download the image shown at full resolution as the AOI crop, one file per group' : DRAW_AOI_TO_CROP}
-                onClick={() => openDownloadForView('crop')}
-              >
-                <DownloadIcon lead />Download crop
-              </button>
-              <button
-                type="button"
-                className="btn"
-                disabled={!originalsAllowed}
-                data-tip-level="advanced" data-tip={originalsAllowed ? originalsTitle(count > 1, shownDataset?.collection['earthx:access']?.cors === true, originalsSummary) : noOriginalsReason(shownDataset)}
-                onClick={() => openDownloadForView('originals')}
-              >
-                <DownloadIcon lead />Download full scene
-              </button>
-            </div>
-          </InspectorSection>
-        )}
+        ) : null}
       </div>
     </div>
   );

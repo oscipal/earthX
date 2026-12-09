@@ -15,6 +15,7 @@ import { useAppStore, type AppState } from '../store';
 import type { Collection, DownloadedInfo, StacItem, TimeStepGroup } from '../types';
 import { viewDates, viewKind } from '../viewKind';
 import { NOTHING_TO_APPLY, NOTHING_TO_APPLY_TO_ALL_LAYER, NOTHING_TO_SAVE_ONE_IMAGE } from '../render';
+import ViewActions from './ViewActions';
 import ViewerControls from './ViewerControls';
 import { tipOf } from '../fixtures/tips';
 
@@ -54,7 +55,12 @@ function mount(over: Partial<AppState> = {}, title = 'Sentinel-2 L2A') {
       datasets: datasetsFrom([collection(title)]), datasetId: 'optical', focusMode: true, cropToAoi: true, downloaded: scenes(1), showDownloaded: true,
       pendingColormapName: '', pendingVmin: '0', pendingVmax: '3000', focusLoading: false, pinLoading: false, groups: [], selectedIds: [], dock: null, resultsOnMap: true, ...over,
     });
-    root.render(<ViewerControls />);
+    root.render(
+      <>
+        <ViewerControls />
+        <ViewActions />
+      </>,
+    );
   });
 }
 
@@ -75,7 +81,7 @@ afterEach(() => {
 const head = () => container.querySelector('.vc-head')!;
 const title = () => container.querySelector('.vc-title') as HTMLElement;
 const eye = () => container.querySelector('.vc-head button[aria-label$=" image"]') as HTMLButtonElement;
-const row = (name: 'vc-render' | 'vc-actions') => container.querySelector(`.${name}`)!;
+const row = (name: 'vc-render' | 'view-actions') => container.querySelector(`.${name}`)!;
 
 describe('the head', () => {
   it.each([
@@ -191,12 +197,12 @@ describe('the eye', () => {
 });
 
 describe('the fields and the buttons', () => {
-  // In pairs, no "Clear" (Otto, 2.11.2026).
-  const ACTIONS = ['Change image', 'Process', 'Add to layers', 'Add all to layers', 'Download crop', 'Download full scene'];
-  const actions = () => [...row('vc-actions').children] as HTMLButtonElement[];
+  // No "Clear" (Otto, 2.11.2026); in the block at the bottom of the map, and a crop has no "Download full scene" (UI-13).
+  const ACTIONS = ['Back to search results', 'Process', 'Add to layers', 'Add all to layers', 'Download crop'];
+  const actions = () => [...row('view-actions').children] as HTMLButtonElement[];
   const actionNamed = (text: string) => actions().find((b) => b.textContent === text)!;
 
-  it('has the fields in the order of the place, then the opacity and the buttons "auto-scale", "Apply", "Apply to all"; the actions under them', () => {
+  it('has the fields in the order of the place, then the opacity and the buttons "auto-scale", "Apply", "Apply to all"; the actions outside', () => {
     mount();
     const first = [...row('vc-render').children];
     expect(first.map((el) => el.tagName)).toEqual(['LABEL', 'DIV', 'LABEL', 'DIV', 'DIV']);
@@ -207,9 +213,24 @@ describe('the fields and the buttons', () => {
     expect(actions().map((el) => el.textContent)).toEqual(ACTIONS);
   });
 
-  it('has the tooltips of what "Change image" and the red x do', () => {
+  // Otto, 09.12.2026: under 900 px the actions stand at the top of the sheet, under its head; a layer opened from the manager has none.
+  it('puts the actions at the top of the sheet in a narrow window', () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(max-width: 899px)', addEventListener: () => {}, removeEventListener: () => {} }));
+    try {
+      act(() => root.render(<ViewerControls />));
+      mount();
+      const sheet = container.querySelector('.viewer-controls')!;
+      const own = sheet.querySelector(':scope > .view-actions')!;
+      expect([...own.children].map((b) => b.textContent)).toEqual(ACTIONS);
+      expect(own.nextElementSibling?.classList.contains('insp-body')).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('has the tooltips of what "Back to search results" and the red x do', () => {
     mount();
-    expect(tipOf(actionNamed('Change image'))).toBe('Remove this view, show the search results and choose another scene');
+    expect(tipOf(actionNamed('Back to search results'))).toBe('Close this view and show the search results');
     expect(container.querySelector('.vc-head .close-x')!.getAttribute('data-tip')).toBe('Close and drop this view');
   });
 
@@ -224,10 +245,10 @@ describe('the fields and the buttons', () => {
     expect(s.resultsOnMap).toBe(false);
   });
 
-  it('"Change image" takes the view off the map, opens the results and shows them, and leaves the tick (Otto, 2.11.2026)', () => {
+  it('"Back to search results" takes the view off the map, opens the results and shows them, and leaves the tick (Otto, 2.11.2026)', () => {
     const sections = [{ datasetId: 'optical', items: withDays([undefined])[0].items, groups: [], notes: [] }] as never;
     mount({ selectedIds: ['s0'], dock: 'controls', resultsOnMap: false, sections });
-    act(() => actionNamed('Change image').click());
+    act(() => actionNamed('Back to search results').click());
     const s = useAppStore.getState();
     expect(s.focusMode).toBe(false);
     expect(s.dock).toBe('results');
