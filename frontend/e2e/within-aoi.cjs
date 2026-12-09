@@ -97,15 +97,8 @@ const STEPS = [
 
 const overlap = (a, b) => a.x < b.x + b.width - 0.5 && b.x < a.x + a.width - 0.5 && a.y < b.y + b.height - 0.5 && b.y < a.y + a.height - 0.5;
 
-// A section of "Search and area" that the window folded is opened at its head (UI-13, F8 = 1).
-async function openSection(page, title) {
-  const head = page.locator(`.control-section-head button[aria-label="${title}"]`);
-  if ((await head.getAttribute('aria-expanded')) === 'false') await head.click();
-}
-
-// A dataset tile: its section opened and the pages turned to it (in a narrow window it may stand on another page).
+// A dataset tile: the pages turned to it (in a narrow window it may stand on another page).
 async function pick(page, title) {
-  await openSection(page, 'Datasets');
   const tile = page.locator('.dataset-toggle', { hasText: title }).first();
   const turn = (name) => page.locator(`.dataset-pages [aria-label="${name}"]`);
   while ((await turn('Previous page').getAttribute('aria-disabled')) !== 'true') await turn('Previous page').click();
@@ -193,7 +186,7 @@ async function check(browser, { theme, viewport }) {
   };
 
   await page.goto(BASE);
-  await page.waitForSelector('.dataset-toggle', { state: 'attached' });
+  await page.waitForSelector('.dataset-toggle');
   await pick(page, 'Sentinel-2 L2A');
 
   // 1. Without an AOI and dates the switch is there and locked, with the reason in its tooltip.

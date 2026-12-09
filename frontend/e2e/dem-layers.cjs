@@ -142,11 +142,8 @@ async function count(page, [r, g, b]) {
   }, { shot, r, g, b, rects });
 }
 
-// A dataset of "Search and area" (UI-13): its section is opened where a low window folded it, and the pages of the tiles are turned
-// to it (in a low window a page holds one row of two).
+// A dataset of "Search and area": the pages of the tiles are turned to it (in a low window a page holds one row of two).
 async function pickDataset(page, title) {
-  const head = page.locator('.control-section-head button[aria-label="Datasets"]');
-  if ((await head.getAttribute('aria-expanded')) === 'false') await head.click();
   const tile = page.locator('.dataset-list .dataset-toggle', { hasText: title }).first();
   const turn = (name) => page.locator(`.dataset-pages [aria-label="${name}"]`);
   while ((await turn('Previous page').getAttribute('aria-disabled')) !== 'true') await turn('Previous page').click();
@@ -224,7 +221,7 @@ async function check(browser, { name, theme, viewport }) {
   const BASE_COLOUR = COLOURS.base[name];
 
   await page.goto(BASE);
-  await page.waitForSelector('.dataset-toggle', { state: 'attached' });
+  await page.waitForSelector('.dataset-toggle');
   // The thumbnails of the list have the colour of the quicklooks; the count is of the map.
   await page.addStyleTag({ content: '.result-thumb { visibility: hidden !important; }' });
   await page.evaluate(async ({ aoi }) => (await import('/src/store.ts')).useAppStore.getState().setAoi(aoi), { aoi: AOI });
@@ -365,7 +362,7 @@ async function checkTicks(browser, { theme, viewport }) {
   const group = (index) => page.locator('.result-group-head').nth(index);
 
   await page.goto(BASE);
-  await page.waitForSelector('.dataset-toggle', { state: 'attached' });
+  await page.waitForSelector('.dataset-toggle');
   await page.addStyleTag({ content: '.result-thumb { visibility: hidden !important; }' });
   await page.evaluate(async ({ aoi }) => (await import('/src/store.ts')).useAppStore.getState().setAoi(aoi), { aoi: AOI });
   await frame(page, viewport);
@@ -464,7 +461,7 @@ async function checkOrder(browser, { theme, viewport }) {
   };
 
   await page.goto(BASE);
-  await page.waitForSelector('.dataset-toggle', { state: 'attached' });
+  await page.waitForSelector('.dataset-toggle');
   await page.addStyleTag({ content: '.result-thumb { visibility: hidden !important; }' });
   await page.evaluate(async ({ aoi }) => (await import('/src/store.ts')).useAppStore.getState().setAoi(aoi), { aoi: AOI });
   await frame(page, viewport);

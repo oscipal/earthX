@@ -1,17 +1,18 @@
-// Browser check of UI-13 PR 1 (Otto, 09.12.2026), with made-up answers of the API, at 1920 x 1080, 1280 x 360 and 360 x 740, in the
-// light and the dark theme. It fails when
+// Browser check of UI-13 PR 1 (Otto, 09.12.2026), with made-up answers of the API, at the standard sizes 1920 x 1080, 1536 x 864,
+// 1366 x 768, 1280 x 720 and 360 x 740 and the smaller windows 1280 x 360 and 740 x 360, in the light and the dark theme. It fails when
 //   1. "Search and area" has not the four sections Scene name, Area of interest, Datasets, Acquisition date, each with a line above
 //      it, or "Clear AOI" does not stand in the row of "Upload AOI" and "Last AOI";
 //   2. a scene name searched with no dataset chosen does not find it in every dataset that has it, or a name nobody has leaves
 //      results behind or says nothing;
-//   6. anything in the panel scrolls or is cut, "Search" is out of the window, or a section opened at its head does not fit;
+//   6. at a standard size anything in the panel scrolls or is cut, or "Datasets" leaves room for another row while it has more pages;
+//      in a smaller window a page of "Datasets" has no row; at any size "Search" is out of the window or a section can be folded;
 //   7. the calendar of a date field, with a mouse and with a finger, leaves the window or scrolls;
 //  10. the line of the AOI is dashed, or neither its core nor its edge holds 3:1 against the map behind it; its colours do not hold
 //      3:1 against the sample backgrounds of the plan (§2; sample colours, not pixels of the basemaps).
 // A screenshot per window and theme: <OUT>/ui-13-<theme>-<size>-<step>.png.
 //
 //   cd frontend && npm run dev &            # a FRESH dev server (one that saw no edits): the check imports the store
-//   node e2e/ui-13-search-panel.cjs         # BASE=http://localhost:5173 OUT=<directory for the screenshots> ONLY="dark low"
+//   node e2e/ui-13-search-panel.cjs         # BASE=http://localhost:5173 OUT=<directory for the screenshots> ONLY="dark 1280x360"
 //
 // Playwright and Chromium are not a dependency of the project (CI does not run this); the cloud session has both.
 
@@ -23,7 +24,16 @@ const BASE = process.env.BASE ?? 'http://localhost:5173';
 const OUT = process.env.OUT ?? path.join(require('node:os').tmpdir(), 'earthx-ui-13');
 const ONLY = process.env.ONLY;
 const THEMES = { light: 'normal', dark: 'tech' };
-const VIEWPORTS = { wide: { width: 1920, height: 1080 }, low: { width: 1280, height: 360 }, narrow: { width: 360, height: 740 } };
+// The standard sizes, where the panel does not scroll (Otto, 09.12.2026), and two smaller windows, where it may.
+const VIEWPORTS = {
+  '1920x1080': { width: 1920, height: 1080, standard: true },
+  '1536x864': { width: 1536, height: 864, standard: true },
+  '1366x768': { width: 1366, height: 768, standard: true },
+  '1280x720': { width: 1280, height: 720, standard: true },
+  '360x740': { width: 360, height: 740, standard: true },
+  '1280x360': { width: 1280, height: 360, standard: false },
+  '740x360': { width: 740, height: 360, standard: false },
+};
 const SECTIONS = ['Scene name', 'Area of interest', 'Datasets', 'Acquisition date'];
 // The sample backgrounds of the plan (ui-13 §2).
 const SAMPLES = { snow: '#f2f2f2', water: '#0d1f33', forest: '#26331f', field: '#6b7a45', town: '#8c8c8c', desert: '#c9a877', 'middle grey': '#767676', white: '#ffffff', 'dark map': '#04070a' };
@@ -37,7 +47,11 @@ const collection = (id, title) => ({
   'earthx:viewer': { group_by: ['datetime'], min_zoom: 0, max_zoom: 14, browse: 'quicklook', quicklook_nodata_max: null, results_group_by: ['datetime'] },
   'earthx:default_render': { title: 'True colour', assets: ['visual'], rescale: [[0, 255]], colormap_name: null, expression: null, resampling: 'nearest' },
 });
-const COLLECTIONS = [collection('made-up-a', 'Made up A'), collection('made-up-b', 'Made up B'), collection('made-up-c', 'Made up C')];
+// Enough datasets for several pages of "Datasets" in every window.
+const COLLECTIONS = [
+  collection('made-up-a', 'Made up A'), collection('made-up-b', 'Made up B'), collection('made-up-c', 'Made up C'),
+  ...Array.from({ length: 21 }, (_, i) => collection(`made-up-${i + 4}`, `Made up ${i + 4}`)),
+];
 // The name both A and B have; C has none.
 const SHARED = 'SCENE_SHARED_20260701';
 const item = (id, collectionId) => ({
@@ -80,8 +94,9 @@ async function rowColours(page, png, y, from, to) {
 async function check(browser, theme, size) {
   const problems = [];
   const fail = (what) => problems.push(what);
-  const touch = size === 'low';
-  const context = await browser.newContext({ viewport: VIEWPORTS[size], deviceScaleFactor: 1 });
+  const { standard, ...viewport } = VIEWPORTS[size];
+  const touch = !standard;
+  const context = await browser.newContext({ viewport, deviceScaleFactor: 1, hasTouch: touch });
   await context.addInitScript((t) => localStorage.setItem('earthx.theme', t), THEMES[theme]);
   const page = await context.newPage();
   page.setDefaultTimeout(8000);
@@ -105,13 +120,10 @@ async function check(browser, theme, size) {
   fs.mkdirSync(OUT, { recursive: true });
   const shot = (step) => page.screenshot({ path: path.join(OUT, `ui-13-${theme}-${size}-${step}.png`) });
   const store = (fn, arg) => page.evaluate(fn, arg);
-  const head = (title) => page.locator(`.control-section-head button[aria-label="${title}"]`);
-  const openSection = async (title) => {
-    if ((await head(title).getAttribute('aria-expanded')) === 'false') await head(title).click();
-    await page.waitForTimeout(150);
-  };
-  // Nothing in the dock scrolls or is cut, the footer with "Search" is in the window.
+  // At a standard size nothing in the dock scrolls or is cut, and "Datasets" fills the room it has; in a smaller window a page of
+  // "Datasets" has at least one row. "Search" is in the window at any size.
   const fits = async (when) => {
+    await page.waitForTimeout(200);
     const seen = await page.evaluate(() => {
       const dock = document.querySelector('#dock-controls') ?? document.querySelector('.control-panel');
       const scrolling = [dock, ...dock.querySelectorAll('*')].filter((n) => {
@@ -119,11 +131,21 @@ async function check(browser, theme, size) {
         return /(auto|scroll)/.test(s.overflowY) && n.scrollHeight > n.clientHeight + 1;
       }).map((n) => n.className);
       const body = document.querySelector('.control-body');
+      const list = document.querySelector('.dataset-list');
+      const grid = getComputedStyle(list);
+      const step = parseFloat(grid.gridAutoRows) + parseFloat(grid.rowGap);
+      const last = body.lastElementChild.getBoundingClientRect().bottom;
+      const spare = body.getBoundingClientRect().bottom - parseFloat(getComputedStyle(body).paddingBottom) - last;
+      const pages = Number((document.querySelector('.dataset-pages .dataset-page-count')?.textContent ?? '/ 1').split('/')[1]);
       const search = document.querySelector('.control-footer .btn.primary').getBoundingClientRect();
-      return { scrolling, cut: body.scrollHeight - body.clientHeight, search: search.bottom, height: innerHeight };
+      return { scrolling, cut: body.scrollHeight - body.clientHeight, spare, step, rows: list.children.length ? new Set([...list.children].map((el) => Math.round(el.getBoundingClientRect().top))).size : 0, pages, search: search.bottom, height: innerHeight };
     });
-    if (seen.scrolling.length) fail(`${when}: scrolls: ${seen.scrolling.join(', ')}`);
-    if (seen.cut > 1) fail(`${when}: the sections are cut by ${seen.cut} px`);
+    if (standard) {
+      if (seen.scrolling.length) fail(`${when}: scrolls: ${seen.scrolling.join(', ')}`);
+      if (seen.cut > 1) fail(`${when}: the sections are cut by ${seen.cut} px`);
+      if (seen.pages > 1 && seen.spare >= seen.step) fail(`${when}: "Datasets" leaves ${Math.round(seen.spare)} px for another row (${seen.step} px)`);
+    }
+    if (seen.rows < 1) fail(`${when}: a page of "Datasets" has no dataset`);
     if (seen.search > seen.height + 0.5) fail(`${when}: "Search" ends at ${seen.search} px, below the window`);
   };
 
@@ -136,41 +158,23 @@ async function check(browser, theme, size) {
   if (titles.join('|') !== SECTIONS.join('|')) fail(`the sections are ${JSON.stringify(titles)}`);
   const lines = await page.locator('.control-body > .control-section').evaluateAll((els) => els.map((el) => getComputedStyle(el).borderTopStyle));
   if (lines.some((l) => l !== 'solid')) fail(`not every section has a line above it: ${lines.join(', ')}`);
-  await openSection('Area of interest');
+  if (await page.locator('.control-section-head button[aria-expanded]').count()) fail('a section of the panel can be folded');
   const row = await page.locator('.aoi-extras > *').evaluateAll((els) => els.map((el) => ({ text: el.textContent.trim(), top: Math.round(el.getBoundingClientRect().top), bottom: el.getBoundingClientRect().bottom })));
   if (row.map((b) => b.text).join('|') !== 'Upload AOI|Last AOI|Clear AOI') fail(`the row under the tools is ${JSON.stringify(row.map((b) => b.text))}`);
   if (new Set(row.map((b) => b.top)).size !== 1) fail('"Upload AOI", "Last AOI" and "Clear AOI" are not in one row');
   const bodyBottom = await page.locator('.control-body').evaluate((el) => el.getBoundingClientRect().bottom);
-  if (row.some((b) => b.bottom > bodyBottom + 0.5)) fail('"Clear AOI" is cut at the foot of the panel');
+  if (standard && row.some((b) => b.bottom > bodyBottom + 0.5)) fail('"Clear AOI" is cut at the foot of the panel');
   await shot('1-sections');
 
-  // 6. Nothing scrolls, at first and with each section opened by hand.
+  // 6. At a standard size nothing scrolls, also with an AOI and with dates; "Datasets" takes the room that is left.
   await fits('at first');
-  for (const title of SECTIONS) {
-    await openSection(title);
-    if ((await head(title).getAttribute('aria-expanded')) !== 'true') fail(`"${title}" does not open at its head`);
-    await fits(`with "${title}" opened`);
-    const inside = await page.locator(`.control-section:has(> .control-section-head button[aria-label="${title}"])`).evaluate((el) => {
-      const body = document.querySelector('.control-body').getBoundingClientRect();
-      return el.getBoundingClientRect().bottom <= body.bottom + 0.5 && el.getBoundingClientRect().top >= body.top - 0.5;
-    });
-    if (!inside) fail(`"${title}" opened by hand lies outside the panel`);
-  }
-  // Closed, a head shows its value.
-  await store(async () => (await import('/src/store.ts')).useAppStore.setState({ dateFrom: '2026-03-15', dateTo: '2026-04-01' }));
-  await openSection('Acquisition date');
-  await head('Acquisition date').click();
-  const value = await page.locator('[data-section="date"] .control-section-value').textContent().catch(() => null);
-  if (value !== '2026-03-15 → 2026-04-01') fail(`the closed head of the dates reads ${JSON.stringify(value)}`);
-  if (size === 'low') {
-    const sideBySide = await page.locator('.control-actions > *').evaluateAll((els) => new Set(els.map((el) => Math.round(el.getBoundingClientRect().top))).size === 1);
-    if (!sideBySide) fail('"Advanced search" and "Search" are not side by side in a low window');
-  }
-  await shot('6-closed');
+  await store(async (aoi) => (await import('/src/store.ts')).useAppStore.setState({ aoi, dateFrom: '2026-03-15', dateTo: '2026-04-01' }), AOI);
+  await fits('with an AOI and dates');
+  await shot('6-fits');
 
-  // 7. The calendar: in the window, without scrolling, with a mouse and (low window) with a finger.
-  await openSection('Acquisition date');
+  // 7. The calendar: in the window, without scrolling, with a mouse and (smaller windows) with a finger.
   const icon = page.locator('.date-row .date-icon-btn').first();
+  await icon.scrollIntoViewIfNeeded();
   if (touch) await icon.tap().catch(() => icon.click());
   else await icon.click();
   const popup = page.locator('.day-calendar-popup');
@@ -187,7 +191,6 @@ async function check(browser, theme, size) {
 
   // 2. A scene name with no dataset chosen: every dataset that has it; a name nobody has: no results, and a message.
   await store(async () => (await import('/src/store.ts')).useAppStore.setState({ selectedDatasetIds: [], datasetId: null, wmsPickedIds: [], mapImagesPicked: false, error: null }));
-  await openSection('Scene name');
   await page.locator('#scene-name-input').fill(SHARED);
   searches.length = 0;
   await page.locator('.control-footer .btn.primary').click();
@@ -199,7 +202,6 @@ async function check(browser, theme, size) {
   await shot('2-found');
   await store(async () => (await import('/src/store.ts')).useAppStore.setState({ dock: 'controls' }));
   await page.waitForTimeout(200);
-  await openSection('Scene name');
   await page.locator('#scene-name-input').fill('SCENE_NOBODY_HAS');
   await page.locator('.control-footer .btn.primary').click();
   await page.waitForTimeout(800);
@@ -214,6 +216,7 @@ async function check(browser, theme, size) {
   // 10. The line of the AOI on the map: solid, and 3:1 with its core or its edge against the map behind it.
   await store(async (aoi) => {
     const { useAppStore } = await import('/src/store.ts');
+    useAppStore.setState({ aoi: null });
     useAppStore.getState().setAoi(aoi);
     useAppStore.getState().flyTo([10.2, 47.2, 10.8, 47.8]);
   }, AOI);

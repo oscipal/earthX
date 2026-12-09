@@ -38,12 +38,6 @@ function coverageOf({ months, start }) {
   };
 }
 
-// A section of "Search and area" that the window folded is opened at its head (UI-13, F8 = 1).
-async function openSection(page, title) {
-  const head = page.locator(`.control-section-head button[aria-label="${title}"]`);
-  if ((await head.getAttribute('aria-expanded')) === 'false') await head.click();
-}
-
 async function run(browser, theme, viewport, results) {
   const name = `${theme} ${viewport}`;
   const problems = [];
@@ -81,8 +75,6 @@ async function run(browser, theme, viewport, results) {
         dateFrom: '2025-01-01', dateTo: '2025-12-31', dock: 'controls', sections: [],
       });
     }, { coverage: answer });
-    await page.waitForSelector('.coverage-histogram', { state: 'attached' });
-    await openSection(page, 'Datasets');
     await page.waitForSelector('.coverage-histogram');
     await page.waitForTimeout(300);
     const where = `${series.months} months`;

@@ -45,12 +45,6 @@ const ENTRIES = Array.from({ length: 25 }, (_, i) => listed(i + 1, i === 1 ? NO_
 const overlap = (a, b) => a.x < b.x + b.width - 0.5 && b.x < a.x + a.width - 0.5 && a.y < b.y + b.height - 0.5 && b.y < a.y + a.height - 0.5;
 const inWindow = (box, size) => box.x >= -0.5 && box.y >= -0.5 && box.x + box.width <= size.width + 0.5 && box.y + box.height <= size.height + 0.5;
 
-// A section of "Search and area" that the window folded is opened at its head (UI-13, F8 = 1).
-async function openSection(page, title) {
-  const head = page.locator(`.control-section-head button[aria-label="${title}"]`);
-  if ((await head.getAttribute('aria-expanded')) === 'false') await head.click();
-}
-
 // What the made-up API answers: `fail` first batches are refused, `empty` answers no entry.
 async function check(browser, theme, viewport, mode) {
   const problems = [];
@@ -115,7 +109,6 @@ async function check(browser, theme, viewport, mode) {
   }
 
   // The tile: first among the tiles of "Search and area", drawn like a dataset.
-  await openSection(page, 'Datasets');
   const tile = page.locator('.dataset-list .dataset-toggle.map-images');
   if ((await tile.count()) !== 1) problems.push('there is no tile "WMS"');
   else {
@@ -140,7 +133,7 @@ async function check(browser, theme, viewport, mode) {
   }
   const scrollsPanel = await page.locator('#dock-controls').evaluate((el) => [el, ...el.querySelectorAll('*')].some((n) => {
     const s = getComputedStyle(n);
-    return /(auto|scroll)/.test(s.overflowY) && n.scrollHeight > n.clientHeight + 1;
+    return /(auto|scroll)/.test(s.overflowY) && n.scrollHeight > n.clientHeight + 1 && !n.classList.contains('control-body');
   })).catch(() => false);
   if (scrollsPanel) problems.push('"Search and area" scrolls');
 

@@ -76,14 +76,8 @@ async function run(browser, theme, size) {
   const shot = (step) => page.screenshot({ path: path.join(OUT, `ui-12-${theme}-${size}-${step}.png`) });
   const store = (fn, arg) => page.evaluate(fn, arg);
   const open = async (dock) => store(async (d) => (await import('/src/store.ts')).useAppStore.setState({ dock: d, catalogueOpen: false, error: null }), dock);
-  // A section of "Search and area" that a low window folded is opened at its head (UI-13, F8 = 1).
-  const section = async (title) => {
-    const head = page.locator(`.control-section-head button[aria-label="${title}"]`);
-    if ((await head.getAttribute('aria-expanded')) === 'false') await head.click();
-  };
   // "Add dataset" is the last tile: the pages of a low window are turned to it.
   const toAddDataset = async () => {
-    await section('Datasets');
     const next = page.locator('.dataset-pages [aria-label="Next page"]');
     while ((await page.locator('.dataset-list .add-dataset').count()) === 0 && (await next.getAttribute('aria-disabled')) !== 'true') await next.click();
   };
@@ -106,7 +100,6 @@ async function run(browser, theme, size) {
   if (look.colour !== look.muted) fail(`"Add dataset" is written in ${look.colour}, not in the muted colour ${look.muted}`);
 
   // 8. The date fields in a German browser.
-  await section('Acquisition date');
   const day = page.locator('.date-row .date-field input').first();
   await store(async () => (await import('/src/store.ts')).useAppStore.setState({ dateFrom: '2026-03-15', dateTo: '2026-04-01' }));
   if ((await day.inputValue()) !== '2026-03-15') fail(`the date field shows "${await day.inputValue()}"`);
@@ -130,7 +123,6 @@ async function run(browser, theme, size) {
   if ((await day.inputValue()) !== '2026-03-20') fail(`a day chosen in the calendar shows "${await day.inputValue()}"`);
 
   // 5. Rectangle, then a place.
-  await section('Area of interest');
   await page.getByRole('button', { name: 'Rectangle' }).click();
   await open('controls');
   await page.getByPlaceholder('Place name').fill('Bern');
