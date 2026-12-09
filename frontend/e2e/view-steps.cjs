@@ -9,7 +9,8 @@
 //      for the Sentinel-2 images, and a dataset of one image has its date without arrows (Otto, 2.11.2026);
 //   5. "Add to layers" pins the image shown, "Add all to layers" every image, one layer each;
 //   6. the head, the dropdown and the buttons stay inside the panel, and the panel inside the window; "Apply to all" is always there;
-//   7. in a wide window the panel is the head and two rows (all its buttons in one row), and wider than high.
+//   7. the actions of the view in the block at the bottom of the map (UI-13 F6 = 1): five after a crop (no "Download full scene"), of
+//      one width and one height, in one row in a wide window and in two under 900 px, none cut.
 // Light and dark theme, a wide and a narrow window.
 //
 //   cd frontend && npm run dev &            # the dev server; no backend is needed, the answers are made up here
@@ -232,14 +233,15 @@ async function run(browser, { theme, viewport }) {
   if (!names.some((n) => n.includes('S2B'))) problems.push(`no layer is named after the satellite: ${JSON.stringify(names)}`);
   await page.screenshot({ path: path.join(OUT, `layers ${name}.png`) });
 
-  // 7. The actions in the bar: in pairs (Otto, 2.11.2026), of one width and one height (none wraps its words), no "Clear".
+  // 7. The actions in the block at the bottom of the map (UI-13 F6 = 1): of one width and one height, no "Clear"; a crop has no
+  // "Download full scene"; one row in a wide window, two under 900 px.
   const shape = await page.evaluate(() => {
-    const els = [...document.querySelectorAll('.inspector .vc-actions > *')];
+    const els = [...document.querySelectorAll('.view-actions > *')];
     const boxes = els.map((b) => b.getBoundingClientRect());
-    return { columns: new Set(boxes.map((b) => Math.round(b.left))).size, widths: new Set(boxes.map((b) => Math.round(b.width))).size, heights: new Set(boxes.map((b) => Math.round(b.height))).size, count: boxes.length, cut: els.filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent) };
+    return { rows: new Set(boxes.map((b) => Math.round(b.top))).size, widths: new Set(boxes.map((b) => Math.round(b.width))).size, heights: new Set(boxes.map((b) => Math.round(b.height))).size, count: boxes.length, cut: els.filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent), names: els.map((e) => e.textContent) };
   });
-  if (shape.count !== 6) problems.push(`${shape.count} actions, six expected`);
-  if (shape.columns !== 2) problems.push(`the actions are in ${shape.columns} columns, two expected`);
+  if (shape.names.join('|') !== 'Back to search results|Process|Add to layers|Add all to layers|Download crop') problems.push(`the actions of the crop are ${shape.names.join(', ')}`);
+  if (shape.rows !== (win.width < 900 ? 2 : 1)) problems.push(`the actions are in ${shape.rows} rows`);
   if (shape.cut.length > 0) problems.push(`actions cut short: ${shape.cut.join(', ')}`);
   if (shape.widths !== 1) problems.push(`the actions are of ${shape.widths} different widths`);
   if (shape.heights !== 1) problems.push(`the actions are of ${shape.heights} different heights`);
@@ -250,7 +252,7 @@ async function run(browser, { theme, viewport }) {
     const panel = document.querySelector('.scene-view');
     const box = panel.getBoundingClientRect();
     const bad = [];
-    for (const el of panel.querySelectorAll('.vc-head, .vc-head *, .vc-actions > *, .vc-render > *')) {
+    for (const el of panel.querySelectorAll('.vc-head, .vc-head *, .vc-render > *')) {
       const r = el.getBoundingClientRect();
       if (r.width > 0 && (r.left < box.left - 1 || r.right > box.right + 1)) bad.push(el.className || el.tagName);
     }

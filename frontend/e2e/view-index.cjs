@@ -224,12 +224,13 @@ async function checkDraw(browser, theme, viewport) {
   if ((await note.count()) !== 0) problems.push('the note stays after zooming in');
 
   // "Process" in the view: the bands of the scenes, the index being only a picture there (Otto, 1.11.2026).
-  await page.locator('.scene-view').getByRole('button', { name: /Process/ }).click();
+  await page.locator('.view-actions').getByRole('button', { name: /Process/ }).click();
   await page.locator('.processing-panel').waitFor({ timeout: 8000 }).catch(() => problems.push('the panel did not open from the view'));
   await page.waitForTimeout(800);
   const viewChips = await page.locator('.processing-panel section[aria-label="Bands"] .pp-chips .seg').allTextContents();
   if (viewChips.some((c) => c.startsWith('NDWI')) || !viewChips.some((c) => c.startsWith('red'))) problems.push(`the panel of the view has the bands ${viewChips}`);
-  if ((await page.locator('.processing-panel [aria-label="Area"] button').allTextContents()).join() !== 'Whole scene,AOI only') problems.push('the area of the cropped view is not to choose');
+  // A view cut to the AOI has "AOI only" alone (UI-13, Otto 09.12.2026).
+  if ((await page.locator('.processing-panel [aria-label="Area"] button').allTextContents()).join() !== 'AOI only') problems.push('the cropped view offers another area than "AOI only"');
   await page.locator('.processing-panel .close-x').click();
   await page.waitForTimeout(300);
   await page.evaluate(async () => (await import('/src/store.ts')).useAppStore.setState({ dock: null }));
