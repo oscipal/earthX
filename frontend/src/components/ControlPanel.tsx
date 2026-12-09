@@ -766,8 +766,11 @@ export default function ControlPanel() {
   const [openedLast, setOpenedLast] = useState<readonly string[]>([]);
   const [fitted, setFitted] = useState<ReadonlySet<string> | null>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
-  // The height each section's body had when it was last open; a closed body has none to measure.
+  // The heights each section's head and body had when it was last open; a closed body has none to measure. The head counts
+  // as it is open, also while closed (it may be taller open, with what stands beside its title), so that a section that
+  // fits only closed is not opened again and closed in turn.
   const bodySizes = useRef(new Map<string, number>());
+  const headSizes = useRef(new Map<string, number>());
   const isOpen = (id: string) => !closed.has(id) && (fitted?.has(id) ?? true);
   const section = (id: string): SectionState => ({
     open: isOpen(id),
@@ -798,6 +801,7 @@ export default function ControlPanel() {
         const headHeight = (head?.offsetHeight ?? 0) + px(own.borderTopWidth) + px(own.paddingTop) + px(own.paddingBottom);
         const sectionBody = el.querySelector<HTMLElement>('.control-section-body');
         if (sectionBody && !sectionBody.hidden) {
+          headSizes.current.set(id, headHeight);
           // The datasets count with one row of tiles: `DatasetPicker` fills what is left with more.
           const list = sectionBody.querySelector<HTMLElement>('.dataset-list');
           let spare = 0;
@@ -808,7 +812,7 @@ export default function ControlPanel() {
           }
           bodySizes.current.set(id, el.offsetHeight - headHeight - spare);
         }
-        return { id, head: headHeight, body: bodySizes.current.get(id) ?? 0 };
+        return { id, head: headSizes.current.get(id) ?? headHeight, body: bodySizes.current.get(id) ?? 0 };
       });
       const next = sectionsThatFit(sizes, room, openedLast, closed);
       setFitted((was) => (was && was.size === next.size && [...next].every((id) => was.has(id)) ? was : next));

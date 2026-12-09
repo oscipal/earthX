@@ -1393,6 +1393,23 @@ describe('DatasetPicker: choosing datasets (M3-10)', () => {
         expect(opened()).toEqual(['Area of interest', 'Datasets', 'Acquisition date']);
       });
 
+      it('does not open and close a section in turn whose head is taller open than closed', () => {
+        layOut(413);
+        // The head of "Datasets" open is 26 px (what stands beside its title wraps), closed 20 px: 383 px hold the three
+        // first sections only with the closed head.
+        vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
+          const section = this.closest('.control-section');
+          const open = !(section?.querySelector('.control-section-body') as HTMLElement | null)?.hidden;
+          const tall = section?.getAttribute('data-section') === 'datasets' && open ? 6 : 0;
+          if (this.classList.contains('brand')) return 30;
+          if (this.classList.contains('control-section-head')) return 20 + tall;
+          if (this.classList.contains('control-section')) return open ? 120 + tall : 20;
+          return 0;
+        });
+        setUp([]);
+        expect(opened()).toEqual(['Scene name', 'Area of interest']);
+      });
+
       it('keeps one section open even where none fits', () => {
         layOut(40);
         setUp([]);
