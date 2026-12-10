@@ -188,6 +188,13 @@ body.dragging * {
   min-height: 44px;
   line-height: 1.25;
 }
+/* The grip of the block keeps a head of its own, as high as the head with the "x" of the block of the selection (Otto, 10.12.2026). */
+.selection-block.view-block {
+  padding-top: var(--space-5);
+}
+.selection-block.view-block > .view-actions:first-child {
+  padding-top: 0;
+}
 @media (max-width: 899px) {
   .view-actions {
     grid-auto-flow: row;
