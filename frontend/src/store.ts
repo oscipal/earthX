@@ -59,6 +59,7 @@ import { layersToAdd } from './mapImageView';
 import { dropMapImages, loadMoreMapImages, retryMapImages, searchMapImages } from './mapImagesSearch';
 import { attributeRows, type AttributeRow } from './featureAttributes';
 import { layerShownName } from './layerName';
+import { moveLayerStep, moveLayerTo } from './layerOrder';
 import { askInfoAfterGap, cancelInfoQuestion } from './mapImageAsk';
 import { type ClickTarget, type InfoAnswer, type InfoPlace } from './mapImageInfo';
 import { fetchVectorStyle, styleOfLayer, vectorLayer, withVectorStyle } from './vector';
@@ -96,7 +97,6 @@ import {
 } from './sections';
 import { noteOfOverview, overviewRasterOf } from './overviewSubstitute';
 import { overlaysOfPass, overviewOverlaysOf, overviewsWaiting, underlaysOf } from './searchLayers';
-import { clampResultsAt, moveEntry, moveEntryTo, resultsAtAfterAdding, resultsAtAfterRemoving } from './resultsEntry';
 import {
   filterQuery,
   hasFilterError,
@@ -1252,7 +1252,6 @@ function pinViewImages(set: SetState, get: GetState, which: 'shown' | 'all'): vo
   const everything = layers.length === 1 && layers[0].restore.itemIds.length === Object.keys(s.downloaded).length;
   set({
     layers: [...[...layers].reverse(), ...s.layers],
-    resultsAt: resultsAtAfterAdding(s.resultsAt, layers.length),
     // The layer is the view's picture, so it takes the view's place in the list (`viewLayer.ts`), unless it holds only
     // some of the scenes the view draws.
     ...(everything ? { viewLayerId: layers[0].id } : {}),
@@ -1803,9 +1802,6 @@ function forgetSearch() {
     aoiWalking: false,
     // New results, or none, show the block at the bottom again (NM4-66).
     selectionBlockClosed: false,
-    // Every search, and every step that drops the results, puts "Results" on top of the layer manager (NM4-59, Otto,
-    // 30.10.2026).
-    resultsAt: 0,
     searchContext: null,
     loadingMore: false,
     loadMoreError: null,
@@ -1914,8 +1910,6 @@ export interface AppState {
   imageHit: ImageHit | null;
   // The click on a map image whose question waits or is on its way; the busy toast says "Loading data" while it lasts (`layerLoading.ts`).
   imageAsk: ImageAsk | null;
-  // How many of `layers` lie above the entry "Results" (`resultsEntry.ts`, NM4-59): 0 is on top.
-  resultsAt: number;
   // The layer whose scenes `selectLayer` put into the full-resolution view. While
   // the view still shows exactly what it pinned (`viewLayer.ts::viewLayerOf`), that
   // layer draws the picture, at its place in the list and with its eye.
@@ -2222,12 +2216,8 @@ export interface AppState {
   flipStep: (dir: 1 | -1) => void;
   // The band a result layer draws as a layer of its own, named after the band and drawn as the band is now (NM4-65 part 2).
   addBandAsLayer: (id: string) => void;
-  // A layer (or "Results", `null`) to a place of the list as it is drawn, by the grip of its row (NM4-65).
-  moveRowTo: (id: string | null, to: number) => void;
-  // The entry "Results" one step up or down among the layers (NM4-59).
-  moveResults: (dir: 'up' | 'down') => void;
-  // The entry "Results" on top of the layer manager, over every layer (Otto, 30.10.2026, zu #249).
-  resultsToTop: () => void;
+  // A layer to a place of the list, by the grip of its row (NM4-65).
+  moveRowTo: (id: string, to: number) => void;
   selectLayer: (id: string) => void;
   activateLayerContext: (id: string) => void;
   activateViewContext: () => void;
@@ -2386,7 +2376,6 @@ export const useAppStore = create<AppState>((set, get) => ({
   featureHit: null,
   imageHit: null,
   imageAsk: null,
-  resultsAt: 0,
   viewLayerId: null,
   viewOfLayer: false,
   resultViewLayerId: null,
@@ -2548,7 +2537,6 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (fresh.length === 0) return;
     set({
       layers: [...fresh, ...s.layers],
-      resultsAt: resultsAtAfterAdding(s.resultsAt, fresh.length),
       notice: fresh.length === 1 ? `Added "${fresh[0].name}" to layers.` : `Added ${fresh.length} WMS to layers.`,
     });
   },
@@ -2832,7 +2820,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       0,
       viewDates(items),
     );
-    set({ layers: [layer, ...s.layers], resultsAt: resultsAtAfterAdding(s.resultsAt, 1), notice: `Added "${name}" to layers.` });
+    set({ layers: [layer, ...s.layers], notice: `Added "${name}" to layers.` });
   },
   showMapImage: (collection) => {
     const s = get();
@@ -2844,7 +2832,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
     const layer = mapImageLayer(collection, `M${nextBatchId()}0`);
     if (!layer) return;
-    set({ layers: [layer, ...s.layers], resultsAt: resultsAtAfterAdding(s.resultsAt, 1), notice: `Added "${layer.name}" to layers.` });
+    set({ layers: [layer, ...s.layers], notice: `Added "${layer.name}" to layers.` });
   },
   showVectorLayer: async (collection) => {
     const s = get();
@@ -2858,7 +2846,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
     const layer = vectorLayer(collection, `M${nextBatchId()}0`);
     if (!layer) return;
-    set({ layers: [layer, ...s.layers], resultsAt: resultsAtAfterAdding(s.resultsAt, 1), notice: `Added "${layer.name}" to layers.` });
+    set({ layers: [layer, ...s.layers], notice: `Added "${layer.name}" to layers.` });
     await loadVectorStyle(set, get, layer.id, collection.id);
   },
   setFeatureHit: (hit) => set({ featureHit: hit ? { layerId: hit.layerId, rows: attributeRows(hit.properties) } : null }),
@@ -2913,7 +2901,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         datasetId: s.datasetId,
       },
     };
-    set({ layers: [layer, ...s.layers], resultsAt: resultsAtAfterAdding(s.resultsAt, 1), notice: `Added "${input.name}" to layers.` });
+    set({ layers: [layer, ...s.layers], notice: `Added "${input.name}" to layers.` });
   },
   expireResultLayers: (now) =>
     set((s) => {
@@ -2932,7 +2920,6 @@ export const useAppStore = create<AppState>((set, get) => ({
       const removed = new Set(s.layers.filter(gone).map((l) => l.id));
       return {
         layers: kept.map((l) => (l.result && locked(l) !== (l.result.deleted === true) ? { ...l, result: { ...l.result, deleted: locked(l) } } : l)),
-        resultsAt: resultsAtAfterRemoving(s.layers, s.resultsAt, (l) => !gone(l)),
         ...(s.resultViewLayerId !== null && removed.has(s.resultViewLayerId) ? { resultViewLayerId: null } : {}),
       };
     }),
@@ -2995,7 +2982,6 @@ export const useAppStore = create<AppState>((set, get) => ({
       layers: s.layers.filter((l) => l.id !== id),
       ...(s.featureHit?.layerId === id ? { featureHit: null } : {}),
       ...endedImage(s, id),
-      resultsAt: resultsAtAfterRemoving(s.layers, s.resultsAt, (l) => l.id !== id),
       ...(s.resultViewLayerId === id ? { resultViewLayerId: null } : {}),
     })),
   renameLayer: (id, name) => {
@@ -3022,7 +3008,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     // Just above the layer it is copied from, as a layer made from a band; then its settings are the ones open, and the layer it
     // comes from goes back to what it was saved with (closing its settings without "Save").
     const layers = [...s.layers.slice(0, at), copy, ...s.layers.slice(at)];
-    set({ layers, resultsAt: at < clampResultsAt(s.resultsAt, s.layers) ? s.resultsAt + 1 : s.resultsAt, notice: `Added "${copy.name}" to layers.` });
+    set({ layers, notice: `Added "${copy.name}" to layers.` });
     if (s.resultViewLayerId === id) set({ resultViewLayerId: copy.id });
     else if (s.viewOfLayer && s.viewLayerId === id) get().selectLayer(copy.id);
   },
@@ -3038,7 +3024,11 @@ export const useAppStore = create<AppState>((set, get) => ({
       const open = (s.viewOfLayer && s.viewLayerId === id) || s.resultViewLayerId === id;
       return { layers: s.layers.map((l) => (l.id === id ? { ...l, opacity, ...(open && !l.saved ? { saved: { opacity: l.opacity } } : {}) } : l)) };
     }),
-  moveLayer: (id, dir) => set((s) => moveEntry(s.layers, s.resultsAt, id, dir, hasResultsPanel(s.sections)) ?? {}),
+  moveLayer: (id, dir) =>
+    set((s) => {
+      const layers = moveLayerStep(s.layers, id, dir);
+      return layers ? { layers } : {};
+    }),
   flipThrough: false,
   flipLayerId: null,
   setFlipThrough: (on) =>
@@ -3061,13 +3051,15 @@ export const useAppStore = create<AppState>((set, get) => ({
     const at = s.layers.findIndex((l) => l.id === id);
     const made = at < 0 ? null : bandLayerOf(s.layers[at], `P${nextBatchId()}0`);
     if (!made) return;
-    // Just above the layer it comes from; "Results" keeps its layers, so it moves down by one where the new layer is over it.
+    // Just above the layer it comes from.
     const layers = [...s.layers.slice(0, at), made, ...s.layers.slice(at)];
-    set({ layers, resultsAt: at < clampResultsAt(s.resultsAt, s.layers) ? s.resultsAt + 1 : s.resultsAt, notice: `Added "${made.name}" to layers.` });
+    set({ layers, notice: `Added "${made.name}" to layers.` });
   },
-  moveResults: (dir) => set((s) => moveEntry(s.layers, s.resultsAt, null, dir, hasResultsPanel(s.sections)) ?? {}),
-  moveRowTo: (id, to) => set((s) => moveEntryTo(s.layers, s.resultsAt, id, to, hasResultsPanel(s.sections)) ?? {}),
-  resultsToTop: () => set({ resultsAt: 0 }),
+  moveRowTo: (id, to) =>
+    set((s) => {
+      const layers = moveLayerTo(s.layers, id, to);
+      return layers ? { layers } : {};
+    }),
   // Only what the processing panel needs of a layer (M4-13c-2, Otto 19.10.2026):
   // its dataset, if it is not the active one, and — for a layer cut to its AOI,
   // which "AOI only" sends — that AOI. The view stays as it is: the full-
@@ -3659,7 +3651,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   // of the results stay.
   exitFocus: () => set({ ...LEAVE_FOCUS }),
   // "Back to search results" (UI-13 F5, before "Change image"): takes the view off the map, shows the results and opens their panel.
-  changeImage: () => set((s) => ({ ...LEAVE_FOCUS, ...setResultsOnMap(true), resultsAt: 0, ...(hasResultsPanel(s.sections) ? { dock: 'results' as const } : {}) })),
+  changeImage: () => set((s) => ({ ...LEAVE_FOCUS, ...setResultsOnMap(true), ...(hasResultsPanel(s.sections) ? { dock: 'results' as const } : {}) })),
   showImage: (key) =>
     set((s) => {
       const images = viewImagesOf(s);

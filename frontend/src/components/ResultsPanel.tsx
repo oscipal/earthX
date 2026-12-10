@@ -13,7 +13,6 @@ import DatasetSelect from './DatasetSelect';
 import { ChevronDownIcon, ChevronRightIcon } from './icons';
 import ResultsEye from './ResultsEye';
 import MapImagesList from './MapImagesList';
-import ResultsToTop from './ResultsToTop';
 import Tip from './Tip';
 
 function timeOf(properties: Record<string, unknown>): string {
@@ -350,10 +349,9 @@ export default function ResultsPanel() {
         <h2 data-tip-level="advanced" data-tip={mapsShown ? 'Selected WMS / WMS found' : 'Selected scenes / scenes found'}>
           Search results ({formatCount(selected)}/{found})
         </h2>
-        {/* The eye and "to top" belong to the scenes on the map. */}
+        {/* The eye belongs to the scenes on the map. */}
         {!mapsShown && (
           <div className="results-head-switches">
-            <ResultsToTop />
             <ResultsEye />
           </div>
         )}

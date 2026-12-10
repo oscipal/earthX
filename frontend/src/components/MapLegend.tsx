@@ -58,7 +58,6 @@ function roomAt(app: HTMLElement, lift: number, width: number, narrow: boolean):
 
 export default function MapLegend() {
   const layers = useAppStore((s) => s.layers);
-  const resultsAt = useAppStore((s) => s.resultsAt);
   const datasets = useAppStore((s) => s.datasets);
   const focusMode = useAppStore((s) => s.focusMode);
   const downloaded = useAppStore((s) => s.downloaded);
@@ -74,9 +73,9 @@ export default function MapLegend() {
     const view = focusMode && viewLayer === null && viewShown(viewLayer, showDownloaded) ? { downloaded, render: appliedRender } : null;
     // The view of the chosen map images lies over the layers, as on the map (`MapView`).
     const mapImageView = viewLayersOf({ mapImages, selectedMapImageIds: chosenRows, layers });
-    return legendEntries({ layers: [...mapImageView, ...layersForMap(layers, viewLayer, showDownloaded)], resultsAt: resultsAt + mapImageView.length, datasets, view });
-  }, [mapImages, chosenRows, layers, resultsAt, datasets, focusMode, downloaded, appliedRender, showDownloaded, viewLayerId, cropToAoi, viewAoi]);
-  const signature = useMemo(() => layersSignature(layers, resultsAt, entries), [layers, resultsAt, entries]);
+    return legendEntries({ layers: [...mapImageView, ...layersForMap(layers, viewLayer, showDownloaded)], resultsAt: mapImageView.length, datasets, view });
+  }, [mapImages, chosenRows, layers, datasets, focusMode, downloaded, appliedRender, showDownloaded, viewLayerId, cropToAoi, viewAoi]);
+  const signature = useMemo(() => layersSignature(layers, entries), [layers, entries]);
   const choice = useLegendStore((s) => s.choice);
   const setChoice = useLegendStore((s) => s.setChoice);
   const choose = useLegendStore((s) => s.choose);

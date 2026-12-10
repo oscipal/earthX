@@ -53,12 +53,12 @@ afterEach(() => {
   container.remove();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
-  useAppStore.setState({ layers: [], resultsAt: 0 });
+  useAppStore.setState({ layers: [] });
   useLegendStore.setState({ choice: NO_CHOICE, folded: false, hidden: {} });
 });
 
 function mount(layers: MapLayer[]) {
-  useAppStore.setState({ layers, resultsAt: layers.length, datasets: [], dock: 'layers' });
+  useAppStore.setState({ layers, datasets: [], dock: 'layers' });
   act(() => root.render(<LayerManager />));
 }
 

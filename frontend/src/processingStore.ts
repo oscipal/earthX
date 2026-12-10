@@ -1281,8 +1281,6 @@ export const useProcessingStore = create<ProcessingState>((set, get) => {
       },
     }));
     if (!taken.ok) useAppStore.setState({ error: taken.reason });
-    // The preview lies with the entry "Results", above the layer it is made from.
-    else useAppStore.getState().resultsToTop();
   };
 
   // `earthx:normalize` of the result of a job, or `null` where the result does not say (it has none, is gone, or the answer fails).
@@ -1661,8 +1659,6 @@ export const useProcessingStore = create<ProcessingState>((set, get) => {
       if (layer?.derived === 'result') return get().extendResult(layerId);
       if (layer && !layer.derived && presetOfLayer(layer, useAppStore.getState().datasets)) return get().extendIndexLayer(layerId);
       if (!layer || layerProcessBlock(layer, useAppStore.getState().datasets) !== null) return;
-      // The preview lies with the entry "Results": above the layer it is made from, so that it can be seen.
-      useAppStore.getState().resultsToTop();
       useAppStore.getState().activateLayerContext(layerId);
       const extraScenes = await selectScenes(layer.restore.itemIds, 'this layer');
       if (!extraScenes) return;
@@ -2131,8 +2127,6 @@ export const useProcessingStore = create<ProcessingState>((set, get) => {
         },
       }));
       if (!taken.ok) useAppStore.setState({ error: taken.reason });
-      // The preview lies with the entry "Results": above the result, which it would else be hidden by.
-      else useAppStore.getState().resultsToTop();
     },
 
     // A layer that shows a preset (an index, a composite, a step; M5-14 PR B) is processed as the preset alone: the panel opens on the

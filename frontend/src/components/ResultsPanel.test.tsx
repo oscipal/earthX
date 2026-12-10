@@ -17,7 +17,6 @@ import { useAppStore } from '../store';
 import type { Collection, StacItem } from '../types';
 import ResultsPanel from './ResultsPanel';
 import { HIDE_RESULTS_TIP, SHOW_RESULTS_TIP } from './ResultsEye';
-import { RESULTS_ON_TOP_TIP } from './ResultsToTop';
 import { tipOf } from '../fixtures/tips';
 
 declare global {
@@ -286,7 +285,7 @@ describe('ResultsPanel dataset dropdown', () => {
 
   it('has no "Clear all" in its head, only "Results" on top of the layers and the eye of the results on the map', () => {
     load(MIXED);
-    expect([...container.querySelectorAll<HTMLButtonElement>('.results-head button')].map((b) => tipOf(b))).toEqual([RESULTS_ON_TOP_TIP, HIDE_RESULTS_TIP]);
+    expect([...container.querySelectorAll<HTMLButtonElement>('.results-head button')].map((b) => tipOf(b))).toEqual([HIDE_RESULTS_TIP]);
   });
 
   // NM4-59: the eye replaces "Hide results" / "Show results"; it is the eye of the entry "Results" in the layer manager.
