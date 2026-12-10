@@ -267,7 +267,8 @@ async function run(browser, theme, results) {
   await page.evaluate(async () => {
     const { useAppStore } = await import('/src/store.ts');
     useAppStore.getState().exitFocus();
-    useAppStore.setState({ resultsOnMap: true, downloaded: {}, mosaics: {} });
+    // The crop keeps the ticks (UI-13, 9.12.2026); untick them, so that the hits draw as hits, not as the selection.
+    useAppStore.setState({ resultsOnMap: true, downloaded: {}, mosaics: {}, selectedIds: [] });
   });
   phase = 'hits';
   const ofView = posts.filter((post) => post.phase === 'view').map((post) => post.items);
