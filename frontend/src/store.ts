@@ -512,6 +512,7 @@ const LEAVE_FOCUS = {
   viewAoi: null,
   downloaded: {},
   shownImage: null,
+  viewPins: {},
   viewLooks: {},
   savedLooks: {},
   appliedRender: {},
@@ -1252,6 +1253,7 @@ function pinViewImages(set: SetState, get: GetState, which: 'shown' | 'all'): vo
   const everything = layers.length === 1 && layers[0].restore.itemIds.length === Object.keys(s.downloaded).length;
   set({
     layers: [...[...layers].reverse(), ...s.layers],
+    viewPins: { ...s.viewPins, ...Object.fromEntries(built.map(({ image }, i) => [image.key, layers[i].id])) },
     resultsAt: resultsAtAfterAdding(s.resultsAt, layers.length),
     // The layer is the view's picture, so it takes the view's place in the list (`viewLayer.ts`), unless it holds only
     // some of the scenes the view draws.
@@ -1883,6 +1885,9 @@ export interface AppState {
   viewOpacity: number;
   // The image of the view that is drawn (`viewImages.ts`); null draws the first. The others are not on the map.
   shownImage: string | null;
+  // The layer that "Add to layers" made of an image of this view, by the key of the image (Otto, 10.12.2026): while that layer is
+  // there, the button shows that the image is in the layers and does not add it again. Forgotten with the view.
+  viewPins: Record<string, string>;
   // The look of the images of the view (NM4-53, Otto 29.10.2026), for the length of the view only: what "Apply" drew on
   // one image and nobody saved (`viewLooks`, by the key of the image), and what "Save" fixed for all images of a dataset
   // (`savedLooks`, by dataset). An image has the first of these it finds, else the standard visualisation of its dataset.
@@ -2373,6 +2378,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   showDownloaded: true,
   viewOpacity: 1,
   shownImage: null,
+  viewPins: {},
   viewLooks: {},
   savedLooks: {},
   focusLoading: false,
@@ -3125,6 +3131,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       viewAoi: r.cropToAoi && r.aoi ? r.aoi : null,
       showDownloaded: true,
       shownImage: null,
+      viewPins: {},
       viewLooks: {},
       savedLooks: {},
       viewLayerId: id,
@@ -3626,7 +3633,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         ? first && shownBefore && first.key !== shownBefore.key
           ? moveToImage(s, first, shownBefore)
           : {}
-        : { shownImage: first?.key ?? null, viewLooks: {}, savedLooks: {}, appliedRender: applied, ...pendingFieldsOf(applied) }),
+        : { shownImage: first?.key ?? null, viewPins: {}, viewLooks: {}, savedLooks: {}, appliedRender: applied, ...pendingFieldsOf(applied) }),
     });
     // The stretch and the mosaics are asked for together; the view says "Loading…" until both are here,
     // because a time step draws nothing until its mosaic has answered.

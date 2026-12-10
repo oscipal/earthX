@@ -11,10 +11,11 @@ import { useBandPositions } from '../bandPositions';
 import { STEP_DWELL_MS } from '../playback';
 import CSS from '../index.css?raw';
 import type { MapLayer } from '../layers';
-import { useAppStore } from '../store';
+import { useAppStore, viewImagesOf } from '../store';
 import type { StacItem } from '../types';
 import { selectionBlockModeOf } from '../selectionBlockMode';
 import SelectionBlock from './SelectionBlock';
+import { ALREADY_IN_LAYERS } from './ViewActions';
 import { tipOf } from '../fixtures/tips';
 
 declare global {
@@ -394,6 +395,40 @@ describe('with a view of the search open', () => {
     render(false, true, true);
     expect(labels()).toEqual(ALL);
     expect(container.querySelector('.time-slider')).toBeNull();
+  });
+
+  // Otto, 10.12.2026: an image in the layers turns "Add to layers" green with a tick, and it adds nothing again.
+  it('shows "Add to layers" done while the layer of the image shown is there, and "Add all to layers" when all are', () => {
+    useAppStore.setState({ focusMode: true, cropToAoi: true });
+    twoImages();
+    const [first, second] = viewImagesOf(state());
+    const add = vi.fn();
+    useAppStore.setState({ addCurrentToLayers: add, shownImage: first.key, viewPins: { [first.key]: 'L1' }, layers: [{ id: 'L1' } as unknown as MapLayer] });
+    render(false, true, true);
+    const button = (name: string) => [...container.querySelectorAll<HTMLButtonElement>('.view-actions button')].find((b) => b.textContent === name)!;
+    expect(button('Add to layers').classList.contains('done')).toBe(true);
+    expect(button('Add to layers').getAttribute('aria-disabled')).toBe('true');
+    expect(button('Add to layers').querySelector('.lucide-check')).not.toBeNull();
+    expect(tipOf(button('Add to layers'))).toBe(ALREADY_IN_LAYERS);
+    act(() => button('Add to layers').click());
+    expect(add).not.toHaveBeenCalled();
+    expect(button('Add all to layers').classList.contains('done')).toBe(false);
+    act(() => useAppStore.setState({ viewPins: { [first.key]: 'L1', [second.key]: 'L2' }, layers: [{ id: 'L2' }, { id: 'L1' }] as unknown as MapLayer[] }));
+    expect(button('Add all to layers').classList.contains('done')).toBe(true);
+    // The layer is gone: the image can be added again.
+    act(() => useAppStore.setState({ layers: [{ id: 'L2' } as unknown as MapLayer] }));
+    expect(button('Add to layers').classList.contains('done')).toBe(false);
+    expect(button('Add to layers').hasAttribute('aria-disabled')).toBe(false);
+    expect(button('Add to layers').querySelector('.lucide-plus')).not.toBeNull();
+    act(() => button('Add to layers').click());
+    expect(add).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps "done" on the button, green and not dimmed, for a done action only', () => {
+    const rule = CSS.match(/\.btn\.done\[aria-disabled='true'\] \{([^}]*)\}/u)?.[1] ?? '';
+    expect(rule).toMatch(/opacity: 1;/u);
+    expect(rule).toMatch(/color: var\(--success\);/u);
+    expect(rule).toMatch(/border-color: var\(--success\);/u);
   });
 
   it('has no "Download full scene" in a view cut to the AOI: hidden, not locked', () => {

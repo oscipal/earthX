@@ -11,9 +11,10 @@ import { processBlockReason } from '../processingOrder';
 import { useProcessingStore } from '../processingStore';
 import { shownImageOf, useAppStore } from '../store';
 import { imagesOf, sectionsForView } from '../viewImages';
-import { ArrowLeftIcon, CogIcon, DownloadIcon, PlusIcon } from './icons';
+import { ArrowLeftIcon, CheckIcon, CogIcon, DownloadIcon, PlusIcon } from './icons';
 
 export const BACK_TO_RESULTS = 'Back to search results';
+export const ALREADY_IN_LAYERS = 'Already in the layers';
 
 export default function ViewActions() {
   const cropToAoi = useAppStore((s) => s.cropToAoi);
@@ -33,6 +34,8 @@ export default function ViewActions() {
   const groups = useAppStore((s) => s.groups);
   const datasets = useAppStore((s) => s.datasets);
   const shownKey = useAppStore((s) => s.shownImage);
+  const viewPins = useAppStore((s) => s.viewPins);
+  const layers = useAppStore((s) => s.layers);
   const viewSections = useMemo(() => sectionsForView({ sections, openSectionId, datasetId, items, groups }), [sections, openSectionId, datasetId, items, groups]);
   const images = useMemo(() => imagesOf(downloaded, viewSections, datasets), [downloaded, viewSections, datasets]);
   const shown = shownImageOf(images, shownKey);
@@ -48,6 +51,11 @@ export default function ViewActions() {
     return summaryText(summaryOf(shownDataset.collection, scenesOf(shownDataset.collection, [{ label: '', items: wanted }])));
   }, [shown, shownDataset, viewSections]);
   const originalsAllowed = hasOriginalFiles(shownDataset);
+  // An image is in the layers while the layer "Add to layers" made of it is there (Otto, 10.12.2026): the button is done, green
+  // with a tick, and adds nothing again.
+  const inLayers = (key: string) => layers.some((layer) => layer.id === viewPins[key]);
+  const shownAdded = shown !== null && inLayers(shown.key);
+  const allAdded = images.length > 1 && images.every((image) => inLayers(image.key));
 
   return (
     <div className="view-actions" role="group" aria-label="Actions of the view">
@@ -66,21 +74,23 @@ export default function ViewActions() {
       </button>
       <button
         type="button"
-        className="btn"
-        data-tip-level="advanced" data-tip={images.length > 1 ? 'Add the image that is shown to the layers' : 'Add this image to the layers'}
-        disabled={pinLoading}
-        onClick={() => addCurrentToLayers()}
+        className={`btn${shownAdded ? ' done' : ''}`}
+        data-tip-level="advanced" data-tip={shownAdded ? ALREADY_IN_LAYERS : images.length > 1 ? 'Add the image that is shown to the layers' : 'Add this image to the layers'}
+        disabled={pinLoading && !shownAdded}
+        aria-disabled={shownAdded || undefined}
+        onClick={() => { if (!shownAdded) addCurrentToLayers(); }}
       >
-        {pinLoading ? 'Loading…' : (<><PlusIcon lead />Add to layers</>)}
+        {shownAdded ? (<><CheckIcon lead />Add to layers</>) : pinLoading ? 'Loading…' : (<><PlusIcon lead />Add to layers</>)}
       </button>
       <button
         type="button"
-        className="btn"
-        data-tip-level="advanced" data-tip={images.length > 1 ? `Add all ${images.length} images of the view to the layers, one layer each` : 'There is only one image'}
-        disabled={pinLoading || images.length <= 1}
-        onClick={() => addAllToLayers()}
+        className={`btn${allAdded ? ' done' : ''}`}
+        data-tip-level="advanced" data-tip={allAdded ? ALREADY_IN_LAYERS : images.length > 1 ? `Add all ${images.length} images of the view to the layers, one layer each` : 'There is only one image'}
+        disabled={!allAdded && (pinLoading || images.length <= 1)}
+        aria-disabled={allAdded || undefined}
+        onClick={() => { if (!allAdded) addAllToLayers(); }}
       >
-        {pinLoading ? 'Loading…' : (<><PlusIcon lead />Add all to layers</>)}
+        {allAdded ? (<><CheckIcon lead />Add all to layers</>) : pinLoading ? 'Loading…' : (<><PlusIcon lead />Add all to layers</>)}
       </button>
       <button
         type="button"

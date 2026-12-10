@@ -123,6 +123,17 @@ describe('the layers of the view', () => {
     expect(state().layers[0].date).toBe('2026-07-01');
   });
 
+  // Otto, 10.12.2026: "Add to layers" shows that the image is in the layers, until its layer goes or the view closes.
+  it('remembers the layer it made of an image of the view, and forgets it with the view', async () => {
+    for (const id of ['a1', 'a2']) state().toggleSelected(id);
+    await state().enterFocus(true);
+    state().addCurrentToLayers();
+    const [layer] = state().layers;
+    expect(Object.values(state().viewPins)).toEqual([layer.id]);
+    state().exitFocus();
+    expect(state().viewPins).toEqual({});
+  });
+
   it('keeps its date when the search moves on', async () => {
     for (const id of ['a1', 'a2']) state().toggleSelected(id);
     await state().enterFocus(true);
