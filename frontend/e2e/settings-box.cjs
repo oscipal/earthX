@@ -318,7 +318,6 @@ async function behaviour(browser, theme, viewport, problems) {
         const what = name.split('/')[1];
         const own = found[`job/${what}`];
         for (const place of PLACES_OF_A_PICTURE) if (!same(own[place], m[place])) problems.push(`${tag}: "${place}" of ${name} is at ${JSON.stringify(m[place])}, of job/${what} at ${JSON.stringify(own[place])}`);
-        // A pinned index is the index alone and has no "Quick processing" (Otto, 3.11.2026): its "Actions" stand higher.
         // The actions of a view of the search stand in the block at the bottom (UI-13 F6, Otto 9.12.2026), not in the bar.
         if (name.startsWith('search/') && m.actions !== null) problems.push(`${tag}: ${name} has "Actions" in the bar at ${JSON.stringify(m.actions)}`);
         if (!name.startsWith('search/') && m.actions === null) problems.push(`${tag}: ${name} has no "Actions" in the bar`);

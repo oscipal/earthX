@@ -380,13 +380,12 @@ svg.lucide.icon-lead {
   color: var(--accent);
 }
 /* A choice of one of a few, and an overlay that is on: the one that is chosen is filled (UI-04 part 4, Otto, 4.11.2026). */
-/* Done (Otto, 10.12.2026): green with a tick, not to be clicked again; locked, but not dimmed (Leitfaden §4, exception). */
-.btn.done[aria-disabled='true'] {
-  opacity: 1;
+/* Done (Otto, 10.12.2026): an image of the view in the layers; green with a tick, a second press takes it out again. */
+.btn.done[aria-pressed='true'],
+.btn.done[aria-pressed='true']:hover:not(:disabled) {
   border-color: var(--success);
   background: color-mix(in srgb, var(--success) 16%, transparent);
   color: var(--success);
-  cursor: default;
 }
 .btn.seg[aria-pressed='true'] {
   background: var(--accent);

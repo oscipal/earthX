@@ -1173,13 +1173,79 @@ export async function loadPixelOutline(point: GeoJSON.Point, of: { datasetId: st
   }
 }
 
+// The layer "Add to layers" made of an image of the view while it is there (Otto, 10.12.2026), else null.
+export function pinnedLayerOf(s: Pick<AppState, 'viewPins' | 'layers'>, key: string): MapLayer | null {
+  const id = s.viewPins[key];
+  return id === undefined ? null : (s.layers.find((layer) => layer.id === id) ?? null);
+}
+
+// A second press of "Add to layers" takes the layer of the image shown away again, and of "Add all to layers" the layers of all the
+// images, without asking (Otto, 10.12.2026).
+function unpinViewImages(get: GetState, which: 'shown' | 'all'): void {
+  const s = get();
+  const images = viewImagesOf(s);
+  const shown = shownImageOf(images, s.shownImage);
+  for (const image of which === 'all' ? images : shown ? [shown] : []) {
+    const layer = pinnedLayerOf(get(), image.key);
+    if (layer) get().removeLayer(layer.id);
+  }
+}
+
+// What a look applied in the view makes of the layer of its image (Otto, 10.12.2026): the layer draws it and keeps it. `wait` where a
+// mosaic of the look is not here yet, null where the look cannot be a layer (an index the tile route cannot take): the layer stays.
+function layerWithLook(s: AppState, layer: MapLayer, image: ViewImage, look: AppliedRender): MapLayer | 'wait' | null {
+  const entries = Object.entries(layer.restore.downloaded) as SceneEntry[];
+  const clip = layer.restore.cropToAoi ? layer.restore.aoi : null;
+  const dataset = s.datasets.find((d) => d.id === image.datasetId);
+  const preset = viewIndexOf(look, dataset?.collection);
+  const groups = sectionsForView(s).flatMap((section) => section.groups);
+  if (preset && indexBlockOf({ datasetId: image.datasetId, entries, groups, mosaics: s.mosaics, preset, mapZoom: Infinity })) return null;
+  const overlays = overlaysOfEntries(s, entries, clip, look);
+  if (overlays === null) return 'wait';
+  const { note: _note, ...rest } = layer;
+  return { ...rest, overlays, ...noteOfOverview(dataset, preset ? { datasets: s.datasets } : null), restore: { ...layer.restore, appliedRender: { ...look } } };
+}
+
+// The mosaics a look of a pinned image waits for are asked once each; the layer follows when they are here.
+const askedLookMosaics = new Set<string>();
+
+function syncPinnedLooks(set: SetState, get: GetState): void {
+  const s = get();
+  const images = viewImagesOf(s);
+  const shown = shownImageOf(images, s.shownImage);
+  let layers = s.layers;
+  const waiting: { entries: SceneEntry[]; index: QuickPreset | null }[] = [];
+  for (const image of images) {
+    const layer = pinnedLayerOf({ viewPins: s.viewPins, layers }, image.key);
+    if (!layer) continue;
+    const look = lookOfImage(s, image, shown);
+    if (sameRender(look, layer.restore.appliedRender ?? {})) continue;
+    const next = layerWithLook(s, layer, image, look);
+    if (next === 'wait') {
+      const key = JSON.stringify([layer.id, look]);
+      if (!askedLookMosaics.has(key)) {
+        askedLookMosaics.add(key);
+        waiting.push({ entries: Object.entries(layer.restore.downloaded) as SceneEntry[], index: viewIndexOf(look, s.datasets.find((d) => d.id === image.datasetId)?.collection) });
+      }
+    } else if (next) layers = layers.map((l) => (l.id === layer.id ? next : l));
+  }
+  if (layers !== s.layers) set({ layers });
+  if (waiting.length > 0) {
+    const groups = sectionsForView(s).flatMap((section) => section.groups);
+    const requests = waiting.flatMap(({ entries, index }) => passesOf(entries, groups).map((pass) => ({ datasetId: pass[0][1].datasetId, entries: pass, index })));
+    void fetchMosaics(set, get, requests, waiting.flatMap(({ entries }) => outlinesOf(s, entries)));
+  }
+}
+
 function pinViewImages(set: SetState, get: GetState, which: 'shown' | 'all'): void {
   const s = get();
   if (s.pinLoading) return; // already waiting for a mosaic; it pins when it is here
   const images = viewImagesOf(s);
   const shown = shownImageOf(images, s.shownImage);
   const clip = s.cropToAoi && s.viewAoi ? s.viewAoi : null;
-  const picked = (which === 'all' ? images : shown ? [shown] : []).flatMap((image) => {
+  // "Add all to layers" adds the images that are not in the layers yet (Otto, 10.12.2026).
+  const missing = images.filter((image) => !pinnedLayerOf(s, image.key));
+  const picked = (which === 'all' ? missing : shown ? [shown] : []).flatMap((image) => {
     // A selection inside the image is another mosaic than the one the view loaded (a part of its scenes).
     const ticked = which === 'shown' ? image.ids.filter((id) => s.selectedIds.includes(id)) : [];
     const ids = ticked.length > 0 ? ticked : image.ids;
@@ -1244,9 +1310,8 @@ function pinViewImages(set: SetState, get: GetState, which: 'shown' | 'all'): vo
         groupItemIds: clip ? [itemIds] : groupItemIdsFor(itemIds, groups),
         aoi: clip ?? s.aoi,
         cropToAoi: clip !== null,
+        // A layer with a look of "Quick processing" is a layer like any other (Otto, 10.12.2026; before, UI-03d, the index alone).
         datasetId: image.datasetId,
-        // An index chosen in "Quick processing" is pinned alone, not the whole view (UI-03d, Otto, 2.11.2026).
-        ...(viewIndexOf(look, s.datasets.find((d) => d.id === image.datasetId)?.collection) ? { indexOnly: true as const } : {}),
       },
     };
   });
@@ -2755,7 +2820,12 @@ export const useAppStore = create<AppState>((set, get) => ({
   // "Add to layers" (NM4-53): in the view the image that is shown becomes a layer, and "Add all to layers" every image of
   // the view, one layer each (`pinViewImages`); a layer is one image of one dataset, which is also what a group's download
   // has always merged into one file (P19). In browse mode the selection becomes one layer, as before.
-  addAllToLayers: () => pinViewImages(set, get, 'all'),
+  addAllToLayers: () => {
+    const s = get();
+    const images = viewImagesOf(s);
+    if (images.length > 0 && images.every((image) => pinnedLayerOf(s, image.key))) unpinViewImages(get, 'all');
+    else pinViewImages(set, get, 'all');
+  },
   addCurrentToLayers: () => {
     const s = get();
     if (s.pinLoading) return; // already waiting for a mosaic; it pins when it is here
@@ -2774,7 +2844,9 @@ export const useAppStore = create<AppState>((set, get) => ({
     });
 
     if (s.focusMode) {
-      pinViewImages(set, get, 'shown');
+      const shown = shownImageOf(viewImagesOf(s), s.shownImage);
+      if (shown && pinnedLayerOf(s, shown.key)) unpinViewImages(get, 'shown');
+      else pinViewImages(set, get, 'shown');
       return;
     }
 
@@ -3015,14 +3087,13 @@ export const useAppStore = create<AppState>((set, get) => ({
     const at = s.layers.findIndex((l) => l.id === id);
     if (at < 0) return;
     const { saved: _saved, ...source } = s.layers[at];
-    // A copy that shows an index is the index alone, as "Add to layers" of the view pins it (Otto, 3.11.2026).
+    // A copy that shows an index is a layer like any other, as "Add to layers" of the view makes it (Otto, 10.12.2026).
     const { indexOnly: _whole, ...restore } = source.restore;
-    const shows = !source.derived && viewIndexOf(restore.appliedRender ?? {}, s.datasets.find((d) => d.id === restore.datasetId)?.collection);
     const copy: MapLayer = {
       ...source,
       id: `C${nextBatchId()}0`,
       name: `${source.name} (copy)`,
-      restore: shows ? { ...restore, indexOnly: true } : restore,
+      restore,
       ...(source.result ? { result: { ...source.result, savedTileUrl: undefined, savedPercent: undefined, savedPercentChannels: undefined } } : {}),
     };
     // Just above the layer it is copied from, as a layer made from a band; then its settings are the ones open, and the layer it
@@ -4389,6 +4460,13 @@ useAppStore.subscribe((s, prev) => {
   if (s.appliedRender !== prev.appliedRender || s.viewLooks !== prev.viewLooks || s.savedLooks !== prev.savedLooks || s.shownImage !== prev.shownImage) {
     reconcileBands();
   }
+});
+
+// What is applied in a view of the search goes into the layers "Add to layers" made of its images (Otto, 10.12.2026).
+useAppStore.subscribe((s, prev) => {
+  if (!s.focusMode || s.viewOfLayer || Object.keys(s.viewPins).length === 0) return;
+  if (s.appliedRender === prev.appliedRender && s.viewLooks === prev.viewLooks && s.savedLooks === prev.savedLooks && s.mosaics === prev.mosaics && s.viewPins === prev.viewPins) return;
+  syncPinnedLooks(useAppStore.setState, useAppStore.getState);
 });
 
 // The settings of a pinned layer are closed — the red x, Esc, another layer chosen, the view left: what was applied and not saved goes

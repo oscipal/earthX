@@ -9,12 +9,13 @@ import { DRAW_AOI_TO_CROP, hasOriginalFiles, noOriginalsReason } from '../downlo
 import { originalsTitle, scenesOf, summaryOf, summaryText } from '../originals';
 import { processBlockReason } from '../processingOrder';
 import { useProcessingStore } from '../processingStore';
-import { shownImageOf, useAppStore } from '../store';
+import { pinnedLayerOf, shownImageOf, useAppStore } from '../store';
 import { imagesOf, sectionsForView } from '../viewImages';
 import { ArrowLeftIcon, CheckIcon, CogIcon, DownloadIcon, PlusIcon } from './icons';
 
 export const BACK_TO_RESULTS = 'Back to search results';
-export const ALREADY_IN_LAYERS = 'Already in the layers';
+export const REMOVE_FROM_LAYERS = 'Remove from the layers';
+export const REMOVE_ALL_FROM_LAYERS = 'Remove all images of the view from the layers';
 
 export default function ViewActions() {
   const cropToAoi = useAppStore((s) => s.cropToAoi);
@@ -51,9 +52,9 @@ export default function ViewActions() {
     return summaryText(summaryOf(shownDataset.collection, scenesOf(shownDataset.collection, [{ label: '', items: wanted }])));
   }, [shown, shownDataset, viewSections]);
   const originalsAllowed = hasOriginalFiles(shownDataset);
-  // An image is in the layers while the layer "Add to layers" made of it is there (Otto, 10.12.2026): the button is done, green
-  // with a tick, and adds nothing again.
-  const inLayers = (key: string) => layers.some((layer) => layer.id === viewPins[key]);
+  // An image is in the layers while the layer "Add to layers" made of it is there (Otto, 10.12.2026): the button is pressed, green
+  // with a tick, and a second press takes the layer out again, without asking.
+  const inLayers = (key: string) => pinnedLayerOf({ viewPins, layers }, key) !== null;
   const shownAdded = shown !== null && inLayers(shown.key);
   const allAdded = images.length > 1 && images.every((image) => inLayers(image.key));
 
@@ -75,22 +76,22 @@ export default function ViewActions() {
       <button
         type="button"
         className={`btn${shownAdded ? ' done' : ''}`}
-        data-tip-level="advanced" data-tip={shownAdded ? ALREADY_IN_LAYERS : images.length > 1 ? 'Add the image that is shown to the layers' : 'Add this image to the layers'}
-        disabled={pinLoading && !shownAdded}
-        aria-disabled={shownAdded || undefined}
-        onClick={() => { if (!shownAdded) addCurrentToLayers(); }}
+        data-tip-level="advanced" data-tip={shownAdded ? REMOVE_FROM_LAYERS : images.length > 1 ? 'Add the image that is shown to the layers' : 'Add this image to the layers'}
+        aria-pressed={shownAdded}
+        disabled={pinLoading}
+        onClick={() => addCurrentToLayers()}
       >
-        {shownAdded ? (<><CheckIcon lead />Add to layers</>) : pinLoading ? 'Loading…' : (<><PlusIcon lead />Add to layers</>)}
+        {pinLoading ? 'Loading…' : shownAdded ? (<><CheckIcon lead />Add to layers</>) : (<><PlusIcon lead />Add to layers</>)}
       </button>
       <button
         type="button"
         className={`btn${allAdded ? ' done' : ''}`}
-        data-tip-level="advanced" data-tip={allAdded ? ALREADY_IN_LAYERS : images.length > 1 ? `Add all ${images.length} images of the view to the layers, one layer each` : 'There is only one image'}
-        disabled={!allAdded && (pinLoading || images.length <= 1)}
-        aria-disabled={allAdded || undefined}
-        onClick={() => { if (!allAdded) addAllToLayers(); }}
+        data-tip-level="advanced" data-tip={allAdded ? REMOVE_ALL_FROM_LAYERS : images.length > 1 ? `Add all ${images.length} images of the view to the layers, one layer each` : 'There is only one image'}
+        aria-pressed={images.length > 1 ? allAdded : undefined}
+        disabled={pinLoading || images.length <= 1}
+        onClick={() => addAllToLayers()}
       >
-        {allAdded ? (<><CheckIcon lead />Add all to layers</>) : pinLoading ? 'Loading…' : (<><PlusIcon lead />Add all to layers</>)}
+        {pinLoading ? 'Loading…' : allAdded ? (<><CheckIcon lead />Add all to layers</>) : (<><PlusIcon lead />Add all to layers</>)}
       </button>
       <button
         type="button"

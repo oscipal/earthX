@@ -9,7 +9,7 @@
 //   3. ←/→ step as on the timeline of the results;
 //   4. the dropdown shows the elevation tile (blue); the box of the colormap is where it was for both, offering RGB and nothing else
 //      for the Sentinel-2 images, and a dataset of one image has its date and no timeline (Otto, 2.11.2026);
-//   5. "Add to layers" pins the image shown, "Add all to layers" every image, one layer each;
+//   5. "Add to layers" pins the image shown, "Add all to layers" every image not pinned yet, one layer each;
 //   6. the head, the dropdown and the buttons stay inside the panel, and the panel inside the window; "Apply to all" is always there;
 //   7. the actions of the view in the block at the bottom of the map (UI-13 F6 = 1): five after a crop (no "Download full scene"), of
 //      one width and one height, in one row in a wide window and in two under 900 px, none cut.
@@ -246,8 +246,9 @@ async function run(browser, { theme, viewport }) {
   await page.getByRole('button', { name: 'Add to layers' }).click();
   if ((await read('s.layers.length')) !== 1) problems.push('"Add to layers" did not pin exactly the image shown');
   await page.getByRole('button', { name: 'Add all to layers' }).click();
+  // The image already in the layers is not added again (Otto, 10.12.2026): three images, three layers.
   const names = await read('s.layers.map((l) => l.name)');
-  if (names.length !== 4) problems.push(`"Add all to layers" left ${names.length} layers, expected 4`);
+  if (names.length !== 3) problems.push(`"Add all to layers" left ${names.length} layers, expected 3`);
   if (!names.some((n) => n.includes('S2B'))) problems.push(`no layer is named after the satellite: ${JSON.stringify(names)}`);
   await page.screenshot({ path: path.join(OUT, `layers ${name}.png`) });
 

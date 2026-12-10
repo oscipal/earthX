@@ -99,7 +99,7 @@
   /* The channels of a colour picture (UI-03d): the bars of their histograms and their marks. */
   --channel-red: #ff6b6b;
   --channel-green: #5ee08a;
-  /* Done: an action that has happened and is not repeated, e.g. an image of the view that is in the layers (Otto, 10.12.2026). */
+  /* Done: a switch whose thing has happened, e.g. an image of the view that is in the layers (Otto, 10.12.2026). */
   --success: #5ee08a;
   --channel-blue: #5aa9ff;
   /* A fine, neutral edge round a bar of a histogram in the colours of the data, so that a dark end of a colormap stays seen (M5-60). */

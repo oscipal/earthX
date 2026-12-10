@@ -159,7 +159,7 @@ async function check(browser, theme, size, problems) {
   const wholeArea = await area();
   if (wholeArea !== 'Whole scene|AOI only') fail(`"Process" of the whole scene offers ${wholeArea}`);
 
-  // An image in the layers (Otto, 10.12.2026): "Add to layers" is done, green with a tick, not dimmed and not to be clicked.
+  // An image in the layers (Otto, 10.12.2026): "Add to layers" is pressed, green with a tick; a second press takes the layer out.
   await page.evaluate(async () => {
     const { useAppStore, viewImagesOf, shownImageOf } = await import('/src/store.ts');
     const s = useAppStore.getState();
@@ -167,7 +167,7 @@ async function check(browser, theme, size, problems) {
     const layer = { id: 'LDONE', name: 'Synthetic', visible: false, opacity: 1, overlays: [], restore: { focusMode: true, downloaded: {}, appliedRender: {}, activeGroupIndex: 0, selectedIds: [], itemIds: [], groupItemIds: [], aoi: null, cropToAoi: false, datasetId: 'synthetic' } };
     useAppStore.setState({ layers: [layer, ...s.layers], viewPins: { [image.key]: layer.id } });
   });
-  const done = await page.evaluate(() => {
+  const pressed = () => page.evaluate(() => {
     const button = [...document.querySelectorAll('.view-actions button')].find((b) => b.textContent === 'Add to layers');
     const probe = document.createElement('span');
     probe.style.color = 'var(--success)';
@@ -175,15 +175,18 @@ async function check(browser, theme, size, problems) {
     const success = getComputedStyle(probe).color;
     probe.remove();
     const style = getComputedStyle(button);
-    return { done: button.classList.contains('done'), locked: button.getAttribute('aria-disabled'), tick: button.querySelector('.lucide-check') !== null, opacity: style.opacity, color: style.color, border: style.borderTopColor, success };
+    return { done: button.classList.contains('done'), pressed: button.getAttribute('aria-pressed'), tick: button.querySelector('.lucide-check') !== null, opacity: style.opacity, color: style.color, border: style.borderTopColor, success };
   });
-  if (!done.done || done.locked !== 'true' || !done.tick) fail(`"Add to layers" of an image in the layers is not done: ${JSON.stringify(done)}`);
-  if (done.opacity !== '1' || done.color !== done.success || done.border !== done.success) fail(`"Add to layers" done is not green and full: ${JSON.stringify(done)}`);
-  const layersBefore = await state('s.layers.length');
-  await page.locator('.view-actions').getByRole('button', { name: 'Add to layers', exact: true }).click({ force: true });
-  await page.waitForTimeout(200);
-  if ((await state('s.layers.length')) !== layersBefore) fail('"Add to layers" done added a layer again');
+  const done = await pressed();
+  if (!done.done || done.pressed !== 'true' || !done.tick) fail(`"Add to layers" of an image in the layers is not pressed: ${JSON.stringify(done)}`);
+  if (done.opacity !== '1' || done.color !== done.success || done.border !== done.success) fail(`"Add to layers" pressed is not green and full: ${JSON.stringify(done)}`);
+  await page.locator('.view-actions').getByRole('button', { name: 'Add to layers', exact: true }).hover();
   await shot('8-added');
+  if ((await pressed()).border !== done.success) fail('"Add to layers" pressed is not green under the pointer');
+  await page.locator('.view-actions').getByRole('button', { name: 'Add to layers', exact: true }).click();
+  await page.waitForTimeout(200);
+  if ((await state('s.layers.some((l) => l.id === "LDONE")'))) fail('a second press of "Add to layers" left the layer');
+  if ((await pressed()).pressed !== 'false') fail('"Add to layers" stays pressed after its layer went');
   await setState({ layers: [], viewPins: {} });
 
   // 5. Three images: their timeline in the second row of the block, the date alone in the head.

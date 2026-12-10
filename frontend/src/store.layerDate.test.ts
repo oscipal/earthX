@@ -123,7 +123,7 @@ describe('the layers of the view', () => {
     expect(state().layers[0].date).toBe('2026-07-01');
   });
 
-  // Otto, 10.12.2026: "Add to layers" shows that the image is in the layers, until its layer goes or the view closes.
+  // Otto, 10.12.2026: "Add to layers" knows the layer it made of an image of the view, until its layer goes or the view closes.
   it('remembers the layer it made of an image of the view, and forgets it with the view', async () => {
     for (const id of ['a1', 'a2']) state().toggleSelected(id);
     await state().enterFocus(true);
@@ -132,6 +132,50 @@ describe('the layers of the view', () => {
     expect(Object.values(state().viewPins)).toEqual([layer.id]);
     state().exitFocus();
     expect(state().viewPins).toEqual({});
+  });
+
+  it('takes the layer out again at a second press, without asking', async () => {
+    for (const id of ['a1', 'a2']) state().toggleSelected(id);
+    await state().enterFocus(true);
+    state().addCurrentToLayers();
+    expect(state().layers).toHaveLength(1);
+    state().addCurrentToLayers();
+    expect(state().layers).toEqual([]);
+    state().addCurrentToLayers();
+    expect(state().layers).toHaveLength(1);
+  });
+
+  it('"Add all to layers" adds only the images not in the layers, and a second press takes all out', async () => {
+    for (const id of ['a1', 'b1']) state().toggleSelected(id);
+    await state().enterFocus(true);
+    state().addCurrentToLayers();
+    const first = state().layers[0];
+    state().addAllToLayers();
+    expect(state().layers).toHaveLength(2);
+    expect(state().layers.filter((l) => l.restore.itemIds.join() === first.restore.itemIds.join())).toEqual([first]);
+    state().addAllToLayers();
+    expect(state().layers).toEqual([]);
+  });
+
+  it('puts what is applied in the view into the layer of the image shown', async () => {
+    for (const id of ['a1', 'a2']) state().toggleSelected(id);
+    await state().enterFocus(true);
+    state().addCurrentToLayers();
+    const before = state().layers[0];
+    useAppStore.setState({ appliedRender: { ...state().appliedRender, rescale: '10,200' } });
+    const after = state().layers[0];
+    expect(after.id).toBe(before.id);
+    expect(after.restore.appliedRender?.rescale).toBe('10,200');
+    expect(after.overlays).not.toEqual(before.overlays);
+    expect(JSON.stringify(after.overlays)).toContain('10%2C200');
+  });
+
+  it('pins a look of "Quick processing" as a layer like any other, not the index alone', async () => {
+    for (const id of ['a1', 'a2']) state().toggleSelected(id);
+    await state().enterFocus(true);
+    useAppStore.setState({ appliedRender: { ...state().appliedRender, index: 'ndvi' } });
+    state().addCurrentToLayers();
+    expect(state().layers.every((l) => l.restore.indexOnly === undefined)).toBe(true);
   });
 
   it('keeps its date when the search moves on', async () => {
