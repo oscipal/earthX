@@ -537,7 +537,7 @@ describe('the downloads of the view', () => {
   it('follow the step: the next image is the one downloaded', () => {
     act(() => root.render(<Bar />));
     openView();
-    click(aside()!.querySelector('[aria-label="Next image"]'));
+    act(() => useAppStore.getState().stepImage(1));
     click(button('Download crop'));
     expect(state().downloadView?.items.map((it) => it.id)).toEqual(['s1']);
   });

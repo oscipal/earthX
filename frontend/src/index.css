@@ -188,6 +188,37 @@ body.dragging * {
   min-height: 44px;
   line-height: 1.25;
 }
+/* The second row of the panel of a view (Otto, 10.12.2026): the dataset left of the timeline of its images; where the block is too
+   narrow for both in a row, the dataset above it. */
+.view-steps {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--space-3);
+  padding: var(--space-2) var(--space-4) 0;
+}
+.view-steps > .view-dataset {
+  flex: 1 1 160px;
+  max-width: 240px;
+  min-width: 0;
+}
+.view-steps > .time-slider {
+  flex: 999 1 320px;
+  min-width: 0;
+  padding: var(--space-1) 0 var(--space-3);
+}
+.view-steps:not(:has(.time-slider)) {
+  padding-bottom: var(--space-3);
+}
+@container (max-width: 560px) {
+  .view-steps > .view-dataset {
+    max-width: none;
+  }
+}
+.selection-block > .view-actions + .view-steps,
+.selection-block > .download-bar + .view-steps {
+  border-top: 1px solid var(--panel-border);
+}
 /* The grip of the block keeps a head of its own, as high as the head with the "x" of the block of the selection (Otto, 10.12.2026). */
 .selection-block.view-block {
   padding-top: var(--space-5);
@@ -217,7 +248,6 @@ body.dragging * {
 /* The line above the timeline stands with the buttons and with the hint alike, and between the buttons of the selection and the
    actions of the view. */
 .selection-block > .download-bar + .view-actions,
-.selection-block > .view-actions + .time-slider,
 .selection-block > .select-hint + .time-slider,
 .selection-block > .download-bar + .time-slider {
   border-top: 1px solid var(--panel-border);
@@ -407,7 +437,8 @@ svg.lucide.icon-lead {
 .vc-field select,
 .vc-field input,
 .vc-field textarea,
-.vc-dataset {
+.vc-dataset,
+.view-dataset {
   padding: var(--space-1) var(--space-2);
   background: var(--input-bg);
   border: var(--line-width) solid var(--panel-border);
@@ -418,7 +449,8 @@ svg.lucide.icon-lead {
 /* One height for the fields of a panel (a tick box and a slider keep their own). */
 .vc-field select,
 .vc-field input:not([type='checkbox'], [type='radio'], [type='range']),
-.vc-dataset {
+.vc-dataset,
+.view-dataset {
   min-height: var(--control-height);
 }
 .vc-num input {

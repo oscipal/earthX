@@ -305,7 +305,8 @@ export default function ViewerControls() {
           <LayerStepper date={layer.date} />
         ) : (
           <>
-            {datasetIds.length > 1 && shown && (
+            {/* The dataset and the arrows of a view of the search are under its actions (`ViewSteps`, Otto 10.12.2026): here its date alone. */}
+            {viewOfLayer && datasetIds.length > 1 && shown && (
               <select
                 className="vc-dataset"
                 aria-label="Dataset"
@@ -323,7 +324,7 @@ export default function ViewerControls() {
               <Stepper
                 text={stepText}
                 tip={stepTitle}
-                single={here.length <= 1}
+                single={!viewOfLayer || here.length <= 1}
                 onKeyDown={onKeys}
                 previous={{ disabled: at <= 0, title: here.length <= 1 ? 'There is only one image' : at <= 0 ? 'This is the first image' : 'Previous image', onClick: () => stepImage(-1) }}
                 next={{ disabled: at >= here.length - 1, title: here.length <= 1 ? 'There is only one image' : at >= here.length - 1 ? 'This is the last image' : 'Next image', onClick: () => stepImage(1) }}

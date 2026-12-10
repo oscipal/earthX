@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 //
-// NM4-53: the steps in the head of the view of scenes (Otto, 31.10.2026, zu #257), between the title and the eye — the
-// dataset to choose, the arrows to step through its images with the date and the satellite of the image that is shown;
-// what is not possible is not there.
+// NM4-53: the steps of the view of scenes (Otto, 31.10.2026, zu #257) — the dataset to choose, the images of the dataset shown to step
+// through, the date and the satellite of the image that is shown; what is not possible is not there. Since Otto, 10.12.2026 (#549) the
+// dataset and a timeline of the images are in the second row of the panel at the bottom (`ViewSteps`); the head keeps the date.
 
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -13,6 +13,7 @@ import { useAppStore } from '../store';
 import type { Collection, DownloadedInfo, StacItem, TimeStepGroup } from '../types';
 import ViewActions from './ViewActions';
 import ViewerControls from './ViewerControls';
+import ViewSteps from './ViewSteps';
 import { tipOf } from '../fixtures/tips';
 
 declare global {
@@ -93,6 +94,7 @@ function mount(downloaded: Record<string, DownloadedInfo>, sections = [S2_SECTIO
       <>
         <ViewerControls />
         <ViewActions />
+        <ViewSteps />
       </>,
     );
   });
@@ -114,9 +116,10 @@ afterEach(() => {
 
 const steps = () => container.querySelector('.vc-head .vc-stepper');
 const stepText = () => container.querySelector('.vc-step-text')?.textContent;
-const prev = () => container.querySelector('button[aria-label="Previous image"]') as HTMLButtonElement | null;
-const next = () => container.querySelector('button[aria-label="Next image"]') as HTMLButtonElement | null;
-const dataset = () => container.querySelector('select[aria-label="Dataset"]') as HTMLSelectElement | null;
+const prev = () => container.querySelector('.view-steps button[aria-label="Previous time step"]') as HTMLButtonElement | null;
+const next = () => container.querySelector('.view-steps button[aria-label="Next time step"]') as HTMLButtonElement | null;
+const dataset = () => container.querySelector('.view-steps select[aria-label="Dataset"]') as HTMLSelectElement | null;
+const key = (target: EventTarget, k: string, more: KeyboardEventInit = {}) => act(() => void target.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...more })));
 const title = () => container.querySelector('.vc-title')?.textContent;
 
 const THREE = { A: info('s2'), B: info('s2'), C: info('s2') };
@@ -129,7 +132,7 @@ describe('what is not possible is not there', () => {
     expect(stepText()).toBe('2025-07-29');
     expect(prev()).toBeNull();
     expect(next()).toBeNull();
-    expect(container.querySelector('.vc-steps')).toBeNull();
+    expect(container.querySelector('.view-steps')).toBeNull();
   });
 
   it('has the date without arrows for several scenes of one time step: one image, one date', () => {
@@ -140,19 +143,21 @@ describe('what is not possible is not there', () => {
     expect(next()).toBeNull();
   });
 
-  it('puts them in the second row of the head, the dataset and then the date with the arrows, under the title and the eye', () => {
+  it('puts the dataset and the timeline of the images in a row of their own, and leaves the date alone in the head (Otto, 10.12.2026)', () => {
     mount({ ...THREE, D: info('dem') });
     const [first, second] = [...container.querySelector('.vc-head')!.children].map((row) => [...row.children].map((el) => el.className));
     expect(first).toEqual(['vc-title', 'badge', 'icon-btn eye', 'close-x']);
     // "Copy original scene name" ends the row (Otto, 3.11.2026).
-    expect(second).toEqual(['vc-dataset', 'vc-stepper', 'vc-scene-names']);
+    expect(second).toEqual(['vc-stepper', 'vc-scene-names']);
+    expect(container.querySelector('.vc-head button')?.getAttribute('aria-label')).not.toBe('Previous image');
+    expect([...container.querySelector('.view-steps')!.children].map((el) => el.className)).toEqual(['view-dataset', 'time-slider']);
   });
 
-  it('has the arrows but no dataset to choose where the view holds one dataset', () => {
+  it('has the timeline but no dataset to choose where the view holds one dataset', () => {
     mount(THREE);
     expect(steps()).not.toBeNull();
     expect(dataset()).toBeNull();
-    expect(prev()).not.toBeNull();
+    expect(container.querySelector('.view-steps .time-slider')).not.toBeNull();
     expect(next()).not.toBeNull();
   });
 
@@ -164,11 +169,11 @@ describe('what is not possible is not there', () => {
     expect(next()).toBeNull();
   });
 
-  it('has arrows for a dataset with several images, the first locked, and none for one with a single image', () => {
+  it('has a timeline for a dataset with several images, none at the first image to go back to, and none for one with a single image', () => {
     mount({ ...THREE, D: info('dem') });
-    expect(prev()!.getAttribute('aria-disabled')).toBe('true');
-    expect(tipOf(prev()!)).toBe('This is the first image');
-    expect(next()!.getAttribute('aria-disabled')).toBeNull();
+    expect(prev()).toBeNull();
+    expect(tipOf(next()!)).toBe('Next time step: 2025-08-03');
+    expect(container.querySelector('.view-steps .time-count')?.textContent).toBe('1 / 3');
     act(() => useAppStore.getState().chooseViewDataset('dem'));
     expect(prev()).toBeNull();
     expect(next()).toBeNull();
@@ -193,19 +198,19 @@ describe('the arrows', () => {
     expect(stepText()).toBe('2025-08-03');
   });
 
-  it('are greyed out with the reason at the ends, and do nothing there', () => {
+  it('are not there at the ends, as on the timeline of the results; the slider goes to any image', () => {
     mount(THREE);
-    expect(prev()!.getAttribute('aria-disabled')).toBe('true');
-    expect(tipOf(prev()!)).toBe('This is the first image');
-    act(() => prev()!.click());
-    expect(stepText()).toBe('2025-07-29');
-    act(() => useAppStore.getState().showImage(useAppStore.getState().shownImage ?? ''));
+    expect(prev()).toBeNull();
     act(() => next()!.click());
     act(() => next()!.click());
-    expect(next()!.getAttribute('aria-disabled')).toBe('true');
-    expect(tipOf(next()!)).toBe('This is the last image');
-    act(() => next()!.click());
+    expect(next()).toBeNull();
     expect(stepText()).toBe('2025-08-08');
+    const slider = container.querySelector<HTMLInputElement>('.view-steps input[type="range"]')!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(slider, '0');
+      slider.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(stepText()).toBe('2025-07-29');
   });
 
   it('tell the satellite, the step and the group in the tooltip of the date', () => {
@@ -214,23 +219,16 @@ describe('the arrows', () => {
     expect(container.querySelector('.vc-step-text')?.getAttribute('data-tip')).toBe('2025-07-29 · S2A · step 1 of 3');
   });
 
-  it('are reached with the keys when one of them has the focus, and not otherwise', () => {
+  it('are ←/→ as on the timeline of the results, not in a field, not with a modifier, and not past the ends', () => {
     mount(THREE);
-    act(() => {
-      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
-    });
-    expect(stepText()).toBe('2025-07-29');
-    act(() => {
-      next()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
-    });
+    key(document.body, 'ArrowRight');
     expect(stepText()).toBe('2025-08-03');
-    act(() => {
-      next()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
-    });
+    key(document.body, 'ArrowLeft');
+    key(document.body, 'ArrowLeft');
     expect(stepText()).toBe('2025-07-29');
-    act(() => {
-      next()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true }));
-    });
+    key(document.body, 'ArrowRight', { shiftKey: true });
+    key(document.body, 'a');
+    key(container.querySelector('.vc-num input')!, 'ArrowRight');
     expect(stepText()).toBe('2025-07-29');
   });
 

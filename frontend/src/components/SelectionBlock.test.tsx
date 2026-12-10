@@ -8,6 +8,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useBandPositions } from '../bandPositions';
+import { STEP_DWELL_MS } from '../playback';
 import CSS from '../index.css?raw';
 import type { MapLayer } from '../layers';
 import { useAppStore } from '../store';
@@ -320,18 +321,76 @@ describe('with a view of the search open', () => {
   const labels = () => [...container.querySelectorAll('.view-actions button')].map((b) => b.textContent);
   const ALL = ['Back to search results', 'Process', 'Add to layers', 'Add all to layers', 'Download crop', 'Download full scene'];
 
-  it('has the actions of the view and the timeline, no hint and no "x"', () => {
+  // Two images of one dataset, a day apart, and one of a second dataset.
+  const scene = (id: string, collection: string, day: string) => ({ id, collection, bbox: [0, 0, 1, 1], properties: { datetime: `${day}T10:00:00Z` }, assets: {} });
+  const [P, Q, R] = [scene('P', 'x', '2026-07-01'), scene('Q', 'x', '2026-07-02'), scene('R', 'y', '2026-07-01')];
+  const X_GROUPS = [{ key: ['2026-07-02'], label: '2026-07-02', items: [Q] }, { key: ['2026-07-01'], label: '2026-07-01', items: [P] }];
+  const twoImages = (withY = false) =>
+    useAppStore.setState({
+      sections: [
+        { datasetId: 'x', items: [P, Q], groups: X_GROUPS },
+        ...(withY ? [{ datasetId: 'y', items: [R], groups: [{ key: ['2026-07-01'], label: '2026-07-01', items: [R] }] }] : []),
+      ] as never,
+      openSectionId: 'x',
+      datasetId: 'x',
+      items: [P, Q] as never,
+      groups: X_GROUPS as never,
+      downloaded: { P: { datasetId: 'x' }, Q: { datasetId: 'x' }, ...(withY ? { R: { datasetId: 'y' } } : {}) } as never,
+      shownImage: null,
+    });
+
+  it('has the actions of the view, no hint and no "x", and never the timeline of the passes of the results', () => {
     expect(selectionBlockModeOf(view)).toEqual({ bar: false, timeline: true, actions: true });
-    useAppStore.setState({ focusMode: true, cropToAoi: false });
+    useAppStore.setState({ focusMode: true, cropToAoi: false, downloaded: {} });
     render(false, true, true);
     expect(labels()).toEqual(ALL);
-    expect(container.querySelector('.time-slider')).not.toBeNull();
+    expect(container.querySelector('.time-slider')).toBeNull();
+    expect(container.querySelector('.view-steps')).toBeNull();
     expect(container.querySelector('.select-hint')).toBeNull();
     expect(closeButton()).toBeNull();
   });
 
+  // Otto, 10.12.2026 (#549): the dataset and a timeline of the images of the view in the second row.
+  it('has the timeline of the images of the view under the actions where the dataset shown has several, and the dataset where there are several', () => {
+    useAppStore.setState({ focusMode: true, cropToAoi: true });
+    twoImages();
+    render(false, true, true);
+    const steps = container.querySelector('.view-steps')!;
+    expect(steps.previousElementSibling?.classList.contains('view-actions')).toBe(true);
+    expect(steps.querySelector('select')).toBeNull();
+    expect(steps.querySelector('.time-dates strong')?.textContent).toBe('2026-07-01');
+    expect(steps.querySelector('input[type="range"]')?.getAttribute('aria-label')).toBe('Images of the view');
+    act(() => steps.querySelector<HTMLButtonElement>('button[aria-label="Next time step"]')!.click());
+    expect(steps.querySelector('.time-dates strong')?.textContent).toBe('2026-07-02');
+    expect(steps.querySelector('.time-count')?.textContent).toBe('2 / 2');
+    twoImages(true);
+    render(false, true, true);
+    expect([...container.querySelectorAll('.view-steps select option')].map((o) => o.getAttribute('value'))).toEqual(['x', 'y']);
+  });
+
+  it('plays round the images of the dataset shown, and a step by hand ends it', () => {
+    vi.useFakeTimers();
+    try {
+      useAppStore.setState({ focusMode: true, cropToAoi: true });
+      twoImages();
+      render(false, true, true);
+      const date = () => container.querySelector('.view-steps .time-dates strong')?.textContent;
+      act(() => container.querySelector<HTMLButtonElement>('.view-steps button[aria-label="Play"]')!.click());
+      act(() => void vi.advanceTimersByTime(STEP_DWELL_MS));
+      expect(date()).toBe('2026-07-02');
+      act(() => void vi.advanceTimersByTime(STEP_DWELL_MS));
+      expect(date()).toBe('2026-07-01');
+      act(() => container.querySelector<HTMLButtonElement>('.view-steps button[aria-label="Next time step"]')!.click());
+      act(() => void vi.advanceTimersByTime(3 * STEP_DWELL_MS));
+      expect(date()).toBe('2026-07-02');
+      expect(container.querySelector('.view-steps button[aria-label="Play"]')).not.toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('is there while the results are hidden and after the "x" of the block was pressed, without the timeline of their passes', () => {
-    useAppStore.setState({ focusMode: true, resultsOnMap: false, selectionBlockClosed: true });
+    useAppStore.setState({ focusMode: true, cropToAoi: false, resultsOnMap: false, selectionBlockClosed: true });
     render(false, true, true);
     expect(labels()).toEqual(ALL);
     expect(container.querySelector('.time-slider')).toBeNull();
@@ -369,15 +428,14 @@ describe('with a view of the search open', () => {
     const narrow = (matches: boolean) => vi.stubGlobal('matchMedia', (query: string) => ({ matches: matches && query === '(max-width: 899px)', addEventListener: () => {}, removeEventListener: () => {} }));
     afterEach(() => vi.unstubAllGlobals());
 
-    it('leaves the actions to the sheet: the timeline alone, or no block where there is none', () => {
+    it('leaves the actions to the sheet: the timeline of the images alone, or no block where there is none', () => {
       narrow(true);
-      useAppStore.setState({ focusMode: true, cropToAoi: true, resultsOnMap: true });
+      useAppStore.setState({ focusMode: true, cropToAoi: true, resultsOnMap: false });
+      twoImages();
       render(false, true, true);
       expect(labels()).toEqual([]);
-      expect(container.querySelector('.time-slider')).not.toBeNull();
-      render(false, false, true);
-      expect(container.querySelector('[data-testid="selection-block"]')).toBeNull();
-      useAppStore.setState({ resultsOnMap: false });
+      expect(container.querySelector('.view-steps .time-slider')).not.toBeNull();
+      useAppStore.setState({ downloaded: { P: { datasetId: 'x' } } as never });
       render(false, true, true);
       expect(container.querySelector('[data-testid="selection-block"]')).toBeNull();
     });
