@@ -318,15 +318,16 @@ async function behaviour(browser, theme, viewport, problems) {
         const what = name.split('/')[1];
         const own = found[`job/${what}`];
         for (const place of PLACES_OF_A_PICTURE) if (!same(own[place], m[place])) problems.push(`${tag}: "${place}" of ${name} is at ${JSON.stringify(m[place])}, of job/${what} at ${JSON.stringify(own[place])}`);
-        // A pinned index is the index alone and has no "Quick processing" (Otto, 3.11.2026): its "Actions" stand higher.
-        if (name.startsWith('search/') && what !== 'index' && !same(found[`pinned/${what}`].actions, m.actions)) problems.push(`${tag}: "Actions" of ${name} is at ${JSON.stringify(m.actions)}, of pinned/${what} at ${JSON.stringify(found[`pinned/${what}`].actions)}`);
+        // The actions of a view of the search stand in the block at the bottom (UI-13 F6, Otto 9.12.2026), not in the bar.
+        if (name.startsWith('search/') && m.actions !== null) problems.push(`${tag}: ${name} has "Actions" in the bar at ${JSON.stringify(m.actions)}`);
+        if (!name.startsWith('search/') && m.actions === null) problems.push(`${tag}: ${name} has no "Actions" in the bar`);
       }
       for (const kind of Object.keys(KINDS)) {
         const [rgb, band] = ['rgb', 'band'].map((what) => found[`${kind}/${what}`]);
         if (rgb.colormapLocked !== true || !rgb.colormapTitle) problems.push(`${tag}: the colormap of RGB (${kind}) is not locked with its reason (${JSON.stringify([rgb.colormapLocked, rgb.colormapTitle])})`);
         if (band.colormapLocked !== false) problems.push(`${tag}: the colormap of a band (${kind}) is locked`);
         const m = found[`${kind}/rgb`];
-        rows.push(`${theme.padEnd(5)} ${viewport.padEnd(6)} ${kind.padEnd(7)} bar ${m.bar.x},${m.bar.y} ${m.bar.w}x${m.bar.h}  band y${m.band.y} vmin y${m.vmin.y} vmax y${m.vmax.y} cmap y${m.colormap.y} opacity y${m.opacity.y} buttons y${m.buttons.y} actions y${m.actions.y}  bottom ${m.block ? `${m.block.x}…${m.block.right} y${m.block.y}` : '-'}  zoom ${m.zoom ? `${m.zoom.x}…${m.zoom.right}` : '-'}  controls ${Math.min(...m.controls.map((c) => c.h))}…${Math.max(...m.controls.map((c) => c.h))}`);
+        rows.push(`${theme.padEnd(5)} ${viewport.padEnd(6)} ${kind.padEnd(7)} bar ${m.bar.x},${m.bar.y} ${m.bar.w}x${m.bar.h}  band y${m.band.y} vmin y${m.vmin.y} vmax y${m.vmax.y} cmap y${m.colormap.y} opacity y${m.opacity.y} buttons y${m.buttons.y} actions ${m.actions ? `y${m.actions.y}` : '-'}  bottom ${m.block ? `${m.block.x}…${m.block.right} y${m.block.y}` : '-'}  zoom ${m.zoom ? `${m.zoom.x}…${m.zoom.right}` : '-'}  controls ${Math.min(...m.controls.map((c) => c.h))}…${Math.max(...m.controls.map((c) => c.h))}`);
       }
     }
     for (const viewport of Object.keys(VIEWPORTS)) await behaviour(browser, theme, viewport, problems);

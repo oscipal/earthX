@@ -262,8 +262,9 @@ async function check(browser, { theme, viewport }) {
   if (closeBox.x + closeBox.width > boxBox.x + boxBox.width + 0.5) problems.push('the red x leaves the box');
   await shot('7-layer-box');
   await page.evaluate(async () => (await import('/src/store.ts')).useAppStore.setState({ viewOfLayer: false }));
-  await page.waitForSelector('.inspector .vc-actions button:has-text("Add to layers")');
-  if ((await page.locator('.inspector .vc-actions > *').count()) < 4) problems.push('the view still open from the search lost its buttons');
+  // Its actions are in the block at the bottom of the map (UI-13 F6 = 1).
+  await page.waitForSelector('.view-actions button:has-text("Add to layers")');
+  if ((await page.locator('.view-actions > *').count()) < 4) problems.push('the view still open from the search lost its buttons');
   await shot('8-view-open');
 
   await context.close();

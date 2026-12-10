@@ -335,6 +335,9 @@ async function geometry(page, hist, end) {
 // A slider dragged with the mouse past the end of its histogram (Otto, 24.11.2026): it follows the mouse over the whole width and stands
 // exactly at the outer edge of the outermost bar, which is then in the range.
 async function dragOut(page, hist, end, what, say) {
+  // In a narrow window the actions of the view stand at the top of the sheet (UI-13, Otto 09.12.2026): the histogram is brought into
+  // sight first, as a person would scroll to it.
+  await hist.scrollIntoViewIfNeeded();
   const before = await geometry(page, hist, end);
   const box = await hist.boundingBox();
   await page.mouse.move(before.line, before.y);

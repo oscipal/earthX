@@ -78,9 +78,9 @@ const buttonWith = (text: string): HTMLButtonElement => {
   if (!found) throw new Error(`no button "${text}" in ${container.textContent?.slice(0, 200)}`);
   return found;
 };
-// A button of the view of scenes (the area has a "Clear" of its own in the control panel).
+// A button of the actions of the view, in the block at the bottom of the map (UI-13).
 const viewButton = (text: string): HTMLButtonElement => {
-  const found = [...container.querySelectorAll<HTMLButtonElement>('.scene-view button')].find((b) => b.textContent?.includes(text));
+  const found = [...container.querySelectorAll<HTMLButtonElement>('.view-actions button')].find((b) => b.textContent?.includes(text));
   if (!found) throw new Error(`no button "${text}" in the view`);
   return found;
 };
@@ -136,21 +136,21 @@ async function openView(crop = false) {
 }
 
 // What each thing a user can do does to the switch and the tick: `switchTo` is what show/hide is afterwards (null: as
-// before), `unticks` whether the tick is gone.
+// before). The ticks stay but for a new search, a crop included (UI-13 F4 = 1).
 interface Effect {
   switchTo?: boolean;
-  unticks?: boolean;
   startsOver?: boolean;
 }
 const OPERATIONS: [string, () => Promise<void> | void, Effect][] = [
-  ['the red x of the view', async () => { await openView(); click(viewClose()); }, {}],
-  // "Change image" goes back to the results: it shows them (Otto, 2.11.2026).
-  ['"Change image" in the view', async () => { await openView(); click(viewButton('Change image')); }, { switchTo: true }],
-  ['"Crop to AOI"', () => openView(true), { switchTo: false, unticks: true }],
-  ['"View whole scene"', () => openView(false), {}],
-  ['"Clear" of the area in the control panel, in a view', async () => { await openView(); act(() => state().setToolMode('none')); act(() => state().reopenControls()); act(() => useAppStore.setState({ dock: 'controls' })); click(areaClear()); }, {}],
-  ['"Clear" of the area in the control panel, in a crop', async () => { await openView(true); act(() => state().setToolMode('none')); act(() => state().reopenControls()); act(() => useAppStore.setState({ dock: 'controls' })); click(areaClear()); }, { switchTo: false, unticks: true }],
-  ['a layer removed', async () => { await openView(); act(() => state().removeLayer('none')); }, {}],
+  // "Crop to AOI" and "View whole scene" hide the results (UI-13 F4 = 1, Otto 09.12.2026); the red x of the view leaves them hidden.
+  ['the red x of the view', async () => { await openView(); click(viewClose()); }, { switchTo: false }],
+  // "Back to search results" shows them (UI-13 F5 = 1, before "Change image", Otto 2.11.2026).
+  ['"Back to search results" in the view', async () => { await openView(); click(viewButton('Back to search results')); }, { switchTo: true }],
+  ['"Crop to AOI"', () => openView(true), { switchTo: false }],
+  ['"View whole scene"', () => openView(false), { switchTo: false }],
+  ['"Clear" of the area in the control panel, in a view', async () => { await openView(); act(() => state().setToolMode('none')); act(() => state().reopenControls()); act(() => useAppStore.setState({ dock: 'controls' })); click(areaClear()); }, { switchTo: false }],
+  ['"Clear" of the area in the control panel, in a crop', async () => { await openView(true); act(() => state().setToolMode('none')); act(() => state().reopenControls()); act(() => useAppStore.setState({ dock: 'controls' })); click(areaClear()); }, { switchTo: false }],
+  ['a layer removed', async () => { await openView(); act(() => state().removeLayer('none')); }, { switchTo: false }],
   ['a change of the basemap', () => void act(() => state().setBasemap('streets')), {}],
   ['a change of the projection', () => void act(() => state().setProjection('globe')), {}],
   ['"Load more"', async () => { await act(() => state().loadMore()); }, { startsOver: true }],
@@ -174,9 +174,8 @@ describe.each([false, true])('with the results on the map: %s', (onMap) => {
       const expected = effect.switchTo ?? onMap;
       expect(state().resultsOnMap).toBe(expected);
       if (!expected) expectNothingOnMap();
-      // The choice of scenes survives everything but a crop (and a new search, which starts over).
-      if (effect.unticks) expect(state().selectedIds).toEqual([]);
-      else if (!effect.startsOver) expect(state().selectedIds).toEqual(tickBefore);
+      // The choice of scenes survives everything but a new search, which starts over.
+      if (!effect.startsOver) expect(state().selectedIds).toEqual(tickBefore);
     });
   });
 });
@@ -249,6 +248,9 @@ describe('"Hide results" hides a ticked scene too, and ticking while hidden show
   it('hiding takes them off over a view as well, and a crop with them keeps working on the ticks', async () => {
     act(() => { state().toggleSelected('a0'); state().toggleSelected('b0'); });
     await act(() => state().enterFocus(false));
+    // The view hides them (UI-13 F4 = 1); the eye brings them back over it, and hides them again.
+    expectNothingOnMap();
+    act(() => state().toggleResultsOnMap());
     expect(idsOf(resultsOnMapOf(state()).overlay)).toEqual(expect.arrayContaining(['a0', 'b0']));
     act(() => state().toggleResultsOnMap());
     expectNothingOnMap();
@@ -322,33 +324,32 @@ describe('the order of the ticked scenes (Otto, 28.10.2026)', () => {
 });
 
 describe('Otto\'s click path (27.10.2026)', () => {
-  it('shown, a scene ticked, "Crop to AOI": the results are hidden and the scene unticked, so its quicklook does not lie on the crop', async () => {
+  it('shown, a scene ticked, "Crop to AOI": the results are hidden and their panel shut, the tick stays (UI-13 F4 = 1)', async () => {
     act(() => { state().toggleSelected('a0'); useAppStore.setState({ dock: 'results' }); });
     expect(state().resultsOnMap).toBe(true);
     click(buttonWith('Crop to AOI'));
     await flush();
     expect(state().focusMode).toBe(true);
     expect(state().resultsOnMap).toBe(false);
-    expect(tipOf(buttonWith('Show search results'))).toBe('Show search results on the map');
-    expect(state().selectedIds).toEqual([]);
+    expect(state().dock).toBeNull();
+    expect(state().selectedIds).toEqual(['a0']);
     const shown = resultsOnMapOf(state());
     expect(shown.quicklooks).toEqual([]);
     expect(shown.overlay).toEqual([]);
     expect(shown.highlight).toEqual([]);
-    // The view stays, and does not hang on the tick.
     expect(Object.keys(state().downloaded)).toEqual(['a0']);
   });
 
-  it('the scene ticked again shows the results with its quicklook and leaves the view alone', async () => {
+  it('another scene ticked shows the results with their quicklooks and leaves the view alone', async () => {
     act(() => { state().toggleSelected('a0'); useAppStore.setState({ dock: 'results' }); });
     click(buttonWith('Crop to AOI'));
     await flush();
     const view = state().downloaded;
-    act(() => state().toggleSelected('a0'));
+    act(() => state().toggleSelected('b0'));
     // The tick shows the results (the third exception): the quicklook of the scene lies over the view with the others.
     expect(state().resultsOnMap).toBe(true);
-    expect(idsOf(resultsOnMapOf(state()).overlay)).toContain('a0');
-    expect(idsOf(resultsOnMapOf(state()).highlight)).toEqual(['a0']);
+    expect(idsOf(resultsOnMapOf(state()).overlay)).toContain('b0');
+    expect(idsOf(resultsOnMapOf(state()).highlight)).toEqual(['a0', 'b0']);
     expect(state().focusMode).toBe(true);
     expect(state().downloaded).toBe(view);
     act(() => state().toggleResultsOnMap());
@@ -359,6 +360,7 @@ describe('Otto\'s click path (27.10.2026)', () => {
     act(() => { state().toggleSelected('a0'); useAppStore.setState({ dock: 'results' }); });
     click(buttonWith('Crop to AOI'));
     await flush();
+    act(() => useAppStore.setState({ dock: 'results' }));
     click(buttonWith('Show search results'));
     expect(state().resultsOnMap).toBe(true);
     expect(state().focusMode).toBe(true);
@@ -387,6 +389,7 @@ describe('Otto\'s click path (27.10.2026)', () => {
     expect(tipOf(buttonWith('Show search results'))).toBe('Show search results on the map');
     expectNothingOnMap();
     // Leaving a view with its x brings nothing back, and the tick stays.
+    act(() => state().toggleResultsOnMap());
     await openView();
     click(viewClose());
     expect(state().resultsOnMap).toBe(false);
@@ -396,16 +399,16 @@ describe('Otto\'s click path (27.10.2026)', () => {
     act(() => state().toggleSelected('a0'));
     expect(state().resultsOnMap).toBe(false);
     expectNothingOnMap();
-    // "Change image" goes back to the results and shows them (Otto, 2.11.2026).
+    // "Back to search results" goes back to the results and shows them (UI-13 F5 = 1).
     act(() => state().toggleSelected('a0'));
     act(() => useAppStore.setState({ resultsOnMap: false }));
     await openView();
-    click(viewButton('Change image'));
+    click(viewButton('Back to search results'));
     expect(state().resultsOnMap).toBe(true);
   });
 });
 
-describe('the red x and "Change image" in the view', () => {
+describe('the red x and "Back to search results" in the view', () => {
   it('the red x takes the view off the map and nothing else, as "Clear" did: the tick, what was pinned, the switch and the panel stay', async () => {
     const layer = { id: 'pinned', name: 'Pinned', visible: true, opacity: 1, overlays: [], restore: { datasetId: DATASET, itemIds: [], groupItemIds: [], downloaded: {}, appliedRender: {}, selectedIds: [] } } as never;
     act(() => state().toggleSelected('a0'));
@@ -424,11 +427,11 @@ describe('the red x and "Change image" in the view', () => {
     expect(s.sections.length).toBe(1);
   });
 
-  it('"Change image" takes the view off the map, opens the results, shows them and puts their row on top; the tick stays', async () => {
+  it('"Back to search results" takes the view off the map, opens the results, shows them and puts their row on top; the tick stays', async () => {
     act(() => state().toggleSelected('a0'));
     act(() => useAppStore.setState({ dock: 'controls', resultsOnMap: false, resultsAt: 2, layers: [pinnedLayer('one'), pinnedLayer('two')] }));
     await openView();
-    click(viewButton('Change image'));
+    click(viewButton('Back to search results'));
     expect(state().focusMode).toBe(false);
     expect(state().dock).toBe('results');
     expect(state().selectedIds).toEqual(['a0']);
@@ -439,7 +442,7 @@ describe('the red x and "Change image" in the view', () => {
   it('have the tooltips of what they do', async () => {
     await openView();
     expect(tipOf(viewClose())).toBe('Close and drop this view');
-    expect(tipOf(viewButton('Change image'))).toBe('Remove this view, show the search results and choose another scene');
-    expect([...container.querySelectorAll('.scene-view button')].some((b) => b.textContent?.includes('Clear'))).toBe(false);
+    expect(tipOf(viewButton('Back to search results'))).toBe('Close this view and show the search results');
+    expect([...container.querySelectorAll('.view-actions button')].some((b) => b.textContent?.includes('Clear'))).toBe(false);
   });
 });

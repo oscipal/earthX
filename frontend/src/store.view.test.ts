@@ -114,12 +114,12 @@ describe('a view over several groups and datasets', () => {
     expect(shownImageOf(viewImagesOf(state()), state().shownImage)?.datasetId).toBe('dem');
   });
 
-  it('takes the ticks of the scenes off a crop, in every dataset, and keeps them in a whole-scene view', async () => {
+  it('keeps the ticks of the scenes in a crop and in a whole-scene view, in every dataset (UI-13 F4 = 1)', async () => {
     await state().enterFocus(false);
     expect(state().selectedIds.sort()).toEqual(['a1', 'a2', 'b1', 'd1']);
     state().exitFocus();
     await state().enterFocus(true);
-    expect(state().selectedIds).toEqual([]);
+    expect(state().selectedIds.sort()).toEqual(['a1', 'a2', 'b1', 'd1']);
   });
 
   it('draws only the scenes of the image that is shown, in the dataset of that image', async () => {

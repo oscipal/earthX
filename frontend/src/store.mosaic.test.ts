@@ -613,30 +613,41 @@ describe('opening a pinned layer again', () => {
 });
 
 describe('the results on the map around a full-resolution view (Otto, 26.10.2026; the switch alone, 27.10.2026)', () => {
-  // Show or hide is the results switch's alone, with two exceptions: a new search shows the results, and a crop of the
-  // scenes ("Crop to AOI") hides them. A view of the whole scene, leaving a view and clearing it leave the switch.
-  it.each([true, false])('a view of the whole scene, loaded and left, leaves the switch and the tick as they were (results on map: %s)', async (before) => {
+  // Show or hide is the results switch's alone, with exceptions: a new search shows the results, and "Crop to AOI" and "View whole
+  // scene" hide them and shut their panel (UI-13 F4 = 1, Otto 09.12.2026). Leaving a view and clearing it leave the switch.
+  it.each([true, false])('a view of the whole scene hides the results and keeps the tick; leaving it leaves them hidden (results on map: %s)', async (before) => {
     tiler();
-    useAppStore.setState({ resultsOnMap: before, selectedIds: ['A'] });
+    useAppStore.setState({ resultsOnMap: before, selectedIds: ['A'], dock: 'results' });
     await useAppStore.getState().enterFocus(false);
     expect(useAppStore.getState().focusMode).toBe(true);
-    expect(useAppStore.getState().resultsOnMap).toBe(before);
+    expect(useAppStore.getState().resultsOnMap).toBe(false);
+    expect(useAppStore.getState().dock).toBeNull();
     expect(useAppStore.getState().selectedIds).toEqual(['A']);
     useAppStore.getState().exitFocus();
     expect(useAppStore.getState().focusMode).toBe(false);
-    expect(useAppStore.getState().resultsOnMap).toBe(before);
+    expect(useAppStore.getState().resultsOnMap).toBe(false);
     expect(useAppStore.getState().selectedIds).toEqual(['A']);
   });
 
-  it.each([true, false])('a crop hides the results and drops the tick of its scenes, whatever the switch was (results on map: %s)', async (before) => {
+  it.each([true, false])('a crop hides the results and keeps the tick of its scenes, whatever the switch was (results on map: %s)', async (before) => {
     tiler();
-    useAppStore.setState({ resultsOnMap: before, selectedIds: ['A', 'B'] });
+    useAppStore.setState({ resultsOnMap: before, selectedIds: ['A', 'B'], dock: 'controls' });
     await useAppStore.getState().enterFocus(true);
     expect(useAppStore.getState().focusMode).toBe(true);
     expect(useAppStore.getState().resultsOnMap).toBe(false);
-    expect(useAppStore.getState().selectedIds).toEqual([]);
-    // The view is made of the scenes that were ticked, and stays open without the tick.
+    // Another panel stays open; only that of the results is shut.
+    expect(useAppStore.getState().dock).toBe('controls');
+    expect(useAppStore.getState().selectedIds).toEqual(['A', 'B']);
     expect(Object.keys(useAppStore.getState().downloaded).sort()).toEqual(['A', 'B']);
+  });
+
+  it('a view that opens by itself (a dataset without quicklooks, `merge` false) leaves the results as they are', async () => {
+    tiler();
+    useAppStore.setState({ resultsOnMap: true, selectedIds: ['A'], dock: 'results' });
+    await useAppStore.getState().enterFocus(false, false);
+    expect(useAppStore.getState().focusMode).toBe(true);
+    expect(useAppStore.getState().resultsOnMap).toBe(true);
+    expect(useAppStore.getState().dock).toBe('results');
   });
 
   it('a crop of the time step (nothing ticked) hides the results too', async () => {
@@ -647,13 +658,13 @@ describe('the results on the map around a full-resolution view (Otto, 26.10.2026
     expect(Object.keys(useAppStore.getState().downloaded).sort()).toEqual(['A', 'B', 'C']);
   });
 
-  it('a scene ticked again after a crop leaves the view alone', async () => {
+  it('a scene ticked after a crop leaves the view alone', async () => {
     tiler();
     useAppStore.setState({ selectedIds: ['A'] });
     await useAppStore.getState().enterFocus(true);
     const view = useAppStore.getState().downloaded;
-    useAppStore.getState().toggleSelected('A');
-    expect(useAppStore.getState().selectedIds).toEqual(['A']);
+    useAppStore.getState().toggleSelected('B');
+    expect(useAppStore.getState().selectedIds).toEqual(['A', 'B']);
     expect(useAppStore.getState().focusMode).toBe(true);
     expect(useAppStore.getState().downloaded).toBe(view);
     expect(useAppStore.getState().cropToAoi).toBe(true);

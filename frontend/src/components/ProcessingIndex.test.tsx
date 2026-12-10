@@ -20,6 +20,7 @@ import type { Collection, DownloadedInfo, StacItem } from '../types';
 import LayerManager from './LayerManager';
 import ProcessingPanel from './ProcessingPanel';
 import ViewerControls from './ViewerControls';
+import ViewActions from './ViewActions';
 
 declare global {
   // eslint-disable-next-line no-var
@@ -282,7 +283,7 @@ describe('"Process" in the view that shows an index (Otto, 1.11.2026: the index 
       mosaics: {},
       shownImage: null,
     });
-    act(() => root.render(<><ViewerControls /><ProcessingPanel /></>));
+    act(() => root.render(<><ViewerControls /><ViewActions /><ProcessingPanel /></>));
   };
   const processButton = () => [...container.querySelectorAll('button')].find((b) => b.textContent?.includes('Process'))!;
 

@@ -81,7 +81,7 @@ describe('the opacity slider in the settings of a layer', () => {
 
   it('has no padding and no frame of its own, so the track fills its box (the cause was `.vc-field input`)', () => {
     // The generic rule that caused it is still there for text boxes…
-    expect(rule('.vc-field select,\n.vc-field input,\n.vc-field textarea,\n.vc-dataset')).toContain('padding: var(--space-1) var(--space-2)');
+    expect(rule('.vc-field select,\n.vc-field input,\n.vc-field textarea,\n.vc-dataset,\n.view-dataset')).toContain('padding: var(--space-1) var(--space-2)');
     // …and the slider is taken out of it, by a rule that is later and more specific.
     const own = rule(".vc-field input[type='range']");
     expect(own).toContain('padding: 0');

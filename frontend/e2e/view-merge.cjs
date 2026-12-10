@@ -1,6 +1,8 @@
 // UI-03e (Otto, 3.11.2026, zu #282) in a real browser, with made-up scenes and no backend:
-//   1. With a view open the block at the bottom is there as long as "Search results" are shown: "Select a scene" and the timeline with nothing
-//      ticked beside the view, the buttons ("Crop to AOI") with a scene ticked. It goes with the eye of the results and comes back with it.
+//   1. With a view open the block at the bottom is the panel of the view (UI-13 F6): its actions (under 900 px at the top of the sheet),
+//      never the timeline of the passes of the results (Otto, 10.12.2026); the buttons ("Crop to AOI") above them with a scene ticked
+//      beside the view, as long as "Search results" are shown. The buttons go with the eye of the results and come back with it; a second
+//      image brings the timeline of the images of the view.
 //   2. A click on the map picks nothing while no group is open, and nothing while the results are hidden; with a group open it picks the scene.
 //   3. "Crop to AOI" with a view open adds the scene to it: the same pass is merged into the same image, another day is a new step; the view
 //      stays one view (no second inspector, no second layer).
@@ -82,11 +84,13 @@ async function run(browser, theme, viewport, results) {
   const inside = (selector) => page.locator(selector).evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return { right: r.right, left: r.left }; }));
 
   // --- 1. the block with a view open --------------------------------------------------------------------------------
-  if ((await page.locator('.selection-block .select-hint').textContent()) !== 'Select a scene') problems.push('no "Select a scene" with a view open and nothing ticked');
-  if ((await page.locator('.selection-block .time-slider').count()) !== 1) problems.push('no timeline with a view open');
+  const actionsAt = viewport === 'wide' ? '.selection-block .view-actions' : '.inspector .view-actions';
+  if ((await page.locator(actionsAt).count()) !== 1) problems.push(`the actions of the view are not in ${actionsAt}`);
+  if ((await page.locator('.select-hint').count()) !== 0) problems.push('"Select a scene" with a view open');
+  if ((await page.locator('.selection-block .time-slider').count()) !== 0) problems.push('a timeline with a view of one image open');
   if ((await page.locator('.download-bar').count()) !== 0) problems.push('the buttons show with nothing ticked beside the view');
   for (const b of await inside('.selection-block')) if (b.right > win.width + 1 || b.left < -1) problems.push('the block lies outside the window');
-  await shot('select a scene');
+  await shot('view open');
 
   // --- 2. the clicks on the map (the wide window: the map is free there) ---------------------------------------------------
   if (viewport === 'wide') {
@@ -104,7 +108,8 @@ async function run(browser, theme, viewport, results) {
     await page.waitForTimeout(300);
     if ((await st('s.selectedIds.length')) !== 0) problems.push('a click with the results hidden picked a scene');
     if ((await st('s.resultsOnMap')) !== false) problems.push('a click with the results hidden showed them');
-    if ((await page.locator('.selection-block').count()) !== 0) problems.push('the block is there with the results hidden');
+    if ((await page.locator('.selection-block .download-bar').count()) !== 0) problems.push('the buttons are there with the results hidden');
+    if ((await page.locator('.selection-block .view-actions').count()) !== 1) problems.push('the actions of the view go with the results');
     // Shown again, with a group open: a click picks the scene of that group.
     await set({ resultsOnMap: true });
     await page.waitForSelector('.selection-block');
@@ -123,7 +128,7 @@ async function run(browser, theme, viewport, results) {
     if (ids !== 'SCENE_A1,SCENE_B1') problems.push(`the view holds ${ids}`);
     if ((await page.locator('.inspector').count()) !== 1) problems.push('more than one inspector');
     if ((await st('s.layers.length')) !== 0) problems.push('a layer was made');
-    if ((await page.locator('.inspector .vc-stepper').count()) < 1) problems.push('no stepper for the two steps');
+    if ((await page.locator('.selection-block .view-steps .time-slider').count()) !== 1) problems.push('no timeline for the two steps');
     await shot('merged as a new step');
 
     // --- 4. "Copy original scene name" ----------------------------------------------------------------------------------------

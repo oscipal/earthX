@@ -5,15 +5,17 @@
 
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useBandPositions } from '../bandPositions';
+import { STEP_DWELL_MS } from '../playback';
 import CSS from '../index.css?raw';
 import type { MapLayer } from '../layers';
-import { useAppStore } from '../store';
+import { useAppStore, viewImagesOf } from '../store';
 import type { StacItem } from '../types';
 import { selectionBlockModeOf } from '../selectionBlockMode';
 import SelectionBlock from './SelectionBlock';
+import { REMOVE_ALL_FROM_LAYERS, REMOVE_FROM_LAYERS } from './ViewActions';
 import { tipOf } from '../fixtures/tips';
 
 declare global {
@@ -37,7 +39,7 @@ const GROUPS = [
 let container: HTMLDivElement;
 let root: Root;
 const state = () => useAppStore.getState();
-const render = (bar: boolean, timeline: boolean) => act(() => root.render(<SelectionBlock bar={bar} timeline={timeline} />));
+const render = (bar: boolean, timeline: boolean, actions = false) => act(() => root.render(<SelectionBlock bar={bar} timeline={timeline} actions={actions} />));
 const block = () => container.querySelector('.selection-block');
 const closeButton = () => container.querySelector<HTMLButtonElement>('.selection-block .close-x');
 
@@ -270,29 +272,29 @@ describe('with the results hidden on the map', () => {
   });
 });
 
-// Otto, 3.11.2026 (zu #282): with a view open the block is there as long as the search results are shown.
-describe('with a view open', () => {
-  const view = { focusMode: true, resultView: false, hasSelection: false, tickedBesideView: false, hasGroups: true };
+// Otto, 3.11.2026 (zu #282): with a view open from the layer manager the block is there as long as the search results are shown.
+describe('with a view of a layer open', () => {
+  const view = { focusMode: true, viewOfLayer: true, resultView: false, hasSelection: false, tickedBesideView: false, hasGroups: true };
 
   it('says "Select a scene" and has the timeline with nothing ticked beside the view', () => {
-    expect(selectionBlockModeOf(view)).toEqual({ bar: false, timeline: true });
+    expect(selectionBlockModeOf(view)).toEqual({ bar: false, timeline: true, actions: false });
     const { bar, timeline } = selectionBlockModeOf(view);
-    useAppStore.setState({ focusMode: true, selectedIds: [] });
+    useAppStore.setState({ focusMode: true, viewOfLayer: true, selectedIds: [] });
     render(bar, timeline);
     expect(container.querySelector('.select-hint')!.textContent).toBe('Select a scene');
     expect(container.querySelector('.time-slider')).not.toBeNull();
   });
 
   it('has the buttons of the scenes ticked beside the view', () => {
-    expect(selectionBlockModeOf({ ...view, tickedBesideView: true })).toEqual({ bar: true, timeline: true });
-    useAppStore.setState({ focusMode: true, selectedIds: ['b'] });
+    expect(selectionBlockModeOf({ ...view, tickedBesideView: true })).toEqual({ bar: true, timeline: true, actions: false });
+    useAppStore.setState({ focusMode: true, viewOfLayer: true, selectedIds: ['b'] });
     render(true, true);
     expect([...container.querySelectorAll('.download-bar button')].map((b) => b.textContent)).toContain('Crop to AOI');
     expect(container.querySelector('.select-hint')).toBeNull();
   });
 
   it('is not there while the results are hidden, and is back with the eye', () => {
-    useAppStore.setState({ focusMode: true, resultsOnMap: false });
+    useAppStore.setState({ focusMode: true, viewOfLayer: true, resultsOnMap: false });
     render(false, true);
     expect(container.innerHTML).toBe('');
     useAppStore.setState({ resultsOnMap: true });
@@ -301,14 +303,186 @@ describe('with a view open', () => {
   });
 
   it('has no timeline where the search has no time steps: the hint alone', () => {
-    expect(selectionBlockModeOf({ ...view, hasGroups: false })).toEqual({ bar: false, timeline: false });
+    expect(selectionBlockModeOf({ ...view, hasGroups: false })).toEqual({ bar: false, timeline: false, actions: false });
   });
 
   it('is what it was for a result of a job and for browsing', () => {
-    expect(selectionBlockModeOf({ focusMode: false, resultView: true, hasSelection: true, tickedBesideView: false, hasGroups: true })).toEqual({ bar: true, timeline: false });
-    expect(selectionBlockModeOf({ focusMode: false, resultView: true, hasSelection: false, tickedBesideView: false, hasGroups: true })).toEqual({ bar: false, timeline: false });
-    expect(selectionBlockModeOf({ focusMode: false, resultView: false, hasSelection: true, tickedBesideView: false, hasGroups: true })).toEqual({ bar: true, timeline: true });
+    const other = { focusMode: false, viewOfLayer: false, tickedBesideView: false, hasGroups: true };
+    expect(selectionBlockModeOf({ ...other, resultView: true, hasSelection: true })).toEqual({ bar: true, timeline: false, actions: false });
+    expect(selectionBlockModeOf({ ...other, resultView: true, hasSelection: false })).toEqual({ bar: false, timeline: false, actions: false });
+    expect(selectionBlockModeOf({ ...other, resultView: false, hasSelection: true })).toEqual({ bar: true, timeline: true, actions: false });
     // Ticks the view is made of are no scenes beside it: the buttons are not shown for them.
     expect(selectionBlockModeOf({ ...view, hasSelection: true, tickedBesideView: false }).bar).toBe(false);
+  });
+});
+
+// UI-13 F6 = 1 (Otto, 09.12.2026): a view of the search makes the block the panel of the view.
+describe('with a view of the search open', () => {
+  const view = { focusMode: true, viewOfLayer: false, resultView: false, hasSelection: false, tickedBesideView: false, hasGroups: true };
+  const labels = () => [...container.querySelectorAll('.view-actions button')].map((b) => b.textContent);
+  const ALL = ['Back to search results', 'Process', 'Add to layers', 'Add all to layers', 'Download crop', 'Download full scene'];
+
+  // Two images of one dataset, a day apart, and one of a second dataset.
+  const scene = (id: string, collection: string, day: string) => ({ id, collection, bbox: [0, 0, 1, 1], properties: { datetime: `${day}T10:00:00Z` }, assets: {} });
+  const [P, Q, R] = [scene('P', 'x', '2026-07-01'), scene('Q', 'x', '2026-07-02'), scene('R', 'y', '2026-07-01')];
+  const X_GROUPS = [{ key: ['2026-07-02'], label: '2026-07-02', items: [Q] }, { key: ['2026-07-01'], label: '2026-07-01', items: [P] }];
+  const twoImages = (withY = false) =>
+    useAppStore.setState({
+      sections: [
+        { datasetId: 'x', items: [P, Q], groups: X_GROUPS },
+        ...(withY ? [{ datasetId: 'y', items: [R], groups: [{ key: ['2026-07-01'], label: '2026-07-01', items: [R] }] }] : []),
+      ] as never,
+      openSectionId: 'x',
+      datasetId: 'x',
+      items: [P, Q] as never,
+      groups: X_GROUPS as never,
+      downloaded: { P: { datasetId: 'x' }, Q: { datasetId: 'x' }, ...(withY ? { R: { datasetId: 'y' } } : {}) } as never,
+      shownImage: null,
+    });
+
+  it('has the actions of the view, no hint and no "x", and never the timeline of the passes of the results', () => {
+    expect(selectionBlockModeOf(view)).toEqual({ bar: false, timeline: true, actions: true });
+    useAppStore.setState({ focusMode: true, cropToAoi: false, downloaded: {} });
+    render(false, true, true);
+    expect(labels()).toEqual(ALL);
+    expect(container.querySelector('.time-slider')).toBeNull();
+    expect(container.querySelector('.view-steps')).toBeNull();
+    expect(container.querySelector('.select-hint')).toBeNull();
+    expect(closeButton()).toBeNull();
+  });
+
+  // Otto, 10.12.2026 (#549): the dataset and a timeline of the images of the view in the second row.
+  it('has the timeline of the images of the view under the actions where the dataset shown has several, and the dataset where there are several', () => {
+    useAppStore.setState({ focusMode: true, cropToAoi: true });
+    twoImages();
+    render(false, true, true);
+    const steps = container.querySelector('.view-steps')!;
+    expect(steps.previousElementSibling?.classList.contains('view-actions')).toBe(true);
+    expect(steps.querySelector('select')).toBeNull();
+    expect(steps.querySelector('.time-dates strong')?.textContent).toBe('2026-07-01');
+    expect(steps.querySelector('input[type="range"]')?.getAttribute('aria-label')).toBe('Images of the view');
+    act(() => steps.querySelector<HTMLButtonElement>('button[aria-label="Next time step"]')!.click());
+    expect(steps.querySelector('.time-dates strong')?.textContent).toBe('2026-07-02');
+    expect(steps.querySelector('.time-count')?.textContent).toBe('2 / 2');
+    twoImages(true);
+    render(false, true, true);
+    expect([...container.querySelectorAll('.view-steps select option')].map((o) => o.getAttribute('value'))).toEqual(['x', 'y']);
+  });
+
+  it('plays round the images of the dataset shown, and a step by hand ends it', () => {
+    vi.useFakeTimers();
+    try {
+      useAppStore.setState({ focusMode: true, cropToAoi: true });
+      twoImages();
+      render(false, true, true);
+      const date = () => container.querySelector('.view-steps .time-dates strong')?.textContent;
+      act(() => container.querySelector<HTMLButtonElement>('.view-steps button[aria-label="Play"]')!.click());
+      act(() => void vi.advanceTimersByTime(STEP_DWELL_MS));
+      expect(date()).toBe('2026-07-02');
+      act(() => void vi.advanceTimersByTime(STEP_DWELL_MS));
+      expect(date()).toBe('2026-07-01');
+      act(() => container.querySelector<HTMLButtonElement>('.view-steps button[aria-label="Next time step"]')!.click());
+      act(() => void vi.advanceTimersByTime(3 * STEP_DWELL_MS));
+      expect(date()).toBe('2026-07-02');
+      expect(container.querySelector('.view-steps button[aria-label="Play"]')).not.toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('is there while the results are hidden and after the "x" of the block was pressed, without the timeline of their passes', () => {
+    useAppStore.setState({ focusMode: true, cropToAoi: false, resultsOnMap: false, selectionBlockClosed: true });
+    render(false, true, true);
+    expect(labels()).toEqual(ALL);
+    expect(container.querySelector('.time-slider')).toBeNull();
+  });
+
+  // Otto, 10.12.2026: an image in the layers turns "Add to layers" green with a tick; a second press takes it out again.
+  it('shows "Add to layers" pressed while the layer of the image shown is there, and "Add all to layers" when all are', () => {
+    useAppStore.setState({ focusMode: true, cropToAoi: true });
+    twoImages();
+    const [first, second] = viewImagesOf(state());
+    const add = vi.fn();
+    const addAll = vi.fn();
+    useAppStore.setState({ addCurrentToLayers: add, addAllToLayers: addAll, shownImage: first.key, viewPins: { [first.key]: 'L1' }, layers: [{ id: 'L1' } as unknown as MapLayer] });
+    render(false, true, true);
+    const button = (name: string) => [...container.querySelectorAll<HTMLButtonElement>('.view-actions button')].find((b) => b.textContent === name)!;
+    expect(button('Add to layers').classList.contains('done')).toBe(true);
+    expect(button('Add to layers').getAttribute('aria-pressed')).toBe('true');
+    expect(button('Add to layers').disabled).toBe(false);
+    expect(button('Add to layers').querySelector('.lucide-check')).not.toBeNull();
+    expect(tipOf(button('Add to layers'))).toBe(REMOVE_FROM_LAYERS);
+    act(() => button('Add to layers').click());
+    expect(add).toHaveBeenCalledTimes(1);
+    expect(button('Add all to layers').getAttribute('aria-pressed')).toBe('false');
+    act(() => useAppStore.setState({ viewPins: { [first.key]: 'L1', [second.key]: 'L2' }, layers: [{ id: 'L2' }, { id: 'L1' }] as unknown as MapLayer[] }));
+    expect(button('Add all to layers').classList.contains('done')).toBe(true);
+    expect(tipOf(button('Add all to layers'))).toBe(REMOVE_ALL_FROM_LAYERS);
+    act(() => button('Add all to layers').click());
+    expect(addAll).toHaveBeenCalledTimes(1);
+    // The layer is gone: the plus again.
+    act(() => useAppStore.setState({ layers: [{ id: 'L2' } as unknown as MapLayer] }));
+    expect(button('Add to layers').classList.contains('done')).toBe(false);
+    expect(button('Add to layers').getAttribute('aria-pressed')).toBe('false');
+    expect(button('Add to layers').querySelector('.lucide-plus')).not.toBeNull();
+  });
+
+  it('draws a pressed "Add to layers" green, also under the pointer', () => {
+    const rule = CSS.match(/\.btn\.done\[aria-pressed='true'\],\s*\.btn\.done\[aria-pressed='true'\]:hover:not\(:disabled\) \{([^}]*)\}/u)?.[1] ?? '';
+    expect(rule).toMatch(/color: var\(--success\);/u);
+    expect(rule).toMatch(/border-color: var\(--success\);/u);
+  });
+
+  it('has no "Download full scene" in a view cut to the AOI: hidden, not locked', () => {
+    useAppStore.setState({ focusMode: true, cropToAoi: true });
+    render(false, true, true);
+    expect(labels()).toEqual(ALL.filter((label) => label !== 'Download full scene'));
+  });
+
+  it('puts the buttons of scenes ticked beside the view above the actions while the results are shown', () => {
+    expect(selectionBlockModeOf({ ...view, tickedBesideView: true })).toEqual({ bar: true, timeline: true, actions: true });
+    useAppStore.setState({ focusMode: true, selectedIds: ['b'], resultsOnMap: true });
+    render(true, true, true);
+    const bar = container.querySelector('.download-bar')!;
+    expect(bar.nextElementSibling?.classList.contains('view-actions')).toBe(true);
+    useAppStore.setState({ resultsOnMap: false });
+    render(true, true, true);
+    expect(container.querySelector('.download-bar')).toBeNull();
+  });
+
+  it('"Back to search results" closes the view, shows the results and opens their panel', () => {
+    useAppStore.setState({ focusMode: true, resultsOnMap: false, dock: null, sections: [{ datasetId: 'x', items: [], groups: [] }] as never });
+    render(false, true, true);
+    const back = [...container.querySelectorAll<HTMLButtonElement>('.view-actions button')][0];
+    expect(back.getAttribute('data-tip')).toBe('Close this view and show the search results');
+    act(() => back.click());
+    expect(state().focusMode).toBe(false);
+    expect(state().resultsOnMap).toBe(true);
+  });
+
+  // Otto, 09.12.2026: under 900 px there is no room above the sheet for the actions and the timeline.
+  describe('in a narrow window', () => {
+    const narrow = (matches: boolean) => vi.stubGlobal('matchMedia', (query: string) => ({ matches: matches && query === '(max-width: 899px)', addEventListener: () => {}, removeEventListener: () => {} }));
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('leaves the actions to the sheet: the timeline of the images alone, or no block where there is none', () => {
+      narrow(true);
+      useAppStore.setState({ focusMode: true, cropToAoi: true, resultsOnMap: false });
+      twoImages();
+      render(false, true, true);
+      expect(labels()).toEqual([]);
+      expect(container.querySelector('.view-steps .time-slider')).not.toBeNull();
+      useAppStore.setState({ downloaded: { P: { datasetId: 'x' } } as never });
+      render(false, true, true);
+      expect(container.querySelector('[data-testid="selection-block"]')).toBeNull();
+    });
+
+    it('keeps the buttons of scenes ticked beside the view', () => {
+      narrow(true);
+      useAppStore.setState({ focusMode: true, selectedIds: ['b'], resultsOnMap: true, sections: [] });
+      render(true, false, true);
+      expect(container.querySelector('.download-bar')).not.toBeNull();
+      expect(labels()).toEqual([]);
+    });
   });
 });

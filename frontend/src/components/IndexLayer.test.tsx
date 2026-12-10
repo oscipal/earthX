@@ -183,13 +183,15 @@ describe('the view of a layer of the layer manager', () => {
   });
 
   // Otto, 3.11.2026: "Add current view to layers" of a layer that shows an index adds the index alone.
-  it('copies a layer that shows an index as the index alone, and one without an index as the whole view', async () => {
+  // Otto, 10.12.2026: before, the copy of a layer that shows an index was the index alone (3.11.2026).
+  it('copies a layer that shows an index as a layer like any other', async () => {
     setState({ viewOfLayer: true, layers: [layer({ rescale: '0,3000' })], viewLayerId: 'L1', appliedRender: { rescale: '0,3000' } });
     useAppStore.getState().chooseViewIndex('NDVI');
     await act(async () => { await useAppStore.getState().applyRender(); });
     act(() => useAppStore.getState().copyLayerAsShown('L1'));
     const [copy, original] = useAppStore.getState().layers;
-    expect(copy.restore).toMatchObject({ indexOnly: true, appliedRender: { index: 'NDVI' } });
+    expect(copy.restore).toMatchObject({ appliedRender: { index: 'NDVI' } });
+    expect(copy.restore.indexOnly).toBeUndefined();
     // Counter-check: the layer it came from is the whole view as it was saved, and a copy of it is too.
     expect(original.restore.indexOnly).toBeUndefined();
     expect(original.restore.appliedRender.index).toBeUndefined();

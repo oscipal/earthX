@@ -173,7 +173,90 @@ body.dragging * {
   font-size: var(--text-md);
   line-height: var(--leading-tight);
 }
-/* The line above the timeline stands with the buttons and with the hint alike. */
+/* The actions of a view of the search (UI-13 F6 = 1): one row of one width over the whole block (five after "Crop to AOI", six for the
+   whole scene). No "x": the block has no head then. Under 900 px they stand at the top of the sheet in two rows of three (Otto,
+   09.12.2026). */
+.view-actions {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+}
+.view-actions > button {
+  min-width: 0;
+  min-height: 44px;
+  line-height: 1.25;
+}
+/* The second row of the panel of a view (Otto, 10.12.2026): the dataset left of the timeline of its images; where the block is too
+   narrow for both in a row, the dataset above it. */
+.view-steps {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--space-3);
+  padding: var(--space-1) var(--space-4) 0;
+}
+.view-steps > .view-dataset {
+  flex: 1 1 160px;
+  max-width: 240px;
+  min-width: 0;
+}
+.view-steps > .time-slider {
+  flex: 999 1 320px;
+  min-width: 0;
+  gap: var(--space-0);
+  padding: 0 0 var(--space-2);
+}
+/* Lower than the timeline of the results (Otto, 10.12.2026): with a mouse its arrows and Play are as high as a row of a list; on touch
+   and in a narrow window they keep the height of a finger. */
+@media (pointer: fine) and (min-width: 900px) {
+  .view-steps > .time-slider .icon-btn {
+    width: var(--control-height-sm);
+    height: var(--control-height-sm);
+  }
+}
+.view-steps:not(:has(.time-slider)) {
+  padding-bottom: var(--space-3);
+}
+@container (max-width: 560px) {
+  .view-steps > .view-dataset {
+    max-width: none;
+  }
+}
+.selection-block > .view-actions + .view-steps,
+.selection-block > .download-bar + .view-steps {
+  border-top: 1px solid var(--panel-border);
+}
+/* The grip of the block keeps a head of its own, as high as the head with the "x" of the block of the selection (Otto, 10.12.2026). */
+.selection-block.view-block {
+  padding-top: var(--space-5);
+}
+.selection-block.view-block > .view-actions:first-child {
+  padding-top: 0;
+}
+@media (max-width: 899px) {
+  .view-actions {
+    grid-auto-flow: row;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-auto-rows: 1fr;
+    gap: var(--space-1-5);
+    padding: var(--space-2) var(--space-2);
+  }
+  /* The icon above its label, which breaks between words only. */
+  .view-actions > button {
+    flex-direction: column;
+    padding: var(--space-1);
+    font-size: var(--text-xs);
+    overflow-wrap: normal;
+  }
+  .inspector .view-actions {
+    border-bottom: var(--line-width) solid var(--panel-border);
+  }
+}
+/* The line above the timeline stands with the buttons and with the hint alike, and between the buttons of the selection and the
+   actions of the view. */
+.selection-block > .download-bar + .view-actions,
 .selection-block > .select-hint + .time-slider,
 .selection-block > .download-bar + .time-slider {
   border-top: 1px solid var(--panel-border);
@@ -297,6 +380,13 @@ svg.lucide.icon-lead {
   color: var(--accent);
 }
 /* A choice of one of a few, and an overlay that is on: the one that is chosen is filled (UI-04 part 4, Otto, 4.11.2026). */
+/* Done (Otto, 10.12.2026): an image of the view in the layers; green with a tick, a second press takes it out again. */
+.btn.done[aria-pressed='true'],
+.btn.done[aria-pressed='true']:hover:not(:disabled) {
+  border-color: var(--success);
+  background: color-mix(in srgb, var(--success) 16%, transparent);
+  color: var(--success);
+}
 .btn.seg[aria-pressed='true'] {
   background: var(--accent);
   border-color: var(--accent);
@@ -363,7 +453,8 @@ svg.lucide.icon-lead {
 .vc-field select,
 .vc-field input,
 .vc-field textarea,
-.vc-dataset {
+.vc-dataset,
+.view-dataset {
   padding: var(--space-1) var(--space-2);
   background: var(--input-bg);
   border: var(--line-width) solid var(--panel-border);
@@ -374,7 +465,8 @@ svg.lucide.icon-lead {
 /* One height for the fields of a panel (a tick box and a slider keep their own). */
 .vc-field select,
 .vc-field input:not([type='checkbox'], [type='radio'], [type='range']),
-.vc-dataset {
+.vc-dataset,
+.view-dataset {
   min-height: var(--control-height);
 }
 .vc-num input {

@@ -7,7 +7,7 @@
 //      `op=band_math`, the band named like the index, the range and colormap of the preset, and no raw asset; the button is on.
 //   3. Zoomed out the choice stays and a short note says "Zoom in to compute NDWI", with the explanation in its tooltip; no tile is
 //      asked for; zoomed in the note is gone and the tiles come.
-//   4. "Add to layers" pins the index alone as a layer whose tiles compute it: its dropdown is locked, it has no "Quick processing". Its ⇩
+//   4. "Add to layers" pins a layer like any other whose tiles compute the index (Otto, 10.12.2026): its dropdown and "Quick processing" are free. Its ⇩
 //      downloads the index as a Processing job would give it (the job API is made up here): the dialog shows the estimate, a file comes,
 //      and no Processing panel opens and no job stands in the list of jobs. Its ⚙ opens the panel with the index as the one band.
 // In the light and the dark theme, at a wide and a narrow window (360 px); a screenshot per case.
@@ -224,12 +224,13 @@ async function checkDraw(browser, theme, viewport) {
   if ((await note.count()) !== 0) problems.push('the note stays after zooming in');
 
   // "Process" in the view: the bands of the scenes, the index being only a picture there (Otto, 1.11.2026).
-  await page.locator('.scene-view').getByRole('button', { name: /Process/ }).click();
+  await page.locator('.view-actions').getByRole('button', { name: /Process/ }).click();
   await page.locator('.processing-panel').waitFor({ timeout: 8000 }).catch(() => problems.push('the panel did not open from the view'));
   await page.waitForTimeout(800);
   const viewChips = await page.locator('.processing-panel section[aria-label="Bands"] .pp-chips .seg').allTextContents();
   if (viewChips.some((c) => c.startsWith('NDWI')) || !viewChips.some((c) => c.startsWith('red'))) problems.push(`the panel of the view has the bands ${viewChips}`);
-  if ((await page.locator('.processing-panel [aria-label="Area"] button').allTextContents()).join() !== 'Whole scene,AOI only') problems.push('the area of the cropped view is not to choose');
+  // A view cut to the AOI has no "Area": only the AOI is left (UI-13, Otto 09.12. and 10.12.2026).
+  if ((await page.locator('.processing-panel [aria-label="Area"]').count()) !== 0) problems.push('the cropped view has "Area"');
   await page.locator('.processing-panel .close-x').click();
   await page.waitForTimeout(300);
   await page.evaluate(async () => (await import('/src/store.ts')).useAppStore.setState({ dock: null }));
@@ -251,7 +252,8 @@ async function checkDraw(browser, theme, viewport) {
   const started = await page.evaluate(async () => (await import('/src/processingStore.ts')).useProcessingStore.getState().jobs.length);
   if (started !== 0) problems.push(`${started} job(s) were started`);
 
-  // The layer manager: the view of the layer shows its index, alone (UI-03d): the dropdown and the other indices are locked.
+  // The layer manager: the view of the layer shows its index, as a layer like any other (Otto, 10.12.2026; before, UI-03d, the index
+  // alone): the dropdown and "Quick processing" are free.
   await page.evaluate(async () => {
     const { useAppStore } = await import('/src/store.ts');
     useAppStore.getState().exitFocus();
@@ -263,11 +265,9 @@ async function checkDraw(browser, theme, viewport) {
   await page.waitForSelector('.scene-view .vc-apply');
   // The dock of the layers lies over the left of the box at 1280 px: it is closed for the clicks on the box.
   await page.evaluate(async () => (await import('/src/store.ts')).useAppStore.setState({ dock: null }));
-  if ((await field(page).locator('select').isDisabled()) !== true) problems.push('the dropdown "Band" of a layer of an index is free');
-  if ((await field(page).getAttribute('data-tip')) !== 'This layer holds the index only') problems.push(`the dropdown of the layer says ${await field(page).getAttribute('data-tip')}`);
+  if ((await field(page).locator('select').isDisabled()) !== false) problems.push('the dropdown "Band" of a layer of an index is locked');
   if ((await field(page).locator('select').inputValue()) !== 'index:NDWI') problems.push('the layer does not show its index in the dropdown');
-  // A layer of an index has no "Quick processing" (Otto, 3.11.2026).
-  if ((await page.locator('.scene-view .vc-quick').count()) !== 0) problems.push('a layer of an index has "Quick processing"');
+  if ((await page.locator('.scene-view .vc-quick').count()) === 0) problems.push('a layer of an index has no "Quick processing"');
   if ((await page.locator('.scene-view .vc-render > .vc-field > span').allTextContents()).join('|') !== 'Band|Scale|Colormap') problems.push('the settings of the layer are not the fields of every layer');
   await page.locator('.scene-view').screenshot({ path: path.join(OUT, `${name.replace(/ /g, '_')}_layer.png`) });
 
@@ -278,12 +278,13 @@ async function checkDraw(browser, theme, viewport) {
     useAppStore.setState({ dock: 'layers' });
   });
   const download = page.locator('.layer-row [data-col="download"]').first();
-  if ((await download.getAttribute('data-tip')) !== 'Download the NDWI of the AOI crop, computed as a Processing job would') problems.push(`the ⇩ says ${await download.getAttribute('data-tip')}`);
+  if ((await download.getAttribute('data-tip')) !== 'Download the AOI crop, one file per group; the NDWI too, computed as a Processing job would') problems.push(`the ⇩ says ${await download.getAttribute('data-tip')}`);
   await download.click({ force: true });
   const dialog = page.locator('.dialog-panel');
   await dialog.waitFor();
-  // A layer of the index alone downloads the index, with no raw bands to choose (UI-03d, as NM4-14b).
-  if ((await dialog.locator('input[name="download-as"]').count()) !== 0) problems.push('the dialog offers raw bands for a layer of an index');
+  // A layer that shows an index offers its bands and the index (Otto, 10.12.2026); the index is chosen here.
+  if ((await dialog.locator('input[name="download-as"]').count()) !== 2) problems.push('the dialog does not offer the bands and the index');
+  else await dialog.locator('input[name="download-as"]').nth(1).check();
   await page.waitForTimeout(300);
   const dialogText = await dialog.innerText();
   if (!/NDWI \(\(G - N\) \/ \(G \+ N\)\)/.test(dialogText)) problems.push(`the dialog does not name the index: ${dialogText.slice(0, 160)}`);

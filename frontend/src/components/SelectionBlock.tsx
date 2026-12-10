@@ -11,28 +11,53 @@
 //
 // The "x" only hides the block: the ticks, the results on the map and the layers stay as they are. A click on a scene,
 // an opened group or new results bring it back (`store.ts::selectionBlockClosed`).
+//
+// A view of the search turns the block into the panel of the view (UI-13 F6 = 1, Otto 09.12.2026): its actions (`ViewActions`), whether
+// the results are shown or not, and no "x"; in the second row the dataset and the timeline of the images of the view (`ViewSteps`, Otto
+// 10.12.2026), never the timeline of the passes of the results; the view closes with the x of the settings bar or "Back to search results".
+// Scenes ticked beside the view bring the buttons of the selection above the actions. In a narrow window the actions stand at the top
+// of the sheet of the settings instead (Otto, 09.12.2026: above the sheet there is no room for them and the timeline); the block keeps
+// the second row.
 
+import { useNarrowWindow } from '../narrowWindow';
 import { useAppStore } from '../store';
 import CloseButton from './CloseButton';
 import Draggable from './Draggable';
 import TimeSlider from './TimeSlider';
+import ViewActions from './ViewActions';
 import ViewBar from './ViewBar';
+import ViewSteps from './ViewSteps';
+import { hasViewSteps, useViewSteps } from '../viewSteps';
 
 export const SELECT_A_SCENE = 'Select a scene';
 
-export default function SelectionBlock({ bar, timeline }: { bar: boolean; timeline: boolean }) {
+export default function SelectionBlock({ bar, timeline, actions }: { bar: boolean; timeline: boolean; actions: boolean }) {
   const closed = useAppStore((s) => s.selectionBlockClosed);
   const close = useAppStore((s) => s.closeSelectionBlock);
   const resultsOnMap = useAppStore((s) => s.resultsOnMap);
-  const showBar = bar;
-  if (closed || !resultsOnMap || (!showBar && !timeline)) return null;
+  const narrow = useNarrowWindow();
+  const steps = hasViewSteps(useViewSteps());
+  if (actions) {
+    const withBar = bar && resultsOnMap;
+    if (narrow && !withBar && !steps) return null;
+    return (
+      <Draggable id="selection" className="fill">
+        <div className="panel selection-block view-block" data-testid="selection-block">
+          {withBar && <ViewBar />}
+          {!narrow && <ViewActions />}
+          <ViewSteps />
+        </div>
+      </Draggable>
+    );
+  }
+  if (closed || !resultsOnMap || (!bar && !timeline)) return null;
   return (
     <Draggable id="selection" className="fill">
       <div className="panel selection-block" data-testid="selection-block">
         <div className="block-head">
           <CloseButton onClick={close} />
         </div>
-        {showBar ? (
+        {bar ? (
           <ViewBar />
         ) : (
           <p className="select-hint" role="status">
