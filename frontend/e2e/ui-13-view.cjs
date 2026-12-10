@@ -8,7 +8,8 @@
 //      there or "Process" offers "Whole scene"; after "View whole scene" either is missing; "Back to search results" does not close the
 //      view, show the results and open their panel; "Process" of a crop has no "Area" (Otto, 10.12.2026);
 //   5. three images of a view (Otto, 10.12.2026): their timeline in the second row of the block (above the sheet under 900 px), not in the
-//      head of the settings bar; "‹" goes to the image before, "3 / 3" counts.
+//      head of the settings bar, at most 64 px high with a mouse (Otto, 10.12.2026: lower than the timeline of the results); "‹" goes to
+//      the image before, "3 / 3" counts.
 // A screenshot per window and theme: <OUT>/ui-13-view-<theme>-<size>-<step>.png.
 //
 //   cd frontend && npm run dev &            # a FRESH dev server (one that saw no edits): the check imports the store
@@ -177,6 +178,7 @@ async function check(browser, theme, size, problems) {
       date: row.querySelector('.time-dates strong')?.textContent,
       count: row.querySelector('.time-count')?.textContent,
       headArrows: document.querySelectorAll('.vc-head .vc-stepper button').length,
+      height: Math.round(r.height),
       outside: r.left < 0 || r.top < 0 || r.right > innerWidth + 0.5 || r.bottom > innerHeight + 0.5,
       overSheet: sheet && innerWidth < 900 ? r.bottom <= sheet.top + 0.5 : true,
     };
@@ -186,6 +188,9 @@ async function check(browser, theme, size, problems) {
   // The view opens on the open group, the newest day: the last of three.
   if (steps.date !== DAYS[0] || steps.count !== '3 / 3') fail(`the timeline of the images says ${steps.date}, ${steps.count}`);
   if (steps.headArrows !== 0) fail('the head of the settings bar has arrows');
+  // Lower than the timeline of the results with a mouse (Otto, 10.12.2026).
+  if (!narrow && steps.height > 64) fail(`the timeline of the images is ${steps.height} px high`);
+  if (process.env.SHOW_HEIGHT) console.log(`${theme} ${size}: ${steps.height} px`);
   if (steps.outside || !steps.overSheet) fail('the timeline of the images leaves the window or lies under the sheet');
   await shot('8-images');
   await page.locator('.view-steps').getByRole('button', { name: 'Previous time step' }).click();
