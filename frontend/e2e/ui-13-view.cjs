@@ -3,9 +3,12 @@
 //   3. "Crop to AOI" or "View whole scene" leaves the results on the map or their panel open, or drops the ticks;
 //   4. the actions of the view are not in the block at the bottom of the map in one row (under 900 px: at the top of the sheet of the
 //      settings in two rows of three, and the block holds the timeline alone), the block has an "x", a button is cut or leaves the
-//      window, the block covers a button at the top right or holds the timeline of the hidden results; after "Crop to AOI" "Download full scene" is
+//      window, the block covers a button at the top right or holds the timeline of the hidden results, the grip of the block lies on or
+//      next to its first control (Otto, 10.12.2026: at least 6 px between them); after "Crop to AOI" "Download full scene" is
 //      there or "Process" offers "Whole scene"; after "View whole scene" either is missing; "Back to search results" does not close the
-//      view, show the results and open their panel.
+//      view, show the results and open their panel; "Process" of a crop has no "Area" (Otto, 10.12.2026);
+//   5. three images of a view (Otto, 10.12.2026): their timeline in the second row of the block (above the sheet under 900 px), not in the
+//      head of the settings bar; "‹" goes to the image before, "3 / 3" counts.
 // A screenshot per window and theme: <OUT>/ui-13-view-<theme>-<size>-<step>.png.
 //
 //   cd frontend && npm run dev &            # a FRESH dev server (one that saw no edits): the check imports the store
@@ -83,7 +86,10 @@ async function check(browser, theme, size, problems) {
       const boxes = buttons.map((b) => b.getBoundingClientRect());
       const meet = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
       const blockBox = block?.getBoundingClientRect() ?? null;
+      const grip = block?.closest('.draggable')?.querySelector(':scope > .drag-grip')?.getBoundingClientRect() ?? null;
+      const first = block?.querySelector('button, select')?.getBoundingClientRect() ?? null;
       return {
+        gripRoom: grip && first ? Math.round(first.top - grip.bottom) : null,
         inBlock: block?.querySelector('.view-actions') != null,
         inSheet: document.querySelector('aside.inspector .view-actions') !== null,
         covers: blockBox !== null && [...document.querySelectorAll('.top-right button, .maplibregl-ctrl button')].some((b) => meet(b.getBoundingClientRect(), blockBox)),
@@ -105,6 +111,7 @@ async function check(browser, theme, size, problems) {
     if (seen.timeline) fail(`${when}: the timeline of the hidden results is there`);
     if (seen.inBlock === narrow || seen.inSheet !== narrow) fail(`${when}: the actions are ${seen.inBlock ? 'in the block' : ''}${seen.inSheet ? ' in the sheet' : ''}`);
     if (seen.covers) fail(`${when}: the block covers a button of the map`);
+    if (seen.gripRoom !== null && seen.gripRoom < 6) fail(`${when}: ${seen.gripRoom} px between the grip and the first control`);
   };
   const area = async () => {
     await page.locator('.view-actions').getByRole('button', { name: 'Process' }).click();
@@ -150,6 +157,40 @@ async function check(browser, theme, size, problems) {
   await shot('7-whole');
   const wholeArea = await area();
   if (wholeArea !== 'Whole scene|AOI only') fail(`"Process" of the whole scene offers ${wholeArea}`);
+
+  // 5. Three images: their timeline in the second row of the block, the date alone in the head.
+  await page.locator('.view-actions').getByRole('button', { name: 'Back to search results' }).click();
+  await page.evaluate(async (days) => {
+    const s = (await import('/src/store.ts')).useAppStore;
+    s.setState({ selectedIds: days.map((d) => `S_${d}`), dock: null });
+  }, DAYS);
+  await page.getByRole('button', { name: 'Crop and merge to AOI' }).click();
+  await page.waitForSelector('.selection-block .view-steps .time-slider');
+  await page.waitForTimeout(400);
+  const steps = await page.evaluate(() => {
+    const row = document.querySelector('.selection-block .view-steps');
+    const r = row.getBoundingClientRect();
+    const sheet = document.querySelector('aside.inspector')?.getBoundingClientRect();
+    return {
+      after: row.previousElementSibling?.className ?? '',
+      select: row.querySelector('select') !== null,
+      date: row.querySelector('.time-dates strong')?.textContent,
+      count: row.querySelector('.time-count')?.textContent,
+      headArrows: document.querySelectorAll('.vc-head .vc-stepper button').length,
+      outside: r.left < 0 || r.top < 0 || r.right > innerWidth + 0.5 || r.bottom > innerHeight + 0.5,
+      overSheet: sheet && innerWidth < 900 ? r.bottom <= sheet.top + 0.5 : true,
+    };
+  });
+  if (!narrow && steps.after !== 'view-actions') fail(`the timeline of the images follows ${steps.after}, not the actions`);
+  if (steps.select) fail('a dataset to choose for a view of one dataset');
+  // The view opens on the open group, the newest day: the last of three.
+  if (steps.date !== DAYS[0] || steps.count !== '3 / 3') fail(`the timeline of the images says ${steps.date}, ${steps.count}`);
+  if (steps.headArrows !== 0) fail('the head of the settings bar has arrows');
+  if (steps.outside || !steps.overSheet) fail('the timeline of the images leaves the window or lies under the sheet');
+  await shot('8-images');
+  await page.locator('.view-steps').getByRole('button', { name: 'Previous time step' }).click();
+  if ((await page.locator('.view-steps .time-dates strong').textContent()) !== DAYS[1]) fail('"‹" did not go to the image before');
+  if ((await page.locator('.vc-head .vc-step-text').textContent()) !== DAYS[1]) fail('the head does not follow the timeline of the images');
 
   await context.close();
 }

@@ -1,12 +1,14 @@
 // The view of scenes steps through its images (NM4-53, Otto, 31.10.2026, zu #257): two overpasses of a Sentinel-2 like
 // dataset (three bands, RGB) and one elevation tile, ticked, then "Crop and merge to AOI". Each scene is one solid colour,
 // and the pixel in the middle of the map is read:
-//   1. the view opens with the image of the group that is open (green, the later overpass); the head says the date only (no satellite)
-//      between the title and the eye, with the dataset to choose, and the title has no date;
-//   2. "‹" shows the earlier overpass (red), "›" the later again; the arrows are greyed out at the ends;
-//   3. the arrow keys step while an arrow has the focus;
+//   1. the view opens with the image of the group that is open (green, the later overpass); the head says the date only (no satellite,
+//      no arrows), and the title has no date; the dataset and the timeline of the images are the second row of the panel at the bottom
+//      (Otto, 10.12.2026, #549);
+//   2. "‹" on that timeline shows the earlier overpass (red), "›" the later again; at an end its arrow is not there, as on the timeline
+//      of the results;
+//   3. ←/→ step as on the timeline of the results;
 //   4. the dropdown shows the elevation tile (blue); the box of the colormap is where it was for both, offering RGB and nothing else
-//      for the Sentinel-2 images, and a dataset of one image has its date without arrows (Otto, 2.11.2026);
+//      for the Sentinel-2 images, and a dataset of one image has its date and no timeline (Otto, 2.11.2026);
 //   5. "Add to layers" pins the image shown, "Add all to layers" every image, one layer each;
 //   6. the head, the dropdown and the buttons stay inside the panel, and the panel inside the window; "Apply to all" is always there;
 //   7. the actions of the view in the block at the bottom of the map (UI-13 F6 = 1): five after a crop (no "Download full scene"), of
@@ -139,8 +141,17 @@ async function run(browser, { theme, viewport }) {
       flyToView: { center: [10, 35], zoom: 3 },
     });
   });
-  const x = Math.round(win.width * 0.5);
-  const y = Math.round(win.height * 0.2);
+  // A pixel of the map that no panel, legend or button covers, found once the view is open.
+  let x = Math.round(win.width * 0.5);
+  let y = Math.round(win.height * 0.2);
+  const freePixel = () => page.evaluate(() => {
+    for (let py = 70; py < innerHeight * 0.6; py += 10) {
+      for (let px = 60; px < innerWidth - 80; px += 10) {
+        if (document.elementFromPoint(px, py)?.classList.contains('maplibregl-canvas')) return [px + 5, py + 5];
+      }
+    }
+    return null;
+  });
   const settle = async (want) => {
     let c = [0, 0, 0];
     for (let t = 0; t < 8000; t += 100) {
@@ -160,14 +171,22 @@ async function run(browser, { theme, viewport }) {
   // 1. Crop & merge over two overpasses and the elevation tile.
   await page.getByRole('button', { name: 'Crop and merge to AOI' }).click();
   await page.waitForSelector('.vc-head .vc-stepper');
+  await page.waitForSelector('.view-steps');
+  await page.waitForTimeout(400);
+  const free = await freePixel();
+  if (free) [x, y] = free;
+  else problems.push('no pixel of the map is free of panels');
   await expectColour('the open group (the later overpass) first', 'S2_B');
   const row = () => text('.vc-step-text');
   if ((await row()) !== '2025-08-03') problems.push(`the switcher says ${JSON.stringify(await row())}, expected "2025-08-03"`);
   if (/\d{4}-\d{2}-\d{2}/.test(await page.locator('.vc-title').first().textContent())) problems.push('the title of the head has a date');
-  // The head of the settings bar: title, mark, eye and x in the first row; the dataset and the date with the arrows in the second.
+  // The head of the settings bar: title, mark, eye and x in the first row; the date in the second. The dataset and the timeline of the
+  // images in the panel at the bottom.
   const order = await page.evaluate(() => [...document.querySelector('.vc-head').children].map((row) => [...row.children].map((el) => el.className.split(' ')[0]).join()));
   // Row 2 ends with "Copy original scene name" (UI-03e, Otto, 3.11.2026).
-  if (order.join(' | ') !== 'vc-title,badge,icon-btn,close-x | vc-dataset,vc-stepper,vc-scene-names') problems.push(`the head holds ${order.join(' | ')}`);
+  if (order.join(' | ') !== 'vc-title,badge,icon-btn,close-x | vc-stepper,vc-scene-names') problems.push(`the head holds ${order.join(' | ')}`);
+  const below = await page.evaluate(() => [...document.querySelector('.selection-block .view-steps').children].map((el) => el.className).join());
+  if (below !== 'view-dataset,time-slider') problems.push(`the second row of the panel holds ${below}`);
   if ((await page.getByRole('button', { name: 'Apply to all' }).count()) !== 1) problems.push('"Apply to all" is not there');
   const colormapBox = () => page.evaluate(() => {
     const label = [...document.querySelectorAll('.vc-field')].find((l) => l.querySelector('span')?.textContent === 'Colormap');
@@ -179,24 +198,25 @@ async function run(browser, { theme, viewport }) {
   if (!rgbBox || rgbBox.options.join() !== '— none —') problems.push(`the box of the colormap for RGB says ${JSON.stringify(rgbBox)}`);
   await page.screenshot({ path: path.join(OUT, `first ${name}.png`) });
 
-  // 2. Arrows.
-  await page.getByRole('button', { name: 'Previous image' }).click();
+  // 2. Arrows of the timeline of the images.
+  const arrow = (name) => page.locator('.view-steps').getByRole('button', { name });
+  await arrow('Previous time step').click();
   await expectColour('"‹" shows the earlier overpass', 'S2_A');
   if ((await row()) !== '2025-07-29') problems.push(`the switcher says ${JSON.stringify(await row())} after "‹"`);
-  if ((await page.getByRole('button', { name: 'Previous image' }).getAttribute('aria-disabled')) !== 'true') problems.push('"‹" is not greyed out at the first image');
-  await page.getByRole('button', { name: 'Next image' }).click();
+  if ((await arrow('Previous time step').count()) !== 0) problems.push('"‹" is there at the first image');
+  await arrow('Next time step').click();
   await expectColour('"›" shows the later overpass again', 'S2_B');
-  if ((await page.getByRole('button', { name: 'Next image' }).getAttribute('aria-disabled')) !== 'true') problems.push('"›" is not greyed out at the last image');
+  if ((await arrow('Next time step').count()) !== 0) problems.push('"›" is there at the last image');
 
-  // 3. Keys while an arrow has the focus.
-  await page.getByRole('button', { name: 'Next image' }).focus();
+  // 3. Keys, with nothing in focus.
+  await page.evaluate(() => document.activeElement?.blur());
   await page.keyboard.press('ArrowLeft');
   await expectColour('the left key steps back', 'S2_A');
   await page.keyboard.press('ArrowRight');
   await expectColour('the right key steps on', 'S2_B');
 
   // 4. The dataset.
-  await page.selectOption('select[aria-label="Dataset"]', 'dem');
+  await page.selectOption('.view-steps select[aria-label="Dataset"]', 'dem');
   await expectColour('the dropdown shows the elevation tile', 'DEM_1');
   if (!(await page.locator('.vc-title').first().textContent()).includes('Copernicus DEM')) problems.push('the head does not name the elevation model');
   const demBox = await colormapBox();
@@ -204,20 +224,18 @@ async function run(browser, { theme, viewport }) {
   // The colour picture has a row of fields for each channel (UI-03d): the box keeps its column, not its height.
   if (demBox && rgbBox && Math.abs(demBox.x - rgbBox.x) > 1) problems.push(`the colormap box moved sideways: ${JSON.stringify(rgbBox)} -> ${JSON.stringify(demBox)}`);
   if (!(await row())) problems.push('a dataset of one image has no date');
-  // One date: no arrows (Otto, 2.11.2026).
-  for (const name of ['Previous image', 'Next image']) {
-    if ((await page.getByRole('button', { name }).count()) !== 0) problems.push(`"${name}" is there for a dataset of one image`);
-  }
+  // One date: no timeline (Otto, 2.11.2026).
+  if ((await page.locator('.view-steps .time-slider').count()) !== 0) problems.push('a timeline is there for a dataset of one image');
   if ((await page.getByRole('button', { name: 'Apply to all' }).getAttribute('aria-disabled')) !== 'true') problems.push('"Apply to all" is not locked for a dataset of one image');
   if (!(await page.getByRole('button', { name: 'Apply to all' }).getAttribute('data-tip')).includes('only one image')) problems.push('"Apply to all" does not say why it is locked');
   await page.screenshot({ path: path.join(OUT, `dem ${name}.png`) });
-  await page.selectOption('select[aria-label="Dataset"]', 's2');
+  await page.selectOption('.view-steps select[aria-label="Dataset"]', 's2');
   await expectColour('back to the first overpass of the dataset', 'S2_A');
 
   // 5. Apply keeps to one image; "Apply to all" opens with a change and takes it for the dataset.
   await page.locator('.vc-num input').first().fill('10');
   await page.getByRole('button', { name: 'Apply', exact: true }).click();
-  await page.getByRole('button', { name: 'Next image' }).click();
+  await arrow('Next time step').click();
   const rescale = await read('s.appliedRender.rescale');
   if (rescale !== '0,255') problems.push(`the next image took the look of the previous one: ${rescale}`);
   await page.getByRole('button', { name: 'Apply to all' }).click();
