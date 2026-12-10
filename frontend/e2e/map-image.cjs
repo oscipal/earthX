@@ -152,7 +152,7 @@ async function check(browser, theme, viewport) {
     const bare = { id: 'bare', title: 'Bare map', 'earthx:entry': 'listed', 'earthx:listing': {}, 'earthx:display': { kind: 'map_wms', bounds: [11.2, 48.2, 11.6, 48.4] } };
     const noLink = mapImageLayer(bare, 'MB0');
     const scenes = { ...noLink, id: 'MS0', name: 'Scenes', derived: undefined, mapImage: undefined, restore: { ...noLink.restore, itemIds: ['a'], datasetId: 'x' } };
-    useAppStore.setState((s) => ({ layers: [...s.layers, noLink, scenes], resultsAt: s.layers.length + 2 }));
+    useAppStore.setState((s) => ({ layers: [...s.layers, noLink, scenes] }));
     await new Promise((r) => setTimeout(r, 300));
     const place = (name) => {
       const li = [...document.querySelectorAll('.layer-row')].find((r) => r.querySelector('.lm-name')?.textContent?.includes(name));

@@ -195,7 +195,7 @@ async function openView(page, dataset) {
     const item = { id: `${collection.id}-scene`, collection: collection.id, bbox, geometry, properties: { datetime: '2026-07-01T10:00:00Z', 'earthx:state': '2026', start_datetime: '2021-01-01T00:00:00Z' }, assets };
     useAppStore.setState({
       datasets: datasetsFrom([collection]), datasetId: collection.id, items: [item], groups: [{ key: ['a'], label: '2026-07-01', items: [item] }],
-      activeGroupIndex: 0, selectedIds: [item.id], aoi: null, layers: [], resultsAt: 0, focusMode: false, error: null, notice: null,
+      activeGroupIndex: 0, selectedIds: [item.id], aoi: null, layers: [], focusMode: false, error: null, notice: null,
     });
     await useAppStore.getState().enterFocus(false, false);
   }, { collection: COLLECTIONS[dataset], assets: ASSETS[dataset] });
@@ -335,6 +335,9 @@ async function geometry(page, hist, end) {
 // A slider dragged with the mouse past the end of its histogram (Otto, 24.11.2026): it follows the mouse over the whole width and stands
 // exactly at the outer edge of the outermost bar, which is then in the range.
 async function dragOut(page, hist, end, what, say) {
+  // In a narrow window the actions of the view stand at the top of the sheet (UI-13, Otto 09.12.2026): the histogram is brought into
+  // sight first, as a person would scroll to it.
+  await hist.scrollIntoViewIfNeeded();
   const before = await geometry(page, hist, end);
   const box = await hist.boundingBox();
   await page.mouse.move(before.line, before.y);
@@ -408,7 +411,7 @@ async function checkResult(page, say) {
     const { useProcessingStore } = await import('/src/processingStore.ts');
     const { datasetsFrom } = await import('/src/datasets.ts');
     const { jobEntry } = await import('/src/fixtures/jobEntries.ts');
-    useAppStore.setState({ datasets: datasetsFrom([collection]), datasetId: collection.id, layers: [], resultsAt: 0, focusMode: false, downloaded: {} });
+    useAppStore.setState({ datasets: datasetsFrom([collection]), datasetId: collection.id, layers: [], focusMode: false, downloaded: {} });
     useProcessingStore.getState().ensureDescription(collection.id);
     const order = {
       recipe_version: 2,
