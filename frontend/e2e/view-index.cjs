@@ -229,8 +229,8 @@ async function checkDraw(browser, theme, viewport) {
   await page.waitForTimeout(800);
   const viewChips = await page.locator('.processing-panel section[aria-label="Bands"] .pp-chips .seg').allTextContents();
   if (viewChips.some((c) => c.startsWith('NDWI')) || !viewChips.some((c) => c.startsWith('red'))) problems.push(`the panel of the view has the bands ${viewChips}`);
-  // A view cut to the AOI has "AOI only" alone (UI-13, Otto 09.12.2026).
-  if ((await page.locator('.processing-panel [aria-label="Area"] button').allTextContents()).join() !== 'AOI only') problems.push('the cropped view offers another area than "AOI only"');
+  // A view cut to the AOI has no "Area": only the AOI is left (UI-13, Otto 09.12. and 10.12.2026).
+  if ((await page.locator('.processing-panel [aria-label="Area"]').count()) !== 0) problems.push('the cropped view has "Area"');
   await page.locator('.processing-panel .close-x').click();
   await page.waitForTimeout(300);
   await page.evaluate(async () => (await import('/src/store.ts')).useAppStore.setState({ dock: null }));

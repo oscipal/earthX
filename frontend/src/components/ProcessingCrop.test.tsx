@@ -503,7 +503,7 @@ describe('the cropped view', () => {
       shownImage: shown,
     });
 
-  it('is one object as the layer is, with "AOI only" alone: a view cut to the AOI has no "Whole scene" (UI-13, Otto 09.12.2026)', async () => {
+  it('is one object as the layer is, with the AOI and no "Area": a view cut to the AOI has no "Whole scene" (UI-13, Otto 09.12. and 10.12.2026)', async () => {
     search();
     viewOf(['S2B_A', 'S2B_B']);
     await render();
@@ -511,7 +511,8 @@ describe('the cropped view', () => {
     await flush();
     expect(store().fixed).toEqual({ itemIds: ['S2B_A', 'S2B_B'], aoi: AOI, result: null });
     expect(runAs()).toBeNull();
-    expect([...selection().querySelectorAll('[aria-label="Area"] button')].map((b) => [b.textContent, b.getAttribute('aria-pressed')])).toEqual([['AOI only', 'true']]);
+    expect(selection().querySelector('[aria-label="Area"]')).toBeNull();
+    expect(useProcessingStore.getState().area).toBe('aoi');
   });
 
   it('keeps "Whole scene" for a view of the whole scene', async () => {

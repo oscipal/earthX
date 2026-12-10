@@ -125,11 +125,11 @@ async function check(browser, theme, size, problems) {
   if (await state('s.resultsOnMap')) fail('"Crop to AOI" left the results on the map');
   if ((await state('s.dock')) === 'results') fail('"Crop to AOI" left the panel of the results open');
   if ((await state('s.selectedIds.join()')) !== 'S_2026-07-03') fail('"Crop to AOI" dropped the tick');
-  // 4. The actions of a crop: no "Download full scene", and "Process" offers "AOI only" alone.
+  // 4. The actions of a crop: no "Download full scene", and "Process" has no "Area" (only the AOI is left, Otto 10.12.2026).
   await viewBlock('after "Crop to AOI"', CROP);
   await shot('4-crop');
   const cropArea = await area();
-  if (cropArea !== 'AOI only') fail(`"Process" of the crop offers ${cropArea}`);
+  if (cropArea !== '') fail(`"Process" of the crop has "Area": ${cropArea}`);
 
   // "Back to search results": the view goes, the results come back and their panel opens.
   await page.locator('.view-actions').getByRole('button', { name: 'Back to search results' }).click();

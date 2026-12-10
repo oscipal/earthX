@@ -302,25 +302,24 @@ function AreaChoice({ view, hasAoi }: { view: OrderView; hasAoi: boolean }) {
   const setArea = useProcessingStore((s) => s.setArea);
   // On a result "Whole scene" is the result's own area, and "AOI only" another AOI inside it (NM4-05b).
   const result = view.fixed?.result != null;
-  // The view of the search cut to the AOI has no whole scene: "AOI only" stands alone (UI-13, Otto 09.12.2026; hidden, not locked,
-  // Leitfaden §4). A crop pinned as a layer keeps the choice.
+  // The view of the search cut to the AOI has no whole scene, and with "AOI only" alone there is nothing to choose: no "Area" at all, the
+  // job takes the AOI (UI-13, Otto 09.12. and 10.12.2026; hidden, not locked, Leitfaden §4). A crop pinned as a layer keeps the choice.
   const viewCrop = useAppStore((s) => s.focusMode && s.cropToAoi && !s.viewOfLayer);
   const crop = viewCrop && view.fixed != null && view.fixed.result === null && view.fixed.aoi !== null;
+  if (crop) return null;
   return (
     <div className="pp-area">
       <div className="pp-toggle" role="group" aria-label="Area">
         <span className="hint">Area:</span>
-        {!crop && (
-          <button
-            type="button"
-            className="btn seg"
-            aria-pressed={area === 'scene'}
-            data-tip-level="advanced" data-tip={result ? 'Process the area of the result' : 'Process the whole scenes; no AOI is sent'}
-            onClick={() => setArea('scene')}
-          >
-            Whole scene
-          </button>
-        )}
+        <button
+          type="button"
+          className="btn seg"
+          aria-pressed={area === 'scene'}
+          data-tip-level="advanced" data-tip={result ? 'Process the area of the result' : 'Process the whole scenes; no AOI is sent'}
+          onClick={() => setArea('scene')}
+        >
+          Whole scene
+        </button>
         <button
           type="button"
           className="btn seg"
