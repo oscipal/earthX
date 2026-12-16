@@ -282,7 +282,7 @@ async function check(browser, { name, theme, viewport }) {
   await eye.click();
   await expectOn('the layer switched on after leaving the view', COLOURS.viridis);
   // Another colormap and range in a view of its own, then back to the layer: its controls show what the layer was made with.
-  await page.getByRole('button', { name: /Change image|Clear/ }).first().click().catch(() => {});
+  await page.getByRole('button', { name: /Back to search results|Clear/ }).first().click().catch(() => {});
   await page.getByRole('button', { name: new RegExp(`^${spec.title}|Copernicus|Sentinel`) }).first().isVisible().catch(() => false);
   await page.locator('.layer-row:not(.results-row) .lm-name').first().click();
   await page.waitForSelector('.viewer-controls');

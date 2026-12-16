@@ -13,6 +13,7 @@ import { datasetsFrom } from '../datasets';
 import type { MapLayer } from '../layers';
 import { useAppStore } from '../store';
 import type { Collection, DownloadedInfo, StacItem } from '../types';
+import ViewActions from './ViewActions';
 import ViewerControls from './ViewerControls';
 
 vi.mock('./MapView', () => ({ default: () => null }));
@@ -86,7 +87,12 @@ function mount(viewOfLayer: boolean, layers: MapLayer[] = [layer()]) {
       pinLoading: false,
       dock: null,
     });
-    root.render(<ViewerControls />);
+    root.render(
+      <>
+        <ViewerControls />
+        {!useAppStore.getState().viewOfLayer && <ViewActions />}
+      </>,
+    );
   });
 }
 
@@ -105,17 +111,17 @@ afterEach(() => {
 });
 
 const labels = () => [...container.querySelectorAll('.vc-field > span')].map((s) => s.textContent);
-const actions = () => [...container.querySelectorAll('.vc-actions > *')].map((b) => b.textContent?.trim());
+const actions = () => [...container.querySelectorAll('.vc-actions > *, .view-actions > *')].map((b) => b.textContent?.trim());
 const buttons = () => [...container.querySelectorAll('.vc-buttons button')].map((b) => b.textContent?.trim());
 
 describe('a layer opened from the layer manager', () => {
   beforeEach(() => mount(true));
 
   // Otto, 2.11.2026: the actions of a layer, not those of the search.
-  it('has the actions of a layer and none of the search: no pinning of the view, no "Change image", no "Clear"', () => {
+  it('has the actions of a layer and none of the search: no pinning of the view, no "Back to search results", no "Clear"', () => {
     expect(actions()).toEqual(['Process', 'Download', 'Add current view to layers', '']);
     const text = container.textContent!;
-    for (const gone of ['Add to layers', 'Add all to layers', 'Change image', 'Clear', 'Download crop']) expect(text, gone).not.toContain(gone);
+    for (const gone of ['Add to layers', 'Add all to layers', 'Back to search results', 'Clear', 'Download crop']) expect(text, gone).not.toContain(gone);
   });
 
   it('has the head of every layer: its name with the date, in the style of a title, the date without arrows, and the red x', () => {
@@ -173,7 +179,7 @@ describe('a view that is still open from the search', () => {
     expect(actions()).toContain('Add to layers');
     expect(container.textContent).toContain('Add to layers');
     expect(container.querySelectorAll('.vc-head .close-x')).toHaveLength(1);
-    expect(actions()).toContain('Change image');
+    expect(actions()).toContain('Back to search results');
     expect(container.querySelector('.vc-title')!.textContent).not.toContain('2026-07-01 ·');
   });
 });

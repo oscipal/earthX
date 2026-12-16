@@ -120,9 +120,9 @@ describe('"Quick processing" (UI-03d, Otto, 2.11.2026)', () => {
     expect(pressed()).toEqual([]);
   });
 
-  it('stands between "Display" and "Actions"', () => {
+  it('stands under "Display"; the actions are in the block at the bottom (UI-13 F6)', () => {
     mount();
-    expect([...container.querySelectorAll('.insp-heading')].map((h) => h.textContent)).toEqual(['Display', 'Quick processing', 'Actions']);
+    expect([...container.querySelectorAll('.insp-heading')].map((h) => h.textContent)).toEqual(['Display', 'Quick processing']);
   });
 
   it('has three in a row, in two rows', () => {
@@ -149,7 +149,7 @@ describe('"Quick processing" (UI-03d, Otto, 2.11.2026)', () => {
     mount([], { datasets: datasetsFrom([collection([], false)]) });
     expect(container.querySelector('.insp-heading')).not.toBeNull();
     expect(quick()).toEqual([]);
-    expect([...container.querySelectorAll('.insp-heading')].map((h) => h.textContent)).toEqual(['Display', 'Actions']);
+    expect([...container.querySelectorAll('.insp-heading')].map((h) => h.textContent)).toEqual(['Display']);
     // Counter-check: with a colour picture "Enhance contrast" is there.
     mount([]);
     expect(quick().map((b) => b.textContent)).toEqual(['Enhance contrast']);

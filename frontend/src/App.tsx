@@ -35,6 +35,7 @@ export default function App() {
   const dock = useAppStore((s) => s.dock);
   const focusMode = useAppStore((s) => s.focusMode);
   const resultView = useAppStore((s) => s.resultViewLayerId !== null);
+  const viewOfLayer = useAppStore((s) => s.viewOfLayer);
   const inspectorOpen = useAppStore((s) => inspectorKindOf(s) !== null);
   const zoomToView = useAppStore((s) => s.zoomToView);
   const hasGroups = useAppStore((s) => s.groups.length > 0);
@@ -120,7 +121,7 @@ export default function App() {
 
       {/* Beside the processing side bar, not under it: the time slider picks the pass of an order. */}
       <div className={`overlay bottom${processingOpen ? ' beside-sheet' : ''}`}>
-        <SelectionBlock {...selectionBlockModeOf({ focusMode, resultView, hasSelection, tickedBesideView, hasGroups })} />
+        <SelectionBlock {...selectionBlockModeOf({ focusMode, viewOfLayer, resultView, hasSelection, tickedBesideView, hasGroups })} />
       </div>
 
       <Inspector />
