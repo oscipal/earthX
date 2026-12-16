@@ -107,6 +107,10 @@ class JobStatus:
     aoi_provenance: dict[str, str] | None = None
     #: The end of the term in which a deleted job can be restored, ``None`` for a job that is not deleted (NM4-27).
     deleted_until: datetime | None = None
+    #: The account that placed the job (M6-17b PR 2), ``None`` for one placed without accounts.
+    owner: str | None = None
+    #: Whether that account has limits, so the job's result links count against them (an operator's do not).
+    counted: bool = False
 
 
 def _runtime_limit(recipe: Recipe, operators: OperatorRegistry) -> int:
@@ -124,6 +128,8 @@ def submit(
     acquired_years: tuple[int, int] | None = None,
     scene_aoi: bool = False,
     aoi_provenance: Mapping[str, str] | None = None,
+    owner: str | None = None,
+    counted: bool = False,
 ) -> str:
     """Place the order and return its ``job_id``.
 
@@ -142,6 +148,10 @@ def submit(
     14.10.2026): kept on the job and handed back by :func:`job_status`, never read here. So are
     ``acquired_years``, the first and last year of acquisition (NM4-01), ``scene_aoi``, whether the order named whole scenes and no area (M4-30), and ``aoi_provenance``,
     where the area of a raster order came from: both belong to the job, never to the run it shares.
+
+    ``owner`` is the account that placed the order (M6-17b PR 2), ``None`` outside the stage ``accounts``. With
+    ``counted`` a run this order creates counts against its quota (``earthx_run.owner``); an operator's does not, and
+    a job on a run that already exists never does (plan §4.3).
     """
     export = isinstance(recipe.output, CropOutput)
     if export != (attachments is not None):
@@ -175,10 +185,11 @@ def submit(
             max_seconds,
             disk_bytes,
             None if attachments is None else attachments.to_json(),
+            owner if counted else None,
         )
         conn.execute(
             "INSERT INTO public.earthx_job (job_id, run_id, recipe_id, acquired_on, scene_aoi, aoi_provenance, "
-            "acquired_first_year, acquired_last_year) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+            "acquired_first_year, acquired_last_year, owner, counted) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
             (
                 job_id,
                 run_id,
@@ -187,6 +198,8 @@ def submit(
                 scene_aoi,
                 None if aoi_provenance is None else Jsonb(dict(aoi_provenance)),
                 *(acquired_years or (None, None)),
+                owner,
+                owner is not None and counted,
             ),
         )
         if created:
@@ -203,6 +216,7 @@ def _run_for(
     max_seconds: int,
     disk_bytes: int,
     attachments: dict[str, Any] | None,
+    run_owner: str | None,
 ) -> tuple[int, bool]:
     """The run the new job hangs on, and whether this call created it."""
     # A concurrent order may finish the active run between the two looks; a second round finds
@@ -229,8 +243,8 @@ def _run_for(
         created = conn.execute(
             """
             INSERT INTO public.earthx_run
-                (cache_key, cacheable, recipe_id, status, hosts, max_seconds, expires_at, disk_bytes, attachments)
-            VALUES (%s, %s, %s, 'accepted', %s, %s, clock_timestamp() + %s, %s, %s)
+                (cache_key, cacheable, recipe_id, status, hosts, max_seconds, expires_at, disk_bytes, attachments, owner)
+            VALUES (%s, %s, %s, 'accepted', %s, %s, clock_timestamp() + %s, %s, %s, %s)
             ON CONFLICT (cache_key) WHERE status IN ('accepted', 'running') DO NOTHING
             RETURNING run_id
             """,
@@ -243,6 +257,7 @@ def _run_for(
                 RESULT_TTL,
                 disk_bytes,
                 None if attachments is None else Jsonb(attachments),
+                run_owner,
             ),
         ).fetchone()
         if created is not None:
@@ -264,7 +279,8 @@ def _run_for(
 _STATUS_SQL = """
 SELECT j.job_id, j.recipe_id, j.dismissed, j.created_at,
        r.status, r.progress, r.started_at, r.finished_at, r.expires_at, r.error_kind, r.result_id, r.result,
-       j.acquired_on, j.scene_aoi, j.aoi_provenance, j.acquired_first_year, j.acquired_last_year, j.deleted_until
+       j.acquired_on, j.scene_aoi, j.aoi_provenance, j.acquired_first_year, j.acquired_last_year, j.deleted_until,
+       j.owner, j.counted
 FROM public.earthx_job j
 JOIN public.earthx_run r ON r.run_id = j.run_id
 WHERE j.job_id = %s
@@ -291,6 +307,8 @@ def _status(row: tuple[Any, ...]) -> JobStatus:
         first_year,
         last_year,
         deleted_until,
+        owner,
+        counted,
     ) = row
     if dismissed or deleted_until is not None:
         status = "dismissed"
@@ -312,6 +330,8 @@ def _status(row: tuple[Any, ...]) -> JobStatus:
         aoi_provenance=provenance,
         acquired_years=None if first_year is None else (first_year, last_year),
         deleted_until=deleted_until,
+        owner=owner,
+        counted=counted,
     )
 
 

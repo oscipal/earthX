@@ -416,6 +416,8 @@ services:
       EARTHX_CRAWLER_AGENT: ${EARTHX_CRAWLER_AGENT:?the crawler token of the platform, the name robots.txt groups are matched against (M6-11)}
       EARTHX_CONTACT: ${EARTHX_CONTACT:?the mail address for operators of the sources (M6-11)}
       EARTHX_SERVER_NAME: ${EARTHX_SERVER_NAME:?the DNS name of the server, its reverse DNS (M6-11)}
+      # The stage of the lock (M6-17b A3 = 1): `locked` or `accounts`, the same value as for api.
+      EARTHX_ACCESS: ${EARTHX_ACCESS:-locked}
     volumes:
       - ./deploy/proxy/Caddyfile:/etc/caddy/Caddyfile:ro
       # Directories of the checkout release.sh puts on the release (plan §3.3); the templates read hosts.yaml on every

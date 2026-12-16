@@ -8,7 +8,8 @@ fixed term from its creation. Looking at it does not lengthen that; the hourly c
 
 Whoever creates a permalink gets a key once, to delete it before its term ends. Only the SHA-256
 of the key is stored. A wrong key, an unknown identifier and an expired one are the same ``False``
-or ``None`` here, so no caller can tell them apart.
+or ``None`` here, so no caller can tell them apart. Under the stage ``accounts`` (M6-17b PR 2) a permalink also
+names the account that made it, which may delete it without the key (:func:`delete_owned`).
 """
 
 from __future__ import annotations
@@ -24,7 +25,7 @@ from typing import Any
 import psycopg
 from psycopg.types.json import Jsonb
 
-__all__ = ["TTL", "Created", "create", "delete", "is_permalink_id", "read"]
+__all__ = ["TTL", "Created", "create", "delete", "delete_owned", "is_permalink_id", "read"]
 
 #: How long a permalink lives, counted from its creation (adr/0015 §13; Otto, 20.10.2026).
 TTL = timedelta(days=30)
@@ -47,17 +48,17 @@ def _hash(key: str) -> str:
     return hashlib.sha256(key.encode()).hexdigest()
 
 
-def create(conn: psycopg.Connection, body: dict[str, Any]) -> Created:
+def create(conn: psycopg.Connection, body: dict[str, Any], owner: str | None = None) -> Created:
     """Store ``body`` and return its identifier and the key that deletes it (shown nowhere else)."""
     permalink_id = secrets.token_urlsafe(16)
     delete_key = secrets.token_urlsafe(16)
     row = conn.execute(
         """
-        INSERT INTO public.earthx_permalink (permalink_id, body, delete_key_hash, expires_at)
-        VALUES (%s, %s, %s, clock_timestamp() + %s)
+        INSERT INTO public.earthx_permalink (permalink_id, body, delete_key_hash, expires_at, owner)
+        VALUES (%s, %s, %s, clock_timestamp() + %s, %s)
         RETURNING expires_at
         """,
-        (permalink_id, Jsonb(body), _hash(delete_key), TTL),
+        (permalink_id, Jsonb(body), _hash(delete_key), TTL, owner),
     ).fetchone()
     assert row is not None
     return Created(permalink_id, row[0], delete_key)
@@ -82,3 +83,14 @@ def delete(conn: psycopg.Connection, permalink_id: str, delete_key: str) -> bool
         return False
     conn.execute("DELETE FROM public.earthx_permalink WHERE permalink_id = %s", (permalink_id,))
     return True
+
+
+def delete_owned(conn: psycopg.Connection, permalink_id: str, owner: str) -> bool:
+    """Delete a permalink that has not expired, if ``owner`` made it; ``False`` for any other, as :func:`delete`."""
+    return (
+        conn.execute(
+            "DELETE FROM public.earthx_permalink WHERE permalink_id = %s AND owner = %s AND expires_at > clock_timestamp()",
+            (permalink_id, owner),
+        ).rowcount
+        == 1
+    )

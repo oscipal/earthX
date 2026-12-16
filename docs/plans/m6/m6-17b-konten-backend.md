@@ -249,6 +249,29 @@ PR 1: Ein Login-Vorgang (`identity.login`) gilt 10 min (`LOGIN_LIFETIME`); `take
 
 `backend/earthx/jobs/` (`submit.py`, `queue.py`, `permalinks.py`, `bundles.py`, `cleanup.py`, neu `limits.py`), Migration `052_job_owner.sql` (+ `down/`), `backend/earthx/api/processing_route.py`, `aoi_upload_route.py`, `account_route.py` (Export, Verbrauch in `GET /account`), `account_sweep.py` (Schritt 2 des Löschwegs), Proxy nach §4.4, Tests §5, `docs/betrieb.md` (Werte ändern), Nachträge.
 
+### 4.6 Umsetzung PR 2: Abweichungen und Annahmen
+
+Was beim Bau anders oder genauer wurde als oben; [A] = Annahme, Otto kann sie im Review kippen.
+
+| Punkt | Umsetzung |
+|---|---|
+| Proxy (§4.4) | Zwei Snippets `(access-locked)` und `(access-accounts)` im `Caddyfile` statt zweier Dateien `access-*.caddy`: kein neuer Mount für Server, Check und Probe. `import access-{$EARTHX_ACCESS:locked}`; ein anderer Wert lässt Caddy nicht starten („File to import not found“), `check.sh` prüft das mit `public`, `check-secrets.sh` lehnt ihn schon seit PR 1 ab. Unter `accounts` bleibt die Basic Auth vor `/account`-fremden Seiten (Karte, Katalog, Kacheln); offen sind nur `/health`, `/about/crawler`, `/processing`, `/aoi/upload` und `/auth/`. |
+| Port 587 (§4.4a) | **Entschieden (Otto, 16.12.2026, #552 Frage 1 = 1):** Die Regel gilt für alle Container in den Docker-Netzen, nicht nur für `api`. Die Firewall sieht nur Netz und Adresse, und die Adresse von `api` wechselt mit jedem Start. Kein anderer Dienst braucht 587; Keycloak hat seine eigene Kette (I13). Ein anderer Container erreicht zwar das Relay, kann aber ohne Zugangsdaten nichts darüber versenden (S25 liegt nur in `api`, S20 nur in `auth`); im Code begrenzt die Importregel `smtp-only-in-identity-mailer` SMTP auf `identity.mailer`. Ketten `EARTHX-SMTP` und `EARTHX-SMTP-BLOCKED` (Log `earthx-smtp-blocked:`), Nachführung mit `--relay` wie bei Keycloak. |
+| Login-Vorgänge (§4.4b) | `store.expire_logins` in jeder 5-Minuten-Runde (`sweep.logins`), nicht mehr in der Tagesrunde; Zählwert `logins` in der Logzeile der Runde. |
+| `earthx_job.counted` | Neue Spalte in Migration 052: ob der Job gegen die Grenzen eines Kontos zählt. Ein Operator-Job hat einen Eigentümer (er sieht ihn in seiner Liste), zählt aber nicht; so braucht `jobs` keine Rolle aus `identity`. |
+| Operator [A] | Ohne Kontingent: `earthx_run.owner` bleibt `NULL`, `counted` ist `false`, kein Eintrag in `earthx_egress`, keine Grenze für Permalinks; die Grenze je Host der Queue gilt weiter. `GET /account` zeigt `usage: null`. |
+| Grenzen [A] | Geprüft wird beim Starten (`execution`), nicht bei der Schätzung: `estimate` braucht nur Sitzung und bestätigte Adresse. Prüfung und neuer Job in einer Transaktion unter einer Sperre je Konto. Wartende Läufe zählen erst mit ihrer Rechenzeit, nicht vorab. Die Größe eines Ergebnisses kommt aus `result->>'bytes'`. Rechenzeit zählt am Tag von `finished_at`, sonst `started_at`, sonst `created_at`. |
+| Cache-Treffer | **Entschieden (Otto, 16.12.2026, #552 Frage 2 = 1):** Ein Treffer im Lauf-Cache wird nicht von der Prüfung ausgenommen. Er kostet keine Rechenzeit, wird bei aufgebrauchtem Kontingent aber abgelehnt wie jeder andere Auftrag: einfacher und vorhersehbar. |
+| `429` | Typ `urn:earthx:limit-reached`; der Text nennt den Grund und, wo bekannt, den Zeitpunkt („possible again from …“), dazu `Retry-After` in Sekunden. Ohne bekannten Zeitpunkt (wartende Jobs) kein `Retry-After`. |
+| Ausgang [A] | Gezählt wird beim Ausstellen eines Links (`303` für `result.tif`, `mask.tif`, `export.zip`) mit der Größe aus `files_meta`, sonst `result.bytes`; `recipe.json` und `methods.txt` zählen nicht. Die ZIP-Antworten (`result.zip`, Bundles) zählen die Bytes, die `api` sendet, je Anfrage auch bei einem Bereich. Wer dem Link folgt, ist egal: Es zählt beim Eigentümer des Jobs (A10 = 1). |
+| Fremde Jobs | `GET`, `/events`, `/results`, `DELETE`, `restore`: die `404` eines unbekannten Jobs, Wort für Wort gleich. Ein Job ohne Eigentümer ist nur für `operator` sichtbar, ein Job eines Kontos auch für `operator` nicht. |
+| Bundles | Unter `accounts` nur aus eigenen Jobs; ein fremder und ein unbekannter Job geben dieselbe `422` („every job of the list is one of your own“). Lesen über die Kennung wie bisher (A10). |
+| Permalinks | Unter `accounts` mit Sitzung; `DELETE` ohne `X-Delete-Key` mit der Sitzung des Eigentümers; ohne Schlüssel und ohne Sitzung `400` wie bisher; mit Schlüssel ohne Sitzung wie bisher. |
+| `GET /processing/jobs` | `limit` 1 bis 100 (sonst `400`), neueste zuerst, ohne gelöschte, verworfene und abgelaufene Jobs; ohne Stufe `accounts` `404`. |
+| Löschweg Schritt 2 | `owners.forget` auf dem Pool der Jobs, als `accounts.jobs_step` aus `api.main` und aus `python -m earthx.api.account_sweep`: wartende und laufende Läufe abbrechen, Jobs mit abgelaufener Frist löschen (der stündliche Aufräumer nimmt sie mit den Ergebnissen wie jeden gelöschten Job, NM4-27), Permalinks, Bundles und Ausgangszeilen des Kontos löschen, `owner` der Läufe leeren. Ein Ergebnis, an dem noch ein anderer Job hängt, bleibt für diesen. |
+| Export und `GET /account` | `usage` (je Zähler `used` und `limit`); im Export dazu `jobs`, `permalinks` und `bundles` mit Kennung und Zeiten, ohne Gebiet und ohne Rezept. |
+| Tests | `tests/earthx/api/test_processing_owner.py` statt `tests/integration/…`: Dort steht der Aufbau der Job-API mit echter Queue-Datenbank (`rig`). |
+
 ---
 
 ## 5. Tests
@@ -522,6 +545,33 @@ Write-Host 'Probe beendet: alles ok.'
 
 Vor „fertig“ laufen: die Tests der geänderten Module, `test_module_boundaries.py`, `test_release_workflow.py`, die Compose-Tests (`tests/compose/`), `ruff check backend`, `lint-imports --config .importlinter` (mit `PYTHONPATH=backend`), `shellcheck` 0.9.0 über geänderte Skripte; nie zwei Läufe gleichzeitig. Die volle Suite läuft in der CI.
 
+### 5.2 Prüflauf PR 2: Proxy mit beiden Stufen
+
+Die CI führt `deploy/proxy/check.sh` nicht aus. Lokal geprüft (ohne Docker, mit Caddy 2.11.9) liefen 111 Prüfungen ohne `FEHLER`; ein absichtlich zu weit geöffneter Pfad wurde erkannt. Auf Ottos Rechner im Wegwerf-Projekt `earthx-proxy-check` wie bei M6-04: Stufe `locked` wie bisher, ein anderer Wert (`public`) startet nicht, Stufe `accounts` lässt nur `/processing`, `/aoi/upload` und `/auth/` ohne Basic Auth durch. Die Firewall für Port 587 (§4.4a) prüft erst der Server (P8.15).
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 552 -Name m6-17b-proxy-stufen
+```
+
+<!-- local-check:m6-17b-proxy-stufen -->
+```powershell
+# M6-17b PR 2 (Plan 5.2): die Caddyfile des Branches mit Caddy gegen Stand-ins, beide Stufen von EARTHX_ACCESS.
+# Nur run --rm --no-deps im Wegwerf-Projekt earthx-proxy-check; kein Stack, keine Datenbank, nichts geht nach aussen.
+$previous = $ErrorActionPreference
+$ErrorActionPreference = 'Continue'
+$lines = & docker compose -f deploy/proxy/compose.check.yaml run --rm --no-deps check 2>&1 | ForEach-Object { "$_" }
+$code = $LASTEXITCODE
+$ErrorActionPreference = $previous
+$lines | Set-Content -Path (Join-Path $out 'proxy-check.txt') -Encoding UTF8
+$lines | Where-Object { $_ -match '^FEHLER ' -or $_ -match '^alles ok|Abweichung|EARTHX_ACCESS|accounts' } | ForEach-Object { Write-Host $_ }
+if ($code -ne 0) { throw "Pruefung des Proxys mit Exit $code; Einzelheiten in proxy-check.txt" }
+```
+<!-- /local-check -->
+
+Zurück: die Zeilen mit `FEHLER` (keine erwartet) und die letzte Zeile (`alles ok`).
+
+**Ergebnis (Otto, 16.12.2026, Stand `0df3726`):** keine Zeile mit `FEHLER`, die drei Prüfungen der Stufen ok (`locked`, ein anderer Wert startet nicht, `accounts`), letzte Zeile „alles ok“.
+
 ---
 
 ## 6. Go-Live-Schritte (neu in `docs/go-live.md`, P8)
@@ -670,3 +720,10 @@ Antwort je Frage mit der Nummer genügt („A1 = 1“). Empfehlung jeweils als e
 - Die Aktion `delete_credential` ist im Realm an (M6-17a). Die Kennungen und Namen der Passkeys liest `api` über die Admin-API (`GET /admin/realms/earthx/users/{sub}/credentials`) und baut je Passkey einen Link. Am echten Keycloak prüft es die Probe (§5.1, A11).
 
 **Quelle A9 — Blacklist:** SecLists, Tag `2026.2`, Commit `145f1f45ba7bc5fd6b3966d3a79bf95654deb20e` (derselbe wie die Liste aus M6-17a), Datei `Passwords/Common-Credentials/xato-net-10-million-passwords-1000000.txt`, 1 000 000 Zeilen, SHA-256 `424a3e03a17df0a2bc2b3ca749d81b04e79d59cb7aeec8876a5a3f308d0caf51` [M]. Die Daten sind die Sammlung von Mark Burnett, 2015 von ihm als gemeinfrei veröffentlicht („Today I Am Releasing Ten Million Passwords“, Medium) [O, Angabe Otto 08.12.2026]; nur Passwörter, keine Benutzernamen. SecLists selbst steht unter MIT (Lizenztext schon im Ordner). Eingebunden als `xato-net-1000000-min12.txt`: nur Zeilen mit mindestens 12 Zeichen, klein geschrieben, ohne Doppel, in der Reihenfolge der Quelle; 46 146 Zeilen, SHA-256 `463363d6be260dec0b2bb9cbad7a808811cfadc55436afb245312f3c336528a1` [M]; keine Zeile mit der Form einer E-Mail- oder Web-Adresse [M]. Die alte Liste `10k-most-common.txt` bleibt für einen Release liegen, weil der Realm auf dem Server sie nennt, bis der `kcadm`-Schritt (§6) die neue einträgt; danach entfernt ein späterer PR sie.
+
+## 9b. Antworten Ottos zu #552 (16.12.2026)
+
+| Nr. | Antwort | umgesetzt in |
+|---|---|---|
+| Frage 1 | 1: Kette `EARTHX-SMTP` für alle Container; ohne Zugangsdaten kein Versand über das Relay, der Code ist durch `smtp-only-in-identity-mailer` begrenzt | §4.6, `deploy/firewall/docker-user.sh` |
+| Frage 2 | 1: Cache-Treffer bei aufgebrauchtem Kontingent abgelehnt | §4.6, `jobs/limits.py` |

@@ -262,7 +262,9 @@ class TestWhatIsStored:
         for marker in (*self.FORBIDDEN, job_id, result_id):
             assert marker not in text, marker
         columns = [c[0] for c in rig.db.execute("SELECT * FROM public.earthx_permalink LIMIT 0").description or []]
-        assert columns == ["permalink_id", "body", "delete_key_hash", "created_at", "expires_at"]
+        # `owner` (M6-17b PR 2): the account under the stage `accounts`, empty without it.
+        assert columns == ["permalink_id", "body", "delete_key_hash", "created_at", "expires_at", "owner"]
+        assert rig.db.execute("SELECT owner FROM public.earthx_permalink").fetchone() == (None,)
 
     @pytest.mark.parametrize(
         "mutate",
