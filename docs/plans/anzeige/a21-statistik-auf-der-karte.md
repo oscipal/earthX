@@ -235,7 +235,10 @@ LEVELS = (
 )
 ONE_REGION = (r'^[^:]{2,80}, (m|st|gkst|gem|vgem|markt)\s*:', r'\((lkr|st|krfr\.? ?st)\)\s*:',
               r'\bin [a-z][a-z-]+( [a-z][a-z-]+)?$')
-STAND = re.compile(r'(gebietsstand|\bgs\b)\s*(ab\s*)?(\d{1,2}\.\d{1,2}\.)?(\d{4}|\d{2})\b')
+STAND = re.compile(r'(?:gebietsstand|\bgs\b)\W{0,3}(?:(?:ab|vom|zum|am)\s+)?(.{0,24})')
+STAND_DATE = re.compile(r'\d{1,2}\.\d{1,2}\.\s?(\d{4}|\d{2})(?![\d.])')
+STAND_YEAR = re.compile(r'(19\d{2}|20\d{2})(?![\d.])')
+STAND_DAY = re.compile(r'\d{1,2}\.\d{1,2}\.(?!\s?\d)')
 YEAR = re.compile(r'\b(19[5-9]\d|20[0-4]\d)\b')
 STAT_PUBLISHER = ('statist', 'it.nrw', 'information und technik', 'federal statistical office',
                   'office federal de la statistique', 'ufficio federale di statistica')
@@ -281,13 +284,23 @@ def shape_of(title):
 
 
 def stand_of(title):
-    found = STAND.search(plain(title))
+    text = plain(title)
+    found = STAND.search(text)
     if not found:
         return '-'
-    year = int(found.group(4))
-    if year < 100:
-        year += 1900 if year > 50 else 2000
-    return str(year)
+    rest = found.group(1)
+    date = STAND_DATE.match(rest)
+    if date:
+        year = int(date.group(1))
+        if year < 100:
+            year += 1900 if year > 50 else 2000
+        return str(year)
+    year = STAND_YEAR.match(rest)
+    if year:
+        return year.group(1)
+    if STAND_DAY.match(rest) or 'jeweilig' in text:
+        return 'annual'
+    return 'undated'
 
 
 def newest_year(title):
@@ -300,7 +313,7 @@ def newest_year(title):
 
 def form_of(href):
     text = str(href or '').lower()
-    if re.search(r'genesis|genonline|sequenz=', text):
+    if re.search(r'genesis|genonline|sequenz=|landesdatenbank', text):
         return 'genesis'
     if 'pxweb' in text or extension(href) == '.px':
         return 'pxweb'
