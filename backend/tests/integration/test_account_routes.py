@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import time
+from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
+from psycopg_pool import ConnectionPool
 
 from earthx.identity import sessions
 from earthx.identity.sessions import SessionCache
@@ -309,6 +311,38 @@ async def test_the_export_holds_the_account_and_no_credential_data(idp, require_
     ]
     assert [row["event"] for row in body["audit"]] == ["account_created", "login", "exported"]
     assert "credentialData" not in answer.text and "secret" not in answer.text and SUBJECT not in answer.text
+
+
+async def test_account_and_export_show_what_the_jobs_hold_for_the_account(idp, require_postgres_env) -> None:
+    """Usage beside its limits, and the permalinks, bundles and jobs by identifier and time (M6-17b PR 2, §4.3)."""
+    jobs = ConnectionPool(conninfo="", min_size=1, max_size=2, kwargs={"autocommit": True}, open=False)
+    jobs.open(wait=True)
+    try:
+        async with open_accounts(idp) as accounts:
+            app = app_with(accounts)
+            async with browser(app) as client:
+                await sign_in(client, idp)
+                without = (await client.get("/account")).json()
+                app.state.earthx_job_api = SimpleNamespace(pool=jobs)
+                account_id = (await rows(accounts, "SELECT account_id FROM identity.account"))[0][0]
+                with jobs.connection() as conn:
+                    conn.execute("TRUNCATE public.earthx_permalink, public.earthx_bundle, public.earthx_egress")
+                    conn.execute(
+                        "INSERT INTO public.earthx_permalink (permalink_id, body, delete_key_hash, expires_at, owner)"
+                        " VALUES ('P' || repeat('a', 21), '{}', '\\x00', now() + interval '1 day', %s)",
+                        (account_id,),
+                    )
+                    conn.execute("INSERT INTO public.earthx_egress (owner, bytes) VALUES (%s, 1234)", (account_id,))
+                me = (await client.get("/account")).json()
+                export = (await client.get("/account/export")).json()
+    finally:
+        jobs.close()
+    assert without["usage"] is None
+    assert me["usage"]["permalinks"] == {"used": 1, "limit": 50}
+    assert me["usage"]["egress_bytes_window"] == {"used": 1234, "limit": 50_000_000_000, "days": 30}
+    assert export["usage"] == me["usage"]
+    assert export["jobs"] == [] and export["bundles"] == []
+    assert [row["id"] for row in export["permalinks"]] == ["P" + "a" * 21]
 
 
 async def test_deleting_wants_json_and_a_fresh_sign_in(idp, require_postgres_env) -> None:

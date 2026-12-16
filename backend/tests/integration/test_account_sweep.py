@@ -6,8 +6,9 @@ import time
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from psycopg_pool import ConnectionPool
 
-from earthx.api.account_sweep import one_round
+from earthx.api.account_sweep import jobs_step, one_round
 from earthx.identity import sweep
 from earthx.identity.mailer import Mailer
 from earthx.identity.sessions import digest
@@ -165,6 +166,35 @@ async def test_an_unfinished_deletion_is_finished_by_the_next_round(idp, require
         counts = await sweep.daily(accounts)
         assert counts["idp_deleted_later"] == 1 and SUBJECT not in idp.users
         assert await rows(accounts, "SELECT idp_subject_pending FROM identity.deletion") == [(None,)]
+
+
+async def test_deleting_an_account_takes_what_it_holds_in_the_jobs(idp, require_postgres_env) -> None:
+    """Step 2 of §3.6 with the step `api.main` wires in: the account's permalinks and downloads go (M6-17b PR 2)."""
+    jobs = ConnectionPool(conninfo="", min_size=1, max_size=2, kwargs={"autocommit": True}, open=False)
+    jobs.open(wait=True)
+    try:
+        async with open_accounts(idp) as accounts, browser(app_with(accounts)) as client:
+            accounts.jobs_step = jobs_step(jobs)
+            await sign_in(client, idp)
+            account_id = (await rows(accounts, "SELECT account_id FROM identity.account"))[0][0]
+            with jobs.connection() as conn:
+                conn.execute("TRUNCATE public.earthx_permalink, public.earthx_egress")
+                for owner in (account_id, "account-of-another"):
+                    conn.execute(
+                        "INSERT INTO public.earthx_permalink (permalink_id, body, delete_key_hash, expires_at, owner)"
+                        " VALUES (md5(%s), '{}', '\\x00', now() + interval '1 day', %s)",
+                        (owner, owner),
+                    )
+                    conn.execute("INSERT INTO public.earthx_egress (owner, bytes) VALUES (%s, 1)", (owner,))
+            assert (await client.delete("/account", headers={"Content-Type": "application/json"})).status_code == 204
+            with jobs.connection() as conn:
+                left = conn.execute(
+                    "SELECT (SELECT array_agg(owner) FROM public.earthx_permalink),"
+                    " (SELECT array_agg(owner) FROM public.earthx_egress)"
+                ).fetchone()
+    finally:
+        jobs.close()
+    assert left == (["account-of-another"], ["account-of-another"])
 
 
 async def test_after_a_restore_the_deletion_list_is_played_again(idp, require_postgres_env) -> None:
