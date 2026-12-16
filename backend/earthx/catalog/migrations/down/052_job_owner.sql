@@ -8,5 +8,6 @@ ALTER TABLE public.earthx_bundle DROP COLUMN owner;
 ALTER TABLE public.earthx_permalink DROP COLUMN owner;
 ALTER TABLE public.earthx_run DROP COLUMN slot_seconds;
 ALTER TABLE public.earthx_run DROP COLUMN owner;
+ALTER TABLE public.earthx_job DROP COLUMN counted;
 ALTER TABLE public.earthx_job DROP COLUMN owner;
 DELETE FROM public.earthx_migrations WHERE version = '052';

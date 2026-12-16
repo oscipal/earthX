@@ -3,8 +3,10 @@
 -- `accounts` or while it is off. No foreign key into `identity`: another schema, another role, and `jobs` knows
 -- nothing of it. The tables stay those of `jobs`, which touches them only with SQL.
 
--- The account that placed the job: only it reads, deletes and lists the job under `accounts`.
+-- The account that placed the job: only it reads, deletes and lists the job under `accounts`. `counted`: whether the
+-- account has limits (false for an operator and without an owner), so its result links count against them.
 ALTER TABLE public.earthx_job ADD COLUMN owner text;
+ALTER TABLE public.earthx_job ADD COLUMN counted boolean NOT NULL DEFAULT false;
 CREATE INDEX earthx_job_owner_idx ON public.earthx_job (owner) WHERE owner IS NOT NULL;
 
 -- The account whose quota the run counts against, the one whose order created it (a job on a run of another account

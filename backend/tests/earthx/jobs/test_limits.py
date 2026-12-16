@@ -114,12 +114,12 @@ class TestSlotSeconds:
 class TestOwnerOfAnOrder:
     def test_the_job_names_its_account_and_a_new_run_counts_against_it(self, db: psycopg.Connection) -> None:
         job_id = submit(db, make_recipe(), owner=ALICE, counted=True)
-        assert job_status(db, job_id).owner == ALICE
+        assert (job_status(db, job_id).owner, job_status(db, job_id).counted) == (ALICE, True)
         assert db.execute("SELECT owner FROM public.earthx_run").fetchall() == [(ALICE,)]
 
     def test_an_operator_has_a_job_but_no_counted_run(self, db: psycopg.Connection) -> None:
         job_id = submit(db, make_recipe(), owner=ALICE, counted=False)
-        assert job_status(db, job_id).owner == ALICE
+        assert (job_status(db, job_id).owner, job_status(db, job_id).counted) == (ALICE, False)
         assert db.execute("SELECT owner FROM public.earthx_run").fetchall() == [(None,)]
 
     def test_a_job_on_the_run_of_another_account_costs_it_nothing(self, db: psycopg.Connection) -> None:
@@ -130,8 +130,8 @@ class TestOwnerOfAnOrder:
         assert limits.usage(db, BOB).waiting == 1 and limits.usage(db, ALICE).waiting == 1
 
     def test_without_accounts_nothing_changes(self, db: psycopg.Connection) -> None:
-        job_id = submit(db, make_recipe())
-        assert job_status(db, job_id).owner is None
+        job_id = submit(db, make_recipe(), counted=True)
+        assert (job_status(db, job_id).owner, job_status(db, job_id).counted) == (None, False)
         assert db.execute("SELECT owner, slot_seconds FROM public.earthx_run").fetchall() == [(None, 0)]
 
 

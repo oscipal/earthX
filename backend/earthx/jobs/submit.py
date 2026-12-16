@@ -109,6 +109,8 @@ class JobStatus:
     deleted_until: datetime | None = None
     #: The account that placed the job (M6-17b PR 2), ``None`` for one placed without accounts.
     owner: str | None = None
+    #: Whether that account has limits, so the job's result links count against them (an operator's do not).
+    counted: bool = False
 
 
 def _runtime_limit(recipe: Recipe, operators: OperatorRegistry) -> int:
@@ -187,7 +189,7 @@ def submit(
         )
         conn.execute(
             "INSERT INTO public.earthx_job (job_id, run_id, recipe_id, acquired_on, scene_aoi, aoi_provenance, "
-            "acquired_first_year, acquired_last_year, owner) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
+            "acquired_first_year, acquired_last_year, owner, counted) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
             (
                 job_id,
                 run_id,
@@ -197,6 +199,7 @@ def submit(
                 None if aoi_provenance is None else Jsonb(dict(aoi_provenance)),
                 *(acquired_years or (None, None)),
                 owner,
+                owner is not None and counted,
             ),
         )
         if created:
@@ -277,7 +280,7 @@ _STATUS_SQL = """
 SELECT j.job_id, j.recipe_id, j.dismissed, j.created_at,
        r.status, r.progress, r.started_at, r.finished_at, r.expires_at, r.error_kind, r.result_id, r.result,
        j.acquired_on, j.scene_aoi, j.aoi_provenance, j.acquired_first_year, j.acquired_last_year, j.deleted_until,
-       j.owner
+       j.owner, j.counted
 FROM public.earthx_job j
 JOIN public.earthx_run r ON r.run_id = j.run_id
 WHERE j.job_id = %s
@@ -305,6 +308,7 @@ def _status(row: tuple[Any, ...]) -> JobStatus:
         last_year,
         deleted_until,
         owner,
+        counted,
     ) = row
     if dismissed or deleted_until is not None:
         status = "dismissed"
@@ -327,6 +331,7 @@ def _status(row: tuple[Any, ...]) -> JobStatus:
         acquired_years=None if first_year is None else (first_year, last_year),
         deleted_until=deleted_until,
         owner=owner,
+        counted=counted,
     )
 
 
