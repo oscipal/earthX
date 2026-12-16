@@ -65,7 +65,8 @@ async def one_round(accounts: Accounts, *, daily: bool) -> dict[str, int] | None
         if not (await (await conn.execute("SELECT pg_try_advisory_lock(%s)", (LOCK_KEY,))).fetchone())[0]:
             return None
         try:
-            counts = await sweep.notices(accounts)
+            counts = await sweep.logins(accounts)
+            counts.update(await sweep.notices(accounts))
             if daily:
                 counts.update(await sweep.daily(accounts))
             return dict(counts)

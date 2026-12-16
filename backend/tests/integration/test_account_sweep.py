@@ -192,10 +192,33 @@ async def test_expired_rows_go(idp, require_postgres_env) -> None:
         await sign_in(client, idp)
         await client.get("/account/login")
         await rows(accounts, "UPDATE identity.session SET expires_at = now() RETURNING 1")
-        await rows(accounts, "UPDATE identity.login SET expires_at = now() RETURNING 1")
         await rows(accounts, "UPDATE identity.audit SET at = now() - interval '91 days' RETURNING 1")
         counts = await sweep.daily(accounts)
-        assert (counts["expired_sessions"], counts["expired_logins"], counts["expired_audit"]) == (1, 1, 2)
+        assert (counts["expired_sessions"], counts["expired_audit"]) == (1, 2)
+
+
+async def test_a_login_that_never_came_back_goes_in_the_next_short_round(idp, require_postgres_env, caplog) -> None:
+    """Plan §4.4b: not only once a day; a login still in its 10 minutes stays."""
+    async with open_accounts(idp) as accounts, browser(app_with(accounts)) as client:
+        await client.get("/account/login")
+        await client.get("/account/login")
+        await rows(accounts, "UPDATE identity.login SET expires_at = now() WHERE ctid IN"
+                   " (SELECT ctid FROM identity.login LIMIT 1) RETURNING 1")
+        caplog.set_level("INFO", logger="earthx.identity.sweep")
+        assert await one_round(accounts, daily=False) == {"expired_logins": 1}
+        assert len(await rows(accounts, "SELECT 1 FROM identity.login WHERE expires_at > now()")) == 1
+        assert await rows(accounts, "SELECT 1 FROM identity.login WHERE expires_at <= now()") == []
+        assert await one_round(accounts, daily=False) == {}
+    lines = [record for record in caplog.records if record.getMessage() == "expired logins"]
+    assert [line.counts for line in lines] == [{"expired_logins": 1}]
+
+
+async def test_the_daily_part_leaves_logins_to_the_short_round(idp, require_postgres_env) -> None:
+    async with open_accounts(idp) as accounts, browser(app_with(accounts)) as client:
+        await client.get("/account/login")
+        await rows(accounts, "UPDATE identity.login SET expires_at = now() RETURNING 1")
+        assert "expired_logins" not in await sweep.daily(accounts)
+        assert (await one_round(accounts, daily=True))["expired_logins"] == 1
 
 
 async def test_the_previous_address_hears_of_a_change_once(idp, relay, require_postgres_env) -> None:
