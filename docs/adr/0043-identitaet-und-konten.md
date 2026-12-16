@@ -621,6 +621,22 @@ Gebaut in M6-17a (= PR 0 aus §10; Plan `docs/plans/m6/m6-17a-idp-betrieb.md`, A
 - **Vorgabe Otto 05.12.2026:** vor `UPDATE_EMAIL` immer eine neue Anmeldung (`max_auth_age` `0` der Aktion); die Adresse wird bei Registrierung und Änderung zweimal eingegeben, verglichen im Browser durch ein Skript des Themes `earthx` (keine Erweiterung, kein Inline-Skript). Zweck des zweiten Felds ist Schutz vor Tippfehlern; die Sicherheit tragen Passwort und Bestätigungsmail. Antworten 07.12.2026 (M6-17a §7a): F13 = 1, die neue Anmeldung geht mit Passwort oder Passkey; F14 = 1, den Hinweis an die alte Adresse (in Keycloak 26.8.2 ohne Java nicht vorhanden) schickt mit M6-17b die App. Der Mailversand der App ist ein neuer ausgehender Weg und braucht vorher Ottos Freigabe in `KLAERUNGEN.md` B8; M6-17b legt ihn als Frage mit Optionen vor und baut ihn nicht ohne Freigabe.
 - **CSP der Seiten unter `/auth/` (F10 = 1, zu T17):** eine eigene CSP am Proxy statt der allgemeinen, weil keycloak.v2 Inline-Skripte und -Handler hat: Hashes der festen Teile, `'unsafe-hashes'` für die festen Handler, ein überschriebenes `template.ftl` für das Skript mit Wert je Sitzung. Die Frist aus T17 bleibt: erzwungen spätestens vor Stufe 3, mit M5-45 oder M6-18, was zuerst kommt; keine Voraussetzung für Stufe 2.
 
+## 13b. Nachtrag M6-17b PR 1 (08.12.2026)
+
+Gebaut in M6-17b PR 1 (Plan `docs/plans/m6/m6-17b-konten-backend.md`, Antworten Ottos A1–A14 vom 08.12.2026). Abweichungen von §7 und §10 und Präzisierungen:
+
+- **JOSE (A2 = 1):** `PyJWT[crypto]` im Lock; nur `RS256`, Schlüssel nach `kid` aus dem internen `certs`-Endpunkt, `iss`, `aud`, `azp`, `nonce`, `exp`, `iat` und `auth_time` geprüft, danach verworfen.
+- **Stufen (A3 = 1 mit Einschränkung):** `EARTHX_ACCESS` kennt `locked` und `accounts`; `public` baut M6-12 Teil B und startet erst mit gesetzten Rechtstexten. Der Schalter am Proxy kommt mit PR 2.
+- **Datenbank (A5 = 1):** Schema `identity` in der Datenbank der Plattform, eigene Rolle `earthx_identity`, Passwort aus S24 bei jedem Release (`deploy/identity/db.sh`).
+- **Rolle `operator` (A6 = 1):** nur mit Eintrag in `EARTHX_OPERATORS` und Realm-Rolle im `id_token` (Claim `earthx_roles`).
+- **Konto-Konsole (A7 = 1):** nicht verlinkt, am Proxy `404`; Passwort, Adresse und Passkeys über `kc_action` (`delete_credential:<Kennung>` für das Entfernen eines Passkeys).
+- **Mail der App (A8 = 1, I15):** `identity.mailer` schickt den Hinweis an die alte Adresse nach `UPDATE_EMAIL` (Keycloak speichert dafür nur dieses Ereignis, 7 Tage) und die Vorwarnung 30 Tage vor dem Löschen ruhender Konten; ohne eigenen Zugang am Relay keine Mail und keine Löschung ruhender Konten.
+- **Blacklist (A9 = 1):** `xato-net-1000000-min12.txt` aus SecLists (Sammlung von Mark Burnett, gemeinfrei), 46 146 Zeilen ab 12 Zeichen.
+- **Löschliste (A12 = 1):** in `identity.deletion` als Hash der `sub`; die tägliche Runde löscht danach erneut, auch nach einer Wiederherstellung; dazu ein Schritt im Handbuch (`docs/betrieb.md` §12.4).
+- **Abmelden (A13 = 1):** `api` beendet die Sitzung beim IdP über die Admin-API (`sid` aus dem `id_token`), ohne Tokens zu speichern.
+- **Listen (A14 = 1):** `EARTHX_ACCOUNTS` und `EARTHX_OPERATORS` nennen die `sub` von Keycloak.
+- **Fangwerte:** Tests der App mit Fangwerten für Sitzung, Konto, `sub` und E-Mail; die Logs von Keycloak prüft eine Probe auf Ottos Rechner (A11, Plan §5.1).
+
 ## 14. Quellen
 
 **Im Repo (P, 03.12.2026):** wie unter „Grundlage“.

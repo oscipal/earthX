@@ -21,7 +21,7 @@
   "minimumQuickLoginWaitSeconds": 60,
   "maxFailureWaitSeconds": 900,
   "maxDeltaTimeSeconds": 43200,
-  "passwordPolicy": "length(12) and notUsername and notEmail and passwordBlacklist(10k-most-common.txt) and hashAlgorithm(argon2)",
+  "passwordPolicy": "length(12) and notUsername and notEmail and passwordBlacklist(xato-net-1000000-min12.txt) and hashAlgorithm(argon2)",
   "ssoSessionIdleTimeout": 1800,
   "ssoSessionMaxLifespan": 36000,
   "accessTokenLifespan": 300,
@@ -30,7 +30,11 @@
     "actionTokenGeneratedByUserLifespan.verify-email": "86400",
     "actionTokenGeneratedByUserLifespan.reset-credentials": "1800"
   },
-  "eventsEnabled": false,
+  "eventsEnabled": true,
+  "enabledEventTypes": [
+    "UPDATE_EMAIL"
+  ],
+  "eventsExpiration": 604800,
   "adminEventsEnabled": false,
   "adminEventsDetailsEnabled": false,
   "eventsListeners": [],
@@ -84,7 +88,24 @@
       "attributes": {
         "pkce.code.challenge.method": "S256",
         "post.logout.redirect.uris": "https://${EARTHX_DOMAIN}/"
-      }
+      },
+      "protocolMappers": [
+        {
+          "name": "earthx roles",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "consentRequired": false,
+          "config": {
+            "claim.name": "earthx_roles",
+            "jsonType.label": "String",
+            "multivalued": "true",
+            "id.token.claim": "true",
+            "access.token.claim": "false",
+            "userinfo.token.claim": "false",
+            "introspection.token.claim": "false"
+          }
+        }
+      ]
     },
     {
       "clientId": "earthx-admin-api",
@@ -109,7 +130,8 @@
       "clientRoles": {
         "realm-management": [
           "manage-users",
-          "view-users"
+          "view-users",
+          "view-events"
         ]
       }
     }
