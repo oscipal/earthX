@@ -181,6 +181,12 @@ elif name == "harvest-cycle summary" and scenario.get("new", True):
     (folder / "lauf.md").write_text("run\n")
     (run_dir / "pr-body.md").write_text("body\n")
     (run_dir / "ergebnis.txt").write_text("1 Quelle veroeffentlicht.\n")
+if scenario.get("stop_at") == name:
+    # The immediate stop, set while this step runs (M6-31): the step ends with its code, 76 when the stop ended it.
+    pathlib.Path(os.environ["EARTHX_HARVEST_STOP"]).touch()
+    if scenario.get("stop_code"):
+        print("stopped: sources are stopped on this server (earthx-harvest status)")
+        sys.exit(scenario["stop_code"])
 failure = scenario.get("fail", {}).get(name if name in scenario.get("fail", {}) else f"{service} {' '.join(words)}")
 if failure:
     print(failure.get("say", "failed"))
@@ -307,6 +313,7 @@ class Run:
             "EARTHX_GITHUB_API": "https://api.invalid",
             "EARTHX_HARVEST_APP_KEY": str(self.tmp / "secrets" / "github-app" / "private_key.pem"),
             "EARTHX_HARVEST_CHECK_INTERVAL": "0",
+            "EARTHX_HARVEST_STOP": str(self.tmp / "stopp" / "harvest"),
         }
 
     def __call__(self, *args: str, **scenario: object) -> subprocess.CompletedProcess[str]:
@@ -417,6 +424,7 @@ def run(tmp_path: Path, app_key: Path) -> Iterator[Run]:
     (tmp_path / "home").mkdir()
     out = tmp_path / "ausgaben"
     out.mkdir()
+    (tmp_path / "stopp").mkdir()
     lock = tmp_path / "earthx.lock"
     lock.touch()
     bin_dir = tmp_path / "bin"
@@ -923,6 +931,69 @@ def test_a_stop_by_systemd_ends_the_run_without_a_new_container(run: Run) -> Non
     assert "FEHLER in Linkpruefung: Abbruch durch ein Signal" in out
     assert run.steps()[-1] == "harvest-linkcheck"  # no summary after the stop
     assert run.heartbeats()[-1].startswith("harvest fail --body")
+
+
+# --- the immediate stop (M6-31, F2 = 1) ------------------------------------------------------------------------------
+
+
+def _stopped(run: Run, result: subprocess.CompletedProcess[str], step: str) -> None:
+    """A run the stop ended: exit 5, GESTOPPT, no push and no pull request, a failed heartbeat, a clean clone."""
+    assert result.returncode == 5, result.stdout
+    assert f"GESTOPPT: Sofortstopp gesetzt, Lauf in {step} beendet (earthx-harvest status)." in result.stdout
+    assert git(run.origin, "branch", "--format=%(refname:short)").splitlines() == ["main"]
+    assert run.requests("POST", "/pulls") == [] and run.requests("PUT", "/merge") == []
+    beats = run.heartbeats()
+    assert beats[0].split("\t")[0] == "harvest start"
+    assert beats[-1].startswith("harvest fail --body") and f"GESTOPPT in {step}" in beats[-1]
+    assert run.git("status", "--porcelain") == ""
+    assert not (run.run_dirs()[0] / "fertig").exists()
+
+
+@pytest.mark.parametrize("entry", ["file", "dangling-link"])
+def test_a_stop_set_before_the_run_starts_no_step(run: Run, entry: str) -> None:
+    stop = run.tmp / "stopp" / "harvest"
+    if entry == "file":
+        stop.touch()
+    else:
+        stop.symlink_to(run.tmp / "nowhere")
+    result = run()
+    _stopped(run, result, "Pruefen")
+    assert run.steps() == []
+
+
+def test_a_step_the_stop_ended_ends_the_run_and_starts_no_other(run: Run) -> None:
+    result = run(stop_at="harvest", stop_code=76)
+    _stopped(run, result, "Ernten")
+    assert run.steps()[-1] == "harvest" and run.steps().count("harvest") == 1
+
+
+def test_a_stop_set_while_a_step_ran_well_starts_no_next_step(run: Run) -> None:
+    result = run(stop_at="harvest-spellings", new_spelling=True)
+    _stopped(run, result, "Lizenzen")
+    assert run.steps()[-1] == "harvest-spellings"
+    # The spelling the step wrote went with the reset; the next run makes it anew.
+    assert "cc-by-4.0" not in (run.clone / "backend/catalog/licenses/spellings.yaml").read_text()
+
+
+def test_a_stop_before_the_commits_pushes_nothing(run: Run) -> None:
+    result = run(stop_at="harvest-cycle summary")
+    _stopped(run, result, "Laufdateien")
+    assert not (run.clone / "docs/harvest/laeufe" / run.scenario["day"]).exists()
+
+
+def test_a_lifted_stop_lets_the_next_run_go(run: Run) -> None:
+    assert run(stop_at="harvest-tick").returncode == 5
+    (run.tmp / "stopp" / "harvest").unlink()
+    assert run().returncode == 0
+
+
+def test_the_unit_counts_a_stop_as_a_finding_and_the_codes_match_the_backend() -> None:
+    from earthx.discovery.source_gateway import EXIT_STOPPED
+
+    assert re.search(r"^SuccessExitStatus=4 5$", SERVICE.read_text(encoding="utf-8"), re.MULTILINE)
+    code = SCRIPT.read_text(encoding="utf-8")
+    assert f"STOPPED_CODE={EXIT_STOPPED}\n" in code
+    assert "STOP_FILE=${EARTHX_HARVEST_STOP:-/var/lib/earthx/stopp/harvest}" in code
 
 
 def test_a_failing_compose_is_not_reported_as_a_stopped_postgres(run: Run) -> None:
