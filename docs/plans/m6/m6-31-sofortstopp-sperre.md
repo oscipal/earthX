@@ -1,6 +1,6 @@
 # M6-31 — Sofortstopp und Sperre eines Hosts oder Netzes
 
-**Stand:** 16.12.2026, **Fassung 2: Antworten Ottos (§6a), im Bau.** Fassung 1 war der Plan mit den Fragen (§6).
+**Stand:** 16.12.2026, **Fassung 3: gebaut** nach den Antworten Ottos (§6a), Abweichungen in §6b. Fassung 1 war der Plan mit den Fragen (§6), Fassung 2 nahm die Antworten auf.
 **Aufgabe:** M6-31, Auftrag Otto vom 16.12.2026 (Antwort F2 in `docs/plans/m6/m6-29-harvest-ohne-scan.md` §7a). **Stufe B**, ein Draft-PR auf einem `claude/`-Branch ([#555](https://github.com/oscipal/earthX/pull/555)); Vorschlag V8 aus M6-29 §4.
 
 **Grundlage:** `docs/plans/m6/m6-29-harvest-ohne-scan.md` §1.1, §1.2, §4 (V8), §5, §7a (F5 = 1); `docs/betrieb.md` §11, §13, §14, §16; `docs/plans/m6/m6-11-ausgehende-ip.md` §9 (Zeile „Ein Schalter, der einen Host sofort von allen Abrufen ausnimmt“); Firewall-Ketten aus M6-17a (`EARTHX-AUTH`) und M6-17b (`EARTHX-SMTP`) mit ihren Tests; `docs/go-live.md` P6; `docs/lokale-pruefung.md`. Code gelesen [P]: `backend/earthx/gateway/` (`client.py`, `policy.py`, `checks.py`, `errors.py`, `__init__.py`), `backend/earthx/discovery/source_gateway.py` und seine Aufrufer (`harvest.py`, `health.py`, `materialize.py`, `linkcheck.py`, `display_run.py`, `propose.py`, `registers.py`), `backend/earthx/discovery/main.py` (Takt des `harvester`), `backend/earthx/catalog/hosts.py`, `backend/catalog/hosts.yaml`, `backend/catalog/blocked.yaml`, `backend/Dockerfile`, `compose.prod.yaml`, `deploy/harvest-cycle.sh`, `deploy/firewall/docker-user.sh`, `deploy/systemd/earthx-{docker-user,auth-egress,harvest}.*`, `deploy/monitoring/watch.sh`, `deploy/setup.sh`, `backend/tests/test_deploy_setup.py`.
@@ -129,7 +129,7 @@ Laufen lasse ich die Tests der geänderten Module (`gateway`, `discovery`, `cata
 | 2 | Aus einem Container (`dc run --rm --no-deps --entrypoint python harvest -c …` mit `socket.create_connection(('192.0.2.1', 443), 5)`) | sofort abgewiesen (unter 1 s), nicht erst nach 5 s; Zeile `earthx-netblock:` im Journal des Kernels |
 | 3 | `sudo systemctl restart docker`, dann Schritt 1 | Kette wieder da |
 | 4 | `sudo earthx-block remove 192.0.2.0/24`; Schritt 2 | Timeout nach 5 s (Netz nicht mehr abgewiesen) |
-| 5 | `sudo earthx-harvest stop`; `sudo -u earthx earthx-watch --dry-run`; `sudo systemctl start earthx-harvest.service` | Wächter `WARNING harvest: Sofortstopp gesetzt …`; Lauf endet mit `GESTOPPT`, Unit nicht `failed` |
+| 5 | `sudo earthx-harvest stop`; `sudo -u earthx earthx-watch --dry-run`; `sudo systemctl start earthx-harvest.service` | Wächter `WARNING   harvest: immediate stop set since …`; Lauf endet mit `GESTOPPT: Sofortstopp gesetzt, Lauf in Pruefen beendet …`, Unit nicht `failed` |
 | 6 | `sudo earthx-harvest resume`; Wächter | keine Warnung mehr |
 
 Vor P6.5 (Schlüssel der App): Ohne S8 überspringt systemd den Lauf; Schritt 5 dann mit `sudo -u earthx /srv/earthx/betrieb/deploy/harvest-cycle.sh` von Hand, der vor der Prüfung der App am Schalter endet. Kein Prüflauf für Otto lokal: Der Schalter wirkt nur mit dem Mount von `compose.prod.yaml`, die Kette nur unter Linux; die Logik decken die Tests.
@@ -164,6 +164,17 @@ Vor P6.5 (Schlüssel der App): Ohne S8 überspringt systemd den Lauf; Schritt 5 
 - **F4 = 1, mit Auflage:** nur IPv4, solange die Docker-Netze in `compose.prod.yaml` ohne IPv6 sind; ein Test hält das (§2.3).
 - **`SourcesStopped` als `BaseException`:** angenommen. Ausdrücklich getestet werden die Wege über `asyncio.gather` und `asyncio.TaskGroup` und die Stellen mit `except Exception` in `discovery`: Der Stopp kommt durch, nichts wird als Fehler eines Hosts gebucht.
 - **Umfang über 400 Zeilen:** angenommen, Begründung im PR-Text.
+
+## 6b. Abweichungen beim Bau
+
+- **Go-Live:** der Schritt aus §5 steht als **P6.5a** in `docs/go-live.md` (nach dem Schlüssel, vor dem ersten Lauf), dazu eine Zeile in §3 „Offene Prüfpunkte“.
+- **Wächter:** Die Zeilen sind englisch wie alle Befunde des Wächters: `harvest: immediate stop set since <Tag> (earthx-harvest resume)`, `netblock: <n> network(s) blocked`, `netblock: <n> line(s) of the list not applied (earthx-block list)`, `netblock: no status of the chain; <n> network(s) listed (earthx-docker-user)`. `docs/betrieb.md` §13 führt sie.
+- **Letzte Zeile des Laufs:** `GESTOPPT: Sofortstopp gesetzt, Lauf in <Schritt> beendet (earthx-harvest status).`; der Schritt steht drin, wie bei `FEHLER in <Schritt>`. `harvest-cycle.sh` prüft den Schalter auch nach jedem Schritt; `lines` läuft in einer Befehlsersetzung, dort prüfen die Aufrufer davor. `finish` prüft nicht mehr.
+- **Ernte:** Keine neue Markierung, keine Migration. Ein Lauf, den der Stopp beendet, endet mit `finish_run` wie ein Abbruch: Status `interrupted`, wenn der Lauf schon einen Durchgang hatte, sonst `failed`, beides mit `stop_reason = upstream` aus der vorhandenen Liste; der nächste Lauf setzt fort.
+- **`robots.txt`:** Leitet `robots.txt` eines Hosts auf einen gesperrten Host um, ruht der Host (`HostResting`), statt dass die Sperre des anderen Hosts gemeldet wird.
+- **`earthx-block add` ohne Kette** (Docker läuft nicht): Die Zeile steht danach in der Datei, der Befehl endet mit Exit 1 und sagt, dass die Kette erst mit dem nächsten Start von Docker folgt.
+- **IPv6-Test:** Das Netz `edge` hat IPv6, nur der `proxy` hängt daran; er ruft keine Quelle ab. Der Test lässt genau das zu und wird rot, sobald ein anderer Dienst an ein IPv6-Netz kommt, das Netz `default` IPv6 bekommt oder `setup.sh` IPv6 in den Vorgaben des Daemons setzt.
+- **Nicht vom Schalter erfasst:** Werkzeuge, die Otto von Hand startet (`measure-tiles`, `bev-probe`, `meteoswiss-probe`), haben keinen Mount; sie laufen nur auf Ottos Aufruf. Die Netzsperre gilt auch für sie.
 
 ## 7. Log-Zeile
 
