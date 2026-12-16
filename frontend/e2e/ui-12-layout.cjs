@@ -135,6 +135,7 @@ async function run(browser, theme, size) {
     if (url.pathname.includes('/statistics')) return json(VISUAL);
     if (url.pathname.includes('/tiles/')) return route.fulfill({ status: 200, contentType: 'image/png', body: PNG });
     if (url.pathname.endsWith('/catalogue/categories')) return json({ categories: [{ id: 'water', title: 'Water' }] });
+    if (url.pathname.endsWith('/catalogue/display')) return json({ wms: true });
     if (url.pathname.endsWith('/stac/collections')) return json({ collections: [], links: [] });
     return json({ detail: 'not made up' }, 404);
   });
