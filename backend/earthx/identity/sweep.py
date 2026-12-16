@@ -1,6 +1,7 @@
-"""The upkeep of the accounts (plan §3.7; adr/0043 §7.1, §7.3; M6-17a §8): once a day, and the notice to the previous
-address every few minutes (F14, I15). Each part counts what it did and what failed; a failure at the IdP or the relay
-stops neither the part nor the round. The lines carry numbers only.
+"""The upkeep of the accounts (plan §3.7; adr/0043 §7.1, §7.3; M6-17a §8): once a day, and every few minutes the
+notice to the previous address (F14, I15) and the end of logins that never came back (plan §4.4b). Each part counts
+what it did and what failed; a failure at the IdP or the relay stops neither the part nor the round. The lines carry
+numbers only.
 """
 
 from __future__ import annotations
@@ -100,6 +101,15 @@ async def _dormant(
         await accounts.admin.delete_user(user.subject)
         done = True
     counts["dormant_deleted" if done else "idp_failed"] += 1
+
+
+async def logins(accounts: Accounts) -> Counter[str]:
+    """Logins that were started and never finished go within one round of their end (plan §4.4b)."""
+    async with accounts.pool.connection() as conn:
+        counts = Counter({"expired_logins": await store.expire_logins(conn)})
+    if counts["expired_logins"]:
+        LOGGER.info("expired logins", extra={"counts": dict(counts)})
+    return +counts
 
 
 async def notices(accounts: Accounts, now: datetime | None = None) -> Counter[str]:

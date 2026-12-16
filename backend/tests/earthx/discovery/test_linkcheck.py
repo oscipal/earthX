@@ -198,13 +198,15 @@ def public(host: str, port: int) -> tuple[str, ...]:
 
 
 def opener(handler: Callable[[httpx.Request], httpx.Response], policies: list[Policy]):  # type: ignore[no-untyped-def]
-    async def nosleep(_: float) -> None:
-        return None
+    now = [0.0]
+
+    async def nosleep(seconds: float) -> None:
+        now[0] += seconds  # time moves only by what the gateway waits: a grouped host's turns are then free at once
 
     @asynccontextmanager
     async def open_gateway(policy: Policy) -> AsyncIterator[Gateway]:
         policies.append(policy)
-        async with Gateway(policy, transport=httpx.MockTransport(handler), resolve=public, sleep=nosleep) as gateway:
+        async with Gateway(policy, transport=httpx.MockTransport(handler), resolve=public, sleep=nosleep, clock=lambda: now[0]) as gateway:
             yield gateway
 
     return open_gateway
