@@ -11,10 +11,11 @@ import { useBandPositions } from '../bandPositions';
 import { STEP_DWELL_MS } from '../playback';
 import CSS from '../index.css?raw';
 import type { MapLayer } from '../layers';
-import { useAppStore } from '../store';
+import { useAppStore, viewImagesOf } from '../store';
 import type { StacItem } from '../types';
 import { selectionBlockModeOf } from '../selectionBlockMode';
 import SelectionBlock from './SelectionBlock';
+import { REMOVE_ALL_FROM_LAYERS, REMOVE_FROM_LAYERS } from './ViewActions';
 import { tipOf } from '../fixtures/tips';
 
 declare global {
@@ -394,6 +395,42 @@ describe('with a view of the search open', () => {
     render(false, true, true);
     expect(labels()).toEqual(ALL);
     expect(container.querySelector('.time-slider')).toBeNull();
+  });
+
+  // Otto, 10.12.2026: an image in the layers turns "Add to layers" green with a tick; a second press takes it out again.
+  it('shows "Add to layers" pressed while the layer of the image shown is there, and "Add all to layers" when all are', () => {
+    useAppStore.setState({ focusMode: true, cropToAoi: true });
+    twoImages();
+    const [first, second] = viewImagesOf(state());
+    const add = vi.fn();
+    const addAll = vi.fn();
+    useAppStore.setState({ addCurrentToLayers: add, addAllToLayers: addAll, shownImage: first.key, viewPins: { [first.key]: 'L1' }, layers: [{ id: 'L1' } as unknown as MapLayer] });
+    render(false, true, true);
+    const button = (name: string) => [...container.querySelectorAll<HTMLButtonElement>('.view-actions button')].find((b) => b.textContent === name)!;
+    expect(button('Add to layers').classList.contains('done')).toBe(true);
+    expect(button('Add to layers').getAttribute('aria-pressed')).toBe('true');
+    expect(button('Add to layers').disabled).toBe(false);
+    expect(button('Add to layers').querySelector('.lucide-check')).not.toBeNull();
+    expect(tipOf(button('Add to layers'))).toBe(REMOVE_FROM_LAYERS);
+    act(() => button('Add to layers').click());
+    expect(add).toHaveBeenCalledTimes(1);
+    expect(button('Add all to layers').getAttribute('aria-pressed')).toBe('false');
+    act(() => useAppStore.setState({ viewPins: { [first.key]: 'L1', [second.key]: 'L2' }, layers: [{ id: 'L2' }, { id: 'L1' }] as unknown as MapLayer[] }));
+    expect(button('Add all to layers').classList.contains('done')).toBe(true);
+    expect(tipOf(button('Add all to layers'))).toBe(REMOVE_ALL_FROM_LAYERS);
+    act(() => button('Add all to layers').click());
+    expect(addAll).toHaveBeenCalledTimes(1);
+    // The layer is gone: the plus again.
+    act(() => useAppStore.setState({ layers: [{ id: 'L2' } as unknown as MapLayer] }));
+    expect(button('Add to layers').classList.contains('done')).toBe(false);
+    expect(button('Add to layers').getAttribute('aria-pressed')).toBe('false');
+    expect(button('Add to layers').querySelector('.lucide-plus')).not.toBeNull();
+  });
+
+  it('draws a pressed "Add to layers" green, also under the pointer', () => {
+    const rule = CSS.match(/\.btn\.done\[aria-pressed='true'\],\s*\.btn\.done\[aria-pressed='true'\]:hover:not\(:disabled\) \{([^}]*)\}/u)?.[1] ?? '';
+    expect(rule).toMatch(/color: var\(--success\);/u);
+    expect(rule).toMatch(/border-color: var\(--success\);/u);
   });
 
   it('has no "Download full scene" in a view cut to the AOI: hidden, not locked', () => {

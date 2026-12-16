@@ -216,14 +216,15 @@ describe('indices that look alike', () => {
     }
   });
 
-  it('keep the layer of the view savable: another index of the same range is something to keep for it', () => {
+  // Otto, 10.12.2026: what is applied goes into the layer "Add to layers" made of the image (before, only "Save" put it there).
+  it('go into the layer of the view: another index of the same range is a change of it', () => {
     // One image of one scene, so that the layer is the picture of the whole view.
     const [scene] = state().items;
     useAppStore.setState({ items: [scene], groups: [{ key: ['a'], label: 'a', items: [scene] }], downloaded: { a1: info('a1') }, selectedIds: ['a1'] });
     apply('NDVI');
     state().addCurrentToLayers();
     apply('NBR');
-    expect(state().layers[0].restore.appliedRender).toEqual(NDVI);
+    expect(state().layers[0].restore.appliedRender).toEqual(NBR);
     state().saveViewLook();
     expect(state().layers[0].restore.appliedRender).toEqual(NBR);
   });

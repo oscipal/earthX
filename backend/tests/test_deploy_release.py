@@ -75,7 +75,7 @@ def step():
         return "up-long" if "api" in rest else "up-postgres"
     if command == "exec":
         if rest[-2:] == ["bash", "-s"]:
-            return "auth-db"
+            return "identity-db" if "identity db" in sys.stdin.read() else "auth-db"
         script = " ".join(rest)
         if "pg_dump" in script:
             return "dump-keycloak" if script.endswith(" keycloak") else "dump"
@@ -118,6 +118,8 @@ if name == "dump-keycloak":
     sys.exit(1 if scenario.get("auth_dump_fail") else 0)
 if name == "auth-exists":
     print(scenario.get("keycloak_db", 1))
+if name in scenario.get("script_fail", []):
+    sys.exit(1)
 if name.startswith("run-") and name[4:] in scenario.get("run_fail", []):
     sys.exit(1)
 '''
@@ -1100,6 +1102,36 @@ def test_a_release_before_keycloak_neither_pulls_nor_prepares_nor_starts_it(rele
     assert release.run("rollback", ssh=True).returncode == 0
     swaps = [c for c in release.calls() if c["step"] == "up-long"]
     assert [_long_running_of_the_swap(c) for c in swaps] == [["postgres", "api", "tiler", "worker", "harvester", "proxy"]]
+
+
+# --- identity (M6-17b) -----------------------------------------------------------------------------------------------
+
+IDENTITY_DB = {"deploy/identity/db.sh": "# identity db\nexit 0\n"}
+
+
+def test_identity_gets_its_login_after_keycloak_and_before_the_migrations(release: Release) -> None:
+    release.commits["with"] = _commit(release.origin, "with identity", IDENTITY_DB)
+    result = release.deploy("with", "one")
+    assert result.returncode == 0, result.stdout
+    steps = release.steps()
+    assert steps.index("auth-db") < steps.index("identity-db") < steps.index("run-pgstac-migrate")
+    assert steps.count("identity-db") == 1
+    call = next(c for c in release.calls() if c["step"] == "identity-db")
+    assert call["args"][-5:] == ["exec", "-T", "postgres", "bash", "-s"]
+
+
+def test_a_failed_login_of_identity_stops_the_release_before_the_swap(release: Release) -> None:
+    release.commits["with"] = _commit(release.origin, "with identity", IDENTITY_DB)
+    release.scenario(script_fail=["identity-db"])
+    result = release.deploy("with", "one")
+    assert result.returncode == 1
+    assert "the role of identity failed (last.log)" in result.stdout
+    assert "run-pgstac-migrate" not in release.steps() and "up-long" not in release.steps()
+
+
+def test_a_release_before_identity_leaves_its_role_alone(release: Release) -> None:
+    assert release.deploy("c1", "one").returncode == 0
+    assert "identity-db" not in release.steps()
 
 
 def test_keycloak_waits_for_its_firewall(release: Release) -> None:

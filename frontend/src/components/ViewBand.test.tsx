@@ -607,7 +607,8 @@ describe('the mark "Temporary" and the layers', () => {
     await settle();
   };
 
-  it('is on a view that no layer holds, goes with "Add to layers" for that image, and is back with a change', async () => {
+  // Otto, 10.12.2026: what is applied goes into the layer of the image, so the mark stays away until the layer is taken out.
+  it('is on a view that no layer holds, goes with "Add to layers" for that image, stays away with a change, and is back without the layer', async () => {
     mount({ selectedIds: [] });
     expect(temporary()).toBe(true);
     await pin('addCurrentToLayers');
@@ -620,23 +621,24 @@ describe('the mark "Temporary" and the layers', () => {
     expect(temporary()).toBe(false); // chosen, not drawn
     apply();
     await settle();
-    expect(temporary()).toBe(true); // drawn: something changed
-    choose('');
+    expect(store().layers[0].restore.appliedRender.band).toBe('B04'); // drawn: the layer has it too
+    expect(temporary()).toBe(false);
+    act(() => store().addCurrentToLayers()); // the second press takes the layer out
     await settle();
-    apply();
-    await settle();
-    expect(temporary()).toBe(false); // back to what the layer holds
+    expect(store().layers).toEqual([]);
+    expect(temporary()).toBe(true);
   });
 
   // Otto, 2.11.2026: compared by what is drawn, not by whether something was changed.
-  it('is gone again when the range is changed, applied, and set back to the values of the layer, typed as other text', async () => {
+  it('stays away when the range is changed and applied, and when set back, typed as other text', async () => {
     mount({ selectedIds: [] });
     await pin('addCurrentToLayers');
     expect(temporary()).toBe(false);
     act(() => useAppStore.setState({ pendingVmin: '100', pendingVmax: '2000' }));
     apply();
     await settle();
-    expect(temporary()).toBe(true);
+    expect(store().layers[0].restore.appliedRender.rescale).toBe('100,2000');
+    expect(temporary()).toBe(false);
     act(() => useAppStore.setState({ pendingVmin: '0.0', pendingVmax: '3000.0' }));
     apply();
     await settle();
@@ -665,7 +667,7 @@ describe('the mark "Temporary" and the layers', () => {
     expect(temporary()).toBe(false);
   });
 
-  it('is on no step after "Add all to layers" while nothing changed, and on the one that is changed afterwards', async () => {
+  it('is on no step after "Add all to layers", also after a change, which goes into the layer of that step alone', async () => {
     twoImages();
     await pin('addAllToLayers');
     await vi.waitFor(() => expect(store().layers).toHaveLength(2));
@@ -677,7 +679,8 @@ describe('the mark "Temporary" and the layers', () => {
     await settle();
     apply();
     await settle();
-    expect(temporary()).toBe(true);
+    expect(temporary()).toBe(false);
+    expect(store().layers.map((l) => l.restore.appliedRender.band ?? null).sort()).toEqual(['B04', null]);
     act(() => store().stepImage(-1));
     await settle();
     expect(temporary()).toBe(false);

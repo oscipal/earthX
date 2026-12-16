@@ -9,11 +9,13 @@ import { DRAW_AOI_TO_CROP, hasOriginalFiles, noOriginalsReason } from '../downlo
 import { originalsTitle, scenesOf, summaryOf, summaryText } from '../originals';
 import { processBlockReason } from '../processingOrder';
 import { useProcessingStore } from '../processingStore';
-import { shownImageOf, useAppStore } from '../store';
+import { pinnedLayerOf, shownImageOf, useAppStore } from '../store';
 import { imagesOf, sectionsForView } from '../viewImages';
-import { ArrowLeftIcon, CogIcon, DownloadIcon, PlusIcon } from './icons';
+import { ArrowLeftIcon, CheckIcon, CogIcon, DownloadIcon, PlusIcon } from './icons';
 
 export const BACK_TO_RESULTS = 'Back to search results';
+export const REMOVE_FROM_LAYERS = 'Remove from the layers';
+export const REMOVE_ALL_FROM_LAYERS = 'Remove all images of the view from the layers';
 
 export default function ViewActions() {
   const cropToAoi = useAppStore((s) => s.cropToAoi);
@@ -33,6 +35,8 @@ export default function ViewActions() {
   const groups = useAppStore((s) => s.groups);
   const datasets = useAppStore((s) => s.datasets);
   const shownKey = useAppStore((s) => s.shownImage);
+  const viewPins = useAppStore((s) => s.viewPins);
+  const layers = useAppStore((s) => s.layers);
   const viewSections = useMemo(() => sectionsForView({ sections, openSectionId, datasetId, items, groups }), [sections, openSectionId, datasetId, items, groups]);
   const images = useMemo(() => imagesOf(downloaded, viewSections, datasets), [downloaded, viewSections, datasets]);
   const shown = shownImageOf(images, shownKey);
@@ -48,6 +52,11 @@ export default function ViewActions() {
     return summaryText(summaryOf(shownDataset.collection, scenesOf(shownDataset.collection, [{ label: '', items: wanted }])));
   }, [shown, shownDataset, viewSections]);
   const originalsAllowed = hasOriginalFiles(shownDataset);
+  // An image is in the layers while the layer "Add to layers" made of it is there (Otto, 10.12.2026): the button is pressed, green
+  // with a tick, and a second press takes the layer out again, without asking.
+  const inLayers = (key: string) => pinnedLayerOf({ viewPins, layers }, key) !== null;
+  const shownAdded = shown !== null && inLayers(shown.key);
+  const allAdded = images.length > 1 && images.every((image) => inLayers(image.key));
 
   return (
     <div className="view-actions" role="group" aria-label="Actions of the view">
@@ -66,21 +75,23 @@ export default function ViewActions() {
       </button>
       <button
         type="button"
-        className="btn"
-        data-tip-level="advanced" data-tip={images.length > 1 ? 'Add the image that is shown to the layers' : 'Add this image to the layers'}
+        className={`btn${shownAdded ? ' done' : ''}`}
+        data-tip-level="advanced" data-tip={shownAdded ? REMOVE_FROM_LAYERS : images.length > 1 ? 'Add the image that is shown to the layers' : 'Add this image to the layers'}
+        aria-pressed={shownAdded}
         disabled={pinLoading}
         onClick={() => addCurrentToLayers()}
       >
-        {pinLoading ? 'Loading…' : (<><PlusIcon lead />Add to layers</>)}
+        {pinLoading ? 'Loading…' : shownAdded ? (<><CheckIcon lead />Add to layers</>) : (<><PlusIcon lead />Add to layers</>)}
       </button>
       <button
         type="button"
-        className="btn"
-        data-tip-level="advanced" data-tip={images.length > 1 ? `Add all ${images.length} images of the view to the layers, one layer each` : 'There is only one image'}
+        className={`btn${allAdded ? ' done' : ''}`}
+        data-tip-level="advanced" data-tip={allAdded ? REMOVE_ALL_FROM_LAYERS : images.length > 1 ? `Add all ${images.length} images of the view to the layers, one layer each` : 'There is only one image'}
+        aria-pressed={images.length > 1 ? allAdded : undefined}
         disabled={pinLoading || images.length <= 1}
         onClick={() => addAllToLayers()}
       >
-        {pinLoading ? 'Loading…' : (<><PlusIcon lead />Add all to layers</>)}
+        {pinLoading ? 'Loading…' : allAdded ? (<><CheckIcon lead />Add all to layers</>) : (<><PlusIcon lead />Add all to layers</>)}
       </button>
       <button
         type="button"

@@ -219,20 +219,22 @@ describe('"Enhance contrast"', () => {
 });
 
 describe('"Add to layers" with an index of "Quick processing"', () => {
-  it('pins the index alone, and the whole view without one', async () => {
+  // Otto, 10.12.2026: a look of "Quick processing" is pinned as a layer like any other, and what is applied after goes into it.
+  it('pins a layer like any other, which follows what is applied in the view', async () => {
     mount();
     await press('NDVI');
     await act(async () => {
       await state().applyRender();
     });
     act(() => state().addCurrentToLayers());
-    expect(state().layers[0].restore).toMatchObject({ indexOnly: true, appliedRender: { index: 'NDVI' } });
+    expect(state().layers[0].restore.indexOnly).toBeUndefined();
+    expect(state().layers[0].restore.appliedRender).toMatchObject({ index: 'NDVI' });
     await press('NDVI');
     await act(async () => {
       await state().applyRender();
     });
-    act(() => state().addCurrentToLayers());
-    expect(state().layers[0].restore.indexOnly).toBeUndefined();
+    expect(state().layers).toHaveLength(1);
+    expect(state().layers[0].restore.appliedRender.index).toBeUndefined();
   });
 });
 
