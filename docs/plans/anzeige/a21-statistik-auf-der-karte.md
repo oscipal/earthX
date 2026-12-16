@@ -6,11 +6,12 @@
   dieses Plans).
 - **Nummer:** A21, vorgegeben im Auftrag. Steht in PR-Titel und Log-Zeile.
 - **Autonomiestufe dieses Plans:** C, nur Dokumente, kein Code.
-  - Geändert sind nur dieser Plan und eine Zeile im Entscheidungslog (Status „vorgeschlagen“).
+  - Geändert sind nur dieser Plan mit seinem Prüfblock und Zeilen im Entscheidungslog (Status „fest (Otto)“).
   - Unverändert bleiben `backend/`, `frontend/`, `scripts/`, Migrationen, Registry, Profile, Fixtures, `adr/0039`,
     `geodata.yaml`, die Pläne A4, A12, A14, der Leitfaden, `.github/`, `.claude/` und `CLAUDE.md`.
   - Die Bauaufgaben in §11 sind Stufe B.
-- **Status:** Entwurf, offen (Claude, 16.12.2026). Fragen F1–F12 in §13. Draft-PR [#553](https://github.com/oscipal/earthX/pull/553).
+- **Status:** fest (Otto, 16.12.2026). Antworten auf F1–F12 in §13; Zählung `a21-bestand` vom 16.12.2026 in §2.5, ein
+  Fehler des Blocks und seine Korrektur in §2.6. Draft-PR [#553](https://github.com/oscipal/earthX/pull/553).
 - **Grundlage:**
   - `ENTSCHEIDUNGEN_2026-09-18.md` §2, §4, §5; `KLAERUNGEN.md` B8, B9, B10, B11 (Nachträge 27.11. und 29.11.2026),
     B13 (Nachträge 15.11., 29.11.2026).
@@ -56,17 +57,24 @@ Belegstufen wie in `adr/0039`:
    ODS, PX, JSON, JSON-stat, SDMX), auch die verborgenen `not_geodata`. Er gibt sie je Quelle, Herausgeber, Format,
    Zustand, Lizenzklasse, erkennbarer Gebietsebene, Gebietsstand im Titel und Form der Adresse aus. Er liest nur und
    gibt keine ID, keinen Titel und keine Adresse aus.
+   - **Ergebnis vom 16.12.2026 (§2.5):** 83 430 Einträge mit Tabellen (GovData 75 839, opendata.swiss 7 571,
+     fsdi-stac 20); 54 447 davon `not_geodata`. Eine Gebietsebene im Titel haben 5 378 (GovData 5 000, davon 4 225
+     verborgen; opendata.swiss 378). „Ein Eintrag je Gebiet“: 14 626.
+   - **Größte Form: GENESIS-CSV** (Bayern, Destatis, Sachsen, Regionalstatistik, IT.NRW), rund 20 000 Einträge. A21b
+     liest sie ausdrücklich (§5.6).
 3. **Grundsatz (§3–§6):** eine vierte Art im Anzeige-Weg, `table`. Die Plattform hält **eigene Grenzen** je Land,
    Ebene und Gebietsstand als PMTiles (einmal für alle). Je Eintrag hält sie nur eine kleine **Wertedatei**
    (Schlüssel → Wert, Klasse). Der Browser färbt die Grenzen über `feature-state` mit `promoteId` ein. Klassen, Farben
    und Legende rechnet der Import, nicht der Browser.
 4. **Gebietsschlüssel (§3):** Schlüssel zuerst (ARS/AGS, BFS-Gemeindenummer, Kantonskürzel, GKZ), Namen nur als
    Rückfall mit strengen Bedingungen (F4). Der Gebietsstand wird nach der besten Übereinstimmung gewählt, nie
-   umgerechnet (F3).
-5. **Grenzen (§4):** Deutschland aus VG250 des BKG (Stichtag 31.12., Datenlizenz Deutschland – Namensnennung 2.0 [S]).
-   Für die Schweiz swissBOUNDARIES3D, das Otto schon eingestuft hat. Österreich erst mit einer Quelle im Harvest.
+   umgerechnet (F3). Welche Stände die Plattform hält, folgt aus `ebenen.csv` (§3.4): zuerst der aktuelle, 2023, 2024,
+   2019 und 2008, falls das BKG die Grenzen von 2008 anbietet.
+5. **Grenzen (§4):** Deutschland aus VG250 des BKG (Stichtag 31.12., dl-de/by-2.0, in `terms.yaml` K2; Vermerk
+   „© GeoBasis-DE / BKG (<Jahr>) dl-de/by-2-0“, Otto 16.12.2026). Für die Schweiz swissBOUNDARIES3D, das Otto schon
+   eingestuft hat. Österreich erst mit einer Quelle im Harvest.
    GISCO/LAU nicht wegen der Bedingungen von EuroGeographics. Die Lizenz stuft Otto ein.
-6. **Tabelle lesen (§5):** CSV und XLSX zuerst, PX und JSON-stat danach, XLS und ODS ruhen (F7). Zeichen für
+6. **Tabelle lesen (§5):** GENESIS-CSV und andere CSV zuerst, XLSX dazu, PX und JSON-stat danach, XLS und ODS ruhen (F7). Zeichen für
    Geheimhaltung und fehlende Werte werden erkannt und nie als Zahl gelesen.
 7. **Darstellung (§6):** fünf Klassen nach Quantilen als Vorgabe, umschaltbar auf natürliche Brüche und gleiche
    Abstände (F6). Absolute Zahlen als Dichte je km² mit Schalter (F5). Farben aus den vorhandenen Colormaps, Legende
@@ -74,7 +82,7 @@ Belegstufen wie in `adr/0039`:
 8. **Ablauf (§8):** wie A4/A14: Profil `table-file`, Probe über `gateway`, Import im Worker, Prüfung, Freigabe nach
    festen Regeln, Frist 30 Tage mit Nachprüfung. Neu: Ein Eintrag mit bestandenem Tabellen-Block gilt als Geodaten
    (F1).
-9. **Schnitt (§11):** A21a Grenzen, A21b Tabellen lesen, A21c Harvest, A21d Karte und Oberfläche, je höchstens zwei
+9. **Schnitt (§11):** A21a Grenzen, A21b Tabellen lesen (PR 1 mit GENESIS-CSV), A21c Harvest, A21d Karte und Oberfläche, je höchstens zwei
    PRs; A21e (Serien „ein Eintrag je Gemeinde“) und A21f (Österreich, NUTS) ruhen.
 
 ---
@@ -146,7 +154,7 @@ Belegstufen wie in `adr/0039`:
 | Schlüssel DE | ARS 12-stellig: Land 2, Regierungsbezirk 1, Kreis 2, Gemeindeverband 3, Gemeinde 3; AGS 8-stellig ohne Gemeindeverband; Kreisfreie Städte mit Nullen auf 12 Stellen | Destatis GV-ISys; OSM-Wiki |
 | Gebietsstand DE | Alle VG-Daten des BKG haben das Hauptreferenzdatum 31.12., „Stichtag der Bundesstatistik“, daher geeignet zur Anbindung statistischer Daten; seit dem Zensus 2011 sank die Zahl der Gemeinden von 11 339 auf 10 786 (2022) | BKG Kundeninformation VG; Destatis Zensus 2022 |
 | Umschlüsselung DE | BBSR-Umsteigeschlüssel und IWH-Schlüsselbrücken für Zeitreihen; Destatis rechnet Bevölkerung auf einen Gebietsstand zurück | r-packages `ags`; IWH; Statistikportal |
-| Grenzen DE | VG250: Datenlizenz Deutschland – Namensnennung 2.0, Vermerk „© BKG (Jahr) dl-de/by-2-0“; VG5000 für kleine Maßstäbe | BKG Nutzungsbedingungen VG250; Doku VG5000 |
+| Grenzen DE | VG250: Datenlizenz Deutschland – Namensnennung 2.0; Vermerk laut Nutzungsbedingungen des BKG vom 19.08.2025 „© GeoBasis-DE / BKG (<Jahr>) dl-de/by-2-0“ (Otto, 16.12.2026); VG5000 für kleine Maßstäbe | BKG Nutzungsbedingungen VG250; Doku VG5000 |
 | Schlüssel und Mutationen CH | Amtliches Gemeindeverzeichnis; historisiertes Verzeichnis mit allen Mutationen seit 1960, Standard eCH-0071, als XML/TXT und REST | BFS; opendata.swiss; eCH |
 | Grenzen CH | BFS-GEOSTAT: generalisierte Gemeindegrenzen in drei Stufen, jährlich, Stand 1. Januar, aus swissBOUNDARIES3D; auf opendata.swiss teils `OPEN-BY-ASK` | BFS GEOSTAT; opendata.swiss |
 | Schlüssel und Grenzen AT | Gemeindekennziffer (GKZ) 5-stellig; Geodaten aller Gliederungen im Open-Data-Portal der Statistik Austria; CC BY 4.0 nur indirekt belegt | Statistik Austria; GitHub `ginseng666` |
@@ -176,9 +184,12 @@ eine Tabellen-Ressource haben:
   (A21c) misst ihn erst:
   - `shape`: Ebene nach Wörtern im Titel (`municipality`, `municipal_assoc`, `district`, `gov_region`, `state`,
     `nuts`, `sub_municipal`), `one_region` für die Muster „ein Eintrag je Gebiet“ aus §1.3, sonst `none`;
-  - `gebietsstand`: Jahr aus „Gebietsstand …“ oder „GS ab …“ im Titel;
+  - `gebietsstand`: Jahr aus „Gebietsstand …“ oder „GS ab …“ im Titel, als Datum („01.01.23“, „31.12. 2008“) oder
+    Jahreszahl; `annual` für einen Stichtag ohne Jahr („Gebietsstand 31.12.“) oder „jeweiliger Gebietsstand“,
+    `undated` für das Wort ohne lesbaren Stand, `-` ohne das Wort (korrigiert am 16.12.2026, §2.6);
   - `newest_year`: jüngstes Jahr im Titel, in vier Gruppen.
-- **Form** der Adresse als Code, ohne Adresse: `genesis` (GENESIS-Oberflächen), `pxweb`, `region_portal`, `api`,
+- **Form** der Adresse als Code, ohne Adresse: `genesis` (GENESIS-Oberflächen, seit 16.12.2026 auch die
+  Landesdatenbank NRW), `pxweb`, `region_portal`, `api`,
   `file`.
 
 | Datei | Spalten | Zweck |
@@ -450,11 +461,15 @@ echten Lizenzkatalog des Repos (ohne Datenbank). Geprüft wurden:
 - die Muster `one_region` (Bayern und „in <Ort>“);
 - Ebene aus „Gemeinden“ und „Kreise“;
 - Gebietsstand aus „GS ab 01.01.23“ (2023) und „Gebietsstand 01.01.97“ (1997);
+- nach der Korrektur vom 16.12.2026 (§2.6) zwölf weitere Titel ohne Datenbank: „Gebietsstand 31.12.“ → `annual`,
+  „Gebietsstand 31.12. 2008“ und „Gebietsstand: 31.12.2008“ → 2008, „jeweiliger Gebietsstand“ → `annual`,
+  „Gebietsstand am 1.1.2024“ → 2024, „Gebietsstand unbekannt“ → `undated`, eine Jahreszahl 2031 ohne das Wort → `-`;
+  dazu Form `genesis` für eine Adresse der Landesdatenbank NRW;
 - Form `genesis`, `pxweb`, `region_portal`;
 - Klassen `K2`, `none`, `unknown`.
 
-Das Skript ist ASCII und besteht `ruff` (E, F, W). Gegen Ottos Datenbank lief es nicht; Spaltennamen und Zustände
-stammen aus den Migrationen 021, 032 und 037 [P].
+Das Skript ist ASCII und besteht `ruff` (E, F, W). Gegen Ottos Datenbank lief es am 16.12.2026 in der ersten Fassung
+(§2.5); die korrigierte Fassung lief dort noch nicht.
 
 ### 2.4 Wofür die Zahlen gebraucht werden
 
@@ -463,6 +478,137 @@ stammen aus den Migrationen 021, 032 und 037 [P].
 - **F7:** Anteil von XLSX, PX und JSON-stat neben CSV.
 - **F8:** Umfang der Serien „ein Eintrag je Gebiet“ (A21e).
 - **§8.8:** Last je Host, besonders GENESIS-Oberflächen, die eine Tabelle erst beim Abruf erzeugen.
+
+### 2.5 Ergebnis vom 16.12.2026 [M, Lauf bei Otto, erste Fassung des Blocks]
+
+Fünf Dateien, von Otto am 16.12.2026 übergeben. Die Spalte `gebietsstand` enthält den Fehler aus §2.6; alles andere
+ist davon nicht berührt. „Ebene“ heißt im Folgenden `shape` aus `municipality`, `municipal_assoc`, `district`,
+`gov_region`, `state`, `nuts` oder `sub_municipal`, geschätzt aus dem Titel (§2.1).
+
+**Umfang je Quelle und Zustand** (`bestand.csv`):
+
+| Quelle | Einträge mit Tabellen | `published` | `link_hidden` | `in_review` | `needs_rule` | `not_geodata` | davon Statistikamt (`not_geodata`) |
+|---|---|---|---|---|---|---|---|
+| govdata | 75 839 | 20 299 | 4 417 | 371 | 1 528 | 49 224 | 40 354 (39 898) |
+| opendata-swiss | 7 571 | 1 824 | 511 | 13 | 0 | 5 223 | 3 459 (3 427) |
+| fsdi-stac | 20 | 18 | 0 | 0 | 2 | 0 | 0 |
+
+**Ebene im Titel** (`bestand.csv`; in Klammern: davon Statistikamt):
+
+| `shape` | govdata | opendata-swiss |
+|---|---|---|
+| `municipality` | 1 045 (989) | 89 (30) |
+| `district` | 1 510 (1 197) | 3 (1) |
+| `state` | 1 412 (1 001) | 176 (147) |
+| `sub_municipal` | 932 (165) | 108 (2) |
+| `gov_region` | 73 (64) | 0 |
+| `nuts` | 20 (20) | 2 (2) |
+| `municipal_assoc` | 8 (2) | 0 |
+| **Ebene zusammen** | **5 000** | **378** |
+| davon `not_geodata` / `published` / sonst | 4 225 / 557 / 218 | 246 / 130 / 2 |
+| `one_region` (A21e) | 14 482 | 144 |
+| `none` | 56 357 | 7 049 |
+
+- **Lizenz der Einträge mit Ebene:** govdata K2 4 083, K1 189, K1+K2 4, K3 1, ohne Klasse 723 (Zustände
+  `needs_rule` und `not_geodata`, Lizenz noch nicht aufgelöst); opendata-swiss K2 227, K1 137, K1+K2 7, K2+K3 5, K4 2.
+  Kein K5 unter den Einträgen mit Ebene (§7).
+- **Formate der Einträge mit Ebene** (ein Eintrag zählt je Format): govdata CSV 4 668 (93 %), JSON 498, XLSX 403,
+  XLS 280, ohne CSV 332; opendata-swiss CSV 214, XLS 200, JSON 87, PX 18, ODS 2, ohne CSV 164. Über alle Einträge:
+  govdata CSV 64 703, XLS 15 672, JSON 11 131, XLSX 10 263, ODS 65; opendata-swiss CSV 4 186, JSON 3 206, XLS 3 176,
+  PX 1 005, ODS 260, XLSX 6. JSON-stat und SDMX tragen kein Eintrag als Formatwort; ob JSON-Dateien JSON-stat sind,
+  misst erst die Probe.
+- **Kartenweg daneben** (ein Anzeige-Profil erkennt eine andere Ressource): govdata 3 325, davon 299 mit Ebene;
+  opendata-swiss 2 173, davon 74 mit Ebene.
+
+**Herausgeber** (`herausgeber.csv`, je Quelle die 60 größten Zeilen; Statistikämter):
+
+| Herausgeber | Zustand | `none` | `one_region` | mit Ebene |
+|---|---|---|---|---|
+| Statistikamt Nord | `not_geodata` | 9 445 | 8 433 | unter den 60 größten nicht |
+| Bayerisches Landesamt für Statistik | `not_geodata` | 6 666 | 5 382 | unter den 60 größten nicht |
+| Statistisches Bundesamt | `not_geodata` | 2 033 | | `state` 902 |
+| Information und Technik NRW | `not_geodata` | 1 210 | | `municipality` 533, `district` 494 |
+| Statistisches Landesamt Sachsen | `not_geodata` | 1 086 | | `district` 458, `municipality` 268 |
+| Hessisches Statistisches Landesamt | `not_geodata` | 146 | | |
+| Bundesamt für Statistik BFS | `not_geodata` | 2 354 | 41 | `state` 147, `municipality` 18 |
+| Amt für Statistik (Liechtenstein, `etab.llv.li`) | `not_geodata` | 472 | | |
+| Amt für Statistik und Daten Kanton Zürich | `not_geodata` | 251 | | |
+| Amt für Statistik und Daten Freiburg | `not_geodata` / `published` | 117 / 9 | | |
+
+- **Unschärfe der Spalte `stat_publisher`:** „Deutsche Bibliotheksstatistik“ (1 701 Einträge, `csv+xlsx`) zählt über
+  das Wort „statistik“ mit, ist aber kein Statistikamt. Die Liste `statistics_publishers` (§8.1) nennt die Ämter
+  deshalb einzeln.
+- **Statistik Austria** kommt nicht vor; `data-gv-at` ist aus (§1.3).
+
+**Gebietsstand im Titel** (`ebenen.csv`; nur govdata, opendata.swiss nennt nie einen Stand im Titel):
+
+| Stand | Einträge | davon Kreise | davon Gemeinden |
+|---|---|---|---|
+| 2008 | 329 | 294 | 5 |
+| 2023 | 124 | 5 | 88 |
+| „2031“ (Fehler, §2.6) | 47 | 41 | 1 |
+| 2019 | 32 | 0 | 31 |
+| 2024 | 23 | 7 | 13 |
+| 1998 | 20 | 18 | 2 |
+| 2001 | 13 | 8 | 5 |
+| 2009, 2010 | 11, 11 | 0, 0 | 11, 8 |
+| übrige Jahre 1994–2021 | 117 | | |
+| ohne Stand | 75 112 | | |
+
+- **Jüngstes Jahr im Titel** bei Gemeinden und Kreisen der Statistikämter (govdata, 2 186 Einträge): ohne Jahr 971,
+  2020+ 246, 2010–2019 443, 2000–2009 409, vor 2000 117. Für opendata.swiss (31 Einträge) ohne Jahr 18.
+
+**Formen und Hosts** (`formen.csv`, je Quelle die 40 größten Zeilen; ein Eintrag zählt je Host, Form und Format):
+
+| Host (Form) | CSV | weitere | Bemerkung |
+|---|---|---|---|
+| `www.statistikdaten.bayern.de` (`genesis`) | 11 952 | XLS 11 993 | dieselben Tabellen in zwei Formaten |
+| `www.landesdatenbank.nrw.de` (in der ersten Fassung `file`) | 2 488 | | GENESIS, seit der Korrektur `genesis` |
+| `genesis.destatis.de` (`genesis`) | 3 120 | | |
+| `www.statistik.sachsen.de` (`genesis`) | 1 927 | | |
+| `www.regionalstatistik.de` (`genesis`) | 751 | JSON 357 | |
+| `region.statistik-nord.de` (`region_portal`) | 10 133 | | Regionalportal, ein Eintrag je Gemeinde |
+| `www.statistik-nord.de` (`file`) | | XLSX 6 451, XLS 1 700 | |
+| `dam-api.bfs.admin.ch` (`api`) | 299 | XLS 1 745, ODS 254, JSON 119 | |
+| `www.pxweb.bfs.admin.ch` (`pxweb`) | | PX 527 | |
+| `etab.llv.li` (`pxweb`) | | PX 478, JSON 478 | |
+
+- **GENESIS-CSV ist die größte Form:** rund 20 000 Einträge (Summe der CSV-Zeilen der fünf GENESIS-Hosts), ein
+  Viertel aller Einträge mit Tabellen. A21b liest sie ausdrücklich (§5.6, Wunsch Otto 16.12.2026).
+
+**Tabellen je Eintrag** (`dateien.csv`): govdata 1: 45 007, 2–5: 29 254, 6–50: 1 578; opendata-swiss 1: 1 893,
+2–5: 5 431, 6–50: 247; fsdi-stac 1: 6, 2–5: 14. Kein Eintrag mit mehr als 50.
+
+**Folgerungen:**
+
+- **F1:** 4 471 verborgene Einträge mit Ebene (4 225 govdata, 246 opendata.swiss) sind die ersten Kandidaten der
+  Warteschlange. Sichtbar werden nur die mit bestandenem Block.
+- **F3:** Stände nach §3.4: 2008, 2023, 2024, 2019, dazu der aktuelle für Tabellen ohne Stand im Titel.
+- **F7:** CSV trägt den Bestand (93 % der Einträge mit Ebene bei govdata). XLS ist in der Schweiz häufig (BFS 1 745);
+  es ruht nach F7 = 1, der Bestand ist hier gezählt. PX: 1 005 Einträge, fast alle ohne Ebene im Titel, weil die
+  Ebene im Würfel steckt (§8.1).
+- **F8:** `one_region` 14 626 Einträge (Bayern, Statistikamt Nord). A21e ruht; die Zahl trägt später einen eigenen
+  Plan.
+- **F11:** Mehrere Tabellen je Eintrag sind häufig (govdata 41 %, opendata.swiss 75 %); die Formatfolge aus §8.1
+  zählt.
+
+### 2.6 Fehler im Block: „Gebietsstand 31.12.“ als 2031 [M, korrigiert am 16.12.2026]
+
+- **Befund (Otto):** Der Ausdruck `STAND` der ersten Fassung las „Gebietsstand 31.12.“ als Jahr 2031.
+- **Ursache:** `(\d{1,2}\.\d{1,2}\.)?(\d{4}|\d{2})\b`. Folgte auf „31.12.“ keine Jahreszahl unmittelbar (Leerzeichen,
+  Klammer, Titelende), fiel das Datum weg und der Tag „31“ galt als zweistelliges Jahr.
+- **Folge:** 47 Einträge mit „2031“ (41 Kreise, 1 Gemeinde). Derselbe Fehler kann Tage 01–30 als 2001–2030 gelesen
+  haben, etwa „Gebietsstand 01.01. 2008“ als 2001; auffällig sind die 13 Einträge mit 2001 [A]. Die Stände 2008, 2023,
+  2024 und 2019 stammen aus vollständigen Daten wie „GS ab 01.01.23“ oder „Gebietsstand 01.08.2008“ und sind davon
+  nicht berührt [A].
+- **Korrektur:** Nach „Gebietsstand“ bzw. „GS“ (mit „ab“, „vom“, „zum“, „am“) liest der Block zuerst ein Datum mit
+  Jahr, auch mit Leerzeichen vor dem Jahr, dann eine Jahreszahl. Ein Stichtag ohne Jahr oder „jeweiliger
+  Gebietsstand“ heißt `annual`, das Wort ohne lesbaren Stand `undated`. Eine Zahl, auf die ein Punkt oder eine Ziffer
+  folgt, ist nie ein Jahr. Geprüft an zwölf Titeln (§2.3).
+- **Nebenbei korrigiert:** Die Landesdatenbank NRW ist eine GENESIS-Oberfläche; ihre Adressen heißen jetzt `genesis`.
+- **Nachlauf:** Ein neuer Lauf von `a21-bestand` ordnet die 47 Einträge zu. Für den Bau ist er nicht nötig, weil der
+  Stand je Tabelle über die Treffer gewählt wird (§3.4); die Auswahl der Stände prüft A21a PR 1 mit dem Nachlauf, wenn
+  Otto ihn startet.
 
 ---
 
@@ -536,8 +682,21 @@ immer durch; das ist gewollt.
   1960 [S]). Ein Schlüssel einer aufgelösten Gemeinde trifft im aktuellen Stand nicht; ein alter Wert auf neuen
   Grenzen wäre falsch.
 - **Vorschlag:**
-  1. Die Plattform hält **mehrere Stände** je Land und Ebene, jeweils einen je Jahr: in DE zum 31.12. (Stichtag der
-     Bundesstatistik [S]), in CH zum 1.1. Welche Jahre, entscheiden die Zahlen aus `ebenen.csv`; Vorschlag: ab 2018.
+  1. Die Plattform hält **mehrere Stände** je Land und Ebene: in DE zum 31.12. (Stichtag der Bundesstatistik [S]), in
+     CH zum 1.1. Ein „Gebietsstand 01.01.JJJJ“ bzw. „GS ab 01.01.JJ“ entspricht in DE dem VG250 zum 31.12. des Vorjahrs
+     [A]. **Welche Jahre, folgt aus `ebenen.csv`, nicht pauschal ab 2018** (F3, Otto 16.12.2026; Zahlen in §2.5):
+     - **DE, aktueller Stand** (jüngstes VG250): für Tabellen ohne Stand im Titel, die große Mehrheit (971 Gemeinden
+       und Kreise der Statistikämter ohne Jahr, 246 mit 2020+).
+     - **DE, Stände mit mindestens 20 Tabellen:** 2008 (329, fast alle Kreise, Statistik Sachsen; Kreisgebietsreform
+       Sachsen 2008 [A]), 2023 (124), 2019 (32), 2024 (23), 1998 (20, Kreise).
+     - **Bedingung:** Ein Stand kommt nur in `boundaries.yaml`, wenn das BKG die Grenzen dafür anbietet. A21a PR 1
+       prüft das für 2008 und 1998 an der Dokumentation des BKG (VG250 früherer Stichtage, VG-Hist; §14). Fehlt ein
+       Stand, bleiben seine Tabellen ohne Karte, außer ein vorhandener Stand trifft zu 90 % (§3.2).
+     - **Jahre unter 20 Tabellen** (zusammen rund 140) bekommen keinen eigenen Stand. Die 47 Einträge mit „2031“
+       ordnet ein Nachlauf zu (§2.6); erreicht ein Jahr dann 20, kommt es dazu.
+     - **CH:** Kein Titel nennt einen Stand. Zuerst nur der aktuelle Stand von swissBOUNDARIES3D. Ältere Stände kommen
+       dazu, wenn der Bericht von `a21-probe` für ein Jahr mindestens 20 Tabellen mit `keys_unmatched` zeigt, die ein
+       älterer Stand träfe.
   2. Je Tabelle wird der Stand mit den meisten Treffern gewählt (§3.2 Schritt 3). Bei Gleichstand gilt der Stand, den
      Titel oder Kopf nennen („Gebietsstand 31.12.2022“, „GS ab 01.01.23“). Danach gilt der jüngste Stand, der nicht
      nach dem jüngsten Zeitpunkt der Daten liegt.
@@ -569,17 +728,18 @@ Vorschlag: zählen (`one_region` in §2), nicht bauen; eigener Plan, wenn die Za
 
 | Land | Quelle | Ebenen | Stand | Lizenz (Einstufung: Otto) | Bemerkung |
 |---|---|---|---|---|---|
-| DE | **BKG VG250** (Ebenen; Variante mit Einwohnerzahlen VG250-EW) | LAN, RBZ, KRS, VWG, GEM | jährlich 31.12. | Datenlizenz Deutschland – Namensnennung 2.0, „© BKG (Jahr) dl-de/by-2-0“ [S] | Empfehlung (F2). Maßstab 1:250 000 reicht bis etwa z11 [A]; VG5000 nur für Übersichten, nicht nötig, weil wir selbst generalisieren |
-| CH | **swissBOUNDARIES3D** (swisstopo) | Kantone, Bezirke, Gemeinden | jährlich, Stand 1.1. | von Otto eingestuft am 19.11.2026: freie Nutzung mit Quellenangabe, „© swisstopo“ (`municipalities.json`) | Empfehlung; dieselbe Einstufung wie heute, nur weitere Ebenen und Stände |
+| DE | **BKG VG250** (Ebenen; Variante mit Einwohnerzahlen VG250-EW) | LAN, RBZ, KRS, VWG, GEM | jährlich 31.12. | **dl-de/by-2.0, in `terms.yaml` K2** (Otto, 16.12.2026); Vermerk „© GeoBasis-DE / BKG (<Jahr>) dl-de/by-2-0“ laut Nutzungsbedingungen des BKG vom 19.08.2025 | gewählt (F2 = 1). Maßstab 1:250 000 reicht bis etwa z11 [A]; VG5000 nur für Übersichten, nicht nötig, weil wir selbst generalisieren |
+| CH | **swissBOUNDARIES3D** (swisstopo) | Kantone, Bezirke, Gemeinden | jährlich, Stand 1.1. | von Otto eingestuft am 19.11.2026: freie Nutzung mit Quellenangabe, „© swisstopo“ (`municipalities.json`) | gewählt (F2 = 1); dieselbe Einstufung wie heute, nur weitere Ebenen und Stände |
 | CH | BFS GEOSTAT generalisierte Grenzen | Kantone, Bezirke, Gemeinden, weitere | jährlich, 1.1. | auf opendata.swiss teils `OPEN-BY-ASK` [S] | Alternative; schon generalisiert, aber Lizenz enger |
 | AT | Statistik Austria, Open-Data-Portal | Länder, Bezirke, Gemeinden | jährlich | CC BY 4.0, nur indirekt belegt [S] | erst mit einer österreichischen Statistik-Quelle im Harvest (A21f) |
 | EU | Eurostat GISCO (NUTS, LAU) | NUTS 0–3, LAU | NUTS-Fassungen | Download „non-commercial“, kommerziell über EuroGeographics [S] | nicht vorgesehen: kollidiert mit `paid_offer` (M6) und K4-Logik |
 | alle | Natural Earth (heute `regions.json`) | Staaten, Länder | 5.1.2 | gemeinfrei | zu grob, keine Kreise; bleibt für Regionen und Suche |
 
-- **Lizenz-Einstufung ist Ottos Sache** (`CLAUDE.md`). Der Plan schlägt nur vor; `license-checker` liefert vor A21a
-  einen Vorschlag mit Belegstelle für VG250.
-- **Attribution:** Die Karte zeigt zwei Vermerke, den der Tabelle (wie jeder Block) und den der Grenzen
-  („© BKG 2026 dl-de/by-2-0“, „© swisstopo“).
+- **Lizenz-Einstufung ist Ottos Sache** (`CLAUDE.md`). VG250 hat Otto am 16.12.2026 eingestuft: dl-de/by-2.0, wie in
+  `terms.yaml` K2. Jede weitere Grenzquelle (AT, BFS) stuft Otto vor ihrem Satz in `boundaries.yaml` ein.
+- **Attribution:** Die Karte zeigt zwei Vermerke, den der Tabelle (wie jeder Block) und den der Grenzen. Für VG250
+  „© GeoBasis-DE / BKG (<Jahr>) dl-de/by-2-0“ mit dem Jahr des Stands, für die Schweiz „© swisstopo“.
+  `boundaries.yaml` hält den Vermerk je Satz.
 
 ### 4.2 Wie die Grenzen ins System kommen (F2)
 
@@ -594,8 +754,8 @@ Vorschlag: zählen (`one_region` in §2), nicht bauen; eigener Plan, wenn die Za
 - `keys.json` (Schlüssel, Name, Fläche in km², Rahmen, Mittelpunkt für die Beschriftung).
 
 Ohne Frist, weil die Plattform sie selbst braucht und sie sich nicht ändern. Neue Stände kommen mit einer Zeile in
-`boundaries.yaml`. Größe [A]: rund 10–30 MB je Stand für DE-Gemeinden als PMTiles bis z11, also unter 1 GB für alle
-Stände ab 2018. Getrennt vom Deckel `EARTHX_DISPLAY_STORE_CAP_GB`.
+`boundaries.yaml`. Größe [A]: rund 10–30 MB je Stand für DE-Gemeinden als PMTiles bis z11, also unter 1 GB für die
+Stände nach §3.4 (anfangs bis zu sechs für DE). Getrennt vom Deckel `EARTHX_DISPLAY_STORE_CAP_GB`.
 
 Die Schlüssel und Namen jedes Satzes liegen zusätzlich in Postgres (`earthx_boundary_key`: Satz, Stand, Schlüssel,
 Name, Fläche). So kann die Probe im Prüfschritt ohne Objektspeicher abgleichen, und der Index der Suche kann einen
@@ -632,11 +792,11 @@ Vereinheitlichung (Gemeinden der Suche aus den neuen Sätzen) ist möglich, aber
 
 | Format | Leser | Bemerkung |
 |---|---|---|
-| CSV/TSV | Standardbibliothek `csv` | Kodierung: UTF-8 (mit BOM), sonst cp1252, sonst Abbruch `encoding`; Trenner `;`, `,`, Tab per `csv.Sniffer` über die ersten 64 KB; Dezimalkomma und Tausenderpunkt bzw. Hochkomma (CH) je Spalte erkannt; Kopfzeilen über mehrere Zeilen (GENESIS) |
+| CSV/TSV | Standardbibliothek `csv`; GENESIS-CSV ausdrücklich nach §5.6 | Kodierung: UTF-8 (mit BOM), sonst cp1252, sonst Abbruch `encoding`; Trenner `;`, `,`, Tab per `csv.Sniffer` über die ersten 64 KB; Dezimalkomma und Tausenderpunkt bzw. Hochkomma (CH) je Spalte erkannt; Kopfzeilen über mehrere Zeilen (GENESIS) |
 | XLSX | `openpyxl` im Modus `read_only` (neue Abhängigkeit, nur Worker-Kern) | erstes Blatt mit Schlüsselspalte; Formeln nur mit gespeichertem Wert; verbundene Zellen im Kopf aufgelöst; ZIP-Grenzen wie A4 (Größe je Mitglied) |
 | PX | eigener Leser, rund 200 Zeilen [A] | Schlüsselwörter `STUB`, `HEADING`, `VALUES`, `CODES`, `UNITS`, `DATA`, `CODEPAGE`, `LANGUAGE`; `pyaxis` nicht, weil es `requests` mitbringt (Netz außerhalb von `gateway`) |
 | JSON-stat 2.0 | eigener Leser | nur Datensätze mit Dimension `geo`/Gebiet; anderes JSON: Notiz `json_shape` |
-| XLS, ODS | ruhen | wenige erwartet [A]; Zahl aus `bestand.csv` |
+| XLS, ODS | ruhen (F7 = 1) | mit Ebene: govdata XLS 280, opendata-swiss XLS 200 (§2.5); Bayern führt dieselben Tabellen auch als CSV |
 | SDMX | ruht | Fall für eigene Schnittstellen der Ämter |
 
 ### 5.2 Spalte und Zeitpunkt
@@ -699,6 +859,38 @@ einen Zustand.
 | Wertedatei | 5 MB gzip | Merkmale kürzen (§5.2) |
 
 Statistik-Tabellen sind klein; die Grenzen sind Schutz vor fremden Dateien, nicht vor großen Daten.
+
+### 5.6 GENESIS-CSV (Wunsch Otto 16.12.2026)
+
+- **Warum ausdrücklich:** Die größte Form im Bestand (§2.5). CSV aus GENESIS-Oberflächen haben Bayern (11 952
+  Einträge), Destatis (3 120), IT.NRW mit der Landesdatenbank (2 488), Sachsen (1 927) und die Regionaldatenbank (751),
+  zusammen rund 20 000. Bayern führt dieselben Tabellen auch als XLS; gelesen wird die CSV (F11).
+- **Zwei Ausgaben** [S, GENESIS-Dokumentation; Aufbau im Einzelnen A]:
+  - **Tabellenausgabe** („CSV“): Vorspann aus mehreren Zeilen (Kennung der Tabelle, Titel, Merkmal, Gebiet), Kopf über
+    mehrere Zeilen (Merkmal, Ausprägung, Einheit, Zeitpunkt), Datenzeilen mit Schlüssel und Name, am Ende Fußzeilen
+    (Trennlinie aus Unterstrichen, „Stand:“, Quellenvermerk, Zeichenerklärung).
+  - **Flat-File** („ffcsv“): lange Form, eine Zeile je Wert mit Spalten für Zeit, Gebiet (Code und Name), Merkmal, Wert
+    und Einheit (§5.2).
+- **Lesen in A21b PR 1:**
+  1. **Kodierung:** UTF-8 mit oder ohne BOM, sonst cp1252 (ältere Ausgaben ISO-8859-1), sonst Abbruch `encoding`.
+  2. **Trenner:** Semikolon, wenn die Datenzeilen ihn tragen; Dezimalkomma, Tausenderpunkt.
+  3. **Vorspann und Kopf:** alle Zeilen vor der ersten Zeile, deren Gebietsspalte einen Schlüssel nach §3.1 trägt.
+     Mehrzeilige Köpfe werden spaltenweise verbunden („Insgesamt / Anzahl“). Jahre oder Stichtage im Kopf werden
+     Zeitpunkte.
+  4. **Fuß:** abgeschnitten ab der Trennlinie `___` oder der ersten Zeile mit „Stand:“, „©“ oder
+     „Zeichenerklärung“. Die Zeichenerklärung der Datei wird nicht ausgewertet; es gilt die Tabelle aus §5.4.
+  5. **Zeichen für Geheimhaltung und fehlende Werte:** `.`, `x`, `-`, `...`, `/`, `( )` nach §5.4, auch mit
+     Leerzeichen davor oder danach, vor dem Zahlenlesen.
+  6. **Gebietsspalte:** Schlüssel und Name stehen getrennt oder in einer Zelle („09162 München, Landeshauptstadt“);
+     eine führende Ziffernfolge wird abgetrennt [A].
+  7. **Summenzeilen** (Deutschland, Land, Regierungsbezirk) zwischen den Gemeinden trennt §3.2 Schritt 4.
+  8. **Gebietsstand** aus Titel oder Vorspann („Gebietsstand …“, „GS ab …“, wie der korrigierte Ausdruck in §2.6)
+     dient bei Gleichstand der Treffer (§3.4).
+- **Je Host:** Die fünf Hosts nutzen dieselbe Software; Unterschiede in Vorspann, Fuß und Kodierung sind zu erwarten
+  [A]. A21b PR 1 hat je Host eine synthetische Fixture im Aufbau der Dokumentation (keine echte Datei, `adr/0002`). Der
+  Probelauf `a21-probe` (A21c PR 2) liest bei Otto mindestens eine echte Datei je Host und meldet die Notizen des
+  Lesers; Abweichungen behebt A21c PR 2.
+- **Abruf:** nur die verlinkte Adresse (§8.2, §8.8), keine GENESIS-API.
 
 ---
 
@@ -821,6 +1013,12 @@ flowchart LR
   aus §2.1 ohne XLS/ODS/SDMX (nach F7), `per_run` 200, `cost` 1.
 - **Warteschlange:** Gelesen werden `published` und, nach F1, auch `not_geodata`, wenn der Herausgeber als Statistikamt
   gilt (Liste `statistics_publishers` in `display_rules.yaml`, aus `herausgeber.csv`) und der Titel eine Ebene nennt.
+  - Die Liste nennt die Ämter einzeln (§2.5): Statistikamt Nord, Bayerisches Landesamt für Statistik, Statistisches
+    Bundesamt, IT.NRW, Statistisches Landesamt Sachsen, Hessisches Statistisches Landesamt, BFS, Amt für Statistik
+    Liechtenstein, Amt für Statistik und Daten Zürich und Freiburg. Nicht „Deutsche Bibliotheksstatistik“.
+  - Erster Umfang: 4 471 verborgene Einträge mit Ebene (§2.5).
+  - **PX und JSON-stat** der Ämter kommen auch ohne Ebene im Titel in die Warteschlange, weil die Ebene im Würfel steht
+    (1 005 PX-Einträge, fast alle `none`) [A]. Otto prüft das im PR von A21c.
   `in_review` und `needs_rule` warten wie bei allen Wegen.
 - **Ein Eintrag, eine Tabelle (F11):** Von mehreren Tabellen-Ressourcen nimmt die Probe eine, in der Reihenfolge CSV,
   XLSX, PX, JSON-stat, bei gleichem Format die erste. Fällt sie durch, folgt die nächste, höchstens drei je Eintrag
@@ -905,8 +1103,8 @@ treffen; die Wertedatei bleibt bis dahin gültig.
   Parallelität je Host, keine zweite Adresse, keine Umgehung über eine andere Schnittstelle als die verlinkte.
 - **GENESIS-Online-API von Destatis** wird nicht angebunden, nur verlinkte Dateien. Ob die API eine Registrierung
   verlangt, ist laut §1.4 unklar. Ein Konto widerspräche `ENTSCHEIDUNGEN` §1 (nichts, was einen Token braucht).
-- Bei 200 Einträgen je Lauf und z. B. 5 000 Einträgen eines Hosts dauert die erste Abdeckung rund 25 Läufe.
-  `formen.csv` zeigt die Verteilung.
+- Bei 200 Einträgen je Lauf und rund 5 400 Einträgen mit Ebene (§2.5) dauert die erste Abdeckung rund 27 Läufe,
+  dazu die PX-Einträge. GENESIS-Hosts tragen den größten Teil (`formen.csv`); Takt je Host wie oben.
 
 ---
 
@@ -946,14 +1144,16 @@ Höchstens zwei PRs je Aufgabe. Modell und Effort nach `projektplan.md` 3.2:
 
 | | Aufgabe | Inhalt | PRs | Stufe | Modell, Effort | hängt ab von |
 |---|---|---|---|---|---|---|
-| **A21a** | Grenzen | **PR 1:** Doku-Nachträge (§10); `boundaries.yaml` mit Lader und Prüfung; Migration `earthx_boundary_set`, `earthx_boundary_key`; Kern `processing/boundary_import.py` (Download über `gateway` mit Hash, `ogr2ogr`, Fläche in EPSG:3035, `tippecanoe --detect-shared-borders`, Prüfung nach §4.3); synthetische Fixtures (drei Gemeinden mit gemeinsamer Kante, ein Loch, ein Schlüssel doppelt). **PR 2:** Route `GET /boundaries/{satz}/{stand}/{z}/{x}/{y}.mvt` (PMTiles-Leser von A4), Hosts, Probelauf `a21-grenzen` mit dem ersten Satz (DE-Kreise eines Stands) und Messung der Größen | 2 | B | Opus, high (PR 1); Sonnet, high (PR 2); Review `reviewer` | F2, F3; Einstufung VG250 durch Otto |
-| **A21b** | Tabellen lesen | **PR 1:** reine Funktionen im Kern: CSV-Leser (Kodierung, Trenner, Dezimalzeichen, mehrzeilige Köpfe), Form breit/lang, Zeichen nach §5.4, Schlüssel und Stand nach §3.2–§3.4, Einheit und Art, Klassen (Quantile, Fisher-Jenks, gleiche Abstände); Tests mit synthetischen Tabellen in Art von GENESIS, BFS und Excel (führende Null verloren, Summenzeilen, Geheimhaltung, falsche Kodierung, leere Spalte, doppelter Schlüssel, Bombe von Zeilen). **PR 2:** XLSX (`openpyxl`, ZIP-Grenzen), PX, JSON-stat | 2 | B | Opus, high | F3–F7; parallel zu A21a |
-| **A21c** | Harvest | **PR 1:** Profil `table-file`, Warteschlange mit `not_geodata` (F1), Probe (§8.2), Migration (Art `table` im Block), Auftrag, Zählung in `anzeige.md`, Nachträge `adr/0033` und `geodata.yaml`. **PR 2:** Hülle und Kind im Worker (`table_import.py` aus A21b), Upload, Prüfung (§8.4), Geo-Signal im Bericht, Nachprüfung, Probelauf `a21-probe` (`--max-files 20`) | 2 | B | Opus, high (PR 1); Sonnet, high (PR 2) | A21a PR 1, A21b PR 1; F1, F8, F11 |
-| **A21d** | Karte und Oberfläche | **PR 1:** Route `GET /listed/{id}/table` (Wertedatei, Zustände nach A1 §5, `paid_offer`, K5 → `404`); Frontend-Ebene „Statistics“ mit `feature-state`, Legende, Klick, „Variable“, „Period“, „Classes“, „Per km²“; Leitfaden zuerst; Browser-Check (hell, dunkel, 1280×800, 360×740). **PR 2:** Suche und Data catalogue (Kategorie, Marke, Suchfläche, Ansicht) wie A12e/A14d | 2 | B | Sonnet, high | A21a PR 2, A21c PR 2; F5, F6, F9, F10; A20 |
+| **A21a** | Grenzen | **PR 1:** Doku-Nachträge (§10); `boundaries.yaml` mit Lader, Prüfung und Vermerk je Satz („© GeoBasis-DE / BKG (<Jahr>) dl-de/by-2-0“); Prüfung, für welche Stände nach §3.4 das BKG Grenzen anbietet (2008, 1998); Migration `earthx_boundary_set`, `earthx_boundary_key`; Kern `processing/boundary_import.py` (Download über `gateway` mit Hash, `ogr2ogr`, Fläche in EPSG:3035, `tippecanoe --detect-shared-borders`, Prüfung nach §4.3); synthetische Fixtures (drei Gemeinden mit gemeinsamer Kante, ein Loch, ein Schlüssel doppelt). **PR 2:** Route `GET /boundaries/{satz}/{stand}/{z}/{x}/{y}.mvt` (PMTiles-Leser von A4), Hosts, Probelauf `a21-grenzen` mit dem ersten Satz (DE-Kreise eines Stands) und Messung der Größen | 2 | B | Opus, high (PR 1); Sonnet, high (PR 2); Review `reviewer` | F2, F3 (fest); VG250 K2 (Otto, 16.12.2026) |
+| **A21b** | Tabellen lesen | **PR 1:** reine Funktionen im Kern: **GENESIS-CSV ausdrücklich** (Tabellenausgabe und Flat-File nach §5.6: Vorspann, mehrzeilige Köpfe, Semikolon, Fuß, Zeichen für Geheimhaltung, Schlüssel und Name in einer Zelle) und andere CSV (Kodierung, Trenner, Dezimalzeichen), Form breit/lang, Zeichen nach §5.4, Schlüssel und Stand nach §3.2–§3.4, Einheit und Art, Klassen (Quantile, Fisher-Jenks, gleiche Abstände); Tests mit synthetischen Tabellen je GENESIS-Host (Bayern, Destatis/Regionalstatistik, Sachsen, IT.NRW), in Art des BFS und von Excel (führende Null verloren, Summenzeilen, Geheimhaltung, falsche Kodierung, leere Spalte, doppelter Schlüssel, Bombe von Zeilen). **PR 2:** XLSX (`openpyxl`, ZIP-Grenzen), PX, JSON-stat | 2 | B | Opus, high | F3–F7 (fest); parallel zu A21a |
+| **A21c** | Harvest | **PR 1:** Profil `table-file`, Warteschlange mit `not_geodata` (F1), Probe (§8.2), Migration (Art `table` im Block), Auftrag, Zählung in `anzeige.md`, Nachträge `adr/0033` und `geodata.yaml`. **PR 2:** Hülle und Kind im Worker (`table_import.py` aus A21b), Upload, Prüfung (§8.4), Geo-Signal im Bericht, Nachprüfung, Probelauf `a21-probe` (`--max-files 20`, mindestens eine Datei je GENESIS-Host, Notizen des Lesers; Abweichungen von §5.6 behebt dieser PR) | 2 | B | Opus, high (PR 1); Sonnet, high (PR 2) | A21a PR 1, A21b PR 1; F1, F8, F11 (fest) |
+| **A21d** | Karte und Oberfläche | **PR 1:** Route `GET /listed/{id}/table` (Wertedatei, Zustände nach A1 §5, `paid_offer`, K5 → `404`); Frontend-Ebene „Statistics“ mit `feature-state`, Legende, Klick, „Variable“, „Period“, „Classes“, „Per km²“; Leitfaden zuerst; Browser-Check (hell, dunkel, 1280×800, 360×740). **PR 2:** Suche und Data catalogue (Kategorie, Marke, Suchfläche, Ansicht) wie A12e/A14d | 2 | B | Sonnet, high | A21a PR 2, A21c PR 2; F5, F6, F9, F10 (fest); A20 |
 | **A21e** | ruht: Serien „ein Eintrag je Gebiet“ | eigener Plan, wenn `one_region` es trägt | — | C | Opus, high | F8 |
 | **A21f** | ruht: Österreich, Regierungsbezirke, Gemeindeverbände, NUTS | mit einer Quelle im Harvest bzw. nach Zahlen | — | — | — | `data-gv-at` an |
 
-- **Reihenfolge:** `a21-bestand` bei Otto → Antworten → A21a und A21b parallel → A21c → A21d.
+- **Reihenfolge:** `a21-bestand` bei Otto und Antworten (beides 16.12.2026) → A21a und A21b parallel → A21c → A21d.
+  Ein Nachlauf von `a21-bestand` mit dem korrigierten Block (§2.6) ist für A21a PR 1 nützlich, aber keine
+  Voraussetzung.
 - **Größe [A]:**
   - A21a PR 1 rund 450 Zeilen, PR 2 rund 250;
   - A21b PR 1 rund 500 Zeilen (Heuristiken und viele Fixtures), PR 2 rund 400;
@@ -963,6 +1163,7 @@ Höchstens zwei PRs je Aufgabe. Modell und Effort nach `projektplan.md` 3.2:
 - **Tests beim Bau:** nur synthetische Tabellen und Grenzen unter `tests/fixtures/display/table/` bzw.
   `…/boundaries/`, keine reale Quelle (`adr/0002`). Fehlerfälle und zweckfremde Nutzung:
   - HTML statt CSV, CSV mit Formel-Injektion (`=HYPERLINK`) als Text;
+  - GENESIS-CSV ohne Fuß, mit abgeschnittenem Kopf, mit Zeichen in jeder Wertespalte, in cp1252;
   - XLSX-Bombe, PX mit falscher `CODEPAGE`;
   - Schlüssel eines anderen Landes, Tabelle nur mit Summenzeile;
   - Werte alle gleich, Grenzsatz mit falschem Hash.
@@ -982,11 +1183,25 @@ Höchstens zwei PRs je Aufgabe. Modell und Effort nach `projektplan.md` 3.2:
   (M5-67) bleiben.
 - **Klassierung beeinflusst die Aussage** [S]. Die Vorgabe ist bewusst schlicht (Quantile) und umschaltbar. Die Methode
   steht in der Legende.
-- **Lizenz der Grenzen:** Ohne Ottos Einstufung von VG250 gibt es keine deutsche Karte.
+- **Lizenz der Grenzen:** VG250 ist eingestuft (K2, 16.12.2026). Für Österreich und andere Grenzquellen gilt: ohne
+  Ottos Einstufung keine Karte.
+- **Gebietsstände 2008 und 1998:** Bietet das BKG sie nicht an, bleiben rund 350 Tabellen ohne Karte (§3.4).
 
 ---
 
 ## 13. Fragen an Otto
+
+**Antworten (Otto, 16.12.2026):** F1 = 1, F2 = 1, F3 = 1 mit Anpassung, F4 bis F12 = 1. Damit gilt jeweils die
+Empfehlung. Dazu:
+
+- **F2:** VG250 steht unter dl-de/by-2.0, in `terms.yaml` bereits K2. Quellenvermerk auf der Karte „© GeoBasis-DE /
+  BKG (<Jahr>) dl-de/by-2-0“ laut Nutzungsbedingungen des BKG vom 19.08.2025 (§4.1).
+- **F3 mit Anpassung:** Die Jahre der Grenzen werden nach `ebenen.csv` gewählt, nicht pauschal ab 2018. Gebietsstand
+  2008 hat rund 300 Tabellen (gezählt 329); er wird aufgenommen, wenn das BKG die Grenzen dafür anbietet (§3.4).
+- **GENESIS-CSV:** größte Form im Bestand; A21b liest sie ausdrücklich (§5.6, §11).
+- **Zählblock:** „Gebietsstand 31.12.“ wurde als 2031 gelesen; korrigiert und vermerkt (§2.6).
+
+Die Fragen bleiben unten im Wortlaut des Entwurfs.
 
 **F1 — Sichtbarkeit trotz R-G:** Statistik-Tabellen sind heute `not_geodata` (§1.1).
 1. Ein bestandener Tabellen-Block ist ein Geo-Signal; die Warteschlange liest `not_geodata` der Statistikämter mit
