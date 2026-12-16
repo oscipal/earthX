@@ -81,7 +81,7 @@ def _assert_no_value_in(output: str, values: object) -> None:
         lines = [line for line in value.splitlines() if not line.startswith("#")]
         for word in re.split(r"[\s:]+", "\n".join(lines)):
             word = re.sub(r"^(AGE-SECRET-KEY-1|age1|SCW|//)", "", word)
-            if len(word) < 6 or word in ("postgres", "earthx"):
+            if len(word) < 6 or word in ("postgres", "earthx", "earthx_identity"):
                 continue
             for start in range(len(word) - 5):
                 assert word[start : start + 6] not in output, "a part of a value in the output"
@@ -158,6 +158,10 @@ def box(tmp_path: Path) -> Secrets:
     box.write("auth/client_secret", "")
     box.write("auth/service_secret", "")
     box.write("auth-vault/earthx_smtp__password", "", newline="")
+    identity_password = _value("identity/db_password", HEX, 64)
+    box.write("identity/db_password", identity_password)
+    box.write("identity/pgpass", f"postgres:5432:earthx:earthx_identity:{identity_password}")
+    box.write("identity/smtp_password", "")
     box.settings = {
         "POSTGRES_USER": "earthx",
         "POSTGRES_DB": "earthx",
@@ -358,11 +362,132 @@ def test_the_role_keycloak_has_a_password_of_its_own(box: Secrets) -> None:
     assert "auth/db_password equals postgres/password; the role keycloak has its own" in _fails(result)
 
 
-def test_the_files_of_keycloak_are_mounted_or_come_with_m6_17b() -> None:
-    later = _script_array("LATER_FILES")
-    assert later == ["auth/client_secret", "auth/service_secret"]
-    assert not set(later) & set(_script_array("SECRET_FILES"))
-    assert {"auth/db_password", "auth/admin_password", SMTP_KEY} <= set(_script_array("SECRET_FILES"))
+def test_the_files_of_keycloak_and_identity_are_mounted() -> None:
+    clients = _script_array("CLIENT_FILES")
+    assert clients == ["auth/client_secret", "auth/service_secret"]
+    mounted = set(_script_array("SECRET_FILES"))
+    assert {"auth/db_password", "auth/admin_password", SMTP_KEY, *clients} <= mounted
+    assert {"identity/db_password", "identity/pgpass", "identity/smtp_password"} <= mounted
+
+
+# --- the accounts (M6-17b, docs/plans/m6/m6-17b-konten-backend.md §3.5) --------------------------------------------
+
+IDENTITY_SMTP_KEY = "identity/smtp_password"
+
+
+def _clients(box: Secrets) -> None:
+    for rel in ("auth/client_secret", "auth/service_secret"):
+        box.write(rel, _value(rel, string.ascii_letters + string.digits, 32))
+
+
+def test_identity_starts_locked_with_its_role_and_without_mail(box: Secrets) -> None:
+    result = box.run()
+    assert result.returncode == 0, result.stdout
+    lines = result.stdout.splitlines()
+    assert "ok    settings: EARTHX_ACCESS locked" in lines
+    assert "ok    identity/db_password: form" in lines
+    assert "ok    identity/pgpass: agrees with identity/db_password and the settings" in lines
+    assert f"ok    {IDENTITY_SMTP_KEY}: empty, off" in lines
+
+
+def test_accounts_pass_with_the_client_secrets_and_lists_of_subjects(box: Secrets) -> None:
+    _clients(box)
+    box.settings.update(EARTHX_ACCESS="accounts", EARTHX_ACCOUNTS=f"{_uuid('a')},{_uuid('b')}",
+                        EARTHX_OPERATORS=_uuid("a"), EARTHX_SIGNUP="open")
+    box.write_settings()
+    result = box.run()
+    assert result.returncode == 0, result.stdout
+    lines = result.stdout.splitlines()
+    for line in ("settings: EARTHX_ACCESS accounts", "settings: EARTHX_ACCOUNTS form", "settings: EARTHX_OPERATORS form",
+                 "settings: EARTHX_SIGNUP open"):
+        assert f"ok    {line}" in lines
+
+
+def test_identity_mails_with_an_account_of_its_own_at_the_relay(box: Secrets) -> None:
+    _relay(box)
+    box.write(IDENTITY_SMTP_KEY, _value(IDENTITY_SMTP_KEY, URLSAFE, 40))
+    box.settings["EARTHX_IDENTITY_SMTP_USER"] = _uuid("identity/smtp/user")
+    box.write_settings()
+    result = box.run()
+    assert result.returncode == 0, result.stdout
+    assert "ok    settings: identity's account at the relay" in result.stdout.splitlines()
+
+
+@pytest.mark.parametrize(("change", "message"), [
+    ({"EARTHX_ACCESS": "public"}, "settings: EARTHX_ACCESS: want locked or accounts"),
+    ({"EARTHX_ACCESS": "Accounts"}, "settings: EARTHX_ACCESS: want locked or accounts"),
+    ({"EARTHX_ACCESS": "accounts"}, "settings: EARTHX_ACCESS=accounts needs auth/client_secret"),
+    ({"EARTHX_SIGNUP": "yes"}, "settings: EARTHX_SIGNUP: want open or empty"),
+    ({"EARTHX_ACCOUNTS": "otto"}, "settings: EARTHX_ACCOUNTS: want sub values"),
+    ({"EARTHX_ACCOUNTS": "someone@platform.invalid"}, "settings: EARTHX_ACCOUNTS: want sub values"),
+    ({"EARTHX_OPERATORS": "00000000-0000-0000-0000-000000000000, 00000000-0000-0000-0000-000000000001"},
+     "settings: EARTHX_OPERATORS: want sub values"),
+    ({"EARTHX_OPERATORS": "00000000-0000-0000-0000-00000000000A"}, "settings: EARTHX_OPERATORS: want sub values"),
+], ids=["public", "case", "no-clients", "signup", "name", "address", "space", "upper-case"])
+def test_a_wrong_setting_of_the_accounts_is_refused(box: Secrets, change: dict[str, str], message: str) -> None:
+    _settings(**change)(box)
+    result = box.run()
+    assert result.returncode == 1, result.stdout
+    assert any(line.startswith(message) for line in _fails(result)), _fails(result)
+
+
+@pytest.mark.parametrize(("rel", "value", "message"), [
+    ("identity/db_password", "abc123", "identity/db_password: want at least 32 characters of 0-9a-f"),
+    ("identity/db_password", "", "identity/db_password: empty"),
+    ("identity/pgpass", "", "identity/pgpass: empty"),
+    ("identity/pgpass", "postgres:5432:earthx:earthx_identity", "identity/pgpass: want postgres:5432"),
+    ("identity/pgpass", "db:5432:earthx:earthx_identity:" + "0" * 64, "identity/pgpass: host and port"),
+    ("identity/pgpass", "postgres:5432:other:earthx_identity:" + "0" * 64, "identity/pgpass: database differs"),
+    ("identity/pgpass", "postgres:5432:earthx:earthx:" + "0" * 64, "identity/pgpass: user must be earthx_identity"),
+    ("identity/pgpass", "postgres:5432:earthx:earthx_identity:" + "0" * 64, "identity/pgpass: password differs"),
+])
+def test_a_wrong_secret_of_identity_is_refused(box: Secrets, rel: str, value: str, message: str) -> None:
+    box.write(rel, value)
+    result = box.run()
+    assert result.returncode == 1
+    assert any(line.startswith(message) for line in _fails(result)), _fails(result)
+
+
+@pytest.mark.parametrize("other", ["postgres/password", "auth/db_password"])
+def test_the_role_earthx_identity_has_a_password_of_its_own(box: Secrets, other: str) -> None:
+    box.write("identity/db_password", box.values[other])
+    box.write("identity/pgpass", f"postgres:5432:earthx:earthx_identity:{box.values[other]}")
+    result = box.run()
+    assert result.returncode == 1
+    assert f"identity/db_password equals {other}; the role earthx_identity has its own" in _fails(result)
+
+
+@pytest.mark.parametrize(("change", "message"), [
+    ({"user": None}, "settings: EARTHX_IDENTITY_SMTP_USER and identity/smtp_password come together"),
+    ({"key": ""}, "settings: EARTHX_IDENTITY_SMTP_USER and identity/smtp_password come together"),
+    ({"relay": None}, "settings: EARTHX_IDENTITY_SMTP_USER needs the relay of Keycloak"),
+    ({"user": "two words"}, "settings: EARTHX_IDENTITY_SMTP_USER: want one word"),
+    ({"user": "keycloak"}, "settings: EARTHX_IDENTITY_SMTP_USER equals EARTHX_SMTP_USER"),
+    ({"key": "keycloak"}, f"{IDENTITY_SMTP_KEY} equals the key of Keycloak's account"),
+], ids=["no-user", "no-key", "no-relay", "user-space", "same-user", "same-key"])
+def test_a_half_or_shared_account_of_identity_at_the_relay_is_refused(
+    box: Secrets, change: dict[str, str | None], message: str
+) -> None:
+    _relay(box)
+    box.write(IDENTITY_SMTP_KEY, _value(IDENTITY_SMTP_KEY, URLSAFE, 40))
+    box.settings["EARTHX_IDENTITY_SMTP_USER"] = _uuid("identity/smtp/user")
+    if "relay" in change:
+        for name in ("EARTHX_SMTP_HOST", "EARTHX_SMTP_USER", "EARTHX_MAIL_FROM"):
+            box.settings.pop(name)
+        box.write(SMTP_KEY, "", newline="")
+    if "user" in change:
+        user = change["user"]
+        if user is None:
+            box.settings.pop("EARTHX_IDENTITY_SMTP_USER")
+        else:
+            box.settings["EARTHX_IDENTITY_SMTP_USER"] = box.settings["EARTHX_SMTP_USER"] if user == "keycloak" else user
+    if "key" in change:
+        key = change["key"]
+        box.write(IDENTITY_SMTP_KEY, box.values[SMTP_KEY] if key == "keycloak" else "")
+    box.write_settings()
+    result = box.run()
+    assert result.returncode == 1, result.stdout
+    assert any(line.startswith(message) for line in _fails(result)), _fails(result)
 
 
 def test_the_display_name_may_hold_a_dot_and_a_hyphen_the_token_may_not(box: Secrets) -> None:
