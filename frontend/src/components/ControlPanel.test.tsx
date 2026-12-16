@@ -794,7 +794,7 @@ describe('DatasetPicker: choosing datasets (M3-10)', () => {
   it('shows "Select multiple datasets" as a small check box beside the label', () => {
     setUp([]);
     expect(multiButton().type).toBe('checkbox');
-    expect(container.querySelector('.dataset-label')?.textContent).toContain('Select multiple datasets');
+    expect(container.querySelector('[data-section="datasets"] .control-section-head')?.textContent).toContain('Select multiple datasets');
   });
 
   it('"Select multiple datasets" lets clicks switch datasets on and off; ending it keeps the last one', () => {
@@ -941,12 +941,18 @@ describe('DatasetPicker: choosing datasets (M3-10)', () => {
       expect(tipOf(searchButton())).toBe('');
     });
 
-    it('does not let a scene name search WMS', () => {
+    it('lets a scene name search every full dataset, whatever WMS is picked (UI-13 F2)', () => {
       setUp([]);
       act(() => tile().click());
       act(() => useAppStore.setState({ aoi, sceneNameQuery: 'S2C_T32TNT' }));
-      expect(searchButton().disabled).toBe(true);
-      expect(tipOf(searchButton())).toBe('Choose a dataset to search');
+      expect(searchButton().disabled).toBe(false);
+      expect(tipOf(searchButton())).toBe('');
+    });
+
+    it('lets a scene name search with nothing picked at all (UI-13 F2)', () => {
+      setUp([]);
+      act(() => useAppStore.setState({ sceneNameQuery: 'S2C_T32TNT' }));
+      expect(searchButton().disabled).toBe(false);
     });
 
     it('keeps the old reason where nothing is picked', () => {
@@ -1014,14 +1020,12 @@ describe('DatasetPicker: choosing datasets (M3-10)', () => {
       expect(buttons()[0].getAttribute('aria-pressed')).toBe('true');
     });
 
-    it('lets "Search" run with it alone once there is an AOI, never with a scene name, and is locked while a search runs', () => {
+    it('lets "Search" run with it alone once there is an AOI, and is locked while a search runs', () => {
       withWms();
       act(() => wms()[0].click());
       expect(tipOf(searchButton())).toBe('Choose a tool to define an AOI, or enter a scene name');
       act(() => useAppStore.setState({ aoi }));
       expect(searchButton().disabled).toBe(false);
-      act(() => useAppStore.setState({ sceneNameQuery: 'S2C_T32TNT' }));
-      expect(tipOf(searchButton())).toBe('Choose a dataset to search');
       act(() => useAppStore.setState({ sceneNameQuery: '', searching: true }));
       expect(wms()[0].disabled).toBe(true);
       act(() => useAppStore.setState({ searching: false }));
@@ -1157,9 +1161,10 @@ describe('DatasetPicker: choosing datasets (M3-10)', () => {
     it('stands in the heading row, right of "Datasets" and before "Select multiple datasets", not under the grid', () => {
       setUpMany();
       const pages = container.querySelector('.dataset-pages')!;
-      const heading = container.querySelector('.dataset-label')!;
+      const heading = container.querySelector('[data-section="datasets"] .control-section-head')!;
       expect(heading.contains(pages)).toBe(true);
-      expect(pages.parentElement?.firstChild?.textContent).toBe('Datasets');
+      expect(heading.querySelector('.control-section-title')?.textContent).toBe('Datasets');
+      expect(heading.querySelector('.control-section-title')!.compareDocumentPosition(pages) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       expect(pages.compareDocumentPosition(heading.querySelector('.multi-select-toggle')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       expect(container.querySelector('.dataset-list')!.contains(pages)).toBe(false);
       expect(container.querySelector('.dataset-list')!.nextElementSibling?.classList.contains('dataset-pages')).toBe(false);
@@ -1223,7 +1228,7 @@ describe('DatasetPicker: choosing datasets (M3-10)', () => {
     it('stay usable while one ticked dataset has a time axis, and name each one without behind an (i)', () => {
       setUp(['optical', 'dem']);
       expect(dateInputs().every((i) => !i.disabled)).toBe(true);
-      expect(container.querySelector('.date-label .tip')?.getAttribute('data-tip')).toBe(
+      expect(container.querySelector('[data-section="date"] .control-section-head .tip')?.getAttribute('data-tip')).toBe(
         'Elevation model: No time axis – acquired Dec 2010 to Jan 2015',
       );
       expect(container.textContent).not.toContain('No time axis');
@@ -1234,19 +1239,19 @@ describe('DatasetPicker: choosing datasets (M3-10)', () => {
       expect(dateInputs().every((i) => i.disabled)).toBe(true);
       // one dataset: the note without a title prefix, as before
       expect(tipOf(dateInputs()[0])).toBe('No time axis – acquired Dec 2010 to Jan 2015');
-      expect(container.querySelector('.date-label .tip')).toBeNull();
+      expect(container.querySelector('[data-section="date"] .control-section-head .tip')).toBeNull();
     });
 
     it('have no (i) and no tooltip with a time axis only', () => {
       setUp(['optical']);
-      expect(container.querySelector('.date-label .tip')).toBeNull();
+      expect(container.querySelector('[data-section="date"] .control-section-head .tip')).toBeNull();
       expect(dateInputs()[0].hasAttribute('data-tip')).toBe(false);
     });
   });
 
   it('names the maturity of every ticked dataset in a warning at "Datasets", by title once there are several, not as a paragraph', () => {
     setUp(['optical', 'dem']);
-    const tip = container.querySelector('.dataset-label .tip.warn');
+    const tip = container.querySelector('[data-section="datasets"] .control-section-head .tip.warn');
     expect(tip?.getAttribute('data-tip')).toBe('Optical imagery: staging: the provider may withdraw this collection without notice');
     expect(container.textContent).not.toContain('without notice');
     expect(container.querySelector('.dataset-notes')).toBeNull();
@@ -1254,17 +1259,44 @@ describe('DatasetPicker: choosing datasets (M3-10)', () => {
 
   it('has no warning at "Datasets" while every ticked dataset is settled', () => {
     setUp(['dem']);
-    expect(container.querySelector('.dataset-label .tip')).toBeNull();
+    expect(container.querySelector('[data-section="datasets"] .control-section-head .tip')).toBeNull();
   });
 
-  it('keeps the search button in a footer of its own, outside the scrolling part', () => {
+  it('keeps the search button in a footer of its own, under the sections', () => {
     setUp(['optical']);
     const panel = container.querySelector('.control-panel')!;
-    const scroll = panel.querySelector('.control-scroll')!;
+    const scroll = panel.querySelector('.control-body')!;
     const footer = panel.querySelector('.control-footer')!;
     expect(footer.querySelector('.btn.primary')).not.toBeNull();
     expect(scroll.querySelector('.btn.primary')).toBeNull();
     expect(scroll.querySelector('.dataset-list')).not.toBeNull();
+  });
+
+  describe('the sections of the panel (UI-13, F1 = 1; always open, Otto 09.12.2026)', () => {
+    function heads(): HTMLElement[] {
+      return [...container.querySelectorAll('.control-body > .control-section > .control-section-head')] as HTMLElement[];
+    }
+
+    it('has four sections in the order of the plan, each with its title, a body and nothing to fold them', () => {
+      setUp([]);
+      expect(heads().map((h) => h.querySelector('.control-section-title')!.textContent)).toEqual([
+        'Scene name',
+        'Area of interest',
+        'Datasets',
+        'Acquisition date',
+      ]);
+      expect(container.querySelectorAll('.control-section > .control-section-body')).toHaveLength(4);
+      expect(container.querySelector('.control-section-head button[aria-expanded]')).toBeNull();
+      expect(container.querySelector('.control-section-body[hidden]')).toBeNull();
+      expect(container.querySelector('.control-scroll')).toBeNull();
+    });
+
+    it('puts "Clear AOI" in the row of "Upload AOI" and "Last AOI", not under the tools', () => {
+      setUp([]);
+      const extras = [...container.querySelectorAll('.aoi-extras > *')].map((b) => b.textContent?.trim());
+      expect(extras).toEqual(['Upload AOI', 'Last AOI', 'Clear AOI']);
+      expect(container.querySelector('.toolbar')!.textContent).not.toContain('Clear AOI');
+    });
   });
 
   describe('the "Coverage" button (M3-10, Otto 30.09.2026)', () => {

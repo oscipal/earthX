@@ -218,7 +218,7 @@ const UPLOAD = { type: 'Polygon', coordinates: [[[10.0, 47.2], [10.3, 47.2], [10
       if ((await button.getAttribute('aria-pressed')) !== 'true') await button.click();
     };
     const tool = (name) => page.getByRole('group', { name: 'Area of interest tools' }).getByRole('button', { name, exact: true });
-    const clear = async () => { await dock(true); await tool('Clear AOI').click(); };
+    const clear = async () => { await dock(true); await page.getByRole('button', { name: 'Clear AOI', exact: true }).click(); };
     await dock(true);
     await pick('Point');
     await dock(false);

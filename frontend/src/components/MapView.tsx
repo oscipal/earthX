@@ -12,6 +12,7 @@ import {
 import { TerraDrawMapLibreGLAdapter } from 'terra-draw-maplibre-gl-adapter';
 
 import { AOI_CLIP_PROTOCOL, aoiClipProtocol } from '../aoiClip';
+import { DRAW_AREA_STYLES, DRAW_POINT_STYLES, DRAW_POLYGON_STYLES } from '../aoiLine';
 import { areaGeometry, isAreaAnswer, showFootprints } from '../coverage';
 import { pointInFootprint, polygonBbox } from '../geoUtils';
 import { openIdsOf, resultsOnMapOf } from '../mapResults';
@@ -280,9 +281,10 @@ export default function MapView() {
       const draw = new TerraDraw({
         adapter: new TerraDrawMapLibreGLAdapter({ map }),
         modes: [
-          new TerraDrawPointMode(),
-          new TerraDrawRectangleMode(),
-          new TerraDrawPolygonMode(),
+          // The line of the AOI while it is drawn (UI-13 F11 = 1).
+          new TerraDrawPointMode({ styles: DRAW_POINT_STYLES }),
+          new TerraDrawRectangleMode({ styles: DRAW_AREA_STYLES }),
+          new TerraDrawPolygonMode({ styles: DRAW_POLYGON_STYLES }),
         ],
       });
       draw.start();

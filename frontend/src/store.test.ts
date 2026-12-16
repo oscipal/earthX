@@ -477,16 +477,16 @@ describe('findSceneByName', () => {
     expect(s.dateTo).toBe('2026-01-31');
   });
 
-  it('an unknown name names the dataset and leaves everything else as it was', async () => {
+  it('an unknown name names the dataset, drops the results and keeps the AOI (UI-13 F3)', async () => {
     vi.mocked(fetch).mockResolvedValue(jsonResponse(404, { detail: 'Not Found' }));
     useAppStore.setState({ sceneNameQuery: 'does-not-exist' });
     await useAppStore.getState().findSceneByName();
     const s = useAppStore.getState();
     expect(s.error).toContain('does-not-exist');
     expect(s.error).toContain(COG_LIKE.title);
-    expect(s.items).toEqual([PRIOR_ITEM]);
-    expect(s.groups).toHaveLength(1);
-    expect(s.selectedIds).toEqual(['prior']);
+    expect(s.items).toEqual([]);
+    expect(s.groups).toEqual([]);
+    expect(s.selectedIds).toEqual([]);
     expect(s.aoi).toEqual(AOI);
   });
 
@@ -503,7 +503,7 @@ describe('findSceneByName', () => {
     await useAppStore.getState().findSceneByName();
     const s = useAppStore.getState();
     expect(s.error).toMatch(/^Scene lookup failed:/);
-    expect(s.items).toEqual([PRIOR_ITEM]);
+    expect(s.items).toEqual([]);
   });
 
   it('a dataset that cannot be shown yet is refused before any request', async () => {

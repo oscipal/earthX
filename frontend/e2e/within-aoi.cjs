@@ -97,6 +97,15 @@ const STEPS = [
 
 const overlap = (a, b) => a.x < b.x + b.width - 0.5 && b.x < a.x + a.width - 0.5 && a.y < b.y + b.height - 0.5 && b.y < a.y + a.height - 0.5;
 
+// A dataset tile: the pages turned to it (in a narrow window it may stand on another page).
+async function pick(page, title) {
+  const tile = page.locator('.dataset-toggle', { hasText: title }).first();
+  const turn = (name) => page.locator(`.dataset-pages [aria-label="${name}"]`);
+  while ((await turn('Previous page').getAttribute('aria-disabled')) !== 'true') await turn('Previous page').click();
+  while ((await tile.count()) === 0 && (await turn('Next page').getAttribute('aria-disabled')) !== 'true') await turn('Next page').click();
+  await tile.click();
+}
+
 async function check(browser, { theme, viewport }) {
   const label = `${theme} ${viewport}`;
   const problems = [];
@@ -178,7 +187,7 @@ async function check(browser, { theme, viewport }) {
 
   await page.goto(BASE);
   await page.waitForSelector('.dataset-toggle');
-  await page.locator('.dataset-toggle', { hasText: 'Sentinel-2 L2A' }).first().click();
+  await pick(page, 'Sentinel-2 L2A');
 
   // 1. Without an AOI and dates the switch is there and locked, with the reason in its tooltip.
   await button.click();
@@ -224,11 +233,11 @@ async function check(browser, { theme, viewport }) {
   await store((s, aoi) => s.setState({ aoi }), area);
 
   // 3. The DEM alone has the button, locked with its reason (UI-05), and so no switch.
-  await page.locator('.dataset-toggle', { hasText: 'Sentinel-2 L2A' }).first().click();
-  await page.locator('.dataset-toggle', { hasText: 'Copernicus DEM' }).first().click();
+  await pick(page, 'Sentinel-2 L2A');
+  await pick(page, 'Copernicus DEM');
   expect('no locked button for the DEM alone', (await button.count()) === 1 && (await button.getAttribute('aria-disabled')) === 'true');
-  await page.locator('.dataset-toggle', { hasText: 'Copernicus DEM' }).first().click();
-  await page.locator('.dataset-toggle', { hasText: 'Sentinel-2 L2A' }).first().click();
+  await pick(page, 'Copernicus DEM');
+  await pick(page, 'Sentinel-2 L2A');
   // A new choice fills the dates with the extent again; the range of July is typed anew.
   await store((s) => { s.getState().setDateFrom('2026-07-01'); s.getState().setDateTo('2026-07-31'); });
 

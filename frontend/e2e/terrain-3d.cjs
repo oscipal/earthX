@@ -253,7 +253,7 @@ const near = (a, b, tolerance = 0.5) => Math.abs(a - b) <= tolerance;
     await settle();
     await page.evaluate((m) => m.jumpTo({ pitch: 50 }), map);
     await dock(true);
-    await tool('Clear AOI').click();
+    await page.getByRole('button', { name: 'Clear AOI', exact: true }).click();
     await pick('Polygon');
     const corners = [at(0.4, 0.55), at(0.6, 0.55), at(0.5, 0.75)];
     for (const c of corners) { await tap(c); await page.waitForTimeout(250); }
@@ -264,7 +264,7 @@ const near = (a, b, tolerance = 0.5) => Math.abs(a - b) <= tolerance;
     await settle();
     await shot('3d-aoi');
     await dock(true);
-    await tool('Clear AOI').click();
+    await page.getByRole('button', { name: 'Clear AOI', exact: true }).click();
     await dock(false);
 
     // 9a. A reload opens in 3D.

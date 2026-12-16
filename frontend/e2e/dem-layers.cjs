@@ -142,6 +142,15 @@ async function count(page, [r, g, b]) {
   }, { shot, r, g, b, rects });
 }
 
+// A dataset of "Search and area": the pages of the tiles are turned to it (in a low window a page holds one row of two).
+async function pickDataset(page, title) {
+  const tile = page.locator('.dataset-list .dataset-toggle', { hasText: title }).first();
+  const turn = (name) => page.locator(`.dataset-pages [aria-label="${name}"]`);
+  while ((await turn('Previous page').getAttribute('aria-disabled')) !== 'true') await turn('Previous page').click();
+  while ((await tile.count()) === 0 && (await turn('Next page').getAttribute('aria-disabled')) !== 'true') await turn('Next page').click();
+  await tile.click();
+}
+
 // The map over the scenes. In a narrow window the bar of the selection (`.overlay.bottom`) lies over the middle of the map, where a
 // fit to the scenes puts them, and a pixel under it is not counted: the scenes are put in the free part above it instead. `tiles`: the
 // flow draws tiles of the scenes, which Sentinel-2 does from zoom 8 only (a layer shows nothing below its start zoom); a fit to the
@@ -217,7 +226,7 @@ async function check(browser, { name, theme, viewport }) {
   await page.addStyleTag({ content: '.result-thumb { visibility: hidden !important; }' });
   await page.evaluate(async ({ aoi }) => (await import('/src/store.ts')).useAppStore.getState().setAoi(aoi), { aoi: AOI });
   await frame(page, viewport, { tiles: true });
-  await page.getByRole('button', { name: new RegExp(spec.title) }).first().click();
+  await pickDataset(page, spec.title);
   await page.getByRole('button', { name: 'Search', exact: true }).click();
   await page.waitForSelector('.results-panel');
   await shot('1-search');
@@ -357,9 +366,9 @@ async function checkTicks(browser, { theme, viewport }) {
   await page.addStyleTag({ content: '.result-thumb { visibility: hidden !important; }' });
   await page.evaluate(async ({ aoi }) => (await import('/src/store.ts')).useAppStore.getState().setAoi(aoi), { aoi: AOI });
   await frame(page, viewport);
+  await pickDataset(page, 'Sentinel-2');
   await page.getByLabel('Select multiple datasets').check();
-  await page.getByRole('button', { name: /Sentinel-2/ }).first().click();
-  await page.getByRole('button', { name: /Copernicus/ }).first().click();
+  await pickDataset(page, 'Copernicus');
   await page.getByRole('button', { name: 'Search', exact: true }).click();
   await page.waitForSelector('.results-panel');
   // The DEM first, then Sentinel-2 with a scene in each of its two overpasses, the list opened on the other one and back.
@@ -456,9 +465,9 @@ async function checkOrder(browser, { theme, viewport }) {
   await page.addStyleTag({ content: '.result-thumb { visibility: hidden !important; }' });
   await page.evaluate(async ({ aoi }) => (await import('/src/store.ts')).useAppStore.getState().setAoi(aoi), { aoi: AOI });
   await frame(page, viewport);
+  await pickDataset(page, 'Sentinel-2');
   await page.getByLabel('Select multiple datasets').check();
-  await page.getByRole('button', { name: /Sentinel-2/ }).first().click();
-  await page.getByRole('button', { name: /Copernicus/ }).first().click();
+  await pickDataset(page, 'Copernicus');
   await page.getByRole('button', { name: 'Search', exact: true }).click();
   await page.waitForSelector('.results-panel');
   // Sentinel-2 first, the DEM last: the DEM is the open one and lies on top.

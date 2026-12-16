@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { lockedWithoutReason } from '../fixtures/lockedControls';
 import { useAppStore } from '../store';
-import Toolbar from './Toolbar';
+import { ClearAoiButton } from './Toolbar';
 import { tipOf } from '../fixtures/tips';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -22,7 +22,7 @@ beforeEach(() => {
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
-  act(() => root.render(<Toolbar />));
+  act(() => root.render(<ClearAoiButton />));
 });
 
 afterEach(() => {

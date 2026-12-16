@@ -92,7 +92,7 @@ async function check(browser, { theme, viewport }) {
     const { useAppStore } = await import('/src/store.ts');
     return (0, eval)(`(${src})`)(useAppStore, data);
   }, [fn.toString(), arg]);
-  const scroll = page.locator('.control-scroll');
+  const scroll = page.locator('.control-body');
   const grid = page.locator('.dataset-list');
   // Every tile of a page, "WMS" (first, A12b), the single WMS (A12e) and "Add dataset" included (they count like a dataset on the pages), and the
   // datasets alone.
@@ -138,8 +138,8 @@ async function check(browser, { theme, viewport }) {
   expect('the counter', (await counter.textContent())?.replace(/\s+/g, ' ').trim() === `1 / ${pages}`, await counter.textContent());
   expect('the first arrow is not locked', (await previous.getAttribute('aria-disabled')) === 'true');
   expect('the reason of the first arrow', (await tipOnHover(previous)) === 'Already on the first page');
-  const heading = await rect(page.locator('.dataset-label'));
-  const word = await page.locator('.dataset-label > span:first-child').evaluate((el) => {
+  const heading = await rect(page.locator('[data-section="datasets"] .control-section-head'));
+  const word = await page.locator('[data-section="datasets"] .control-section-title').evaluate((el) => {
     const range = document.createRange();
     range.selectNodeContents(el.firstChild);
     return range.getBoundingClientRect().toJSON();
@@ -232,7 +232,7 @@ async function check(browser, { theme, viewport }) {
   await page.locator('input[aria-label="To date"]').focus();
   expect('a day before the extent stayed', (await from.inputValue()) === '2015-06-27', await from.inputValue());
   await store((s) => s.getState().toggleDatasetSelected('dem'));
-  expect('no (i) at the dates with the elevation dataset ticked as well', (await page.locator('.date-label .tip').count()) === 1);
+  expect('no (i) at the dates with the elevation dataset ticked as well', (await page.locator('[data-section="date"] .control-section-head .tip').count()) === 1);
   expect('the next choice did not fill the dates anew', (await filled()) === `2015-06-27 → ${TODAY}`, await filled());
   await store((s) => s.getState().toggleDatasetSelected('optical'));
   expect('the dates are not locked without a time axis', await from.isDisabled());

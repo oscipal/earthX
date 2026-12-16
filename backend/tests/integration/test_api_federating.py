@@ -493,6 +493,86 @@ _UNREADABLE_ANSWERS = {
 }
 
 
+def _answering_names(
+    pages: dict[str, dict[str, Any]],
+) -> tuple[Callable[[httpx.Request], httpx.Response], list[httpx.Request]]:
+    """Each host answers a search with the items of its page in the collections and with the ids the search names,
+    like a real source (Sentinel-1 and Sentinel-2 share Earth Search)."""
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        page = pages[request.headers["host"]]
+        body = body_of(request)
+        named = set(body.get("ids") or [])
+        features = [f for f in page["features"] if f["id"] in named and f["collection"] in body["collections"]]
+        return httpx.Response(200, json={**page, "features": features, "numberMatched": len(features)})
+
+    return handler, seen
+
+
+class TestSceneNameWithoutCollections:
+    """UI-13 (Otto, 09.12.2026, F2 = 1): a scene name with no dataset chosen is one `POST /stac/search` with `ids`
+    and nothing else; every full dataset is asked, each federated source through the gateway."""
+
+    NAME = "SYNTH_T00AAA_20240601T100000_L2A"
+    PAGES = {HOST: load_fixture("search_page_1"), ZARR_HOST: load_zarr_fixture("search_page_1")}
+
+    async def test_the_name_alone_reaches_every_source(self, require_catalog_loaded: None) -> None:
+        handler, seen = _answering_names(self.PAGES)
+        async with _client(handler, policy=MIXED_POLICY) as client:
+            response = await client.post("/stac/search", json={"ids": [self.NAME]})
+        assert response.status_code == 200
+        assert {request.headers["host"] for request in seen} == {HOST, ZARR_HOST}
+        for request in seen:
+            body = body_of(request)
+            assert body["ids"] == [self.NAME]
+            assert not {"bbox", "intersects", "datetime"} & body.keys()
+        assert [(item["id"], item["collection"]) for item in response.json()["features"]] == [(self.NAME, DATASET_ID)]
+
+    async def test_a_name_in_two_datasets_answers_both(self, require_catalog_loaded: None) -> None:
+        handler, _ = _answering_names(self.PAGES)
+        async with _client(handler, policy=MIXED_POLICY) as client:
+            response = await client.post("/stac/search", json={"ids": [self.NAME, f"ZARR_{self.NAME}"]})
+        assert response.status_code == 200
+        assert {item["collection"] for item in response.json()["features"]} == {DATASET_ID, ZARR_DATASET_ID}
+
+    async def test_a_name_found_nowhere_answers_an_empty_page(self, require_catalog_loaded: None) -> None:
+        handler, _ = _answering_names(self.PAGES)
+        async with _client(handler, policy=MIXED_POLICY) as client:
+            response = await client.post("/stac/search", json={"ids": ["SYNTH_T99ZZZ_20240601T100000_L2A"]})
+        assert response.status_code == 200
+        body = response.json()
+        assert body["features"] == []
+        assert "incomplete_collections" not in body
+
+    async def test_a_source_that_fails_is_named_and_the_others_hit_stays(self, require_catalog_loaded: None) -> None:
+        def handler(request: httpx.Request) -> httpx.Response:
+            if request.headers["host"] == HOST:
+                return httpx.Response(503)
+            return names(request)
+
+        names, _ = _answering_names(self.PAGES)
+        async with _client(handler, policy=MIXED_POLICY) as client:
+            response = await client.post("/stac/search", json={"ids": [f"ZARR_{self.NAME}"]})
+        assert response.status_code == 200
+        body = response.json()
+        assert [item["collection"] for item in body["features"]] == [ZARR_DATASET_ID]
+        incomplete = {entry["collection"] for entry in body["incomplete_collections"]}
+        assert DATASET_ID in incomplete
+        assert ZARR_DATASET_ID not in incomplete
+
+    @pytest.mark.parametrize("name", ["../etc/passwd", "a b", "", "_leading"])
+    async def test_what_is_no_scene_name_is_refused_before_any_source_is_asked(
+        self, require_catalog_loaded: None, name: str
+    ) -> None:
+        handler, seen = _answering_names(self.PAGES)
+        async with _client(handler, policy=MIXED_POLICY) as client:
+            response = await client.post("/stac/search", json={"ids": [name]})
+        assert response.status_code == 400
+        assert seen == []
+
+
 class TestAnUnreadableAnswerOfOneFederatedSource:
     """M4-22 (finding of M4-01b): a lone federated search answered with our own `500`
     when the source's answer was not a search answer, because `_federated_page` did
