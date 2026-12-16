@@ -10,8 +10,8 @@
 # deploy: refuses a commit that is not on main or does not contain the running release; takes the lock of releases and, for the whole run, the shared lock of harvest runs, backups and reboots
 # exclusively; checks out <commit> from main, checks the secrets, pulls the five images by digest, starts Postgres and
 # checks its data checksums, dumps the database before a new migration (keeps two), gives Keycloak its role and
-# database (deploy/auth/db.sh), runs pgstac-migrate and catalog-load once, swaps the long-running services and waits
-# for their health and for /health through the proxy.
+# database (deploy/auth/db.sh) and identity its login (deploy/identity/db.sh), runs pgstac-migrate and catalog-load
+# once, swaps the long-running services and waits for their health and for /health through the proxy.
 # On a failure after the swap it returns to the release that ran before. rollback: to the release before the running
 # one. status: both releases. --probe-red, by hand only (refused over SSH): rolls the running release out again with
 # every step, recreating the services, then takes the health check as red and goes the real way back; expected exit 2,
@@ -502,6 +502,12 @@ fi
 if defines auth; then
   log "auth-db"
   quiet dc exec -T postgres bash -s <"$CHECKOUT/deploy/auth/db.sh" || fail_early "the database of Keycloak failed (last.log)"
+fi
+# M6-17b: the login of the role earthx_identity, and its password again after a restore (deploy/identity/db.sh); before
+# the migrations, which leave the role without login.
+if [ -f "$CHECKOUT/deploy/identity/db.sh" ]; then
+  log "identity-db"
+  quiet dc exec -T postgres bash -s <"$CHECKOUT/deploy/identity/db.sh" || fail_early "the role of identity failed (last.log)"
 fi
 
 log "pgstac-migrate, catalog-load"

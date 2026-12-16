@@ -1,0 +1,102 @@
+"""T-C: the schema `identity` and its role (migration 051; M6-17b plan §3.2, A5)."""
+
+from __future__ import annotations
+
+import psycopg
+import pytest
+
+from earthx.catalog.schema import MIGRATIONS_DIR, apply_migrations
+
+_SHAPE = """
+    SELECT array_agg(table_name || '.' || column_name || ':' || data_type ORDER BY table_name, column_name)
+    FROM information_schema.columns WHERE table_schema = 'identity'
+"""
+
+
+def test_the_migration_goes_back_and_forth(conn: psycopg.Connection) -> None:
+    shape = conn.execute(_SHAPE).fetchone()
+    conn.execute((MIGRATIONS_DIR / "down" / "051_identity.sql").read_text(encoding="utf-8"))
+    assert conn.execute("SELECT to_regnamespace('identity')").fetchone() == (None,)
+    assert conn.execute("SELECT 1 FROM public.earthx_migrations WHERE version = '051'").fetchone() is None
+    assert conn.execute("SELECT rolcanlogin FROM pg_roles WHERE rolname = 'earthx_identity'").fetchone() == (False,)
+    assert apply_migrations(conn) == ("051",)
+    assert conn.execute(_SHAPE).fetchone() == shape
+
+
+def test_the_role_reaches_its_schema_and_nothing_else(conn: psycopg.Connection) -> None:
+    """A5: a gap in `identity` reaches no other table of the platform. The catalogues PostGIS opens to everyone
+    (`spatial_ref_sys`, `geometry_columns`, `geography_columns`) belong to the extension and hold no data of ours."""
+    outside = conn.execute(
+        "SELECT n.nspname || '.' || c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace"
+        " WHERE c.relkind IN ('r', 'v', 'm', 'p') AND n.nspname NOT IN ('identity', 'pg_catalog', 'information_schema')"
+        " AND NOT EXISTS (SELECT FROM pg_depend d WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid"
+        "                 AND d.deptype = 'e')"
+        " AND (has_table_privilege('earthx_identity', c.oid, 'SELECT')"
+        "      OR has_table_privilege('earthx_identity', c.oid, 'INSERT,UPDATE,DELETE'))"
+    ).fetchall()
+    assert outside == []
+    for schema in ("public", "pgstac"):
+        assert conn.execute("SELECT has_schema_privilege('earthx_identity', %s, 'CREATE')", (schema,)).fetchone() == (
+            False,
+        )
+    inside = conn.execute(
+        "SELECT bool_and(has_table_privilege('earthx_identity', c.oid, 'SELECT,INSERT,UPDATE,DELETE'))"
+        " FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'identity'"
+        " AND c.relkind = 'r'"
+    ).fetchone()
+    assert inside == (True,)
+    role = conn.execute(
+        "SELECT rolsuper, rolcreatedb, rolcreaterole, rolbypassrls FROM pg_roles WHERE rolname = 'earthx_identity'"
+    ).fetchone()
+    assert role == (False, False, False, False)
+
+
+def test_the_role_works_its_own_tables(conn: psycopg.Connection) -> None:
+    conn.execute("SET ROLE earthx_identity")
+    conn.execute(
+        "INSERT INTO identity.account (account_id, issuer, subject, role, email_verified)"
+        " VALUES ('AAAAAAAAAAAAAAAAAAAAAA', 'https://platform.example.invalid/auth/realms/earthx', 's', 'user', true)"
+    )
+    conn.execute("INSERT INTO identity.audit (account_id, event) VALUES ('AAAAAAAAAAAAAAAAAAAAAA', 'login')")
+    with pytest.raises(psycopg.errors.InsufficientPrivilege):
+        conn.execute("SELECT 1 FROM public.earthx_job LIMIT 1")
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "INSERT INTO identity.account (account_id, issuer, subject, role, email_verified)"
+        " VALUES ('short', 'https://x.invalid', 's', 'user', true)",
+        "INSERT INTO identity.account (account_id, issuer, subject, role, email_verified)"
+        " VALUES ('AAAAAAAAAAAAAAAAAAAAAA', 'https://x.invalid', 's', 'admin', true)",
+        "INSERT INTO identity.audit (event) VALUES ('login')",
+        "INSERT INTO identity.audit (account_id, event) VALUES ('AAAAAAAAAAAAAAAAAAAAAA', 'account_deleted')",
+        "INSERT INTO identity.audit (account_id, event) VALUES ('AAAAAAAAAAAAAAAAAAAAAA', 'key_seen')",
+        "INSERT INTO identity.deletion (subject_hash) VALUES ('\\x00')",
+        "INSERT INTO identity.notice (kind, key_hash) VALUES ('free_text', sha256('x'))",
+        "INSERT INTO identity.login (login_hash, state, nonce, verifier, return_to, expires_at)"
+        " VALUES (sha256('x'), repeat('a', 43), repeat('a', 43), repeat('a', 43), 'https://elsewhere', now())",
+    ],
+)
+def test_the_tables_refuse_what_they_must_not_hold(conn: psycopg.Connection, sql: str) -> None:
+    with pytest.raises(psycopg.errors.CheckViolation):
+        conn.execute(sql)
+
+
+def test_a_session_lives_at_most_30_days(conn: psycopg.Connection) -> None:
+    conn.execute(
+        "INSERT INTO identity.account (account_id, issuer, subject, role, email_verified)"
+        " VALUES ('AAAAAAAAAAAAAAAAAAAAAA', 'https://x.invalid', 's', 'user', true)"
+    )
+    with pytest.raises(psycopg.errors.CheckViolation):
+        conn.execute(
+            "INSERT INTO identity.session (session_hash, account_id, auth_time, expires_at)"
+            " VALUES (sha256('x'), 'AAAAAAAAAAAAAAAAAAAAAA', now(), now() + interval '31 days')"
+        )
+
+
+def test_no_column_holds_an_email_a_name_or_an_address() -> None:
+    sql = (MIGRATIONS_DIR / "051_identity.sql").read_text(encoding="utf-8").lower()
+    body = sql.split("create schema", 1)[1]
+    for word in ("email ", "email text", "name text", "ip ", "inet"):
+        assert word not in body, word
