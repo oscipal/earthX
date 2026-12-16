@@ -89,13 +89,15 @@ def test_the_main_run_reads_only_and_writes_drafts_and_counts_without_addresses(
         return httpx.Response(206, headers={"content-type": "image/tiff", "content-range": "bytes 0-16383/4000000"},
                               content=STRIPS[:16384])
 
-    async def nosleep(_: float) -> None:
-        return None
+    now = [0.0]
+
+    async def nosleep(seconds: float) -> None:
+        now[0] += seconds  # time moves by what the gateway waits: the turns of a grouped host are then free at once
 
     @asynccontextmanager
     async def opener(policy: Policy) -> AsyncIterator[Gateway]:
         async with Gateway(policy, transport=httpx.MockTransport(handler), resolve=lambda *_: ("93.184.216.34",),
-                           sleep=nosleep) as gateway:
+                           sleep=nosleep, clock=lambda: now[0]) as gateway:
             yield gateway
 
     monkeypatch.setattr(trial, "pick_sources", pick)
