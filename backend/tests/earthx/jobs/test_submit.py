@@ -377,6 +377,7 @@ class TestStatus:
             "scene_aoi",
             "aoi_provenance",
             "deleted_until",
+            "owner",
         }
         text = repr(status)
         assert "c1:" not in text and HOST not in text and "run_id" not in text

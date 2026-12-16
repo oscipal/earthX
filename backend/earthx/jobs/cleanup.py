@@ -16,7 +16,8 @@ had moved would point at deleted bytes (adr/0015 F13, as amended in §7.1). A pe
 than a recipe, seven days; the statistics of one asset, thirty. A mosaic selection (M5-30b part 3) goes the same way when
 its ``expires_at`` has passed: seven days, which creating it again moves. The caches of the item search and of the
 place search go the same way once their ``expires_at`` has passed (M6-16 E4): a row there names an area or stands for
-a search text, so the term must hold in the table too, not only for the reader. Nothing here is lengthened by
+a search text, so the term must hold in the table too, not only for the reader. A counted download of an account
+(M6-17b §4.1) goes after 30 days, the longest window of a limit. Nothing here is lengthened by
 looking.
 
 **A deleted job (NM4-27)** goes when its term ends (``deleted_until``), earlier than its run would. Its row goes
@@ -34,10 +35,11 @@ transaction mode.
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
+from dataclasses import asdict, astuple, dataclass, fields
 
 import psycopg
 
+from earthx.jobs.limits import EGRESS_KEPT
 from earthx.jobs.queue import CLEANUP_LOCK_KEY
 from earthx.objectstore.results import Store, delete_result
 
@@ -70,6 +72,8 @@ class CleanupResult:
     searches: int = 0
     #: Expired entries of the place search's cache (M6-16 E4).
     places: int = 0
+    #: Rows of counted downloads past the longest window (M6-17b §4.1).
+    egress: int = 0
 
     @property
     def total(self) -> int:
@@ -84,7 +88,11 @@ class CleanupResult:
             + self.selections
             + self.searches
             + self.places
+            + self.egress
         )
+
+
+_BATCHED = tuple(field.name for field in fields(CleanupResult) if field.name not in ("jobs", "objects"))
 
 
 def cleanup_batch(conn: psycopg.Connection, store: Store, *, batch: int = BATCH) -> CleanupResult | None:
@@ -185,6 +193,14 @@ def cleanup_batch(conn: psycopg.Connection, store: Store, *, batch: int = BATCH)
             """,
             (batch,),
         ).rowcount
+        egress = conn.execute(
+            """
+            DELETE FROM public.earthx_egress WHERE ctid IN (
+                SELECT ctid FROM public.earthx_egress WHERE at < clock_timestamp() - %s ORDER BY at LIMIT %s
+            )
+            """,
+            (EGRESS_KEPT, batch),
+        ).rowcount
         return CleanupResult(
             runs=runs,
             jobs=jobs,
@@ -197,6 +213,7 @@ def cleanup_batch(conn: psycopg.Connection, store: Store, *, batch: int = BATCH)
             selections=selections,
             searches=searches,
             places=places,
+            egress=egress,
         )
 
 
@@ -266,55 +283,18 @@ def _deleted_jobs(conn: psycopg.Connection, store: Store, batch: int) -> tuple[i
 
 def cleanup(conn: psycopg.Connection, store: Store, *, batch: int = BATCH) -> CleanupResult:
     """Batches until nothing expired is left; the sum of what was deleted."""
-    runs = jobs = recipes = objects = permalinks = bundles = deleted_jobs = statistics = selections = 0
-    searches = places = 0
+    result = CleanupResult()
     while True:
         done = cleanup_batch(conn, store, batch=batch)
         if done is None or done.total == 0:
             break
-        runs, jobs, recipes, objects, permalinks, bundles, deleted_jobs, statistics, selections, searches, places = (
-            runs + done.runs,
-            jobs + done.jobs,
-            recipes + done.recipes,
-            objects + done.objects,
-            permalinks + done.permalinks,
-            bundles + done.bundles,
-            deleted_jobs + done.deleted_jobs,
-            statistics + done.statistics,
-            selections + done.selections,
-            searches + done.searches,
-            places + done.places,
-        )
-        if (
-            done.runs < batch
-            and done.recipes < batch
-            and done.permalinks < batch
-            and done.bundles < batch
-            and done.deleted_jobs < batch
-            and done.statistics < batch
-            and done.selections < batch
-            and done.searches < batch
-            and done.places < batch
-        ):
+        result = CleanupResult(*(a + b for a, b in zip(astuple(result), astuple(done), strict=True)))
+        # A full batch of any kind means more may wait; jobs and objects go with their runs.
+        if all(getattr(done, name) < batch for name in _BATCHED):
             break
-    result = CleanupResult(
-        runs, jobs, recipes, objects, permalinks, bundles, deleted_jobs, statistics, selections, searches, places
-    )
     if result.total:
         LOGGER.info(
-            "expired runs, deleted jobs, permalinks, bundles, statistics, selections and caches cleaned up",
-            extra={
-                "runs": runs,
-                "jobs": jobs,
-                "recipes": recipes,
-                "objects": objects,
-                "permalinks": permalinks,
-                "bundles": bundles,
-                "deleted_jobs": deleted_jobs,
-                "statistics": statistics,
-                "selections": selections,
-                "searches": searches,
-                "places": places,
-            },
+            "expired runs, deleted jobs, permalinks, bundles, statistics, selections, caches and downloads cleaned up",
+            extra=asdict(result),
         )
     return result

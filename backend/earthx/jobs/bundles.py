@@ -31,12 +31,13 @@ def is_bundle_id(value: str) -> bool:
     return _ID.fullmatch(value) is not None
 
 
-def create(conn: psycopg.Connection, job_ids: list[str], expires_at: datetime) -> str:
-    """Store ``job_ids`` until ``expires_at`` and return the identifier of the bundle."""
+def create(conn: psycopg.Connection, job_ids: list[str], expires_at: datetime, owner: str | None = None) -> str:
+    """Store ``job_ids`` until ``expires_at`` and return the identifier of the bundle; ``owner`` is the account that
+    made it under the stage ``accounts`` (M6-17b PR 2), so deleting the account takes it along."""
     bundle_id = secrets.token_urlsafe(16)
     conn.execute(
-        "INSERT INTO public.earthx_bundle (bundle_id, job_ids, expires_at) VALUES (%s, %s, %s)",
-        (bundle_id, Jsonb(job_ids), expires_at),
+        "INSERT INTO public.earthx_bundle (bundle_id, job_ids, expires_at, owner) VALUES (%s, %s, %s, %s)",
+        (bundle_id, Jsonb(job_ids), expires_at, owner),
     )
     return bundle_id
 
