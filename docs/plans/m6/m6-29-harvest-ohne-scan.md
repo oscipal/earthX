@@ -1,6 +1,6 @@
 # M6-29 — Harvest ohne Scan-Verdacht und Ablauf bei Abuse-Meldungen
 
-**Stand:** 16.12.2026, **Fassung 1: Bericht mit Fragen F1–F12.** **Aufgabe:** M6-29, Auftrag Otto vom 16.12.2026. **Stufe C:** nur Doku, kein Code, ein Draft-PR auf einem `claude/`-Branch ([#551](https://github.com/oscipal/earthX/pull/551)).
+**Stand:** 16.12.2026, **Fassung 2: fertig.** Antworten Otto (16.12.2026) in §7a: F1, F3–F11 = 1; F2 anders (zwei Aufgaben M6-30 und M6-31); F12 nennt M6-26 (Abgleich §1.5). Fassung 1 war der Bericht mit den Fragen. **Aufgabe:** M6-29, Auftrag Otto vom 16.12.2026. **Stufe C:** nur Doku, kein Code, ein Draft-PR auf einem `claude/`-Branch ([#551](https://github.com/oscipal/earthX/pull/551)).
 
 **Anlass (Angaben Otto im Auftrag, 16.12.2026):**
 
@@ -20,7 +20,7 @@
 
 1. **Kein Portscan, aber ein Muster, das so aussehen kann [P, A].** Die Plattform verbindet sich nur über `https` auf Port 443 (`gateway.policy.inspect_url`), immer mit Hostnamen, nie mit einer IP aus Daten. Drei Schritte des Harvest-Laufs erreichen aber **beliebige Hosts aus fremden Metadaten**: Linkprüfung (16 Hosts zugleich), Anzeige-Prüfung samt Nachprobe von A13a (32 zugleich je Teilschritt), Register (8 zugleich). Eine Grenze für **neue Hosts je Minute**, für **fehlgeschlagene Verbindungen je Minute** oder je **/24** gibt es nirgends; die Linkprüfung arbeitet die Hosts **alphabetisch** ab.
 2. **Unerreichbare Hosts kosten heute bis zu drei Verbindungsversuche je Anfrage** (`MAX_ATTEMPTS = 3`, 5 s Aufbau), dann ruht der Host 5 min, danach 10, 20, 40, 60 min (`BREAKER_THRESHOLD = 3`, über Postgres für alle Schritte). Im Lauf sind das je toter Host rund 3 bis 6 Versuche, in jedem Lauf von vorn [P, A]. Nach oben gerechnet schafft die Linkprüfung rund 60 tote Hosts mit 175 fehlgeschlagenen Verbindungen je Minute, die Anzeige das Doppelte (§1.3) — genau das Muster aus den Tor-Berichten, wenn viele davon in einem /24 liegen.
-3. **„Takt je Adresse“ (#529) hilft nur teilweise:** Es bündelt Hosts auf **derselben** Adresse und lässt eine Adresse nach drei Fehlern ruhen. Viele Adressen eines /24 deckt es nicht. Auf `main` gruppiert noch kein Aufrufer (QS-1b ist offen). **M6-26** steht in keinem Dokument und keinem PR; der Abgleich ist offen (F12).
+3. **„Takt je Adresse“ (#529) hilft nur teilweise:** Es bündelt Hosts auf **derselben** Adresse und lässt eine Adresse nach drei Fehlern ruhen. Viele Adressen eines /24 deckt es nicht. Auf `main` gruppiert noch kein Aufrufer (QS-1b ist offen). **M6-26** (Aufträge des `worker` an `hosts.yaml`, F12) zählt wie M6-30 neue Verbindungen; eine gemeinsame Grenze ist zu prüfen (§1.5).
 4. **Messung (§3):** Block `m6-29-verbindungen` über `protokoll.txt` des letzten lokalen Harvest: je Minute Hosts, neue Hosts, Fehlversuche nach Art, Spitzenminute, Anteil unerreichbarer Hosts, höchste Last je /24. Nur Zahlen. DNS-Fehler und „Connection refused“ lassen sich aus dem heutigen Log **nicht** sicher zählen (§1.4).
 5. **Vorschläge (§4):** genauere Fehlerarten im Log (V1), Schutzschalter des Laufs bei mehr als 20 fehlgeschlagenen Verbindungen in 60 s (V2), nur ein Verbindungsversuch und Ruhen für den Lauf (V3), Grenze und Ruhen je /24 (V4), höchstens 30 neue Hosts je Minute (V5), Gedächtnis über Läufe (V6), Verteilung über /24 und Laufzeit (V7), Sofortstopp und Sperre (V8). **Die Dauer des Laufs wächst nicht** (die Schritte haben feste Budgets); weniger wird die Zahl der Hosts je Lauf, nach den Startwerten höchstens 5 400 in der Linkprüfung und 1 800 in der Anzeige.
 6. **Abuse-Ablauf:** Entwurf in `docs/betrieb.md` §16 mit Sofortstopp, Stellungnahme auf Englisch, Rückkehr und Vorgehen nach Wiederholung.
@@ -95,7 +95,16 @@ Nach der Ruhe (5 min) bekommt ein toter Host im selben Lauf beim nächsten Teils
 | Stand | QS-1a auf `main` (Mechanik), QS-1b Draft #545 (Aufrufer); auf `main` gruppiert noch niemand | — |
 | Log | nie eine Adresse, nur `gateway_wait_ms`, `gateway_address_hosts` | dieselbe Regel gilt für /24 (V4) |
 
-Die Mechanik von #529 ist die richtige Grundlage: `gateway` kennt die Adresse vor dem Aufbau, der Koordinator teilt Schlüssel über Postgres, kein Schlüssel geht ins Log. V4 bringt daneben einen Schlüssel je /24. **M6-26:** In `docs/`, im Backlog, im Entscheidungslog und in den PRs des Repos gibt es keine Aufgabe dieses Namens; der Abgleich bleibt offen (F12).
+Die Mechanik von #529 ist die richtige Grundlage: `gateway` kennt die Adresse vor dem Aufbau, der Koordinator teilt Schlüssel über Postgres, kein Schlüssel geht ins Log. V4 bringt daneben einen Schlüssel je /24. **M6-26 (F12, Otto 16.12.2026):** „Aufträge des `worker` (Ausschnitte, Berechnungen) an `hosts.yaml` binden“, die Folgeaufgabe aus M6-11 §9 (heute bis 6 Verbindungen je Host und Auftrag, ohne Grenze je Host und ohne Abstand, §1.2). Sie wartet auf „Takt je Adresse“ PR 1 und PR 2 (#529, #545) und muss vor dem öffentlichen Betrieb fertig sein; bisher steht sie nur in Ottos Checkliste.
+
+| Punkt | M6-30 (V1–V4, Harvest) | M6-26 (`worker`) | gemeinsam prüfen [A] |
+|---|---|---|---|
+| Wer verbindet | Schritte von `discovery` (fremde Hosts aus Metadaten) | Aufträge im `worker` (Hosts der vollen Einträge) | beide gehen über dieselbe Ausgangsadresse hinaus |
+| Was gezählt wird | Fehlversuche (V2), Hosts ohne Antwort je /24 (V4) | Plätze und Abstand je Host (wie `hosts.yaml`) | ein Fehlversuch im `worker` zählt heute für keinen Schutz |
+| Geteilt über | Koordinator in Postgres (`run:failures`, `net:<netz>`) | soll denselben Koordinator nutzen (wie Pyramidenbau, `HostTurns`) | gleiche Schlüssel, damit Harvest und Aufträge zusammen unter einer Grenze bleiben, wenn beide zugleich laufen |
+| Grenze | je Lauf | je Auftrag bzw. je Host | ob V2 und V4 auch Aufträge bremsen oder nur zählen; ein Auftrag eines Nutzers soll nicht an einem Lauf scheitern |
+
+Die Frage nach der gemeinsamen Grenze gehört in den Plan von M6-30 (Schnittstelle des Koordinators) und wird mit M6-26 umgesetzt; sie ändert hier nichts.
 
 ## 2. Was die Angaben des Hosters für uns heißen [A]
 
@@ -111,7 +120,7 @@ Die Mechanik von #529 ist die richtige Grundlage: `gateway` kennt die Adresse vo
 
 - Er liest nur `protokoll.txt` des jüngsten Laufs in `earthx-ausgaben` (Ordnername `JJJJ-MM-TT_HHMM`), schreibgeschützt eingehängt, mit dem Image des Dienstes `harvest` über `docker compose run --rm --no-deps`. Er startet keinen Dienst, schreibt nichts in die Datenbank und nichts ins Repo.
 - Er wertet die Zeilen `gateway request` aus: Beginn (Ende minus Dauer), Host, Art des Ergebnisses (`antwort`; `timeout_aufbau` unter 9 s, `timeout_lesen`; `transport_schnell` unter 1 s, `transport_langsam`; `tls`), Art des Abrufs (`gateway_kind`). Ein Host „ohne Antwort“ hatte im Lauf keinen Versuch, bei dem eine Verbindung zustande kam (keine HTTP-Antwort, kein Timeout beim Lesen, kein TLS-Fehler).
-- **/24 (wie F9 aus #529):** Die Hostnamen löst er im Container über `earthx.gateway.resolve_host` auf, je Host einmal, 16 zugleich, und nimmt die erste IPv4-Adresse. Keine HTTP-Anfrage. Adressen und Netze bleiben im Speicher des Containers. Einschränkung [A]: aufgelöst nach dem Lauf; ein toter Host löst oft nicht mehr auf und zählt dann zu „nicht auflösbar“.
+- **/24 (F11 = 1):** Die Hostnamen löst er im Container über den System-Resolver auf (`socket.getaddrinfo`, kein Code der Plattform), je Host einmal, 16 zugleich, und nimmt die erste IPv4-Adresse. Keine HTTP-Anfrage. Adressen und Netze bleiben im Speicher des Containers. Einschränkung [A]: aufgelöst nach dem Lauf; ein toter Host löst oft nicht mehr auf und zählt dann zu „nicht auflösbar“.
 - **Nicht im Protokoll:** DNS-Fehler (§1.4), Kacheln und Klicks aus dem Browser, Aufträge des `worker`.
 
 **Ausgabe** (zum Weitergeben, nur Zahlen, kein Host, keine Adresse, kein Netz):
@@ -135,15 +144,14 @@ $root = Split-Path -Parent $out
 $runs = @(Get-ChildItem -LiteralPath $root -Directory | Where-Object { $_.Name -match '^\d{4}-\d{2}-\d{2}_\d{4}$' -and (Test-Path -LiteralPath (Join-Path $_.FullName 'protokoll.txt')) } | Sort-Object Name)
 if ($runs.Count -eq 0) { throw 'Kein Harvest-Lauf mit protokoll.txt in earthx-ausgaben gefunden' }
 $run = $runs[$runs.Count - 1]
-Write-Host ('Lauf: ' + $run.Name + '; Hostnamen werden im Container ueber gateway.resolve_host aufgeloest ...')
+Write-Host ('Lauf: ' + $run.Name + '; Hostnamen werden im Container ueber den System-Resolver aufgeloest ...')
 foreach ($name in @('verbindungen.txt', 'verbindungen.json', 'minuten.csv', 'verbindungen.py')) {
     Remove-Item -LiteralPath (Join-Path $out $name) -ErrorAction SilentlyContinue
 }
 $py = @'
-import collections, csv, ipaddress, json, sys
+import collections, csv, ipaddress, json, socket, sys
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
-from earthx.gateway import AddressRejected, resolve_host
 
 # Ein Versuch je Zeile gateway request; Logzeit = Ende des Versuchs. Ohne Antwort: gateway_error timeout, transport, tls.
 CONNECT_S = 9.0  # Verbindungsaufbau endet nach 5 s; Lesen nach mindestens 10 s
@@ -248,15 +256,17 @@ def value(m, field):
 def failed_of(m):
     return sum(m[c] for c in FAILED)
 
-# /24: nur IPv4, aufgeloest nach dem Lauf ueber den Resolver von gateway; keine Adresse verlaesst den Container.
+# /24: nur IPv4, aufgeloest nach dem Lauf ueber den System-Resolver des Containers (F11), kein Code der Plattform;
+# keine Adresse verlaesst den Container.
 def net24(host):
     try:
-        for address in resolve_host(host):
+        for info in socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM):
+            address = info[4][0]
             ip = ipaddress.ip_address(address)
             if ip.version == 4:
                 return str(ipaddress.ip_network(address + '/24', strict=False))
         return 'v6'
-    except (AddressRejected, UnicodeError, ValueError, OSError):
+    except (UnicodeError, ValueError, OSError):
         return None
 with ThreadPoolExecutor(16) as pool:
     net = dict(zip(hosts, pool.map(net24, hosts)))
@@ -339,14 +349,14 @@ print('\n'.join(text))
 [System.IO.File]::WriteAllText((Join-Path $out 'verbindungen.py'), $py, $utf8)
 $lauf = $run.FullName + ':/lauf:ro'
 $aus = $out + ':/aus'
-docker compose --profile harvest run --rm --no-deps -T --entrypoint python -e PYTHONPATH=/app -v $lauf -v $aus harvest /aus/verbindungen.py 2>&1 | ForEach-Object { "$_" }
+docker compose --profile harvest run --rm --no-deps -T --entrypoint python -v $lauf -v $aus harvest /aus/verbindungen.py 2>&1 | ForEach-Object { "$_" }
 $code = $LASTEXITCODE
 if ($code -ne 0) { throw "Auswertung endete mit Exit-Code $code" }
 if (-not (Test-Path -LiteralPath (Join-Path $out 'verbindungen.txt'))) { throw 'verbindungen.txt fehlt' }
 ```
 <!-- /local-check -->
 
-**Erwartet:** Exit-Code 0, `verbindungen.txt` mit 12 Zeilen; Werte nur Zahlen. Läuft nicht während eines Harvest (das Skript prüft `lauf.lock`). Aufbau wie `takt-adresse-zaehlung` (#529 §6) mit dessen Korrektur `PYTHONPATH=/app`. Die Auswertung lief in der Sitzung gegen ein synthetisches Protokoll mit 400 Zeilen und einem Ersatz-Resolver ohne Netz [M]: Exit 0, Zahlen wie erwartet, kein Host, keine Adresse in den drei Dateien. Echtes Image, Docker und PowerShell 5.1 waren in der Sitzung nicht da.
+**Erwartet:** Exit-Code 0, `verbindungen.txt` mit 12 Zeilen; Werte nur Zahlen. Läuft nicht während eines Harvest (das Skript prüft `lauf.lock`). Aufbau wie `takt-adresse-zaehlung` (#529 §6); weil die Auswertung nach F11 nichts aus `earthx` importiert, braucht sie kein `PYTHONPATH`. Die Auswertung lief in der Sitzung gegen ein synthetisches Protokoll mit 400 Zeilen und einem Ersatz für `socket.getaddrinfo` ohne Netz [M]: Exit 0, Zahlen wie erwartet, kein Host, keine Adresse in den drei Dateien. Echtes Image, Docker und PowerShell 5.1 waren in der Sitzung nicht da.
 
 **Wie ich die Zahlen lese [A]:** Kritisch für die Erkennung nach den Tor-Berichten sind die letzten zwei Zeilen (Hosts ohne Antwort je /24) und die Spitzen der Fehlversuche. Liegen sie im Ausgangswert unter den Startwerten von V2 und V4, sind die Grenzen nur Schutz für den Ausreißer; liegen sie darüber, bremsen sie den Lauf heute schon spürbar, und die Startwerte sind mit F3 neu zu wählen.
 
@@ -365,7 +375,7 @@ Alle Werte sind **Startwerte**, bis die Messung (§3) vorliegt. „Neu“ heißt
 | **V7** | **Verteilung:** Linkprüfung und Anzeige ordnen die Hosts reihum über /24 statt alphabetisch bzw. nur nach Kategorie; neue Hosts gleichmäßig über das Budget (Takt = Hosts ÷ 0,8 × Budget, höchstens V5) | — | keine Häufung eines Netzes am Anfang des Schritts | `linkcheck.py`, `display_queue.py` (Auflösung je Lauf aus QS-1b); mittel |
 | **V8** | **Sofortstopp und Sperre** (Folge aus M6-11 §9): (a) Schalter auf dem Server, den `harvest-cycle.sh` vor jedem Schritt und `source_gateway` vor jeder Verbindung prüft; (b) Sperrliste je Host im Repo und je Netz nur auf dem Server, umgesetzt in `DOCKER-USER` (`REJECT`, für alle Container) | — | Stopp in Sekunden statt per Hand; ein gemeldetes Netz bleibt sicher zu | `deploy/`, `source_gateway`, Firewall-Test; mittel |
 
-**Reihenfolge [A]:** V1 → V2 → V3 → V4 → V8 als PR 1 bis PR 3 **vor dem ersten Harvest vom Server**; V5, V6, V7 danach. V3 allein macht tote Hosts billiger und damit **schneller** (5 s statt 16,5 s je Host); ohne V2 und V4 stiegen die Fehlversuche je Minute. Deshalb nie V3 ohne V2.
+**Reihenfolge [A]:** V1 → V2 → V3 → V4 → V8 **vor dem ersten Harvest vom Server**; V5, V6, V7 danach. *Nachtrag F2 (Otto, 16.12.2026):* M6-30 (PR 1 V1 + V2, PR 2 V3 + V4) und M6-31 (V8); V5–V7 nach der Messung neu bewerten (§7a). V3 allein macht tote Hosts billiger und damit **schneller** (5 s statt 16,5 s je Host); ohne V2 und V4 stiegen die Fehlversuche je Minute. Deshalb nie V3 ohne V2.
 
 ### 4.1 Wirkung auf die Dauer des täglichen Harvest [A]
 
@@ -473,6 +483,25 @@ Preise und Bedingungen der Anbieter sind aus der Sitzung **nicht geprüft**; Wer
 1. Otto nennt Plan oder Chat-Stand; der Abgleich kommt als Nachtrag in diesen Plan **(Empfehlung)**
 2. M6-26 ist noch nicht angelegt; Abgleich entfällt
 
+## 7a. Antworten Otto (16.12.2026)
+
+- **F1 = 1:** N4 gilt als erfüllt, wenn V1–V4 (M6-30) und V8 (M6-31) vor dem ersten Deploy mit Takt und Harvest gebaut sind. Nachträge zu N4 (`docs/betrieb.md` §10.2) und O4 (M6-Plan §11) kommen mit M6-30.
+- **F2, anders:** zwei Aufgaben statt einer mit drei PRs (Regel: höchstens zwei PRs je Aufgabe).
+  - **M6-30 „Harvest ohne Scan-Muster“**, Stufe B: PR 1 V1 + V2, PR 2 V3 + V4.
+  - **M6-31 „Sofortstopp und Sperre eines Hosts/Netzes“**, Stufe B, 1 PR: V8.
+  - V5–V7 werden nach der Messung neu bewertet.
+- **F3 = 1:** Startwerte wie §4. Das Ergebnis von `m6-29-verbindungen` passt sie in M6-30 an, nicht in diesem PR.
+- **F4 = 1:** 7 / 14 / 28 Tage (V6, gehört zu V5–V7 und wird mit ihnen neu bewertet).
+- **F5 = 1:** Notbehelf `REJECT` von Hand in `DOCKER-USER` (`docs/betrieb.md` §16), bis M6-31 gebaut ist.
+- **F6 = 1:** Regel in Ottos Mail-App.
+- **F7 = 1:** Vorlage auf Englisch im Handbuch (§16).
+- **F8 = 1:** Zweite Meldung in 90 Tagen: R1, bis V2–V4 gebaut und gemessen sind; dritte: R3 oder R4.
+- **F9 = 1:** R1 nur dokumentieren; R3/R4 recherchieren erst nach einer zweiten Meldung.
+- **F10 = 1:** Nur eine Zeile im Entscheidungslog, ohne Ziel, IP, Hostname und Wortlaut.
+- **F11 = 1, mit Bedingung:** Aufgelöst wird nur im lokalen Messblock über den System-Resolver, nie im Code der Plattform; Ausgabe nur Zahlen. Umgesetzt: Der Block ruft `socket.getaddrinfo` direkt auf und importiert nichts aus `earthx` (§3, Test in §9). V4 löst nichts zusätzlich auf: `gateway` nimmt die Adresse, mit der es ohnehin verbindet; das hält M6-30 fest.
+- **F12:** M6-26 = Aufträge des `worker` an `hosts.yaml`; Abgleich in §1.5.
+- **Messung:** `m6-29-verbindungen` läuft nach Ottos nächstem lokalen Harvest; das Ergebnis geht in M6-30.
+
 ## 8. Im Chat prüfen (nicht aus der Sitzung erreichbar)
 
 - Wortlaut der Abuse-Regeln von Hetzner (AGB, „System Policies“) und der DSA-Seite; ob eine Sperre die IP oder den ganzen Server trifft; welche Frist die Meldungen nennen; ob Meldungen auch in Robot erscheinen.
@@ -489,6 +518,10 @@ Nacheinander, nie zwei Läufe gleichzeitig:
 | `pytest backend/tests/test_plans_layout.py backend/tests/test_decision_log_format.py` vor der Änderung | 9 passed |
 | Auswertung des Blocks gegen ein synthetisches Protokoll (400 Zeilen, Ersatz-Resolver, kein Netz) | Exit 0; keine Hostnamen, Adressen oder Netze in den Ausgaben |
 | `ruff check` (Regeln F, E9) über die Auswertung | ohne Befund |
-| `pytest backend/tests/test_plans_layout.py backend/tests/test_decision_log_format.py` nach der Änderung | siehe PR-Text |
+| `pytest backend/tests/test_plans_layout.py backend/tests/test_decision_log_format.py` nach Fassung 1 | 9 passed |
+| Tests, die `docs/betrieb.md` oder Plan-Blöcke lesen (`test_local_check_script`, `test_deploy_*`, `compose/test_compose_prod`), nach Fassung 1 | 763 passed, 2 skipped |
+| Fassung 2: Block mit `socket.getaddrinfo` (F11) erneut gegen das synthetische Protokoll, Ersatz für `getaddrinfo` ohne Netz; Vorprüfung von `local-check.ps1`; `ruff` (F, E9) | Exit 0, dieselben Zahlen wie Fassung 1, keine Hosts oder Adressen in den Ausgaben; Vorprüfung greift nicht; ohne Befund |
+| `pytest backend/tests/test_plans_layout.py backend/tests/test_decision_log_format.py backend/tests/test_local_check_script.py` nach Fassung 2 | 105 passed |
+| Tests, die `docs/betrieb.md` lesen (`test_deploy_*`, `compose/test_compose_prod`), nach Fassung 2 | 667 passed, 2 skipped |
 
 Kein Code geändert: kein Lint und keine Typprüfung im Frontend, keine Importregeln.
