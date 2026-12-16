@@ -37,9 +37,14 @@ CORE = frozenset(
     }
 )
 
-# The one exception (adr/0015 F2): the object store's client may import `botocore`,
-# and only that. It is the same line `.importlinter` ignores.
-EXCEPTIONS = {PACKAGE / "objectstore" / "client.py": frozenset({"botocore"})}
+# The exceptions, one import each and the same lines `.importlinter` ignores: the object store's client may import
+# `botocore` (adr/0015 F2), the client of `identity` `httpx`, to the internal address of the IdP only (I14, M6-17b).
+EXCEPTIONS = {
+    PACKAGE / "objectstore" / "client.py": frozenset({"botocore"}),
+    PACKAGE / "identity" / "idp_client.py": frozenset({"httpx"}),
+}
+# I15 (Otto, 08.12.2026): mail leaves only through `identity.mailer`, to the SMTP relay.
+MAILER = PACKAGE / "identity" / "mailer.py"
 
 # `rio_tiler.io.stac` is the way rio-tiler fetches by itself, and the list above
 # cannot name it: import-linter refuses a subpackage of an external package as a
@@ -85,6 +90,12 @@ def test_the_exception_is_used_and_covers_nothing_else() -> None:
     """An exception nobody needs any more should go, rather than wait for a second use."""
     for path, allowed in EXCEPTIONS.items():
         assert imported_roots(path.read_text(encoding="utf-8")) & forbidden_modules() == allowed
+
+
+@pytest.mark.parametrize("path", sorted(PACKAGE.rglob("*.py")), ids=lambda path: str(path.relative_to(PACKAGE)))
+def test_no_module_but_the_mailer_of_identity_sends_mail(path: Path) -> None:
+    roots = imported_roots(path.read_text(encoding="utf-8"))
+    assert ("smtplib" in roots) == (path == MAILER)
 
 
 def test_the_gateway_itself_does_import_one() -> None:

@@ -152,7 +152,7 @@ def handles(text: str) -> list[str]:
     return [h.strip() for h in re.findall(r"^\thandle( [^{]*)?\{", text, re.MULTILINE)]
 
 
-EXPECTED_HANDLES = ["/health", *STATIC_PAGES, "/auth/*", "@api", "@tiler", ""]
+EXPECTED_HANDLES = ["/health", *STATIC_PAGES, "/auth/*", "@account", "@api", "@tiler", ""]
 
 
 def test_besides_them_only_the_health_check_the_static_pages_and_the_frontend() -> None:
@@ -210,7 +210,7 @@ def test_each_static_page_serves_its_file_of_the_repo_and_nothing_else() -> None
 
 def inside_a_route(path: str) -> bool:
     """Whether ``path`` is a route of the dev server, of @api/@tiler or of the proxy itself, or lies under one."""
-    prefixes = set(vite_routes(VITE)) | set(caddy_routes(CADDYFILE)) | set(OWN_PATHS)
+    prefixes = set(vite_routes(VITE)) | set(caddy_routes(CADDYFILE)) | set(OWN_PATHS) | {ACCOUNT}
     return any(path == p or path.startswith(p.rstrip("/") + "/") for p in prefixes)
 
 
@@ -327,6 +327,8 @@ def test_text_is_compressed() -> None:
 # The paths of Keycloak open to visitors: the realm earthx (login, OIDC endpoints, its discovery) and the static files of
 # the themes. Everything else under /auth/ answers 404: the admin console, the realm master, /auth/.well-known/.
 AUTH_PUBLIC = ["/auth/realms/earthx/*", "/auth/resources/*"]
+# The account console of the realm, inside AUTH_PUBLIC and closed before it (M6-17b A7 = 1).
+AUTH_CONSOLE = ["/auth/realms/earthx/account", "/auth/realms/earthx/account/*"]
 CHECK_SH = (REPO / "deploy" / "proxy" / "check.sh").read_text(encoding="utf-8")
 
 
@@ -336,8 +338,10 @@ def _auth_block() -> str:
 
 def test_only_the_realm_and_the_theme_files_reach_keycloak() -> None:
     assert re.search(r"^\t@auth_public path (.+)$", CADDYFILE, re.MULTILINE)[1].split() == AUTH_PUBLIC
+    assert re.search(r"^\t@auth_console path (.+)$", CADDYFILE, re.MULTILINE)[1].split() == AUTH_CONSOLE
     inner = [h.strip() for h in re.findall(r"^\t\thandle( [^{]*)?\{", _auth_block(), re.MULTILINE)]
-    assert inner == ["@auth_public", ""], "the open paths first, then 404 for the rest"
+    assert inner == ["@auth_console", "@auth_public", ""], "the console first, then the open paths, then 404"
+    assert re.search(r"handle @auth_console \{\s*respond 404\s*\}", _auth_block())
     assert re.search(r"handle \{\s*respond 404\s*\}", _auth_block())
     assert CADDYFILE.count("reverse_proxy auth:8080") == 1
 
@@ -555,7 +559,35 @@ def test_only_the_proxy_takes_visitors_over_ipv6() -> None:
     networks = PROD["proxy"]["networks"]
     assert set(networks) == {"edge", "default", "auth"}, "default reaches api and tiler, auth Keycloak (M6-17a)"
     assert networks["edge"]["gw_priority"] > max((n or {}).get("gw_priority", 0) for k, n in networks.items() if k != "edge")
-    # Besides the proxy only Postgres and Keycloak have networks of their own (M6-17a; test_compose_prod.py).
+    # Besides the proxy only Postgres, Keycloak (M6-17a) and api (M6-17b, I14) have networks of their own.
     others = {name for name in (set(BASE) | set(PROD)) - REMOVED - {"proxy"} if "networks" in (PROD.get(name) or {})}
-    assert others == {"postgres", "auth"}
+    assert others == {"postgres", "auth", "api"}
     assert all("networks" not in entry for entry in BASE.values()), "a service of the base on another network"
+
+
+# --- the accounts in api (M6-17b, docs/plans/m6/m6-17b-konten-backend.md §3.1; A4 = 1) ------------------------------
+
+ACCOUNT = "/account"
+
+
+def test_the_accounts_go_to_api_with_their_subpaths() -> None:
+    assert re.search(r"^\t@account path (.+)$", CADDYFILE, re.MULTILINE)[1].split() == [ACCOUNT, ACCOUNT + "/*"]
+    assert re.search(r"handle @account \{\s*reverse_proxy api:8000\s*\}", CADDYFILE)
+
+
+def test_the_accounts_are_a_path_of_the_server_alone() -> None:
+    """The dev server runs without Keycloak; a route there would answer /account from the frontend's view."""
+    assert not [key for key in vite_routes(VITE) if key == ACCOUNT or key.startswith(ACCOUNT + "/")]
+    assert not [path for path in caddy_routes(CADDYFILE) if path == ACCOUNT or path.startswith(ACCOUNT + "/")]
+
+
+def test_the_accounts_stay_behind_the_lock_until_pr_2() -> None:
+    """PR 1 changes nothing for visitors: /account answers 404 without `accounts` and stays behind the Basic Auth."""
+    locked = re.search(r"^\t@locked not path (.+)$", CADDYFILE, re.MULTILINE)[1].split()
+    assert not [path for path in locked if path.startswith(ACCOUNT)]
+
+
+def test_the_check_asks_the_accounts_and_the_closed_console() -> None:
+    assert "$(paths account)" in CHECK_SH
+    for path in AUTH_CONSOLE:
+        assert path.replace("/*", "/") in CHECK_SH, path
