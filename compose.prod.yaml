@@ -84,11 +84,20 @@ x-worker: &worker
 x-harvest-env: &harvest-env
   <<: *db-env
   EARTHX_GATEWAY_LOG_PATHS: "on"
+  # M6-31 (docs/plans/m6/m6-31-sofortstopp-sperre.md §2.1): the immediate stop of the server, a file that
+  # `earthx-harvest stop` puts into /var/lib/earthx/stopp; while it is there, discovery opens no connection to a source.
+  # Only the harvest and the harvester (F1 = 1); api, tiler and worker fetch for users and go on.
+  EARTHX_SOURCE_STOP: /run/earthx-stopp/harvest
+
+# The folder of the stop, read-only; a folder and not the file, so that setting and lifting show in a running container.
+x-stop-mount: &stop-mount /var/lib/earthx/stopp:/run/earthx-stopp:ro
 
 # One step of a harvest run (M6-10 runs them one after another): I/O-bound, waits on hosts.
 x-harvest-step: &harvest-step
   <<: *db
   environment: *harvest-env
+  volumes:
+    - *stop-mount
   deploy:
     resources:
       limits: {memory: 4g, cpus: "2"}
@@ -386,6 +395,8 @@ services:
       <<: *harvest-env
       EARTHX_HARVESTER_SCHEDULE: "on"
       EARTHX_PROFILE: cloud
+    volumes:
+      - *stop-mount
     depends_on: !override
       postgres:
         condition: service_healthy
