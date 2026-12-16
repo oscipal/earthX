@@ -273,13 +273,13 @@ Erwartet: dieselben Zeilen `--dport 587 … -j RETURN` wie in `EARTHX-AUTH`, kei
 
 | Einstellung | Werte | Wirkung |
 |---|---|---|
-| `EARTHX_ACCESS` | leer oder `locked`; `accounts` | `locked`: jede Route unter `/account` `404`, keine Aufräumrunde (Stand vor M6-17b). `accounts`: Anmelden und Konto-Seite, braucht S21 und S22. `public` baut M6-12 Teil B |
+| `EARTHX_ACCESS` | leer oder `locked`; `accounts` | `locked`: jede Route unter `/account` `404`, keine Aufräumrunde, Basic Auth vor allem außer `/health` und `/about/crawler` (Stand vor M6-17b). `accounts`: Anmelden und Konto-Seite, braucht S21 und S22; der Proxy lässt `/processing`, `/aoi/upload` und `/auth/` ohne Basic Auth durch, dort verlangt `api` eine Sitzung (Jobs am Konto, M6-17b PR 2); Karte, Katalog und Kacheln bleiben hinter der Basic Auth. Ein anderer Wert lässt den Proxy nicht starten. `public` baut M6-12 Teil B |
 | `EARTHX_ACCOUNTS` | `sub` von Keycloak (UUID), mit Komma, ohne Leerzeichen | nur diese Konten dürfen sich anmelden (Stufe 2, `adr/0043` §5.2); die `sub` steht in der Admin-Konsole unter *Users → <Konto> → Details → ID* |
 | `EARTHX_SIGNUP` | leer; `open` | `open`: jedes bestätigte Konto (Stufe 3); nur nach Ottos Schritt aus `adr/0043` §5.2 |
 | `EARTHX_OPERATORS` | wie `EARTHX_ACCOUNTS` | Rolle `operator` nur mit Eintrag hier **und** Realm-Rolle `operator` in Keycloak (A6) |
 | `EARTHX_IDENTITY_SMTP_USER` | Benutzer des eigenen Zugangs am Relay; leer = keine Mail | mit S25: Hinweis an die alte Adresse und Vorwarnung vor dem Löschen ruhender Konten (I15); ohne Mail wird kein ruhendes Konto gelöscht |
 
-Nach jeder Änderung: `check-secrets.sh`, dann `dc up -d --force-recreate api` (oder ein Release).
+Nach jeder Änderung: `check-secrets.sh`, dann `dc up -d --force-recreate api` (oder ein Release); nach einer Änderung von `EARTHX_ACCESS` auch `proxy`.
 
 **Realm-Schritte von M6-17b** (P8.11; K5 wie in §4.2: die Datei im Repo ist geändert, auf dem laufenden Realm zieht sie dieser Schritt nach). In der Shell aus §9.3, `<id>` ist die Ausgabe des dritten Befehls:
 
@@ -295,9 +295,30 @@ dc exec auth rm -f /tmp/kcadm.config
 
 Erwartet zuletzt: `eventsEnabled` `true`, nur `UPDATE_EMAIL`, `604800` (7 Tage: so lange hält Keycloak alte und neue Adresse für den Hinweis an die alte), keine Listener (kein Ereignis im Log von Keycloak), die Policy mit `xato-net-1000000-min12.txt`. Danach kann `deploy/auth/blacklist/10k-most-common.txt` mit einem späteren PR gehen.
 
-**Aufräumrunde.** Läuft in `api` unter `accounts`: alle 5 min die Hinweise an alte Adressen, einmal am Tag abgelaufene Sitzungen und Login-Versuche, Audit älter als 90 Tage, unbestätigte Konten nach 7 Tagen, ruhende Konten nach 730 Tagen (Vorwarnung 30 Tage vorher, ohne Mail keine Löschung) und offene Löschungen. Eine Sperre in Postgres hält parallele Runden auseinander. Von Hand: `dc exec -T api python -m earthx.api.account_sweep`; Ausgabe sind Zähler wie `expired_sessions`, `deleted_again`, `idp_failed`, `mail_failed` als JSON, nie Kennungen oder Adressen. `idp_failed` oder `mail_failed` über mehrere Tage: Keycloak bzw. Relay prüfen (§4.2).
+**Aufräumrunde.** Läuft in `api` unter `accounts`: alle 5 min abgelaufene Login-Vorgänge (spätestens 15 min nach dem Start eines nie abgeschlossenen Logins weg) und die Hinweise an alte Adressen, einmal am Tag abgelaufene Sitzungen, Audit älter als 90 Tage, unbestätigte Konten nach 7 Tagen, ruhende Konten nach 730 Tagen (Vorwarnung 30 Tage vorher, ohne Mail keine Löschung) und offene Löschungen. Eine Sperre in Postgres hält parallele Runden auseinander. Von Hand: `dc exec -T api python -m earthx.api.account_sweep`; Ausgabe sind Zähler wie `expired_sessions`, `deleted_again`, `idp_failed`, `mail_failed` als JSON, nie Kennungen oder Adressen. `idp_failed` oder `mail_failed` über mehrere Tage: Keycloak bzw. Relay prüfen (§4.2).
 
-**Rückweg:** `EARTHX_ACCESS=locked`, Release (P8, Rückweg). Konten, Sitzungen und die Löschliste bleiben; niemand wird mehr angenommen.
+**Grenzen je Konto** (M6-17b PR 2, `adr/0043` §6.2, §6.3). Werte stehen nur in der einen Zeile von `earthx_account_limits`, nicht im Code; `api` liest sie bei jeder Prüfung, ein Neustart ist nicht nötig. Ein Operator hat keine (die Grenze je Host der Queue gilt weiter).
+
+| Spalte | Start | Bedeutung |
+|---|---|---|
+| `running` | 1 | laufende Läufe je Konto (die Queue nimmt keinen weiteren auf) |
+| `waiting` | 3 | wartende Jobs je Konto beim Annehmen eines neuen |
+| `daily_slot_seconds` | 3600 | Rechenzeit seit 00:00 UTC, Sekunden |
+| `window_slot_seconds`, `window_days` | 36000, 30 | Rechenzeit im Fenster |
+| `result_bytes` | 10 GB | Größe der nicht abgelaufenen Ergebnisse |
+| `egress_bytes` | 50 GB | ausgestellte Downloads im Fenster |
+| `permalinks` | 50 | aktive Permalinks |
+
+Lesen und ändern (Beispiel: zwei wartende Jobs); jeder Wert muss größer als 0 sein, `waiting` darf 0 sein:
+
+```bash
+echo 'SELECT * FROM public.earthx_account_limits;' | dc exec -T postgres sh -c 'psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+echo 'UPDATE public.earthx_account_limits SET waiting = 2;' | dc exec -T postgres sh -c 'psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+```
+
+Eine Ablehnung ist `429` mit Grund und, wo bekannt, dem Zeitpunkt; den Verbrauch zeigt `GET /account` unter `usage`. Die Zeilen der Downloads (`earthx_egress`) löscht der stündliche Aufräumer nach 30 Tagen.
+
+**Rückweg:** `EARTHX_ACCESS=locked`, Release (P8, Rückweg). Konten, Sitzungen und die Löschliste bleiben; niemand wird mehr angenommen. Jobs behalten ihren Eigentümer, sind aber für alle hinter der Basic Auth wieder über die Kennung lesbar.
 
 ## 5. RAID und Platten
 
