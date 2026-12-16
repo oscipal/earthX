@@ -345,72 +345,62 @@ describe('the dataset dropdown lies over the scenes (Otto, 30.09.2026)', () => {
   });
 });
 
-describe('ResultsPanel "Load more" and the fallback (M3-10b)', () => {
+// UI-13 point 8 (F10 = 1, Otto 09.12.2026): the scenes stand in pages as "WMS"; turning past the loaded ones asks for the next batch, and
+// "Load more", "More scenes may be available." and "No more results available." went. Without layout (jsdom) the loaded scenes stand on one page.
+describe('ResultsPanel pages of scenes and the fallback (M3-10b)', () => {
   type Context = NonNullable<ReturnType<typeof useAppStore.getState>['searchContext']>;
   const withToken = (nextToken: string | null, openCollections: string[] | null = null) => ({
     searchContext: { nextToken, openCollections } as Context,
   });
-  const loadMoreRow = () => container.querySelector('.load-more');
-  const loadMoreButton = () => loadMoreRow()?.querySelector('button') as HTMLButtonElement | null;
+  const pager = () => container.querySelector('.scene-pages');
+  const next = () => pager()!.querySelector<HTMLButtonElement>('button[aria-label="Next page"]')!;
   const original = useAppStore.getState().loadMore;
 
   beforeEach(() => useAppStore.setState({ searchContext: null, loadingMore: false, loadMoreError: null, fallbackDatasetIds: [] }));
   afterEach(() => useAppStore.setState({ loadMore: original }));
 
-  it('offers "Load more" below the scenes while the search has a token left, naming no dataset', () => {
+  it('has the pages at the right of "Scenes by time step", one more while the search has a token left, and no "Load more"', () => {
     const loadMore = vi.fn(async () => {});
     useAppStore.setState({ ...withToken('p4'), loadMore });
     load(MIXED);
-    expect(text(loadMoreRow())).toContain('More scenes may be available.');
-    expect(text(loadMoreRow())).not.toContain('Optical');
-    const list = container.querySelector('.results-list')!;
-    expect(list.compareDocumentPosition(loadMoreRow()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    act(() => loadMoreButton()!.click());
+    expect(pager()!.closest('.scene-pages-head')?.textContent).toContain('Scenes by time step');
+    expect(text(pager())).toBe('1 / 2');
+    expect(container.querySelector('.load-more')).toBeNull();
+    expect(container.textContent).not.toMatch(/Load more|More scenes may be available|No more results available/u);
+    act(() => next().click());
+    expect(loadMore).toHaveBeenCalledTimes(1);
+    expect(text(pager())).toBe('2 / 2');
+  });
+
+  it('shows "Loading…" on the page past the loaded scenes while the next batch is on its way, and asks only once', () => {
+    const loadMore = vi.fn(async () => {});
+    useAppStore.setState({ ...withToken('p4'), loadMore });
+    load(MIXED);
+    act(() => next().click());
+    act(() => useAppStore.setState({ loadingMore: true }));
+    expect(container.querySelector('.results-list')?.textContent).toBe('Loading…');
+    expect(container.querySelectorAll('.result-group')).toHaveLength(0);
     expect(loadMore).toHaveBeenCalledTimes(1);
   });
 
-  it('belongs to the dataset whose source has pages: another dataset does not offer it', () => {
+  it('belongs to the dataset whose source has pages: another dataset has no page more', () => {
     useAppStore.setState(withToken('p4', ['optical']));
     load(MIXED);
     expect(useAppStore.getState().openSectionId).toBe('optical');
-    expect(loadMoreButton()).not.toBeNull();
+    expect(text(pager())).toBe('1 / 2');
     openList();
     act(() => options()[2].click());
     expect(useAppStore.getState().openSectionId).toBe('dem');
-    expect(loadMoreRow()).toBeNull();
+    expect(text(pager())).toBe('1 / 1');
   });
 
-  it('tells the dataset without pages that there is nothing more once "Load more" was used', () => {
-    useAppStore.setState({ ...withToken('p4', ['optical']), loadMoreUsed: true });
+  it('has one page without a token, the last arrow locked; after a failure it says to search again', () => {
     load(MIXED);
-    openList();
-    act(() => options()[2].click());
-    expect(text(loadMoreRow())).toBe('No more results available.');
-    expect(loadMoreButton()).toBeNull();
-    useAppStore.setState({ loadMoreUsed: false });
-  });
-
-  it('says there is nothing more after "Load more" found the end, with no button left', () => {
-    load(MIXED);
-    act(() => useAppStore.setState({ ...withToken(null), loadMoreUsed: true }));
-    expect(text(loadMoreRow())).toBe('No more results available.');
-    expect(loadMoreButton()).toBeNull();
-    useAppStore.setState({ loadMoreUsed: false });
-  });
-
-  it('is locked while loading', () => {
-    useAppStore.setState({ ...withToken('p4'), loadingMore: true });
-    load(MIXED);
-    expect(loadMoreButton()!.disabled).toBe(true);
-    expect(text(loadMoreButton())).toBe('Loading…');
-  });
-
-  it('is not there without a token; after a failure it says to search again instead', () => {
-    load(MIXED);
-    expect(loadMoreRow()).toBeNull();
+    expect(text(pager())).toBe('1 / 1');
+    expect(next().getAttribute('aria-disabled')).toBe('true');
     act(() => useAppStore.setState({ loadMoreError: 'Could not load more results — search again.' }));
-    expect(text(loadMoreRow())).toBe('Could not load more results — search again.');
-    expect(loadMoreButton()).toBeNull();
+    expect(text(container.querySelector('.load-more'))).toBe('Could not load more results — search again.');
+    expect(container.querySelector('.load-more button')).toBeNull();
   });
 
   it('says in the box that the nearest date is being looked for, in place of the notes', () => {
@@ -536,28 +526,16 @@ describe('the group heads in index.css', () => {
     return CSS.slice(start, CSS.indexOf('}', start));
   };
 
-  it('pins the row of the head, with its select box and caret, to the top of the list', () => {
-    const head = rule('.result-group-row');
-    expect(head).toContain('position: sticky');
-    expect(head).toContain('top: 0');
-  });
-
-  it('gives the pinned head a solid background, so that scenes do not show through', () => {
-    expect(rule('.result-group-row')).toMatch(/background: linear-gradient\(var\(--panel-bg\), var\(--panel-bg\)\), var\(--map-bg\)/);
-  });
-
-  it('lets the list scroll with no padding above, or the head would stop below its edge', () => {
+  // UI-13 point 8 (Otto, 09.12.2026): the list stands in pages and never scrolls, so no head is pinned.
+  it('never lets the list scroll, and pins no head', () => {
     const list = rule('.results-list');
-    expect(list).toContain('overflow-y: auto');
-    expect(list).toMatch(/padding: 0 var\(--space-[\w-]+\) var\(--space-[\w-]+\)/);
-  });
-
-  it('scrolls a focused scene into view below the head, not under it', () => {
-    expect(rule('.results-list')).toContain('scroll-padding-top: var(--group-head-h)');
+    expect(list).toContain('overflow: hidden');
+    expect(list).not.toMatch(/overflow-y: (?:auto|scroll)/u);
+    expect(rule('.result-group-row')).not.toContain('position: sticky');
     expect(rule('.result-group-row')).toContain('min-height: var(--group-head-h)');
   });
 
-  it('keeps the head in the group, in the markup, so that the next group pushes it out', () => {
+  it('keeps the head in its group, in the markup', () => {
     load(MIXED);
     const group = container.querySelector('.result-group')!;
     expect(group.querySelector(':scope > .result-group-row .result-group-head')).not.toBeNull();

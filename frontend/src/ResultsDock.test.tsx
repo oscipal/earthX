@@ -2,7 +2,7 @@
 //
 // UI-01g (Otto, 26.10.2026): the search results are the fourth panel beside the rail. The symbol counts the
 // scenes, the panel opens by itself after a search, one panel at a time, and everything the list could do
-// before is still there: groups, "Select all", "Load more", the dataset box, and the bar of the selection
+// before is still there: groups, "Select all", the pages of the scenes (UI-13: "Load more" went), the dataset box, and the bar of the selection
 // (view, download) at the bottom. "Clear all" is gone from the head (Otto, 26.10.2026), where the switch
 // for the map is now: since NM4-59 the eye of the results, the same as in the entry "Results" of the layer manager.
 
@@ -81,7 +81,7 @@ const click = (el: Element) => act(() => el.dispatchEvent(new MouseEvent('click'
 const startsWith = (tip: string) => new RegExp(`^${tip}(?:\\. |$)`, 'u');
 const visible = () => [...container.querySelectorAll<HTMLElement>('.dock-slot:not([hidden])')].map((el) => el.id);
 
-// A search walks pages of 100 up to 300 scenes; 340 matched, so "Load more" and "(of 340)" show.
+// A search walks pages of 100 up to 300 scenes; 340 matched, so a page more and "(of 340)" show.
 const PAGES: Record<string, ReturnType<typeof page>> = {
   '': page(scenes('a', 100, '2026-07-24'), 'p2', { numberMatched: 340 }),
   p2: page(scenes('b', 100, '2026-07-25'), 'p3'),
@@ -293,11 +293,17 @@ describe('everything the list could do is in the panel', () => {
     expect(useAppStore.getState().selectedIds).toHaveLength(100);
   });
 
-  it('loads more, and the new scenes arrive in the panel', async () => {
-    const button = [...slot('results').querySelectorAll('button')].find((b) => b.textContent === 'Load more')!;
-    await act(async () => button.click());
-    expect(symbol('results').getAttribute('aria-label')).toBe('Search results, 340');
+  // UI-13 point 8 (Otto, 09.12.2026): the page past the loaded scenes asks for the next batch; "Load more" went.
+  it('loads more by turning the page, and the new scenes arrive in the panel', async () => {
     expect([...slot('results').querySelectorAll('button')].some((b) => b.textContent === 'Load more')).toBe(false);
+    const next = slot('results').querySelector<HTMLButtonElement>('.scene-pages button[aria-label="Next page"]')!;
+    await act(async () => next.click());
+    await act(async () => {
+      for (let i = 0; i < 20; i++) await Promise.resolve();
+    });
+    expect(symbol('results').getAttribute('aria-label')).toBe('Search results, 340');
+    // Without layout every loaded scene stands on one page; the source has no more.
+    expect(slot('results').querySelector('.scene-pages')?.textContent).toBe('1 / 1');
   });
 
   it('names the dataset in the box', () => {
@@ -445,7 +451,7 @@ describe('the results on the map (Otto, 26.10.2026)', () => {
   });
 });
 
-describe('"Clear search results" under "Load more" (Otto, 26.10.2026)', () => {
+describe('"Clear search results" at the end of the list (Otto, 26.10.2026)', () => {
   const clearButton = () => [...slot('results').querySelectorAll('button')].find((b) => b.textContent?.includes('Clear search results'))!;
 
   beforeEach(async () => {
@@ -453,11 +459,10 @@ describe('"Clear search results" under "Load more" (Otto, 26.10.2026)', () => {
     await search();
   });
 
-  it('is the last thing in the panel, after "Load more", with a small red cross', () => {
+  it('is the last thing in the panel, after the list, with a small red cross', () => {
     const buttons = [...slot('results').querySelectorAll('button')];
-    const load = buttons.findIndex((b) => b.textContent === 'Load more');
-    expect(load).toBeGreaterThan(-1);
-    expect(buttons.indexOf(clearButton())).toBeGreaterThan(load);
+    expect(buttons.at(-1)).toBe(clearButton());
+    expect(slot('results').querySelector('.results-list')!.compareDocumentPosition(clearButton()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(clearButton().querySelector('svg.lucide-trash-2.clear-results-x')).not.toBeNull();
     expect(clearButton().querySelector('.clear-results-x')?.getAttribute('aria-hidden')).toBe('true');
   });

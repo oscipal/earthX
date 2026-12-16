@@ -1,3 +1,5 @@
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
+
 import { aoiNotes, measuresAoi, SKIPPED_TIP } from '../aoiFilter';
 import { maturityLabel, quicklookAsset } from '../datasets';
 import { formatCount } from '../numberFormat';
@@ -5,6 +7,7 @@ import { groupIsProvisional, isProvisional, PROVISIONAL_TIP } from '../provision
 import type { ResultSection } from '../sections';
 import { hasResultsPanel, totalItems } from '../sections';
 import { useAppStore } from '../store';
+import { firstLineOf, headKey, pageOfLine, sceneKey, sceneLines, scenePages, type SceneLine, type SceneSizes } from '../scenePages';
 import type { StacItem, TimeStepGroup } from '../types';
 import { hasMapImagesResults, mapImagesCountText, MAP_IMAGES_SECTION_ID, MAP_IMAGES_TITLE } from '../mapImageHits';
 import ClearResults from './ClearResults';
@@ -13,6 +16,7 @@ import DatasetSelect from './DatasetSelect';
 import { ChevronDownIcon, ChevronRightIcon } from './icons';
 import ResultsEye from './ResultsEye';
 import MapImagesList from './MapImagesList';
+import Pager from './Pager';
 import Tip from './Tip';
 
 function timeOf(properties: Record<string, unknown>): string {
@@ -125,11 +129,14 @@ function GroupBlock({
   group,
   index,
   expanded,
+  items,
   onToggle,
 }: {
   group: TimeStepGroup;
   index: number;
   expanded: boolean;
+  // The scenes of the open time step on this page (UI-13 point 8).
+  items: StacItem[];
   onToggle: (index: number) => void;
 }) {
   return (
@@ -146,9 +153,9 @@ function GroupBlock({
           <span className="rg-count">{group.items.length}</span>
         </button>
       </div>
-      {expanded && (
+      {expanded && items.length > 0 && (
         <ul className="rg-items">
-          {group.items.map((it) => (
+          {items.map((it) => (
             <Row key={it.id} item={it} />
           ))}
         </ul>
@@ -233,32 +240,12 @@ function MapImagesSummary() {
   );
 }
 
-// "Load more" (M3-10 F1) continues the whole search with one page token, but
-// the row belongs to the dataset the dropdown shows: only a dataset whose source
-// still has pages offers the button (`openCollections`); another one says there
-// is nothing more once "Load more" has been used, and otherwise stays silent.
-function LoadMore({ openId }: { openId: string | null }) {
-  const canLoad = useAppStore((s) => {
-    const ctx = s.searchContext;
-    return ctx?.nextToken != null && (openId === null || (ctx.openCollections?.includes(openId) ?? true));
-  });
-  const used = useAppStore((s) => s.loadMoreUsed);
-  const loading = useAppStore((s) => s.loadingMore);
+// A later batch of scenes that could not be loaded: the list says why where its pages end (UI-13 point 8, F10 = 1, Otto 09.12.2026: the
+// next batch is asked for by turning the page, as "WMS"; "Load more" went).
+function LoadMoreError() {
   const failed = useAppStore((s) => s.loadMoreError);
-  const loadMore = useAppStore((s) => s.loadMore);
-  // A search that checks the clouds inside the AOI asks on by itself and shows how far it is (DS-03b).
   const walking = useAppStore((s) => s.aoiWalking);
-  if (walking) return null;
-  if (failed) return <p className="hint load-more">{failed}</p>;
-  if (!canLoad) return used ? <p className="hint load-more">No more results available.</p> : null;
-  return (
-    <div className="load-more">
-      <span className="hint">More scenes may be available.</span>
-      <button type="button" className="btn" disabled={loading} onClick={() => void loadMore()}>
-        {loading ? 'Loading…' : 'Load more'}
-      </button>
-    </div>
-  );
+  return failed && !walking ? <p className="hint load-more">{failed}</p> : null;
 }
 
 // The state of a search with the limit on the clouds inside the AOI, in the head of the list (DS-03b): how many scenes
@@ -362,6 +349,44 @@ export default function ResultsPanel() {
   );
 }
 
+// No layout to measure (jsdom): every line on one page.
+const NO_LAYOUT: SceneSizes = { room: Number.POSITIVE_INFINITY, head: 0, scene: 0, open: 0 };
+const px = (value: string) => Number.parseFloat(value) || 0;
+
+// The heights of the lines of the list, measured on the lines it shows (UI-13 point 8). A kind not on the page keeps its last height; until
+// a scene is measured it counts as two heads.
+function useSceneSizes(listRef: RefObject<HTMLDivElement | null>, content: string): SceneSizes {
+  const [sizes, setSizes] = useState<SceneSizes>(NO_LAYOUT);
+  const known = useRef({ head: 0, scene: 0, open: 0 });
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (!list || typeof ResizeObserver === 'undefined') return undefined;
+    const measure = () => {
+      const row = list.querySelector<HTMLElement>('.result-group-row');
+      if (!row || list.clientHeight === 0) return;
+      // A time step is its head and the line under it; the first one has a margin above.
+      const group = getComputedStyle(row.parentElement!);
+      known.current.head = row.offsetHeight + px(group.borderBottomWidth);
+      const scene = list.querySelector<HTMLElement>('.result-row');
+      if (scene) known.current.scene = scene.offsetHeight;
+      const items = list.querySelector<HTMLElement>('.rg-items');
+      if (items) known.current.open = px(getComputedStyle(items).paddingTop) + px(getComputedStyle(items).paddingBottom);
+      const style = getComputedStyle(list);
+      const room = list.clientHeight - px(style.paddingTop) - px(style.paddingBottom) - px(group.marginTop);
+      const next = { room, head: known.current.head, scene: known.current.scene || 2 * known.current.head, open: known.current.open };
+      setSizes((was) => (was.room === next.room && was.head === next.head && was.scene === next.scene && was.open === next.open ? was : next));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, [listRef, content]);
+  return sizes;
+}
+
+// The scenes in pages (UI-13 point 8, F10 = 1, Otto 09.12.2026), as "WMS": a page holds as many lines as the room under the head, the head of
+// a time step a line; the open time step goes on on the next page under its head again. Opening or closing a time step, or ticking one scene
+// on the map, turns to its page. Turning past the loaded scenes asks for the next batch where the source has more.
 function ResultsList() {
   // The dataset shown is the one whose scenes `groups`/`items` hold
   // (`store.ts::setOpenSection`). Within it, the open time step stays separate
@@ -374,25 +399,96 @@ function ResultsList() {
   const expandedGroupIndex = useAppStore((s) => s.expandedGroupIndex);
   const toggleGroup = useAppStore((s) => s.toggleResultsGroup);
   const measured = useAppStore((s) => openSectionId !== null && measuresAoi(s.searchContext?.query, openSectionId));
+  const selectedIds = useAppStore((s) => s.selectedIds);
+  // The source has more scenes of this dataset; a search that measures the clouds in the AOI asks on by itself (DS-03b).
+  const more = useAppStore((s) => {
+    const ctx = s.searchContext;
+    return !s.aoiWalking && ctx?.nextToken != null && (openSectionId === null || (ctx.openCollections?.includes(openSectionId) ?? true));
+  });
+  const loading = useAppStore((s) => s.loadingMore);
+  const failed = useAppStore((s) => s.loadMoreError !== null);
+  const loadMore = useAppStore((s) => s.loadMore);
+
+  const lines = useMemo(() => sceneLines(groups, expandedGroupIndex), [groups, expandedGroupIndex]);
+  const listRef = useRef<HTMLDivElement>(null);
+  // The page is the one of the line at its top (`null`: the first), so a change of the room or a batch more keeps the place. `past` is the
+  // page after the loaded scenes, while the next batch is asked for.
+  const [anchor, setAnchor] = useState<string | null>(null);
+  const [past, setPast] = useState(false);
+  const goTo = (key: string | null) => {
+    setPast(false);
+    setAnchor(key);
+  };
+  const sizes = useSceneSizes(listRef, `${lines.length}:${anchor}:${past}`);
+  const pages = useMemo(() => scenePages(lines, sizes), [lines, sizes]);
+  const at = past ? pages.length : anchor === null ? 0 : (pageOfLine(pages, anchor) ?? 0);
+  const shown: SceneLine[] = past ? [] : (pages[at] ?? []);
+
+  // A time step opened or closed: its head.
+  const toggled = expandedGroupIndex ?? null;
+  const lastOpen = useRef(toggled);
+  const toggledKey = toggled !== null && groups[toggled] ? headKey(groups[toggled]) : null;
+  useEffect(() => {
+    const group = toggled ?? lastOpen.current;
+    if (group !== null && groups[group]) goTo(headKey(groups[group]));
+    lastOpen.current = toggled;
+    // Only opening or closing turns the page, not a batch more.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [toggledKey]);
+  // One scene ticked (on the map, or in the list): the scene, or its time step where that is closed. "Select all" turns nothing.
+  const ticked = useRef(selectedIds);
+  useEffect(() => {
+    const added = selectedIds.filter((id) => !ticked.current.includes(id));
+    ticked.current = selectedIds;
+    if (added.length !== 1) return;
+    const group = groups.find((g) => g.items.some((it) => it.id === added[0]));
+    const scene = group?.items.find((it) => it.id === added[0]);
+    if (!group || !scene) return;
+    goTo(lines.some((line) => line.key === sceneKey(scene)) ? sceneKey(scene) : headKey(group));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedIds]);
+  // The page past the loaded scenes asks for the next batch; when it has come, the page starts where the loaded ones ended.
+  const loadedLines = useRef(lines.length);
+  useEffect(() => {
+    if (past && lines.length > loadedLines.current) goTo(lines[loadedLines.current].key);
+    else if (past && !more) goTo(firstLineOf(pages, pages.length - 1)?.key ?? null);
+    else if (past && !loading && !failed) void loadMore();
+    loadedLines.current = lines.length;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lines, more, past, loading, failed, loadMore, pages]);
+
+  const turn = (page: number) => {
+    if (page >= pages.length) setPast(true);
+    else goTo(firstLineOf(pages, page)?.key ?? null);
+  };
   return (
     <>
       {measured && <AoiProgress datasetId={openSectionId} />}
       <div className="results-list-head">
-        <div className="eyebrow results-list-eyebrow">Scenes by time step</div>
+        <div className="scene-pages-head">
+          <div className="eyebrow results-list-eyebrow">Scenes by time step</div>
+          <Pager label="Pages of scenes" className="scene-pages" page={at} pages={pages.length + (more ? 1 : 0)} onPage={turn} />
+        </div>
         <SelectionRow />
       </div>
-      <div className="results-list">
-        {groups.map((g, i) => (
-          <GroupBlock
-            key={g.key.join('\u0000')}
-            group={g}
-            index={i}
-            expanded={i === expandedGroupIndex}
-            onToggle={toggleGroup}
-          />
-        ))}
+      <div className="results-list" ref={listRef}>
+        {past && loading && <p className="hint">Loading…</p>}
+        {shown.flatMap((line) =>
+          line.kind === 'head'
+            ? [
+                <GroupBlock
+                  key={line.key}
+                  group={groups[line.group]}
+                  index={line.group}
+                  expanded={line.group === expandedGroupIndex}
+                  items={shown.flatMap((l) => (l.kind === 'scene' && l.group === line.group ? [l.item] : []))}
+                  onToggle={toggleGroup}
+                />,
+              ]
+            : [],
+        )}
       </div>
-      <LoadMore openId={openSectionId} />
+      <LoadMoreError />
       <ClearResults />
     </>
   );
