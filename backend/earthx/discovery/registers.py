@@ -36,7 +36,7 @@ from earthx.catalog.entry_files import EntryFileError, dump_yaml, read_yaml
 from earthx.catalog.hosts import HostLimit
 from earthx.catalog.registry import ConfigError
 from earthx.catalog.sources import SourceConfig, read_sources
-from earthx.discovery.source_gateway import open_source_gateway
+from earthx.discovery.source_gateway import open_source_gateway, stoppable
 from earthx.gateway import (
     Gateway,
     GatewayError,
@@ -436,6 +436,7 @@ async def _main_async(
         )
 
 
+@stoppable
 def main(argv: list[str] | None = None) -> int:
     args = _parse_args(sys.argv[1:] if argv is None else argv)
     configure_logging()

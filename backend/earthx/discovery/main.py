@@ -5,7 +5,8 @@ docs/plans/m5/m5-24-takt-und-health.md §3.6, F1): ``on`` on the server (M6), ``
 click "EarthX Harvest" runs one pass instead. Any other value stops the start. With the switch on, a thread with an
 event loop of its own runs a pass at once and then every :data:`PULSE_S` seconds; what a pass does is decided by
 :mod:`earthx.discovery.schedule` alone, so ``/health`` keeps answering while ``materialize`` runs. The log names tasks
-and their result only.
+and their result only. While the stop of the server is set (M6-31, ``EARTHX_SOURCE_STOP``), a pulse runs no pass and
+says so; a pass under way ends at the stop, and the thread goes on to the next pulse.
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from earthx.discovery import schedule
+from earthx.discovery.source_gateway import ends_on_stop, sources_stopped, stop_switch
 from earthx.gateway import user_agent_from_env
 from earthx.logging import RequestIdMiddleware, configure_logging
 
@@ -42,9 +44,17 @@ def schedule_on(environ: Mapping[str, str] = os.environ) -> bool:
 def _pulse(stop: threading.Event) -> None:
     while not stop.is_set():
         try:
+            if sources_stopped():
+                _log.info("schedule pass skipped: sources stopped")
+                stop.wait(PULSE_S)
+                continue
             outcomes = asyncio.run(schedule.tick())
         except Exception as error:  # the next pulse tries again
             _log.error("schedule pass failed: %s", type(error).__name__)
+        except BaseException as error:
+            if not ends_on_stop(error):
+                raise
+            _log.info("schedule pass ended: sources stopped")
         else:
             for outcome in outcomes or []:
                 _log.info("schedule task %s: %s", outcome.task, "ok" if outcome.ok else "failed")
@@ -73,6 +83,8 @@ app.state.schedule_on = schedule_on()
 if app.state.schedule_on:
     # Every process that fetches checks its User-Agent at start (M5-18 §3.1): a bad one stops it here, not each task.
     user_agent_from_env()
+    # And the folder of the stop (M6-31): a mount forgotten in compose stops the start, not each pass.
+    stop_switch()
 app.add_middleware(RequestIdMiddleware)
 
 
