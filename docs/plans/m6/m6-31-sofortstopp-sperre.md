@@ -1,7 +1,7 @@
 # M6-31 — Sofortstopp und Sperre eines Hosts oder Netzes
 
 **Stand:** 16.12.2026, **Fassung 1: Plan mit Fragen (§6), wartet auf Antworten Ottos.** Gebaut wird erst danach, im selben PR.
-**Aufgabe:** M6-31, Auftrag Otto vom 16.12.2026 (Antwort F2 in `docs/plans/m6/m6-29-harvest-ohne-scan.md` §7a). **Stufe B**, ein Draft-PR auf einem `claude/`-Branch; Vorschlag V8 aus M6-29 §4.
+**Aufgabe:** M6-31, Auftrag Otto vom 16.12.2026 (Antwort F2 in `docs/plans/m6/m6-29-harvest-ohne-scan.md` §7a). **Stufe B**, ein Draft-PR auf einem `claude/`-Branch ([#555](https://github.com/oscipal/earthX/pull/555)); Vorschlag V8 aus M6-29 §4.
 
 **Grundlage:** `docs/plans/m6/m6-29-harvest-ohne-scan.md` §1.1, §1.2, §4 (V8), §5, §7a (F5 = 1); `docs/betrieb.md` §11, §13, §14, §16; `docs/plans/m6/m6-11-ausgehende-ip.md` §9 (Zeile „Ein Schalter, der einen Host sofort von allen Abrufen ausnimmt“); Firewall-Ketten aus M6-17a (`EARTHX-AUTH`) und M6-17b (`EARTHX-SMTP`) mit ihren Tests; `docs/go-live.md` P6; `docs/lokale-pruefung.md`. Code gelesen [P]: `backend/earthx/gateway/` (`client.py`, `policy.py`, `checks.py`, `errors.py`, `__init__.py`), `backend/earthx/discovery/source_gateway.py` und seine Aufrufer (`harvest.py`, `health.py`, `materialize.py`, `linkcheck.py`, `display_run.py`, `propose.py`, `registers.py`), `backend/earthx/discovery/main.py` (Takt des `harvester`), `backend/earthx/catalog/hosts.py`, `backend/catalog/hosts.yaml`, `backend/catalog/blocked.yaml`, `backend/Dockerfile`, `compose.prod.yaml`, `deploy/harvest-cycle.sh`, `deploy/firewall/docker-user.sh`, `deploy/systemd/earthx-{docker-user,auth-egress,harvest}.*`, `deploy/monitoring/watch.sh`, `deploy/setup.sh`, `backend/tests/test_deploy_setup.py`.
 
