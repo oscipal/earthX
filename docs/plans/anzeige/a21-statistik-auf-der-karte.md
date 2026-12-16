@@ -10,7 +10,7 @@
   - Unverändert bleiben `backend/`, `frontend/`, `scripts/`, Migrationen, Registry, Profile, Fixtures, `adr/0039`,
     `geodata.yaml`, die Pläne A4, A12, A14, der Leitfaden, `.github/`, `.claude/` und `CLAUDE.md`.
   - Die Bauaufgaben in §11 sind Stufe B.
-- **Status:** Entwurf, offen (Claude, 16.12.2026). Fragen F1–F12 in §13. Draft-PR [#<PR>](https://github.com/oscipal/earthX/pull/<PR>).
+- **Status:** Entwurf, offen (Claude, 16.12.2026). Fragen F1–F12 in §13. Draft-PR [#553](https://github.com/oscipal/earthX/pull/553).
 - **Grundlage:**
   - `ENTSCHEIDUNGEN_2026-09-18.md` §2, §4, §5; `KLAERUNGEN.md` B8, B9, B10, B11 (Nachträge 27.11. und 29.11.2026),
     B13 (Nachträge 15.11., 29.11.2026).
@@ -204,7 +204,7 @@ Programme in `$OutputEncoding` (ASCII) schickt. Keine `"` in Argumenten an `dock
 Aufruf aus dem Wurzelverzeichnis:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr <PR> -Name a21-bestand
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 553 -Name a21-bestand
 ```
 
 <!-- local-check:a21-bestand -->
