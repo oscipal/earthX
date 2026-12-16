@@ -11,6 +11,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import Enum
+from functools import cache
 from pathlib import Path
 
 from earthx.catalog.datasets import CATALOG_DIR
@@ -24,6 +25,7 @@ __all__ = [
     "DisplayTier",
     "display_grant",
     "read_display_rules",
+    "wms_shown",
 ]
 
 DISPLAY_RULES_FILE = CATALOG_DIR / "display_rules.yaml"
@@ -107,6 +109,10 @@ class DisplayRules:
     info_per_run: int = 2000
     #: The largest raster file read or copied (A14 F3: 2 GB); a larger one is the note ``too_large``.
     max_raster_bytes: int = 2 * 1024**3
+    #: Whether map images of a WMS are shown at all (A20, Otto 16.12.2026). Off: no route, search or entry of ``api`` names
+    #: a WMS block and the harvest asks no WMS service; tables, code and checks stay. The file says false; a
+    #: ``DisplayRules`` made by hand shows them, so that callers that never name the switch behave as before A20.
+    show_wms: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -196,11 +202,12 @@ _NUMBER = {
 def read_display_rules(path: Path = DISPLAY_RULES_FILE) -> DisplayRules:
     """The rules of the display way, read strictly: exactly the keys of :class:`DisplayRules`, each of its kind."""
     data = read_yaml(path)
-    keys = {"paid_offer", "tile_size", *_WHOLE, *_NUMBER}
+    keys = {"paid_offer", "show_wms", "tile_size", *_WHOLE, *_NUMBER}
     if not isinstance(data, dict) or set(data) != keys:
         raise EntryFileError(f"{path.name}: holds exactly {', '.join(sorted(keys))}")
-    if not isinstance(data["paid_offer"], bool):
-        raise EntryFileError(f"{path.name}: paid_offer is true or false")
+    for key in ("paid_offer", "show_wms"):
+        if not isinstance(data[key], bool):
+            raise EntryFileError(f"{path.name}: {key} is true or false")
     if isinstance(data["tile_size"], bool) or data["tile_size"] not in (256, 512):
         raise EntryFileError(f"{path.name}: tile_size is 256 or 512")
     for key, (low, high) in _WHOLE.items():
@@ -212,3 +219,10 @@ def read_display_rules(path: Path = DISPLAY_RULES_FILE) -> DisplayRules:
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not low < value <= high:
             raise EntryFileError(f"{path.name}: {key} lies above {low:g} and at most {high:g}")
     return DisplayRules(**{key: float(v) if key in _NUMBER else v for key, v in data.items()})
+
+
+@cache
+def wms_shown() -> bool:
+    """``show_wms`` of the file of the image, read once per process like the other files ``api`` answers from; a change
+    takes effect with the next process."""
+    return read_display_rules().show_wms

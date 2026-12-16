@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -65,8 +66,8 @@ def test_the_unmodified_tier_allows_only_map_images() -> None:
     assert all(DisplayTier.DISPLAY.allows(kind) for kind in DisplayKind)
 
 
-def test_the_rules_of_the_checkout_have_no_paid_offer() -> None:
-    assert read_display_rules() == OFF
+def test_the_rules_of_the_checkout_have_no_paid_offer_and_no_wms() -> None:
+    assert read_display_rules() == replace(OFF, show_wms=False)
 
 
 def _rules_file(tmp_path: Path, old: str = "", new: str = "") -> Path:
@@ -83,7 +84,28 @@ def _rules_file(tmp_path: Path, old: str = "", new: str = "") -> Path:
 @pytest.mark.parametrize("value", ["true", "false"])
 def test_the_switch_is_read_in_both_positions(tmp_path: Path, value: str) -> None:
     path = _rules_file(tmp_path, "paid_offer: false", f"paid_offer: {value}")
-    assert read_display_rules(path) == DisplayRules(paid_offer=value == "true")
+    assert read_display_rules(path) == DisplayRules(paid_offer=value == "true", show_wms=False)
+
+
+@pytest.mark.parametrize("value", ["true", "false"])
+def test_the_wms_switch_is_read_in_both_positions(tmp_path: Path, value: str) -> None:
+    path = _rules_file(tmp_path, "show_wms: false", f"show_wms: {value}")
+    assert read_display_rules(path).show_wms is (value == "true")
+
+
+@pytest.mark.parametrize("value", ["yes", "1", "'false'", "null", "[]"])
+def test_a_wms_switch_that_is_no_boolean_is_refused(tmp_path: Path, value: str) -> None:
+    with pytest.raises(EntryFileError, match="show_wms is true or false"):
+        read_display_rules(_rules_file(tmp_path, "show_wms: false", f"show_wms: {value}"))
+
+
+def test_a_rules_file_without_the_wms_switch_is_refused(tmp_path: Path) -> None:
+    with pytest.raises(EntryFileError, match="show_wms"):
+        read_display_rules(_rules_file(tmp_path, "show_wms: false\n", ""))
+
+
+def test_rules_made_by_hand_show_wms_so_that_callers_that_never_name_it_are_unchanged() -> None:
+    assert DisplayRules(paid_offer=False).show_wms is True
 
 
 def test_the_rules_of_the_check_are_read_as_written(tmp_path: Path) -> None:

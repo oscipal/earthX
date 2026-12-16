@@ -93,6 +93,19 @@ def test_a_visible_block_serves_its_tile_unchanged(conn: psycopg.Connection) -> 
     assert hosts == {"maps.example.org", "legend.example.org"}
 
 
+def test_while_wms_is_off_no_tile_and_no_legend_is_served_and_no_source_is_asked(conn: psycopg.Connection) -> None:
+    """A20: the block stays in its table and visible; the routes answer as for a block that is not there."""
+    _shown(conn, "entry-a")
+    reader = _Reader()
+    client = _client(conn, reader, rules=replace(RULES, show_wms=False))
+    assert client.get(f"/listed/entry-a/map/{INSIDE}").status_code == 404
+    assert client.get("/listed/entry-a/legend").status_code == 404
+    assert reader.asked == []
+    assert conn.execute("SELECT state FROM public.earthx_listed_display").fetchone()[0] == "display_visible"
+    # ... and again as before once it is on.
+    assert _client(conn, reader).get(f"/listed/entry-a/map/{INSIDE}").status_code == 200
+
+
 def test_the_legend_of_the_source_is_served(conn: psycopg.Connection) -> None:
     _shown(conn, "entry-a")
     reader = _Reader()

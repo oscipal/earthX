@@ -6,6 +6,7 @@ The display tier comes from a made-up licence catalogue, so that no grade of Ott
 
 from __future__ import annotations
 
+import asyncio
 import json
 from datetime import date
 from types import MappingProxyType
@@ -15,12 +16,12 @@ import pytest
 from psycopg.types.json import Jsonb
 
 from earthx.catalog.display import DisplayRules
-from earthx.catalog.display_store import LISTED_DISPLAY, apply_display_licences
+from earthx.catalog.display_store import LISTED_DISPLAY, apply_display_licences, listed_display
 from earthx.catalog.licences import LicenceTerm
 from earthx.catalog.listed_search import listed_documents, listed_entry
 from earthx.catalog.registry import LicenseInfo, LicenseTier
 from earthx.catalog.schema import MIGRATIONS_DIR, apply_migrations
-from tests.integration.listed_rows import insert_row
+from tests.integration.listed_rows import AsyncFace, insert_row
 
 OFF = DisplayRules(paid_offer=False)
 ON = DisplayRules(paid_offer=True)
@@ -229,6 +230,30 @@ def _served(conn: psycopg.Connection, dataset_id: str) -> dict:
     ).fetchone()[0]
 
 
+def test_while_wms_is_off_a_wms_block_is_not_in_the_entry_and_any_other_stays(
+    conn: psycopg.Connection, wms_switch
+) -> None:
+    """A20: the entry is served as before A1 and the block stays in its table."""
+    for dataset_id, kind in (("entry-wms", "map_wms"), ("entry-wmts", "map_wmts")):
+        _entry(conn, dataset_id, "lic-k1")
+        _block(conn, dataset_id, kind=kind, **({"tile_matrix_set": "EPSG:3857"} if kind == "map_wmts" else {}))
+    fragment = listed_display(wms=False)
+    assert listed_display(wms=True) == LISTED_DISPLAY and fragment != LISTED_DISPLAY
+    quiet = {
+        dataset_id: conn.execute(f"SELECT {fragment} FROM public.earthx_listed_entry e WHERE dataset_id = %s",
+                                 (dataset_id,)).fetchone()[0]
+        for dataset_id in ("entry-wms", "entry-wmts")
+    }
+    assert quiet["entry-wms"] == {} and quiet["entry-wmts"]["earthx:display"]["kind"] == "map_wmts"
+    assert _served(conn, "entry-wms")["earthx:display"]["kind"] == "map_wms"
+    assert conn.execute("SELECT count(*) FROM public.earthx_listed_display WHERE kind = 'map_wms'").fetchone()[0] == 1
+    # The documents of the search and of the entry follow the switch of the file.
+    wms_switch(False)
+    assert "earthx:display" not in asyncio.run(listed_documents(AsyncFace(conn), ["entry-wms"]))["entry-wms"]
+    assert "earthx:display" not in asyncio.run(listed_entry(AsyncFace(conn), "entry-wms"))
+    assert asyncio.run(listed_entry(AsyncFace(conn), "entry-wmts"))["earthx:display"]["kind"] == "map_wmts"
+
+
 def test_only_a_visible_block_is_served_and_never_with_an_address(conn: psycopg.Connection) -> None:
     _entry(conn, "entry-a", "lic-k1")
     _block(conn, "entry-a")
@@ -305,7 +330,8 @@ def test_k4_is_not_served_while_there_is_a_paid_offer(conn: psycopg.Connection) 
 
 
 @pytest.mark.anyio
-async def test_the_documents_of_api_carry_the_block(aconn: psycopg.AsyncConnection) -> None:
+async def test_the_documents_of_api_carry_the_block(aconn: psycopg.AsyncConnection, wms_switch) -> None:
+    wms_switch(True)
     await aconn.execute(
         """
         INSERT INTO public.earthx_listed_entry (dataset_id, source_id, source_key, state, content, content_sha256,
