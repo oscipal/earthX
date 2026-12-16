@@ -195,6 +195,7 @@ Nach P5, vor M6-17b live (`EARTHX_ACCESS=accounts`). Bis dahin läuft Keycloak h
 | P8.12 | **Eigenes Konto:** in der Admin-Konsole Konto mit E-Mail anlegen, Pflichtaktionen Passwort und Passkey oder TOTP, Realm-Rolle `operator`; die `sub` in `EARTHX_ACCOUNTS` und `EARTHX_OPERATORS` in `compose.env`; optional `EARTHX_IDENTITY_SMTP_USER` mit S25 (eigener Zugang am Relay, I15); `check-secrets.sh` | Browser (Tunnel), Secrets-Shell | kein `FAIL`; `settings: EARTHX_ACCOUNTS form` | Konto löschen, Listen leeren | 20 min | §4.3 |
 | P8.13 | **Stufe `accounts`:** `EARTHX_ACCESS=accounts`, Release; Probe: `GET /account` mit Basic Auth `401`, Anmelden über `/account/login`, `GET /account` `200` mit Rolle `operator`, Abmelden (`POST /account/logout`); mit M6-17b PR 2 ein Job ohne Basic Auth | Browser, Deploy | wie beschrieben; `journalctl -t earthx-auth-egress` ohne Befund | `EARTHX_ACCESS=locked`, Release | 20 min | Plan M6-17b §6; nur nach den Pflichten aus §4.2 (Image per Digest, Update-Weg, Frist 7 Tage) |
 | P8.14 | **Notfallpaket 5** (mit S21, S22, S24, S25), prüfen | SSH-Admin, PC | wie P3.11 | — | 30 min | §9.4 |
+| P8.15 | **Firewall von M6-17b PR 2:** nach dem Release `sudo deploy/setup.sh` erneut (setzt `docker-user.sh` mit der Kette `EARTHX-SMTP`); dann die Prüfung „Port 587 der übrigen Container“ | SSH-Admin | `EARTHX-SMTP` mit denselben Adressen wie `EARTHX-AUTH`, keine Zeile `earthx-smtp-blocked` | `setup.sh` erneut (idempotent) | 10 min | `docs/betrieb.md` §4.2 |
 
 ## 3. Offene Prüfpunkte am Server
 

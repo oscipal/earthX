@@ -252,6 +252,15 @@ journalctl -q -k -g earthx-auth-blocked --since today | wc -l
 
 Erwartet: die Kette endet mit `-j EARTHX-AUTH-BLOCKED`, darüber je Adresse des Relays eine Zeile `--dport 587 … -j RETURN` und je Resolver zwei Zeilen `-p udp`/`-p tcp … --dport 53 … -j RETURN` (ohne Relay keine); die Statusdatei `relay=set|unset`, `allowed=<zahl>` und `resolvers=<zahl>`, nicht älter als 15 min; keine Zeile `earthx-auth-blocked`. Jede solche Zeile heißt: Keycloak wollte woandershin als zum Relay; den Zeitpunkt mit `dc logs --since … auth` vergleichen, die Kernel-Zeilen (enthalten Adressen) nicht weitergeben. Nach einem Wechsel des Relays oder der Resolver des Servers: `compose.env` bzw. die Resolver ändern, dann `sudo systemctl start earthx-auth-egress.service`.
 
+**Port 587 der übrigen Container (I15, M6-17b §4.4a).** `identity.mailer` in `api` schickt die Mails der App über dasselbe Relay. Die Kette `EARTHX-SMTP` (aus `DOCKER-USER`, nach `EARTHX-AUTH` und vor den übrigen Regeln der Netze) lässt TCP 587 aus jedem Netz der Container nur zu denselben Adressen des Relays hinaus; über IPv6 gar nicht. Sie gilt für alle Container, weil das Netz von `api` sie nicht von ihren Nachbarn unterscheidet; kein anderer Dienst schickt Mail. Andere Ports bleiben unberührt. Liste, Nachführung und Statusdatei sind dieselben wie oben (`allowed` zählt beide Ketten).
+
+```bash
+sudo iptables -S EARTHX-SMTP
+journalctl -q -k -g earthx-smtp-blocked --since today | wc -l
+```
+
+Erwartet: dieselben Zeilen `--dport 587 … -j RETURN` wie in `EARTHX-AUTH`, keine für Port 53, am Ende `-j EARTHX-SMTP-BLOCKED`; keine Zeile `earthx-smtp-blocked`. Jede solche Zeile heißt: ein Container wollte auf Port 587 woandershin; mit `dc logs --since … api` vergleichen, die Kernel-Zeilen nicht weitergeben. Fehlt die Kette (Server vor M6-17b PR 2), bricht `earthx-auth-egress.service` mit „EARTHX-SMTP is missing“ ab: `sudo deploy/setup.sh` erneut (idempotent, P8.15).
+
 **Nach einem Rückweg auf eine Fassung vor M6-17a** (`release.sh rollback`): `release.sh` startet `auth` nur, wenn die Fassung den Dienst kennt; ein schon laufender Container `auth` bleibt aber stehen und läuft weiter. Er verliert seine Datenbank, sobald die alte Fassung `postgres` ohne das Netz `auth` neu erzeugt, und der Wächter (aus `setup.sh`, kennt `auth`) meldet ihn kritisch. Darum `docker rm -f earthx-auth-1`; der Wächter meldet dann `service auth: no container` bis zum nächsten Deploy mit `auth`, das ist erwartet. Die Datenbank `keycloak` bleibt.
 
 **Wiederherstellen der Datenbank `keycloak`:** §12.4. Danach legt der nächste Deploy (Schritt `auth-db`) das Passwort der Rolle aus S18 neu an; `globals.sql` der Sicherung enthält keine Passwörter.
