@@ -1,0 +1,18 @@
+# The providers whose datasets a user unlocks with a key of their own (adr/0034 §8.2, docs/plans/m5/m5-44-registry-schloss.md).
+# One entry per provider, one key per provider; never a key, an example of one or a user. The first real entry comes with
+# the first dataset of the provider (M5-47): a key host without an entry that reads from it is a load error (M5-36 G1).
+#
+# Fields of an entry, all of them required:
+#   title                 the provider's name in the form and the tooltip of the lock
+#   credential            the kind of key; only s3 for now (adr/0034 F4)
+#   fields                the fields of the form for that kind (s3: access_key_id, secret_access_key, optional expires_on)
+#   check                 the way a key is checked (s3: s3_head), built in M5-46
+#   key_hosts             the hosts the key may go to; each has a line with `credential: <provider>` in hosts.yaml
+#   connections_per_key   requests at once per key, the provider's quota per account (adr/0034 §7.3)
+#   create_key_url        https page where a user creates a key
+#   terms_url             https page with the provider's terms
+#   results_shareable     true or false, set by Otto: a shared result link works without a key (adr/0034 F6)
+#   path_checked_at       the day the way with a key last passed against the fixture server, or null; required as a day
+#                         once a dataset of the provider with W3 is above the tier catalog (adr/0034 §8.1, M5-44 R4)
+
+providers: {}

@@ -23,6 +23,7 @@ import earthx
 from earthx.catalog.categories import CATEGORIES_FILE, read_categories
 from earthx.catalog.entry_files import EntryFileError, load_entry, load_retired
 from earthx.catalog.hosts import HOSTS_FILE, HostLimit, load_address_separate, load_host_limits
+from earthx.catalog.providers import PROVIDERS_FILE, load_providers
 from earthx.catalog.registry import ConfigError, DatasetConfig, DatasetRegistry, LegalStatus
 from earthx.catalog.sources import read_sources
 
@@ -129,6 +130,7 @@ def read_registry(catalog_dir: Path = CATALOG_DIR, prototype_dir: Path | None = 
         seed_hosts=seed_hosts,
         source_ids=frozenset(sources),
         address_separate=load_address_separate(catalog_dir / HOSTS_FILE),
+        providers=load_providers(catalog_dir / PROVIDERS_FILE),
     )
 
 
@@ -139,6 +141,9 @@ def _with_prototype_hosts(hosts: dict[str, HostLimit], path: Path) -> dict[str, 
     own = load_host_limits(path)
     if load_address_separate(path):
         raise EntryFileError(f"prototype {HOSTS_FILE}: address_separate is kept in the released file only")
+    if keyed := sorted(host for host, limit in own.items() if limit.credential is not None):
+        # A prototype reads with Otto's own account (W5), never with a user's key (M5-44 plan, R8 = 1).
+        raise EntryFileError(f"prototype {HOSTS_FILE}: a prototype host takes no credential: {', '.join(keyed)}")
     if twice := sorted(hosts.keys() & own.keys()):
         raise EntryFileError(f"prototype {HOSTS_FILE}: a host has limits in the released file already: {', '.join(twice)}")
     return {**hosts, **own}

@@ -44,6 +44,7 @@ def test_the_released_entries_are_copied_to_where_the_loader_reads_them() -> Non
     assert ("catalog/datasets", "./catalog/datasets") in COPIES
     assert ("catalog/retired.yaml", "./catalog/retired.yaml") in COPIES
     assert ("catalog/hosts.yaml", "./catalog/hosts.yaml") in COPIES
+    assert ("catalog/providers.yaml", "./catalog/providers.yaml") in COPIES
 
 
 @pytest.mark.parametrize(

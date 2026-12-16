@@ -30,10 +30,16 @@ SECRET_FILES=(
   auth/admin_password
   auth-vault/earthx_smtp__password
   geocode/cache_key
+  auth/client_secret
+  auth/service_secret
+  identity/db_password
+  identity/pgpass
+  identity/smtp_password
 )
 S3_PROCESSES=(s3-api s3-tiler s3-jobs)
-# The secrets of Keycloak's clients (M6-17a S21, S22): api reads them from M6-17b on; empty until then.
-LATER_FILES=(
+# The secrets of Keycloak's clients (S21, S22), which api reads from M6-17b on: empty while EARTHX_ACCESS is not
+# accounts (the clients not set up yet).
+CLIENT_FILES=(
   auth/client_secret
   auth/service_secret
 )
@@ -60,8 +66,9 @@ EMPTY_ALLOWED=' monitoring/backup_heartbeat_url monitoring/restore_test_heartbea
 EMPTY_ALLOWED+='monitoring/watch_critical_heartbeat_url monitoring/watch_warning_heartbeat_url '
 EMPTY_ALLOWED+='monitoring/harvest_heartbeat_url monitoring/ntfy_topic monitoring/beszel_hub_key '
 EMPTY_ALLOWED+='github-app/private_key.pem '
-# M6-17a: no key of the relay is no mail (Keycloak's vault); the client secrets come with M6-17b.
-EMPTY_ALLOWED+='auth-vault/earthx_smtp__password auth/client_secret auth/service_secret '
+# M6-17a: no key of the relay is no mail (Keycloak's vault). M6-17b: the client secrets until accounts, and no key of
+# identity's own account at the relay is no mail of the app (S25, I15).
+EMPTY_ALLOWED+='auth-vault/earthx_smtp__password auth/client_secret auth/service_secret identity/smtp_password '
 
 # What compose.prod.yaml requires (`${X:?…}`) and docker-compose.yml reads for Postgres; the same names as
 # .env.prod.example. A value may come from the environment instead of the file, as release.sh passes the images.
@@ -94,6 +101,11 @@ OPTIONAL_SETTINGS=(
   EARTHX_SMTP_HOST
   EARTHX_SMTP_USER
   EARTHX_MAIL_FROM
+  EARTHX_ACCESS
+  EARTHX_SIGNUP
+  EARTHX_ACCOUNTS
+  EARTHX_OPERATORS
+  EARTHX_IDENTITY_SMTP_USER
 )
 # The relay of Keycloak's mails (M6-17a, KLAERUNGEN B8 I13): the host deploy/firewall/docker-user.sh lets Keycloak
 # reach on port 587, the user and the sender, with the key in auth-vault/; all four or none (no mail yet).
@@ -157,7 +169,7 @@ if [ -L "$DIR" ] || [ ! -d "$DIR" ]; then
   exit 1
 fi
 access "$DIR" "secrets dir" 8#077 0700 && ok "secrets dir"
-ALL_FILES=("${SECRET_FILES[@]}" "${LATER_FILES[@]}" "${HOST_FILES[@]}")
+ALL_FILES=("${SECRET_FILES[@]}" "${HOST_FILES[@]}")
 declare -A subs=()
 for rel in "${ALL_FILES[@]}"; do
   sub=${rel%%/*}
@@ -312,12 +324,42 @@ if [ -n "${values[auth/db_password]+set}" ] && [ -n "${values[postgres/password]
   && [ "${values[auth/db_password]}" = "${values[postgres/password]}" ]; then
   fail "auth/db_password equals postgres/password; the role keycloak has its own"
 fi
-for rel in "${LATER_FILES[@]}"; do
+for rel in "${CLIENT_FILES[@]}"; do
   [ -n "${values[$rel]+set}" ] || continue
   if [[ ${values[$rel]} =~ ^[A-Za-z0-9._~-]{32,}$ ]]; then ok "$rel: form"; else
-    fail "$rel: want at least 32 of A-Z a-z 0-9 . _ ~ - as Keycloak shows it, or an empty file (until M6-17b)"
+    fail "$rel: want at least 32 of A-Z a-z 0-9 . _ ~ - as Keycloak shows it, or an empty file (no accounts yet)"
   fi
 done
+# identity (M6-17b, S24): the password of the role earthx_identity, its own, and the line api connects with.
+rel=identity/db_password
+if [ -n "${values[$rel]+set}" ]; then
+  if [[ ${values[$rel]} =~ ^[0-9a-f]{32,}$ ]]; then ok "$rel: form"; else
+    fail "$rel: want at least 32 characters of 0-9a-f (openssl rand -hex 32)"
+  fi
+  for other in postgres/password auth/db_password; do
+    if [ -n "${values[$other]+set}" ] && [ "${values[$rel]}" = "${values[$other]}" ]; then
+      fail "$rel equals $other; the role earthx_identity has its own"
+    fi
+  done
+fi
+if [ -n "${values[identity/pgpass]+set}" ]; then
+  if [[ ! ${values[identity/pgpass]} =~ ^([^:]*):([^:]*):([^:]*):([^:]*):([^:]+)$ ]]; then
+    fail "identity/pgpass: want postgres:5432:<db>:earthx_identity:<password>"
+  else
+    host=${BASH_REMATCH[1]} port=${BASH_REMATCH[2]} db=${BASH_REMATCH[3]} user=${BASH_REMATCH[4]}
+    stored=${BASH_REMATCH[5]}
+    pgpass_ok=1
+    [ "$host:$port" = "postgres:5432" ] || { fail "identity/pgpass: host and port must be postgres:5432"; pgpass_ok=0; }
+    [ "$db" = "$(setting POSTGRES_DB)" ] || { fail "identity/pgpass: database differs from POSTGRES_DB"; pgpass_ok=0; }
+    [ "$user" = earthx_identity ] || { fail "identity/pgpass: user must be earthx_identity"; pgpass_ok=0; }
+    if [ -n "${values[identity/db_password]+set}" ] && [ "$stored" != "${values[identity/db_password]}" ]; then
+      fail "identity/pgpass: password differs from identity/db_password"
+      pgpass_ok=0
+    fi
+    [ "$pgpass_ok" -eq 0 ] || ok "identity/pgpass: agrees with identity/db_password and the settings"
+  fi
+  unset stored
+fi
 # M6-16 E4, S23: the secret of the place-search cache's keys, as `openssl rand -hex 32` writes it; api refuses anything else.
 if [ -n "${values[geocode/cache_key]+set}" ]; then
   if [[ ${values[geocode/cache_key]} =~ ^[0-9a-f]{64}$ ]]; then
@@ -462,6 +504,52 @@ else
     smtp_ok=0
   fi
   [ "$smtp_ok" -eq 0 ] || ok "settings: the relay of Keycloak's mails"
+fi
+# The accounts (M6-17b §3.5, A3 = 1): locked (or empty) or accounts; public comes with M6-12 part B.
+access_level=$(setting EARTHX_ACCESS)
+case $access_level in
+  "" | locked) ok "settings: EARTHX_ACCESS locked" ;;
+  accounts)
+    access_ok=1
+    for rel in "${CLIENT_FILES[@]}"; do
+      [ -n "${values[$rel]+set}" ] || { fail "settings: EARTHX_ACCESS=accounts needs $rel"; access_ok=0; }
+    done
+    [ "$access_ok" -eq 0 ] || ok "settings: EARTHX_ACCESS accounts"
+    ;;
+  *) fail "settings: EARTHX_ACCESS: want locked or accounts" ;;
+esac
+case $(setting EARTHX_SIGNUP) in
+  "") ;;
+  open) ok "settings: EARTHX_SIGNUP open" ;;
+  *) fail "settings: EARTHX_SIGNUP: want open or empty" ;;
+esac
+# The lists name `sub` values of Keycloak (UUIDs), never a name or an address (A14 = 1).
+SUBJECTS='^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(,[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})*$'
+for name in EARTHX_ACCOUNTS EARTHX_OPERATORS; do
+  list=$(setting "$name")
+  [ -n "$list" ] || continue
+  if [[ $list =~ $SUBJECTS ]]; then ok "settings: $name form"; else
+    fail "settings: $name: want sub values of Keycloak (UUIDs), separated by commas, no space"
+  fi
+done
+# identity's own account at the relay (M6-17b, I15): user and key together, only with the relay of Keycloak set, and
+# not Keycloak's account.
+identity_user=$(setting EARTHX_IDENTITY_SMTP_USER)
+if [ -z "$identity_user" ] && [ -z "${values[identity/smtp_password]+set}" ]; then
+  :
+elif [ -z "$identity_user" ] || [ -z "${values[identity/smtp_password]+set}" ]; then
+  fail "settings: EARTHX_IDENTITY_SMTP_USER and identity/smtp_password come together or not at all"
+elif [ "$smtp_set" -lt "${#SMTP_SETTINGS[@]}" ]; then
+  fail "settings: EARTHX_IDENTITY_SMTP_USER needs the relay of Keycloak (EARTHX_SMTP_HOST, EARTHX_MAIL_FROM)"
+elif [[ ! $identity_user =~ ^[^[:space:]\"\']{1,128}$ ]]; then
+  fail "settings: EARTHX_IDENTITY_SMTP_USER: want one word, no space or quote"
+elif [ "$identity_user" = "$(setting EARTHX_SMTP_USER)" ]; then
+  fail "settings: EARTHX_IDENTITY_SMTP_USER equals EARTHX_SMTP_USER; identity has an account of its own"
+elif [ -n "${values[auth-vault/earthx_smtp__password]+set}" ] \
+  && [ "${values[identity/smtp_password]}" = "${values[auth-vault/earthx_smtp__password]}" ]; then
+  fail "identity/smtp_password equals the key of Keycloak's account; identity has an account of its own"
+else
+  ok "settings: identity's account at the relay"
 fi
 region=$(setting EARTHX_BACKUP_REGION)
 if [ -n "$region" ]; then

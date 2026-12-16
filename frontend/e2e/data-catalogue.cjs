@@ -21,6 +21,8 @@
 //     hides the entry with the red check (M5-24);
 //   - `?dataset=<id>` (the link "Open in <name>" of a dataset's own page, M5-25) does not open the window at that
 //     dataset's details, or stays in the address;
+//   - a dataset with a key (W3, M5-44) has the mark "Account" instead of the lock, no "Unlock" beside "Source", or its form
+//     leaves the browser window, has a field that takes text or an "Unlock" that is not locked, or sends a request;
 //   - the group "WMS" (A12e) is not the first group, its row "WMS" has no "Remove" or does not show what a WMS is in the details, its entries
 //     (asked with `display: ["wms"]`) lack "Show on map", "Source" or "Add", "Add" does not put the entry into "Search and area" as a tile with the
 //     mark "WMS" without picking it and turn "Remove" in the group of its theme too, or "Addable only" hides the group;
@@ -61,6 +63,12 @@ const MADE_UP = [
   collection('optical-a', 'Optical A (made up)', 'optical', { 'earthx:health': { status: 'ok', checked_at: '2026-11-28T06:15:00Z', result: 'passed' } }),
   collection('landcover', 'Land cover (made up)', 'land_cover'),
   collection('closed', 'Closed radar (made up)', 'radar', { 'earthx:access': { cors: null, account: 'free_account' } }),
+  collection('keyed', 'Keyed radar (made up)', 'radar', {
+    'earthx:access': {
+      cors: null, account: 'free_account', account_provider: 'example', account_paths: ['W3'],
+      provider: { id: 'example', title: 'Example Space Agency', fields: ['access_key_id', 'secret_access_key', 'expires_on'], create_key_url: 'https://www.example.org/keys' },
+    },
+  }),
   collection('proto', 'Prototype radar (made up)', 'radar', { 'earthx:legal_status': 'unclear', 'earthx:legal_note': 'No terms published (made up)' }),
 ];
 const listed = (id, title, category) => ({
@@ -130,7 +138,9 @@ async function check(browser, { theme, viewport }) {
   await context.addInitScript((t) => localStorage.setItem('earthx.theme', t), THEMES[theme]);
   const page = await context.newPage();
   const asked = [];
+  const requested = [];
   page.setDefaultTimeout(10000);
+  page.on('request', (request) => requested.push(request.url()));
   page.on('pageerror', (error) => problems.push(`the page failed: ${error.message.slice(0, 200)}`));
   await page.route('**/*', async (route) => {
     const url = new URL(route.request().url());
@@ -211,6 +221,35 @@ async function check(browser, { theme, viewport }) {
   expect('the details have no row "Keywords"', labels.length > 0 && !labels.includes('Keywords'), labels.join(', '));
   await shot('1d-listed-details');
   if (viewport === 'narrow') await win.locator('.catalogue-back').click();
+
+  // M5-44: the lock instead of "Account", "Unlock" beside "Source", the form locked and silent.
+  const keyed = win.locator('.catalogue-entry', { hasText: 'Keyed radar (made up)' });
+  await keyed.scrollIntoViewIfNeeded();
+  expect('a dataset with a key has the lock', (await keyed.locator('.catalogue-lock').count()) === 1);
+  expect('a dataset with a key has no mark "Account"', (await keyed.locator('.badge').count()) === 0);
+  expect('the lock names the provider', (await keyed.locator('.catalogue-lock').getAttribute('data-tip')) === 'Needs a key from Example Space Agency');
+  const keyedActions = (await keyed.locator('.catalogue-action').allTextContents()).map((s) => s.trim());
+  expect('a dataset with a key has "Unlock" and "Source"', JSON.stringify(keyedActions) === '["Unlock","Source"]', keyedActions.join(', '));
+  const closedMark = await win.locator('.catalogue-entry', { hasText: 'Closed radar (made up)' }).locator('.badge').textContent();
+  expect('an account source without a key keeps "Account"', closedMark?.trim() === 'Account', String(closedMark));
+  await keyed.locator('button.catalogue-action', { hasText: 'Unlock' }).click();
+  const keyForm = page.locator('.catalogue-key-popup');
+  await keyForm.waitFor();
+  await page.waitForTimeout(200);
+  const k = await box('.catalogue-key-popup');
+  expect('the form stays in the browser window', k && k.x >= 0 && k.y >= 0 && k.x + k.width <= size.width + 0.5 && k.y + k.height <= size.height + 0.5, JSON.stringify(k));
+  const before = requested.length;
+  const idField = keyForm.locator('input[name="access_key_id"]');
+  await idField.focus();
+  await page.keyboard.type('MADE-UP-VALUE');
+  expect('a field of the key takes no text', (await idField.inputValue()) === '');
+  expect('"Unlock" of the form is locked', (await keyForm.locator('.catalogue-key-unlock').getAttribute('aria-disabled')) === 'true');
+  await keyForm.locator('.catalogue-key-unlock').click({ force: true });
+  await page.waitForTimeout(200);
+  expect('the form sends nothing', requested.length === before, requested.slice(before).join(', '));
+  expect('the form stores nothing', (await page.evaluate(() => JSON.stringify(localStorage))).indexOf('MADE-UP-VALUE') === -1);
+  await shot('1d1-key-form');
+  await keyed.locator('button.catalogue-action', { hasText: 'Unlock' }).click();
 
   // The group "WMS" (A12e): first, its row "WMS" with "Remove" for the tile and what a WMS is in the details, then its entries with "Add".
   const wmsGroup = win.locator('.catalogue-group[aria-label="WMS"]');

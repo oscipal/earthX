@@ -256,6 +256,40 @@ Erwartet: die Kette endet mit `-j EARTHX-AUTH-BLOCKED`, darüber je Adresse des 
 
 **Wiederherstellen der Datenbank `keycloak`:** §12.4. Danach legt der nächste Deploy (Schritt `auth-db`) das Passwort der Rolle aus S18 neu an; `globals.sql` der Sicherung enthält keine Passwörter.
 
+### 4.3 Konten in `api` (ab M6-17b; `adr/0043` §7, Plan `docs/plans/m6/m6-17b-konten-backend.md`)
+
+`api` ist Backend for Frontend: Anmeldung über Keycloak, danach eine eigene Sitzung im Cookie `__Host-earthx-session` (in Postgres nur ihr Hash, Schema `identity`, Rolle `earthx_identity` mit S24). Routen unter `/account`; der Proxy leitet sie an `api` und antwortet für die Konto-Konsole von Keycloak (`/auth/realms/earthx/account…`) mit `404` (A7).
+
+**Schalter in `compose.env`** (`check-secrets.sh` prüft die Form):
+
+| Einstellung | Werte | Wirkung |
+|---|---|---|
+| `EARTHX_ACCESS` | leer oder `locked`; `accounts` | `locked`: jede Route unter `/account` `404`, keine Aufräumrunde (Stand vor M6-17b). `accounts`: Anmelden und Konto-Seite, braucht S21 und S22. `public` baut M6-12 Teil B |
+| `EARTHX_ACCOUNTS` | `sub` von Keycloak (UUID), mit Komma, ohne Leerzeichen | nur diese Konten dürfen sich anmelden (Stufe 2, `adr/0043` §5.2); die `sub` steht in der Admin-Konsole unter *Users → <Konto> → Details → ID* |
+| `EARTHX_SIGNUP` | leer; `open` | `open`: jedes bestätigte Konto (Stufe 3); nur nach Ottos Schritt aus `adr/0043` §5.2 |
+| `EARTHX_OPERATORS` | wie `EARTHX_ACCOUNTS` | Rolle `operator` nur mit Eintrag hier **und** Realm-Rolle `operator` in Keycloak (A6) |
+| `EARTHX_IDENTITY_SMTP_USER` | Benutzer des eigenen Zugangs am Relay; leer = keine Mail | mit S25: Hinweis an die alte Adresse und Vorwarnung vor dem Löschen ruhender Konten (I15); ohne Mail wird kein ruhendes Konto gelöscht |
+
+Nach jeder Änderung: `check-secrets.sh`, dann `dc up -d --force-recreate api` (oder ein Release).
+
+**Realm-Schritte von M6-17b** (P8.11; K5 wie in §4.2: die Datei im Repo ist geändert, auf dem laufenden Realm zieht sie dieser Schritt nach). In der Shell aus §9.3, `<id>` ist die Ausgabe des dritten Befehls:
+
+```bash
+dc exec auth /opt/keycloak/bin/kcadm.sh config credentials --config /tmp/kcadm.config --server http://localhost:8080/auth --realm master --user <admin>
+dc exec auth /opt/keycloak/bin/kcadm.sh update realms/earthx --config /tmp/kcadm.config -s eventsEnabled=true -s 'enabledEventTypes=["UPDATE_EMAIL"]' -s eventsExpiration=604800 -s 'eventsListeners=[]' -s 'passwordPolicy=length(12) and notUsername and notEmail and passwordBlacklist(xato-net-1000000-min12.txt) and hashAlgorithm(argon2)'
+dc exec auth /opt/keycloak/bin/kcadm.sh get clients --config /tmp/kcadm.config -r earthx -q clientId=earthx-api --fields id
+dc exec auth /opt/keycloak/bin/kcadm.sh create clients/<id>/protocol-mappers/models --config /tmp/kcadm.config -r earthx -s 'name=earthx roles' -s protocol=openid-connect -s protocolMapper=oidc-usermodel-realm-role-mapper -s 'config."claim.name"=earthx_roles' -s 'config."jsonType.label"=String' -s config.multivalued=true -s 'config."id.token.claim"=true' -s 'config."access.token.claim"=false' -s 'config."userinfo.token.claim"=false' -s 'config."introspection.token.claim"=false'
+dc exec auth /opt/keycloak/bin/kcadm.sh add-roles --config /tmp/kcadm.config -r earthx --uusername service-account-earthx-admin-api --cclientid realm-management --rolename view-events
+dc exec auth /opt/keycloak/bin/kcadm.sh get realms/earthx --config /tmp/kcadm.config --fields eventsEnabled,enabledEventTypes,eventsExpiration,eventsListeners,passwordPolicy
+dc exec auth rm -f /tmp/kcadm.config
+```
+
+Erwartet zuletzt: `eventsEnabled` `true`, nur `UPDATE_EMAIL`, `604800` (7 Tage: so lange hält Keycloak alte und neue Adresse für den Hinweis an die alte), keine Listener (kein Ereignis im Log von Keycloak), die Policy mit `xato-net-1000000-min12.txt`. Danach kann `deploy/auth/blacklist/10k-most-common.txt` mit einem späteren PR gehen.
+
+**Aufräumrunde.** Läuft in `api` unter `accounts`: alle 5 min die Hinweise an alte Adressen, einmal am Tag abgelaufene Sitzungen und Login-Versuche, Audit älter als 90 Tage, unbestätigte Konten nach 7 Tagen, ruhende Konten nach 730 Tagen (Vorwarnung 30 Tage vorher, ohne Mail keine Löschung) und offene Löschungen. Eine Sperre in Postgres hält parallele Runden auseinander. Von Hand: `dc exec -T api python -m earthx.api.account_sweep`; Ausgabe sind Zähler wie `expired_sessions`, `deleted_again`, `idp_failed`, `mail_failed` als JSON, nie Kennungen oder Adressen. `idp_failed` oder `mail_failed` über mehrere Tage: Keycloak bzw. Relay prüfen (§4.2).
+
+**Rückweg:** `EARTHX_ACCESS=locked`, Release (P8, Rückweg). Konten, Sitzungen und die Löschliste bleiben; niemand wird mehr angenommen.
+
 ## 5. RAID und Platten
 
 **Zustand:** `cat /proc/mdstat` zeigt je Array `[UU]`; `[U_]` oder `[_U]` heißt: ein Spiegel fehlt. `sudo smartctl -H /dev/nvme0` (bzw. `nvme1`) muss `PASSED` zeigen. Monatlich prüft `mdcheck` die Spiegel; Fehler stehen im Journal (`earthx-hw`). Der Wächter meldet ein unvollständiges Array und jedes Ereignis als kritisch, ein Ereignis so lange, bis es quittiert ist (§13).
@@ -376,8 +410,10 @@ Grundlage: `adr/0042` §6.3 (F8 = 1); Plan `docs/plans/m6/m6-06-secrets.md` (Bef
 | S18 | Passwort der Rolle `keycloak` in Postgres: 32+ Zeichen `0-9a-f`, nicht gleich S1 | Verbindung von Keycloak zu seiner Datenbank | `auth/db_password` | `auth`; `release.sh` (Schritt `auth-db`) | M6-17a |
 | S19 | Passwort des Bootstrap-Admins: 32+ Zeichen `0-9a-f` | nur der erste Start von Keycloak; ab dem dauerhaften Admin (§10, P8) ohne Wirkung | `auth/admin_password` | `auth` | M6-17a |
 | S20 | Schlüssel des Mail-Relays (eine Zeile), leer = keine Mail; mit `EARTHX_SMTP_HOST`, `EARTHX_SMTP_USER`, `EARTHX_MAIL_FROM` alle oder keiner | Mails von Keycloak (Bestätigung, Zurücksetzen) | `auth-vault/earthx_smtp__password` (Name nach dem Vault von Keycloak: Realm `earthx`, Schlüssel `smtp_password`) | `auth` | M6-17a |
-| S21 | Secret des Clients `earthx-api`, leer bis M6-17b | Anmeldung über `api` (BFF) | `auth/client_secret` | ab M6-17b `api` | M6-17b |
-| S22 | Secret des Dienstkontos `earthx-admin-api`, leer bis M6-17b | Admin-API für Löschen und Aufräumen | `auth/service_secret` | ab M6-17b `api` | M6-17b |
+| S21 | Secret des Clients `earthx-api`: 32+ Zeichen `A-Za-z0-9._~-`, wie Keycloak es zeigt; leer bis zur Stufe `accounts` | Anmeldung über `api` (BFF) | `auth/client_secret` | `api` (`EARTHX_IDP_CLIENT_SECRET_FILE`) | M6-17b |
+| S22 | Secret des Dienstkontos `earthx-admin-api`, Form wie S21; leer bis zur Stufe `accounts` | Admin-API: Profil, Passkeys, Löschen, Abmelden beim IdP, Ereignisse `UPDATE_EMAIL` | `auth/service_secret` | `api` (`EARTHX_IDP_SERVICE_SECRET_FILE`) | M6-17b |
+| S24 | Passwort der Rolle `earthx_identity` in Postgres: 32+ Zeichen `0-9a-f`, nicht gleich S1 oder S18; dazu dieselbe Zeile als pgpass `postgres:5432:<POSTGRES_DB>:earthx_identity:<passwort>` | Verbindung von `identity` zum Schema `identity` (A5) | `identity/db_password`, `identity/pgpass` | `postgres` (Wert, für `deploy/identity/db.sh`); `api` (pgpass) | M6-17b |
+| S25 | Schlüssel des eigenen Zugangs von `identity` am Mail-Relay (eine Zeile), leer = keine Mail der App; mit `EARTHX_IDENTITY_SMTP_USER` beide oder keiner, nur mit dem Relay aus S20 und nie derselbe Zugang wie Keycloak | Hinweis an die alte Adresse, Vorwarnung vor dem Löschen ruhender Konten (I15) | `identity/smtp_password` | `api` (`EARTHX_IDENTITY_SMTP_PASSWORD_FILE`) | M6-17b |
 | S23 | Schlüssel des Caches der Ortssuche: 64 Zeichen `0-9a-f` | Schlüssel der Cache-Zeilen als HMAC statt Hash des Suchtexts (M6-16 E4); ohne gültige Datei bleibt die Ortssuche aus | `geocode/cache_key` | `api` (`EARTHX_GEOCODE_KEY_FILE`) | M6-16 |
 
 **Hingenommen und vorgemerkt (K3 = 1):** Wer den Server übernimmt, kann mit der age-Identität auch alte Sicherungen entschlüsseln. Das ist hingenommen, weil er die laufende Datenbank ohnehin hat. Neu bewerten mit Teil 2 (Konten, Keys).
@@ -460,6 +496,17 @@ for f in auth-vault/earthx_smtp__password auth/client_secret auth/service_secret
 
 Erwartet: `ok` für alle fünf Dateien und die drei Einstellungen (leer = aus), keine Zeile `FAIL`. Den Schlüssel des Relays später wie S2 über die verdeckte Eingabe: `read -rsp 'smtp key: ' v; printf '%s' "$v" > auth-vault/earthx_smtp__password; unset v; echo` (ohne Zeilenumbruch am Ende: `check-secrets.sh` lehnt ihn ab).
 
+**S21, S22, S24, S25 Konten** (M6-17b; vor dem ersten Deploy mit M6-17b). S24 entsteht hier; S21, S22 und S25 bleiben leer bis §10, P8.10 bzw. bis zum eigenen Zugang am Relay. `EARTHX_ACCESS` bleibt leer (= `locked`):
+
+```bash
+mkdir -p -m 0700 identity && umask 077 && openssl rand -hex 32 > identity/db_password
+printf 'postgres:5432:%s:earthx_identity:%s\n' "$(sed -n 's/^POSTGRES_DB=//p' compose.env)" "$(cat identity/db_password)" > identity/pgpass
+for f in identity/smtp_password; do [ -e "$f" ] || : > "$f"; done
+/srv/earthx/betrieb/deploy/check-secrets.sh | grep -e identity -e client_secret -e service_secret -e ACCESS
+```
+
+Erwartet: `ok` für `identity/db_password: form`, `identity/pgpass: agrees …`, `empty, off` für S21, S22, S25 und `settings: EARTHX_ACCESS locked`; keine Zeile `FAIL`. Den Schlüssel von S25 später wie S2 über die verdeckte Eingabe nach `identity/smtp_password`, dazu `EARTHX_IDENTITY_SMTP_USER` in `compose.env`.
+
 **Danach:** Notfallpaket (§9.4).
 
 ### 9.3 Rotation
@@ -486,7 +533,9 @@ dc() { docker compose --project-directory /srv/earthx/betrieb -f /srv/earthx/bet
 | S18 | `openssl rand -hex 32 > auth/db_password`; `check-secrets.sh`; als `earthx` den Schritt `auth-db` von Hand: `dc exec -T postgres bash -s < /srv/earthx/betrieb/deploy/auth/db.sh` (setzt das Passwort der Rolle aus der Datei); dann `dc up -d --force-recreate auth` | Anmeldung rund 1–2 min; die Plattform läuft weiter |
 | S19 | entfällt nach P8 (der Bootstrap-Admin ist gelöscht); davor wie S18 schreiben und `dc up -d --force-recreate auth` | Anmeldung 1–2 min |
 | S20 | neuen Schlüssel beim Versanddienst, Datei über die verdeckte Eingabe (§9.2) schreiben, in der Admin-Konsole (Tunnel, §4.2) *Realm settings → Email → Test connection*; danach den alten Schlüssel beim Dienst löschen | keiner |
-| S21, S22 | ab M6-17b; dort beschrieben | — |
+| S21, S22 | in der Admin-Konsole (Tunnel, §4.2) Client `earthx-api` bzw. `earthx-admin-api` → *Credentials → Regenerate*; Wert über die verdeckte Eingabe (§9.2) in die Datei; `check-secrets.sh`; `dc up -d --force-recreate api` | zwischen *Regenerate* und dem Neustart scheitern neue Anmeldungen (S21) bzw. Löschen, Konto-Seite und Aufräumrunde (S22, die Runde holt nach); bestehende Sitzungen laufen weiter |
+| S24 | `openssl rand -hex 32 > identity/db_password`, pgpass neu wie §9.2; `check-secrets.sh`; als `earthx` den Schritt `identity-db` von Hand: `dc exec -T postgres bash -s < /srv/earthx/betrieb/deploy/identity/db.sh`; dann `dc up -d --force-recreate api` | Konten rund 1 min; die übrige Plattform läuft weiter |
+| S25 | neuen Schlüssel für den Zugang von `identity` beim Versanddienst, Datei über die verdeckte Eingabe schreiben, `dc up -d --force-recreate api`; danach den alten Schlüssel beim Dienst löschen | keiner (eine Mail in der Lücke holt die nächste Runde nach) |
 | S10 | neues Paar wie §10 Schritt 15, neue Zeile in `authorized_keys` dazu, Secret `DEPLOY_SSH_KEY` ersetzen, mit §10 Schritt 18 prüfen, alte Zeile entfernen, lokale Kopie löschen | keiner |
 | S11 | neuer Schlüssel in der Console, Passwortmanager, alten löschen | keiner |
 | S12 | §8 | keiner |
@@ -1133,6 +1182,7 @@ sudo -u earthx env STATE_DIRECTORY=/var/lib/earthx/sicherung /usr/local/sbin/ear
 - Es verweigert, solange ein anderer Container des Projekts läuft oder in der Datenbank schon eine Tabelle liegt (außer denen der Extensions des Images), und ändert dann nichts; ebenso, wenn die Datenbank `keycloak` schon existiert (dann lief ein Deploy; ihre Rolle hielte das Einspielen der Rollen an). Es hält die Sperre exklusiv.
 - Enthält der Satz die Datenbank `keycloak` (M6-17a), spielt es sie mit ein und vergleicht ihre Zeilen; die Rolle `keycloak` kommt aus `globals.sql` ohne Passwort.
 - Danach `SHOW data_checksums` = `on` (`adr/0042` §5.2) und der Deploy der letzten Fassung (M6-07): `auth-db` setzt das Passwort der Rolle `keycloak` aus S18, `pgstac-migrate` und `catalog-load` bringen das Schema auf den Stand des Releases.
+- **Löschanfragen seit der Sicherung** (M6-17b, A12): Die Löschliste `identity.deletion` liegt in derselben Datenbank und kommt im Stand der Sicherung zurück. Nach jeder Wiederherstellung, sobald `api` läuft: die Löschanfragen seit dem Zeitpunkt des Satzes prüfen (Mails an die Kontaktadresse, Audit von Keycloak, Notizen) und jedes betroffene Konto erneut löschen, in der Admin-Konsole von Keycloak (Tunnel, §4.2); dann die Runde von Hand, die jeden Eintrag der Liste in `api` und im IdP erneut löscht und offene Löschungen nachholt: `dc exec -T api python -m earthx.api.account_sweep` (Ausgabe: Zählerstände als JSON, keine Kennungen). Ohne `EARTHX_ACCESS=accounts` gibt es nichts zu tun (Exit 1, „accounts are off“).
 - **Nur die Datenbank `keycloak` zurück** (z. B. nach einem Update von Keycloak): nicht mit `restore`, das die ganze Plattform verlangt, sondern aus dem lokalen Dump vor dem Wechsel des Images (§4.2). Nur aus einem Satz der Sicherung ist dafür kein Weg gebaut; Rückmeldung.
 - Gemessene Dauer: RTO des letzten Restore-Tests (Journal).
 

@@ -6,6 +6,7 @@
     - F8: Werte von `access.account` einschließlich Requester Pays, Laden und Prüfen mit `legal_status` (§6.1);
     - anonyme Kopien als Eingabe an `adr/0023` F3 (§6.5);
     - M1–M3 sind keine Bedingung der Annahme, sondern vor der Umsetzung von F3 zu machen (§10).
+  - *Nachtrag M5-44 (08.12.2026, `adr/0034`):* W3 ist mit `adr/0034` vorgezogen und entschieden (F6 damit erledigt); gebunden an Konto und Gerät nach `adr/0043` §7.2 (I7 = 1). Nachträge in §4.4, §6.1, §6.4 und bei F6.
   - Nummer 0027 fest laut `docs/plans/m5/m5-discovery-und-suche.md` §5a.
 - **Datum:** 2026-10-31 (Entwurf), 2026-11-06 (angenommen)
 - **Aufgabe:** M5-05 laut `docs/plans/m5/m5-discovery-und-suche.md` §5a (Entscheidungsvorlage E, §4).
@@ -289,6 +290,8 @@ Das ist „Token pro Connector“ (`projektuebersicht.md` §6, `architekturplan.
 - **Regeln:** widerspricht `ENTSCHEIDUNGEN` §1/§3, B8, Prinzip 2; braucht Datenschutz-Folgenabschätzung, weil ein fremdes Konto des Nutzers bei uns liegt [A].
 - **Aufwand:** groß (Identität, Verschlüsselung, Erneuerung, Widerruf, Cache-Trennung, Tests). Für 1 bis 3 Personen erst nach M6 sinnvoll.
 
+*Nachtrag M5-44 (08.12.2026, `adr/0034` §8.1, `adr/0043` §7.2):* W3 heißt jetzt „Key des Nutzers auf der Plattform“ nach `adr/0034`: nur mit Konto der Plattform, an Konto und Gerät gebunden (I7 = 1, V1), nie ein Passwort; zuerst der S3-Schlüssel bei CDSE (F4). Der Weg zum Job ist (i) mit einer Freigabe je Lauf (`adr/0034` §5.4, F3). Cache nach `adr/0034` §7 (F6).
+
 ### 4.5 W4 — Konto des Nutzers im lokalen Runner
 
 - Der Runner läuft auf dem Rechner des Nutzers und liest von seiner IP (`architekturplan.md` 7.7, `adr/0016`). Den Nachweis gibt der Nutzer dem Container selbst, etwa als Datei `.netrc` oder Umgebungsvariable; GDAL liest `.netrc` über `GDAL_HTTP_NETRC_FILE` (Abschnitt „Methode“).
@@ -347,6 +350,8 @@ Wie BIOMASS bis heute (`ENTSCHEIDUNGEN` §3): Otto nutzt ein eigenes Konto lokal
 | `access.account_provider` | z. B. `cdse`, `earthdata` | Name des Identitätsdienstes für Hinweis, Link und spätere Wege; keine Adresse eines Token-Endpunkts im Datensatz, die liegt (wenn je nötig) in der Konfiguration des Wegs |
 | `access.account_paths` | Teilmenge von `W2a`, `W2b`, `W3`, `W4` | welche Wege für diesen Datensatz freigegeben sind; leer, bis ein Weg gebaut und für den Datensatz freigegeben ist (W2a nach M3, W4 als eigene Aufgabe, W3 mit eigenem ADR) |
 
+*Nachtrag M5-44 (08.12.2026, `adr/0034` §8.1):* `W3` ist freigegeben, nur mit `account: free_account` und einem `account_provider` aus `backend/catalog/providers.yaml`; jeder Asset-Host ist Key-Host dieses Anbieters, der Katalog-Host nicht. Mit `W3` darf die B11-Stufe über „Katalogeintrag“ hinaus (Kartenlayer und Processing für Nutzer mit gültigem Key); die Stufe bleibt Ottos Einstufung. Ohne `W3` gilt die Tabelle unten weiter. W2a, W2b und W4 bleiben gesperrt.
+
 **Werte von `access.account` (festgelegt, F8):**
 
 | Wert | Bedeutung | Erlaubt ohne weitere Entscheidung | Checkliste Punkt 6 |
@@ -391,6 +396,8 @@ Wie bei `adr/0018` N2 gehen `ENTSCHEIDUNGEN` §1/§3 allen anderen vor. Wird ein
    - W3 kann den Nachweis nicht mit dem Auftrag in die Queue legen (§4.4 (ii)).
    - CDSE über S3 (Signatur an den Datenhost) ist mit R-Z nicht vereinbar, solange der S3-Endpunkt nicht als Anmelde-Host gilt; das bleibt Teil der eigenen Entscheidung zu `/vsis3/` (F4).
    - W2a berührt R-Z nicht: Dort meldet sich der Browser des Nutzers selbst an, die Plattform hat keinen Nachweis.
+
+*Nachtrag M5-44 (08.12.2026, `adr/0034` §6.1, F4):* Für S3 gilt der Key-Host aus `providers.yaml` als Anmelde-Host: Die Signatur geht nur an ihn, das Secret verlässt den Prozess nie, nie bei Weiterleitung, nie mit vorsignierter URL.
 
 - Jeder Nachweis ist ein Secret im Sinne von Projektplan 1.1; Tests laufen nur mit Fixtures, nie mit einem echten Konto (CLAUDE.md, `ENTSCHEIDUNGEN` §4).
 - `gateway` loggt schon heute keine Query-Strings; ein Nachweis für den Anmelde-Host braucht dieselbe Prüfung für Kopfzeilen und Fehlertexte (Test „kein Nachweis in Log, Fehlertext, Provenienz“) [A].
@@ -493,7 +500,7 @@ Folgen für F3 [A]:
 2. Mit M6 einplanen
 3. Nicht verfolgen
 
-**Antwort F6: (1).** Nach R-Z kommt für den Weg zum Job nur noch (i) in Frage oder ein anderer Weg ohne Nachweis in der Auftragskopie (§4.4).
+**Antwort F6: (1).** Nach R-Z kommt für den Weg zum Job nur noch (i) in Frage oder ein anderer Weg ohne Nachweis in der Auftragskopie (§4.4). *Nachtrag M5-44 (08.12.2026, `adr/0034`):* erledigt durch `adr/0034` (W3 vor M6 entschieden, Weg (i)); Bindung an das Konto nach `adr/0043` I7 = 1.
 
 **F7 — Rechtsfragen?**
 1. Vor W1, W2b oder W3: Rechtsrat zu „Handeln im Auftrag des Nutzers“ und zur Weitergabe von Daten, die mit dem Konto eines Nutzers gelesen sind, je Quelle; vor W3 eine Datenschutz-Folgenabschätzung. Für W0, W2a und W4 nicht nötig **(Empfehlung)**

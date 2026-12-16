@@ -77,10 +77,10 @@ class TestWhatIsRefused:
 
     # `paid` is no account of a full entry at all (M5-40, test_listed_files.py): it fails before the paths are read.
     @pytest.mark.parametrize("account", [kind for kind in AccountKind if kind is not AccountKind.PAID])
-    @pytest.mark.parametrize("path", list(AccountPath))
-    def test_any_account_path(self, valid_config: DatasetConfig, account: AccountKind, path: AccountPath) -> None:
+    @pytest.mark.parametrize("path", [path for path in AccountPath if path is not AccountPath.W3])
+    def test_any_account_path_but_w3(self, valid_config: DatasetConfig, account: AccountKind, path: AccountPath) -> None:
         anonymous = account in (AccountKind.NONE, AccountKind.ANONYMOUS_TOKEN)
-        with pytest.raises(ConfigError, match="account_paths stays empty"):
+        with pytest.raises(ConfigError, match="no other path is released"):
             _with(
                 valid_config,
                 account,

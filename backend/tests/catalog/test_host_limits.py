@@ -37,7 +37,7 @@ def _one(body: str, host: str = BUCKET) -> str:
 def catalog(tmp_path: Path) -> Path:
     copy = tmp_path / "catalog"
     shutil.copytree(CATALOG_DIR / "datasets", copy / "datasets")
-    for name in ("retired.yaml", "categories.yaml", "hosts.yaml"):
+    for name in ("retired.yaml", "categories.yaml", "hosts.yaml", "providers.yaml"):
         shutil.copy(CATALOG_DIR / name, copy / name)
     shutil.copytree(CATALOG_DIR / "sources", copy / "sources")
     return copy

@@ -7,6 +7,7 @@
 ## 1. BIOMASS bleibt nicht
 
 - Die fertige Plattform enthält **nichts, was einen Token braucht**. BIOMASS kommt dort nicht vor.
+  - *Nachtrag Otto (`adr/0034` §12, F10):* Ausnahme (Otto, 11.11.2026): Datensätze, die der Nutzer mit seinem eigenen Key freischaltet (`adr/0034`). Die Plattform hat keinen eigenen Key.
 - Der MAAP-Token läuft voraussichtlich bald aus. Es wird kein Aufwand betrieben, das BIOMASS-Verhalten zu erhalten.
 - **Die sieben Hard Constraints aus `ADDING_ESA_DATASETS.md` sind als verbindliche Regeln aufgehoben.** Die Datei bleibt nur als Beschreibung des Code-Stands vom 13.08.2026 nützlich (Abschnitt 1).
 - Damit entfallen: Hard-Constraint-Tests in M0, der Golden-Test mit Token, CODEOWNERS-Schutz für BIOMASS-Pfade, die Regel "bestehende Dateien nicht verschieben" (`KLAERUNGEN.md` B6), BIOMASS als Collection in pgstac (B7), der Wortlaut von Regel 7 (A1), das Aufzeichnen von BIOMASS-Antworten (A4). Bestehender Code darf umgebaut, verschoben und umbenannt werden.
@@ -46,6 +47,7 @@ Das Funktions- und Design-Inventar (M0 Schritt 3) liegt vor und ersetzt die Hard
 - Der Code bleibt vorerst im Repo als Referenz und wird nicht vorschnell gelöscht. Er wird entfernt, sobald seine Funktionen mit einem token-freien Datensatz laufen (eigene Entscheidung von Otto, Stufe B).
 - Solange der Token gilt, darf Otto BIOMASS lokal als Testdaten nutzen. In CI, Cloud-Sitzungen und Fixtures kommt BIOMASS nicht vor.
 - Token-Logik (`auth.py`, MAAP-OIDC, Token in der GDAL-Umgebung) wird **nicht** in die Zielarchitektur übernommen und nicht generalisiert. Token pro Connector bleibt ein fernes Zukunftsthema.
+  - *Nachtrag Otto (`adr/0034` §12, F10):* Token pro Connector nach `adr/0034`, Nachweis des Nutzers je Lesevorgang an GDAL (nie prozessweit); `auth.py` und MAAP-OIDC bleiben ausgeschlossen.
 - `decomp.py`: Die Mathematik gilt nur für komplexe Quad-Pol-Daten. Sie wird als Operator mit entsprechender Capability übernommen (nur für Datensätze, die solche Daten liefern), nicht als allgemeine Funktion. Offener Punkt: Es ist unklar, ob es dafür eine token-freie Quelle gibt (Sentinel-1 ist Dual-Pol). Bis dahin ruht der Operator mit synthetischen Tests.
 
 ## 4. Repository

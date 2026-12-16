@@ -532,6 +532,77 @@ describe('the list', () => {
   });
 });
 
+describe('a dataset unlocked with a key (M5-44)', () => {
+  const PROVIDER = { id: 'example', title: 'Example Space Agency', fields: ['access_key_id', 'secret_access_key', 'expires_on'], create_key_url: 'https://www.example.org/keys' };
+  const KEYED = collection('keyed', 'Keyed radar', 'radar', {
+    'earthx:access': { cors: null, account: 'free_account', account_provider: 'example', account_paths: ['W3'], provider: PROVIDER },
+  });
+  const popup = () => document.querySelector<HTMLElement>('.catalogue-key-popup');
+
+  beforeEach(async () => {
+    vi.stubGlobal('fetch', backend([...COLLECTIONS, KEYED]).fetchStub);
+    act(() => useAppStore.setState({ datasets: datasetsFrom([...FULL, KEYED]) }));
+    click(symbol());
+    await act(async () => {});
+  });
+
+  it('carries the lock instead of "Account", with the provider in its tooltip', () => {
+    const lock = entry('Keyed radar').querySelector('.catalogue-lock')!;
+    expect(lock.getAttribute('data-tip')).toBe('Needs a key from Example Space Agency');
+    expect(lock.getAttribute('aria-label')).toBe('Needs a key from Example Space Agency');
+    expect(entry('Keyed radar').querySelector('.badge')).toBeNull();
+    expect(entry('Closed source').querySelector('.badge')?.textContent).toBe('Account');
+    expect(entry('Closed source').querySelector('.catalogue-lock')).toBeNull();
+  });
+
+  it('offers "Unlock" and keeps "Source" instead of "Add"', () => {
+    const actions = [...entry('Keyed radar').querySelectorAll<HTMLElement>('.catalogue-action')];
+    expect(actions.map((el) => el.textContent)).toEqual(['Unlock', 'Source']);
+    expect(actions[0].getAttribute('aria-label')).toBe('Unlock Keyed radar');
+    expect(useAppStore.getState().addDataset('keyed')).toBeUndefined();
+    expect(useAppStore.getState().addedDatasetIds).toEqual(['relief']);
+  });
+
+  it('opens a form with the fields of the provider, all locked with the reason, and the link to create a key', () => {
+    const fetchStub = vi.mocked(fetch);
+    const calls = fetchStub.mock.calls.length;
+    click(action('Keyed radar'));
+    const form = popup()!;
+    expect(form.getAttribute('aria-label')).toBe('Key for Example Space Agency');
+    expect([...form.querySelectorAll('.catalogue-key-field')].map((el) => el.firstChild?.textContent)).toEqual([
+      'Access key ID', 'Secret access key', 'Expires on',
+    ]);
+    const secret = form.querySelector<HTMLInputElement>('input[name="secret_access_key"]')!;
+    expect(secret.type).toBe('password');
+    for (const input of form.querySelectorAll<HTMLInputElement>('input[name]')) {
+      expect(input.readOnly).toBe(true);
+      expect(input.getAttribute('aria-disabled')).toBe('true');
+      expect(input.getAttribute('data-tip')).toBe('Sign in to store a key');
+      expect(input.getAttribute('autocomplete')).toBe('off');
+    }
+    expect(form.querySelector<HTMLInputElement>('.date-field input')!.disabled).toBe(true);
+    const create = form.querySelector<HTMLAnchorElement>('.catalogue-key-create')!;
+    expect(create.textContent).toBe('Create a key at Example Space Agency');
+    expect(create.getAttribute('href')).toBe('https://www.example.org/keys');
+    expect(create.getAttribute('rel')).toBe('noopener noreferrer');
+    const unlock = form.querySelector<HTMLButtonElement>('.catalogue-key-unlock')!;
+    expect(unlock.getAttribute('aria-disabled')).toBe('true');
+    expect(unlock.getAttribute('data-tip')).toBe('Sign in to store a key');
+    // Nothing is stored or sent: no request and nothing in the browser's storage.
+    click(unlock);
+    expect(fetchStub.mock.calls.length).toBe(calls);
+    expect(Object.keys(localStorage).filter((key) => /key/iu.test(localStorage.getItem(key) ?? ''))).toEqual([]);
+    expect(document.cookie).toBe('');
+  });
+
+  it('closes the form with a second click on "Unlock"', () => {
+    click(action('Keyed radar'));
+    expect(popup()).not.toBeNull();
+    click(action('Keyed radar'));
+    expect(popup()).toBeNull();
+  });
+});
+
 describe('the details', () => {
   beforeEach(async () => {
     click(symbol());

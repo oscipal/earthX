@@ -84,7 +84,7 @@ def test_another_key_is_still_refused(tmp_path: Path) -> None:
 def test_the_registry_carries_the_list(tmp_path: Path) -> None:
     copy = tmp_path / "catalog"
     shutil.copytree(CATALOG_DIR / "datasets", copy / "datasets")
-    for name in ("retired.yaml", "categories.yaml"):
+    for name in ("retired.yaml", "categories.yaml", "providers.yaml"):
         shutil.copy(CATALOG_DIR / name, copy / name)
     shutil.copytree(CATALOG_DIR / "sources", copy / "sources")
     text = (CATALOG_DIR / "hosts.yaml").read_text(encoding="utf-8").replace(
