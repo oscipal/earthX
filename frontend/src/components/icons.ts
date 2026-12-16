@@ -10,7 +10,6 @@ import {
   ArrowLeftRight,
   ArrowUp,
   ArrowUpDown,
-  ArrowUpToLine,
   Calendar,
   Check,
   ChevronDown,
@@ -93,7 +92,6 @@ export const ArrowLeftIcon = icon('ArrowLeftIcon', ArrowLeft);
 export const ArrowLeftRightIcon = icon('ArrowLeftRightIcon', ArrowLeftRight);
 export const ArrowUpIcon = icon('ArrowUpIcon', ArrowUp);
 export const ArrowUpDownIcon = icon('ArrowUpDownIcon', ArrowUpDown);
-export const ArrowUpToLineIcon = icon('ArrowUpToLineIcon', ArrowUpToLine);
 export const CheckIcon = icon('CheckIcon', Check);
 export const ChevronDownIcon = icon('ChevronDownIcon', ChevronDown);
 export const CalendarIcon = icon('CalendarIcon', Calendar);
