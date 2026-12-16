@@ -15,6 +15,11 @@
     ..\earthx-ausgaben\lauf.lock, the lock of the harvest run, so that no harvest run starts under it. The script fetches
     no source itself.
 
+    A merged pull request (`gh pr view`, state MERGED) is not checked out: its branch is often gone. The script fetches
+    main (`git fetch origin main`), reads the plan files the pull request changed from `origin/main`, and writes
+    "PR gemergt, Block von main, Stand <commit>" at the head of the output. No block there any more: an error message.
+    The question J/N stays.
+
     Example, from the repository root:
         powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 480
 
@@ -70,6 +75,7 @@ $script:LockTaken = $false
 $script:ImagesBefore = $null
 $script:Original = $null
 $script:OriginalIsBranch = $true
+$script:CheckedOut = $false
 
 function Say([string]$Text) {
     Write-Host $Text
@@ -163,13 +169,26 @@ function Is-Inside([string]$Path, [string]$Folder) {
            $x.StartsWith($y + '/', [System.StringComparison]::OrdinalIgnoreCase)
 }
 
+# The text of a file as it is in a git ref (`git show <ref>:<file>`), $null where the ref has no such file. The lines are
+# joined with a line feed; nothing else of the text changes.
+function Get-RefText([string]$Ref, [string]$File) {
+    if ((Native "git show $Ref`:$File" @('git', 'show', "$Ref`:$File")) -ne 0) { return $null }
+    return ($script:LastOutput -join "`n")
+}
+
 # The blocks in the plan files among $Files (paths of a pull request, with /). One object per block; nothing for none.
-function Find-LocalChecks([string[]]$Files) {
+# With $Ref the files are read from that git ref (a merged pull request: main), else from the checkout.
+function Find-LocalChecks([string[]]$Files, [string]$Ref = '') {
     foreach ($file in $Files) {
         if ($file -cnotmatch $PlanPathPattern) { continue }
-        $path = Join-Path $Repo $file
-        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { continue }
-        $text = [System.IO.File]::ReadAllText($path, $Utf8)
+        if ($Ref) {
+            $text = Get-RefText $Ref $file
+            if ($null -eq $text) { continue }
+        } else {
+            $path = Join-Path $Repo $file
+            if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { continue }
+            $text = [System.IO.File]::ReadAllText($path, $Utf8)
+        }
         $found = [regex]::Matches($text, $BlockPattern)
         $opened = [regex]::Matches($text, $MarkerPattern).Count
         if ($opened -gt $found.Count) {
@@ -275,7 +294,7 @@ function Restore-Images {
 
 # Back to the remembered branch, in every case. Never deletes the branch of the pull request.
 function Restore-Branch {
-    if (-not $script:Original) { return $true }
+    if (-not $script:Original -or -not $script:CheckedOut) { return $true }
     if ($script:OriginalIsBranch) { $command = @('git', 'switch', $script:Original) } else { $command = @('git', 'switch', '--detach', $script:Original) }
     if ((Native 'git switch (zurueck)' $command) -ne 0) {
         Say "WARNUNG: Der Rueckweg auf '$($script:Original)' ist gescheitert: $(Tail)"
@@ -319,17 +338,40 @@ try {
     $script:ImagesBefore = Get-BuiltImages
     if ($null -eq $script:ImagesBefore) { throw 'Images: Der Stand der gebauten Images ist nicht zu lesen (docker compose config).' }
 
+    # A merged pull request has no branch to check out (it is often deleted after the merge): its block comes from main.
     $Step = 'Checkout'
-    if ((Native 'gh pr checkout' @('gh', 'pr', 'checkout', "$Pr")) -ne 0) { throw "Checkout: gh pr checkout $Pr scheitert. $(Tail)" }
-    $short = Lines @('git', 'rev-parse', '--short', 'HEAD')
+    $view = Lines @('gh', 'pr', 'view', "$Pr", '--json', 'state')
+    if ($null -eq $view -or -not $view.Count) { throw "Checkout: Der Stand von PR $Pr ist nicht zu lesen (gh pr view)." }
+    try {
+        $info = ($view -join "`n") | ConvertFrom-Json
+    } catch {
+        throw "Checkout: Die Antwort von gh pr view $Pr ist nicht zu lesen."
+    }
+    $Merged = ("$($info.state)" -ceq 'MERGED')
+    $Ref = ''
+    $Origin = ''
+    if ($Merged) {
+        if ((Native 'git fetch origin main' @('git', 'fetch', 'origin', 'main')) -ne 0) { throw "Checkout: git fetch origin main scheitert. $(Tail)" }
+        $Ref = 'origin/main'
+        $short = Lines @('git', 'rev-parse', '--short', $Ref)
+        $Origin = 'PR gemergt, Block von main'
+    } else {
+        if ((Native 'gh pr checkout' @('gh', 'pr', 'checkout', "$Pr")) -ne 0) { throw "Checkout: gh pr checkout $Pr scheitert. $(Tail)" }
+        $script:CheckedOut = $true
+        $short = Lines @('git', 'rev-parse', '--short', 'HEAD')
+    }
     $commit = ''
     if ($null -ne $short -and $short.Count) { $commit = $short[0] }
+    if ($Merged) { $Origin = "$Origin, Stand $commit" }
 
     $Step = 'Suche'
     $changed = Lines @('gh', 'pr', 'diff', "$Pr", '--name-only')
     if ($null -eq $changed) { throw "Suche: Die geaenderten Dateien von PR $Pr sind nicht zu lesen." }
-    $blocks = @(Find-LocalChecks $changed)
+    $blocks = @(Find-LocalChecks $changed $Ref)
     if (-not $blocks.Count) {
+        if ($Merged) {
+            throw "Suche: PR $Pr ist gemergt, aber auf main (Stand $commit) gibt es in seinen Plan-Dateien (docs/plans/*.md) keinen Block local-check mehr. Der Block ist dort gestrichen oder verschoben; Notloesung: die gespeicherte block.ps1 des frueheren Laufs."
+        }
         throw "Suche: PR $Pr hat in seinen Plan-Dateien (docs/plans/*.md) keinen Block local-check. Format: docs/lokale-pruefung.md."
     }
     if ($Name) {
@@ -356,6 +398,7 @@ try {
 
     $Step = 'Bestaetigung'
     Write-Host ''
+    if ($Merged) { Write-Host $Origin }
     Write-Host "== Block '$($block.Name)' aus $($block.File) (PR $Pr, Stand $commit) =="
     Write-Host $block.Body
     Write-Host '== Ende des Blocks =='
@@ -370,6 +413,7 @@ try {
         $script:Log = Join-Path $OutDir 'lauf.txt'
         [System.IO.File]::WriteAllText($script:Log, '', $Utf8)
         Say "Lokale Pruefung $(Get-Date -Format s)"
+        if ($Merged) { Say $Origin }
         Say "PR $Pr, Block $($block.Name) aus $($block.File), Stand $commit"
         Say "Ausgabe: $OutDir"
 
