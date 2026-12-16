@@ -183,7 +183,7 @@ def test_a_second_run_gives_the_same_chain_and_a_missing_list_blocks_nothing(fir
                        'iptables -S && echo == && rm "$EARTHX_BLOCKED_NETS" && bash "$SCRIPT" >/dev/null && '
                        'iptables -S EARTHX-NETBLOCK')
     assert run.returncode == 0, run.stderr
-    first, second, after = run.stdout.split("==")
+    first, second, after = (part.strip() for part in run.stdout.split("=="))
     assert first == second
     assert _blocked(after) == []
 

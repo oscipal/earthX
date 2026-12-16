@@ -1090,7 +1090,9 @@ def test_without_the_key_of_the_app_the_unit_is_skipped_not_failed(tmp_path: Pat
     assert condition == f"ConditionFileNotEmpty={key}"
     assert unit.index(condition) < unit.index("[Service]")
     watch = (REPO / "deploy" / "monitoring" / "watch.sh").read_text(encoding="utf-8")
-    assert "--failed" not in watch and "is-failed" not in watch and "earthx-harvest" not in watch
+    # The watcher names the command of the immediate stop (M6-31), never the unit of the run.
+    assert "--failed" not in watch and "is-failed" not in watch
+    assert not re.search(r"earthx-harvest\.(service|timer)", watch)
     analyze = shutil.which("systemd-analyze")
     if analyze is None:
         pytest.skip("systemd-analyze is not installed")
