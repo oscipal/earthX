@@ -1,6 +1,6 @@
 # M6-31 — Sofortstopp und Sperre eines Hosts oder Netzes
 
-**Stand:** 16.12.2026, **Fassung 1: Plan mit Fragen (§6), wartet auf Antworten Ottos.** Gebaut wird erst danach, im selben PR.
+**Stand:** 16.12.2026, **Fassung 2: Antworten Ottos (§6a), im Bau.** Fassung 1 war der Plan mit den Fragen (§6).
 **Aufgabe:** M6-31, Auftrag Otto vom 16.12.2026 (Antwort F2 in `docs/plans/m6/m6-29-harvest-ohne-scan.md` §7a). **Stufe B**, ein Draft-PR auf einem `claude/`-Branch ([#555](https://github.com/oscipal/earthX/pull/555)); Vorschlag V8 aus M6-29 §4.
 
 **Grundlage:** `docs/plans/m6/m6-29-harvest-ohne-scan.md` §1.1, §1.2, §4 (V8), §5, §7a (F5 = 1); `docs/betrieb.md` §11, §13, §14, §16; `docs/plans/m6/m6-11-ausgehende-ip.md` §9 (Zeile „Ein Schalter, der einen Host sofort von allen Abrufen ausnimmt“); Firewall-Ketten aus M6-17a (`EARTHX-AUTH`) und M6-17b (`EARTHX-SMTP`) mit ihren Tests; `docs/go-live.md` P6; `docs/lokale-pruefung.md`. Code gelesen [P]: `backend/earthx/gateway/` (`client.py`, `policy.py`, `checks.py`, `errors.py`, `__init__.py`), `backend/earthx/discovery/source_gateway.py` und seine Aufrufer (`harvest.py`, `health.py`, `materialize.py`, `linkcheck.py`, `display_run.py`, `propose.py`, `registers.py`), `backend/earthx/discovery/main.py` (Takt des `harvester`), `backend/earthx/catalog/hosts.py`, `backend/catalog/hosts.yaml`, `backend/catalog/blocked.yaml`, `backend/Dockerfile`, `compose.prod.yaml`, `deploy/harvest-cycle.sh`, `deploy/firewall/docker-user.sh`, `deploy/systemd/earthx-{docker-user,auth-egress,harvest}.*`, `deploy/monitoring/watch.sh`, `deploy/setup.sh`, `backend/tests/test_deploy_setup.py`.
@@ -86,7 +86,7 @@
 - **Nachgeführt:** `earthx-docker-user` (ohne Argument, nach jedem Start von Docker) baut die Kette aus der Datei; `earthx-docker-user --nets` nur sie, neue Netze zuerst, veraltete danach (wie `set_allows`). Statusdatei `/run/earthx-netblock` (`nets=<angewendet>`, `invalid=<nicht angewendet>`), ohne Netz.
 - **Befehl:** `deploy/firewall/netblock.sh` als `/usr/local/sbin/earthx-block` (`setup.sh`): `add <netz>` und `remove <netz>` ändern die Datei und rufen `earthx-docker-user --nets`; `list` zeigt Datei und Kette. Nur root. Ausgabe ins Terminal; ins Journal nur Anzahl, kein Netz.
 - **Wächter:** `warn`, wenn `invalid` > 0 oder die Statusdatei fehlt, obwohl die Datei Netze hat; sonst `ok "netblock: <n> Netze gesperrt"`.
-- **IPv6:** Die Kette gibt es für `ip6tables` nicht; eine IPv6-Zeile zählt als ungültig (F4).
+- **IPv6:** Die Kette gibt es für `ip6tables` nicht; eine IPv6-Zeile zählt als ungültig (F4). **„Nur IPv4“ gilt, solange die Docker-Netze in `compose.prod.yaml` ohne IPv6 sind** (Auflage zu F4 = 1): Ein Test in `backend/tests/compose/test_compose_prod.py` wird rot, sobald ein Netz eines Dienstes, der Quellen abruft, IPv6 bekommt (`enable_ipv6`, ein IPv6-Subnetz in `ipam`). Dann braucht die Netzsperre auch `ip6tables`.
 
 ### 2.4 Handbuch und Go-Live (V8 c)
 
@@ -155,6 +155,15 @@ Vor P6.5 (Schlüssel der App): Ohne S8 überspringt systemd den Lauf; Schritt 5 
 1. `/etc/earthx/blocked-nets`; nur IPv4, Präfix /8 bis /32, höchstens 256; Kette als erste Regel in `DOCKER-USER`, also auch laufende Verbindungen; Befehl `earthx-block` **(Empfehlung)**
 2. Wie 1, Kette nach `ESTABLISHED,RELATED` (laufende Verbindungen bleiben bis zu ihrem Ende)
 3. Wie 1, dazu IPv6 (nur der Proxy hat IPv6; er ruft keine Quellen ab)
+
+## 6a. Antworten Otto (16.12.2026)
+
+- **F1 = 1:** Der Sofortstopp hält nur Harvest-Lauf und `harvester` an; Abrufe für Nutzer laufen weiter.
+- **F2 = 1:** `GESTOPPT`, Exit 5, die Unit zählt 5 als Erfolg; Herzschlag `fail`; kein Commit, kein PR; halbe Dateien des Laufs verworfen.
+- **F3 = 1:** Schlüssel `blocked` in `backend/catalog/hosts.yaml`. Die Liste wirkt erst mit dem nächsten Release; so bleibt es. Für Eiliges ist die Netzsperre da, §16 sagt es so.
+- **F4 = 1, mit Auflage:** nur IPv4, solange die Docker-Netze in `compose.prod.yaml` ohne IPv6 sind; ein Test hält das (§2.3).
+- **`SourcesStopped` als `BaseException`:** angenommen. Ausdrücklich getestet werden die Wege über `asyncio.gather` und `asyncio.TaskGroup` und die Stellen mit `except Exception` in `discovery`: Der Stopp kommt durch, nichts wird als Fehler eines Hosts gebucht.
+- **Umfang über 400 Zeilen:** angenommen, Begründung im PR-Text.
 
 ## 7. Log-Zeile
 
