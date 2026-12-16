@@ -7,8 +7,8 @@
 //     while the switch is locked;
 //   - the search does not go on by itself after answers without a scene, the list head does not say "n found / m checked"
 //     after each answer, "Stop" is missing while it goes on or stays after, or "Stop" loses what was found;
-//   - "Load more" is offered while the search goes on, is missing after "Stop" (also when nothing was found yet), or does
-//     not go on from where it stopped;
+//   - a page past the loaded scenes is offered while the search goes on, is missing after "Stop" (also when nothing was found
+//     yet), or turning to it does not go on from where it stopped (UI-13 point 8, Otto 09.12.2026: the pages replace "Load more");
 //   - the switch is not locked, with the reason, for an AOI with more than 20 000 points;
 //   - the list shows a value of the share in a scene or a time step, or a "Sort:" row (Otto, 31.10.2026: both are gone);
 //   - the hints of the limit and of scenes that could not be read are missing, or the date fallback runs;
@@ -175,6 +175,13 @@ async function check(browser, { theme, viewport }) {
   const locked = () => within.evaluate((el) => el.classList.contains('locked'));
   const progress = page.locator('.aoi-progress');
   const stop = page.locator('.aoi-stop');
+  // The pages of the scenes (UI-13 point 8): how many there are, and turning to the last one, which asks for the next batch where there is one.
+  const pager = page.locator('.scene-pages');
+  const pagesNow = async () => Number((await pager.locator('.dataset-page-count').textContent()).split('/')[1]);
+  const toLast = async () => {
+    const next = pager.locator('button[aria-label="Next page"]');
+    for (let i = 0; i < 20 && (await next.getAttribute('aria-disabled')) !== 'true'; i += 1) await next.click();
+  };
   const asked = () => requests.search.length;
   const until = async (what, test, ms = 8000) => {
     for (let waited = 0; waited < ms; waited += 100) {
@@ -276,26 +283,29 @@ async function check(browser, { theme, viewport }) {
   await until('"Stop" is missing while the search goes on', async () => (await stop.count()) > 0);
   const head = await text(progress);
   expect('the head does not say how far it got', /^3 found \/ 200 checked/.test(head), head);
-  expect('"Load more" is offered while the search goes on', (await page.locator('.load-more').count()) === 0);
+  const walkingPages = await pagesNow();
+  expect('"Load more" is there', (await page.getByRole('button', { name: 'Load more' }).count()) === 0);
   await shot('4-walking');
   const pr = await rect(progress);
   expect('the progress overlaps its "Stop"', !overlap(await rect(progress.locator('span').first()), await rect(stop)));
   expect('the progress leaves the panel', inside(pr, await rect(page.locator('.results-panel')), 2), JSON.stringify(pr));
 
-  // 6. "Stop" while the slow answer is on its way: what is found stays, "Load more" is there.
+  // 6. "Stop" while the slow answer is on its way: what is found stays, a page more is there.
   await stop.click();
   await until('"Stop" stays after it was pressed', async () => (await stop.count()) === 0);
   const stopped = await text(progress);
   expect('the head after "Stop"', /^3 found \/ 200 checked$/.test(stopped), stopped);
   expect('the scenes after "Stop"', (await page.locator('.results-panel .result-group').count()) === 2, String(await page.locator('.results-panel .result-group').count()));
-  expect('no "Load more" after "Stop"', (await page.locator('.load-more button').count()) === 1);
+  expect('no page more after "Stop"', (await pagesNow()) === walkingPages + 1, `${await pagesNow()} pages, ${walkingPages} while it went on`);
   await shot('5-stopped');
 
-  // 7. "Load more" goes on from where "Stop" ended, to the limit: the hints, no "Load more" any more, no date fallback.
-  await page.locator('.load-more button').click();
-  await until('"Load more" did not reach the end', async () => (await page.locator('.load-more button').count()) === 0 && (await stop.count()) === 0, 15000);
+  // 7. The page past the loaded scenes goes on from where "Stop" ended, to the limit: the hints, no page more, no date fallback.
+  await toLast();
+  await until('the page past the loaded scenes did not reach the end', async () => requests.search.at(-1)?.token === 't5' && (await stop.count()) === 0, 15000);
+  await toLast();
+  expect('a page more at the limit', (await pager.locator('button[aria-label="Next page"]').getAttribute('aria-disabled')) === 'true');
   const last = requests.search.at(-1);
-  expect('"Load more" did not go on from the token of the answer before', requests.search.some((r) => r.token === 't3') && last.token === 't5', JSON.stringify(requests.search.map((r) => r.token)));
+  expect('the page past the loaded scenes did not go on from the token of the answer before', requests.search.some((r) => r.token === 't3') && last.token === 't5', JSON.stringify(requests.search.map((r) => r.token)));
   const end = await text(progress);
   expect('the head at the limit', /^6 found \/ 500 checked2 skipped$/.test(end), end);
   const notes = await page.locator('.dataset-select-note').allTextContents();
@@ -336,7 +346,7 @@ async function check(browser, { theme, viewport }) {
   expect('the page scrolls sideways at the end, in a way the search without the switch does not', wide.every((w) => baseline.includes(w)), `${wide.join('; ')} against ${baseline.join('; ')}`);
   if (wide.length > 0) observed.push(`${label}: the page scrolls sideways at the end (${wide.join(', ')}), as it does after a search without the switch`);
 
-  // 12. "Stop" before a scene was found (Otto, 31.10.2026): the list is there with "0 found / m checked" and "Load more".
+  // 12. "Stop" before a scene was found (Otto, 31.10.2026): the list is there with "0 found / m checked" and a page more.
   await store((s) => { s.getState().clearSearchResults(); s.setState({ dock: 'controls' }); });
   await page.waitForSelector('.control-panel');
   await button.click();
@@ -350,12 +360,12 @@ async function check(browser, { theme, viewport }) {
   await until('the list did not open after "Stop"', async () => (await page.locator('.results-panel').count()) > 0);
   expect('the head after "Stop" without a scene', (await text(progress.locator('span').first())) === '0 found / 200 checked', await text(progress));
   expect('"Stop" stays after it was pressed', (await stop.count()) === 0);
-  expect('no "Load more" after "Stop" without a scene', (await page.locator('.load-more button').count()) === 1);
+  expect('no page more after "Stop" without a scene', (await pagesNow()) === 2, String(await pagesNow()));
   await shot('9-stopped-empty');
   const more = asked();
-  await page.locator('.load-more button').click();
-  await until('"Load more" did not ask on from the token', async () => asked() > more);
-  expect('"Load more" did not go on from the token of the answer before', requests.search[more].token === 't3', String(requests.search[more].token));
+  await toLast();
+  await until('the page past the loaded scenes did not ask on from the token', async () => asked() > more);
+  expect('the page past the loaded scenes did not go on from the token of the answer before', requests.search[more].token === 't3', String(requests.search[more].token));
   await stop.click().catch(() => {});
 
   // 13. More than 20 000 points: the switch is locked, with the reason.

@@ -1,8 +1,8 @@
 // A selection of thousands of 1-degree tiles over the antimeridian (M5-56, Otto's browser check of 18.11.2026: GLO-30 over
 // Russia), in a real browser with made-up tiles and no backend. 2500 tiles, more than a selection of the tiler takes (2000), so
 // every view draws them one by one. It fails when
-//   1. after the first part of the search (300) the head of the list does not name the true total (0/2,500) or "Load more" is not
-//      there; after the search (pages of 100, "Load more" to the end) and "Select all" not every tile has its outline;
+//   1. after the first part of the search (300) the head of the list does not name the true total (0/2,500) or there is no page past
+//      the loaded scenes (UI-13 point 8); after the search (pages of 100, loaded to the end) and "Select all" not every tile has its outline;
 //   2. "Crop and merge to AOI" keeps the outline of each tile instead of one ring over the antimeridian (one feature, merged), or
 //      draws its picture below the first level over the whole AOI instead of over its ticked tiles (100 are unticked before the
 //      crop): every overview tile must name the footprint selection of exactly those tiles (Otto, 18.11.2026);
@@ -145,7 +145,8 @@ async function run(browser, results) {
   await page.waitForTimeout(500);
   const head = (await page.locator('.results-panel .results-head h2').first().textContent().catch(() => null)) ?? '';
   if (head !== `Search results (0/${TILES.toLocaleString('en')})`) problems.push(`after the first part of the search the head says ${JSON.stringify(head)}`);
-  if (!(await page.getByRole('button', { name: 'Load more' }).isVisible().catch(() => false))) problems.push('"Load more" is not there after the first part');
+  const count = (await page.locator('.scene-pages .dataset-page-count').textContent().catch(() => '')) ?? '';
+  if (!/^1 \/ (?:[2-9]|\d{2,})$/u.test(count.trim())) problems.push(`after the first part the pages say ${JSON.stringify(count)}, with no page past the loaded scenes`);
   await page.screenshot({ path: path.join(OUT, '0-first-part.png') });
   for (let i = 0; i < 40 && (await store('return s.getState().searchContext?.nextToken ?? null')) !== null; i++) {
     await store('return s.getState().loadMore()');
