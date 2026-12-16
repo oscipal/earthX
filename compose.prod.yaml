@@ -453,7 +453,7 @@ services:
   # publishes it (quay.io), started with `start`, so the first start builds the options itself; deploy/auth/start.sh
   # hands it the passwords in a file. The realm comes from deploy/auth/realm on the first start only (K5 = 1).
   auth:
-    image: quay.io/keycloak/keycloak:26.8.2@sha256:b12c63c23040beff917078db3d32acfefae21383dc96362cd4b47dd7a9e3ec43
+    image: quay.io/keycloak/keycloak:26.8.2@sha256:8671e6d0c04be1cbad611282a4f01180c548af08a2b028686b00245e90c24406
     restart: unless-stopped
     # Root in the container, as every reader of a secret file of `earthx` (mode 0600) here.
     user: "0"
