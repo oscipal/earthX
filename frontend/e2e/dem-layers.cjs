@@ -110,6 +110,10 @@ async function count(page, [r, g, b]) {
     useAppStore.getState().closeDock();
     return was;
   }) : null;
+  // So does the sheet of an open view: it is folded down for the count and opened again after it.
+  const fold = narrow ? page.locator('.inspector:not(.folded) [aria-label="Fold the settings down"]') : null;
+  const folded = fold && (await fold.count()) > 0;
+  if (folded) await fold.click();
   if (narrow) await page.waitForTimeout(400);
   const shot = (await page.screenshot()).toString('base64');
   const rects = await page.evaluate(() => {
@@ -118,6 +122,7 @@ async function count(page, [r, g, b]) {
     const over = [...document.querySelectorAll('.overlay, .map-controls-host, .inspector, .sheet, .maplibregl-ctrl, .rail, .app-rail, .toast')].filter((el) => el.getClientRects().length > 0).map(of);
     return { canvas: canvas ? of(canvas) : [0, 0, innerWidth, innerHeight], over };
   });
+  if (folded) await page.locator('.inspector.folded [aria-label="Show the settings"]').click();
   if (dock) await page.evaluate(async (was) => (await import('/src/store.ts')).useAppStore.setState({ dock: was }), dock);
   return page.evaluate(async ({ shot, r, g, b, rects }) => {
     const img = new Image();
@@ -245,15 +250,21 @@ async function check(browser, { name, theme, viewport }) {
   await page.locator('.results-head').getByRole('button', { name: 'Show search results' }).click();
   await expectOn('"Show results"', BASE_COLOUR);
 
-  // 3. Crop to AOI, a colormap, pin it.
+  // 3. Crop to AOI, a colormap, pin it. In a narrow window the panel of the results covers the block of the selection: it is shut
+  // from the rail first, as a person would.
+  if (page.viewportSize().width < 900) await page.locator('.app-rail button[aria-label^="Search results"]').click();
   await page.getByRole('button', { name: /Crop( & merge)? to AOI/ }).click();
   await page.waitForSelector('.viewer-controls');
+  // In a narrow window the crop is put in the part of the map above the folded sheet of the view, half a zoom step closer than the
+  // preview: its count is halved to compare the two.
+  const cropZoomed = viewport === 'narrow' ? 2 : 1;
+  if (viewport === 'narrow') await page.evaluate(async () => (await import('/src/store.ts')).useAppStore.setState({ flyToView: { center: [10.5, 47.5], zoom: 6.5 } }));
   await page.locator('.results-head').getByRole('button', { name: 'Hide search results' }).click().catch(() => {});
   await page.locator('.viewer-controls label.vc-field', { hasText: /^Colormap/ }).locator('select').selectOption('viridis');
   await page.locator('.viewer-controls .vc-apply').click();
   await expectOn('the view after "Apply"', COLOURS.viridis);
   // The preview is the scenes as they are; the crop is the part of one scene under the AOI.
-  const cropPx = await count(page, COLOURS.viridis);
+  const cropPx = (await count(page, COLOURS.viridis)) / cropZoomed;
   if (previewPx < 3 * cropPx) problems.push(`the preview (${previewPx} px) is not the whole scene: the crop to the AOI is ${cropPx} px`);
   await shot('3-view');
   await page.getByRole('button', { name: /Add to layers/ }).click();
@@ -358,8 +369,20 @@ async function checkTicks(browser, { theme, viewport }) {
     await box.click();
     await page.getByRole('option', { name: new RegExp(title) }).click();
   };
-  const tick = (id) => page.locator(`input[aria-label="Select ${id}"]`).check();
-  const group = (index) => page.locator('.result-group-head').nth(index);
+  // A line of the list on whichever page of the scenes it stands (UI-13 F10): the pages are turned to it.
+  const onPage = async (line) => {
+    const turn = (name) => page.locator(`.scene-pages button[aria-label="${name}"]`);
+    if ((await line.count()) > 0) return line;
+    if ((await turn('Previous page').count()) > 0) while (!(await turn('Previous page').isDisabled())) await turn('Previous page').click();
+    while ((await line.count()) === 0 && (await turn('Next page').count()) > 0 && !(await turn('Next page').isDisabled())) await turn('Next page').click();
+    return line;
+  };
+  const scene = (id) => onPage(page.locator(`input[aria-label="Select ${id}"]`));
+  const tick = async (id) => (await scene(id)).check();
+  const group = async (index) => {
+    const label = await page.evaluate(async (i) => (await import('/src/store.ts')).useAppStore.getState().groups[i].label, index);
+    return onPage(page.locator('.result-group-head', { has: page.locator('.rg-label', { hasText: label }) }));
+  };
 
   await page.goto(BASE);
   await page.waitForSelector('.dataset-toggle');
@@ -376,20 +399,20 @@ async function checkTicks(browser, { theme, viewport }) {
   await tick('DEM_N47_E010');
   await open('Sentinel-2');
   await expectTicks('after Sentinel-2 was opened', ['DEM_N47_E010']);
-  const heads = await page.locator('.result-group-head').count();
+  const heads = await page.evaluate(async () => (await import('/src/store.ts')).useAppStore.getState().groups.length);
   if (heads !== 2) problems.push(`${heads} time steps, two expected`);
   await tick('b1');
-  await group(1).click();
+  await (await group(1)).click();
   await tick('a2');
   await expectTicks('a scene in each of two overpasses', ['DEM_N47_E010', 'b1', 'a2']);
-  await group(0).click();
+  await (await group(0)).click();
   await expectTicks('after the other overpass was opened', ['DEM_N47_E010', 'b1', 'a2']);
-  if (!(await page.locator('input[aria-label="Select b1"]').isChecked())) problems.push('the tick of the first overpass is gone from the list');
-  await group(1).click();
-  if (!(await page.locator('input[aria-label="Select a2"]').isChecked())) problems.push('the tick of the second overpass is gone from the list');
+  if (!(await (await scene('b1')).isChecked())) problems.push('the tick of the first overpass is gone from the list');
+  await (await group(1)).click();
+  if (!(await (await scene('a2')).isChecked())) problems.push('the tick of the second overpass is gone from the list');
   await open('Copernicus');
   await expectTicks('after the DEM was opened again', ['DEM_N47_E010', 'b1', 'a2']);
-  if (!(await page.locator('input[aria-label="Select DEM_N47_E010"]').isChecked())) problems.push('the tick of the DEM is gone from its list');
+  if (!(await (await scene('DEM_N47_E010')).isChecked())) problems.push('the tick of the DEM is gone from its list');
   await open('Sentinel-2');
   await page.waitForTimeout(1800);
   const dem = await count(page, COLOURS.base.dem);
@@ -524,9 +547,6 @@ async function checkOrder(browser, { theme, viewport }) {
     for (const theme of Object.keys(THEMES)) {
       for (const viewport of Object.keys(VIEWPORTS)) {
         if (only && !only.includes(`${name} ${theme} ${viewport}`)) continue;
-        // In a narrow window a panel covers the map and the bar of the selection: the flow is checked wide, the layout of
-        // the rows (`layer-rows.cjs`) and the ticks narrow.
-        if (viewport === 'narrow' && !only) continue;
         const result = await check(browser, { name, theme, viewport }).catch(async (error) => { await lastPage?.screenshot({ path: path.join(OUT, `${name}_${theme}_${viewport}_broke.png`.replace(/ /g, '_')) }).catch(() => {}); return { name: `${name} ${theme} ${viewport}`, problems: [`the check broke: ${error.message.split("\n").slice(0, 3).join(" ")}`], detail: '' }; });
         failed += result.problems.length > 0 ? 1 : 0;
         console.log(`${result.problems.length ? 'FAIL' : 'ok  '} ${result.name} — ${result.detail}${result.problems.length ? '\n     ' + result.problems.join('\n     ') : ''}`);

@@ -159,7 +159,8 @@ async function run(browser, theme, size) {
   if ((size === 'low' || size === 'narrow') && total < 3) problems.push(`only ${total} pages at ${size}`);
 
   // A scene ticked on the map turns to its page; a time step opened, to its head.
-  for (let i = 0; i < total; i += 1) await pager.locator('button[aria-label="Previous page"]').click();
+  const previous = pager.locator('button[aria-label="Previous page"]');
+  while (!(await previous.isDisabled())) await previous.click();
   await page.evaluate(async () => (await import('/src/store.ts')).useAppStore.getState().toggleSelected('SYN_30_23'));
   await page.waitForTimeout(150);
   if ((await page.locator('.result-row .result-id', { hasText: 'SYN_30_23' }).count()) !== 1) problems.push('the scene ticked on the map is not on the page');
@@ -175,13 +176,20 @@ async function run(browser, theme, size) {
   await page.evaluate(async () => (await import('/src/store.ts')).useAppStore.getState().toggleResultsGroup(0));
   await page.waitForTimeout(150);
   const [atNow, pages] = (await count()).split('/').map(Number);
-  for (let i = atNow; i < pages; i += 1) await pager.locator('button[aria-label="Next page"]').click();
+  // To the page past the loaded scenes, which asks for the next batch.
+  for (let i = atNow; i < pages; i += 1) await pager.locator('button[aria-label="Next page"]').click({ timeout: 5000 });
   await page.waitForTimeout(600);
   if (asked !== 1) problems.push(`the next batch was asked for ${asked} times`);
+  // The page goes on where the loaded lines ended: the first new time step (the 24th) is on it, the last one at the end of the pages,
+  // and with no token left there is no page past them.
   const heads = await page.locator('.result-group-row .rg-label').allTextContents();
-  if (!heads.some((h) => /\b23\b/u.test(h))) problems.push(`the page after the batch shows ${heads.join(', ')}, not the new time steps`);
-  const after = await count();
-  if (after.split('/')[0] !== after.split('/')[1]) problems.push(`after the batch the pages say ${after}`);
+  if (!heads.some((h) => /-24$/u.test(h.trim()))) problems.push(`the page after the batch shows ${heads.join(', ')}, not the first new time step`);
+  const next = pager.locator('button[aria-label="Next page"]');
+  while (!(await next.isDisabled())) await next.click();
+  await page.waitForTimeout(300);
+  const last = await page.locator('.result-group-row .rg-label').allTextContents();
+  if (!last.some((h) => /-23$/u.test(h.trim()))) problems.push(`the last page shows ${last.join(', ')}, not the last new time step`);
+  if (asked !== 1) problems.push(`turning to the last page asked for another batch (${asked} in all)`);
   if (await page.locator('.results-list').evaluate((list) => list.scrollHeight > list.clientHeight + 1)) problems.push('after the batch the list scrolls');
   await page.screenshot({ path: path.join(OUT, `ui-13-scene-pages-${theme}-${size}-2-batch.png`) });
   await context.close();
