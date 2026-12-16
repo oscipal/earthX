@@ -62,6 +62,12 @@ def reset(connection: psycopg.Connection) -> None:
         "TRUNCATE public.earthx_job, public.earthx_run, public.earthx_recipe, public.earthx_permalink, public.earthx_bundle, "
         "public.earthx_stats_cache, public.earthx_search_cache, public.earthx_geocode_cache, public.earthx_mosaic_selection, public.earthx_overview, public.earthx_overview_request, "
         "public.earthx_overview_upkeep, public.earthx_overview_omitted, public.earthx_overview_host, public.earthx_materialize_runs, "
-        "public.earthx_source_host, public.earthx_source_lease, public.earthx_display_import, public.earthx_display_convert RESTART IDENTITY"
+        "public.earthx_source_host, public.earthx_source_lease, public.earthx_display_import, public.earthx_display_convert, "
+        "public.earthx_egress RESTART IDENTITY"
     )
     connection.execute("UPDATE public.earthx_job_limits SET global_cap = 4, host_cap = 2")
+    connection.execute(
+        "UPDATE public.earthx_account_limits SET running = 1, waiting = 3, daily_slot_seconds = 3600, "
+        "window_slot_seconds = 36000, window_days = 30, result_bytes = 10000000000, egress_bytes = 50000000000, "
+        "permalinks = 50"
+    )

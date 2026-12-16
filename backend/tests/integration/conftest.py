@@ -82,6 +82,8 @@ SHIPPED_TABLES = (
     "public.earthx_recipe",
     "public.earthx_permalink",
     "public.earthx_bundle",
+    "public.earthx_account_limits",
+    "public.earthx_egress",
     "public.earthx_dataset_search",
     "public.earthx_mosaic_selection",
     "public.earthx_overview_request",
