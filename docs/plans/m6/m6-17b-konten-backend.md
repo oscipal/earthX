@@ -570,6 +570,8 @@ if ($code -ne 0) { throw "Pruefung des Proxys mit Exit $code; Einzelheiten in pr
 
 Zurück: die Zeilen mit `FEHLER` (keine erwartet) und die letzte Zeile (`alles ok`).
 
+**Ergebnis (Otto, 16.12.2026, Stand `0df3726`):** keine Zeile mit `FEHLER`, die drei Prüfungen der Stufen ok (`locked`, ein anderer Wert startet nicht, `accounts`), letzte Zeile „alles ok“.
+
 ---
 
 ## 6. Go-Live-Schritte (neu in `docs/go-live.md`, P8)
