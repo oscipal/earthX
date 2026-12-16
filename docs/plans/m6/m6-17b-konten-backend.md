@@ -549,7 +549,7 @@ Vor „fertig“ laufen: die Tests der geänderten Module, `test_module_boundari
 Die CI führt `deploy/proxy/check.sh` nicht aus. Lokal geprüft (ohne Docker, mit Caddy 2.11.9) liefen 111 Prüfungen ohne `FEHLER`; ein absichtlich zu weit geöffneter Pfad wurde erkannt. Auf Ottos Rechner im Wegwerf-Projekt `earthx-proxy-check` wie bei M6-04: Stufe `locked` wie bisher, ein anderer Wert (`public`) startet nicht, Stufe `accounts` lässt nur `/processing`, `/aoi/upload` und `/auth/` ohne Basic Auth durch. Die Firewall für Port 587 (§4.4a) prüft erst der Server (P8.15).
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr PRNUMMER -Name m6-17b-proxy-stufen
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 552 -Name m6-17b-proxy-stufen
 ```
 
 <!-- local-check:m6-17b-proxy-stufen -->
