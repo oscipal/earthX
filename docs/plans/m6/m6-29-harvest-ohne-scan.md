@@ -1,6 +1,6 @@
 # M6-29 — Harvest ohne Scan-Verdacht und Ablauf bei Abuse-Meldungen
 
-**Stand:** 16.12.2026, **Fassung 1: Bericht mit Fragen F1–F12.** **Aufgabe:** M6-29, Auftrag Otto vom 16.12.2026. **Stufe C:** nur Doku, kein Code, ein Draft-PR auf einem `claude/`-Branch ([#@@PR@@](https://github.com/oscipal/earthX/pull/@@PR@@)).
+**Stand:** 16.12.2026, **Fassung 1: Bericht mit Fragen F1–F12.** **Aufgabe:** M6-29, Auftrag Otto vom 16.12.2026. **Stufe C:** nur Doku, kein Code, ein Draft-PR auf einem `claude/`-Branch ([#551](https://github.com/oscipal/earthX/pull/551)).
 
 **Anlass (Angaben Otto im Auftrag, 16.12.2026):**
 
@@ -123,7 +123,7 @@ Die Mechanik von #529 ist die richtige Grundlage: `gateway` kennt die Adresse vo
 Aufruf (Nummer dieses PR):
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr @@PR@@ -Name m6-29-verbindungen
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 551 -Name m6-29-verbindungen
 ```
 
 <!-- local-check:m6-29-verbindungen -->
