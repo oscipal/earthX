@@ -2,7 +2,7 @@
 
 Wie der Server von EarthX eingerichtet, neu gestartet, aktualisiert und wiederhergestellt wird. Für eine Person ohne Vorwissen über diesen Server (`adr/0042` §2, Z1).
 
-- **Stand:** 02.12.2026, M6-05, M6-06 (Secrets, §9, §10), M6-07 (Deploy, §4.1, §10.1), M6-11 (ausgehende Anfragen, §10.2, §11), M6-08 (Sicherung, §10.3, §12), M6-09 (Überwachung, §10.4, §13), M6-10 (Harvest-Lauf mit Git-Weg, §9, §10.5, §14) und M6-16 PR 1 (Logs ohne Kennungen, §15). Teile, die erst spätere Aufgaben bauen, sind mit ihrer Nummer markiert und werden dort ergänzt.
+- **Stand:** 02.12.2026, M6-05, M6-06 (Secrets, §9, §10), M6-07 (Deploy, §4.1, §10.1), M6-11 (ausgehende Anfragen, §10.2, §11), M6-08 (Sicherung, §10.3, §12), M6-09 (Überwachung, §10.4, §13), M6-10 (Harvest-Lauf mit Git-Weg, §9, §10.5, §14), M6-16 PR 1 (Logs ohne Kennungen, §15) und M6-29 (Abuse-Meldung des Hosters, §16, Entwurf). Teile, die erst spätere Aufgaben bauen, sind mit ihrer Nummer markiert und werden dort ergänzt.
 - **Grundlage:** `adr/0042`; `docs/plans/m6/m6-05-server-einrichten.md` (Installation, Prüfungen); `deploy/setup.sh`; `compose.prod.yaml`.
 - **Nie hier:** Adressen, Hostnamen, die Domain, Schlüssel, Passwörter, Konto-IDs. Sie liegen bei Otto: `~\.ssh\config` (Alias `earthx`), Passwortmanager, Notfallpaket (§9.4).
 
@@ -1057,6 +1057,7 @@ Wie die Plattform Quellen abruft und was dabei für den Betrieb gilt. Plan `docs
 - **Vor dem ersten Harvest vom Server** liegt die Antwort des Hosters zu O4 vor (§10.2 N4); das gilt schon für den ersten Deploy, weil der Takt mit ihm startet.
 - **Meldet ein Betreiber eine Grenze oder Beschwerde** (Funktionsadresse): Grenze in `hosts.yaml` per PR eintragen (`interval_s` bis 300 s, `connections`) und ausrollen; antworten, sobald sie läuft. Einen Schalter, der einen Host sofort ganz von allen Abrufen ausnimmt, gibt es heute nicht (`backend/catalog/blocked.yaml` blendet Einträge aus, sperrt aber keine Abrufe); das ist eine Folge im Plan §9. Keine Mail-Adresse und keinen Namen eines Betreibers ins Repo.
 - **Postfach der Funktionsadresse: Frist (M6-22, Befund E10, Zeile P23 in M6-14).** **Entwurf, prüft der Anwalt** (Frage R25 in `docs/plans/m6/m6-12-oeffentlicher-betrieb.md` §5; kein Rechtsrat). Bis zur Antwort gilt der Entwurf; Otto setzt ihn von Hand um, am besten mit einer Wiedervorlage im Kalender im Januar und im Juli. (1) Mails von Betreibern der Quellen und von Nutzern: **12 Monate** nach der letzten Mail des Vorgangs, dann löschen (auch aus „Gesendet“, „Papierkorb“ und den Sicherungen des Mail-Anbieters, soweit er eine Frist bietet). (2) Eine Anfrage nach Auskunft, Berichtigung oder Löschung: nach Erledigung die Mail löschen und einen **Nachweis ohne Inhalt** führen (Datum, Art der Anfrage, Datum der Erledigung; kein Name, keine Adresse, kein Wortlaut), **3 Jahre**. (3) Ein laufender Streit, eine Meldung einer Behörde oder eines Betreibers mit Frist oder ein Bug-Report, der noch offen ist, hält die Frist an, bis er erledigt ist; Grund im Nachweis, nicht in der Mail. (4) Kein Weiterleiten der Mails an andere Konten oder in Issues; Namen und Adressen von Betreibern nie ins Repo (§11). Das Postfach beim Registrar und bei Ottos Mail-Anbieter ist ausgelagert (Weiterleitung, §10.2 N2); die Frist gilt für beide Orte.
+- **Abuse-Meldung des Hosters** (Scan-Verdacht): §16 (M6-29, Entwurf).
 - **Gesperrte Verbindungen aus Containern** in private Netze: `journalctl -k -g earthx-egress-blocked` (§1).
 
 ## 12. Sicherung (M6-08)
@@ -1262,3 +1263,67 @@ Plan `docs/plans/m6/m6-16-logs-ohne-kennungen.md`, Befunde E1–E4, E6 und E9 au
 - **Ortssuche:** Der Schlüssel einer Cache-Zeile ist ein HMAC-SHA256 über den Suchtext mit dem Secret S23 (`geocode/cache_key`, §9); ein einfacher Hash ließe sich durch Ausprobieren prüfen. Auch das ist **pseudonym, nicht anonym**.
 - **Herzschläge:** Bodies an den Dienst und an ntfy.sh nennen keine Adresse, keine Domain und keinen Pfad mit Kennungen (§13). `watch.sh` filtert jede Befundzeile (`scrub`), `harvest-cycle.sh` schreibt in den Body nur Schritt und Zeit, `redact` hält Adressen und die Domain aus dem Journal. Das Journal des Harvest-Laufs darf Szenen und Datensätze öffentlicher Kataloge nennen; Nutzerdaten berührt der Lauf nicht.
 - **Noch nicht abgedeckt:** Sitzung, Konto, E-Mail und das Log von Keycloak (`adr/0043` §10) kommen mit M6-17b in den Fangwert-Test (`backend/tests/test_log_canaries.py`, Liste `LATER`).
+
+## 16. Abuse-Meldung des Hosters (M6-29, Entwurf)
+
+**Entwurf, Fragen F5–F10 offen** (Plan `docs/plans/m6/m6-29-harvest-ohne-scan.md` §5, §7). Bis zu Ottos Antworten gilt der Entwurf als Vorschlag. Anlass: Der Hoster erlaubt Crawling mit `robots.txt` und den üblichen Regeln, verbietet das Scannen fremder IPs und erkennt es automatisch; ein falsch eingestellter Crawler kann als Scanner gelten, eine gesperrte IP bleibt gesperrt bis zur Stellungnahme (Angaben Otto, 16.12.2026). Eine Sperre trifft die eine Ausgangsadresse (§11), also auch die Seite für Nutzer.
+
+**Eingang und Frist.** Meldungen kommen als Mail an die Kontakt-Adresse des Kontos beim Hoster (Otto), mit einer Nummer im Betreff [nicht geprüft: ob sie auch in Robot erscheinen]. Die Frist steht in der Mail [nicht geprüft]; Ziel ist die Stellungnahme am selben Tag. Aufs Handy: eine Regel in Ottos Mail-App für Mails des Hosters mit eigenem Ton, auch nachts (F6).
+
+**Sofort, in dieser Reihenfolge** (als Admin in `ssh earthx`; `dc` wie oben):
+
+1. Harvest-Lauf und Timer stoppen; Container von `compose run` überdauern die Unit (§14):
+
+   ```bash
+   sudo systemctl disable --now earthx-harvest.timer
+   sudo systemctl stop earthx-harvest.service
+   docker ps --filter name=-run- --format '{{.Names}}'
+   ```
+
+   Jeden genannten Container mit `docker stop <name>` beenden. Danach als Dienstbenutzer den Takt anhalten: `dc stop harvester` (Health-Check und `materialize` lesen nur Hosts der Registry, ruhen aber mit, bis die Ursache klar ist).
+2. **Meldung lesen:** Zeitraum (in UTC umrechnen), Zielnetz oder Ziel-IPs, Art (Scan, Port, Anzahl). Mit `protokoll.txt` des Laufs in `/var/lib/earthx/ausgaben/<Tag>_<Zeit>/` abgleichen; welcher Schritt lief zu der Zeit (§14), wie viele Zeilen mit `gateway_error` dort. Ziel-IPs und Hostnamen bleiben auf dem Server und im Postfach, nie im Repo, in einem Issue oder im Chat.
+3. **Gemeldetes Netz sperren** (Notbehelf bis V8 im Plan, F5): für jedes Netz aus der Meldung
+
+   ```bash
+   sudo iptables -I DOCKER-USER 1 -i docker0 -d <netz> -j REJECT
+   sudo iptables -I DOCKER-USER 1 -i br-+ -d <netz> -j REJECT
+   ```
+
+   Gilt für alle Container (auch `api`, `tiler`), nur IPv4, und verschwindet bei jedem Neustart von Docker oder `earthx-docker-user`; dann neu eintragen, solange V8 fehlt. Prüfen: `sudo iptables -S DOCKER-USER | head -n 4`.
+4. **Stellungnahme** über den Weg, den die Mail nennt (Antwort oder Formular), auf Englisch mit der Vorlage unten. Werte aus `compose.env` und `/about/crawler`, nie geraten.
+5. **Nachweis:** Mail bleibt im Postfach mit der Frist aus §11 (12 Monate, ein offener Vorgang hält sie an). Ins Repo nur eine Zeile im Entscheidungslog: Datum, Art der Ursache, Maßnahme; kein Ziel, keine IP, kein Hostname, kein Wortlaut (F10).
+
+**Vorlage** (Platzhalter in spitzen Klammern; ohne Absätze, die nicht zutreffen):
+
+```text
+Subject: Re: <number of the report> - <server name>
+
+Hello,
+
+thank you for the report. The traffic comes from <public name>, a catalogue of public geodata
+and satellite data that runs on this server. It is not a scan: we only open HTTPS connections
+(TCP port 443) to host names that public open-data catalogues publish, to check their links and
+map services. We never connect to addresses taken from data, and no other port.
+
+Every request carries the User-Agent "<token>/<version> (+https://<domain>/about/crawler)". That
+page describes what we fetch, our limits per host and how to block us. We obey robots.txt
+(RFC 9309), keep to one connection and one request per second per unknown host, and the reverse
+DNS of the address points to <server name>.
+
+Cause: <one sentence, e.g. many dead links of one catalogue pointed to hosts in the reported
+network, and our link check tried each of them within a few minutes.>
+
+What we did: we stopped the harvest on <date> at <time> UTC and blocked the reported network on
+our side. We will resume only after <measure, e.g. a limit of new hosts per minute and a stop of
+the run after repeated failed connections>.
+
+Please let us know if you need anything else.
+
+Kind regards,
+<name>
+<contact>
+```
+
+**Wieder an** erst mit einer Maßnahme gegen die Ursache (Grenze in `hosts.yaml`, Sperre des Netzes, im Plan V2–V4 bzw. V8), dann den ersten Lauf von Hand und beobachten (§14), erst danach `sudo systemctl enable --now earthx-harvest.timer` und `dc up -d --no-deps harvester`. Nicht während die IP gesperrt ist: Die Stellungnahme kommt zuerst.
+
+**Wiederholung** (F8): Eine zweite Meldung in 90 Tagen heißt, Linkprüfung, Anzeige, Register und Kandidaten laufen nicht mehr vom Server, sondern wieder lokal (Rückfall R1 im Plan), bis die Schutzschalter (V2–V4) gebaut und gemessen sind. Nach einer dritten: eigener Ausgang für den Harvest (R3 oder R4), Entscheidung Otto.
