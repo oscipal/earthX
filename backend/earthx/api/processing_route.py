@@ -1005,14 +1005,14 @@ async def _live_job(api: JobApi, job_id: str, who: Viewer | None) -> JobStatus:
 @router.get("/jobs", summary="The jobs of the signed-in account, newest first", responses=_PROBLEMS)
 async def jobs(
     request: Request,
-    api: Api,
     who: Who,
     limit: Annotated[int, Query(ge=1, le=owners.MAX_LISTED)] = owners.MAX_LISTED,
 ) -> Response:
-    """OGC API – Processes "Job list", only under the stage ``accounts``: without accounts there is nobody to list for."""
+    """OGC API – Processes "Job list", only under the stage ``accounts``: without accounts there is nobody to list for,
+    and the answer is a ``404`` whether the queue is there or not."""
     if who is None:
         raise Problem(404, "there is no such page")
-    found = await _db(api, owners.jobs_of, who.account_id, limit)
+    found = await _db(_job_api(request), owners.jobs_of, who.account_id, limit)
     root = _root(request)
     return JSONResponse(
         {
