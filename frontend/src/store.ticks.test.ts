@@ -151,13 +151,13 @@ describe('ticks over a change of the dataset', () => {
     expect(state().selectedIds).toEqual([]);
   });
 
-  // Nachtrag NM4-53: a view takes the ticks of every dataset, so a crop takes all of them off.
-  it('takes the ticks of every dataset off when a crop is made of their scenes', async () => {
+  // Nachtrag NM4-53: a view takes the ticks of every dataset; a crop keeps them for "Back to search results" (UI-13 F4 = 1).
+  it('keeps the ticks of every dataset when a crop is made of their scenes', async () => {
     state().toggleSelected('d1');
     state().setOpenSection('s2');
     state().toggleSelected('a1');
     await state().enterFocus(true);
-    expect(state().selectedIds).toEqual([]);
+    expect(state().selectedIds).toEqual(['d1', 'a1']);
     expect(Object.keys(state().downloaded).sort()).toEqual(['a1', 'd1']);
   });
 });

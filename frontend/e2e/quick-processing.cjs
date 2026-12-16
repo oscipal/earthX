@@ -1,6 +1,6 @@
 // UI-03d in a real browser (Otto, 2.11.2026): "Quick processing", the histograms of "Scale", the list of colormaps and the actions of a
 // layer in the settings bar. In the light and the dark theme, at 1280 x 800 and 360 x 740; a screenshot per case.
-//   1. "Quick processing" stands between "Display" and "Actions", three buttons in a row, two rows, all of one width; an index goes into
+//   1. "Quick processing" stands under "Display" (the actions are in the block at the bottom, UI-13), three buttons in a row, two rows, all of one width; an index goes into
 //      the fields, the button is on, and "Apply" draws it (Otto, 3.11.2026); "Enhance contrast" puts a range for each channel into the fields, is on,
 //      and "Apply" draws the three ranges (UI-03e). The view measures over the AOI (`POST …/statistics`), as since UI-03e.
 //   2. RGB has three histograms (red, green, blue) with a row of vmin and vmax each; an index has one. Nothing lies outside the bar and
@@ -175,7 +175,7 @@ async function runCase(browser, theme, viewport, results) {
     if (quick.map((b) => b.text).join('|') !== 'NDVI|NDWI|NDSI|NBR|EVI|Enhance contrast') fail(`quick buttons: ${quick.map((b) => b.text)}`);
     if (new Set(quick.map((b) => b.w)).size !== 1) fail(`quick widths: ${JSON.stringify(quick)}`);
     const headings = await page.$$eval('.inspector .insp-heading', (hs) => hs.map((h) => h.textContent));
-    if (headings.join('|') !== 'Display|Quick processing|Actions') fail(`headings: ${headings}`);
+    if (headings.join('|') !== 'Display|Quick processing') fail(`headings: ${headings}`);
     await page.waitForSelector('.inspector .range-hist-blue');
     const hists = await page.$$eval('.inspector .range-hist', (hs) => hs.map((h) => h.className));
     if (hists.length !== 3) fail(`histograms of RGB: ${hists}`);

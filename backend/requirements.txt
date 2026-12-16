@@ -78,3 +78,7 @@ pydantic>=2.6
 # `huggingface_hub` or `Tokenizer.from_pretrained`: nothing is fetched at run time (backend/tests/test_no_network.py).
 onnxruntime>=1.20
 tokenizers>=0.20
+# The id_token of a login (M6-17b, docs/plans/m6/m6-17b-konten-backend.md A2 = 1): `identity.oidc` checks its RS256
+# signature with `jwt.decode` and a fixed list of algorithms, against the keys of the realm that `identity.idp_client`
+# reads. `PyJWKClient` is never used, because it fetches on its own. `[crypto]` brings `cryptography` for RSA.
+PyJWT[crypto]>=2.10

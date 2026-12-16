@@ -80,6 +80,10 @@ Der M1-Test "kein Request außerhalb des Gateways" besteht deshalb aus: (a) stat
    **Nachtrag 2026-12-05 zu I13 (Plan `docs/plans/m6/m6-17a-idp-betrieb.md` §7a, F4 = 1, ausdrücklich freigegeben von Otto):** Damit Keycloak den Namen des Relays auflösen kann, darf aus seinem Netz zusätzlich UDP und TCP auf Port 53 zu den Resolvern des Servers gehen, sonst nichts. Die Resolver kommen aus der Konfiguration des Rechners (`/etc/resolv.conf`, hinter dem Stub von systemd-resolved dessen eigene), nie fest aus dem Repo; nur öffentliche IPv4-Adressen, und nur solange eine Adresse des Relays freigegeben ist. Gebaut in `deploy/firewall/docker-user.sh` (Kette `EARTHX-AUTH`) mit Tests in der Firewall-Prüfung (`backend/tests/test_deploy_setup.py`).
 2. **`identity` zum Identity-Provider (I14 = 1):** Nur das Modul `earthx.identity.idp_client` darf einen HTTP-Client importieren, nur zur internen Adresse von Keycloak aus der Konfiguration, nie nach außen. Eigener Vertrag in `.importlinter` wie beim Objektspeicher, mit Test; gebaut in M6-17 PR 1.
 
+**Nachtrag 2026-12-08 (I15, Freigabe Otto 08.12.2026; Plan `docs/plans/m6/m6-17b-konten-backend.md` §3.12, A8 = 1):** Eine dritte Ausnahme, eng begrenzt; sonst gilt B8 unverändert.
+
+3. **`identity` zum SMTP-Relay (I15 = 1):** Nur das Modul `earthx.identity.mailer` darf `smtplib` importieren, nur zum Relay aus `EARTHX_SMTP_HOST` auf Port 587, mit STARTTLS und eigenem Zugang (Secret S25, `identity/smtp_password`), nie zu einem anderen Ziel. Es verschickt nur feste Vorlagen ohne freien Text: den Hinweis an die alte Adresse nach einer Änderung der E-Mail und die Vorwarnung vor dem Löschen eines ruhenden Kontos. Eigener Vertrag `smtp-only-in-identity-mailer` in `.importlinter`, Tests in `backend/tests/test_module_boundaries.py`, `backend/tests/earthx/test_no_outbound_outside_gateway.py` und `backend/tests/earthx/identity/test_mailer.py`; gebaut in M6-17b PR 1.
+
 **Nachtrag M5-44 (08.12.2026, `adr/0034` §12):** Der Satz „Token-Logik ist nicht Teil des Gateways“ gilt mit einer Ausnahme: `gateway` setzt den Nachweis des Nutzers nur für Key-Hosts aus der Registry (`backend/catalog/providers.yaml`, `credential` in `hosts.yaml`); es holt und speichert keinen. Der Asset-Proxy bleibt ohne Token-Injektion (`ENTSCHEIDUNGEN` §2). Gebaut in M5-46.
 
 ### B9. "Reine Funktion" trotz I/O; lokaler Runner — *Festgelegt (Begriff präzisiert)*
@@ -127,6 +131,8 @@ Gestuft, mit gleichbleibender Schnittstelle:
 **Nachtrag 2026-11-16 (M5-36, G1 = 1):** Zur Registry gehört `backend/catalog/hosts.yaml` mit den Grenzen je Host (eine Zeile je Host, für alle Instanzen zusammen). Jeder Host eines vollen Eintrags hat genau eine Zeile, jede Zeile einen solchen Host; die Prototyp-Instanz hält die Hosts ihrer Einträge in einer eigenen `hosts.yaml` neben ihnen.
 
 **Nachtrag 2026-11-29 (`adr/0039` §3, §10.2 A1; Otto, 29.11.2026, F6 = 1 im PR zu A1, #469):** Der Anzeige-Block gelisteter Einträge liegt nur in Postgres (`earthx_listed_display`, Migration 042), keine Datei je Eintrag; die Regeln des Anzeige-Wegs (`backend/catalog/display_rules.yaml`) liegen in Git. Die Anzeige-Stufe je Block ist eine abgeleitete Kopie, die `catalog-load` aus `terms.yaml` und `display_rules.yaml` schreibt.
+
+**Nachtrag 2026-12-08 (QS-1b, `plans/querschnitt/takt-je-adresse.md`):** `hosts.yaml` hat neben `hosts` die Liste `address_separate` (Hostnamen wie die Allowlist, mit Subdomains; keine IP, kein Muster, keine Doppelten, kein Host mit eigener Zeile). Hosts darin und Hosts mit eigener Zeile teilen ihre Adresse nicht mit anderen Hosts; alle übrigen gelisteten Hosts takten je Adresse. Die Liste ist leer.
 
 ### B14. Skills — *Vorerst nicht im Repo* (Stand 19.09.2026)
 

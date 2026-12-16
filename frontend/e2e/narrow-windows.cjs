@@ -125,7 +125,7 @@ async function checkRanges(browser, { theme, viewport }) {
   await fieldsFit(page, 'view', problems);
   await page.screenshot({ path: path.join(OUT, `view ${name}.png`) });
   // The view is added to the layers as a person does; its layer is the one that is not the made-up result.
-  await page.locator('.scene-view .vc-actions button', { hasText: 'Add to layers' }).first().click();
+  await page.locator('.view-actions button', { hasText: 'Add to layers' }).first().click();
   await close();
   const pinned = await page.evaluate(async () => (await import('/src/store.ts')).useAppStore.getState().layers.find((l) => l.id !== 'res')?.id ?? null);
   if (pinned === null) problems.push('the view was not added to the layers');
@@ -173,7 +173,7 @@ async function check(browser, { theme, viewport }) {
     if (panel === 'controls') {
       const tools = await page.evaluate(() => {
         const bar = document.querySelector('.toolbar');
-        const scroller = document.querySelector('.control-scroll');
+        const scroller = document.querySelector('.control-body');
         return { bar: bar?.getBoundingClientRect().toJSON(), barScroll: bar ? bar.scrollWidth - bar.clientWidth : 0, scrollerOverflow: scroller ? scroller.scrollWidth - scroller.clientWidth : 0, buttons: [...document.querySelectorAll('.toolbar > *')].map((el) => el.getBoundingClientRect().toJSON()) };
       });
       if (tools.barScroll > 0.5) problems.push(`controls: the toolbar is ${tools.barScroll}px wider than its box`);

@@ -64,7 +64,8 @@ const GAP = 10;
 const STACK_WIDTH = 760;
 const HEAD = 22; // the head of the block with its "x"
 const BAR_ALONE = HEAD + 66;
-const BAR_AND_TIMELINE = BAR_ALONE + 72; // the block with a view open: the buttons and the timeline (Otto, 3.11.2026)
+const ACTIONS = 60; // the actions of a view (UI-13 F6)
+const BAR_AND_ACTIONS = BAR_ALONE + ACTIONS; // the block with a view open: the buttons and the actions; no timeline of the passes (Otto, 10.12.2026)
 const HINT = 52; // "Select a scene" in the place of the buttons
 const TIMELINE_ALONE = HEAD + HINT + 72;
 const STACK_LEFT = 284; // `left: calc((100% + var(--rail-width)) / 2)` less half the width, the dock open or not
@@ -73,7 +74,8 @@ let container: HTMLDivElement;
 let root: Root;
 
 // The block of the bar and the timeline: a head for the "x", the bar, the timeline, as far as they are there.
-const heightOf = (band: HTMLElement) => HEAD + (band.querySelector('.download-bar') ? 66 : 0) + (band.querySelector('.select-hint') ? HINT : 0) + (band.querySelector('.time-slider') ? 72 : 0);
+const heightOf = (band: HTMLElement) =>
+  HEAD + (band.querySelector('.download-bar') ? 66 : 0) + (band.querySelector('.select-hint') ? HINT : 0) + (band.querySelector('.view-actions') ? ACTIONS : 0) + (band.querySelector('.time-slider') ? 72 : 0);
 // The block is as wide as the stack, with or without a ticked scene (Otto, 2.11.2026).
 const widthOf = (band: HTMLElement) => (band.classList.contains('fill') ? STACK_WIDTH : 300);
 const number = (value: string) => parseFloat(value) || 0;
@@ -153,7 +155,7 @@ function dragBy(band: HTMLElement, dx: number, dy: number) {
   act(() => void window.dispatchEvent(new MouseEvent('pointerup')));
 }
 
-const changeImage = () => click([...container.querySelectorAll<HTMLButtonElement>('.scene-view button')].find((b) => b.textContent?.includes('Change image'))!);
+const changeImage = () => click([...container.querySelectorAll<HTMLButtonElement>('.view-actions button')].find((b) => b.textContent?.includes('Back to search results'))!);
 
 beforeEach(async () => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -196,7 +198,7 @@ async function cropWithBarBeside() {
 }
 
 describe('a band that was moved stays where it was put (Otto, 27.10.2026)', () => {
-  it('"Change image" in the view, which makes room for the time line and opens the dock, leaves the bar of the selection where it was put', async () => {
+  it('"Back to search results" in the view, which makes room for the time line and opens the dock, leaves the bar of the selection where it was put', async () => {
     await cropWithBarBeside();
     dragBy(selectionBar()!, -80, -200);
     const put = placeOf(selectionBar as () => HTMLElement);
@@ -210,7 +212,7 @@ describe('a band that was moved stays where it was put (Otto, 27.10.2026)', () =
     expect(placeOf(selectionBar as () => HTMLElement)).toEqual(put);
   });
 
-  it('the view stands in the settings bar, not in the stack: nothing there to move, and the timeline stands on the bottom edge after "Change image"', async () => {
+  it('the view stands in the settings bar, not in the stack: nothing there to move, and the timeline stands on the bottom edge after "Back to search results"', async () => {
     act(() => state().toggleSelected('a0'));
     await act(() => state().enterFocus(true));
     act(() => useAppStore.setState({ dock: null }));
@@ -220,8 +222,11 @@ describe('a band that was moved stays where it was put (Otto, 27.10.2026)', () =
     changeImage();
     await flush();
     expect(view()).toBeNull();
-    // The crop took the results off the map; "Change image" shows them again, and the timeline with them (Otto, 2.11.2026).
+    // The crop took the results off the map; "Back to search results" shows them again, and the timeline with them (Otto, 2.11.2026).
     expect(state().resultsOnMap).toBe(true);
+    // The tick stays (UI-13 F4 = 1); untick it and the timeline stands alone.
+    expect(state().selectedIds).toEqual(['a0']);
+    act(() => state().toggleSelected('a0'));
     // Not moved, the timeline stands where the stack puts it: on the bottom edge of the window, nothing above.
     const bottom = placeOf(timeline as () => HTMLElement);
     expect(bottom.top).toBe(WINDOW.height - BOTTOM_EDGE - TIMELINE_ALONE);
@@ -255,8 +260,8 @@ describe('a band that was moved stays where it was put (Otto, 27.10.2026)', () =
 describe('the block that was not moved stands on the bottom edge as before', () => {
   it('with a view open it stands on the bottom edge: the view is in the settings bar and takes no room of the stack', async () => {
     await cropWithBarBeside();
-    // The buttons of the scene beside the view and the timeline under them, as in browsing.
-    expect(placeOf(selectionBar as () => HTMLElement).top).toBe(WINDOW.height - BOTTOM_EDGE - BAR_AND_TIMELINE);
+    // The buttons of the scene beside the view and the actions of the view under them; the view holds one image, so no timeline.
+    expect(placeOf(selectionBar as () => HTMLElement).top).toBe(WINDOW.height - BOTTOM_EDGE - BAR_AND_ACTIONS);
   });
 });
 
@@ -292,17 +297,11 @@ describe('the bands and the panels beside the rail (NM4-66)', () => {
     expect(bottom).not.toContain('--map-left');
   });
 
-  it('close with the "x" of the block only that: the view beside it stays, and so do the ticks', async () => {
+  it('has no "x" in a view of the search: the block is the panel of the view (UI-13 F6 = 1)', async () => {
     await cropWithBarBeside();
-    const ticks = state().selectedIds;
-    click(selectionBar()!.querySelector('.close-x')!);
-    expect(selectionBar()).toBeNull();
+    expect(selectionBar()!.querySelector('.close-x')).toBeNull();
+    expect(selectionBar()!.querySelector('.view-actions')).not.toBeNull();
     expect(view()).not.toBeNull();
-    expect(state().selectedIds).toBe(ticks);
-    expect(state().focusMode).toBe(true);
-    // A tick shows it again, over the view as before.
-    act(() => state().toggleSelected('b0'));
-    expect(selectionBar()).not.toBeNull();
   });
 
   it('are still kept inside the window, 8 px from every edge (the clamp stays)', async () => {

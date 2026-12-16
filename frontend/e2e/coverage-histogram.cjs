@@ -80,7 +80,7 @@ async function run(browser, theme, viewport, results) {
     const where = `${series.months} months`;
     const seen = await page.evaluate(() => {
       const row = document.querySelector('.coverage-histogram');
-      const scroll = document.querySelector('.control-scroll');
+      const scroll = document.querySelector('.control-body');
       const box = row.getBoundingClientRect();
       const panel = scroll.getBoundingClientRect();
       const bars = [...row.querySelectorAll('.histogram-bar')];

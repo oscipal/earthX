@@ -41,8 +41,9 @@ PASSED = f"c.outcome = 'passed' AND NOT c.guarded AND c.url = {LINK}"
 #: What keeps a published entry visible: a pass of its current link, or a guarded result of it (plan §4c).
 _KEEPS = f"c.url = {LINK} AND (c.outcome = 'passed' OR c.guarded)"
 #: Reasons of ``unchecked`` that pass (no answer, too many requests, a server error): they count for the guard like a
-#: failure, so that a host that is down hides nothing (plan A18). ``robots``, an unconfirmed form of a catalogue page
-#: or a page too large do not pass and do not count.
+#: failure, so that a host that is down hides nothing (plan A18). ``robots``, an unconfirmed form of a catalogue page,
+#: a page too large and ``address_busy`` (the turn of a shared address was too far off, Takt je Adresse §3.6) do not pass
+#: and do not count.
 TRANSIENT = "(reason IN ('unreachable', 'host_resting', 'gateway', 'api_shape') OR reason ~ '^http_(429|5[0-9][0-9])$')"
 #: Failures that say the page is gone (``404``, ``410``): never the check's fault, so they count for no guard and are
 #: never guarded; such entries are hidden however many they are (Otto, 25.11.2026, M5-67 §23).

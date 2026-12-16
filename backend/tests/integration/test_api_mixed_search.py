@@ -253,6 +253,22 @@ class TestNativePlusFederated:
         assert seen[0].headers["host"] == HOST
         assert "incomplete_collections" not in body
 
+    async def test_a_scene_name_finds_the_native_item_and_asks_the_federated_source_for_it(
+        self, native_a_loaded: None, earth_search_collection_loaded: None
+    ) -> None:
+        """UI-13 (F2 = 1): a scene name without AOI or dates over a native and a federated collection; pgstac answers the
+        name it holds, the federated source is asked for the same name and nothing else."""
+        empty = load_fixture("search_page_1") | {"features": [], "numberMatched": 0}
+        handler, seen = _answering(httpx.Response(200, json=empty))
+        async with _client(handler) as client:
+            response = await client.post(
+                "/stac/search", json={"collections": [NATIVE_A.dataset_id, DATASET_ID], "ids": ["a1"]}
+            )
+        assert response.status_code == 200
+        assert [(item["id"], item["collection"]) for item in response.json()["features"]] == [("a1", NATIVE_A.dataset_id)]
+        assert json.loads(seen[0].content)["ids"] == ["a1"]
+        assert not {"bbox", "intersects", "datetime"} & json.loads(seen[0].content).keys()
+
     # A "no collections" variant is not repeated here: this file's own fixtures
     # cannot guarantee which real registry collections another test file already
     # left loaded in the shared database (`catalog.load` is idempotent and never

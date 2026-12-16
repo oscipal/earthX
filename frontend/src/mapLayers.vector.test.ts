@@ -5,6 +5,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { AOI_CORE_PAINT, AOI_EDGE_PAINT } from './aoiLine';
 import { liveMap, lyr } from './fixtures/liveMap';
 import type { MapLayer } from './layers';
 import { repaintVectorLayers, syncLayers, vectorFeatureAt } from './mapLayers';
@@ -242,10 +243,10 @@ describe('a raster with the outline of an area', () => {
     const { map, layers, sources, stack } = fakeMap();
     syncLayers(map, [outlined('K1')]);
     expect(sources.get('layer-src-K1-0-outline')).toEqual({ type: 'geojson', data: { type: 'Feature', properties: {}, geometry: AREA } });
-    expect(stack.filter((id) => id.startsWith('layer-lyr-K1'))).toEqual([lyr('K1'), `${lyr('K1')}-outline`]);
-    const line = layers.get(`${lyr('K1')}-outline`)!;
-    // The paint is the one of the AOI line (`aoi-line`), not a colour of its own.
-    expect(line.paint).toMatchObject({ 'line-color': '#19e0ff', 'line-width': 1.6, 'line-dasharray': [3, 2] });
+    expect(stack.filter((id) => id.startsWith('layer-lyr-K1'))).toEqual([lyr('K1'), `${lyr('K1')}-outline-edge`, `${lyr('K1')}-outline`]);
+    // The line of the AOI (`aoi-edge` under `aoi-line`, UI-13 F11 = 1), not a colour of its own.
+    expect(layers.get(`${lyr('K1')}-outline-edge`)!.paint).toEqual(AOI_EDGE_PAINT);
+    expect(layers.get(`${lyr('K1')}-outline`)!.paint).toEqual(AOI_CORE_PAINT);
   });
 
   it('goes with the eye of the layer, and takes no part of its opacity', () => {
@@ -254,6 +255,7 @@ describe('a raster with the outline of an area', () => {
     syncLayers(map, [outlined('K1', { visible: false, opacity: 0.4 })]);
     expect(visible(lyr('K1'))).toBe(false);
     expect(visible(`${lyr('K1')}-outline`)).toBe(false);
+    expect(visible(`${lyr('K1')}-outline-edge`)).toBe(false);
     expect(layers.get(lyr('K1'))!.paint['raster-opacity']).toBe(0.4);
     expect(layers.get(`${lyr('K1')}-outline`)!.paint).not.toHaveProperty('line-opacity');
     syncLayers(map, [outlined('K1')]);
@@ -266,6 +268,7 @@ describe('a raster with the outline of an area', () => {
     expect(layers.has(`${lyr('R1')}-outline`)).toBe(false);
     syncLayers(map, [raster('R1')]);
     expect(layers.has(`${lyr('K1')}-outline`)).toBe(false);
+    expect(layers.has(`${lyr('K1')}-outline-edge`)).toBe(false);
     expect(sources.has('layer-src-K1-0-outline')).toBe(false);
     expect(log.sourcesRemoved).toEqual(expect.arrayContaining(['layer-src-K1-0', 'layer-src-K1-0-outline']));
   });
@@ -288,5 +291,6 @@ describe('the outline of a raster with a smallest zoom', () => {
     const AREA: GeoJSON.Polygon = { type: 'Polygon', coordinates: [[[0.2, 0.2], [0.8, 0.2], [0.5, 0.8], [0.2, 0.2]]] };
     syncLayers(map, [{ ...raster('K2'), overlays: [{ kind: 'raster', tileUrl: 't/K2/{z}/{x}/{y}', bounds: [0, 0, 1, 1], minZoom: 7, maxZoom: 12, outline: AREA }] }]);
     expect((layers.get(`${lyr('K2')}-outline`) as unknown as { minzoom?: number }).minzoom).toBe(7);
+    expect((layers.get(`${lyr('K2')}-outline-edge`) as unknown as { minzoom?: number }).minzoom).toBe(7);
   });
 });

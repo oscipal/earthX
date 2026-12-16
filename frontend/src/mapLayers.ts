@@ -4,6 +4,7 @@
 
 import type { GeoJSONSource, Map as MapLibreMap } from 'maplibre-gl';
 
+import { AOI_CORE, AOI_CORE_PAINT, AOI_CORE_WIDTH, AOI_EDGE, AOI_EDGE_PAINT, AOI_EDGE_WIDTH, AOI_FILL_OPACITY, AOI_LINE_LAYOUT } from './aoiLine';
 import { clipTileUrl } from './aoiClip';
 import { buildTileTemplate } from './api';
 import type { CoverageCell } from './api';
@@ -35,8 +36,6 @@ const COVERAGE_SRC = 'coverage-src'; // the density grid (M2-07c)
 const COVERAGE_FOOTPRINTS_SRC = 'coverage-footprints-src'; // real footprints once footprints_advised
 const COVERAGE_AREA_SRC = 'coverage-area-src'; // a one-off product's extent (M3-12, F-07)
 
-// The line of the AOI on the map, also the outline over a picture that is not cut to the AOI (`LayerOverlay` `raster.outline`).
-const AOI_LINE_PAINT = { 'line-color': '#19e0ff', 'line-width': 1.6, 'line-dasharray': [3, 2] };
 const EMPTY_FC: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
 export const MAX_MOSAIC_LAYERS = 40;
 // Every dynamic id the focus view and the browse preview hand out is below this.
@@ -352,13 +351,22 @@ export function ensureBaseLayers(map: MapLibreMap): void {
       id: 'aoi-fill',
       type: 'fill',
       source: AOI_SRC,
-      paint: { 'fill-color': '#19e0ff', 'fill-opacity': 0.06 },
+      paint: { 'fill-color': AOI_CORE, 'fill-opacity': AOI_FILL_OPACITY },
+    });
+    // The line of the AOI: a dark edge under a cyan core (`aoiLine.ts`, UI-13 F11 = 1).
+    map.addLayer({
+      id: 'aoi-edge',
+      type: 'line',
+      source: AOI_SRC,
+      layout: AOI_LINE_LAYOUT,
+      paint: AOI_EDGE_PAINT,
     });
     map.addLayer({
       id: 'aoi-line',
       type: 'line',
       source: AOI_SRC,
-      paint: AOI_LINE_PAINT,
+      layout: AOI_LINE_LAYOUT,
+      paint: AOI_CORE_PAINT,
     });
     // An AOI "Point" is a point on the map (UI-12, Otto 18.11.2026; M5-69).
     map.addLayer({
@@ -366,7 +374,7 @@ export function ensureBaseLayers(map: MapLibreMap): void {
       type: 'circle',
       source: AOI_SRC,
       filter: ['==', ['geometry-type'], 'Point'],
-      paint: { 'circle-color': '#19e0ff', 'circle-radius': 5, 'circle-stroke-color': '#04070a', 'circle-stroke-width': 1.5 },
+      paint: { 'circle-color': AOI_CORE, 'circle-radius': 5, 'circle-stroke-color': AOI_EDGE, 'circle-stroke-width': AOI_EDGE_WIDTH - AOI_CORE_WIDTH },
     });
   }
   if (!map.getSource(COVERAGE_SRC)) {
@@ -1141,10 +1149,13 @@ function placeWanted(map: MapLibreMap, w: WantedOverlay, dataUrl?: string): void
     if (w.overlay.outline) {
       const outlineSrc = `${w.srcId}-outline`;
       const outlineLyr = `${w.lyrId}-outline`;
+      const edgeLyr = `${outlineLyr}-edge`;
       map.addSource(outlineSrc, { type: 'geojson', data: { type: 'Feature', properties: {}, geometry: w.overlay.outline } });
-      // Under `min_zoom` the picture is not drawn, and the outline goes with it.
-      map.addLayer({ id: outlineLyr, type: 'line', source: outlineSrc, minzoom: w.overlay.minZoom, paint: AOI_LINE_PAINT }, rastersTop(map));
-      parts = [w.lyrId, outlineLyr];
+      // The line of the AOI, edge and core (UI-13 F11 = 1). Under `min_zoom` the picture is not drawn, and the outline goes with it.
+      const line = { type: 'line', source: outlineSrc, minzoom: w.overlay.minZoom, layout: AOI_LINE_LAYOUT } as const;
+      map.addLayer({ id: edgeLyr, ...line, paint: AOI_EDGE_PAINT }, rastersTop(map));
+      map.addLayer({ id: outlineLyr, ...line, paint: AOI_CORE_PAINT }, rastersTop(map));
+      parts = [w.lyrId, edgeLyr, outlineLyr];
       extraSources = [outlineSrc];
     }
   } else if (dataUrl !== undefined) {

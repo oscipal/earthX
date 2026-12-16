@@ -24,6 +24,7 @@ import LayerManager from './LayerManager';
 import PreviewBadge from './PreviewBadge';
 import ProcessingPanel from './ProcessingPanel';
 import ViewBar from './ViewBar';
+import ViewActions from './ViewActions';
 import ViewerControls from './ViewerControls';
 import { tipOf, tipsOf } from '../fixtures/tips';
 import { finished } from '../fixtures/jobEntries';
@@ -1776,7 +1777,7 @@ describe('the ways into the panel (§3.5)', () => {
       catalog.GONE = scene('GONE');
       const tile: DownloadedInfo = { datasetId: 'sentinel-2-c1-l2a', tileUrl: 'u', bounds: [10, 50, 11, 51], asset: 'visual', minZoom: 8, maxZoom: 14 };
       useAppStore.setState({ focusMode: true, downloaded: { S2B_A: tile, GONE: tile } });
-      mount(<ViewerControls />);
+      mount(<><ViewerControls /><ViewActions /></>);
       click(button('Process'));
       await flush();
       expect(itemRequests()).toEqual([`${ITEM_URL}GONE`]);
@@ -1832,7 +1833,7 @@ describe('the ways into the panel (§3.5)', () => {
     select([scene('S2B_A'), scene('S2B_B')]);
     const tile: DownloadedInfo = { datasetId: 'sentinel-2-c1-l2a', tileUrl: 'u', bounds: [10, 50, 11, 51], asset: 'visual', minZoom: 8, maxZoom: 14 };
     useAppStore.setState({ focusMode: true, cropToAoi: true, viewAoi: useAppStore.getState().aoi, downloaded: { S2B_B: tile }, selectedIds: ['S2B_A', 'S2B_B'] });
-    mount(<ViewerControls />);
+    mount(<><ViewerControls /><ViewActions /></>);
     click(button('Process'));
     await flush();
     expect(useAppStore.getState().selectedIds).toEqual(['S2B_B']);
@@ -1849,7 +1850,7 @@ describe('the ways into the panel (§3.5)', () => {
     select([scene('S2B_A')], 'catalog');
     const tile: DownloadedInfo = { datasetId: 'sentinel-2-c1-l2a', tileUrl: 'u', bounds: [10, 50, 11, 51], asset: 'visual', minZoom: 8, maxZoom: 14 };
     useAppStore.setState({ focusMode: true, downloaded: { S2B_A: tile } });
-    mount(<ViewerControls />);
+    mount(<><ViewerControls /><ViewActions /></>);
     expect(button('Process').disabled).toBe(true);
   });
 });

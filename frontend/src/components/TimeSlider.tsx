@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 
 import { stepLabel, runPlayback, STEP_LATE_AFTER_MS } from '../playback';
 import { groupIsProvisional, PROVISIONAL_TIP } from '../provisional';
@@ -51,8 +51,6 @@ export default function TimeSlider() {
 
   if (groups.length === 0) return null;
 
-  // groups are newest-first; show oldest→newest left→right.
-  const sliderValue = groups.length - 1 - activeGroupIndex;
   // A step is named by the date of its pass, never by the scene (Otto, 30.10.2026). Playing, the pass on the map names
   // the step, and the slider is ahead of it while the next one loads.
   const name = (index: number) => stepLabel(groups[index]);
@@ -61,84 +59,100 @@ export default function TimeSlider() {
   const anyProvisional = groups.some(groupIsProvisional);
   const loading = behind && late;
 
-  // The row of dates (NM4-66, Otto, 31.10.2026): the first, the one before, the one shown, the one after, the last; the
-  // arrows between the one shown and its neighbours go a step. A date that is already named by a neighbour is not named
-  // twice; the place stays, so nothing moves. Steps run oldest to newest from the left, `groups` newest first.
+  // Steps run oldest to newest from the left, `groups` newest first: the place of a group on the slider is counted from the oldest.
   const shown = playing && shownGroupIndex !== null ? shownGroupIndex : activeGroupIndex;
-  const older = shown + 1 < groups.length ? shown + 1 : null;
-  const newer = shown > 0 ? shown - 1 : null;
-  const showFirst = older !== null && older < groups.length - 1;
-  const showLast = newer !== null && newer > 0;
+  const placeOf = (index: number) => groups.length - 1 - index;
   // By hand, a step ends the playing, as every other click on the steps does (NM4-18).
-  const go = (index: number) => {
+  const go = (place: number) => {
     setPlaying(false);
-    setActiveGroupIndex(index);
+    setActiveGroupIndex(placeOf(place));
   };
-  const near = (index: number | null, className: string) => (
-    <span className={`time-near ${className}${index === null ? ' gone' : ''}`} aria-hidden={index === null || undefined}>
-      {index === null ? '' : name(index)}
-    </span>
-  );
-  // The buttons of the stepper in the view of an image (`ViewerControls`): the same icon button with the same chevron.
-  const arrow = (index: number | null, label: string, direction: 'left' | 'right') =>
-    index === null ? (
-      <span className="icon-btn gone" aria-hidden="true" />
-    ) : (
-      <button type="button" className="icon-btn" data-tip-level="advanced" data-tip={`${label}: ${name(index)}`} aria-label={label} onClick={() => go(index)}>
-        {direction === 'left' ? <ChevronLeftIcon /> : <ChevronRightIcon />}
-      </button>
-    );
+  const mark = anyProvisional ? (
+    groupIsProvisional(groups[shown]) ? <Tip tone="warn" text={PROVISIONAL_TIP} /> : <span className="time-mark-room" aria-hidden="true" />
+  ) : null;
 
   return (
     <div className="time-slider">
-      <div className="time-dates">
-        <span className={`time-end first${showFirst ? '' : ' gone'}`} data-tip-level="advanced" data-tip="First time step" aria-hidden={!showFirst || undefined}>
-          {showFirst ? name(groups.length - 1) : ''}
-        </span>
-        {near(older, 'before')}
-        {arrow(older, 'Previous time step', 'left')}
-        <strong>
-          {name(shown)}
-          {anyProvisional &&
-            (groupIsProvisional(groups[shown]) ? (
-              <Tip tone="warn" text={PROVISIONAL_TIP} />
-            ) : (
-              <span className="time-mark-room" aria-hidden="true" />
-            ))}
-        </strong>
-        {arrow(newer, 'Next time step', 'right')}
-        {near(newer, 'after')}
-        <span className={`time-end last${showLast ? '' : ' gone'}`} data-tip-level="advanced" data-tip="Last time step" aria-hidden={!showLast || undefined}>
-          {showLast ? name(0) : ''}
-        </span>
-      </div>
-      <div className="time-controls">
-        <button
-          type="button"
-          className="icon-btn"
-          onClick={() => {
-            // Playing shows the steps on the map: with the results hidden, "Play" shows them again (Otto, 30.10.2026).
-            if (!playing && !resultsOnMap) toggleResultsOnMap();
-            setPlaying(!playing);
-          }}
-          aria-label={playing ? 'Pause' : 'Play'}
-          disabled={groups.length < 2}
-        >
-          {playing ? <PauseIcon /> : <PlayIcon />}
-        </button>
-        <input
-          type="range"
-          min={0}
-          max={groups.length - 1}
-          step={1}
-          value={sliderValue}
-          onChange={(e) => setActiveGroupIndex(groups.length - 1 - Number(e.target.value))}
-          aria-label="Timeline (mosaic groups)"
-        />
-        <span className="time-count" data-tip-level="advanced" data-tip={loading ? 'Waiting for the next time step to load; the image stays until it has' : undefined}>
-          {loading ? 'Loading…' : `${activeGroupIndex + 1} / ${groups.length}`}
-        </span>
-      </div>
+      <TimeDates count={groups.length} at={placeOf(shown)} name={(place) => name(placeOf(place))} go={go} mark={mark} />
+      <TimeControls
+        count={groups.length}
+        at={placeOf(activeGroupIndex)}
+        playing={playing}
+        onPlay={() => {
+          // Playing shows the steps on the map: with the results hidden, "Play" shows them again (Otto, 30.10.2026).
+          if (!playing && !resultsOnMap) toggleResultsOnMap();
+          setPlaying(!playing);
+        }}
+        onSlide={(place) => setActiveGroupIndex(placeOf(place))}
+        rangeLabel="Timeline (mosaic groups)"
+        countText={loading ? 'Loading…' : undefined}
+        countTip={loading ? 'Waiting for the next time step to load; the image stays until it has' : undefined}
+      />
+    </div>
+  );
+}
+
+// The row of dates (NM4-66, Otto, 31.10.2026): the first, the one before, the one shown, the one after, the last; the arrows between the
+// one shown and its neighbours go a step. A date that is already named by a neighbour is not named twice; the place stays, so nothing
+// moves. Places count from the oldest, on the left. The timeline of the results and the one of the images of a view (`ViewSteps`).
+export function TimeDates({ count, at, name, go, mark }: { count: number; at: number; name: (place: number) => string; go: (place: number) => void; mark?: ReactNode }) {
+  const before = at > 0 ? at - 1 : null;
+  const after = at < count - 1 ? at + 1 : null;
+  const showFirst = before !== null && before > 0;
+  const showLast = after !== null && after < count - 1;
+  const near = (place: number | null, className: string) => (
+    <span className={`time-near ${className}${place === null ? ' gone' : ''}`} aria-hidden={place === null || undefined}>
+      {place === null ? '' : name(place)}
+    </span>
+  );
+  const arrow = (place: number | null, label: string, direction: 'left' | 'right') =>
+    place === null ? (
+      <span className="icon-btn gone" aria-hidden="true" />
+    ) : (
+      <button type="button" className="icon-btn" data-tip-level="advanced" data-tip={`${label}: ${name(place)}`} aria-label={label} onClick={() => go(place)}>
+        {direction === 'left' ? <ChevronLeftIcon /> : <ChevronRightIcon />}
+      </button>
+    );
+  return (
+    <div className="time-dates">
+      <span className={`time-end first${showFirst ? '' : ' gone'}`} data-tip-level="advanced" data-tip="First time step" aria-hidden={!showFirst || undefined}>
+        {showFirst ? name(0) : ''}
+      </span>
+      {near(before, 'before')}
+      {arrow(before, 'Previous time step', 'left')}
+      <strong>
+        {name(at)}
+        {mark}
+      </strong>
+      {arrow(after, 'Next time step', 'right')}
+      {near(after, 'after')}
+      <span className={`time-end last${showLast ? '' : ' gone'}`} data-tip-level="advanced" data-tip="Last time step" aria-hidden={!showLast || undefined}>
+        {showLast ? name(count - 1) : ''}
+      </span>
+    </div>
+  );
+}
+
+// Play, the slider and "2 / 5" under the dates: places count from the oldest, the count from the newest as the results list them.
+export function TimeControls({ count, at, playing, onPlay, onSlide, rangeLabel, countText, countTip }: {
+  count: number;
+  at: number;
+  playing: boolean;
+  onPlay: () => void;
+  onSlide: (place: number) => void;
+  rangeLabel: string;
+  countText?: string;
+  countTip?: string;
+}) {
+  return (
+    <div className="time-controls">
+      <button type="button" className="icon-btn" onClick={onPlay} aria-label={playing ? 'Pause' : 'Play'} disabled={count < 2}>
+        {playing ? <PauseIcon /> : <PlayIcon />}
+      </button>
+      <input type="range" min={0} max={count - 1} step={1} value={at} onChange={(e) => onSlide(Number(e.target.value))} aria-label={rangeLabel} />
+      <span className="time-count" data-tip-level="advanced" data-tip={countTip}>
+        {countText ?? `${count - at} / ${count}`}
+      </span>
     </div>
   );
 }

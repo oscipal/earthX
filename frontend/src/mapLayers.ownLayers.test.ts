@@ -3,6 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 
+import { AOI_CORE, AOI_CORE_PAINT, AOI_EDGE, AOI_EDGE_PAINT } from './aoiLine';
 import { ensureBaseLayers, hasOwnLayers } from './mapLayers';
 import { liveMap } from './fixtures/liveMap';
 
@@ -27,5 +28,30 @@ describe('hasOwnLayers', () => {
     const { map } = liveMap([]);
     map.addSource('bm-satellite', { type: 'raster' });
     expect(hasOwnLayers(map as never)).toBe(false);
+  });
+});
+
+// UI-13 point 10, F11 = 1: the line of the AOI is a dark edge under a cyan core, both solid.
+describe('the line of the AOI', () => {
+  it('is an edge right under the core, over the fill and under the point', () => {
+    const { map, stack, layers } = liveMap([]);
+    ensureBaseLayers(map as never);
+    const at = (id: string) => stack.indexOf(id);
+    expect(at('aoi-fill')).toBeLessThan(at('aoi-edge'));
+    expect(at('aoi-edge') + 1).toBe(at('aoi-line'));
+    expect(at('aoi-line')).toBeLessThan(at('aoi-point'));
+    expect(layers.get('aoi-edge')!.paint).toEqual(AOI_EDGE_PAINT);
+    expect(layers.get('aoi-line')!.paint).toEqual(AOI_CORE_PAINT);
+    for (const id of ['aoi-edge', 'aoi-line']) {
+      expect(layers.get(id)!.paint).not.toHaveProperty('line-dasharray');
+      expect(layers.get(id)!.layout).toMatchObject({ 'line-join': 'round' });
+    }
+  });
+
+  it('gives the point the core in the middle and the edge round it', () => {
+    const { map, layers } = liveMap([]);
+    ensureBaseLayers(map as never);
+    expect(layers.get('aoi-point')!.paint).toMatchObject({ 'circle-color': AOI_CORE, 'circle-stroke-color': AOI_EDGE, 'circle-stroke-width': 2 });
+    expect(layers.get('aoi-fill')!.paint).toMatchObject({ 'fill-color': AOI_CORE, 'fill-opacity': 0.06 });
   });
 });

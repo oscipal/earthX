@@ -27,7 +27,7 @@ Alle Schritte vom ersten Konto bis zum Aufheben der Zugangssperre in einer Reihe
 | V4 | **Preis, Modell, Ubuntu:** AX42-1 in FSN1 im Konfigurator (O-K4); Ubuntu 24.04 gegen 26.04 neu prüfen (J4, M6-05 S4) | Preis P vom 30.11.2026; J4 offen | vor der Bestellung | Log-Zeile mit dem Ergebnis; bei 26.04 Zeile `IMAGE` in M6-05 §2.3 anpassen und `setup.sh` vorher in einem 26.04-Container prüfen |
 | V5 | **O3, Lebenszyklus mit Präfix** am echten Bucket (M6-03 §4.3, Schritte 1–4) | erwartet erfüllt, nicht geprüft | vor der Bestellung (G4 = 1) | F17 neu entscheiden (`S3_LIFECYCLE_CHECK=off` oder anderer S3), keine Bestellung |
 | V6 | **Freigabe der Anzeige auf dem Server:** Wer gibt Anzeige-Blöcke frei, die ein Harvest-Lauf des Servers prüft? Empfehlung: **nach Regeln wie lokal** (`adr/0039` Nachtrag 28.11.2026: `display_rules.yaml`, Freigabedatei mit `decided_by: rules` im Lauf-PR, den die App nach grünen Pflicht-Checks mergt) | **offen** (G6 = 1) | **vor H8** (P6.6) | S8 bleibt leer, kein Harvest-Lauf vom Server |
-| V7 | **Takt je Adresse in `gateway`** (A13 F13, Log 03.12.2026): Nach dem ersten Lauf mit A13 entscheidet Otto, ob `gateway` je aufgelöster Adresse taktet (eigene Aufgabe) | offen | **vor H8** (P6.6) | wie V6 |
+| V7 | **Takt je Adresse in `gateway`** (A13 F13, Log 03.12.2026): Nach dem ersten Lauf mit A13 entscheidet Otto, ob `gateway` je aufgelöster Adresse taktet (eigene Aufgabe) | gebaut (PR 1 und PR 2 QS-1b); offen bis zur Zählung nach dem nächsten Harvest | **vor H8** (P6.6) | wie V6 |
 | V8 | **M6-10 PR 2 in `main`** (Check „Harvest data paths“ und sein Skript) | erfüllt (#506 gemergt) | vor P6.3 | — |
 | V9 | **Anwalt gibt Pflichtenliste und Texte frei** (M6-12 §5 R1–R14; §7 G1–G4: Vertreter in der EU, AV-Verträge, Esri) | offen | vor P7 | Sperre bleibt; M6-13b nimmt mit aktiver Sperre ab (G7 = 1) |
 | V10 | **M6-12 Teil B gebaut:** Seiten `/legal`, `/privacy`, `/terms`, `/source`, Grenzen je IP, Links im App-Rahmen (M6-12 §6.1, §6.5) | nicht gebaut | vor P7 | wie V9 |
@@ -186,7 +186,15 @@ Nach P5, vor M6-17b live (`EARTHX_ACCESS=accounts`). Bis dahin läuft Keycloak h
 | P8.8 | **Wächter:** `sudo -u earthx earthx-watch --dry-run` | SSH-Admin | `ok mail: the firewall allows … address(es) of the relay and … resolver(s)`, kein Befund zu `auth` | §13 | 5 min | `docs/betrieb.md` §13 |
 | P8.9 | **Notfallpaket 4** (mit S18–S20), prüfen | SSH-Admin, PC | wie P3.11 | — | 30 min | §9.4 |
 
-S21 und S22 (Client-Secrets) setzt M6-17b mit eigenen Schritten.
+**Nachtrag 08.12.2026 (M6-17b, Plan `docs/plans/m6/m6-17b-konten-backend.md` §6):** Konten in `api`. S24 legt §9.2 schon vor dem ersten Deploy mit M6-17b an (sonst bricht `check-secrets.sh` ab); die Schritte hier schalten die Konten ein. Befehle: `docs/betrieb.md` §4.3.
+
+| # | Schritt | Wo | Erwartet | Rückweg | Dauer | Quelle |
+|---|---|---|---|---|---|---|
+| P8.10 | **Client-Secrets:** Admin-Konsole (Tunnel) → Clients `earthx-api` → *Credentials → Regenerate*, Wert über die verdeckte Eingabe in `auth/client_secret` (S21); ebenso `earthx-admin-api` nach `auth/service_secret` (S22); `check-secrets.sh` | Browser (Tunnel), Secrets-Shell | `ok auth/client_secret: form`, `ok auth/service_secret: form`, kein `FAIL` | Dateien leeren | 15 min | `docs/betrieb.md` §9.2, §9.3 |
+| P8.11 | **Realm-Schritte von M6-17b** mit `kcadm` (Mapper `earthx_roles`, Ereignisse `UPDATE_EMAIL` 7 Tage ohne Listener, Rolle `view-events` des Dienstkontos, neue Blacklist) | SSH-earthx | die letzte Abfrage wie in §4.3 erwartet | Felder zurücksetzen wie im Realm vor M6-17b | 15 min | `docs/betrieb.md` §4.3 |
+| P8.12 | **Eigenes Konto:** in der Admin-Konsole Konto mit E-Mail anlegen, Pflichtaktionen Passwort und Passkey oder TOTP, Realm-Rolle `operator`; die `sub` in `EARTHX_ACCOUNTS` und `EARTHX_OPERATORS` in `compose.env`; optional `EARTHX_IDENTITY_SMTP_USER` mit S25 (eigener Zugang am Relay, I15); `check-secrets.sh` | Browser (Tunnel), Secrets-Shell | kein `FAIL`; `settings: EARTHX_ACCOUNTS form` | Konto löschen, Listen leeren | 20 min | §4.3 |
+| P8.13 | **Stufe `accounts`:** `EARTHX_ACCESS=accounts`, Release; Probe: `GET /account` mit Basic Auth `401`, Anmelden über `/account/login`, `GET /account` `200` mit Rolle `operator`, Abmelden (`POST /account/logout`); mit M6-17b PR 2 ein Job ohne Basic Auth | Browser, Deploy | wie beschrieben; `journalctl -t earthx-auth-egress` ohne Befund | `EARTHX_ACCESS=locked`, Release | 20 min | Plan M6-17b §6; nur nach den Pflichten aus §4.2 (Image per Digest, Update-Weg, Frist 7 Tage) |
+| P8.14 | **Notfallpaket 5** (mit S21, S22, S24, S25), prüfen | SSH-Admin, PC | wie P3.11 | — | 30 min | §9.4 |
 
 ## 3. Offene Prüfpunkte am Server
 

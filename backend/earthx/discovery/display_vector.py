@@ -23,6 +23,7 @@ from __future__ import annotations
 import asyncio
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import nullcontext
 from datetime import datetime
 
 import psycopg
@@ -31,6 +32,7 @@ from earthx.catalog.display_checks import DueBlock
 from earthx.catalog.display_imports import TRANSIENT_IMPORT, ImportRow, request_import, take_import
 from earthx.catalog.display_profiles import DisplayProfile
 from earthx.catalog.display_tiles import Bounds
+from earthx.discovery.display_addresses import Hold
 from earthx.discovery.display_check import BlockCheck, Verdict
 from earthx.discovery.display_fetch import Fetch, Unanswered
 from earthx.discovery.display_probe import Draft, Note, probe_vector_file
@@ -119,22 +121,22 @@ def vector_verdict(block: DueBlock, found: Draft | Note, row: ImportRow | None) 
 #: The notes of a ``HEAD`` that are no answer of the file (the gateway's own codes, as for a map image); the raster step
 #: reads them the same.
 UNANSWERED = frozenset(
-    {"unreachable", "timeout", "host_resting", "robots", "misdirected", "tls", "transport", "probe_error", "gateway",
+    {"unreachable", "timeout", "host_resting", "address_busy", "robots", "misdirected", "tls", "transport", "probe_error", "gateway",
      "http_429", "http_500", "http_502", "http_503", "http_504"}
 )
 
 
 async def head_vectors(
     blocks: Sequence[DueBlock], profile: DisplayProfile, fetch: Fetch, *, deadline: float, clock: Callable[[], float],
-    crawl_delay: Callable[[str], float], max_crawl_delay: float, parallel: int,
+    crawl_delay: Callable[[str], float], max_crawl_delay: float, parallel: int, hold: Hold | None = None,
 ) -> dict[str, Draft | Note]:
     """The ``HEAD`` of each block's file, as the probe of a new entry asks it; a host that asks for a long Crawl-delay is
-    a note (A3 F11)."""
+    a note (A3 F11). ``hold``: the block's place on its host's address, taken before one of the ``parallel`` places."""
     found: dict[str, Draft | Note] = {}
     limit = asyncio.Semaphore(parallel)
 
     async def one(block: DueBlock) -> None:
-        async with limit:
+        async with hold(block.host) if hold is not None else nullcontext(), limit:
             if clock() >= deadline:
                 return
             try:

@@ -134,7 +134,7 @@ async function run(browser, { theme, viewport }) {
   await page.waitForSelector('.time-slider');
   const x = Math.round(win.width * 0.6);
   // High enough to stay clear of the bars of a view, which cover the middle of a narrow window.
-  const y = Math.round(win.height * 0.18);
+  let y = Math.round(win.height * 0.18);
   const settle = async (want) => {
     let c = [0, 0, 0];
     for (let t = 0; t < 6000; t += 100) {
@@ -223,6 +223,18 @@ async function run(browser, { theme, viewport }) {
     // The bar of the selection stands above the settings sheet of a view and, in a narrow window, over the probe: it is not what is looked at.
     useAppStore.getState().closeSelectionBlock();
   });
+  // In a view the panel at the bottom has no x (UI-13 F6, Otto 09.12.2026): in a narrow window the buttons of the scene ticked beside the
+  // view stand over the probe. The sheet of the settings is folded down, and the probe goes to the first place below them that is map.
+  if (viewport === 'narrow') {
+    await page.getByRole('button', { name: 'Fold the settings down' }).click();
+    await page.waitForTimeout(300);
+    const free = await page.evaluate(([px, from]) => {
+      for (let py = from; py < innerHeight - 60; py += 10) if (document.elementFromPoint(px, py)?.classList.contains('maplibregl-canvas')) return py + 5;
+      return null;
+    }, [x, y]);
+    if (free === null) problems.push('a view open: no place of the map is free of panels');
+    else y = free;
+  }
   await expectColour('a view open: the open group over the ticked scene of another group', COLOURS[0]);
   await page.screenshot({ path: path.join(OUT, `view ${name}.png`) });
   await context.close();

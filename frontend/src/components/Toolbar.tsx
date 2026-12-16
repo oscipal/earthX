@@ -13,8 +13,6 @@ const TOOLS: { mode: ToolMode; label: string; hint: string; icon: ReactNode }[] 
 export default function Toolbar() {
   const toolMode = useAppStore((s) => s.toolMode);
   const setToolMode = useAppStore((s) => s.setToolMode);
-  const aoi = useAppStore((s) => s.aoi);
-  const clearAoi = useAppStore((s) => s.clearAoi);
 
   return (
     <div className="toolbar" role="group" aria-label="Area of interest tools">
@@ -31,20 +29,30 @@ export default function Toolbar() {
           <span>{t.label}</span>
         </button>
       ))}
-      <button
-        type="button"
-        className="btn tool-wide"
-        data-tip-level="advanced" data-tip={aoi ? 'Clear the AOI' : 'No AOI to clear'}
-        aria-label="Clear AOI"
-        disabled={!aoi}
-        onClick={() => {
-          clearAoi();
-          setToolMode('none');
-        }}
-      >
-        <TrashIcon />
-        <span>Clear AOI</span>
-      </button>
     </div>
+  );
+}
+
+// "Clear AOI" stands in the row of "Upload AOI" and "Last AOI" (UI-13, F1 = 1).
+export function ClearAoiButton() {
+  const setToolMode = useAppStore((s) => s.setToolMode);
+  const aoi = useAppStore((s) => s.aoi);
+  const clearAoi = useAppStore((s) => s.clearAoi);
+  return (
+    <button
+      type="button"
+      className="btn"
+      data-tip-level="advanced" data-tip={aoi ? 'Clear the AOI' : 'No AOI to clear'}
+      aria-label="Clear AOI"
+      disabled={!aoi}
+      onClick={() => {
+        clearAoi();
+        setToolMode('none');
+      }}
+    >
+      <span>
+        <TrashIcon size={14} lead />Clear AOI
+      </span>
+    </button>
   );
 }
