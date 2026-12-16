@@ -411,8 +411,68 @@ forbidden_modules =
 ; module importing `botocore` — `earthx.objectstore` included — still breaks it.
 ; The endpoint comes only from the configuration (earthx/objectstore/config.py).
 ; `botocore` through `urllib3` and the other S3 clients joined the list with it.
+; M6-17b (KLAERUNGEN B8, I14; adr/0043 §7.1): `api` exchanges the code of a login and calls the Admin API of the IdP
+; at its internal address, through `earthx.identity.idp_client` alone. Again one import, not one module; the contract
+; `identity-http-only-to-idp` below says the same for `identity` with its own list.
 ignore_imports =
     earthx.objectstore.client -> botocore
+    earthx.identity.idp_client -> httpx
+
+[importlinter:contract:identity-http-only-to-idp]
+name = identity reaches the IdP through idp_client alone (KLAERUNGEN B8, I14; M6-17b)
+type = forbidden
+; The one HTTP client of `identity` is `idp_client`, and it takes paths below the internal address of the IdP only.
+; Every other file of `identity` may import no client; `idp_client` itself only `httpx`. Direct imports, like
+; `http-only-in-gateway`, whose list this repeats.
+allow_indirect_imports = True
+source_modules =
+    earthx.identity
+forbidden_modules =
+    httpx
+    httpx2
+    requests
+    urllib
+    pystac_client
+    aiohttp
+    boto3
+    obstore
+    botocore
+    urllib3
+    s3transfer
+    aiobotocore
+    aioboto3
+    minio
+    huggingface_hub
+ignore_imports =
+    earthx.identity.idp_client -> httpx
+
+[importlinter:contract:smtp-only-in-identity-mailer]
+name = mail leaves only through identity.mailer, to the SMTP relay (KLAERUNGEN B8, I15; M6-17b)
+type = forbidden
+; I15 (Otto, 08.12.2026, A8 = 1): `identity` alone sends mail, to the relay on port 587 with an account of its own and
+; two fixed templates. `smtplib` is the way; `earthx.identity.mailer` is its one importer, every other module of the
+; package (the root modules too) may not import it. Direct imports, like the contracts above.
+allow_indirect_imports = True
+source_modules =
+    earthx.logging
+    earthx.public_name
+    earthx.gateway
+    earthx.catalog
+    earthx.adapters
+    earthx.readers
+    earthx.access
+    earthx.processing
+    earthx.jobs
+    earthx.discovery
+    earthx.identity
+    earthx.api
+    earthx.datasets
+    earthx.objectstore
+    earthx.runner
+forbidden_modules =
+    smtplib
+ignore_imports =
+    earthx.identity.mailer -> smtplib
 
 [importlinter:contract:h5py-only-in-discovery]
 name = h5py lives only in discovery (adr/0029 F1, §8a.4)
