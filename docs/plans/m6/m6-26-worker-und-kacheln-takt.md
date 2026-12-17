@@ -657,6 +657,12 @@ Erwartet: `takte.txt` mit einem Absatz je Lauf, Exit-Code 0. Auf Sentinel-2 (S3,
 - **4:** Der Takt-Anteil der Schätzung zählt gegen das Tageskontingent des Kontos.
 - **Prüflauf `m6-26-takte`** (§6c): macht Otto nach dem Merge von PR 1 mit dem `worker` von `main`.
 
+**Antworten zu #572 (PR 2), 17.12.2026:**
+- **1 = 1:** Ungenutzte Takte beim Wechsel von Adresse und Host bleiben, beobachtet mit `source turns`.
+- **2 = 1:** Die doppelte Log-Zeile `dns` und die mögliche andere Adresse bei DNS mit Round-Robin bleiben so.
+- Beide Punkte kommen als Beobachtungspunkte auf die Merkliste des M6-Chats; eine Folgeaufgabe gibt es jetzt nicht.
+- Der wacklige Test `test_boundary_build.py::test_a_second_build_at_the_same_time_ends_before_it_reads` stammt aus A21a (#565) und geht an den A-Chat, nicht in PR 2. Die Größe von PR 2 über dem Richtwert ist in Ordnung.
+
 ## 8. Folgen (nicht in dieser Aufgabe)
 
 | Punkt | Wofür |
@@ -688,6 +694,7 @@ Erwartet: `takte.txt` mit einem Absatz je Lauf, Exit-Code 0. Auf Sentinel-2 (S3,
 | 2026-12-17 | M6-26 Antworten Otto zu #567: F1–F8 = 1; Auflage zu F3: kein Lauf scheitert am Takt (Frist wächst um Wartezeit über der Schätzung, höchstens 4 × `max_seconds`); Herkunft der Abstände in `hosts.yaml` geklärt (§3a: eigene Vorsicht, FSDI 1 s aus dem Blättern der STAC-API in M5-08, BEV „wie die FSDI“ in M5-09); neue Frage F9 (FSDI 0,25 s wie `adr/0032` F4, BEV 0,5 s); Bau erst nach M6-30 PR 2 | F1–F8 fest, F9 offen | dieser Plan |
 | 2026-12-17 | M6-26 Fassung 3: Prüflauf `m6-26-auftraege` (Otto): 2 Läufe in 180 Tagen, beide S3; FSDI und BEV bleiben Schätzung. Befund: ein Lauf mit 13 192 s Wanduhr bei 600 s Grenze, Ende `unknown`; nach dem Code weder verwaist noch spät verbucht (das schriebe `lease_lost`), wahrscheinlich liefen Wanduhr (Postgres) und monotone Uhr (Grenze) auseinander, etwa durch Ruhe des Rechners; der Herzschlag verlängert eine abgelaufene Lease; `slot_seconds` belastet das Konto mit der Wanduhr. Eigener Befund, nicht M6-26; nur die Uhr der Frist kommt in PR 1. Prüfblock `m6-26-langlaeufer`; Frage F10 | Befund, F10 offen | dieser Plan |
 | 2026-12-17 | M6-26 Antworten Otto zu Fassung 3: F9 = 1 vorläufig (FSDI 0,25 s, BEV 0,5 s, Kommentar „vorläufig, Anfrage offen“ in `hosts.yaml`, Otto fragt bei swisstopo und BEV nach); F10 = eigene Aufgabe M6-36 vor PR 1; PR 1 startet erst, wenn #566 und M6-36 gemergt sind | fest (F9 vorläufig) | dieser Plan |
+| 2026-12-17 | M6-26 Antworten Otto zu #572: Frage 1 = 1 (ungenutzte Takte im Wechsel bleiben, Beobachtung mit `source turns`), Frage 2 = 1 (doppelte Zeile `dns`, Round-Robin bleiben); beides Beobachtungspunkte auf der Merkliste des M6-Chats, keine Folgeaufgabe; wackliger Test der Grenzen an den A-Chat; Größe ok | fest | dieser Plan §7a |
 | 2026-12-17 | M6-26 Prüflauf `m6-26-takte` (Otto, 20:27, Block aus #572): 1 Lauf auf `data.geo.admin.ch`, 8 s, 5 Takte, 28 Anfragen, 4 s gewartet; Block repariert und Takt belegt; Kalibrierung der Schätzung bleibt Folge | Beleg | dieser Plan §6c |
 | 2026-12-17 | M6-26 PR 2 gebaut (#572): Anzeige-Aufträge mit Takt der Adresse (Hosts ohne Zeile, nicht in `address_separate`) und `Crawl-delay` über alle Instanzen (mit der Abrechnung, höchstens 30 s); Kinder von Pyramidenbau und Kopien schicken die Fehlerart; Kachelroute gruppiert (heute ohne Wirkung), zweite Szene nimmt alle Plätze auf einmal, Filter mit Adresse; Block `m6-26-takte` repariert | gebaut, Review offen | dieser Plan, Takt je Adresse §12, `adr/0039` §8.4, M6-11 §9 |
 | 2026-12-17 | M6-26 Antworten Otto zu #571 (PR 1), Fragen 1–4 = Empfehlung: Fehlerart der Pyramiden- und Anzeige-Kinder in PR 2; Zarr-Wiederholungen bleiben in einem Takt, beobachtet mit `source turns`; `source_timeout` bleibt; Takt-Anteil zählt gegen das Kontingent. `m6-26-takte` nach dem Merge mit dem `worker` von `main` | fest | dieser Plan |
