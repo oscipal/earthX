@@ -180,6 +180,12 @@ Kennung aus dem Cookie, Fristen, `auth_time`, `sid` des IdP), Login-Vorgang (10 
 (nur Hashes) und die Buchung der Mails nach I15. Keine E-Mail, kein Name, keine IP. Die Rolle legt die Migration nur an,
 wo sie fehlt; Anmeldung und Passwort gibt ihr `deploy/identity/db.sh` beim Release.
 
+`053_boundary.sql` — die Grenzsätze der Statistik-Karte (A21a, `docs/plans/anzeige/a21-statistik-auf-der-karte.md`
+§4.2): `earthx_boundary_set`, je Satz (Land und Ebene) und Stand die abgeleitete Kopie aus `backend/catalog/boundaries.yaml`
+mit dem Zustand des Baus (`pending`, `built`, `failed`, Hash der gelesenen Datei, Zahlen), und `earthx_boundary_key`,
+je gebautem Satz die Schlüssel mit Name, Fläche in km², Rahmen und Punkt für die Beschriftung. Keine Geometrie in
+Postgres; Kacheln und `keys.json` liegen im Objektspeicher unter `reference/boundaries/`.
+
 Die Buchführungstabelle `earthx_migrations` gehört nicht hierher, sondern dem Läufer
 (`earthx/catalog/schema.py`) und wird von ihm angelegt. Sonst müsste jedes
 Migrationsverzeichnis sie erneut mitbringen.
