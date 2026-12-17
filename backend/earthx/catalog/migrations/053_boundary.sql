@@ -5,7 +5,10 @@
 -- its build. The worker builds a `pending` row: it fetches the file through `gateway`, checks its SHA-256, writes tiles
 -- and keys to `reference/boundaries/<set_id>/<stand>/` and closes the row as `built` with its numbers, or as `failed`
 -- with a code (`reason`). `sha256` is the hash in Git, `built_sha256` the hash of the file the build read; without a
--- hash in Git the first build reports it (`pinned`). `source` is read by the worker and never logged (B8).
+-- hash in Git (question F13 of the plan, open) the first build reports it (`pinned`). `source` is read by the worker
+-- and never logged (B8). `written_at` is the generation of the row: set when `catalog-load` inserts it, also when it
+-- writes a changed set anew; the build closes only the row of the generation it read, so a build that ran while its set
+-- changed writes nothing.
 --
 -- `earthx_boundary_key`: per built set and stand its keys with name, area (EPSG:3035, km²), extent and a point for a
 -- label (plan §4.2): the table check matches keys here without the object store, the search sets the area of a block
@@ -45,6 +48,7 @@ CREATE TABLE public.earthx_boundary_set (
     min_zoom           smallint         CHECK (min_zoom BETWEEN 0 AND 24),
     max_zoom           smallint         CHECK (max_zoom BETWEEN 0 AND 24),
     built_at           timestamptz,
+    written_at         timestamptz      NOT NULL DEFAULT clock_timestamp(),
     updated_at         timestamptz      NOT NULL DEFAULT now(),
     PRIMARY KEY (set_id, stand),
     CHECK (status <> 'failed' OR reason IS NOT NULL),
@@ -58,7 +62,7 @@ CREATE TABLE public.earthx_boundary_set (
     CHECK (south <= north),
     CHECK (west <= east),
     CHECK (min_zoom <= max_zoom),
-    CHECK (set_id LIKE lower(country) || '-%')
+    CHECK (set_id = lower(country) || '-' || level)
 );
 
 CREATE TABLE public.earthx_boundary_key (

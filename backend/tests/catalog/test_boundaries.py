@@ -99,6 +99,7 @@ def test_an_unquoted_date_is_a_stand_too(tmp_path: Path) -> None:
         (("sources", "DE_vg250"), VALID["sources"]["de-vg250"], "source id"),
         ((*_SOURCE, "country"), "AT", "country"),
         ((*_SOURCE, "country"), "CH", "country"),
+        ((*_SOURCE, "country"), {"DE": 1}, "country"),
         ((*_SOURCE, "extra"), 1, "the keys"),
         ((*_SOURCE, "licence"), "cc-by-nc-4.0", "class K1 or K2"),
         ((*_SOURCE, "licence"), "no-such-licence", "class K1 or K2"),
@@ -115,12 +116,15 @@ def test_an_unquoted_date_is_a_stand_too(tmp_path: Path) -> None:
         ((*_LEVEL, "where"), {"GF": True}, "where.GF"),
         ((*_LEVEL, "where"), {"G F": 4}, "where"),
         ((*_LEVEL, "where"), [4], "where"),
+        ((*_LEVEL, "where"), None, "where"),
         ((*_LEVEL, "area_km2"), 0, "area_km2"),
         ((*_LEVEL, "area_km2"), "357588", "area_km2"),
         ((*_LEVEL, "area_km2"), _DELETE, "the keys"),
         ((*_LEVEL, "colour"), "red", "the keys"),
         ((*_SOURCE, "stands", "31.12.2025"), {"url": "https://data.example.org/x.zip"}, "YYYY-MM-DD"),
         ((*_SOURCE, "stands", "2025-13-31"), {"url": "https://data.example.org/x.zip"}, "YYYY-MM-DD"),
+        ((*_SOURCE, "stands", "20251231"), {"url": "https://data.example.org/x.zip"}, "YYYY-MM-DD"),
+        ((*_SOURCE, "stands", "2025-12-\u0663\u0661"), {"url": "https://data.example.org/x.zip"}, "YYYY-MM-DD"),
         ((*_STAND, "url"), "http://data.example.org/vg250.zip", "https address"),
         ((*_STAND, "url"), "https://user@data.example.org/x.zip", "https address"),
         ((*_STAND, "url"), "file:///etc/passwd", "https address"),
@@ -137,6 +141,15 @@ def test_a_file_that_breaks_a_rule_is_refused_naming_the_place(tmp_path: Path, p
     with pytest.raises(EntryFileError, match="boundaries.yaml") as refused:
         read_boundaries(_write(tmp_path, _changed(path, value)), TERMS)
     assert where in str(refused.value)
+
+
+def test_a_date_written_twice_is_refused(tmp_path: Path) -> None:
+    path = _write(tmp_path, VALID)
+    text = path.read_text(encoding="utf-8")
+    path.write_text(text.replace("    '2025-12-31':", "    2022-12-31:\n      url: https://data.example.org/x.zip\n    '2025-12-31':"),
+                    encoding="utf-8")
+    with pytest.raises(EntryFileError, match="duplicate key"):
+        read_boundaries(path, TERMS)
 
 
 def test_two_sources_for_one_set_are_refused(tmp_path: Path) -> None:
@@ -164,6 +177,8 @@ def test_a_missing_file_is_an_error_of_the_registry(tmp_path: Path) -> None:
         ("ars", "0916200000000", None),
         ("ars", "09162a", None),
         ("ars", "", None),
+        ("ars", "\u0660\u0661", None),
+        ("bfs", "\u0662\u0666\u0661", None),
         ("bfs", "261", "CH-261"),
         ("bfs", "0261", "CH-261"),
         ("bfs", "261.0", "CH-261"),

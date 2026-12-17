@@ -1283,8 +1283,9 @@ der Sitzung wird keine Quelle abgerufen (`adr/0002`).
 `vg250_ebenen_1231` die Stichtage 31.12.2008 und 31.12.1998 hält und in welchem Format, zeigt nur sein Verzeichnis, das
 aus der Sitzung nicht erreichbar ist. GeoPackage gibt es erst seit 2022 [P, Kundeninformation]; ältere Jahre sind
 vermutlich nur Shape [A].
-1. Du schaust ins Verzeichnis des Archivs und nennst je Stand die Adresse (31.12.2008, 31.12.1998, dazu 2022, 2023,
-   2018 nach F15); gibt es sie nur als Shape, liest der Kern in PR 2 auch Shape-ZIPs (eine `.shp` je Ebene)
+1. Du schaust ins Verzeichnis des Archivs und nennst je Stand die Adresse; welche Stichtage das sind, hängt an F15
+   (nach ihrer Empfehlung 31.12.2008, 31.12.1997, 31.12.2022, 31.12.2023, 31.12.2018). Gibt es einen Stand nur als
+   Shape, liest der Kern in einem Nachtrag zu A21a auch Shape-ZIPs (eine `.shp` je Ebene); PR 2 liest nur GeoPackage
    **(Empfehlung)**
 2. für 2008 und 1998 VG-Hist: nur Kreise, Jahresscheiben 1945 bis heute, generalisiert, EPSG:5243, **CC BY 4.0**
    (eigene Einstufung durch dich, eigener Vermerk)
@@ -1312,8 +1313,8 @@ Recherche nicht; die Ausgabe 2027 (Stand 01.01.2027) ist laut Produktseite vom 1
 `OBJEKTART = 0` und `ICC = CH` für Gemeinden (ohne ungeteilte Seen, Kommunanzen und Ausland) ist abgeleitet [A].
 Bezirke fehlen, weil Kantone ohne Bezirke keine haben (`BEZIRKSNUMMER` leer, [P]); die Summe der Flächen träfe die
 Schweiz nicht.
-1. Du nennst die Adresse der Ausgabe 2027 als GeoPackage; der erste Lauf meldet die Layer, der Satz kommt in PR 2 bzw.
-   einem Nachtrag **(Empfehlung)**
+1. Du nennst die Adresse der Ausgabe 2027 als GeoPackage und die Namen ihrer Layer (etwa aus `ogrinfo` bei dir);
+   die Sätze der Schweiz kommen dann in einem Nachtrag mit Hash und Filter, geprüft wie DE **(Empfehlung)**
 2. Ausgabe 2026 (Stand 01.01.2026)
 3. CH erst mit A21c, wenn die Tabellen des BFS gemessen sind
 
@@ -1402,13 +1403,21 @@ Websuche am 16.12.2026; die Seiten selbst wurden nicht abgerufen (Stufe S).
 | Aufzählung aller Kacheln eines Archivs für die Prüfung | `readers/pmtiles.py` (`tiles`, `read`) |
 | Synthetische Grenzen: drei Gemeinden, gemeinsame Kante, Loch, Exklave (Schlüssel doppelt), Wasserteil mit `GF` 2 | `tests/fixtures/display/boundaries/` |
 
-Codes eines Satzes: `layer_missing`, `no_features`, `too_many`, `count_mismatch`, `key_invalid`, `key_conflict`,
-`invalid_tile`, `empty`, `area_mismatch`. Codes der Datei: `hash_mismatch`, `format_unknown`, `zip_none`, `zip_many`,
-`zip_unsafe`, `zip_invalid`, `zip_too_large`, `config_invalid` und die der Werkzeuge (`time_limit`, `memory_limit`).
+Codes eines Satzes: `layer_missing`, `field_missing`, `no_features`, `geometry_invalid`, `too_many`, `count_mismatch`,
+`key_invalid`, `key_conflict`, `invalid_tile`, `empty`, `area_mismatch`. Codes der Datei: `config_invalid` (vor dem
+Abruf: `job.json` ganz geprüft), `hash_mismatch`, `format_unknown`, `zip_none`, `zip_many`, `zip_unsafe`, `zip_invalid`,
+`zip_too_large` und die der Werkzeuge (`tool_missing`, `tool_failed`, `crs_unknown`, `format_error`, `time_limit`,
+`memory_limit`).
+
+**Bekannte Grenze der Prüfung:** Zahl und Fläche der Gebiete misst der Kern an den Teilen vor `tippecanoe`. Dass jeder
+Schlüssel auch in den Kacheln steht, prüft er nicht; die Kacheln prüft er nur auf Dekodierbarkeit, Layer und
+Polygone. Ein Abgleich der Schlüssel in den Kacheln der höchsten Zoomstufe wäre möglich, kostet aber das Dekodieren
+der Eigenschaften und bleibt offen.
 
 **Abweichung vom Schnitt:** Die Hülle im Worker (Bau aus `earthx_boundary_set`, Upload, Schlüssel schreiben) und das
 Schreiben der Kopie durch `catalog-load` kommen in PR 2, zusammen mit Route, Hosts und Probelauf, weil erst sie den
-Kern benutzen. PR 1 ist damit größer als 400 Zeilen (Tests und Fixtures eingerechnet).
+Kern benutzen. PR 1 ist trotzdem größer als 400 Zeilen: rund 850 Zeilen Code und Katalog (`boundaries.yaml`, Loader,
+Migration, Kern, Leser), rund 770 Zeilen Tests und Fixture und rund 150 Zeilen Doku.
 
 ### 15.2 Befund an der Dokumentation [P: gelesen; P\*: Produktseite über ein zusammenfassendes Abrufwerkzeug; S]
 

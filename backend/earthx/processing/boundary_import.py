@@ -1,8 +1,9 @@
 """The core of a boundary import of the statistics map (A21a, docs/plans/anzeige/a21-statistik-auf-der-karte.md §4).
 
 Runs in the child of the worker (B9): no database, no object store. ``job.json`` in the work directory names one file of
-one source and stand (``backend/catalog/boundaries.yaml``) and the sets cut from it, one per level; the caller hands in
-how to fetch the file (through ``gateway``, as the vector import does). What it leaves per set, in a folder of its id:
+one source and stand (``backend/catalog/boundaries.yaml``) and the sets cut from it, one per level with the area its
+areas must reach; all of it is checked before the file is fetched (``config_invalid``). The caller hands in how to fetch
+the file (through ``gateway``, as the vector import does). What it leaves per set, in a folder of its id:
 
 * ``tiles.pmtiles`` — the areas as vector tiles, layer :data:`LAYER`, only the properties ``key`` and ``name``, written
   by ``tippecanoe --detect-shared-borders`` from zoom 0 to :attr:`BoundaryLimits.max_zoom` (§4.3);
@@ -11,7 +12,9 @@ how to fetch the file (through ``gateway``, as the vector import does). What it 
 
 and ``result.json`` with the SHA-256 and size of the file and per set the numbers and the outcome of the check of §4.3:
 as many areas as the layer of the source holds, every tile decodable, the sum of the areas within
-:data:`AREA_TOLERANCE` of the country's area.
+:data:`AREA_TOLERANCE` of the country's area. A layer without a field the set names fails as ``field_missing``, a part
+without a usable geometry as ``geometry_invalid``. Known limit: the count and the areas are taken from the parts before
+``tippecanoe``; that every key is in the tiles is not checked (plan §15.1).
 
 **The hash first:** the file is hashed before anything reads it. A hash that differs from the one in Git ends the import
 as ``hash_mismatch``; without one in Git (a first run, question F13 of the plan) the hash is only reported.
@@ -31,6 +34,7 @@ from __future__ import annotations
 import csv
 import hashlib
 import json
+import math
 import re
 import time
 import zipfile
@@ -40,9 +44,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from earthx.catalog.boundaries import IDENTIFIER, KEY_FORMS, BoundarySource, load_boundaries, normal_key
-from earthx.catalog.licences import load_licences
-from earthx.catalog.sources import read_sources
+from earthx.catalog.boundaries import IDENTIFIER, KEY_FORMS, BoundarySource, normal_key
 from earthx.processing.vector_import import (
     ImportFailed,
     Tools,
@@ -75,6 +77,8 @@ AREA_TOLERANCE = 0.01
 #: The name of a set and of its folder (``de-district``).
 SET_ID = re.compile(r"^[a-z]{2}-[a-z_]{2,32}$")
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
+_JOB_KEYS = frozenset({"source", "sha256", "member", "sets"})
+_SET_KEYS = frozenset({"set", "key_form", "layer", "key_field", "name_field", "where", "area_km2"})
 _GPKG_MAGIC = b"SQLite format 3\x00"
 
 
@@ -135,7 +139,7 @@ def _geopackage(source: Path, workdir: Path, member: str | None, limits: Boundar
 
 
 def _quote(name: str) -> str:
-    if not IDENTIFIER.match(name):
+    if not isinstance(name, str) or not IDENTIFIER.match(name):
         raise ImportFailed("config_invalid")
     return '"' + name + '"'
 
@@ -186,9 +190,9 @@ def _rows(runner: _Runner, tools: Tools, workdir: Path, source: str, sql: str) -
         out.unlink(missing_ok=True)
 
 
-def _geometry_column(runner: _Runner, tools: Tools, workdir: Path, layer: str) -> str:
-    """The name of the geometry column of ``layer`` in the GeoPackage; the set fails as ``layer_missing`` where the
-    layer is not there or has no geometry."""
+def _layer_fields(runner: _Runner, tools: Tools, workdir: Path, layer: str) -> tuple[str, frozenset[str]]:
+    """The name of the geometry column of ``layer`` in the GeoPackage and the names of its fields, folded as SQLite
+    folds them; the set fails as ``layer_missing`` where the layer is not there or has no geometry."""
     out = workdir / ".info.json"
     try:
         runner.run([tools.ogrinfo, "-json", "-so", "-ro", "source.gpkg", layer], cwd=workdir, stdout=out)
@@ -199,13 +203,25 @@ def _geometry_column(runner: _Runner, tools: Tools, workdir: Path, layer: str) -
     try:
         info = json.loads(out.read_text(encoding="utf-8"))
         name = info["layers"][0]["geometryFields"][0]["name"]
+        fields = frozenset(str(field["name"]).casefold() for field in info["layers"][0].get("fields") or [])
     except (OSError, ValueError, KeyError, IndexError, TypeError):
         raise _SetFailed("layer_missing") from None
     finally:
         out.unlink(missing_ok=True)
     if not isinstance(name, str) or not IDENTIFIER.match(name):
         raise _SetFailed("layer_missing")
-    return name
+    return name, fields
+
+
+def _number(value: object) -> float:
+    """A coordinate or an area of the query; an empty or broken geometry gives none, and the set fails."""
+    try:
+        number = float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        raise _SetFailed("geometry_invalid") from None
+    if not math.isfinite(number):
+        raise _SetFailed("geometry_invalid")
+    return number
 
 
 def _keys(rows: list[dict[str, str]], form: str) -> list[dict[str, Any]]:
@@ -217,9 +233,9 @@ def _keys(rows: list[dict[str, str]], form: str) -> list[dict[str, Any]]:
         if key is None or key != row.get("key"):
             raise _SetFailed("key_invalid")
         name = (row.get("name") or "").strip()
-        part = float(row.get("area_m2") or 0.0) / 1e6
-        box = [float(row[edge]) for edge in ("w", "s", "e", "n")]
-        label = [float(row["lx"]), float(row["ly"])]
+        part = _number(row.get("area_m2")) / 1e6
+        box = [_number(row.get(edge)) for edge in ("w", "s", "e", "n")]
+        label = [_number(row.get("lx")), _number(row.get("ly"))]
         known = areas.get(key)
         if known is None:
             areas[key] = {"key": key, "name": name, "area_km2": part, "bbox": box, "label": label, "_largest": part}
@@ -248,12 +264,13 @@ def _check_tiles(path: Path) -> dict[str, Any]:
     reader = PMTilesReader(file_reader(path))
     per_zoom: dict[str, int] = {}
     largest = 0
-    for tile_id, offset, length in reader.tiles():
+    for first, run, offset, length in reader.tiles():
         layers = summarise(reader.read(offset, length))
         if [layer.name for layer in layers] != [LAYER] or not layers[0].geometry_types <= {3} or not layers[0].features:
             raise _SetFailed("invalid_tile")
-        zoom = str(tile_id_to_zxy(tile_id)[0])
-        per_zoom[zoom] = per_zoom.get(zoom, 0) + 1
+        for tile_id in range(first, first + run):
+            zoom = str(tile_id_to_zxy(tile_id)[0])
+            per_zoom[zoom] = per_zoom.get(zoom, 0) + 1
         largest = max(largest, length)
     if not per_zoom:
         raise _SetFailed("empty")
@@ -262,28 +279,32 @@ def _check_tiles(path: Path) -> dict[str, Any]:
             "tiles_bytes": path.stat().st_size, "min_zoom": header.min_zoom, "max_zoom": header.max_zoom}
 
 
-def _one_set(
-    runner: _Runner, tools: Tools, workdir: Path, spec: Mapping[str, Any], geometry: str, area_km2: float,
-    limits: BoundaryLimits,
-) -> dict[str, Any]:
+def _one_set(runner: _Runner, tools: Tools, workdir: Path, spec: Mapping[str, Any], limits: BoundaryLimits,
+             ) -> dict[str, Any]:
     """One set cut from the GeoPackage: its folder with tiles and keys, and its result."""
-    set_id, form = str(spec["set"]), str(spec["key_form"])
-    if not SET_ID.match(set_id) or form not in KEY_FORMS.values():
-        raise ImportFailed("config_invalid")
+    set_id, form, area_km2 = str(spec["set"]), str(spec["key_form"]), float(spec["area_km2"])
+    geometry, fields = _layer_fields(runner, tools, workdir, spec["layer"])
+    if not {spec["key_field"].casefold(), spec["name_field"].casefold(), *(f.casefold() for f in spec["where"])} <= fields:
+        raise _SetFailed("field_missing")
     folder = workdir / set_id
     folder.mkdir()
     layer, key, name = _quote(spec["layer"]), str(spec["key_field"]), _quote(spec["name_field"])
-    where = _where(spec.get("where") or {})
-    counted = _rows(runner, tools, workdir, "source.gpkg", f"SELECT count(*) AS n FROM {layer}{where}")
-    source_parts = int(counted[0]["n"]) if counted else 0
+    where = _where(spec["where"])
+    column = _quote(geometry)
+    counted = _rows(runner, tools, workdir, "source.gpkg",
+                    f"SELECT count(*) AS n, sum(CASE WHEN {column} IS NULL OR ST_IsEmpty({column}) THEN 1 ELSE 0 END) "
+                    f"AS empty FROM {layer}{where}")
+    source_parts = int(counted[0]["n"] or 0) if counted else 0
     if source_parts == 0:
         raise _SetFailed("no_features")
+    if int(counted[0]["empty"] or 0):
+        raise _SetFailed("geometry_invalid")
     if source_parts > limits.max_areas:
         raise _SetFailed("too_many")
     parts = folder / "parts.fgb"
     runner.run([tools.ogr2ogr, "-f", "FlatGeobuf", str(parts.relative_to(workdir)), "source.gpkg", "-dialect", "SQLite",
                 "-sql", f"SELECT {_key_sql(form, key)} AS key, {name} AS name, CAST({_quote(key)} AS TEXT) AS raw, "
-                f"{_quote(geometry)} FROM {layer}{where}", "-nln", LAYER, "-t_srs", "EPSG:4326", "-dim", "XY",
+                f"{column} FROM {layer}{where}", "-nln", LAYER, "-t_srs", "EPSG:4326", "-dim", "XY",
                 "-nlt", "PROMOTE_TO_MULTI", "-makevalid"], cwd=workdir)
     rows = _rows(runner, tools, workdir, str(parts.relative_to(workdir)),
                  "SELECT key, name, raw, ST_Area(ST_Transform(GEOMETRY, 3035)) AS area_m2, ST_MinX(GEOMETRY) AS w, "
@@ -329,19 +350,57 @@ def registry_job(
     host of its file: the trial run of the worker, which reads no table (``earthx.jobs.boundaries --trial``).
     ``KeyError`` for a source or stand the file does not name."""
     if sources is None:
+        # Only the trial reads the registry; the child of a build gets its job from the parent and loads none of it.
+        from earthx.catalog.boundaries import load_boundaries
+        from earthx.catalog.licences import load_licences
+        from earthx.catalog.sources import read_sources
+
         sources = load_boundaries(load_licences(read_sources()).terms)
     source = next((item for item in sources if item.source_id == source_id), None)
     found = next((item for item in source.stands if item.stand == stand), None) if source else None
     if source is None or found is None:
         raise KeyError("no such source and stand in boundaries.yaml")
     sets = [{"set": source.set_id(level), "layer": level.layer, "key_field": level.key_field,
-             "name_field": level.name_field, "key_form": source.key_form, "where": dict(level.where)}
+             "name_field": level.name_field, "key_form": source.key_form, "where": dict(level.where),
+             "area_km2": level.area_km2}
             for level in source.levels]
-    areas = {level.area_km2 for level in source.levels}
-    if len(areas) != 1:
-        raise KeyError("the levels of the source name different areas")
-    return {"source": found.url, "sha256": found.sha256, "member": found.member, "area_km2": areas.pop(),
-            "sets": sets}, found.host
+    return {"source": found.url, "sha256": found.sha256, "member": found.member, "sets": sets}, found.host
+
+
+def _checked_job(path: Path) -> dict[str, Any]:
+    """``job.json``, all of it checked before anything is fetched: what becomes SQL, a path or the check of a set has
+    the form the loader gave it (:mod:`earthx.catalog.boundaries`); anything else is ``config_invalid``."""
+    try:
+        job = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raise ImportFailed("config_invalid") from None
+    if not isinstance(job, dict) or set(job) != _JOB_KEYS:
+        raise ImportFailed("config_invalid")
+    source, expected, member, sets = job["source"], job["sha256"], job["member"], job["sets"]
+    if not isinstance(source, str) or not source.startswith("https://"):
+        raise ImportFailed("config_invalid")
+    if expected is not None and (not isinstance(expected, str) or not _SHA256.match(expected)):
+        raise ImportFailed("config_invalid")
+    if member is not None and (not isinstance(member, str) or not member.endswith(".gpkg") or "/" in member):
+        raise ImportFailed("config_invalid")
+    if not isinstance(sets, list) or not sets:
+        raise ImportFailed("config_invalid")
+    seen: set[str] = set()
+    for spec in sets:
+        if not isinstance(spec, dict) or set(spec) != _SET_KEYS:
+            raise ImportFailed("config_invalid")
+        set_id, area = spec["set"], spec["area_km2"]
+        if not isinstance(set_id, str) or not SET_ID.match(set_id) or set_id in seen:
+            raise ImportFailed("config_invalid")
+        seen.add(set_id)
+        if spec["key_form"] not in KEY_FORMS.values() or not isinstance(spec["where"], dict):
+            raise ImportFailed("config_invalid")
+        for name in ("layer", "key_field", "name_field"):
+            _quote(spec[name])
+        _where(spec["where"])
+        if isinstance(area, bool) or not isinstance(area, (int, float)) or not math.isfinite(area) or area <= 0:
+            raise ImportFailed("config_invalid")
+    return job
 
 
 def run_boundary_import(
@@ -358,12 +417,8 @@ def run_boundary_import(
     A failure of the file (hash, archive, tool) raises :class:`ImportFailed`; a failure of one set is its outcome in
     the result, and the other sets go on.
     """
-    job = json.loads((workdir / JOB_NAME).read_text(encoding="utf-8"))
-    expected = job.get("sha256")
-    if expected is not None and not _SHA256.match(str(expected)):
-        raise ImportFailed("config_invalid")
-    area_km2 = float(job["area_km2"])
-    sets: Sequence[Mapping[str, Any]] = job["sets"]
+    job = _checked_job(workdir / JOB_NAME)
+    expected, sets = job["sha256"], job["sets"]
     runner = _Runner(limits, time.monotonic() + limits.seconds, beat)  # type: ignore[arg-type]
 
     source = workdir / "source.bin"
@@ -373,14 +428,13 @@ def run_boundary_import(
     if expected is not None and digest != expected:
         source.unlink(missing_ok=True)
         raise ImportFailed("hash_mismatch")
-    _geopackage(source, workdir, job.get("member"), limits)
+    _geopackage(source, workdir, job["member"], limits)
     beat(0.0)
 
     results: dict[str, Any] = {}
     for spec in sets:
         try:
-            geometry = _geometry_column(runner, tools, workdir, _quote(spec["layer"]).strip('"'))
-            results[str(spec["set"])] = _one_set(runner, tools, workdir, spec, geometry, area_km2, limits)
+            results[str(spec["set"])] = _one_set(runner, tools, workdir, spec, limits)
         except _SetFailed as failed:
             results[str(spec["set"])] = {"outcome": "failed", "check_reason": failed.code}
         beat(runner.peak_bytes / 1024**2)
