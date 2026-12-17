@@ -4636,6 +4636,10 @@ button.pm-open:hover {
 
 /* --- the panel "Account" (M6-18): the sections of "Settings", rows of buttons that wrap, the passkeys as a list, "Sign out" and the red
    "Delete account" at the end --- */
+.account-panel {
+  display: flex;
+  flex-direction: column;
+}
 .account-email,
 .account-passkey {
   display: flex;

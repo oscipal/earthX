@@ -46,7 +46,7 @@ export default function AccountPanel() {
   );
 
   return (
-    <div className="panel dock-panel settings-panel account-panel" role="region" aria-label={ACCOUNT_LABEL}>
+    <div className="panel dock-panel account-panel" role="region" aria-label={ACCOUNT_LABEL}>
       <div className="results-head">
         <h2>{ACCOUNT_LABEL}</h2>
       </div>
