@@ -1,11 +1,16 @@
-"""The shared turn, places and breaker per host for the pyramid build's supervisor (M5-37 PR 2, plan §5.4).
+"""The shared turn, places and breaker per host for the supervisors of the children that read sources (M5-37, M6-26).
 
 The rules are the functions of migrations 022 and 023, the same that ``earthx.catalog.source_hosts`` calls for
 `materialize` and the harvester: `jobs` may import neither `catalog` nor `gateway` (architekturplan.md 3.1), so it
 calls them itself, synchronously, on the supervisor's own connection in autocommit. The numbers of the breaker and of a
 place are the same as there; a test holds both modules together.
 
-Nothing here reaches a source: the child reads, and asks the supervisor for each turn over its pipe (B9).
+Nothing here reaches a source: the child reads, and asks the supervisor for each turn over its pipe (B9). The runs of
+the users, the pyramid build and the copies of the display way speak the same messages (:func:`take_turn_message`).
+
+**Failed connections (M6-26, M6-30 F5 = 1):** a turn that ended without a connection counts towards the guard of every
+instance under ``out:failed`` (migration 053), as `gateway` counts its own; the supervisor never asks the guard whether
+to go on, so the guard's pause holds back no job.
 """
 
 from __future__ import annotations
@@ -23,14 +28,19 @@ import psycopg
 
 __all__ = [
     "BREAKER_THRESHOLD",
+    "FAILED_CONNECTION_KINDS",
+    "FAILED_CONNECTS_KEY",
     "HEARTBEAT_S",
     "LEASE_TERM_S",
     "MAX_PAUSE_S",
     "MAX_RETRY_AFTER_S",
     "PAUSE_S",
+    "FailedConnects",
     "HostTurns",
     "SourceHosts",
     "TurnKeeper",
+    "display_turns",
+    "take_turn_message",
 ]
 
 LOGGER = logging.getLogger("earthx.jobs")
@@ -46,6 +56,12 @@ HEARTBEAT_S = 10.0
 BUILD_MAX_WAIT_S = 2 * MAX_PAUSE_S
 #: The wait before asking again for a place when all are held, drawn between these bounds.
 PLACE_POLL_S = (0.25, 1.0)
+#: The key and the kinds of `gateway`'s guard (``earthx.gateway.guard``), which `jobs` may not import; a test holds them
+#: together.
+FAILED_CONNECTS_KEY = "out:failed"
+FAILED_CONNECTION_KINDS = frozenset({"connect_timeout", "refused", "unreachable"})
+#: The longest ``Retry-After`` a child may pass on, and the most requests of one turn, whatever its kind.
+_MAX_SECONDS = 86400.0
 
 _RESERVE = "SELECT public.earthx_source_reserve(%s, %s, %s)"
 _PAUSE_LEFT = "SELECT public.earthx_source_pause_left(%s)"
@@ -54,6 +70,7 @@ _ACQUIRE = "SELECT public.earthx_source_acquire(%s, %s, %s, %s)"
 _RENEW = "SELECT public.earthx_source_renew(%s, %s, %s, %s)"
 _RELEASE = "SELECT public.earthx_source_release(%s, %s, %s)"
 _ACCOUNT = "SELECT public.earthx_source_account(%s, %s, %s)"
+_COUNT = "SELECT counted, opened FROM public.earthx_source_count(%s, NULL, %s, %s, %s)"
 
 
 @dataclass(frozen=True, slots=True)
@@ -68,6 +85,31 @@ class HostTurns:
             raise ValueError("a cap of places is a whole number, 1 or more")
         if math.isnan(self.interval_s) or not 0 <= self.interval_s <= 300:
             raise ValueError("an interval per host lies between 0 and 300 seconds")
+
+
+@dataclass(frozen=True, slots=True)
+class FailedConnects:
+    """The limits of the guard's failed connections (``failed_connects`` of ``source_guard.yaml``) as plain data."""
+
+    max: int
+    window_s: float
+    pause_s: float
+
+
+def display_turns(limits: Mapping[str, HostTurns], host: str, spacing_s: float) -> HostTurns:
+    """What a copy of the display way may take of ``host``: one place, and the longer of its own spacing and the line
+    of the host (or its nearest parent) in ``hosts.yaml`` (M6-26 F5)."""
+    limit = _nearest(limits, host)
+    return HostTurns(1, spacing_s if limit is None else max(spacing_s, limit.interval_s))
+
+
+def _nearest(limits: Mapping[str, HostTurns], host: str) -> HostTurns | None:
+    labels = host.split(".")
+    for start in range(len(labels) - 1):
+        limit = limits.get(".".join(labels[start:]))
+        if limit is not None:
+            return limit
+    return None
 
 
 class SourceHosts:
@@ -105,6 +147,11 @@ class SourceHosts:
         )
         return bool(row[0]), bool(row[1]), float(row[2])
 
+    def count_failed(self, limits: FailedConnects) -> tuple[int, bool]:
+        """One failed connection under the guard's key: how many lie in its window, and whether this one paused it."""
+        counted, opened = self._row(_COUNT, (FAILED_CONNECTS_KEY, limits.window_s, limits.max, limits.pause_s))
+        return int(counted), bool(opened)
+
     def acquire(self, host: str, cap: int, holder: uuid.UUID) -> int | None:
         """One of the host's ``cap`` places for :data:`LEASE_TERM_S`, its number; ``None`` while all are held."""
         return self._one(_ACQUIRE, (host, cap, holder, LEASE_TERM_S))
@@ -133,6 +180,10 @@ class TurnKeeper:
     While a turn is asked for and not yet given the child waits on the supervisor and is not stalled (:attr:`waiting`);
     once it reads, it is. :meth:`close` gives back a place still held when the child ends. A message out of order is a
     ``ValueError``. ``clock`` and ``draw`` are seams for tests.
+
+    A host with no line is refused. A turn asked for ``until`` a moment of
+    ``clock`` is :attr:`missed` once it lies beyond it (the end of a run's time, M6-26 F2); without one a turn further
+    off than :data:`BUILD_MAX_WAIT_S` is asked for again then, as a pyramid build waits out a pause.
     """
 
     def __init__(
@@ -142,9 +193,12 @@ class TurnKeeper:
         *,
         clock: Callable[[], float] = time.monotonic,
         draw: Callable[[float, float], float] = random.uniform,
+        failed_connects: FailedConnects | None = None,
     ) -> None:
         self._hosts = hosts
         self._limits = limits
+        self._failed_connects = failed_connects
+        self._until: float | None = None
         self._clock = clock
         self._draw = draw
         self._host: str | None = None
@@ -157,27 +211,27 @@ class TurnKeeper:
         self._lost = False
 
     @property
+    def missed(self) -> bool:
+        """The turn asked for lies beyond its ``until``: the child would wait past the time it has."""
+        return self.waiting and self._until is not None and not self._taken
+
+    @property
     def waiting(self) -> bool:
         """A turn is asked for and not yet given: the child waits on the supervisor."""
         return self._host is not None and self._slot is None
 
     def limit_for(self, host: str) -> HostTurns | None:
         """The limits of ``host`` or of its nearest parent, as the gateway's allowlist matches a subdomain."""
-        labels = host.split(".")
-        for start in range(len(labels) - 1):
-            limit = self._limits.get(".".join(labels[start:]))
-            if limit is not None:
-                return limit
-        return None
+        return _nearest(self._limits, host)
 
-    def ask(self, host: str) -> None:
-        """Take the host's next turn; ``ValueError`` for a host the build may not read or a turn already under way."""
+    def ask(self, host: str, *, until: float | None = None) -> None:
+        """Take the host's next turn; ``ValueError`` for a host the child may not read or a turn already under way."""
         if self._host is not None:
             raise ValueError("the child asked for a turn while another is under way")
         limit = self.limit_for(host)
         if limit is None:
-            raise ValueError("the child asked for a turn on a host the build does not read")
-        self._host, self._limit, self._holder, self._lost = host, limit, uuid.uuid4(), False
+            raise ValueError("the child asked for a turn on a host it does not read")
+        self._host, self._limit, self._holder, self._lost, self._until = host, limit, uuid.uuid4(), False, until
         self._reserve(self._clock())
 
     def due_in(self) -> float | None:
@@ -202,6 +256,8 @@ class TurnKeeper:
             return False
         if now < self._due:
             return False
+        if self.missed:
+            return False
         if not self._taken or self._hosts.pause_left(self._host) > 0:
             # A pause began, or the turn was further off than a build waits: a turn of its own after it, not the old one,
             # so that the first request after a pause is one probe and not every turn handed out before it.
@@ -214,11 +270,14 @@ class TurnKeeper:
         self._slot, self._renewed = slot, now
         return True
 
-    def account(self, host: str, requests: int, failed: bool, retry_after: float | None) -> None:
-        """Charge the file's requests, tell the breaker how the read ended, give the place back.
+    def account(
+        self, host: str, requests: int, failed: bool, retry_after: float | None, kind: str | None = None
+    ) -> None:
+        """Charge the read's requests, tell the breaker how it ended, count a failed connection, give the place back.
 
         A read that sent nothing (GDAL answered from its cache) and did not fail tells the breaker nothing: the host was
-        not asked, and a success would end a pause another instance opened.
+        not asked, and a success would end a pause another instance opened. ``kind`` is how a read without a connection
+        failed; one of :data:`FAILED_CONNECTION_KINDS` counts for the guard, with one line when it pauses it.
         """
         if host != self._host or self._slot is None or self._limit is None:
             raise ValueError("the child accounted for a turn it was not given")
@@ -229,6 +288,14 @@ class TurnKeeper:
                 LOGGER.warning("source host paused", extra={"host": host, "pause_s": round(pause_s)})
             elif recovered:
                 LOGGER.info("source host answers again", extra={"host": host})
+        if kind in FAILED_CONNECTION_KINDS and self._failed_connects is not None:
+            limits = self._failed_connects
+            counted, opened = self._hosts.count_failed(limits)
+            if opened:
+                LOGGER.warning(
+                    "source guard tripped",
+                    extra={"guard_failed": counted, "guard_window_s": limits.window_s, "guard_pause_s": limits.pause_s},
+                )
         self.close()
 
     def close(self) -> None:
@@ -243,6 +310,36 @@ class TurnKeeper:
 
     def _reserve(self, now: float) -> None:
         assert self._host is not None and self._limit is not None
-        wait = self._hosts.reserve(self._host, self._limit.interval_s, BUILD_MAX_WAIT_S)
-        self._taken = wait <= BUILD_MAX_WAIT_S
-        self._due = now + min(wait, BUILD_MAX_WAIT_S)
+        most = BUILD_MAX_WAIT_S if self._until is None else max(0.0, self._until - now)
+        wait = self._hosts.reserve(self._host, self._limit.interval_s, most)
+        self._taken = wait <= most
+        self._due = now + min(wait, most)
+
+
+def take_turn_message(turns: TurnKeeper, message: tuple[Any, ...], *, max_requests: int, until: float | None = None) -> bool:
+    """Answer ``("pace", host)`` or ``("account", host, requests, failed, retry_after[, kind])``; ``False`` for any other
+    message. One of these of the wrong shape, a host the child may not read or a turn out of order is a ``ValueError``:
+    the numbers go to the database, and a child that asks for what it was not given must not hold a place."""
+    if not message or message[0] not in ("pace", "account"):
+        return False
+    if message[0] == "pace" and len(message) == 2 and isinstance(message[1], str):
+        turns.ask(message[1], until=until)
+        return True
+    if message[0] == "account" and len(message) in (5, 6):
+        host, requests, failed, retry_after = message[1:5]
+        kind = message[5] if len(message) == 6 else None
+        if (
+            isinstance(host, str)
+            and isinstance(requests, int) and not isinstance(requests, bool) and 0 <= requests <= max_requests
+            and isinstance(failed, bool)
+            and (retry_after is None or _seconds(retry_after))
+            and (kind is None or kind in FAILED_CONNECTION_KINDS)
+        ):  # fmt: skip
+            turns.account(host, requests, failed, None if retry_after is None else float(retry_after), kind)
+            return True
+    raise ValueError("a message about a turn of the wrong shape")
+
+
+def _seconds(value: object) -> bool:
+    """A ``Retry-After`` a child may pass on: a finite number of seconds, 0 or more, not a bool."""
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= value < _MAX_SECONDS

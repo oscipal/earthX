@@ -138,10 +138,10 @@ def test_a_host_that_holds_its_turn_back_frees_the_thread(
     class Paused:
         waiting = True
 
-        def __init__(self, *args: object) -> None:
+        def __init__(self, *args: object, **kwargs: object) -> None:
             pass
 
-        def ask(self, host: str) -> None:
+        def ask(self, host: str, *, until: float | None = None) -> None:
             pass
 
         def due_in(self) -> float:

@@ -144,9 +144,11 @@ def test_a_direct_read_of_many_requests_is_one_message_the_raster_thread_takes(
         def __init__(self) -> None:
             self.accounted: list[int] = []
 
-        def ask(self, host: str) -> None: ...
+        def ask(self, host: str, *, until: float | None = None) -> None: ...
 
-        def account(self, host: str, requests: int, failed: bool, retry_after: float | None) -> None:
+        def account(
+            self, host: str, requests: int, failed: bool, retry_after: float | None, kind: str | None = None
+        ) -> None:
             self.accounted.append(requests)
 
     class Process:

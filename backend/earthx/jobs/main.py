@@ -22,7 +22,7 @@ from fastapi.concurrency import run_in_threadpool
 
 from earthx.jobs.config import WorkerConfig, WorkerConfigError
 from earthx.jobs.display_import import tools_present
-from earthx.jobs.source_hosts import HostTurns
+from earthx.jobs.source_hosts import FailedConnects, HostTurns
 from earthx.jobs.worker import Supervisor
 from earthx.logging import RequestIdMiddleware, configure_logging
 from earthx.objectstore.display import display_lifecycle_ok
@@ -31,6 +31,7 @@ from earthx.objectstore.overviews import overviews_lifecycle_ok
 from earthx.objectstore.results import Store, lifecycle_ok
 from earthx.processing import check_instance_settings
 from earthx.processing.overview_build import pyramid_hosts, pyramid_source_limits
+from earthx.processing.source_turns import failed_connect_limits, source_turn_limits
 
 # M3-16: this process's own JSON logging, before anything can log a line
 # (K-01/K-02) — the compose command starts it with `--no-access-log`, so
@@ -91,6 +92,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         # The datasets with an overview pyramid and their hosts, as plain data: the supervisor imports no registry. With
         # them the places and spacing of each such host, which all instances share in Postgres (M5-37).
         limits = {host: HostTurns(*pair) for host, pair in pyramid_source_limits().items()}
+        # Every host of hosts.yaml for the runs and the copies of the display way, and the guard's failed connections,
+        # which every job counts into without being held back by them (M6-26, M6-30 F5).
+        turn_limits = {host: HostTurns(*pair) for host, pair in source_turn_limits().items()}
+        failed_connects = FailedConnects(*failed_connect_limits())
         display = tools_present()
         if not display:
             # A worker built from the stage `app` has no `ogr2ogr` or `tippecanoe` (A4 F1): it runs, without imports.
@@ -100,6 +105,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             app.state.store,
             pyramids=pyramid_hosts(),
             source_limits=limits,
+            turn_limits=turn_limits,
+            failed_connects=failed_connects,
             display=display,
             raster=True,
         )

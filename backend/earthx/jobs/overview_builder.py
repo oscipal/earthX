@@ -56,7 +56,7 @@ import psycopg
 from earthx.jobs import overview_upkeep, overviews
 from earthx.jobs.config import WorkerConfig
 from earthx.jobs.entry import ChildTarget
-from earthx.jobs.source_hosts import HostTurns, SourceHosts, TurnKeeper
+from earthx.jobs.source_hosts import FailedConnects, HostTurns, SourceHosts, TurnKeeper, take_turn_message
 from earthx.objectstore.errors import ObjectStoreError
 from earthx.objectstore.overviews import delete_version, read_tile, term_of, upload_tile
 from earthx.objectstore.results import Store
@@ -85,11 +85,6 @@ _DETAIL_LENGTH = 200
 _OMITTED_LOGGED = 20
 #: More requests than this for one file is no count a child can mean.
 MAX_REQUESTS = 100_000
-
-
-def _seconds(value: object) -> bool:
-    """A ``Retry-After`` a child may pass on: a finite number of seconds, 0 or more, not a bool."""
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= value < float("inf")
 
 _ITEMS_SQL = """
 SELECT i.id, pgstac.get_item(i.id, i.collection)
@@ -156,8 +151,10 @@ class OverviewBuilder:
         database_ok: Callable[[], None],
         target: Callable[[str, Any], None] | None = None,
         source_limits: Mapping[str, HostTurns] | None = None,
+        failed_connects: FailedConnects | None = None,
     ) -> None:
         self._config = config
+        self._failed_connects = failed_connects
         #: Places and spacing per host of the files a child reads (M5-37); a host without an entry is not read.
         self._limits = dict(source_limits or {})
         if source_limits is not None and (missing := {h for hosts in pyramids.values() for h in hosts} - set(self._limits)):
@@ -352,7 +349,7 @@ class OverviewBuilder:
         process = self._context.Process(target=self._target, args=(str(workdir), child), name="earthx-overview", daemon=True)
         process.start()
         child.close()
-        turns = TurnKeeper(SourceHosts(conn), self._limits)
+        turns = TurnKeeper(SourceHosts(conn), self._limits, failed_connects=self._failed_connects)
         try:
             return self._watch(conn, build, process, parent, beat, write_progress, turns)
         finally:
@@ -434,26 +431,10 @@ class OverviewBuilder:
 
     @staticmethod
     def _turn(turns: TurnKeeper, message: tuple, process: multiprocessing.process.BaseProcess) -> None:
-        """Answer ``("pace", host)`` and ``("account", host, requests, failed, retry_after)``.
-
-        A message of another shape, a host the build does not read, or a turn out of order ends the build as ``rejected``:
-        the numbers go to the database, and a child that asks for what it was not given must not hold a place.
-        """
+        """Answer ``("pace", host)`` and ``("account", …)`` (:func:`~earthx.jobs.source_hosts.take_turn_message`); one of
+        the wrong shape, a host the build does not read, or a turn out of order ends the build as ``rejected``."""
         try:
-            if message[0] == "pace" and len(message) == 2 and isinstance(message[1], str):
-                turns.ask(message[1])
-                return
-            if message[0] == "account" and len(message) == 5:
-                _, host, requests, failed, retry_after = message
-                if (
-                    isinstance(host, str)
-                    and isinstance(requests, int) and not isinstance(requests, bool) and 0 <= requests <= MAX_REQUESTS
-                    and isinstance(failed, bool)
-                    and (retry_after is None or _seconds(retry_after))
-                ):  # fmt: skip
-                    turns.account(host, requests, failed, None if retry_after is None else float(retry_after))
-                    return
-            raise ValueError("a message about a turn of the wrong shape")
+            take_turn_message(turns, message, max_requests=MAX_REQUESTS)
         except ValueError:
             process.kill()
             raise _Failed("rejected") from None
