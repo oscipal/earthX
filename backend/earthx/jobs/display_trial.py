@@ -8,6 +8,10 @@ no migration of this branch: the files stay in a temporary folder that is delete
 are kept in this process (one request per host at a time, :data:`~earthx.jobs.display_import.SPACING_S` apart), not in
 Postgres.
 
+With ``--profile vector-service --drafts /tmp/service-drafts.json`` it imports feature services instead (A4b,
+a4b-a12c-vektoren.md §10): the drafts of :mod:`earthx.discovery.vector_service_trial_probe` (at most
+:data:`MAX_SERVICES`, one per host), each paged through by the child on the turns of its host, one page per turn.
+
 Its output names hosts, codes and numbers, never an address, a dataset id or a title.
 """
 
@@ -31,10 +35,13 @@ from earthx.jobs.display_import import SPACING_S, DisplayImporter, Failed, tools
 from earthx.jobs.worker import spawn_context
 from earthx.logging import configure_logging
 
-__all__ = ["LocalTurns", "MAX_FILES", "main", "pick_sources"]
+__all__ = ["LocalTurns", "MAX_FILES", "MAX_SERVICES", "SERVICE", "main", "pick_sources", "read_drafts"]
 
 #: The upper bound of a trial: a handful of files, never a run.
 MAX_FILES = 50
+#: The profile of a feature service and the most services of one trial (A4b §10).
+SERVICE = "vector-service"
+MAX_SERVICES = 10
 
 # The formats of the profile `vector-file` (backend/catalog/profiles/display/vector-file.yaml), as the count of §9 read
 # them; `jobs` may not read the profile through `catalog`. Plain `https` only, one file per host, spread by a hash.
@@ -111,11 +118,27 @@ class LocalTurns:
         self._asked = self._given = False
 
 
-def _one(importer: DisplayImporter, root: Path, host: str, href: str) -> dict[str, Any]:
+def read_drafts(path: Path) -> list[tuple[str, str, str]]:
+    """The drafts of the probe of services, at most :data:`MAX_SERVICES` and one per host: ``(host, kind, address)``. A
+    file that is no list of drafts raises ``ValueError``."""
+    drafts = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(drafts, list) or not all(
+            isinstance(d, dict) and all(isinstance(d.get(key), str) and d[key] for key in ("host", "format", "href"))
+            for d in drafts):
+        raise ValueError("the drafts are no list of host, format and address")
+    picked: list[tuple[str, str, str]] = []
+    for draft in drafts:
+        if len(picked) < MAX_SERVICES and draft["host"] not in {host for host, _, _ in picked}:
+            picked.append((draft["host"], draft["format"], draft["href"]))
+    return picked
+
+
+def _one(importer: DisplayImporter, root: Path, host: str, href: str, profile: str = "vector-file") -> dict[str, Any]:
     workdir = Path(tempfile.mkdtemp(prefix="file-", dir=root))
     started = time.monotonic()
     try:
-        (workdir / "job.json").write_text(json.dumps({"dataset_id": "trial", "source": href}), encoding="utf-8")
+        (workdir / "job.json").write_text(json.dumps({"dataset_id": "trial", "source": href, "profile": profile}),
+                                          encoding="utf-8")
         try:
             info = importer.child(workdir, lambda: None, LocalTurns(host))  # type: ignore[arg-type]
         except Failed as failed:
@@ -137,11 +160,17 @@ def _one(importer: DisplayImporter, root: Path, host: str, href: str) -> dict[st
 
 def _parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="python -m earthx.jobs.display_trial", description=__doc__.splitlines()[0])
-    parser.add_argument("--max-files", type=int, required=True, help=f"at most this many files, 1 to {MAX_FILES}")
+    parser.add_argument("--profile", choices=("vector-file", SERVICE), default="vector-file",
+                        help="files picked from the listed entries, or the drafts of the probe of services")
+    parser.add_argument("--max-files", type=int, default=None, help=f"at most this many files, 1 to {MAX_FILES}")
+    parser.add_argument("--drafts", type=Path, default=None, help="the drafts of the probe of services (A4b)")
     parser.add_argument("--json", type=Path, default=None, help="also write the results as JSON")
     parser.add_argument("--seed", default="a4", help="which files: another seed picks others")
     args = parser.parse_args(argv)
-    if not 1 <= args.max_files <= MAX_FILES:
+    if args.profile == SERVICE:
+        if args.drafts is None:
+            parser.error("--profile vector-service takes its services from --drafts")
+    elif args.max_files is None or not 1 <= args.max_files <= MAX_FILES:
         parser.error(f"--max-files lies between 1 and {MAX_FILES}")
     return args
 
@@ -152,15 +181,23 @@ def main(argv: list[str] | None = None) -> int:
     if not tools_present():
         print("ogr2ogr oder tippecanoe fehlt: der Probelauf braucht das Image der Stufe worker", flush=True)
         return 2
-    try:
-        with psycopg.connect(autocommit=True, connect_timeout=10, application_name="earthx-display-trial") as conn:
-            conn.execute("SET default_transaction_read_only = on")
-            sources = pick_sources(conn, args.max_files, args.seed)
-    except psycopg.Error as error:
-        # The class only: the text of a database error names the host and address of the database.
-        print(f"Postgres nicht erreichbar ({type(error).__name__})", flush=True)
-        return 3
-    print(f"Vektor-Probelauf: {len(sources)} Dateien, je Host eine", flush=True)
+    if args.profile == SERVICE:
+        try:
+            sources = read_drafts(args.drafts)
+        except (OSError, ValueError) as error:
+            print(f"Entwuerfe nicht lesbar ({type(error).__name__})", flush=True)
+            return 3
+        print(f"Dienst-Probelauf: {len(sources)} Dienste, je Host einer", flush=True)
+    else:
+        try:
+            with psycopg.connect(autocommit=True, connect_timeout=10, application_name="earthx-display-trial") as conn:
+                conn.execute("SET default_transaction_read_only = on")
+                sources = pick_sources(conn, args.max_files, args.seed)
+        except psycopg.Error as error:
+            # The class only: the text of a database error names the host and address of the database.
+            print(f"Postgres nicht erreichbar ({type(error).__name__})", flush=True)
+            return 3
+        print(f"Vektor-Probelauf: {len(sources)} Dateien, je Host eine", flush=True)
     root = Path(tempfile.mkdtemp(prefix="earthx-display-trial-"))
     config = WorkerConfig(workdir=root)
     importer = DisplayImporter(
@@ -170,7 +207,7 @@ def main(argv: list[str] | None = None) -> int:
     files: list[dict[str, Any]] = []
     try:
         for index, (host, fmt, href) in enumerate(sources, start=1):
-            outcome = {"host": host, "format": fmt, **_one(importer, root, host, href)}
+            outcome = {"host": host, "format": fmt, **_one(importer, root, host, href, args.profile)}
             files.append(outcome)
             numbers = ", ".join(
                 f"{key} {' '.join(value) if isinstance(value, list) else value}"
