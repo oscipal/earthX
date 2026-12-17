@@ -1,6 +1,6 @@
 # M6-18 — Login im Frontend
 
-**Stand:** 17.12.2026, **Fassung 2: Antworten Ottos zu F1–F8 vom 17.12.2026 (§8a), PR 1 im Bau.** Fassung 1 war der Plan mit den Fragen (§8, Git-Verlauf des PR).
+**Stand:** 17.12.2026, **Fassung 3: PR 1 gebaut (§2.11), Teil B der lokalen Prüfung angehalten, Frage F9 offen (§6, §8c).** Fassung 2 trug die Antworten Ottos zu F1–F8 (§8a), Fassung 1 war der Plan mit den Fragen (§8, Git-Verlauf des PR).
 **Aufgabe:** M6-18 laut `docs/adr/0043-identitaet-und-konten.md` §10 (Zeile „M6-18“), mit M6-21 (Jobliste im Browser, E7 aus M6-14), das in M6-18 aufgeht (Otto, 05.12.2026). Auftrag Otto 17.12.2026, **Stufe B**, Frontend, höchstens zwei Draft-PRs auf `claude/`-Branches. PR 1 ([#562](https://github.com/oscipal/earthX/pull/562)) trägt diesen Plan.
 
 **Grundlage:** `adr/0043` (§5.1, §5.2, §6.2, §7.1, §7.3, §8 T15, T17, §10, §13a, §13b); `docs/plans/m6/m6-17a-idp-betrieb.md` (§7a F8, F10, F13); `docs/plans/m6/m6-17b-konten-backend.md` (§3.3 Routen, §3.8, §4.2–§4.6, §5.1 Probe, §8 Hinweis für M6-18, §9a, §9b); `docs/plans/m6/m6-14-datenschutz.md` (§2.2 P29–P31, §6 E7); `docs/plans/m6/m6-12-oeffentlicher-betrieb.md` (§4.3 T4, Z22, §6.4); `docs/plans/m5/m5-44-registry-schloss.md`; `docs/ui/leitfaden.md` (§1, §4, §5, §8a); `docs/lokale-pruefung.md`. Code [P]: `backend/earthx/api/account_route.py`, `backend/earthx/identity/accounts.py` (`profile`, `export`, `safe_return_to`), `backend/earthx/api/processing_route.py` (`GET /processing/jobs`, `_limit_reached`, `_may_run`), `backend/earthx/api/viewer.py`, `backend/earthx/jobs/limits.py`, `backend/earthx/jobs/owners.py`, `deploy/proxy/Caddyfile`, `deploy/auth/compose.probe.yaml`, `frontend/` (Befund §1).
@@ -225,6 +225,18 @@ T17: erzwungene CSP „spätestens vor Stufe 3, mit M5-45 oder M6-18, was zuerst
 
 Neue Begriffe („Account“, „Sign in“, „Sign out“, „passkey“, „Usage“) und das Panel „Account“ kommen mit PR 1 in den Leitfaden (§2, §5, §7), mit Prüfungen in §10.
 
+### 2.11 Befunde beim Bau von PR 1
+
+- **Zustand und Panel** liegen in `src/account.ts` (reine Funktionen) und `src/accountStore.ts` (Store, Start, Rücksprung, Abmelden, Löschen); das Panel nutzt die Abschnitte von „Settings“ mit eigener Klasse `account-panel` [M: `e2e/settings-panel.cjs` fand die geteilte Klasse doppelt].
+- **„Usage“ kommt mit §2.6 in PR 2** (Schnitt §3); das Panel in PR 1 hat die Abschnitte „Email“, „Passkeys“, „Your data“. Der Zähler in D2 entfällt bis dahin.
+- **„Password changed“ entfällt:** Der Rücksprung von Keycloak über `api` sagt nicht, ob die Aktion durchlief oder abgebrochen wurde [P: `account_route.callback`]. Nach `?account=password` zeigt das Panel darum nichts statt einer Erfolgsmeldung, die nicht belegt ist; die Adresse zeigt nach `email` den Hinweis aus §2.3.
+- **Passkey nach dem Rücksprung (C4):** ohne gemerkte Liste (anderer Tab, Speicher gesperrt) sagt das Panel „It is not clear whether a passkey was saved. Check the list below.“ als Fehler, nie „done“; ohne jeden Passkey „No new passkey was saved. …“.
+- **`DELETE /account` mit `reauth`** trägt ebenfalls `WWW-Authenticate: Session` [P]. Der Store liest diese Antwort selbst und beendet die Sitzung in der Seite nicht; nur eine `401` ohne `reauth` tut das.
+- **Entwurf im Processing-Panel** liegt nur im Speicher [P: `processingStore.ts`] und geht bei „Sign in“ verloren. Abgemeldet ist der Start ohnehin gesperrt, der Verlust trifft nur einen Entwurf, den man ohne Konto nicht starten konnte. Sichern in `sessionStorage` bis zum Rücksprung kommt mit PR 2 [A].
+- **Download-Dialog:** Die Schätzung eines Downloads, der ein Job ist, fragt der Store weiter; abgemeldet zeigt der Dialog statt ihrer den Grund, und „Download“ bleibt gesperrt. Die `401` der Schätzung ändert nichts, weil die Seite nicht angemeldet ist. Das Angebot „Export as job“ fragt abgemeldet gar nicht erst.
+- **Retry** in der Jobliste und in den Details behält seinen Namen („Run again“) und nennt den Grund nur im Tooltip.
+- **Proxy:** `/account` ist ein Pfad von `@api` (eigener Block entfernt), Vite reicht ihn an `api` weiter; `check.sh` prüft ihn mit den Pfaden von `@api`.
+
 ---
 
 ## 3. Schnitt (F1)
@@ -244,6 +256,8 @@ PR 1 berührt am Backend nur den Proxy (`Caddyfile`, `check.sh`, `test_proxy.py`
 |---|---|---|
 | PR 1 | neu `src/account.ts` (Zustand, Abruf, Rücksprung, Links), `components/AccountPanel.tsx`, `components/DeleteAccountDialog.tsx`; `AppRail.tsx` und `components/icons.ts` (Symbol), `App.tsx` (Panel, Start), `api.ts` (`401` mit `Session`), `processingOrder.ts`/`processingStore.ts` (Sperrgründe), `components/ControlPanel.tsx` (Upload), `permalink.ts` bzw. der Share-Knopf, `catalogue.ts` (Grund im Formular „Unlock“), `index.css` (Panel mit Tokens), `vite.config.ts` | `deploy/proxy/Caddyfile`, `deploy/proxy/check.sh`, `backend/tests/compose/test_proxy.py`; `docs/ui/leitfaden.md`; `docs/ENTSCHEIDUNGSLOG.md`; dieser Plan |
 | PR 2 | `jobShelf.ts` (zweiter Schlüssel, E7), `processingStore.ts` (Liste vom Server), `components/ProcessingManager.tsx`, `components/ProcessingPanel.tsx` (Zeile Verbrauch), `components/TermsDialog.tsx`, `api.ts`/`processing.ts` (`429` mit `limit`, `until`) | `backend/earthx/jobs/limits.py` (Code je Grenze), `api/processing_route.py` (Felder, Sperre ohne Zustimmung), Migration, `identity/store.py`, `identity/accounts.py`, `api/account_route.py` (`terms`), `identity/config.py` (Schalter); `Caddyfile` (CSP), `check.sh`, Proxy-Tests; `adr/0043` §13b bzw. Nachtrag T17; `docs/betrieb.md` (Schalter); Leitfaden; Log |
+
+**Gebaut in PR 1** (Abweichung von der Vorschau): neu `src/account.ts`, `src/accountStore.ts`, `src/fixtures/account.ts`, `components/AccountPanel.tsx`, `components/DeleteAccountDialog.tsx`, `e2e/account-sign-in.cjs`; geändert `App.tsx`, `api.ts`, `store.ts` (Panel `account`), `components/AppRail.tsx`, `components/icons.ts`, `components/StatusBar.tsx`, `index.css`, die Sperren in `components/ProcessingPanel.tsx`, `ExportJobOffer.tsx`, `DownloadDialog.tsx`, `ShareLink.tsx`, `ControlPanel.tsx`, `ProcessingManager.tsx`, `JobDetails.tsx`, `DataCatalogue.tsx` und `catalogue.ts`; `vite.config.ts`; `deploy/proxy/Caddyfile`, `deploy/proxy/check.sh`, `backend/tests/compose/test_proxy.py`, `backend/tests/integration/test_account_routes.py` (§8b). `processingOrder.ts` und `permalink.ts` blieben unverändert: Die Sperren sitzen an den Knöpfen.
 
 ---
 
@@ -265,6 +279,8 @@ Ich lasse laufen (nie zwei Läufe gleichzeitig; die volle Suite prüft die CI): 
 | Browser-Checks betroffen | `jobs-dock.cjs`, `processing-panel.cjs`, `settings-panel.cjs`, `ui-12-layout.cjs`, `narrow-windows.cjs`, `tooltips.cjs` (neues Symbol in der Leiste, neue Sperren) |
 | PR 1 Proxy | `test_proxy.py`: `/account` in `@api` und im Dev-Server; `check.sh` |
 
+**Gelaufen für PR 1 (17.12.2026, je ein Lauf, nie zwei zugleich):** `npx tsc -b --pretty false` ohne Fehler; `npm run lint` ohne Befund; `npx vitest run` zuletzt 288 Dateien, 7 823 Tests grün (im ersten Lauf 2 erwartungsgemäß rot und angepasst: neuer Slot `dock-account`, `GET /account` beim Start); Browser-Checks gegen `npm run dev`: neu `account-sign-in.cjs` (40 Prüfungen), dazu `settings-panel.cjs` (209), `jobs-dock.cjs`, `processing-panel.cjs`, `ui-12-layout.cjs`, `narrow-windows.cjs`, `tooltips.cjs`, alle ohne Befund; Backend `pytest backend/tests/compose/test_proxy.py` 69 bestanden, `pytest backend/tests/integration/test_account_routes.py -k return` 15 bestanden, `ruff check backend` ohne Befund, `backend/tests/test_module_boundaries.py` 49 bestanden, `lint-imports` 19 Verträge eingehalten (kein Modul des Backends geändert, nur Tests und Proxy).
+
 ---
 
 ## 6. Lokale Prüfung für Otto (F8)
@@ -276,7 +292,11 @@ Ich lasse laufen (nie zwei Läufe gleichzeitig; die volle Suite prüft die CI): 
 - einen Dienst `api` aus dem Image des Branches mit `EARTHX_ACCESS=accounts`, Rückkanal zu `auth`, Wegwerf-Secrets (Client, Dienstkonto, Rolle), Migrationen nur in der Datenbank der Probe (Schritt `catalog-load` im Wegwerf-Projekt, nie im lokalen Stack);
 - die gebaute Oberfläche des Branches im Proxy der Probe (`/srv`), alles unter `http://localhost:18080`.
 
-Jobs laufen dort nicht (kein `worker`, keine Quelle); die Jobliste ist leer, Jobs und Grenzen prüfen die Browser-Checks mit Stand-ins. Der Block kommt als `local-check` in diesen Plan (Teil 1 Start, Teil 2 Otto im Browser, Teil 3 Ende mit `down -v` und Kontrolle wie in M6-17b), sobald F8 beantwortet ist; Aufruf dann mit `-Pr 562 -Name m6-18-probe-start` usw. Schritte im Browser (Entwurf):
+Jobs laufen dort nicht (kein `worker`, keine Quelle); die Jobliste ist leer, Jobs und Grenzen prüfen die Browser-Checks mit Stand-ins.
+
+**Angehalten beim Bau (17.12.2026), Frage F9 (§8c):** Die `api` startet mit `EARTHX_ACCESS=accounts` nur mit `EARTHX_PUBLIC_URL` der Form `https://<name mit Punkt>` [P: `identity/config.py` `_PUBLIC_URL`]; `http://localhost:18080` der Probe fällt doppelt durch (Schema und Name ohne Punkt). Dazu braucht die `api` in der Probe das Image `search` (Modell der Datensatzsuche), die Migrationen von pgstac und den eigenen in der Datenbank der Probe und Werte für den Objektspeicher [P: `docker-compose.yml`, `compose.prod.yaml`, Dienst `api`]. Beides geht über „Probe erweitern“ hinaus; das eine wäre eine Lockerung einer Sicherheitsregel, das andere ein eigener Umbau der Probe. Die Blöcke `m6-18-probe-*` schreibe ich erst nach der Antwort auf F9.
+
+Schritte im Browser (Entwurf; D2 ohne Zähler bis PR 2):
 
 | # | Otto tut | erwartet |
 |---|---|---|
@@ -371,6 +391,13 @@ Antwort je Frage mit der Nummer genügt („F1 = 1“). Empfehlung jeweils als e
 **Befund [P]:** `identity.accounts.safe_return_to` nimmt nur einen Wert an, der mit `/` beginnt und nicht mit `//`, ohne `\`, ohne Steuerzeichen (auch Tab und Zeilenumbruch), ohne `/../`, höchstens 512 Zeichen; alles andere wird `/`. Ein Schema ist damit ausgeschlossen: Ein Wert mit Schema (`https:`, `javascript:`) beginnt nicht mit `/`. `begin_login` speichert nur den so geprüften Wert, der Callback leitet auf ihn weiter. Der Test `test_a_return_address_that_leaves_the_origin_becomes_the_start_page` deckte absolute Adresse, `//`, `\`, `/../`, Pfad ohne `/`, Zeilenumbruch und Überlänge ab.
 
 **Absicherung in PR 1:** Kein neuer Code in der `api` nötig. Der Test bekommt die fehlenden Formen dazu (`javascript:`, Schema ohne `//` wie `https:/x`, Tab nach dem ersten `/`, führendes Leerzeichen), und ein zweiter Test prüft, dass die Rücksprünge der App (`/?account=passkey-add`, Pfad mit Query der Seite) unverändert ankommen. Im Frontend baut `account.ts` `return_to` nur aus `location.pathname` und `location.search` (nie aus `href`), mit eigenem Test.
+
+## 8c. Frage beim Bau von PR 1
+
+**F9 — Teil B der lokalen Prüfung (§6).** F8 = 1 setzt `api` des Branches in die Probe; das scheitert an `EARTHX_PUBLIC_URL` (nur `https://` mit Punkt im Namen) und braucht den ganzen Unterbau der `api`.
+1. **Teil B entfällt in M6-18; D1–D10 prüft Otto am Server in Stufe 2, bevor ein fremdes Konto freigeschaltet wird (P8.13), mit dem Image dieses Stands; lokal bleiben Teil A und die Browser-Checks mit Stand-ins** (Empfehlung: keine Lockerung, kein Umbau der Probe; die Wege über Keycloak hat die Probe von M6-17b schon gezeigt, die Oberfläche zeigen die Stand-ins).
+2. Probe über HTTPS: Proxy der Probe mit eigener Zertifizierungsstelle von Caddy unter `https://earthx.localhost:18443`, Otto vertraut ihr einmal in Windows (Änderung an seinem Rechner), Keycloak und `api` auf diesen Namen; dazu `api` mit Image `search`, Migrationen nur in der Probe, Objektspeicher als Stand-in. Eigener PR, geschätzt 250–350 Zeilen Block und Compose.
+3. Eine Ausnahme in `identity/config.py`: `http://localhost:<port>` nur mit einem eigenen Schalter der Probe (Lockerung einer Sicherheitsregel; nicht empfohlen).
 
 ## 9. Offen, nicht in M6-18
 
