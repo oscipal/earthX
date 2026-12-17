@@ -157,7 +157,7 @@ def handles(text: str) -> list[str]:
     return [h.strip() for h in re.findall(r"^\thandle( [^{]*)?\{", text, re.MULTILINE)]
 
 
-EXPECTED_HANDLES = ["/health", *STATIC_PAGES, "/auth/*", "@account", "@api", "@tiler", ""]
+EXPECTED_HANDLES = ["/health", *STATIC_PAGES, "/auth/*", "@api", "@tiler", ""]
 
 
 def test_besides_them_only_the_health_check_the_static_pages_and_the_frontend() -> None:
@@ -215,7 +215,7 @@ def test_each_static_page_serves_its_file_of_the_repo_and_nothing_else() -> None
 
 def inside_a_route(path: str) -> bool:
     """Whether ``path`` is a route of the dev server, of @api/@tiler or of the proxy itself, or lies under one."""
-    prefixes = set(vite_routes(VITE)) | set(caddy_routes(CADDYFILE)) | set(OWN_PATHS) | {ACCOUNT}
+    prefixes = set(vite_routes(VITE)) | set(caddy_routes(CADDYFILE)) | set(OWN_PATHS)
     return any(path == p or path.startswith(p.rstrip("/") + "/") for p in prefixes)
 
 
@@ -608,14 +608,15 @@ ACCOUNT = "/account"
 
 
 def test_the_accounts_go_to_api_with_their_subpaths() -> None:
-    assert re.search(r"^\t@account path (.+)$", CADDYFILE, re.MULTILINE)[1].split() == [ACCOUNT, ACCOUNT + "/*"]
-    assert re.search(r"handle @account \{\s*reverse_proxy api:8000\s*\}", CADDYFILE)
+    """M6-18 (A4 = 1): /account is a path of @api; the frontend asks it for the stage, in the dev server as well."""
+    paths = re.search(r"^\t@api path (.+)$", CADDYFILE, re.MULTILINE)[1].split()
+    assert ACCOUNT in paths and ACCOUNT + "/*" in paths
+    assert "@account" not in CADDYFILE
 
 
-def test_the_accounts_are_a_path_of_the_server_alone() -> None:
-    """The dev server runs without Keycloak; a route there would answer /account from the frontend's view."""
-    assert not [key for key in vite_routes(VITE) if key == ACCOUNT or key.startswith(ACCOUNT + "/")]
-    assert not [path for path in caddy_routes(CADDYFILE) if path == ACCOUNT or path.startswith(ACCOUNT + "/")]
+def test_the_dev_server_passes_the_accounts_to_api() -> None:
+    assert ACCOUNT in vite_routes(VITE)
+    assert re.search(r"'/account': \{ target: apiTarget, changeOrigin: true \}", VITE)
 
 
 @pytest.mark.parametrize("stage", STAGES)
@@ -625,6 +626,6 @@ def test_the_accounts_stay_behind_the_lock(stage: str) -> None:
 
 
 def test_the_check_asks_the_accounts_and_the_closed_console() -> None:
-    assert "$(paths account)" in CHECK_SH
+    assert "$(paths api)" in CHECK_SH
     for path in AUTH_CONSOLE:
         assert path.replace("/*", "/") in CHECK_SH, path
