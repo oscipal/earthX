@@ -139,7 +139,6 @@ def test_the_pages_come_on_the_hosts_turn_with_accept_and_the_first_counts_robot
                      gateway_factory=_factory(_service(pages, seen), policies)) as session:
         status, body = session.get(SERVICE + "&RESULTTYPE=hits")
         facts = session.download(SERVICE + "&STARTINDEX=0", tmp_path / "p.part", max_bytes=1000)
-        assert session.requests == 3
     assert (status, body) == (200, b'<FeatureCollection numberMatched="2"/>')
     assert facts.content_type == "application/geo+json" and (tmp_path / "p.part").exists()
     assert turns.waited == [HOST, HOST] and [a[1] for a in turns.accounts] == [2, 1]

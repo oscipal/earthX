@@ -45,7 +45,7 @@ import time
 import zipfile
 import zlib
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -116,8 +116,6 @@ class ImportLimits:
     max_service_features: int = 500_000
     max_pages: int = 500
     max_page_bytes: int = 64 * 1024**2
-    #: The largest answer of a WFS to ``RESULTTYPE=hits``.
-    max_hits_bytes: int = 1024**2
 
 
 @dataclass(frozen=True, slots=True)
@@ -668,16 +666,15 @@ def _check(workdir: Path, bounds: tuple[float, float, float, float], style: Mapp
 SERVICE = "vector-service"
 #: What the import asks a feature service for; GeoJSON or GML of a WFS comes by ``OUTPUTFORMAT``.
 _ACCEPT = "application/geo+json, application/json;q=0.9, application/gml+xml;q=0.8, */*;q=0.5"
-_GML_IDS = ("{http://www.opengis.net/gml/3.2}id", "{http://www.opengis.net/gml}id", "fid", "gml:id")
+_GML_IDS = ("{http://www.opengis.net/gml/3.2}id", "{http://www.opengis.net/gml}id", "fid")
 _PAGES_NAME = "pages.gpkg"
+#: The largest answer to ``RESULTTYPE=hits`` (a collection without members).
+MAX_HITS_BYTES = 1024**2
 
 
 class Pages(Protocol):
-    """What the core asks of a session of pages (:class:`~earthx.readers.vector_source.PageSession`): a small answer, a
-    page into a file, and the requests it sent."""
-
-    @property
-    def requests(self) -> int: ...
+    """What the core asks of a session of pages (:class:`~earthx.readers.vector_source.PageSession` behind
+    :func:`gateway_pages`): a small answer and a page into a file; a refusal is an :class:`ImportFailed`."""
 
     def __enter__(self) -> Pages: ...
 
@@ -749,10 +746,13 @@ def _read_json(path: Path) -> _Page:
         raise ImportFailed("format_error", ("head:json",))
     ids = tuple(str(f["id"]) if isinstance(f, dict) and isinstance(f.get("id"), (str, int)) else None for f in features)
     links = document.get("links")
-    nexts = [str(link["href"]).strip() for link in links if isinstance(link, dict) and link.get("rel") == "next"
+    nexts = [link for link in links if isinstance(link, dict) and link.get("rel") == "next"
              and isinstance(link.get("href"), str)] if isinstance(links, list) else []
+    # A `next` of another media type (HTML of the same page) only where no GeoJSON one is named.
+    nexts.sort(key=lambda link: str(link.get("type") or "application/geo+json") not in (
+        "application/geo+json", "application/json"))
     return _Page(len(features), ids, True, _whole(document.get("numberMatched", document.get("totalFeatures"))),
-                 nexts[0] if nexts else None)
+                 str(nexts[0]["href"]).strip() if nexts else None)
 
 
 def _read_page(path: Path) -> _Page:
@@ -785,9 +785,17 @@ def _count_of(source: str) -> int | None:
     return next((_whole(value) for key, value in split_query(source)[1] if key.lower() == "count"), None)
 
 
-def _matched(session: Pages, source: str, limits: ImportLimits) -> int | None:
-    status, body = session.get(_hits_url(source))
-    if status != 200 or len(body) > limits.max_hits_bytes:
+def _matched(session: Pages, source: str) -> int | None:
+    """The number of a WFS, ``None`` where it names none. A refusal of the number that says nothing about the pages (a
+    ``4xx``, an answer above its bytes) is no number, as in the probe; one of the host (``5xx``, ``429``, robots, no
+    connection) ends the import."""
+    try:
+        status, body = session.get(_hits_url(source))
+    except ImportFailed as failed:
+        if failed.code == "too_large" or (failed.code.startswith("http_4") and failed.code != "http_429"):
+            return None
+        raise
+    if status != 200:
         return None
     try:
         root = DefusedET.fromstring(body, forbid_dtd=True)
@@ -800,13 +808,14 @@ def _matched(session: Pages, source: str, limits: ImportLimits) -> int | None:
 
 def _service_pages(
     source: str, folder: Path, session: Pages, limits: ImportLimits, *, deadline: float, beat: Callable[[float], None],
-) -> tuple[list[Path], int, int | None, int, int | None]:
+) -> tuple[list[Path], int, int | None, int, bool]:
     """Fetch the pages of a feature service into ``folder``; the files with features, their bytes, the number the
-    service named, the features read and the size of a page asked for (``None``: one request without pages)."""
+    service named, the features read, and whether the pages ended on a full page without a next one being asked (OGC
+    API Features without a ``next`` link): where the service names no number, that is a server's limit."""
     oapif = "request=getfeature" not in source.lower()
     page_size = _count_of(source) if not oapif else next(
         (_whole(value) for key, value in split_query(source)[1] if key.lower() == "limit"), None)
-    matched = None if oapif else _matched(session, source, limits)
+    matched = None if oapif else _matched(session, source)
     if matched is not None and matched > limits.max_service_features:
         raise ImportFailed("too_many")
     folder.mkdir(parents=True, exist_ok=True)
@@ -815,6 +824,7 @@ def _service_pages(
     total_bytes = features = 0
     url: str | None = _page_url(source, 0) if (page_size and not oapif) else source
     number = 0
+    cut = False
     while url is not None:
         number += 1
         if number > limits.max_pages:
@@ -847,22 +857,24 @@ def _service_pages(
             target.unlink()
         if oapif:
             url = page.next if page.features else None
+            cut = url is None and bool(page_size) and page.features >= (page_size or 0)
         elif page_size and page.features >= page_size and (matched is None or features < matched):
             url = _page_url(source, features)
         else:
             url = None
-    return files, total_bytes, matched, features, page_size
+    return files, total_bytes, matched, features, cut
 
 
-def _complete(matched: int | None, features: int, page_size: int | None) -> None:
-    """The pages are the whole collection (§4.3): as many features as the service named; where it named none, an end
-    exactly at the size of a page is taken for a limit of the server that cut the rest off silently (``truncated``)."""
+def _complete(matched: int | None, features: int, cut: bool) -> None:
+    """The pages are the whole collection (§4.3): as many features as the service named; where it named none, an end on
+    a full page without a next one is taken for a limit of the server that cut the rest off silently (``truncated``). A
+    full page followed by an empty one shows that the service pages."""
     if features <= 0:
         raise ImportFailed("no_features")
     if matched is not None:
         if features != matched:
             raise ImportFailed("paging_unstable")
-    elif page_size is not None and features == page_size:
+    elif cut:
         raise ImportFailed("truncated")
 
 
@@ -879,12 +891,44 @@ def _merge(runner: _Runner, tools: Tools, workdir: Path, pages: Sequence[Path]) 
     return target
 
 
-def gateway_pages(pacer: Pacer) -> Callable[[str], Pages]:
-    """The session of pages of :func:`run_import` in the worker: one gateway for the host of the source, on its turn."""
+class _GatewayPages:
+    """A :class:`~earthx.readers.vector_source.PageSession` whose refusals end the import with their code, as those of
+    :func:`gateway_fetch` do (a ``503`` is ``http_503``, robots ``robots`` with its rule, a ``next`` link to another host
+    ``redirect_offhost``)."""
+
+    def __init__(self, session: PageSession) -> None:
+        self._session = session
+
+    def __enter__(self) -> _GatewayPages:
+        try:
+            self._session.__enter__()
+        except SourceFailed as failed:
+            raise ImportFailed(failed.code, failed.detail) from None
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self._session.__exit__(None, None, None)
+
+    def get(self, url: str) -> tuple[int, bytes]:
+        try:
+            return self._session.get(url)
+        except SourceFailed as failed:
+            raise ImportFailed(failed.code, failed.detail) from None
+
+    def download(self, url: str, target: Path, *, max_bytes: int) -> Any:
+        try:
+            return self._session.download(url, target, max_bytes=max_bytes)
+        except SourceFailed as failed:
+            raise ImportFailed(failed.code, failed.detail) from None
+
+
+def gateway_pages(pacer: Pacer, max_hits_bytes: int = MAX_HITS_BYTES) -> Callable[[str], Pages]:
+    """The session of pages of :func:`run_import` in the worker: one gateway for the host of the source, on its turn;
+    every refusal of the gateway is an :class:`ImportFailed` with its code."""
 
     def open_pages(url: str) -> Pages:
         try:
-            return PageSession(url, pacer=pacer, max_small_bytes=ImportLimits().max_hits_bytes, accept=_ACCEPT)
+            return _GatewayPages(PageSession(url, pacer=pacer, max_small_bytes=max_hits_bytes, accept=_ACCEPT))
         except SourceFailed as failed:
             raise ImportFailed(failed.code, failed.detail) from None
 
@@ -928,10 +972,13 @@ def run_import(
     if job.get("profile") == SERVICE:
         if pages is None:
             raise ImportFailed("tool_missing")
+        bound = job.get("max_pages")
+        if isinstance(bound, int) and not isinstance(bound, bool) and 0 < bound < limits.max_pages:
+            limits = replace(limits, max_pages=bound)  # a trial bounds its pages (A4b §10a); the worker never does
         with pages(url) as session:
-            files, source_bytes, matched, features, page_size = _service_pages(
+            files, source_bytes, matched, features, cut = _service_pages(
                 url, workdir / "pages", session, limits, deadline=runner.deadline, beat=beat)
-        _complete(matched, features, page_size)
+        _complete(matched, features, cut)
         path = _merge(runner, tools, workdir, files)
         shutil.rmtree(workdir / "pages", ignore_errors=True)
     else:

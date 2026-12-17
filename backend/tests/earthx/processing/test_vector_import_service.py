@@ -8,9 +8,11 @@ from __future__ import annotations
 
 import json
 import shutil
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 
+import httpx
 import pytest
 
 from earthx.catalog.display_tiles import split_query, unquote_value
@@ -19,14 +21,17 @@ from earthx.processing.vector_import import (
     ImportFailed,
     ImportLimits,
     _complete,
+    _GatewayPages,
     _read_page,
     _service_pages,
     run_import,
 )
+from earthx.readers.vector_source import PageSession
+from tests.earthx.readers.test_vector_source import Turns, _factory
 
 FIXTURES = Path(__file__).resolve().parents[2] / "fixtures" / "display" / "features"
 WFS = "https://wfs.example.org/wfs?SERVICE=WFS&VERSION=2.0.0&REQUEST=GetFeature&TYPENAMES=roads&COUNT=2"
-OAPIF = "https://wfs.example.org/ogc/collections/seen/items?limit=2"
+OAPIF = "https://example.org/ogc/collections/seen/items?limit=2"
 TOOLS = shutil.which("ogr2ogr") and shutil.which("ogrinfo") and shutil.which("tippecanoe")
 needs_tools = pytest.mark.skipif(not TOOLS, reason="ogr2ogr and tippecanoe live in the stage `worker` (A4 F1)")
 
@@ -45,10 +50,6 @@ class _Pages:
         self.pages = pages
         self.hits = hits or (200, b'<FeatureCollection numberMatched="unknown"/>')
         self.asked: list[str] = []
-
-    @property
-    def requests(self) -> int:
-        return len(self.asked)
 
     def __enter__(self) -> _Pages:
         return self
@@ -84,26 +85,33 @@ def _hits(number: int) -> tuple[int, bytes]:
 
 def test_a_wfs_is_paged_by_startindex_until_its_number_is_read(tmp_path: Path) -> None:
     session = _Pages({"0": _features(0, 2), "2": _features(2, 2), "4": _features(4, 1)}, _hits(5))
-    files, size, matched, features, page_size = _pages(session, tmp=tmp_path)
-    assert (matched, features, page_size, len(files)) == (5, 5, 2, 3)
+    files, size, matched, features, cut = _pages(session, tmp=tmp_path)
+    assert (matched, features, cut, len(files)) == (5, 5, False, 3)
     assert all(file.suffix == ".json" for file in files) and size == sum(file.stat().st_size for file in files)
     assert "RESULTTYPE=hits" in session.asked[0] and "OUTPUTFORMAT" not in session.asked[0].upper()
     assert [dict(split_query(url)[1]).get("STARTINDEX") for url in session.asked[1:]] == ["0", "2", "4"]
-    _complete(matched, features, page_size)
+    _complete(matched, features, cut)
 
 
 def test_without_a_number_the_pages_end_with_a_short_one_and_an_empty_one_is_dropped(tmp_path: Path) -> None:
     session = _Pages({"0": _features(0, 2), "2": _features(2, 2), "4": _features(4, 0)})
-    files, _, matched, features, page_size = _pages(session, tmp=tmp_path)
-    assert (matched, features, len(files)) == (None, 4, 2)
-    _complete(matched, features, page_size)
+    files, _, matched, features, cut = _pages(session, tmp=tmp_path)
+    assert (matched, features, cut, len(files)) == (None, 4, False, 2)
+    _complete(matched, features, cut)
+
+
+def test_a_full_page_followed_by_an_empty_one_is_complete(tmp_path: Path) -> None:
+    session = _Pages({"0": _features(0, 2), "2": _features(2, 0)})
+    files, _, matched, features, cut = _pages(session, tmp=tmp_path)
+    assert (matched, features, cut) == (None, 2, False)
+    _complete(matched, features, cut)
 
 
 def test_a_wfs_without_pages_is_one_request(tmp_path: Path) -> None:
     source = WFS.replace("&COUNT=2", "")
     session = _Pages({source: _features(0, 3)}, _hits(3))
-    files, _, matched, features, page_size = _pages(session, source, tmp=tmp_path)
-    assert (matched, features, page_size, len(files)) == (3, 3, None, 1)
+    files, _, matched, features, cut = _pages(session, source, tmp=tmp_path)
+    assert (matched, features, cut, len(files)) == (3, 3, False, 1)
     assert "STARTINDEX" not in session.asked[1]
 
 
@@ -117,8 +125,8 @@ def test_ogc_api_features_follows_its_next_links_and_reads_its_number_from_the_f
     second = "https://example.org/ogc/collections/seen/items?limit=2&offset=2"
     session = _Pages({OAPIF: (FIXTURES / "oapif-items.json").read_bytes(),
                       second: (FIXTURES / "oapif-items-last.json").read_bytes()})
-    files, _, matched, features, page_size = _pages(session, OAPIF, tmp=tmp_path)
-    assert (matched, features, page_size, len(files)) == (3, 3, 2, 2)
+    files, _, matched, features, cut = _pages(session, OAPIF, tmp=tmp_path)
+    assert (matched, features, cut, len(files)) == (3, 3, False, 2)
     assert session.asked == [OAPIF, second], "no hits for OGC API Features"
 
 
@@ -169,22 +177,56 @@ def test_the_time_limit_ends_the_pages(tmp_path: Path) -> None:
         _service_pages(WFS, tmp_path / "pages", session, ImportLimits(), deadline=0.0, beat=lambda _: None)
 
 
-@pytest.mark.parametrize(("matched", "features", "page_size", "code"), [
-    (None, 0, 2, "no_features"),
-    (5, 4, 2, "paging_unstable"),
-    (5, 6, 2, "paging_unstable"),
-    (None, 1000, 1000, "truncated"),
-    (None, 3, None, None),
-    (None, 999, 1000, None),
-    (1000, 1000, 1000, None),
+@pytest.mark.parametrize(("matched", "features", "cut", "code"), [
+    (None, 0, False, "no_features"),
+    (5, 4, False, "paging_unstable"),
+    (5, 6, False, "paging_unstable"),
+    (None, 1000, True, "truncated"),
+    (1000, 1000, True, None),
+    (None, 3, False, None),
+    (None, 1000, False, None),
 ])
 def test_the_pages_are_complete_only_with_the_number_the_service_named(
-        matched: int | None, features: int, page_size: int | None, code: str | None) -> None:
+        matched: int | None, features: int, cut: bool, code: str | None) -> None:
     if code is None:
-        _complete(matched, features, page_size)
+        _complete(matched, features, cut)
     else:
         with pytest.raises(ImportFailed, match=code):
-            _complete(matched, features, page_size)
+            _complete(matched, features, cut)
+
+
+def test_ogc_api_features_that_ends_on_a_full_page_without_next_and_without_a_number_is_cut(tmp_path: Path) -> None:
+    page = json.loads(_features(0, 2))
+    session = _Pages({OAPIF: json.dumps(page).encode()})
+    *_, matched, features, cut = _pages(session, OAPIF, tmp=tmp_path)
+    assert (matched, features, cut) == (None, 2, True)
+    with pytest.raises(ImportFailed, match="truncated"):
+        _complete(matched, features, cut)
+
+
+def test_a_geojson_next_link_comes_before_one_of_another_type(tmp_path: Path) -> None:
+    second = "https://example.org/ogc/collections/seen/items?limit=2&offset=2"
+    first = json.loads(_features(0, 2))
+    first["links"] = [{"rel": "next", "type": "text/html", "href": second + "&f=html"},
+                      {"rel": "next", "type": "application/geo+json", "href": second}]
+    session = _Pages({OAPIF: json.dumps(first).encode(), second: _features(2, 1)})
+    assert _pages(session, OAPIF, tmp=tmp_path)[3] == 3 and session.asked == [OAPIF, second]
+
+
+def test_a_refused_number_is_no_number_but_a_resting_host_ends_the_import(tmp_path: Path) -> None:
+    class Refusing(_Pages):
+        def __init__(self, code: str) -> None:
+            super().__init__({"0": _features(0, 1)})
+            self.code = code
+
+        def get(self, url: str) -> tuple[int, bytes]:
+            raise ImportFailed(self.code)
+
+    for code in ("http_400", "http_403", "too_large"):
+        assert _pages(Refusing(code), tmp=tmp_path / code)[2:4] == (None, 1)
+    for code in ("http_503", "http_429", "robots"):
+        with pytest.raises(ImportFailed, match=code):
+            _pages(Refusing(code), tmp=tmp_path / code)
 
 
 # --- What a page may hold --------------------------------------------------------------------------------------------
@@ -239,9 +281,65 @@ def test_a_service_that_is_not_complete_ends_before_any_tool(tmp_path: Path) -> 
         run_import(_job(tmp_path), fetch=_no_file, pages=lambda url: session)
 
 
+def test_a_trial_bounds_the_pages_of_its_job_and_nothing_else_may_raise_them(tmp_path: Path) -> None:
+    session = _Pages({str(i): _features(i, 2) for i in range(0, 20, 2)})
+    job = _job(tmp_path)
+    document = json.loads((job / JOB_NAME).read_text())
+    (job / JOB_NAME).write_text(json.dumps({**document, "max_pages": 2}))
+    with pytest.raises(ImportFailed, match="too_many"):
+        run_import(job, fetch=_no_file, pages=lambda url: session)
+    assert len(session.asked) == 3, "the number and two pages"
+    session.asked.clear()
+    (job / JOB_NAME).write_text(json.dumps({**document, "max_pages": 10_000}))
+    with pytest.raises(ImportFailed, match="too_many"):
+        run_import(job, fetch=_no_file, pages=lambda url: session,
+                   limits=replace(ImportLimits(), max_pages=3))
+    assert len(session.asked) == 4
+
+
 @needs_tools
 def test_a_service_is_imported_into_tiles(tmp_path: Path) -> None:
     session = _Pages({"0": _features(0, 2), "2": _features(2, 2), "4": _features(4, 1)}, _hits(5))
     result = run_import(_job(tmp_path), fetch=_no_file, pages=lambda url: session)
     assert result["outcome"] == "passed" and result["features"] == 5
     assert not (tmp_path / "pages").exists() and not (tmp_path / "pages.gpkg").exists()
+
+
+# --- Refusals of the real session of pages ---------------------------------------------------------------------------
+
+
+def _site(pages: dict[str, httpx.Response], robots: str = "") -> Callable[[httpx.Request], httpx.Response]:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/robots.txt":
+            return httpx.Response(200, text=robots)
+        if request.url.params.get("RESULTTYPE") == "hits":
+            return httpx.Response(200, content=b'<FeatureCollection numberMatched="unknown"/>')
+        return pages.get(request.url.params.get("STARTINDEX", "items"), httpx.Response(404))
+
+    return handler
+
+
+@pytest.mark.parametrize(("pages", "robots", "code"), [
+    ({"0": httpx.Response(200, content=_features(0, 2)), "2": httpx.Response(503)}, "", "http_503"),
+    ({"0": httpx.Response(429, headers={"retry-after": "60"})}, "", "http_429"),
+    ({}, "User-agent: *\nDisallow: /wfs\n", "robots"),
+    ({"0": httpx.Response(302, headers={"location": "https://other.example.org/wfs"})}, "", "redirect_offhost"),
+])
+def test_a_refusal_of_the_gateway_ends_the_import_with_its_own_code(
+        tmp_path: Path, pages: dict[str, httpx.Response], robots: str, code: str) -> None:
+    session = _GatewayPages(PageSession(WFS, pacer=Turns(), max_small_bytes=1000,
+                                        gateway_factory=_factory(_site(pages, robots), [])))
+    with pytest.raises(ImportFailed) as caught:
+        run_import(_job(tmp_path), fetch=_no_file, pages=lambda url: session)
+    assert caught.value.code == code
+
+
+def test_a_next_link_to_another_host_ends_the_import_as_offhost(tmp_path: Path) -> None:
+    first = json.loads(_features(0, 2))
+    first["links"] = [{"rel": "next", "href": "https://other.example.org/items?offset=2"}]
+    source = "https://wfs.example.org/ogc/collections/seen/items?limit=2"
+    pages = {"items": httpx.Response(200, content=json.dumps(first).encode())}
+    session = _GatewayPages(PageSession(source, pacer=Turns(), max_small_bytes=1000,
+                                        gateway_factory=_factory(_site(pages), [])))
+    with pytest.raises(ImportFailed, match="redirect_offhost"):
+        run_import(_job(tmp_path, source), fetch=_no_file, pages=lambda url: session)

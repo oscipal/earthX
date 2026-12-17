@@ -230,11 +230,6 @@ class PageSession:
             self._loop.close()
             self._loop = None
 
-    @property
-    def requests(self) -> int:
-        """The requests sent so far, ``robots.txt`` included."""
-        return self._asked
-
     def get(self, url: str) -> tuple[int, bytes]:
         """The status and body of ``url`` (at most ``max_small_bytes``)."""
         response = self._turn(url, lambda: self._gateway.get(url, headers=self._headers, retry=False))
