@@ -21,10 +21,18 @@ from collections.abc import Iterator
 
 from rasterio.errors import RasterioIOError
 
-from earthx.gateway import GatewayError, UpstreamError, UpstreamTimeout, UpstreamUnreachable
+from earthx.gateway import GatewayError, UpstreamError, UpstreamTimeout, UpstreamUnreachable, failed_connection_kind
 from earthx.readers.errors import GeoreferenceMismatch
 
-__all__ = ["READ_FAILED", "RETRY_AFTER_CAP_S", "SOURCE_KINDS", "read_failure_kind", "retry_after", "source_failure_kind"]
+__all__ = [
+    "READ_FAILED",
+    "RETRY_AFTER_CAP_S",
+    "SOURCE_KINDS",
+    "connection_failure_kind",
+    "read_failure_kind",
+    "retry_after",
+    "source_failure_kind",
+]
 
 #: Everything :func:`source_failure_kind` can return.
 SOURCE_KINDS = frozenset(
@@ -54,6 +62,13 @@ _GDAL_READ_FAILED = "Read failed. See previous exception for details."
 #: :func:`source_failure_kind` (pyramid build, raster copy) keep what they have.
 READ_FAILED = "source_read_failed"
 _MAX_DEPTH = 8
+#: How libcurl, through GDAL, says that a read got no connection (M6-26 F4), in the order they are matched; a name that
+#: does not resolve (``Could not resolve host``) and a timeout after the connection (``Operation timed out``) are none.
+_GDAL_NO_CONNECTION = (
+    ("refused", re.compile(r"Connection refused")),
+    ("connect_timeout", re.compile(r"Connection timed out|Connection timeout|Failed to connect[^\n]*Timed out")),
+    ("unreachable", re.compile(r"No route to host|Network is unreachable|Couldn't connect to server|Failed to connect")),
+)
 
 
 def _chain(error: BaseException) -> Iterator[BaseException]:
@@ -117,6 +132,23 @@ def read_failure_kind(error: BaseException) -> str | None:
     for current in _chain(error):
         if isinstance(current, RasterioIOError) and _GDAL_READ_FAILED in str(current):
             return READ_FAILED
+    return None
+
+
+def connection_failure_kind(error: BaseException) -> str | None:
+    """``connect_timeout``, ``refused`` or ``unreachable`` when a read got no connection, else ``None`` (M6-26 F4): what
+    the supervisor of a job counts for the guard of every instance (M6-30 V2). From the error of a gateway its class,
+    from GDAL the words of libcurl; the text itself goes nowhere."""
+    for current in _chain(error):
+        if isinstance(current, GatewayError):
+            return failed_connection_kind(current)
+        if isinstance(current, RasterioIOError):
+            text = str(current)
+            if "CURL error" not in text:
+                continue
+            for kind, pattern in _GDAL_NO_CONNECTION:
+                if pattern.search(text):
+                    return kind
     return None
 
 
