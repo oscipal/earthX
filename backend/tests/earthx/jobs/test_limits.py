@@ -10,7 +10,7 @@ import pytest
 from earthx.jobs import bundles, limits, owners, permalinks
 from earthx.jobs.cleanup import cleanup
 from earthx.jobs.limits import LimitReached
-from earthx.jobs.queue import claim, finish_cancelled, finish_failed, finish_successful
+from earthx.jobs.queue import claim, finish_cancelled, finish_failed, finish_successful, release, requeue_expired
 from earthx.jobs.submit import dismiss, job_status, restore, submit
 from tests.earthx.jobs.support import add_run, make_recipe, run_row, status_of
 
@@ -76,8 +76,8 @@ class TestOneRunAtATime:
 
 
 class TestSlotSeconds:
-    def _started(self, db: psycopg.Connection, ago: int):
-        owned(db, ALICE)
+    def _started(self, db: psycopg.Connection, ago: int, **kwargs):
+        owned(db, ALICE, **kwargs)
         attempt = pick(db)
         db.execute(
             "UPDATE public.earthx_run SET started_at = clock_timestamp() - make_interval(secs => %s) WHERE run_id = %s",
@@ -106,6 +106,84 @@ class TestSlotSeconds:
         db.execute("UPDATE public.earthx_job SET dismissed = true WHERE run_id = %s", (attempt.run_id,))
         assert finish_cancelled(db, attempt.run_id, attempt.attempt) == "dismissed"
         assert 40 <= run_row(db, attempt.run_id, "slot_seconds")[0] <= 42
+
+
+class TestSlotSecondsAreCappedByTheLimit:
+    """M6-36: the wall clock of an attempt that slept 3.5 h counts as the run's limit at most, whatever way it ends.
+
+    The limit is kept on the monotonic clock of the supervisor, which stands still while the machine sleeps; the
+    database's wall clock does not (a local run showed a wall clock of 13 192 s against a limit of 600 s).
+    """
+
+    SLEPT = 13_192
+
+    def _slept(self, db: psycopg.Connection, *, max_seconds: int = 600, owner: str | None = ALICE):
+        owned(db, owner, max_seconds=max_seconds)
+        attempt = pick(db)
+        db.execute(
+            "UPDATE public.earthx_run SET started_at = clock_timestamp() - make_interval(secs => %s) WHERE run_id = %s",
+            (self.SLEPT, attempt.run_id),
+        )
+        return attempt
+
+    def _ends(self, db: psycopg.Connection, how: str, attempt) -> None:
+        run_id, number = attempt.run_id, attempt.attempt
+        if how == "successful":
+            assert finish_successful(db, run_id, number, "R" * 22, {"bytes": 1})
+        elif how == "failed":
+            assert finish_failed(db, run_id, number, "unknown") == "failed"
+        elif how == "retried":
+            assert finish_failed(db, run_id, number, "source_timeout", backoff_seconds=0.0) == "accepted"
+        elif how == "released":
+            assert release(db, run_id, number) == "accepted"
+        elif how == "swept":
+            db.execute("UPDATE public.earthx_run SET lease_until = clock_timestamp() - interval '1 second'")
+            assert requeue_expired(db, backoff_seconds=0.0) == 1
+        else:
+            db.execute("UPDATE public.earthx_job SET dismissed = true WHERE run_id = %s", (run_id,))
+            assert finish_cancelled(db, run_id, number) == "dismissed"
+
+    @pytest.mark.parametrize("how", ["successful", "failed", "retried", "released", "swept", "cancelled"])
+    def test_an_attempt_costs_at_most_its_limit(self, db: psycopg.Connection, how: str) -> None:
+        attempt = self._slept(db)
+        self._ends(db, how, attempt)
+        assert run_row(db, attempt.run_id, "slot_seconds") == (600,)
+
+    def test_the_limit_of_the_run_is_the_cap_not_a_fixed_number(self, db: psycopg.Connection) -> None:
+        attempt = self._slept(db, max_seconds=90)
+        self._ends(db, "failed", attempt)
+        assert run_row(db, attempt.run_id, "slot_seconds") == (90,)
+
+    def test_a_run_of_nobody_is_capped_too(self, db: psycopg.Connection) -> None:
+        attempt = self._slept(db, owner=None)
+        self._ends(db, "failed", attempt)
+        assert run_row(db, attempt.run_id, "slot_seconds", "owner") == (600, None)
+
+    def test_each_attempt_is_capped_on_its_own(self, db: psycopg.Connection) -> None:
+        first = self._slept(db)
+        self._ends(db, "retried", first)
+        second = pick(db)
+        db.execute(
+            "UPDATE public.earthx_run SET started_at = clock_timestamp() - make_interval(secs => %s) WHERE run_id = %s",
+            (self.SLEPT, second.run_id),
+        )
+        self._ends(db, "failed", second)
+        assert run_row(db, first.run_id, "slot_seconds") == (1200,)
+
+    def test_a_run_that_slept_costs_the_account_its_limit_and_not_the_whole_day(self, db: psycopg.Connection) -> None:
+        attempt = self._slept(db)
+        self._ends(db, "failed", attempt)
+        assert limits.usage(db, ALICE).slot_seconds_today == 600
+
+    def test_an_attempt_under_its_limit_counts_what_it_took(self, db: psycopg.Connection) -> None:
+        owned(db, ALICE)
+        attempt = pick(db)
+        db.execute(
+            "UPDATE public.earthx_run SET started_at = clock_timestamp() - interval '599 seconds' WHERE run_id = %s",
+            (attempt.run_id,),
+        )
+        self._ends(db, "failed", attempt)
+        assert 599 <= run_row(db, attempt.run_id, "slot_seconds")[0] <= 600
 
 
 # --- placing an order -------------------------------------------------------------------------------------------
@@ -148,7 +226,7 @@ class TestCheck:
         owned(db, ALICE)
         with pytest.raises(LimitReached, match="at most 3 jobs may wait") as refused:
             limits.check(db, ALICE, 1)
-        assert refused.value.until is None
+        assert (refused.value.until, refused.value.code) == (None, "waiting")
         limits.check(db, BOB, 1)
 
     def test_dismissed_and_deleted_jobs_do_not_wait(self, db: psycopg.Connection) -> None:
@@ -163,6 +241,7 @@ class TestCheck:
         with pytest.raises(LimitReached, match="compute time of today") as refused:
             limits.check(db, ALICE, 601, now=now)
         assert refused.value.until == now.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
+        assert refused.value.code == "compute_today"
 
     def test_yesterday_counts_for_the_window_not_for_the_day(self, db: psycopg.Connection) -> None:
         spent(db, ALICE, 3600, finished_ago="1 day 1 hour")
@@ -177,7 +256,7 @@ class TestCheck:
         with pytest.raises(LimitReached, match="compute time of 30 days") as refused:
             limits.check(db, ALICE, 601)
         finished = run_row(db, oldest, "finished_at")[0]
-        assert refused.value.until == finished + timedelta(days=30)
+        assert (refused.value.until, refused.value.code) == (finished + timedelta(days=30), "compute_window")
         spent(db, ALICE, 100_000, finished_ago="31 days")
         assert limits.usage(db, ALICE).slot_seconds_window == 36000 - 600
 
@@ -188,6 +267,7 @@ class TestCheck:
         with pytest.raises(LimitReached, match="results of the account") as refused:
             limits.check(db, ALICE, 1)
         assert refused.value.until is not None and refused.value.until - datetime.now(UTC) < timedelta(days=3)
+        assert refused.value.code == "results"
 
     def test_an_expired_or_deleted_result_frees_its_bytes(self, db: psycopg.Connection) -> None:
         spent(db, ALICE, 0, size=10 * GB, expires_in="-1 second")
@@ -201,7 +281,7 @@ class TestCheck:
         limits.check_egress(db, ALICE, 10)
         with pytest.raises(LimitReached, match="downloads of 30 days") as refused:
             limits.check_egress(db, ALICE, 11)
-        assert refused.value.until is not None
+        assert refused.value.until is not None and refused.value.code == "downloads"
         db.execute("UPDATE public.earthx_egress SET at = clock_timestamp() - interval '31 days'")
         limits.check_egress(db, ALICE, 50 * GB)
         limits.check_egress(db, BOB, 50 * GB)
@@ -211,10 +291,16 @@ class TestCheck:
             permalinks.create(db, {"a": 1}, owner=ALICE)
         limits.check_permalink(db, ALICE)
         permalinks.create(db, {"a": 1}, owner=ALICE)
-        with pytest.raises(LimitReached, match="at most 50 permalinks"):
+        with pytest.raises(LimitReached, match="at most 50 permalinks") as refused:
             limits.check_permalink(db, ALICE)
+        assert refused.value.code == "permalinks"
         permalinks.create(db, {"a": 1})
         limits.check_permalink(db, BOB)
+
+    def test_a_refusal_names_only_a_known_limit(self) -> None:
+        assert set(limits.CODES) == {"compute_today", "compute_window", "waiting", "results", "downloads", "permalinks"}
+        with pytest.raises(ValueError, match="unknown limit code"):
+            LimitReached("over", None, "jobs")
 
     def test_the_numbers_come_from_the_row(self, db: psycopg.Connection) -> None:
         db.execute("UPDATE public.earthx_account_limits SET daily_slot_seconds = 10")

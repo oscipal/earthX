@@ -14,9 +14,9 @@ __all__ = ["REQUEST_KIND", "TRANSIENT", "Answer", "Fetch", "Unanswered", "labell
 
 #: What a request met that says nothing of the service (A3 F10): the host rested or did not answer this run, or its
 #: address was busy (``address_busy``, Takt je Adresse §3.6), or the guard of the run took no new address any more
-#: (``guard_closed``, M6-30 V2). Such a probe is ``unchecked``, counts for no attempt and comes again next run; a refusal
+#: (``guard_closed``, M6-30 V2), or its network rested (``net_resting``, V4). Such a probe is ``unchecked``, counts for no attempt and comes again next run; a refusal
 #: of robots.txt stays a note (rule 7).
-TRANSIENT = frozenset({"host_resting", "unreachable", "misdirected", "address_busy", "guard_closed"})
+TRANSIENT = frozenset({"host_resting", "unreachable", "misdirected", "address_busy", "guard_closed", "net_resting"})
 
 #: What the display step asks for (``capabilities``, ``overview``, ``tile``, ``legend``, ``file``, ``info``), named in the log line
 #: of each attempt; set around one fetch by :func:`labelled`, so that the fetch keeps taking an address alone (A3b).
@@ -42,20 +42,26 @@ class Unanswered(Exception):
 
 class Fetch(Protocol):
     """Fetches one address through ``gateway`` (``head``: a ``HEAD``, the body stays empty; ``first``: a ``GET`` of
-    ``Range: bytes=0-<first - 1>`` that reads at most ``first`` bytes, also of a server that sends the whole file, A14);
+    ``Range: bytes=0-<first - 1>`` that reads at most ``first`` bytes, also of a server that sends the whole file, A14;
+    ``accept``: a request of a feature service with the media types asked for, where ``first`` only stops reading,
+    without ``Range``, A4b);
     raises :class:`Unanswered` where there is no answer."""
 
-    def __call__(self, url: str, *, head: bool = False, first: int | None = None) -> Awaitable[Answer]: ...
+    def __call__(
+        self, url: str, *, head: bool = False, first: int | None = None, accept: str | None = None
+    ) -> Awaitable[Answer]: ...
 
 
 def labelled(kind: str, fetch: Fetch) -> Fetch:
     """``fetch`` with its requests named ``kind`` in the log (:data:`REQUEST_KIND`)."""
 
-    async def named(url: str, *, head: bool = False, first: int | None = None) -> Answer:
+    async def named(url: str, *, head: bool = False, first: int | None = None, accept: str | None = None) -> Answer:
         token = REQUEST_KIND.set(kind)
         try:
             if head:
                 return await fetch(url, head=True)
+            if accept is not None:
+                return await (fetch(url, accept=accept) if first is None else fetch(url, first=first, accept=accept))
             return await (fetch(url) if first is None else fetch(url, first=first))
         finally:
             REQUEST_KIND.reset(token)

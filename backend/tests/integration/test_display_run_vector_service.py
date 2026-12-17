@@ -1,0 +1,224 @@
+"""T-C: feature services (WFS, OGC API Features) through the display step (A4b plan §4.2, F4; adr/0039 §5.4, §8.5).
+
+The step probes a service with its capabilities, its number and its first page, writes the block and the request of its
+import with the address the worker pages through, and asks no more pages of a host per run than the budget allows. The
+gateway is faked with the synthetic answers of ``tests/fixtures/display/features``; addresses lie under ``example.org``.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, field, replace
+from datetime import date
+from pathlib import Path
+from types import MappingProxyType
+
+import psycopg
+
+from earthx.catalog.display import DisplayRules
+from earthx.catalog.display_profiles import read_display_profiles
+from earthx.catalog.display_tiles import split_query, unquote_value
+from earthx.catalog.licences import LicenceTerm
+from earthx.catalog.registry import LicenseInfo, LicenseTier
+from earthx.discovery.display_run import run_display
+from earthx.discovery.steering import Steering
+from earthx.discovery.vector_service_trial_probe import pick_sources
+from earthx.gateway import GatewayResponse
+from tests.integration.listed_rows import insert_row
+
+FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "display" / "features"
+WFS_20 = (FIXTURES / "wfs-2.0.0.xml").read_text(encoding="utf-8")
+HITS = (FIXTURES / "hits-2.0.xml").read_bytes()
+PAGE = (FIXTURES / "page.gml").read_bytes()
+RULES = DisplayRules(paid_offer=False)
+DAY = date(2026, 12, 1)
+BOX = (9.6, 47.3, 13.8, 50.5)
+PROFILES = read_display_profiles()
+
+
+def _term(ref: str, licence_class: str) -> LicenceTerm:
+    licence = LicenseInfo(
+        spdx_id=None, name=f"Licence {ref}", url=f"https://licence.example.org/{ref}", commercial_use=True,
+        distribution=True, derivatives=True, share_alike=False, attribution_required=True, tier=LicenseTier.CATALOG,
+        attribution_modified=None, attribution_unmodified=None, terms=None,
+    )
+    return LicenceTerm(ref, licence_class, (f"statement {ref}",), licence, date(2026, 11, 1))
+
+
+TERMS = MappingProxyType({f"lic-{c.lower()}": _term(f"lic-{c.lower()}", c) for c in ("K1", "K5")})
+
+
+@dataclass
+class _Services:
+    """What the fake services answer: capabilities with ``GetFeature`` on the host asked, the number, a first page.
+    ``address`` puts hosts on one address, as the gateway's ``address_of`` would."""
+
+    hits: bytes = HITS
+    address: dict[str, str] = field(default_factory=dict)
+    asked: list[tuple[str, str, str | None]] = field(default_factory=list)
+
+    def get(self, url: str, headers: dict[str, str] | None) -> GatewayResponse:
+        host = url.split("/")[2]
+        query = {key.upper(): unquote_value(value).lower() for key, value in split_query(url)[1]}
+        request = query.get("REQUEST", "")
+        self.asked.append((host, request + query.get("RESULTTYPE", ""), (headers or {}).get("Accept")))
+        if request == "getcapabilities":
+            body = WFS_20.replace("https://example.org/", f"https://{host}/").encode("utf-8")
+        elif query.get("RESULTTYPE") == "hits":
+            body = self.hits
+        else:
+            body = PAGE
+        return GatewayResponse(200, {"content-type": "text/xml"}, body)
+
+
+def _open(services: _Services) -> Callable:
+    @asynccontextmanager
+    async def open_gateway(policy) -> AsyncIterator:
+        class _Gateway:
+            async def head(self, url: str, **_: object) -> GatewayResponse:
+                raise AssertionError("a feature service is never asked with a HEAD")
+
+            async def get(self, url: str, headers: dict[str, str] | None = None, **_: object) -> GatewayResponse:
+                assert url.split("/")[2] in policy.allowed_hosts
+                assert not any(key.lower() == "range" for key in headers or {}), "a generated answer ignores Range"
+                return services.get(url, headers)
+
+            def crawl_delay(self, host: str) -> None:
+                return None
+
+            def address_of(self, host: str) -> str | None:
+                return services.address.get(host)
+
+        yield _Gateway()
+
+    return open_gateway
+
+
+def _entry(conn: psycopg.Connection, dataset_id: str, *, host: str = "wfs.example.org", licence: str = "lic-k1") -> None:
+    insert_row(conn, dataset_id, bbox=BOX)
+    resources = [{"format": "WFS", "href": f"https://{host}/wfs?SERVICE=WFS&TYPENAMES=bsp:schutzgebiete"}]
+    conn.execute(
+        "UPDATE public.earthx_listed_entry SET license_ref = %s,"
+        " content = content || jsonb_build_object('earthx:distributions', %s::jsonb) WHERE dataset_id = %s",
+        (licence, json.dumps(resources), dataset_id),
+    )
+
+
+def _run(conn: psycopg.Connection, tmp_path: Path, services: _Services, rules: DisplayRules = RULES):
+    return run_display(conn, rules=rules, profiles=PROFILES, terms=TERMS, blocked=(), steering=Steering(), hosts={},
+                       approvals=tmp_path, day=DAY, dry_run=False, open_gateway=_open(services))
+
+
+def _imports(conn: psycopg.Connection) -> dict[str, tuple[str, str, str, str]]:
+    rows = conn.execute("SELECT dataset_id, status, profile, host, source FROM public.earthx_display_import").fetchall()
+    return {row[0]: tuple(row[1:]) for row in rows}
+
+
+def _query(url: str) -> dict[str, str]:
+    return {key.upper(): unquote_value(value) for key, value in split_query(url)[1]}
+
+
+def test_a_wfs_is_probed_and_its_import_pages_through_its_getfeature(conn: psycopg.Connection, tmp_path: Path) -> None:
+    _entry(conn, "schutz")
+    services = _Services()
+    run = _run(conn, tmp_path, services)
+    block = conn.execute("SELECT kind, legend, state, version FROM public.earthx_listed_display"
+                         " WHERE dataset_id = 'schutz'").fetchone()
+    assert block[:3] == ("vector", "style", "display_review") and len(block[3]) == 16
+    status, profile, host, source = _imports(conn)["schutz"]
+    assert (status, profile, host) == ("queued", "vector-service", "wfs.example.org")
+    assert source.startswith("https://wfs.example.org/wfs?")
+    assert _query(source) | {"OUTPUTFORMAT": ""} == {
+        "MAP": "schutz", "SERVICE": "WFS", "VERSION": "2.0.0", "REQUEST": "GetFeature",
+        "TYPENAMES": "bsp:schutzgebiete", "OUTPUTFORMAT": "", "COUNT": "2000"}
+    assert [request for _, request, _ in services.asked] == ["getcapabilities", "getfeaturehits", "getfeature"]
+    assert all(accept for _, _, accept in services.asked), "a service is asked with Accept"
+    assert run.imports["requested"] == 1
+    check = conn.execute("SELECT outcome, reason FROM public.earthx_display_check WHERE dataset_id = 'schutz'").fetchone()
+    assert check == ("unchecked", "import_pending")
+
+
+def test_the_imports_of_one_host_stay_within_its_pages_and_the_rest_waits(conn: psycopg.Connection,
+                                                                           tmp_path: Path) -> None:
+    for name in ("schutz-a", "schutz-b", "schutz-c"):
+        _entry(conn, name)
+    _entry(conn, "other", host="geo.example.org")
+    rules = replace(RULES, service_pages_per_host=4)
+    run = _run(conn, tmp_path, _Services(), rules)
+    imports = _imports(conn)
+    on_host = [name for name, row in imports.items() if row[2] == "wfs.example.org"]
+    assert len(on_host) == 1, "4500 features are 3 pages of 2000; a second import would take 6 of 4"
+    assert "other" in imports, "the budget is per host"
+    assert run.imports["pages_held"] == 2 and run.imports["requested"] == 2
+    checks = conn.execute("SELECT profile, outcome, reason FROM public.earthx_display_check").fetchall()
+    assert checks == [("vector-service", "unchecked", "import_pending")] * 4, "a held block waits without a note"
+
+
+def test_the_first_import_of_a_host_fits_even_above_the_budget(conn: psycopg.Connection, tmp_path: Path) -> None:
+    _entry(conn, "schutz")
+    run = _run(conn, tmp_path, _Services(), replace(RULES, service_pages_per_host=1))
+    assert run.imports["requested"] == 1 and "schutz" in _imports(conn)
+
+
+def test_hosts_on_one_address_hold_their_imports(conn: psycopg.Connection, tmp_path: Path) -> None:
+    _entry(conn, "a", host="a.example.org")
+    _entry(conn, "b", host="b.example.org")
+    _entry(conn, "c", host="c.example.org")
+    services = _Services(address={"a.example.org": "one", "b.example.org": "one"})
+    run = _run(conn, tmp_path, services)
+    assert set(_imports(conn)) == {"c"}
+    assert run.imports["address_shared"] == 2
+
+
+def test_the_next_run_checks_a_service_block_as_a_service_and_a_held_one_gets_its_import(
+        conn: psycopg.Connection, tmp_path: Path) -> None:
+    _entry(conn, "schutz-a")
+    _entry(conn, "schutz-b")
+    services = _Services()
+    rules = replace(RULES, service_pages_per_host=4)
+    _run(conn, tmp_path, services, rules)
+    assert len(_imports(conn)) == 1
+    requested = next(iter(_imports(conn)))
+    conn.execute("UPDATE public.earthx_display_import SET status = 'failed', reason = 'http_404'")
+    services.asked.clear()
+    run = _run(conn, tmp_path, services, rules)
+    assert run.imports["requested"] == 1 and len(_imports(conn)) == 2
+    assert {request for _, request, _ in services.asked} == {"getcapabilities", "getfeaturehits", "getfeature"}
+    assert conn.execute("SELECT outcome, reason FROM public.earthx_display_check WHERE dataset_id = %s",
+                        (requested,)).fetchone() == ("failed", "http_404")
+
+
+def test_a_service_above_the_limit_is_a_note_and_asks_no_page(conn: psycopg.Connection, tmp_path: Path) -> None:
+    _entry(conn, "schutz")
+    services = _Services(hits=b'<FeatureCollection numberMatched="600000"/>')
+    _run(conn, tmp_path, services)
+    assert _imports(conn) == {}
+    assert [request for _, request, _ in services.asked] == ["getcapabilities", "getfeaturehits"]
+    assert conn.execute("SELECT count(*) FROM public.earthx_listed_display").fetchone()[0] == 0
+
+
+def test_the_trial_picks_one_service_per_host_and_never_one_without_a_licence_for_vectors(
+        conn: psycopg.Connection) -> None:
+    _entry(conn, "a1", host="a.example.org")
+    _entry(conn, "a2", host="a.example.org")
+    _entry(conn, "b", host="b.example.org")
+    _entry(conn, "k5", host="k5.example.org", licence="lic-k5")
+    _entry(conn, "unknown", host="u.example.org", licence="lic-gone")
+    picked, refused = pick_sources(conn, 10, "a4b", TERMS, RULES)
+    assert sorted(host for host, _, _ in picked) == ["a.example.org", "b.example.org"]
+    assert refused == 2
+    assert all(fmt == "WFS" and href.startswith(f"https://{host}/") for host, fmt, href in picked)
+    assert len(pick_sources(conn, 1, "a4b", TERMS, RULES)[0]) == 1
+
+
+def test_a_host_with_a_longer_spacing_than_the_worker_keeps_holds_its_imports(conn: psycopg.Connection,
+                                                                               tmp_path: Path) -> None:
+    from earthx.catalog.hosts import HostLimit
+
+    _entry(conn, "slow", host="slow.example.org")
+    run = run_display(conn, rules=RULES, profiles=PROFILES, terms=TERMS, blocked=(), steering=Steering(),
+                      hosts={"slow.example.org": HostLimit(1, 16.0, "rule")}, approvals=tmp_path, day=DAY,
+                      dry_run=False, open_gateway=_open(_Services()))
+    assert _imports(conn) == {} and run.imports["host_interval"] == 1

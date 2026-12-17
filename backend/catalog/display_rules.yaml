@@ -12,9 +12,20 @@ paid_offer: false
 # the state of every block stay as they are. Set it to true to bring them back; the API reads it at its start.
 show_wms: false
 
+# Which listed entries the Data catalogue, the search and the entry route name (A22, Otto 17.12.2026, F1 = 1):
+# displayable, only the ones with a block that may be served now (full entries always); all, every published one as before.
+# Nothing is deleted: harvest, checks and imports run for every entry, and an entry shows up again once its display passes.
+# The API reads it at its start.
+listed_visible: displayable
+
 # The largest raster file the worker reads or copies, in bytes (A14 plan F3, Otto 03.12.2026: 2 GB as adr/0039 §6.2): a
 # larger one by the size its HEAD names is the note too_large; one without a size stops reading there.
 max_raster_bytes: 2147483648
+
+# The pages the imports of feature services (WFS, OGC API Features) may take per host and run (A4b plan F4, Otto
+# 03.12.2026: 30 minutes at 1 s), reckoned from the number of features the probe found, 50 pages where it found none.
+# What does not fit waits for the next run without a note.
+service_pages_per_host: 1800
 
 # Minutes of checking per run; what is left comes next run.
 budget_minutes: 60

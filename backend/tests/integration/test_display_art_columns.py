@@ -1,6 +1,6 @@
-"""T-C: migration ``054`` adds the art of a block and of a check and keeps the old keys (A23 F4, adr/0039 §19).
+"""T-C: migration ``057`` adds the art of a block and of a check and keeps the old keys (A23 F4, adr/0039 §19).
 
-Until ``055`` takes the old keys away an entry has one block and one check, and an image of before A23 still writes
+Until ``A23b`` takes the old keys away an entry has one block and one check, and an image of before A23 still writes
 them: the statements here are those of ``main`` before A23, shortened to what they write. Invented rows under ``example.org`` on the rolled-back
 connection of the tests; nothing here touches shared data.
 """
@@ -24,7 +24,7 @@ NOW = datetime(2026, 12, 17, 12, tzinfo=UTC)
 
 
 def _down(conn: psycopg.Connection) -> None:
-    conn.execute((MIGRATIONS_DIR / "down" / "054_display_block_per_art.sql").read_text(encoding="utf-8"))
+    conn.execute((MIGRATIONS_DIR / "down" / "057_display_block_per_art.sql").read_text(encoding="utf-8"))
 
 
 def _old_image_writes(conn: psycopg.Connection, dataset_id: str, profile: str) -> None:
@@ -156,7 +156,7 @@ def test_the_way_back_loses_nothing_and_the_way_forward_works_out_the_art_of_old
     assert conn.execute("SELECT count(*) FROM pg_proc WHERE proname = 'earthx_display_check_art'").fetchone() == (0,)
     assert conn.execute("SELECT count(*) FROM public.earthx_display_check").fetchone() == (4,)
     assert conn.execute("SELECT count(*) FROM public.earthx_listed_display").fetchone() == (1,)
-    assert apply_migrations(conn) == ("054",)
+    assert apply_migrations(conn) == ("057",)
     assert dict(conn.execute("SELECT dataset_id, art FROM public.earthx_display_check").fetchall()) == {
         "e-block": "vector", "e-raster": "raster", "e-vector": "vector", "e-odd": "map"}
     assert conn.execute("SELECT art FROM public.earthx_listed_display").fetchone() == ("vector",)

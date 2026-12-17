@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 
+from earthx.jobs import display_imports
 from earthx.processing import vector_import
 from earthx.processing.vector_import import (
     DATA_NAME,
@@ -303,23 +304,118 @@ def test_a_tool_over_its_memory_is_ended_with_a_code(tmp_path: Path) -> None:
     runner = _runner(tmp_path, memory_bytes=50 * 1024**2)
     hog = "import time; b = bytearray(200 * 1024 * 1024); b[::4096] = b'x' * len(b[::4096]); time.sleep(30)"
     with pytest.raises(ImportFailed, match="memory_limit"):
-        runner.run([sys.executable, "-c", hog], cwd=tmp_path)
+        runner.run([sys.executable, "-c", hog], cwd=tmp_path, step="convert")
     assert runner.peak_bytes > 50 * 1024**2
+
+
+def test_the_memory_of_a_tool_is_read_from_its_first_milliseconds_on(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    waits: list[float] = []
+    sleep = vector_import.time.sleep
+
+    def wait(seconds: float) -> None:
+        waits.append(seconds)
+        sleep(0.01)
+
+    monkeypatch.setattr(vector_import.time, "sleep", wait)
+    monkeypatch.setattr(vector_import, "_rss_bytes", lambda _pid: 40 * 1024**2 if len(waits) == 1 else 0)
+    runner = _runner(tmp_path)
+    runner.run([sys.executable, "-c", "import time; time.sleep(0.5)"], cwd=tmp_path, step="tiles")
+    assert waits[:7] == [0.005, 0.01, 0.02, 0.04, 0.08, 0.16, 0.2] and set(waits[7:]) <= {0.2}
+    assert runner.peak_bytes == 40 * 1024**2, "a tool that ends within the first 200 ms is read, too"
 
 
 def test_a_tool_over_the_time_of_the_import_is_ended_with_a_code(tmp_path: Path) -> None:
     with pytest.raises(ImportFailed, match="time_limit"):
-        _runner(tmp_path, seconds=0.5).run([sys.executable, "-c", "import time; time.sleep(30)"], cwd=tmp_path)
+        _runner(tmp_path, seconds=0.5).run([sys.executable, "-c", "import time; time.sleep(30)"], cwd=tmp_path,
+                                           step="convert")
 
 
 def test_a_failing_and_a_missing_tool_have_their_codes(tmp_path: Path) -> None:
     with pytest.raises(ImportFailed, match="tool_failed"):
-        _runner(tmp_path).run([sys.executable, "-c", "raise SystemExit(3)"], cwd=tmp_path)
+        _runner(tmp_path).run([sys.executable, "-c", "raise SystemExit(3)"], cwd=tmp_path, step="tiles")
     with pytest.raises(ImportFailed, match="tool_missing"):
-        _runner(tmp_path).run(["earthx-no-such-tool"], cwd=tmp_path)
+        _runner(tmp_path).run(["earthx-no-such-tool"], cwd=tmp_path, step="tiles")
+
+
+def test_a_failed_tool_says_where_it_failed_and_never_its_message(tmp_path: Path) -> None:
+    tool = tmp_path / "Ogr2Ogr"
+    tool.write_text("#!/bin/sh\necho 'ERROR 6: https://wfs.example.org/secret unsupported' >&2\nexit 1\n")
+    tool.chmod(0o755)
+    with pytest.raises(ImportFailed) as failed:
+        _runner(tmp_path).run([str(tool)], cwd=tmp_path, step="merge")
+    assert failed.value.code == "tool_failed"
+    assert failed.value.detail == ("step:merge", "tool:ogr2ogr", "exit:1", "gdal:6")
+    assert all(display_imports.is_detail(item) for item in failed.value.detail)
+    assert "example.org" not in repr(failed.value.detail) and "secret" not in repr(failed.value.detail)
+
+
+def test_a_failed_tool_without_a_gdal_error_has_no_class_of_one(tmp_path: Path) -> None:
+    with pytest.raises(ImportFailed) as failed:
+        crash = "import sys; sys.stderr.write('Segmentation fault'); sys.exit(139)"
+        _runner(tmp_path).run([sys.executable, "-c", crash], cwd=tmp_path, step="tiles")
+    assert failed.value.detail[0] == "step:tiles" and failed.value.detail[2] == "exit:139"
+    assert not [item for item in failed.value.detail if item.startswith("gdal:")]
+    assert all(display_imports.is_detail(item) for item in failed.value.detail)
+
+
+@pytest.mark.parametrize(("message", "cause"), [
+    ("ERROR 1: ICreateFeature: NULL geometry not supported with spatial index", "cause:null-geometry"),
+    ("ERROR 1: ICreateFeature: Mismatched geometry type", "cause:geometry-type"),
+    ("ERROR 1: Value 'https://wfs.example.org/secret' of field name is not valid UTF-8", "cause:encoding"),
+    ("ERROR 1: Field 'https://wfs.example.org/secret' already exists", "cause:field"),
+    ("ERROR 1: https://wfs.example.org/secret", None),
+])
+def test_what_the_first_gdal_error_is_about_is_a_fixed_name(tmp_path: Path, message: str, cause: str | None) -> None:
+    said = tmp_path / "said.txt"
+    said.write_text(f"Warning 1: a field and a null geometry\n{message}\nERROR 1: Mismatched geometry type\n")
+    tool = tmp_path / "ogr2ogr"
+    tool.write_text(f"#!/bin/sh\ncat '{said}' >&2\nexit 1\n")
+    tool.chmod(0o755)
+    with pytest.raises(ImportFailed) as failed:
+        _runner(tmp_path).run([str(tool)], cwd=tmp_path, step="convert")
+    detail = failed.value.detail
+    assert detail[:4] == ("step:convert", "tool:ogr2ogr", "exit:1", "gdal:1")
+    assert detail[4:] == ((cause,) if cause else ()), "only the first error counts, a warning never"
+    assert all(display_imports.is_detail(item) for item in detail) and "example.org" not in repr(detail)
+
+
+def test_a_tool_ended_by_a_signal_has_a_negative_exit_status_that_is_a_detail(tmp_path: Path) -> None:
+    crash = "import os, signal; os.kill(os.getpid(), signal.SIGSEGV)"
+    with pytest.raises(ImportFailed) as failed:
+        _runner(tmp_path).run([sys.executable, "-c", crash], cwd=tmp_path, step="convert")
+    assert "exit:-11" in failed.value.detail
+    assert all(display_imports.is_detail(item) for item in failed.value.detail)
+
+
+@pytest.mark.parametrize(
+    ("name", "said"), [("t" * 40, "tool:" + "t" * 32), ("$%&", "tool:tool"), ("OGR Info", "tool:ogrinfo")]
+)
+def test_the_name_of_a_tool_is_cut_to_a_detail(tmp_path: Path, name: str, said: str) -> None:
+    tool = tmp_path / name
+    tool.write_text("#!/bin/sh\nexit 2\n")
+    tool.chmod(0o755)
+    with pytest.raises(ImportFailed) as failed:
+        _runner(tmp_path).run([str(tool)], cwd=tmp_path, step="info")
+    assert failed.value.detail[1] == said and display_imports.is_detail(said)
+    assert failed.value.detail == ("step:info", said, "exit:2")
 
 
 # --- with the real tools ---------------------------------------------------------------------------------------------
+
+
+@needs_tools
+def test_curves_of_a_geopackage_become_segments_that_tippecanoe_reads(tmp_path: Path) -> None:
+    # A4b, probe of 17.12.2026: a curve in the FlatGeobuf made `tippecanoe` end with an error.
+    rows = tmp_path / "curves.csv"
+    rows.write_text('wkt,n\n"CURVEPOLYGON(CIRCULARSTRING(8 49,8.1 49.1,8.2 49,8.1 48.9,8 49))",1\n'
+                    '"CURVEPOLYGON(CIRCULARSTRING(8.3 49,8.4 49.1,8.5 49,8.4 48.9,8.3 49))",2\n', encoding="utf-8")
+    source = tmp_path / "curves.gpkg"
+    subprocess.run([str(shutil.which("ogr2ogr")), "-f", "GPKG", str(source), str(rows), "-oo", "GEOM_POSSIBLE_NAMES=wkt",
+                    "-oo", "KEEP_GEOM_COLUMNS=NO", "-a_srs", "EPSG:4326", "-nlt", "CURVEPOLYGON"], check=True)
+    result = run_import(_job(tmp_path / "w"), fetch=_fetching(source.read_bytes()))
+    assert (result["outcome"], result["features"], result["geometry"]) == ("passed", 2, "polygon")
 
 
 @needs_tools

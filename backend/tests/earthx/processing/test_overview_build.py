@@ -127,6 +127,7 @@ class TestLevels:
             pyramid_source_limits()
 
     def test_a_spacing_in_hosts_yaml_comes_before_the_builds_own(self) -> None:
+        from earthx.catalog.boundaries import boundary_hosts
         from earthx.catalog.hosts import HostLimit
         from earthx.catalog.registry import DatasetRegistry
         from earthx.catalog.sources import read_sources
@@ -134,8 +135,8 @@ class TestLevels:
         released = registry()
         host = "copernicus-dem-30m.s3.amazonaws.com"
         limits = {**released.host_limits, host: HostLimit(connections=6, interval_s=1.0, reason="test")}
-        # The hosts of the harvest seed have limits in the same file (M5-19 F6).
-        seed = frozenset(source.host for source in read_sources().values())
+        # The hosts of the harvest seed and of the boundary files have limits in the same file (M5-19 F6, A21a).
+        seed = frozenset(source.host for source in read_sources().values()) | boundary_hosts()
         odd = DatasetRegistry(tuple(released), hosts=limits, seed_hosts=seed)
         assert pyramid_source_limits(odd)[host] == (6, 1.0)
 

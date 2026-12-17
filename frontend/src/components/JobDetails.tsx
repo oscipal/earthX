@@ -4,6 +4,7 @@
 
 import { useEffect, useState } from 'react';
 
+import { useAccountBlock } from '../accountStore';
 import { formatMoment, formatNumber } from '../numberFormat';
 import { viewOf } from '../permalink';
 import { MAX_TITLE_LENGTH } from '../jobShelf';
@@ -149,6 +150,7 @@ export default function JobDetails() {
   const close = useProcessingStore((s) => s.closeProcessing);
   const cancelJob = useProcessingStore((s) => s.cancelJob);
   const retryJob = useProcessingStore((s) => s.retryJob);
+  const runBlock = useAccountBlock('run');
   const retired = useProcessingStore((s) => (job ? orderRetired(job, s.descriptions) : false));
   const showOnMap = useProcessingStore((s) => s.showResultOnMap);
   const followJob = useProcessingStore((s) => s.followJob);
@@ -259,9 +261,10 @@ export default function JobDetails() {
                   type="button"
                   className="btn"
                   disabled={job.retrying}
-                  data-tip-level="advanced" data-tip={job.retrying ? 'Starting it again…' : RETRY_TIP}
+                  aria-disabled={runBlock ? true : undefined}
+                  data-tip-level="advanced" data-tip={job.retrying ? 'Starting it again…' : (runBlock ?? RETRY_TIP)}
                   aria-label={RETRY_TIP}
-                  onClick={() => void retryJob(job.jobID)}
+                  onClick={() => !runBlock && void retryJob(job.jobID)}
                 >
                   <RetryIcon />
                 </button>

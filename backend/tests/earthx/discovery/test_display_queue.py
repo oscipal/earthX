@@ -286,7 +286,7 @@ def test_a_cube_only_counts_until_its_probe_comes() -> None:
     assert queue.numbers()["recognised"] == [["raster-cube", "K1", 1]]
 
 
-# --- One block per art (A23, migration 054) ---------------------------------------------------------------------------
+# --- One block per art (A23, migration 057) ---------------------------------------------------------------------------
 
 
 def _arts(row: ListedRow, **states: ArtState) -> ListedRow:

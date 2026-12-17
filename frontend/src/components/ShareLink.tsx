@@ -4,10 +4,12 @@
 
 import { useState } from 'react';
 
+import { useAccountBlock } from '../accountStore';
+import { HttpError } from '../api';
 import { formatDay } from '../numberFormat';
 import { createPermalink, permalinkAddress, rememberKey, removePermalink, viewOf, type Created } from '../permalink';
 import type { OrderView } from '../processingStore';
-import { handRangeOnShownBand, useProcessingStore } from '../processingStore';
+import { handRangeOnShownBand, refusalMessage, useProcessingStore } from '../processingStore';
 import { useAppStore } from '../store';
 import CopyButton from './CopyButton';
 import { TrashIcon } from './icons';
@@ -20,6 +22,8 @@ export default function ShareLink({ view }: { view: OrderView }) {
   const [busy, setBusy] = useState(false);
   const [made, setMade] = useState<Created | null>(null);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  // M6-18 §2.4: under accounts only an account keeps a link.
+  const shareBlock = useAccountBlock('share');
 
   const order = view.runAs === 'one' ? view.built?.order : undefined;
   const blocked = !order ? (view.runAs === 'one' ? 'Complete the order first.' : 'A link holds one order: choose “One job”.') : null;
@@ -35,7 +39,9 @@ export default function ShareLink({ view }: { view: OrderView }) {
       rememberKey(created);
       setMade(created);
     } catch (error) {
-      setNote({ ok: false, text: `The link could not be made: ${error instanceof Error ? error.message : String(error)}` });
+      // A limit of the quota says itself what to do (M6-18 §2.6).
+      const reason = error instanceof HttpError && error.limit ? refusalMessage(error) : error instanceof Error ? error.message : String(error);
+      setNote({ ok: false, text: `The link could not be made: ${reason}` });
     }
     setBusy(false);
   };
@@ -79,8 +85,9 @@ export default function ShareLink({ view }: { view: OrderView }) {
             type="button"
             className="btn"
             disabled={busy || !!blocked || !bbox}
-            data-tip-level="advanced" data-tip={blocked ?? 'Keep this order and the map view under a link for 30 days'}
-            onClick={() => void share()}
+            aria-disabled={shareBlock ? true : undefined}
+            data-tip-level="advanced" data-tip={blocked ?? shareBlock ?? 'Keep this order and the map view under a link for 30 days'}
+            onClick={() => !shareBlock && void share()}
           >
             {busy ? 'Sharing…' : 'Share'}
           </button>

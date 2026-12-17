@@ -14,6 +14,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 
+import { useAccountBlock, useAccountStore } from '../accountStore';
+import { COMPUTE_TIP, computeToday } from '../accountUsage';
 import { crsBlockReason, midLatitude } from '../crsUnit';
 import { polygonBbox } from '../geoUtils';
 import { resamplingParts } from '../resamplingWarning';
@@ -631,6 +633,14 @@ export default function ProcessingPanel() {
   // Narrow screens only: the sheet from below folds down to its head.
   const [folded, setFolded] = useState(false);
   const insert = useNameInsert();
+  // M6-18 §2.4: signed out, or with an address not confirmed yet, a job waits for the account.
+  const runBlock = useAccountBlock('run');
+  // The quota of the account beside the estimate (M6-18 §2.6); none without accounts or for an operator.
+  const usage = useAccountStore((s) => (s.state === 'signedIn' ? (s.profile?.usage ?? null) : null));
+  // The counts beside the estimate are asked afresh when the panel opens, at most every half minute (`refreshOnFocus`).
+  useEffect(() => {
+    if (open && useAccountStore.getState().state === 'signedIn') useAccountStore.getState().refreshOnFocus();
+  }, [open]);
   if (!open) return null;
   if (p.detailJobID) return <JobDetails />;
 
@@ -878,8 +888,9 @@ export default function ProcessingPanel() {
               type="button"
               className="btn"
               disabled={p.reviewing || p.starting || !!crsBlock || !!view.nameBlock}
-              data-tip-level="advanced" data-tip={crsBlock ?? view.nameBlock ?? 'Ask the server what this job is expected to cost'}
-              onClick={() => void p.reviewOrder()}
+              aria-disabled={runBlock ? true : undefined}
+              data-tip-level="advanced" data-tip={crsBlock ?? view.nameBlock ?? runBlock ?? 'Ask the server what this job is expected to cost'}
+              onClick={() => !runBlock && void p.reviewOrder()}
             >
               {p.reviewing ? 'Reviewing…' : 'Review'}
             </button>
@@ -887,8 +898,9 @@ export default function ProcessingPanel() {
               type="button"
               className="btn primary"
               disabled={!startReady || p.starting || !!crsBlock || !!view.nameBlock}
-              data-tip-level="advanced" data-tip={crsBlock ?? view.nameBlock ?? startTitle}
-              onClick={() => void p.startJob()}
+              aria-disabled={runBlock ? true : undefined}
+              data-tip-level="advanced" data-tip={crsBlock ?? view.nameBlock ?? runBlock ?? startTitle}
+              onClick={() => !runBlock && void p.startJob()}
             >
               {startLabel}
             </button>
@@ -905,6 +917,11 @@ export default function ProcessingPanel() {
             </div>
           )}
           {batch && <BatchEstimate parts={batch} />}
+          {usage && (
+            <p className="hint pp-usage" aria-label="Compute used">
+              {computeToday(usage)} <Tip text={COMPUTE_TIP} />
+            </p>
+          )}
           {startRefusals.map((refusal) => (
             <p key={refusal.label} className="error" role="alert">
               {refusal.label}: {refusal.message}

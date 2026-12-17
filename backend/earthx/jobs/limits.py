@@ -13,7 +13,8 @@ adr/0043 replaces the queries with a ledger behind the same two calls, :func:`us
 - **egress:** the sizes of the result links handed out for the account's jobs in the window (:func:`record_egress`).
 - **permalinks:** the account's permalinks that have not expired.
 
-A refusal names its reason and, where there is one, the moment it ends; never a job, an order or an area.
+A refusal names its reason, the limit as a code (one of :data:`CODES`) and, where there is one, the moment it ends;
+never a job, an order or an area.
 """
 
 from __future__ import annotations
@@ -23,11 +24,13 @@ from datetime import UTC, datetime, timedelta
 
 import psycopg
 
-__all__ = ["LimitReached", "Limits", "Usage", "check", "check_egress", "check_permalink", "limits", "lock",
+__all__ = ["CODES", "LimitReached", "Limits", "Usage", "check", "check_egress", "check_permalink", "limits", "lock",
            "record_egress", "usage"]
 
 #: The rows of ``earthx_egress`` older than this go with the hourly cleanup; no window is longer.
 EGRESS_KEPT = timedelta(days=30)
+#: The limit a refusal names, for the problem document of ``429`` (M6-18 PR 2, plan §2.6, F5 = 1).
+CODES = ("compute_today", "compute_window", "waiting", "results", "downloads", "permalinks")
 
 
 @dataclass(frozen=True, slots=True)
@@ -70,10 +73,13 @@ class Usage:
 class LimitReached(Exception):
     """An order, a link or a permalink over a limit; ``until`` is when it ends, ``None`` when no time is known."""
 
-    def __init__(self, reason: str, until: datetime | None) -> None:
+    def __init__(self, reason: str, until: datetime | None, code: str) -> None:
+        if code not in CODES:
+            raise ValueError(f"unknown limit code {code!r}")
         super().__init__(reason)
         self.reason = reason
         self.until = until
+        self.code = code
 
 
 def limits(conn: psycopg.Connection) -> Limits:
@@ -137,17 +143,19 @@ def check(conn: psycopg.Connection, owner: str, estimate_seconds: float, *, now:
     used = usage(conn, owner, now=moment)
     seconds = max(0, round(estimate_seconds))
     if used.waiting >= bounds.waiting:
-        raise LimitReached(f"at most {bounds.waiting} jobs may wait at once; wait for one to start", None)
+        raise LimitReached(f"at most {bounds.waiting} jobs may wait at once; wait for one to start", None, "waiting")
     if used.slot_seconds_today + seconds > bounds.daily_slot_seconds:
         raise LimitReached(
             f"the compute time of today ({bounds.daily_slot_seconds} s) would be exceeded",
             _day_start(moment) + timedelta(days=1),
+            "compute_today",
         )
     if used.slot_seconds_window + seconds > bounds.window_slot_seconds:
         window = moment - timedelta(days=bounds.window_days)
         raise LimitReached(
             f"the compute time of {bounds.window_days} days ({bounds.window_slot_seconds} s) would be exceeded",
             _window_frees(conn, owner, window, bounds.window_days),
+            "compute_window",
         )
     if used.result_bytes >= bounds.result_bytes:
         row = conn.execute(
@@ -159,6 +167,7 @@ def check(conn: psycopg.Connection, owner: str, estimate_seconds: float, *, now:
         raise LimitReached(
             f"the results of the account take the {bounds.result_bytes} bytes it may keep; delete a job first",
             None if row is None else row[0],
+            "results",
         )
 
 
@@ -176,6 +185,7 @@ def check_egress(conn: psycopg.Connection, owner: str, size: int, *, now: dateti
         raise LimitReached(
             f"the downloads of {bounds.window_days} days ({bounds.egress_bytes} bytes) would be exceeded",
             None if row[1] is None else row[1] + timedelta(days=bounds.window_days),
+            "downloads",
         )
 
 
@@ -192,5 +202,5 @@ def check_permalink(conn: psycopg.Connection, owner: str) -> None:
     ).fetchone()
     assert row is not None
     if row[0] >= bounds.permalinks:
-        raise LimitReached(f"at most {bounds.permalinks} permalinks at once; delete one first", row[1])
+        raise LimitReached(f"at most {bounds.permalinks} permalinks at once; delete one first", row[1], "permalinks")
 

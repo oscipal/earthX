@@ -123,6 +123,10 @@ def read_registry(catalog_dir: Path = CATALOG_DIR, prototype_dir: Path | None = 
     # for more than their hosts.
     sources = read_sources(catalog_dir / "sources")
     seed_hosts = frozenset(source.host for source in sources.values())
+    # The files of the boundary sets are read by the worker through `gateway` like any other (A21a).
+    from earthx.catalog.boundaries import boundary_hosts  # boundaries.py takes CATALOG_DIR from here
+
+    seed_hosts |= boundary_hosts(catalog_dir / "boundaries.yaml")
     # Checked with the registry, so that a wrong line fails in CI and in catalog-load; `gateway` reads the hosts of the
     # list itself (M6-31).
     load_blocked(catalog_dir / HOSTS_FILE)

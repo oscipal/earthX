@@ -1,9 +1,9 @@
-"""The keys of the display tables as migration ``055`` will leave them (A23 F4, adr/0039 §19.5).
+"""The keys of the display tables as migration ``A23b`` will leave them (A23 F4, adr/0039 §19.5).
 
-Migration ``054`` only adds the art next to the old keys, so an image of before A23 still runs. ``055``, a PR of its own
+Migration ``057`` only adds the art next to the old keys, so an image of before A23 still runs. ``A23b``, a PR of its own
 once every image is built again, takes the old keys away so that an entry may hold a block and a check per art. Until it
 exists the tests of what the second block does apply the same statements to the connection of the test: the database of
-the worker, rolled back with the test. ``055`` takes this over and the helper then goes.
+the worker, rolled back with the test. ``A23b`` takes this over and the helper then goes.
 """
 
 from __future__ import annotations

@@ -239,6 +239,8 @@ forbidden_modules =
     earthx.datasets
     earthx.objectstore
     earthx.catalog.approvals
+    earthx.catalog.boundaries
+    earthx.catalog.boundary_store
     earthx.catalog.categories
     earthx.catalog.collection
     earthx.catalog.coverage
@@ -264,6 +266,7 @@ forbidden_modules =
     earthx.catalog.link_checks
     earthx.catalog.listed
     earthx.catalog.listed_search
+    earthx.catalog.listed_shown
     earthx.catalog.listed_store
     earthx.catalog.listing_store
     earthx.catalog.load

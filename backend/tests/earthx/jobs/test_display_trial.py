@@ -74,6 +74,7 @@ def test_one_file_through_the_child_gives_numbers_and_no_address(tmp_path: Path)
     )
     outcome = display_trial._one(importer, tmp_path, "data.example.org", "https://data.example.org/secret/path.zip")
     assert outcome["code"] == "passed" and outcome["features"] == 3 and outcome["geometry"] == "polygon"
+    assert (outcome["source_kb"], outcome["tiles_kb"], outcome["tiles"]) == (0.1, 0.0, 1) and "source_mb" not in outcome
     assert "example.org" not in json.dumps(outcome)
     assert list(tmp_path.iterdir()) == [], "nothing of the file stays"
     importer = DisplayImporter(
@@ -82,3 +83,48 @@ def test_one_file_through_the_child_gives_numbers_and_no_address(tmp_path: Path)
         database_ok=lambda: None, target=ChildTarget("tests.earthx.jobs.display_targets", "note"),
     )
     assert display_trial._one(importer, tmp_path, "data.example.org", "https://data.example.org/x")["code"] == "zip_many"
+
+
+# --- Feature services (A4b) ------------------------------------------------------------------------------------------
+
+
+def test_a_trial_of_services_takes_its_services_from_the_drafts_only() -> None:
+    with pytest.raises(SystemExit):
+        display_trial._parse_args(["--profile", "vector-service"])
+    args = display_trial._parse_args(["--profile", "vector-service", "--drafts", "/tmp/d.json"])
+    assert args.profile == "vector-service" and args.max_files is None
+    with pytest.raises(SystemExit):
+        display_trial._parse_args(["--profile", "vector-elsewhere", "--max-files", "3"])
+
+
+def test_the_drafts_give_at_most_ten_services_one_per_host(tmp_path: Path) -> None:
+    drafts = [{"host": f"h{i % 12}.example.org", "format": "wfs", "pages": 1, "href": f"https://h{i % 12}.example.org/w"}
+              for i in range(30)]
+    path = tmp_path / "d.json"
+    path.write_text(json.dumps(drafts))
+    picked = display_trial.read_drafts(path)
+    assert len(picked) == display_trial.MAX_SERVICES == 10
+    assert len({host for host, _, _ in picked}) == 10
+
+
+@pytest.mark.parametrize("text", ["{}", "[1]", '[{"host": "a.example.org", "format": "wfs"}]',
+                                  '[{"host": "", "format": "wfs", "href": "https://a.example.org"}]', "nope"])
+def test_drafts_that_are_no_list_of_services_are_refused(tmp_path: Path, text: str) -> None:
+    path = tmp_path / "d.json"
+    path.write_text(text)
+    with pytest.raises(ValueError):
+        display_trial.read_drafts(path)
+
+
+def test_a_service_goes_through_the_child_with_its_profile_page_by_page(tmp_path: Path) -> None:
+    importer = DisplayImporter(
+        WorkerConfig(workdir=tmp_path, terminate_grace_seconds=1.0), None, name="t",  # type: ignore[arg-type]
+        context=multiprocessing.get_context("spawn"), stopping=threading.Event(), connect=lambda: None,  # type: ignore[arg-type,return-value]
+        database_ok=lambda: None, target=ChildTarget("tests.earthx.jobs.display_targets", "service_pages"),
+    )
+    href = "https://wfs.example.org/wfs?SERVICE=WFS&REQUEST=GetFeature&TYPENAMES=secret"
+    outcome = display_trial._one(importer, tmp_path, "wfs.example.org", href, "vector-service")
+    assert outcome["code"] == "passed", outcome
+    assert "secret" not in json.dumps(outcome) and "example.org" not in json.dumps(outcome)
+    assert display_trial._one(importer, tmp_path, "wfs.example.org", href)["code"] == "tool_missing"
+    assert list(tmp_path.iterdir()) == []

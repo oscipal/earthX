@@ -50,6 +50,8 @@ PATH_RULES: tuple[tuple[str, str], ...] = (
     (r"(/listed/)/*[^/]+(/map)(?:/[^/]*){0,3}", "${1}{listedID}${2}/{z}/{x}/{y}"),
     (r"(/listed/)/*[^/]+(/style)", "${1}{listedID}${2}"),
     (r"(/listed/)/*[^/]+(/vector)(?:/[^/]*){0,3}", "${1}{listedID}${2}/{z}/{x}/{y}.mvt"),
+    # A21a: the tile of a boundary set; set and stand are no identifier, column and row are a place.
+    (r"(/boundaries/+[^/]+/+[^/]+)(?:/[^/]*){0,3}", "${1}/{z}/{x}/{y}.mvt"),
     # M4-19e, UI-01e, M4-08b F6: a permalink, a bundle and a job are each the way to an order or a result (rights,
     # adr/0043 §10). Creating one has no segment after the collection, so nothing is replaced there.
     (r"(/processing/permalinks/)/*[^/]+", "${1}{permalinkID}"),

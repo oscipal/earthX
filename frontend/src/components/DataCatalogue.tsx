@@ -7,12 +7,14 @@
 
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 
+import { useAccountStore } from '../accountStore';
 import { fetchCataloguePage, fetchCatalogueSearch, fetchWmsCataloguePage, type CatalogueFilter } from '../api';
 import { LOCK_NEEDS_AOI } from '../aoiFilter';
 import {
   accountOf,
   KEY_FIELD_LABELS,
   lockOf,
+  STORE_KEY_LATER,
   STORE_KEY_LOCK,
   type BandLine,
   activeFilters,
@@ -76,6 +78,7 @@ const KEY_FORM_WIDTH = 260;
 // stored or sent: fields and "Unlock" are locked until keys come with an account (M5-45; M5-44 plan R5 = 1).
 function UnlockAction({ dataset, provider }: { dataset: DatasetOption; provider: KeyProvider }) {
   const [open, setOpen] = useState(false);
+  const keyLock = useAccountStore((s) => (s.state === 'signedIn' ? STORE_KEY_LATER : STORE_KEY_LOCK));
   const button = useRef<HTMLButtonElement>(null);
   return (
     <>
@@ -100,7 +103,7 @@ function UnlockAction({ dataset, provider }: { dataset: DatasetOption; provider:
             return field === 'expires_on' ? (
               <label key={field} className="catalogue-key-field">
                 {label}
-                <DateField value="" onChange={() => undefined} label={label} bounds={null} disabled lockReason={STORE_KEY_LOCK} />
+                <DateField value="" onChange={() => undefined} label={label} bounds={null} disabled lockReason={keyLock} />
               </label>
             ) : (
               <label key={field} className="catalogue-key-field">
@@ -113,7 +116,7 @@ function UnlockAction({ dataset, provider }: { dataset: DatasetOption; provider:
                   aria-disabled="true"
                   autoComplete="off"
                   spellCheck={false}
-                  data-tip={STORE_KEY_LOCK}
+                  data-tip={keyLock}
                 />
               </label>
             );
@@ -121,7 +124,7 @@ function UnlockAction({ dataset, provider }: { dataset: DatasetOption; provider:
           <a className="catalogue-key-create" href={provider.create_key_url} target="_blank" rel="noopener noreferrer">
             Create a key at {provider.title}
           </a>
-          <button type="button" className="btn catalogue-key-unlock" aria-disabled="true" data-tip={STORE_KEY_LOCK}>
+          <button type="button" className="btn catalogue-key-unlock" aria-disabled="true" data-tip={keyLock}>
             <LockIcon lead />
             Unlock
           </button>

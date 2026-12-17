@@ -17,6 +17,12 @@
   braucht es nicht. A14 ist inzwischen für die Raster-Dateien vergeben (`a14-raster-dateien.md`).
 - **Stand 03.12.2026:** Otto hat F1–F9 beantwortet, alle mit 1; F1 und F2 mit Zusatz (§13a). Die Zahlen aus
   `a4b-bestand` stehen in §9a (fünf von acht Dateien). Noch ist kein Vektor importiert: Der erste Harvest nach A4 steht aus.
+- **Stand 17.12.2026, A4b PR 1:** Probe und Import der Dienste gebaut (§10a), Draft-PR [#564](https://github.com/oscipal/earthX/pull/564).
+  Seit dem Plan gilt vor ihm: WMS ist aus der Oberfläche genommen (A20, `show_wms: false`), F2 ist damit für Einträge
+  ohne Block überholt: Wo es einen WFS gibt, ist der Vektor die Anzeige. Die Website zeigt nur Anzeigbares (A22); ein
+  Dienst wird sichtbar, sobald seine Anzeige die Prüfung bestanden hat. Takt je Adresse gilt (QS-1). F12–F14 hat
+  Otto am 17.12.2026 beantwortet (§13c). Die Probeläufe `a4b-probe` und `a4b-probe-2` vom 17.12.2026 wertet
+  §10b aus.
 - **Autonomiestufe dieses Plans:** C, nur Dokumente. Draft-PR [#513](https://github.com/oscipal/earthX/pull/513).
   - Geändert sind nur dieser Plan und eine Zeile im Entscheidungslog.
   - Unverändert bleiben `backend/`, `frontend/`, `scripts/`, Migrationen, Registry, Fixtures, `adr/0039`, der
@@ -861,6 +867,370 @@ mit je rund 100 Einträgen; fast alle haben auch eine WMS-Adresse.
 - **Importregeln:** Keine Regel ändert sich [P, `.importlinter`]. Der Seitenleser liegt in `readers` (darf `gateway`),
   die Probe in `discovery`, der Lesebaustein in `discovery`, der Kern in `processing`.
 
+## 10a. Stand A4b PR 1 (17.12.2026)
+
+**Gebaut [P, Branch `claude/gracious-cori-e5fbll`]:**
+
+- `discovery/feature_capabilities.py`: liest Capabilities von WFS 2.0 und 1.1 und die Collections von OAPIF, wählt den
+  Typ nach F3, nimmt `GetFeature` nur auf dem Host der Ressource, Paging nur bei WFS 2.0 mit
+  `ImplementsResultPaging`, Seitengröße `min(CountDefault, 5 000)` sonst 1 000, GeoJSON wo angeboten, sonst GML.
+  Fassung nach F6 aus Typbeschreibung, Zahl und erster Seite ohne `timeStamp`.
+- Probe `vector-service` in `PROBES` (`display_probe.py`): Capabilities, `RESULTTYPE=hits`, erste Seite mit 100
+  Objekten; 3 Anfragen, bei OAPIF 2. Notizen aus §4.7 (`too_many`, `paging_missing`, `type_ambiguous` mit Zahl der
+  Typen, `endpoint_offhost`, `wfs_version`, `crs_unknown`).
+- Budget an Seiten je Host und Lauf (F4): `service_pages_per_host` in `display_rules.yaml` (1 800), geschätzt aus der
+  Probe, bei unbekannter Zahl 50 Seiten. Der erste Auftrag eines Hosts passt immer. Was nicht passt, wartet ohne
+  Notiz (`pages_held` im Lauf gezählt) und wird im selben Lauf nicht noch einmal geprobt.
+- Seiten im Worker: `PageSession` in `readers/vector_source.py`, ein Gateway je Import, jede Seite auf einem eigenen
+  Takt des Hosts. Der Kern (`processing/vector_import.py`) holt Zahl und Seiten, prüft Vollständigkeit und Grenzen (F5),
+  fügt die Seiten mit `ogr2ogr` zu einem GeoPackage zusammen und läuft ab dort wie eine Datei aus A4.
+- Probelauf: `discovery.vector_service_trial_probe` und `jobs.display_trial --profile vector-service` (unten).
+
+**Auslegungen, wo der Plan nichts festlegt [A]:**
+
+- **Seitengröße, Höchstzahl, Dienste ohne GeoJSON, viele Typen:** stehen im Plan (§4.3, F5, F3); keine neue Frage.
+  Ohne GeoJSON liest der Import GML mit den Sperren aus §4.3.
+- **Adresse des Auftrags:** In `source` steht die Adresse, über die der Import blättert (GetFeature mit Typ, Format und
+  `COUNT`, bzw. `items?limit=1000`). Es braucht keine Migration. Die Spalte `format` des Blocks (WFS oder OAPIF) setzt
+  A12c, nicht dieser PR.
+- **Die Zahl im Import:** Das Kind fragt `RESULTTYPE=hits` noch einmal (eine Anfrage), statt sie aus der Probe
+  mitzunehmen. Das kostet eine Anfrage mehr, aber es braucht keine Spalte, und die Zahl ist die zum Zeitpunkt des
+  Imports.
+- **Ohne `sortBy`:** Es gibt keinen Abruf von `DescribeFeatureType`. Die Seiten laufen ohne Sortierung, die Prüfung
+  der Vollständigkeit hält Lücken und Doppelte auf (F14).
+- **Zusammenfügen:** `ogr2ogr` hängt die Seiten an ein GeoPackage an (`-append -addfields`), nicht an `data.fgb`.
+  FlatGeobuf kennt keine Spalten, die erst auf einer späteren Seite auftauchen; die weiteren Schritte aus A4 bleiben
+  gleich.
+- **Nachprüfung fälliger Dienst-Blöcke:** Ein fälliger Block mit Profil `vector-service` wird schon in PR 1 mit der
+  Probe des Dienstes geprüft und nicht mit `HEAD`. Sonst würde ein `HEAD` an eine GetFeature-Adresse gehen.
+  Höchstdauer (180 Tage) und Bericht bleiben bei PR 2.
+- **Profil der Prüfung:** Ein neuer Dienst-Block bekommt sofort eine Prüfung `import_pending` mit dem Profil
+  `vector-service`. Sonst nähme ein Block ohne Prüfung sein Profil aus der Art (`vector` → `vector-file`).
+- **Anfragen je Eintrag in der Warteschlange:** Es bleibt bei `REQUESTS_PER_ENTRY` = 8 für alle Profile. Die Probe
+  eines Dienstes kostet 3; das Budget rechnet damit vorsichtig.
+- **Hosts auf einer gemeinsamen Adresse:** Ihre Dienst-Aufträge warten (`address_shared` im Lauf gezählt). Der Worker
+  hält heute nur den Takt je Host, fest 1 s (QS-1 F7, Folgeaufgabe), und Grenzen je Adresse werden nie umgangen (F13).
+  Aus demselben Grund warten die Dienst-Aufträge von Hosts, deren Zeile in `hosts.yaml` mehr als 1 s verlangt
+  (`host_interval`).
+- **Stilles Abschneiden:** `truncated` gilt, wenn die Zahl fehlt und die Seiten auf einer vollen Seite enden, ohne
+  dass eine weitere angefragt wurde (OAPIF ohne `next`). Eine volle Seite und danach eine leere zeigen, dass der Dienst
+  blättert; das ist vollständig. Ein Server, der ohne Zahl bei einer kleineren Grenze als der Seitengröße abschneidet,
+  bleibt unerkannt (§12).
+- **Erste Seite in der Probe:** Ist sie keine Sammlung von Features (Ausnahme des Dienstes mit `200`, HTML statt
+  JSON), gibt es die Notiz `format_error` mit `head:…` und keinen Auftrag. Ein `f=json` bzw. `f=geojson` der Adresse
+  bleibt erhalten.
+- **Abgelehnte Zahl im Import:** Ein `4xx` oder eine zu große Antwort auf `RESULTTYPE=hits` heißt „keine Zahl“, wie
+  in der Probe. `5xx`, `429`, robots und Verbindungsfehler beenden den Import mit ihrem Code; ein `5xx` wird wie bei
+  Dateien später neu versucht.
+- **Das Seitenbudget ist eine Schätzung** aus der Probe (§4.5): Ein Dienst, der weniger je Seite liefert als
+  angefragt, braucht mehr Seiten, als das Budget annimmt. Obergrenze je Import bleiben die 500 Seiten aus F5.
+- **Pfade in den Logs:** Der Schritt loggt im Harvest Pfade (`EARTHX_GATEWAY_LOG_PATHS: on`, Entscheidung für alle
+  Proben). Bei OAPIF steht dort die Kennung der Collection. Typnamen eines WFS stehen in der Query und werden nie
+  geloggt. Der Worker und der Probelauf loggen keine Pfade.
+
+**Probelauf `a4b-probe` (liest Quellen über `gateway`, schreibt nicht in Postgres oder den Objektspeicher):**
+
+Die Probe wählt höchstens 20 Dienste aus veröffentlichten Einträgen, deren Lizenz Vektoren erlaubt (nie K5), je Host
+einen. Sie probt sie wie der Schritt und gibt höchstens 10 Entwürfe mit höchstens 100 Seiten weiter, die kleinsten
+zuerst. Die Entwürfe mit Adressen bleiben im Container (`/tmp`, nur für den Benutzer lesbar). Das Kind blättert jeden
+Dienst durch, im Takt seines Hosts, und baut PMTiles in einem temporären Ordner, der danach gelöscht wird. Datenbank
+nur lesend, kein Upload. Die Ausgabe nennt Hosts, Codes und Zahlen, keine Adresse, keinen Typ, keine Kennung.
+
+Aufruf: `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 564 -Name a4b-probe`
+
+<!-- local-check:a4b-probe -->
+```powershell
+$ErrorActionPreference = 'Continue'
+foreach ($name in @('dienste.txt', 'dienste.json', 'dienste-probe.json', 'dauer.txt')) {
+    Remove-Item -LiteralPath (Join-Path $out $name) -ErrorAction SilentlyContinue
+}
+Write-Host 'Dienst-Probelauf: erst die Probe wie im Schritt, dann hoechstens 10 Dienste durch das Kind; die Ausgabe folgt Zeile fuer Zeile ...'
+$utf8 = New-Object System.Text.UTF8Encoding $false
+$log = Join-Path $out 'dienste.txt'
+$steps = 'python -m earthx.discovery.vector_service_trial_probe --max-services 10 --max-probes 20 --max-pages 100 --drafts /tmp/service-drafts.json --json /run/dienste-probe.json && python -m earthx.jobs.display_trial --profile vector-service --drafts /tmp/service-drafts.json --json /run/dienste.json'
+$start = Get-Date
+docker compose run --rm --no-deps -T --build -v "${out}:/run" worker sh -c $steps 2>&1 | Where-Object { "$_" -notmatch 'earthx\.gateway' } | ForEach-Object {
+    $text = "$_"
+    [System.IO.File]::AppendAllText($log, $text + "`n", $utf8)
+    $text
+}
+$code = $LASTEXITCODE
+"Dauer: {0:N0} s" -f ((Get-Date) - $start).TotalSeconds | Out-File -Encoding utf8 (Join-Path $out 'dauer.txt')
+if ($code -ne 0) { throw "Dienst-Probelauf endete mit Exit-Code $code" }
+if (-not (Test-Path -LiteralPath $log) -or (Get-Item -LiteralPath $log).Length -eq 0) { throw 'dienste.txt fehlt oder ist leer' }
+foreach ($name in @('dienste-probe.json', 'dienste.json')) {
+    if (-not (Test-Path -LiteralPath (Join-Path $out $name))) { throw "$name fehlt" }
+}
+Get-Content (Join-Path $out 'dauer.txt')
+```
+<!-- /local-check -->
+
+**Erwartung [A]:**
+
+- Kopfzeile mit der Zahl der gewählten Dienste und der wegen Lizenz ausgelassenen; danach je Probe eine Zeile mit Host,
+  Art (`wfs`, `oapif`) und `Entwurf, <n> Seiten` oder Notiz.
+- Unter den Notizen erwartet: `type_ambiguous` (viele Dienste ohne Typ in der Adresse, nach §9a häufig), `robots`,
+  `capabilities_http`, `http_403`, `wfs_version` (WFS 1.0.0), einzelne `paging_missing` und `too_many`.
+- Zwischen 3 und 10 Entwürfe. Je Dienst dann eine Zeile des Kinds: `passed` mit Objekten, Geometrie, MB der Seiten und
+  der Kacheln, oder ein Code (`paging_unstable`, `truncated`, `format_error` mit `head:…`, `http_<status>`,
+  `crawl_delay`). Ein `format_error` mit `head:xml` bei GML-Seiten wäre der in §4.3 offene Punkt (liest GDAL
+  gespeicherte GetFeature-Seiten?).
+- Dauer: Das Kind holt je Dienst höchstens 100 Seiten (`max_pages` im Auftrag des Probelaufs; ein Dienst mit mehr
+  Seiten, als die Probe schätzte, endet als `too_many`). Das sind höchstens rund 10 × (100 Seiten zu 1 s + Werkzeuge),
+  also unter 30 min; meist deutlich weniger, weil die kleinsten Dienste zuerst laufen.
+- Bitte `dienste.txt`, `dienste-probe.json` und `dienste.json` anhängen.
+
+**Für PR 2 bleibt (nach §13c):**
+
+- Höchstdauer `service_max_age_days` (180) und Rückfall der Warteschlange (F2).
+- Hosts auf einer geteilten Adresse: höchstens ein Dienst-Auftrag je Adresse und Lauf statt Zurückhalten (F13).
+- Zahlen im Lauf-Bericht (`anzeige.md`):
+  - Notizen;
+  - `pages_held`, `address_shared`, `host_interval`;
+  - je Host die Imports, die an der Prüfung der Vollständigkeit scheitern (`paging_unstable`, `truncated`; F14);
+  - je Host `features_dropped` (F16).
+- Objekte ohne Geometrie beim Wandeln verwerfen und als `features_dropped` zählen; der Import läuft weiter. Bleibt
+  kein Objekt, gilt wie bisher `empty` (F16).
+- Nachtrag `adr/0039` §8.5 und §10.2.
+
+Zwei Blöcke je Eintrag (F12) sind eine eigene Aufgabe mit Migration (A23), nicht Teil von PR 2. PR 2 kommt nach A23.
+
+## 10b. Probelauf `a4b-probe` (Otto, 17.12.2026): Auswertung
+
+**Ergebnis:** 20 Proben, 4 Entwürfe, alle mit 1 Seite; 195 s. Die Kette läuft: `gateway` → GDAL → Prüfung.
+
+| Host | Ergebnis im Kind | Befund |
+|---|---|---|
+| `ows.geo.tg.ch` | `passed`, 34 Punkte, `peak_mb 0.0` | Messung, siehe 3 |
+| `www.geoportal-wandlitz.de` | `passed`, 1 Fläche, `peak_mb 0.0` | Messung, siehe 3 |
+| `geodienste.hamburg.de` | `tool_failed` nach 6,2 s, `detail` leer | siehe 1 |
+| `vector.sitg.ge.ch` | `check_empty`, 16 Linien, `tiles_mb 0.0`, `peak_mb 80.5` | siehe 2 |
+
+Notizen der Probe: `type_ambiguous` 12, `wfs_version` 2, `redirect_offhost` 1, `host_resting` 1.
+
+**1. Hamburg, `tool_failed` ohne `detail`.** Überholt durch `a4b-probe-2` (unten, 2): Hamburg scheitert beim
+Wandeln, nicht an tippecanoe.
+
+- Aus `dienste.txt` nicht ableitbar: Das Kind loggte nichts, und die Klasse eines Fehlers kam nur aus der Meldung des
+  Werkzeugs, die nie gespeichert wird.
+- Jetzt nennt `detail` bei einem Werkzeug, das mit einem Exit-Code ungleich 0 endet, `step:` (`formats`, `info`,
+  `merge`, `convert`, `query`, `tiles`), `tool:` (Name des Programms), `exit:` (Exit-Code, negativ bei einem Signal) und
+  `gdal:` (Nummer des ersten GDAL-Fehlers, falls einer da ist). Ist die Ausgabe einer Abfrage oder der Kopf der PMTiles
+  nicht lesbar, steht nur `step:query` bzw. `step:header` da. `memory_limit`, `time_limit` und `tool_missing` bleiben
+  ohne `step`.
+- Das Kind loggt dazu eine Zeile `display child failed` mit den Feldern `code`, `step`, `tool`, `exit`, `gdal`. Keine
+  Meldung, keine Adresse, keine Kennung, auch nicht die des Eintrags; feldweise getestet.
+- **Wahrscheinliche Ursache, nachgestellt mit synthetischen Seiten:** Bögen. Ein `gml:Curve` mit `gml:Arc`, auch in
+  einer `gml:MultiCurve` oder als einzelner Bogen zwischen Linien, kam als Kurve ins FlatGeobuf. tippecanoe bricht
+  daran ab („unsupported geometry type 11“), und das ergibt genau `tool_failed` ohne mehr.
+- Belegt ist das für Hamburg nicht. Der nächste Lauf zeigt es: `passed`, oder ein Code mit `step`/`tool`/`exit`.
+- **Fix in PR 1:** `ogr2ogr -nlt CONVERT_TO_LINEAR` beim Schreiben des FlatGeobuf, für Dienste und für Dateien aus A4.
+  Getestet mit echtem GDAL und tippecanoe an einer Seite in EPSG:2056 mit Bogen.
+
+**2. Genf, `check_empty`.** Überholt durch `a4b-probe-2` (unten, 1): 25 Kacheln; die Prüfung wählte die falschen.
+
+- **Der Verdacht EPSG:2056/Achsenfolge bestätigt sich nicht.** Die Versuche liefen mit Wegwerf-Skripten in der
+  Sitzung (GDAL 3.8, tippecanoe 2.49), nicht als Tests im Repo; als Tests liegen nur Bogen und Linien ohne Länge vor.
+  Synthetische WFS-2.0-Seiten mit 16 Linien in EPSG:2056
+  kommen in allen drei Schreibweisen von `srsName` richtig über Genf an und bestehen die Prüfung:
+  `urn:ogc:def:crs:EPSG::2056`, `http://www.opengis.net/def/crs/EPSG/0/2056` und `EPSG:2056`.
+- Ebenso bestehen Linien
+  - ohne `srsName` an der Geometrie, nur mit `boundedBy`;
+  - mit einem Streupunkt weit draußen;
+  - mit zwei Geometriefeldern;
+  - verstreut als Ring ohne Teil in Mitte oder Ecken.
+- **Reproduziert wird `check_empty` mit Kacheln von 0,6 KB nur von Linien ohne Länge** (alle Punkte gleich).
+  tippecanoe verwirft sie und schreibt keine Kachel. Das passt zu 16 gelesenen Linien und `tiles_mb 0.0`.
+- **Kein Fix:** Eine Linie ohne Länge hat nichts zu zeigen, `check_empty` ist dafür richtig. Belegt ist die Ursache für
+  Genf nicht.
+- Das Ergebnis nennt jetzt `tiles`, die Zahl der Kacheln aus dem Kopf der PMTiles (tippecanoe füllt sie; der Test
+  der Linien ohne Länge zeigt `0`). Ist sie im nächsten Lauf `0`, hat tippecanoe nichts geschrieben. Ist sie größer,
+  liegt der Fehler bei der Wahl der Prüfkacheln; das wäre ein neuer Befund für PR 1.
+- **Nebenbefund, nicht gebaut:** Ein Server, der Länge/Breite unter `urn:ogc:def:crs:EPSG::4326` schreibt (falsche
+  Achsenfolge), landet am falschen Ort und besteht die Prüfung. Die Prüfung sieht das nicht.
+  - LV95-Werte als EPSG:4326 ausgezeichnet enden als `crs_unknown`.
+  - Ein Abgleich mit der Ausdehnung des Eintrags wäre eine Folgeaufgabe (§12).
+
+**3. `peak_mb`.**
+
+- Gemessen wird der anonyme Speicher des Werkzeugs, wie für die Grenze. Er wurde zum ersten Mal nach 200 ms gelesen;
+  ein kürzeres Werkzeug wurde nie gesehen, daher `0.0` bei TG und Wandlitz.
+- Bei Genf lief ein Werkzeug länger, daher `80.5`.
+- Jetzt kommt die erste Messung nach 5 ms, der Abstand verdoppelt sich bis 200 ms. Synthetisch mit 16 Linien: rund
+  40 MB statt `0.0`.
+- `ru_maxrss` des Kernels ist verworfen: Es zählt die geladenen Bibliotheken mit (rund 165 MB für 16 Linien) und misst
+  damit etwas anderes als die Grenze.
+- Ausgabe des Probelaufs: `source_kb` und `tiles_kb` mit einer Nachkommastelle statt MB, dazu `tiles`.
+
+**4. `type_ambiguous` 12 von 20 (`no_title_match`): Vorschlag, nichts gebaut.**
+
+- **Zahlen:**
+  - 10 der 12 Dienste haben höchstens 10 Typen, 2 mehr als 50 (`wfs.geo.sh.ch`, `umweltgeodienste.schleswig-holstein.de`).
+  - 8 der 12 Hosts sind kommunale bzw. brandenburgische Geoportale: sechs `www.geoportal-<ort>.de`, dazu
+    `inspire.brandenburg.de` und `inspire.govconnect.de`.
+  - Die übrigen 2 mit höchstens 10 Typen: `geoportal.saarland.de`, `mdi-sh.org`.
+- **A23 (F15 = 1, Otto 17.12.2026):** A23 ist die Aufgabe „zwei Blöcke je Eintrag“ aus F12, vergeben und noch nicht
+  gestartet. Sie ändert an `type_ambiguous` nichts: Auch dann gibt es je Eintrag höchstens einen Vektor-Block.
+- **Folgeaufgabe A24 „Typwahl bei mehreren Typen“ (Otto 17.12.2026): erst zählen, nichts bauen.** Über alle Einträge
+  mit WFS/OAPIF zählen,
+  - wie viele Typen sie haben;
+  - wie oft der Titel keinen Typ trifft;
+  - welche Präfixe die Typnamen haben (nur gezählte Präfixe, keine Namen);
+  - ob sie einem bekannten Schema folgen.
+- Vermutung, ungeprüft: Die acht Geoportale sind Dienste nach XPlanung (`BP_…`, `FP_…`).
+- Optionen nach der Zählung von A24, noch nicht entschieden:
+  1. Regel je bekanntem Schema, etwa der Typ des Plans als Geltungsbereich **(Empfehlung, falls die Zählung ein
+     Schema mit der Mehrheit zeigt)**
+  2. ein Block je Typ (braucht mehrere Vektor-Blöcke je Eintrag, mehr als F12)
+  3. bleibt Notiz
+
+**5. Mehrere Seiten.**
+
+- **Durch Tests gedeckt, mit Attrappen:**
+  - Blättern mit `STARTINDEX` bis zur Zahl;
+  - ohne Zahl bis zur kurzen oder leeren Seite;
+  - eine volle und dann eine leere Seite;
+  - ohne Paging eine Anfrage;
+  - OAPIF über `next` mit `numberMatched` von der ersten Seite;
+  - die Grenzen an Objekten, Seiten, Bytes und Zeit;
+  - Doppelte als `paging_unstable`, stilles Abschneiden als `truncated`;
+  - `max_pages` des Probelaufs (`test_vector_import_service.py`).
+- Jede Seite auf einem eigenen Takt des Hosts, `Accept`, robots nur bei der ersten Seite, `next` auf einen fremden Host
+  (`test_vector_source.py`). Drei Seiten über das echte Kind (`test_display_trial.py`).
+- **Mit echtem ogr2ogr und tippecanoe:** drei GeoJSON-Seiten, neu drei GML-Seiten mit wechselnden Feldern. Diese Tests
+  lassen sich mit GDAL und tippecanoe ausführen (hier lokal mit GDAL 3.8 ausgeführt), in der CI ohne die Werkzeuge
+  werden sie übersprungen.
+- **Was nur ein echter Lauf mit mehreren Seiten zeigt:**
+  - ob reale Server bei `STARTINDEX` ohne `sortBy` stabil liefern (F14: Zahl der `paging_unstable` je Host);
+  - ob `numberMatched` mit der Summe der Seiten übereinstimmt;
+  - ob `next`-Links echter OAPIF-Server (relativ, mit `f=`) durchlaufen;
+  - ob der Takt hält: rund 1 s je Seite, Dauer etwa Seiten mal 1 s;
+  - ob GDAL echte GML-Seiten mit wechselnden Schemata und Feldtypen zusammenfügt;
+  - Zeit und Speicher beim Zusammenfügen vieler Seiten (ein `ogr2ogr` je Seite).
+- Das Seitenbudget je Host (`pages_held`) zeigt erst der Harvest, nicht der Probelauf.
+
+**Probelauf `a4b-probe-2` (liest Quellen über `gateway`, schreibt nicht in Postgres oder den Objektspeicher):**
+
+Zwei Durchgänge in einem Container:
+
+- **A** wiederholt `a4b-probe` mit denselben Zahlen und derselben Auswahl, um die Fixes an denselben Diensten zu sehen.
+- **B** probt höchstens 40 Dienste in anderer Reihenfolge (Seed `a4b-seiten`; Überschneidungen mit A sind möglich)
+  und gibt nur Entwürfe mit 2 bis 100 Seiten an das Kind.
+
+Sonst wie `a4b-probe`: höchstens 10 Dienste je Durchgang, je Host einer, Entwürfe nur im Container, Datenbank nur
+lesend, kein Upload. Die Ausgabe nennt keine Adresse, keinen Typ und keine Kennung.
+
+Aufruf: `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 564 -Name a4b-probe-2`
+
+<!-- local-check:a4b-probe-2 -->
+```powershell
+$ErrorActionPreference = 'Continue'
+$files = @('dienste.txt', 'dienste.json', 'dienste-probe.json', 'seiten.json', 'seiten-probe.json', 'dauer.txt')
+foreach ($name in $files) {
+    Remove-Item -LiteralPath (Join-Path $out $name) -ErrorAction SilentlyContinue
+}
+Write-Host 'Dienst-Probelauf 2: A wiederholt a4b-probe, B blaettert Dienste mit 2 bis 100 Seiten; die Ausgabe folgt Zeile fuer Zeile ...'
+$utf8 = New-Object System.Text.UTF8Encoding $false
+$log = Join-Path $out 'dienste.txt'
+$a = 'echo == A: a4b-probe noch einmal && python -m earthx.discovery.vector_service_trial_probe --max-services 10 --max-probes 20 --max-pages 100 --drafts /tmp/service-drafts.json --json /run/dienste-probe.json && python -m earthx.jobs.display_trial --profile vector-service --drafts /tmp/service-drafts.json --json /run/dienste.json'
+$b = 'echo == B: Dienste mit 2 bis 100 Seiten && python -m earthx.discovery.vector_service_trial_probe --max-services 10 --max-probes 40 --min-pages 2 --max-pages 100 --seed a4b-seiten --drafts /tmp/service-drafts-pages.json --json /run/seiten-probe.json && python -m earthx.jobs.display_trial --profile vector-service --drafts /tmp/service-drafts-pages.json --json /run/seiten.json'
+$steps = $a + '; a=$?; ' + $b + '; b=$?; exit $((a | b))'
+$start = Get-Date
+docker compose run --rm --no-deps -T --build -v "${out}:/run" worker sh -c $steps 2>&1 | Where-Object { "$_" -notmatch 'earthx\.gateway' } | ForEach-Object {
+    $text = "$_"
+    [System.IO.File]::AppendAllText($log, $text + "`n", $utf8)
+    $text
+}
+$code = $LASTEXITCODE
+"Dauer: {0:N0} s" -f ((Get-Date) - $start).TotalSeconds | Out-File -Encoding utf8 (Join-Path $out 'dauer.txt')
+if ($code -ne 0) { throw "Durchgang A oder B endete mit einem Fehler (Exit-Code $code)" }
+if (-not (Test-Path -LiteralPath $log) -or (Get-Item -LiteralPath $log).Length -eq 0) { throw 'dienste.txt fehlt oder ist leer' }
+foreach ($name in @('dienste-probe.json', 'dienste.json', 'seiten-probe.json', 'seiten.json')) {
+    if (-not (Test-Path -LiteralPath (Join-Path $out $name))) { throw "$name fehlt" }
+}
+Get-Content (Join-Path $out 'dauer.txt')
+```
+<!-- /local-check -->
+
+**Erwartung [A]:**
+
+- **A:** dieselben 20 Proben und 4 Entwürfe wie am 17.12., sofern sich der Bestand nicht geändert hat.
+  - Hamburg `passed`, wenn Bögen die Ursache waren. Sonst ein Code mit `detail step:… tool:… exit:…` (und `gdal:…`)
+    und eine Logzeile `display child failed` mit denselben Feldern.
+  - Genf wieder `check_empty`, mit `tiles 0`, wenn es Linien ohne Länge sind.
+  - TG und Wandlitz `passed` mit `peak_mb` größer 0 (grob 10 bis 60) und Größen in KB.
+- **B:** bis zu 10 Entwürfe mit 2 bis 100 Seiten. Gibt es unter 40 Proben weniger, nennt die Ausgabe, wie viele
+  unter 2 Seiten nur geprobt wurden.
+  - Ein Dienst ohne Zahl (`numberMatched` fehlt oder `unknown`) gilt in der Probe als 50 Seiten. Er liegt damit in der
+    Spanne und läuft nach den Diensten mit Zahl, kann aber tatsächlich nur eine Seite haben. Für ihn gilt die nächste
+    Zeile nicht.
+  - Je Dienst mit Zahl `passed` mit Objekten etwa Seiten mal Seitengröße, `seconds` mindestens die Zahl der Seiten.
+  - Oder ein Code: `paging_unstable` oder `truncated` (für F14 je Host zählen), `too_many` (mehr Seiten als geschätzt),
+    `http_429`/`http_503`, `crawl_delay`.
+- **Dauer:** A wie am 17.12. (rund 3 min). B höchstens 10 × 100 Seiten zu 1 s plus Werkzeuge, also unter 30 min.
+- Bitte `dienste.txt` und die vier JSON-Dateien anhängen.
+
+### Auswertung `a4b-probe-2` (Otto, 17.12.2026, 222 s)
+
+**A:** dieselben 20 Proben. 3 Entwürfe; Wandlitz endete diesmal in der Probe als `gateway`.
+
+| Host | Ergebnis | Befund |
+|---|---|---|
+| `geodienste.hamburg.de` | `tool_failed`, `step:convert tool:ogr2ogr exit:1 gdal:1` | siehe 2 |
+| `vector.sitg.ge.ch` | `check_empty`, 16 Linien, `tiles 25`, `tiles_kb 26.5` | siehe 1 |
+| `ows.geo.tg.ch` | `passed`, 34 Punkte, `peak_mb 81.8`, `tiles 117` | Messung greift |
+
+**B:** 40 Proben, 1 Entwurf mit 2 Seiten: `map.stadtluzern.ch`, `passed`, 1 811 Punkte, 628,5 KB in 11,5 s. Notizen:
+`type_ambiguous` 22, `address_busy` 4, `host_resting` 3, `capabilities_invalid` 2, `redirect_offhost` 2,
+`wfs_version` 2, `paging_missing` 1, `type_missing` 1; 3 ohne Lizenz für Vektoren ausgelassen; 2 Entwürfe unter 2
+Seiten nur geprobt.
+
+**1. Genf: Die Prüfung kann gültige Daten verwerfen. Behoben in PR 1; nachgestellt, am Dienst nicht bestätigt.**
+
+- Die Annahme „Linien ohne Länge, 0 Kacheln“ (oben) trifft nicht zu: Es gab 25 Kacheln.
+- **Was `check_empty` prüft:** Der Import wählt die Zoomstufe, auf der die Ausdehnung mindestens 2 Kacheln breit ist
+  (`check_tiles`, nur nach der Breite). Gelesen werden drei Kacheln: an der Mitte, an der SW- und an der NO-Ecke der
+  Ausdehnung. Liegen in ihnen keine Objekte der Ebene, ist das Ergebnis `empty`.
+- **Warum es bei vorhandenen Kacheln anschlagen kann:** Liegen die Objekte an anderen Stellen der Ausdehnung, etwa in zwei
+  Gruppen im NW und im SO, sind Mitte und beide Ecken leer. tippecanoe schreibt keine leere Kachel; die Datei hat
+  Kacheln, nur nicht dort.
+- Nachgestellt mit 16 synthetischen Linien in zwei Gruppen: `check_empty`, obwohl das Archiv Kacheln hatte. Ob Mitte
+  und Ecken beim Genfer Dienst leer waren, ist nicht belegt; ein neuer Probelauf ist nicht vorgesehen, der Harvest mit
+  PR 2 zeigt es.
+- **Fix:** Haben die drei Kacheln keine Objekte, liest die Prüfung bis zu drei Kacheln derselben Zoomstufe, die das
+  Archiv in der Kachelabdeckung der Ausdehnung hat (sie reicht bis zu einer Kachel über den Rand), von der Mitte aus,
+  höchstens 4 096 nachgeschlagene Stellen. Sie gehen wie
+  bisher als `readback` mit Hash an die Nachprüfung nach dem Upload.
+- Nur die Prüfung im Import (`processing/vector_import.py`) ändert sich. `check_tiles` für Kartendienste bleibt
+  unverändert, dort kennt die Prüfung die Kacheln nicht im Voraus.
+- Ein Archiv ohne Kachel (Linien ohne Länge) bleibt `empty`; eine gefundene Kachel, die sich nicht lesen lässt, ist
+  `invalid_tile`. Tests ohne Werkzeuge mit synthetischen Archiven (`test_vector_import_check.py`, laufen in der CI) und
+  mit echtem GDAL und tippecanoe (zwei Gruppen von Linien bestehen).
+
+**2. Hamburg: Die Bogen-Annahme ist nicht belegt. Klasse in `detail`, kein Umbau.**
+
+- `gdal:1` ist CPLE_AppDefined, die Klasse fast jedes Fehlers eines Treibers. Allein sagt sie nichts.
+- Neu: `cause:` aus Wörtern der ersten GDAL-Fehlerzeile, nur als fester Name:
+  - `null-geometry`, `geometry-type`, `encoding`, `field`;
+  - Warnungen zählen nicht, der Text der Meldung wird nie gespeichert;
+  - in `detail` und als Feld der Logzeile `display child failed`.
+- **Eine mögliche Ursache, nachgestellt:** Objekte ohne Geometrie. Dass `step`, `tool`, `exit` und `gdal` übereinstimmen,
+  belegt sie nicht (`gdal:1` ist zu allgemein); `cause:` zeigt sie beim nächsten Import des Dienstes. Der FlatGeobuf-Treiber nimmt sie mit räumlichem
+  Index nicht an („NULL geometry not supported …“). Das ergibt genau `step:convert tool:ogr2ogr exit:1 gdal:1`, jetzt
+  mit `cause:null-geometry`.
+- Gemischte Geometrietypen (Punkte und Linien) ergeben dagegen `geometry_mixed`, nicht `tool_failed`.
+- **Offen bis A4b PR 2:** Ein Dienst mit Objekten ohne Geometrie scheitert beim Wandeln. Otto hat F16 mit 1
+  entschieden (§13c): verwerfen und als `features_dropped` zählen, in A4b PR 2.
+
+**3. Wandlitz `gateway`:** beim Anbieter, kein Fix.
+
+**4. Seiten:** Real geprüft ist nur ein Dienst mit 2 Seiten (Luzern, vollständig). Mehr als 2 Seiten prüft erst der
+Harvest mit A4b PR 2 real. Lücken und Doppelte fängt dort die Prüfung der Vollständigkeit ab (`paging_unstable`,
+`truncated`), und der Bericht zählt sie je Host (F14). Kein dritter Probelauf.
+
+**5. `type_ambiguous` 22 von 40 in B:** bestätigt A24, nichts weiter.
+
+
 ## 11. Regeln und Dokumente, die sich ändern
 
 | Dokument | Änderung | wann |
@@ -883,6 +1253,8 @@ mit je rund 100 Einträgen; fast alle haben auch eine WMS-Adresse.
 - **Veraltete Kopie:** Zwischen Nachprüfung und Änderung beim Anbieter liegen bis zu 20 Tage; eine Änderung ohne
   andere Zahl und erste Seite sieht erst die Höchstdauer (F6).
 - **Personenbezug in Attributen:** wie `adr/0039` §13; Rücknahme über `blocked.yaml`.
+- **Falsche Achsenfolge des Servers:** Länge/Breite unter `urn:ogc:def:crs:EPSG::4326` landen am falschen Ort und
+  bestehen die Prüfung (§10b). Ein Abgleich mit der Ausdehnung des Eintrags wäre eine Folgeaufgabe [A].
 - **Zuschnitt im Browser:** Kosten je Randkachel sind nicht gemessen. Sehr dichte Kacheln (Flurstücke) könnten das
   Zeichnen verzögern [A]; der Rückfall Zv-b greift bei Fehlern, nicht bei Langsamkeit.
 - **F2 = 1** lässt einen Teil der Vektoren hinter dem Bild: nach Otto 855 der 1 050 sichtbaren WMS. Das ist gewollt
@@ -959,6 +1331,58 @@ mit je rund 100 Einträgen; fast alle haben auch eine WMS-Adresse.
 | F11 | 1: am Deckel bleiben Aufträge `queued` mit `store_full`, einmal protokolliert, im Lauf-Bericht gezählt | §9a |
 
 Die Empfehlungen in §3–§10 gelten damit als entschieden; Bau in Stufe B nach §10.
+
+## 13b. Neue Fragen aus A4b PR 1 (17.12.2026)
+
+**F12 — Einträge, die schon einen (jetzt verborgenen) WMS-Block und einen WFS haben?** Seit A20 zeigt die Oberfläche
+kein WMS mehr; Einträge ohne Block gehen schon heute zum Vektor. Ein Eintrag mit WMS-Block bleibt aber bei seinem Block
+(ein Block je Eintrag), sein WFS wird nie geprobt.
+1. Der Vektor ersetzt den WMS-Block nach bestandenem Import; bis dahin bleibt der WMS-Block. Gebaut in PR 2 zusammen
+   mit dem Rückfall der Warteschlange **(Empfehlung)**
+2. Zwei Blöcke je Eintrag (Migration, eigene Aufgabe)
+3. Bleibt wie gebaut: nur Einträge ohne Block bekommen den Vektor
+
+**F13 — Dienste auf Hosts, die sich eine Adresse teilen (QS-1)?** Der Worker hält beim Import heute nur den Takt je Host,
+und zwar fest 1 s mit einer Verbindung. `interval_s` aus `hosts.yaml` übernimmt er nicht. Bei einer Datei war das eine
+Anfrage, bei einem Dienst sind es bis zu 500. PR 1 hält Dienst-Aufträge zurück, wenn sich ihr Host im selben Lauf eine
+Adresse mit einem anderen Host teilt (`address_shared`). Hosts mit offenen Aufträgen aus früheren Läufen sieht diese
+Prüfung nicht. Hosts, deren Zeile in `hosts.yaml` mehr als 1 s verlangt, halten ihre Dienst-Aufträge ebenso zurück
+(`host_interval`).
+1. Zurückhalten, bis der Worker den Takt je Adresse und `interval_s` aus `hosts.yaml` hält (QS-1 F7, Folgeaufgabe
+   als eigener PR vor A4b PR 2); bis dahin im Bericht zählen **(Empfehlung)**
+2. Dauerhaft zurückhalten: Dienste auf geteilten Adressen bleiben ohne Vektor
+3. Im Schritt höchstens einen Auftrag je Adresse und Lauf vergeben, ohne Takt je Adresse im Worker
+
+**F14 — Sortierung der Seiten (§4.3)?** Der Plan sortiert auf einem eindeutigen Feld, wenn `DescribeFeatureType` eines
+nennt. XML-Schemas von WFS nennen praktisch nie ein eindeutiges Feld.
+1. Wie gebaut: kein `DescribeFeatureType`, Seiten ohne `sortBy`; Zahl und doppelte Kennungen fangen Lücken ab
+   (`paging_unstable`) **(Empfehlung)**
+2. `DescribeFeatureType` abrufen (eine Anfrage mehr) und auf einem Feld sortieren, das `id` oder `fid` heißt
+3. Immer nach der Kennung des Servers sortieren (`sortBy` auf `@gml:id` bzw. Ressourcen-ID), wo der Dienst das
+   annimmt
+
+**F15 — A23 und `type_ambiguous` (§10b, 4): Welche Aufgabe ist A23?**
+1. Die Aufgabe „zwei Blöcke je Eintrag“ aus F12: Sie ändert an `type_ambiguous` nichts; die Zählung kommt als
+   Folgeaufgabe **(Empfehlung, falls es so ist)**
+2. Eine andere Aufgabe: bitte nennen, dann prüfe ich sie gegen die Zahlen
+3. A23 gibt es noch nicht; Folgeaufgabe „Typwahl bei mehreren Typen“ wie in §10b vorgeschlagen
+
+**F16 — Objekte ohne Geometrie in einem Dienst (§10b, Auswertung `a4b-probe-2`, 2)?** Heute scheitert der Import
+beim Wandeln (`tool_failed`, `cause:null-geometry`).
+1. Beim Wandeln verwerfen und zählen wie `columns_dropped` (`features_dropped`); der Import läuft weiter, wenn
+   Objekte mit Geometrie bleiben. In A4b PR 2 **(Empfehlung)**
+2. Import endet mit eigenem Code `geometry_null` statt `tool_failed`
+3. Bleibt wie heute
+
+## 13c. Antworten Otto (17.12.2026)
+
+| Frage | Antwort | Folge im Plan |
+|---|---|---|
+| F12 | 2: zwei Blöcke je Eintrag, ein WMS-Block und ein Vektor-Block | eigene Aufgabe mit Migration (ein Block je Eintrag ist heute der Primärschlüssel); nicht in A4b PR 2 |
+| F13 | Mischung: Hosts, deren `hosts.yaml` mehr als 1 s verlangt, bleiben zurückgehalten (`host_interval`, wie in PR 1), bis der Worker `interval_s` einhält (QS-2, liegt beim M6-Chat). Hosts auf einer geteilten Adresse: höchstens ein Dienst-Auftrag je Adresse und Lauf (Option 3) | §10a; Option 3 in A4b PR 2; bis dahin hält PR 1 sie zurück (`address_shared`) |
+| F14 | 1: ohne `DescribeFeatureType` und ohne `sortBy`; der Bericht zählt je Host die Imports, die an der Prüfung der Vollständigkeit scheitern. Sind es viele, kommt `sortBy` als Folgeaufgabe | §4.3, §10a; Zählung in A4b PR 2 |
+| F15 | 1: A23 ist „zwei Blöcke je Eintrag“ (F12 = 2), vergeben, noch nicht gestartet; ändert an `type_ambiguous` nichts. Die Folgeaufgabe „Typwahl bei mehreren Typen“ heißt A24: erst zählen (Typen je Dienst, Präfixe der Typnamen), nichts bauen | §10b |
+| F16 | 1: Objekte ohne Geometrie beim Wandeln verwerfen und als `features_dropped` zählen, der Import läuft weiter; bleibt kein Objekt, gilt wie bisher `empty`. `features_dropped` erscheint im Bericht des Harvest je Host | §10a; Bau in A4b PR 2, nach A23 |
 
 ## 14. Quellen
 

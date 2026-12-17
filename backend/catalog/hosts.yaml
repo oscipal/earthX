@@ -1,6 +1,6 @@
 # The limits per host, for all instances of the platform together (docs/plans/m5/m5-36-grenzen-je-host.md, G1, G2).
-# Every host a full entry names (`source.endpoint`, `source.asset_hosts`) or a source of the harvest asks (`sources/`,
-# M5-19) has one entry here, and every entry here belongs to such a host. `connections`: requests or GDAL readers at
+# Every host a full entry names (`source.endpoint`, `source.asset_hosts`), a source of the harvest asks (`sources/`,
+# M5-19) or a boundary file comes from (`boundaries.yaml`, A21a) has one entry here, and every entry here belongs to such a host. `connections`: requests or GDAL readers at
 # once; `interval_s`: the least time between the starts of two requests, left out where the source sets no rule. `api` and `tiler` share `connections` among their
 # instances (EARTHX_SOURCE_INSTANCES); tiles and search keep no interval (G3).
 # `credential: <provider>` marks a key host of a provider of providers.yaml, the only hosts a user's key may go to
@@ -18,6 +18,10 @@ address_separate: []
 blocked: {}
 
 hosts:
+  daten.gdz.bkg.bund.de:
+    connections: 1
+    interval_s: 1.0
+    reason: BKG download server of VG250, the German boundary sets (A21a); no published limit, one file at a time as the display way (adr/0039 §8.6)
   data.geo.admin.ch:
     connections: 6
     interval_s: 1.0

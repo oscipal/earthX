@@ -70,6 +70,7 @@ from earthx.catalog.listed_search import (
     listed_documents,
     listed_page,
 )
+from earthx.catalog.listed_shown import shown_listed
 from earthx.catalog.search import DEPTH, MAX_QUERY_CHARS, Kept, SearchResult, box_area, search_datasets
 
 #: adr/0026 §4.4: at most 20 hits per page of a text search.
@@ -495,7 +496,7 @@ async def search_collections(
     full_ids = None
     if query.category is not None:
         full_ids = [c.dataset_id for c in registry if c.category == query.category] if registry is not None else []
-    kept = Kept(entry=query.entry, category=query.category, full_ids=full_ids, regions=query.regions)
+    kept = Kept(entry=query.entry, category=query.category, full_ids=full_ids, regions=query.regions, shown=shown_listed())
     vectors = getattr(request.app.state, "earthx_query_vectors", None)
     async with AsyncExitStack() as stack:
         conn = await stack.enter_async_context(request.app.state.earthx_cache_pool.connection())
@@ -519,7 +520,7 @@ async def search_collections(
         ids = result.ids
         page = ids[query.offset : query.offset + query.limit]
         listed = result.listed
-        documents = await listed_documents(conn, [i for i in page if i in listed])
+        documents = await listed_documents(conn, [i for i in page if i in listed], shown=shown_listed())
     by_id = {c["id"]: c for c in await _collections(request, [i for i in page if i not in listed])}
     for dataset_id, document in documents.items():
         by_id[dataset_id] = await _with_links(request, document)
@@ -614,7 +615,9 @@ async def _catalogue_page(
     The full entries of the filter (few) are all known before the page; the listed ones are read a page at a time,
     one more than the page holds, so that the answer knows whether a next page exists without counting.
     """
-    where = ListedFilter(category=query.category, area=query.area, period=query.period, regions=query.regions)
+    where = ListedFilter(
+        category=query.category, area=query.area, period=query.period, regions=query.regions, shown=shown_listed()
+    )
     registry = getattr(request.app.state, "earthx_registry", None)
     full: list[tuple[str, str]] = []
     ignored: dict[str, tuple[str, ...]] = {}

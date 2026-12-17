@@ -12,6 +12,7 @@ import App from '../App';
 import { openDatasetInAddress } from '../datasetLink';
 import { datasetsFrom } from '../datasets';
 import { resetJobs, useProcessingStore } from '../processingStore';
+import { useAccountStore } from '../accountStore';
 import { useAppStore } from '../store';
 import type { Collection } from '../types';
 
@@ -594,6 +595,15 @@ describe('a dataset unlocked with a key (M5-44)', () => {
     expect(fetchStub.mock.calls.length).toBe(calls);
     expect(Object.keys(localStorage).filter((key) => /key/iu.test(localStorage.getItem(key) ?? ''))).toEqual([]);
     expect(document.cookie).toBe('');
+  });
+
+  it('says that storing keys comes later once signed in (M6-18 §2.4)', () => {
+    useAccountStore.setState({ state: 'signedIn' });
+    click(action('Keyed radar'));
+    const form = popup()!;
+    expect(form.querySelector('.catalogue-key-unlock')!.getAttribute('data-tip')).toBe('Storing keys comes later');
+    expect(form.querySelector('input[name="secret_access_key"]')!.getAttribute('data-tip')).toBe('Storing keys comes later');
+    useAccountStore.setState({ state: 'unknown' });
   });
 
   it('closes the form with a second click on "Unlock"', () => {

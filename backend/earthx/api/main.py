@@ -39,6 +39,8 @@ from earthx.api.account_route import router as account_router
 from earthx.api.account_sweep import jobs_step, open_accounts, sweeping
 from earthx.api.aoi_cloud_filter import settle
 from earthx.api.aoi_upload_route import router as aoi_upload_router
+from earthx.api.boundary_tile_route import BoundaryTiles
+from earthx.api.boundary_tile_route import router as boundary_tile_router
 from earthx.api.catalogue_route import router as catalogue_router
 from earthx.api.collection_search import collection_search_extension, keep_searches_out_of_errors
 from earthx.api.coverage_route import build_router as build_coverage_router
@@ -181,6 +183,8 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
             )
             # A4: the vector tiles and style of listed entries, read from the display files of the object store.
             app.state.earthx_vector_tiles = open_vector_tiles(pool, store)
+            # A21a: the tiles of the boundary sets of the statistics map, from reference/boundaries/ of the store.
+            app.state.earthx_boundary_tiles = BoundaryTiles(pool, store)
             # M6-17b: the accounts and their upkeep (plan §3.7); `None` while they are off, and `/account` is a 404.
             accounts = await vectors_stack.enter_async_context(open_accounts(accounts_config))
             await vectors_stack.enter_async_context(sweeping(accounts))
@@ -326,6 +330,7 @@ def build_app(
     app.include_router(map_image_router)
     # A4: the vector tiles and the style of a listed entry's vector block, outside `/stac` as well.
     app.include_router(vector_tile_router)
+    app.include_router(boundary_tile_router)
     # M5-25: a page with JSON-LD per dataset, the sitemap and robots.txt, for search engines; outside `/stac` as well.
     app.include_router(build_discoverability_router(registry, resolve_public_base()))
 

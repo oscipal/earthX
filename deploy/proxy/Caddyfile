@@ -26,6 +26,7 @@
 		request>uri regexp `(/listed/)/*[^/]+(/map)(?:/[^/]*){0,3}` `${1}{listedID}${2}/{z}/{x}/{y}`
 		request>uri regexp `(/listed/)/*[^/]+(/style)` `${1}{listedID}${2}`
 		request>uri regexp `(/listed/)/*[^/]+(/vector)(?:/[^/]*){0,3}` `${1}{listedID}${2}/{z}/{x}/{y}.mvt`
+		request>uri regexp `(/boundaries/+[^/]+/+[^/]+)(?:/[^/]*){0,3}` `${1}/{z}/{x}/{y}.mvt`
 		request>uri regexp `(/processing/permalinks/)/*[^/]+` `${1}{permalinkID}`
 		request>uri regexp `(/processing/bundles/)/*[^/]+` `${1}{bundleID}`
 		request>uri regexp `(/processing/jobs/)/*[^/]+` `${1}{jobID}`
@@ -40,14 +41,23 @@
 	}
 }
 
-# The security headers of every response, used twice in the site. The CSP only reports until adr/0034 §9 T3 enforces it
-# before the first key (M5-45). Every host the frontend loads from is in it (backend/tests/compose/test_proxy_csp_hosts.py,
-# deploy/proxy/check.sh): tiles, styles, glyphs, sprites, relief.
+# The security headers of every response, used twice in the site.
 (security_headers) {
 	Strict-Transport-Security "max-age=31536000"
 	X-Content-Type-Options "nosniff"
 	Referrer-Policy "strict-origin-when-cross-origin"
-	Content-Security-Policy-Report-Only "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: https://server.arcgisonline.com https://tiles.openfreemap.org https://s3.amazonaws.com; connect-src 'self' https://server.arcgisonline.com https://tiles.openfreemap.org https://s3.amazonaws.com {$S3_PUBLIC_ENDPOINT}; font-src 'self'; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+}
+
+# The CSP, under the header name the import gives: enforced on every page but those of Keycloak under /auth/, where it
+# only reports until their own policy (task M6-34) is ready (M6-18 F7 = 1; adr/0043 T17, adr/0034 §9 T3). Every host the
+# frontend fetches from is in connect-src (backend/tests/compose/test_proxy_csp_hosts.py, deploy/proxy/check.sh): tiles,
+# styles, glyphs, sprites, relief, and the asset hosts of the datasets with `access.cors: true`, whose originals the page
+# fetches itself; data: because the map fetches the quicklook it gets as a data URL (mapLayers.ts). Images may come from
+# any https host (img-src https:, M6-12 §6.1a): the quicklooks, thumbnails and legends of the sources lie on their own
+# hosts (D14) and run no code (frontend/e2e/csp-foreign-hosts.cjs). The one inline style is the fixed one of the page of a dataset (api, discoverability_route.py
+# _STYLE), allowed by its hash (backend/tests/compose/test_proxy.py).
+(csp) {
+	{args[0]} "default-src 'self'; script-src 'self'; style-src 'self' 'sha256-KUxzBvf9fIPMG/f1yAu1w/961gId3ViromoVnA/yi7c='; img-src 'self' data: blob: https:; connect-src 'self' data: https://server.arcgisonline.com https://tiles.openfreemap.org https://s3.amazonaws.com https://data.bev.gv.at https://data.geo.admin.ch https://e84-earth-search-sentinel-data.s3.us-west-2.amazonaws.com https://sentinel-s1-l1c.s3.eu-central-1.amazonaws.com {$S3_PUBLIC_ENDPOINT}; font-src 'self'; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 }
 
 # The lock (F6 = 1), one snippet per stage, chosen by EARTHX_ACCESS (M6-17b A3 = 1; plan §4.4). Another value stops
@@ -106,13 +116,28 @@
 	# Deferred, when the response is written: a header of api, tiler or Keycloak with the same name replaces the early
 	# one, not doubled, and the Server header goes. No handle_errors: Caddy would log a handled 502 at debug level only,
 	# and the error log is to show it.
+	@app not path /auth/*
 	header {
 		import security_headers
+	}
+	header @app {
+		import csp Content-Security-Policy
+	}
+	header /auth/* {
+		import csp Content-Security-Policy-Report-Only
 	}
 	header {
 		defer
 		import security_headers
 		-Server
+	}
+	header @app {
+		defer
+		import csp Content-Security-Policy
+	}
+	header /auth/* {
+		defer
+		import csp Content-Security-Policy-Report-Only
 	}
 
 	handle /health {
@@ -151,15 +176,10 @@
 		}
 	}
 
-	# The accounts in api (M6-17b, adr/0043 §7.1; A4 = 1): login, callback, logout, the account and its export. A path of
-	# the server alone, as /health: the dev server runs without Keycloak, so frontend/vite.config.ts has no route for it.
-	@account path /account /account/*
-	handle @account {
-		reverse_proxy api:8000
-	}
-
-	# The same paths as the proxy of the dev server (frontend/vite.config.ts), each with its subpaths.
-	@api path /stac /stac/* /coverage /coverage/* /aoi /aoi/* /geocode /geocode/* /catalogue /catalogue/* /listed /listed/* /processing /processing/* /datasets /datasets/* /sitemap.xml /sitemaps /sitemaps/* /robots.txt
+	# The same paths as the proxy of the dev server (frontend/vite.config.ts), each with its subpaths. /account holds the
+	# accounts of api (M6-17b, adr/0043 §7.1): login, callback, logout, the account and its export; the frontend asks it
+	# for the stage since M6-18 (A4 = 1), so the dev server passes it on as well.
+	@api path /stac /stac/* /coverage /coverage/* /aoi /aoi/* /geocode /geocode/* /catalogue /catalogue/* /listed /listed/* /boundaries /boundaries/* /processing /processing/* /datasets /datasets/* /sitemap.xml /sitemaps /sitemaps/* /robots.txt /account /account/*
 	handle @api {
 		reverse_proxy api:8000
 	}

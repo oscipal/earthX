@@ -309,6 +309,7 @@ class TestTheFilesTogether:
         copy = tmp_path / "catalog"
         shutil.copytree(CATALOG_DIR / "datasets", copy / "datasets")
         shutil.copytree(CATALOG_DIR / "sources", copy / "sources")
+        shutil.copy(CATALOG_DIR / "boundaries.yaml", copy / "boundaries.yaml")
         for name in ("retired.yaml", "categories.yaml"):
             shutil.copy(CATALOG_DIR / name, copy / name)
         hosts = (CATALOG_DIR / "hosts.yaml").read_text(encoding="utf-8")

@@ -103,6 +103,7 @@ OPTIONAL_SETTINGS=(
   EARTHX_MAIL_FROM
   EARTHX_ACCESS
   EARTHX_SIGNUP
+  EARTHX_TERMS_VERSION
   EARTHX_ACCOUNTS
   EARTHX_OPERATORS
   EARTHX_IDENTITY_SMTP_USER
@@ -523,6 +524,13 @@ case $(setting EARTHX_SIGNUP) in
   open) ok "settings: EARTHX_SIGNUP open" ;;
   *) fail "settings: EARTHX_SIGNUP: want open or empty" ;;
 esac
+# The version of the terms of use (M6-18 §2.7, T4): empty until M6-12 part B brings the text; the form of migration 055.
+terms_version=$(setting EARTHX_TERMS_VERSION)
+if [ -n "$terms_version" ]; then
+  if [[ $terms_version =~ ^[A-Za-z0-9._-]{1,32}$ ]]; then ok "settings: EARTHX_TERMS_VERSION form"; else
+    fail "settings: EARTHX_TERMS_VERSION: want 1 to 32 letters, digits, dots, hyphens or underscores"
+  fi
+fi
 # The lists name `sub` values of Keycloak (UUIDs), never a name or an address (A14 = 1).
 SUBJECTS='^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(,[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})*$'
 for name in EARTHX_ACCOUNTS EARTHX_OPERATORS; do

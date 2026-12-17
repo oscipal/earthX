@@ -4,7 +4,7 @@
   Eintrag mit einem WMS-Block und einem WFS bekommt einen zweiten Block für den Vektor; der WMS-Block bleibt erhalten
   (WMS ist per A20 aus der Oberfläche genommen, die Daten bleiben). Dieses Dokument hält nur fest, was gebaut ist, die
   offenen Fragen und den Prüflauf; es ist kein Plan vor dem Bau.
-- **Antworten Otto, 17.12.2026:** F4 = 1 (054 nur additiv, alter Schlüssel bleibt, alte Images laufen weiter; Migration 055
+- **Antworten Otto, 17.12.2026:** F4 = 1 (057 nur additiv, alter Schlüssel bleibt, alte Images laufen weiter; Migration A23b
   als eigener PR, siehe §6); F1 bis F3 nach Empfehlung. Prüflauf `a23-bloecke`: Otto startet ihn nach dem Harvest am
   Abend des 17.12.2026. Merge-Reihenfolge: #563, #564, A21a, dann dieser PR; die Migrationsnummer wird direkt vor dem
   Merge an den Stand von `main` angepasst (§7).
@@ -15,9 +15,9 @@
 
 ## 1. Was gebaut ist
 
-**Schema (Migration 054, nur additiv, Rückweg `down/054_display_block_per_art.sql`).** Die Art eines Blocks (`art`:
+**Schema (Migration 057, nur additiv, Rückweg `down/057_display_block_per_art.sql`).** Die Art eines Blocks (`art`:
 `map`, `vector`, `raster`, später `table`) folgt aus seiner `kind` (`map_wms`, `map_wmts`, `map_ogcapi` sind drei Wege zu
-einem Bild und teilen die Art `map`). 054 legt in `earthx_listed_display` die erzeugte Spalte `art` und in
+einem Bild und teilen die Art `map`). 057 legt in `earthx_listed_display` die erzeugte Spalte `art` und in
 `earthx_display_check` die Spalte `art` an (für jede alte Prüfung aus dem Block, sonst aus dem Profil), je mit einem
 eindeutigen Schlüssel `(dataset_id, art)` **neben** dem alten Schlüssel `dataset_id`. Ein Trigger füllt `art` einer
 Prüfung aus dem Profil, wo ein altes Image sie ohne `art` schreibt oder ihr Profil ändert. Damit läuft ein Image von vor
@@ -25,7 +25,7 @@ A23 auf dem neuen Schema weiter (Regel „Rückwärts lauffähig“); das Image 
 
 Solange der alte Schlüssel steht, hat ein Eintrag einen Block und eine Prüfung; `keys_are_wide` (`display_checks`) liest
 das aus der Datenbank, und `read_rows` gibt der Warteschlange den Eintrag dann wie vor A23 (`arts` ist `None`), sodass
-sie keinen zweiten Block plant, den die Datenbank ablehnte. Erst die Migration 055 (§6) macht `(dataset_id, art)` zum
+sie keinen zweiten Block plant, den die Datenbank ablehnte. Erst die Migration A23b (§6) macht `(dataset_id, art)` zum
 Schlüssel; dann hat ein Eintrag höchstens einen Bild-Block, einen Vektor-Block und einen Raster-Block, je mit eigener
 Prüfung, und `earthx_display_raster` hängt am Raster-Block. Die Importtabellen (`earthx_display_import`,
 `earthx_display_convert`) bleiben, wie sie sind: Jede gehört einer Art.
@@ -54,7 +54,7 @@ eindeutig, und die Prüfung der beiden Blöcke wechselt sich Lauf für Lauf ab (
 
 ## 2. Was A4b PR 2 daraus erwartet
 
-Der zweite Block entsteht erst nach 055 (§6); bis dahin planen die Läufe wie vor A23.
+Der zweite Block entsteht erst nach A23b (§6); bis dahin planen die Läufe wie vor A23.
 
 - **Der Rückfall der Warteschlange (A4b F2 = 1) entfällt.** F12 = 2 ersetzt ihn: Ein Eintrag mit endgültig gescheitertem
   WMS bekommt seinen Vektor, weil die Warteschlange den Vektor nicht mehr an das Bild bindet. Der Vektor-Dienst
@@ -78,23 +78,23 @@ Freigabedatei und Bericht je `(Eintrag, Art)`, rund 400 Zeilen) bleibt eine eige
 **Entschieden: Daten vor Bild** (Vektor, Raster, dann Bild). Die Suche mit `display` nennt den Block der gefragten Art,
 damit „Add“ und „Show on map“ der Gruppe „WMS“ den WMS-Block meinen.
 
-**F3 — Rückweg.** **Entschieden: von Hand, ein Block bleibt.** Das Skript `down/054` verliert nichts (Spalten, Schlüssel und
-Trigger gehen, keine Zeile). Hat ein Eintrag nach 055 zwei Blöcke, behält der Rückweg von 055 den sichtbaren Block, der
+**F3 — Rückweg.** **Entschieden: von Hand, ein Block bleibt.** Das Skript `down/057` verliert nichts (Spalten, Schlüssel und
+Trigger gehen, keine Zeile). Hat ein Eintrag nach A23b zwei Blöcke, behält der Rückweg von A23b den sichtbaren Block, der
 kein WMS ist (sonst einen sichtbaren, sonst den ersten der Arten `map`, `raster`, `table`, `vector`) und löscht den
 zweiten samt seiner Prüfung; die nächste Ernte baut ihn neu, die Dateien im Objektspeicher laufen nach 30 Tagen aus.
 
-**F4 — Ausnahme von „Rückwärts lauffähig“ (Otto, 29.11.2026, A1-Plan F3 = 1).** **Entschieden: 1, 054 nur additiv**
+**F4 — Ausnahme von „Rückwärts lauffähig“ (Otto, 29.11.2026, A1-Plan F3 = 1).** **Entschieden: 1, 057 nur additiv**
 (Spalte `art`, eindeutiger Schlüssel `(dataset_id, art)`, alter Schlüssel bleibt, alte Images laufen weiter); der alte
-Schlüssel geht in 055.
+Schlüssel geht in A23b.
 
 ## 4. Prüflauf bei Otto: Blöcke je Art, vorher und nachher
 
-Der Block liest nur. Er schreibt, je nachdem ob Migration 054 in der lokalen Datenbank steht, `…-vor-migration.csv` oder
+Der Block liest nur. Er schreibt, je nachdem ob Migration 057 in der lokalen Datenbank steht, `…-vor-migration.csv` oder
 `…-nach-migration.csv`, und vergleicht beide, sobald sie da sind: Die Blöcke je Art und Zustand müssen gleich bleiben.
 Reihenfolge: einmal mit dem Stand der Datenbank vor der Migration (das Skript checkt den PR aus, gemeint ist der Stand
 der Datenbank, nicht des Codes), dann nach dem `catalog-load` dieses Branches, beides nach dem Harvest des Abends. Die
 Migration ist additiv: Images von `main` laufen nach ihr weiter, ein Rückweg ist nicht nötig; will Otto ihn doch,
-`psql -1 -f backend/earthx/catalog/migrations/down/054_display_block_per_art.sql` verliert nichts. Der Block gibt Zahlen
+`psql -1 -f backend/earthx/catalog/migrations/down/057_display_block_per_art.sql` verliert nichts. Der Block gibt Zahlen
 aus, keine Kennung, keine Adresse und keine AOI.
 
 **Aufruf** aus dem Wurzelverzeichnis (PR 568):
@@ -107,7 +107,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -P
 ```powershell
 $ErrorActionPreference = 'Continue'
 $psql = 'psql -X -q -t -A -v ON_ERROR_STOP=1 -U $POSTGRES_USER -d $POSTGRES_DB'
-$probe = "SELECT count(*) FROM public.earthx_migrations WHERE version = '054';" | docker compose exec -T postgres sh -c $psql
+$probe = "SELECT count(*) FROM public.earthx_migrations WHERE version = '057';" | docker compose exec -T postgres sh -c $psql
 if ($LASTEXITCODE -ne 0) { throw "psql scheiterte beim Lesen der Migrationen (Exit $LASTEXITCODE)" }
 $tag = if ("$probe".Trim() -eq '1') { 'nach-migration' } else { 'vor-migration' }
 Write-Host "Stand der Datenbank: $tag"
@@ -143,40 +143,41 @@ Erwartet:
   Art und schreibt die Prüfung bei der nächsten Prüfung um. Die Zahl sagt, wie viele das sind.
 - Vor der Migration: `je-eintrag` kennt nur Einträge mit einem Block (`blocks_of_an_entry` = 1).
 - Nach der Migration: `bloecke-nach-migration.csv` gleich `bloecke-vor-migration.csv` (nichts wurde angefasst);
-  `pruefungen` ordnet jede Prüfung einer Art zu. Zwei Blöcke je Eintrag gibt es erst nach 055 (§6), `je-eintrag`
+  `pruefungen` ordnet jede Prüfung einer Art zu. Zwei Blöcke je Eintrag gibt es erst nach A23b (§6), `je-eintrag`
   zeigt dann die Zahl der Einträge mit 2; sie wächst mit `per_run` des Profils `vector-file` je Lauf (200), also langsam.
 
 ## 5. Tests
 
-`tests/integration/test_display_art_columns.py` (Migration 054 allein, alte Schlüssel): erzeugte Spalte `art`, ein Block
-und eine Prüfung je Eintrag bis 055, die Art einer Prüfung, die ein altes Image ohne `art` schreibt oder deren Profil es
+`tests/integration/test_display_art_columns.py` (Migration 057 allein, alte Schlüssel): erzeugte Spalte `art`, ein Block
+und eine Prüfung je Eintrag bis A23b, die Art einer Prüfung, die ein altes Image ohne `art` schreibt oder deren Profil es
 ändert (Trigger), `record_checks` auf den alten Schlüsseln, die Warteschlange liest den Eintrag wie vor A23, Rückweg und
-erneutes Anwenden mit Daten. `tests/integration/test_display_block_per_art.py` (auf den Schlüsseln von 055, aus
+erneutes Anwenden mit Daten. `tests/integration/test_display_block_per_art.py` (auf den Schlüsseln von A23b, aus
 `wide_keys.py` in der zurückgerollten Verbindung des Workers): zwei Bilder eines Eintrags verweigert, Raster-Look nur
 am Raster-Block, jede der drei Routen-Arten, `show_wms: false`, Tombstone, Suche (ein Treffer, Zahl, Block der
 gefragten Art, ein dienbarer Block), Eintrag (Daten vor Bild), Lizenz und Suchfläche je Block, Prüfung, Recheck,
 `changed`, Stapel und Freigabe je Art, tiefe Prüfung, Legende, ein Block je Eintrag und Lauf, ein von `robots.txt`
-gehaltener Block hält den anderen nicht auf. `test_display_run_vector.py`: ein Lauf legt auf den Schlüsseln von 055 den
+gehaltener Block hält den anderen nicht auf. `test_display_run_vector.py`: ein Lauf legt auf den Schlüsseln von A23b den
 Vektor zu einem Eintrag mit Bild-Block an und lässt den Bild-Block, wie er war; auf den alten Schlüsseln plant er keinen.
 `test_display_queue.py`: die Warteschlange je Art.
 
-## 6. Offener Folgeschritt: Migration 055 (eigener PR)
+## 6. Offener Folgeschritt: Migration A23b (eigener PR)
 
-055 nimmt die Schlüssel `dataset_id` von `earthx_listed_display` und `earthx_display_check` weg und macht
+A23b nimmt die Schlüssel `dataset_id` von `earthx_listed_display` und `earthx_display_check` weg und macht
 `(dataset_id, art)` zum Primärschlüssel; `earthx_display_raster` bekommt die Spalte `art` und den Fremdschlüssel auf
 `(dataset_id, art)` (`NOT VALID`, damit keine Altzeile sie aufhält). Die Anweisungen stehen als Hilfe der Tests in
-`backend/tests/integration/wide_keys.py`; 055 übernimmt sie, die Hilfe entfällt. Sie nimmt auch den Trigger `earthx_display_check_art` und seine Funktion weg (er füllt `art` nur, wo ein altes Image sie
+`backend/tests/integration/wide_keys.py`; A23b übernimmt sie, die Hilfe entfällt. Sie nimmt auch den Trigger `earthx_display_check_art` und seine Funktion weg (er füllt `art` nur, wo ein altes Image sie
 nicht schreibt). Mit ihr bekommen die Prüfungen eines
 Eintrags ihre zweite Zeile, und die Läufe planen Vektoren zu Einträgen mit Bild-Block (`keys_are_wide`).
 
-**Bedingung (Otto):** 055 erst, wenn **alle** Images neu gebaut sind, auch die des Profils `harvest`. Ein Image von vor A23
-schreibt mit `ON CONFLICT (dataset_id)` und fände nach 055 keinen Schlüssel. Wer den Stand prüft: `docker compose
---profile harvest images` zeigt keinen Dienst mit einem Image von vor dem Merge dieses PR. Der Rückweg von 055 steht in
+**Bedingung (Otto):** A23b erst, wenn **alle** Images neu gebaut sind, auch die des Profils `harvest`. Ein Image von vor A23
+schreibt mit `ON CONFLICT (dataset_id)` und fände nach A23b keinen Schlüssel. Wer den Stand prüft: `docker compose
+--profile harvest images` zeigt keinen Dienst mit einem Image von vor dem Merge dieses PR. Der Rückweg von A23b steht in
 F3. Bis dahin ist A4b PR 2 (`vector-service` für Einträge mit Bild-Block) wirkungslos für diese Einträge, aber ohne Fehler.
 
 ## 7. Merge-Reihenfolge und Migrationsnummer
 
-#563 (A22), #564 (A4b PR 1), A21a, dann #568. Die Nummer dieser Migration passt Claude direkt vor dem Merge an den Stand
-von `main` an: Dateiname, Prüfsumme in `test_migrations_stay_unchanged.py`, Liste in `test_migrations.py`, die Rundläufe
-in `test_listed_display.py` und `test_display_check.py`, `README.md`, ADR 0039 §19 und diese Datei. A21a belegt
-bei der Abfassung `053`/`054`, `main` hat `053`; 054 ist hier die nächste freie Nummer.
+#563 (A22), #564 (A4b PR 1) und A21a (#561, #565) sind gemergt (17.12.2026); dieser PR zog `main` nach. `main` belegt 053 bis
+056 (`source_guard`, `source_guard_run`, `boundary`, `account_terms`); diese Migration heißt deshalb **057**
+(`057_display_block_per_art.sql`, Prüfsumme, Listen der Tests, README, ADR §19 und dieser Plan sind umgestellt). Der
+Folgeschritt „alte Schlüssel entfernen“ hat das Kürzel **A23b** und bekommt die nächste freie Nummer bei seinem eigenen
+Merge.

@@ -1308,6 +1308,36 @@ stehen; für fertige Jobs gilt dieser Nachtrag.
     (`adr/0015` §14g).
 - **Logs:** Zahlen (`deleted_jobs`), nie eine `jobID`, `recipe_id` oder `result_id`.
 
+## 10d. Nachtrag vom 2026-12-17: Uhren, Lease und Kontingent bei Langläufern (zu §5.6; M6-36)
+
+Anlass: Ein lokaler Lauf (Sentinel-2, 10 Dateien) endete nach 13 192 s Wanduhr bei `max_seconds` 600 mit `unknown`. Ottos
+Prüflauf `m6-26-langlaeufer` (17.12.2026) hat die Ursache bestätigt: Der Rechner ruhte (Windows: Ruhezustand 15:49 UTC, Aufwachen
+19:28 UTC), die monotone Uhr des Aufsehers stand mit, die Wanduhr der Datenbank lief weiter, und der Lauf endete 1 s nach dem
+Aufwachen (`plans/m6/m6-26-worker-und-kacheln-takt.md` §3c). Der Originaltext bleibt stehen; es gilt:
+
+- **Herzschlag (§5.6 „Tote Worker“):** `queue.heartbeat` verlängert nur eine Lease, die noch nicht abgelaufen ist
+  (`lease_until >= clock_timestamp()`). Eine abgelaufene gilt als „nicht mehr dein Lauf“: Der Aufseher beendet das Kind
+  wie bei einer verlorenen Lease und schreibt nichts, der Aufräumer verbucht `lease_lost`, und der Lauf beginnt mit
+  frischen Verbindungen neu (Wiederholung wie in der Tabelle). Dieselbe Prüfung macht `_conclude` noch einmal, bevor es
+  ein Ende wegen eines Fehlers, eines Abbruchs oder der Laufzeitgrenze schreibt: Meldet das Kind seinen Fehler in der
+  ersten Sekunde nach dem Aufwachen, vor dem nächsten Herzschlag (dessen Uhr stand mit), gilt der Versuch trotzdem als
+  verloren. Ein fertiges Ergebnis (`done`) bleibt erhalten, auch nach abgelaufener Lease.
+- **Kontingent (`slot_seconds`):** Ein Versuch zählt höchstens `max_seconds` seines Laufs, gleich wie er endet
+  (`least(max_seconds, Wanduhr)` in `queue.SLOT_SQL`); auch für Läufe ohne Konto. Die Laufzeitgrenze selbst bleibt auf der
+  monotonen Uhr des Aufsehers.
+- **Fehlerart `source_read_failed`:** Scheitert das Lesen eines Blocks einer geöffneten Datei und nennt GDAL keine Ursache
+  (rasterio: `Read failed. See previous exception for details.`; die Meldung von curl ist ein früherer GDAL-Fehler und
+  wird nicht weitergereicht), heißt der Fehler im Kind eines Laufs so statt `unknown`
+  (`processing.run_failure_kind`, über `readers.failures.read_failure_kind`). `processing.failure_kind` und
+  `source_failure_kind` bleiben, wie sie sind: Die Kinder von Pyramidenbau, Rasterkopie und Vektorimport nennen den Fehler
+  weiter `unknown`, den die Anzeige-Aufträge wiederholen; ein ihnen unbekannter Name beendete die Wiederholung. Der lokale
+  Runner nutzt `failure_kind` und ist unverändert. Antwort der API 502. **Nicht wiederholt**, wie `unknown`: Ein Abbruch der
+  Verbindung ist von einer Kachel, die sich nicht entpacken lässt, nicht zu unterscheiden; Otto (17.12.2026): nicht
+  wiederholen, bis `error_class` im Betrieb zeigt, was dahinter steckt.
+- **Diagnose:** Das Kind schickt mit `("failed", kind, {"error": Klassenname})` die Klasse des Fehlers, nie den Text. Der Aufseher
+  nimmt sie nur an, wenn sie ein Klassenname ist (höchstens 64 Zeichen, Buchstaben, Ziffern, `_`), und schreibt sie als
+  `error_class` in die Zeile `run ended`.
+
 ## 11. Quellen
 
 **Im Repo:**

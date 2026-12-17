@@ -18,9 +18,9 @@ from earthx.processing.errors import (
     ScalingMismatch,
     UnsupportedRecipe,
 )
-from earthx.readers import source_failure_kind
+from earthx.readers import read_failure_kind, source_failure_kind
 
-__all__ = ["failure_kind"]
+__all__ = ["failure_kind", "run_failure_kind"]
 
 
 def failure_kind(error: BaseException) -> str:
@@ -42,3 +42,13 @@ def failure_kind(error: BaseException) -> str:
     if isinstance(error, AoiOutsideInputs):
         return "aoi_outside_inputs"
     return source_failure_kind(error) or "unknown"
+
+
+def run_failure_kind(error: BaseException) -> str:
+    """:func:`failure_kind` for the child of a run, which also names a block that could not be read (M6-36).
+
+    A name of its own only here: the children of the display way take ``unknown`` as a code they repeat, and a name they do
+    not know would end the repetition.
+    """
+    kind = failure_kind(error)
+    return read_failure_kind(error) or kind if kind == "unknown" else kind

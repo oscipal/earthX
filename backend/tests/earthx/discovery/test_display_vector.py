@@ -13,7 +13,14 @@ from earthx.catalog.display_profiles import read_display_profiles
 from earthx.catalog.display_tiles import BlockAddress
 from earthx.discovery.display_fetch import Answer, Unanswered
 from earthx.discovery.display_probe import MAX_SOURCE_BYTES, Draft, Note, probe_vector_file, vector_version
-from earthx.discovery.display_vector import MIN_SHARE_INSIDE, needs_head, share_inside, vector_verdict
+from earthx.discovery.display_vector import (
+    MIN_SHARE_INSIDE,
+    PageBudget,
+    head_vectors,
+    needs_head,
+    share_inside,
+    vector_verdict,
+)
 
 PROFILE = read_display_profiles()["vector-file"]
 HREF = "https://data.example.org/files/roads.zip"
@@ -158,3 +165,58 @@ def test_no_head_while_the_import_of_the_blocks_version_waits_or_runs() -> None:
     assert not needs_head(_block(), _row(status="running", outcome=None, check_reason=None))
     assert needs_head(_block(), _row(status="queued", version="bbbb2222", outcome=None, check_reason=None))
     assert needs_head(_block(), _row()) and needs_head(_block(), None)
+
+
+# --- Feature services (A4b) ------------------------------------------------------------------------------------------
+
+
+def test_the_budget_takes_pages_per_host_and_the_first_import_of_a_host_always_fits() -> None:
+    budget = PageBudget(10)
+    assert budget.refuses("a.example.org", 25) is None
+    assert budget.refuses("a.example.org", 1) == "pages_held"
+    assert budget.refuses("b.example.org", 6) is None
+    assert budget.refuses("b.example.org", 4) is None
+    assert budget.refuses("b.example.org", 1) == "pages_held"
+
+
+def test_the_budget_holds_hosts_that_share_an_address_also_once_found_later() -> None:
+    budget = PageBudget(10, frozenset({"a.example.org"}))
+    assert budget.refuses("a.example.org", 1) == "address_shared"
+    assert budget.refuses("b.example.org", 1) is None
+    budget.share(frozenset({"b.example.org"}))
+    assert budget.refuses("b.example.org", 1) == "address_shared"
+
+
+def test_a_service_block_is_probed_as_a_service_and_a_block_of_an_unknown_profile_waits() -> None:
+    profiles = read_display_profiles()
+    service = DueBlock("lakes", "src-1", "vector-service",
+                       BlockAddress(DisplayKind.VECTOR, "https://wfs.example.org/wfs?SERVICE=WFS&REQUEST=GetFeature"
+                                    "&TYPENAMES=seen", "aaaa1111", legend="style"), BOX, "display_review")
+    unknown = DueBlock("other", "src-1", "vector-lost", service.address, BOX, "display_review")
+    asked: list[tuple[str, bool, str | None]] = []
+
+    async def fetch(url: str, *, head: bool = False, first: int | None = None, accept: str | None = None) -> Answer:
+        asked.append((url, head, accept))
+        return Answer(503, None, b"")
+
+    found = asyncio.run(head_vectors([service, unknown], {"vector-service": profiles["vector-service"]}, fetch,
+                                     deadline=float("inf"), clock=lambda: 0.0, crawl_delay=lambda host: 0.0,
+                                     max_crawl_delay=1.0, parallel=2))
+    assert set(found) == {"lakes"} and found["lakes"] == Note("capabilities_http")
+    assert len(asked) == 1 and not asked[0][1] and asked[0][2] is not None
+    assert "REQUEST=GetCapabilities" in asked[0][0]
+
+
+def test_hosts_that_ask_for_more_than_the_workers_spacing_hold_their_service_imports() -> None:
+    from earthx.catalog.hosts import HostLimit
+    from earthx.discovery.display_vector import WORKER_SPACING_S, slower_hosts
+    from earthx.jobs.display_import import SPACING_S
+
+    assert WORKER_SPACING_S == SPACING_S
+    hosts = {"slow.example.org": HostLimit(1, 16.0, "rule"), "one.example.org": HostLimit(1, 1.0, "rule"),
+             "free.example.org": HostLimit(2, None, "rule")}
+    slower = slower_hosts(hosts)
+    assert slower == frozenset({"slow.example.org"})
+    budget = PageBudget(10, slower=slower)
+    assert budget.refuses("slow.example.org", 1) == "host_interval"
+    assert budget.refuses("one.example.org", 1) is None

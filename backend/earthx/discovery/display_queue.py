@@ -161,7 +161,7 @@ _ROWS = """
     ORDER BY e.dataset_id
 """
 
-#: The check and the block of each art, of the entries that have either (migration ``054``).
+#: The check and the block of each art, of the entries that have either (migration ``057``).
 _ARTS = """
     SELECT coalesce(c.dataset_id, d.dataset_id), coalesce(c.art, d.art), c.outcome, c.reason, c.attempts, c.checked_at,
            d.dataset_id IS NOT NULL
@@ -172,7 +172,7 @@ _ARTS = """
 
 def read_rows(conn: psycopg.Connection) -> list[ListedRow]:
     """Every published entry with at least one resource, with the last display check and the block of each art. While
-    the old keys stand (:func:`~earthx.catalog.display_checks.keys_are_wide`, before migration ``055``) an entry holds one
+    the old keys stand (:func:`~earthx.catalog.display_checks.keys_are_wide`, before migration ``A23b``) an entry holds one
     block and one check; the row then carries them as before A23 (``arts`` is ``None``), so the queue never plans a
     second block the database would refuse."""
     wide = keys_are_wide(conn)

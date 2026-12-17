@@ -60,6 +60,7 @@ from earthx.gateway.errors import (
     HostBlocked,
     HostResting,
     NameNotResolved,
+    NetResting,
     ResponseTooLarge,
     RobotsDisallowed,
     SourcesStopped,
@@ -70,7 +71,15 @@ from earthx.gateway.errors import (
     UrlRejected,
     UrlTooLong,
 )
-from earthx.gateway.guard import FAILED_CONNECTION_KINDS, FAILED_CONNECTS_KEY, GuardCoordinator, GuardLimits
+from earthx.gateway.guard import (
+    FAILED_CONNECTION_KINDS,
+    FAILED_CONNECTS_KEY,
+    NEW_ADDRESSES_KEY,
+    Admission,
+    GuardCoordinator,
+    GuardLimits,
+    net_key,
+)
 from earthx.gateway.policy import Policy, host_of, inspect_url, product_token
 from earthx.gateway.resolver import resolve_host
 from earthx.gateway.robots import ROBOTS_PATH, RobotsRules, describe
@@ -264,7 +273,9 @@ class Gateway:
     ) -> None:
         if slots is not None and not slots.policy.allowed_hosts >= policy.allowed_hosts:
             raise ValueError("the slots must cover every host the policy allows")
-        if guard is not None and not all(callable(getattr(coordinator, name, None)) for name in ("count", "admit")):
+        if guard is not None and not all(
+            callable(getattr(coordinator, name, None)) for name in ("count", "admit", "mark")
+        ):
             raise ValueError("the guard needs a coordinator that keeps it for every instance")
         self._policy = policy
         self._resolve = resolve
@@ -280,10 +291,13 @@ class Gateway:
         # attempt and hop, after every wait and, at most every _HALT_EVERY_S, while a body is read.
         self._halt = halt
         self._halt_asked = float("-inf")
-        # The guard against the pattern of a scan (M6-30): its limits, and the addresses this object knows the run has
-        # reached, so that only a first attempt asks the coordinator.
+        # The guard against the pattern of a scan (M6-30): its limits, the addresses this object knows the run has
+        # reached and those that rest for the run, so that only a first attempt asks the coordinator.
         self._guard = guard
         self._guard_reached: set[str] = set()
+        self._guard_resting: set[str] = set()
+        # New addresses admitted whose first attempt is still to come: that attempt's line says so (gateway_first).
+        self._guard_first: set[str] = set()
         self._guard_closed_told = False
         # The spacing per host (adr/0025 §6.2): the earliest start of the next request.
         self._spacing_locks: dict[str, asyncio.Lock] = {}
@@ -526,6 +540,7 @@ class Gateway:
                     raise UrlRejected("robots.txt redirects to an address without a host") from error
                 policy = replace(self._policy, allowed_hosts=frozenset({hop_host} if hop_host else ()))
             checked = self._check(method, target, policy, redirects)
+            await self._admit(checked)
             if robots and self._policy.obey_robots:
                 await self._check_robots(checked)
             group = self._group(checked)
@@ -581,35 +596,84 @@ class Gateway:
             raise
 
     async def _admit(self, checked: CheckedUrl) -> None:
-        """Let the first attempt of the run at a new address of a guarded host through the guard (M6-30 V2): at once
-        while it does not pause, after the pause while it does (asking the stop on the way), and never once the run has
-        met as many pauses as the limits allow (:class:`GuardClosed`). A known address passes without a question."""
+        """Let an attempt at an address of a guarded host through the guard (M6-30 §2.6). In this order: an address that rests for the run after a failed connection is not asked
+        (V3, :class:`HostResting`); a run closed to new addresses takes none (V2, :class:`GuardClosed`); while the
+        guard pauses, a new address waits (V2); a network that rests takes no new address (V4, :class:`NetResting`);
+        then the turns of the network (V4) and of all new addresses (V5), the longer first, and only then is the
+        address marked as reached. A turn further off than its limit ends as :class:`AddressBusy`. Every wait asks the
+        stop on the way. A known address passes; an unguarded request is not asked at all. The next attempt at a new
+        address (often the one for its ``robots.txt``) is marked as the first in its line."""
         if self._guard is None or not self._policy.guards(checked.host):
             return
         key = address_key(checked.address)
+        if key in self._guard_resting:
+            raise HostResting("its address rests for the run after a failed connection", host=checked.host)
         if key in self._guard_reached:
             return
         coordinator = cast(GuardCoordinator, self._coordinator)
+        guard = self._guard
         while True:
-            answer = await coordinator.admit(key, guard=FAILED_CONNECTS_KEY, pauses=self._guard.pauses_per_run)
-            if answer.admitted:
+            answer = await coordinator.admit(key, guard=FAILED_CONNECTS_KEY, pauses=guard.pauses_per_run)
+            if answer.state == Admission.KNOWN:
                 self._guard_reached.add(key)
                 return
-            if answer.closed:
+            if answer.state == Admission.RESTING:
+                self._guard_resting.add(key)
+                raise HostResting("its address rests for the run after a failed connection", host=checked.host)
+            if answer.state == Admission.CLOSED:
                 if not self._guard_closed_told:
                     self._guard_closed_told = True
-                    LOGGER.warning(
-                        "source guard closed for the run", extra={"guard_pauses": self._guard.pauses_per_run}
-                    )
+                    LOGGER.warning("source guard closed for the run", extra={"guard_pauses": guard.pauses_per_run})
                 raise GuardClosed(host=checked.host)
-            await self._sleep(min(max(answer.wait_s, 0.1), _GUARD_POLL_S))
-            self._check_halt()
+            if answer.state == Admission.NEW:
+                break
+            # One step, then ask again: a pause that ends early (or a stop) is seen within _GUARD_POLL_S.
+            await self._guard_wait(min(max(answer.wait_s, 0.1), _GUARD_POLL_S))
+        net = net_key(checked.address)
+        if await coordinator.pause_left(net) > 0:
+            raise NetResting(host=checked.host)
+        await self._guard_turn(net, guard.net_interval_s, guard.net_max_wait_s, host=checked.host)
+        await self._guard_turn(NEW_ADDRESSES_KEY, guard.new_interval_s, guard.new_max_wait_s, host=checked.host)
+        await coordinator.mark(key, resting=False)
+        self._guard_reached.add(key)
+        self._guard_first.add(key)
 
-    async def _count_failed(self, kind: str) -> None:
-        """Count a failed connection for the guard of every instance (M6-30 V2), whatever the policy; one line when it
-        pauses. Neither host nor address: the guard is about the one outgoing address."""
+    def _take_first(self, checked: CheckedUrl) -> bool:
+        """Whether this attempt is the first at a new address the guard admitted (once per address)."""
+        if not self._guard_first:
+            return False
+        key = address_key(checked.address)
+        if key not in self._guard_first:
+            return False
+        self._guard_first.discard(key)
+        return True
+
+    async def _guard_turn(self, key: str, interval: float, most: float, *, host: str) -> None:
+        """Take the turn of a network or of all new addresses and wait for it; one further off than ``most`` is not
+        taken, and the request waits for a later run (:class:`AddressBusy`)."""
+        wait = await cast(GuardCoordinator, self._coordinator).reserve(key, interval, most)
+        if wait > most:
+            raise AddressBusy(host=host)
+        await self._guard_wait(wait)
+
+    async def _guard_wait(self, seconds: float) -> None:
+        """Wait ``seconds`` for the guard in steps of at most :data:`_GUARD_POLL_S`, asking the stop after each."""
+        left = max(seconds, 0.0)
+        while left > 0:
+            step = min(max(left, 0.1), _GUARD_POLL_S)
+            await self._sleep(step)
+            self._check_halt()
+            left -= step
+
+    async def _failed(self, checked: CheckedUrl, kind: str) -> bool:
+        """What a failed connection does to the guard of every instance; whether the address now rests for the run.
+
+        Every failed connection counts for the pause of V2, whatever the policy, with one line when it pauses. For a
+        guarded host the address also rests for the run (V3, no further attempt) and counts once for its network,
+        which rests past the limit (V4), with one line naming the host and the number of addresses. No line names an
+        address or a network."""
         if self._guard is None or kind not in FAILED_CONNECTION_KINDS:
-            return
+            return False
         coordinator = cast(GuardCoordinator, self._coordinator)
         guard = self._guard
         counted, opened = await coordinator.count(
@@ -624,6 +688,24 @@ class Gateway:
                     "guard_pause_s": guard.failed_pause_s,
                 },
             )
+        if not self._policy.guards(checked.host):
+            return False
+        key = address_key(checked.address)
+        self._guard_resting.add(key)
+        await coordinator.mark(key, resting=True)
+        LOGGER.info("source address rests for the run", extra={"host": checked.host})
+        dead, net_opened = await coordinator.count(
+            net_key(checked.address),
+            member=key,
+            window_s=guard.net_dead_window_s,
+            most=guard.net_dead - 1,
+            pause_s=guard.net_rest_s,
+        )
+        if net_opened:
+            LOGGER.warning(
+                "source net paused", extra={"host": checked.host, "net_addresses": dead, "pause_s": guard.net_rest_s}
+            )
+        return True
 
     async def _check_robots(self, checked: CheckedUrl) -> None:
         """Raise unless the host's robots.txt lets us fetch this path (RFC 9309), on every hop."""
@@ -824,7 +906,6 @@ class Gateway:
         # `get()` defaults `retry` to True and `post_json()` to False — this is no
         # longer a per-method rule (M3-07a): the caller's flag decides for both.
         may_retry = retry
-        await self._admit(checked)
         for attempt in range(1, MAX_ATTEMPTS + 1):
             asked = self._clock()
             await self._space(checked.host, group)
@@ -832,6 +913,7 @@ class Gateway:
             self._check_halt()
             # The places were waited for once, before the first attempt; each attempt waits for its own turns.
             wait = self._clock() - asked + (waited if attempt == 1 else 0.0)
+            first = self._take_first(checked)
             self._load[(checked.address, checked.host, int(self._clock() // 60))] += 1
             started = time.monotonic()
             last = attempt == MAX_ATTEMPTS
@@ -839,24 +921,36 @@ class Gateway:
                 response = await self._once(method, checked, headers=headers, content=content, sink=sink)
             except SourcesStopped:
                 # Ended by the stop while its body was read: no failure of the host or address, no retry.
-                self._log(method, checked, started, attempt, redirects, error="stopped", wait=wait, group=group)
+                self._log(
+                    method, checked, started, attempt, redirects, error="stopped", wait=wait, group=group,
+                    first=first,
+                )
                 raise
             except httpx.TimeoutException as exc:
                 kind = _failure_kind(exc)
-                self._log(method, checked, started, attempt, redirects, error=kind, wait=wait, group=group)
+                self._log(
+                    method, checked, started, attempt, redirects, error=kind, wait=wait, group=group,
+                    first=first,
+                )
                 await self._report(checked.host, group, failed=True, address_failed=True)
-                await self._count_failed(kind)
-                if last or not may_retry:
+                rests = await self._failed(checked, kind)
+                if last or not may_retry or rests:
                     raise UpstreamTimeout(f"{checked.host} did not answer in time") from exc
             except httpx.TransportError as exc:
                 kind = _failure_kind(exc)
-                self._log(method, checked, started, attempt, redirects, error=kind, wait=wait, group=group)
+                self._log(
+                    method, checked, started, attempt, redirects, error=kind, wait=wait, group=group,
+                    first=first,
+                )
                 await self._report(checked.host, group, failed=True, address_failed=None if kind == "tls" else True)
-                await self._count_failed(kind)
-                if last or not may_retry:
+                rests = await self._failed(checked, kind)
+                if last or not may_retry or rests:
                     raise UpstreamUnreachable(f"{checked.host} could not be reached") from exc
             else:
-                self._log(method, checked, started, attempt, redirects, response=response, wait=wait, group=group)
+                self._log(
+                    method, checked, started, attempt, redirects, response=response, wait=wait, group=group,
+                    first=first,
+                )
                 await self._report(
                     checked.host,
                     group,
@@ -1015,6 +1109,7 @@ class Gateway:
         error: str | None = None,
         wait: float = 0.0,
         group: _Group | None = None,
+        first: bool = False,
     ) -> None:
         """One line per attempt. Never the query string — the AOI lives there — but an HMAC of it under the key of the
         day (M6-16 E2, L4 = 1); the path likewise unless the policy logs paths (harvest only). Pseudonymous, not
@@ -1031,6 +1126,7 @@ class Gateway:
             error=error,
             wait=wait,
             group=group,
+            first=first,
         )
 
     def _line(
@@ -1046,6 +1142,7 @@ class Gateway:
         error: str | None = None,
         wait: float = 0.0,
         group: _Group | None = None,
+        first: bool = False,
     ) -> None:
         url = httpx.URL(target)
         LOGGER.info(
@@ -1065,5 +1162,7 @@ class Gateway:
                 "gateway_kind": _KIND.get(),
                 "gateway_wait_ms": round(wait * 1000),
                 "gateway_address_hosts": group.hosts if group else None,
+                # The run's first attempt at a new address of a guarded host (M6-30 V5); absent otherwise.
+                "gateway_first": True if first else None,
             },
         )

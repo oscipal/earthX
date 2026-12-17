@@ -1,7 +1,7 @@
 """The display check in Postgres: results, guard, recheck, stack, approval, change, and what may be served (migration
 ``043``; adr/0039 §8.4, §8.6; A2 plan §6).
 
-- :func:`record_checks` keeps the latest result per entry and art of block (migration ``054``: an entry has a block and
+- :func:`record_checks` keeps the latest result per entry and art of block (migration ``057``: an entry has a block and
   a result for each of ``map``, ``vector`` and ``raster``); :func:`guard_checks` guards every result of a host or a
   profile that failed for a large share in this run (rule 2): such a result approves nothing and hides nothing.
 - :func:`apply_rechecks` hides a visible block that failed its recheck (``check_failed``) and brings one back that
@@ -114,7 +114,7 @@ def record_checks(conn: psycopg.Connection, results: Iterable[CheckResult], chec
     """Keep the latest result per entry and art. ``attempts`` counts notes and failures of the same version (abort rule 17); a
     version that changes starts again, and so does a pass. The stack stays while the version does, and with it the
     licence and publisher the entry had when it went into the stack (:func:`assign_batch`); before that, those of
-    now. While the key is the entry alone (before migration 055, :func:`keys_are_wide`) the check of an entry is one
+    now. While the key is the entry alone (before migration A23b, :func:`keys_are_wide`) the check of an entry is one
     row, whatever its art: the new result takes the place of the old one and its art, as before A23."""
     wide = keys_are_wide(conn)
     rows = [(r.dataset_id, art_of_profile(r.profile), r.profile, r.host, r.version, r.outcome, r.reason, r.margin,
@@ -142,8 +142,10 @@ class Group:
 #: vector block waiting for its import or for the extent of its data (A4: our own backlog, never the source's failure),
 #: a request that waited too long for the turn of the address it shares with other hosts (``address_busy``; Takt je
 #: Adresse §3.6: the host did not rest, it is the address that was busy) and one the guard of the run did not send
-#: (``guard_closed``, M6-30 V2).
-NOT_UNANSWERED = ("robots", "import_pending", "extent_pending", "convert_pending", "address_busy", "guard_closed")
+#: (``guard_closed``, M6-30 V2) or whose network rested (``net_resting``, V4).
+NOT_UNANSWERED = (
+    "robots", "import_pending", "extent_pending", "convert_pending", "address_busy", "guard_closed", "net_resting"
+)
 
 
 def guard_checks(conn: psycopg.Connection, since: datetime, rules: DisplayRules) -> list[Group]:
@@ -767,7 +769,7 @@ _NARROW_KEY = """
 
 def keys_are_wide(conn: psycopg.Connection) -> bool:
     """Whether an entry may hold a block and a check per art: ``False`` while the keys of ``earthx_listed_display`` and
-    ``earthx_display_check`` are still ``dataset_id`` alone (migration ``054`` adds the art, ``055`` takes the old keys
+    ``earthx_display_check`` are still ``dataset_id`` alone (migration ``057`` adds the art, ``A23b`` takes the old keys
     away, A23 F4). The code that plans or writes a second block asks first."""
     row = conn.execute(_NARROW_KEY).fetchone()
     return row is not None and row[0] == 0

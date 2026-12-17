@@ -1,4 +1,4 @@
-"""T-C: an entry has one display block and one check per art (A23, adr/0039 §19), on the wide keys of migration 055.
+"""T-C: an entry has one display block and one check per art (A23, adr/0039 §19), on the wide keys of migration A23b.
 
 The map image of an entry (``map_wms``) and its vector (``vector``) are two blocks of the entry, each with its own
 check, tier, state and extent. These tests hold every reader to the same rule: it names the block of its art, and
@@ -59,7 +59,7 @@ SOUTH = (11.3, 48.25, 11.5, 48.35)
 
 @pytest.fixture
 def wide(conn: psycopg.Connection) -> None:
-    """The keys of migration 055: an entry may hold a block and a check per art (the worker's own database, rolled back)."""
+    """The keys of migration A23b: an entry may hold a block and a check per art (the worker's own database, rolled back)."""
     widen(conn)
 
 

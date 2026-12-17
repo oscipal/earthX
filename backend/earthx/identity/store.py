@@ -36,6 +36,8 @@ class Account:
     email_verified: bool
     created_at: datetime
     last_login_at: datetime
+    terms_version: str | None = None
+    terms_accepted_at: datetime | None = None
 
 
 # --- Login ------------------------------------------------------------------------------------------------------------
@@ -109,7 +111,7 @@ async def read_session(conn: AsyncConnection, session_hash: bytes) -> Session | 
     row = await (
         await conn.execute(
             "SELECT s.session_hash, s.account_id, a.subject, a.role, a.email_verified, s.auth_time, s.last_seen_at,"
-            " s.expires_at FROM identity.session s JOIN identity.account a USING (account_id)"
+            " s.expires_at, a.terms_version FROM identity.session s JOIN identity.account a USING (account_id)"
             " WHERE s.session_hash = %s AND s.expires_at > now() AND s.last_seen_at > now() - %s"
             " AND a.state = 'active'",
             (session_hash, IDLE),
@@ -139,12 +141,24 @@ async def close_session(conn: AsyncConnection, session_hash: bytes) -> tuple[str
 async def account(conn: AsyncConnection, account_id: str) -> Account | None:
     row = await (
         await conn.execute(
-            "SELECT account_id, subject, role, email_verified, created_at, last_login_at FROM identity.account"
-            " WHERE account_id = %s AND state = 'active'",
+            "SELECT account_id, subject, role, email_verified, created_at, last_login_at, terms_version,"
+            " terms_accepted_at FROM identity.account WHERE account_id = %s AND state = 'active'",
             (account_id,),
         )
     ).fetchone()
     return Account(*row) if row is not None else None
+
+
+async def accept_terms(conn: AsyncConnection, account_id: str, version: str) -> bool:
+    """Notes that the account accepted ``version`` of the terms of use now; ``False`` if it is not active."""
+    row = await (
+        await conn.execute(
+            "UPDATE identity.account SET terms_version = %s, terms_accepted_at = now()"
+            " WHERE account_id = %s AND state = 'active' RETURNING 1",
+            (version, account_id),
+        )
+    ).fetchone()
+    return row is not None
 
 
 async def last_logins(conn: AsyncConnection) -> dict[str, tuple[str, datetime]]:

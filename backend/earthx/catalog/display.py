@@ -19,6 +19,7 @@ from earthx.catalog.entry_files import EntryFileError, read_yaml
 
 __all__ = [
     "DISPLAY_RULES_FILE",
+    "LISTED_VISIBLE",
     "DisplayGrant",
     "DisplayKind",
     "DisplayRules",
@@ -31,6 +32,9 @@ __all__ = [
 ]
 
 DISPLAY_RULES_FILE = CATALOG_DIR / "display_rules.yaml"
+
+#: The values of ``listed_visible`` (A22).
+LISTED_VISIBLE = ("displayable", "all")
 
 
 class DisplayKind(Enum):
@@ -53,7 +57,7 @@ class DisplayKind(Enum):
         return self.value.split("_", 1)[0]
 
 
-#: The arts of a block (migration ``054``). A table (A21) comes as a fourth.
+#: The arts of a block (migration ``057``). A table (A21) comes as a fourth.
 ARTS = ("map", "vector", "raster")
 
 
@@ -127,10 +131,18 @@ class DisplayRules:
     info_per_run: int = 2000
     #: The largest raster file read or copied (A14 F3: 2 GB); a larger one is the note ``too_large``.
     max_raster_bytes: int = 2 * 1024**3
+    #: The pages the imports of feature services may take per host and run (A4b F4: 30 min at 1 s), reckoned from the
+    #: number of features of the probe; what does not fit waits for the next run.
+    service_pages_per_host: int = 1800
     #: Whether map images of a WMS are shown at all (A20, Otto 16.12.2026). Off: no route, search or entry of ``api`` names
     #: a WMS block and the harvest asks no WMS service; tables, code and checks stay. The file says false; a
     #: ``DisplayRules`` made by hand shows them, so that callers that never name the switch behave as before A20.
     show_wms: bool = True
+    #: Which listed entries the Data catalogue, the search and the entry route name (A22, Otto 17.12.2026): ``displayable``,
+    #: only those with a block that may be served now (the rule of :func:`~earthx.catalog.display_checks.servable_sql`),
+    #: or ``all``, as before A22. The file says ``displayable``; a ``DisplayRules`` made by hand says ``all``, so that
+    #: callers that never name the switch behave as before.
+    listed_visible: str = "all"
 
 
 @dataclass(frozen=True, slots=True)
@@ -200,6 +212,7 @@ _WHOLE = {
     "info_concurrent": (1, 1000),
     "info_per_run": (1, 100_000),
     "max_raster_bytes": (1024 * 1024, 64 * 1024**3),
+    "service_pages_per_host": (1, 100_000),
 }
 #: The other numbers and their range (a share lies above 0 and at most 1).
 _NUMBER = {
@@ -220,12 +233,14 @@ _NUMBER = {
 def read_display_rules(path: Path = DISPLAY_RULES_FILE) -> DisplayRules:
     """The rules of the display way, read strictly: exactly the keys of :class:`DisplayRules`, each of its kind."""
     data = read_yaml(path)
-    keys = {"paid_offer", "show_wms", "tile_size", *_WHOLE, *_NUMBER}
+    keys = {"paid_offer", "show_wms", "listed_visible", "tile_size", *_WHOLE, *_NUMBER}
     if not isinstance(data, dict) or set(data) != keys:
         raise EntryFileError(f"{path.name}: holds exactly {', '.join(sorted(keys))}")
     for key in ("paid_offer", "show_wms"):
         if not isinstance(data[key], bool):
             raise EntryFileError(f"{path.name}: {key} is true or false")
+    if data["listed_visible"] not in LISTED_VISIBLE:
+        raise EntryFileError(f"{path.name}: listed_visible is {' or '.join(LISTED_VISIBLE)}")
     if isinstance(data["tile_size"], bool) or data["tile_size"] not in (256, 512):
         raise EntryFileError(f"{path.name}: tile_size is 256 or 512")
     for key, (low, high) in _WHOLE.items():

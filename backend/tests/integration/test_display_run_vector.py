@@ -346,7 +346,7 @@ def test_an_entry_with_a_map_block_gets_its_vector_as_a_second_block_and_the_map
     conn: psycopg.Connection, tmp_path: Path
 ) -> None:
     """A23 (Otto, 17.12.2026, A4b F12 = 2): the image of an entry does not keep its vector out. While ``show_wms`` is
-    off the WMS block is not asked, not checked and not changed. On the keys of migration 055."""
+    off the WMS block is not asked, not checked and not changed. On the keys of migration A23b."""
     widen(conn)
     _entry(conn, "roads")
     wms_block(conn, "roads", kind="map_wms")
@@ -377,7 +377,7 @@ def test_an_entry_with_a_map_block_gets_its_vector_as_a_second_block_and_the_map
 def test_while_the_old_keys_stand_a_map_block_still_holds_its_entry_and_the_run_asks_for_no_vector(
     conn: psycopg.Connection, tmp_path: Path
 ) -> None:
-    """Before migration 055 the database refuses a second block: the run does not plan one (A23 F4)."""
+    """Before migration A23b the database refuses a second block: the run does not plan one (A23 F4)."""
     _entry(conn, "roads")
     wms_block(conn, "roads", kind="map_wms")
     files = _Files()

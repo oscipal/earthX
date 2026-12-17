@@ -337,6 +337,17 @@ export async function fetchJob(jobId: string, signal?: AbortSignal): Promise<Sta
   return status;
 }
 
+// The jobs of the signed-in account, newest first (M6-18 PR 2, plan §2.5): only under accounts; deleted, dismissed and
+// expired ones are not in it. An entry the panel cannot read is left out, the rest stay.
+export const LISTED_JOBS = 100;
+
+export async function listJobs(signal?: AbortSignal): Promise<StatusInfo[]> {
+  const doc = await jsonOrThrow<unknown>(await fetch(`${PREFIX}/jobs?limit=${LISTED_JOBS}`, { signal, cache: 'no-store' }));
+  const jobs = doc && typeof doc === 'object' && Array.isArray((doc as { jobs?: unknown }).jobs) ? (doc as { jobs: unknown[] }).jobs : null;
+  if (!jobs) throw new Error('the server answered with a list the panel cannot read');
+  return jobs.map((job) => parseStatusInfo(job)).filter((job): job is StatusInfo => job !== null).slice(0, LISTED_JOBS);
+}
+
 export async function dismissJob(jobId: string): Promise<void> {
   await jsonOrThrow<unknown>(await fetch(jobUrl(jobId), { method: 'DELETE' }));
 }

@@ -38,7 +38,11 @@ export default defineConfig({
       '/catalogue': { target: apiTarget, changeOrigin: true },
       // A3: the tiles and legend of a listed entry's map image, passed on by `api`.
       '/listed': { target: apiTarget, changeOrigin: true },
+      // A21a: the tiles of the boundary sets of the statistics map, from `api`.
+      '/boundaries': { target: apiTarget, changeOrigin: true },
       '/processing': { target: apiTarget, changeOrigin: true },
+      // M6-18: the account and with it the stage of the platform; `api` answers 404 without accounts.
+      '/account': { target: apiTarget, changeOrigin: true },
       // M5-25: a page with JSON-LD per dataset, the sitemap and robots.txt, for search engines.
       '/datasets': { target: apiTarget, changeOrigin: true },
       '/sitemap.xml': { target: apiTarget, changeOrigin: true },

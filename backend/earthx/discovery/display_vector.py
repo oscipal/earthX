@@ -4,8 +4,9 @@ A vector block is not checked by fetching tiles: its tiles lie in our own store,
 checks them where it makes them, on the local files, and reads them back after the upload (F3). The step does what needs
 the source and the entry:
 
-1. a ``HEAD`` of the file through ``gateway`` (:func:`~earthx.discovery.display_probe.probe_vector_file`): the version
-   the source has now;
+1. a ``HEAD`` of the file through ``gateway`` (:func:`~earthx.discovery.display_probe.probe_vector_file`), or the probe
+   of a feature service again (:func:`~earthx.discovery.display_probe.probe_vector_service`, A4b): the version the
+   source has now;
 2. the same version as the import, done: a confirmation (the worker extends the files, adr/0032 §5.3); a new version, or
    files that expired, or a failure of the run past ``retry_days``: a new request, while the block keeps its old version
    until the new import passed. An import that waits or runs for the block's version needs no ``HEAD``;
@@ -32,17 +33,20 @@ from earthx.catalog.display_checks import DueBlock
 from earthx.catalog.display_imports import TRANSIENT_IMPORT, ImportRow, request_import, take_import
 from earthx.catalog.display_profiles import DisplayProfile
 from earthx.catalog.display_tiles import Bounds
+from earthx.catalog.hosts import HostLimit
 from earthx.discovery.display_addresses import Hold
 from earthx.discovery.display_check import BlockCheck, Verdict
 from earthx.discovery.display_fetch import Fetch, Unanswered
-from earthx.discovery.display_probe import Draft, Note, probe_vector_file
+from earthx.discovery.display_probe import Draft, Note, probe_vector_file, probe_vector_service
 
 __all__ = [
     "GROWTH",
     "MIN_EXTENT_DEGREES",
     "MIN_SHARE_INSIDE",
     "PENDING",
+    "SERVICE",
     "UNANSWERED",
+    "PageBudget",
     "check_vectors",
     "head_vectors",
     "needs_head",
@@ -60,6 +64,51 @@ GROWTH = 0.1
 MIN_EXTENT_DEGREES = 0.1
 #: Waiting for the worker is no attempt (abort rule 17 counts failures and notes only), and no failure of the host.
 PENDING = Verdict("unchecked", "import_pending")
+#: The profile of the feature services (A4b): probed again instead of a ``HEAD``, its imports under :class:`PageBudget`.
+SERVICE = "vector-service"
+
+
+class PageBudget:
+    """The pages the imports of feature services may take per host in one run (A4b F4: at most ``service_pages_per_host``,
+    reckoned from the probe), and the hosts whose imports wait: those whose address other hosts share (F13 of the A4b
+    plan, open: the worker keeps the turn of the host, not of the address) and those whose line in ``hosts.yaml`` asks for
+    more than the worker's spacing of :data:`WORKER_SPACING_S` (the worker does not read it yet). What does not fit waits
+    for a later run without a note."""
+
+    def __init__(self, pages_per_host: int, shared: frozenset[str] = frozenset(),
+                 slower: frozenset[str] = frozenset()) -> None:
+        self._limit = pages_per_host
+        self._shared = shared
+        self._slower = slower
+        self._taken: Counter[str] = Counter()
+
+    def share(self, hosts: frozenset[str]) -> None:
+        """Also hold the imports of ``hosts``, found to share an address once more hosts of the run were resolved."""
+        self._shared |= hosts
+
+    def refuses(self, host: str, pages: int) -> str | None:
+        """``None`` where the import may be asked for (its pages are then taken), else what holds it:
+        ``address_shared``, ``host_interval`` or ``pages_held``. A first import of a host always fits, even one above the
+        budget."""
+        if host in self._shared:
+            return "address_shared"
+        if host in self._slower:
+            return "host_interval"
+        if self._taken[host] and self._taken[host] + pages > self._limit:
+            return "pages_held"
+        self._taken[host] += pages
+        return None
+
+
+#: The spacing the worker keeps per host for the pages of an import (`earthx.jobs.display_import.SPACING_S`; `discovery`
+#: may not import `jobs`, a test holds the two together).
+WORKER_SPACING_S = 1.0
+
+
+def slower_hosts(hosts: Mapping[str, HostLimit]) -> frozenset[str]:
+    """The hosts whose line in ``hosts.yaml`` asks for more than the worker's spacing, or for fewer than one connection."""
+    return frozenset(host for host, limit in hosts.items()
+                     if (limit.interval_s or 0.0) > WORKER_SPACING_S or limit.connections < 1)
 
 
 def share_inside(data: Bounds, extent: Bounds, growth: float = GROWTH) -> float:
@@ -121,17 +170,19 @@ def vector_verdict(block: DueBlock, found: Draft | Note, row: ImportRow | None) 
 #: The notes of a ``HEAD`` that are no answer of the file (the gateway's own codes, as for a map image); the raster step
 #: reads them the same.
 UNANSWERED = frozenset(
-    {"unreachable", "timeout", "host_resting", "address_busy", "guard_closed", "robots", "misdirected", "tls", "transport",
-     "probe_error", "gateway", "http_429", "http_500", "http_502", "http_503", "http_504"}
+    {"unreachable", "timeout", "host_resting", "address_busy", "guard_closed", "net_resting", "robots", "misdirected", "tls",
+     "transport", "probe_error", "gateway", "http_429", "http_500", "http_502", "http_503", "http_504"}
 )
 
 
 async def head_vectors(
-    blocks: Sequence[DueBlock], profile: DisplayProfile, fetch: Fetch, *, deadline: float, clock: Callable[[], float],
-    crawl_delay: Callable[[str], float], max_crawl_delay: float, parallel: int, hold: Hold | None = None,
+    blocks: Sequence[DueBlock], profiles: Mapping[str, DisplayProfile], fetch: Fetch, *, deadline: float,
+    clock: Callable[[], float], crawl_delay: Callable[[str], float], max_crawl_delay: float, parallel: int,
+    hold: Hold | None = None,
 ) -> dict[str, Draft | Note]:
-    """The ``HEAD`` of each block's file, as the probe of a new entry asks it; a host that asks for a long Crawl-delay is
-    a note (A3 F11). ``hold``: the block's place on its host's address, taken before one of the ``parallel`` places."""
+    """The ``HEAD`` of each block's file, or the probe of its feature service, as the probe of a new entry asks it; a
+    host that asks for a long Crawl-delay is a note (A3 F11). ``hold``: the block's place on its host's address, taken
+    before one of the ``parallel`` places. A block whose profile is not in ``profiles`` waits."""
     found: dict[str, Draft | Note] = {}
     limit = asyncio.Semaphore(parallel)
 
@@ -139,8 +190,12 @@ async def head_vectors(
         async with hold(block.host) if hold is not None else nullcontext(), limit:
             if clock() >= deadline:
                 return
+            profile = profiles.get(block.profile)
+            if profile is None:
+                return
+            probe = probe_vector_service if block.profile == SERVICE else probe_vector_file
             try:
-                answer = await probe_vector_file({"href": block.address.endpoint}, profile, fetch)
+                answer = await probe({"href": block.address.endpoint}, profile, fetch)
             except Unanswered as error:
                 answer = Note(error.reason)
             except Exception:  # one broken answer must not end the run; only a code is kept
@@ -155,10 +210,11 @@ async def head_vectors(
 
 def check_vectors(
     conn: psycopg.Connection, blocks: Sequence[DueBlock], found: Mapping[str, Draft | Note],
-    rows: Mapping[str, ImportRow], *, retry_days: int,
+    rows: Mapping[str, ImportRow], *, retry_days: int, budget: PageBudget | None = None,
 ) -> tuple[dict[str, BlockCheck], dict[str, ImportRow], Counter[str]]:
     """The checks of the vector blocks, the passed imports to take after the guard, and what was asked of the worker
-    (counted by answer). A block without a ``HEAD`` waits for its import, or for the next run (the budget ran out)."""
+    (counted by answer). A block without a ``HEAD`` waits for its import, or for the next run (the budget ran out). A new
+    import of a feature service that ``budget`` holds is not asked for: the block waits (counted by what held it)."""
     checks: dict[str, BlockCheck] = {}
     takes: dict[str, ImportRow] = {}
     actions: Counter[str] = Counter()
@@ -175,8 +231,15 @@ def check_vectors(
             continue
         version = answer.address.version if action == "request" and isinstance(answer, Draft) else (
             row.version if row is not None else "")
-        asked = request_import(conn, block.dataset_id, profile=block.profile, version=version,
-                               source=block.address.endpoint, host=block.host, retry_days=retry_days)
+        if (action == "request" and budget is not None and block.profile == SERVICE and isinstance(answer, Draft)
+                and (held := budget.refuses(block.host, answer.pages or 1)) is not None):
+            actions[held] += 1
+            checks[block.dataset_id] = BlockCheck(PENDING)
+            continue
+        # A service may page through another address by now (a new format); a file's address is the block's.
+        source = answer.address.endpoint if action == "request" and isinstance(answer, Draft) else block.address.endpoint
+        asked = request_import(conn, block.dataset_id, profile=block.profile, version=version, source=source,
+                               host=block.host, retry_days=retry_days)
         actions[asked] += 1
         if action == "take" and asked == "confirmed" and row is not None:
             takes[block.dataset_id] = row
