@@ -582,6 +582,50 @@ class TestLeaseAndAttempts:
         wait_until(lambda: not _children())
         assert run_row(db, _run_id(db), "status", "attempt", "error_kind") == ("running", 2, None)
 
+    def test_a_lease_that_ran_out_is_not_renewed_the_child_ends_and_the_sweeper_queues_the_run_again(
+        self, db: psycopg.Connection, make_supervisor: Callable[..., Supervisor]
+    ) -> None:
+        """M6-36: the machine slept, the wall clock of the database ran on and the monotonic clock of the supervisor did not."""
+        make_supervisor("hang", slots=1, lease_seconds=60.0, heartbeat_seconds=0.3, sweep_seconds=1e9).start()
+        job_id = submit(db, make_recipe())
+        _wait_for(db, job_id, "running")
+        _wait_for_children(1)
+        run_id = _run_id(db)
+        db.execute("UPDATE public.earthx_run SET lease_until = clock_timestamp() - interval '1 second'")
+        wait_until(lambda: not _children())
+        # The heartbeat found the lease over and did not renew it; the supervisor wrote nothing.
+        assert run_row(db, run_id, "status", "attempt", "error_kind", "lease_until < clock_timestamp()") == (
+            "running",
+            1,
+            None,
+            True,
+        )
+        assert queue.requeue_expired(db, backoff_seconds=0.0) == 1
+        assert run_row(db, run_id, "status", "error_kind", "attempt") == ("accepted", "lease_lost", 1)
+
+    @pytest.mark.parametrize("kind", ["unknown", "source_read_failed", "source_4xx"])
+    def test_a_child_that_fails_after_the_lease_ran_out_writes_no_end_and_the_run_is_queued_again(
+        self,
+        db: psycopg.Connection,
+        make_supervisor: Callable[..., Supervisor],
+        monkeypatch: pytest.MonkeyPatch,
+        kind: str,
+    ) -> None:
+        """M6-36, the case of the run that slept: the child names its failure before any heartbeat could see the lease."""
+        monkeypatch.setenv("CHILD_DELAY", "1.5")
+        monkeypatch.setenv("CHILD_KIND", kind)
+        make_supervisor("fail_late", slots=1, lease_seconds=60.0, heartbeat_seconds=30.0, sweep_seconds=1e9).start()
+        job_id = submit(db, make_recipe())
+        _wait_for(db, job_id, "running")
+        _wait_for_children(1)
+        run_id = _run_id(db)
+        db.execute("UPDATE public.earthx_run SET lease_until = clock_timestamp() - interval '1 second'")
+        wait_until(lambda: not _children())
+        time.sleep(0.5)
+        assert run_row(db, run_id, "status", "attempt", "error_kind") == ("running", 1, None)
+        assert queue.requeue_expired(db, backoff_seconds=0.0) == 1
+        assert run_row(db, run_id, "status", "error_kind") == ("accepted", "lease_lost")
+
     def test_a_supervisor_that_is_killed_leaves_a_run_that_is_queued_again_after_the_lease(
         self,
         db: psycopg.Connection,
@@ -868,6 +912,63 @@ class TestLogs:
         for secret in secrets_:
             assert secret not in lines, secret
         assert '"run": ' in lines
+
+    def test_run_ended_names_the_class_of_the_error_and_nothing_else_of_it(
+        self,
+        db: psycopg.Connection,
+        make_supervisor: Callable[..., Supervisor],
+        caplog: pytest.LogCaptureFixture,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """M6-36: an `unknown` says where to look; a child that sends more than a class name gets nothing logged."""
+        caplog.set_level(logging.INFO, logger="earthx.jobs")
+        monkeypatch.setenv("CHILD_KIND", "unknown")
+        monkeypatch.setenv("CHILD_ERROR", "RasterioIOError")
+        make_supervisor("fail_with_error", slots=1).start()
+        first = submit(db, make_recipe())
+        _wait_for(db, first, "failed")
+        wait_until(lambda: any(r.getMessage() == "run ended" for r in caplog.records))
+        ended = [r for r in caplog.records if r.getMessage() == "run ended"]
+        assert [(r.outcome, r.error_class) for r in ended] == [("unknown", "RasterioIOError")]  # type: ignore[attr-defined]
+
+    @pytest.mark.parametrize(
+        "text",
+        ["https://source.example.invalid/a.tif?token=1", "Read failed at /vsicurl/x", "", "1Error", "E" * 65, "A B"],
+    )
+    def test_a_third_part_that_is_no_class_name_is_not_logged(
+        self,
+        db: psycopg.Connection,
+        make_supervisor: Callable[..., Supervisor],
+        caplog: pytest.LogCaptureFixture,
+        monkeypatch: pytest.MonkeyPatch,
+        text: str,
+    ) -> None:
+        caplog.set_level(logging.INFO, logger="earthx.jobs")
+        monkeypatch.setenv("CHILD_KIND", "unknown")
+        monkeypatch.setenv("CHILD_ERROR", text)
+        make_supervisor("fail_with_error", slots=1).start()
+        job_id = submit(db, make_recipe())
+        _wait_for(db, job_id, "failed")
+        wait_until(lambda: any(r.getMessage() == "run ended" for r in caplog.records))
+        ended = next(r for r in caplog.records if r.getMessage() == "run ended")
+        assert not hasattr(ended, "error_class")
+        assert not text or text not in "".join(format_without_timestamp(r) for r in caplog.records)
+
+    def test_a_child_that_sends_only_the_name_logs_no_class(
+        self,
+        db: psycopg.Connection,
+        make_supervisor: Callable[..., Supervisor],
+        caplog: pytest.LogCaptureFixture,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        caplog.set_level(logging.INFO, logger="earthx.jobs")
+        monkeypatch.setenv("CHILD_KIND", "source_4xx")
+        make_supervisor("fail", slots=1).start()
+        job_id = submit(db, make_recipe())
+        _wait_for(db, job_id, "failed")
+        wait_until(lambda: any(r.getMessage() == "run ended" for r in caplog.records))
+        ended = next(r for r in caplog.records if r.getMessage() == "run ended")
+        assert ended.outcome == "source_4xx" and not hasattr(ended, "error_class")  # type: ignore[attr-defined]
 
     def test_a_database_error_is_logged_by_its_class_and_never_its_text(
         self, make_supervisor: Callable[..., Supervisor], caplog: pytest.LogCaptureFixture
