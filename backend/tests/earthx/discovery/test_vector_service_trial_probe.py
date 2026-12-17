@@ -89,11 +89,12 @@ def _source(host: str) -> tuple[str, str, str]:
     return host, "WFS", f"https://{host}/wfs?SERVICE=WFS&TYPENAMES=bsp:schutzgebiete"
 
 
-def _probe(hosts: list[str], want: int = 10, **server: object):  # type: ignore[no-untyped-def]
+def _probe(hosts: list[str], want: int = 10, pages: tuple[int, int] = (1, trial.MAX_PAGES),  # type: ignore[no-untyped-def]
+           **server: object):
     asked: list[str] = []
     policies: list[Policy] = []
     opener = _opener(_server(asked, **server), policies)  # type: ignore[arg-type]
-    probed = asyncio.run(trial.probe_sources([_source(host) for host in hosts], opener, {}, RULES, want))
+    probed = asyncio.run(trial.probe_sources([_source(host) for host in hosts], opener, {}, RULES, want, pages=pages))
     return probed, asked, policies
 
 
@@ -115,6 +116,11 @@ def test_the_probes_stop_once_enough_drafts() -> None:
     assert len(probed) == trial.BATCH and sum(isinstance(item.found, Draft) for item, _ in probed) == trial.BATCH
 
 
+def test_drafts_outside_the_pages_of_the_trial_do_not_stop_the_probes() -> None:
+    probed, _, _ = _probe([f"h{i}.example.org" for i in range(12)], want=2, pages=(4, 100))
+    assert len(probed) == 12, "each service has 3 pages, none counts for a trial of 4 pages or more"
+
+
 def test_robots_and_a_long_crawl_delay_are_notes_as_in_the_step() -> None:
     robots = {"r.example.org": "User-agent: *\nDisallow: /\n",
               "c.example.org": f"User-agent: *\nCrawl-delay: {RULES.max_crawl_delay + 5:g}\n"}
@@ -131,13 +137,16 @@ def test_the_drafts_hold_the_pages_address_fewest_pages_first_and_a_summary_name
     assert all("REQUEST=GetFeature" in draft["href"] and "COUNT=2000" in draft["href"] for draft in drafts)
     assert trial._drafts(probed, 1) == drafts[:1]
     assert trial._drafts(probed, 10, max_pages=2) == [], "a service above the pages of the trial is only probed"
+    assert trial._drafts(probed, 10, min_pages=3) == drafts
+    assert trial._drafts(probed, 10, min_pages=4) == [], "a trial of paging takes no service of fewer pages"
     for item, _ in probed:
         text = json.dumps(item.summary())
         assert "schutzgebiete" not in text and "https" not in text and "wfs?" not in text
 
 
 @pytest.mark.parametrize("argv", [["--max-services", "0"], ["--max-services", "11"], ["--max-probes", "41"],
-                                  ["--max-pages", "0"], ["--max-pages", "101"]])
+                                  ["--max-pages", "0"], ["--max-pages", "101"], ["--min-pages", "0"],
+                                  ["--min-pages", "5", "--max-pages", "4"]])
 def test_the_numbers_are_bounded(argv: list[str]) -> None:
     with pytest.raises(SystemExit):
         trial._parse_args([*argv, "--drafts", "/tmp/x.json"])

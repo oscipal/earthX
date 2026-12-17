@@ -124,8 +124,10 @@ def pick_sources(
 async def probe_sources(
     sources: Sequence[tuple[str, str, str]], open_gateway: OpenGateway, hosts: Mapping[str, HostLimit],
     rules: DisplayRules, want: int, report: Callable[[int, Probed], None] = lambda _index, _probed: None,
+    pages: tuple[int, int] = (1, MAX_PAGES),
 ) -> list[tuple[Probed, str]]:
-    """The probe of the step on ``sources`` in their order, :data:`BATCH` at a time, until ``want`` drafts; a host that
+    """The probe of the step on ``sources`` in their order, :data:`BATCH` at a time, until ``want`` drafts with
+    between ``pages`` pages (least and most); a host that
     asks for a Crawl-delay above ``max_crawl_delay`` gives ``crawl_delay`` as in the step. Each result with the address
     of its resource (for nothing but the drafts)."""
     checked = []
@@ -159,16 +161,22 @@ async def probe_sources(
             for result in await asyncio.gather(*(one(*source) for source in checked[start:start + BATCH])):
                 probed.append(result)
                 report(len(probed), result[0])
-            if sum(isinstance(item.found, Draft) for item, _ in probed) >= want:
+            if len(_fitting(probed, *pages)) >= want:
                 break
     return probed
 
 
-def _drafts(probed: Sequence[tuple[Probed, str]], want: int, max_pages: int = MAX_PAGES) -> list[dict[str, Any]]:
-    """The drafts for the child: at most ``want`` of at most ``max_pages``, fewest pages first; the address is the one
-    the import pages through (the ``endpoint`` of the block)."""
-    drafts = [(item, item.found) for item, _ in probed
-              if isinstance(item.found, Draft) and (item.found.pages or 0) <= max_pages]
+def _fitting(probed: Sequence[tuple[Probed, str]], least: int, most: int) -> list[tuple[Probed, Draft]]:
+    return [(item, item.found) for item, _ in probed
+            if isinstance(item.found, Draft) and least <= (item.found.pages or 0) <= most]
+
+
+def _drafts(
+    probed: Sequence[tuple[Probed, str]], want: int, max_pages: int = MAX_PAGES, min_pages: int = 1
+) -> list[dict[str, Any]]:
+    """The drafts for the child: at most ``want`` of ``min_pages`` to ``max_pages``, fewest pages first; the address is
+    the one the import pages through (the ``endpoint`` of the block)."""
+    drafts = _fitting(probed, min_pages, max_pages)
     drafts.sort(key=lambda pair: pair[1].pages or 0)
     return [{"host": item.host, "format": item.service, "pages": found.pages, "href": found.address.endpoint}
             for item, found in drafts[:want]]
@@ -183,6 +191,8 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
                         help=f"at most this many probes (hosts), 1 to {MAX_PROBES}")
     parser.add_argument("--max-pages", type=int, default=MAX_PAGES,
                         help=f"hand on only services of at most this many pages, 1 to {MAX_PAGES}")
+    parser.add_argument("--min-pages", type=int, default=1,
+                        help="hand on only services of at least this many pages (a trial of paging: 2)")
     parser.add_argument("--drafts", type=Path, required=True, help="the drafts for the child (holds addresses)")
     parser.add_argument("--json", type=Path, default=None, help="also write the counts as JSON (no addresses)")
     parser.add_argument("--seed", default="a4b", help="which services: another seed picks others")
@@ -193,6 +203,8 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
         parser.error(f"--max-probes lies between 1 and {MAX_PROBES}")
     if not 1 <= args.max_pages <= MAX_PAGES:
         parser.error(f"--max-pages lies between 1 and {MAX_PAGES}")
+    if not 1 <= args.min_pages <= args.max_pages:
+        parser.error("--min-pages lies between 1 and --max-pages")
     return args
 
 
@@ -229,19 +241,22 @@ def main(argv: list[str] | None = None, open_gateway: OpenGateway = Gateway) -> 
             print(f"  {index} {item.host} {item.service}: {summary['code']}{detail}", flush=True)
 
     try:
-        probed = asyncio.run(probe_sources(sources, open_gateway, hosts, rules, args.max_services, report))
+        probed = asyncio.run(probe_sources(sources, open_gateway, hosts, rules, args.max_services, report,
+                                                  (args.min_pages, args.max_pages)))
     except Exception as error:  # the class only: a message may quote an address
         print(f"Dienst-Proben abgebrochen ({type(error).__name__})", flush=True)
         return 4
-    drafts = _drafts(probed, args.max_services, args.max_pages)
+    drafts = _drafts(probed, args.max_services, args.max_pages, args.min_pages)
     _write_private(args.drafts, json.dumps(drafts))
     codes = Counter(item.summary()["code"] for item, _ in probed)
     print("Proben je Code: " + (", ".join(f"{code} {n}" for code, n in sorted(codes.items())) or "keine"), flush=True)
     larger = sum(isinstance(item.found, Draft) and (item.found.pages or 0) > args.max_pages for item, _ in probed)
-    print(f"Entwuerfe: {len(drafts)} aus {len(probed)} Proben; {larger} ueber {args.max_pages} Seiten nur geprobt",
-          flush=True)
+    smaller = sum(isinstance(item.found, Draft) and (item.found.pages or 0) < args.min_pages for item, _ in probed)
+    print(f"Entwuerfe: {len(drafts)} aus {len(probed)} Proben; {larger} ueber {args.max_pages} und {smaller} unter"
+          f" {args.min_pages} Seiten nur geprobt", flush=True)
     if args.json is not None:
         document = {"probed": len(probed), "drafts": len(drafts), "refused_licence": refused, "over_pages": larger,
+                    "under_pages": smaller,
                     "codes": dict(sorted(codes.items())), "services": [item.summary() for item, _ in probed]}
         args.json.write_text(json.dumps(document, indent=2), encoding="utf-8")
     return 0
