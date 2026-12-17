@@ -912,7 +912,7 @@ Wortlaut Otto, 17.12.2026 (A4b F12 = 2): Ein gelisteter Eintrag kann mehr als ei
 
 ### 19.1 Schlüssel
 
-Die Art eines Blocks (`art`) folgt aus seiner `kind`: `map` für `map_wms`, `map_wmts`, `map_ogcapi` (drei Wege zu einem Bild), dazu `vector`, `raster` und später `table`. Migration 054 macht sie zur erzeugten Spalte (`split_part(kind, '_', 1)`) und `(dataset_id, art)` zum Schlüssel von `earthx_listed_display` und `earthx_display_check`. Folge: ein Eintrag hat höchstens einen Bild-Block, einen Vektor-Block und einen Raster-Block, jeden mit eigener Prüfung. `earthx_display_raster` hängt am Raster-Block; `earthx_display_import` und `earthx_display_convert` gehören je einer Art und bleiben. Bestehende Blöcke und Prüfungen bleiben unverändert (die Art alter Prüfungen ohne Block ergibt sich aus dem Profil). Ein Block schreibt die Spalte `art` nie selbst.
+Die Art eines Blocks (`art`) folgt aus seiner `kind`: `map` für `map_wms`, `map_wmts`, `map_ogcapi` (drei Wege zu einem Bild), dazu `vector`, `raster` und später `table`. Migration 054 macht sie zur erzeugten Spalte (`split_part(kind, '_', 1)`) und legt neben die alten Schlüssel `dataset_id` den eindeutigen Schlüssel `(dataset_id, art)` von `earthx_listed_display` und `earthx_display_check`; die Prüfung bekommt `art` (für Altzeilen aus dem Block, sonst aus dem Profil) und einen Trigger, der `art` füllt, wo ein altes Image sie nicht schreibt. Die Migration 055, ein PR für sich, nimmt die alten Schlüssel weg und macht `(dataset_id, art)` zum Primärschlüssel; `earthx_display_raster` hängt dann am Raster-Block. Erst dann gilt: ein Eintrag hat höchstens einen Bild-Block, einen Vektor-Block und einen Raster-Block, jeden mit eigener Prüfung. `earthx_display_raster` hängt am Raster-Block; `earthx_display_import` und `earthx_display_convert` gehören je einer Art und bleiben. Bestehende Blöcke und Prüfungen bleiben unverändert (die Art alter Prüfungen ohne Block ergibt sich aus dem Profil). Ein Block schreibt die Spalte `art` nie selbst.
 
 ### 19.2 Leser
 
@@ -939,11 +939,11 @@ Der Rückfall der Warteschlange (A4b F2 = 1) entfällt: `vector-service` wird f�
 
 ### 19.5 Rückweg und Ausrollen
 
-`down/054_display_block_per_art.sql` stellt den Schlüssel `dataset_id` wieder her und löscht dafür je Eintrag den zweiten Block samt Prüfung (F3). Das bricht die Regel „Rückwärts lauffähig“ (Otto, 29.11.2026, A1-Plan F3 = 1): Ein Image von vor A23 schreibt mit `ON CONFLICT (dataset_id)` und läuft auf dem neuen Schema nicht. Ob die Ausnahme gilt oder 054 in zwei Schritte geteilt wird (Index zuerst, alter Schlüssel erst in einer Migration 055), ist Frage F4 und offen; bis dahin bleibt der PR Entwurf.
+054 ist additiv (F4 = 1, Otto, 17.12.2026): Ein Image von vor A23 läuft auf dem neuen Schema weiter, das Image von A23 auf dem alten Schlüssel ebenso. Solange der alte Schlüssel steht, hat ein Eintrag einen Block, und die Warteschlange plant keinen zweiten (`keys_are_wide`). `down/054` verliert nichts. **Offener Folgeschritt:** Migration 055 (eigener PR) nimmt die alten Schlüssel weg, **erst wenn alle Images, auch die des Profils `harvest`, neu gebaut sind**; ihr Rückweg behält je Eintrag den sichtbaren Block, der kein WMS ist, und löscht den zweiten (F3, von Hand). Plan §6.
 
 ### 19.6 Fragen
 
-F1 (ein Block je Eintrag und Lauf), F2 (`earthx:display` bei zwei sichtbaren Blöcken), F3 (Rückweg) und F4 (Ausnahme von „Rückwärts lauffähig“) stehen mit Optionen und Empfehlung im Plan (§3).
+F1 (ein Block je Eintrag und Lauf), F2 (`earthx:display` bei zwei sichtbaren Blöcken), F3 (Rückweg) und F4 (Ausnahme von „Rückwärts lauffähig“) sind am 17.12.2026 entschieden, F1 bis F3 nach Empfehlung, F4 = 1 (Plan §3).
 
 ---
 
