@@ -33,7 +33,7 @@ import psycopg
 
 from earthx.catalog.datasets import registry
 from earthx.catalog.entry_files import EntryFileError, dump_yaml, read_yaml
-from earthx.catalog.hosts import HostLimit
+from earthx.catalog.hosts import HostLimit, address_separate_of
 from earthx.catalog.registry import ConfigError
 from earthx.catalog.sources import SourceConfig, read_sources
 from earthx.discovery.source_gateway import open_source_gateway, stoppable
@@ -197,6 +197,8 @@ def root_policy(hosts_due: frozenset[str], hosts: Mapping[str, HostLimit]) -> Po
         host_intervals={host: limit.interval_s for host, limit in known.items() if limit.interval_s is not None},
         host_read_timeouts={host: limit.timeout_s for host, limit in known.items() if limit.timeout_s is not None},
         min_interval_s=_DEFAULT_INTERVAL_S,
+        address_separate=address_separate_of(hosts),
+        guard=True,
         obey_robots=True,
         max_redirects=3,
         max_response_bytes=MAX_ROOT_BYTES,

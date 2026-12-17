@@ -88,6 +88,9 @@ x-harvest-env: &harvest-env
   # `earthx-harvest stop` puts into /var/lib/earthx/stopp; while it is there, discovery opens no connection to a source.
   # Only the harvest and the harvester (F1 = 1); api, tiler and worker fetch for users and go on.
   EARTHX_SOURCE_STOP: /run/earthx-stopp/harvest
+  # M6-30 (docs/plans/m6/m6-30-harvest-ohne-scan-muster.md §2.9): the stamp of the run, which harvest-cycle.sh exports;
+  # the guard against the pattern of a scan admits new addresses per run. Empty for the harvester: its run is its process.
+  EARTHX_HARVEST_RUN: ${EARTHX_HARVEST_RUN:-}
 
 # The folder of the stop, read-only; a folder and not the file, so that setting and lifting show in a running container.
 x-stop-mount: &stop-mount /var/lib/earthx/stopp:/run/earthx-stopp:ro

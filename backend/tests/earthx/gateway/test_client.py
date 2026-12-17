@@ -649,10 +649,11 @@ def _raised_from(cause: BaseException) -> httpx.ConnectError:
 
 
 def test_a_failed_tls_handshake_is_logged_apart_from_a_dropped_connection() -> None:
-    # A3b: the log of a run told only "transport"; a certificate or protocol we do not take is now "tls".
-    assert client._transport_kind(_raised_from(ssl.SSLCertVerificationError("unable to get issuer"))) == "tls"
-    assert client._transport_kind(_raised_from(ConnectionResetError())) == "transport"
-    assert client._transport_kind(httpx.ConnectError("refused")) == "transport"
+    # A3b: the log of a run told only "transport"; a certificate or protocol we do not take is now "tls". M6-30 V1: a
+    # connect that fails otherwise is "unreachable", and a connection dropped later stays "transport".
+    assert client._failure_kind(_raised_from(ssl.SSLCertVerificationError("unable to get issuer"))) == "tls"
+    assert client._failure_kind(_raised_from(ConnectionResetError())) == "unreachable"
+    assert client._failure_kind(httpx.ReadError("reset")) == "transport"
 
 
 async def test_a_timeout_names_what_the_request_was_for(caplog: pytest.LogCaptureFixture) -> None:
@@ -668,7 +669,7 @@ async def test_a_timeout_names_what_the_request_was_for(caplog: pytest.LogCaptur
             with pytest.raises(UpstreamTimeout):
                 await gateway.get(URL, retry=False)
     kinds = [(record.gateway_kind, record.gateway_error) for record in caplog.records]
-    assert kinds == [("overview", "timeout"), (None, "timeout")]
+    assert kinds == [("overview", "read_timeout"), (None, "read_timeout")]
     assert "1,2,3,4" not in " ".join(own_log_text(record) for record in caplog.records)
 
 
