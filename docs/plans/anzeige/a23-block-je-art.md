@@ -114,6 +114,7 @@ Write-Host "Stand der Datenbank: $tag"
 $queries = [ordered]@{
     'bloecke'     = "SELECT d.kind, d.state, count(*) AS blocks FROM public.earthx_listed_display d GROUP BY 1, 2 ORDER BY 1, 2"
     'je-eintrag'  = "SELECT n AS blocks_of_an_entry, count(*) AS entries FROM (SELECT dataset_id, count(*) AS n FROM public.earthx_listed_display GROUP BY 1) t GROUP BY 1 ORDER BY 1"
+    'fehlpaare'   = "SELECT d.kind, split_part(c.profile, '-', 1) AS profile_art, count(*) AS entries FROM public.earthx_listed_display d JOIN public.earthx_display_check c USING (dataset_id) GROUP BY 1, 2 ORDER BY 1, 2"
     'pruefungen'  = "SELECT split_part(c.profile, '-', 1) AS profile_art, c.outcome, count(*) AS checks FROM public.earthx_display_check c GROUP BY 1, 2 ORDER BY 1, 2"
 }
 foreach ($name in $queries.Keys) {
@@ -137,6 +138,9 @@ if ((Test-Path -LiteralPath $before) -and (Test-Path -LiteralPath $after)) {
 
 Erwartet:
 
+- `fehlpaare` zählt je Art des Blocks die Art des Profils seiner Prüfung. Ein Block `vector` mit Profil `map` (oder
+  umgekehrt) ist ein Altfall von `main`, den ein Image vor A23 schrieb: Der Code prüft den Block dann mit dem Profil seiner
+  Art und schreibt die Prüfung bei der nächsten Prüfung um. Die Zahl sagt, wie viele das sind.
 - Vor der Migration: `je-eintrag` kennt nur Einträge mit einem Block (`blocks_of_an_entry` = 1).
 - Nach der Migration: `bloecke-nach-migration.csv` gleich `bloecke-vor-migration.csv` (nichts wurde angefasst);
   `pruefungen` ordnet jede Prüfung einer Art zu. Zwei Blöcke je Eintrag gibt es erst nach 055 (§6), `je-eintrag`
@@ -161,7 +165,8 @@ Vektor zu einem Eintrag mit Bild-Block an und lässt den Bild-Block, wie er war;
 055 nimmt die Schlüssel `dataset_id` von `earthx_listed_display` und `earthx_display_check` weg und macht
 `(dataset_id, art)` zum Primärschlüssel; `earthx_display_raster` bekommt die Spalte `art` und den Fremdschlüssel auf
 `(dataset_id, art)` (`NOT VALID`, damit keine Altzeile sie aufhält). Die Anweisungen stehen als Hilfe der Tests in
-`backend/tests/integration/wide_keys.py`; 055 übernimmt sie, die Hilfe entfällt. Mit ihr bekommen die Prüfungen eines
+`backend/tests/integration/wide_keys.py`; 055 übernimmt sie, die Hilfe entfällt. Sie nimmt auch den Trigger `earthx_display_check_art` und seine Funktion weg (er füllt `art` nur, wo ein altes Image sie
+nicht schreibt). Mit ihr bekommen die Prüfungen eines
 Eintrags ihre zweite Zeile, und die Läufe planen Vektoren zu Einträgen mit Bild-Block (`keys_are_wide`).
 
 **Bedingung (Otto):** 055 erst, wenn **alle** Images neu gebaut sind, auch die des Profils `harvest`. Ein Image von vor A23
