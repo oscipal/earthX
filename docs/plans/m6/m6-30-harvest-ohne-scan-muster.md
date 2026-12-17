@@ -1,6 +1,6 @@
 # M6-30 — Harvest ohne Scan-Muster
 
-**Stand:** 17.12.2026, **Fassung 1: Plan mit Fragen** (§7). Code folgt erst nach den Antworten.
+**Stand:** 17.12.2026, **Fassung 2: Antworten Ottos eingetragen (§7a), PR 1 (V1 + V2) gebaut.** PR 2 (V3, V4, V5) folgt auf PR 1.
 **Aufgabe:** M6-30, Auftrag Otto vom 17.12.2026 (Antwort F2 in `docs/plans/m6/m6-29-harvest-ohne-scan.md` §7a). **Stufe B**, zwei Draft-PRs auf `claude/`-Branches: PR 1 = V1 + V2 ([#560](https://github.com/oscipal/earthX/pull/560), zuerst nur der Plan), PR 2 = V3 + V4 + V5 auf PR 1. Nie V3 ohne V2.
 
 **Grundlage:** `docs/plans/m6/m6-29-harvest-ohne-scan.md` §1 (Ist-Zustand), §1.5 (Abgleich mit Takt je Adresse und M6-26), §4 (V1–V7), §7a (Antworten); `docs/betrieb.md` §10.2 (N4), §11, §14, §16; M6-Plan `docs/plans/m6/m6-server-und-konten.md` §11 (O4); `docs/plans/m6/m6-31-sofortstopp-sperre.md` (#555, `SourcesStopped`, `blocked`, Netzsperre) als Nachbar in `gateway`; `docs/plans/querschnitt/takt-je-adresse.md` (QS-1a, QS-1b); `docs/plans/m6/m6-10-harvest-server.md` §8 (Erstbefüllung, F14); `docs/lokale-pruefung.md`. Code gelesen [P]: `backend/earthx/gateway/` (`client.py`, `coordinator.py`, `policy.py`, `errors.py`, `resolver.py`), `backend/earthx/catalog/source_hosts.py`, `backend/earthx/catalog/hosts.py`, Migration `022_source_host.sql`, `backend/earthx/jobs/source_hosts.py`, `backend/earthx/discovery/` (`source_gateway.py`, `linkcheck.py`, `display_run.py`, `propose.py`, `registers.py`, `harvest.py`), `compose.prod.yaml`, `deploy/harvest-cycle.sh`, `scripts/harvest-cycle.ps1`; öffentliche Laufberichte `docs/harvest/laeufe/2026-12-16/`.
@@ -9,7 +9,7 @@
 
 **Entscheidungen Otto (17.12.2026):** Startwerte aus M6-29 §4 bleiben: V2 mehr als 20 Fehlversuche in 60 s → 10 min Pause; V3 ein Verbindungsversuch, dann ruht der Host bis Laufende; V4 je /24 höchstens 6 neue Hosts in 60 s, nach 3 Hosts ohne Antwort in 10 min ruht das Netz. **Neu V5:** höchstens 30 neue Hosts je Minute über alle Schritte. V6 und V7 entfallen vorerst. Werte als Konfiguration, nicht im Code verstreut.
 
-**Grenzen:** kein Hostname, keine IP, kein Netz aus der Messung im Repo, nur Zahlen. Keine Anfrage an eine Quelle (`adr/0002`). Keine Änderung an `.github/`, `CLAUDE.md`, `.claude/`. Geändert sind in dieser Fassung: dieser Plan, je ein Nachtrag zu N4 (`docs/betrieb.md` §10.2) und O4 (M6-Plan §11), zwei Zeilen im Entscheidungslog.
+**Grenzen:** kein Hostname, keine IP, kein Netz aus der Messung im Repo, nur Zahlen. Keine Anfrage an eine Quelle (`adr/0002`). Keine Änderung an `.github/`, `CLAUDE.md`, `.claude/`. Fassung 1 änderte nur Doku (dieser Plan, Nachträge N4 und O4, zwei Zeilen im Entscheidungslog); Fassung 2 baut V1 und V2 (§4, §9).
 
 **Belegstufen** wie in M6-29: **P** im Repo gelesen, **M** in der Sitzung gemessen, **O** Angabe Otto, **A** eigene Ableitung.
 
@@ -107,7 +107,7 @@ Folgerung: Die Zähler gehören zur **Ausgangsadresse**, nicht zum Lauf. Darum l
 
 - **Nur das Log ändert sich.** Die Aufrufer bekommen dieselben Ausnahmen wie heute (`UpstreamTimeout`, `UpstreamUnreachable`, `AddressRejected`); ihre Gründe in den Berichten bleiben. Für die DNS-Zeile wirft `resolve_host` eine Unterart `NameNotResolved(AddressRejected)`; die Zeile schreibt `Gateway` an der einen Stelle, an der es auflöst (vor jedem Hop und in `address_of`). Eine private Adresse („not globally routable“) bleibt ohne Zeile wie heute. GDAL-Leser in `api` und `tiler` lösen selbst auf und schreiben keine Zeile (nicht Teil des Harvest).
 - **Neues Feld `gateway_first`** (`true` beim ersten Versuch an eine neue Adresse eines fremden Hosts, sonst nicht gesetzt): Der Prüflauf zählt damit neue Kontakte direkt statt nach dem Lauf aufzulösen (PR 2, mit V5).
-- **Folgen für alte Prüfblöcke:** `m6-29-verbindungen` trennt nach Dauer (`timeout`, `transport`); nach V1 findet er diese Werte kaum noch. Der neue Block `m6-30-grenzen` (§6) liest beide Schreibweisen. Die Auswertungen in `a3b-stichprobe-uebersicht.md` und der Backlog-Punkt `a12e-links` zählen `"gateway_error": "timeout"`; nach V1 heißt das `read_timeout` bzw. `connect_timeout` (Hinweis im PR-Text, Backlog pflegt Otto).
+- **Folgen für alte Prüfblöcke:** `m6-29-verbindungen` trennte nach Dauer (`timeout`, `transport`); mit PR 1 liest er beide Schreibweisen (Antwort (a), Nachtrag in M6-29 §3): neue Arten statt der Dauer, `transport` nach dem Aufbau als Antwort, DNS-Zeilen getrennt gezählt, weiter 12 Zeilen. Der neue Block `m6-30-grenzen` (§6) liest ebenfalls beide. **Nur als Hinweis, nicht geändert:** Die Auswertungen in `docs/harvest/a3b-stichprobe-uebersicht.md` und der Backlog-Punkt `a12e-links` zählen `"gateway_error": "timeout"`; nach V1 heißt das `read_timeout` bzw. `connect_timeout`.
 
 ### 2.3 V2: Schutzschalter (PR 1)
 
@@ -171,30 +171,30 @@ net24:                  # V4
 
 | Schlüssel | Bedeutung | Funktion | geteilt mit M6-26 |
 |---|---|---|---|
-| `out:failed` | Fenster der Fehlversuche über die Ausgangsadresse, Pause des Schalters | `earthx_source_count` (neu), `earthx_source_pause_left` | ja (F5) |
-| `out:new` | Takt neuer Kontakte | `earthx_source_reserve` (022) | nein (Aufträge haben keine neuen Ziele) |
-| `net:<netz>` | Takt und Ruhe eines /24 | `earthx_source_reserve`, `earthx_source_count`, `earthx_source_pause_left` | nein |
+| `out:failed` | Fenster der Fehlversuche über die Ausgangsadresse, Pause des Schalters | `earthx_source_count`, `earthx_source_admit` (beide neu), `earthx_source_pause_left` (022) | ja (F5) |
+| `out:new` (PR 2) | Takt neuer Kontakte | `earthx_source_reserve` (022) | nein (Aufträge haben keine neuen Ziele) |
+| `net:<netz>` (PR 2) | Takt und Ruhe eines /24 | `earthx_source_reserve`, `earthx_source_count`, `earthx_source_pause_left` | nein |
 
-**Migration 053 `053_source_guard.sql`** (additiv, mit `down/`; PR 1, Ergänzungen für V3 in PR 2):
+**Migration 053 `053_source_guard.sql`** (additiv, mit `down/`; gebaut in PR 1, Ergänzungen für V3 bis V5 in PR 2):
 
-- `earthx_source_event(key, member, at)`: Einträge eines Fensters. `earthx_source_count(p_key, p_member, p_window, p_max, p_pause)` legt einen Eintrag an, löscht die älteren als das Fenster, zählt (mit `p_member` verschiedene Mitglieder, sonst Einträge) und setzt bei mehr als `p_max` die Pause der Zeile `p_key` in `earthx_source_host` (ohne Verdopplung). Gibt Zahl und „ausgelöst“ zurück. Eine Anweisung, die Uhr der Datenbank, wie die Funktionen der 022.
-- `earthx_source_run(run, key, state, at)`: je Lauf und Adresse `seen` oder `resting` (V3). `earthx_source_first(p_run, p_key)` gibt zurück, ob die Adresse in diesem Lauf neu ist (Einfügen ohne Konflikt), und räumt Zeilen anderer Läufe, die älter als 3 Tage sind. Die Pausen von `out:failed`, die ein Lauf antrifft, merkt er sich als Schlüssel `pause:<Beginn>` in derselben Tabelle; ihre Zahl ist die Zahl der Auslösungen im Lauf.
+- `earthx_source_event(key, member, at)`: Einträge eines Fensters. `earthx_source_count(p_key, p_member, p_window, p_max, p_pause)` sperrt die Zeile `p_key` in `earthx_source_host`, legt einen Eintrag an, löscht die älteren als das Fenster, zählt (mit `p_member` verschiedene Mitglieder, sonst Einträge) und setzt bei mehr als `p_max` und ohne laufende Pause `paused_at`/`paused_until` der Zeile (ohne Verdopplung); danach beginnt das Fenster neu. Gibt Zahl und „ausgelöst“ zurück. Eine Anweisung, die Uhr der Datenbank, wie die Funktionen der 022.
+- `earthx_source_run(run, entry, state, at)`: je Lauf die erreichten Adressen (`seen`) und die Pausen des Schalters, die er angetroffen hat (`pause`, Eintrag `pause:<Schlüssel>@<Beginn in ms>`). `earthx_source_admit(p_run, p_key, p_guard, p_pauses)`: bekannte Adresse → zugelassen; sonst merkt sie sich eine laufende Pause von `p_guard`, schließt den Lauf bei `p_pauses` angetroffenen Pausen, nennt während einer Pause die Wartezeit, und lässt sonst zu (Zeile `seen`). Zeilen älter als 3 Tage räumt sie weg. V3 (PR 2) ergänzt den Zustand `resting`.
 - Adressen stehen nur in Postgres, wie schon bei `addr:` (Takt je Adresse F5); nie im Log, im Bericht oder in einer Ausgabe.
 
-**`HostCoordinator` (Protokoll in `gateway/coordinator.py`)** bekommt drei Methoden: `count(key, member, window_s, max, pause_s)`, `first_contact(key)` und `rest_for_run(key)` / `resting_for_run(key)` (PR 2). Die Lauf-Kennung bekommt `PostgresHostCoordinator` beim Bau aus `source_gateway`. Ein Koordinator ohne diese Methoden (Attrappen alter Tests) heißt: kein Schutz.
+**Protokoll `GuardCoordinator`** (`gateway/guard.py`, erweitert `HostCoordinator`): `count(key, window_s, most, pause_s)` und `admit(key, guard, pauses)`; PR 2 ergänzt die Methoden für V3 bis V5. `PostgresHostCoordinator(conn, run=…)` setzt sie mit den Funktionen der 053 um; den Lauf bekommt er von `source_gateway` (§2.9), ohne Lauf zieht er einen eigenen. Ohne `GuardLimits` kein Schutz (Tests, `api`, `tiler`); mit `GuardLimits`, aber einem Koordinator ohne `count` und `admit` startet `Gateway` nicht (`ValueError`), damit kein Schritt unbemerkt ohne Schutz läuft.
 
-**M6-26 (F5):** `jobs/source_hosts.py` ruft für jeden Fehlversuch eines Auftrags `earthx_source_count('out:failed', …)`: Aufträge **zählen mit** und können damit den Schalter für den Harvest auslösen, werden aber von V2, V4 und V5 nicht gebremst (ihre Hosts sind Quellen mit eigener Zeile, keine neuen Ziele; ein Auftrag eines Nutzers soll nicht an einem Lauf scheitern). Das baut M6-26, nicht diese Aufgabe; hier steht nur die Schnittstelle.
+**M6-26 (F5 = 1):** `jobs/source_hosts.py` ruft für jeden Fehlversuch eines Auftrags `earthx_source_count('out:failed', NULL, …)` mit den Werten aus `source_guard.yaml`: Aufträge **zählen mit** und können damit den Schalter für den Harvest auslösen, werden aber von V2, V4 und V5 **nicht gebremst** (ihre Hosts sind Quellen mit eigener Zeile, keine neuen Ziele; ein Auftrag eines Nutzers soll nicht an einem Lauf scheitern). Das baut M6-26, nicht diese Aufgabe; hier steht nur die Schnittstelle.
 
 ### 2.9 Lauf-Kennung (F4)
 
 - `deploy/harvest-cycle.sh` exportiert `EARTHX_HARVEST_RUN=$STAMP` (z. B. `2026-12-17_0300`, keine Kennung einer Person); `compose.prod.yaml` und `docker-compose.yml` reichen sie in `x-harvest-env` an jeden Schritt; `scripts/harvest-cycle.ps1` setzt sie ebenso. Form geprüft (`^\d{4}-\d{2}-\d{2}_\d{4}(-\d+)?$`), sonst Start scheitert.
-- Ohne Variable (ein Schritt von Hand, Tests) nimmt `source_gateway` eine zufällige Kennung je Prozess: Der Schutz wirkt dann im Prozess, „bis Laufende“ heißt „bis Prozessende“.
+- Ohne Variable (ein Schritt von Hand, Tests) nimmt `source_gateway` eine zufällige Kennung je Prozess: Der Schutz wirkt dann im Prozess, „bis Laufende“ heißt „bis Prozessende“. In Postgres heißt der Lauf `harvest-<Zeitstempel>` bzw. `process-<Zufall>`.
 - Der `harvester` (stündlicher Takt) hat keine Kennung und keine fremden Hosts; er zählt nur Fehlversuche mit.
 
 ### 2.10 Bericht und Log
 
 - Log (alle ohne Adresse und Netz): `source guard tripped`, `source guard closed for the run`, `source address rests for the run` (PR 2), `source net paused` (PR 2); Feld `gateway_first` (PR 2).
-- Bericht: `linkpruefung.md` und `anzeige.md` führen die neuen Gründe `guard_closed`, `net_resting` in ihren Listen der Gründe (ohne neue Abschnitte). Eine Zeile „Schutz des Laufs: Auslösungen *n*, davon in diesem Schritt *m*“ kommt in beide Berichte.
+- Bericht: `linkpruefung.md` und `anzeige.md` führen die neuen Gründe `guard_closed` (PR 1) und `net_resting` (PR 2) in ihren Listen der Gründe (ohne neue Abschnitte); die Linkprüfung behält wie bei `address_busy` kein Ergebnis eines nicht gesendeten Links und nennt die Zahl in „übrig für den nächsten Lauf“ (JSON `guard_closed`). Die Zeile „Schutz des Laufs: Auslösungen *n*, davon in diesem Schritt *m*“ kommt mit PR 2 in beide Berichte.
 - `docs/betrieb.md` §14 (Harvest-Lauf) bekommt eine Zeile zu den Gründen und zur Lauf-Kennung, §16 einen Satz: Wie oft der Schalter auslöste, steht im Protokoll (`source guard tripped`).
 
 ### 2.11 Nicht in dieser Aufgabe
@@ -248,7 +248,7 @@ Bei der Erstbefüllung ist am ersten Abend jeder Host neu. Die Grenzen bremsen n
 
 | PR | Inhalt | Dateien | Umfang [A] |
 |---|---|---|---|
-| **1** (dieser) | Plan; V1; V2 mit Lauf-Kennung, Zähler und Konfiguration; Nachträge N4/O4 | `gateway/{client,coordinator,errors,resolver,guard,policy,__init__}.py`; `catalog/source_hosts.py`, neu `catalog/source_guard.py`; `catalog/migrations/053_source_guard.sql` + `down/`; `backend/catalog/source_guard.yaml`; `discovery/{source_gateway,linkcheck,display_run,propose,registers}.py`; `deploy/harvest-cycle.sh`, `scripts/harvest-cycle.ps1`, `compose.prod.yaml`, `docker-compose.yml`; `docs/betrieb.md` §10.2, §14, §16; M6-Plan §11; Entscheidungslog; Tests | rund 400 Zeilen Code und Doku, 450 Tests |
+| **1** (dieser) | Plan; V1; V2 mit Lauf-Kennung, Zähler und Konfiguration; Nachträge N4/O4; Block `m6-29-verbindungen` auf die neuen Fehlerarten (a) | `gateway/{client,errors,resolver,guard,policy,__init__}.py`; `catalog/source_hosts.py`, neu `catalog/source_guard.py`; `catalog/{display_checks,link_checks}.py` (Gründe); `catalog/migrations/053_source_guard.sql` + `down/`; `backend/catalog/source_guard.yaml`, `backend/Dockerfile`; `discovery/{source_gateway,linkcheck,display_run,display_fetch,display_vector,propose,registers}.py`; `.importlinter` (der `runner` darf das neue Modul nicht importieren); `deploy/harvest-cycle.sh`, `scripts/harvest-cycle.ps1`, `compose.prod.yaml`, `docker-compose.yml`; `docs/betrieb.md` §10.2, §14, §16; M6-Plan §11; M6-29 §3; Entscheidungslog; Tests | rund 400 Zeilen Code und Doku, 450 Tests |
 | **2** | V3, V4, V5; `gateway_first`; Berichtszeile | `gateway/client.py`, `guard.py`; `catalog/source_hosts.py`; Ergänzung der 053 (noch nicht auf `main`) oder `054`; `source_guard.yaml`; `discovery/{linkcheck,display_run}.py` (Bericht); Tests | rund 250 Zeilen, 350 Tests |
 
 - Liegt PR 1 schon auf `main`, wenn PR 2 kommt, wird aus der Ergänzung `054_source_guard_run.sql` (angewendete Migrationen ändern sich nie, #183).
@@ -262,7 +262,7 @@ Bei der Erstbefüllung ist am ersten Abend jeder Host neu. Die Grenzen bremsen n
 | V2 | 20 Fehlversuche lösen nicht aus, der 21. schon; Einträge älter als 60 s zählen nicht; `tls`, `read_timeout`, `dns`, 5xx zählen nicht; während der Pause wartet eine neue Adresse, eine bekannte und ein Host mit eigener Zeile nicht; Sofortstopp während des Wartens beendet sofort (`SourcesStopped`); dritte Pause im Lauf → `GuardClosed`, in einem anderen Lauf nicht; Aufrufer buchen `guard_closed` als `unchecked`, nicht als Fehler des Hosts |
 | Lauf-Kennung | Form falsch → Start scheitert ohne den Wert; ohne Variable eigene Kennung je Prozess; `harvest-cycle.sh` reicht sie an jeden Schritt (Attrappe von `docker`), `.ps1` setzt sie (Quelltext-Prüfung wie der Gleichlauf-Test) |
 | Konfiguration | fehlender und unbekannter Schlüssel, Wert außerhalb der Grenzen, kein Mapping; Fehlermeldung nennt den Schlüssel |
-| Postgres | `earthx_source_count`, `earthx_source_first` gegen die Datenbank der Tests (Fenster, verschiedene Mitglieder, Pause ohne Verdopplung, Aufräumen); zwei Koordinatoren auf getrennten Verbindungen teilen den Zähler; `down` und erneutes `up` |
+| Postgres | `earthx_source_count`, `earthx_source_admit` gegen die Datenbank der Tests (Fenster, verschiedene Mitglieder, Pause ohne Verdopplung, Aufräumen); zwei Koordinatoren auf getrennten Verbindungen teilen den Zähler; `down` und erneutes `up` |
 | V3 (PR 2) | ein `connect_timeout` beim Lesen von `robots.txt` → ein Versuch, Adresse ruht; zweiter Host derselben Adresse im selben Lauf ohne Versuch; Host mit eigener Zeile weiter mit 3 Versuchen; `read_timeout` und `tls` → kein Ruhen |
 | V4, V5 (PR 2) | sieben neue Adressen eines /24 → die siebte wartet 10 s; Adressen verschiedener Netze nicht; drei Adressen ohne Antwort in 600 s → Netz ruht, neue Adresse `NetResting`, bekannte weiter; 31 neue Adressen → Abstand 2 s; Reihenfolge §2.6; `gateway_first` nur beim ersten Versuch; kein Log nennt Adresse oder Netz (Fangwert-Test wie M6-16) |
 | Grenzen | Modulgrenzen (`gateway` importiert nichts aus `catalog`, `test_module_boundaries.py`, `lint-imports`) |
@@ -287,6 +287,12 @@ Aufruf (Nummer dieses PR):
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 560 -Name m6-30-grenzen
+```
+
+**Nach dem nächsten lokalen Harvest mit PR 1** zusätzlich die Messung aus M6-29 im neuen Schema (Block `m6-29-verbindungen` in `docs/plans/m6/m6-29-harvest-ohne-scan.md` §3, mit PR 1 umgestellt, Antwort (a); er liest nur `protokoll.txt`, gibt nur Zahlen aus):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 560 -Name m6-29-verbindungen
 ```
 
 <!-- local-check:m6-30-grenzen -->
@@ -615,11 +621,18 @@ if (-not (Test-Path -LiteralPath (Join-Path $out 'grenzen.txt'))) { throw 'grenz
 2. In der ersten Woche halbe Werte für V4 und V5 (Schalter in `source_guard.yaml`), weil der Server dann am meisten Neues anfasst
 3. Erst `m6-30-grenzen` laufen lassen, dann entscheiden; PR 2 wartet darauf
 
+## 7a. Antworten Otto (17.12.2026)
+
+- **F1–F7 = 1**, jeweils die Empfehlung.
+- **(a)** `m6-29-verbindungen` zählte nach V1 mit den alten Arten `timeout`/`transport` falsch: in PR 1 auf die neuen Arten umgestellt (kleiner Eingriff, Nachtrag in M6-29 §3), nicht als abgelöst vermerkt. `a3b-stichprobe-uebersicht.md` und `a12e-links` bleiben unverändert, nur Hinweis in §2.2.
+- **(b)** Info Otto: WMS fällt ganz aus der Plattform (Rückbau plant der A-Chat). Ändert nichts an M6-30: nichts WMS-Spezifisches, die Grenzen gelten für alle Abrufe der geschützten Schritte.
+
 ## 8. Log-Zeile
 
 | Datum | Kurzfassung | Status | Dokumente |
 |---|---|---|---|
 | 2026-12-17 | M6-30 Plan: V1 Fehlerarten mit DNS-Zeile, V2 Schutzschalter über `out:failed` in Postgres, V3 Ruhen der Adresse bis Laufende, V4 Takt und Ruhe je /24, V5 Takt `out:new`; „neu“ je Adresse, Lauf-Kennung `EARTHX_HARVEST_RUN`, Werte in `source_guard.yaml`, Migration 053; Fragen F1–F7 | Vorschlag, Antworten offen | dieser Plan |
+| 2026-12-17 | M6-30 Antworten Otto: F1–F7 = 1; (a) `m6-29-verbindungen` auf die neuen Fehlerarten umgestellt; (b) WMS fällt aus der Plattform, M6-30 baut nichts WMS-Spezifisches. PR 1 (V1 + V2) gebaut | fest | dieser Plan; M6-29 §3; `docs/betrieb.md` §14, §16 |
 
 ## 9. Prüfungen in der Sitzung (Fassung 1)
 
@@ -633,3 +646,20 @@ Nur Doku geändert; nacheinander:
 | dazu die Tests, die `docs/betrieb.md` und den M6-Plan lesen (`test_deploy_backup`, `_release`, `_stop_and_block`, `_harvest`, `_auth`, `_dump_prune`, `_harvest_prune`, `compose/test_compose_prod`), ein Lauf | 835 passed, 2 skipped (`sshd` fehlt; läuft als root), beide nicht von dieser Aufgabe |
 
 Kein Code geändert: kein `ruff check backend`, keine Importregeln, kein `shellcheck`. Docker und PowerShell 5.1 waren in der Sitzung nicht da; der Block läuft erst bei Otto.
+
+## 9a. Prüfungen in der Sitzung (Fassung 2, PR 1 gebaut)
+
+Nacheinander, nie zwei Läufe gleichzeitig; die volle Suite prüft die CI:
+
+| Lauf | Ergebnis |
+|---|---|
+| `pytest` über `backend/tests/earthx/gateway`, `…/discovery`, `backend/tests/catalog`, `backend/tests/integration/test_source_hosts.py`, `test_source_guard.py` (neu, gegen das Postgres der Sitzung), `test_migrations.py`, `test_link_checks.py`, `backend/tests/test_module_boundaries.py` | 6 830 passed |
+| `pytest` über `backend/tests/earthx/api`, `…/readers`, `…/jobs` (Aufrufer von `AddressBusy` und `PostgresHostCoordinator` außerhalb von `discovery`) | zusammen 4 656 passed und 173 Fehler beim Aufsetzen in `jobs/`; derselbe Lauf auf dem Stand vor dieser Aufgabe (Worktree, Merge-Basis mit `main`): 4 669 passed, 160 Fehler in `jobs/test_submit.py`, `test_worker.py`, `test_uvicorn.py`, also nicht von dieser Aufgabe. `backend/tests/earthx/jobs` allein: 766 passed |
+| `pytest` über die Tests, die Skripte, Compose, Container-Dateien, `docs/betrieb.md`, Pläne und Log lesen (`test_deploy_*`, `test_harvest_cycle_script`, `compose/`, `test_harvest_container_files`, `test_plans_layout`, `test_decision_log_format`, `test_local_check_script`) | 1 096 passed, 2 skipped (`sshd` fehlt; läuft als root), nicht von dieser Aufgabe |
+| `ruff check backend` | ohne Befund |
+| `lint-imports --config .importlinter` (`PYTHONPATH=backend`) | 19 Verträge eingehalten |
+| `shellcheck` 0.9.0 über `deploy/harvest-cycle.sh` | ohne Befund |
+| Rückweg der Migration: 022, 053, ein Aufruf beider Funktionen, dann `down/053_source_guard.sql`, in einer Transaktion mit `ROLLBACK` | Tabellen, Funktionen und Zeilen `out:…` weg, Eintrag 053 weg |
+| Block `m6-29-verbindungen` (aus dem Plan gelesen) gegen zwei erfundene Protokolle, altes und neues Schema der Fehlerarten, Ersatz für `socket.getaddrinfo` ohne Netz; `ruff check --select F,E9` | beide Exit 0 und 12 Zeilen; im neuen Schema `abgewiesen`, `kein_weg`, `abbruch` und die DNS-Zeilen getrennt; kein Hostname, keine Adresse in den Ausgaben; ohne Befund |
+
+Docker und PowerShell 5.1 gibt es in der Sitzung nicht: Die Blöcke laufen erst bei Otto. Umfang PR 1 ohne Tests rund 650 Zeilen Code (davon 120 Migration) und 700 Zeilen Doku (vor allem dieser Plan), über dem Richtwert von §4; Tests rund 830 Zeilen.
