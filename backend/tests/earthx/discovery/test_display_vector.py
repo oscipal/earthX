@@ -205,3 +205,18 @@ def test_a_service_block_is_probed_as_a_service_and_a_block_of_an_unknown_profil
     assert set(found) == {"lakes"} and found["lakes"] == Note("capabilities_http")
     assert len(asked) == 1 and not asked[0][1] and asked[0][2] is not None
     assert "REQUEST=GetCapabilities" in asked[0][0]
+
+
+def test_hosts_that_ask_for_more_than_the_workers_spacing_hold_their_service_imports() -> None:
+    from earthx.catalog.hosts import HostLimit
+    from earthx.discovery.display_vector import WORKER_SPACING_S, slower_hosts
+    from earthx.jobs.display_import import SPACING_S
+
+    assert WORKER_SPACING_S == SPACING_S
+    hosts = {"slow.example.org": HostLimit(1, 16.0, "rule"), "one.example.org": HostLimit(1, 1.0, "rule"),
+             "free.example.org": HostLimit(2, None, "rule")}
+    slower = slower_hosts(hosts)
+    assert slower == frozenset({"slow.example.org"})
+    budget = PageBudget(10, slower=slower)
+    assert budget.refuses("slow.example.org", 1) == "host_interval"
+    assert budget.refuses("one.example.org", 1) is None

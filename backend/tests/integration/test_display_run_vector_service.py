@@ -211,3 +211,14 @@ def test_the_trial_picks_one_service_per_host_and_never_one_without_a_licence_fo
     assert refused == 2
     assert all(fmt == "WFS" and href.startswith(f"https://{host}/") for host, fmt, href in picked)
     assert len(pick_sources(conn, 1, "a4b", TERMS, RULES)[0]) == 1
+
+
+def test_a_host_with_a_longer_spacing_than_the_worker_keeps_holds_its_imports(conn: psycopg.Connection,
+                                                                               tmp_path: Path) -> None:
+    from earthx.catalog.hosts import HostLimit
+
+    _entry(conn, "slow", host="slow.example.org")
+    run = run_display(conn, rules=RULES, profiles=PROFILES, terms=TERMS, blocked=(), steering=Steering(),
+                      hosts={"slow.example.org": HostLimit(1, 16.0, "rule")}, approvals=tmp_path, day=DAY,
+                      dry_run=False, open_gateway=_open(_Services()))
+    assert _imports(conn) == {} and run.imports["host_interval"] == 1

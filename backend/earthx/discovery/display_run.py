@@ -111,7 +111,15 @@ from earthx.discovery.display_raster import by_size, check_rasters, head_rasters
 from earthx.discovery.display_raster import needs_head as raster_needs_head
 from earthx.discovery.display_raster import take_passed as take_passed_rasters
 from earthx.discovery.display_vector import PENDING as IMPORT_PENDING
-from earthx.discovery.display_vector import SERVICE, PageBudget, check_vectors, head_vectors, needs_head, take_passed
+from earthx.discovery.display_vector import (
+    SERVICE,
+    PageBudget,
+    check_vectors,
+    head_vectors,
+    needs_head,
+    slower_hosts,
+    take_passed,
+)
 from earthx.discovery.map_capabilities import InfoOffer
 from earthx.discovery.source_gateway import open_source_gateway, stoppable
 from earthx.discovery.steering import Steering, load_steering
@@ -710,7 +718,7 @@ def run_display(
         run.queue = queue.numbers()
         results: list[CheckResult] = []
         rasters: list[tuple[tuple[DisplayCandidate, BlockAddress, str], RasterDraft]] = []
-        budget = PageBudget(rules.service_pages_per_host, _shared(plans))
+        budget = PageBudget(rules.service_pages_per_host, _shared(plans), slower_hosts(hosts))
         held_now: set[str] = set()
         for candidate, found in asyncio.run(_probe_all(queue.due, open_gateway, hosts, deadline, clock,
                                                        rules.max_crawl_delay, refused, rules, plans)):
