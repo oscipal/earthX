@@ -28,7 +28,9 @@ run again; a separate heartbeat thread would keep a hung slot's lease alive for 
   The same check comes once more before a failure, a cancel or the runtime limit is written, for a child that ended
   before the next heartbeat; a result that is done is kept;
 * shutdown: the child is terminated and the run goes back at once (:func:`~earthx.jobs.queue.release`);
-* more than ``max_seconds``: the child is killed, ``runtime_exceeded``, no second attempt;
+* more than ``max_seconds`` of its own: the child is killed, ``runtime_exceeded``, no second attempt. The time it
+  waited for the turns of its hosts does not count, up to :data:`MAX_STRETCH` times ``max_seconds`` in all (M6-26 §2.4),
+  both on the supervisor's monotonic clock; a turn that lies beyond that ends the run as ``source_timeout`` (F2);
 * a cancel was asked for: the child is told, and killed after ``cancel_grace_seconds``;
 * the child sent ``done``: the result is uploaded under a result ID of this attempt and the
   run closes only if this attempt still owns it, else the upload is deleted again;
@@ -36,6 +38,12 @@ run again; a separate heartbeat thread would keep a hung slot's lease alive for 
 * the child ended with no word, by a signal or not: ``child_crashed``, never a second
   attempt. An out-of-memory kill cannot be told from another ``SIGKILL`` (adr/0013 §5.6);
   the log line carries the signal number and the last peak the child reported.
+
+**Turns per host (M6-26):** the child asks for the turn of each read of a source (``("pace", host)``, then
+``("account", …)``, :mod:`earthx.jobs.source_hosts`); the slot takes it from Postgres with the places and spacing of
+``hosts.yaml``, shared with the harvest, the pyramid builds and every other run, and answers ``("go",)``. A message of
+the wrong shape ends the run as ``rejected``. One line ``source turns`` per host at the end: turns, requests, the seconds
+waited; no address, no file.
 """
 
 from __future__ import annotations
@@ -70,7 +78,7 @@ from earthx.jobs.display_import import DisplayImporter
 from earthx.jobs.entry import ChildTarget
 from earthx.jobs.overview_builder import WORKDIR as OVERVIEW_WORKDIR
 from earthx.jobs.overview_builder import OverviewBuilder
-from earthx.jobs.source_hosts import HostTurns
+from earthx.jobs.source_hosts import FailedConnects, HostTurns, SourceHosts, TurnKeeper, take_turn_message
 from earthx.objectstore.errors import ObjectStoreError
 from earthx.objectstore.results import FILES_META, Store, delete_result, file_facts, new_result_id, upload_result
 
@@ -93,6 +101,11 @@ def free_bytes(path: Path) -> int:
 #: What an export leaves instead (M4-11a). The child names its files; a run with attachments is
 #: an export and uploads these, any other run the two above, and nothing else.
 EXPORT_FILES = ("export.zip",)
+
+#: A run may take this many times its ``max_seconds`` in all, the time it waited for turns included (M6-26 §2.4).
+MAX_STRETCH = 4
+#: More requests than this for one read is no count a child can mean.
+RUN_MAX_REQUESTS = 100_000
 
 _RUN_DIRECTORY = re.compile(r"^\d+-\d+$")
 _CLASS_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}")
@@ -118,6 +131,34 @@ class _Watched:
     error_class: str | None = None
     last_percent: int = -1
     last_write: float = field(default=0.0)
+    #: Seconds the child waited for its turns, and since when it waits for the one it asked for (M6-26 §2.4).
+    waited: float = 0.0
+    asked_at: float | None = None
+    asked_host: str = ""
+    #: Per host: turns, requests and seconds waited, for the line ``source turns``.
+    hosts: dict[str, list[float]] = field(default_factory=dict)
+
+    def waited_until(self, now: float) -> float:
+        """The seconds waited for turns, the one asked for now included."""
+        return self.waited + (now - self.asked_at if self.asked_at is not None else 0.0)
+
+    def took(self, message: tuple[Any, ...]) -> None:
+        """Note a turn asked for (from now on the child waits) or the requests of one accounted for."""
+        host = message[1]
+        counts = self.hosts.setdefault(host, [0, 0, 0.0])
+        if message[0] == "pace":
+            counts[0] += 1
+            self.asked_at, self.asked_host = time.monotonic(), host
+        else:
+            counts[1] += message[2]
+
+    def given(self, now: float) -> None:
+        """The turn asked for is given: its wait counts, the child reads."""
+        if self.asked_at is not None:
+            seconds = now - self.asked_at
+            self.waited += seconds
+            self.hosts[self.asked_host][2] += seconds
+            self.asked_at = None
 
 
 class Supervisor:
@@ -133,6 +174,8 @@ class Supervisor:
         pyramids: Mapping[str, Sequence[str]] | None = None,
         overview_target: Callable[[str, Any], None] | None = None,
         source_limits: Mapping[str, HostTurns] | None = None,
+        turn_limits: Mapping[str, HostTurns] | None = None,
+        failed_connects: FailedConnects | None = None,
         display: bool = False,
         display_target: Callable[[str, Any], None] | None = None,
         raster: bool = False,
@@ -147,6 +190,9 @@ class Supervisor:
         self.name = name or f"{socket.gethostname()}-{os.getpid()}-{secrets.token_hex(2)}"
         self._context = _SPAWN
         self._stopping = threading.Event()
+        #: The places and spacing of every host of ``hosts.yaml`` for runs and copies (M6-26), and the guard's limits.
+        self.turn_limits = dict(turn_limits or {})
+        self.failed_connects = failed_connects
         self._overview_builder = (
             OverviewBuilder(
                 config,
@@ -159,6 +205,7 @@ class Supervisor:
                 database_ok=self._database_ok,
                 target=overview_target,
                 source_limits=source_limits,
+                failed_connects=failed_connects,
             )
             if self.pyramids
             else None
@@ -174,6 +221,8 @@ class Supervisor:
                 connect=self._connect,
                 database_ok=self._database_ok,
                 target=display_target,
+                source_limits=self.turn_limits,
+                failed_connects=failed_connects,
             )
             if display
             else None
@@ -190,6 +239,8 @@ class Supervisor:
                 connect=self._connect,
                 database_ok=self._database_ok,
                 target=raster_target,
+                source_limits=self.turn_limits,
+                failed_connects=failed_connects,
             )
             if raster
             else None
@@ -421,6 +472,12 @@ class Supervisor:
                 **({"error_class": watched.error_class} if watched.error_class else {}),
             },
         )
+        for host, (turns, requests, waited) in sorted(watched.hosts.items()):
+            LOGGER.info(
+                "source turns",
+                extra={"run": run_id, "attempt": attempt, "host": host, "turns": int(turns), "requests": int(requests),
+                       "waited_s": round(waited)},
+            )
 
     def _start_child(self, workdir: Path) -> tuple[multiprocessing.process.BaseProcess, Any]:
         parent, child = self._context.Pipe(duplex=True)
@@ -448,31 +505,46 @@ class Supervisor:
         pipe: Any,
         started: float,
     ) -> _Watched:
-        """Read the child until it is over; keep the lease; carry a cancel to it."""
+        """Read the child until it is over; keep the lease; give its turns; carry a cancel to it."""
         config, watched = self.config, _Watched()
         run_id, attempt = picked.run_id, picked.attempt
         last_beat = time.monotonic()
         pipe_open = True
-        while True:
-            if pipe_open:
-                try:
-                    if pipe.poll(min(0.5, config.heartbeat_seconds / 2)):
-                        self._take(conn, picked, pipe, watched)
-                except (EOFError, OSError):
-                    pipe_open = False
-            else:
-                time.sleep(0.05)
-            now = time.monotonic()
-            if watched.final is not None:
-                break
-            if not process.is_alive() and not (pipe_open and pipe.poll()):
-                break
-            if watched.killed_for is None:
+        stretch = MAX_STRETCH * picked.max_seconds
+        turns = TurnKeeper(SourceHosts(conn), self.turn_limits, failed_connects=self.failed_connects)
+        try:
+            while True:
+                if pipe_open:
+                    due = turns.due_in()
+                    try:
+                        if pipe.poll(min(0.5, config.heartbeat_seconds / 2, 0.5 if due is None else due)):
+                            self._take(conn, picked, pipe, watched, turns, started + stretch)
+                        if watched.killed_for is None and watched.final is None and turns.step():
+                            pipe.send(("go",))
+                            watched.given(time.monotonic())
+                    except (EOFError, OSError):
+                        pipe_open = False
+                else:
+                    time.sleep(0.05)
+                now = time.monotonic()
+                if watched.final is not None:
+                    break
+                if watched.killed_for == "rejected":
+                    process.kill()
+                    break
+                if not process.is_alive() and not (pipe_open and pipe.poll()):
+                    break
                 if self._stopping.is_set():
                     watched.killed_for = "shutdown"
                     self._end_child(process)
                     break
-                if now - started > picked.max_seconds:
+                elapsed = now - started
+                if turns.waiting and (turns.missed or elapsed > stretch):
+                    # The turn lies beyond the time the run has: the host rests or is crowded (F2).
+                    watched.killed_for = "turn"
+                    process.kill()
+                    break
+                if elapsed - watched.waited_until(now) > picked.max_seconds or elapsed > stretch:
                     watched.killed_for = "runtime"
                     process.kill()
                     break
@@ -493,17 +565,34 @@ class Supervisor:
                     watched.killed_for = "cancel"
                     process.kill()
                     break
+        finally:
+            turns.close()
         process.join(config.terminate_grace_seconds)
         watched.exitcode = process.exitcode
         return watched
 
-    def _take(self, conn: psycopg.Connection, picked: queue.Claim, pipe: Any, watched: _Watched) -> None:
+    def _take(
+        self,
+        conn: psycopg.Connection,
+        picked: queue.Claim,
+        pipe: Any,
+        watched: _Watched,
+        turns: TurnKeeper,
+        until: float,
+    ) -> None:
         """One message of the child."""
         message = pipe.recv()
         if not isinstance(message, tuple) or not message:
             return
         kind = message[0]
-        if kind == "progress" and len(message) == 4:
+        if kind in ("pace", "account"):
+            try:
+                take_turn_message(turns, message, max_requests=RUN_MAX_REQUESTS, until=until)
+            except ValueError:
+                watched.killed_for = "rejected"
+                return
+            watched.took(message)
+        elif kind == "progress" and len(message) == 4:
             _, done, total, peak = message
             watched.peak_mb = max(watched.peak_mb, float(peak))
             watched.blocks = int(done)
@@ -549,6 +638,10 @@ class Supervisor:
         if watched.killed_for == "runtime":
             queue.finish_failed(conn, run_id, attempt, "runtime_exceeded", backoff_seconds=config.backoff_seconds)
             return "runtime_exceeded"
+        if watched.killed_for in ("turn", "rejected"):
+            kind = "source_timeout" if watched.killed_for == "turn" else "rejected"
+            queue.finish_failed(conn, run_id, attempt, kind, backoff_seconds=config.backoff_seconds)
+            return kind
         if watched.killed_for == "cancel" or watched.final == ("failed", "cancelled"):
             queue.finish_cancelled(conn, run_id, attempt)
             return "cancelled"

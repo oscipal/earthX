@@ -71,7 +71,9 @@ class TestTheReleasedFile:
 
     def test_the_values_otto_chose(self) -> None:
         limits = read_registry().host_limits
-        assert (limits["data.geo.admin.ch"].connections, limits["data.geo.admin.ch"].interval_s) == (6, 1.0)
+        # M6-26 F9 = 1, provisional until swisstopo and BEV answer (Otto, 17.12.2026).
+        assert (limits["data.geo.admin.ch"].connections, limits["data.geo.admin.ch"].interval_s) == (6, 0.25)
+        assert (limits["data.bev.gv.at"].connections, limits["data.bev.gv.at"].interval_s) == (6, 0.5)
         assert (
             limits["earth-search.aws.element84.com"].connections,
             limits["earth-search.aws.element84.com"].interval_s,

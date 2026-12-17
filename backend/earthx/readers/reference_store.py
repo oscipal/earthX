@@ -47,7 +47,8 @@ from zarr.codecs import BytesCodec
 from zarr.core.buffer import Buffer, BufferPrototype
 from zarr.storage import MemoryStore
 
-from earthx.gateway import Policy, Resolver, UpstreamError, resolve_host
+from earthx.gateway import Policy, Resolver, UpstreamError, host_of, resolve_host
+from earthx.readers.limits import read_turn_async
 
 __all__ = [
     "FILTERS",
@@ -404,7 +405,8 @@ class ReferenceStore(Store):
         self.request_count += 1
         headers = {"Range": f"bytes={ref.offset}-{ref.offset + ref.length - 1}", "If-Match": self._refs.etag}
         try:
-            response = await gateway.get(self._refs.href, headers=headers)
+            async with read_turn_async(host_of(self._refs.href)):
+                response = await gateway.get(self._refs.href, headers=headers)
         except UpstreamError as error:
             if error.status_code == 412:
                 raise SourceChanged("the source has updated this file; it is being catalogued again") from error

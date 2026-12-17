@@ -166,6 +166,7 @@ class MosaicSource(Source):
                 stack=self._stack,
                 crs=self.crs,
                 warp_options={"tolerance": TOLERANCE, "warp_mem_limit": WARP_MEM_LIMIT_MB},
+                host=member.source.host,
             )
         return member.warped
 

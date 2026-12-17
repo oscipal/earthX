@@ -14,8 +14,17 @@ import psycopg
 import pytest
 
 from earthx.catalog import source_hosts as catalog_hosts
+from earthx.gateway import guard
 from earthx.jobs import source_hosts as jobs_hosts
-from earthx.jobs.source_hosts import HEARTBEAT_S, HostTurns, SourceHosts, TurnKeeper
+from earthx.jobs.source_hosts import (
+    HEARTBEAT_S,
+    FailedConnects,
+    HostTurns,
+    SourceHosts,
+    TurnKeeper,
+    display_turns,
+    take_turn_message,
+)
 
 HOST = "bucket.example.org"
 
@@ -30,6 +39,7 @@ class FakeHosts:
         self.renewed = True
         self.reported: tuple[bool, bool, float] = (False, False, 0.0)
         self.broken = False
+        self.counted: tuple[int, bool] = (1, False)
         self.calls: list[tuple] = []
 
     def reserve(self, host: str, interval_s: float, max_wait_s: float) -> float:
@@ -59,6 +69,10 @@ class FakeHosts:
     def report(self, host: str, *, failed: bool, retry_after_s: float | None = None) -> tuple[bool, bool, float]:
         self.calls.append(("report", host, failed, retry_after_s))
         return self.reported
+
+    def count_failed(self, limits: FailedConnects) -> tuple[int, bool]:
+        self.calls.append(("count_failed", limits.max, limits.window_s, limits.pause_s))
+        return self.counted
 
     def names(self) -> list[str]:
         return [call[0] for call in self.calls]
@@ -246,6 +260,146 @@ class TestTheKeeper:
             HostTurns(connections, interval)
 
 
+GUARD = FailedConnects(max=20, window_s=60.0, pause_s=600.0)
+
+
+def held(hosts: FakeHosts, turns: TurnKeeper, *, until: float | None = None) -> None:
+    turns.ask(HOST, until=until)
+    assert turns.step() is True
+    hosts.calls.clear()
+
+
+class TestTheTurnsOfARun:
+    """M6-26: a run's turns end where its time ends; its failed connections count for the guard of the harvest."""
+
+    def test_a_turn_within_the_time_of_the_run_waits_only_as_long_as_the_run_has(self) -> None:
+        hosts, clock = FakeHosts(), Clock()
+        hosts.wait = 3.0
+        turns = keeper(hosts, clock)
+        turns.ask(HOST, until=clock.now + 10.0)
+        assert hosts.calls == [("reserve", HOST, 0.25, 10.0)]
+        assert turns.waiting and not turns.missed and turns.due_in() == 3.0
+
+    def test_a_turn_beyond_the_time_of_the_run_is_missed_and_never_given(self) -> None:
+        """F2: a host that rests longer than the run has ends the run, the supervisor writes ``source_timeout``."""
+        hosts, clock = FakeHosts(), Clock()
+        hosts.wait = 600.0
+        turns = keeper(hosts, clock)
+        turns.ask(HOST, until=clock.now + 10.0)
+        assert turns.missed and turns.due_in() == 10.0
+        clock.now += 10.0
+        assert turns.step() is False and turns.missed
+        assert "acquire" not in hosts.names()
+
+    def test_a_turn_given_is_not_missed(self) -> None:
+        hosts, clock = FakeHosts(), Clock()
+        turns = keeper(hosts, clock)
+        held(hosts, turns, until=clock.now + 1.0)
+        assert not turns.missed and not turns.waiting
+
+    @pytest.mark.parametrize("kind", sorted(guard.FAILED_CONNECTION_KINDS))
+    def test_a_failed_connection_counts_for_the_guard_and_holds_nothing_back(self, kind: str) -> None:
+        hosts, clock = FakeHosts(), Clock()
+        turns = TurnKeeper(hosts, {HOST: HostTurns(4, 0.25)}, clock=clock, failed_connects=GUARD)  # type: ignore[arg-type]
+        held(hosts, turns)
+        turns.account(HOST, 1, True, None, kind)
+        assert ("count_failed", 20, 60.0, 600.0) in hosts.calls
+        assert not any(name.startswith(("admit", "ask")) for name in hosts.names()), "M6-30 F5: a job is never held back"
+
+    @pytest.mark.parametrize("kind", [None, "read_timeout", "tls", "dns"])
+    def test_other_endings_count_for_nothing(self, kind: str | None) -> None:
+        hosts, clock = FakeHosts(), Clock()
+        turns = TurnKeeper(hosts, {HOST: HostTurns(4, 0.25)}, clock=clock, failed_connects=GUARD)  # type: ignore[arg-type]
+        held(hosts, turns)
+        turns.account(HOST, 1, True, None, kind)
+        assert "count_failed" not in hosts.names()
+
+    def test_without_the_guards_limits_nothing_is_counted(self) -> None:
+        hosts, clock = FakeHosts(), Clock()
+        turns = keeper(hosts, clock)
+        held(hosts, turns)
+        turns.account(HOST, 1, True, None, "refused")
+        assert "count_failed" not in hosts.names()
+
+    def test_the_guard_tripped_by_a_job_is_logged_without_an_address(self, caplog: pytest.LogCaptureFixture) -> None:
+        hosts, clock = FakeHosts(), Clock()
+        hosts.counted = (20, True)
+        turns = TurnKeeper(hosts, {HOST: HostTurns(4, 0.25)}, clock=clock, failed_connects=GUARD)  # type: ignore[arg-type]
+        held(hosts, turns)
+        with caplog.at_level(logging.WARNING, logger="earthx.jobs"):
+            turns.account(HOST, 1, True, None, "connect_timeout")
+        (record,) = [record for record in caplog.records if record.getMessage() == "source guard tripped"]
+        assert (record.guard_failed, record.guard_window_s, record.guard_pause_s) == (20, 60.0, 600.0)
+        assert not hasattr(record, "address") and HOST not in str(record.__dict__)
+
+
+class TestTheMessages:
+    def test_a_pace_asks_with_the_end_of_the_runs_time(self) -> None:
+        hosts, clock = FakeHosts(), Clock()
+        turns = keeper(hosts, clock)
+        assert take_turn_message(turns, ("pace", HOST), max_requests=10, until=clock.now + 5.0) is True
+        assert hosts.calls == [("reserve", HOST, 0.25, 5.0)]
+
+    @pytest.mark.parametrize("kind", [None, "refused"])
+    def test_an_account_with_or_without_a_kind_is_taken(self, kind: str | None) -> None:
+        hosts, clock = FakeHosts(), Clock()
+        turns = TurnKeeper(hosts, {HOST: HostTurns(4, 0.25)}, clock=clock, failed_connects=GUARD)  # type: ignore[arg-type]
+        held(hosts, turns)
+        message = ("account", HOST, 2, kind is not None, None) + ((kind,) if kind else ())
+        assert take_turn_message(turns, message, max_requests=10) is True
+        assert ("account", HOST, 0.25, 2) in hosts.calls
+
+    def test_another_message_is_none_of_its_business(self) -> None:
+        assert take_turn_message(keeper(FakeHosts(), Clock()), ("progress", 1, 2, 3.0), max_requests=10) is False
+
+    @pytest.mark.parametrize(
+        "message",
+        [
+            ("pace",),
+            ("pace", 7),
+            ("pace", HOST, "addr"),
+            ("account", HOST, 2, False, None, "gateway_error"),
+            ("account", HOST, 2, False, None, "addr:192.0.2.1"),
+            ("account", HOST, -1, False, None),
+            ("account", HOST, 11, False, None),
+            ("account", HOST, True, False, None),
+            ("account", HOST, 1, "no", None),
+            ("account", HOST, 1, False, float("nan")),
+            ("account", HOST, 1, False, None, None, None),
+        ],
+    )
+    def test_a_message_of_the_wrong_shape_is_refused(self, message: tuple) -> None:
+        hosts, clock = FakeHosts(), Clock()
+        turns = keeper(hosts, clock)
+        held(hosts, turns)
+        with pytest.raises(ValueError):
+            take_turn_message(turns, message, max_requests=10)
+        assert "account" not in hosts.names()
+
+    def test_the_run_and_the_gateway_count_the_same_kinds_under_the_same_key(self) -> None:
+        """`jobs` imports no `gateway`; its copy of the guard's names must not drift."""
+        assert jobs_hosts.FAILED_CONNECTION_KINDS == guard.FAILED_CONNECTION_KINDS
+        assert jobs_hosts.FAILED_CONNECTS_KEY == guard.FAILED_CONNECTS_KEY
+
+
+class TestTheTurnsOfACopy:
+    """M6-26 F5: a copy of the display way takes one place and the longer of its spacing and the host's line."""
+
+    LIMITS = {"slow.example.org": HostTurns(1, 16.0), "fast.example.org": HostTurns(6, 0.25)}
+
+    @pytest.mark.parametrize(
+        ("host", "expected"),
+        [
+            ("slow.example.org", HostTurns(1, 16.0)),
+            ("tiles.slow.example.org", HostTurns(1, 16.0)),
+            ("fast.example.org", HostTurns(1, 1.0)),
+            ("other.example.net", HostTurns(1, 1.0)),
+        ],
+    )
+    def test_the_stricter_of_both(self, host: str, expected: HostTurns) -> None:
+        assert display_turns(self.LIMITS, host, 1.0) == expected
+
+
 class TestTheDatabaseCalls:
     def test_the_supervisor_calls_the_same_functions_with_the_same_numbers_as_catalog(self) -> None:
         """One set of rules for `materialize` and the pyramid build; `jobs` may not import `catalog`."""
@@ -253,6 +407,15 @@ class TestTheDatabaseCalls:
             assert getattr(jobs_hosts, name) == getattr(catalog_hosts, name), name
         for name in ("_RESERVE", "_PAUSE_LEFT", "_REPORT", "_ACQUIRE", "_RENEW", "_RELEASE"):
             assert getattr(jobs_hosts, name) == getattr(catalog_hosts, name), name
+        # The guard's count without an address: a job counts its failed connections under the key alone (M6-30 F5).
+        assert jobs_hosts._COUNT == catalog_hosts._COUNT.replace("(%s, %s,", "(%s, NULL,", 1)
+
+    def test_a_failed_connection_of_a_job_counts_in_the_guards_window(self, db: psycopg.Connection) -> None:
+        db.execute("DELETE FROM public.earthx_source_event WHERE key = %s", (jobs_hosts.FAILED_CONNECTS_KEY,))
+        hosts = SourceHosts(db)
+        limits = FailedConnects(max=2, window_s=60.0, pause_s=600.0)
+        assert [hosts.count_failed(limits) for _ in range(3)] == [(1, False), (2, False), (3, True)]
+        assert 599 < hosts.pause_left(jobs_hosts.FAILED_CONNECTS_KEY) <= 600
 
     def test_a_connection_inside_a_transaction_is_refused(self, db: psycopg.Connection) -> None:
         with psycopg.connect(autocommit=False) as conn, pytest.raises(ValueError, match="autocommit"):

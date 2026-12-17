@@ -46,7 +46,7 @@ import multiprocessing
 import shutil
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -57,7 +57,6 @@ from earthx.jobs import display_converts
 from earthx.jobs.config import WorkerConfig
 from earthx.jobs.display_import import (
     DISK_BYTES,
-    SPACING_S,
     STORE_FULL,
     STORE_FULL_WAIT_S,
     DisplayImporter,
@@ -65,7 +64,7 @@ from earthx.jobs.display_import import (
     free_bytes,
 )
 from earthx.jobs.entry import ChildTarget
-from earthx.jobs.source_hosts import HostTurns, SourceHosts, TurnKeeper
+from earthx.jobs.source_hosts import FailedConnects, HostTurns
 from earthx.objectstore.display import (
     RASTER_FILES,
     delete_artifact,
@@ -127,6 +126,8 @@ class DisplayConverter:
         connect: Callable[[], psycopg.Connection],
         database_ok: Callable[[], None],
         target: Callable[[str, Any], None] | None = None,
+        source_limits: Mapping[str, HostTurns] | None = None,
+        failed_connects: FailedConnects | None = None,
     ) -> None:
         self._config = config
         self._store = store
@@ -138,7 +139,7 @@ class DisplayConverter:
         self._runner = DisplayImporter(
             config, store, name=name, context=context, stopping=stopping, connect=connect, database_ok=database_ok,
             target=target if target is not None else ChildTarget("earthx.jobs.raster_child", "run_child"),
-            max_requests=MAX_DIRECT_REQUESTS,
+            max_requests=MAX_DIRECT_REQUESTS, source_limits=source_limits, failed_connects=failed_connects,
         )
         #: Whether jobs were held back by the cap when last looked at, so the change is logged once, not at every wait.
         self._full = False
@@ -269,7 +270,7 @@ class DisplayConverter:
                 encoding="utf-8",
             )
             read_at = datetime.now(UTC)
-            info = self._runner.child(workdir, beat, TurnKeeper(SourceHosts(conn), {job.host: HostTurns(1, SPACING_S)}))
+            info = self._runner.child(workdir, beat, self._runner.turns(conn, job.host))
             result = json.loads((workdir / RESULT_NAME).read_text(encoding="utf-8"))
             result = {**result, "seconds": round(time.monotonic() - started, 1),
                       "peak_mb": max(float(result.get("peak_mb") or 0), float(info.get("peak_mb") or 0))}

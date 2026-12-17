@@ -529,9 +529,10 @@ class TestAStacApiSource:
 class TestCommandLimits:
     """M5-08 plan §4.2 and M5-36: the caps and spacing per host come from the registry's hosts.yaml."""
 
-    def test_the_fsdi_gets_one_second_and_six_connections_from_the_registry(self) -> None:
+    def test_the_fsdi_gets_a_quarter_second_and_six_connections_from_the_registry(self) -> None:
+        # M6-26 F9: 0.25 s, provisional until swisstopo answers.
         policy = _policy_for(registry().get("swissalti3d"), registry().host_limits)
-        assert policy.interval_for("data.geo.admin.ch") == 1.0
+        assert policy.interval_for("data.geo.admin.ch") == 0.25
         assert policy.connections_for("data.geo.admin.ch") == 6
 
     def test_a_bucket_keeps_no_spacing(self) -> None:

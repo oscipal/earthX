@@ -9,7 +9,7 @@ of a source failed (adr/0013 §5.6).
 from earthx.gateway import Policy, Resolver
 from earthx.readers.access import ReadAccess, check_hrefs, hosts_for, process_gdal_options, read_access_for
 from earthx.readers.errors import AssetRejected, GeoreferenceMismatch
-from earthx.readers.failures import read_failure_kind, retry_after, source_failure_kind
+from earthx.readers.failures import connection_failure_kind, read_failure_kind, retry_after, source_failure_kind
 
 __all__ = [
     "AssetRejected",
@@ -18,6 +18,7 @@ __all__ = [
     "ReadAccess",
     "Resolver",
     "check_hrefs",
+    "connection_failure_kind",
     "hosts_for",
     "process_gdal_options",
     "read_access_for",

@@ -8,9 +8,11 @@ from __future__ import annotations
 
 import json
 import multiprocessing
+import threading
+import time
 import warnings
 import zipfile
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from contextlib import nullcontext
 from datetime import datetime
 from pathlib import Path
@@ -22,8 +24,10 @@ from rio_cogeo.cogeo import cog_validate
 
 import earthx.jobs as jobs_package
 from earthx.jobs import child
+from earthx.processing import RunCancelled
 from earthx.processing.operators import REGISTRY
 from earthx.processing.recipe import job_recipe_document
+from earthx.processing.source_turns import pace_reads
 from earthx.processing.upgrade import recipe_of_any_version
 from tests.earthx.jobs import child_targets
 from tests.earthx.processing import sources
@@ -353,3 +357,136 @@ class TestARealExport:
         messages, workdir = self._run(tmp_path, monkeypatch, attachments=False)
         assert [message[:2] for message in messages] == [("failed", "unknown")]
         assert sorted(path.name for path in workdir.iterdir()) == ["recipe.json"]
+
+
+# --- the turns of its reads (M6-26) --------------------------------------------------
+
+
+@pytest.fixture(autouse=True)
+def _no_turns_left() -> Iterator[None]:
+    """A run in the process of pytest leaves its ended turns set, as the child does; the next test starts without."""
+    yield
+    pace_reads(None)
+
+
+class _Pipe:
+    def __init__(self, *answers: Any, broken: bool = False) -> None:
+        self.sent: list[Any] = []
+        self._answers = list(answers)
+        self._broken = broken
+
+    def send(self, message: Any) -> None:
+        if self._broken:
+            raise BrokenPipeError()
+        self.sent.append(message)
+
+    def poll(self, timeout: float = 0.0) -> bool:
+        return bool(self._answers)
+
+    def recv(self) -> Any:
+        return self._answers.pop(0)
+
+
+class TestTheTurnsOfItsReads:
+    def test_a_read_asks_for_its_turn_and_goes_on_the_answer(self) -> None:
+        pipe = _Pipe(("go",))
+        turns = child.RunTurns(pipe)
+        turns.wait("data.geo.admin.ch")
+        turns.account("data.geo.admin.ch", 3, failed=True, retry_after=None, kind="refused")
+        assert pipe.sent == [("pace", "data.geo.admin.ch"), ("account", "data.geo.admin.ch", 3, True, None, "refused")]
+
+    def test_a_cancel_while_it_waits_ends_the_run_and_every_read_after_it(self) -> None:
+        """Review S1: Zarr's other keys go on in their threads; none asks for a turn after the cancel."""
+        pipe = _Pipe("cancel")
+        turns = child.RunTurns(pipe)
+        with pytest.raises(RunCancelled):
+            turns.wait("data.geo.admin.ch")
+        with pytest.raises(RunCancelled):
+            turns.wait("data.geo.admin.ch")
+        assert pipe.sent == [("pace", "data.geo.admin.ch")]
+
+    def test_a_read_waiting_when_the_run_ends_stops_waiting(self) -> None:
+        pipe = _Pipe()
+        turns = child.RunTurns(pipe)
+        ended = threading.Timer(0.3, turns.end)
+        ended.start()
+        with pytest.raises(RunCancelled):
+            turns.wait("data.geo.admin.ch")
+        assert pipe.sent == [("pace", "data.geo.admin.ch")]
+
+    def test_reads_in_several_threads_ask_one_at_a_time(self) -> None:
+        class Answering(_Pipe):
+            def __init__(self) -> None:
+                super().__init__()
+                self.open = 0
+                self.most = 0
+
+            def send(self, message: Any) -> None:
+                super().send(message)
+                if message[0] == "pace":
+                    self.open += 1
+                    self.most = max(self.most, self.open)
+                    self._answers.append(("go",))
+
+            def recv(self) -> Any:
+                time.sleep(0.01)
+                self.open -= 1
+                return super().recv()
+
+        pipe = Answering()
+        turns = child.RunTurns(pipe)
+        threads = [threading.Thread(target=turns.wait, args=("data.geo.admin.ch",)) for _ in range(8)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(5)
+        assert pipe.most == 1 and [m[0] for m in pipe.sent] == ["pace"] * 8
+
+    def test_an_account_to_a_supervisor_that_is_gone_hides_no_error_and_ends_the_turns(self) -> None:
+        turns = child.RunTurns(_Pipe(broken=True))
+        turns.account("data.geo.admin.ch", 1, failed=True)
+        with pytest.raises(RunCancelled):
+            turns.wait("data.geo.admin.ch")
+
+    def test_another_answer_is_an_error(self) -> None:
+        with pytest.raises(RuntimeError):
+            child.RunTurns(_Pipe(("progress",))).wait("data.geo.admin.ch")
+
+    @pytest.mark.parametrize(
+        ("host", "paces"),
+        [
+            ("data.geo.admin.ch", True),
+            ("e84-earth-search-sentinel-data.s3.us-west-2.amazonaws.com", True),
+            ("results.example.invalid", False),
+            (sources.HOST, False),
+        ],
+    )
+    def test_only_a_source_with_a_line_takes_turns(self, host: str, paces: bool) -> None:
+        assert child.RunTurns(_Pipe()).paces(host) is paces
+
+    def test_its_read_timeout_is_the_lines(self) -> None:
+        turns = child.RunTurns(_Pipe())
+        assert turns.timeout_s("data.bev.gv.at") == 30
+        assert turns.timeout_s("data.geo.admin.ch") is None
+
+    def test_the_turns_are_ended_when_the_run_ends(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A read Zarr still has under way after the run failed asks for no turn and reads nothing (review S1)."""
+        from earthx.readers import limits
+
+        (tmp_path / "recipe.json").write_text("{}")
+        monkeypatch.setattr(child, "recipe_of_any_version", lambda raw, registry: SimpleNamespace(output=None))
+        monkeypatch.setattr(child, "worker_environment", nullcontext)
+
+        def failing(recipe: Any, **_: Any) -> None:
+            assert isinstance(limits.paced_reads(), child.RunTurns)
+            raise ValueError("a run that fails")
+
+        monkeypatch.setattr(child, "run", failing)
+        pipe = _Pipe()
+        with pytest.raises(ValueError):
+            child._run(tmp_path, pipe)
+        turns = limits.paced_reads()
+        assert isinstance(turns, child.RunTurns)
+        with pytest.raises(RunCancelled):
+            turns.wait("data.geo.admin.ch")
+        assert pipe.sent == []

@@ -42,7 +42,7 @@ import shutil
 import signal
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -52,7 +52,14 @@ import psycopg
 from earthx.jobs import display_imports
 from earthx.jobs.config import WorkerConfig
 from earthx.jobs.entry import ChildTarget
-from earthx.jobs.source_hosts import HostTurns, SourceHosts, TurnKeeper
+from earthx.jobs.source_hosts import (
+    FailedConnects,
+    HostTurns,
+    SourceHosts,
+    TurnKeeper,
+    display_turns,
+    take_turn_message,
+)
 from earthx.objectstore.display import (
     DISPLAY_FILES,
     delete_artifact,
@@ -145,8 +152,13 @@ class DisplayImporter:
         database_ok: Callable[[], None],
         target: Callable[[str, Any], None] | None = None,
         max_requests: int = MAX_REQUESTS,
+        source_limits: Mapping[str, HostTurns] | None = None,
+        failed_connects: FailedConnects | None = None,
     ) -> None:
         self._config = config
+        #: The lines of ``hosts.yaml`` of every host (M6-26 F5): a copy takes the stricter of them and its own default.
+        self._limits = dict(source_limits or {})
+        self._failed_connects = failed_connects
         self._store = store
         self._name = name
         self._context = context
@@ -268,7 +280,7 @@ class DisplayImporter:
                 json.dumps({"dataset_id": job.dataset_id, "source": job.source, "profile": job.profile}), encoding="utf-8"
             )
             read_at = datetime.now(UTC)
-            info = self.child(workdir, beat, TurnKeeper(SourceHosts(conn), {job.host: HostTurns(1, SPACING_S)}))
+            info = self.child(workdir, beat, self.turns(conn, job.host))
             result = json.loads((workdir / RESULT_NAME).read_text(encoding="utf-8"))
             result = {**result, "seconds": round(time.monotonic() - started, 1),
                       "peak_mb": max(float(result.get("peak_mb") or 0), float(info.get("peak_mb") or 0))}
@@ -352,6 +364,11 @@ class DisplayImporter:
 
     # --- the child -------------------------------------------------------------------
 
+    def turns(self, conn: psycopg.Connection, host: str) -> TurnKeeper:
+        """The turns of one copy from ``host``: one place, the longer of :data:`SPACING_S` and the host's line."""
+        limit = display_turns(self._limits, host, SPACING_S)
+        return TurnKeeper(SourceHosts(conn), {host: limit}, failed_connects=self._failed_connects)
+
     def child(self, workdir: Path, beat: Callable[[], None], turns: TurnKeeper) -> dict[str, Any]:
         """Run the child of one import in ``workdir`` (``job.json`` written) with ``turns`` for the source's host; its
         ``done`` info, or :class:`Failed` with the code. Also the road of the trial run (``display_trial``)."""
@@ -434,19 +451,8 @@ class DisplayImporter:
                     said = message[2] if len(message) == 3 and isinstance(message[2], list) else []
                     detail = tuple(item for item in said if display_imports.is_detail(item))[: display_imports.MAX_DETAIL]
                     return ("failed", (code, detail))
-                if message[0] == "pace" and len(message) == 2 and isinstance(message[1], str):
-                    turns.ask(message[1])
+                if take_turn_message(turns, message, max_requests=max_requests):
                     return None
-                if message[0] == "account" and len(message) == 5:
-                    _, host, requests, failed, retry_after = message
-                    if (
-                        isinstance(host, str)
-                        and isinstance(requests, int) and not isinstance(requests, bool) and 0 <= requests <= max_requests
-                        and isinstance(failed, bool)
-                        and (retry_after is None or (isinstance(retry_after, (int, float)) and 0 <= retry_after))
-                    ):  # fmt: skip
-                        turns.account(host, requests, failed, None if retry_after is None else float(retry_after))
-                        return None
             raise ValueError("a message of the wrong shape")
         except ValueError:
             process.kill()

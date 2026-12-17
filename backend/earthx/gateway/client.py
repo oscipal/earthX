@@ -243,6 +243,21 @@ def _failure_kind(error: BaseException) -> str:
     return "transport"
 
 
+def failed_connection_kind(error: BaseException) -> str | None:
+    """How a request of a gateway (in a process that keeps no guard, the child of a job) got no connection: one of
+    :data:`FAILED_CONNECTION_KINDS`, which its supervisor counts for the guard of every instance (M6-26), else ``None``.
+    Reads the error and its causes, never its text."""
+    seen: set[int] = set()
+    current: BaseException | None = error
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        if isinstance(current, (httpx.TimeoutException, httpx.TransportError)):
+            kind = _failure_kind(current)
+            return kind if kind in FAILED_CONNECTION_KINDS else None
+        current = current.__cause__ or current.__context__
+    return None
+
+
 def _retry_after_seconds(value: str | None) -> float | None:
     """A ``Retry-After`` in whole seconds, else ``None``: an HTTP date is not read, and only ASCII digits count
     (``"²".isdigit()`` is true, and a source may send any byte that httpx decodes as Latin-1)."""

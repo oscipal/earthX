@@ -31,7 +31,8 @@ from earthx.access.radar import JoinedPass, RadarGrid, RadarGridError, read_join
 from earthx.processing.errors import GridMismatch, UnsupportedRecipe
 from earthx.processing.recipe import ResolvedInput
 from earthx.processing.scaling import Scaling, apply_scaling, scaling_for_cog, scaling_for_zarr
-from earthx.readers.cog import AssetPath, CogReader
+from earthx.readers.cog import AssetPath, CogReader, source_host
+from earthx.readers.limits import read_turn
 from earthx.readers.zarr_reader import VARIABLE_LIST_SEPARATOR, ZarrAsset, ZarrReader
 
 __all__ = ["RadarSource", "Source", "common_grid", "expected_band_names", "merge_images", "units_of"]
@@ -52,6 +53,8 @@ class Source:
     def __init__(self, entry: ResolvedInput, reader: CogReader | ZarrReader) -> None:
         self.entry = entry
         self.reader = reader
+        #: The host each read of a file waits for the turn of, in a run (M6-26); a Zarr store takes one per key itself.
+        self.host = source_host(reader.input) if isinstance(reader, CogReader) else None
         self.crs = CRS.from_user_input(reader.crs)
         self.transform: Affine = reader.transform
         self.width: int = reader.width
@@ -108,14 +111,15 @@ class Source:
         transform = self.transform if grid is None or self.transform.almost_equals(grid) else grid
         left, top = transform @ (window.col_off, window.row_off)
         right, bottom = transform @ (window.col_off + window.width, window.row_off + window.height)
-        image = self.reader.part(
-            (left, bottom, right, top),
-            dst_crs=self.crs,
-            bounds_crs=self.crs,
-            width=int(window.width),
-            height=int(window.height),
-            max_size=None,
-        )
+        with read_turn(self.host):
+            image = self.reader.part(
+                (left, bottom, right, top),
+                dst_crs=self.crs,
+                bounds_crs=self.crs,
+                width=int(window.width),
+                height=int(window.height),
+                max_size=None,
+            )
         return self.physical(image)
 
     def read_preview(self, bounds: tuple[float, float, float, float], width: int, height: int) -> ImageData:
@@ -123,14 +127,17 @@ class Source:
 
         A decimated read, nearest like the tile: the reader picks an overview where there is one.
         """
-        image = self.reader.part(
-            bounds, dst_crs=self.crs, bounds_crs=self.crs, width=width, height=height, max_size=None
-        )
+        with read_turn(self.host):
+            image = self.reader.part(
+                bounds, dst_crs=self.crs, bounds_crs=self.crs, width=width, height=height, max_size=None
+            )
         return self.physical(image)
 
     def read_tile(self, x: int, y: int, z: int, **options: Any) -> ImageData:
         """One map tile, in physical values; ``options`` are the reader's own (``tilesize`` and the like)."""
-        return self.physical(self.reader.tile(x, y, z, **options))
+        with read_turn(self.host):
+            image = self.reader.tile(x, y, z, **options)
+        return self.physical(image)
 
 
 class RadarSource(Source):
@@ -144,6 +151,7 @@ class RadarSource(Source):
         # which adds an alpha band where the file has no nodata.
         self.entry = entry
         self.reader = reader
+        self.host = source_host(reader.input)
         raw = raws[0]
         what = f"{entry.asset.dataset_id}/{entry.asset.item_id}/{entry.asset.asset}"
         self.scaling = scaling_for_cog(entry.scaling, entry.bands, raw.scales, raw.offsets, what)
@@ -187,7 +195,8 @@ class RadarSource(Source):
         """``window`` of the grid ``grid`` (this source's own pixels by default); a coarser grid takes every pixel at
         the centre of its cell, nearest, as the coarse read of an area does (NM4-19)."""
         if grid is None or grid.almost_equals(self.transform):
-            array = read_joined(self._raws, self._offsets, window, self.data_types[0])
+            with read_turn(self.host):
+                array = read_joined(self._raws, self._offsets, window, self.data_types[0])
             bounds = (window.col_off, window.row_off + window.height, window.col_off + window.width, window.row_off)
             return self._image(array, bounds)
         left, top = grid @ (window.col_off, window.row_off)
@@ -202,7 +211,10 @@ class RadarSource(Source):
         rows = numpy.floor(row0 + (numpy.arange(height) + 0.5) * (row1 - row0) / height).astype(int)
         col0, span = int(cols.min()), int(cols.max() - cols.min() + 1)
         # One line at a time, so a coarse block never holds its full-resolution area in memory.
-        lines = [read_joined(self._raws, self._offsets, Window(col0, int(row), span, 1), self.data_types[0]) for row in rows]
+        with read_turn(self.host):
+            lines = [
+                read_joined(self._raws, self._offsets, Window(col0, int(row), span, 1), self.data_types[0]) for row in rows
+            ]
         array = numpy.ma.concatenate(lines, axis=1)[:, :, cols - col0]
         return self._image(array, (left, row1, right, row0))
 
