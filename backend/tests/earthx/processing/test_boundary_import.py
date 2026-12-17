@@ -33,15 +33,15 @@ FIXTURE = Path(__file__).parents[2] / "fixtures" / "display" / "boundaries" / "m
 TOOLS = shutil.which("ogr2ogr") and shutil.which("ogrinfo") and shutil.which("tippecanoe")
 needs_tools = pytest.mark.skipif(not TOOLS, reason="ogr2ogr and tippecanoe live in the stage `worker` (A4 F1)")
 URL = "https://data.example.org/boundaries.zip"
-SET = {"set": "de-municipality", "layer": "vg250_gem", "key_field": "ARS", "name_field": "GEN", "key_form": "ars",
-       "where": {"GF": 4}}
 LAND_KM2 = 201.0
+SET = {"set": "de-municipality", "layer": "vg250_gem", "key_field": "ARS", "name_field": "GEN", "key_form": "ars",
+       "where": {"GF": 4}, "area_km2": LAND_KM2}
 
 
-def _job(workdir: Path, *, sha256: str | None = None, sets: list[dict] | None = None, area_km2: float = LAND_KM2,
-         member: str | None = None) -> Path:
+def _job(workdir: Path, *, sha256: str | None = None, sets: list[dict] | None = None, member: str | None = None,
+         **change: object) -> Path:
     workdir.mkdir(parents=True, exist_ok=True)
-    job = {"source": URL, "sha256": sha256, "area_km2": area_km2, "member": member, "sets": sets or [SET]}
+    job = {"source": URL, "sha256": sha256, "member": member, "sets": [SET] if sets is None else sets, **change}
     (workdir / "job.json").write_text(json.dumps(job), encoding="utf-8")
     return workdir
 
@@ -53,6 +53,10 @@ def _fetching(content: bytes):
         return len(content)
 
     return fetch
+
+
+def _never(url: str, target: Path, max_bytes: int) -> int:
+    raise AssertionError("a job that is not valid fetches nothing")
 
 
 def _zip(tmp_path: Path, members: dict[str, bytes]) -> bytes:
@@ -86,9 +90,58 @@ def test_a_file_whose_hash_differs_from_git_is_never_read(tmp_path: Path) -> Non
     assert not (workdir / "source.bin").exists() and not (workdir / "source.gpkg").exists()
 
 
-def test_a_hash_in_git_must_have_its_form(tmp_path: Path) -> None:
+def _without(key: str) -> dict:
+    return {name: value for name, value in SET.items() if name != key}
+
+
+@pytest.mark.parametrize(
+    ("job", "sets"),
+    [
+        ({"sha256": "ABC"}, None),
+        ({"sha256": 7}, None),
+        ({"source": "http://data.example.org/boundaries.zip"}, None),
+        ({"source": None}, None),
+        ({"member": "../outside.gpkg"}, None),
+        ({"member": "data.shp"}, None),
+        ({"area_km2": LAND_KM2}, None),
+        ({}, []),
+        ({}, {"de-municipality": SET}),
+        ({}, [SET, SET]),
+        ({}, ["de-municipality"]),
+        ({}, [_without("area_km2")]),
+        ({}, [_without("where")]),
+        ({}, [{**SET, "colour": "red"}]),
+        ({}, [{**SET, "area_km2": 0}]),
+        ({}, [{**SET, "area_km2": True}]),
+        ({}, [{**SET, "area_km2": "201"}]),
+        ({}, [{**SET, "area_km2": float("nan")}]),
+        ({}, [{**SET, "area_km2": float("inf")}]),
+        ({}, [{**SET, "layer": 'vg250_gem" ; DROP TABLE x; --'}]),
+        ({}, [{**SET, "key_field": "ARS || GEN"}]),
+        ({}, [{**SET, "name_field": None}]),
+        ({}, [{**SET, "where": {"GF": "4' OR '1'='1"}}]),
+        ({}, [{**SET, "where": {"GF": True}}]),
+        ({}, [{**SET, "where": {"G F": 4}}]),
+        ({}, [{**SET, "where": [4]}]),
+        ({}, [{**SET, "set": "../outside"}]),
+        ({}, [{**SET, "key_form": "plz"}]),
+    ],
+)
+def test_a_job_that_is_not_valid_ends_before_the_fetch(tmp_path: Path, job: dict, sets: object) -> None:
+    """The loader refuses these already; the core checks all of ``job.json`` again before it fetches anything, since
+    parts of it become SQL, paths and the check of a set."""
     with pytest.raises(ImportFailed) as failed:
-        run_boundary_import(_job(tmp_path / "w", sha256="ABC"), fetch=_fetching(b""))
+        run_boundary_import(_job(tmp_path / "w", sets=sets, **job), fetch=_never)
+    assert failed.value.code == "config_invalid"
+
+
+@pytest.mark.parametrize("content", ["", "[", "[]", '{"source": 1}'])
+def test_a_job_file_that_is_no_job_ends_before_the_fetch(tmp_path: Path, content: str) -> None:
+    workdir = tmp_path / "w"
+    workdir.mkdir()
+    (workdir / "job.json").write_text(content, encoding="utf-8")
+    with pytest.raises(ImportFailed) as failed:
+        run_boundary_import(workdir, fetch=_never)
     assert failed.value.code == "config_invalid"
 
 
@@ -130,33 +183,12 @@ def test_a_member_too_large_for_the_limit_is_cut_off(tmp_path: Path) -> None:
     assert failed.value.code == "zip_too_large"
 
 
-@pytest.mark.parametrize(
-    "change",
-    [
-        {"layer": 'vg250_gem" ; DROP TABLE x; --'},
-        {"key_field": "ARS || GEN"},
-        {"where": {"GF": "4' OR '1'='1"}},
-        {"where": {"GF": True}},
-        {"set": "../outside"},
-        {"key_form": "plz"},
-    ],
-)
-@needs_tools
-def test_a_configuration_that_would_become_other_sql_is_refused(tmp_path: Path, change: dict) -> None:
-    """The loader refuses these already; the core checks again what becomes SQL or a path."""
-    content = _geopackage(tmp_path)
-    workdir = _job(tmp_path / "w", sets=[{**SET, **change}])
-    with pytest.raises(ImportFailed) as failed:
-        run_boundary_import(workdir, fetch=_fetching(content))
-    assert failed.value.code == "config_invalid"
-
-
 # --- with the tools --------------------------------------------------------------------------------------------------
 
 
 def _tile_bytes(path: Path) -> list[bytes]:
     reader = PMTilesReader(file_reader(path))
-    return [zlib.decompress(reader.read(offset, length), wbits=31) for _, offset, length in reader.tiles()]
+    return [zlib.decompress(reader.read(offset, length), wbits=31) for _, _, offset, length in reader.tiles()]
 
 
 @needs_tools
@@ -228,6 +260,13 @@ def _set_name(index: int, value: str):
     return edit
 
 
+def _geometry(index: int, value: dict | None):
+    def edit(features: list[dict]) -> None:
+        features[index]["geometry"] = value
+
+    return edit
+
+
 @pytest.mark.parametrize(
     ("edit", "area_km2", "reason"),
     [
@@ -235,6 +274,8 @@ def _set_name(index: int, value: str):
         (_set_key(0, "0999900000x1"), LAND_KM2, "key_invalid"),
         (_set_key(0, ""), LAND_KM2, "key_invalid"),
         (_set_name(2, "Beta-Exklave"), LAND_KM2, "key_conflict"),
+        (_geometry(1, None), LAND_KM2, "geometry_invalid"),
+        (_geometry(2, {"type": "MultiPolygon", "coordinates": []}), LAND_KM2, "geometry_invalid"),
         (None, LAND_KM2 * 1.05, "area_mismatch"),
         (None, LAND_KM2 * 0.95, "area_mismatch"),
     ],
@@ -243,9 +284,29 @@ def _set_name(index: int, value: str):
 def test_a_set_that_breaks_a_rule_of_the_plan_fails_with_its_code(tmp_path: Path, edit, area_km2: float,
                                                                    reason: str) -> None:
     content = _geopackage(tmp_path, edit)
-    result = run_boundary_import(_job(tmp_path / "w", area_km2=area_km2), fetch=_fetching(content))
+    result = run_boundary_import(_job(tmp_path / "w", sets=[{**SET, "area_km2": area_km2}]), fetch=_fetching(content))
     assert result["sets"]["de-municipality"]["outcome"] == "failed"
     assert result["sets"]["de-municipality"]["check_reason"] == reason
+
+
+@pytest.mark.parametrize(
+    "change",
+    [{"key_field": "AGS"}, {"name_field": "BEZ"}, {"where": {"GF": 4, "EWZ": 1}}, {"key_field": "GEOM_FIELD_X"}],
+)
+@needs_tools
+def test_a_field_the_layer_does_not_have_fails_the_set(tmp_path: Path, change: dict) -> None:
+    """SQLite would read a quoted name it does not know as a text, so the fields are checked against the layer first."""
+    content = _geopackage(tmp_path)
+    result = run_boundary_import(_job(tmp_path / "w", sets=[{**SET, **change}]), fetch=_fetching(content))
+    assert result["sets"]["de-municipality"] == {"outcome": "failed", "check_reason": "field_missing"}
+
+
+@needs_tools
+def test_a_field_named_in_other_case_is_the_same_field(tmp_path: Path) -> None:
+    content = _geopackage(tmp_path)
+    sets = [{**SET, "key_field": "ars", "name_field": "gen", "where": {"gf": 4}}]
+    result = run_boundary_import(_job(tmp_path / "w", sets=sets), fetch=_fetching(content))
+    assert result["sets"]["de-municipality"]["outcome"] == "passed"
 
 
 @needs_tools
