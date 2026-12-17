@@ -1,6 +1,6 @@
 # M6-26 — Aufträge des `worker` und Kachelroute an `hosts.yaml` und Takt je Adresse
 
-**Stand:** 17.12.2026, **Fassung 1: Plan mit Fragen**, kein Code. **Aufgabe:** M6-26 (= QS-2), Auftrag Otto vom 17.12.2026. **Stufe B**, höchstens zwei Bau-PRs auf `claude/`-Branches; dieser Draft-PR ist nur der Plan ([#567](https://github.com/oscipal/earthX/pull/567)).
+**Stand:** 17.12.2026, **Fassung 2:** Antworten Otto F1–F8 = 1 (§7a); neu §3a (Herkunft der Werte in `hosts.yaml`) und Frage F9 (offen). Fassung 1 war der Plan mit F1–F8. Weiter kein Code. **Aufgabe:** M6-26 (= QS-2), Auftrag Otto vom 17.12.2026. **Stufe B**, höchstens zwei Bau-PRs auf `claude/`-Branches; dieser Draft-PR ist nur der Plan ([#567](https://github.com/oscipal/earthX/pull/567)).
 
 **Bau erst nach dem Merge von M6-30 PR 2** (V3, V4, V5): Beide ändern den Weg zum Koordinator (`catalog/source_hosts.py`, Migrationen 053/054, `source_guard.yaml`) und `gateway`. Bis dahin bleibt es bei diesem Plan; die Antworten auf §7 kann Otto vorher geben.
 
@@ -19,7 +19,7 @@
 1. **Befund Aufträge [P]:** Läufe der Nutzer (Ausschnitt, Berechnung, Mosaik, Export) lesen über GDAL (`/vsicurl/`) und für Zarr über einen `Gateway` im Kind, beides ohne Platz je Host, ohne Abstand, ohne Unterbrecher und ohne Postgres. Grenze ist allein die Warteschlange: höchstens 2 laufende Läufe je Host und 4 insgesamt (Migration 006). Pyramidenbau sowie Download- und Wandel-Aufträge der Anzeige nehmen ihren Takt schon beim Aufseher aus Postgres (M5-37), die Anzeige-Aufträge aber mit festen Werten (1 Verbindung, 1 s), die eine strengere Zeile in `hosts.yaml` übergehen. Kein Auftrag zählt Fehlversuche für den Schutzschalter von M6-30.
 2. **Befund Kachelroute [P]:** Jeder Host, den `tiler` und `api` für Kacheln, Suche und Wolkenfilter lesen, hat eine eigene Zeile in `hosts.yaml` (Pflicht laut `registry.py`), und Hosts mit Zeile werden nie nach Adresse gruppiert (Takt je Adresse §3.3). `group_by_address` in `policy_from_registry` zu setzen ändert heute **nichts**. Es lohnt sich trotzdem als Vorbereitung, wenn dabei die Reihenfolge der Plätze in `processing/tile.py`, `api/pass_filter.py` und `api/aoi_cloud_filter.py` richtig wird (§2.6, F6).
 3. **Vorschlag:** Das Kind eines Laufs fragt vor jedem Lesevorgang über die Leitung den Aufseher um den Takt seines Hosts und rechnet danach die gezählten GDAL-Anfragen ab. Das ist das Muster des Pyramidenbaus (M5-37), jetzt je Lesevorgang statt je Datei. Der Aufseher nimmt Plätze, Abstand und Unterbrecher aus `hosts.yaml` über die Funktionen der Migration 022 und zählt Fehlversuche über `earthx_source_count('out:failed', …)` der Migration 053 mit, ohne vom Schalter gebremst zu werden (M6-30 F5 = 1). Das Kind kennt weiter keine Datenbank (B9).
-4. **Nutzerwirkung [A]:** Sentinel-2, Copernicus DEM, WorldCover und Sentinel-1 liegen auf S3 mit 32 Verbindungen und ohne Abstand: Dort ändert sich praktisch nichts. Spürbar wird es auf `data.geo.admin.ch` und `data.bev.gv.at` (1 s Abstand): Ein Ausschnitt über 100 km² swissALTI3D braucht mindestens 5–13 min statt Sekunden, über 400 km² rund 20–45 min. Ohne Anpassung der Schätzung endet das in `runtime_exceeded` (Grenze 600 s). Vorschlag: Die Schätzung rechnet den Takt ein. Nutzer sehen ihn dann in der Dauer, die das Panel schon zeigt, ohne neuen Text (§3, F3).
+4. **Nutzerwirkung [A]:** Sentinel-2, Copernicus DEM, WorldCover und Sentinel-1 liegen auf S3 mit 32 Verbindungen und ohne Abstand: Dort ändert sich praktisch nichts. Spürbar wird es auf `data.geo.admin.ch` und `data.bev.gv.at` (1 s Abstand): Ein Ausschnitt über 100 km² swissALTI3D braucht mindestens 5–13 min statt Sekunden, über 400 km² rund 20–45 min. Ohne Anpassung der Schätzung endet das in `runtime_exceeded` (Grenze 600 s). Vorschlag: Die Schätzung rechnet den Takt ein. Nutzer sehen ihn dann in der Dauer, die das Panel schon zeigt, ohne neuen Text (§3, F3). Die 1 s beider Hosts ist eigene Vorsicht, keine Vorgabe der Anbieter (§3a); F9 schlägt 0,25 s bzw. 0,5 s vor.
 5. **Schnitt:** PR 1 Aufträge (Leitung, Aufseher, Grenzen aus `hosts.yaml` für alle Kinder, Fehlversuche, Schätzung). PR 2 Adresse für die Anzeige-Aufträge und Kachelroute (Gruppierung, Reihenfolge der Plätze, Verklemmungstest).
 6. **Folge:** Mit PR 2 halten Anzeige-Aufträge `Crawl-delay` über alle Instanzen. Danach kann A4b Hosts mit längerem Abstand (heute Notiz `crawl_delay` ab 1 s) für Vektor- und Raster-Kopien freigeben (§8).
 
@@ -88,6 +88,7 @@
 - `max_seconds` bleibt `max(600, 2 × Schätzung)` und wächst damit mit dem Takt.
 - **Sichtbar für Nutzer ohne neuen Text:** Das Processing-Panel zeigt die Schätzung schon („about … MP, … MB, *Dauer*, … units“, `ProcessingPanel.tsx`). Die Dauer wird länger, mehr nicht. Bei einem Abbruch bleibt der bekannte Text für `runtime_exceeded`.
 - Die Startwerte (2 je Datei, 1 je Fenster) sind eine Annahme [A]. Sie werden mit der Log-Zeile aus §2.7 und Ottos Prüflauf nach PR 1 nachgestellt.
+- **Kein Abbruch wegen des Takts (Auflage Otto zu F3, 17.12.2026):** Die Schätzung allein reicht dafür nicht, weil sich bis zu 2 Läufe (Warteschlange), der Harvest und ein Pyramidenbau denselben Abstand teilen. Deshalb verlängert der Aufseher die Frist eines Laufs um die Zeit, die er über den geschätzten Anteil hinaus auf Takte gewartet hat, höchstens bis zum Vierfachen von `max_seconds`. `runtime_exceeded` bleibt damit für Läufe, die selbst zu lange rechnen. Ruht der Host länger, als die verlängerte Frist reicht, gilt F2 (`source_timeout`, wird wiederholt). Diese Präzisierung gilt bis zu Ottos Widerspruch.
 
 ### 2.5 Adresse für Anzeige-Aufträge (PR 2)
 
@@ -135,6 +136,40 @@ Untergrenze des Takts eines Laufs, der **allein** am Host liest: Anfragen × Abs
 
 **Wie Nutzer es sehen (Vorschlag, ohne neuen Text):** die längere Dauer in der Schätzung im Panel (F3). Während des Wartens bleibt der Fortschrittsbalken stehen, der Auftrag ist `running`. Endet ein Lauf, weil der Host ruht, sieht der Nutzer `source_timeout` mit dem bekannten Titel, und der Lauf wird wiederholt. Ein eigener Hinweis „wartet auf die Quelle“ wäre neuer Text im Frontend und ist nicht vorgeschlagen.
 
+## 3a. Herkunft der Werte in `hosts.yaml` für `data.geo.admin.ch` und `data.bev.gv.at` [P]
+
+**Ergebnis: Beide Abstände (1 s) und beide Verbindungszahlen (6) sind eigene Vorsicht der Plattform. Keiner stammt aus einer Vorgabe von swisstopo oder BEV.**
+
+| Host | Wert | Quelle | Entscheid |
+|---|---|---|---|
+| `data.geo.admin.ch` | 6 Verbindungen | Vorgabe der Plattform (`adr/0005` §6), nicht des Anbieters | M5-36 G2 = 1 (Otto, 16.11.2026, [#360](https://github.com/oscipal/earthX/pull/360)) |
+| `data.geo.admin.ch` | `interval_s` 1.0 | Vorschlag „1 s“ für das **Blättern der STAC-API** in `materialize` (M5-08 §4.2: „rund 17 min für 1 000 Seiten“), begründet mit Fair Use der FSDI. `adr/0023` §3.1: „Die Limits wurden zum 05.01.2025 geändert. Zahlen sind nicht belegt [S]“; swisstopo kann bei übermäßiger Nutzung einschränken. Den festen Wert aus `materialize` (`ENDPOINT_INTERVALS_S`) übernahm M5-36 unverändert in `hosts.yaml` | M5-08 (Plan [#314](https://github.com/oscipal/earthX/pull/314)), M5-36 G2 = 1 |
+| `data.bev.gv.at` | 6 Verbindungen, `interval_s` 1.0 | „wie die FSDI“ (M5-09 F3 = 1, §9); Begründung: ein Apache-Server ohne CDN für Feeds und Dateien, `no-cache` (M5-09 §2.4, R3 [M]) | M5-09 (Otto, 16.11.2026, [#362](https://github.com/oscipal/earthX/pull/362)) |
+| `data.bev.gv.at` | `timeout_s` 30 | Dienst-Feed brauchte 13,8 s im ersten Live-Smoke (Otto, 28.11.2026) | Kommentar in `hosts.yaml` |
+
+**Was dazu gehört [P, M]:**
+
+- **Für Dateien der FSDI gibt es schon einen entschiedenen Wert:** `adr/0032` F4 (Otto, 11.11.2026): **0,25 s je Host** (höchstens 4 Anfragen je Sekunde) für den Pyramidenbau, mit derselben Begründung (Fair Use der FSDI). Seit M5-37 nimmt `pyramid_source_limits` aber den Wert aus `hosts.yaml`, wo er gesetzt ist, und das sind 1 s. Der Bau von swissALTI3D braucht damit nach der Rechnung von `adr/0032` §8.1 (45 000–90 000 Anfragen) rund 12,5–25 h statt 3,1–6,3 h [A aus P]. Ob das bemerkt und gewollt war, steht in keinem Dokument.
+- **Die Dateien der FSDI kommen aus S3 hinter CloudFront** (`server: AmazonS3`, `via: … cloudfront.net`, `Cache-Control: max-age=7200`; `adr/0023` §3.1 [M]). Die STAC-API läuft über denselben Host. Ein Abstand je Host trifft beide.
+- **BEV:** Dateien sind 50-km-Kacheln (0,09–8,15 GB, COG, Blöcke 512²); kalt rund 0,7 s je Datei, ein Server ohne CDN (M5-09 §2.4, §4 [M]).
+
+**Wirkung je Wert [A]** (Anfragen je swissALTI3D-Datei 3–6; ein BEV-Ausschnitt von 20 × 20 km zu 1 m liest 1–4 Dateien und rund 400 Fenster zu 1024² mit je 1–2 Anfragen, Fenstergröße nicht geprüft; Lauf allein am Host):
+
+| Auftrag | 1 s (heute) | 0,5 s | 0,25 s | 0,2 s |
+|---|---|---|---|---|
+| swissALTI3D 400 km² (400–450 Dateien, 1 200–2 700 Anfragen) | 20–45 min | 10–23 min | **5–11 min** | 4–9 min |
+| swissALTI3D 100 km² | 5–13 min | 2,5–7 min | 1,3–3,3 min | 1–2,7 min |
+| MeteoSwiss-Tagesraster, 1 Jahr (365 Dateien) | 18–37 min | 9–18 min | 4,5–9 min | 3,7–7,3 min |
+| BEV ALS-DGM 400 km² (400–800 Anfragen) | 7–13 min | **3,5–7 min** | 1,7–3,3 min | 1,3–2,7 min |
+| Harvest: 1 000 Seiten STAC-API der FSDI | 17 min | 8 min | 4 min | 3,3 min |
+| Pyramidenbau swissALTI3D (45 000–90 000 Anfragen) | 12,5–25 h | 6,3–12,5 h | 3,1–6,3 h (`adr/0032` F4) | 2,5–5 h |
+
+- **Ziel „400 km² unter ~10 min Zusatzzeit“:** Für swissALTI3D erreicht das 0,25 s bei 3 Anfragen je Datei sicher, bei 6 knapp nicht (11 min); 0,2 s erreicht es ganz. Für BEV reicht 0,5 s.
+- **0,25 s statt 0,2 s für die FSDI:** Das ist der Wert, den Otto für Dateien der FSDI schon entschieden hat (F4). Er gälte dann wieder für den Pyramidenbau. Mit 0,2 s läge der Bau unter F4, oder `pyramid_source_limits` müsste `max(hosts.yaml, 0,25 s)` nehmen.
+- **0,5 s für BEV:** ein einzelner Server ohne CDN; das halbiert den Abstand und lässt mehr Vorsicht als bei der FSDI hinter CloudFront.
+- Mit einem zweiten Lauf oder dem Harvest am selben Host verdoppeln sich die Zeiten. Der Abbruch ist dann durch §2.4 ausgeschlossen, nicht durch den Wert.
+- Ändert sich der Wert, ändert er sich für alle Wege dieses Hosts (Harvest, Takt, `materialize`, Pyramide, Aufträge). Kacheln und Suche halten weiter keinen Abstand (G3).
+
 ## 4. Schnitt, Reihenfolge, Modell
 
 | PR | Inhalt | Dateien | Umfang [A] | Modell, Effort |
@@ -158,7 +193,8 @@ Keine Quelle (`adr/0002`). Leitung mit `multiprocessing.Pipe` im Test, Aufseher 
 | Fehlversuche | `connect_timeout`, `refused`, `unreachable` zählen unter `out:failed`; `read_timeout`, `tls`, `dns`, 5xx nicht; der 21. löst den Schalter aus, der Lauf wartet trotzdem nicht (`admit` nie gefragt) |
 | GDAL-Meldungen | synthetische Texte je Art; dazu GDAL gegen `127.0.0.1` auf einem geschlossenen Port (`refused`) im Test, ohne Quelle |
 | Anzeige-Aufträge | Zeile mit 16 s → 16 s; Zeile mit 6/1 s → 1/1 s; ohne Zeile → 1/1 s (PR 1); Adresse: zwei Hosts auf einer Adresse teilen Takt und Platz, Host mit Zeile nicht; `Crawl-delay` 5 s gilt für eine zweite Instanz (PR 2) |
-| Schätzung | Anteil 0 auf S3; `data.geo.admin.ch`: wächst mit Dateien × Abstand; `max_seconds` folgt |
+| Schätzung | Anteil 0 auf S3; `data.geo.admin.ch`: wächst mit Dateien × Abstand; `max_seconds` folgt; ein Lauf, der wegen eines zweiten Laufs und des Harvest doppelt so lange auf Takte wartet wie geschätzt, endet erfolgreich und nicht mit `runtime_exceeded`; Frist höchstens 4 × `max_seconds` |
+| Leitung | ein Lesevorgang an einem Host ohne Abstand wartet nicht auf die Schleife des Aufsehers (die fragt alle ≤ 0,5 s, M5-37 §6): `go` kommt in derselben Runde wie `pace` |
 | Kacheln (PR 2) | `policy_from_registry` gruppiert, Host mit Zeile trotzdem je Host; `tile.py` zweite Szene mit zwei Hosts auf einer Adresse ohne Verklemmung (Frist); Verklemmungstest `read_slots` gegenläufig |
 | Fangwerte | keine Adresse, kein `addr:`, keine Datei in Log und Fehlertext (`test_log_canaries.py`) |
 | Grenzen | `test_module_boundaries.py`, `lint-imports` (Kind ohne `psycopg`, `processing` ohne `gateway`) |
@@ -319,6 +355,19 @@ Erwartet: `auftraege.txt` mit einem Absatz je Host (Hostnamen der vollen Einträ
 1. PR 1 Aufträge (§2.1–§2.4, §2.7), PR 2 Adresse der Anzeige-Aufträge und Kachelroute (§2.5, §2.6) **(Empfehlung)**
 2. PR 1 nur die Mechanik (Leitung, Aufseher, Zählen) für alle Kinder; PR 2 Schätzung, Adresse und Kachelroute
 
+**F9 — Abstand für `data.geo.admin.ch` und `data.bev.gv.at` in `hosts.yaml`?** (neu, Fassung 2; Herkunft und Rechnung §3a. Änderung an `hosts.yaml` nur mit Ottos OK; Otto fragt ggf. bei swisstopo/BEV nach)
+1. `data.geo.admin.ch` 0,25 s (der Wert aus `adr/0032` F4 für Dateien der FSDI), `data.bev.gv.at` 0,5 s; Verbindungen bleiben 6, `timeout_s` von BEV bleibt 30. Umsetzung in PR 1 mit geändertem `reason`. Antworten swisstopo oder BEV mit einer Zahl, gilt deren Zahl. 400 km² swissALTI3D: +5–11 min, BEV: +3,5–7 min **(Empfehlung)**
+2. Beide 0,2 s: swissALTI3D 400 km² +4–9 min; der Pyramidenbau nimmt dann `max(hosts.yaml, 0,25 s)`, damit F4 hält
+3. Bei 1 s bleiben, bis swisstopo und BEV antworten; Läufe dauern so lange wie in §3 (400 km² swissALTI3D 20–45 min), scheitern aber nicht (§2.4)
+4. Eigener Abstand für Dateien (`file_interval_s`, z. B. 0,25 s) neben 1 s für die API desselben Hosts: Harvest bleibt bei 1 s; braucht ein zweites Feld in `hosts.yaml`, im Lader und in jeder Politik
+
+## 7a. Antworten Otto (17.12.2026)
+
+- **F1–F8 = 1**, jeweils die Empfehlung: Takt je Lesevorgang über die Leitung (F1); warten, solange die Laufzeit reicht, sonst `source_timeout` (F2); Schätzung mit Takt, sichtbar nur in der vorhandenen Dauer (F3); Fehlversuche aus der curl-Meldung (F4); Anzeige-Aufträge: strengere Grenze in PR 1, Adresse und `Crawl-delay` in PR 2 (F5); Kachelroute gruppiert mit Reihenfolge der Plätze, kein Abstand (F6); `timeout_s` je Lesevorgang für Läufe (F7); Schnitt PR 1 Aufträge, PR 2 Adresse und Kacheln (F8).
+- **Auflage zu F3:** Die Schätzung muss den Takt so oder so einrechnen, damit kein Lauf an `runtime_exceeded` scheitert. Dazu die Präzisierung in §2.4 (Frist wächst um Wartezeit über dem geschätzten Anteil, höchstens 4 × `max_seconds`).
+- **Nachfrage zur Herkunft der Abstände:** beantwortet in §3a (eigene Vorsicht). Der Vorschlag neuer Werte ist F9, **offen**. Änderung an `hosts.yaml` nur mit Ottos OK.
+- **Bau erst nach dem Merge von M6-30 PR 2** (unverändert).
+
 ## 8. Folgen (nicht in dieser Aufgabe)
 
 | Punkt | Wofür |
@@ -332,6 +381,8 @@ Erwartet: `auftraege.txt` mit einem Absatz je Host (Hostnamen der vollen Einträ
 
 | Dokument | Änderung | PR |
 |---|---|---|
+| `backend/catalog/hosts.yaml` | nur nach F9: `interval_s` und `reason` von `data.geo.admin.ch` und `data.bev.gv.at` | PR 1 |
+| `docs/adr/0032` §8.2 | nur nach F9 = 1: Nachtrag, dass F4 (0,25 s) über `hosts.yaml` wieder für den Bau gilt | PR 1 |
 | `deploy/proxy/about/crawler.html` | Satz zu den Aufträgen: Datendateien für Ausschnitt und Berechnung halten die Verbindungen und den Abstand der Tabelle, über alle Instanzen; `data-from="jobs.connections"` entfällt bzw. zeigt auf die Tabelle | PR 1 |
 | `docs/plans/m6/m6-11-ausgehende-ip.md` §9 | Zeilen „Takt je Adresse …“ und „Lesen der Datendateien in Aufträgen …“: gebaut mit M6-26 | PR 1, PR 2 |
 | `docs/plans/querschnitt/takt-je-adresse.md` §12 | QS-2 erledigt, Verklemmungstest aus dem Backlog gebaut | PR 2 |
@@ -344,8 +395,9 @@ Erwartet: `auftraege.txt` mit einem Absatz je Host (Hostnamen der vollen Einträ
 | Datum | Kurzfassung | Status | Dokumente |
 |---|---|---|---|
 | 2026-12-17 | M6-26 Plan: Läufe und Exporte des `worker` lesen heute ohne Platz, Abstand und Unterbrecher; Vorschlag Takt je Lesevorgang über die Leitung zum Aufseher mit Grenzen aus `hosts.yaml` für alle Kinder, Fehlversuche unter `out:failed` ohne Bremse, Schätzung mit Takt; Kachelroute gruppiert (heute wirkungslos) mit Reihenfolge der Plätze; Bau nach M6-30 PR 2; Fragen F1–F8 | Vorschlag, Antworten offen | dieser Plan |
+| 2026-12-17 | M6-26 Antworten Otto zu #567: F1–F8 = 1; Auflage zu F3: kein Lauf scheitert am Takt (Frist wächst um Wartezeit über der Schätzung, höchstens 4 × `max_seconds`); Herkunft der Abstände in `hosts.yaml` geklärt (§3a: eigene Vorsicht, FSDI 1 s aus dem Blättern der STAC-API in M5-08, BEV „wie die FSDI“ in M5-09); neue Frage F9 (FSDI 0,25 s wie `adr/0032` F4, BEV 0,5 s); Bau erst nach M6-30 PR 2 | F1–F8 fest, F9 offen | dieser Plan |
 
-## 11. Prüfungen in der Sitzung (Fassung 1)
+## 11. Prüfungen in der Sitzung
 
 Nur Doku geändert; nacheinander:
 
@@ -355,5 +407,7 @@ Nur Doku geändert; nacheinander:
 | Auswertung des Blocks gegen diese CSV, mit `hosts.yaml` des Repos statt des Images | Exit 0; Abstand 1 s für `data.geo.admin.ch`, 0 für S3; kein AOI, keine Kennung in der Ausgabe |
 | `ruff check --select F,E9` über die Auswertung | ohne Befund |
 | `pytest backend/tests/test_plans_layout.py backend/tests/test_decision_log_format.py backend/tests/test_local_check_script.py` | 111 passed |
+
+Fassung 2: nur Doku; dieselben drei Testdateien erneut: 111 passed.
 
 Kein Code geändert: kein `ruff check backend`, keine Importregeln, keine Modultests. Docker und PowerShell 5.1 gibt es in der Sitzung nicht; der Block läuft erst bei Otto.
