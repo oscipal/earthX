@@ -189,14 +189,26 @@ Eintrag (heute `map` und `vector`) und nehmen je Eintrag und Lauf einen (F1). Be
 sichtbare Block, der kein WMS ist, sonst ein sichtbarer, sonst der erste der Arten `map`, `raster`, `table`, `vector`; der
 andere wird mit seiner Prüfung (und dem Look eines Raster-Blocks) gelöscht, von den Prüfungen eines Eintrags bleibt die des
 Blocks, der bleibt, sonst die letzte. Danach stehen die Schlüssel, der Trigger und der Fremdschlüssel von 057 wieder. Die
-nächste Ernte baut den zweiten Block neu, die Dateien im Objektspeicher laufen nach 30 Tagen aus. Den Rückweg von 057
-(`down/057`) erst danach.
+nächste Ernte baut den zweiten Block neu, die Dateien im Objektspeicher laufen nach 30 Tagen aus. Zuerst gehen die Images auf den Stand von A23 zurück (der Code von A23b kennt den schmalen Schlüssel
+nicht mehr und scheiterte an einem zweiten Block), dann läuft `down/058`; den Rückweg von 057 (`down/057`) erst danach.
+Hat der bleibende Block keine Prüfung, bleibt die letzte Prüfung des gelöschten stehen (Art ungleich Block); das Image von
+A23 schreibt sie bei der nächsten Prüfung um.
 
 **Ausrollen (Otto).** Nach dem Merge `docker compose up -d --build` und `docker compose --profile harvest build`; **nicht
 während eines Harvest mergen**. Ein Image von vor A23 schriebe mit `ON CONFLICT (dataset_id)` und fände keinen Schlüssel;
 wer den Stand prüft: `docker compose --profile harvest images`. Danach kann A4b PR 2 auch Einträge mit Bild-Block füllen:
 Die Läufe planen den Vektor-Dienst für jeden Eintrag ohne Vektor-Block, ein Eintrag bekommt aber je Lauf nur einen Block,
 die Zahl der Einträge mit zwei Blöcken wächst also langsam (`per_run` je Profil).
+
+**Offene Frage F5 an Otto (Gleichstand im Rückweg).** F3 nennt für den Rückweg die Reihenfolge `map`, `raster`, `table`,
+`vector`. Sind zwei sichtbare Nicht-WMS-Blöcke da, etwa `map_wmts` und `vector` (mit A4b PR 2 möglich), bleibt das Bild und
+der Vektor geht; das ist das Gegenteil von F2 (Daten vor Bild). Optionen: 1. Rückweg wie F3 (die Reihenfolge ist gebaut);
+2. bei Gleichstand Daten vor Bild (`vector`, `raster`, `table`, `map`). **Empfehlung: 2**, einheitlich mit F2; die Änderung
+ist eine Zeile in `down/058`. Ohne Antwort bleibt es bei 1.
+
+**Zu F1 im Lauf.** Ein Eintrag bekommt je Lauf einen neuen Block in der Planung (Schritt der Warteschlange) und einen
+geprüften Block in der Prüfung (`due_blocks`); beide können im selben Lauf verschiedene Arten desselben Eintrags treffen.
+Ein Schlüsselkonflikt entsteht nicht (Stapel und Freigabedatei nehmen nur bestandene Prüfungen der Prüfung).
 
 **Prüflauf `a23b-bloecke`.** Der Block liest nur, wie `a23-bloecke`. Er schreibt, je nachdem ob Migration 058 in der
 lokalen Datenbank steht, `…-vor-migration.csv` oder `…-nach-migration.csv`, und vergleicht `bloecke-*` beider Läufe.
@@ -226,6 +238,7 @@ $queries = [ordered]@{
     'arten-je-eintrag' = "SELECT arts, count(*) AS entries FROM (SELECT string_agg(art, '+' ORDER BY art) AS arts FROM public.earthx_listed_display GROUP BY dataset_id) t GROUP BY 1 ORDER BY 1"
     'fehlpaare'        = "SELECT d.kind, split_part(c.profile, '-', 1) AS profile_art, count(*) AS blocks FROM public.earthx_listed_display d JOIN public.earthx_display_check c ON c.dataset_id = d.dataset_id AND c.art = d.art GROUP BY 1, 2 ORDER BY 1, 2"
     'pruefungen'       = "SELECT c.art, c.outcome, count(*) AS checks FROM public.earthx_display_check c GROUP BY 1, 2 ORDER BY 1, 2"
+    'zwei-pruefungen'  = "SELECT count(*) FILTER (WHERE n >= 2) AS entries_with_two_checks, count(*) AS entries_with_checks FROM (SELECT dataset_id, count(*) AS n FROM public.earthx_display_check GROUP BY 1) t"
     'raster-looks'     = "SELECT count(*) AS looks, count(*) FILTER (WHERE d.dataset_id IS NULL) AS without_raster_block FROM public.earthx_display_raster r LEFT JOIN public.earthx_listed_display d ON d.dataset_id = r.dataset_id AND d.art = 'raster'"
 }
 foreach ($name in $queries.Keys) {
@@ -249,8 +262,8 @@ if ((Test-Path -LiteralPath $before) -and (Test-Path -LiteralPath $after)) {
 
 Erwartet:
 
-- Vor der Migration: `zwei-bloecke` zeigt 0 Einträge mit zwei Blöcken, `arten-je-eintrag` nur einzelne Arten; `pruefungen`
-  hat je Eintrag höchstens eine Zeile. `raster-looks`: `without_raster_block` ist 0.
+- Vor der Migration: `zwei-bloecke` zeigt 0 Einträge mit zwei Blöcken, `arten-je-eintrag` nur einzelne Arten; `zwei-pruefungen`
+  zeigt 0 Einträge mit zwei Prüfungen. `raster-looks`: `without_raster_block` ist 0.
 - Nach der Migration, vor dem nächsten Harvest: `bloecke-nach-migration.csv` gleich `bloecke-vor-migration.csv` (nichts
   wurde angefasst), `zwei-bloecke` weiter 0.
 - Nach dem nächsten Harvest: `entries_with_two_blocks` wächst; `arten-je-eintrag` nennt `map+vector`. Je Lauf entsteht

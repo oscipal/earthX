@@ -203,7 +203,7 @@ alte Images laufen weiter, der Rückweg verliert nichts. Zwei Blöcke je Eintrag
 `earthx_display_check_art` samt Funktion entfallen; `earthx_display_raster` bekommt die Spalte `art` (immer `raster`) und
 den Fremdschlüssel `(dataset_id, art)` auf den Raster-Block (`NOT VALID`). Ein Eintrag kann je Art einen Block und eine
 Prüfung haben. Kein Image von vor A23 darf mehr laufen (es schriebe mit `ON CONFLICT (dataset_id)` und fände keinen
-Schlüssel; Otto baute alle Images nach dem Merge von A23 neu). Der Rückweg (von Hand, `psql -1 -f`) behält je Eintrag einen
+Schlüssel; Otto baute alle Images nach dem Merge von A23 neu). Der Rückweg (von Hand, `psql -1 -f`, erst nachdem die Images auf den Stand von A23 zurück sind) behält je Eintrag einen
 Block und eine Prüfung (F3: der sichtbare Block, der kein WMS ist) und löscht den zweiten; er verliert deshalb Daten, die
 die nächste Ernte neu baut.
 
