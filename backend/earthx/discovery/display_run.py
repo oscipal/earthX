@@ -692,7 +692,7 @@ def run_display(
                                   for h in remembered)
         refused: dict[str, str] = {}
         listed = read_rows(conn)
-        asyncio.run(_plan_addresses(plans, queue_hosts(listed, blocked_hosts), open_gateway, hosts))
+        asyncio.run(_plan_addresses(plans, queue_hosts(listed, blocked_hosts, profiles), open_gateway, hosts))
         queue = build_display_queue(listed, profiles=profiles, terms=terms, rules=rules, blocked=blocked,
                                     steering=steering, probes=frozenset(PROBES), now=started, host_intervals=intervals,
                                     robots_known=known, address_of=plans.groups())
@@ -832,7 +832,8 @@ def run_display(
             deep = {i: c.deep or c.verdict for i, c in deep_checks.items()}
             deep.update({row.dataset_id: Verdict("unchecked", "not_checked") for row, _ in sample
                          if row.dataset_id not in deep})
-            mark_deep(conn, {i: v.outcome if v.outcome != "noted" else "unchecked" for i, v in deep.items()})
+            mark_deep(conn, {(i, by_id[i].art): v.outcome if v.outcome != "noted" else "unchecked" for i, v in deep.items()
+                             if i in by_id})
             run.deep = Counter((by_id[i].profile, v.outcome, v.reason) for i, v in deep.items() if i in by_id)
             run.deep_missed = Counter((by_id[i].host, by_id[i].profile, v.reason) for i, v in deep.items()
                                       if i in by_id and v.outcome != "passed")
@@ -852,7 +853,7 @@ def run_display(
                                      else "unchecked", "reason": deep[row.dataset_id].reason}}
                           for row, why in sample]
             stem = next_stem(approvals, day, used_stems(conn, day))
-            assign_batch(conn, [row.dataset_id for row in stack], stem)
+            assign_batch(conn, [(row.dataset_id, row.art) for row in stack], stem)
             approved = run.decision == "approved"
             document: dict[str, Any] = {
                 "created_on": day, "run": int(stem.rsplit("-", 1)[1]), "entries": len(stack),
