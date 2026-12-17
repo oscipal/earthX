@@ -2,7 +2,8 @@
 # Every host a full entry names (`source.endpoint`, `source.asset_hosts`) or a source of the harvest asks (`sources/`,
 # M5-19) has one entry here, and every entry here belongs to such a host. `connections`: requests or GDAL readers at
 # once; `interval_s`: the least time between the starts of two requests, left out where the source sets no rule. `api` and `tiler` share `connections` among their
-# instances (EARTHX_SOURCE_INSTANCES); tiles and search keep no interval (G3).
+# instances (EARTHX_SOURCE_INSTANCES); tiles and search keep no interval (G3). The jobs of the worker (runs, exports,
+# pyramids, copies) keep both in Postgres, with the harvest and every instance (M6-26).
 # `credential: <provider>` marks a key host of a provider of providers.yaml, the only hosts a user's key may go to
 # (adr/0034 §8.2); left out everywhere else.
 #
@@ -20,15 +21,17 @@ blocked: {}
 hosts:
   data.geo.admin.ch:
     connections: 6
-    interval_s: 1.0
-    reason: FSDI, fair use; swisstopo may throttle excessive use (adr/0023 §3.1, M5-08 plan §4.2)
+    # provisional, request to the provider open (M6-26 F9, Otto, 17.12.2026): the provider's number replaces it.
+    interval_s: 0.25
+    reason: FSDI, fair use; swisstopo may throttle excessive use (adr/0023 §3.1, M5-08 plan §4.2); 0.25 s as adr/0032 F4
   data.bev.gv.at:
     connections: 6
-    interval_s: 1.0
+    # provisional, request to the provider open (M6-26 F9, Otto, 17.12.2026): the provider's number replaces it.
+    interval_s: 0.5
     # The service feed took 13.8 s in the first live smoke over the registry (Otto, 28.11.2026), close to the default
     # of 15 s (M5-24 F8).
     timeout_s: 30
-    reason: BEV, one Apache server without a CDN for feeds and files; as the FSDI (M5-09 F3, plan §2.4)
+    reason: BEV, one Apache server without a CDN for feeds and files; twice the FSDI's spacing (M5-09 F3, M6-26 F9)
   earth-search.aws.element84.com:
     connections: 6
     reason: STAC API of Element 84, no published limit; the platform's default of adr/0005 §6

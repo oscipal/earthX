@@ -337,6 +337,7 @@ Für das Budget zählt bei Gittern statt der Zahl der Dateien die Zahl der Chunk
 
 - Der Bau läuft über `gateway`: 6 Verbindungen je Host, `User-Agent` der Plattform, Unterbrecher nach 3 Fehlern in Folge (der Job pausiert und versucht es später; Fehlerart wie `source_timeout`).
 - **Mindestabstand (F4, Otto 11.11.2026):** **0,25 s je Host**, also höchstens 4 Anfragen je Sekunde, einstellbar über `host_intervals` (M5-18) auch für den Bau. Grund sind die Fair-Use-Regeln der FSDI: swisstopo kann den Zugang bei übermäßiger Nutzung einschränken (`adr/0023` §3.1, Quelle dort: geo.admin.ch „change limits, fair use“). Das CDN vor den Dateien nimmt einen Teil der Last [A].
+  - **Nachtrag 17.12.2026 (M6-26 F9 = 1, vorläufig):** Seit M5-37 nimmt der Bau den Abstand aus `hosts.yaml`, dort stand für `data.geo.admin.ch` 1 s. Mit F9 steht dort 0,25 s, F4 gilt damit wieder für den Bau. Vorläufig, bis swisstopo antwortet (Anfrage Ottos offen); nennt der Anbieter eine Zahl, gilt seine.
 - Höchstens ein Bau je Host gleichzeitig.
 
 ### 8.3 Lizenz (B11)
