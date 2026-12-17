@@ -10,9 +10,9 @@
 # Lake Constance, shares the key, documentation of VG250 p. 5, 7). `area_km2`: the area the sum of a level must reach
 # within 1 % (plan §4.3).
 #
-# DE: the newest stand of VG250 (31.12.2025), its hash from the check a21-grenzen of 17.12.2026. The stands for 2019,
-# 2023 and 2024 (31.12.2018, 2022, 2023 after F15) come with the addresses of the archive of the BKG (F14, F20); 2008
-# and 1998 wait for A21e. The attribution is the wording of the terms of use of VG250 (F16 = 1, Otto 17.12.2026):
+# DE: only the newest stand of VG250 (31.12.2025), its hash from the check a21-grenzen of 17.12.2026. Older stands
+# (2019, 2023, 2024, 2008, 1998) wait for A21e (F14, F20). The attribution is the wording of the terms of use of VG250
+# with the hint that the data are changed (F16 = 1, F22, Otto 17.12.2026): the tiles are filtered and simplified.
 # `attribution_links` names the words a web page links.
 # CH rests until A21e (F17): layer and field names from the product information of swissBOUNDARIES3D (edition
 # 2027-01), not checked in the GeoPackage; no stand.
@@ -21,7 +21,7 @@ sources:
     country: DE
     name: BKG VG250 (Ebenen, Stichtag 31.12.)
     licence: dl-de-by-2.0
-    attribution: "© BKG ({year}) dl-de/by-2-0, Datenquellen: https://sgx.geodatenzentrum.de/web_public/gdz/datenquellen/datenquellen_vg_nuts.pdf"
+    attribution: "© BKG ({year}) dl-de/by-2-0 (Daten verändert), Datenquellen: https://sgx.geodatenzentrum.de/web_public/gdz/datenquellen/datenquellen_vg_nuts.pdf"
     attribution_links: {BKG: "https://www.bkg.bund.de", dl-de/by-2-0: "https://www.govdata.de/dl-de/by-2-0"}
     levels:
       state: {layer: vg250_lan, key_field: ARS, name_field: GEN, where: {GF: 4}, area_km2: 357588}

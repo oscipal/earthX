@@ -74,7 +74,8 @@ def test_the_file_of_the_registry_loads() -> None:
     assert all(level.where == {"GF": 4} for level in vg250.levels)
     assert {stand.stand for stand in vg250.stands} == {"2025-12-31"}
     assert vg250.stands[0].sha256 is not None
-    assert vg250.attribution_for("2025-12-31").startswith("© BKG (2025) dl-de/by-2-0, Datenquellen: https://")
+    # F16 = 1 with the hint of F22: the tiles are filtered and simplified.
+    assert vg250.attribution_for("2025-12-31").startswith("© BKG (2025) dl-de/by-2-0 (Daten verändert), Datenquellen: ")
     assert dict(vg250.attribution_links) == {"BKG": "https://www.bkg.bund.de",
                                              "dl-de/by-2-0": "https://www.govdata.de/dl-de/by-2-0"}
     assert by_id["ch-swissboundaries3d"].key_form == "bfs"
