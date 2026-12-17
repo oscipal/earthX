@@ -58,7 +58,7 @@ from earthx.catalog.registry import AoiMeasure, DatasetConfig, SearchFilter
 from earthx.catalog.search_filters import Condition, InvalidFilter, RangeCondition, conditions_key
 from earthx.gateway import GatewayError, Policy, ReadSlots, Resolver, host_of
 from earthx.readers import AssetRejected
-from earthx.readers.cog import AssetPath
+from earthx.readers.cog import AssetPath, source_address
 
 LOGGER = logging.getLogger("earthx.api.aoi_cloud_filter")
 
@@ -542,8 +542,9 @@ class AoiMeasurer:
             return ReadOutcome(None, retry=False)
         try:
             path = open_asset_ref(ref, self._policy, self._resolver)
-            with self._slots.slot(host_of(ref.href)), rasterio.Env(**self._options):
-                assert isinstance(path, AssetPath)  # a COG, as checked above
+            assert isinstance(path, AssetPath)  # a COG, as checked above
+            # The place of its address too, where the policy groups the host (Takt je Adresse §12).
+            with self._slots.slot(host_of(ref.href), source_address(path)), rasterio.Env(**self._options):
                 with _deadline(seconds):
                     return ReadOutcome(measure_aoi_clouds(path, self._aoi, self._classes), retry=False)
         except (ReadDeadlineExceeded, GatewayError, RasterioError, OSError):

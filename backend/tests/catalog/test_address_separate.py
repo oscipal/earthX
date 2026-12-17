@@ -11,6 +11,7 @@ from types import MappingProxyType, SimpleNamespace
 
 import pytest
 
+from earthx.api.dependencies import policy_from_registry
 from earthx.catalog.datasets import CATALOG_DIR, read_registry
 from earthx.catalog.entry_files import EntryFileError
 from earthx.catalog.hosts import (
@@ -21,7 +22,7 @@ from earthx.catalog.hosts import (
     load_host_limits,
 )
 from earthx.discovery import display_run, linkcheck, propose, registers
-from earthx.gateway.policy import Policy
+from earthx.gateway.policy import Policy, host_of
 from earthx.readers import mapimage
 
 BUCKET = "copernicus-dem-30m.s3.amazonaws.com"
@@ -197,17 +198,29 @@ def _policy_builders() -> dict[str, bool]:
 
 
 def test_exactly_the_policies_of_the_steps_with_listed_hosts_group() -> None:
-    """A function that builds a Policy and groups is one of these four; ``policy_from_registry`` and the catalogues
-    never do (§3.3 rule 1, M6-11 §3.1: found in the code, not listed by hand)."""
+    """A function that builds a Policy and groups is one of these five; the catalogues never do (§3.3 rule 1, M6-11
+    §3.1: found in the code, not listed by hand). ``policy_from_registry`` groups since M6-26 F6 = 1 (Otto,
+    17.12.2026), with ``address_separate`` from hosts.yaml, so that every host of a full entry stays apart
+    (:func:`test_the_tile_route_groups_and_keeps_every_host_of_a_full_entry_apart`)."""
     grouping = {name for name, grouped in _policy_builders().items() if grouped}
     assert grouping == {
+        "earthx.api.dependencies:policy_from_registry",
         "earthx.discovery.display_run:display_policy",
         "earthx.discovery.linkcheck:link_policy",
         "earthx.discovery.propose:file_policy",
         "earthx.readers.mapimage:map_image_policy",
     }
-    assert {"earthx.api.dependencies:policy_from_registry", "earthx.discovery.harvest:source_policy",
-            "earthx.discovery.registers:root_policy"} <= set(_policy_builders())
+    assert {"earthx.discovery.harvest:source_policy", "earthx.discovery.registers:root_policy"} <= set(_policy_builders())
+
+
+def test_the_tile_route_groups_and_keeps_every_host_of_a_full_entry_apart() -> None:
+    """M6-26 F6: the route groups, and today groups none, as every host a full entry reads has a line (§1.2)."""
+    registry = read_registry()
+    policy = policy_from_registry(registry)
+    assert policy.group_by_address is True
+    hosts = {host for config in registry for host in (host_of(config.source.endpoint), *config.source.asset_hosts)}
+    assert hosts and not [host for host in hosts if policy.groups_by_address(host)]
+    assert policy.interval_for("data.geo.admin.ch") == 0.0, "no spacing for tiles (G3)"
 
 
 def test_the_register_and_the_catalogues_read_hosts_with_a_line_and_do_not_group() -> None:
