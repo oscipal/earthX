@@ -495,6 +495,7 @@ Preise und Bedingungen der Anbieter sind aus der Sitzung **nicht geprüft**; Wer
 - **F3 = 1:** Startwerte wie §4. Das Ergebnis von `m6-29-verbindungen` passt sie in M6-30 an, nicht in diesem PR.
 - **F4 = 1:** 7 / 14 / 28 Tage (V6, gehört zu V5–V7 und wird mit ihnen neu bewertet).
 - **F5 = 1:** Notbehelf `REJECT` von Hand in `DOCKER-USER` (`docs/betrieb.md` §16), bis M6-31 gebaut ist.
+  *Nachtrag (M6-31, [#555](https://github.com/oscipal/earthX/pull/555)):* V8 ist gebaut; `docs/betrieb.md` §16 nimmt statt des Notbehelfs `earthx-harvest stop` und `earthx-block add`.
 - **F6 = 1:** Regel in Ottos Mail-App.
 - **F7 = 1:** Vorlage auf Englisch im Handbuch (§16).
 - **F8 = 1:** Zweite Meldung in 90 Tagen: R1, bis V2–V4 gebaut und gemessen sind; dritte: R3 oder R4.

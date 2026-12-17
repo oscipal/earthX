@@ -83,7 +83,8 @@ async def _running(rules=OFF, blocked=frozenset({"blocked.example.org"})) -> Asy
 
 
 @pytest.fixture
-async def client(catalogue: None) -> AsyncIterator[httpx.AsyncClient]:
+async def client(catalogue: None, wms_switch) -> AsyncIterator[httpx.AsyncClient]:
+    wms_switch(True)
     async with _running() as http:
         yield http
 
@@ -305,3 +306,19 @@ async def test_the_area_reaches_neither_a_url_nor_a_log(client, access_log_lines
     everything = "\n".join(record.getMessage() + json.dumps(getattr(record, "__dict__", {}), default=str) for record in caplog.records)
     for secret in (_EXACT_LON, _EXACT_LAT, token, "city", "borrowed", "maps.example.org"):
         assert secret not in everything
+
+
+async def test_while_wms_is_off_no_search_names_a_wms(catalogue, wms_switch):
+    """A20: the hits of ``display`` hold no WMS and say nothing of one; a kind that no longer has a hit is no error."""
+    wms_switch(False)
+    async with _running(rules=replace(OFF, show_wms=False)) as http:
+        for kinds in (["wms"], ["map"]):
+            response = await http.post("/stac/collections", json={"display": kinds, "intersects": MUNICH})
+            assert response.status_code == 200, response.text
+            assert response.json()["collections"] == [] and response.json()["numberMatched"] == 0
+            assert "map_wms" not in response.text
+        listing = await http.post("/stac/collections", json={"limit": 100})
+        assert "map_wms" not in listing.text and "maps.example.org" not in listing.text
+        one = await http.get("/stac/collections/city")
+        assert one.status_code == 200 and "earthx:display" not in one.json()
+        assert (await http.get("/catalogue/display")).json() == {"wms": False}

@@ -54,7 +54,7 @@ from earthx.catalog.registry import ConfigError
 from earthx.catalog.sources import SourceConfig, SourceProtocol, read_sources
 from earthx.discovery.harvest import source_policy
 from earthx.discovery.links import is_start_page, url_parts
-from earthx.discovery.source_gateway import open_source_gateway
+from earthx.discovery.source_gateway import open_source_gateway, stoppable
 from earthx.gateway import (
     AddressBusy,
     AddressRejected,
@@ -971,6 +971,7 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+@stoppable
 def main(argv: list[str] | None = None) -> int:
     args = _parse_args(sys.argv[1:] if argv is None else argv)
     configure_logging()

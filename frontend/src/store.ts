@@ -1603,7 +1603,8 @@ function showSearchResults(set: SetState, get: GetState, ctx: SearchContext, kee
 }
 
 // Whether a search asks for WMS (A12e, F6): the tile "WMS" or a single WMS is ticked.
-export const searchesWms = (s: Pick<AppState, 'mapImagesPicked' | 'wmsPickedIds'>): boolean => s.mapImagesPicked || s.wmsPickedIds.length > 0;
+export const searchesWms = (s: Pick<AppState, 'wmsEnabled' | 'mapImagesPicked' | 'wmsPickedIds'>): boolean =>
+  s.wmsEnabled && (s.mapImagesPicked || s.wmsPickedIds.length > 0);
 
 // A new set of ticked datasets (M4-29): the results of the last search go, the
 // active dataset stays if it is still ticked, pinned layers are untouched.
@@ -2083,6 +2084,9 @@ export interface AppState {
   // "WMS" is in "Search and area" (A12b, F1): from the start; "Remove" in the Data catalogue takes it out, "Add" brings it back. Per browser.
   mapImagesAdded: boolean;
   // "WMS" in "Search and area" is ticked (A12b): a search then asks for the map images of the area, beside the datasets.
+  // Whether WMS is shown at all (A20): the backend's switch `show_wms`. Off until the backend says so, and off where it does not answer: the group, the tile
+  // and the section of "WMS" are then not drawn. What is saved of them (`mapImagesAdded`, `wmsAdded`) stays as it is.
+  wmsEnabled: boolean;
   mapImagesPicked: boolean;
   // What the last search found of them, the rows chosen in the list, and whether the user opened the section "WMS" (it is open too where
   // no dataset has results to show).
@@ -2486,6 +2490,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   multiSelect: false,
   lastPickedDatasetId: null,
   mapImagesAdded: loadMapImagesAdded(),
+  wmsEnabled: false,
   mapImagesPicked: false,
   mapImages: NO_MAP_IMAGES,
   selectedMapImageIds: [],
@@ -2541,17 +2546,19 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   loadDatasets: async () => {
     try {
-      const [collections, categories] = await Promise.all([
+      const [collections, categories, kinds] = await Promise.all([
         api.fetchCollections(),
         // Without the categories the first visit takes the datasets by title; the catalogue says what failed.
         api.fetchCatalogueCategories().catch(() => [] as CatalogueCategory[]),
+        // Without an answer WMS stays off (A20).
+        api.fetchDisplayKinds().catch(() => ({ wms: false })),
       ]);
       const datasets = datasetsFrom(collections);
       // The saved list as it is, or the first visit's (F3); the first visit is not saved, so that it follows the registry
       // until the user adds or removes a dataset.
       const saved = loadAddedDatasets();
       const addedDatasetIds = saved === null ? firstVisitDatasets(datasets, categories) : knownDatasets(saved, datasets);
-      set({ datasets, catalogueCategories: categories, addedDatasetIds, selectedDatasetIds: [], lastPickedDatasetId: null, datasetId: null });
+      set({ datasets, catalogueCategories: categories, wmsEnabled: kinds.wms, addedDatasetIds, selectedDatasetIds: [], lastPickedDatasetId: null, datasetId: null });
     } catch (e) {
       set({ error: `Backend not reachable: ${(e as Error).message}` });
     }

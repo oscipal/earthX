@@ -24,11 +24,13 @@ __all__ = [
     "apply_display_licences",
     "apply_search_extents",
     "grant_of_ref",
+    "listed_display",
 ]
 
 #: ``earthx:display`` of a listed entry, as a fragment of a query over ``earthx_listed_entry e``: what a map needs to
 #: name and place the layer, only for a visible block. The address, the layer and the files stay with the server (B8).
-LISTED_DISPLAY = """
+#: ``{wms}`` is empty, or leaves out the WMS block while ``show_wms`` is off (A20).
+_LISTED_DISPLAY = """
     coalesce((SELECT jsonb_build_object('earthx:display', jsonb_strip_nulls(jsonb_build_object(
                   'kind', d.kind,
                   'tier', d.tier,
@@ -41,8 +43,17 @@ LISTED_DISPLAY = """
                   'min_zoom', d.min_zoom,
                   'max_zoom', d.max_zoom)))
               FROM public.earthx_listed_display d
-              WHERE d.dataset_id = e.dataset_id AND d.state = 'display_visible'), jsonb_build_object())
+              WHERE d.dataset_id = e.dataset_id AND d.state = 'display_visible'{wms}), jsonb_build_object())
 """
+
+#: The fragment with every kind of block.
+LISTED_DISPLAY = _LISTED_DISPLAY.format(wms="")
+
+
+def listed_display(*, wms: bool) -> str:
+    """:data:`LISTED_DISPLAY`, without the block of a WMS where ``wms`` is false (``show_wms`` of ``display_rules.yaml``,
+    A20): the entry stays as it was before A1."""
+    return _LISTED_DISPLAY.format(wms="" if wms else " AND d.kind <> 'map_wms'")
 
 #: Hidden by the licence alone: the reasons this step sets and takes back. Any other reason stays until A2 lifts it.
 _LICENCE_REASONS = ("licence", "licence_switch")

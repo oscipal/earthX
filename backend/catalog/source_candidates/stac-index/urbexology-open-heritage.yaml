@@ -1,0 +1,24 @@
+# A STAC catalogue a register lists (M5-21, docs/plans/m5/m5-21-neue-quellen.md §3.4), written by `discovery
+# registers`. A proposal, never a source: a file under sources/ is Otto's release. Otto sets `decision` to accepted
+# or rejected (with `reason`); the step keeps it and renews only what the register and the root say.
+registered_as: stac-index.urbexology-open-heritage
+title: Urbexology Architectural & Industrial Heritage Catalog
+summary: Open CC-BY-4.0 architectural heritage taxonomy, OpenStreetMap tag mappings, and publicly documented UNESCO industrial
+  heritage, state park, and memorial footprints in GeoJSON, GPX 1.1, and KML 2.2 formats. Designed for GIS analysts, historians,
+  and QGIS research. Browse the interactive satellite timeline map on [Urbexology](https://urbexology.com/datasets/index.html).
+url: https://urbexology.com/stac/catalog.json
+host: urbexology.com
+kind: static
+access: public
+index_updated: '2026-12-07T19:13:33.542Z'
+known_as: null
+check:
+  result: passed
+  checked_on: 2026-12-17
+  stac_version: 1.0.0
+  conformance: []
+  capabilities: null
+  search_methods: []
+  root_type: Catalog
+  children: 1
+decision: pending

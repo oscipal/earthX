@@ -24,7 +24,11 @@
 # merges with a merge commit only when all are green. After an error before the pull request a draft "(failed)" holds
 # the files of the run; nothing is merged. Without the App (client ID in compose.env, key S8) no run starts.
 #
-# Exit 0: done (also with nothing new); 1: failed; 2: wrong arguments; 4: a lock stayed held.
+# Immediate stop (M6-31, docs/betrieb.md §16): while /var/lib/earthx/stopp/harvest is there (`earthx-harvest stop`), the
+# run starts no step. It looks after the locks and before and after every step; a step the stop ended exits with 76.
+# The run then commits and pushes nothing, drops the half files of its steps in the clone and ends with GESTOPPT.
+#
+# Exit 0: done (also with nothing new); 1: failed; 2: wrong arguments; 4: a lock stayed held; 5: stopped.
 set -euo pipefail
 # The trap on ERR also in functions, so an unexpected error names its line (ERR_LINE).
 set -o errtrace
@@ -47,6 +51,9 @@ LOCK=${EARTHX_LOCK:-/run/lock/earthx.lock}
 LOCK_WAIT=${EARTHX_HARVEST_LOCK_WAIT:-7200}
 # The exit code of `harvest` for a pause on purpose (EXIT_PAUSED in backend/earthx/discovery/harvest.py): a success.
 PAUSE_CODE=75
+# The exit code of a step the stop ended (EXIT_STOPPED in backend/earthx/discovery/source_gateway.py), and the file.
+STOPPED_CODE=76
+STOP_FILE=${EARTHX_HARVEST_STOP:-/var/lib/earthx/stopp/harvest}
 # The author of the commits of a run: no person, no address of ours, no identifier of the App.
 GIT_NAME="EarthX harvest run"
 GIT_EMAIL=harvest-run@earthx.invalid
@@ -94,6 +101,9 @@ ERR_LINE=""
 # own: a run is going on (no heartbeat, that run sends its own); shared: a deploy or reboot held the shared lock.
 BUSY=""
 STOPPED=0
+# 1 once the immediate stop ended the run (exit 5); 1 while finish runs.
+HALTED=0
+FINISHING=0
 # The Git path: the client ID of the App, owner/name of the repository, the login of the App, the token and its age,
 # the answers of the API (in a private folder, never logged), the pull request and the commit it was opened with.
 APP_CLIENT=""
@@ -141,18 +151,35 @@ busy() {
   exit 4
 }
 
+# halt_if_stopped: ends the run with exit 5 while the stop is set (any entry at its path, a dangling link too); not
+# once the run is ending (finish), whose own steps touch no source.
+halt_if_stopped() {
+  if [ "$FINISHING" -eq 0 ] && { [ -e "$STOP_FILE" ] || [ -L "$STOP_FILE" ]; }; then
+    HALTED=1
+    exit 5
+  fi
+}
+
 # step LABEL CAPTURE CMD...: runs CMD with its output into the log of the run (and into CAPTURE, if not empty), keeps
-# it for `reason`, and sets CODE to its exit code. Only exit codes decide whether a step failed.
+# it for `reason`, and sets CODE to its exit code. Only exit codes decide whether a step failed. No step starts while
+# the stop is set; one the stop ended (exit 76), or one after which it is set, ends the run as stopped.
 step() {
   local label=$1 capture=$2
   shift 2
+  halt_if_stopped
   printf '== %s\n' "$label" >>"$LOG"
   if "$@" >"$LAST_OUTPUT" 2>&1; then CODE=0; else CODE=$?; fi
   cat "$LAST_OUTPUT" >>"$LOG"
   if [ -n "$capture" ]; then cp "$LAST_OUTPUT" "$capture"; fi
+  if [ "$CODE" -eq "$STOPPED_CODE" ]; then
+    HALTED=1
+    exit 5
+  fi
+  halt_if_stopped
 }
 
-# lines CMD...: the standard output of CMD as its non-empty lines; returns the exit code of CMD.
+# lines CMD...: the standard output of CMD as its non-empty lines; returns the exit code of CMD. It runs in a command
+# substitution, where an exit ends only that: its callers look at the stop before and after.
 lines() {
   local out code
   printf '== %s\n' "$*" >>"$LOG"
@@ -421,12 +448,24 @@ finish() {
   local code=$? text
   trap - EXIT
   set +e
+  FINISHING=1
   # A trap on a signal runs inside the redirection of the step it interrupted: back to the journal.
   exec 1>&6 2>&7
   if [ "$code" -eq 0 ]; then
     # The mark of a finished run for harvest-prune.sh (M6-22): the newest folder with it is never removed.
     if [ -n "$RUN_DIR" ]; then : >"$RUN_DIR/fertig"; fi
     [ "$STARTED" -eq 0 ] || heartbeat ok
+  elif [ "$code" -eq 5 ] && [ "$HALTED" -eq 1 ]; then
+    # F2 = 1 (M6-31): no commit, no push, no pull request; the half files of the steps go, the next run makes them anew.
+    MESSAGE="GESTOPPT: Sofortstopp gesetzt, Lauf in $STEP beendet (earthx-harvest status)."
+    if [ -n "$BRANCH" ] && [ "$PUSHED" -eq 0 ]; then
+      g reset -q --hard >>"$LOG" 2>&1
+      g clean -fdq -- backend/catalog docs/harvest >>"$LOG" 2>&1
+    fi
+    if [ -n "$RUN_DIR" ]; then
+      printf 'GESTOPPT in %s, Lauf %s\n' "$STEP" "$STAMP" >"$RUN_DIR/herzschlag.txt"
+      heartbeat fail --body "$RUN_DIR/herzschlag.txt"
+    fi
   elif [ "$code" -eq 4 ] && [ -n "$BUSY" ]; then
     MESSAGE="BELEGT: $ERROR"
     if [ "$BUSY" = shared ]; then
@@ -434,8 +473,8 @@ finish() {
       heartbeat fail --body "$RUN_DIR/herzschlag.txt"
     fi
   else
-    # An unexpected command that ended with 4 is an error, not a busy lock the unit would count as a success.
-    [ "$code" -ne 4 ] || code=1
+    # An unexpected command that ended with 4 or 5 is an error, not a busy lock or a stop the unit counts as a success.
+    if [ "$code" -eq 4 ] || [ "$code" -eq 5 ]; then code=1; fi
     text=${ERROR:-"unerwarteter Fehler in Zeile ${ERR_LINE:-?}"}
     [[ $text =~ ^[A-Za-z]+: ]] || text="$STEP: $text"
     MESSAGE="FEHLER in $text"
@@ -520,6 +559,7 @@ main() {
 
   # --- checks -----------------------------------------------------------------------------------------------------
   STEP=Pruefen
+  halt_if_stopped
   for tool in git docker flock earthx-heartbeat curl jq openssl; do
     command -v "$tool" >/dev/null || throw "Pruefen: $tool fehlt (setup.sh)."
   done
@@ -604,6 +644,7 @@ main() {
   if [ "$trial" -eq 1 ]; then SUMMARY+=(--trial); fi
 
   STEP=Ernten
+  halt_if_stopped
   out=$(lines dc run --rm --no-deps 'harvest-cycle' 'sources') || out=""
   [ -n "$out" ] || throw 'Ernten: keine freigegebene Quelle gefunden.'
   mapfile -t sources <<<"$out"
@@ -627,6 +668,7 @@ main() {
 
   STEP=Lizenzen
   # M5-21: a register of catalogues has no report, grants or candidates.
+  halt_if_stopped
   out=$(lines dc run --rm --no-deps 'harvest-cycle' 'sources' --listing) \
     || throw 'Lizenzen: Liste der Quellen mit gelisteten Eintraegen nicht lesbar.'
   if [ -n "$out" ]; then mapfile -t listing <<<"$out"; fi
@@ -729,6 +771,7 @@ main() {
   [ "$CODE" -eq 0 ] || throw "Laufdateien: Die Laufdateien lassen sich nicht schreiben.$(reason)"
 
   STEP=Git
+  halt_if_stopped
   commit "Grant licences to new publishers and add licence spellings, harvest run $day" backend/catalog/licenses
   commit "Add the approval files of the harvest run $day" backend/catalog/approvals
   commit "Add candidates for full entries, harvest run $day" backend/catalog/candidates

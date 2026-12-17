@@ -395,9 +395,11 @@ function DatasetPicker({ children }: { children: React.ReactNode }) {
     [allDatasets, addedDatasetIds],
   );
   // "WMS" stands before the datasets (while it is in "Search and area", F1), the single WMS after them (A12e), and "Add dataset" (Otto, 16.11.2026)
-  // last; each counts like a dataset on the pages.
-  const mapImagesAdded = useAppStore((s) => s.mapImagesAdded);
-  const wmsAdded = useAppStore((s) => s.wmsAdded);
+  // last; each counts like a dataset on the pages. Where WMS is off (A20) neither the tile nor a single WMS is drawn; what is saved of them stays.
+  const wmsEnabled = useAppStore((s) => s.wmsEnabled);
+  const mapImagesAdded = useAppStore((s) => s.mapImagesAdded && s.wmsEnabled);
+  const wmsAddedAll = useAppStore((s) => s.wmsAdded);
+  const wmsAdded = useMemo(() => (wmsEnabled ? wmsAddedAll : []), [wmsEnabled, wmsAddedAll]);
   const lead: Tile[] = mapImagesAdded ? [MAP_IMAGES] : [];
   const tiles: Tile[] = [...lead, ...datasets, ...wmsAdded.map((wms) => ({ wms })), ADD_DATASET];
   const placeOf = (id: string | null) => tiles.findIndex((tile) => typeof tile === 'object' && ('wms' in tile ? tile.wms.id : tile.id) === id);

@@ -32,7 +32,7 @@ beforeEach(() => {
   container.className = 'app';
   document.body.append(container);
   root = createRoot(container);
-  useAppStore.setState({ aoi: null, lastAoi: null, error: null });
+  useAppStore.setState({ aoi: null, lastAoi: null, error: null, wmsEnabled: true });
 });
 
 afterEach(() => {
@@ -754,6 +754,20 @@ describe('DatasetPicker: choosing datasets (M3-10)', () => {
   function searchButton(): HTMLButtonElement {
     return container.querySelector('.control-footer .btn.primary') as HTMLButtonElement;
   }
+
+  // A20: while WMS is off, neither the tile "WMS" nor a single WMS is drawn, whatever this browser saved of them.
+  it('draws no tile "WMS" and no single WMS while WMS is off, and keeps what is saved', () => {
+    setUp([]);
+    act(() => useAppStore.setState({ wmsEnabled: false, wmsAdded: [{ id: 'rivers', title: 'Rivers map' }], mapImagesPicked: true }));
+    expect(container.querySelector('.dataset-toggle.map-images')).toBeNull();
+    expect(container.querySelector('.dataset-toggle.wms-entry')).toBeNull();
+    expect(titles()).toEqual(['Optical imagery', 'Elevation model', 'Broken data']);
+    expect(container.textContent).not.toContain('WMS');
+    expect(useAppStore.getState()).toMatchObject({ mapImagesAdded: true, wmsAdded: [{ id: 'rivers', title: 'Rivers map' }] });
+    act(() => useAppStore.setState({ wmsEnabled: true }));
+    expect(container.querySelector('.dataset-toggle.map-images')).not.toBeNull();
+    expect(container.querySelector('.dataset-toggle.wms-entry')).not.toBeNull();
+  });
 
   it('lists every dataset as a toggle button, the picked ones pressed', () => {
     setUp(['optical']);

@@ -878,6 +878,34 @@ Plan A14: TIFF-Profil 1 736 Einträge, davon 1 117 Dateien bis 2 GB (zusammen 32
 - **Ruhen:** A11, A13c (WMTS), A9 und A14f (Zarr), bis Otto sie anfordert oder eine Zählung die Schwelle zeigt.
 - **Konkretisierung:** Die Richtung vom 03.12.2026 nannte Raster als Schwerpunkt und Vektoren als „auf denselben Stand“ ohne Reihenfolge; Otto hat sie am 05.12.2026 festgelegt (Zeile „Reihenfolge Raster vor Vektoren“ im Entscheidungslog).
 
+## 17. Nachtrag 2026-12-16: WMS aus dem Katalog und von der Website (A20)
+
+Wortlaut Otto, 16.12.2026: „Alles, was wir zu WMS gesammelt haben, bleibt, verschwindet aber komplett aus dem Katalog und der Website; echte Daten bekommen den Schwerpunkt.“ Der Nachtrag ändert nicht §3 (drei Wege), §7 (Lizenz) oder §8 (Freigabe nach festen Regeln) und nimmt §16.2 („WMS fertig“) nicht zurück: Er schaltet die Anzeige ab, nicht den Bestand.
+
+### 17.1 Ein Schalter
+
+`show_wms` in `backend/catalog/display_rules.yaml` (F1 = 1, Otto 16.12.2026), Stand `false`. Die Datei lesen `api` (einmal je Prozess, eine Änderung gilt ab dem nächsten Start) und der Harvest. Umkehrbar durch `true`, ohne neuen Import: Tabellen, Blöcke und deren Zustand bleiben unberührt, `catalog-load` rechnet nichts anders.
+
+### 17.2 Was bei „aus“ nicht mehr zu sehen ist
+
+| Ort | Wirkung |
+|---|---|
+| Collection Search mit `display` (`map`, `wms`) | kein WMS-Treffer; `numberMatched` zählt keinen; `wms` bleibt ein gültiger Name und liefert eine leere Seite |
+| Einträge (Suche, Data catalogue, `GET /stac/collections/{id}`) | `earthx:display` fehlt bei WMS; der Eintrag steht wie vor A1 da (Metadaten, „Source“) |
+| Kachel-, Legenden- und Info-Route | `404` wie für einen Block, der nicht da ist; keine Anfrage an den Anbieter |
+| `GET /catalogue/display` | `{"wms": false}`; die Oberfläche blendet Gruppe „WMS“, Kachel „WMS“, Marken, „Add“, „Show on map“, Klick und Download-Knopf der WMS-Ebenen aus (Frontend-PR). Eine Antwort, die fehlt oder fehlschlägt, gilt als „aus“. |
+| Vektoren, Raster, WMTS | unverändert |
+
+Die eine Regel `servable_blocks` (Python) und `servable_sql` (Suche) schließt WMS bei „aus“ gleichermaßen aus; der Test `test_while_wms_is_off_the_search_and_the_tile_route_serve_no_wms_and_agree` hält beide aneinander.
+
+### 17.3 Harvest pausiert (F2 = 1)
+
+Bei „aus“ fragt der Lauf `harvest-display` keinen WMS-Anbieter an: keine Probe neuer Einträge, keine Prüfung und Nachprüfung sichtbarer Blöcke (`due_blocks`), keine Nachprobe `GetFeatureInfo` (Schritt `info`, `--info-only` tut nichts). Der Zustand der Blöcke bleibt, wie er war; nichts wird versteckt oder gelöscht. Nach dem Einschalten holt die Rotation nach, was fällig ist (`recheck_days`, `max_per_host`, `budget_minutes`), in Teilen über mehrere Läufe, nicht auf einmal. Grund: Der Lauf vom 06.12.2026 hat den Großteil der Last bei den Anbietern gemacht.
+
+### 17.4 Bleibt
+
+Tabellen, Migrationen, Code, Prüfungen und Routen. Der Bestand („alles, was wir gesammelt haben“) und die Fixtures bleiben.
+
 ---
 
 ## Anhang A — Zählung auf Ottos Bestand

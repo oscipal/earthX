@@ -238,6 +238,7 @@ beforeEach(async () => {
       selectedDatasetIds: [],
       datasetId: null,
       catalogueOpen: false,
+      wmsEnabled: true,
       sections: [],
       dock: null,
       searching: false,
@@ -754,6 +755,41 @@ describe('a listed entry with a map image', () => {
     click(action('Rivers map'));
     expect(useAppStore.getState().layers).toHaveLength(1);
     expect(useAppStore.getState().layers[0].visible).toBe(true);
+  });
+});
+
+// A20: while WMS is off the catalogue lists its entries as before A1: no group "WMS", no "Add", no "Show on map" for a WMS.
+describe('the catalogue while WMS is off (A20)', () => {
+  const WMS = { kind: 'map_wms', tier: 'display', legend: true, bounds: [6, 47, 15, 55] };
+  const rivers = () => entry('Rivers map');
+
+  async function open(pool: Collection[]) {
+    vi.stubGlobal('fetch', backend(pool).fetchStub);
+    act(() => useAppStore.setState({ wmsEnabled: false, wmsAdded: [], wmsPickedIds: [], mapImagesAdded: true, mapImagesPicked: false, layers: [] }));
+    click(symbol());
+    await act(async () => {});
+  }
+
+  it('has no group "WMS", no row "WMS" and no word of it', async () => {
+    await open([...COLLECTIONS, listed('rivers', 'Rivers map', 'water')]);
+    expect(container.querySelector('section[aria-label="WMS"]')).toBeNull();
+    expect(groupNames()).not.toContain('WMS');
+    expect(container.querySelector('.catalogue-list')?.textContent).not.toContain('WMS');
+    expect([...rivers().querySelectorAll('.catalogue-action')].map((el) => el.textContent)).toEqual(['Source']);
+  });
+
+  it('gives a WMS that a backend still names neither "Add" nor "Show on map", and keeps its "Source"', async () => {
+    await open([...COLLECTIONS, listed('rivers', 'Rivers map', 'water', { 'earthx:display': WMS })]);
+    expect([...rivers().querySelectorAll('.catalogue-action')].map((el) => el.textContent)).toEqual(['Source']);
+    expect(container.querySelector('section[aria-label="WMS"]')).toBeNull();
+  });
+
+  it('brings group and actions back where the switch is on', async () => {
+    await open([...COLLECTIONS, listed('rivers', 'Rivers map', 'water', { 'earthx:display': WMS })]);
+    act(() => useAppStore.setState({ wmsEnabled: true }));
+    await act(async () => {});
+    expect(groupNames()[0]).toBe('WMS');
+    expect([...rivers().querySelectorAll('.catalogue-action')].map((el) => el.textContent)).toEqual(['Show on map', 'Source', 'Add']);
   });
 });
 

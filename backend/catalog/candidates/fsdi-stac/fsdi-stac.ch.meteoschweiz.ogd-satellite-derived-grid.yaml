@@ -1,0 +1,94 @@
+# A candidate for a full entry (M5-20 plan §14.1; adr/0031 §4.4, §8), written by `discovery propose` in a harvest run.
+# What was harvested, the proposed id and how the full entry takes over the listed row (`takeover`), the licence with
+# its decision by rules (F15 = 1) and the result of Verify. The fields under `onboarding` are for the onboarding of the
+# full entry. To take a candidate out, block its entry in backend/catalog/blocked.yaml; this file is never deleted.
+source_id: fsdi-stac
+source_key: ch.meteoschweiz.ogd-satellite-derived-grid
+listed_id: fsdi-stac.ch.meteoschweiz.ogd-satellite-derived-grid
+listed_state: published
+first_proposed: 2026-12-16
+proposed_id: ch.meteoschweiz.ogd-satellite-derived-grid
+takeover:
+  via: coll
+  key: coll:data.geo.admin.ch/ch.meteoschweiz.ogd-satellite-derived-grid
+harvested:
+  title: Spatial climate analyses - Radiation, clouds
+  description: Spatial climate analyses depict the geographic distribution and temporal
+    evolution of temperature, precipitation and other climate variables over the past
+    decades. They are derived from measurements at weather stations, satellites and
+    radar. The data is represented comprehensively on a grid, covering all of Switzerland
+    or the entire Alps, and this enables complex applications in hydrology, agronomy,
+    the energy sector and other disciplines.
+  publisher: Federal Office of Meteorology and Climatology MeteoSwiss
+  keywords:
+  - other
+  doi: null
+  licence_statements:
+  - CC-BY
+  bbox:
+  - 5.96
+  - 45.82
+  - 10.49
+  - 47.81
+  extent_basis: source
+  temporal:
+  - '2026-11-30T04:00:25.207891Z'
+  - '2026-12-16T04:00:21.052521Z'
+  source_url: https://data.geo.admin.ch/browser/index.html#/collections/ch.meteoschweiz.ogd-satellite-derived-grid
+  landing_url: https://data.geo.admin.ch/browser/index.html#/collections/ch.meteoschweiz.ogd-satellite-derived-grid
+  distributions: []
+licence:
+  license_ref:
+  - cc-by
+  license_rule: fsdi-stac/Federal Office of Meteorology and Climatology MeteoSwiss/cc-by
+  license:
+    spdx_id: null
+    name: Creative Commons Attribution (ohne Versionsangabe)
+    url: https://creativecommons.org/licenses/
+    commercial_use: true
+    distribution: true
+    derivatives: true
+    share_alike: false
+    attribution_required: true
+    tier: processing
+    attribution_modified: © Federal Office of Meteorology and Climatology MeteoSwiss
+      (modified)
+    attribution_unmodified: © Federal Office of Meteorology and Climatology MeteoSwiss
+    terms_url: null
+  legal_status: cleared
+  decided_by: rules
+  decided_on: 2026-12-16
+verify:
+  checked_on: 2026-12-16
+  files:
+  - href: https://data.geo.admin.ch/ch.meteoschweiz.ogd-satellite-derived-grid/202512-ch/ogd-satellite-derived-grid-last.msg.alb.d_ch02.lonlat_20251201000000_20251231000000.nc
+    outcome: passed
+    reason: ok
+    status: 206
+    media_type: application/x-netcdf
+    length: 3107614
+    accept_ranges: bytes
+    partial: true
+    cors: any
+    final_host: data.geo.admin.ch
+    format:
+      format: hdf5
+  - href: https://data.geo.admin.ch/ch.meteoschweiz.ogd-satellite-derived-grid/202601-ch/ogd-satellite-derived-grid-last.msg.alb.d_ch02.lonlat_20260101000000_20260131000000.nc
+    outcome: passed
+    reason: ok
+    status: 206
+    media_type: application/x-netcdf
+    length: 3107614
+    accept_ranges: bytes
+    partial: true
+    cors: any
+    final_host: data.geo.admin.ch
+    format:
+      format: hdf5
+  items: 3
+  account: none
+  data_region: null
+onboarding:
+  way: null
+  profile: null
+  notes: null

@@ -63,7 +63,7 @@ from earthx.discovery.harvest import source_policy
 from earthx.discovery.links import url_parts
 from earthx.discovery.probe import HEAD_BYTES, sniff
 from earthx.discovery.report import _full_members
-from earthx.discovery.source_gateway import open_source_gateway
+from earthx.discovery.source_gateway import open_source_gateway, stoppable
 from earthx.gateway import (
     AddressBusy,
     Gateway,
@@ -939,6 +939,7 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+@stoppable
 def main(argv: list[str] | None = None) -> int:
     args = _parse_args(sys.argv[1:] if argv is None else argv)
     configure_logging()

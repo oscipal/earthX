@@ -36,6 +36,8 @@ PROBE = DEPLOY / "backup" / "probe-bucket.sh"
 WATCH = DEPLOY / "monitoring" / "watch.sh"
 HEARTBEAT = DEPLOY / "monitoring" / "heartbeat.sh"
 HARVEST = DEPLOY / "harvest-cycle.sh"
+HARVEST_STOP = DEPLOY / "harvest-stop.sh"
+NETBLOCK = DEPLOY / "firewall" / "netblock.sh"
 AUTH_START = DEPLOY / "auth" / "start.sh"
 AUTH_DB = DEPLOY / "auth" / "db.sh"
 IDENTITY_DB = DEPLOY / "identity" / "db.sh"
@@ -43,7 +45,7 @@ PRUNE = DEPLOY / "harvest-prune.sh"
 DUMP_PRUNE = DEPLOY / "dump-prune.sh"
 SCRIPTS = [
     SETUP, DOCKER_USER, HW_EVENT, REBOOT, CHECK_SECRETS, RELEASE, SHIP, BACKUP, PG_STEPS, PROBE, WATCH, HEARTBEAT, HARVEST, PRUNE,
-    DUMP_PRUNE, AUTH_START, AUTH_DB, IDENTITY_DB,
+    DUMP_PRUNE, AUTH_START, AUTH_DB, IDENTITY_DB, HARVEST_STOP, NETBLOCK,
 ]  # fmt: skip
 
 
@@ -252,7 +254,9 @@ def _in_namespace(script: str, **env: str) -> subprocess.CompletedProcess[str]:
                               env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "SCRIPT": str(DOCKER_USER),
                                    "EARTHX_AUTH_SETTINGS": "/nonexistent", "EARTHX_AUTH_RESOLV": "/nonexistent",
                                    "EARTHX_AUTH_RESOLV_UPSTREAM": "/nonexistent",
-                                   "EARTHX_AUTH_STATUS": f"{status_dir}/status", **env})
+                                   "EARTHX_AUTH_STATUS": f"{status_dir}/status",
+                                   "EARTHX_BLOCKED_NETS": "/nonexistent",
+                                   "EARTHX_NETBLOCK_STATUS": f"{status_dir}/netblock", **env})
 
 
 DOCKERS_JUMP = "for t in iptables ip6tables; do $t -N DOCKER-USER; $t -A FORWARD -j DOCKER-USER; done; "
@@ -264,8 +268,9 @@ def test_docker_user_in_a_namespace_gives_the_same_chain_twice() -> None:
     assert run.returncode == 0, run.stderr
     first, second, egress_v6 = (part.strip().splitlines() for part in run.stdout.split("=="))
     assert first == second
-    assert first[1] == "-A DOCKER-USER -m conntrack --ctstate RELATED,ESTABLISHED -j RETURN"
-    assert first[2] == "-A DOCKER-USER -i br-earthx-kc -j EARTHX-AUTH", "Keycloak's network before the general rules"
+    assert first[1:3] == ["-A DOCKER-USER -i docker0 -j EARTHX-NETBLOCK", "-A DOCKER-USER -i br-+ -j EARTHX-NETBLOCK"]
+    assert first[3] == "-A DOCKER-USER -m conntrack --ctstate RELATED,ESTABLISHED -j RETURN"
+    assert first[4] == "-A DOCKER-USER -i br-earthx-kc -j EARTHX-AUTH", "Keycloak's network before the general rules"
     assert first[-1] == "-A DOCKER-USER -j DROP"
     assert "-A DOCKER-USER -i br-+ -j EARTHX-EGRESS" in first
     assert "-A DOCKER-USER -p tcp -m conntrack --ctorigdstport 443 -j RETURN" in first

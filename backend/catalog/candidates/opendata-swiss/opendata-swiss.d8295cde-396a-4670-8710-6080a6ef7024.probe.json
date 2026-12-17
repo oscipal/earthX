@@ -1,6 +1,6 @@
 {
  "collection": {
-  "description": "Elle est réalisée par modélisation au moyen d'une combinaison du modèle CHIMERE (basé sur les données provenant du cadastre des émissions romand) calé sur les mesures du ROPAG en interpolant par krigeage à l'échelle régionale, ainsi que du modèle SIRANE pour la dispersion des polluants à l'échelle des rues (au moyen des données du trafic routier et aérien). Ce travail a été réalisé en partenariat avec Atmo Auvergne-Rhône-Alpes. La valeur limite d'immission annuelle fixée par l'OPair est de 30 ug/m3. La mesure en continu de la qualité de l'air a commencé en 1973. Les immissions de NO2 sont évaluées depuis 2002 au moyen du réseau de capteurs passifs.",
+  "description": "Elle est réalisée par modélisation au moyen d'une combinaison du modèle CHIMERE (basé sur les données provenant du cadastre des émissions romand) calé sur les mesures du ROPAG en interpolant par krigeage à l'échelle régionale, ainsi que du modèle SIRANE pour la dispersion des polluants à l'échelle des rues (au moyen des données du trafic routier et aérien). Ce travail a été réalisé en partenariat avec Atmo Auvergne-Rhône-Alpes. La valeur limite d'immission annuelle fixée par l'OPair est de 30 ug/m³. La mesure en continu de la qualité de l'air a commencé en 1973. Les immissions de NO₂ sont évaluées depuis 2002 au moyen du réseau de capteurs passifs.",
   "earthx:access": {
    "account": "none",
    "account_provider": null,
@@ -100,13 +100,13 @@
   ],
   "stac_extensions": [],
   "stac_version": "1.0.0",
-  "title": "Pollution De L'Air - Immissions No2 2020",
+  "title": "Pollution de l'air - Immissions NO₂ 2020",
   "type": "Collection"
  },
  "items": [],
  "verify": {
   "account": "none",
-  "checked_on": "2026-11-27",
+  "checked_on": "2026-12-16",
   "data_region": null,
   "files": [
    {
@@ -120,6 +120,7 @@
       "bands": 1,
       "data_type": "float32",
       "epsg": 2056,
+      "geo_keys_read": true,
       "height": 2605,
       "nodata": "3.3999999521443642e+38",
       "overviews": 3,

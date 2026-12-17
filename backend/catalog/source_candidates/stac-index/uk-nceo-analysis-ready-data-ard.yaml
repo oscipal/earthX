@@ -11,5 +11,13 @@ kind: static
 access: public
 index_updated: '2022-08-18T12:23:01.252Z'
 known_as: null
-check: null
+check:
+  result: resting
+  checked_on: 2026-12-17
+  stac_version: null
+  conformance: []
+  capabilities: null
+  search_methods: []
+  root_type: null
+  children: null
 decision: pending

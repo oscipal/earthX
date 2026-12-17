@@ -5,7 +5,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { useAppStore } from './store';
+import { searchesWms, useAppStore } from './store';
 import type { Collection } from './types';
 
 const VIEWER = { group_by: ['datetime'], min_zoom: 0, max_zoom: 14, browse: 'preview_tiles' as const, quicklook_nodata_max: null, results_group_by: ['datetime'], overview: 'own' as const, overview_resampling: null, overview_substitute: null };
@@ -22,13 +22,15 @@ const CATEGORIES = [
   { id: 'other', title: 'Other' },
 ];
 
-function serve(collections: Collection[]) {
+function serve(collections: Collection[], display: Response | null = null) {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string) =>
       url === '/catalogue/categories'
         ? new Response(JSON.stringify({ categories: CATEGORIES }), { status: 200 })
-        : new Response(JSON.stringify({ collections }), { status: 200 }),
+        : url === '/catalogue/display'
+          ? (display ?? new Response(JSON.stringify({ wms: false }), { status: 200 }))
+          : new Response(JSON.stringify({ collections }), { status: 200 }),
     ),
   );
 }
@@ -43,6 +45,41 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
   localStorage.clear();
+});
+
+// A20: WMS is shown only where the backend says so; no answer, a failure or anything but `true` means off.
+describe('loadDatasets and the switch of WMS', () => {
+  const shown = () => useAppStore.getState().wmsEnabled;
+  beforeEach(() => useAppStore.setState({ wmsEnabled: false }));
+
+  it('takes the switch of the backend', async () => {
+    serve([collection('dem', 'elevation')], new Response('{"wms":true}', { status: 200 }));
+    await useAppStore.getState().loadDatasets();
+    expect(shown()).toBe(true);
+    serve([collection('dem', 'elevation')], new Response('{"wms":false}', { status: 200 }));
+    await useAppStore.getState().loadDatasets();
+    expect(shown()).toBe(false);
+  });
+
+  it.each([
+    ['a failure', new Response('{"detail":"down"}', { status: 503 })],
+    ['no boolean', new Response('{"wms":"true"}', { status: 200 })],
+    ['an empty answer', new Response('{}', { status: 200 })],
+    ['no JSON', new Response('x', { status: 200 })],
+  ])('leaves WMS off on %s, and still loads the datasets', async (_name, answer) => {
+    useAppStore.setState({ wmsEnabled: true });
+    serve([collection('dem', 'elevation')], answer);
+    await useAppStore.getState().loadDatasets();
+    expect(shown()).toBe(false);
+    expect(useAppStore.getState().datasets.map((d) => d.id)).toEqual(['dem']);
+  });
+
+  it('asks no WMS while it is off, even where the tile is ticked', () => {
+    useAppStore.setState({ wmsEnabled: false, mapImagesPicked: true, wmsPickedIds: ['rivers'] });
+    expect(searchesWms(useAppStore.getState())).toBe(false);
+    useAppStore.setState({ wmsEnabled: true });
+    expect(searchesWms(useAppStore.getState())).toBe(true);
+  });
 });
 
 describe('loadDatasets', () => {

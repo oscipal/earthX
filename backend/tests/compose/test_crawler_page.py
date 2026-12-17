@@ -157,10 +157,12 @@ def test_a_name_used_as_the_token_is_caught() -> None:
 
 def test_the_hosts_file_has_the_shape_the_template_reads() -> None:
     hosts = yaml.safe_load((BACKEND / "catalog" / "hosts.yaml").read_text(encoding="utf-8"))
-    assert sorted(hosts) == ["address_separate", "hosts"]
+    assert sorted(hosts) == ["address_separate", "blocked", "hosts"]
     assert hosts["hosts"] and all("connections" in limit for limit in hosts["hosts"].values())
-    # The page shows the table of hosts only; the list of hosts kept apart from their address is no business of it.
+    # The page shows the table of hosts only; the list of hosts kept apart from their address is no business of it,
+    # nor the list of blocked hosts (M6-31), whose operators asked us to stay away, not to be named.
     assert "address_separate" not in PAGE
+    assert "blocked" not in PAGE
 
 
 # --- numbers from the code --------------------------------------------------------------------------------------

@@ -61,6 +61,7 @@ async function run(browser, theme, size) {
     if (/^\/(src|@|node_modules|assets)/.test(url.pathname) || url.pathname === '/' || url.pathname.endsWith('.svg')) return route.continue();
     if (url.pathname.endsWith('/geocode')) return json({ results: [PLACE], attribution: 'Data © OpenStreetMap contributors', attribution_url: 'https://www.openstreetmap.org/copyright' });
     if (url.pathname.endsWith('/catalogue/categories')) return json({ categories: [{ id: 'water', title: 'Water' }] });
+    if (url.pathname.endsWith('/catalogue/display')) return json({ wms: true });
     if (url.pathname.endsWith('/catalogue/regions')) return json({ regions: [] });
     if (url.pathname.endsWith('/stac/collections') && route.request().method() === 'GET') return json({ collections: [], links: [] });
     if (url.pathname.endsWith('/stac/collections') && route.request().method() === 'POST') {

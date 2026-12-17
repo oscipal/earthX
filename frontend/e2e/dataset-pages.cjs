@@ -83,6 +83,7 @@ async function check(browser, { theme, viewport }) {
     if (url.origin !== BASE) return route.fulfill({ status: 404, body: '' });
     if (/^\/(src|@|node_modules|assets)/.test(url.pathname) || url.pathname === '/' || url.pathname.endsWith('.svg')) return route.continue();
     if (url.pathname === '/stac/collections') return json({ collections: COLLECTIONS });
+    if (url.pathname === '/catalogue/display') return json({ wms: true });
     return json({ detail: 'not made up' }, 404);
   });
   fs.mkdirSync(OUT, { recursive: true });

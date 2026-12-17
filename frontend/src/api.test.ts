@@ -15,6 +15,7 @@ import {
   errorDetail,
   fetchBands,
   fetchCoverage,
+  fetchDisplayKinds,
   fetchItem,
   fetchMosaicTileJson,
   fetchSceneOrder,
@@ -133,6 +134,30 @@ describe('buildCoverageUrl', () => {
     const url = buildCoverageUrl(params);
     expect(url).not.toContain('11.31234');
     expect(new URL(url, 'http://localhost').searchParams.has('bbox')).toBe(false);
+  });
+});
+
+describe('fetchDisplayKinds (A20)', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const answer = (body: unknown, status = 200) => vi.fn(async () => ({ ok: status < 300, status, statusText: 'x', json: async () => body }) as Response);
+
+  it.each([
+    [{ wms: true }, true],
+    [{ wms: false }, false],
+    [{ wms: 'true' }, false],
+    [{ wms: 1 }, false],
+    [{}, false],
+  ])('reads %j as wms %s, and only `true` switches it on', async (body, wms) => {
+    const fetchMock = answer(body);
+    vi.stubGlobal('fetch', fetchMock);
+    expect(await fetchDisplayKinds()).toEqual({ wms });
+    expect(fetchMock.mock.calls[0]).toEqual(['/catalogue/display']);
+  });
+
+  it('fails where the backend does, so that the store can leave WMS off', async () => {
+    vi.stubGlobal('fetch', answer({ detail: 'down' }, 503));
+    await expect(fetchDisplayKinds()).rejects.toThrow();
   });
 });
 

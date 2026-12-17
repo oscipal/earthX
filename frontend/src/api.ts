@@ -179,6 +179,12 @@ export async function fetchCatalogueCategories(): Promise<{ id: string; title: s
   );
 }
 
+// What the Data catalogue and the search may show of the display way (A20): `wms` is the switch `show_wms` of the backend. Anything but `true` is "off".
+export async function fetchDisplayKinds(): Promise<{ wms: boolean }> {
+  const data = await jsonOrThrow<{ wms?: unknown }>(await fetch(`${BASE}/catalogue/display`));
+  return { wms: data.wms === true };
+}
+
 export async function fetchCatalogueRegions(): Promise<CatalogueRegion[]> {
   const data = await jsonOrThrow<{ regions?: unknown }>(await fetch(`${BASE}/catalogue/regions`));
   if (!Array.isArray(data.regions)) throw new Error('the regions are no list');

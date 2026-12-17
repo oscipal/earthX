@@ -260,6 +260,7 @@ _DUE = """
     JOIN public.earthx_listed_entry e ON e.dataset_id = d.dataset_id
     LEFT JOIN public.earthx_display_check c ON c.dataset_id = d.dataset_id
     WHERE e.state = 'published' AND d.tier IS NOT NULL
+      AND (%(wms)s OR d.kind <> 'map_wms')
       AND (
         -- Rotation of what is shown, or hidden by a failed recheck (about once a month).
         ((d.state = 'display_visible' OR (d.state = 'display_hidden' AND d.hidden_reason = 'check_failed'))
@@ -300,11 +301,12 @@ def due_blocks(
 ) -> list[DueBlock]:
     """The blocks this run checks: the rotation of visible ones, and every block waiting for an approval. ``revoked``:
     stacks Otto revoked or rejected; ``pending``: stacks waiting for Otto; ``pinned``: Otto's ``pin``. A block on a
-    blocked host is never asked for (``blocked.yaml``, scope ``host``)."""
+    blocked host is never asked for (``blocked.yaml``, scope ``host``); no WMS block is due while ``rules.show_wms`` is
+    off (A20)."""
     with conn.cursor() as cur:
         cur.execute(_DUE, {"now": now, "recheck": rules.recheck_days, "retry": rules.retry_days, "confirm": CONFIRM_AFTER_DAYS,
                            "attempts": rules.max_attempts, "revoked": list(revoked), "pending": list(pending),
-                           "pinned": list(pinned)})
+                           "pinned": list(pinned), "wms": rules.show_wms})
         rows = cur.fetchall()
     return [block for row in rows if (block := _due_block(row, blocked_hosts)) is not None]
 
@@ -334,7 +336,9 @@ def due_info_blocks(
     conn: psycopg.Connection, rules: DisplayRules, now: datetime, *, blocked_hosts: Collection[str] = ()
 ) -> list[DueBlock]:
     """The visible WMS blocks to ask for their query this run, the ones never asked first. A block on a blocked host is
-    never asked (``blocked.yaml``, scope ``host``)."""
+    never asked (``blocked.yaml``, scope ``host``). None while ``rules.show_wms`` is off (A20)."""
+    if not rules.show_wms:
+        return []
     with conn.cursor() as cur:
         cur.execute(_INFO_DUE, {"now": now, "recheck": rules.recheck_days})
         rows = cur.fetchall()
@@ -592,6 +596,8 @@ def _servable(
     found = {}
     for row in rows:
         kind = DisplayKind(row[1])
+        if kind is DisplayKind.MAP_WMS and not rules.show_wms:
+            continue
         tier = grant_of_ref(row[15], terms, rules).tier
         host = _host(row[2])
         if tier is None or not tier.allows(kind) or host is None or host in blocked_hosts:
@@ -648,6 +654,8 @@ def servable_sql(
              FROM unnest(string_to_array({entry}.license_ref, '+')) AS part)
         AND {host} ~ '[.]' AND {host} !~ '^[0-9.]+$'
         AND NOT ({host} = ANY(%(blocked_hosts)s::text[]))"""
+    if not rules.show_wms:
+        condition += f"\n        AND {block}.kind <> 'map_wms'"
     return condition, {
         "tier_any": sorted(ref for ref, tier in tiers.items() if tier is not None),
         "tier_full": sorted(ref for ref, tier in tiers.items() if tier is DisplayTier.DISPLAY),

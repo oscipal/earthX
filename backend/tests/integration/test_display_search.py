@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from dataclasses import replace
 from datetime import UTC, datetime
 from itertools import product
 
@@ -208,6 +209,23 @@ def test_the_search_finds_exactly_what_the_tile_route_serves(conn: psycopg.Conne
     assert len(wanted) < len(ids)
 
 
+@pytest.mark.parametrize("rules", [OFF, ON], ids=["no paid offer", "paid offer"])
+def test_while_wms_is_off_the_search_and_the_tile_route_serve_no_wms_and_agree(
+    conn: psycopg.Connection, rules: DisplayRules
+) -> None:
+    """A20: ``show_wms`` false leaves every WMS block out of both rules, whatever its licence and tier; the other map
+    images stay."""
+    shown(conn, "wms")
+    shown(conn, "wms-k5", licence="lic-k5", tier="display_unmodified")
+    shown(conn, "wmts", kind="map_wmts")
+    shown(conn, "vector", kind="vector", bounds=None, bbox=BAVARIA)
+    quiet = replace(rules, show_wms=False)
+    assert sorted(servable_blocks(conn, TERMS, quiet, frozenset())) == ["vector", "wmts"]
+    assert _ids(conn, _filter(rules=quiet, groups=("map",))) == ["wmts"]
+    assert _ids(conn, _filter(rules=quiet, groups=("wms",))) == []
+    assert sorted(_ids(conn, _filter(rules=rules, groups=("wms",)))) == ["wms", "wms-k5"]
+
+
 def test_a_blocked_host_is_no_hit(conn: psycopg.Connection) -> None:
     shown(conn, "free", host="maps.example.org")
     shown(conn, "blocked", host="blocked.example.org")
@@ -395,7 +413,8 @@ def test_the_count_stops_at_its_cap(conn: psycopg.Connection) -> None:
     assert asyncio.run(count_display(AsyncFace(conn), _filter(), cap=50)) == 7  # type: ignore[arg-type]
 
 
-def test_the_document_of_a_hit_carries_the_display_without_an_address(conn: psycopg.Connection) -> None:
+def test_the_document_of_a_hit_carries_the_display_without_an_address(conn: psycopg.Connection, wms_switch) -> None:
+    wms_switch(True)
     shown(conn, "a")
     _areas(conn)
     (hit,) = asyncio.run(display_page(AsyncFace(conn), _filter(), order="title", after=None, limit=5))  # type: ignore[arg-type]

@@ -201,6 +201,9 @@ def server(tmp_path: Path) -> Iterator[Server]:
         "EARTHX_WATCH_HEARTBEAT": str(HEARTBEAT),
         "EARTHX_HEARTBEAT_SECRETS": str(secrets),
         "EARTHX_WATCH_AUTH_EGRESS": str(tmp_path / "auth-egress"),
+        "EARTHX_WATCH_HARVEST_STOP": str(tmp_path / "stopp" / "harvest"),
+        "EARTHX_WATCH_BLOCKED_NETS": str(tmp_path / "blocked-nets"),
+        "EARTHX_WATCH_NETBLOCK": str(tmp_path / "netblock"),
     }
     srv = Server(tmp_path, fake, secrets, tmp_path / "state", tmp_path / "release", lock, env)
     srv.put("containers", ALL_UP)
@@ -447,6 +450,70 @@ def test_a_relay_keycloak_cannot_reach_warns_and_is_not_critical(
     assert server.pings() == [CRITICAL_URL, WARNING_URL + "/fail"]
     assert line in server.bodies()[0]
     assert_clean_output(result)
+
+
+# --- immediate stop and blocked networks (M6-31) ---------------------------------------------------------------------
+
+
+def test_a_set_immediate_stop_warns_with_its_day_and_is_not_critical(server: Server) -> None:
+    stop = Path(server.env["EARTHX_WATCH_HARVEST_STOP"])
+    stop.parent.mkdir()
+    stop.write_text("", encoding="utf-8")
+    _age(stop, 2)
+    result = server.run()
+    assert result.returncode == 3, result.stdout
+    assert server.pings() == [CRITICAL_URL, WARNING_URL + "/fail"]
+    day = time.strftime("%Y-%m-%d", time.gmtime(time.time() - 2 * 86400))
+    assert f"harvest: immediate stop set since {day} (earthx-harvest resume)" in server.bodies()[0]
+
+
+def test_a_lifted_stop_and_no_list_are_no_finding(server: Server) -> None:
+    Path(server.env["EARTHX_WATCH_HARVEST_STOP"]).parent.mkdir()
+    result = server.run()
+    assert result.returncode == 0, result.stdout
+    assert "harvest:" not in result.stdout and "netblock:" not in result.stdout
+
+
+def _with_nets(server: Server, listed: str | None, status: str | None) -> None:
+    if listed is not None:
+        Path(server.env["EARTHX_WATCH_BLOCKED_NETS"]).write_text(listed, encoding="utf-8")
+    if status is not None:
+        Path(server.env["EARTHX_WATCH_NETBLOCK"]).write_text(status, encoding="utf-8")
+
+
+def test_blocked_networks_are_counted_and_never_named(server: Server) -> None:
+    _with_nets(server, "# list\n192.0.2.0/24 # 2026-12-16\n198.51.100.0/24\n", "nets=2\ninvalid=0\n")
+    result = server.run()
+    assert result.returncode == 0, result.stdout
+    assert "ok        netblock: 2 network(s) blocked" in result.stdout
+    assert "192.0.2" not in result.stdout and "198.51.100" not in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("listed", "status", "line"),
+    [
+        ("192.0.2.0/24\n192.0.2.5/24\n", "nets=1\ninvalid=1\n", "netblock: 1 line(s) of the list not applied (earthx-block list)"),
+        ("192.0.2.0/24\n", None, "netblock: no status of the chain; 1 network(s) listed (earthx-docker-user)"),
+        ("192.0.2.0/24\n", "nets=one\n", "netblock: no status of the chain; 1 network(s) listed (earthx-docker-user)"),
+    ],
+    ids=["invalid-line", "no-status", "malformed-status"],
+)
+def test_a_list_the_chain_does_not_hold_warns_and_is_not_critical(
+    server: Server, listed: str, status: str | None, line: str
+) -> None:
+    _with_nets(server, listed, status)
+    result = server.run()
+    assert result.returncode == 3, result.stdout
+    assert server.pings() == [CRITICAL_URL, WARNING_URL + "/fail"]
+    assert line in server.bodies()[0]
+    assert "192.0.2" not in result.stdout + "".join(server.bodies())
+
+
+def test_no_status_and_an_empty_list_are_no_finding(server: Server) -> None:
+    _with_nets(server, "# only a comment\n\n", None)
+    result = server.run()
+    assert result.returncode == 0, result.stdout
+    assert "netblock:" not in result.stdout
 
 
 def test_a_schedule_without_a_health_run_for_26_hours_warns(server: Server) -> None:
