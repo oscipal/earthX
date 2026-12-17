@@ -1,15 +1,14 @@
 -- The boundary sets of the statistics map (A21a; docs/plans/anzeige/a21-statistik-auf-der-karte.md §4.2).
 --
 -- `earthx_boundary_set`: one row per set and stand, the derived copy of `backend/catalog/boundaries.yaml` that
--- `catalog-load` writes (country, level, file, hash, layer and fields, licence, attribution) together with the state of
--- its build. The worker builds a `pending` row: it fetches the file through `gateway`, checks its SHA-256, writes tiles
--- and keys to `reference/boundaries/<set_id>/<stand>/` and closes the row as `built` with its numbers, or as `failed`
--- with a code (`reason`). `sha256` is the hash in Git, `built_sha256` the hash of the file the build read; without a
--- hash in Git (question F13 of the plan, open) the first build reports it (`pinned`). `source` is read by the worker
--- and never logged (B8). `written_at` is the generation of the row: set when `catalog-load` inserts it, also when it
--- writes a changed set anew; the build closes only the row of the generation it read, so a build that ran while its set
--- changed writes nothing.
---
+-- `catalog-load` writes (country, level, file, hash, layer and fields, licence, attribution and the words it links)
+-- together with the state of its build. The worker builds a `pending` row: it fetches the file through `gateway`,
+-- checks its SHA-256, writes tiles and keys to `reference/boundaries/<set_id>/<stand>/` and closes the row as `built`
+-- with its numbers, or as `failed` with a code (`reason`). `sha256` is the hash in Git, `built_sha256` the hash of the
+-- file the build read; without a hash in Git (question F13 of the plan) the first build reports it (`pinned`). `source`
+-- is read by the worker and never logged (B8). `written_at` is the generation of the row: set when `catalog-load`
+-- inserts it, also when it writes a changed set anew; the build closes only the row of the generation it read, so a
+-- build that ran while its set changed writes nothing.
 -- `earthx_boundary_key`: per built set and stand its keys with name, area (EPSG:3035, km²), extent and a point for a
 -- label (plan §4.2): the table check matches keys here without the object store, the search sets the area of a block
 -- from them. No geometry lies in Postgres.
@@ -32,6 +31,7 @@ CREATE TABLE public.earthx_boundary_set (
     area_km2           double precision NOT NULL CHECK (area_km2 > 0),
     licence_ref        text             NOT NULL CHECK (licence_ref <> ''),
     attribution        text             NOT NULL CHECK (attribution <> ''),
+    attribution_links  jsonb            NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(attribution_links) = 'object'),
     status             text             NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'built', 'failed')),
     reason             text             CHECK (reason ~ '^[a-z0-9_]{2,40}$'),
     built_sha256       text             CHECK (built_sha256 ~ '^[0-9a-f]{64}$'),
