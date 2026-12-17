@@ -12,7 +12,7 @@ import httpx
 import pytest
 
 from earthx.gateway import Gateway, Policy
-from earthx.readers.vector_source import SourceFailed, fetch_source
+from earthx.readers.vector_source import PageSession, SourceFailed, fetch_source
 
 HOST = "data.example.org"
 URL = f"https://{HOST}/download/roads"
@@ -111,3 +111,73 @@ def test_an_address_without_a_host_asks_for_no_turn(tmp_path: Path, url: str) ->
     with pytest.raises(SourceFailed, match="address"):
         fetch_source(url, tmp_path / "s.bin", max_bytes=1000, pacer=turns, gateway_factory=_factory(_site(), []))
     assert turns.waited == [] and turns.accounts == []
+
+
+# --- The pages of a feature service (A4b) ----------------------------------------------------------------------------
+
+SERVICE = f"https://{HOST}/wfs?SERVICE=WFS&REQUEST=GetFeature&TYPENAMES=roads"
+
+
+def _service(pages: dict[str, httpx.Response], seen: list[httpx.Request]) -> Callable[[httpx.Request], httpx.Response]:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/robots.txt":
+            return httpx.Response(200, text="")
+        seen.append(request)
+        return pages.get(request.url.params.get("STARTINDEX", "hits"), httpx.Response(404))
+
+    return handler
+
+
+def test_the_pages_come_on_the_hosts_turn_with_accept_and_the_first_counts_robots(tmp_path: Path) -> None:
+    seen: list[httpx.Request] = []
+    pages = {"hits": httpx.Response(200, content=b'<FeatureCollection numberMatched="2"/>'),
+             "0": httpx.Response(200, content=b'{"type": "FeatureCollection", "features": []}',
+                                 headers={"content-type": "application/geo+json; charset=utf-8"})}
+    turns, policies = Turns(), []
+    with PageSession(SERVICE, pacer=turns, max_small_bytes=1000, accept="application/geo+json",
+                     gateway_factory=_factory(_service(pages, seen), policies)) as session:
+        status, body = session.get(SERVICE + "&RESULTTYPE=hits")
+        facts = session.download(SERVICE + "&STARTINDEX=0", tmp_path / "p.part", max_bytes=1000)
+        assert session.requests == 3
+    assert (status, body) == (200, b'<FeatureCollection numberMatched="2"/>')
+    assert facts.content_type == "application/geo+json" and (tmp_path / "p.part").exists()
+    assert turns.waited == [HOST, HOST] and [a[1] for a in turns.accounts] == [2, 1]
+    assert all(request.headers["accept"] == "application/geo+json" for request in seen)
+    assert policies[0].allowed_hosts == frozenset({HOST}) and policies[0].obey_robots and not policies[0].log_paths
+
+
+def test_a_page_that_is_no_200_is_a_code_and_leaves_no_file(tmp_path: Path) -> None:
+    seen: list[httpx.Request] = []
+    turns = Turns()
+    with PageSession(SERVICE, pacer=turns, max_small_bytes=1000,
+                     gateway_factory=_factory(_service({"0": httpx.Response(204)}, seen), [])) as session:
+        with pytest.raises(SourceFailed, match="http_204"):
+            session.download(SERVICE + "&STARTINDEX=0", tmp_path / "p.part", max_bytes=1000)
+    assert not (tmp_path / "p.part").exists()
+
+
+def test_a_page_above_its_bytes_is_too_large_and_accounted(tmp_path: Path) -> None:
+    turns = Turns()
+    pages = {"0": httpx.Response(200, content=b"x" * 2000)}
+    with PageSession(SERVICE, pacer=turns, max_small_bytes=1000,
+                     gateway_factory=_factory(_service(pages, []), [])) as session:
+        with pytest.raises(SourceFailed, match="too_large"):
+            session.download(SERVICE + "&STARTINDEX=0", tmp_path / "p.part", max_bytes=1000)
+    assert turns.accounts == [(HOST, 2, False, None)]
+
+
+def test_a_next_link_to_another_host_asks_nothing(tmp_path: Path) -> None:
+    turns = Turns()
+    with PageSession(SERVICE, pacer=turns, max_small_bytes=1000,
+                     gateway_factory=_factory(_service({}, []), [])) as session:
+        with pytest.raises(SourceFailed, match="redirect_offhost"):
+            session.download("https://other.example.org/items?offset=10", tmp_path / "p.part", max_bytes=1000)
+        with pytest.raises(SourceFailed, match="address"):
+            session.get("not a url")
+    assert turns.waited == [] and turns.accounts == []
+
+
+def test_a_session_outside_its_context_sends_nothing() -> None:
+    session = PageSession(SERVICE, pacer=Turns(), max_small_bytes=1000, gateway_factory=_factory(_service({}, []), []))
+    with pytest.raises(RuntimeError):
+        session.get(SERVICE)
