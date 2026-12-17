@@ -643,7 +643,9 @@ Erwartet: `wartezeit.txt` mit Zahlen je Art, ohne Host und ohne Adresse; Exit-Co
 - **F19 = nicht in diesem PR:** siehe QS-2.
 - **S1 gebaut:** `test_no_file_of_a_run_and_no_log_line_names_an_address` (`tests/earthx/discovery/test_address_run.py`): Probe und Linkprüfung über ein Gateway, das Hosts nach der Adresse einer Attrappe gruppiert; `display.json`, `anzeige.md`, `linkcheck.json`, die Zusammenfassung und die Logzeilen enthalten weder Adresse noch `addr:`.
 
-### QS-2 (Folgeaufgabe, fällig vor dem öffentlichen Betrieb)
+### QS-2 (Folgeaufgabe, fällig vor dem öffentlichen Betrieb) — erledigt mit M6-26 (#571, #572)
+
+**Nachtrag 2026-12-17:** gebaut mit M6-26 PR 2 ([#572](https://github.com/oscipal/earthX/pull/572), `plans/m6/m6-26-worker-und-kacheln-takt.md` §2.5a, §2.6a). `policy_from_registry` gruppiert (F19; heute ohne Wirkung, weil jeder Host eines vollen Eintrags eine Zeile hat); Mosaik ab der zweiten Szene nimmt alle Plätze mit `read_slots`; beide Filter nehmen `slot(host, address)`. Dazu halten die Anzeige-Aufträge des `worker` den Takt der Adresse über den Aufseher in Postgres (Schlüssel `addr:…`, ohne Migration). Der Verklemmungstest mit gegenläufigen Reihenfolgen besteht seit QS-1b (`test_limits_addresses.py`), für die Kacheln ergänzt (`test_tile_address_places.py`).
 
 Zusammen mit „Aufträge des `worker` an `hosts.yaml`“ (M6-11 §9):
 
@@ -653,5 +655,5 @@ Zusammen mit „Aufträge des `worker` an `hosts.yaml`“ (M6-11 §9):
 
 ### Backlog
 
-- Verklemmungstest für `read_slots` mit gegenläufigen Reihenfolgen von Host und Adresse (der Test in QS-1b nutzt gleiche Reihenfolgen).
+- ~~Verklemmungstest für `read_slots` mit gegenläufigen Reihenfolgen von Host und Adresse~~ erledigt (`test_limits_addresses.py`; für die Kacheln `test_tile_address_places.py`, M6-26).
 - Postgres-Simulation gemischter Grenzen (Probe mit Grenze 1 gegen Kachelroute mit Grenze 2, F18); bis dahin nur Beobachtung mit `takt-adresse-wartezeit`.

@@ -1,6 +1,6 @@
 # M6-26 — Aufträge des `worker` und Kachelroute an `hosts.yaml` und Takt je Adresse
 
-**Stand:** 17.12.2026, **Fassung 6:** Antworten Otto zu den Fragen 1–4 aus #571 (§7a); `m6-26-takte` nach dem Merge mit dem `worker` von `main` (§6c). **Fassung 5:** PR 1 gebaut ([#571](https://github.com/oscipal/earthX/pull/571)), Prüfblock `m6-26-takte` für danach (§6c). **Fassung 4:** Antworten Otto F9 = 1 vorläufig und F10 = eigene Aufgabe M6-36 (§7a); Reihenfolge neu (§4). **Fassung 3:** Ergebnis von Ottos Prüflauf `m6-26-auftraege` (§3b) und Befund zum Lauf mit 13 192 s bei einer Grenze von 600 s (§3c), dazu Prüfblock `m6-26-langlaeufer` (§6b) und Frage F10 (offen). Fassung 2: Antworten Otto F1–F8 = 1 (§7a), §3a (Herkunft der Werte in `hosts.yaml`), Frage F9 (offen). Fassung 1 war der Plan mit F1–F8. Weiter kein Code. **Aufgabe:** M6-26 (= QS-2), Auftrag Otto vom 17.12.2026. **Stufe B**, höchstens zwei Bau-PRs auf `claude/`-Branches; dieser Draft-PR ist nur der Plan ([#567](https://github.com/oscipal/earthX/pull/567)).
+**Stand:** 17.12.2026, **Fassung 7:** PR 2 gebaut ([#572](https://github.com/oscipal/earthX/pull/572), §2.5a, §2.6a); Block `m6-26-takte` repariert (Rezept über `earthx_recipe`, §6c), Aufruf mit `-Pr 572`. **Fassung 6:** Antworten Otto zu den Fragen 1–4 aus #571 (§7a); `m6-26-takte` nach dem Merge mit dem `worker` von `main` (§6c). **Fassung 5:** PR 1 gebaut ([#571](https://github.com/oscipal/earthX/pull/571)), Prüfblock `m6-26-takte` für danach (§6c). **Fassung 4:** Antworten Otto F9 = 1 vorläufig und F10 = eigene Aufgabe M6-36 (§7a); Reihenfolge neu (§4). **Fassung 3:** Ergebnis von Ottos Prüflauf `m6-26-auftraege` (§3b) und Befund zum Lauf mit 13 192 s bei einer Grenze von 600 s (§3c), dazu Prüfblock `m6-26-langlaeufer` (§6b) und Frage F10 (offen). Fassung 2: Antworten Otto F1–F8 = 1 (§7a), §3a (Herkunft der Werte in `hosts.yaml`), Frage F9 (offen). Fassung 1 war der Plan mit F1–F8. Weiter kein Code. **Aufgabe:** M6-26 (= QS-2), Auftrag Otto vom 17.12.2026. **Stufe B**, höchstens zwei Bau-PRs auf `claude/`-Branches; dieser Draft-PR ist nur der Plan ([#567](https://github.com/oscipal/earthX/pull/567)).
 
 **Bau von PR 1 erst, wenn M6-30 PR 2 ([#566](https://github.com/oscipal/earthX/pull/566)) und M6-36 gemergt sind; Otto meldet sich** (Fassung 4). M6-30 PR 2 (V3, V4, V5) ändert wie PR 1 den Weg zum Koordinator (`catalog/source_hosts.py`, Migrationen 053/054, `source_guard.yaml`) und `gateway`; #566 ist am 17.12.2026 gemergt. M6-36 (aus F10, §3c) ändert wie PR 1 `jobs/worker.py` und `jobs/child.py`. Bis dahin bleibt es bei diesem Plan.
 
@@ -99,6 +99,14 @@
 - **`Crawl-delay`:** Das Kind schickt den `Crawl-delay` seines Hosts (aus `robots.txt` des `Gateway` im Kind, höchstens 30 s) mit. Der Aufseher nimmt `max(Abstand, Crawl-delay)` als Abstand des Hosts, für alle Instanzen.
 - Läufe und Pyramiden schicken keine Adresse (alle Hosts mit Zeile).
 
+### 2.5a Gebaut in PR 2 (Abweichungen)
+
+- **`Crawl-delay` mit der Abrechnung, nicht mit dem Takt:** Das Kind kennt den `Crawl-delay` erst, wenn sein `Gateway` `robots.txt` gelesen hat, also nach dem ersten Takt. Es schickt ihn deshalb mit `account` (8 Felder: Host, Anfragen, Fehlversuche, `Retry-After`, Fehlerart, Fehler der Adresse, `Crawl-delay`). Der Aufseher dehnt ab dann den Abstand des Hosts auf `max(Abstand, Crawl-delay)`, höchstens 30 s, für alle Instanzen. Den Abstand der Adresse dehnt er nicht.
+- **Adresse aus `Gateway.address_of(host, ungrouped=True)`:** Das Gateway im Kind gruppiert selbst nicht (sonst endete ein Abruf mit `AddressBusy`, wo der Aufseher den Platz schon hält). Die Adresse geht nur als Schlüssel `addr:…` über die Leitung.
+- **Welche Hosts einen Takt der Adresse bekommen:** nur Hosts ohne Zeile in `hosts.yaml` (auch nicht über eine Eltern-Domain) und nicht in `address_separate` (`keeps_address_turn`). Läufe und Pyramiden schicken weiter keine Adresse.
+- **Fehler der Adresse** wie Takt je Adresse §3.4: 429, 502–504, keine Verbindung und Timeout zählen; 500, TLS-Fehler und „nichts gesendet“ weder zählen noch setzen zurück; eine Antwort von `robots.txt` zählt als Antwort. Bei GDAL (Rasterkopie) gilt jeder Fehlversuch auch für die Adresse.
+- **Fehlerart der Kinder (Antwort 1 zu #571):** Pyramidenbau, Rasterkopie und Vektorkopie schicken die Fehlerart mit; ihre Fehlversuche zählen damit unter `out:failed` wie die der Läufe.
+
 ### 2.6 Kachelroute (F6)
 
 - `policy_from_registry` setzt `group_by_address=True` und `address_separate = address_separate_of(host_limits)`. Heute gruppiert das keinen Host (§1.2); ein Test hält fest, dass Kacheln voller Einträge unverändert je Host zählen.
@@ -106,6 +114,12 @@
 - `pass_filter.py`, `aoi_cloud_filter.py`: `ReadSlots.slot(host, address)` mit der Adresse aus `asset_path`.
 - Verklemmungstest aus dem Backlog von Takt je Adresse: `read_slots` mit gegenläufigen Reihenfolgen von Host und Adresse in zwei Threads, mit Frist.
 - **Kein Abstand für Kacheln** (G3 bleibt). Kacheln bleiben im Prozess (`ReadSlots`), ohne Postgres und ohne Unterbrecher.
+
+### 2.6a Gebaut in PR 2
+
+- Statt die Dateien der zweiten Szene `uncounted` zu öffnen, hält `_scene` alle Plätze der Szene mit `read_slots` und öffnet die Dateien darin. Eine Datei findet ihren Host schon gehalten und nimmt keinen Platz mehr (`read_slot` zählt nichts doppelt). Die Wirkung ist dieselbe.
+- Test mit zwei Kacheln, deren zweite Szene zwei Hosts auf einer Adresse in gegenläufiger Reihenfolge öffnet (`test_tile_address_places.py`): ohne die Änderung verklemmt, mit ihr in Frist fertig. Der Verklemmungstest für `read_slots` aus dem Backlog von Takt je Adresse besteht seit QS-1b in `test_limits_addresses.py`.
+- Der Wächtertest `test_address_separate.py` führt `policy_from_registry` jetzt unter den gruppierenden Politiken und prüft, dass jeder Host eines vollen Eintrags je Host zählt.
 
 ### 2.7 Log
 
@@ -477,6 +491,8 @@ Erwartet: `langlaeufer.txt` mit einem Absatz je Lauf, Exit-Code 0. Zeiten in UTC
 
 ## 6c. Prüflauf für Otto nach PR 1: `m6-26-takte`
 
+**Reparatur (Fassung 7):** Ottos Lauf am 17.12. (20:00, `main` fd9a2a79) endete mit `column "recipe" does not exist`. Das Rezept liegt in `earthx_recipe.body`; der Block liest es jetzt über `recipe_id` wie `m6-26-auftraege`. Das SQL lief vorher gegen eine Wegwerf-Datenbank mit den echten Migrationen (§11). Aufruf mit der Nummer von PR 2.
+
 **Wozu:** die Startwerte der Schätzung (§2.4: 2 Anfragen je Datei, 1 je Block) mit echten Zahlen vergleichen und sehen, wie lange Läufe auf Takte warten. Läuft nach dem Merge von PR 1 ([#571](https://github.com/oscipal/earthX/pull/571)), mit einem `worker` von `main` (Fassung 6).
 
 **Vorher, von Hand und außerhalb des Blocks:** den `worker` von `main` nach dem Merge von PR 1 bauen und starten, dann im Frontend ein oder zwei Ausschnitte rechnen, am besten einer auf Sentinel-2 und einer auf swissALTI3D oder dem DGM des BEV. Der Block selbst startet nichts und ruft keine Quelle ab.
@@ -652,7 +668,7 @@ Erwartet: `takte.txt` mit einem Absatz je Lauf, Exit-Code 0. Auf Sentinel-2 (S3,
 | `docs/adr/0032` §8.2 | F9 = 1: Nachtrag, dass F4 (0,25 s) über `hosts.yaml` wieder für den Bau gilt | PR 1 |
 | `deploy/proxy/about/crawler.html` | Satz zu den Aufträgen: Datendateien für Ausschnitt und Berechnung halten die Verbindungen und den Abstand der Tabelle, über alle Instanzen; `data-from="jobs.connections"` entfällt bzw. zeigt auf die Tabelle | PR 1 |
 | `docs/plans/m6/m6-11-ausgehende-ip.md` §9 | Zeilen „Takt je Adresse …“ und „Lesen der Datendateien in Aufträgen …“: gebaut mit M6-26 | PR 1, PR 2 |
-| `docs/plans/querschnitt/takt-je-adresse.md` §12 | QS-2 erledigt, Verklemmungstest aus dem Backlog gebaut | PR 2 |
+| `docs/plans/querschnitt/takt-je-adresse.md` §12 | QS-2 erledigt, Verklemmungstest aus dem Backlog gebaut (seit QS-1b vorhanden, mit PR 2 für die Kacheln ergänzt) | PR 2 |
 | `docs/plans/m6/m6-30-harvest-ohne-scan-muster.md` §2.8 | „M6-26 gebaut“ am Absatz F5 | PR 1 |
 | `adr/0039` §8.4 | Nachtrag: Anzeige-Aufträge mit Adresse und `Crawl-delay` | PR 2 |
 | `docs/ENTSCHEIDUNGSLOG.md` | dieser Plan; Antworten; je PR eine Zeile | alle |
@@ -666,6 +682,7 @@ Erwartet: `takte.txt` mit einem Absatz je Lauf, Exit-Code 0. Auf Sentinel-2 (S3,
 | 2026-12-17 | M6-26 Antworten Otto zu #567: F1–F8 = 1; Auflage zu F3: kein Lauf scheitert am Takt (Frist wächst um Wartezeit über der Schätzung, höchstens 4 × `max_seconds`); Herkunft der Abstände in `hosts.yaml` geklärt (§3a: eigene Vorsicht, FSDI 1 s aus dem Blättern der STAC-API in M5-08, BEV „wie die FSDI“ in M5-09); neue Frage F9 (FSDI 0,25 s wie `adr/0032` F4, BEV 0,5 s); Bau erst nach M6-30 PR 2 | F1–F8 fest, F9 offen | dieser Plan |
 | 2026-12-17 | M6-26 Fassung 3: Prüflauf `m6-26-auftraege` (Otto): 2 Läufe in 180 Tagen, beide S3; FSDI und BEV bleiben Schätzung. Befund: ein Lauf mit 13 192 s Wanduhr bei 600 s Grenze, Ende `unknown`; nach dem Code weder verwaist noch spät verbucht (das schriebe `lease_lost`), wahrscheinlich liefen Wanduhr (Postgres) und monotone Uhr (Grenze) auseinander, etwa durch Ruhe des Rechners; der Herzschlag verlängert eine abgelaufene Lease; `slot_seconds` belastet das Konto mit der Wanduhr. Eigener Befund, nicht M6-26; nur die Uhr der Frist kommt in PR 1. Prüfblock `m6-26-langlaeufer`; Frage F10 | Befund, F10 offen | dieser Plan |
 | 2026-12-17 | M6-26 Antworten Otto zu Fassung 3: F9 = 1 vorläufig (FSDI 0,25 s, BEV 0,5 s, Kommentar „vorläufig, Anfrage offen“ in `hosts.yaml`, Otto fragt bei swisstopo und BEV nach); F10 = eigene Aufgabe M6-36 vor PR 1; PR 1 startet erst, wenn #566 und M6-36 gemergt sind | fest (F9 vorläufig) | dieser Plan |
+| 2026-12-17 | M6-26 PR 2 gebaut (#572): Anzeige-Aufträge mit Takt der Adresse (Hosts ohne Zeile, nicht in `address_separate`) und `Crawl-delay` über alle Instanzen (mit der Abrechnung, höchstens 30 s); Kinder von Pyramidenbau und Kopien schicken die Fehlerart; Kachelroute gruppiert (heute ohne Wirkung), zweite Szene nimmt alle Plätze auf einmal, Filter mit Adresse; Block `m6-26-takte` repariert | gebaut, Review offen | dieser Plan, Takt je Adresse §12, `adr/0039` §8.4, M6-11 §9 |
 | 2026-12-17 | M6-26 Antworten Otto zu #571 (PR 1), Fragen 1–4 = Empfehlung: Fehlerart der Pyramiden- und Anzeige-Kinder in PR 2; Zarr-Wiederholungen bleiben in einem Takt, beobachtet mit `source turns`; `source_timeout` bleibt; Takt-Anteil zählt gegen das Kontingent. `m6-26-takte` nach dem Merge mit dem `worker` von `main` | fest | dieser Plan |
 
 ## 11. Prüfungen in der Sitzung
@@ -694,3 +711,4 @@ Fassung 3, nur Doku:
 Nicht geprüft: Der PowerShell-Teil (Zeilen von `docker compose logs`, `Get-WinEvent`) läuft erst bei Otto.
 
 Fassung 6, nur Doku: `pytest backend/tests/test_plans_layout.py backend/tests/test_decision_log_format.py backend/tests/test_local_check_script.py` (Ergebnis im PR-Text).
+| SQL des reparierten Blocks `m6-26-takte` (Fassung 7) gegen eine Wegwerf-Datenbank mit allen Migrationen des Repos (`apply_migrations`), ein Lauf mit Rezept, einer mit kaputten `inputs`, einer fehlend | `600,3`, `600,0`, leer; das alte SQL endet dort mit Ottos Fehler; Datenbank danach gelöscht |
