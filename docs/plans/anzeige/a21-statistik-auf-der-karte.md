@@ -1317,6 +1317,22 @@ Schweiz nicht.
 2. Ausgabe 2026 (Stand 01.01.2026)
 3. CH erst mit A21c, wenn die Tabellen des BFS gemessen sind
 
+**Fragen aus A21a PR 2 (17.12.2026), offen.** Umsetzung in §15.4.
+
+**F18 — Bau der Grenzen in der Plattform:** Die Hülle `python -m earthx.jobs.boundaries` baut die Zeilen `pending` von
+Hand im Container des Worker, nach `catalog-load`. Ein neuer Stand kommt einmal im Jahr.
+1. von Hand: nach dem Merge einmal `--pin --out <ordner>`, danach mit dem Hash in Git ohne Schalter; ein neuer Stand
+   genauso **(Empfehlung)**
+2. ein Faden im Worker baut Zeilen `pending` mit Hash in Git selbst, wie die Importe der Anzeige; `--pin` bleibt von Hand
+3. ein Schritt im Harvest-Lauf
+
+**F19 — Dateien von Sätzen, die `boundaries.yaml` nicht mehr nennt:** `catalog-load` löscht die Zeile. Die Dateien
+unter `reference/boundaries/` bleiben, die Route liefert sie nicht mehr; eine Bucket-Regel gibt es dort nicht. Löschen
+von Daten entscheidest du.
+1. Der Bau löscht zu Beginn die Präfixe ohne Zeile und nennt ihre Zahl in der Ausgabe **(Empfehlung)**
+2. Sie bleiben; du räumst von Hand
+3. eine Liste zum Löschen in der Ausgabe, gelöscht nur mit einem Schalter
+
 ## 14. Quellen
 
 Websuche am 16.12.2026; die Seiten selbst wurden nicht abgerufen (Stufe S).
@@ -1424,3 +1440,79 @@ https://www.swisstopo.admin.ch/de/landschaftsmodell-swissboundaries3d.
 Der Kern lief mit `ogr2ogr` (GDAL 3.8.4) und `tippecanoe` 2.49 aus den Ubuntu-Paketen gegen die synthetischen Grenzen:
 Flächen nach EPSG:3035 auf 0,5 % genau (das Loch abgezogen, die Exklave dazugezählt), nur `key` und `name` in den
 Kacheln, Fehlerfälle mit ihren Codes. In der CI fehlen die Werkzeuge; diese Tests überspringt sie wie bei A4.
+
+
+### 15.4 Umsetzung PR 2
+
+| Teil | Ort |
+|---|---|
+| Kopie von `boundaries.yaml` durch `catalog-load`: eine Zeile je Satz und Stand. Ändern sich Datei oder Schnitt (Adresse, Name im ZIP, Layer, Felder, Filter, Fläche, ein anderer Hash als der gebaute), wird die Zeile neu als `pending` geschrieben, ihre Schlüssel gehen mit. Ein neuer Vermerk, eine neue Lizenz oder der beim `--pin`-Lauf gebaute Hash in Git behalten den Bau (F13). Zeilen, die die Datei nicht mehr nennt, gehen | `catalog/boundary_store.py`, `catalog/load.py` |
+| Hosts: die Hosts der Stände gehören zur Prüfung von `hosts.yaml`; `daten.gdz.bkg.bund.de` mit einer Verbindung, 1 s Abstand | `catalog/boundaries.py` (`boundary_hosts`), `catalog/datasets.py`, `backend/catalog/hosts.yaml` |
+| Ablage `reference/boundaries/<satz>/<stand>/` (`tiles.pmtiles`, `keys.json`), ohne `checked-at` und ohne Bucket-Regel; ein neuer Bau desselben Stands löscht die alten Dateien zuerst | `objectstore/reference.py` |
+| Bau im Worker, von Hand: `python -m earthx.jobs.boundaries [--pin --out DIR] [--retry-failed]`. Je Datei ein Kind (`boundary_child`) mit dem Kern, Abruf über `gateway` im Takt des Hosts aus Postgres (wie der Import der Anzeige); Upload, Schlüssel nach `earthx_boundary_key`, Zeile `built` oder `failed` mit Code. Ohne Hash in Git nur mit `--pin`; der Hash geht in `boundary-pins.json`, nie in Ausgabe oder Log | `jobs/boundaries.py`, `jobs/boundary_child.py` |
+| Probelauf ohne Datenbank und Speicher: `--trial <stand> --out DIR` schneidet alle Ebenen eines Stands aus `boundaries.yaml`, Takt im Prozess; Zahlen nach `boundaries.json`, Hash nach `boundary-pins.json` | `jobs/boundaries.py` (`trial`), `processing/boundary_import.py` (`registry_job`) |
+| Route `GET /boundaries/<satz>/<stand>/{z}/{x}/{y}.mvt`: nur für eine Zeile `built`, Kachel per Range aus dem Speicher wie bei A4; `204` außerhalb von Rahmen und Zoomstufen der Zeile. Proxy und Entwicklungsserver reichen `/boundaries` an `api`; die Access-Logs ersetzen Zoom, Spalte und Zeile | `api/boundary_tile_route.py`, `logging.py`, `deploy/proxy/Caddyfile`, `deploy/proxy/log-paths.txt`, `frontend/vite.config.ts` |
+
+**Abweichung vom Schnitt:** Der Prüflauf baut nicht aus `earthx_boundary_set`. Ein Block darf die lokale Datenbank nur
+lesen und wendet keine Migration an (`docs/lokale-pruefung.md`); ohne Migration 053 und `catalog-load` des Branches gibt
+es keine Zeile. Deshalb der Probelauf `--trial` wie `display_trial` von A4: derselbe Kern und dasselbe Kind, kein
+Schreiben in Datenbank oder Objektspeicher. Er lädt eine Datei und schneidet alle drei Ebenen daraus, nicht nur die
+Kreise. Das kostet keinen weiteren Abruf und misst auch die Gemeinden, den größten Satz. Der erste Bau in der Plattform
+läuft erst nach dem Merge (F18).
+
+PR 2 liegt über dem Richtwert von 400 Zeilen, weil Hülle und Kopie aus PR 1 hierher kamen (§15.1).
+
+### 15.5 Prüflauf `a21-grenzen` (Otto)
+
+Aufruf: `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr PR2_NUMMER -Name a21-grenzen`
+
+Der Block baut das Image `worker` des Branches und lädt die VG250-Datei zum 31.12.2025 einmal über `gateway`. Er
+schneidet Länder, Kreise und Gemeinden und schreibt nichts in Datenbank oder Objektspeicher. Er braucht weder Postgres
+noch eine Migration. Die Ausgabe nennt Land, Ebene, Stand, Codes und Zahlen, keine Adresse, keinen Hash und keinen
+Schlüssel. Den Hash schreibt der Lauf nach `boundary-pins.json` in `$out`. Er kommt mit dem nächsten PR in
+`boundaries.yaml` (F13).
+
+<!-- local-check:a21-grenzen -->
+```powershell
+$ErrorActionPreference = 'Continue'
+foreach ($name in @('grenzen.txt', 'boundaries.json', 'boundary-pins.json', 'dauer.txt')) {
+    Remove-Item -LiteralPath (Join-Path $out $name) -ErrorAction SilentlyContinue
+}
+Write-Host 'Grenzen-Probelauf: VG250 Stand 31.12.2025, eine Datei ueber gateway, drei Ebenen; die Ausgabe folgt Zeile fuer Zeile ...'
+$utf8 = New-Object System.Text.UTF8Encoding $false
+$log = Join-Path $out 'grenzen.txt'
+$start = Get-Date
+docker compose run --rm --no-deps -T --build -v "${out}:/run" worker python -m earthx.jobs.boundaries --trial 2025-12-31 --out /run 2>&1 | ForEach-Object {
+    $text = "$_"
+    [System.IO.File]::AppendAllText($log, $text + "`n", $utf8)
+    $text
+}
+$code = $LASTEXITCODE
+"Dauer: {0:N0} s" -f ((Get-Date) - $start).TotalSeconds | Out-File -Encoding utf8 (Join-Path $out 'dauer.txt')
+Get-Content (Join-Path $out 'dauer.txt')
+if (-not (Test-Path -LiteralPath $log) -or (Get-Item -LiteralPath $log).Length -eq 0) { throw 'grenzen.txt fehlt oder ist leer' }
+if ($code -ne 0) { throw "boundaries --trial endete mit Exit-Code $code; Codes in grenzen.txt" }
+foreach ($name in @('boundaries.json', 'boundary-pins.json')) {
+    if (-not (Test-Path -LiteralPath (Join-Path $out $name))) { throw "$name fehlt" }
+}
+```
+<!-- /local-check -->
+
+**Erwartung** [A, Zahlen aus der Doku des BKG und dem Gebietsstand, nicht gemessen]:
+- Exit-Code 0. Je Ebene eine Zeile `built`; `Teile` gleich `Gebiete`, weil jedes Gebiet genau einen Satz mit `GF` 4 hat
+  (§15.2).
+- `DE state`: 16 Gebiete. `DE district`: 400 Gebiete. `DE municipality`: rund 10 750 (± 100).
+- Fläche je Ebene zwischen 354 012 und 361 164 km² (357 588 ± 1 %); sonst endet die Ebene als `area_mismatch`.
+- Kacheln z0 bis z11; `größte Kachel` unter 500 KB (Grenze von `tippecanoe`). Größe des Archivs: Länder unter 5 MB,
+  Kreise 5–15 MB, Gemeinden 20–60 MB. `Spitze` unter 4096 MB.
+- `Datei` rund 60–100 MB; Dauer wenige Minuten, die Gemeinden am längsten.
+- Mögliche Codes und was sie heißen:
+  - `robots_denied`, `crawl_delay`: Der Host verbietet den Abruf oder verlangt mehr Abstand; der Lauf hält sich daran.
+  - `layer_missing`: Die Namen der Layer im GeoPackage sind andere als in `boundaries.yaml`.
+  - `key_invalid`: Ein `ARS` hat eine andere Form.
+  - `zip_many`: Mehr als ein GeoPackage im ZIP; dann `member` in `boundaries.yaml`.
+  - `tool_failed` bei den Gemeinden: `tippecanoe` schafft die Kacheln nicht unter 500 KB. Dann folgt ein Nachtrag mit
+    `--coalesce-densest-as-needed`.
+
+Was ich danach brauche: `grenzen.txt`, `boundaries.json` und `dauer.txt` (ohne Adressen und Hash). `boundary-pins.json`
+bleibt bei dir. Den Hash daraus trägst du in `boundaries.yaml` ein oder schickst ihn mir für den Nachtrag.
