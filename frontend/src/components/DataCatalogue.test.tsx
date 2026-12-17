@@ -12,6 +12,7 @@ import App from '../App';
 import { openDatasetInAddress } from '../datasetLink';
 import { datasetsFrom } from '../datasets';
 import { resetJobs, useProcessingStore } from '../processingStore';
+import { useAccountStore } from '../accountStore';
 import { useAppStore } from '../store';
 import type { Collection } from '../types';
 
@@ -596,6 +597,15 @@ describe('a dataset unlocked with a key (M5-44)', () => {
     expect(document.cookie).toBe('');
   });
 
+  it('says that storing keys comes later once signed in (M6-18 §2.4)', () => {
+    useAccountStore.setState({ state: 'signedIn' });
+    click(action('Keyed radar'));
+    const form = popup()!;
+    expect(form.querySelector('.catalogue-key-unlock')!.getAttribute('data-tip')).toBe('Storing keys comes later');
+    expect(form.querySelector('input[name="secret_access_key"]')!.getAttribute('data-tip')).toBe('Storing keys comes later');
+    useAccountStore.setState({ state: 'unknown' });
+  });
+
   it('closes the form with a second click on "Unlock"', () => {
     click(action('Keyed radar'));
     expect(popup()).not.toBeNull();
@@ -731,7 +741,7 @@ describe('a listed entry with a map image', () => {
 
   beforeEach(async () => {
     vi.stubGlobal('fetch', backend([...COLLECTIONS, listed('rivers', 'Rivers map', 'water', { 'earthx:display': DISPLAY })]).fetchStub);
-    act(() => useAppStore.setState({ layers: [], resultsAt: 0 }));
+    act(() => useAppStore.setState({ layers: [] }));
     click(symbol());
     await act(async () => {});
   });
@@ -927,7 +937,7 @@ describe('a listed entry with vector tiles', () => {
         return new Response(JSON.stringify(STYLE), { status: 200 });
       }),
     );
-    act(() => useAppStore.setState({ layers: [], resultsAt: 0, notice: null }));
+    act(() => useAppStore.setState({ layers: [], notice: null }));
     click(symbol());
     await act(async () => {});
   });

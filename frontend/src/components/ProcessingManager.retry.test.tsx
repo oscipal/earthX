@@ -10,6 +10,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { batchEntry, finished, jobEntry, jobId, NOW, status } from '../fixtures/jobEntries';
+import { useAccountStore } from '../accountStore';
 import { SHELF_KEY } from '../jobShelf';
 import type { Order } from '../processing';
 import { resetJobs, setTrackerOptions, useProcessingStore, type JobEntry } from '../processingStore';
@@ -460,5 +461,22 @@ describe('a batch', () => {
     click(retryIn(topRows()[0]));
     await settle();
     expect(topRows()[0].querySelector('.pm-fault[role="alert"]')?.textContent).toContain('step 0 is not valid');
+  });
+});
+
+describe('the symbol under accounts (M6-18 §2.4)', () => {
+  afterEach(() => useAccountStore.setState({ state: 'unknown', profile: null }));
+
+  it('is locked signed out with the reason and starts nothing', () => {
+    useAccountStore.setState({ state: 'signedOut', profile: null });
+    put({ jobs: [failed(1)] });
+    mount();
+    tab('All');
+    const symbol = retryIn(rows()[0])!;
+    expect(symbol.getAttribute('aria-disabled')).toBe('true');
+    expect(tipOf(symbol)).toBe('Sign in to run jobs');
+    const placed = useProcessingStore.getState().jobs.length;
+    act(() => symbol.click());
+    expect(useProcessingStore.getState().jobs).toHaveLength(placed);
   });
 });

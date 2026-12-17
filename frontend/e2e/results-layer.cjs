@@ -1,11 +1,10 @@
-// The entry "Results" of the layer manager (NM4-59, Otto, 30.10.2026), on a real map. Three scenes of one area in three
-// groups, each one solid colour (red newest, green, blue), and a job's result in yellow over the same area; the pixel in the
-// middle of the map is read:
-//   1. Otto's click path: a group open, nothing ticked, the job pinned (a new layer goes on top: yellow), "Results" put on
-//      top by the button left of the eye in the results list (red; the button greyed out then), the eye of "Results" off
-//      (yellow) and on again (red), four times, by the eye in the layer manager and by the one in the results list; once
-//      with the quicklooks arriving late;
-//   2. "Results" moved under the job with ▼: yellow; back with ▲: red;
+// The search results over the pinned layers, on a real map (NM4-59; UI-13 F7, Otto 09.12.2026: they are never in the layer
+// manager and always lie over every layer). Three scenes of one area in three groups, each one solid colour (red newest,
+// green, blue), and a job's result in yellow over the same area; the pixel in the middle of the map is read:
+//   1. a group open, nothing ticked, the job pinned: the layer manager lists the job alone, the results lie over it (red);
+//      the eye in the head of the results list off (yellow) and on again (red), four times, once with the quicklooks
+//      arriving late; there is no button "Put search results on top of the layers";
+//   2. a second job pinned and moved with ▼ under the first: the results stay over both (red);
 //   3. a full-resolution view open, a scene of another group ticked, the eye on: the open group lies over the ticked scene.
 // Light and dark theme, a wide and a narrow window.
 //
@@ -150,7 +149,6 @@ async function run(browser, { theme, viewport }) {
   };
   // A message of the status bar stands over the panel in a narrow window (UI-04 part 6) until its red x closes it, as a person would.
   for (const close of await page.locator('.toast .close-x').all()) await close.click().catch(() => undefined);
-  const resultsRow = page.locator('.layer-manager .results-row');
   // A click in a panel of the dock: opened by its symbol on the rail, closed again so that the map is read uncovered
   // (in a narrow window the panel lies over the middle of the map).
   const click = async (panel, locator, what) => {
@@ -161,56 +159,47 @@ async function run(browser, { theme, viewport }) {
   };
 
   await expectColour('the open group', COLOURS[0]);
-  // 1. Otto's click path: the job pinned comes under "Results", which stays on top (Otto, 2.11.2026; replaces "over it", zu #249).
-  await page.evaluate(async (bbox) => {
-    (await import('/src/store.ts')).useAppStore.getState().pinDerivedLayer({
-      name: 'Job result',
-      derived: 'result',
-      overlays: [{ kind: 'raster', tileUrl: `${location.origin}/jobtiles/{z}/{x}/{y}.png`, bounds: bbox, minZoom: 0, maxZoom: 14 }],
-      itemIds: [],
-      cropToAoi: false,
-    });
-  }, BBOX);
-  const rows = await page.locator('.layer-manager .layer-row [data-col="name"]').allTextContents();
-  if (rows.join('|') !== 'Search results|Job result') problems.push(`the layer manager lists ${rows.join(', ')}`);
-  await expectColour('the job pinned under "Results"', COLOURS[0]);
-  // Moved down by the user, "Results" lies under the job, and the button brings it back on top.
-  await page.evaluate(async () => (await import('/src/store.ts')).useAppStore.getState().moveResults('down'));
-  await expectColour('the job over "Results" moved down', JOB);
+  // 1. The job pinned lies under the results, and the layer manager lists the job alone.
+  const pin = (name) =>
+    page.evaluate(
+      async ([bbox, name]) => {
+        (await import('/src/store.ts')).useAppStore.getState().pinDerivedLayer({
+          name,
+          derived: 'result',
+          overlays: [{ kind: 'raster', tileUrl: `${location.origin}/jobtiles/{z}/{x}/{y}.png`, bounds: bbox, minZoom: 0, maxZoom: 14 }],
+          itemIds: [],
+          cropToAoi: false,
+        });
+      },
+      [BBOX, name],
+    );
+  await pin('Job result');
+  const names = () => page.locator('.layer-manager .layer-row [data-col="name"]').allTextContents();
+  if ((await names()).join('|') !== 'Job result') problems.push(`the layer manager lists ${(await names()).join(', ')}`);
+  if ((await page.locator('.layer-manager .results-row').count()) !== 0) problems.push('the layer manager has a row for the search results');
+  await expectColour('the job pinned under the results', COLOURS[0]);
   await page.locator('#rail-results').click();
-  await page.screenshot({ path: path.join(OUT, `to-top button ${name}.png`) });
+  if ((await page.locator('.results-head button[aria-label="Put search results on top of the layers"]').count()) !== 0) problems.push('the results list still has "to top"');
   await page.locator('#rail-results').click();
-  const greyed = () => page.locator('.results-head button[aria-label="Put search results on top of the layers"]').getAttribute('aria-disabled');
-  if ((await greyed()) !== null) problems.push('the button is greyed out with a layer over "Results"');
-  await click('results', page.locator('.results-head button[aria-label="Put search results on top of the layers"]'), 'the button "Results" on top');
-  if ((await greyed()) !== 'true') problems.push('the button is not greyed out with "Results" on top');
-  await page.locator('#rail-results').click();
-  await page.screenshot({ path: path.join(OUT, `to-top greyed ${name}.png`) });
-  await page.locator('#rail-results').click();
-  await expectColour('"Results" on top again', COLOURS[0]);
   await page.screenshot({ path: path.join(OUT, `pinned ${name}.png`) });
-  // The eye of the layer manager, then the one of the results list.
-  const eyes = [
-    ['layers', resultsRow.locator('[data-col="eye"]')],
-    ['results', page.locator('.results-head [data-col="eye"][aria-pressed]')],
-  ];
+  const eye = page.locator('.results-head [data-col="eye"][aria-pressed]');
   for (let round = 0; round < 4; round++) {
     if (round === 3) slow = 400;
-    const [panel, eye] = eyes[round % 2];
-    await click(panel, eye, `the eye in "${panel}" (round ${round})`);
+    await click('results', eye, `the eye of the results (round ${round})`);
     await expectColour(`eye off (round ${round})`, JOB);
-    await click(panel, eye, `the eye in "${panel}" (round ${round})`);
+    await click('results', eye, `the eye of the results (round ${round})`);
     await expectColour(`eye on again (round ${round})`, COLOURS[0]);
   }
   slow = 0;
-  // 2. "Results" under the job, and back.
-  await click('layers', resultsRow.locator('[data-col="down"]'), '▼ of "Results"');
-  await expectColour('"Results" under the job', JOB);
+  // 2. A second job, moved under the first: the results stay over both.
+  await pin('Job two');
+  await click('layers', page.locator('.layer-manager .layer-row').first().locator('[data-col="down"]'), '▼ of "Job two"');
+  if ((await names()).join('|') !== 'Job result|Job two') problems.push(`▼ left the layer manager at ${(await names()).join(', ')}`);
+  await expectColour('the results over the layers moved', COLOURS[0]);
   await page.locator('#rail-layers').click();
   await page.screenshot({ path: path.join(OUT, `moved ${name}.png`) });
   await page.locator('#rail-layers').click();
-  await click('layers', resultsRow.locator('[data-col="up"]'), '▲ of "Results"');
-  await expectColour('"Results" over the job again', COLOURS[0]);
+  await store(page, 'toggleLayerVisible', (await page.evaluate(async () => (await import('/src/store.ts')).useAppStore.getState().layers[1].id)));
   // 3. A view open (another scene, beside the probe), a scene of another group ticked, the eye on.
   await store(page, 'toggleLayerVisible', (await page.evaluate(async () => (await import('/src/store.ts')).useAppStore.getState().layers[0].id)));
   await page.evaluate(async () => {

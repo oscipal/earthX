@@ -223,8 +223,6 @@ async function check(browser, theme, viewport) {
   await page.waitForTimeout(800);
   if (posted.length !== 2 || posted[1].aoi.coordinates[0][0].join() !== '10.45,50.45') problems.push(`the second order has the area ${JSON.stringify(posted[1]?.aoi)}`);
   await page.screenshot({ path: path.join(OUT, `${name.replace(/ /g, '_')}_inner.png`) });
-  // The preview lies above the result, with the entry "Results".
-  if ((await page.evaluate(async () => (await import('/src/store.ts')).useAppStore.getState().resultsAt)) !== 0) problems.push('the preview lies below the result');
   // An AOI that covers part of the result: only that part is the area of the order.
   await page.evaluate(async () => {
     const { useAppStore } = await import('/src/store.ts');

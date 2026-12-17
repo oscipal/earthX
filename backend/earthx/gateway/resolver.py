@@ -19,7 +19,7 @@ import time
 from collections import OrderedDict
 from collections.abc import Callable
 
-from earthx.gateway.errors import AddressRejected
+from earthx.gateway.errors import AddressRejected, NameNotResolved
 
 IpAddress = ipaddress.IPv4Address | ipaddress.IPv6Address
 
@@ -40,10 +40,10 @@ def resolve_host(host: str, port: int = 443) -> tuple[str, ...]:
     try:
         infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
     except OSError as exc:
-        raise AddressRejected("host does not resolve", host=host) from exc
+        raise NameNotResolved("host does not resolve", host=host) from exc
     addresses = tuple(dict.fromkeys(str(info[4][0]) for info in infos))
     if not addresses:
-        raise AddressRejected("host resolves to nothing", host=host)
+        raise NameNotResolved("host resolves to nothing", host=host)
     return addresses
 
 

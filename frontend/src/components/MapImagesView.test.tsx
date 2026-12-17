@@ -42,7 +42,6 @@ beforeEach(() => {
   root = createRoot(container);
   useAppStore.setState({
     layers: [],
-    resultsAt: 0,
     notice: null,
     focusMode: false,
     featureHit: null,
@@ -122,12 +121,11 @@ describe('"Add to layers"', () => {
     expect(layer.overlays[0]).toMatchObject({ tileUrl: '/listed/k/map/{z}/{x}/{y}' });
   });
 
-  it('puts the layers above the rest and keeps "Search results" where the user put it', () => {
-    useAppStore.setState({ layers: [{ id: 'old', name: 'Old', visible: true, opacity: 1, overlays: [], restore: { datasetId: null } as never }], resultsAt: 1 });
+  it('puts the layers above the rest', () => {
+    useAppStore.setState({ layers: [{ id: 'old', name: 'Old', visible: true, opacity: 1, overlays: [], restore: { datasetId: null } as never }] });
     choose('a', 'b');
     act(() => button(/Add all to layers/u)!.click());
     expect(state().layers.map((l) => l.name)).toEqual(['Map b', 'Map a', 'Old']);
-    expect(state().resultsAt).toBe(3);
   });
 
   it('is locked with its reason where every chosen row is a layer already, and a click adds nothing', () => {

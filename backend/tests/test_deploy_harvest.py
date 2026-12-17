@@ -124,6 +124,8 @@ command = rest[0]
 entry["command"] = command
 # The locks of the run must not reach a step: a container outliving the run would hold them.
 entry["fds"] = [fd for fd in (8, 9) if os.path.exists(f"/proc/self/fd/{fd}")]
+# The run of the guard against the pattern of a scan (M6-30 §2.9), which compose hands to every step.
+entry["harvest_run"] = os.environ.get("EARTHX_HARVEST_RUN")
 if command == "ps":
     entry["args"] = rest[1:]
     with open(os.environ["FAKE_LOG"], "a") as log:
@@ -469,6 +471,14 @@ def test_every_step_runs_in_the_harvest_clone_with_the_settings_and_the_release(
         assert call["env_files"] == [run.env["EARTHX_SETTINGS"], run.env["EARTHX_RELEASE_STATE"]]
         if call["command"] == "run":
             assert call["flags"] == ["--rm", "--no-deps"], call
+
+
+def test_every_step_knows_the_run_by_its_stamp(run: Run) -> None:
+    # M6-30 F4: the guard admits new addresses per run; the stamp is the folder of the run, never a person.
+    assert run().returncode == 0
+    (folder,) = run.run_dirs()
+    steps = [call for call in run.calls() if call["command"] == "run"]
+    assert steps and {call["harvest_run"] for call in steps} == {folder.name}
 
 
 def test_writing_steps_run_as_the_owner_and_only_they(run: Run) -> None:

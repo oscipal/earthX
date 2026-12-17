@@ -517,12 +517,6 @@ describe('the panel from a result', () => {
     expect(store().preview).toBeNull();
   });
 
-  it('puts the preview above the result: the entry "Results" goes to the top of the layers', async () => {
-    useAppStore.setState({ layers: [resultLayer(), { ...resultLayer(), id: 'R2' }], resultsAt: 2 });
-    await process();
-    expect(useAppStore.getState().resultsAt).toBe(0);
-  });
-
   it('goes back to the area of the result with "Whole scene"', async () => {
     await process();
     act(() => useAppStore.setState({ aoi: EDGE_AOI }));

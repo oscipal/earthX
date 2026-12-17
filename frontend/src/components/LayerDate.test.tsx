@@ -80,16 +80,6 @@ describe('the date in the name of a layer (Otto, 1.11.2026: "das datum gehört i
     act(() => root.render(<LayerManager />));
     expect(useAppStore.getState().layers[0].name).toBe('Layer a');
   });
-
-  it('does not show on the entry "Results", which is no layer of scenes', () => {
-    useAppStore.setState({
-      layers: [layer('a', '2026-07-01')],
-      dock: 'layers',
-      sections: [{ datasetId: 's2', items: [{ id: 'x', collection: 's2', properties: { datetime: '2026-07-01T00:00:00Z' }, assets: {} }], groups: [] } as never],
-    });
-    act(() => root.render(<LayerManager />));
-    expect(container.querySelector('.results-row .lm-name')!.textContent).toBe('Search results');
-  });
 });
 
 describe('the buttons of a row stand under its title (Otto, 1.11.2026)', () => {

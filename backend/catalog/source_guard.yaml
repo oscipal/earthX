@@ -1,0 +1,28 @@
+# The guard against the pattern of a scan (M6-30; docs/plans/m6/m6-30-harvest-ohne-scan-muster.md §2.7): limits for
+# every instance and step of a harvest run together, so that the one outgoing address of the server never looks like a
+# scanner to a hoster's detection. Start values of Otto (17.12.2026); a change comes with the next release.
+
+# V2: more than `max` failed connections (no connection: timeout while connecting, refused, unreachable) within
+# `window_s` seconds pause every first attempt of a run at a new address of a foreign host for `pause_s` seconds.
+# The `pauses_per_run`-th pause a run meets closes it to new addresses until it ends (reason `guard_closed`).
+failed_connects:
+  max: 20
+  window_s: 60
+  pause_s: 600
+  pauses_per_run: 3
+
+# V5: at most `per_minute` first attempts at new addresses of foreign hosts a minute, over every step and process of the
+# run; a request waits up to `max_wait_s` seconds for its turn, else it comes again in the next run.
+new_addresses:
+  per_minute: 30
+  max_wait_s: 600
+
+# V4, per network (/24): at most `new_per_minute` new addresses a minute, waited for up to `max_wait_s` seconds. Once
+# `dead` addresses of a network got no connection within `dead_window_s` seconds, the network takes no new address for
+# `rest_s` seconds (reason `net_resting`); addresses the run reached before go on.
+net24:
+  new_per_minute: 6
+  max_wait_s: 600
+  dead: 3
+  dead_window_s: 600
+  rest_s: 3600

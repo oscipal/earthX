@@ -10,13 +10,13 @@ import {
   ArrowLeftRight,
   ArrowUp,
   ArrowUpDown,
-  ArrowUpToLine,
   Calendar,
   Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  CircleUser,
   CircleX,
   Cog,
   Copy,
@@ -87,13 +87,13 @@ function icon(name: string, Glyph: LucideIcon): ComponentType<IconProps> {
   return Icon;
 }
 
+export const AccountIcon = icon('AccountIcon', CircleUser);
 export const ArchiveRestoreIcon = icon('ArchiveRestoreIcon', ArchiveRestore);
 export const ArrowDownIcon = icon('ArrowDownIcon', ArrowDown);
 export const ArrowLeftIcon = icon('ArrowLeftIcon', ArrowLeft);
 export const ArrowLeftRightIcon = icon('ArrowLeftRightIcon', ArrowLeftRight);
 export const ArrowUpIcon = icon('ArrowUpIcon', ArrowUp);
 export const ArrowUpDownIcon = icon('ArrowUpDownIcon', ArrowUpDown);
-export const ArrowUpToLineIcon = icon('ArrowUpToLineIcon', ArrowUpToLine);
 export const CheckIcon = icon('CheckIcon', Check);
 export const ChevronDownIcon = icon('ChevronDownIcon', ChevronDown);
 export const CalendarIcon = icon('CalendarIcon', Calendar);

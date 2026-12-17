@@ -8,7 +8,6 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { jobEntry, jobId, NOW } from '../fixtures/jobEntries';
-import { GROUPS, ITEMS } from '../fixtures/swissalti';
 import { setMapLoading } from '../layerLoading';
 import { LOCKED_LAYER_TIP, type LayerOverlay, type MapLayer } from '../layers';
 import { RESULTS_OWNER } from '../mapLayers';
@@ -104,13 +103,6 @@ describe('Zoom to layer', () => {
     show([layer('a')]);
     act(() => useAppStore.getState().zoomToLayer('missing'));
     expect(useAppStore.getState().flyToBbox).toBeNull();
-  });
-
-  it('has the row of the search results leave the place empty', () => {
-    useAppStore.setState({ datasets: [], layers: [], dock: 'layers', flyToBbox: null, sections: [{ datasetId: 'terrain', items: ITEMS, groups: GROUPS, notes: [], groupingError: null, origin: 'search' as const, incomplete: false }] });
-    act(() => root.render(<LayerManager />));
-    const entry = container.querySelector('.results-row')!;
-    expect(entry.querySelector('[data-col="zoom"]')?.className).toBe('lm-slot');
   });
 });
 

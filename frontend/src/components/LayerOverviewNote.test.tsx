@@ -12,7 +12,8 @@ import type { MapLayer } from '../layers';
 import { overviewNoteOf } from '../overviewSubstitute';
 import { useAppStore } from '../store';
 import type { Collection } from '../types';
-import LayerManager, { RESULTS_ENTRY_TIP } from './LayerManager';
+import LayerManager from './LayerManager';
+import ResultsEye, { HIDE_RESULTS_TIP, SHOW_RESULTS_TIP } from './ResultsEye';
 
 declare global {
   // eslint-disable-next-line no-var
@@ -44,7 +45,7 @@ const layerOf = (note?: string): MapLayer => ({
 });
 
 const nameOf = () => container.querySelector<HTMLElement>('.layer-row .lm-name')!;
-const resultsName = () => container.querySelector<HTMLElement>('.results-name')!;
+const resultsEye = () => container.querySelector<HTMLElement>('.eye')!;
 
 beforeEach(() => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -79,29 +80,30 @@ describe('the layer manager with a layer of a dataset with a pyramid', () => {
   });
 });
 
-describe('the entry "Search results" of a dataset with a pyramid', () => {
+describe('the eye of the search results of a dataset with a pyramid (UI-13 F7, Otto 09.12.2026)', () => {
   const results = (collection: Collection, resultsOnMap: boolean) => {
     const item = { id: 'S', collection: 'relief', bbox: [0, 0, 1, 1], properties: { datetime: '2026-10-18T00:00:00Z' }, assets: {} };
     const groups = [{ key: ['2026-10-18'], label: '18 Oct', items: [item] }];
     act(() =>
       useAppStore.setState({
         datasets: datasetsFrom([collection]), datasetId: 'relief', sections: [{ datasetId: 'relief', items: [item], groups }] as never,
-        layers: [], mapZoom: 3, resultsOnMap, focusMode: false, dock: 'layers',
+        layers: [], mapZoom: 3, resultsOnMap, focusMode: false, dock: 'results',
       }),
     );
-    act(() => root.render(<LayerManager />));
+    act(() => root.render(<ResultsEye />));
   };
 
-  it('says the same in its tooltip, before what the entry is, while the results are on the map', () => {
+  it('says the same in its tooltip, after what a click does, while the results are on the map', () => {
     results(COLLECTION('pyramid', 7), true);
-    expect(resultsName().getAttribute('data-tip')).toBe(`${overviewNoteOf(datasetsFrom([COLLECTION('pyramid', 7)])[0])} ${RESULTS_ENTRY_TIP}`);
+    expect(resultsEye().getAttribute('data-tip')).toBe(`${HIDE_RESULTS_TIP}. ${overviewNoteOf(datasetsFrom([COLLECTION('pyramid', 7)])[0])}`);
+    expect(resultsEye().getAttribute('data-tip-level')).toBe('advanced');
     expect(container.textContent).not.toMatch(/overview/iu);
   });
 
-  it('says only what the entry is for a dataset without a pyramid, or with the results off the map', () => {
+  it('says only what a click does for a dataset without a pyramid, or with the results off the map', () => {
     results(COLLECTION('scenes', 0), true);
-    expect(resultsName().getAttribute('data-tip')).toBe(RESULTS_ENTRY_TIP);
+    expect(resultsEye().getAttribute('data-tip')).toBe(HIDE_RESULTS_TIP);
     results(COLLECTION('pyramid', 7), false);
-    expect(resultsName().getAttribute('data-tip')).toBe(RESULTS_ENTRY_TIP);
+    expect(resultsEye().getAttribute('data-tip')).toBe(SHOW_RESULTS_TIP);
   });
 });

@@ -226,9 +226,9 @@ describe('the panels', () => {
     }
   });
 
-  it('give the panel "Settings" the width and the place of the other panels, in the same slot of the dock', () => {
+  it('give the panels "Settings" and "Account" the width and the place of the other panels, in the same slot of the dock', () => {
     const slots = [...container.querySelectorAll('.dock > .dock-slot')].map((el) => el.id);
-    expect(slots).toEqual(['dock-controls', 'dock-layers', 'dock-results', 'dock-settings']);
+    expect(slots).toEqual(['dock-controls', 'dock-layers', 'dock-results', 'dock-settings', 'dock-account']);
     expect(container.querySelector('#dock-settings .dock-panel')).not.toBeNull();
   });
 });

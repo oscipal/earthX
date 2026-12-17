@@ -260,8 +260,8 @@ export function maturityNote(collection: Collection): string | null {
 }
 
 // Why the search results of this dataset show nothing at this zoom, or `null` when that is not the reason (M2-10): the
-// tooltip of the entry "Search results" in the layer manager says it (Otto, 10.11.2026; before, a standing line over the
-// map said "Zoom in to level n to see imagery …"). Below `min_zoom` MapLibre requests no tiles at all, a raster source has
+// tooltip of the eye of the search results says it (UI-13 F7, Otto 09.12.2026; from 10.11.2026 the entry "Search results" of the
+// layer manager; before that, a standing line over the map said "Zoom in to level n to see imagery …"). Below `min_zoom` MapLibre requests no tiles at all, a raster source has
 // no underzoom, so the scenes simply are not drawn. Above the floor this says nothing: an empty map then has another cause.
 //
 // Only for `browse: 'preview_tiles'` (M3-12, Otto, 26.09.2026): a dataset with no coarse-tile preview (`full_resolution`,

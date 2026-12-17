@@ -1,25 +1,20 @@
 // @vitest-environment jsdom
 //
-// NM4-59 (Otto, 30.10.2026): the search results are one entry "Results" in the layer manager. Its eye is the switch of
-// the results on the map, ▲/▼ move it among the pinned layers. Every search puts it on top; a new layer always goes on
-// top, over it too, and the button left of the eye in the results list puts "Results" back on top (zu #249). It is there
-// while the search has results, and goes with "Clear search results".
+// UI-13 F7 (Otto, 09.12.2026; replaces the entry "Results" of NM4-59): the search results are never in the layer manager.
+// They lie over every pinned layer; the eye in the head of the results list is their switch on the map.
 
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import App from './App';
-import { RESULTS_ENTRY_TIP } from './components/LayerManager';
 import { HIDE_RESULTS_TIP, SHOW_RESULTS_TIP } from './components/ResultsEye';
-import { RESULTS_ON_TOP_TIP, RESULTS_TO_TOP_TIP } from './components/ResultsToTop';
 import { datasetsFrom } from './datasets';
 import { bboxToPolygon } from './geoUtils';
 import { resetJobs, useProcessingStore } from './processingStore';
 import { useAppStore } from './store';
 import type { Collection, StacItem } from './types';
 import { tipOf } from './fixtures/tips';
-import { confirmRemoval } from './fixtures/confirmRemoval';
 
 vi.mock('./components/MapView', () => ({ default: () => null }));
 
@@ -57,9 +52,8 @@ const flush = () => act(async () => { for (let i = 0; i < 40; i++) await Promise
 
 // The rows of the layer manager, top to bottom, by name.
 const rowNames = () => [...container.querySelectorAll('.layer-manager .layer-row')].map((row) => row.querySelector('[data-col="name"]')?.textContent);
-const resultsRow = () => container.querySelector<HTMLLIElement>('.layer-manager .results-row');
-const resultsButton = (col: string) => resultsRow()!.querySelector<HTMLButtonElement>(`[data-col="${col}"]`)!;
 const rowOf = (name: string) => [...container.querySelectorAll('.layer-manager .layer-row')].find((row) => row.querySelector('[data-col="name"]')?.textContent === name)!;
+const eye = () => container.querySelector<HTMLButtonElement>('.results-head-switches [data-col="eye"]')!;
 
 function pin(name: string) {
   act(() =>
@@ -85,7 +79,7 @@ beforeEach(async () => {
   await flush();
   useAppStore.setState({
     dock: 'controls', datasets: datasetsFrom([COLLECTION]), selectedDatasetIds: [DATASET], datasetId: DATASET, aoi: bboxToPolygon([10.1, 50.1, 10.2, 50.2]),
-    dateFrom: '', dateTo: '', sections: [], openSectionId: null, items: [], groups: [], selectedIds: [], layers: [], resultsAt: 0, searchContext: null,
+    dateFrom: '', dateTo: '', sections: [], openSectionId: null, items: [], groups: [], selectedIds: [], layers: [], searchContext: null,
     focusMode: false, error: null, notice: null, resultsOnMap: true,
   });
   useProcessingStore.setState({ open: false, jobs: [] });
@@ -100,93 +94,37 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('the entry "Results" in the layer manager', () => {
-  it('is there with the results, on top, with an eye and ▲/▼ and nothing else', () => {
-    expect(rowNames()).toEqual(['Search results']);
-    expect(resultsButton('name').getAttribute('data-tip')).toBe(RESULTS_ENTRY_TIP);
-    for (const col of ['opacity', 'process', 'download', 'note', 'remove']) expect(resultsRow()!.querySelector(`button[data-col="${col}"], input[data-col="${col}"]`)).toBeNull();
-    expect(resultsButton('up').disabled).toBe(true);
-    expect(resultsButton('down').disabled).toBe(true);
-    // The count in the head is that of the pinned layers.
+describe('the layer manager with search results', () => {
+  it('has no row for them, and its count is that of the pinned layers', () => {
+    act(() => useAppStore.setState({ dock: 'layers' }));
+    expect(rowNames()).toEqual([]);
+    expect(container.querySelector('.layer-manager .results-row')).toBeNull();
+    expect(container.querySelector('.layer-manager')?.textContent).not.toContain('Search results');
     expect(container.querySelector('.layer-manager .results-head > div')?.textContent).toBe('0');
   });
 
-  // Otto, 2.11.2026 (replaces "a new layer goes over it" of 30.10.2026, zu #249): it stays on top unless the user moves it down.
-  it('stays on top while a layer is pinned: the new layer comes right under it', () => {
-    pin('Job one');
-    expect(rowNames()).toEqual(['Search results', 'Job one']);
-    pin('Job two');
-    expect(rowNames()).toEqual(['Search results', 'Job two', 'Job one']);
-    expect(state().resultsAt).toBe(0);
-  });
-
-  it('moves with ▲/▼ among the layers; moved down, a layer pinned then goes on top, over it', () => {
+  it('lists the pinned layers alone, the newest on top, and ▲/▼ move them among themselves', () => {
+    act(() => useAppStore.setState({ dock: 'layers' }));
     pin('Job one');
     pin('Job two');
-    click(resultsButton('down'));
-    expect(rowNames()).toEqual(['Job two', 'Search results', 'Job one']);
-    pin('Job three');
-    expect(rowNames()).toEqual(['Job three', 'Job two', 'Search results', 'Job one']);
-    click(resultsButton('up'));
-    click(resultsButton('up'));
-    expect(rowNames()).toEqual(['Search results', 'Job three', 'Job two', 'Job one']);
-    expect(resultsButton('up').disabled).toBe(true);
-    pin('Job four');
-    expect(rowNames()).toEqual(['Search results', 'Job four', 'Job three', 'Job two', 'Job one']);
-  });
-
-  it('changes places with a layer whose ▲/▼ points at it', () => {
-    pin('Job one');
-    click(rowOf('Job one').querySelector<HTMLButtonElement>('[data-col="down"]')!);
-    expect(rowNames()).toEqual(['Search results', 'Job one']);
-    expect(rowOf('Job one').querySelector<HTMLButtonElement>('[data-col="down"]')!.disabled).toBe(true);
-    click(rowOf('Job one').querySelector<HTMLButtonElement>('[data-col="up"]')!);
-    expect(rowNames()).toEqual(['Job one', 'Search results']);
-  });
-
-  it('moves up when a layer above it is removed, and stays when one below it is', () => {
-    pin('Job one');
-    pin('Job two');
-    pin('Job three');
-    click(resultsButton('down'));
-    click(resultsButton('down'));
-    expect(rowNames()).toEqual(['Job three', 'Job two', 'Search results', 'Job one']);
-    click(rowOf('Job one').querySelector('[data-col="remove"]')!);
-    confirmRemoval();
-    expect(rowNames()).toEqual(['Job three', 'Job two', 'Search results']);
-    click(rowOf('Job three').querySelector('[data-col="remove"]')!);
-    confirmRemoval();
-    expect(rowNames()).toEqual(['Job two', 'Search results']);
-    expect(state().resultsAt).toBe(1);
-  });
-
-  it('goes back on top with every search, and "Load more" leaves it', async () => {
-    pin('Job one');
-    click(resultsButton('down'));
-    expect(state().resultsAt).toBe(1);
-    await act(() => state().loadMore());
-    expect(state().resultsAt).toBe(1);
-    await act(() => state().runSearch());
-    await flush();
-    expect(rowNames()).toEqual(['Search results', 'Job one']);
-  });
-
-  it('goes with "Clear search results"; the layers then move among themselves only', () => {
-    pin('Job one');
-    pin('Job two');
-    act(() => state().clearSearchResults());
     expect(rowNames()).toEqual(['Job two', 'Job one']);
-    expect(state().resultsAt).toBe(0);
+    expect(rowOf('Job two').querySelector<HTMLButtonElement>('[data-col="up"]')!.disabled).toBe(true);
     click(rowOf('Job two').querySelector<HTMLButtonElement>('[data-col="down"]')!);
     expect(rowNames()).toEqual(['Job one', 'Job two']);
-    expect(state().resultsAt).toBe(0);
     expect(rowOf('Job two').querySelector<HTMLButtonElement>('[data-col="down"]')!.disabled).toBe(true);
+  });
+
+  it('has no "to top" in the head of the results list', () => {
+    act(() => useAppStore.setState({ dock: 'results' }));
+    expect(container.querySelector('.results-head-switches')?.querySelectorAll('button')).toHaveLength(1);
+    expect(container.querySelector('[aria-label="Put search results on top of the layers"]')).toBeNull();
   });
 });
 
-describe('the eye of "Results"', () => {
+describe('the eye of the search results', () => {
+  beforeEach(() => act(() => useAppStore.setState({ dock: 'results' })));
+
   it('is the switch of the results on the map, with what a click does in its tooltip', () => {
-    const eye = () => resultsButton('eye');
     expect(eye().getAttribute('aria-pressed')).toBe('true');
     expect(tipOf(eye())).toBe(HIDE_RESULTS_TIP);
     click(eye());
@@ -198,80 +136,23 @@ describe('the eye of "Results"', () => {
     expect(state().resultsOnMap).toBe(true);
   });
 
-  it('follows the exceptions: a crop closes it, a tick opens it, a search opens it', async () => {
-    const pressed = () => resultsButton('eye').getAttribute('aria-pressed');
-    act(() => state().toggleSelected('a0'));
-    await act(() => state().enterFocus(true));
+  it('follows the exceptions: a tick opens it, a search opens it', async () => {
+    const pressed = () => eye().getAttribute('aria-pressed');
+    click(eye());
     expect(pressed()).toBe('false');
     act(() => state().toggleSelected('b0'));
     expect(pressed()).toBe('true');
-    click(resultsButton('eye'));
+    click(eye());
     await act(() => state().runSearch());
     await flush();
+    act(() => useAppStore.setState({ dock: 'results' }));
     expect(pressed()).toBe('true');
   });
 
-  it('leaves the order alone, and moving leaves the eye alone', () => {
+  it('leaves the pinned layers alone', () => {
     pin('Job one');
-    click(resultsButton('eye'));
-    click(resultsButton('up'));
-    expect(rowNames()).toEqual(['Search results', 'Job one']);
-    expect(state().resultsOnMap).toBe(false);
-  });
-});
-
-// Otto, 30.10.2026 (zu #249): left of the eye in the head of the results list, a button puts "Results" on top of the
-// layers. While "Results" is on top it stays there, greyed out, with the reason in its tooltip.
-describe('"Results" on top, from the results list', () => {
-  const head = () => container.querySelector('.results-head-switches')!;
-  const toTop = () => head().querySelector<HTMLButtonElement>(`button[aria-label="${RESULTS_TO_TOP_TIP}"]`)!;
-  const greyed = () => toTop().getAttribute('aria-disabled') === 'true';
-  beforeEach(() => act(() => useAppStore.setState({ dock: 'results' })));
-
-  it('is there left of the eye, greyed out while "Results" is on top, the reason in its tooltip', () => {
-    const [first, second] = [...head().children];
-    expect(first).toBe(toTop());
-    expect(tipOf((second as HTMLButtonElement))).toBe(HIDE_RESULTS_TIP);
-    expect(greyed()).toBe(true);
-    expect(tipOf(toTop())).toBe(RESULTS_ON_TOP_TIP);
-  });
-
-  it('does nothing while greyed out', () => {
-    pin('Job one');
-    expect(greyed()).toBe(true);
-    expect(greyed()).toBe(true);
-    const before = rowNames();
-    click(toTop());
-    expect(rowNames()).toEqual(before);
-  });
-
-  it('puts "Results" over every layer, and is greyed out then', () => {
-    pin('Job one');
-    pin('Job two');
-    act(() => state().moveResults('down'));
-    act(() => state().moveResults('down'));
-    expect(rowNames()).toEqual(['Job two', 'Job one', 'Search results']);
-    expect(greyed()).toBe(false);
-    expect(tipOf(toTop())).toBe(RESULTS_TO_TOP_TIP);
-    click(toTop());
-    expect(rowNames()).toEqual(['Search results', 'Job two', 'Job one']);
-    expect(greyed()).toBe(true);
-  });
-
-  it('leaves the eye and the layers alone', () => {
-    pin('Job one');
-    click(resultsButton('eye'));
-    const layers = state().layers;
-    click(toTop());
-    expect(state().resultsOnMap).toBe(false);
-    expect(state().layers).toBe(layers);
-  });
-
-  it('stays greyed out when a layer is pinned: the layer comes under "Results" (Otto, 2.11.2026)', () => {
-    pin('Job one');
-    expect(greyed()).toBe(true);
-    pin('Job two');
-    expect(greyed()).toBe(true);
-    expect(rowNames()[0]).toBe('Search results');
+    click(eye());
+    expect(state().layers.map((l) => l.name)).toEqual(['Job one']);
+    expect(state().layers[0].visible).toBe(true);
   });
 });
