@@ -162,7 +162,7 @@ expect '/health ohne Anmeldung' "$status $(header X-Stand-In)" '200 api'
 get /about/crawler
 expect '/about/crawler ohne Anmeldung' "$status" 200
 for p in / /assets/app-check.js /about /about/crawler/x /about/crawler.html /about/crawler.html/ $(paths api) $(paths tiler) \
-  $(paths auth_public) /auth/admin/ $(paths account); do
+  $(paths auth_public) /auth/admin/; do
   get "$p"
   [ "$status" = 401 ] || bad "$p ohne Anmeldung: $status statt 401"
 done
@@ -170,16 +170,14 @@ ok 'alles ausser /health verlangt eine Anmeldung'
 get /stac --header 'Authorization: Basic d3Jvbmc6d3Jvbmc='
 expect 'falsches Passwort' "$status" 401
 
-# Routes: every path of @api, @tiler and @account (M6-17b) reaches its stand-in, everything else is a file of the
-# frontend.
-for name in api tiler account; do
-  upstream=$name
-  [ "$name" != account ] || upstream=api
+# Routes: every path of @api (/account of M6-17b among them) and @tiler reaches its stand-in, everything else is a file
+# of the frontend.
+for name in api tiler; do
   for p in $(paths "$name"); do
     get "$p" --header "$AUTH"
-    [ "$status $(header X-Stand-In)" = "200 $upstream" ] || bad "$p: $status $(header X-Stand-In) statt $upstream"
+    [ "$status $(header X-Stand-In)" = "200 $name" ] || bad "$p: $status $(header X-Stand-In) statt $name"
   done
-  ok "alle Pfade von @$name gehen an $upstream"
+  ok "alle Pfade von @$name gehen an $name"
 done
 # Keycloak (M6-17a, K4 = 1): the realm earthx and the theme's files reach it, without the visitor's address; the rest
 # of /auth/ is 404, the admin console and the realm master among it. /auth itself and /authx are no path of Keycloak.

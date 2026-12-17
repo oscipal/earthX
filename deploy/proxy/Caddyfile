@@ -152,15 +152,10 @@
 		}
 	}
 
-	# The accounts in api (M6-17b, adr/0043 §7.1; A4 = 1): login, callback, logout, the account and its export. A path of
-	# the server alone, as /health: the dev server runs without Keycloak, so frontend/vite.config.ts has no route for it.
-	@account path /account /account/*
-	handle @account {
-		reverse_proxy api:8000
-	}
-
-	# The same paths as the proxy of the dev server (frontend/vite.config.ts), each with its subpaths.
-	@api path /stac /stac/* /coverage /coverage/* /aoi /aoi/* /geocode /geocode/* /catalogue /catalogue/* /listed /listed/* /boundaries /boundaries/* /processing /processing/* /datasets /datasets/* /sitemap.xml /sitemaps /sitemaps/* /robots.txt
+	# The same paths as the proxy of the dev server (frontend/vite.config.ts), each with its subpaths. /account holds the
+	# accounts of api (M6-17b, adr/0043 §7.1): login, callback, logout, the account and its export; the frontend asks it
+	# for the stage since M6-18 (A4 = 1), so the dev server passes it on as well.
+	@api path /stac /stac/* /coverage /coverage/* /aoi /aoi/* /geocode /geocode/* /catalogue /catalogue/* /listed /listed/* /boundaries /boundaries/* /processing /processing/* /datasets /datasets/* /sitemap.xml /sitemaps /sitemaps/* /robots.txt /account /account/*
 	handle @api {
 		reverse_proxy api:8000
 	}

@@ -104,12 +104,21 @@ async def test_no_table_holds_the_email_or_the_session_id(idp, require_postgres_
 @pytest.mark.parametrize(
     "return_to",
     ["https://elsewhere.example.invalid/", "//elsewhere.example.invalid/", "/\\elsewhere", "/a/../../x", "map",
-     "/x\r\nSet-Cookie: a=b", "/" + "a" * 600],
+     "/x\r\nSet-Cookie: a=b", "/" + "a" * 600, "javascript:alert(1)", "https:/elsewhere.example.invalid",
+     "/\t/elsewhere.example.invalid", " /map", "\\\\elsewhere.example.invalid"],
 )
 async def test_a_return_address_that_leaves_the_origin_becomes_the_start_page(idp, return_to, require_postgres_env):
     async with open_accounts(idp) as accounts, browser(app_with(accounts)) as client:
         answer = await sign_in(client, idp, return_to=return_to)
     assert answer.headers["location"] == "/"
+
+
+@pytest.mark.parametrize("return_to", ["/?account=passkey-add", "/?dataset=s2-l2a&permalink=abc", "/datasets/x?y=1"])
+async def test_the_return_addresses_of_the_app_arrive_unchanged(idp, return_to, require_postgres_env) -> None:
+    """M6-18 §8b: the app sets the return itself, a path of this origin with the query of the page."""
+    async with open_accounts(idp) as accounts, browser(app_with(accounts)) as client:
+        answer = await sign_in(client, idp, return_to=return_to)
+    assert answer.headers["location"] == return_to
 
 
 async def test_an_account_off_the_list_gets_no_session(idp, require_postgres_env) -> None:

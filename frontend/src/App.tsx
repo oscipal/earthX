@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 
+import AccountPanel from './components/AccountPanel';
 import AppRail from './components/AppRail';
 import ControlPanel from './components/ControlPanel';
 import DataCatalogue from './components/DataCatalogue';
@@ -28,6 +29,7 @@ import { openPermalinkInAddress } from './permalink';
 import { forgetJobsWindow } from './preferences';
 import { useProcessingStore } from './processingStore';
 import { ticksOfSearch, useAppStore } from './store';
+import { useAccountStore } from './accountStore';
 import { NOTHING_TO_ZOOM, zoomBoxes } from './zoomSelection';
 
 export default function App() {
@@ -75,6 +77,13 @@ export default function App() {
   useEffect(() => {
     resumeJobs();
   }, [resumeJobs]);
+  // The account and with it the stage of the platform (M6-18 §2.1): once at the start, again when the window comes back.
+  useEffect(() => {
+    void useAccountStore.getState().start();
+    const onFocus = () => useAccountStore.getState().refreshOnFocus();
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, []);
 
   return (
     <div className={`app${mapEdgeClasses({ dock: dock !== null, inspector: inspectorOpen, processing: processingOpen })}`} data-theme={theme}>
@@ -99,6 +108,9 @@ export default function App() {
         </div>
         <div className="dock-slot" id={dockPanelId('settings')} hidden={dock !== 'settings'}>
           <SettingsPanel />
+        </div>
+        <div className="dock-slot" id={dockPanelId('account')} hidden={dock !== 'account'}>
+          <AccountPanel />
         </div>
         {dock === 'jobs' && (
           <div className="dock-slot" id={dockPanelId('jobs')}>
