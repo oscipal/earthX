@@ -1144,7 +1144,7 @@ Höchstens zwei PRs je Aufgabe. Modell und Effort nach `projektplan.md` 3.2:
 
 | | Aufgabe | Inhalt | PRs | Stufe | Modell, Effort | hängt ab von |
 |---|---|---|---|---|---|---|
-| **A21a** | Grenzen | **PR 1:** Doku-Nachträge (§10); `boundaries.yaml` mit Lader, Prüfung und Vermerk je Satz („© GeoBasis-DE / BKG (<Jahr>) dl-de/by-2-0“); Prüfung, für welche Stände nach §3.4 das BKG Grenzen anbietet (2008, 1998); Migration `earthx_boundary_set`, `earthx_boundary_key`; Kern `processing/boundary_import.py` (Download über `gateway` mit Hash, `ogr2ogr`, Fläche in EPSG:3035, `tippecanoe --detect-shared-borders`, Prüfung nach §4.3); synthetische Fixtures (drei Gemeinden mit gemeinsamer Kante, ein Loch, ein Schlüssel doppelt). **PR 2:** Route `GET /boundaries/{satz}/{stand}/{z}/{x}/{y}.mvt` (PMTiles-Leser von A4), Hosts, Probelauf `a21-grenzen` mit dem ersten Satz (DE-Kreise eines Stands) und Messung der Größen | 2 | B | Opus, high (PR 1); Sonnet, high (PR 2); Review `reviewer` | F2, F3 (fest); VG250 K2 (Otto, 16.12.2026) |
+| **A21a** | Grenzen | **PR 1:** Doku-Nachträge (§10); `boundaries.yaml` mit Lader, Prüfung und Vermerk je Satz (nach F16 der Wortlaut der Nutzungsbedingungen, §13); Prüfung, für welche Stände nach §3.4 das BKG Grenzen anbietet (2008, 1998: nach A21e, F14); Migration `earthx_boundary_set`, `earthx_boundary_key`; Kern `processing/boundary_import.py` (Download über `gateway` mit Hash, `ogr2ogr`, Fläche in EPSG:3035, `tippecanoe --detect-shared-borders`, Prüfung nach §4.3); synthetische Fixtures (drei Gemeinden mit gemeinsamer Kante, ein Loch, ein Schlüssel doppelt). **PR 2:** Route `GET /boundaries/{satz}/{stand}/{z}/{x}/{y}.mvt` (PMTiles-Leser von A4), Hosts, Probelauf `a21-grenzen` mit dem ersten Satz (DE-Kreise eines Stands) und Messung der Größen | 2 | B | Opus, high (PR 1); Sonnet, high (PR 2); Review `reviewer` | F2, F3 (fest); VG250 K2 (Otto, 16.12.2026) |
 | **A21b** | Tabellen lesen | **PR 1:** reine Funktionen im Kern: **GENESIS-CSV ausdrücklich** (Tabellenausgabe und Flat-File nach §5.6: Vorspann, mehrzeilige Köpfe, Semikolon, Fuß, Zeichen für Geheimhaltung, Schlüssel und Name in einer Zelle) und andere CSV (Kodierung, Trenner, Dezimalzeichen), Form breit/lang, Zeichen nach §5.4, Schlüssel und Stand nach §3.2–§3.4, Einheit und Art, Klassen (Quantile, Fisher-Jenks, gleiche Abstände); Tests mit synthetischen Tabellen je GENESIS-Host (Bayern, Destatis/Regionalstatistik, Sachsen, IT.NRW), in Art des BFS und von Excel (führende Null verloren, Summenzeilen, Geheimhaltung, falsche Kodierung, leere Spalte, doppelter Schlüssel, Bombe von Zeilen). **PR 2:** XLSX (`openpyxl`, ZIP-Grenzen), PX, JSON-stat | 2 | B | Opus, high | F3–F7 (fest); parallel zu A21a |
 | **A21c** | Harvest | **PR 1:** Profil `table-file`, Warteschlange mit `not_geodata` (F1), Probe (§8.2), Migration (Art `table` im Block), Auftrag, Zählung in `anzeige.md`, Nachträge `adr/0033` und `geodata.yaml`. **PR 2:** Hülle und Kind im Worker (`table_import.py` aus A21b), Upload, Prüfung (§8.4), Geo-Signal im Bericht, Nachprüfung, Probelauf `a21-probe` (`--max-files 20`, mindestens eine Datei je GENESIS-Host, Notizen des Lesers; Abweichungen von §5.6 behebt dieser PR) | 2 | B | Opus, high (PR 1); Sonnet, high (PR 2) | A21a PR 1, A21b PR 1; F1, F8, F11 (fest) |
 | **A21d** | Karte und Oberfläche | **PR 1:** Route `GET /listed/{id}/table` (Wertedatei, Zustände nach A1 §5, `paid_offer`, K5 → `404`); Frontend-Ebene „Statistics“ mit `feature-state`, Legende, Klick, „Variable“, „Period“, „Classes“, „Per km²“; Leitfaden zuerst; Browser-Check (hell, dunkel, 1280×800, 360×740). **PR 2:** Suche und Data catalogue (Kategorie, Marke, Suchfläche, Ansicht) wie A12e/A14d | 2 | B | Sonnet, high | A21a PR 2, A21c PR 2; F5, F6, F9, F10 (fest); A20 |
@@ -1269,7 +1269,7 @@ Die Fragen bleiben unten im Wortlaut des Entwurfs.
 
 ---
 
-**Fragen aus A21a PR 1 (17.12.2026), offen.** Befund dazu in §15.2.
+**Fragen aus A21a PR 1 (17.12.2026), beantwortet 17.12.2026 (unten).** Befund dazu in §15.2.
 
 **F13 — Hash der Grenzdatei beim ersten Lauf (§4.2):** Der Hash steht erst fest, wenn jemand die Datei geladen hat; aus
 der Sitzung wird keine Quelle abgerufen (`adr/0002`).
@@ -1318,7 +1318,7 @@ Schweiz nicht.
 2. Ausgabe 2026 (Stand 01.01.2026)
 3. CH erst mit A21c, wenn die Tabellen des BFS gemessen sind
 
-**Fragen aus A21a PR 2 (17.12.2026), offen.** Umsetzung in §15.4.
+**Fragen aus A21a PR 2 (17.12.2026), beantwortet 17.12.2026 (unten).** Umsetzung in §15.4.
 
 **F18 — Bau der Grenzen in der Plattform:** Die Hülle `python -m earthx.jobs.boundaries` baut die Zeilen `pending` von
 Hand im Container des Worker, nach `catalog-load`. Ein neuer Stand kommt einmal im Jahr. Solange ein Stand neu gebaut
@@ -1336,6 +1336,50 @@ von Daten entscheidest du.
 1. Der Bau löscht zu Beginn die Präfixe ohne Zeile und nennt ihre Zahl in der Ausgabe **(Empfehlung)**
 2. Sie bleiben; du räumst von Hand
 3. eine Liste zum Löschen in der Ausgabe, gelöscht nur mit einem Schalter
+
+**Antworten (Otto, 17.12.2026, nach dem Prüflauf `a21-grenzen`):** Umsetzung in §15.6.
+
+- **F13 = 1, F18 = 1:** Der Hash aus `boundary-pins.json` kommt gleich in #565 nach `boundaries.yaml`, kein eigener
+  Nachtrag. Danach baut Otto von Hand ohne Schalter.
+- **F14:** 2008 und 1998 gehen nach A21e. Jetzt der aktuelle Stand und 2019, 2023, 2024; deren Adressen fehlen (F20).
+- **F15 = 1:** Gebietsstand JJJJ ist VG250 zum 31.12. des Vorjahrs, also 31.12.2018 (2019), 31.12.2022 (2023),
+  31.12.2023 (2024).
+- **F16 = 1** mit dem Wortlaut der Nutzungsbedingungen VG250: „© BKG (<Jahr>) dl-de/by-2-0, Datenquellen: <Link>“.
+  Auf Webseiten ist „BKG“ mit https://www.bkg.bund.de und „dl-de/by-2-0“ mit https://www.govdata.de/dl-de/by-2-0 zu
+  verlinken. Dazu „terms.yaml K2 entsprechend anpassen“; was genau, fragt F21.
+- **F17:** Die Schweiz ruht bis A21e.
+- **F19:** Löschen erst nach gelungenem Bau und nur Sätze, die nicht mehr in `boundaries.yaml` stehen.
+- **Spitze:** `peak_mb` war bei allen drei Ebenen gleich (349 MB); je Ebene messen oder als Prozesswert benennen.
+- **Für A21e:** Die größte Kachel der Gemeinden 2025 hat 438 KB, nahe an 500 KB (Grenze von `tippecanoe`). Ältere
+  Stände haben mehr Gemeinden (vor den Gebietsreformen); dort kann die Grenze reißen, dann
+  `--coalesce-densest-as-needed` (§15.5, `tool_failed`).
+- **Migration:** Wer nach #560 gemergt wird, nummeriert um. #560 kam zuerst; die Grenzen haben `054`.
+
+**Fragen nach dem Prüflauf (17.12.2026), offen.**
+
+**F20 — Adressen der Stände 31.12.2018, 31.12.2022 und 31.12.2023 (F14, F15):** Das Verzeichnis des Archivs
+`vg250_ebenen_1231` ist aus der Sitzung nicht erreichbar, das Muster seiner Adressen nicht belegt (§15.2). GeoPackage
+gibt es seit 2022; 31.12.2018 ist vermutlich nur Shape [A].
+1. Du nennst je Stand die Adresse (Verzeichnis des Archivs bei dir); 2022 und 2023 kommen mit Hash aus einem
+   Prüflauf je Stand wie 2025. Gibt es 2018 nur als Shape, liest der Kern in einem Nachtrag auch Shape-ZIPs (eine
+   `.shp` je Ebene) **(Empfehlung)**
+2. nur 2022 und 2023 jetzt, 2018 mit A21e
+3. die Adressen rät der Code nach dem Muster von `aktuell` und prüft sie im Prüflauf
+
+**F21 — „terms.yaml K2 entsprechend anpassen“:** Der Vermerk der Karte steht je Quelle in `boundaries.yaml`
+(`attribution`, `attribution_links`); `terms.yaml` liefert dafür nur die Lizenz und ihre Klasse K2. Der Eintrag
+`dl-de-by-2.0` gilt für alle Herausgeber unter dieser Lizenz. Seine `matches` sind wörtlich gefundene Texte der Quellen,
+darunter „Quellenvermerk: © GeoBasis-DE / BKG (Jahr des letzten Datenbezugs) dl-de/by-2-0“, kein Vermerk zum Anzeigen.
+1. `terms.yaml` bleibt; der BKG-Wortlaut gilt nur für die Grenzen über `boundaries.yaml` **(Empfehlung)**
+2. die Vorlagen `attribution_modified` und `attribution_unmodified` von `dl-de-by-2.0` auf die BKG-Form; sie gälten dann
+   für jeden Herausgeber unter dl-de/by-2.0
+3. ein eigener Eintrag für die Geodaten des BKG mit dieser Form; die Einstufung K2 bestätigst du
+
+**F22 — Hinweis auf Veränderungen im Vermerk:** Die Nutzungsbedingungen nennen beim Vermerk einen Hinweis auf
+Veränderungen (§15.2, F16). Die Kacheln sind gefiltert (`GF` 4) und von `tippecanoe` vereinfacht. Dein Wortlaut hat
+keinen Hinweis; `boundaries.yaml` folgt ihm.
+1. Der Vermerk bekommt einen Hinweis auf Veränderungen; den Wortlaut nennst du (etwa „Daten verändert“) **(Empfehlung)**
+2. Der Vermerk bleibt wie er ist
 
 ## 14. Quellen
 
@@ -1483,7 +1527,8 @@ Der Block baut das Image `worker` des Branches und lädt die VG250-Datei zum 31.
 schneidet Länder, Kreise und Gemeinden und schreibt nichts in Datenbank oder Objektspeicher. Er braucht weder Postgres
 noch eine Migration. Die Ausgabe nennt Land, Ebene, Stand, Codes und Zahlen, keine Adresse, keinen Hash und keinen
 Schlüssel; die Zeilen der Logger von `gateway` filtert der Block weg. Den Hash schreibt der Lauf nach
-`boundary-pins.json` in `$out`. Er kommt mit dem nächsten PR in `boundaries.yaml` (F13, F18).
+`boundary-pins.json` in `$out`. Seit dem Prüflauf vom 17.12.2026 steht er in `boundaries.yaml` (F13, F18); der
+Block schreibt `boundary-pins.json` nur noch für einen Stand ohne Hash.
 
 **Die Adresse `aktuell` wandert:** Mit der nächsten Ausgabe (nach dem Muster Mitte 2027) zeigt sie auf den Stand
 31.12.2026. Ein Lauf ohne Hash in Git würde dann unter dem Namen 2025-12-31 einen anderen Stand messen, einer mit Hash
@@ -1510,9 +1555,7 @@ $code = $LASTEXITCODE
 Get-Content (Join-Path $out 'dauer.txt')
 if (-not (Test-Path -LiteralPath $log) -or (Get-Item -LiteralPath $log).Length -eq 0) { throw 'grenzen.txt fehlt oder ist leer' }
 if ($code -ne 0) { throw "boundaries --trial endete mit Exit-Code $code; Codes in grenzen.txt" }
-foreach ($name in @('boundaries.json', 'boundary-pins.json')) {
-    if (-not (Test-Path -LiteralPath (Join-Path $out $name))) { throw "$name fehlt" }
-}
+if (-not (Test-Path -LiteralPath (Join-Path $out 'boundaries.json'))) { throw 'boundaries.json fehlt' }
 ```
 <!-- /local-check -->
 
@@ -1523,7 +1566,8 @@ foreach ($name in @('boundaries.json', 'boundary-pins.json')) {
   Gebiete haben in `vg250_gem` eigene Sätze mit `GF` 4 und zählen mit.
 - Fläche je Ebene zwischen 354 012 und 361 164 km² (357 588 ± 1 %); sonst endet die Ebene als `area_mismatch`.
 - Kacheln z0 bis z11; `größte Kachel` unter 500 KB (Grenze von `tippecanoe`). Größe des Archivs: Länder unter 5 MB,
-  Kreise 5–15 MB, Gemeinden 20–60 MB. `Spitze` unter 4096 MB.
+  Kreise 5–15 MB, Gemeinden 20–60 MB. `Spitze` je Ebene (Werkzeuge dieser Ebene) und `Spitze des Imports` in der
+  Zeile `Datei` unter 4096 MB.
 - `Datei` rund 60–100 MB; Dauer wenige Minuten, die Gemeinden am längsten.
 - Mögliche Codes und was sie heißen:
   - `robots`, `crawl_delay`: Der Host verbietet den Abruf oder verlangt mehr Abstand; der Lauf hält sich daran.
@@ -1536,5 +1580,32 @@ foreach ($name in @('boundaries.json', 'boundary-pins.json')) {
   - `tool_failed` bei den Gemeinden: `tippecanoe` schafft die Kacheln nicht unter 500 KB. Dann folgt ein Nachtrag mit
     `--coalesce-densest-as-needed`.
 
-Was ich danach brauche: `grenzen.txt`, `boundaries.json` und `dauer.txt` (ohne Adressen und Hash). `boundary-pins.json`
-bleibt bei dir. Den Hash daraus trägst du in `boundaries.yaml` ein oder schickst ihn mir für den Nachtrag.
+Was ich danach brauche: `grenzen.txt`, `boundaries.json` und `dauer.txt` (ohne Adressen und Hash). Ein
+`boundary-pins.json` entsteht nur für einen Stand ohne Hash in `boundaries.yaml`; seinen Hash schickst du mir für den
+Nachtrag.
+
+### 15.6 Ergebnis des Prüflaufs und Nachträge (17.12.2026)
+
+**Prüflauf `a21-grenzen` bei Otto, 17.12.2026 15:19, bestanden** [M, Otto]: Exit-Code 0, alle drei Ebenen `built`.
+
+| Ebene | Gebiete (Teile) | Fläche km² | Kacheln | Archiv | größte Kachel |
+|---|---|---|---|---|---|
+| Länder | 16 (16) | 357 185 | 3 601 | 1,1 MB | 15 KB |
+| Kreise | 400 (400) | 357 185 | 3 601 | 4,2 MB | 81 KB |
+| Gemeinden | 10 949 (10 949) | 357 185 | 3 601 | 18,3 MB | 438 KB |
+
+Datei 67,4 MB, Dauer 119 s, Spitze 349 MB (bei allen drei Ebenen gleich, siehe unten). Die Fläche liegt 0,1 % unter
+357 588 km², Teile gleich Gebiete wie erwartet. Die Ausgabe nennt keine Adresse und keinen Hash; die Zeilen von
+`gateway` filtert der Block.
+
+**Nachträge in #565 nach Ottos Antworten (§13):**
+
+| Teil | Ort |
+|---|---|
+| Hash des Stands 31.12.2025 aus `boundary-pins.json` in Git (F13 = 1, F18 = 1); Otto baut nach dem Merge ohne Schalter | `backend/catalog/boundaries.yaml` |
+| Vermerk nach den Nutzungsbedingungen (F16 = 1): „© BKG ({year}) dl-de/by-2-0, Datenquellen: <Link>“; `attribution_links` nennt die Wörter, die eine Webseite verlinkt (`BKG`, `dl-de/by-2-0`). Der Lader nimmt nur Wörter, die im Vermerk stehen, und nur https-Adressen; die Spalte `attribution_links` (jsonb, Objekt) kommt in Migration 054, eine Änderung behält den Bau | `catalog/boundaries.py`, `catalog/boundary_store.py`, Migration `054_boundary.sql` |
+| Spitze je Ebene: Der Kern misst die Werkzeuge jeder Ebene für sich (`peak_mb` je Satz) und meldet die größte als Spitze des Imports. Die 349 MB des Prüflaufs waren der Wert des ganzen Imports, in jede Zeile kopiert. Der Probelauf nennt ihn jetzt in der Zeile `Datei` und als `peak_mb` oben in `boundaries.json` | `processing/boundary_import.py`, `jobs/boundaries.py` |
+| Aufräumen (F19): Nach einem Bau ohne fehlgeschlagenen Satz löscht die Hülle die Dateien jedes Satzes und Stands ohne Zeile, also nicht mehr in `boundaries.yaml`, und nennt ihre Zahl. Nach einem fehlgeschlagenen Satz bleiben sie. Schlüssel anderer Form unter `reference/boundaries/` findet sie nicht und löscht sie nie. Verweigert der Speicher das Aufräumen, endet der Bau mit Exit-Code 1 und nennt nur die Klasse | `objectstore/reference.py` (`stored_boundaries`), `jobs/boundaries.py` (`remove_stale`) |
+| Der Block `a21-grenzen` verlangt `boundary-pins.json` nicht mehr, weil der Stand jetzt einen Hash hat | §15.5 |
+
+Die Schweiz ruht bis A21e (F17), 2008 und 1998 ebenso (F14). Offen bleiben F20 bis F22.
