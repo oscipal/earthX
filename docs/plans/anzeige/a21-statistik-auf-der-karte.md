@@ -1341,7 +1341,8 @@ von Daten entscheidest du.
 
 - **F13 = 1, F18 = 1:** Der Hash aus `boundary-pins.json` kommt gleich in #565 nach `boundaries.yaml`, kein eigener
   Nachtrag. Danach baut Otto von Hand ohne Schalter.
-- **F14:** 2008 und 1998 gehen nach A21e. Jetzt der aktuelle Stand und 2019, 2023, 2024; deren Adressen fehlen (F20).
+- **F14:** 2008 und 1998 gehen nach A21e. Jetzt der aktuelle Stand und 2019, 2023, 2024; deren Adressen fehlen (F20,
+  dann ebenfalls nach A21e verschoben).
 - **F15 = 1:** Gebietsstand JJJJ ist VG250 zum 31.12. des Vorjahrs, also 31.12.2018 (2019), 31.12.2022 (2023),
   31.12.2023 (2024).
 - **F16 = 1** mit dem Wortlaut der Nutzungsbedingungen VG250: „© BKG (<Jahr>) dl-de/by-2-0, Datenquellen: <Link>“.
@@ -1356,7 +1357,7 @@ von Daten entscheidest du.
 - **Migration:** Wer nach #560 gemergt wird, nummeriert um. #560 und danach #566 (Migration 054) kamen zuerst;
   die Grenzen haben `055`.
 
-**Fragen nach dem Prüflauf (17.12.2026), offen.**
+**Fragen nach dem Prüflauf (17.12.2026), beantwortet 17.12.2026 (unten).**
 
 **F20 — Adressen der Stände 31.12.2018, 31.12.2022 und 31.12.2023 (F14, F15):** Das Verzeichnis des Archivs
 `vg250_ebenen_1231` ist aus der Sitzung nicht erreichbar, das Muster seiner Adressen nicht belegt (§15.2). GeoPackage
@@ -1381,6 +1382,15 @@ Veränderungen (§15.2, F16). Die Kacheln sind gefiltert (`GF` 4) und von `tippe
 keinen Hinweis; `boundaries.yaml` folgt ihm.
 1. Der Vermerk bekommt einen Hinweis auf Veränderungen; den Wortlaut nennst du (etwa „Daten verändert“) **(Empfehlung)**
 2. Der Vermerk bleibt wie er ist
+
+**Antworten (Otto, 17.12.2026):**
+
+- **F20:** auf A21e verschoben. In A21a nur der aktuelle Stand (31.12.2025); die Stände zu 2019, 2023 und 2024 kommen
+  mit A21e, zusammen mit 2008 und 1998. **Shape-Lesen erst, wenn ein Stand es braucht**; bis dahin liest der Kern nur
+  GeoPackage.
+- **F21 = 1:** `terms.yaml` bleibt unverändert; der Vermerk der Grenzen kommt nur über `boundaries.yaml`.
+- **F22:** Hinweis auf Veränderungen ergänzt. Wortlaut „© BKG (<Jahr>) dl-de/by-2-0 (Daten verändert), Datenquellen:
+  <Link>“; die Links wie bisher über `attribution_links` („BKG“, „dl-de/by-2-0“).
 
 ## 14. Quellen
 
@@ -1606,9 +1616,10 @@ Datei 67,4 MB, Dauer 119 s, Spitze 349 MB (bei allen drei Ebenen gleich, siehe u
 | Teil | Ort |
 |---|---|
 | Hash des Stands 31.12.2025 aus `boundary-pins.json` in Git (F13 = 1, F18 = 1); Otto baut nach dem Merge ohne Schalter | `backend/catalog/boundaries.yaml` |
-| Vermerk nach den Nutzungsbedingungen (F16 = 1): „© BKG ({year}) dl-de/by-2-0, Datenquellen: <Link>“; `attribution_links` nennt die Wörter, die eine Webseite verlinkt (`BKG`, `dl-de/by-2-0`). Der Lader nimmt nur Wörter, die im Vermerk stehen, und nur https-Adressen; die Spalte `attribution_links` (jsonb, Objekt) kommt in Migration 055, eine Änderung behält den Bau | `catalog/boundaries.py`, `catalog/boundary_store.py`, Migration `055_boundary.sql` |
+| Vermerk nach den Nutzungsbedingungen (F16 = 1) mit Hinweis auf Veränderungen (F22): „© BKG ({year}) dl-de/by-2-0 (Daten verändert), Datenquellen: <Link>“; `attribution_links` nennt die Wörter, die eine Webseite verlinkt (`BKG`, `dl-de/by-2-0`). Der Lader nimmt nur Wörter, die im Vermerk stehen, und nur https-Adressen; die Spalte `attribution_links` (jsonb, Objekt) kommt in Migration 055, eine Änderung behält den Bau | `catalog/boundaries.py`, `catalog/boundary_store.py`, Migration `055_boundary.sql` |
 | Spitze je Ebene: Der Kern misst die Werkzeuge jeder Ebene für sich (`peak_mb` je Satz) und meldet die größte als Spitze des Imports. Die 349 MB des Prüflaufs waren der Wert des ganzen Imports, in jede Zeile kopiert. Der Probelauf nennt ihn jetzt in der Zeile `Datei` und als `peak_mb` oben in `boundaries.json` | `processing/boundary_import.py`, `jobs/boundaries.py` |
 | Aufräumen (F19): Nach einem Lauf ohne fehlgeschlagenen Satz, und wenn keine Zeile mehr `failed` steht, löscht die Hülle die Dateien jedes Satzes und Stands ohne Zeile, also nicht mehr in `boundaries.yaml`, und nennt ihre Zahl (auch im Log, nur die Zahl). Sonst bleiben sie. Eine Zeile `pending`, auch eine ohne Hash, behält ihre Dateien. Als Satz gilt ein Präfix `<satz>/<stand>/` mit `tiles.pmtiles` oder `keys.json`; es gehört dann ganz dem Bau wie beim Neubau. Präfixe ohne diese Dateien und Schlüssel anderer Form findet die Hülle nicht und löscht sie nie. Der Stand wird als ISO-Datum gelesen, unabhängig vom DateStyle. Verweigert der Speicher das Aufräumen, endet der Bau mit Exit-Code 1 und nennt nur die Klasse | `objectstore/reference.py` (`stored_boundaries`), `jobs/boundaries.py` (`remove_stale`) |
 | Der Block `a21-grenzen` verlangt `boundary-pins.json` nicht mehr, weil der Stand jetzt einen Hash hat | §15.5 |
 
-Die Schweiz ruht bis A21e (F17), 2008 und 1998 ebenso (F14). Offen bleiben F20 bis F22.
+Die Schweiz ruht bis A21e (F17), die älteren Stände 2019, 2023, 2024, 2008 und 1998 ebenso (F14, F20). F21 = 1:
+`terms.yaml` bleibt. F22: Der Vermerk trägt „(Daten verändert)“. Keine Frage zu A21a offen.
