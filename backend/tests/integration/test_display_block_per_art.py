@@ -1,4 +1,4 @@
-"""T-C: an entry has one display block and one check per art (A23, adr/0039 §19), on the wide keys of migration A23b.
+"""T-C: an entry has one display block and one check per art (A23, adr/0039 §19), on the keys of migration ``058``.
 
 The map image of an entry (``map_wms``) and its vector (``vector``) are two blocks of the entry, each with its own
 check, tier, state and extent. These tests hold every reader to the same rule: it names the block of its art, and
@@ -48,19 +48,10 @@ from earthx.catalog.display_store import (
 )
 from tests.integration.display_rows import BAVARIA, OFF, TERMS, area_of, block, entry
 from tests.integration.listed_rows import AsyncFace
-from tests.integration.wide_keys import widen
-
-pytestmark = pytest.mark.usefixtures("wide")
 
 NOW = datetime(2026, 12, 17, 12, tzinfo=UTC)
 QUIET = replace(OFF, show_wms=False)
 SOUTH = (11.3, 48.25, 11.5, 48.35)
-
-
-@pytest.fixture
-def wide(conn: psycopg.Connection) -> None:
-    """The keys of migration A23b: an entry may hold a block and a check per art (the worker's own database, rolled back)."""
-    widen(conn)
 
 
 def _both(conn: psycopg.Connection, dataset_id: str = "e-both", *, licence: str = "lic-k1", **values: object) -> None:
