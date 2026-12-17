@@ -222,6 +222,8 @@ Der Prüflauf rechnet `finished_at − started_at`, also die Wanduhr des **letzt
 - **Keine Wiederholung:** `unknown` ist nicht wiederholbar. Ein Neubeginn nach der Ruhe wäre hier richtig gewesen, als `lease_lost` mit frischen Verbindungen.
 - **Im Betrieb:** Auf einem Server schläft nichts. Derselbe Weg öffnet sich aber, wenn eine VM angehalten oder verschoben wird, oder wenn die Uhr beim Abgleich springt. Lokal tritt er bei jedem Schlaf des Laptops während eines Laufs auf.
 
+**Nachtrag 17.12.2026: Behoben mit M6-36 ([#569](https://github.com/oscipal/earthX/pull/569)).** Herzschlag und Ende wegen Fehler verlängern bzw. schreiben keine abgelaufene Lease mehr; ein Versuch zählt höchstens `max_seconds` in `slot_seconds`; `run ended` nennt `error_class`, Lesefehler nach Abbruch heißen `source_read_failed`. F10 = 1 ist damit gebaut. Prüflauf `m6-26-langlaeufer` (17.12.): Ursache bestätigt, `slot_seconds` blieb dort 0 (vermutlich älteres Image).
+
 **Zuordnung (F10 = 1, Otto 17.12.2026): eigene Aufgabe M6-36, vor M6-26 PR 1.** Das ist **nicht M6-26**. Der Fehler entsteht heute ohne jeden Takt und liegt nicht in F2 oder F3. Er ist ein **eigener Befund** zur Warteschlange (`jobs/queue.py`, `jobs/worker.py`, `jobs/child.py`). M6-26 berührt er nur an einer Stelle, und die kommt in PR 1: Die verlängerte Frist aus §2.4 misst die Wartezeit auf Takte auf derselben monotonen Uhr wie die Grenze, im Aufseher. Zeitstempel aus Postgres (`next_start`) zählen dafür nicht, damit ein Sprung der Wanduhr die Frist weder verlängert noch verkürzt.
 
 **Vorschlag zur Behebung (F10), etwa 80–120 Zeilen mit Tests:**
