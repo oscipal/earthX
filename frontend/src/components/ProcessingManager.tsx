@@ -7,6 +7,7 @@
 
 import { useEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
 
+import { useAccountBlock } from '../accountStore';
 import { MAX_NAME_LENGTH, MAX_TITLE_LENGTH, type ShelfGroup } from '../jobShelf';
 import { formatMoment } from '../numberFormat';
 import { loadCollapsedGroups, loadJobFilter, saveCollapsedGroups, saveJobFilter, type JobFilter } from '../preferences';
@@ -303,9 +304,19 @@ function RestoreButton({ name, until, busy, onRestore }: { name: string; until: 
 // The retry icon in front of the download: the order of the job goes to the server once more. Where it cannot be offered the
 // place stays empty, so that no other symbol moves.
 export function RetryButton({ offered, name, tip, busy, onRetry }: { offered: boolean; name: string; tip: string; busy: boolean; onRetry: () => void }) {
+  // M6-18 §2.4: starting a job again waits for the account as a new one does.
+  const runBlock = useAccountBlock('run');
   if (!offered) return <span className="pm-icon" aria-hidden="true" />;
   return (
-    <button type="button" className="icon-btn pm-icon" disabled={busy} aria-label={`${tip}: ${name}`} data-tip={tip} onClick={onRetry}>
+    <button
+      type="button"
+      className="icon-btn pm-icon"
+      disabled={busy}
+      aria-disabled={runBlock ? true : undefined}
+      aria-label={`${tip}: ${name}`}
+      data-tip={runBlock ?? tip}
+      onClick={() => !runBlock && onRetry()}
+    >
       <RetryIcon />
     </button>
   );

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 
+import { useAccountBlock } from '../accountStore';
 import { HttpError } from '../api';
 import { resultsGroupByOfOption } from '../datasets';
 import type { ExportOffer } from '../download';
@@ -53,9 +54,11 @@ export default function ExportJobOffer({ offer }: { offer: ExportOffer }) {
   const [started, setStarted] = useState<Started | null>(null);
   // The bands are brought to one grid (NM4-65 part 7): the person confirms before the job is placed.
   const [asking, setAsking] = useState(false);
+  // M6-18 §2.4: without the account the server would refuse the estimate as well; it is asked once the account allows it.
+  const runBlock = useAccountBlock('run');
 
   useEffect(() => {
-    if (tooLarge) return undefined;
+    if (tooLarge || runBlock) return undefined;
     const controller = new AbortController();
     estimateOrder(buildExportOrder(offer.request), controller.signal)
       .then((doc) => {
@@ -67,7 +70,7 @@ export default function ExportJobOffer({ offer }: { offer: ExportOffer }) {
         else setEstimate({ state: 'error', message: refusalMessage(error) });
       });
     return () => controller.abort();
-  }, [offer, tooLarge, attempt]);
+  }, [offer, tooLarge, attempt, runBlock]);
 
   const job = started?.state === 'placed' ? jobs.find((j) => j.jobID === started.jobID) : undefined;
   const blocked = estimate.state !== 'ready' || started?.state === 'starting' || orderStands(job);
@@ -75,7 +78,7 @@ export default function ExportJobOffer({ offer }: { offer: ExportOffer }) {
   const parts = estimate.state === 'ready' ? resamplingParts(estimate.doc, null) : [];
 
   const start = async () => {
-    if (blocked) return;
+    if (blocked || runBlock) return;
     setAsking(false);
     setStarted({ state: 'starting' });
     const answer = await placeOrder(buildExportOrder(offer.request), {
@@ -96,7 +99,7 @@ export default function ExportJobOffer({ offer }: { offer: ExportOffer }) {
     <section className="dialog-export-job" aria-label="Export as job">
       <h3>Too large for a direct download</h3>
       <p className="hint">{offer.message}</p>
-      {estimate.state === 'estimating' && <p className="hint">Estimating the export…</p>}
+      {estimate.state === 'estimating' && !runBlock && <p className="hint">Estimating the export…</p>}
       {estimate.state === 'ready' && (
         <p>
           About {formatBytes(estimate.doc.estimate.size)} · {formatDuration(estimate.doc.estimate.duration)}
@@ -114,9 +117,11 @@ export default function ExportJobOffer({ offer }: { offer: ExportOffer }) {
       <button
         type="button"
         className="btn primary"
-        disabled={blocked}
-        data-tip-level="advanced" data-tip={estimate.state === 'too-large' ? TOO_LARGE_FOR_A_JOB : 'Compute the crop on the platform, as a job'}
-        onClick={() => (parts.length > 0 ? setAsking(true) : void start())}
+        disabled={blocked && !runBlock}
+        aria-disabled={runBlock ? true : undefined}
+        data-tip-level="advanced"
+        data-tip={estimate.state === 'too-large' ? TOO_LARGE_FOR_A_JOB : (runBlock ?? 'Compute the crop on the platform, as a job')}
+        onClick={() => !runBlock && (parts.length > 0 ? setAsking(true) : void start())}
       >
         {started?.state === 'starting' ? 'Starting…' : 'Export as job'}
       </button>

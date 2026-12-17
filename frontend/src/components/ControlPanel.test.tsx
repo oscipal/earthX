@@ -10,6 +10,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { useAccountStore } from '../accountStore';
 import { datasetsFrom } from '../datasets';
 import { useAppStore } from '../store';
 import type { Collection } from '../types';
@@ -1505,5 +1506,29 @@ describe('the name in the head of the panel (M6)', () => {
   it('is the internal name where the page holds none', () => {
     act(() => root.render(<ControlPanel />));
     expect(container.querySelector('.brand h1')?.textContent).toBe('EarthX');
+  });
+});
+
+describe('AoiExtras under accounts (M6-18 §2.4)', () => {
+  afterEach(() => useAccountStore.setState({ state: 'unknown', profile: null }));
+
+  it('locks "Upload AOI" signed out, with the reason, and sends nothing', async () => {
+    const fetchStub = vi.fn();
+    vi.stubGlobal('fetch', fetchStub);
+    useAccountStore.setState({ state: 'signedOut', profile: null });
+    act(() => root.render(<ControlPanel />));
+    const label = uploadInput().closest('label')!;
+    expect(label.getAttribute('aria-disabled')).toBe('true');
+    expect(tipOf(label)).toBe('Sign in to upload an AOI');
+    expect(uploadInput().disabled).toBe(true);
+    expect(lockedWithoutReason(container.querySelector('.aoi-extras')!)).toEqual([]);
+    expect(fetchStub).not.toHaveBeenCalled();
+  });
+
+  it('keeps it open without accounts', () => {
+    useAccountStore.setState({ state: 'off', profile: null });
+    act(() => root.render(<ControlPanel />));
+    expect(uploadInput().closest('label')!.hasAttribute('aria-disabled')).toBe(false);
+    expect(uploadInput().disabled).toBe(false);
   });
 });

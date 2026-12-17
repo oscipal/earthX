@@ -95,9 +95,9 @@ describe('icons (§7.5 no. 3): one source, no character of the text for an icon'
 });
 
 describe('Esc (§7.5 no. 2): closes nothing', () => {
-  // The exceptions (Otto, 02.11.2026, and UI-04 §7.0 no. 2): Cancel in a question (the values are resampled, remove a layer), the end of "Flip through layers"; and two that close
+  // The exceptions (Otto, 02.11.2026, and UI-04 §7.0 no. 2): Cancel in a question (the values are resampled, remove a layer, delete the account), the end of "Flip through layers"; and two that close
   // nothing either: Esc drops a rename and a row that is being dragged.
-  const ALLOWED = ['components/AppRail.tsx', 'components/InlineRename.tsx', 'components/LayerManager.tsx', 'components/RemoveLayerButton.tsx', 'components/ResamplingDialog.tsx', 'components/useRowDrag.ts'];
+  const ALLOWED = ['components/AppRail.tsx', 'components/DeleteAccountDialog.tsx', 'components/InlineRename.tsx', 'components/LayerManager.tsx', 'components/RemoveLayerButton.tsx', 'components/ResamplingDialog.tsx', 'components/useRowDrag.ts'];
   it('is read only by the exceptions', () => {
     expect(where((code) => /['"]Escape['"]|['"]Esc['"]/u.test(code))).toEqual(ALLOWED);
     expect(/['"]Escape['"]/u.test("if (event.key === 'Escape') close();")).toBe(true);
@@ -628,6 +628,24 @@ describe('two steps of tooltips (UI-04 part 3b, Otto, 4.11.2026): data-tip-level
       expect(tags.length, file).toBeGreaterThan(0);
       expect(tags.some(({ attributes }) => levelOf(attributes)?.includes('advanced')), file).toBe(true);
     }
+  });
+});
+
+describe('the panel "Account" (M6-18 §2.3)', () => {
+  it('is a panel of the dock like "Settings": a slot, the head of a panel without an x and without a title attribute', () => {
+    expect(SOURCES['./App.tsx']).toMatch(/dockPanelId\('account'\)/u);
+    const panel = withoutComments(SOURCES['./components/AccountPanel.tsx']);
+    expect(panel).toMatch(/className="results-head"/u);
+    expect(panel).not.toMatch(/CloseButton|close-x|\btitle=/u);
+  });
+
+  it('stands below "Settings" in the rail (Otto, 17.12.2026, F3)', () => {
+    const rail = SOURCES['./components/AppRail.tsx'];
+    expect(rail.indexOf("panel: 'account'")).toBeGreaterThan(rail.indexOf("panel: 'settings'"));
+  });
+
+  it('links no account console of the IdP (adr/0043 A7)', () => {
+    expect(withoutComments(SOURCES['./components/AccountPanel.tsx'])).not.toMatch(/\/auth\//u);
   });
 });
 

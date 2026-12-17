@@ -1,6 +1,7 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 
 import type { CoverageHistogramPoint, PlaceResult } from '../api';
+import { useAccountBlock } from '../accountStore';
 import { readAoiFile } from '../aoiFile';
 import { completenessNote } from '../coverage';
 import { barInRange, histogramBars } from '../coverageHistogram';
@@ -215,6 +216,8 @@ function AoiExtras() {
   // longer than the old in-browser parse; this locks the control against a
   // double-click firing two uploads while one is in flight.
   const [uploading, setUploading] = useState(false);
+  // M6-18 §2.4: under accounts only an account uploads an AOI.
+  const uploadBlock = useAccountBlock('upload');
 
   const onFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -242,13 +245,14 @@ function AoiExtras() {
       <label
         className="btn"
         aria-busy={uploading}
-        data-tip-level="advanced" data-tip="Upload a GeoJSON, KML or zipped Shapefile (max. 1 MB) as the AOI"
+        aria-disabled={uploadBlock ? true : undefined}
+        data-tip-level="advanced" data-tip={uploadBlock ?? 'Upload a GeoJSON, KML or zipped Shapefile (max. 1 MB) as the AOI'}
       >
         <input
           type="file"
           accept=".geojson,.json,.kml,.zip"
           onChange={onFile}
-          disabled={uploading}
+          disabled={uploading || !!uploadBlock}
           hidden
         />
         <span>

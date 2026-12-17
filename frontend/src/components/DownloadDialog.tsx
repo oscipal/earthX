@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 
+import { useAccountBlock } from '../accountStore';
 import { chosenBands, commonResolutionOf, effectiveForm, layoutBlock, withBandChoice } from '../bandChoice';
 import {
   acquisitionYears,
@@ -42,6 +43,8 @@ import ResamplingDialog from './ResamplingDialog';
 // per resolution or one multi-band file are a job the platform runs. A crop too
 // large for a direct download is offered as an export job (`ExportJobOffer`,
 // M4-11b-2) when the server's `413` says it fits one.
+const blockedNote = (reason: string) => ({ state: 'blocked' as const, text: reason, tip: reason });
+
 export default function DownloadDialog() {
   const layerId = useAppStore((s) => s.downloadDialogLayerId);
   const selectionMode = useAppStore((s) => s.downloadSelection);
@@ -81,7 +84,10 @@ export default function DownloadDialog() {
   const skippedGroupsNotice = useAppStore((s) => s.downloadSkippedGroupsNotice);
   const exportOffer = useAppStore((s) => s.downloadExportOffer);
   const downloadStatus = useAppStore((s) => s.downloadStatus);
-  const indexNote = useAppStore((s) => s.downloadIndexNote);
+  // M6-18 §2.4: a download that is a job waits for the account; the note says so in place of the estimate.
+  const runBlock = useAccountBlock('run');
+  const estimatedIndex = useAppStore((s) => s.downloadIndexNote);
+  const indexNote = runBlock && estimatedIndex ? blockedNote(runBlock) : estimatedIndex;
   const downloadAs = useAppStore((s) => s.downloadAs);
   const setDownloadAs = useAppStore((s) => s.setDownloadAs);
   const table = useAppStore((s) => s.downloadTable);
@@ -89,7 +95,8 @@ export default function DownloadDialog() {
   const bandKeys = useAppStore((s) => s.downloadBands);
   const form = useAppStore((s) => s.downloadForm);
   const commonPicked = useAppStore((s) => s.downloadCommonResolution);
-  const jobNote = useAppStore((s) => s.downloadJobNote);
+  const estimatedJob = useAppStore((s) => s.downloadJobNote);
+  const jobNote = runBlock && estimatedJob ? { ...blockedNote(runBlock), parts: [] } : estimatedJob;
   const started = useAppStore((s) => s.downloadStarted);
   const resampling = useAppStore((s) => s.downloadResampling);
   const confirmResampling = useAppStore((s) => s.confirmResampling);
