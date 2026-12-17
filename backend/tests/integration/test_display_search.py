@@ -203,7 +203,7 @@ def test_the_search_finds_exactly_what_the_tile_route_serves(conn: psycopg.Conne
         shown(conn, dataset_id, licence=ref, kind=kind, tier=tier, bounds=None if kind == "vector" else BAVARIA)
         ids.append(dataset_id)
     served = servable_blocks(conn, TERMS, rules, frozenset())
-    wanted = sorted(i for i in served if served[i].kind.value.startswith("map_"))
+    wanted = sorted(i for i, art in served if art == "map")
     assert wanted, "the combinations hold blocks that may be served"
     assert sorted(_ids(conn, _filter(rules=rules))) == wanted
     assert len(wanted) < len(ids)
@@ -220,7 +220,7 @@ def test_while_wms_is_off_the_search_and_the_tile_route_serve_no_wms_and_agree(
     shown(conn, "wmts", kind="map_wmts")
     shown(conn, "vector", kind="vector", bounds=None, bbox=BAVARIA)
     quiet = replace(rules, show_wms=False)
-    assert sorted(servable_blocks(conn, TERMS, quiet, frozenset())) == ["vector", "wmts"]
+    assert sorted(i for i, _ in servable_blocks(conn, TERMS, quiet, frozenset())) == ["vector", "wmts"]
     assert _ids(conn, _filter(rules=quiet, groups=("map",))) == ["wmts"]
     assert _ids(conn, _filter(rules=quiet, groups=("wms",))) == []
     assert sorted(_ids(conn, _filter(rules=rules, groups=("wms",)))) == ["wms", "wms-k5"]
@@ -235,7 +235,7 @@ def test_a_blocked_host_is_no_hit(conn: psycopg.Connection) -> None:
     blocked = frozenset({"blocked.example.org"})
     assert sorted(_ids(conn, _filter(blocked=blocked))) == ["free", "other-subdomain"]
     served = servable_blocks(conn, TERMS, OFF, blocked)
-    assert sorted(served) == ["free", "other-subdomain"]
+    assert sorted(i for i, _ in served) == ["free", "other-subdomain"]
 
 
 def test_an_address_the_gateway_refuses_is_no_hit_as_it_is_no_block_to_serve(conn: psycopg.Connection) -> None:
@@ -244,7 +244,7 @@ def test_an_address_the_gateway_refuses_is_no_hit_as_it_is_no_block_to_serve(con
     shown(conn, "one-label", host="intranet")
     shown(conn, "dotted-root", host="maps.example.org.")
     served = servable_blocks(conn, TERMS, OFF, frozenset())
-    assert sorted(served) == ["dotted-root", "free"]
+    assert sorted(i for i, _ in served) == ["dotted-root", "free"]
     assert _ids(conn, _filter()) == ["dotted-root", "free"]
 
 
@@ -253,7 +253,7 @@ def test_a_blocked_host_in_unicode_is_no_hit_either(conn: psycopg.Connection) ->
     shown(conn, "free")
     blocked = frozenset({"xn--krnten-bua.example.org"})
     assert _ids(conn, _filter(blocked=blocked)) == ["free"]
-    assert sorted(servable_blocks(conn, TERMS, OFF, blocked)) == ["free"]
+    assert sorted(i for i, _ in servable_blocks(conn, TERMS, OFF, blocked)) == ["free"]
 
 
 def test_only_the_kinds_asked_for_are_hits(conn: psycopg.Connection) -> None:
