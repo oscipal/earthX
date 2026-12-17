@@ -1170,6 +1170,16 @@ def test_the_reads_are_accounted_even_when_the_block_fails() -> None:
     assert turns.ends == [("refused", True)], "no connection: named for the guard, a failure of the address (M6-26)"
 
 
+@pytest.mark.parametrize(("text", "address_failed"), [("HTTP response code: 404", False), ("HTTP response code: 500", None)])
+def test_a_status_of_one_site_does_not_count_for_its_address(text: str, address_failed: bool | None) -> None:
+    """Takt je Adresse §3.4: a 404 or a 500 is the site's; the other sites on its server go on."""
+    turns = Turns()
+    with pytest.raises(RasterioIOError):
+        with gateway_open(turns, resolve=_public)("https://data.example.org/a.tif"):
+            raise RasterioIOError(text)
+    assert turns.ends == [(None, address_failed)]
+
+
 @contextmanager
 def _counted(requests: int) -> Iterator[Any]:
     """What GDAL's lines of a read that made ``requests`` requests come to."""

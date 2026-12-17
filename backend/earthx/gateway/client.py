@@ -264,6 +264,13 @@ def failed_connection_kind(error: BaseException) -> str | None:
     return None
 
 
+def _resting_after(resting: HostResting, error: Exception) -> HostResting:
+    """``resting`` with the failure of ``robots.txt`` as its cause, so that the supervisor of a job can tell a server that
+    did not answer (M6-26: guard and breaker of the address) from one that refused; the text stays as it is."""
+    resting.__cause__ = error
+    return resting
+
+
 def _retry_after_seconds(value: str | None) -> float | None:
     """A ``Retry-After`` in whole seconds, else ``None``: an HTTP date is not read, and only ASCII digits count
     (``"²".isdigit()`` is true, and a source may send any byte that httpx decodes as Latin-1)."""
@@ -774,11 +781,11 @@ class Gateway:
             # A 421 is our connection, not a robots.txt that is missing: the host rests for the run instead.
             if 400 <= error.status_code < 500 and error.status_code not in (429, MISDIRECTED_STATUS):
                 return RobotsRules.allow_all()
-            return HostResting(f"robots.txt answered {error.status_code}", host=host)
+            return _resting_after(HostResting(f"robots.txt answered {error.status_code}", host=host), error)
         except (
             UpstreamUnreachable, UrlRejected, AddressRejected, HostBlocked, TooManyRedirects, ResponseTooLarge
         ) as error:
-            return HostResting(f"robots.txt is not readable ({type(error).__name__})", host=host)
+            return _resting_after(HostResting(f"robots.txt is not readable ({type(error).__name__})", host=host), error)
         finally:
             _KIND.reset(token)
         if not 200 <= response.status_code < 300:

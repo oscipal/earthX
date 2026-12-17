@@ -13,7 +13,7 @@ The defaults of the display way apply (adr/0039 §8.6, F10): one request at a ti
 connect to, so that the supervisor keeps the address's turn and place for a host that has no line of its own (Takt je
 Adresse §3.1). The key goes over the pipe only, never into a log or an error. The account says how a request without a
 connection failed (for the guard), whether the address counts the end as a failure of the server (Takt je Adresse §3.4)
-and the host's ``Crawl-delay``, which the supervisor then keeps for every instance.
+and the host's ``Crawl-delay``, by which the supervisor spaces the host's next turn in Postgres, for every instance.
 
 **Pages of a feature service** (A4b, docs/plans/anzeige/a4b-a12c-vektoren.md §4.3): :class:`PageSession` keeps one
 gateway for all requests of one import, so that ``robots.txt`` is read once, and takes the host's turn for each of
@@ -50,7 +50,7 @@ from earthx.gateway import (
     UrlTooLong,
     host_of,
 )
-from earthx.readers.failures import connection_failure_kind
+from earthx.readers.failures import address_failure, connection_failure_kind
 
 __all__ = ["MAX_CRAWL_DELAY_S", "Pacer", "PageSession", "SourceFacts", "SourceFailed", "fetch_source"]
 
@@ -187,6 +187,8 @@ def _refusal(error: Exception, host: str) -> tuple[SourceFailed, _End]:
         address_failed = None if _tls(error) else True
     elif isinstance(error, RobotsDisallowed):
         address_failed = False  # robots.txt was answered
+    elif isinstance(error, HostResting) and isinstance(error.__cause__, GatewayError):
+        address_failed = address_failure(error.__cause__)  # robots.txt was asked for and not read
     elif isinstance(error, (HostResting, UrlRejected, UrlTooLong, AddressRejected)):
         address_failed = None
     else:

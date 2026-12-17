@@ -107,7 +107,7 @@ def test_a_refusal_is_a_code_and_still_accounted(tmp_path: Path, site: Callable,
     assert turns.ends[0][1] is _ADDRESS_FAILED[code], "Takt je Adresse §3.4: what tells of the server, nothing unsent"
     assert not (tmp_path / "s.bin").exists()
     if code == "crawl_delay":
-        assert turns.ends[0][2] == 5.0, "the supervisor keeps the Crawl-delay for every instance (M6-26 §2.5)"
+        assert turns.ends[0][2] == 5.0, "the supervisor spaces the host's next turn by it, in Postgres (M6-26 §2.5)"
     if code == "http_429":
         assert turns.accounts[0][3] == 120.0
     if code == "robots":
@@ -125,6 +125,28 @@ def test_no_answer_is_unreachable(tmp_path: Path) -> None:
         fetch_source(URL, tmp_path / "s.bin", max_bytes=1000, pacer=turns, gateway_factory=_factory(handler, []))
     assert turns.accounts[0][2] is True
     assert turns.ends[0][:2] == ("unreachable", True), "a failed connection, for the guard and the address (M6-26)"
+
+
+@pytest.mark.parametrize(
+    ("robots", "kind", "address_failed"),
+    [("refused", "unreachable", True), (503, None, True), (500, None, None)],
+)
+def test_a_robots_txt_that_cannot_be_read_tells_the_guard_and_the_address_why(
+    tmp_path: Path, robots: str | int, kind: str | None, address_failed: bool | None
+) -> None:
+    """The host rests, and the supervisor still learns that the server did not answer (M6-26, Takt je Adresse §3.4):
+    every file of a copy asks for robots.txt on a gateway of its own, so a dead server is seen there first."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/robots.txt" and isinstance(robots, int):
+            return httpx.Response(robots)
+        raise httpx.ConnectError("refused", request=request)
+
+    turns = Turns()
+    with pytest.raises(SourceFailed, match="host_resting"):
+        fetch_source(URL, tmp_path / "s.bin", max_bytes=1000, pacer=turns, gateway_factory=_factory(handler, []))
+    assert turns.accounts[0][2] is True
+    assert turns.ends[0][:2] == (kind, address_failed)
 
 
 @pytest.mark.parametrize("url", ["https:///nohost", "not a url"])
