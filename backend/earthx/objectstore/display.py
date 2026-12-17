@@ -35,6 +35,7 @@ __all__ = [
     "display_keys",
     "display_lifecycle_ok",
     "extend_artifact",
+    "put_file",
     "read_range",
     "upload_artifact",
 ]
@@ -99,26 +100,43 @@ def upload_artifact(
     prefix = artifact_prefix(dataset_id, version)
     metadata = {CHECKED_AT: checked_at.isoformat()}
     for name, content_type in files.items():
-        path, key = workdir / name, prefix + name
-        if beat is not None:
-            beat()
-        with path.open("rb") as body:
-            if path.stat().st_size <= MULTIPART_THRESHOLD:
-                store.s3.put_object(key, body, content_type, metadata=metadata)
-                continue
-            upload_id = store.s3.create_multipart_upload(key, content_type)
-            try:
-                etags = []
-                while chunk := body.read(PART_SIZE):
-                    if beat is not None:
-                        beat()
-                    etags.append(store.s3.upload_part(key, upload_id, len(etags) + 1, chunk))
-                store.s3.complete_multipart_upload(key, upload_id, etags)
-            except BaseException:
-                with contextlib.suppress(ObjectStoreError):
-                    store.s3.abort_multipart_upload(key, upload_id)
-                raise
-        store.s3.rewrite_object(key, content_type=content_type, cache_control=None, metadata=metadata)
+        put_file(store, prefix + name, workdir / name, content_type, metadata=metadata, beat=beat)
+
+
+def put_file(
+    store: Store,
+    key: str,
+    path: Path,
+    content_type: str,
+    *,
+    metadata: Mapping[str, str] | None = None,
+    beat: Callable[[], None] | None = None,
+) -> None:
+    """Upload one file to ``key``, a large one in parts; ``beat`` before the file and each part.
+
+    Parts carry no metadata, so a file in parts gets ``metadata`` by a copy onto itself afterwards. An upload in parts
+    that fails is aborted; the caller deletes what else it uploaded.
+    """
+    if beat is not None:
+        beat()
+    with path.open("rb") as body:
+        if path.stat().st_size <= MULTIPART_THRESHOLD:
+            store.s3.put_object(key, body, content_type, metadata=dict(metadata or {}))
+            return
+        upload_id = store.s3.create_multipart_upload(key, content_type)
+        try:
+            etags = []
+            while chunk := body.read(PART_SIZE):
+                if beat is not None:
+                    beat()
+                etags.append(store.s3.upload_part(key, upload_id, len(etags) + 1, chunk))
+            store.s3.complete_multipart_upload(key, upload_id, etags)
+        except BaseException:
+            with contextlib.suppress(ObjectStoreError):
+                store.s3.abort_multipart_upload(key, upload_id)
+            raise
+    if metadata:
+        store.s3.rewrite_object(key, content_type=content_type, cache_control=None, metadata=dict(metadata))
 
 
 def read_range(store: Store, dataset_id: str, version: str, name: str, offset: int, length: int) -> bytes:
