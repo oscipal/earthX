@@ -36,7 +36,7 @@ from stac_fastapi.pgstac.models.extensions import Extensions
 
 from earthx.adapters import ADAPTER_SPECS, AdapterSpecs, check_adapter_specs
 from earthx.api.account_route import router as account_router
-from earthx.api.account_sweep import open_accounts, sweeping
+from earthx.api.account_sweep import jobs_step, open_accounts, sweeping
 from earthx.api.aoi_cloud_filter import settle
 from earthx.api.aoi_upload_route import router as aoi_upload_router
 from earthx.api.catalogue_route import router as catalogue_router
@@ -197,6 +197,9 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
                 open=False,
             )
             await asyncio.to_thread(job_pool.open, True)
+            if accounts is not None:
+                # Step 2 of deleting an account (plan §3.6): its jobs, permalinks and bundles.
+                accounts.jobs_step = jobs_step(job_pool)
             events = JobEvents(job_pool)
             try:
                 await events.start()

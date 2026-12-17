@@ -39,7 +39,7 @@ from earthx.access.map_images import Refused, Served, map_legend, map_tile
 from earthx.catalog.display import DisplayRules, read_display_rules
 from earthx.catalog.display_checks import servable_block, servable_hosts
 from earthx.catalog.display_tiles import BlockAddress, Tile
-from earthx.catalog.hosts import HostLimit
+from earthx.catalog.hosts import HostLimit, address_separate_of
 from earthx.catalog.licences import LicenceTerm, load_licences
 from earthx.catalog.listed import BlockScope, load_blocked
 from earthx.catalog.source_hosts import PostgresHostCoordinator
@@ -205,6 +205,7 @@ async def open_map_images(pool: object, host_limits: Mapping[str, HostLimit]) ->
             connections={h: limit.connections for h, limit in host_limits.items()},
             intervals={h: limit.interval_s for h, limit in host_limits.items() if limit.interval_s is not None},
             read_timeouts={h: limit.timeout_s for h, limit in host_limits.items() if limit.timeout_s is not None},
+            address_separate=address_separate_of(host_limits),
         )
 
     def info_policy(hosts: frozenset[str]) -> Policy:
@@ -213,6 +214,7 @@ async def open_map_images(pool: object, host_limits: Mapping[str, HostLimit]) ->
             connections={h: limit.connections for h, limit in host_limits.items()},
             intervals={h: limit.interval_s for h, limit in host_limits.items() if limit.interval_s is not None},
             read_timeouts={h: limit.timeout_s for h, limit in host_limits.items() if limit.timeout_s is not None},
+            address_separate=address_separate_of(host_limits),
             max_bytes=rules.max_info_bytes,
             read_timeout_s=INFO_READ_TIMEOUT_S,
         )

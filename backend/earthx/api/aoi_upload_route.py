@@ -24,6 +24,7 @@ import time
 from fastapi import APIRouter, HTTPException, Query, Request
 
 from earthx.access.aoi_upload import MAX_UPLOAD_BYTES, AoiTooLarge, AoiUploadError, parse_aoi_upload
+from earthx.api.viewer import SESSION_CHALLENGE, SignInFirst, viewer
 
 LOGGER = logging.getLogger("earthx.api.aoi_upload")
 
@@ -35,6 +36,10 @@ async def upload_aoi(
     request: Request,
     filename: str = Query(..., description="a name ending in the original extension (the interface sends aoi.<extension>); only the extension is read"),
 ) -> dict:
+    try:
+        await viewer(request)  # under the stage `accounts` only with a session (plan §4.2, I5 = 1)
+    except SignInFirst:
+        raise HTTPException(status_code=401, detail="sign in first", headers=SESSION_CHALLENGE) from None
     extension = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
     started = time.monotonic()
 

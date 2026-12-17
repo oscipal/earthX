@@ -309,10 +309,10 @@ class Gateway:
         """The address a request to ``host`` would connect to now, for a run that plans per address (Takt je Adresse
         §3.6); ``None`` for a host the policy does not group. The same resolver and check as a request, and nothing
         sent; refused for the same reasons (:class:`UrlRejected`, :class:`AddressRejected`)."""
-        checked = check_url(f"https://{host}/", self._policy, resolve=self._resolve)
-        if not self._policy.groups_by_address(checked.host):
-            return None
-        return AddressGroup(address_key(checked.address))
+        url = f"https://{host}/"
+        if not self._policy.groups_by_address(inspect_url(url, self._policy).host):
+            return None  # a host with a line of its own is not resolved for this
+        return AddressGroup(address_key(check_url(url, self._policy, resolve=self._resolve).address))
 
     def robots_fingerprint(self, host: str) -> str | None:
         """SHA-256 (hex) of the robots.txt of ``host`` this object read; ``None`` before, or where it gave no rules (a

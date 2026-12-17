@@ -19,13 +19,14 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from psycopg.conninfo import make_conninfo
-from psycopg_pool import AsyncConnectionPool
+from psycopg_pool import AsyncConnectionPool, ConnectionPool
 
 from earthx.identity import sweep
-from earthx.identity.accounts import Accounts
+from earthx.identity.accounts import Accounts, JobsStep
 from earthx.identity.config import IDENTITY_DB_USER, IdentityConfig, from_environ
 from earthx.identity.idp_client import IdpClient
 from earthx.identity.mailer import Mailer
+from earthx.jobs import owners
 
 LOGGER = logging.getLogger("earthx.api.account_sweep")
 
@@ -59,13 +60,29 @@ async def open_accounts(config: IdentityConfig) -> AsyncIterator[Accounts | None
         await pool.close()
 
 
+def jobs_step(pool: ConnectionPool) -> JobsStep:
+    """Step 2 of deleting an account (plan §3.6): what belongs to it in the tables of the jobs, on the pool of the
+    jobs (`identity` neither knows them nor may reach them)."""
+
+    async def forget(account_id: str) -> None:
+        def run() -> int:
+            with pool.connection() as conn:
+                return owners.forget(conn, account_id)
+
+        taken = await asyncio.to_thread(run)
+        LOGGER.info("jobs of a deleted account taken", extra={"jobs": taken})
+
+    return forget
+
+
 async def one_round(accounts: Accounts, *, daily: bool) -> dict[str, int] | None:
     """One round, unless another instance holds the lock (``None`` then)."""
     async with accounts.pool.connection() as conn:
         if not (await (await conn.execute("SELECT pg_try_advisory_lock(%s)", (LOCK_KEY,))).fetchone())[0]:
             return None
         try:
-            counts = await sweep.notices(accounts)
+            counts = await sweep.logins(accounts)
+            counts.update(await sweep.notices(accounts))
             if daily:
                 counts.update(await sweep.daily(accounts))
             return dict(counts)
@@ -106,9 +123,15 @@ async def _main() -> int:
     if not config.enabled:
         print("accounts are off (EARTHX_ACCESS): nothing to sweep", file=sys.stderr)
         return 1
-    async with open_accounts(config) as accounts:
-        assert accounts is not None
-        counts = await one_round(accounts, daily=True)
+    job_pool = ConnectionPool(conninfo="", min_size=1, max_size=1, kwargs={"autocommit": True}, open=False)
+    await asyncio.to_thread(job_pool.open, True)
+    try:
+        async with open_accounts(config) as accounts:
+            assert accounts is not None
+            accounts.jobs_step = jobs_step(job_pool)
+            counts = await one_round(accounts, daily=True)
+    finally:
+        await asyncio.to_thread(job_pool.close)
     if counts is None:
         print("another instance is sweeping; try again later", file=sys.stderr)
         return 1

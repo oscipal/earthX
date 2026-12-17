@@ -364,6 +364,45 @@ else
   bad 'Log: Kennung mit Abfrage nicht maskiert'
 fi
 
+# The stage `accounts` (M6-17b A3 = 1, plan §4.4): /processing, /aoi/upload and the open paths of Keycloak without the
+# Basic Auth, everything else as before; a stage of another name stops Caddy.
+if EARTHX_ACCESS=public caddy adapt --config "$CADDYFILE" --adapter caddyfile >/dev/null 2>&1; then
+  bad 'Stufe public: Caddy startet'
+else
+  ok 'nur die Stufen locked und accounts'
+fi
+caddy stop >/dev/null 2>&1
+EARTHX_ACCESS=accounts caddy start --config "$CADDYFILE" --adapter caddyfile >"$WORK/caddy.log" 2>&1 || {
+  cat "$WORK/caddy.log"
+  bad 'Caddy startet nicht mit der Stufe accounts'
+  exit 1
+}
+i=0
+until get /health && [ "$status" = 200 ]; do
+  i=$((i + 1))
+  [ "$i" -lt 30 ] || { bad 'Caddy antwortet nicht (accounts)'; exit 1; }
+  sleep 1
+done
+for p in /processing /processing/sub /processing/jobs/x/results/y /aoi/upload; do
+  get "$p"
+  [ "$status $(header X-Stand-In)" = '200 api' ] || bad "accounts: $p ohne Anmeldung: $status $(header X-Stand-In) statt api"
+done
+for p in $(paths auth_public); do
+  get "$p"
+  [ "$status $(header X-Stand-In)" = '200 auth' ] || bad "accounts: $p ohne Anmeldung: $status $(header X-Stand-In) statt auth"
+done
+for p in /auth/ /auth/admin/ /auth/realms/master/ /auth/realms/earthx/account; do
+  get "$p"
+  [ "$status $(header X-Stand-In)" = '404 ' ] || bad "accounts: $p: $status $(header X-Stand-In) statt 404"
+done
+ok 'accounts: /processing, /aoi/upload und der offene Teil von /auth/ ohne Basic Auth'
+for p in / /assets/app-check.js /stac /aoi /aoi/upload/x /aoi/uploadx /processingx /results/sub /account /account/sub \
+  /about; do
+  get "$p"
+  [ "$status" = 401 ] || bad "accounts: $p ohne Anmeldung: $status statt 401"
+done
+ok 'accounts: der Rest verlangt weiter eine Anmeldung'
+
 # Error log on stderr (F10 = 1): with api gone, a failed request is logged as redacted as the access log.
 kill "$api_pid"
 sleep 1

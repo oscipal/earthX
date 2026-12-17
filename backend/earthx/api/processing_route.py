@@ -64,6 +64,7 @@ import contextlib
 import dataclasses
 import json
 import logging
+import math
 import unicodedata
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
@@ -74,7 +75,7 @@ from http import HTTPStatus
 from typing import Annotated, Any, Literal, TypeVar
 
 import psycopg
-from fastapi import APIRouter, Depends, FastAPI, Request, Response
+from fastapi import APIRouter, Depends, FastAPI, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.routing import APIRoute
@@ -117,6 +118,7 @@ from earthx.api.intake import (
 from earthx.api.item_source import ItemSource, fetch_item_or_refuse
 from earthx.api.job_events import TERMINAL, JobEvents, Subscription, TooManyFollowers
 from earthx.api.result_zip import FileFacts, Layout, Member, RangeNotSatisfiable, byte_range, reported_files
+from earthx.api.viewer import SESSION_CHALLENGE, SignInFirst, Viewer, viewer
 from earthx.catalog.registry import (
     AcquisitionYearMissing,
     AcquisitionYears,
@@ -128,7 +130,9 @@ from earthx.catalog.registry import (
     acquisition_years,
 )
 from earthx.gateway import Gateway
-from earthx.jobs import bundles, permalinks
+from earthx.jobs import bundles, owners, permalinks
+from earthx.jobs import limits as account_limits
+from earthx.jobs.limits import LimitReached
 from earthx.jobs.submit import JobStatus, RecipeIdTaken, dismiss, is_job_id, job_recipe, job_status, restore, submit
 from earthx.objectstore.errors import ObjectStoreError, ResultExpiring, ResultNotFound, StoreUnavailable
 from earthx.objectstore.results import MIN_REMAINING, Store, open_result_range, result_size, signed_download
@@ -137,7 +141,7 @@ from earthx.processing.errors import AoiOutsideInputs, JobTooLarge, RecipeInvali
 from earthx.processing.methods import methods_of
 from earthx.processing.operators import OperatorRegistry
 from earthx.processing.plan import ResamplingFacts, describe_resampling, estimate
-from earthx.processing.recipe import RECIPE_VERSION, RecipeNotice, job_recipe_document, loads_i_json
+from earthx.processing.recipe import RECIPE_VERSION, Recipe, RecipeNotice, job_recipe_document, loads_i_json
 
 LOGGER = logging.getLogger("earthx.api.processing")
 
@@ -316,6 +320,8 @@ class _JobRoute(APIRoute):
                 response = await original(request)
             except Problem as problem:
                 response = problem.response()
+            except SignInFirst:
+                response = Problem(401, "sign in first", headers=SESSION_CHALLENGE).response()
             except RequestValidationError as error:
                 # Where and what kind, never the value (adr/0014 §4.7).
                 reasons = "; ".join(
@@ -323,7 +329,7 @@ class _JobRoute(APIRoute):
                 )
                 response = Problem(400, f"the request does not match the interface: {reasons}").response()
             path = request.url.path
-            if "/jobs/" in path or "/permalinks" in path or "/bundles" in path or path.endswith(("/execution", "/estimate")):
+            if path.endswith("/jobs") or "/jobs/" in path or "/permalinks" in path or "/bundles" in path or path.endswith(("/execution", "/estimate")):
                 response.headers["Cache-Control"] = "no-store"
             return response
 
@@ -345,6 +351,9 @@ def _root(request: Request) -> str:
 
 
 Api = Annotated[JobApi, Depends(_job_api)]
+#: The account of the request under the stage ``accounts`` (``401`` without a session), ``None`` without it.
+Who = Annotated[Viewer | None, Depends(viewer)]
+LIMIT_REACHED = "urn:earthx:limit-reached"
 T = TypeVar("T")
 
 
@@ -361,6 +370,52 @@ async def _db(api: JobApi, call: Callable[..., T], *args: Any) -> T:
         # Never the driver's text: it can name the host and the user.
         LOGGER.warning("the queue database is not reachable")
         raise Problem(503, "the job queue is not reachable; try again", headers={"Retry-After": "5"}) from None
+
+
+def _limit_reached(error: LimitReached) -> Problem:
+    """``429`` with the reason and, where it is known, the moment the limit frees: in the text and as ``Retry-After``."""
+    if error.until is None:
+        return Problem(429, error.reason, type_=LIMIT_REACHED, title="Limit reached")
+    seconds = max(1, math.ceil((error.until - datetime.now(UTC)).total_seconds()))
+    moment = error.until.astimezone(UTC).isoformat(timespec="seconds")
+    return Problem(
+        429,
+        f"{error.reason}; possible again from {moment}",
+        type_=LIMIT_REACHED,
+        title="Limit reached",
+        headers={"Retry-After": str(seconds)},
+    )
+
+
+def _counted_owner(status: JobStatus | None) -> str | None:
+    """The account whose downloads a job's results count against: its owner, unless an operator placed it."""
+    return status.owner if status is not None and status.counted else None
+
+
+async def _count_download(api: JobApi, owner: str | None, size: int) -> None:
+    """Note ``size`` bytes handed out for ``owner``'s job; ``429`` if they would pass its limit (plan §4.3, A10 = 1).
+
+    A link read by its identifier counts for the job's owner, whoever follows it.
+    """
+    if owner is None or size <= 0:
+        return
+
+    def note(conn: psycopg.Connection) -> None:
+        with conn.transaction():
+            account_limits.lock(conn, owner)
+            account_limits.check_egress(conn, owner, size)
+            account_limits.record_egress(conn, owner, size)
+
+    try:
+        await _db(api, note)
+    except LimitReached as error:
+        raise _limit_reached(error) from None
+
+
+def _may_run(who: Viewer | None) -> None:
+    """Under the stage ``accounts`` only an account with a confirmed address places or estimates an order."""
+    if who is not None and not who.email_verified:
+        raise Problem(403, "Confirm your email address to run jobs")
 
 
 # --- answers -----------------------------------------------------------------
@@ -786,7 +841,8 @@ _ORDER_BODY = {
     responses=_PROBLEMS,
     openapi_extra=_ORDER_BODY,
 )
-async def execute(request: Request, process_id: str, api: Api) -> Response:
+async def execute(request: Request, process_id: str, api: Api, who: Who) -> Response:
+    _may_run(who)
     if process_id != docs.PROCESS_ID:
         raise Problem(404, "there is no such process", type_=NO_SUCH_PROCESS, title="No such process")
     order, provenance, style, style_format = _unwrap(await _read_body(request))
@@ -808,10 +864,15 @@ async def execute(request: Request, process_id: str, api: Api) -> Response:
         check_scope(accepted.recipe)
     except UnsupportedRecipe as error:
         raise Problem(422, str(error), type_=f"{_ORDER_TYPE}scope") from None
-    try:
-        job_id = await _db(
-            api,
-            lambda conn, recipe: submit(
+
+    def place(conn: psycopg.Connection, recipe: Recipe) -> str:
+        with conn.transaction():
+            if who is not None and who.counted:
+                # The check and the new job in one transaction under the account's lock: two orders at once
+                # cannot both fit into what is left (plan §4.3).
+                account_limits.lock(conn, who.account_id)
+                account_limits.check(conn, who.account_id, estimate(recipe, api.operators).seconds)
+            return submit(
                 conn,
                 recipe,
                 operators=api.operators,
@@ -822,9 +883,14 @@ async def execute(request: Request, process_id: str, api: Api) -> Response:
                 else (accepted.acquired_years.first, accepted.acquired_years.last),
                 scene_aoi=accepted.scene_aoi,
                 aoi_provenance=accepted.aoi_provenance,
-            ),
-            accepted.recipe,
-        )
+                owner=None if who is None else who.account_id,
+                counted=who is not None and who.counted,
+            )
+
+    try:
+        job_id = await _db(api, place, accepted.recipe)
+    except LimitReached as error:
+        raise _limit_reached(error) from None
     except JobTooLarge as error:
         raise Problem(413, str(error), type_=f"{_ORDER_TYPE}size") from None
     except AoiOutsideInputs as error:
@@ -868,7 +934,8 @@ def _duration(seconds: float) -> str:
     responses=_PROBLEMS,
     openapi_extra=_ORDER_BODY,
 )
-async def estimate_order_cost(request: Request, process_id: str, api: Api) -> Response:
+async def estimate_order_cost(request: Request, process_id: str, api: Api, who: Who) -> Response:
+    _may_run(who)
     if process_id != docs.PROCESS_ID:
         raise Problem(404, "there is no such process", type_=NO_SUCH_PROCESS, title="No such process")
     order, provenance, _, _ = _unwrap(await _read_body(request))
@@ -922,12 +989,37 @@ async def estimate_order_cost(request: Request, process_id: str, api: Api) -> Re
 # --- one job -------------------------------------------------------------------
 
 
-async def _live_job(api: JobApi, job_id: str) -> JobStatus:
-    """The job, or the one ``404`` for a job that is unknown, malformed, dismissed or expired (K8)."""
-    status = await _db(api, job_status, job_id)
+def _own(status: JobStatus | None, who: Viewer | None) -> JobStatus | None:
+    """``status``, or ``None`` for the job of another account: under ``accounts`` it is no job of this one (K8)."""
+    return status if status is None or who is None or who.owns(status.owner) else None
+
+
+async def _live_job(api: JobApi, job_id: str, who: Viewer | None) -> JobStatus:
+    """The job, or the one ``404`` for a job that is unknown, malformed, dismissed, expired or another's (K8)."""
+    status = _own(await _db(api, job_status, job_id), who)
     if status is None or status.status == "dismissed" or status.expires_at <= datetime.now(UTC):
         raise _no_such_job()
     return status
+
+
+@router.get("/jobs", summary="The jobs of the signed-in account, newest first", responses=_PROBLEMS)
+async def jobs(
+    request: Request,
+    who: Who,
+    limit: Annotated[int, Query(ge=1, le=owners.MAX_LISTED)] = owners.MAX_LISTED,
+) -> Response:
+    """OGC API – Processes "Job list", only under the stage ``accounts``: without accounts there is nobody to list for,
+    and the answer is a ``404`` whether the queue is there or not."""
+    if who is None:
+        raise Problem(404, "there is no such page")
+    found = await _db(_job_api(request), owners.jobs_of, who.account_id, limit)
+    root = _root(request)
+    return JSONResponse(
+        {
+            "jobs": [_dump(_status_info(root, status)) for status in found],
+            "links": [{"href": f"{root}{docs.PREFIX}/jobs", "rel": "self", "type": "application/json"}],
+        }
+    )
 
 
 @router.get(
@@ -937,8 +1029,8 @@ async def _live_job(api: JobApi, job_id: str) -> JobStatus:
     response_model_by_alias=True,
     responses=_PROBLEMS,
 )
-async def job(request: Request, jobID: str, api: Api) -> Response:
-    status = await _live_job(api, jobID)
+async def job(request: Request, jobID: str, api: Api, who: Who) -> Response:
+    status = await _live_job(api, jobID, who)
     return JSONResponse(_dump(_status_info(_root(request), status)))
 
 
@@ -949,8 +1041,8 @@ async def job(request: Request, jobID: str, api: Api) -> Response:
     response_model_by_alias=True,
     responses=_PROBLEMS,
 )
-async def dismiss_job(request: Request, jobID: str, api: Api) -> Response:
-    await _live_job(api, jobID)
+async def dismiss_job(request: Request, jobID: str, api: Api, who: Who) -> Response:
+    await _live_job(api, jobID, who)
     status = await _db(api, dismiss, jobID)
     if status is None:
         raise _no_such_job()
@@ -964,7 +1056,9 @@ async def dismiss_job(request: Request, jobID: str, api: Api) -> Response:
     response_model_by_alias=True,
     responses=_PROBLEMS,
 )
-async def restore_job(request: Request, jobID: str, api: Api) -> Response:
+async def restore_job(request: Request, jobID: str, api: Api, who: Who) -> Response:
+    if who is not None and _own(await _db(api, job_status, jobID), who) is None:
+        raise _no_such_job()
     status = await _db(api, restore, jobID)
     if status is None or status.expires_at <= datetime.now(UTC):
         raise _no_such_job()
@@ -1025,8 +1119,8 @@ def _results_document(root: str, status: JobStatus, tiler_base: str | None) -> d
 
 
 @router.get("/jobs/{jobID}/results", summary="The results of a finished job", responses=_PROBLEMS)
-async def job_results(request: Request, jobID: str, api: Api) -> dict[str, Any]:
-    status = _ready(await _live_job(api, jobID))
+async def job_results(request: Request, jobID: str, api: Api, who: Who) -> dict[str, Any]:
+    status = _ready(await _live_job(api, jobID, who))
     return _results_document(_root(request), status, api.tiler_base)
 
 
@@ -1124,7 +1218,17 @@ async def job_result(request: Request, jobID: str, name: str, api: Api) -> Respo
     except ObjectStoreError:
         LOGGER.warning("a result link could not be signed")
         raise Problem(503, "the result store is not available; try again", headers={"Retry-After": "5"}) from None
+    await _count_download(api, _counted_owner(status), _link_bytes(status, name))
     return Response(status_code=303, headers={"Location": url})
+
+
+def _link_bytes(status: JobStatus, name: str) -> int:
+    """The size of the file behind a link, as the supervisor reported it; ``0`` where it did not (no count)."""
+    facts = reported_files(status.result, (name,))
+    if facts is not None:
+        return facts[name].bytes
+    size = (status.result or {}).get("bytes")
+    return size if name in ("result.tif", "export.zip") and isinstance(size, int) and size > 0 else 0
 
 
 def _config_of(api: JobApi, body: dict[str, Any]) -> Attributable | None:
@@ -1402,8 +1506,13 @@ def _style_query(request: Request) -> tuple[ExportStyle | None, str]:
         raise Problem(400, f"style: {error}" if isinstance(error, StyleInvalid) else "style is a JSON object") from None
 
 
-async def _zip_response(request: Request, api: JobApi, layout: Layout, filename: str) -> Response:
-    """``layout`` as the answer: all of it or the one range asked for, with the validators a resumed download needs."""
+async def _zip_response(
+    request: Request, api: JobApi, layout: Layout, filename: str, owners_of: set[str]
+) -> Response:
+    """``layout`` as the answer: all of it or the one range asked for, with the validators a resumed download needs.
+
+    The bytes of the answer count for each account in ``owners_of`` (the owners of the jobs in it, plan §4.3).
+    """
     last_modified = format_datetime(layout.modified, usegmt=True)
     chosen = _requested_range(request, layout)
     first, last = chosen if chosen is not None else (0, layout.total - 1)
@@ -1416,6 +1525,8 @@ async def _zip_response(request: Request, api: JobApi, layout: Layout, filename:
     }
     if chosen is not None:
         headers["Content-Range"] = f"bytes {first}-{last}/{layout.total}"
+    for owner in sorted(owners_of):
+        await _count_download(api, owner, last - first + 1)
     if not api.bundles.take():
         raise Problem(503, "this server sends as many ZIP files as it can; try again", headers={"Retry-After": "5"})
     return _SlotResponse(
@@ -1442,19 +1553,20 @@ async def _bundle_response(
     members = _job_members(api, body, status, facts, filename.removesuffix(".zip"), *_style_query(request))
     layout = Layout(members, modified=_finished_at(status))
     await _check_stored(api, status.result_id, {name: facts[name].bytes for name in BUNDLE_FILES})
-    return await _zip_response(request, api, layout, filename)
+    owner = _counted_owner(status)
+    return await _zip_response(request, api, layout, filename, set() if owner is None else {owner})
 
 
 # --- progress ----------------------------------------------------------------
 
 
-async def _follow(jobID: str, api: Api) -> AsyncIterator[Subscription]:
+async def _follow(jobID: str, api: Api, who: Who) -> AsyncIterator[Subscription]:
     """Check the job, register the client, and unregister when the stream ends (also when the client leaves).
 
     A dependency, not the body of the stream: what turns a client away (``404``, ``503``) must
     be decided before the response starts.
     """
-    await _live_job(api, jobID)
+    await _live_job(api, jobID, who)
     try:
         sub = await api.events.subscribe(jobID)
     except (PoolTimeout, psycopg.OperationalError):
@@ -1612,7 +1724,7 @@ def _permalink_body(raw: bytes, operators: OperatorRegistry, registry: DatasetRe
 
 
 @router.post("/permalinks", summary="Keep an order and a view under a link", status_code=201, responses=_PROBLEMS)
-async def create_permalink(request: Request, api: Api) -> Response:
+async def create_permalink(request: Request, api: Api, who: Who) -> Response:
     body = _permalink_body(await _read_body(request), api.operators, api.registry)
     dataset = body.pop("dataset")
     try:
@@ -1622,7 +1734,18 @@ async def create_permalink(request: Request, api: Api) -> Response:
         raise Problem(410, error.retired.message, type_=GONE, title="Gone") from None
     except UnknownDatasetError:
         pass
-    created = await _db(api, permalinks.create, body)
+
+    def keep(conn: psycopg.Connection) -> permalinks.Created:
+        with conn.transaction():
+            if who is not None and who.counted:
+                account_limits.lock(conn, who.account_id)
+                account_limits.check_permalink(conn, who.account_id)
+            return permalinks.create(conn, body, None if who is None else who.account_id)
+
+    try:
+        created = await _db(api, keep)
+    except LimitReached as error:
+        raise _limit_reached(error) from None
     LOGGER.info("permalink created", extra={"order_dataset": dataset})
     return JSONResponse(
         {"id": created.permalink_id, "expires_at": created.expires_at.isoformat(), "delete_key": created.delete_key},
@@ -1640,12 +1763,27 @@ async def read_permalink(permalink_id: str, api: Api) -> Response:
     return JSONResponse({**body, "expires_at": expires_at.isoformat()})
 
 
-@router.delete("/permalinks/{permalink_id}", summary="Delete a permalink with its key", status_code=204, responses=_PROBLEMS)
+@router.delete(
+    "/permalinks/{permalink_id}",
+    summary="Delete a permalink with its key, or one's own without it",
+    status_code=204,
+    responses=_PROBLEMS,
+)
 async def delete_permalink(request: Request, permalink_id: str, api: Api) -> Response:
     key = request.headers.get(DELETE_KEY_HEADER)
     if key is None:
-        raise Problem(400, f"send the key you were given as {DELETE_KEY_HEADER}")
-    if not permalinks.is_permalink_id(permalink_id) or not await _db(api, permalinks.delete, permalink_id, key):
+        # Under the stage `accounts` the account that made it deletes it without the key (plan §4.2).
+        try:
+            who = await viewer(request)
+        except SignInFirst:
+            who = None
+        if who is None:
+            raise Problem(400, f"send the key you were given as {DELETE_KEY_HEADER}")
+        if not permalinks.is_permalink_id(permalink_id) or not await _db(
+            api, permalinks.delete_owned, permalink_id, who.account_id
+        ):
+            raise _no_such_permalink()
+    elif not permalinks.is_permalink_id(permalink_id) or not await _db(api, permalinks.delete, permalink_id, key):
         raise _no_such_permalink()
     LOGGER.info("permalink deleted")
     return Response(status_code=204)
@@ -1732,9 +1870,12 @@ def _jobs_of(raw: bytes) -> list[str]:
 
 
 @router.post("/bundles", summary="Keep a list of jobs for one ZIP", status_code=201, responses=_PROBLEMS)
-async def create_bundle(request: Request, api: Api) -> Response:
+async def create_bundle(request: Request, api: Api, who: Who) -> Response:
     job_ids = _jobs_of(await _read_body(request))
     parts = await _db(api, _read_parts, job_ids)
+    if who is not None and any(_own(part.status, who) is None for part in parts):
+        # An unknown job and one of another account get the same answer (K8).
+        raise Problem(422, "every job of the list is one of your own")
     if any(part.reason == _UNSUPPORTED for part in parts):
         raise Problem(422, "an export or a result without measured files cannot go into a bundle")
     kept = [part for part in parts if part.reason is None]
@@ -1746,7 +1887,7 @@ async def create_bundle(request: Request, api: Api) -> Response:
     if total > MAX_BUNDLE_BYTES:
         raise Problem(413, f"the rasters add up to {total} bytes; a bundle holds at most {MAX_BUNDLE_BYTES}")
     expires = min(part.status.expires_at for part in kept if part.status)
-    bundle_id = await _db(api, bundles.create, job_ids, expires)
+    bundle_id = await _db(api, bundles.create, job_ids, expires, None if who is None else who.account_id)
     LOGGER.info("bundle created", extra={"parts": len(parts), "bundled": len(kept)})
     href = f"{_root(request)}{docs.PREFIX}/bundles/{bundle_id}"
     return JSONResponse({"href": href, "expires": expires.isoformat()}, status_code=201, headers={"Location": href})
@@ -1824,7 +1965,8 @@ async def read_bundle(request: Request, bundle_id: str, api: Api) -> Response:
         )
     )
     LOGGER.info("bundle read", extra={"parts": len(parts), "missing": len(left_out)})
-    return await _zip_response(request, api, layout, filename)
+    owners_of = {owner for part in included if (owner := _counted_owner(part.status)) is not None}
+    return await _zip_response(request, api, layout, filename, owners_of)
 
 
 @router.api_route("/jobs/{rest:path}", methods=["GET", "DELETE"], include_in_schema=False)

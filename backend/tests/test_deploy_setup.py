@@ -470,9 +470,68 @@ def test_the_status_file_never_replaces_anything_but_a_regular_file(relay: Relay
 
 def test_the_refresh_needs_the_chains_and_takes_no_other_argument(relay: Relay) -> None:
     missing = relay.run('bash "$SCRIPT" --relay')
-    assert missing.returncode == 1 and "EARTHX-AUTH is missing" in missing.stderr
+    assert missing.returncode == 1 and "EARTHX-AUTH or EARTHX-SMTP is missing" in missing.stderr
+    only_auth = relay.run('bash "$SCRIPT" >/dev/null && iptables -F DOCKER-USER && iptables -F EARTHX-SMTP && '
+                          'iptables -X EARTHX-SMTP && bash "$SCRIPT" --relay')
+    assert only_auth.returncode == 1 and "EARTHX-SMTP is missing" in only_auth.stderr
     wrong = relay.run('bash "$SCRIPT" --all')
     assert wrong.returncode == 2 and "usage" in wrong.stderr
+
+
+# --- Port 587 of the other containers: only the same relay (M6-17b §4.4a, KLAERUNGEN B8 I15) ----------------------
+
+def _smtp(listing: str) -> list[str]:
+    return [line for line in listing.splitlines() if line.startswith("-A EARTHX-SMTP ")]
+
+
+def _to_relay(*addresses: str) -> list[str]:
+    return [f"-A EARTHX-SMTP -d {address}/32 -p tcp -m tcp --dport 587 -j RETURN" for address in addresses]
+
+
+def test_port_587_from_a_container_goes_only_to_the_relay_before_the_general_rules(relay: Relay) -> None:
+    relay.resolv.write_text("nameserver 198.51.100.53\n")
+    relay.answer.write_text("203.0.113.5 STREAM relay.example.test\n10.0.0.1 STREAM\n203.0.113.9 STREAM\n")
+    run = relay.run('bash "$SCRIPT" && iptables -S DOCKER-USER && echo == && iptables -S EARTHX-SMTP && echo == '
+                    '&& ip6tables -S EARTHX-SMTP && echo == && iptables -S EARTHX-SMTP-BLOCKED && echo == '
+                    '&& ip6tables -S DOCKER-USER')
+    assert run.returncode == 0, run.stderr
+    docker_user, v4, v6, blocked, docker_user_v6 = (part.strip().splitlines() for part in run.stdout.split("=="))
+    for chain in (docker_user, docker_user_v6):
+        smtp = [chain.index(f"-A DOCKER-USER -i {bridge} -p tcp -m tcp --dport 587 -j EARTHX-SMTP")
+                for bridge in ("docker0", "br-+")]
+        assert chain.index("-A DOCKER-USER -i br-earthx-kc -j EARTHX-AUTH") < min(smtp)
+        assert max(smtp) < chain.index("-A DOCKER-USER -i docker0 -j EARTHX-EGRESS"), "before any RETURN of a bridge"
+    assert sorted(_smtp("\n".join(v4))[:-1]) == sorted(_to_relay("203.0.113.5", "203.0.113.9")), "no port 53, no 10/8"
+    assert _smtp("\n".join(v4))[-1] == "-A EARTHX-SMTP -j EARTHX-SMTP-BLOCKED"
+    assert _smtp("\n".join(v6)) == ["-A EARTHX-SMTP -j EARTHX-SMTP-BLOCKED"], "the relay's allows are IPv4 only"
+    assert '--log-prefix "earthx-smtp-blocked: "' in "\n".join(blocked) and "-j REJECT" in "\n".join(blocked)
+    assert relay.status.read_text() == "relay=set\nallowed=2\nresolvers=1\n"
+    for secret in ("relay.example.test", "203.0.113", "10.0.0.1", "198.51.100"):
+        assert secret not in run.stdout.split("-N DOCKER-USER")[0] + run.stderr, secret
+
+
+def test_the_refresh_follows_the_relay_on_port_587_new_addresses_first(relay: Relay) -> None:
+    run = relay.run(relay.resolves("203.0.113.5", "203.0.113.9") + 'bash "$SCRIPT" >/dev/null && '
+                    + relay.resolves("203.0.113.9", "203.0.113.7")
+                    + 'bash -x "$SCRIPT" --relay 2>"$ANSWER.trace" >/dev/null && iptables -S EARTHX-SMTP '
+                    '&& echo == && grep -E "iptables -w -[ID] EARTHX-SMTP" "$ANSWER.trace" && echo == && '
+                    f'echo EARTHX_SMTP_HOST= > {relay.settings} && bash "$SCRIPT" --relay >/dev/null && '
+                    'iptables -S EARTHX-SMTP')
+    assert run.returncode == 0, run.stderr
+    chain, trace, dropped = run.stdout.split("==")
+    assert _smtp(chain) == [*_to_relay("203.0.113.7", "203.0.113.9"), "-A EARTHX-SMTP -j EARTHX-SMTP-BLOCKED"]
+    steps = trace.strip().splitlines()
+    assert len(steps) == 2 and "-I EARTHX-SMTP 1 -d 203.0.113.7" in steps[0] and "-D EARTHX-SMTP -d 203.0.113.5" in steps[1]
+    assert _smtp(dropped) == ["-A EARTHX-SMTP -j EARTHX-SMTP-BLOCKED"], "an emptied setting leaves no way to port 587"
+
+
+@pytest.mark.parametrize("settings", ["", "EARTHX_SMTP_HOST=\n", "EARTHX_SMTP_HOST=unknown.example.test\n"],
+                         ids=["no-setting", "empty", "unknown"])
+def test_without_a_resolvable_relay_no_container_reaches_port_587(relay: Relay, settings: str) -> None:
+    relay.settings.write_text(settings)
+    run = relay.run(relay.resolves("203.0.113.5") + 'bash "$SCRIPT" >/dev/null && iptables -S EARTHX-SMTP')
+    assert run.returncode == 0, run.stderr
+    assert _smtp(run.stdout) == ["-A EARTHX-SMTP -j EARTHX-SMTP-BLOCKED"]
 
 
 def test_the_refresh_runs_every_15_minutes_after_the_docker_user_rules() -> None:

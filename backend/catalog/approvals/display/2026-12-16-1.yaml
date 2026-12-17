@@ -1,0 +1,195 @@
+# A stack of display blocks of one harvest run (adr/0039 §8.4; A2 plan §6.4). Written by harvest-display, decided
+# by the rules of display_rules.yaml. Otto alone sets rejected or revoked_on; a run never does.
+created_on: 2026-12-16
+run: 1
+entries: 376
+sources:
+  govdata: 357
+  opendata-swiss: 19
+fingerprint: 8b832bf5022c1874f610630d7910fd3a9fc84ff800a28427fba895bf1c88ae1c
+decision: approved
+decided_on: 2026-12-16
+decided_by: rules
+revoked_on: null
+reasons: []
+sample:
+- dataset_id: opendata-swiss.009314cf-8fee-46c7-aa4b-a45bc81a4244
+  profile: raster-file
+  why: new_host
+  check:
+    outcome: passed
+    reason: ok
+- dataset_id: opendata-swiss.0bd71a7e-8b77-4e1a-af25-c5177eaa7027
+  profile: raster-file
+  why: new_host
+  check:
+    outcome: passed
+    reason: ok
+- dataset_id: opendata-swiss.1ce58d57-70c7-4bef-8b39-593726ba39c8
+  profile: raster-file
+  why: new_host
+  check:
+    outcome: passed
+    reason: ok
+- dataset_id: opendata-swiss.4037f08a-dd9f-4475-8651-ada9951a174d
+  profile: raster-file
+  why: new_host
+  check:
+    outcome: passed
+    reason: ok
+- dataset_id: govdata.02762f65-6990-4205-b932-3ef818bc6e2e
+  profile: vector-file
+  why: new_host
+  check:
+    outcome: passed
+    reason: ok
+- dataset_id: govdata.056b6ffb-b8ea-492d-8d26-7a9417b064b4
+  profile: vector-file
+  why: new_host
+  check:
+    outcome: passed
+    reason: ok
+- dataset_id: govdata.8c73ba5c-5ba4-4c5f-97a8-e066b818a95a
+  profile: vector-file
+  why: new_host
+  check:
+    outcome: passed
+    reason: ok
+- dataset_id: govdata.a67c9b46-a323-45ab-aa2b-f6d998328726
+  profile: vector-file
+  why: new_host
+  check:
+    outcome: passed
+    reason: ok
+- dataset_id: govdata.d6a4b84e-4f8e-4509-8748-45bea802c75d
+  profile: map-wms
+  why: new_host
+  check:
+    outcome: passed
+    reason: ok
+- dataset_id: govdata.042ddcbc-f79a-40d4-ab1a-ee09b8eed66d
+  profile: map-wms
+  why: new_host
+  check:
+    outcome: passed
+    reason: ok
+- dataset_id: govdata.30978392-7311-48d4-81e0-deae83b3f97f
+  profile: map-wms
+  why: new_host
+  check:
+    outcome: passed
+    reason: ok
+- dataset_id: govdata.006e3c34-a918-428f-ab46-fd57b4fbc70d
+  profile: map-wms
+  why: new_host
+  check:
+    outcome: passed
+    reason: ok
+- dataset_id: govdata.007bfba9-f7da-48e3-8cd0-adcff11fa86d
+  profile: map-wms
+  why: new_host
+  check:
+    outcome: passed
+    reason: ok
+- dataset_id: govdata.01a5a448-09e2-4ddd-a1bc-7eba8463638c
+  profile: map-wms
+  why: new_host
+  check:
+    outcome: unchecked
+    reason: address_busy
+- dataset_id: govdata.01dc193b-01d4-4d5a-b2fc-280e134b3b57
+  profile: map-wms
+  why: new_host
+  check:
+    outcome: passed
+    reason: ok
+- dataset_id: govdata.07f0141d-36e8-440a-8628-8b3b0d1f582f
+  profile: map-wms
+  why: random
+  check:
+    outcome: passed
+    reason: ok
+- dataset_id: govdata.18d43aad-90a5-42e5-8542-f3493ff83a13
+  profile: map-wms
+  why: random
+  check:
+    outcome: unchecked
+    reason: address_busy
+- dataset_id: govdata.1ae721c5-ccc2-4f1c-8c7e-dc355d6c4e4b
+  profile: map-wms
+  why: random
+  check:
+    outcome: unchecked
+    reason: address_busy
+- dataset_id: govdata.24d72acf-d768-4cfa-985c-ae70df659a6c
+  profile: map-wms
+  why: random
+  check:
+    outcome: unchecked
+    reason: address_busy
+- dataset_id: govdata.295a35b3-0015-4c74-8ac6-403a656afadf
+  profile: map-wms
+  why: random
+  check:
+    outcome: passed
+    reason: ok
+- dataset_id: govdata.2b8c14e6-c68a-426e-bb42-04586e67c12e
+  profile: map-wms
+  why: random
+  check:
+    outcome: unchecked
+    reason: address_busy
+- dataset_id: govdata.311f75dd-97a6-4920-a1f2-b30f0ffeb282
+  profile: map-wms
+  why: random
+  check:
+    outcome: unchecked
+    reason: address_busy
+- dataset_id: govdata.339cbc8b-3b7d-4ca6-ac0e-8f6199f08732
+  profile: map-wms
+  why: random
+  check:
+    outcome: passed
+    reason: ok
+- dataset_id: govdata.33e08234-3d38-4f72-9dee-a564d5919122
+  profile: map-wms
+  why: random
+  check:
+    outcome: unchecked
+    reason: address_busy
+- dataset_id: govdata.3e73b974-8706-4efe-b1f2-208959ce7322
+  profile: map-wms
+  why: random
+  check:
+    outcome: passed
+    reason: ok
+- dataset_id: govdata.4147822d-f895-49d7-b247-faa81f329a4b
+  profile: map-wms
+  why: random
+  check:
+    outcome: passed
+    reason: ok
+- dataset_id: govdata.42b53858-cea9-4e0f-b492-05475503ff1e
+  profile: map-wms
+  why: random
+  check:
+    outcome: passed
+    reason: ok
+- dataset_id: govdata.82e07c82-a77a-4500-8a2f-9b9012c31fd0
+  profile: map-wms
+  why: random
+  check:
+    outcome: unchecked
+    reason: address_busy
+- dataset_id: govdata.a3effdbf-2a95-4c6f-953c-e88dac7cac1d
+  profile: map-wms
+  why: random
+  check:
+    outcome: unchecked
+    reason: address_busy
+- dataset_id: govdata.bee7b5b4-e364-47cd-98b1-3438e5fa25eb
+  profile: map-wms
+  why: random
+  check:
+    outcome: unchecked
+    reason: address_busy

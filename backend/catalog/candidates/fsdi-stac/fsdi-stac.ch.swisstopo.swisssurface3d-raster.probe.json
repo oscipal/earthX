@@ -1,0 +1,453 @@
+{
+ "collection": {
+  "description": "swissSURFACE3D Raster is a digital surface model (DSM) which represents the earth's surface including all stable and visible landscape elements such as soil, natural cover, woods and all sorts of constructive works. swissSURFACE3D Raster is produced in 1 km2 tiles. The tiles are numbered based on the coordinates in kilometers of their southwestern corner.",
+  "earthx:access": {
+   "account": "none",
+   "account_provider": null,
+   "delivery": "download"
+  },
+  "earthx:category": "other",
+  "earthx:coverage_states": null,
+  "earthx:data_kind": "raster",
+  "earthx:distributions": [],
+  "earthx:entry": "listed",
+  "earthx:extent_basis": "source",
+  "earthx:legal_note": null,
+  "earthx:legal_status": "cleared",
+  "earthx:license_flags": {
+   "attribution_modified": "© swisstopo (modified)",
+   "attribution_required": true,
+   "attribution_unmodified": "© swisstopo",
+   "commercial_use": true,
+   "derivatives": true,
+   "distribution": true,
+   "name": "swisstopo: Nutzungsbedingungen für kostenlose Geodaten und Geodienste (OGD)",
+   "share_alike": false,
+   "spdx_id": null,
+   "terms_notice": null,
+   "terms_url": null,
+   "tier": "catalog",
+   "url": "https://www.swisstopo.admin.ch/ogd-conditions"
+  },
+  "earthx:listing": {
+   "approved_on": "2026-11-21",
+   "license_rule": "fsdi-stac/Federal Office of Topography - swisstopo/swisstopo-ogd",
+   "publisher": "Federal Office of Topography - swisstopo",
+   "source_id": "fsdi-stac",
+   "source_key": "ch.swisstopo.swisssurface3d-raster",
+   "source_rank": 1,
+   "source_url": "https://data.geo.admin.ch/browser/index.html#/collections/ch.swisstopo.swisssurface3d-raster"
+  },
+  "earthx:maturity": "stable",
+  "extent": {
+   "spatial": {
+    "bbox": [
+     [
+      5.9503666,
+      45.7213375,
+      10.4998461,
+      47.8216742
+     ]
+    ]
+   },
+   "temporal": {
+    "interval": [
+     [
+      "2010-01-01T00:00:00Z",
+      "2026-01-01T00:00:00Z"
+     ]
+    ]
+   }
+  },
+  "id": "fsdi-stac.ch.swisstopo.swisssurface3d-raster",
+  "keywords": [
+   "other"
+  ],
+  "license": "proprietary",
+  "links": [
+   {
+    "href": "https://data.geo.admin.ch/browser/index.html#/collections/ch.swisstopo.swisssurface3d-raster",
+    "rel": "via",
+    "title": "Source"
+   },
+   {
+    "href": "https://www.swisstopo.admin.ch/ogd-conditions",
+    "rel": "license",
+    "title": "swisstopo: Nutzungsbedingungen für kostenlose Geodaten und Geodienste (OGD)"
+   }
+  ],
+  "providers": [
+   {
+    "name": "Federal Office of Topography - swisstopo",
+    "roles": [
+     "licensor"
+    ]
+   }
+  ],
+  "stac_extensions": [],
+  "stac_version": "1.0.0",
+  "title": "swissSURFACE3D Raster",
+  "type": "Collection"
+ },
+ "items": [
+  {
+   "assets": {
+    "swisssurface3d-raster_2010_2703-1159_0.5_2056_5728.tif": {
+     "created": "2021-05-07T15:07:23.851943Z",
+     "file:checksum": "1220A9C6DD7DACA35DAE4455CFCCABBA5FEDEDD8256426FE97F899F17312495D9FF5",
+     "gsd": 0.5,
+     "href": "https://data.geo.admin.ch/ch.swisstopo.swisssurface3d-raster/swisssurface3d-raster_2010_2703-1159/swisssurface3d-raster_2010_2703-1159_0.5_2056_5728.tif",
+     "proj:epsg": 2056,
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2025-01-17T18:37:14.341784Z"
+    },
+    "swisssurface3d-raster_2010_2703-1159_0.5_2056_5728.xyz.zip": {
+     "created": "2021-05-07T15:11:19.558640Z",
+     "file:checksum": "1220019F32E99A113D5A2C54E4C9F48D092ED5DEED9B9E7F47167353405A83C8BB7E",
+     "gsd": 0.5,
+     "href": "https://data.geo.admin.ch/ch.swisstopo.swisssurface3d-raster/swisssurface3d-raster_2010_2703-1159/swisssurface3d-raster_2010_2703-1159_0.5_2056_5728.xyz.zip",
+     "proj:epsg": 2056,
+     "type": "application/x.ascii-xyz+zip",
+     "updated": "2025-01-17T18:51:19.155341Z"
+    }
+   },
+   "bbox": [
+    8.7822974,
+    46.574188,
+    8.7955657,
+    46.583337
+   ],
+   "collection": "ch.swisstopo.swisssurface3d-raster",
+   "geometry": {
+    "coordinates": [
+     [
+      [
+       8.7822974,
+       46.5743428
+      ],
+      [
+       8.7953401,
+       46.574188
+      ],
+      [
+       8.7955657,
+       46.5831822
+      ],
+      [
+       8.7825209,
+       46.583337
+      ],
+      [
+       8.7822974,
+       46.5743428
+      ]
+     ]
+    ],
+    "type": "Polygon"
+   },
+   "id": "swisssurface3d-raster_2010_2703-1159",
+   "links": [
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.swisstopo.swisssurface3d-raster/items/swisssurface3d-raster_2010_2703-1159",
+     "rel": "self"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/",
+     "rel": "root"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.swisstopo.swisssurface3d-raster",
+     "rel": "parent"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.swisstopo.swisssurface3d-raster",
+     "rel": "collection"
+    },
+    {
+     "href": "https://data.geo.admin.ch/browser/index.html#/collections/ch.swisstopo.swisssurface3d-raster/items/swisssurface3d-raster_2010_2703-1159",
+     "rel": "alternate",
+     "title": "STAC Browser",
+     "type": "text/html"
+    }
+   ],
+   "properties": {
+    "created": "2021-05-07T15:07:23.310573Z",
+    "datetime": "2010-01-01T00:00:00Z",
+    "updated": "2025-01-17T18:51:19.155341Z"
+   },
+   "stac_version": "1.0.0",
+   "type": "Feature"
+  },
+  {
+   "assets": {
+    "swisssurface3d-raster_2010_2704-1159_0.5_2056_5728.tif": {
+     "created": "2021-05-07T15:16:01.662588Z",
+     "file:checksum": "1220E364482FCC443244954CD66B49B66DA1120EED8ADEB8D626145B442106E21024",
+     "gsd": 0.5,
+     "href": "https://data.geo.admin.ch/ch.swisstopo.swisssurface3d-raster/swisssurface3d-raster_2010_2704-1159/swisssurface3d-raster_2010_2704-1159_0.5_2056_5728.tif",
+     "proj:epsg": 2056,
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2025-01-17T19:08:15.302897Z"
+    },
+    "swisssurface3d-raster_2010_2704-1159_0.5_2056_5728.xyz.zip": {
+     "created": "2021-05-07T15:22:34.499584Z",
+     "file:checksum": "122019A7ABAB78D669B9634EFD5D0DF49F5FCDCAAF382CAF08A4784CEB5C5846608C",
+     "gsd": 0.5,
+     "href": "https://data.geo.admin.ch/ch.swisstopo.swisssurface3d-raster/swisssurface3d-raster_2010_2704-1159/swisssurface3d-raster_2010_2704-1159_0.5_2056_5728.xyz.zip",
+     "proj:epsg": 2056,
+     "type": "application/x.ascii-xyz+zip",
+     "updated": "2025-01-17T19:32:09.369825Z"
+    }
+   },
+   "bbox": [
+    8.7953401,
+    46.5740317,
+    8.8086104,
+    46.5831822
+   ],
+   "collection": "ch.swisstopo.swisssurface3d-raster",
+   "geometry": {
+    "coordinates": [
+     [
+      [
+       8.7953401,
+       46.574188
+      ],
+      [
+       8.8083827,
+       46.5740317
+      ],
+      [
+       8.8086104,
+       46.5830259
+      ],
+      [
+       8.7955657,
+       46.5831822
+      ],
+      [
+       8.7953401,
+       46.574188
+      ]
+     ]
+    ],
+    "type": "Polygon"
+   },
+   "id": "swisssurface3d-raster_2010_2704-1159",
+   "links": [
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.swisstopo.swisssurface3d-raster/items/swisssurface3d-raster_2010_2704-1159",
+     "rel": "self"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/",
+     "rel": "root"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.swisstopo.swisssurface3d-raster",
+     "rel": "parent"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.swisstopo.swisssurface3d-raster",
+     "rel": "collection"
+    },
+    {
+     "href": "https://data.geo.admin.ch/browser/index.html#/collections/ch.swisstopo.swisssurface3d-raster/items/swisssurface3d-raster_2010_2704-1159",
+     "rel": "alternate",
+     "title": "STAC Browser",
+     "type": "text/html"
+    }
+   ],
+   "properties": {
+    "created": "2021-05-07T15:16:01.074498Z",
+    "datetime": "2010-01-01T00:00:00Z",
+    "updated": "2025-01-17T19:32:09.369825Z"
+   },
+   "stac_version": "1.0.0",
+   "type": "Feature"
+  },
+  {
+   "assets": {
+    "swisssurface3d-raster_2010_2704-1160_0.5_2056_5728.tif": {
+     "created": "2021-05-07T15:16:02.964658Z",
+     "file:checksum": "12208ADB70C1A1696E7078BDF4DCF53D1AE7395C15E91B9801B3C9E9A4C628B3EC15",
+     "gsd": 0.5,
+     "href": "https://data.geo.admin.ch/ch.swisstopo.swisssurface3d-raster/swisssurface3d-raster_2010_2704-1160/swisssurface3d-raster_2010_2704-1160_0.5_2056_5728.tif",
+     "proj:epsg": 2056,
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2025-01-17T19:08:16.876752Z"
+    },
+    "swisssurface3d-raster_2010_2704-1160_0.5_2056_5728.xyz.zip": {
+     "created": "2021-05-07T15:22:36.131050Z",
+     "file:checksum": "1220E59C063D3BB44418F200A7C5C01FE68B3411DF44ADC81E44468B04CB142328BC",
+     "gsd": 0.5,
+     "href": "https://data.geo.admin.ch/ch.swisstopo.swisssurface3d-raster/swisssurface3d-raster_2010_2704-1160/swisssurface3d-raster_2010_2704-1160_0.5_2056_5728.xyz.zip",
+     "proj:epsg": 2056,
+     "type": "application/x.ascii-xyz+zip",
+     "updated": "2025-01-17T19:32:10.188804Z"
+    }
+   },
+   "bbox": [
+    8.7955657,
+    46.5830259,
+    8.8088382,
+    46.5921764
+   ],
+   "collection": "ch.swisstopo.swisssurface3d-raster",
+   "geometry": {
+    "coordinates": [
+     [
+      [
+       8.7955657,
+       46.5831822
+      ],
+      [
+       8.8086104,
+       46.5830259
+      ],
+      [
+       8.8088382,
+       46.5920201
+      ],
+      [
+       8.7957913,
+       46.5921764
+      ],
+      [
+       8.7955657,
+       46.5831822
+      ]
+     ]
+    ],
+    "type": "Polygon"
+   },
+   "id": "swisssurface3d-raster_2010_2704-1160",
+   "links": [
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.swisstopo.swisssurface3d-raster/items/swisssurface3d-raster_2010_2704-1160",
+     "rel": "self"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/",
+     "rel": "root"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.swisstopo.swisssurface3d-raster",
+     "rel": "parent"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.swisstopo.swisssurface3d-raster",
+     "rel": "collection"
+    },
+    {
+     "href": "https://data.geo.admin.ch/browser/index.html#/collections/ch.swisstopo.swisssurface3d-raster/items/swisssurface3d-raster_2010_2704-1160",
+     "rel": "alternate",
+     "title": "STAC Browser",
+     "type": "text/html"
+    }
+   ],
+   "properties": {
+    "created": "2021-05-07T15:16:02.329620Z",
+    "datetime": "2010-01-01T00:00:00Z",
+    "updated": "2025-01-17T19:32:10.188804Z"
+   },
+   "stac_version": "1.0.0",
+   "type": "Feature"
+  }
+ ],
+ "verify": {
+  "account": "none",
+  "checked_on": "2026-12-16",
+  "data_region": null,
+  "files": [
+   {
+    "cors": "any",
+    "final_host": "data.geo.admin.ch",
+    "format": {
+     "format": "cog",
+     "tiff": {
+      "bands": 1,
+      "data_type": "float32",
+      "epsg": 2056,
+      "geo_keys_read": true,
+      "height": 2000,
+      "nodata": "-9999",
+      "overviews": 2,
+      "tile_size": [
+       512,
+       512
+      ],
+      "tiled": true,
+      "width": 2000
+     }
+    },
+    "href": "https://data.geo.admin.ch/ch.swisstopo.swisssurface3d-raster/swisssurface3d-raster_2010_2703-1159/swisssurface3d-raster_2010_2703-1159_0.5_2056_5728.tif",
+    "length": 130234,
+    "media_type": "image/tiff; application=geotiff; profile=cloud-optimized",
+    "outcome": "passed",
+    "partial": true,
+    "reason": "ok",
+    "status": 206
+   },
+   {
+    "cors": "any",
+    "final_host": "data.geo.admin.ch",
+    "format": {
+     "format": "cog",
+     "tiff": {
+      "bands": 1,
+      "data_type": "float32",
+      "epsg": 2056,
+      "geo_keys_read": true,
+      "height": 2000,
+      "nodata": "-9999",
+      "overviews": 2,
+      "tile_size": [
+       512,
+       512
+      ],
+      "tiled": true,
+      "width": 2000
+     }
+    },
+    "href": "https://data.geo.admin.ch/ch.swisstopo.swisssurface3d-raster/swisssurface3d-raster_2010_2704-1159/swisssurface3d-raster_2010_2704-1159_0.5_2056_5728.tif",
+    "length": 130618,
+    "media_type": "image/tiff; application=geotiff; profile=cloud-optimized",
+    "outcome": "passed",
+    "partial": true,
+    "reason": "ok",
+    "status": 206
+   },
+   {
+    "cors": "any",
+    "final_host": "data.geo.admin.ch",
+    "format": {
+     "format": "cog",
+     "tiff": {
+      "bands": 1,
+      "data_type": "float32",
+      "epsg": 2056,
+      "geo_keys_read": true,
+      "height": 2000,
+      "nodata": "-9999",
+      "overviews": 2,
+      "tile_size": [
+       512,
+       512
+      ],
+      "tiled": true,
+      "width": 2000
+     }
+    },
+    "href": "https://data.geo.admin.ch/ch.swisstopo.swisssurface3d-raster/swisssurface3d-raster_2010_2704-1160/swisssurface3d-raster_2010_2704-1160_0.5_2056_5728.tif",
+    "length": 130038,
+    "media_type": "image/tiff; application=geotiff; profile=cloud-optimized",
+    "outcome": "passed",
+    "partial": true,
+    "reason": "ok",
+    "status": 206
+   }
+  ],
+  "items": 3
+ }
+}

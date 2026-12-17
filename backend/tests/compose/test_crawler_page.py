@@ -157,8 +157,10 @@ def test_a_name_used_as_the_token_is_caught() -> None:
 
 def test_the_hosts_file_has_the_shape_the_template_reads() -> None:
     hosts = yaml.safe_load((BACKEND / "catalog" / "hosts.yaml").read_text(encoding="utf-8"))
-    assert list(hosts) == ["hosts"]
+    assert sorted(hosts) == ["address_separate", "hosts"]
     assert hosts["hosts"] and all("connections" in limit for limit in hosts["hosts"].values())
+    # The page shows the table of hosts only; the list of hosts kept apart from their address is no business of it.
+    assert "address_separate" not in PAGE
 
 
 # --- numbers from the code --------------------------------------------------------------------------------------
@@ -172,12 +174,17 @@ def _expected_numbers() -> dict[str, str]:
         linkcheck.link_policy(none, {}, SimpleNamespace(max_page_bytes=1024)),  # type: ignore[arg-type]
         display_run.display_policy(none, {}, probe=True, max_bytes=1024),
     ]
-    tiles = [display_run.display_policy(none, {}, probe=False, max_bytes=1024), mapimage.map_image_policy(none)]
-    assert all(policy.min_interval_s == 0 for policy in tiles)
+    check_of_tiles = display_run.display_policy(none, {}, probe=False, max_bytes=1024)
+    tiles = [check_of_tiles, mapimage.map_image_policy(none)]
+    # F13 (Takt je Adresse): our own check of the tiles keeps the spacing of every step, a visitor's tiles keep none.
+    assert mapimage.map_image_policy(none).min_interval_s == 0
+    # The steps that read listed hosts group them by address; the register of catalogues reads hosts with a line only.
+    assert all(policy.group_by_address for policy in [*one_by_one[1:], *tiles])
+    assert not one_by_one[0].group_by_address
     assert Policy(allowed_hosts=none).retry_rate_limited, "a visitor's reads try a 429 again"
     return {
         "unlisted.connections": _same([policy.max_connections_per_host for policy in one_by_one]),
-        "unlisted.interval_s": _same([policy.min_interval_s for policy in one_by_one]),
+        "unlisted.interval_s": _same([policy.min_interval_s for policy in [*one_by_one, check_of_tiles]]),
         "unlisted.tile_connections": _same([policy.max_connections_per_host for policy in tiles]),
         "robots.max_crawl_delay_s": _number(client.MAX_CRAWL_DELAY_S),
         "robots.cache_hours": _number(client.ROBOTS_MAX_AGE_S / 3600),

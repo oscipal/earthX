@@ -1,0 +1,511 @@
+# Linkprüfung
+
+## Fällig je Host (Links, Stunden bei seinem Abstand)
+
+- www.gkd.bayern.de: 7808 Links, rund 2.2 h
+- www.govdata.de: 7202 Links, rund 2.0 h
+- opendata.schleswig-holstein.de: 4180 Links, rund 1.2 h
+- mobilithek.info: 1548 Links, rund 0.4 h
+- doi.org: 614 Links, rund 0.2 h
+- datenregister.berlin.de: 402 Links, rund 0.1 h
+- odlinfo.bfs.de: 302 Links, rund 0.1 h
+- www.openagrar.de: 288 Links, rund 0.1 h
+- www.opendata-hro.de: 270 Links, rund 0.1 h
+- www.agi.dij.be.ch: 212 Links, rund 0.1 h
+- map.bern.ch: 208 Links, rund 0.1 h
+- data.geo.so.ch: 154 Links, rund 0.0 h
+- portal-chemnitz.opendata.arcgis.com: 138 Links, rund 0.0 h
+- geodienste.hamburg.de: 103 Links, rund 0.0 h
+- opendata.soest.de: 95 Links, rund 0.0 h
+- www.statistik.sachsen.de: 91 Links, rund 0.0 h
+- ckan.open.nrw.de: 86 Links, rund 0.0 h
+- archiv.transparenz.hamburg.de: 83 Links, rund 0.0 h
+- www.kiel.de: 73 Links, rund 0.0 h
+- opendata.swiss: 51 Links, rund 0.0 h
+- visualize.admin.ch: 47 Links, rund 0.0 h
+- metadata.geo.sg.ch: 47 Links, rund 0.0 h
+- open.bydata.de: 44 Links, rund 0.0 h
+- data.hub.geosphere.at: 43 Links, rund 0.0 h
+- geoportal.aachen.de: 41 Links, rund 0.0 h
+- www.duva-server.de: 38 Links, rund 0.0 h
+- biel-bienne.mapplus.ch: 29 Links, rund 0.0 h
+- open.rlp.de: 28 Links, rund 0.0 h
+- www.bfs.admin.ch: 24 Links, rund 0.0 h
+- www.stadt-muenster.de: 23 Links, rund 0.0 h
+
+## Gründe
+
+- bad_address: 12
+- error_page: 6
+- host_resting: 302
+- http_400: 11
+- http_403: 55
+- http_404: 37
+- http_429: 2
+- http_500: 3
+- login_page: 2
+- no_safe_check: 2644
+- no_title: 3491
+- not_a_page: 15
+- not_in_catalogue: 143
+- redirect_host: 483
+- robots: 607
+- too_large: 17
+- unreachable: 1
+
+## Hosts und Muster mit Fehlschlägen (geschützte zuerst)
+
+- **geschützt** host `www.gkd.bayern.de`: bestanden 261, durchgefallen 3025, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 0
+- **geschützt** pattern `www.gkd.bayern.de/de/grundwasser/oberesstockwerk/kelheim/{x}`: bestanden 2, durchgefallen 347, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 0
+  - govdata.0070610c-1be7-4d06-9e5c-50f17bdbc332 <https://www.gkd.bayern.de/de/grundwasser/oberesstockwerk/kelheim/bsm-bk-5-stadtwerke-nd-11198> `no_title`
+  - govdata.008c1897-75f3-446b-8005-43acb9f1dcf3 <https://www.gkd.bayern.de/de/grundwasser/oberesstockwerk/kelheim/geisenfeld-hwf-b5-11705> `no_title`
+  - govdata.0095be3b-5512-460b-b326-e30581096893 <https://www.gkd.bayern.de/de/grundwasser/oberesstockwerk/kelheim/staetzling-96a-8008> `no_title`
+  - govdata.0111535d-95a4-4453-9856-a78de37e3da5 <https://www.gkd.bayern.de/de/grundwasser/oberesstockwerk/kelheim/grabmuehle-11-2-11630> `no_title`
+  - govdata.01164f1f-ec81-4df5-b3cf-2114b30f931d <https://www.gkd.bayern.de/de/grundwasser/oberesstockwerk/kelheim/geisenfeld-hwf-b1-11701> `no_title`
+- **geschützt** host `odlinfo.bfs.de`: bestanden 0, durchgefallen 267, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 0
+- **geschützt** pattern `odlinfo.bfs.de/ODL/DE/themen/{x}/karte/_documents/{x}?id`: bestanden 0, durchgefallen 267, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 0
+  - govdata.0108849a-8681-4ce8-b479-cbeba7abb035 <https://odlinfo.bfs.de/ODL/DE/themen/wo-stehen-die-sonden/karte/_documents/Messstelle.html?id=094711891> `no_title`
+  - govdata.013f0493-24c6-4b0b-8d48-00e3f963103a <https://odlinfo.bfs.de/ODL/DE/themen/wo-stehen-die-sonden/karte/_documents/Messstelle.html?id=092731641> `no_title`
+  - govdata.01677963-1cc2-4d44-a03a-093bfc40e360 <https://odlinfo.bfs.de/ODL/DE/themen/wo-stehen-die-sonden/karte/_documents/Messstelle.html?id=095761222> `no_title`
+  - govdata.0548a00c-bc6f-4765-92f8-b06796609933 <https://odlinfo.bfs.de/ODL/DE/themen/wo-stehen-die-sonden/karte/_documents/Messstelle.html?id=091762502> `no_title`
+  - govdata.05973416-f9bf-4513-9fd0-217665ebf138 <https://odlinfo.bfs.de/ODL/DE/themen/wo-stehen-die-sonden/karte/_documents/Messstelle.html?id=094751281> `no_title`
+- **geschützt** pattern `www.gkd.bayern.de/de/grundwasser/chemie/kelheim/{x}`: bestanden 0, durchgefallen 196, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 0
+  - govdata.00e392c1-2aab-446b-9786-74b486ae2502 <https://www.gkd.bayern.de/de/grundwasser/chemie/kelheim/4110742900013-4110742900013> `no_title`
+  - govdata.016af937-93b3-458a-8993-499d2dbef177 <https://www.gkd.bayern.de/de/grundwasser/chemie/kelheim/1132723100071-1132723100071> `no_title`
+  - govdata.01744093-b5df-4caa-882e-0e3dd6b991c2 <https://www.gkd.bayern.de/de/grundwasser/chemie/kelheim/4110662800002-4110662800002> `no_title`
+  - govdata.0392a783-8155-4b39-9d93-c4e4bc08281b <https://www.gkd.bayern.de/de/grundwasser/chemie/kelheim/1132713200024-1132713200024> `no_title`
+  - govdata.03f8aa7c-cfb2-41a1-94fc-a55c47bdf613 <https://www.gkd.bayern.de/de/grundwasser/chemie/kelheim/1131763101055-1131763101055> `no_title`
+- **geschützt** pattern `www.gkd.bayern.de/de/grundwasser/oberesstockwerk/isar/{x}`: bestanden 0, durchgefallen 179, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 0
+  - govdata.00bb751f-5125-4b5a-a899-b75dc5261c54 <https://www.gkd.bayern.de/de/grundwasser/oberesstockwerk/isar/wolfersberg-266-16109> `no_title`
+  - govdata.01ae6b1d-17cf-44da-923f-a5fc6b2bba36 <https://www.gkd.bayern.de/de/grundwasser/oberesstockwerk/isar/n4-hws-moernbach-23902> `no_title`
+  - govdata.03eefa63-caf3-4aa0-afc8-f050b2a0fa07 <https://www.gkd.bayern.de/de/grundwasser/oberesstockwerk/isar/jechling-p11-23141> `no_title`
+  - govdata.04003b2e-195f-476f-900e-aa12a2c9a6bc <https://www.gkd.bayern.de/de/grundwasser/oberesstockwerk/isar/waldheim-r-25-21939> `no_title`
+  - govdata.049eed02-7d19-4364-9aa9-8adeb85603d9 <https://www.gkd.bayern.de/de/grundwasser/oberesstockwerk/isar/gw-4-aiblinger-strasse-48834> `no_title`
+- **geschützt** pattern `www.gkd.bayern.de/de/fluesse/biologie/kelheim/{x}`: bestanden 36, durchgefallen 125, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 0
+  - govdata.006fd411-da47-48c1-8a2b-b5e9a862e32d <https://www.gkd.bayern.de/de/fluesse/biologie/kelheim/uh-ka-zv-kabisbachgruppe-103306> `no_title`
+  - govdata.00db1b9b-74ab-4968-b563-d489ee41cd6a <https://www.gkd.bayern.de/de/fluesse/biologie/kelheim/uh-oberschwillach-117840> `no_title`
+  - govdata.01a4d43d-061c-4bf1-9efc-2f48445f4b4a <https://www.gkd.bayern.de/de/fluesse/biologie/kelheim/oh-berglern-96721> `no_title`
+  - govdata.04f91d01-d1e0-4e79-b2f9-da2d48565c42 <https://www.gkd.bayern.de/de/fluesse/biologie/kelheim/oh-wegbr-wennenmuehle-176645> `no_title`
+  - govdata.071292df-25c5-4fa1-bfb0-afa9bb71fb80 <https://www.gkd.bayern.de/de/fluesse/biologie/kelheim/br-b-25-bei-ebermergen-105444> `no_title`
+- **geschützt** host `portal-chemnitz.opendata.arcgis.com`: bestanden 0, durchgefallen 0, ohne Antwort 138, weg (404/410) 0, nicht prüfbar 0
+- **geschützt** pattern `www.gkd.bayern.de/de/grundwasser/oberesstockwerk/passau/{x}`: bestanden 0, durchgefallen 133, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 0
+  - govdata.008ccd3f-c342-443b-9f3f-e733269f5989 <https://www.gkd.bayern.de/de/grundwasser/oberesstockwerk/passau/flussraummanagement-vils-za-10-42107> `no_title`
+  - govdata.01bf3c0d-20f1-4da2-8728-abdce8bf077c <https://www.gkd.bayern.de/de/grundwasser/oberesstockwerk/passau/landau-bw-u-i-30-5-15143> `no_title`
+  - govdata.03dad5db-cc54-4c26-a4b9-1951247475c4 <https://www.gkd.bayern.de/de/grundwasser/oberesstockwerk/passau/hafnermuehle-zfn-1-7705> `no_title`
+  - govdata.0537f44d-69eb-4b57-a340-4510b333c12f <https://www.gkd.bayern.de/de/grundwasser/oberesstockwerk/passau/flussraummanagement-vils-mqs-14-r-mr14-42132> `no_title`
+  - govdata.0690e1c0-93c7-442c-8050-f94b333afba1 <https://www.gkd.bayern.de/de/grundwasser/oberesstockwerk/passau/niederalteich-q7-7018> `no_title`
+- **geschützt** pattern `www.gkd.bayern.de/de/seen/biologie/isar/{x}`: bestanden 25, durchgefallen 93, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 0
+  - govdata.00ef2392-1de0-4a89-9054-4f2608099b58 <https://www.gkd.bayern.de/de/seen/biologie/isar/transekt-01-107566> `no_title`
+  - govdata.02b0c222-42cc-4605-ade3-e6bbb5131925 <https://www.gkd.bayern.de/de/seen/biologie/isar/transekt-7-96644> `no_title`
+  - govdata.02ecdadb-51dc-427f-b354-c63b158c5073 <https://www.gkd.bayern.de/de/seen/biologie/isar/transekt-5-96642> `no_title`
+  - govdata.0597495d-826e-4834-b7ac-34d7f6eab79b <https://www.gkd.bayern.de/de/seen/biologie/isar/transekt2a-120671> `no_title`
+  - govdata.06f5f95a-5e46-4147-ad17-2fe820fe6fc9 <https://www.gkd.bayern.de/de/seen/biologie/isar/tiefste-stelle-2006> `no_title`
+- **geschützt** pattern `www.gkd.bayern.de/de/grundwasser/chemie/passau/{x}`: bestanden 0, durchgefallen 100, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 0
+  - govdata.021550a7-d3e6-4d75-97ff-c1bc8a53e126 <https://www.gkd.bayern.de/de/grundwasser/chemie/passau/1131724200778-1131724200778> `no_title`
+  - govdata.02d5d525-9768-484b-af33-b6db311cf002 <https://www.gkd.bayern.de/de/grundwasser/chemie/passau/1131754100121-1131754100121> `no_title`
+  - govdata.07352480-f30a-4f1c-bed7-4335d2cf7729 <https://www.gkd.bayern.de/de/grundwasser/chemie/passau/4120674100018-4120674100018> `no_title`
+  - govdata.085b2fe5-f394-4599-816e-c7f4686a1d36 <https://www.gkd.bayern.de/de/grundwasser/chemie/passau/1131714300275-1131714300275> `no_title`
+  - govdata.0b2465da-a681-46b7-8cbe-6fa02ea3f875 <https://www.gkd.bayern.de/de/grundwasser/chemie/passau/1230714500246-1230714500246> `no_title`
+- **geschützt** host `opendata.soest.de`: bestanden 0, durchgefallen 0, ohne Antwort 95, weg (404/410) 0, nicht prüfbar 0
+- **geschützt** pattern `opendata.soest.de/dataset/{id}`: bestanden 0, durchgefallen 0, ohne Antwort 95, weg (404/410) 0, nicht prüfbar 0
+  - govdata.0aade5b8-ddb7-4831-b66e-ff244e4d21c5 <https://opendata.soest.de/dataset/a4c538b8-db7c-4ccd-8448-be227fcf543c> `host_resting`
+  - govdata.0d744fb6-ddd9-40c2-b675-e490a9e9a6eb <https://opendata.soest.de/dataset/988a258f-8f20-4e42-8878-8faca2e98642> `host_resting`
+  - govdata.12fea2a6-6b96-433e-b6a8-0a275bd629c0 <https://opendata.soest.de/dataset/d4dcce44-be39-4aa7-90ee-ac693a7ede8a> `host_resting`
+  - govdata.1367af23-9f34-4d46-8bd2-a985c1b7f782 <https://opendata.soest.de/dataset/ac87da3b-2762-44f4-8d84-8f5cb1e936c0> `host_resting`
+  - govdata.17cbd582-9c91-44b2-aee3-21057aecd2b0 <https://opendata.soest.de/dataset/caf732ef-4a8a-4ad5-9efa-d00fe40fca1e> `host_resting`
+- **geschützt** pattern `portal-chemnitz.opendata.arcgis.com/datasets/{x}`: bestanden 0, durchgefallen 0, ohne Antwort 93, weg (404/410) 0, nicht prüfbar 0
+  - govdata.042214ab-8a21-4fbc-864b-c680143baa9e <https://portal-chemnitz.opendata.arcgis.com/datasets/chemnitz::marktrichtwerte-2015> `host_resting`
+  - govdata.0601ddd2-a519-4b30-b1d5-5e7903bbc9ae <https://portal-chemnitz.opendata.arcgis.com/datasets/chemnitz::marktrichtwerte-2019> `host_resting`
+  - govdata.06dfc683-dcc4-4504-865a-cb9176480119 <https://portal-chemnitz.opendata.arcgis.com/datasets/chemnitz::bodenrichtwerte-2003> `host_resting`
+  - govdata.06e7dc82-7a14-44b6-9acc-f3f49770c03d <https://portal-chemnitz.opendata.arcgis.com/datasets/chemnitz::bodenrichtwerte-1992> `host_resting`
+  - govdata.0756b8ee-911c-45c1-877b-79de9c3ea0cb <https://portal-chemnitz.opendata.arcgis.com/datasets/chemnitz::alkistopo-alkis-klassifizierungtext-2> `host_resting`
+- **geschützt** pattern `www.gkd.bayern.de/de/grundwasser/chemie/isar/{x}`: bestanden 0, durchgefallen 92, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 0
+  - govdata.0010d27a-95ab-465d-8159-d1d6753fe919 <https://www.gkd.bayern.de/de/grundwasser/chemie/isar/4110844300001-4110844300001> `no_title`
+  - govdata.00d3dc4b-4519-4723-8130-d86ae7544c5c <https://www.gkd.bayern.de/de/grundwasser/chemie/isar/1131764100156-1131764100156> `no_title`
+  - govdata.01803943-2450-4b41-a977-5f85cfae7522 <https://www.gkd.bayern.de/de/grundwasser/chemie/isar/1131774000030-1131774000030> `no_title`
+  - govdata.03139c31-2a04-4831-b9c2-d38270b32d4e <https://www.gkd.bayern.de/de/grundwasser/chemie/isar/4120823900013-4120823900013> `no_title`
+  - govdata.050a6ff8-ddfa-45b1-b96f-551aa69fe81a <https://www.gkd.bayern.de/de/grundwasser/chemie/isar/1131763900447-1131763900447> `no_title`
+- **geschützt** pattern `www.gkd.bayern.de/de/fluesse/biologie/isar/{x}`: bestanden 31, durchgefallen 60, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 0
+  - govdata.01865f8d-c9d9-4672-86d3-3f40cbe47670 <https://www.gkd.bayern.de/de/fluesse/biologie/isar/pegel-108409> `no_title`
+  - govdata.09b32b9b-23e8-4da8-b1f9-a4dcc130f0f8 <https://www.gkd.bayern.de/de/fluesse/biologie/isar/mussenmuehle-bruecke-12558> `no_title`
+  - govdata.0bdb2a79-bae7-4f26-b77c-e2de01124c14 <https://www.gkd.bayern.de/de/fluesse/biologie/isar/300-m-uh-kw-stammham-12587> `no_title`
+  - govdata.0c4bd1ee-26aa-4e0e-8f9a-182103ec01fd <https://www.gkd.bayern.de/de/fluesse/biologie/isar/800m-uh-oberstaudhausen-114277> `no_title`
+  - govdata.0d0fa3c5-f83b-4596-9278-4ed05f1705b2 <https://www.gkd.bayern.de/de/fluesse/biologie/isar/uh-strassenbruecke-bei-kohlbrenn-121333> `no_title`
+- **geschützt** pattern `www.gkd.bayern.de/de/grundwasser/chemie/main_unten/{x}`: bestanden 0, durchgefallen 90, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 0
+  - govdata.00dc2e4c-9fb3-4676-8b99-7cf61df7d7e5 <https://www.gkd.bayern.de/de/grundwasser/chemie/main_unten/1131602600012-1131602600012> `no_title`
+  - govdata.026df293-b7ce-4906-bccf-3409339aa295 <https://www.gkd.bayern.de/de/grundwasser/chemie/main_unten/1131572700040-1131572700040> `no_title`
+  - govdata.041af313-7fd5-4bc6-87e3-ce27dcfd7dcd <https://www.gkd.bayern.de/de/grundwasser/chemie/main_unten/4120612100041-4120612100041> `no_title`
+  - govdata.05bd9ccc-ad10-4b9f-9639-af89d6fc2c42 <https://www.gkd.bayern.de/de/grundwasser/chemie/main_unten/4110602000095-4110602000095> `no_title`
+  - govdata.08194794-d45a-48ec-9b8c-fdb5771d117d <https://www.gkd.bayern.de/de/grundwasser/chemie/main_unten/4110622400008-4110622400008> `no_title`
+- **geschützt** host `geodienste.hamburg.de`: bestanden 0, durchgefallen 79, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 4
+- **geschützt** pattern `www.gkd.bayern.de/de/fluesse/biologie/passau/{x}`: bestanden 25, durchgefallen 53, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 0
+  - govdata.03a8be5f-8e9a-45bb-b242-188136a7e772 <https://www.gkd.bayern.de/de/fluesse/biologie/passau/plattling-bruecke-b8-11446> `no_title`
+  - govdata.077eb10a-b483-4def-85f3-8459590b8868 <https://www.gkd.bayern.de/de/fluesse/biologie/passau/dimpflmuehle-bruecke-11852> `no_title`
+  - govdata.0e149ad1-d223-418f-86d3-d6e03a39b6a3 <https://www.gkd.bayern.de/de/fluesse/biologie/passau/stadtpark-hauzenberg-103454> `no_title`
+  - govdata.0e306e93-994a-47ed-9e98-e32c3e9003f8 <https://www.gkd.bayern.de/de/fluesse/biologie/passau/koessnach-95989> `no_title`
+  - govdata.0e595c21-64dd-49d1-8f5a-5141fef0f87e <https://www.gkd.bayern.de/de/fluesse/biologie/passau/oh-ritzing-11772> `no_title`
+- **geschützt** pattern `www.gkd.bayern.de/de/grundwasser/chemie/elbe/{x}`: bestanden 0, durchgefallen 68, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 0
+  - govdata.0120bd1a-363f-4376-ae4d-d669a11c4118 <https://www.gkd.bayern.de/de/grundwasser/chemie/elbe/4110612900005-4110612900005> `no_title`
+  - govdata.017c5516-238c-440d-9a39-5188ddb75799 <https://www.gkd.bayern.de/de/grundwasser/chemie/elbe/1131573600065-1131573600065> `no_title`
+  - govdata.0201fc2e-a138-4a46-9c3d-49924587dd93 <https://www.gkd.bayern.de/de/grundwasser/chemie/elbe/4110583100003-4110583100003> `no_title`
+  - govdata.0574cef2-b1f2-43a1-86d8-53f23abad722 <https://www.gkd.bayern.de/de/grundwasser/chemie/elbe/4120603800050-4120603800050> `no_title`
+  - govdata.0641a1a7-17a8-4566-b065-666d9c2edb47 <https://www.gkd.bayern.de/de/grundwasser/chemie/elbe/4120603000025-4120603000025> `no_title`
+- **geschützt** host `archiv.transparenz.hamburg.de`: bestanden 39, durchgefallen 20, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 0
+- **geschützt** pattern `archiv.transparenz.hamburg.de/hmbtgarchive/HMDK/{x}`: bestanden 39, durchgefallen 20, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 0
+  - govdata.037e7871-ad77-4806-9ebb-e56ac04f807a <https://archiv.transparenz.hamburg.de/hmbtgarchive/HMDK/grundwasser_255296_snap_22.HTML> `no_title`
+  - govdata.0eb0a64c-cb88-4356-93bc-c4e237684664 <https://archiv.transparenz.hamburg.de/hmbtgarchive/HMDK/bshaprod_48603_snap_22.HTML> `no_title`
+  - govdata.2ef884b3-80e8-4e13-a863-3af6904b8f88 <https://archiv.transparenz.hamburg.de/hmbtgarchive/HMDK/otnimtmwntuynzlhnge2ndkzm2vindiynda5mmq5y2y_255702_snap_7.HTML> `no_title`
+  - govdata.3ca48ddd-8f52-484e-a37d-014ac4d5036d <https://archiv.transparenz.hamburg.de/hmbtgarchive/HMDK/binarywriterservlet_248371_snap_3.HTML> `no_title`
+  - govdata.5c80fcba-5033-4225-972c-400e9b9d72e5 <https://archiv.transparenz.hamburg.de/hmbtgarchive/HMDK/gwgleichen-175968_255287_snap_11.HTML> `no_title`
+- **geschützt** pattern `www.gkd.bayern.de/de/fluesse/biologie/elbe/{x}`: bestanden 21, durchgefallen 34, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 0
+  - govdata.11f0efc6-1854-41a9-b397-39cdababa869 <https://www.gkd.bayern.de/de/fluesse/biologie/elbe/o-twt-u-pegel-14751> `no_title`
+  - govdata.16d343f1-8f5a-4055-a50f-c1361caf22c2 <https://www.gkd.bayern.de/de/fluesse/biologie/elbe/str-br-uth-sommermuehle-23018> `no_title`
+  - govdata.19067baf-863a-4813-862b-f6ce8111b8aa <https://www.gkd.bayern.de/de/fluesse/biologie/elbe/beim-silberhaus-sr-5-23088> `no_title`
+  - govdata.19449fe0-c1bb-48c7-baf6-e93a6ee659ef <https://www.gkd.bayern.de/de/fluesse/biologie/elbe/trailsdorf-bruecke-18792> `no_title`
+  - govdata.1d525477-5a44-47b6-8391-73a6ad5dbff3 <https://www.gkd.bayern.de/de/fluesse/biologie/elbe/mainleus-br-n-buchau-14483> `no_title`
+- **geschützt** pattern `www.gkd.bayern.de/de/grundwasser/tieferestockwerke/kelheim/{x}`: bestanden 0, durchgefallen 55, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 0
+  - govdata.00a4772b-6a0c-494c-9fb6-e2d599b9c85f <https://www.gkd.bayern.de/de/grundwasser/tieferestockwerke/kelheim/thannhausen-b-fb-890-9210> `no_title`
+  - govdata.0114417a-f7f2-4979-b0a9-7d81f125f930 <https://www.gkd.bayern.de/de/grundwasser/tieferestockwerke/kelheim/muenchen-riem-t-7-16707> `no_title`
+  - govdata.06d9e346-d53e-45a9-9c73-41f4d161ab99 <https://www.gkd.bayern.de/de/grundwasser/tieferestockwerke/kelheim/ihrlerstein-tief-k1-15120> `no_title`
+  - govdata.0994d8fa-82f6-42ee-86ed-f4b3da772854 <https://www.gkd.bayern.de/de/grundwasser/tieferestockwerke/kelheim/untermaessing-k-10-17176> `no_title`
+  - govdata.0a3e5bdc-9330-4c69-b060-78e24b7d752e <https://www.gkd.bayern.de/de/grundwasser/tieferestockwerke/kelheim/gempfing-w4-8291> `no_title`
+- **geschützt** pattern `geodienste.hamburg.de/{x}//{x}/{x}`: bestanden 0, durchgefallen 53, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 0
+  - govdata.001c0671-b584-42e3-b019-24183eb8f65c <https://geodienste.hamburg.de/download%3furl%3dhttps://geodienste.hamburg.de/DE_HH_INSPIRE_WFS_Dienststellenstandorte_SBV%26f%3dcsv> `http_403`
+  - govdata.04d05122-68d0-4768-a338-00ab9c77256a <https://geodienste.hamburg.de/download%3furl%3dhttps://geodienste.hamburg.de/HH_WFS_Mautstrassen%26f%3dcsv> `http_403`
+  - govdata.0600dea9-ef02-457a-8e4e-0e9b57c57dc8 <https://geodienste.hamburg.de/download%3furl%3dhttps://geodienste.hamburg.de/HH_WFS_Verkehrsmengen%26f%3dcsv> `http_403`
+  - govdata.0a98d301-78d7-4619-9d6f-c89ab7f4b232 <https://geodienste.hamburg.de/download%3furl%3dhttps://geodienste.hamburg.de/HH_WFS_DB_Rad_Plus%26f%3djson> `http_403`
+  - govdata.0af2c9d3-a676-4ab8-b2cc-8958631f5125 <https://geodienste.hamburg.de/download%3furl%3dhttps://geodienste.hamburg.de/wfs_bezirksradrouten_bergedorf%26f%3dcsv> `http_403`
+- **geschützt** pattern `www.gkd.bayern.de/de/fluesse/biologie/main_unten/{x}`: bestanden 15, durchgefallen 35, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 0
+  - govdata.0285d2b1-d077-4764-84ec-e99c9ab9e2b1 <https://www.gkd.bayern.de/de/fluesse/biologie/main_unten/km-2-75-oh-wehr-21138> `no_title`
+  - govdata.049c769e-ebe1-47cf-9ebc-0f4194147842 <https://www.gkd.bayern.de/de/fluesse/biologie/main_unten/krautheim-oh-strbr-19715> `no_title`
+  - govdata.0555af41-f7fa-408f-a6fa-4236fc5bef06 <https://www.gkd.bayern.de/de/fluesse/biologie/main_unten/sh-klingenberg-km-121-0-oh-mdg-d-heubach-mhs-193257> `no_title`
+  - govdata.0b481c17-c2cd-4d6e-a79a-e50625be8370 <https://www.gkd.bayern.de/de/fluesse/biologie/main_unten/oberbach-oh-ka-114350> `no_title`
+  - govdata.0d51d793-3d77-4f5b-a8bc-5d7c43285487 <https://www.gkd.bayern.de/de/fluesse/biologie/main_unten/mechenried-uh-hartmuehle-105543> `no_title`
+- **geschützt** pattern `www.gkd.bayern.de/de/fluesse/abfluss/kelheim/{x}`: bestanden 1, durchgefallen 48, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 0
+  - govdata.013cb552-1283-408c-98c2-a4e145503c3b <https://www.gkd.bayern.de/de/fluesse/abfluss/kelheim/ansbach-24213101> `no_title`
+  - govdata.057ad553-167f-4e97-a169-37a0e614408e <https://www.gkd.bayern.de/de/fluesse/abfluss/kelheim/neustadt-10051105> `no_title`
+  - govdata.097a5169-d491-4c13-94a7-08fd47c79cd6 <https://www.gkd.bayern.de/de/fluesse/abfluss/kelheim/druisheim-11946000> `no_title`
+  - govdata.0e0f00ab-9bc8-47b7-96c8-9b5f435cec8e <https://www.gkd.bayern.de/de/fluesse/abfluss/kelheim/obermenzing-16666000> `no_title`
+  - govdata.0fff74d2-e4de-45a1-8f50-963d2b0c77ba <https://www.gkd.bayern.de/de/fluesse/abfluss/kelheim/donauwoerth-10039802> `no_title`
+- **geschützt** pattern `www.gkd.bayern.de/de/fluesse/abfluss/isar/{x}`: bestanden 3, durchgefallen 45, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 0
+  - govdata.05cb1ed0-fe14-414c-a0d7-f9598ca25cbe <https://www.gkd.bayern.de/de/fluesse/abfluss/isar/feldolling-18204006> `no_title`
+  - govdata.0b81c7bd-d7e9-4a25-acc3-47adddba841d <https://www.gkd.bayern.de/de/fluesse/abfluss/isar/bad-toelz-16391004> `no_title`
+  - govdata.1370e246-1865-4789-a117-ccd1d5d534e1 <https://www.gkd.bayern.de/de/fluesse/abfluss/isar/silberackersteg-16425300> `no_title`
+  - govdata.14725d2e-cba2-49cd-ad66-05a4f85e5c5f <https://www.gkd.bayern.de/de/fluesse/abfluss/isar/stegen-16602303> `no_title`
+  - govdata.1972ee53-1803-438c-9c3b-327805cfafdd <https://www.gkd.bayern.de/de/fluesse/abfluss/isar/burgkirchen-18408200> `no_title`
+- **geschützt** pattern `www.gkd.bayern.de/de/fluesse/chemie/kelheim/{x}`: bestanden 11, durchgefallen 35, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 0
+  - govdata.05e25c35-08e8-4174-acaf-cc4182023219 <https://www.gkd.bayern.de/de/fluesse/chemie/kelheim/ausleitung-theresienkanal-10937> `no_title`
+  - govdata.0711506c-1512-471b-983a-b1d52c8b661e <https://www.gkd.bayern.de/de/fluesse/chemie/kelheim/klosterzimmern-oh-mdg-2920> `no_title`
+  - govdata.0b2ac281-1a0b-4640-8e7e-29d2d14444a1 <https://www.gkd.bayern.de/de/fluesse/chemie/kelheim/guenzburg-wegbruecke-2371> `no_title`
+  - govdata.0fe7a051-e6ae-4e16-a919-59529434307c <https://www.gkd.bayern.de/de/fluesse/chemie/kelheim/taefertingen-2949> `no_title`
+  - govdata.13b6902f-5bbe-48a2-89fd-866de9332599 <https://www.gkd.bayern.de/de/fluesse/chemie/kelheim/guendlkofen-bruecke-la-52-128743> `no_title`
+- **geschützt** pattern `www.gkd.bayern.de/de/grundwasser/oberesstockwerk/kelheim/{x}/download`: bestanden 0, durchgefallen 44, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 0
+  - govdata.00147930-d76d-487c-ae04-871b52e019f7 <https://www.gkd.bayern.de/de/grundwasser/oberesstockwerk/kelheim/erding-siglfing-16285/download> `no_title`
+  - govdata.0414e697-01c8-4909-8721-91723a790c67 <https://www.gkd.bayern.de/de/grundwasser/oberesstockwerk/kelheim/lechhausen-645-8200/download> `no_title`
+  - govdata.044da041-bbb7-4d17-9281-c699795f9463 <https://www.gkd.bayern.de/de/grundwasser/oberesstockwerk/kelheim/poernbach-raitbach-11407/download> `no_title`
+  - govdata.05c088a4-e2b1-4d41-b638-1b7d5fd720a8 <https://www.gkd.bayern.de/de/grundwasser/oberesstockwerk/kelheim/schweitenkirchen-flach-11405/download> `no_title`
+  - govdata.09b1ca7f-8da0-4065-8697-59c2f08579d2 <https://www.gkd.bayern.de/de/grundwasser/oberesstockwerk/kelheim/appertshofen-nbs-n-i-bk10-2-10-85786/download> `no_title`
+- **geschützt** host `data.hub.geosphere.at`: bestanden 11, durchgefallen 32, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 0
+- **geschützt** pattern `data.hub.geosphere.at/dataset/{x}`: bestanden 11, durchgefallen 32, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 0
+  - geosphere.grid.historical.apolis-v2-1d-100m <https://data.hub.geosphere.at/dataset/apolis-v2-1d-100m> `no_title`
+  - geosphere.grid.historical.inca-v1-1h-1km <https://data.hub.geosphere.at/dataset/inca-v1-1h-1km> `no_title`
+  - geosphere.grid.historical.inca-v2-1h-1km <https://data.hub.geosphere.at/dataset/inca-v2-1h-1km> `no_title`
+  - geosphere.grid.historical.spartacus-v1-1d-1km <https://data.hub.geosphere.at/dataset/spartacus-v1-1d-1km> `no_title`
+  - geosphere.grid.historical.spartacus-v1-1m-1km <https://data.hub.geosphere.at/dataset/spartacus-v1-1m-1km> `no_title`
+- **geschützt** pattern `www.gkd.bayern.de/de/fluesse/chemie/passau/{x}`: bestanden 7, durchgefallen 36, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 0
+  - govdata.0127f2f2-3963-48c0-b474-9328ec7ec0ab <https://www.gkd.bayern.de/de/fluesse/chemie/passau/strbr-oh-mdg-9110> `no_title`
+  - govdata.02136930-0a3b-46ca-87a8-1bf49d700685 <https://www.gkd.bayern.de/de/fluesse/chemie/passau/altheim-ow-193506> `no_title`
+  - govdata.04f63b3b-2d3c-4e31-93e4-ede51ed312d6 <https://www.gkd.bayern.de/de/fluesse/chemie/passau/gottfrieding-bruecke-11353> `no_title`
+  - govdata.0c36f3f2-d607-4130-91c3-df89fb3f953b <https://www.gkd.bayern.de/de/fluesse/chemie/passau/pegel-freundorf-11676> `no_title`
+  - govdata.0c96f8b2-fe7e-40c4-89c6-e5ab1a79d419 <https://www.gkd.bayern.de/de/fluesse/chemie/passau/uh-alperting-11478> `no_title`
+- **geschützt** pattern `www.gkd.bayern.de/de/fluesse/chemie/isar/{x}`: bestanden 8, durchgefallen 33, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 0
+  - govdata.022b2bd7-c09c-4a5d-bdd5-fb8909144e34 <https://www.gkd.bayern.de/de/fluesse/chemie/isar/03_ampfing-111659> `no_title`
+  - govdata.0455b887-a46c-48d8-aae2-792330b9c13b <https://www.gkd.bayern.de/de/fluesse/chemie/isar/bruecke-oh-muendung-11964> `no_title`
+  - govdata.0488428a-0a0d-4e4c-989e-d67736a8c8a2 <https://www.gkd.bayern.de/de/fluesse/chemie/isar/g65-oh-mdg-in-glonn-111683> `no_title`
+  - govdata.062f0739-4d01-4a88-9c6a-3de13bc6a421 <https://www.gkd.bayern.de/de/fluesse/chemie/isar/01_erharting-111808> `no_title`
+  - govdata.09174ead-9254-4767-b0e1-8a2a874a7971 <https://www.gkd.bayern.de/de/fluesse/chemie/isar/kohlaufmuehle-114496> `no_title`
+- **geschützt** host `visualize.admin.ch`: bestanden 0, durchgefallen 39, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 0
+- **geschützt** host `www.duva-server.de`: bestanden 0, durchgefallen 0, ohne Antwort 38, weg (404/410) 0, nicht prüfbar 0
+- **geschützt** pattern `www.duva-server.de/{x}/dataset/{x}`: bestanden 0, durchgefallen 0, ohne Antwort 38, weg (404/410) 0, nicht prüfbar 0
+  - govdata.04cd3116-ed7b-4b07-9290-d0e9f7bbd3d5 <https://www.duva-server.de/psp2dcat/dataset/de-bw-pforzheim-baubloecke_nach_einwohnern_mit_hauptwohnsitz_in_pforzheim_im_zeitverlauf> `host_resting`
+  - govdata.0d42ec0e-e906-4ea4-bfe4-fe04d7afc81a <https://www.duva-server.de/obis2dcat/dataset/de-nw-oberhausen-regionalvergleich_-_krankenhaeuser_krankenbetten_stationaer_behandelte_krank_sowie_berechnungs-belegungstage_ab_2015> `host_resting`
+  - govdata.294c47c4-0238-4df4-bc34-b2bd39a08cd7 <https://www.duva-server.de/psp2dcat/dataset/de-bw-pforzheim-stadtwerke_pforzheim> `host_resting`
+  - govdata.2a4e504a-e4d9-4773-879a-ccd9c70df884 <https://www.duva-server.de/obis2dcat/dataset/de-nw-oberhausen-regionalvergleich_-_katasterflaeche_nach_nutzungsarten_ab_2016> `host_resting`
+  - govdata.309ee1a2-be05-45a5-a75a-637f8e39af15 <https://www.duva-server.de/obis2dcat/dataset/de-nw-oberhausen-regionalvergleich_-_gewerbean-_und_-abmeldungen_ab_2015> `host_resting`
+- **geschützt** pattern `www.gkd.bayern.de/de/grundwasser/chemie/naab_regen/{x}`: bestanden 0, durchgefallen 38, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 0
+  - govdata.006e63ba-6da0-470e-8839-7d0cc98d8536 <https://www.gkd.bayern.de/de/grundwasser/chemie/naab_regen/1132613900047-1132613900047> `no_title`
+  - govdata.012dc061-c166-482c-9fe4-f56b444f5af3 <https://www.gkd.bayern.de/de/grundwasser/chemie/naab_regen/1131623900031-1131623900031> `no_title`
+  - govdata.06fe5e05-a024-4501-8119-6f4204ac8b91 <https://www.gkd.bayern.de/de/grundwasser/chemie/naab_regen/1132623600098-1132623600098> `no_title`
+  - govdata.1209266d-04bc-443a-a411-c5c87cd18585 <https://www.gkd.bayern.de/de/grundwasser/chemie/naab_regen/4120613700051-4120613700051> `no_title`
+  - govdata.13e46fe9-8008-4996-aa30-5513e52c600c <https://www.gkd.bayern.de/de/grundwasser/chemie/naab_regen/1132664100123-1132664100123> `no_title`
+- **geschützt** pattern `www.gkd.bayern.de/de/grundwasser/oberesstockwerk/main_unten/{x}`: bestanden 0, durchgefallen 38, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 0
+  - govdata.07fb1ad9-a6cd-4020-a7fc-c041990c5994 <https://www.gkd.bayern.de/de/grundwasser/oberesstockwerk/main_unten/bruennstadt-75a-22105> `no_title`
+  - govdata.08974c0c-69d8-4eb4-a8aa-8af1cddb9800 <https://www.gkd.bayern.de/de/grundwasser/oberesstockwerk/main_unten/bergrheinfeld-wadgraben-p1-22009> `no_title`
+  - govdata.0922e710-6711-4306-8a28-026a33c0218f <https://www.gkd.bayern.de/de/grundwasser/oberesstockwerk/main_unten/grossostheim-115-4129> `no_title`
+  - govdata.0dc10906-d2ef-47fc-ac8f-cbf1736bbe33 <https://www.gkd.bayern.de/de/grundwasser/oberesstockwerk/main_unten/n-oestl-kahl-a-main-3-4157> `no_title`
+  - govdata.0f12ef46-fa07-4526-b6bd-7ca419d66a66 <https://www.gkd.bayern.de/de/grundwasser/oberesstockwerk/main_unten/niedernberg-fb-4166> `no_title`
+- **geschützt** pattern `www.gkd.bayern.de/de/grundwasser/oberesstockwerk/elbe/{x}`: bestanden 0, durchgefallen 37, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 0
+  - govdata.03c6e050-3065-48af-9fe6-db3ce18bc847 <https://www.gkd.bayern.de/de/grundwasser/oberesstockwerk/elbe/saugendorf-bt-w2-6161> `no_title`
+  - govdata.0613281a-c9a5-4a3e-b317-d1bf291d02bb <https://www.gkd.bayern.de/de/grundwasser/oberesstockwerk/elbe/ermershausen-kms-1-22192> `no_title`
+  - govdata.110ed04f-a53f-4bdb-9ff7-0f1365c79928 <https://www.gkd.bayern.de/de/grundwasser/oberesstockwerk/elbe/wingersdorf-13-5156> `no_title`
+  - govdata.1afba330-9430-43dc-b9fb-8e710003a83a <https://www.gkd.bayern.de/de/grundwasser/oberesstockwerk/elbe/schottenstein-kms-2-10142> `no_title`
+  - govdata.266c4449-7da5-478e-9afa-e661e2442b71 <https://www.gkd.bayern.de/de/grundwasser/oberesstockwerk/elbe/recheldorf-kms-1-22032> `no_title`
+- **geschützt** pattern `www.gkd.bayern.de/de/seen/biologie/iller_lech/{x}`: bestanden 5, durchgefallen 32, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 0
+  - govdata.02372110-1b58-47c4-989a-bd9d4a67bc35 <https://www.gkd.bayern.de/de/seen/biologie/iller_lech/transekt-b5-96122> `no_title`
+  - govdata.03b11509-20dd-4002-92bf-2f1f3db362a1 <https://www.gkd.bayern.de/de/seen/biologie/iller_lech/transekt_gs6-109914> `no_title`
+  - govdata.06e322f0-6a1c-407e-b566-511d838e317a <https://www.gkd.bayern.de/de/seen/biologie/iller_lech/transekt-rs5-108912> `no_title`
+  - govdata.07416063-c86d-4809-841a-1de6d3103711 <https://www.gkd.bayern.de/de/seen/biologie/iller_lech/transekt-8-133731> `no_title`
+  - govdata.085a15e5-e556-4d0d-88be-ccc262c3fee1 <https://www.gkd.bayern.de/de/seen/biologie/iller_lech/transekt-7-133730> `no_title`
+- **geschützt** pattern `www.gkd.bayern.de/de/fluesse/abfluss/elbe/{x}`: bestanden 1, durchgefallen 35, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 0
+  - govdata.0deae832-c360-4d81-bcee-0ecf21121cc2 <https://www.gkd.bayern.de/de/fluesse/abfluss/elbe/lohr-24183002> `no_title`
+  - govdata.0df849a7-72f3-417b-b970-f9c0255bd59e <https://www.gkd.bayern.de/de/fluesse/abfluss/elbe/gampelmuehle-24126009> `no_title`
+  - govdata.0fe839a5-de1f-4be8-a19a-d0aa237ad4b7 <https://www.gkd.bayern.de/de/fluesse/abfluss/elbe/kauerndorf-24117008> `no_title`
+  - govdata.112ed2dc-e7ff-4447-a590-7f6fb865674d <https://www.gkd.bayern.de/de/fluesse/abfluss/elbe/goldbergsee-ablauf-24165907> `no_title`
+  - govdata.1522bd89-726b-460f-b6a4-ea281c73f520 <https://www.gkd.bayern.de/de/fluesse/abfluss/elbe/marktleuthen-53201505> `no_title`
+- **geschützt** pattern `www.gkd.bayern.de/de/grundwasser/chemie/iller_lech/{x}`: bestanden 0, durchgefallen 35, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 0
+  - govdata.00bca402-0250-4af5-b7c4-8adc08bb33a1 <https://www.gkd.bayern.de/de/grundwasser/chemie/iller_lech/4120802800030-4120802800030> `no_title`
+  - govdata.0777956a-bd84-404f-81a4-0ff1b23318da <https://www.gkd.bayern.de/de/grundwasser/chemie/iller_lech/4110792700013-4110792700013> `no_title`
+  - govdata.0ab2d814-e71a-4ba3-809e-8a583dfa1a94 <https://www.gkd.bayern.de/de/grundwasser/chemie/iller_lech/4120852600001-4120852600001> `no_title`
+  - govdata.0bb840ce-7604-4607-b301-d8f202173ec4 <https://www.gkd.bayern.de/de/grundwasser/chemie/iller_lech/1131792700213-1131792700213> `no_title`
+  - govdata.0df68236-9c5d-457d-bf36-33a4c1afaecb <https://www.gkd.bayern.de/de/grundwasser/chemie/iller_lech/4120842500023-4120842500023> `no_title`
+- **geschützt** host `geoportal.aachen.de`: bestanden 0, durchgefallen 32, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 0
+- **geschützt** pattern `www.gkd.bayern.de/de/fluesse/biologie/iller_lech/{x}`: bestanden 8, durchgefallen 24, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 0
+  - govdata.091f0156-c410-42c9-9d2c-6a42f6354d6d <https://www.gkd.bayern.de/de/fluesse/biologie/iller_lech/oh-mdg-peterstobelbach-143241> `no_title`
+  - govdata.0ee926a0-7be4-4858-b7ce-d0932f88ab69 <https://www.gkd.bayern.de/de/fluesse/biologie/iller_lech/br-b-19-sonthofen-105733> `no_title`
+  - govdata.18b21fd3-ae88-44a9-b151-7c80ccaa7d7f <https://www.gkd.bayern.de/de/fluesse/biologie/iller_lech/furt-oh-goerisried-176542> `no_title`
+  - govdata.2030f076-314a-4df0-a8f6-5e2464a63160 <https://www.gkd.bayern.de/de/fluesse/biologie/iller_lech/bruecke-unterau-105827> `no_title`
+  - govdata.24a624cd-a4fa-4e16-b2bc-c0325f396c68 <https://www.gkd.bayern.de/de/fluesse/biologie/iller_lech/uh-ka-schwabmuehlhausen-31043> `no_title`
+- **geschützt** pattern `www.gkd.bayern.de/de/fluesse/chemie/main_unten/{x}`: bestanden 8, durchgefallen 23, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 0
+  - govdata.082ee5ac-dd22-4145-81bd-aa0bfd996e03 <https://www.gkd.bayern.de/de/fluesse/chemie/main_unten/ruegheim-uh-aurachsmuehle-113512> `no_title`
+  - govdata.09a43174-c8c5-40ae-ad2d-33c6dab4c891 <https://www.gkd.bayern.de/de/fluesse/chemie/main_unten/messstation-erlabrunn-142522> `no_title`
+  - govdata.0faec471-c58c-477b-8bfc-e71f4082b3ed <https://www.gkd.bayern.de/de/fluesse/chemie/main_unten/roemershofen-pegel-113504> `no_title`
+  - govdata.108ec7ef-2d86-490a-a75a-df8472507786 <https://www.gkd.bayern.de/de/fluesse/chemie/main_unten/06-wb-aschach-113604> `no_title`
+  - govdata.13f216d0-6a27-4e83-b2f1-4b8b724e78e9 <https://www.gkd.bayern.de/de/fluesse/chemie/main_unten/schweinhof-pegel-113598> `no_title`
+- **geschützt** pattern `geodienste.hamburg.de/download?f&url`: bestanden 0, durchgefallen 26, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 4
+  - govdata.24df2c28-e969-41b6-9934-ae474059dd60 <https://geodienste.hamburg.de/download?url=https://geodienste.hamburg.de/MRH_WFS_Scharbeutz&f=csv> `http_400`
+  - govdata.299f660a-64a3-4409-95e6-d0d9f32713c2 <https://geodienste.hamburg.de/download?url=https://geodienste.hamburg.de/HH_WFS_Modalsplit&f=csv> `not_a_page`
+  - govdata.2a4de541-5016-41d1-a043-23ea18f65c9e <https://geodienste.hamburg.de/download?url=https://geodienste.hamburg.de/wfs_abweich_wasserhaushalt&f=csv> `too_large`
+  - govdata.2ff8b5c1-ccba-41e3-bf5c-78f7339d3f38 <https://geodienste.hamburg.de/download?url=https://geodienste.hamburg.de/HH_WFS_ESF_Projekte&f=csv> `http_400`
+  - govdata.41dba2f3-2dca-44ee-93b5-652b56ffc098 <https://geodienste.hamburg.de/download?url=https://geodienste.hamburg.de/HH_WFS_Sozialraeumliche_Integration_SIN&f=csv> `not_a_page`
+- **geschützt** pattern `www.gkd.bayern.de/de/fluesse/abfluss/passau/{x}`: bestanden 0, durchgefallen 30, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 0
+  - govdata.0517594e-25a5-4d49-a171-f17d1a587c1f <https://www.gkd.bayern.de/de/fluesse/abfluss/passau/passau-ilzstadt-10092000> `no_title`
+  - govdata.08bb07a3-f422-4f11-a812-a8bbbfaddd4c <https://www.gkd.bayern.de/de/fluesse/abfluss/passau/koetzting-15228008> `no_title`
+  - govdata.09a8f96f-1cf3-4aea-bd90-da584e76878b <https://www.gkd.bayern.de/de/fluesse/abfluss/passau/schoenach-15408000> `no_title`
+  - govdata.0afec327-83e9-46e9-b22e-b75d9f0d2dce <https://www.gkd.bayern.de/de/fluesse/abfluss/passau/schrottenbaummuehle-17404000> `no_title`
+  - govdata.0ba4d597-19f6-4b5b-a949-d22504218a2e <https://www.gkd.bayern.de/de/fluesse/abfluss/passau/auerbach-17125006> `no_title`
+- **geschützt** pattern `visualize.admin.ch/en/browse?dataSource&dataset&previous`: bestanden 0, durchgefallen 29, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 0
+  - opendata-swiss.036b7dbf-e87e-46f2-8c36-4d5ab9fa4a16 <https://visualize.admin.ch/en/browse?previous=%7B%22includeDrafts%22%3Afalse%7D&dataset=https%3A%2F%2Fenvironment.ld.admin.ch%2Ffoen%2Fnfi%2Fnfi_C-1030%2Fcube%2F2024-1&dataSource=Prod> `no_title`
+  - opendata-swiss.1cfef8ce-846c-4496-9a32-8df25ee59b23 <https://visualize.admin.ch/en/browse?previous=%7B%22includeDrafts%22%3Afalse%7D&dataset=https%3A%2F%2Fenvironment.ld.admin.ch%2Ffoen%2Fnfi%2Fnfi_C-1265%2Fcube%2F2024-1&dataSource=Prod> `no_title`
+  - opendata-swiss.1ebc1a1d-ca11-4cb2-a217-6bfe877a499c <https://visualize.admin.ch/en/browse?previous=%7B%22includeDrafts%22%3Afalse%7D&dataset=https%3A%2F%2Fenvironment.ld.admin.ch%2Ffoen%2Fnfi%2Fnfi_C-1029%2Fcube%2F2024-1&dataSource=Prod> `no_title`
+  - opendata-swiss.1ebecc0d-206b-47ad-ad32-3fe0f5b0925e <https://visualize.admin.ch/en/browse?previous=%7B%22includeDrafts%22%3Afalse%7D&dataset=https%3A%2F%2Fenvironment.ld.admin.ch%2Ffoen%2Fnfi%2Fnfi_C-501%2Fcube%2F2024-1&dataSource=Prod> `no_title`
+  - opendata-swiss.4a5efd9f-24eb-4010-8833-c278b914c8e2 <https://visualize.admin.ch/en/browse?previous=%7B%22includeDrafts%22%3Afalse%7D&dataset=https%3A%2F%2Fenvironment.ld.admin.ch%2Ffoen%2Fnfi%2Fnfi_T-changes%2Fcube%2F2024-1&dataSource=Prod> `no_title`
+- **geschützt** pattern `www.gkd.bayern.de/de/fluesse/biologie/naab_regen/{x}`: bestanden 4, durchgefallen 21, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 0
+  - govdata.0790bd32-9a34-48a1-99bc-c795c3c2c571 <https://www.gkd.bayern.de/de/fluesse/biologie/naab_regen/wbr-uh-waffenhammer-5064> `no_title`
+  - govdata.0abdf923-9fd9-4adf-a6d0-b128b1e764af <https://www.gkd.bayern.de/de/fluesse/biologie/naab_regen/bei-hammerberg-96806> `no_title`
+  - govdata.0bc9f939-1597-4292-914b-a630c76d5248 <https://www.gkd.bayern.de/de/fluesse/biologie/naab_regen/wbr-1-5km-oh-geisleithen-4607> `no_title`
+  - govdata.0fb29fc5-9187-4198-bb5c-b429c24a53ca <https://www.gkd.bayern.de/de/fluesse/biologie/naab_regen/uh-stegen-105647> `no_title`
+  - govdata.1a917fb8-d075-497a-ab6f-cdad22434a48 <https://www.gkd.bayern.de/de/fluesse/biologie/naab_regen/strbr-uh-neuenhammer-6366> `no_title`
+- **geschützt** pattern `www.gkd.bayern.de/de/fluesse/abfluss/main_unten/{x}`: bestanden 2, durchgefallen 21, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 0
+  - govdata.10f22f06-43e9-4c57-ae16-9dce04e3c940 <https://www.gkd.bayern.de/de/fluesse/abfluss/main_unten/buergstadt-24719102> `no_title`
+  - govdata.12d84b20-ca5a-4226-ab4d-e9b6ee0bff16 <https://www.gkd.bayern.de/de/fluesse/abfluss/main_unten/wuerzburg-24374805> `no_title`
+  - govdata.281e8e40-3a34-40e2-b380-7ac235c6370a <https://www.gkd.bayern.de/de/fluesse/abfluss/main_unten/alzenau-24776004> `no_title`
+  - govdata.3094866d-0c62-4d45-be89-fc3caa7b84a6 <https://www.gkd.bayern.de/de/fluesse/abfluss/main_unten/dingolshausen-24336806> `no_title`
+  - govdata.30db581b-75c6-4703-afb7-4427e8728acd <https://www.gkd.bayern.de/de/fluesse/abfluss/main_unten/kleinheubach-24064003> `no_title`
+- **geschützt** pattern `www.gkd.bayern.de/de/meteo/globalstrahlung/kelheim/{x}`: bestanden 0, durchgefallen 23, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 0
+  - govdata.03166fb2-75bf-43a0-be42-eb6b2ebe3f11 <https://www.gkd.bayern.de/de/meteo/globalstrahlung/kelheim/woernitz-200155> `no_title`
+  - govdata.096e76b3-8cd3-4625-a1af-2feaf62dbcee <https://www.gkd.bayern.de/de/meteo/globalstrahlung/kelheim/heilsbronn_aich-200024> `no_title`
+  - govdata.1225e466-e4c5-405e-9cb2-3daaf5990254 <https://www.gkd.bayern.de/de/meteo/globalstrahlung/kelheim/ainertshofen-200100> `no_title`
+  - govdata.12850a71-3f5c-4afe-bfd3-a73271605735 <https://www.gkd.bayern.de/de/meteo/globalstrahlung/kelheim/neuhof-200099> `no_title`
+  - govdata.1e67d102-4f99-455c-93fe-4e238feccaf1 <https://www.gkd.bayern.de/de/meteo/globalstrahlung/kelheim/hiltersdorf-200065> `no_title`
+- **geschützt** pattern `www.gkd.bayern.de/de/fluesse/biologie/kelheim/{x}/download`: bestanden 0, durchgefallen 22, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 0
+  - govdata.0f7022a5-9c71-4aaa-980f-43c29de6db8c <https://www.gkd.bayern.de/de/fluesse/biologie/kelheim/uw-staustufe-19-800m-uh-br-zollhaus-132201/download> `no_title`
+  - govdata.1157d648-e2cc-441c-85d4-db56535c9bbb <https://www.gkd.bayern.de/de/fluesse/biologie/kelheim/wegbr-oh-heissesheim-103332/download> `no_title`
+  - govdata.1224dd08-ba01-4654-a042-d67047f3a2a7 <https://www.gkd.bayern.de/de/fluesse/biologie/kelheim/br-oh-mdg-103296/download> `no_title`
+  - govdata.15551280-e0b8-4aa6-a7c4-acf3c3a2cf2a <https://www.gkd.bayern.de/de/fluesse/biologie/kelheim/oh-br-oberschwaig-103406/download> `no_title`
+  - govdata.171b251d-15ae-494e-8816-dae96f57471a <https://www.gkd.bayern.de/de/fluesse/biologie/kelheim/200m-u-h-bahnl-markt-schwaben-130316/download> `no_title`
+- **geschützt** pattern `www.gkd.bayern.de/de/grundwasser/oberesstockwerk/isar/{x}/download`: bestanden 0, durchgefallen 22, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 0
+  - govdata.03787768-ef65-40c9-b259-1eaa42827f8c <https://www.gkd.bayern.de/de/grundwasser/oberesstockwerk/isar/gw-erkundung-ts-b06-23746/download> `no_title`
+  - govdata.069f05cf-75dd-4a54-80f1-737030abb084 <https://www.gkd.bayern.de/de/grundwasser/oberesstockwerk/isar/gwm-hacken-ost-21154/download> `no_title`
+  - govdata.10536b49-953e-4bf2-b64f-9e225cb4a7da <https://www.gkd.bayern.de/de/grundwasser/oberesstockwerk/isar/plossau-23710/download> `no_title`
+  - govdata.1988bee6-e7e8-4b1d-8d9e-f7123242e2cc <https://www.gkd.bayern.de/de/grundwasser/oberesstockwerk/isar/emmerting-z4-23648/download> `no_title`
+  - govdata.1ce14bec-485b-41dc-9b09-8435948721d7 <https://www.gkd.bayern.de/de/grundwasser/oberesstockwerk/isar/seng-23652/download> `no_title`
+- **geschützt** pattern `www.gkd.bayern.de/de/seen/biologie/kelheim/{x}`: bestanden 8, durchgefallen 14, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 0
+  - govdata.176820fc-4532-4bb6-b3aa-804c56b4c79c <https://www.gkd.bayern.de/de/seen/biologie/kelheim/transekt-5-31239> `no_title`
+  - govdata.1c23655f-a34b-4b99-ac28-e5a00095dd9c <https://www.gkd.bayern.de/de/seen/biologie/kelheim/transekt1-31243> `no_title`
+  - govdata.2212bb7d-93a9-49be-a563-85a649348763 <https://www.gkd.bayern.de/de/seen/biologie/kelheim/transekt-7-31241> `no_title`
+  - govdata.2303cff1-3ebb-46fa-8259-bdf2f32a683a <https://www.gkd.bayern.de/de/seen/biologie/kelheim/transekt-8-31242> `no_title`
+  - govdata.2f093097-84ba-46f0-b3a7-2092ad809e7c <https://www.gkd.bayern.de/de/seen/biologie/kelheim/transekt-10-109688> `no_title`
+- **geschützt** host `biel-bienne.mapplus.ch`: bestanden 0, durchgefallen 21, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 0
+- **geschützt** pattern `geoportal.aachen.de/extern/?basemap&blop&hl&lang&layers&x&y&zl`: bestanden 0, durchgefallen 21, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 0
+  - govdata.023164fa-b81e-4568-bc5e-553f3d6995e2 <https://geoportal.aachen.de/extern/?lang=de&basemap=webgrau61482932143a50lqfj&blop=1&x=294441.01238046&y=5628763.7828078&zl=16&hl=0&layers=leerstand58e7459e7b119%7Cueberschneidung58e7364317e12%7Calle_branchen58e4b586f401b%7Cbekleidung_textil58e4d6aa32415%7Cschuhe_lederwaren58e4db98a4638%7Cgesundheit_koerperpflege58e4e13cd3c25%7Cleb_nahr_genussmittel58e4e56ab0735%7Cbackwaren58e4eb7489aaf%7Cuhren_schmuck58e5e464b50d3%7Cbuech_schreib_zeit58e5e77721572%7Cspielw_hobby_kunstbedarf58e5ee0f9f7f0%7Csport_bek_schuh_camp58e5f752270f8%7Cunterhaltungselektronik58e62485157e6%7Cinformationstechnik58e631dfd2ff3%7Ctelekommunikation58e634b7304c5%7Chausrat_glas_porzellan58e637a9a794e%7Ceinrichtungsbedarf58e63accc8315%7Celektrohaush_leucht58e6420915811%7Cfoto_optik_hoergeraete58e647a8dd881%7Creisebuero58e64ebd5296b%7Ckaufhaeuser58e72684c53ca%7Csonstiger_einzelhandel58e729fcea4b6%7Crest_kneipe_cafe_hot58e72c70c4b58%7Cgeld_kreditinstitute58e72f72be3e5> `no_title`
+  - govdata.0ba731a0-8a95-44d1-8b21-fcb6f3b776cf <https://geoportal.aachen.de/extern/?lang=de&basemap=webgrau61482932143a50lqfj&blop=1&x=295519.62290253&y=5628963.0892762&zl=14&hl=0&layers=archivaliedesmonats5ccbd5c4136ebxgwxr> `no_title`
+  - govdata.1fe5fc61-9f73-44fd-b5bf-6c43c333cd20 <https://geoportal.aachen.de/extern/?lang=de&basemap=nwdtksw5f91818960e9erpn3k&blop=1&x=294755.54660633&y=5628759.4757473&zl=14&hl=0&layers=verkausstellenmuellsaecke62cec4e314180dt3h4> `no_title`
+  - govdata.2320dc13-57e3-4b62-8d21-4c4c14d91682 <https://geoportal.aachen.de/extern/?lang=de&basemap=webgrau61482932143a50lqfj&blop=1&x=296060.08952881&y=5627612.8642658&zl=13&hl=0&layers=jodtabletten5bd993aa0d1a46woth> `no_title`
+  - govdata.261fcf53-744b-4370-9f56-6e5ace9785cc <https://geoportal.aachen.de/extern/?lang=de&basemap=webgrau61482932143a50lqfj&blop=1&x=296365.83763428&y=5623389.7185589&zl=13&hl=0&layers=rettungspunkte5a586fbbc8002876zl> `no_title`
+- **geschützt** pattern `www.gkd.bayern.de/de/grundwasser/oberesstockwerk/iller_lech/{x}`: bestanden 0, durchgefallen 21, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 0
+  - govdata.02e324fd-0f9b-4280-b4fb-c9835ff0e4cb <https://www.gkd.bayern.de/de/grundwasser/oberesstockwerk/iller_lech/boos-756-9171> `no_title`
+  - govdata.0449a9ec-933b-4794-8a57-fa8887409cbf <https://www.gkd.bayern.de/de/grundwasser/oberesstockwerk/iller_lech/egg-d-4-9230> `no_title`
+  - govdata.09d3d9a8-fefb-489e-88d3-c5a1ea00bd98 <https://www.gkd.bayern.de/de/grundwasser/oberesstockwerk/iller_lech/alpseehaus-b22-buehl-immenstadt-13660> `no_title`
+  - govdata.0d1fbf28-7681-48a3-8bd5-2bdd6339888c <https://www.gkd.bayern.de/de/grundwasser/oberesstockwerk/iller_lech/gwm-2-hrb-sontheim-13672> `no_title`
+  - govdata.0ddbdcb2-57a0-4651-a5f7-2b2522cccb86 <https://www.gkd.bayern.de/de/grundwasser/oberesstockwerk/iller_lech/langenwang-p12-q4-13146> `no_title`
+- **geschützt** host `www.stadt-muenster.de`: bestanden 6, durchgefallen 14, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 0
+- host `www.govdata.de`: bestanden 7059, durchgefallen 143, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 0
+- pattern `www.govdata.de/suche/daten/{x}`: bestanden 6993, durchgefallen 142, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 0
+  - govdata.02c3fec1-0cda-483f-9baa-1040db770f50 <https://www.govdata.de/suche/daten/automatische-zahlstellen-auf-der-bundesstrasse-b305-20155ef96> `not_in_catalogue`
+  - govdata.035cad17-692f-4499-bfa0-86d0404cec2a <https://www.govdata.de/suche/daten/umweltplakette-nutzfahrzeuge0fb3a> `not_in_catalogue`
+  - govdata.07d4c0a6-da41-44e8-b363-5f290aa40b6a <https://www.govdata.de/suche/daten/bezirkskarten-krefeld62844> `not_in_catalogue`
+  - govdata.08a890e1-22bc-4c28-9673-df7f20055aef <https://www.govdata.de/suche/daten/klimaatlas-nrw-biodiversitat-und-naturschutz-vegetationszeit56395> `not_in_catalogue`
+  - govdata.0fc50ae0-ec42-43d7-8ac6-cd35230cbee8 <https://www.govdata.de/suche/daten/wetterstation-steubenplatz> `not_in_catalogue`
+- host `mobilithek.info`: bestanden 0, durchgefallen 0, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 1548
+- pattern `mobilithek.info//offers/{x}`: bestanden 0, durchgefallen 0, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 1045
+  - govdata.000a9216-5204-40e4-b778-667b5b697e6e <https://mobilithek.info//offers/-2358120427886250361> `no_safe_check`
+  - govdata.0068f1ae-00d4-43bb-b5f3-f5642cb69cd0 <https://mobilithek.info//offers/-8621677219067920761> `no_safe_check`
+  - govdata.006cfd18-1a94-4a9e-9fed-a54d5933a528 <https://mobilithek.info//offers/-3280065282794063438> `no_safe_check`
+  - govdata.00e7962e-18f3-4834-935e-dea919e90636 <https://mobilithek.info//offers/-8113886252199210612> `no_safe_check`
+  - govdata.013d588a-a251-4c7a-bd4b-e47c33d7fd8e <https://mobilithek.info//offers/-2328330561956779016> `no_safe_check`
+- host `opendata.schleswig-holstein.de`: bestanden 539, durchgefallen 0, ohne Antwort 0, weg (404/410) 2, nicht prüfbar 0
+- pattern `mobilithek.info//offers/{id}`: bestanden 0, durchgefallen 0, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 503
+  - govdata.00a23a24-df6c-41f0-a89d-e22a7241b91d <https://mobilithek.info//offers/1016784187943542784> `no_safe_check`
+  - govdata.00f5e522-43f5-442d-bf52-647a3f12698a <https://mobilithek.info//offers/608434388310130688> `no_safe_check`
+  - govdata.01ad9d54-1399-4a3a-98ce-13f1da95f8d9 <https://mobilithek.info//offers/933058160231145472> `no_safe_check`
+  - govdata.0241c5b4-4573-4e6e-bc3e-9b446badd407 <https://mobilithek.info//offers/573358599638495232> `no_safe_check`
+  - govdata.025c3fb8-3cbd-4117-876e-fc299d93ebf5 <https://mobilithek.info//offers/607892385222778880> `no_safe_check`
+- host `doi.org`: bestanden 0, durchgefallen 0, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 461
+- pattern `doi.org/{x}/{x}`: bestanden 0, durchgefallen 0, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 461
+  - govdata.dd7633ef-37b3-42c9-a7b2-5d3972553ccc <https://doi.org/10.5281/zenodo.23557186> `redirect_host`
+  - govdata.e2541a53-a054-4b4e-b242-81764d9f89d4 <https://doi.org/10.5281/zenodo.7594206> `redirect_host`
+  - opendata-swiss.0019137a-883b-4381-a534-ea297c636e4a <https://doi.org/10.16904/ENVIDAT.677> `redirect_host`
+  - opendata-swiss.006846d9-b5ba-4a1d-838e-d2226b49a8f5 <https://doi.org/10.16904/ENVIDAT.37> `redirect_host`
+  - opendata-swiss.00a82825-de37-4f2c-ba08-ad8242a1db15 <https://doi.org/10.16904/ENVIDAT.LWF.37> `redirect_host`
+- host `datenregister.berlin.de`: bestanden 0, durchgefallen 0, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 402
+- pattern `datenregister.berlin.de/dataset/{id}`: bestanden 0, durchgefallen 0, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 402
+  - govdata.0009fc24-e37a-47a8-ae28-b808d83a3273 <https://datenregister.berlin.de/dataset/e5d9d287-7f5d-4ead-bc34-787c7a956d8d> `no_safe_check`
+  - govdata.00169b44-3f27-450b-b779-571a4d81b6d0 <https://datenregister.berlin.de/dataset/a5816399-cad1-4093-8e84-24135d133cb1> `no_safe_check`
+  - govdata.0242c1ef-f532-44b6-9f50-3dee0c7b58a3 <https://datenregister.berlin.de/dataset/ee045c4b-6f20-4d17-805d-043f23820b21> `no_safe_check`
+  - govdata.02b3fcc8-9838-4b46-b2d4-5e602ec4fbfc <https://datenregister.berlin.de/dataset/d53eecb1-cb80-4c59-a441-de65f8dd2c6e> `no_safe_check`
+  - govdata.031f3724-6efa-4f26-b28a-fd407d5f73e2 <https://datenregister.berlin.de/dataset/6adca086-a1a5-4491-933f-7fd83e9ceb65> `no_safe_check`
+- pattern `opendata.schleswig-holstein.de/dataset/{id}`: bestanden 303, durchgefallen 0, ohne Antwort 0, weg (404/410) 2, nicht prüfbar 0
+  - govdata.79225287-7eeb-47c6-9056-9f370bd12e6b <https://opendata.schleswig-holstein.de/dataset/StaNord_CMS:51860> `http_404`
+  - govdata.7e46017f-7255-4d5a-ac7f-908b2b639a78 <https://opendata.schleswig-holstein.de/dataset/StaNord_CMS:61753> `http_404`
+- host `www.opendata-hro.de`: bestanden 0, durchgefallen 0, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 270
+- pattern `www.opendata-hro.de/dataset/{id}`: bestanden 0, durchgefallen 0, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 270
+  - govdata.008c9534-739c-44e7-8ad1-36c93abc1d4e <https://www.opendata-hro.de/dataset/d31b7c96-c44a-46d3-87b7-e6275d7637ca> `robots`
+  - govdata.016096de-5cb7-4de4-ac6f-86c777643cc9 <https://www.opendata-hro.de/dataset/f85e99de-1cfc-4b91-8948-69ce4dc633a5> `robots`
+  - govdata.01d48b60-3385-45e3-b4ac-7dfe67655ebd <https://www.opendata-hro.de/dataset/93b41a30-833b-4f65-aecd-89f02ddaea4e> `robots`
+  - govdata.02d14652-9fbf-456d-a7e6-cce84e06fd2c <https://www.opendata-hro.de/dataset/45d84fe3-5396-40e9-ae9d-938b1ddfe340> `robots`
+  - govdata.03839e7a-c875-4dc6-a41b-ab331fb1717c <https://www.opendata-hro.de/dataset/fe33fb5a-6739-440b-843b-c17e61cad596> `robots`
+- host `www.openagrar.de`: bestanden 0, durchgefallen 0, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 223
+- pattern `www.openagrar.de/receive/{id}`: bestanden 0, durchgefallen 0, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 223
+  - govdata.01d91f4a-d65c-438f-b05f-25fb07320afd <https://www.openagrar.de/receive/openagrar_mods_00094567> `robots`
+  - govdata.037bf04d-67c5-4cce-aa8f-15355f0bcb07 <https://www.openagrar.de/receive/openagrar_mods_00097449> `robots`
+  - govdata.04358c93-1151-4a8e-8776-e0265158f910 <https://www.openagrar.de/receive/openagrar_mods_00096125> `robots`
+  - govdata.06a8838b-15ae-4c2d-8ae0-8bceb440d9c3 <https://www.openagrar.de/receive/openagrar_mods_00097447> `robots`
+  - govdata.07aa876c-0175-4705-b6e8-bcde285d4581 <https://www.openagrar.de/receive/openagrar_mods_00107418> `robots`
+- host `www.agi.dij.be.ch`: bestanden 0, durchgefallen 0, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 212
+- pattern `www.agi.dij.be.ch/de/start/geoportal/geodaten/detail.html?code&type`: bestanden 0, durchgefallen 0, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 212
+  - opendata-swiss.02a63817-4f15-4245-81a1-4d81dda2eae9 <https://www.agi.dij.be.ch/de/start/geoportal/geodaten/detail.html?type=geoproduct&code=BERNCLIM> `no_safe_check`
+  - opendata-swiss.03de9ba6-039e-4be9-a8d1-ace7471814ea <https://www.agi.dij.be.ch/de/start/geoportal/geodaten/detail.html?type=geoproduct&code=REBEN> `no_safe_check`
+  - opendata-swiss.04417661-ff57-449a-8397-c7df53178d0d <https://www.agi.dij.be.ch/de/start/geoportal/geodaten/detail.html?type=geoproduct&code=KSVD> `no_safe_check`
+  - opendata-swiss.0478690d-05bf-42d4-956f-3287bb318f67 <https://www.agi.dij.be.ch/de/start/geoportal/geodaten/detail.html?type=geoproduct&code=ADMRSA> `no_safe_check`
+  - opendata-swiss.0659ef7f-de60-4d26-a7c7-6f375dff7be5 <https://www.agi.dij.be.ch/de/start/geoportal/geodaten/detail.html?type=geoproduct&code=GREIKA> `no_safe_check`
+- host `map.bern.ch`: bestanden 0, durchgefallen 0, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 208
+- host `data.geo.so.ch`: bestanden 0, durchgefallen 0, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 154
+- pattern `data.geo.so.ch?filter`: bestanden 0, durchgefallen 0, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 154
+  - opendata-swiss.022c1b6e-8163-4ec1-9062-138225fa4a58 <https://data.geo.so.ch?filter=ch.so.amb.notfalltreffpunkte> `no_safe_check`
+  - opendata-swiss.045e976b-6d00-4388-91b1-b3a61420db93 <https://data.geo.so.ch?filter=ch.so.ada.archaeologie> `no_safe_check`
+  - opendata-swiss.080b38e8-ccf5-4f3e-835b-5d35a389dbd8 <https://data.geo.so.ch?filter=ch.so.agi.dmav.relational.untereinheitgrundbuch> `no_safe_check`
+  - opendata-swiss.087d1dff-6130-4054-ba0f-1f3dca767c6b <https://data.geo.so.ch?filter=ch.so.awjf.oberhoehenbonitaet> `no_safe_check`
+  - opendata-swiss.09f2bd0c-c551-4191-b161-dc8f3cf385a8 <https://data.geo.so.ch?filter=ch.swisstopo.dtm-av_2001.gradientenbilder> `no_safe_check`
+- pattern `map.bern.ch/geoportal/#/produkt/{x}`: bestanden 0, durchgefallen 0, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 132
+  - opendata-swiss.01b51e0b-bbbe-4563-a09e-422c33b7a933 <https://map.bern.ch/geoportal/#/produkt/UNESCO_Gruenraeume_Terrassen_Gaerten_Hoefe_Dachgaerten> `no_safe_check`
+  - opendata-swiss.02d3ea8c-5151-4329-bdc1-d34725d2e1dc <https://map.bern.ch/geoportal/#/produkt/Hist_Bern_1872> `no_safe_check`
+  - opendata-swiss.052f80a9-b8f7-4d44-8aeb-87825cb543fe <https://map.bern.ch/geoportal/#/produkt/Grundstuecke_Verwaltungsvermoegen> `no_safe_check`
+  - opendata-swiss.05edea45-dac2-4e84-a462-1633e14caea1 <https://map.bern.ch/geoportal/#/produkt/UNESCO_Zielbild_Quartiere_19_20_Jh> `no_safe_check`
+  - opendata-swiss.076b9407-9d69-4fe2-b06b-67d73bdf2619 <https://map.bern.ch/geoportal/#/produkt/Hist_UP_Bern_1941> `no_safe_check`
+- host `www.statistik.sachsen.de`: bestanden 0, durchgefallen 0, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 91
+- pattern `www.statistik.sachsen.de/genonline/online?regionalschluessel&selectionname&sequenz#dataset`: bestanden 0, durchgefallen 0, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 91
+  - govdata.02279b3d-899f-49e9-a20e-b7a3358b2563 <https://www.statistik.sachsen.de/genonline/online?sequenz=tabelleDownload&selectionname=51000-151Z&regionalschluessel=.csv#dataset> `robots`
+  - govdata.02a64bb8-5195-4de0-a389-b7d9c7d43ce6 <https://www.statistik.sachsen.de/genonline/online?sequenz=tabelleDownload&selectionname=51000-224&regionalschluessel=.csv#dataset> `robots`
+  - govdata.043da378-e6b6-4699-98d4-1920a654bf1c <https://www.statistik.sachsen.de/genonline/online?sequenz=tabelleDownload&selectionname=32511-010&regionalschluessel=.csv#dataset> `robots`
+  - govdata.04765b21-bbc7-473d-9c45-5cb21c64eef9 <https://www.statistik.sachsen.de/genonline/online?sequenz=tabelleDownload&selectionname=32531-134&regionalschluessel=.csv#dataset> `robots`
+  - govdata.04ae18de-a370-4d4d-b478-50474aa8838f <https://www.statistik.sachsen.de/genonline/online?sequenz=tabelleDownload&selectionname=51000-473&regionalschluessel=.csv#dataset> `robots`
+- host `ckan.open.nrw.de`: bestanden 84, durchgefallen 0, ohne Antwort 0, weg (404/410) 2, nicht prüfbar 0
+- pattern `ckan.open.nrw.de/dataset/{x}`: bestanden 84, durchgefallen 0, ohne Antwort 0, weg (404/410) 2, nicht prüfbar 0
+  - govdata.ddc8f2fe-ff0c-4efc-bcdd-e3bf26525679 <https://ckan.open.nrw.de/dataset/c68f13db-9602-4e9a-85eb-95f49d95f5d7> `http_404`
+  - govdata.e74f5111-4c01-4f50-932c-ca12138beb00 <https://ckan.open.nrw.de/dataset/1463f9f0-f7f4-4a1b-a20d-2c9adc3e2666> `http_404`
+- host `www.kiel.de`: bestanden 0, durchgefallen 0, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 73
+- pattern `www.kiel.de/opendata/index.php?id`: bestanden 0, durchgefallen 0, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 73
+  - govdata.00555e00-a3c5-4309-95b8-1b4cfbf233b6 <https://www.kiel.de/opendata/index.php?id=de-sh-kiel_transport_verkehr_faehrverkehr_pkw_hafen> `no_safe_check`
+  - govdata.077a5ae0-fbfc-4fa6-b30e-8b8dc53f3be6 <https://www.kiel.de/opendata/index.php?id=de-sh-kiel_infrastruktur_bauen_wohnen_bestand_wohngebaeude> `no_safe_check`
+  - govdata.0ca827a9-d34e-4535-9755-625a8cf7adae <https://www.kiel.de/opendata/index.php?id=de-sh-kiel_bevoelkerung_haushalte_nach_haushaltstypen_und_personenanzahl_in_den_stadtteilen> `no_safe_check`
+  - govdata.0ea0b250-51bf-471f-9958-6dcdec9b4f9f <https://www.kiel.de/opendata/index.php?id=de-sh-kiel_bevoelkerung_stadtteile_einwohner_geschlecht> `no_safe_check`
+  - govdata.0fb5a177-b1ad-4d4e-a8b8-359def8f15ca <https://www.kiel.de/opendata/index.php?id=de-sh-kiel_transport_verkehr_gueterumschlag_hafen> `no_safe_check`
+- host `metadata.geo.sg.ch`: bestanden 0, durchgefallen 0, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 47
+- pattern `metadata.geo.sg.ch/produkte/{x}`: bestanden 0, durchgefallen 0, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 47
+  - opendata-swiss.06170e78-b085-4f08-a9bd-ff7176ddd8c1 <https://metadata.geo.sg.ch/produkte/160> `no_safe_check`
+  - opendata-swiss.06719154-a429-442a-91cb-a56061832f96 <https://metadata.geo.sg.ch/produkte/84> `no_safe_check`
+  - opendata-swiss.13a6d8e9-116b-4107-8dae-20424dbded0a <https://metadata.geo.sg.ch/produkte/23> `no_safe_check`
+  - opendata-swiss.1813f767-e0d4-45b0-a32a-6ead26fd38b2 <https://metadata.geo.sg.ch/produkte/80> `no_safe_check`
+  - opendata-swiss.1903db08-d884-45e0-aa5a-6ce7874bd320 <https://metadata.geo.sg.ch/produkte/11> `no_safe_check`
+- host `opendataportal-kreis-borken.hub.arcgis.com`: bestanden 0, durchgefallen 0, ohne Antwort 18, weg (404/410) 0, nicht prüfbar 0
+- host `www.bfs.admin.ch`: bestanden 0, durchgefallen 0, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 18
+- pattern `opendataportal-kreis-borken.hub.arcgis.com/maps/{x}`: bestanden 0, durchgefallen 0, ohne Antwort 18, weg (404/410) 0, nicht prüfbar 0
+  - govdata.036ef5f3-b85b-403d-a608-a1f0f09b7fec <https://opendataportal-kreis-borken.hub.arcgis.com/maps/kreis-borken::kindertageseinrichtungen> `host_resting`
+  - govdata.09207806-0e27-44f4-a8db-23d771a5683b <https://opendataportal-kreis-borken.hub.arcgis.com/maps/kreis-borken::jobcenter> `host_resting`
+  - govdata.1555418f-bfaa-4450-9a90-833dd2194c41 <https://opendataportal-kreis-borken.hub.arcgis.com/maps/kreis-borken::naturschutzgebiete> `host_resting`
+  - govdata.263729cf-0caa-4cad-8efb-376b1adada67 <https://opendataportal-kreis-borken.hub.arcgis.com/maps/kreis-borken::schulen> `host_resting`
+  - govdata.32059e0c-c073-45fa-b900-5b7a7239adea <https://opendataportal-kreis-borken.hub.arcgis.com/maps/kreis-borken::windenergieanlagen> `host_resting`
+- pattern `www.gkd.bayern.de/de/fluesse/biologie/passau/{x}/download`: bestanden 0, durchgefallen 18, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 0
+  - govdata.05ed9158-f37b-4886-a70a-75ed10bed99a <https://www.gkd.bayern.de/de/fluesse/biologie/passau/strbr-oh-untertraubenbach-113836/download> `no_title`
+  - govdata.0715b990-6581-422e-b83a-f080d24fa6ca <https://www.gkd.bayern.de/de/fluesse/biologie/passau/ablauf-kl-arbersee-8330/download> `no_title`
+  - govdata.237b9211-b456-4a68-8eed-897e286a62c3 <https://www.gkd.bayern.de/de/fluesse/biologie/passau/kammersdorf-129345/download> `no_title`
+  - govdata.272ab2e1-d3e2-4d31-b244-f98c2de3a497 <https://www.gkd.bayern.de/de/fluesse/biologie/passau/schwarzenthal-oestliches-ortsende-106467/download> `no_title`
+  - govdata.2ea1d426-72c7-48ef-a868-d0f2d0c0f7f6 <https://www.gkd.bayern.de/de/fluesse/biologie/passau/winzer-103394/download> `no_title`
+- pattern `www.gkd.bayern.de/de/grundwasser/chemie/elbe/{x}/download`: bestanden 0, durchgefallen 18, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 0
+  - govdata.048d5631-922a-4286-8320-43dd5db678b5 <https://www.gkd.bayern.de/de/grundwasser/chemie/elbe/4120633400006-4120633400006/download> `no_title`
+  - govdata.07b489fc-8a04-4c7b-8160-79e66b25838b <https://www.gkd.bayern.de/de/grundwasser/chemie/elbe/1132562900007-1132562900007/download> `no_title`
+  - govdata.0ab9fc13-1436-401b-a2d6-ee675f2fb2e9 <https://www.gkd.bayern.de/de/grundwasser/chemie/elbe/1132593100069-1132593100069/download> `no_title`
+  - govdata.1f229c8d-20d7-442c-b6c7-b56c2deb00b6 <https://www.gkd.bayern.de/de/grundwasser/chemie/elbe/4110583000004-4110583000004/download> `no_title`
+  - govdata.26633d49-7c96-4d90-ae12-0b0d7806992c <https://www.gkd.bayern.de/de/grundwasser/chemie/elbe/1132593100066-1132593100066/download> `no_title`
+- pattern `www.gkd.bayern.de/de/grundwasser/chemie/kelheim/{x}/download`: bestanden 0, durchgefallen 17, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 0
+  - govdata.03bd8259-2a7a-4125-97a7-89177f30be79 <https://www.gkd.bayern.de/de/grundwasser/chemie/kelheim/1132733800191-1132733800191/download> `no_title`
+  - govdata.051cc4de-c193-4448-a322-02a1b8962861 <https://www.gkd.bayern.de/de/grundwasser/chemie/kelheim/1131753800424-1131753800424/download> `no_title`
+  - govdata.0692aea1-0a15-430d-890d-cce5fbb845f8 <https://www.gkd.bayern.de/de/grundwasser/chemie/kelheim/1131733800168-1131733800168/download> `no_title`
+  - govdata.0dc8cf08-1ce7-4379-a098-5369f644fafc <https://www.gkd.bayern.de/de/grundwasser/chemie/kelheim/1131733300048-1131733300048/download> `no_title`
+  - govdata.0edd5675-c67b-4fd0-bda8-47e64a028b3d <https://www.gkd.bayern.de/de/grundwasser/chemie/kelheim/1131733700134-1131733700134/download> `no_title`
+- pattern `www.gkd.bayern.de/de/grundwasser/chemie/main_unten/{x}/download`: bestanden 0, durchgefallen 17, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 0
+  - govdata.03eda387-eea2-429a-8cd7-5a83c781d1c6 <https://www.gkd.bayern.de/de/grundwasser/chemie/main_unten/1131612400104-1131612400104/download> `no_title`
+  - govdata.11b6825b-7196-4966-9db7-b5817fede1c7 <https://www.gkd.bayern.de/de/grundwasser/chemie/main_unten/4110622400012-4110622400012/download> `no_title`
+  - govdata.13aca5a7-c6e0-4609-a885-b52f6e1a99b6 <https://www.gkd.bayern.de/de/grundwasser/chemie/main_unten/1131612600054-1131612600054/download> `no_title`
+  - govdata.2bea7db8-e4b6-441b-8784-4b85056bdbd5 <https://www.gkd.bayern.de/de/grundwasser/chemie/main_unten/4120592200019-4120592200019/download> `no_title`
+  - govdata.2cba1082-e3c2-4391-a288-c12996c87cc8 <https://www.gkd.bayern.de/de/grundwasser/chemie/main_unten/4120642900034-4120642900034/download> `no_title`
+- pattern `www.gkd.bayern.de/de/grundwasser/chemie/regnitz/{x}`: bestanden 0, durchgefallen 17, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 0
+  - govdata.05d08443-107a-49fa-897e-9891cfe869b4 <https://www.gkd.bayern.de/de/grundwasser/chemie/regnitz/4120643400036-4120643400036> `no_title`
+  - govdata.0e362ab2-878a-4dea-80dc-1e081d4b1880 <https://www.gkd.bayern.de/de/grundwasser/chemie/regnitz/4110653200108-4110653200108> `no_title`
+  - govdata.1ac60665-bc53-499f-aab8-e43bd62f48e1 <https://www.gkd.bayern.de/de/grundwasser/chemie/regnitz/1131643200038-1131643200038> `no_title`
+  - govdata.2ae29d01-7fce-4a47-846e-5053fbddd2b2 <https://www.gkd.bayern.de/de/grundwasser/chemie/regnitz/1132633400028-1132633400028> `no_title`
+  - govdata.2d4225f0-2b00-4173-8383-677750437069 <https://www.gkd.bayern.de/de/grundwasser/chemie/regnitz/4110643300029-4110643300029> `no_title`
+- pattern `www.gkd.bayern.de/de/grundwasser/oberesstockwerk/inn/{x}`: bestanden 0, durchgefallen 16, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 0
+  - govdata.07c2e0dd-c04d-4c3c-89e6-ff6db888364d <https://www.gkd.bayern.de/de/grundwasser/oberesstockwerk/inn/altbach-b7-18686> `no_title`
+  - govdata.107b8749-b376-48b9-b952-e532faf18e79 <https://www.gkd.bayern.de/de/grundwasser/oberesstockwerk/inn/gwm12-hws-freilassing-23935> `no_title`
+  - govdata.15487c69-dd63-4dfb-80d2-87abd1cedee5 <https://www.gkd.bayern.de/de/grundwasser/oberesstockwerk/inn/piding-bk4-23792> `no_title`
+  - govdata.16422880-e5aa-49d5-81b7-7340456b3baf <https://www.gkd.bayern.de/de/grundwasser/oberesstockwerk/inn/gwm7-hws-freilassing-23930> `no_title`
+  - govdata.2b416ffc-2d76-4d3f-86de-b006c54a5599 <https://www.gkd.bayern.de/de/grundwasser/oberesstockwerk/inn/abfalter-noerdlich-23723> `no_title`
+- pattern `www.gkd.bayern.de/de/seen/biologie/naab_regen/{x}`: bestanden 4, durchgefallen 12, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 0
+  - govdata.03d0f72e-0735-48df-8bc3-623aa4723518 <https://www.gkd.bayern.de/de/seen/biologie/naab_regen/transekt-5-109617> `no_title`
+  - govdata.055dfdbd-a478-418a-b582-a40512811937 <https://www.gkd.bayern.de/de/seen/biologie/naab_regen/transekt-4-31822> `no_title`
+  - govdata.0c713b8c-1930-4cb5-86aa-2877ed967d97 <https://www.gkd.bayern.de/de/seen/biologie/naab_regen/transekt-4-106676> `no_title`
+  - govdata.165aff30-c83c-415e-8e98-a1ab84006567 <https://www.gkd.bayern.de/de/seen/biologie/naab_regen/transekt-3-106675> `no_title`
+  - govdata.1822e901-d501-45c2-b104-78783079ca0e <https://www.gkd.bayern.de/de/seen/biologie/naab_regen/transekt-5-31823> `no_title`
+- pattern `www.gkd.bayern.de/de/grundwasser/tieferestockwerke/passau/{x}`: bestanden 0, durchgefallen 15, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 0
+  - govdata.010b50f0-06df-4802-8c69-4aef05bafccd <https://www.gkd.bayern.de/de/grundwasser/tieferestockwerke/passau/wisselsdorf-t9-15201> `no_title`
+  - govdata.06e7f8e5-ebc7-4846-a114-9c1d330a9519 <https://www.gkd.bayern.de/de/grundwasser/tieferestockwerke/passau/brunnen-postau-1-t16-15198> `no_title`
+  - govdata.0afcee9b-812c-410e-8cfa-9fc293054e56 <https://www.gkd.bayern.de/de/grundwasser/tieferestockwerke/passau/hoelsbrunn-t2-19242> `no_title`
+  - govdata.12661f67-4c72-42d6-bd68-fe6716baf9cd <https://www.gkd.bayern.de/de/grundwasser/tieferestockwerke/passau/wackersdorf-1kt-2616> `no_title`
+  - govdata.276dbc74-3663-4155-8e42-ed193d59545d <https://www.gkd.bayern.de/de/grundwasser/tieferestockwerke/passau/osterhofen-sued-bo-c-7165> `no_title`
+- pattern `www.gkd.bayern.de/de/meteo/globalstrahlung/main_unten/{x}`: bestanden 0, durchgefallen 15, ohne Antwort 0, weg (404/410) 0, nicht prüfbar 0
+  - govdata.210d0ddc-6d8e-4867-bc5a-b62ed4dffe22 <https://www.gkd.bayern.de/de/meteo/globalstrahlung/main_unten/schoellkrippen-200130> `no_title`
+  - govdata.2132a2bb-e36c-42fc-aef3-a79eeb8eab16 <https://www.gkd.bayern.de/de/meteo/globalstrahlung/main_unten/albertshofen-200028> `no_title`
+  - govdata.2180c6d6-386f-4768-b320-d8a8ffe2872c <https://www.gkd.bayern.de/de/meteo/globalstrahlung/main_unten/bischbrunn-602244> `no_title`
+  - govdata.21d2327a-91c2-4b61-af47-d0184ab7a4e8 <https://www.gkd.bayern.de/de/meteo/globalstrahlung/main_unten/brueckenau-staatsbad-72416414> `no_title`
+  - govdata.2998f749-1992-46bb-88e1-8c01107be20b <https://www.gkd.bayern.de/de/meteo/globalstrahlung/main_unten/hohenroth-200085> `no_title`

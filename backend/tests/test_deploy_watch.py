@@ -428,7 +428,7 @@ def test_a_relay_the_firewall_allows_is_fine(server: Server) -> None:
     ("status", "minutes_old", "line"),
     [
         ("relay=set\nallowed=0\nresolvers=0\n", 1,
-         "mail: the firewall allows no address of the relay; Keycloak sends no mail"),
+         "mail: the firewall allows no address of the relay; neither Keycloak nor identity sends mail"),
         ("relay=set\nallowed=2\nresolvers=0\n", 1,
          "mail: the firewall allows no resolver of the server; Keycloak cannot look up the relay"),
         (None, 1, "mail: no status of the relay's allows (earthx-auth-egress.timer)"),

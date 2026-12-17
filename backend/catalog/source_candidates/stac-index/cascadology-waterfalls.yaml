@@ -1,0 +1,23 @@
+# A STAC catalogue a register lists (M5-21, docs/plans/m5/m5-21-neue-quellen.md §3.4), written by `discovery
+# registers`. A proposal, never a source: a file under sources/ is Otto's release. Otto sets `decision` to accepted
+# or rejected (with `reason`); the step keeps it and renews only what the register and the root say.
+registered_as: stac-index.cascadology-waterfalls
+title: Cascadology Global Waterfalls & Peak-Flow STAC Catalog
+summary: Open CC0-1.0 global waterfall catalog with GeoJSON, GPX 1.1, and OGC KML 2.2 GPS waypoint packs plus live NWS weather-triggered
+  peak waterfall flow advisories across surging US states. Explore 30,000+ waterfalls on [Cascadology](https://cascadology.com/datasets/index.html).
+url: https://cascadology.com/stac/catalog.json
+host: cascadology.com
+kind: static
+access: public
+index_updated: '2026-12-07T19:41:24.857Z'
+known_as: null
+check:
+  result: passed
+  checked_on: 2026-12-17
+  stac_version: 1.0.0
+  conformance: []
+  capabilities: null
+  search_methods: []
+  root_type: Catalog
+  children: 1
+decision: pending
