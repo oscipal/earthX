@@ -186,8 +186,8 @@ Eintrag (heute `map` und `vector`) und nehmen je Eintrag und Lauf einen (F1). Be
   schreibt sie um.
 
 **Rückweg** (`down/058_display_keys_per_art.sql`, F3, von Hand, `psql -1 -f`): Hat ein Eintrag zwei Blöcke, bleibt der
-sichtbare Block, der kein WMS ist, sonst ein sichtbarer, sonst der erste der Arten `map`, `raster`, `table`, `vector`; der
-andere wird mit seiner Prüfung (und dem Look eines Raster-Blocks) gelöscht, von den Prüfungen eines Eintrags bleibt die des
+sichtbare Block, der kein WMS ist (bei zwei davon die Daten vor dem Bild, F5), sonst ein sichtbarer, sonst der erste der
+Arten `map`, `raster`, `table`, `vector`; der andere wird mit seiner Prüfung (und dem Look eines Raster-Blocks) gelöscht, von den Prüfungen eines Eintrags bleibt die des
 Blocks, der bleibt, sonst die letzte. Danach stehen die Schlüssel, der Trigger und der Fremdschlüssel von 057 wieder. Die
 nächste Ernte baut den zweiten Block neu, die Dateien im Objektspeicher laufen nach 30 Tagen aus. Zuerst gehen die Images auf den Stand von A23 zurück (der Code von A23b kennt den schmalen Schlüssel
 nicht mehr und scheiterte an einem zweiten Block), dann läuft `down/058`; den Rückweg von 057 (`down/057`) erst danach.
@@ -200,11 +200,11 @@ wer den Stand prüft: `docker compose --profile harvest images`. Danach kann A4b
 Die Läufe planen den Vektor-Dienst für jeden Eintrag ohne Vektor-Block, ein Eintrag bekommt aber je Lauf nur einen Block,
 die Zahl der Einträge mit zwei Blöcken wächst also langsam (`per_run` je Profil).
 
-**Offene Frage F5 an Otto (Gleichstand im Rückweg).** F3 nennt für den Rückweg die Reihenfolge `map`, `raster`, `table`,
-`vector`. Sind zwei sichtbare Nicht-WMS-Blöcke da, etwa `map_wmts` und `vector` (mit A4b PR 2 möglich), bleibt das Bild und
-der Vektor geht; das ist das Gegenteil von F2 (Daten vor Bild). Optionen: 1. Rückweg wie F3 (die Reihenfolge ist gebaut);
-2. bei Gleichstand Daten vor Bild (`vector`, `raster`, `table`, `map`). **Empfehlung: 2**, einheitlich mit F2; die Änderung
-ist eine Zeile in `down/058`. Ohne Antwort bleibt es bei 1.
+**F5 — Gleichstand im Rückweg. Entschieden (Otto, 17.12.2026): 2, Daten vor Bild.** F3 nannte für den Rückweg die Reihenfolge
+`map`, `raster`, `table`, `vector`; bei zwei sichtbaren Nicht-WMS-Blöcken (etwa `map_wmts` und `vector`) bliebe so das Bild.
+`down/058` behält dort wie F2 die Daten (`vector`, `raster`, `table`, `map`); die Reihenfolge von F3 gilt weiter, wo kein
+sichtbarer Nicht-WMS-Block da ist. Im Test `test_display_art_columns.py` mit den Einträgen `e-wmts` (Bild und Vektor) und
+`e-data` (Vektor und Raster).
 
 **Zu F1 im Lauf.** Ein Eintrag bekommt je Lauf einen neuen Block in der Planung (Schritt der Warteschlange) und einen
 geprüften Block in der Prüfung (`due_blocks`); beide können im selben Lauf verschiedene Arten desselben Eintrags treffen.

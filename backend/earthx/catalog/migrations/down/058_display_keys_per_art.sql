@@ -3,7 +3,8 @@
 -- row in the bookkeeping goes, so that the next `catalog-load` applies the migration again. An entry holds one block and
 -- one check there, so an entry with two blocks keeps one and loses the other with its check:
 --   * the block that stays is a visible one that is not a map service (WMS), else a visible one, else the first of
---     the arts `map`, `raster`, `table`, `vector`;
+--     the arts `map`, `raster`, `table`, `vector`; of two visible blocks that are not a WMS the data stay before the
+--     image (`vector`, `raster`, `table`, `map`, as A23 F2; Otto, 17.12.2026, F5);
 --   * the check that stays is the one of that block, else (an entry without a block) the latest.
 -- The next harvest builds the second block again; its files in the object store expire after 30 days. A look of the raster
 -- block goes with its block. The images go back to the state of A23 first: the code of A23b has no branch for the single
@@ -12,7 +13,9 @@ DELETE FROM public.earthx_listed_display d USING (
     SELECT dataset_id, art, row_number() OVER (
         PARTITION BY dataset_id
         ORDER BY (state = 'display_visible' AND kind <> 'map_wms') DESC, (state = 'display_visible') DESC,
-                 array_position(ARRAY['map', 'raster', 'table', 'vector'], art)) AS place
+                 CASE WHEN state = 'display_visible' AND kind <> 'map_wms'
+                      THEN array_position(ARRAY['vector', 'raster', 'table', 'map'], art)
+                      ELSE array_position(ARRAY['map', 'raster', 'table', 'vector'], art) END) AS place
     FROM public.earthx_listed_display
 ) ranked
 WHERE d.dataset_id = ranked.dataset_id AND d.art = ranked.art AND ranked.place > 1;

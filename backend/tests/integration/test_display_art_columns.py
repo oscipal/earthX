@@ -144,7 +144,7 @@ def test_a_block_is_checked_with_the_profile_of_its_own_art_not_the_one_a_check_
 
 def _entries_for_the_way_back(conn: psycopg.Connection) -> None:
     """One entry per rule of A23 F3, and one that has a single block."""
-    for name in ("e-vector", "e-wms", "e-hidden", "e-data", "e-look", "e-checks", "e-one", "e-bare"):
+    for name in ("e-vector", "e-wms", "e-hidden", "e-data", "e-rlook", "e-wmts", "e-look", "e-checks", "e-one", "e-bare"):
         entry(conn, name)
     # a visible block that is not a WMS wins over a visible WMS
     block(conn, "e-vector", kind="map_wms")
@@ -155,10 +155,16 @@ def _entries_for_the_way_back(conn: psycopg.Connection) -> None:
     # nothing visible: the first of map, raster, table, vector
     block(conn, "e-hidden", kind="vector", bounds=BAVARIA, state="display_hidden")
     block(conn, "e-hidden", kind="map_wms", state="display_hidden")
-    # two visible blocks that are not a WMS: raster comes before vector
+    # two visible blocks that are not a WMS, both data: vector comes before raster (F5)
     block(conn, "e-data", kind="vector", bounds=BAVARIA)
     block(conn, "e-data", kind="raster", bounds=BAVARIA)
-    conn.execute(_LOOK, ("e-data",))  # the look of the raster block that stays
+    # a visible raster block beats a hidden vector block, and its look stays
+    block(conn, "e-rlook", kind="raster", bounds=BAVARIA)
+    block(conn, "e-rlook", kind="vector", bounds=BAVARIA, state="display_hidden")
+    conn.execute(_LOOK, ("e-rlook",))
+    # two visible blocks that are not a WMS, an image and data: the data stay before the image (F5)
+    block(conn, "e-wmts", kind="map_wmts")
+    block(conn, "e-wmts", kind="vector", bounds=BAVARIA)
     # the look of a raster block that goes
     block(conn, "e-look", kind="raster", bounds=BAVARIA, state="display_hidden")
     block(conn, "e-look", kind="vector", bounds=BAVARIA)
@@ -174,6 +180,7 @@ def _entries_for_the_way_back(conn: psycopg.Connection) -> None:
     _check(conn, "e-bare", "raster", checked_at=NOW - timedelta(days=2))
     for name, art in (("e-vector", "map"), ("e-vector", "vector"), ("e-wms", "map"), ("e-wms", "vector"),
                       ("e-hidden", "vector"), ("e-hidden", "map"), ("e-data", "vector"), ("e-data", "raster"),
+                      ("e-rlook", "raster"), ("e-rlook", "vector"), ("e-wmts", "map"), ("e-wmts", "vector"),
                       ("e-look", "raster"), ("e-look", "vector")):
         _check(conn, name, art)
 
@@ -194,11 +201,13 @@ def test_the_way_back_keeps_one_block_and_one_check_per_entry_and_the_way_forwar
     _entries_for_the_way_back(conn)
     _down(conn)
     blocks, checks = _kept(conn)
-    assert blocks == {"e-vector": ["vector"], "e-wms": ["map"], "e-hidden": ["map"], "e-data": ["raster"],
-                      "e-look": ["vector"], "e-checks": ["map"], "e-one": ["vector"]}
-    assert checks == {"e-vector": ["vector"], "e-wms": ["map"], "e-hidden": ["map"], "e-data": ["raster"],
-                      "e-look": ["vector"], "e-checks": ["map"], "e-one": ["vector"], "e-bare": ["raster"]}
-    assert conn.execute("SELECT dataset_id FROM public.earthx_display_raster").fetchall() == [("e-data",)], (
+    assert blocks == {"e-vector": ["vector"], "e-wms": ["map"], "e-hidden": ["map"], "e-data": ["vector"],
+                      "e-rlook": ["raster"], "e-wmts": ["vector"], "e-look": ["vector"], "e-checks": ["map"],
+                      "e-one": ["vector"]}
+    assert checks == {"e-vector": ["vector"], "e-wms": ["map"], "e-hidden": ["map"], "e-data": ["vector"],
+                      "e-rlook": ["raster"], "e-wmts": ["vector"], "e-look": ["vector"], "e-checks": ["map"],
+                      "e-one": ["vector"], "e-bare": ["raster"]}
+    assert conn.execute("SELECT dataset_id FROM public.earthx_display_raster").fetchall() == [("e-rlook",)], (
         "the look of the block that went is gone, the one of the block that stays is not")
     assert conn.execute("SELECT count(*) FROM information_schema.columns WHERE table_name = 'earthx_display_raster'"
                         " AND column_name = 'art'").fetchone() == (0,)
