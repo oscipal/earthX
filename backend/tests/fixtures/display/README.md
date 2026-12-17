@@ -11,3 +11,13 @@ Adressen liegen unter `example.org`. Die Tests ändern einzelne Stellen per Text
   REST-Vorlage samt Dimension und `GetTile` als KVP.
 - `info/`: Antworten auf `GetFeatureInfo` für `docs/plans/anzeige/a13-wms-klick.md`: GeoJSON, die QGIS-Form von
   `text/xml`, eine leere Sammlung und eine Ausnahme des Dienstes. Auch sie sind von Hand geschrieben.
+
+# Grenzen für die Statistik-Karte (A21a)
+
+Synthetisch, von Hand geschrieben für `docs/plans/anzeige/a21-statistik-auf-der-karte.md` §4; keine Grenzdatei wurde
+abgerufen. Die Schlüssel beginnen mit `099`, einem Land, das es nicht gibt; Lage und Namen sind erfunden.
+
+- `boundaries/municipalities.geojson`: fünf Flächen in EPSG:25832 im Aufbau von VG250 (`ARS`, `GEN`, `GF`): drei
+  Gemeinden, von denen zwei eine gemeinsame Kante haben; „Alpha“ mit einem Loch, das „Gamma“ füllt; „Beta“ mit einer
+  Exklave, also ein Schlüssel zweimal; zu „Gamma“ ein Wasserteil mit `GF` 2, den der Filter weglässt. Die Fläche an
+  Land ist 201 km². Die Tests schreiben daraus ein GeoPackage im ZIP und ändern einzelne Werte für die Fehlerfälle.
