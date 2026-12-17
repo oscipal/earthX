@@ -169,10 +169,11 @@ async def display_page(
         )
     # The keys of the page first; the documents only for them (as ``listed_page``). An entry with blocks of two asked
     # kinds is one hit, with the better fit of the two (A23), and its document names the block of a kind asked for.
+    document = listed_display(wms=wms_shown(), wanted=True, servable=where.servable[0])
     statement = (
         f"{prefix}SELECT e.sort_title, e.dataset_id, "
         "e.content || jsonb_build_object('earthx:regions', to_jsonb(e.regions)) || "
-        + ALSO_AT + " || " + LISTED_HEALTH + " || " + listed_display(wms=wms_shown(), wanted=True)
+        + ALSO_AT + " || " + LISTED_HEALTH + " || " + document
         + ", e.time_span IS NULL, page.fit FROM ("
         "SELECT h.dataset_id, h.fit FROM (SELECT DISTINCT ON (b.dataset_id) b.sort_title, b.dataset_id, b.fit FROM "
         f"(SELECT e.sort_title, e.dataset_id, {fit} AS fit {tail}) b ORDER BY b.dataset_id, b.fit DESC) h{keyset} "

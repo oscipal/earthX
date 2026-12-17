@@ -46,7 +46,7 @@ _LISTED_DISPLAY = """
                   'min_zoom', d.min_zoom,
                   'max_zoom', d.max_zoom)))
               FROM public.earthx_listed_display d
-              WHERE d.dataset_id = e.dataset_id AND d.state = 'display_visible'{wms}
+              WHERE d.dataset_id = e.dataset_id AND d.state = 'display_visible'{wms}{servable}
               ORDER BY {wanted}array_position(ARRAY[{preference}]::text[], d.kind) LIMIT 1), jsonb_build_object())
 """
 
@@ -56,12 +56,15 @@ PREFERENCE = tuple(kind.value for kind in (DisplayKind.VECTOR, DisplayKind.RASTE
                                            DisplayKind.MAP_WMTS, DisplayKind.MAP_OGCAPI))
 
 
-def listed_display(*, wms: bool, wanted: bool = False) -> str:
+def listed_display(*, wms: bool, wanted: bool = False, servable: str | None = None) -> str:
     """The fragment ``earthx:display`` of a listed entry, without the block of a WMS where ``wms`` is false
     (``show_wms`` of ``display_rules.yaml``, A20): the entry stays as it was before A1. With ``wanted`` it names the
-    parameter ``kinds``, the kinds of block a search asked for, which come first (A23)."""
+    parameter ``kinds``, the kinds of block a search asked for, which come first (A23). ``servable`` is the condition of
+    :func:`~earthx.catalog.display_checks.servable_sql` (aliases ``d`` and ``e``, its parameters in the statement): the
+    document then names a block a tile can be asked for, never one on a blocked host."""
     return _LISTED_DISPLAY.format(
         wms="" if wms else " AND d.kind <> 'map_wms'",
+        servable="" if servable is None else f" AND ({servable})",
         wanted="(d.kind = ANY(%(kinds)s::text[])) DESC, " if wanted else "",
         preference=", ".join(f"'{kind}'" for kind in PREFERENCE),
     )
