@@ -1,6 +1,6 @@
 # M6-26 — Aufträge des `worker` und Kachelroute an `hosts.yaml` und Takt je Adresse
 
-**Stand:** 17.12.2026, **Fassung 5:** PR 1 gebaut ([#571](https://github.com/oscipal/earthX/pull/571)), Prüfblock `m6-26-takte` für danach (§6c). **Fassung 4:** Antworten Otto F9 = 1 vorläufig und F10 = eigene Aufgabe M6-36 (§7a); Reihenfolge neu (§4). **Fassung 3:** Ergebnis von Ottos Prüflauf `m6-26-auftraege` (§3b) und Befund zum Lauf mit 13 192 s bei einer Grenze von 600 s (§3c), dazu Prüfblock `m6-26-langlaeufer` (§6b) und Frage F10 (offen). Fassung 2: Antworten Otto F1–F8 = 1 (§7a), §3a (Herkunft der Werte in `hosts.yaml`), Frage F9 (offen). Fassung 1 war der Plan mit F1–F8. Weiter kein Code. **Aufgabe:** M6-26 (= QS-2), Auftrag Otto vom 17.12.2026. **Stufe B**, höchstens zwei Bau-PRs auf `claude/`-Branches; dieser Draft-PR ist nur der Plan ([#567](https://github.com/oscipal/earthX/pull/567)).
+**Stand:** 17.12.2026, **Fassung 6:** Antworten Otto zu den Fragen 1–4 aus #571 (§7a); `m6-26-takte` nach dem Merge mit dem `worker` von `main` (§6c). **Fassung 5:** PR 1 gebaut ([#571](https://github.com/oscipal/earthX/pull/571)), Prüfblock `m6-26-takte` für danach (§6c). **Fassung 4:** Antworten Otto F9 = 1 vorläufig und F10 = eigene Aufgabe M6-36 (§7a); Reihenfolge neu (§4). **Fassung 3:** Ergebnis von Ottos Prüflauf `m6-26-auftraege` (§3b) und Befund zum Lauf mit 13 192 s bei einer Grenze von 600 s (§3c), dazu Prüfblock `m6-26-langlaeufer` (§6b) und Frage F10 (offen). Fassung 2: Antworten Otto F1–F8 = 1 (§7a), §3a (Herkunft der Werte in `hosts.yaml`), Frage F9 (offen). Fassung 1 war der Plan mit F1–F8. Weiter kein Code. **Aufgabe:** M6-26 (= QS-2), Auftrag Otto vom 17.12.2026. **Stufe B**, höchstens zwei Bau-PRs auf `claude/`-Branches; dieser Draft-PR ist nur der Plan ([#567](https://github.com/oscipal/earthX/pull/567)).
 
 **Bau von PR 1 erst, wenn M6-30 PR 2 ([#566](https://github.com/oscipal/earthX/pull/566)) und M6-36 gemergt sind; Otto meldet sich** (Fassung 4). M6-30 PR 2 (V3, V4, V5) ändert wie PR 1 den Weg zum Koordinator (`catalog/source_hosts.py`, Migrationen 053/054, `source_guard.yaml`) und `gateway`; #566 ist am 17.12.2026 gemergt. M6-36 (aus F10, §3c) ändert wie PR 1 `jobs/worker.py` und `jobs/child.py`. Bis dahin bleibt es bei diesem Plan.
 
@@ -477,9 +477,9 @@ Erwartet: `langlaeufer.txt` mit einem Absatz je Lauf, Exit-Code 0. Zeiten in UTC
 
 ## 6c. Prüflauf für Otto nach PR 1: `m6-26-takte`
 
-**Wozu:** die Startwerte der Schätzung (§2.4: 2 Anfragen je Datei, 1 je Block) mit echten Zahlen vergleichen und sehen, wie lange Läufe auf Takte warten. Läuft nach PR 1 ([#571](https://github.com/oscipal/earthX/pull/571)), mit einem `worker` vom Branch von #571.
+**Wozu:** die Startwerte der Schätzung (§2.4: 2 Anfragen je Datei, 1 je Block) mit echten Zahlen vergleichen und sehen, wie lange Läufe auf Takte warten. Läuft nach dem Merge von PR 1 ([#571](https://github.com/oscipal/earthX/pull/571)), mit einem `worker` von `main` (Fassung 6).
 
-**Vorher, von Hand und außerhalb des Blocks:** den `worker` vom Branch von PR 1 bauen und starten, dann im Frontend ein oder zwei Ausschnitte rechnen, am besten einer auf Sentinel-2 und einer auf swissALTI3D oder dem DGM des BEV. Der Block selbst startet nichts und ruft keine Quelle ab.
+**Vorher, von Hand und außerhalb des Blocks:** den `worker` von `main` nach dem Merge von PR 1 bauen und starten, dann im Frontend ein oder zwei Ausschnitte rechnen, am besten einer auf Sentinel-2 und einer auf swissALTI3D oder dem DGM des BEV. Der Block selbst startet nichts und ruft keine Quelle ab.
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 567 -Name m6-26-takte
@@ -525,7 +525,7 @@ foreach ($line in @($log)) {
     }
 }
 $text = New-Object System.Collections.Generic.List[string]
-if ($ended.Count -eq 0) { $text.Add('Kein Lauf in den letzten 24 Stunden beendet (worker vom Branch von PR 1 gestartet?)') }
+if ($ended.Count -eq 0) { $text.Add('Kein Lauf in den letzten 24 Stunden beendet (worker von main nach dem Merge von PR 1 gestartet?)') }
 $n = 0
 foreach ($key in @($ended.Keys | Sort-Object)) {
     $n = $n + 1
@@ -627,6 +627,14 @@ Erwartet: `takte.txt` mit einem Absatz je Lauf, Exit-Code 0. Auf Sentinel-2 (S3,
 - **Reihenfolge:** PR 1 startet erst, wenn #566 und M6-36 gemergt sind; Otto meldet sich. #566 ist am 17.12.2026 gemergt.
 - **Prüfblock `m6-26-langlaeufer`** (§6b) bleibt; sein Ergebnis gehört zu M6-36. Zeigt er, dass die Grenze nicht griff (`seconds` ≥ 600), ändert sich der Inhalt von M6-36, nicht dieser Plan.
 
+**Fassung 6 (17.12.2026, Antworten zu den Fragen in [#571](https://github.com/oscipal/earthX/pull/571)):** alle = Empfehlung.
+
+- **1:** Pyramiden- und Anzeige-Kinder schicken die Fehlerart erst mit PR 2; bis dahin zählen nur Läufe und Exporte Fehlversuche unter `out:failed`.
+- **2:** Wiederholungen des `gateway` bei Zarr bleiben in einem Takt (bis zu 3 Versuche zählen als 1 Anfrage); beobachtet wird mit der Log-Zeile `source turns` (§2.7).
+- **3:** Wartet ein Lauf auf einen Takt, der nicht mehr in die Frist passt, endet er weiter als `source_timeout`; keine eigene Art, kein neuer Text im Frontend.
+- **4:** Der Takt-Anteil der Schätzung zählt gegen das Tageskontingent des Kontos.
+- **Prüflauf `m6-26-takte`** (§6c): macht Otto nach dem Merge von PR 1 mit dem `worker` von `main`.
+
 ## 8. Folgen (nicht in dieser Aufgabe)
 
 | Punkt | Wofür |
@@ -658,6 +666,7 @@ Erwartet: `takte.txt` mit einem Absatz je Lauf, Exit-Code 0. Auf Sentinel-2 (S3,
 | 2026-12-17 | M6-26 Antworten Otto zu #567: F1–F8 = 1; Auflage zu F3: kein Lauf scheitert am Takt (Frist wächst um Wartezeit über der Schätzung, höchstens 4 × `max_seconds`); Herkunft der Abstände in `hosts.yaml` geklärt (§3a: eigene Vorsicht, FSDI 1 s aus dem Blättern der STAC-API in M5-08, BEV „wie die FSDI“ in M5-09); neue Frage F9 (FSDI 0,25 s wie `adr/0032` F4, BEV 0,5 s); Bau erst nach M6-30 PR 2 | F1–F8 fest, F9 offen | dieser Plan |
 | 2026-12-17 | M6-26 Fassung 3: Prüflauf `m6-26-auftraege` (Otto): 2 Läufe in 180 Tagen, beide S3; FSDI und BEV bleiben Schätzung. Befund: ein Lauf mit 13 192 s Wanduhr bei 600 s Grenze, Ende `unknown`; nach dem Code weder verwaist noch spät verbucht (das schriebe `lease_lost`), wahrscheinlich liefen Wanduhr (Postgres) und monotone Uhr (Grenze) auseinander, etwa durch Ruhe des Rechners; der Herzschlag verlängert eine abgelaufene Lease; `slot_seconds` belastet das Konto mit der Wanduhr. Eigener Befund, nicht M6-26; nur die Uhr der Frist kommt in PR 1. Prüfblock `m6-26-langlaeufer`; Frage F10 | Befund, F10 offen | dieser Plan |
 | 2026-12-17 | M6-26 Antworten Otto zu Fassung 3: F9 = 1 vorläufig (FSDI 0,25 s, BEV 0,5 s, Kommentar „vorläufig, Anfrage offen“ in `hosts.yaml`, Otto fragt bei swisstopo und BEV nach); F10 = eigene Aufgabe M6-36 vor PR 1; PR 1 startet erst, wenn #566 und M6-36 gemergt sind | fest (F9 vorläufig) | dieser Plan |
+| 2026-12-17 | M6-26 Antworten Otto zu #571 (PR 1), Fragen 1–4 = Empfehlung: Fehlerart der Pyramiden- und Anzeige-Kinder in PR 2; Zarr-Wiederholungen bleiben in einem Takt, beobachtet mit `source turns`; `source_timeout` bleibt; Takt-Anteil zählt gegen das Kontingent. `m6-26-takte` nach dem Merge mit dem `worker` von `main` | fest | dieser Plan |
 
 ## 11. Prüfungen in der Sitzung
 
@@ -683,3 +692,5 @@ Fassung 3, nur Doku:
 | dieselben drei Testdateien wie oben | siehe PR-Text |
 
 Nicht geprüft: Der PowerShell-Teil (Zeilen von `docker compose logs`, `Get-WinEvent`) läuft erst bei Otto.
+
+Fassung 6, nur Doku: `pytest backend/tests/test_plans_layout.py backend/tests/test_decision_log_format.py backend/tests/test_local_check_script.py` (Ergebnis im PR-Text).
