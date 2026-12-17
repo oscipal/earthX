@@ -6,21 +6,29 @@ is a stand-in that leaves what the core leaves. No source is fetched (adr/0002).
 
 from __future__ import annotations
 
+import dataclasses
 import json
+import re
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from earthx.catalog.boundaries import load_boundaries
+from earthx.catalog.licences import load_licences
+from earthx.catalog.sources import read_sources
 from earthx.jobs import boundaries
 from earthx.jobs.display_import import Failed
+from earthx.processing import boundary_import
 
 STAND = "2025-12-31"
+SHIPPED = next(source for source in load_boundaries(load_licences(read_sources()).terms)
+               if source.source_id == "de-vg250")
 DIGEST = "e" * 64
 NUMBERS = {"outcome": "passed", "check_reason": "ok", "areas": 400, "parts": 431, "area_km2": 357590.0,
            "west": 5.87, "south": 47.27, "east": 15.04, "north": 55.06, "tiles": 900,
            "tiles_per_zoom": {"0": 1, "10": 300, "11": 599}, "largest_tile_bytes": 210000, "tiles_bytes": 9 * 1024**2,
-           "min_zoom": 0, "max_zoom": 11}
+           "min_zoom": 0, "max_zoom": 11, "peak_mb": 310.0}
 
 
 class _Child:
@@ -62,24 +70,40 @@ def child(monkeypatch: pytest.MonkeyPatch) -> _Child:
     return stand_in
 
 
-def test_a_trial_cuts_every_level_of_the_stand_and_writes_numbers_and_hash_to_out(
+def test_a_trial_cuts_every_level_of_the_stand_and_writes_its_numbers_to_out(
     child: _Child, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     assert boundaries.main(["--trial", STAND, "--out", str(tmp_path)]) == 0
     [job] = child.jobs
     assert [spec["set"] for spec in job["sets"]] == ["de-state", "de-district", "de-municipality"]
-    assert job["sha256"] is None and {spec["area_km2"] for spec in job["sets"]} == {357588.0}
+    # The stand carries its hash in Git since the check of 17.12.2026 (F13 = 1): the trial writes no pins.
+    assert re.fullmatch("[0-9a-f]{64}", job["sha256"]) and {spec["area_km2"] for spec in job["sets"]} == {357588.0}
     assert child.hosts == ["daten.gdz.bkg.bund.de"]
     out = capsys.readouterr().out
-    assert "Datei: 70.0 MB" in out
+    # The peak of the import once, each level with the peak of its own tools.
+    assert "Datei: 70.0 MB, Spitze des Imports 420 MB" in out
     assert ("  DE district 2025-12-31: built, 400 Gebiete (431 Teile), Fläche 357590 km², 900 Kacheln "
-            "(z0 1 z10 300 z11 599), 9.0 MB, größte Kachel 205 KB, Spitze 420 MB") in out
-    assert DIGEST not in out and "https" not in out and "gdz" not in out
+            "(z0 1 z10 300 z11 599), 9.0 MB, größte Kachel 205 KB, Spitze 310 MB") in out
+    assert DIGEST not in out and job["sha256"] not in out and "https" not in out and "gdz" not in out
     numbers = json.loads((tmp_path / boundaries.TRIAL_NAME).read_text(encoding="utf-8"))
     assert numbers["stand"] == STAND and numbers["sets"]["de-municipality"]["areas"] == 400
+    assert numbers["peak_mb"] == 420.0 and numbers["sets"]["de-state"]["peak_mb"] == 310.0
     assert DIGEST not in json.dumps(numbers)
+    assert not (tmp_path / boundaries.PINS_NAME).exists()
+
+
+def test_a_stand_without_a_hash_in_git_writes_the_hash_to_out(child: _Child, tmp_path: Path,
+                                                               monkeypatch: pytest.MonkeyPatch,
+                                                               capsys: pytest.CaptureFixture[str]) -> None:
+    unpinned = dataclasses.replace(SHIPPED, stands=(dataclasses.replace(SHIPPED.stands[-1], sha256=None),))
+    real = boundary_import.registry_job
+    monkeypatch.setattr(boundary_import, "registry_job", lambda source_id, stand: real(source_id, stand, [unpinned]))
+    assert boundaries.main(["--trial", STAND, "--out", str(tmp_path)]) == 0
+    assert child.jobs[0]["sha256"] is None
     assert json.loads((tmp_path / boundaries.PINS_NAME).read_text(encoding="utf-8")) == [
         {"source_id": "de-vg250", "stand": STAND, "sha256": DIGEST}]
+    out = capsys.readouterr().out
+    assert "Hash der Datei in boundary-pins.json geschrieben" in out and DIGEST not in out
 
 
 def test_a_set_that_failed_its_check_fails_the_trial(child: _Child, tmp_path: Path,

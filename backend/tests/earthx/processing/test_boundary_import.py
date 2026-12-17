@@ -20,6 +20,7 @@ from pathlib import Path
 import pytest
 
 from earthx.catalog.boundaries import BoundaryLevel, BoundarySource, BoundaryStand
+from earthx.processing import boundary_import
 from earthx.processing.boundary_import import (
     KEYS_NAME,
     LAYER,
@@ -62,6 +63,13 @@ def _never(url: str, target: Path, max_bytes: int) -> int:
     raise AssertionError("a job that is not valid fetches nothing")
 
 
+def _outcome(result: dict, set_id: str) -> dict:
+    """The outcome of a set without its memory peak, which every set reports (a number, often 0 for short tools)."""
+    outcome = dict(result["sets"][set_id])
+    assert isinstance(outcome.pop("peak_mb"), float)
+    return outcome
+
+
 def _zip(tmp_path: Path, members: dict[str, bytes]) -> bytes:
     path = tmp_path / "archive.zip"
     with zipfile.ZipFile(path, "w") as zipped:
@@ -83,6 +91,30 @@ def _geopackage(tmp_path: Path, edit=None) -> bytes:
 
 
 # --- before the tools ------------------------------------------------------------------------------------------------
+
+
+def test_each_set_reports_the_peak_of_its_own_tools(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A21a check of 17.12.2026: one peak for all levels told nothing about the level that needs the memory."""
+    peaks = {"de-state": 40, "de-district": 120, "de-municipality": 349}
+
+    def one_set(runner, tools, workdir, spec, limits) -> dict:
+        assert runner.peak_bytes == 0
+        runner.peak_bytes = peaks[spec["set"]] * 1024**2
+        if spec["set"] == "de-district":
+            raise boundary_import._SetFailed("area_mismatch")
+        return {"outcome": "passed", "check_reason": "ok"}
+
+    monkeypatch.setattr(boundary_import, "_one_set", one_set)
+    sets = [{**SET, "set": set_id} for set_id in ("de-state", "de-municipality", "de-district")]
+    beats: list[float] = []
+    result = run_boundary_import(_job(tmp_path / "w", sets=sets), fetch=_fetching(boundary_import._GPKG_MAGIC + b"x"),
+                                 beat=beats.append)
+    assert {set_id: outcome["peak_mb"] for set_id, outcome in result["sets"].items()} == {
+        "de-state": 40.0, "de-municipality": 349.0, "de-district": 120.0}
+    assert result["sets"]["de-district"]["check_reason"] == "area_mismatch"
+    assert result["peak_mb"] == 349.0
+    # The beat carries the peak of the import so far, never less than before.
+    assert beats == [0.0, 40.0, 349.0, 349.0]
 
 
 def test_a_file_whose_hash_differs_from_git_is_never_read(tmp_path: Path) -> None:
@@ -246,7 +278,7 @@ def test_one_failed_set_leaves_the_others(tmp_path: Path) -> None:
     content = _geopackage(tmp_path)
     sets = [{**SET, "set": "de-district", "layer": "vg250_krs"}, SET]
     result = run_boundary_import(_job(tmp_path / "w", sets=sets), fetch=_fetching(content))
-    assert result["sets"]["de-district"] == {"outcome": "failed", "check_reason": "layer_missing"}
+    assert _outcome(result, "de-district") == {"outcome": "failed", "check_reason": "layer_missing"}
     assert result["sets"]["de-municipality"]["outcome"] == "passed"
 
 
@@ -302,7 +334,7 @@ def test_a_field_the_layer_does_not_have_fails_the_set(tmp_path: Path, change: d
     """SQLite would read a quoted name it does not know as a text, so the fields are checked against the layer first."""
     content = _geopackage(tmp_path)
     result = run_boundary_import(_job(tmp_path / "w", sets=[{**SET, **change}]), fetch=_fetching(content))
-    assert result["sets"]["de-municipality"] == {"outcome": "failed", "check_reason": "field_missing"}
+    assert _outcome(result, "de-municipality") == {"outcome": "failed", "check_reason": "field_missing"}
 
 
 @needs_tools
@@ -310,7 +342,7 @@ def test_the_fid_column_counts_as_a_field_of_the_layer(tmp_path: Path) -> None:
     """The check of the fields does not refuse the FID column; here it gives keys of another form."""
     content = _geopackage(tmp_path)
     result = run_boundary_import(_job(tmp_path / "w", sets=[{**SET, "key_field": "fid"}]), fetch=_fetching(content))
-    assert result["sets"]["de-municipality"] == {"outcome": "failed", "check_reason": "key_invalid"}
+    assert _outcome(result, "de-municipality") == {"outcome": "failed", "check_reason": "key_invalid"}
 
 
 @needs_tools
@@ -326,14 +358,14 @@ def test_a_filter_that_takes_nothing_fails_the_set(tmp_path: Path) -> None:
     content = _geopackage(tmp_path)
     sets = [{**SET, "where": {"GF": 9}}]
     result = run_boundary_import(_job(tmp_path / "w", sets=sets), fetch=_fetching(content))
-    assert result["sets"]["de-municipality"] == {"outcome": "failed", "check_reason": "no_features"}
+    assert _outcome(result, "de-municipality") == {"outcome": "failed", "check_reason": "no_features"}
 
 
 @needs_tools
 def test_more_areas_than_the_limit_fail_the_set(tmp_path: Path) -> None:
     content = _geopackage(tmp_path)
     result = run_boundary_import(_job(tmp_path / "w"), fetch=_fetching(content), limits=BoundaryLimits(max_areas=3))
-    assert result["sets"]["de-municipality"] == {"outcome": "failed", "check_reason": "too_many"}
+    assert _outcome(result, "de-municipality") == {"outcome": "failed", "check_reason": "too_many"}
 
 
 @needs_tools

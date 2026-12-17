@@ -190,7 +190,7 @@ def build_file(
         try:
             if free_bytes(workdir) < DISK_BYTES:
                 raise Failed("disk_space")
-            info = importer.child(workdir, beat, turns)
+            importer.child(workdir, beat, turns)
         except Failed as failed:
             if failed.code != "disk_space":
                 # A full disk is no fault of the file: its rows stay pending for the next run.
@@ -201,8 +201,7 @@ def build_file(
         outcomes: dict[str, dict[str, Any]] = {}
         for spec in file.sets:
             set_id = spec["set"]
-            numbers = {**result["sets"].get(set_id, {"outcome": "failed", "check_reason": "missing"}),
-                       "peak_mb": max(float(result.get("peak_mb") or 0), float(info.get("peak_mb") or 0))}
+            numbers = {"peak_mb": 0.0, **result["sets"].get(set_id, {"outcome": "failed", "check_reason": "missing"})}
             if numbers["outcome"] == "passed":
                 numbers = _publish(conn, store, file, set_id, workdir / set_id, numbers, result["sha256"], beat)
             else:
@@ -290,14 +289,16 @@ def trial(importer: DisplayImporter, root: Path, out: Path, source_id: str, stan
         result = json.loads((workdir / RESULT_NAME).read_text(encoding="utf-8"))
     finally:
         shutil.rmtree(workdir, ignore_errors=True)
+    # The peak of the whole import (tools and child); each line names the peak of the tools of its set.
     peak = max(float(result.get("peak_mb") or 0), float(info.get("peak_mb") or 0))
-    sets = {spec["set"]: {**result["sets"].get(spec["set"], {"outcome": "failed", "check_reason": "missing"}),
-                          "peak_mb": peak} for spec in job["sets"]}
-    print(f"Datei: {result['source_bytes'] / 1024**2:.1f} MB", flush=True)
+    sets = {spec["set"]: {"peak_mb": 0.0, **result["sets"].get(spec["set"], {"outcome": "failed",
+                                                                             "check_reason": "missing"})}
+            for spec in job["sets"]}
+    print(f"Datei: {result['source_bytes'] / 1024**2:.1f} MB, Spitze des Imports {peak:.0f} MB", flush=True)
     for set_id, numbers in sets.items():
         print(_line(set_id, stand, numbers), flush=True)
-    (out / TRIAL_NAME).write_text(json.dumps({"stand": stand, "source_bytes": result["source_bytes"], "sets": sets},
-                                             indent=2) + "\n", encoding="utf-8")
+    (out / TRIAL_NAME).write_text(json.dumps({"stand": stand, "source_bytes": result["source_bytes"], "peak_mb": peak,
+                                              "sets": sets}, indent=2) + "\n", encoding="utf-8")
     if job["sha256"] is None:
         pins = [{"source_id": source_id, "stand": stand, "sha256": result["sha256"]}]
         (out / PINS_NAME).write_text(json.dumps(pins, indent=2) + "\n", encoding="utf-8")

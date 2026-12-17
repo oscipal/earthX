@@ -45,7 +45,7 @@ KEYS = [{"key": "099990000001", "name": "Alpha", "area_km2": 96.0, "bbox": [10.3
          "label": [10.45, 47.85]}]
 PASSED = {"outcome": "passed", "check_reason": "ok", "areas": 2, "parts": 3, "area_km2": 201.0, "west": 10.3,
           "south": 47.8, "east": 10.5, "north": 47.9, "tiles": 19, "tiles_per_zoom": {"0": 1, "11": 18},
-          "largest_tile_bytes": 199, "tiles_bytes": 3678, "min_zoom": 0, "max_zoom": 11}
+          "largest_tile_bytes": 199, "tiles_bytes": 3678, "min_zoom": 0, "max_zoom": 11, "peak_mb": 38.0}
 
 
 class _Child:
@@ -131,7 +131,8 @@ def test_a_passed_set_goes_up_with_its_keys_and_is_built(rows: psycopg.Connectio
     assert digest == DIGEST
     assert {set_id: numbers["outcome"] for set_id, numbers in outcomes.items()} == {"de-district": "passed",
                                                                                    "de-state": "passed"}
-    assert outcomes["de-district"]["peak_mb"] == 55.0
+    # The peak of the tools of the set, not of the whole import.
+    assert outcomes["de-district"]["peak_mb"] == 38.0
     assert child.jobs == [{"source": URL, "sha256": None, "member": None, "sets": file.sets}]
     assert child.turns[0].limit_for("data.example.org") == HostTurns(1, 1.0)
     assert _state(rows)["de-district"] == ("built", None, DIGEST, True, 2, 201.0, 19, 3678, 11)

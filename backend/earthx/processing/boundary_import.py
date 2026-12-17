@@ -10,7 +10,8 @@ the file (through ``gateway``, as the vector import does). What it leaves per se
 * ``keys.json`` — per key its name, its area in km² (EPSG:3035, before any simplification), its extent and a point for a
   label, sorted by key;
 
-and ``result.json`` with the SHA-256 and size of the file and per set the numbers and the outcome of the check of §4.3:
+and ``result.json`` with the SHA-256 and size of the file, the memory peak of the tools (``peak_mb``, per set and the
+largest of them for the import) and per set the numbers and the outcome of the check of §4.3:
 as many areas as the layer of the source holds, every tile decodable, the sum of the areas within
 :data:`AREA_TOLERANCE` of the country's area. A layer without a field the set names fails as ``field_missing``, a part
 without a usable geometry as ``geometry_invalid``. Known limit: the count and the areas are taken from the parts before
@@ -435,19 +436,24 @@ def run_boundary_import(
     beat(0.0)
 
     results: dict[str, Any] = {}
+    peak_bytes = 0
     for spec in sets:
+        # The peak of the tools of this set; the peak of the import is the largest of them.
+        runner.peak_bytes = 0
         try:
             results[str(spec["set"])] = _one_set(runner, tools, workdir, spec, limits)
         except _SetFailed as failed:
             results[str(spec["set"])] = {"outcome": "failed", "check_reason": failed.code}
-        beat(runner.peak_bytes / 1024**2)
+        results[str(spec["set"])]["peak_mb"] = round(runner.peak_bytes / 1024**2, 1)
+        peak_bytes = max(peak_bytes, runner.peak_bytes)
+        beat(peak_bytes / 1024**2)
     (workdir / "source.gpkg").unlink(missing_ok=True)
     result = {
         "sha256": digest,
         "pinned": expected is None,
         "source_bytes": source_bytes,
         "sets": results,
-        "peak_mb": round(runner.peak_bytes / 1024**2, 1),
+        "peak_mb": round(peak_bytes / 1024**2, 1),
     }
     (workdir / RESULT_NAME).write_text(json.dumps(result), encoding="utf-8")
     return result
