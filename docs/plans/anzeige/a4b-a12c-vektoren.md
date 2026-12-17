@@ -1009,11 +1009,13 @@ Notizen der Probe: `type_ambiguous` 12, `wfs_version` 2, `redirect_offhost` 1, `
 
 - Aus `dienste.txt` nicht ableitbar: Das Kind loggte nichts, und die Klasse eines Fehlers kam nur aus der Meldung des
   Werkzeugs, die nie gespeichert wird.
-- Jetzt nennt `detail` bei jedem Werkzeug-Fehler `step:` (`formats`, `info`, `merge`, `convert`, `query`, `tiles`,
-  `header`), `tool:` (Name des Programms), `exit:` (Exit-Code) und `gdal:` (Nummer des ersten GDAL-Fehlers, falls einer
-  da ist).
-- Das Kind loggt dazu eine Zeile `display import failed` mit den Feldern `code`, `step`, `tool`, `exit`, `gdal`. Keine
-  Meldung, keine Adresse, keine Kennung; feldweise getestet.
+- Jetzt nennt `detail` bei einem Werkzeug, das mit einem Exit-Code ungleich 0 endet, `step:` (`formats`, `info`,
+  `merge`, `convert`, `query`, `tiles`), `tool:` (Name des Programms), `exit:` (Exit-Code, negativ bei einem Signal) und
+  `gdal:` (Nummer des ersten GDAL-Fehlers, falls einer da ist). Ist die Ausgabe einer Abfrage oder der Kopf der PMTiles
+  nicht lesbar, steht nur `step:query` bzw. `step:header` da. `memory_limit`, `time_limit` und `tool_missing` bleiben
+  ohne `step`.
+- Das Kind loggt dazu eine Zeile `display child failed` mit den Feldern `code`, `step`, `tool`, `exit`, `gdal`. Keine
+  Meldung, keine Adresse, keine Kennung, auch nicht die des Eintrags; feldweise getestet.
 - **Wahrscheinliche Ursache, nachgestellt mit synthetischen Seiten:** Bögen. Ein `gml:Curve` mit `gml:Arc`, auch in
   einer `gml:MultiCurve` oder als einzelner Bogen zwischen Linien, kam als Kurve ins FlatGeobuf. tippecanoe bricht
   daran ab („unsupported geometry type 11“), und das ergibt genau `tool_failed` ohne mehr.
@@ -1023,7 +1025,9 @@ Notizen der Probe: `type_ambiguous` 12, `wfs_version` 2, `redirect_offhost` 1, `
 
 **2. Genf, `check_empty`.**
 
-- **Der Verdacht EPSG:2056/Achsenfolge bestätigt sich nicht.** Synthetische WFS-2.0-Seiten mit 16 Linien in EPSG:2056
+- **Der Verdacht EPSG:2056/Achsenfolge bestätigt sich nicht.** Die Versuche liefen mit Wegwerf-Skripten in der
+  Sitzung (GDAL 3.8, tippecanoe 2.49), nicht als Tests im Repo; als Tests liegen nur Bogen und Linien ohne Länge vor.
+  Synthetische WFS-2.0-Seiten mit 16 Linien in EPSG:2056
   kommen in allen drei Schreibweisen von `srsName` richtig über Genf an und bestehen die Prüfung:
   `urn:ogc:def:crs:EPSG::2056`, `http://www.opengis.net/def/crs/EPSG/0/2056` und `EPSG:2056`.
 - Ebenso bestehen Linien
@@ -1035,8 +1039,9 @@ Notizen der Probe: `type_ambiguous` 12, `wfs_version` 2, `redirect_offhost` 1, `
   tippecanoe verwirft sie und schreibt keine Kachel. Das passt zu 16 gelesenen Linien und `tiles_mb 0.0`.
 - **Kein Fix:** Eine Linie ohne Länge hat nichts zu zeigen, `check_empty` ist dafür richtig. Belegt ist die Ursache für
   Genf nicht.
-- Das Ergebnis nennt jetzt `tiles`, die Zahl der Kacheln. Ist sie im nächsten Lauf `0`, hat tippecanoe nichts
-  geschrieben. Ist sie größer, liegt der Fehler bei der Wahl der Prüfkacheln, und ich melde es.
+- Das Ergebnis nennt jetzt `tiles`, die Zahl der Kacheln aus dem Kopf der PMTiles (tippecanoe füllt sie; der Test
+  der Linien ohne Länge zeigt `0`). Ist sie im nächsten Lauf `0`, hat tippecanoe nichts geschrieben. Ist sie größer,
+  liegt der Fehler bei der Wahl der Prüfkacheln; das wäre ein neuer Befund für PR 1.
 - **Nebenbefund, nicht gebaut:** Ein Server, der Länge/Breite unter `urn:ogc:def:crs:EPSG::4326` schreibt (falsche
   Achsenfolge), landet am falschen Ort und besteht die Prüfung. Die Prüfung sieht das nicht.
   - LV95-Werte als EPSG:4326 ausgezeichnet enden als `crs_unknown`.
@@ -1060,8 +1065,8 @@ Notizen der Probe: `type_ambiguous` 12, `wfs_version` 2, `redirect_offhost` 1, `
   - 8 der 12 Hosts sind kommunale bzw. brandenburgische Geoportale: sechs `www.geoportal-<ort>.de`, dazu
     `inspire.brandenburg.de` und `inspire.govconnect.de`.
   - Die übrigen 2 mit höchstens 10 Typen: `geoportal.saarland.de`, `mdi-sh.org`.
-- **A23:** Eine Aufgabe A23 finde ich weder in `docs/` noch im Entscheidungslog, in einem PR oder einem Branch. Ob sie
-  etwas ändert, kann ich deshalb nicht sagen.
+- **A23:** Eine Aufgabe A23 steht weder in `docs/` noch im Entscheidungslog, in einem PR oder einem Branch. Ob sie
+  etwas ändert, ist deshalb offen (Frage F15, §13b).
   - Ist A23 die Aufgabe „zwei Blöcke je Eintrag“ aus F12, ändert sie an `type_ambiguous` nichts: Auch dann gibt es je
     Eintrag höchstens einen Vektor-Block.
 - **Vorschlag Folgeaufgabe „Typwahl bei mehreren Typen“, zuerst Stufe C (nur zählen):** Über alle Einträge mit
@@ -1107,7 +1112,8 @@ Notizen der Probe: `type_ambiguous` 12, `wfs_version` 2, `redirect_offhost` 1, `
 Zwei Durchgänge in einem Container:
 
 - **A** wiederholt `a4b-probe` mit denselben Zahlen und derselben Auswahl, um die Fixes an denselben Diensten zu sehen.
-- **B** probt höchstens 40 andere Dienste (Seed `a4b-seiten`) und gibt nur Entwürfe mit 2 bis 100 Seiten an das Kind.
+- **B** probt höchstens 40 Dienste in anderer Reihenfolge (Seed `a4b-seiten`; Überschneidungen mit A sind möglich)
+  und gibt nur Entwürfe mit 2 bis 100 Seiten an das Kind.
 
 Sonst wie `a4b-probe`: höchstens 10 Dienste je Durchgang, je Host einer, Entwürfe nur im Container, Datenbank nur
 lesend, kein Upload. Die Ausgabe nennt keine Adresse, keinen Typ und keine Kennung.
@@ -1126,7 +1132,7 @@ $utf8 = New-Object System.Text.UTF8Encoding $false
 $log = Join-Path $out 'dienste.txt'
 $a = 'echo == A: a4b-probe noch einmal && python -m earthx.discovery.vector_service_trial_probe --max-services 10 --max-probes 20 --max-pages 100 --drafts /tmp/service-drafts.json --json /run/dienste-probe.json && python -m earthx.jobs.display_trial --profile vector-service --drafts /tmp/service-drafts.json --json /run/dienste.json'
 $b = 'echo == B: Dienste mit 2 bis 100 Seiten && python -m earthx.discovery.vector_service_trial_probe --max-services 10 --max-probes 40 --min-pages 2 --max-pages 100 --seed a4b-seiten --drafts /tmp/service-drafts-pages.json --json /run/seiten-probe.json && python -m earthx.jobs.display_trial --profile vector-service --drafts /tmp/service-drafts-pages.json --json /run/seiten.json'
-$steps = $a + '; ' + $b
+$steps = $a + '; a=$?; ' + $b + '; b=$?; exit $((a | b))'
 $start = Get-Date
 docker compose run --rm --no-deps -T --build -v "${out}:/run" worker sh -c $steps 2>&1 | Where-Object { "$_" -notmatch 'earthx\.gateway' } | ForEach-Object {
     $text = "$_"
@@ -1135,7 +1141,7 @@ docker compose run --rm --no-deps -T --build -v "${out}:/run" worker sh -c $step
 }
 $code = $LASTEXITCODE
 "Dauer: {0:N0} s" -f ((Get-Date) - $start).TotalSeconds | Out-File -Encoding utf8 (Join-Path $out 'dauer.txt')
-if ($code -ne 0) { throw "Durchgang B endete mit Exit-Code $code" }
+if ($code -ne 0) { throw "Durchgang A oder B endete mit einem Fehler (Exit-Code $code)" }
 if (-not (Test-Path -LiteralPath $log) -or (Get-Item -LiteralPath $log).Length -eq 0) { throw 'dienste.txt fehlt oder ist leer' }
 foreach ($name in @('dienste-probe.json', 'dienste.json', 'seiten-probe.json', 'seiten.json')) {
     if (-not (Test-Path -LiteralPath (Join-Path $out $name))) { throw "$name fehlt" }
@@ -1148,12 +1154,15 @@ Get-Content (Join-Path $out 'dauer.txt')
 
 - **A:** dieselben 20 Proben und 4 Entwürfe wie am 17.12., sofern sich der Bestand nicht geändert hat.
   - Hamburg `passed`, wenn Bögen die Ursache waren. Sonst ein Code mit `detail step:… tool:… exit:…` (und `gdal:…`)
-    und eine Logzeile `display import failed` mit denselben Feldern.
+    und eine Logzeile `display child failed` mit denselben Feldern.
   - Genf wieder `check_empty`, mit `tiles 0`, wenn es Linien ohne Länge sind.
   - TG und Wandlitz `passed` mit `peak_mb` größer 0 (grob 10 bis 60) und Größen in KB.
 - **B:** bis zu 10 Entwürfe mit 2 bis 100 Seiten. Gibt es unter 40 Proben weniger, nennt die Ausgabe, wie viele
   unter 2 Seiten nur geprobt wurden.
-  - Je Dienst `passed` mit Objekten etwa Seiten mal Seitengröße, `seconds` mindestens die Zahl der Seiten.
+  - Ein Dienst ohne Zahl (`numberMatched` fehlt oder `unknown`) gilt in der Probe als 50 Seiten. Er liegt damit in der
+    Spanne und läuft nach den Diensten mit Zahl, kann aber tatsächlich nur eine Seite haben. Für ihn gilt die nächste
+    Zeile nicht.
+  - Je Dienst mit Zahl `passed` mit Objekten etwa Seiten mal Seitengröße, `seconds` mindestens die Zahl der Seiten.
   - Oder ein Code: `paging_unstable` oder `truncated` (für F14 je Host zählen), `too_many` (mehr Seiten als geschätzt),
     `http_429`/`http_503`, `crawl_delay`.
 - **Dauer:** A wie am 17.12. (rund 3 min). B höchstens 10 × 100 Seiten zu 1 s plus Werkzeuge, also unter 30 min.
@@ -1288,6 +1297,12 @@ nennt. XML-Schemas von WFS nennen praktisch nie ein eindeutiges Feld.
 2. `DescribeFeatureType` abrufen (eine Anfrage mehr) und auf einem Feld sortieren, das `id` oder `fid` heißt
 3. Immer nach der Kennung des Servers sortieren (`sortBy` auf `@gml:id` bzw. Ressourcen-ID), wo der Dienst das
    annimmt
+
+**F15 — A23 und `type_ambiguous` (§10b, 4): Welche Aufgabe ist A23?**
+1. Die Aufgabe „zwei Blöcke je Eintrag“ aus F12: Sie ändert an `type_ambiguous` nichts; die Zählung kommt als
+   Folgeaufgabe **(Empfehlung, falls es so ist)**
+2. Eine andere Aufgabe: bitte nennen, dann prüfe ich sie gegen die Zahlen
+3. A23 gibt es noch nicht; Folgeaufgabe „Typwahl bei mehreren Typen“ wie in §10b vorgeschlagen
 
 ## 13c. Antworten Otto (17.12.2026)
 
