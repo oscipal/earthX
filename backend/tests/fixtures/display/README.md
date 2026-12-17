@@ -13,7 +13,8 @@ Adressen liegen unter `example.org`. Die Tests ändern einzelne Stellen per Text
   `text/xml`, eine leere Sammlung und eine Ausnahme des Dienstes. Auch sie sind von Hand geschrieben.
 - `features/`: Antworten von Vektordiensten für A4b (`docs/plans/anzeige/a4b-a12c-vektoren.md` §4): Capabilities eines
   WFS 2.0.0 mit Seiten, `CountDefault`, GeoJSON und zwei Typen sowie eines WFS 1.1.0 ohne GeoJSON, die Antwort auf
-  `RESULTTYPE=hits` mit Zahl und mit `unknown`, eine GML-Seite, eine Seite mit Dokumenttyp und externer Entität hinter
+  `RESULTTYPE=hits` mit Zahl und mit `unknown`, eine GML-Seite, eine GML-Seite in EPSG:2056 mit einem Bogen
+  (`gml:Arc`) und einer Linie, eine Seite mit Dokumenttyp und externer Entität hinter
   den ersten 1024 Bytes, eine Ausnahme des Dienstes, die Liste der Sammlungen von OGC API Features (eine Sammlung von
   Features, eine Coverage) und zwei Seiten ihrer `items`, die erste mit `numberMatched` und `next`. Von Hand
   geschrieben; die Entität zeigt auf eine Datei, die der Leser nie öffnen darf.

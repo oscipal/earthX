@@ -305,6 +305,33 @@ def test_a_service_is_imported_into_tiles(tmp_path: Path) -> None:
     assert not (tmp_path / "pages").exists() and not (tmp_path / "pages.gpkg").exists()
 
 
+def _gml(start: int, count: int, field: str) -> bytes:
+    members = "".join(
+        f'<wfs:member><b:roads gml:id="roads.{start + i}"><b:{field}>{start + i}</b:{field}><b:geom>'
+        f'<gml:Point srsName="urn:ogc:def:crs:EPSG::4326"><gml:pos>48.0 {11.0 + (start + i) / 1000}</gml:pos>'
+        f"</gml:Point></b:geom></b:roads></wfs:member>" for i in range(count))
+    return ('<wfs:FeatureCollection xmlns:wfs="http://www.opengis.net/wfs/2.0" xmlns:gml="http://www.opengis.net/gml/3.2" '
+            f'xmlns:b="https://example.org/b">{members}</wfs:FeatureCollection>').encode()
+
+
+@needs_tools
+def test_gml_pages_with_other_fields_are_merged_into_one_layer(tmp_path: Path) -> None:
+    session = _Pages({"0": _gml(0, 2, "n"), "2": _gml(2, 2, "kind"), "4": _gml(4, 1, "n")}, _hits(5))
+    result = run_import(_job(tmp_path), fetch=_no_file, pages=lambda url: session)
+    assert (result["outcome"], result["features"], result["geometry"]) == ("passed", 5, "point")
+    assert 11.0 <= result["west"] < result["east"] <= 11.005 and result["south"] == result["north"] == 48.0
+    assert len(session.asked) == 4, "the number, then three pages"
+
+
+@needs_tools
+def test_arcs_of_a_wfs_become_lines_that_tippecanoe_reads(tmp_path: Path) -> None:
+    # The probe of 17.12.2026: a `gml:Arc` came into the FlatGeobuf as a curve, which `tippecanoe` refused.
+    session = _Pages({"0": (FIXTURES / "page-curve.gml").read_bytes()}, _hits(2))
+    result = run_import(_job(tmp_path), fetch=_no_file, pages=lambda url: session)
+    assert (result["outcome"], result["features"], result["geometry"]) == ("passed", 2, "line")
+    assert 6.0 < result["west"] < result["east"] < 6.2 and 46.1 < result["south"] < result["north"] < 46.3
+
+
 # --- Refusals of the real session of pages ---------------------------------------------------------------------------
 
 

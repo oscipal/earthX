@@ -1024,8 +1024,10 @@ def run_import(
     selected = [name for name in fields if "," not in name][: limits.max_columns]
     columns_dropped = len(fields) - len(selected)
     has_crs = bool(layer["geometryFields"][0].get("coordinateSystem"))
+    # Arcs (a `gml:Arc` of a WFS, curves of a GeoPackage) become segments: `tippecanoe` reads no curve of a FlatGeobuf.
     arguments = [tools.ogr2ogr, "-f", "FlatGeobuf", *_input_drivers(path), DATA_NAME, str(path.relative_to(workdir)),
-                 name, "-nln", LAYER, "-t_srs", "EPSG:4326", "-dim", "XY", "-nlt", "PROMOTE_TO_MULTI"]
+                 name, "-nln", LAYER, "-t_srs", "EPSG:4326", "-dim", "XY", "-nlt", "CONVERT_TO_LINEAR", "-nlt",
+                 "PROMOTE_TO_MULTI"]
     if not has_crs:
         # Without a CRS only coordinates in degrees are taken as EPSG:4326 (GeoJSON, abort rule 11 for the rest).
         _bounds(layer)
