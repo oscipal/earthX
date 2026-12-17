@@ -1,7 +1,7 @@
 # M6-30 — Harvest ohne Scan-Muster
 
 **Stand:** 17.12.2026, **Fassung 1: Plan mit Fragen** (§7). Code folgt erst nach den Antworten.
-**Aufgabe:** M6-30, Auftrag Otto vom 17.12.2026 (Antwort F2 in `docs/plans/m6/m6-29-harvest-ohne-scan.md` §7a). **Stufe B**, zwei Draft-PRs auf `claude/`-Branches: PR 1 = V1 + V2 (dieser PR, zuerst nur der Plan), PR 2 = V3 + V4 + V5 auf PR 1. Nie V3 ohne V2.
+**Aufgabe:** M6-30, Auftrag Otto vom 17.12.2026 (Antwort F2 in `docs/plans/m6/m6-29-harvest-ohne-scan.md` §7a). **Stufe B**, zwei Draft-PRs auf `claude/`-Branches: PR 1 = V1 + V2 ([#560](https://github.com/oscipal/earthX/pull/560), zuerst nur der Plan), PR 2 = V3 + V4 + V5 auf PR 1. Nie V3 ohne V2.
 
 **Grundlage:** `docs/plans/m6/m6-29-harvest-ohne-scan.md` §1 (Ist-Zustand), §1.5 (Abgleich mit Takt je Adresse und M6-26), §4 (V1–V7), §7a (Antworten); `docs/betrieb.md` §10.2 (N4), §11, §14, §16; M6-Plan `docs/plans/m6/m6-server-und-konten.md` §11 (O4); `docs/plans/m6/m6-31-sofortstopp-sperre.md` (#555, `SourcesStopped`, `blocked`, Netzsperre) als Nachbar in `gateway`; `docs/plans/querschnitt/takt-je-adresse.md` (QS-1a, QS-1b); `docs/plans/m6/m6-10-harvest-server.md` §8 (Erstbefüllung, F14); `docs/lokale-pruefung.md`. Code gelesen [P]: `backend/earthx/gateway/` (`client.py`, `coordinator.py`, `policy.py`, `errors.py`, `resolver.py`), `backend/earthx/catalog/source_hosts.py`, `backend/earthx/catalog/hosts.py`, Migration `022_source_host.sql`, `backend/earthx/jobs/source_hosts.py`, `backend/earthx/discovery/` (`source_gateway.py`, `linkcheck.py`, `display_run.py`, `propose.py`, `registers.py`, `harvest.py`), `compose.prod.yaml`, `deploy/harvest-cycle.sh`, `scripts/harvest-cycle.ps1`; öffentliche Laufberichte `docs/harvest/laeufe/2026-12-16/`.
 
@@ -286,7 +286,7 @@ Laufen lasse ich die Tests der geänderten Module (`backend/tests/earthx/gateway
 Aufruf (Nummer dieses PR):
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr PR_NUMMER -Name m6-30-grenzen
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 560 -Name m6-30-grenzen
 ```
 
 <!-- local-check:m6-30-grenzen -->
