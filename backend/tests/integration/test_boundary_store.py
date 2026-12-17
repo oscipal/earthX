@@ -85,7 +85,7 @@ def test_the_pinned_hash_written_into_git_keeps_the_build(clean: psycopg.Connect
     _build(clean, "de-district", "1950-12-31", "b" * 64)
     pinned = dataclasses.replace(SOURCE, stands=(dataclasses.replace(SOURCE.stands[0], sha256="b" * 64),
                                                   SOURCE.stands[1]))
-    # The level not built yet is written anew: a failed row with a new hash is tried again.
+    # The level not built yet has no hash of a build, so the hash in Git writes it anew (pending again).
     assert write_boundary_sets(clean, [pinned]) == BoundaryWrite(updated=1, rebuilt=1)
     assert _rows(clean)[("de-district", "1950-12-31")][:2] == ("built", "b" * 64)
     assert _keys(clean) == 1

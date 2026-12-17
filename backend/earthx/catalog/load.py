@@ -5,10 +5,11 @@
 Runs the migrations this package owns, checks that pgstac matches the pin, writes
 every registry entry as a collection, removes the federated collections the registry
 no longer lists, removes the pyramid rows of prototype sources the registry does not carry (adr/0024 R6; the worker
-deletes their objects), brings the index of the dataset search in line (M5-22b), writes the region outlines, the
-boundary sets of ``boundaries.yaml`` (A21a) and the hand entries of ``listed/`` into the table of listed entries and
-applies ``blocked.yaml`` to it (M5-40), publishes the stacks of the approved files under ``approvals/`` and hides
-again what a revoked one published (M5-20), sets the display tier and state of every display block from the licences and ``display_rules.yaml`` (adr/0039 A1), makes the
+deletes their objects), brings the index of the dataset search in line (M5-22b), writes the region outlines and the
+hand entries of ``listed/`` into the table of listed entries and applies ``blocked.yaml`` to it (M5-40), copies the
+boundary sets of ``boundaries.yaml`` into ``earthx_boundary_set`` for the worker's build (A21a), publishes
+the stacks of the approved files under ``approvals/`` and hides again what a revoked one published (M5-20), sets the
+display tier and state of every display block from the licences and ``display_rules.yaml`` (adr/0039 A1), makes the
 stacks of the approved files under ``approvals/display/`` visible and hides blocks whose licence or publisher changed
 (adr/0039 A2), marks the
 listings a full entry names (``also_listed_as``) as its duplicates, brings the
