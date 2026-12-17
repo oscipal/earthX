@@ -24,7 +24,7 @@ from rasterio.errors import RasterioIOError
 from earthx.gateway import GatewayError, UpstreamError, UpstreamTimeout, UpstreamUnreachable
 from earthx.readers.errors import GeoreferenceMismatch
 
-__all__ = ["RETRY_AFTER_CAP_S", "SOURCE_KINDS", "retry_after", "source_failure_kind"]
+__all__ = ["READ_FAILED", "RETRY_AFTER_CAP_S", "SOURCE_KINDS", "read_failure_kind", "retry_after", "source_failure_kind"]
 
 #: Everything :func:`source_failure_kind` can return.
 SOURCE_KINDS = frozenset(
@@ -45,6 +45,14 @@ _GDAL_TIMEOUT = "CURL error: Operation timed out"
 #: Any other transport failure GDAL reports through libcurl (a reset connection, a failed TLS handshake, an empty reply, a
 #: name that does not resolve) or a response code of 0: the source did not answer; a second read can help (M5-30b, plan §8.11).
 _GDAL_TRANSPORT = re.compile(r"CURL error:|HTTP response code(?: on [^\n]*?)?: 0\b")
+#: What rasterio says when a block of an open file could not be read, whatever GDAL saw: a connection that broke
+#: mid-read, a block that does not decode. The cause it chains to is only the last of GDAL's messages
+#: (``IReadBlock failed … TIFFReadEncodedTile() failed``); the curl line before it is not handed on (measured with a
+#: server that resets the connection after the header, rasterio 1.5.2, GDAL 3.12.2).
+_GDAL_READ_FAILED = "Read failed. See previous exception for details."
+#: The name of that failure. Not a member of :data:`SOURCE_KINDS`: only a run's ``failure_kind`` uses it, the callers of
+#: :func:`source_failure_kind` (pyramid build, raster copy) keep what they have.
+READ_FAILED = "source_read_failed"
 _MAX_DEPTH = 8
 
 
@@ -98,6 +106,17 @@ def source_failure_kind(error: BaseException) -> str | None:
                 return _by_status(int(match[1]))
             if _GDAL_TRANSPORT.search(text):
                 return "source_unreachable"
+    return None
+
+
+def read_failure_kind(error: BaseException) -> str | None:
+    """:data:`READ_FAILED` when a block of an open file could not be read and GDAL names no cause, else ``None``.
+
+    After :func:`source_failure_kind`, which names a failure with a cause it knows (a status, a timeout, a transport error).
+    """
+    for current in _chain(error):
+        if isinstance(current, RasterioIOError) and _GDAL_READ_FAILED in str(current):
+            return READ_FAILED
     return None
 
 

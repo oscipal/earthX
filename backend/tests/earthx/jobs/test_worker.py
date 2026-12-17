@@ -913,6 +913,63 @@ class TestLogs:
             assert secret not in lines, secret
         assert '"run": ' in lines
 
+    def test_run_ended_names_the_class_of_the_error_and_nothing_else_of_it(
+        self,
+        db: psycopg.Connection,
+        make_supervisor: Callable[..., Supervisor],
+        caplog: pytest.LogCaptureFixture,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """M6-36: an `unknown` says where to look; a child that sends more than a class name gets nothing logged."""
+        caplog.set_level(logging.INFO, logger="earthx.jobs")
+        monkeypatch.setenv("CHILD_KIND", "unknown")
+        monkeypatch.setenv("CHILD_ERROR", "RasterioIOError")
+        make_supervisor("fail_with_error", slots=1).start()
+        first = submit(db, make_recipe())
+        _wait_for(db, first, "failed")
+        wait_until(lambda: any(r.getMessage() == "run ended" for r in caplog.records))
+        ended = [r for r in caplog.records if r.getMessage() == "run ended"]
+        assert [(r.outcome, r.error_class) for r in ended] == [("unknown", "RasterioIOError")]  # type: ignore[attr-defined]
+
+    @pytest.mark.parametrize(
+        "text",
+        ["https://source.example.invalid/a.tif?token=1", "Read failed at /vsicurl/x", "", "1Error", "E" * 65, "A B"],
+    )
+    def test_a_third_part_that_is_no_class_name_is_not_logged(
+        self,
+        db: psycopg.Connection,
+        make_supervisor: Callable[..., Supervisor],
+        caplog: pytest.LogCaptureFixture,
+        monkeypatch: pytest.MonkeyPatch,
+        text: str,
+    ) -> None:
+        caplog.set_level(logging.INFO, logger="earthx.jobs")
+        monkeypatch.setenv("CHILD_KIND", "unknown")
+        monkeypatch.setenv("CHILD_ERROR", text)
+        make_supervisor("fail_with_error", slots=1).start()
+        job_id = submit(db, make_recipe())
+        _wait_for(db, job_id, "failed")
+        wait_until(lambda: any(r.getMessage() == "run ended" for r in caplog.records))
+        ended = next(r for r in caplog.records if r.getMessage() == "run ended")
+        assert not hasattr(ended, "error_class")
+        assert not text or text not in "".join(format_without_timestamp(r) for r in caplog.records)
+
+    def test_a_child_that_sends_only_the_name_logs_no_class(
+        self,
+        db: psycopg.Connection,
+        make_supervisor: Callable[..., Supervisor],
+        caplog: pytest.LogCaptureFixture,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        caplog.set_level(logging.INFO, logger="earthx.jobs")
+        monkeypatch.setenv("CHILD_KIND", "source_4xx")
+        make_supervisor("fail", slots=1).start()
+        job_id = submit(db, make_recipe())
+        _wait_for(db, job_id, "failed")
+        wait_until(lambda: any(r.getMessage() == "run ended" for r in caplog.records))
+        ended = next(r for r in caplog.records if r.getMessage() == "run ended")
+        assert ended.outcome == "source_4xx" and not hasattr(ended, "error_class")  # type: ignore[attr-defined]
+
     def test_a_database_error_is_logged_by_its_class_and_never_its_text(
         self, make_supervisor: Callable[..., Supervisor], caplog: pytest.LogCaptureFixture
     ) -> None:

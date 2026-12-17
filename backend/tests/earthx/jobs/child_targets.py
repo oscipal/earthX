@@ -97,7 +97,7 @@ def run_out_of_memory(workdir: str, conn: Any) -> None:
     """A real `MemoryError`: the address space is limited, then more is asked for, through the child's guard."""
     import resource
 
-    from earthx.jobs.child import guard
+    from earthx.jobs.child import error_class, guard
 
     def work() -> None:
         conn.send(("progress", 1, 2, 1.0))
@@ -106,7 +106,7 @@ def run_out_of_memory(workdir: str, conn: Any) -> None:
         blocks = [bytearray(100 * 1024 * 1024) for _ in range(20)]  # 2 GB against a limit of 700 MB
         conn.send(("done", {"blocks": len(blocks)}))
 
-    guard(conn, work)
+    guard(conn, work, detail=error_class)
 
 
 def probe_modules(conn: Any) -> None:
