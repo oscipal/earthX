@@ -1,7 +1,7 @@
-"""``GET /catalogue/categories`` and ``GET /catalogue/regions``: what the filters of the Data catalogue offer (M5-40, H3,
-H4).
+"""``GET /catalogue/categories``, ``GET /catalogue/regions`` and ``GET /catalogue/display``: what the filters of the Data
+catalogue offer (M5-40, H3, H4) and whether it shows WMS (A20).
 
-Both answer from files of the image, read once per process: the categories in the order of the groups from
+All answer from files of the image, read once per process: the categories in the order of the groups from
 ``backend/catalog/categories.yaml``, the regions from ``backend/catalog/regions.json`` without their outlines. Outside
 ``/stac`` like ``/geocode``: neither is a STAC object. No request reads the database or reaches a source.
 """
@@ -13,6 +13,7 @@ from functools import cache
 from fastapi import APIRouter, Response
 
 from earthx.catalog.categories import load_categories
+from earthx.catalog.display import wms_shown
 from earthx.catalog.listed import load_regions
 
 router = APIRouter()
@@ -56,3 +57,11 @@ async def catalogue_regions(response: Response) -> dict[str, object]:
     """The regions a listed entry can be filtered by: states, and the subdivisions of DE, AT, CH and LI after theirs."""
     response.headers["Cache-Control"] = _CACHE_CONTROL
     return _regions()
+
+
+@router.get("/catalogue/display")
+async def catalogue_display(response: Response) -> dict[str, bool]:
+    """What the Data catalogue and the search may show of the display way: ``wms`` is ``show_wms`` of
+    ``display_rules.yaml`` (A20), read once per process."""
+    response.headers["Cache-Control"] = _CACHE_CONTROL
+    return {"wms": wms_shown()}

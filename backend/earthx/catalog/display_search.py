@@ -26,8 +26,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Literal
 
-from earthx.catalog.display import DisplayKind
-from earthx.catalog.display_store import LISTED_DISPLAY
+from earthx.catalog.display import DisplayKind, wms_shown
+from earthx.catalog.display_store import listed_display
 from earthx.catalog.health_checks import LISTED_HEALTH
 from earthx.catalog.listed_search import ALSO_AT, ListedRow
 
@@ -170,7 +170,7 @@ async def display_page(
     statement = (
         f"{prefix}SELECT e.sort_title, e.dataset_id, "
         "e.content || jsonb_build_object('earthx:regions', to_jsonb(e.regions)) || "
-        + ALSO_AT + " || " + LISTED_HEALTH + " || " + LISTED_DISPLAY
+        + ALSO_AT + " || " + LISTED_HEALTH + " || " + listed_display(wms=wms_shown())
         + ", e.time_span IS NULL, page.fit FROM ("
         f"SELECT h.dataset_id, h.fit FROM (SELECT e.sort_title, e.dataset_id, {fit} AS fit {tail}) h{keyset} "
         "ORDER BY h.fit DESC, h.sort_title, h.dataset_id LIMIT %(limit)s) AS page "

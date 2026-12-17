@@ -670,6 +670,9 @@ def run_display(
     blocked_hosts = frozenset(line.host for line in blocked if line.scope is BlockScope.HOST and line.host)
     deadline = clock() + 60 * (rules.budget_minutes if minutes is None else minutes)
     started = datetime.now(UTC)
+    if not rules.show_wms:
+        # A20: while WMS is off, no WMS service is probed, checked or asked for its query; the blocks keep their state.
+        profiles = {name: p for name, p in profiles.items() if p.kind is not DisplayKind.MAP_WMS}
     if max_per_profile is not None:
         profiles = {name: replace(p, per_run=min(p.per_run, max_per_profile)) for name, p in profiles.items()}
     plans = AddressPlans()

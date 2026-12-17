@@ -8,6 +8,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from earthx.api.catalogue_route import router
+from earthx.catalog import display
 from earthx.catalog.categories import load_categories
 from earthx.catalog.listed import load_regions
 
@@ -53,3 +54,27 @@ def test_the_answers_may_be_kept_for_an_hour(client: TestClient) -> None:
 @pytest.mark.parametrize("method", ["post", "put", "delete"])
 def test_nothing_but_get(client: TestClient, method: str) -> None:
     assert getattr(client, method)("/catalogue/categories").status_code == 405
+
+
+def test_the_catalogue_says_whether_it_shows_wms(client: TestClient) -> None:
+    response = client.get("/catalogue/display")
+    assert response.status_code == 200
+    assert response.json() == {"wms": display.wms_shown()}
+    assert response.json() == {"wms": False}  # the file of the checkout (A20)
+    assert response.headers["cache-control"] == "public, max-age=3600"
+
+
+@pytest.mark.parametrize("shown", [True, False])
+def test_the_answer_follows_the_switch_of_the_rules_file(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, shown: bool
+) -> None:
+    monkeypatch.setattr(display, "read_display_rules", lambda: display.DisplayRules(paid_offer=False, show_wms=shown))
+    display.wms_shown.cache_clear()
+    try:
+        assert client.get("/catalogue/display").json() == {"wms": shown}
+    finally:
+        display.wms_shown.cache_clear()
+
+
+def test_the_catalogue_display_route_takes_no_other_method(client: TestClient) -> None:
+    assert client.post("/catalogue/display").status_code == 405
