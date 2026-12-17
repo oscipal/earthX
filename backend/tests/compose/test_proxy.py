@@ -341,8 +341,9 @@ def test_the_csp_is_a_tight_policy() -> None:
     assert csp["object-src"] == ["'none'"]
     assert csp["frame-ancestors"] == ["'none'"]
     assert "{$S3_PUBLIC_ENDPOINT}" in csp["connect-src"], "M6-03 §2.5: the endpoint of the signed links"
-    for values in csp.values():
-        assert not {"*", "'unsafe-eval'", "https:"} & set(values), values
+    for name, values in csp.items():
+        assert not {"*", "'unsafe-eval'"} & set(values), values
+        assert "https:" not in values or name == "img-src", (name, values)
     assert "'unsafe-inline'" not in csp["script-src"]
 
 

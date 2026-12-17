@@ -282,7 +282,9 @@ if [ -n "$(header WWW-Authenticate)" ]; then ok '/stac ohne Anmeldung: Aufforder
 secure "/stac ($status)" Caddy
 
 # CSP hosts (M6-12 Z13): every host the source of the frontend names, except those only linked to (csp-no-load-hosts.txt),
-# is in connect-src of the policy served; a host with a tile template ({z}) is in img-src as well.
+# is in connect-src of the policy served; a host with a tile template ({z}) is in img-src as well, unless img-src allows
+# any https host (M6-12 §6.1a). The asset hosts of the datasets with `access.cors: true` are in connect-src too: the page
+# fetches their originals itself (M6-18).
 get / --header "$AUTH"
 csp=$(header Content-Security-Policy)
 directive() { printf '%s' "$csp" | tr ';' '\n' | sed -n "s/^ *$1 //p"; }
@@ -300,13 +302,32 @@ for h in $(load_hosts 'https?://[A-Za-z0-9.-]+'); do
   n=$((n + 1))
   case " $connect " in *" https://$h "*) ;; *) bad "CSP: $h fehlt in connect-src" ;; esac
 done
-for h in $(load_hosts 'https?://[A-Za-z0-9.-]+[^ ]*\{z\}'); do
-  case " $image " in *" https://$h "*) ;; *) bad "CSP: $h fehlt in img-src" ;; esac
+case " $image " in
+  *" https: "*) ;;
+  *)
+    for h in $(load_hosts 'https?://[A-Za-z0-9.-]+[^ ]*\{z\}'); do
+      case " $image " in *" https://$h "*) ;; *) bad "CSP: $h fehlt in img-src" ;; esac
+    done
+    ;;
+esac
+# cors_hosts: the asset hosts of the datasets with `cors: true` (one-line lists, `asset_hosts: [a, b]`).
+cors_hosts() {
+  for f in /check/catalog/datasets/*.yaml; do
+    grep -qx '  cors: true' "$f" || continue
+    sed -n 's/^  asset_hosts: \[\(.*\)\]$/\1/p' "$f" | tr ',' '\n' | tr -d ' '
+  done | sed '/^$/d' | sort -u
+}
+c=0
+for h in $(cors_hosts); do
+  c=$((c + 1))
+  case " $connect " in *" https://$h "*) ;; *) bad "CSP: Asset-Host $h (cors) fehlt in connect-src" ;; esac
 done
 if [ "$n" -eq 0 ]; then
   bad 'CSP: keine Hosts im Quelltext des Frontends gefunden'
+elif [ "$c" -eq 0 ]; then
+  bad 'CSP: keine Asset-Hosts mit cors im Katalog gefunden'
 elif [ "$fails" = "$before" ]; then
-  ok "CSP: alle $n Hosts des Frontends stehen in connect-src, Kachel-Hosts auch in img-src"
+  ok "CSP: alle $n Hosts des Frontends und $c Asset-Hosts mit cors stehen in connect-src, Kachel-Hosts in img-src"
 fi
 
 # Tiles: cache headers as the tiler set them, no compression of an image.
