@@ -10,6 +10,7 @@
 - **Nachtrag 2026-12-02 (A12, Otto 02.12.2026; A12a gebaut):** Anzeige-Einträge sind über die Collection Search mit dem Filter `display` auffindbar (`adr/0026` §17), mit eigener Suchfläche `search_extent` im Block (Migration 046) und der Zählung von `Dimension name="time"` je Profil im Lauf-Bericht (`plans/anzeige/a12-anzeige-in-der-suche.md`, §3 hier: unverändert, nur gezählt).
 - **Nachtrag 2026-12-05 (A14a, Otto 03.12. und 05.12.2026):** A6 läuft als A14 (`plans/anzeige/a14-raster-dateien.md`, F1); A14a baut Probe, Kopie und Prüfung der TIFF-Familie. Eingearbeitet in §6.2 und §10.2.
 - **Nachtrag 2026-12-05 (Richtung der A-Reihe, Otto 03.12.2026; Doku-Runde 05.12.2026):** WMS wird abgeschlossen statt ausgebaut, Vektoren kommen auf denselben Stand, der Schwerpunkt liegt auf Raster-Dateien. Die Entscheidungen von 2026-11-28 bleiben; der Nachtrag ändert Reihenfolge und Gewicht, nicht den Schnitt (§16). Zahlen des zweiten Laufs vom 01.12.2026 in §10.1.
+- **Nachtrag 2026-12-17 (A22, Otto 17.12.2026):** Die Website nennt nur, was EarthX anzeigen kann: volle Einträge und gelistete Einträge mit einem Block, den eine Route jetzt ausliefern darf. Alle übrigen gelisteten Einträge bleiben in Postgres, fehlen aber im Data catalogue, in der Suche und auf der Eintragsroute. Eingearbeitet in §18.
 - **Datum:** 2026-11-28.
 - **Aufgabe:** Auftrag von Otto vom 28.11.2026, Stufe C. Die Nummer 0039 war beim Start frei: Auf `main` endet die Reihe mit 0038, und von den offenen PRs ändert nur #437/#438 ein ADR (0026).
 - **Autonomiestufe:** C. Kein Produktivcode.
@@ -907,6 +908,42 @@ Bei „aus“ fragt der Lauf `harvest-display` keinen WMS-Anbieter an: keine Pro
 Tabellen, Migrationen, Code, Prüfungen und Routen. Der Bestand („alles, was wir gesammelt haben“) und die Fixtures bleiben.
 
 ---
+
+## 18. Nachtrag 2026-12-17: Nur Anzeigbares auf der Website (A22)
+
+Wortlaut Otto, 17.12.2026: „Ich will eigentlich nur Sachen haben, die wir auch anzeigen können. Ziel ist, die übrigen auch anzeigen zu können.“ Der Nachtrag ändert nicht §3 (drei Wege), §7 (Lizenz) oder §8 (Freigabe nach festen Regeln). Er sagt, welche gelisteten Einträge die API nennt; er löscht und stoppt nichts. Plan: `docs/plans/anzeige/a22-nur-anzeigbares.md`.
+
+### 18.1 Ein Schalter
+
+`listed_visible` in `backend/catalog/display_rules.yaml` (F1 = 1, Otto 17.12.2026), Stand `displayable`; der andere Wert ist `all` (jeder veröffentlichte gelistete Eintrag, wie vor A22). `api` liest ihn einmal je Prozess, eine Änderung gilt ab dem nächsten Start. Ein anderer Wert oder ein fehlender Schlüssel ist ein Fehler beim Lesen der Datei. Von Hand gebaute `DisplayRules` sagen `all`, damit Aufrufer, die den Schalter nie nennen, sich nicht ändern.
+
+### 18.2 Die Regel
+
+Ein gelisteter Eintrag ist **anzeigbar**, solange er einen Block hat, den die Kachel-, Legenden- oder Vektorroute jetzt ausliefern dürfte: genau die Bedingung von `servable_sql` (`display_checks.py`), also Block sichtbar mit Stufe und Freigabe, Eintrag veröffentlicht, Lizenzklasse erlaubt die Art, Host nicht gesperrt, `show_wms` (§17) eingehalten. Eine Prüfung, die den Block erst anlegt („Import angefordert“, Zustand `display_review`), macht den Eintrag nicht anzeigbar; die bestandene Prüfung mit Freigabe nach festen Regeln (§8.4) tut es. Eine Art, die später dazukommt (Tabellen aus A21, Vektordienste aus A4b), läuft über dieselbe Regel und braucht hier keine Änderung. Volle Einträge der Registry sind immer anzeigbar.
+
+### 18.3 Was bei `displayable` nicht mehr zu sehen ist
+
+| Ort | Wirkung |
+|---|---|
+| Data catalogue (`GET /stac/collections` ohne `q`) | Seiten und `numberMatched` zählen nur anzeigbare gelistete Einträge; eine Gruppe ohne Eintrag fällt weg (das tut die Oberfläche schon) |
+| Suche mit `q` (Volltext, Trigramme, Vektorarm der Hybrid-Suche) | die Bedingung steht in beiden Quellen vor jedem Rang; `numberMatched` zählt nur anzeigbare |
+| Collection Search mit `display` | unverändert (hat die Regel schon) |
+| `GET /stac/collections/{id}` (Datensatzseite, auch der Link `?dataset=`) | `404` wie für einen unbekannten Eintrag (F2 = 1, Otto 17.12.2026); ein Grabstein bleibt `410` (`adr/0033` §9) |
+| `GET /stac/collections/{id}/items` und Suche in einem solchen Eintrag | wie für einen unbekannten Eintrag |
+| Datensatzseite `/datasets/{id}`, JSON-LD, Sitemap | nichts zu tun: sie kommen aus der Registry im Speicher und nannten nie einen gelisteten Eintrag; ein Test hält das fest |
+
+**Warum `404`, nicht `410` oder eine Weiterleitung:** Ein ausgeblendeter Eintrag kann nach einem Lauf wieder anzeigbar werden; `410` sagt „dauerhaft weg“. Eine Weiterleitung hätte kein Ziel, das den Eintrag zeigt, und eine STAC-Route liefert JSON.
+
+### 18.4 Bleibt
+
+Tabellen, Blöcke, Migrationen, Code, Harvest, Prüfungen, Importe, Linkprüfung und Freigaben: Sie lesen `earthx_listed_entry` unverändert. Nichts wird gelöscht oder versteckt; ein Eintrag erscheint wieder, sobald sein Block die Regel besteht, ohne Handarbeit und ohne neuen Import. Die Suchzeilen (`earthx_dataset_search`) bleiben; die Bedingung wirkt in der Abfrage.
+
+### 18.5 Grenzen
+
+- Die Zahl „nachher“ im Prüfblock `a22-bestand` ist eine obere Schranke: Die Lizenzklasse rechnet `api` in Python, SQL zählt nur Zustand, Stufe und Freigabe.
+- Die Bedingung ist ein `EXISTS` über `earthx_listed_display`; Postgres plant daraus einen Semi-Join. Bei vielen verborgenen Einträgen wird die Seite vom kleinen Block-Teil her gelesen. Zeit am echten Bestand: Prüfblock `a22-bestand` (Plan §6).
+- Ein **Raster-Block** (A14a, Art `raster`) macht einen Eintrag nach dem Wortlaut Ottos („Raster-Block bestanden“) anzeigbar, sobald er sichtbar und freigegeben ist. Die Karte zeigt ihn erst mit A14b; bis dahin steht die Zeile im Data catalogue mit „Source“ da und ohne „Show on map“. Soll ein Raster erst zählen, wenn die Karte es zeigt, ist das eine Zeile in `servable_sql` und eine Entscheidung Ottos.
+- Bei `displayable` zählt der Vektorarm der Hybrid-Suche die Treffer zuerst und liest klein genug exakt (`exact_up_to`), statt den HNSW-Index mit einem harten Filter zu durchlaufen.
 
 ## Anhang A — Zählung auf Ottos Bestand
 
