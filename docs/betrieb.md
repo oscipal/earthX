@@ -780,6 +780,8 @@ Der `harvester` ruft mit `EARTHX_HARVESTER_SCHEDULE=on` ab dem ersten Start Quel
 | N5 | **Reverse-DNS** in Robot (*Server* → *IPs*): PTR derselben IPv4 und IPv6 auf den Namen aus N3 | Robot | Schritt 19 | 10 min |
 | N6 | **Prüfbefehl** unten, nach Ablauf der TTL: vier Zeilen `ok` | Server | Schritt 19 | 5 min + TTL |
 
+**Nachtrag N4 (M6-29 F1 = 1, Otto 16.12.2026; eingetragen mit M6-30):** Die Antwort des Hosters liegt vor (Crawling erlaubt, solange Gepflogenheiten und `robots.txt` eingehalten werden; Scannen fremder IPs verboten). N4 gilt als erfüllt, **wenn vor dem ersten Deploy mit Takt und Harvest** V1–V4 aus `docs/plans/m6/m6-29-harvest-ohne-scan.md` §4 (Aufgabe M6-30, `docs/plans/m6/m6-30-harvest-ohne-scan-muster.md`) und V8 (M6-31, gebaut in #555) gebaut sind. Stand 17.12.2026: V8 gebaut, V1–V4 und dazu V5 in M6-30 geplant. Fehlt eines davon, ist N4 nicht erfüllt: kein Deploy mit Takt.
+
 **Adressen für N3 und N5** (als Admin, nur am eigenen Bildschirm; nicht in Rückmeldungen, Issues oder das Repo). `ip route get` auf eine Dokumentationsadresse sendet nichts; `src` ist die Adresse, mit der der Server hinausgeht:
 
 ```bash
