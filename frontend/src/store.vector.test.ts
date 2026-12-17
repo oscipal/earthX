@@ -22,7 +22,7 @@ const state = () => useAppStore.getState();
 const answer = (status: number, body: unknown = STYLE) => vi.fn(async () => new Response(JSON.stringify(body), { status }));
 
 beforeEach(() => {
-  useAppStore.setState({ layers: [], resultsAt: 0, notice: null, featureHit: null });
+  useAppStore.setState({ layers: [], notice: null, featureHit: null });
 });
 
 afterEach(() => {

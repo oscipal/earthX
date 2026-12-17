@@ -54,7 +54,7 @@ const wheel = (el: Element, deltaY: number, pause = false) => {
 };
 
 function mount(layers: MapLayer[], extra: Partial<ReturnType<typeof useAppStore.getState>> = {}) {
-  useAppStore.setState({ layers, dock: 'layers', resultsAt: 0, sections: [], flipThrough: false, flipLayerId: null, resultViewLayerId: null, viewLayerId: null, ...extra });
+  useAppStore.setState({ layers, dock: 'layers', sections: [], flipThrough: false, flipLayerId: null, resultViewLayerId: null, viewLayerId: null, ...extra });
   act(() => root.render(<LayerManager />));
 }
 

@@ -50,7 +50,7 @@ afterEach(() => {
   act(() => root.unmount());
   container.remove();
   vi.unstubAllGlobals();
-  useAppStore.setState({ layers: [], resultsAt: 0, featureHit: null, focusMode: false });
+  useAppStore.setState({ layers: [], featureHit: null, focusMode: false });
   useLegendStore.setState({ choice: NO_CHOICE, folded: false, hidden: {} });
 });
 
@@ -58,7 +58,7 @@ const rowOf = () => container.querySelector('.layer-row')!;
 
 describe('the row of a vector layer in the layer manager', () => {
   beforeEach(() => {
-    useAppStore.setState({ layers: [layerWith(CLASSES)], resultsAt: 1, datasets: [], dock: 'layers' });
+    useAppStore.setState({ layers: [layerWith(CLASSES)], datasets: [], dock: 'layers' });
     act(() => root.render(<LayerManager />));
   });
 
@@ -98,7 +98,7 @@ describe('the row of a vector layer in the layer manager', () => {
 describe('the attributes in the settings bar', () => {
   const props = (n: number) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`col_${i + 1}`, `value ${i + 1}`]));
   const hit = (properties: Record<string, unknown>) => {
-    useAppStore.setState({ layers: [layerWith(CLASSES)], resultsAt: 1 });
+    useAppStore.setState({ layers: [layerWith(CLASSES)] });
     act(() => useAppStore.getState().setFeatureHit({ layerId: 'V1', properties }));
   };
   const bar = () => container.querySelector<HTMLElement>('aside.inspector');

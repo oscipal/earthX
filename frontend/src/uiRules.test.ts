@@ -407,8 +407,8 @@ describe('no tooltip at a dataset, a group head or the name of a layer (UI-04 pa
     openingTags(text)
       .filter(({ attributes }) => NAMES.test(attributes.match(/className=(?:"[^"]*"|\{`[^`]*`\})/u)?.[0] ?? '') && /(?:^|\s)data-tip=/u.test(topLevel(attributes)))
       .map(({ attributes }) => (attributes.match(/className=(?:"([^"]*)"|\{`([^`]*)`\})/u) ?? [])[1] ?? '');
-  // What stays: the tip of a dataset that cannot be chosen (its reason), the note of a layer (the hint of a preview) the name being renamed (its rule) and the entry "Search results" of the layer manager (it explains what the entry holds; it is no layer).
-  const ALLOWED = [/not viewable/u, /\bl\.note\b/u, /EMPTY_NAME_TIP|A layer needs a name/u, /RESULTS_ENTRY_TIP/u];
+  // What stays: the tip of a dataset that cannot be chosen (its reason), the note of a layer (the hint of a preview) and the name being renamed (its rule).
+  const ALLOWED = [/not viewable/u, /\bl\.note\b/u, /EMPTY_NAME_TIP|A layer needs a name/u];
   const faults = (text: string) =>
     openingTags(text)
       .filter(({ attributes }) => NAMES.test(attributes.match(/className=(?:"[^"]*"|\{`[^`]*`\})/u)?.[0] ?? '') && /(?:^|\s)data-tip=/u.test(topLevel(attributes)) && !ALLOWED.some((ok) => ok.test(attributes)))
@@ -614,7 +614,6 @@ describe('two steps of tooltips (UI-04 part 3b, Otto, 4.11.2026): data-tip-level
     { what: '"Reverse" the colormap', file: 'components/ColormapField.tsx', test: /\bvc-reverse\b/u },
     { what: '"Reverse" in the list of colormaps', file: 'components/ColormapPicker.tsx', test: /\bvc-reverse\b/u },
     { what: '"Process layer"', file: 'components/LayerManager.tsx', test: /PROCESS_LAYER_TEXT/u },
-    { what: '"Search results" to the top', file: 'components/ResultsToTop.tsx', test: /RESULTS_TO_TOP_TIP/u },
     { what: 'the actions of a job or a group', file: 'components/ProcessingManager.tsx', test: /Actions for/u },
   ];
   it.each(NEVER_ADVANCED)('does not hold back the tip of $what', ({ file, test }) => {

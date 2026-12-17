@@ -103,7 +103,7 @@ async function openView(page, aoi) {
     const item = { id: 'wc-scene', collection: collection.id, bbox: [10, 46, 11, 47], geometry, properties: { datetime: '2021-01-01T00:00:00Z', start_datetime: '2021-01-01T00:00:00Z' }, assets };
     useAppStore.setState({
       datasets: datasetsFrom([collection]), datasetId: collection.id, items: [item], groups: [{ key: ['a'], label: '2021', items: [item] }],
-      activeGroupIndex: 0, selectedIds: [item.id], aoi, layers: [], resultsAt: 0, focusMode: false, error: null, notice: null, cropToAoi: true,
+      activeGroupIndex: 0, selectedIds: [item.id], aoi, layers: [], focusMode: false, error: null, notice: null, cropToAoi: true,
     });
     await useAppStore.getState().enterFocus(true, false);
   }, { collection: COLLECTION, assets: ASSETS, aoi });
@@ -173,7 +173,7 @@ async function checkResult(page, say) {
     const { datasetsFrom } = await import('/src/datasets.ts');
     const { jobEntry } = await import('/src/fixtures/jobEntries.ts');
     useAppStore.getState().exitFocus();
-    useAppStore.setState({ datasets: datasetsFrom([collection]), datasetId: collection.id, layers: [], resultsAt: 0, focusMode: false, downloaded: {} });
+    useAppStore.setState({ datasets: datasetsFrom([collection]), datasetId: collection.id, layers: [], focusMode: false, downloaded: {} });
     useProcessingStore.getState().ensureDescription(collection.id);
     const order = {
       recipe_version: 2,

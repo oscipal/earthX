@@ -74,10 +74,10 @@ const OVERLAYS_BASE = 'overlays-base';
 
 // --- one order of the pictures (NM4-59, Otto, 30.10.2026) ---
 //
-// The layer manager holds the pinned layers and one entry "Results": the search results, the view and the live preview.
-// `resultsAt` pinned layers lie above "Results", the others below it. Within "Results" the tiers below are fixed, bottom
-// to top; in a tier the rank decides (the order of the ticks, the last ticked on top), and of equal rank the layer that
-// was placed later. Every layer is placed at the top and given its key; `restackAll` then lays all of them out from the
+// "Results" are the search results, the view and the live preview. They lie over every pinned layer (UI-13 F7, Otto
+// 09.12.2026); only the `resultsAt` layers at the head of the list, the view of the chosen map images, lie above them.
+// Within "Results" the tiers below are fixed, bottom to top; in a tier the rank decides (the order of the ticks, the last
+// ticked on top), and of equal rank the layer that was placed later. Every layer is placed at the top and given its key; `restackAll` then lays all of them out from the
 // state alone, whatever was on the map when a picture arrived.
 // The view and the live preview lie over the quicklooks of the search (Otto, 2.11.2026; replaces the view at the bottom of 30.10.2026).
 const TIERS = ['otherTicked', 'openRest', 'openTicked', 'view', 'preview', 'outline'] as const;
@@ -1237,8 +1237,8 @@ export function vectorFeatureAt(map: MapLibreMap, point: { x: number; y: number 
   return owner ? { layerId: owner.layerId, properties: { ...hit.properties } } : null;
 }
 
-// Returns how many overlays the budget left out (`overlayBudgetNote`). `resultsAt`: how many layers of the list lie
-// above "Results" (`store.ts`); none where it is left out, as before NM4-59. `flipId`: the layer "Flip through layers" draws
+// Returns how many overlays the budget left out (`overlayBudgetNote`). `resultsAt`: how many layers at the head of the list
+// lie above "Results", the view of the chosen map images (`MapView`). `flipId`: the layer "Flip through layers" draws
 // over all the others (NM4-65 part 9); none, the order of the list.
 export function syncLayers(map: MapLibreMap, layers: MapLayer[], resultsAt = 0, flipId: string | null = null): number {
   const { wanted, notDrawn } = wantedOverlaysOf(layers, resultsAt, flipId);

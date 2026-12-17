@@ -33,14 +33,14 @@ beforeEach(() => {
         }),
     ),
   );
-  useAppStore.setState({ layers: [layer], resultsAt: 1, featureHit: null, imageHit: null, imageAsk: null });
+  useAppStore.setState({ layers: [layer], featureHit: null, imageHit: null, imageAsk: null });
 });
 
 afterEach(() => {
   cancelInfoQuestion();
   vi.useRealTimers();
   vi.unstubAllGlobals();
-  useAppStore.setState({ layers: [], resultsAt: 0, featureHit: null, imageHit: null, imageAsk: null });
+  useAppStore.setState({ layers: [], featureHit: null, imageHit: null, imageAsk: null });
 });
 
 async function answered(response: Response) {

@@ -4,6 +4,7 @@ import { formatCount } from '../numberFormat';
 import { groupIsProvisional, isProvisional, PROVISIONAL_TIP } from '../provisional';
 import type { ResultSection } from '../sections';
 import { hasResultsPanel, totalItems } from '../sections';
+import { useEffect, useRef } from 'react';
 import { useAppStore } from '../store';
 import type { StacItem, TimeStepGroup } from '../types';
 import { hasMapImagesResults, mapImagesCountText, MAP_IMAGES_SECTION_ID, MAP_IMAGES_TITLE } from '../mapImageHits';
@@ -13,7 +14,6 @@ import DatasetSelect from './DatasetSelect';
 import { ChevronDownIcon, ChevronRightIcon } from './icons';
 import ResultsEye from './ResultsEye';
 import MapImagesList from './MapImagesList';
-import ResultsToTop from './ResultsToTop';
 import Tip from './Tip';
 
 function timeOf(properties: Record<string, unknown>): string {
@@ -234,30 +234,42 @@ function MapImagesSummary() {
   );
 }
 
-// "Load more" (M3-10 F1) continues the whole search with one page token, but
-// the row belongs to the dataset the dropdown shows: only a dataset whose source
-// still has pages offers the button (`openCollections`); another one says there
-// is nothing more once "Load more" has been used, and otherwise stays silent.
-function LoadMore({ openId }: { openId: string | null }) {
+// The end of the list loads the next scenes by itself (UI-13 point 8, Otto 17.12.2026; before, the button "Load more", M3-10 F1):
+// when the list is scrolled, or wheeled or swiped at its end, while the end shows. Only a gesture loads, so a list that ends in
+// view (a search stopped early) does not go on unasked. The search goes on with one page token, but the end belongs to the dataset
+// the dropdown shows: only a dataset whose source still has pages loads on (`openCollections`). A search that checks the clouds
+// inside the AOI asks on by itself and shows how far it is (DS-03b). A failure stays at the end and stops the loading.
+function LoadOnScroll({ openId }: { openId: string | null }) {
   const canLoad = useAppStore((s) => {
     const ctx = s.searchContext;
     return ctx?.nextToken != null && (openId === null || (ctx.openCollections?.includes(openId) ?? true));
   });
-  const used = useAppStore((s) => s.loadMoreUsed);
   const loading = useAppStore((s) => s.loadingMore);
   const failed = useAppStore((s) => s.loadMoreError);
   const loadMore = useAppStore((s) => s.loadMore);
-  // A search that checks the clouds inside the AOI asks on by itself and shows how far it is (DS-03b).
   const walking = useAppStore((s) => s.aoiWalking);
+  const end = useRef<HTMLDivElement>(null);
+  const active = canLoad && !loading && !failed && !walking;
+  useEffect(() => {
+    const list = end.current?.closest('.results-list');
+    if (!list || !active) return undefined;
+    const atEnd = () => end.current !== null && end.current.getBoundingClientRect().top <= list.getBoundingClientRect().bottom;
+    const onGesture = (e: Event) => {
+      if (e instanceof WheelEvent && e.deltaY <= 0) return;
+      if (atEnd()) void loadMore();
+    };
+    const kinds = ['scroll', 'wheel', 'touchmove'] as const;
+    for (const kind of kinds) list.addEventListener(kind, onGesture, { passive: true });
+    return () => {
+      for (const kind of kinds) list.removeEventListener(kind, onGesture);
+    };
+  }, [active, loadMore]);
   if (walking) return null;
   if (failed) return <p className="hint load-more">{failed}</p>;
-  if (!canLoad) return used ? <p className="hint load-more">No more results available.</p> : null;
+  if (!canLoad) return null;
   return (
-    <div className="load-more">
-      <span className="hint">More scenes may be available.</span>
-      <button type="button" className="btn" disabled={loading} onClick={() => void loadMore()}>
-        {loading ? 'Loading…' : 'Load more'}
-      </button>
+    <div ref={end} className="load-more">
+      {loading && <span className="hint">Loading…</span>}
     </div>
   );
 }
@@ -350,10 +362,9 @@ export default function ResultsPanel() {
         <h2 data-tip-level="advanced" data-tip={mapsShown ? 'Selected WMS / WMS found' : 'Selected scenes / scenes found'}>
           Search results ({formatCount(selected)}/{found})
         </h2>
-        {/* The eye and "to top" belong to the scenes on the map. */}
+        {/* The eye belongs to the scenes on the map. */}
         {!mapsShown && (
           <div className="results-head-switches">
-            <ResultsToTop />
             <ResultsEye />
           </div>
         )}
@@ -393,8 +404,8 @@ function ResultsList() {
             onToggle={toggleGroup}
           />
         ))}
+        <LoadOnScroll openId={openSectionId} />
       </div>
-      <LoadMore openId={openSectionId} />
       <ClearResults />
     </>
   );

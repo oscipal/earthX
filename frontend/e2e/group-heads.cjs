@@ -1,6 +1,6 @@
 // The heads of the groups in the results list (NM4-09): in a real browser, the head of the open group stays at the
 // top of the list while its scenes scroll, the head of the next group pushes it out, no scene is hidden under it, and
-// the "Load more" row stays reachable. Light and dark theme, a wide and a narrow window; writes a screenshot per case.
+// the last scene stays reachable (its end loading on by itself is `ui-13-scene-pages.cjs`). Light and dark theme, a wide and a narrow window; writes a screenshot per case.
 //
 //   cd frontend && npm run dev &            # the dev server; no backend is needed, the scenes are made up here
 //   node e2e/group-heads.cjs                # BASE=http://localhost:5173 OUT=<directory for the screenshots>
@@ -130,17 +130,14 @@ async function check(browser, { theme, viewport }) {
   });
   if (covered) problems.push(`focused scene is covered by the head: ${covered}`);
 
-  // 5. The last scene can be reached and "Load more" is still there.
+  // 5. The last scene can be reached.
   await scrollTo(1e6);
   const end = await page.evaluate(() => {
     const listEl = document.querySelector('.results-list').getBoundingClientRect();
     const last = [...document.querySelectorAll('.result-row')].at(-1);
-    const more = [...document.querySelectorAll('button')].find((b) => b.textContent === 'Load more');
-    return { lastBottom: last ? last.getBoundingClientRect().bottom : null, listBottom: listEl.bottom, more: more ? more.getBoundingClientRect().bottom : null, windowHeight: innerHeight };
+    return { lastBottom: last ? last.getBoundingClientRect().bottom : null, listBottom: listEl.bottom };
   });
   if (end.lastBottom !== null && end.lastBottom > end.listBottom + 1) problems.push(`last scene out of reach: ${JSON.stringify(end)}`);
-  if (end.more === null) problems.push('"Load more" is gone');
-  else if (end.more > end.windowHeight + 1) problems.push(`"Load more" is out of the window: ${JSON.stringify(end)}`);
 
   await context.close();
   return { name, problems };

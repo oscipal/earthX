@@ -198,14 +198,13 @@ describe('layersSignature', () => {
   const entries = [{ id: 'a', title: 'a', content: { kind: 'classes' as const, classes: CLASSES } }];
 
   it('changes when a layer is added, removed, hidden, shown or moved, or the entries change, not with the look', () => {
-    const base = layersSignature([one, two], 2, entries);
-    expect(layersSignature([one, two, layer('c', 'u')], 3, entries)).not.toBe(base);
-    expect(layersSignature([one], 1, entries)).not.toBe(base);
-    expect(layersSignature([one, { ...two, visible: false }], 2, entries)).not.toBe(base);
-    expect(layersSignature([two, one], 2, entries)).not.toBe(base);
-    expect(layersSignature([one, two], 1, entries)).not.toBe(base);
-    expect(layersSignature([one, two], 2, [])).not.toBe(base);
-    expect(layersSignature([{ ...one, overlays: [] }, two], 2, entries)).toBe(base);
+    const base = layersSignature([one, two], entries);
+    expect(layersSignature([one, two, layer('c', 'u')], entries)).not.toBe(base);
+    expect(layersSignature([one], entries)).not.toBe(base);
+    expect(layersSignature([one, { ...two, visible: false }], entries)).not.toBe(base);
+    expect(layersSignature([two, one], entries)).not.toBe(base);
+    expect(layersSignature([one, two], [])).not.toBe(base);
+    expect(layersSignature([{ ...one, overlays: [] }, two], entries)).toBe(base);
   });
 });
 

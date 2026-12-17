@@ -36,7 +36,7 @@ const click = (el: Element) => act(() => el.dispatchEvent(new MouseEvent('click'
 const retryButton = () => [...bar()!.querySelectorAll('button')].find((b) => b.textContent === 'Retry');
 
 function answer(value: InfoAnswer, retryAt: number | null = null) {
-  act(() => useAppStore.setState({ layers: [layer], resultsAt: 1, imageHit: { layerId: 'L1', name: 'Map rivers', entryId: 'rivers', place, answer: value, retryAt } }));
+  act(() => useAppStore.setState({ layers: [layer], imageHit: { layerId: 'L1', name: 'Map rivers', entryId: 'rivers', place, answer: value, retryAt } }));
 }
 const feature = (layerName: string | null, n: number, prefix = 'col') => ({ layer: layerName, rows: Array.from({ length: n }, (_, i) => ({ name: `${prefix}_${i + 1}`, value: `value ${i + 1}` })) });
 
@@ -55,7 +55,7 @@ afterEach(() => {
   container.remove();
   vi.unstubAllGlobals();
   vi.useRealTimers();
-  useAppStore.setState({ layers: [], resultsAt: 0, featureHit: null, imageHit: null, imageAsk: null });
+  useAppStore.setState({ layers: [], featureHit: null, imageHit: null, imageAsk: null });
 });
 
 describe('the attributes of a WMS in the settings bar', () => {
