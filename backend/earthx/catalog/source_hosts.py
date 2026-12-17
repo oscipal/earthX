@@ -81,7 +81,7 @@ _ACQUIRE = "SELECT public.earthx_source_acquire(%s, %s, %s, %s)"
 _RENEW = "SELECT public.earthx_source_renew(%s, %s, %s, %s)"
 _RELEASE = "SELECT public.earthx_source_release(%s, %s, %s)"
 _COUNT = "SELECT counted, opened FROM public.earthx_source_count(%s, %s, %s, %s, %s)"
-_ADMIT = "SELECT state, wait_s FROM public.earthx_source_admit(%s, %s, %s, %s)"
+_ADMIT = "SELECT state, wait_s FROM public.earthx_source_ask(%s, %s, %s, %s)"
 _MARK = "SELECT public.earthx_source_mark(%s, %s, %s)"
 _RUN_PAUSES = "SELECT count(*) FROM public.earthx_source_run WHERE run = %s AND state = 'pause'"
 

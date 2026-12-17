@@ -34,7 +34,7 @@ from earthx.gateway import (
 pytestmark = pytest.mark.anyio
 
 COUNT = "SELECT counted, opened FROM public.earthx_source_count(%s, %s, %s, %s, %s)"
-ADMIT = "SELECT state, wait_s FROM public.earthx_source_admit(%s, %s, %s, %s)"
+ADMIT = "SELECT state, wait_s FROM public.earthx_source_ask(%s, %s, %s, %s)"
 MARK = "SELECT public.earthx_source_mark(%s, %s, %s)"
 FIRST = address_key("93.184.216.34")
 SECOND = address_key("93.184.216.35")

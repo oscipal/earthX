@@ -33,8 +33,6 @@ def _forget_migrations(conn) -> None:
     conn.execute("DROP TABLE IF EXISTS earthx_migrations")
     for table in SHIPPED_TABLES:
         conn.execute(f"DROP TABLE IF EXISTS {table}")
-    # Functions outlive their tables; one that a later migration gave another shape (054) would refuse its first one.
-    conn.execute("DROP FUNCTION IF EXISTS public.earthx_source_admit(text, text, text, integer)")
 
 
 class TestDiscovery:

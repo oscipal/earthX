@@ -2,7 +2,7 @@
 -- 053 comes back, the marks and the state `resting` go (rows in that state go with it). Run by hand in one transaction,
 -- e.g. `psql -1 -f`; the runner never reads this folder.
 DROP FUNCTION public.earthx_source_mark(text, text, boolean);
-DROP FUNCTION public.earthx_source_admit(text, text, text, integer);
+DROP FUNCTION public.earthx_source_ask(text, text, text, integer);
 DELETE FROM public.earthx_source_run WHERE state = 'resting';
 ALTER TABLE public.earthx_source_run DROP CONSTRAINT earthx_source_run_state_check;
 ALTER TABLE public.earthx_source_run

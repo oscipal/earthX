@@ -172,7 +172,7 @@ net24:                  # V4
 
 | Schlüssel | Bedeutung | Funktion | geteilt mit M6-26 |
 |---|---|---|---|
-| `out:failed` | Fenster der Fehlversuche über die Ausgangsadresse, Pause des Schalters | `earthx_source_count`, `earthx_source_admit` (beide neu), `earthx_source_pause_left` (022) | ja (F5) |
+| `out:failed` | Fenster der Fehlversuche über die Ausgangsadresse, Pause des Schalters | `earthx_source_count`, `earthx_source_admit` (beide neu; ab 054 `earthx_source_ask`), `earthx_source_pause_left` (022) | ja (F5) |
 | `out:new` (PR 2) | Takt neuer Kontakte | `earthx_source_reserve` (022) | nein (Aufträge haben keine neuen Ziele) |
 | `net:<netz>` (PR 2) | Takt und Ruhe eines /24 | `earthx_source_reserve`, `earthx_source_count`, `earthx_source_pause_left` | nein |
 
@@ -182,7 +182,7 @@ net24:                  # V4
 - `earthx_source_run(run, entry, state, at)`: je Lauf die erreichten Adressen (`seen`) und die Pausen des Schalters, die er angetroffen hat (`pause`, Eintrag `pause:<Schlüssel>@<Beginn in ms>`). `earthx_source_admit(p_run, p_key, p_guard, p_pauses)`: bekannte Adresse → zugelassen; sonst merkt sie sich eine laufende Pause von `p_guard`, schließt den Lauf bei `p_pauses` angetroffenen Pausen, nennt während einer Pause die Wartezeit, und lässt sonst zu (Zeile `seen`). Zeilen älter als 3 Tage räumt sie weg. V3 (PR 2) ergänzt den Zustand `resting`.
 - Adressen stehen nur in Postgres, wie schon bei `addr:` (Takt je Adresse F5); nie im Log, im Bericht oder in einer Ausgabe.
 
-**Migration 054 `054_source_guard_run.sql`** (PR 2; 053 lag schon auf `main` und bleibt, #183): Zustand `resting` in `earthx_source_run`; `earthx_source_admit` antwortet nur noch (`known`, `resting`, `closed`, `wait` mit Sekunden, `new`) und markiert nichts; neu `earthx_source_mark(p_run, p_key, p_resting)` setzt `seen` oder `resting` (ein `resting` bleibt im Lauf) und räumt Zeilen älter als 3 Tage weg. So gilt eine Adresse erst als erreicht, wenn ihre Takte von V4 und V5 kamen. Mit `down/`.
+**Migration 054 `054_source_guard_run.sql`** (PR 2; 053 lag schon auf `main` und bleibt, #183): Zustand `resting` in `earthx_source_run`; `earthx_source_ask` ersetzt `earthx_source_admit` der 053, antwortet nur noch (`known`, `resting`, `closed`, `wait` mit Sekunden, `new`) und markiert nichts. Sie hat einen eigenen Namen, weil ihre Antwort eine andere Form hat: Viele Integrationstests löschen die Tabellen und spielen alle Migrationen neu ein, Funktionen bleiben dabei stehen, und 053 muss ihre `earthx_source_admit` dann wieder anlegen können (054 entfernt sie mit `IF EXISTS`); neu `earthx_source_mark(p_run, p_key, p_resting)` setzt `seen` oder `resting` (ein `resting` bleibt im Lauf) und räumt Zeilen älter als 3 Tage weg. So gilt eine Adresse erst als erreicht, wenn ihre Takte von V4 und V5 kamen. Mit `down/`.
 
 **Protokoll `GuardCoordinator`** (`gateway/guard.py`, erweitert `HostCoordinator`): `count(key, window_s, most, pause_s, member=None)`, `admit(key, guard, pauses)` mit der Antwort `Admission(state, wait_s)` und `mark(key, resting)`; die Takte und die Ruhe eines Netzes über `reserve` und `pause_left` der 022. `PostgresHostCoordinator(conn, run=…)` setzt sie mit den Funktionen der 053 um; den Lauf bekommt er von `source_gateway` (§2.9), ohne Lauf zieht er einen eigenen. Ohne `GuardLimits` kein Schutz (Tests, `api`, `tiler`); mit `GuardLimits`, aber einem Koordinator ohne `count` und `admit` startet `Gateway` nicht (`ValueError`), damit kein Schritt unbemerkt ohne Schutz läuft.
 
@@ -678,7 +678,8 @@ Nacheinander, nie zwei Läufe gleichzeitig; die volle Suite prüft die CI:
 | `pytest` über `backend/tests/earthx/api`, `…/readers`, `…/jobs` zusammen, nach dem Commit zur Fixture `jobs_database` | 4 829 passed, **kein Fehler beim Aufsetzen** (vorher 160 bis 189, §9a) |
 | `pytest backend/tests/earthx/gateway` (darin neu `test_guard_turns.py`: V3 bis V5, Reihenfolge, `gateway_first`, kein Log mit Adresse oder Netz) | 663 passed |
 | `pytest` über `backend/tests/earthx/discovery`, `backend/tests/catalog` (Koordinator, Lauf des Zyklus), `integration/test_link_checks.py`, `test_display_run*.py`, `test_migrations_stay_unchanged.py` | 6 225 passed; danach zwei Tests in `test_sources_stopped.py` angepasst (die Berichtszeile fragt Postgres vor dem Lauf), 62 passed |
-| `pytest backend/tests/integration/test_source_guard.py`, `test_migrations.py` (Postgres der Sitzung) | 41 passed. `test_migrations.py` räumt jetzt auch die Funktion `earthx_source_admit` der 053 weg, bevor es alle Migrationen neu anwendet: 054 gibt ihr eine andere Rückgabe, und Funktionen überleben das Löschen der Tabellen |
+| `pytest backend/tests/integration/test_source_guard.py`, `test_migrations.py` (Postgres der Sitzung) | 41 passed |
+| `pytest backend/tests/integration` ganz (nach Ottos Befund 17.12.: 114 Fehler beim Aufsetzen, weil zehn Testdateien Tabellen löschen und alle Migrationen neu einspielen und 053 die geänderte `earthx_source_admit` nicht ersetzen konnte; behoben mit dem eigenen Namen `earthx_source_ask` in 054) | siehe Nachtrag unten |
 | `pytest backend/tests/test_module_boundaries.py` | 49 passed |
 | `pytest` über die Tests, die Skripte, Compose, Container-Dateien, `docs/betrieb.md`, Pläne und Log lesen (`test_deploy_*`, `test_harvest_*`, `compose/`, `test_plans_layout`, `test_decision_log_format`, `test_local_check_script`) | 1 645 passed, 5 skipped (`sshd`, `shellcheck`, Docker fehlen; läuft als root), nicht von dieser Aufgabe |
 | `ruff check backend` | ohne Befund |
@@ -686,3 +687,12 @@ Nacheinander, nie zwei Läufe gleichzeitig; die volle Suite prüft die CI:
 | Rückweg der Migration: eigene Datenbank, 022, 053, 054, Aufrufe von `mark` und `admit`, dann `down/054_source_guard_run.sql`, danach 054 erneut | `earthx_source_mark` und Zeilen `resting` weg, `admit` wieder in der Form der 053, Eintrag 054 weg; erneutes Anwenden ohne Fehler |
 
 Kein Skript geändert: kein `shellcheck`. Docker und PowerShell 5.1 gibt es in der Sitzung nicht.
+
+**Nachtrag nach Ottos Befund (17.12.2026):** Ottos Lauf über `backend/tests/integration` ergab 1 672 passed und 114 Fehler beim Aufsetzen. Ursache: Zehn Testdateien (etwa `test_jobs_schema.py`, `test_stats_cache.py`, `test_overview_schema.py`) löschen die Tabellen aus `SHIPPED_TABLES` und spielen dann alle Migrationen neu ein. Die Funktionen bleiben dabei stehen, und 053 konnte die von 054 umgebaute `earthx_source_admit` nicht ersetzen. Die erste Behebung nur in `test_migrations.py` griff zu kurz. Jetzt hat die Funktion in 054 einen eigenen Namen (`earthx_source_ask`), und 054 entfernt die alte mit `IF EXISTS`. Damit ist die Änderung an `test_migrations.py` wieder zurückgenommen.
+
+| Lauf | Ergebnis |
+|---|---|
+| `pytest backend/tests/integration` ganz | 1 857 passed, 13 skipped, **0 Fehler** |
+| `pytest` über `backend/tests/catalog`, `test_migrations_stay_unchanged.py`, `test_guard_closed.py`, `test_source_guard_setup.py`, Plan- und Log-Tests | 4 093 passed |
+| eigene Datenbank: 022, 053, 054; Tabellen löschen, 022, 053, 054 erneut; `mark`; `down/054` | erneutes Einspielen ohne Fehler; danach nur `earthx_source_admit` der 053, keine Zeilen `resting`, kein Eintrag 054 |
+| `ruff check backend` | ohne Befund |

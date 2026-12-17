@@ -2,8 +2,9 @@
 -- 053 is applied wherever PR 1 ran, so it stays as it is (#183); this replaces its admission.
 --
 -- `earthx_source_run` learns the state `resting`: an address that gave no connection rests for the rest of the run
--- (V3). `earthx_source_admit` now only answers and marks nothing: `known`, `resting`, `closed`, `wait` (with the seconds
--- left of the guard's pause) or `new`. A new address is marked by `earthx_source_mark` once the turns of its network
+-- (V3). `earthx_source_ask` replaces `earthx_source_admit` of 053 and only answers, marking nothing: `known`, `resting`,
+-- `closed`, `wait` (with the seconds left of the guard's pause) or `new`. It has a name of its own because its answer has
+-- another shape: 053 run again after this one (a fresh schema next to the functions) must still create its function. A new address is marked by `earthx_source_mark` once the turns of its network
 -- (V4) and of all new addresses (V5) came, so that one that waited in vain is not taken as reached. The turns themselves
 -- are `earthx_source_reserve` of 022 under the keys `net:<network>` and `out:new`; the resting of a network is a pause
 -- of its row, set by `earthx_source_count` of 053 with one member per address.
@@ -11,11 +12,11 @@ ALTER TABLE public.earthx_source_run DROP CONSTRAINT earthx_source_run_state_che
 ALTER TABLE public.earthx_source_run
     ADD CONSTRAINT earthx_source_run_state_check CHECK (state IN ('seen', 'resting', 'pause'));
 
-DROP FUNCTION public.earthx_source_admit(text, text, text, integer);
+DROP FUNCTION IF EXISTS public.earthx_source_admit(text, text, text, integer);
 
 -- What run `p_run` says to an attempt at the address `p_key`. A pause of the guard `p_guard` that runs is noted for
 -- the run; once the run met `p_pauses` of them it takes no new address (`closed`).
-CREATE OR REPLACE FUNCTION public.earthx_source_admit(p_run text, p_key text, p_guard text, p_pauses integer)
+CREATE OR REPLACE FUNCTION public.earthx_source_ask(p_run text, p_key text, p_guard text, p_pauses integer)
 RETURNS TABLE (state text, wait_s float8) LANGUAGE plpgsql AS $$
 DECLARE
     known   text;
