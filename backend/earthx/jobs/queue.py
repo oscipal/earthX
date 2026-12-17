@@ -64,8 +64,13 @@ CACHE_MIN_REMAINING = timedelta(hours=24)
 RETRYABLE = frozenset({"source_timeout", "source_5xx", "lease_lost"})
 
 # The wall clock of the attempt that ends, added to the run's slot seconds (M6-17b §4.3): at every end of an attempt,
-# whether it succeeded, failed, goes back to the queue or was cancelled.
-SLOT_SQL = "slot_seconds = slot_seconds + greatest(0, ceil(extract(epoch FROM clock_timestamp() - started_at)))::integer"
+# whether it succeeded, failed, goes back to the queue or was cancelled. At most `max_seconds`: the limit is kept on the
+# monotonic clock of the supervisor, and a wall clock that jumped (the machine slept, the VM stood still) says more than
+# the run could have used (M6-36; a local run showed a wall clock of 13 192 s against a limit of 600 s).
+SLOT_SQL = (
+    "slot_seconds = slot_seconds"
+    " + least(max_seconds, greatest(0, ceil(extract(epoch FROM clock_timestamp() - started_at))))::integer"
+)
 
 # Statement 1 takes the lock and nothing else. Statement 2 counts and picks. They must
 # be two statements: in READ COMMITTED a statement's snapshot is taken when it starts,

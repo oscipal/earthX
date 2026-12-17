@@ -10,7 +10,7 @@ import pytest
 from earthx.jobs import bundles, limits, owners, permalinks
 from earthx.jobs.cleanup import cleanup
 from earthx.jobs.limits import LimitReached
-from earthx.jobs.queue import claim, finish_cancelled, finish_failed, finish_successful
+from earthx.jobs.queue import claim, finish_cancelled, finish_failed, finish_successful, release, requeue_expired
 from earthx.jobs.submit import dismiss, job_status, restore, submit
 from tests.earthx.jobs.support import add_run, make_recipe, run_row, status_of
 
@@ -76,8 +76,8 @@ class TestOneRunAtATime:
 
 
 class TestSlotSeconds:
-    def _started(self, db: psycopg.Connection, ago: int):
-        owned(db, ALICE)
+    def _started(self, db: psycopg.Connection, ago: int, **kwargs):
+        owned(db, ALICE, **kwargs)
         attempt = pick(db)
         db.execute(
             "UPDATE public.earthx_run SET started_at = clock_timestamp() - make_interval(secs => %s) WHERE run_id = %s",
@@ -106,6 +106,84 @@ class TestSlotSeconds:
         db.execute("UPDATE public.earthx_job SET dismissed = true WHERE run_id = %s", (attempt.run_id,))
         assert finish_cancelled(db, attempt.run_id, attempt.attempt) == "dismissed"
         assert 40 <= run_row(db, attempt.run_id, "slot_seconds")[0] <= 42
+
+
+class TestSlotSecondsAreCappedByTheLimit:
+    """M6-36: the wall clock of an attempt that slept 3.5 h counts as the run's limit at most, whatever way it ends.
+
+    The limit is kept on the monotonic clock of the supervisor, which stands still while the machine sleeps; the
+    database's wall clock does not (a local run showed a wall clock of 13 192 s against a limit of 600 s).
+    """
+
+    SLEPT = 13_192
+
+    def _slept(self, db: psycopg.Connection, *, max_seconds: int = 600, owner: str | None = ALICE):
+        owned(db, owner, max_seconds=max_seconds)
+        attempt = pick(db)
+        db.execute(
+            "UPDATE public.earthx_run SET started_at = clock_timestamp() - make_interval(secs => %s) WHERE run_id = %s",
+            (self.SLEPT, attempt.run_id),
+        )
+        return attempt
+
+    def _ends(self, db: psycopg.Connection, how: str, attempt) -> None:
+        run_id, number = attempt.run_id, attempt.attempt
+        if how == "successful":
+            assert finish_successful(db, run_id, number, "R" * 22, {"bytes": 1})
+        elif how == "failed":
+            assert finish_failed(db, run_id, number, "unknown") == "failed"
+        elif how == "retried":
+            assert finish_failed(db, run_id, number, "source_timeout", backoff_seconds=0.0) == "accepted"
+        elif how == "released":
+            assert release(db, run_id, number) == "accepted"
+        elif how == "swept":
+            db.execute("UPDATE public.earthx_run SET lease_until = clock_timestamp() - interval '1 second'")
+            assert requeue_expired(db, backoff_seconds=0.0) == 1
+        else:
+            db.execute("UPDATE public.earthx_job SET dismissed = true WHERE run_id = %s", (run_id,))
+            assert finish_cancelled(db, run_id, number) == "dismissed"
+
+    @pytest.mark.parametrize("how", ["successful", "failed", "retried", "released", "swept", "cancelled"])
+    def test_an_attempt_costs_at_most_its_limit(self, db: psycopg.Connection, how: str) -> None:
+        attempt = self._slept(db)
+        self._ends(db, how, attempt)
+        assert run_row(db, attempt.run_id, "slot_seconds") == (600,)
+
+    def test_the_limit_of_the_run_is_the_cap_not_a_fixed_number(self, db: psycopg.Connection) -> None:
+        attempt = self._slept(db, max_seconds=90)
+        self._ends(db, "failed", attempt)
+        assert run_row(db, attempt.run_id, "slot_seconds") == (90,)
+
+    def test_a_run_of_nobody_is_capped_too(self, db: psycopg.Connection) -> None:
+        attempt = self._slept(db, owner=None)
+        self._ends(db, "failed", attempt)
+        assert run_row(db, attempt.run_id, "slot_seconds", "owner") == (600, None)
+
+    def test_each_attempt_is_capped_on_its_own(self, db: psycopg.Connection) -> None:
+        first = self._slept(db)
+        self._ends(db, "retried", first)
+        second = pick(db)
+        db.execute(
+            "UPDATE public.earthx_run SET started_at = clock_timestamp() - make_interval(secs => %s) WHERE run_id = %s",
+            (self.SLEPT, second.run_id),
+        )
+        self._ends(db, "failed", second)
+        assert run_row(db, first.run_id, "slot_seconds") == (1200,)
+
+    def test_a_run_that_slept_costs_the_account_its_limit_and_not_the_whole_day(self, db: psycopg.Connection) -> None:
+        attempt = self._slept(db)
+        self._ends(db, "failed", attempt)
+        assert limits.usage(db, ALICE).slot_seconds_today == 600
+
+    def test_an_attempt_under_its_limit_counts_what_it_took(self, db: psycopg.Connection) -> None:
+        owned(db, ALICE)
+        attempt = pick(db)
+        db.execute(
+            "UPDATE public.earthx_run SET started_at = clock_timestamp() - interval '599 seconds' WHERE run_id = %s",
+            (attempt.run_id,),
+        )
+        self._ends(db, "failed", attempt)
+        assert 599 <= run_row(db, attempt.run_id, "slot_seconds")[0] <= 600
 
 
 # --- placing an order -------------------------------------------------------------------------------------------
