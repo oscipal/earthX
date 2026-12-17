@@ -54,7 +54,7 @@ from earthx.catalog.registry import ConfigError
 from earthx.catalog.sources import SourceConfig, SourceProtocol, read_sources
 from earthx.discovery.harvest import source_policy
 from earthx.discovery.links import is_start_page, url_parts
-from earthx.discovery.source_gateway import open_source_gateway, stoppable
+from earthx.discovery.source_gateway import guard_line, guard_pauses, open_source_gateway, stoppable
 from earthx.gateway import (
     AddressBusy,
     AddressRejected,
@@ -852,6 +852,10 @@ class LinkRun:
     busy: int = 0
     #: Links of a new address after the guard of the run closed (M6-30 V2): not kept either, for the same reason.
     closed: int = 0
+    #: Links of a new address in a network that rested (M6-30 V4): not kept either.
+    nets: int = 0
+    #: Pauses of the guard the run met, and of them during this step (M6-30 §2.10); ``None`` where not counted.
+    guard: tuple[int, int] | None = None
 
 
 def run_linkcheck(
@@ -880,9 +884,11 @@ def run_linkcheck(
     )
     run.busy = sum(1 for r in run.results if r.reason == "address_busy")
     run.closed = sum(1 for r in run.results if r.reason == "guard_closed")
+    run.nets = sum(1 for r in run.results if r.reason == "net_resting")
     # No answer of the link and none of its host: a kept result would hide a published entry when a shared address
-    # pauses and no host reaches the count of the guard (Takt je Adresse F20), or when the guard of the run closed.
-    run.results = [r for r in run.results if r.reason not in ("address_busy", "guard_closed")]
+    # pauses and no host reaches the count of the guard (Takt je Adresse F20), or when the guard of the run closed or a
+    # network rested (M6-30 V2, V4).
+    run.results = [r for r in run.results if r.reason not in ("address_busy", "guard_closed", "net_resting")]
     for result in run.results:
         if result.reason in ("no_safe_check", "form_unconfirmed") and (matched := link_form(rules, result.url)):
             run.forms[(matched[0].link, result.reason)] += 1
@@ -897,10 +903,13 @@ def run_linkcheck(
 
 
 def _unsent(run: LinkRun) -> str:
-    """What of the rest was never sent: no place at a shared address, or the guard of the run closed (M6-30 V2)."""
+    """What of the rest was never sent: no place at a shared address, the guard of the run closed or the network
+    rested (M6-30 V2, V4)."""
     parts = [f"{run.busy} ohne Platz an einer geteilten Adresse"] if run.busy else []
     if run.closed:
         parts.append(f"{run.closed} nach dem Schutz des Laufs (guard_closed)")
+    if run.nets:
+        parts.append(f"{run.nets} in einem ruhenden Netz (net_resting)")
     return f" (davon {', '.join(parts)})" if parts else ""
 
 
@@ -918,6 +927,7 @@ def summary_text(run: LinkRun, hosts: Mapping[str, HostLimit], *, top: int = 20)
         f"  {'würde verbergen' if run.dry_run else 'verborgen'} {run.applied.hidden},"
         f" {'würde zurückholen' if run.dry_run else 'zurückgeholt'} {run.applied.restored},"
         f" mit einer Freigabe sichtbar {run.applied.publishable}",
+        *guard_line(run.guard),
         "  Fällig je Host (Links × Abstand, ohne Crawl-delay; Katalogseiten mit Prüfung über die API brauchen eine"
         f" Anfrage je {API_BATCH}):",
     ]
@@ -961,6 +971,8 @@ def run_numbers(run: LinkRun, hosts: Mapping[str, HostLimit], *, top: int = 30) 
         "checked": len(run.results),
         "address_busy": run.busy,
         "guard_closed": run.closed,
+        "net_resting": run.nets,
+        "guard_pauses": None if run.guard is None else {"run": run.guard[0], "step": run.guard[1]},
         "outcomes": dict(Counter(r.outcome for r in run.results)),
         "reasons": dict(Counter(r.reason for r in run.results if r.outcome != "passed")),
         "applied": {"hidden": run.applied.hidden, "restored": run.applied.restored,
@@ -1002,9 +1014,12 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     try:
         with psycopg.connect(autocommit=True) as conn:
+            before = guard_pauses(conn)
             run = run_linkcheck(
                 conn, rules=rules, hosts=hosts, dry_run=args.dry_run, minutes=args.minutes, sources=sources
             )
+            after = guard_pauses(conn)
+            run.guard = (after, after - before)
     except psycopg.Error as error:
         # Only the kind: the text of a database error can quote a row of foreign content.
         print(f"linkcheck failed: database error {type(error).__name__}", file=sys.stderr)

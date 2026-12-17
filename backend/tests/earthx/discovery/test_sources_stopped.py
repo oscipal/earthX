@@ -782,6 +782,9 @@ def test_each_command_ends_with_76_when_the_stop_ends_its_run(
     }
     attribute, replacement, argv = patches[name]
     monkeypatch.setattr(module, attribute, replacement)
+    if hasattr(module, "guard_pauses"):
+        # The line on the guard in the report (M6-30 §2.10) asks the database before the run.
+        monkeypatch.setattr(module, "guard_pauses", lambda conn: 0)
     assert module.main(argv) == EXIT_STOPPED
     assert capsys.readouterr().err.endswith(STOPPED_LINE + "\n")
 

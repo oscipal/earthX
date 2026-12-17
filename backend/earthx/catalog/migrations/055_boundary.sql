@@ -14,7 +14,7 @@
 -- label (plan §4.2): the table check matches keys here without the object store, the search sets the area of a block
 -- from them. No geometry lies in Postgres.
 --
--- Additive: nothing of an earlier migration changes. The way back is `down/054_boundary.sql`.
+-- Additive: nothing of an earlier migration changes. The way back is `down/055_boundary.sql`.
 CREATE TABLE public.earthx_boundary_set (
     set_id             text             COLLATE "C" NOT NULL CHECK (set_id ~ '^[a-z]{2}-[a-z_]{2,32}$'),
     stand              date             NOT NULL,

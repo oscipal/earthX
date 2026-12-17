@@ -1,4 +1,4 @@
-"""T-C: the boundary sets in Postgres (migration ``054``; A21a, docs/plans/anzeige/a21-statistik-auf-der-karte.md §4.2).
+"""T-C: the boundary sets in Postgres (migration ``055``; A21a, docs/plans/anzeige/a21-statistik-auf-der-karte.md §4.2).
 
 Invented rows under ``example.org`` with keys of a state that does not exist (``099``), on the rolled-back connections
 of the tests. The stand 31.12.1950 is in no ``boundaries.yaml``: ``catalog-load`` of another test leaves its own rows
@@ -135,9 +135,9 @@ _SHAPE = """
 
 def test_the_migration_goes_back_and_forth(conn: psycopg.Connection) -> None:
     shape = conn.execute(_SHAPE).fetchone()
-    conn.execute((MIGRATIONS_DIR / "down" / "054_boundary.sql").read_text(encoding="utf-8"))
+    conn.execute((MIGRATIONS_DIR / "down" / "055_boundary.sql").read_text(encoding="utf-8"))
     assert conn.execute("SELECT to_regclass('public.earthx_boundary_set')").fetchone()[0] is None
     assert conn.execute("SELECT to_regclass('public.earthx_boundary_key')").fetchone()[0] is None
-    assert conn.execute("SELECT 1 FROM public.earthx_migrations WHERE version = '054'").fetchone() is None
-    assert apply_migrations(conn) == ("054",)
+    assert conn.execute("SELECT 1 FROM public.earthx_migrations WHERE version = '055'").fetchone() is None
+    assert apply_migrations(conn) == ("055",)
     assert conn.execute(_SHAPE).fetchone() == shape
