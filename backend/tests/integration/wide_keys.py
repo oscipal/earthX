@@ -13,6 +13,9 @@ import psycopg
 __all__ = ["WIDE_KEYS", "widen"]
 
 WIDE_KEYS = """
+DROP TRIGGER earthx_display_check_art ON public.earthx_display_check;
+DROP FUNCTION public.earthx_display_check_art();
+
 ALTER TABLE public.earthx_display_raster DROP CONSTRAINT earthx_display_raster_dataset_id_fkey;
 
 ALTER TABLE public.earthx_listed_display DROP CONSTRAINT earthx_listed_display_pkey;
