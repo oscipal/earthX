@@ -76,6 +76,7 @@ def catalog(tmp_path: Path) -> Path:
     for name in ("retired.yaml", "hosts.yaml", "providers.yaml", "categories.yaml"):
         shutil.copy(CATALOG_DIR / name, copy / name)
     shutil.copytree(CATALOG_DIR / "sources", copy / "sources")
+    shutil.copy(CATALOG_DIR / "boundaries.yaml", copy / "boundaries.yaml")
     return copy
 
 

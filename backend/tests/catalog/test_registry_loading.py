@@ -67,6 +67,7 @@ def catalog(tmp_path: Path) -> Path:
     shutil.copy(CATALOG_DIR / "providers.yaml", copy / "providers.yaml")
     shutil.copy(CATALOG_DIR / "categories.yaml", copy / "categories.yaml")
     shutil.copytree(CATALOG_DIR / "sources", copy / "sources")
+    shutil.copy(CATALOG_DIR / "boundaries.yaml", copy / "boundaries.yaml")
     return copy
 
 

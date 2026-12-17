@@ -7,14 +7,17 @@ copy under ``tmp_path``. What becomes SQL in the worker (layer, fields, filter) 
 from __future__ import annotations
 
 import copy
+import shutil
 from pathlib import Path
 
 import pytest
 import yaml
 
-from earthx.catalog.boundaries import BOUNDARIES_FILE, load_boundaries, normal_key, read_boundaries
+from earthx.catalog.boundaries import BOUNDARIES_FILE, boundary_hosts, load_boundaries, normal_key, read_boundaries
+from earthx.catalog.datasets import CATALOG_DIR, read_registry, registry
 from earthx.catalog.entry_files import EntryFileError
 from earthx.catalog.licences import load_licences
+from earthx.catalog.registry import ConfigError
 from earthx.catalog.sources import read_sources
 
 TERMS = load_licences(read_sources()).terms
@@ -70,7 +73,13 @@ def test_the_file_of_the_registry_loads() -> None:
     assert vg250.licence == "dl-de-by-2.0" and vg250.key_form == "ars"
     assert all(level.where == {"GF": 4} for level in vg250.levels)
     assert {stand.stand for stand in vg250.stands} == {"2025-12-31"}
+    assert vg250.stands[0].sha256 is not None
+    # F16 = 1 with the hint of F22: the tiles are filtered and simplified.
+    assert vg250.attribution_for("2025-12-31").startswith("© BKG (2025) dl-de/by-2-0 (Daten verändert), Datenquellen: ")
+    assert dict(vg250.attribution_links) == {"BKG": "https://www.bkg.bund.de",
+                                             "dl-de/by-2-0": "https://www.govdata.de/dl-de/by-2-0"}
     assert by_id["ch-swissboundaries3d"].key_form == "bfs"
+    assert dict(by_id["ch-swissboundaries3d"].attribution_links) == {}
     assert BOUNDARIES_FILE.name == "boundaries.yaml"
 
 
@@ -79,6 +88,15 @@ def test_a_source_reads_with_its_stands_in_order(tmp_path: Path) -> None:
     assert [stand.stand for stand in source.stands] == ["2022-12-31", "2025-12-31"]
     assert source.stands[0].sha256 == "a" * 64 and source.stands[1].sha256 is None
     assert source.attribution_for("2022-12-31") == "© GeoBasis-DE / BKG (2022) dl-de/by-2-0"
+    assert dict(source.attribution_links) == {}
+
+
+def test_the_words_of_the_attribution_carry_their_links(tmp_path: Path) -> None:
+    links = {"BKG": "https://www.bkg.bund.de", "dl-de/by-2-0": "https://www.govdata.de/dl-de/by-2-0"}
+    (source,) = read_boundaries(_write(tmp_path, _changed((*_SOURCE, "attribution_links"), links)), TERMS)
+    assert dict(source.attribution_links) == links
+    with pytest.raises(TypeError):
+        source.attribution_links["BKG"] = "https://example.org"  # type: ignore[index]
 
 
 def test_an_unquoted_date_is_a_stand_too(tmp_path: Path) -> None:
@@ -103,6 +121,14 @@ def test_an_unquoted_date_is_a_stand_too(tmp_path: Path) -> None:
         ((*_SOURCE, "attribution"), "", "attribution"),
         ((*_SOURCE, "attribution"), "© BKG ({publisher})", "attribution"),
         ((*_SOURCE, "name"), " ", "name"),
+        ((*_SOURCE, "attribution_links"), ["BKG"], "attribution_links"),
+        ((*_SOURCE, "attribution_links"), None, "attribution_links"),
+        ((*_SOURCE, "attribution_links"), {"GovData": "https://www.govdata.de"}, "attribution_links"),
+        ((*_SOURCE, "attribution_links"), {"": "https://www.bkg.bund.de"}, "attribution_links"),
+        ((*_SOURCE, "attribution_links"), {"BKG": "http://www.bkg.bund.de"}, "attribution_links.BKG"),
+        ((*_SOURCE, "attribution_links"), {"BKG": "javascript:alert(1)"}, "attribution_links.BKG"),
+        ((*_SOURCE, "attribution_links"), {"BKG": "https://user@www.bkg.bund.de"}, "attribution_links.BKG"),
+        ((*_SOURCE, "attribution_links"), {"BKG": 7}, "attribution_links.BKG"),
         ((*_SOURCE, "levels"), {}, "levels"),
         ((*_SOURCE, "levels", "canton"), VALID["sources"]["de-vg250"]["levels"]["district"], "a level of DE"),
         ((*_SOURCE, "stands"), [], "stands"),
@@ -193,3 +219,33 @@ def test_a_raw_key_becomes_the_key_of_the_plan_or_nothing(form: str, raw: str, k
 def test_an_unknown_key_form_is_a_programming_error() -> None:
     with pytest.raises(ValueError, match="key form"):
         normal_key("plz", "80331")
+
+
+def test_the_hosts_of_the_stands_are_those_hosts_yaml_must_name(tmp_path: Path) -> None:
+    data = copy.deepcopy(VALID)
+    data["sources"]["de-vg250"]["stands"]["2018-12-31"] = {"url": "https://Other.Example.org:443/x.zip"}
+    assert boundary_hosts(_write(tmp_path, data)) == {"data.example.org", "other.example.org"}
+    assert boundary_hosts(BOUNDARIES_FILE) <= set(registry().host_limits)
+    assert boundary_hosts(tmp_path / "none.yaml") == frozenset()
+
+
+@pytest.mark.parametrize(
+    "stands",
+    [{"x": {"url": "http://plain.example.org/x.zip"}}, {"x": {"url": "https://user@data.example.org/x"}},
+     {"x": {"url": 7}}, {"x": "https://data.example.org/x"}, ["https://data.example.org/x"]],
+)
+def test_an_address_that_is_no_https_names_no_host(tmp_path: Path, stands: object) -> None:
+    data = copy.deepcopy(VALID)
+    data["sources"]["de-vg250"]["stands"] = stands
+    assert boundary_hosts(_write(tmp_path, data)) == frozenset()
+
+
+def test_a_host_without_limits_stops_the_registry(tmp_path: Path) -> None:
+    """Read with the registry: a stand on a host hosts.yaml does not name fails in CI and in catalog-load."""
+    catalog = tmp_path / "catalog"
+    shutil.copytree(CATALOG_DIR, catalog)
+    text = (catalog / "boundaries.yaml").read_text(encoding="utf-8")
+    (catalog / "boundaries.yaml").write_text(text.replace("daten.gdz.bkg.bund.de", "data.example.org"),
+                                             encoding="utf-8")
+    with pytest.raises(ConfigError, match="no limits for data.example.org"):
+        read_registry(catalog)

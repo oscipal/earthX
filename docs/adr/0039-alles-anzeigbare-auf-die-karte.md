@@ -962,7 +962,9 @@ Grundlage: `plans/anzeige/a21-statistik-auf-der-karte.md` (fest, Otto 16.12.2026
 - **Grenzsätze:** je Land, Ebene und Stand in `backend/catalog/boundaries.yaml` (Entscheidung in Git, Datei über
   `gateway` mit SHA-256), gebaut im Worker zu PMTiles und `keys.json` unter `reference/boundaries/<satz>/<stand>/`,
   ohne Frist; Schlüssel und Namen zusätzlich in `earthx_boundary_key` (Migration 055). Keine Geometrie in Postgres
-  (V-c in §5.1 bleibt verworfen).
+  (V-c in §5.1 bleibt verworfen). `catalog-load` schreibt die Sätze aus der Datei, die Hülle
+  `python -m earthx.jobs.boundaries` baut sie, die Karte liest Kacheln über
+  `GET /boundaries/<satz>/<stand>/{z}/{x}/{y}.mvt` nur von gebauten Sätzen (A21a PR 2).
 - **Lizenz:** wie §7, dazu die Lizenz des Grenzsatzes (K1/K2 nach Ottos Einstufung). K5 hat keine Tabellen-Karte: Die
   eingefärbte Karte ist ein eigenes Bild, keine unveränderte Darstellung (Plan §7).
 - **Daten vor Bild (§3):** Hat ein Eintrag einen Tabellen-Block und ein Kartenbild, zeigt er die Tabelle (Plan §8.5).

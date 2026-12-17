@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 
+from earthx.catalog.boundaries import boundary_hosts
 from earthx.catalog.datasets import CATALOG_DIR, read_registry
 from earthx.catalog.entry_files import EntryFileError
 from earthx.catalog.hosts import HostLimit, load_host_limits
@@ -40,13 +41,14 @@ def catalog(tmp_path: Path) -> Path:
     for name in ("retired.yaml", "categories.yaml", "hosts.yaml", "providers.yaml"):
         shutil.copy(CATALOG_DIR / name, copy / name)
     shutil.copytree(CATALOG_DIR / "sources", copy / "sources")
+    shutil.copy(CATALOG_DIR / "boundaries.yaml", copy / "boundaries.yaml")
     return copy
 
 
 class TestTheReleasedFile:
     def test_every_host_of_the_registry_and_the_seed_has_limits_and_no_more(self) -> None:
         loaded = read_registry()
-        seed = {source.host for source in read_sources(CATALOG_DIR / "sources").values()}
+        seed = {source.host for source in read_sources(CATALOG_DIR / "sources").values()} | boundary_hosts()
         assert set(loaded.host_limits) == {host for entry in loaded for host in source_hosts(entry)} | seed
 
     def test_a_source_whose_host_has_no_limits_is_an_error(self, catalog: Path) -> None:

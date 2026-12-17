@@ -6,7 +6,8 @@ Runs the migrations this package owns, checks that pgstac matches the pin, write
 every registry entry as a collection, removes the federated collections the registry
 no longer lists, removes the pyramid rows of prototype sources the registry does not carry (adr/0024 R6; the worker
 deletes their objects), brings the index of the dataset search in line (M5-22b), writes the region outlines and the
-hand entries of ``listed/`` into the table of listed entries and applies ``blocked.yaml`` to it (M5-40), publishes
+hand entries of ``listed/`` into the table of listed entries and applies ``blocked.yaml`` to it (M5-40), copies the
+boundary sets of ``boundaries.yaml`` into ``earthx_boundary_set`` for the worker's build (A21a), publishes
 the stacks of the approved files under ``approvals/`` and hides again what a revoked one published (M5-20), sets the
 display tier and state of every display block from the licences and ``display_rules.yaml`` (adr/0039 A1), makes the
 stacks of the approved files under ``approvals/display/`` visible and hides blocks whose licence or publisher changed
@@ -33,6 +34,8 @@ from contextlib import contextmanager
 import psycopg
 
 from earthx.catalog.approvals import load_approvals, publish
+from earthx.catalog.boundaries import load_boundaries
+from earthx.catalog.boundary_store import write_boundary_sets
 from earthx.catalog.datasets import registry
 from earthx.catalog.display import read_display_rules
 from earthx.catalog.display_approvals import read_display_approvals
@@ -93,6 +96,7 @@ def main() -> int:
             sources = read_sources()
             # Checked like every file of the image, though only the report of the harvest reads them (adr/0033 §6.2).
             licences = load_licences(sources)
+            boundaries = load_boundaries(licences.terms)
             display_rules = read_display_rules()
             approvals = load_approvals()
             display_approvals = read_display_approvals()
@@ -121,6 +125,9 @@ def main() -> int:
             with step("municipalities"):
                 # After the regions: a municipality refers to its canton.
                 municipalities_changed = write_municipalities(conn, municipalities)
+            with step("boundary sets"):
+                # The copy of boundaries.yaml the worker builds from (A21a); a changed file is built again.
+                boundary_sets = write_boundary_sets(conn, boundaries)
             with step("hand entries and blocklist"):
                 # First the rows a full entry took over: a hand entry that went full leaves listed/ in the same
                 # commit, and its row is then superseded, not a tombstone (adr/0033 §11).
@@ -178,6 +185,10 @@ def main() -> int:
         print(f"embeddings written: {embedded.written} of {embedded.missing} in {embedding_seconds:.1f} s ({rate:.0f}/s)")
     print(f"region rows changed: {regions_changed}")
     print(f"municipality rows changed: {municipalities_changed}")
+    print(
+        f"boundary sets new: {boundary_sets.inserted}, updated: {boundary_sets.updated}, "
+        f"to build again: {boundary_sets.rebuilt}, removed: {boundary_sets.removed}"
+    )
     print(f"listed hand entries written: {', '.join(listed) if listed else 'none'}")
     print(f"listed hand entries left out as blocked: {', '.join(blocked_hand) if blocked_hand else 'none'}")
     print(f"listed entries superseded by a full entry: {', '.join(superseded) if superseded else 'none'}")

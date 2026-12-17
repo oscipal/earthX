@@ -10,7 +10,8 @@ the file (through ``gateway``, as the vector import does). What it leaves per se
 * ``keys.json`` — per key its name, its area in km² (EPSG:3035, before any simplification), its extent and a point for a
   label, sorted by key;
 
-and ``result.json`` with the SHA-256 and size of the file and per set the numbers and the outcome of the check of §4.3:
+and ``result.json`` with the SHA-256 and size of the file, the memory peak of the tools (``peak_mb``, per set and the
+largest of them for the import) and per set the numbers and the outcome of the check of §4.3:
 as many areas as the layer of the source holds, every tile decodable, the sum of the areas within
 :data:`AREA_TOLERANCE` of the country's area. A layer without a field the set names fails as ``field_missing``, a part
 without a usable geometry as ``geometry_invalid``. Known limit: the count and the areas are taken from the parts before
@@ -39,12 +40,12 @@ import re
 import time
 import zipfile
 import zlib
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from earthx.catalog.boundaries import IDENTIFIER, KEY_FORMS, MEMBER, normal_key
+from earthx.catalog.boundaries import IDENTIFIER, KEY_FORMS, MEMBER, BoundarySource, normal_key
 from earthx.processing.vector_import import (
     ImportFailed,
     Tools,
@@ -64,6 +65,7 @@ __all__ = [
     "RESULT_NAME",
     "TILES_NAME",
     "BoundaryLimits",
+    "registry_job",
     "run_boundary_import",
 ]
 
@@ -347,6 +349,30 @@ def _one_set(runner: _Runner, tools: Tools, workdir: Path, spec: Mapping[str, An
     }
 
 
+def registry_job(
+    source_id: str, stand: str, sources: Sequence[BoundarySource] | None = None
+) -> tuple[dict[str, Any], str]:
+    """``job.json`` for one stand of ``boundaries.yaml`` (or of ``sources``) with every level of its source, and the
+    host of its file: the trial run of the worker, which reads no table (``earthx.jobs.boundaries --trial``).
+    ``KeyError`` for a source or stand the file does not name."""
+    if sources is None:
+        # Only the trial reads the files of the registry; a build takes its sets from the table.
+        from earthx.catalog.boundaries import load_boundaries
+        from earthx.catalog.licences import load_licences
+        from earthx.catalog.sources import read_sources
+
+        sources = load_boundaries(load_licences(read_sources()).terms)
+    source = next((item for item in sources if item.source_id == source_id), None)
+    found = next((item for item in source.stands if item.stand == stand), None) if source else None
+    if source is None or found is None:
+        raise KeyError("no such source and stand in boundaries.yaml")
+    sets = [{"set": source.set_id(level), "layer": level.layer, "key_field": level.key_field,
+             "name_field": level.name_field, "key_form": source.key_form, "where": dict(level.where),
+             "area_km2": level.area_km2}
+            for level in source.levels]
+    return {"source": found.url, "sha256": found.sha256, "member": found.member, "sets": sets}, found.host
+
+
 def _checked_job(path: Path) -> dict[str, Any]:
     """``job.json``, all of it checked before anything is fetched: what becomes SQL, a path or the check of a set has
     the form the loader gave it (:mod:`earthx.catalog.boundaries`); anything else is ``config_invalid``."""
@@ -412,19 +438,24 @@ def run_boundary_import(
     beat(0.0)
 
     results: dict[str, Any] = {}
+    peak_bytes = 0
     for spec in sets:
+        # The peak of the tools of this set; the peak of the import is the largest of them.
+        runner.peak_bytes = 0
         try:
             results[str(spec["set"])] = _one_set(runner, tools, workdir, spec, limits)
         except _SetFailed as failed:
             results[str(spec["set"])] = {"outcome": "failed", "check_reason": failed.code}
-        beat(runner.peak_bytes / 1024**2)
+        results[str(spec["set"])]["peak_mb"] = round(runner.peak_bytes / 1024**2, 1)
+        peak_bytes = max(peak_bytes, runner.peak_bytes)
+        beat(peak_bytes / 1024**2)
     (workdir / "source.gpkg").unlink(missing_ok=True)
     result = {
         "sha256": digest,
         "pinned": expected is None,
         "source_bytes": source_bytes,
         "sets": results,
-        "peak_mb": round(runner.peak_bytes / 1024**2, 1),
+        "peak_mb": round(peak_bytes / 1024**2, 1),
     }
     (workdir / RESULT_NAME).write_text(json.dumps(result), encoding="utf-8")
     return result

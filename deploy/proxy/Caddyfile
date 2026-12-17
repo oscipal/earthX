@@ -26,6 +26,7 @@
 		request>uri regexp `(/listed/)/*[^/]+(/map)(?:/[^/]*){0,3}` `${1}{listedID}${2}/{z}/{x}/{y}`
 		request>uri regexp `(/listed/)/*[^/]+(/style)` `${1}{listedID}${2}`
 		request>uri regexp `(/listed/)/*[^/]+(/vector)(?:/[^/]*){0,3}` `${1}{listedID}${2}/{z}/{x}/{y}.mvt`
+		request>uri regexp `(/boundaries/+[^/]+/+[^/]+)(?:/[^/]*){0,3}` `${1}/{z}/{x}/{y}.mvt`
 		request>uri regexp `(/processing/permalinks/)/*[^/]+` `${1}{permalinkID}`
 		request>uri regexp `(/processing/bundles/)/*[^/]+` `${1}{bundleID}`
 		request>uri regexp `(/processing/jobs/)/*[^/]+` `${1}{jobID}`
@@ -178,7 +179,7 @@
 	# The same paths as the proxy of the dev server (frontend/vite.config.ts), each with its subpaths. /account holds the
 	# accounts of api (M6-17b, adr/0043 §7.1): login, callback, logout, the account and its export; the frontend asks it
 	# for the stage since M6-18 (A4 = 1), so the dev server passes it on as well.
-	@api path /stac /stac/* /coverage /coverage/* /aoi /aoi/* /geocode /geocode/* /catalogue /catalogue/* /listed /listed/* /processing /processing/* /datasets /datasets/* /sitemap.xml /sitemaps /sitemaps/* /robots.txt /account /account/*
+	@api path /stac /stac/* /coverage /coverage/* /aoi /aoi/* /geocode /geocode/* /catalogue /catalogue/* /listed /listed/* /boundaries /boundaries/* /processing /processing/* /datasets /datasets/* /sitemap.xml /sitemaps /sitemaps/* /robots.txt /account /account/*
 	handle @api {
 		reverse_proxy api:8000
 	}
