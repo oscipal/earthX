@@ -143,21 +143,21 @@ describe('how far the search got', () => {
     expect(container.querySelector('.aoi-sort, .cloud-value, .result-when')).toBeNull();
   });
 
-  it('keeps "Load more" away while the search goes on by itself, and offers it once stopped', () => {
+  it('does not load on at the end of the list while the search goes on by itself, and does once stopped', () => {
     load({ features: THREE, counts: counts(), walking: true, nextToken: 't2' });
     expect(container.querySelector('.load-more')).toBeNull();
     load({ features: THREE, counts: counts(), walking: false, nextToken: 't2' });
-    expect(text(container.querySelector('.load-more'))).toContain('Load more');
+    expect(container.querySelector('.results-list .load-more')).not.toBeNull();
   });
 });
 
 describe('a search stopped before it found a scene (Otto, 31.10.2026)', () => {
-  it('shows the list with "0 found / m checked" and "Load more", and no "Stop"', () => {
+  it('shows the list with "0 found / m checked" and loads on at its end, and no "Stop"', () => {
     load({ features: [], counts: counts({ found: 0, checked: 100 }), nextToken: 't2', keepList: true });
     expect(container.querySelector('.results-panel')).not.toBeNull();
     expect(text(progress()!.querySelector('span'))).toBe('0 found / 100 checked');
     expect(stopButton()).toBeUndefined();
-    expect(text(container.querySelector('.load-more'))).toContain('Load more');
+    expect(container.querySelector('.results-list .load-more')).not.toBeNull();
   });
 
   it('is no list without that, for a search that found nothing and is done', () => {
@@ -167,11 +167,11 @@ describe('a search stopped before it found a scene (Otto, 31.10.2026)', () => {
 });
 
 describe('the hints in the head of the dataset', () => {
-  it('says how many scenes it checked when the limit is reached, and that "Load more" is gone', () => {
+  it('says how many scenes it checked when the limit is reached, and that the list loads no more', () => {
     load({ features: THREE, counts: counts({ checked: 500, limitReached: true }) });
     act(() => (container.querySelector('.dataset-select-box') as HTMLButtonElement).click());
     expect(text(container)).toContain('Checked 500 scenes. Narrow the date range to search further.');
-    expect(container.querySelector('.load-more button')).toBeNull();
+    expect(container.querySelector('.load-more')).toBeNull();
   });
 
   it('says how many scenes were skipped in the line "n found / m checked", with the reason behind a (i)', () => {

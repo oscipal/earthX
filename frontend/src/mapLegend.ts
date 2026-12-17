@@ -119,7 +119,8 @@ function viewLegend(downloaded: Record<string, DownloadedInfo>, render: AppliedR
 export interface LegendState {
   // The layers in the order of the manager, the topmost first, as the map draws them (`viewLayer.ts::layersForMap`).
   layers: readonly MapLayer[];
-  // Where the entry "Search results" stands among them, the view of the search with it.
+  // How many of them lie over the search results and the view of the search: the view of the chosen map images (`MapView`);
+  // every pinned layer lies under them (UI-13 F7, Otto 09.12.2026).
   resultsAt: number;
   datasets: readonly DatasetOption[];
   // The view of the search where it is shown on the map and no layer draws it; `null` otherwise.
@@ -133,10 +134,10 @@ export function legendEntries({ layers, resultsAt, datasets, view }: LegendState
   return [...of(layers.slice(0, resultsAt)), ...(shown ? [shown] : []), ...of(layers.slice(resultsAt))];
 }
 
-// What the layers are, for the legend over the map: their order, which are shown, where "Search results" stands and which legends there
-// are. A layer added, removed, shown, hidden or moved, or a view opened or closed, makes another one.
-export function layersSignature(layers: readonly MapLayer[], resultsAt: number, entries: readonly LegendEntry[]): string {
-  return [layers.map((layer) => `${layer.id}:${layer.visible ? 1 : 0}`).join(','), resultsAt, entries.map((entry) => entry.id).join(',')].join('|');
+// What the layers are, for the legend over the map: their order, which are shown and which legends there are. A layer added,
+// removed, shown, hidden or moved, or a view opened or closed, makes another one.
+export function layersSignature(layers: readonly MapLayer[], entries: readonly LegendEntry[]): string {
+  return [layers.map((layer) => `${layer.id}:${layer.visible ? 1 : 0}`).join(','), entries.map((entry) => entry.id).join(',')].join('|');
 }
 
 // What the legend over the map shows, and the layers as they were when it was chosen.

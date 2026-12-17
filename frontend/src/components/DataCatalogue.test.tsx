@@ -731,7 +731,7 @@ describe('a listed entry with a map image', () => {
 
   beforeEach(async () => {
     vi.stubGlobal('fetch', backend([...COLLECTIONS, listed('rivers', 'Rivers map', 'water', { 'earthx:display': DISPLAY })]).fetchStub);
-    act(() => useAppStore.setState({ layers: [], resultsAt: 0 }));
+    act(() => useAppStore.setState({ layers: [] }));
     click(symbol());
     await act(async () => {});
   });
@@ -927,7 +927,7 @@ describe('a listed entry with vector tiles', () => {
         return new Response(JSON.stringify(STYLE), { status: 200 });
       }),
     );
-    act(() => useAppStore.setState({ layers: [], resultsAt: 0, notice: null }));
+    act(() => useAppStore.setState({ layers: [], notice: null }));
     click(symbol());
     await act(async () => {});
   });

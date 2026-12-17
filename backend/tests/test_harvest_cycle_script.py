@@ -87,6 +87,14 @@ def test_the_first_run_is_a_trial() -> None:
     assert "if ($Trial) { $decide += '--trial' }" in CODE and "if ($Trial) { $Summary += '--trial' }" in CODE
 
 
+def test_every_step_knows_the_run_by_its_stamp() -> None:
+    # M6-30 F4: docker compose hands EARTHX_HARVEST_RUN to every step; it is set once, from the stamp of the run folder.
+    assert TEXT.count("$env:EARTHX_HARVEST_RUN") == 1
+    assert "$env:EARTHX_HARVEST_RUN = $stamp" in TEXT
+    assert TEXT.index("$stamp = Get-Date -Format 'yyyy-MM-dd_HHmm'") < TEXT.index("$env:EARTHX_HARVEST_RUN = $stamp")
+    assert TEXT.index("$env:EARTHX_HARVEST_RUN = $stamp") < TEXT.index("Compose 'compose up'")
+
+
 def test_install_makes_the_desktop_shortcut() -> None:
     assert "'EarthX Harvest.lnk'" in CODE and "-ExecutionPolicy Bypass -File" in CODE
     assert "gh auth login" in CODE and "'.env'" in CODE

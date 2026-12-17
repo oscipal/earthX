@@ -110,6 +110,10 @@ async function count(page, [r, g, b]) {
     useAppStore.getState().closeDock();
     return was;
   }) : null;
+  // So does the sheet of an open view: it is folded down for the count and opened again after it.
+  const fold = narrow ? page.locator('.inspector:not(.folded) [aria-label="Fold the settings down"]') : null;
+  const folded = fold && (await fold.count()) > 0;
+  if (folded) await fold.click();
   if (narrow) await page.waitForTimeout(400);
   const shot = (await page.screenshot()).toString('base64');
   const rects = await page.evaluate(() => {
@@ -118,6 +122,7 @@ async function count(page, [r, g, b]) {
     const over = [...document.querySelectorAll('.overlay, .map-controls-host, .inspector, .sheet, .maplibregl-ctrl, .rail, .app-rail, .toast')].filter((el) => el.getClientRects().length > 0).map(of);
     return { canvas: canvas ? of(canvas) : [0, 0, innerWidth, innerHeight], over };
   });
+  if (folded) await page.locator('.inspector.folded [aria-label="Show the settings"]').click();
   if (dock) await page.evaluate(async (was) => (await import('/src/store.ts')).useAppStore.setState({ dock: was }), dock);
   return page.evaluate(async ({ shot, r, g, b, rects }) => {
     const img = new Image();
@@ -245,26 +250,32 @@ async function check(browser, { name, theme, viewport }) {
   await page.locator('.results-head').getByRole('button', { name: 'Show search results' }).click();
   await expectOn('"Show results"', BASE_COLOUR);
 
-  // 3. Crop to AOI, a colormap, pin it.
+  // 3. Crop to AOI, a colormap, pin it. In a narrow window the panel of the results covers the block of the selection: it is shut
+  // from the rail first, as a person would.
+  if (page.viewportSize().width < 900) await page.locator('.app-rail button[aria-label^="Search results"]').click();
   await page.getByRole('button', { name: /Crop( & merge)? to AOI/ }).click();
   await page.waitForSelector('.viewer-controls');
+  // In a narrow window the crop is put in the part of the map above the folded sheet of the view, half a zoom step closer than the
+  // preview: its count is halved to compare the two.
+  const cropZoomed = viewport === 'narrow' ? 2 : 1;
+  if (viewport === 'narrow') await page.evaluate(async () => (await import('/src/store.ts')).useAppStore.setState({ flyToView: { center: [10.5, 47.5], zoom: 6.5 } }));
   await page.locator('.results-head').getByRole('button', { name: 'Hide search results' }).click().catch(() => {});
   await page.locator('.viewer-controls label.vc-field', { hasText: /^Colormap/ }).locator('select').selectOption('viridis');
   await page.locator('.viewer-controls .vc-apply').click();
   await expectOn('the view after "Apply"', COLOURS.viridis);
   // The preview is the scenes as they are; the crop is the part of one scene under the AOI.
-  const cropPx = await count(page, COLOURS.viridis);
+  const cropPx = (await count(page, COLOURS.viridis)) / cropZoomed;
   if (previewPx < 3 * cropPx) problems.push(`the preview (${previewPx} px) is not the whole scene: the crop to the AOI is ${cropPx} px`);
   await shot('3-view');
   await page.getByRole('button', { name: /Add to layers/ }).click();
   await page.getByRole('button', { name: /^Layers/ }).click();
-  await page.waitForSelector('.layer-row:not(.results-row)');
+  await page.waitForSelector('.layer-row');
   await shot('4-layer');
-  const rows = await page.locator('.layer-row:not(.results-row)').count();
+  const rows = await page.locator('.layer-row').count();
   if (rows !== 1) problems.push(`${rows} layers after "Add to layers"`);
 
   // 4. The eye.
-  const eye = page.locator('.layer-row:not(.results-row) [data-col="eye"]').first();
+  const eye = page.locator('.layer-row [data-col="eye"]').first();
   await eye.click();
   await expectOff('the eye switched off (view still open)', COLOURS.viridis);
   await shot('5-hidden');
@@ -284,7 +295,7 @@ async function check(browser, { name, theme, viewport }) {
   // Another colormap and range in a view of its own, then back to the layer: its controls show what the layer was made with.
   await page.getByRole('button', { name: /Back to search results|Clear/ }).first().click().catch(() => {});
   await page.getByRole('button', { name: new RegExp(`^${spec.title}|Copernicus|Sentinel`) }).first().isVisible().catch(() => false);
-  await page.locator('.layer-row:not(.results-row) .lm-name').first().click();
+  await page.locator('.layer-row .lm-name').first().click();
   await page.waitForSelector('.viewer-controls');
   await page.locator('.viewer-controls label.vc-field', { hasText: /^Colormap/ }).locator('select').selectOption('magma');
   await page.locator('.viewer-controls input[type="number"]').first().fill('5');
@@ -292,7 +303,7 @@ async function check(browser, { name, theme, viewport }) {
   await page.waitForTimeout(500);
   // A layer opened from the manager closes with its red x (it has no "Clear" any more, NM4-65).
   await page.locator('.viewer-controls .close-x').click();
-  await page.locator('.layer-row:not(.results-row) .lm-name').first().click();
+  await page.locator('.layer-row .lm-name').first().click();
   await page.waitForSelector('.viewer-controls');
   await page.waitForTimeout(800);
   const controls = await page.evaluate(() => ({
@@ -524,9 +535,6 @@ async function checkOrder(browser, { theme, viewport }) {
     for (const theme of Object.keys(THEMES)) {
       for (const viewport of Object.keys(VIEWPORTS)) {
         if (only && !only.includes(`${name} ${theme} ${viewport}`)) continue;
-        // In a narrow window a panel covers the map and the bar of the selection: the flow is checked wide, the layout of
-        // the rows (`layer-rows.cjs`) and the ticks narrow.
-        if (viewport === 'narrow' && !only) continue;
         const result = await check(browser, { name, theme, viewport }).catch(async (error) => { await lastPage?.screenshot({ path: path.join(OUT, `${name}_${theme}_${viewport}_broke.png`.replace(/ /g, '_')) }).catch(() => {}); return { name: `${name} ${theme} ${viewport}`, problems: [`the check broke: ${error.message.split("\n").slice(0, 3).join(" ")}`], detail: '' }; });
         failed += result.problems.length > 0 ? 1 : 0;
         console.log(`${result.problems.length ? 'FAIL' : 'ok  '} ${result.name} — ${result.detail}${result.problems.length ? '\n     ' + result.problems.join('\n     ') : ''}`);

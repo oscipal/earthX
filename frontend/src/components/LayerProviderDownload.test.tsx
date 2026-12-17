@@ -51,11 +51,11 @@ afterEach(() => {
   act(() => root.unmount());
   container.remove();
   vi.unstubAllGlobals();
-  useAppStore.setState({ layers: [], resultsAt: 0 });
+  useAppStore.setState({ layers: [] });
 });
 
 const show = (layers: MapLayer[]) => {
-  useAppStore.setState({ layers, resultsAt: layers.length, datasets: [], dock: 'layers' });
+  useAppStore.setState({ layers, datasets: [], dock: 'layers' });
   act(() => root.render(<LayerManager />));
   return container.querySelector('.layer-row')!.querySelector<HTMLElement>('[data-col="download"]')!;
 };

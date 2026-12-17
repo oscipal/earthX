@@ -10,9 +10,10 @@
 - **Nachtrag 2026-12-02 (A12, Otto 02.12.2026; A12a gebaut):** Anzeige-Einträge sind über die Collection Search mit dem Filter `display` auffindbar (`adr/0026` §17), mit eigener Suchfläche `search_extent` im Block (Migration 046) und der Zählung von `Dimension name="time"` je Profil im Lauf-Bericht (`plans/anzeige/a12-anzeige-in-der-suche.md`, §3 hier: unverändert, nur gezählt).
 - **Nachtrag 2026-12-05 (A14a, Otto 03.12. und 05.12.2026):** A6 läuft als A14 (`plans/anzeige/a14-raster-dateien.md`, F1); A14a baut Probe, Kopie und Prüfung der TIFF-Familie. Eingearbeitet in §6.2 und §10.2.
 - **Nachtrag 2026-12-05 (Richtung der A-Reihe, Otto 03.12.2026; Doku-Runde 05.12.2026):** WMS wird abgeschlossen statt ausgebaut, Vektoren kommen auf denselben Stand, der Schwerpunkt liegt auf Raster-Dateien. Die Entscheidungen von 2026-11-28 bleiben; der Nachtrag ändert Reihenfolge und Gewicht, nicht den Schnitt (§16). Zahlen des zweiten Laufs vom 01.12.2026 in §10.1.
+- **Nachtrag 2026-12-17 (A22, Otto 17.12.2026):** Die Website nennt nur, was EarthX anzeigen kann: volle Einträge und gelistete Einträge mit einem Block, den eine Route jetzt ausliefern darf. Alle übrigen gelisteten Einträge bleiben in Postgres, fehlen aber im Data catalogue, in der Suche und auf der Eintragsroute. Eingearbeitet in §18.
 - **Nachtrag 2026-12-17 (A21a, Plan `plans/anzeige/a21-statistik-auf-der-karte.md`, Otto 16.12.2026):** Eine vierte Art
   `table`: Tabellen von Statistikämtern, deren Gebietsschlüssel einen Grenzsatz der Plattform treffen, sind nicht mehr
-  ausgeschlossen. Eingearbeitet in §1, §3, §10.2 und §18.
+  ausgeschlossen. Eingearbeitet in §1, §3, §10.2 und §19.
 - **Datum:** 2026-11-28.
 - **Aufgabe:** Auftrag von Otto vom 28.11.2026, Stufe C. Die Nummer 0039 war beim Start frei: Auf `main` endet die Reihe mit 0038, und von den offenen PRs ändert nur #437/#438 ein ADR (0026).
 - **Autonomiestufe:** C. Kein Produktivcode.
@@ -122,7 +123,7 @@ Ottos Vorgabe verschiebt die Grenze: **Sichtbarkeit auf der Karte hängt an der 
 - Würfelformate HDF und GRIB jenseits der Zählung; sie folgen dem Leseweg aus `adr/0029`.
 - Punktwolken (LAS/LAZ), CAD (DXF/DWG) und Tabellen ohne Geometrie.
   - *Nachtrag 2026-12-17 (A21):* Tabellen ohne Geometrie bleiben ausgeschlossen, außer ihre Gebietsschlüssel treffen
-    einen Grenzsatz der Plattform (Art `table`, §18).
+    einen Grenzsatz der Plattform (Art `table`, §19).
 
 ## 2. Befund
 
@@ -181,7 +182,7 @@ Ottos Vorgabe verschiebt die Grenze: **Sichtbarkeit auf der Karte hängt an der 
 
 **Was der Anzeige-Block ist (Vorschlag, Form im Plan von A1):**
 
-- `kind`: `map_wms`, `map_wmts`, `map_ogcapi`, `vector`, `raster`; seit A21 auch `table` (Werte je Gebietsschlüssel auf eigenen Grenzen, §18).
+- `kind`: `map_wms`, `map_wmts`, `map_ogcapi`, `vector`, `raster`; seit A21 auch `table` (Werte je Gebietsschlüssel auf eigenen Grenzen, §19).
 - `endpoint`: die geprüfte Adresse; die Vorlage der Kachel wird daraus abgeleitet und nie aus einer Anfrage genommen.
 - `layer`, `style`, `format`, `tile_matrix_set` je nach Art.
 - `legend`: Adresse der Legende der Quelle oder ein Verweis auf den eigenen Stil.
@@ -684,7 +685,7 @@ Regel (F13 = 1): A1 und A2 zuerst, dann nach Zahl. Ein Weg mit größerer Zahl r
 
 **Warum A3 vor A4, obwohl Vektor zusammen mehr Einträge hat:** A4 hängt am Spike zu GDAL (neue Abhängigkeit im Image, F4) und braucht vier PRs. A3 braucht keine neue Abhängigkeit und bringt 10 001 Einträge mit zwei PRs. Außerdem zeigt A3 einen Teil der WFS-Einträge schon als Bild (Überschneidung oben). A4 bringt danach Klick und Export.
 
-**Nicht im Schnitt:** ATOM-Feeds (276) und WCS (155) brauchen eigene Protokolle (ATOM: M5-09; WCS: Coverage-Abfrage). HDF/GRIB (16) folgen `adr/0029`. Tabellen, Dokumente und Seiten (`rest`) haben keine Karte. *Nachtrag 2026-12-17:* Tabellen mit Gebietsschlüssel bekommen eine Karte über A21 (§18).
+**Nicht im Schnitt:** ATOM-Feeds (276) und WCS (155) brauchen eigene Protokolle (ATOM: M5-09; WCS: Coverage-Abfrage). HDF/GRIB (16) folgen `adr/0029`. Tabellen, Dokumente und Seiten (`rest`) haben keine Karte. *Nachtrag 2026-12-17:* Tabellen mit Gebietsschlüssel bekommen eine Karte über A21 (§19).
 
 ## 11. Widersprüche zu bestehenden Regeln
 
@@ -913,7 +914,45 @@ Tabellen, Migrationen, Code, Prüfungen und Routen. Der Bestand („alles, was w
 
 ---
 
-## 18. Nachtrag 2026-12-17: Tabellen als vierte Art (A21)
+## 18. Nachtrag 2026-12-17: Nur Anzeigbares auf der Website (A22)
+
+Wortlaut Otto, 17.12.2026: „Ich will eigentlich nur Sachen haben, die wir auch anzeigen können. Ziel ist, die übrigen auch anzeigen zu können.“ Der Nachtrag ändert nicht §3 (drei Wege), §7 (Lizenz) oder §8 (Freigabe nach festen Regeln). Er sagt, welche gelisteten Einträge die API nennt; er löscht und stoppt nichts. Plan: `docs/plans/anzeige/a22-nur-anzeigbares.md`.
+
+### 18.1 Ein Schalter
+
+`listed_visible` in `backend/catalog/display_rules.yaml` (F1 = 1, Otto 17.12.2026), Stand `displayable`; der andere Wert ist `all` (jeder veröffentlichte gelistete Eintrag, wie vor A22). `api` liest ihn einmal je Prozess, eine Änderung gilt ab dem nächsten Start. Ein anderer Wert oder ein fehlender Schlüssel ist ein Fehler beim Lesen der Datei. Von Hand gebaute `DisplayRules` sagen `all`, damit Aufrufer, die den Schalter nie nennen, sich nicht ändern.
+
+### 18.2 Die Regel
+
+Ein gelisteter Eintrag ist **anzeigbar**, solange er einen Block hat, den die Kachel-, Legenden- oder Vektorroute jetzt ausliefern dürfte: genau die Bedingung von `servable_sql` (`display_checks.py`), also Block sichtbar mit Stufe und Freigabe, Eintrag veröffentlicht, Lizenzklasse erlaubt die Art, Host nicht gesperrt, `show_wms` (§17) eingehalten. Eine Prüfung, die den Block erst anlegt („Import angefordert“, Zustand `display_review`), macht den Eintrag nicht anzeigbar; die bestandene Prüfung mit Freigabe nach festen Regeln (§8.4) tut es. Eine Art, die später dazukommt (Tabellen aus A21, Vektordienste aus A4b), läuft über dieselbe Regel und braucht hier keine Änderung. Volle Einträge der Registry sind immer anzeigbar. Ausgenommen sind Arten, die die Karte noch nicht zeigt: heute `raster` (§18.5).
+
+### 18.3 Was bei `displayable` nicht mehr zu sehen ist
+
+| Ort | Wirkung |
+|---|---|
+| Data catalogue (`GET /stac/collections` ohne `q`) | Seiten und `numberMatched` zählen nur anzeigbare gelistete Einträge; eine Gruppe ohne Eintrag fällt weg (das tut die Oberfläche schon) |
+| Suche mit `q` (Volltext, Trigramme, Vektorarm der Hybrid-Suche) | die Bedingung steht in beiden Quellen vor jedem Rang; `numberMatched` zählt nur anzeigbare |
+| Collection Search mit `display` | unverändert (hat die Regel schon) |
+| `GET /stac/collections/{id}` (Datensatzseite, auch der Link `?dataset=`) | `404` wie für einen unbekannten Eintrag (F2 = 1, Otto 17.12.2026); ein Grabstein bleibt `410` (`adr/0033` §9) |
+| `GET /stac/collections/{id}/items` und Suche in einem solchen Eintrag | wie für einen unbekannten Eintrag |
+| Datensatzseite `/datasets/{id}`, JSON-LD, Sitemap | nichts zu tun: sie kommen aus der Registry im Speicher und nannten nie einen gelisteten Eintrag; ein Test hält das fest |
+
+**Warum `404`, nicht `410` oder eine Weiterleitung:** Ein ausgeblendeter Eintrag kann nach einem Lauf wieder anzeigbar werden; `410` sagt „dauerhaft weg“. Eine Weiterleitung hätte kein Ziel, das den Eintrag zeigt, und eine STAC-Route liefert JSON.
+
+### 18.4 Bleibt
+
+Tabellen, Blöcke, Migrationen, Code, Harvest, Prüfungen, Importe, Linkprüfung und Freigaben: Sie lesen `earthx_listed_entry` unverändert. Nichts wird gelöscht oder versteckt; ein Eintrag erscheint wieder, sobald sein Block die Regel besteht, ohne Handarbeit und ohne neuen Import. Die Suchzeilen (`earthx_dataset_search`) bleiben; die Bedingung wirkt in der Abfrage.
+
+### 18.5 Grenzen
+
+- Die Zahl „nachher“ im Prüfblock `a22-bestand` ist eine obere Schranke: Die Lizenzklasse rechnet `api` in Python, SQL zählt nur Zustand, Stufe und Freigabe.
+- Die Bedingung ist ein `EXISTS` über `earthx_listed_display`; Postgres plant daraus einen Semi-Join. Bei vielen verborgenen Einträgen wird die Seite vom kleinen Block-Teil her gelesen. Zeit am echten Bestand: Prüfblock `a22-bestand` (Plan §6).
+- Ein **Raster-Block** (A14a, Art `raster`) zählt **noch nicht** (Otto, 17.12.2026: „anzeigbar“ heißt, die Karte zeigt es). Ein Eintrag mit nur einem solchen Block fehlt im Data catalogue, in der Suche und auf der Eintragsroute, obwohl der Block sichtbar und freigegeben sein kann. **A14b schaltet ihn frei:** Mit der Kachelroute leert A14b die Liste `NOT_YET_SHOWN` in `catalog/listed_shown.py` (eine Zeile, ein Test hält beide Zustände). `servable_sql` und die Routen bleiben unberührt.
+- Bei `displayable` zählt der Vektorarm der Hybrid-Suche die Treffer zuerst und liest klein genug exakt (`exact_up_to`), statt den HNSW-Index mit einem harten Filter zu durchlaufen.
+
+---
+
+## 19. Nachtrag 2026-12-17: Tabellen als vierte Art (A21)
 
 Grundlage: `plans/anzeige/a21-statistik-auf-der-karte.md` (fest, Otto 16.12.2026, F1–F12 = 1).
 
@@ -922,7 +961,7 @@ Grundlage: `plans/anzeige/a21-statistik-auf-der-karte.md` (fest, Otto 16.12.2026
   `display/{id}/{fassung}/` mit Frist wie §5.2; die Grenzen hält die Plattform einmal für alle.
 - **Grenzsätze:** je Land, Ebene und Stand in `backend/catalog/boundaries.yaml` (Entscheidung in Git, Datei über
   `gateway` mit SHA-256), gebaut im Worker zu PMTiles und `keys.json` unter `reference/boundaries/<satz>/<stand>/`,
-  ohne Frist; Schlüssel und Namen zusätzlich in `earthx_boundary_key` (Migration 053). Keine Geometrie in Postgres
+  ohne Frist; Schlüssel und Namen zusätzlich in `earthx_boundary_key` (Migration 054). Keine Geometrie in Postgres
   (V-c in §5.1 bleibt verworfen).
 - **Lizenz:** wie §7, dazu die Lizenz des Grenzsatzes (K1/K2 nach Ottos Einstufung). K5 hat keine Tabellen-Karte: Die
   eingefärbte Karte ist ein eigenes Bild, keine unveränderte Darstellung (Plan §7).

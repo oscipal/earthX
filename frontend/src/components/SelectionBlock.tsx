@@ -2,7 +2,7 @@
 // one panel with one grip, one place and one "x". The timeline is as wide as the bar. With no scene ticked the block keeps its width and
 // says "Select a scene" in the place of the buttons (Otto, 2.11.2026); with no time steps, it is the bar alone.
 //
-// With the search results hidden on the map (the eye of the entry "Search results" off) the whole block is not shown, the bar and the
+// With the search results hidden on the map (their eye off) the whole block is not shown, the bar and the
 // timeline (Otto, 1.11.2026, replaces the timeline that stayed). The ticks and the time step stay as they are; the block is back with the
 // eye, also when a scene is ticked (zu #221).
 //

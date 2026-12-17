@@ -191,7 +191,6 @@ export default function MapView() {
   const coverageFootprints = useAppStore((s) => s.coverageFootprints);
   const mapZoom = useAppStore((s) => s.mapZoom);
   const layers = useAppStore((s) => s.layers);
-  const resultsAt = useAppStore((s) => s.resultsAt);
   // The layer "Flip through layers" draws over the others (NM4-65 part 9).
   const flipId = useAppStore(flipIdOf);
   const viewLayerId = useAppStore((s) => s.viewLayerId);
@@ -328,7 +327,7 @@ export default function MapView() {
       const viewLayer = viewLayerOf(st.layers, st);
       const shown = resultsOnMapOf(st);
       const view = viewLayersOf(st);
-      syncLayers(map, [...view, ...layersForMap(st.layers, viewLayer, st.showDownloaded)], st.resultsAt + view.length, flipIdOf(st));
+      syncLayers(map, [...view, ...layersForMap(st.layers, viewLayer, st.showDownloaded)], view.length, flipIdOf(st));
       // A view draws the image that is shown, of the dataset of that image (NM4-53).
       const drawn = st.focusMode ? shownViewOf(st) : null;
       syncMosaic(map, {
@@ -510,11 +509,11 @@ export default function MapView() {
     const map = mapRef.current;
     if (map && readyRef.current) {
       const note = overlayBudgetNote(
-        syncLayers(map, [...mapImageView, ...layersForMap(layers, viewLayer, showDownloaded)], resultsAt + mapImageView.length, flipId),
+        syncLayers(map, [...mapImageView, ...layersForMap(layers, viewLayer, showDownloaded)], mapImageView.length, flipId),
       );
       if (note && useAppStore.getState().notice !== note) useAppStore.setState({ notice: note });
     }
-  }, [layers, mapImageView, resultsAt, viewLayer, showDownloaded, flipId]);
+  }, [layers, mapImageView, viewLayer, showDownloaded, flipId]);
 
   // The opacity of the view of the search (Otto, 2.11.2026): before the view's own effect, so that a new picture is laid with it.
   const viewOpacity = useAppStore((s) => s.viewOpacity);

@@ -145,8 +145,9 @@ def _reason(error: GatewayError) -> str:
         # The first hop is the source's own host, which the policy allows: this is a redirect elsewhere (Otto 01.12.2026).
         return "redirect_offhost"
     if isinstance(error, AddressBusy):
-        # Before HostResting, which it is a kind of: the host does not rest, the address was busy (Takt je Adresse §3.6).
-        return "address_busy"
+        # Before HostResting, which it is a kind of: the host does not rest, the address was busy (Takt je Adresse §3.6)
+        # or the guard of the run closed to new addresses (``guard_closed``, M6-30 V2).
+        return error.reason
     if isinstance(error, HostResting):
         return "host_resting"
     if isinstance(error, UpstreamUnreachable):
@@ -244,6 +245,7 @@ def display_policy(allowed: frozenset[str], hosts: Mapping[str, HostLimit], *, p
         min_interval_s=1.0,
         group_by_address=True,
         address_separate=address_separate_of(hosts),
+        guard=True,
         obey_robots=True,
         max_redirects=3,
         max_response_bytes=max_bytes,

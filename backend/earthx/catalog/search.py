@@ -69,6 +69,7 @@ from psycopg import sql
 
 from earthx.catalog.embedding import QueryVector, QueryVectors
 from earthx.catalog.glossary import Glossary, Unit, normalize, parse_query
+from earthx.catalog.listed_shown import ListedShown
 from earthx.catalog.search_index import CONFIGS
 
 MAX_QUERY_CHARS = 200
@@ -147,13 +148,15 @@ class Kept:
     ``entry`` keeps it to ``full`` or ``listed`` rows. ``category`` keeps listed rows to that category; a full entry has
     its category in the registry, not in the index, so ``full_ids`` names the full entries that may be hits (``None``:
     all). ``regions`` (any of them) keeps listed rows by their regions and full rows by their box, which has to overlap
-    one of the regions in more than a border: the rule that derives the regions of a listed entry.
+    one of the regions in more than a border: the rule that derives the regions of a listed entry. ``shown`` keeps
+    listed rows to the entries that can be shown (A22); ``None``: every published one.
     """
 
     entry: str | None = None
     category: str | None = None
     full_ids: Collection[str] | None = None
     regions: tuple[str, ...] = ()
+    shown: ListedShown | None = None
 
 
 #: No filter of the Data catalogue.
@@ -207,6 +210,8 @@ def _kept_conditions(kept: Kept) -> tuple[str, str]:
         listed += " AND e.category = %(category)s"
     if kept.full_ids is not None:
         full += " AND f.dataset_id = ANY(%(full_ids)s)"
+    if kept.shown is not None:
+        listed += f" AND {kept.shown.condition}"
     if kept.regions:
         listed += " AND e.regions && %(regions)s::text[]"
         full += (
@@ -820,6 +825,7 @@ def _kept_params(kept: Kept) -> dict[str, object]:
         "category": kept.category,
         "full_ids": None if kept.full_ids is None else list(kept.full_ids),
         "regions": list(kept.regions),
+        **(kept.shown.params if kept.shown is not None else {}),
     }
 
 

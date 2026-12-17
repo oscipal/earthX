@@ -1,0 +1,12 @@
+# The guard against the pattern of a scan (M6-30; docs/plans/m6/m6-30-harvest-ohne-scan-muster.md §2.7): limits for
+# every instance and step of a harvest run together, so that the one outgoing address of the server never looks like a
+# scanner to a hoster's detection. Start values of Otto (17.12.2026); a change comes with the next release.
+
+# V2: more than `max` failed connections (no connection: timeout while connecting, refused, unreachable) within
+# `window_s` seconds pause every first attempt of a run at a new address of a foreign host for `pause_s` seconds.
+# The `pauses_per_run`-th pause a run meets closes it to new addresses until it ends (reason `guard_closed`).
+failed_connects:
+  max: 20
+  window_s: 60
+  pause_s: 600
+  pauses_per_run: 3

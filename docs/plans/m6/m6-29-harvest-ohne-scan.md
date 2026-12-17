@@ -124,6 +124,7 @@ Die Frage nach der gemeinsamen Grenze gehört in den Plan von M6-30 (Schnittstel
 - Er wertet die Zeilen `gateway request` aus: Beginn (Ende minus Dauer), Host, Art des Ergebnisses (`antwort`; `timeout_aufbau` unter 9 s, `timeout_lesen`; `transport_schnell` unter 1 s, `transport_langsam`; `tls`), Art des Abrufs (`gateway_kind`). Ein Host „ohne Antwort“ hatte im Lauf keinen Versuch, bei dem eine Verbindung zustande kam (keine HTTP-Antwort, kein Timeout beim Lesen, kein TLS-Fehler).
 - **/24 (F11 = 1):** Die Hostnamen löst er im Container über den System-Resolver auf (`socket.getaddrinfo`, kein Code der Plattform), je Host einmal, 16 zugleich, und nimmt die erste IPv4-Adresse. Keine HTTP-Anfrage. Adressen und Netze bleiben im Speicher des Containers. Einschränkung [A]: aufgelöst nach dem Lauf; ein toter Host löst oft nicht mehr auf und zählt dann zu „nicht auflösbar“.
 - **Nicht im Protokoll:** DNS-Fehler (§1.4), Kacheln und Klicks aus dem Browser, Aufträge des `worker`.
+- **Nachtrag M6-30 (V1, Otto 17.12.2026):** Ab M6-30 schreibt `gateway` die Fehlerarten getrennt (`connect_timeout`, `read_timeout`, `refused`, `unreachable`, `tls`, `transport` erst nach dem Aufbau) und DNS-Fehler als eigene Zeile (`dns`). Der Block liest beide Schreibweisen: Findet er eine der neuen Arten im Protokoll, nimmt er sie statt der Trennung nach Dauer (`abgewiesen`, `kein_weg`; `transport` heißt dann `abbruch` und zählt als Antwort) und zählt die DNS-Zeilen getrennt; sonst rechnet er wie bisher. Die Grenzen von M6-30 rechnet `m6-30-grenzen` (`docs/plans/m6/m6-30-harvest-ohne-scan-muster.md` §6) nach.
 
 **Ausgabe** (zum Weitergeben, nur Zahlen, kein Host, keine Adresse, kein Netz):
 
@@ -155,10 +156,14 @@ import collections, csv, ipaddress, json, socket, sys
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
-# Ein Versuch je Zeile gateway request; Logzeit = Ende des Versuchs. Ohne Antwort: gateway_error timeout, transport, tls.
+# Ein Versuch je Zeile gateway request; Logzeit = Ende des Versuchs. Ohne Antwort bis M6-30: gateway_error timeout,
+# transport, tls (nach Dauer getrennt). Ab M6-30 (V1): connect_timeout, read_timeout, refused, unreachable, tls,
+# transport (Abbruch nach dem Aufbau); dns als eigene Zeile ohne Verbindung.
 CONNECT_S = 9.0  # Verbindungsaufbau endet nach 5 s; Lesen nach mindestens 10 s
 FAST_S = 1.0
-rows = []
+NEW = {'connect_timeout': 'timeout_aufbau', 'read_timeout': 'timeout_lesen', 'refused': 'abgewiesen',
+       'unreachable': 'kein_weg'}
+lines = []
 with open('/lauf/protokoll.txt', encoding='utf-8', errors='replace') as f:
     for line in f:
         line = line.strip()
@@ -172,30 +177,43 @@ with open('/lauf/protokoll.txt', encoding='utf-8', errors='replace') as f:
             continue
         if d.get('message') != 'gateway request' or not d.get('gateway_host'):
             continue
-        error = d.get('gateway_error')
-        if error is None and d.get('gateway_status') is not None:
-            cls = 'antwort'
-        elif error == 'timeout':
-            cls = 'timeout_aufbau' if took < CONNECT_S else 'timeout_lesen'
-        elif error == 'transport':
-            cls = 'transport_schnell' if took < FAST_S else 'transport_langsam'
-        elif error == 'tls':
-            cls = 'tls'
-        else:
-            cls = 'sonst'
-        rows.append((d['gateway_host'], end - took, end, cls, d.get('gateway_kind') or '-'))
+        lines.append((d, end, took))
+new_kinds = any(d.get('gateway_error') in NEW or d.get('gateway_error') == 'dns' for d, _, _ in lines)
+dns_hosts = collections.Counter()
+rows = []
+for d, end, took in lines:
+    error = d.get('gateway_error')
+    if error == 'dns':
+        dns_hosts[d['gateway_host']] += 1
+        continue
+    if error is None and d.get('gateway_status') is not None:
+        cls = 'antwort'
+    elif error in NEW:
+        cls = NEW[error]
+    elif error == 'timeout':
+        cls = 'timeout_aufbau' if took < CONNECT_S else 'timeout_lesen'
+    elif error == 'transport' and new_kinds:
+        cls = 'abbruch'
+    elif error == 'transport':
+        cls = 'transport_schnell' if took < FAST_S else 'transport_langsam'
+    elif error == 'tls':
+        cls = 'tls'
+    else:
+        cls = 'sonst'
+    rows.append((d['gateway_host'], end - took, end, cls, d.get('gateway_kind') or '-'))
 if not rows:
     print('FEHLER keine Zeile gateway request im Protokoll')
     sys.exit(2)
 rows.sort(key=lambda r: r[1])
-FAILED = ('timeout_aufbau', 'transport_schnell', 'transport_langsam')
-CLASSES = ('antwort', 'timeout_aufbau', 'timeout_lesen', 'transport_schnell', 'transport_langsam', 'tls', 'sonst')
+FAILED = ('timeout_aufbau', 'abgewiesen', 'kein_weg', 'transport_schnell', 'transport_langsam')
+CLASSES = ('antwort', 'timeout_aufbau', 'timeout_lesen', 'abgewiesen', 'kein_weg', 'abbruch', 'transport_schnell',
+           'transport_langsam', 'tls', 'sonst')
 
 first_seen = {}
 answered = set()
 for host, start, _, cls, _ in rows:
     first_seen.setdefault(host, start)
-    if cls in ('antwort', 'timeout_lesen', 'tls'):
+    if cls in ('antwort', 'timeout_lesen', 'tls', 'abbruch'):
         answered.add(host)
 hosts = sorted(first_seen)
 unreachable = {h for h in hosts if h not in answered}
@@ -312,18 +330,21 @@ result = {
     'spitze_unerreichbar_je_netz24_60s': per_net(unreachable, 60),
     'spitze_unerreichbar_je_netz24_10min': per_net(unreachable, 600),
     'netze24_mit_3_unerreichbaren_in_10min': nets_3_unreachable_10min,
+    'dns_zeilen': sum(dns_hosts.values()), 'dns_hosts': len(dns_hosts),
 }
 text = [
     'Versuche (Zeilen gateway request): %d ueber %.1f min; Hosts %d, davon ohne jede Antwort %d (Anteil %.1f %%)' % (
         result['versuche'], duration, result['hosts'], result['unerreichbar'], 100 * result['anteil_unerreichbar']),
     'Versuche je Art: ' + ', '.join('%s %d' % (c, result['versuche_je_art'][c]) for c in CLASSES),
     'Fehlgeschlagene Verbindungen je Art des Abrufs: ' + (', '.join('%s %d' % kv for kv in kinds.most_common()) or 'keine'),
-    'DNS-Fehler: nicht im Protokoll (gateway schreibt vor dem Verbindungsaufbau keine Zeile)',
+    ('DNS-Fehler: %d Zeilen, %d Hosts (ohne Verbindung, nicht in den Versuchen)' % (
+        sum(dns_hosts.values()), len(dns_hosts)) if new_kinds else
+     'DNS-Fehler: nicht im Protokoll (gateway schreibt vor M6-30 vor dem Verbindungsaufbau keine Zeile)'),
     'Gleichzeitig hoechstens: %d Versuche, %d Hosts' % (most, hosts_at_once),
     'Spitzenminute verschiedene Hosts: %d' % value(p_hosts, 'hosts'),
     'Spitzenminute neue Hosts: %d; neue Hosts ohne Antwort: %d' % (
         value(p_new, 'neu'), result['spitze_neue_unerreichbar_minute']),
-    'Spitzenminute fehlgeschlagene Verbindungen (timeout_aufbau + transport): %d; 60 s gleitend: %d' % (
+    'Spitzenminute fehlgeschlagene Verbindungen (timeout_aufbau, abgewiesen, kein_weg; vor M6-30 transport): %d; 60 s gleitend: %d' % (
         failed_of(p_fail), result['spitze_fehlgeschlagen_60s']),
     'Minuten mit mehr als 30 neuen Hosts: %d; mit mehr als 20 fehlgeschlagenen Verbindungen: %d' % (
         result['minuten_ueber_30_neue_hosts'], result['minuten_ueber_20_fehlgeschlagen']),

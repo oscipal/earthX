@@ -273,6 +273,8 @@ if ($Install) { exit (Install) }
 
 $day = Get-Date -Format 'yyyy-MM-dd'
 $stamp = Get-Date -Format 'yyyy-MM-dd_HHmm'
+# The run of the guard against the pattern of a scan (M6-30, plan 2.9): docker compose hands it to every step.
+$env:EARTHX_HARVEST_RUN = $stamp
 New-Item -ItemType Directory -Force -Path $OutRoot | Out-Null
 $RunDir = Join-Path $OutRoot $stamp
 New-Item -ItemType Directory -Force -Path $RunDir | Out-Null

@@ -30,6 +30,7 @@ address goes to no log line, output or message: its key only to the coordinator,
 from __future__ import annotations
 
 import asyncio
+import errno
 import hashlib
 import json
 import logging
@@ -44,7 +45,7 @@ from contextlib import AbstractAsyncContextManager, contextmanager, nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from urllib.parse import urlencode
 
 import httpx
@@ -55,8 +56,10 @@ from earthx.gateway.coordinator import MAX_SHARED_WAIT_S, HostCoordinator, addre
 from earthx.gateway.errors import (
     AddressBusy,
     AddressRejected,
+    GuardClosed,
     HostBlocked,
     HostResting,
+    NameNotResolved,
     ResponseTooLarge,
     RobotsDisallowed,
     SourcesStopped,
@@ -67,6 +70,7 @@ from earthx.gateway.errors import (
     UrlRejected,
     UrlTooLong,
 )
+from earthx.gateway.guard import FAILED_CONNECTION_KINDS, FAILED_CONNECTS_KEY, GuardCoordinator, GuardLimits
 from earthx.gateway.policy import Policy, host_of, inspect_url, product_token
 from earthx.gateway.resolver import resolve_host
 from earthx.gateway.robots import ROBOTS_PATH, RobotsRules, describe
@@ -117,6 +121,8 @@ _MAX_TURN_ROUNDS = 4
 _MAX_GROUPED_WAIT_S = 2 * MAX_SHARED_WAIT_S
 #: While a body is read, the stop is asked at most this often (M6-31): an answer being read ends within about as long.
 _HALT_EVERY_S = 1.0
+#: A first attempt that waits for the pause of the guard asks again at least this often (M6-30), and the stop with it.
+_GUARD_POLL_S = 5.0
 
 
 @dataclass(frozen=True)
@@ -191,16 +197,40 @@ class _Sink:
     max_bytes: int
 
 
-def _transport_kind(error: BaseException) -> str:
-    """``tls`` where the TLS handshake failed (a certificate or protocol of the host we do not take), else
-    ``transport``: the log line tells the two apart without the text of the error (A3b)."""
+def _causes(error: BaseException) -> Iterator[BaseException]:
+    """``error`` and what it was raised from, a few steps down (httpx wraps httpcore, which wraps the socket's error)."""
     seen: BaseException | None = error
     for _ in range(8):
         if seen is None:
-            break
-        if isinstance(seen, ssl.SSLError):
-            return "tls"
+            return
+        yield seen
         seen = seen.__cause__ or seen.__context__
+
+
+def _refused(error: BaseException) -> bool:
+    return isinstance(error, ConnectionRefusedError) or (
+        isinstance(error, OSError) and error.errno == errno.ECONNREFUSED
+    )
+
+
+def _failure_kind(error: BaseException) -> str:
+    """The ``gateway_error`` of an attempt that got no answer, without the text of the error (A3b, M6-30 V1).
+
+    No connection: ``connect_timeout``, ``refused`` (the host said no), ``unreachable`` (any other failure to connect:
+    no route, a reset during the connect); these the guard counts (:data:`FAILED_CONNECTION_KINDS`). With a connection:
+    ``tls`` (a certificate or protocol of the host we do not take), ``read_timeout``, ``transport`` (dropped later).
+    ``timeout`` is left for a write or pool timeout."""
+    if isinstance(error, httpx.ConnectTimeout):
+        return "connect_timeout"
+    if isinstance(error, httpx.ReadTimeout):
+        return "read_timeout"
+    if isinstance(error, httpx.TimeoutException):
+        return "timeout"
+    causes = list(_causes(error))
+    if any(isinstance(cause, ssl.SSLError) for cause in causes):
+        return "tls"
+    if isinstance(error, httpx.ConnectError):
+        return "refused" if any(_refused(cause) for cause in causes) else "unreachable"
     return "transport"
 
 
@@ -230,9 +260,12 @@ class Gateway:
         slots: ReadSlots | None = None,
         coordinator: HostCoordinator | None = None,
         halt: Callable[[], bool] | None = None,
+        guard: GuardLimits | None = None,
     ) -> None:
         if slots is not None and not slots.policy.allowed_hosts >= policy.allowed_hosts:
             raise ValueError("the slots must cover every host the policy allows")
+        if guard is not None and not all(callable(getattr(coordinator, name, None)) for name in ("count", "admit")):
+            raise ValueError("the guard needs a coordinator that keeps it for every instance")
         self._policy = policy
         self._resolve = resolve
         self._sleep = sleep
@@ -247,6 +280,11 @@ class Gateway:
         # attempt and hop, after every wait and, at most every _HALT_EVERY_S, while a body is read.
         self._halt = halt
         self._halt_asked = float("-inf")
+        # The guard against the pattern of a scan (M6-30): its limits, and the addresses this object knows the run has
+        # reached, so that only a first attempt asks the coordinator.
+        self._guard = guard
+        self._guard_reached: set[str] = set()
+        self._guard_closed_told = False
         # The spacing per host (adr/0025 §6.2): the earliest start of the next request.
         self._spacing_locks: dict[str, asyncio.Lock] = {}
         self._next_start: dict[str, float] = {}
@@ -337,7 +375,7 @@ class Gateway:
         url = f"https://{host}/"
         if not self._policy.groups_by_address(inspect_url(url, self._policy).host):
             return None  # a host with a line of its own is not resolved for this
-        return AddressGroup(address_key(check_url(url, self._policy, resolve=self._resolve).address))
+        return AddressGroup(address_key(self._check(None, url, self._policy, 0).address))
 
     def robots_fingerprint(self, host: str) -> str | None:
         """SHA-256 (hex) of the robots.txt of ``host`` this object read; ``None`` before, or where it gave no rules (a
@@ -487,7 +525,7 @@ class Gateway:
                 except ValueError as error:
                     raise UrlRejected("robots.txt redirects to an address without a host") from error
                 policy = replace(self._policy, allowed_hosts=frozenset({hop_host} if hop_host else ()))
-            checked = check_url(target, policy, resolve=self._resolve)
+            checked = self._check(method, target, policy, redirects)
             if robots and self._policy.obey_robots:
                 await self._check_robots(checked)
             group = self._group(checked)
@@ -531,6 +569,61 @@ class Gateway:
                 # (found reviewing M1-06). 307 and 308 keep method and body, so they
                 # are followed as before.
                 raise UpstreamError(response.status_code, "redirect would drop the request body")
+
+    def _check(self, method: str | None, url: str, policy: Policy, redirects: int) -> CheckedUrl:
+        """:func:`check_url` with this gateway's resolver; a name that does not resolve gets its log line (M6-30 V1):
+        ``gateway_error = dns``, attempt 0, no status, nothing sent to the host."""
+        started = time.monotonic()
+        try:
+            return check_url(url, policy, resolve=self._resolve)
+        except NameNotResolved as error:
+            self._line(method, error.host, url, started, 0, redirects, error="dns")
+            raise
+
+    async def _admit(self, checked: CheckedUrl) -> None:
+        """Let the first attempt of the run at a new address of a guarded host through the guard (M6-30 V2): at once
+        while it does not pause, after the pause while it does (asking the stop on the way), and never once the run has
+        met as many pauses as the limits allow (:class:`GuardClosed`). A known address passes without a question."""
+        if self._guard is None or not self._policy.guards(checked.host):
+            return
+        key = address_key(checked.address)
+        if key in self._guard_reached:
+            return
+        coordinator = cast(GuardCoordinator, self._coordinator)
+        while True:
+            answer = await coordinator.admit(key, guard=FAILED_CONNECTS_KEY, pauses=self._guard.pauses_per_run)
+            if answer.admitted:
+                self._guard_reached.add(key)
+                return
+            if answer.closed:
+                if not self._guard_closed_told:
+                    self._guard_closed_told = True
+                    LOGGER.warning(
+                        "source guard closed for the run", extra={"guard_pauses": self._guard.pauses_per_run}
+                    )
+                raise GuardClosed(host=checked.host)
+            await self._sleep(min(max(answer.wait_s, 0.1), _GUARD_POLL_S))
+            self._check_halt()
+
+    async def _count_failed(self, kind: str) -> None:
+        """Count a failed connection for the guard of every instance (M6-30 V2), whatever the policy; one line when it
+        pauses. Neither host nor address: the guard is about the one outgoing address."""
+        if self._guard is None or kind not in FAILED_CONNECTION_KINDS:
+            return
+        coordinator = cast(GuardCoordinator, self._coordinator)
+        guard = self._guard
+        counted, opened = await coordinator.count(
+            FAILED_CONNECTS_KEY, window_s=guard.failed_window_s, most=guard.failed_max, pause_s=guard.failed_pause_s
+        )
+        if opened:
+            LOGGER.warning(
+                "source guard tripped",
+                extra={
+                    "guard_failed": counted,
+                    "guard_window_s": guard.failed_window_s,
+                    "guard_pause_s": guard.failed_pause_s,
+                },
+            )
 
     async def _check_robots(self, checked: CheckedUrl) -> None:
         """Raise unless the host's robots.txt lets us fetch this path (RFC 9309), on every hop."""
@@ -731,6 +824,7 @@ class Gateway:
         # `get()` defaults `retry` to True and `post_json()` to False — this is no
         # longer a per-method rule (M3-07a): the caller's flag decides for both.
         may_retry = retry
+        await self._admit(checked)
         for attempt in range(1, MAX_ATTEMPTS + 1):
             asked = self._clock()
             await self._space(checked.host, group)
@@ -748,14 +842,17 @@ class Gateway:
                 self._log(method, checked, started, attempt, redirects, error="stopped", wait=wait, group=group)
                 raise
             except httpx.TimeoutException as exc:
-                self._log(method, checked, started, attempt, redirects, error="timeout", wait=wait, group=group)
+                kind = _failure_kind(exc)
+                self._log(method, checked, started, attempt, redirects, error=kind, wait=wait, group=group)
                 await self._report(checked.host, group, failed=True, address_failed=True)
+                await self._count_failed(kind)
                 if last or not may_retry:
                     raise UpstreamTimeout(f"{checked.host} did not answer in time") from exc
             except httpx.TransportError as exc:
-                kind = _transport_kind(exc)
+                kind = _failure_kind(exc)
                 self._log(method, checked, started, attempt, redirects, error=kind, wait=wait, group=group)
                 await self._report(checked.host, group, failed=True, address_failed=None if kind == "tls" else True)
+                await self._count_failed(kind)
                 if last or not may_retry:
                     raise UpstreamUnreachable(f"{checked.host} could not be reached") from exc
             else:
@@ -923,11 +1020,38 @@ class Gateway:
         day (M6-16 E2, L4 = 1); the path likewise unless the policy logs paths (harvest only). Pseudonymous, not
         anonymous: see :mod:`earthx.gateway.day_key`. Of the address only two numbers (Takt je Adresse §3.8, F8 = 1):
         the wait for places and turns of host and address, and how many hosts this process saw on the address."""
-        url = httpx.URL(checked.url)
+        self._line(
+            method,
+            checked.host,
+            checked.url,
+            started,
+            attempt,
+            redirects,
+            response=response,
+            error=error,
+            wait=wait,
+            group=group,
+        )
+
+    def _line(
+        self,
+        method: str | None,
+        host: str,
+        target: str,
+        started: float,
+        attempt: int,
+        redirects: int,
+        *,
+        response: GatewayResponse | None = None,
+        error: str | None = None,
+        wait: float = 0.0,
+        group: _Group | None = None,
+    ) -> None:
+        url = httpx.URL(target)
         LOGGER.info(
             "gateway request",
             extra={
-                "gateway_host": checked.host,
+                "gateway_host": host,
                 "gateway_method": method,
                 "gateway_path": url.path if self._policy.log_paths else None,
                 "gateway_path_hmac": None if self._policy.log_paths else day_key.digest(url.path),

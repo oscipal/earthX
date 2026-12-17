@@ -57,12 +57,12 @@ afterEach(() => {
   act(() => root.unmount());
   container.remove();
   vi.unstubAllGlobals();
-  useAppStore.setState({ layers: [], resultsAt: 0 });
+  useAppStore.setState({ layers: [] });
   useLegendStore.setState({ choice: NO_CHOICE, folded: false, hidden: {} });
 });
 
 async function mount(layers: MapLayer[]) {
-  useAppStore.setState({ layers, resultsAt: layers.length, focusMode: false });
+  useAppStore.setState({ layers, focusMode: false });
   await act(async () => root.render(<MapLegend />));
 }
 

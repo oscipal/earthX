@@ -596,6 +596,8 @@ Nicht enthalten: Rechtsrat (M6-12, M6-14), Teil 2 (Identity-Provider je nach M6-
 
 **Nachtrag M6-02 (30.11.2026, `adr/0042` §11):** **O1 ist erledigt** bis auf den Preis des Object Storage (Grundpreis weiter S, über 1 TB O-K3): Preis, Platten, Einrichtung und IPv4 stehen aus Ottos Konfigurator fest (P); Traffic des Servers unbegrenzt. Neu offen sind O-K1 (Traffic zwischen Object Storage und dediziertem Server) und O-K3 (Preis je TB über 1 TB); Otto fragt bei Hetzner. O-K2 (keine Mindestlaufzeit, Kündigung 30 Tage zum Monatsende; Einrichtung je Bestellung) und O-K4 (ECC-Modelle als P belegt) sind erledigt, siehe `adr/0042` §11. **O7 entfällt:** Sicherungsziel ist Scaleway (G2 = 1). O5 ist mit M6-01 beantwortet; O-M1 und O-M2 hängen an M6-05 (O-M2 mit der Einrichtung des Resolvers); M6-13 prüft O-M2 nur nach (Otto, 30.11.2026; `adr/0042` §4.3).
 
+**Nachtrag O4 (M6-29 F1 = 1, Otto 16.12.2026; eingetragen mit M6-30):** O4 ist beantwortet. Hetzner erlaubt Crawling, solange Gepflogenheiten und `robots.txt` eingehalten werden; das Scannen fremder IPs ist verboten und wird automatisch erkannt (`docs/plans/m6/m6-29-harvest-ohne-scan.md`, Anlass). Bedingung für den ersten Deploy mit Takt und Harvest: V1–V4 (M6-30, `docs/plans/m6/m6-30-harvest-ohne-scan-muster.md`) und V8 (M6-31, #555) sind gebaut; `docs/betrieb.md` §10.2 N4 trägt denselben Nachtrag.
+
 Für eine zweite Runde mit Primärquellen müssten die Hosts aus §4 (Einleitung) für die Sitzung freigegeben werden.
 
 ---

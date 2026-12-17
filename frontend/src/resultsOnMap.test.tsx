@@ -265,10 +265,10 @@ describe('"Hide results" hides a ticked scene too, and ticking while hidden show
 
     it('opens the eye, in the button too and in the browser', () => {
       act(() => useAppStore.setState({ dock: 'results' }));
-      expect(tipOf(buttonWith('Show search results'))).toBe('Show search results on the map');
+      expect(tipOf(buttonWith('Show search results'))).toMatch(/^Show search results on the map(?:\. |$)/u);
       act(() => state().toggleSelected('a0'));
       expect(state().resultsOnMap).toBe(true);
-      expect(tipOf(buttonWith('Hide search results'))).toBe('Hide search results on the map');
+      expect(tipOf(buttonWith('Hide search results'))).toMatch(/^Hide search results on the map(?:\. |$)/u);
       expect(window.localStorage.getItem('earthx.results')).toBe('show');
       expect(idsOf(resultsOnMapOf(state()).highlight)).toEqual(['a1', 'a0']);
     });
@@ -383,10 +383,10 @@ describe('Otto\'s click path (27.10.2026)', () => {
 
   it('the eye says what a click does, and hiding takes everything off the map, a ticked scene included', async () => {
     act(() => useAppStore.setState({ dock: 'results' }));
-    expect(tipOf(buttonWith('Hide search results'))).toBe('Hide search results on the map');
+    expect(tipOf(buttonWith('Hide search results'))).toMatch(/^Hide search results on the map(?:\. |$)/u);
     act(() => state().toggleSelected('a0'));
     click(buttonWith('Hide search results'));
-    expect(tipOf(buttonWith('Show search results'))).toBe('Show search results on the map');
+    expect(tipOf(buttonWith('Show search results'))).toMatch(/^Show search results on the map(?:\. |$)/u);
     expectNothingOnMap();
     // Leaving a view with its x brings nothing back, and the tick stays.
     act(() => state().toggleResultsOnMap());
@@ -427,16 +427,15 @@ describe('the red x and "Back to search results" in the view', () => {
     expect(s.sections.length).toBe(1);
   });
 
-  it('"Back to search results" takes the view off the map, opens the results, shows them and puts their row on top; the tick stays', async () => {
+  it('"Back to search results" takes the view off the map, opens the results and shows them; the tick stays', async () => {
     act(() => state().toggleSelected('a0'));
-    act(() => useAppStore.setState({ dock: 'controls', resultsOnMap: false, resultsAt: 2, layers: [pinnedLayer('one'), pinnedLayer('two')] }));
+    act(() => useAppStore.setState({ dock: 'controls', resultsOnMap: false, layers: [pinnedLayer('one'), pinnedLayer('two')] }));
     await openView();
     click(viewButton('Back to search results'));
     expect(state().focusMode).toBe(false);
     expect(state().dock).toBe('results');
     expect(state().selectedIds).toEqual(['a0']);
     expect(state().resultsOnMap).toBe(true);
-    expect(state().resultsAt).toBe(0);
   });
 
   it('have the tooltips of what they do', async () => {

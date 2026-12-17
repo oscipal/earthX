@@ -58,6 +58,22 @@ class AddressBusy(HostResting):
         self.paused = paused
 
 
+class GuardClosed(AddressBusy):
+    """The guard of the run against the pattern of a scan has paused three times in this run (M6-30 V2): no first attempt
+    to an address the run has not reached yet, until the run ends. Not sent; the host does not rest, it comes again in
+    the next run. Names the host and never the address."""
+
+    REASON = "guard_closed"
+
+    def __init__(self, *, host: str) -> None:
+        GatewayError.__init__(
+            self, f"{self.REASON}: no new address in this run after repeated failed connections (host {host!r})"
+        )
+        self.reason = self.REASON
+        self.host = host
+        self.paused = False
+
+
 class HostBlocked(HostResting):
     """The host is on the platform's list of blocked hosts (``blocked`` in ``hosts.yaml``, M6-31): no service asks it,
     whatever an allowlist says. A kind of resting host, so that a caller books it like one: no attempt, no failure of
@@ -89,6 +105,11 @@ class AddressRejected(GatewayError):
         self.reason = reason
         self.host = host
         self.address = address
+
+
+class NameNotResolved(AddressRejected):
+    """The host does not resolve: no address, so no packet went to it (M6-30 V1). The gateway writes a log line with
+    ``gateway_error = dns`` for it."""
 
 
 class UrlTooLong(GatewayError):
