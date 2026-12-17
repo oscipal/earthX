@@ -180,13 +180,13 @@ Kennung aus dem Cookie, Fristen, `auth_time`, `sid` des IdP), Login-Vorgang (10 
 (nur Hashes) und die Buchung der Mails nach I15. Keine E-Mail, kein Name, keine IP. Die Rolle legt die Migration nur an,
 wo sie fehlt; Anmeldung und Passwort gibt ihr `deploy/identity/db.sh` beim Release.
 
-`054_display_block_per_art.sql` — ein Anzeige-Block je Art und Eintrag (A23, `adr/0039` §19, `docs/plans/anzeige/a23-block-je-art.md`):
-die erzeugte Spalte `art` (`map`, `vector`, `raster`, später `table`, aus `kind`) und der Schlüssel `(dataset_id, art)` in
-`earthx_listed_display` und `earthx_display_check`; `earthx_display_raster` hängt am Raster-Block (Fremdschlüssel
-`NOT VALID`, damit die Migration an keiner Altzeile scheitert). Bestehende Zeilen bleiben; die Art alter Prüfungen folgt
-dem Block, sonst dem Profil. **Ausnahme von „Rückwärts lauffähig“:** ein Image von vor A23 schreibt mit
-`ON CONFLICT (dataset_id)` und läuft auf dem neuen Schema nicht (Frage F4 des Plans). Der Rückweg behält je Eintrag einen
-Block und löscht den zweiten, von Hand.
+`054_display_block_per_art.sql` — die Art eines Anzeige-Blocks und seiner Prüfung (A23, `adr/0039` §19,
+`docs/plans/anzeige/a23-block-je-art.md`): die erzeugte Spalte `art` (`map`, `vector`, `raster`, später `table`, aus
+`kind`) in `earthx_listed_display`, die Spalte `art` in `earthx_display_check` (für Altzeilen aus dem Block, sonst aus
+dem Profil) und je ein eindeutiger Schlüssel `(dataset_id, art)` **neben** dem alten Schlüssel `dataset_id`; ein Trigger
+füllt `art` einer Prüfung aus dem Profil, wo ein altes Image sie nicht schreibt. Nur additiv (Otto, 17.12.2026, F4 = 1):
+alte Images laufen weiter, der Rückweg verliert nichts. Zwei Blöcke je Eintrag gibt es erst nach der Migration 055 (eigener
+PR, nimmt die alten Schlüssel weg, erst wenn alle Images neu gebaut sind).
 
 Die Buchführungstabelle `earthx_migrations` gehört nicht hierher, sondern dem Läufer
 (`earthx/catalog/schema.py`) und wird von ihm angelegt. Sonst müsste jedes
