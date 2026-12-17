@@ -1,7 +1,7 @@
 # M6-18 — Login im Frontend
 
 **Stand:** 17.12.2026, **Fassung 1: Plan mit Fragen F1–F8 (§8), nichts gebaut.** Gebaut wird erst nach Ottos Antworten.
-**Aufgabe:** M6-18 laut `docs/adr/0043-identitaet-und-konten.md` §10 (Zeile „M6-18“), mit M6-21 (Jobliste im Browser, E7 aus M6-14), das in M6-18 aufgeht (Otto, 05.12.2026). Auftrag Otto 17.12.2026, **Stufe B**, Frontend, höchstens zwei Draft-PRs auf `claude/`-Branches. PR 1 trägt diesen Plan.
+**Aufgabe:** M6-18 laut `docs/adr/0043-identitaet-und-konten.md` §10 (Zeile „M6-18“), mit M6-21 (Jobliste im Browser, E7 aus M6-14), das in M6-18 aufgeht (Otto, 05.12.2026). Auftrag Otto 17.12.2026, **Stufe B**, Frontend, höchstens zwei Draft-PRs auf `claude/`-Branches. PR 1 ([#562](https://github.com/oscipal/earthX/pull/562)) trägt diesen Plan.
 
 **Grundlage:** `adr/0043` (§5.1, §5.2, §6.2, §7.1, §7.3, §8 T15, T17, §10, §13a, §13b); `docs/plans/m6/m6-17a-idp-betrieb.md` (§7a F8, F10, F13); `docs/plans/m6/m6-17b-konten-backend.md` (§3.3 Routen, §3.8, §4.2–§4.6, §5.1 Probe, §8 Hinweis für M6-18, §9a, §9b); `docs/plans/m6/m6-14-datenschutz.md` (§2.2 P29–P31, §6 E7); `docs/plans/m6/m6-12-oeffentlicher-betrieb.md` (§4.3 T4, Z22, §6.4); `docs/plans/m5/m5-44-registry-schloss.md`; `docs/ui/leitfaden.md` (§1, §4, §5, §8a); `docs/lokale-pruefung.md`. Code [P]: `backend/earthx/api/account_route.py`, `backend/earthx/identity/accounts.py` (`profile`, `export`, `safe_return_to`), `backend/earthx/api/processing_route.py` (`GET /processing/jobs`, `_limit_reached`, `_may_run`), `backend/earthx/api/viewer.py`, `backend/earthx/jobs/limits.py`, `backend/earthx/jobs/owners.py`, `deploy/proxy/Caddyfile`, `deploy/auth/compose.probe.yaml`, `frontend/` (Befund §1).
 
@@ -231,7 +231,7 @@ Neue Begriffe („Account“, „Sign in“, „Sign out“, „passkey“, „U
 
 | PR | Branch | Inhalt | hängt ab von |
 |---|---|---|---|
-| **PR 1** Konto | `claude/sharp-heisenberg-2xqwyi` (dieser) | dieser Plan; §2.1–§2.4, §2.9, §2.10; Leitfaden; Log | M6-17b (gemergt) |
+| **PR 1** Konto | `claude/sharp-heisenberg-2xqwyi` ([#562](https://github.com/oscipal/earthX/pull/562)) | dieser Plan; §2.1–§2.4, §2.9, §2.10; Leitfaden; Log | M6-17b (gemergt) |
 | **PR 2** Jobs und Grenzen | neuer `claude/…`-Branch von `main` nach dem Merge von PR 1 | §2.5, §2.6 (mit den Feldern `limit`/`until` in `api`), §2.7 (mit Migration und Route in `api`), §2.8 App-Seiten; Leitfaden; Log | PR 1 |
 
 PR 1 berührt am Backend nur den Proxy (`Caddyfile`, `check.sh`, `test_proxy.py`). PR 2 berührt `api` und `identity` (Problem-Dokument, Migration, Route, Sperre der schreibenden Routen) und den Proxy (CSP).
@@ -276,7 +276,7 @@ Ich lasse laufen (nie zwei Läufe gleichzeitig; die volle Suite prüft die CI): 
 - einen Dienst `api` aus dem Image des Branches mit `EARTHX_ACCESS=accounts`, Rückkanal zu `auth`, Wegwerf-Secrets (Client, Dienstkonto, Rolle), Migrationen nur in der Datenbank der Probe (Schritt `catalog-load` im Wegwerf-Projekt, nie im lokalen Stack);
 - die gebaute Oberfläche des Branches im Proxy der Probe (`/srv`), alles unter `http://localhost:18080`.
 
-Jobs laufen dort nicht (kein `worker`, keine Quelle); die Jobliste ist leer, Jobs und Grenzen prüfen die Browser-Checks mit Stand-ins. Der Block kommt als `local-check` in diesen Plan (Teil 1 Start, Teil 2 Otto im Browser, Teil 3 Ende mit `down -v` und Kontrolle wie in M6-17b), sobald F8 beantwortet ist; Aufruf dann mit `-Pr <Nummer dieses PR> -Name m6-18-probe-start` usw. Schritte im Browser (Entwurf):
+Jobs laufen dort nicht (kein `worker`, keine Quelle); die Jobliste ist leer, Jobs und Grenzen prüfen die Browser-Checks mit Stand-ins. Der Block kommt als `local-check` in diesen Plan (Teil 1 Start, Teil 2 Otto im Browser, Teil 3 Ende mit `down -v` und Kontrolle wie in M6-17b), sobald F8 beantwortet ist; Aufruf dann mit `-Pr 562 -Name m6-18-probe-start` usw. Schritte im Browser (Entwurf):
 
 | # | Otto tut | erwartet |
 |---|---|---|
