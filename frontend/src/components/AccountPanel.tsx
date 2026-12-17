@@ -1,0 +1,128 @@
+// The panel "Account" of the rail (M6-18 PR 1, plan §2.3): signed out a button "Sign in"; signed in the address, the passkeys, the export of
+// the own data, "Sign out" and "Delete account". It opens beside the rail like "Settings", with a head and no x. Every change of the address,
+// the password or a passkey happens at the IdP: the panel follows the links of `GET /account` and comes back with a line that says how it went.
+// The account console of the IdP is not linked (`adr/0043` A7).
+
+import { useEffect, useRef, type ReactNode } from 'react';
+
+import { useAccountStore } from '../accountStore';
+import { formatMoment } from '../numberFormat';
+import { useAppStore } from '../store';
+import DeleteAccountDialog from './DeleteAccountDialog';
+import { PlusIcon, TrashIcon } from './icons';
+
+export const ACCOUNT_LABEL = 'Account';
+export const SIGN_IN_TIP = 'Sign in, or create an account on the sign-in page';
+
+function Section({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <section className="settings-section" aria-label={label}>
+      <h3 className="settings-heading">{label}</h3>
+      {children}
+    </section>
+  );
+}
+
+export default function AccountPanel() {
+  const state = useAccountStore((s) => s.state);
+  const profile = useAccountStore((s) => s.profile);
+  const line = useAccountStore((s) => s.line);
+  const deleteStep = useAccountStore((s) => s.deleteStep);
+  const { signIn, signOut, follow, askDelete, clearLine, refresh } = useAccountStore.getState();
+  const open = useAppStore((s) => s.dock === 'account');
+  const deleteButton = useRef<HTMLButtonElement>(null);
+
+  // Asked again when the panel opens; its line goes when it closes.
+  useEffect(() => {
+    if (open) void refresh();
+    else clearLine();
+  }, [open, refresh, clearLine]);
+
+  const lineView = line && (
+    <p className={line.error ? 'error' : 'hint'} role={line.error ? 'alert' : 'status'}>
+      {line.text}
+    </p>
+  );
+
+  return (
+    <div className="panel dock-panel settings-panel account-panel" role="region" aria-label={ACCOUNT_LABEL}>
+      <div className="results-head">
+        <h2>{ACCOUNT_LABEL}</h2>
+      </div>
+      <div className="settings-body">
+        {lineView}
+        {state !== 'signedIn' || !profile ? (
+          <button type="button" className="btn primary account-sign-in" data-tip-level="advanced" data-tip={SIGN_IN_TIP} onClick={signIn}>
+            Sign in
+          </button>
+        ) : (
+          <>
+            <Section label="Email">
+              <div className="account-email">
+                <span className="account-address" data-tip={profile.email ?? ''} data-tip-cut="">
+                  {profile.email ?? 'No address'}
+                </span>
+                {!profile.email_verified && <span className="badge">Not confirmed</span>}
+              </div>
+              <div className="account-actions">
+                <button type="button" className="btn" onClick={() => follow(profile.links.change_email, 'email')}>
+                  Change email
+                </button>
+                <button type="button" className="btn" onClick={() => follow(profile.links.change_password, 'password')}>
+                  Change password
+                </button>
+              </div>
+            </Section>
+            <Section label="Passkeys">
+              {profile.passkeys.length === 0 ? (
+                <p className="hint">No passkeys yet</p>
+              ) : (
+                <ul className="account-passkeys">
+                  {profile.passkeys.map((key) => (
+                    <li key={key.remove} className="account-passkey">
+                      <span className="account-passkey-name" data-tip={key.name} data-tip-cut="">
+                        {key.name}
+                      </span>
+                      {key.created && <span className="hint account-passkey-date">{formatMoment(key.created)}</span>}
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        data-tip="Remove passkey"
+                        aria-label={`Remove passkey ${key.name}`}
+                        onClick={() => follow(key.remove, 'passkey-remove')}
+                      >
+                        <TrashIcon />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <div className="account-actions">
+                <button type="button" className="btn" onClick={() => follow(profile.links.add_passkey, 'passkey-add')}>
+                  <PlusIcon lead />
+                  Add passkey
+                </button>
+              </div>
+            </Section>
+            <Section label="Your data">
+              <div className="account-actions">
+                <a className="btn" href="/account/export" download="account.json">
+                  Export my data
+                </a>
+              </div>
+            </Section>
+            <div className="account-end">
+              <button type="button" className="btn" onClick={() => void signOut()}>
+                Sign out
+              </button>
+              <button type="button" ref={deleteButton} className="btn danger" onClick={askDelete}>
+                Delete account
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+      {deleteStep !== 'closed' && <DeleteAccountDialog host={deleteButton.current?.closest('.app') ?? document.body} />}
+    </div>
+  );
+}
