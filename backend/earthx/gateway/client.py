@@ -55,9 +55,11 @@ from earthx.gateway.coordinator import MAX_SHARED_WAIT_S, HostCoordinator, addre
 from earthx.gateway.errors import (
     AddressBusy,
     AddressRejected,
+    HostBlocked,
     HostResting,
     ResponseTooLarge,
     RobotsDisallowed,
+    SourcesStopped,
     TooManyRedirects,
     UpstreamError,
     UpstreamTimeout,
@@ -113,6 +115,8 @@ MAX_CRAWL_DELAY_S = 30.0
 _MAX_TURN_ROUNDS = 4
 #: What a grouped request may wait for its turns in all, as long as a host's turn and pause together could take before.
 _MAX_GROUPED_WAIT_S = 2 * MAX_SHARED_WAIT_S
+#: While a body is read, the stop is asked at most this often (M6-31): an answer being read ends within about as long.
+_HALT_EVERY_S = 1.0
 
 
 @dataclass(frozen=True)
@@ -225,6 +229,7 @@ class Gateway:
         clock: Callable[[], float] = time.monotonic,
         slots: ReadSlots | None = None,
         coordinator: HostCoordinator | None = None,
+        halt: Callable[[], bool] | None = None,
     ) -> None:
         if slots is not None and not slots.policy.allowed_hosts >= policy.allowed_hosts:
             raise ValueError("the slots must cover every host the policy allows")
@@ -238,6 +243,10 @@ class Gateway:
         # Spacing, places and breaker shared with every other instance that hands in the same kind (M5-37); without it,
         # spacing is this object's and the cap the counter's above.
         self._coordinator = coordinator
+        # The immediate stop of the server (M6-31), handed in by the shell that knows where it lies; asked before every
+        # attempt and hop, after every wait and, at most every _HALT_EVERY_S, while a body is read.
+        self._halt = halt
+        self._halt_asked = float("-inf")
         # The spacing per host (adr/0025 §6.2): the earliest start of the next request.
         self._spacing_locks: dict[str, asyncio.Lock] = {}
         self._next_start: dict[str, float] = {}
@@ -266,6 +275,22 @@ class Gateway:
     @property
     def is_closed(self) -> bool:
         return self._closed
+
+    def _check_halt(self, *, reading: bool = False) -> None:
+        """Raise :class:`SourcesStopped` when the stop is set; a stop that cannot be asked counts as set. While a body
+        is read, at most once every ``_HALT_EVERY_S``."""
+        if self._halt is None:
+            return
+        now = self._clock()
+        if reading and now - self._halt_asked < _HALT_EVERY_S:
+            return
+        self._halt_asked = now
+        try:
+            stopped = self._halt()
+        except Exception:  # noqa: BLE001 - a stop that cannot be read must not let requests through
+            stopped = True
+        if stopped:
+            raise SourcesStopped
 
     def _client_for(self, host: str) -> httpx.AsyncClient:
         client = self._clients.get(host)
@@ -451,6 +476,7 @@ class Gateway:
         misdirected = False
         most = max(self._policy.max_redirects, MAX_ROBOTS_REDIRECTS) if robots_redirects else self._policy.max_redirects
         while True:
+            self._check_halt()
             if within is not None:
                 inspect_url(target, within)  # before anything is resolved
             policy = self._policy
@@ -552,7 +578,9 @@ class Gateway:
             if 400 <= error.status_code < 500 and error.status_code not in (429, MISDIRECTED_STATUS):
                 return RobotsRules.allow_all()
             return HostResting(f"robots.txt answered {error.status_code}", host=host)
-        except (UpstreamUnreachable, UrlRejected, AddressRejected, TooManyRedirects, ResponseTooLarge) as error:
+        except (
+            UpstreamUnreachable, UrlRejected, AddressRejected, HostBlocked, TooManyRedirects, ResponseTooLarge
+        ) as error:
             return HostResting(f"robots.txt is not readable ({type(error).__name__})", host=host)
         finally:
             _KIND.reset(token)
@@ -706,6 +734,8 @@ class Gateway:
         for attempt in range(1, MAX_ATTEMPTS + 1):
             asked = self._clock()
             await self._space(checked.host, group)
+            # A stop set while the request waited for places, turns or a retry: no attempt, nothing for the breakers.
+            self._check_halt()
             # The places were waited for once, before the first attempt; each attempt waits for its own turns.
             wait = self._clock() - asked + (waited if attempt == 1 else 0.0)
             self._load[(checked.address, checked.host, int(self._clock() // 60))] += 1
@@ -713,6 +743,10 @@ class Gateway:
             last = attempt == MAX_ATTEMPTS
             try:
                 response = await self._once(method, checked, headers=headers, content=content, sink=sink)
+            except SourcesStopped:
+                # Ended by the stop while its body was read: no failure of the host or address, no retry.
+                self._log(method, checked, started, attempt, redirects, error="stopped", wait=wait, group=group)
+                raise
             except httpx.TimeoutException as exc:
                 self._log(method, checked, started, attempt, redirects, error="timeout", wait=wait, group=group)
                 await self._report(checked.host, group, failed=True, address_failed=True)
@@ -827,6 +861,7 @@ class Gateway:
         chunks: list[bytes] = []
         size = 0
         async for chunk in response.aiter_bytes():
+            self._check_halt(reading=True)
             size += len(chunk)
             if size > limit:
                 raise ResponseTooLarge(size, limit)
@@ -838,6 +873,7 @@ class Gateway:
         chunks: list[bytes] = []
         size = 0
         async for chunk in response.aiter_bytes():
+            self._check_halt(reading=True)
             if not chunk:
                 continue
             if size >= limit:
@@ -856,6 +892,7 @@ class Gateway:
         size = 0
         with open(sink.path, "wb") as out:
             async for chunk in response.aiter_bytes():
+                self._check_halt(reading=True)
                 size += len(chunk)
                 if size > sink.max_bytes:
                     raise ResponseTooLarge(size, sink.max_bytes)

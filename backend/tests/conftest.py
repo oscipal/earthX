@@ -13,7 +13,7 @@ import logging
 import shutil
 import socket
 import tempfile
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from typing import Any
 
 import pytest
@@ -264,3 +264,18 @@ def access_log_lines() -> Iterator[list[str]]:
     finally:
         logger.removeHandler(handler)
         logger.setLevel(previous_level)
+
+
+@pytest.fixture
+def wms_switch(monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[[bool], None]]:
+    """``show_wms`` of the file of the image, as the process reads it once (A20): a test sets it either way, and the
+    next test finds the file again."""
+    from earthx.catalog import display
+
+    def switch(shown: bool) -> None:
+        monkeypatch.setattr(display, "read_display_rules", lambda: display.DisplayRules(paid_offer=False, show_wms=shown))
+        display.wms_shown.cache_clear()
+
+    yield switch
+    monkeypatch.undo()
+    display.wms_shown.cache_clear()

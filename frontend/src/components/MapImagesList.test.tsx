@@ -49,6 +49,7 @@ beforeEach(() => {
   container.className = 'app';
   document.body.append(container);
   root = createRoot(container);
+  useAppStore.setState({ wmsEnabled: true });
 });
 
 afterEach(() => {

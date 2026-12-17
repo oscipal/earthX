@@ -37,6 +37,7 @@ from earthx.catalog.registry import DatasetConfig, ItemHolding, OverviewMode, Up
 from earthx.catalog.schedule_runs import TaskRun, finish, last_runs, start
 from earthx.discovery import health
 from earthx.discovery.materialize import describe, materialize_dataset
+from earthx.discovery.source_gateway import stoppable
 from earthx.gateway import user_agent_from_env
 from earthx.logging import configure_logging
 
@@ -168,6 +169,7 @@ def summary(outcomes: list[TaskOutcome] | None) -> str:
     return f"schedule: {len(outcomes)} tasks run, {len(failed)} failed" + (f" ({', '.join(failed)})" if failed else "")
 
 
+@stoppable
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run what the schedule of the harvester has due (M5-24).")
     parser.add_argument("--json", type=Path, help="write the tasks of the pass as JSON to this file")

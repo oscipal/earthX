@@ -92,7 +92,7 @@ from earthx.discovery.extract import (
 )
 from earthx.discovery.geosphere import extract_resource, resource_pages
 from earthx.discovery.links import LinkIndex
-from earthx.discovery.source_gateway import open_source_gateway
+from earthx.discovery.source_gateway import open_source_gateway, stoppable
 from earthx.discovery.stac import StacListing, extract_collection, stac_pages
 from earthx.discovery.stac_index import RegisteredCatalog, extract_catalog, index_pages
 from earthx.gateway import (
@@ -102,6 +102,7 @@ from earthx.gateway import (
     HostResting,
     Policy,
     RobotsDisallowed,
+    SourcesStopped,
     UpstreamError,
     UpstreamUnreachable,
     UrlRejected,
@@ -693,6 +694,11 @@ async def run_harvest(
     except GatewayError:
         # A full pass keeps its place, so a source that fails on the way is a pause of the pass, not its end.
         status, stop_reason = ("interrupted" if run.pass_ is not None else "failed"), "upstream"
+    except SourcesStopped:
+        # The stop of the server (M6-31) ends the run like a source that stopped answering: a pass keeps its place.
+        finish_run(conn, run.run_id, status="interrupted" if run.pass_ is not None else "failed", stop_reason="upstream",
+                   counts=run.counts)
+        raise
     except BaseException:
         finish_run(conn, run.run_id, status="failed", stop_reason="error", counts=run.counts)
         raise
@@ -994,6 +1000,7 @@ async def _main_async(
             return await run_harvest(conn, source, gateway=gateway, full=full)
 
 
+@stoppable
 def main(argv: list[str] | None = None) -> int:
     args = _parse_args(sys.argv[1:] if argv is None else argv)
     configure_logging()

@@ -113,6 +113,14 @@ def test_an_offered_block_answers_with_rows_and_nothing_of_the_source(conn: psyc
     assert HOST not in response.text and HOST not in json.dumps(dict(response.headers))
 
 
+def test_while_wms_is_off_the_click_is_not_answered_and_no_source_is_asked(conn: psycopg.Connection) -> None:
+    """A20: even a block that offers the click answers ``404`` while the switch is off."""
+    _offered(conn)
+    rig = _rig(conn, rules=replace(RULES, show_wms=False))
+    assert rig.get().status_code == 404
+    assert rig.reader.asked == [] and rig.turns.taken == []
+
+
 def test_a_place_without_features_is_an_answer_not_a_failure(conn: psycopg.Connection) -> None:
     _offered(conn)
     rig = _rig(conn, _Reader(MapImage(200, "application/json", (FIXTURES / "empty.json").read_bytes())))

@@ -3,10 +3,11 @@
 #
 #   earthx-watch [--dry-run] [--extra-disk <path>]... | ack hw
 #
-# Checks the platform and the host and reports on two heartbeats of the external service: `watch_critical`
-# (services, disk, data checksums, RAID and SMART, certificate, deploy) and `watch_warning` (pending reboot, schedule,
-# inodes, a lock held long, a failed earthx-* unit). Each gets its own signal on every run, the critical one first: `ok` when its class has no
-# finding, `fail` with one line per finding otherwise, so a critical finding never waits behind an open warning.
+# Checks the platform and the host and reports on two heartbeats of the external service: `watch_critical` (services,
+# disk, data checksums, RAID and SMART, certificate, deploy) and `watch_warning` (pending reboot, schedule, inodes, a
+# lock held long, a failed earthx-* unit, a set immediate stop, a line of the blocked networks not applied). Each gets
+# its own signal on every run, the critical one first: `ok` when its class has no finding, `fail` with one line per
+# finding otherwise, so a critical finding never waits behind an open warning.
 # When the critical `fail` does not reach the service, the lines go straight to ntfy.sh, at most once an hour (P11).
 # Run by earthx-watch.timer every 5 minutes as earthx; by hand: sudo -u earthx earthx-watch.
 #
@@ -30,6 +31,9 @@ MDSTAT=${EARTHX_WATCH_MDSTAT:-/proc/mdstat}
 REBOOT_FLAG=${EARTHX_WATCH_REBOOT_FLAG:-/run/reboot-required}
 HEARTBEAT=${EARTHX_WATCH_HEARTBEAT:-/usr/local/sbin/earthx-heartbeat}
 AUTH_EGRESS=${EARTHX_WATCH_AUTH_EGRESS:-/run/earthx-auth-egress}
+HARVEST_STOP=${EARTHX_WATCH_HARVEST_STOP:-/var/lib/earthx/stopp/harvest}
+BLOCKED_NETS=${EARTHX_WATCH_BLOCKED_NETS:-/etc/earthx/blocked-nets}
+NETBLOCK=${EARTHX_WATCH_NETBLOCK:-/run/earthx-netblock}
 PROJECT=earthx
 
 # The services with `restart: unless-stopped` in compose.prod.yaml; backend/tests/test_deploy_watch.py keeps both the
@@ -309,6 +313,29 @@ if [ -n "${settings[EARTHX_SMTP_HOST]-}" ]; then
   else
     ok "mail: the firewall allows $allowed address(es) of the relay and $resolvers resolver(s)"
   fi
+fi
+
+# --- immediate stop and blocked networks (M6-31, docs/betrieb.md §16) ------------------------------------------------
+# A set stop is a warning as long as it stands: no harvest run, no fetch of the harvester. The chain EARTHX-NETBLOCK
+# is read through the status of docker-user.sh, like the mail above; the lines name counts, never a network.
+if [ -e "$HARVEST_STOP" ] || [ -L "$HARVEST_STOP" ]; then
+  warn "harvest: immediate stop set since $(date -u -r "$HARVEST_STOP" +%F 2>/dev/null || echo '?') (earthx-harvest resume)"
+fi
+listed=0
+if [ -r "$BLOCKED_NETS" ]; then
+  listed=$(sed -e 's/#.*//' -e 's/[[:space:]]//g' -e '/^$/d' "$BLOCKED_NETS" | wc -l)
+fi
+nets='' invalid=''
+if [ -r "$NETBLOCK" ]; then
+  nets=$(sed -n 's/^nets=\([0-9][0-9]*\)$/\1/p' "$NETBLOCK")
+  invalid=$(sed -n 's/^invalid=\([0-9][0-9]*\)$/\1/p' "$NETBLOCK")
+fi
+if [ -z "$nets" ] || [ -z "$invalid" ]; then
+  if [ "$listed" -gt 0 ]; then warn "netblock: no status of the chain; $listed network(s) listed (earthx-docker-user)"; fi
+elif [ "$invalid" -gt 0 ]; then
+  warn "netblock: $invalid line(s) of the list not applied (earthx-block list)"
+elif [ "$nets" -gt 0 ]; then
+  ok "netblock: $nets network(s) blocked"
 fi
 
 # --- failed units (M6-25): a timer of earthx that ended in failure ----------------------------------------------------

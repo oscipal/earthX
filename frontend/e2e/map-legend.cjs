@@ -80,6 +80,7 @@ async function open(browser, theme, viewport, problems) {
     if (url.pathname === '/stac/collections' && r.request().method() === 'POST') return json({ collections: [COLLECTION], links: [], numberMatched: 1 });
     if (url.pathname === '/stac/collections') return json({ collections: [COLLECTION], links: [] });
     if (url.pathname === '/catalogue/categories') return json({ categories: [{ id: 'land_cover', title: 'Land cover and land use' }] });
+    if (url.pathname === '/catalogue/display') return json({ wms: true });
     if (url.pathname === '/catalogue/regions') return json({ regions: [] });
     if (url.pathname.startsWith('/results/')) return r.fulfill({ status: 404, body: '' });
     return json({ detail: 'not made up' }, 404);

@@ -7,6 +7,11 @@
 # and comes back without a new import when it is false again.
 paid_offer: false
 
+# Off while real data have the focus (A20, Otto 16.12.2026): no WMS block is named by a route, a search or an entry of
+# the API, and the harvest asks no WMS service (no probe, no check, no query step). Nothing is deleted: tables, code and
+# the state of every block stay as they are. Set it to true to bring them back; the API reads it at its start.
+show_wms: false
+
 # The largest raster file the worker reads or copies, in bytes (A14 plan F3, Otto 03.12.2026: 2 GB as adr/0039 §6.2): a
 # larger one by the size its HEAD names is the note too_large; one without a size stops reading there.
 max_raster_bytes: 2147483648

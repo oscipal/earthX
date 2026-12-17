@@ -148,6 +148,7 @@ async function check(browser, { theme, viewport }) {
     if (url.origin !== BASE) return route.fulfill({ status: 404, body: '' });
     if (/^\/(src|@|node_modules|assets)/.test(url.pathname) || url.pathname === '/' || url.pathname.endsWith('.svg')) return route.continue();
     if (url.pathname === '/catalogue/categories') return json({ categories: CATEGORIES });
+    if (url.pathname === '/catalogue/display') return json({ wms: true });
     if (url.pathname === '/catalogue/regions') return json({ regions: REGIONS });
     if (url.pathname === '/stac/collections' && route.request().method() === 'POST') {
       const body = JSON.parse(route.request().postData() ?? '{}');

@@ -114,6 +114,7 @@ async function check(browser, theme, viewport) {
     }
     if (url.pathname === '/stac/collections') return json({ collections: [], links: [] });
     if (url.pathname === '/catalogue/categories') return json({ categories: [{ id: 'water', title: 'Water and sea' }] });
+    if (url.pathname === '/catalogue/display') return json({ wms: true });
     if (url.pathname === '/catalogue/regions') return json({ regions: [] });
     if (url.pathname === '/colormaps') return json({ groups: [] });
     return json({ detail: 'not made up' }, 404);

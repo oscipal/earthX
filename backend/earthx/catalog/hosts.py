@@ -2,12 +2,14 @@
 
 One file, ``backend/catalog/hosts.yaml``, one entry per host: a limit is a rule of the source, and a host serves
 several datasets. Read as strictly as the entries; whether every host of the registry has an entry, and every entry a
-host, is checked where both meet (:class:`~earthx.catalog.registry.DatasetRegistry`). `gateway` never reads the file;
-the shells turn it into a :class:`~earthx.gateway.Policy`.
+host, is checked where both meet (:class:`~earthx.catalog.registry.DatasetRegistry`). The shells turn the limits into a
+:class:`~earthx.gateway.Policy`; `gateway` reads only the keys of ``blocked`` itself (``EARTHX_BLOCKED_HOSTS_FILE``,
+M6-31), so that every policy of every service carries them. :func:`load_blocked` checks the rest of each line.
 """
 
 from __future__ import annotations
 
+import datetime
 import math
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
@@ -19,11 +21,32 @@ from earthx.catalog.providers import PROVIDER_ID
 from earthx.gateway import UrlRejected, normalize_host
 from earthx.gateway.policy import MAX_CONNECTIONS_PER_HOST, MAX_INTERVAL_S, MAX_READ_TIMEOUT_S
 
-__all__ = ["HOSTS_FILE", "HostLimit", "HostLimits", "address_separate_of", "load_address_separate", "load_host_limits"]
+__all__ = [
+    "BLOCK_REASONS",
+    "HOSTS_FILE",
+    "BlockedHost",
+    "HostLimit",
+    "HostLimits",
+    "address_separate_of",
+    "load_address_separate",
+    "load_blocked",
+    "load_host_limits",
+]
 
 HOSTS_FILE = "hosts.yaml"
 _FIELDS = {"connections", "interval_s", "timeout_s", "reason", "credential"}
-_KEYS = {"hosts", "address_separate"}
+_KEYS = {"hosts", "address_separate", "blocked"}
+#: Why a host is blocked (M6-31 §2.2): a code, never free text, a name or the wording of a request; the repository is
+#: public. The targets of an abuse report never come here (M6-29 F10); the network block on the server takes them.
+BLOCK_REASONS = frozenset({"provider_request", "misbehaving", "other"})
+
+
+@dataclass(frozen=True, slots=True)
+class BlockedHost:
+    """A host no service asks (M6-31): why, as a code of :data:`BLOCK_REASONS`, and since which day."""
+
+    reason: str
+    blocked_on: datetime.date
 
 
 @dataclass(frozen=True, slots=True)
@@ -83,7 +106,8 @@ def _read(path: Path) -> dict[str, object]:
         or not data["hosts"]
     ):
         raise EntryFileError(
-            f"{path.name}: one key 'hosts', a mapping of host names to their limits, and the optional key 'address_separate'"
+            f"{path.name}: one key 'hosts', a mapping of host names to their limits, and the optional keys "
+            "'address_separate' and 'blocked'"
         )
     return data
 
@@ -121,6 +145,40 @@ def load_address_separate(path: Path) -> frozenset[str]:
             raise EntryFileError(f"{where}: {host} has a line in hosts already and is kept apart for that")
         found.append(host)
     return frozenset(found)
+
+
+def load_blocked(path: Path) -> Mapping[str, BlockedHost]:
+    """The hosts of ``blocked`` in ``path`` (a mapping of host names to ``reason`` and ``blocked_on``, absent or empty
+    at first), or :class:`EntryFileError`. A name is written in the spelling of the gateway and is no IP address and
+    no pattern. A blocked host may keep its line in ``hosts``: an entry of the host then fails until it is retired."""
+    data = _read(path)
+    listed = data.get("blocked") or {}
+    if not isinstance(listed, dict):
+        raise EntryFileError(f"{path.name}: blocked is a mapping of host names to reason and blocked_on")
+    found: dict[str, BlockedHost] = {}
+    for host, value in listed.items():
+        where = f"{path.name}: blocked"
+        if not isinstance(host, str):
+            raise EntryFileError(f"{where}: a host name is text")
+        try:
+            spelled = normalize_host(host)
+        except UrlRejected as error:
+            raise EntryFileError(f"{where}: not a host name ({error.reason})") from None
+        if spelled != host:
+            raise EntryFileError(f"{where}: write the host as {spelled}")
+        where = f"{where}: {host}"
+        if not isinstance(value, dict) or set(value) != {"reason", "blocked_on"}:
+            raise EntryFileError(f"{where}: needs reason and blocked_on, nothing else")
+        if value["reason"] not in BLOCK_REASONS:
+            raise EntryFileError(f"{where}: reason is one of {', '.join(sorted(BLOCK_REASONS))}")
+        day = value["blocked_on"]
+        try:
+            if not isinstance(day, str) or len(day) != 10:
+                raise ValueError
+            found[host] = BlockedHost(value["reason"], datetime.date.fromisoformat(day))
+        except ValueError:
+            raise EntryFileError(f"{where}: blocked_on is a day (YYYY-MM-DD)") from None
+    return MappingProxyType(found)
 
 
 def _limit(name: str, host: str, value: object) -> HostLimit:

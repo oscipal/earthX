@@ -217,6 +217,28 @@ def _visible(conn: psycopg.Connection, tmp_path: Path, names, **entry: object) -
     return world
 
 
+def test_while_wms_is_off_the_run_asks_no_wms_service_and_keeps_every_block(
+    conn: psycopg.Connection, tmp_path: Path, hooked: None
+) -> None:
+    """A20: no probe of a new entry, no recheck of a visible block, no query step; the state of every block stays."""
+    world = _visible(conn, tmp_path, ["entry-a"])
+    _entry(conn, "entry-new")
+    _age_checks(conn, 31)
+    before = _states(conn)
+    asked = len(world.asked)
+    quiet = replace(RULES, show_wms=False)
+    assert due_blocks(conn, quiet, datetime.now(UTC)) == []
+    assert [b.dataset_id for b in due_blocks(conn, RULES, datetime.now(UTC))] == ["entry-a"]
+    run = _run(conn, tmp_path, world, day=DAY + timedelta(days=5), rules=quiet)
+    assert len(world.asked) == asked and run.file is None and not run.probed and not run.blocks_made
+    assert _states(conn) == before
+    assert conn.execute("SELECT count(*) FROM public.earthx_listed_display WHERE dataset_id = 'entry-new'").fetchone()[0] == 0
+    assert _run(conn, tmp_path, world, day=DAY + timedelta(days=5), rules=quiet).info_only is False
+    # Switched on again, the run takes up what is due.
+    again = _run(conn, tmp_path, world, day=DAY + timedelta(days=6))
+    assert len(world.asked) > asked and sum(again.blocks_made.values()) == 1
+
+
 def test_a_dry_run_keeps_nothing(conn: psycopg.Connection, tmp_path: Path, hooked: None) -> None:
     _entry(conn, "entry-a")
     run = _run(conn, tmp_path, _World(), dry_run=True)
