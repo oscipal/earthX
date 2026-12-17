@@ -369,20 +369,8 @@ async function checkTicks(browser, { theme, viewport }) {
     await box.click();
     await page.getByRole('option', { name: new RegExp(title) }).click();
   };
-  // A line of the list on whichever page of the scenes it stands (UI-13 F10): the pages are turned to it.
-  const onPage = async (line) => {
-    const turn = (name) => page.locator(`.scene-pages button[aria-label="${name}"]`);
-    if ((await line.count()) > 0) return line;
-    if ((await turn('Previous page').count()) > 0) while (!(await turn('Previous page').isDisabled())) await turn('Previous page').click();
-    while ((await line.count()) === 0 && (await turn('Next page').count()) > 0 && !(await turn('Next page').isDisabled())) await turn('Next page').click();
-    return line;
-  };
-  const scene = (id) => onPage(page.locator(`input[aria-label="Select ${id}"]`));
-  const tick = async (id) => (await scene(id)).check();
-  const group = async (index) => {
-    const label = await page.evaluate(async (i) => (await import('/src/store.ts')).useAppStore.getState().groups[i].label, index);
-    return onPage(page.locator('.result-group-head', { has: page.locator('.rg-label', { hasText: label }) }));
-  };
+  const tick = (id) => page.locator(`input[aria-label="Select ${id}"]`).check();
+  const group = (index) => page.locator('.result-group-head').nth(index);
 
   await page.goto(BASE);
   await page.waitForSelector('.dataset-toggle');
@@ -399,20 +387,20 @@ async function checkTicks(browser, { theme, viewport }) {
   await tick('DEM_N47_E010');
   await open('Sentinel-2');
   await expectTicks('after Sentinel-2 was opened', ['DEM_N47_E010']);
-  const heads = await page.evaluate(async () => (await import('/src/store.ts')).useAppStore.getState().groups.length);
+  const heads = await page.locator('.result-group-head').count();
   if (heads !== 2) problems.push(`${heads} time steps, two expected`);
   await tick('b1');
-  await (await group(1)).click();
+  await group(1).click();
   await tick('a2');
   await expectTicks('a scene in each of two overpasses', ['DEM_N47_E010', 'b1', 'a2']);
-  await (await group(0)).click();
+  await group(0).click();
   await expectTicks('after the other overpass was opened', ['DEM_N47_E010', 'b1', 'a2']);
-  if (!(await (await scene('b1')).isChecked())) problems.push('the tick of the first overpass is gone from the list');
-  await (await group(1)).click();
-  if (!(await (await scene('a2')).isChecked())) problems.push('the tick of the second overpass is gone from the list');
+  if (!(await page.locator('input[aria-label="Select b1"]').isChecked())) problems.push('the tick of the first overpass is gone from the list');
+  await group(1).click();
+  if (!(await page.locator('input[aria-label="Select a2"]').isChecked())) problems.push('the tick of the second overpass is gone from the list');
   await open('Copernicus');
   await expectTicks('after the DEM was opened again', ['DEM_N47_E010', 'b1', 'a2']);
-  if (!(await (await scene('DEM_N47_E010')).isChecked())) problems.push('the tick of the DEM is gone from its list');
+  if (!(await page.locator('input[aria-label="Select DEM_N47_E010"]').isChecked())) problems.push('the tick of the DEM is gone from its list');
   await open('Sentinel-2');
   await page.waitForTimeout(1800);
   const dem = await count(page, COLOURS.base.dem);
