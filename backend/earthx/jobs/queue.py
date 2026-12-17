@@ -63,6 +63,10 @@ CACHE_MIN_REMAINING = timedelta(hours=24)
 #: else, an unknown error included, fails at once.
 RETRYABLE = frozenset({"source_timeout", "source_5xx", "lease_lost"})
 
+# The wall clock of the attempt that ends, added to the run's slot seconds (M6-17b §4.3): at every end of an attempt,
+# whether it succeeded, failed, goes back to the queue or was cancelled.
+SLOT_SQL = "slot_seconds = slot_seconds + greatest(0, ceil(extract(epoch FROM clock_timestamp() - started_at)))::integer"
+
 # Statement 1 takes the lock and nothing else. Statement 2 counts and picks. They must
 # be two statements: in READ COMMITTED a statement's snapshot is taken when it starts,
 # so a count in the statement that waits for the lock would be a count from before the
@@ -72,7 +76,7 @@ CLAIM_LOCK_SQL = "SELECT pg_advisory_xact_lock(%(key)s)"
 
 CLAIM_SQL = """
 WITH running AS (
-    SELECT hosts FROM public.earthx_run WHERE status = 'running'
+    SELECT hosts, owner FROM public.earthx_run WHERE status = 'running'
 ),
 next AS (
     SELECT r.run_id
@@ -86,6 +90,9 @@ next AS (
           WHERE (SELECT count(*) FROM running x WHERE h = ANY (x.hosts))
                 >= (SELECT host_cap FROM public.earthx_job_limits)
       )
+      -- M6-17b §4.3: an account runs as many runs at once as its limit allows; the rest of its runs wait.
+      AND (r.owner IS NULL OR (SELECT count(*) FROM running x WHERE x.owner = r.owner)
+                              < (SELECT running FROM public.earthx_account_limits))
     ORDER BY r.priority DESC, r.created_at
     FOR UPDATE SKIP LOCKED
     LIMIT 1
@@ -192,7 +199,9 @@ def finish_successful(
         row = conn.execute(
             """
             UPDATE public.earthx_run
-            SET status = 'successful', result_id = %s, result = %s, progress = 100, error_kind = NULL,
+            SET status = 'successful', result_id = %s, result = %s, progress = 100, error_kind = NULL, """
+            + SLOT_SQL
+            + """,
                 worker = NULL, lease_until = NULL, cancel_requested = false,
                 finished_at = clock_timestamp(), expires_at = clock_timestamp() + %s
             WHERE run_id = %s AND attempt = %s AND status = 'running'
@@ -217,6 +226,7 @@ WITH ended AS (
 )
 UPDATE public.earthx_run r
 SET status = CASE WHEN e.again THEN 'accepted' ELSE 'failed' END,
+    """ + SLOT_SQL + """,
     error_kind = %(kind)s,
     worker = NULL,
     lease_until = NULL,
@@ -274,7 +284,9 @@ def _dismiss_locked(conn: psycopg.Connection, run_id: int) -> str:
         """
         UPDATE public.earthx_run
         SET status = 'dismissed', worker = NULL, lease_until = NULL, cancel_requested = false,
-            finished_at = clock_timestamp()
+            finished_at = clock_timestamp(), """
+        + SLOT_SQL
+        + """
         WHERE run_id = %s
         """,
         (run_id,),
@@ -347,7 +359,9 @@ def finish_cancelled(conn: psycopg.Connection, run_id: int, attempt: int) -> str
             """
             UPDATE public.earthx_run
             SET status = 'accepted', worker = NULL, lease_until = NULL, cancel_requested = false,
-                progress = 0, not_before = clock_timestamp()
+                progress = 0, not_before = clock_timestamp(), """
+            + SLOT_SQL
+            + """
             WHERE run_id = %s
             """,
             (run_id,),

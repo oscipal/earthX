@@ -290,12 +290,16 @@ async def warned_at(conn: AsyncConnection, subject: str) -> datetime | None:
 # --- Upkeep -----------------------------------------------------------------------------------------------------------
 
 
+async def expire_logins(conn: AsyncConnection) -> int:
+    """Logins past their 10 minutes that never came back (plan §4.4b): every round, not only once a day."""
+    return (await conn.execute("DELETE FROM identity.login WHERE expires_at <= now()")).rowcount
+
+
 async def expire(conn: AsyncConnection) -> dict[str, int]:
-    """Sessions and logins past their end, audit rows over 90 days, marks of old notices (§3.7); counts only."""
+    """Sessions past their end, audit rows over 90 days, marks of old notices (§3.7); counts only."""
     counts = {}
     for name, sql, values in (
         ("sessions", "DELETE FROM identity.session WHERE expires_at <= now() OR last_seen_at <= now() - %s", (IDLE,)),
-        ("logins", "DELETE FROM identity.login WHERE expires_at <= now()", ()),
         ("audit", "DELETE FROM identity.audit WHERE at < now() - make_interval(days => %s)", (AUDIT_DAYS,)),
         (
             "notices",

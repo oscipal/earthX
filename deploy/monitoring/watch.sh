@@ -289,8 +289,9 @@ fi
 
 # --- mail of Keycloak (M6-17a): the firewall lets it reach the relay -------------------------------------------------
 # The watcher cannot read the chain EARTHX-AUTH; the status file of docker-user.sh --relay says what it holds. Without
-# an allow of the relay, or of a resolver to find it by (F4), Keycloak sends no mail: no confirmation, no reset. A
-# warning; the service itself is in SERVICES.
+# an allow of the relay, or of a resolver to find it by (F4), Keycloak sends no mail: no confirmation, no reset; nor
+# does identity, whose chain EARTHX-SMTP holds the same addresses (M6-17b §4.4a). A warning; the service itself is in
+# SERVICES.
 if [ -n "${settings[EARTHX_SMTP_HOST]-}" ]; then
   allowed='' resolvers=''
   if [ -r "$AUTH_EGRESS" ]; then
@@ -302,7 +303,7 @@ if [ -n "${settings[EARTHX_SMTP_HOST]-}" ]; then
   elif [ $(((now - $(stat -c %Y -- "$AUTH_EGRESS")) / 60)) -ge "$AUTH_EGRESS_MINUTES" ]; then
     warn "mail: the status of the relay's allows is older than $AUTH_EGRESS_MINUTES min"
   elif [ "$allowed" -eq 0 ]; then
-    warn "mail: the firewall allows no address of the relay; Keycloak sends no mail"
+    warn "mail: the firewall allows no address of the relay; neither Keycloak nor identity sends mail"
   elif [ "$resolvers" -eq 0 ]; then
     warn "mail: the firewall allows no resolver of the server; Keycloak cannot look up the relay"
   else

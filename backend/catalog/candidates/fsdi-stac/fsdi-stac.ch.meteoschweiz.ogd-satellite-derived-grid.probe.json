@@ -1,0 +1,524 @@
+{
+ "collection": {
+  "description": "Spatial climate analyses depict the geographic distribution and temporal evolution of temperature, precipitation and other climate variables over the past decades. They are derived from measurements at weather stations, satellites and radar. The data is represented comprehensively on a grid, covering all of Switzerland or the entire Alps, and this enables complex applications in hydrology, agronomy, the energy sector and other disciplines.",
+  "earthx:access": {
+   "account": "none",
+   "account_provider": null,
+   "delivery": "download"
+  },
+  "earthx:category": "other",
+  "earthx:coverage_states": null,
+  "earthx:data_kind": "raster",
+  "earthx:distributions": [],
+  "earthx:entry": "listed",
+  "earthx:extent_basis": "source",
+  "earthx:legal_note": null,
+  "earthx:legal_status": "cleared",
+  "earthx:license_flags": {
+   "attribution_modified": "© Federal Office of Meteorology and Climatology MeteoSwiss (modified)",
+   "attribution_required": true,
+   "attribution_unmodified": "© Federal Office of Meteorology and Climatology MeteoSwiss",
+   "commercial_use": true,
+   "derivatives": true,
+   "distribution": true,
+   "name": "Creative Commons Attribution (ohne Versionsangabe)",
+   "share_alike": false,
+   "spdx_id": null,
+   "terms_notice": null,
+   "terms_url": null,
+   "tier": "catalog",
+   "url": "https://creativecommons.org/licenses/"
+  },
+  "earthx:listing": {
+   "approved_on": "2026-11-21",
+   "license_rule": "fsdi-stac/Federal Office of Meteorology and Climatology MeteoSwiss/cc-by",
+   "publisher": "Federal Office of Meteorology and Climatology MeteoSwiss",
+   "source_id": "fsdi-stac",
+   "source_key": "ch.meteoschweiz.ogd-satellite-derived-grid",
+   "source_rank": 1,
+   "source_url": "https://data.geo.admin.ch/browser/index.html#/collections/ch.meteoschweiz.ogd-satellite-derived-grid"
+  },
+  "earthx:maturity": "stable",
+  "extent": {
+   "spatial": {
+    "bbox": [
+     [
+      5.96,
+      45.82,
+      10.49,
+      47.81
+     ]
+    ]
+   },
+   "temporal": {
+    "interval": [
+     [
+      "2026-11-30T04:00:25.207891Z",
+      "2026-12-16T04:00:21.052521Z"
+     ]
+    ]
+   }
+  },
+  "id": "fsdi-stac.ch.meteoschweiz.ogd-satellite-derived-grid",
+  "keywords": [
+   "other"
+  ],
+  "license": "proprietary",
+  "links": [
+   {
+    "href": "https://data.geo.admin.ch/browser/index.html#/collections/ch.meteoschweiz.ogd-satellite-derived-grid",
+    "rel": "via",
+    "title": "Source"
+   },
+   {
+    "href": "https://creativecommons.org/licenses/",
+    "rel": "license",
+    "title": "Creative Commons Attribution (ohne Versionsangabe)"
+   }
+  ],
+  "providers": [
+   {
+    "name": "Federal Office of Meteorology and Climatology MeteoSwiss",
+    "roles": [
+     "licensor"
+    ]
+   }
+  ],
+  "stac_extensions": [],
+  "stac_version": "1.0.0",
+  "title": "Spatial climate analyses - Radiation, clouds",
+  "type": "Collection"
+ },
+ "items": [
+  {
+   "assets": {},
+   "bbox": [
+    5.96,
+    45.82,
+    10.49,
+    47.81
+   ],
+   "collection": "ch.meteoschweiz.ogd-satellite-derived-grid",
+   "geometry": {
+    "coordinates": [
+     [
+      [
+       5.96,
+       47.81
+      ],
+      [
+       10.49,
+       47.81
+      ],
+      [
+       10.49,
+       45.82
+      ],
+      [
+       5.96,
+       45.82
+      ],
+      [
+       5.96,
+       47.81
+      ]
+     ]
+    ],
+    "type": "Polygon"
+   },
+   "id": "202511-ch",
+   "links": [
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.meteoschweiz.ogd-satellite-derived-grid/items/202511-ch",
+     "rel": "self"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/",
+     "rel": "root"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.meteoschweiz.ogd-satellite-derived-grid",
+     "rel": "parent"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.meteoschweiz.ogd-satellite-derived-grid",
+     "rel": "collection"
+    },
+    {
+     "href": "https://data.geo.admin.ch/browser/index.html#/collections/ch.meteoschweiz.ogd-satellite-derived-grid/items/202511-ch",
+     "rel": "alternate",
+     "title": "STAC Browser",
+     "type": "text/html"
+    }
+   ],
+   "properties": {
+    "created": "2026-01-16T13:20:57.585428Z",
+    "datetime": "2026-11-30T04:00:25.207891Z",
+    "expires": "2027-01-01T00:01:00Z",
+    "title": "CH at 11.2025",
+    "updated": "2026-06-30T04:00:41.116394Z"
+   },
+   "stac_extensions": [
+    "https://stac-extensions.github.io/timestamps/v1.1.0/schema.json"
+   ],
+   "stac_version": "1.0.0",
+   "type": "Feature"
+  },
+  {
+   "assets": {
+    "ogd-satellite-derived-grid-last.msg.alb.d_ch02.lonlat_20251201000000_20251231000000.nc": {
+     "created": "2026-01-22T07:19:08.645450Z",
+     "file:checksum": "1220680256ee386e2544630508c05c32949b1b4a6a4dbc6b52694039d277134e3f2b",
+     "href": "https://data.geo.admin.ch/ch.meteoschweiz.ogd-satellite-derived-grid/202512-ch/ogd-satellite-derived-grid-last.msg.alb.d_ch02.lonlat_20251201000000_20251231000000.nc",
+     "type": "application/x-netcdf",
+     "updated": "2026-01-22T07:19:09.824264Z"
+    },
+    "ogd-satellite-derived-grid-last.msg.alb.m_ch02.lonlat_20251201000000_20251201000000.nc": {
+     "created": "2026-01-22T07:19:08.428662Z",
+     "file:checksum": "12207f35c0879983f739d2f0e4434cddc8d9fa1fcbe6b80f500a413a636750aeabf5",
+     "href": "https://data.geo.admin.ch/ch.meteoschweiz.ogd-satellite-derived-grid/202512-ch/ogd-satellite-derived-grid-last.msg.alb.m_ch02.lonlat_20251201000000_20251201000000.nc",
+     "type": "application/x-netcdf",
+     "updated": "2026-01-22T07:19:09.233574Z"
+    },
+    "ogd-satellite-derived-grid-last.msg.cfc.d_ch02.lonlat_20251201000000_20251231000000.nc": {
+     "created": "2026-01-22T07:19:08.294766Z",
+     "file:checksum": "1220dd2f87978e6a51d1874a8d4f0fc3cd7dafce64065f500647bddd2f5f02538b23",
+     "href": "https://data.geo.admin.ch/ch.meteoschweiz.ogd-satellite-derived-grid/202512-ch/ogd-satellite-derived-grid-last.msg.cfc.d_ch02.lonlat_20251201000000_20251231000000.nc",
+     "type": "application/x-netcdf",
+     "updated": "2026-01-22T07:19:09.327208Z"
+    },
+    "ogd-satellite-derived-grid-last.msg.cfc.m_ch02.lonlat_20251201000000_20251201000000.nc": {
+     "created": "2026-01-22T07:19:08.453787Z",
+     "file:checksum": "1220254f1db942006a34cbea66c46be8cbbb20fb52a2fd7eaac72ea9ff72000a2691",
+     "href": "https://data.geo.admin.ch/ch.meteoschweiz.ogd-satellite-derived-grid/202512-ch/ogd-satellite-derived-grid-last.msg.cfc.m_ch02.lonlat_20251201000000_20251201000000.nc",
+     "type": "application/x-netcdf",
+     "updated": "2026-01-22T07:19:09.313401Z"
+    },
+    "ogd-satellite-derived-grid-last.msg.sis-no-horizon.d_ch02.lonlat_20251201000000_20251231000000.nc": {
+     "created": "2026-01-22T07:19:08.236832Z",
+     "file:checksum": "1220009268ce7c35ac8c70c856aeb1b55512c0462d8fb11ba1e7d8f95d72fdb9805c",
+     "href": "https://data.geo.admin.ch/ch.meteoschweiz.ogd-satellite-derived-grid/202512-ch/ogd-satellite-derived-grid-last.msg.sis-no-horizon.d_ch02.lonlat_20251201000000_20251231000000.nc",
+     "type": "application/x-netcdf",
+     "updated": "2026-01-22T07:19:09.188251Z"
+    },
+    "ogd-satellite-derived-grid-last.msg.sis-no-horizon.m_ch02.lonlat_20251201000000_20251201000000.nc": {
+     "created": "2026-01-22T07:19:08.247680Z",
+     "file:checksum": "122065eaad8e5109c58c66451ae902b7812320c1e2d50ef5c4f93ac49f71f6be0bf1",
+     "href": "https://data.geo.admin.ch/ch.meteoschweiz.ogd-satellite-derived-grid/202512-ch/ogd-satellite-derived-grid-last.msg.sis-no-horizon.m_ch02.lonlat_20251201000000_20251201000000.nc",
+     "type": "application/x-netcdf",
+     "updated": "2026-01-22T07:19:09.205346Z"
+    },
+    "ogd-satellite-derived-grid-last.msg.sis.d_ch02.lonlat_20251201000000_20251231000000.nc": {
+     "created": "2026-01-22T07:19:08.516912Z",
+     "file:checksum": "1220e5a98dd95941de0b602d2db26c80fedc0ebb77eeb4e93ad5a3297ad088cf5299",
+     "href": "https://data.geo.admin.ch/ch.meteoschweiz.ogd-satellite-derived-grid/202512-ch/ogd-satellite-derived-grid-last.msg.sis.d_ch02.lonlat_20251201000000_20251231000000.nc",
+     "type": "application/x-netcdf",
+     "updated": "2026-01-22T07:19:09.583559Z"
+    },
+    "ogd-satellite-derived-grid-last.msg.sis.m_ch02.lonlat_20251201000000_20251201000000.nc": {
+     "created": "2026-01-22T07:19:08.263583Z",
+     "file:checksum": "1220af9693940b6df9436f4658dd297567ef10de36d8ca78ad7880d4deb3f31cfe7a",
+     "href": "https://data.geo.admin.ch/ch.meteoschweiz.ogd-satellite-derived-grid/202512-ch/ogd-satellite-derived-grid-last.msg.sis.m_ch02.lonlat_20251201000000_20251201000000.nc",
+     "type": "application/x-netcdf",
+     "updated": "2026-01-22T07:19:09.129075Z"
+    },
+    "ogd-satellite-derived-grid-last.msg.sisdir-no-horizon.d_ch02.lonlat_20251201000000_20251231000000.nc": {
+     "created": "2026-01-22T07:19:08.398381Z",
+     "file:checksum": "122020fc8cc97470261f8b2127a46cb6ae48c37581a02c6435f5cdaa77d884fdbeaf",
+     "href": "https://data.geo.admin.ch/ch.meteoschweiz.ogd-satellite-derived-grid/202512-ch/ogd-satellite-derived-grid-last.msg.sisdir-no-horizon.d_ch02.lonlat_20251201000000_20251231000000.nc",
+     "type": "application/x-netcdf",
+     "updated": "2026-01-22T07:19:09.431646Z"
+    },
+    "ogd-satellite-derived-grid-last.msg.sisdir-no-horizon.m_ch02.lonlat_20251201000000_20251201000000.nc": {
+     "created": "2026-01-22T07:19:08.845247Z",
+     "file:checksum": "122048ae909bb50cf35636945dfd978161fc051965444033fb721bed9cc5041fbae8",
+     "href": "https://data.geo.admin.ch/ch.meteoschweiz.ogd-satellite-derived-grid/202512-ch/ogd-satellite-derived-grid-last.msg.sisdir-no-horizon.m_ch02.lonlat_20251201000000_20251201000000.nc",
+     "type": "application/x-netcdf",
+     "updated": "2026-01-22T07:19:09.651061Z"
+    },
+    "ogd-satellite-derived-grid-last.msg.sisdir.d_ch02.lonlat_20251201000000_20251231000000.nc": {
+     "created": "2026-01-22T07:19:08.858273Z",
+     "file:checksum": "1220c302ec1b8cebaecb9ce698498203d221a56fa92037575126e1590b1580174e7e",
+     "href": "https://data.geo.admin.ch/ch.meteoschweiz.ogd-satellite-derived-grid/202512-ch/ogd-satellite-derived-grid-last.msg.sisdir.d_ch02.lonlat_20251201000000_20251231000000.nc",
+     "type": "application/x-netcdf",
+     "updated": "2026-01-22T07:19:09.978924Z"
+    },
+    "ogd-satellite-derived-grid-last.msg.sisdir.m_ch02.lonlat_20251201000000_20251201000000.nc": {
+     "created": "2026-01-22T07:19:08.344356Z",
+     "file:checksum": "1220f23bfafc3c7b9e59ad05a678ecf1a886b258b043f00836149a245b54b8fcaea6",
+     "href": "https://data.geo.admin.ch/ch.meteoschweiz.ogd-satellite-derived-grid/202512-ch/ogd-satellite-derived-grid-last.msg.sisdir.m_ch02.lonlat_20251201000000_20251201000000.nc",
+     "type": "application/x-netcdf",
+     "updated": "2026-01-22T07:19:09.136693Z"
+    }
+   },
+   "bbox": [
+    5.96,
+    45.82,
+    10.49,
+    47.81
+   ],
+   "collection": "ch.meteoschweiz.ogd-satellite-derived-grid",
+   "geometry": {
+    "coordinates": [
+     [
+      [
+       5.96,
+       47.81
+      ],
+      [
+       10.49,
+       47.81
+      ],
+      [
+       10.49,
+       45.82
+      ],
+      [
+       5.96,
+       45.82
+      ],
+      [
+       5.96,
+       47.81
+      ]
+     ]
+    ],
+    "type": "Polygon"
+   },
+   "id": "202512-ch",
+   "links": [
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.meteoschweiz.ogd-satellite-derived-grid/items/202512-ch",
+     "rel": "self"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/",
+     "rel": "root"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.meteoschweiz.ogd-satellite-derived-grid",
+     "rel": "parent"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.meteoschweiz.ogd-satellite-derived-grid",
+     "rel": "collection"
+    },
+    {
+     "href": "https://data.geo.admin.ch/browser/index.html#/collections/ch.meteoschweiz.ogd-satellite-derived-grid/items/202512-ch",
+     "rel": "alternate",
+     "title": "STAC Browser",
+     "type": "text/html"
+    }
+   ],
+   "properties": {
+    "created": "2026-01-16T13:21:05.898896Z",
+    "datetime": "2026-12-17T04:00:17.929933Z",
+    "expires": "2027-02-01T00:02:00Z",
+    "title": "CH at 12.2025",
+    "updated": "2026-06-30T04:00:41.831258Z"
+   },
+   "stac_extensions": [
+    "https://stac-extensions.github.io/timestamps/v1.1.0/schema.json"
+   ],
+   "stac_version": "1.0.0",
+   "type": "Feature"
+  },
+  {
+   "assets": {
+    "ogd-satellite-derived-grid-last.msg.alb.d_ch02.lonlat_20260101000000_20260131000000.nc": {
+     "created": "2026-02-07T16:10:52.795202Z",
+     "file:checksum": "12200560606d18147f63170acc88e2cbeb925dfaf56abc9c59a98425002bb59ec042",
+     "href": "https://data.geo.admin.ch/ch.meteoschweiz.ogd-satellite-derived-grid/202601-ch/ogd-satellite-derived-grid-last.msg.alb.d_ch02.lonlat_20260101000000_20260131000000.nc",
+     "type": "application/x-netcdf",
+     "updated": "2026-03-04T06:11:07.478569Z"
+    },
+    "ogd-satellite-derived-grid-last.msg.alb.m_ch02.lonlat_20260101000000_20260101000000.nc": {
+     "created": "2026-02-07T16:10:51.053865Z",
+     "file:checksum": "1220650e89a95cb57809b61a2fa851fe6e06df1a0814f0c017d07c3edc712614a3af",
+     "href": "https://data.geo.admin.ch/ch.meteoschweiz.ogd-satellite-derived-grid/202601-ch/ogd-satellite-derived-grid-last.msg.alb.m_ch02.lonlat_20260101000000_20260101000000.nc",
+     "type": "application/x-netcdf",
+     "updated": "2026-03-04T06:06:25.700964Z"
+    },
+    "ogd-satellite-derived-grid-last.msg.cfc.d_ch02.lonlat_20260101000000_20260131000000.nc": {
+     "created": "2026-02-07T16:10:51.068045Z",
+     "file:checksum": "1220e9bc2d7d3a0d384959f0e617d4c6be7de8d72fed7b4d84ed5f262a08e972c511",
+     "href": "https://data.geo.admin.ch/ch.meteoschweiz.ogd-satellite-derived-grid/202601-ch/ogd-satellite-derived-grid-last.msg.cfc.d_ch02.lonlat_20260101000000_20260131000000.nc",
+     "type": "application/x-netcdf",
+     "updated": "2026-03-04T06:11:07.081689Z"
+    },
+    "ogd-satellite-derived-grid-last.msg.cfc.m_ch02.lonlat_20260101000000_20260101000000.nc": {
+     "created": "2026-02-07T16:10:52.130436Z",
+     "file:checksum": "1220d6ec8c43967c64fe3993617dda4eb829353f1eef9866c7522d9e57e52c411688",
+     "href": "https://data.geo.admin.ch/ch.meteoschweiz.ogd-satellite-derived-grid/202601-ch/ogd-satellite-derived-grid-last.msg.cfc.m_ch02.lonlat_20260101000000_20260101000000.nc",
+     "type": "application/x-netcdf",
+     "updated": "2026-03-04T06:06:26.881356Z"
+    },
+    "ogd-satellite-derived-grid-last.msg.sis-no-horizon.d_ch02.lonlat_20260101000000_20260131000000.nc": {
+     "created": "2026-02-07T16:10:51.068835Z",
+     "file:checksum": "122098ce609c5430fbe0e5a1bf124e357744b0813fbd104b533e8cab16deb68545b9",
+     "href": "https://data.geo.admin.ch/ch.meteoschweiz.ogd-satellite-derived-grid/202601-ch/ogd-satellite-derived-grid-last.msg.sis-no-horizon.d_ch02.lonlat_20260101000000_20260131000000.nc",
+     "type": "application/x-netcdf",
+     "updated": "2026-03-04T06:11:06.789657Z"
+    },
+    "ogd-satellite-derived-grid-last.msg.sis-no-horizon.m_ch02.lonlat_20260101000000_20260101000000.nc": {
+     "created": "2026-02-07T16:10:52.322274Z",
+     "file:checksum": "12200529328cee7d4658920ff8e81f12aeccd06a23755f9d03f445debf04f883d56f",
+     "href": "https://data.geo.admin.ch/ch.meteoschweiz.ogd-satellite-derived-grid/202601-ch/ogd-satellite-derived-grid-last.msg.sis-no-horizon.m_ch02.lonlat_20260101000000_20260101000000.nc",
+     "type": "application/x-netcdf",
+     "updated": "2026-03-04T06:11:06.183131Z"
+    },
+    "ogd-satellite-derived-grid-last.msg.sis.d_ch02.lonlat_20260101000000_20260131000000.nc": {
+     "created": "2026-02-07T16:09:50.980231Z",
+     "file:checksum": "122086f91a43fdb7569503e33ee1ca77f047eac3695387b425925dfa8eaf7155b5bf",
+     "href": "https://data.geo.admin.ch/ch.meteoschweiz.ogd-satellite-derived-grid/202601-ch/ogd-satellite-derived-grid-last.msg.sis.d_ch02.lonlat_20260101000000_20260131000000.nc",
+     "type": "application/x-netcdf",
+     "updated": "2026-03-04T06:11:07.650564Z"
+    },
+    "ogd-satellite-derived-grid-last.msg.sis.m_ch02.lonlat_20260101000000_20260101000000.nc": {
+     "created": "2026-02-07T16:10:52.302558Z",
+     "file:checksum": "1220e8ca8e6a68b465e77fc9ca31824cb20222190f7f03d3f0816542fcf299ece917",
+     "href": "https://data.geo.admin.ch/ch.meteoschweiz.ogd-satellite-derived-grid/202601-ch/ogd-satellite-derived-grid-last.msg.sis.m_ch02.lonlat_20260101000000_20260101000000.nc",
+     "type": "application/x-netcdf",
+     "updated": "2026-03-04T06:11:10.218370Z"
+    },
+    "ogd-satellite-derived-grid-last.msg.sisdir-no-horizon.d_ch02.lonlat_20260101000000_20260131000000.nc": {
+     "created": "2026-02-07T16:10:52.382933Z",
+     "file:checksum": "12202d903a5b575e0fb148fba70924932b6f2bd77864402b7d1e8e36fb5a0157e2c6",
+     "href": "https://data.geo.admin.ch/ch.meteoschweiz.ogd-satellite-derived-grid/202601-ch/ogd-satellite-derived-grid-last.msg.sisdir-no-horizon.d_ch02.lonlat_20260101000000_20260131000000.nc",
+     "type": "application/x-netcdf",
+     "updated": "2026-03-04T06:11:11.087160Z"
+    },
+    "ogd-satellite-derived-grid-last.msg.sisdir-no-horizon.m_ch02.lonlat_20260101000000_20260101000000.nc": {
+     "created": "2026-02-07T16:10:52.060777Z",
+     "file:checksum": "12203b5ed18ee985a483ca5b2e0d9a4d489f5e914a5948bda142da1fe70a492554fe",
+     "href": "https://data.geo.admin.ch/ch.meteoschweiz.ogd-satellite-derived-grid/202601-ch/ogd-satellite-derived-grid-last.msg.sisdir-no-horizon.m_ch02.lonlat_20260101000000_20260101000000.nc",
+     "type": "application/x-netcdf",
+     "updated": "2026-03-04T06:06:25.856315Z"
+    },
+    "ogd-satellite-derived-grid-last.msg.sisdir.d_ch02.lonlat_20260101000000_20260131000000.nc": {
+     "created": "2026-02-07T16:10:52.307073Z",
+     "file:checksum": "12209a3efb0f993e1cf31d727e98fc1d3f8ec2fb40ec6f3a46592c553e0fea1c5cb0",
+     "href": "https://data.geo.admin.ch/ch.meteoschweiz.ogd-satellite-derived-grid/202601-ch/ogd-satellite-derived-grid-last.msg.sisdir.d_ch02.lonlat_20260101000000_20260131000000.nc",
+     "type": "application/x-netcdf",
+     "updated": "2026-03-04T06:11:10.379056Z"
+    },
+    "ogd-satellite-derived-grid-last.msg.sisdir.m_ch02.lonlat_20260101000000_20260101000000.nc": {
+     "created": "2026-02-07T16:10:52.257230Z",
+     "file:checksum": "12201468384d7f7f4ffc5d3c953cecfe2510742a09c99de2eeed96c05782cbdaff8a",
+     "href": "https://data.geo.admin.ch/ch.meteoschweiz.ogd-satellite-derived-grid/202601-ch/ogd-satellite-derived-grid-last.msg.sisdir.m_ch02.lonlat_20260101000000_20260101000000.nc",
+     "type": "application/x-netcdf",
+     "updated": "2026-03-04T06:11:11.668610Z"
+    }
+   },
+   "bbox": [
+    5.96,
+    45.82,
+    10.49,
+    47.81
+   ],
+   "collection": "ch.meteoschweiz.ogd-satellite-derived-grid",
+   "geometry": {
+    "coordinates": [
+     [
+      [
+       5.96,
+       47.81
+      ],
+      [
+       10.49,
+       47.81
+      ],
+      [
+       10.49,
+       45.82
+      ],
+      [
+       5.96,
+       45.82
+      ],
+      [
+       5.96,
+       47.81
+      ]
+     ]
+    ],
+    "type": "Polygon"
+   },
+   "id": "202601-ch",
+   "links": [
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.meteoschweiz.ogd-satellite-derived-grid/items/202601-ch",
+     "rel": "self"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/",
+     "rel": "root"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.meteoschweiz.ogd-satellite-derived-grid",
+     "rel": "parent"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.meteoschweiz.ogd-satellite-derived-grid",
+     "rel": "collection"
+    },
+    {
+     "href": "https://data.geo.admin.ch/browser/index.html#/collections/ch.meteoschweiz.ogd-satellite-derived-grid/items/202601-ch",
+     "rel": "alternate",
+     "title": "STAC Browser",
+     "type": "text/html"
+    }
+   ],
+   "properties": {
+    "created": "2026-01-16T13:21:26.444970Z",
+    "datetime": "2026-12-17T04:00:17.930124Z",
+    "expires": "2027-03-01T00:03:00Z",
+    "title": "CH at 01.2026",
+    "updated": "2026-06-30T04:00:42.573474Z"
+   },
+   "stac_extensions": [
+    "https://stac-extensions.github.io/timestamps/v1.1.0/schema.json"
+   ],
+   "stac_version": "1.0.0",
+   "type": "Feature"
+  }
+ ],
+ "verify": {
+  "account": "none",
+  "checked_on": "2026-12-16",
+  "data_region": null,
+  "files": [
+   {
+    "accept_ranges": "bytes",
+    "cors": "any",
+    "final_host": "data.geo.admin.ch",
+    "format": {
+     "format": "hdf5"
+    },
+    "href": "https://data.geo.admin.ch/ch.meteoschweiz.ogd-satellite-derived-grid/202512-ch/ogd-satellite-derived-grid-last.msg.alb.d_ch02.lonlat_20251201000000_20251231000000.nc",
+    "length": 3107614,
+    "media_type": "application/x-netcdf",
+    "outcome": "passed",
+    "partial": true,
+    "reason": "ok",
+    "status": 206
+   },
+   {
+    "accept_ranges": "bytes",
+    "cors": "any",
+    "final_host": "data.geo.admin.ch",
+    "format": {
+     "format": "hdf5"
+    },
+    "href": "https://data.geo.admin.ch/ch.meteoschweiz.ogd-satellite-derived-grid/202601-ch/ogd-satellite-derived-grid-last.msg.alb.d_ch02.lonlat_20260101000000_20260131000000.nc",
+    "length": 3107614,
+    "media_type": "application/x-netcdf",
+    "outcome": "passed",
+    "partial": true,
+    "reason": "ok",
+    "status": 206
+   }
+  ],
+  "items": 3
+ }
+}

@@ -13,14 +13,18 @@ from __future__ import annotations
 import json
 from collections.abc import Awaitable, Callable
 from html import escape
+from typing import Any
 
+import psycopg
 from fastapi import APIRouter, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.routing import APIRoute
 
-from earthx.api.processing_route import Problem
+from earthx.api.processing_route import JobApi, Problem, _db
+from earthx.api.viewer import SESSION_CHALLENGE
 from earthx.identity.accounts import Accounts, LoginEnd, LoginRefused, LoginStart
 from earthx.identity.idp_client import IdpError
+from earthx.identity.oidc import OPERATOR_ROLE
 from earthx.identity.sessions import (
     LIFETIME,
     LOGIN_COOKIE,
@@ -30,8 +34,7 @@ from earthx.identity.sessions import (
     clear_cookie,
     set_cookie,
 )
-
-SESSION_CHALLENGE = {"WWW-Authenticate": "Session"}
+from earthx.jobs import limits, owners
 
 # Fixed texts of the error page, chosen by the reason of :class:`LoginRefused`; nothing of the request is shown.
 _REFUSED = {
@@ -151,7 +154,9 @@ async def logout(request: Request) -> Response:
 @router.get("")
 async def account(request: Request) -> Response:
     session = await _session(request)
-    return JSONResponse(await _account_or_401(_accounts(request).profile, session))
+    document = await _account_or_401(_accounts(request).profile, session)
+    document["usage"] = await _jobs_part(request, lambda conn: _usage(conn, session))
+    return JSONResponse(document)
 
 
 @router.delete("", status_code=204)
@@ -182,6 +187,8 @@ async def delete_account(request: Request) -> Response:
 async def export(request: Request) -> Response:
     session = await _session(request)
     document = await _account_or_401(_accounts(request).export, session)
+    document["usage"] = await _jobs_part(request, lambda conn: _usage(conn, session))
+    document.update(await _jobs_part(request, lambda conn: owners.export(conn, session.account_id)) or {})
     return Response(
         json.dumps(document, ensure_ascii=False, indent=2),
         media_type="application/json",
@@ -194,3 +201,16 @@ async def _account_or_401(read: Callable[[Session], Awaitable[dict]], session: S
         return await read(session)
     except LoginRefused:
         raise Problem(401, "sign in first", headers=SESSION_CHALLENGE) from None
+
+
+async def _jobs_part(request: Request, read: Callable[[psycopg.Connection], Any]) -> Any:
+    """What the tables of the jobs hold for the account (`identity` does not know them); ``None`` without the queue."""
+    api: JobApi | None = getattr(request.app.state, "earthx_job_api", None)
+    return None if api is None else await _db(api, read)
+
+
+def _usage(conn: psycopg.Connection, session: Session) -> dict[str, dict[str, int]] | None:
+    """Each count of the account beside its limit (plan §4.3); an operator has none (adr/0043 §6.2)."""
+    if session.role == OPERATOR_ROLE:
+        return None
+    return limits.usage(conn, session.account_id).to_json(limits.limits(conn))

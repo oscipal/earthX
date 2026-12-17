@@ -33,8 +33,13 @@ STATIC_PAGES = {"/about/crawler": "deploy/proxy/about/crawler.html"}
 WWW_MOUNTS = {"./deploy/proxy/about:/var/www/about:ro", "./backend/catalog:/var/www/catalog:ro"}
 BASIC_AUTH_FILE = "/run/secrets/proxy-basic-auth"
 PINNED = re.compile(r"caddy:2\.\d+\.\d+-alpine@sha256:[0-9a-f]{64}")
-# Caddy's placeholder of an environment variable, as the Caddyfile reads EARTHX_DOMAIN and the others.
-ENV = re.compile(r"\{\$([A-Z0-9_]+)\}")
+# Caddy's placeholder of an environment variable, as the Caddyfile reads EARTHX_DOMAIN and the others, with or without
+# a default (EARTHX_ACCESS).
+ENV = re.compile(r"\{\$([A-Z0-9_]+)(?::[^}]*)?\}")
+# The stages of the lock (M6-17b A3 = 1): one snippet each, the site imports the one EARTHX_ACCESS names.
+STAGES = ("locked", "accounts")
+# Open under `accounts` beside the paths open in both stages (plan §4.4): api asks for the session there.
+OPEN_WITH_ACCOUNTS = ["/processing", "/processing/*", "/aoi/upload", "/auth/*"]
 
 
 def _block(text: str, opening: str) -> str:
@@ -281,7 +286,7 @@ def test_tls_comes_from_the_ca_the_server_names() -> None:
 
 def test_it_names_no_domain_address_or_hash() -> None:
     code = "\n".join(line for line in CADDYFILE.splitlines() if not line.lstrip().startswith("#"))
-    assert set(ENV.findall(code)) == {"EARTHX_DOMAIN", "EARTHX_ACME_CA", "S3_PUBLIC_ENDPOINT"}
+    assert set(ENV.findall(code)) == {"EARTHX_DOMAIN", "EARTHX_ACME_CA", "S3_PUBLIC_ENDPOINT", "EARTHX_ACCESS"}
     assert not re.search(r"\$2[aby]\$", code), "a bcrypt hash belongs in the secrets directory"
     assert not re.search(r"\b\d{1,3}(\.\d{1,3}){3}\b", code)
 
@@ -360,9 +365,9 @@ def test_no_wider_path_is_open(path: str) -> None:
 
 
 def test_auth_stays_behind_the_lock() -> None:
-    """K2 = 1: /auth/ is closed to visitors until the stage `accounts` of M6-12 (M6-17b)."""
-    locked = re.search(r"^\t@locked not path (.+)$", CADDYFILE, re.MULTILINE)[1].split()
-    assert not [path for path in locked if path.startswith("/auth")]
+    """K2 = 1: /auth/ is closed to visitors until the stage `accounts` (M6-17b A3 = 1)."""
+    assert not [path for path in _open_paths("locked") if path.startswith("/auth")]
+    assert [path for path in _open_paths("accounts") if path.startswith("/auth")] == ["/auth/*"]
 
 
 def test_the_check_asks_every_open_and_closed_path_of_keycloak() -> None:
@@ -448,12 +453,44 @@ def test_the_check_of_the_server_header_tells_missing_from_present(headers: str,
 # --- lock and log -----------------------------------------------------------------------------------------------
 
 
-def test_everything_but_the_health_check_is_locked() -> None:
-    """F6 = 1 until M6-12: Basic Auth with the hash from the secrets directory; open are the health check and the
-    static pages (M6-11 Q5 = 1)."""
-    assert re.search(rf"^\t@locked not path /health {' '.join(STATIC_PAGES)}$", CADDYFILE, re.MULTILINE)
-    assert _directive_block("basic_auth @locked").split() == ["import", BASIC_AUTH_FILE]
-    assert len(re.findall(r"^\tbasic_auth", CADDYFILE, re.MULTILINE)) == 1
+def _stage(name: str) -> str:
+    return _block(CADDYFILE, f"\n(access-{name}) {{")
+
+
+def _open_paths(stage: str) -> list[str]:
+    return re.search(r"^\t@locked not path (.+)$", _stage(stage), re.MULTILINE)[1].split()
+
+
+@pytest.mark.parametrize("stage", STAGES)
+def test_everything_but_the_health_check_is_locked(stage: str) -> None:
+    """F6 = 1 until M6-12: Basic Auth with the hash from the secrets directory in each stage; open in both are the
+    health check and the static pages (M6-11 Q5 = 1), under `accounts` also what api guards with the session."""
+    extra = OPEN_WITH_ACCOUNTS if stage == "accounts" else []
+    assert _open_paths(stage) == ["/health", *STATIC_PAGES, *extra]
+    assert re.search(r"basic_auth @locked \{\s*import " + re.escape(BASIC_AUTH_FILE) + r"\s*\}", _stage(stage))
+    assert _stage(stage).count("@locked") == 2 and _stage(stage).count("basic_auth") == 1
+
+
+def test_the_site_takes_the_stage_from_the_environment_and_knows_only_two() -> None:
+    """A3 = 1: `locked` or `accounts`; without a value (check, probe) `locked`. Another value finds no snippet and no
+    file, and Caddy does not start (deploy/proxy/check.sh asks it)."""
+    site = _block(CADDYFILE, "\n{$EARTHX_DOMAIN} {")
+    assert re.findall(r"^\timport access-.*$", site, re.MULTILINE) == ["\timport access-{$EARTHX_ACCESS:locked}"]
+    assert "basic_auth" not in site and "@locked" not in site
+    assert re.findall(r"^\(access-([a-z]+)\) \{$", CADDYFILE, re.MULTILINE) == list(STAGES)
+    assert not list((REPO / "deploy" / "proxy").glob("access-*")), "no file a value could name"
+
+
+def test_the_proxy_gets_the_same_stage_as_api() -> None:
+    assert PROD["proxy"]["environment"]["EARTHX_ACCESS"] == "${EARTHX_ACCESS:-locked}"
+    assert PROD["proxy"]["environment"]["EARTHX_ACCESS"] == PROD["api"]["environment"]["EARTHX_ACCESS"]
+
+
+def test_the_check_asks_both_stages() -> None:
+    assert "EARTHX_ACCESS=accounts caddy start" in CHECK_SH
+    assert "EARTHX_ACCESS=public caddy adapt" in CHECK_SH
+    for path in ("/processing/sub", "/aoi/upload", "/aoi/uploadx", "/processingx", "/account", "/results/sub"):
+        assert f" {path} " in CHECK_SH or f" {path};" in CHECK_SH, path
 
 
 def test_the_access_log_keeps_no_full_address_for_more_than_7_days() -> None:
@@ -581,10 +618,10 @@ def test_the_accounts_are_a_path_of_the_server_alone() -> None:
     assert not [path for path in caddy_routes(CADDYFILE) if path == ACCOUNT or path.startswith(ACCOUNT + "/")]
 
 
-def test_the_accounts_stay_behind_the_lock_until_pr_2() -> None:
-    """PR 1 changes nothing for visitors: /account answers 404 without `accounts` and stays behind the Basic Auth."""
-    locked = re.search(r"^\t@locked not path (.+)$", CADDYFILE, re.MULTILINE)[1].split()
-    assert not [path for path in locked if path.startswith(ACCOUNT)]
+@pytest.mark.parametrize("stage", STAGES)
+def test_the_accounts_stay_behind_the_lock(stage: str) -> None:
+    """/account answers 404 without `accounts` and stays behind the Basic Auth in both stages (plan §4.4)."""
+    assert not [path for path in _open_paths(stage) if path.startswith(ACCOUNT)]
 
 
 def test_the_check_asks_the_accounts_and_the_closed_console() -> None:

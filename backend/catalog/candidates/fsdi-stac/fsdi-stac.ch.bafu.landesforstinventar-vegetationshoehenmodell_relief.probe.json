@@ -1,0 +1,429 @@
+{
+ "collection": {
+  "description": "Information on vegetation height is determined using remote sensing methods with active and passive sensors. LiDAR is an active sensor. An optical sensor, for example an aerial camera, is a passive sensor. LiDAR is incorporated in Switzerland on a regional, cantonal and national level. Stereo aerial photos are regularly recorded on a national level in a three year cycle. Regular 3D data sets and digital surface models (DSM) with a high resolution are created from this predictable core data from swisstopo within the framework of the National Forest Inventory (NFI). From the difference between the DSM and the digital terrain model by swisstopo (swissAlti3D), a normalised digital surface model (nDSM) is calculated. Buildings are eliminated using a combination of the ground areas of the swisstopo topographic landscape model (TLM) and spectral information from the stereo aerial photos. The end result is a model of vegetation height (vegetation height model VHM) in Switzerland.",
+  "earthx:access": {
+   "account": "none",
+   "account_provider": null,
+   "delivery": "download"
+  },
+  "earthx:category": "other",
+  "earthx:coverage_states": null,
+  "earthx:data_kind": "raster",
+  "earthx:distributions": [],
+  "earthx:entry": "listed",
+  "earthx:extent_basis": "source",
+  "earthx:legal_note": null,
+  "earthx:legal_status": "cleared",
+  "earthx:license_flags": {
+   "attribution_modified": "© Federal Office for the Environment FOEN (modified)",
+   "attribution_required": true,
+   "attribution_unmodified": "© Federal Office for the Environment FOEN",
+   "commercial_use": true,
+   "derivatives": true,
+   "distribution": true,
+   "name": "opendata.swiss: Freie Nutzung, Quellenangabe ist Pflicht",
+   "share_alike": false,
+   "spdx_id": null,
+   "terms_notice": null,
+   "terms_url": null,
+   "tier": "catalog",
+   "url": "https://opendata.swiss/en/terms-of-use#terms_by"
+  },
+  "earthx:listing": {
+   "approved_on": "2026-11-27",
+   "license_rule": "fsdi-stac/Federal Office for the Environment FOEN/opendata-swiss-by",
+   "publisher": "Federal Office for the Environment FOEN",
+   "source_id": "fsdi-stac",
+   "source_key": "ch.bafu.landesforstinventar-vegetationshoehenmodell_relief",
+   "source_rank": 1,
+   "source_url": "https://data.geo.admin.ch/browser/index.html#/collections/ch.bafu.landesforstinventar-vegetationshoehenmodell_relief"
+  },
+  "earthx:maturity": "stable",
+  "extent": {
+   "spatial": {
+    "bbox": [
+     [
+      5.835645258473665,
+      45.73922949988648,
+      10.52253827249051,
+      47.83944608953652
+     ]
+    ]
+   },
+   "temporal": {
+    "interval": [
+     [
+      "2007-10-31T00:00:00Z",
+      "2025-10-31T00:00:00Z"
+     ]
+    ]
+   }
+  },
+  "id": "fsdi-stac.ch.bafu.landesforstinventar-vegetationshoehenmodell_relief",
+  "keywords": [
+   "other"
+  ],
+  "license": "proprietary",
+  "links": [
+   {
+    "href": "https://data.geo.admin.ch/browser/index.html#/collections/ch.bafu.landesforstinventar-vegetationshoehenmodell_relief",
+    "rel": "via",
+    "title": "Source"
+   },
+   {
+    "href": "https://opendata.swiss/en/terms-of-use#terms_by",
+    "rel": "license",
+    "title": "opendata.swiss: Freie Nutzung, Quellenangabe ist Pflicht"
+   }
+  ],
+  "providers": [
+   {
+    "name": "Federal Office for the Environment FOEN",
+    "roles": [
+     "licensor"
+    ]
+   }
+  ],
+  "stac_extensions": [],
+  "stac_version": "1.0.0",
+  "title": "Relief shading of vegetation height model NFI",
+  "type": "Collection"
+ },
+ "items": [
+  {
+   "assets": {
+    "landesforstinventar-vegetationshoehenmodell_relief_2007_stereo_2056.tif": {
+     "created": "2025-05-01T04:41:35.486935Z",
+     "file:checksum": "1220e8429252e10f62533ccc05b63845d80290f602153aa5e1fac3852febc9149d4e",
+     "href": "https://data.geo.admin.ch/ch.bafu.landesforstinventar-vegetationshoehenmodell_relief/landesforstinventar-vegetationshoehenmodell_relief_2007/landesforstinventar-vegetationshoehenmodell_relief_2007_stereo_2056.tif",
+     "proj:epsg": 2056,
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2025-05-01T05:02:31.840697Z"
+    }
+   },
+   "bbox": [
+    5.835645258473665,
+    45.73922949988648,
+    10.52253827249051,
+    47.83944608953652
+   ],
+   "collection": "ch.bafu.landesforstinventar-vegetationshoehenmodell_relief",
+   "geometry": {
+    "coordinates": [
+     [
+      [
+       5.835645258473665,
+       45.73922949988648
+      ],
+      [
+       5.835645258473665,
+       47.83944608953652
+      ],
+      [
+       10.52253827249051,
+       47.83944608953652
+      ],
+      [
+       10.52253827249051,
+       45.73922949988648
+      ],
+      [
+       5.835645258473665,
+       45.73922949988648
+      ]
+     ]
+    ],
+    "type": "Polygon"
+   },
+   "id": "landesforstinventar-vegetationshoehenmodell_relief_2007",
+   "links": [
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.bafu.landesforstinventar-vegetationshoehenmodell_relief/items/landesforstinventar-vegetationshoehenmodell_relief_2007",
+     "rel": "self"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/",
+     "rel": "root"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.bafu.landesforstinventar-vegetationshoehenmodell_relief",
+     "rel": "parent"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.bafu.landesforstinventar-vegetationshoehenmodell_relief",
+     "rel": "collection"
+    },
+    {
+     "href": "https://data.geo.admin.ch/browser/index.html#/collections/ch.bafu.landesforstinventar-vegetationshoehenmodell_relief/items/landesforstinventar-vegetationshoehenmodell_relief_2007",
+     "rel": "alternate",
+     "title": "STAC Browser",
+     "type": "text/html"
+    }
+   ],
+   "properties": {
+    "created": "2025-04-09T12:40:00.903696Z",
+    "datetime": "2007-10-31T00:00:00Z",
+    "updated": "2025-05-01T05:02:31.840697Z"
+   },
+   "stac_version": "1.0.0",
+   "type": "Feature"
+  },
+  {
+   "assets": {
+    "landesforstinventar-vegetationshoehenmodell_relief_2008_stereo_2056.tif": {
+     "created": "2025-05-01T04:42:29.099768Z",
+     "file:checksum": "12206117cd7758b0a94d1fe761b75b760fc024ba10bc17f2a12d8aedede95d40d41f",
+     "href": "https://data.geo.admin.ch/ch.bafu.landesforstinventar-vegetationshoehenmodell_relief/landesforstinventar-vegetationshoehenmodell_relief_2008/landesforstinventar-vegetationshoehenmodell_relief_2008_stereo_2056.tif",
+     "proj:epsg": 2056,
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2025-05-01T05:11:14.021667Z"
+    }
+   },
+   "bbox": [
+    5.835645258473665,
+    45.73922949988648,
+    10.52253827249051,
+    47.83944608953652
+   ],
+   "collection": "ch.bafu.landesforstinventar-vegetationshoehenmodell_relief",
+   "geometry": {
+    "coordinates": [
+     [
+      [
+       5.835645258473665,
+       45.73922949988648
+      ],
+      [
+       5.835645258473665,
+       47.83944608953652
+      ],
+      [
+       10.52253827249051,
+       47.83944608953652
+      ],
+      [
+       10.52253827249051,
+       45.73922949988648
+      ],
+      [
+       5.835645258473665,
+       45.73922949988648
+      ]
+     ]
+    ],
+    "type": "Polygon"
+   },
+   "id": "landesforstinventar-vegetationshoehenmodell_relief_2008",
+   "links": [
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.bafu.landesforstinventar-vegetationshoehenmodell_relief/items/landesforstinventar-vegetationshoehenmodell_relief_2008",
+     "rel": "self"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/",
+     "rel": "root"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.bafu.landesforstinventar-vegetationshoehenmodell_relief",
+     "rel": "parent"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.bafu.landesforstinventar-vegetationshoehenmodell_relief",
+     "rel": "collection"
+    },
+    {
+     "href": "https://data.geo.admin.ch/browser/index.html#/collections/ch.bafu.landesforstinventar-vegetationshoehenmodell_relief/items/landesforstinventar-vegetationshoehenmodell_relief_2008",
+     "rel": "alternate",
+     "title": "STAC Browser",
+     "type": "text/html"
+    }
+   ],
+   "properties": {
+    "created": "2025-04-09T12:42:37.562199Z",
+    "datetime": "2008-10-31T00:00:00Z",
+    "updated": "2025-05-01T05:11:14.021667Z"
+   },
+   "stac_version": "1.0.0",
+   "type": "Feature"
+  },
+  {
+   "assets": {
+    "landesforstinventar-vegetationshoehenmodell_relief_2009_stereo_2056.tif": {
+     "created": "2025-05-01T04:43:16.593053Z",
+     "file:checksum": "122007027225ce7f420387741182e0590be93b2f20240c2912955638d5fc0fe48fc0",
+     "href": "https://data.geo.admin.ch/ch.bafu.landesforstinventar-vegetationshoehenmodell_relief/landesforstinventar-vegetationshoehenmodell_relief_2009/landesforstinventar-vegetationshoehenmodell_relief_2009_stereo_2056.tif",
+     "proj:epsg": 2056,
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2025-05-01T05:11:54.667656Z"
+    }
+   },
+   "bbox": [
+    5.835645258473665,
+    45.73922949988648,
+    10.52253827249051,
+    47.83944608953652
+   ],
+   "collection": "ch.bafu.landesforstinventar-vegetationshoehenmodell_relief",
+   "geometry": {
+    "coordinates": [
+     [
+      [
+       5.835645258473665,
+       45.73922949988648
+      ],
+      [
+       5.835645258473665,
+       47.83944608953652
+      ],
+      [
+       10.52253827249051,
+       47.83944608953652
+      ],
+      [
+       10.52253827249051,
+       45.73922949988648
+      ],
+      [
+       5.835645258473665,
+       45.73922949988648
+      ]
+     ]
+    ],
+    "type": "Polygon"
+   },
+   "id": "landesforstinventar-vegetationshoehenmodell_relief_2009",
+   "links": [
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.bafu.landesforstinventar-vegetationshoehenmodell_relief/items/landesforstinventar-vegetationshoehenmodell_relief_2009",
+     "rel": "self"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/",
+     "rel": "root"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.bafu.landesforstinventar-vegetationshoehenmodell_relief",
+     "rel": "parent"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.bafu.landesforstinventar-vegetationshoehenmodell_relief",
+     "rel": "collection"
+    },
+    {
+     "href": "https://data.geo.admin.ch/browser/index.html#/collections/ch.bafu.landesforstinventar-vegetationshoehenmodell_relief/items/landesforstinventar-vegetationshoehenmodell_relief_2009",
+     "rel": "alternate",
+     "title": "STAC Browser",
+     "type": "text/html"
+    }
+   ],
+   "properties": {
+    "created": "2025-04-09T12:44:04.255311Z",
+    "datetime": "2009-10-31T00:00:00Z",
+    "updated": "2025-05-01T05:11:54.667656Z"
+   },
+   "stac_version": "1.0.0",
+   "type": "Feature"
+  }
+ ],
+ "verify": {
+  "account": "none",
+  "checked_on": "2026-12-16",
+  "data_region": null,
+  "files": [
+   {
+    "accept_ranges": "bytes",
+    "cors": "any",
+    "final_host": "data.geo.admin.ch",
+    "format": {
+     "big_tiff": true,
+     "format": "cog",
+     "tiff": {
+      "bands": 1,
+      "data_type": "uint8",
+      "epsg": 2056,
+      "geo_keys_read": true,
+      "height": 230000,
+      "nodata": null,
+      "overviews": 10,
+      "tile_size": [
+       512,
+       512
+      ],
+      "tiled": true,
+      "width": 360000
+     }
+    },
+    "href": "https://data.geo.admin.ch/ch.bafu.landesforstinventar-vegetationshoehenmodell_relief/landesforstinventar-vegetationshoehenmodell_relief_2007/landesforstinventar-vegetationshoehenmodell_relief_2007_stereo_2056.tif",
+    "length": 1765679088,
+    "media_type": "image/tiff; application=geotiff; profile=cloud-optimized",
+    "outcome": "passed",
+    "partial": true,
+    "reason": "ok",
+    "status": 206
+   },
+   {
+    "accept_ranges": "bytes",
+    "cors": "any",
+    "final_host": "data.geo.admin.ch",
+    "format": {
+     "big_tiff": true,
+     "format": "cog",
+     "tiff": {
+      "bands": 1,
+      "data_type": "uint8",
+      "epsg": 2056,
+      "geo_keys_read": true,
+      "height": 230000,
+      "nodata": null,
+      "overviews": 10,
+      "tile_size": [
+       512,
+       512
+      ],
+      "tiled": true,
+      "width": 360000
+     }
+    },
+    "href": "https://data.geo.admin.ch/ch.bafu.landesforstinventar-vegetationshoehenmodell_relief/landesforstinventar-vegetationshoehenmodell_relief_2008/landesforstinventar-vegetationshoehenmodell_relief_2008_stereo_2056.tif",
+    "length": 1530002587,
+    "media_type": "image/tiff; application=geotiff; profile=cloud-optimized",
+    "outcome": "passed",
+    "partial": true,
+    "reason": "ok",
+    "status": 206
+   },
+   {
+    "accept_ranges": "bytes",
+    "cors": "any",
+    "final_host": "data.geo.admin.ch",
+    "format": {
+     "big_tiff": true,
+     "format": "cog",
+     "tiff": {
+      "bands": 1,
+      "data_type": "uint8",
+      "epsg": 2056,
+      "geo_keys_read": true,
+      "height": 230000,
+      "nodata": null,
+      "overviews": 10,
+      "tile_size": [
+       512,
+       512
+      ],
+      "tiled": true,
+      "width": 360000
+     }
+    },
+    "href": "https://data.geo.admin.ch/ch.bafu.landesforstinventar-vegetationshoehenmodell_relief/landesforstinventar-vegetationshoehenmodell_relief_2009/landesforstinventar-vegetationshoehenmodell_relief_2009_stereo_2056.tif",
+    "length": 1822122667,
+    "media_type": "image/tiff; application=geotiff; profile=cloud-optimized",
+    "outcome": "passed",
+    "partial": true,
+    "reason": "ok",
+    "status": 206
+   }
+  ],
+  "items": 3
+ }
+}

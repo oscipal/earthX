@@ -106,9 +106,10 @@ class TestCreate:
         one, two = await part(rig, 1), await part(rig, 2)
         await make(rig, one, two)
         columns = [c[0] for c in rig.db.execute("SELECT * FROM public.earthx_bundle LIMIT 0").description or []]
-        assert columns == ["bundle_id", "job_ids", "created_at", "expires_at"]
-        row = rig.db.execute("SELECT job_ids FROM public.earthx_bundle").fetchone()
-        assert row is not None and row[0] == [one, two]
+        # `owner` (M6-17b PR 2): the account under the stage `accounts`, empty without it.
+        assert columns == ["bundle_id", "job_ids", "created_at", "expires_at", "owner"]
+        row = rig.db.execute("SELECT job_ids, owner FROM public.earthx_bundle").fetchone()
+        assert row is not None and row == ([one, two], None)
 
     async def test_the_identifier_is_random_and_not_derived_from_the_jobs(self, mocked: Store, rig: Rig) -> None:
         one = await part(rig, 1)
