@@ -11,9 +11,10 @@
 # within 1 % (plan §4.3).
 #
 # DE: the newest stand of VG250 (31.12.2025). The stands 31.12.2022, 2023, 2018 and the older ones for 2008 and 1998 come
-# with the addresses of the archive of the BKG, which this session could not read (questions F13–F15 of the plan).
+# with the addresses of the archive of the BKG, which this session could not read (questions F14 and F15 of the plan);
+# the attribution follows question F16.
 # CH: layer and field names from the product information of swissBOUNDARIES3D (edition 2027-01), not yet checked in the
-# GeoPackage; no stand until the address of its file is known (F16).
+# GeoPackage; no stand until the address of its file is known (F17).
 sources:
   de-vg250:
     country: DE
