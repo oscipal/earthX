@@ -482,7 +482,7 @@ Erwartet: `langlaeufer.txt` mit einem Absatz je Lauf, Exit-Code 0. Zeiten in UTC
 **Vorher, von Hand und außerhalb des Blocks:** den `worker` von `main` nach dem Merge von PR 1 bauen und starten, dann im Frontend ein oder zwei Ausschnitte rechnen, am besten einer auf Sentinel-2 und einer auf swissALTI3D oder dem DGM des BEV. Der Block selbst startet nichts und ruft keine Quelle ab.
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 567 -Name m6-26-takte
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 572 -Name m6-26-takte
 ```
 
 **Was er tut:**
