@@ -247,7 +247,7 @@ def test_each_group_finds_the_entry_through_its_own_block(conn: psycopg.Connecti
 
 def _kind_named(conn: psycopg.Connection, *kinds: str) -> str:
     """``earthx:display`` of the entry as the page of a search for ``kinds`` writes it."""
-    statement = f"SELECT {listed_display(wms=True, wanted=True)} FROM public.earthx_listed_entry e"
+    statement = f"SELECT {listed_display(wms=True, wanted=True)} FROM public.earthx_listed_entry e WHERE e.dataset_id = 'e-both'"
     return conn.execute(statement, {"kinds": list(kinds)}).fetchone()[0]["earthx:display"]["kind"]
 
 
@@ -263,9 +263,9 @@ def test_the_entry_names_the_data_before_the_image_and_the_image_where_the_data_
     conn: psycopg.Connection,
 ) -> None:
     _both(conn)
-    plain = f"SELECT {LISTED_DISPLAY} FROM public.earthx_listed_entry e"
+    plain = f"SELECT {LISTED_DISPLAY} FROM public.earthx_listed_entry e WHERE e.dataset_id = 'e-both'"
     assert conn.execute(plain).fetchone()[0]["earthx:display"]["kind"] == "vector"
-    quiet = f"SELECT {listed_display(wms=False)} FROM public.earthx_listed_entry e"
+    quiet = f"SELECT {listed_display(wms=False)} FROM public.earthx_listed_entry e WHERE e.dataset_id = 'e-both'"
     assert conn.execute(quiet).fetchone()[0]["earthx:display"]["kind"] == "vector"
     conn.execute("UPDATE public.earthx_listed_display SET state = 'display_review', approved_on = NULL"
                  " WHERE art = 'vector'")
@@ -428,7 +428,7 @@ def test_the_search_document_names_a_block_that_may_be_served_not_one_on_a_block
     def named(blocked: list[str]) -> str:
         condition, params = servable_sql(TERMS, rules, blocked)
         statement = (f"SELECT {listed_display(wms=True, wanted=True, servable=condition)} "
-                     "FROM public.earthx_listed_entry e")
+                     "FROM public.earthx_listed_entry e WHERE e.dataset_id = 'e-both'")
         return conn.execute(statement, {**params, "kinds": ["map_wms", "vector"]}).fetchone()[0]["earthx:display"]["kind"]
 
     assert named([]) == "vector"
