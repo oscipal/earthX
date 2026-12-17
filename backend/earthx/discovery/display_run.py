@@ -110,7 +110,7 @@ from earthx.discovery.display_queue import (
 from earthx.discovery.display_raster import by_size, check_rasters, head_rasters, size_class
 from earthx.discovery.display_raster import needs_head as raster_needs_head
 from earthx.discovery.display_raster import take_passed as take_passed_rasters
-from earthx.discovery.display_vector import check_vectors, head_vectors, needs_head, take_passed
+from earthx.discovery.display_vector import SERVICE, PageBudget, check_vectors, head_vectors, needs_head, take_passed
 from earthx.discovery.map_capabilities import InfoOffer
 from earthx.discovery.source_gateway import open_source_gateway, stoppable
 from earthx.discovery.steering import Steering, load_steering
@@ -202,10 +202,13 @@ def gateway_fetch(gateway: Gateway, kind: str) -> Fetch:
     """A fetch through ``gateway``: an answer of the source with its status, or :class:`Unanswered` with a code. Its
     log lines name the request ``kind``, or what :func:`labelled` set around it (A3b)."""
 
-    async def fetch(url: str, *, head: bool = False, first: int | None = None) -> Answer:
+    async def fetch(url: str, *, head: bool = False, first: int | None = None, accept: str | None = None) -> Answer:
         named = REQUEST_KIND.get() or kind
         try:
-            if head:
+            if accept is not None:
+                # A service (A4b): no Range, which a generated answer ignores; ``first`` only stops reading there.
+                response = await gateway.get(url, headers={"Accept": accept}, retry=True, kind=named, first_bytes=first)
+            elif head:
                 response = await gateway.head(url, retry=True, kind=named)
             elif first is not None:
                 # Unencoded: the bytes and the total of a 206 are those of the file GDAL reads later.
@@ -478,16 +481,25 @@ async def _head_all(
     open_gateway: OpenGateway, hosts: Mapping[str, HostLimit], deadline: float, clock: Callable[[], float],
     plans: AddressPlans | None = None,
 ) -> dict[str, Draft | Note]:
-    """The ``HEAD`` of the files of the due vector blocks, one connection per host 1 s apart like a probe (A4)."""
-    profile = profiles.get("vector-file")
-    if profile is None:
+    """The ``HEAD`` of the files of the due vector blocks and the probe of their feature services (A4b), one connection
+    per host 1 s apart like a probe (A4)."""
+    wanted = {name: profiles[name] for name in ("vector-file", SERVICE) if name in profiles}
+    if not wanted or not blocks:
         return {}
-    policy = display_policy(frozenset(b.host for b in blocks), hosts, probe=True, max_bytes=profile.max_bytes)
+    biggest = max(profile.max_bytes for profile in wanted.values())
+    policy = display_policy(frozenset(b.host for b in blocks), hosts, probe=True, max_bytes=biggest)
     async with open_gateway(policy) as gateway:
         _, places = await places_of(plans, gateway, policy.allowed_hosts, policy.max_connections_per_host)
-        return await head_vectors(blocks, profile, gateway_fetch(gateway, "file"), deadline=deadline, clock=clock,
+        return await head_vectors(blocks, wanted, gateway_fetch(gateway, "file"), deadline=deadline, clock=clock,
                                   crawl_delay=lambda host: _crawl_delay(gateway, host),
                                   max_crawl_delay=rules.max_crawl_delay, parallel=PARALLEL, hold=places.hold)
+
+
+def _shared(plans: AddressPlans) -> frozenset[str]:
+    """The hosts of this run whose address another host of the run shares (Takt je Adresse §3.6)."""
+    groups = plans.groups()
+    hosts_of = Counter(group for group in groups.values() if group is not None)
+    return frozenset(host for host, group in groups.items() if group is not None and hosts_of[group] > 1)
 
 
 async def _head_raster_all(
@@ -697,6 +709,7 @@ def run_display(
         run.queue = queue.numbers()
         results: list[CheckResult] = []
         rasters: list[tuple[tuple[DisplayCandidate, BlockAddress, str], RasterDraft]] = []
+        budget = PageBudget(rules.service_pages_per_host, _shared(plans))
         for candidate, found in asyncio.run(_probe_all(queue.due, open_gateway, hosts, deadline, clock,
                                                        rules.max_crawl_delay, refused, rules, plans)):
             host = _host(candidate.resource.get("href") if candidate.resource else None)
@@ -726,7 +739,11 @@ def run_display(
             run.blocks_made[candidate.profile.name] += 1
             if candidate.profile.name == "map-wms" and tier.value == "display":
                 _count_offer(run, ("new", candidate.profile.name, candidate.licence_class), found.info, reason=True)
-            if found.address.kind is DisplayKind.VECTOR:
+            if found.address.kind is DisplayKind.VECTOR and candidate.profile.name == SERVICE and (
+                    held := budget.refuses(host, found.pages or 1)) is not None:
+                # The block waits for a run with room for its pages, or for the turn of its address (A4b F4, F13).
+                run.imports[held] += 1
+            elif found.address.kind is DisplayKind.VECTOR:
                 # The block waits for its import (A4): the worker reads the file, the check takes its result.
                 run.imports[request_import(conn, candidate.row.dataset_id, profile=candidate.profile.name,
                                            version=found.address.version, source=found.address.endpoint,
@@ -752,7 +769,8 @@ def run_display(
         rows = read_imports(conn, [block.dataset_id for block in vectors])
         heads = asyncio.run(_head_all([b for b in vectors if needs_head(b, rows.get(b.dataset_id))], profiles, rules,
                                       open_gateway, hosts, deadline, clock, plans))
-        checks, takes, actions = check_vectors(conn, vectors, heads, rows, retry_days=rules.retry_days)
+        budget.share(_shared(plans))  # the hosts of the due blocks are resolved by now
+        checks, takes, actions = check_vectors(conn, vectors, heads, rows, retry_days=rules.retry_days, budget=budget)
         run.imports.update(actions)
         if waiting := held_by_store(conn):
             # Waiting for room under `display/`, not for the host (F11 of the A4b plan).
