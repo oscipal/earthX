@@ -23,8 +23,10 @@ run again; a separate heartbeat thread would keep a hung slot's lease alive for 
 
 **How a run ends**, in the order the checks run:
 
-* the lease was lost (the heartbeat found another attempt or none): the child is killed and
-  nothing is written, the run is not ours;
+* the lease was lost (the heartbeat found another attempt or none, or a lease that had already run out: M6-36): the
+  child is killed and nothing is written, the run is not ours; the sweeper ends an expired attempt as ``lease_lost``.
+  The same check comes once more before a failure, a cancel or the runtime limit is written, for a child that ended
+  before the next heartbeat; a result that is done is kept;
 * shutdown: the child is terminated and the run goes back at once (:func:`~earthx.jobs.queue.release`);
 * more than ``max_seconds``: the child is killed, ``runtime_exceeded``, no second attempt;
 * a cancel was asked for: the child is told, and killed after ``cancel_grace_seconds``;
@@ -539,6 +541,11 @@ class Supervisor:
             return "cancelled"
         if watched.final is not None:
             kind = watched.final[1]
+        # The child may have ended in the first second after the machine woke, before the heartbeat came (its clock stood
+        # still too): a lease that ran out is not ours to write an end under; the sweeper ends the attempt as `lease_lost`
+        # and the run starts afresh (M6-36).
+        if queue.heartbeat(conn, run_id, attempt, config.lease_seconds) is None:
+            return "lease_lost_here"
         else:
             kind = "child_crashed"
             signal = -watched.exitcode if watched.exitcode is not None and watched.exitcode < 0 else None

@@ -157,12 +157,17 @@ def claim(
 
 
 def heartbeat(conn: psycopg.Connection, run_id: int, attempt: int, lease_seconds: float) -> bool | None:
-    """Renew the lease. Returns ``cancel_requested``, or ``None`` if this attempt no longer owns the run."""
+    """Renew the lease. Returns ``cancel_requested``, or ``None`` if this attempt no longer owns the run.
+
+    A lease that has run out is not renewed and counts as not owned (M6-36): after a long stop of the machine the
+    sweeper (:func:`requeue_expired`) ends the attempt as ``lease_lost`` and the run starts afresh, which a late
+    heartbeat must not undo.
+    """
     row = conn.execute(
         """
         UPDATE public.earthx_run
         SET lease_until = clock_timestamp() + make_interval(secs => %s)
-        WHERE run_id = %s AND attempt = %s AND status = 'running'
+        WHERE run_id = %s AND attempt = %s AND status = 'running' AND lease_until >= clock_timestamp()
         RETURNING cancel_requested
         """,
         (lease_seconds, run_id, attempt),

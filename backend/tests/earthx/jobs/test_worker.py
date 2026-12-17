@@ -582,6 +582,50 @@ class TestLeaseAndAttempts:
         wait_until(lambda: not _children())
         assert run_row(db, _run_id(db), "status", "attempt", "error_kind") == ("running", 2, None)
 
+    def test_a_lease_that_ran_out_is_not_renewed_the_child_ends_and_the_sweeper_queues_the_run_again(
+        self, db: psycopg.Connection, make_supervisor: Callable[..., Supervisor]
+    ) -> None:
+        """M6-36: the machine slept, the wall clock of the database ran on and the monotonic clock of the supervisor did not."""
+        make_supervisor("hang", slots=1, lease_seconds=60.0, heartbeat_seconds=0.3, sweep_seconds=1e9).start()
+        job_id = submit(db, make_recipe())
+        _wait_for(db, job_id, "running")
+        _wait_for_children(1)
+        run_id = _run_id(db)
+        db.execute("UPDATE public.earthx_run SET lease_until = clock_timestamp() - interval '1 second'")
+        wait_until(lambda: not _children())
+        # The heartbeat found the lease over and did not renew it; the supervisor wrote nothing.
+        assert run_row(db, run_id, "status", "attempt", "error_kind", "lease_until < clock_timestamp()") == (
+            "running",
+            1,
+            None,
+            True,
+        )
+        assert queue.requeue_expired(db, backoff_seconds=0.0) == 1
+        assert run_row(db, run_id, "status", "error_kind", "attempt") == ("accepted", "lease_lost", 1)
+
+    @pytest.mark.parametrize("kind", ["unknown", "source_read_failed", "source_4xx"])
+    def test_a_child_that_fails_after_the_lease_ran_out_writes_no_end_and_the_run_is_queued_again(
+        self,
+        db: psycopg.Connection,
+        make_supervisor: Callable[..., Supervisor],
+        monkeypatch: pytest.MonkeyPatch,
+        kind: str,
+    ) -> None:
+        """M6-36, the case of the run that slept: the child names its failure before any heartbeat could see the lease."""
+        monkeypatch.setenv("CHILD_DELAY", "1.5")
+        monkeypatch.setenv("CHILD_KIND", kind)
+        make_supervisor("fail_late", slots=1, lease_seconds=60.0, heartbeat_seconds=30.0, sweep_seconds=1e9).start()
+        job_id = submit(db, make_recipe())
+        _wait_for(db, job_id, "running")
+        _wait_for_children(1)
+        run_id = _run_id(db)
+        db.execute("UPDATE public.earthx_run SET lease_until = clock_timestamp() - interval '1 second'")
+        wait_until(lambda: not _children())
+        time.sleep(0.5)
+        assert run_row(db, run_id, "status", "attempt", "error_kind") == ("running", 1, None)
+        assert queue.requeue_expired(db, backoff_seconds=0.0) == 1
+        assert run_row(db, run_id, "status", "error_kind") == ("accepted", "lease_lost")
+
     def test_a_supervisor_that_is_killed_leaves_a_run_that_is_queued_again_after_the_lease(
         self,
         db: psycopg.Connection,
