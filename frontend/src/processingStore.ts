@@ -29,6 +29,8 @@ import { crsBlockReason, type CrsEntry } from './crsUnit';
 import { resultsGroupByOfOption, type DatasetOption } from './datasets';
 import { indexPresetsOf } from './indexPresets';
 import type { AccountState } from './account';
+import { useAccountStore } from './accountStore';
+import { limitText } from './accountUsage';
 import {
   ACCOUNT_SHELF_KEY,
   loadShelf,
@@ -1083,6 +1085,13 @@ function refusalOf(error: unknown, key: string, steps: readonly DraftStep[]): Re
   if (error instanceof HttpError) {
     if (error.status === 410 && error.detail !== undefined) {
       return { key, message: RETIRED_TEXT, step: null, status: 410, kind: 'retired', reason: error.detail };
+    }
+    if (error.status === 429 && error.limit) {
+      const account = useAccountStore.getState();
+      // The counts are old now: the panel "Account" and the line of the panel show them afresh.
+      void account.refresh();
+      const message = limitText(error.limit, error.until ?? null, account.profile?.usage ?? null, error.detail ?? error.message);
+      return { key, message, step: null, status: 429 };
     }
     const text = error.detail ?? error.message;
     const hint = error.status === 503 && !/try again/iu.test(text) ? ' Try again in a moment.' : '';

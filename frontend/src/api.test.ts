@@ -1078,3 +1078,25 @@ describe('fetchBands', () => {
     await expect(fetchBands('d', ['x'])).rejects.toThrow(/cannot read/);
   });
 });
+
+// M6-18 §2.6: a `429` of the quota names its limit and when it ends; nothing else carries the two fields.
+describe('HttpError.limit and until', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const refuse = (status: number, body: Record<string, unknown>) =>
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/problem+json' } })));
+
+  it('reads both from a 429', async () => {
+    refuse(429, { type: 'urn:earthx:limit-reached', detail: 'x', limit: 'permalinks', until: '2027-01-01T00:00:00+00:00' });
+    await expect(uploadAoi(new File([], 'x.geojson'), 'x.geojson')).rejects.toMatchObject({ limit: 'permalinks', until: '2027-01-01T00:00:00+00:00' });
+  });
+
+  it('reads them from no other status, and nothing that is no text', async () => {
+    refuse(403, { detail: 'x', limit: 'permalinks', until: '2027-01-01T00:00:00+00:00' });
+    await expect(uploadAoi(new File([], 'x.geojson'), 'x.geojson')).rejects.toMatchObject({ limit: undefined, until: undefined });
+    refuse(429, { detail: 'x', limit: 7, until: ['soon'] });
+    await expect(uploadAoi(new File([], 'x.geojson'), 'x.geojson')).rejects.toMatchObject({ limit: undefined, until: undefined });
+  });
+});

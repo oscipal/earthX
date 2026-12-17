@@ -2,6 +2,8 @@
 // never holds a token: it only asks `GET /account`, whose answer also says the stage of the platform. `404` means there are no accounts
 // (`EARTHX_ACCESS=locked`), and everything stays as it was; `401` means signed out; `200` carries the account.
 
+import { reachedLimit, usageOf, type Usage } from './accountUsage';
+
 export type AccountState = 'off' | 'signedOut' | 'signedIn' | 'unknown';
 
 // Why the page came back from the IdP (plan §2.3): the panel says how it went.
@@ -23,12 +25,28 @@ export interface AccountLinks {
   delete_account: string;
 }
 
+// The terms of use the operator asks for (`EARTHX_TERMS_VERSION`, plan §2.7), and whether the account accepted them.
+export interface AccountTerms {
+  version: string;
+  accepted: boolean;
+}
+
 export interface AccountProfile {
   role: string;
   email: string | null;
   email_verified: boolean;
   passkeys: Passkey[];
   links: AccountLinks;
+  // The quota beside its limits; `null` for an operator or without the queue (plan §2.6).
+  usage: Usage | null;
+  // `null` while no terms are asked for.
+  terms: AccountTerms | null;
+}
+
+function termsOf(value: unknown): AccountTerms | null {
+  if (!value || typeof value !== 'object') return null;
+  const v = value as Record<string, unknown>;
+  return typeof v.version === 'string' && typeof v.accepted === 'boolean' ? { version: v.version, accepted: v.accepted } : null;
 }
 
 export function stateOfStatus(status: number): AccountState {
@@ -62,6 +80,8 @@ export function profileOf(body: unknown): AccountProfile | null {
     email_verified: b.email_verified === true,
     passkeys,
     links: { change_email, change_password, add_passkey, delete_account },
+    usage: usageOf(b.usage),
+    terms: termsOf(b.terms),
   };
 }
 
@@ -199,12 +219,17 @@ const SIGNED_OUT: Record<AccountAction, string> = {
   upload: 'Sign in to upload an AOI',
   share: 'Sign in to share a link',
 };
-// The words of `api` for the same refusal (`processing_route._may_run`).
+// The words of `api` for the same refusals (`processing_route._may_run`, `viewer.TERMS_FIRST`).
 export const UNCONFIRMED = 'Confirm your email address to run jobs';
+export const TERMS_FIRST = 'Accept the terms of use first';
 
-// Why an action needs the account first (plan §2.4); `null` without accounts, so nothing changes under `locked`.
+// Why an action needs the account first (plan §2.4, §2.6, §2.7); `null` without accounts, so nothing changes under `locked`. The order is
+// that of `api`: the address, then the terms, then a limit that is reached already.
 export function accountBlock(state: AccountState, profile: AccountProfile | null, action: AccountAction): string | null {
   if (state === 'signedOut') return SIGNED_OUT[action];
-  if (state === 'signedIn' && action === 'run' && profile && !profile.email_verified) return UNCONFIRMED;
+  if (state !== 'signedIn' || !profile) return null;
+  if (action === 'run' && !profile.email_verified) return UNCONFIRMED;
+  if (profile.terms && !profile.terms.accepted) return TERMS_FIRST;
+  if (action === 'run') return reachedLimit(profile.usage);
   return null;
 }

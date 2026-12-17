@@ -10,10 +10,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { profileOf, type AccountState } from '../account';
 import { navigation, useAccountStore } from '../accountStore';
-import { accountDocument } from '../fixtures/account';
+import { accountDocument, usageDocument } from '../fixtures/account';
 import { lockedWithoutReason } from '../fixtures/lockedControls';
 import { useAppStore } from '../store';
 import AccountPanel, { SIGN_IN_TIP } from './AccountPanel';
+import { TERMS_PATH, TERMS_TITLE } from './TermsDialog';
 import AppRail from './AppRail';
 
 declare global {
@@ -142,5 +143,65 @@ describe('the symbol in the rail (F3, Otto 17.12.2026)', () => {
       expect(labels().slice(-2)).toEqual(['Settings', 'Account']);
       expect(container.querySelector('#rail-account')?.getAttribute('aria-controls')).toBe('dock-account');
     }
+  });
+});
+
+describe('the usage (§2.6)', () => {
+  it('shows each count beside its limit with a bar, full in the colour of a warning', () => {
+    show('signedIn', { usage: usageDocument({ slot_seconds_today: 3600, permalinks: 4 }) });
+    expect([...container.querySelectorAll('h3')].map((h) => h.textContent)).toEqual(['Email', 'Passkeys', 'Usage', 'Your data']);
+    const rows = [...container.querySelectorAll('.account-usage-row')];
+    expect(rows.map((r) => r.querySelector('.account-usage-text')?.textContent?.trim())).toContain('4 of 50');
+    expect(rows[0].querySelector('progress')?.classList.contains('full')).toBe(true);
+    expect(rows[5].querySelector('progress')?.classList.contains('full')).toBe(false);
+  });
+
+  it('says an operator has no limits, and shows nothing without counts for anyone else', () => {
+    show('signedIn', { role: 'operator', usage: null });
+    expect(container.textContent).toContain('No limits (operator)');
+    show('signedIn', { usage: null });
+    expect([...container.querySelectorAll('h3')].map((h) => h.textContent)).not.toContain('Usage');
+  });
+});
+
+describe('the terms of use (§2.7)', () => {
+  const dialog = () => document.querySelector<HTMLElement>('[role="alertdialog"]');
+
+  it('asks while the terms are not accepted, with a link to them in a new tab and no way out but its buttons', () => {
+    show('signedIn', { terms: { version: '2027-01', accepted: false } });
+    expect(dialog()?.querySelector('h2')?.textContent).toBe(TERMS_TITLE);
+    const read = dialog()!.querySelector<HTMLAnchorElement>('a')!;
+    expect([read.getAttribute('href'), read.target, read.rel]).toEqual([TERMS_PATH, '_blank', 'noopener noreferrer']);
+    expect(document.activeElement).toBe(read);
+    expect([...dialog()!.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Sign out', 'Accept']);
+    act(() => void dialog()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+    act(() => void (document.querySelector('.dialog-backdrop') as HTMLElement).click());
+    expect(dialog()).not.toBeNull();
+  });
+
+  it('sends the answer with "Accept", and leaves with "Sign out"', () => {
+    const acceptTerms = vi.fn(async () => undefined);
+    const signOut = vi.fn(async () => undefined);
+    useAccountStore.setState({ acceptTerms, signOut });
+    show('signedIn', { terms: { version: '2027-01', accepted: false } });
+    const [leave, accept] = [...dialog()!.querySelectorAll('button')];
+    act(() => accept.click());
+    act(() => leave.click());
+    expect([acceptTerms.mock.calls.length, signOut.mock.calls.length]).toEqual([1, 1]);
+  });
+
+  it('is not there once they are accepted, nor while no terms are asked for', () => {
+    show('signedIn', { terms: { version: '2027-01', accepted: true } });
+    expect(dialog()).toBeNull();
+    show('signedIn');
+    expect(dialog()).toBeNull();
+  });
+
+  it('locks its buttons while the answer is on its way, and says when it did not arrive', () => {
+    show('signedIn', { terms: { version: '2027-01', accepted: false } });
+    act(() => useAccountStore.setState({ termsBusy: true }));
+    expect([...dialog()!.querySelectorAll('button')].every((b) => b.disabled)).toBe(true);
+    act(() => useAccountStore.setState({ termsBusy: false, termsError: 'Your answer did not arrive. Try again.' }));
+    expect(dialog()!.querySelector('[role="alert"]')?.textContent).toBe('Your answer did not arrive. Try again.');
   });
 });

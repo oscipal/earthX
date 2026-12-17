@@ -52,6 +52,9 @@ interface AccountStore {
   deleteError: string | null;
   reauth: string | null;
   askedAt: number;
+  // The question of the terms of use (plan §2.7): sent, and what went wrong.
+  termsBusy: boolean;
+  termsError: string | null;
 
   refresh: () => Promise<void>;
   refreshOnFocus: (now?: number) => void;
@@ -65,6 +68,7 @@ interface AccountStore {
   askDelete: () => void;
   cancelDelete: () => void;
   confirmDelete: () => Promise<void>;
+  acceptTerms: () => Promise<void>;
 }
 
 function openPanel() {
@@ -96,6 +100,8 @@ export const useAccountStore = create<AccountStore>()((set, get) => ({
   deleteError: null,
   reauth: null,
   askedAt: 0,
+  termsBusy: false,
+  termsError: null,
 
   refresh: async () => {
     set({ askedAt: Date.now() });
@@ -186,6 +192,35 @@ export const useAccountStore = create<AccountStore>()((set, get) => ({
       return;
     }
     set({ deleteStep: 'ask', deleteError: 'The account could not be deleted. Try again.' });
+  },
+
+  acceptTerms: async () => {
+    const version = get().profile?.terms?.version;
+    if (!version) return;
+    set({ termsBusy: true, termsError: null });
+    let res: Response | null = null;
+    try {
+      res = await fetch('/account/terms', { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ version }) });
+    } catch {
+      /* no answer: said below */
+    }
+    if (res && (res.status === 204 || res.ok || res.status === 404)) {
+      // `404`: no terms are asked for any more. Either way the account says afresh what holds.
+      await get().refresh();
+      set({ termsBusy: false });
+      return;
+    }
+    if (res?.status === 409) {
+      await get().refresh();
+      set({ termsBusy: false, termsError: 'The terms have changed since this page asked. Read them again.' });
+      return;
+    }
+    if (res?.status === 401) {
+      set({ termsBusy: false });
+      get().sessionLost();
+      return;
+    }
+    set({ termsBusy: false, termsError: 'Your answer did not arrive. Try again.' });
   },
 }));
 

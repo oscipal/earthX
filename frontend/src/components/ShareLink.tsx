@@ -5,10 +5,11 @@
 import { useState } from 'react';
 
 import { useAccountBlock } from '../accountStore';
+import { HttpError } from '../api';
 import { formatDay } from '../numberFormat';
 import { createPermalink, permalinkAddress, rememberKey, removePermalink, viewOf, type Created } from '../permalink';
 import type { OrderView } from '../processingStore';
-import { handRangeOnShownBand, useProcessingStore } from '../processingStore';
+import { handRangeOnShownBand, refusalMessage, useProcessingStore } from '../processingStore';
 import { useAppStore } from '../store';
 import CopyButton from './CopyButton';
 import { TrashIcon } from './icons';
@@ -38,7 +39,9 @@ export default function ShareLink({ view }: { view: OrderView }) {
       rememberKey(created);
       setMade(created);
     } catch (error) {
-      setNote({ ok: false, text: `The link could not be made: ${error instanceof Error ? error.message : String(error)}` });
+      // A limit of the quota says itself what to do (M6-18 §2.6).
+      const reason = error instanceof HttpError && error.limit ? refusalMessage(error) : error instanceof Error ? error.message : String(error);
+      setNote({ ok: false, text: `The link could not be made: ${reason}` });
     }
     setBusy(false);
   };

@@ -21,3 +21,17 @@ export function accountDocument(overrides: Record<string, unknown> = {}): Record
     ...overrides,
   };
 }
+
+// The counts of `GET /account` as `jobs.limits.Usage.to_json` writes them, with the limits of `earthx_account_limits`.
+export function usageDocument(used: Partial<Record<string, number>> = {}): Record<string, unknown> {
+  const counter = (key: string, limit: number, days?: number) => ({ used: used[key] ?? 0, limit, ...(days ? { days } : {}) });
+  return {
+    running_jobs: counter('running_jobs', 1),
+    waiting_jobs: counter('waiting_jobs', 3),
+    slot_seconds_today: counter('slot_seconds_today', 3600),
+    slot_seconds_window: counter('slot_seconds_window', 36000, 30),
+    result_bytes: counter('result_bytes', 10e9),
+    egress_bytes_window: counter('egress_bytes_window', 50e9, 30),
+    permalinks: counter('permalinks', 50),
+  };
+}

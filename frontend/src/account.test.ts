@@ -16,11 +16,12 @@ import {
   signInHref,
   stateOfStatus,
   takeReturnReason,
+  TERMS_FIRST,
   UNCONFIRMED,
   withReturn,
   type AccountProfile,
 } from './account';
-import { accountDocument, LOGIN } from './fixtures/account';
+import { accountDocument, LOGIN, usageDocument } from './fixtures/account';
 
 const profile = (overrides: Record<string, unknown> = {}) => profileOf(accountDocument(overrides)) as AccountProfile;
 
@@ -208,5 +209,29 @@ describe('what waits for the account (§2.4)', () => {
     expect(accountBlock('signedIn', unconfirmed, 'upload')).toBeNull();
     expect(accountBlock('signedIn', unconfirmed, 'share')).toBeNull();
     expect(accountBlock('signedIn', profile(), 'run')).toBeNull();
+  });
+});
+
+describe('the terms and the quota (§2.6, §2.7)', () => {
+  const asked = { terms: { version: '2027-01', accepted: false } };
+
+  it('reads the terms and the counts, and neither where the document has none or a bad one', () => {
+    expect(profile({ ...asked, usage: usageDocument() })).toMatchObject({ terms: { version: '2027-01', accepted: false }, usage: { permalinks: { used: 0, limit: 50 } } });
+    expect(profile()).toMatchObject({ terms: null, usage: null });
+    expect(profile({ terms: { version: 7, accepted: 'yes' } }).terms).toBeNull();
+  });
+
+  it('holds every action back until the terms are accepted, after the address', () => {
+    for (const action of ['run', 'upload', 'share'] as const) expect(accountBlock('signedIn', profile(asked), action)).toBe(TERMS_FIRST);
+    expect(TERMS_FIRST).toBe('Accept the terms of use first');
+    expect(accountBlock('signedIn', profile({ ...asked, email_verified: false }), 'run')).toBe(UNCONFIRMED);
+    expect(accountBlock('signedIn', profile({ terms: { version: '2027-01', accepted: true } }), 'run')).toBeNull();
+  });
+
+  it('holds jobs back at a limit reached already, but not an upload or a link', () => {
+    const full = profile({ usage: usageDocument({ waiting_jobs: 3 }) });
+    expect(accountBlock('signedIn', full, 'run')).toBe('3 jobs are waiting already. Start this one when one of them runs.');
+    expect(accountBlock('signedIn', full, 'upload')).toBeNull();
+    expect(accountBlock('signedIn', full, 'share')).toBeNull();
   });
 });

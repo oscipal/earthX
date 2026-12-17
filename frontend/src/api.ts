@@ -72,6 +72,9 @@ export class HttpError extends Error {
   // fits an export job, or is too large for one as well; unset for every other
   // answer and for any other value of the header.
   readonly exportJob?: ExportJobHint;
+  // The limit of the quota a `429` names, and when it ends (M6-18 §2.6, `jobs.limits.CODES`); unset for every other answer.
+  readonly limit?: string;
+  readonly until?: string;
 
   constructor(
     status: number,
@@ -79,7 +82,7 @@ export class HttpError extends Error {
     detail?: string,
     retryAfter?: string,
     title?: string,
-    extra: { type?: string; exportJob?: ExportJobHint } = {},
+    extra: { type?: string; exportJob?: ExportJobHint; limit?: string; until?: string } = {},
   ) {
     super(message);
     this.name = 'HttpError';
@@ -89,6 +92,8 @@ export class HttpError extends Error {
     this.title = title;
     this.type = extra.type;
     this.exportJob = extra.exportJob;
+    this.limit = extra.limit;
+    this.until = extra.until;
   }
 }
 
@@ -113,7 +118,7 @@ async function httpErrorOf(res: Response, extra: { exportJob?: ExportJobHint } =
   } catch {
     /* non-JSON error body — errorDetail falls back to the status line */
   }
-  const field = (name: 'detail' | 'title' | 'type') => {
+  const field = (name: 'detail' | 'title' | 'type' | 'limit' | 'until') => {
     const value = (body as Record<string, unknown> | undefined)?.[name];
     return typeof value === 'string' ? value : undefined;
   };
@@ -123,7 +128,7 @@ async function httpErrorOf(res: Response, extra: { exportJob?: ExportJobHint } =
     field('detail'),
     res.headers?.get('Retry-After') ?? undefined,
     field('title'),
-    { type: field('type'), ...extra },
+    { type: field('type'), ...(res.status === 429 ? { limit: field('limit'), until: field('until') } : {}), ...extra },
   );
 }
 
