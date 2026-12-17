@@ -240,6 +240,7 @@ forbidden_modules =
     earthx.objectstore
     earthx.catalog.approvals
     earthx.catalog.boundaries
+    earthx.catalog.boundary_store
     earthx.catalog.categories
     earthx.catalog.collection
     earthx.catalog.coverage

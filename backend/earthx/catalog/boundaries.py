@@ -41,6 +41,7 @@ __all__ = [
     "BoundaryLevel",
     "BoundarySource",
     "BoundaryStand",
+    "boundary_hosts",
     "load_boundaries",
     "normal_key",
     "read_boundaries",
@@ -246,3 +247,25 @@ def read_boundaries(path: Path, terms: Mapping[str, LicenceTerm]) -> tuple[Bound
 def load_boundaries(terms: Mapping[str, LicenceTerm]) -> tuple[BoundarySource, ...]:
     """The sources of the registry's ``boundaries.yaml``."""
     return read_boundaries(BOUNDARIES_FILE, terms)
+
+
+def boundary_hosts(path: Path = BOUNDARIES_FILE) -> frozenset[str]:
+    """The hosts the stands of ``path`` are fetched from, for the check of ``hosts.yaml`` (every host has its limits
+    there, M5-36 G1); nothing where the file is missing. Read without the licence catalogue, which needs the registry:
+    the full check is :func:`read_boundaries`, in ``catalog-load`` and the tests."""
+    if not path.is_file():
+        return frozenset()
+    data: Any = read_yaml(path)
+    sources = data.get("sources") if isinstance(data, dict) else None
+    hosts: set[str] = set()
+    for source in sources.values() if isinstance(sources, dict) else ():
+        stands = source.get("stands") if isinstance(source, dict) else None
+        for stand in stands.values() if isinstance(stands, dict) else ():
+            url = stand.get("url") if isinstance(stand, dict) else None
+            try:
+                host = host_of(url) if isinstance(url, str) and _URL.match(url) else None
+            except (UrlRejected, ValueError):
+                host = None
+            if host:
+                hosts.add(host)
+    return frozenset(hosts)

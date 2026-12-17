@@ -7,14 +7,17 @@ copy under ``tmp_path``. What becomes SQL in the worker (layer, fields, filter) 
 from __future__ import annotations
 
 import copy
+import shutil
 from pathlib import Path
 
 import pytest
 import yaml
 
-from earthx.catalog.boundaries import BOUNDARIES_FILE, load_boundaries, normal_key, read_boundaries
+from earthx.catalog.boundaries import BOUNDARIES_FILE, boundary_hosts, load_boundaries, normal_key, read_boundaries
+from earthx.catalog.datasets import CATALOG_DIR, read_registry, registry
 from earthx.catalog.entry_files import EntryFileError
 from earthx.catalog.licences import load_licences
+from earthx.catalog.registry import ConfigError
 from earthx.catalog.sources import read_sources
 
 TERMS = load_licences(read_sources()).terms
@@ -178,3 +181,33 @@ def test_a_raw_key_becomes_the_key_of_the_plan_or_nothing(form: str, raw: str, k
 def test_an_unknown_key_form_is_a_programming_error() -> None:
     with pytest.raises(ValueError, match="key form"):
         normal_key("plz", "80331")
+
+
+def test_the_hosts_of_the_stands_are_those_hosts_yaml_must_name(tmp_path: Path) -> None:
+    data = copy.deepcopy(VALID)
+    data["sources"]["de-vg250"]["stands"]["2018-12-31"] = {"url": "https://Other.Example.org:443/x.zip"}
+    assert boundary_hosts(_write(tmp_path, data)) == {"data.example.org", "other.example.org"}
+    assert boundary_hosts(BOUNDARIES_FILE) <= set(registry().host_limits)
+    assert boundary_hosts(tmp_path / "none.yaml") == frozenset()
+
+
+@pytest.mark.parametrize(
+    "stands",
+    [{"x": {"url": "http://plain.example.org/x.zip"}}, {"x": {"url": "https://user@data.example.org/x"}},
+     {"x": {"url": 7}}, {"x": "https://data.example.org/x"}, ["https://data.example.org/x"]],
+)
+def test_an_address_that_is_no_https_names_no_host(tmp_path: Path, stands: object) -> None:
+    data = copy.deepcopy(VALID)
+    data["sources"]["de-vg250"]["stands"] = stands
+    assert boundary_hosts(_write(tmp_path, data)) == frozenset()
+
+
+def test_a_host_without_limits_stops_the_registry(tmp_path: Path) -> None:
+    """Read with the registry: a stand on a host hosts.yaml does not name fails in CI and in catalog-load."""
+    catalog = tmp_path / "catalog"
+    shutil.copytree(CATALOG_DIR, catalog)
+    text = (catalog / "boundaries.yaml").read_text(encoding="utf-8")
+    (catalog / "boundaries.yaml").write_text(text.replace("daten.gdz.bkg.bund.de", "data.example.org"),
+                                             encoding="utf-8")
+    with pytest.raises(ConfigError, match="no limits for data.example.org"):
+        read_registry(catalog)
