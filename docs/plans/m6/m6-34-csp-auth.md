@@ -1,9 +1,11 @@
 # M6-34 — Erzwungene CSP für die Seiten von Keycloak unter `/auth/`
 
-**Stand:** 17.12.2026, **Fassung 1: Plan mit Fragen (§9).** Gebaut wird erst nach den Antworten.
+**Stand:** 17.12.2026, **Fassung 2: gebaut.** Antworten Ottos F1–F8 = 1 mit den Auflagen a–c (§10); Funde beim Bau
+in §1.5, Messung in der Sitzung in §11. Fassung 1 war der Plan mit Fragen (§9).
 **Aufgabe:** M6-34 laut `docs/plans/m6/m6-18-login-frontend.md` §2.8 (F7 = 1, Auflage c) und `adr/0043` T17 mit den
 Nachträgen zu F10 und M6-18 F7. Auftrag Otto 17.12.2026, **Stufe B**, höchstens zwei Bau-PRs neben diesem Plan-PR
-([#573](https://github.com/oscipal/earthX/pull/573)).
+([#573](https://github.com/oscipal/earthX/pull/573)). Plan und Bau stehen beide in #573 (ein PR; die Sitzung pusht nur auf
+ihren eigenen Branch).
 
 **Grundlage:** `docs/plans/m6/m6-17a-idp-betrieb.md` §7a F10 (Befund, Entscheidung F10 = 1), §5.2 B13; `adr/0043` T17
 und §13a/§13b (Nachträge F10, M6-18 F7); `docs/plans/m6/m6-18-login-frontend.md` §2.8; `docs/plans/m6/m6-17b-konten-backend.md`
@@ -13,7 +15,9 @@ und §13a/§13b (Nachträge F10, M6-18 F7); `docs/plans/m6/m6-18-login-frontend.
 `docs/lokale-pruefung.md`; **Quelltext von Keycloak 26.8.3** (Tag `26.8.3` des Repos keycloak/keycloak auf GitHub,
 Commit `877a59c2`): `themes/.../theme/keycloak.v2/login/*.ftl`, `base/login/*.ftl`, `base/login/resources/js/`,
 `services/.../forms/login/freemarker/model/UrlBean.java`, `services/.../Urls.java`, `common/.../Version.java`,
-`server-spi-private/.../BrowserSecurityHeaders.java`, `ContentSecurityPolicyBuilder.java`, `UsernamePasswordForm.java`.
+`server-spi-private/.../BrowserSecurityHeaders.java`, `ContentSecurityPolicyBuilder.java`, `UsernamePasswordForm.java`;
+beim Bau dazu `services/.../resources/ThemeResource.java`, `quarkus/.../QuarkusJpaConnectionProviderFactory.java` und
+`services/.../util/BrowserHistoryHelper.java` (§1.5).
 
 **Grenzen:** Modulgrenzen laut `architekturplan.md` 3.1 (es ändert sich nur `deploy/`, das Theme und Tests; kein Modul
 des Backends). Keine Adressen, Domains, Konten oder Kennungen im Repo; nur Variablen und die Wegwerfwerte der Probe
@@ -50,6 +54,11 @@ bleibt unverändert.
    aus Chromes Meldungen nutzen (§7).
 6. **Schnitt (Empfehlung F6 = 1):** ein Bau-PR; rund 1 450 Zeilen, davon rund 600 angepasste Kopien von Templates und
    rund 150 erzeugte Zeilen (§8).
+7. **Beim Bau gefunden (§1.5):** Der Pfad der Ressourcen trägt nicht die Fassung, sondern eine Kennung aus der Datenbank
+   von Keycloak; die Import-Map nennt darum einen festen Tag (`00000`), den Keycloak per Weiterleitung auflöst. Nach
+   jedem abgeschickten Formular schreibt Keycloak selbst ein Skript mit der Adresse des Schritts in die Seite (kein
+   Template); die Kopie von `template.ftl` fängt es in einem HTML-Kommentar, `earthx-csp.js` tut dessen Arbeit. Messung
+   in der Sitzung: alle Abläufe E1–E15 gehen, 0 CSP-Meldungen (§11).
 
 ---
 
@@ -62,7 +71,7 @@ nicht hat, importieren `template.ftl` ebenfalls und bekommen über die Theme-Ket
 
 | # | Teil | Text hängt ab von | Folge |
 |---|---|---|---|
-| T1 | `<script type="importmap">` mit `${url.resourcesCommonPath}/vendor/rfc4648/rfc4648.js` | Fassung von Keycloak und `KC_HTTP_RELATIVE_PATH`: der Pfad ist `/auth/resources/26.8.3/common/keycloak` (`Urls.themeRoot` = `/resources/<Version.RESOURCES_VERSION>`, `RESOURCES_VERSION` = Fassung in Kleinbuchstaben; `UrlBean.getResourcesCommonPath` nimmt nur den Pfad, keine Domain) | Hash; wechselt mit **jeder** Fassung, ist aber ohne Keycloak berechenbar. Muss inline bleiben: eine Import-Map aus einer Datei gibt es nicht [S] |
+| T1 | `<script type="importmap">` mit `${url.resourcesCommonPath}/vendor/rfc4648/rfc4648.js` | `KC_HTTP_RELATIVE_PATH` und `RESOURCES_VERSION` (`Urls.themeRoot` = `/resources/<Version.RESOURCES_VERSION>`; `UrlBean.getResourcesCommonPath` nimmt nur den Pfad). **Fassung 2:** `RESOURCES_VERSION` ist in der Distribution nicht die Fassung, sondern eine Kennung aus der Datenbank (§1.5) | Fassung 1: Hash je Fassung. **Gebaut:** die Kopie O1 nennt den festen Tag `00000`; Hash H1 aus O1, gleich in Probe und Server. Muss inline bleiben: eine Import-Map aus einer Datei gibt es nicht [S] |
 | T2 | Skript für den dunklen Modus | nur bei `darkMode=true`; das Theme setzt `darkMode=false` [P] | nicht gerendert |
 | T3 | `startSessionPolling(${url.ssoLoginInOtherTabsUrl?c})` | `UrlBean.getSsoLoginInOtherTabsUrl` = volle Adresse mit Domain (`Urls.realmLoginRestartPage(baseURI, …)`) | kein Hash möglich, der in Probe und Server gilt |
 | T4 | Klick auf Einmal-Links (`a[data-once-link]`) | nichts | Hash |
@@ -127,6 +136,36 @@ F10 nannte als einzigen Teil mit Wert je Sitzung `checkAuthSession`. Dazu kommen
 (eigene CSP, Hashes, `'unsafe-hashes'`, Überschreiben für Werte je Sitzung) trägt das ohne Änderung; es werden nur mehr
 Templates überschrieben als die eine `template.ftl`. `m6-17a` F10 bekommt beim Bau einen Nachtrag.
 
+### 1.5 Beim Bau gefunden (Fassung 2)
+
+1. **Kennung statt Fassung im Pfad** [P\*, M]. `QuarkusJpaConnectionProviderFactory` setzt `Version.RESOURCES_VERSION`
+   auf die Kennung der jüngsten Zeile von `MIGRATION_MODEL` (fünf Zeichen, zufällig je Datenbank, neu bei jeder
+   Migration). In der Sitzung hieß der Pfad `/auth/resources/c84dc/…`; der nach Fassung 1 gerechnete Hash von T1 passte
+   nicht, Chrome sperrte die Import-Map, und jedes Modul mit `rfc4648` (Passkeys, Security Keys) fiel aus. Ein Hash, der
+   in Probe und Server gilt, geht so nicht. `ThemeResource` beantwortet aber jeden anderen Tag aus fünf Zeichen
+   `[0-9a-z]` für eine vorhandene Datei mit `307` auf den eigenen [P\*, M]. Darum nennt die Kopie O1 in der Import-Map
+   `/auth/resources/00000/common/keycloak/vendor/rfc4648/rfc4648.js`: fester Text, Hash H1 aus O1, eine Weiterleitung
+   mehr nur auf Seiten mit WebAuthn. `/auth` steht in beiden Compose-Dateien fest (`KC_HTTP_RELATIVE_PATH`, Test).
+   `earthx-csp.js` lädt die Module mit `rfc4648` nur auf den Seiten, die sie brauchen (`import()`); ein Fehler dort
+   legt die übrigen Teile nicht mehr lahm.
+2. **Keycloaks Skript für den Verlauf** [P\*, M]. Nach jedem abgeschickten Formular eines Ablaufs (falsches Passwort,
+   Registrierung, „Forgot password?“, Pflichtaktionen, zweiter Faktor) setzt `BrowserHistoryHelper` vor das **erste**
+   `</head>` der Seite `<SCRIPT> if (typeof history.replaceState === 'function') { history.replaceState({}, "some title",
+   "<Adresse des Schritts>"); }</SCRIPT>`. Das steht in keinem Template, nur im Java-Code, und trägt eine Adresse je
+   Anfrage: kein Hash möglich, kein Theme kann es abschalten. Gesperrt bliebe in der Konsole je Seite eine Meldung, und
+   die Adresszeile behielte die Adresse des Formulars (Neuladen zeigt „Action expired. Please continue with login now.“).
+   **Gebaut, nach der Regel aus F1 = 1:** Die Kopie O1 hat direkt nach `<head>` den Kommentar `<!-- </head> -->`.
+   Keycloak setzt sein Skript damit in den Kommentar, wo es nie läuft; `earthx-csp.js` liest die Adresse aus dem
+   Kommentar und ruft `history.replaceState` selbst (nur gleicher Ursprung). Gemessen: 0 Meldungen, Adresszeile ohne
+   `session_code`, Neuladen ohne „Action expired“ (§11). Ändert Keycloak den Weg, fällt das in der Probe auf (Teil 1:
+   „Keycloaks Skript fuer den Verlauf im Kommentar“, Prüfung nach einem falschen Passwort) und in E6; die Liste aus §3
+   sieht Java-Code nicht, darum nennt der Auftrag in `docs/betrieb.md` §4.2 die Datei.
+3. **Aus den Kopien** [M]: O1 setzt die Werte als `data-`Attribute an `<body>` (statt an einem leeren Element), „Try
+   another way“ und „Switch organization“ bleiben Links mit `data-earthx-submit` (statt `<button>`); O3 schreibt die
+   Regeln als einzelne `data-`Attribute eines `<template>` (statt JSON). Gleiche Wirkung, weniger Code.
+4. **Chrome nennt den Hash** eines gesperrten Inline-Skripts in der Meldung: `Either the 'unsafe-inline' keyword, a
+   hash ('sha256-…'), or a nonce ('nonce-...') is required to enable inline execution.` [M] (offener Punkt aus §6).
+
 ---
 
 ## 2. Hash oder Überschreiben
@@ -161,13 +200,13 @@ bricht und der Test ihn ohne die Texte von Keycloak nicht nachrechnen kann.
 
 | | Teil | Weg |
 |---|---|---|
-| O1 | `template.ftl`: T3, T5, T7, T9 | Kopie; Werte in `data-`Attributen eines leeren Elements, Code in `earthx-csp.js`; T7 und T9 werden `<button>` mit `data-`Adresse bzw. Formular |
+| O1 | `template.ftl`: T3, T5, T7, T9; Import-Map mit festem Tag; Kommentar für Keycloaks Skript für den Verlauf (§1.5) | Kopie; Werte in `data-`Attributen von `<body>`, Code in `earthx-csp.js`; T7 Knopf mit `data-earthx-href`, T9 Link mit `data-earthx-submit` |
 | O2 | `passkeys.ftl` | Kopie; Werte in `data-`Attributen des Formulars `webauth`; `earthx-csp.js` importiert `webauthnAuthenticate.js` und `passkeysConditionalAuth.js` |
-| O3 | `password-validation.ftl` | Kopie; Regeln und Texte als JSON in einem `data-`Attribut des `<template>`; Code in `earthx-csp.js` mit `password-policy.js` |
+| O3 | `password-validation.ftl` | Kopie; Regeln und Texte als `data-`Attribute eines `<template id="earthx-password-policy">`; Code in `earthx-csp.js` mit `password-policy.js` |
 | O4 | `webauthn-register.ftl` | Kopie; Werte in `data-`Attributen des Knopfs; `earthx-csp.js` mit `webauthnRegister.js` |
 | O5 | `webauthn-authenticate.ftl` | Kopie; wie O4 mit `webauthnAuthenticate.js` |
 | O6 | `webauthn-error.ftl` | Kopie; Kennung der Ausführung als `data-`Attribut, Listener statt `onclick` |
-| H1 | T1 Import-Map | Hash; der Test rechnet ihn aus O1, der Fassung im Image-Tag und `/auth` |
+| H1 | T1 Import-Map | Hash; der Test rechnet ihn aus O1 (fester Tag `00000`, §1.5) |
 | H2 | T4 Einmal-Links | Hash; der Test rechnet ihn aus O1 |
 | H3 | T6 `isFirefox` | Hash; der Test rechnet ihn aus O1 (inline gelassen, weil unklar ist, ob der Behelf als Datei noch wirkt [S]) |
 | H4 | Skript `toggleOTP` in `login-otp.ftl` | Hash; gemessen in der Probe, Teil-Digest in der Liste (§3) |
@@ -282,8 +321,8 @@ für ein Handy (Hybrid) zeichnet der Browser selbst.
 | `docs/ENTSCHEIDUNGSLOG.md` | Zeile mit den Antworten |
 
 Vor dem Lauf bei Otto rendere ich die Seiten in der Sitzung mit der Distribution 26.8.3 (Java 21 ist da) und Caddy
-gegen das echte `Caddyfile`, rechne die Hashes nach und sehe die Konsole in Chromium an [geplant, M]. Das ersetzt die
-Probe nicht (anderes Image, keine Mail, keine Passkeys).
+gegen das echte `Caddyfile`, rechne die Hashes nach und sehe die Konsole in Chromium an. Das ersetzt die Probe nicht
+(anderes Image, keine Mail). Ergebnis in §11.
 
 Lokal laufen: `pytest` mit `backend/tests/compose/test_proxy.py`, `backend/tests/compose/test_proxy_csp_hosts.py`,
 `backend/tests/test_deploy_auth.py`, `backend/tests/test_deploy_auth_csp.py` (sortiert, ein Lauf), `ruff check backend`,
@@ -299,8 +338,15 @@ Lokal laufen: `pytest` mit `backend/tests/compose/test_proxy.py`, `backend/tests
 - **Hand-Adressen mit `kc_action`** für Aktionen ohne Weg in der App (Wiederherstellungscodes) zeigen eine Seite mit
   gesperrten Knöpfen (F7).
 - **Mehrere OTP-Geräte** beim Operator (F3).
-- **Meldungen von Chrome:** Ob Chrome bei einem gesperrten Handler den Hash in der Meldung nennt, ist [S]. Fehlt er,
-  rechne ich ihn aus dem Quelltext der Seite (Template-Name aus E1–E15).
+- **Meldungen von Chrome:** Chrome nennt bei einem gesperrten Inline-Skript den Hash in der Meldung [M, §1.5]; bei
+  einem Handler ist es nicht gemessen (alle Handler waren freigegeben). Fehlt er, rechne ich ihn aus dem Quelltext der
+  Seite (Template-Name aus E1–E15).
+- **Keycloaks Skript für den Verlauf** (§1.5) hängt am Java-Code, nicht an einem Template; die Liste sieht eine
+  Änderung dort nicht. Gegenmittel: Prüfung in Teil 1 der Probe, E6, und der Auftrag in `docs/betrieb.md` §4.2 nennt
+  `BrowserHistoryHelper.java`.
+- **Fester Tag `00000`** (§1.5): hängt an der Weiterleitung von `ThemeResource` für fremde Tags; ändert Keycloak das,
+  fallen die Seiten mit WebAuthn in E7, E8 und E14 aus (Meldung „Failed to resolve module specifier rfc4648“ oder
+  `404`), nicht still.
 
 ---
 
@@ -310,13 +356,14 @@ Rahmen wie M6-17b §5.1: Wegwerf-Projekt `earthx-auth-probe` aus `deploy/auth/co
 `127.0.0.1` (18080 Proxy mit echtem `Caddyfile`, 18025 Mailpit), Wegwerf-Secrets, am Ende `down -v`. Keine `api`: der
 Rücksprung nach `/account/callback` endet mit `502`; die Adresszeile zählt als angemeldet.
 
-**Ausnahme von „kein up/down“** (wie A11 in M6-17b; **zur Freigabe in F8**): nur die Projekte `earthx-auth-probe` und
-`earthx-auth-probe-check`, Compose über `$dc` mit festem Projektnamen; das steht im Kopf jedes Blocks.
+**Ausnahme von „kein up/down“** (F8 = 1, Otto 17.12.2026, wie A11 in M6-17b): nur die Projekte `earthx-auth-probe`
+und `earthx-auth-probe-check`, Compose über `$dc` mit festem Projektnamen; das steht im Kopf jedes Blocks.
 
-Die PR-Nummer `<n>` setze ich beim Bau ein. Aufruf Teil 1:
+Drei Blöcke: Teil 1 `m6-34-probe-start`, Teil 2b `m6-34-probe-passkey` (zwischen E7 und E12), Teil 3
+`m6-34-probe-end`. Aufruf Teil 1:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr <n> -Name m6-34-probe-start
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 573 -Name m6-34-probe-start
 ```
 
 <!-- local-check:m6-34-probe-start -->
@@ -324,9 +371,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -P
 # M6-34 Probe, Teil 1 von 3 (Plan 7): startet das Wegwerf-Projekt earthx-auth-probe mit Theme, Realm und Caddyfile
 # dieses PR, prueft Kopfzeilen und Inline-Teile der Seiten ohne Anmeldung und vergleicht die Templates im Image mit
 # deploy/auth/csp/inline.tsv.
-# AUSNAHME von kein up (F8, wie A11 in M6-17b, nur fuer diese Aufgabe): eigener Projektname earthx-auth-probe, eigene
-# Ports nur auf 127.0.0.1 (18080 Proxy, 18025 Mailpit), eigene Volumes und Netze, Mailpit statt Relay. Ottos Stack
-# bleibt unberuehrt. Compose laeuft ueber die Variable $dc mit festem Projektnamen; darum greift die Vorpruefung
+# AUSNAHME von kein up (F8 = 1, Otto 17.12.2026, wie A11 in M6-17b, nur fuer diese Aufgabe): eigener Projektname
+# earthx-auth-probe, eigene
+# Ports nur auf 127.0.0.1 (18080 Proxy, 18025 Mailpit), eigene Volumes und Netze, Mailpit statt
+# Relay. Ottos Stack bleibt unberuehrt. Compose laeuft ueber die Variable $dc mit festem Projektnamen; darum greift die Vorpruefung
 # nicht. Der Check des Proxys laeuft im Wegwerf-Projekt earthx-auth-probe-check. Teil 3 (m6-34-probe-end) entfernt
 # beide mit down -v. Die Dateien kommen nach $out\probe; die Secrets dort sind Wegwerfwerte.
 $fails = 0
@@ -392,7 +440,8 @@ Write-Host "ok      Start bis gesund: $seconds s"
 Run (@('docker') + $dc + @('exec', '-T', 'auth', 'bash', '/probe/setup.sh'))
 Show '^(ok|FEHLER|setup:)'
 if ($script:Code -ne 0) { $fails++ }
-# Kopfzeilen unter /auth/ und die Hashes der Inline-Teile der Seiten ohne Anmeldung (Plan 3, Stufe 2).
+# Kopfzeilen unter /auth/, die Hashes der Inline-Teile der Seiten ohne Anmeldung und Keycloaks Skript fuer den Verlauf
+# nach einem falschen Passwort (Plan 3, Stufe 2; 1.5).
 Run (@('docker') + $dc + @('exec', '-T', 'proxy', 'sh', '/probe/check.sh'))
 Show '^(ok|FEHLER|check:)'
 if ($script:Code -ne 0) { $fails++ }
@@ -452,7 +501,7 @@ $urls = @(
 $urls | Set-Content -Path (Join-Path $out 'urls.txt') -Encoding UTF8
 $urls | ForEach-Object { Write-Host $_ }
 if ($fails -gt 0) { throw "$fails Schritt(e) mit FEHLER; das Projekt laeuft weiter, Ende mit Teil 3 (m6-34-probe-end)." }
-Write-Host 'Probe laeuft. Weiter mit E1-E16 (Plan 7), dann Teil 3 (m6-34-probe-end).'
+Write-Host 'Probe laeuft. Weiter mit E1-E7 (Plan 7), Teil 2b (m6-34-probe-passkey), E8-E17, dann Teil 3 (m6-34-probe-end).'
 ```
 <!-- /local-check -->
 
@@ -465,44 +514,76 @@ Meldung: die Zeile mit dem Hash, den Chrome nennt (`sha256-…`), und das Templa
 | # | Otto tut | erwartet | Zeile zurück |
 |---|---|---|---|
 | E1 | U1, Basic Auth `probe`/`probe`; F12 → Netzwerk → erste Antwort → Kopfzeilen | Anmeldeseite wie bisher (Logo, dunkel); genau eine `content-security-policy` mit `'unsafe-hashes'`, keine `…-report-only` | `E1 page: ja/nein; one-csp: ja/nein; csp: <anzahl>` |
-| E2 | „Register“; erst zwei verschiedene Adressen `a@probe.invalid`/`a@probe.invaild`, dann zweimal `a@probe.invalid` | zweites Feld da, „Email addresses do not match“, dann „Verify email“ | `E2 confirm-field: ja/nein; mismatch-blocked: ja/nein; csp: <anzahl>` |
+| E2 | „Register“; erst zwei verschiedene Adressen `fangwert@probe.invalid`/`fangwert@probe.invaild`, dann zweimal `fangwert@probe.invalid` | zweites Feld da, „Email addresses do not match“, dann „Verify email“ | `E2 confirm-field: ja/nein; mismatch-blocked: ja/nein; csp: <anzahl>` |
 | E3 | Mailpit: Link der Mail; Passwort `kurz`, dann ein eigenes gutes | Seite „Update password“; bei `kurz` Hinweis zur Länge schon beim Verlassen des Felds (Skript O3) und nach dem Absenden; dann angemeldet | `E3 live-hint: ja/nein; logged-in: ja/nein; csp: <anzahl>` |
 | E4 | U7 | Rückfrage „Do you want to log out?“, „Logout“ geht (Handler H6) | `E4 logout: ja/nein; csp: <anzahl>` |
-| E5 | U1, „Forgot password?“ für `a@probe.invalid`; Link der Mail; neues Passwort | angemeldet | `E5 reset: ja/nein; csp: <anzahl>` |
-| E6 | U7, „Logout“; U1 mit falschem Passwort, dann mit dem richtigen | Fehlermeldung, dann angemeldet (Handler H5, Knopf wird beim Absenden grau) | `E6 login: ja/nein; csp: <anzahl>` |
+| E5 | U1, „Forgot password?“ für `fangwert@probe.invalid`; Link der Mail; neues Passwort | angemeldet | `E5 reset: ja/nein; csp: <anzahl>` |
+| E6 | U7, „Logout“; U1 mit falschem Passwort; dann F5 (Neuladen); dann das richtige Passwort | Fehlermeldung; die Adresszeile ohne `session_code=` (Keycloaks Skript für den Verlauf, §1.5); nach F5 keine Frage nach erneutem Senden und kein „Action expired“; dann angemeldet (Handler H5) | `E6 no-session-code: ja/nein; reload-clean: ja/nein; login: ja/nein; csp: <anzahl>` |
 | E7 | U2: Passkey anlegen (Windows Hello oder Handy) | Seite „Passkey registration“ (O4), Dialog des Browsers, danach angemeldet | `E7 passkey-created: ja/nein; csp: <anzahl>` |
 | E8 | U7, „Logout“; U1: in das Feld Email klicken und den Passkey aus der Auswahl nehmen; noch einmal mit dem Knopf „Sign in with Passkey“ | beides meldet ohne Passwort an (O2) | `E8 autofill: ja/nein; button: ja/nein; csp: <anzahl>` |
 | E9 | U5 (frische Anmeldung, wie „Delete account“), Passwort; dann noch einmal U5 und „Restart login“ | erst Seite mit fester Adresse und Knopf „Restart login“ (O1), nach dem Passwort angemeldet; nach dem Neustart leeres Anmeldeformular | `E9 reauth: ja/nein; restart: ja/nein; csp: <anzahl>` |
 | E10 | U3 (Passwort ändern) | erst neue Anmeldung, dann „Update password“, angemeldet | `E10 change-password: ja/nein; csp: <anzahl>` |
-| E11 | U4; im Formular zweimal `c@probe.invalid`; Link der Mail | „New email“ und „Confirm new email“ leer; eine Mail; danach angemeldet | `E11 update-email: ja/nein; csp: <anzahl>` |
-| E12 | Teil 2b (unten) schreibt den Link „Passkey entfernen“; öffnen, bestätigen | Rückfrage, dann angemeldet | `E12 delete-credential: ja/nein; csp: <anzahl>` |
+| E11 | U4; im Formular zweimal `fangwert-neu@probe.invalid`; Link der Mail | „New email“ und „Confirm new email“ leer; eine Mail; danach angemeldet | `E11 update-email: ja/nein; csp: <anzahl>` |
+| E12 | U9 aus `passkey-url.txt` (Teil 2b, unten); öffnen, bestätigen | Rückfrage, dann angemeldet | `E12 delete-credential: ja/nein; csp: <anzahl>` |
 | E13 | U8 | Fehlerseite „Invalid parameter: redirect_uri“ ohne Meldung in der Konsole | `E13 error-page: ja/nein; csp: <anzahl>` |
 | E14 | U7, „Logout“; U1, „Forgot password?“ für `op@probe.invalid`, Link, Passwort; Security Key anlegen; U7, „Logout“; U1 als `op@probe.invalid`; den Dialog des Security Keys einmal **abbrechen**, „Try again“, dann bestätigen | Seite „Security key registration“ (O4); beim Anmelden die Frage nach dem Key (O5); nach Abbruch Fehlerseite (O6), „Try again“ fragt neu; angemeldet | `E14 key-registered: ja/nein; second-factor: ja/nein; error-retry: ja/nein; csp: <anzahl>` |
 | E15 | Nur mit einer Authenticator-App: U6 als `op@probe.invalid`; QR-Code scannen, Code eingeben; U7, „Logout“; U1 als `op`, „Try another way“, „Authenticator Application“, Code | QR-Code sichtbar; Auswahl der Faktoren (H7, H8, O1); OTP-Seite (H4, H5); angemeldet | `E15 otp: ja/nein/übersprungen; try-another-way: ja/nein; csp: <anzahl>` |
 | E16 | Zusammenfassung | Summe aller `csp` = 0 | `E16 csp-total: <anzahl>` |
+| E17 | Optional (Auflage c), nur mit Firefox: privates Fenster, F12 → Konsole („Logs beibehalten“); U1 mit `fangwert-neu@probe.invalid` und Passwort; U7, „Logout“ | angemeldet; Rückfrage und Abmelden gehen; keine Meldung zur Content Security Policy (Firefox: „Content-Security-Policy: … blockiert“) | `E17 firefox-login: ja/nein/übersprungen; firefox-logout: ja/nein/übersprungen; csp: <anzahl>` |
 
 **Zweiter Durchgang:** Meldet Chrome in E1–E15 einen Hash, ordne ich den Teil nach §2.2 ein (fester Text → Hash;
 Wert je Sitzung, Domain oder Datenbank → Kopie), ergänze Liste, Test und `Caddyfile` und Otto wiederholt nur die
-betroffenen Schritte mit einem neuen Lauf von Teil 1.
+betroffenen Schritte mit einem neuen Lauf von Teil 1. **Weichen Hashes der Probe von denen der Sitzung (§11) ab, gilt
+die Probe** (Auflage b); der Bericht nennt jeden abweichenden Hash und den Grund.
 
-**Teil 2b** (für E12, wie `m6-17b-probe-passkey`: liest die Kennung des Passkeys aus E7 mit `fangwert.sh passkey` und
-schreibt nur den Link nach `$out\passkey-url.txt`). Der Block kommt beim Bau als `m6-34-probe-passkey` dazu, Text wie in
-M6-17b §5.1 mit `probe-start`/`probe-passkey` statt der Namen von M6-17b.
+**Teil 2b** (für E12, nach E7): liest die Kennung des Passkeys von `fangwert@probe.invalid` (oder schon
+`fangwert-neu@probe.invalid`) mit `fangwert.sh passkey` und schreibt nur den Link nach `$out\passkey-url.txt`, wie
+`m6-17b-probe-passkey`. Nur `exec` im laufenden Projekt.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 573 -Name m6-34-probe-passkey
+```
+
+<!-- local-check:m6-34-probe-passkey -->
+```powershell
+# M6-34 Probe, Teil 2b (Plan 7): liest die Kennung des Passkeys aus E7 und schreibt den Link
+# kc_action=delete_credential:<Kennung> nach $out\passkey-url.txt (fuer E12). Nur exec im laufenden Wegwerf-Projekt
+# earthx-auth-probe (Compose ueber $dc mit festem Projektnamen); kein up, kein down. Die Kennung kommt nicht auf den
+# Bildschirm und nicht ins Protokoll.
+$start = Join-Path (Split-Path $out -Parent) ((Split-Path $out -Leaf) -replace 'probe-passkey$', 'probe-start')
+$file = Join-Path $start 'probe\deploy\auth\compose.probe.yaml'
+if (-not (Test-Path -LiteralPath $file)) { throw 'Keine Dateien von Teil 1 (m6-34-probe-start) gefunden.' }
+$dc = @('compose', '-p', 'earthx-auth-probe', '-f', $file)
+$previous = $ErrorActionPreference
+$ErrorActionPreference = 'Continue'
+$lines = @(& docker @dc exec -T auth bash /probe/fangwert.sh passkey 2>&1 | ForEach-Object { "$_" })
+$code = $LASTEXITCODE
+$ErrorActionPreference = $previous
+if ($code -ne 0) { $lines | Where-Object { $_ -match '^fangwert:' } | ForEach-Object { Write-Host $_ }; throw 'Kein Passkey gefunden (E7 wiederholen).' }
+$id = @($lines | ForEach-Object { if ($_ -match '^passkey ([0-9a-f-]{36})$') { $Matches[1] } })[0]
+if (-not $id) { throw 'Die Antwort von fangwert.sh hat keine Kennung.' }
+$query = 'client_id=earthx-api&response_type=code&scope=openid&code_challenge=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&code_challenge_method=S256&redirect_uri=http://localhost:18080/account/callback'
+"U9 Passkey entfernen: http://localhost:18080/auth/realms/earthx/protocol/openid-connect/auth?$query&kc_action=delete_credential:$id" |
+    Set-Content -Path (Join-Path $out 'passkey-url.txt') -Encoding UTF8
+Write-Host "ok      Link in $(Join-Path $out 'passkey-url.txt'). Weiter mit E8-E17, dann Teil 3 (m6-34-probe-end)."
+```
+<!-- /local-check -->
 
 Danach Teil 3: Logs von `auth` nach Fehlern von FreeMarker durchsuchen (Kopien, die nicht rendern), dann, auch nach
 einem Fehler, `down -v` beider Projekte, Kontrolle, dass nichts übrig ist, und Löschen der Kopie.
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr <n> -Name m6-34-probe-end
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 573 -Name m6-34-probe-end
 ```
 
 <!-- local-check:m6-34-probe-end -->
 ```powershell
 # M6-34 Probe, Teil 3 von 3 (Plan 7): sucht in den Logs von Keycloak nach Fehlern beim Rendern der Templates und
 # entfernt das Wegwerf-Projekt.
-# AUSNAHME von kein down (F8, wie A11 in M6-17b, nur fuer diese Aufgabe): nur die Projekte earthx-auth-probe und
-# earthx-auth-probe-check; am Ende down -v und die Kontrolle, dass nichts davon uebrig ist. Ottos Stack bleibt
-# unberuehrt. Compose laeuft ueber die Variable $dc mit festem Projektnamen; darum greift die Vorpruefung nicht.
+# AUSNAHME von kein down (F8 = 1, Otto 17.12.2026, wie A11 in M6-17b, nur fuer diese Aufgabe): nur die Projekte
+# earthx-auth-probe und
+# earthx-auth-probe-check; am Ende down -v und die Kontrolle, dass nichts davon uebrig ist. Ottos Stack
+# bleibt unberuehrt. Compose laeuft ueber die Variable $dc mit festem Projektnamen; darum greift die Vorpruefung nicht.
 $fails = 0
 function Run([string[]]$Cmd) {
     $previous = $ErrorActionPreference
@@ -559,9 +640,9 @@ Write-Host 'Probe beendet: alles ok.'
 ```
 <!-- /local-check -->
 
-**Rückgabe:** die Ausgabe der Teile 1 und 3 und die Zeilen E1–E16 (ohne `docker.txt`, `logs.txt`, `passkey-url.txt`,
-`themes.jar`; die bleiben auf Ottos Rechner). **Grün** heißt: kein `FEHLER`, E1–E15 wie erwartet (E15 darf
-`übersprungen` sein), E16 `0`.
+**Rückgabe:** die Ausgabe der Teile 1, 2b und 3 und die Zeilen E1–E17 (ohne `docker.txt`, `logs.txt`,
+`passkey-url.txt`, `themes.jar`; die bleiben auf Ottos Rechner). **Grün** heißt: kein `FEHLER`, E1–E15 wie erwartet
+(E15 darf `übersprungen` sein), E16 `0`, E17 wie erwartet oder `übersprungen`.
 
 ---
 
@@ -583,7 +664,7 @@ dieselbe Probe, und das Theme allein ändert unter der heutigen berichtenden CSP
 
 ---
 
-## 9. Fragen an Otto
+## 9. Fragen an Otto (Fassung 1; beantwortet, §10)
 
 Antwort je Frage mit der Nummer genügt („F1 = 1“). Empfehlung jeweils als erste Option.
 
@@ -632,3 +713,46 @@ Antwort je Frage mit der Nummer genügt („F1 = 1“). Empfehlung jeweils als e
 1. **Wie A11 in M6-17b: nur die Wegwerf-Projekte `earthx-auth-probe` und `earthx-auth-probe-check`, `$dc` mit festem
    Projektnamen, Vermerk im Kopf jedes Blocks, nur für M6-34** (Empfehlung).
 2. Keine Probe; nur die Messung in der Sitzung (§5) und P8.13a am Server.
+
+---
+
+## 10. Antworten (Otto, 17.12.2026)
+
+**F1–F8 = 1**, mit drei Auflagen:
+
+| Auflage | Inhalt | umgesetzt in |
+|---|---|---|
+| a (zu F2) | Die Zeile in `docs/betrieb.md` §4.2 enthält einen fertigen Text-Auftrag für die Sitzung, die bei einem PR von Dependabot für Keycloak die Liste nachzieht (`inventory.py` gegen den neuen Tag, Diff lesen, Kopien O1–O6 und Hashes nachziehen, Probe-Blöcke nennen); ein roter PR soll so ohne Planungsrunde lösbar sein | `docs/betrieb.md` §4.2, Absatz „CSP von `/auth/` bei einem Update“ |
+| b | Weichen die Hashes aus der Messung in der Sitzung (§5, §11) und die aus der Probe ab, gilt die Probe; der Bericht nennt, welche abwichen und warum | §7 „Zweiter Durchgang“, §11 |
+| c | Optionaler Schritt: Anmeldung und Abmelden mit Rückfrage einmal in Firefox, 0 CSP-Meldungen; „übersprungen“, wenn Firefox fehlt | §7 E17 |
+
+Gebaut in einem PR (F6 = 1), auf dem Branch des Plans (#573).
+
+## 11. Messung in der Sitzung (§5)
+
+Keycloak 26.8.3 als Distribution (`start-dev`, H2, Realm aus `deploy/auth/realm/`, Theme `earthx` dieses PR), davor
+Caddy 2.11.9 mit dem echten `Caddyfile` auf `localhost:18080`, Chromium über Playwright mit virtuellem Authenticator
+(CTAP2, intern, Nutzer bestätigt). Für die Messung stand im Snippet `csp_auth` zusätzlich `'report-sample'`, damit
+Chrome den Anfang gesperrter Skripte nennt; die Hashes betrifft das nicht. Der Operator bekam seinen Security Key ohne
+Mail (Rolle kurz entzogen), in der Probe kommt er über „Forgot password?“ (E14).
+
+| Hash | Teil | gemessen | Abweichung zu Fassung 1 und Grund |
+|---|---|---|---|
+| H1 | Import-Map (O1) | auf allen Seiten in der CSP | Fassung 1 rechnete mit `/auth/resources/26.8.3/…`; der Pfad trägt eine Kennung der Datenbank (§1.5). Neu mit festem Tag `00000` gerechnet, gemessen gleich |
+| H2 | Einmal-Links (O1) | in der CSP | keine |
+| H3 | `isFirefox` (O1) | in der CSP | keine |
+| H4 | `toggleOTP` (`login-otp.ftl`) | aus der Meldung von Chrome auf der OTP-Seite, danach in der CSP | in Fassung 1 offen (nur messbar) |
+| H5–H8 | feste Handler | in der CSP (`login.ftl`, `login-update-password.ftl`, `login-otp.ftl`, `logout-confirm.ftl`, `select-authenticator.ftl`) | keine |
+
+| Schritt (Ablauf aus §7) | CSP-Meldungen | Ablauf |
+|---|---|---|
+| E1 Anmeldeseite, E2 Registrierung, E4 Abmelden mit Rückfrage, E5 „Forgot password?“, E6 falsches und richtiges Passwort, E9 frische Anmeldung und „Restart login“, E10 Passwort ändern, E11 E-Mail ändern, E7 Passkey anlegen, E8 Passkey-Anmeldung, E12 Passkey entfernen, E13 Fehlerseite | 0 | geht; E8 meldet per Autofill an, bevor der Knopf gedrückt wird (virtueller Authenticator); die Mails (E3, E5-Link, E11-Link) gibt es in der Sitzung nicht |
+| E14 Security Key anlegen, zweiter Faktor, Abbruch und „Try again“ | 0 | geht |
+| E15 OTP einrichten, „Try another way“, OTP | 0 | geht; Keycloak nimmt einen Code nur einmal, darum der zweite Code aus dem nächsten 30-s-Fenster |
+
+Vor dem Kommentar aus §1.5 zeigte jede Seite nach einem abgeschickten Formular eine Meldung (Keycloaks Skript für den
+Verlauf); danach 0, die Adresszeile trägt die Adresse des Schritts, und Neuladen fragt nicht nach erneutem Senden.
+`deploy/auth/probe/check.sh` lief in der Sitzung mit der busybox aus dem gepinnten Caddy-Image gegen denselben Aufbau:
+alles `ok` (Anmeldeseite, Registrierung, falsches Passwort, „Passwort vergessen“, Abmelden mit Rückfrage; je Seite 3
+oder 4 Inline-Teile, alle mit Hash in der CSP).
+
