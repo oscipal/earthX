@@ -202,6 +202,16 @@ def test_a_row_written_anew_meanwhile_is_left_to_its_next_build(rows: psycopg.Co
     assert _stored(store) == []
 
 
+def test_a_new_attribution_meanwhile_keeps_the_generation_and_the_build(rows: psycopg.Connection, store: Store,
+                                                                        tmp_path: Path) -> None:
+    """Only a new file or cut writes a row anew; a new attribution or licence updates it, and the build closes it."""
+    [file] = boundaries.pending_files(rows)
+    write_boundary_sets(rows, [dataclasses.replace(SOURCE, attribution="© BKG ({year}) dl-de/by-2-0, modified")])
+    outcomes, _ = boundaries.build_file(rows, store, _Child(), file, tmp_path)  # type: ignore[arg-type]
+    assert {numbers["outcome"] for numbers in outcomes.values()} == {"passed"}
+    assert {state[0] for state in _state(rows).values()} == {"built"}
+
+
 def _records(caplog: pytest.LogCaptureFixture, message: str) -> list[logging.LogRecord]:
     return [record for record in caplog.records if record.getMessage() == message]
 
@@ -230,6 +240,9 @@ def test_a_store_that_fails_logs_only_the_class(rows: psycopg.Connection, store:
         ([{**KEYS[0], "bbox": [10.3, 47.8]}], "ValueError"),
         ([{"key": "099990000001"}], "KeyError"),
         ({"keys": []}, "TypeError"),
+        ([{**KEYS[0], "bbox": [{}, 47.8, 10.4, 47.9]}], "ValueError"),
+        ([{**KEYS[0], "area_km2": float("nan")}], "ValueError"),
+        ([{**KEYS[0], "name": 7}], "ValueError"),
     ],
 )
 def test_keys_the_table_refuses_leave_the_set_failed_and_nothing_behind(
@@ -246,6 +259,18 @@ def test_keys_the_table_refuses_leave_the_set_failed_and_nothing_behind(
     records = _records(caplog, "boundary keys rejected")
     assert len(records) == 2 and all(type(record.error) is str for record in records)
     assert all("099990000001" not in json.dumps(vars(record), default=str) for record in records)
+
+
+@pytest.mark.parametrize("numbers", [{**PASSED, "tiles": {"n": 19}}, {**PASSED, "west": float("inf")},
+                                     {key: value for key, value in PASSED.items() if key != "max_zoom"}])
+def test_numbers_of_the_core_the_row_cannot_take_leave_the_set_failed(rows: psycopg.Connection, store: Store,
+                                                                      tmp_path: Path, numbers: dict) -> None:
+    [file] = boundaries.pending_files(rows)
+    boundaries.build_file(rows, store, _Child({"de-district": numbers, "de-state": PASSED}), file,  # type: ignore[arg-type]
+                          tmp_path)
+    state = _state(rows)
+    assert (state["de-district"][:2], state["de-state"][0]) == (("failed", "keys_rejected"), "built")
+    assert not [key for key in _stored(store) if "de-district" in key]
 
 
 def test_keys_json_that_is_no_json_leaves_the_set_failed(rows: psycopg.Connection, store: Store, tmp_path: Path,
@@ -270,7 +295,8 @@ def test_without_room_on_disk_no_file_is_fetched(rows: psycopg.Connection, store
     [file] = boundaries.pending_files(rows)
     outcomes, digest = boundaries.build_file(rows, store, child, file, tmp_path)  # type: ignore[arg-type]
     assert digest is None and child.jobs == []
-    assert {state[:2] for state in _state(rows).values()} == {("failed", "disk_space")}
+    assert {numbers["check_reason"] for numbers in outcomes.values()} == {"disk_space"}
+    assert {state[:2] for state in _state(rows).values()} == {("pending", None)}
     assert not list(tmp_path.glob("file-*"))
 
 

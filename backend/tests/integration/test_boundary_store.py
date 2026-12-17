@@ -70,13 +70,19 @@ def test_every_level_and_stand_is_a_row_and_a_second_run_writes_nothing(clean: p
     assert write_boundary_sets(clean, [SOURCE]) == BoundaryWrite()
 
 
+_GENERATIONS = "SELECT set_id, stand, written_at FROM public.earthx_boundary_set ORDER BY 1, 2"
+
+
 def test_a_new_attribution_or_licence_keeps_the_build(clean: psycopg.Connection) -> None:
     write_boundary_sets(clean, [SOURCE])
     _build(clean, "de-district", "1951-12-31", HASH)
+    generations = clean.execute(_GENERATIONS).fetchall()
     changed = dataclasses.replace(SOURCE, attribution="© BKG ({year}) dl-de/by-2-0")
     assert write_boundary_sets(clean, [changed]) == BoundaryWrite(updated=4)
     assert _rows(clean)[("de-district", "1951-12-31")][:3] == ("built", HASH, "© BKG (1951) dl-de/by-2-0")
     assert _keys(clean) == 1
+    # An update is no new generation: a build running meanwhile still closes its row.
+    assert clean.execute(_GENERATIONS).fetchall() == generations
 
 
 def test_the_pinned_hash_written_into_git_keeps_the_build(clean: psycopg.Connection) -> None:

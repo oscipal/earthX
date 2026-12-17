@@ -1323,7 +1323,7 @@ Schweiz nicht.
 **F18 — Bau der Grenzen in der Plattform:** Die Hülle `python -m earthx.jobs.boundaries` baut die Zeilen `pending` von
 Hand im Container des Worker, nach `catalog-load`. Ein neuer Stand kommt einmal im Jahr. Solange ein Stand neu gebaut
 wird (Zeile `pending`, alte Dateien gelöscht), antwortet die Route für ihn mit `404`; die Karte zeigt ihn so lange
-nicht.
+nicht. Endet der Neubau `failed`, bleibt der Stand dunkel, bis ein Lauf mit `--retry-failed` ihn baut.
 1. von Hand: Der Hash aus dem Prüflauf `a21-grenzen` (`boundary-pins.json`) kommt mit einem Nachtrag in
    `boundaries.yaml`; nach dem Merge `catalog-load` und der Bau ohne Schalter. `--pin` nur für einen Stand ohne
    Prüflauf; ein neuer Stand genauso **(Empfehlung)**
@@ -1464,7 +1464,7 @@ Kacheln, Fehlerfälle mit ihren Codes. In der CI fehlen die Werkzeuge; diese Tes
 | Bau im Worker, von Hand: `python -m earthx.jobs.boundaries [--pin --out DIR] [--retry-failed]`. Je Datei ein Kind (`boundary_child`) mit dem Kern, Abruf über `gateway` im Takt des Hosts aus Postgres (wie der Import der Anzeige); Upload, Schlüssel nach `earthx_boundary_key`, Zeile `built` oder `failed` mit Code. Ohne Hash in Git nur mit `--pin`; der Hash geht in `boundary-pins.json`, nie in Ausgabe oder Log | `jobs/boundaries.py`, `jobs/boundary_child.py` |
 | Probelauf ohne Datenbank und Speicher: `--trial <stand> --out DIR` schneidet alle Ebenen eines Stands aus `boundaries.yaml`, Takt im Prozess; Zahlen nach `boundaries.json`, Hash nach `boundary-pins.json` | `jobs/boundaries.py` (`trial`), `processing/boundary_import.py` (`registry_job`) |
 | Route `GET /boundaries/<satz>/<stand>/{z}/{x}/{y}.mvt`: nur für eine Zeile `built`, Kachel per Range aus dem Speicher wie bei A4; `204` außerhalb von Rahmen und Zoomstufen der Zeile. Leser je Satz, Stand, Hash und Zeit des Baus. Proxy und Entwicklungsserver reichen `/boundaries` an `api`; die Access-Logs ersetzen Zoom, Spalte und Zeile | `api/boundary_tile_route.py`, `logging.py`, `deploy/proxy/Caddyfile`, `deploy/proxy/log-paths.txt`, `frontend/vite.config.ts` |
-| Schutz des Baus: eine Zeile wird nur in der Generation geschlossen, die der Bau gelesen hat (`written_at`, Migration 053), sonst bleibt sie `pending` (`changed`); ein Bau zur Zeit (Advisory Lock, Exit-Code 4); Platz auf der Platte vor dem Abruf (`disk_space`); Schlüssel, die die Tabelle ablehnt, oder ein kaputtes `keys.json` lassen nur den Satz scheitern (`keys_rejected`); `boundary-pins.json` nach jeder Datei | `jobs/boundaries.py` |
+| Schutz des Baus: eine Zeile wird nur in der Generation geschlossen, die der Bau gelesen hat (`written_at`, Migration 053), sonst bleibt sie `pending` (`changed`); ein Bau zur Zeit (Advisory Lock, Exit-Code 4); Platz auf der Platte vor dem Abruf (`disk_space`, die Zeilen bleiben `pending`); Schlüssel oder Zahlen, die die Tabelle nicht nimmt, oder ein kaputtes `keys.json` lassen nur den Satz scheitern, vor dem Upload geprüft (`keys_rejected`); `boundary-pins.json` nach jeder Datei | `jobs/boundaries.py` |
 
 **Abweichung vom Schnitt:** Der Prüflauf baut nicht aus `earthx_boundary_set`. Ein Block darf die lokale Datenbank nur
 lesen und wendet keine Migration an (`docs/lokale-pruefung.md`); ohne Migration 053 und `catalog-load` des Branches gibt

@@ -20,7 +20,8 @@ migration: the turns of the host are kept in this process, the numbers go to ``b
 ``boundary-pins.json`` in ``DIR``.
 
 One build at a time (an advisory lock); a set closes only the row it read (``written_at``), so a set that
-``catalog-load`` wrote anew meanwhile stays ``pending`` (``changed``). Exit codes: 0 every set built, 1 a set failed,
+``catalog-load`` wrote anew meanwhile stays ``pending`` (``changed``), as do the rows of a file the disk has no room
+for (``disk_space``). Exit codes: 0 every set built, 1 a set did not get built (also ``changed`` and ``disk_space``),
 2 tools missing or a trial stand ``boundaries.yaml`` does not name, 3 Postgres, 4 another build is running.
 
 The output and the log name country, level, stand, codes and numbers, never an address, a hash or a key.
@@ -32,6 +33,7 @@ import argparse
 import contextlib
 import json
 import logging
+import math
 import os
 import shutil
 import sys
@@ -132,27 +134,41 @@ def _close(conn: psycopg.Connection, file: BoundaryFile, set_id: str, code: str)
                            "generation": file.generations[set_id], "expected": file.sha256})
 
 
-def _built(conn: psycopg.Connection, file: BoundaryFile, set_id: str, result: dict[str, Any], digest: str,
-           keys: list[dict[str, Any]]) -> None:
+#: The numbers of a passed set that ``_BUILT`` writes.
+_NUMBERS = ("areas", "area_km2", "tiles", "tiles_bytes", "largest_tile_bytes", "west", "south", "east", "north",
+            "min_zoom", "max_zoom")
+
+
+def _number(value: object) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        raise ValueError("a number of the core is not a finite number")
+    return value
+
+
+def _built(conn: psycopg.Connection, file: BoundaryFile, set_id: str, numbers: dict[str, Any], digest: str,
+           rows: list[tuple[Any, ...]]) -> None:
     """Keys and row in one transaction; a row that changed meanwhile (``catalog-load``) is left as it is."""
     with conn.transaction():
-        updated = conn.execute(_BUILT, {**result, "sha256": digest, "pinned": file.sha256 is None, "set_id": set_id,
+        updated = conn.execute(_BUILT, {**numbers, "sha256": digest, "pinned": file.sha256 is None, "set_id": set_id,
                                         "stand": file.stand, "generation": file.generations[set_id],
                                         "expected": file.sha256}).rowcount
         if updated != 1:
             raise _Changed
         conn.execute("DELETE FROM public.earthx_boundary_key WHERE set_id = %s AND stand = %s", (set_id, file.stand))
         with conn.cursor() as cursor:
-            cursor.executemany(_KEY, [_key_row(set_id, file.stand, key) for key in keys])
+            cursor.executemany(_KEY, rows)
 
 
 def _key_row(set_id: str, stand: str, key: dict[str, Any]) -> tuple[Any, ...]:
     """One row of ``earthx_boundary_key`` from an entry of ``keys.json``; ``ValueError`` for an entry of another shape
-    (the table checks the values)."""
+    or with a value that is no finite number (the table checks the ranges)."""
     box, label = key["bbox"], key["label"]
     if not isinstance(box, list) or len(box) != 4 or not isinstance(label, list) or len(label) != 2:
         raise ValueError("an entry of keys.json has another shape")
-    return (set_id, stand, key["key"], key["name"], key["area_km2"], *box, *label)
+    if not isinstance(key["key"], str) or not isinstance(key["name"], str):
+        raise ValueError("key and name of keys.json are texts")
+    numbers = [_number(value) for value in (key["area_km2"], *box, *label)]
+    return (set_id, stand, key["key"], key["name"], *numbers)
 
 
 class _Changed(Exception):
@@ -176,8 +192,10 @@ def build_file(
                 raise Failed("disk_space")
             info = importer.child(workdir, beat, turns)
         except Failed as failed:
-            for spec in file.sets:
-                _close(conn, file, spec["set"], failed.code)
+            if failed.code != "disk_space":
+                # A full disk is no fault of the file: its rows stay pending for the next run.
+                for spec in file.sets:
+                    _close(conn, file, spec["set"], failed.code)
             return {spec["set"]: {"outcome": "failed", "check_reason": failed.code} for spec in file.sets}, None
         result = json.loads((workdir / RESULT_NAME).read_text(encoding="utf-8"))
         outcomes: dict[str, dict[str, Any]] = {}
@@ -197,22 +215,38 @@ def build_file(
 
 def _publish(conn: psycopg.Connection, store: Store, file: BoundaryFile, set_id: str, folder: Path,
              numbers: dict[str, Any], digest: str, beat: Callable[[], None]) -> dict[str, Any]:
+    """Keys checked, files uploaded, row and keys written; else the set fails with its code and leaves no file."""
+    try:
+        keys = json.loads((folder / KEYS_NAME).read_text(encoding="utf-8"))
+        rows = [_key_row(set_id, file.stand, key) for key in keys]
+        values = {name: _number(numbers[name]) for name in _NUMBERS}
+    except (OSError, ValueError, KeyError, TypeError, IndexError) as error:
+        # A keys.json or numbers of the core that are not what the build writes; nothing is uploaded.
+        LOGGER.warning("boundary keys rejected", extra={"error": type(error).__name__})
+        return _fail(conn, file, set_id, numbers, "keys_rejected")
     try:
         upload_boundaries(store, set_id, file.stand, folder, beat=beat)
-        keys = json.loads((folder / KEYS_NAME).read_text(encoding="utf-8"))
-        _built(conn, file, set_id, numbers, digest, keys)
-        return numbers
-    except _Changed:
-        code = "changed"
     except (ObjectStoreError, OSError) as error:
         LOGGER.warning("boundary upload failed", extra={"error": type(error).__name__})
-        code = "upload_failed"
-    except (psycopg.IntegrityError, psycopg.DataError, ValueError, KeyError, TypeError, IndexError) as error:
-        # Keys the core wrote that the table refuses, or a keys.json that is not one; the transaction is rolled back.
+        return _fail(conn, file, set_id, numbers, "upload_failed", store)
+    try:
+        _built(conn, file, set_id, values, digest, rows)
+    except _Changed:
+        return _fail(conn, file, set_id, numbers, "changed", store)
+    except (psycopg.IntegrityError, psycopg.DataError) as error:
+        # Keys the table refuses; the transaction is rolled back.
         LOGGER.warning("boundary keys rejected", extra={"error": type(error).__name__})
-        code = "keys_rejected"
-    with contextlib.suppress(ObjectStoreError):
-        delete_boundaries(store, set_id, file.stand)
+        return _fail(conn, file, set_id, numbers, "keys_rejected", store)
+    return numbers
+
+
+def _fail(conn: psycopg.Connection, file: BoundaryFile, set_id: str, numbers: dict[str, Any], code: str,
+          store: Store | None = None) -> dict[str, Any]:
+    """The files of the set deleted where they went up, the row closed with ``code``; a row written anew meanwhile
+    (``changed``) is left ``pending`` for its next build."""
+    if store is not None:
+        with contextlib.suppress(ObjectStoreError):
+            delete_boundaries(store, set_id, file.stand)
     if code != "changed":
         _close(conn, file, set_id, code)
     return {**numbers, "outcome": "failed", "check_reason": code}
@@ -356,7 +390,9 @@ def main(argv: list[str] | None = None) -> int:
             try:
                 built, failed, skipped = _build_all(conn, store, importer, root, args, pins)
             finally:
-                conn.execute("SELECT pg_advisory_unlock(%s, %s)", _LOCK)
+                # Closing the connection frees the lock too; a failed unlock must not hide the error of the build.
+                with contextlib.suppress(psycopg.Error):
+                    conn.execute("SELECT pg_advisory_unlock(%s, %s)", _LOCK)
     except psycopg.Error as error:
         # The class only: the text of a database error names the host and address of the database.
         what = "nicht erreichbar" if isinstance(error, psycopg.OperationalError) else "meldet einen Fehler"
