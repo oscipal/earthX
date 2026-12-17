@@ -234,6 +234,10 @@ class Policy:
     # listed hosts sets it; hosts in ``address_separate`` (and their subdomains) are never grouped.
     group_by_address: bool = False
     address_separate: frozenset[str] = frozenset()
+    # The guard against the pattern of a scan (M6-30 §2.1): a first attempt of the run to a new address of a host
+    # without a line of its own (not in ``address_separate``) waits while the guard pauses. Only the harvest's checks of
+    # foreign hosts set it; the gateway needs limits and a coordinator that keeps the guard for it to hold.
+    guard: bool = False
     # Hosts no request reaches, with their subdomains, whatever ``allowed_hosts`` says (M6-31): the instance's list from
     # EARTHX_BLOCKED_HOSTS_FILE unless a test names one, so every policy of every service carries it.
     blocked_hosts: frozenset[str] = field(default_factory=blocked_hosts_from_env)
@@ -241,6 +245,8 @@ class Policy:
     def __post_init__(self) -> None:
         if not isinstance(self.group_by_address, bool):
             raise ValueError("group_by_address is True or False")
+        if not isinstance(self.guard, bool):
+            raise ValueError("guard is True or False")
         if isinstance(self.address_separate, str):
             raise ValueError("address_separate is a set of host names, not one string")
         object.__setattr__(self, "address_separate", frozenset(normalize_host(h) for h in self.address_separate))
@@ -307,6 +313,13 @@ class Policy:
         """Whether a request to ``host`` also keeps the turn and places of its address: the policy groups, and the
         host is neither in ``address_separate`` nor a subdomain of one there."""
         return self.group_by_address and not any(
+            host == separate or host.endswith("." + separate) for separate in self.address_separate
+        )
+
+    def guards(self, host: str) -> bool:
+        """Whether a first attempt to a new address of ``host`` waits for the guard (M6-30): the policy guards, and the
+        host is neither in ``address_separate`` nor a subdomain of one there (every host of ``hosts.yaml`` is)."""
+        return self.guard and not any(
             host == separate or host.endswith("." + separate) for separate in self.address_separate
         )
 
