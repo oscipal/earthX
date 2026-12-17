@@ -360,6 +360,27 @@ def test_a_failed_tool_without_a_gdal_error_has_no_class_of_one(tmp_path: Path) 
     assert all(display_imports.is_detail(item) for item in failed.value.detail)
 
 
+@pytest.mark.parametrize(("message", "cause"), [
+    ("ERROR 1: ICreateFeature: NULL geometry not supported with spatial index", "cause:null-geometry"),
+    ("ERROR 1: ICreateFeature: Mismatched geometry type", "cause:geometry-type"),
+    ("ERROR 1: Value 'https://wfs.example.org/secret' of field name is not valid UTF-8", "cause:encoding"),
+    ("ERROR 1: Field 'https://wfs.example.org/secret' already exists", "cause:field"),
+    ("ERROR 1: https://wfs.example.org/secret", None),
+])
+def test_what_the_first_gdal_error_is_about_is_a_fixed_name(tmp_path: Path, message: str, cause: str | None) -> None:
+    said = tmp_path / "said.txt"
+    said.write_text(f"Warning 1: a field and a null geometry\n{message}\nERROR 1: Mismatched geometry type\n")
+    tool = tmp_path / "ogr2ogr"
+    tool.write_text(f"#!/bin/sh\ncat '{said}' >&2\nexit 1\n")
+    tool.chmod(0o755)
+    with pytest.raises(ImportFailed) as failed:
+        _runner(tmp_path).run([str(tool)], cwd=tmp_path, step="convert")
+    detail = failed.value.detail
+    assert detail[:4] == ("step:convert", "tool:ogr2ogr", "exit:1", "gdal:1")
+    assert detail[4:] == ((cause,) if cause else ()), "only the first error counts, a warning never"
+    assert all(display_imports.is_detail(item) for item in detail) and "example.org" not in repr(detail)
+
+
 def test_a_tool_ended_by_a_signal_has_a_negative_exit_status_that_is_a_detail(tmp_path: Path) -> None:
     crash = "import os, signal; os.kill(os.getpid(), signal.SIGSEGV)"
     with pytest.raises(ImportFailed) as failed:

@@ -33,7 +33,7 @@ def _failing(code: str, detail: tuple[str, ...]):
 def test_a_failed_tool_is_logged_with_its_step_tool_exit_and_gdal_class(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    detail = ("step:tiles", "tool:tippecanoe", "exit:1", "gdal:6", "ext:.gdb")
+    detail = ("step:tiles", "tool:tippecanoe", "exit:1", "gdal:6", "cause:field", "ext:.gdb")
     monkeypatch.setattr(display_child, "run_import", _failing("tool_failed", detail))
     conn = _Conn()
     with caplog.at_level(logging.WARNING, logger=display_child.__name__):
@@ -41,8 +41,8 @@ def test_a_failed_tool_is_logged_with_its_step_tool_exit_and_gdal_class(
     assert conn.sent == [("failed", "tool_failed", list(detail))]
     (record,) = [record for record in caplog.records if record.name == display_child.__name__]
     assert record.getMessage() == "display child failed" and record.levelno == logging.WARNING
-    assert (record.code, record.step, record.tool, record.exit, record.gdal) == ("tool_failed", "tiles", "tippecanoe",
-                                                                                 "1", "6")
+    assert (record.code, record.step, record.tool, record.exit, record.gdal, record.cause) == (
+        "tool_failed", "tiles", "tippecanoe", "1", "6", "field")
     assert not hasattr(record, "ext"), "only where a tool failed is logged, nothing of the source"
 
 
@@ -54,4 +54,4 @@ def test_a_failure_without_a_tool_is_logged_with_its_code_only(
         display_child._run(tmp_path, _Conn())
     (record,) = [record for record in caplog.records if record.name == display_child.__name__]
     assert record.code == "paging_unstable"
-    assert not any(hasattr(record, key) for key in ("step", "tool", "exit", "gdal"))
+    assert not any(hasattr(record, key) for key in ("step", "tool", "exit", "gdal", "cause"))

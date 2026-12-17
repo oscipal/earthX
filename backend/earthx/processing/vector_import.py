@@ -514,17 +514,31 @@ class _Runner:
 
 
 #: The class of a GDAL error (``CPLErrorNum``) at the start of its line; the message after it is never kept.
-_GDAL_ERROR = re.compile(r"^ERROR ([0-9]{1,3}):", re.MULTILINE)
+_GDAL_ERROR = re.compile(r"^ERROR ([0-9]{1,3}):(.*)$", re.MULTILINE)
 _TOOL_NAME = re.compile(r"[^a-z0-9.+-]")
+#: What the first GDAL error is about, from words of its message; only the fixed name on the right is kept. `ERROR 1`
+#: (CPLE_AppDefined) is the class of nearly every error of a driver and tells nothing alone (A4b, probe of 17.12.2026).
+_CAUSES = (
+    ("null geometry", "null-geometry"),
+    ("geometry type", "geometry-type"),
+    ("utf-8", "encoding"),
+    ("utf8", "encoding"),
+    ("encoding", "encoding"),
+    ("field", "field"),
+)
 
 
 def _failure_detail(step: Step, tool: str, status: int, text: str) -> tuple[str, ...]:
-    """Where a tool failed, as details of the failure: the step, the name of the tool, its exit status and the class
-    of its first GDAL error."""
+    """Where a tool failed, as details of the failure: the step, the name of the tool, its exit status, the class of
+    its first GDAL error and, where its words name one, what that error is about."""
     name = _TOOL_NAME.sub("", Path(tool).name.lower())[:32] or "tool"
     detail = (f"step:{step}", f"tool:{name}", f"exit:{status}")
     found = _GDAL_ERROR.search(text)
-    return (*detail, f"gdal:{found.group(1)}") if found else detail
+    if found is None:
+        return detail
+    words = found.group(2).lower()
+    cause = next((name for said, name in _CAUSES if said in words), None)
+    return (*detail, f"gdal:{found.group(1)}", *((f"cause:{cause}",) if cause else ()))
 
 
 def _tool_failure(text: str) -> str:

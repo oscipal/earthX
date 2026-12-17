@@ -353,6 +353,18 @@ def test_two_groups_of_lines_away_from_the_centre_and_the_corners_pass_the_check
 
 
 @needs_tools
+def test_features_without_a_geometry_end_at_the_flatgeobuf_with_their_cause(tmp_path: Path) -> None:
+    # The probe of 17.12.2026: `step:convert tool:ogr2ogr exit:1 gdal:1`; FlatGeobuf takes no feature without one.
+    page = (FIXTURES / "page.gml").read_text(encoding="utf-8")
+    page = page[:page.index("<bsp:geom>")] + page[page.index("</bsp:geom>") + len("</bsp:geom>"):]
+    session = _Pages({"0": page.encode()}, _hits(2))
+    with pytest.raises(ImportFailed) as failed:
+        run_import(_job(tmp_path), fetch=_no_file, pages=lambda url: session)
+    assert failed.value.code == "tool_failed"
+    assert failed.value.detail == ("step:convert", "tool:ogr2ogr", "exit:1", "gdal:1", "cause:null-geometry")
+
+
+@needs_tools
 def test_lines_of_no_length_leave_no_tile_and_fail_the_check_as_empty(tmp_path: Path) -> None:
     # The probe of 17.12.2026 (one service: lines read, no tile): `tippecanoe` drops a line whose points are one.
     page = (FIXTURES / "page-curve.gml").read_text(encoding="utf-8")

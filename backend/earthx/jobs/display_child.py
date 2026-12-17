@@ -23,7 +23,7 @@ __all__ = ["run_child"]
 
 LOGGER = logging.getLogger(__name__)
 #: The details of a failure that the log names field by field: where a tool failed (A4b, probe of 17.12.2026).
-_LOGGED = ("step", "tool", "exit", "gdal")
+_LOGGED = ("step", "tool", "exit", "gdal", "cause")
 
 
 def _run(workdir: Path, conn: Any) -> None:
