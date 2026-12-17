@@ -1,6 +1,6 @@
 # M6-26 — Aufträge des `worker` und Kachelroute an `hosts.yaml` und Takt je Adresse
 
-**Stand:** 17.12.2026, **Fassung 1: Plan mit Fragen**, kein Code. **Aufgabe:** M6-26 (= QS-2), Auftrag Otto vom 17.12.2026. **Stufe B**, höchstens zwei Bau-PRs auf `claude/`-Branches; dieser Draft-PR ist nur der Plan ([#PR](https://github.com/oscipal/earthX/pull/PR)).
+**Stand:** 17.12.2026, **Fassung 1: Plan mit Fragen**, kein Code. **Aufgabe:** M6-26 (= QS-2), Auftrag Otto vom 17.12.2026. **Stufe B**, höchstens zwei Bau-PRs auf `claude/`-Branches; dieser Draft-PR ist nur der Plan ([#567](https://github.com/oscipal/earthX/pull/567)).
 
 **Bau erst nach dem Merge von M6-30 PR 2** (V3, V4, V5): Beide ändern den Weg zum Koordinator (`catalog/source_hosts.py`, Migrationen 053/054, `source_guard.yaml`) und `gateway`. Bis dahin bleibt es bei diesem Plan; die Antworten auf §7 kann Otto vorher geben.
 
@@ -178,7 +178,7 @@ Laufen lasse ich die Tests der geänderten Module: `backend/tests/earthx/gateway
 Aufruf (Nummer dieses PR):
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr PR -Name m6-26-auftraege
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 567 -Name m6-26-auftraege
 ```
 
 <!-- local-check:m6-26-auftraege -->
@@ -354,6 +354,6 @@ Nur Doku geändert; nacheinander:
 | SQL des Blocks `m6-26-auftraege` gegen eine Wegwerf-Datenbank im Postgres der Sitzung mit nachgebauten Tabellen `earthx_run`/`earthx_recipe` und drei erfundenen Läufen (zwei Hosts in einem Lauf, Port in der Adresse, ein Lauf ohne Start) | drei Zeilen wie erwartet; Lauf ohne Start fehlt, `:443` abgeschnitten; Datenbank danach gelöscht |
 | Auswertung des Blocks gegen diese CSV, mit `hosts.yaml` des Repos statt des Images | Exit 0; Abstand 1 s für `data.geo.admin.ch`, 0 für S3; kein AOI, keine Kennung in der Ausgabe |
 | `ruff check --select F,E9` über die Auswertung | ohne Befund |
-| `pytest backend/tests/test_plans_layout.py backend/tests/test_decision_log_format.py backend/tests/test_local_check_script.py` | siehe PR-Text |
+| `pytest backend/tests/test_plans_layout.py backend/tests/test_decision_log_format.py backend/tests/test_local_check_script.py` | 111 passed |
 
 Kein Code geändert: kein `ruff check backend`, keine Importregeln, keine Modultests. Docker und PowerShell 5.1 gibt es in der Sitzung nicht; der Block läuft erst bei Otto.
