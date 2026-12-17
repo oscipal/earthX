@@ -45,7 +45,7 @@ def _constraints(conn: psycopg.Connection, table: str) -> dict[str, str]:
 def test_the_art_of_a_block_follows_its_kind_and_cannot_be_written(conn: psycopg.Connection) -> None:
     entry(conn, "e-a")
     for kind in ("map_wms", "map_wmts", "map_ogcapi"):
-        conn.execute("DELETE FROM public.earthx_listed_display")
+        conn.execute("DELETE FROM public.earthx_listed_display WHERE dataset_id = 'e-a'")
         block(conn, "e-a", kind=kind)
         assert conn.execute("SELECT art FROM public.earthx_listed_display").fetchone() == ("map",)
     with pytest.raises(psycopg.errors.GeneratedAlways), conn.transaction():
@@ -115,10 +115,18 @@ def test_the_look_of_a_raster_hangs_on_the_raster_block_with_its_art(conn: psyco
     with pytest.raises(psycopg.errors.CheckViolation), conn.transaction():
         conn.execute("UPDATE public.earthx_display_raster SET art = 'map'")
     block(conn, "e-a", kind="map_wms")
-    conn.execute("DELETE FROM public.earthx_listed_display WHERE art = 'map'")
+    conn.execute("DELETE FROM public.earthx_listed_display WHERE dataset_id = 'e-a' AND art = 'map'")
     assert conn.execute("SELECT count(*) FROM public.earthx_display_raster").fetchone() == (1,)
-    conn.execute("DELETE FROM public.earthx_listed_display WHERE art = 'raster'")
+    conn.execute("DELETE FROM public.earthx_listed_display WHERE dataset_id = 'e-a' AND art = 'raster'")
     assert conn.execute("SELECT count(*) FROM public.earthx_display_raster").fetchone() == (0,)
+
+
+@pytest.mark.parametrize("kind", ["map_wms", "vector"])
+def test_a_look_for_an_entry_without_a_raster_block_is_refused(conn: psycopg.Connection, kind: str) -> None:
+    entry(conn, "e-a")
+    block(conn, "e-a", kind=kind, bounds=BAVARIA)
+    with pytest.raises(psycopg.errors.ForeignKeyViolation), conn.transaction():
+        conn.execute(_LOOK, ("e-a",))
 
 
 def test_a_block_is_checked_with_the_profile_of_its_own_art_not_the_one_a_check_of_another_art_names(
@@ -150,6 +158,7 @@ def _entries_for_the_way_back(conn: psycopg.Connection) -> None:
     # two visible blocks that are not a WMS: raster comes before vector
     block(conn, "e-data", kind="vector", bounds=BAVARIA)
     block(conn, "e-data", kind="raster", bounds=BAVARIA)
+    conn.execute(_LOOK, ("e-data",))  # the look of the raster block that stays
     # the look of a raster block that goes
     block(conn, "e-look", kind="raster", bounds=BAVARIA, state="display_hidden")
     block(conn, "e-look", kind="vector", bounds=BAVARIA)
@@ -189,10 +198,15 @@ def test_the_way_back_keeps_one_block_and_one_check_per_entry_and_the_way_forwar
                       "e-look": ["vector"], "e-checks": ["map"], "e-one": ["vector"]}
     assert checks == {"e-vector": ["vector"], "e-wms": ["map"], "e-hidden": ["map"], "e-data": ["raster"],
                       "e-look": ["vector"], "e-checks": ["map"], "e-one": ["vector"], "e-bare": ["raster"]}
-    assert conn.execute("SELECT count(*) FROM public.earthx_display_raster").fetchone() == (0,), "the look went with its block"
+    assert conn.execute("SELECT dataset_id FROM public.earthx_display_raster").fetchall() == [("e-data",)], (
+        "the look of the block that went is gone, the one of the block that stays is not")
     assert conn.execute("SELECT count(*) FROM information_schema.columns WHERE table_name = 'earthx_display_raster'"
                         " AND column_name = 'art'").fetchone() == (0,)
     assert conn.execute("SELECT 1 FROM public.earthx_migrations WHERE version = '058'").fetchone() is None
+    assert conn.execute("SELECT attnotnull FROM pg_attribute WHERE attrelid = 'public.earthx_listed_display'::regclass"
+                        " AND attname = 'art'").fetchone() == (False,), "as 057 left the generated column"
+    assert "earthx_display_raster_dataset_id_fkey" in _constraints(conn, "earthx_display_raster")
+    assert "earthx_display_raster_block_fkey" not in _constraints(conn, "earthx_display_raster")
     # the keys of 057 stand again: one block and one check per entry, the trigger fills the art
     with pytest.raises(psycopg.errors.UniqueViolation), conn.transaction():
         block(conn, "e-one", kind="map_wms")
@@ -200,6 +214,7 @@ def test_the_way_back_keeps_one_block_and_one_check_per_entry_and_the_way_forwar
 
     assert apply_migrations(conn) == ("058",)
     assert _kept(conn) == (blocks, checks), "nothing else changes on the way forward"
+    assert conn.execute("SELECT art FROM public.earthx_display_raster").fetchall() == [("raster",)]
     block(conn, "e-one", kind="map_wms")
     assert conn.execute("SELECT count(*) FROM public.earthx_listed_display WHERE dataset_id = 'e-one'").fetchone() == (2,)
 

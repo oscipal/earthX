@@ -6,7 +6,8 @@
 --     the arts `map`, `raster`, `table`, `vector`;
 --   * the check that stays is the one of that block, else (an entry without a block) the latest.
 -- The next harvest builds the second block again; its files in the object store expire after 30 days. A look of the raster
--- block goes with its block. Run by hand in one transaction, e.g. `psql -1 -f`; the runner never reads this folder.
+-- block goes with its block. The images go back to the state of A23 first: the code of A23b has no branch for the single
+-- key and would fail on a second block. Run by hand in one transaction, e.g. `psql -1 -f`; the runner never reads this folder.
 DELETE FROM public.earthx_listed_display d USING (
     SELECT dataset_id, art, row_number() OVER (
         PARTITION BY dataset_id
@@ -31,6 +32,7 @@ ALTER TABLE public.earthx_display_raster DROP COLUMN art;
 
 ALTER TABLE public.earthx_listed_display DROP CONSTRAINT earthx_listed_display_pkey;
 ALTER TABLE public.earthx_listed_display ADD PRIMARY KEY (dataset_id);
+ALTER TABLE public.earthx_listed_display ALTER COLUMN art DROP NOT NULL;
 ALTER TABLE public.earthx_listed_display
     ADD CONSTRAINT earthx_listed_display_dataset_art_key UNIQUE (dataset_id, art);
 
