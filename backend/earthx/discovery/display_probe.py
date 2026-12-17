@@ -29,6 +29,7 @@ from earthx.discovery.feature_capabilities import (
     MAX_FEATURES,
     FeatureService,
     estimated_pages,
+    first_page_kind,
     oapif_start,
     read_hits,
     read_oapif,
@@ -343,7 +344,8 @@ async def probe_vector_service(resource: Mapping[str, Any], profile: DisplayProf
     ``numberMatched``. A block of kind ``vector`` whose ``endpoint`` is the address the import pages through, waiting for
     its import; or a note: ``capabilities_http``, ``too_large``, the codes of the reader, ``too_many`` above
     :data:`~earthx.discovery.feature_capabilities.MAX_FEATURES` (F5), ``paging_missing`` for a service without pages
-    whose features may not fit one, ``http_<status>`` for a first page that is no ``200``. 2 or 3 requests."""
+    whose features may not fit one, ``http_<status>`` for a first page that is no ``200``, ``format_error`` for one
+    that is no collection of features. 2 or 3 requests."""
     href = str(resource.get("href") or "").strip()
     title = resource.get("title") if isinstance(resource.get("title"), str) else None
     oapif = service_kind(href, format_token(resource.get("format"))) == "oapif"
@@ -365,6 +367,9 @@ async def probe_vector_service(resource: Mapping[str, Any], profile: DisplayProf
     first = await fetch(found.first, first=profile.max_bytes, accept=JSON_ACCEPT if oapif else _ANY)
     if first.status != 200:
         return Note(f"http_{first.status}")
+    if (kind := first_page_kind(first.body)) is not None:
+        # An exception with 200, or HTML for JSON: every import would end as this (A4b review).
+        return Note("format_error", (kind,))
     if oapif:
         matched = read_oapif_matched(first.body)
         if (note := _beyond(found, matched)) is not None:

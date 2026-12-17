@@ -53,6 +53,7 @@ __all__ = [
     "VERSION_PAGE",
     "FeatureService",
     "estimated_pages",
+    "first_page_kind",
     "oapif_start",
     "read_hits",
     "read_oapif",
@@ -162,7 +163,9 @@ def _chosen(names: Sequence[tuple[str, str | None]], wanted: str | None, title: 
         exact = [i for i, (name, _) in enumerate(names) if name == wanted]
         local = [i for i, (name, _) in enumerate(names) if name.split(":")[-1] == wanted.split(":")[-1]]
         found = exact or local
-        return found[0] if len(found) == 1 else Refusal("type_missing")
+        if len(found) > 1:
+            return Refusal("type_ambiguous", ("address_many", _size(len(names))))
+        return found[0] if found else Refusal("type_missing")
     if len(names) == 1:
         return 0
     key = _key(title)
@@ -362,7 +365,9 @@ def read_oapif(body: bytes, href: str, form: str, title: str | None = None) -> F
     if (why := _endpoint(items, href)) is not None:
         return Refusal(why)
     items_base, keep = split_query(items)
-    keep = [(key, value) for key, value in keep if key.lower() not in ("limit", "offset", "f")]
+    # `f` stays where it asks for JSON (some servers answer HTML without it, whatever `Accept` says), else it goes.
+    keep = [(key, value) for key, value in keep if key.lower() not in ("limit", "offset")
+            and (key.lower() != "f" or unquote_value(value).strip().lower() in ("json", "geojson"))]
     pages = with_query(items_base, keep, {"limit": str(PAGE_DEFAULT)})
     first = with_query(items_base, keep, {"limit": str(VERSION_PAGE)})
     if any(_unsafe(url) is not None for url in (pages, first)):
@@ -372,8 +377,38 @@ def read_oapif(body: bytes, href: str, form: str, title: str | None = None) -> F
                           json.dumps(described, sort_keys=True, default=str))
 
 
+_ROOT = re.compile(rb"<(?![?!])(?:[A-Za-z_][\w.\-]*:)?([A-Za-z_][\w.\-]*)")
+
+
+def first_page_kind(body: bytes) -> str | None:
+    """``None`` for the start of a collection of features (GeoJSON ``FeatureCollection`` or a GML root of that name),
+    else the detail of ``format_error`` as the import names it: ``head:exception`` for an exception of the service,
+    ``head:html``, ``head:xml`` or ``head:other``. ``body`` may be only the start of the page."""
+    head = body[:4096].lstrip(b"\xef\xbb\xbf \t\r\n")
+    if head[:1] == b"{":
+        return None if b'"FeatureCollection"' in body else "head:other"
+    if head[:1] != b"<":
+        return "head:other"
+    if head[:15].lower().startswith((b"<!doctype html", b"<html")):
+        return "head:html"
+    root = _ROOT.search(head)
+    name = root.group(1).decode("ascii", "replace") if root else ""
+    if name == "FeatureCollection":
+        return None
+    return "head:exception" if "Exception" in name else "head:xml"
+
+
 def read_oapif_matched(body: bytes) -> int | None:
-    """``numberMatched`` of a page of ``items``, optional in OGC 17-069r4 (§7.15.8); ``None`` without it. Read from the
-    bytes, not parsed: the probe reads only the start of a large page."""
-    found = re.search(rb'"numberMatched"\s*:\s*(\d{1,12})\b', body)
+    """``numberMatched`` of a page of ``items``, optional in OGC 17-069r4 (§7.15.8); ``None`` without it. Of the whole
+    page where it parses; the start of a large page (the probe reads at most its bytes) only up to its features, so that
+    a property of a feature of that name is never taken."""
+    try:
+        document = json.loads(body)
+    except (ValueError, UnicodeDecodeError, RecursionError):
+        document = None
+    if isinstance(document, dict):
+        value = document.get("numberMatched")
+        return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
+    start = body.split(b'"features"', 1)[0]
+    found = re.search(rb'"numberMatched"\s*:\s*(\d{1,12})\b', start)
     return int(found.group(1)) if found else None

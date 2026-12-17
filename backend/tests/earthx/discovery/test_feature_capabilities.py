@@ -23,6 +23,7 @@ from earthx.discovery.feature_capabilities import (
     UNKNOWN_PAGES,
     FeatureService,
     estimated_pages,
+    first_page_kind,
     oapif_start,
     read_hits,
     read_oapif,
@@ -228,8 +229,8 @@ def test_the_list_keeps_only_collections_of_features_and_pages_through_the_geojs
     found = read_oapif(COLLECTIONS.encode("utf-8"), OAPIF, "list")
     assert isinstance(found, FeatureService), found
     assert (found.service, found.paged, found.page_size, found.hits) == ("oapif", True, 1000, None)
-    assert found.pages == "https://example.org/ogc/collections/seen/items?limit=1000"
-    assert found.first == "https://example.org/ogc/collections/seen/items?limit=100"
+    assert found.pages == "https://example.org/ogc/collections/seen/items?f=json&limit=1000"
+    assert found.first == "https://example.org/ogc/collections/seen/items?f=json&limit=100"
     assert found.bounds is not None and found.bounds[3] == pytest.approx(50.6)
     assert "links" not in json.loads(found.description)
 
@@ -357,3 +358,50 @@ def test_ogc_api_features_above_the_limit_is_too_many() -> None:
                "items": Answer(200, "application/geo+json", many)}
     found, _ = _probe(OAPIF, answers, format_="OGCAPIFEATURES")
     assert isinstance(found, Note) and found.reason == "too_many"
+
+
+# --- Review of A4b PR 1 ----------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(("body", "kind"), [
+    (b'{"type": "FeatureCollection", "features": []}', None),
+    (PAGE_GML, None),
+    (b'\xef\xbb\xbf  <?xml version="1.0"?><!-- x --><wfs:FeatureCollection/>', None),
+    ((FIXTURES / "exception.xml").read_bytes(), "head:exception"),
+    (b"<!DOCTYPE html><html><body>Login</body></html>", "head:html"),
+    (b"<rss/>", "head:xml"),
+    (b'{"type": "Feature"}', "head:other"),
+    (b"PK\x03\x04", "head:other"),
+])
+def test_the_first_page_is_a_collection_of_features_or_named_by_its_start(body: bytes, kind: str | None) -> None:
+    assert first_page_kind(body) == kind
+
+
+def test_a_first_page_that_is_no_collection_is_a_note_and_no_draft() -> None:
+    exception = (FIXTURES / "exception.xml").read_bytes()
+    found, _ = _probe(HREF, {**WFS_ANSWERS, "GetFeature": Answer(200, "text/xml", exception)})
+    assert isinstance(found, Note) and (found.reason, found.detail) == ("format_error", ("head:exception",))
+
+
+def test_one_type_name_that_fits_two_prefixes_is_ambiguous() -> None:
+    twice = WFS_20.replace("<wfs:Name>bsp:pegel</wfs:Name>", "<wfs:Name>alt:schutzgebiete</wfs:Name>")
+    refused = _wfs(twice, href="https://example.org/wfs?TYPENAME=schutzgebiete")
+    assert isinstance(refused, Refusal) and refused == "type_ambiguous"
+
+
+def test_an_f_that_asks_for_json_stays_and_any_other_goes() -> None:
+    for value, kept in (("json", True), ("geojson", True), ("html", False)):
+        collection = {"id": "seen", "links": [
+            {"rel": "items", "href": f"https://example.org/ogc/collections/seen/items?f={value}"}]}
+        found = read_oapif(json.dumps(collection).encode(), "https://example.org/ogc/collections/seen", "collection")
+        assert isinstance(found, FeatureService)
+        assert (f"f={value}" in found.pages) is kept
+
+
+def test_a_property_named_like_the_number_is_never_the_number() -> None:
+    page = {"type": "FeatureCollection", "features": [{"type": "Feature", "properties": {"numberMatched": 900000}}],
+            "numberReturned": 1}
+    assert read_oapif_matched(json.dumps(page).encode()) is None
+    start = json.dumps({**page, "numberMatched": 1}).encode()[:-5]
+    assert read_oapif_matched(start) is None
+    assert read_oapif_matched(b'{"type": "FeatureCollection", "numberMatched": 7, "features": [') == 7
