@@ -21,8 +21,10 @@ migration: the turns of the host are kept in this process, the numbers go to ``b
 
 One build at a time (an advisory lock); a set closes only the row it read (``written_at``), so a set that
 ``catalog-load`` wrote anew meanwhile stays ``pending`` (``changed``), as do the rows of a file the disk has no room
-for (``disk_space``). Exit codes: 0 every set built, 1 a set did not get built (also ``changed`` and ``disk_space``),
-2 tools missing or a trial stand ``boundaries.yaml`` does not name, 3 Postgres, 4 another build is running.
+for (``disk_space``). **After a run without a failed set** the files of every set and stand without a row, i.e. no
+longer in ``boundaries.yaml``, are deleted (plan F19); after a failed set they stay until the next run. Exit codes: 0
+every set built, 1 a set did not get built (also ``changed`` and ``disk_space``) or the store refused the clean-up, 2
+tools missing or a trial stand ``boundaries.yaml`` does not name, 3 Postgres, 4 another build is running.
 
 The output and the log name country, level, stand, codes and numbers, never an address, a hash or a key.
 """
@@ -56,7 +58,7 @@ from earthx.jobs.source_hosts import HostTurns, SourceHosts, TurnKeeper
 from earthx.jobs.worker import spawn_context
 from earthx.logging import configure_logging
 from earthx.objectstore.errors import ObjectStoreError
-from earthx.objectstore.reference import delete_boundaries, upload_boundaries
+from earthx.objectstore.reference import delete_boundaries, stored_boundaries, upload_boundaries
 from earthx.objectstore.results import Store
 
 __all__ = ["PINS_NAME", "TRIAL_NAME", "BoundaryFile", "build_file", "main", "pending_files", "trial"]
@@ -367,6 +369,17 @@ def _build_all(conn: psycopg.Connection, store: Store, importer: DisplayImporter
     return built, failed, skipped
 
 
+def remove_stale(conn: psycopg.Connection, store: Store) -> int:
+    """Delete the files of every set and stand without a row, i.e. no longer in ``boundaries.yaml`` (plan F19); the
+    number deleted. Only after a build without a failed set, under the lock of the build."""
+    rows = {(set_id, stand) for set_id, stand in conn.execute(
+        "SELECT set_id, stand::text FROM public.earthx_boundary_set").fetchall()}
+    stale = sorted(stored_boundaries(store) - rows)
+    for set_id, stand in stale:
+        delete_boundaries(store, set_id, stand)
+    return len(stale)
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _parse_args(sys.argv[1:] if argv is None else argv)
     configure_logging()
@@ -381,6 +394,7 @@ def main(argv: list[str] | None = None) -> int:
             shutil.rmtree(root, ignore_errors=True)
     pins: list[dict[str, str]] = []
     built = failed = skipped = 0
+    removed: int | str | None = None
     try:
         store = Store.from_environ()
         importer = _importer(root, store)
@@ -390,6 +404,11 @@ def main(argv: list[str] | None = None) -> int:
                 return 4
             try:
                 built, failed, skipped = _build_all(conn, store, importer, root, args, pins)
+                if failed == 0:
+                    try:
+                        removed = remove_stale(conn, store)
+                    except ObjectStoreError as error:
+                        removed = type(error).__name__
             finally:
                 # Closing the connection frees the lock too; a failed unlock must not hide the error of the build.
                 with contextlib.suppress(psycopg.Error):
@@ -404,6 +423,14 @@ def main(argv: list[str] | None = None) -> int:
     if pins:
         print(f"Hash von {len(pins)} Dateien in {PINS_NAME} geschrieben", flush=True)
     print(f"Ergebnis: {built} gebaut, {failed} fehlgeschlagen, {skipped} ohne Hash übersprungen", flush=True)
+    if isinstance(removed, str):
+        print(f"Aufräumen fehlgeschlagen ({removed}): Dateien entfernter Sätze bleiben bis zum nächsten Bau",
+              flush=True)
+        return 1
+    if removed is None:
+        print("Dateien entfernter Sätze bleiben: ein Satz ist fehlgeschlagen", flush=True)
+    elif removed:
+        print(f"Gelöscht: Dateien von Sätzen, die nicht mehr in boundaries.yaml stehen: {removed}", flush=True)
     return 0 if failed == 0 else 1
 
 

@@ -12,6 +12,7 @@ from earthx.objectstore.reference import (
     boundary_prefix,
     delete_boundaries,
     read_boundary_range,
+    stored_boundaries,
     upload_boundaries,
 )
 from earthx.objectstore.results import Store
@@ -83,3 +84,23 @@ def test_delete_takes_one_stand_only(store: Store, tmp_path: Path) -> None:
 def test_a_range_of_no_bytes_is_refused(store: Store, offset: int, length: int) -> None:
     with pytest.raises(ValueError):
         read_boundary_range(store, SET, STAND, offset, length)
+
+
+def test_the_stored_sets_are_those_with_a_file_or_an_open_upload(store: Store, tmp_path: Path) -> None:
+    upload_boundaries(store, SET, STAND, _folder(tmp_path))
+    upload_boundaries(store, "de-state", "1951-12-31", _folder(tmp_path))
+    store.s3._internal.create_multipart_upload(Bucket=store.config.bucket,
+                                               Key=boundary_prefix("de-municipality", STAND) + "tiles.pmtiles")
+    assert stored_boundaries(store) == {(SET, STAND), ("de-state", "1951-12-31"), ("de-municipality", STAND)}
+
+
+@pytest.mark.parametrize(
+    "key",
+    ["reference/boundaries/readme.txt", "reference/boundaries/DE-district/1950-12-31/tiles.pmtiles",
+     "reference/boundaries/de-district/1950-12-32/tiles.pmtiles", "reference/boundaries/de-district/x/1/tiles.pmtiles",
+     "reference/other/de-district/1950-12-31/tiles.pmtiles"],
+)
+def test_a_key_of_another_shape_is_no_stored_set(store: Store, tmp_path: Path, key: str) -> None:
+    """What the build did not write is never found, so never deleted by its clean-up (F19)."""
+    store.s3.put_object(key, _folder(tmp_path).joinpath("keys.json").open("rb"), "application/octet-stream")
+    assert stored_boundaries(store) == set()

@@ -4,7 +4,8 @@ One set and stand (``de-district``, ``2025-12-31``) leaves two files at ``refere
 ``tiles.pmtiles`` (the areas, read by range by the tile route) and ``keys.json`` (key, name, area, extent and label
 point per area). The platform needs them itself and they do not change, so they have **no term**: no ``checked-at``,
 and no bucket rule covers ``reference/``. A build of the same stand again (a corrected file) deletes the old files
-first; a new stand is a new prefix.
+first; a new stand is a new prefix. A set and stand no longer in ``boundaries.yaml`` is deleted by the build after a
+run without a failed set (plan F19), found by :func:`stored_boundaries`.
 """
 
 from __future__ import annotations
@@ -25,6 +26,7 @@ __all__ = [
     "boundary_prefix",
     "delete_boundaries",
     "read_boundary_range",
+    "stored_boundaries",
     "upload_boundaries",
 ]
 
@@ -68,3 +70,21 @@ def delete_boundaries(store: Store, set_id: str, stand: str) -> None:
     for key, upload_id in store.s3.list_multipart_uploads(prefix):
         with contextlib.suppress(ResultNotFound):
             store.s3.abort_multipart_upload(key, upload_id)
+
+
+def stored_boundaries(store: Store) -> set[tuple[str, str]]:
+    """Every set and stand with a file or an open upload under :data:`BOUNDARY_PREFIX`; a key of another shape is no
+    set of the build and is left out (and so never deleted)."""
+    found: set[tuple[str, str]] = set()
+    keys = [*store.s3.list_keys(BOUNDARY_PREFIX), *(key for key, _ in store.s3.list_multipart_uploads(BOUNDARY_PREFIX))]
+    for key in keys:
+        parts = key[len(BOUNDARY_PREFIX):].split("/")
+        if len(parts) != 3:
+            continue
+        set_id, stand, _ = parts
+        try:
+            boundary_prefix(set_id, stand)
+        except ValueError:
+            continue
+        found.add((set_id, stand))
+    return found

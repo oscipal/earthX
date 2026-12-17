@@ -24,7 +24,7 @@ from earthx.jobs import boundaries
 from earthx.jobs.display_import import Failed
 from earthx.jobs.source_hosts import HostTurns
 from earthx.objectstore.errors import StoreUnavailable
-from earthx.objectstore.reference import boundary_prefix
+from earthx.objectstore.reference import boundary_prefix, upload_boundaries
 from earthx.objectstore.results import Store
 from earthx.processing import boundary_import
 from tests.earthx.objectstore import conftest as objectstore_fixtures
@@ -351,6 +351,55 @@ def test_a_failed_set_makes_the_command_fail(command: _Child, tmp_path: Path,
     assert boundaries.main(["--pin", "--out", str(tmp_path)]) == 1
     assert "  DE state 1950-12-31: failed hash_mismatch" in capsys.readouterr().out
     assert not (tmp_path / boundaries.PINS_NAME).exists()
+
+
+def _leave(store: Store, tmp_path: Path, set_id: str, stand: str) -> None:
+    """Files of an earlier build in the store."""
+    folder = tmp_path / f"earlier-{set_id}-{stand}"
+    folder.mkdir()
+    (folder / "tiles.pmtiles").write_bytes(b"PMTiles-earlier")
+    (folder / boundaries.KEYS_NAME).write_text("[]", encoding="utf-8")
+    upload_boundaries(store, set_id, stand, folder)
+
+
+def test_after_a_build_without_failure_the_files_of_removed_sets_go(command: _Child, store: Store, tmp_path: Path,
+                                                                     capsys: pytest.CaptureFixture[str]) -> None:
+    """F19: a stand no longer in ``boundaries.yaml`` (no row) loses its files; a set with a row keeps them."""
+    _leave(store, tmp_path, "de-district", "1949-12-31")
+    _leave(store, tmp_path, "de-municipality", STAND)
+    assert boundaries.main(["--pin", "--out", str(tmp_path)]) == 0
+    assert "Gelöscht: Dateien von Sätzen, die nicht mehr in boundaries.yaml stehen: 2" in capsys.readouterr().out
+    assert _stored(store) == sorted(boundary_prefix(set_id, STAND) + name for set_id in ("de-district", "de-state")
+                                    for name in ("tiles.pmtiles", boundaries.KEYS_NAME))
+
+
+def test_a_run_with_nothing_to_remove_says_nothing_of_it(command: _Child, tmp_path: Path,
+                                                        capsys: pytest.CaptureFixture[str]) -> None:
+    assert boundaries.main(["--pin", "--out", str(tmp_path)]) == 0
+    assert "Gelöscht" not in capsys.readouterr().out
+
+
+def test_after_a_failed_set_the_files_of_removed_sets_stay(command: _Child, store: Store, tmp_path: Path,
+                                                           capsys: pytest.CaptureFixture[str]) -> None:
+    _leave(store, tmp_path, "de-district", "1949-12-31")
+    command.failed = "hash_mismatch"
+    assert boundaries.main(["--pin", "--out", str(tmp_path)]) == 1
+    assert "Dateien entfernter Sätze bleiben: ein Satz ist fehlgeschlagen" in capsys.readouterr().out
+    assert _stored(store) == sorted(boundary_prefix("de-district", "1949-12-31") + name
+                                    for name in ("tiles.pmtiles", boundaries.KEYS_NAME))
+
+
+def test_a_clean_up_the_store_refuses_fails_the_command_naming_only_the_class(
+    command: _Child, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def refused(store: Store) -> set:
+        raise StoreUnavailable("listing refused at https://data.example.org/fangwert")
+
+    monkeypatch.setattr(boundaries, "stored_boundaries", refused)
+    assert boundaries.main(["--pin", "--out", str(tmp_path)]) == 1
+    out = capsys.readouterr().out
+    assert "2 gebaut, 0 fehlgeschlagen" in out
+    assert "Aufräumen fehlgeschlagen (StoreUnavailable)" in out and "fangwert" not in out
 
 
 @pytest.mark.parametrize("argv", [["--pin"], ["--pin", "--out", "/nonexistent/folder"], ["--out"], ["build"],
