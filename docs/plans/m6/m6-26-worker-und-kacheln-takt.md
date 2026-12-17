@@ -488,7 +488,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -P
 **Was er tut:**
 
 - Liest die Zeilen des laufenden `worker` der letzten 24 Stunden aus `docker compose logs`: `run ended`, `source turns`, `source host paused`, `source guard tripped`.
-- Liest aus der lokalen Datenbank für diese Läufe Grenze (`max_seconds`) und Zahl der Dateien (`resolved` im Rezept).
+- Liest aus der lokalen Datenbank für diese Läufe Grenze (`max_seconds`) und Zahl der Dateien (`resolved` im Rezept, `earthx_recipe.body` über `recipe_id`, wie `m6-26-auftraege`).
 - Gibt je Lauf aus: Ende, Laufzeit nach der Uhr des `worker`, Grenze, Dateien, und je Host Takte, Anfragen und gewartete Sekunden; dazu Anfragen je Takt und den Anteil der Wartezeit an der Laufzeit. Hostnamen und Zahlen; keine Kennung eines Laufs (er heißt „Lauf 1“), kein AOI, keine Adresse, keine Datei. Liest nur.
 
 <!-- local-check:m6-26-takte -->
@@ -531,7 +531,7 @@ foreach ($key in @($ended.Keys | Sort-Object)) {
     $n = $n + 1
     $e = $ended[$key]
     $run = [long]([string]$e.run)
-    $sql = "SELECT max_seconds, (SELECT count(*) FROM jsonb_array_elements(recipe->'inputs') i, jsonb_array_elements(i->'resolved') r) FROM public.earthx_run WHERE run_id = $run;"
+    $sql = "SELECT r.max_seconds, (SELECT count(*) FROM jsonb_array_elements(CASE jsonb_typeof(rc.body->'inputs') WHEN 'array' THEN rc.body->'inputs' ELSE '[]'::jsonb END) i, jsonb_array_elements(CASE jsonb_typeof(i->'resolved') WHEN 'array' THEN i->'resolved' ELSE '[]'::jsonb END) e) FROM public.earthx_run r JOIN public.earthx_recipe rc USING (recipe_id) WHERE r.run_id = $run;"
     $row = $sql | docker compose exec -T postgres sh -c 'psql -X -q -t -A -F , -P footer=off -v ON_ERROR_STOP=1 -U $POSTGRES_USER -d $POSTGRES_DB'
     $code = $LASTEXITCODE
     if ($code -ne 0) { throw "psql endete mit Exit-Code $code" }
