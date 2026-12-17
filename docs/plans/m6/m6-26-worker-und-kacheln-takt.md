@@ -1,6 +1,6 @@
 # M6-26 — Aufträge des `worker` und Kachelroute an `hosts.yaml` und Takt je Adresse
 
-**Stand:** 17.12.2026, **Fassung 4:** Antworten Otto F9 = 1 vorläufig und F10 = eigene Aufgabe M6-36 (§7a); Reihenfolge neu (§4). **Fassung 3:** Ergebnis von Ottos Prüflauf `m6-26-auftraege` (§3b) und Befund zum Lauf mit 13 192 s bei einer Grenze von 600 s (§3c), dazu Prüfblock `m6-26-langlaeufer` (§6b) und Frage F10 (offen). Fassung 2: Antworten Otto F1–F8 = 1 (§7a), §3a (Herkunft der Werte in `hosts.yaml`), Frage F9 (offen). Fassung 1 war der Plan mit F1–F8. Weiter kein Code. **Aufgabe:** M6-26 (= QS-2), Auftrag Otto vom 17.12.2026. **Stufe B**, höchstens zwei Bau-PRs auf `claude/`-Branches; dieser Draft-PR ist nur der Plan ([#567](https://github.com/oscipal/earthX/pull/567)).
+**Stand:** 17.12.2026, **Fassung 5:** PR 1 gebaut ([#571](https://github.com/oscipal/earthX/pull/571)), Prüfblock `m6-26-takte` für danach (§6c). **Fassung 4:** Antworten Otto F9 = 1 vorläufig und F10 = eigene Aufgabe M6-36 (§7a); Reihenfolge neu (§4). **Fassung 3:** Ergebnis von Ottos Prüflauf `m6-26-auftraege` (§3b) und Befund zum Lauf mit 13 192 s bei einer Grenze von 600 s (§3c), dazu Prüfblock `m6-26-langlaeufer` (§6b) und Frage F10 (offen). Fassung 2: Antworten Otto F1–F8 = 1 (§7a), §3a (Herkunft der Werte in `hosts.yaml`), Frage F9 (offen). Fassung 1 war der Plan mit F1–F8. Weiter kein Code. **Aufgabe:** M6-26 (= QS-2), Auftrag Otto vom 17.12.2026. **Stufe B**, höchstens zwei Bau-PRs auf `claude/`-Branches; dieser Draft-PR ist nur der Plan ([#567](https://github.com/oscipal/earthX/pull/567)).
 
 **Bau von PR 1 erst, wenn M6-30 PR 2 ([#566](https://github.com/oscipal/earthX/pull/566)) und M6-36 gemergt sind; Otto meldet sich** (Fassung 4). M6-30 PR 2 (V3, V4, V5) ändert wie PR 1 den Weg zum Koordinator (`catalog/source_hosts.py`, Migrationen 053/054, `source_guard.yaml`) und `gateway`; #566 ist am 17.12.2026 gemergt. M6-36 (aus F10, §3c) ändert wie PR 1 `jobs/worker.py` und `jobs/child.py`. Bis dahin bleibt es bei diesem Plan.
 
@@ -474,6 +474,92 @@ $text | ForEach-Object { Write-Host $_ }
 <!-- /local-check -->
 
 Erwartet: `langlaeufer.txt` mit einem Absatz je Lauf, Exit-Code 0. Zeiten in UTC. Die Kennung des Laufs bleibt im Block. Das Systemprotokoll von Windows lesen geht ohne Adminrechte. Sind die Zeilen des `worker` weg, weil der Container seither neu angelegt wurde, sagen die Ereignisse von Windows allein noch, ob der Rechner in dieser Zeit ruhte.
+
+## 6c. Prüflauf für Otto nach PR 1: `m6-26-takte`
+
+**Wozu:** die Startwerte der Schätzung (§2.4: 2 Anfragen je Datei, 1 je Block) mit echten Zahlen vergleichen und sehen, wie lange Läufe auf Takte warten. Läuft nach PR 1 ([#571](https://github.com/oscipal/earthX/pull/571)), mit einem `worker` vom Branch von #571.
+
+**Vorher, von Hand und außerhalb des Blocks:** den `worker` vom Branch von PR 1 bauen und starten, dann im Frontend ein oder zwei Ausschnitte rechnen, am besten einer auf Sentinel-2 und einer auf swissALTI3D oder dem DGM des BEV. Der Block selbst startet nichts und ruft keine Quelle ab.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 567 -Name m6-26-takte
+```
+
+**Was er tut:**
+
+- Liest die Zeilen des laufenden `worker` der letzten 24 Stunden aus `docker compose logs`: `run ended`, `source turns`, `source host paused`, `source guard tripped`.
+- Liest aus der lokalen Datenbank für diese Läufe Grenze (`max_seconds`) und Zahl der Dateien (`resolved` im Rezept).
+- Gibt je Lauf aus: Ende, Laufzeit nach der Uhr des `worker`, Grenze, Dateien, und je Host Takte, Anfragen und gewartete Sekunden; dazu Anfragen je Takt und den Anteil der Wartezeit an der Laufzeit. Hostnamen und Zahlen; keine Kennung eines Laufs (er heißt „Lauf 1“), kein AOI, keine Adresse, keine Datei. Liest nur.
+
+<!-- local-check:m6-26-takte -->
+```powershell
+# M6-26 §2.4, §2.7: Takte, Anfragen und Wartezeit der Laeufe der letzten 24 Stunden. Liest nur.
+$ErrorActionPreference = 'Continue'
+$utf8 = New-Object System.Text.UTF8Encoding $false
+$file = Join-Path $out 'takte.txt'
+Remove-Item -LiteralPath $file -ErrorAction SilentlyContinue
+Write-Host 'Lese die Zeilen des worker der letzten 24 Stunden ...'
+$log = docker compose logs --no-color --no-log-prefix --since 24h worker 2>$null
+$code = $LASTEXITCODE
+if ($code -ne 0) { throw "docker compose logs endete mit Exit-Code $code" }
+$ended = @{}
+$turns = @{}
+$events = New-Object System.Collections.Generic.List[string]
+foreach ($line in @($log)) {
+    $j = $null
+    try { $j = ConvertFrom-Json -InputObject ([string]$line) } catch { continue }
+    if ($null -eq $j -or $null -eq $j.message) { continue }
+    $msg = [string]$j.message
+    if ($msg -eq 'run ended' -and $null -ne $j.run) {
+        $ended[[string]$j.run + '-' + [string]$j.attempt] = $j
+    } elseif ($msg -eq 'source turns' -and $null -ne $j.run) {
+        $key = [string]$j.run + '-' + [string]$j.attempt
+        if (-not $turns.ContainsKey($key)) { $turns[$key] = New-Object System.Collections.Generic.List[object] }
+        $turns[$key].Add($j)
+    } elseif ($msg -eq 'source host paused' -or $msg -eq 'source guard tripped') {
+        $parts = @($j.timestamp, $msg)
+        foreach ($k in @('host', 'pause_s', 'guard_failed', 'guard_window_s', 'guard_pause_s')) {
+            if ($null -ne $j.$k) { $parts += ($k + '=' + $j.$k) }
+        }
+        $events.Add('  ' + ($parts -join ' | '))
+    }
+}
+$text = New-Object System.Collections.Generic.List[string]
+if ($ended.Count -eq 0) { $text.Add('Kein Lauf in den letzten 24 Stunden beendet (worker vom Branch von PR 1 gestartet?)') }
+$n = 0
+foreach ($key in @($ended.Keys | Sort-Object)) {
+    $n = $n + 1
+    $e = $ended[$key]
+    $run = [long]([string]$e.run)
+    $sql = "SELECT max_seconds, (SELECT count(*) FROM jsonb_array_elements(recipe->'inputs') i, jsonb_array_elements(i->'resolved') r) FROM public.earthx_run WHERE run_id = $run;"
+    $row = $sql | docker compose exec -T postgres sh -c 'psql -X -q -t -A -F , -P footer=off -v ON_ERROR_STOP=1 -U $POSTGRES_USER -d $POSTGRES_DB'
+    $code = $LASTEXITCODE
+    if ($code -ne 0) { throw "psql endete mit Exit-Code $code" }
+    $f = ([string]$row).Trim().Split(',')
+    $most = '-'
+    $files = '-'
+    if ($f.Count -eq 2) { $most = $f[0]; $files = $f[1] }
+    $seconds = [double]$e.seconds
+    $text.Add("Lauf ${n}: Versuch $($e.attempt), $($e.outcome), $([math]::Round($seconds)) s nach der Uhr des worker, Grenze $most s, Dateien $files")
+    if (-not $turns.ContainsKey($key)) { $text.Add('  keine Zeile source turns: kein Host mit Zeile in hosts.yaml gelesen, oder worker von vor PR 1'); continue }
+    foreach ($t in $turns[$key]) {
+        $perTurn = '-'
+        if ([int]$t.turns -gt 0) { $perTurn = [math]::Round([double]$t.requests / [double]$t.turns, 1) }
+        $share = '-'
+        if ($seconds -gt 0) { $share = [math]::Round(100 * [double]$t.waited_s / $seconds) }
+        $text.Add("  $($t.host): Takte $($t.turns), Anfragen $($t.requests), je Takt $perTurn, gewartet $($t.waited_s) s ($share % der Laufzeit)")
+    }
+}
+if ($events.Count -gt 0) {
+    $text.Add('Pausen und Schalter in dieser Zeit:')
+    foreach ($line in $events) { $text.Add($line) }
+}
+[System.IO.File]::WriteAllLines($file, [string[]]$text, $utf8)
+$text | ForEach-Object { Write-Host $_ }
+```
+<!-- /local-check -->
+
+Erwartet: `takte.txt` mit einem Absatz je Lauf, Exit-Code 0. Auf Sentinel-2 (S3, kein Abstand) sollte „gewartet“ nahe 0 liegen; auf `data.geo.admin.ch` etwa Takte × 0,25 s, auf `data.bev.gv.at` Takte × 0,5 s, mehr, wenn der Harvest zugleich läuft. „Anfragen je Takt“ deutlich über 1 hieße: Die Startwerte der Schätzung sind zu niedrig, ich stelle sie nach (F3, §8).
 
 ## 7. Fragen an Otto
 
