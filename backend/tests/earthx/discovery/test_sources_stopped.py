@@ -12,9 +12,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Mapping
 from contextlib import asynccontextmanager, nullcontext
+from dataclasses import replace
 from datetime import UTC, date, datetime
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import httpx
@@ -27,7 +30,17 @@ from earthx.catalog.display_tiles import BlockAddress
 from earthx.catalog.hosts import HostLimit
 from earthx.catalog.link_checks import DueLink
 from earthx.catalog.sources import read_sources
-from earthx.discovery import display_check, display_run, health, linkcheck, propose, registers, schedule
+from earthx.discovery import (
+    display_check,
+    display_info,
+    display_raster,
+    display_run,
+    health,
+    linkcheck,
+    propose,
+    registers,
+    schedule,
+)
 from earthx.discovery import harvest as harvest_module
 from earthx.discovery import main as harvester
 from earthx.discovery import raster_trial_probe as trial
@@ -572,6 +585,80 @@ def test_the_head_of_a_vector_file_is_a_note_for_an_error_and_the_stop_comes_thr
     assert {note.reason for note in heads(BROKEN).values()} == {"probe_error"}
     with pytest.raises(SourcesStopped):
         heads(STOP)
+
+
+def test_the_feature_info_of_a_block_is_an_error_code_for_an_error_and_the_stop_comes_through(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    blocks = [replace(_block(), dataset_id=f"src.{n}") for n in range(3)]
+
+    def ask(error: Any) -> Mapping[str, Any]:
+        async def ask_visible(*_: object, **__: object) -> None:
+            raise error()
+
+        monkeypatch.setattr(display_info, "ask_visible", ask_visible)
+        return asyncio.run(display_info.ask_all(blocks, RULES, Failing(error).get, 1000, float("inf"), _Time(), 2))
+
+    assert {step.result for step in ask(BROKEN).values()} == {"info_error"}
+    with pytest.raises(SourcesStopped):
+        ask(STOP)
+
+
+def test_the_head_of_a_raster_file_is_a_note_for_an_error_and_the_stop_comes_through(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    address = BlockAddress(DisplayKind.RASTER, f"https://{HOST}/dem.tif", "v1")
+    blocks = [DueBlock(f"dem{n}", "src", "raster-file", address, (0.0, 0.0, 1.0, 1.0), "display_review")
+              for n in range(3)]
+
+    def heads(error: Any) -> dict[str, Any]:
+        async def head_raster_file(*_: object, **__: object) -> None:
+            raise error()
+
+        monkeypatch.setattr(display_raster, "head_raster_file", head_raster_file)
+        return asyncio.run(display_raster.head_rasters(
+            blocks, {}, Failing(error).get, rules=RULES, deadline=float("inf"), clock=_Time(),
+            crawl_delay=lambda host: 0.0, max_crawl_delay=1.0, parallel=2,
+        ))
+
+    assert {note.reason for note in heads(BROKEN).values()} == {"probe_error"}
+    with pytest.raises(SourcesStopped):
+        heads(STOP)
+
+
+def test_the_raster_trial_command_counts_an_error_as_aborted_and_lets_the_stop_through(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    class Connection:
+        def __enter__(self) -> Connection:
+            return self
+
+        def __exit__(self, *_: object) -> None:
+            return None
+
+        def execute(self, *_: object) -> None:
+            return None
+
+    monkeypatch.setattr(trial, "user_agent_from_env", lambda: None)
+    monkeypatch.setattr(trial, "read_display_rules", lambda: RULES)
+    monkeypatch.setattr(trial, "registry", lambda: SimpleNamespace(host_limits={}))
+    monkeypatch.setattr(trial.psycopg, "connect", lambda *_, **__: Connection())
+    monkeypatch.setattr(trial, "pick_sources", lambda *_: [f"https://{HOST}/dem.tif"])
+    drafts = tmp_path / "drafts.json"
+
+    def run(error: Any) -> int:
+        async def probe_sources(*_: object) -> None:
+            raise error()
+
+        monkeypatch.setattr(trial, "probe_sources", probe_sources)
+        return trial.main(["--want", "1", "--drafts", str(drafts)])
+
+    assert run(BROKEN) == 4
+    assert "Raster-Proben abgebrochen (RuntimeError)" in capsys.readouterr().out
+    with pytest.raises(SourcesStopped):
+        run(STOP)
+    assert "abgebrochen" not in capsys.readouterr().out
+    assert not drafts.exists()
 
 
 @pytest.mark.parametrize("stopped_at", [0, 1, 2])
