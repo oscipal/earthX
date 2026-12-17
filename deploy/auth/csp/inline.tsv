@@ -1,0 +1,172 @@
+# The inline parts of Keycloak's login templates and what the CSP of /auth/ does with each (M6-34,
+# docs/plans/m6/m6-34-csp-auth.md §2, §3). Written by deploy/auth/csp/inventory.py; only the column `decision` and the
+# rows `hash` are edited by hand. Columns, tab-separated:
+#   keycloak <version>                    the release the list was made from (= the tag of `auth` in the compose files)
+#   file <template> <sha256>              every template of the parents of the theme earthx
+#   part <template> <kind> <sha256> <n> <decision> <excerpt>
+#                                         kind: script, handler, javascript-url, style-attribute, style-element;
+#                                         sha256 of the raw text in the template; n occurrences; decision: H<n> (hash in
+#                                         the CSP), O<n> (copy in the theme), shadowed (a template of keycloak.v2 or of
+#                                         the theme earthx of the same name is used instead), rule:<name> or
+#                                         unreachable:<reason>; ? = not decided
+#   hash <id> <sha256-base64> <source> [<text>]
+#                                         source: o1 (the test computes it from the copy of template.ftl), text (from
+#                                         <text>), measured (rendered page, session and probe)
+keycloak	26.8.3
+file	base/login/cli_splash.ftl	e29ece537f8db03da13aea06d661535044dde030df1eb3a597766d917589bb75
+file	base/login/code.ftl	9e4a7dcc5b202e297a33aeb0367a4a482d8c0b0493cbdb38db2f65795d2a1a35
+file	base/login/delete-account-confirm.ftl	40b5516dccf2d4d5509c6749afe154671e0bcb0cd61b442b66e5b3f928399db1
+file	base/login/delete-credential.ftl	64dc4f431793bef3cf9cd9198c7a07d5977821f8e687b36936e17f166550d859
+file	base/login/error.ftl	1a358dc521c16ac678d72de5dfa1a4fa356f2fb0e532cadfffcc6e6caa283bc3
+file	base/login/footer.ftl	3e81a9f78b2c15268b29e1f3a18ada54304c0d46fc7337bf966fdcb30a9b862e
+file	base/login/frontchannel-logout.ftl	e481b22f4146fc08d7321204add921e85b0ac4aa73e7a2d3a2fc0ae7c2e0badb
+file	base/login/idp-review-user-profile.ftl	dfc785552495e8c540f854110a6178bbc50f886b142926345d56c253c03e3649
+file	base/login/info.ftl	77019d077436cdcacf88c67ac809381b6cb0257d1223f2882ad1eef75f4ef457
+file	base/login/link-idp-action.ftl	b91489e487a3a4b0d3483cd458537bae4cfd6458ae6eb630a1be2cf48ddfd2da
+file	base/login/login-config-totp.ftl	8f736353fb77880d9ce959c23b1800705c0ed3f0f2b41230af64cd20d195544e
+file	base/login/login-idp-link-confirm-override.ftl	ca7b7ccc5b4dbdfe559e180a00f003621dd4a3ed03b71b83c6e5b0c186ff5dd8
+file	base/login/login-idp-link-confirm.ftl	37faddcc58a935027fc216755145fc1b475298931bd5682c67e601032903a2c0
+file	base/login/login-idp-link-email.ftl	82336a300f82cc478054b0ed7e3ae7cc766b204ce6d0e4e8de8442e415befc22
+file	base/login/login-oauth-grant.ftl	2b879a1228b542fcdf6949feddbee996b2f609f35d55dc933eeb063612dde746
+file	base/login/login-oauth2-device-verify-user-code.ftl	eb41d148827730a35ec71a6cf6ebffb8fb6e8d7c373bedf004526de14e1b4bb5
+file	base/login/login-otp.ftl	9572f46dbd68e07d17d12cf8bb734286984beddbd2c12d8842347ba103917665
+file	base/login/login-page-expired.ftl	df4e9795782f512c97f67fdaa08cd382f1c300639bbc87a27cab302e08f3078c
+file	base/login/login-passkeys-conditional-authenticate.ftl	9798d87badc67d79dcf3efe946ed9ad07be48478e52db07ae5d38d62a1a8b0e3
+file	base/login/login-password.ftl	865d417cca52f2aca4c0f55e033cee5cd77f4f840a6ecf5a339985d80d255b08
+file	base/login/login-recovery-authn-code-config.ftl	a9c195a2b625b6e0a332cd04089b38d2131c1a6bdfbf49273ba0bf066528127d
+file	base/login/login-recovery-authn-code-input.ftl	7765d7917ff9ae7226df07dc6fa570c34e9e9b3f99b0e544b3a5a096b52fc211
+file	base/login/login-reset-otp.ftl	eb02f07ba7ad4227d7fbc2c0f90331cab6c669c1d398a0df7525bbb6c8b8bd9c
+file	base/login/login-reset-password.ftl	4b5acfb50e1ec58c334f9555a2c9152fcf5a1b3c108c1b8e45b0641049c45028
+file	base/login/login-update-password.ftl	d6055ff9f988e2b0ffced2f110d7ca4e71cbbd050932d15aa3f74a118022c8da
+file	base/login/login-update-profile.ftl	46e2c2993d4e146d387039ff7f8f52c8c1c468ef0315e21b248be367d929fab0
+file	base/login/login-username.ftl	2c36a24520025d78bb0e203ed72d9d6ad04c06fe80985d4c3a7db5d13afebb43
+file	base/login/login-verify-email.ftl	b941040d8adcfdf6aed1ffa3ac16c8833000fd6e85c3ef13c1138cbef91231b8
+file	base/login/login-x509-info.ftl	c50174158a63e07a406b651d2873bcfc7fcc7e8ce47f608fe6c48c0f46f3a269
+file	base/login/login.ftl	8b179d40968e07776b9c9c4b46103f8e3489eaaa249d18be202ddcd3da565e34
+file	base/login/logout-confirm.ftl	9a5f5070691bd7d122afd621693402778c0ec7bf8a79304aa20600c18c4e6f06
+file	base/login/passkeys.ftl	64acd32cc34fa1e4537912f0c54e1730bb8b7b29d04640804c8bf7a6029a2f01
+file	base/login/password-commons.ftl	a4b5813a4127be3a2e502518c0426c4b5e62bbe8a091d7a105192abb6dcbadd6
+file	base/login/register-commons.ftl	4c03c1c20620a0529ba95b738d2cf311c75bd503d94236ed261cd7edef80a9fa
+file	base/login/register.ftl	5128f79743b0205989e1d979464e54ab3b1542ca758c36c101ed71bb6f33362f
+file	base/login/saml-post-form.ftl	e6d2f5d58a25d339d9d7fb6ac8ca853ceb64300793acc974a505987893eb2b13
+file	base/login/select-authenticator.ftl	ec3d0709501eaeca57b13411d818b851098564087db9da2da5facd52fa67b752
+file	base/login/select-organization.ftl	5fcee03d804894682d6b63e57d023650632e5ffc102df50391e0c392f534d636
+file	base/login/template.ftl	ee72898d9d6a20e5c3aebd75540e8b9153e8d0163cf4ed4e468821fb3975100a
+file	base/login/terms.ftl	7c83cfc51a6618cb2657ecc9134cd45c324fa492b9fa744e6aa12af8587ec6cf
+file	base/login/update-email.ftl	e9f6cd4f9d1a7e492867bf237943f38bf692563bd2f62e6de1dc5c99a4f5c31e
+file	base/login/user-profile-commons.ftl	d7c847a12b119f2e43531f08b982972aaa9218c49c8d4b0ab3e0062b9410a573
+file	base/login/webauthn-authenticate.ftl	0b00a7b9f425cdfcfc7f9f08d3061dcf8b0cc6a46e9b95a25b884e7f9735f5d6
+file	base/login/webauthn-error.ftl	c0831c25e9c05ea419a19d77769c3ebce3e65ae784ffcd05fa50b57de473a2ad
+file	base/login/webauthn-register.ftl	cb06db57d5544dd21bacc34c8f61c6c27af23004e5e613e9b9e00ce0baf079f3
+file	keycloak.v2/login/buttons.ftl	a43bf624005005cfd35cd2e9f592dcb666296f49fc94ca7a83d3c4fb871ffc5c
+file	keycloak.v2/login/code.ftl	f859d713935fcd40c7d0155a194a2b2053a0e5cdef1c72649e506ee46ed3bb22
+file	keycloak.v2/login/delete-account-confirm.ftl	6af48f410cce3213ce38af8ee66b46457624b68f0f5f349f6bc268daf3427dba
+file	keycloak.v2/login/delete-credential.ftl	976aad76896c41780533f3f354d1899c41c919606a703150df8b7fbe7cda4443
+file	keycloak.v2/login/divider.ftl	36fe63259e70841eee17be4696ffb90258a91251308fe9b61f224b3e5ccdc462
+file	keycloak.v2/login/field.ftl	0d6afe0979f2398a417f4a2e16aca7c3d98ca039671b692bc6b51c7099cce1de
+file	keycloak.v2/login/footer.ftl	3e81a9f78b2c15268b29e1f3a18ada54304c0d46fc7337bf966fdcb30a9b862e
+file	keycloak.v2/login/link-idp-action.ftl	299c794ce119c9c596a8abd3701fa01b52c167cc82b58a901a10969501a6764f
+file	keycloak.v2/login/login-config-totp.ftl	182a0e44f35be72d5cca2446c275c722f4bd60dc0cb21b08314aa9bd5338be1d
+file	keycloak.v2/login/login-idp-link-confirm.ftl	d855dc9238a6b6240aee26705ab55f4d654c8af999be8dcaadc87605fd36864f
+file	keycloak.v2/login/login-oauth-grant.ftl	855c74189b438c5ae2950aef9a196de92772ffa0871e34ed5b24a64500a5396c
+file	keycloak.v2/login/login-oauth2-device-verify-user-code.ftl	74553a3cf10c5fff3c9d3e4e21ea2e39d22f1704f11154cbcef9344f61ee034a
+file	keycloak.v2/login/login-oid4vp.ftl	b1fbf531e51ac12deab4cc6e68465f61c10d484a146354b66c574be41222067e
+file	keycloak.v2/login/login-otp.ftl	532012d21d929bf6207af8550b44cff6de1e0dd55a4e16a5ff18541e8f15a085
+file	keycloak.v2/login/login-passkeys-conditional-authenticate.ftl	5d6d866c76bc16c12ca6a20c79c9f8242367a39545c93495f0460644543470f2
+file	keycloak.v2/login/login-password.ftl	19c74099e23783f90f601b4720f33ed7ed61c4efe8b46ecee42b6d0a85e16f6b
+file	keycloak.v2/login/login-recovery-authn-code-config.ftl	e6798762c028b72a4ee0fd3a9b46028e3b9e59e0ea62c9286fa6c08392ee439e
+file	keycloak.v2/login/login-recovery-authn-code-input.ftl	5b53dea88679a27c4436bd71e773e21e1721f8c75c86137031d21fe0c5429670
+file	keycloak.v2/login/login-reset-password.ftl	66ef8a11259236a60c16463d7888e29348b1fd6cdc2e3555548c294556324452
+file	keycloak.v2/login/login-update-password.ftl	0cea2ddf59acc4ac36c7d849dc7c1a554466cf0cc6679f18ae08daee28f6258e
+file	keycloak.v2/login/login-update-profile.ftl	bd4cc458b6162f060a6d8a4150d9da43b2424c89fd6f1151aa2837edf081b5ad
+file	keycloak.v2/login/login-username.ftl	10c21ec5a38a48b00e1b75e65daf11a7e18127442f5ec2f6bfb00151a8a91811
+file	keycloak.v2/login/login-verify-email.ftl	990458482c0f7be9478ed61509df69e0853e14c03c5f3d4b39f0af9ad4222528
+file	keycloak.v2/login/login.ftl	c9ec5c28a14aa30f0d6887044f431c2c04cbe1ad7732c1bf4a1c3c89250efe31
+file	keycloak.v2/login/oid4vc-credential-offer.ftl	6ea89bedef7a386bc72bffa5073888b30bb78de2fb9add03201aa65e9c5dc340
+file	keycloak.v2/login/password-commons.ftl	7aa5d6b69b69162426efce57c2a641a562020e45f1bba00df8575def92bca242
+file	keycloak.v2/login/password-validation.ftl	a7a7714a846e89d205f82e0cf1987c998f9e67988879906cb7ff90234db2aef1
+file	keycloak.v2/login/qr-code.ftl	4d87603621dec1147d33937b47e9a7f5954cdfb0f55e1b1b0323be8e8c53d3a1
+file	keycloak.v2/login/register-commons.ftl	bbdc14a314bffa71c0fc1a4a33dde6cb5df43130ffac60ab18a74ff554d6ebb0
+file	keycloak.v2/login/register.ftl	75661cb29cd3139aa7b8bcfed5bad9192cb3a2f4788f88c98777f0888725dc24
+file	keycloak.v2/login/select-authenticator.ftl	3cababacc4afd962255ee44484f0fb988a1832756abee167327fd7eb7ba91cc3
+file	keycloak.v2/login/social-providers.ftl	ebb1d14e1bfb199483255d6656cc998b0f5eb82cb90b7eb3741a4b709570ba8b
+file	keycloak.v2/login/template.ftl	6221a3176c73a3fd67abc97076deb9cef112378ce157735a78bd865800315b37
+file	keycloak.v2/login/terms.ftl	c269a8d0f0e521c8f74d94e5fda94e0ee741997d3e6d57e57749cbd618df46f5
+file	keycloak.v2/login/update-email.ftl	e9480890199b8d69e83d103d3df1aa3e823ea59950807236145ff5cec5500ca7
+file	keycloak.v2/login/user-profile-commons.ftl	d6ec4de63cd666f60b59560f78a5b6b84d7deb594153a5f450f2bfb3e7786500
+file	keycloak.v2/login/webauthn-authenticate.ftl	ae2875d95b7bb289d6ffcf6f24322b74bdcd1e7ed96ff5df8e91d221073b15dd
+file	keycloak.v2/login/webauthn-error.ftl	9a67cf7ee269b6a5dbdd7eb9ffca1247204b885938ec8dde10a4e980c0e6cfa5
+file	keycloak.v2/login/webauthn-register.ftl	6d14779fc5fedec2e22032520edc4df0f3b566fc17bea38acdd113c456ea5e26
+part	base/login/frontchannel-logout.ftl	script	ad6a6d6f1817ad9dd825bfe9ff153cbeba26664e3fa1e64b63a1b2f2b3e9f067	1	unreachable:no-frontchannel-logout-client	<#outputformat "JavaScript"> function readystatechange(event) { if (do
+part	base/login/frontchannel-logout.ftl	style-attribute	d0466aa33fa8061c7b805e27bd8d9b4aaa06cb2e332e3345f920d05c6a7f66b6	1	unreachable:no-frontchannel-logout-client	display:none;
+part	base/login/login-otp.ftl	handler	a6583300487ef489d5c46c58ea27165c7a34a5d6663ccb53885921126b29085d	1	shadowed	login.disabled = true; return true;
+part	base/login/login-passkeys-conditional-authenticate.ftl	script	c3a5b55fd66e711b6a0981512ec65230bf73d57514baaba5e7e8aea377037787	1	shadowed	<#outputformat "JavaScript"> import { authenticateByWebAuthn } from "$
+part	base/login/login-passkeys-conditional-authenticate.ftl	handler	a6583300487ef489d5c46c58ea27165c7a34a5d6663ccb53885921126b29085d	1	shadowed	login.disabled = true; return true;
+part	base/login/login-passkeys-conditional-authenticate.ftl	style-attribute	6aa34d7432e79eb0ce9d335d909a58940c4a549b4bb7d0ad14b9259889ee5001	2	shadowed	display:none
+part	base/login/login-password.ftl	handler	a6583300487ef489d5c46c58ea27165c7a34a5d6663ccb53885921126b29085d	1	shadowed	login.disabled = true; return true;
+part	base/login/login-recovery-authn-code-config.ftl	script	269a146ae3027fc1ffda69d6e75b382db7b0ddf5b88777f0ca2dfacc787a448b	1	shadowed	<#outputformat "JavaScript"> /* copy recovery codes */ function copyRe
+part	base/login/login-recovery-authn-code-config.ftl	handler	0266de10b952f0f25f60f5f3a8a5e1d8543d2e1da378af97735fd693f5e6d3a0	1	shadowed	document.getElementById('saveRecoveryAuthnCodesBtn').disabled = !this.
+part	base/login/login-recovery-authn-code-config.ftl	style-element	7681f551e91f891fa8988f41eb7adccf9fa9de61d337d05632bf6275b26f5c70	1	shadowed	<style>
+part	base/login/login-recovery-authn-code-input.ftl	handler	a6583300487ef489d5c46c58ea27165c7a34a5d6663ccb53885921126b29085d	1	shadowed	login.disabled = true; return true;
+part	base/login/login-update-password.ftl	handler	a6583300487ef489d5c46c58ea27165c7a34a5d6663ccb53885921126b29085d	1	shadowed	login.disabled = true; return true;
+part	base/login/login-username.ftl	handler	a6583300487ef489d5c46c58ea27165c7a34a5d6663ccb53885921126b29085d	1	shadowed	login.disabled = true; return true;
+part	base/login/login.ftl	handler	a6583300487ef489d5c46c58ea27165c7a34a5d6663ccb53885921126b29085d	1	shadowed	login.disabled = true; return true;
+part	base/login/logout-confirm.ftl	handler	d2e3e495e11924b383e9012c1708665706dbb8979eecc5ce0361a4c166a5483e	1	H6	confirmLogout.disabled = true; return true;
+part	base/login/passkeys.ftl	script	c505459f9bee609bfe3958bf94005b36d4111fc53a66b832499159676c66e14d	1	O2	<#outputformat "JavaScript"> import { authenticateByWebAuthn } from "$
+part	base/login/register.ftl	script	05a7378cd0e30a113d7b9418a4cc2f1d7cf5af89c0524b58c68cd39affb7bcd3	1	shadowed	function onSubmitRecaptcha(token) { document.getElementById("kc-regist
+part	base/login/saml-post-form.ftl	script	98792f220615df21487d8ef5597fc222e3c647755127f68109553fe56a238ca7	1	unreachable:no-saml-client	window.onload = function() {document.forms[0].submit()};
+part	base/login/template.ftl	script	7249243acb44a06588c67f58788d251c9d720c24fe5e9434a87df6d1643fc345	1	shadowed	{ "imports": { "rfc4648": "${url.resourcesCommonPath}/vendor/rfc4648/r
+part	base/login/template.ftl	script	93c5d021bb137717e9ff102d52f31694521c2d0a5b24883330c784f39c35c221	1	shadowed	<#outputformat "JavaScript"> import { startSessionPolling } from ${(ur
+part	base/login/template.ftl	script	73b11cf5745516ee28c1a7733d9ebdcd68b7b8ae37f9c7167564548a1de85c2c	1	shadowed	document.addEventListener("click", (event) => { const link = event.tar
+part	base/login/template.ftl	script	a73734832eaca6ae9e888847da3d722948799f762556bc1a27464ec789254737	1	shadowed	<#outputformat "JavaScript"> import { checkAuthSession } from ${(url.r
+part	base/login/template.ftl	handler	ff9db8a6b34f5a41adbd4e4ae6a08dcd96d56267cc06b23432848f1c10f0d983	1	shadowed	document.forms['kc-select-try-another-way-form'].requestSubmit();retur
+part	base/login/template.ftl	handler	d44431f8ff5c83170fa00d1eb8d8fd6ba0cb602e3a83650c1aa10fa2a43ea5c3	1	shadowed	document.forms['kc-switch-organization-form'].requestSubmit();return f
+part	base/login/webauthn-authenticate.ftl	script	dd311efad7e3b8383ed88c23beb7b6f936eb65136d7606ad9f37f3ea733e25b2	1	shadowed	<#outputformat "JavaScript"> import { authenticateByWebAuthn } from "$
+part	base/login/webauthn-error.ftl	script	7cabb80ade80c2447fb22b223f5552246f07a731195aac859b32528bb849ac4a	1	shadowed	<#outputformat "JavaScript"> refreshPage = () => { document.getElement
+part	base/login/webauthn-error.ftl	handler	b3afc83e00fb0673c6a72ebc3dcd1ddcb46470eba909a74623795f54b5d1a861	1	shadowed	refreshPage()
+part	base/login/webauthn-register.ftl	script	07f4a305a4075df79f1ba61a5f0d5a482a6447a19a36bd925e19f160dd9a56ba	1	shadowed	<#outputformat "JavaScript"> import { registerByWebAuthn } from "${url
+part	keycloak.v2/login/code.ftl	script	182cff800673231fe5efd52591639303a81c3aa64c133d62b61cfbdcc04a57b0	1	unreachable:oob-only	<#outputformat "JavaScript"> (() => { const copyButton = document.getE
+part	keycloak.v2/login/login-oid4vp.ftl	script	b5b0ef27e01453b7a17a92bc5d0f122c6751b4395ae1dbc90f3ca3205f508b8c	1	unreachable:no-oid4vp	<#outputformat "JavaScript"> import { startCrossDeviceStatusPolling } 
+part	keycloak.v2/login/login-oid4vp.ftl	style-attribute	63dbf5319ae59f537c68f058e659a9c582b0164729fe7c8130c1279fb5858eec	1	unreachable:no-oid4vp	text-align: center
+part	keycloak.v2/login/login-otp.ftl	script	313f6d4f33086a2dccf71d49bbb02caf122874644bd76c618cccb8c06ecc64b1	1	H4	<#outputformat "JavaScript"> function toggleOTP(index, value) { // sel
+part	keycloak.v2/login/login-otp.ftl	handler	a6583300487ef489d5c46c58ea27165c7a34a5d6663ccb53885921126b29085d	1	H5	login.disabled = true; return true;
+part	keycloak.v2/login/login-otp.ftl	handler	a8c60d2a4ddeb839d05a6a0d3a75a6542189b1e1392ff109fe6c5213d29a15ad	1	rule:one-otp-device	toggleOTP(${otpCredential?index}, '${otpCredential.id}')
+part	keycloak.v2/login/login-passkeys-conditional-authenticate.ftl	script	c3a5b55fd66e711b6a0981512ec65230bf73d57514baaba5e7e8aea377037787	1	unreachable:not-in-flow	<#outputformat "JavaScript"> import { authenticateByWebAuthn } from "$
+part	keycloak.v2/login/login-passkeys-conditional-authenticate.ftl	handler	a6583300487ef489d5c46c58ea27165c7a34a5d6663ccb53885921126b29085d	1	unreachable:not-in-flow	login.disabled = true; return true;
+part	keycloak.v2/login/login-passkeys-conditional-authenticate.ftl	style-attribute	6aa34d7432e79eb0ce9d335d909a58940c4a549b4bb7d0ad14b9259889ee5001	2	unreachable:not-in-flow	display:none
+part	keycloak.v2/login/login-password.ftl	handler	a6583300487ef489d5c46c58ea27165c7a34a5d6663ccb53885921126b29085d	1	unreachable:not-in-flow	login.disabled = true; return true;
+part	keycloak.v2/login/login-recovery-authn-code-config.ftl	script	f2a7918e575706469439c50383bf7abf3de67be73a623a78fe7eb394550c347a	1	unreachable:no-path-in-app	<#outputformat "JavaScript"> /* copy recovery codes */ function copyRe
+part	keycloak.v2/login/login-recovery-authn-code-config.ftl	handler	cc4160e6fd194b274cfc0a0e2c418ea5121c1e2bd29e17f20a5fb6ed04dfc0df	1	unreachable:no-path-in-app	printRecoveryCodes()
+part	keycloak.v2/login/login-recovery-authn-code-config.ftl	handler	f654fad585600676c78e01a1088a35f8216bb8d3427ad4ce84a28679d74870bc	1	unreachable:no-path-in-app	downloadRecoveryCodes()
+part	keycloak.v2/login/login-recovery-authn-code-config.ftl	handler	03a03a6b0323c269e2f83937f67b28eddf0f76e51b7d020adabbec04e1065c30	1	unreachable:no-path-in-app	copyRecoveryCodes()
+part	keycloak.v2/login/login-recovery-authn-code-config.ftl	handler	0266de10b952f0f25f60f5f3a8a5e1d8543d2e1da378af97735fd693f5e6d3a0	1	unreachable:no-path-in-app	document.getElementById('saveRecoveryAuthnCodesBtn').disabled = !this.
+part	keycloak.v2/login/login-recovery-authn-code-config.ftl	style-element	7681f551e91f891fa8988f41eb7adccf9fa9de61d337d05632bf6275b26f5c70	1	unreachable:no-path-in-app	<style>
+part	keycloak.v2/login/login-recovery-authn-code-input.ftl	handler	a6583300487ef489d5c46c58ea27165c7a34a5d6663ccb53885921126b29085d	1	unreachable:not-in-flow	login.disabled = true; return true;
+part	keycloak.v2/login/login-update-password.ftl	handler	a6583300487ef489d5c46c58ea27165c7a34a5d6663ccb53885921126b29085d	1	H5	login.disabled = true; return true;
+part	keycloak.v2/login/login-username.ftl	handler	a6583300487ef489d5c46c58ea27165c7a34a5d6663ccb53885921126b29085d	1	unreachable:not-in-flow	login.disabled = true; return true;
+part	keycloak.v2/login/login.ftl	handler	a6583300487ef489d5c46c58ea27165c7a34a5d6663ccb53885921126b29085d	1	H5	login.disabled = true; return true;
+part	keycloak.v2/login/password-validation.ftl	script	59d8a73b13b55fd480e2721424b6e5530e5cdee0cb844c2ba9286dd75aa12fb5	1	O3	<#outputformat "JavaScript"> import { validatePassword } from "${url.r
+part	keycloak.v2/login/register.ftl	script	4c3b9ff69b3fcb50660d1e83863c3ec881bf507d6bf884b0e55e4d8acc926a85	1	unreachable:recaptcha-off	function onSubmitRecaptcha(token) { document.getElementById("kc-regist
+part	keycloak.v2/login/select-authenticator.ftl	handler	139a4f827a5b0bce946cca52746427591521f115eafe7d325fa58658fea31f3c	1	H7,H8	document.forms[${authenticationSelection?index}].requestSubmit()
+part	keycloak.v2/login/template.ftl	script	7249243acb44a06588c67f58788d251c9d720c24fe5e9434a87df6d1643fc345	1	O1	{ "imports": { "rfc4648": "${url.resourcesCommonPath}/vendor/rfc4648/r
+part	keycloak.v2/login/template.ftl	script	59bc79eef957a5c04e2e5df5736e4d3fc7f9517129f3952046eae363b47fb315	1	O1	<#outputformat "JavaScript"> const DARK_MODE_CLASS = ${properties.kcDa
+part	keycloak.v2/login/template.ftl	script	93c5d021bb137717e9ff102d52f31694521c2d0a5b24883330c784f39c35c221	1	O1	<#outputformat "JavaScript"> import { startSessionPolling } from ${(ur
+part	keycloak.v2/login/template.ftl	script	73b11cf5745516ee28c1a7733d9ebdcd68b7b8ae37f9c7167564548a1de85c2c	1	O1	document.addEventListener("click", (event) => { const link = event.tar
+part	keycloak.v2/login/template.ftl	script	a3490efe1322bf5c79315d5d0a970f65bfe59688a855af21037c99a65bde6869	1	O1	<#outputformat "JavaScript"> import { checkAuthSession } from ${(url.r
+part	keycloak.v2/login/template.ftl	script	676fb64647b4a5ab92e632eb487a953a65dee18ddc9f0b551e4a9e5425f51df8	1	O1	// Workaround for https://bugzilla.mozilla.org/show_bug.cgi?id=1404468
+part	keycloak.v2/login/template.ftl	handler	f518289932cc6dfea1ac89754c11baf85bfb23b7f2ac12ab123ea7dbfc29388f	1	O1	location.href='${url.loginRestartFlowUrl}'
+part	keycloak.v2/login/template.ftl	handler	d92d3858f3ece108c871883484227ec7b5608d3f2d021b080c0de6af7b8fb926	1	O1	if (this.value) window.location.href=this.value
+part	keycloak.v2/login/template.ftl	javascript-url	b315698cbf74e9ac033de5d2c4f3806dce2815f48193e8028c7752280b323d36	1	O1	javascript:document.forms['kc-select-try-another-way-form'].requestSub
+part	keycloak.v2/login/template.ftl	javascript-url	83e131a2a3518338c3af6137e3a30528bd24a5cd358b32ab717e6eda6582005d	1	O1	javascript:document.forms['kc-switch-organization-form'].requestSubmit
+part	keycloak.v2/login/webauthn-authenticate.ftl	script	dd311efad7e3b8383ed88c23beb7b6f936eb65136d7606ad9f37f3ea733e25b2	1	O5	<#outputformat "JavaScript"> import { authenticateByWebAuthn } from "$
+part	keycloak.v2/login/webauthn-error.ftl	script	7cabb80ade80c2447fb22b223f5552246f07a731195aac859b32528bb849ac4a	1	O6	<#outputformat "JavaScript"> refreshPage = () => { document.getElement
+part	keycloak.v2/login/webauthn-error.ftl	handler	b3afc83e00fb0673c6a72ebc3dcd1ddcb46470eba909a74623795f54b5d1a861	1	O6	refreshPage()
+part	keycloak.v2/login/webauthn-register.ftl	script	e833a499f3cf9005b0f5b6f7f3008818bb7c9d1490fe9bb157c1803b8ae93488	1	O4	<#outputformat "JavaScript"> import { registerByWebAuthn } from "${url
+hash	H1	sha256-boEBfDcMkbrKmPA2t60ik/1i8gLGmAS54x99qV8HX6Y=	o1
+hash	H2	sha256-c7Ec9XRVFu4owadzPZ69zWi3uK43+ccWdWRUih3oXCw=	o1
+hash	H3	sha256-Z2+2Rke0pauS5jLrSHqVOmXe4Y3cnwtVHkqeVCX1Hfg=	o1
+hash	H4	sha256-9KXzftpST2358+PGFrUe9X1bklhGSvhtrc/pdzhmIu0=	measured
+hash	H5	sha256-plgzAEh+9InVxGxY6icWXHo0pdZmPMtTiFkhEmspCF0=	text	login.disabled = true; return true;
+hash	H6	sha256-0uPkleEZJLOD6QEsFwhmVwbbuJee7MXOA2GkwWalSD4=	text	confirmLogout.disabled = true; return true;
+hash	H7	sha256-kJd/po0ibbDkLAGT/xICQiAx79nz37e4AzVx9nhNBsY=	text	document.forms[0].requestSubmit()
+hash	H8	sha256-PwvqY01y7Wny0APL9HuTG7Qiyd5djCSCY8b56Z4Jr4s=	text	document.forms[1].requestSubmit()
