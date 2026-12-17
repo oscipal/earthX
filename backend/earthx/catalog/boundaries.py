@@ -38,6 +38,7 @@ __all__ = [
     "IDENTIFIER",
     "KEY_FORMS",
     "LEVELS",
+    "MEMBER",
     "BoundaryLevel",
     "BoundarySource",
     "BoundaryStand",
@@ -62,7 +63,8 @@ _SOURCE_ID = re.compile(r"^[a-z]{2}-[a-z0-9]{2,30}$")
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 #: As the check of migration 053: https, a host, no user part.
 _URL = re.compile(r"^https://[^/?#\s@]+([/?#]|$)")
-_MEMBER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}\.gpkg$")
+#: The file name of the GeoPackage in a ZIP, as the check of migration 053.
+MEMBER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}\.gpkg$")
 _ARS_RAW = re.compile(r"^([0-9]{2}|[0-9]{3}|[0-9]{5}|[0-9]{9}|[0-9]{12})$")
 _BFS_RAW = re.compile(r"^0*([0-9]{1,4})(\.0+)?$")
 _STAND = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
@@ -198,7 +200,7 @@ def _stand(where: str, stand: object, value: object) -> BoundaryStand:
     if sha256 is not None and (not isinstance(sha256, str) or not _SHA256.match(sha256)):
         raise _fail(f"{here}.sha256", "64 lowercase hex digits, or null until the first run reports it")
     member = value.get("member")
-    if member is not None and (not isinstance(member, str) or not _MEMBER.match(member)):
+    if member is not None and (not isinstance(member, str) or not MEMBER.match(member)):
         raise _fail(f"{here}.member", "the file name of the GeoPackage in the ZIP")
     return BoundaryStand(stand=stand, url=url, sha256=sha256, member=member)
 

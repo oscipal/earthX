@@ -44,7 +44,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from earthx.catalog.boundaries import IDENTIFIER, KEY_FORMS, BoundarySource, normal_key
+from earthx.catalog.boundaries import IDENTIFIER, KEY_FORMS, MEMBER, BoundarySource, normal_key
 from earthx.processing.vector_import import (
     ImportFailed,
     Tools,
@@ -203,7 +203,10 @@ def _layer_fields(runner: _Runner, tools: Tools, workdir: Path, layer: str) -> t
     try:
         info = json.loads(out.read_text(encoding="utf-8"))
         name = info["layers"][0]["geometryFields"][0]["name"]
-        fields = frozenset(str(field["name"]).casefold() for field in info["layers"][0].get("fields") or [])
+        layer_info = info["layers"][0]
+        # The FID column is no field of ogrinfo's list, but a set may name it.
+        names = [field["name"] for field in layer_info.get("fields") or []] + [layer_info.get("fidColumnName") or ""]
+        fields = frozenset(str(name).casefold() for name in names if name)
     except (OSError, ValueError, KeyError, IndexError, TypeError):
         raise _SetFailed("layer_missing") from None
     finally:
@@ -381,7 +384,7 @@ def _checked_job(path: Path) -> dict[str, Any]:
         raise ImportFailed("config_invalid")
     if expected is not None and (not isinstance(expected, str) or not _SHA256.match(expected)):
         raise ImportFailed("config_invalid")
-    if member is not None and (not isinstance(member, str) or not member.endswith(".gpkg") or "/" in member):
+    if member is not None and (not isinstance(member, str) or not MEMBER.match(member)):
         raise ImportFailed("config_invalid")
     if not isinstance(sets, list) or not sets:
         raise ImportFailed("config_invalid")

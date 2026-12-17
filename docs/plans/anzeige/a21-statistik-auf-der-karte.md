@@ -1280,9 +1280,9 @@ der Sitzung wird keine Quelle abgerufen (`adr/0002`).
 3. Otto rechnet den Hash selbst und trägt ihn vor dem ersten Lauf ein
 
 **F14 — Stände 2008 und 1998 (§3.4):** Die Doku des BKG sagt „Historische Daten: Verfügbar ab 1997“ [P]; ob das Archiv
-`vg250_ebenen_1231` die Stichtage 31.12.2008 und 31.12.1998 hält und in welchem Format, zeigt nur sein Verzeichnis, das
-aus der Sitzung nicht erreichbar ist. GeoPackage gibt es erst seit 2022 [P, Kundeninformation]; ältere Jahre sind
-vermutlich nur Shape [A].
+`vg250_ebenen_1231` die Stichtage zu den Gebietsständen 2008 und 1998 (nach F15: 31.12.2008 und 31.12.1997) hält und
+in welchem Format, zeigt nur sein Verzeichnis, das aus der Sitzung nicht erreichbar ist. GeoPackage gibt es erst seit
+2022 [P, Kundeninformation]; ältere Jahre sind vermutlich nur Shape [A].
 1. Du schaust ins Verzeichnis des Archivs und nennst je Stand die Adresse; welche Stichtage das sind, hängt an F15
    (nach ihrer Empfehlung 31.12.2008, 31.12.1997, 31.12.2022, 31.12.2023, 31.12.2018). Gibt es einen Stand nur als
    Shape, liest der Kern in einem Nachtrag zu A21a auch Shape-ZIPs (eine `.shp` je Ebene); PR 2 liest nur GeoPackage
@@ -1430,7 +1430,7 @@ Keine Datendatei, kein Archivverzeichnis und kein Katalog abgerufen (`adr/0002`)
 |---|---|---|
 | Aktueller VG250-Stand | 31.12.2025 (veröffentlicht 10.06.2026); dazu Arbeitsstand 01.01.2026 | P\* |
 | Adresse aktuell | `…/vg250_ebenen_1231/aktuell/vg250_12-31.utm32s.gpkg.ebenen.zip`; das Muster der Archivjahre ist nicht belegt | P\* |
-| Archiv | „Historische Daten: Verfügbar ab 1997“; ob 31.12.2008 und 31.12.1998 da sind, offen (F14) | P (Doku), offen |
+| Archiv | „Historische Daten: Verfügbar ab 1997“; ob die Stände zu 2008 und 1998 (nach F15: 31.12.2008, 31.12.1997) da sind, offen (F14) | P (Doku), offen |
 | GeoPackage | seit 2022 („von nun an auch als Geopackage“); ältere Jahre vermutlich nur Shape | P, A |
 | Layer und Felder | GeoPackage `vg250_lan`, `vg250_krs`, `vg250_gem`; `ARS` (12 Stellen), `GEN` | P |
 | `GF` | 4 Land mit Struktur, 2 Gewässer mit Struktur (Nord-, Ostsee, Bodensee); jede Einheit hat genau einen Satz mit `GF` 4 und kann einen mit `GF` 2 haben, beide mit demselben ARS. Filter `GF = 4` | P |
