@@ -14,15 +14,21 @@ interface Props {
   locked?: boolean;
   // The place of the button in a row of the layer manager (`data-col`).
   col?: string;
+  // Why the thing shows nothing now, after the tip; the tooltip then shows in either step (UI-13 F7, Otto 09.12.2026).
+  reason?: string | null;
+  // More about what is shown, after the tip and the reason, in the tooltip only.
+  note?: string | null;
 }
 
-export default function EyeButton({ shown, tip, onToggle, row = false, locked = false, col }: Props) {
+export default function EyeButton({ shown, tip, onToggle, row = false, locked = false, col, reason = null, note = null }: Props) {
+  const more = [reason, note].filter(Boolean).join(' ');
   return (
     <button
       type="button"
       className={`icon-btn eye${row ? ' sm' : ''}`}
       data-col={col}
-      data-tip-level="advanced" data-tip={tip}
+      data-tip-level={reason ? undefined : 'advanced'}
+      data-tip={more ? `${tip}. ${more}` : tip}
       aria-label={tip}
       aria-pressed={locked ? undefined : shown}
       aria-disabled={locked || undefined}

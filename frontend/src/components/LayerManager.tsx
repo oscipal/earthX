@@ -1,6 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react';
 
-import { zoomFloorHint } from '../datasets';
 import { flipIdOf } from '../layerFlip';
 import { layerShownName } from '../layerName';
 import { layerBox } from '../layerExtent';
@@ -12,10 +11,7 @@ import { layerLegend, type LegendEntry } from '../mapLegend';
 import { RGB, RGB_LABEL } from '../processingBands';
 import { EXPIRED_PROCESS_TEXT, layerProcessBlock, NO_COPY_TEXT, PROCESS_LAYER_TEXT, useProcessingStore } from '../processingStore';
 import { MIN_REMAINING_MS } from '../resultLayer';
-import { hasResultsPanel } from '../sections';
-import { clampResultsAt } from '../resultsEntry';
 import { useAppStore } from '../store';
-import { overviewNoteOf } from '../overviewSubstitute';
 import { zoomReasonOf } from '../zoomHint';
 import Badge from './Badge';
 import BandSelect from './BandSelect';
@@ -26,7 +22,6 @@ import { RENAME_TIP } from './InspectorParts';
 import RemoveLayerButton from './RemoveLayerButton';
 import LayerDownload from './LayerDownload';
 import LegendBody from './LegendBody';
-import ResultsEye from './ResultsEye';
 import Tip from './Tip';
 import { useRowDrag, type RowDrag } from './useRowDrag';
 
@@ -39,7 +34,6 @@ export const ZOOM_LAYER_TIP = 'Zoom to layer';
 export const SHOW_LAYER_TIP = 'Show layer';
 export const ADD_BAND_TIP = 'Add this band as a layer of its own';
 export const FLIP_TIP = 'Flip through layers (Up and Down or the mouse wheel over the list, Esc to stop)';
-export const RESULTS_ENTRY_TIP = 'The search results, the view and the processing preview. Move to change what lies above.';
 
 // Marks a result layer "Expired" when the time comes (M4-13c-5): one timer for the
 // soonest of them, set again after every change to the list. The tiler's `410` is
@@ -319,39 +313,6 @@ function LayerRow({
   );
 }
 
-// The entry "Results" (NM4-59): the search results, the view and the live preview, moved among the layers as one. It has
-// a grip, an eye and the two arrows only; the other places stay empty.
-function ResultsRow({ first, last, dnd }: { first: boolean; last: boolean; dnd: RowDnd }) {
-  const move = useAppStore((s) => s.moveResults);
-  // The results of a dataset drawn from a zoom above this one show nothing (M2-10): the row says why, in either step.
-  const zoomReason = useAppStore((s) =>
-    s.resultsOnMap && !s.focusMode && hasResultsPanel(s.sections) ? zoomFloorHint(s.datasets.find((d) => d.id === s.datasetId), s.mapZoom) : null,
-  );
-  // What the view of a dataset with a pyramid draws below its first level, in the tooltip and nowhere else.
-  const overviewNote = useAppStore((s) => (s.resultsOnMap ? overviewNoteOf(s.datasets.find((d) => d.id === s.datasetId)) : null));
-  return (
-    <li className={`layer-row results-row${dnd.className}`}>
-      <Grip dnd={dnd} />
-      <ResultsEye />
-      <span className="lm-name results-name" data-col="name" data-tip-level={zoomReason ? undefined : 'advanced'} data-tip={[zoomReason, overviewNote, RESULTS_ENTRY_TIP].filter(Boolean).join(' ')}>
-        Search results
-      </span>
-      <Slot col="rename" />
-      <Slot col="opacity" />
-      <button type="button" className="icon-btn sm" data-col="up" data-tip-level="advanced" data-tip={moveTip('up', first)} aria-label="Move up" disabled={first} onClick={() => move('up')}>
-        <ArrowUpIcon size={14} />
-      </button>
-      <button type="button" className="icon-btn sm" data-col="down" data-tip-level="advanced" data-tip={moveTip('down', last)} aria-label="Move down" disabled={last} onClick={() => move('down')}>
-        <ArrowDownIcon size={14} />
-      </button>
-      <Slot col="process" />
-      <Slot col="zoom" />
-      <Slot col="download" />
-      <Slot col="remove" />
-    </li>
-  );
-}
-
 // The toggle of "Flip through layers" in the head of the manager (NM4-65 part 9): up and down arrows around a layer.
 function FlipToggle() {
   const on = useAppStore((s) => s.flipThrough);
@@ -493,27 +454,24 @@ function useRowLegends(layers: readonly MapLayer[], listRef: RefObject<HTMLUList
 export default function LayerManager() {
   const layers = useAppStore((s) => s.layers);
   const moveRowTo = useAppStore((s) => s.moveRowTo);
-  // The entry "Results" is there while the search has results (NM4-59); without them the view and the preview lie at its
-  // place all the same.
-  const hasResults = useAppStore((s) => hasResultsPanel(s.sections));
-  const resultsAt = useAppStore((s) => clampResultsAt(s.resultsAt, s.layers));
   useResultExpiry();
   useDeletedResults();
-  const rows = layers.length + (hasResults ? 1 : 0);
-  // The rows as they are drawn: a layer by its id, "Results" as `null`.
-  const order: (string | null)[] = [...layers.slice(0, resultsAt).map((l) => l.id), ...(hasResults ? [null] : []), ...layers.slice(resultsAt).map((l) => l.id)];
+  // The search results are not in the list: they lie over every layer (UI-13 F7, Otto 09.12.2026).
+  const rows = layers.length;
   const listRef = useRef<HTMLUListElement>(null);
-  const { drag, grip } = useRowDrag(listRef, (from, to) => moveRowTo(order[from] ?? null, to));
+  const { drag, grip } = useRowDrag(listRef, (from, to) => {
+    const id = layers[from]?.id;
+    if (id !== undefined) moveRowTo(id, to);
+  });
   const flipping = useFlipping(listRef);
   const flipId = useAppStore(flipIdOf);
   const flipStep = useAppStore((s) => s.flipStep);
   const setFlip = useAppStore((s) => s.setFlipThrough);
   const dndOf = (row: number): RowDnd => ({ className: dndClass(drag, row), grip: rows > 1 ? grip(row) : null });
   const legends = useRowLegends(layers, listRef);
-  const rowOf = (l: MapLayer, i: number) => {
-    const row = hasResults && i >= resultsAt ? i + 1 : i;
-    return <LayerRow key={l.id} layer={l} index={row} last={row === rows - 1} dnd={dndOf(row)} flipped={flipId === l.id} flipping={flipping} legend={legends.get(l.id) ?? null} />;
-  };
+  const rowOf = (l: MapLayer, i: number) => (
+    <LayerRow key={l.id} layer={l} index={i} last={i === rows - 1} dnd={dndOf(i)} flipped={flipId === l.id} flipping={flipping} legend={legends.get(l.id) ?? null} />
+  );
 
   // Docked beside the rail (UI-01 §6.9). It stays mounted when another panel is open: the timer of the
   // result layers above runs either way.
@@ -534,9 +492,7 @@ export default function LayerManager() {
           </p>
         ) : (
           <ul className={`layer-list${drag ? ' is-dragging' : ''}`} ref={listRef}>
-            {layers.slice(0, resultsAt).map(rowOf)}
-            {hasResults && <ResultsRow first={resultsAt === 0} last={resultsAt === layers.length} dnd={dndOf(resultsAt)} />}
-            {layers.slice(resultsAt).map((l, i) => rowOf(l, i + resultsAt))}
+            {layers.map(rowOf)}
           </ul>
         )}
       </div>

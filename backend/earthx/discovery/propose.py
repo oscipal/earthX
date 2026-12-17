@@ -295,7 +295,8 @@ def _failed(href: str, error: GatewayError) -> FileCheck:
     if isinstance(error, UrlRejected) and "allowlist" in str(error.reason):
         return FileCheck(href, "unchecked", "redirect_host")
     if isinstance(error, AddressBusy):
-        return FileCheck(href, "unchecked", "address_busy")
+        # ``address_busy`` (Takt je Adresse §3.6) or ``guard_closed`` (M6-30 V2): not sent, comes again next run.
+        return FileCheck(href, "unchecked", error.reason)
     return FileCheck(href, "unchecked", type(error).__name__.lower())
 
 
@@ -361,6 +362,7 @@ def file_policy(allowed: frozenset[str], hosts: Mapping[str, HostLimit]) -> Poli
         min_interval_s=1.0,
         group_by_address=True,
         address_separate=address_separate_of(hosts),
+        guard=True,
         obey_robots=False,
         max_redirects=5,
         max_response_bytes=4 * HEAD_BYTES,

@@ -1,4 +1,4 @@
-"""T-C: the copy of ``boundaries.yaml`` that ``catalog-load`` writes (A21a; plan §4.2, F13; migration 053).
+"""T-C: the copy of ``boundaries.yaml`` that ``catalog-load`` writes (A21a; plan §4.2, F13; migration 054).
 
 Invented sources under ``example.org`` at stands no ``boundaries.yaml`` holds (1950, 1951), on the rolled-back
 connection of the tests; the rows of the shipped file that another test's ``catalog-load`` left are taken out first,

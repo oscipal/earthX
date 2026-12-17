@@ -1,5 +1,5 @@
 // The tooltips of the layer manager (Otto's check in the browser, 11.11.2026), in the step "Simple" (the default): a row of a dataset, of
-// a result, of a result of a deleted job, of an expired result and "Search results", treated alike. The pointer goes to each control and the
+// a result, of a result of a deleted job and of an expired result, treated alike (the search results have no row, UI-13 F7). The pointer goes to each control and the
 // one tooltip (`TipLayer`) is read. Light and dark theme, a wide and a narrow window. Fails when
 //   - a control a deleted job locks (eye, rename, opacity, band, "+", download) does not show the one reason "Job deleted: restore it first";
 //   - the band of an expired result does not show its reason;
@@ -66,7 +66,7 @@ async function check(browser, { theme, viewport }) {
     });
     const section = { datasetId: 'optical', items: [{ id: 'a' }], groups: [], notes: [], groupingError: null, origin: 'search', incomplete: false };
     useAppStore.setState({
-      datasets, sections: [section], resultsAt: 2, dock: 'layers',
+      datasets, sections: [section], dock: 'layers',
       layers: [
         { id: 'view', name: 'Optical · 24 Jul', visible: true, opacity: 1, overlays, restore: restore(['a']) },
         result('live', 1, {}),
@@ -103,7 +103,7 @@ async function check(browser, { theme, viewport }) {
   // In the step "Simple" the obvious controls say nothing, in every kind of row alike.
   for (const col of ['eye', 'down']) {
     const said = [];
-    for (const r of [row('Optical · 24 Jul'), row('Result · live'), page.locator('.results-row')]) said.push(await tipAt(r.locator(`[data-col="${col}"]`)));
+    for (const r of [row('Optical · 24 Jul'), row('Result · live')]) said.push(await tipAt(r.locator(`[data-col="${col}"]`)));
     if (new Set(said).size !== 1) problems.push(`${col} answers differently in the rows: ${JSON.stringify(said)}`);
   }
   await page.mouse.move(0, VIEWPORTS[viewport].height - 1);

@@ -72,7 +72,6 @@ beforeEach(() => {
   useAppStore.setState({
     datasets,
     sections: [section] as never,
-    resultsAt: 0,
     layers: [datasetLayer, resultLayer('live', 1), resultLayer('deleted', 2, { deleted: true }), resultLayer('expired', 3, { expired: true })],
     dock: 'layers',
   });
@@ -138,16 +137,15 @@ describe('"Process" in the layer manager', () => {
   });
 });
 
-describe('the rows of a dataset, of a result and "Search results"', () => {
+describe('the rows of a dataset and of a result', () => {
   it('give the controls they share the same step of the tooltip', () => {
-    const results = container.querySelector<HTMLElement>('.results-row')!;
     for (const col of ['grip', 'eye', 'up', 'down']) {
-      const steps = [row('Optical · 24 Jul'), row('Result · live'), results].map((r) => r.querySelector(`[data-col="${col}"]`)?.getAttribute('data-tip-level'));
-      expect(steps, col).toEqual(['advanced', 'advanced', 'advanced']);
+      const steps = [row('Optical · 24 Jul'), row('Result · live')].map((r) => r.querySelector(`[data-col="${col}"]`)?.getAttribute('data-tip-level'));
+      expect(steps, col).toEqual(['advanced', 'advanced']);
     }
   });
 
-  it('have no tooltip at the name, unless it says why nothing is shown, a note or what "Search results" is', () => {
+  it('have no tooltip at the name, unless it says why nothing is shown or a note', () => {
     for (const name of ['Optical · 24 Jul', 'Result · live', 'Result · deleted', 'Result · expired']) expect(at(name, 'name').hasAttribute('data-tip'), name).toBe(false);
   });
 });

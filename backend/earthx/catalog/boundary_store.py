@@ -1,4 +1,4 @@
-"""The copy of ``boundaries.yaml`` in Postgres, written by ``catalog-load`` (A21a; plan §4.2, migration 053).
+"""The copy of ``boundaries.yaml`` in Postgres, written by ``catalog-load`` (A21a; plan §4.2, migration 054).
 
 One row of ``earthx_boundary_set`` per set and stand. A row the file no longer names goes, with its keys. A row whose
 file or cut changed (address, member, layer, fields, filter, area, or a hash other than the one built) is written anew

@@ -61,9 +61,9 @@ DISPLAY_CLASSES = frozenset({"K1", "K2"})
 IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")
 _SOURCE_ID = re.compile(r"^[a-z]{2}-[a-z0-9]{2,30}$")
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
-#: As the check of migration 053: https, a host, no user part.
+#: As the check of migration 054: https, a host, no user part.
 _URL = re.compile(r"^https://[^/?#\s@]+([/?#]|$)")
-#: The file name of the GeoPackage in a ZIP, as the check of migration 053.
+#: The file name of the GeoPackage in a ZIP, as the check of migration 054.
 MEMBER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}\.gpkg$")
 _ARS_RAW = re.compile(r"^([0-9]{2}|[0-9]{3}|[0-9]{5}|[0-9]{9}|[0-9]{12})$")
 _BFS_RAW = re.compile(r"^0*([0-9]{1,4})(\.0+)?$")

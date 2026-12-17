@@ -139,7 +139,7 @@ Grenzsätze der Statistik-Karte sind eine Entscheidung in Git: `backend/catalog/
 Lizenz (K1/K2 aus `terms.yaml`), Quellenvermerk und Ebenen, je Stand Adresse und SHA-256 der Datei. Die Dateien liegen
 nie im Repo; der Worker holt sie über `gateway`, prüft den Hash und legt Kacheln und Schlüssel im Objektspeicher unter
 `reference/boundaries/` ab, ohne Frist. Postgres hält davon die abgeleitete Kopie `earthx_boundary_set` (geschrieben von
-`catalog-load`) und die Schlüssel `earthx_boundary_key` (geschrieben vom Bau), keine Geometrie (Migration 053).
+`catalog-load`) und die Schlüssel `earthx_boundary_key` (geschrieben vom Bau), keine Geometrie (Migration 054).
 
 ### B14. Skills — *Vorerst nicht im Repo* (Stand 19.09.2026)
 

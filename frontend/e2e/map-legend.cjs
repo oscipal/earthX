@@ -100,7 +100,7 @@ async function setLayers(page, layers, dock) {
       overlays: [{ kind: 'raster', tileUrl: `/results/AbCdEfGhIjKlMnOpQr${l.id}/tiles/WebMercatorQuad/{z}/{x}/{y}?tilesize=256${l.query}`, bounds: [10, 50, 11, 51], minZoom: 0, maxZoom: 14 }],
       result: { jobID: `AbCdEfGhIjKlMnOpQr${l.id}`, expires: new Date(Date.now() + 86_400_000).toISOString(), gsd: 10, resampled: null, expired: false, dataType: 'uint8', stats: null, ...(l.legend ? { classes: true, legend: l.legend } : {}), ...(l.unit ? { unit: l.unit } : {}) },
     }));
-    useAppStore.setState({ datasets: datasetsFrom([collection]), layers: made, resultsAt: made.length, dock });
+    useAppStore.setState({ datasets: datasetsFrom([collection]), layers: made, dock });
   }, { layers, dock, collection: COLLECTION });
   await page.waitForTimeout(150);
 }
@@ -226,11 +226,11 @@ async function follow(browser, { theme, viewport }) {
   } else problems.push('no grip to drag');
   await page.screenshot({ path: path.join(OUT, `follow-${theme}-${viewport}.png`) });
 
-  // A view opened at the top ("Search results" first): it takes the legend, titled by its dataset.
+  // A view opened (the search results lie over every layer): it takes the legend, titled by its dataset.
   await page.evaluate(async () => {
     const { useAppStore } = await import('/src/store.ts');
     const info = { datasetId: 'landcover', tileUrl: '/t/{z}/{x}/{y}?assets=map', bounds: [0, 0, 1, 1], asset: 'map', minZoom: 0, maxZoom: 14 };
-    useAppStore.setState({ resultsAt: 0, datasetId: 'landcover', focusMode: true, cropToAoi: true, downloaded: { s0: info }, showDownloaded: true, appliedRender: { colormapName: 'esa-worldcover' }, groups: [], selectedIds: [] });
+    useAppStore.setState({ datasetId: 'landcover', focusMode: true, cropToAoi: true, downloaded: { s0: info }, showDownloaded: true, appliedRender: { colormapName: 'esa-worldcover' }, groups: [], selectedIds: [] });
   });
   await page.waitForTimeout(150);
   if ((await shownTitle(page)) !== 'Land cover (made up)') problems.push(`a view opened at the top shows ${await shownTitle(page)} in the legend, not itself`);
