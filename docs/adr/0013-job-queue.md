@@ -1332,8 +1332,8 @@ Aufwachen (`plans/m6/m6-26-worker-und-kacheln-takt.md` §3c). Der Originaltext b
   `source_failure_kind` bleiben, wie sie sind: Die Kinder von Pyramidenbau, Rasterkopie und Vektorimport nennen den Fehler
   weiter `unknown`, den die Anzeige-Aufträge wiederholen; ein ihnen unbekannter Name beendete die Wiederholung. Der lokale
   Runner nutzt `failure_kind` und ist unverändert. Antwort der API 502. **Nicht wiederholt**, wie `unknown`: Ein Abbruch der
-  Verbindung ist von einer Kachel, die sich nicht entpacken lässt, nicht zu unterscheiden; ob die Art wiederholt wird,
-  entscheidet Otto, wenn sie im Betrieb vorkommt.
+  Verbindung ist von einer Kachel, die sich nicht entpacken lässt, nicht zu unterscheiden; Otto (17.12.2026): nicht
+  wiederholen, bis `error_class` im Betrieb zeigt, was dahinter steckt.
 - **Diagnose:** Das Kind schickt mit `("failed", kind, {"error": Klassenname})` die Klasse des Fehlers, nie den Text. Der Aufseher
   nimmt sie nur an, wenn sie ein Klassenname ist (höchstens 64 Zeichen, Buchstaben, Ziffern, `_`), und schreibt sie als
   `error_class` in die Zeile `run ended`.
