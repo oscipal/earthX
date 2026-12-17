@@ -1065,18 +1065,16 @@ Notizen der Probe: `type_ambiguous` 12, `wfs_version` 2, `redirect_offhost` 1, `
   - 8 der 12 Hosts sind kommunale bzw. brandenburgische Geoportale: sechs `www.geoportal-<ort>.de`, dazu
     `inspire.brandenburg.de` und `inspire.govconnect.de`.
   - Die übrigen 2 mit höchstens 10 Typen: `geoportal.saarland.de`, `mdi-sh.org`.
-- **A23:** Eine Aufgabe A23 steht weder in `docs/` noch im Entscheidungslog, in einem PR oder einem Branch. Ob sie
-  etwas ändert, ist deshalb offen (Frage F15, §13b).
-  - Ist A23 die Aufgabe „zwei Blöcke je Eintrag“ aus F12, ändert sie an `type_ambiguous` nichts: Auch dann gibt es je
-    Eintrag höchstens einen Vektor-Block.
-- **Vorschlag Folgeaufgabe „Typwahl bei mehreren Typen“, zuerst Stufe C (nur zählen):** Über alle Einträge mit
-  WFS/OAPIF zählen,
+- **A23 (F15 = 1, Otto 17.12.2026):** A23 ist die Aufgabe „zwei Blöcke je Eintrag“ aus F12, vergeben und noch nicht
+  gestartet. Sie ändert an `type_ambiguous` nichts: Auch dann gibt es je Eintrag höchstens einen Vektor-Block.
+- **Folgeaufgabe A24 „Typwahl bei mehreren Typen“ (Otto 17.12.2026): erst zählen, nichts bauen.** Über alle Einträge
+  mit WFS/OAPIF zählen,
   - wie viele Typen sie haben;
   - wie oft der Titel keinen Typ trifft;
   - welche Präfixe die Typnamen haben (nur gezählte Präfixe, keine Namen);
   - ob sie einem bekannten Schema folgen.
-- Meine Vermutung, ungeprüft: Die acht Geoportale sind Dienste nach XPlanung (`BP_…`, `FP_…`).
-- Danach eine dieser Optionen:
+- Vermutung, ungeprüft: Die acht Geoportale sind Dienste nach XPlanung (`BP_…`, `FP_…`).
+- Optionen nach der Zählung von A24, noch nicht entschieden:
   1. Regel je bekanntem Schema, etwa der Typ des Plans als Geltungsbereich **(Empfehlung, falls die Zählung ein
      Schema mit der Mehrheit zeigt)**
   2. ein Block je Typ (braucht mehrere Vektor-Blöcke je Eintrag, mehr als F12)
@@ -1311,6 +1309,7 @@ nennt. XML-Schemas von WFS nennen praktisch nie ein eindeutiges Feld.
 | F12 | 2: zwei Blöcke je Eintrag, ein WMS-Block und ein Vektor-Block | eigene Aufgabe mit Migration (ein Block je Eintrag ist heute der Primärschlüssel); nicht in A4b PR 2 |
 | F13 | Mischung: Hosts, deren `hosts.yaml` mehr als 1 s verlangt, bleiben zurückgehalten (`host_interval`, wie in PR 1), bis der Worker `interval_s` einhält (QS-2, liegt beim M6-Chat). Hosts auf einer geteilten Adresse: höchstens ein Dienst-Auftrag je Adresse und Lauf (Option 3) | §10a; Option 3 in A4b PR 2; bis dahin hält PR 1 sie zurück (`address_shared`) |
 | F14 | 1: ohne `DescribeFeatureType` und ohne `sortBy`; der Bericht zählt je Host die Imports, die an der Prüfung der Vollständigkeit scheitern. Sind es viele, kommt `sortBy` als Folgeaufgabe | §4.3, §10a; Zählung in A4b PR 2 |
+| F15 | 1: A23 ist „zwei Blöcke je Eintrag“ (F12 = 2), vergeben, noch nicht gestartet; ändert an `type_ambiguous` nichts. Die Folgeaufgabe „Typwahl bei mehreren Typen“ heißt A24: erst zählen (Typen je Dienst, Präfixe der Typnamen), nichts bauen | §10b |
 
 ## 14. Quellen
 
