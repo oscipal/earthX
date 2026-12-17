@@ -257,7 +257,7 @@ Die Abweichungen „Usage“ und Entwurf in PR 2 sowie keine Meldung „Password
 | PR | Branch | Inhalt | hängt ab von |
 |---|---|---|---|
 | **PR 1** Konto | `claude/sharp-heisenberg-2xqwyi` ([#562](https://github.com/oscipal/earthX/pull/562)) | dieser Plan; §2.1–§2.4, §2.9, §2.10; Leitfaden; Log | M6-17b (gemergt) |
-| **PR 2** Jobs und Grenzen | neuer `claude/…`-Branch von `main` nach dem Merge von PR 1 | §2.5, §2.6 (mit den Feldern `limit`/`until` in `api`), §2.7 (mit Migration und Route in `api`), §2.8 App-Seiten; Leitfaden; Log | PR 1 |
+| **PR 2** Jobs und Grenzen | `claude/m6-18-pr2-179752134215991` ([#570](https://github.com/oscipal/earthX/pull/570)) | §2.5, §2.6 (mit den Feldern `limit`/`until` in `api`), §2.7 (mit Migration und Route in `api`), §2.8 App-Seiten; Leitfaden; Log | PR 1 |
 
 PR 1 berührt am Backend nur den Proxy (`Caddyfile`, `check.sh`, `test_proxy.py`). PR 2 berührt `api` und `identity` (Problem-Dokument, Migration, Route, Sperre der schreibenden Routen) und den Proxy (CSP).
 
