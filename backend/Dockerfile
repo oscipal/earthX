@@ -101,6 +101,9 @@ COPY catalog/approvals ./catalog/approvals
 COPY catalog/place_names.yaml ./catalog/place_names.yaml
 COPY catalog/geodata.yaml ./catalog/geodata.yaml
 COPY catalog/municipalities.json ./catalog/municipalities.json
+# The boundary sets of the statistics map (A21a): `catalog-load` copies them into Postgres, the registry checks the
+# hosts of their files against hosts.yaml, the worker's trial cuts a stand of them.
+COPY catalog/boundaries.yaml ./catalog/boundaries.yaml
 
 # The embedding model of the dataset search (M5-23, adr/0026 F2; docs/plans/m5/m5-23-vektorsuche.md §4.2), fetched
 # while the image is built, never at run time: one revision of the model repository, each file checked against its

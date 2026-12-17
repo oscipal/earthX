@@ -19,12 +19,12 @@ def _down(conn: psycopg.Connection, name: str) -> None:
 
 def test_the_migration_goes_back_and_forth(conn: psycopg.Connection) -> None:
     shape = conn.execute(_SHAPE).fetchone()
-    _down(conn, "055_account_terms.sql")
+    _down(conn, "056_account_terms.sql")
     _down(conn, "051_identity.sql")
     assert conn.execute("SELECT to_regnamespace('identity')").fetchone() == (None,)
     assert conn.execute("SELECT 1 FROM public.earthx_migrations WHERE version = '051'").fetchone() is None
     assert conn.execute("SELECT rolcanlogin FROM pg_roles WHERE rolname = 'earthx_identity'").fetchone() == (False,)
-    assert apply_migrations(conn) == ("051", "055")
+    assert apply_migrations(conn) == ("051", "056")
     assert conn.execute(_SHAPE).fetchone() == shape
 
 
@@ -35,18 +35,18 @@ _ACCOUNT = (
 
 
 def test_the_consent_to_the_terms_goes_back_and_forth(conn: psycopg.Connection) -> None:
-    """Migration 055 (M6-18 PR 2): the way back drops the consents and their audit rows, the rest stays."""
+    """Migration 056 (M6-18 PR 2): the way back drops the consents and their audit rows, the rest stays."""
     conn.execute(_ACCOUNT)
     conn.execute("UPDATE identity.account SET terms_version = '2027-01', terms_accepted_at = now()")
     conn.execute("INSERT INTO identity.audit (account_id, event) VALUES ('AAAAAAAAAAAAAAAAAAAAAA', 'terms_accepted')")
     conn.execute("INSERT INTO identity.audit (account_id, event) VALUES ('AAAAAAAAAAAAAAAAAAAAAA', 'login')")
-    _down(conn, "055_account_terms.sql")
+    _down(conn, "056_account_terms.sql")
     assert conn.execute("SELECT event FROM identity.audit").fetchall() == [("login",)]
     assert conn.execute("SELECT count(*) FROM identity.account").fetchone() == (1,)
     with pytest.raises(psycopg.errors.CheckViolation):
         with conn.transaction():
             conn.execute("INSERT INTO identity.audit (account_id, event) VALUES ('AAAAAAAAAAAAAAAAAAAAAA', 'terms_accepted')")
-    assert apply_migrations(conn) == ("055",)
+    assert apply_migrations(conn) == ("056",)
     assert conn.execute("SELECT terms_version, terms_accepted_at FROM identity.account").fetchone() == (None, None)
 
 

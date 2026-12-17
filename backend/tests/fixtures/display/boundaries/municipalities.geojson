@@ -1,0 +1,20 @@
+{"type": "FeatureCollection", "name": "vg250_gem",
+ "crs": {"type": "name", "properties": {"name": "urn:ogc:def:crs:EPSG::25832"}},
+ "features": [
+  {"type": "Feature", "properties": {"ARS": "099990000001", "GEN": "Alpha", "GF": 4},
+   "geometry": {"type": "Polygon", "coordinates": [
+     [[600000, 5300000], [610000, 5300000], [610000, 5310000], [600000, 5310000], [600000, 5300000]],
+     [[602000, 5302000], [604000, 5302000], [604000, 5304000], [602000, 5304000], [602000, 5302000]]]}},
+  {"type": "Feature", "properties": {"ARS": "099990000002", "GEN": "Beta", "GF": 4},
+   "geometry": {"type": "Polygon", "coordinates": [
+     [[610000, 5300000], [620000, 5300000], [620000, 5310000], [610000, 5310000], [610000, 5300000]]]}},
+  {"type": "Feature", "properties": {"ARS": "099990000002", "GEN": "Beta", "GF": 4},
+   "geometry": {"type": "Polygon", "coordinates": [
+     [[625000, 5300000], [626000, 5300000], [626000, 5301000], [625000, 5301000], [625000, 5300000]]]}},
+  {"type": "Feature", "properties": {"ARS": "099990000003", "GEN": "Gamma", "GF": 4},
+   "geometry": {"type": "Polygon", "coordinates": [
+     [[602000, 5302000], [604000, 5302000], [604000, 5304000], [602000, 5304000], [602000, 5302000]]]}},
+  {"type": "Feature", "properties": {"ARS": "099990000003", "GEN": "Gamma", "GF": 2},
+   "geometry": {"type": "Polygon", "coordinates": [
+     [[600000, 5290000], [620000, 5290000], [620000, 5300000], [600000, 5300000], [600000, 5290000]]]}}
+ ]}

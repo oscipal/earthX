@@ -326,6 +326,28 @@ class TestAttemptsAndShielding:
         db.execute("UPDATE public.earthx_run SET cancel_requested = true")
         assert heartbeat(db, run_id, picked.attempt, 60) is True
 
+    def test_a_lease_that_has_run_out_is_not_renewed_and_the_sweeper_ends_the_attempt(self, db: psycopg.Connection) -> None:
+        """M6-36: a heartbeat that comes after a long stop of the machine must not undo what the wall clock says."""
+        run_id, _ = add_run(db)
+        picked = _pick(db)
+        assert picked is not None
+        _lease_runs_out(db, run_id)
+        lease_before = run_row(db, run_id, "lease_until")[0]
+        assert heartbeat(db, run_id, picked.attempt, 60) is None
+        assert run_row(db, run_id, "lease_until", "status", "attempt") == (lease_before, "running", 1)
+        assert requeue_expired(db, backoff_seconds=0) == 1
+        assert run_row(db, run_id, "status", "error_kind", "attempt") == ("accepted", "lease_lost", 1)
+        again = _pick(db)
+        assert again is not None and again.attempt == 2
+
+    def test_a_lease_that_is_nearly_over_is_still_renewed(self, db: psycopg.Connection) -> None:
+        run_id, _ = add_run(db)
+        picked = _pick(db, lease=5)
+        assert picked is not None
+        db.execute("UPDATE public.earthx_run SET lease_until = clock_timestamp() + interval '1 second'")
+        assert heartbeat(db, run_id, picked.attempt, 60) is False
+        assert run_row(db, run_id, "extract(epoch FROM lease_until - clock_timestamp())")[0] > 50
+
     def test_success_records_the_result_and_the_expiry_seven_days_on(self, db: psycopg.Connection) -> None:
         run_id, _ = add_run(db, expires_in="1 hour")
         picked = _pick(db)

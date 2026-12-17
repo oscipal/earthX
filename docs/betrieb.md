@@ -317,7 +317,7 @@ echo 'SELECT * FROM public.earthx_account_limits;' | dc exec -T postgres sh -c '
 echo 'UPDATE public.earthx_account_limits SET waiting = 2;' | dc exec -T postgres sh -c 'psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
 ```
 
-Eine Ablehnung ist `429` mit Grund und, wo bekannt, dem Zeitpunkt; den Verbrauch zeigt `GET /account` unter `usage`. Die Zeilen der Downloads (`earthx_egress`) löscht der stündliche Aufräumer nach 30 Tagen.
+Rechenzeit zählt die Wanduhr der Datenbank, ein Versuch aber höchstens `max_seconds` seines Laufs (M6-36): Ruht der Rechner oder die VM mitten im Lauf, kostet das Konto höchstens diese Grenze, und der Lauf beginnt nach dem Aufwachen neu (`lease_lost`). Eine Ablehnung ist `429` mit Grund und, wo bekannt, dem Zeitpunkt; den Verbrauch zeigt `GET /account` unter `usage`. Die Zeilen der Downloads (`earthx_egress`) löscht der stündliche Aufräumer nach 30 Tagen.
 
 **Rückweg:** `EARTHX_ACCESS=locked`, Release (P8, Rückweg). Konten, Sitzungen und die Löschliste bleiben; niemand wird mehr angenommen. Jobs behalten ihren Eigentümer, sind aber für alle hinter der Basic Auth wieder über die Kennung lesbar.
 

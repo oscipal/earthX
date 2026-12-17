@@ -217,6 +217,8 @@ _FAILURES: dict[str, tuple[int, str]] = {
     "source_429": (502, "The source asked for fewer requests"),
     "source_5xx": (502, "The source failed"),
     "source_unreachable": (502, "The source could not be reached"),
+    # A block of an open file failed to read and GDAL names no cause (a connection that broke, a block that does not decode).
+    "source_read_failed": (502, "The source file could not be read to the end"),
     "source_georeference": (502, "The source file is not placed the way the platform expects"),
     "rejected": (502, "The platform refused an address of the source"),
     "source_timeout": (504, "The source did not answer in time"),

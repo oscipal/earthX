@@ -46,6 +46,14 @@ HIDDEN = (
 BAVARIA = area_of(11.2, 48.2, 11.6, 48.4)
 
 
+@pytest.fixture
+def conn(conn: psycopg.Connection) -> psycopg.Connection:
+    """The rolled-back connection without the listed entries a ``catalog-load`` of another test committed (the hand
+    entries of ``backend/catalog/listed/``): these tests compare whole lists. Taken out inside the transaction only."""
+    conn.execute("DELETE FROM public.earthx_listed_entry")
+    return conn
+
+
 def _shown(**values: object) -> ListedShown:
     found = listed_shown(TERMS, replace(RULES, **values), BLOCKED)
     assert found is not None

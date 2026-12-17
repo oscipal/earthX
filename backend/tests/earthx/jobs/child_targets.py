@@ -45,6 +45,21 @@ def fail(workdir: str, conn: Any) -> None:
     conn.close()
 
 
+def fail_with_error(workdir: str, conn: Any) -> None:
+    """Report ``CHILD_KIND`` with ``CHILD_ERROR`` as the third part, exactly as given (a class name, or something worse)."""
+    conn.send(("progress", 1, 2, 1.5))
+    conn.send(("failed", os.environ["CHILD_KIND"], {"error": os.environ["CHILD_ERROR"]}))
+    conn.close()
+
+
+def fail_late(workdir: str, conn: Any) -> None:
+    """Report ``CHILD_KIND`` after ``CHILD_DELAY`` seconds, as a child does that ends in the first second after a long stop."""
+    conn.send(("progress", 1, 2, 1.5))
+    time.sleep(_delay())
+    conn.send(("failed", os.environ["CHILD_KIND"], {"error": "RasterioIOError"}))
+    conn.close()
+
+
 def die_by_signal(workdir: str, conn: Any) -> None:
     """What the kernel's out-of-memory killer does: the child ends by ``SIGKILL`` with no word."""
     conn.send(("progress", 1, 4, 321.5))
@@ -82,7 +97,7 @@ def run_out_of_memory(workdir: str, conn: Any) -> None:
     """A real `MemoryError`: the address space is limited, then more is asked for, through the child's guard."""
     import resource
 
-    from earthx.jobs.child import guard
+    from earthx.jobs.child import error_class, guard
 
     def work() -> None:
         conn.send(("progress", 1, 2, 1.0))
@@ -91,7 +106,7 @@ def run_out_of_memory(workdir: str, conn: Any) -> None:
         blocks = [bytearray(100 * 1024 * 1024) for _ in range(20)]  # 2 GB against a limit of 700 MB
         conn.send(("done", {"blocks": len(blocks)}))
 
-    guard(conn, work)
+    guard(conn, work, detail=error_class)
 
 
 def probe_modules(conn: Any) -> None:

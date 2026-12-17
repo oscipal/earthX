@@ -124,3 +124,9 @@ def test_the_loader_reads_from_the_place_the_image_copies_to() -> None:
 
     assert CATALOG_DIR == BACKEND / "catalog"
     assert (CATALOG_DIR / "datasets").is_dir() and (CATALOG_DIR / "retired.yaml").is_file()
+
+
+def test_the_boundary_sets_are_copied() -> None:
+    """A21a: catalog-load, the hosts.yaml check of the registry and the worker read ``boundaries.yaml``."""
+    assert ("catalog/boundaries.yaml", "./catalog/boundaries.yaml") in COPIES
+

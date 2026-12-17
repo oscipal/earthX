@@ -180,7 +180,13 @@ Kennung aus dem Cookie, Fristen, `auth_time`, `sid` des IdP), Login-Vorgang (10 
 (nur Hashes) und die Buchung der Mails nach I15. Keine E-Mail, kein Name, keine IP. Die Rolle legt die Migration nur an,
 wo sie fehlt; Anmeldung und Passwort gibt ihr `deploy/identity/db.sh` beim Release.
 
-`055_account_terms.sql` — die Zustimmung zu den Nutzungsbedingungen (M6-18 PR 2, `docs/plans/m6/m6-18-login-frontend.md`
+`055_boundary.sql` — die Grenzsätze der Statistik-Karte (A21a, `docs/plans/anzeige/a21-statistik-auf-der-karte.md`
+§4.2): `earthx_boundary_set`, je Satz (Land und Ebene) und Stand die abgeleitete Kopie aus `backend/catalog/boundaries.yaml`
+mit dem Zustand des Baus (`pending`, `built`, `failed`, Hash der gelesenen Datei, Zahlen), und `earthx_boundary_key`,
+je gebautem Satz die Schlüssel mit Name, Fläche in km², Rahmen und Punkt für die Beschriftung. Keine Geometrie in
+Postgres; Kacheln und `keys.json` liegen im Objektspeicher unter `reference/boundaries/`.
+
+`056_account_terms.sql` — die Zustimmung zu den Nutzungsbedingungen (M6-18 PR 2, `docs/plans/m6/m6-18-login-frontend.md`
 §2.7, `adr/0043` T4): je Konto die zuletzt angenommene Fassung und ihr Zeitpunkt, dazu das Ereignis `terms_accepted` im
 Audit-Log. Geschrieben nur, solange `EARTHX_TERMS_VERSION` eine Fassung nennt.
 
