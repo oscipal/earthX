@@ -1,0 +1,187 @@
+{
+ "collection": {
+  "description": "L'Atlas du territoire genevois est une cartographie analytique montrant l'évolution du territoire cantonal de la fin du XVIIIème à la fin du XXème siècle. Il s'apparente à un travail d'inventaire où sont identifiées et consignées les transformations du territoire au cours des XIXème et XXème siècles, repérables à travers les modifications parcellaires et certaines affectations du sol. Date d'acquisition : 2006 Méthode d'acquisition : Scan des plans originaux Ce travail, réalisé par le centre de recherche sur la rénovation urbaine de l'Ecole d'architecture de l'Université de Genève, a été publié de 1993 à 1999 par le Département des travaux publics du canton de Genève, Service des monuments et des sites, en quatre volumes composé de 14 planches (Georg, éditeur).",
+  "earthx:access": {
+   "account": "none",
+   "account_provider": null,
+   "delivery": "download"
+  },
+  "earthx:category": "boundaries",
+  "earthx:coverage_states": null,
+  "earthx:data_kind": "raster",
+  "earthx:distributions": [
+   {
+    "format": "API",
+    "href": "https://raster.sitg.ge.ch/arcgis/rest/services",
+    "media_type": null,
+    "title": "0"
+   },
+   {
+    "format": "TIFF",
+    "href": "https://extract.sitg.ge.ch/files/HISTO_ATLAS_TERRITOIRE_1800-GEOTIFF_JPEG10.zip",
+    "media_type": "image/tiff",
+    "title": "GEOTIFF_JPEG10"
+   },
+   {
+    "format": "TIFF",
+    "href": "https://extract.sitg.ge.ch/files/HISTO_ATLAS_TERRITOIRE_1800-GEOTIFF_LZW.zip",
+    "media_type": "image/tiff",
+    "title": "GEOTIFF_LZW"
+   },
+   {
+    "format": "TIFF",
+    "href": "https://ge.ch/sitg/geodata/SITG/COG-DATA/HISTO_ATLAS_TERRITOIRE_1800.tif",
+    "media_type": "image/tiff",
+    "title": "TIFF_COG"
+   }
+  ],
+  "earthx:entry": "listed",
+  "earthx:extent_basis": "place",
+  "earthx:legal_note": null,
+  "earthx:legal_status": "cleared",
+  "earthx:license_flags": {
+   "attribution_modified": null,
+   "attribution_required": false,
+   "attribution_unmodified": null,
+   "commercial_use": true,
+   "derivatives": true,
+   "distribution": true,
+   "name": "opendata.swiss: Freie Nutzung",
+   "share_alike": false,
+   "spdx_id": null,
+   "terms_notice": null,
+   "terms_url": null,
+   "tier": "catalog",
+   "url": "https://opendata.swiss/en/terms-of-use#terms_open"
+  },
+  "earthx:listing": {
+   "approved_on": "2026-11-23",
+   "license_rule": "opendata-swiss/Kanton Genf/opendata-swiss-open",
+   "publisher": "Kanton Genf",
+   "source_id": "opendata-swiss",
+   "source_key": "0c9f943f-ce95-4aaf-96f1-c7282dc84438",
+   "source_rank": 3,
+   "source_url": "https://opendata.swiss/de/dataset/territoire-1800"
+  },
+  "earthx:maturity": "stable",
+  "extent": {
+   "spatial": {
+    "bbox": [
+     [
+      5.9548,
+      46.1305,
+      6.2812,
+      46.3318
+     ]
+    ]
+   },
+   "temporal": {
+    "interval": [
+     [
+      null,
+      null
+     ]
+    ]
+   }
+  },
+  "id": "opendata-swiss.0c9f943f-ce95-4aaf-96f1-c7282dc84438",
+  "keywords": [
+   "boundaries",
+   "addresses",
+   "cadastre"
+  ],
+  "license": "proprietary",
+  "links": [
+   {
+    "href": "https://opendata.swiss/de/dataset/territoire-1800",
+    "rel": "via",
+    "title": "Source"
+   },
+   {
+    "href": "https://opendata.swiss/en/terms-of-use#terms_open",
+    "rel": "license",
+    "title": "opendata.swiss: Freie Nutzung"
+   }
+  ],
+  "providers": [
+   {
+    "name": "Kanton Genf",
+    "roles": [
+     "licensor"
+    ]
+   }
+  ],
+  "stac_extensions": [],
+  "stac_version": "1.0.0",
+  "title": "Territoire 1800",
+  "type": "Collection"
+ },
+ "items": [],
+ "verify": {
+  "account": "none",
+  "checked_on": "2026-12-16",
+  "data_region": null,
+  "files": [
+   {
+    "cors": "none",
+    "final_host": "extract.sitg.ge.ch",
+    "format": {
+     "format": "unknown"
+    },
+    "href": "https://extract.sitg.ge.ch/files/HISTO_ATLAS_TERRITOIRE_1800-GEOTIFF_JPEG10.zip",
+    "length": 177320135,
+    "media_type": "application/zip",
+    "outcome": "failed",
+    "partial": true,
+    "reason": "format_unknown",
+    "status": 206
+   },
+   {
+    "cors": "none",
+    "final_host": "extract.sitg.ge.ch",
+    "format": {
+     "format": "unknown"
+    },
+    "href": "https://extract.sitg.ge.ch/files/HISTO_ATLAS_TERRITOIRE_1800-GEOTIFF_LZW.zip",
+    "length": 383461623,
+    "media_type": "application/zip",
+    "outcome": "failed",
+    "partial": true,
+    "reason": "format_unknown",
+    "status": 206
+   },
+   {
+    "accept_ranges": "bytes",
+    "cors": "any",
+    "final_host": "ge.ch",
+    "format": {
+     "big_tiff": true,
+     "format": "cog",
+     "tiff": {
+      "bands": 3,
+      "data_type": "uint8",
+      "epsg": 2056,
+      "geo_keys_read": true,
+      "height": 16487,
+      "nodata": null,
+      "overviews": 6,
+      "tile_size": [
+       512,
+       512
+      ],
+      "tiled": true,
+      "width": 17717
+     }
+    },
+    "href": "https://ge.ch/sitg/geodata/SITG/COG-DATA/HISTO_ATLAS_TERRITOIRE_1800.tif",
+    "length": 184940721,
+    "media_type": "image/tiff",
+    "outcome": "passed",
+    "partial": true,
+    "reason": "ok",
+    "status": 206
+   }
+  ],
+  "items": 0
+ }
+}

@@ -1,0 +1,105 @@
+# A candidate for a full entry (M5-20 plan §14.1; adr/0031 §4.4, §8), written by `discovery propose` in a harvest run.
+# What was harvested, the proposed id and how the full entry takes over the listed row (`takeover`), the licence with
+# its decision by rules (F15 = 1) and the result of Verify. The fields under `onboarding` are for the onboarding of the
+# full entry. To take a candidate out, block its entry in backend/catalog/blocked.yaml; this file is never deleted.
+source_id: fsdi-stac
+source_key: ch.meteoschweiz.ogd-radar-hail
+listed_id: fsdi-stac.ch.meteoschweiz.ogd-radar-hail
+listed_state: published
+first_proposed: 2026-12-16
+proposed_id: ch.meteoschweiz.ogd-radar-hail
+takeover:
+  via: coll
+  key: coll:data.geo.admin.ch/ch.meteoschweiz.ogd-radar-hail
+harvested:
+  title: Radar products hail - POH (probability of hail) and MESHS (maximum hail size)
+  description: 'Hail: Probability of hail, expressed as a percentage POH and maximum
+    expected severe hail size in cm MESHS. Updated every 5 minutes and every day,
+    available for the last 14 days. Hail products are only calculated between April
+    1st and September 30th. All files published outside this period (e.g., in winter)
+    are empty.'
+  publisher: Federal Office of Meteorology and Climatology MeteoSwiss
+  keywords:
+  - other
+  doi: null
+  licence_statements:
+  - CC-BY
+  bbox:
+  - 5.96
+  - 45.82
+  - 10.49
+  - 47.81
+  extent_basis: source
+  temporal:
+  - '2026-12-16T04:00:20.450193Z'
+  - '2026-12-16T04:00:20.452020Z'
+  source_url: https://data.geo.admin.ch/browser/index.html#/collections/ch.meteoschweiz.ogd-radar-hail
+  landing_url: https://data.geo.admin.ch/browser/index.html#/collections/ch.meteoschweiz.ogd-radar-hail
+  distributions: []
+licence:
+  license_ref:
+  - cc-by
+  license_rule: fsdi-stac/Federal Office of Meteorology and Climatology MeteoSwiss/cc-by
+  license:
+    spdx_id: null
+    name: Creative Commons Attribution (ohne Versionsangabe)
+    url: https://creativecommons.org/licenses/
+    commercial_use: true
+    distribution: true
+    derivatives: true
+    share_alike: false
+    attribution_required: true
+    tier: processing
+    attribution_modified: © Federal Office of Meteorology and Climatology MeteoSwiss
+      (modified)
+    attribution_unmodified: © Federal Office of Meteorology and Climatology MeteoSwiss
+    terms_url: null
+  legal_status: cleared
+  decided_by: rules
+  decided_on: 2026-12-16
+verify:
+  checked_on: 2026-12-16
+  files:
+  - href: https://data.geo.admin.ch/ch.meteoschweiz.ogd-radar-hail/20261203-ch/bzc263370000vl.845.h5
+    outcome: passed
+    reason: ok
+    status: 206
+    media_type: application/x-hdf5
+    length: 24044
+    accept_ranges: bytes
+    partial: true
+    cors: any
+    final_host: data.geo.admin.ch
+    format:
+      format: hdf5
+  - href: https://data.geo.admin.ch/ch.meteoschweiz.ogd-radar-hail/20261204-ch/bzc263380000vl.845.h5
+    outcome: passed
+    reason: ok
+    status: 206
+    media_type: application/x-hdf5
+    length: 24044
+    accept_ranges: bytes
+    partial: true
+    cors: any
+    final_host: data.geo.admin.ch
+    format:
+      format: hdf5
+  - href: https://data.geo.admin.ch/ch.meteoschweiz.ogd-radar-hail/20261205-ch/bzc263390000vl.845.h5
+    outcome: passed
+    reason: ok
+    status: 206
+    media_type: application/x-hdf5
+    length: 24044
+    accept_ranges: bytes
+    partial: true
+    cors: any
+    final_host: data.geo.admin.ch
+    format:
+      format: hdf5
+  items: 3
+  account: none
+  data_region: null
+onboarding:
+  way: null
+  profile: null
+  notes: null

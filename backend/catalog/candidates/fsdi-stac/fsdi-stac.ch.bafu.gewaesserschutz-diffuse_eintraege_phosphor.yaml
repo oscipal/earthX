@@ -1,0 +1,103 @@
+# A candidate for a full entry (M5-20 plan §14.1; adr/0031 §4.4, §8), written by `discovery propose` in a harvest run.
+# What was harvested, the proposed id and how the full entry takes over the listed row (`takeover`), the licence with
+# its decision by rules (F15 = 1) and the result of Verify. The fields under `onboarding` are for the onboarding of the
+# full entry. To take a candidate out, block its entry in backend/catalog/blocked.yaml; this file is never deleted.
+source_id: fsdi-stac
+source_key: ch.bafu.gewaesserschutz-diffuse_eintraege_phosphor
+listed_id: fsdi-stac.ch.bafu.gewaesserschutz-diffuse_eintraege_phosphor
+listed_state: published
+first_proposed: 2026-12-16
+proposed_id: ch.bafu.gewaesserschutz-diffuse_eintraege_phosphor
+takeover:
+  via: coll
+  key: coll:data.geo.admin.ch/ch.bafu.gewaesserschutz-diffuse_eintraege_phosphor
+harvested:
+  title: Diffuse dissolved phosphorus inputs into waters, modelled values
+  description: Phosphorus inputs into waters represent an undesirable pollution load.
+    Over recent decades high inputs of dissolved phosphorus have led to eutrophication
+    of the lakes of the central plateau. A total of some 740 tonnes of dissolved phosphorus
+    enter Swiss waters every year from diffuse sources. Intensively used grassland
+    on hillsides is responsible for high inputs. </p><p>The dissolved phosphorus inputs
+    into waters have been analysed by the MODIFFUS material flux model for all the
+    diffuse input sources (arable land, permanent grassland, forest, glaciers, urban
+    green space etc.) and their pathways (leaching, run-off, drainage, atmospheric
+    deposition etc.). The map shows the total input for each land use category in
+    the hectare grid, based on the 2013/18 land use statistics. Average climatic conditions
+    are used and the reference year is2020. </p><p> These modelled values are not
+    equivalent to values measured in the waters because they do not take into account
+    the conversion and deposition processes, both on land and in the waters themselves.
+    The results are interpretable for hydrological or administrative units over 50
+    km² in size, but not for single pixels
+  publisher: Federal Office for the Environment FOEN
+  keywords:
+  - other
+  doi: null
+  licence_statements:
+  - https://opendata.swiss/en/terms-of-use#terms_open
+  bbox:
+  - 5.96
+  - 45.82
+  - 10.49
+  - 47.81
+  extent_basis: source
+  temporal:
+  - '2023-01-01T00:00:00Z'
+  - '2023-01-01T00:00:00Z'
+  source_url: https://data.geo.admin.ch/browser/index.html#/collections/ch.bafu.gewaesserschutz-diffuse_eintraege_phosphor
+  landing_url: https://data.geo.admin.ch/browser/index.html#/collections/ch.bafu.gewaesserschutz-diffuse_eintraege_phosphor
+  distributions: []
+licence:
+  license_ref:
+  - opendata-swiss-open
+  license_rule: fsdi-stac/Federal Office for the Environment FOEN/opendata-swiss-open
+  license:
+    spdx_id: null
+    name: 'opendata.swiss: Freie Nutzung'
+    url: https://opendata.swiss/en/terms-of-use#terms_open
+    commercial_use: true
+    distribution: true
+    derivatives: true
+    share_alike: false
+    attribution_required: false
+    tier: processing
+    attribution_modified: null
+    attribution_unmodified: null
+    terms_url: null
+  legal_status: cleared
+  decided_by: rules
+  decided_on: 2026-12-16
+verify:
+  checked_on: 2026-12-16
+  files:
+  - href: https://data.geo.admin.ch/ch.bafu.gewaesserschutz-diffuse_eintraege_phosphor/gewaesserschutz-diffuse_eintraege_phosphor/gewaesserschutz-diffuse_eintraege_phosphor_2056.tif
+    outcome: passed
+    reason: ok
+    status: 206
+    media_type: image/tiff; application=geotiff; profile=cloud-optimized
+    length: 23906035
+    accept_ranges: bytes
+    partial: true
+    cors: any
+    final_host: data.geo.admin.ch
+    format:
+      format: cog
+      tiff:
+        width: 3484
+        height: 2207
+        bands: 1
+        data_type: float32
+        tiled: true
+        tile_size:
+        - 512
+        - 512
+        overviews: 4
+        epsg: 2056
+        nodata: '-3.40282306073709653e+38'
+        geo_keys_read: true
+  items: 1
+  account: none
+  data_region: null
+onboarding:
+  way: null
+  profile: null
+  notes: null
