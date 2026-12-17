@@ -9,7 +9,7 @@ from __future__ import annotations
 import gzip
 import json
 import math
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 import pytest
@@ -28,7 +28,8 @@ from ..objectstore import conftest as objectstore_fixtures
 
 FIXTURE = Path(__file__).parents[2] / "fixtures" / "display" / "vector" / "points.pmtiles"
 SET, STAND = "de-district", "1950-12-31"
-ROW = ("a" * 64, 7.0, 48.0, 10.0, 51.0, 0, 8)
+BUILT_AT = datetime(1951, 6, 1, 9, 0, tzinfo=UTC)
+ROW = ("a" * 64, 7.0, 48.0, 10.0, 51.0, 0, 8, BUILT_AT)
 INSIDE = "8/133/86"
 
 store_env = objectstore_fixtures.store_env
@@ -121,7 +122,7 @@ def test_a_tile_beyond_the_zooms_or_the_extent_of_the_set_is_empty(rig: _Rig, ti
 
 
 def test_a_tile_the_archive_lacks_is_empty(rig: _Rig) -> None:
-    rig.service.answer = (ROW[0], -180.0, -85.0, 180.0, 85.0, 0, 8)
+    rig.service.answer = (ROW[0], -180.0, -85.0, 180.0, 85.0, 0, 8, BUILT_AT)
     assert rig.get(_tile_at(8, -120.0, 40.0)).status_code == 204
 
 
@@ -139,12 +140,31 @@ def test_a_failing_store_is_unavailable_and_logs_the_class_only(
     monkeypatch.setattr(boundary_tile_route, "read_boundary_range", broken)
     with caplog.at_level("WARNING"):
         assert rig.get(INSIDE).status_code == 503
-    assert "StoreUnavailable" in caplog.text and "secret-host-name" not in caplog.text and SET not in caplog.text
+    [record] = [record for record in caplog.records if record.name == "earthx.api.boundary_tile_route"]
+    assert (record.getMessage(), record.status, record.error) == ("boundary tile failed", 503, "StoreUnavailable")
+    assert not record.args and not hasattr(record, "set_id") and not hasattr(record, "tile")
+    assert "secret-host-name" not in caplog.text and SET not in caplog.text and STAND not in caplog.text
 
 
-def test_an_archive_that_is_malformed_is_a_bad_gateway(store: Store, tmp_path: Path) -> None:
+def test_an_archive_that_is_malformed_is_a_bad_gateway(store: Store, tmp_path: Path,
+                                                       caplog: pytest.LogCaptureFixture) -> None:
     _upload(store, tmp_path, b"not a pmtiles archive" * 20)
-    assert _Rig(store).get(INSIDE).status_code == 502
+    with caplog.at_level("WARNING"):
+        assert _Rig(store).get(INSIDE).status_code == 502
+    [record] = [record for record in caplog.records if record.name == "earthx.api.boundary_tile_route"]
+    assert (record.getMessage(), record.status, record.error) == ("boundary tile failed", 502, "PMTilesError")
+
+
+def test_a_tile_compression_that_is_not_served_is_a_bad_gateway(rig: _Rig, monkeypatch: pytest.MonkeyPatch,
+                                                                caplog: pytest.LogCaptureFixture) -> None:
+    def zstd(*args: object) -> tuple[bytes, int]:
+        return b"x", 4
+
+    monkeypatch.setattr(boundary_tile_route, "_read_tile", zstd)
+    with caplog.at_level("WARNING"):
+        assert rig.get(INSIDE).status_code == 502
+    [record] = [record for record in caplog.records if record.name == "earthx.api.boundary_tile_route"]
+    assert (record.status, record.error) == (502, "tile_compression")
 
 
 def test_a_stand_built_again_is_read_from_its_new_archive(store: Store, tmp_path: Path, rig: _Rig) -> None:
@@ -155,6 +175,17 @@ def test_a_stand_built_again_is_read_from_its_new_archive(store: Store, tmp_path
     rig.service.answer = ("b" * 64, *ROW[1:])
     assert rig.get(INSIDE).status_code == 502
     assert [key[2] for key in rig.service._archives] == ["a" * 64, "b" * 64]
+
+
+def test_the_same_file_built_again_is_read_anew(store: Store, tmp_path: Path, rig: _Rig) -> None:
+    """A rebuild from the same file (a level changed in boundaries.yaml) keeps the hash but not the time."""
+    assert rig.get(INSIDE).status_code == 200
+    store.s3.delete_objects(list(store.s3.list_keys("reference/")))
+    (tmp_path / "again").mkdir()
+    _upload(store, tmp_path / "again", b"not a pmtiles archive" * 20)
+    rig.service.answer = (*ROW[:7], datetime(1951, 6, 2, 9, 0, tzinfo=UTC))
+    assert rig.get(INSIDE).status_code == 502
+    assert len(rig.service._archives) == 2
 
 
 def test_without_the_service_the_route_is_unavailable() -> None:

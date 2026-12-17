@@ -8,13 +8,14 @@ Served only for a row of ``earthx_boundary_set`` that is ``built``: its licence 
 
 The files are those the build uploaded to ``reference/boundaries/{set_id}/{stand}/``; they are read by range like the
 tiles of a listed entry (:mod:`earthx.api.vector_tile_route`, A4), with the same answers to a failing store or archive. A
-reader is kept per set, stand and hash of the build, so a stand built again is read anew. A log line names the class of
-an error, never the set or the tile.
+reader is kept per set, stand, hash and time of the build, so a stand built again is read anew, also from the same file.
+A log line ``boundary tile failed`` names the status and the class of an error, never the set or the tile.
 """
 
 from __future__ import annotations
 
 import datetime
+import logging
 from collections import OrderedDict
 from dataclasses import dataclass, field
 
@@ -30,18 +31,19 @@ from earthx.api.vector_tile_route import (
     MVT,
     READER_CACHE_SIZE,
     _Archive,
-    _failed,
 )
 from earthx.catalog.display_tiles import Tile, tile_meets
-from earthx.objectstore.errors import ObjectStoreError
+from earthx.objectstore.errors import ObjectStoreError, ResultNotFound
 from earthx.objectstore.reference import boundary_prefix, read_boundary_range
 from earthx.objectstore.results import Store
 from earthx.readers.pmtiles import PMTilesError, PMTilesReader
 
 __all__ = ["BoundaryTiles", "router"]
 
+LOGGER = logging.getLogger("earthx.api.boundary_tile_route")
+
 _BUILT = """
-SELECT built_sha256, west, south, east, north, min_zoom, max_zoom FROM public.earthx_boundary_set
+SELECT built_sha256, west, south, east, north, min_zoom, max_zoom, built_at FROM public.earthx_boundary_set
 WHERE set_id = %s AND stand = %s AND status = 'built'
 """
 
@@ -55,16 +57,17 @@ class BoundaryTiles:
     pool: object
     store: Store
     cache_size: int = READER_CACHE_SIZE
-    _archives: OrderedDict[tuple[str, str, str], _Archive] = field(default_factory=OrderedDict, init=False)
+    _archives: OrderedDict[tuple[str, str, str, datetime.datetime], _Archive] = field(default_factory=OrderedDict,
+                                                                                      init=False)
 
     async def built(self, set_id: str, stand: str) -> tuple | None:
         async with self.pool.connection() as conn:  # type: ignore[attr-defined]
             cursor = await conn.execute(_BUILT, (set_id, stand))
             return await cursor.fetchone()
 
-    def archive(self, set_id: str, stand: str, digest: str) -> _Archive:
+    def archive(self, set_id: str, stand: str, digest: str, built_at: datetime.datetime) -> _Archive:
         """The reader of one build, the least recently used one dropped beyond ``cache_size``; event loop only."""
-        key = (set_id, stand, digest)
+        key = (set_id, stand, digest, built_at)
         found = self._archives.get(key)
         if found is None:
             store = self.store
@@ -98,6 +101,11 @@ def _read_tile(service: BoundaryTiles, set_id: str, stand: str, archive: _Archiv
     return data, header.tile_compression
 
 
+def _failed(status: int, error: str) -> Response:
+    LOGGER.warning("boundary tile failed", extra={"status": status, "error": error})
+    return Response(status_code=status)
+
+
 @router.get("/boundaries/{set_id}/{stand}/{z}/{x}/{y}.mvt")
 async def boundary_tile(request: Request, set_id: str, stand: str, z: int, x: int, y: int) -> Response:
     service: BoundaryTiles | None = getattr(request.app.state, "earthx_boundary_tiles", None)
@@ -112,14 +120,19 @@ async def boundary_tile(request: Request, set_id: str, stand: str, z: int, x: in
     row = await service.built(set_id, datetime.date.fromisoformat(stand))
     if row is None:
         return Response(status_code=404)
-    digest, west, south, east, north, min_zoom, max_zoom = row
+    digest, west, south, east, north, min_zoom, max_zoom, built_at = row
     tile = Tile(z, x, y)
     if not min_zoom <= z <= max_zoom or not tile_meets(tile, (west, south, east, north)):
         return Response(status_code=204)
     try:
-        read = await run_in_threadpool(_read_tile, service, set_id, stand, service.archive(set_id, stand, digest), tile)
-    except (ObjectStoreError, PMTilesError) as error:
-        return _failed(error)
+        archive = service.archive(set_id, stand, digest, built_at)
+        read = await run_in_threadpool(_read_tile, service, set_id, stand, archive, tile)
+    except ResultNotFound:
+        return Response(status_code=404)
+    except ObjectStoreError as error:
+        return _failed(503, type(error).__name__)
+    except PMTilesError as error:
+        return _failed(502, type(error).__name__)
     if read is None:
         return Response(status_code=204)
     data, compression = read
@@ -127,5 +140,5 @@ async def boundary_tile(request: Request, set_id: str, stand: str, z: int, x: in
     if compression == _GZIP:
         headers["Content-Encoding"] = "gzip"
     elif compression != _NO_COMPRESSION:
-        return Response(status_code=502)
+        return _failed(502, "tile_compression")
     return Response(content=data, media_type=MVT, headers=headers)
