@@ -13,6 +13,7 @@ from datetime import date
 import psycopg
 import pytest
 
+from earthx.catalog import listed_shown as listed_shown_module
 from earthx.catalog.listed import HAND_SOURCE, BlockReason, BlockRule, BlockScope
 from earthx.catalog.listed_search import (
     Gone,
@@ -31,9 +32,16 @@ from tests.integration.listed_rows import AsyncFace, insert_row
 
 RULES = replace(OFF, listed_visible="displayable", show_wms=False)
 BLOCKED = frozenset({"blocked.example.org"})
-SHOWN = ("raster-file", "vector-file")
+SHOWN = ("vector-file", "vector-two")
 HIDDEN = (
-    "not-checked", "in-review", "check-failed", "hidden-licence", "blocked-host", "wms-service", "other-licence",
+    "raster-file",
+    "not-checked",
+    "in-review",
+    "check-failed",
+    "hidden-licence",
+    "blocked-host",
+    "wms-service",
+    "other-licence",
 )
 BAVARIA = area_of(11.2, 48.2, 11.6, 48.4)
 
@@ -46,6 +54,7 @@ def _shown(**values: object) -> ListedShown:
 
 def _rows(conn: psycopg.Connection) -> None:
     """Two entries that can be shown and, one for each way out, entries that cannot."""
+    shown(conn, "vector-two", kind="vector", bounds=None, host="files.example.org")
     shown(conn, "raster-file", kind="raster", host="files.example.org")
     shown(conn, "vector-file", kind="vector", bounds=None)
     entry(conn, "not-checked", title="Entry not-checked")
@@ -69,7 +78,7 @@ def _count(conn: psycopg.Connection, shown_: ListedShown | None, **where: object
 def test_the_catalogue_page_and_its_count_name_only_the_entries_with_a_block_that_can_be_served(conn):
     _rows(conn)
     found = _shown()
-    assert sorted(_page(conn, found)) == ["raster-file", "vector-file"]
+    assert sorted(_page(conn, found)) == ["vector-file", "vector-two"]
     assert _count(conn, found) == 2
 
 
@@ -147,7 +156,12 @@ def test_one_entry_that_cannot_be_shown_is_no_entry_and_not_a_gone_one(conn):
 def test_a_tombstone_stays_gone_whatever_the_switch_says(conn):
     insert_row(conn, "removed", source_id=HAND_SOURCE)
     apply_blocklist(
-        conn, [BlockRule(BlockScope.ENTRY, BlockReason.LEGAL, date(2026, 11, 1), source_id=HAND_SOURCE, source_key="removed")]
+        conn,
+        [
+            BlockRule(
+                BlockScope.ENTRY, BlockReason.LEGAL, date(2026, 11, 1), source_id=HAND_SOURCE, source_key="removed"
+            )
+        ],
     )
     for found in (_shown(), None):
         answer = asyncio.run(listed_entry(AsyncFace(conn), "removed", shown=found))
@@ -187,3 +201,10 @@ def test_the_text_search_in_an_area_keeps_to_the_entries_that_can_be_shown(conn)
 def test_a_condition_made_by_hand_reads_the_rules_it_is_given(value):
     found = listed_shown(TERMS, replace(RULES, listed_visible=value), BLOCKED)
     assert (found is None) is (value == "all")
+
+
+def test_a_raster_block_does_not_count_until_a14b_brings_the_route(conn, monkeypatch):
+    shown(conn, "raster-only", kind="raster", host="files.example.org")
+    assert _page(conn, _shown()) == []
+    monkeypatch.setattr(listed_shown_module, "NOT_YET_SHOWN", ())
+    assert _page(conn, _shown()) == ["raster-only"] and _count(conn, _shown()) == 1

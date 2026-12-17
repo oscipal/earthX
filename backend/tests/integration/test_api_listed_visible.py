@@ -29,8 +29,8 @@ from tests.integration.listed_rows import insert_row
 pytestmark = pytest.mark.anyio
 
 FULL = [config.dataset_id for config in REGISTRY]
-SHOWN = ["shown-raster", "shown-vector"]
-HIDDEN = ["no-block", "block-in-review", "block-hidden", "unknown-licence"]
+SHOWN = ["shown-vector", "shown-vector-two"]
+HIDDEN = ["shown-raster", "no-block", "block-in-review", "block-hidden", "unknown-licence"]
 
 
 def _commit(work: Callable[[psycopg.Connection], None]) -> None:
@@ -42,6 +42,9 @@ def _commit(work: Callable[[psycopg.Connection], None]) -> None:
 
 def _rows(conn: psycopg.Connection) -> None:
     shown(conn, "shown-vector", kind="vector", bounds=None, bbox=(11.3, 48.25, 11.4, 48.3))
+    shown(
+        conn, "shown-vector-two", kind="vector", bounds=None, host="files.example.org", bbox=(11.3, 48.25, 11.4, 48.3)
+    )
     shown(conn, "shown-raster", kind="raster", host="files.example.org", bbox=(11.3, 48.25, 11.4, 48.3))
     entry(conn, "no-block", bbox=(11.3, 48.25, 11.4, 48.3), title="Entry no-block")
     shown(conn, "block-in-review", state="display_review", approved=False, kind="vector", bounds=None)
@@ -50,7 +53,15 @@ def _rows(conn: psycopg.Connection) -> None:
     insert_row(conn, "removed-entry", source_id=HAND_SOURCE)
     apply_blocklist(
         conn,
-        [BlockRule(BlockScope.ENTRY, BlockReason.LEGAL, date(2026, 11, 1), source_id=HAND_SOURCE, source_key="removed-entry")],
+        [
+            BlockRule(
+                BlockScope.ENTRY,
+                BlockReason.LEGAL,
+                date(2026, 11, 1),
+                source_id=HAND_SOURCE,
+                source_key="removed-entry",
+            )
+        ],
     )
 
 
@@ -106,10 +117,10 @@ async def test_the_count_of_the_listed_entries_is_that_of_the_ones_that_can_be_s
 
 async def test_a_page_goes_on_among_the_entries_that_can_be_shown(client):
     first = await client.get("/stac/collections", params={"entry": "listed", "limit": 1})
-    assert _ids(first) == ["shown-raster"]
+    assert _ids(first) == ["shown-vector"]
     link = next(link for link in first.json()["links"] if link["rel"] == "next")
     second = await client.get("/stac/collections", params=dict(httpx.URL(link["href"]).params))
-    assert _ids(second) == ["shown-vector"]
+    assert _ids(second) == ["shown-vector-two"]
     assert not any(link["rel"] == "next" for link in second.json()["links"])
 
 

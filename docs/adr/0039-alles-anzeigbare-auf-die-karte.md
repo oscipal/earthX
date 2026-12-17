@@ -919,7 +919,7 @@ Wortlaut Otto, 17.12.2026: „Ich will eigentlich nur Sachen haben, die wir auch
 
 ### 18.2 Die Regel
 
-Ein gelisteter Eintrag ist **anzeigbar**, solange er einen Block hat, den die Kachel-, Legenden- oder Vektorroute jetzt ausliefern dürfte: genau die Bedingung von `servable_sql` (`display_checks.py`), also Block sichtbar mit Stufe und Freigabe, Eintrag veröffentlicht, Lizenzklasse erlaubt die Art, Host nicht gesperrt, `show_wms` (§17) eingehalten. Eine Prüfung, die den Block erst anlegt („Import angefordert“, Zustand `display_review`), macht den Eintrag nicht anzeigbar; die bestandene Prüfung mit Freigabe nach festen Regeln (§8.4) tut es. Eine Art, die später dazukommt (Tabellen aus A21, Vektordienste aus A4b), läuft über dieselbe Regel und braucht hier keine Änderung. Volle Einträge der Registry sind immer anzeigbar.
+Ein gelisteter Eintrag ist **anzeigbar**, solange er einen Block hat, den die Kachel-, Legenden- oder Vektorroute jetzt ausliefern dürfte: genau die Bedingung von `servable_sql` (`display_checks.py`), also Block sichtbar mit Stufe und Freigabe, Eintrag veröffentlicht, Lizenzklasse erlaubt die Art, Host nicht gesperrt, `show_wms` (§17) eingehalten. Eine Prüfung, die den Block erst anlegt („Import angefordert“, Zustand `display_review`), macht den Eintrag nicht anzeigbar; die bestandene Prüfung mit Freigabe nach festen Regeln (§8.4) tut es. Eine Art, die später dazukommt (Tabellen aus A21, Vektordienste aus A4b), läuft über dieselbe Regel und braucht hier keine Änderung. Volle Einträge der Registry sind immer anzeigbar. Ausgenommen sind Arten, die die Karte noch nicht zeigt: heute `raster` (§18.5).
 
 ### 18.3 Was bei `displayable` nicht mehr zu sehen ist
 
@@ -942,7 +942,7 @@ Tabellen, Blöcke, Migrationen, Code, Harvest, Prüfungen, Importe, Linkprüfung
 
 - Die Zahl „nachher“ im Prüfblock `a22-bestand` ist eine obere Schranke: Die Lizenzklasse rechnet `api` in Python, SQL zählt nur Zustand, Stufe und Freigabe.
 - Die Bedingung ist ein `EXISTS` über `earthx_listed_display`; Postgres plant daraus einen Semi-Join. Bei vielen verborgenen Einträgen wird die Seite vom kleinen Block-Teil her gelesen. Zeit am echten Bestand: Prüfblock `a22-bestand` (Plan §6).
-- Ein **Raster-Block** (A14a, Art `raster`) macht einen Eintrag nach dem Wortlaut Ottos („Raster-Block bestanden“) anzeigbar, sobald er sichtbar und freigegeben ist. Die Karte zeigt ihn erst mit A14b; bis dahin steht die Zeile im Data catalogue mit „Source“ da und ohne „Show on map“. Soll ein Raster erst zählen, wenn die Karte es zeigt, ist das eine Zeile in `servable_sql` und eine Entscheidung Ottos.
+- Ein **Raster-Block** (A14a, Art `raster`) zählt **noch nicht** (Otto, 17.12.2026: „anzeigbar“ heißt, die Karte zeigt es). Ein Eintrag mit nur einem solchen Block fehlt im Data catalogue, in der Suche und auf der Eintragsroute, obwohl der Block sichtbar und freigegeben sein kann. **A14b schaltet ihn frei:** Mit der Kachelroute leert A14b die Liste `NOT_YET_SHOWN` in `catalog/listed_shown.py` (eine Zeile, ein Test hält beide Zustände). `servable_sql` und die Routen bleiben unberührt.
 - Bei `displayable` zählt der Vektorarm der Hybrid-Suche die Treffer zuerst und liest klein genug exakt (`exact_up_to`), statt den HNSW-Index mit einem harten Filter zu durchlaufen.
 
 ## Anhang A — Zählung auf Ottos Bestand

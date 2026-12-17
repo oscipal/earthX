@@ -3,7 +3,7 @@
 - **Aufgabe:** Auftrag von Otto vom 17.12.2026 (Text-Auftrag, Stufe A): „Ich will eigentlich nur Sachen haben, die wir auch
   anzeigen können. Ziel ist, die übrigen auch anzeigen zu können.“
 - **Nummer:** A22, vorgegeben im Auftrag. Steht in PR-Titel und Log-Zeile.
-- **Status:** fest (Otto, 17.12.2026). F1 = 1, F2 = 1 (§2). Gebaut in einem PR (Backend mit Dokumenten); ein Frontend-PR
+- **Status:** fest (Otto, 17.12.2026). F1 = 1, F2 = 1 (§2); Raster zählt erst mit A14b (§1). Gebaut in einem PR (Backend mit Dokumenten); ein Frontend-PR
   ist nicht nötig (§5).
 - **Grundlage:** `adr/0039` §16, §17 (A20, Schalter `show_wms`), `adr/0033`, `docs/ui/leitfaden.md`; Code auf `main`
   (`add5836`).
@@ -16,7 +16,9 @@
 Ein veröffentlichter gelisteter Eintrag ist **anzeigbar**, wenn er einen Block hat, den eine Route jetzt ausliefern darf
 (`servable_sql`, `display_checks.py`): sichtbar mit Stufe und Freigabe, Lizenzklasse erlaubt die Art, Host nicht gesperrt,
 `show_wms` eingehalten. Erst die bestandene Prüfung mit Freigabe macht ihn sichtbar, nicht „Import angefordert“. Volle
-Einträge sind immer sichtbar. Eine neue Art (Tabellen A21, Vektordienste A4b) läuft über dieselbe Regel.
+Einträge sind immer sichtbar. **Raster-Blöcke (A14a) zählen noch nicht** (Otto, 17.12.2026: „anzeigbar“ heißt, die Karte zeigt
+es): `NOT_YET_SHOWN` in `catalog/listed_shown.py`. **A14b schaltet sie frei**, indem es diese Liste leert, sobald die
+Kachelroute für Raster da ist. Eine neue Art (Tabellen A21, Vektordienste A4b) läuft über dieselbe Regel.
 
 ## 2. Antworten Ottos (17.12.2026)
 
@@ -39,7 +41,7 @@ Eintrag; ein Test hält das fest).
 
 ## 4. Tests
 
-- `tests/integration/test_listed_visible.py` (zurückgerollte Verbindungen): Seite, Zahl, Folgeseite, Filter, Dokumente,
+- `tests/integration/test_listed_visible.py` (zurückgerollte Verbindungen; auch: ein Raster-Block zählt nicht, bis `NOT_YET_SHOWN` leer ist): Seite, Zahl, Folgeseite, Filter, Dokumente,
   Einzeleintrag, Grabstein, Text- und Gebietssuche, jeder Weg, der einen Eintrag ausblendet (nicht geprüft, in Prüfung,
   verborgen, Lizenz, Host, WMS bei `show_wms` aus, unbekannte Lizenz, nicht veröffentlicht), `paid_offer`, Erscheinen nach der
   Freigabe ohne Handarbeit.
@@ -75,8 +77,8 @@ foreach ($name in @('bilanz.csv', 'kategorien.csv', 'arten.csv')) {
     Remove-Item -LiteralPath (Join-Path $out $name) -ErrorAction SilentlyContinue
 }
 $ok = "d.state = 'display_visible' AND d.tier IS NOT NULL AND d.approved_on IS NOT NULL"
-$shown = "EXISTS (SELECT 1 FROM public.earthx_listed_display d WHERE d.dataset_id = e.dataset_id AND $ok AND d.kind <> 'map_wms')"
-$shownWms = "EXISTS (SELECT 1 FROM public.earthx_listed_display d WHERE d.dataset_id = e.dataset_id AND $ok)"
+$shown = "EXISTS (SELECT 1 FROM public.earthx_listed_display d WHERE d.dataset_id = e.dataset_id AND $ok AND d.kind NOT IN ('map_wms', 'raster'))"
+$shownWms = "EXISTS (SELECT 1 FROM public.earthx_listed_display d WHERE d.dataset_id = e.dataset_id AND $ok AND d.kind <> 'raster')"
 $queries = [ordered]@{
     'bilanz.csv'     = "SELECT what, n FROM (SELECT 1 AS o, 'full_entries' AS what, count(*) AS n FROM public.earthx_dataset_search WHERE entry = 'full' UNION ALL SELECT 2, 'listed_before', count(*) FROM public.earthx_listed_entry e WHERE e.state = 'published' UNION ALL SELECT 3, 'listed_after_upper_bound_wms_off', count(*) FROM public.earthx_listed_entry e WHERE e.state = 'published' AND $shown UNION ALL SELECT 4, 'listed_after_upper_bound_wms_on', count(*) FROM public.earthx_listed_entry e WHERE e.state = 'published' AND $shownWms) s ORDER BY o"
     'kategorien.csv' = "SELECT e.category, count(*) AS before, count(*) FILTER (WHERE $shown) AS after_upper_bound FROM public.earthx_listed_entry e WHERE e.state = 'published' GROUP BY 1 ORDER BY 1"

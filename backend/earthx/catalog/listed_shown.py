@@ -3,7 +3,8 @@
 ``listed_visible`` of ``display_rules.yaml`` is ``displayable`` (the file) or ``all``. With ``displayable`` a published
 listed entry belongs to the Data catalogue, the search, ``numberMatched`` and the entry route only while it has a block
 that a tile, legend or vector route may serve now: the rule of :func:`~earthx.catalog.display_checks.servable_sql`, so
-that a kind that comes later (a table, A21; a vector service, A4b) needs no change here. Nothing is deleted: the entry
+that a kind that comes later (a table, A21; a vector service, A4b) needs no change here. A kind the map cannot show yet
+(:data:`NOT_YET_SHOWN`: raster until A14b) does not count. Nothing is deleted: the entry
 stays in Postgres, harvest, checks and imports run for it as before, and it is named again once its display passes.
 
 Full entries of the registry are not touched.
@@ -16,13 +17,19 @@ from dataclasses import dataclass, field
 from functools import cache
 from typing import Any
 
-from earthx.catalog.display import DisplayRules, read_display_rules
+from earthx.catalog.display import DisplayKind, DisplayRules, read_display_rules
 from earthx.catalog.display_checks import servable_sql
 from earthx.catalog.licences import LicenceTerm, load_licences
 from earthx.catalog.listed import BlockScope, load_blocked
 from earthx.catalog.sources import read_sources
 
-__all__ = ["ListedShown", "listed_shown", "shown_listed"]
+__all__ = ["NOT_YET_SHOWN", "ListedShown", "listed_shown", "shown_listed"]
+
+#: The kinds of block whose entries do not count yet, because the map has no route that shows them (Otto, 17.12.2026:
+#: "anzeigbar" means the map shows it). A raster block (A14a) is made, checked and approved, but only A14b brings the
+#: tile route: A14b empties this tuple, and the entries with such a block are named from then on. ``servable_sql`` and
+#: the routes are untouched.
+NOT_YET_SHOWN = (DisplayKind.RASTER,)
 
 
 @dataclass(frozen=True, slots=True)
@@ -44,8 +51,8 @@ def listed_shown(
     condition, params = servable_sql(terms, rules, blocked_hosts, block=block, entry=entry)
     return ListedShown(
         f"EXISTS (SELECT 1 FROM public.earthx_listed_display {block} WHERE {block}.dataset_id = {entry}.dataset_id "
-        f"AND {condition})",
-        params,
+        f"AND {block}.kind <> ALL(%(unshown_kinds)s::text[]) AND {condition})",
+        {**params, "unshown_kinds": [kind.value for kind in NOT_YET_SHOWN]},
     )
 
 
