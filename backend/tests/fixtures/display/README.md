@@ -18,3 +18,14 @@ Adressen liegen unter `example.org`. Die Tests ändern einzelne Stellen per Text
   den ersten 1024 Bytes, eine Ausnahme des Dienstes, die Liste der Sammlungen von OGC API Features (eine Sammlung von
   Features, eine Coverage) und zwei Seiten ihrer `items`, die erste mit `numberMatched` und `next`. Von Hand
   geschrieben; die Entität zeigt auf eine Datei, die der Leser nie öffnen darf.
+
+# Grenzen für die Statistik-Karte (A21a)
+
+Synthetisch, von Hand geschrieben für `docs/plans/anzeige/a21-statistik-auf-der-karte.md` §4; keine Grenzdatei wurde
+abgerufen. Die Schlüssel beginnen mit `099`, einem Land, das es nicht gibt; Formen und Namen sind erfunden. Die
+Koordinaten liegen nur deshalb im Bereich von EPSG:25832, damit die Umrechnung nach EPSG:4326 und 3035 echt läuft.
+
+- `boundaries/municipalities.geojson`: fünf Flächen in EPSG:25832 im Aufbau von VG250 (`ARS`, `GEN`, `GF`): drei
+  Gemeinden, von denen zwei eine gemeinsame Kante haben; „Alpha“ mit einem Loch, das „Gamma“ füllt; „Beta“ mit einer
+  Exklave, also ein Schlüssel zweimal; zu „Gamma“ ein Wasserteil mit `GF` 2, den der Filter weglässt. Die Fläche an
+  Land ist 201 km². Die Tests schreiben daraus ein GeoPackage, auch im ZIP, und ändern einzelne Werte für die Fehlerfälle.
