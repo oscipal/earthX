@@ -8,21 +8,26 @@ a dot, and the host is normalized before it is compared at all.
 
 from __future__ import annotations
 
+import functools
 import ipaddress
 import math
 import os
 import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
+from pathlib import Path
 from types import MappingProxyType
 from urllib.parse import urlsplit
 
-from earthx.gateway.errors import UrlRejected, UrlTooLong
+import yaml
+
+from earthx.gateway.errors import HostBlocked, UrlRejected, UrlTooLong
 
 ALLOWED_HOSTS_ENV = "EARTHX_ALLOWED_HOSTS"
 USER_AGENT_ENV = "EARTHX_USER_AGENT"
 SOURCE_INSTANCES_ENV = "EARTHX_SOURCE_INSTANCES"
 LOG_PATHS_ENV = "EARTHX_GATEWAY_LOG_PATHS"
+BLOCKED_HOSTS_ENV = "EARTHX_BLOCKED_HOSTS_FILE"
 # Project name and repository, no person's mail address (adr/0025 F9).
 DEFAULT_USER_AGENT = "EarthX/0.1 (+https://github.com/oscipal/earthX)"
 MAX_USER_AGENT_CHARS = 256
@@ -111,6 +116,38 @@ def log_paths_from_env(environ: Mapping[str, str] | None = None) -> bool:
     return (environ if environ is not None else os.environ).get(LOG_PATHS_ENV, "").strip() == "on"
 
 
+def blocked_hosts_from_env(environ: Mapping[str, str] | None = None) -> frozenset[str]:
+    """The hosts no request may reach (M6-31): the keys of ``blocked`` in the YAML file ``EARTHX_BLOCKED_HOSTS_FILE``
+    names, ``backend/catalog/hosts.yaml`` in the image (``Dockerfile``). Nothing when the variable is unset or empty (tests,
+    a checkout without the image). Read once per process and file; ``catalog`` checks the rest of each line.
+
+    A file that cannot be read, or a ``blocked`` that is no mapping of host names, stops the process at its first policy;
+    the error names the variable, never the value.
+    """
+    raw = (environ if environ is not None else os.environ).get(BLOCKED_HOSTS_ENV, "").strip()
+    return _blocked_hosts_in(raw) if raw else frozenset()
+
+
+@functools.lru_cache(maxsize=8)
+def _blocked_hosts_in(path: str) -> frozenset[str]:
+    try:
+        data = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, yaml.YAMLError):
+        raise ValueError(f"{BLOCKED_HOSTS_ENV}: the file cannot be read as YAML") from None
+    blocked = data.get("blocked") if isinstance(data, dict) else ()
+    if blocked is None:
+        return frozenset()
+    if not isinstance(blocked, dict):
+        raise ValueError(f"{BLOCKED_HOSTS_ENV}: blocked is a mapping of host names")
+    hosts = set()
+    for host in blocked:
+        try:
+            hosts.add(normalize_host(host if isinstance(host, str) else ""))
+        except UrlRejected:
+            raise ValueError(f"{BLOCKED_HOSTS_ENV}: blocked holds a key that is no host name") from None
+    return frozenset(hosts)
+
+
 def source_instances_from_env(environ: Mapping[str, str] | None = None) -> int:
     """``EARTHX_SOURCE_INSTANCES``: how many processes ``api`` and ``tiler`` may run at once, together; 1 if unset or empty.
 
@@ -197,6 +234,9 @@ class Policy:
     # listed hosts sets it; hosts in ``address_separate`` (and their subdomains) are never grouped.
     group_by_address: bool = False
     address_separate: frozenset[str] = frozenset()
+    # Hosts no request reaches, with their subdomains, whatever ``allowed_hosts`` says (M6-31): the instance's list from
+    # EARTHX_BLOCKED_HOSTS_FILE unless a test names one, so every policy of every service carries it.
+    blocked_hosts: frozenset[str] = field(default_factory=blocked_hosts_from_env)
 
     def __post_init__(self) -> None:
         if not isinstance(self.group_by_address, bool):
@@ -204,6 +244,9 @@ class Policy:
         if isinstance(self.address_separate, str):
             raise ValueError("address_separate is a set of host names, not one string")
         object.__setattr__(self, "address_separate", frozenset(normalize_host(h) for h in self.address_separate))
+        if isinstance(self.blocked_hosts, str):
+            raise ValueError("blocked_hosts is a set of host names, not one string")
+        object.__setattr__(self, "blocked_hosts", frozenset(normalize_host(h) for h in self.blocked_hosts))
         object.__setattr__(self, "allowed_hosts", frozenset(normalize_host(h) for h in self.allowed_hosts))
         check_user_agent(self.user_agent)
         object.__setattr__(self, "min_interval_s", _check_interval(self.min_interval_s))
@@ -266,6 +309,10 @@ class Policy:
         return self.group_by_address and not any(
             host == separate or host.endswith("." + separate) for separate in self.address_separate
         )
+
+    def blocks_host(self, host: str) -> bool:
+        """True for a host of ``blocked_hosts`` and its real subdomains."""
+        return any(host == blocked or host.endswith("." + blocked) for blocked in self.blocked_hosts)
 
     def allows_host(self, host: str) -> bool:
         """True for the host itself and for its real subdomains, nothing else."""
@@ -330,7 +377,8 @@ def inspect_url(url: str, policy: Policy) -> UrlParts:
 
     The order is deliberate: a URL we would never call is refused whatever its
     length, and the length limit only means something for a host that would
-    otherwise be called.
+    otherwise be called. A blocked host is refused before the allowlist is asked,
+    so no allowlist lets it through (M6-31).
     """
     parts = urlsplit(url)
     if parts.scheme != "https":
@@ -344,6 +392,8 @@ def inspect_url(url: str, policy: Policy) -> UrlParts:
         raise UrlRejected("port is not a number", host=host) from exc
     if port != 443:
         raise UrlRejected(f"port {port} is not 443", host=host)
+    if policy.blocks_host(host):
+        raise HostBlocked(host=host)
     if not policy.allows_host(host):
         raise UrlRejected("host is not on the allowlist", host=host)
     length = len(url.encode("utf-8"))

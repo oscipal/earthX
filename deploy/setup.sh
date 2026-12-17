@@ -262,6 +262,8 @@ systemctl enable -q --now earthx-backup.timer earthx-restore-test.timer
 # before any step.
 put /etc/systemd/system/earthx-harvest.service 0644 <"$HERE/systemd/earthx-harvest.service" || true
 put /etc/systemd/system/earthx-harvest.timer 0644 <"$HERE/systemd/earthx-harvest.timer" || true
+# M6-31: the immediate stop of all fetches from sources (earthx-harvest stop|resume|status, docs/betrieb.md §16).
+put /usr/local/sbin/earthx-harvest 0755 <"$HERE/harvest-stop.sh" || true
 systemctl daemon-reload
 systemctl enable -q --now earthx-harvest.timer
 # The retention of the outputs of those runs (M6-22): its script too stays in the checkout of the operation.
@@ -316,8 +318,10 @@ usermod -aG docker "$SERVICE_USER"
 note "Docker $(docker version --format '{{.Server.Version}}'), Compose $compose"
 
 # --- 10. Egress and ingress of containers: DOCKER-USER ----------------------------------------------------------
-step "10/12 containers: no private networks, inbound only 80 and 443, Keycloak out only to the relay (DOCKER-USER)"
+step "10/12 containers: no private networks, blocked networks, inbound only 80 and 443, Keycloak out only to the relay (DOCKER-USER)"
 put /usr/local/sbin/earthx-docker-user 0755 <"$HERE/firewall/docker-user.sh" || true
+# M6-31: blocked networks of /etc/earthx/blocked-nets (earthx-block add|remove|list, docs/betrieb.md §16).
+put /usr/local/sbin/earthx-block 0755 <"$HERE/firewall/netblock.sh" || true
 put /etc/systemd/system/earthx-docker-user.service 0644 <"$HERE/systemd/earthx-docker-user.service" || true
 # M6-17a (I13): the relay's allows for Keycloak follow its addresses every 15 minutes.
 put /etc/systemd/system/earthx-auth-egress.service 0644 <"$HERE/systemd/earthx-auth-egress.service" || true
@@ -365,8 +369,10 @@ systemctl daemon-reload
 systemctl enable -q --now earthx-watch.timer
 
 # --- 12. Directories and checkouts ------------------------------------------------------------------------------
-step "12/12 directories: $CHECKOUTS/{betrieb,harvest} with .env, $SECRETS_DIR, $DATA_DIR/{ausgaben,release}"
+step "12/12 directories: $CHECKOUTS/{betrieb,harvest} with .env, $SECRETS_DIR, $DATA_DIR/{ausgaben,release,stopp}"
 install -d -m 0755 -o root -g root "$CHECKOUTS" /etc/earthx "$DATA_DIR"
+# M6-31: the folder of the immediate stop; only root sets it, the harvest steps and the harvester see it read-only.
+install -d -m 0755 -o root -g root "$DATA_DIR/stopp"
 install -d -m 0700 -o "$SERVICE_USER" -g "$SERVICE_USER" "$SECRETS_DIR"
 install -d -m 0750 -o "$SERVICE_USER" -g "$SERVICE_USER" "$DATA_DIR/ausgaben" "$RELEASE_DIR"
 for clone in betrieb harvest; do

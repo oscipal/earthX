@@ -11,6 +11,12 @@
 # a line does; for a host behind a CDN, whose neighbours are strangers. Empty until the count of the harvest shows one.
 address_separate: []
 
+# `blocked` (docs/plans/m6/m6-31-sofortstopp-sperre.md §2.2): hosts no service asks, with their subdomains, whatever an
+# allowlist says. Per host `reason` (provider_request, misbehaving, other) and `blocked_on` (YYYY-MM-DD); never free
+# text, a name or the targets of an abuse report (those go to the network block on the server). Takes effect with the
+# next release; for anything urgent block the network on the server (docs/betrieb.md §16).
+blocked: {}
+
 hosts:
   data.geo.admin.ch:
     connections: 6

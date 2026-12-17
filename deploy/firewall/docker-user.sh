@@ -18,14 +18,24 @@
 #   on that port is logged and rejected. Meant for `api`, whose module identity.mailer sends the app's mails; no other
 #   container sends mail, and a container's own network cannot tell `api` from its neighbours. Other ports stay as
 #   they are.
+# - Blocked networks (M6-31, docs/plans/m6/m6-31-sofortstopp-sperre.md §2.3; docs/betrieb.md §16): the IPv4 networks of
+#   /etc/earthx/blocked-nets, a file on the server only, never in the repository. Chain EARTHX-NETBLOCK, the first rule
+#   of DOCKER-USER for every container, before the one for established connections: a connection under way into such a
+#   network ends too. Logged and rejected. One network in CIDR per line, `#` starts a comment; a prefix from /8 to /32
+#   without host bits, outside the networks blocked above, at most 256. Any other line is counted and not applied.
+#   IPv4 only (F4 = 1): no network of compose.prod.yaml that fetches sources has IPv6 (a test holds it).
 #
 #   earthx-docker-user            all chains, after every start of Docker (earthx-docker-user.service)
 #   earthx-docker-user --relay    only the relay's allows in EARTHX-AUTH and EARTHX-SMTP, every 15 min
 #                                 (earthx-auth-egress.timer):
 #                                 new addresses go in before stale ones go out, so a valid one is never missing.
+#   earthx-docker-user --nets     only EARTHX-NETBLOCK from the file, the same way round (earthx-block, after a change)
+#   earthx-docker-user --valid NETWORK
+#                                 exit 0 if NETWORK may stand in the file, else a reason and exit 1; changes nothing
 #
-# Both write the status file the watcher reads (relay set or not, number of allowed relay addresses and resolvers). No
-# output names the relay, a resolver or an address.
+# --relay and the full run write the status file the watcher reads (relay set or not, number of allowed relay addresses
+# and resolvers), --nets and the full run another (number of blocked networks and of lines not applied). No output
+# names the relay, a resolver, an address or a blocked network, except the reason of --valid on the terminal.
 #
 # Docker evaluates DOCKER-USER before its own rules and never changes it (docs.docker.com, "Docker with iptables").
 # A packet this chain lets through goes on to Docker's rules (RETURN), so Docker's isolation between networks stays.
@@ -53,6 +63,10 @@ SETTINGS=${EARTHX_AUTH_SETTINGS:-/etc/earthx/secrets/compose.env}
 STATUS=${EARTHX_AUTH_STATUS:-/run/earthx-auth-egress}
 RESOLV=${EARTHX_AUTH_RESOLV:-/etc/resolv.conf}
 RESOLV_UPSTREAM=${EARTHX_AUTH_RESOLV_UPSTREAM:-/run/systemd/resolve/resolv.conf}
+NET_CHAIN=EARTHX-NETBLOCK
+NETS_FILE=${EARTHX_BLOCKED_NETS:-/etc/earthx/blocked-nets}
+NETS_STATUS=${EARTHX_NETBLOCK_STATUS:-/run/earthx-netblock}
+MAX_NETS=256
 
 # in_v4 ADDRESS NETWORK...: whether the dotted IPv4 ADDRESS lies in one of the networks.
 in_v4() {
@@ -127,6 +141,100 @@ resolver_addresses() {
   done <<<"$servers" | sort -u
 }
 
+# net_problem NETWORK: why NETWORK may not stand in the file of blocked networks; nothing if it may.
+net_problem() {
+  local net=$1 a b c d bits n mask
+  if [[ ! $net =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})/([0-9]{1,2})$ ]]; then
+    echo 'no IPv4 network in CIDR (a.b.c.d/n)'
+    return
+  fi
+  a=$((10#${BASH_REMATCH[1]})) b=$((10#${BASH_REMATCH[2]})) c=$((10#${BASH_REMATCH[3]})) d=$((10#${BASH_REMATCH[4]}))
+  bits=$((10#${BASH_REMATCH[5]}))
+  if [ "$a" -gt 255 ] || [ "$b" -gt 255 ] || [ "$c" -gt 255 ] || [ "$d" -gt 255 ]; then
+    echo 'a part of the address is above 255'
+    return
+  fi
+  if [ "$bits" -lt 8 ] || [ "$bits" -gt 32 ]; then
+    echo 'the prefix lies outside /8 to /32 (for everything: earthx-harvest stop)'
+    return
+  fi
+  n=$(((a << 24) | (b << 16) | (c << 8) | d))
+  mask=$(((0xFFFFFFFF << (32 - bits)) & 0xFFFFFFFF))
+  if [ $((n & mask)) -ne "$n" ]; then
+    n=$((n & mask))
+    echo "host bits are set; the network is $((n >> 24)).$(((n >> 16) & 255)).$(((n >> 8) & 255)).$((n & 255))/$bits"
+    return
+  fi
+  if [ "$net" != "$a.$b.$c.$d/$bits" ]; then
+    echo "write it as $a.$b.$c.$d/$bits"
+    return
+  fi
+  if in_v4 "$a.$b.$c.$d" "${BLOCKED_V4[@]}"; then
+    echo 'a private or reserved network, blocked for every container anyway'
+  fi
+}
+
+# read_nets: NETS = the networks of the file that apply, in its order without repeats; INVALID = the lines that do not
+# (and those past MAX_NETS). A missing file blocks nothing.
+read_nets() {
+  local line
+  NETS=()
+  INVALID=0
+  [ -r "$NETS_FILE" ] || return 0
+  while IFS= read -r line || [ -n "$line" ]; do
+    line=${line%%#*}
+    line=${line//$'\r'/}
+    line=${line//[[:space:]]/}
+    [ -n "$line" ] || continue
+    if [ -n "$(net_problem "$line")" ] || [ "${#NETS[@]}" -ge "$MAX_NETS" ]; then
+      INVALID=$((INVALID + 1))
+    elif ! printf '%s\n' "${NETS[@]}" | grep -qxF -- "$line"; then
+      NETS+=("$line")
+    fi
+  done <"$NETS_FILE"
+}
+
+# write_status FILE TEXT: replaces FILE whole with TEXT; only a regular file or none, never a device or a link.
+write_status() {
+  if [ -L "$1" ] || { [ -e "$1" ] && [ ! -f "$1" ]; }; then
+    echo "docker-user: the status file is no regular file; not written" >&2
+    return 1
+  fi
+  printf '%s' "$2" >"$1.tmp"
+  chmod 0644 "$1.tmp"
+  mv -f "$1.tmp" "$1"
+}
+
+# net_blocks: brings EARTHX-NETBLOCK to the networks of the file, new ones first, then the stale ones out, and writes
+# the status file.
+net_blocks() {
+  local current net
+  read_nets
+  current=$(iptables -w -S "$NET_CHAIN" | sed -n "s|^-A $NET_CHAIN -d \([0-9./]*\) -j $NET_CHAIN-REJECT\$|\1|p")
+  for net in "${NETS[@]}"; do
+    if ! grep -qxF -- "$net" <<<"$current"; then iptables -w -I "$NET_CHAIN" 1 -d "$net" -j "$NET_CHAIN-REJECT"; fi
+  done
+  while read -r net; do
+    if [ -n "$net" ] && ! printf '%s\n' "${NETS[@]}" | grep -qxF -- "$net"; then
+      iptables -w -D "$NET_CHAIN" -d "$net" -j "$NET_CHAIN-REJECT"
+    fi
+  done <<<"$current"
+  write_status "$NETS_STATUS" "nets=${#NETS[@]}"$'\n'"invalid=$INVALID"$'\n'
+  echo "docker-user: $NET_CHAIN blocks ${#NETS[@]} networks; $INVALID lines of the file not applied"
+}
+
+# net_rules: the chains of the blocked networks, IPv4 only; the networks themselves come from net_blocks.
+net_rules() {
+  local chain
+  for chain in "$NET_CHAIN" "$NET_CHAIN-REJECT"; do
+    iptables -w -n -L "$chain" >/dev/null 2>&1 || iptables -w -N "$chain"
+  done
+  iptables -w -F "$NET_CHAIN-REJECT"
+  iptables -w -A "$NET_CHAIN-REJECT" -m limit --limit 6/min -j LOG --log-prefix 'earthx-netblock: '
+  iptables -w -A "$NET_CHAIN-REJECT" -j REJECT --reject-with icmp-admin-prohibited
+  iptables -w -F "$NET_CHAIN"
+}
+
 # allows_of CHAIN: the allows at the top of the IPv4 CHAIN, one "address protocol port" per line.
 allows_of() {
   iptables -w -S "$1" |
@@ -172,14 +280,8 @@ auth_allows() {
   allowed=$(grep -c . <<<"$relays" || true)
   dns=$(grep -c . <<<"$resolvers" || true)
   if [ -n "$host" ]; then state='set'; fi
-  # The file is replaced whole: only a regular file or none, never a device or a link to one.
-  if [ -L "$STATUS" ] || { [ -e "$STATUS" ] && [ ! -f "$STATUS" ]; }; then
-    echo "docker-user: the status file is no regular file; not written" >&2
-    return 1
-  fi
-  printf 'relay=%s\nallowed=%s\nresolvers=%s\n' "$state" "$allowed" "$dns" >"$STATUS.tmp"
-  chmod 0644 "$STATUS.tmp"
-  mv -f "$STATUS.tmp" "$STATUS"
+  write_status "$STATUS" "relay=$state"$'\n'"allowed=$allowed"$'\n'"resolvers=$dns"$'\n'
+
   echo "docker-user: EARTHX-AUTH allows $allowed relay addresses on port $AUTH_PORT" \
     "and $dns resolvers on port $DNS_PORT, $SMTP_CHAIN the same relay addresses (relay $state)"
 }
@@ -231,6 +333,12 @@ rules() {   # $1 iptables or ip6tables, $2 the ICMP type of the reject, then the
   done
 
   "$ipt" -w -F DOCKER-USER
+  # M6-31: the blocked networks first, before the established connections, so a connection under way ends too.
+  if [ "$ipt" = iptables ]; then
+    for bridge in "${BRIDGES[@]}"; do
+      "$ipt" -w -A DOCKER-USER -i "$bridge" -j "$NET_CHAIN"
+    done
+  fi
   "$ipt" -w -A DOCKER-USER -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN
   "$ipt" -w -A DOCKER-USER -i "$AUTH_BRIDGE" -j EARTHX-AUTH
   for bridge in "${BRIDGES[@]}"; do
@@ -264,9 +372,24 @@ case ${1-} in
     auth_allows
     exit 0
     ;;
-  *) echo "usage: earthx-docker-user [--relay]" >&2; exit 2 ;;
+  --nets)
+    if ! iptables -w -n -L "$NET_CHAIN" >/dev/null 2>&1; then
+      echo "docker-user: $NET_CHAIN is missing; earthx-docker-user.service sets it after the start of Docker" >&2
+      exit 1
+    fi
+    net_blocks
+    exit 0
+    ;;
+  --valid)
+    [ "$#" -eq 2 ] || { echo "usage: earthx-docker-user --valid NETWORK" >&2; exit 2; }
+    problem=$(net_problem "$2")
+    if [ -n "$problem" ]; then echo "$problem" >&2; exit 1; fi
+    exit 0
+    ;;
+  *) echo "usage: earthx-docker-user [--relay | --nets | --valid NETWORK]" >&2; exit 2 ;;
 esac
 
+net_rules
 auth_rules iptables icmp-admin-prohibited
 auth_rules ip6tables icmp6-adm-prohibited
 smtp_rules iptables icmp-admin-prohibited
@@ -274,4 +397,5 @@ smtp_rules ip6tables icmp6-adm-prohibited
 rules iptables icmp-admin-prohibited "${BLOCKED_V4[@]}"
 rules ip6tables icmp6-adm-prohibited "${BLOCKED_V6[@]}"
 auth_allows
+net_blocks
 echo "docker-user: DOCKER-USER set for IPv4 (${#BLOCKED_V4[@]} networks) and IPv6 (${#BLOCKED_V6[@]} networks)"

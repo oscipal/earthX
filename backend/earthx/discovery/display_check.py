@@ -44,6 +44,7 @@ from earthx.catalog.display_tiles import (
     tile_meets,
 )
 from earthx.discovery.display_fetch import Answer, Fetch, Unanswered, labelled
+from earthx.gateway import SourcesStopped
 
 __all__ = [
     "INFO_WINDOW",
@@ -221,6 +222,10 @@ VERDICTS: dict[DisplayKind, Callable[[Sequence[Answer], Answer, DisplayRules], V
 
 async def _fetch_all(fetch: Fetch, urls: Sequence[str]) -> list[Answer] | Verdict:
     answers = await asyncio.gather(*(fetch(url) for url in urls), return_exceptions=True)
+    # The stop of the server (M6-31) before any verdict: an unanswered tile beside it must not book the block.
+    for answer in answers:
+        if isinstance(answer, SourcesStopped):
+            raise answer
     for answer in answers:
         if isinstance(answer, Unanswered):
             return Verdict("unchecked", answer.reason)

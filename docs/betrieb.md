@@ -1242,6 +1242,9 @@ Plan `docs/plans/m6/m6-09-ueberwachung.md`. Der Wächter `earthx-watch` läuft a
 | `lock: held exclusively for <n> min` | Warnung | `release.sh status`, `last.log` (§4.1) |
 | `mail: the firewall allows no address of the relay; Keycloak sends no mail` | Warnung (nur mit `EARTHX_SMTP_HOST`) | Relay löst nicht oder nur privat auf: `journalctl -t earthx-auth-egress -n 5`; Host in `compose.env` prüfen; §4.2 |
 | `mail: the firewall allows no resolver of the server; Keycloak cannot look up the relay` | Warnung (nur mit `EARTHX_SMTP_HOST`) | kein öffentlicher IPv4-Resolver in `/etc/resolv.conf` bzw. `/run/systemd/resolve/resolv.conf` (`resolvectl status`); `journalctl -t earthx-auth-egress -n 5`; §4.2 |
+| `harvest: immediate stop set since <Tag> (earthx-harvest resume)` (M6-31) | Warnung | gewollt, solange eine Abuse-Meldung offen ist (§16); sonst `earthx-harvest status`, lösen mit `sudo earthx-harvest resume` |
+| `netblock: <n> line(s) of the list not applied (earthx-block list)` (M6-31) | Warnung | eine Zeile in `/etc/earthx/blocked-nets` ist kein zulässiges Netz (von Hand geändert?): `sudo earthx-block list`, die Zeile mit `earthx-docker-user --valid <netz>` prüfen und korrigieren, dann `sudo earthx-docker-user --nets` |
+| `netblock: no status of the chain; <n> network(s) listed (earthx-docker-user)` (M6-31) | Warnung | die Kette wurde seit dem Start nicht gesetzt: `systemctl status earthx-docker-user`, `sudo systemctl restart earthx-docker-user`; §16 |
 | `mail: no status of the relay's allows (earthx-auth-egress.timer)`, `mail: the status … is older than 60 min` | Warnung (nur mit `EARTHX_SMTP_HOST`) | `systemctl status earthx-auth-egress.timer`; `sudo systemctl start earthx-auth-egress.service`; §4.2 |
 
 **Logs:** Alle Container schreiben ins Journal (`docker logs` und `dc logs` lesen weiter), Tag = Name des Containers: `journalctl -t earthx-api-1 --since -1h`. Frist 14 Tage, höchstens 4 GiB, 20 GiB bleiben frei. Ein Container, der vor dem Wechsel erzeugt wurde, schreibt bis zum nächsten Deploy noch mit `local`. Das Access-Log des Proxys bleibt eine Datei im Volume `proxy-logs`, 7 Tage, mit gekürzter IP (M6-04). Kennungen in Pfaden ersetzen beide durch Platzhalter (M6-16, §15).
@@ -1293,7 +1296,7 @@ Plan `docs/plans/m6/m6-10-harvest-server.md`. `earthx-harvest.timer` startet jed
 Get-ChildItem -LiteralPath ..\earthx-ausgaben -Directory | Where-Object { -not $_.Attributes.HasFlag([IO.FileAttributes]::ReparsePoint) -and (($_.Name -match '^(\d{4}-\d{2}-\d{2})_\d{4}(-\d+)?$' -and [datetime]::ParseExact($Matches[1], 'yyyy-MM-dd', $null) -lt (Get-Date).AddDays(-90)) -or ($_.Name -match '^\d+-[a-z0-9][a-z0-9-]*$' -and $_.LastWriteTime -lt (Get-Date).AddDays(-90))) } | Remove-Item -Recurse -Force -WhatIf
 ```
 
-- **Herzschlag** `harvest` (S9c, §13): `start` nach den Sperren, `ok` bei „FERTIG“, `fail` bei jedem Fehler und bei „BELEGT“ durch Deploy oder Neustart, mit einer Zeile ohne Adressen. Kein Herzschlag bei „Ein Lauf laeuft schon“: der laufende meldet selbst. Check beim Dienst: Periode 1 Tag, Schonfrist 10 h (§10.5 H7).
+- **Herzschlag** `harvest` (S9c, §13): `start` nach den Sperren, `ok` bei „FERTIG“, `fail` bei jedem Fehler, bei „GESTOPPT“ (§16) und bei „BELEGT“ durch Deploy oder Neustart, mit einer Zeile ohne Adressen. Kein Herzschlag bei „Ein Lauf laeuft schon“: der laufende meldet selbst. Check beim Dienst: Periode 1 Tag, Schonfrist 10 h (§10.5 H7).
 - **Takt:** `EARTHX_HARVESTER_SCHEDULE: "on"` im `harvester` (`compose.prod.yaml`) ruft **ab dem ersten Deploy** stündlich Quellen ab (Health-Check, fällige `materialize`), nicht erst mit dem ersten Harvest-Lauf. Der Schritt „Takt“ im Lauf endet sofort, wenn der `harvester` gerade taktet.
 - **Git-Weg** (Plan §7; wie der Doppelklick nach M5-67): Der Lauf meldet sich als GitHub-App an (S8, `EARTHX_HARVEST_APP_CLIENT_ID`; ohne Schlüssel startet systemd ihn nicht, ohne Client-ID endet er in „Pruefen“, §10.5) und holt ein Token, das 1 h gilt, nur für dieses Repo und nur mit `contents` und `pull_requests`. Token und Kennungen stehen nie auf einer Befehlszeile oder im Log. Nach dem Takt schließt er eigene PRs früherer Läufe, die kein Lauf mehr fertig macht (Draft `… (failed)` oder ein Pflicht-Check rot), mit Kommentar und löscht ihren Branch. Nach den Commits: Push `harvest/<Tag>-<HHMM>`, PR `Harvest run <Tag> <HH:MM>` mit `pr-body.md` und der Liste jeder Änderung in `licenses/` (R8; höchstens 200 Zeilen und die Zahl der übrigen, der ganze Text unter 60 000 Zeichen, sonst lehnt GitHub ihn ab); die gemeinsame Sperre gibt er dann frei, ein Deploy muss nicht auf die Checks warten. Er wartet bis 90 min auf die vier Pflicht-Checks aus `ci.yml` und „Harvest data paths“; nur `success` zählt, ein roter beendet das Warten. Grün: Merge-Commit genau des geprüften Commits, Branch löschen; den Deploy macht der Workflow `Release`. Nie Squash, Rebase, Force oder eine Ausnahme vom Branch-Schutz.
 - **Fehler:** Vor dem Push werden die Dateien des Laufs committet, gepusht und als Draft `Harvest run … (failed)` geöffnet; nichts gemergt. Ab dem PR bleibt er offen, wie er ist. Der Klon steht danach immer wieder auf seiner Basis; ein Branch, der nicht gepusht werden konnte, bleibt im Klon.
@@ -1312,6 +1315,7 @@ journalctl -t earthx-harvest -f
 | `FERTIG: PR <n> gemergt. …` | 0 | nichts; die Befunde stehen im PR und in `docs/harvest/` |
 | `BELEGT: Ein Lauf laeuft schon.` | 4 | ein zweiter Start neben einem laufenden; nichts tun |
 | `BELEGT: …` | 4 | Deploy oder Neustart hielt die Sperre über 2 h: `release.sh status`, `cat /proc/locks`; der nächste Lauf holt nach |
+| `GESTOPPT: Sofortstopp gesetzt, Lauf in <Schritt> beendet (earthx-harvest status).` | 5 | der Sofortstopp steht (§16): nichts committet und gepusht, halbe Dateien im Klon verworfen, Herzschlag `fail`; nach `sudo earthx-harvest resume` läuft der nächste Lauf normal (M6-31) |
 | `FEHLER in Pruefen: die GitHub-App des Laufs ist nicht eingerichtet …` | 1 | Schlüssel da, Client-ID fehlt oder hat die falsche Form: S8 und `EARTHX_HARVEST_APP_CLIENT_ID` mit `check-secrets.sh` prüfen (§10.5 H5) |
 | kein Lauf, im Journal `… skipped because of an unmet condition check` | — | vor dem Go-Live erwartet (S8 leer); sonst ist die Schlüsseldatei leer geworden (§10.5 H5) |
 | `FEHLER in Pruefen: …` | 1 | die Zeile nennt den Grund: Klon mit Änderungen (`sudo -u earthx git -C /srv/earthx/harvest status`), kein Release (§4.1), Release-Commit nicht auf `main`, fehlende Einstellungen oder Werkzeuge (§9, `setup.sh`), `origin` kein Repo auf GitHub über https |
@@ -1346,30 +1350,29 @@ Plan `docs/plans/m6/m6-16-logs-ohne-kennungen.md`, Befunde E1–E4, E6 und E9 au
 
 ## 16. Abuse-Meldung des Hosters (M6-29)
 
-**Entschieden (Otto, 16.12.2026, F5–F10 = 1;** Plan `docs/plans/m6/m6-29-harvest-ohne-scan.md` §5, §7a). Sofortstopp und Sperre als Schalter baut M6-31, die Schutzschalter des Laufs M6-30; bis dahin gilt der Ablauf unten mit den Schritten von Hand. Anlass: Der Hoster erlaubt Crawling mit `robots.txt` und den üblichen Regeln, verbietet das Scannen fremder IPs und erkennt es automatisch; ein falsch eingestellter Crawler kann als Scanner gelten, eine gesperrte IP bleibt gesperrt bis zur Stellungnahme (Angaben Otto, 16.12.2026). Eine Sperre trifft die eine Ausgangsadresse (§11), also auch die Seite für Nutzer.
+**Entschieden (Otto, 16.12.2026, F5–F10 = 1;** Plan `docs/plans/m6/m6-29-harvest-ohne-scan.md` §5, §7a). Sofortstopp und Sperre sind seit M6-31 Befehle (`earthx-harvest`, `earthx-block`, Plan `docs/plans/m6/m6-31-sofortstopp-sperre.md`); die Schutzschalter des Laufs baut M6-30. Anlass: Der Hoster erlaubt Crawling mit `robots.txt` und den üblichen Regeln, verbietet das Scannen fremder IPs und erkennt es automatisch; ein falsch eingestellter Crawler kann als Scanner gelten, eine gesperrte IP bleibt gesperrt bis zur Stellungnahme (Angaben Otto, 16.12.2026). Eine Sperre trifft die eine Ausgangsadresse (§11), also auch die Seite für Nutzer.
 
 **Eingang und Frist.** Meldungen kommen als Mail an die Kontakt-Adresse des Kontos beim Hoster (Otto), mit einer Nummer im Betreff [nicht geprüft: ob sie auch in Robot erscheinen]. Die Frist steht in der Mail [nicht geprüft]; Ziel ist die Stellungnahme am selben Tag. Aufs Handy: eine Regel in Ottos Mail-App für Mails des Hosters mit eigenem Ton, auch nachts (F6).
 
 **Sofort, in dieser Reihenfolge** (als Admin in `ssh earthx`; `dc` wie oben):
 
-1. Harvest-Lauf und Timer stoppen; Container von `compose run` überdauern die Unit (§14):
+1. **Sofortstopp** setzen:
 
    ```bash
-   sudo systemctl disable --now earthx-harvest.timer
-   sudo systemctl stop earthx-harvest.service
-   docker ps --filter name=-run- --format '{{.Names}}'
+   sudo earthx-harvest stop
+   earthx-harvest status
    ```
 
-   Jeden genannten Container mit `docker stop <name>` beenden. Danach als Dienstbenutzer den Takt anhalten: `dc stop harvester` (Health-Check und `materialize` lesen nur Hosts der Registry, ruhen aber mit, bis die Ursache klar ist).
+   Ab jetzt startet der Harvest-Lauf keinen Schritt mehr, und weder seine Schritte noch der `harvester` öffnen eine Verbindung zu einer Quelle; ein laufender Abruf endet in etwa einer Sekunde, ohne Wiederholung und ohne Fehler eines Hosts. Ein laufender Lauf endet mit `GESTOPPT` (§14), committet und pusht nichts. `status` nennt die Zeit und zählt laufende Schritte; steht dort nach einer Minute noch eine Zahl über 0, die Schritte mit `docker ps --filter name=-run- --format '{{.Names}}'` und `docker stop <name>` beenden. Timer und `harvester` bleiben an: Ein Lauf des Timers endet sofort mit `GESTOPPT` (Herzschlag `fail`, jede Nacht, solange der Schalter steht), der `harvester` lässt jeden Takt aus. Der Wächter warnt, solange der Schalter steht (§13). Kacheln aus dem eigenen Speicher, Suche, Aufträge und Live-Abrufe für Nutzer laufen weiter (F1 = 1); soll auch das ruhen, nur über die Netzsperre in Schritt 3.
 2. **Meldung lesen:** Zeitraum (in UTC umrechnen), Zielnetz oder Ziel-IPs, Art (Scan, Port, Anzahl). Mit `protokoll.txt` des Laufs in `/var/lib/earthx/ausgaben/<Tag>_<Zeit>/` abgleichen; welcher Schritt lief zu der Zeit (§14), wie viele Zeilen mit `gateway_error` dort. Ziel-IPs und Hostnamen bleiben auf dem Server und im Postfach, nie im Repo, in einem Issue oder im Chat.
-3. **Gemeldetes Netz sperren** (Notbehelf bis M6-31, F5 = 1): für jedes Netz aus der Meldung
+3. **Gemeldetes Netz sperren** (F5 = 1): für jedes Netz aus der Meldung
 
    ```bash
-   sudo iptables -I DOCKER-USER 1 -i docker0 -d <netz> -j REJECT
-   sudo iptables -I DOCKER-USER 1 -i br-+ -d <netz> -j REJECT
+   sudo earthx-block add <netz>
+   sudo earthx-block list
    ```
 
-   Gilt für alle Container (auch `api`, `tiler`), nur IPv4, und verschwindet bei jedem Neustart von Docker oder `earthx-docker-user`; dann neu eintragen, solange M6-31 fehlt. Prüfen: `sudo iptables -S DOCKER-USER | head -n 4`.
+   `<netz>` in CIDR, IPv4, /8 bis /32, ohne gesetzte Host-Bits (eine einzelne Adresse als `/32`); der Befehl sagt, was nicht passt. Gilt sofort für alle Container (auch `api` und `tiler`), auch für eine schon offene Verbindung, und bleibt über jeden Neustart von Docker und des Servers: Die Liste liegt in `/etc/earthx/blocked-nets` (nur auf dem Server), `earthx-docker-user` setzt die Kette `EARTHX-NETBLOCK` daraus bei jedem Start von Docker neu. IPv6 braucht es nicht: Kein Container, der Quellen abruft, hat IPv6 (ein Test hält das). `list` zeigt die Netze und was die Kette hält; Zeilen, die nicht angewendet sind, meldet auch der Wächter. Aufheben, wenn die Ursache behoben ist: `sudo earthx-block remove <netz>`. Ins Journal kommt nur die Anzahl, nie ein Netz.
 4. **Stellungnahme** über den Weg, den die Mail nennt (Antwort oder Formular), auf Englisch mit der Vorlage unten. Werte aus `compose.env` und `/about/crawler`, nie geraten.
 5. **Nachweis:** Mail bleibt im Postfach mit der Frist aus §11 (12 Monate, ein offener Vorgang hält sie an). Ins Repo nur eine Zeile im Entscheidungslog: Datum, Art der Ursache, Maßnahme; kein Ziel, keine IP, kein Hostname, kein Wortlaut (F10).
 
@@ -1404,6 +1407,8 @@ Kind regards,
 <contact>
 ```
 
-**Wieder an** erst mit einer Maßnahme gegen die Ursache (Grenze in `hosts.yaml`, Sperre des Netzes, M6-30 bzw. M6-31), dann den ersten Lauf von Hand und beobachten (§14), erst danach `sudo systemctl enable --now earthx-harvest.timer` und `dc up -d --no-deps harvester`. Nicht während die IP gesperrt ist: Die Stellungnahme kommt zuerst.
+**Wieder an** erst mit einer Maßnahme gegen die Ursache (Grenze oder Sperre in `hosts.yaml`, Sperre des Netzes, M6-30), dann `sudo earthx-harvest resume`, den ersten Lauf von Hand starten und beobachten (§14). Der `harvester` nimmt den Takt mit dem nächsten Puls wieder auf (höchstens 1 h). Nicht während die IP gesperrt ist: Die Stellungnahme kommt zuerst.
+
+**Host sperren** (M6-31, F3 = 1): Ein Host einer Quelle, dessen Betreiber uns fernhalten will oder der sich schädlich verhält, kommt in die Liste `blocked` in `backend/catalog/hosts.yaml`, mit `reason` (`provider_request`, `misbehaving` oder `other`) und `blocked_on` (Tag), sonst nichts; per PR wie jede Änderung am Katalog. `gateway` lehnt den Host und seine Subdomains vor jeder Auflösung ab, für alle Dienste; Aufrufer führen ihn wie einen ruhenden Host. Ein voller Eintrag auf dem Host scheitert dann und wird im selben oder nächsten PR ausgeschieden (`retired.yaml`). **Die Liste wirkt erst mit dem nächsten Release.** Für Eiliges ist die Netzsperre da (Schritt 3), bis das Release läuft. Ziele aus einer Abuse-Meldung kommen nie in diese Liste (F10): Für sie gilt nur die Netzsperre.
 
 **Wiederholung** (F8): Eine zweite Meldung in 90 Tagen heißt, Linkprüfung, Anzeige, Register und Kandidaten laufen nicht mehr vom Server, sondern wieder lokal (Rückfall R1 im Plan), bis die Schutzschalter (M6-30) gebaut und gemessen sind. Nach einer dritten: eigener Ausgang für den Harvest (R3 oder R4), Entscheidung Otto.

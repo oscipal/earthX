@@ -812,3 +812,54 @@ def test_api_calls_keycloak_at_its_internal_address_and_starts_locked() -> None:
     assert env["EARTHX_IDP_INTERNAL_URL"] == "http://auth:8080/auth"
     assert env["EARTHX_ACCESS"] == "${EARTHX_ACCESS:-locked}"
     assert set(PROD["api"]["networks"]) == {"default", "auth"}
+
+
+#: M6-31 (F1 = 1): the services the immediate stop of the server ends: the harvester and every step of a harvest run.
+#: api, tiler and worker fetch for users and go on.
+STOP_MOUNT = "/var/lib/earthx/stopp:/run/earthx-stopp:ro"
+STOPPED = PATHS_LOGGED | {"harvest-report", "harvest-grants", "harvest-cycle", "harvest-spellings"}
+
+
+def test_the_stop_of_the_server_reaches_the_harvest_and_only_the_harvest() -> None:
+    with_stop = {name for name in KEPT if "EARTHX_SOURCE_STOP" in _environment(name)}
+    assert with_stop == STOPPED
+    for name in sorted(with_stop):
+        assert _environment(name)["EARTHX_SOURCE_STOP"] == "/run/earthx-stopp/harvest", name
+        assert STOP_MOUNT in (_plain(PROD[name].get("volumes")) or []), f"{name}: the folder of the stop, read-only"
+    for name in sorted(set(KEPT) - STOPPED):
+        assert STOP_MOUNT not in (_plain(PROD[name].get("volumes")) or []), name
+    assert not {"api", "tiler", "worker"} & with_stop
+    assert not any("EARTHX_SOURCE_STOP" in (service.get("environment") or {}) for service in BASE.values()), (
+        "a laptop has no stop"
+    )
+
+
+def _networks_of(name: str) -> set[str]:
+    networks = _effective(name, "networks")
+    return set(networks or {"default"})
+
+
+def _ipv6(network: dict[str, Any] | None) -> bool:
+    network = network or {}
+    subnets = [entry.get("subnet", "") for entry in (network.get("ipam") or {}).get("config") or []]
+    return bool(network.get("enable_ipv6")) or any(":" in subnet for subnet in subnets)
+
+
+def test_no_network_of_a_service_that_fetches_has_ipv6() -> None:
+    """M6-31 F4 = 1: the blocked networks are IPv4 only, which holds while no container that fetches has IPv6. The
+    proxy alone is on IPv6 (edge), for visitors; it fetches no source. A new IPv6 network, or IPv6 for the default
+    network or in the daemon's defaults, turns this red: then EARTHX-NETBLOCK needs ip6tables too."""
+    networks = {**(yaml.safe_load(BASE_TEXT).get("networks") or {}), **(PROD_FILE.get("networks") or {})}
+    with_ipv6 = {name for name, network in networks.items() if _ipv6(network)}
+    assert "default" not in with_ipv6
+    for name in KEPT:
+        if _networks_of(name) & with_ipv6:
+            assert name == "proxy", f"{name} is on an IPv6 network: {sorted(_networks_of(name) & with_ipv6)}"
+    daemon = (REPO / "deploy" / "setup.sh").read_text(encoding="utf-8")
+    assert "default-network-opts" not in daemon and "fixed-cidr-v6" not in daemon and '"ipv6"' not in daemon
+
+
+def test_the_ipv6_check_sees_a_new_ipv6_network() -> None:
+    assert _ipv6({"enable_ipv6": True})
+    assert _ipv6({"ipam": {"config": [{"subnet": "fd00:1::/64"}]}})
+    assert not _ipv6({"ipam": {"config": [{"subnet": "172.30.0.0/16"}]}}) and not _ipv6(None)

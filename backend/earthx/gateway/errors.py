@@ -58,6 +58,29 @@ class AddressBusy(HostResting):
         self.paused = paused
 
 
+class HostBlocked(HostResting):
+    """The host is on the platform's list of blocked hosts (``blocked`` in ``hosts.yaml``, M6-31): no service asks it,
+    whatever an allowlist says. A kind of resting host, so that a caller books it like one: no attempt, no failure of
+    the host or of an entry."""
+
+    REASON = "host_blocked"
+
+    def __init__(self, *, host: str) -> None:
+        GatewayError.__init__(self, f"{self.REASON}: host {host!r} is blocked on this platform")
+        self.reason = self.REASON
+        self.host = host
+
+
+class SourcesStopped(BaseException):  # noqa: N818 - named for what happened, like asyncio.CancelledError
+    """The immediate stop of the server is set (M6-31): no new connection to a source and no retry; an answer being
+    read ends. A ``BaseException`` like :class:`asyncio.CancelledError`, not a :class:`GatewayError`: the ``except
+    Exception`` and ``except GatewayError`` that keep one foreign host from ending a step let it through, so the step
+    ends instead of booking the stop as the failure of a host."""
+
+    def __init__(self) -> None:
+        super().__init__("sources are stopped on this server")
+
+
 class AddressRejected(GatewayError):
     """The host does not resolve, or resolves to an address we must not connect to."""
 

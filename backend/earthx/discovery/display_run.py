@@ -112,7 +112,7 @@ from earthx.discovery.display_raster import needs_head as raster_needs_head
 from earthx.discovery.display_raster import take_passed as take_passed_rasters
 from earthx.discovery.display_vector import check_vectors, head_vectors, needs_head, take_passed
 from earthx.discovery.map_capabilities import InfoOffer
-from earthx.discovery.source_gateway import open_source_gateway
+from earthx.discovery.source_gateway import open_source_gateway, stoppable
 from earthx.discovery.steering import Steering, load_steering
 from earthx.gateway import (
     AddressBusy,
@@ -998,6 +998,7 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+@stoppable
 def main(argv: list[str] | None = None) -> int:
     args = _parse_args(sys.argv[1:] if argv is None else argv)
     configure_logging()
