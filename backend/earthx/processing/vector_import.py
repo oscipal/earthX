@@ -11,6 +11,15 @@ the caller hands in how to fetch it (through ``gateway``, :mod:`earthx.readers.v
 * ``result.json`` — numbers, the extent of the data and the result of the check of three tiles, with the place and the
   hash of each tile so that the worker can read them back from the store (A4 F3).
 
+**A feature service** (``profile`` ``vector-service`` in ``job.json``; A4b, docs/plans/anzeige/a4b-a12c-vektoren.md
+§4.3, §4.4) is read page by page instead of one file: ``source`` is the address the probe made (WFS ``GetFeature``,
+with ``COUNT`` where the service pages; OGC API Features ``items``), :func:`_service_pages` asks for the number of a WFS
+and then for the pages, each on the host's turn, until a page holds fewer features than asked for, the number is
+reached or the ``next`` link of OGC API Features ends. Every page is a file in the work directory; it is counted (and
+its ids checked) before ``ogr2ogr`` reads it, GML only with ``defusedxml`` and never with a document type. The pages are
+complete (:func:`_complete`) or the import fails as ``paging_unstable`` or ``truncated``; then ``ogr2ogr`` appends them
+into one local GeoPackage, and from there on everything is as for a file.
+
 **Both tools run as programs of their own**, never as a library in this process: the GDAL of the rasterio wheel and
 Debian's never meet. They read local files only, and their environment points every proxy at a closed port, so that a
 reference inside a file (a remote GeoJSON, an XInclude) cannot reach the network (plan §2.3). Each runs under the time
@@ -38,13 +47,16 @@ import zlib
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
-from earthx.catalog.display_tiles import Tile, check_tiles
+from defusedxml import ElementTree as DefusedET
+from defusedxml.common import DefusedXmlException
+
+from earthx.catalog.display_tiles import Tile, check_tiles, split_query, with_query
 from earthx.processing.vector_style import CLASS_NAMES, MAX_CLASSES, ColumnValues, auto_style, validate_style
 from earthx.readers.mvt import MvtError, summarise
 from earthx.readers.pmtiles import COMPRESSION_GZIP, COMPRESSION_NONE, PMTilesError, PMTilesReader, file_reader
-from earthx.readers.vector_source import Pacer, SourceFailed, fetch_source
+from earthx.readers.vector_source import Pacer, PageSession, SourceFailed, fetch_source
 
 __all__ = [
     "DATA_NAME",
@@ -56,7 +68,9 @@ __all__ = [
     "ImportFailed",
     "ImportLimits",
     "Tools",
+    "SERVICE",
     "gateway_fetch",
+    "gateway_pages",
     "run_import",
 ]
 
@@ -97,6 +111,13 @@ class ImportLimits:
     max_zoom: int = 14
     seconds: float = 1800.0
     memory_bytes: int = 4 * 1024**3
+    #: A feature service (A4b F5, adr/0039 §5.4): at most this many features, pages, and bytes in one page; the pages
+    #: together stay within ``max_source_bytes``.
+    max_service_features: int = 500_000
+    max_pages: int = 500
+    max_page_bytes: int = 64 * 1024**2
+    #: The largest answer of a WFS to ``RESULTTYPE=hits``.
+    max_hits_bytes: int = 1024**2
 
 
 @dataclass(frozen=True, slots=True)
@@ -392,8 +413,10 @@ def _tool_environment(workdir: Path) -> dict[str, str]:
             "GDAL_SKIP": " ".join(_SKIPPED_DRIVERS),
             # A GeoJSON FeatureCollection is one object; the default of 200 MB would refuse a file within the limits.
             "OGR_GEOJSON_MAX_OBJ_SIZE": "0",
-            # GML: no schema fetched for a WFS answer, no xlink resolved (the wall above is the second guard).
+            # GML: no schema fetched for a WFS answer (GDAL 3.10 names it GML_DOWNLOAD_SCHEMA), no xlink resolved (the
+            # wall above is the second guard).
             "GML_DOWNLOAD_WFS_SCHEMA": "NO",
+            "GML_DOWNLOAD_SCHEMA": "NO",
             "GML_SKIP_RESOLVE_ELEMS": "ALL",
         }
     )
@@ -639,6 +662,235 @@ def _check(workdir: Path, bounds: tuple[float, float, float, float], style: Mapp
     return {"outcome": "passed", "check_reason": "ok", "readback": tiles}
 
 
+# --- the pages of a feature service (A4b) -----------------------------------------------------------------------------
+
+#: The profile whose ``source`` is a feature service.
+SERVICE = "vector-service"
+#: What the import asks a feature service for; GeoJSON or GML of a WFS comes by ``OUTPUTFORMAT``.
+_ACCEPT = "application/geo+json, application/json;q=0.9, application/gml+xml;q=0.8, */*;q=0.5"
+_GML_IDS = ("{http://www.opengis.net/gml/3.2}id", "{http://www.opengis.net/gml}id", "fid", "gml:id")
+_PAGES_NAME = "pages.gpkg"
+
+
+class Pages(Protocol):
+    """What the core asks of a session of pages (:class:`~earthx.readers.vector_source.PageSession`): a small answer, a
+    page into a file, and the requests it sent."""
+
+    @property
+    def requests(self) -> int: ...
+
+    def __enter__(self) -> Pages: ...
+
+    def __exit__(self, *_: object) -> None: ...
+
+    def get(self, url: str) -> tuple[int, bytes]: ...
+
+    def download(self, url: str, target: Path, *, max_bytes: int) -> Any: ...
+
+
+@dataclass(frozen=True, slots=True)
+class _Page:
+    """What one page holds: its features, the ids it names (``None`` for a feature without one), the number of the
+    whole collection where the page names one, and the ``next`` link of OGC API Features."""
+
+    features: int
+    ids: tuple[str | None, ...]
+    json: bool
+    matched: int | None = None
+    next: str | None = None
+
+
+def _whole(value: object) -> int | None:
+    text = str(value).strip() if isinstance(value, (int, str)) and not isinstance(value, bool) else ""
+    return int(text) if text.isascii() and text.isdigit() and len(text) <= 12 else None
+
+
+def _local(tag: object) -> str:
+    return tag.rsplit("}", 1)[-1] if isinstance(tag, str) else ""
+
+
+def _read_gml(path: Path) -> _Page:
+    """Count the features of a GML page (``wfs:member``, ``gml:featureMember``, the children of ``gml:featureMembers``)
+    and read their ids, streaming, with ``defusedxml``: a document type, an entity or an external reference fails as
+    ``format_error`` with ``head:doctype``. An exception of the service, or another root, is ``format_error``."""
+    ids: list[str | None] = []
+    stack: list[str] = []
+    matched: int | None = None
+    try:
+        for event, element in DefusedET.iterparse(str(path), events=("start", "end"), forbid_dtd=True):
+            name = _local(element.tag)
+            if event == "start":
+                if not stack:
+                    if name != "FeatureCollection":
+                        raise ImportFailed("format_error", ("head:" + ("exception" if "Exception" in name else "xml"),))
+                    matched = _whole(element.get("numberMatched") or element.get("numberOfFeatures"))
+                if len(stack) == 2 and stack[1] in ("member", "featureMember", "featureMembers"):
+                    ids.append(next((str(element.get(key)) for key in _GML_IDS if element.get(key)), None))
+                stack.append(name)
+            else:
+                stack.pop()
+                if len(stack) <= 2:
+                    element.clear()
+    except DefusedXmlException:
+        raise ImportFailed("format_error", ("head:doctype",)) from None
+    except (DefusedET.ParseError, ValueError, OSError):
+        raise ImportFailed("format_error", ("head:xml",)) from None
+    return _Page(len(ids), tuple(ids), False, matched)
+
+
+def _read_json(path: Path) -> _Page:
+    """Count the features of a GeoJSON page and read their ids, ``numberMatched`` and the ``next`` link."""
+    try:
+        document = json.loads(path.read_bytes())
+    except (ValueError, UnicodeDecodeError, RecursionError, OSError):
+        raise ImportFailed("format_error", ("head:json",)) from None
+    features = document.get("features") if isinstance(document, dict) else None
+    if not isinstance(features, list) or document.get("type") != "FeatureCollection":
+        raise ImportFailed("format_error", ("head:json",))
+    ids = tuple(str(f["id"]) if isinstance(f, dict) and isinstance(f.get("id"), (str, int)) else None for f in features)
+    links = document.get("links")
+    nexts = [str(link["href"]).strip() for link in links if isinstance(link, dict) and link.get("rel") == "next"
+             and isinstance(link.get("href"), str)] if isinstance(links, list) else []
+    return _Page(len(features), ids, True, _whole(document.get("numberMatched", document.get("totalFeatures"))),
+                 nexts[0] if nexts else None)
+
+
+def _read_page(path: Path) -> _Page:
+    with path.open("rb") as file:
+        head = file.read(1024).lstrip(b"\xef\xbb\xbf \t\r\n")
+    if head[:1] == b"<":
+        if b"<!DOCTYPE" in head.upper() or b"<!ENTITY" in head.upper():
+            raise ImportFailed("format_error", ("head:doctype",))
+        return _read_gml(path)
+    if head[:1] == b"{":
+        return _read_json(path)
+    raise ImportFailed("format_error", (f"head:{_head_kind(head)}",))
+
+
+def _page_url(source: str, offset: int) -> str:
+    """The address of the page at ``offset``: ``source`` with ``STARTINDEX`` (WFS 2.0)."""
+    base, pairs = split_query(source)
+    return with_query(base, [(k, v) for k, v in pairs if k.lower() != "startindex"], {"STARTINDEX": str(offset)})
+
+
+def _hits_url(source: str) -> str:
+    """The number of a WFS: ``source`` without format and size, with ``RESULTTYPE=hits`` (answered as GML)."""
+    base, pairs = split_query(source)
+    keep = [(k, v) for k, v in pairs if k.lower() not in ("outputformat", "count", "maxfeatures", "startindex")]
+    return with_query(base, keep, {"RESULTTYPE": "hits"})
+
+
+def _count_of(source: str) -> int | None:
+    """``COUNT`` of the address: the size of a page, where the service pages (the probe left it out otherwise)."""
+    return next((_whole(value) for key, value in split_query(source)[1] if key.lower() == "count"), None)
+
+
+def _matched(session: Pages, source: str, limits: ImportLimits) -> int | None:
+    status, body = session.get(_hits_url(source))
+    if status != 200 or len(body) > limits.max_hits_bytes:
+        return None
+    try:
+        root = DefusedET.fromstring(body, forbid_dtd=True)
+    except (DefusedET.ParseError, DefusedXmlException, ValueError):
+        return None
+    if _local(root.tag) != "FeatureCollection":
+        return None
+    return _whole(root.get("numberMatched") or root.get("numberOfFeatures"))
+
+
+def _service_pages(
+    source: str, folder: Path, session: Pages, limits: ImportLimits, *, deadline: float, beat: Callable[[float], None],
+) -> tuple[list[Path], int, int | None, int, int | None]:
+    """Fetch the pages of a feature service into ``folder``; the files with features, their bytes, the number the
+    service named, the features read and the size of a page asked for (``None``: one request without pages)."""
+    oapif = "request=getfeature" not in source.lower()
+    page_size = _count_of(source) if not oapif else next(
+        (_whole(value) for key, value in split_query(source)[1] if key.lower() == "limit"), None)
+    matched = None if oapif else _matched(session, source, limits)
+    if matched is not None and matched > limits.max_service_features:
+        raise ImportFailed("too_many")
+    folder.mkdir(parents=True, exist_ok=True)
+    files: list[Path] = []
+    seen: set[str] = set()
+    total_bytes = features = 0
+    url: str | None = _page_url(source, 0) if (page_size and not oapif) else source
+    number = 0
+    while url is not None:
+        number += 1
+        if number > limits.max_pages:
+            raise ImportFailed("too_many")
+        if time.monotonic() > deadline:
+            raise ImportFailed("time_limit")
+        target = folder / f"page-{number:05d}.part"
+        budget = min(limits.max_page_bytes, limits.max_source_bytes - total_bytes)
+        if budget <= 0:
+            raise ImportFailed("too_large")
+        session.download(url, target, max_bytes=budget)
+        total_bytes += target.stat().st_size
+        page = _read_page(target)
+        beat(0.0)
+        if oapif and number == 1:
+            matched = page.matched
+            if matched is not None and matched > limits.max_service_features:
+                raise ImportFailed("too_many")
+        for found in page.ids:
+            if found is not None:
+                if found in seen:
+                    raise ImportFailed("paging_unstable")
+                seen.add(found)
+        features += page.features
+        if features > limits.max_service_features:
+            raise ImportFailed("too_many")
+        if page.features:
+            files.append(target.rename(target.with_suffix(".json" if page.json else ".gml")))
+        else:
+            target.unlink()
+        if oapif:
+            url = page.next if page.features else None
+        elif page_size and page.features >= page_size and (matched is None or features < matched):
+            url = _page_url(source, features)
+        else:
+            url = None
+    return files, total_bytes, matched, features, page_size
+
+
+def _complete(matched: int | None, features: int, page_size: int | None) -> None:
+    """The pages are the whole collection (§4.3): as many features as the service named; where it named none, an end
+    exactly at the size of a page is taken for a limit of the server that cut the rest off silently (``truncated``)."""
+    if features <= 0:
+        raise ImportFailed("no_features")
+    if matched is not None:
+        if features != matched:
+            raise ImportFailed("paging_unstable")
+    elif page_size is not None and features == page_size:
+        raise ImportFailed("truncated")
+
+
+def _merge(runner: _Runner, tools: Tools, workdir: Path, pages: Sequence[Path]) -> Path:
+    """The pages into one GeoPackage, appended in order with every field any page has; read with their one driver."""
+    target = workdir / _PAGES_NAME
+    for index, page in enumerate(pages):
+        driver = ("-if", "GeoJSON") if page.suffix == ".json" else ("-if", "GML", "-oo", "DOWNLOAD_SCHEMA=NO")
+        arguments = [tools.ogr2ogr, "-f", "GPKG", *driver, "-nln", LAYER, "-nlt", "PROMOTE_TO_MULTI"]
+        if index:
+            arguments += ["-append", "-addfields"]
+        runner.run([*arguments, _PAGES_NAME, str(page.relative_to(workdir))], cwd=workdir)
+        page.unlink()
+    return target
+
+
+def gateway_pages(pacer: Pacer) -> Callable[[str], Pages]:
+    """The session of pages of :func:`run_import` in the worker: one gateway for the host of the source, on its turn."""
+
+    def open_pages(url: str) -> Pages:
+        try:
+            return PageSession(url, pacer=pacer, max_small_bytes=ImportLimits().max_hits_bytes, accept=_ACCEPT)
+        except SourceFailed as failed:
+            raise ImportFailed(failed.code, failed.detail) from None
+
+    return open_pages
+
+
 def gateway_fetch(pacer: Pacer) -> Callable[[str, Path, int], tuple[int, str | None]]:
     """The ``fetch`` of :func:`run_import` in the worker: the file through ``gateway`` on the host's turn, which the
     supervisor keeps (:mod:`earthx.readers.vector_source`); `jobs` itself may not reach `readers`."""
@@ -657,29 +909,41 @@ def run_import(
     workdir: Path,
     *,
     fetch: Callable[[str, Path, int], int | tuple[int, str | None]],
+    pages: Callable[[str], Pages] | None = None,
     beat: Callable[[float], None] = lambda _peak: None,
     limits: ImportLimits = ImportLimits(),  # noqa: B008 - frozen
     tools: Tools = Tools(),  # noqa: B008 - frozen
 ) -> dict[str, Any]:
-    """Import the file ``job.json`` names; writes the files of the module doc and returns the result.
+    """Import the file or feature service ``job.json`` names; writes the files of the module doc and returns the result.
 
     ``fetch(url, target, max_bytes)`` puts the source on disk and returns its size (and its media type, which names a
-    page instead of a file), or raises :class:`ImportFailed`.
+    page instead of a file), or raises :class:`ImportFailed`. ``pages(url)`` opens the session of pages of a feature
+    service (a context manager, :func:`gateway_pages`); without it a service fails as ``tool_missing``.
     ``beat(peak_mb)`` is called at least every few seconds while a tool runs, so that the worker sees the child live.
     """
     job = json.loads((workdir / JOB_NAME).read_text(encoding="utf-8"))
     dataset_id, url = str(job["dataset_id"]), str(job["source"])
     runner = _Runner(limits, time.monotonic() + limits.seconds, beat)
 
-    source = workdir / "source.bin"
-    fetched = fetch(url, source, limits.max_source_bytes)
-    source_bytes, content_type = fetched if isinstance(fetched, tuple) else (fetched, None)
-    kind = _sniff(source, content_type)
-    if kind == ".zip":
-        path = _unpack(source, workdir / "unpacked", limits)
-        source.unlink()
+    if job.get("profile") == SERVICE:
+        if pages is None:
+            raise ImportFailed("tool_missing")
+        with pages(url) as session:
+            files, source_bytes, matched, features, page_size = _service_pages(
+                url, workdir / "pages", session, limits, deadline=runner.deadline, beat=beat)
+        _complete(matched, features, page_size)
+        path = _merge(runner, tools, workdir, files)
+        shutil.rmtree(workdir / "pages", ignore_errors=True)
     else:
-        path = source.rename(workdir / f"source{kind}")
+        source = workdir / "source.bin"
+        fetched = fetch(url, source, limits.max_source_bytes)
+        source_bytes, content_type = fetched if isinstance(fetched, tuple) else (fetched, None)
+        kind = _sniff(source, content_type)
+        if kind == ".zip":
+            path = _unpack(source, workdir / "unpacked", limits)
+            source.unlink()
+        else:
+            path = source.rename(workdir / f"source{kind}")
     beat(0.0)
     if path.suffix == ".parquet" and not _has_driver(runner, tools, workdir, "Parquet"):
         raise ImportFailed("driver_missing")
