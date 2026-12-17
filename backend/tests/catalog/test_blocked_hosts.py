@@ -93,6 +93,7 @@ def _catalog(tmp_path: Path, blocked: str) -> Path:
     for name in ("retired.yaml", "categories.yaml", "providers.yaml"):
         shutil.copy(CATALOG_DIR / name, copy / name)
     shutil.copytree(CATALOG_DIR / "sources", copy / "sources")
+    shutil.copy(CATALOG_DIR / "boundaries.yaml", copy / "boundaries.yaml")
     text = (CATALOG_DIR / "hosts.yaml").read_text(encoding="utf-8")
     assert "\nblocked: {}\n" in text
     (copy / "hosts.yaml").write_text(text.replace("\nblocked: {}\n", f"\n{blocked}"), encoding="utf-8")

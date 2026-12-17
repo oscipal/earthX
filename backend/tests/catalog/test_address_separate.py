@@ -87,6 +87,7 @@ def test_the_registry_carries_the_list(tmp_path: Path) -> None:
     for name in ("retired.yaml", "categories.yaml", "providers.yaml"):
         shutil.copy(CATALOG_DIR / name, copy / name)
     shutil.copytree(CATALOG_DIR / "sources", copy / "sources")
+    shutil.copy(CATALOG_DIR / "boundaries.yaml", copy / "boundaries.yaml")
     text = (CATALOG_DIR / "hosts.yaml").read_text(encoding="utf-8").replace(
         "address_separate: []", "address_separate:\n  - cdn.example.org")
     (copy / "hosts.yaml").write_text(text, encoding="utf-8")
