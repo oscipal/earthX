@@ -62,10 +62,10 @@ Der Block liest nur und ändert nichts. Er gibt Zahlen aus, keine Kennung, keine
 obere Schranke (Zustand, Stufe und Freigabe; die Lizenzklasse rechnet `api` in Python). Die Zeit der Seite am echten Bestand
 misst er nicht; sie zeigt sich im Betrieb.
 
-**Aufruf** aus dem Wurzelverzeichnis (PR-Nummer nach dem Öffnen des PR):
+**Aufruf** aus dem Wurzelverzeichnis (PR #563):
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr <n> -Name a22-bestand
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 563 -Name a22-bestand
 ```
 
 <!-- local-check:a22-bestand -->
