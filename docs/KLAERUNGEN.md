@@ -134,6 +134,13 @@ Gestuft, mit gleichbleibender Schnittstelle:
 
 **Nachtrag 2026-12-08 (QS-1b, `plans/querschnitt/takt-je-adresse.md`):** `hosts.yaml` hat neben `hosts` die Liste `address_separate` (Hostnamen wie die Allowlist, mit Subdomains; keine IP, kein Muster, keine Doppelten, kein Host mit eigener Zeile). Hosts darin und Hosts mit eigener Zeile teilen ihre Adresse nicht mit anderen Hosts; alle übrigen gelisteten Hosts takten je Adresse. Die Liste ist leer.
 
+**Nachtrag 2026-12-17 (A21a, `plans/anzeige/a21-statistik-auf-der-karte.md` §4.2, F2 = 1, Otto 16.12.2026):** Die
+Grenzsätze der Statistik-Karte sind eine Entscheidung in Git: `backend/catalog/boundaries.yaml` nennt je Quelle Land,
+Lizenz (K1/K2 aus `terms.yaml`), Quellenvermerk und Ebenen, je Stand Adresse und SHA-256 der Datei. Die Dateien liegen
+nie im Repo; der Worker holt sie über `gateway`, prüft den Hash und legt Kacheln und Schlüssel im Objektspeicher unter
+`reference/boundaries/` ab, ohne Frist. Postgres hält davon die abgeleitete Kopie `earthx_boundary_set` (geschrieben von
+`catalog-load`) und die Schlüssel `earthx_boundary_key` (geschrieben vom Bau), keine Geometrie (Migration 055).
+
 ### B14. Skills — *Vorerst nicht im Repo* (Stand 19.09.2026)
 
 Die drei Skills (`atomic-commits`, `code-cleanup`, `readme-updater`) liegen weiterhin nur in Ottos persönlicher Claude-Code-Umgebung. Sie werden **vorerst nicht** ins Repo kopiert.

@@ -14,9 +14,9 @@ __all__ = ["REQUEST_KIND", "TRANSIENT", "Answer", "Fetch", "Unanswered", "labell
 
 #: What a request met that says nothing of the service (A3 F10): the host rested or did not answer this run, or its
 #: address was busy (``address_busy``, Takt je Adresse §3.6), or the guard of the run took no new address any more
-#: (``guard_closed``, M6-30 V2). Such a probe is ``unchecked``, counts for no attempt and comes again next run; a refusal
+#: (``guard_closed``, M6-30 V2), or its network rested (``net_resting``, V4). Such a probe is ``unchecked``, counts for no attempt and comes again next run; a refusal
 #: of robots.txt stays a note (rule 7).
-TRANSIENT = frozenset({"host_resting", "unreachable", "misdirected", "address_busy", "guard_closed"})
+TRANSIENT = frozenset({"host_resting", "unreachable", "misdirected", "address_busy", "guard_closed", "net_resting"})
 
 #: What the display step asks for (``capabilities``, ``overview``, ``tile``, ``legend``, ``file``, ``info``), named in the log line
 #: of each attempt; set around one fetch by :func:`labelled`, so that the fetch keeps taking an address alone (A3b).

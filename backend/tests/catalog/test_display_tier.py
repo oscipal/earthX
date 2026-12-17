@@ -66,8 +66,8 @@ def test_the_unmodified_tier_allows_only_map_images() -> None:
     assert all(DisplayTier.DISPLAY.allows(kind) for kind in DisplayKind)
 
 
-def test_the_rules_of_the_checkout_have_no_paid_offer_and_no_wms() -> None:
-    assert read_display_rules() == replace(OFF, show_wms=False)
+def test_the_rules_of_the_checkout_have_no_paid_offer_no_wms_and_show_only_displayable_entries() -> None:
+    assert read_display_rules() == replace(OFF, show_wms=False, listed_visible="displayable")
 
 
 def _rules_file(tmp_path: Path, old: str = "", new: str = "") -> Path:
@@ -84,7 +84,7 @@ def _rules_file(tmp_path: Path, old: str = "", new: str = "") -> Path:
 @pytest.mark.parametrize("value", ["true", "false"])
 def test_the_switch_is_read_in_both_positions(tmp_path: Path, value: str) -> None:
     path = _rules_file(tmp_path, "paid_offer: false", f"paid_offer: {value}")
-    assert read_display_rules(path) == DisplayRules(paid_offer=value == "true", show_wms=False)
+    assert read_display_rules(path) == DisplayRules(paid_offer=value == "true", show_wms=False, listed_visible="displayable")
 
 
 @pytest.mark.parametrize("value", ["true", "false"])
@@ -106,6 +106,27 @@ def test_a_rules_file_without_the_wms_switch_is_refused(tmp_path: Path) -> None:
 
 def test_rules_made_by_hand_show_wms_so_that_callers_that_never_name_it_are_unchanged() -> None:
     assert DisplayRules(paid_offer=False).show_wms is True
+
+
+@pytest.mark.parametrize("value", ["displayable", "all"])
+def test_listed_visible_is_read_in_both_positions(tmp_path: Path, value: str) -> None:
+    path = _rules_file(tmp_path, "listed_visible: displayable", f"listed_visible: {value}")
+    assert read_display_rules(path).listed_visible == value
+
+
+@pytest.mark.parametrize("value", ["true", "none", "'All'", "null", "[]", "1"])
+def test_a_listed_visible_that_is_neither_displayable_nor_all_is_refused(tmp_path: Path, value: str) -> None:
+    with pytest.raises(EntryFileError, match="listed_visible is displayable or all"):
+        read_display_rules(_rules_file(tmp_path, "listed_visible: displayable", f"listed_visible: {value}"))
+
+
+def test_a_rules_file_without_listed_visible_is_refused(tmp_path: Path) -> None:
+    with pytest.raises(EntryFileError, match="listed_visible"):
+        read_display_rules(_rules_file(tmp_path, "listed_visible: displayable\n", ""))
+
+
+def test_rules_made_by_hand_name_every_listed_entry_so_that_callers_that_never_name_it_are_unchanged() -> None:
+    assert DisplayRules(paid_offer=False).listed_visible == "all"
 
 
 def test_the_rules_of_the_check_are_read_as_written(tmp_path: Path) -> None:

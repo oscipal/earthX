@@ -1,9 +1,13 @@
 import { useEffect } from 'react';
 
+import { useAccountStore } from '../accountStore';
 import { hasResultsPanel } from '../sections';
 import { useAppStore } from '../store';
 import CloseButton from './CloseButton';
 import useMapLoading from './useMapLoading';
+
+// M6-18 §2.1: a route answered that the session of the account is gone.
+export const SESSION_ENDED = 'Your session has ended. Sign in again.';
 
 export default function StatusBar() {
   const error = useAppStore((s) => s.error);
@@ -12,6 +16,7 @@ export default function StatusBar() {
   const downloading = useAppStore((s) => s.downloading);
   const setError = useAppStore((s) => s.setError);
   const setNotice = useAppStore((s) => s.setNotice);
+  const sessionEnded = useAccountStore((s) => s.sessionEnded);
   // Info notices fade out on their own after a few seconds (errors persist
   // until dismissed).
   useEffect(() => {
@@ -56,6 +61,15 @@ export default function StatusBar() {
               Stop
             </button>
           )}
+        </div>
+      )}
+      {sessionEnded && (
+        <div className="toast error" role="alert">
+          <span className="status-text">{SESSION_ENDED}</span>
+          <button type="button" className="btn" onClick={() => useAccountStore.getState().signIn()}>
+            Sign in
+          </button>
+          <CloseButton onClick={() => useAccountStore.getState().dismissSessionEnded()} />
         </div>
       )}
       {error && (

@@ -4634,6 +4634,59 @@ button.pm-open:hover {
   white-space: nowrap;
 }
 
+/* --- the panel "Account" (M6-18): the sections of "Settings", rows of buttons that wrap, the passkeys as a list, "Sign out" and the red
+   "Delete account" at the end --- */
+.account-panel {
+  display: flex;
+  flex-direction: column;
+}
+.account-email,
+.account-passkey {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.account-address,
+.account-passkey-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.account-passkey-name {
+  flex: 1 1 auto;
+}
+.account-passkey-date {
+  flex: none;
+  font-size: var(--text-xs);
+}
+.account-passkeys {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.account-actions,
+.account-end {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.account-end {
+  justify-content: space-between;
+  padding-top: var(--space-3);
+  border-top: var(--line-width) solid var(--line-soft);
+}
+.account-panel .settings-body > p {
+  margin: 0;
+}
+.account-sign-in {
+  align-self: flex-start;
+}
+
 /* --- a part that failed (UI-10): a short note with "Reload" instead of a white page --- */
 .error-note {
   position: absolute;

@@ -4,6 +4,7 @@
 
 import type { StyleFormat } from './preferences';
 import type { ExportStyle } from './exportStyle';
+import { endsSession } from './account';
 import { parseClasses } from './bandClasses';
 import type { DownloadBand } from './bandChoice';
 import type { FilterQuery, FilterQueryByCollection } from './searchFilters';
@@ -98,7 +99,14 @@ function exportJobHint(res: Response): ExportJobHint | undefined {
   return value === 'available' || value === 'too-large' ? value : undefined;
 }
 
+// M6-18 §2.1: a `401` of `api` for a missing session tells the account in the page (`accountStore.ts`) that it ended.
+let sessionEnded: (() => void) | null = null;
+export function onSessionEnded(listener: (() => void) | null): void {
+  sessionEnded = listener;
+}
+
 async function httpErrorOf(res: Response, extra: { exportJob?: ExportJobHint } = {}): Promise<HttpError> {
+  if (endsSession(res)) sessionEnded?.();
   let body: unknown;
   try {
     body = await res.json();

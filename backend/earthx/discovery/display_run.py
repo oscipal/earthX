@@ -112,7 +112,7 @@ from earthx.discovery.display_raster import needs_head as raster_needs_head
 from earthx.discovery.display_raster import take_passed as take_passed_rasters
 from earthx.discovery.display_vector import check_vectors, head_vectors, needs_head, take_passed
 from earthx.discovery.map_capabilities import InfoOffer
-from earthx.discovery.source_gateway import open_source_gateway, stoppable
+from earthx.discovery.source_gateway import guard_line, guard_pauses, open_source_gateway, stoppable
 from earthx.discovery.steering import Steering, load_steering
 from earthx.gateway import (
     AddressBusy,
@@ -297,6 +297,8 @@ class DisplayRun:
     sham_links: Counter[tuple[str, str, str]] = field(default_factory=Counter)
     #: Whether the run did the step ``info`` alone (``--info-only``).
     info_only: bool = False
+    #: Pauses of the guard the run met, and of them during this step (M6-30 §2.10); ``None`` where not counted.
+    guard: tuple[int, int] | None = None
     #: ``GetFeatureInfo`` (A13 §2.2), per step (``new``: the request for a block that was just made or is checked now,
     #: ``recheck``: the step for visible blocks made before), profile and licence class: the results (``offered_<class>``
     #: of the format taken, the codes of §2.1, ``failed_<code>``, ``unchecked_<code>``), the classes of format the sources
@@ -881,6 +883,7 @@ def run_numbers(run: DisplayRun) -> dict[str, Any]:
     return {
         "dry_run": run.dry_run,
         "trial": run.trial,
+        "guard_pauses": None if run.guard is None else {"run": run.guard[0], "step": run.guard[1]},
         "queue": run.queue,
         "notes": [[p, r, n] for (p, r), n in sorted(run.notes.items())],
         "probed": [[p, k, r, n] for (p, k, r), n in sorted(run.probed.items())],
@@ -960,6 +963,7 @@ def summary_text(run: DisplayRun) -> str:
     lines.append(f"  robots.txt gemerkter Hosts: {dict(sorted(run.robots_read.items())) or 'keine'}; Blöcke nicht"
                  f" gefragt (robots.txt unverändert): {dict(sorted(run.robots_held.items())) or 'keine'}")
     lines += info_lines(run)
+    lines += guard_line(run.guard)
     lines.append(f"  Blöcke fällig: {run.due}, geprüft: {sum(run.checked.values())}")
     lines += [f"    {p} {o} {r}: {n}" for (p, o, r), n in sorted(run.checked.items())]
     lines.append("  Übersichtsbild je Profil (changed: ohne Übersicht wäre es empty gewesen):")
@@ -1024,10 +1028,13 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     try:
         with psycopg.connect(autocommit=True) as conn:
+            before = guard_pauses(conn)
             run = run_display(conn, rules=rules, profiles=profiles, terms=licences.terms, blocked=blocked,
                               steering=steering, hosts=hosts, approvals=args.approvals, day=day,
                               dry_run=args.dry_run, minutes=args.minutes, max_per_profile=args.max_per_profile,
                               info_only=args.info_only)
+            after = guard_pauses(conn)
+            run.guard = (after, after - before)
     except psycopg.Error as error:
         # Only the kind: the text of a database error can quote a row of foreign content.
         print(f"display check failed: database error {type(error).__name__}", file=sys.stderr)

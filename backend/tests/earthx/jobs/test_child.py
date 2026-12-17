@@ -228,22 +228,22 @@ class TestARealRun:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         messages, workdir = _run_real_child(tmp_path, monkeypatch, _recipe_json(), cancel=True)
-        assert messages[-1] == ("failed", "cancelled")
+        assert messages[-1] == ("failed", "cancelled", {"error": "RunCancelled"})
         assert sorted(path.name for path in workdir.iterdir()) == ["recipe.json"]
 
 
 class TestEveryFailureIsNamedAndNothingElseLeaves:
     def test_a_recipe_that_does_not_validate(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         messages, _ = _run_real_child(tmp_path, monkeypatch, json.dumps({"recipe_version": 2}))
-        assert messages == [("failed", "recipe_invalid")]
+        assert [message[:2] for message in messages] == [("failed", "recipe_invalid")]
 
     def test_text_that_is_not_json(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         messages, _ = _run_real_child(tmp_path, monkeypatch, "not json {")
-        assert messages == [("failed", "recipe_invalid")]
+        assert [message[:2] for message in messages] == [("failed", "recipe_invalid")]
 
     def test_an_address_the_gateway_refuses(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         messages, _ = _run_real_child(tmp_path, monkeypatch, _recipe_json("https://127.0.0.1/ITEM_BIG/big.tif"))
-        assert messages == [("failed", "rejected")]
+        assert [message[:2] for message in messages] == [("failed", "rejected")]
 
     def test_a_missing_recipe_file_is_unknown_and_gives_no_path(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -252,11 +252,11 @@ class TestEveryFailureIsNamedAndNothingElseLeaves:
         workdir.mkdir()
         monkeypatch.setenv("CHILD_COG", str(_scene(tmp_path)))
         process, parent = _start("spawn", child_targets.end_to_end, str(workdir))
-        assert _messages(process, parent) == [("failed", "unknown")]
+        assert _messages(process, parent) == [("failed", "unknown", {"error": "FileNotFoundError"})]
 
     def test_a_memory_error_is_named_out_of_memory(self, tmp_path: Path) -> None:
         process, parent = _start("spawn", child_targets.run_out_of_memory, str(tmp_path))
-        assert _messages(process, parent) == [("progress", 1, 2, 1.0), ("failed", "out_of_memory")]
+        assert _messages(process, parent) == [("progress", 1, 2, 1.0), ("failed", "out_of_memory", {"error": "MemoryError"})]
         assert process.exitcode == 0, "the child reported it and ended by itself; nothing was killed"
 
 
@@ -287,6 +287,21 @@ ATTACHMENTS = {
     "files": {"ATTRIBUTION.txt": "Synthetic\n", "citation.bib": "@misc{synthetic}\n", "aoi.geojson": "{}"},
     "attribution": ["Synthetic"],
 }
+
+
+class TestTheRunChildNamesAReadThatBrokeAndNoOtherWay:
+    def test_a_block_that_could_not_be_read_is_named_with_the_class_of_the_error(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from rasterio.errors import RasterioIOError
+
+        def broken(workdir: Path, conn: Any) -> None:
+            raise RasterioIOError("Read failed. See previous exception for details.")
+
+        monkeypatch.setattr(child, "_run", broken)
+        parent, end = multiprocessing.Pipe()
+        child.run_child(str(tmp_path), end)
+        assert parent.recv() == ("failed", "source_read_failed", {"error": "RasterioIOError"})
 
 
 class TestARealExport:
@@ -336,5 +351,5 @@ class TestARealExport:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         messages, workdir = self._run(tmp_path, monkeypatch, attachments=False)
-        assert messages == [("failed", "unknown")]
+        assert [message[:2] for message in messages] == [("failed", "unknown")]
         assert sorted(path.name for path in workdir.iterdir()) == ["recipe.json"]

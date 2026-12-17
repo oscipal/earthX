@@ -16,6 +16,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  CircleUser,
   CircleX,
   Cog,
   Copy,
@@ -86,6 +87,7 @@ function icon(name: string, Glyph: LucideIcon): ComponentType<IconProps> {
   return Icon;
 }
 
+export const AccountIcon = icon('AccountIcon', CircleUser);
 export const ArchiveRestoreIcon = icon('ArchiveRestoreIcon', ArchiveRestore);
 export const ArrowDownIcon = icon('ArrowDownIcon', ArrowDown);
 export const ArrowLeftIcon = icon('ArrowLeftIcon', ArrowLeft);

@@ -445,3 +445,50 @@ def test_real_archive_from_tippecanoe() -> None:
     far_x, far_y = _tile_of(-100.0, 10.0, 8)
     assert reader.tile(8, far_x, far_y) is None
     assert reader.tile(9, 0, 0) is None
+
+
+def test_tiles_names_every_stored_tile_once_through_the_leaves() -> None:
+    reader = PMTilesReader(_Source(_small_archive(GZIP)))
+    found = [(tile_id, run, reader.read(offset, length)) for tile_id, run, offset, length in reader.tiles()]
+    # A run names its first tile and its length; the two tiles of the leaf follow the root.
+    assert found == [(0, 1, b"AA"), (1, 3, b"BBB"), (4, 1, b"C"), (5, 1, b"D")]
+
+
+def test_tiles_refuses_a_run_that_overlaps_the_next_tile() -> None:
+    reader = PMTilesReader(_Source(_archive([Entry(0, 0, 1, 3), Entry(2, 1, 1, 1)], tile_data=b"xy")))
+    with pytest.raises(PMTilesError, match="order"):
+        list(reader.tiles())
+
+
+def test_tiles_refuses_a_leaf_whose_ids_fall_back_behind_the_root() -> None:
+    leaf = _encode_directory([Entry(0, 1, 1, 1)])
+    reader = PMTilesReader(_Source(_archive([Entry(0, 0, 1, 1), Entry(1, 0, len(leaf), 0)], leaves=leaf, tile_data=b"xy")))
+    with pytest.raises(PMTilesError, match="order"):
+        list(reader.tiles())
+
+
+def test_tiles_stops_at_its_limit_counting_the_runs() -> None:
+    reader = PMTilesReader(_Source(_small_archive()))
+    assert len(list(reader.tiles(max_tiles=6))) == 4
+    with pytest.raises(PMTilesError, match="more tiles"):
+        list(reader.tiles(max_tiles=5))
+
+
+def test_tiles_refuses_a_directory_that_lists_itself() -> None:
+    size = len(_encode_directory([Entry(0, 0, 0, 0)]))
+    leaf = _encode_directory([Entry(0, 0, size, 0)])
+    reader = PMTilesReader(_Source(_archive([Entry(0, 0, size, 0)], leaves=leaf, tile_data=b"x")))
+    with pytest.raises(PMTilesError, match="deep"):
+        list(reader.tiles())
+
+
+def test_tiles_refuses_a_tile_outside_the_data() -> None:
+    reader = PMTilesReader(_Source(_archive([Entry(0, 5, 10, 1)], tile_data=b"short")))
+    with pytest.raises(PMTilesError, match="outside"):
+        list(reader.tiles())
+
+
+def test_read_of_a_truncated_tile_is_an_error() -> None:
+    reader = PMTilesReader(_Source(_small_archive()))
+    with pytest.raises(PMTilesError, match="truncated"):
+        reader.read(10_000, 4)

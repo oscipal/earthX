@@ -121,8 +121,8 @@ def vector_verdict(block: DueBlock, found: Draft | Note, row: ImportRow | None) 
 #: The notes of a ``HEAD`` that are no answer of the file (the gateway's own codes, as for a map image); the raster step
 #: reads them the same.
 UNANSWERED = frozenset(
-    {"unreachable", "timeout", "host_resting", "address_busy", "guard_closed", "robots", "misdirected", "tls", "transport",
-     "probe_error", "gateway", "http_429", "http_500", "http_502", "http_503", "http_504"}
+    {"unreachable", "timeout", "host_resting", "address_busy", "guard_closed", "net_resting", "robots", "misdirected", "tls",
+     "transport", "probe_error", "gateway", "http_429", "http_500", "http_502", "http_503", "http_504"}
 )
 
 

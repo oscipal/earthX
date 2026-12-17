@@ -32,7 +32,7 @@ from typing import Any
 import psycopg
 
 from earthx.catalog.source_guard import load_source_guard
-from earthx.catalog.source_hosts import PostgresHostCoordinator
+from earthx.catalog.source_hosts import PostgresHostCoordinator, run_pauses
 from earthx.gateway import Gateway, Policy, SourcesStopped
 
 __all__ = [
@@ -40,6 +40,8 @@ __all__ = [
     "HARVEST_RUN_ENV",
     "SOURCE_STOP_ENV",
     "ends_on_stop",
+    "guard_line",
+    "guard_pauses",
     "harvest_run",
     "open_source_gateway",
     "sources_stopped",
@@ -116,6 +118,18 @@ def stoppable(main: Callable[..., int]) -> Callable[..., int]:
             return EXIT_STOPPED
 
     return wrapper
+
+
+def guard_pauses(conn: psycopg.Connection) -> int:
+    """How many pauses of the guard this run met so far (M6-30 §2.10), for the line of a step's report."""
+    return run_pauses(conn, harvest_run())
+
+
+def guard_line(pauses: tuple[int, int] | None) -> list[str]:
+    """The report's line on the guard: pauses of the run, and of them during this step; none without a count."""
+    if pauses is None:
+        return []
+    return [f"  Schutz des Laufs: Pausen {pauses[0]}, davon in diesem Schritt {pauses[1]}"]
 
 
 async def _connect() -> psycopg.AsyncConnection:
