@@ -1,4 +1,4 @@
-"""T-C: an entry has one display block and one check per art (migration ``054``; A23, adr/0039 §19).
+"""T-C: an entry has one display block and one check per art (A23, adr/0039 §19), on the wide keys of migration 055.
 
 The map image of an entry (``map_wms``) and its vector (``vector``) are two blocks of the entry, each with its own
 check, tier, state and extent. These tests hold every reader to the same rule: it names the block of its art, and
@@ -46,13 +46,21 @@ from earthx.catalog.display_store import (
     apply_search_extents,
     listed_display,
 )
-from earthx.catalog.schema import MIGRATIONS_DIR, apply_migrations
 from tests.integration.display_rows import BAVARIA, OFF, TERMS, area_of, block, entry
 from tests.integration.listed_rows import AsyncFace
+from tests.integration.wide_keys import widen
+
+pytestmark = pytest.mark.usefixtures("wide")
 
 NOW = datetime(2026, 12, 17, 12, tzinfo=UTC)
 QUIET = replace(OFF, show_wms=False)
 SOUTH = (11.3, 48.25, 11.5, 48.35)
+
+
+@pytest.fixture
+def wide(conn: psycopg.Connection) -> None:
+    """The keys of migration 055: an entry may hold a block and a check per art (the worker's own database, rolled back)."""
+    widen(conn)
 
 
 def _both(conn: psycopg.Connection, dataset_id: str = "e-both", *, licence: str = "lic-k1", **values: object) -> None:
@@ -129,58 +137,6 @@ def test_the_look_of_a_raster_belongs_to_the_raster_block_alone(conn: psycopg.Co
     assert conn.execute("SELECT count(*) FROM public.earthx_display_raster").fetchone() == (1,)
     conn.execute("DELETE FROM public.earthx_listed_display WHERE kind = 'raster'")
     assert conn.execute("SELECT count(*) FROM public.earthx_display_raster").fetchone() == (0,)
-
-
-def _down(conn: psycopg.Connection) -> None:
-    conn.execute((MIGRATIONS_DIR / "down" / "054_display_block_per_art.sql").read_text(encoding="utf-8"))
-
-
-def test_the_way_back_keeps_one_block_and_its_check_and_the_way_forward_names_every_art(conn: psycopg.Connection) -> None:
-    _both(conn, "e-both")
-    _both(conn, "e-map")
-    conn.execute("DELETE FROM public.earthx_listed_display WHERE dataset_id = 'e-map' AND kind = 'vector'")
-    entry(conn, "e-none")
-    _check(conn, "e-both", "map", outcome="failed", reason="monochrome")
-    _check(conn, "e-both", "vector")
-    _check(conn, "e-none", "map", checked_at=NOW - timedelta(days=1))
-    _check(conn, "e-none", "vector")
-    _down(conn)
-    assert conn.execute("SELECT dataset_id, kind FROM public.earthx_listed_display ORDER BY 1").fetchall() == [
-        ("e-both", "vector"), ("e-map", "map_wms")]
-    assert conn.execute("SELECT dataset_id, profile FROM public.earthx_display_check ORDER BY 1").fetchall() == [
-        ("e-both", "vector-file"), ("e-none", "vector-file")]
-    assert apply_migrations(conn) == ("054",)
-    assert conn.execute("SELECT dataset_id, art FROM public.earthx_display_check ORDER BY 1").fetchall() == [
-        ("e-both", "vector"), ("e-none", "vector")]
-    block(conn, "e-both", kind="map_wms")  # the key is wide again
-
-
-def test_the_way_back_keeps_the_visible_block_and_among_visible_ones_the_one_that_is_no_wms(
-    conn: psycopg.Connection,
-) -> None:
-    _both(conn, "e-hidden-map")
-    _both(conn, "e-hidden-vector")
-    _both(conn, "e-hidden-both")
-    conn.execute("UPDATE public.earthx_listed_display SET state = 'display_hidden', hidden_reason = 'check_failed'"
-                 " WHERE (dataset_id = 'e-hidden-map' AND art = 'map') OR (dataset_id = 'e-hidden-vector'"
-                 " AND art = 'vector') OR dataset_id = 'e-hidden-both'")
-    _down(conn)
-    assert conn.execute("SELECT dataset_id, kind FROM public.earthx_listed_display ORDER BY 1").fetchall() == [
-        ("e-hidden-both", "map_wms"), ("e-hidden-map", "vector"), ("e-hidden-vector", "map_wms")]
-
-
-def test_the_art_of_an_old_check_comes_from_its_block_else_from_its_profile(conn: psycopg.Connection) -> None:
-    for name in ("e-block", "e-raster", "e-vector", "e-odd"):
-        entry(conn, name)
-    block(conn, "e-block", kind="vector", bounds=SOUTH)
-    _check(conn, "e-block", "vector", profile="map-wms")
-    _check(conn, "e-raster", "map", profile="raster-cube")
-    _check(conn, "e-vector", "map", profile="vector-service")
-    _check(conn, "e-odd", "vector", profile="mystery")
-    _down(conn)
-    assert apply_migrations(conn) == ("054",)
-    assert dict(conn.execute("SELECT dataset_id, art FROM public.earthx_display_check").fetchall()) == {
-        "e-block": "vector", "e-raster": "raster", "e-vector": "vector", "e-odd": "map"}
 
 
 # --- What may be served -----------------------------------------------------------------------------------------------

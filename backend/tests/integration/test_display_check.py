@@ -13,6 +13,7 @@ import pytest
 from earthx.catalog.schema import MIGRATIONS_DIR, apply_migrations
 from earthx.discovery.display_queue import read_rows
 from tests.integration.listed_rows import insert_row
+from tests.integration.wide_keys import widen
 
 
 def _check(conn: psycopg.Connection, dataset_id: str, **values: object) -> None:
@@ -113,6 +114,13 @@ def test_the_queue_reads_published_entries_with_resources_their_check_and_block(
     )
     rows = {row.dataset_id: row for row in read_rows(conn)}
     assert set(rows) == {"entry-a", "entry-b"}
-    assert rows["entry-a"].resources == (wms,) and not rows["entry-a"].has_block and rows["entry-a"].arts == {}
+    assert rows["entry-a"].resources == (wms,) and not rows["entry-a"].has_block
+    # With the old keys (migration 054) the row carries the one check and block of the entry; with the keys of 055
+    # one per art.
+    assert rows["entry-a"].arts is None and (rows["entry-b"].outcome, rows["entry-b"].attempts) == ("noted", 2)
+    assert rows["entry-b"].has_block
+    widen(conn)
+    rows = {row.dataset_id: row for row in read_rows(conn)}
+    assert rows["entry-a"].arts == {}
     state = rows["entry-b"].arts["map"]
     assert (state.outcome, state.attempts, state.has_block) == ("noted", 2, True) and rows["entry-b"].has_block
