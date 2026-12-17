@@ -103,14 +103,26 @@ export function returnTo(location: Pick<Location, 'pathname' | 'search'>): strin
 }
 
 export function signInHref(back: string): string {
-  return `/account/login?${new URLSearchParams({ return_to: back })}`;
+  return `${SIGN_IN_PATH}?${new URLSearchParams({ return_to: back })}`;
+}
+
+const SIGN_IN_PATH = '/account/login';
+
+// A link of `GET /account` in its path and its query, without a base address. Anything but a path of this site becomes
+// the sign-in path, so a link never leads off the site.
+function partsOf(link: string): { path: string; params: URLSearchParams } {
+  const [rest = ''] = link.split('#', 1);
+  const at = rest.indexOf('?');
+  const path = at < 0 ? rest : rest.slice(0, at);
+  const local = path.startsWith('/') && !path.startsWith('//') && !path.includes('\\');
+  return { path: local ? path : SIGN_IN_PATH, params: new URLSearchParams(at < 0 ? '' : rest.slice(at + 1)) };
 }
 
 // The links of `GET /account` lead back to `/account`, the JSON; the page sends them back to itself with the reason instead.
 export function withReturn(link: string, reason: ReturnReason): string {
-  const url = new URL(link, 'http://origin.invalid');
-  url.searchParams.set('return_to', `/?${RETURN_PARAM}=${reason}`);
-  return `${url.pathname}${url.search}`;
+  const { path, params } = partsOf(link);
+  params.set('return_to', `/?${RETURN_PARAM}=${reason}`);
+  return `${path}?${params}`;
 }
 
 // Reads the reason of a return and takes it out of the address, so a reload does not repeat it.
@@ -130,7 +142,7 @@ const PASSKEY_PREFIX = 'delete_credential:';
 export const PASSKEYS_KEY = 'earthx.account.passkeys';
 
 export function passkeyIdOf(remove: string): string | null {
-  const action = new URL(remove, 'http://origin.invalid').searchParams.get('action');
+  const action = partsOf(remove).params.get('action');
   return action?.startsWith(PASSKEY_PREFIX) ? action.slice(PASSKEY_PREFIX.length) || null : null;
 }
 

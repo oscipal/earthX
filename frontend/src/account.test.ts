@@ -114,6 +114,16 @@ describe('the way to the IdP and back (§2.2, §2.3, §8b)', () => {
     expect([fresh.searchParams.get('return_to'), fresh.searchParams.get('fresh')]).toEqual(['/?account=delete', '1']);
   });
 
+  it('keeps a link on this site, whatever form it has', () => {
+    for (const link of ['https://elsewhere.invalid/x?action=UPDATE_EMAIL', '//elsewhere.invalid/x?action=UPDATE_EMAIL', 'javascript:alert(1)?action=UPDATE_EMAIL', '/\\elsewhere.invalid?action=UPDATE_EMAIL']) {
+      const back = withReturn(link, 'email');
+      expect(back.startsWith('/account/login?')).toBe(true);
+      expect(new URLSearchParams(back.slice(back.indexOf('?') + 1)).get('return_to')).toBe('/?account=email');
+    }
+    expect(withReturn('/account/login?action=UPDATE_EMAIL#top', 'email')).toBe('/account/login?action=UPDATE_EMAIL&return_to=%2F%3Faccount%3Demail');
+    expect(passkeyIdOf('/account/login?action=delete_credential:key-2#x')).toBe('key-2');
+  });
+
   it('reads the reason of a return once and takes it out of the address', () => {
     const history = { state: { kept: true }, replaceState: vi.fn() };
     expect(takeReturnReason({ pathname: '/', search: '?dataset=x&account=passkey-add', hash: '#h' }, history)).toBe('passkey-add');
