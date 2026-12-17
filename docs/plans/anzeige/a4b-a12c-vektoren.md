@@ -1182,22 +1182,27 @@ Get-Content (Join-Path $out 'dauer.txt')
 `wfs_version` 2, `paging_missing` 1, `type_missing` 1; 3 ohne Lizenz für Vektoren ausgelassen; 2 Entwürfe unter 2
 Seiten nur geprobt.
 
-**1. Genf: Die Prüfung verwarf gültige Daten. Behoben in PR 1.**
+**1. Genf: Die Prüfung kann gültige Daten verwerfen. Behoben in PR 1; nachgestellt, am Dienst nicht bestätigt.**
 
 - Die Annahme „Linien ohne Länge, 0 Kacheln“ (oben) trifft nicht zu: Es gab 25 Kacheln.
 - **Was `check_empty` prüft:** Der Import wählt die Zoomstufe, auf der die Ausdehnung mindestens 2 Kacheln breit ist
   (`check_tiles`, nur nach der Breite). Gelesen werden drei Kacheln: an der Mitte, an der SW- und an der NO-Ecke der
   Ausdehnung. Liegen in ihnen keine Objekte der Ebene, ist das Ergebnis `empty`.
-- **Warum es bei vorhandenen Kacheln anschlug:** Liegen die Objekte an anderen Stellen der Ausdehnung, etwa in zwei
+- **Warum es bei vorhandenen Kacheln anschlagen kann:** Liegen die Objekte an anderen Stellen der Ausdehnung, etwa in zwei
   Gruppen im NW und im SO, sind Mitte und beide Ecken leer. tippecanoe schreibt keine leere Kachel; die Datei hat
   Kacheln, nur nicht dort.
-- Nachgestellt mit 16 synthetischen Linien in zwei Gruppen: `check_empty` bei 18 Kacheln.
+- Nachgestellt mit 16 synthetischen Linien in zwei Gruppen: `check_empty`, obwohl das Archiv Kacheln hatte. Ob Mitte
+  und Ecken beim Genfer Dienst leer waren, ist nicht belegt; ein neuer Probelauf ist nicht vorgesehen, der Harvest mit
+  PR 2 zeigt es.
 - **Fix:** Haben die drei Kacheln keine Objekte, liest die Prüfung bis zu drei Kacheln derselben Zoomstufe, die das
-  Archiv innerhalb der Ausdehnung hat, von der Mitte aus, höchstens 4 096 nachgeschlagene Stellen. Sie gehen wie
+  Archiv in der Kachelabdeckung der Ausdehnung hat (sie reicht bis zu einer Kachel über den Rand), von der Mitte aus,
+  höchstens 4 096 nachgeschlagene Stellen. Sie gehen wie
   bisher als `readback` mit Hash an die Nachprüfung nach dem Upload.
 - Nur die Prüfung im Import (`processing/vector_import.py`) ändert sich. `check_tiles` für Kartendienste bleibt
   unverändert, dort kennt die Prüfung die Kacheln nicht im Voraus.
-- Ein Archiv ohne Kachel (Linien ohne Länge) bleibt `empty`. Test: zwei Gruppen von Linien bestehen.
+- Ein Archiv ohne Kachel (Linien ohne Länge) bleibt `empty`; eine gefundene Kachel, die sich nicht lesen lässt, ist
+  `invalid_tile`. Tests ohne Werkzeuge mit synthetischen Archiven (`test_vector_import_check.py`, laufen in der CI) und
+  mit echtem GDAL und tippecanoe (zwei Gruppen von Linien bestehen).
 
 **2. Hamburg: Die Bogen-Annahme ist nicht belegt. Klasse in `detail`, kein Umbau.**
 
@@ -1206,7 +1211,8 @@ Seiten nur geprobt.
   - `null-geometry`, `geometry-type`, `encoding`, `field`;
   - Warnungen zählen nicht, der Text der Meldung wird nie gespeichert;
   - in `detail` und als Feld der Logzeile `display child failed`.
-- **Wahrscheinliche Ursache, nachgestellt:** Objekte ohne Geometrie. Der FlatGeobuf-Treiber nimmt sie mit räumlichem
+- **Eine mögliche Ursache, nachgestellt:** Objekte ohne Geometrie. Dass `step`, `tool`, `exit` und `gdal` übereinstimmen,
+  belegt sie nicht (`gdal:1` ist zu allgemein); `cause:` zeigt sie beim nächsten Import des Dienstes. Der FlatGeobuf-Treiber nimmt sie mit räumlichem
   Index nicht an („NULL geometry not supported …“). Das ergibt genau `step:convert tool:ogr2ogr exit:1 gdal:1`, jetzt
   mit `cause:null-geometry`.
 - Gemischte Geometrietypen (Punkte und Linien) ergeben dagegen `geometry_mixed`, nicht `tool_failed`.
