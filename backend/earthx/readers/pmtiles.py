@@ -15,7 +15,7 @@ from __future__ import annotations
 import bisect
 import struct
 import zlib
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -381,6 +381,37 @@ class PMTilesReader:
                 raise PMTilesError("tile lies outside the tile data section")
             return header.tile_data_offset + entry.offset, entry.length
         raise PMTilesError("directories are nested too deep")
+
+    def tiles(self, max_tiles: int = 1_000_000) -> Iterator[tuple[int, int, int, int]]:
+        """Every stored entry once as ``(tile_id, run_length, absolute offset, length)``, in the order of the
+        directories: a run of ``run_length`` tiles from ``tile_id`` shares the bytes. Tile ids must rise without
+        overlap, and more than ``max_tiles`` tiles in all end the walk. For a check of the whole archive, not for a
+        route: leaves are read one after another."""
+        header, (entries, _) = self._load()
+        state = {"next": 0, "tiles": 0}
+
+        def walk(directory: list[Entry], depth: int) -> Iterator[tuple[int, int, int, int]]:
+            if depth >= MAX_DIRECTORY_DEPTH:
+                raise PMTilesError("directories are nested too deep")
+            for entry in directory:
+                if entry.run_length == 0:
+                    yield from walk(self._leaf(header, entry)[0], depth + 1)
+                    continue
+                if entry.length == 0 or entry.offset + entry.length > header.tile_data_length:
+                    raise PMTilesError("tile lies outside the tile data section")
+                if entry.tile_id < state["next"]:
+                    raise PMTilesError("tile ids are not in order")
+                state["next"] = entry.tile_id + entry.run_length
+                state["tiles"] += entry.run_length
+                if state["tiles"] > max_tiles:
+                    raise PMTilesError("more tiles than the walk allows")
+                yield entry.tile_id, entry.run_length, header.tile_data_offset + entry.offset, entry.length
+
+        return walk(entries, 0)
+
+    def read(self, offset: int, length: int) -> bytes:
+        """The bytes of a tile :meth:`tiles` or :meth:`locate` named."""
+        return self._read_exact(offset, length, "tile")
 
     def tile(self, z: int, x: int, y: int) -> bytes | None:
         """The stored bytes of a tile, compressed as ``header.tile_compression`` says, or ``None``."""
