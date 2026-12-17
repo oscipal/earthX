@@ -8,6 +8,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { useAccountStore } from '../accountStore';
 import type { DatasetOption } from '../datasets';
 import type { ExportOffer } from '../download';
 import { bboxToPolygon } from '../geoUtils';
@@ -282,6 +283,17 @@ describe('the offer', () => {
     expect(button(EXPORT)?.disabled).toBe(true);
     expect(tipOf(button(EXPORT))).toBe(TOO_LARGE_FOR_A_JOB);
     expect(calls('/processing/processes/recipe/estimate')).toHaveLength(0);
+  });
+
+  it('is locked signed out with the reason, without asking for an estimate (M6-18 §2.4)', async () => {
+    useAccountStore.setState({ state: 'signedOut', profile: null });
+    open();
+    await show();
+    expect(button(EXPORT)?.getAttribute('aria-disabled')).toBe('true');
+    expect(tipOf(button(EXPORT))).toBe('Sign in to run jobs');
+    expect(section()?.textContent).not.toContain('Estimating the export');
+    expect(calls('/processing/processes/recipe/estimate')).toHaveLength(0);
+    useAccountStore.setState({ state: 'unknown' });
   });
 
   it('is locked with the reason when the estimate is over 5 GB (413)', async () => {

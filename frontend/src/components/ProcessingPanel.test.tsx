@@ -8,7 +8,10 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { profileOf } from '../account';
+import { useAccountStore } from '../accountStore';
 import type { DatasetOption } from '../datasets';
+import { accountDocument } from '../fixtures/account';
 import s2 from '../fixtures/processes/sentinel-2-c1-l2a.json';
 import zarr from '../fixtures/processes/synthetic-zarr.json';
 import { bboxToPolygon } from '../geoUtils';
@@ -371,6 +374,43 @@ describe('the panel built from the schema', () => {
     await openPanel();
     expect(container.textContent).toContain('Select a scene first.');
     expect(container.querySelector('.pp-chips .seg')).toBeNull();
+  });
+});
+
+describe('the account (M6-18 §2.4)', () => {
+  afterEach(() => useAccountStore.setState({ state: 'unknown', profile: null }));
+  const estimates = () => fetchMock.mock.calls.filter(([u]) => String(u).endsWith('/estimate'));
+
+  it('locks "Review" and "Start job" signed out with the reason, and asks nothing', async () => {
+    useAccountStore.setState({ state: 'signedOut', profile: null });
+    select([scene('S2B_A')]);
+    await openPanel();
+    await ndvi();
+    for (const label of ['Review', 'Start job']) {
+      expect(button(label).getAttribute('aria-disabled')).toBe('true');
+      expect(tipOf(button(label))).toBe('Sign in to run jobs');
+    }
+    click(button('Review'));
+    await flush();
+    expect(estimates()).toHaveLength(0);
+  });
+
+  it('holds them back until the address is confirmed, in the words of api', async () => {
+    useAccountStore.setState({ state: 'signedIn', profile: profileOf(accountDocument({ email_verified: false })) });
+    select([scene('S2B_A')]);
+    await openPanel();
+    await ndvi();
+    expect(tipOf(button('Review'))).toBe('Confirm your email address to run jobs');
+  });
+
+  it('locks nothing without accounts', async () => {
+    useAccountStore.setState({ state: 'off', profile: null });
+    select([scene('S2B_A')]);
+    await openPanel();
+    await ndvi();
+    expect(button('Review').hasAttribute('aria-disabled')).toBe(false);
+    await review();
+    expect(estimates()).toHaveLength(1);
   });
 });
 

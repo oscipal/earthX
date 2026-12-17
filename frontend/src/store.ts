@@ -1883,7 +1883,7 @@ function forgetSearch() {
 }
 
 // The panels beside the rail (UI-01 §6.9). One is open at a time, or none.
-export type DockPanel = 'controls' | 'layers' | 'jobs' | 'results' | 'settings';
+export type DockPanel = 'controls' | 'layers' | 'jobs' | 'results' | 'settings' | 'account';
 
 // Sliding the control panel away leaves another panel where it is.
 const withoutControls = (dock: DockPanel | null): DockPanel | null => (dock === 'controls' ? null : dock);
