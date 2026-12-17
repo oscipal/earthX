@@ -1,0 +1,123 @@
+# A candidate for a full entry (M5-20 plan §14.1; adr/0031 §4.4, §8), written by `discovery propose` in a harvest run.
+# What was harvested, the proposed id and how the full entry takes over the listed row (`takeover`), the licence with
+# its decision by rules (F15 = 1) and the result of Verify. The fields under `onboarding` are for the onboarding of the
+# full entry. To take a candidate out, block its entry in backend/catalog/blocked.yaml; this file is never deleted.
+source_id: opendata-swiss
+source_key: 8b301928-c5d6-4711-8bef-3513694d8a18
+listed_id: opendata-swiss.8b301928-c5d6-4711-8bef-3513694d8a18
+listed_state: published
+first_proposed: 2026-12-16
+proposed_id: orthophotos-agglo-vraie-2025-pixel-20-cm
+takeover:
+  via: also_listed_as
+  key: also:opendata-swiss:IMAGE_AERIENNE_ORTHO_TRUE_2025_06@canton-geneve
+  also_listed_as:
+  - opendata-swiss:IMAGE_AERIENNE_ORTHO_TRUE_2025_06@canton-geneve
+harvested:
+  title: Orthophotos Agglo vraie 2025 (pixel 20 cm)
+  description: Une orthophotographie vraie est une image entièrement rectifiée, non
+    seulement les distorsions dues au relief, à la caméra, mais également les distorsions
+    dues aux bâtiments. Dans le cas d’une orthophotographie vraie, chaque point de
+    l’image est représenté à sa position réelle, y compris les toits des immeubles.
+    Dans le cas de l’orthophotographie classique, tout ce qui est sur la surface du
+    sol (bâtiments, végétation, réseaux...) présente un dévers d’autant plus important
+    que l’on s’éloigne du centre de la photographie. Avec une orthophotographie vraie,
+    les dévers sont supprimés et, dans le même temps, les zones masquées par ces dévers
+    apparaissent. Une orthophotographie vraie est la composante « idéale » d’une maquette
+    en 3 dimensions présentant le patrimoine bâti d’une ville. Ce produit Ortho-Express
+    est une version non finalisée de l'orthophoto agglo "classique" généré automatiquement
+    et pouvant présenter des artéfacts ou imprécisions locales. Ortho-Express est
+    une ortho-mosaïque produite automatiquement par l'IGN à partir d'un Modèle Numérique
+    de Surface (MNS) obtenu par corrélation. L’ortho-mosaïque reconstituée à partir
+    d’un MNS est dite « Vraie » car contrairement aux orthophotographies classiques
+    basées sur un Modèle Numérique de Terrain (MNT), cette méthode permet une représentation
+    verticale précise de chaque point, améliorant ainsi la qualité géométrique des
+    éléments en sursol tels que les bâtiments.
+  publisher: Kanton Genf
+  keywords:
+  - boundaries
+  - addresses
+  - cadastre
+  doi: null
+  licence_statements:
+  - https://opendata.swiss/terms-of-use#terms_open
+  bbox:
+  - 5.9548
+  - 46.1305
+  - 6.2812
+  - 46.3318
+  extent_basis: place
+  temporal:
+  - null
+  - null
+  source_url: https://opendata.swiss/de/dataset/orthophotos-agglo-vraie-2025-pixel-20-cm
+  landing_url: https://opendata.swiss/de/dataset/orthophotos-agglo-vraie-2025-pixel-20-cm
+  distributions:
+  - href: https://raster.sitg.ge.ch/arcgis/rest/services/IMAGE_AERIENNE_ORTHO_TRUE_2025_06/ImageServer
+    format: API
+    media_type: null
+    title: '0'
+  - href: https://raster.sitg.ge.ch/arcgis/rest/services/IMAGE_AERIENNE_ORTHO_TRUE_2025_06/MapServer
+    format: API
+    media_type: null
+    title: '0'
+  - href: https://ge.ch/sitg/geodata/SITG/COG-DATA/IMAGE_AERIENNE_ORTHO_TRUE_2025_06.tif
+    format: TIFF
+    media_type: image/tiff
+    title: TIFF_COG
+licence:
+  license_ref:
+  - opendata-swiss-open
+  license_rule: opendata-swiss/Kanton Genf/opendata-swiss-open
+  license:
+    spdx_id: null
+    name: 'opendata.swiss: Freie Nutzung'
+    url: https://opendata.swiss/en/terms-of-use#terms_open
+    commercial_use: true
+    distribution: true
+    derivatives: true
+    share_alike: false
+    attribution_required: false
+    tier: processing
+    attribution_modified: null
+    attribution_unmodified: null
+    terms_url: null
+  legal_status: cleared
+  decided_by: rules
+  decided_on: 2026-12-16
+verify:
+  checked_on: 2026-12-16
+  files:
+  - href: https://ge.ch/sitg/geodata/SITG/COG-DATA/IMAGE_AERIENNE_ORTHO_TRUE_2025_06.tif
+    outcome: passed
+    reason: ok
+    status: 206
+    media_type: image/tiff
+    length: 41935619170
+    accept_ranges: bytes
+    partial: true
+    cors: any
+    final_host: ge.ch
+    format:
+      format: cog
+      tiff:
+        width: 335000
+        height: 335000
+        bands: 3
+        data_type: uint8
+        tiled: true
+        tile_size:
+        - 1024
+        - 1024
+        overviews: 9
+        epsg: 2056
+        nodata: null
+        geo_keys_read: true
+      big_tiff: true
+  items: 0
+  account: none
+  data_region: null
+onboarding:
+  way: null
+  profile: null
+  notes: null

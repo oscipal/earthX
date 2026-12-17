@@ -1,0 +1,218 @@
+{
+ "collection": {
+  "description": "Nitrogen inputs into waters represent an undesirable pollution load. Under the Convention for the Protection of the Marine Environment of the North-East Atlantic (OSPAR), Switzerland agreed to reduce the nitrogen load flowing into the Rhine from Switzerland by 50% of 1985 levels. This target has not yet been met. A total of some 48,000 tonnes of nitrogen enter Swiss waters every year from diffuse sources. Intensively farmed arable land, particularly drained areas, is responsible for high inputs.</p><p>The nitrogen inputs into waters have been analysed by the MODIFFUS material flux model for all the diffuse input sources (arable land, permanent grassland, forest, glaciers, urban green space etc.) and their pathways (soil erosion, leaching, run-off, drainage, atmospheric deposition etc.). The map shows the total input for each land use category in the hectare grid, based on the 2013/18 land use statistics. Average climatic conditions are used and the reference year is 2020. </p><p> These modelled values are not equivalent to values measured in the waters because they do not take into account the conversion and deposition processes, both on land and in the waters themselves. The results are interpretable for hydrological or administrative units over 50 km² in size, but not for single pixels.",
+  "earthx:access": {
+   "account": "none",
+   "account_provider": null,
+   "delivery": "download"
+  },
+  "earthx:category": "other",
+  "earthx:coverage_states": null,
+  "earthx:data_kind": "raster",
+  "earthx:distributions": [],
+  "earthx:entry": "listed",
+  "earthx:extent_basis": "source",
+  "earthx:legal_note": null,
+  "earthx:legal_status": "cleared",
+  "earthx:license_flags": {
+   "attribution_modified": null,
+   "attribution_required": false,
+   "attribution_unmodified": null,
+   "commercial_use": true,
+   "derivatives": true,
+   "distribution": true,
+   "name": "opendata.swiss: Freie Nutzung",
+   "share_alike": false,
+   "spdx_id": null,
+   "terms_notice": null,
+   "terms_url": null,
+   "tier": "catalog",
+   "url": "https://opendata.swiss/en/terms-of-use#terms_open"
+  },
+  "earthx:listing": {
+   "approved_on": "2026-11-27",
+   "license_rule": "fsdi-stac/Federal Office for the Environment FOEN/opendata-swiss-open",
+   "publisher": "Federal Office for the Environment FOEN",
+   "source_id": "fsdi-stac",
+   "source_key": "ch.bafu.gewaesserschutz-diffuse_eintraege_stickstoff",
+   "source_rank": 1,
+   "source_url": "https://data.geo.admin.ch/browser/index.html#/collections/ch.bafu.gewaesserschutz-diffuse_eintraege_stickstoff"
+  },
+  "earthx:maturity": "stable",
+  "extent": {
+   "spatial": {
+    "bbox": [
+     [
+      5.96,
+      45.82,
+      10.49,
+      47.81
+     ]
+    ]
+   },
+   "temporal": {
+    "interval": [
+     [
+      "2023-01-01T00:00:00Z",
+      "2023-01-01T00:00:00Z"
+     ]
+    ]
+   }
+  },
+  "id": "fsdi-stac.ch.bafu.gewaesserschutz-diffuse_eintraege_stickstoff",
+  "keywords": [
+   "other"
+  ],
+  "license": "proprietary",
+  "links": [
+   {
+    "href": "https://data.geo.admin.ch/browser/index.html#/collections/ch.bafu.gewaesserschutz-diffuse_eintraege_stickstoff",
+    "rel": "via",
+    "title": "Source"
+   },
+   {
+    "href": "https://opendata.swiss/en/terms-of-use#terms_open",
+    "rel": "license",
+    "title": "opendata.swiss: Freie Nutzung"
+   }
+  ],
+  "providers": [
+   {
+    "name": "Federal Office for the Environment FOEN",
+    "roles": [
+     "licensor"
+    ]
+   }
+  ],
+  "stac_extensions": [],
+  "stac_version": "1.0.0",
+  "title": "Diffuse total nitrogen inputs into waters, modelled values",
+  "type": "Collection"
+ },
+ "items": [
+  {
+   "assets": {
+    "gewaesserschutz-diffuse_eintraege_stickstoff.zip": {
+     "created": "2022-07-12T09:16:50.425190Z",
+     "file:checksum": "1220fde1f1bca314fc559bd6c04cb3e1b8ac4fcd0c4073f64eb5e0ae865830e1efce",
+     "href": "https://data.geo.admin.ch/ch.bafu.gewaesserschutz-diffuse_eintraege_stickstoff/gewaesserschutz-diffuse_eintraege_stickstoff/gewaesserschutz-diffuse_eintraege_stickstoff.zip",
+     "title": "Additional files",
+     "type": "application/zip",
+     "updated": "2025-01-18T12:08:06.579197Z"
+    },
+    "gewaesserschutz-diffuse_eintraege_stickstoff_2056.tif": {
+     "created": "2022-07-12T09:16:18.025103Z",
+     "file:checksum": "1220607691ff508b2204167eefcdb87120d28cf0f2dff4728ccc2eb578e3e09c0500",
+     "href": "https://data.geo.admin.ch/ch.bafu.gewaesserschutz-diffuse_eintraege_stickstoff/gewaesserschutz-diffuse_eintraege_stickstoff/gewaesserschutz-diffuse_eintraege_stickstoff_2056.tif",
+     "proj:epsg": 2056,
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2025-01-18T12:08:06.441885Z"
+    }
+   },
+   "bbox": [
+    5.96,
+    45.82,
+    10.49,
+    47.81
+   ],
+   "collection": "ch.bafu.gewaesserschutz-diffuse_eintraege_stickstoff",
+   "geometry": {
+    "coordinates": [
+     [
+      [
+       5.96,
+       45.82
+      ],
+      [
+       5.96,
+       47.81
+      ],
+      [
+       10.49,
+       47.81
+      ],
+      [
+       10.49,
+       45.82
+      ],
+      [
+       5.96,
+       45.82
+      ]
+     ]
+    ],
+    "type": "Polygon"
+   },
+   "id": "gewaesserschutz-diffuse_eintraege_stickstoff",
+   "links": [
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.bafu.gewaesserschutz-diffuse_eintraege_stickstoff/items/gewaesserschutz-diffuse_eintraege_stickstoff",
+     "rel": "self"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/",
+     "rel": "root"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.bafu.gewaesserschutz-diffuse_eintraege_stickstoff",
+     "rel": "parent"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.bafu.gewaesserschutz-diffuse_eintraege_stickstoff",
+     "rel": "collection"
+    },
+    {
+     "href": "https://data.geo.admin.ch/browser/index.html#/collections/ch.bafu.gewaesserschutz-diffuse_eintraege_stickstoff/items/gewaesserschutz-diffuse_eintraege_stickstoff",
+     "rel": "alternate",
+     "title": "STAC Browser",
+     "type": "text/html"
+    }
+   ],
+   "properties": {
+    "created": "2022-07-12T06:30:29.295442Z",
+    "datetime": "2023-01-01T00:00:00Z",
+    "updated": "2025-01-18T12:08:06.579197Z"
+   },
+   "stac_version": "1.0.0",
+   "type": "Feature"
+  }
+ ],
+ "verify": {
+  "account": "none",
+  "checked_on": "2026-12-16",
+  "data_region": null,
+  "files": [
+   {
+    "accept_ranges": "bytes",
+    "cors": "any",
+    "final_host": "data.geo.admin.ch",
+    "format": {
+     "format": "cog",
+     "tiff": {
+      "bands": 1,
+      "data_type": "float32",
+      "epsg": 2056,
+      "geo_keys_read": true,
+      "height": 2207,
+      "nodata": "-3.40282306073709653e+38",
+      "overviews": 4,
+      "tile_size": [
+       512,
+       512
+      ],
+      "tiled": true,
+      "width": 3484
+     }
+    },
+    "href": "https://data.geo.admin.ch/ch.bafu.gewaesserschutz-diffuse_eintraege_stickstoff/gewaesserschutz-diffuse_eintraege_stickstoff/gewaesserschutz-diffuse_eintraege_stickstoff_2056.tif",
+    "length": 23871065,
+    "media_type": "image/tiff; application=geotiff; profile=cloud-optimized",
+    "outcome": "passed",
+    "partial": true,
+    "reason": "ok",
+    "status": 206
+   }
+  ],
+  "items": 1
+ }
+}

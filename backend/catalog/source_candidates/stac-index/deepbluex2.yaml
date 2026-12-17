@@ -1,0 +1,22 @@
+# A STAC catalogue a register lists (M5-21, docs/plans/m5/m5-21-neue-quellen.md §3.4), written by `discovery
+# registers`. A proposal, never a source: a file under sources/ is Otto's release. Otto sets `decision` to accepted
+# or rejected (with `reason`); the step keeps it and renews only what the register and the root say.
+registered_as: stac-index.deepbluex2
+title: DEEPBLUEx2
+summary: STAC Catalog for the DEEPBLUEx2 project
+url: https://raw.githubusercontent.com/deepbluex2/stac-public/refs/heads/main/catalog.json
+host: raw.githubusercontent.com
+kind: static
+access: public
+index_updated: '2026-12-16T10:02:54.513Z'
+known_as: null
+check:
+  result: passed
+  checked_on: 2026-12-17
+  stac_version: 1.0.0
+  conformance: []
+  capabilities: null
+  search_methods: []
+  root_type: Catalog
+  children: 4
+decision: pending

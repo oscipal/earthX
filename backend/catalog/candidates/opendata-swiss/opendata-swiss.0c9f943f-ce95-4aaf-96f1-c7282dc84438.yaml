@@ -1,0 +1,141 @@
+# A candidate for a full entry (M5-20 plan §14.1; adr/0031 §4.4, §8), written by `discovery propose` in a harvest run.
+# What was harvested, the proposed id and how the full entry takes over the listed row (`takeover`), the licence with
+# its decision by rules (F15 = 1) and the result of Verify. The fields under `onboarding` are for the onboarding of the
+# full entry. To take a candidate out, block its entry in backend/catalog/blocked.yaml; this file is never deleted.
+source_id: opendata-swiss
+source_key: 0c9f943f-ce95-4aaf-96f1-c7282dc84438
+listed_id: opendata-swiss.0c9f943f-ce95-4aaf-96f1-c7282dc84438
+listed_state: published
+first_proposed: 2026-12-16
+proposed_id: territoire-1800
+takeover:
+  via: also_listed_as
+  key: also:opendata-swiss:HISTO_ATLAS_TERRITOIRE_1800@canton-geneve
+  also_listed_as:
+  - opendata-swiss:HISTO_ATLAS_TERRITOIRE_1800@canton-geneve
+harvested:
+  title: Territoire 1800
+  description: 'L''Atlas du territoire genevois est une cartographie analytique montrant
+    l''évolution du territoire cantonal de la fin du XVIIIème à la fin du XXème siècle.
+    Il s''apparente à un travail d''inventaire où sont identifiées et consignées les
+    transformations du territoire au cours des XIXème et XXème siècles, repérables
+    à travers les modifications parcellaires et certaines affectations du sol. Date
+    d''acquisition : 2006 Méthode d''acquisition : Scan des plans originaux Ce travail,
+    réalisé par le centre de recherche sur la rénovation urbaine de l''Ecole d''architecture
+    de l''Université de Genève, a été publié de 1993 à 1999 par le Département des
+    travaux publics du canton de Genève, Service des monuments et des sites, en quatre
+    volumes composé de 14 planches (Georg, éditeur).'
+  publisher: Kanton Genf
+  keywords:
+  - boundaries
+  - addresses
+  - cadastre
+  doi: null
+  licence_statements:
+  - https://opendata.swiss/terms-of-use#terms_open
+  bbox:
+  - 5.9548
+  - 46.1305
+  - 6.2812
+  - 46.3318
+  extent_basis: place
+  temporal:
+  - null
+  - null
+  source_url: https://opendata.swiss/de/dataset/territoire-1800
+  landing_url: https://opendata.swiss/de/dataset/territoire-1800
+  distributions:
+  - href: https://raster.sitg.ge.ch/arcgis/rest/services
+    format: API
+    media_type: null
+    title: '0'
+  - href: https://extract.sitg.ge.ch/files/HISTO_ATLAS_TERRITOIRE_1800-GEOTIFF_JPEG10.zip
+    format: TIFF
+    media_type: image/tiff
+    title: GEOTIFF_JPEG10
+  - href: https://extract.sitg.ge.ch/files/HISTO_ATLAS_TERRITOIRE_1800-GEOTIFF_LZW.zip
+    format: TIFF
+    media_type: image/tiff
+    title: GEOTIFF_LZW
+  - href: https://ge.ch/sitg/geodata/SITG/COG-DATA/HISTO_ATLAS_TERRITOIRE_1800.tif
+    format: TIFF
+    media_type: image/tiff
+    title: TIFF_COG
+licence:
+  license_ref:
+  - opendata-swiss-open
+  license_rule: opendata-swiss/Kanton Genf/opendata-swiss-open
+  license:
+    spdx_id: null
+    name: 'opendata.swiss: Freie Nutzung'
+    url: https://opendata.swiss/en/terms-of-use#terms_open
+    commercial_use: true
+    distribution: true
+    derivatives: true
+    share_alike: false
+    attribution_required: false
+    tier: processing
+    attribution_modified: null
+    attribution_unmodified: null
+    terms_url: null
+  legal_status: cleared
+  decided_by: rules
+  decided_on: 2026-12-16
+verify:
+  checked_on: 2026-12-16
+  files:
+  - href: https://extract.sitg.ge.ch/files/HISTO_ATLAS_TERRITOIRE_1800-GEOTIFF_JPEG10.zip
+    outcome: failed
+    reason: format_unknown
+    status: 206
+    media_type: application/zip
+    length: 177320135
+    partial: true
+    cors: none
+    final_host: extract.sitg.ge.ch
+    format:
+      format: unknown
+  - href: https://extract.sitg.ge.ch/files/HISTO_ATLAS_TERRITOIRE_1800-GEOTIFF_LZW.zip
+    outcome: failed
+    reason: format_unknown
+    status: 206
+    media_type: application/zip
+    length: 383461623
+    partial: true
+    cors: none
+    final_host: extract.sitg.ge.ch
+    format:
+      format: unknown
+  - href: https://ge.ch/sitg/geodata/SITG/COG-DATA/HISTO_ATLAS_TERRITOIRE_1800.tif
+    outcome: passed
+    reason: ok
+    status: 206
+    media_type: image/tiff
+    length: 184940721
+    accept_ranges: bytes
+    partial: true
+    cors: any
+    final_host: ge.ch
+    format:
+      format: cog
+      tiff:
+        width: 17717
+        height: 16487
+        bands: 3
+        data_type: uint8
+        tiled: true
+        tile_size:
+        - 512
+        - 512
+        overviews: 6
+        epsg: 2056
+        nodata: null
+        geo_keys_read: true
+      big_tiff: true
+  items: 0
+  account: none
+  data_region: null
+onboarding:
+  way: null
+  profile: null
+  notes: null

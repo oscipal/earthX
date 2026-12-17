@@ -1,0 +1,146 @@
+{
+ "collection": {
+  "description": "Hail: Probability of hail, expressed as a percentage POH and maximum expected severe hail size in cm MESHS. Updated every 5 minutes and every day, available for the last 14 days. Hail products are only calculated between April 1st and September 30th. All files published outside this period (e.g., in winter) are empty.",
+  "earthx:access": {
+   "account": "none",
+   "account_provider": null,
+   "delivery": "download"
+  },
+  "earthx:category": "other",
+  "earthx:coverage_states": null,
+  "earthx:data_kind": "raster",
+  "earthx:distributions": [],
+  "earthx:entry": "listed",
+  "earthx:extent_basis": "source",
+  "earthx:legal_note": null,
+  "earthx:legal_status": "cleared",
+  "earthx:license_flags": {
+   "attribution_modified": "© Federal Office of Meteorology and Climatology MeteoSwiss (modified)",
+   "attribution_required": true,
+   "attribution_unmodified": "© Federal Office of Meteorology and Climatology MeteoSwiss",
+   "commercial_use": true,
+   "derivatives": true,
+   "distribution": true,
+   "name": "Creative Commons Attribution (ohne Versionsangabe)",
+   "share_alike": false,
+   "spdx_id": null,
+   "terms_notice": null,
+   "terms_url": null,
+   "tier": "catalog",
+   "url": "https://creativecommons.org/licenses/"
+  },
+  "earthx:listing": {
+   "approved_on": "2026-11-21",
+   "license_rule": "fsdi-stac/Federal Office of Meteorology and Climatology MeteoSwiss/cc-by",
+   "publisher": "Federal Office of Meteorology and Climatology MeteoSwiss",
+   "source_id": "fsdi-stac",
+   "source_key": "ch.meteoschweiz.ogd-radar-hail",
+   "source_rank": 1,
+   "source_url": "https://data.geo.admin.ch/browser/index.html#/collections/ch.meteoschweiz.ogd-radar-hail"
+  },
+  "earthx:maturity": "stable",
+  "extent": {
+   "spatial": {
+    "bbox": [
+     [
+      5.96,
+      45.82,
+      10.49,
+      47.81
+     ]
+    ]
+   },
+   "temporal": {
+    "interval": [
+     [
+      "2026-12-16T04:00:20.450193Z",
+      "2026-12-16T04:00:20.452020Z"
+     ]
+    ]
+   }
+  },
+  "id": "fsdi-stac.ch.meteoschweiz.ogd-radar-hail",
+  "keywords": [
+   "other"
+  ],
+  "license": "proprietary",
+  "links": [
+   {
+    "href": "https://data.geo.admin.ch/browser/index.html#/collections/ch.meteoschweiz.ogd-radar-hail",
+    "rel": "via",
+    "title": "Source"
+   },
+   {
+    "href": "https://creativecommons.org/licenses/",
+    "rel": "license",
+    "title": "Creative Commons Attribution (ohne Versionsangabe)"
+   }
+  ],
+  "providers": [
+   {
+    "name": "Federal Office of Meteorology and Climatology MeteoSwiss",
+    "roles": [
+     "licensor"
+    ]
+   }
+  ],
+  "stac_extensions": [],
+  "stac_version": "1.0.0",
+  "title": "Radar products hail - POH (probability of hail) and MESHS (maximum hail size)",
+  "type": "Collection"
+ },
+ "items": [],
+ "verify": {
+  "account": "none",
+  "checked_on": "2026-12-16",
+  "data_region": null,
+  "files": [
+   {
+    "accept_ranges": "bytes",
+    "cors": "any",
+    "final_host": "data.geo.admin.ch",
+    "format": {
+     "format": "hdf5"
+    },
+    "href": "https://data.geo.admin.ch/ch.meteoschweiz.ogd-radar-hail/20261203-ch/bzc263370000vl.845.h5",
+    "length": 24044,
+    "media_type": "application/x-hdf5",
+    "outcome": "passed",
+    "partial": true,
+    "reason": "ok",
+    "status": 206
+   },
+   {
+    "accept_ranges": "bytes",
+    "cors": "any",
+    "final_host": "data.geo.admin.ch",
+    "format": {
+     "format": "hdf5"
+    },
+    "href": "https://data.geo.admin.ch/ch.meteoschweiz.ogd-radar-hail/20261204-ch/bzc263380000vl.845.h5",
+    "length": 24044,
+    "media_type": "application/x-hdf5",
+    "outcome": "passed",
+    "partial": true,
+    "reason": "ok",
+    "status": 206
+   },
+   {
+    "accept_ranges": "bytes",
+    "cors": "any",
+    "final_host": "data.geo.admin.ch",
+    "format": {
+     "format": "hdf5"
+    },
+    "href": "https://data.geo.admin.ch/ch.meteoschweiz.ogd-radar-hail/20261205-ch/bzc263390000vl.845.h5",
+    "length": 24044,
+    "media_type": "application/x-hdf5",
+    "outcome": "passed",
+    "partial": true,
+    "reason": "ok",
+    "status": 206
+   }
+  ],
+  "items": 3
+ }
+}
