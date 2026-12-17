@@ -42,6 +42,9 @@ MAX_FILES = 50
 #: The profile of a feature service and the most services of one trial (A4b §10).
 SERVICE = "vector-service"
 MAX_SERVICES = 10
+#: The most pages the child fetches of one service in a trial (`MAX_PAGES` of the probe of services, which `jobs` may
+#: not import; a test holds the two together): about 100 s at 1 s a page.
+MAX_PAGES = 100
 
 # The formats of the profile `vector-file` (backend/catalog/profiles/display/vector-file.yaml), as the count of §9 read
 # them; `jobs` may not read the profile through `catalog`. Plain `https` only, one file per host, spread by a hash.
@@ -137,8 +140,10 @@ def _one(importer: DisplayImporter, root: Path, host: str, href: str, profile: s
     workdir = Path(tempfile.mkdtemp(prefix="file-", dir=root))
     started = time.monotonic()
     try:
-        (workdir / "job.json").write_text(json.dumps({"dataset_id": "trial", "source": href, "profile": profile}),
-                                          encoding="utf-8")
+        job: dict[str, Any] = {"dataset_id": "trial", "source": href, "profile": profile}
+        if profile == SERVICE:
+            job["max_pages"] = MAX_PAGES  # the estimate of the probe may be short (A4b §10a)
+        (workdir / "job.json").write_text(json.dumps(job), encoding="utf-8")
         try:
             info = importer.child(workdir, lambda: None, LocalTurns(host))  # type: ignore[arg-type]
         except Failed as failed:

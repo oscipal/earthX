@@ -908,7 +908,24 @@ mit je rund 100 Einträgen; fast alle haben auch eine WMS-Adresse.
 - **Anfragen je Eintrag in der Warteschlange:** Es bleibt bei `REQUESTS_PER_ENTRY` = 8 für alle Profile. Die Probe
   eines Dienstes kostet 3; das Budget rechnet damit vorsichtig.
 - **Hosts auf einer gemeinsamen Adresse:** Ihre Dienst-Aufträge warten (`address_shared` im Lauf gezählt). Der Worker
-  hält heute nur den Takt je Host (QS-1 F7, Folgeaufgabe), und Grenzen je Adresse werden nie umgangen (F13).
+  hält heute nur den Takt je Host, fest 1 s (QS-1 F7, Folgeaufgabe), und Grenzen je Adresse werden nie umgangen (F13).
+  Aus demselben Grund warten die Dienst-Aufträge von Hosts, deren Zeile in `hosts.yaml` mehr als 1 s verlangt
+  (`host_interval`).
+- **Stilles Abschneiden:** `truncated` gilt, wenn die Zahl fehlt und die Seiten auf einer vollen Seite enden, ohne
+  dass eine weitere angefragt wurde (OAPIF ohne `next`). Eine volle Seite und danach eine leere zeigen, dass der Dienst
+  blättert; das ist vollständig. Ein Server, der ohne Zahl bei einer kleineren Grenze als der Seitengröße abschneidet,
+  bleibt unerkannt (§12).
+- **Erste Seite in der Probe:** Ist sie keine Sammlung von Features (Ausnahme des Dienstes mit `200`, HTML statt
+  JSON), gibt es die Notiz `format_error` mit `head:…` und keinen Auftrag. Ein `f=json` bzw. `f=geojson` der Adresse
+  bleibt erhalten.
+- **Abgelehnte Zahl im Import:** Ein `4xx` oder eine zu große Antwort auf `RESULTTYPE=hits` heißt „keine Zahl“, wie
+  in der Probe. `5xx`, `429`, robots und Verbindungsfehler beenden den Import mit ihrem Code; ein `5xx` wird wie bei
+  Dateien später neu versucht.
+- **Das Seitenbudget ist eine Schätzung** aus der Probe (§4.5): Ein Dienst, der weniger je Seite liefert als
+  angefragt, braucht mehr Seiten, als das Budget annimmt. Obergrenze je Import bleiben die 500 Seiten aus F5.
+- **Pfade in den Logs:** Der Schritt loggt im Harvest Pfade (`EARTHX_GATEWAY_LOG_PATHS: on`, Entscheidung für alle
+  Proben). Bei OAPIF steht dort die Kennung der Collection. Typnamen eines WFS stehen in der Query und werden nie
+  geloggt. Der Worker und der Probelauf loggen keine Pfade.
 
 **Probelauf `a4b-probe` (liest Quellen über `gateway`, schreibt nicht in Postgres oder den Objektspeicher):**
 
@@ -957,12 +974,13 @@ Get-Content (Join-Path $out 'dauer.txt')
   der Kacheln, oder ein Code (`paging_unstable`, `truncated`, `format_error` mit `head:…`, `http_<status>`,
   `crawl_delay`). Ein `format_error` mit `head:xml` bei GML-Seiten wäre der in §4.3 offene Punkt (liest GDAL
   gespeicherte GetFeature-Seiten?).
-- Dauer: höchstens rund 10 × (100 Seiten zu 1 s + Werkzeuge), also unter 30 min; meist deutlich weniger, weil die
-  kleinsten Dienste zuerst laufen.
+- Dauer: Das Kind holt je Dienst höchstens 100 Seiten (`max_pages` im Auftrag des Probelaufs; ein Dienst mit mehr
+  Seiten, als die Probe schätzte, endet als `too_many`). Das sind höchstens rund 10 × (100 Seiten zu 1 s + Werkzeuge),
+  also unter 30 min; meist deutlich weniger, weil die kleinsten Dienste zuerst laufen.
 - Bitte `dienste.txt`, `dienste-probe.json` und `dienste.json` anhängen.
 
 **Für PR 2 bleibt:** Höchstdauer `service_max_age_days` (180), Rückfall der Warteschlange (F2 bzw. F12), Zahlen im
-Lauf-Bericht (`anzeige.md`: Notizen, `pages_held`, `address_shared`, `truncated`, `paging_unstable`), Nachtrag
+Lauf-Bericht (`anzeige.md`: Notizen, `pages_held`, `address_shared`, `host_interval`, `truncated`, `paging_unstable`), Nachtrag
 `adr/0039` §8.5 und §10.2.
 
 ## 11. Regeln und Dokumente, die sich ändern
@@ -1074,11 +1092,14 @@ kein WMS mehr; Einträge ohne Block gehen schon heute zum Vektor. Ein Eintrag mi
 2. Zwei Blöcke je Eintrag (Migration, eigene Aufgabe)
 3. Bleibt wie gebaut: nur Einträge ohne Block bekommen den Vektor
 
-**F13 — Dienste auf Hosts, die sich eine Adresse teilen (QS-1)?** Der Worker hält beim Import heute nur den Takt je Host.
-PR 1 hält deshalb Dienst-Aufträge solcher Hosts zurück (`address_shared`), damit die Grenze je Adresse nie umgangen
-wird.
-1. Zurückhalten, bis der Worker den Takt je Adresse hält (QS-1 F7, Folgeaufgabe als eigener PR vor A4b PR 2); bis
-   dahin im Bericht zählen **(Empfehlung)**
+**F13 — Dienste auf Hosts, die sich eine Adresse teilen (QS-1)?** Der Worker hält beim Import heute nur den Takt je Host,
+und zwar fest 1 s mit einer Verbindung. `interval_s` aus `hosts.yaml` übernimmt er nicht. Bei einer Datei war das eine
+Anfrage, bei einem Dienst sind es bis zu 500. PR 1 hält Dienst-Aufträge zurück, wenn sich ihr Host im selben Lauf eine
+Adresse mit einem anderen Host teilt (`address_shared`). Hosts mit offenen Aufträgen aus früheren Läufen sieht diese
+Prüfung nicht. Hosts, deren Zeile in `hosts.yaml` mehr als 1 s verlangt, halten ihre Dienst-Aufträge ebenso zurück
+(`host_interval`).
+1. Zurückhalten, bis der Worker den Takt je Adresse und `interval_s` aus `hosts.yaml` hält (QS-1 F7, Folgeaufgabe
+   als eigener PR vor A4b PR 2); bis dahin im Bericht zählen **(Empfehlung)**
 2. Dauerhaft zurückhalten: Dienste auf geteilten Adressen bleiben ohne Vektor
 3. Im Schritt höchstens einen Auftrag je Adresse und Lauf vergeben, ohne Takt je Adresse im Worker
 

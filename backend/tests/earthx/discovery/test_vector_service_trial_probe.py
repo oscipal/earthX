@@ -36,6 +36,13 @@ def test_the_profile_is_that_of_the_catalogue() -> None:
     assert all(format_token(name) == name for name in trial.FORMATS)
 
 
+def test_the_pages_of_a_trial_are_bounded_alike_in_the_probe_and_the_child() -> None:
+    from earthx.jobs import display_trial
+
+    assert trial.MAX_PAGES == display_trial.MAX_PAGES
+    assert trial.MAX_SERVICES == display_trial.MAX_SERVICES
+
+
 def _public(host: str, _port: int) -> tuple[str, ...]:
     return (f"93.184.{sum(host.encode()) % 200}.{len(host) % 200 + 1}",)
 
