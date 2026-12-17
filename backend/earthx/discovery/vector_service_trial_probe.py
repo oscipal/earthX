@@ -43,7 +43,7 @@ from earthx.discovery.raster_trial_probe import _crawl_delay, _write_private
 from earthx.gateway import Gateway, GatewayError, host_of, user_agent_from_env
 from earthx.logging import configure_logging
 
-__all__ = ["FORMATS", "MAX_SERVICES", "PROFILE", "Probed", "main", "pick_sources", "probe_sources"]
+__all__ = ["FORMATS", "MAX_PAGES", "MAX_SERVICES", "PROFILE", "Probed", "main", "pick_sources", "probe_sources"]
 
 #: The profile `vector-service` (backend/catalog/profiles/display/vector-service.yaml); the profiles are not in the
 #: image, a test holds the two together.
@@ -56,6 +56,8 @@ PROFILE = DisplayProfile(
 #: The upper bound of the services of one trial (§10: at most ten, one per host); the probes may try a few more.
 MAX_SERVICES = 10
 MAX_PROBES = 40
+#: The most pages of a draft the trial hands on (about 100 s at 1 s a page); a larger service is probed, not imported.
+MAX_PAGES = 100
 #: Probes at the same time; each on its own host, the gateway keeps one connection per host, 1 s apart.
 BATCH = 5
 
@@ -162,10 +164,11 @@ async def probe_sources(
     return probed
 
 
-def _drafts(probed: Sequence[tuple[Probed, str]], want: int) -> list[dict[str, Any]]:
-    """The drafts for the child: at most ``want``, fewest pages first; the address is the one the import pages
-    through (the ``endpoint`` of the block)."""
-    drafts = [(item, item.found) for item, _ in probed if isinstance(item.found, Draft)]
+def _drafts(probed: Sequence[tuple[Probed, str]], want: int, max_pages: int = MAX_PAGES) -> list[dict[str, Any]]:
+    """The drafts for the child: at most ``want`` of at most ``max_pages``, fewest pages first; the address is the one
+    the import pages through (the ``endpoint`` of the block)."""
+    drafts = [(item, item.found) for item, _ in probed
+              if isinstance(item.found, Draft) and (item.found.pages or 0) <= max_pages]
     drafts.sort(key=lambda pair: pair[1].pages or 0)
     return [{"host": item.host, "format": item.service, "pages": found.pages, "href": found.address.endpoint}
             for item, found in drafts[:want]]
@@ -178,6 +181,8 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
                         help=f"stop once this many services can be imported, 1 to {MAX_SERVICES}")
     parser.add_argument("--max-probes", type=int, default=20,
                         help=f"at most this many probes (hosts), 1 to {MAX_PROBES}")
+    parser.add_argument("--max-pages", type=int, default=MAX_PAGES,
+                        help=f"hand on only services of at most this many pages, 1 to {MAX_PAGES}")
     parser.add_argument("--drafts", type=Path, required=True, help="the drafts for the child (holds addresses)")
     parser.add_argument("--json", type=Path, default=None, help="also write the counts as JSON (no addresses)")
     parser.add_argument("--seed", default="a4b", help="which services: another seed picks others")
@@ -186,6 +191,8 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
         parser.error(f"--max-services lies between 1 and {MAX_SERVICES}")
     if not 1 <= args.max_probes <= MAX_PROBES:
         parser.error(f"--max-probes lies between 1 and {MAX_PROBES}")
+    if not 1 <= args.max_pages <= MAX_PAGES:
+        parser.error(f"--max-pages lies between 1 and {MAX_PAGES}")
     return args
 
 
@@ -226,13 +233,15 @@ def main(argv: list[str] | None = None, open_gateway: OpenGateway = Gateway) -> 
     except Exception as error:  # the class only: a message may quote an address
         print(f"Dienst-Proben abgebrochen ({type(error).__name__})", flush=True)
         return 4
-    drafts = _drafts(probed, args.max_services)
+    drafts = _drafts(probed, args.max_services, args.max_pages)
     _write_private(args.drafts, json.dumps(drafts))
     codes = Counter(item.summary()["code"] for item, _ in probed)
     print("Proben je Code: " + (", ".join(f"{code} {n}" for code, n in sorted(codes.items())) or "keine"), flush=True)
-    print(f"Entwuerfe: {len(drafts)} aus {len(probed)} Proben", flush=True)
+    larger = sum(isinstance(item.found, Draft) and (item.found.pages or 0) > args.max_pages for item, _ in probed)
+    print(f"Entwuerfe: {len(drafts)} aus {len(probed)} Proben; {larger} ueber {args.max_pages} Seiten nur geprobt",
+          flush=True)
     if args.json is not None:
-        document = {"probed": len(probed), "drafts": len(drafts), "refused_licence": refused,
+        document = {"probed": len(probed), "drafts": len(drafts), "refused_licence": refused, "over_pages": larger,
                     "codes": dict(sorted(codes.items())), "services": [item.summary() for item, _ in probed]}
         args.json.write_text(json.dumps(document, indent=2), encoding="utf-8")
     return 0

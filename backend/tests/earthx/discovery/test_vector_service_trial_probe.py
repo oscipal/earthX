@@ -123,12 +123,14 @@ def test_the_drafts_hold_the_pages_address_fewest_pages_first_and_a_summary_name
     assert len(drafts) == 2 and [draft["pages"] for draft in drafts] == [3, 3]
     assert all("REQUEST=GetFeature" in draft["href"] and "COUNT=2000" in draft["href"] for draft in drafts)
     assert trial._drafts(probed, 1) == drafts[:1]
+    assert trial._drafts(probed, 10, max_pages=2) == [], "a service above the pages of the trial is only probed"
     for item, _ in probed:
         text = json.dumps(item.summary())
         assert "schutzgebiete" not in text and "https" not in text and "wfs?" not in text
 
 
-@pytest.mark.parametrize("argv", [["--max-services", "0"], ["--max-services", "11"], ["--max-probes", "41"]])
+@pytest.mark.parametrize("argv", [["--max-services", "0"], ["--max-services", "11"], ["--max-probes", "41"],
+                                  ["--max-pages", "0"], ["--max-pages", "101"]])
 def test_the_numbers_are_bounded(argv: list[str]) -> None:
     with pytest.raises(SystemExit):
         trial._parse_args([*argv, "--drafts", "/tmp/x.json"])
