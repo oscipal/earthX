@@ -41,7 +41,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
-  useAppStore.setState({ layers: [], sections: [], resultsAt: 0 });
+  useAppStore.setState({ layers: [], sections: [] });
 });
 
 const rows = () => [...container.querySelectorAll<HTMLElement>('.layer-row')];
@@ -64,7 +64,7 @@ const pointer = (type: string, init: { clientY?: number; button?: number } = {})
 const fire = (el: Element, type: string, init?: { clientY?: number; button?: number }) => act(() => el.dispatchEvent(pointer(type, init)));
 
 function mount(ids: string[], extra: Partial<ReturnType<typeof useAppStore.getState>> = {}) {
-  useAppStore.setState({ layers: ids.map(layer), dock: 'layers', resultsAt: 0, sections: [], ...extra });
+  useAppStore.setState({ layers: ids.map(layer), dock: 'layers', sections: [], ...extra });
   act(() => root.render(<LayerManager />));
   lay();
 }
@@ -91,11 +91,11 @@ describe('the grip of a row', () => {
     expect(rows()[0].firstElementChild?.getAttribute('aria-hidden')).toBe('true');
   });
 
-  it('is on the entry "Results" too', () => {
-    mount(['A', 'B'], { sections: [{ datasetId: 's2', items: [{ id: 'x', collection: 's2', properties: {}, assets: {} }], groups: [] } as never], resultsAt: 1 });
-    expect(rows()).toHaveLength(3);
-    expect(rows()[1].classList.contains('results-row')).toBe(true);
-    expect(rows()[1].querySelector('.lm-grip')).not.toBeNull();
+  it('has no row for the search results, which lie over every layer (UI-13 F7, Otto 09.12.2026)', () => {
+    mount(['A', 'B'], { sections: [{ datasetId: 's2', items: [{ id: 'x', collection: 's2', properties: {}, assets: {} }], groups: [] } as never] });
+    expect(rows()).toHaveLength(2);
+    expect(document.querySelector('.results-row')).toBeNull();
+    expect(document.querySelector('.layer-list')?.textContent).not.toContain('Search results');
   });
 
   it('keeps ▲ and ▼ working', () => {
@@ -193,26 +193,12 @@ describe('dragging a row by its grip', () => {
     expect(order()).toBe('ABC');
   });
 
-  it('moves the entry "Results" among the layers, and the layers over it', () => {
-    mount(['A', 'B', 'C'], { sections: [{ datasetId: 's2', items: [{ id: 'x', collection: 's2', properties: {}, assets: {} }], groups: [] } as never], resultsAt: 1 });
-    // Rows: A [Results] B C. "Results" to the end.
-    fire(grip(1), 'pointerdown', { clientY: 40 });
-    fire(grip(1), 'pointermove', { clientY: 100 });
-    fire(grip(1), 'pointerup', { clientY: 100 });
-    expect(useAppStore.getState().resultsAt).toBe(3);
-    expect(order()).toBe('ABC');
-    // Rows: A B C [Results]. C to the top, over the other layers: "Results" stays under all three.
-    fire(grip(2), 'pointerdown', { clientY: 70 });
-    fire(grip(2), 'pointermove', { clientY: 5 });
-    fire(grip(2), 'pointerup', { clientY: 5 });
-    expect(order()).toBe('CAB');
-    expect(useAppStore.getState().resultsAt).toBe(3);
-    // Rows: C A B [Results]. A onto the place of "Results": it takes the place, "Results" is one place up.
-    fire(grip(1), 'pointerdown', { clientY: 40 });
-    fire(grip(1), 'pointermove', { clientY: 100 });
-    fire(grip(1), 'pointerup', { clientY: 100 });
-    expect(order()).toBe('CBA');
-    expect(useAppStore.getState().resultsAt).toBe(2);
+  it('moves the layers alone where the search has results: nothing of them is in the list', () => {
+    mount(['A', 'B', 'C'], { sections: [{ datasetId: 's2', items: [{ id: 'x', collection: 's2', properties: {}, assets: {} }], groups: [] } as never] });
+    fire(grip(0), 'pointerdown', { clientY: 10 });
+    fire(grip(0), 'pointermove', { clientY: 75 });
+    fire(grip(0), 'pointerup', { clientY: 75 });
+    expect(order()).toBe('BCA');
   });
 });
 

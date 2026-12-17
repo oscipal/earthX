@@ -211,19 +211,6 @@ describe('"Add band as layer"', () => {
     expect(new Set(layers().map((l) => l.id)).size).toBe(3);
   });
 
-  it('keeps the entry "Results" where it was: under the layers it had above it, and on top where it was on top', async () => {
-    await show();
-    // "Results" under the layer: the new layer is above it too, so two layers lie over "Results" now.
-    act(() => useAppStore.setState({ resultsAt: 1 }));
-    click(addButton());
-    expect(useAppStore.getState().resultsAt).toBe(2);
-    // "Results" on top: it stays on top, the new layer is under it.
-    act(() => useAppStore.setState({ layers: layers().slice(1), resultsAt: 0 }));
-    click(addButton());
-    expect(useAppStore.getState().resultsAt).toBe(0);
-    expect(layers()).toHaveLength(2);
-  });
-
   it('says it in a notice', async () => {
     await show();
     click(addButton());
