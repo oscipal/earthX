@@ -45,6 +45,7 @@ def _key(conn: psycopg.Connection, key: str = "099990000001", **values: object) 
     [
         {"set_id": "DE-municipality"},
         {"set_id": "ch-municipality"},
+        {"set_id": "de-district"},
         {"country": "AT"},
         {"source": "http://data.example.org/vg250.zip"},
         {"source": "https://user@data.example.org/vg250.zip"},
@@ -77,7 +78,7 @@ def test_a_built_set_holds_its_numbers_and_a_hash_in_git_must_be_the_one_read(co
     _set(conn, **BUILT)
     _set(conn, "de-district", level="district", sha256="b" * 64, **{**BUILT, "pinned": False})
     _set(conn, "de-state", level="state", status="failed", reason="hash_mismatch")
-    assert conn.execute("SELECT count(*) FROM public.earthx_boundary_set").fetchone()[0] == 3
+    assert conn.execute("SELECT count(*) FROM public.earthx_boundary_set WHERE stand = %s", (STAND,)).fetchone()[0] == 3
 
 
 @pytest.mark.parametrize(
@@ -109,8 +110,16 @@ def test_a_key_needs_its_set_and_goes_with_it(conn: psycopg.Connection) -> None:
     conn.rollback()
     _set(conn)
     _key(conn)
-    conn.execute("DELETE FROM public.earthx_boundary_set WHERE set_id = 'de-municipality'")
-    assert conn.execute("SELECT count(*) FROM public.earthx_boundary_key").fetchone()[0] == 0
+    conn.execute("DELETE FROM public.earthx_boundary_set WHERE set_id = 'de-municipality' AND stand = %s", (STAND,))
+    assert conn.execute("SELECT count(*) FROM public.earthx_boundary_key WHERE stand = %s", (STAND,)).fetchone()[0] == 0
+
+
+def test_each_row_written_is_a_generation_of_its_own(conn: psycopg.Connection) -> None:
+    _set(conn)
+    _set(conn, "de-district", level="district")
+    first, second = (row[0] for row in conn.execute(
+        "SELECT written_at FROM public.earthx_boundary_set WHERE stand = %s ORDER BY set_id DESC", (STAND,)))
+    assert first is not None and second is not None and first != second
 
 
 _SHAPE = """
