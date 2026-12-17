@@ -11,7 +11,8 @@ What goes over the pipe, child to supervisor:
 * ``("done", info)`` when the run finished and its files lie in the work directory:
   ``result.tif`` and ``mask.tif``, or ``export.zip`` for an export (M4-11a), named in
   ``info["files"]``; ``info`` is plain data about the result, never an address or a coordinate;
-* ``("failed", kind)``, ``kind`` a short name from :func:`~earthx.processing.failure_kind`.
+* ``("failed", kind, {"error": name})``, ``kind`` a short name from :func:`~earthx.processing.failure_kind` and
+  ``name`` the class of the error (never its text), which the supervisor writes to its log (M6-36).
 
 And supervisor to child: ``"cancel"``, read between blocks. The callback then raises
 :class:`~earthx.processing.RunCancelled`, the core removes its files, and the child
@@ -28,13 +29,13 @@ from pathlib import Path
 from typing import Any
 
 from earthx.logging import configure_logging
-from earthx.processing import RunCancelled, failure_kind, run, worker_environment
+from earthx.processing import RunCancelled, failure_kind, run, run_failure_kind, worker_environment
 from earthx.processing.export import ExportResult, read_attachments
 from earthx.processing.operators import REGISTRY
 from earthx.processing.recipe import CropOutput
 from earthx.processing.upgrade import recipe_of_any_version
 
-__all__ = ["guard", "high_water_mb", "run_child"]
+__all__ = ["error_class", "guard", "high_water_mb", "run_child"]
 
 RECIPE_NAME = "recipe.json"
 
@@ -50,17 +51,32 @@ def high_water_mb() -> float:
     return 0.0
 
 
-def guard(conn: Any, work: Callable[[], None], *, detail: Callable[[BaseException], dict[str, str]] | None = None) -> None:
+def error_class(error: BaseException) -> dict[str, str]:
+    """What a run's failure tells the supervisor besides its kind: the class of the error, never its text (Q8).
+
+    A kind of ``unknown`` says nothing; the class says where to look (M6-36).
+    """
+    return {"error": type(error).__name__}
+
+
+def guard(
+    conn: Any,
+    work: Callable[[], None],
+    *,
+    detail: Callable[[BaseException], dict[str, str]] | None = None,
+    name: Callable[[BaseException], str] = failure_kind,
+) -> None:
     """Run ``work``; whatever it raises becomes ``("failed", kind)`` and nothing else leaves the child.
 
     With ``detail`` the message carries a third part, ``detail(error)``: short strings the supervisor writes to its log
-    (the pyramid build says where and why; a run's failure stays a bare name).
+    (the pyramid build says where and why; a run says the class of the error, :func:`error_class`). ``name`` gives
+    the kind (a run also names a block that could not be read: :func:`~earthx.processing.run_failure_kind`).
     """
     try:
         work()
     except BaseException as error:  # noqa: BLE001 - the child's edge: every failure is named, none escapes
         try:
-            kind = failure_kind(error)
+            kind = name(error)
             conn.send(("failed", kind) if detail is None else ("failed", kind, detail(error)))
         except OSError:
             pass  # the supervisor is gone; the run is its to settle
@@ -131,4 +147,4 @@ def run_child(workdir: str, conn: Any) -> None:
     # A spawned child starts without the logging of its supervisor, and GDAL names the address of a file it could
     # not read in its messages; the lines would go to stderr as plain text (NM4-57).
     configure_logging()
-    guard(conn, lambda: _run(Path(workdir), conn))
+    guard(conn, lambda: _run(Path(workdir), conn), detail=error_class, name=run_failure_kind)

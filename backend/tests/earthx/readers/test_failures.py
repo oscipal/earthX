@@ -9,13 +9,18 @@ the retry rule silently (adr/0013 §5.6, "Anmerkung").
 
 from __future__ import annotations
 
+import re
+import socket
 import threading
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
+import numpy as np
 import pytest
 import rasterio
 from rasterio.errors import RasterioIOError
+from rasterio.transform import from_origin
 
 from earthx.gateway import (
     AddressRejected,
@@ -27,8 +32,9 @@ from earthx.gateway import (
     UrlRejected,
     UrlTooLong,
 )
-from earthx.readers import AssetRejected, source_failure_kind
-from earthx.readers.failures import SOURCE_KINDS
+from earthx.processing import failure_kind, run_failure_kind
+from earthx.readers import AssetRejected, read_failure_kind, source_failure_kind
+from earthx.readers.failures import READ_FAILED, SOURCE_KINDS
 
 
 class TestGatewayClasses:
@@ -243,3 +249,119 @@ class TestRetryAfter:
             error.retry_after = value  # type: ignore[attr-defined]
             assert retry_after(error) == expected
         assert retry_after(RuntimeError("no header")) is None
+
+
+class TestAReadThatBreaksMidWay:
+    """M6-36: a block that cannot be read after the file was opened carries no cause GDAL hands on.
+
+    A local run once ended `unknown` after 13 192 s against a limit of 600 s; its connections had broken while the
+    machine slept. The name `source_read_failed` says that a read failed in the middle, which `unknown` does not.
+    """
+
+    TEXT = "Read failed. See previous exception for details."
+
+    def test_it_is_named_by_the_text_of_rasterio(self) -> None:
+        assert read_failure_kind(RasterioIOError(self.TEXT)) == READ_FAILED == "source_read_failed"
+        assert run_failure_kind(RasterioIOError(self.TEXT)) == "source_read_failed"
+
+    def test_it_is_found_through_the_error_that_wraps_it(self) -> None:
+        try:
+            try:
+                raise RasterioIOError(self.TEXT)
+            except RasterioIOError as inner:
+                raise RuntimeError("a step of the run") from inner
+        except RuntimeError as outer:
+            assert run_failure_kind(outer) == "source_read_failed"
+
+    def test_a_cause_that_has_a_name_keeps_it(self) -> None:
+        error = RasterioIOError(self.TEXT)
+        error.__cause__ = RasterioIOError("HTTP response code: 503")
+        assert run_failure_kind(error) == "source_5xx"
+        assert run_failure_kind(RasterioIOError("CURL error: Operation timed out")) == "source_timeout"
+
+    def test_only_the_child_of_a_run_names_it(self) -> None:
+        # The pyramid build, the raster copy and the vector import keep what they have: for the last two `unknown` is a
+        # code they repeat, a name they do not know would end the repetition.
+        assert source_failure_kind(RasterioIOError(self.TEXT)) is None
+        assert failure_kind(RasterioIOError(self.TEXT)) == "unknown"
+        assert READ_FAILED not in SOURCE_KINDS
+
+    @pytest.mark.parametrize(
+        "error",
+        [
+            RasterioIOError("not recognized as a supported file format"),
+            RasterioIOError("Write failed. See previous exception for details."),
+            RasterioIOError(""),
+            RuntimeError(TEXT),
+            ValueError("Read failed"),
+        ],
+    )
+    def test_nothing_else_is_taken_for_it(self, error: BaseException) -> None:
+        assert read_failure_kind(error) is None
+        assert run_failure_kind(error) == "unknown"
+
+    @pytest.fixture
+    def breaking_url(self, tmp_path: Path) -> Iterator[str]:
+        """A tiled GeoTIFF whose header is served whole and whose data connections reset after ten bytes."""
+        path = tmp_path / "x.tif"
+        with rasterio.open(
+            path, "w", driver="GTiff", width=1024, height=1024, count=1, dtype="uint8", tiled=True, blockxsize=256,
+            blockysize=256, crs="EPSG:4326", transform=from_origin(0, 1, 0.001, 0.001),
+        ) as target:  # fmt: skip
+            target.write((np.arange(1024 * 1024, dtype="uint32") % 251).astype("uint8").reshape(1, 1024, 1024))
+        blob = path.read_bytes()
+        header = 20_000
+
+        class Breaks(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def do_HEAD(self) -> None:
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(blob)))
+                self.send_header("Accept-Ranges", "bytes")
+                self.end_headers()
+
+            def do_GET(self) -> None:
+                found = re.match(r"bytes=(\d+)-(\d*)", self.headers.get("Range") or "")
+                first = int(found[1]) if found else 0
+                last = min(int(found[2]) if found and found[2] else len(blob) - 1, len(blob) - 1)
+                self.send_response(206)
+                self.send_header("Content-Range", f"bytes {first}-{last}/{len(blob)}")
+                self.send_header("Content-Length", str(last - first + 1))
+                self.end_headers()
+                if first < header:
+                    self.wfile.write(blob[first : last + 1])
+                    return
+                self.wfile.write(blob[first : first + 10])
+                self.wfile.flush()
+                self.connection.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, b"\x01\x00\x00\x00\x00\x00\x00\x00")
+                self.connection.close()
+                self.close_connection = True
+
+            def log_message(self, *args: object) -> None:
+                pass
+
+        httpd = ThreadingHTTPServer(("127.0.0.1", 0), Breaks)
+        httpd.daemon_threads = True
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        try:
+            yield f"/vsicurl/http://127.0.0.1:{httpd.server_address[1]}/x.tif"
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
+
+    def test_a_connection_that_breaks_while_a_block_is_read_is_named(self, breaking_url: str) -> None:
+        options = {
+            "GDAL_HTTP_TIMEOUT": "2",
+            "GDAL_HTTP_CONNECTTIMEOUT": "2",
+            "GDAL_HTTP_MAX_RETRY": "0",
+            "GDAL_DISABLE_READDIR_ON_OPEN": "EMPTY_DIR",
+            "CPL_VSIL_CURL_ALLOWED_EXTENSIONS": ".tif",
+            "VSI_CACHE": False,
+            "CPL_VSIL_CURL_CHUNK_SIZE": 16384,
+        }
+        with rasterio.Env(**options), rasterio.open(breaking_url) as source, pytest.raises(RasterioIOError) as caught:
+            source.read(1, window=((600, 800), (600, 800)))
+        assert self.TEXT in str(caught.value), "GDAL words it differently: look at the text again (readers/failures.py)"
+        assert source_failure_kind(caught.value) is None
+        assert run_failure_kind(caught.value) == "source_read_failed"

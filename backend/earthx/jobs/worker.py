@@ -23,8 +23,10 @@ run again; a separate heartbeat thread would keep a hung slot's lease alive for 
 
 **How a run ends**, in the order the checks run:
 
-* the lease was lost (the heartbeat found another attempt or none): the child is killed and
-  nothing is written, the run is not ours;
+* the lease was lost (the heartbeat found another attempt or none, or a lease that had already run out: M6-36): the
+  child is killed and nothing is written, the run is not ours; the sweeper ends an expired attempt as ``lease_lost``.
+  The same check comes once more before a failure, a cancel or the runtime limit is written, for a child that ended
+  before the next heartbeat; a result that is done is kept;
 * shutdown: the child is terminated and the run goes back at once (:func:`~earthx.jobs.queue.release`);
 * more than ``max_seconds``: the child is killed, ``runtime_exceeded``, no second attempt;
 * a cancel was asked for: the child is told, and killed after ``cancel_grace_seconds``;
@@ -93,6 +95,7 @@ def free_bytes(path: Path) -> int:
 EXPORT_FILES = ("export.zip",)
 
 _RUN_DIRECTORY = re.compile(r"^\d+-\d+$")
+_CLASS_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}")
 _SPAWN = multiprocessing.get_context("spawn")
 
 
@@ -111,6 +114,8 @@ class _Watched:
     blocks: int = 0
     exitcode: int | None = None
     cancel_sent_at: float | None = None
+    #: The class of the error the child failed with (``("failed", kind, {"error": name})``); only the name, for the log.
+    error_class: str | None = None
     last_percent: int = -1
     last_write: float = field(default=0.0)
 
@@ -413,6 +418,7 @@ class Supervisor:
                 "peak_mb": round(watched.peak_mb, 1),
                 "blocks": watched.blocks,
                 "exitcode": watched.exitcode,
+                **({"error_class": watched.error_class} if watched.error_class else {}),
             },
         )
 
@@ -512,8 +518,12 @@ class Supervisor:
         elif kind == "done" and len(message) == 2 and isinstance(message[1], dict):
             watched.final = ("done", message[1])
             watched.peak_mb = max(watched.peak_mb, float(message[1].get("peak_mb", 0.0)))
-        elif kind == "failed" and len(message) == 2 and isinstance(message[1], str):
+        elif kind == "failed" and len(message) in (2, 3) and isinstance(message[1], str):
             watched.final = ("failed", message[1])
+            said = message[2] if len(message) == 3 and isinstance(message[2], dict) else {}
+            name = said.get("error")
+            # A class name and nothing else gets into the log, whatever the child sent (Q8).
+            watched.error_class = name if isinstance(name, str) and _CLASS_NAME.fullmatch(name) else None
 
     def _pass_on_cancel(self, pipe: Any, watched: _Watched, requested: bool) -> None:
         if requested and watched.cancel_sent_at is None:
@@ -531,6 +541,11 @@ class Supervisor:
             return "released"
         if watched.final is not None and watched.final[0] == "done":
             return self._upload_and_finish(conn, picked, watched.final[1], workdir)
+        # The child may have ended in the first second after the machine woke, before the heartbeat came (its clock stood
+        # still too): a lease that ran out is not ours to write an end under; the sweeper ends the attempt as `lease_lost`
+        # and the run starts afresh (M6-36).
+        if queue.heartbeat(conn, run_id, attempt, config.lease_seconds) is None:
+            return "lease_lost_here"
         if watched.killed_for == "runtime":
             queue.finish_failed(conn, run_id, attempt, "runtime_exceeded", backoff_seconds=config.backoff_seconds)
             return "runtime_exceeded"
