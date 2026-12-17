@@ -30,6 +30,61 @@ get() {
   status=$(sed -n 's/^  HTTP\/[0-9.]* \([0-9][0-9][0-9]\).*/\1/p' "$H" | tail -n 1)
 }
 header() { sed -n "s/^  $1: //Ip" "$H" | tr -d '\r'; }
+# inline LABEL: every inline script and handler of the page in $B whose hash is not in the CSP of the response in $H
+# (M6-34 §3, stage 2), one FEHLER each with the start of its text. HTML comments do not count: there the copy of
+# template.ftl catches Keycloak's script for the history (§1.5). The hash is that of the browser: sha256 of the text as
+# it stands between the tags or in the attribute (the fixed handlers hold no entities).
+inline() {
+  rm -f "$WORK"/part.*
+  awk -v dir="$WORK" 'BEGIN { RS = "\001" } {
+    s = $0
+    while ((i = index(s, "<!--")) > 0) {
+      j = index(substr(s, i + 4), "-->")
+      s = j ? substr(s, 1, i - 1) substr(s, i + j + 6) : substr(s, 1, i - 1)
+    }
+    low = tolower(s)
+    while ((i = index(low, "<script")) > 0) {
+      e = index(substr(low, i), ">")
+      c = index(substr(low, i + e), "</script")
+      if (!e || !c) break
+      if (substr(low, i, e) !~ /[[:space:]]src=/) {
+        n++
+        printf "%s", substr(s, i + e, c - 1) > (dir "/part.s" n)
+        close(dir "/part.s" n)
+      }
+      s = substr(s, i + e + c - 1)
+      low = substr(low, i + e + c - 1)
+    }
+  }' "$B"
+  awk -v dir="$WORK" 'BEGIN { RS = "\001" } {
+    s = $0
+    while ((i = index(s, "<!--")) > 0) {
+      j = index(substr(s, i + 4), "-->")
+      s = j ? substr(s, 1, i - 1) substr(s, i + j + 6) : substr(s, 1, i - 1)
+    }
+    while (match(s, /[[:space:]]on[a-z]+="[^"]*"/)) {
+      text = substr(s, RSTART, RLENGTH)
+      sub(/^[[:space:]]on[a-z]+="/, "", text)
+      n++
+      printf "%s", substr(text, 1, length(text) - 1) > (dir "/part.h" n)
+      close(dir "/part.h" n)
+      s = substr(s, RSTART + RLENGTH)
+    }
+  }' "$B"
+  csp=$(header Content-Security-Policy)
+  count=0
+  missing=0
+  for part in "$WORK"/part.*; do
+    [ -f "$part" ] || continue
+    count=$((count + 1))
+    hash=sha256-$(sha256sum "$part" | cut -c1-64 | xxd -r -p | base64)
+    case $csp in
+      *"'$hash'"*) ;;
+      *) bad "$1: Inline-Teil ohne Hash in der CSP: $hash $(tr -s ' \n' '  ' <"$part" | cut -c1-60)"; missing=1 ;;
+    esac
+  done
+  if [ "$missing" = 0 ]; then ok "$1: $count Inline-Teile, alle mit Hash in der CSP"; fi
+}
 
 get /auth/realms/earthx/.well-known/openid-configuration
 expect "ohne Basic Auth gesperrt" "$status" 401
@@ -43,9 +98,14 @@ expect "Anmeldeseite" "$status" 200
 if grep -q 'Probe.Name' "$B"; then ok "Anmeldeseite mit Anzeigename"; else bad "Anmeldeseite ohne Anzeigename"; fi
 css=$(grep -o '/auth/resources/[^"]*/login/earthx/css/earthx.css' "$B" | head -n 1)
 if [ -n "$css" ]; then ok "Theme earthx eingebunden"; else bad "Theme earthx nicht eingebunden"; fi
-for header_name in Content-Security-Policy-Report-Only X-Content-Type-Options Referrer-Policy Strict-Transport-Security; do
+for header_name in X-Content-Type-Options Referrer-Policy Strict-Transport-Security; do
   if [ -n "$(header "$header_name")" ]; then ok "Kopfzeile $header_name"; else bad "Kopfzeile $header_name fehlt"; fi
 done
+# One CSP, enforced, the snippet csp_auth of the Caddyfile in place of Keycloak's own (M6-34).
+csp_auth=$(sed -n '/^(csp_auth) {$/,/^}$/s/^[[:space:]]*Content-Security-Policy "\(.*\)"$/\1/p' /etc/caddy/Caddyfile)
+expect "CSP von /auth/ erzwungen" "$(header Content-Security-Policy)" "$csp_auth"
+expect "keine CSP, die nur berichtet" "$(header Content-Security-Policy-Report-Only)" ""
+inline Anmeldeseite
 if [ -z "$(header Server)" ]; then ok "keine Kopfzeile Server"; else bad "Kopfzeile Server"; fi
 if [ -n "$css" ]; then
   get "$css" auth
@@ -58,6 +118,7 @@ fi
 # the policy applies; the form shows no password field (RegistrationPassword, Keycloak 26; plan §7a F6).
 get "/auth/realms/earthx/protocol/openid-connect/registrations?$QUERY" auth
 expect "Registrierung" "$status" 200
+inline Registrierung
 if grep -q 'name="email"' "$B"; then ok "Registrierung Feld email"; else bad "Registrierung ohne Feld email"; fi
 for name in password password-confirm firstName lastName username; do
   if grep -q "name=\"$name\"" "$B"; then bad "Registrierung mit Feld $name"; else ok "Registrierung ohne Feld $name"; fi
@@ -71,6 +132,31 @@ if [ -n "$script" ]; then
 else
   bad "Registrierung ohne Skript fuer das zweite Feld"
 fi
+
+# After a form Keycloak writes its script for the history before the first </head>; the copy of template.ftl catches
+# it in a comment (M6-34 §1.5). A wrong password for an address no account has, so no lockout counts it.
+get "/auth/realms/earthx/protocol/openid-connect/auth?$QUERY" auth
+action=$(grep -o 'action="[^"]*/login-actions/authenticate?[^"]*"' "$B" | head -n 1 | sed 's/^action="//; s/"$//; s/&amp;/\&/g')
+cookies=$(sed -n 's/^  Set-Cookie: \([^;]*\).*/\1/Ip' "$H" | tr -d '\r' | tr '\n' ';' | sed 's/;/; /g; s/; $//')
+: >"$H"
+: >"$B"
+wget -S -q -T 20 -O "$B" --header "$BASIC" --header "Cookie: $cookies" \
+  --post-data 'username=nobody%40probe.invalid&password=wrong' "$action" 2>"$H"
+status=$(sed -n 's/^  HTTP\/[0-9.]* \([0-9][0-9][0-9]\).*/\1/p' "$H" | tail -n 1)
+expect "falsches Passwort" "$status" 200
+if grep -q '<!-- <SCRIPT> if (typeof history.replaceState' "$B"; then
+  ok "Keycloaks Skript fuer den Verlauf im Kommentar"
+else
+  bad "Keycloaks Skript fuer den Verlauf nicht im Kommentar (BrowserHistoryHelper geaendert?)"
+fi
+inline "falsches Passwort"
+
+get "/auth/realms/earthx/login-actions/reset-credentials?client_id=earthx-api" auth
+expect "Passwort vergessen" "$status" 200
+inline "Passwort vergessen"
+get /auth/realms/earthx/protocol/openid-connect/logout auth
+expect "Abmelden mit Rueckfrage" "$status" 200
+inline "Abmelden mit Rueckfrage"
 
 for path in /auth/ /auth/admin/ /auth/admin/master/console/ /auth/realms/master/ \
   /auth/realms/master/.well-known/openid-configuration /auth/.well-known/openid-configuration /auth/health/ready \
