@@ -263,7 +263,7 @@ export default function JobDetails() {
                   disabled={job.retrying}
                   aria-disabled={runBlock ? true : undefined}
                   data-tip-level="advanced" data-tip={job.retrying ? 'Starting it again…' : (runBlock ?? RETRY_TIP)}
-                  aria-label={runBlock ?? RETRY_TIP}
+                  aria-label={RETRY_TIP}
                   onClick={() => !runBlock && void retryJob(job.jobID)}
                 >
                   <RetryIcon />

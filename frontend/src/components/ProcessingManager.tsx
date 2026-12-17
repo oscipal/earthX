@@ -313,7 +313,7 @@ export function RetryButton({ offered, name, tip, busy, onRetry }: { offered: bo
       className="icon-btn pm-icon"
       disabled={busy}
       aria-disabled={runBlock ? true : undefined}
-      aria-label={`${runBlock ?? tip}: ${name}`}
+      aria-label={`${tip}: ${name}`}
       data-tip={runBlock ?? tip}
       onClick={() => !runBlock && onRetry()}
     >

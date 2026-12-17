@@ -8,6 +8,7 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import { useAccountStore } from '../accountStore';
 import { formatMoment } from '../numberFormat';
 import { useAppStore } from '../store';
+import Badge from './Badge';
 import DeleteAccountDialog from './DeleteAccountDialog';
 import { PlusIcon, TrashIcon } from './icons';
 
@@ -62,7 +63,7 @@ export default function AccountPanel() {
                 <span className="account-address" data-tip={profile.email ?? ''} data-tip-cut="">
                   {profile.email ?? 'No address'}
                 </span>
-                {!profile.email_verified && <span className="badge">Not confirmed</span>}
+                {!profile.email_verified && <Badge tip="Confirm it with the link sent to this address">Not confirmed</Badge>}
               </div>
               <div className="account-actions">
                 <button type="button" className="btn" onClick={() => follow(profile.links.change_email, 'email')}>
