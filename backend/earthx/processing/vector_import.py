@@ -656,7 +656,11 @@ def _bounds(layer: Mapping[str, Any]) -> tuple[float, float, float, float]:
 
 def _check(workdir: Path, bounds: tuple[float, float, float, float], style: Mapping[str, Any]) -> dict[str, Any]:
     """The check of adr/0039 §8.4 for a vector block, on the local files: three tiles, decodable, not empty; a style
-    that passes its schema; no cluster at 0°/0°. The tiles found are named with their place and hash for the read-back."""
+    that passes its schema; no cluster at 0°/0°. The tiles found are named with their place and hash for the read-back.
+
+    The three tiles are those at the centre and the corners of the extent. Where they hold nothing, the tiles of the
+    same zoom within the extent that the archive holds are read, nearest to the centre first: features in two places
+    leave the centre and the corners empty (A4b, probe of 17.12.2026)."""
     tiles: list[dict[str, Any]] = []
     if validate_style(style):
         return {"outcome": "failed", "check_reason": "style_invalid", "readback": tiles}
@@ -665,27 +669,53 @@ def _check(workdir: Path, bounds: tuple[float, float, float, float], style: Mapp
     try:
         reader = PMTilesReader(file_reader(workdir / TILES_NAME))
         header = reader.header
+        if header.tile_compression not in (COMPRESSION_NONE, COMPRESSION_GZIP):
+            return {"outcome": "failed", "check_reason": "invalid_tile", "readback": tiles}
         chosen = check_tiles(
             bounds, outside_degrees=_OUTSIDE_DEGREES, min_zoom=header.min_zoom, max_zoom=header.max_zoom
         )
         inside = chosen.inside if chosen is not None else (Tile(header.min_zoom, 0, 0),)
-        features = 0
-        for tile in inside:
-            place = reader.locate(tile.z, tile.x, tile.y)
-            if place is None:
-                continue
-            if header.tile_compression not in (COMPRESSION_NONE, COMPRESSION_GZIP):
-                return {"outcome": "failed", "check_reason": "invalid_tile", "readback": tiles}
-            stored = reader.tile(tile.z, tile.x, tile.y) or b""
-            # `summarise` unpacks a gzip tile itself, with a cap on its size.
-            features += sum(layer.features for layer in summarise(stored) if layer.name == LAYER)
-            tiles.append({"z": tile.z, "x": tile.x, "y": tile.y, "offset": place[0], "length": place[1],
-                          "sha256": hashlib.sha256(stored).hexdigest()})
+        features = _read_tiles(reader, inside, tiles)
+        if features == 0:
+            features = _read_tiles(reader, _held_within(reader, inside), tiles)
     except (PMTilesError, MvtError, OSError, EOFError, ValueError):
         return {"outcome": "failed", "check_reason": "invalid_tile", "readback": []}
     if features == 0:
         return {"outcome": "failed", "check_reason": "empty", "readback": tiles}
     return {"outcome": "passed", "check_reason": "ok", "readback": tiles}
+
+
+#: At most this many places of tiles are looked up when the three tiles of the check hold nothing.
+_SEARCH_TILES = 4096
+
+
+def _read_tiles(reader: PMTilesReader, chosen: Sequence[Tile], tiles: list[dict[str, Any]]) -> int:
+    """The features of the layer in those of ``chosen`` the archive holds; each tile read is added to ``tiles``."""
+    features = 0
+    for tile in chosen:
+        place = reader.locate(tile.z, tile.x, tile.y)
+        if place is None:
+            continue
+        stored = reader.tile(tile.z, tile.x, tile.y) or b""
+        # `summarise` unpacks a gzip tile itself, with a cap on its size.
+        features += sum(layer.features for layer in summarise(stored) if layer.name == LAYER)
+        tiles.append({"z": tile.z, "x": tile.x, "y": tile.y, "offset": place[0], "length": place[1],
+                      "sha256": hashlib.sha256(stored).hexdigest()})
+    return features
+
+
+def _held_within(reader: PMTilesReader, inside: Sequence[Tile]) -> list[Tile]:
+    """Up to three tiles the archive holds in the box of ``inside`` (centre, south-west and north-east corner at one
+    zoom), nearest to the centre first and other than those; at most :data:`_SEARCH_TILES` are looked up."""
+    centre, z = inside[0], inside[0].z
+    xs, ys = [tile.x for tile in inside], [tile.y for tile in inside]
+    places = sorted(
+        ((x, y) for x in range(min(xs), max(xs) + 1) for y in range(min(ys), max(ys) + 1)),
+        key=lambda place: (abs(place[0] - centre.x) + abs(place[1] - centre.y), place),
+    )[:_SEARCH_TILES]
+    held = [Tile(z, x, y) for x, y in places
+            if Tile(z, x, y) not in inside and reader.locate(z, x, y) is not None]
+    return held[:3]
 
 
 # --- the pages of a feature service (A4b) -----------------------------------------------------------------------------

@@ -335,6 +335,24 @@ def test_arcs_of_a_wfs_become_lines_that_tippecanoe_reads(tmp_path: Path) -> Non
 
 
 @needs_tools
+def test_two_groups_of_lines_away_from_the_centre_and_the_corners_pass_the_check(tmp_path: Path) -> None:
+    # The probe of 17.12.2026: lines in two places left the centre and the corners of the extent without a tile.
+    def line(e: int, n: int) -> str:
+        return (f'<wfs:member><b:roads gml:id="r{e}{n}"><b:geom><gml:LineString srsName="urn:ogc:def:crs:EPSG::2056">'
+                f"<gml:posList>{e} {n} {e + 150} {n + 40}</gml:posList></gml:LineString></b:geom></b:roads></wfs:member>")
+
+    members = [line(2490000 + i * 40, 1130000 + i * 30) for i in range(8)]
+    members += [line(2510000 + i * 40, 1110000 + i * 30) for i in range(8)]
+    page = ('<wfs:FeatureCollection xmlns:wfs="http://www.opengis.net/wfs/2.0" '
+            'xmlns:gml="http://www.opengis.net/gml/3.2" xmlns:b="https://example.org/b">'
+            f'{"".join(members)}</wfs:FeatureCollection>')
+    session = _Pages({"0": page.encode()}, _hits(16))
+    result = run_import(_job(tmp_path), fetch=_no_file, pages=lambda url: session)
+    assert (result["outcome"], result["check_reason"], result["features"]) == ("passed", "ok", 16)
+    assert result["readback"] and all(tile["z"] == result["readback"][0]["z"] for tile in result["readback"])
+
+
+@needs_tools
 def test_lines_of_no_length_leave_no_tile_and_fail_the_check_as_empty(tmp_path: Path) -> None:
     # The probe of 17.12.2026 (one service: lines read, no tile): `tippecanoe` drops a line whose points are one.
     page = (FIXTURES / "page-curve.gml").read_text(encoding="utf-8")
