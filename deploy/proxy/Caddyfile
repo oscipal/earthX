@@ -8,6 +8,7 @@
 # /about/crawler (M6-11) reads EARTHX_PUBLIC_NAME, EARTHX_CRAWLER_AGENT, EARTHX_CONTACT and EARTHX_SERVER_NAME as well.
 # index.html of the frontend (M6, public name) reads EARTHX_PUBLIC_NAME: title and meta tags carry it without JavaScript.
 # The open paths of Keycloak under /auth/ go to the service `auth` (M6-17a).
+#   EARTHX_ACCESS         the stage of the lock, `locked` (without it) or `accounts` (M6-17b A3 = 1); see `access-*`
 
 # F10 = 1: no full address of a visitor in any log; no query string (AOIs, search terms) and no request headers.
 # M6-16 E1: no identifier in a path that is a right or tells a place (job, result, scene, tile column and row, ...).
@@ -49,6 +50,27 @@
 	Content-Security-Policy-Report-Only "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: https://server.arcgisonline.com https://tiles.openfreemap.org https://s3.amazonaws.com; connect-src 'self' https://server.arcgisonline.com https://tiles.openfreemap.org https://s3.amazonaws.com {$S3_PUBLIC_ENDPOINT}; font-src 'self'; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 }
 
+# The lock (F6 = 1), one snippet per stage, chosen by EARTHX_ACCESS (M6-17b A3 = 1; plan §4.4). Another value stops
+# Caddy: there is no snippet and no file of that name. The file holds `<user> <bcrypt hash>`, written by Otto with M6-06
+# (`caddy hash-password`); without it the proxy does not start. Open in both: the health check of M6-09 and the page for
+# operators of the sources (M6-11 Q5 = 1).
+(access-locked) {
+	@locked not path /health /about/crawler
+	basic_auth @locked {
+		import /run/secrets/proxy-basic-auth
+	}
+}
+
+# `accounts` (adr/0043 §5.2): api asks for a session before a job, an AOI upload or anything of the account's jobs, so
+# the Basic Auth goes from /processing and /aoi/upload, and from the login pages of Keycloak under /auth/ (what of them
+# is not open stays 404 below). The map, the catalogue, the tiles and /account keep it until M6-12 Part B.
+(access-accounts) {
+	@locked not path /health /about/crawler /processing /processing/* /aoi/upload /auth/*
+	basic_auth @locked {
+		import /run/secrets/proxy-basic-auth
+	}
+}
+
 {
 	# Only Let's Encrypt: the CAA record of the domain names it alone (plan §6).
 	acme_ca {$EARTHX_ACME_CA}
@@ -71,13 +93,9 @@
 	}
 	log_skip /health
 
-	# F6 = 1: closed until M6-12, except the health check of M6-09 and the page for operators of the sources (M6-11
-	# Q5 = 1). The file holds `<user> <bcrypt hash>`, written by Otto with M6-06 (`caddy hash-password`); without it
-	# the proxy does not start.
-	@locked not path /health /about/crawler
-	basic_auth @locked {
-		import /run/secrets/proxy-basic-auth
-	}
+	# F6 = 1: closed until M6-12; how far, the stage says (snippets access-* above). Without a value, as in the
+	# check and the probe, the stage is `locked`.
+	import access-{$EARTHX_ACCESS:locked}
 
 	encode zstd gzip
 

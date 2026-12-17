@@ -1,0 +1,140 @@
+# A candidate for a full entry (M5-20 plan §14.1; adr/0031 §4.4, §8), written by `discovery propose` in a harvest run.
+# What was harvested, the proposed id and how the full entry takes over the listed row (`takeover`), the licence with
+# its decision by rules (F15 = 1) and the result of Verify. The fields under `onboarding` are for the onboarding of the
+# full entry. To take a candidate out, block its entry in backend/catalog/blocked.yaml; this file is never deleted.
+source_id: fsdi-stac
+source_key: ch.swisstopo.swisssurface3d-raster
+listed_id: fsdi-stac.ch.swisstopo.swisssurface3d-raster
+listed_state: published
+first_proposed: 2026-12-16
+proposed_id: ch.swisstopo.swisssurface3d-raster
+takeover:
+  via: coll
+  key: coll:data.geo.admin.ch/ch.swisstopo.swisssurface3d-raster
+harvested:
+  title: swissSURFACE3D Raster
+  description: swissSURFACE3D Raster is a digital surface model (DSM) which represents
+    the earth's surface including all stable and visible landscape elements such as
+    soil, natural cover, woods and all sorts of constructive works. swissSURFACE3D
+    Raster is produced in 1 km2 tiles. The tiles are numbered based on the coordinates
+    in kilometers of their southwestern corner.
+  publisher: Federal Office of Topography - swisstopo
+  keywords:
+  - other
+  doi: null
+  licence_statements:
+  - https://www.swisstopo.admin.ch/ogd-conditions
+  bbox:
+  - 5.9503666
+  - 45.7213375
+  - 10.4998461
+  - 47.8216742
+  extent_basis: source
+  temporal:
+  - '2010-01-01T00:00:00Z'
+  - '2026-01-01T00:00:00Z'
+  source_url: https://data.geo.admin.ch/browser/index.html#/collections/ch.swisstopo.swisssurface3d-raster
+  landing_url: https://data.geo.admin.ch/browser/index.html#/collections/ch.swisstopo.swisssurface3d-raster
+  distributions: []
+licence:
+  license_ref:
+  - swisstopo-ogd
+  license_rule: fsdi-stac/Federal Office of Topography - swisstopo/swisstopo-ogd
+  license:
+    spdx_id: null
+    name: 'swisstopo: Nutzungsbedingungen für kostenlose Geodaten und Geodienste (OGD)'
+    url: https://www.swisstopo.admin.ch/ogd-conditions
+    commercial_use: true
+    distribution: true
+    derivatives: true
+    share_alike: false
+    attribution_required: true
+    tier: processing
+    attribution_modified: © swisstopo (modified)
+    attribution_unmodified: © swisstopo
+    terms_url: null
+  legal_status: cleared
+  decided_by: rules
+  decided_on: 2026-12-16
+verify:
+  checked_on: 2026-12-16
+  files:
+  - href: https://data.geo.admin.ch/ch.swisstopo.swisssurface3d-raster/swisssurface3d-raster_2010_2703-1159/swisssurface3d-raster_2010_2703-1159_0.5_2056_5728.tif
+    outcome: passed
+    reason: ok
+    status: 206
+    media_type: image/tiff; application=geotiff; profile=cloud-optimized
+    length: 130234
+    partial: true
+    cors: any
+    final_host: data.geo.admin.ch
+    format:
+      format: cog
+      tiff:
+        width: 2000
+        height: 2000
+        bands: 1
+        data_type: float32
+        tiled: true
+        tile_size:
+        - 512
+        - 512
+        overviews: 2
+        epsg: 2056
+        nodata: '-9999'
+        geo_keys_read: true
+  - href: https://data.geo.admin.ch/ch.swisstopo.swisssurface3d-raster/swisssurface3d-raster_2010_2704-1159/swisssurface3d-raster_2010_2704-1159_0.5_2056_5728.tif
+    outcome: passed
+    reason: ok
+    status: 206
+    media_type: image/tiff; application=geotiff; profile=cloud-optimized
+    length: 130618
+    partial: true
+    cors: any
+    final_host: data.geo.admin.ch
+    format:
+      format: cog
+      tiff:
+        width: 2000
+        height: 2000
+        bands: 1
+        data_type: float32
+        tiled: true
+        tile_size:
+        - 512
+        - 512
+        overviews: 2
+        epsg: 2056
+        nodata: '-9999'
+        geo_keys_read: true
+  - href: https://data.geo.admin.ch/ch.swisstopo.swisssurface3d-raster/swisssurface3d-raster_2010_2704-1160/swisssurface3d-raster_2010_2704-1160_0.5_2056_5728.tif
+    outcome: passed
+    reason: ok
+    status: 206
+    media_type: image/tiff; application=geotiff; profile=cloud-optimized
+    length: 130038
+    partial: true
+    cors: any
+    final_host: data.geo.admin.ch
+    format:
+      format: cog
+      tiff:
+        width: 2000
+        height: 2000
+        bands: 1
+        data_type: float32
+        tiled: true
+        tile_size:
+        - 512
+        - 512
+        overviews: 2
+        epsg: 2056
+        nodata: '-9999'
+        geo_keys_read: true
+  items: 3
+  account: none
+  data_region: null
+onboarding:
+  way: null
+  profile: null
+  notes: null

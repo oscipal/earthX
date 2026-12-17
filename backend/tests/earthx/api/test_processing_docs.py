@@ -110,9 +110,10 @@ class TestApiDescription:
         } <= paths
         assert "/processing/api" not in paths, "the description does not describe itself"
 
-    async def test_there_is_no_job_list(self, docs_client: httpx.AsyncClient) -> None:
+    async def test_the_job_list_is_there_only_with_accounts(self, docs_client: httpx.AsyncClient) -> None:
+        """Described since M6-17b PR 2, answered only under the stage ``accounts`` (test_processing_owner.py)."""
         paths = (await docs_client.get("/processing/api")).json()["paths"]
-        assert "/processing/jobs" not in paths
+        assert set(paths["/processing/jobs"]) == {"get"}
         assert (await docs_client.get("/processing/jobs", follow_redirects=True)).status_code == 404
 
     async def test_it_does_not_describe_what_outside_the_prefix_does(self) -> None:

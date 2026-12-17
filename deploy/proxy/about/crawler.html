@@ -80,8 +80,11 @@ cut-out or computation. <em>Timeout</em> is how long we wait for an answer, in s
 </table>
 <p>A host not in this table gets <span data-from="unlisted.connections">1</span> connection and
 <span data-from="unlisted.interval_s">1</span> second of spacing when we read registers, links or data files and when
-we probe a map service; tiles and map images of a map service get <span data-from="unlisted.tile_connections">2</span>
-connections without spacing. A vector download sends one request at a time,
+we probe a map service; when we check the tiles of a map service it gets
+<span data-from="unlisted.tile_connections">2</span> connections at that spacing, and the tiles and map images a visitor
+loads from it get as many connections without spacing. Hosts not in this table that share one server address keep
+these limits together: all of them take their turns and connections on that address as one host would, because one
+server answers for them. A vector download sends one request at a time,
 <span data-from="vector.interval_s">1</span> second apart, whatever the table says; all our processes share that turn.
 The table is public in our code: <a href="https://github.com/oscipal/earthX/blob/main/backend/catalog/hosts.yaml">hosts.yaml</a>.</p>
 

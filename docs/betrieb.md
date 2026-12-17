@@ -2,7 +2,7 @@
 
 Wie der Server von EarthX eingerichtet, neu gestartet, aktualisiert und wiederhergestellt wird. Für eine Person ohne Vorwissen über diesen Server (`adr/0042` §2, Z1).
 
-- **Stand:** 02.12.2026, M6-05, M6-06 (Secrets, §9, §10), M6-07 (Deploy, §4.1, §10.1), M6-11 (ausgehende Anfragen, §10.2, §11), M6-08 (Sicherung, §10.3, §12), M6-09 (Überwachung, §10.4, §13), M6-10 (Harvest-Lauf mit Git-Weg, §9, §10.5, §14) und M6-16 PR 1 (Logs ohne Kennungen, §15). Teile, die erst spätere Aufgaben bauen, sind mit ihrer Nummer markiert und werden dort ergänzt.
+- **Stand:** 02.12.2026, M6-05, M6-06 (Secrets, §9, §10), M6-07 (Deploy, §4.1, §10.1), M6-11 (ausgehende Anfragen, §10.2, §11), M6-08 (Sicherung, §10.3, §12), M6-09 (Überwachung, §10.4, §13), M6-10 (Harvest-Lauf mit Git-Weg, §9, §10.5, §14), M6-16 PR 1 (Logs ohne Kennungen, §15) und M6-29 (Abuse-Meldung des Hosters, §16). Teile, die erst spätere Aufgaben bauen, sind mit ihrer Nummer markiert und werden dort ergänzt.
 - **Grundlage:** `adr/0042`; `docs/plans/m6/m6-05-server-einrichten.md` (Installation, Prüfungen); `deploy/setup.sh`; `compose.prod.yaml`.
 - **Nie hier:** Adressen, Hostnamen, die Domain, Schlüssel, Passwörter, Konto-IDs. Sie liegen bei Otto: `~\.ssh\config` (Alias `earthx`), Passwortmanager, Notfallpaket (§9.4).
 
@@ -252,6 +252,15 @@ journalctl -q -k -g earthx-auth-blocked --since today | wc -l
 
 Erwartet: die Kette endet mit `-j EARTHX-AUTH-BLOCKED`, darüber je Adresse des Relays eine Zeile `--dport 587 … -j RETURN` und je Resolver zwei Zeilen `-p udp`/`-p tcp … --dport 53 … -j RETURN` (ohne Relay keine); die Statusdatei `relay=set|unset`, `allowed=<zahl>` und `resolvers=<zahl>`, nicht älter als 15 min; keine Zeile `earthx-auth-blocked`. Jede solche Zeile heißt: Keycloak wollte woandershin als zum Relay; den Zeitpunkt mit `dc logs --since … auth` vergleichen, die Kernel-Zeilen (enthalten Adressen) nicht weitergeben. Nach einem Wechsel des Relays oder der Resolver des Servers: `compose.env` bzw. die Resolver ändern, dann `sudo systemctl start earthx-auth-egress.service`.
 
+**Port 587 der übrigen Container (I15, M6-17b §4.4a).** `identity.mailer` in `api` schickt die Mails der App über dasselbe Relay. Die Kette `EARTHX-SMTP` (aus `DOCKER-USER`, nach `EARTHX-AUTH` und vor den übrigen Regeln der Netze) lässt TCP 587 aus jedem Netz der Container nur zu denselben Adressen des Relays hinaus; über IPv6 gar nicht. Sie gilt für alle Container, weil das Netz von `api` sie nicht von ihren Nachbarn unterscheidet; kein anderer Dienst schickt Mail. Andere Ports bleiben unberührt. Liste, Nachführung und Statusdatei sind dieselben wie oben (`allowed` zählt beide Ketten).
+
+```bash
+sudo iptables -S EARTHX-SMTP
+journalctl -q -k -g earthx-smtp-blocked --since today | wc -l
+```
+
+Erwartet: dieselben Zeilen `--dport 587 … -j RETURN` wie in `EARTHX-AUTH`, keine für Port 53, am Ende `-j EARTHX-SMTP-BLOCKED`; keine Zeile `earthx-smtp-blocked`. Jede solche Zeile heißt: ein Container wollte auf Port 587 woandershin; mit `dc logs --since … api` vergleichen, die Kernel-Zeilen nicht weitergeben. Fehlt die Kette (Server vor M6-17b PR 2), bricht `earthx-auth-egress.service` mit „EARTHX-SMTP is missing“ ab: `sudo deploy/setup.sh` erneut (idempotent, P8.15).
+
 **Nach einem Rückweg auf eine Fassung vor M6-17a** (`release.sh rollback`): `release.sh` startet `auth` nur, wenn die Fassung den Dienst kennt; ein schon laufender Container `auth` bleibt aber stehen und läuft weiter. Er verliert seine Datenbank, sobald die alte Fassung `postgres` ohne das Netz `auth` neu erzeugt, und der Wächter (aus `setup.sh`, kennt `auth`) meldet ihn kritisch. Darum `docker rm -f earthx-auth-1`; der Wächter meldet dann `service auth: no container` bis zum nächsten Deploy mit `auth`, das ist erwartet. Die Datenbank `keycloak` bleibt.
 
 **Wiederherstellen der Datenbank `keycloak`:** §12.4. Danach legt der nächste Deploy (Schritt `auth-db`) das Passwort der Rolle aus S18 neu an; `globals.sql` der Sicherung enthält keine Passwörter.
@@ -264,13 +273,13 @@ Erwartet: die Kette endet mit `-j EARTHX-AUTH-BLOCKED`, darüber je Adresse des 
 
 | Einstellung | Werte | Wirkung |
 |---|---|---|
-| `EARTHX_ACCESS` | leer oder `locked`; `accounts` | `locked`: jede Route unter `/account` `404`, keine Aufräumrunde (Stand vor M6-17b). `accounts`: Anmelden und Konto-Seite, braucht S21 und S22. `public` baut M6-12 Teil B |
+| `EARTHX_ACCESS` | leer oder `locked`; `accounts` | `locked`: jede Route unter `/account` `404`, keine Aufräumrunde, Basic Auth vor allem außer `/health` und `/about/crawler` (Stand vor M6-17b). `accounts`: Anmelden und Konto-Seite, braucht S21 und S22; der Proxy lässt `/processing`, `/aoi/upload` und `/auth/` ohne Basic Auth durch, dort verlangt `api` eine Sitzung (Jobs am Konto, M6-17b PR 2); Karte, Katalog und Kacheln bleiben hinter der Basic Auth. Ein anderer Wert lässt den Proxy nicht starten. `public` baut M6-12 Teil B |
 | `EARTHX_ACCOUNTS` | `sub` von Keycloak (UUID), mit Komma, ohne Leerzeichen | nur diese Konten dürfen sich anmelden (Stufe 2, `adr/0043` §5.2); die `sub` steht in der Admin-Konsole unter *Users → <Konto> → Details → ID* |
 | `EARTHX_SIGNUP` | leer; `open` | `open`: jedes bestätigte Konto (Stufe 3); nur nach Ottos Schritt aus `adr/0043` §5.2 |
 | `EARTHX_OPERATORS` | wie `EARTHX_ACCOUNTS` | Rolle `operator` nur mit Eintrag hier **und** Realm-Rolle `operator` in Keycloak (A6) |
 | `EARTHX_IDENTITY_SMTP_USER` | Benutzer des eigenen Zugangs am Relay; leer = keine Mail | mit S25: Hinweis an die alte Adresse und Vorwarnung vor dem Löschen ruhender Konten (I15); ohne Mail wird kein ruhendes Konto gelöscht |
 
-Nach jeder Änderung: `check-secrets.sh`, dann `dc up -d --force-recreate api` (oder ein Release).
+Nach jeder Änderung: `check-secrets.sh`, dann `dc up -d --force-recreate api` (oder ein Release); nach einer Änderung von `EARTHX_ACCESS` auch `proxy`.
 
 **Realm-Schritte von M6-17b** (P8.11; K5 wie in §4.2: die Datei im Repo ist geändert, auf dem laufenden Realm zieht sie dieser Schritt nach). In der Shell aus §9.3, `<id>` ist die Ausgabe des dritten Befehls:
 
@@ -286,9 +295,30 @@ dc exec auth rm -f /tmp/kcadm.config
 
 Erwartet zuletzt: `eventsEnabled` `true`, nur `UPDATE_EMAIL`, `604800` (7 Tage: so lange hält Keycloak alte und neue Adresse für den Hinweis an die alte), keine Listener (kein Ereignis im Log von Keycloak), die Policy mit `xato-net-1000000-min12.txt`. Danach kann `deploy/auth/blacklist/10k-most-common.txt` mit einem späteren PR gehen.
 
-**Aufräumrunde.** Läuft in `api` unter `accounts`: alle 5 min die Hinweise an alte Adressen, einmal am Tag abgelaufene Sitzungen und Login-Versuche, Audit älter als 90 Tage, unbestätigte Konten nach 7 Tagen, ruhende Konten nach 730 Tagen (Vorwarnung 30 Tage vorher, ohne Mail keine Löschung) und offene Löschungen. Eine Sperre in Postgres hält parallele Runden auseinander. Von Hand: `dc exec -T api python -m earthx.api.account_sweep`; Ausgabe sind Zähler wie `expired_sessions`, `deleted_again`, `idp_failed`, `mail_failed` als JSON, nie Kennungen oder Adressen. `idp_failed` oder `mail_failed` über mehrere Tage: Keycloak bzw. Relay prüfen (§4.2).
+**Aufräumrunde.** Läuft in `api` unter `accounts`: alle 5 min abgelaufene Login-Vorgänge (spätestens 15 min nach dem Start eines nie abgeschlossenen Logins weg) und die Hinweise an alte Adressen, einmal am Tag abgelaufene Sitzungen, Audit älter als 90 Tage, unbestätigte Konten nach 7 Tagen, ruhende Konten nach 730 Tagen (Vorwarnung 30 Tage vorher, ohne Mail keine Löschung) und offene Löschungen. Eine Sperre in Postgres hält parallele Runden auseinander. Von Hand: `dc exec -T api python -m earthx.api.account_sweep`; Ausgabe sind Zähler wie `expired_sessions`, `deleted_again`, `idp_failed`, `mail_failed` als JSON, nie Kennungen oder Adressen. `idp_failed` oder `mail_failed` über mehrere Tage: Keycloak bzw. Relay prüfen (§4.2).
 
-**Rückweg:** `EARTHX_ACCESS=locked`, Release (P8, Rückweg). Konten, Sitzungen und die Löschliste bleiben; niemand wird mehr angenommen.
+**Grenzen je Konto** (M6-17b PR 2, `adr/0043` §6.2, §6.3). Werte stehen nur in der einen Zeile von `earthx_account_limits`, nicht im Code; `api` liest sie bei jeder Prüfung, ein Neustart ist nicht nötig. Ein Operator hat keine (die Grenze je Host der Queue gilt weiter).
+
+| Spalte | Start | Bedeutung |
+|---|---|---|
+| `running` | 1 | laufende Läufe je Konto (die Queue nimmt keinen weiteren auf) |
+| `waiting` | 3 | wartende Jobs je Konto beim Annehmen eines neuen |
+| `daily_slot_seconds` | 3600 | Rechenzeit seit 00:00 UTC, Sekunden |
+| `window_slot_seconds`, `window_days` | 36000, 30 | Rechenzeit im Fenster |
+| `result_bytes` | 10 GB | Größe der nicht abgelaufenen Ergebnisse |
+| `egress_bytes` | 50 GB | ausgestellte Downloads im Fenster |
+| `permalinks` | 50 | aktive Permalinks |
+
+Lesen und ändern (Beispiel: zwei wartende Jobs); jeder Wert muss größer als 0 sein, `waiting` darf 0 sein:
+
+```bash
+echo 'SELECT * FROM public.earthx_account_limits;' | dc exec -T postgres sh -c 'psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+echo 'UPDATE public.earthx_account_limits SET waiting = 2;' | dc exec -T postgres sh -c 'psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+```
+
+Eine Ablehnung ist `429` mit Grund und, wo bekannt, dem Zeitpunkt; den Verbrauch zeigt `GET /account` unter `usage`. Die Zeilen der Downloads (`earthx_egress`) löscht der stündliche Aufräumer nach 30 Tagen.
+
+**Rückweg:** `EARTHX_ACCESS=locked`, Release (P8, Rückweg). Konten, Sitzungen und die Löschliste bleiben; niemand wird mehr angenommen. Jobs behalten ihren Eigentümer, sind aber für alle hinter der Basic Auth wieder über die Kennung lesbar.
 
 ## 5. RAID und Platten
 
@@ -1106,6 +1136,7 @@ Wie die Plattform Quellen abruft und was dabei für den Betrieb gilt. Plan `docs
 - **Vor dem ersten Harvest vom Server** liegt die Antwort des Hosters zu O4 vor (§10.2 N4); das gilt schon für den ersten Deploy, weil der Takt mit ihm startet.
 - **Meldet ein Betreiber eine Grenze oder Beschwerde** (Funktionsadresse): Grenze in `hosts.yaml` per PR eintragen (`interval_s` bis 300 s, `connections`) und ausrollen; antworten, sobald sie läuft. Einen Schalter, der einen Host sofort ganz von allen Abrufen ausnimmt, gibt es heute nicht (`backend/catalog/blocked.yaml` blendet Einträge aus, sperrt aber keine Abrufe); das ist eine Folge im Plan §9. Keine Mail-Adresse und keinen Namen eines Betreibers ins Repo.
 - **Postfach der Funktionsadresse: Frist (M6-22, Befund E10, Zeile P23 in M6-14).** **Entwurf, prüft der Anwalt** (Frage R25 in `docs/plans/m6/m6-12-oeffentlicher-betrieb.md` §5; kein Rechtsrat). Bis zur Antwort gilt der Entwurf; Otto setzt ihn von Hand um, am besten mit einer Wiedervorlage im Kalender im Januar und im Juli. (1) Mails von Betreibern der Quellen und von Nutzern: **12 Monate** nach der letzten Mail des Vorgangs, dann löschen (auch aus „Gesendet“, „Papierkorb“ und den Sicherungen des Mail-Anbieters, soweit er eine Frist bietet). (2) Eine Anfrage nach Auskunft, Berichtigung oder Löschung: nach Erledigung die Mail löschen und einen **Nachweis ohne Inhalt** führen (Datum, Art der Anfrage, Datum der Erledigung; kein Name, keine Adresse, kein Wortlaut), **3 Jahre**. (3) Ein laufender Streit, eine Meldung einer Behörde oder eines Betreibers mit Frist oder ein Bug-Report, der noch offen ist, hält die Frist an, bis er erledigt ist; Grund im Nachweis, nicht in der Mail. (4) Kein Weiterleiten der Mails an andere Konten oder in Issues; Namen und Adressen von Betreibern nie ins Repo (§11). Das Postfach beim Registrar und bei Ottos Mail-Anbieter ist ausgelagert (Weiterleitung, §10.2 N2); die Frist gilt für beide Orte.
+- **Abuse-Meldung des Hosters** (Scan-Verdacht): §16 (M6-29).
 - **Gesperrte Verbindungen aus Containern** in private Netze: `journalctl -k -g earthx-egress-blocked` (§1).
 
 ## 12. Sicherung (M6-08)
@@ -1312,3 +1343,67 @@ Plan `docs/plans/m6/m6-16-logs-ohne-kennungen.md`, Befunde E1–E4, E6 und E9 au
 - **Ortssuche:** Der Schlüssel einer Cache-Zeile ist ein HMAC-SHA256 über den Suchtext mit dem Secret S23 (`geocode/cache_key`, §9); ein einfacher Hash ließe sich durch Ausprobieren prüfen. Auch das ist **pseudonym, nicht anonym**.
 - **Herzschläge:** Bodies an den Dienst und an ntfy.sh nennen keine Adresse, keine Domain und keinen Pfad mit Kennungen (§13). `watch.sh` filtert jede Befundzeile (`scrub`), `harvest-cycle.sh` schreibt in den Body nur Schritt und Zeit, `redact` hält Adressen und die Domain aus dem Journal. Das Journal des Harvest-Laufs darf Szenen und Datensätze öffentlicher Kataloge nennen; Nutzerdaten berührt der Lauf nicht.
 - **Noch nicht abgedeckt:** Sitzung, Konto, E-Mail und das Log von Keycloak (`adr/0043` §10) kommen mit M6-17b in den Fangwert-Test (`backend/tests/test_log_canaries.py`, Liste `LATER`).
+
+## 16. Abuse-Meldung des Hosters (M6-29)
+
+**Entschieden (Otto, 16.12.2026, F5–F10 = 1;** Plan `docs/plans/m6/m6-29-harvest-ohne-scan.md` §5, §7a). Sofortstopp und Sperre als Schalter baut M6-31, die Schutzschalter des Laufs M6-30; bis dahin gilt der Ablauf unten mit den Schritten von Hand. Anlass: Der Hoster erlaubt Crawling mit `robots.txt` und den üblichen Regeln, verbietet das Scannen fremder IPs und erkennt es automatisch; ein falsch eingestellter Crawler kann als Scanner gelten, eine gesperrte IP bleibt gesperrt bis zur Stellungnahme (Angaben Otto, 16.12.2026). Eine Sperre trifft die eine Ausgangsadresse (§11), also auch die Seite für Nutzer.
+
+**Eingang und Frist.** Meldungen kommen als Mail an die Kontakt-Adresse des Kontos beim Hoster (Otto), mit einer Nummer im Betreff [nicht geprüft: ob sie auch in Robot erscheinen]. Die Frist steht in der Mail [nicht geprüft]; Ziel ist die Stellungnahme am selben Tag. Aufs Handy: eine Regel in Ottos Mail-App für Mails des Hosters mit eigenem Ton, auch nachts (F6).
+
+**Sofort, in dieser Reihenfolge** (als Admin in `ssh earthx`; `dc` wie oben):
+
+1. Harvest-Lauf und Timer stoppen; Container von `compose run` überdauern die Unit (§14):
+
+   ```bash
+   sudo systemctl disable --now earthx-harvest.timer
+   sudo systemctl stop earthx-harvest.service
+   docker ps --filter name=-run- --format '{{.Names}}'
+   ```
+
+   Jeden genannten Container mit `docker stop <name>` beenden. Danach als Dienstbenutzer den Takt anhalten: `dc stop harvester` (Health-Check und `materialize` lesen nur Hosts der Registry, ruhen aber mit, bis die Ursache klar ist).
+2. **Meldung lesen:** Zeitraum (in UTC umrechnen), Zielnetz oder Ziel-IPs, Art (Scan, Port, Anzahl). Mit `protokoll.txt` des Laufs in `/var/lib/earthx/ausgaben/<Tag>_<Zeit>/` abgleichen; welcher Schritt lief zu der Zeit (§14), wie viele Zeilen mit `gateway_error` dort. Ziel-IPs und Hostnamen bleiben auf dem Server und im Postfach, nie im Repo, in einem Issue oder im Chat.
+3. **Gemeldetes Netz sperren** (Notbehelf bis M6-31, F5 = 1): für jedes Netz aus der Meldung
+
+   ```bash
+   sudo iptables -I DOCKER-USER 1 -i docker0 -d <netz> -j REJECT
+   sudo iptables -I DOCKER-USER 1 -i br-+ -d <netz> -j REJECT
+   ```
+
+   Gilt für alle Container (auch `api`, `tiler`), nur IPv4, und verschwindet bei jedem Neustart von Docker oder `earthx-docker-user`; dann neu eintragen, solange M6-31 fehlt. Prüfen: `sudo iptables -S DOCKER-USER | head -n 4`.
+4. **Stellungnahme** über den Weg, den die Mail nennt (Antwort oder Formular), auf Englisch mit der Vorlage unten. Werte aus `compose.env` und `/about/crawler`, nie geraten.
+5. **Nachweis:** Mail bleibt im Postfach mit der Frist aus §11 (12 Monate, ein offener Vorgang hält sie an). Ins Repo nur eine Zeile im Entscheidungslog: Datum, Art der Ursache, Maßnahme; kein Ziel, keine IP, kein Hostname, kein Wortlaut (F10).
+
+**Vorlage** (Platzhalter in spitzen Klammern; ohne Absätze, die nicht zutreffen):
+
+```text
+Subject: Re: <number of the report> - <server name>
+
+Hello,
+
+thank you for the report. The traffic comes from <public name>, a catalogue of public geodata
+and satellite data that runs on this server. It is not a scan: we only open HTTPS connections
+(TCP port 443) to host names that public open-data catalogues publish, to check their links and
+map services. We never connect to addresses taken from data, and no other port.
+
+Every request carries the User-Agent "<token>/<version> (+https://<domain>/about/crawler)". That
+page describes what we fetch, our limits per host and how to block us. We obey robots.txt
+(RFC 9309), keep to one connection and one request per second per unknown host, and the reverse
+DNS of the address points to <server name>.
+
+Cause: <one sentence, e.g. many dead links of one catalogue pointed to hosts in the reported
+network, and our link check tried each of them within a few minutes.>
+
+What we did: we stopped the harvest on <date> at <time> UTC and blocked the reported network on
+our side. We will resume only after <measure, e.g. a limit of new hosts per minute and a stop of
+the run after repeated failed connections>.
+
+Please let us know if you need anything else.
+
+Kind regards,
+<name>
+<contact>
+```
+
+**Wieder an** erst mit einer Maßnahme gegen die Ursache (Grenze in `hosts.yaml`, Sperre des Netzes, M6-30 bzw. M6-31), dann den ersten Lauf von Hand und beobachten (§14), erst danach `sudo systemctl enable --now earthx-harvest.timer` und `dc up -d --no-deps harvester`. Nicht während die IP gesperrt ist: Die Stellungnahme kommt zuerst.
+
+**Wiederholung** (F8): Eine zweite Meldung in 90 Tagen heißt, Linkprüfung, Anzeige, Register und Kandidaten laufen nicht mehr vom Server, sondern wieder lokal (Rückfall R1 im Plan), bis die Schutzschalter (M6-30) gebaut und gemessen sind. Nach einer dritten: eigener Ausgang für den Harvest (R3 oder R4), Entscheidung Otto.
