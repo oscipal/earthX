@@ -313,6 +313,17 @@ def test_a_run_takes_one_block_of_an_entry_the_cheapest_and_the_other_waits() ->
     assert queue.numbers()["later"] == {"vector-file": 1}
 
 
+def test_a_run_takes_the_art_checked_longest_ago_so_a_source_that_never_answers_does_not_starve_the_other() -> None:
+    """The map image is the cheaper form, but its host was asked yesterday and did not answer (``unchecked``)."""
+    silent = ArtState("unchecked", "host_resting", 0, NOW - timedelta(days=1))
+    queue = _queue([_arts(_row("src.a", WMS, SHP), map=silent)])
+    assert [c.profile.name for c in queue.due] == ["vector-file"]
+    assert [c.profile.name for c in queue.later] == ["map-wms"]
+    older = ArtState("unchecked", "host_resting", 0, NOW - timedelta(days=3))
+    queue = _queue([_arts(_row("src.a", WMS, SHP), map=silent, vector=older)])
+    assert [c.profile.name for c in queue.due] == ["vector-file"]
+
+
 def test_the_note_of_one_art_waits_for_its_days_and_leaves_the_other_art_alone() -> None:
     note = ArtState("noted", "no_3857", 1, NOW - timedelta(days=1))
     queue = _queue([_arts(_row("src.a", WMS, SHP), map=note)])

@@ -4,19 +4,20 @@
 Derived, no second list: a published entry with a resource a display profile recognises, a licence whose class allows
 that kind (``catalog.display``), and no display block of that art yet (A23: an entry has a block and a check for each
 art, ``map``, ``vector`` and ``raster``; a map image does not keep the vector of the same entry out). A run takes one
-block of an entry: of several arts that could go, the cheapest; the others wait for the next run, without a note. It leaves the queue where its resource is only ``http``,
-names a user, password or key, or lies behind an account; its format needs a proprietary SDK; a line of
-``blocked.yaml`` names it, its publisher, its source or the host of the resource; Otto holds it or sends it
-``way: listed``; or its last note or failure is younger than ``retry_days``, or came ``max_attempts`` times (then only
+block of an entry: of several arts that could go, the one checked longest ago; the others wait for the next run,
+without a note. It leaves the queue where its resource is only ``http``, names a user, password or key, or lies behind
+an account; its format needs a proprietary SDK; a line of ``blocked.yaml`` names it, its publisher, its source or the
+host of the resource; Otto holds it or sends it ``way: listed``; or its last note or failure is younger than ``retry_days``, or came ``max_attempts`` times (then only
 ``pin`` brings it back: abort rule 17 wants a new version, which only a probe could tell). A profile without a probe
 recognises and counts only (abort rule 16); an entry of several raster files of one profile stops as ``many_files``
 (A14 F5).
 
-Order: ``pin``, then the cost of the form (map image, vector file, raster, vector service), the categories in turn, the
-oldest approval first; per profile at most its amount per run, and per host at most what its spacing fits into the
+Order: ``pin``, then the cost of the form (map image, vector file, raster, vector service), the categories in turn,
+the oldest approval first; per profile at most its amount per run, and per host at most what its spacing fits into the
 budget of a run, at most ``max_per_host`` (A3 F10). Hosts that share an address share that amount too, handed out to
-its hosts in turn (Takt je Adresse §3.6). What is left waits for the next run, without a note. Entries with a block are not here: the step checks
-those again by rotation. Only codes and numbers leave this module; never an address or a title.
+its hosts in turn (Takt je Adresse §3.6). What is left waits for the next run, without a note. Entries with a block
+are not here: the step checks those again by rotation. Only codes and numbers leave this module; never an address or a
+title.
 """
 
 from __future__ import annotations
@@ -129,7 +130,7 @@ class DisplayQueue:
     #: Could go, but its profile has reached its amount for this run.
     later: list[DisplayCandidate] = field(default_factory=list)
     stopped: list[DisplayCandidate] = field(default_factory=list)
-    #: Entries with a recognised form that already have a block (checked by rotation).
+    #: Blocks (one per entry and art) of a recognised form that already exist (checked by rotation).
     with_block: int = 0
 
     def numbers(self) -> dict[str, Any]:
@@ -407,8 +408,12 @@ def build_display_queue(
                 group, terms=terms, rules=rules, blocked=blocked, steering=steering, probes=probes, now=now,
                 robots_known=robots_known))
         queue.stopped.extend(c for c in candidates if c.stop)
-        # A run takes one block of an entry (A23): the cheapest that could go; the others come at the next run.
-        could = sorted((c for c in candidates if not c.stop), key=lambda c: (c.profile.cost, c.profile.name))
+        # A run takes one block of an entry (A23): the art checked longest ago (never checked first, then the cheaper
+        # profile), so a source that never answers does not keep the other art of its entry out; the others come at
+        # the next run.
+        could = sorted((c for c in candidates if not c.stop),
+                       key=lambda c: (c.row.checked_at or datetime.min.replace(tzinfo=now.tzinfo), c.profile.cost,
+                                      c.profile.name))
         ready.extend(could[:1])
         queue.later.extend(could[1:])
     by_id = {c.row.dataset_id: c for c in ready}
