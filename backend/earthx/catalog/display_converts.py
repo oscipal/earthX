@@ -212,7 +212,8 @@ def take_convert_outcome(conn: psycopg.Connection, dataset_id: str, row: Convert
                  "classes": look.get("classes")},
             )
             conn.execute(
-                "UPDATE public.earthx_display_check SET version = %s WHERE dataset_id = %s", (row.version, dataset_id)
+                "UPDATE public.earthx_display_check SET version = %s WHERE dataset_id = %s AND art = 'raster'",
+                (row.version, dataset_id),
             )
     except (psycopg.errors.IntegrityError, psycopg.errors.DataError, KeyError, TypeError):
         return REFUSED

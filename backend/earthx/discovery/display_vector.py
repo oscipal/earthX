@@ -194,7 +194,8 @@ def take_passed(conn: psycopg.Connection, takes: Mapping[str, ImportRow], now: d
     open_ = {
         row[0]
         for row in conn.execute(
-            "SELECT dataset_id FROM public.earthx_display_check WHERE dataset_id = ANY(%s) AND NOT guarded",
+            "SELECT dataset_id FROM public.earthx_display_check WHERE dataset_id = ANY(%s) AND art = 'vector'"
+            " AND NOT guarded",
             (list(takes),),
         ).fetchall()
     }

@@ -83,7 +83,7 @@ def rig(store: Store, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> _Rig:
     _upload(store, tmp_path)
     built = _Rig(store, _block())
 
-    async def servable(conn, dataset_id, terms, rules, blocked):  # noqa: ANN001, ANN202
+    async def servable(conn, dataset_id, art, terms, rules, blocked):  # noqa: ANN001, ANN202
         return built.answer
 
     monkeypatch.setattr(vector_tile_route, "servable_block", servable)

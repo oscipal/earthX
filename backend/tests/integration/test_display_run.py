@@ -200,7 +200,7 @@ def test_the_first_stack_is_a_trial_and_the_next_one_goes_by_the_rules(
     assert applied.published == {f"{DAY + timedelta(days=1)}-1": 2}
     assert set(_states(conn).values()) == {("display_visible", None)}
     assert _load(conn, tmp_path).published == {}  # a second catalog-load writes nothing
-    assert set(servable_blocks(conn, TERMS, RULES, ())) == {"entry-a", "entry-b"}
+    assert {i for i, _ in servable_blocks(conn, TERMS, RULES, ())} == {"entry-a", "entry-b"}
     assert display_hosts(conn, TERMS, RULES, ()) == {"maps.example.org"}
     # Nothing new is due: the blocks are visible and recently checked.
     assert _run(conn, tmp_path, world, day=DAY + timedelta(days=2)).file is None
@@ -398,15 +398,15 @@ def test_only_a_published_entry_with_a_licence_is_served(
 ) -> None:
     _visible(conn, tmp_path, ["entry-a", "entry-b"])
     conn.execute(spoil)
-    assert set(servable_blocks(conn, TERMS, RULES, ())) == {"entry-b"}
-    assert set(servable_blocks(conn, TERMS, RULES, (), dataset_id="entry-a")) == set()
+    assert {i for i, _ in servable_blocks(conn, TERMS, RULES, ())} == {"entry-b"}
+    assert {i for i, _ in servable_blocks(conn, TERMS, RULES, (), dataset_id="entry-a")} == set()
 
 
 def test_k4_is_served_only_without_a_paid_offer_even_before_the_next_catalog_load(
     conn: psycopg.Connection, tmp_path: Path, hooked: None
 ) -> None:
     _visible(conn, tmp_path, ["entry-a"], licence="lic-k4")
-    assert set(servable_blocks(conn, TERMS, RULES, ())) == {"entry-a"}
+    assert {i for i, _ in servable_blocks(conn, TERMS, RULES, ())} == {"entry-a"}
     paid = DisplayRules(paid_offer=True)
     assert servable_blocks(conn, TERMS, paid, ()) == {} and display_hosts(conn, TERMS, paid, ()) == frozenset()
 
@@ -516,18 +516,18 @@ def test_revoking_twice_and_a_block_hidden_by_its_licence(
 
 def test_k5_serves_only_a_map_image(conn: psycopg.Connection, tmp_path: Path, hooked: None) -> None:
     _visible(conn, tmp_path, ["entry-a", "entry-b"], licence="lic-k5")
-    assert set(servable_blocks(conn, TERMS, RULES, ())) == {"entry-a", "entry-b"}
+    assert {i for i, _ in servable_blocks(conn, TERMS, RULES, ())} == {"entry-a", "entry-b"}
     conn.execute("UPDATE public.earthx_listed_display SET kind = 'raster', format = NULL, tier = 'display'"
                  " WHERE dataset_id = 'entry-b'")
-    assert set(servable_blocks(conn, TERMS, RULES, ())) == {"entry-a"}
+    assert {i for i, _ in servable_blocks(conn, TERMS, RULES, ())} == {"entry-a"}
 
 
 def test_a_legend_on_a_blocked_host_is_left_out(conn: psycopg.Connection, tmp_path: Path, hooked: None) -> None:
     _visible(conn, tmp_path, ["entry-a"])
     conn.execute("UPDATE public.earthx_listed_display SET legend = 'https://legends.example.org/a.png'")
-    assert servable_blocks(conn, TERMS, RULES, ())["entry-a"].legend == "https://legends.example.org/a.png"
+    assert servable_blocks(conn, TERMS, RULES, ())[("entry-a", "map")].legend == "https://legends.example.org/a.png"
     blocked = ("legends.example.org",)
-    assert servable_blocks(conn, TERMS, RULES, blocked)["entry-a"].legend is None
+    assert servable_blocks(conn, TERMS, RULES, blocked)[("entry-a", "map")].legend is None
     assert display_hosts(conn, TERMS, RULES, blocked) == {"maps.example.org"}
 
 
