@@ -9,8 +9,10 @@ kind and, as a third part, where and why (:func:`failure_detail`), which the sup
 
 **Turns per host (M5-37):** a step that reads takes each file's turn from the supervisor, over the same pipe
 (:class:`PipePacer`): ``("pace", host)`` before the file is opened, then it waits for ``("go",)``; afterwards
-``("account", host, requests, failed, retry_after)``. The supervisor keeps the turns, places and breaker of every host
-in Postgres, shared with every other instance; the child still knows no database.
+``("account", host, requests, failed, retry_after, kind, address_failed, crawl_delay)``. The supervisor keeps the turns,
+places and breaker of every host in Postgres, shared with every other instance; the child still knows no database. The
+copies of the display way speak the same messages and name the address of a turn, ``("pace", host, address)``
+(M6-26 §2.5).
 """
 
 from __future__ import annotations
@@ -32,16 +34,23 @@ class PipePacer:
     def __init__(self, conn: Any) -> None:
         self._conn = conn
 
-    def wait(self, host: str) -> None:
-        """Ask for the host's turn and block until the supervisor gives it."""
-        self._conn.send(("pace", host))
+    def wait(self, host: str, *, address: str | None = None) -> None:
+        """Ask for the host's turn (and its address's, given its key) and block until the supervisor gives it."""
+        self._conn.send(("pace", host) if address is None else ("pace", host, address))
         answer = self._conn.recv()
         if answer != ("go",):
             raise RuntimeError("the supervisor answered a turn with something else")
 
-    def account(self, host: str, requests: int, *, failed: bool = False, retry_after: float | None = None) -> None:
-        """Tell the supervisor how many requests the file took and how its read ended."""
-        self._conn.send(("account", host, int(requests), bool(failed), retry_after))
+    def account(
+        self, host: str, requests: int, *, failed: bool = False, retry_after: float | None = None,
+        kind: str | None = None, address_failed: bool | None = None, crawl_delay: float | None = None,
+    ) -> None:
+        """Tell the supervisor how many requests the file took and how its read ended: whether the host's breaker
+        counts it, its ``Retry-After``, how a read without a connection failed (``kind``), what the address's breaker
+        makes of it and the host's ``Crawl-delay``, as far as the child knows them."""
+        self._conn.send(
+            ("account", host, int(requests), bool(failed), retry_after, kind, address_failed, crawl_delay)
+        )
 
 
 def failure_detail(error: BaseException, step: str) -> dict[str, str]:

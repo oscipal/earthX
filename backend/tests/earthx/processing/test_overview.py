@@ -44,13 +44,19 @@ class Pacing:
         self.calls: list[tuple[str, str, int | None]] = []
         #: How each read ended, as ``account`` was told: ``(failed, retry_after)`` (M5-37).
         self.outcomes: list[tuple[bool, float | None]] = []
+        #: How a read without a connection failed, as ``account`` was told (M6-26).
+        self.kinds: list[str | None] = []
 
     def wait(self, host: str) -> None:
         self.calls.append(("wait", host, None))
 
-    def account(self, host: str, requests: int, *, failed: bool = False, retry_after: float | None = None) -> None:
+    def account(
+        self, host: str, requests: int, *, failed: bool = False, retry_after: float | None = None,
+        kind: str | None = None,
+    ) -> None:
         self.calls.append(("account", host, requests))
         self.outcomes.append((failed, retry_after))
+        self.kinds.append(kind)
 
 
 def cog(
@@ -255,6 +261,21 @@ def test_a_5xx_counts_as_a_failure_with_the_retry_after_it_carries(tmp_path: Pat
     with pytest.raises(RasterioIOError):
         read([cog(tmp_path / "1.tif", np.ones((512, 512), "uint8"))], pacer=pacer)
     assert pacer.outcomes == [(True, 7.0)] * overview.READ_ATTEMPTS
+
+
+def test_a_read_without_a_connection_names_its_kind_for_the_guard(tmp_path: Path, remote: None, monkeypatch) -> None:
+    """M6-26 (Otto zu #571, Frage 1): the supervisor counts it under ``out:failed``; a 503 had a connection."""
+    monkeypatch.setattr(CountingReader, "fail", True)
+    monkeypatch.setattr(overview, "_sleep", lambda seconds: None)
+    pacer = Pacing()
+    monkeypatch.setattr(CountingReader, "error", RasterioIOError("CURL error: Failed to connect to x port 443: Connection refused"))
+    with pytest.raises(RasterioIOError):
+        read([cog(tmp_path / "1.tif", np.ones((512, 512), "uint8"))], pacer=pacer)
+    monkeypatch.setattr(CountingReader, "error", RasterioIOError("HTTP response code: 503"))
+    with pytest.raises(RasterioIOError):
+        read([cog(tmp_path / "2.tif", np.ones((512, 512), "uint8"))], pacer=pacer)
+    assert set(pacer.kinds[: overview.READ_ATTEMPTS]) == {"refused"}
+    assert set(pacer.kinds[overview.READ_ATTEMPTS :]) == {None}
 
 
 def test_a_file_on_disk_is_not_paced(tmp_path: Path) -> None:

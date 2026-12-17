@@ -176,6 +176,7 @@ class Supervisor:
         source_limits: Mapping[str, HostTurns] | None = None,
         turn_limits: Mapping[str, HostTurns] | None = None,
         failed_connects: FailedConnects | None = None,
+        address_separate: frozenset[str] = frozenset(),
         display: bool = False,
         display_target: Callable[[str, Any], None] | None = None,
         raster: bool = False,
@@ -223,6 +224,7 @@ class Supervisor:
                 target=display_target,
                 source_limits=self.turn_limits,
                 failed_connects=failed_connects,
+                address_separate=address_separate,
             )
             if display
             else None
@@ -241,6 +243,7 @@ class Supervisor:
                 target=raster_target,
                 source_limits=self.turn_limits,
                 failed_connects=failed_connects,
+                address_separate=address_separate,
             )
             if raster
             else None

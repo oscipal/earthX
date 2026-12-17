@@ -163,6 +163,12 @@ class AddressGroup:
 
     _key: str = field(repr=False)
 
+    @property
+    def coordinator_key(self) -> str:
+        """The key the turn and places of the address are kept under (:func:`address_key`): only for a child that asks
+        its supervisor for them over its pipe (M6-26 §2.5), which hands it to the database as it is. Never logged."""
+        return self._key
+
 
 #: The hosts this process saw on each address it grouped by, for ``gateway_address_hosts``; in memory only.
 _ADDRESS_HOSTS: defaultdict[str, set[str]] = defaultdict(set)
@@ -397,12 +403,13 @@ class Gateway:
         one address (A13 F13, Otto 03.12.2026); the caller must not store or print the addresses."""
         return dict(self._load)
 
-    def address_of(self, host: str) -> AddressGroup | None:
+    def address_of(self, host: str, *, ungrouped: bool = False) -> AddressGroup | None:
         """The address a request to ``host`` would connect to now, for a run that plans per address (Takt je Adresse
-        §3.6); ``None`` for a host the policy does not group. The same resolver and check as a request, and nothing
+        §3.6); ``None`` for a host the policy does not group, unless ``ungrouped`` (the child of a job, whose supervisor
+        decides whether the address keeps a turn, M6-26 §2.5). The same resolver and check as a request, and nothing
         sent; refused for the same reasons (:class:`UrlRejected`, :class:`AddressRejected`)."""
         url = f"https://{host}/"
-        if not self._policy.groups_by_address(inspect_url(url, self._policy).host):
+        if not ungrouped and not self._policy.groups_by_address(inspect_url(url, self._policy).host):
             return None  # a host with a line of its own is not resolved for this
         return AddressGroup(address_key(self._check(None, url, self._policy, 0).address))
 

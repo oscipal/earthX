@@ -9,6 +9,12 @@ another host is refused, not followed (a host is cleared for the display way by 
 that calls this knows no database and asks the supervisor through a :class:`Pacer` before the request and tells it after.
 The defaults of the display way apply (adr/0039 §8.6, F10): one request at a time, 1 s apart.
 
+**Address, failure and Crawl-delay (M6-26 §2.5):** the turn is asked for with the key of the address the request will
+connect to, so that the supervisor keeps the address's turn and place for a host that has no line of its own (Takt je
+Adresse §3.1). The key goes over the pipe only, never into a log or an error. The account says how a request without a
+connection failed (for the guard), whether the address counts the end as a failure of the server (Takt je Adresse §3.4)
+and the host's ``Crawl-delay``, which the supervisor then keeps for every instance.
+
 **Pages of a feature service** (A4b, docs/plans/anzeige/a4b-a12c-vektoren.md §4.3): :class:`PageSession` keeps one
 gateway for all requests of one import, so that ``robots.txt`` is read once, and takes the host's turn for each of
 them; which page comes next is the core's to say (``earthx.processing.vector_import``). A page on another host is
@@ -21,14 +27,17 @@ carry only the code.
 from __future__ import annotations
 
 import asyncio
+import ssl
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol, TypeVar
 
 from earthx.gateway import (
+    AddressBusy,
     AddressRejected,
     Gateway,
+    GatewayError,
     HostResting,
     Policy,
     ResponseTooLarge,
@@ -41,6 +50,7 @@ from earthx.gateway import (
     UrlTooLong,
     host_of,
 )
+from earthx.readers.failures import connection_failure_kind
 
 __all__ = ["MAX_CRAWL_DELAY_S", "Pacer", "PageSession", "SourceFacts", "SourceFailed", "fetch_source"]
 
@@ -52,12 +62,20 @@ SPACING_S = 1.0
 READ_TIMEOUT_S = 60.0
 
 
+#: The statuses the breaker of an address counts as a failure of its server; a ``500`` it neither counts nor resets on
+#: (as ``gateway.client.ADDRESS_FAILURE_STATUS``; Takt je Adresse §3.4, F14).
+_ADDRESS_FAILURE_STATUS = frozenset({429, 502, 503, 504})
+
+
 class Pacer(Protocol):
-    """What the supervisor offers the child: a turn per host before a request, the account after it."""
+    """What the supervisor offers the child: a turn per host (and address) before a request, the account after it."""
 
-    def wait(self, host: str) -> None: ...
+    def wait(self, host: str, *, address: str | None = None) -> None: ...
 
-    def account(self, host: str, requests: int, *, failed: bool = False, retry_after: float | None = None) -> None: ...
+    def account(
+        self, host: str, requests: int, *, failed: bool = False, retry_after: float | None = None,
+        kind: str | None = None, address_failed: bool | None = None, crawl_delay: float | None = None,
+    ) -> None: ...
 
 
 class SourceFailed(Exception):
@@ -101,6 +119,7 @@ def _code(error: Exception, host: str) -> str:
     return {
         RobotsDisallowed: "robots",
         HostResting: "host_resting",
+        AddressBusy: "host_resting",
         ResponseTooLarge: "too_large",
         UpstreamTimeout: "timeout",
         UpstreamUnreachable: "unreachable",
@@ -136,16 +155,73 @@ def _host(url: str) -> str:
     return host
 
 
-def _refusal(error: Exception, host: str) -> tuple[SourceFailed, bool, float | None]:
-    """The code of a refusal, whether the breaker counts it (no answer, a 5xx, a 429; M5-37 §4.1) and its Retry-After."""
+@dataclass(frozen=True, slots=True)
+class _End:
+    """How one request ended, for the account: the breaker of the host, ``Retry-After``, the kind of a failed connection
+    and what the breaker of the address makes of it (``None``: it neither counts nor resets)."""
+
+    failed: bool = False
+    retry_after: float | None = None
+    kind: str | None = None
+    address_failed: bool | None = False
+
+
+def _status_end(status: int) -> bool | None:
+    return None if status == 500 else status in _ADDRESS_FAILURE_STATUS
+
+
+def _refusal(error: Exception, host: str) -> tuple[SourceFailed, _End]:
+    """The code of a refusal and how it ends for the account: the breaker of the host counts no answer, a 5xx and a 429
+    (M5-37 §4.1); the address counts no connection, no answer in time and a 429 or 502 to 504, not a 500 or a failed
+    TLS handshake, and nothing of a request that was not sent (Takt je Adresse §3.4)."""
     failed = isinstance(error, (UpstreamUnreachable, HostResting)) or (
         isinstance(error, UpstreamError) and (error.status_code >= 500 or error.status_code == 429)
     )
     retry_after = None
     if isinstance(error, UpstreamError) and error.retry_after and error.retry_after.strip().isdigit():
         retry_after = float(error.retry_after.strip())
+    address_failed: bool | None
+    if isinstance(error, UpstreamError):
+        address_failed = _status_end(error.status_code)
+    elif isinstance(error, UpstreamUnreachable):
+        address_failed = None if _tls(error) else True
+    elif isinstance(error, RobotsDisallowed):
+        address_failed = False  # robots.txt was answered
+    elif isinstance(error, (HostResting, UrlRejected, UrlTooLong, AddressRejected)):
+        address_failed = None
+    else:
+        address_failed = False
     detail = getattr(error, "rule", ()) if isinstance(error, RobotsDisallowed) else ()
-    return SourceFailed(_code(error, host), detail), failed, retry_after
+    end = _End(failed, retry_after, connection_failure_kind(error), address_failed)
+    return SourceFailed(_code(error, host), detail), end
+
+
+def _tls(error: BaseException) -> bool:
+    seen: set[int] = set()
+    current: BaseException | None = error
+    while current is not None and id(current) not in seen:
+        if isinstance(current, ssl.SSLError):
+            return True
+        seen.add(id(current))
+        current = current.__cause__ or current.__context__
+    return False
+
+
+def _address(gateway: Gateway, host: str) -> str | None:
+    """The key of the address a request to ``host`` connects to now, for the supervisor; ``None`` where the gateway
+    cannot say (the request then finds out why, with its own code)."""
+    try:
+        group = gateway.address_of(host, ungrouped=True)
+    except (GatewayError, ValueError):
+        return None
+    return None if group is None else group.coordinator_key
+
+
+def _account(pacer: Pacer, gateway: Gateway, host: str, requests: int, end: _End) -> None:
+    pacer.account(
+        host, requests, failed=end.failed, retry_after=end.retry_after, kind=end.kind,
+        address_failed=end.address_failed, crawl_delay=gateway.crawl_delay(host),
+    )
 
 
 def fetch_source(
@@ -162,20 +238,21 @@ def fetch_source(
     for a pace the map could not keep.
     """
     host = _host(url)
-    pacer.wait(host)
     gateway = gateway_factory(_source_policy(host))
-    failed, retry_after = False, None
+    pacer.wait(host, address=_address(gateway, host))
+    end = _End(address_failed=None)
     try:
         response = asyncio.run(_download(gateway, url, target, max_bytes))
+        end = _End(address_failed=_status_end(response.status_code))
     except _REFUSALS as error:
-        refused, failed, retry_after = _refusal(error, host)
+        refused, end = _refusal(error, host)
         raise refused from None
     except OSError:
         # The gateway maps every error of the wire; what is left is the local disk, no fault of the host.
         raise SourceFailed("disk_space") from None
     finally:
         # robots.txt and the file: two requests at most on the host's turn.
-        pacer.account(host, 2, failed=failed, retry_after=retry_after)
+        _account(pacer, gateway, host, 2, end)
     delay = gateway.crawl_delay(host)
     if delay is not None and delay > MAX_CRAWL_DELAY_S:
         target.unlink(missing_ok=True)
@@ -216,6 +293,7 @@ class PageSession:
         self._gateway = gateway_factory(_source_policy(self.host, max_response_bytes=max_small_bytes))
         self._loop: asyncio.AbstractEventLoop | None = None
         self._asked = 0
+        self._address: str | None = None
 
     def __enter__(self) -> PageSession:
         self._loop = asyncio.new_event_loop()
@@ -250,19 +328,22 @@ class PageSession:
             raise RuntimeError("a page session is used as a context")
         if _host(url) != self.host:
             raise SourceFailed("redirect_offhost")
-        self._pacer.wait(self.host)
+        if not self._asked:
+            self._address = _address(self._gateway, self.host)
+        self._pacer.wait(self.host, address=self._address)
         counted = 1 if self._asked else 2
-        failed, retry_after = False, None
+        end = _End(address_failed=None)
         try:
             answer = self._loop.run_until_complete(send())
+            end = _End(address_failed=_status_end(answer.status_code))
         except _REFUSALS as error:
-            refused, failed, retry_after = _refusal(error, self.host)
+            refused, end = _refusal(error, self.host)
             raise refused from None
         except OSError:
             raise SourceFailed("disk_space") from None
         finally:
             self._asked += counted
-            self._pacer.account(self.host, counted, failed=failed, retry_after=retry_after)
+            _account(self._pacer, self._gateway, self.host, counted, end)
         delay = self._gateway.crawl_delay(self.host)
         if delay is not None and delay > MAX_CRAWL_DELAY_S:
             raise SourceFailed("crawl_delay")

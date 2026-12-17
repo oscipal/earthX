@@ -49,7 +49,7 @@ from rio_tiler.io.rasterio import Reader
 from rio_tiler.models import ImageData
 from rio_tiler.utils import has_alpha_band
 
-from earthx.gateway import GatewayError, Policy, Resolver, UrlRejected, check_url, host_of, resolve_host
+from earthx.gateway import GatewayError, Policy, Resolver, UrlRejected, address_key, check_url, host_of, resolve_host
 from earthx.gateway.gdal import vsicurl_path
 from earthx.readers.errors import AssetRejected, GeoreferenceMismatch
 from earthx.readers.limits import read_slot, read_turn
@@ -66,6 +66,7 @@ __all__ = [
     "local_path",
     "open_file",
     "source_address",
+    "source_address_key",
     "source_host",
     "warp_options",
 ]
@@ -129,6 +130,13 @@ def source_address(path: AssetPath) -> str | None:
     Adresse F16), else ``None``. Only for the counter of reads (``readers.limits``): never into a log, an output or a
     message."""
     return getattr(path, "_address", None)
+
+
+def source_address_key(path: AssetPath) -> str | None:
+    """The key the turn of :func:`source_address` is kept under, for the child of a job that asks its supervisor for it
+    over its pipe (M6-26 §2.5); ``None`` where the path names no address. Never into a log, an output or an error."""
+    address = source_address(path)
+    return None if address is None else address_key(address)
 
 
 def source_host(path: AssetPath) -> str | None:
