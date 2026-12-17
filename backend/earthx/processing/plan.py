@@ -50,8 +50,10 @@ from earthx.processing.errors import AoiOutsideInputs, ExportTooLarge, JobTooLar
 from earthx.processing.nodata import output_nodata
 from earthx.processing.operators import BandMeta, Grid, Operator, OperatorRegistry, RasterMeta, Tier
 from earthx.processing.operators.select import SELECT_BANDS, SelectParams
-from earthx.processing.recipe import Band, CropOutput, RasterOutput, Recipe, ResolvedInput, Step
+from earthx.processing.recipe import Band, CropOutput, RasterOutput, Recipe, ResolvedInput, Step, recipe_hosts
 from earthx.processing.source import expected_band_names, units_of
+from earthx.processing.source_turns import host_interval
+from earthx.readers.errors import AssetRejected
 
 __all__ = [
     "EXPORT_FACTOR",
@@ -104,6 +106,15 @@ SECONDS_PER_MEASURE_BAND_MPIXEL = 0.2
 
 #: First open of an asset over the network (adr/0006 §3.4).
 SECONDS_PER_ASSET = 1.0
+
+#: The reads of a source a run waits a turn of its host for (M6-26 §2.4; starting values [A], to be set after the log
+#: line ``source turns``): two to open a file (its size and its head), one per block of the output it is read for. Times
+#: the longest spacing of the run's hosts in ``hosts.yaml``; nothing on a host without one, as the buckets on S3.
+TURN_READS_PER_FILE = 2
+TURN_READS_PER_BLOCK = 1
+
+#: The blocks of a raster run (``core.BLOCK_SIZE``, which imports this module).
+RUN_BLOCK_SIZE = 1024
 
 #: Units of an export, the crop alone (adr/0014 §5.5, M3-18 §10.3). It writes no statistics.
 EXPORT_FACTOR = 0.9
@@ -717,6 +728,7 @@ def estimate(recipe: Recipe, operators: OperatorRegistry) -> CostEstimate:
             f"{MAX_JOB_MEMORY_BYTES / 1_000_000_000:.1f} GB a job may use. Put fewer bands in the output."
         )
     band_megapixels = output_pixels / 1_000_000 * len(meta.bands)
+    blocks = -(-meta.width // RUN_BLOCK_SIZE) * -(-meta.height // RUN_BLOCK_SIZE)
     return CostEstimate(
         input_pixels=input_pixels,
         input_bytes=input_bytes,
@@ -726,7 +738,8 @@ def estimate(recipe: Recipe, operators: OperatorRegistry) -> CostEstimate:
         seconds=SECONDS_PER_INPUT_MB * input_bytes / 1_000_000
         + SECONDS_PER_ASSET * assets
         + SECONDS_PER_OUTPUT_BAND_MPIXEL * band_megapixels
-        + SECONDS_PER_MEASURE_BAND_MPIXEL * stock.measure_band_pixels / 1_000_000,
+        + SECONDS_PER_MEASURE_BAND_MPIXEL * stock.measure_band_pixels / 1_000_000
+        + turn_seconds(recipe, assets, blocks * sum(len(entry.assets) for entry in recipe.inputs)),
         units=output_pixels / 1_000_000 * stock.weighted_bands,
         memory_bytes=memory,
     )
@@ -951,6 +964,17 @@ def _export_plan(recipe: Recipe) -> list[tuple[PlannedOutput, int]]:
     return planned
 
 
+def turn_seconds(recipe: Recipe, files: int, block_reads: int) -> float:
+    """The seconds a run waits at least for the turns of its hosts, alone at them (M6-26 §2.4): its reads of the
+    sources (:data:`TURN_READS_PER_FILE`, :data:`TURN_READS_PER_BLOCK`) times the longest spacing of its hosts. The
+    supervisor gives a run the time it waited on top (``jobs.worker.MAX_STRETCH``), so a crowded host ends no run."""
+    try:
+        spacing = host_interval(recipe_hosts(recipe))
+    except AssetRejected:
+        return 0.0
+    return spacing * (TURN_READS_PER_FILE * files + TURN_READS_PER_BLOCK * block_reads)
+
+
 def _export_estimate(recipe: Recipe) -> CostEstimate:
     plan = _export_plan(recipe)
     planned = [output for output, _ in plan]
@@ -968,6 +992,9 @@ def _export_estimate(recipe: Recipe) -> CostEstimate:
         output.total_bytes / 1_000_000 * (SECONDS_PER_EXPORT_MB + SECONDS_PER_EXPORT_MB_PER_ITEM * count)
         for output, count in plan
     )
+    # Each item of a group is read for every block of its file (a file of a layout reads them in one turn: fewer).
+    block_reads = sum(-(-output.width // BLOCK_SIZE) * -(-output.height // BLOCK_SIZE) * count for output, count in plan)
+    seconds += turn_seconds(recipe, assets, block_reads)
     return CostEstimate(
         input_pixels=pixels,
         input_bytes=raw,
