@@ -8,6 +8,7 @@ The boundaries are the synthetic ones of ``tests/fixtures/display/boundaries/``;
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 import shutil
@@ -18,12 +19,14 @@ from pathlib import Path
 
 import pytest
 
+from earthx.catalog.boundaries import BoundaryLevel, BoundarySource, BoundaryStand
 from earthx.processing.boundary_import import (
     KEYS_NAME,
     LAYER,
     RESULT_NAME,
     TILES_NAME,
     BoundaryLimits,
+    registry_job,
     run_boundary_import,
 )
 from earthx.processing.vector_import import ImportFailed
@@ -276,3 +279,31 @@ def test_a_swiss_number_becomes_its_key(tmp_path: Path) -> None:
     assert result["sets"]["ch-municipality"]["outcome"] == "passed"
     keys = json.loads((workdir / "ch-municipality" / KEYS_NAME).read_text(encoding="utf-8"))
     assert [entry["key"] for entry in keys] == ["CH-1", "CH-261", "CH-6621"]
+
+
+_LEVEL = BoundaryLevel("district", "vg250_krs", "ARS", "GEN", {"GF": 4}, 201.0)
+_SOURCE = BoundarySource("de-vg250", "DE", "BKG VG250", "dl-de-by-2.0", "© BKG ({year})", (_LEVEL,),
+                         (BoundaryStand("1950-12-31", "https://Data.Example.org/vg250.zip", "a" * 64, "x.gpkg"),))
+
+
+def test_the_job_of_a_stand_of_the_registry_is_that_of_the_build() -> None:
+    job, host = registry_job("de-vg250", "1950-12-31", [_SOURCE])
+    assert host == "data.example.org"
+    assert job == {"source": "https://Data.Example.org/vg250.zip", "sha256": "a" * 64, "member": "x.gpkg",
+                   "area_km2": 201.0, "sets": [{"set": "de-district", "layer": "vg250_krs", "key_field": "ARS",
+                                                "name_field": "GEN", "key_form": "ars", "where": {"GF": 4}}]}
+    shipped, _ = registry_job("de-vg250", "2025-12-31")
+    assert len(shipped["sets"]) == 3
+
+
+@pytest.mark.parametrize(
+    ("source_id", "stand", "sources"),
+    [("de-vg250", "1951-12-31", [_SOURCE]), ("ch-swissboundaries3d", "1950-12-31", [_SOURCE]),
+     ("de-vg250", "1950-12-31",
+      [dataclasses.replace(_SOURCE, levels=(_LEVEL, BoundaryLevel("state", "vg250_lan", "ARS", "GEN", {}, 300.0)))])],
+)
+def test_a_stand_the_registry_does_not_name_or_levels_of_two_areas_are_refused(source_id: str, stand: str,
+                                                                               sources: list) -> None:
+    with pytest.raises(KeyError):
+        registry_job(source_id, stand, sources)
+

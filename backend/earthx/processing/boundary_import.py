@@ -40,7 +40,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from earthx.catalog.boundaries import IDENTIFIER, KEY_FORMS, normal_key
+from earthx.catalog.boundaries import IDENTIFIER, KEY_FORMS, BoundarySource, load_boundaries, normal_key
+from earthx.catalog.licences import load_licences
+from earthx.catalog.sources import read_sources
 from earthx.processing.vector_import import (
     ImportFailed,
     Tools,
@@ -60,6 +62,7 @@ __all__ = [
     "RESULT_NAME",
     "TILES_NAME",
     "BoundaryLimits",
+    "registry_job",
     "run_boundary_import",
 ]
 
@@ -317,6 +320,28 @@ def _one_set(
         "north": max(box[3] for box in boxes),
         **tiles,
     }
+
+
+def registry_job(
+    source_id: str, stand: str, sources: Sequence[BoundarySource] | None = None
+) -> tuple[dict[str, Any], str]:
+    """``job.json`` for one stand of ``boundaries.yaml`` (or of ``sources``) with every level of its source, and the
+    host of its file: the trial run of the worker, which reads no table (``earthx.jobs.boundaries --trial``).
+    ``KeyError`` for a source or stand the file does not name."""
+    if sources is None:
+        sources = load_boundaries(load_licences(read_sources()).terms)
+    source = next((item for item in sources if item.source_id == source_id), None)
+    found = next((item for item in source.stands if item.stand == stand), None) if source else None
+    if source is None or found is None:
+        raise KeyError("no such source and stand in boundaries.yaml")
+    sets = [{"set": source.set_id(level), "layer": level.layer, "key_field": level.key_field,
+             "name_field": level.name_field, "key_form": source.key_form, "where": dict(level.where)}
+            for level in source.levels]
+    areas = {level.area_km2 for level in source.levels}
+    if len(areas) != 1:
+        raise KeyError("the levels of the source name different areas")
+    return {"source": found.url, "sha256": found.sha256, "member": found.member, "area_km2": areas.pop(),
+            "sets": sets}, found.host
 
 
 def run_boundary_import(

@@ -108,6 +108,11 @@ class BoundaryStand:
     sha256: str | None
     member: str | None
 
+    @property
+    def host(self) -> str:
+        """The host the file comes from, as ``gateway`` names it."""
+        return host_of(self.url)
+
 
 @dataclass(frozen=True, slots=True)
 class BoundarySource:

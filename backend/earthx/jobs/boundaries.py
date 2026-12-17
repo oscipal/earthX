@@ -14,6 +14,11 @@ place, :data:`~earthx.jobs.display_import.SPACING_S` apart), checks the hash and
 ``boundary-pins.json`` in ``--out`` (never to the output or the log), and the rows say ``pinned``; the hash then goes
 into ``boundaries.yaml``. Without ``--pin`` such a file is skipped and its rows stay ``pending``.
 
+**A trial** (``--trial STAND --out DIR [--source ID]``, the check ``a21-grenzen`` of plan §15) cuts every level of one
+stand of ``boundaries.yaml`` the same way, but **writes nothing** to the database or the object store and needs no
+migration: the turns of the host are kept in this process, the numbers go to ``boundaries.json`` and the hash to
+``boundary-pins.json`` in ``DIR``.
+
 The output and the log name country, level, stand, codes and numbers, never an address, a hash or a key.
 """
 
@@ -37,6 +42,7 @@ import psycopg
 
 from earthx.jobs.config import WorkerConfig
 from earthx.jobs.display_import import SPACING_S, DisplayImporter, Failed, tools_present
+from earthx.jobs.display_trial import LocalTurns
 from earthx.jobs.entry import ChildTarget
 from earthx.jobs.source_hosts import HostTurns, SourceHosts, TurnKeeper
 from earthx.jobs.worker import spawn_context
@@ -45,12 +51,12 @@ from earthx.objectstore.errors import ObjectStoreError
 from earthx.objectstore.reference import delete_boundaries, upload_boundaries
 from earthx.objectstore.results import Store
 
-__all__ = ["PINS_NAME", "BoundaryFile", "build_file", "main", "pending_files"]
+__all__ = ["PINS_NAME", "TRIAL_NAME", "BoundaryFile", "build_file", "main", "pending_files", "trial"]
 
 LOGGER = logging.getLogger("earthx.jobs")
 
-#: The file of the hashes of a ``--pin`` run, in ``--out``.
-PINS_NAME = "boundary-pins.json"
+#: The file of the hashes of a ``--pin`` or ``--trial`` run, and the numbers of a trial, in ``--out``.
+PINS_NAME, TRIAL_NAME = "boundary-pins.json", "boundaries.json"
 #: The names the core uses for its files; `jobs` may not import it here, a test holds them together.
 JOB_NAME, RESULT_NAME, KEYS_NAME = "job.json", "result.json", "keys.json"
 
@@ -195,15 +201,67 @@ def _line(set_id: str, stand: str, numbers: dict[str, Any]) -> str:
             f"{numbers['largest_tile_bytes'] / 1024:.0f} KB, Spitze {numbers['peak_mb']:.0f} MB")
 
 
+def trial(importer: DisplayImporter, root: Path, out: Path, source_id: str, stand: str) -> int:
+    """Cut every level of one stand of ``boundaries.yaml`` without database and store, for Otto's machine (plan §15,
+    ``a21-grenzen``): the numbers go to the output and ``boundaries.json``, the hash to ``boundary-pins.json`` in
+    ``out``. The turns of the host are kept in this process (:class:`~earthx.jobs.display_trial.LocalTurns`)."""
+    # The core only here: the build reads its sets from the table, the trial from the file of the registry.
+    from earthx.processing.boundary_import import registry_job
+
+    try:
+        job, host = registry_job(source_id, stand)
+    except KeyError:
+        print("Quelle oder Stand steht nicht in boundaries.yaml", flush=True)
+        return 2
+    workdir = Path(tempfile.mkdtemp(prefix="file-", dir=root))
+    try:
+        (workdir / JOB_NAME).write_text(json.dumps(job), encoding="utf-8")
+        try:
+            info = importer.child(workdir, lambda: None, LocalTurns(host))  # type: ignore[arg-type]
+        except Failed as failed:
+            print(f"  {source_id[:2].upper()} {stand}: Datei fehlgeschlagen {failed.code} {' '.join(failed.detail)}",
+                  flush=True)
+            return 1
+        result = json.loads((workdir / RESULT_NAME).read_text(encoding="utf-8"))
+    finally:
+        shutil.rmtree(workdir, ignore_errors=True)
+    peak = max(float(result.get("peak_mb") or 0), float(info.get("peak_mb") or 0))
+    sets = {spec["set"]: {**result["sets"].get(spec["set"], {"outcome": "failed", "check_reason": "missing"}),
+                          "peak_mb": peak} for spec in job["sets"]}
+    print(f"Datei: {result['source_bytes'] / 1024**2:.1f} MB", flush=True)
+    for set_id, numbers in sets.items():
+        print(_line(set_id, stand, numbers), flush=True)
+    (out / TRIAL_NAME).write_text(json.dumps({"stand": stand, "source_bytes": result["source_bytes"], "sets": sets},
+                                             indent=2) + "\n", encoding="utf-8")
+    if job["sha256"] is None:
+        pins = [{"source_id": source_id, "stand": stand, "sha256": result["sha256"]}]
+        (out / PINS_NAME).write_text(json.dumps(pins, indent=2) + "\n", encoding="utf-8")
+        print(f"Hash der Datei in {PINS_NAME} geschrieben", flush=True)
+    return 0 if all(numbers["outcome"] == "passed" for numbers in sets.values()) else 1
+
+
 def _parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="python -m earthx.jobs.boundaries", description=__doc__.splitlines()[0])
     parser.add_argument("--pin", action="store_true", help="also build files without a hash in boundaries.yaml")
-    parser.add_argument("--out", type=Path, default=None, help="the folder for boundary-pins.json (with --pin)")
+    parser.add_argument("--out", type=Path, default=None, help="the folder for boundary-pins.json (--pin, --trial)")
     parser.add_argument("--retry-failed", action="store_true", help="build failed rows again, too")
+    parser.add_argument("--trial", metavar="STAND", default=None,
+                        help="cut one stand of boundaries.yaml without database and store (YYYY-MM-DD)")
+    parser.add_argument("--source", default="de-vg250", help="the source of the trial, as in boundaries.yaml")
     args = parser.parse_args(argv)
-    if args.pin and (args.out is None or not args.out.is_dir()):
-        parser.error("--pin needs --out, an existing folder")
+    if (args.pin or args.trial) and (args.out is None or not args.out.is_dir()):
+        parser.error("--pin and --trial need --out, an existing folder")
+    if args.trial and (args.pin or args.retry_failed):
+        parser.error("--trial builds nothing; --pin and --retry-failed belong to the build")
     return args
+
+
+def _importer(root: Path, store: Store | None) -> DisplayImporter:
+    return DisplayImporter(
+        WorkerConfig(workdir=root), store, name="boundaries", context=spawn_context(),  # type: ignore[arg-type]
+        stopping=threading.Event(), connect=lambda: None, database_ok=lambda: None,  # type: ignore[arg-type,return-value]
+        target=ChildTarget("earthx.jobs.boundary_child", "run_child"),
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -212,13 +270,14 @@ def main(argv: list[str] | None = None) -> int:
     if not tools_present():
         print("ogr2ogr oder tippecanoe fehlt: der Bau braucht das Image der Stufe worker", flush=True)
         return 2
-    store = Store.from_environ()
     root = Path(tempfile.mkdtemp(prefix="earthx-boundaries-"))
-    importer = DisplayImporter(
-        WorkerConfig(workdir=root), store, name="boundaries", context=spawn_context(), stopping=threading.Event(),
-        connect=lambda: None, database_ok=lambda: None,  # type: ignore[arg-type,return-value]
-        target=ChildTarget("earthx.jobs.boundary_child", "run_child"),
-    )
+    if args.trial:
+        try:
+            return trial(_importer(root, None), root, args.out, args.source, args.trial)
+        finally:
+            shutil.rmtree(root, ignore_errors=True)
+    store = Store.from_environ()
+    importer = _importer(root, store)
     pins: list[dict[str, str]] = []
     built = failed = skipped = 0
     try:
