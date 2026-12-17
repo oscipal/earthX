@@ -386,12 +386,13 @@ OLD_BLACKLIST = AUTH / "blacklist" / "10k-most-common.txt"
 
 
 def test_the_theme_loads_nothing_from_elsewhere_and_has_no_inline_script() -> None:
+    """The copies of Keycloak's templates (*.ftl, M6-34) are checked by test_deploy_auth_csp.py."""
     files = [p for p in THEME.rglob("*") if p.is_file()]
-    assert sorted(p.relative_to(THEME).as_posix() for p in files) == [
+    assert sorted(p.relative_to(THEME).as_posix() for p in files if p.suffix != ".ftl") == [
         "email/theme.properties", "login/resources/css/earthx.css", "login/resources/img/logo.svg",
-        "login/resources/js/earthx-email-confirm.js", "login/theme.properties",
+        "login/resources/js/earthx-csp.js", "login/resources/js/earthx-email-confirm.js", "login/theme.properties",
     ]
-    for path in files:
+    for path in (p for p in files if p.suffix != ".ftl"):
         text = path.read_text(encoding="utf-8")
         assert not re.search(r"https?://(?!www\.w3\.org/2000/svg)", text), path.name
         assert "<script" not in text and "@import" not in text, path.name
@@ -434,7 +435,6 @@ def test_the_second_email_field_comes_from_a_file_of_the_theme() -> None:
     keycloak.v2's template.ftl loads `scripts` as <script src> from the theme's resources."""
     login = (THEME / "login" / "theme.properties").read_text(encoding="utf-8")
     assert re.findall(r"^scripts=(.*)$", login, re.M) == ["js/earthx-email-confirm.js"]
-    assert not list(THEME.rglob("*.ftl")), "no template of keycloak.v2 overridden"
     assert not list(AUTH.rglob("*.jar")), "no extension of Keycloak"
 
 
