@@ -15,7 +15,7 @@ import re
 from collections.abc import Callable
 from pathlib import Path
 
-from earthx.objectstore.display import put_file
+from earthx.objectstore.display import put_file, read_key_range
 from earthx.objectstore.errors import ResultNotFound
 from earthx.objectstore.results import Store
 
@@ -56,17 +56,7 @@ def upload_boundaries(
 
 def read_boundary_range(store: Store, set_id: str, stand: str, offset: int, length: int) -> bytes:
     """``length`` bytes of ``tiles.pmtiles`` from ``offset``."""
-    if offset < 0 or length <= 0:
-        raise ValueError("a range starts at 0 or later and has at least one byte")
-    stream = store.s3.get_range(boundary_prefix(set_id, stand) + "tiles.pmtiles", offset, offset + length - 1)
-    try:
-        chunks, left = [], length
-        while left > 0 and (chunk := stream.read(min(left, 1024 * 1024))):
-            chunks.append(chunk)
-            left -= len(chunk)
-        return b"".join(chunks)
-    finally:
-        stream.close()
+    return read_key_range(store, boundary_prefix(set_id, stand) + "tiles.pmtiles", offset, length)
 
 
 def delete_boundaries(store: Store, set_id: str, stand: str) -> None:

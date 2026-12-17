@@ -36,6 +36,7 @@ __all__ = [
     "display_lifecycle_ok",
     "extend_artifact",
     "put_file",
+    "read_key_range",
     "read_range",
     "upload_artifact",
 ]
@@ -143,9 +144,14 @@ def read_range(store: Store, dataset_id: str, version: str, name: str, offset: i
     """``length`` bytes from ``offset`` of one file of a version (the read-back of an import, later the tile route)."""
     if name not in DISPLAY_FILES and name not in RASTER_FILES:
         raise ValueError("not a file of the display way")
+    return read_key_range(store, artifact_prefix(dataset_id, version) + name, offset, length)
+
+
+def read_key_range(store: Store, key: str, offset: int, length: int) -> bytes:
+    """``length`` bytes from ``offset`` of the object ``key``, read in pieces of at most 1 MiB."""
     if offset < 0 or length <= 0:
         raise ValueError("a range starts at 0 or later and has at least one byte")
-    stream = store.s3.get_range(artifact_prefix(dataset_id, version) + name, offset, offset + length - 1)
+    stream = store.s3.get_range(key, offset, offset + length - 1)
     try:
         chunks, left = [], length
         while left > 0 and (chunk := stream.read(min(left, 1024 * 1024))):
