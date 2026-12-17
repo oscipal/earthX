@@ -4,6 +4,7 @@
 import { create } from 'zustand';
 
 import {
+  accountBlock,
   checkPasskeys,
   passkeyIdOf,
   readAccount,
@@ -12,6 +13,7 @@ import {
   signInHref,
   takeReturnReason,
   withReturn,
+  type AccountAction,
   type AccountProfile,
   type AccountState,
   type ReturnReason,
@@ -181,3 +183,8 @@ export const useAccountStore = create<AccountStore>()((set, get) => ({
 }));
 
 onSessionEnded(() => useAccountStore.getState().sessionLost());
+
+// Why an action waits for the account (plan §2.4), for the tooltip of its button; `null` without accounts.
+export function useAccountBlock(action: AccountAction): string | null {
+  return useAccountStore((s) => accountBlock(s.state, s.profile, action));
+}
