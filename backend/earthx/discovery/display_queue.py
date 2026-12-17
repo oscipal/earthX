@@ -2,32 +2,38 @@
 (adr/0039 §8.3, §8.5; A2 plan §4).
 
 Derived, no second list: a published entry with a resource a display profile recognises, a licence whose class allows
-that kind (``catalog.display``), and no display block yet. It leaves the queue where its resource is only ``http``,
-names a user, password or key, or lies behind an account; its format needs a proprietary SDK; a line of
-``blocked.yaml`` names it, its publisher, its source or the host of the resource; Otto holds it or sends it
-``way: listed``; or its last note or failure is younger than ``retry_days``, or came ``max_attempts`` times (then only
-``pin`` brings it back: abort rule 17 wants a new version, which only a probe could tell). A profile without a probe
+that kind (``catalog.display``), and no display block of that art yet (A23: an entry has a block and a check for each
+art, ``map``, ``vector`` and ``raster``; a map image does not keep the vector of the same entry out). A run takes one
+block of an entry: of several arts that could go, the one checked longest ago; the others wait for the next run,
+without a note. It leaves the queue where its resource is only ``http``, names a user, password or key, or lies behind
+an account; its format needs a proprietary SDK; a line of ``blocked.yaml`` names it, its publisher, its source or the
+host of the resource; Otto holds it or sends it ``way: listed``; or its last note or failure is younger than
+``retry_days``, or came ``max_attempts`` times (then only ``pin`` brings it back: abort rule 17 wants a new version,
+which only a probe could tell).
+A profile without a probe
 recognises and counts only (abort rule 16); an entry of several raster files of one profile stops as ``many_files``
 (A14 F5).
 
-Order: ``pin``, then the cost of the form (map image, vector file, raster, vector service), the categories in turn, the
-oldest approval first; per profile at most its amount per run, and per host at most what its spacing fits into the
+Order: ``pin``, then the cost of the form (map image, vector file, raster, vector service), the categories in turn,
+the oldest approval first; per profile at most its amount per run, and per host at most what its spacing fits into the
 budget of a run, at most ``max_per_host`` (A3 F10). Hosts that share an address share that amount too, handed out to
-its hosts in turn (Takt je Adresse §3.6). What is left waits for the next run, without a note. Entries with a block are not here: the step checks
-those again by rotation. Only codes and numbers leave this module; never an address or a title.
+its hosts in turn (Takt je Adresse §3.6). What is left waits for the next run, without a note. Entries with a block
+are not here: the step checks those again by rotation. Only codes and numbers leave this module; never an address or a
+title.
 """
 
 from __future__ import annotations
 
 from collections import Counter, defaultdict, deque
 from collections.abc import Collection, Hashable, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta
+from dataclasses import dataclass, field, replace
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 import psycopg
 
 from earthx.catalog.display import DisplayKind, DisplayRules
+from earthx.catalog.display_checks import keys_are_wide
 from earthx.catalog.display_profiles import DisplayProfile, format_token, recognise
 from earthx.catalog.display_store import grant_of_ref
 from earthx.catalog.display_tiles import Bounds
@@ -54,11 +60,29 @@ def host_cap(rules: DisplayRules, interval_s: float | None = None, requests: int
     return max(1, min(rules.max_per_host, int(rules.budget_minutes * 60 / (requests * spacing))))
 
 
-def queue_hosts(rows: Iterable[ListedRow], blocked_hosts: Collection[str] = ()) -> frozenset[str]:
-    """The hosts of the resources of the entries that have no block yet, but not those ``blocked.yaml`` names: the hosts
-    a run may plan by address before it knows which entries it takes (a superset, resolved once per run)."""
-    found = {_host(r.get("href")) for row in rows if not row.has_block for r in row.resources}
+def queue_hosts(
+    rows: Iterable[ListedRow], blocked_hosts: Collection[str] = (), profiles: Mapping[str, DisplayProfile] | None = None
+) -> frozenset[str]:
+    """The hosts of the resources that have no block of their art yet, but not those ``blocked.yaml`` names: the hosts
+    a run may plan by address before it knows which entries it takes (a superset, resolved once per run). Without
+    ``profiles`` the art of a resource is not known, and an entry counts when it has no block at all."""
+    found = {
+        _host(r.get("href")) for row in rows for r in row.resources
+        if (not row.has_block if profiles is None or row.arts is None
+            else (p := recognise(r, profiles)) is not None and not row.has_block_of(p.kind.art))
+    }
     return frozenset(host for host in found if host is not None and host not in blocked_hosts)
+
+
+@dataclass(frozen=True, slots=True)
+class ArtState:
+    """The last check and the block of one art of an entry (A23)."""
+
+    outcome: str | None = None
+    reason: str | None = None
+    attempts: int = 0
+    checked_at: datetime | None = None
+    has_block: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -83,6 +107,13 @@ class ListedRow:
     #: The entry's own extent and its basis, for abort rule 14 after the probe (``catalog.display_tiles.extent_mismatch``).
     footprint: Bounds | None = None
     extent_basis: str | None = None
+    #: The last check and the block of each art the entry has either of (A23); the five fields above are then those of
+    #: the art a candidate is made for. ``None``: they are those of the entry, whatever its resources are.
+    arts: Mapping[str, ArtState] | None = None
+
+    def has_block_of(self, art: str | None) -> bool:
+        """Whether the entry has a block of ``art`` (any block where the row carries no state per art)."""
+        return self.has_block if self.arts is None or art is None else art in self.arts and self.arts[art].has_block
 
 
 @dataclass(frozen=True, slots=True)
@@ -102,7 +133,7 @@ class DisplayQueue:
     #: Could go, but its profile has reached its amount for this run.
     later: list[DisplayCandidate] = field(default_factory=list)
     stopped: list[DisplayCandidate] = field(default_factory=list)
-    #: Entries with a recognised form that already have a block (checked by rotation).
+    #: Blocks (one per entry and art) of a recognised form that already exist (checked by rotation).
     with_block: int = 0
 
     def numbers(self) -> dict[str, Any]:
@@ -122,33 +153,55 @@ class DisplayQueue:
 
 _ROWS = """
     SELECT e.dataset_id, e.source_id, e.source_key, e.category, e.publisher, e.license_ref, e.account, e.approved_on,
-           e.content -> 'earthx:distributions', c.outcome, c.attempts, c.checked_at, d.dataset_id IS NOT NULL,
-           ST_XMin(e.footprint), ST_YMin(e.footprint), ST_XMax(e.footprint), ST_YMax(e.footprint), e.extent_basis, c.reason
+           e.content -> 'earthx:distributions', ST_XMin(e.footprint), ST_YMin(e.footprint), ST_XMax(e.footprint),
+           ST_YMax(e.footprint), e.extent_basis
     FROM public.earthx_listed_entry e
-    LEFT JOIN public.earthx_display_check c ON c.dataset_id = e.dataset_id
-    LEFT JOIN public.earthx_listed_display d ON d.dataset_id = e.dataset_id
     WHERE e.state = 'published' AND jsonb_typeof(e.content -> 'earthx:distributions') = 'array'
       AND jsonb_array_length(e.content -> 'earthx:distributions') > 0
     ORDER BY e.dataset_id
 """
 
+#: The check and the block of each art, of the entries that have either (migration ``057``).
+_ARTS = """
+    SELECT coalesce(c.dataset_id, d.dataset_id), coalesce(c.art, d.art), c.outcome, c.reason, c.attempts, c.checked_at,
+           d.dataset_id IS NOT NULL
+    FROM public.earthx_display_check c
+    FULL JOIN public.earthx_listed_display d ON d.dataset_id = c.dataset_id AND d.art = c.art
+"""
+
 
 def read_rows(conn: psycopg.Connection) -> list[ListedRow]:
-    """Every published entry with at least one resource, with its last display check and whether it has a block."""
+    """Every published entry with at least one resource, with the last display check and the block of each art. While
+    the old keys stand (:func:`~earthx.catalog.display_checks.keys_are_wide`, before migration ``A23b``) an entry holds one
+    block and one check; the row then carries them as before A23 (``arts`` is ``None``), so the queue never plans a
+    second block the database would refuse."""
+    wide = keys_are_wide(conn)
     with conn.cursor() as cur:
+        cur.execute(_ARTS)
+        states: dict[str, dict[str, ArtState]] = defaultdict(dict)
+        for dataset_id, art, outcome, reason, attempts, checked_at, has_block in cur.fetchall():
+            states[dataset_id][art] = ArtState(outcome, reason, attempts or 0, checked_at, has_block)
         cur.execute(_ROWS)
         rows = cur.fetchall()
-    return [
-        ListedRow(
+    listed = []
+    for row in rows:
+        own = states.get(row[0], {})
+        listed.append(ListedRow(
             dataset_id=row[0], source_id=row[1], source_key=row[2], category=row[3], publisher=row[4],
             license_ref=row[5], account=row[6], approved_on=row[7],
             resources=tuple(r for r in row[8] if isinstance(r, Mapping)),
-            outcome=row[9], attempts=row[10] or 0, checked_at=row[11], has_block=row[12],
-            footprint=None if None in row[13:17] else (row[13], row[14], row[15], row[16]), extent_basis=row[17],
-            reason=row[18],
-        )
-        for row in rows
-    ]
+            has_block=any(state.has_block for state in own.values()),
+            footprint=None if None in row[9:13] else (row[9], row[10], row[11], row[12]), extent_basis=row[13],
+            arts=own if wide else None,
+            **({} if wide or not own else _one_state(own)),
+        ))
+    return listed
+
+
+def _one_state(own: Mapping[str, ArtState]) -> dict[str, Any]:
+    """The check of an entry as before A23: the one that was written last."""
+    last = max(own.values(), key=lambda state: state.checked_at or datetime.min.replace(tzinfo=UTC))
+    return {"outcome": last.outcome, "reason": last.reason, "attempts": last.attempts, "checked_at": last.checked_at}
 
 
 def _class(license_ref: str | None, terms: Mapping[str, LicenceTerm]) -> str:
@@ -276,6 +329,19 @@ def _decide(
     return DisplayCandidate(row, profile, licence_class, resource=resource)
 
 
+def _by_art(
+    row: ListedRow, found: list[tuple[DisplayProfile, Mapping[str, Any]]]
+) -> list[tuple[str | None, list[tuple[DisplayProfile, Mapping[str, Any]]]]]:
+    """The recognised resources of an entry by the art of their profile; all of them under ``None`` for a row that
+    carries no state per art."""
+    if row.arts is None:
+        return [(None, found)]
+    groups: dict[str, list[tuple[DisplayProfile, Mapping[str, Any]]]] = defaultdict(list)
+    for pair in found:
+        groups[pair[0].kind.art].append(pair)
+    return sorted(groups.items())
+
+
 def _in_turn(candidates: Sequence[DisplayCandidate]) -> list[DisplayCandidate]:
     """Per cost, the categories in turn (the one with the oldest approval first), the oldest approval first in each."""
     ordered: list[DisplayCandidate] = []
@@ -344,12 +410,27 @@ def build_display_queue(
         found = [(p, r) for r in row.resources if (p := recognise(r, profiles)) is not None]
         if not found:
             continue
-        if row.has_block:
-            queue.with_block += 1
-            continue
-        candidate = _decide(row, found, terms=terms, rules=rules, blocked=blocked, steering=steering,
-                            probes=probes, now=now, robots_known=robots_known)
-        (queue.stopped if candidate.stop else ready).append(candidate)
+        candidates: list[DisplayCandidate] = []
+        for art, group in _by_art(row, found):
+            if row.has_block_of(art):
+                queue.with_block += 1
+                continue
+            state = ArtState() if row.arts is None or art is None else row.arts.get(art, ArtState())
+            candidates.append(_decide(
+                row if row.arts is None else replace(
+                    row, outcome=state.outcome, reason=state.reason, attempts=state.attempts,
+                    checked_at=state.checked_at),
+                group, terms=terms, rules=rules, blocked=blocked, steering=steering, probes=probes, now=now,
+                robots_known=robots_known))
+        queue.stopped.extend(c for c in candidates if c.stop)
+        # A run takes one block of an entry (A23): the art checked longest ago (never checked first, then the cheaper
+        # profile), so a source that never answers does not keep the other art of its entry out; the others come at
+        # the next run.
+        could = sorted((c for c in candidates if not c.stop),
+                       key=lambda c: (c.row.checked_at or datetime.min.replace(tzinfo=UTC), c.profile.cost,
+                                      c.profile.name))
+        ready.extend(could[:1])
+        queue.later.extend(could[1:])
     by_id = {c.row.dataset_id: c for c in ready}
     first = [by_id.pop(i) for i in steering.pin if i in by_id]
     taken: Counter[str] = Counter()

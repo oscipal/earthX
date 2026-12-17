@@ -24,6 +24,8 @@ __all__ = [
     "DisplayKind",
     "DisplayRules",
     "DisplayTier",
+    "ARTS",
+    "art_of_profile",
     "display_grant",
     "read_display_rules",
     "wms_shown",
@@ -48,6 +50,22 @@ class DisplayKind(Enum):
     def is_map_image(self) -> bool:
         """An image of the source, passed on unchanged."""
         return self.value.startswith("map_")
+
+    @property
+    def art(self) -> str:
+        """The art of the block (A23): an entry has one block per art, ``map`` for every way to an image."""
+        return self.value.split("_", 1)[0]
+
+
+#: The arts of a block (migration ``057``). A table (A21) comes as a fourth.
+ARTS = ("map", "vector", "raster")
+
+
+def art_of_profile(profile: str) -> str:
+    """The art a display profile makes blocks of: the first part of its name (``vector-file`` → ``vector``), which the
+    files under ``backend/catalog/profiles/display/`` all follow; any other name is a map image."""
+    art = profile.split("-", 1)[0]
+    return art if art in ARTS else "map"
 
 
 class DisplayTier(Enum):

@@ -17,7 +17,7 @@ from earthx.catalog.display_profiles import read_display_profiles
 from earthx.catalog.licences import LicenceTerm
 from earthx.catalog.listed import BlockReason, BlockRule, BlockScope
 from earthx.catalog.registry import LicenseInfo, LicenseTier
-from earthx.discovery.display_queue import ListedRow, build_display_queue, host_cap
+from earthx.discovery.display_queue import ArtState, ListedRow, build_display_queue, host_cap, queue_hosts
 from earthx.discovery.steering import Hold, Steering
 
 NOW = datetime(2026, 11, 29, 12, tzinfo=UTC)
@@ -284,3 +284,79 @@ def test_a_cube_only_counts_until_its_probe_comes() -> None:
                    probes=frozenset(PROBES))
     assert _stops(queue) == {"src.nc": "display_probe"}
     assert queue.numbers()["recognised"] == [["raster-cube", "K1", 1]]
+
+
+# --- One block per art (A23, migration 057) ---------------------------------------------------------------------------
+
+
+def _arts(row: ListedRow, **states: ArtState) -> ListedRow:
+    return replace(row, arts=states, has_block=any(state.has_block for state in states.values()))
+
+
+def test_a_map_block_does_not_keep_the_vector_of_its_entry_out() -> None:
+    row = _arts(_row("src.a", WMS, SHP), map=ArtState("passed", "ok", 1, NOW, has_block=True))
+    queue = _queue([row])
+    assert [(c.row.dataset_id, c.profile.name) for c in queue.due] == [("src.a", "vector-file")]
+    assert queue.numbers()["with_block"] == 1 and not queue.stopped
+
+
+def test_an_entry_with_a_block_of_every_art_it_has_is_not_in_the_queue() -> None:
+    row = _arts(_row("src.a", WMS, SHP), map=ArtState(has_block=True), vector=ArtState(has_block=True))
+    queue = _queue([row])
+    assert not queue.due and not queue.later and not queue.stopped and queue.numbers()["with_block"] == 2
+
+
+def test_a_run_takes_one_block_of_an_entry_the_cheapest_and_the_other_waits() -> None:
+    queue = _queue([_arts(_row("src.a", SHP, WMS))])
+    assert [c.profile.name for c in queue.due] == ["map-wms"]
+    assert [c.profile.name for c in queue.later] == ["vector-file"]
+    assert queue.numbers()["later"] == {"vector-file": 1}
+
+
+def test_a_run_takes_the_art_checked_longest_ago_so_a_source_that_never_answers_does_not_starve_the_other() -> None:
+    """The map image is the cheaper form, but its host was asked yesterday and did not answer (``unchecked``)."""
+    silent = ArtState("unchecked", "host_resting", 0, NOW - timedelta(days=1))
+    queue = _queue([_arts(_row("src.a", WMS, SHP), map=silent)])
+    assert [c.profile.name for c in queue.due] == ["vector-file"]
+    assert [c.profile.name for c in queue.later] == ["map-wms"]
+    older = ArtState("unchecked", "host_resting", 0, NOW - timedelta(days=3))
+    queue = _queue([_arts(_row("src.a", WMS, SHP), map=silent, vector=older)])
+    assert [c.profile.name for c in queue.due] == ["vector-file"]
+
+
+def test_the_note_of_one_art_waits_for_its_days_and_leaves_the_other_art_alone() -> None:
+    note = ArtState("noted", "no_3857", 1, NOW - timedelta(days=1))
+    queue = _queue([_arts(_row("src.a", WMS, SHP), map=note)])
+    assert [c.profile.name for c in queue.due] == ["vector-file"]
+    assert _stops(queue) == {"src.a": "waiting"} and queue.stopped[0].profile.name == "map-wms"
+
+
+def test_the_attempts_of_one_art_never_count_for_the_other() -> None:
+    spent = ArtState("failed", "http_404", RULES.max_attempts, NOW - timedelta(days=30))
+    queue = _queue([_arts(_row("src.a", SHP, WMS), vector=spent)])
+    assert [c.profile.name for c in queue.due] == ["map-wms"]
+    assert _stops(queue) == {"src.a": "attempts"}
+
+
+def test_a_pin_brings_back_one_art_without_the_others_note() -> None:
+    spent = ArtState("failed", "http_404", RULES.max_attempts, NOW - timedelta(days=30))
+    queue = _queue([_arts(_row("src.a", SHP, WMS), vector=spent)], steering=Steering(pin=("src.a",)))
+    assert [c.profile.name for c in queue.due] == ["map-wms"] and not queue.stopped
+    assert [c.profile.name for c in queue.later] == ["vector-file"]
+
+
+def test_a_map_service_is_not_asked_while_it_is_off_but_its_vector_goes() -> None:
+    quiet = {name: p for name, p in PROFILES.items() if name != "map-wms"}
+    queue = build_display_queue([_arts(_row("src.a", WMS, SHP), map=ArtState(has_block=True))], profiles=quiet,
+                                terms=TERMS, rules=RULES, blocked=(), steering=NO_STEERING, probes=frozenset(quiet),
+                                now=NOW)
+    assert [c.profile.name for c in queue.due] == ["vector-file"]
+
+
+def test_the_hosts_to_plan_are_those_of_a_resource_without_a_block_of_its_art() -> None:
+    row = _arts(_row("src.a", WMS, SHP), map=ArtState(has_block=True))
+    assert queue_hosts([row], profiles=PROFILES) == {"files.example.org"}
+    both = _arts(_row("src.b", WMS, SHP), map=ArtState(has_block=True), vector=ArtState(has_block=True))
+    assert queue_hosts([both], profiles=PROFILES) == frozenset()
+    assert queue_hosts([both]) == frozenset()  # without profiles an entry with any block is left out, as before
+    assert queue_hosts([_row("src.c", WMS)]) == {"maps.example.org"}

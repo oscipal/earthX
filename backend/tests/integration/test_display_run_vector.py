@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from pathlib import Path
 from types import MappingProxyType
@@ -26,7 +26,9 @@ from earthx.catalog.registry import LicenseInfo, LicenseTier
 from earthx.discovery.display_run import run_display, run_numbers, summary_text
 from earthx.discovery.steering import Steering
 from earthx.gateway import GatewayResponse, UpstreamError
+from tests.integration.display_rows import block as wms_block
 from tests.integration.listed_rows import insert_row
+from tests.integration.wide_keys import widen
 
 RULES = DisplayRules(paid_offer=False)
 DAY = date(2026, 12, 1)
@@ -332,3 +334,55 @@ def test_a_waiting_import_is_not_asked_again(conn: psycopg.Connection, tmp_path:
     _run(conn, tmp_path, files)
     assert len(files.asked) == asked, "no HEAD while the import of the block's version waits"
     assert _check(conn, "roads") == ("unchecked", "import_pending")
+
+
+def _blocks(conn: psycopg.Connection, dataset_id: str) -> dict[str, tuple[str, str | None, bool]]:
+    rows = conn.execute("SELECT art, state, version, approved_on IS NOT NULL FROM public.earthx_listed_display"
+                        " WHERE dataset_id = %s", (dataset_id,)).fetchall()
+    return {art: (state, version, approved) for art, state, version, approved in rows}
+
+
+def test_an_entry_with_a_map_block_gets_its_vector_as_a_second_block_and_the_map_block_stays(
+    conn: psycopg.Connection, tmp_path: Path
+) -> None:
+    """A23 (Otto, 17.12.2026, A4b F12 = 2): the image of an entry does not keep its vector out. While ``show_wms`` is
+    off the WMS block is not asked, not checked and not changed. On the keys of migration A23b."""
+    widen(conn)
+    _entry(conn, "roads")
+    wms_block(conn, "roads", kind="map_wms")
+    before = _blocks(conn, "roads")["map"]
+    quiet = replace(RULES, show_wms=False)
+    files = _Files()
+
+    def run():
+        return run_display(conn, rules=quiet, profiles=PROFILES, terms=TERMS, blocked=(), steering=Steering(), hosts={},
+                           approvals=tmp_path, day=DAY, dry_run=False, open_gateway=_open(files))
+
+    first = run()
+    assert first.imports["requested"] == 1 and first.blocks_made["vector-file"] == 1
+    blocks = _blocks(conn, "roads")
+    assert set(blocks) == {"map", "vector"} and blocks["map"] == before and blocks["vector"][0] == "display_review"
+    assert conn.execute("SELECT art, outcome, reason FROM public.earthx_display_check").fetchall() == [
+        ("vector", "unchecked", "import_pending")]
+    assert {host for _, host in files.asked} == {"data.example.org"}, "the WMS host was not asked"
+
+    _worker_done(conn, "roads")
+    second = run()
+    assert second.decision == "pending" and second.imports["taken"] == 1
+    assert conn.execute("SELECT art, outcome FROM public.earthx_display_check").fetchall() == [("vector", "passed")]
+    assert _blocks(conn, "roads")["map"] == before, "the WMS block is as it was"
+    assert [(row["dataset_id"], row["profile"]) for row in second.sample] == [("roads", "vector-file")]
+
+
+def test_while_the_old_keys_stand_a_map_block_still_holds_its_entry_and_the_run_asks_for_no_vector(
+    conn: psycopg.Connection, tmp_path: Path
+) -> None:
+    """Before migration A23b the database refuses a second block: the run does not plan one (A23 F4)."""
+    _entry(conn, "roads")
+    wms_block(conn, "roads", kind="map_wms")
+    files = _Files()
+    result = run_display(conn, rules=replace(RULES, show_wms=False), profiles=PROFILES, terms=TERMS, blocked=(),
+                         steering=Steering(), hosts={}, approvals=tmp_path, day=DAY, dry_run=False,
+                         open_gateway=_open(files))
+    assert result.imports["requested"] == 0 and not files.asked
+    assert set(_blocks(conn, "roads")) == {"map"}

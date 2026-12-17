@@ -13,12 +13,13 @@ from dataclasses import dataclass
 
 import psycopg
 
-from earthx.catalog.display import DisplayGrant, DisplayRules, display_grant
+from earthx.catalog.display import DisplayGrant, DisplayKind, DisplayRules, display_grant
 from earthx.catalog.display_tiles import MISMATCH_FACTOR
 from earthx.catalog.licences import LicenceTerm
 
 __all__ = [
     "LISTED_DISPLAY",
+    "PREFERENCE",
     "DisplayChanges",
     "SearchAreas",
     "apply_display_licences",
@@ -29,7 +30,9 @@ __all__ = [
 
 #: ``earthx:display`` of a listed entry, as a fragment of a query over ``earthx_listed_entry e``: what a map needs to
 #: name and place the layer, only for a visible block. The address, the layer and the files stay with the server (B8).
-#: ``{wms}`` is empty, or leaves out the WMS block while ``show_wms`` is off (A20).
+#: ``{wms}`` is empty, or leaves out the WMS block while ``show_wms`` is off (A20). An entry with visible blocks of more
+#: than one art names one (A23): ``{wanted}`` puts the kinds a search asked for first, then the data before the image
+#: (:data:`PREFERENCE`).
 _LISTED_DISPLAY = """
     coalesce((SELECT jsonb_build_object('earthx:display', jsonb_strip_nulls(jsonb_build_object(
                   'kind', d.kind,
@@ -43,17 +46,32 @@ _LISTED_DISPLAY = """
                   'min_zoom', d.min_zoom,
                   'max_zoom', d.max_zoom)))
               FROM public.earthx_listed_display d
-              WHERE d.dataset_id = e.dataset_id AND d.state = 'display_visible'{wms}), jsonb_build_object())
+              WHERE d.dataset_id = e.dataset_id AND d.state = 'display_visible'{wms}{servable}
+              ORDER BY {wanted}array_position(ARRAY[{preference}]::text[], d.kind) LIMIT 1), jsonb_build_object())
 """
 
-#: The fragment with every kind of block.
-LISTED_DISPLAY = _LISTED_DISPLAY.format(wms="")
+#: Which block ``earthx:display`` names where an entry has visible blocks of several arts and no search names a kind: the
+#: data before the image (adr/0039 §3, §19).
+PREFERENCE = tuple(kind.value for kind in (DisplayKind.VECTOR, DisplayKind.RASTER, DisplayKind.MAP_WMS,
+                                           DisplayKind.MAP_WMTS, DisplayKind.MAP_OGCAPI))
 
 
-def listed_display(*, wms: bool) -> str:
-    """:data:`LISTED_DISPLAY`, without the block of a WMS where ``wms`` is false (``show_wms`` of ``display_rules.yaml``,
-    A20): the entry stays as it was before A1."""
-    return _LISTED_DISPLAY.format(wms="" if wms else " AND d.kind <> 'map_wms'")
+def listed_display(*, wms: bool, wanted: bool = False, servable: str | None = None) -> str:
+    """The fragment ``earthx:display`` of a listed entry, without the block of a WMS where ``wms`` is false
+    (``show_wms`` of ``display_rules.yaml``, A20): the entry stays as it was before A1. With ``wanted`` it names the
+    parameter ``kinds``, the kinds of block a search asked for, which come first (A23). ``servable`` is the condition of
+    :func:`~earthx.catalog.display_checks.servable_sql` (aliases ``d`` and ``e``, its parameters in the statement): the
+    document then names a block a tile can be asked for, never one on a blocked host."""
+    return _LISTED_DISPLAY.format(
+        wms="" if wms else " AND d.kind <> 'map_wms'",
+        servable="" if servable is None else f" AND ({servable})",
+        wanted="(d.kind = ANY(%(kinds)s::text[])) DESC, " if wanted else "",
+        preference=", ".join(f"'{kind}'" for kind in PREFERENCE),
+    )
+
+
+#: ``earthx:display`` with every kind of block, in the order of :data:`PREFERENCE`.
+LISTED_DISPLAY = listed_display(wms=True)
 
 #: Hidden by the licence alone: the reasons this step sets and takes back. Any other reason stays until A2 lifts it.
 _LICENCE_REASONS = ("licence", "licence_switch")
@@ -75,7 +93,7 @@ _APPLY = """
     WITH g AS (SELECT * FROM unnest(%(refs)s::text[], %(tiers)s::text[], %(reasons)s::text[])
                AS g(license_ref, tier, reason)),
     n AS (
-        SELECT d.dataset_id, d.state, d.hidden_reason,
+        SELECT d.dataset_id, d.art, d.state, d.hidden_reason,
                CASE WHEN g.tier = 'display' OR (g.tier = 'display_unmodified' AND d.kind LIKE 'map\\_%%')
                     THEN g.tier END AS tier,
                coalesce(CASE WHEN g.tier IS NOT NULL THEN NULL ELSE g.reason END, 'licence') AS reason,
@@ -85,7 +103,7 @@ _APPLY = """
         LEFT JOIN g ON g.license_ref = e.license_ref
     ),
     t AS (
-        SELECT dataset_id, tier,
+        SELECT dataset_id, art, tier,
                CASE WHEN tier IS NULL THEN 'display_hidden'
                     WHEN state = 'display_hidden' AND hidden_reason IN ('licence', 'licence_switch')
                     THEN CASE WHEN approved_on IS NULL THEN 'display_review' ELSE 'display_visible' END
@@ -100,7 +118,7 @@ _APPLY = """
     UPDATE public.earthx_listed_display d
     SET tier = t.tier, state = t.state, hidden_reason = t.hidden_reason
     FROM t
-    WHERE d.dataset_id = t.dataset_id
+    WHERE d.dataset_id = t.dataset_id AND d.art = t.art
       AND (d.tier, d.state, d.hidden_reason) IS DISTINCT FROM (t.tier, t.state, t.hidden_reason)
     RETURNING t.state, t.hidden_reason
 """
@@ -126,7 +144,7 @@ _SEARCH_AREA = """
         FROM public.earthx_region
     ),
     codes AS (
-        SELECT e.dataset_id, c.code
+        SELECT DISTINCT e.dataset_id, c.code
         FROM public.earthx_listed_display d
         JOIN public.earthx_listed_entry e USING (dataset_id)
         LEFT JOIN src ON src.source_id = e.source_id
@@ -140,13 +158,13 @@ _SEARCH_AREA = """
         FROM codes JOIN reg USING (code) GROUP BY codes.dataset_id
     ),
     base AS (
-        SELECT d.dataset_id, e.footprint IS NOT NULL AS own, coalesce(e.footprint, d.bounds) AS g, r.outline
+        SELECT d.dataset_id, d.art, e.footprint IS NOT NULL AS own, coalesce(e.footprint, d.bounds) AS g, r.outline
         FROM public.earthx_listed_display d
         JOIN public.earthx_listed_entry e USING (dataset_id)
         LEFT JOIN region r USING (dataset_id)
     ),
     cut AS (
-        SELECT dataset_id,
+        SELECT dataset_id, art,
                CASE WHEN g IS NULL OR outline IS NULL THEN 'base'
                     WHEN NOT own AND (NOT ST_Intersects(g, outline)
                                       OR {box_area_g} > %(factor)s::float8 * {box_area_outline}) THEN 'region'
@@ -156,8 +174,8 @@ _SEARCH_AREA = """
         FROM base
     ),
     n AS (
-        SELECT dataset_id, area, CASE WHEN how = 'region' THEN 'region_only' END AS note
-        FROM (SELECT dataset_id, how,
+        SELECT dataset_id, art, area, CASE WHEN how = 'region' THEN 'region_only' END AS note
+        FROM (SELECT dataset_id, art, how,
                      CASE how WHEN 'base' THEN g
                               WHEN 'region' THEN outline
                               ELSE ST_Intersection(g, outline) END AS area
@@ -169,7 +187,7 @@ _SEARCH_AREA = """
             ST_XMin(n.area), ST_YMin(n.area), ST_XMax(n.area), ST_YMax(n.area), 4326) END,
         search_note = n.note
     FROM n
-    WHERE d.dataset_id = n.dataset_id
+    WHERE d.dataset_id = n.dataset_id AND d.art = n.art
       AND (d.search_area IS DISTINCT FROM n.area OR d.search_note IS DISTINCT FROM n.note
            OR d.search_extent IS DISTINCT FROM CASE WHEN n.area IS NOT NULL THEN ST_MakeEnvelope(
                ST_XMin(n.area), ST_YMin(n.area), ST_XMax(n.area), ST_YMax(n.area), 4326) END)

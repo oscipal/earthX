@@ -86,7 +86,7 @@ class VectorTiles:
 
     async def block(self, dataset_id: str) -> BlockAddress | Literal["gone"] | None:
         async with self.pool.connection() as conn:  # type: ignore[attr-defined]
-            return await servable_block(conn, dataset_id, self.terms, self.rules, self.blocked_hosts)
+            return await servable_block(conn, dataset_id, "vector", self.terms, self.rules, self.blocked_hosts)
 
     def archive(self, dataset_id: str, version: str) -> _Archive:
         """The reader of one version, the least recently used one dropped beyond ``cache_size``. Only the event loop

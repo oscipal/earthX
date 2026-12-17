@@ -190,6 +190,14 @@ Postgres; Kacheln und `keys.json` liegen im Objektspeicher unter `reference/boun
 §2.7, `adr/0043` T4): je Konto die zuletzt angenommene Fassung und ihr Zeitpunkt, dazu das Ereignis `terms_accepted` im
 Audit-Log. Geschrieben nur, solange `EARTHX_TERMS_VERSION` eine Fassung nennt.
 
+`057_display_block_per_art.sql` — die Art eines Anzeige-Blocks und seiner Prüfung (A23, `adr/0039` §19,
+`docs/plans/anzeige/a23-block-je-art.md`): die erzeugte Spalte `art` (`map`, `vector`, `raster`, später `table`, aus
+`kind`) in `earthx_listed_display`, die Spalte `art` in `earthx_display_check` (für Altzeilen aus dem Block, sonst aus
+dem Profil) und je ein eindeutiger Schlüssel `(dataset_id, art)` **neben** dem alten Schlüssel `dataset_id`; ein Trigger
+füllt `art` einer Prüfung aus dem Profil, wo ein altes Image sie nicht schreibt. Nur additiv (Otto, 17.12.2026, F4 = 1):
+alte Images laufen weiter, der Rückweg verliert nichts. Zwei Blöcke je Eintrag gibt es erst nach der Migration A23b (eigener
+PR, nimmt die alten Schlüssel weg, erst wenn alle Images neu gebaut sind).
+
 Die Buchführungstabelle `earthx_migrations` gehört nicht hierher, sondern dem Läufer
 (`earthx/catalog/schema.py`) und wird von ihm angelegt. Sonst müsste jedes
 Migrationsverzeichnis sie erneut mitbringen.

@@ -1,7 +1,8 @@
 """The display check in Postgres: results, guard, recheck, stack, approval, change, and what may be served (migration
 ``043``; adr/0039 §8.4, §8.6; A2 plan §6).
 
-- :func:`record_checks` keeps the latest result per entry; :func:`guard_checks` guards every result of a host or a
+- :func:`record_checks` keeps the latest result per entry and art of block (migration ``057``: an entry has a block and
+  a result for each of ``map``, ``vector`` and ``raster``); :func:`guard_checks` guards every result of a host or a
   profile that failed for a large share in this run (rule 2): such a result approves nothing and hides nothing.
 - :func:`apply_rechecks` hides a visible block that failed its recheck (``check_failed``) and brings one back that
   passes again, directly in Postgres like the link check.
@@ -19,14 +20,14 @@ Nothing here fetches. Only codes and numbers are stored, never a tile or the con
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any, Literal
 
 import psycopg
 
-from earthx.catalog.display import DisplayKind, DisplayRules, DisplayTier
+from earthx.catalog.display import DisplayKind, DisplayRules, DisplayTier, art_of_profile
 from earthx.catalog.display_approvals import DisplayApproval, stack_fingerprint
 from earthx.catalog.display_imports import CONFIRM_AFTER_DAYS, artifact_of
 from earthx.catalog.display_store import grant_of_ref
@@ -58,6 +59,7 @@ __all__ = [
     "servable_block",
     "servable_blocks",
     "servable_hosts",
+    "keys_are_wide",
     "servable_sql",
     "stack_rows",
     "used_stems",
@@ -83,22 +85,13 @@ class CheckResult:
     margin: float | None = None
 
 
-def record_checks(conn: psycopg.Connection, results: Iterable[CheckResult], checked_at: datetime) -> int:
-    """Keep the latest result per entry. ``attempts`` counts notes and failures of the same version (abort rule 17); a
-    version that changes starts again, and so does a pass. The stack stays while the version does, and with it the
-    licence and publisher the entry had when it went into the stack (:func:`assign_batch`); before that, those of
-    now."""
-    rows = [(r.dataset_id, r.profile, r.host, r.version, r.outcome, r.reason, r.margin, checked_at, r.dataset_id)
-            for r in results]
-    with conn.cursor() as cur:
-        cur.executemany(
-            """
+_RECORD = """
             INSERT INTO public.earthx_display_check AS c
-                (dataset_id, profile, host, version, outcome, reason, margin, checked_at, license_ref, publisher)
-            SELECT %s, %s, %s, %s, %s, %s, %s, %s, e.license_ref, e.publisher
+                (dataset_id, art, profile, host, version, outcome, reason, margin, checked_at, license_ref, publisher)
+            SELECT %s, %s, %s, %s, %s, %s, %s, %s, %s, e.license_ref, e.publisher
             FROM public.earthx_listed_entry e WHERE e.dataset_id = %s
-            ON CONFLICT (dataset_id) DO UPDATE SET
-                attempts = CASE
+            ON CONFLICT {conflict} DO UPDATE SET
+                {art}attempts = CASE
                     WHEN c.version IS DISTINCT FROM EXCLUDED.version THEN 1
                     WHEN EXCLUDED.outcome IN ('failed', 'noted') AND c.outcome IN ('failed', 'noted')
                         THEN least(c.attempts + 1, 32767)
@@ -114,9 +107,22 @@ def record_checks(conn: psycopg.Connection, results: Iterable[CheckResult], chec
                 publisher = CASE WHEN c.batch IS NOT NULL AND c.version IS NOT DISTINCT FROM EXCLUDED.version
                                  THEN c.publisher ELSE EXCLUDED.publisher END,
                 deep = false, deep_outcome = NULL, guarded = false
-            """,
-            rows,
-        )
+"""
+
+
+def record_checks(conn: psycopg.Connection, results: Iterable[CheckResult], checked_at: datetime) -> int:
+    """Keep the latest result per entry and art. ``attempts`` counts notes and failures of the same version (abort rule 17); a
+    version that changes starts again, and so does a pass. The stack stays while the version does, and with it the
+    licence and publisher the entry had when it went into the stack (:func:`assign_batch`); before that, those of
+    now. While the key is the entry alone (before migration A23b, :func:`keys_are_wide`) the check of an entry is one
+    row, whatever its art: the new result takes the place of the old one and its art, as before A23."""
+    wide = keys_are_wide(conn)
+    rows = [(r.dataset_id, art_of_profile(r.profile), r.profile, r.host, r.version, r.outcome, r.reason, r.margin,
+             checked_at, r.dataset_id) for r in results]
+    statement = _RECORD.format(conflict="(dataset_id, art)" if wide else "(dataset_id)",
+                               art="" if wide else "art = EXCLUDED.art,\n                ")
+    with conn.cursor() as cur:
+        cur.executemany(statement, rows)
     return len(rows)
 
 
@@ -197,7 +203,8 @@ def apply_rechecks(conn: psycopg.Connection, since: datetime) -> tuple[int, int]
             """
             UPDATE public.earthx_listed_display d SET state = 'display_hidden', hidden_reason = 'check_failed'
             FROM public.earthx_display_check c
-            WHERE c.dataset_id = d.dataset_id AND c.checked_at >= %s AND c.outcome = 'failed' AND NOT c.guarded
+            WHERE c.dataset_id = d.dataset_id AND c.art = d.art AND c.checked_at >= %s AND c.outcome = 'failed'
+              AND NOT c.guarded
               AND d.state = 'display_visible'
             """,
             (since,),
@@ -207,7 +214,8 @@ def apply_rechecks(conn: psycopg.Connection, since: datetime) -> tuple[int, int]
             """
             UPDATE public.earthx_listed_display d SET state = 'display_visible', hidden_reason = NULL
             FROM public.earthx_display_check c
-            WHERE c.dataset_id = d.dataset_id AND c.checked_at >= %s AND c.outcome = 'passed' AND NOT c.guarded
+            WHERE c.dataset_id = d.dataset_id AND c.art = d.art AND c.checked_at >= %s AND c.outcome = 'passed'
+              AND NOT c.guarded
               AND c.version = d.version AND d.state = 'display_hidden' AND d.hidden_reason = 'check_failed'
               AND d.tier IS NOT NULL AND d.approved_on IS NOT NULL
             """,
@@ -238,6 +246,10 @@ class DueBlock:
     def host(self) -> str:
         return _host(self.address.endpoint) or "invalid"
 
+    @property
+    def art(self) -> str:
+        return self.address.kind.art
+
 
 def _host(url: str) -> str | None:
     try:
@@ -261,7 +273,7 @@ _DUE = """
            d.info_endpoint, d.info_layers, d.info_format, d.info_state, d.tier, e.license_ref
     FROM public.earthx_listed_display d
     JOIN public.earthx_listed_entry e ON e.dataset_id = d.dataset_id
-    LEFT JOIN public.earthx_display_check c ON c.dataset_id = d.dataset_id
+    LEFT JOIN public.earthx_display_check c ON c.dataset_id = d.dataset_id AND c.art = d.art
     WHERE e.state = 'published' AND d.tier IS NOT NULL
       AND (%(wms)s OR d.kind <> 'map_wms')
       AND (
@@ -294,24 +306,36 @@ _DUE = """
                 OR (c.batch = ANY(%(pending)s) AND c.checked_at > %(now)s - make_interval(days => %(retry)s)),
                 false)))
       )
-    ORDER BY c.checked_at NULLS FIRST, d.dataset_id
+    ORDER BY c.checked_at NULLS FIRST, d.dataset_id, d.art
 """
 
 
 def due_blocks(
     conn: psycopg.Connection, rules: DisplayRules, now: datetime, revoked: Collection[str] = (), *,
     pending: Collection[str] = (), pinned: Collection[str] = (), blocked_hosts: Collection[str] = (),
+    held: Callable[[DueBlock], bool] | None = None,
 ) -> list[DueBlock]:
     """The blocks this run checks: the rotation of visible ones, and every block waiting for an approval. ``revoked``:
     stacks Otto revoked or rejected; ``pending``: stacks waiting for Otto; ``pinned``: Otto's ``pin``. A block on a
     blocked host is never asked for (``blocked.yaml``, scope ``host``); no WMS block is due while ``rules.show_wms`` is
-    off (A20)."""
+    off (A20). An entry with blocks of two arts has one of them due per run, the one checked longest ago (A23): a run
+    holds one block per entry, so the other comes at the next run. ``held`` tells a block the run will not ask (a
+    refusal of robots.txt that stands): it is passed over for a block of the entry that can be asked, else it is the
+    one of the entry, so the run can say it holds it."""
     with conn.cursor() as cur:
         cur.execute(_DUE, {"now": now, "recheck": rules.recheck_days, "retry": rules.retry_days, "confirm": CONFIRM_AFTER_DAYS,
                            "attempts": rules.max_attempts, "revoked": list(revoked), "pending": list(pending),
                            "pinned": list(pinned), "wms": rules.show_wms})
         rows = cur.fetchall()
-    return [block for row in rows if (block := _due_block(row, blocked_hosts)) is not None]
+    one_each: dict[str, DueBlock] = {}
+    for row in rows:
+        block = _due_block(row, blocked_hosts)
+        if block is None:
+            continue
+        chosen = one_each.get(row[0])
+        if chosen is None or (held is not None and held(chosen) and not held(block)):
+            one_each[row[0]] = block
+    return list(one_each.values())
 
 
 def _due_block(row: Sequence[Any], blocked_hosts: Collection[str]) -> DueBlock | None:
@@ -321,7 +345,10 @@ def _due_block(row: Sequence[Any], blocked_hosts: Collection[str]) -> DueBlock |
                            row[15], row[16], info_endpoint=row[25], info_layers=row[26], info_format=row[27])
     regions = [tuple(box) for box in row[22] or () if None not in box]
     bounds = check_bounds(_box(row[17:21]), row[21], address.bounds, regions)  # type: ignore[arg-type]
-    block = DueBlock(row[0], row[1], row[2] or _PROFILE_OF_KIND[kind], address, bounds, row[23], bool(row[24]),
+    # The profile of a check of another art than the block (a vector block whose check an image of before A23 wrote with
+    # the profile of the map image) is not the profile of this block: the kind says which one.
+    profile = row[2] if row[2] and art_of_profile(row[2]) == kind.art else _PROFILE_OF_KIND[kind]
+    block = DueBlock(row[0], row[1], profile, address, bounds, row[23], bool(row[24]),
                      row[28], row[29], row[30])
     legend = _host(address.legend) if address.legend and address.legend != "style" else None
     return None if block.host in blocked_hosts or legend in blocked_hosts else block
@@ -412,10 +439,11 @@ def write_block(
 
 
 def drop_legend(conn: psycopg.Connection, dataset_ids: Sequence[str]) -> int:
-    """A legend that failed its check is left out, not an error (adr/0039 §8.4)."""
+    """A legend that failed its check is left out, not an error (adr/0039 §8.4). Only the legend of a map image is the
+    source's own: a vector or raster block of the same entry keeps its ``style`` (A23)."""
     with conn.cursor() as cur:
         cur.execute("UPDATE public.earthx_listed_display SET legend = NULL WHERE dataset_id = ANY(%s)"
-                    " AND legend IS NOT NULL", (list(dataset_ids),))
+                    " AND legend IS NOT NULL AND art = 'map'", (list(dataset_ids),))
         return cur.rowcount
 
 
@@ -427,6 +455,7 @@ class StackRow:
     profile: str
     host: str
     margin: float
+    art: str = "map"
 
 
 def stack_rows(
@@ -437,28 +466,29 @@ def stack_rows(
     with conn.cursor() as cur:
         cur.execute(
             """
-            SELECT c.dataset_id, c.version, e.source_id, c.profile, c.host, coalesce(c.margin, 0)
+            SELECT c.dataset_id, c.version, e.source_id, c.profile, c.host, coalesce(c.margin, 0), c.art
             FROM public.earthx_display_check c
-            JOIN public.earthx_listed_display d ON d.dataset_id = c.dataset_id
+            JOIN public.earthx_listed_display d ON d.dataset_id = c.dataset_id AND d.art = c.art
             JOIN public.earthx_listed_entry e ON e.dataset_id = c.dataset_id
             WHERE c.checked_at >= %s AND c.outcome = 'passed' AND NOT c.guarded AND c.version = d.version
               AND e.state = 'published' AND d.tier IS NOT NULL
               AND (d.state = 'display_review' OR (d.state = 'display_hidden' AND d.hidden_reason = 'changed'))
               AND (c.batch IS NULL OR NOT c.batch = ANY(%s)) AND NOT c.host = ANY(%s)
-            ORDER BY c.dataset_id
+            ORDER BY c.dataset_id, c.art
             """,
             (since, list(revoked), list(blocked_hosts)),
         )
         return [StackRow(*row) for row in cur.fetchall()]
 
 
-def assign_batch(conn: psycopg.Connection, dataset_ids: Sequence[str], stem: str) -> None:
-    """Put blocks in the stack of ``stem`` with the licence and publisher their entries have now: the stand that the
-    approval approves, and against which a later change is told (``changed``)."""
+def assign_batch(conn: psycopg.Connection, blocks: Sequence[tuple[str, str]], stem: str) -> None:
+    """Put blocks (entry and art) in the stack of ``stem`` with the licence and publisher their entries have now: the
+    stand that the approval approves, and against which a later change is told (``changed``)."""
     conn.execute(
         "UPDATE public.earthx_display_check c SET batch = %s, license_ref = e.license_ref, publisher = e.publisher"
-        " FROM public.earthx_listed_entry e WHERE e.dataset_id = c.dataset_id AND c.dataset_id = ANY(%s)",
-        (stem, list(dataset_ids)),
+        " FROM public.earthx_listed_entry e, unnest(%s::text[], %s::text[]) AS b(dataset_id, art)"
+        " WHERE e.dataset_id = c.dataset_id AND c.dataset_id = b.dataset_id AND c.art = b.art",
+        (stem, [dataset_id for dataset_id, _ in blocks], [art for _, art in blocks]),
     )
 
 
@@ -470,11 +500,12 @@ def used_stems(conn: psycopg.Connection, day: date) -> frozenset[str]:
         return frozenset(row[0] for row in cur.fetchall())
 
 
-def mark_deep(conn: psycopg.Connection, outcomes: Mapping[str, str]) -> None:
+def mark_deep(conn: psycopg.Connection, outcomes: Mapping[tuple[str, str], str]) -> None:
+    """Write the result of the deeper check of the blocks (entry and art) in the sample."""
     with conn.cursor() as cur:
         cur.executemany(
-            "UPDATE public.earthx_display_check SET deep = true, deep_outcome = %s WHERE dataset_id = %s",
-            [(outcome, dataset_id) for dataset_id, outcome in outcomes.items()],
+            "UPDATE public.earthx_display_check SET deep = true, deep_outcome = %s WHERE dataset_id = %s AND art = %s",
+            [(outcome, dataset_id, art) for (dataset_id, art), outcome in outcomes.items()],
         )
 
 
@@ -483,7 +514,7 @@ def visible_hosts_and_profiles(conn: psycopg.Connection) -> tuple[frozenset[str]
     with conn.cursor() as cur:
         cur.execute(
             "SELECT DISTINCT c.host, c.profile FROM public.earthx_display_check c JOIN public.earthx_listed_display d"
-            " ON d.dataset_id = c.dataset_id WHERE d.state = 'display_visible'"
+            " ON d.dataset_id = c.dataset_id AND d.art = c.art WHERE d.state = 'display_visible'"
         )
         rows = cur.fetchall()
     return frozenset(r[0] for r in rows), frozenset(r[1] for r in rows)
@@ -532,7 +563,8 @@ def apply_display_approvals(
                                              THEN d.hidden_reason END,
                         approved_on = NULL
                     FROM public.earthx_display_check c
-                    WHERE c.dataset_id = d.dataset_id AND c.batch = %s AND d.approved_on IS NOT NULL
+                    WHERE c.dataset_id = d.dataset_id AND c.art = d.art AND c.batch = %s
+                      AND d.approved_on IS NOT NULL
                     """,
                     (approval.stem,),
                 )
@@ -547,7 +579,7 @@ def apply_display_approvals(
                 UPDATE public.earthx_listed_display d
                 SET state = 'display_visible', hidden_reason = NULL, approved_on = %s
                 FROM public.earthx_display_check c, public.earthx_listed_entry e
-                WHERE c.dataset_id = d.dataset_id AND e.dataset_id = d.dataset_id AND c.batch = %s
+                WHERE c.dataset_id = d.dataset_id AND c.art = d.art AND e.dataset_id = d.dataset_id AND c.batch = %s
                   AND c.outcome = 'passed' AND NOT c.guarded AND c.version = d.version AND e.state = 'published'
                   AND d.tier IS NOT NULL
                   AND e.license_ref IS NOT DISTINCT FROM c.license_ref AND e.publisher IS NOT DISTINCT FROM c.publisher
@@ -570,7 +602,7 @@ def apply_display_changes(conn: psycopg.Connection) -> int:
             """
             UPDATE public.earthx_listed_display d SET state = 'display_hidden', hidden_reason = 'changed'
             FROM public.earthx_display_check c, public.earthx_listed_entry e
-            WHERE c.dataset_id = d.dataset_id AND e.dataset_id = d.dataset_id
+            WHERE c.dataset_id = d.dataset_id AND c.art = d.art AND e.dataset_id = d.dataset_id
               AND (d.state = 'display_visible' OR (d.state = 'display_hidden' AND d.hidden_reason = 'check_failed'))
               AND (e.license_ref IS DISTINCT FROM c.license_ref OR e.publisher IS DISTINCT FROM c.publisher)
             """
@@ -589,13 +621,13 @@ _SERVABLE = """
     JOIN public.earthx_listed_entry e ON e.dataset_id = d.dataset_id
     WHERE d.state = 'display_visible' AND d.tier IS NOT NULL AND d.approved_on IS NOT NULL
       AND e.state = 'published' AND e.license_ref IS NOT NULL
-      AND (%(id)s::text IS NULL OR d.dataset_id = %(id)s)
+      AND (%(id)s::text IS NULL OR d.dataset_id = %(id)s) AND (%(art)s::text IS NULL OR d.art = %(art)s)
 """
 
 
 def _servable(
     rows: Iterable[Sequence[Any]], terms: Mapping[str, LicenceTerm], rules: DisplayRules, blocked_hosts: Collection[str]
-) -> dict[str, BlockAddress]:
+) -> dict[tuple[str, str], BlockAddress]:
     found = {}
     for row in rows:
         kind = DisplayKind(row[1])
@@ -610,7 +642,7 @@ def _servable(
         # ``display`` (K5 allows the unchanged image alone, F1 = 1); a tier that lost the query leaves the fields empty.
         asks = (row[19] == "offered" and tier is DisplayTier.DISPLAY and kind is DisplayKind.MAP_WMS
                 and row[16] is not None and _host(row[16]) == host)
-        found[row[0]] = BlockAddress(kind, row[2], row[3], row[4], row[5], row[6], row[7], legend, _box(row[9:13]),
+        found[(row[0], kind.art)] = BlockAddress(kind, row[2], row[3], row[4], row[5], row[6], row[7], legend, _box(row[9:13]),
                                      row[13], row[14], *(row[16:19] if asks else (None, None, None)))
     return found
 
@@ -674,30 +706,33 @@ def servable_blocks(
     blocked_hosts: Collection[str],
     *,
     dataset_id: str | None = None,
-) -> dict[str, BlockAddress]:
-    """Every block that may be served, by entry (A1 plan §5): visible with tier and approval, its entry published with
-    a licence whose class allows the kind under ``rules`` now, its host not blocked. With ``dataset_id`` at most that
-    one; a legend on a blocked host is left out. The allowlist and the tile and legend routes (:func:`servable_block`)
+    art: str | None = None,
+) -> dict[tuple[str, str], BlockAddress]:
+    """Every block that may be served, by entry and art (A1 plan §5, A23): visible with tier and approval, its entry
+    published with a licence whose class allows the kind under ``rules`` now, its host not blocked. With ``dataset_id``
+    or ``art`` only those; a legend on a blocked host is left out. The allowlist and the tile and legend routes (:func:`servable_block`)
     ask the same; the approval in ``catalog-load`` asks it of a block, with the tier the step before worked out."""
     with conn.cursor() as cur:
-        cur.execute(_SERVABLE, {"id": dataset_id})
+        cur.execute(_SERVABLE, {"id": dataset_id, "art": art})
         rows = cur.fetchall()
     return _servable(rows, terms, rules, blocked_hosts)
 
 
 async def servable_block(
-    conn: Any, dataset_id: str, terms: Mapping[str, LicenceTerm], rules: DisplayRules, blocked_hosts: Collection[str]
+    conn: Any, dataset_id: str, art: str, terms: Mapping[str, LicenceTerm], rules: DisplayRules,
+    blocked_hosts: Collection[str],
 ) -> BlockAddress | Literal["gone"] | None:
-    """The block of one entry for the tile, legend and click routes (A3, A13), on an async connection of ``api``: by the rule of
-    :func:`servable_blocks`; ``"gone"`` for a tombstone (``410``), ``None`` where nothing may be served (``404``)."""
+    """The block of ``art`` of one entry for the tile, legend and click routes (A3, A13; each route asks for its own
+    art, A23), on an async connection of ``api``: by the rule of :func:`servable_blocks`; ``"gone"`` for a tombstone
+    (``410``), ``None`` where nothing may be served (``404``)."""
     async with conn.cursor() as cur:
         await cur.execute("SELECT state FROM public.earthx_listed_entry WHERE dataset_id = %s", (dataset_id,))
         state = await cur.fetchone()
         if state is not None and state[0] == "tombstone":
             return "gone"
-        await cur.execute(_SERVABLE, {"id": dataset_id})
+        await cur.execute(_SERVABLE, {"id": dataset_id, "art": art})
         rows = await cur.fetchall()
-    return _servable(rows, terms, rules, blocked_hosts).get(dataset_id)
+    return _servable(rows, terms, rules, blocked_hosts).get((dataset_id, art))
 
 
 async def servable_hosts(
@@ -705,7 +740,7 @@ async def servable_hosts(
 ) -> frozenset[str]:
     """:func:`display_hosts` on an async connection of ``api``: the allowlist of the display routes."""
     async with conn.cursor() as cur:
-        await cur.execute(_SERVABLE, {"id": None})
+        await cur.execute(_SERVABLE, {"id": None, "art": None})
         rows = await cur.fetchall()
     return _hosts(_servable(rows, terms, rules, blocked_hosts).values(), blocked_hosts)
 
@@ -723,3 +758,18 @@ def _hosts(blocks: Iterable[BlockAddress], blocked_hosts: Collection[str]) -> fr
         legend = _host(block.legend) if block.legend and block.legend != "style" else None
         hosts.update(h for h in (_host(block.endpoint), legend) if h)
     return frozenset(hosts - set(blocked_hosts))
+
+
+_NARROW_KEY = """
+    SELECT count(*) FROM pg_index i JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = i.indkey[0]
+    WHERE i.indrelid = ANY(ARRAY['public.earthx_listed_display'::regclass, 'public.earthx_display_check'::regclass])
+      AND i.indisunique AND i.indnkeyatts = 1 AND a.attname = 'dataset_id'
+"""
+
+
+def keys_are_wide(conn: psycopg.Connection) -> bool:
+    """Whether an entry may hold a block and a check per art: ``False`` while the keys of ``earthx_listed_display`` and
+    ``earthx_display_check`` are still ``dataset_id`` alone (migration ``057`` adds the art, ``A23b`` takes the old keys
+    away, A23 F4). The code that plans or writes a second block asks first."""
+    row = conn.execute(_NARROW_KEY).fetchone()
+    return row is not None and row[0] == 0
