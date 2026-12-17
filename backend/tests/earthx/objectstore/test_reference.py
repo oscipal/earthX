@@ -98,9 +98,10 @@ def test_the_stored_sets_are_those_with_a_file_or_an_open_upload(store: Store, t
     "key",
     ["reference/boundaries/readme.txt", "reference/boundaries/DE-district/1950-12-31/tiles.pmtiles",
      "reference/boundaries/de-district/1950-12-32/tiles.pmtiles", "reference/boundaries/de-district/x/1/tiles.pmtiles",
-     "reference/other/de-district/1950-12-31/tiles.pmtiles"],
+     "reference/other/de-district/1950-12-31/tiles.pmtiles", "reference/boundaries/de-district/1950-12-31/readme.txt",
+     "reference/boundaries/de-district/1950-12-31/sub/tiles.pmtiles"],
 )
 def test_a_key_of_another_shape_is_no_stored_set(store: Store, tmp_path: Path, key: str) -> None:
-    """What the build did not write is never found, so never deleted by its clean-up (F19)."""
+    """A prefix without a file of the build is never found, so never deleted by its clean-up (F19)."""
     store.s3.put_object(key, _folder(tmp_path).joinpath("keys.json").open("rb"), "application/octet-stream")
     assert stored_boundaries(store) == set()

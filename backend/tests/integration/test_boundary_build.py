@@ -389,6 +389,62 @@ def test_after_a_failed_set_the_files_of_removed_sets_stay(command: _Child, stor
                                     for name in ("tiles.pmtiles", boundaries.KEYS_NAME))
 
 
+def test_a_row_left_failed_by_an_earlier_run_keeps_the_files_of_removed_sets(
+    command: _Child, rows: psycopg.Connection, store: Store, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """No failed set in this run, but one still ``failed`` from before: no successful build, nothing deleted (F19)."""
+    _leave(store, tmp_path, "de-district", "1949-12-31")
+    rows.execute("UPDATE public.earthx_boundary_set SET status = 'failed', reason = 'hash_mismatch'"
+                 " WHERE set_id = 'de-state'")
+    assert boundaries.main(["--pin", "--out", str(tmp_path)]) == 0
+    assert "Dateien entfernter Sätze bleiben" in capsys.readouterr().out
+    assert boundary_prefix("de-district", "1949-12-31") + "tiles.pmtiles" in _stored(store)
+
+
+def test_a_row_waiting_for_its_hash_keeps_the_files_of_an_earlier_build(
+    command: _Child, store: Store, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A run without ``--pin`` skips the rows without a hash; they still have a row, so their files stay."""
+    _leave(store, tmp_path, "de-district", STAND)
+    _leave(store, tmp_path, "de-district", "1949-12-31")
+    assert boundaries.main([]) == 0
+    assert "Gelöscht: Dateien von Sätzen, die nicht mehr in boundaries.yaml stehen: 1" in capsys.readouterr().out
+    assert _stored(store) == sorted(boundary_prefix("de-district", STAND) + name
+                                    for name in ("tiles.pmtiles", boundaries.KEYS_NAME))
+
+
+def test_a_full_disk_deletes_nothing(command: _Child, store: Store, tmp_path: Path,
+                                     monkeypatch: pytest.MonkeyPatch) -> None:
+    _leave(store, tmp_path, "de-district", "1949-12-31")
+    monkeypatch.setattr(boundaries, "free_bytes", lambda path: 0)
+    assert boundaries.main(["--pin", "--out", str(tmp_path)]) == 1
+    assert boundary_prefix("de-district", "1949-12-31") + "tiles.pmtiles" in _stored(store)
+
+
+def test_the_stand_matches_the_store_whatever_the_date_style(command: _Child, rows: psycopg.Connection,
+                                                              store: Store, tmp_path: Path) -> None:
+    """With another DateStyle ``stand::text`` would read 12/31/1950 and every built set would look removed."""
+    rows.execute("SET DateStyle = 'SQL, MDY'")
+    try:
+        _leave(store, tmp_path, "de-district", STAND)
+        assert boundaries.remove_stale(rows, store) == 0
+        assert boundary_prefix("de-district", STAND) + "tiles.pmtiles" in _stored(store)
+    finally:
+        rows.execute("RESET DateStyle")
+
+
+def test_a_database_error_while_cleaning_up_names_only_the_class(
+    command: _Child, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def broken(conn: psycopg.Connection, store: Store) -> int:
+        raise psycopg.errors.InsufficientPrivilege("denied at fangwert-db.example.org")
+
+    monkeypatch.setattr(boundaries, "remove_stale", broken)
+    assert boundaries.main(["--pin", "--out", str(tmp_path)]) == 3
+    out = capsys.readouterr().out
+    assert "Postgres meldet einen Fehler (InsufficientPrivilege)" in out and "fangwert" not in out
+
+
 def test_a_clean_up_the_store_refuses_fails_the_command_naming_only_the_class(
     command: _Child, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

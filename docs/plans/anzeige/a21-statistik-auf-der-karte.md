@@ -1527,9 +1527,9 @@ Aufruf: `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-che
 Der Block baut das Image `worker` des Branches und lädt die VG250-Datei zum 31.12.2025 einmal über `gateway`. Er
 schneidet Länder, Kreise und Gemeinden und schreibt nichts in Datenbank oder Objektspeicher. Er braucht weder Postgres
 noch eine Migration. Die Ausgabe nennt Land, Ebene, Stand, Codes und Zahlen, keine Adresse, keinen Hash und keinen
-Schlüssel; die Zeilen der Logger von `gateway` filtert der Block weg. Den Hash schreibt der Lauf nach
-`boundary-pins.json` in `$out`. Seit dem Prüflauf vom 17.12.2026 steht er in `boundaries.yaml` (F13, F18); der
-Block schreibt `boundary-pins.json` nur noch für einen Stand ohne Hash.
+Schlüssel; die Zeilen der Logger von `gateway` filtert der Block weg. Seit dem Prüflauf vom 17.12.2026 steht der Hash
+in `boundaries.yaml` (F13, F18); der Lauf prüft die Datei gegen ihn. Nur für einen Stand ohne Hash schreibt er ihn nach
+`boundary-pins.json` in `$out`.
 
 **Die Adresse `aktuell` wandert:** Mit der nächsten Ausgabe (nach dem Muster Mitte 2027) zeigt sie auf den Stand
 31.12.2026. Ein Lauf ohne Hash in Git würde dann unter dem Namen 2025-12-31 einen anderen Stand messen, einer mit Hash
@@ -1571,6 +1571,8 @@ if (-not (Test-Path -LiteralPath (Join-Path $out 'boundaries.json'))) { throw 'b
   Zeile `Datei` unter 4096 MB.
 - `Datei` rund 60–100 MB; Dauer wenige Minuten, die Gemeinden am längsten.
 - Mögliche Codes und was sie heißen:
+  - `hash_mismatch`: Die Datei ist eine andere als die mit dem Hash in Git, etwa weil `aktuell` schon auf den nächsten
+    Stand zeigt. Dann braucht der Stand die Adresse seines Archivjahrs (F20).
   - `robots`, `crawl_delay`: Der Host verbietet den Abruf oder verlangt mehr Abstand; der Lauf hält sich daran.
   - `layer_missing`, `field_missing`: Die Namen der Layer oder Felder im GeoPackage sind andere als in
     `boundaries.yaml`.
@@ -1606,7 +1608,7 @@ Datei 67,4 MB, Dauer 119 s, Spitze 349 MB (bei allen drei Ebenen gleich, siehe u
 | Hash des Stands 31.12.2025 aus `boundary-pins.json` in Git (F13 = 1, F18 = 1); Otto baut nach dem Merge ohne Schalter | `backend/catalog/boundaries.yaml` |
 | Vermerk nach den Nutzungsbedingungen (F16 = 1): „© BKG ({year}) dl-de/by-2-0, Datenquellen: <Link>“; `attribution_links` nennt die Wörter, die eine Webseite verlinkt (`BKG`, `dl-de/by-2-0`). Der Lader nimmt nur Wörter, die im Vermerk stehen, und nur https-Adressen; die Spalte `attribution_links` (jsonb, Objekt) kommt in Migration 055, eine Änderung behält den Bau | `catalog/boundaries.py`, `catalog/boundary_store.py`, Migration `055_boundary.sql` |
 | Spitze je Ebene: Der Kern misst die Werkzeuge jeder Ebene für sich (`peak_mb` je Satz) und meldet die größte als Spitze des Imports. Die 349 MB des Prüflaufs waren der Wert des ganzen Imports, in jede Zeile kopiert. Der Probelauf nennt ihn jetzt in der Zeile `Datei` und als `peak_mb` oben in `boundaries.json` | `processing/boundary_import.py`, `jobs/boundaries.py` |
-| Aufräumen (F19): Nach einem Bau ohne fehlgeschlagenen Satz löscht die Hülle die Dateien jedes Satzes und Stands ohne Zeile, also nicht mehr in `boundaries.yaml`, und nennt ihre Zahl. Nach einem fehlgeschlagenen Satz bleiben sie. Schlüssel anderer Form unter `reference/boundaries/` findet sie nicht und löscht sie nie. Verweigert der Speicher das Aufräumen, endet der Bau mit Exit-Code 1 und nennt nur die Klasse | `objectstore/reference.py` (`stored_boundaries`), `jobs/boundaries.py` (`remove_stale`) |
+| Aufräumen (F19): Nach einem Lauf ohne fehlgeschlagenen Satz, und wenn keine Zeile mehr `failed` steht, löscht die Hülle die Dateien jedes Satzes und Stands ohne Zeile, also nicht mehr in `boundaries.yaml`, und nennt ihre Zahl (auch im Log, nur die Zahl). Sonst bleiben sie. Eine Zeile `pending`, auch eine ohne Hash, behält ihre Dateien. Als Satz gilt ein Präfix `<satz>/<stand>/` mit `tiles.pmtiles` oder `keys.json`; es gehört dann ganz dem Bau wie beim Neubau. Präfixe ohne diese Dateien und Schlüssel anderer Form findet die Hülle nicht und löscht sie nie. Der Stand wird als ISO-Datum gelesen, unabhängig vom DateStyle. Verweigert der Speicher das Aufräumen, endet der Bau mit Exit-Code 1 und nennt nur die Klasse | `objectstore/reference.py` (`stored_boundaries`), `jobs/boundaries.py` (`remove_stale`) |
 | Der Block `a21-grenzen` verlangt `boundary-pins.json` nicht mehr, weil der Stand jetzt einen Hash hat | §15.5 |
 
 Die Schweiz ruht bis A21e (F17), 2008 und 1998 ebenso (F14). Offen bleiben F20 bis F22.

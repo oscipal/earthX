@@ -73,13 +73,14 @@ def delete_boundaries(store: Store, set_id: str, stand: str) -> None:
 
 
 def stored_boundaries(store: Store) -> set[tuple[str, str]]:
-    """Every set and stand with a file or an open upload under :data:`BOUNDARY_PREFIX`; a key of another shape is no
-    set of the build and is left out (and so never deleted)."""
+    """Every set and stand with one of :data:`BOUNDARY_FILES` (stored or an open upload) under its prefix. A prefix
+    without such a file is no set of the build and is left out; one with it belongs to the build as a whole, as on a
+    new build of the stand (:func:`upload_boundaries`)."""
     found: set[tuple[str, str]] = set()
     keys = [*store.s3.list_keys(BOUNDARY_PREFIX), *(key for key, _ in store.s3.list_multipart_uploads(BOUNDARY_PREFIX))]
     for key in keys:
         parts = key[len(BOUNDARY_PREFIX):].split("/")
-        if len(parts) != 3:
+        if len(parts) != 3 or parts[2] not in BOUNDARY_FILES:
             continue
         set_id, stand, _ = parts
         try:
