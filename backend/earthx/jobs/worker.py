@@ -519,7 +519,7 @@ class Supervisor:
                     try:
                         if pipe.poll(min(0.5, config.heartbeat_seconds / 2, 0.5 if due is None else due)):
                             self._take(conn, picked, pipe, watched, turns, started + stretch)
-                        if watched.killed_for is None and turns.step():
+                        if watched.killed_for is None and watched.final is None and turns.step():
                             pipe.send(("go",))
                             watched.given(time.monotonic())
                     except (EOFError, OSError):

@@ -29,6 +29,7 @@ A ``"cancel"`` while it waits for its turn ends the run as between blocks (:clas
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -44,6 +45,8 @@ from earthx.processing.upgrade import recipe_of_any_version
 __all__ = ["RunTurns", "error_class", "guard", "high_water_mb", "run_child"]
 
 RECIPE_NAME = "recipe.json"
+#: How often a read waiting for its turn looks whether the run ended meanwhile (seconds).
+_ANSWER_POLL_S = 0.2
 
 
 def high_water_mb() -> float:
@@ -92,10 +95,20 @@ def guard(
 
 class RunTurns:
     """The turns of a run's reads (:class:`~earthx.readers.limits.ReadTurns`), asked of the supervisor over the pipe:
-    it keeps them in Postgres with every other process that reads the host. The child knows no database (B9)."""
+    it keeps them in Postgres with every other process that reads the host. The child knows no database (B9).
+
+    Zarr asks from the threads of its loop, and a gathered read goes on in them after another key failed: one turn is
+    asked at a time (a lock), and once the run is cancelled or over (:meth:`end`) no read asks again, it ends at once.
+    """
 
     def __init__(self, conn: Any) -> None:
         self._conn = conn
+        self._lock = threading.Lock()
+        self._ended = threading.Event()
+
+    def end(self) -> None:
+        """The run is over: a read still under way in another thread asks for no turn and waits for none."""
+        self._ended.set()
 
     def paces(self, host: str) -> bool:
         return host_line(host) is not None
@@ -106,18 +119,28 @@ class RunTurns:
 
     def wait(self, host: str) -> None:
         """Ask for the host's turn and block until the supervisor gives it; a cancel in between ends the run."""
-        self._conn.send(("pace", host))
-        answer = self._conn.recv()
-        if answer == "cancel":
-            raise RunCancelled()
-        if answer != ("go",):
-            raise RuntimeError("the supervisor answered a turn with something else")
+        with self._lock:
+            if self._ended.is_set():
+                raise RunCancelled()
+            self._conn.send(("pace", host))
+            while not self._conn.poll(_ANSWER_POLL_S):
+                if self._ended.is_set():
+                    raise RunCancelled()
+            answer = self._conn.recv()
+            if answer == "cancel":
+                self._ended.set()
+                raise RunCancelled()
+            if answer != ("go",):
+                raise RuntimeError("the supervisor answered a turn with something else")
 
     def account(
         self, host: str, requests: int, *, failed: bool = False, retry_after: float | None = None, kind: str | None = None
     ) -> None:
-        """Tell the supervisor how many requests the read took and how it ended."""
-        self._conn.send(("account", host, int(requests), bool(failed), retry_after, kind))
+        """Tell the supervisor how many requests the read took and how it ended; with the supervisor gone, nothing."""
+        try:
+            self._conn.send(("account", host, int(requests), bool(failed), retry_after, kind))
+        except OSError:
+            self._ended.set()
 
 
 def _run(workdir: Path, conn: Any) -> None:
@@ -130,12 +153,14 @@ def _run(workdir: Path, conn: Any) -> None:
             raise RunCancelled()
 
     attachments = read_attachments(workdir) if isinstance(recipe.output, CropOutput) else None
-    pace_reads(RunTurns(conn))
+    turns = RunTurns(conn)
+    pace_reads(turns)
     try:
         with worker_environment():
             result = run(recipe, workdir=workdir, progress=progress, attachments=attachments)
     finally:
-        pace_reads(None)
+        # Ended, not taken away: a read Zarr still has under way must not go to the source without a turn.
+        turns.end()
     if isinstance(result, ExportResult):
         conn.send(("done", _export_info(result)))
         conn.close()

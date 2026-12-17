@@ -8,6 +8,7 @@ the database for the next one.
 from __future__ import annotations
 
 import logging
+import time
 import uuid
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -19,7 +20,7 @@ import pytest
 from earthx.jobs.config import WorkerConfig
 from earthx.jobs.entry import ChildTarget
 from earthx.jobs.source_hosts import FAILED_CONNECTS_KEY, FailedConnects, HostTurns
-from earthx.jobs.submit import job_status, submit
+from earthx.jobs.submit import dismiss, job_status, submit
 from earthx.jobs.worker import MAX_STRETCH, Supervisor
 from earthx.objectstore.results import Store
 from tests.earthx.jobs.support import make_recipe, run_row, wait_until
@@ -143,3 +144,22 @@ def test_failed_connections_of_a_run_count_for_the_guard_and_do_not_hold_it_back
         "SELECT paused_until > now() FROM public.earthx_source_host WHERE host = %s", (FAILED_CONNECTS_KEY,)
     ).fetchone()
     assert row == (True,)
+
+
+def test_a_cancel_while_the_child_waits_for_its_turn_ends_the_run_as_cancelled(
+    db: psycopg.Connection, make_supervisor: Callable[..., Supervisor], monkeypatch: pytest.MonkeyPatch, host: str
+) -> None:
+    """Review H7: the second turn lies 30 s off; the cancel reaches the child while it waits, nothing is rejected."""
+    monkeypatch.setenv("CHILD_TURNS", "2")
+    job_id = submit(db, make_recipe())
+    make_supervisor("paced_like_the_child", limits={host: HostTurns(1, 30.0)}).start()
+    wait_until(lambda: (row := job_status(db, job_id)) is not None and row.status == "running")
+    wait_until(lambda: db.execute(
+        "SELECT count(*) FROM public.earthx_source_host WHERE host = %s AND next_start > now() + interval '5 seconds'",
+        (host,),
+    ).fetchone() == (1,))
+    started = time.monotonic()
+    dismiss(db, job_id)
+    wait_until(lambda: run_row(db, _run_id(db), "status")[0] == "dismissed", 15)
+    assert time.monotonic() - started < 10
+    assert run_row(db, _run_id(db), "error_kind")[0] in (None, "cancelled")

@@ -140,7 +140,7 @@ async def read_turn_async(host: str | None) -> AsyncIterator[None]:
     """:func:`read_turn` for one request of a gateway (a Zarr key): one turn at a time per event loop, whose wait runs in
     a thread, so the loop goes on; one request accounted."""
     turns = _TURNS
-    if turns is None or host is None or not turns.paces(host):
+    if turns is None or host is None or _IN_TURN.get() or not turns.paces(host):
         yield
         return
     loop = asyncio.get_running_loop()

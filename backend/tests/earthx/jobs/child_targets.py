@@ -52,6 +52,23 @@ def paced(workdir: str, conn: Any) -> None:
     succeed(workdir, conn)
 
 
+def paced_like_the_child(workdir: str, conn: Any) -> None:
+    """``CHILD_TURNS`` reads of ``CHILD_HOST`` through the child's own turns, which a cancel ends while they wait."""
+    from earthx.jobs.child import RunTurns, error_class, guard
+
+    host = os.environ["CHILD_HOST"]
+    turns = RunTurns(conn)
+
+    def work() -> None:
+        conn.send(("progress", 0, 2, 1.0))
+        for _ in range(int(os.environ.get("CHILD_TURNS", "1"))):
+            turns.wait(host)
+            turns.account(host, 1)
+        succeed(workdir, conn)
+
+    guard(conn, work, detail=error_class)
+
+
 def pace_of_the_wrong_shape(workdir: str, conn: Any) -> None:
     """Asks for a turn with something that is no host, then waits for an answer that must not come."""
     conn.send(("pace", 7))
