@@ -74,6 +74,22 @@ class GuardClosed(AddressBusy):
         self.paused = False
 
 
+class NetResting(AddressBusy):
+    """The network of the address of a new host rests after several of its addresses got no connection (M6-30 V4).
+    Not sent; the host does not rest, it comes again in a later run. Names the host and never the address or the
+    network."""
+
+    REASON = "net_resting"
+
+    def __init__(self, *, host: str) -> None:
+        GatewayError.__init__(
+            self, f"{self.REASON}: the network of host {host!r} rests after several addresses gave no connection"
+        )
+        self.reason = self.REASON
+        self.host = host
+        self.paused = True
+
+
 class HostBlocked(HostResting):
     """The host is on the platform's list of blocked hosts (``blocked`` in ``hosts.yaml``, M6-31): no service asks it,
     whatever an allowlist says. A kind of resting host, so that a caller books it like one: no attempt, no failure of

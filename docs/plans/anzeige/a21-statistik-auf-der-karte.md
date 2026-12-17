@@ -1353,7 +1353,8 @@ von Daten entscheidest du.
 - **Für A21e:** Die größte Kachel der Gemeinden 2025 hat 438 KB, nahe an 500 KB (Grenze von `tippecanoe`). Ältere
   Stände haben mehr Gemeinden (vor den Gebietsreformen); dort kann die Grenze reißen, dann
   `--coalesce-densest-as-needed` (§15.5, `tool_failed`).
-- **Migration:** Wer nach #560 gemergt wird, nummeriert um. #560 kam zuerst; die Grenzen haben `054`.
+- **Migration:** Wer nach #560 gemergt wird, nummeriert um. #560 und danach #566 (Migration 054) kamen zuerst;
+  die Grenzen haben `055`.
 
 **Fragen nach dem Prüflauf (17.12.2026), offen.**
 
@@ -1445,7 +1446,7 @@ Websuche am 16.12.2026; die Seiten selbst wurden nicht abgerufen (Stufe S).
 |---|---|
 | Grenzsätze als Entscheidung in Git: je Quelle Land, Lizenz (nur K1/K2 aus `terms.yaml`), Vermerk mit `{year}`, Ebenen mit Layer, Feld für Schlüssel und Namen, Filter auf Gleichheit, Fläche des Landes; je Stand Adresse, `sha256`, Name der Datei im ZIP. Felder und Filter sind reine Bezeichner oder Zahlen, weil sie SQL eines Werkzeugs werden | `backend/catalog/boundaries.yaml`, `earthx/catalog/boundaries.py` |
 | Schlüssel nach §3.1 an einer Stelle: ARS mit 12 Stellen (2, 3, 5, 9 Stellen mit Nullen gefüllt), `CH-<Nummer>` | `catalog/boundaries.py` (`normal_key`) |
-| Tabellen `earthx_boundary_set` (Kopie aus Git und Zustand des Baus) und `earthx_boundary_key` (Schlüssel, Name, Fläche, Rahmen, Punkt für die Beschriftung), mit Rückweg | Migration `054_boundary.sql` |
+| Tabellen `earthx_boundary_set` (Kopie aus Git und Zustand des Baus) und `earthx_boundary_key` (Schlüssel, Name, Fläche, Rahmen, Punkt für die Beschriftung), mit Rückweg | Migration `055_boundary.sql` |
 | Kern: Datei über `fetch` (im Worker `gateway`), SHA-256 vor jedem Lesen, genau ein GeoPackage im ZIP, je Ebene `ogr2ogr` mit Filter nach FlatGeobuf (EPSG:4326, 2D, `-makevalid`), Fläche in EPSG:3035 vor jeder Vereinfachung, Teile eines Schlüssels mit gleichem Namen zu einer Fläche, `tippecanoe --detect-shared-borders` z0–z11 nur mit `key` und `name`, Prüfung nach §4.3 (Zahl wie in der Quelle, jede Kachel dekodierbar, Fläche ± 1 %) | `earthx/processing/boundary_import.py` |
 | Aufzählung aller Kacheln eines Archivs für die Prüfung | `readers/pmtiles.py` (`tiles`, `read`) |
 | Synthetische Grenzen: drei Gemeinden, gemeinsame Kante, Loch, Exklave (Schlüssel doppelt), Wasserteil mit `GF` 2 | `tests/fixtures/display/boundaries/` |
@@ -1508,10 +1509,10 @@ Kacheln, Fehlerfälle mit ihren Codes. In der CI fehlen die Werkzeuge; diese Tes
 | Bau im Worker, von Hand: `python -m earthx.jobs.boundaries [--pin --out DIR] [--retry-failed]`. Je Datei ein Kind (`boundary_child`) mit dem Kern, Abruf über `gateway` im Takt des Hosts aus Postgres (wie der Import der Anzeige); Upload, Schlüssel nach `earthx_boundary_key`, Zeile `built` oder `failed` mit Code. Ohne Hash in Git nur mit `--pin`; der Hash geht in `boundary-pins.json`, nie in Ausgabe oder Log | `jobs/boundaries.py`, `jobs/boundary_child.py` |
 | Probelauf ohne Datenbank und Speicher: `--trial <stand> --out DIR` schneidet alle Ebenen eines Stands aus `boundaries.yaml`, Takt im Prozess; Zahlen nach `boundaries.json`, Hash nach `boundary-pins.json` | `jobs/boundaries.py` (`trial`), `processing/boundary_import.py` (`registry_job`) |
 | Route `GET /boundaries/<satz>/<stand>/{z}/{x}/{y}.mvt`: nur für eine Zeile `built`, Kachel per Range aus dem Speicher wie bei A4; `204` außerhalb von Rahmen und Zoomstufen der Zeile. Leser je Satz, Stand, Hash und Zeit des Baus. Proxy und Entwicklungsserver reichen `/boundaries` an `api`; die Access-Logs ersetzen Zoom, Spalte und Zeile | `api/boundary_tile_route.py`, `logging.py`, `deploy/proxy/Caddyfile`, `deploy/proxy/log-paths.txt`, `frontend/vite.config.ts` |
-| Schutz des Baus: eine Zeile wird nur in der Generation geschlossen, die der Bau gelesen hat (`written_at`, Migration 054), sonst bleibt sie `pending` (`changed`); ein Bau zur Zeit (Advisory Lock, Exit-Code 4); Platz auf der Platte vor dem Abruf (`disk_space`, die Zeilen bleiben `pending`); Schlüssel oder Zahlen, die die Tabelle nicht nimmt, oder ein kaputtes `keys.json` lassen nur den Satz scheitern, vor dem Upload geprüft (`keys_rejected`); `boundary-pins.json` nach jeder Datei | `jobs/boundaries.py` |
+| Schutz des Baus: eine Zeile wird nur in der Generation geschlossen, die der Bau gelesen hat (`written_at`, Migration 055), sonst bleibt sie `pending` (`changed`); ein Bau zur Zeit (Advisory Lock, Exit-Code 4); Platz auf der Platte vor dem Abruf (`disk_space`, die Zeilen bleiben `pending`); Schlüssel oder Zahlen, die die Tabelle nicht nimmt, oder ein kaputtes `keys.json` lassen nur den Satz scheitern, vor dem Upload geprüft (`keys_rejected`); `boundary-pins.json` nach jeder Datei | `jobs/boundaries.py` |
 
 **Abweichung vom Schnitt:** Der Prüflauf baut nicht aus `earthx_boundary_set`. Ein Block darf die lokale Datenbank nur
-lesen und wendet keine Migration an (`docs/lokale-pruefung.md`); ohne Migration 054 und `catalog-load` des Branches gibt
+lesen und wendet keine Migration an (`docs/lokale-pruefung.md`); ohne Migration 055 und `catalog-load` des Branches gibt
 es keine Zeile. Deshalb der Probelauf `--trial` wie `display_trial` von A4: derselbe Kern und dasselbe Kind, kein
 Schreiben in Datenbank oder Objektspeicher. Er lädt eine Datei und schneidet alle drei Ebenen daraus, nicht nur die
 Kreise. Das kostet keinen weiteren Abruf und misst auch die Gemeinden, den größten Satz. Der erste Bau in der Plattform
@@ -1603,7 +1604,7 @@ Datei 67,4 MB, Dauer 119 s, Spitze 349 MB (bei allen drei Ebenen gleich, siehe u
 | Teil | Ort |
 |---|---|
 | Hash des Stands 31.12.2025 aus `boundary-pins.json` in Git (F13 = 1, F18 = 1); Otto baut nach dem Merge ohne Schalter | `backend/catalog/boundaries.yaml` |
-| Vermerk nach den Nutzungsbedingungen (F16 = 1): „© BKG ({year}) dl-de/by-2-0, Datenquellen: <Link>“; `attribution_links` nennt die Wörter, die eine Webseite verlinkt (`BKG`, `dl-de/by-2-0`). Der Lader nimmt nur Wörter, die im Vermerk stehen, und nur https-Adressen; die Spalte `attribution_links` (jsonb, Objekt) kommt in Migration 054, eine Änderung behält den Bau | `catalog/boundaries.py`, `catalog/boundary_store.py`, Migration `054_boundary.sql` |
+| Vermerk nach den Nutzungsbedingungen (F16 = 1): „© BKG ({year}) dl-de/by-2-0, Datenquellen: <Link>“; `attribution_links` nennt die Wörter, die eine Webseite verlinkt (`BKG`, `dl-de/by-2-0`). Der Lader nimmt nur Wörter, die im Vermerk stehen, und nur https-Adressen; die Spalte `attribution_links` (jsonb, Objekt) kommt in Migration 055, eine Änderung behält den Bau | `catalog/boundaries.py`, `catalog/boundary_store.py`, Migration `055_boundary.sql` |
 | Spitze je Ebene: Der Kern misst die Werkzeuge jeder Ebene für sich (`peak_mb` je Satz) und meldet die größte als Spitze des Imports. Die 349 MB des Prüflaufs waren der Wert des ganzen Imports, in jede Zeile kopiert. Der Probelauf nennt ihn jetzt in der Zeile `Datei` und als `peak_mb` oben in `boundaries.json` | `processing/boundary_import.py`, `jobs/boundaries.py` |
 | Aufräumen (F19): Nach einem Bau ohne fehlgeschlagenen Satz löscht die Hülle die Dateien jedes Satzes und Stands ohne Zeile, also nicht mehr in `boundaries.yaml`, und nennt ihre Zahl. Nach einem fehlgeschlagenen Satz bleiben sie. Schlüssel anderer Form unter `reference/boundaries/` findet sie nicht und löscht sie nie. Verweigert der Speicher das Aufräumen, endet der Bau mit Exit-Code 1 und nennt nur die Klasse | `objectstore/reference.py` (`stored_boundaries`), `jobs/boundaries.py` (`remove_stale`) |
 | Der Block `a21-grenzen` verlangt `boundary-pins.json` nicht mehr, weil der Stand jetzt einen Hash hat | §15.5 |

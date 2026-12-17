@@ -43,7 +43,7 @@ _KEEPS = f"c.url = {LINK} AND (c.outcome = 'passed' OR c.guarded)"
 #: Reasons of ``unchecked`` that pass (no answer, too many requests, a server error): they count for the guard like a
 #: failure, so that a host that is down hides nothing (plan A18). ``robots``, an unconfirmed form of a catalogue page,
 #: a page too large and ``address_busy`` (the turn of a shared address was too far off, Takt je Adresse §3.6) do not pass
-#: and do not count; ``guard_closed`` (M6-30 V2) is never stored.
+#: and do not count; ``guard_closed`` and ``net_resting`` (M6-30 V2, V4) are never stored.
 TRANSIENT = "(reason IN ('unreachable', 'host_resting', 'gateway', 'api_shape') OR reason ~ '^http_(429|5[0-9][0-9])$')"
 #: Failures that say the page is gone (``404``, ``410``): never the check's fault, so they count for no guard and are
 #: never guarded; such entries are hidden however many they are (Otto, 25.11.2026, M5-67 §23).

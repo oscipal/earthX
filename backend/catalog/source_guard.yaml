@@ -10,3 +10,19 @@ failed_connects:
   window_s: 60
   pause_s: 600
   pauses_per_run: 3
+
+# V5: at most `per_minute` first attempts at new addresses of foreign hosts a minute, over every step and process of the
+# run; a request waits up to `max_wait_s` seconds for its turn, else it comes again in the next run.
+new_addresses:
+  per_minute: 30
+  max_wait_s: 600
+
+# V4, per network (/24): at most `new_per_minute` new addresses a minute, waited for up to `max_wait_s` seconds. Once
+# `dead` addresses of a network got no connection within `dead_window_s` seconds, the network takes no new address for
+# `rest_s` seconds (reason `net_resting`); addresses the run reached before go on.
+net24:
+  new_per_minute: 6
+  max_wait_s: 600
+  dead: 3
+  dead_window_s: 600
+  rest_s: 3600

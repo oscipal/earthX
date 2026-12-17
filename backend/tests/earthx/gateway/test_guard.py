@@ -1,10 +1,11 @@
-"""The guard against the pattern of a scan (M6-30; docs/plans/m6/m6-30-harvest-ohne-scan-muster.md §2.2, §2.3).
+"""The guard against the pattern of a scan (M6-30; docs/plans/m6/m6-30-harvest-ohne-scan-muster.md §2.2-§2.6).
 
 V1: every attempt without an answer names how it ended (``connect_timeout``, ``refused``, ``unreachable``, ``tls``,
 ``read_timeout``, ``transport``), and a name that does not resolve gets a line of its own (``dns``). V2: the failed
 connections of all instances are counted together; past the limit, a first attempt of the run at a new address of a
-guarded host waits for the pause, and at the last pause a run may meet it takes no new address any more. Hosts and
-addresses are reserved names; the coordinator is an in-memory model of the functions of migration 053.
+guarded host waits for the pause, and at the last pause a run may meet it takes no new address any more. V3 to V5 are in
+``test_guard_turns.py``. Hosts and addresses are reserved names; the coordinator is an in-memory model of the functions
+of migrations 053 and 054.
 """
 
 from __future__ import annotations
@@ -44,7 +45,20 @@ A = "www.portal-a.example.org"
 B = "www.portal-b.example.org"
 OWN = "stac.example.org"
 ADDRESSES = {A: "93.184.216.34", B: "93.184.216.35", OWN: "93.184.216.36"}
-LIMITS = GuardLimits(failed_max=2, failed_window_s=60, failed_pause_s=600, pauses_per_run=2)
+VALUES = {
+    "failed_max": 20,
+    "failed_window_s": 60,
+    "failed_pause_s": 600,
+    "pauses_per_run": 3,
+    "new_per_minute": 30,
+    "new_max_wait_s": 600,
+    "net_new_per_minute": 6,
+    "net_max_wait_s": 600,
+    "net_dead": 3,
+    "net_dead_window_s": 600,
+    "net_rest_s": 3600,
+}
+LIMITS = GuardLimits(**{**VALUES, "failed_max": 2, "pauses_per_run": 2})  # type: ignore[arg-type]
 
 
 def resolve(host: str, port: int) -> tuple[str, ...]:
@@ -59,42 +73,72 @@ def policy(**options: object) -> Policy:
 
 
 class Guarded(Recorder):
-    """The coordinator of every instance, with the guard as migration 053 keeps it, on the test's clock."""
+    """The coordinator of every instance, with the guard as migrations 053 and 054 keep it, on the test's clock: windows
+    and pauses per key, the turns of networks and of all new addresses (``earthx_source_reserve``), and one run."""
 
     def __init__(self, clock: Clock) -> None:
         super().__init__()
         self.clock = clock
-        self.events: list[float] = []
-        self.paused_at: float | None = None
-        self.paused_until = 0.0
-        self.seen: set[str] = set()
+        self.events: dict[str, list[tuple[float, str | None]]] = {}
+        self.paused_at: dict[str, float] = {}
+        self.paused_until: dict[str, float] = {}
+        self.next_start: dict[str, float] = {}
+        #: The run: address key → ``seen`` or ``resting``.
+        self.run: dict[str, str] = {}
         self.met: set[float] = set()
 
-    async def count(self, key: str, *, window_s: float, most: int, pause_s: float) -> tuple[int, bool]:
+    def pause(self, key: str, seconds: float) -> None:
+        self.paused_at[key], self.paused_until[key] = self.clock(), self.clock() + seconds
+
+    async def count(
+        self, key: str, *, window_s: float, most: int, pause_s: float, member: str | None = None
+    ) -> tuple[int, bool]:
         self.calls.append(("count", key))
         now = self.clock()
-        self.events = [at for at in self.events if at > now - window_s] + [now]
-        counted = len(self.events)
-        opened = counted > most and self.paused_until <= now
+        events = [event for event in self.events.get(key, []) if event[0] > now - window_s] + [(now, member)]
+        counted = len(events) if member is None else len({m for _, m in events})
+        opened = counted > most and self.paused_until.get(key, 0.0) <= now
         if opened:
-            self.paused_at, self.paused_until, self.events = now, now + pause_s, []
+            self.pause(key, pause_s)
+            events = []
+        self.events[key] = events
         return counted, opened
+
+    async def pause_left(self, key: str) -> float:
+        if key not in self.paused_until:
+            return await super().pause_left(key)
+        self.calls.append(("pause_left", key))
+        return max(self.paused_until[key] - self.clock(), 0.0)
+
+    async def reserve(self, key: str, interval_s: float, max_wait_s: float) -> float:
+        if not key.startswith(("net:", "out:")):
+            return await super().reserve(key, interval_s, max_wait_s)
+        self.calls.append(("reserve", key, interval_s))
+        now = self.clock()
+        turn = max(self.next_start.get(key, now), now)
+        if turn <= now + max_wait_s:
+            self.next_start[key] = turn + interval_s
+        return turn - now
 
     async def admit(self, key: str, *, guard: str, pauses: int) -> Admission:
         self.calls.append(("admit", key))
         assert guard == FAILED_CONNECTS_KEY
-        if key in self.seen:
-            return Admission(admitted=True)
+        if key in self.run:
+            return Admission(Admission.RESTING if self.run[key] == "resting" else Admission.KNOWN)
         now = self.clock()
-        if self.paused_until > now:
-            assert self.paused_at is not None
-            self.met.add(self.paused_at)
+        until = self.paused_until.get(guard, 0.0)
+        if until > now:
+            self.met.add(self.paused_at[guard])
         if len(self.met) >= pauses:
-            return Admission(admitted=False, closed=True)
-        if self.paused_until > now:
-            return Admission(admitted=False, wait_s=self.paused_until - now)
-        self.seen.add(key)
-        return Admission(admitted=True)
+            return Admission(Admission.CLOSED)
+        if until > now:
+            return Admission(Admission.WAIT, until - now)
+        return Admission(Admission.NEW)
+
+    async def mark(self, key: str, *, resting: bool) -> None:
+        self.calls.append(("mark", key, resting))
+        if resting or key not in self.run:
+            self.run[key] = "resting" if resting else "seen"
 
 
 def fails(error: Callable[[], Exception], hosts: frozenset[str] = frozenset({A, B, OWN})):
@@ -269,7 +313,7 @@ class TestCountingFailedConnections:
         (tripped,) = lines(caplog, "source guard tripped")
         assert (tripped.guard_failed, tripped.guard_window_s, tripped.guard_pause_s) == (3, 60.0, 600.0)
         assert A not in own_log_text(tripped) and ADDRESSES[A] not in own_log_text(tripped)
-        assert coordinator.paused_until == clock() + 600
+        assert coordinator.paused_until[FAILED_CONNECTS_KEY] == clock() + 600
 
 
 class TestTheGuardAtWork:
@@ -278,7 +322,7 @@ class TestTheGuardAtWork:
 
     @staticmethod
     def paused(clock: Clock, coordinator: Guarded, seconds: float = 600) -> None:
-        coordinator.paused_at, coordinator.paused_until = clock(), clock() + seconds
+        coordinator.pause(FAILED_CONNECTS_KEY, seconds)
 
     async def test_a_new_address_waits_for_the_pause_in_steps_and_then_goes(self) -> None:
         clock = Clock()
@@ -297,7 +341,7 @@ class TestTheGuardAtWork:
             assert handler_seen[-1] == start
             await gw.get(f"https://{B}/x")
         assert handler_seen[-1] >= start + 12
-        assert coordinator.seen == {address_key(ADDRESSES[A]), address_key(ADDRESSES[B])}
+        assert coordinator.run == {address_key(ADDRESSES[A]): "seen", address_key(ADDRESSES[B]): "seen"}
 
     async def test_the_wait_asks_the_stop(self) -> None:
         clock = Clock()
@@ -357,10 +401,25 @@ class TestItsSetting:
             {"failed_pause_s": 86_401},
             {"pauses_per_run": 0},
             {"pauses_per_run": 2.5},
+            {"new_per_minute": 0},
+            {"new_per_minute": 601},
+            {"new_max_wait_s": 3601},
+            {"net_new_per_minute": 1.5},
+            {"net_max_wait_s": 0},
+            {"net_dead": 101},
+            {"net_dead_window_s": 86_401},
+            {"net_rest_s": "1h"},
         ):
-            values = {"failed_max": 20, "failed_window_s": 60, "failed_pause_s": 600, "pauses_per_run": 3, **wrong}
             with pytest.raises(ValueError, match=next(iter(wrong))):
-                GuardLimits(**values)  # type: ignore[arg-type]
+                GuardLimits(**{**VALUES, **wrong})  # type: ignore[arg-type]
+
+    def test_the_turns_follow_from_the_numbers_a_minute(self) -> None:
+        limits = GuardLimits(**VALUES)  # type: ignore[arg-type]
+        assert (limits.new_interval_s, limits.net_interval_s) == (2.0, 10.0)
+
+    def test_an_admission_has_a_known_state(self) -> None:
+        with pytest.raises(ValueError, match="state"):
+            Admission("admitted")
 
     def test_limits_without_a_coordinator_that_keeps_the_guard_are_refused(self) -> None:
         with pytest.raises(ValueError, match="coordinator"):
