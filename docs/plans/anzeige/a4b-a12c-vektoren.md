@@ -987,10 +987,13 @@ Get-Content (Join-Path $out 'dauer.txt')
 - Zahlen im Lauf-Bericht (`anzeige.md`):
   - Notizen;
   - `pages_held`, `address_shared`, `host_interval`;
-  - je Host die Imports, die an der Prüfung der Vollständigkeit scheitern (`paging_unstable`, `truncated`; F14).
+  - je Host die Imports, die an der Prüfung der Vollständigkeit scheitern (`paging_unstable`, `truncated`; F14);
+  - je Host `features_dropped` (F16).
+- Objekte ohne Geometrie beim Wandeln verwerfen und als `features_dropped` zählen; der Import läuft weiter. Bleibt
+  kein Objekt, gilt wie bisher `empty` (F16).
 - Nachtrag `adr/0039` §8.5 und §10.2.
 
-Zwei Blöcke je Eintrag (F12) sind eine eigene Aufgabe mit Migration, nicht Teil von PR 2.
+Zwei Blöcke je Eintrag (F12) sind eine eigene Aufgabe mit Migration (A23), nicht Teil von PR 2. PR 2 kommt nach A23.
 
 ## 10b. Probelauf `a4b-probe` (Otto, 17.12.2026): Auswertung
 
@@ -1216,8 +1219,8 @@ Seiten nur geprobt.
   Index nicht an („NULL geometry not supported …“). Das ergibt genau `step:convert tool:ogr2ogr exit:1 gdal:1`, jetzt
   mit `cause:null-geometry`.
 - Gemischte Geometrietypen (Punkte und Linien) ergeben dagegen `geometry_mixed`, nicht `tool_failed`.
-- **Bekannte offene Stelle:** Ein Dienst mit Objekten ohne Geometrie scheitert beim Wandeln. Ob solche Objekte
-  verworfen werden (und gezählt) oder der Import endet, ist nicht entschieden (F16, §13b).
+- **Offen bis A4b PR 2:** Ein Dienst mit Objekten ohne Geometrie scheitert beim Wandeln. Otto hat F16 mit 1
+  entschieden (§13c): verwerfen und als `features_dropped` zählen, in A4b PR 2.
 
 **3. Wandlitz `gateway`:** beim Anbieter, kein Fix.
 
@@ -1379,6 +1382,7 @@ beim Wandeln (`tool_failed`, `cause:null-geometry`).
 | F13 | Mischung: Hosts, deren `hosts.yaml` mehr als 1 s verlangt, bleiben zurückgehalten (`host_interval`, wie in PR 1), bis der Worker `interval_s` einhält (QS-2, liegt beim M6-Chat). Hosts auf einer geteilten Adresse: höchstens ein Dienst-Auftrag je Adresse und Lauf (Option 3) | §10a; Option 3 in A4b PR 2; bis dahin hält PR 1 sie zurück (`address_shared`) |
 | F14 | 1: ohne `DescribeFeatureType` und ohne `sortBy`; der Bericht zählt je Host die Imports, die an der Prüfung der Vollständigkeit scheitern. Sind es viele, kommt `sortBy` als Folgeaufgabe | §4.3, §10a; Zählung in A4b PR 2 |
 | F15 | 1: A23 ist „zwei Blöcke je Eintrag“ (F12 = 2), vergeben, noch nicht gestartet; ändert an `type_ambiguous` nichts. Die Folgeaufgabe „Typwahl bei mehreren Typen“ heißt A24: erst zählen (Typen je Dienst, Präfixe der Typnamen), nichts bauen | §10b |
+| F16 | 1: Objekte ohne Geometrie beim Wandeln verwerfen und als `features_dropped` zählen, der Import läuft weiter; bleibt kein Objekt, gilt wie bisher `empty`. `features_dropped` erscheint im Bericht des Harvest je Host | §10a; Bau in A4b PR 2, nach A23 |
 
 ## 14. Quellen
 
