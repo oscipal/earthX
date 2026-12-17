@@ -200,11 +200,11 @@ Nacheinander, nie zwei Läufe gleichzeitig:
 | `PYTHONPATH=backend lint-imports --config .importlinter` | 19 Verträge gehalten, 0 gebrochen |
 | `shellcheck` 0.9.0 (`-x`) über `setup.sh`, `firewall/docker-user.sh`, `firewall/netblock.sh`, `harvest-stop.sh`, `harvest-cycle.sh`, `monitoring/watch.sh` | sauber, kein SC2015 |
 | `pytest backend/tests/earthx/gateway backend/tests/catalog backend/tests/test_module_boundaries.py` | 4645 passed |
-| `pytest backend/tests/earthx/discovery` (darin `test_sources_stopped.py`: gather, TaskGroup, die Stellen mit `except Exception`) | 2010 passed |
+| `pytest backend/tests/earthx/discovery` (darin `test_sources_stopped.py`: gather, TaskGroup, die Stellen mit `except Exception`) | 2010 passed; nach dem Nachtrag vom 17.12.2026 (unten) 2013 passed |
 | `pytest` über `test_deploy_setup.py`, `test_deploy_stop_and_block.py`, `test_deploy_harvest.py`, `test_harvest_cycle_script.py`, `test_deploy_watch.py`, `test_deploy_auth.py`, `backend/tests/compose`, `test_plans_layout.py`, `test_decision_log_format.py` (mit `shellcheck` 0.9.0 im Pfad) | 953 passed, 2 skipped (`sshd` fehlt; läuft als root), beide nicht von dieser Aufgabe |
 
 Die Tests der Firewall laufen in einem Netz-Namensraum (`unshare -rn`). Am Server prüft erst P6.5a (§5). `test_release_workflow.py` lief nicht: `ci.yml` und seine Platzhalter sind unberührt.
 
-**Geprüft, ob die Tests greifen:** Mit `SourcesStopped` als Unterart von `Exception` werden 13 Tests in `test_sources_stopped.py` rot (Takt, Health, Kandidaten, Anzeige, Rasterprobe, Puls), als Unterart von `GatewayError` 21 (dazu Linkprüfung, Register, Ernte). Gemessen in einer Kopie außerhalb des Repos.
+**Geprüft, ob die Tests greifen:** Mit `SourcesStopped` als Unterart von `Exception` werden 13 Tests in `test_sources_stopped.py` rot (Takt, Health, Kandidaten, Anzeige, Rasterprobe, Puls), als Unterart von `GatewayError` 21 (dazu Linkprüfung, Register, Ernte). Gemessen in einer Kopie außerhalb des Repos. *Nachtrag 17.12.2026 (Otto):* Auch `display_info.ask_all`, `display_raster.head_rasters` und das `main` von `raster_trial_probe` haben je einen Test: Ein normaler Fehler wird gebucht (`info_error`, `probe_error`, Exit 4), der Stopp kommt durch. Mit `SourcesStopped` als `Exception` werden alle drei rot.
 
 **Nicht mit Postgres getestet:** `run_harvest`, `run_linkcheck`, `run_registers` und `schedule.tick`; die Datenbank-Aufrufe sind in diesen Tests ersetzt. Die Ernte bucht den Stopp nach §6b; das deckt ein Test über ersetzte Aufrufe.
