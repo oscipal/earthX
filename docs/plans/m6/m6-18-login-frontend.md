@@ -1,6 +1,6 @@
 # M6-18 — Login im Frontend
 
-**Stand:** 17.12.2026, **Fassung 1: Plan mit Fragen F1–F8 (§8), nichts gebaut.** Gebaut wird erst nach Ottos Antworten.
+**Stand:** 17.12.2026, **Fassung 2: Antworten Ottos zu F1–F8 vom 17.12.2026 (§8a), PR 1 im Bau.** Fassung 1 war der Plan mit den Fragen (§8, Git-Verlauf des PR).
 **Aufgabe:** M6-18 laut `docs/adr/0043-identitaet-und-konten.md` §10 (Zeile „M6-18“), mit M6-21 (Jobliste im Browser, E7 aus M6-14), das in M6-18 aufgeht (Otto, 05.12.2026). Auftrag Otto 17.12.2026, **Stufe B**, Frontend, höchstens zwei Draft-PRs auf `claude/`-Branches. PR 1 ([#562](https://github.com/oscipal/earthX/pull/562)) trägt diesen Plan.
 
 **Grundlage:** `adr/0043` (§5.1, §5.2, §6.2, §7.1, §7.3, §8 T15, T17, §10, §13a, §13b); `docs/plans/m6/m6-17a-idp-betrieb.md` (§7a F8, F10, F13); `docs/plans/m6/m6-17b-konten-backend.md` (§3.3 Routen, §3.8, §4.2–§4.6, §5.1 Probe, §8 Hinweis für M6-18, §9a, §9b); `docs/plans/m6/m6-14-datenschutz.md` (§2.2 P29–P31, §6 E7); `docs/plans/m6/m6-12-oeffentlicher-betrieb.md` (§4.3 T4, Z22, §6.4); `docs/plans/m5/m5-44-registry-schloss.md`; `docs/ui/leitfaden.md` (§1, §4, §5, §8a); `docs/lokale-pruefung.md`. Code [P]: `backend/earthx/api/account_route.py`, `backend/earthx/identity/accounts.py` (`profile`, `export`, `safe_return_to`), `backend/earthx/api/processing_route.py` (`GET /processing/jobs`, `_limit_reached`, `_may_run`), `backend/earthx/api/viewer.py`, `backend/earthx/jobs/limits.py`, `backend/earthx/jobs/owners.py`, `deploy/proxy/Caddyfile`, `deploy/auth/compose.probe.yaml`, `frontend/` (Befund §1).
@@ -20,7 +20,7 @@
 5. **Jobliste vom Server (M6-21):** Unter `accounts` bestimmt `GET /processing/jobs`, welche Jobs das Panel „Jobs“ zeigt; `localStorage` hält nur noch, was der Server nicht kennt (Titel, Gruppe, Darstellung, Kopie des Auftrags), unter eigenem Schlüssel, und wird beim Abmelden geleert. Die Liste aus der Zeit vor den Konten bleibt unberührt (F4).
 6. **Gesperrte Knöpfe** nennen den Grund im Tooltip („Sign in to run jobs“, „Confirm your email address to run jobs“ …); eine `401` mitten im Besuch beendet die Anmeldung in der Oberfläche mit einer Meldung.
 7. **Nutzungsbedingungen (T4):** Mechanik mit Schalter `EARTHX_TERMS_VERSION` (leer = aus): Zustimmung je Fassung in `identity.account`, Dialog nach der Anmeldung, Jobs erst danach. Der Text kommt mit M6-12 Teil B; bis dahin Platzhalter (F6).
-8. **CSP:** Empfehlung, die CSP der App-Seiten in M6-18 zu erzwingen und die eigene CSP für `/auth/` (Hashes, `template.ftl`) als eigene kleine Aufgabe vor M5-45 und vor Stufe 3 zu bauen (F7).
+8. **CSP:** Die CSP der App-Seiten wird in M6-18 erzwungen; die eigene CSP für `/auth/` (Hashes, `template.ftl`) ist Aufgabe **M6-34**, vor M5-45 und vor Stufe 3 (F7 = 1).
 9. **Schnitt:** PR 1 = Plan, Stufe, Anmelden, Konto-Panel, Sperren, Vite- und Proxy-Zeile; PR 2 = Jobliste, Verbrauch und `429`, Nutzungsbedingungen, CSP der App (F1). Beide voraussichtlich über 400 Zeilen, vor allem Tests.
 10. **Lokale Prüfung:** Ohne Keycloak mit `npm run dev` gegen den lokalen Stack (Stufe `locked`: nichts ändert sich); mit Keycloak über das Wegwerf-Projekt aus M6-17b §5.1, erweitert um `api` und die gebaute Oberfläche des Branches (F8, braucht wieder die Ausnahme „up/down nur im Wegwerf-Projekt“).
 
@@ -91,7 +91,7 @@ Skizzen in Worten; Wortlaute der Oberfläche in §2.10.
 
 ### 2.3 Panel „Account“ (F3)
 
-Ein linkes Panel wie „Settings“: öffnet und schließt über sein Symbol in der Leiste, kein x (Leitfaden §5). Symbol `circle-user` aus Lucide, neu in `components/icons.ts` und in der Tabelle von Leitfaden §3; Platz in der Leiste über „Settings“ [A]. Nur in den Zuständen `signedOut` und `signedIn`.
+Ein linkes Panel wie „Settings“: öffnet und schließt über sein Symbol in der Leiste, kein x (Leitfaden §5). Symbol `circle-user` aus Lucide, neu in `components/icons.ts` und in der Tabelle von Leitfaden §3; Platz in der Leiste **unter** „Settings“ (Otto, 17.12.2026, F3 geändert). Nur in den Zuständen `signedOut` und `signedIn`.
 
 **Abgemeldet:** Titel „Account“, ein Knopf „Sign in“. Sonst nichts.
 
@@ -146,7 +146,7 @@ Eine Antwort `403` mit anderem Text zeigt die Statusleiste mit dem `detail` der 
 - **Unter `signedIn`** ist `GET /processing/jobs?limit=100` die Liste: Das Panel „Jobs“ zeigt genau die Jobs daraus, dazu aus dem Browser die eigenen gelöschten, noch wiederherstellbaren Jobs (`deletedUntil` in der Zukunft) und die abgelaufenen, deren Ergebnis-Layer noch liegt (für die Warnung ⚠). Die Liste wird beim Öffnen des Panels, bei Fokus und nach jedem eigenen Start neu geholt; der Status je Job läuft weiter über `events` bzw. Abfrage wie heute.
 - **Was der Server nicht kennt** (Titel, Umbenennung, Gruppe, Stapel, Darstellung, Kopie des Auftrags für „Start again“) bleibt in `localStorage`, aber unter **eigenem Schlüssel** `earthx.processing.account` und nur für Jobs, die der Server gemeldet hat. Ein Job vom Server ohne Eintrag (anderes Gerät) bekommt den Standardtitel aus Prozess und Zeit; „Start again“ ist dort gesperrt mit „The order of this job is in another browser“ [A].
 - **Abmelden und „Delete account“** leeren `earthx.processing.account` in diesem Browser (geteilte Rechner: keine Fläche eines Kontos bleibt liegen). Nach der nächsten Anmeldung kommen die Jobs vom Server zurück, Titel und Darstellung nicht.
-- **E7 (Frist der Fläche):** In beiden Listen fällt die Kopie des Auftrags weg, sobald der Job abgelaufen oder endgültig gelöscht ist; unter `signedIn` dazu jede Zeile, die der Server nicht mehr meldet und die nicht mehr wiederherstellbar ist. In der alten Liste (`off`) gilt: Kopie des Auftrags 30 Tage nach Ablauf bzw. endgültigem Löschen leer, Zeile bleibt (Vorschlag aus M6-14 E7). Einen Knopf „Clear list“ gibt es heute nicht; er kommt nicht dazu [A, Leitfaden „wenig Text“; das Löschen je Job reicht].
+- **E7 (Frist der Fläche; Auflage b, Otto 17.12.2026):** Für beide Listen gilt dieselbe Frist aus M6-14 E7: Die Kopie des Auftrags (`order`) eines abgelaufenen oder endgültig gelöschten Jobs wird **30 Tage** nach Ablauf bzw. Löschen geleert, die Zeile bleibt. Das gilt für den eigenen Schlüssel `earthx.processing.account` und für die alte Liste `earthx.processing.manager`, die für den Rückweg nach `locked` bleibt; geprüft wird bei jedem Laden der Liste, gleich in welcher Stufe. Unter `signedIn` zeigt das Panel eine Zeile, die der Server nicht mehr meldet, nur noch, solange sie wiederherstellbar ist oder ihr abgelaufenes Ergebnis als Layer liegt. Abmelden leert den eigenen Schlüssel ganz. Einen Knopf „Clear list“ gibt es heute nicht; er kommt nicht dazu [A, Leitfaden „wenig Text“; das Löschen je Job reicht].
 - **Die alte Liste `earthx.processing.manager`** bleibt unter `accounts` unangetastet und ungenutzt: Ihre Jobs haben keinen Eigentümer und laufen nach 7 Tagen ab (`adr/0043` §5.2: keine Übernahme); geht die Plattform zurück auf `locked` (Rückweg), gilt sie wieder. Abgemeldet zeigt „Jobs“ den Leerzustand „Sign in to see your jobs“.
 - **Permalinks:** unter `accounts` löscht der Eigentümer ohne Schlüssel; `earthx.permalinks` bleibt für ältere Links, wie es ist.
 
@@ -197,7 +197,7 @@ T17: erzwungene CSP „spätestens vor Stufe 3, mit M5-45 oder M6-18, was zuerst
 - **App-Seiten:** Die Oberfläche hält die CSP schon heute ein (§1.1: kein Inline-Skript, kein `eval`, Hosts in der Liste, Test `test_proxy_csp_hosts.py`). Erzwingen heißt: im `Caddyfile` `Content-Security-Policy` statt `-Report-Only` für alles außer `/auth/`; `check.sh` und die Proxy-Tests prüfen die Kopfzeile; Otto prüft im Browser, dass die Konsole auf allen Wegen von §6 keine Verletzung meldet. Ein kleiner Teil, der zu M6-18 passt.
 - **Seiten von Keycloak unter `/auth/`:** eigene CSP mit Hashes der festen Inline-Skripte, `'unsafe-hashes'` für die festen Handler, überschriebenes `template.ftl` im Theme `earthx`; die Hashes misst die Probe bei jedem Update von Keycloak (M6-17a §7a F10). Das ist Arbeit an Proxy, Theme und Probe, nicht am Frontend, und braucht einen eigenen Lauf mit Keycloak.
 
-Empfehlung F7 = 1: App-Seiten in M6-18 PR 2 erzwingen, `/auth/` als eigene kleine Aufgabe (Stufe B, ein PR) vor M5-45 und vor Stufe 3; T17 bekommt einen Nachtrag mit dieser Teilung.
+**Entschieden F7 = 1 (Otto, 17.12.2026):** App-Seiten in M6-18 PR 2 erzwingen; die CSP für `/auth/` ist die Aufgabe **M6-34** (Stufe B, vor M5-45 und vor Stufe 3; Auflage c). T17 bekommt mit PR 2 einen Nachtrag mit dieser Teilung.
 
 ### 2.9 Dev-Server und Proxy
 
@@ -271,7 +271,7 @@ Ich lasse laufen (nie zwei Läufe gleichzeitig; die volle Suite prüft die CI): 
 
 **Teil A, ohne Keycloak (jede Stufe des Baus):** `npm run dev` in `frontend/` gegen den lokalen Stack. Erwartet: kein Symbol „Account“, Jobs wie bisher aus diesem Browser, keine neuen Sperren, keine Meldung in der Konsole (Stufe `locked`, `/account` = `404`).
 
-**Teil B, mit Keycloak (Empfehlung F8 = 1):** das Wegwerf-Projekt `earthx-auth-probe` aus M6-17b §5.1, erweitert um
+**Teil B, mit Keycloak (F8 = 1, Otto 17.12.2026; Ausnahme von „kein up/down“ nur für das Wegwerf-Projekt dieser Prüfung, wie A11 in M6-17b, im Kopf jedes Blocks):** das Wegwerf-Projekt `earthx-auth-probe` aus M6-17b §5.1, erweitert um
 
 - einen Dienst `api` aus dem Image des Branches mit `EARTHX_ACCESS=accounts`, Rückkanal zu `auth`, Wegwerf-Secrets (Client, Dienstkonto, Rolle), Migrationen nur in der Datenbank der Probe (Schritt `catalog-load` im Wegwerf-Projekt, nie im lokalen Stack);
 - die gebaute Oberfläche des Branches im Proxy der Probe (`/srv`), alles unter `http://localhost:18080`.
@@ -352,11 +352,31 @@ Antwort je Frage mit der Nummer genügt („F1 = 1“). Empfehlung jeweils als e
 
 ---
 
+## 8a. Antworten Ottos (17.12.2026)
+
+| Nr. | Antwort | umgesetzt in |
+|---|---|---|
+| F1 | 1: zwei PRs wie §3 | §3 |
+| F2 | 1: Stufe aus `GET /account` | §2.1, `frontend/src/account.ts` |
+| F3 | 1, **geändert:** Symbol „Account“ **unter** „Settings“, Panel sonst wie vorgeschlagen | §2.3, `AppRail.tsx` |
+| F4 | 1, mit **Auflage b:** was im Browser bleibt (eigener Schlüssel), bekommt die Frist aus M6-14 E7; die alte Liste für den Rückweg nach `locked` ebenso | §2.5 (PR 2) |
+| F5 | 1: Felder `limit` und `until` | §2.6 (PR 2) |
+| F6 | 1: Mechanik hinter `EARTHX_TERMS_VERSION` | §2.7 (PR 2) |
+| F7 | 1, mit **Auflage c:** CSP für `/auth/` wird Aufgabe **M6-34** (vor M5-45 und vor Stufe 3) | §2.8 (PR 2: App-Seiten) |
+| F8 | 1, mit **Auflage d:** Ausnahme von „kein up/down“ nur für das Wegwerf-Projekt dieser Prüfung (Otto, 17.12.2026), wie A11 in M6-17b; im Kopf jedes Blocks | §6 |
+| Auflage a | Das Frontend setzt den Rücksprung; die `api` nimmt nur relative Pfade an (beginnt mit `/`, nicht `//`, kein Schema); prüfen und, falls nötig, in PR 1 absichern, mit Test | §8b |
+
+## 8b. Auflage a: Rücksprung nur auf relative Pfade
+
+**Befund [P]:** `identity.accounts.safe_return_to` nimmt nur einen Wert an, der mit `/` beginnt und nicht mit `//`, ohne `\`, ohne Steuerzeichen (auch Tab und Zeilenumbruch), ohne `/../`, höchstens 512 Zeichen; alles andere wird `/`. Ein Schema ist damit ausgeschlossen: Ein Wert mit Schema (`https:`, `javascript:`) beginnt nicht mit `/`. `begin_login` speichert nur den so geprüften Wert, der Callback leitet auf ihn weiter. Der Test `test_a_return_address_that_leaves_the_origin_becomes_the_start_page` deckte absolute Adresse, `//`, `\`, `/../`, Pfad ohne `/`, Zeilenumbruch und Überlänge ab.
+
+**Absicherung in PR 1:** Kein neuer Code in der `api` nötig. Der Test bekommt die fehlenden Formen dazu (`javascript:`, Schema ohne `//` wie `https:/x`, Tab nach dem ersten `/`, führendes Leerzeichen), und ein zweiter Test prüft, dass die Rücksprünge der App (`/?account=passkey-add`, Pfad mit Query der Seite) unverändert ankommen. Im Frontend baut `account.ts` `return_to` nur aus `location.pathname` und `location.search` (nie aus `href`), mit eigenem Test.
+
 ## 9. Offen, nicht in M6-18
 
 - **Keys am Konto** (M5-45): Formular „Unlock“ bleibt gesperrt (§2.4); M5-45 PR 2 baut es mit dem Zustand aus `account.ts`.
 - **Text der Nutzungsbedingungen, `/terms`, `/privacy`** (M6-12 Teil B, Anwalt).
 - **Grenzen je IP für `/auth/` und `/account/`** (M6-12 Teil B).
-- **CSP für `/auth/`** nach F7.
+- **CSP für `/auth/`:** Aufgabe M6-34 (F7 = 1), vor M5-45 und vor Stufe 3.
 - **Registrierung offen** (Stufe 3): Schritt Ottos nach `adr/0043` §5.2.
 - **Umstellung aller gesperrten Knöpfe auf `aria-disabled`** (Leitfaden §4, M6 Barrierefreiheit): neue Sperren dieser Aufgabe nutzen es schon.
