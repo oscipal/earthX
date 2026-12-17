@@ -25,6 +25,13 @@ import { useAppStore } from './store';
 // The page leaves for the IdP and comes back; tests replace the way out.
 export const navigation = { to: (href: string) => window.location.assign(href) };
 
+// What the page keeps before it leaves to sign in (`signInDraft.ts`: the order of the processing panel); set from there, so that this
+// store does not import the panel's.
+let beforeSignIn: (() => void) | null = null;
+export function onSignIn(listener: (() => void) | null): void {
+  beforeSignIn = listener;
+}
+
 export interface PanelLine {
   text: string;
   error: boolean;
@@ -126,7 +133,10 @@ export const useAccountStore = create<AccountStore>()((set, get) => ({
     else set({ line: lineAfter(reason, profile) });
   },
 
-  signIn: () => navigation.to(signInHref(returnTo(window.location))),
+  signIn: () => {
+    beforeSignIn?.();
+    navigation.to(signInHref(returnTo(window.location)));
+  },
 
   signOut: async () => {
     let res: Response;

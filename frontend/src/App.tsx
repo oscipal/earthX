@@ -26,6 +26,7 @@ import { inspectorKindOf } from './inspectorKind';
 import { mapEdgeClasses } from './mapEdges';
 import { openDatasetInAddress } from './datasetLink';
 import { openPermalinkInAddress } from './permalink';
+import { takeDraft } from './signInDraft';
 import { forgetJobsWindow } from './preferences';
 import { refreshAccountJobsSoon, useProcessingStore } from './processingStore';
 import { ticksOfSearch, useAppStore } from './store';
@@ -57,7 +58,7 @@ export default function App() {
 
   // `?permalink=` and `?dataset=` are opened once the datasets are there: loading them resets the selection.
   useEffect(() => {
-    void loadDatasets().then(openPermalinkInAddress).then(openDatasetInAddress);
+    void loadDatasets().then(openPermalinkInAddress).then(openDatasetInAddress).then(() => takeDraft());
   }, [loadDatasets]);
 
   // "System" in the settings: the theme follows the system's colour scheme, also while the page is open.
