@@ -80,6 +80,14 @@ def test_a_new_attribution_or_licence_keeps_the_build(clean: psycopg.Connection)
     changed = dataclasses.replace(SOURCE, attribution="© BKG ({year}) dl-de/by-2-0")
     assert write_boundary_sets(clean, [changed]) == BoundaryWrite(updated=4)
     assert _rows(clean)[("de-district", "1951-12-31")][:3] == ("built", HASH, "© BKG (1951) dl-de/by-2-0")
+    linked = dataclasses.replace(changed, attribution_links={"BKG": "https://www.bkg.bund.de"})
+    assert write_boundary_sets(clean, [linked]) == BoundaryWrite(updated=4)
+    assert write_boundary_sets(clean, [linked]) == BoundaryWrite()
+    stored = clean.execute(
+        "SELECT status, attribution_links FROM public.earthx_boundary_set WHERE set_id = 'de-district'"
+        " AND stand = '1951-12-31'"
+    ).fetchone()
+    assert stored == ("built", {"BKG": "https://www.bkg.bund.de"})
     assert _keys(clean) == 1
     # An update is no new generation: a build running meanwhile still closes its row.
     assert clean.execute(_GENERATIONS).fetchall() == generations

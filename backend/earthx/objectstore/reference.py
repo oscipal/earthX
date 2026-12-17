@@ -31,7 +31,7 @@ __all__ = [
 BOUNDARY_PREFIX = "reference/boundaries/"
 #: The files of one set and stand and what they are served as.
 BOUNDARY_FILES = {"tiles.pmtiles": "application/vnd.pmtiles", "keys.json": "application/json"}
-# As the check of `earthx_boundary_set.set_id` (migration 053).
+# As the check of `earthx_boundary_set.set_id` (migration 054).
 _SET_ID = re.compile(r"^[a-z]{2}-[a-z_]{2,32}$")
 
 

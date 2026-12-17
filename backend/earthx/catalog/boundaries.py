@@ -69,6 +69,7 @@ _ARS_RAW = re.compile(r"^([0-9]{2}|[0-9]{3}|[0-9]{5}|[0-9]{9}|[0-9]{12})$")
 _BFS_RAW = re.compile(r"^0*([0-9]{1,4})(\.0+)?$")
 _STAND = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
 _SOURCE_KEYS = frozenset({"country", "name", "licence", "attribution", "levels", "stands"})
+_SOURCE_OPTIONAL = frozenset({"attribution_links"})
 _LEVEL_KEYS = frozenset({"layer", "key_field", "name_field", "where", "area_km2"})
 _LEVEL_REQUIRED = _LEVEL_KEYS - {"where"}
 _STAND_KEYS = frozenset({"url", "sha256", "member"})
@@ -129,6 +130,8 @@ class BoundarySource:
     attribution: str
     levels: tuple[BoundaryLevel, ...]
     stands: tuple[BoundaryStand, ...]
+    #: Words of the attribution and the address a web page links them to (VG250: ``BKG``, ``dl-de/by-2-0``, F16).
+    attribution_links: Mapping[str, str] = MappingProxyType({})
 
     @property
     def key_form(self) -> str:
@@ -208,8 +211,8 @@ def _stand(where: str, stand: object, value: object) -> BoundaryStand:
 def _source(source_id: object, value: object, terms: Mapping[str, LicenceTerm]) -> BoundarySource:
     if not isinstance(source_id, str) or not _SOURCE_ID.match(source_id):
         raise _fail(str(source_id), "a source id like 'de-vg250'")
-    if not isinstance(value, dict) or set(value) != _SOURCE_KEYS:
-        raise _fail(source_id, f"the keys {', '.join(sorted(_SOURCE_KEYS))}")
+    if not isinstance(value, dict) or not _SOURCE_KEYS <= set(value) <= _SOURCE_KEYS | _SOURCE_OPTIONAL:
+        raise _fail(source_id, f"the keys {', '.join(sorted(_SOURCE_KEYS))} and optionally attribution_links")
     country = value["country"]
     if not isinstance(country, str) or country not in LEVELS or source_id[:2] != str(country).lower():
         raise _fail(f"{source_id}.country", f"one of {', '.join(sorted(LEVELS))}, the start of the source id")
@@ -222,6 +225,7 @@ def _source(source_id: object, value: object, terms: Mapping[str, LicenceTerm]) 
         raise _fail(f"{source_id}.attribution", "a text; '{year}' is the only placeholder")
     if not isinstance(name, str) or not name.strip():
         raise _fail(f"{source_id}.name", "the name of the product")
+    links = _links(f"{source_id}.attribution_links", value.get("attribution_links", {}), attribution)
     levels, stands = value["levels"], value["stands"]
     if not isinstance(levels, dict) or not levels:
         raise _fail(f"{source_id}.levels", "a mapping of level to layer")
@@ -236,7 +240,23 @@ def _source(source_id: object, value: object, terms: Mapping[str, LicenceTerm]) 
         levels=tuple(_level(f"{source_id}.levels", key, item, country) for key, item in levels.items()),
         stands=tuple(sorted((_stand(f"{source_id}.stands", key, item) for key, item in stands.items()),
                             key=lambda stand: stand.stand)),
+        attribution_links=MappingProxyType(links),
     )
+
+
+def _links(where: str, value: object, attribution: str) -> dict[str, str]:
+    """Words of the attribution with the https address a web page links them to; each word must be in the text."""
+    if not isinstance(value, dict):
+        raise _fail(where, "a mapping of a word of the attribution to an https address")
+    for word, url in value.items():
+        if not isinstance(word, str) or not word.strip() or word not in attribution:
+            raise _fail(where, "words that stand in the attribution")
+        try:
+            if not isinstance(url, str) or not _URL.match(url) or not host_of(url):
+                raise UrlRejected("not https")
+        except (UrlRejected, ValueError):
+            raise _fail(f"{where}.{word}", "an https address") from None
+    return dict(value)
 
 
 def read_boundaries(path: Path, terms: Mapping[str, LicenceTerm]) -> tuple[BoundarySource, ...]:

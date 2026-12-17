@@ -55,6 +55,8 @@ def _key(conn: psycopg.Connection, key: str = "099990000001", **values: object) 
         {"key_field": "ARS || GEN"},
         {"key_form": "plz"},
         {"where_equal": "[4]"},
+        {"attribution_links": "[]"},
+        {"attribution_links": '"https://www.bkg.bund.de"'},
         {"area_km2": 0},
         {"status": "done"},
         {"status": "failed"},

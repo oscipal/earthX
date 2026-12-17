@@ -2,8 +2,9 @@
 
 One row of ``earthx_boundary_set`` per set and stand. A row the file no longer names goes, with its keys. A row whose
 file or cut changed (address, member, layer, fields, filter, area, or a hash other than the one built) is written anew
-as ``pending``, so the worker builds it again; its keys go with the old row. A change of licence or attribution only,
-or a hash in Git equal to the one built (the step after a ``--pin`` run, plan F13), keeps the build.
+as ``pending``, so the worker builds it again; its keys go with the old row. A change of licence or attribution only
+(also of the words it links), or a hash in Git equal to the one built (the step after a ``--pin`` run, plan F13),
+keeps the build.
 
 A separate module from :mod:`earthx.catalog.boundaries`: the worker core reads that one, and must reach no database
 (KLAERUNGEN B9).
@@ -26,7 +27,7 @@ __all__ = ["BoundaryWrite", "boundary_rows", "write_boundary_sets"]
 _BUILD = ("source_id", "country", "level", "source", "member", "layer", "key_field", "name_field", "key_form",
           "where_equal", "area_km2")
 #: The columns the map shows only.
-_SHOWN = ("licence_ref", "attribution")
+_SHOWN = ("licence_ref", "attribution", "attribution_links")
 _COLUMNS = ("set_id", "stand", *_BUILD, "sha256", *_SHOWN)
 
 
@@ -53,12 +54,13 @@ def boundary_rows(sources: Iterable[BoundarySource]) -> dict[tuple[str, str], di
                     "key_field": level.key_field, "name_field": level.name_field, "key_form": source.key_form,
                     "where_equal": dict(level.where), "area_km2": level.area_km2, "sha256": stand.sha256,
                     "licence_ref": source.licence, "attribution": source.attribution_for(stand.stand),
+                    "attribution_links": dict(source.attribution_links),
                 }
     return rows
 
 
 def _insert(conn: psycopg.Connection, row: dict[str, Any]) -> None:
-    values = {**row, "where_equal": Jsonb(row["where_equal"])}
+    values = {**row, "where_equal": Jsonb(row["where_equal"]), "attribution_links": Jsonb(row["attribution_links"])}
     conn.execute(
         f"INSERT INTO public.earthx_boundary_set ({', '.join(_COLUMNS)}) "
         f"VALUES ({', '.join(f'%({name})s' for name in _COLUMNS)})",
@@ -93,8 +95,9 @@ def write_boundary_sets(conn: psycopg.Connection, sources: Iterable[BoundarySour
         elif any(old[name] != row[name] for name in ("sha256", *_SHOWN)):
             conn.execute(
                 "UPDATE public.earthx_boundary_set SET sha256 = %(sha256)s, licence_ref = %(licence_ref)s, "
-                "attribution = %(attribution)s, updated_at = now() WHERE set_id = %(set_id)s AND stand = %(stand)s",
-                row,
+                "attribution = %(attribution)s, attribution_links = %(attribution_links)s, updated_at = now() "
+                "WHERE set_id = %(set_id)s AND stand = %(stand)s",
+                {**row, "attribution_links": Jsonb(row["attribution_links"])},
             )
             updated += 1
     return BoundaryWrite(inserted, updated, rebuilt, removed)
