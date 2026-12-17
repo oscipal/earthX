@@ -110,6 +110,7 @@ from earthx.discovery.display_queue import (
 from earthx.discovery.display_raster import by_size, check_rasters, head_rasters, size_class
 from earthx.discovery.display_raster import needs_head as raster_needs_head
 from earthx.discovery.display_raster import take_passed as take_passed_rasters
+from earthx.discovery.display_vector import PENDING as IMPORT_PENDING
 from earthx.discovery.display_vector import SERVICE, PageBudget, check_vectors, head_vectors, needs_head, take_passed
 from earthx.discovery.map_capabilities import InfoOffer
 from earthx.discovery.source_gateway import open_source_gateway, stoppable
@@ -710,6 +711,7 @@ def run_display(
         results: list[CheckResult] = []
         rasters: list[tuple[tuple[DisplayCandidate, BlockAddress, str], RasterDraft]] = []
         budget = PageBudget(rules.service_pages_per_host, _shared(plans))
+        held_now: set[str] = set()
         for candidate, found in asyncio.run(_probe_all(queue.due, open_gateway, hosts, deadline, clock,
                                                        rules.max_crawl_delay, refused, rules, plans)):
             host = _host(candidate.resource.get("href") if candidate.resource else None)
@@ -739,10 +741,16 @@ def run_display(
             run.blocks_made[candidate.profile.name] += 1
             if candidate.profile.name == "map-wms" and tier.value == "display":
                 _count_offer(run, ("new", candidate.profile.name, candidate.licence_class), found.info, reason=True)
+            if found.address.kind is DisplayKind.VECTOR and candidate.profile.name == SERVICE:
+                # Its check names the profile, so the block is checked again as a service, not with a HEAD (A4b).
+                results.append(CheckResult(candidate.row.dataset_id, SERVICE, host, found.address.version,
+                                           IMPORT_PENDING.outcome, IMPORT_PENDING.reason))
             if found.address.kind is DisplayKind.VECTOR and candidate.profile.name == SERVICE and (
                     held := budget.refuses(host, found.pages or 1)) is not None:
-                # The block waits for a run with room for its pages, or for the turn of its address (A4b F4, F13).
+                # The block waits for a run with room for its pages, or for the turn of its address (A4b F4, F13); it
+                # is not probed again in this run.
                 run.imports[held] += 1
+                held_now.add(candidate.row.dataset_id)
             elif found.address.kind is DisplayKind.VECTOR:
                 # The block waits for its import (A4): the worker reads the file, the check takes its result.
                 run.imports[request_import(conn, candidate.row.dataset_id, profile=candidate.profile.name,
@@ -767,8 +775,9 @@ def run_display(
         # Vector blocks first: one HEAD each, and their files run out if they are not confirmed in time (A4).
         vectors = [block for block in blocks if block.address.kind is DisplayKind.VECTOR]
         rows = read_imports(conn, [block.dataset_id for block in vectors])
-        heads = asyncio.run(_head_all([b for b in vectors if needs_head(b, rows.get(b.dataset_id))], profiles, rules,
-                                      open_gateway, hosts, deadline, clock, plans))
+        heads = asyncio.run(_head_all([b for b in vectors if needs_head(b, rows.get(b.dataset_id))
+                                       and b.dataset_id not in held_now], profiles, rules, open_gateway, hosts,
+                                      deadline, clock, plans))
         budget.share(_shared(plans))  # the hosts of the due blocks are resolved by now
         checks, takes, actions = check_vectors(conn, vectors, heads, rows, retry_days=rules.retry_days, budget=budget)
         run.imports.update(actions)

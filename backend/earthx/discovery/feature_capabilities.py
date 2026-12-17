@@ -228,10 +228,11 @@ def read_wfs(body: bytes, href: str, title: str | None = None) -> FeatureService
     names = [(_text(element, "Name") or "", _text(element, "Title")) for element in types]
     if not types or not all(name for name, _ in names) or any(not name.isprintable() for name, _ in names):
         return Refusal("capabilities_invalid")
-    wanted = _param(href, "typenames", "typename")
+    asked = _param(href, "typenames", "typename")
+    wanted = unquote_value(asked).strip() if asked is not None else None
     if wanted is not None and not wanted.isprintable():
         return Refusal("address")
-    index = _chosen(names, wanted and unquote_value(wanted).strip(), title)
+    index = _chosen(names, wanted, title)
     if isinstance(index, Refusal):
         return index
     feature, type_name = types[index], names[index][0]
