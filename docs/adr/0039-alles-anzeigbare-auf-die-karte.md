@@ -10,6 +10,9 @@
 - **Nachtrag 2026-12-02 (A12, Otto 02.12.2026; A12a gebaut):** Anzeige-Einträge sind über die Collection Search mit dem Filter `display` auffindbar (`adr/0026` §17), mit eigener Suchfläche `search_extent` im Block (Migration 046) und der Zählung von `Dimension name="time"` je Profil im Lauf-Bericht (`plans/anzeige/a12-anzeige-in-der-suche.md`, §3 hier: unverändert, nur gezählt).
 - **Nachtrag 2026-12-05 (A14a, Otto 03.12. und 05.12.2026):** A6 läuft als A14 (`plans/anzeige/a14-raster-dateien.md`, F1); A14a baut Probe, Kopie und Prüfung der TIFF-Familie. Eingearbeitet in §6.2 und §10.2.
 - **Nachtrag 2026-12-05 (Richtung der A-Reihe, Otto 03.12.2026; Doku-Runde 05.12.2026):** WMS wird abgeschlossen statt ausgebaut, Vektoren kommen auf denselben Stand, der Schwerpunkt liegt auf Raster-Dateien. Die Entscheidungen von 2026-11-28 bleiben; der Nachtrag ändert Reihenfolge und Gewicht, nicht den Schnitt (§16). Zahlen des zweiten Laufs vom 01.12.2026 in §10.1.
+- **Nachtrag 2026-12-17 (A21a, Plan `plans/anzeige/a21-statistik-auf-der-karte.md`, Otto 16.12.2026):** Eine vierte Art
+  `table`: Tabellen von Statistikämtern, deren Gebietsschlüssel einen Grenzsatz der Plattform treffen, sind nicht mehr
+  ausgeschlossen. Eingearbeitet in §1, §3, §10.2 und §18.
 - **Datum:** 2026-11-28.
 - **Aufgabe:** Auftrag von Otto vom 28.11.2026, Stufe C. Die Nummer 0039 war beim Start frei: Auf `main` endet die Reihe mit 0038, und von den offenen PRs ändert nur #437/#438 ein ADR (0026).
 - **Autonomiestufe:** C. Kein Produktivcode.
@@ -118,6 +121,8 @@ Ottos Vorgabe verschiebt die Grenze: **Sichtbarkeit auf der Karte hängt an der 
 - Processing auf Vektoren über die erste Auswahl in §5.7 hinaus; das braucht ein eigenes ADR zu Rezept und Operatoren (`adr/0014`).
 - Würfelformate HDF und GRIB jenseits der Zählung; sie folgen dem Leseweg aus `adr/0029`.
 - Punktwolken (LAS/LAZ), CAD (DXF/DWG) und Tabellen ohne Geometrie.
+  - *Nachtrag 2026-12-17 (A21):* Tabellen ohne Geometrie bleiben ausgeschlossen, außer ihre Gebietsschlüssel treffen
+    einen Grenzsatz der Plattform (Art `table`, §18).
 
 ## 2. Befund
 
@@ -176,7 +181,7 @@ Ottos Vorgabe verschiebt die Grenze: **Sichtbarkeit auf der Karte hängt an der 
 
 **Was der Anzeige-Block ist (Vorschlag, Form im Plan von A1):**
 
-- `kind`: `map_wms`, `map_wmts`, `map_ogcapi`, `vector`, `raster`.
+- `kind`: `map_wms`, `map_wmts`, `map_ogcapi`, `vector`, `raster`; seit A21 auch `table` (Werte je Gebietsschlüssel auf eigenen Grenzen, §18).
 - `endpoint`: die geprüfte Adresse; die Vorlage der Kachel wird daraus abgeleitet und nie aus einer Anfrage genommen.
 - `layer`, `style`, `format`, `tile_matrix_set` je nach Art.
 - `legend`: Adresse der Legende der Quelle oder ein Verweis auf den eigenen Stil.
@@ -679,7 +684,7 @@ Regel (F13 = 1): A1 und A2 zuerst, dann nach Zahl. Ein Weg mit größerer Zahl r
 
 **Warum A3 vor A4, obwohl Vektor zusammen mehr Einträge hat:** A4 hängt am Spike zu GDAL (neue Abhängigkeit im Image, F4) und braucht vier PRs. A3 braucht keine neue Abhängigkeit und bringt 10 001 Einträge mit zwei PRs. Außerdem zeigt A3 einen Teil der WFS-Einträge schon als Bild (Überschneidung oben). A4 bringt danach Klick und Export.
 
-**Nicht im Schnitt:** ATOM-Feeds (276) und WCS (155) brauchen eigene Protokolle (ATOM: M5-09; WCS: Coverage-Abfrage). HDF/GRIB (16) folgen `adr/0029`. Tabellen, Dokumente und Seiten (`rest`) haben keine Karte.
+**Nicht im Schnitt:** ATOM-Feeds (276) und WCS (155) brauchen eigene Protokolle (ATOM: M5-09; WCS: Coverage-Abfrage). HDF/GRIB (16) folgen `adr/0029`. Tabellen, Dokumente und Seiten (`rest`) haben keine Karte. *Nachtrag 2026-12-17:* Tabellen mit Gebietsschlüssel bekommen eine Karte über A21 (§18).
 
 ## 11. Widersprüche zu bestehenden Regeln
 
@@ -905,6 +910,24 @@ Bei „aus“ fragt der Lauf `harvest-display` keinen WMS-Anbieter an: keine Pro
 ### 17.4 Bleibt
 
 Tabellen, Migrationen, Code, Prüfungen und Routen. Der Bestand („alles, was wir gesammelt haben“) und die Fixtures bleiben.
+
+---
+
+## 18. Nachtrag 2026-12-17: Tabellen als vierte Art (A21)
+
+Grundlage: `plans/anzeige/a21-statistik-auf-der-karte.md` (fest, Otto 16.12.2026, F1–F12 = 1).
+
+- **Art `table`:** Ein Eintrag mit einer Tabelle (ein Wert je Gebiet) zeigt die Gebiete eingefärbt, wenn die
+  Gebietsschlüssel einen Grenzsatz der Plattform treffen (Plan §3, §8.4). Der Block hält nur die Wertedatei unter
+  `display/{id}/{fassung}/` mit Frist wie §5.2; die Grenzen hält die Plattform einmal für alle.
+- **Grenzsätze:** je Land, Ebene und Stand in `backend/catalog/boundaries.yaml` (Entscheidung in Git, Datei über
+  `gateway` mit SHA-256), gebaut im Worker zu PMTiles und `keys.json` unter `reference/boundaries/<satz>/<stand>/`,
+  ohne Frist; Schlüssel und Namen zusätzlich in `earthx_boundary_key` (Migration 053). Keine Geometrie in Postgres
+  (V-c in §5.1 bleibt verworfen).
+- **Lizenz:** wie §7, dazu die Lizenz des Grenzsatzes (K1/K2 nach Ottos Einstufung). K5 hat keine Tabellen-Karte: Die
+  eingefärbte Karte ist ein eigenes Bild, keine unveränderte Darstellung (Plan §7).
+- **Daten vor Bild (§3):** Hat ein Eintrag einen Tabellen-Block und ein Kartenbild, zeigt er die Tabelle (Plan §8.5).
+- Gebaut in A21a (Grenzen), A21b (Tabellen lesen), A21c (Harvest), A21d (Karte); Stand im Plan §11.
 
 ---
 

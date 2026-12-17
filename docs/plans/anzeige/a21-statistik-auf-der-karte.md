@@ -1269,6 +1269,54 @@ Die Fragen bleiben unten im Wortlaut des Entwurfs.
 
 ---
 
+**Fragen aus A21a PR 1 (17.12.2026), offen.** Befund dazu in §15.2.
+
+**F13 — Hash der Grenzdatei beim ersten Lauf (§4.2):** Der Hash steht erst fest, wenn jemand die Datei geladen hat; aus
+der Sitzung wird keine Quelle abgerufen (`adr/0002`).
+1. Ein Satz ohne `sha256` in `boundaries.yaml` wird nur mit dem ausdrücklichen Schalter `--pin` gebaut. Der Lauf
+   schreibt den Hash in eine Datei im Ausgabeordner (nicht ins Log), die Zeile in der Datenbank heißt `pinned`; der
+   Hash kommt mit dem nächsten PR in `boundaries.yaml`, danach baut nur noch der Hash aus Git **(Empfehlung)**
+2. zwei Läufe: erst nur den Hash melden, dann bauen
+3. Otto rechnet den Hash selbst und trägt ihn vor dem ersten Lauf ein
+
+**F14 — Stände 2008 und 1998 (§3.4):** Die Doku des BKG sagt „Historische Daten: Verfügbar ab 1997“ [P]; ob das Archiv
+`vg250_ebenen_1231` die Stichtage 31.12.2008 und 31.12.1998 hält und in welchem Format, zeigt nur sein Verzeichnis, das
+aus der Sitzung nicht erreichbar ist. GeoPackage gibt es erst seit 2022 [P, Kundeninformation]; ältere Jahre sind
+vermutlich nur Shape [A].
+1. Du schaust ins Verzeichnis des Archivs und nennst je Stand die Adresse (31.12.2008, 31.12.1998, dazu 2022, 2023,
+   2018 nach F15); gibt es sie nur als Shape, liest der Kern in PR 2 auch Shape-ZIPs (eine `.shp` je Ebene)
+   **(Empfehlung)**
+2. für 2008 und 1998 VG-Hist: nur Kreise, Jahresscheiben 1945 bis heute, generalisiert, EPSG:5243, **CC BY 4.0**
+   (eigene Einstufung durch dich, eigener Vermerk)
+3. ohne 2008 und 1998; rund 350 Tabellen bleiben ohne Karte
+
+**F15 — Welcher VG250-Stand zu „Gebietsstand JJJJ“ (§3.4):**
+1. wie §3.4: „Gebietsstand 01.01.JJJJ“ bzw. „GS ab 01.01.JJ“ ist VG250 zum 31.12. des Vorjahrs; ein Stand mitten im
+   Jahr (Kreisreform Sachsen 01.08.2008) ist der 31.12. desselben Jahres. Also 31.12.2022 (für 2023), 31.12.2023
+   (2024), 31.12.2018 (2019), 31.12.2008, 31.12.1997 (1998). Der Nachlauf von `a21-bestand` prüft die Daten in den Titeln
+   **(Empfehlung)**
+2. die Variante zum 01.01. (`vg250_ebenen_0101`, „Arbeitsstand“) des genannten Jahres; ihr Archiv ist ebenso ungeprüft
+3. je Jahr beide Stichtage; doppelter Speicher, die Wahl nach Treffern entscheidet
+
+**F16 — Quellenvermerk VG250 (§4.1):** Die Nutzungsbedingungen vom 19.08.2025 nennen „© BKG (Jahr des letzten
+Datenbezugs) dl-de/by-2-0, Datenquellen: <Link>“ mit einem Hinweis auf Veränderungen [P]. Die Form „© GeoBasis-DE /
+BKG (<Jahr>) dl-de/by-2-0“ fand die Recherche in keiner gelesenen Quelle. `boundaries.yaml` hat bis zur Antwort deine
+Form, mit dem Jahr des Stands.
+1. Wortlaut der Nutzungsbedingungen mit dem Link auf die Datenquellen und „(modified)“, Jahr des Stands
+   **(Empfehlung)**
+2. deine Form bleibt
+3. wie 1, aber das Jahr des Downloads
+
+**F17 — Schweiz, aktueller Stand (§3.4, §4.1):** Adresse der Datei und Namen der Layer im GeoPackage fand die
+Recherche nicht; die Ausgabe 2027 (Stand 01.01.2027) ist laut Produktseite vom 16.12.2026 schon da. Der Filter
+`OBJEKTART = 0` und `ICC = CH` für Gemeinden (ohne ungeteilte Seen, Kommunanzen und Ausland) ist abgeleitet [A].
+Bezirke fehlen, weil Kantone ohne Bezirke keine haben (`BEZIRKSNUMMER` leer, [P]); die Summe der Flächen träfe die
+Schweiz nicht.
+1. Du nennst die Adresse der Ausgabe 2027 als GeoPackage; der erste Lauf meldet die Layer, der Satz kommt in PR 2 bzw.
+   einem Nachtrag **(Empfehlung)**
+2. Ausgabe 2026 (Stand 01.01.2026)
+3. CH erst mit A21c, wenn die Tabellen des BFS gemessen sind
+
 ## 14. Quellen
 
 Websuche am 16.12.2026; die Seiten selbst wurden nicht abgerufen (Stufe S).
@@ -1322,3 +1370,57 @@ Websuche am 16.12.2026; die Seiten selbst wurden nicht abgerufen (Stufe S).
   https://docs.maptiler.com/guides/maps-apis/maps-platform/join-maptiler-countries-with-your-own-custom-data-and-make-a-choropleth-map
 - Generalisierung: PostGIS `ST_CoverageSimplify` https://postgis.net/docs/ST_CoverageSimplify.html; tippecanoe
   gemeinsame Grenzen https://felt.com/blog/tippecanoe-polygons-shard-gaps, https://github.com/mapbox/tippecanoe/issues/562
+
+---
+
+## 15. A21a: Grenzen (Stand 17.12.2026)
+
+### 15.1 Umsetzung PR 1
+
+| Teil | Ort |
+|---|---|
+| Grenzsätze als Entscheidung in Git: je Quelle Land, Lizenz (nur K1/K2 aus `terms.yaml`), Vermerk mit `{year}`, Ebenen mit Layer, Feld für Schlüssel und Namen, Filter auf Gleichheit, Fläche des Landes; je Stand Adresse, `sha256`, Name der Datei im ZIP. Felder und Filter sind reine Bezeichner oder Zahlen, weil sie SQL eines Werkzeugs werden | `backend/catalog/boundaries.yaml`, `earthx/catalog/boundaries.py` |
+| Schlüssel nach §3.1 an einer Stelle: ARS mit 12 Stellen (2, 3, 5, 9 Stellen mit Nullen gefüllt), `CH-<Nummer>` | `catalog/boundaries.py` (`normal_key`) |
+| Tabellen `earthx_boundary_set` (Kopie aus Git und Zustand des Baus) und `earthx_boundary_key` (Schlüssel, Name, Fläche, Rahmen, Punkt für die Beschriftung), mit Rückweg | Migration `053_boundary.sql` |
+| Kern: Datei über `fetch` (im Worker `gateway`), SHA-256 vor jedem Lesen, genau ein GeoPackage im ZIP, je Ebene `ogr2ogr` mit Filter nach FlatGeobuf (EPSG:4326, 2D, `-makevalid`), Fläche in EPSG:3035 vor jeder Vereinfachung, Teile eines Schlüssels mit gleichem Namen zu einer Fläche, `tippecanoe --detect-shared-borders` z0–z11 nur mit `key` und `name`, Prüfung nach §4.3 (Zahl wie in der Quelle, jede Kachel dekodierbar, Fläche ± 1 %) | `earthx/processing/boundary_import.py` |
+| Aufzählung aller Kacheln eines Archivs für die Prüfung | `readers/pmtiles.py` (`tiles`, `read`) |
+| Synthetische Grenzen: drei Gemeinden, gemeinsame Kante, Loch, Exklave (Schlüssel doppelt), Wasserteil mit `GF` 2 | `tests/fixtures/display/boundaries/` |
+
+Codes eines Satzes: `layer_missing`, `no_features`, `too_many`, `count_mismatch`, `key_invalid`, `key_conflict`,
+`invalid_tile`, `empty`, `area_mismatch`. Codes der Datei: `hash_mismatch`, `format_unknown`, `zip_none`, `zip_many`,
+`zip_unsafe`, `zip_invalid`, `zip_too_large`, `config_invalid` und die der Werkzeuge (`time_limit`, `memory_limit`).
+
+**Abweichung vom Schnitt:** Die Hülle im Worker (Bau aus `earthx_boundary_set`, Upload, Schlüssel schreiben) und das
+Schreiben der Kopie durch `catalog-load` kommen in PR 2, zusammen mit Route, Hosts und Probelauf, weil erst sie den
+Kern benutzen. PR 1 ist damit größer als 400 Zeilen (Tests und Fixtures eingerechnet).
+
+### 15.2 Befund an der Dokumentation [P: gelesen; P\*: Produktseite über ein zusammenfassendes Abrufwerkzeug; S]
+
+Keine Datendatei, kein Archivverzeichnis und kein Katalog abgerufen (`adr/0002`).
+
+| Frage | Befund | Stufe |
+|---|---|---|
+| Aktueller VG250-Stand | 31.12.2025 (veröffentlicht 10.06.2026); dazu Arbeitsstand 01.01.2026 | P\* |
+| Adresse aktuell | `…/vg250_ebenen_1231/aktuell/vg250_12-31.utm32s.gpkg.ebenen.zip`; das Muster der Archivjahre ist nicht belegt | P\* |
+| Archiv | „Historische Daten: Verfügbar ab 1997“; ob 31.12.2008 und 31.12.1998 da sind, offen (F14) | P (Doku), offen |
+| GeoPackage | seit 2022 („von nun an auch als Geopackage“); ältere Jahre vermutlich nur Shape | P, A |
+| Layer und Felder | GeoPackage `vg250_lan`, `vg250_krs`, `vg250_gem`; `ARS` (12 Stellen), `GEN` | P |
+| `GF` | 4 Land mit Struktur, 2 Gewässer mit Struktur (Nord-, Ostsee, Bodensee); jede Einheit hat genau einen Satz mit `GF` 4 und kann einen mit `GF` 2 haben, beide mit demselben ARS. Filter `GF = 4` | P |
+| VG-Hist | nur Kreise, Jahresscheiben zum 31.12. von 1945 bis heute, generalisiert, EPSG:5243, CC BY 4.0, Schlüssel `VGHID`/`SKZ` | P, P\* |
+| Quellenvermerk | „© BKG (Jahr des letzten Datenbezugs) dl-de/by-2-0, Datenquellen: <Link>“ mit Veränderungshinweis (F16) | P |
+| swissBOUNDARIES3D | jährlich, Stand 1.1.; Ausgabe 2027 vorhanden; 3D, LV95; Klassen `TLM_KANTONSGEBIET`, `TLM_BEZIRKSGEBIET`, `TLM_HOHEITSGEBIET`; Felder `KANTONSNUMMER`, `BEZIRKSNUMMER`, `BFS_NUMMER`, `NAME`, `OBJEKTART`, `ICC`; je Gemeinde ein MultiPolygon seit Modell 1.5; Layernamen im GeoPackage und Adresse nicht gefunden (F17) | P, P\* |
+
+Quellen: BKG VG250-Doku (Stand 27.02.2026) https://sg.geodatenzentrum.de/web_public/gdz/dokumentation/deu/vg250.pdf;
+VG-Hist https://sg.geodatenzentrum.de/web_public/gdz/dokumentation/deu/VG-Hist.pdf; Kundeninformation VG 2022
+https://sg.geodatenzentrum.de/public/gdz/dokumente/kundeninformation_vg_2022.pdf; Nutzungsbedingungen VG250
+https://sg.geodatenzentrum.de/web_public/gdz/lizenz/deu/nutzungsbedingungen_vg250.pdf; Produktseite VG250 31.12.
+https://gdz.bkg.bund.de/index.php/default/verwaltungsgebiete-1-250-000-ebenen-stand-31-12-vg250-ebenen-31-12.html;
+swissBOUNDARIES3D Produktinformation 2027-01
+https://www.swisstopo.admin.ch/dam/de/sd-web/8MrSSW4PQcUM/2027-01%20sBOUND%20ProdInfo-DE.pdf; Produktseite
+https://www.swisstopo.admin.ch/de/landschaftsmodell-swissboundaries3d.
+
+### 15.3 Was in der Sitzung geprüft ist [M]
+
+Der Kern lief mit `ogr2ogr` (GDAL 3.8.4) und `tippecanoe` 2.49 aus den Ubuntu-Paketen gegen die synthetischen Grenzen:
+Flächen nach EPSG:3035 auf 0,5 % genau (das Loch abgezogen, die Exklave dazugezählt), nur `key` und `name` in den
+Kacheln, Fehlerfälle mit ihren Codes. In der CI fehlen die Werkzeuge; diese Tests überspringt sie wie bei A4.
