@@ -1,7 +1,8 @@
 """T-C: the boundary sets in Postgres (migration ``053``; A21a, docs/plans/anzeige/a21-statistik-auf-der-karte.md §4.2).
 
 Invented rows under ``example.org`` with keys of a state that does not exist (``099``), on the rolled-back connections
-of the tests.
+of the tests. The stand 31.12.1950 is in no ``boundaries.yaml``: ``catalog-load`` of another test leaves its own rows
+in the database, and these must not meet them.
 """
 
 from __future__ import annotations
@@ -13,7 +14,7 @@ import pytest
 
 from earthx.catalog.schema import MIGRATIONS_DIR, apply_migrations
 
-STAND = date(2025, 12, 31)
+STAND = date(1950, 12, 31)
 BUILT = {
     "status": "built", "built_sha256": "b" * 64, "pinned": True, "areas": 3, "area_sum_km2": 201.0, "tiles": 19,
     "tiles_bytes": 3678, "largest_tile_bytes": 199, "west": 10.3, "south": 47.8, "east": 10.6, "north": 47.9,
@@ -25,7 +26,7 @@ def _set(conn: psycopg.Connection, set_id: str = "de-municipality", **values: ob
     row = {"stand": STAND, "source_id": "de-vg250", "country": "DE", "level": "municipality",
            "source": "https://data.example.org/vg250.zip", "layer": "vg250_gem", "key_field": "ARS",
            "name_field": "GEN", "key_form": "ars", "area_km2": 357588.0, "licence_ref": "dl-de-by-2.0",
-           "attribution": "© GeoBasis-DE / BKG (2025) dl-de/by-2-0", **values}
+           "attribution": "© GeoBasis-DE / BKG (1950) dl-de/by-2-0", **values}
     columns = ", ".join(["set_id", *row])
     marks = ", ".join(["%s"] * (len(row) + 1))
     conn.execute(f"INSERT INTO public.earthx_boundary_set ({columns}) VALUES ({marks})", (set_id, *row.values()))
