@@ -11,6 +11,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import re
+import shlex
 import subprocess
 import tempfile
 from pathlib import Path
@@ -21,7 +22,8 @@ import yaml
 from tests.compose.test_compose_prod import BASE, PROD, PROD_FILE, REMOVED, _effective
 
 REPO = Path(__file__).resolve().parents[3]
-CADDYFILE = (REPO / "deploy" / "proxy" / "Caddyfile").read_text(encoding="utf-8")
+CADDYFILE_PATH = REPO / "deploy" / "proxy" / "Caddyfile"
+CADDYFILE = CADDYFILE_PATH.read_text(encoding="utf-8")
 VITE = (REPO / "frontend" / "vite.config.ts").read_text(encoding="utf-8")
 CHECK = yaml.safe_load((REPO / "deploy" / "proxy" / "compose.check.yaml").read_text(encoding="utf-8"))
 
@@ -105,17 +107,21 @@ def _headers() -> dict[str, str]:
     return {pair[1]: pair[2] for pair in pairs if pair}
 
 
-def _csp_snippet() -> str:
-    """The snippet of the CSP, imported with the name of the header (enforced, or only reporting under /auth/)."""
-    return _block(CADDYFILE, "\n(csp) {")
+def _csp_snippet(name: str = "csp") -> str:
+    """The snippet of a CSP: csp for the pages of the app, csp_auth for those of Keycloak under /auth/ (M6-34)."""
+    return _block(CADDYFILE, f"\n({name}) {{")
 
 
-def _csp() -> dict[str, list[str]]:
-    lines = [line.strip() for line in _csp_snippet().splitlines() if line.strip()]
+def _csp_text(name: str = "csp") -> str:
+    lines = [line.strip() for line in _csp_snippet(name).splitlines() if line.strip()]
     assert len(lines) == 1, lines
-    match = re.fullmatch(r'\{args\[0\]\} "(.*)"', lines[0])
+    match = re.fullmatch(r'Content-Security-Policy "(.*)"', lines[0])
     assert match, lines
-    return {name: values for name, *values in (part.split() for part in match[1].split(";"))}
+    return match[1]
+
+
+def _csp(name: str = "csp") -> dict[str, list[str]]:
+    return {name: values for name, *values in (part.split() for part in _csp_text(name).split(";"))}
 
 
 # --- paths ------------------------------------------------------------------------------------------------------
@@ -321,14 +327,15 @@ def test_the_security_headers_are_set_before_any_route_and_again_when_the_respon
     ]
     assert blocks == [
         ("", ["import", "security_headers"]),
-        (" @app", ["import", "csp", "Content-Security-Policy"]),
-        (" /auth/*", ["import", "csp", "Content-Security-Policy-Report-Only"]),
+        (" @app", ["import", "csp"]),
+        (" /auth/*", ["import", "csp_auth"]),
         ("", ["defer", "import", "security_headers", "-Server"]),
-        (" @app", ["defer", "import", "csp", "Content-Security-Policy"]),
-        (" /auth/*", ["defer", "import", "csp", "Content-Security-Policy-Report-Only"]),
+        (" @app", ["defer", "import", "csp"]),
+        (" /auth/*", ["defer", "import", "csp_auth"]),
     ]
     assert re.search(r"^\t@app not path /auth/\*$", site, re.MULTILINE)
-    for snippet in (_security_headers(), _csp_snippet()):
+    assert "Content-Security-Policy-Report-Only" not in CADDYFILE, "M6-34: enforced under /auth/ as well"
+    for snippet in (_security_headers(), _csp_snippet(), _csp_snippet("csp_auth")):
         assert not re.search(r"^\s*-", snippet, re.MULTILINE), "a delete would defer the early block"
     assert not re.search(r"^\s*handle_errors\b", CADDYFILE, re.MULTILINE)
 
@@ -345,6 +352,19 @@ def test_the_csp_is_a_tight_policy() -> None:
         assert not {"*", "'unsafe-eval'"} & set(values), values
         assert "https:" not in values or name == "img-src", (name, values)
     assert "'unsafe-inline'" not in csp["script-src"]
+
+
+def test_keycloak_has_a_csp_of_its_own_and_the_app_keeps_its_own() -> None:
+    """M6-34 (F10 = 1): /auth/ gets its own enforced policy, with the hashes of Keycloak's fixed inline parts; their
+    content is checked in backend/tests/test_deploy_auth_csp.py. The app's policy has none of them."""
+    auth, app = _csp("csp_auth"), _csp()
+    assert auth["script-src"][:2] == ["'self'", "'unsafe-hashes'"] and len(auth["script-src"]) == 10
+    assert all(re.fullmatch(r"'sha256-[A-Za-z0-9+/]{43}='", value) for value in auth["script-src"][2:])
+    assert "'unsafe-hashes'" not in app["script-src"] and app["script-src"] == ["'self'"]
+    for csp in (auth, app):
+        assert "'unsafe-inline'" not in csp["script-src"] + csp["style-src"]
+        assert csp["object-src"] == ["'none'"] and csp["frame-ancestors"] == ["'none'"]
+        assert csp["form-action"] == ["'self'"] and csp["base-uri"] == ["'self'"]
 
 
 def test_the_one_inline_style_is_the_page_of_a_dataset() -> None:
@@ -440,23 +460,28 @@ def test_the_relay_of_the_check_says_whether_the_proxy_sent_a_server_header() ->
         assert "header -Server" in body and "header X-Check-Status {rp.status_code}" in body
 
 
-def _secure(headers: str, server: str, path: str = "/", csp: str = "Content-Security-Policy") -> str:
-    """Runs `secure` of check.sh on the headers of one response to ``path`` as busybox wget -S prints them."""
+APP_CSP = "Content-Security-Policy: default-src 'self'; connect-src 'self' https://s3.example; x"
+
+
+def _secure(headers: str, server: str, path: str = "/", csp: str = APP_CSP) -> str:
+    """Runs `secure` of check.sh on the headers of one response to ``path`` as busybox wget -S prints them, with the
+    CSP of /auth/ as check.sh reads it from the Caddyfile."""
     helpers = [re.search(rf"^{name}\(\) \{{.*?(?:\}}$)", CHECK_SH, re.MULTILINE | re.DOTALL)[0]
                for name in ("ok", "bad", "expect", "header")]
     secure = re.search(r"^secure\(\) \{\n.*?^\}$", CHECK_SH, re.MULTILINE | re.DOTALL)[0]
+    read_csp_auth = re.search(r"^CSP_AUTH=.*$", CHECK_SH, re.MULTILINE)[0]
     lines = [
         "HTTP/1.1 200 OK",
         "Strict-Transport-Security: max-age=31536000",
         "X-Content-Type-Options: nosniff",
         "Referrer-Policy: strict-origin-when-cross-origin",
-        f"{csp}: default-src 'self'; connect-src 'self' https://s3.example; x",
+        csp,
     ] + [line for line in headers.splitlines() if line]
-    script = "\n".join(["set -u", "fails=0", 'H="$1"', 'path="$3"', "S3_PUBLIC_ENDPOINT=https://s3.example", *helpers,
-                        secure, 'secure probe "$2"'])
+    script = "\n".join(["set -u", "fails=0", 'H="$1"', 'path="$3"', f"CADDYFILE={shlex.quote(str(CADDYFILE_PATH))}",
+                        read_csp_auth, "S3_PUBLIC_ENDPOINT=https://s3.example", *helpers, secure, 'secure probe "$2"'])
     with tempfile.TemporaryDirectory() as tmp:
         file = Path(tmp) / "headers"
-        file.write_text("".join(f"  {line}\r\n" for line in lines), encoding="utf-8")
+        file.write_text("".join(f"  {line}\r\n" for line in lines if line), encoding="utf-8")
         result = subprocess.run(["sh", "-c", script, "sh", str(file), server, path], capture_output=True, text=True,
                                 check=True)
     return result.stdout
@@ -483,21 +508,39 @@ def test_the_check_of_the_server_header_tells_missing_from_present(headers: str,
     assert ("FEHLER" not in out) is good, out
 
 
+AUTH_CSP = f"Content-Security-Policy: {_csp_text('csp_auth')}"
+KEYCLOAKS_OWN = "Content-Security-Policy: frame-src 'self'; frame-ancestors 'self'; object-src 'none'"
+
+
 @pytest.mark.parametrize(
     ("path", "csp", "extra", "good"),
     [
-        ("/", "Content-Security-Policy", "", True),
-        ("/auth/realms/earthx/x", "Content-Security-Policy-Report-Only", "", True),
-        ("/", "Content-Security-Policy-Report-Only", "", False),
-        ("/auth/realms/earthx/x", "Content-Security-Policy", "", False),
-        ("/", "Content-Security-Policy", "Content-Security-Policy-Report-Only: default-src 'self'", False),
+        ("/", APP_CSP, "", True),
+        ("/auth/realms/earthx/x", AUTH_CSP, "", True),
+        ("/", APP_CSP.replace("Policy:", "Policy-Report-Only:"), "", False),
+        ("/auth/realms/earthx/x", AUTH_CSP.replace("Policy:", "Policy-Report-Only:"), "", False),
+        ("/auth/realms/earthx/x", APP_CSP, "", False),
+        ("/", AUTH_CSP, "", False),
+        ("/auth/realms/earthx/x", AUTH_CSP, KEYCLOAKS_OWN, False),
+        ("/auth/realms/earthx/x", KEYCLOAKS_OWN, "", False),
+        ("/auth/realms/earthx/x", "", "", False),
+        ("/", APP_CSP, "Content-Security-Policy-Report-Only: default-src 'self'", False),
+        ("/", APP_CSP, APP_CSP, False),
     ],
-    ids=["app-enforced", "auth-reports", "app-only-reports", "auth-enforced", "app-both"],
+    ids=["app-enforced", "auth-enforced", "app-only-reports", "auth-only-reports", "auth-with-the-app-csp",
+         "app-with-the-auth-csp", "auth-doubled-by-keycloak", "auth-only-keycloaks", "auth-none", "app-both", "app-twice"],
 )
-def test_the_check_wants_the_csp_enforced_but_under_auth(path: str, csp: str, extra: str, good: bool) -> None:
-    """M6-18 F7 = 1: enforced on the pages of the app, only reporting on those of Keycloak until M6-34."""
+def test_the_check_wants_one_enforced_csp_and_that_of_keycloak_under_auth(path: str, csp: str, extra: str,
+                                                                           good: bool) -> None:
+    """M6-34: the app's policy on its pages (M6-18 F7 = 1), the snippet csp_auth on Keycloak's, each enforced and
+    alone; Keycloak's own header is replaced."""
     out = _secure("X-Check-Server-Present: no\n" + extra, "", path, csp)
     assert ("FEHLER" not in out) is good, out
+
+
+def test_the_check_reads_the_csp_of_auth_from_the_caddyfile() -> None:
+    out = _secure("X-Check-Server-Present: no", "", "/auth/realms/earthx/x", AUTH_CSP.replace("'none'", "'self'", 1))
+    assert "FEHLER  probe CSP von /auth/ erzwungen" in out
 
 
 # --- lock and log -----------------------------------------------------------------------------------------------
