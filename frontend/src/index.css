@@ -3534,6 +3534,11 @@ button.pm-open:hover {
   font-size: var(--text-sm);
   overflow-wrap: anywhere;
 }
+/* The link to the terms in "Terms of use" (M6-18 §2.7): as the link to the key of a provider. */
+.terms-read {
+  color: var(--accent);
+  font-size: var(--text-sm);
+}
 .catalogue-key-unlock {
   align-self: flex-start;
 }

@@ -45,7 +45,7 @@ export default function TermsDialog({ host }: { host: Element }) {
         <div className="dialog-body" id="terms-body">
           <p>To use your account, accept the terms of use.</p>
           <p>
-            <a ref={read} href={TERMS_PATH} target="_blank" rel="noopener noreferrer">
+            <a ref={read} className="terms-read" href={TERMS_PATH} target="_blank" rel="noopener noreferrer">
               Read the terms
             </a>
           </p>
