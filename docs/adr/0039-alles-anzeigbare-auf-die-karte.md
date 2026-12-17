@@ -923,7 +923,7 @@ Jeder Leser wählt den Block seiner Art; die Tabelle steht im Plan (§1). Kurz:
 | Kachel-, Legenden-, Info-Route | `servable_block(…, "map")` |
 | Vektorkachel-Route | `servable_block(…, "vector")` |
 | Suche und `numberMatched` | ein Treffer je Eintrag; `earthx:display` nennt den Block der gefragten Art |
-| Eintrag, Data catalogue | ein Block: Vektor, Raster, dann Bild (Daten vor Bild; F2) |
+| Eintrag, Data catalogue | ein Block: Vektor, Raster, dann Bild (Daten vor Bild; F2); in der Suche einer, den eine Kachel bedienen darf |
 | Lizenz und Suchfläche | je Block |
 | Planung, Prüfung, Nachprüfung, Stapel, Freigabe | je `(Eintrag, Art)` |
 
@@ -931,7 +931,7 @@ Mit `show_wms: false` zählt der WMS-Block nie für Anzeige oder Sichtbarkeit: w
 
 ### 19.3 Ein Block je Eintrag und Lauf
 
-Die Läufe, der Stapel, die Freigabedatei (`(dataset_id, version)`) und der Bericht sind je Eintrag geführt. Deshalb nimmt die Warteschlange je Eintrag und Lauf nur den billigsten Block, der dran ist; der andere steht unter `later`, `due_blocks` gibt je Eintrag den am längsten ungeprüften Block aus. Die beiden Blöcke eines Eintrags wechseln sich ab (F1).
+Die Läufe, der Stapel, die Freigabedatei (`(dataset_id, version)`) und der Bericht sind je Eintrag geführt. Deshalb nimmt die Warteschlange je Eintrag und Lauf nur die Art, die am längsten nicht geprüft wurde; die andere steht unter `later`. `due_blocks` gibt je Eintrag den am längsten ungeprüften Block aus und übergeht einen, den `robots.txt` hält, wenn der andere gefragt werden darf. Die beiden Blöcke eines Eintrags wechseln sich ab (F1).
 
 ### 19.4 Folgen für A4b PR 2
 
@@ -939,11 +939,11 @@ Der Rückfall der Warteschlange (A4b F2 = 1) entfällt: `vector-service` wird f�
 
 ### 19.5 Rückweg und Ausrollen
 
-`down/054_display_block_per_art.sql` stellt den Schlüssel `dataset_id` wieder her und löscht dafür je Eintrag den zweiten Block samt Prüfung (F3). Image und Migration gehören zusammen ausgerollt: Ein Image von vor A23 schreibt mit `ON CONFLICT (dataset_id)` und läuft auf dem neuen Schema nicht.
+`down/054_display_block_per_art.sql` stellt den Schlüssel `dataset_id` wieder her und löscht dafür je Eintrag den zweiten Block samt Prüfung (F3). Das bricht die Regel „Rückwärts lauffähig“ (Otto, 29.11.2026, A1-Plan F3 = 1): Ein Image von vor A23 schreibt mit `ON CONFLICT (dataset_id)` und läuft auf dem neuen Schema nicht. Ob die Ausnahme gilt oder 054 in zwei Schritte geteilt wird (Index zuerst, alter Schlüssel erst in einer Migration 055), ist Frage F4 und offen; bis dahin bleibt der PR Entwurf.
 
 ### 19.6 Fragen
 
-F1 (ein Block je Eintrag und Lauf), F2 (`earthx:display` bei zwei sichtbaren Blöcken) und F3 (Rückweg) stehen mit Optionen und Empfehlung im Plan (§3).
+F1 (ein Block je Eintrag und Lauf), F2 (`earthx:display` bei zwei sichtbaren Blöcken), F3 (Rückweg) und F4 (Ausnahme von „Rückwärts lauffähig“) stehen mit Optionen und Empfehlung im Plan (§3).
 
 ---
 

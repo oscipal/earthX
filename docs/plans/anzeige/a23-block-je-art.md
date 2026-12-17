@@ -27,15 +27,17 @@ Rasterlooks (`earthx_display_raster`) hängt am Raster-Block. Die Importtabellen
 | Allowlist der Routen | `servable_hosts`, `display_hosts` | die Hosts aller dienbaren Blöcke |
 | Bedingung der Suche | `servable_sql` | je Block-Zeile; bei `show_wms: false` zählt der WMS-Block nie |
 | Collection Search mit `display` | `display_search` | ein Eintrag mit zwei gefragten Blöcken ist ein Treffer, `numberMatched` zählt Einträge; `earthx:display` nennt den Block der gefragten Art |
-| Eintrag, Data catalogue | `display_store.listed_display` | ein Block: Daten vor Bild (Vektor, Raster, dann Bild), nur sichtbare, WMS nicht bei `show_wms: false` |
+| Eintrag, Data catalogue | `display_store.listed_display` | ein Block: Daten vor Bild (Vektor, Raster, dann Bild), nur sichtbare, WMS nicht bei `show_wms: false`; in der Suche nur ein Block, den eine Kachel bedienen darf (Host nicht gesperrt) |
 | Lizenz, Suchfläche je Block | `apply_display_licences`, `apply_search_extents` | je Block: eine Lizenz kann das Bild erlauben und den Vektor nicht (K5) |
 | Planung | `discovery.display_queue` | je Eintrag und Art: Block, Prüfung und Wartezeit der Art; ein Bild-Block hält den Vektor nicht fern |
 | Prüfung, Nachprüfung, Stapel, Freigabe | `display_checks` | Prüfung je `(Eintrag, Art)`; Rechecks, Freigabe, Widerruf und `changed` wirken nur auf den Block ihrer Art |
 | Übernahme von Import und Konvertierung | `display_imports`, `display_converts`, `display_vector`, `display_raster` | nur die Prüfung der eigenen Art |
 
-**Ein Lauf bearbeitet je Eintrag einen Block.** Die Warteschlange nimmt je Eintrag die billigste Art, die dran wäre (der
-andere Block steht unter `later` und kommt im nächsten Lauf, ohne Notiz); `due_blocks` gibt je Eintrag den am längsten
-ungeprüften Block aus. So bleiben die Läufe, die Freigabedateien (`(dataset_id, version)`) und der Bericht je Eintrag
+**Ein Lauf bearbeitet je Eintrag einen Block.** Die Warteschlange nimmt je Eintrag die Art, die am längsten nicht
+geprüft wurde (nie geprüft zuerst, dann die billigere; der andere Block steht unter `later` und kommt im nächsten Lauf,
+ohne Notiz); `due_blocks` gibt je Eintrag den am längsten ungeprüften Block aus und übergeht dabei einen Block, den
+`robots.txt` hält, wenn der andere des Eintrags gefragt werden darf. Sonst verhungerte die zweite Art hinter einer
+gehaltenen oder schweigenden ersten. So bleiben die Läufe, die Freigabedateien (`(dataset_id, version)`) und der Bericht je Eintrag
 eindeutig, und die Prüfung der beiden Blöcke wechselt sich Lauf für Lauf ab (Frage F1).
 
 ## 2. Was A4b PR 2 daraus erwartet
@@ -50,7 +52,7 @@ eindeutig, und die Prüfung der beiden Blöcke wechselt sich Lauf für Lauf ab (
 - Bleibt für PR 2 wie im Plan: Höchstdauer (`service_max_age_days`), ein Dienst-Auftrag je Adresse und Lauf (F13), Zahlen
   im Bericht (F14), Nachtrag `adr/0039` §8.5 und §10.2.
 
-## 3. Fragen an Otto
+## 3. Fragen an Otto (F1 bis F4)
 
 **F1 — Ein Block je Eintrag und Lauf?** Gebaut ist die kleinste Änderung am Lauf: Von zwei Blöcken eines Eintrags läuft
 einer pro Lauf; der andere folgt im nächsten (rund ein Tag später).
@@ -67,17 +69,32 @@ es nur den Vektor.
 
 **F3 — Rückweg der Migration.** Das Skript `down/054` stellt den Schlüssel `dataset_id` wieder her. Hat ein Eintrag zwei
 Blöcke, kann es nur einen behalten.
-1. **Es behält den Bild-Block (sonst den ersten der Arten `raster`, `table`, `vector`) und löscht den zweiten samt seiner
-   Prüfung (Empfehlung);** läuft nur von Hand, die nächste Ernte baut ihn neu. Dateien im Objektspeicher laufen nach
+1. **Es behält den sichtbaren Block, der kein WMS ist (sonst einen sichtbaren, sonst den ersten der Arten `map`, `raster`,
+   `table`, `vector`), und löscht den zweiten samt seiner Prüfung (Empfehlung);** läuft nur von Hand, die nächste Ernte baut ihn neu. Dateien im Objektspeicher laufen nach
    30 Tagen aus.
 2. Es bricht ab, solange es Einträge mit zwei Blöcken gibt.
+
+**F4 — Ausnahme von „Rückwärts lauffähig“ (Otto, 29.11.2026, A1-Plan F3 = 1).** Zwei Blöcke je Eintrag gehen nur ohne den
+Schlüssel `dataset_id`; ein Image von vor A23 schreibt aber mit `ON CONFLICT (dataset_id)` und läuft auf dem neuen Schema
+nicht. Migration 054 bricht die Regel damit, und das war nicht entschieden. Gebaut ist der gerade Weg (Variante 1); das
+PR bleibt Entwurf, bis Otto antwortet.
+1. **Zwei Schritte (Empfehlung, regelkonform):** 054 legt nur `art` und einen eindeutigen Index `(dataset_id, art)` an,
+   der Schlüssel `dataset_id` bleibt; der Code schreibt mit `ON CONFLICT (dataset_id, art)` und läuft damit auf altem und
+   neuem Schema. Erst wenn das A23-Image überall läuft, nimmt eine Migration 055 (eigener PR) den alten Schlüssel weg; ab
+   dann gibt es zwei Blöcke. Kosten: ein Umbau von 054 (rund 30 Zeilen) und ein zweiter kleiner PR.
+2. Die Ausnahme erlauben, Image und Migration zusammen ausrollen (wie gebaut). Dann steht die Ausnahme mit Datum im
+   Migrationskopf und im Log.
 
 ## 4. Prüflauf bei Otto: Blöcke je Art, vorher und nachher
 
 Der Block liest nur. Er schreibt, je nachdem ob Migration 054 in der lokalen Datenbank steht, `…-vor-migration.csv` oder
 `…-nach-migration.csv`, und vergleicht beide, sobald sie da sind: Die Blöcke je Art und Zustand müssen gleich bleiben.
-Reihenfolge: einmal auf `main` mit dem Stand der Datenbank vor der Migration, dann nach dem `catalog-load` dieses
-Branches. Er gibt Zahlen aus, keine Kennung, keine Adresse und keine AOI.
+Reihenfolge: einmal mit dem Stand der Datenbank vor der Migration (das Skript checkt den PR aus, gemeint ist der Stand
+der Datenbank, nicht des Codes), dann nach dem `catalog-load` dieses Branches. **Achtung:** Nach dem `catalog-load`
+läuft die lokale Datenbank mit Schlüssel `(dataset_id, art)`; `harvest-display` von `main` scheitert dann (F4). Zurück
+geht es, solange noch kein Harvest mit dem Branch lief, mit
+`psql -1 -f backend/earthx/catalog/migrations/down/054_display_block_per_art.sql` (löscht nichts, solange kein Eintrag zwei
+Blöcke hat). Er gibt Zahlen aus, keine Kennung, keine Adresse und keine AOI.
 
 **Aufruf** aus dem Wurzelverzeichnis (PR 568):
 
@@ -96,7 +113,7 @@ Write-Host "Stand der Datenbank: $tag"
 $queries = [ordered]@{
     'bloecke'     = "SELECT d.kind, d.state, count(*) AS blocks FROM public.earthx_listed_display d GROUP BY 1, 2 ORDER BY 1, 2"
     'je-eintrag'  = "SELECT n AS blocks_of_an_entry, count(*) AS entries FROM (SELECT dataset_id, count(*) AS n FROM public.earthx_listed_display GROUP BY 1) t GROUP BY 1 ORDER BY 1"
-    'pruefungen'  = "SELECT split_part(c.profile, '-', 1) AS art, c.outcome, count(*) AS checks FROM public.earthx_display_check c GROUP BY 1, 2 ORDER BY 1, 2"
+    'pruefungen'  = "SELECT split_part(c.profile, '-', 1) AS profile_art, c.outcome, count(*) AS checks FROM public.earthx_display_check c GROUP BY 1, 2 ORDER BY 1, 2"
 }
 foreach ($name in $queries.Keys) {
     $sql = 'COPY (' + $queries[$name] + ") TO STDOUT WITH (FORMAT csv, HEADER, DELIMITER ';');"
