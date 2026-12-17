@@ -345,72 +345,82 @@ describe('the dataset dropdown lies over the scenes (Otto, 30.09.2026)', () => {
   });
 });
 
-describe('ResultsPanel "Load more" and the fallback (M3-10b)', () => {
+describe('ResultsPanel: loading on at the end of the list and the fallback (M3-10b; UI-13 point 8, Otto 17.12.2026)', () => {
   type Context = NonNullable<ReturnType<typeof useAppStore.getState>['searchContext']>;
   const withToken = (nextToken: string | null, openCollections: string[] | null = null) => ({
     searchContext: { nextToken, openCollections } as Context,
   });
-  const loadMoreRow = () => container.querySelector('.load-more');
-  const loadMoreButton = () => loadMoreRow()?.querySelector('button') as HTMLButtonElement | null;
+  const endRow = () => container.querySelector('.load-more');
   const original = useAppStore.getState().loadMore;
-
+  // A gesture on the list while its end shows (jsdom lays nothing out: the end always shows).
+  const scrollToEnd = (event: Event = new Event('scroll')) => act(() => container.querySelector('.results-list')!.dispatchEvent(event));
   beforeEach(() => useAppStore.setState({ searchContext: null, loadingMore: false, loadMoreError: null, fallbackDatasetIds: [] }));
   afterEach(() => useAppStore.setState({ loadMore: original }));
 
-  it('offers "Load more" below the scenes while the search has a token left, naming no dataset', () => {
+  it('loads the next scenes by itself when the list is scrolled to its end, with no button and no hint', () => {
     const loadMore = vi.fn(async () => {});
     useAppStore.setState({ ...withToken('p4'), loadMore });
     load(MIXED);
-    expect(text(loadMoreRow())).toContain('More scenes may be available.');
-    expect(text(loadMoreRow())).not.toContain('Optical');
+    expect(loadMore).not.toHaveBeenCalled();
     const list = container.querySelector('.results-list')!;
-    expect(list.compareDocumentPosition(loadMoreRow()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    act(() => loadMoreButton()!.click());
+    expect(list.contains(endRow())).toBe(true);
+    expect(container.querySelector('.load-more button')).toBeNull();
+    expect(text(endRow())).toBe('');
+    scrollToEnd();
     expect(loadMore).toHaveBeenCalledTimes(1);
   });
 
-  it('belongs to the dataset whose source has pages: another dataset does not offer it', () => {
-    useAppStore.setState(withToken('p4', ['optical']));
+  it('loads on a wheel or a swipe down at the end of a list that does not scroll, never on a wheel up', () => {
+    const loadMore = vi.fn(async () => {});
+    useAppStore.setState({ ...withToken('p4'), loadMore });
+    load(MIXED);
+    scrollToEnd(new WheelEvent('wheel', { deltaY: -40 }));
+    expect(loadMore).not.toHaveBeenCalled();
+    scrollToEnd(new WheelEvent('wheel', { deltaY: 40 }));
+    scrollToEnd(new Event('touchmove'));
+    expect(loadMore).toHaveBeenCalledTimes(2);
+  });
+
+  it('belongs to the dataset whose source has pages: another dataset does not load on', () => {
+    const loadMore = vi.fn(async () => {});
+    useAppStore.setState({ ...withToken('p4', ['optical']), loadMore });
     load(MIXED);
     expect(useAppStore.getState().openSectionId).toBe('optical');
-    expect(loadMoreButton()).not.toBeNull();
+    expect(endRow()).not.toBeNull();
     openList();
     act(() => options()[2].click());
     expect(useAppStore.getState().openSectionId).toBe('dem');
-    expect(loadMoreRow()).toBeNull();
+    expect(endRow()).toBeNull();
+    scrollToEnd();
+    expect(loadMore).not.toHaveBeenCalled();
   });
 
-  it('tells the dataset without pages that there is nothing more once "Load more" was used', () => {
-    useAppStore.setState({ ...withToken('p4', ['optical']), loadMoreUsed: true });
-    load(MIXED);
-    openList();
-    act(() => options()[2].click());
-    expect(text(loadMoreRow())).toBe('No more results available.');
-    expect(loadMoreButton()).toBeNull();
-    useAppStore.setState({ loadMoreUsed: false });
-  });
-
-  it('says there is nothing more after "Load more" found the end, with no button left', () => {
+  it('says nothing at the end once the source has no more pages', () => {
     load(MIXED);
     act(() => useAppStore.setState({ ...withToken(null), loadMoreUsed: true }));
-    expect(text(loadMoreRow())).toBe('No more results available.');
-    expect(loadMoreButton()).toBeNull();
+    expect(endRow()).toBeNull();
+    expect(text(container)).not.toContain('No more results');
     useAppStore.setState({ loadMoreUsed: false });
   });
 
-  it('is locked while loading', () => {
-    useAppStore.setState({ ...withToken('p4'), loadingMore: true });
+  it('says "Loading…" while it loads and asks nothing more meanwhile', () => {
+    const loadMore = vi.fn(async () => {});
+    useAppStore.setState({ ...withToken('p4'), loadingMore: true, loadMore });
     load(MIXED);
-    expect(loadMoreButton()!.disabled).toBe(true);
-    expect(text(loadMoreButton())).toBe('Loading…');
+    expect(text(endRow())).toBe('Loading…');
+    scrollToEnd();
+    expect(loadMore).not.toHaveBeenCalled();
   });
 
-  it('is not there without a token; after a failure it says to search again instead', () => {
+  it('is not there without a token; after a failure it says to search again and stops loading', () => {
+    const loadMore = vi.fn(async () => {});
+    useAppStore.setState({ loadMore });
     load(MIXED);
-    expect(loadMoreRow()).toBeNull();
-    act(() => useAppStore.setState({ loadMoreError: 'Could not load more results — search again.' }));
-    expect(text(loadMoreRow())).toBe('Could not load more results — search again.');
-    expect(loadMoreButton()).toBeNull();
+    expect(endRow()).toBeNull();
+    act(() => useAppStore.setState({ ...withToken('p4'), loadMoreError: 'Could not load more results — search again.' }));
+    expect(text(endRow())).toBe('Could not load more results — search again.');
+    scrollToEnd();
+    expect(loadMore).not.toHaveBeenCalled();
   });
 
   it('says in the box that the nearest date is being looked for, in place of the notes', () => {

@@ -293,11 +293,13 @@ describe('everything the list could do is in the panel', () => {
     expect(useAppStore.getState().selectedIds).toHaveLength(100);
   });
 
-  it('loads more, and the new scenes arrive in the panel', async () => {
-    const button = [...slot('results').querySelectorAll('button')].find((b) => b.textContent === 'Load more')!;
-    await act(async () => button.click());
+  it('loads more at the end of the list, and the new scenes arrive in the panel', async () => {
+    const end = slot('results').querySelector('.results-list .load-more')!;
+    expect(end).not.toBeNull();
+    await act(async () => slot('results').querySelector('.results-list')!.dispatchEvent(new Event('scroll')));
+    await act(async () => {});
     expect(symbol('results').getAttribute('aria-label')).toBe('Search results, 340');
-    expect([...slot('results').querySelectorAll('button')].some((b) => b.textContent === 'Load more')).toBe(false);
+    expect(slot('results').querySelector('.load-more')).toBeNull();
   });
 
   it('names the dataset in the box', () => {
@@ -445,7 +447,7 @@ describe('the results on the map (Otto, 26.10.2026)', () => {
   });
 });
 
-describe('"Clear search results" under "Load more" (Otto, 26.10.2026)', () => {
+describe('"Clear search results" under the list (Otto, 26.10.2026)', () => {
   const clearButton = () => [...slot('results').querySelectorAll('button')].find((b) => b.textContent?.includes('Clear search results'))!;
 
   beforeEach(async () => {
@@ -453,11 +455,10 @@ describe('"Clear search results" under "Load more" (Otto, 26.10.2026)', () => {
     await search();
   });
 
-  it('is the last thing in the panel, after "Load more", with a small red cross', () => {
-    const buttons = [...slot('results').querySelectorAll('button')];
-    const load = buttons.findIndex((b) => b.textContent === 'Load more');
-    expect(load).toBeGreaterThan(-1);
-    expect(buttons.indexOf(clearButton())).toBeGreaterThan(load);
+  it('is the last thing in the panel, after the list, with a small red cross', () => {
+    const list = slot('results').querySelector('.results-list')!;
+    expect(list.compareDocumentPosition(clearButton()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect([...slot('results').querySelectorAll('button')].at(-1)).toBe(clearButton());
     expect(clearButton().querySelector('svg.lucide-trash-2.clear-results-x')).not.toBeNull();
     expect(clearButton().querySelector('.clear-results-x')?.getAttribute('aria-hidden')).toBe('true');
   });
