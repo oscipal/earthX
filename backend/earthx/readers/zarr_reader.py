@@ -67,10 +67,11 @@ from earthx.gateway import (
     Resolver,
     UpstreamError,
     check_url,
+    host_of,
     resolve_host,
 )
 from earthx.readers.errors import AssetRejected
-from earthx.readers.limits import process_slots
+from earthx.readers.limits import process_slots, read_turn_async
 from earthx.readers.reference_store import References, ReferencesInvalid, ReferenceStore, parse_references
 
 LOGGER = logging.getLogger("earthx.readers.zarr")
@@ -265,7 +266,8 @@ class GatewayStore(Store):
         gateway = shared_gateway(self._policy, self._resolve)
         self.request_count += 1
         try:
-            response = await gateway.get(f"{self._base_url}/{key}", headers=_range_header(byte_range))
+            async with read_turn_async(host_of(self._base_url)):
+                response = await gateway.get(f"{self._base_url}/{key}", headers=_range_header(byte_range))
         except UpstreamError as error:
             if error.status_code == 404:
                 return None

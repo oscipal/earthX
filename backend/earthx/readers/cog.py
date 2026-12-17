@@ -52,7 +52,7 @@ from rio_tiler.utils import has_alpha_band
 from earthx.gateway import GatewayError, Policy, Resolver, UrlRejected, check_url, host_of, resolve_host
 from earthx.gateway.gdal import vsicurl_path
 from earthx.readers.errors import AssetRejected, GeoreferenceMismatch
-from earthx.readers.limits import read_slot
+from earthx.readers.limits import read_slot, read_turn
 from earthx.readers.radar_slices import slice_document, slices_of
 
 __all__ = [
@@ -256,7 +256,9 @@ class CogReader(Reader):
         if not self.dataset:
             # A slot of the host from open to close, where the process counts them (M5-36 §5.2).
             self._ctx_stack.enter_context(read_slot(source_host(self.input), source_address(self.input)))
-            self.dataset = self._ctx_stack.enter_context(rasterio.open(self.input))
+            # In a run on the host's turn (M6-26): the header and the size are the first requests of a file.
+            with read_turn(source_host(self.input)):
+                self.dataset = self._ctx_stack.enter_context(rasterio.open(self.input))
         self.raw = self.dataset
         gcps, gcp_crs = self.dataset.gcps
         placing = self.input.georeferencing

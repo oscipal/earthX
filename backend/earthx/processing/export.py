@@ -118,7 +118,8 @@ from earthx.processing.recipe import (
 from earthx.processing.warped import WarpedItem, cache_per_item
 from earthx.processing.workfile import open_workfile, workfile_path
 from earthx.readers import process_gdal_options, read_access_for
-from earthx.readers.cog import AssetPath, CogReader
+from earthx.readers.cog import AssetPath, CogReader, source_host
+from earthx.readers.limits import read_turn
 
 __all__ = [
     "ATTACHMENTS_NAME",
@@ -348,6 +349,25 @@ def _blocks(width: int, height: int) -> Iterator[Window]:
             yield Window(col, row, min(BLOCK_SIZE, width - col), min(BLOCK_SIZE, height - row))
 
 
+class _OnTurn:
+    """A reader of an output file whose every block waits for the turn of its host in a run (M6-26).
+
+    The items of an export come from one input, so they lie on one host; should they lie on several, a block takes the
+    turn of the first in order, and the reads of the others in it are counted against that one.
+    """
+
+    def __init__(self, reader: Any, hosts: set[str]) -> None:
+        self._reader = reader
+        self.host = min(hosts, default=None)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._reader, name)
+
+    def read(self, window: Window) -> numpy.ma.MaskedArray:
+        with read_turn(self.host):
+            return self._reader.read(window)
+
+
 # --- one output file -------------------------------------------------------------
 
 
@@ -433,16 +453,21 @@ class _Export:
         for name in self.written:
             workfile_path(self.workdir, name).unlink(missing_ok=True)
 
-    def open_dataset(self, entry: ResolvedInput, stack: ExitStack) -> Any:
-        target = open_asset_ref(entry.asset.to_asset(), self.access.policy, self.access.resolve)
-        assert isinstance(target, AssetPath)  # `check_export`: COG only
-        return stack.enter_context(CogReader(target)).dataset
+    def open_dataset(self, entry: ResolvedInput, stack: ExitStack, hosts: set[str] | None = None) -> Any:
+        """The file of ``entry``; its host goes into ``hosts``, for the turns of the blocks read from it (M6-26)."""
+        return self._open(entry, stack, hosts).dataset
 
-    def open_raw(self, entry: ResolvedInput, stack: ExitStack) -> Any:
+    def open_raw(self, entry: ResolvedInput, stack: ExitStack, hosts: set[str] | None = None) -> Any:
         """The file of ``entry`` in its own pixel grid, never warped (DS-04d)."""
+        return self._open(entry, stack, hosts).raw
+
+    def _open(self, entry: ResolvedInput, stack: ExitStack, hosts: set[str] | None) -> CogReader:
         target = open_asset_ref(entry.asset.to_asset(), self.access.policy, self.access.resolve)
         assert isinstance(target, AssetPath)  # `check_export`: COG only
-        return stack.enter_context(CogReader(target)).raw
+        host = source_host(target)
+        if hosts is not None and host is not None:
+            hosts.add(host)
+        return stack.enter_context(CogReader(target))
 
     def plan_radar(self, bands: tuple[BandMeta, ...]) -> tuple[list[_RadarOutput], list[list[str]], list[str]]:
         """Every file of an export in radar geometry, the items of each of its groups, and the lines of its notice.
@@ -510,11 +535,12 @@ class _Export:
         with ExitStack() as stack:
             count = max(len(entries) for entries in output.entries)
             with rasterio.Env(VSI_CACHE_SIZE=str(cache_per_item(count * len(output.entries)))):
-                datasets = [[self.open_raw(entry, stack) for entry in entries] for entries in output.entries]
+                hosts: set[str] = set()
+                datasets = [[self.open_raw(entry, stack, hosts) for entry in entries] for entries in output.entries]
             if form not in (None, "per_band") and any(dataset.count != 1 for group in datasets for dataset in group):
                 raise UnsupportedRecipe("a band of a stacked file has exactly one band in its source")
             try:
-                reader = RadarStackReader(datasets, output.joined, output.window)
+                reader = _OnTurn(RadarStackReader(datasets, output.joined, output.window), hosts)
             except (ExportPlanError, NoFreeNodata) as error:
                 raise UnsupportedRecipe(str(error)) from None
             profile, masks = radar_profiles(reader, block_size=BLOCK_SIZE)
@@ -569,10 +595,14 @@ class _Export:
         with ExitStack() as stack:
             alone = len(output.entries) == 1
             with rasterio.Env(VSI_CACHE_SIZE=str(cache_per_item(len(output.entries)))):
-                datasets = [self.open_dataset(entry, stack) for entry in output.entries]
+                hosts: list[set[str]] = [set() for _ in output.entries]
+                datasets = [self.open_dataset(entry, stack, own) for entry, own in zip(output.entries, hosts, strict=True)]
             items = [
-                WarpedItem(dataset, output.transform, output.width, output.height, alone=alone, stack=stack)
-                for dataset in datasets
+                WarpedItem(
+                    dataset, output.transform, output.width, output.height, alone=alone, stack=stack,
+                    host=next(iter(own), None),
+                )  # fmt: skip
+                for dataset, own in zip(datasets, hosts, strict=True)
             ]
             if len({(len(item.indexes), item.dtype) for item in items}) != 1:
                 raise UnsupportedRecipe("the items of a group differ in their bands or data type; no mosaic")
@@ -681,11 +711,14 @@ class _Export:
         with ExitStack() as stack:
             count = max(len(entries) for entries in output.entries)
             with rasterio.Env(VSI_CACHE_SIZE=str(cache_per_item(count * len(output.entries)))):
-                datasets = [[self.open_dataset(entry, stack) for entry in entries] for entries in output.entries]
+                hosts: set[str] = set()
+                datasets = [[self.open_dataset(entry, stack, hosts) for entry in entries] for entries in output.entries]
             if form != "per_band" and any(dataset.count != 1 for group in datasets for dataset in group):
                 raise UnsupportedRecipe("a band of a stacked file has exactly one band in its source")
             try:
-                reader = StackReader(datasets, methods, output.crs, output.transform, output.width, output.height, stack)
+                reader = _OnTurn(
+                    StackReader(datasets, methods, output.crs, output.transform, output.width, output.height, stack), hosts
+                )
             except ExportPlanError as error:
                 raise UnsupportedRecipe(str(error)) from None
             profile = file_profile(reader, block_size=BLOCK_SIZE)

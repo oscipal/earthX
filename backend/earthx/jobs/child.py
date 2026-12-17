@@ -18,6 +18,11 @@ And supervisor to child: ``"cancel"``, read between blocks. The callback then ra
 :class:`~earthx.processing.RunCancelled`, the core removes its files, and the child
 reports ``("failed", "cancelled")``.
 
+Turns of the hosts it reads (M6-26): before every read of a source with a line in ``hosts.yaml`` the child sends
+``("pace", host)`` and waits for ``("go",)``; after it, ``("account", host, requests, failed, retry_after, kind)``,
+``kind`` one of the failed connections the guard counts (``connect_timeout``, ``refused``, ``unreachable``) or ``None``.
+A ``"cancel"`` while it waits for its turn ends the run as between blocks (:class:`RunTurns`).
+
 ``peak_mb`` is ``VmHWM`` from ``/proc/self/status``, not ``ru_maxrss``: on Linux
 ``ru_maxrss`` survives ``exec`` and reports the parent's peak (plan M4-07a §9.3).
 """
@@ -33,9 +38,10 @@ from earthx.processing import RunCancelled, failure_kind, run, run_failure_kind,
 from earthx.processing.export import ExportResult, read_attachments
 from earthx.processing.operators import REGISTRY
 from earthx.processing.recipe import CropOutput
+from earthx.processing.source_turns import host_line, pace_reads
 from earthx.processing.upgrade import recipe_of_any_version
 
-__all__ = ["error_class", "guard", "high_water_mb", "run_child"]
+__all__ = ["RunTurns", "error_class", "guard", "high_water_mb", "run_child"]
 
 RECIPE_NAME = "recipe.json"
 
@@ -84,6 +90,36 @@ def guard(
             conn.close()
 
 
+class RunTurns:
+    """The turns of a run's reads (:class:`~earthx.readers.limits.ReadTurns`), asked of the supervisor over the pipe:
+    it keeps them in Postgres with every other process that reads the host. The child knows no database (B9)."""
+
+    def __init__(self, conn: Any) -> None:
+        self._conn = conn
+
+    def paces(self, host: str) -> bool:
+        return host_line(host) is not None
+
+    def timeout_s(self, host: str) -> float | None:
+        line = host_line(host)
+        return None if line is None else line.timeout_s
+
+    def wait(self, host: str) -> None:
+        """Ask for the host's turn and block until the supervisor gives it; a cancel in between ends the run."""
+        self._conn.send(("pace", host))
+        answer = self._conn.recv()
+        if answer == "cancel":
+            raise RunCancelled()
+        if answer != ("go",):
+            raise RuntimeError("the supervisor answered a turn with something else")
+
+    def account(
+        self, host: str, requests: int, *, failed: bool = False, retry_after: float | None = None, kind: str | None = None
+    ) -> None:
+        """Tell the supervisor how many requests the read took and how it ended."""
+        self._conn.send(("account", host, int(requests), bool(failed), retry_after, kind))
+
+
 def _run(workdir: Path, conn: Any) -> None:
     # A recipe the queue still holds from before version 2 is rewritten here, and gives the same values (adr/0020 §11).
     recipe = recipe_of_any_version((workdir / RECIPE_NAME).read_bytes(), REGISTRY)
@@ -94,8 +130,12 @@ def _run(workdir: Path, conn: Any) -> None:
             raise RunCancelled()
 
     attachments = read_attachments(workdir) if isinstance(recipe.output, CropOutput) else None
-    with worker_environment():
-        result = run(recipe, workdir=workdir, progress=progress, attachments=attachments)
+    pace_reads(RunTurns(conn))
+    try:
+        with worker_environment():
+            result = run(recipe, workdir=workdir, progress=progress, attachments=attachments)
+    finally:
+        pace_reads(None)
     if isinstance(result, ExportResult):
         conn.send(("done", _export_info(result)))
         conn.close()

@@ -353,3 +353,71 @@ class TestARealExport:
         messages, workdir = self._run(tmp_path, monkeypatch, attachments=False)
         assert [message[:2] for message in messages] == [("failed", "unknown")]
         assert sorted(path.name for path in workdir.iterdir()) == ["recipe.json"]
+
+
+# --- the turns of its reads (M6-26) --------------------------------------------------
+
+
+class _Pipe:
+    def __init__(self, *answers: Any) -> None:
+        self.sent: list[Any] = []
+        self._answers = list(answers)
+
+    def send(self, message: Any) -> None:
+        self.sent.append(message)
+
+    def recv(self) -> Any:
+        return self._answers.pop(0)
+
+
+class TestTheTurnsOfItsReads:
+    def test_a_read_asks_for_its_turn_and_goes_on_the_answer(self) -> None:
+        pipe = _Pipe(("go",))
+        turns = child.RunTurns(pipe)
+        turns.wait("data.geo.admin.ch")
+        turns.account("data.geo.admin.ch", 3, failed=True, retry_after=None, kind="refused")
+        assert pipe.sent == [("pace", "data.geo.admin.ch"), ("account", "data.geo.admin.ch", 3, True, None, "refused")]
+
+    def test_a_cancel_while_it_waits_ends_the_run(self) -> None:
+        from earthx.processing import RunCancelled
+
+        with pytest.raises(RunCancelled):
+            child.RunTurns(_Pipe("cancel")).wait("data.geo.admin.ch")
+
+    def test_another_answer_is_an_error(self) -> None:
+        with pytest.raises(RuntimeError):
+            child.RunTurns(_Pipe(("progress",))).wait("data.geo.admin.ch")
+
+    @pytest.mark.parametrize(
+        ("host", "paces"),
+        [
+            ("data.geo.admin.ch", True),
+            ("e84-earth-search-sentinel-data.s3.us-west-2.amazonaws.com", True),
+            ("results.example.invalid", False),
+            (sources.HOST, False),
+        ],
+    )
+    def test_only_a_source_with_a_line_takes_turns(self, host: str, paces: bool) -> None:
+        assert child.RunTurns(_Pipe()).paces(host) is paces
+
+    def test_its_read_timeout_is_the_lines(self) -> None:
+        turns = child.RunTurns(_Pipe())
+        assert turns.timeout_s("data.bev.gv.at") == 30
+        assert turns.timeout_s("data.geo.admin.ch") is None
+
+    def test_the_turns_are_taken_away_when_the_run_ends(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """In the process of pytest a run must not leave its pipe behind for the next read."""
+        from earthx.readers import limits
+
+        (tmp_path / "recipe.json").write_text("{}")
+        monkeypatch.setattr(child, "recipe_of_any_version", lambda raw, registry: SimpleNamespace(output=None))
+        monkeypatch.setattr(child, "worker_environment", nullcontext)
+
+        def failing(recipe: Any, **_: Any) -> None:
+            assert isinstance(limits.paced_reads(), child.RunTurns)
+            raise ValueError("a run that fails")
+
+        monkeypatch.setattr(child, "run", failing)
+        with pytest.raises(ValueError):
+            child._run(tmp_path, _Pipe())
+        assert limits.paced_reads() is None

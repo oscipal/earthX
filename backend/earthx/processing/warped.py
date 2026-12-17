@@ -24,6 +24,7 @@ from rasterio.windows import Window
 from rio_tiler.constants import WGS84_CRS
 
 from earthx.readers import process_gdal_options
+from earthx.readers.limits import read_turn
 
 __all__ = ["WarpedItem", "cache_per_item"]
 
@@ -50,7 +51,7 @@ class WarpedItem:
 
     ``crs`` is the CRS of the grid (EPSG:4326 for the crop, the mosaic's own for a mosaic);
     ``warp_options`` are further ``WarpedVRT`` options, none for the export so that its
-    bytes stay those of the crop.
+    bytes stay those of the crop; each read of a block waits for the turn of ``host`` in a run (M6-26).
     """
 
     def __init__(
@@ -64,7 +65,9 @@ class WarpedItem:
         stack: ExitStack,
         crs: Any = WGS84_CRS,
         warp_options: dict[str, Any] | None = None,
+        host: str | None = None,
     ):
+        self.host = host
         options = warp_options or {}
         self.alpha: int | None = None
         if alone:
@@ -105,6 +108,10 @@ class WarpedItem:
         return self.vrt.dtypes[self.indexes[0] - 1]
 
     def read(self, window: Window) -> numpy.ma.MaskedArray:
+        with read_turn(self.host):
+            return self._read(window)
+
+    def _read(self, window: Window) -> numpy.ma.MaskedArray:
         if not self.mosaic:
             return self.vrt.read(window=window, masked=True)
         if self.alpha is not None:
