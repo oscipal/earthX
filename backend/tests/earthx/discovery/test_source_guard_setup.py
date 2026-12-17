@@ -21,6 +21,15 @@ failed_connects:
   window_s: 60
   pause_s: 600
   pauses_per_run: 3
+new_addresses:
+  per_minute: 30
+  max_wait_s: 600
+net24:
+  new_per_minute: 6
+  max_wait_s: 600
+  dead: 3
+  dead_window_s: 600
+  rest_s: 3600
 """
 
 
@@ -31,7 +40,19 @@ def _file(tmp_path: Path, text: str) -> Path:
 
 
 def test_the_file_of_the_repository_holds_the_start_values_of_otto() -> None:
-    assert load_source_guard() == GuardLimits(failed_max=20, failed_window_s=60, failed_pause_s=600, pauses_per_run=3)
+    assert load_source_guard() == GuardLimits(
+        failed_max=20,
+        failed_window_s=60,
+        failed_pause_s=600,
+        pauses_per_run=3,
+        new_per_minute=30,
+        new_max_wait_s=600,
+        net_new_per_minute=6,
+        net_max_wait_s=600,
+        net_dead=3,
+        net_dead_window_s=600,
+        net_rest_s=3600,
+    )
     assert SOURCE_GUARD_FILE.name == "source_guard.yaml"
 
 
@@ -44,13 +65,23 @@ def test_the_file_of_the_repository_holds_the_start_values_of_otto() -> None:
         (GOOD.replace("pause_s: 600", "pause_s: 86401"), "failed_connects.pause_s"),
         (GOOD.replace("pauses_per_run: 3", "pauses_per_run: 101"), "failed_connects.pauses_per_run"),
         (GOOD.replace("  window_s: 60\n", ""), "failed_connects holds exactly"),
-        (GOOD + "  extra: 1\n", "failed_connects holds exactly"),
-        (GOOD + "net24: {}\n", "holds exactly failed_connects"),
+        (GOOD.replace("  pauses_per_run: 3\n", "  pauses_per_run: 3\n  extra: 1\n"), "failed_connects holds exactly"),
+        (GOOD.replace("  per_minute: 30", "  per_minute: 601"), "new_addresses.per_minute"),
+        (GOOD.replace("  per_minute: 30", "  per_minute: 0.5"), "new_addresses.per_minute"),
+        (GOOD.replace("  max_wait_s: 600\nnet24", "  max_wait_s: 3601\nnet24"), "new_addresses.max_wait_s"),
+        (GOOD.replace("new_per_minute: 6", "new_per_minute: 0"), "net24.new_per_minute"),
+        (GOOD.replace("dead: 3", "dead: 101"), "net24.dead"),
+        (GOOD.replace("dead_window_s: 600", "dead_window_s: 0"), "net24.dead_window_s"),
+        (GOOD.replace("rest_s: 3600", "rest_s: 86401"), "net24.rest_s"),
+        (GOOD.replace("  rest_s: 3600\n", ""), "net24 holds exactly"),
+        (GOOD.split("new_addresses:")[0], "holds exactly failed_connects, net24, new_addresses"),
+        (GOOD + "net16: {}\n", "holds exactly failed_connects"),
         ("[]\n", "holds exactly failed_connects"),
-        ("failed_connects: 20\n", "failed_connects holds exactly"),
+        ("failed_connects: 20" + GOOD[GOOD.index("\nnew_addresses:"):], "failed_connects holds exactly"),
     ],
 )
 def test_a_wrong_value_stops_the_start_with_its_name(tmp_path: Path, text: str, named: str) -> None:
+    assert read_source_guard(_file(tmp_path, GOOD)) == load_source_guard()
     with pytest.raises(EntryFileError, match=named.replace(".", r"\.")):
         read_source_guard(_file(tmp_path, text))
 
