@@ -2,13 +2,18 @@
 -- and the row in the bookkeeping goes, so that the next `catalog-load` applies the migration again. Run by hand in one
 -- transaction, e.g. `psql -1 -f`, after the images of A23 are gone; the runner never reads this folder.
 --
--- An entry with two blocks keeps one: the first of the arts in the order `map`, `raster`, `table`, `vector`, so the
--- block of the image stays and the second block is lost; its row in `earthx_display_raster` goes with it, its vector
+-- An entry with two blocks keeps one: a visible block that is no WMS first (the WMS is off the surface, adr/0039 §17),
+-- then a visible one, then any; between equals the first of the arts in the order `map`, `raster`, `table`, `vector`.
+-- The other block is lost; its row in `earthx_display_raster` goes with it, its vector
 -- import row stays and its files run out with their 30 days. Of the checks only those of the kept block remain, and
 -- of an entry without a block the latest. The next harvest run builds the lost blocks again, one for each art.
 DELETE FROM public.earthx_listed_display d
 USING public.earthx_listed_display o
-WHERE d.dataset_id = o.dataset_id AND d.art > o.art;
+WHERE d.dataset_id = o.dataset_id AND d.art <> o.art
+  AND (CASE WHEN o.state = 'display_visible' AND o.kind <> 'map_wms' THEN 0 WHEN o.state = 'display_visible' THEN 1
+            ELSE 2 END, o.art)
+    < (CASE WHEN d.state = 'display_visible' AND d.kind <> 'map_wms' THEN 0 WHEN d.state = 'display_visible' THEN 1
+            ELSE 2 END, d.art);
 
 DELETE FROM public.earthx_display_check c
 USING public.earthx_listed_display d

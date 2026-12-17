@@ -146,13 +146,27 @@ def test_the_way_back_keeps_one_block_and_its_check_and_the_way_forward_names_ev
     _check(conn, "e-none", "vector")
     _down(conn)
     assert conn.execute("SELECT dataset_id, kind FROM public.earthx_listed_display ORDER BY 1").fetchall() == [
-        ("e-both", "map_wms"), ("e-map", "map_wms")]
+        ("e-both", "vector"), ("e-map", "map_wms")]
     assert conn.execute("SELECT dataset_id, profile FROM public.earthx_display_check ORDER BY 1").fetchall() == [
-        ("e-both", "map-wms"), ("e-none", "vector-file")]
+        ("e-both", "vector-file"), ("e-none", "vector-file")]
     assert apply_migrations(conn) == ("054",)
     assert conn.execute("SELECT dataset_id, art FROM public.earthx_display_check ORDER BY 1").fetchall() == [
-        ("e-both", "map"), ("e-none", "vector")]
-    block(conn, "e-both", kind="vector", bounds=SOUTH)  # the key is wide again
+        ("e-both", "vector"), ("e-none", "vector")]
+    block(conn, "e-both", kind="map_wms")  # the key is wide again
+
+
+def test_the_way_back_keeps_the_visible_block_and_among_visible_ones_the_one_that_is_no_wms(
+    conn: psycopg.Connection,
+) -> None:
+    _both(conn, "e-hidden-map")
+    _both(conn, "e-hidden-vector")
+    _both(conn, "e-hidden-both")
+    conn.execute("UPDATE public.earthx_listed_display SET state = 'display_hidden', hidden_reason = 'check_failed'"
+                 " WHERE (dataset_id = 'e-hidden-map' AND art = 'map') OR (dataset_id = 'e-hidden-vector'"
+                 " AND art = 'vector') OR dataset_id = 'e-hidden-both'")
+    _down(conn)
+    assert conn.execute("SELECT dataset_id, kind FROM public.earthx_listed_display ORDER BY 1").fetchall() == [
+        ("e-hidden-both", "map_wms"), ("e-hidden-map", "vector"), ("e-hidden-vector", "map_wms")]
 
 
 def test_the_art_of_an_old_check_comes_from_its_block_else_from_its_profile(conn: psycopg.Connection) -> None:
@@ -257,12 +271,6 @@ def _filter(groups: tuple[str, ...], rules: DisplayRules = OFF, **values: object
 def _hits(conn: psycopg.Connection, where: DisplayFilter, order: str = "title"):
     apply_search_extents(conn, {}, {"state": 0.0, "subdivision": 0.0})
     return asyncio.run(display_page(AsyncFace(conn), where, order=order, after=None, limit=100))  # type: ignore[arg-type]
-
-
-def _kind_in(conn: psycopg.Connection, hit) -> str:
-    return conn.execute(
-        "SELECT (SELECT d.kind FROM public.earthx_listed_display d WHERE d.dataset_id = %s AND d.kind = ANY(%s)"
-        " LIMIT 1)", (hit.row.dataset_id, ["map_wms", "vector"])).fetchone()[0]
 
 
 def test_an_entry_with_two_asked_blocks_is_one_hit_and_counted_once(conn: psycopg.Connection) -> None:
@@ -426,8 +434,7 @@ def test_one_block_of_an_entry_is_due_per_run_the_one_checked_longest_ago(conn: 
     _check(conn, "e-both", "vector", checked_at=NOW - timedelta(days=50))
     due = due_blocks(conn, replace(OFF, recheck_days=30), NOW)
     assert [(block_.dataset_id, block_.art) for block_ in due] == [("e-both", "vector")]
-    _check_again = conn.execute("UPDATE public.earthx_display_check SET checked_at = %s WHERE art = 'vector'",
-                                (NOW,))
+    conn.execute("UPDATE public.earthx_display_check SET checked_at = %s WHERE art = 'vector'", (NOW,))
     due = due_blocks(conn, replace(OFF, recheck_days=30), NOW)
     assert [(block_.dataset_id, block_.art) for block_ in due] == [("e-both", "map")]
 
@@ -438,3 +445,35 @@ def test_while_wms_is_off_the_wms_block_is_never_due_and_the_vector_is(conn: psy
     _check(conn, "e-both", "vector", checked_at=NOW - timedelta(days=40))
     due = due_blocks(conn, replace(QUIET, recheck_days=30), NOW)
     assert [(block_.dataset_id, block_.art) for block_ in due] == [("e-both", "vector")]
+
+
+def test_a_block_a_robots_refusal_holds_does_not_keep_the_other_block_of_its_entry_from_its_check(
+    conn: psycopg.Connection,
+) -> None:
+    """The held block is the one checked longest ago every run; passing over it lets the other art come due."""
+    _both(conn)
+    _check(conn, "e-both", "map", outcome="unchecked", reason="robots", checked_at=NOW - timedelta(days=40))
+    _check(conn, "e-both", "vector", checked_at=NOW - timedelta(days=35), host="files.example.org")
+    rules = replace(OFF, recheck_days=30)
+    assert [(b.art, b.refused) for b in due_blocks(conn, rules, NOW)] == [("map", True)]
+    due = due_blocks(conn, rules, NOW, held=lambda b: b.refused)
+    assert [(b.art, b.refused) for b in due] == [("vector", False)]
+    conn.execute("UPDATE public.earthx_display_check SET checked_at = %s WHERE art = 'vector'", (NOW,))
+    due = due_blocks(conn, rules, NOW, held=lambda b: b.refused)
+    assert [(b.art, b.refused) for b in due] == [("map", True)]  # nothing else to ask: the run counts it as held
+
+
+def test_the_search_document_names_a_block_that_may_be_served_not_one_on_a_blocked_host(
+    conn: psycopg.Connection,
+) -> None:
+    _both(conn)
+    rules = replace(OFF, show_wms=True)
+
+    def named(blocked: list[str]) -> str:
+        condition, params = servable_sql(TERMS, rules, blocked)
+        statement = (f"SELECT {listed_display(wms=True, wanted=True, servable=condition)} "
+                     "FROM public.earthx_listed_entry e")
+        return conn.execute(statement, {**params, "kinds": ["map_wms", "vector"]}).fetchone()[0]["earthx:display"]["kind"]
+
+    assert named([]) == "vector"
+    assert named(["files.example.org"]) == "map_wms"
