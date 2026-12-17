@@ -71,6 +71,8 @@ and run `pypgstac migrate` against it.
 # table behind that the next run reads as "already applied" — `earthx.catalog.load`
 # commits, so a full run really does leave them there.
 SHIPPED_TABLES = (
+    "public.earthx_boundary_key",
+    "public.earthx_boundary_set",
     "public.earthx_search_cache",
     "public.earthx_stats_cache",
     "public.earthx_materialize_runs",
