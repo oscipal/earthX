@@ -370,7 +370,7 @@ Adressen nur `localhost`, die langen Adressen U1–U6 stehen in `$out\urls.txt` 
 | B10 | U4 (ohne `id_token_hint`) | Seite mit Rückfrage „Do you want to log out?“, nach „Logout“ abgemeldet | `B10 logout-confirm: ja/nein` |
 | B11 | U1, „Forgot password?“ für `op@probe.invalid`, Link aus Mailpit, Passwort setzen; Security Key anlegen (Windows Hello); U4, „Logout“; U1 als `op@probe.invalid` mit Passwort | nach dem Passwort die Frage nach dem Security Key; mit Windows Hello angemeldet. `a@probe.invalid` wurde in B8 nicht gefragt | `B11 op-key-registered: ja/nein; op-second-factor: ja/nein` |
 | B12 | U5 (Konto-Konsole) | vermutlich **geht nicht** hinter der Basic Auth: die Konsole schickt ihre Anfragen mit eigenem `Authorization`-Kopf, den die Basic Auth des Proxys abweist (§7a, F3) | `B12 account-console: geht/geht-nicht (<was zu sehen ist, ohne Adressen>)`; Probe 3: geht nicht, Standard-Design mit Logo von Keycloak (F3, F9) |
-| B13 | F12 → Konsole auf den Seiten B1–B11 | CSP-Meldungen (berichtend); Probe 3: 7 auf der Anmeldeseite, alle `script-src 'self'` (6 Inline-Skripte, 1 Inline-Handler), erwartet, solange F10 offen ist | `B13 csp-reports: <anzahl>` und die Direktiven, ohne Adressen |
+| B13 | F12 → Konsole auf den Seiten B1–B11 | CSP-Meldungen (berichtend); Probe 3: 7 auf der Anmeldeseite, alle `script-src 'self'` (6 Inline-Skripte, 1 Inline-Handler), erwartet, solange F10 offen ist. Seit M6-34 erzwungen, erwartet 0 | `B13 csp-reports: <anzahl>` und die Direktiven, ohne Adressen |
 
 ### 5.3 Teil 3: `m6-17a-probe-end`
 
@@ -658,6 +658,8 @@ Die Fragen, wie sie gestellt waren:
 3. `/auth/` mit `script-src 'self' 'unsafe-inline'`: nichts zu überschreiben, schützt aber nicht gegen eingeschleuste Inline-Skripte.
 4. `/auth/` von der erzwungenen CSP ausnehmen; dort gilt nur Keycloaks eigene.
 
+**Nachtrag M6-34 (17.12.2026): erfüllt.** Der Befund oben war zu eng: Werte je Sitzung, Anfrage, Domain oder Datenbank stehen auch in den Skripten für Passkeys und Security Keys, im Knopf „Restart login“, in der Abfrage nach Anmeldungen in anderen Tabs und auf der Fehlerseite von WebAuthn; der Pfad der Ressourcen trägt eine Kennung der Datenbank, und nach jedem Formular schreibt Keycloak selbst ein Skript mit einer Adresse je Anfrage. F10 = 1 trägt das: sechs Kopien im Theme statt einer, Hashes nur für feste Teile, kein `'unsafe-inline'`. Gebaut und gemessen in `docs/plans/m6/m6-34-csp-auth.md` (§1.4, §1.5, §11); B13 erwartet seitdem 0 Meldungen.
+
 **F11 — `Server: Caddy` auf Fehlerantworten.** Auf Antworten, die Caddy für einen Fehler einer Route selbst schreibt (401 der Basic Auth, 404 einer fehlenden Datei, 502 ohne Dienst), lässt sich der Kopf `Server` mit der Caddyfile nicht entfernen: Caddy setzt ihn vor jedem Handler, und jede Löschung in einem `header`-Block wird verzögert und greift dort nicht [P\*]. Er nennt das Produkt, keine Fassung. Alle anderen Antworten tragen ihn nicht.
 1. **So lassen; der Proxy-Check erwartet auf diesen drei Antworten `Caddy` und sonst keinen Kopf** (Empfehlung; so gebaut).
 2. `handle_errors` nur für 401 und 404, das den Kopf entfernt; der 502 behält ihn (sonst landete er nur auf Debug-Stufe im Log).
@@ -692,7 +694,7 @@ Die Fragen, wie sie gestellt waren:
 - **M6-17b, F8 = 1 und F9 = 1:** „E-Mail ändern“ als Link mit `kc_action=UPDATE_EMAIL` (Bestätigung an die neue Adresse, vorher frische Anmeldung mit Passwort oder Passkey, F13 = 1, Adresse zweimal) und ein eigenes Theme `earthx` für die Konto-Konsole.
 - **M6-17b, Hinweis an die alte Adresse (F14 = 1):** Keycloak speichert nur das Ereignis `UPDATE_EMAIL` mit kurzer Frist, `identity` liest es über die Admin-API (I14) und schickt den Hinweis an die alte Adresse. Der Mailversand der App ist ein neuer ausgehender Weg und braucht vorher Ottos Freigabe in `KLAERUNGEN.md` B8; M6-17b legt ihn als Frage mit Optionen vor und baut ihn nicht ohne Freigabe.
 - **M6-16:** Fangwert-Test über die Logs des IdP.
-- **CSP für `/auth/` (F10 = 1):** eigene CSP am Proxy nach §7a F10, erzwungen spätestens vor Stufe 3 (Öffnung), mit M5-45 oder M6-18, was zuerst kommt (`adr/0043` T17); keine Voraussetzung für Stufe 2 (`accounts`). Bis dahin berichtet sie nur. Befund der Inline-Skripte in §7a F10.
+- **CSP für `/auth/` (F10 = 1):** eigene CSP am Proxy nach §7a F10, erzwungen spätestens vor Stufe 3 (Öffnung), mit M5-45 oder M6-18, was zuerst kommt (`adr/0043` T17); keine Voraussetzung für Stufe 2 (`accounts`). Bis dahin berichtet sie nur. Befund der Inline-Skripte in §7a F10. Erzwungen seit M6-34 (Nachtrag in §7a F10).
 - **Ob Keycloak beim Export Passwort-Hashes mitnimmt** (`adr/0043` §13): nicht für den Betrieb nötig; prüft ein späterer Wechsel.
 - **M6-17b, Blacklist (F2 = 2):** die größere Liste aus SecLists, beim Einbinden auf die Mindestlänge des Realms (12 Zeichen) gefiltert; Quelle, Fassung und Lizenz nennt der Plan von M6-17b, Otto entscheidet dort.
 - **Nur die Datenbank `keycloak` aus einem Satz der Sicherung zurückspielen:** `earthx-backup restore` spielt nur alles zusammen in eine leere Plattform ein. Nach einem Update von Keycloak reicht der lokale Dump vor dem Wechsel des Images (F5, `docs/betrieb.md` §4.2); ein Schritt aus der Sicherung kommt erst mit pgBackRest (`adr/0043` §7.5).

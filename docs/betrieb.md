@@ -199,6 +199,33 @@ Gebaut mit M6-17a (Plan `docs/plans/m6/m6-17a-idp-betrieb.md`): Dienst `auth` in
 
 **Update-Weg.** `.github/dependabot.yml` schaut täglich nach neuen Fassungen von Keycloak und Caddy in den Compose-Dateien (`/`, `deploy/auth`, `deploy/proxy`) und öffnet je Fassung einen PR mit neuem Tag und Digest. Ein Update eines Images kommt immer als ein PR über alle Ordner (Dependabot-Gruppe je Image); Digest-Wechsel bei gleicher Fassung (Neubau des Herstellers) sind gewollt, Merge bei grüner CI. Review: Release Notes von Keycloak auf Migrationen und geänderte Standards lesen; CI; Merge; Deploy wie §4.1. Ein Sprung über eine Hauptfassung (z. B. 26 → 27) erst nach dem Probebetrieb aus Plan §5 mit der neuen Fassung. Keycloak migriert sein Schema beim Start selbst und nicht zurück; eine ältere Fassung startet auf dem neuen Schema nicht. Darum vor jedem solchen Merge eine Sicherung von Hand (§12.2), und ein Update von Keycloak nie im selben Release mit anderen Änderungen (Dependabot macht je Fassung einen PR). **Dump vor jedem neuen Image** (Plan M6-17a §7a, F5 = 1): Unterscheidet sich das Image von `auth` in der neuen Fassung von dem der laufenden, schreibt `release.sh deploy` vor `auth-db` einen `pg_dump -Fc` der Datenbank `keycloak` in den eigenen Ordner `/var/lib/earthx/release/dumps/keycloak/`, Name `<zeitpunkt>_<commit>.dump` (`<commit>` = die neue Fassung; dasselbe Muster wie in `dumps/`); ohne Dump kein Release. Höchstens zwei solche Dumps und keiner älter als 14 Tage; sie zählen getrennt von den Dumps vor Migrationen (§4.1). Gelöscht wird bei jedem Deploy und, sobald M6-16 gebaut ist, täglich mit `deploy/dump-prune.sh` (L8; der Zeitpunkt im Namen gilt), für diesen Ordner mit `EARTHX_DUMPS=/var/lib/earthx/release/dumps/keycloak` (Plan M6-17a §7a, F12). Eine Datenbank `keycloak`, die es noch nicht gibt, braucht keinen Dump.
 
+**CSP von `/auth/` bei einem Update (M6-34, `docs/plans/m6/m6-34-csp-auth.md` §3).** Der Proxy erzwingt unter `/auth/` eine eigene CSP mit Hashes fester Inline-Teile von Keycloak; sechs Templates liegen als Kopien im Theme `earthx`. Ein PR von Dependabot mit neuer Fassung von Keycloak ist darum **rot** (`backend/tests/test_deploy_auth_csp.py`: die Liste `deploy/auth/csp/inline.tsv` nennt die alte Fassung), auch bei einer Nebenfassung. Otto gibt einer Sitzung diesen Auftrag, `<n>` = Nummer des PR von Dependabot, `<fassung>` = neue Fassung:
+
+```text
+Aufgabe: Dependabot-PR <n> hebt Keycloak auf <fassung>; test_deploy_auth_csp.py ist rot. Zieh die CSP von /auth/ nach
+(docs/plans/m6/m6-34-csp-auth.md §2.2, §3, §1.5; docs/betrieb.md §4.2), Stufe A mit Bericht, ohne neuen Plan:
+1. Eigener Branch vom Branch des PR <n>, Draft-PR darauf.
+2. Distribution <fassung> von GitHub laden (Release-Asset keycloak-<fassung>.tar.gz des Repos keycloak/keycloak), dann
+   python deploy/auth/csp/inventory.py <entpackt>/lib/lib/main/org.keycloak.keycloak-themes-<fassung>.jar --write
+3. git diff deploy/auth/csp/inline.tsv lesen: geänderte Templates (Zeilen file), Teile mit Entscheidung "?".
+4. Jede Kopie O1-O6 unter deploy/auth/theme/earthx/login/, deren Original sich geändert hat: neues Original holen,
+   Änderungen übernehmen; abweichend bleiben nur die Stellen aus Plan §2.2 und §1.5; Fassung und sha256 im Kopf nachziehen.
+5. Neue oder geänderte Teile nach Plan §2.2 einordnen (fester Text: Hash; Wert je Sitzung, Anfrage, Domain oder
+   Datenbank: Kopie), Spalte decision setzen; Hashes in inline.tsv (Zeilen hash) und im Snippet csp_auth des
+   deploy/proxy/Caddyfile in der Reihenfolge H1, H2, ... nachziehen. Einen nur messbaren Hash (wie H4) aus der Meldung
+   von Chrome in der Probe übernehmen.
+6. Im Diff der Tags auch ansehen: services/src/main/java/org/keycloak/services/util/BrowserHistoryHelper.java
+   (Skript für den Verlauf, Plan §1.5), services/src/main/java/org/keycloak/services/resources/ThemeResource.java
+   (Weiterleitung fremder Tags, Import-Map mit 00000), theme/keycloak.v2/login/theme.properties.
+7. Tests: pytest backend/tests/compose/test_proxy.py backend/tests/test_deploy_auth.py
+   backend/tests/test_deploy_auth_csp.py; ruff check backend.
+8. Im Bericht und im PR die Probe nennen: Otto checkt den Branch aus und startet nacheinander
+   scripts/local-check.ps1 -Pr 573 -Name m6-34-probe-start, dann -Name m6-34-probe-passkey nach E7, dann
+   -Name m6-34-probe-end, mit den Schritten E1-E17 aus Plan §7; Merge erst nach grüner Probe, Otto merged.
+```
+
+Die Probe liest die Blöcke aus dem gemergten Plan-PR (#573) von `main` und läuft mit dem Code des ausgecheckten Branches (`docs/lokale-pruefung.md`, „Gemergter PR“). **Operator und OTP (M6-34 F3 = 1):** Der Operator hält höchstens ein OTP-Gerät; zweiter Faktor sonst über den Security Key. Mit mehreren Geräten sperrt die CSP die Auswahl auf der OTP-Seite (Handler mit Kennung je Gerät), das Standardgerät geht weiter.
+
 **Rückweg über ein Update von Keycloak.** `release.sh rollback` und der automatische Rückweg nach einem roten Deploy lassen `auth` auf seinem neuen Image (Zeile `auth stays on its image: no way back over a migration of Keycloak`); nur die Plattform geht zurück. Ist das Update fehlerhaft: **Image zurück plus den Dump von davor einspielen**, in dieser Reihenfolge:
 
 1. Den Dump wählen: der jüngste `<zeitpunkt>_<commit des Updates>.dump` im Ordner `dumps/keycloak/` (dort nur Dumps von Keycloak, höchstens zwei, keiner älter als 14 Tage).
