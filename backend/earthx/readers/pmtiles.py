@@ -15,7 +15,7 @@ from __future__ import annotations
 import bisect
 import struct
 import zlib
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -381,6 +381,28 @@ class PMTilesReader:
                 raise PMTilesError("tile lies outside the tile data section")
             return header.tile_data_offset + entry.offset, entry.length
         raise PMTilesError("directories are nested too deep")
+
+    def tiles(self) -> Iterator[tuple[int, int, int]]:
+        """Every stored tile once as ``(tile_id, absolute offset, length)``, in the order of the directories; a run
+        names its first tile. For a check of the whole archive, not for a route: leaves are read one after another."""
+        header, (entries, _) = self._load()
+
+        def walk(directory: list[Entry], depth: int) -> Iterator[tuple[int, int, int]]:
+            if depth >= MAX_DIRECTORY_DEPTH:
+                raise PMTilesError("directories are nested too deep")
+            for entry in directory:
+                if entry.run_length == 0:
+                    yield from walk(self._leaf(header, entry)[0], depth + 1)
+                    continue
+                if entry.length == 0 or entry.offset + entry.length > header.tile_data_length:
+                    raise PMTilesError("tile lies outside the tile data section")
+                yield entry.tile_id, header.tile_data_offset + entry.offset, entry.length
+
+        return walk(entries, 0)
+
+    def read(self, offset: int, length: int) -> bytes:
+        """The bytes of a tile :meth:`tiles` or :meth:`locate` named."""
+        return self._read_exact(offset, length, "tile")
 
     def tile(self, z: int, x: int, y: int) -> bytes | None:
         """The stored bytes of a tile, compressed as ``header.tile_compression`` says, or ``None``."""
