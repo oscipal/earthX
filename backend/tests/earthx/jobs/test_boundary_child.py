@@ -46,7 +46,8 @@ def test_a_finished_file_says_done_with_its_peak_only(monkeypatch: pytest.Monkey
 
 
 def test_a_failed_file_says_its_code_and_detail(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.setattr(boundary_child, "run_boundary_import", _core(ImportFailed("robots_denied", ("rule:root",))))
+    monkeypatch.setattr(boundary_child, "run_boundary_import", _core(ImportFailed("robots", ("rule:root",))))
     pipe = _Pipe()
     boundary_child._run(tmp_path, pipe)
-    assert pipe.sent[-1] == ("failed", "robots_denied", ["rule:root"])
+    assert pipe.sent[-1] == ("failed", "robots", ["rule:root"])
+

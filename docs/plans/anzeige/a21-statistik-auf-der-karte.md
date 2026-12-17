@@ -1516,7 +1516,7 @@ foreach ($name in @('boundaries.json', 'boundary-pins.json')) {
   Kreise 5–15 MB, Gemeinden 20–60 MB. `Spitze` unter 4096 MB.
 - `Datei` rund 60–100 MB; Dauer wenige Minuten, die Gemeinden am längsten.
 - Mögliche Codes und was sie heißen:
-  - `robots_denied`, `crawl_delay`: Der Host verbietet den Abruf oder verlangt mehr Abstand; der Lauf hält sich daran.
+  - `robots`, `crawl_delay`: Der Host verbietet den Abruf oder verlangt mehr Abstand; der Lauf hält sich daran.
   - `layer_missing`: Die Namen der Layer im GeoPackage sind andere als in `boundaries.yaml`.
   - `key_invalid`: Ein `ARS` hat eine andere Form.
   - `zip_many`: Mehr als ein GeoPackage im ZIP; dann `member` in `boundaries.yaml`.

@@ -350,7 +350,7 @@ def registry_job(
     host of its file: the trial run of the worker, which reads no table (``earthx.jobs.boundaries --trial``).
     ``KeyError`` for a source or stand the file does not name."""
     if sources is None:
-        # Only the trial reads the registry; the child of a build gets its job from the parent and loads none of it.
+        # Only the trial reads the files of the registry; a build takes its sets from the table.
         from earthx.catalog.boundaries import load_boundaries
         from earthx.catalog.licences import load_licences
         from earthx.catalog.sources import read_sources

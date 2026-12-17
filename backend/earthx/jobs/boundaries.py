@@ -19,6 +19,10 @@ stand of ``boundaries.yaml`` the same way, but **writes nothing** to the databas
 migration: the turns of the host are kept in this process, the numbers go to ``boundaries.json`` and the hash to
 ``boundary-pins.json`` in ``DIR``.
 
+One build at a time (an advisory lock); a set closes only the row it read (``written_at``), so a set that
+``catalog-load`` wrote anew meanwhile stays ``pending`` (``changed``). Exit codes: 0 every set built, 1 a set failed,
+2 tools missing or a trial stand ``boundaries.yaml`` does not name, 3 Postgres, 4 another build is running.
+
 The output and the log name country, level, stand, codes and numbers, never an address, a hash or a key.
 """
 
@@ -28,6 +32,7 @@ import argparse
 import contextlib
 import json
 import logging
+import os
 import shutil
 import sys
 import tempfile
@@ -35,13 +40,14 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 import psycopg
 
 from earthx.jobs.config import WorkerConfig
-from earthx.jobs.display_import import SPACING_S, DisplayImporter, Failed, tools_present
+from earthx.jobs.display_import import DISK_BYTES, SPACING_S, DisplayImporter, Failed, free_bytes, tools_present
 from earthx.jobs.display_trial import LocalTurns
 from earthx.jobs.entry import ChildTarget
 from earthx.jobs.source_hosts import HostTurns, SourceHosts, TurnKeeper
@@ -57,12 +63,16 @@ LOGGER = logging.getLogger("earthx.jobs")
 
 #: The file of the hashes of a ``--pin`` or ``--trial`` run, and the numbers of a trial, in ``--out``.
 PINS_NAME, TRIAL_NAME = "boundary-pins.json", "boundaries.json"
-#: The names the core uses for its files; `jobs` may not import it here, a test holds them together.
+#: The names the core uses for its files. The build imports the core only in its child (the trial lazily), so the names
+#: are repeated here; a test holds them together.
 JOB_NAME, RESULT_NAME, KEYS_NAME = "job.json", "result.json", "keys.json"
+
+#: The advisory lock of a build: a second run at the same time ends before it reads a row.
+_LOCK = (0x413231, 1)
 
 _PENDING = """
 SELECT set_id, stand::text, source_id, source, sha256, member, area_km2, layer, key_field, name_field, key_form,
-       where_equal, lower(substring(source from '^https://([^/:?#@]+)')) AS host
+       where_equal, lower(substring(source from '^https://([^/:?#@]+)')) AS host, written_at
 FROM public.earthx_boundary_set
 WHERE status = ANY(%(states)s)
 ORDER BY source_id, stand, source, set_id
@@ -73,11 +83,13 @@ SET status = 'built', reason = NULL, built_sha256 = %(sha256)s, pinned = %(pinne
     area_sum_km2 = %(area_km2)s, tiles = %(tiles)s, tiles_bytes = %(tiles_bytes)s,
     largest_tile_bytes = %(largest_tile_bytes)s, west = %(west)s, south = %(south)s, east = %(east)s,
     north = %(north)s, min_zoom = %(min_zoom)s, max_zoom = %(max_zoom)s, built_at = now(), updated_at = now()
-WHERE set_id = %(set_id)s AND stand = %(stand)s AND source = %(source)s AND sha256 IS NOT DISTINCT FROM %(expected)s
+WHERE set_id = %(set_id)s AND stand = %(stand)s AND written_at = %(generation)s
+  AND sha256 IS NOT DISTINCT FROM %(expected)s
 """
 _FAILED = """
 UPDATE public.earthx_boundary_set SET status = 'failed', reason = %(code)s, updated_at = now()
-WHERE set_id = %(set_id)s AND stand = %(stand)s AND source = %(source)s AND sha256 IS NOT DISTINCT FROM %(expected)s
+WHERE set_id = %(set_id)s AND stand = %(stand)s AND written_at = %(generation)s
+  AND sha256 IS NOT DISTINCT FROM %(expected)s
 """
 _KEY = """
 INSERT INTO public.earthx_boundary_key (set_id, stand, key, name, area_km2, west, south, east, north, label_lon, label_lat)
@@ -87,16 +99,17 @@ VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
 
 @dataclass(frozen=True, slots=True)
 class BoundaryFile:
-    """One file to fetch and the sets cut from it; ``source`` and ``sha256`` stay in this process."""
+    """One file to fetch and the sets cut from it; ``source`` and ``sha256`` stay in this process. ``generations``
+    holds per set the ``written_at`` of the row read: only that row is closed."""
 
     source_id: str
     stand: str
     source: str
     sha256: str | None
     member: str | None
-    area_km2: float
     host: str
     sets: list[dict[str, Any]] = field(default_factory=list)
+    generations: dict[str, datetime] = field(default_factory=dict)
 
 
 def pending_files(conn: psycopg.Connection, *, retry_failed: bool = False) -> list[BoundaryFile]:
@@ -104,17 +117,19 @@ def pending_files(conn: psycopg.Connection, *, retry_failed: bool = False) -> li
     states = ["pending", "failed"] if retry_failed else ["pending"]
     files: dict[tuple[Any, ...], BoundaryFile] = {}
     for row in conn.execute(_PENDING, {"states": states}).fetchall():
-        set_id, stand, source_id, source, sha256, member, area_km2, layer, key_field, name_field, form, where, host = row
-        place = (source_id, stand, source, sha256, member, area_km2)
-        found = files.setdefault(place, BoundaryFile(source_id, stand, source, sha256, member, area_km2, host))
+        (set_id, stand, source_id, source, sha256, member, area_km2, layer, key_field, name_field, form, where, host,
+         written_at) = row
+        place = (source_id, stand, source, sha256, member)
+        found = files.setdefault(place, BoundaryFile(source_id, stand, source, sha256, member, host))
         found.sets.append({"set": set_id, "layer": layer, "key_field": key_field, "name_field": name_field,
-                           "key_form": form, "where": where})
+                           "key_form": form, "where": where, "area_km2": area_km2})
+        found.generations[set_id] = written_at
     return list(files.values())
 
 
 def _close(conn: psycopg.Connection, file: BoundaryFile, set_id: str, code: str) -> None:
-    conn.execute(_FAILED, {"code": code, "set_id": set_id, "stand": file.stand, "source": file.source,
-                           "expected": file.sha256})
+    conn.execute(_FAILED, {"code": code, "set_id": set_id, "stand": file.stand,
+                           "generation": file.generations[set_id], "expected": file.sha256})
 
 
 def _built(conn: psycopg.Connection, file: BoundaryFile, set_id: str, result: dict[str, Any], digest: str,
@@ -122,13 +137,22 @@ def _built(conn: psycopg.Connection, file: BoundaryFile, set_id: str, result: di
     """Keys and row in one transaction; a row that changed meanwhile (``catalog-load``) is left as it is."""
     with conn.transaction():
         updated = conn.execute(_BUILT, {**result, "sha256": digest, "pinned": file.sha256 is None, "set_id": set_id,
-                                        "stand": file.stand, "source": file.source, "expected": file.sha256}).rowcount
+                                        "stand": file.stand, "generation": file.generations[set_id],
+                                        "expected": file.sha256}).rowcount
         if updated != 1:
             raise _Changed
         conn.execute("DELETE FROM public.earthx_boundary_key WHERE set_id = %s AND stand = %s", (set_id, file.stand))
         with conn.cursor() as cursor:
-            cursor.executemany(_KEY, [(set_id, file.stand, key["key"], key["name"], key["area_km2"], *key["bbox"],
-                                       *key["label"]) for key in keys])
+            cursor.executemany(_KEY, [_key_row(set_id, file.stand, key) for key in keys])
+
+
+def _key_row(set_id: str, stand: str, key: dict[str, Any]) -> tuple[Any, ...]:
+    """One row of ``earthx_boundary_key`` from an entry of ``keys.json``; ``ValueError`` for an entry of another shape
+    (the table checks the values)."""
+    box, label = key["bbox"], key["label"]
+    if not isinstance(box, list) or len(box) != 4 or not isinstance(label, list) or len(label) != 2:
+        raise ValueError("an entry of keys.json has another shape")
+    return (set_id, stand, key["key"], key["name"], key["area_km2"], *box, *label)
 
 
 class _Changed(Exception):
@@ -144,11 +168,12 @@ def build_file(
     workdir = Path(tempfile.mkdtemp(prefix="file-", dir=root))
     try:
         (workdir / JOB_NAME).write_text(json.dumps({
-            "source": file.source, "sha256": file.sha256, "member": file.member, "area_km2": file.area_km2,
-            "sets": file.sets,
+            "source": file.source, "sha256": file.sha256, "member": file.member, "sets": file.sets,
         }), encoding="utf-8")
         turns = TurnKeeper(SourceHosts(conn), {file.host: HostTurns(1, SPACING_S)})
         try:
+            if free_bytes(workdir) < DISK_BYTES:
+                raise Failed("disk_space")
             info = importer.child(workdir, beat, turns)
         except Failed as failed:
             for spec in file.sets:
@@ -177,14 +202,18 @@ def _publish(conn: psycopg.Connection, store: Store, file: BoundaryFile, set_id:
         keys = json.loads((folder / KEYS_NAME).read_text(encoding="utf-8"))
         _built(conn, file, set_id, numbers, digest, keys)
         return numbers
+    except _Changed:
+        code = "changed"
     except (ObjectStoreError, OSError) as error:
         LOGGER.warning("boundary upload failed", extra={"error": type(error).__name__})
         code = "upload_failed"
-    except _Changed:
-        code = "changed"
+    except (psycopg.IntegrityError, psycopg.DataError, ValueError, KeyError, TypeError, IndexError) as error:
+        # Keys the core wrote that the table refuses, or a keys.json that is not one; the transaction is rolled back.
+        LOGGER.warning("boundary keys rejected", extra={"error": type(error).__name__})
+        code = "keys_rejected"
     with contextlib.suppress(ObjectStoreError):
         delete_boundaries(store, set_id, file.stand)
-    if code == "upload_failed":
+    if code != "changed":
         _close(conn, file, set_id, code)
     return {**numbers, "outcome": "failed", "check_reason": code}
 
@@ -217,6 +246,8 @@ def trial(importer: DisplayImporter, root: Path, out: Path, source_id: str, stan
     try:
         (workdir / JOB_NAME).write_text(json.dumps(job), encoding="utf-8")
         try:
+            if free_bytes(workdir) < DISK_BYTES:
+                raise Failed("disk_space")
             info = importer.child(workdir, lambda: None, LocalTurns(host))  # type: ignore[arg-type]
         except Failed as failed:
             print(f"  {source_id[:2].upper()} {stand}: Datei fehlgeschlagen {failed.code} {' '.join(failed.detail)}",
@@ -247,13 +278,22 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--retry-failed", action="store_true", help="build failed rows again, too")
     parser.add_argument("--trial", metavar="STAND", default=None,
                         help="cut one stand of boundaries.yaml without database and store (YYYY-MM-DD)")
-    parser.add_argument("--source", default="de-vg250", help="the source of the trial, as in boundaries.yaml")
+    parser.add_argument("--source", default=None, help="the source of the trial, as in boundaries.yaml (de-vg250)")
     args = parser.parse_args(argv)
     if (args.pin or args.trial) and (args.out is None or not args.out.is_dir()):
         parser.error("--pin and --trial need --out, an existing folder")
     if args.trial and (args.pin or args.retry_failed):
         parser.error("--trial builds nothing; --pin and --retry-failed belong to the build")
+    if args.source is not None and not args.trial:
+        parser.error("--source names the source of a trial; the build takes every pending row")
     return args
+
+
+def _write_pins(out: Path, pins: list[dict[str, str]]) -> None:
+    """The hashes reported so far, written whole after each file: a run that ends early keeps what it read."""
+    part = out / f".{PINS_NAME}.part"
+    part.write_text(json.dumps(pins, indent=2) + "\n", encoding="utf-8")
+    os.replace(part, out / PINS_NAME)
 
 
 def _importer(root: Path, store: Store | None) -> DisplayImporter:
@@ -262,6 +302,34 @@ def _importer(root: Path, store: Store | None) -> DisplayImporter:
         stopping=threading.Event(), connect=lambda: None, database_ok=lambda: None,  # type: ignore[arg-type,return-value]
         target=ChildTarget("earthx.jobs.boundary_child", "run_child"),
     )
+
+
+def _build_all(conn: psycopg.Connection, store: Store, importer: DisplayImporter, root: Path, args: argparse.Namespace,
+               pins: list[dict[str, str]]) -> tuple[int, int, int]:
+    """Every pending file in turn; the numbers built, failed and skipped. The pins are written after each file."""
+    built = failed = skipped = 0
+    files = pending_files(conn, retry_failed=args.retry_failed)
+    print(f"Grenzen: {len(files)} Dateien, {sum(len(file.sets) for file in files)} Sätze zu bauen", flush=True)
+    for file in files:
+        if file.sha256 is None and not args.pin:
+            skipped += len(file.sets)
+            print(f"  {file.sets[0]['set'][:2].upper()} {file.stand}: ohne Hash in boundaries.yaml, nur mit --pin",
+                  flush=True)
+            continue
+        started = time.monotonic()
+        outcomes, digest = build_file(conn, store, importer, file, root)
+        for set_id, numbers in outcomes.items():
+            print(_line(set_id, file.stand, numbers), flush=True)
+            passed = numbers["outcome"] == "passed"
+            built, failed = built + passed, failed + (not passed)
+            LOGGER.info("boundary set ended", extra={
+                "country": set_id[:2].upper(), "level": set_id[3:], "stand": file.stand,
+                "outcome": "built" if passed else "failed", "code": numbers["check_reason"],
+                "areas": numbers.get("areas"), "seconds": round(time.monotonic() - started, 1)})
+        if digest is not None and file.sha256 is None:
+            pins.append({"source_id": file.source_id, "stand": file.stand, "sha256": digest})
+            _write_pins(args.out, pins)
+    return built, failed, skipped
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -273,43 +341,30 @@ def main(argv: list[str] | None = None) -> int:
     root = Path(tempfile.mkdtemp(prefix="earthx-boundaries-"))
     if args.trial:
         try:
-            return trial(_importer(root, None), root, args.out, args.source, args.trial)
+            return trial(_importer(root, None), root, args.out, args.source or "de-vg250", args.trial)
         finally:
             shutil.rmtree(root, ignore_errors=True)
-    store = Store.from_environ()
-    importer = _importer(root, store)
     pins: list[dict[str, str]] = []
     built = failed = skipped = 0
     try:
+        store = Store.from_environ()
+        importer = _importer(root, store)
         with psycopg.connect(autocommit=True, connect_timeout=10, application_name="earthx-boundaries") as conn:
-            files = pending_files(conn, retry_failed=args.retry_failed)
-            print(f"Grenzen: {len(files)} Dateien, {sum(len(file.sets) for file in files)} Sätze zu bauen", flush=True)
-            for file in files:
-                if file.sha256 is None and not args.pin:
-                    skipped += len(file.sets)
-                    print(f"  {file.sets[0]['set'][:2].upper()} {file.stand}: ohne Hash in boundaries.yaml, nur mit --pin",
-                          flush=True)
-                    continue
-                started = time.monotonic()
-                outcomes, digest = build_file(conn, store, importer, file, root)
-                for set_id, numbers in outcomes.items():
-                    print(_line(set_id, file.stand, numbers), flush=True)
-                    passed = numbers["outcome"] == "passed"
-                    built, failed = built + passed, failed + (not passed)
-                    LOGGER.info("boundary set ended", extra={
-                        "country": set_id[:2].upper(), "level": set_id[3:], "stand": file.stand,
-                        "outcome": "built" if passed else "failed", "code": numbers["check_reason"],
-                        "areas": numbers.get("areas"), "seconds": round(time.monotonic() - started, 1)})
-                if digest is not None and file.sha256 is None:
-                    pins.append({"source_id": file.source_id, "stand": file.stand, "sha256": digest})
+            if not conn.execute("SELECT pg_try_advisory_lock(%s, %s)", _LOCK).fetchone()[0]:  # type: ignore[index]
+                print("Ein anderer Bau der Grenzen läuft schon", flush=True)
+                return 4
+            try:
+                built, failed, skipped = _build_all(conn, store, importer, root, args, pins)
+            finally:
+                conn.execute("SELECT pg_advisory_unlock(%s, %s)", _LOCK)
     except psycopg.Error as error:
         # The class only: the text of a database error names the host and address of the database.
-        print(f"Postgres nicht erreichbar ({type(error).__name__})", flush=True)
+        what = "nicht erreichbar" if isinstance(error, psycopg.OperationalError) else "meldet einen Fehler"
+        print(f"Postgres {what} ({type(error).__name__})", flush=True)
         return 3
     finally:
         shutil.rmtree(root, ignore_errors=True)
     if pins:
-        (args.out / PINS_NAME).write_text(json.dumps(pins, indent=2) + "\n", encoding="utf-8")
         print(f"Hash von {len(pins)} Dateien in {PINS_NAME} geschrieben", flush=True)
     print(f"Ergebnis: {built} gebaut, {failed} fehlgeschlagen, {skipped} ohne Hash übersprungen", flush=True)
     return 0 if failed == 0 else 1

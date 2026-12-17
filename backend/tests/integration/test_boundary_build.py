@@ -11,6 +11,7 @@ import contextlib
 import dataclasses
 import json
 import logging
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -118,7 +119,8 @@ def test_one_file_is_fetched_for_all_its_sets_and_the_skipped_rows_stay(rows: ps
     [file] = boundaries.pending_files(rows, retry_failed=True)
     assert [spec["set"] for spec in file.sets] == ["de-district", "de-state"]
     assert file.sets[0] == {"set": "de-district", "layer": "vg250_krs", "key_field": "ARS", "name_field": "GEN",
-                            "key_form": "ars", "where": {"GF": 4}}
+                            "key_form": "ars", "where": {"GF": 4}, "area_km2": 201.0}
+    assert set(file.generations) == {"de-district", "de-state"}
 
 
 def test_a_passed_set_goes_up_with_its_keys_and_is_built(rows: psycopg.Connection, store: Store,
@@ -130,7 +132,7 @@ def test_a_passed_set_goes_up_with_its_keys_and_is_built(rows: psycopg.Connectio
     assert {set_id: numbers["outcome"] for set_id, numbers in outcomes.items()} == {"de-district": "passed",
                                                                                    "de-state": "passed"}
     assert outcomes["de-district"]["peak_mb"] == 55.0
-    assert child.jobs == [{"source": URL, "sha256": None, "member": None, "area_km2": 201.0, "sets": file.sets}]
+    assert child.jobs == [{"source": URL, "sha256": None, "member": None, "sets": file.sets}]
     assert child.turns[0].limit_for("data.example.org") == HostTurns(1, 1.0)
     assert _state(rows)["de-district"] == ("built", None, DIGEST, True, 2, 201.0, 19, 3678, 11)
     assert _keys(rows, "de-state") == [("099990000001", "Alpha", 96.0, 10.3, 47.9, 10.35),
@@ -181,17 +183,95 @@ def test_a_store_that_fails_leaves_the_set_failed_and_nothing_behind(rows: psyco
     assert _stored(store) == []
 
 
+@pytest.mark.parametrize(
+    "changed",
+    [
+        dataclasses.replace(SOURCE, stands=(BoundaryStand(STAND, "https://data.example.org/other.zip", None, None),)),
+        dataclasses.replace(SOURCE, levels=tuple(dataclasses.replace(level, layer="vg250_new") for level in LEVELS)),
+    ],
+    ids=["other file", "other layer, same file"],
+)
 def test_a_row_written_anew_meanwhile_is_left_to_its_next_build(rows: psycopg.Connection, store: Store,
-                                                                tmp_path: Path) -> None:
+                                                                tmp_path: Path, changed: BoundarySource) -> None:
     [file] = boundaries.pending_files(rows)
-    moved = dataclasses.replace(SOURCE, stands=(BoundaryStand(STAND, "https://data.example.org/other.zip", None,
-                                                              None),))
-    write_boundary_sets(rows, [moved])
+    write_boundary_sets(rows, [changed])
     outcomes, _ = boundaries.build_file(rows, store, _Child(), file, tmp_path)  # type: ignore[arg-type]
     assert {numbers["check_reason"] for numbers in outcomes.values()} == {"changed"}
     assert {state[0] for state in _state(rows).values()} == {"pending"}
     assert _keys(rows, "de-district") == []
     assert _stored(store) == []
+
+
+def _records(caplog: pytest.LogCaptureFixture, message: str) -> list[logging.LogRecord]:
+    return [record for record in caplog.records if record.getMessage() == message]
+
+
+def test_a_store_that_fails_logs_only_the_class(rows: psycopg.Connection, store: Store, tmp_path: Path,
+                                                monkeypatch: pytest.MonkeyPatch,
+                                                caplog: pytest.LogCaptureFixture) -> None:
+    def broken(*args: object, **kwargs: object) -> None:
+        raise StoreUnavailable("down at https://data.example.org/fangwert")
+
+    caplog.set_level(logging.WARNING, logger="earthx.jobs")
+    monkeypatch.setattr(boundaries, "upload_boundaries", broken)
+    [file] = boundaries.pending_files(rows)
+    boundaries.build_file(rows, store, _Child(), file, tmp_path)  # type: ignore[arg-type]
+    records = _records(caplog, "boundary upload failed")
+    assert [record.error for record in records] == ["StoreUnavailable", "StoreUnavailable"]
+    assert all(not hasattr(record, "set_id") and not record.args for record in records)
+    assert all("fangwert" not in json.dumps(vars(record), default=str) for record in records)
+
+
+@pytest.mark.parametrize(
+    ("keys", "error"),
+    [
+        ([{**KEYS[0], "key": "9999"}], "CheckViolation"),
+        ([KEYS[0], KEYS[0]], "UniqueViolation"),
+        ([{**KEYS[0], "bbox": [10.3, 47.8]}], "ValueError"),
+        ([{"key": "099990000001"}], "KeyError"),
+        ({"keys": []}, "TypeError"),
+    ],
+)
+def test_keys_the_table_refuses_leave_the_set_failed_and_nothing_behind(
+    rows: psycopg.Connection, store: Store, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture, keys: object, error: str,
+) -> None:
+    caplog.set_level(logging.WARNING, logger="earthx.jobs")
+    monkeypatch.setattr(sys.modules[__name__], "KEYS", keys)
+    [file] = boundaries.pending_files(rows)
+    outcomes, _ = boundaries.build_file(rows, store, _Child(), file, tmp_path)  # type: ignore[arg-type]
+    assert {numbers["check_reason"] for numbers in outcomes.values()} == {"keys_rejected"}
+    assert {state[:2] for state in _state(rows).values()} == {("failed", "keys_rejected")}
+    assert _keys(rows, "de-district") == [] and _stored(store) == []
+    records = _records(caplog, "boundary keys rejected")
+    assert len(records) == 2 and all(type(record.error) is str for record in records)
+    assert all("099990000001" not in json.dumps(vars(record), default=str) for record in records)
+
+
+def test_keys_json_that_is_no_json_leaves_the_set_failed(rows: psycopg.Connection, store: Store, tmp_path: Path,
+                                                         monkeypatch: pytest.MonkeyPatch) -> None:
+    class _Broken(_Child):
+        def child(self, workdir: Path, beat: Any, turns: Any) -> dict[str, Any]:
+            info = super().child(workdir, beat, turns)
+            for set_id in self.sets:
+                (workdir / set_id / boundaries.KEYS_NAME).write_text("[{", encoding="utf-8")
+            return info
+
+    [file] = boundaries.pending_files(rows)
+    boundaries.build_file(rows, store, _Broken(), file, tmp_path)  # type: ignore[arg-type]
+    assert {state[:2] for state in _state(rows).values()} == {("failed", "keys_rejected")}
+    assert _stored(store) == []
+
+
+def test_without_room_on_disk_no_file_is_fetched(rows: psycopg.Connection, store: Store, tmp_path: Path,
+                                                 monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(boundaries, "free_bytes", lambda path: 0)
+    child = _Child()
+    [file] = boundaries.pending_files(rows)
+    outcomes, digest = boundaries.build_file(rows, store, child, file, tmp_path)  # type: ignore[arg-type]
+    assert digest is None and child.jobs == []
+    assert {state[:2] for state in _state(rows).values()} == {("failed", "disk_space")}
+    assert not list(tmp_path.glob("file-*"))
 
 
 # --- the command ---------------------------------------------------------------------------------------------------
@@ -225,6 +305,7 @@ def test_pin_builds_and_writes_the_hash_to_a_file_only(command: _Child, rows: ps
     assert boundaries.main(["--pin", "--out", str(tmp_path)]) == 0
     pins = json.loads((tmp_path / boundaries.PINS_NAME).read_text(encoding="utf-8"))
     assert pins == [{"source_id": "de-vg250", "stand": STAND, "sha256": DIGEST}]
+    assert not list(tmp_path.glob(f".{boundaries.PINS_NAME}*"))
     out = capsys.readouterr().out
     assert "  DE district 1950-12-31: built, 2 Gebiete (3 Teile), Fläche 201 km², 19 Kacheln (z0 1 z11 18)" in out
     assert "2 gebaut, 0 fehlgeschlagen, 0 ohne Hash übersprungen" in out
@@ -245,7 +326,8 @@ def test_a_failed_set_makes_the_command_fail(command: _Child, tmp_path: Path,
     assert not (tmp_path / boundaries.PINS_NAME).exists()
 
 
-@pytest.mark.parametrize("argv", [["--pin"], ["--pin", "--out", "/nonexistent/folder"], ["--out"], ["build"]])
+@pytest.mark.parametrize("argv", [["--pin"], ["--pin", "--out", "/nonexistent/folder"], ["--out"], ["build"],
+                                  ["--source", "de-vg250"], ["--retry-failed", "--source", "ch-swissboundaries3d"]])
 def test_wrong_arguments_stop_before_anything_runs(argv: list[str], command: _Child) -> None:
     with pytest.raises(SystemExit) as stopped:
         boundaries.main(argv)
@@ -259,3 +341,45 @@ def test_without_the_tools_nothing_is_fetched(command: _Child, monkeypatch: pyte
     assert boundaries.main(["--retry-failed"]) == 2
     assert "Stufe worker" in capsys.readouterr().out
     assert command.jobs == []
+
+
+def test_an_unreachable_database_names_only_the_class(command: _Child, monkeypatch: pytest.MonkeyPatch,
+                                                      tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    def refused(**_: object) -> None:
+        raise psycopg.OperationalError("connection to server at db.internal.example (10.0.0.7) failed")
+
+    monkeypatch.setattr(boundaries.psycopg, "connect", refused)
+    monkeypatch.setattr(boundaries.tempfile, "mkdtemp", lambda **_: str(tmp_path / "root"))
+    (tmp_path / "root").mkdir()
+    assert boundaries.main([]) == 3
+    out = capsys.readouterr().out
+    assert "Postgres nicht erreichbar (OperationalError)" in out
+    assert "internal" not in out and "10.0.0.7" not in out
+    assert not (tmp_path / "root").exists()
+
+
+def test_a_store_without_settings_leaves_no_work_folder(command: _Child, monkeypatch: pytest.MonkeyPatch,
+                                                        tmp_path: Path) -> None:
+    def unset(cls: object) -> None:
+        raise KeyError("EARTHX_S3_BUCKET")
+
+    monkeypatch.setattr(boundaries.Store, "from_environ", classmethod(unset))
+    monkeypatch.setattr(boundaries.tempfile, "mkdtemp", lambda **_: str(tmp_path / "root"))
+    (tmp_path / "root").mkdir()
+    with pytest.raises(KeyError):
+        boundaries.main([])
+    assert not (tmp_path / "root").exists()
+
+
+def test_a_second_build_at_the_same_time_ends_before_it_reads(command: _Child, rows: psycopg.Connection,
+                                                              capsys: pytest.CaptureFixture[str]) -> None:
+    other = psycopg.Connection.connect(dbname=rows.info.dbname, autocommit=True)
+    try:
+        other.execute("SELECT pg_advisory_lock(%s, %s)", boundaries._LOCK)
+        assert boundaries.main(["--retry-failed"]) == 4
+        assert "läuft schon" in capsys.readouterr().out
+        assert command.jobs == []
+    finally:
+        other.close()
+    assert rows.execute("SELECT pg_try_advisory_lock(%s, %s)", boundaries._LOCK).fetchone()[0]
+    rows.execute("SELECT pg_advisory_unlock(%s, %s)", boundaries._LOCK)

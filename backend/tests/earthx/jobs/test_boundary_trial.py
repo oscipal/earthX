@@ -68,7 +68,7 @@ def test_a_trial_cuts_every_level_of_the_stand_and_writes_numbers_and_hash_to_ou
     assert boundaries.main(["--trial", STAND, "--out", str(tmp_path)]) == 0
     [job] = child.jobs
     assert [spec["set"] for spec in job["sets"]] == ["de-state", "de-district", "de-municipality"]
-    assert job["sha256"] is None and job["area_km2"] == 357588.0
+    assert job["sha256"] is None and {spec["area_km2"] for spec in job["sets"]} == {357588.0}
     assert child.hosts == ["daten.gdz.bkg.bund.de"]
     out = capsys.readouterr().out
     assert "Datei: 70.0 MB" in out
@@ -92,10 +92,19 @@ def test_a_set_that_failed_its_check_fails_the_trial(child: _Child, tmp_path: Pa
 
 
 def test_a_failed_file_writes_no_hash(child: _Child, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    child.failed = Failed("robots_denied", ("rule:root",))
+    child.failed = Failed("robots", ("rule:root",))
     assert boundaries.main(["--trial", STAND, "--out", str(tmp_path)]) == 1
-    assert "DE 2025-12-31: Datei fehlgeschlagen robots_denied rule:root" in capsys.readouterr().out
+    assert "DE 2025-12-31: Datei fehlgeschlagen robots rule:root" in capsys.readouterr().out
     assert list(tmp_path.iterdir()) == []
+
+
+def test_without_room_on_disk_the_trial_fetches_nothing(child: _Child, tmp_path: Path,
+                                                        monkeypatch: pytest.MonkeyPatch,
+                                                        capsys: pytest.CaptureFixture[str]) -> None:
+    monkeypatch.setattr(boundaries, "free_bytes", lambda path: 0)
+    assert boundaries.main(["--trial", STAND, "--out", str(tmp_path)]) == 1
+    assert "Datei fehlgeschlagen disk_space" in capsys.readouterr().out
+    assert child.jobs == [] and list(tmp_path.iterdir()) == []
 
 
 @pytest.mark.parametrize(("source", "stand"), [("de-vg250", "1950-12-31"), ("at-none", STAND)])
