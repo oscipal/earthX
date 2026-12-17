@@ -264,6 +264,7 @@ forbidden_modules =
     earthx.catalog.link_checks
     earthx.catalog.listed
     earthx.catalog.listed_search
+    earthx.catalog.listed_shown
     earthx.catalog.listed_store
     earthx.catalog.listing_store
     earthx.catalog.load
