@@ -77,11 +77,19 @@ class AsyncFace:
         yield self
 
     @asynccontextmanager
+    async def transaction(self):
+        """The test's own transaction already is one, and is rolled back at its end."""
+        yield
+
+    async def execute(self, query, params=None, **_: object) -> None:
+        self._conn.execute(query, params)
+
+    @asynccontextmanager
     async def cursor(self):
         cur = self._conn.cursor()
 
         class _Cursor:
-            async def execute(self, query, params=None) -> None:
+            async def execute(self, query, params=None, **_: object) -> None:
                 cur.execute(query, params)
 
             async def fetchone(self):

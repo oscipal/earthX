@@ -231,3 +231,11 @@ def test_a_name_that_is_no_name_never_reaches_the_page_as_markup(monkeypatch: py
     page = client_for().get("/datasets/esa-worldcover-2021").text
     assert "Open in EarthX</a>" in page
     assert "<script>alert" not in page and "<img src=x>" not in page
+
+
+def test_a_listed_entry_has_no_page_no_json_ld_and_no_place_in_the_sitemap(client: TestClient) -> None:
+    # A22: the pages, the JSON-LD and the sitemap come from the registry in memory; a listed entry never was one of them,
+    # whatever its display, so there is nothing to hide there, and a listed id is not found.
+    assert client.get("/datasets/some-listed-entry").status_code == 404
+    names = [loc for part in locations(client.get("/sitemap.xml")) for loc in locations(client.get(part.removeprefix(BASE)))]
+    assert sorted(name.rsplit("/", 1)[1] for name in names) == PUBLIC_IDS

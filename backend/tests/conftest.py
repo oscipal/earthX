@@ -279,3 +279,24 @@ def wms_switch(monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[[bool], Non
     yield switch
     monkeypatch.undo()
     display.wms_shown.cache_clear()
+
+
+@pytest.fixture(autouse=True)
+def listed_switch(monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[[str], None]]:
+    """``listed_visible`` of the file of the image, as ``api`` reads it once (A22): ``all`` for every test, so that the
+    tests of listed entries need no display block; a test that holds the rule calls ``listed_switch("displayable")``.
+    The next test finds ``all`` again."""
+    from earthx.catalog import listed_shown
+
+    def switch(value: str) -> None:
+        monkeypatch.setattr(
+            listed_shown,
+            "read_display_rules",
+            lambda: listed_shown.DisplayRules(paid_offer=False, show_wms=False, listed_visible=value),
+        )
+        listed_shown.shown_listed.cache_clear()
+
+    switch("all")
+    yield switch
+    monkeypatch.undo()
+    listed_shown.shown_listed.cache_clear()

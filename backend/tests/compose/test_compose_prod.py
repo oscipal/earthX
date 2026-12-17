@@ -362,7 +362,8 @@ def test_it_names_no_value_of_a_secret() -> None:
 
 
 # The variables with a default: the release's commit in the User-Agent, `dev` where no release set it (M6-11 Q2), and
-# the settings of the accounts (M6-17b §3.5), whose defaults are the state before them: `locked`, no lists, no mail.
+# the settings of the accounts (M6-17b §3.5), whose defaults are the state before them: `locked`, no lists, no mail; and
+# the run of the harvest (M6-30 §2.9), which only harvest-cycle.sh sets: without it, a step's run is its process.
 DEFAULTED = {
     "EARTHX_RELEASE_COMMIT:-dev",
     "EARTHX_ACCESS:-locked",
@@ -372,6 +373,7 @@ DEFAULTED = {
     "EARTHX_SMTP_HOST:-",
     "EARTHX_MAIL_FROM:-",
     "EARTHX_IDENTITY_SMTP_USER:-",
+    "EARTHX_HARVEST_RUN:-",
 }
 
 

@@ -100,6 +100,7 @@ from earthx.api.search_filters import (
     read_search_conditions,
 )
 from earthx.catalog.listed_search import Gone, listed_entry
+from earthx.catalog.listed_shown import shown_listed
 from earthx.catalog.registry import (
     DatasetConfig,
     DatasetRegistry,
@@ -658,12 +659,13 @@ GONE_TEXT = {
 
 
 async def _listed_of(request: Request, collection_id: str) -> dict[str, Any] | Gone | None:
-    """The listed entry or tombstone with this id; ``None`` where there is none or no pool to ask."""
+    """The listed entry or tombstone with this id; ``None`` where there is none, where it cannot be shown (A22) or where
+    there is no pool to ask."""
     pool = getattr(request.app.state, "earthx_cache_pool", None)
     if pool is None:
         return None
     async with pool.connection() as conn:
-        return await listed_entry(conn, collection_id)
+        return await listed_entry(conn, collection_id, shown=shown_listed())
 
 
 def _registry_of(request: Request) -> DatasetRegistry:

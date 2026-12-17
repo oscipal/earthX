@@ -72,6 +72,8 @@ COPY catalog/retired.yaml ./catalog/retired.yaml
 COPY catalog/hosts.yaml ./catalog/hosts.yaml
 # Its list `blocked` holds for every request of every service built from this image (M6-31): gateway reads it here.
 ENV EARTHX_BLOCKED_HOSTS_FILE=/app/catalog/hosts.yaml
+# The guard against the pattern of a scan (M6-30): read by every step that opens the gateway of the sources.
+COPY catalog/source_guard.yaml ./catalog/source_guard.yaml
 # The providers whose datasets a user unlocks with a key (adr/0034 §8.2, M5-44): read with the registry, checked with hosts.yaml.
 COPY catalog/providers.yaml ./catalog/providers.yaml
 # What the search text needs besides the entries (M5-22b): country outlines from Natural Earth, the glossary of the
