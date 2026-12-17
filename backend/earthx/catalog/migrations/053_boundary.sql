@@ -5,9 +5,10 @@
 -- its build. The worker builds a `pending` row: it fetches the file through `gateway`, checks its SHA-256, writes tiles
 -- and keys to `reference/boundaries/<set_id>/<stand>/` and closes the row as `built` with its numbers, or as `failed`
 -- with a code (`reason`). `sha256` is the hash in Git, `built_sha256` the hash of the file the build read; without a
--- hash in Git (question F13 of the plan, open) the first build reports it (`pinned`). `source` is read by the worker and never logged (B8).
--- `written_at` is the generation of the row: set when `catalog-load` inserts it, also when it writes a changed set anew;
--- the build closes only the row of the generation it read, so a build that ran while its set changed writes nothing.
+-- hash in Git (question F13 of the plan, open) the first build reports it (`pinned`). `source` is read by the worker
+-- and never logged (B8). `written_at` is the generation of the row: set when `catalog-load` inserts it, also when it
+-- writes a changed set anew; the build closes only the row of the generation it read, so a build that ran while its set
+-- changed writes nothing.
 --
 -- `earthx_boundary_key`: per built set and stand its keys with name, area (EPSG:3035, km²), extent and a point for a
 -- label (plan §4.2): the table check matches keys here without the object store, the search sets the area of a block
