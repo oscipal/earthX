@@ -1,0 +1,42 @@
+# The boundary sets of the statistics map (A21a; docs/plans/anzeige/a21-statistik-auf-der-karte.md §3.4, §4).
+#
+# One source per product: its country, the licence of terms.yaml (class K1 or K2, graded by Otto), the attribution the
+# map shows ({year}: the year of the stand), the levels cut from its file and the stands. A set is a country and a level
+# (`de-district`); a stand is one file at a reference date with its SHA-256. The worker fetches the file through
+# `gateway`, checks the hash and writes tiles and keys to the object store (reference/boundaries/<set>/<stand>/).
+#
+# `sha256: null` until the first run reports the hash of the file (question F13 of the plan); then it is written here.
+# `where`: fields that must equal the value (VG250: GF 4 is the land part of an area; GF 2, water of the coast and
+# Lake Constance, shares the key, documentation of VG250 p. 5, 7). `area_km2`: the area the sum of a level must reach
+# within 1 % (plan §4.3).
+#
+# DE: the newest stand of VG250 (31.12.2025). The stands 31.12.2022, 2023, 2018 and the older ones for 2008 and 1998 come
+# with the addresses of the archive of the BKG, which this session could not read (questions F14 and F15 of the plan);
+# the attribution follows question F16.
+# CH: layer and field names from the product information of swissBOUNDARIES3D (edition 2027-01), not yet checked in the
+# GeoPackage; no stand until the address of its file is known (F17).
+sources:
+  de-vg250:
+    country: DE
+    name: BKG VG250 (Ebenen, Stichtag 31.12.)
+    licence: dl-de-by-2.0
+    attribution: "© GeoBasis-DE / BKG ({year}) dl-de/by-2-0"
+    levels:
+      state: {layer: vg250_lan, key_field: ARS, name_field: GEN, where: {GF: 4}, area_km2: 357588}
+      district: {layer: vg250_krs, key_field: ARS, name_field: GEN, where: {GF: 4}, area_km2: 357588}
+      municipality: {layer: vg250_gem, key_field: ARS, name_field: GEN, where: {GF: 4}, area_km2: 357588}
+    stands:
+      "2025-12-31":
+        url: https://daten.gdz.bkg.bund.de/produkte/vg/vg250_ebenen_1231/aktuell/vg250_12-31.utm32s.gpkg.ebenen.zip
+        sha256: null
+        member: null
+  ch-swissboundaries3d:
+    country: CH
+    name: swisstopo swissBOUNDARIES3D
+    licence: swisstopo-ogd
+    attribution: "© swisstopo"
+    levels:
+      canton: {layer: tlm_kantonsgebiet, key_field: KANTONSNUMMER, name_field: NAME, area_km2: 41291}
+      municipality:
+        {layer: tlm_hoheitsgebiet, key_field: BFS_NUMMER, name_field: NAME, where: {OBJEKTART: 0, ICC: CH}, area_km2: 41291}
+    stands: {}
