@@ -79,10 +79,10 @@ Der Block liest nur. Er schreibt, je nachdem ob Migration 054 in der lokalen Dat
 Reihenfolge: einmal auf `main` mit dem Stand der Datenbank vor der Migration, dann nach dem `catalog-load` dieses
 Branches. Er gibt Zahlen aus, keine Kennung, keine Adresse und keine AOI.
 
-**Aufruf** aus dem Wurzelverzeichnis (PR folgt nach dem Anlegen):
+**Aufruf** aus dem Wurzelverzeichnis (PR 568):
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr <n> -Name a23-bloecke
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 568 -Name a23-bloecke
 ```
 
 <!-- local-check:a23-bloecke -->
