@@ -1,6 +1,6 @@
 # M6-26 — Aufträge des `worker` und Kachelroute an `hosts.yaml` und Takt je Adresse
 
-**Stand:** 17.12.2026, **Fassung 2:** Antworten Otto F1–F8 = 1 (§7a); neu §3a (Herkunft der Werte in `hosts.yaml`) und Frage F9 (offen). Fassung 1 war der Plan mit F1–F8. Weiter kein Code. **Aufgabe:** M6-26 (= QS-2), Auftrag Otto vom 17.12.2026. **Stufe B**, höchstens zwei Bau-PRs auf `claude/`-Branches; dieser Draft-PR ist nur der Plan ([#567](https://github.com/oscipal/earthX/pull/567)).
+**Stand:** 17.12.2026, **Fassung 3:** Ergebnis von Ottos Prüflauf `m6-26-auftraege` (§3b) und Befund zum Lauf mit 13 192 s bei einer Grenze von 600 s (§3c), dazu Prüfblock `m6-26-langlaeufer` (§6b) und Frage F10 (offen). Fassung 2: Antworten Otto F1–F8 = 1 (§7a), §3a (Herkunft der Werte in `hosts.yaml`), Frage F9 (offen). Fassung 1 war der Plan mit F1–F8. Weiter kein Code. **Aufgabe:** M6-26 (= QS-2), Auftrag Otto vom 17.12.2026. **Stufe B**, höchstens zwei Bau-PRs auf `claude/`-Branches; dieser Draft-PR ist nur der Plan ([#567](https://github.com/oscipal/earthX/pull/567)).
 
 **Bau erst nach dem Merge von M6-30 PR 2** (V3, V4, V5): Beide ändern den Weg zum Koordinator (`catalog/source_hosts.py`, Migrationen 053/054, `source_guard.yaml`) und `gateway`. Bis dahin bleibt es bei diesem Plan; die Antworten auf §7 kann Otto vorher geben.
 
@@ -22,6 +22,7 @@
 4. **Nutzerwirkung [A]:** Sentinel-2, Copernicus DEM, WorldCover und Sentinel-1 liegen auf S3 mit 32 Verbindungen und ohne Abstand: Dort ändert sich praktisch nichts. Spürbar wird es auf `data.geo.admin.ch` und `data.bev.gv.at` (1 s Abstand): Ein Ausschnitt über 100 km² swissALTI3D braucht mindestens 5–13 min statt Sekunden, über 400 km² rund 20–45 min. Ohne Anpassung der Schätzung endet das in `runtime_exceeded` (Grenze 600 s). Vorschlag: Die Schätzung rechnet den Takt ein. Nutzer sehen ihn dann in der Dauer, die das Panel schon zeigt, ohne neuen Text (§3, F3). Die 1 s beider Hosts ist eigene Vorsicht, keine Vorgabe der Anbieter (§3a); F9 schlägt 0,25 s bzw. 0,5 s vor.
 5. **Schnitt:** PR 1 Aufträge (Leitung, Aufseher, Grenzen aus `hosts.yaml` für alle Kinder, Fehlversuche, Schätzung). PR 2 Adresse für die Anzeige-Aufträge und Kachelroute (Gruppierung, Reihenfolge der Plätze, Verklemmungstest).
 6. **Folge:** Mit PR 2 halten Anzeige-Aufträge `Crawl-delay` über alle Instanzen. Danach kann A4b Hosts mit längerem Abstand (heute Notiz `crawl_delay` ab 1 s) für Vektor- und Raster-Kopien freigeben (§8).
+7. **Prüflauf und Befund (Fassung 3):** Ottos Datenbank hat in 180 Tagen nur 2 Läufe, beide auf S3 (§3b). Die Zeiten für `data.geo.admin.ch` und `data.bev.gv.at` bleiben Schätzung. Einer der beiden lief laut Datenbank 13 192 s bei einer Grenze von 600 s und endete mit `unknown`. Nach dem Code war er weder verwaist noch spät verbucht. Am wahrscheinlichsten ist, dass Wanduhr und monotone Uhr auseinanderliefen, etwa weil der Rechner ruhte (§3c). Das ist ein eigener Befund und hängt nicht am Takt. Ob die Behebung in eine eigene Aufgabe gehört, fragt F10.
 
 ## 1. Ist-Zustand [P]
 
@@ -89,6 +90,7 @@
 - **Sichtbar für Nutzer ohne neuen Text:** Das Processing-Panel zeigt die Schätzung schon („about … MP, … MB, *Dauer*, … units“, `ProcessingPanel.tsx`). Die Dauer wird länger, mehr nicht. Bei einem Abbruch bleibt der bekannte Text für `runtime_exceeded`.
 - Die Startwerte (2 je Datei, 1 je Fenster) sind eine Annahme [A]. Sie werden mit der Log-Zeile aus §2.7 und Ottos Prüflauf nach PR 1 nachgestellt.
 - **Kein Abbruch wegen des Takts (Auflage Otto zu F3, 17.12.2026):** Die Schätzung allein reicht dafür nicht, weil sich bis zu 2 Läufe (Warteschlange), der Harvest und ein Pyramidenbau denselben Abstand teilen. Deshalb verlängert der Aufseher die Frist eines Laufs um die Zeit, die er über den geschätzten Anteil hinaus auf Takte gewartet hat, höchstens bis zum Vierfachen von `max_seconds`. `runtime_exceeded` bleibt damit für Läufe, die selbst zu lange rechnen. Ruht der Host länger, als die verlängerte Frist reicht, gilt F2 (`source_timeout`, wird wiederholt). Diese Präzisierung gilt bis zu Ottos Widerspruch.
+- **Uhr der Frist (Fassung 3, aus §3c):** Der Aufseher misst die Wartezeit auf Takte mit derselben monotonen Uhr wie die Grenze (`worker.py:469`). Zeitstempel aus Postgres (`next_start`) zählen dafür nicht, sonst verlängert oder verkürzt ein Sprung der Wanduhr die Frist. Test in §5.
 
 ### 2.5 Adresse für Anzeige-Aufträge (PR 2)
 
@@ -117,6 +119,8 @@
 - `gateway` bleibt ohne Datenbank, `processing` ohne `gateway`, das Kind ohne Datenbank (B8, B9; Importregeln unverändert).
 
 ## 3. Auswirkung auf Nutzer [A]
+
+Alle Zeiten für `data.geo.admin.ch` und `data.bev.gv.at` sind gerechnet, nicht gemessen: Ottos lokale Datenbank hat keinen Lauf auf diesen Hosts (§3b).
 
 Untergrenze des Takts eines Laufs, der **allein** am Host liest: Anfragen × Abstand. Anfragen je Datei 3–6 (Öffnen mit Größe und Kopf, dann Fenster; nicht gemessen, §6 und §2.7 liefern Zahlen). Mit Harvest oder einem zweiten Lauf am selben Host wird es entsprechend länger.
 
@@ -170,6 +174,62 @@ Untergrenze des Takts eines Laufs, der **allein** am Host liest: Anfragen × Abs
 - Mit einem zweiten Lauf oder dem Harvest am selben Host verdoppeln sich die Zeiten. Der Abbruch ist dann durch §2.4 ausgeschlossen, nicht durch den Wert.
 - Ändert sich der Wert, ändert er sich für alle Wege dieses Hosts (Harvest, Takt, `materialize`, Pyramide, Aufträge). Kacheln und Suche halten weiter keinen Abstand (G3).
 
+## 3b. Prüflauf `m6-26-auftraege` (Otto, 17.12.2026, 15:05) [O]
+
+- Läufe mit Start und Ende in 180 Tagen: **2**, beide auf `e84-earth-search-sentinel-data` (S3, 32 Verbindungen, kein Abstand), Leser und Ausgabe `cog/raster`, je 10 Dateien.
+- Einer endete erfolgreich nach 45 s. Der andere endete `failed` nach **13 192 s** bei `max_seconds` 600 mit `error_kind` `unknown` (§3c).
+- **Kein Lauf auf `data.geo.admin.ch` oder `data.bev.gv.at`:** Die Zeiten in §3 und §3a bleiben Schätzung [A]. Gemessen werden sie erst mit der Log-Zeile `source turns` aus PR 1 (§2.7) und einem Prüflauf danach.
+- Für S3 bestätigt der Lauf mit 45 s die Annahme in §3, dass der Takt dort nichts ändert: Abstand 0, also 0 s Takt bei 3 oder 6 Anfragen je Datei.
+
+## 3c. Befund: Lauf mit 13 192 s bei einer Grenze von 600 s, Ende `unknown`
+
+**Wie die Zeiten entstehen [P]:**
+
+| Was | Wo | Uhr |
+|---|---|---|
+| `started_at` wird bei **jedem** Versuch neu gesetzt, `error_kind` geleert | `jobs/queue.py:104` (Aufnahme) | Wanduhr von Postgres (`clock_timestamp()`) |
+| `finished_at` wird nur gesetzt, wenn kein weiterer Versuch folgt; `slot_seconds` wächst um `clock_timestamp() − started_at` | `queue.py` `_END_ATTEMPT_SQL`, `SLOT_SQL` (`:68`) | Wanduhr von Postgres |
+| Laufzeitgrenze: Der Aufseher vergleicht alle ≤ 0,5 s `time.monotonic() − started` mit `max_seconds`, tötet das Kind und schreibt `runtime_exceeded` | `jobs/worker.py:469` | monotone Uhr des `worker` |
+| Hat das Kind schon `("failed", kind)` geschickt, gilt das vor der Grenze | `worker.py:460` | – |
+| Herzschlag alle 15 s (monoton) verlängert die Lease um 60 s und **prüft nicht**, ob sie schon abgelaufen ist | `queue.py:159` | Wanduhr von Postgres |
+| Der Kehrer stellt alle 15 s (monoton) Läufe mit abgelaufener Lease zurück, als `lease_lost` | `queue.py:374`, `worker.py:312` | Wanduhr von Postgres |
+
+Der Prüflauf rechnet `finished_at − started_at`, also die Wanduhr des **letzten** Versuchs.
+
+**Ausgeschlossen nach dem Code [P]:**
+
+1. **Verwaist beim Neustart und spät verbucht:** Diesen Lauf beendet der Kehrer eines neuen `worker` oder `release` beim Herunterfahren. Beide schreiben `lease_lost`, nie `unknown`. Ist noch ein Versuch übrig, startet der nächste mit neuem `started_at`. Die 13 192 s gehören also zu **einem** Versuch, und den hat ein Aufseher beendet, der von seinem Kind `unknown` bekam. Wahrscheinlich ist das ein Lesefehler, den `failure_kind` nicht erkennt. In Frage kommen auch die beiden Fälle `unknown` beim Hochladen (`worker.py` `_upload_and_finish`: `OSError` oder unerwartete Dateien), nur ohne Bezug zur Dauer.
+2. **Grenze nicht durchgesetzt, während der `worker` lief:** Die Prüfung liegt im Aufseher, nicht im Kind. Ein hängendes GDAL im Kind hält sie nicht auf. Nach höchstens 600,5 s auf der monotonen Uhr hätte der Aufseher `runtime_exceeded` geschrieben. Das geschah nicht. Also hat er weniger als 600 s gemessen, oder seine Schleife hing selbst so lange in einem Aufruf an Postgres (der hat keine Frist). Der zweite Fall ist möglich, aber unwahrscheinlich: Postgres läuft im selben Compose.
+
+**Wahrscheinlichste Ursache [A]:** Wanduhr und monotone Uhr liefen um rund 3,5 h auseinander.
+
+- Das passiert, wenn die VM von Docker Desktop stillsteht, etwa wenn der Laptop schläft, im Ruhezustand ist oder die VM angehalten wird. Die monotone Uhr zählt die Ruhe nicht mit. Die Wanduhr springt beim Aufwachen nach dem Abgleich der Zeit nach vorn.
+- Danach sieht der Aufseher eine Laufzeit unter 600 s.
+- Die Lease ist nach der Wanduhr abgelaufen. Kam der Herzschlag vor dem Kehrer, hat er sie trotzdem verlängert, und der Versuch lief weiter. Kam der Kehrer zuerst, hätte der nächste Versuch neu begonnen; der Wert von 13 192 s spricht dagegen.
+- Das Kind las dann über Verbindungen weiter, die während der Ruhe abgebrochen waren. Der Fehler beim Lesen eines Blocks trägt oft nicht die curl-Meldung: Die ist ein früherer GDAL-Fehler, rasterio meldet den letzten. Deshalb erkennt `source_failure_kind` ihn nicht (`readers/failures.py:47`), und `failure_kind` gibt `unknown`.
+- Aus der Datenbank allein lässt sich das nicht belegen. Ein Lauf schreibt die Art seines Fehlers nicht ins Log, nur der Pyramidenbau tut das (`child.guard` mit `detail`).
+
+**Wie es sich belegen lässt:** Prüfblock `m6-26-langlaeufer` (§6b).
+
+- Er stellt die Sekunden, die der `worker` selbst gemessen hat (`run ended` → `seconds`, monotone Uhr), gegen die Wanduhr der Datenbank.
+- Dazu liest er die Ereignisse „Energiesparmodus“, „Aufwachen“ und „Zeit geändert“ aus dem Systemprotokoll von Windows in dieser Zeit.
+- Liegt `seconds` unter 600 und gibt es eine Ruhephase, ist die Ursache belegt [O].
+- Liegt `seconds` bei rund 13 192, hat die Grenze nicht gegriffen. Dann ist die Ursache eine andere, und ich plane den Befund neu.
+
+**Was das für Nutzer bedeutet [P/A]:**
+
+- **Kontingent:** `slot_seconds` zählt die Wanduhr, also 13 192 s. Ein Konto hat 3 600 s je Tag und 36 000 s in 30 Tagen (Startwerte der Migration 052). Ein Lauf, der über eine Ruhephase hängt, sperrt damit das Konto für den Rest des Tages und verbraucht 37 % des 30-Tage-Fensters, ohne Ergebnis.
+- **Keine Wiederholung:** `unknown` ist nicht wiederholbar. Ein Neubeginn nach der Ruhe wäre hier richtig gewesen, als `lease_lost` mit frischen Verbindungen.
+- **Im Betrieb:** Auf einem Server schläft nichts. Derselbe Weg öffnet sich aber, wenn eine VM angehalten oder verschoben wird, oder wenn die Uhr beim Abgleich springt. Lokal tritt er bei jedem Schlaf des Laptops während eines Laufs auf.
+
+**Zuordnung:** Das ist **nicht M6-26**. Der Fehler entsteht heute ohne jeden Takt und liegt nicht in F2 oder F3. Er ist ein **eigener Befund** zur Warteschlange (`jobs/queue.py`, `jobs/worker.py`, `jobs/child.py`). M6-26 berührt er nur an einer Stelle, und die kommt in PR 1: Die verlängerte Frist aus §2.4 misst die Wartezeit auf Takte auf derselben monotonen Uhr wie die Grenze, im Aufseher. Zeitstempel aus Postgres (`next_start`) zählen dafür nicht, damit ein Sprung der Wanduhr die Frist weder verlängert noch verkürzt.
+
+**Vorschlag zur Behebung (F10), etwa 80–120 Zeilen mit Tests:**
+
+1. **Herzschlag:** Er verlängert die Lease nur, solange sie nicht abgelaufen ist, und meldet sonst „nicht mehr dein Lauf“. Der Aufseher tötet dann das Kind wie bei `lost`. Der Kehrer verbucht `lease_lost`, und der Lauf beginnt nach dem Aufwachen neu, mit frischen Verbindungen.
+2. **Kontingent:** Ein Versuch zählt höchstens `max_seconds` (`least(max_seconds, Wanduhr)` in `SLOT_SQL`). Eine Ruhephase kostet das Konto dann höchstens die Grenze.
+3. **Diagnose:** Das Kind eines Laufs schickt wie der Pyramidenbau die **Klasse** des Fehlers mit, nie den Text (Q8). Der Aufseher schreibt sie in `run ended`. So ist `unknown` künftig zuzuordnen. Ob `failure_kind` den Lesefehler nach einer Ruhe besser benennen soll, entscheidet sich erst mit dieser Zeile.
+
 ## 4. Schnitt, Reihenfolge, Modell
 
 | PR | Inhalt | Dateien | Umfang [A] | Modell, Effort |
@@ -193,6 +253,7 @@ Keine Quelle (`adr/0002`). Leitung mit `multiprocessing.Pipe` im Test, Aufseher 
 | Fehlversuche | `connect_timeout`, `refused`, `unreachable` zählen unter `out:failed`; `read_timeout`, `tls`, `dns`, 5xx nicht; der 21. löst den Schalter aus, der Lauf wartet trotzdem nicht (`admit` nie gefragt) |
 | GDAL-Meldungen | synthetische Texte je Art; dazu GDAL gegen `127.0.0.1` auf einem geschlossenen Port (`refused`) im Test, ohne Quelle |
 | Anzeige-Aufträge | Zeile mit 16 s → 16 s; Zeile mit 6/1 s → 1/1 s; ohne Zeile → 1/1 s (PR 1); Adresse: zwei Hosts auf einer Adresse teilen Takt und Platz, Host mit Zeile nicht; `Crawl-delay` 5 s gilt für eine zweite Instanz (PR 2) |
+| Uhr der Frist | Wanduhr (Postgres) springt während des Wartens um 1 h: Die verlängerte Frist ändert sich nicht, gemessen wird mit der injizierten monotonen Uhr |
 | Schätzung | Anteil 0 auf S3; `data.geo.admin.ch`: wächst mit Dateien × Abstand; `max_seconds` folgt; ein Lauf, der wegen eines zweiten Laufs und des Harvest doppelt so lange auf Takte wartet wie geschätzt, endet erfolgreich und nicht mit `runtime_exceeded`; Frist höchstens 4 × `max_seconds` |
 | Leitung | ein Lesevorgang an einem Host ohne Abstand wartet nicht auf die Schleife des Aufsehers (die fragt alle ≤ 0,5 s, M5-37 §6): `go` kommt in derselben Runde wie `pace` |
 | Kacheln (PR 2) | `policy_from_registry` gruppiert, Host mit Zeile trotzdem je Host; `tile.py` zweite Szene mit zwei Hosts auf einer Adresse ohne Verklemmung (Frist); Verklemmungstest `read_slots` gegenläufig |
@@ -314,6 +375,102 @@ if (-not (Test-Path -LiteralPath (Join-Path $out 'auftraege.txt'))) { throw 'auf
 
 Erwartet: `auftraege.txt` mit einem Absatz je Host (Hostnamen der vollen Einträge, Zahlen, kein AOI, keine Kennung), Exit-Code 0. `laeufe.csv` bleibt bei Otto (nur Host, Leser, Ausgabe, Zahlen, Status, Fehlerart). Ohne Läufe in 180 Tagen steht nur eine Zeile darin. Ein Lauf mit Dateien auf zwei Hosts zählt bei beiden mit seiner ganzen Dauer. Die Anfragen je Datei sind eine Annahme, gemessen werden sie erst mit der Log-Zeile von PR 1.
 
+## 6b. Prüflauf für Otto: `m6-26-langlaeufer`
+
+**Wozu:** belegen oder widerlegen, was §3c ableitet. Läuft jetzt, vor dem Bau.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 567 -Name m6-26-langlaeufer
+```
+
+**Was er tut:**
+
+- Liest aus der lokalen Datenbank die Läufe der letzten 180 Tage, deren letzter Versuch nach der Wanduhr länger lief als `max_seconds`: Versuch, Status, Fehlerart, Grenze, `slot_seconds`, Fortschritt, Start und Ende.
+- Liest für jeden davon die Zeilen des `worker` aus `docker compose logs` in dieser Zeit: `run ended` dieses Laufs mit `seconds` (monotone Uhr), `outcome` und `exitcode`, dazu Start, Ende, Fehler und Kehrer des `worker`.
+- Liest aus dem Systemprotokoll von Windows die Ereignisse Energiesparmodus (Kernel-Power 42, 506), Aufwachen (Kernel-Power 107, 507; Power-Troubleshooter 1) und geänderte Systemzeit (Kernel-General 1) in dieser Zeit.
+- Gibt Zeiten in UTC, Zahlen und Namen von Ereignissen aus. Keine Kennung eines Laufs (er heißt „Lauf 1“), kein AOI, keine Adresse. Liest nur, ruft keine Quelle ab, schreibt nichts in die Datenbank und nichts ins Repo.
+
+<!-- local-check:m6-26-langlaeufer -->
+```powershell
+# M6-26 §3c: Laeufe, deren letzter Versuch laenger lief als seine Grenze; dazu die Zeilen des worker und die Ruhezeiten von Windows. Liest nur.
+$ErrorActionPreference = 'Continue'
+$utf8 = New-Object System.Text.UTF8Encoding $false
+$file = Join-Path $out 'langlaeufer.txt'
+Remove-Item -LiteralPath $file -ErrorAction SilentlyContinue
+$sql = @'
+SELECT run_id, attempt, max_attempts, status, coalesce(error_kind, '-'), max_seconds, slot_seconds, progress,
+       floor(extract(epoch FROM started_at))::bigint, ceil(extract(epoch FROM finished_at))::bigint,
+       round(extract(epoch FROM finished_at - started_at))::int
+FROM public.earthx_run
+WHERE started_at IS NOT NULL AND finished_at IS NOT NULL AND finished_at > now() - interval '180 days'
+  AND finished_at - started_at > make_interval(secs => max_seconds)
+ORDER BY started_at;
+'@
+Write-Host 'Lese die Laeufe aus der lokalen Datenbank ...'
+$lines = $sql | docker compose exec -T postgres sh -c 'psql -X -q -t -A -F , -P footer=off -v ON_ERROR_STOP=1 -U $POSTGRES_USER -d $POSTGRES_DB'
+$code = $LASTEXITCODE
+if ($code -ne 0) { throw "psql endete mit Exit-Code $code" }
+$rows = @($lines | Where-Object { $_ -ne '' })
+$text = New-Object System.Collections.Generic.List[string]
+if ($rows.Count -eq 0) { $text.Add('Kein Lauf in 180 Tagen, dessen letzter Versuch laenger lief als seine Grenze') }
+$worker = @('worker stopped', 'worker database error', 'slot failed', 'runs with a lost lease handled', 'maintenance failed', 'listener failed')
+$n = 0
+foreach ($row in $rows) {
+    $n = $n + 1
+    $f = $row.Split(',')
+    if ($f.Count -ne 11) { throw "unerwartete Zeile mit $($f.Count) Feldern" }
+    $run = [long]$f[0]
+    $most = [int]$f[5]
+    $from = [DateTimeOffset]::FromUnixTimeSeconds([long]$f[8]).UtcDateTime
+    $to = [DateTimeOffset]::FromUnixTimeSeconds([long]$f[9]).UtcDateTime
+    $text.Add("Lauf ${n}: Versuch $($f[1]) von $($f[2]), $($f[3]), Fehlerart $($f[4]), Grenze $most s, Wanduhr $($f[10]) s, slot_seconds $($f[6]), Fortschritt $($f[7]) %")
+    $text.Add('  Start ' + $from.ToString('yyyy-MM-dd HH:mm:ss') + ' UTC, Ende ' + $to.ToString('yyyy-MM-dd HH:mm:ss') + ' UTC')
+    $since = $from.AddSeconds(-120).ToString('yyyy-MM-ddTHH:mm:ssZ')
+    $until = $to.AddSeconds(120).ToString('yyyy-MM-ddTHH:mm:ssZ')
+    Write-Host "Lese die Zeilen des worker fuer Lauf $n ..."
+    $log = docker compose logs --no-color --no-log-prefix --since $since --until $until worker 2>$null
+    $code = $LASTEXITCODE
+    if ($code -ne 0) { throw "docker compose logs endete mit Exit-Code $code" }
+    $measured = $null
+    $found = 0
+    foreach ($line in @($log)) {
+        $j = $null
+        try { $j = ConvertFrom-Json -InputObject ([string]$line) } catch { continue }
+        if ($null -eq $j -or $null -eq $j.message) { continue }
+        $msg = [string]$j.message
+        $mine = ($null -ne $j.run) -and ([long]$j.run -eq $run)
+        if (-not $mine -and -not ($worker -contains $msg) -and -not $msg.StartsWith('worker started')) { continue }
+        $found = $found + 1
+        $parts = @($j.timestamp, $msg)
+        foreach ($key in @('attempt', 'outcome', 'seconds', 'exitcode', 'signal', 'peak_mb', 'blocks', 'error', 'runs', 'where')) {
+            if ($null -ne $j.$key) { $parts += ($key + '=' + $j.$key) }
+        }
+        $text.Add('  worker: ' + ($parts -join ' | '))
+        if ($mine -and $msg -eq 'run ended' -and [string]$j.attempt -eq $f[1]) { $measured = [double]$j.seconds }
+    }
+    if ($found -eq 0) { $text.Add('  worker: keine Zeile in dieser Zeit (Container seither neu angelegt?)') }
+    $events = @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; Id = @(1, 42, 107, 506, 507); StartTime = $from.ToLocalTime().AddMinutes(-2); EndTime = $to.ToLocalTime().AddMinutes(2) } -ErrorAction SilentlyContinue |
+        Where-Object { $_.ProviderName -in @('Microsoft-Windows-Kernel-Power', 'Microsoft-Windows-Power-Troubleshooter', 'Microsoft-Windows-Kernel-General') } |
+        Sort-Object TimeCreated)
+    foreach ($e in $events) {
+        $text.Add('  Windows: ' + $e.TimeCreated.ToUniversalTime().ToString('yyyy-MM-dd HH:mm:ss') + ' UTC | ' + $e.ProviderName + ' ' + $e.Id)
+    }
+    if ($events.Count -eq 0) { $text.Add('  Windows: kein Ereignis zu Ruhe, Aufwachen oder Systemzeit in dieser Zeit') }
+    if ($null -eq $measured) {
+        $text.Add('  Ergebnis: keine Zeile run ended zu diesem Versuch; Uhr des worker unbekannt')
+    } elseif ($measured -lt $most) {
+        $text.Add("  Ergebnis: worker mass $measured s (monoton) unter der Grenze, Wanduhr $($f[10]) s: die Uhren liefen auseinander")
+    } else {
+        $text.Add("  Ergebnis: worker mass $measured s (monoton), mindestens die Grenze: die Grenze griff nicht")
+    }
+}
+[System.IO.File]::WriteAllLines($file, [string[]]$text, $utf8)
+$text | ForEach-Object { Write-Host $_ }
+```
+<!-- /local-check -->
+
+Erwartet: `langlaeufer.txt` mit einem Absatz je Lauf, Exit-Code 0. Zeiten in UTC. Die Kennung des Laufs bleibt im Block. Das Systemprotokoll von Windows lesen geht ohne Adminrechte. Sind die Zeilen des `worker` weg, weil der Container seither neu angelegt wurde, sagen die Ereignisse von Windows allein noch, ob der Rechner in dieser Zeit ruhte.
+
 ## 7. Fragen an Otto
 
 **F1 — Wie fein wird ein Lauf getaktet?**
@@ -361,6 +518,11 @@ Erwartet: `auftraege.txt` mit einem Absatz je Host (Hostnamen der vollen Einträ
 3. Bei 1 s bleiben, bis swisstopo und BEV antworten; Läufe dauern so lange wie in §3 (400 km² swissALTI3D 20–45 min), scheitern aber nicht (§2.4)
 4. Eigener Abstand für Dateien (`file_interval_s`, z. B. 0,25 s) neben 1 s für die API desselben Hosts: Harvest bleibt bei 1 s; braucht ein zweites Feld in `hosts.yaml`, im Lader und in jeder Politik
 
+**F10 — Befund §3c (Lauf mit 13 192 s bei einer Grenze von 600 s, Ende `unknown`): wohin mit der Behebung?** (neu, Fassung 3; gilt, wenn `m6-26-langlaeufer` die Ursache bestätigt: `seconds` unter 600 und eine Ruhephase. Zeigt der Block etwas anderes, plane ich den Befund neu und frage erneut)
+1. Eigene kleine Aufgabe, ein PR, Stufe B, Nummer von Otto: Herzschlag ohne Verlängerung einer abgelaufenen Lease, Kontingent je Versuch höchstens `max_seconds`, Klasse des Fehlers in `run ended` (§3c, 80–120 Zeilen). Sie berührt weder `gateway` noch den Koordinator und braucht deshalb M6-30 PR 2 nicht. Sie kommt **vor** M6-26 PR 1, weil beide `jobs/worker.py` und `jobs/child.py` ändern. Die Uhr der Frist (§2.4) bleibt in M6-26 PR 1 **(Empfehlung)**
+2. In M6-26 PR 1: ein PR weniger, aber PR 1 wächst über 400 Zeilen und mischt Takt mit Lease und Kontingent
+3. Nur die Diagnose (Klasse des Fehlers in `run ended`) jetzt als kleiner PR, Lease und Kontingent erst, wenn es im Betrieb auftritt
+
 ## 7a. Antworten Otto (17.12.2026)
 
 - **F1–F8 = 1**, jeweils die Empfehlung: Takt je Lesevorgang über die Leitung (F1); warten, solange die Laufzeit reicht, sonst `source_timeout` (F2); Schätzung mit Takt, sichtbar nur in der vorhandenen Dauer (F3); Fehlversuche aus der curl-Meldung (F4); Anzeige-Aufträge: strengere Grenze in PR 1, Adresse und `Crawl-delay` in PR 2 (F5); Kachelroute gruppiert mit Reihenfolge der Plätze, kein Abstand (F6); `timeout_s` je Lesevorgang für Läufe (F7); Schnitt PR 1 Aufträge, PR 2 Adresse und Kacheln (F8).
@@ -389,6 +551,7 @@ Erwartet: `auftraege.txt` mit einem Absatz je Host (Hostnamen der vollen Einträ
 | `docs/plans/m6/m6-30-harvest-ohne-scan-muster.md` §2.8 | „M6-26 gebaut“ am Absatz F5 | PR 1 |
 | `adr/0039` §8.4 | Nachtrag: Anzeige-Aufträge mit Adresse und `Crawl-delay` | PR 2 |
 | `docs/ENTSCHEIDUNGSLOG.md` | dieser Plan; Antworten; je PR eine Zeile | alle |
+| `docs/betrieb.md` (Kontingent, §4.3) | nur nach F10 = 1 oder 2: ein Versuch zählt höchstens `max_seconds` | Aufgabe aus F10 bzw. PR 1 |
 
 ## 10. Log-Zeile
 
@@ -396,6 +559,7 @@ Erwartet: `auftraege.txt` mit einem Absatz je Host (Hostnamen der vollen Einträ
 |---|---|---|---|
 | 2026-12-17 | M6-26 Plan: Läufe und Exporte des `worker` lesen heute ohne Platz, Abstand und Unterbrecher; Vorschlag Takt je Lesevorgang über die Leitung zum Aufseher mit Grenzen aus `hosts.yaml` für alle Kinder, Fehlversuche unter `out:failed` ohne Bremse, Schätzung mit Takt; Kachelroute gruppiert (heute wirkungslos) mit Reihenfolge der Plätze; Bau nach M6-30 PR 2; Fragen F1–F8 | Vorschlag, Antworten offen | dieser Plan |
 | 2026-12-17 | M6-26 Antworten Otto zu #567: F1–F8 = 1; Auflage zu F3: kein Lauf scheitert am Takt (Frist wächst um Wartezeit über der Schätzung, höchstens 4 × `max_seconds`); Herkunft der Abstände in `hosts.yaml` geklärt (§3a: eigene Vorsicht, FSDI 1 s aus dem Blättern der STAC-API in M5-08, BEV „wie die FSDI“ in M5-09); neue Frage F9 (FSDI 0,25 s wie `adr/0032` F4, BEV 0,5 s); Bau erst nach M6-30 PR 2 | F1–F8 fest, F9 offen | dieser Plan |
+| 2026-12-17 | M6-26 Fassung 3: Prüflauf `m6-26-auftraege` (Otto): 2 Läufe in 180 Tagen, beide S3; FSDI und BEV bleiben Schätzung. Befund: ein Lauf mit 13 192 s Wanduhr bei 600 s Grenze, Ende `unknown`; nach dem Code weder verwaist noch spät verbucht (das schriebe `lease_lost`), wahrscheinlich liefen Wanduhr (Postgres) und monotone Uhr (Grenze) auseinander, etwa durch Ruhe des Rechners; der Herzschlag verlängert eine abgelaufene Lease; `slot_seconds` belastet das Konto mit der Wanduhr. Eigener Befund, nicht M6-26; nur die Uhr der Frist kommt in PR 1. Prüfblock `m6-26-langlaeufer`; Frage F10 | Befund, F10 offen | dieser Plan |
 
 ## 11. Prüfungen in der Sitzung
 
@@ -411,3 +575,13 @@ Nur Doku geändert; nacheinander:
 Fassung 2: nur Doku; dieselben drei Testdateien erneut: 111 passed.
 
 Kein Code geändert: kein `ruff check backend`, keine Importregeln, keine Modultests. Docker und PowerShell 5.1 gibt es in der Sitzung nicht; der Block läuft erst bei Otto.
+
+Fassung 3, nur Doku:
+
+| Lauf | Ergebnis |
+|---|---|
+| SQL des Blocks `m6-26-langlaeufer` gegen eine Wegwerf-Datenbank mit nachgebauter `earthx_run` und vier erfundenen Läufen (über der Grenze, unter der Grenze, älter als 180 Tage, noch laufend) | nur der erste, 11 Felder; Datenbank danach gelöscht |
+| Regeln der Vorprüfung aus `scripts/local-check.ps1` (die drei Muster, in Python nachgebildet) über beide Blöcke | keiner abgelehnt; zwei Blöcke, zwei Marker |
+| dieselben drei Testdateien wie oben | siehe PR-Text |
+
+Nicht geprüft: Der PowerShell-Teil (Zeilen von `docker compose logs`, `Get-WinEvent`) läuft erst bei Otto.
