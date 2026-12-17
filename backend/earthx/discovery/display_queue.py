@@ -33,7 +33,6 @@ from typing import Any
 import psycopg
 
 from earthx.catalog.display import DisplayKind, DisplayRules
-from earthx.catalog.display_checks import keys_are_wide
 from earthx.catalog.display_profiles import DisplayProfile, format_token, recognise
 from earthx.catalog.display_store import grant_of_ref
 from earthx.catalog.display_tiles import Bounds
@@ -108,7 +107,8 @@ class ListedRow:
     footprint: Bounds | None = None
     extent_basis: str | None = None
     #: The last check and the block of each art the entry has either of (A23); the five fields above are then those of
-    #: the art a candidate is made for. ``None``: they are those of the entry, whatever its resources are.
+    #: the art a candidate is made for. :func:`read_rows` always sets it. ``None`` is a row made by hand without a state
+    #: per art (unit tests): the fields are those of the entry, whatever its resources are.
     arts: Mapping[str, ArtState] | None = None
 
     def has_block_of(self, art: str | None) -> bool:
@@ -161,7 +161,7 @@ _ROWS = """
     ORDER BY e.dataset_id
 """
 
-#: The check and the block of each art, of the entries that have either (migration ``057``).
+#: The check and the block of each art, of the entries that have either (migration ``058``).
 _ARTS = """
     SELECT coalesce(c.dataset_id, d.dataset_id), coalesce(c.art, d.art), c.outcome, c.reason, c.attempts, c.checked_at,
            d.dataset_id IS NOT NULL
@@ -171,11 +171,8 @@ _ARTS = """
 
 
 def read_rows(conn: psycopg.Connection) -> list[ListedRow]:
-    """Every published entry with at least one resource, with the last display check and the block of each art. While
-    the old keys stand (:func:`~earthx.catalog.display_checks.keys_are_wide`, before migration ``A23b``) an entry holds one
-    block and one check; the row then carries them as before A23 (``arts`` is ``None``), so the queue never plans a
-    second block the database would refuse."""
-    wide = keys_are_wide(conn)
+    """Every published entry with at least one resource, with the last display check and the block of each art
+    (``arts``; an entry without either has none, ``{}``)."""
     with conn.cursor() as cur:
         cur.execute(_ARTS)
         states: dict[str, dict[str, ArtState]] = defaultdict(dict)
@@ -192,16 +189,9 @@ def read_rows(conn: psycopg.Connection) -> list[ListedRow]:
             resources=tuple(r for r in row[8] if isinstance(r, Mapping)),
             has_block=any(state.has_block for state in own.values()),
             footprint=None if None in row[9:13] else (row[9], row[10], row[11], row[12]), extent_basis=row[13],
-            arts=own if wide else None,
-            **({} if wide or not own else _one_state(own)),
+            arts=own,
         ))
     return listed
-
-
-def _one_state(own: Mapping[str, ArtState]) -> dict[str, Any]:
-    """The check of an entry as before A23: the one that was written last."""
-    last = max(own.values(), key=lambda state: state.checked_at or datetime.min.replace(tzinfo=UTC))
-    return {"outcome": last.outcome, "reason": last.reason, "attempts": last.attempts, "checked_at": last.checked_at}
 
 
 def _class(license_ref: str | None, terms: Mapping[str, LicenceTerm]) -> str:

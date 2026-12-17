@@ -57,7 +57,7 @@ class DisplayKind(Enum):
         return self.value.split("_", 1)[0]
 
 
-#: The arts of a block (migration ``057``). A table (A21) comes as a fourth.
+#: The arts of a block (migration ``058`` lets an entry hold one block of each). A table (A21) comes as a fourth.
 ARTS = ("map", "vector", "raster")
 
 
