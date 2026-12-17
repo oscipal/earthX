@@ -20,7 +20,7 @@ Nothing here fetches. Only codes and numbers are stored, never a tile or the con
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any, Literal
@@ -306,12 +306,15 @@ _DUE = """
 def due_blocks(
     conn: psycopg.Connection, rules: DisplayRules, now: datetime, revoked: Collection[str] = (), *,
     pending: Collection[str] = (), pinned: Collection[str] = (), blocked_hosts: Collection[str] = (),
+    held: Callable[[DueBlock], bool] | None = None,
 ) -> list[DueBlock]:
     """The blocks this run checks: the rotation of visible ones, and every block waiting for an approval. ``revoked``:
     stacks Otto revoked or rejected; ``pending``: stacks waiting for Otto; ``pinned``: Otto's ``pin``. A block on a
     blocked host is never asked for (``blocked.yaml``, scope ``host``); no WMS block is due while ``rules.show_wms`` is
     off (A20). An entry with blocks of two arts has one of them due per run, the one checked longest ago (A23): a run
-    holds one block per entry, so the other comes at the next run."""
+    holds one block per entry, so the other comes at the next run. ``held`` tells a block the run will not ask (a
+    refusal of robots.txt that stands): it is passed over for a block of the entry that can be asked, else it is the
+    one of the entry, so the run can say it holds it."""
     with conn.cursor() as cur:
         cur.execute(_DUE, {"now": now, "recheck": rules.recheck_days, "retry": rules.retry_days, "confirm": CONFIRM_AFTER_DAYS,
                            "attempts": rules.max_attempts, "revoked": list(revoked), "pending": list(pending),
@@ -319,7 +322,11 @@ def due_blocks(
         rows = cur.fetchall()
     one_each: dict[str, DueBlock] = {}
     for row in rows:
-        if row[0] not in one_each and (block := _due_block(row, blocked_hosts)) is not None:
+        block = _due_block(row, blocked_hosts)
+        if block is None:
+            continue
+        chosen = one_each.get(row[0])
+        if chosen is None or (held is not None and held(chosen) and not held(block)):
             one_each[row[0]] = block
     return list(one_each.values())
 

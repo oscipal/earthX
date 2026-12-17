@@ -743,11 +743,14 @@ def run_display(
             run.converts[(raster.mode, asked)] += 1
             run.raster_sizes[(raster.mode, size_class(raster.size))] += 1
         record_checks(conn, results, started)
+
+        def held_by_robots(block: DueBlock) -> bool:
+            return block.refused and block.host in known and block.dataset_id not in steering.pin
+
         blocks = due_blocks(conn, rules, started, revoked, pending=pending, pinned=steering.pin,
-                            blocked_hosts=blocked_hosts)
-        held = [b for b in blocks if b.refused and b.host in known and b.dataset_id not in steering.pin]
-        run.robots_held = Counter(b.host for b in held)
-        blocks = [b for b in blocks if not (b.refused and b.host in known and b.dataset_id not in steering.pin)]
+                            blocked_hosts=blocked_hosts, held=held_by_robots)
+        run.robots_held = Counter(b.host for b in blocks if held_by_robots(b))
+        blocks = [b for b in blocks if not held_by_robots(b)]
         run.due = len(blocks)
         # Vector blocks first: one HEAD each, and their files run out if they are not confirmed in time (A4).
         vectors = [block for block in blocks if block.address.kind is DisplayKind.VECTOR]
