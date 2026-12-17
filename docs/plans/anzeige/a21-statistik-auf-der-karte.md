@@ -1477,7 +1477,7 @@ PR 2 liegt über dem Richtwert von 400 Zeilen, weil Hülle und Kopie aus PR 1 hi
 
 ### 15.5 Prüflauf `a21-grenzen` (Otto)
 
-Aufruf: `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr PR2_NUMMER -Name a21-grenzen`
+Aufruf: `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 565 -Name a21-grenzen`
 
 Der Block baut das Image `worker` des Branches und lädt die VG250-Datei zum 31.12.2025 einmal über `gateway`. Er
 schneidet Länder, Kreise und Gemeinden und schreibt nichts in Datenbank oder Objektspeicher. Er braucht weder Postgres
