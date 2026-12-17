@@ -218,10 +218,10 @@ dem Merge, mit dem Stand der Datenbank vor der Migration (das Skript checkt den 
 nicht des Codes), dann nach dem Merge, `docker compose up -d --build` und dem nächsten Harvest. Er gibt Zahlen aus, keine
 Kennung, keine Adresse und keine AOI.
 
-**Aufruf** aus dem Wurzelverzeichnis (PR PRNUMMER):
+**Aufruf** aus dem Wurzelverzeichnis (PR 574):
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr PRNUMMER -Name a23b-bloecke
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 574 -Name a23b-bloecke
 ```
 
 <!-- local-check:a23b-bloecke -->
