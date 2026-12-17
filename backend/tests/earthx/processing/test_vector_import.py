@@ -308,6 +308,13 @@ def test_a_tool_over_its_memory_is_ended_with_a_code(tmp_path: Path) -> None:
     assert runner.peak_bytes > 50 * 1024**2
 
 
+@pytest.mark.skipif(not Path("/proc/self/status").exists(), reason="the memory of a tool is read from /proc")
+def test_a_tool_shorter_than_one_poll_counts_towards_the_peak(tmp_path: Path) -> None:
+    runner = _runner(tmp_path)
+    short = "import time; b = bytearray(40 * 1024 * 1024); b[::4096] = b'x' * len(b[::4096]); time.sleep(0.1)"
+    runner.run([sys.executable, "-c", short], cwd=tmp_path, step="tiles")
+    assert runner.peak_bytes > 30 * 1024**2, "a tool that ends within the first 200 ms is read, too"
+
 
 def test_a_tool_over_the_time_of_the_import_is_ended_with_a_code(tmp_path: Path) -> None:
     with pytest.raises(ImportFailed, match="time_limit"):

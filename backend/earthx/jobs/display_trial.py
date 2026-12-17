@@ -155,8 +155,10 @@ def _one(importer: DisplayImporter, root: Path, host: str, href: str, profile: s
             "peak_mb": max(float(result.get("peak_mb") or 0), float(info.get("peak_mb") or 0)),
             "features": result["features"],
             "geometry": result["geometry"],
-            "source_mb": round(result["source_bytes"] / 1024**2, 1),
-            "tiles_mb": round((workdir / "tiles.pmtiles").stat().st_size / 1024**2, 1),
+            # In KB: the services of a probe are often a few KB, which shows as 0.0 MB (A4b, probe of 17.12.2026).
+            "source_kb": round(result["source_bytes"] / 1024, 1),
+            "tiles_kb": round((workdir / "tiles.pmtiles").stat().st_size / 1024, 1),
+            "tiles": result.get("tiles"),
             "columns_dropped": result["columns_dropped"],
         }
     finally:

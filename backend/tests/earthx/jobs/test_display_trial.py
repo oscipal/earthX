@@ -74,6 +74,7 @@ def test_one_file_through_the_child_gives_numbers_and_no_address(tmp_path: Path)
     )
     outcome = display_trial._one(importer, tmp_path, "data.example.org", "https://data.example.org/secret/path.zip")
     assert outcome["code"] == "passed" and outcome["features"] == 3 and outcome["geometry"] == "polygon"
+    assert (outcome["source_kb"], outcome["tiles_kb"], outcome["tiles"]) == (0.1, 0.0, 1) and "source_mb" not in outcome
     assert "example.org" not in json.dumps(outcome)
     assert list(tmp_path.iterdir()) == [], "nothing of the file stays"
     importer = DisplayImporter(

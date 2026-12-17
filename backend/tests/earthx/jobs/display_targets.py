@@ -20,7 +20,7 @@ TILES = b"0123456789"
 RESULT = {
     "outcome": "passed", "check_reason": "ok", "geometry": "polygon", "features": 3, "source_bytes": 99,
     "columns_dropped": 0, "west": 8.0, "south": 49.0, "east": 8.5, "north": 49.5, "min_zoom": 0, "max_zoom": 14,
-    "peak_mb": 12.0, "readback": [{"z": 0, "x": 0, "y": 0, "offset": 2, "length": 4,
+    "tiles": 1, "peak_mb": 12.0, "readback": [{"z": 0, "x": 0, "y": 0, "offset": 2, "length": 4,
                                    "sha256": hashlib.sha256(TILES[2:6]).hexdigest()}],
 }
 

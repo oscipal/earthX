@@ -328,8 +328,18 @@ def test_arcs_of_a_wfs_become_lines_that_tippecanoe_reads(tmp_path: Path) -> Non
     # The probe of 17.12.2026: a `gml:Arc` came into the FlatGeobuf as a curve, which `tippecanoe` refused.
     session = _Pages({"0": (FIXTURES / "page-curve.gml").read_bytes()}, _hits(2))
     result = run_import(_job(tmp_path), fetch=_no_file, pages=lambda url: session)
-    assert (result["outcome"], result["features"], result["geometry"]) == ("passed", 2, "line")
+    assert (result["outcome"], result["features"], result["geometry"]) == ("passed", 2, "line") and result["tiles"] > 0
     assert 6.0 < result["west"] < result["east"] < 6.2 and 46.1 < result["south"] < result["north"] < 46.3
+
+
+@needs_tools
+def test_lines_of_no_length_leave_no_tile_and_fail_the_check_as_empty(tmp_path: Path) -> None:
+    # The probe of 17.12.2026 (one service: lines read, no tile): `tippecanoe` drops a line whose points are one.
+    page = (FIXTURES / "page-curve.gml").read_text().replace("2500300 1117000 2500500 1117050", "2500300 1117000 2500300 1117000")
+    page = page.replace(page[page.index("<wfs:member>"):page.index("</wfs:member>") + len("</wfs:member>")], "", 1)
+    session = _Pages({"0": page.encode()}, _hits(1))
+    result = run_import(_job(tmp_path), fetch=_no_file, pages=lambda url: session)
+    assert (result["outcome"], result["check_reason"], result["features"], result["tiles"]) == ("failed", "empty", 1, 0)
 
 
 # --- Refusals of the real session of pages ---------------------------------------------------------------------------

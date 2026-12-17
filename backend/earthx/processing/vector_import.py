@@ -85,6 +85,8 @@ _NULL_ISLAND_DEGREES = 0.01
 #: At most this many text columns are counted for a class column (§5); the named ones first.
 _CLASS_CANDIDATES = 20
 _POLL_S = 0.2
+#: The first read of the memory of a tool; the time between two reads doubles up to :data:`_POLL_S`.
+_FIRST_POLL_S = 0.005
 _BEAT_S = 10.0
 
 
@@ -462,11 +464,13 @@ class _Runner:
         """Run one tool; its standard error (at most 64 KB, for the class of a failure only), or :class:`ImportFailed`.
 
         A failure says in its detail at which ``step``, with which tool and exit status, and the class of the first GDAL
-        error, never the message (A4b, probe of 17.12.2026).
+        error, never the message (A4b, probe of 17.12.2026). The memory is read from the first few milliseconds on, the
+        time between two reads doubling up to :data:`_POLL_S`: a short tool counts towards the peak, too.
         """
         errors = cwd / ".tool-stderr"
         out = stdout if stdout is not None else Path(os.devnull)
         last_beat = time.monotonic()
+        poll = _FIRST_POLL_S
         try:
             with out.open("wb") as out_file, errors.open("wb") as error_file:
                 process = subprocess.Popen(  # noqa: S603 - the arguments are ours, the paths local
@@ -475,7 +479,8 @@ class _Runner:
                 )
                 try:
                     while process.poll() is None:
-                        time.sleep(_POLL_S)
+                        time.sleep(poll)
+                        poll = min(poll * 2, _POLL_S)
                         used = _rss_bytes(process.pid)
                         self.peak_bytes = max(self.peak_bytes, used)
                         if used > self.limits.memory_bytes:
@@ -1096,6 +1101,7 @@ def run_import(
         "north": bounds[3],
         "min_zoom": header.min_zoom,
         "max_zoom": header.max_zoom,
+        "tiles": header.addressed_tiles,
         "peak_mb": round(runner.peak_bytes / 1024**2, 1),
     }
     (workdir / RESULT_NAME).write_text(json.dumps(result), encoding="utf-8")
