@@ -46,8 +46,9 @@ work.</li>
 see whether a dataset can be shown on a map.</li>
 <li data-robots="earthx.readers.mapimage:map_image_policy">Map images from such services when a visitor looks at the
 dataset.</li>
-<li data-robots="earthx.readers.vector_source:fetch_source">A vector data file a catalogue lists, downloaded once so
-that we can show it on the map as tiles.</li>
+<li data-robots="earthx.readers.vector_source:_source_policy">A vector data file a catalogue lists, or the features of
+a vector service (WFS, OGC API Features) page by page, downloaded once so that we can show them on the map as
+tiles.</li>
 <li data-no-robots="earthx.discovery.propose:file_policy">The first bytes of a data file a catalogue lists (a
 <code>HEAD</code> or <code>Range</code> request), to learn its format.</li>
 <li data-no-robots="earthx.discovery.health:policy_for earthx.discovery.materialize:_policy_for">Once a day, the data

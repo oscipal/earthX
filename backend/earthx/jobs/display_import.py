@@ -93,8 +93,9 @@ MAX_TURN_WAIT_S = 600.0
 #: again: the upkeep frees space once an hour, and listing the store before every poll would cost more than it finds.
 STORE_FULL = "store_full"
 STORE_FULL_WAIT_S = 600.0
-#: The most requests one turn of a child may account: a vector file is one download. A raster read in place makes one
-#: range request per block and band it reads (``earthx.jobs.display_convert`` passes its own limit).
+#: The most requests one turn of a child may account: a vector file is one download, a page of a feature service one
+#: request (A4b). A raster read in place makes one range request per block and band it reads
+#: (``earthx.jobs.display_convert`` passes its own limit).
 MAX_REQUESTS = 100
 #: The names the core uses for its files; `jobs` may not import it in the supervisor, a test holds them together.
 JOB_NAME, RESULT_NAME = "job.json", "result.json"
@@ -264,7 +265,7 @@ class DisplayImporter:
             if free_bytes(workdir) < DISK_BYTES:
                 raise Failed("disk_space")
             (workdir / JOB_NAME).write_text(
-                json.dumps({"dataset_id": job.dataset_id, "source": job.source}), encoding="utf-8"
+                json.dumps({"dataset_id": job.dataset_id, "source": job.source, "profile": job.profile}), encoding="utf-8"
             )
             read_at = datetime.now(UTC)
             info = self.child(workdir, beat, TurnKeeper(SourceHosts(conn), {job.host: HostTurns(1, SPACING_S)}))

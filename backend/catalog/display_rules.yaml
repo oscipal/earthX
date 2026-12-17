@@ -22,6 +22,11 @@ listed_visible: displayable
 # larger one by the size its HEAD names is the note too_large; one without a size stops reading there.
 max_raster_bytes: 2147483648
 
+# The pages the imports of feature services (WFS, OGC API Features) may take per host and run (A4b plan F4, Otto
+# 03.12.2026: 30 minutes at 1 s), reckoned from the number of features the probe found, 50 pages where it found none.
+# What does not fit waits for the next run without a note.
+service_pages_per_host: 1800
+
 # Minutes of checking per run; what is left comes next run.
 budget_minutes: 60
 # Width and height of a tile asked for, in pixels (256 or 512, adr/0039 §4.2), and the largest tile and legend read.

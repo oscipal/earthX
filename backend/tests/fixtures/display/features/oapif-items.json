@@ -1,0 +1,14 @@
+{
+  "type": "FeatureCollection",
+  "numberMatched": 3,
+  "numberReturned": 2,
+  "timeStamp": "2026-12-01T10:00:00Z",
+  "features": [
+    {"type": "Feature", "id": 1, "properties": {"name": "See A"}, "geometry": {"type": "Point", "coordinates": [11.5, 48.1]}},
+    {"type": "Feature", "id": 2, "properties": {"name": "See B"}, "geometry": {"type": "Point", "coordinates": [11.6, 48.2]}}
+  ],
+  "links": [
+    {"rel": "self", "href": "https://example.org/ogc/collections/seen/items?limit=2", "type": "application/geo+json"},
+    {"rel": "next", "href": "https://example.org/ogc/collections/seen/items?limit=2&offset=2", "type": "application/geo+json"}
+  ]
+}

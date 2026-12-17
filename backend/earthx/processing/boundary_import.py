@@ -179,7 +179,8 @@ class _SetFailed(Exception):
 def _rows(runner: _Runner, tools: Tools, workdir: Path, source: str, sql: str) -> list[dict[str, str]]:
     """Rows of an SQLite query on a local file, through ``ogr2ogr`` as CSV."""
     out = workdir / ".query.csv"
-    runner.run([tools.ogr2ogr, "-f", "CSV", str(out), source, "-dialect", "SQLite", "-sql", sql], cwd=workdir)
+    runner.run([tools.ogr2ogr, "-f", "CSV", str(out), source, "-dialect", "SQLite", "-sql", sql], cwd=workdir,
+               step="query")
     try:
         with out.open(encoding="utf-8", errors="replace", newline="") as file:
             return list(csv.DictReader(file))
@@ -194,7 +195,8 @@ def _layer_fields(runner: _Runner, tools: Tools, workdir: Path, layer: str) -> t
     folds them; the set fails as ``layer_missing`` where the layer is not there or has no geometry."""
     out = workdir / ".info.json"
     try:
-        runner.run([tools.ogrinfo, "-json", "-so", "-ro", "source.gpkg", layer], cwd=workdir, stdout=out)
+        runner.run([tools.ogrinfo, "-json", "-so", "-ro", "source.gpkg", layer], cwd=workdir, step="info",
+                   stdout=out)
     except ImportFailed as failed:
         if failed.code in ("time_limit", "memory_limit", "tool_missing"):
             raise
@@ -307,7 +309,7 @@ def _one_set(runner: _Runner, tools: Tools, workdir: Path, spec: Mapping[str, An
     runner.run([tools.ogr2ogr, "-f", "FlatGeobuf", str(parts.relative_to(workdir)), "source.gpkg", "-dialect", "SQLite",
                 "-sql", f"SELECT {_key_sql(form, key)} AS key, {name} AS name, CAST({_quote(key)} AS TEXT) AS raw, "
                 f"{column} FROM {layer}{where}", "-nln", LAYER, "-t_srs", "EPSG:4326", "-dim", "XY",
-                "-nlt", "PROMOTE_TO_MULTI", "-makevalid"], cwd=workdir)
+                "-nlt", "PROMOTE_TO_MULTI", "-makevalid"], cwd=workdir, step="convert")
     rows = _rows(runner, tools, workdir, str(parts.relative_to(workdir)),
                  "SELECT key, name, raw, ST_Area(ST_Transform(GEOMETRY, 3035)) AS area_m2, ST_MinX(GEOMETRY) AS w, "
                  "ST_MinY(GEOMETRY) AS s, ST_MaxX(GEOMETRY) AS e, ST_MaxY(GEOMETRY) AS n, "
@@ -320,7 +322,7 @@ def _one_set(runner: _Runner, tools: Tools, workdir: Path, spec: Mapping[str, An
     # Only key and name go into the tiles; the raw value of the source stays in the work directory.
     runner.run([tools.tippecanoe, "-q", "--force", "-t", str(workdir), "-o", str(folder / TILES_NAME), "-l", LAYER,
                 "-Z0", f"-z{limits.max_zoom}", "--detect-shared-borders", "-y", "key", "-y", "name", str(parts)],
-               cwd=workdir)
+               cwd=workdir, step="tiles")
     parts.unlink()
     try:
         tiles = _check_tiles(folder / TILES_NAME)
