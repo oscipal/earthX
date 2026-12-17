@@ -20,8 +20,8 @@
 - **Stand 17.12.2026, A4b PR 1:** Probe und Import der Dienste gebaut (§10a), Draft-PR [#564](https://github.com/oscipal/earthX/pull/564).
   Seit dem Plan gilt vor ihm: WMS ist aus der Oberfläche genommen (A20, `show_wms: false`), F2 ist damit für Einträge
   ohne Block überholt: Wo es einen WFS gibt, ist der Vektor die Anzeige. Die Website zeigt nur Anzeigbares (A22); ein
-  Dienst wird sichtbar, sobald seine Anzeige die Prüfung bestanden hat. Takt je Adresse gilt (QS-1). Offen: F12–F14
-  (§13b).
+  Dienst wird sichtbar, sobald seine Anzeige die Prüfung bestanden hat. Takt je Adresse gilt (QS-1). F12–F14 hat
+  Otto am 17.12.2026 beantwortet (§13c). Die Ausgabe des Probelaufs `a4b-probe` steht noch aus.
 - **Autonomiestufe dieses Plans:** C, nur Dokumente. Draft-PR [#513](https://github.com/oscipal/earthX/pull/513).
   - Geändert sind nur dieser Plan und eine Zeile im Entscheidungslog.
   - Unverändert bleiben `backend/`, `frontend/`, `scripts/`, Migrationen, Registry, Fixtures, `adr/0039`, der
@@ -979,9 +979,17 @@ Get-Content (Join-Path $out 'dauer.txt')
   also unter 30 min; meist deutlich weniger, weil die kleinsten Dienste zuerst laufen.
 - Bitte `dienste.txt`, `dienste-probe.json` und `dienste.json` anhängen.
 
-**Für PR 2 bleibt:** Höchstdauer `service_max_age_days` (180), Rückfall der Warteschlange (F2 bzw. F12), Zahlen im
-Lauf-Bericht (`anzeige.md`: Notizen, `pages_held`, `address_shared`, `host_interval`, `truncated`, `paging_unstable`), Nachtrag
-`adr/0039` §8.5 und §10.2.
+**Für PR 2 bleibt (nach §13c):**
+
+- Höchstdauer `service_max_age_days` (180) und Rückfall der Warteschlange (F2).
+- Hosts auf einer geteilten Adresse: höchstens ein Dienst-Auftrag je Adresse und Lauf statt Zurückhalten (F13).
+- Zahlen im Lauf-Bericht (`anzeige.md`):
+  - Notizen;
+  - `pages_held`, `address_shared`, `host_interval`;
+  - je Host die Imports, die an der Prüfung der Vollständigkeit scheitern (`paging_unstable`, `truncated`; F14).
+- Nachtrag `adr/0039` §8.5 und §10.2.
+
+Zwei Blöcke je Eintrag (F12) sind eine eigene Aufgabe mit Migration, nicht Teil von PR 2.
 
 ## 11. Regeln und Dokumente, die sich ändern
 
@@ -1110,6 +1118,14 @@ nennt. XML-Schemas von WFS nennen praktisch nie ein eindeutiges Feld.
 2. `DescribeFeatureType` abrufen (eine Anfrage mehr) und auf einem Feld sortieren, das `id` oder `fid` heißt
 3. Immer nach der Kennung des Servers sortieren (`sortBy` auf `@gml:id` bzw. Ressourcen-ID), wo der Dienst das
    annimmt
+
+## 13c. Antworten Otto (17.12.2026)
+
+| Frage | Antwort | Folge im Plan |
+|---|---|---|
+| F12 | 2: zwei Blöcke je Eintrag, ein WMS-Block und ein Vektor-Block | eigene Aufgabe mit Migration (ein Block je Eintrag ist heute der Primärschlüssel); nicht in A4b PR 2 |
+| F13 | Mischung: Hosts, deren `hosts.yaml` mehr als 1 s verlangt, bleiben zurückgehalten (`host_interval`, wie in PR 1), bis der Worker `interval_s` einhält (QS-2, liegt beim M6-Chat). Hosts auf einer geteilten Adresse: höchstens ein Dienst-Auftrag je Adresse und Lauf (Option 3) | §10a; Option 3 in A4b PR 2; bis dahin hält PR 1 sie zurück (`address_shared`) |
+| F14 | 1: ohne `DescribeFeatureType` und ohne `sortBy`; der Bericht zählt je Host die Imports, die an der Prüfung der Vollständigkeit scheitern. Sind es viele, kommt `sortBy` als Folgeaufgabe | §4.3, §10a; Zählung in A4b PR 2 |
 
 ## 14. Quellen
 
