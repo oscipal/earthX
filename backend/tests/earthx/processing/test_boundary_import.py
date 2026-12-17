@@ -103,6 +103,7 @@ def _without(key: str) -> dict:
         ({"source": None}, None),
         ({"member": "../outside.gpkg"}, None),
         ({"member": "data.shp"}, None),
+        ({"member": "dir\\data.gpkg"}, None),
         ({"area_km2": LAND_KM2}, None),
         ({}, []),
         ({}, {"de-municipality": SET}),
@@ -299,6 +300,14 @@ def test_a_field_the_layer_does_not_have_fails_the_set(tmp_path: Path, change: d
     content = _geopackage(tmp_path)
     result = run_boundary_import(_job(tmp_path / "w", sets=[{**SET, **change}]), fetch=_fetching(content))
     assert result["sets"]["de-municipality"] == {"outcome": "failed", "check_reason": "field_missing"}
+
+
+@needs_tools
+def test_the_fid_column_counts_as_a_field_of_the_layer(tmp_path: Path) -> None:
+    """The check of the fields does not refuse the FID column; here it gives keys of another form."""
+    content = _geopackage(tmp_path)
+    result = run_boundary_import(_job(tmp_path / "w", sets=[{**SET, "key_field": "fid"}]), fetch=_fetching(content))
+    assert result["sets"]["de-municipality"] == {"outcome": "failed", "check_reason": "key_invalid"}
 
 
 @needs_tools
