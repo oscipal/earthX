@@ -9,6 +9,7 @@ on the host's turn, which it asks the supervisor for over the same pipe (:class:
 
 from __future__ import annotations
 
+import logging
 import os
 from pathlib import Path
 from typing import Any
@@ -20,6 +21,10 @@ from earthx.processing.vector_import import ImportFailed, gateway_fetch, gateway
 
 __all__ = ["run_child"]
 
+LOGGER = logging.getLogger(__name__)
+#: The details of a failure that the log names field by field: where a tool failed (A4b, probe of 17.12.2026).
+_LOGGED = ("step", "tool", "exit", "gdal")
+
 
 def _run(workdir: Path, conn: Any) -> None:
     def beat(peak_mb: float) -> None:
@@ -29,6 +34,9 @@ def _run(workdir: Path, conn: Any) -> None:
         pacer = PipePacer(conn)
         result = run_import(workdir, fetch=gateway_fetch(pacer), pages=gateway_pages(pacer), beat=beat)
     except ImportFailed as failed:
+        said = dict(item.split(":", 1) for item in failed.detail if ":" in item)
+        LOGGER.warning("display import failed",
+                       extra={"code": failed.code, **{key: said[key] for key in _LOGGED if key in said}})
         conn.send(("failed", failed.code, list(failed.detail)))
     else:
         conn.send(("done", {"outcome": result["outcome"], "peak_mb": result["peak_mb"]}))

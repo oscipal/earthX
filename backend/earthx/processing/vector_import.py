@@ -458,8 +458,12 @@ class _Runner:
     beat: Callable[[float], None]
     peak_bytes: int = 0
 
-    def run(self, args: Sequence[str], *, cwd: Path, stdout: Path | None = None) -> str:
-        """Run one tool; its standard error (at most 64 KB, for the class of a failure only), or :class:`ImportFailed`."""
+    def run(self, args: Sequence[str], *, cwd: Path, step: str, stdout: Path | None = None) -> str:
+        """Run one tool; its standard error (at most 64 KB, for the class of a failure only), or :class:`ImportFailed`.
+
+        A failure says in its detail at which ``step``, with which tool and exit status, and the class of the first GDAL
+        error, never the message (A4b, probe of 17.12.2026).
+        """
         errors = cwd / ".tool-stderr"
         out = stdout if stdout is not None else Path(os.devnull)
         last_beat = time.monotonic()
@@ -496,8 +500,22 @@ class _Runner:
             # Ended from outside, most likely by the container's limit (A4 F2).
             raise ImportFailed("memory_limit")
         if process.returncode != 0:
-            raise ImportFailed(_tool_failure(text))
+            raise ImportFailed(_tool_failure(text), _failure_detail(step, args[0], process.returncode, text))
         return text
+
+
+#: The class of a GDAL error (``CPLErrorNum``) at the start of its line; the message after it is never kept.
+_GDAL_ERROR = re.compile(r"^ERROR (\d{1,3}):", re.MULTILINE)
+_TOOL_NAME = re.compile(r"[^a-z0-9.+-]")
+
+
+def _failure_detail(step: str, tool: str, status: int, text: str) -> tuple[str, ...]:
+    """Where a tool failed, as details of the failure: the step, the name of the tool, its exit status and the class
+    of its first GDAL error."""
+    name = _TOOL_NAME.sub("", Path(tool).name.lower())[:32] or "tool"
+    detail = (f"step:{step}", f"tool:{name}", f"exit:{status}")
+    found = _GDAL_ERROR.search(text)
+    return (*detail, f"gdal:{found.group(1)}") if found else detail
 
 
 def _tool_failure(text: str) -> str:
@@ -557,7 +575,7 @@ def _input_drivers(path: Path) -> list[str]:
 def _has_driver(runner: _Runner, tools: Tools, workdir: Path, name: str) -> bool:
     """Whether the GDAL of the tools has the driver ``name`` (Debian builds it without Parquet, A4 F1)."""
     out = workdir / ".formats.txt"
-    runner.run([tools.ogrinfo, "--formats"], cwd=workdir, stdout=out)
+    runner.run([tools.ogrinfo, "--formats"], cwd=workdir, step="formats", stdout=out)
     try:
         return any(line.strip().startswith(f"{name} ") for line in out.read_text(errors="replace").splitlines())
     finally:
@@ -567,7 +585,8 @@ def _has_driver(runner: _Runner, tools: Tools, workdir: Path, name: str) -> bool
 def _info(runner: _Runner, tools: Tools, path: Path, workdir: Path) -> dict[str, Any]:
     """``ogrinfo -json -so`` of a file with its one driver: its layers with count, extent, CRS and fields."""
     out = workdir / ".info.json"
-    runner.run([tools.ogrinfo, "-json", "-so", "-ro", *_input_drivers(path), str(path)], cwd=workdir, stdout=out)
+    runner.run([tools.ogrinfo, "-json", "-so", "-ro", *_input_drivers(path), str(path)], cwd=workdir, step="info",
+               stdout=out)
     try:
         info = json.loads(out.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -593,12 +612,12 @@ def _query(runner: _Runner, tools: Tools, workdir: Path, sql: str) -> list[dict[
     """Rows of an SQLite query on ``data.fgb``, through ``ogr2ogr`` as CSV."""
     out = workdir / ".query.csv"
     runner.run([tools.ogr2ogr, "-f", "CSV", str(out), DATA_NAME, *_input_drivers(Path(DATA_NAME)), "-dialect", "SQLite",
-                "-sql", sql], cwd=workdir)
+                "-sql", sql], cwd=workdir, step="query")
     try:
         with out.open(encoding="utf-8", errors="replace", newline="") as file:
             return list(csv.DictReader(file))
     except OSError:
-        raise ImportFailed("tool_failed") from None
+        raise ImportFailed("tool_failed", ("step:query",)) from None
     finally:
         out.unlink(missing_ok=True)
 
@@ -886,7 +905,7 @@ def _merge(runner: _Runner, tools: Tools, workdir: Path, pages: Sequence[Path]) 
         arguments = [tools.ogr2ogr, "-f", "GPKG", *driver, "-nln", LAYER, "-nlt", "PROMOTE_TO_MULTI"]
         if index:
             arguments += ["-append", "-addfields"]
-        runner.run([*arguments, _PAGES_NAME, str(page.relative_to(workdir))], cwd=workdir)
+        runner.run([*arguments, _PAGES_NAME, str(page.relative_to(workdir))], cwd=workdir, step="merge")
         page.unlink()
     return target
 
@@ -1013,7 +1032,7 @@ def run_import(
         arguments += ["-s_srs", "EPSG:4326"]
     if len(selected) < len(fields):
         arguments += ["-select", ",".join(selected)]
-    runner.run(arguments, cwd=workdir)
+    runner.run(arguments, cwd=workdir, step="convert")
     if path.is_dir():
         shutil.rmtree(path, ignore_errors=True)  # a FileGDB is a folder
     else:
@@ -1056,12 +1075,12 @@ def run_import(
                  f"-z{limits.max_zoom}", "--drop-densest-as-needed"]
     for name in long_columns:
         arguments += ["-x", name]
-    runner.run([*arguments, DATA_NAME], cwd=workdir)
+    runner.run([*arguments, DATA_NAME], cwd=workdir, step="tiles")
 
     try:
         header = PMTilesReader(file_reader(workdir / TILES_NAME)).header
     except (PMTilesError, OSError):
-        raise ImportFailed("tool_failed") from None
+        raise ImportFailed("tool_failed", ("step:header",)) from None
     check = _check(workdir, bounds, style)
     result = {
         **check,

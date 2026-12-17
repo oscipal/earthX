@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 
+from earthx.jobs import display_imports
 from earthx.processing import vector_import
 from earthx.processing.vector_import import (
     DATA_NAME,
@@ -303,20 +304,43 @@ def test_a_tool_over_its_memory_is_ended_with_a_code(tmp_path: Path) -> None:
     runner = _runner(tmp_path, memory_bytes=50 * 1024**2)
     hog = "import time; b = bytearray(200 * 1024 * 1024); b[::4096] = b'x' * len(b[::4096]); time.sleep(30)"
     with pytest.raises(ImportFailed, match="memory_limit"):
-        runner.run([sys.executable, "-c", hog], cwd=tmp_path)
+        runner.run([sys.executable, "-c", hog], cwd=tmp_path, step="convert")
     assert runner.peak_bytes > 50 * 1024**2
+
 
 
 def test_a_tool_over_the_time_of_the_import_is_ended_with_a_code(tmp_path: Path) -> None:
     with pytest.raises(ImportFailed, match="time_limit"):
-        _runner(tmp_path, seconds=0.5).run([sys.executable, "-c", "import time; time.sleep(30)"], cwd=tmp_path)
+        _runner(tmp_path, seconds=0.5).run([sys.executable, "-c", "import time; time.sleep(30)"], cwd=tmp_path,
+                                           step="convert")
 
 
 def test_a_failing_and_a_missing_tool_have_their_codes(tmp_path: Path) -> None:
     with pytest.raises(ImportFailed, match="tool_failed"):
-        _runner(tmp_path).run([sys.executable, "-c", "raise SystemExit(3)"], cwd=tmp_path)
+        _runner(tmp_path).run([sys.executable, "-c", "raise SystemExit(3)"], cwd=tmp_path, step="tiles")
     with pytest.raises(ImportFailed, match="tool_missing"):
-        _runner(tmp_path).run(["earthx-no-such-tool"], cwd=tmp_path)
+        _runner(tmp_path).run(["earthx-no-such-tool"], cwd=tmp_path, step="tiles")
+
+
+def test_a_failed_tool_says_where_it_failed_and_never_its_message(tmp_path: Path) -> None:
+    tool = tmp_path / "Ogr2Ogr"
+    tool.write_text("#!/bin/sh\necho 'ERROR 6: https://wfs.example.org/secret unsupported' >&2\nexit 1\n")
+    tool.chmod(0o755)
+    with pytest.raises(ImportFailed) as failed:
+        _runner(tmp_path).run([str(tool)], cwd=tmp_path, step="merge")
+    assert failed.value.code == "tool_failed"
+    assert failed.value.detail == ("step:merge", "tool:ogr2ogr", "exit:1", "gdal:6")
+    assert all(display_imports.is_detail(item) for item in failed.value.detail)
+    assert "example.org" not in repr(failed.value.detail) and "secret" not in repr(failed.value.detail)
+
+
+def test_a_failed_tool_without_a_gdal_error_has_no_class_of_one(tmp_path: Path) -> None:
+    with pytest.raises(ImportFailed) as failed:
+        _runner(tmp_path).run([sys.executable, "-c", "import sys; sys.stderr.write('Segmentation fault'); sys.exit(139)"],
+                              cwd=tmp_path, step="tiles")
+    assert failed.value.detail[0] == "step:tiles" and failed.value.detail[2] == "exit:139"
+    assert not [item for item in failed.value.detail if item.startswith("gdal:")]
+    assert all(display_imports.is_detail(item) for item in failed.value.detail)
 
 
 # --- with the real tools ---------------------------------------------------------------------------------------------
