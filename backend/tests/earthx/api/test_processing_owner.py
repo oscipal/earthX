@@ -264,6 +264,7 @@ class TestLimits:
         refused = await place(rig, ALICE, scaled(3.0))
         body = problem(refused, 429)
         assert body["type"] == "urn:earthx:limit-reached" and "wait" in body["detail"]
+        assert body["limit"] == "waiting" and "until" not in body
         assert "retry-after" not in refused.headers
         assert one(rig, "SELECT count(*) FROM public.earthx_job") == 1
         assert (await place(rig, BOB, scaled(3.0))).status_code == 201
@@ -274,6 +275,7 @@ class TestLimits:
         body = problem(refused, 429)
         tomorrow = (datetime.now(UTC) + timedelta(days=1)).strftime("%Y-%m-%dT00:00:00+00:00")
         assert body["detail"].endswith(f"possible again from {tomorrow}")
+        assert (body["limit"], body["until"]) == ("compute_today", tomorrow)
         assert 0 < int(refused.headers["retry-after"]) <= 86_400
         assert one(rig, "SELECT count(*) FROM public.earthx_recipe") == 1
 
@@ -302,7 +304,9 @@ class TestDownloads:
         finish(rig.db, job_id)
         assert (await rig.client.get(f"{JOBS}/{job_id}/results/result.tif")).status_code == 303
         refused = await rig.client.get(f"{JOBS}/{job_id}/results/result.tif")
-        assert problem(refused, 429)["type"] == "urn:earthx:limit-reached"
+        body = problem(refused, 429)
+        assert body["type"] == "urn:earthx:limit-reached" and body["limit"] == "downloads"
+        assert datetime.fromisoformat(body["until"]) > datetime.now(UTC)
         assert "location" not in refused.headers and int(refused.headers["retry-after"]) > 0
         assert one(rig, "SELECT count(*) FROM public.earthx_egress") == 1
 
@@ -335,7 +339,8 @@ class TestPermalinks:
         as_(rig, ALICE)
         assert (await rig.client.post(PERMALINKS, json=permalink_body())).status_code == 201
         refused = await rig.client.post(PERMALINKS, json=permalink_body())
-        assert problem(refused, 429)["type"] == "urn:earthx:limit-reached"
+        body = problem(refused, 429)
+        assert body["type"] == "urn:earthx:limit-reached" and body["limit"] == "permalinks"
         assert one(rig, "SELECT owner FROM public.earthx_permalink") == "account-alice"
         as_(rig, OTTO)
         assert (await rig.client.post(PERMALINKS, json=permalink_body())).status_code == 201

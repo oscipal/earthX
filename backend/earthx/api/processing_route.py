@@ -288,6 +288,7 @@ class Problem(Exception):
         type_: str = "about:blank",
         title: str | None = None,
         headers: dict[str, str] | None = None,
+        extra: dict[str, str] | None = None,
     ) -> None:
         super().__init__(detail)
         self.status = status
@@ -295,10 +296,12 @@ class Problem(Exception):
         self.type = type_
         self.title = title or HTTPStatus(status).phrase
         self.headers = headers or {}
+        #: Members beside the four of RFC 9457 that a client reads, such as ``limit`` and ``until`` of a ``429``.
+        self.extra = extra or {}
 
     def response(self) -> JSONResponse:
         return JSONResponse(
-            {"type": self.type, "title": self.title, "status": self.status, "detail": self.detail},
+            {**self.extra, "type": self.type, "title": self.title, "status": self.status, "detail": self.detail},
             status_code=self.status,
             headers=self.headers,
             media_type="application/problem+json",
@@ -373,9 +376,13 @@ async def _db(api: JobApi, call: Callable[..., T], *args: Any) -> T:
 
 
 def _limit_reached(error: LimitReached) -> Problem:
-    """``429`` with the reason and, where it is known, the moment the limit frees: in the text and as ``Retry-After``."""
+    """``429`` with the reason and, where it is known, the moment the limit frees: in the text and as ``Retry-After``.
+
+    The members ``limit`` (the code of the limit) and ``until`` (the same moment, ISO 8601 in UTC) let the page say it in
+    its own words and in local time (M6-18 PR 2, plan §2.6, F5 = 1); the text and ``Retry-After`` stay as they were.
+    """
     if error.until is None:
-        return Problem(429, error.reason, type_=LIMIT_REACHED, title="Limit reached")
+        return Problem(429, error.reason, type_=LIMIT_REACHED, title="Limit reached", extra={"limit": error.code})
     seconds = max(1, math.ceil((error.until - datetime.now(UTC)).total_seconds()))
     moment = error.until.astimezone(UTC).isoformat(timespec="seconds")
     return Problem(
@@ -384,6 +391,7 @@ def _limit_reached(error: LimitReached) -> Problem:
         type_=LIMIT_REACHED,
         title="Limit reached",
         headers={"Retry-After": str(seconds)},
+        extra={"limit": error.code, "until": moment},
     )
 
 
