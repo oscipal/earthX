@@ -38,6 +38,7 @@ beforeEach(() => {
     selectedDatasetIds: [],
     lastPickedDatasetId: null,
     datasetId: null,
+    wmsEnabled: true,
     mapImagesPicked: true,
     wmsAdded: [],
     wmsPickedIds: [],

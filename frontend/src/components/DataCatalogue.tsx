@@ -153,8 +153,11 @@ function Links({ values }: { values: LinkText[] }) {
 function ShowOnMap({ dataset }: { dataset: DatasetOption }) {
   const showMapImage = useAppStore((s) => s.showMapImage);
   const showVectorLayer = useAppStore((s) => s.showVectorLayer);
+  const wmsEnabled = useAppStore((s) => s.wmsEnabled);
   const vector = vectorOf(dataset.collection) !== null;
-  if (!vector && !mapImageOf(dataset.collection)) return null;
+  // Where WMS is off (A20) a WMS block is not shown on the map, whatever the answer of the backend holds.
+  const image = mapImageOf(dataset.collection);
+  if (!vector && (!image || (image.kind === WMS_KIND && !wmsEnabled))) return null;
   return (
     <button
       type="button"
@@ -200,6 +203,7 @@ function RowAction({ dataset }: { dataset: DatasetOption }) {
   );
   const addDataset = useAppStore((s) => s.addDataset);
   const removeDataset = useAppStore((s) => s.removeDataset);
+  const wmsEnabled = useAppStore((s) => s.wmsEnabled);
   if (isListed(dataset.collection)) {
     const page = listedSourceOf(dataset.collection);
     return (
@@ -210,7 +214,7 @@ function RowAction({ dataset }: { dataset: DatasetOption }) {
             Source
           </a>
         )}
-        {dataset.collection['earthx:display']?.kind === WMS_KIND && <WmsAction dataset={dataset} />}
+        {wmsEnabled && dataset.collection['earthx:display']?.kind === WMS_KIND && <WmsAction dataset={dataset} />}
       </>
     );
   }
@@ -772,6 +776,8 @@ export default function DataCatalogue() {
   const aoi = useAppStore((s) => s.aoi);
   const panelFrom = useAppStore((s) => s.dateFrom);
   const panelTo = useAppStore((s) => s.dateTo);
+  // Where WMS is off (A20) the group "WMS" and its details are not drawn.
+  const wmsEnabled = useAppStore((s) => s.wmsEnabled);
   const [shown, setShown] = useState<DatasetOption | null>(null);
   // The row "WMS" shows what a WMS is in place of an entry's details (F3).
   const [wmsShown, setWmsShown] = useState(false);
@@ -810,7 +816,7 @@ export default function DataCatalogue() {
   return (
     <div
       id={CATALOGUE_ID}
-      className={`overlay panel catalogue${dockOpen ? ' beside-dock' : ''}${shown || wmsShown ? ' showing-details' : ''}`}
+      className={`overlay panel catalogue${dockOpen ? ' beside-dock' : ''}${shown || (wmsEnabled && wmsShown) ? ' showing-details' : ''}`}
       role="region"
       aria-label="Data catalogue"
     >
@@ -836,18 +842,20 @@ export default function DataCatalogue() {
             />
           ) : (
             <>
-              <WmsGroup
-                key={`${filterKey}|wms`}
-                filter={filter}
-                category={fields.category || null}
-                shownId={shown?.id ?? null}
-                onShow={show}
-                current={wmsShown}
-                onShowWms={() => {
-                  setShown(null);
-                  setWmsShown(true);
-                }}
-              />
+              {wmsEnabled && (
+                <WmsGroup
+                  key={`${filterKey}|wms`}
+                  filter={filter}
+                  category={fields.category || null}
+                  shownId={shown?.id ?? null}
+                  onShow={show}
+                  current={wmsShown}
+                  onShowWms={() => {
+                    setShown(null);
+                    setWmsShown(true);
+                  }}
+                />
+              )}
               {categories.length === 0 && <p className="hint">Could not load the categories</p>}
               {none && <p className="hint">No datasets to show</p>}
               {categories.length > 0 &&
@@ -865,7 +873,7 @@ export default function DataCatalogue() {
             </>
           )}
         </div>
-        {wmsShown ? (
+        {wmsEnabled && wmsShown ? (
           <WmsDetails onBack={() => setWmsShown(false)} />
         ) : shown ? (
           <Details dataset={shown} onBack={() => show(null)} />
