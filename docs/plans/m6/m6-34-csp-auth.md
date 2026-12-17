@@ -2,7 +2,8 @@
 
 **Stand:** 17.12.2026, **Fassung 1: Plan mit Fragen (§9).** Gebaut wird erst nach den Antworten.
 **Aufgabe:** M6-34 laut `docs/plans/m6/m6-18-login-frontend.md` §2.8 (F7 = 1, Auflage c) und `adr/0043` T17 mit den
-Nachträgen zu F10 und M6-18 F7. Auftrag Otto 17.12.2026, **Stufe B**, höchstens zwei Bau-PRs neben diesem Plan-PR.
+Nachträgen zu F10 und M6-18 F7. Auftrag Otto 17.12.2026, **Stufe B**, höchstens zwei Bau-PRs neben diesem Plan-PR
+([#573](https://github.com/oscipal/earthX/pull/573)).
 
 **Grundlage:** `docs/plans/m6/m6-17a-idp-betrieb.md` §7a F10 (Befund, Entscheidung F10 = 1), §5.2 B13; `adr/0043` T17
 und §13a/§13b (Nachträge F10, M6-18 F7); `docs/plans/m6/m6-18-login-frontend.md` §2.8; `docs/plans/m6/m6-17b-konten-backend.md`
