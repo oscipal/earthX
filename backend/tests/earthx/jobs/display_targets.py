@@ -105,3 +105,19 @@ def waits(workdir: str, conn: Any) -> None:
 def note_with_detail(workdir: str, conn: Any) -> None:
     conn.send(("failed", "zip_none", ["ext:.xtf", "ext:.ili", "dir:yes", "https://data.example.org/x", 7]))
     conn.close()
+
+
+def service_pages(workdir: str, conn: Any) -> None:
+    """A feature service (A4b): the job names its profile; three pages, each on its own turn of the host."""
+    job = json.loads((Path(workdir) / "job.json").read_text())
+    if job.get("profile") != "vector-service":
+        conn.send(("failed", "tool_missing"))
+        conn.close()
+        return
+    for _ in range(3):
+        conn.send(("pace", "wfs.example.org"))
+        assert conn.recv() == ("go",)
+        conn.send(("account", "wfs.example.org", 1, False, None))
+    _files(workdir, RESULT)
+    conn.send(("done", {"outcome": "passed", "peak_mb": 8.0}))
+    conn.close()

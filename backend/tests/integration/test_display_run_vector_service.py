@@ -24,6 +24,7 @@ from earthx.catalog.licences import LicenceTerm
 from earthx.catalog.registry import LicenseInfo, LicenseTier
 from earthx.discovery.display_run import run_display
 from earthx.discovery.steering import Steering
+from earthx.discovery.vector_service_trial_probe import pick_sources
 from earthx.gateway import GatewayResponse
 from tests.integration.listed_rows import insert_row
 
@@ -196,3 +197,17 @@ def test_a_service_above_the_limit_is_a_note_and_asks_no_page(conn: psycopg.Conn
     assert _imports(conn) == {}
     assert [request for _, request, _ in services.asked] == ["getcapabilities", "getfeaturehits"]
     assert conn.execute("SELECT count(*) FROM public.earthx_listed_display").fetchone()[0] == 0
+
+
+def test_the_trial_picks_one_service_per_host_and_never_one_without_a_licence_for_vectors(
+        conn: psycopg.Connection) -> None:
+    _entry(conn, "a1", host="a.example.org")
+    _entry(conn, "a2", host="a.example.org")
+    _entry(conn, "b", host="b.example.org")
+    _entry(conn, "k5", host="k5.example.org", licence="lic-k5")
+    _entry(conn, "unknown", host="u.example.org", licence="lic-gone")
+    picked, refused = pick_sources(conn, 10, "a4b", TERMS, RULES)
+    assert sorted(host for host, _, _ in picked) == ["a.example.org", "b.example.org"]
+    assert refused == 2
+    assert all(fmt == "WFS" and href.startswith(f"https://{host}/") for host, fmt, href in picked)
+    assert len(pick_sources(conn, 1, "a4b", TERMS, RULES)[0]) == 1

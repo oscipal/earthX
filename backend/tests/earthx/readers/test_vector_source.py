@@ -5,6 +5,7 @@ The gateway answers from an ``httpx.MockTransport`` under ``example.org``; nothi
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from pathlib import Path
 
@@ -181,3 +182,23 @@ def test_a_session_outside_its_context_sends_nothing() -> None:
     session = PageSession(SERVICE, pacer=Turns(), max_small_bytes=1000, gateway_factory=_factory(_service({}, []), []))
     with pytest.raises(RuntimeError):
         session.get(SERVICE)
+
+
+def test_the_log_of_the_pages_names_no_path_query_or_type_field_by_field(tmp_path: Path,
+                                                                         caplog: pytest.LogCaptureFixture) -> None:
+    """A17: the address of a service holds its type and may hold an area; only host, kind and numbers are logged."""
+    caplog.set_level(logging.DEBUG)
+    pages = {"0": httpx.Response(200, content=b'{"type": "FeatureCollection", "features": []}')}
+    with PageSession(SERVICE, pacer=Turns(), max_small_bytes=1000,
+                     gateway_factory=_factory(_service(pages, []), [])) as session:
+        session.download(SERVICE + "&STARTINDEX=0&BBOX=11.1,48.1,11.2,48.2", tmp_path / "p.part", max_bytes=1000)
+    lines = [record for record in caplog.records if record.getMessage() == "gateway request"]
+    assert lines, "the gateway logs its requests"
+    for record in lines:
+        assert record.gateway_path is None and record.gateway_host == HOST
+        fields = {key: value for key, value in vars(record).items() if key.startswith("gateway_")}
+        for key, value in fields.items():
+            text = str(value)
+            assert "roads" not in text and "wfs" not in text.lower() and "48.1" not in text, key
+    for record in caplog.records:
+        assert "TYPENAMES" not in record.getMessage() and "STARTINDEX" not in record.getMessage()
