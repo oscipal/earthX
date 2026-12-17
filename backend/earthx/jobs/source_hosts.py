@@ -12,7 +12,8 @@ the users, the pyramid build and the copies of the display way speak the same me
 host without a line of its own (Takt je Adresse §3.3) the turn and a place of that address are taken too, under its key
 ``addr:…`` and in the order of `gateway` (§3.1, F17): the place of the host before the address's, the turns of address
 and host in turn until one is free at once after the other was waited for. The key goes to the functions unchanged and
-into no log line. A ``Crawl-delay`` the child read stretches the host's turn for every instance, up to 30 s.
+into no log line. A ``Crawl-delay`` the child read (up to 30 s) spaces the host's next turn in Postgres, which every instance waits for,
+and this copy's later ones; another copy reads ``robots.txt`` itself.
 
 **Failed connections (M6-26, M6-30 F5 = 1):** a turn that ended without a connection counts towards the guard of every
 instance under ``out:failed`` (migration 053), as `gateway` counts its own; the supervisor never asks the guard whether
@@ -326,8 +327,13 @@ class TurnKeeper:
         if self._slot is None:
             self._slot = self._hosts.acquire(self._host, self._limit.connections, self._holder)
         if self._slot is not None and self._address is not None and self._address_slot is None:
-            # The host's place first, then the address's (as ``gateway.ReadSlots``): two holders never wait in a ring.
+            # The host's place first, then the address's (as ``gateway.ReadSlots``), and both or neither: a host's place
+            # held while the address is waited for would not be renewed and could run out to another holder, and a
+            # pause in between would leave it held for a turn taken afresh.
             self._address_slot = self._hosts.acquire(self._address, self._limit.connections, self._holder)
+            if self._address_slot is None:
+                self._give_back(self._host, self._slot)
+                self._slot = None
         if not self._placed:
             self._due = now + self._draw(*PLACE_POLL_S)
             return False
@@ -402,12 +408,15 @@ class TurnKeeper:
         self._host, self._slot, self._limit, self._address, self._address_slot = None, None, None, None, None
         self._keys, self._ready = (), False
         for key, held in ((address, address_slot), (host, slot)):
-            if key is None or held is None:
-                continue
-            try:
-                self._hosts.release(key, held, self._holder)
-            except psycopg.Error as error:
-                LOGGER.warning("source place not given back", extra={"host": host, "error": type(error).__name__})
+            if key is not None and held is not None:
+                self._give_back(key, held, host=host)
+
+    def _give_back(self, key: str, slot: int, *, host: str | None = None) -> None:
+        """Give one place back; a line about a failure names the host, never an address."""
+        try:
+            self._hosts.release(key, slot, self._holder)
+        except psycopg.Error as error:
+            LOGGER.warning("source place not given back", extra={"host": host or key, "error": type(error).__name__})
 
     def _own_interval(self) -> float:
         """The host's spacing: its line's, or the longer ``Crawl-delay`` it asked for."""

@@ -115,16 +115,41 @@ class TestTheTurnsOfAnAddress:
             grouping(hosts, Clock()).ask(HOST, address=address)
         assert hosts.calls == []
 
-    def test_the_address_s_place_is_waited_for_while_the_hosts_is_held(self) -> None:
+    def test_while_the_address_s_place_is_taken_the_host_s_is_given_back_and_both_asked_for_again(self) -> None:
+        """Both places or neither: a host's place held while the address is waited for would not be renewed and could
+        run out to another holder, which then reads on the same host beside this one."""
         hosts, clock = KeyedHosts(), Clock()
         hosts.taken.add(ADDRESS)
         turns = grouping(hosts, clock)
         turns.ask(HOST, address=ADDRESS)
         assert turns.step() is False and turns.waiting and turns.due_in() == 0.5
+        assert [call[:2] for call in hosts.calls if call[0] in ("acquire", "release")] == [
+            ("acquire", HOST), ("acquire", ADDRESS), ("release", HOST)
+        ]
         hosts.taken.clear()
         clock.now += 0.5
         assert turns.step() is True
-        assert [call[1] for call in hosts.calls if call[0] == "acquire"] == [HOST, ADDRESS, ADDRESS]
+        assert [call[1] for call in hosts.calls if call[0] == "acquire"] == [HOST, ADDRESS, HOST, ADDRESS]
+        hosts.calls.clear()
+        turns.close()
+        assert [call[1] for call in hosts.calls if call[0] == "release"] == [ADDRESS, HOST]
+
+    def test_a_pause_that_begins_while_the_address_is_waited_for_holds_no_place_and_takes_the_turns_again(self) -> None:
+        hosts, clock = KeyedHosts(), Clock()
+        hosts.taken.add(ADDRESS)
+        turns = grouping(hosts, clock)
+        turns.ask(HOST, address=ADDRESS)
+        assert turns.step() is False
+        hosts.calls.clear()
+        hosts.pauses[HOST] = 60.0
+        clock.now += 0.5
+        assert turns.step() is False
+        assert "acquire" not in hosts.names() and hosts.reserved() == [ADDRESS, HOST]
+        hosts.pauses.clear()
+        hosts.taken.clear()
+        hosts.calls.clear()
+        turns.close()
+        assert [call for call in hosts.calls if call[0] == "release"] == [], "nothing held, nothing given back"
 
     def test_a_pause_of_the_address_found_when_the_turn_is_due_takes_the_turns_again(self) -> None:
         hosts, clock = KeyedHosts(), Clock()
