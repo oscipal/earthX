@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import csv
 import hashlib
+import itertools
 import json
 import os
 import re
@@ -537,7 +538,7 @@ def _failure_detail(step: Step, tool: str, status: int, text: str) -> tuple[str,
     if found is None:
         return detail
     words = found.group(2).lower()
-    cause = next((name for said, name in _CAUSES if said in words), None)
+    cause = next((known for said, known in _CAUSES if said in words), None)
     return (*detail, f"gdal:{found.group(1)}", *((f"cause:{cause}",) if cause else ()))
 
 
@@ -727,9 +728,8 @@ def _held_within(reader: PMTilesReader, inside: Sequence[Tile]) -> list[Tile]:
         ((x, y) for x in range(min(xs), max(xs) + 1) for y in range(min(ys), max(ys) + 1)),
         key=lambda place: (abs(place[0] - centre.x) + abs(place[1] - centre.y), place),
     )[:_SEARCH_TILES]
-    held = [Tile(z, x, y) for x, y in places
-            if Tile(z, x, y) not in inside and reader.locate(z, x, y) is not None]
-    return held[:3]
+    held = (Tile(z, x, y) for x, y in places if Tile(z, x, y) not in inside and reader.locate(z, x, y) is not None)
+    return list(itertools.islice(held, 3))
 
 
 # --- the pages of a feature service (A4b) -----------------------------------------------------------------------------
