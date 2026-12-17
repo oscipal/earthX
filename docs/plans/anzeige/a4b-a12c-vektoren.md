@@ -17,6 +17,11 @@
   braucht es nicht. A14 ist inzwischen für die Raster-Dateien vergeben (`a14-raster-dateien.md`).
 - **Stand 03.12.2026:** Otto hat F1–F9 beantwortet, alle mit 1; F1 und F2 mit Zusatz (§13a). Die Zahlen aus
   `a4b-bestand` stehen in §9a (fünf von acht Dateien). Noch ist kein Vektor importiert: Der erste Harvest nach A4 steht aus.
+- **Stand 17.12.2026, A4b PR 1:** Probe und Import der Dienste gebaut (§10a), Draft-PR [#PRNUM](https://github.com/oscipal/earthX/pull/PRNUM).
+  Seit dem Plan gilt vor ihm: WMS ist aus der Oberfläche genommen (A20, `show_wms: false`), F2 ist damit für Einträge
+  ohne Block überholt: Wo es einen WFS gibt, ist der Vektor die Anzeige. Die Website zeigt nur Anzeigbares (A22); ein
+  Dienst wird sichtbar, sobald seine Anzeige die Prüfung bestanden hat. Takt je Adresse gilt (QS-1). Offen: F12–F14
+  (§13b).
 - **Autonomiestufe dieses Plans:** C, nur Dokumente. Draft-PR [#513](https://github.com/oscipal/earthX/pull/513).
   - Geändert sind nur dieser Plan und eine Zeile im Entscheidungslog.
   - Unverändert bleiben `backend/`, `frontend/`, `scripts/`, Migrationen, Registry, Fixtures, `adr/0039`, der
@@ -861,6 +866,105 @@ mit je rund 100 Einträgen; fast alle haben auch eine WMS-Adresse.
 - **Importregeln:** Keine Regel ändert sich [P, `.importlinter`]. Der Seitenleser liegt in `readers` (darf `gateway`),
   die Probe in `discovery`, der Lesebaustein in `discovery`, der Kern in `processing`.
 
+## 10a. Stand A4b PR 1 (17.12.2026)
+
+**Gebaut [P, Branch `claude/gracious-cori-e5fbll`]:**
+
+- `discovery/feature_capabilities.py`: liest Capabilities von WFS 2.0 und 1.1 und die Collections von OAPIF, wählt den
+  Typ nach F3, nimmt `GetFeature` nur auf dem Host der Ressource, Paging nur bei WFS 2.0 mit
+  `ImplementsResultPaging`, Seitengröße `min(CountDefault, 5 000)` sonst 1 000, GeoJSON wo angeboten, sonst GML.
+  Fassung nach F6 aus Typbeschreibung, Zahl und erster Seite ohne `timeStamp`.
+- Probe `vector-service` in `PROBES` (`display_probe.py`): Capabilities, `RESULTTYPE=hits`, erste Seite mit 100
+  Objekten; 3 Anfragen, bei OAPIF 2. Notizen aus §4.7 (`too_many`, `paging_missing`, `type_ambiguous` mit Zahl der
+  Typen, `endpoint_offhost`, `wfs_version`, `crs_unknown`).
+- Budget an Seiten je Host und Lauf (F4): `service_pages_per_host` in `display_rules.yaml` (1 800), geschätzt aus der
+  Probe, bei unbekannter Zahl 50 Seiten. Der erste Auftrag eines Hosts passt immer. Was nicht passt, wartet ohne
+  Notiz (`pages_held` im Lauf gezählt) und wird im selben Lauf nicht noch einmal geprobt.
+- Seiten im Worker: `PageSession` in `readers/vector_source.py`, ein Gateway je Import, jede Seite auf einem eigenen
+  Takt des Hosts. Der Kern (`processing/vector_import.py`) holt Zahl und Seiten, prüft Vollständigkeit und Grenzen (F5),
+  fügt die Seiten mit `ogr2ogr` zu einem GeoPackage zusammen und läuft ab dort wie eine Datei aus A4.
+- Probelauf: `discovery.vector_service_trial_probe` und `jobs.display_trial --profile vector-service` (unten).
+
+**Auslegungen, wo der Plan nichts festlegt [A]:**
+
+- **Seitengröße, Höchstzahl, Dienste ohne GeoJSON, viele Typen:** stehen im Plan (§4.3, F5, F3); keine neue Frage.
+  Ohne GeoJSON liest der Import GML mit den Sperren aus §4.3.
+- **Adresse des Auftrags:** In `source` steht die Adresse, über die der Import blättert (GetFeature mit Typ, Format und
+  `COUNT`, bzw. `items?limit=1000`). Es braucht keine Migration. Die Spalte `format` des Blocks (WFS oder OAPIF) setzt
+  A12c, nicht dieser PR.
+- **Die Zahl im Import:** Das Kind fragt `RESULTTYPE=hits` noch einmal (eine Anfrage), statt sie aus der Probe
+  mitzunehmen. Das kostet eine Anfrage mehr, aber es braucht keine Spalte, und die Zahl ist die zum Zeitpunkt des
+  Imports.
+- **Ohne `sortBy`:** Es gibt keinen Abruf von `DescribeFeatureType`. Die Seiten laufen ohne Sortierung, die Prüfung
+  der Vollständigkeit hält Lücken und Doppelte auf (F14).
+- **Zusammenfügen:** `ogr2ogr` hängt die Seiten an ein GeoPackage an (`-append -addfields`), nicht an `data.fgb`.
+  FlatGeobuf kennt keine Spalten, die erst auf einer späteren Seite auftauchen; die weiteren Schritte aus A4 bleiben
+  gleich.
+- **Nachprüfung fälliger Dienst-Blöcke:** Ein fälliger Block mit Profil `vector-service` wird schon in PR 1 mit der
+  Probe des Dienstes geprüft und nicht mit `HEAD`. Sonst würde ein `HEAD` an eine GetFeature-Adresse gehen.
+  Höchstdauer (180 Tage) und Bericht bleiben bei PR 2.
+- **Profil der Prüfung:** Ein neuer Dienst-Block bekommt sofort eine Prüfung `import_pending` mit dem Profil
+  `vector-service`. Sonst nähme ein Block ohne Prüfung sein Profil aus der Art (`vector` → `vector-file`).
+- **Anfragen je Eintrag in der Warteschlange:** Es bleibt bei `REQUESTS_PER_ENTRY` = 8 für alle Profile. Die Probe
+  eines Dienstes kostet 3; das Budget rechnet damit vorsichtig.
+- **Hosts auf einer gemeinsamen Adresse:** Ihre Dienst-Aufträge warten (`address_shared` im Lauf gezählt). Der Worker
+  hält heute nur den Takt je Host (QS-1 F7, Folgeaufgabe), und Grenzen je Adresse werden nie umgangen (F13).
+
+**Probelauf `a4b-probe` (liest Quellen über `gateway`, schreibt nicht in Postgres oder den Objektspeicher):**
+
+Die Probe wählt höchstens 20 Dienste aus veröffentlichten Einträgen, deren Lizenz Vektoren erlaubt (nie K5), je Host
+einen. Sie probt sie wie der Schritt und gibt höchstens 10 Entwürfe mit höchstens 100 Seiten weiter, die kleinsten
+zuerst. Die Entwürfe mit Adressen bleiben im Container (`/tmp`, nur für den Benutzer lesbar). Das Kind blättert jeden
+Dienst durch, im Takt seines Hosts, und baut PMTiles in einem temporären Ordner, der danach gelöscht wird. Datenbank
+nur lesend, kein Upload. Die Ausgabe nennt Hosts, Codes und Zahlen, keine Adresse, keinen Typ, keine Kennung.
+
+Aufruf: `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr PRNUM -Name a4b-probe`
+
+<!-- local-check:a4b-probe -->
+```powershell
+$ErrorActionPreference = 'Continue'
+foreach ($name in @('dienste.txt', 'dienste.json', 'dienste-probe.json', 'dauer.txt')) {
+    Remove-Item -LiteralPath (Join-Path $out $name) -ErrorAction SilentlyContinue
+}
+Write-Host 'Dienst-Probelauf: erst die Probe wie im Schritt, dann hoechstens 10 Dienste durch das Kind; die Ausgabe folgt Zeile fuer Zeile ...'
+$utf8 = New-Object System.Text.UTF8Encoding $false
+$log = Join-Path $out 'dienste.txt'
+$steps = 'python -m earthx.discovery.vector_service_trial_probe --max-services 10 --max-probes 20 --max-pages 100 --drafts /tmp/service-drafts.json --json /run/dienste-probe.json && python -m earthx.jobs.display_trial --profile vector-service --drafts /tmp/service-drafts.json --json /run/dienste.json'
+$start = Get-Date
+docker compose run --rm --no-deps -T --build -v "${out}:/run" worker sh -c $steps 2>&1 | Where-Object { "$_" -notmatch 'earthx\.gateway' } | ForEach-Object {
+    $text = "$_"
+    [System.IO.File]::AppendAllText($log, $text + "`n", $utf8)
+    $text
+}
+$code = $LASTEXITCODE
+"Dauer: {0:N0} s" -f ((Get-Date) - $start).TotalSeconds | Out-File -Encoding utf8 (Join-Path $out 'dauer.txt')
+if ($code -ne 0) { throw "Dienst-Probelauf endete mit Exit-Code $code" }
+if (-not (Test-Path -LiteralPath $log) -or (Get-Item -LiteralPath $log).Length -eq 0) { throw 'dienste.txt fehlt oder ist leer' }
+foreach ($name in @('dienste-probe.json', 'dienste.json')) {
+    if (-not (Test-Path -LiteralPath (Join-Path $out $name))) { throw "$name fehlt" }
+}
+Get-Content (Join-Path $out 'dauer.txt')
+```
+<!-- /local-check -->
+
+**Erwartung [A]:**
+
+- Kopfzeile mit der Zahl der gewählten Dienste und der wegen Lizenz ausgelassenen; danach je Probe eine Zeile mit Host,
+  Art (`wfs`, `oapif`) und `Entwurf, <n> Seiten` oder Notiz.
+- Unter den Notizen erwartet: `type_ambiguous` (viele Dienste ohne Typ in der Adresse, nach §9a häufig), `robots`,
+  `capabilities_http`, `http_403`, `wfs_version` (WFS 1.0.0), einzelne `paging_missing` und `too_many`.
+- Zwischen 3 und 10 Entwürfe. Je Dienst dann eine Zeile des Kinds: `passed` mit Objekten, Geometrie, MB der Seiten und
+  der Kacheln, oder ein Code (`paging_unstable`, `truncated`, `format_error` mit `head:…`, `http_<status>`,
+  `crawl_delay`). Ein `format_error` mit `head:xml` bei GML-Seiten wäre der in §4.3 offene Punkt (liest GDAL
+  gespeicherte GetFeature-Seiten?).
+- Dauer: höchstens rund 10 × (100 Seiten zu 1 s + Werkzeuge), also unter 30 min; meist deutlich weniger, weil die
+  kleinsten Dienste zuerst laufen.
+- Bitte `dienste.txt`, `dienste-probe.json` und `dienste.json` anhängen.
+
+**Für PR 2 bleibt:** Höchstdauer `service_max_age_days` (180), Rückfall der Warteschlange (F2 bzw. F12), Zahlen im
+Lauf-Bericht (`anzeige.md`: Notizen, `pages_held`, `address_shared`, `truncated`, `paging_unstable`), Nachtrag
+`adr/0039` §8.5 und §10.2.
+
 ## 11. Regeln und Dokumente, die sich ändern
 
 | Dokument | Änderung | wann |
@@ -959,6 +1063,32 @@ mit je rund 100 Einträgen; fast alle haben auch eine WMS-Adresse.
 | F11 | 1: am Deckel bleiben Aufträge `queued` mit `store_full`, einmal protokolliert, im Lauf-Bericht gezählt | §9a |
 
 Die Empfehlungen in §3–§10 gelten damit als entschieden; Bau in Stufe B nach §10.
+
+## 13b. Neue Fragen aus A4b PR 1 (17.12.2026)
+
+**F12 — Einträge, die schon einen (jetzt verborgenen) WMS-Block und einen WFS haben?** Seit A20 zeigt die Oberfläche
+kein WMS mehr; Einträge ohne Block gehen schon heute zum Vektor. Ein Eintrag mit WMS-Block bleibt aber bei seinem Block
+(ein Block je Eintrag), sein WFS wird nie geprobt.
+1. Der Vektor ersetzt den WMS-Block nach bestandenem Import; bis dahin bleibt der WMS-Block. Gebaut in PR 2 zusammen
+   mit dem Rückfall der Warteschlange **(Empfehlung)**
+2. Zwei Blöcke je Eintrag (Migration, eigene Aufgabe)
+3. Bleibt wie gebaut: nur Einträge ohne Block bekommen den Vektor
+
+**F13 — Dienste auf Hosts, die sich eine Adresse teilen (QS-1)?** Der Worker hält beim Import heute nur den Takt je Host.
+PR 1 hält deshalb Dienst-Aufträge solcher Hosts zurück (`address_shared`), damit die Grenze je Adresse nie umgangen
+wird.
+1. Zurückhalten, bis der Worker den Takt je Adresse hält (QS-1 F7, Folgeaufgabe als eigener PR vor A4b PR 2); bis
+   dahin im Bericht zählen **(Empfehlung)**
+2. Dauerhaft zurückhalten: Dienste auf geteilten Adressen bleiben ohne Vektor
+3. Im Schritt höchstens einen Auftrag je Adresse und Lauf vergeben, ohne Takt je Adresse im Worker
+
+**F14 — Sortierung der Seiten (§4.3)?** Der Plan sortiert auf einem eindeutigen Feld, wenn `DescribeFeatureType` eines
+nennt. XML-Schemas von WFS nennen praktisch nie ein eindeutiges Feld.
+1. Wie gebaut: kein `DescribeFeatureType`, Seiten ohne `sortBy`; Zahl und doppelte Kennungen fangen Lücken ab
+   (`paging_unstable`) **(Empfehlung)**
+2. `DescribeFeatureType` abrufen (eine Anfrage mehr) und auf einem Feld sortieren, das `id` oder `fid` heißt
+3. Immer nach der Kennung des Servers sortieren (`sortBy` auf `@gml:id` bzw. Ressourcen-ID), wo der Dienst das
+   annimmt
 
 ## 14. Quellen
 
