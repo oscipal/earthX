@@ -61,6 +61,12 @@ def test_only_the_list_may_sign_in_unless_sign_up_is_open(environ) -> None:
     assert from_environ(environ | {"EARTHX_SIGNUP": "open"}).may_log_in("7c9d0e1f-2a3b-4c5d-8e6f-7a8b9c0d1e2f")
 
 
+def test_the_terms_of_use_are_asked_for_only_with_a_version(environ) -> None:
+    assert from_environ(environ).terms_version == ""
+    assert from_environ(environ | {"EARTHX_TERMS_VERSION": " 2027-01 "}).terms_version == "2027-01"
+    assert from_environ({"EARTHX_TERMS_VERSION": "2027-01"}).terms_version == ""
+
+
 def test_without_an_account_at_the_relay_no_mail_goes_out(environ) -> None:
     assert from_environ(environ | {"EARTHX_IDENTITY_SMTP_USER": ""}).smtp is None
 
@@ -75,6 +81,9 @@ def test_without_an_account_at_the_relay_no_mail_goes_out(environ) -> None:
         ("EARTHX_ACCOUNTS", "fangwert@example.invalid"),
         ("EARTHX_OPERATORS", "not-a-uuid"),
         ("EARTHX_SIGNUP", "yes"),
+        ("EARTHX_TERMS_VERSION", "2027 01"),
+        ("EARTHX_TERMS_VERSION", "v" * 33),
+        ("EARTHX_TERMS_VERSION", "<b>"),
         ("EARTHX_IDP_INTERNAL_URL", ""),
         ("EARTHX_IDP_CLIENT_SECRET_FILE", "/nonexistent/fangwert"),
         ("EARTHX_IDENTITY_PGPASSFILE", ""),

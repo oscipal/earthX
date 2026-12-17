@@ -12,6 +12,11 @@
 // - When the browser is full the copies of the oldest orders go first, never an entry; the result says
 //   so. When even that does not fit, the shelf is in memory only.
 // - The jobs of the `sessionStorage` list of M4-13 are taken over once.
+// - Under accounts (M6-18 PR 2, plan §2.5) the server lists the jobs; a key of its own (`ACCOUNT_SHELF_KEY`) keeps what
+//   it does not know (title, group, look, the copy of the order), only for jobs it listed, and goes at "Sign out". The
+//   list of before stays as it is for the way back to `locked`.
+// - The copy of an order goes 30 days after its job expired or was deleted for good, the entry stays (M6-14 E7); in
+//   both keys, at every load.
 
 import { isJobId, type Order } from './processing';
 import { CHANNEL_COUNT, type ChannelRange } from './channels';
@@ -20,6 +25,9 @@ import type { PreviewRange } from './processingPreview';
 import { upgradeOrder } from './recipeUpgrade';
 
 export const SHELF_KEY = 'earthx.processing.manager';
+export const ACCOUNT_SHELF_KEY = 'earthx.processing.account';
+// How long the copy of an order outlives its job (M6-14 E7).
+export const ORDER_KEPT_MS = 30 * 86_400_000;
 export const LEGACY_KEY = 'earthx.processing.jobs';
 export const SHELF_VERSION = 1;
 export const MAX_ORDER_BYTES = 64 * 1024;
@@ -315,12 +323,23 @@ function legacyJobs(now: number): ShelfJob[] {
 
 const EMPTY: Shelf = { jobs: [], batches: [], groups: [] };
 
+// The end of a job: a deleted one goes at the end of its day to restore it, unless it expired before.
+const endOf = (job: ShelfJob): number =>
+  Math.min(Date.parse(job.expires), job.deletedUntil ? Date.parse(job.deletedUntil) : Number.POSITIVE_INFINITY);
+
+// E7: the copies of the orders of jobs that ended more than `ORDER_KEPT_MS` ago, dropped; the entries stay.
+export function expireOrders(shelf: Shelf, now: number): { shelf: Shelf; changed: boolean } {
+  const due = (job: ShelfJob) => job.order !== null && endOf(job) + ORDER_KEPT_MS < now;
+  if (!shelf.jobs.some(due)) return { shelf, changed: false };
+  return { shelf: { ...shelf, jobs: shelf.jobs.map((j) => (due(j) ? { ...j, order: null } : j)) }, changed: true };
+}
+
 // What is stored, without taking anything over and without writing.
-export function readShelf(): ShelfLoad {
+export function readShelf(key: string = SHELF_KEY): ShelfLoad {
   const target = local();
   if (!target) return { shelf: EMPTY, state: 'memory', locked: false };
   try {
-    const raw = target.getItem(SHELF_KEY);
+    const raw = target.getItem(key);
     const parsed = raw ? parseShelf(raw) : 'broken';
     if (parsed === 'foreign') return { shelf: EMPTY, state: 'memory', locked: true };
     return { shelf: raw && parsed !== 'broken' ? parsed : EMPTY, state: 'ok', locked: false };
@@ -329,12 +348,18 @@ export function readShelf(): ShelfLoad {
   }
 }
 
-// At the start of the page: the shelf, with the jobs of the old list taken over. The old list goes once
-// they are kept; where nothing can be kept it stays, so that a reload of the tab still finds them.
-export function loadShelf(now: number = Date.now()): ShelfLoad {
-  const loaded = readShelf();
-  const adopted = legacyJobs(now).filter((j) => !loaded.shelf.jobs.some((k) => k.jobID === j.jobID));
-  if (adopted.length === 0) return loaded;
+// At the start of the page: the shelf, with the jobs of the old list taken over and the copies of old orders dropped
+// (E7). The old list goes once they are kept; where nothing can be kept it stays, so that a reload of the tab still
+// finds them. The key of the account takes nothing over.
+export function loadShelf(now: number = Date.now(), key: string = SHELF_KEY): ShelfLoad {
+  const read = readShelf(key);
+  const expired = expireOrders(read.shelf, now);
+  const loaded = { ...read, shelf: expired.shelf };
+  const adopted = key === SHELF_KEY ? legacyJobs(now).filter((j) => !loaded.shelf.jobs.some((k) => k.jobID === j.jobID)) : [];
+  if (adopted.length === 0) {
+    if (!expired.changed || loaded.locked || loaded.state === 'memory') return loaded;
+    return { ...loaded, state: replaceShelf(loaded.shelf, key).state };
+  }
   const shelf = { ...loaded.shelf, jobs: [...loaded.shelf.jobs, ...adopted] };
   if (loaded.locked) return { ...loaded, shelf };
   const saved = saveShelf(shelf);
@@ -351,15 +376,34 @@ export function loadShelf(now: number = Date.now()): ShelfLoad {
 // Writes the shelf; see the head for what happens when it does not fit. A group named in `removedGroups`
 // is taken out of what is stored as well: the union would give it back (UI-01 §6.10, only an empty group
 // may go, which is the caller's rule).
-export function saveShelf(mine: Shelf, removedGroups: readonly string[] = []): ShelfSave {
+export function saveShelf(mine: Shelf, removedGroups: readonly string[] = [], key: string = SHELF_KEY): ShelfSave {
+  return write(mine, removedGroups, key, false);
+}
+
+// Writes the shelf as it is, without the union with what is stored: what the shelf no longer holds goes (E7, and the
+// jobs the server of an account no longer lists).
+export function replaceShelf(shelf: Shelf, key: string = SHELF_KEY): ShelfSave {
+  return write(shelf, [], key, true);
+}
+
+// "Sign out" and "Delete account" (plan §2.5): nothing of the account stays in this browser.
+export function clearShelf(key: string = ACCOUNT_SHELF_KEY): void {
+  try {
+    local()?.removeItem(key);
+  } catch {
+    /* blocked: nothing was kept either */
+  }
+}
+
+function write(mine: Shelf, removedGroups: readonly string[], key: string, replace: boolean): ShelfSave {
   const target = local();
   if (!target) return { state: 'memory', dropped: [] };
   let shelf = mine;
   try {
-    const raw = target.getItem(SHELF_KEY);
+    const raw = target.getItem(key);
     const stored = raw ? parseShelf(raw) : null;
     if (stored === 'foreign') return { state: 'memory', dropped: [] };
-    if (stored && stored !== 'broken') {
+    if (stored && stored !== 'broken' && !replace) {
       shelf = {
         jobs: union(stored.jobs, mine.jobs, (j) => j.jobID),
         batches: union(stored.batches, mine.batches, (b) => b.id),
@@ -368,7 +412,7 @@ export function saveShelf(mine: Shelf, removedGroups: readonly string[] = []): S
     }
     if (removedGroups.length > 0) shelf = { ...shelf, groups: shelf.groups.filter((g) => !removedGroups.includes(g.id)) };
     if (shelf.jobs.length + shelf.batches.length + shelf.groups.length === 0) {
-      target.removeItem(SHELF_KEY);
+      target.removeItem(key);
       return { state: 'ok', dropped: [] };
     }
     // The list is newest first, so of two placed in the same instant the later one in the list is the older.
@@ -379,7 +423,7 @@ export function saveShelf(mine: Shelf, removedGroups: readonly string[] = []): S
       .map((j) => j.jobID);
     const attempt = (count: number): Set<string> => {
       const without = new Set(oldest.slice(0, count));
-      target.setItem(SHELF_KEY, serialize(shelf, without));
+      target.setItem(key, serialize(shelf, without));
       return without;
     };
     try {

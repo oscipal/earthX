@@ -3534,6 +3534,11 @@ button.pm-open:hover {
   font-size: var(--text-sm);
   overflow-wrap: anywhere;
 }
+/* The link to the terms in "Terms of use" (M6-18 §2.7): as the link to the key of a provider. */
+.terms-read {
+  color: var(--accent);
+  font-size: var(--text-sm);
+}
 .catalogue-key-unlock {
   align-self: flex-start;
 }
@@ -4685,6 +4690,62 @@ button.pm-open:hover {
 }
 .account-sign-in {
   align-self: flex-start;
+}
+/* The quota: a label, the count beside its limit, and under them a thin bar in the colour of the progress of a job, in --accent-2 (the warning colour) when full. */
+.account-usage {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.account-usage-row {
+  display: grid;
+  grid-template-columns: 6.5em 1fr;
+  column-gap: var(--space-2);
+  align-items: baseline;
+  font-size: var(--text-sm);
+}
+.account-usage-label {
+  color: var(--muted);
+}
+.account-usage-text {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.account-usage-bar {
+  grid-column: 2;
+  display: block;
+  width: 100%;
+  height: calc(var(--line-width) * 2);
+  margin: 0;
+  border: 0;
+  appearance: none;
+  background: var(--line-soft);
+  color: var(--accent);
+  accent-color: var(--accent);
+}
+.account-usage-bar::-webkit-progress-bar {
+  background: var(--line-soft);
+}
+.account-usage-bar::-webkit-progress-value {
+  background: var(--accent);
+}
+.account-usage-bar::-moz-progress-bar {
+  background: var(--accent);
+}
+.account-usage-bar.full {
+  color: var(--accent-2);
+  accent-color: var(--accent-2);
+}
+.account-usage-bar.full::-webkit-progress-value {
+  background: var(--accent-2);
+}
+.account-usage-bar.full::-moz-progress-bar {
+  background: var(--accent-2);
 }
 
 /* --- a part that failed (UI-10): a short note with "Reload" instead of a white page --- */

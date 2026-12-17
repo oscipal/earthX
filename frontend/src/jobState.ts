@@ -107,7 +107,19 @@ const RETRYABLE: readonly JobStateKey[] = ['failed', 'cancelled', 'expired', 'un
 // Whether "Run again" is offered: the order is kept, the job is in one of those states for a reason that may not
 // repeat, it is not already replaced, and the platform still carries the dataset (`retiredDataset`, or a `410`).
 export function canRetry(job: JobEntry, now: number, retiredDataset = false): boolean {
-  if (!job.order || job.superseded || job.retryRefused || retiredDataset) return false;
+  return job.order !== null && retryable(job, now, retiredDataset);
+}
+
+// A job the server lists for the account whose order this browser never kept (M6-18 §2.5): "Run again" would be
+// offered, but there is nothing to send. The button stays, locked with `ORDER_ELSEWHERE_TIP`.
+export function orderElsewhere(job: JobEntry, now: number, retiredDataset = false): boolean {
+  return job.order === null && retryable(job, now, retiredDataset);
+}
+
+export const ORDER_ELSEWHERE_TIP = 'The order of this job is in another browser';
+
+function retryable(job: JobEntry, now: number, retiredDataset: boolean): boolean {
+  if (job.superseded || job.retryRefused || retiredDataset) return false;
   const state = jobState(job, now).key;
   if (!RETRYABLE.includes(state)) return false;
   return state !== 'failed' || !failsAgain(job.failureKind);

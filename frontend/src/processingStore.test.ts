@@ -72,3 +72,17 @@ describe('refusalMessage', () => {
     expect(refusalMessage(new TypeError('Failed to fetch'))).toBe('Failed to fetch');
   });
 });
+
+describe('a refusal of the quota (M6-18 §2.6)', () => {
+  it('says the limit in plain words, with its end, instead of the words of api', () => {
+    const error = new HttpError(429, 'x', 'the compute time of today (3600 s) would be exceeded', '3600', 'Limit reached', {
+      limit: 'compute_today',
+      until: '2026-12-18T00:00:00+00:00',
+    });
+    expect(refusalMessage(error)).toMatch(/^Daily compute used up\. Possible again from .+\.$/u);
+  });
+
+  it('keeps the words of api for a 429 that names no limit', () => {
+    expect(refusalMessage(new HttpError(429, 'x', 'too many requests'))).toBe('too many requests');
+  });
+});

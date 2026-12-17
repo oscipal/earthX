@@ -8,6 +8,8 @@ map image, A4 vector tiles) fails it until the Caddyfile passes the path on as w
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import re
 import subprocess
 import tempfile
@@ -103,9 +105,17 @@ def _headers() -> dict[str, str]:
     return {pair[1]: pair[2] for pair in pairs if pair}
 
 
+def _csp_snippet() -> str:
+    """The snippet of the CSP, imported with the name of the header (enforced, or only reporting under /auth/)."""
+    return _block(CADDYFILE, "\n(csp) {")
+
+
 def _csp() -> dict[str, list[str]]:
-    policy = _headers()["Content-Security-Policy-Report-Only"]
-    return {name: values for name, *values in (part.split() for part in policy.split(";"))}
+    lines = [line.strip() for line in _csp_snippet().splitlines() if line.strip()]
+    assert len(lines) == 1, lines
+    match = re.fullmatch(r'\{args\[0\]\} "(.*)"', lines[0])
+    assert match, lines
+    return {name: values for name, *values in (part.split() for part in match[1].split(";"))}
 
 
 # --- paths ------------------------------------------------------------------------------------------------------
@@ -296,7 +306,7 @@ def test_the_security_headers() -> None:
     assert headers["Strict-Transport-Security"] == "max-age=31536000"
     assert headers["X-Content-Type-Options"] == "nosniff"
     assert headers["Referrer-Policy"] == "strict-origin-when-cross-origin"
-    assert "Content-Security-Policy" not in headers, "enforced only with adr/0034 §9 T3 (M5-45)"
+    assert not any(name.startswith("Content-Security-Policy") for name in headers), "the CSP has a snippet of its own"
 
 
 def test_the_security_headers_are_set_before_any_route_and_again_when_the_response_is_written() -> None:
@@ -305,22 +315,45 @@ def test_the_security_headers_are_set_before_any_route_and_again_when_the_respon
     The early block holds set operations only: Caddy defers a header block with a delete in it. So the Server header
     goes in the deferred block alone. No handle_errors: a handled 502 would reach the error log only at debug level."""
     site = _block(CADDYFILE, "\n{$EARTHX_DOMAIN} {")
-    blocks = [block.split() for block in re.findall(r"^\theader \{\n(.*?)^\t\}$", site, re.MULTILINE | re.DOTALL)]
-    assert blocks == [["import", "security_headers"], ["defer", "import", "security_headers", "-Server"]]
-    assert not re.search(r"^\s*-", _security_headers(), re.MULTILINE), "a delete would defer the early block"
+    blocks = [
+        (matcher, block.split())
+        for matcher, block in re.findall(r"^\theader( \S+)? \{\n(.*?)^\t\}$", site, re.MULTILINE | re.DOTALL)
+    ]
+    assert blocks == [
+        ("", ["import", "security_headers"]),
+        (" @app", ["import", "csp", "Content-Security-Policy"]),
+        (" /auth/*", ["import", "csp", "Content-Security-Policy-Report-Only"]),
+        ("", ["defer", "import", "security_headers", "-Server"]),
+        (" @app", ["defer", "import", "csp", "Content-Security-Policy"]),
+        (" /auth/*", ["defer", "import", "csp", "Content-Security-Policy-Report-Only"]),
+    ]
+    assert re.search(r"^\t@app not path /auth/\*$", site, re.MULTILINE)
+    for snippet in (_security_headers(), _csp_snippet()):
+        assert not re.search(r"^\s*-", snippet, re.MULTILINE), "a delete would defer the early block"
     assert not re.search(r"^\s*handle_errors\b", CADDYFILE, re.MULTILINE)
 
 
-def test_the_csp_reports_on_a_tight_policy() -> None:
+def test_the_csp_is_a_tight_policy() -> None:
     csp = _csp()
     assert csp["default-src"] == ["'self'"]
     assert csp["script-src"] == ["'self'"]
+    assert "'unsafe-inline'" not in csp["style-src"] and "'unsafe-hashes'" not in csp["style-src"]
     assert csp["object-src"] == ["'none'"]
     assert csp["frame-ancestors"] == ["'none'"]
     assert "{$S3_PUBLIC_ENDPOINT}" in csp["connect-src"], "M6-03 §2.5: the endpoint of the signed links"
-    for values in csp.values():
-        assert not {"*", "'unsafe-eval'", "https:"} & set(values), values
+    for name, values in csp.items():
+        assert not {"*", "'unsafe-eval'"} & set(values), values
+        assert "https:" not in values or name == "img-src", (name, values)
     assert "'unsafe-inline'" not in csp["script-src"]
+
+
+def test_the_one_inline_style_is_the_page_of_a_dataset() -> None:
+    """The page of a dataset (M5-25) carries a fixed <style>; the enforced CSP allows it by its hash and nothing else
+    inline. A change of the style fails here until the hash follows (M6-18 PR 2)."""
+    from earthx.api.discoverability_route import _STYLE
+
+    digest = base64.b64encode(hashlib.sha256(_STYLE.encode("utf-8")).digest()).decode("ascii")
+    assert _csp()["style-src"] == ["'self'", f"'sha256-{digest}'"]
 
 
 def test_text_is_compressed() -> None:
@@ -407,8 +440,8 @@ def test_the_relay_of_the_check_says_whether_the_proxy_sent_a_server_header() ->
         assert "header -Server" in body and "header X-Check-Status {rp.status_code}" in body
 
 
-def _secure(headers: str, server: str) -> str:
-    """Runs `secure` of check.sh on the headers of one response as busybox wget -S prints them."""
+def _secure(headers: str, server: str, path: str = "/", csp: str = "Content-Security-Policy") -> str:
+    """Runs `secure` of check.sh on the headers of one response to ``path`` as busybox wget -S prints them."""
     helpers = [re.search(rf"^{name}\(\) \{{.*?(?:\}}$)", CHECK_SH, re.MULTILINE | re.DOTALL)[0]
                for name in ("ok", "bad", "expect", "header")]
     secure = re.search(r"^secure\(\) \{\n.*?^\}$", CHECK_SH, re.MULTILINE | re.DOTALL)[0]
@@ -417,14 +450,14 @@ def _secure(headers: str, server: str) -> str:
         "Strict-Transport-Security: max-age=31536000",
         "X-Content-Type-Options: nosniff",
         "Referrer-Policy: strict-origin-when-cross-origin",
-        "Content-Security-Policy-Report-Only: default-src 'self'; connect-src 'self' https://s3.example; x",
+        f"{csp}: default-src 'self'; connect-src 'self' https://s3.example; x",
     ] + [line for line in headers.splitlines() if line]
-    script = "\n".join(["set -u", "fails=0", 'H="$1"', "S3_PUBLIC_ENDPOINT=https://s3.example", *helpers, secure,
-                        'secure probe "$2"'])
+    script = "\n".join(["set -u", "fails=0", 'H="$1"', 'path="$3"', "S3_PUBLIC_ENDPOINT=https://s3.example", *helpers,
+                        secure, 'secure probe "$2"'])
     with tempfile.TemporaryDirectory() as tmp:
         file = Path(tmp) / "headers"
         file.write_text("".join(f"  {line}\r\n" for line in lines), encoding="utf-8")
-        result = subprocess.run(["sh", "-c", script, "sh", str(file), server], capture_output=True, text=True,
+        result = subprocess.run(["sh", "-c", script, "sh", str(file), server, path], capture_output=True, text=True,
                                 check=True)
     return result.stdout
 
@@ -447,6 +480,23 @@ def _secure(headers: str, server: str) -> str:
 def test_the_check_of_the_server_header_tells_missing_from_present(headers: str, server: str, good: bool) -> None:
     out = _secure(headers, server)
     assert out.count("ok      ") >= 5
+    assert ("FEHLER" not in out) is good, out
+
+
+@pytest.mark.parametrize(
+    ("path", "csp", "extra", "good"),
+    [
+        ("/", "Content-Security-Policy", "", True),
+        ("/auth/realms/earthx/x", "Content-Security-Policy-Report-Only", "", True),
+        ("/", "Content-Security-Policy-Report-Only", "", False),
+        ("/auth/realms/earthx/x", "Content-Security-Policy", "", False),
+        ("/", "Content-Security-Policy", "Content-Security-Policy-Report-Only: default-src 'self'", False),
+    ],
+    ids=["app-enforced", "auth-reports", "app-only-reports", "auth-enforced", "app-both"],
+)
+def test_the_check_wants_the_csp_enforced_but_under_auth(path: str, csp: str, extra: str, good: bool) -> None:
+    """M6-18 F7 = 1: enforced on the pages of the app, only reporting on those of Keycloak until M6-34."""
+    out = _secure("X-Check-Server-Present: no\n" + extra, "", path, csp)
     assert ("FEHLER" not in out) is good, out
 
 

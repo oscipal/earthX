@@ -1,0 +1,10 @@
+{
+  "type": "FeatureCollection",
+  "numberReturned": 1,
+  "features": [
+    {"type": "Feature", "id": 3, "properties": {"name": "See C"}, "geometry": {"type": "Point", "coordinates": [11.7, 48.3]}}
+  ],
+  "links": [
+    {"rel": "self", "href": "https://example.org/ogc/collections/seen/items?limit=2&offset=2", "type": "application/geo+json"}
+  ]
+}

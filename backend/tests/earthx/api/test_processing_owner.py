@@ -39,7 +39,8 @@ LIMITS = {"running": 1, "waiting": 3, "daily_slot_seconds": 3600, "window_slot_s
 
 
 class Accounts:
-    """The one call of `Accounts` the job routes make: the session behind a cookie, ``None`` for any other."""
+    """The two calls of `Accounts` the job routes make: the session behind a cookie, ``None`` for any other, and
+    whether it accepted the terms of use (all do, unless named in ``pending_terms``)."""
 
     def __init__(self) -> None:
         now = datetime.now(UTC)
@@ -50,9 +51,13 @@ class Accounts:
 
         self.sessions = {ALICE: session(ALICE), BOB: session(BOB), OTTO: session(OTTO, "operator"),
                          NEW: session(NEW, verified=False)}
+        self.pending_terms: set[str] = set()
 
     async def session(self, value: str | None) -> Session | None:
         return None if value is None else self.sessions.get(value)
+
+    def terms_accepted(self, session: Session) -> bool:
+        return session.account_id not in self.pending_terms
 
 
 @pytest.fixture
@@ -148,6 +153,39 @@ class TestSession:
         response = await rig.client.post(path, json=envelope())
         assert problem(response, 403)["detail"] == "Confirm your email address to run jobs"
         assert rig.source.calls == [] and one(rig, "SELECT count(*) FROM public.earthx_job") == 0
+
+    @pytest.mark.parametrize("path", [EXECUTION, ESTIMATE, PERMALINKS])
+    async def test_before_the_terms_are_accepted_nothing_is_placed(
+        self, rig: Rig, accounts: Accounts, path: str
+    ) -> None:
+        accounts.pending_terms.add("account-alice")
+        as_(rig, ALICE)
+        response = await rig.client.post(path, json=permalink_body() if path == PERMALINKS else envelope())
+        assert problem(response, 403)["detail"] == "Accept the terms of use first"
+        assert rig.source.calls == [] and one(rig, "SELECT count(*) FROM public.earthx_job") == 0
+        assert one(rig, "SELECT count(*) FROM public.earthx_permalink") == 0
+        as_(rig, BOB)
+        assert (await rig.client.post(ESTIMATE, json=envelope())).status_code == 200
+
+    async def test_an_address_not_confirmed_is_named_before_the_terms(self, rig: Rig, accounts: Accounts) -> None:
+        accounts.pending_terms.add("account-new")
+        as_(rig, NEW)
+        response = await rig.client.post(ESTIMATE, json=envelope())
+        assert problem(response, 403)["detail"] == "Confirm your email address to run jobs"
+
+    async def test_an_upload_of_an_area_waits_for_the_terms(self, accounts: Accounts) -> None:
+        accounts.pending_terms.add("account-alice")
+        app = FastAPI()
+        app.include_router(aoi_router)
+        app.state.earthx_accounts = accounts
+        area = json.dumps({"type": "Polygon", "coordinates": [[[0, 0], [0, 1], [1, 1], [0, 0]]]})
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+            client.headers["cookie"] = f"{SESSION_COOKIE}={ALICE}"
+            refused = await client.post("/aoi/upload", params={"filename": "aoi.geojson"}, content=area)
+            client.headers["cookie"] = f"{SESSION_COOKIE}={BOB}"
+            taken = await client.post("/aoi/upload", params={"filename": "aoi.geojson"}, content=area)
+        assert refused.status_code == 403 and refused.json()["detail"] == "Accept the terms of use first"
+        assert taken.status_code == 200
 
     async def test_an_upload_of_an_area_wants_a_session(self, accounts: Accounts) -> None:
         app = FastAPI()
@@ -264,6 +302,7 @@ class TestLimits:
         refused = await place(rig, ALICE, scaled(3.0))
         body = problem(refused, 429)
         assert body["type"] == "urn:earthx:limit-reached" and "wait" in body["detail"]
+        assert body["limit"] == "waiting" and "until" not in body
         assert "retry-after" not in refused.headers
         assert one(rig, "SELECT count(*) FROM public.earthx_job") == 1
         assert (await place(rig, BOB, scaled(3.0))).status_code == 201
@@ -274,6 +313,7 @@ class TestLimits:
         body = problem(refused, 429)
         tomorrow = (datetime.now(UTC) + timedelta(days=1)).strftime("%Y-%m-%dT00:00:00+00:00")
         assert body["detail"].endswith(f"possible again from {tomorrow}")
+        assert (body["limit"], body["until"]) == ("compute_today", tomorrow)
         assert 0 < int(refused.headers["retry-after"]) <= 86_400
         assert one(rig, "SELECT count(*) FROM public.earthx_recipe") == 1
 
@@ -302,7 +342,9 @@ class TestDownloads:
         finish(rig.db, job_id)
         assert (await rig.client.get(f"{JOBS}/{job_id}/results/result.tif")).status_code == 303
         refused = await rig.client.get(f"{JOBS}/{job_id}/results/result.tif")
-        assert problem(refused, 429)["type"] == "urn:earthx:limit-reached"
+        body = problem(refused, 429)
+        assert body["type"] == "urn:earthx:limit-reached" and body["limit"] == "downloads"
+        assert datetime.fromisoformat(body["until"]) > datetime.now(UTC)
         assert "location" not in refused.headers and int(refused.headers["retry-after"]) > 0
         assert one(rig, "SELECT count(*) FROM public.earthx_egress") == 1
 
@@ -335,7 +377,8 @@ class TestPermalinks:
         as_(rig, ALICE)
         assert (await rig.client.post(PERMALINKS, json=permalink_body())).status_code == 201
         refused = await rig.client.post(PERMALINKS, json=permalink_body())
-        assert problem(refused, 429)["type"] == "urn:earthx:limit-reached"
+        body = problem(refused, 429)
+        assert body["type"] == "urn:earthx:limit-reached" and body["limit"] == "permalinks"
         assert one(rig, "SELECT owner FROM public.earthx_permalink") == "account-alice"
         as_(rig, OTTO)
         assert (await rig.client.post(PERMALINKS, json=permalink_body())).status_code == 201

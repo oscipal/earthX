@@ -2,12 +2,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  ACCOUNT_SHELF_KEY,
+  clearShelf,
+  expireOrders,
   LEGACY_KEY,
   loadShelf,
+  ORDER_KEPT_MS,
   MAX_ORDER_BYTES,
   newId,
   orderCopy,
   readShelf,
+  replaceShelf,
   saveShelf,
   SHELF_KEY,
   type Shelf,
@@ -602,5 +607,76 @@ describe('an id', () => {
     const ids = new Set(Array.from({ length: 50 }, newId));
     expect(ids.size).toBe(50);
     for (const id of ids) expect(id).toMatch(/^[0-9a-f]{32}$/);
+  });
+});
+
+describe('how long the copy of an order is kept (M6-14 E7)', () => {
+  const ended = Date.parse('2026-10-17T12:00:00Z');
+
+  it('drops the copy 30 days after the job expired, and keeps the entry', () => {
+    const shelf = shelfOf([job(JOB, { order: ORDER as never })]);
+    expect(expireOrders(shelf, ended + ORDER_KEPT_MS).changed).toBe(false);
+    const late = expireOrders(shelf, ended + ORDER_KEPT_MS + 1);
+    expect(late.changed).toBe(true);
+    expect(late.shelf.jobs).toEqual([job(JOB, { order: null })]);
+  });
+
+  it('counts from the deletion when the job was deleted before it expired', () => {
+    const deleted = Date.parse('2026-10-11T12:00:00Z');
+    const shelf = shelfOf([job(JOB, { order: ORDER as never, deletedUntil: '2026-10-11T12:00:00Z' })]);
+    expect(expireOrders(shelf, deleted + ORDER_KEPT_MS + 1).shelf.jobs[0].order).toBeNull();
+    expect(expireOrders(shelf, deleted + ORDER_KEPT_MS).changed).toBe(false);
+  });
+
+  it.each([SHELF_KEY, ACCOUNT_SHELF_KEY])('is applied and written back when %s is loaded', (key) => {
+    localStorage.setItem(key, JSON.stringify({ v: 1, jobs: [job(JOB, { order: ORDER as never }), job(OTHER, { order: ORDER as never, expires: '2027-01-01T00:00:00Z' })], batches: [], groups: [] }));
+    const loaded = loadShelf(ended + ORDER_KEPT_MS + 1, key);
+    expect(loaded.shelf.jobs.map((j) => j.order === null)).toEqual([true, false]);
+    const back = JSON.parse(localStorage.getItem(key)!);
+    expect(back.jobs.map((j: ShelfJob) => j.jobID)).toEqual([JOB, OTHER]);
+    expect(back.jobs[0].order ?? null).toBeNull();
+    expect(back.jobs[1].order).not.toBeNull();
+  });
+
+  it('writes nothing back to a value of another version', () => {
+    const foreign = JSON.stringify({ v: 9, jobs: [job(JOB, { order: ORDER as never })] });
+    localStorage.setItem(SHELF_KEY, foreign);
+    loadShelf(ended + ORDER_KEPT_MS + 1);
+    expect(localStorage.getItem(SHELF_KEY)).toBe(foreign);
+  });
+});
+
+describe('the key of the account (M6-18 §2.5)', () => {
+  it('is apart from the list of the browser: saving one leaves the other', () => {
+    saveShelf(shelfOf([job(JOB)]), [], ACCOUNT_SHELF_KEY);
+    expect(localStorage.getItem(SHELF_KEY)).toBeNull();
+    expect(readShelf(ACCOUNT_SHELF_KEY).shelf.jobs.map((j) => j.jobID)).toEqual([JOB]);
+  });
+
+  it('takes no list of M4-13 over', () => {
+    sessionStorage.setItem(LEGACY_KEY, JSON.stringify([{ jobID: JOB, expires: '2026-10-17T12:00:00Z' }]));
+    expect(loadShelf(now, ACCOUNT_SHELF_KEY).shelf.jobs).toEqual([]);
+    expect(sessionStorage.getItem(LEGACY_KEY)).not.toBeNull();
+  });
+
+  it('is replaced as a whole, so that a job the server no longer lists goes', () => {
+    saveShelf(shelfOf([job(JOB), job(OTHER)]), [], ACCOUNT_SHELF_KEY);
+    replaceShelf(shelfOf([job(OTHER)]), ACCOUNT_SHELF_KEY);
+    expect(readShelf(ACCOUNT_SHELF_KEY).shelf.jobs.map((j) => j.jobID)).toEqual([OTHER]);
+  });
+
+  it('is cleared alone', () => {
+    saveShelf(shelfOf([job(JOB)]));
+    saveShelf(shelfOf([job(OTHER)]), [], ACCOUNT_SHELF_KEY);
+    clearShelf();
+    expect(localStorage.getItem(ACCOUNT_SHELF_KEY)).toBeNull();
+    expect(stored().jobs).toHaveLength(1);
+  });
+
+  it('is cleared without a word when the browser refuses', () => {
+    vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => {
+      throw new Error('denied');
+    });
+    expect(() => clearShelf()).not.toThrow();
   });
 });

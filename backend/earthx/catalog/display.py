@@ -113,6 +113,9 @@ class DisplayRules:
     info_per_run: int = 2000
     #: The largest raster file read or copied (A14 F3: 2 GB); a larger one is the note ``too_large``.
     max_raster_bytes: int = 2 * 1024**3
+    #: The pages the imports of feature services may take per host and run (A4b F4: 30 min at 1 s), reckoned from the
+    #: number of features of the probe; what does not fit waits for the next run.
+    service_pages_per_host: int = 1800
     #: Whether map images of a WMS are shown at all (A20, Otto 16.12.2026). Off: no route, search or entry of ``api`` names
     #: a WMS block and the harvest asks no WMS service; tables, code and checks stay. The file says false; a
     #: ``DisplayRules`` made by hand shows them, so that callers that never name the switch behave as before A20.
@@ -191,6 +194,7 @@ _WHOLE = {
     "info_concurrent": (1, 1000),
     "info_per_run": (1, 100_000),
     "max_raster_bytes": (1024 * 1024, 64 * 1024**3),
+    "service_pages_per_host": (1, 100_000),
 }
 #: The other numbers and their range (a share lies above 0 and at most 1).
 _NUMBER = {

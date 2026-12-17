@@ -38,19 +38,23 @@ seen() {
   status=$(header X-Check-Status)
 }
 # secure LABEL [SERVER]: the security headers of the last response; a header of the same name from upstream is replaced,
-# not doubled. Server header: none, but `Caddy` (no version) on a response Caddy writes itself for an error of a route,
+# not doubled. The CSP is enforced, but only reports under /auth/ until M6-34 (M6-18 F7 = 1). Server header: none, but `Caddy` (no version) on a response Caddy writes itself for an error of a route,
 # set before any handler, which only a deferred delete would remove (Caddyfile; F11 = 1). The relay says whether the
 # proxy sent one (X-Check-Server-Present yes/no); without that answer the check fails.
 secure() {
   expect "$1 HSTS" "$(header Strict-Transport-Security)" 'max-age=31536000'
   expect "$1 X-Content-Type-Options" "$(header X-Content-Type-Options)" 'nosniff'
   expect "$1 Referrer-Policy" "$(header Referrer-Policy)" 'strict-origin-when-cross-origin'
-  csp=$(header Content-Security-Policy-Report-Only)
+  case $path in
+    /auth/*) csp_name=Content-Security-Policy-Report-Only other=Content-Security-Policy word=berichtet ;;
+    *) csp_name=Content-Security-Policy other=Content-Security-Policy-Report-Only word=erzwungen ;;
+  esac
+  csp=$(header $csp_name)
   case $csp in
-    "default-src 'self';"*"connect-src 'self'"*"$S3_PUBLIC_ENDPOINT;"*) ok "$1 CSP berichtet" ;;
+    "default-src 'self';"*"connect-src 'self'"*"$S3_PUBLIC_ENDPOINT;"*) ok "$1 CSP $word" ;;
     *) bad "$1 CSP: [$csp]" ;;
   esac
-  expect "$1 keine erzwungene CSP" "$(header Content-Security-Policy)" ''
+  expect "$1 nur eine CSP" "$(header $other)" ''
   if [ -n "${2:-}" ]; then
     expect "$1 Server-Kopf" "$(header X-Check-Server-Present) $(header X-Check-Server)" "yes $2"
   else
@@ -278,9 +282,11 @@ if [ -n "$(header WWW-Authenticate)" ]; then ok '/stac ohne Anmeldung: Aufforder
 secure "/stac ($status)" Caddy
 
 # CSP hosts (M6-12 Z13): every host the source of the frontend names, except those only linked to (csp-no-load-hosts.txt),
-# is in connect-src of the policy served; a host with a tile template ({z}) is in img-src as well.
+# is in connect-src of the policy served; a host with a tile template ({z}) is in img-src as well, unless img-src allows
+# any https host (M6-12 §6.1a). The asset hosts of the datasets with `access.cors: true` are in connect-src too: the page
+# fetches their originals itself (M6-18).
 get / --header "$AUTH"
-csp=$(header Content-Security-Policy-Report-Only)
+csp=$(header Content-Security-Policy)
 directive() { printf '%s' "$csp" | tr ';' '\n' | sed -n "s/^ *$1 //p"; }
 grep -v '^[[:space:]]*#' /check/csp-no-load-hosts.txt >"$WORK/no-load"
 # load_hosts PATTERN: the hosts of the matches in the source, without tests and fixtures and without the linked hosts.
@@ -296,13 +302,32 @@ for h in $(load_hosts 'https?://[A-Za-z0-9.-]+'); do
   n=$((n + 1))
   case " $connect " in *" https://$h "*) ;; *) bad "CSP: $h fehlt in connect-src" ;; esac
 done
-for h in $(load_hosts 'https?://[A-Za-z0-9.-]+[^ ]*\{z\}'); do
-  case " $image " in *" https://$h "*) ;; *) bad "CSP: $h fehlt in img-src" ;; esac
+case " $image " in
+  *" https: "*) ;;
+  *)
+    for h in $(load_hosts 'https?://[A-Za-z0-9.-]+[^ ]*\{z\}'); do
+      case " $image " in *" https://$h "*) ;; *) bad "CSP: $h fehlt in img-src" ;; esac
+    done
+    ;;
+esac
+# cors_hosts: the asset hosts of the datasets with `cors: true` (one-line lists, `asset_hosts: [a, b]`).
+cors_hosts() {
+  for f in /check/catalog/datasets/*.yaml; do
+    grep -qx '  cors: true' "$f" || continue
+    sed -n 's/^  asset_hosts: \[\(.*\)\]$/\1/p' "$f" | tr ',' '\n' | tr -d ' '
+  done | sed '/^$/d' | sort -u
+}
+c=0
+for h in $(cors_hosts); do
+  c=$((c + 1))
+  case " $connect " in *" https://$h "*) ;; *) bad "CSP: Asset-Host $h (cors) fehlt in connect-src" ;; esac
 done
 if [ "$n" -eq 0 ]; then
   bad 'CSP: keine Hosts im Quelltext des Frontends gefunden'
+elif [ "$c" -eq 0 ]; then
+  bad 'CSP: keine Asset-Hosts mit cors im Katalog gefunden'
 elif [ "$fails" = "$before" ]; then
-  ok "CSP: alle $n Hosts des Frontends stehen in connect-src, Kachel-Hosts auch in img-src"
+  ok "CSP: alle $n Hosts des Frontends und $c Asset-Hosts mit cors stehen in connect-src, Kachel-Hosts in img-src"
 fi
 
 # Tiles: cache headers as the tiler set them, no compression of an image.

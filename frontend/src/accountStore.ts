@@ -19,10 +19,18 @@ import {
   type ReturnReason,
 } from './account';
 import { onSessionEnded } from './api';
+import { ACCOUNT_SHELF_KEY, clearShelf } from './jobShelf';
 import { useAppStore } from './store';
 
 // The page leaves for the IdP and comes back; tests replace the way out.
 export const navigation = { to: (href: string) => window.location.assign(href) };
+
+// What the page keeps before it leaves to sign in (`signInDraft.ts`: the order of the processing panel); set from there, so that this
+// store does not import the panel's.
+let beforeSignIn: (() => void) | null = null;
+export function onSignIn(listener: (() => void) | null): void {
+  beforeSignIn = listener;
+}
 
 export interface PanelLine {
   text: string;
@@ -42,6 +50,8 @@ const NO_NEW_PASSKEY = 'No new passkey was saved. Try again; on a phone, finish 
 interface AccountStore {
   state: AccountState;
   profile: AccountProfile | null;
+  // Whether the first answer about the account is in; the list of jobs waits for it (plan §2.5).
+  settled: boolean;
   // A route answered that the session is gone while the page thought it signed in.
   sessionEnded: boolean;
   line: PanelLine | null;
@@ -49,6 +59,9 @@ interface AccountStore {
   deleteError: string | null;
   reauth: string | null;
   askedAt: number;
+  // The question of the terms of use (plan §2.7): sent, and what went wrong.
+  termsBusy: boolean;
+  termsError: string | null;
 
   refresh: () => Promise<void>;
   refreshOnFocus: (now?: number) => void;
@@ -62,6 +75,7 @@ interface AccountStore {
   askDelete: () => void;
   cancelDelete: () => void;
   confirmDelete: () => Promise<void>;
+  acceptTerms: () => Promise<void>;
 }
 
 function openPanel() {
@@ -86,17 +100,20 @@ function lineAfter(reason: ReturnReason, profile: AccountProfile): PanelLine | n
 export const useAccountStore = create<AccountStore>()((set, get) => ({
   state: 'unknown',
   profile: null,
+  settled: false,
   sessionEnded: false,
   line: null,
   deleteStep: 'closed',
   deleteError: null,
   reauth: null,
   askedAt: 0,
+  termsBusy: false,
+  termsError: null,
 
   refresh: async () => {
     set({ askedAt: Date.now() });
     const { state, profile } = await readAccount();
-    set({ state, profile, ...(state === 'signedIn' ? { sessionEnded: false } : {}) });
+    set({ state, profile, settled: true, ...(state === 'signedIn' ? { sessionEnded: false } : {}) });
   },
 
   refreshOnFocus: (now = Date.now()) => {
@@ -116,7 +133,10 @@ export const useAccountStore = create<AccountStore>()((set, get) => ({
     else set({ line: lineAfter(reason, profile) });
   },
 
-  signIn: () => navigation.to(signInHref(returnTo(window.location))),
+  signIn: () => {
+    beforeSignIn?.();
+    navigation.to(signInHref(returnTo(window.location)));
+  },
 
   signOut: async () => {
     let res: Response;
@@ -130,6 +150,8 @@ export const useAccountStore = create<AccountStore>()((set, get) => ({
       set({ line: { text: 'Signing out did not work. Try again.', error: true } });
       return;
     }
+    // What this browser kept for the account goes with it (M6-14 E7, plan §2.5); the next sign-in fetches the list again.
+    clearShelf(ACCOUNT_SHELF_KEY);
     set({ state: 'signedOut', profile: null, line: null, sessionEnded: false });
   },
 
@@ -161,6 +183,7 @@ export const useAccountStore = create<AccountStore>()((set, get) => ({
       return;
     }
     if (res.status === 204 || res.ok) {
+      clearShelf(ACCOUNT_SHELF_KEY);
       set({ state: 'signedOut', profile: null, deleteStep: 'closed', line: { text: 'Account deleted.', error: false } });
       return;
     }
@@ -179,6 +202,35 @@ export const useAccountStore = create<AccountStore>()((set, get) => ({
       return;
     }
     set({ deleteStep: 'ask', deleteError: 'The account could not be deleted. Try again.' });
+  },
+
+  acceptTerms: async () => {
+    const version = get().profile?.terms?.version;
+    if (!version) return;
+    set({ termsBusy: true, termsError: null });
+    let res: Response | null = null;
+    try {
+      res = await fetch('/account/terms', { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ version }) });
+    } catch {
+      /* no answer: said below */
+    }
+    if (res && (res.status === 204 || res.ok || res.status === 404)) {
+      // `404`: no terms are asked for any more. Either way the account says afresh what holds.
+      await get().refresh();
+      set({ termsBusy: false });
+      return;
+    }
+    if (res?.status === 409) {
+      await get().refresh();
+      set({ termsBusy: false, termsError: 'The terms have changed since this page asked. Read them again.' });
+      return;
+    }
+    if (res?.status === 401) {
+      set({ termsBusy: false });
+      get().sessionLost();
+      return;
+    }
+    set({ termsBusy: false, termsError: 'Your answer did not arrive. Try again.' });
   },
 }));
 

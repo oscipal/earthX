@@ -13,14 +13,56 @@ _SHAPE = """
 """
 
 
+def _down(conn: psycopg.Connection, name: str) -> None:
+    conn.execute((MIGRATIONS_DIR / "down" / name).read_text(encoding="utf-8"))
+
+
 def test_the_migration_goes_back_and_forth(conn: psycopg.Connection) -> None:
     shape = conn.execute(_SHAPE).fetchone()
-    conn.execute((MIGRATIONS_DIR / "down" / "051_identity.sql").read_text(encoding="utf-8"))
+    _down(conn, "056_account_terms.sql")
+    _down(conn, "051_identity.sql")
     assert conn.execute("SELECT to_regnamespace('identity')").fetchone() == (None,)
     assert conn.execute("SELECT 1 FROM public.earthx_migrations WHERE version = '051'").fetchone() is None
     assert conn.execute("SELECT rolcanlogin FROM pg_roles WHERE rolname = 'earthx_identity'").fetchone() == (False,)
-    assert apply_migrations(conn) == ("051",)
+    assert apply_migrations(conn) == ("051", "056")
     assert conn.execute(_SHAPE).fetchone() == shape
+
+
+_ACCOUNT = (
+    "INSERT INTO identity.account (account_id, issuer, subject, role, email_verified)"
+    " VALUES ('AAAAAAAAAAAAAAAAAAAAAA', 'https://platform.example.invalid/auth/realms/earthx', 's', 'user', true)"
+)
+
+
+def test_the_consent_to_the_terms_goes_back_and_forth(conn: psycopg.Connection) -> None:
+    """Migration 056 (M6-18 PR 2): the way back drops the consents and their audit rows, the rest stays."""
+    conn.execute(_ACCOUNT)
+    conn.execute("UPDATE identity.account SET terms_version = '2027-01', terms_accepted_at = now()")
+    conn.execute("INSERT INTO identity.audit (account_id, event) VALUES ('AAAAAAAAAAAAAAAAAAAAAA', 'terms_accepted')")
+    conn.execute("INSERT INTO identity.audit (account_id, event) VALUES ('AAAAAAAAAAAAAAAAAAAAAA', 'login')")
+    _down(conn, "056_account_terms.sql")
+    assert conn.execute("SELECT event FROM identity.audit").fetchall() == [("login",)]
+    assert conn.execute("SELECT count(*) FROM identity.account").fetchone() == (1,)
+    with pytest.raises(psycopg.errors.CheckViolation):
+        with conn.transaction():
+            conn.execute("INSERT INTO identity.audit (account_id, event) VALUES ('AAAAAAAAAAAAAAAAAAAAAA', 'terms_accepted')")
+    assert apply_migrations(conn) == ("056",)
+    assert conn.execute("SELECT terms_version, terms_accepted_at FROM identity.account").fetchone() == (None, None)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "terms_version = '2027-01'",
+        "terms_accepted_at = now()",
+        "terms_version = '2027 01', terms_accepted_at = now()",
+        "terms_version = '', terms_accepted_at = now()",
+    ],
+)
+def test_a_consent_is_a_version_and_its_moment_together(conn: psycopg.Connection, change: str) -> None:
+    conn.execute(_ACCOUNT)
+    with pytest.raises(psycopg.errors.CheckViolation):
+        conn.execute(f"UPDATE identity.account SET {change}")
 
 
 def test_the_role_reaches_its_schema_and_nothing_else(conn: psycopg.Connection) -> None:

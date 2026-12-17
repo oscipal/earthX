@@ -28,13 +28,18 @@ import { checkPercent, NO_RANGE_AT_PERCENT, rescaleAtPercent, type Percent } fro
 import { crsBlockReason, type CrsEntry } from './crsUnit';
 import { resultsGroupByOfOption, type DatasetOption } from './datasets';
 import { indexPresetsOf } from './indexPresets';
+import type { AccountState } from './account';
+import { useAccountStore } from './accountStore';
+import { limitText } from './accountUsage';
 import {
+  ACCOUNT_SHELF_KEY,
   loadShelf,
   MAX_NAME_LENGTH,
   MAX_TITLE_LENGTH,
   newId,
   orderCopy,
   readShelf,
+  replaceShelf,
   saveShelf,
   SHELF_KEY,
   type ShelfBatch,
@@ -70,6 +75,7 @@ import {
   fetchProcess,
   fetchResults,
   fetchResultTileJson,
+  listJobs,
   placeJob,
   restoreJob,
   type AoiProvenance,
@@ -195,7 +201,7 @@ import { selectionItemsFrom, shownImageOf, ticksOfOpen, useAppStore, viewImagesO
 import { bandLookOf } from './viewBand';
 import { buildGroups } from './grouping';
 import { stackLikeView } from './mosaic';
-import { fieldNumber } from './numberFormat';
+import { fieldNumber, formatMoment } from './numberFormat';
 import type { Collection, EarthxMask, StacItem, TimeStepGroup } from './types';
 
 // Where a panel opens from: the "Area" it starts with, and the scenes the
@@ -418,6 +424,9 @@ interface ProcessingState {
   groups: ShelfGroup[];
   // Whether the browser keeps the jobs, and all of them (UI-01 §6.4).
   shelf: ShelfState;
+  // Where the list comes from (M6-18 PR 2, plan §2.5): this browser without accounts, the server for the signed-in
+  // account, nowhere while signed out.
+  jobSource: JobSource;
 
   openProcessing: (entry?: ProcessingEntry) => void;
   processLayer: (layerId: string) => Promise<void>;
@@ -510,6 +519,10 @@ interface ProcessingState {
   restoreTarget: (target: ManagerTarget) => Promise<void>;
   // Takes the jobs kept in this browser up again, and follows those that have not expired.
   resumeJobs: () => void;
+  // The list for the state of the account, once it is known: the browser's, the account's, or none.
+  setJobSource: (account: AccountState) => void;
+  // The jobs the server lists for the account, with what this browser keeps of them.
+  refreshAccountJobs: () => Promise<void>;
   // Follows a job that is not followed yet (one from another tab, an archived one) because its row is shown.
   followJob: (jobID: string) => void;
 }
@@ -956,8 +969,17 @@ export function setTrackerOptions(options: TrackerOptions): void {
   trackerOptions = options;
 }
 
+export type JobSource = 'browser' | 'account' | 'none';
+
 // Whether the shelf of this page may not be written: its stored value is of a version this build does not know.
 let shelfLocked = false;
+// The key the list is kept under: the browser's list, or the account's (plan §2.5).
+let shelfKey = SHELF_KEY;
+// Whether a source was set since the page started; until then the list is the browser's, as without accounts.
+let sourceSet = false;
+// When the server was last asked for the list of the account; a focus asks again after `LIST_GAP_MS`.
+let listedAt = 0;
+const LIST_GAP_MS = 30_000;
 // A copy of an order went to make room, and the shelf goes on saying so for this page.
 let copiesDropped = false;
 let storageListening = false;
@@ -987,10 +1009,24 @@ export function resetJobs(): void {
   trackers.clear();
   shelfLocked = false;
   copiesDropped = false;
+  shelfKey = SHELF_KEY;
+  sourceSet = false;
+  listedAt = 0;
   cancellingBatches.clear();
   retryingBatches.clear();
-  useProcessingStore.setState({ jobs: [], batches: [], groups: [], shelf: 'ok', detailJobID: null });
+  useProcessingStore.setState({ jobs: [], batches: [], groups: [], shelf: 'ok', detailJobID: null, jobSource: 'browser' });
 }
+
+// The list of the account again when the window or the panel "Jobs" comes back, at most every `LIST_GAP_MS`.
+export function refreshAccountJobsSoon(now = Date.now()): void {
+  const store = useProcessingStore.getState();
+  if (store.jobSource !== 'account' || now - listedAt < LIST_GAP_MS) return;
+  void store.refreshAccountJobs();
+}
+
+// The title of a job the server lists and this browser kept nothing of (placed in another browser).
+export const listedTitle = (status: Pick<StatusInfo, 'created'>): string =>
+  status.created ? `Job of ${formatMoment(status.created)}` : 'Job';
 
 // A job still stands for the order it was placed for: it runs, or its results are there. Another one may be
 // placed once it failed, was cancelled or has expired — the way to "Start the job again".
@@ -1049,6 +1085,13 @@ function refusalOf(error: unknown, key: string, steps: readonly DraftStep[]): Re
   if (error instanceof HttpError) {
     if (error.status === 410 && error.detail !== undefined) {
       return { key, message: RETIRED_TEXT, step: null, status: 410, kind: 'retired', reason: error.detail };
+    }
+    if (error.status === 429 && error.limit) {
+      const account = useAccountStore.getState();
+      // The counts are old now: the panel "Account" and the line of the panel show them afresh.
+      void account.refresh();
+      const message = limitText(error.limit, error.until ?? null, account.profile?.usage ?? null, error.detail ?? error.message);
+      return { key, message, step: null, status: 429 };
     }
     const text = error.detail ?? error.message;
     const hint = error.status === 503 && !/try again/iu.test(text) ? ' Try again in a moment.' : '';
@@ -1304,13 +1347,15 @@ export const useProcessingStore = create<ProcessingState>((set, get) => {
 
   // Keeps the jobs in the browser (UI-01 §6.4). Where the browser is full the oldest copies of orders go,
   // here as well as there, and the shelf says so; it does not say it less once it has.
-  const persist = (removedGroups: string[] = []) => {
+  const persist = (removedGroups: string[] = [], replace = false) => {
+    // Signed out, nothing of an account is written, and the list of before stays as it is.
+    if (get().jobSource === 'none') return;
     if (shelfLocked) {
       set({ shelf: 'memory' });
       return;
     }
     const { jobs, batches, groups } = get();
-    const saved = saveShelf({ jobs, batches, groups }, removedGroups);
+    const saved = replace ? replaceShelf({ jobs, batches, groups }, shelfKey) : saveShelf({ jobs, batches, groups }, removedGroups, shelfKey);
     const dropped = new Set(saved.dropped);
     if (dropped.size > 0) copiesDropped = true;
     set((s) => ({
@@ -1594,10 +1639,19 @@ export const useProcessingStore = create<ProcessingState>((set, get) => {
     }
   };
 
+  const listenToOtherTabs = () => {
+    if (storageListening || typeof window === 'undefined') return;
+    storageListening = true;
+    window.addEventListener('storage', (event) => {
+      // A value removed by another tab (the browser's data cleared) is not news: this tab still holds its jobs.
+      if (event.key === shelfKey && event.newValue !== null && get().jobSource !== 'none') takeShelf();
+    });
+  };
+
   // The shelf as another tab last wrote it (`storage` event): its entries are this tab's too. A job this tab
   // does not know is not followed until `followJob`.
   const takeShelf = () => {
-    const { shelf, state } = readShelf();
+    const { shelf, state } = readShelf(shelfKey);
     // A shelf that cannot be read, or reads as empty, says nothing about the groups; the jobs of this tab
     // stay what they are.
     if (state === 'memory') return;
@@ -1631,6 +1685,7 @@ export const useProcessingStore = create<ProcessingState>((set, get) => {
     batches: [],
     groups: [],
     shelf: 'ok',
+    jobSource: 'browser',
 
     // Opened from the selection (`ViewBar`), a layer or the full-resolution view.
     // Every entry sets the area: "Whole scene" unless the entry says otherwise
@@ -2478,13 +2533,73 @@ export const useProcessingStore = create<ProcessingState>((set, get) => {
       }));
       // An archived job is not followed until its row is shown (`followJob`).
       for (const entry of entries) if (entry.phase === 'active' && !entry.archived) follow(entry.jobID);
-      if (!storageListening && typeof window !== 'undefined') {
-        storageListening = true;
-        window.addEventListener('storage', (event) => {
-          // A value removed by another tab (the browser's data cleared) is not news: this tab still holds its jobs.
-          if (event.key === SHELF_KEY && event.newValue !== null) takeShelf();
-        });
+      listenToOtherTabs();
+    },
+    setJobSource: (account) => {
+      const source: JobSource = account === 'signedIn' ? 'account' : account === 'signedOut' ? 'none' : 'browser';
+      if (sourceSet && source === get().jobSource) {
+        if (source === 'account') void get().refreshAccountJobs();
+        return;
       }
+      sourceSet = true;
+      for (const stop of trackers.values()) stop();
+      trackers.clear();
+      shelfLocked = false;
+      copiesDropped = false;
+      shelfKey = source === 'account' ? ACCOUNT_SHELF_KEY : SHELF_KEY;
+      set({ jobSource: source, jobs: [], batches: [], groups: [], shelf: 'ok', detailJobID: null });
+      if (source === 'browser') get().resumeJobs();
+      else if (source === 'account') void get().refreshAccountJobs();
+    },
+    refreshAccountJobs: async () => {
+      if (get().jobSource !== 'account') return;
+      listedAt = Date.now();
+      let listed: StatusInfo[] | null;
+      try {
+        listed = await listJobs();
+      } catch {
+        // No list now: what this browser kept for the account stands until the next try.
+        listed = null;
+      }
+      if (get().jobSource !== 'account') return;
+      const now = Date.now();
+      const kept = loadShelf(now, ACCOUNT_SHELF_KEY);
+      shelfLocked = kept.locked;
+      const held = new Map(get().jobs.map((j) => [j.jobID, j]));
+      const stored = new Map(kept.shelf.jobs.map((j) => [j.jobID, j]));
+      const entryOf = (job: ShelfJob, status: StatusInfo | null) => held.get(job.jobID) ?? jobEntry(job, status, now);
+      let jobs: JobEntry[];
+      if (listed === null) {
+        jobs = [...get().jobs, ...kept.shelf.jobs.filter((j) => !held.has(j.jobID)).map((j) => jobEntry(j, null, now))];
+      } else {
+        const ids = new Set(listed.map((status) => status.jobID));
+        const fromServer = listed.map((status) => {
+          const title = listedTitle(status);
+          const blank: ShelfJob = {
+            jobID: status.jobID, expires: status.expires, title, titleDefault: title, createdAt: status.created ?? new Date(now).toISOString(),
+            archived: false, groupId: null, batchId: null, part: null, range: null, bandRanges: {}, shownBand: null, dates: null,
+            order: null, deletedUntil: null, serverDeleted: false, lost: false, superseded: false,
+          };
+          return entryOf(stored.get(status.jobID) ?? blank, status);
+        });
+        // A row the server no longer lists stays while it can be restored, or while its result lies on the map.
+        const layered = new Set(useAppStore.getState().layers.flatMap((l) => (l.result ? [l.result.jobID] : [])));
+        const others = [...held.values(), ...kept.shelf.jobs.filter((j) => !held.has(j.jobID))]
+          .filter((j) => !ids.has(j.jobID))
+          .map((j) => entryOf(j, null))
+          .filter((j) => canRestore(j, now) || layered.has(j.jobID));
+        jobs = [...fromServer, ...others].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+      }
+      const batchIds = new Set(jobs.flatMap((j) => (j.batchId ? [j.batchId] : [])));
+      set((s) => ({
+        jobs,
+        batches: withOthers(s.batches, kept.shelf.batches).filter((b) => batchIds.has(b.id)),
+        groups: withOthers(s.groups, kept.shelf.groups),
+        shelf: kept.state,
+      }));
+      if (listed !== null) persist([], true);
+      for (const entry of jobs) if (!held.has(entry.jobID) && entry.phase === 'active' && !entry.archived) follow(entry.jobID);
+      listenToOtherTabs();
     },
     followJob: (jobID) => {
       const job = get().jobs.find((j) => j.jobID === jobID);

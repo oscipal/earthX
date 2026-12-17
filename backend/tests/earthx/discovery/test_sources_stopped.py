@@ -579,8 +579,8 @@ def test_the_head_of_a_vector_file_is_a_note_for_an_error_and_the_stop_comes_thr
         async def fetch(url: str, **_: object) -> Answer:
             raise error()
 
-        return asyncio.run(head_vectors(blocks, PROFILES["vector-file"], fetch, deadline=float("inf"), clock=_Time(),
-                                        crawl_delay=lambda host: 0.0, max_crawl_delay=1.0, parallel=2))
+        return asyncio.run(head_vectors(blocks, {"vector-file": PROFILES["vector-file"]}, fetch, deadline=float("inf"),
+                                        clock=_Time(), crawl_delay=lambda host: 0.0, max_crawl_delay=1.0, parallel=2))
 
     assert {note.reason for note in heads(BROKEN).values()} == {"probe_error"}
     with pytest.raises(SourcesStopped):
