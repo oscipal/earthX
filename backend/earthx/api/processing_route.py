@@ -118,7 +118,7 @@ from earthx.api.intake import (
 from earthx.api.item_source import ItemSource, fetch_item_or_refuse
 from earthx.api.job_events import TERMINAL, JobEvents, Subscription, TooManyFollowers
 from earthx.api.result_zip import FileFacts, Layout, Member, RangeNotSatisfiable, byte_range, reported_files
-from earthx.api.viewer import SESSION_CHALLENGE, SignInFirst, Viewer, viewer
+from earthx.api.viewer import SESSION_CHALLENGE, TERMS_FIRST, SignInFirst, Viewer, viewer
 from earthx.catalog.registry import (
     AcquisitionYearMissing,
     AcquisitionYears,
@@ -421,9 +421,16 @@ async def _count_download(api: JobApi, owner: str | None, size: int) -> None:
 
 
 def _may_run(who: Viewer | None) -> None:
-    """Under the stage ``accounts`` only an account with a confirmed address places or estimates an order."""
+    """Under the stage ``accounts`` only an account with a confirmed address places or estimates an order, and only
+    once it accepted the terms of use asked for now (M6-18 PR 2, T4)."""
     if who is not None and not who.email_verified:
         raise Problem(403, "Confirm your email address to run jobs")
+    _accepted_terms(who)
+
+
+def _accepted_terms(who: Viewer | None) -> None:
+    if who is not None and not who.terms_accepted:
+        raise Problem(403, TERMS_FIRST)
 
 
 # --- answers -----------------------------------------------------------------
@@ -1733,6 +1740,7 @@ def _permalink_body(raw: bytes, operators: OperatorRegistry, registry: DatasetRe
 
 @router.post("/permalinks", summary="Keep an order and a view under a link", status_code=201, responses=_PROBLEMS)
 async def create_permalink(request: Request, api: Api, who: Who) -> Response:
+    _accepted_terms(who)
     body = _permalink_body(await _read_body(request), api.operators, api.registry)
     dataset = body.pop("dataset")
     try:

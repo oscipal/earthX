@@ -30,6 +30,8 @@ _SUBJECT = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]
 _PUBLIC_URL = re.compile(r"https://[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+")
 _HOST = re.compile(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+")
 _ADDRESS = re.compile(r"[A-Za-z0-9._%+-]{1,64}@[a-z0-9.-]{1,253}")
+# A version of the terms of use, such as 2027-01 (migration 055 holds the same form).
+_TERMS_VERSION = re.compile(r"[A-Za-z0-9._-]{1,32}")
 
 
 class ConfigError(ValueError):
@@ -61,6 +63,8 @@ class IdentityConfig:
     service_secret: str = field(default="", repr=False)
     db_passfile: str = ""
     smtp: SmtpConfig | None = None
+    #: The version of the terms of use every account must accept before it runs jobs; empty: nobody is asked (T4).
+    terms_version: str = ""
 
     @property
     def enabled(self) -> bool:
@@ -101,7 +105,15 @@ def from_environ(environ: Mapping[str, str] | None = None) -> IdentityConfig:
         service_secret=_secret(values, "EARTHX_IDP_SERVICE_SECRET_FILE"),
         db_passfile=_required(values, "EARTHX_IDENTITY_PGPASSFILE"),
         smtp=_smtp(values),
+        terms_version=_terms_version(values),
     )
+
+
+def _terms_version(values: Mapping[str, str]) -> str:
+    value = values.get("EARTHX_TERMS_VERSION", "").strip()
+    if value and not _TERMS_VERSION.fullmatch(value):
+        raise ConfigError("EARTHX_TERMS_VERSION: want 1 to 32 letters, digits, dots, hyphens or underscores")
+    return value
 
 
 def _required(values: Mapping[str, str], name: str) -> str:

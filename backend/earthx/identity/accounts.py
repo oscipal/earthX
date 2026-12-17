@@ -46,6 +46,14 @@ RETRY_ERROR = ("temporarily_unavailable", "authentication_expired")
 JobsStep = Callable[[str], Awaitable[None]]
 
 
+class TermsRefused(Exception):
+    """A consent that is not taken: ``asked`` is false when no terms are asked for, true when the version is another."""
+
+    def __init__(self, *, asked: bool) -> None:
+        super().__init__("another version" if asked else "no terms to accept")
+        self.asked = asked
+
+
 class LoginRefused(Exception):
     """The login does not end in a session. ``reason`` is a fixed word for the error page and the log."""
 
@@ -247,6 +255,29 @@ class Accounts:
                 # The session of the IdP runs out after 30 min without use anyway (adr/0043 §7.1).
                 LOGGER.warning("the session in the IdP was not ended", extra={"status": error.status})
 
+    # --- Terms of use (T4) ----------------------------------------------------------------------------------------------
+
+    def terms_accepted(self, session: Session) -> bool:
+        """Whether the account may act: no version is asked for, or it accepted the one asked for now."""
+        return not self.config.terms_version or session.terms_version == self.config.terms_version
+
+    async def accept_terms(self, session: Session, version: str) -> None:
+        """Notes the consent to ``version``, which must be the version asked for now (:class:`TermsRefused`)."""
+        if not self.config.terms_version:
+            raise TermsRefused(asked=False)
+        if not _same(version, self.config.terms_version):
+            raise TermsRefused(asked=True)
+        async with self.pool.connection() as conn, conn.transaction():
+            if not await store.accept_terms(conn, session.account_id, version):
+                raise LoginRefused("account gone")
+            await store.audit(conn, session.account_id, "terms_accepted")
+        self.cache.forget_account(session.account_id)
+
+    def _terms(self, account: store.Account) -> dict[str, Any] | None:
+        if not self.config.terms_version:
+            return None
+        return {"version": self.config.terms_version, "accepted": account.terms_version == self.config.terms_version}
+
     # --- Account page, export -----------------------------------------------------------------------------------------
 
     async def profile(self, session: Session) -> dict[str, Any]:
@@ -257,7 +288,7 @@ class Accounts:
         user = await self.admin.user(account.subject)
         passkeys = await self.admin.passkeys(account.subject)
         login = "/account/login?return_to=/account&action="
-        return {
+        document: dict[str, Any] = {
             "role": session.role,
             "email": user.email if user else None,
             "email_verified": user.email_verified if user else account.email_verified,
@@ -276,6 +307,10 @@ class Accounts:
                 "delete_account": "/account/login?return_to=/account&fresh=1",
             },
         }
+        terms = self._terms(account)
+        if terms is not None:
+            document["terms"] = terms
+        return document
 
     async def export(self, session: Session) -> dict[str, Any]:
         async with self.pool.connection() as conn, conn.transaction():
@@ -286,7 +321,7 @@ class Accounts:
             events = await store.audit_rows(conn, account.account_id)
         user = await self.admin.user(account.subject)
         passkeys = await self.admin.passkeys(account.subject)
-        return {
+        document: dict[str, Any] = {
             "account": {
                 "id": account.account_id,
                 "role": account.role,
@@ -298,6 +333,9 @@ class Accounts:
             "passkeys": [{"name": key.label, "created": _iso(key.created_at)} for key in passkeys],
             "audit": [{"at": _iso(at), "event": event} for at, event in events],
         }
+        if account.terms_version is not None:
+            document["terms"] = {"version": account.terms_version, "accepted": _iso(account.terms_accepted_at)}
+        return document
 
     # --- Deletion -----------------------------------------------------------------------------------------------------
 

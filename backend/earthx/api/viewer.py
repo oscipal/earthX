@@ -15,9 +15,11 @@ from fastapi import Request
 from earthx.identity.oidc import OPERATOR_ROLE
 from earthx.identity.sessions import SESSION_COOKIE
 
-__all__ = ["SESSION_CHALLENGE", "SignInFirst", "Viewer", "viewer"]
+__all__ = ["SESSION_CHALLENGE", "TERMS_FIRST", "SignInFirst", "Viewer", "viewer"]
 
 SESSION_CHALLENGE = {"WWW-Authenticate": "Session"}
+#: The ``403`` of a run, an estimate, a permalink or an upload before the consent to the terms of use (T4).
+TERMS_FIRST = "Accept the terms of use first"
 
 
 class SignInFirst(Exception):
@@ -29,6 +31,8 @@ class Viewer:
     account_id: str
     operator: bool
     email_verified: bool
+    #: Whether the account accepted the terms of use asked for now, or none are asked for (M6-18 PR 2, T4).
+    terms_accepted: bool = True
 
     @property
     def counted(self) -> bool:
@@ -49,4 +53,6 @@ async def viewer(request: Request) -> Viewer | None:
     session = await accounts.session(request.cookies.get(SESSION_COOKIE))
     if session is None:
         raise SignInFirst
-    return Viewer(session.account_id, session.role == OPERATOR_ROLE, session.email_verified)
+    return Viewer(
+        session.account_id, session.role == OPERATOR_ROLE, session.email_verified, accounts.terms_accepted(session)
+    )
