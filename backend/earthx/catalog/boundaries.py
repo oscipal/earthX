@@ -62,8 +62,9 @@ _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 #: As the check of migration 053: https, a host, no user part.
 _URL = re.compile(r"^https://[^/?#\s@]+([/?#]|$)")
 _MEMBER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}\.gpkg$")
-_ARS_RAW = re.compile(r"^(\d{2}|\d{3}|\d{5}|\d{9}|\d{12})$")
-_BFS_RAW = re.compile(r"^0*(\d{1,4})(\.0+)?$")
+_ARS_RAW = re.compile(r"^([0-9]{2}|[0-9]{3}|[0-9]{5}|[0-9]{9}|[0-9]{12})$")
+_BFS_RAW = re.compile(r"^0*([0-9]{1,4})(\.0+)?$")
+_STAND = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
 _SOURCE_KEYS = frozenset({"country", "name", "licence", "attribution", "levels", "stands"})
 _LEVEL_KEYS = frozenset({"layer", "key_field", "name_field", "where", "area_km2"})
 _LEVEL_REQUIRED = _LEVEL_KEYS - {"where"}
@@ -100,7 +101,7 @@ class BoundaryLevel:
 
 @dataclass(frozen=True, slots=True)
 class BoundaryStand:
-    """One stand: the reference date, the file and its SHA-256 (``None`` until the first run reports it, F-question)."""
+    """One stand: the reference date, the file and its SHA-256 (``None`` until the first run reports it, question F13)."""
 
     stand: str
     url: str
@@ -110,6 +111,9 @@ class BoundaryStand:
 
 @dataclass(frozen=True, slots=True)
 class BoundarySource:
+    """One source of ``boundaries.yaml``: one product of one country under one licence, its levels (one set each) and
+    its stands (one file each, from which every level is cut)."""
+
     source_id: str
     country: str
     name: str
@@ -146,7 +150,7 @@ def _level(where: str, name: object, value: object, country: str) -> BoundaryLev
         raise _fail(where, f"a level of {country}: {', '.join(sorted(LEVELS[country]))}")
     if not isinstance(value, dict) or not set(value) <= _LEVEL_KEYS or not _LEVEL_REQUIRED <= set(value):
         raise _fail(f"{where}.{name}", f"the keys {', '.join(sorted(_LEVEL_REQUIRED))} and optionally 'where'")
-    where_eq = value.get("where") or {}
+    where_eq = value.get("where", {})
     if not isinstance(where_eq, dict):
         raise _fail(f"{where}.{name}.where", "a mapping of field to value")
     for field, wanted in where_eq.items():
@@ -170,11 +174,11 @@ def _stand(where: str, stand: object, value: object) -> BoundaryStand:
     if isinstance(stand, datetime.date):
         stand = stand.isoformat()
     try:
-        datetime.date.fromisoformat(str(stand))
+        if not isinstance(stand, str) or not _STAND.match(stand):
+            raise ValueError(stand)
+        datetime.date.fromisoformat(stand)
     except ValueError:
         raise _fail(where, "stands are named by their reference date, YYYY-MM-DD") from None
-    if not isinstance(stand, str) or len(stand) != 10:
-        raise _fail(where, "stands are named by their reference date, YYYY-MM-DD")
     here = f"{where}.{stand}"
     if not isinstance(value, dict) or not set(value) <= _STAND_KEYS or "url" not in value:
         raise _fail(here, "the keys url, sha256 and member")
@@ -199,7 +203,7 @@ def _source(source_id: object, value: object, terms: Mapping[str, LicenceTerm]) 
     if not isinstance(value, dict) or set(value) != _SOURCE_KEYS:
         raise _fail(source_id, f"the keys {', '.join(sorted(_SOURCE_KEYS))}")
     country = value["country"]
-    if country not in LEVELS or source_id[:2] != str(country).lower():
+    if not isinstance(country, str) or country not in LEVELS or source_id[:2] != str(country).lower():
         raise _fail(f"{source_id}.country", f"one of {', '.join(sorted(LEVELS))}, the start of the source id")
     licence = value["licence"]
     term = terms.get(licence) if isinstance(licence, str) else None
