@@ -1761,9 +1761,12 @@ textarea:autofill {
   min-height: 0;
   list-style: none;
   margin: 0;
+  /* No padding at the top: a sticky head would stop that far below the edge, with rows passing above it. */
   padding: 0 var(--space-1-5) var(--space-1-5);
-  /* A page of lines that never scrolls (UI-13 point 8, Otto 09.12.2026): the page holds as many as fit. */
-  overflow: hidden;
+  overflow-y: auto;
+  overflow-x: hidden;
+  /* A row focused by keyboard scrolls into view below the pinned group head, not under it. */
+  scroll-padding-top: var(--group-head-h);
 }
 .result-row {
   display: flex;
@@ -2351,11 +2354,18 @@ textarea:autofill {
 .results-list > .result-group:first-child {
   margin-top: var(--space-1-5);
 }
+/* The head of the group in view stays at the top of the list until the next group's head pushes it out (NM4-09): it
+   sticks inside its own group. Opaque, as rows scroll under it: the panel colour over the map's, which is what the
+   translucent panel looks like in front of. */
 .result-group-row {
+  position: sticky;
+  top: 0;
+  z-index: 1;
   display: flex;
   align-items: center;
   box-sizing: border-box;
   min-height: var(--group-head-h);
+  background: linear-gradient(var(--panel-bg), var(--panel-bg)), var(--map-bg);
 }
 .rg-select {
   flex: none;
@@ -2383,13 +2393,6 @@ textarea:autofill {
 }
 .results-list-head .results-list-eyebrow {
   padding: 0 0 var(--space-1);
-}
-/* "Scenes by time step" and the pages at its right, as "WMS" (UI-13 point 8). */
-.scene-pages-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
 }
 .selection-row {
   display: flex;
