@@ -16,8 +16,9 @@ address goes on to the functions unchanged and never to a log line: a line about
 attempt that caused it and how many hosts this process saw on the address.
 
 It also keeps the gateway's guard against the pattern of a scan (M6-30 §2.8, :class:`~earthx.gateway.GuardCoordinator`)
-with the functions of migration 053: the failed connections under the fixed keys of :data:`~earthx.gateway.GUARD_KEYS`,
-and per run of the harvest the addresses it reached.
+with the functions of migrations 053 and 054: windows and turns under the fixed keys of
+:data:`~earthx.gateway.GUARD_KEYS` and of networks (``net:…``, never in a log line either), and per run of the harvest
+the addresses it reached or that rest for it.
 """
 
 from __future__ import annotations
@@ -34,10 +35,19 @@ from typing import Any
 
 import psycopg
 
-from earthx.gateway import ADDRESS_KEY_PREFIX, GUARD_KEYS, Admission, check_address_key, normalize_host
+from earthx.gateway import (
+    ADDRESS_KEY_PREFIX,
+    GUARD_KEYS,
+    NET_KEY_PREFIX,
+    Admission,
+    check_address_key,
+    check_net_key,
+    normalize_host,
+)
 from earthx.gateway.policy import MAX_INTERVAL_S
 
 __all__ = [
+    "run_pauses",
     "BREAKER_THRESHOLD",
     "HEARTBEAT_S",
     "LEASE_TERM_S",
@@ -71,10 +81,20 @@ _ACQUIRE = "SELECT public.earthx_source_acquire(%s, %s, %s, %s)"
 _RENEW = "SELECT public.earthx_source_renew(%s, %s, %s, %s)"
 _RELEASE = "SELECT public.earthx_source_release(%s, %s, %s)"
 _COUNT = "SELECT counted, opened FROM public.earthx_source_count(%s, %s, %s, %s, %s)"
-_ADMIT = "SELECT admitted, wait_s, closed FROM public.earthx_source_admit(%s, %s, %s, %s)"
+_ADMIT = "SELECT state, wait_s FROM public.earthx_source_admit(%s, %s, %s, %s)"
+_MARK = "SELECT public.earthx_source_mark(%s, %s, %s)"
+_RUN_PAUSES = "SELECT count(*) FROM public.earthx_source_run WHERE run = %s AND state = 'pause'"
 
 #: A run's name: the stamp of the harvest's cycle, or one this object draws (M6-30 §2.9); never a person.
 _RUN = re.compile(r"[A-Za-z0-9_.-]{1,64}")
+
+
+def run_pauses(conn: psycopg.Connection, run: str) -> int:
+    """How many pauses of the guard the run ``run`` met so far (M6-30 §2.10): the report's line on the guard."""
+    if not _RUN.fullmatch(run):
+        raise ValueError("a run is a stamp of letters, digits, '_', '.' and '-'")
+    row = conn.execute(_RUN_PAUSES, (run,)).fetchone()
+    return int(row[0]) if row else 0
 
 
 def _key(name: str) -> str:
@@ -83,6 +103,8 @@ def _key(name: str) -> str:
     error repeats nothing of it."""
     if name in GUARD_KEYS:
         return name
+    if name.startswith(NET_KEY_PREFIX):
+        return check_net_key(name)
     if ":" in name:
         return check_address_key(name)
     return normalize_host(name)
@@ -90,7 +112,9 @@ def _key(name: str) -> str:
 
 def _about(key: str) -> dict[str, object]:
     """What a log line about a place may name: the host, or for an address only that it is one."""
-    return {"scope": "address"} if key.startswith(ADDRESS_KEY_PREFIX) else {"host": key}
+    if key.startswith(ADDRESS_KEY_PREFIX):
+        return {"scope": "address"}
+    return {"scope": "guard"} if ":" in key else {"host": key}
 
 
 def _seconds(value: float, upper: float, what: str) -> float:
@@ -174,26 +198,38 @@ class PostgresHostCoordinator:
         elif recovered:
             LOGGER.info("source host answers again", extra={"host": name})
 
-    async def count(self, key: str, *, window_s: float, most: int, pause_s: float) -> tuple[int, bool]:
-        """One event under a key of the guard; how many lie within ``window_s``, and whether this one paused the key
-        for ``pause_s`` (more than ``most``, no pause running)."""
+    async def count(
+        self, key: str, *, window_s: float, most: int, pause_s: float, member: str | None = None
+    ) -> tuple[int, bool]:
+        """One event under a key of the guard or a network's (of the address ``member``: each counts once); how many
+        lie within ``window_s``, and whether this one paused the key for ``pause_s`` (more than ``most``, no pause
+        running)."""
         if key not in GUARD_KEYS:
-            raise ValueError("the guard counts only under its own keys")
+            try:
+                check_net_key(key)
+            except ValueError:
+                raise ValueError("the guard counts only under its own keys") from None
+        if member is not None:
+            member = check_address_key(member)
         if isinstance(most, bool) or not isinstance(most, int) or most < 1:
             raise ValueError("a limit of events is a whole number, 1 or more")
         window = _seconds(window_s, MAX_GUARD_S, "a window of the guard")
         pause = _seconds(pause_s, MAX_GUARD_S, "a pause of the guard")
-        counted, opened = await self._one(_COUNT, (key, None, window, most, pause))
+        counted, opened = await self._one(_COUNT, (key, member, window, most, pause))
         return int(counted), bool(opened)
 
     async def admit(self, key: str, *, guard: str, pauses: int) -> Admission:
-        """Whether this run may make its first attempt at the address ``key`` now (migration 053)."""
+        """What this run says to an attempt at the address ``key`` (migration 054); marks nothing."""
         if guard not in GUARD_KEYS:
             raise ValueError("a guard is one of the guard's own keys")
         if isinstance(pauses, bool) or not isinstance(pauses, int) or pauses < 1:
             raise ValueError("a number of pauses per run is a whole number, 1 or more")
-        admitted, wait_s, closed = await self._one(_ADMIT, (self._run, check_address_key(key), guard, pauses))
-        return Admission(admitted=bool(admitted), wait_s=max(0.0, float(wait_s)), closed=bool(closed))
+        state, wait_s = await self._one(_ADMIT, (self._run, check_address_key(key), guard, pauses))
+        return Admission(state=str(state), wait_s=max(0.0, float(wait_s)))
+
+    async def mark(self, key: str, *, resting: bool) -> None:
+        """This run reached the address ``key``, or (``resting``) it rests for the run after a failed connection."""
+        await self._one(_MARK, (self._run, check_address_key(key), bool(resting)))
 
     @asynccontextmanager
     async def place(self, host: str, cap: int) -> AsyncIterator[int]:

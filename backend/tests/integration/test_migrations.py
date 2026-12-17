@@ -33,6 +33,8 @@ def _forget_migrations(conn) -> None:
     conn.execute("DROP TABLE IF EXISTS earthx_migrations")
     for table in SHIPPED_TABLES:
         conn.execute(f"DROP TABLE IF EXISTS {table}")
+    # Functions outlive their tables; one that a later migration gave another shape (054) would refuse its first one.
+    conn.execute("DROP FUNCTION IF EXISTS public.earthx_source_admit(text, text, text, integer)")
 
 
 class TestDiscovery:
@@ -94,6 +96,7 @@ class TestDiscovery:
             ("051", "identity"),
             ("052", "job_owner"),
             ("053", "source_guard"),
+            ("054", "source_guard_run"),
         ]
 
     def test_a_missing_directory_is_an_error_not_an_empty_run(self, tmp_path) -> None:
