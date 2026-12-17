@@ -59,6 +59,7 @@ __all__ = [
     "servable_block",
     "servable_blocks",
     "servable_hosts",
+    "keys_are_wide",
     "servable_sql",
     "stack_rows",
     "used_stems",
@@ -748,3 +749,18 @@ def _hosts(blocks: Iterable[BlockAddress], blocked_hosts: Collection[str]) -> fr
         legend = _host(block.legend) if block.legend and block.legend != "style" else None
         hosts.update(h for h in (_host(block.endpoint), legend) if h)
     return frozenset(hosts - set(blocked_hosts))
+
+
+_NARROW_KEY = """
+    SELECT count(*) FROM pg_index i JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = i.indkey[0]
+    WHERE i.indrelid = ANY(ARRAY['public.earthx_listed_display'::regclass, 'public.earthx_display_check'::regclass])
+      AND i.indisunique AND i.indnatts = 1 AND a.attname = 'dataset_id'
+"""
+
+
+def keys_are_wide(conn: psycopg.Connection) -> bool:
+    """Whether an entry may hold a block and a check per art: ``False`` while the keys of ``earthx_listed_display`` and
+    ``earthx_display_check`` are still ``dataset_id`` alone (migration ``054`` adds the art, ``055`` takes the old keys
+    away, A23 F4). The code that plans or writes a second block asks first."""
+    row = conn.execute(_NARROW_KEY).fetchone()
+    return row is not None and row[0] == 0

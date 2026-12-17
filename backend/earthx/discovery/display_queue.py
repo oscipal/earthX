@@ -7,8 +7,10 @@ art, ``map``, ``vector`` and ``raster``; a map image does not keep the vector of
 block of an entry: of several arts that could go, the one checked longest ago; the others wait for the next run,
 without a note. It leaves the queue where its resource is only ``http``, names a user, password or key, or lies behind
 an account; its format needs a proprietary SDK; a line of ``blocked.yaml`` names it, its publisher, its source or the
-host of the resource; Otto holds it or sends it ``way: listed``; or its last note or failure is younger than ``retry_days``, or came ``max_attempts`` times (then only
-``pin`` brings it back: abort rule 17 wants a new version, which only a probe could tell). A profile without a probe
+host of the resource; Otto holds it or sends it ``way: listed``; or its last note or failure is younger than
+``retry_days``, or came ``max_attempts`` times (then only ``pin`` brings it back: abort rule 17 wants a new version,
+which only a probe could tell).
+A profile without a probe
 recognises and counts only (abort rule 16); an entry of several raster files of one profile stops as ``many_files``
 (A14 F5).
 
@@ -25,12 +27,13 @@ from __future__ import annotations
 from collections import Counter, defaultdict, deque
 from collections.abc import Collection, Hashable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 import psycopg
 
 from earthx.catalog.display import DisplayKind, DisplayRules
+from earthx.catalog.display_checks import keys_are_wide
 from earthx.catalog.display_profiles import DisplayProfile, format_token, recognise
 from earthx.catalog.display_store import grant_of_ref
 from earthx.catalog.display_tiles import Bounds
@@ -168,7 +171,11 @@ _ARTS = """
 
 
 def read_rows(conn: psycopg.Connection) -> list[ListedRow]:
-    """Every published entry with at least one resource, with the last display check and the block of each art."""
+    """Every published entry with at least one resource, with the last display check and the block of each art. While
+    the old keys stand (:func:`~earthx.catalog.display_checks.keys_are_wide`, before migration ``055``) an entry holds one
+    block and one check; the row then carries them as before A23 (``arts`` is ``None``), so the queue never plans a
+    second block the database would refuse."""
+    wide = keys_are_wide(conn)
     with conn.cursor() as cur:
         cur.execute(_ARTS)
         states: dict[str, dict[str, ArtState]] = defaultdict(dict)
@@ -176,17 +183,25 @@ def read_rows(conn: psycopg.Connection) -> list[ListedRow]:
             states[dataset_id][art] = ArtState(outcome, reason, attempts or 0, checked_at, has_block)
         cur.execute(_ROWS)
         rows = cur.fetchall()
-    return [
-        ListedRow(
+    listed = []
+    for row in rows:
+        own = states.get(row[0], {})
+        listed.append(ListedRow(
             dataset_id=row[0], source_id=row[1], source_key=row[2], category=row[3], publisher=row[4],
             license_ref=row[5], account=row[6], approved_on=row[7],
             resources=tuple(r for r in row[8] if isinstance(r, Mapping)),
-            has_block=any(state.has_block for state in states.get(row[0], {}).values()),
+            has_block=any(state.has_block for state in own.values()),
             footprint=None if None in row[9:13] else (row[9], row[10], row[11], row[12]), extent_basis=row[13],
-            arts=states.get(row[0], {}),
-        )
-        for row in rows
-    ]
+            arts=own if wide else None,
+            **({} if wide or not own else _one_state(own)),
+        ))
+    return listed
+
+
+def _one_state(own: Mapping[str, ArtState]) -> dict[str, Any]:
+    """The check of an entry as before A23: the one that was written last."""
+    last = max(own.values(), key=lambda state: state.checked_at or datetime.min.replace(tzinfo=UTC))
+    return {"outcome": last.outcome, "reason": last.reason, "attempts": last.attempts, "checked_at": last.checked_at}
 
 
 def _class(license_ref: str | None, terms: Mapping[str, LicenceTerm]) -> str:
