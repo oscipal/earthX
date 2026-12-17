@@ -1,8 +1,8 @@
 # M6-26 — Aufträge des `worker` und Kachelroute an `hosts.yaml` und Takt je Adresse
 
-**Stand:** 17.12.2026, **Fassung 3:** Ergebnis von Ottos Prüflauf `m6-26-auftraege` (§3b) und Befund zum Lauf mit 13 192 s bei einer Grenze von 600 s (§3c), dazu Prüfblock `m6-26-langlaeufer` (§6b) und Frage F10 (offen). Fassung 2: Antworten Otto F1–F8 = 1 (§7a), §3a (Herkunft der Werte in `hosts.yaml`), Frage F9 (offen). Fassung 1 war der Plan mit F1–F8. Weiter kein Code. **Aufgabe:** M6-26 (= QS-2), Auftrag Otto vom 17.12.2026. **Stufe B**, höchstens zwei Bau-PRs auf `claude/`-Branches; dieser Draft-PR ist nur der Plan ([#567](https://github.com/oscipal/earthX/pull/567)).
+**Stand:** 17.12.2026, **Fassung 4:** Antworten Otto F9 = 1 vorläufig und F10 = eigene Aufgabe M6-36 (§7a); Reihenfolge neu (§4). **Fassung 3:** Ergebnis von Ottos Prüflauf `m6-26-auftraege` (§3b) und Befund zum Lauf mit 13 192 s bei einer Grenze von 600 s (§3c), dazu Prüfblock `m6-26-langlaeufer` (§6b) und Frage F10 (offen). Fassung 2: Antworten Otto F1–F8 = 1 (§7a), §3a (Herkunft der Werte in `hosts.yaml`), Frage F9 (offen). Fassung 1 war der Plan mit F1–F8. Weiter kein Code. **Aufgabe:** M6-26 (= QS-2), Auftrag Otto vom 17.12.2026. **Stufe B**, höchstens zwei Bau-PRs auf `claude/`-Branches; dieser Draft-PR ist nur der Plan ([#567](https://github.com/oscipal/earthX/pull/567)).
 
-**Bau erst nach dem Merge von M6-30 PR 2** (V3, V4, V5): Beide ändern den Weg zum Koordinator (`catalog/source_hosts.py`, Migrationen 053/054, `source_guard.yaml`) und `gateway`. Bis dahin bleibt es bei diesem Plan; die Antworten auf §7 kann Otto vorher geben.
+**Bau von PR 1 erst, wenn M6-30 PR 2 ([#566](https://github.com/oscipal/earthX/pull/566)) und M6-36 gemergt sind; Otto meldet sich** (Fassung 4). M6-30 PR 2 (V3, V4, V5) ändert wie PR 1 den Weg zum Koordinator (`catalog/source_hosts.py`, Migrationen 053/054, `source_guard.yaml`) und `gateway`; #566 ist am 17.12.2026 gemergt. M6-36 (aus F10, §3c) ändert wie PR 1 `jobs/worker.py` und `jobs/child.py`. Bis dahin bleibt es bei diesem Plan.
 
 **Grundlage:** `docs/plans/querschnitt/takt-je-adresse.md` §1.1, §3.3, §3.7 (F7), §12 (QS-1a #543, QS-1b #545, Abschnitt „QS-2“ und Backlog); `docs/plans/m6/m6-11-ausgehende-ip.md` §7c, §9; `docs/plans/m6/m6-29-harvest-ohne-scan.md` §1.2, §1.5 (F12); `docs/plans/m6/m6-30-harvest-ohne-scan-muster.md` §1.4, §2.1, §2.8 (F5 = 1, Schnittstelle `earthx_source_count`), §7a; `docs/plans/m5/m5-37-zeiger-je-host.md` (Takt des Pyramidenbaus über den Aufseher); `docs/plans/anzeige/a4-vektor.md` §6, `a4b-a12c-vektoren.md`, `a14-raster-dateien.md` (Regel `crawl_delay`); `backend/catalog/hosts.yaml`; `docs/lokale-pruefung.md`; `architekturplan.md` 3.1; `KLAERUNGEN.md` B8, B9, B13.
 
@@ -19,10 +19,10 @@
 1. **Befund Aufträge [P]:** Läufe der Nutzer (Ausschnitt, Berechnung, Mosaik, Export) lesen über GDAL (`/vsicurl/`) und für Zarr über einen `Gateway` im Kind, beides ohne Platz je Host, ohne Abstand, ohne Unterbrecher und ohne Postgres. Grenze ist allein die Warteschlange: höchstens 2 laufende Läufe je Host und 4 insgesamt (Migration 006). Pyramidenbau sowie Download- und Wandel-Aufträge der Anzeige nehmen ihren Takt schon beim Aufseher aus Postgres (M5-37), die Anzeige-Aufträge aber mit festen Werten (1 Verbindung, 1 s), die eine strengere Zeile in `hosts.yaml` übergehen. Kein Auftrag zählt Fehlversuche für den Schutzschalter von M6-30.
 2. **Befund Kachelroute [P]:** Jeder Host, den `tiler` und `api` für Kacheln, Suche und Wolkenfilter lesen, hat eine eigene Zeile in `hosts.yaml` (Pflicht laut `registry.py`), und Hosts mit Zeile werden nie nach Adresse gruppiert (Takt je Adresse §3.3). `group_by_address` in `policy_from_registry` zu setzen ändert heute **nichts**. Es lohnt sich trotzdem als Vorbereitung, wenn dabei die Reihenfolge der Plätze in `processing/tile.py`, `api/pass_filter.py` und `api/aoi_cloud_filter.py` richtig wird (§2.6, F6).
 3. **Vorschlag:** Das Kind eines Laufs fragt vor jedem Lesevorgang über die Leitung den Aufseher um den Takt seines Hosts und rechnet danach die gezählten GDAL-Anfragen ab. Das ist das Muster des Pyramidenbaus (M5-37), jetzt je Lesevorgang statt je Datei. Der Aufseher nimmt Plätze, Abstand und Unterbrecher aus `hosts.yaml` über die Funktionen der Migration 022 und zählt Fehlversuche über `earthx_source_count('out:failed', …)` der Migration 053 mit, ohne vom Schalter gebremst zu werden (M6-30 F5 = 1). Das Kind kennt weiter keine Datenbank (B9).
-4. **Nutzerwirkung [A]:** Sentinel-2, Copernicus DEM, WorldCover und Sentinel-1 liegen auf S3 mit 32 Verbindungen und ohne Abstand: Dort ändert sich praktisch nichts. Spürbar wird es auf `data.geo.admin.ch` und `data.bev.gv.at` (1 s Abstand): Ein Ausschnitt über 100 km² swissALTI3D braucht mindestens 5–13 min statt Sekunden, über 400 km² rund 20–45 min. Ohne Anpassung der Schätzung endet das in `runtime_exceeded` (Grenze 600 s). Vorschlag: Die Schätzung rechnet den Takt ein. Nutzer sehen ihn dann in der Dauer, die das Panel schon zeigt, ohne neuen Text (§3, F3). Die 1 s beider Hosts ist eigene Vorsicht, keine Vorgabe der Anbieter (§3a); F9 schlägt 0,25 s bzw. 0,5 s vor.
+4. **Nutzerwirkung [A]:** Sentinel-2, Copernicus DEM, WorldCover und Sentinel-1 liegen auf S3 mit 32 Verbindungen und ohne Abstand: Dort ändert sich praktisch nichts. Spürbar wird es auf `data.geo.admin.ch` und `data.bev.gv.at` (1 s Abstand): Ein Ausschnitt über 100 km² swissALTI3D braucht mindestens 5–13 min statt Sekunden, über 400 km² rund 20–45 min. Ohne Anpassung der Schätzung endet das in `runtime_exceeded` (Grenze 600 s). Vorschlag: Die Schätzung rechnet den Takt ein. Nutzer sehen ihn dann in der Dauer, die das Panel schon zeigt, ohne neuen Text (§3, F3). Die 1 s beider Hosts ist eigene Vorsicht, keine Vorgabe der Anbieter (§3a); Nach F9 = 1 gelten vorläufig 0,25 s bzw. 0,5 s, bis swisstopo und BEV antworten.
 5. **Schnitt:** PR 1 Aufträge (Leitung, Aufseher, Grenzen aus `hosts.yaml` für alle Kinder, Fehlversuche, Schätzung). PR 2 Adresse für die Anzeige-Aufträge und Kachelroute (Gruppierung, Reihenfolge der Plätze, Verklemmungstest).
 6. **Folge:** Mit PR 2 halten Anzeige-Aufträge `Crawl-delay` über alle Instanzen. Danach kann A4b Hosts mit längerem Abstand (heute Notiz `crawl_delay` ab 1 s) für Vektor- und Raster-Kopien freigeben (§8).
-7. **Prüflauf und Befund (Fassung 3):** Ottos Datenbank hat in 180 Tagen nur 2 Läufe, beide auf S3 (§3b). Die Zeiten für `data.geo.admin.ch` und `data.bev.gv.at` bleiben Schätzung. Einer der beiden lief laut Datenbank 13 192 s bei einer Grenze von 600 s und endete mit `unknown`. Nach dem Code war er weder verwaist noch spät verbucht. Am wahrscheinlichsten ist, dass Wanduhr und monotone Uhr auseinanderliefen, etwa weil der Rechner ruhte (§3c). Das ist ein eigener Befund und hängt nicht am Takt. Ob die Behebung in eine eigene Aufgabe gehört, fragt F10.
+7. **Prüflauf und Befund (Fassung 3):** Ottos Datenbank hat in 180 Tagen nur 2 Läufe, beide auf S3 (§3b). Die Zeiten für `data.geo.admin.ch` und `data.bev.gv.at` bleiben Schätzung. Einer der beiden lief laut Datenbank 13 192 s bei einer Grenze von 600 s und endete mit `unknown`. Nach dem Code war er weder verwaist noch spät verbucht. Am wahrscheinlichsten ist, dass Wanduhr und monotone Uhr auseinanderliefen, etwa weil der Rechner ruhte (§3c). Das ist ein eigener Befund und hängt nicht am Takt. Die Behebung ist die eigene Aufgabe M6-36 (F10 = 1), vor PR 1.
 
 ## 1. Ist-Zustand [P]
 
@@ -222,7 +222,7 @@ Der Prüflauf rechnet `finished_at − started_at`, also die Wanduhr des **letzt
 - **Keine Wiederholung:** `unknown` ist nicht wiederholbar. Ein Neubeginn nach der Ruhe wäre hier richtig gewesen, als `lease_lost` mit frischen Verbindungen.
 - **Im Betrieb:** Auf einem Server schläft nichts. Derselbe Weg öffnet sich aber, wenn eine VM angehalten oder verschoben wird, oder wenn die Uhr beim Abgleich springt. Lokal tritt er bei jedem Schlaf des Laptops während eines Laufs auf.
 
-**Zuordnung:** Das ist **nicht M6-26**. Der Fehler entsteht heute ohne jeden Takt und liegt nicht in F2 oder F3. Er ist ein **eigener Befund** zur Warteschlange (`jobs/queue.py`, `jobs/worker.py`, `jobs/child.py`). M6-26 berührt er nur an einer Stelle, und die kommt in PR 1: Die verlängerte Frist aus §2.4 misst die Wartezeit auf Takte auf derselben monotonen Uhr wie die Grenze, im Aufseher. Zeitstempel aus Postgres (`next_start`) zählen dafür nicht, damit ein Sprung der Wanduhr die Frist weder verlängert noch verkürzt.
+**Zuordnung (F10 = 1, Otto 17.12.2026): eigene Aufgabe M6-36, vor M6-26 PR 1.** Das ist **nicht M6-26**. Der Fehler entsteht heute ohne jeden Takt und liegt nicht in F2 oder F3. Er ist ein **eigener Befund** zur Warteschlange (`jobs/queue.py`, `jobs/worker.py`, `jobs/child.py`). M6-26 berührt er nur an einer Stelle, und die kommt in PR 1: Die verlängerte Frist aus §2.4 misst die Wartezeit auf Takte auf derselben monotonen Uhr wie die Grenze, im Aufseher. Zeitstempel aus Postgres (`next_start`) zählen dafür nicht, damit ein Sprung der Wanduhr die Frist weder verlängert noch verkürzt.
 
 **Vorschlag zur Behebung (F10), etwa 80–120 Zeilen mit Tests:**
 
@@ -237,7 +237,9 @@ Der Prüflauf rechnet `finished_at − started_at`, also die Wanduhr des **letzt
 | **PR 1** Aufträge | §2.1–§2.4, §2.7: Haken `read_turn` in `readers/limits.py`, Aufrufe an den Lesestellen (`readers/cog.py`, `zarr_reader.py`, `processing/core.py`, `mosaic.py`, `export.py`), Leitung im Kind (`jobs/child.py`), gemeinsame Hilfe für `pace`/`account` (`jobs/source_hosts.py`, `worker.py`, `overview_builder.py`, `display_import.py`, `display_convert.py`), Zähler `out:failed`, Grenzen aus `hosts.yaml` für alle Kinder (`processing/overview_build.py` bzw. neues `source_turn_limits`, `jobs/main.py`), Fehlerart nach GDAL-Meldung (`readers/failures.py`), Schätzung (`processing/plan.py`); Infoseite (Satz zu Aufträgen, `data-from` neu), M6-11 §9, Entscheidungslog | ~400 Code, ~450 Tests | **Opus, high**: Nebenläufigkeit über Leitung und Postgres, Sicherheitsweg. Review `reviewer` (Opus, high) |
 | **PR 2** Adresse und Kacheln | §2.5, §2.6: Adresse und `Crawl-delay` in `pace` der Anzeige-Aufträge, `TurnKeeper` mit Adresse (F17-Reihenfolge), `policy_from_registry` gruppiert, `tile.py`, `pass_filter.py`, `aoi_cloud_filter.py`, Verklemmungstest; Takt je Adresse §12 (QS-2 erledigt), `adr/0039` §8.4 Nachtrag | ~200 Code, ~300 Tests | **Opus, high**; Review `reviewer` (Opus, high) |
 
-- **Reihenfolge:** M6-30 PR 2 gemergt → PR 1 → PR 2 (gestapelt auf PR 1) → Ottos Prüflauf nach PR 1 (§6, und die Log-Zeile §2.7 aus einem lokalen Lauf).
+- **Reihenfolge (Fassung 4):** M6-30 PR 2 (#566, gemergt) und M6-36 gemergt → Otto meldet sich → PR 1 auf dem Stand von `main` → PR 2 (gestapelt auf PR 1) → Ottos Prüflauf nach PR 1 (§6, und die Log-Zeile §2.7 aus einem lokalen Lauf).
+- PR 1 baut auf M6-36 auf: Die Klasse des Fehlers in `run ended` kommt von dort, PR 1 nimmt die Leitung des Kinds in `jobs/child.py` und die Schleife in `jobs/worker.py` so, wie M6-36 sie hinterlässt.
+- PR 1 setzt F9 um: `interval_s` 0,25 s für `data.geo.admin.ch` und 0,5 s für `data.bev.gv.at` in `hosts.yaml`, je mit dem Kommentar „vorläufig, Anfrage offen“ und angepasstem `reason`.
 - PR 1 kommt ohne Migration aus (022, 023, 053 reichen). Verlangt M6-30 PR 2 eine geänderte Schnittstelle von `earthx_source_count`, folgt PR 1 ihr.
 - Über 400 Zeilen bei PR 1 möglich (Lesestellen in drei Modulen); dann sage ich es im PR.
 
@@ -512,13 +514,13 @@ Erwartet: `langlaeufer.txt` mit einem Absatz je Lauf, Exit-Code 0. Zeiten in UTC
 1. PR 1 Aufträge (§2.1–§2.4, §2.7), PR 2 Adresse der Anzeige-Aufträge und Kachelroute (§2.5, §2.6) **(Empfehlung)**
 2. PR 1 nur die Mechanik (Leitung, Aufseher, Zählen) für alle Kinder; PR 2 Schätzung, Adresse und Kachelroute
 
-**F9 — Abstand für `data.geo.admin.ch` und `data.bev.gv.at` in `hosts.yaml`?** (neu, Fassung 2; Herkunft und Rechnung §3a. Änderung an `hosts.yaml` nur mit Ottos OK; Otto fragt ggf. bei swisstopo/BEV nach)
+**F9 — Abstand für `data.geo.admin.ch` und `data.bev.gv.at` in `hosts.yaml`?** (beantwortet: 1, vorläufig, §7a; neu in Fassung 2; Herkunft und Rechnung §3a. Änderung an `hosts.yaml` nur mit Ottos OK; Otto fragt ggf. bei swisstopo/BEV nach)
 1. `data.geo.admin.ch` 0,25 s (der Wert aus `adr/0032` F4 für Dateien der FSDI), `data.bev.gv.at` 0,5 s; Verbindungen bleiben 6, `timeout_s` von BEV bleibt 30. Umsetzung in PR 1 mit geändertem `reason`. Antworten swisstopo oder BEV mit einer Zahl, gilt deren Zahl. 400 km² swissALTI3D: +5–11 min, BEV: +3,5–7 min **(Empfehlung)**
 2. Beide 0,2 s: swissALTI3D 400 km² +4–9 min; der Pyramidenbau nimmt dann `max(hosts.yaml, 0,25 s)`, damit F4 hält
 3. Bei 1 s bleiben, bis swisstopo und BEV antworten; Läufe dauern so lange wie in §3 (400 km² swissALTI3D 20–45 min), scheitern aber nicht (§2.4)
 4. Eigener Abstand für Dateien (`file_interval_s`, z. B. 0,25 s) neben 1 s für die API desselben Hosts: Harvest bleibt bei 1 s; braucht ein zweites Feld in `hosts.yaml`, im Lader und in jeder Politik
 
-**F10 — Befund §3c (Lauf mit 13 192 s bei einer Grenze von 600 s, Ende `unknown`): wohin mit der Behebung?** (neu, Fassung 3; gilt, wenn `m6-26-langlaeufer` die Ursache bestätigt: `seconds` unter 600 und eine Ruhephase. Zeigt der Block etwas anderes, plane ich den Befund neu und frage erneut)
+**F10 — Befund §3c (Lauf mit 13 192 s bei einer Grenze von 600 s, Ende `unknown`): wohin mit der Behebung?** (beantwortet: 1, eigene Aufgabe M6-36, §7a; neu in Fassung 3; gilt, wenn `m6-26-langlaeufer` die Ursache bestätigt: `seconds` unter 600 und eine Ruhephase. Zeigt der Block etwas anderes, plane ich den Befund neu und frage erneut)
 1. Eigene kleine Aufgabe, ein PR, Stufe B, Nummer von Otto: Herzschlag ohne Verlängerung einer abgelaufenen Lease, Kontingent je Versuch höchstens `max_seconds`, Klasse des Fehlers in `run ended` (§3c, 80–120 Zeilen). Sie berührt weder `gateway` noch den Koordinator und braucht deshalb M6-30 PR 2 nicht. Sie kommt **vor** M6-26 PR 1, weil beide `jobs/worker.py` und `jobs/child.py` ändern. Die Uhr der Frist (§2.4) bleibt in M6-26 PR 1 **(Empfehlung)**
 2. In M6-26 PR 1: ein PR weniger, aber PR 1 wächst über 400 Zeilen und mischt Takt mit Lease und Kontingent
 3. Nur die Diagnose (Klasse des Fehlers in `run ended`) jetzt als kleiner PR, Lease und Kontingent erst, wenn es im Betrieb auftritt
@@ -527,8 +529,15 @@ Erwartet: `langlaeufer.txt` mit einem Absatz je Lauf, Exit-Code 0. Zeiten in UTC
 
 - **F1–F8 = 1**, jeweils die Empfehlung: Takt je Lesevorgang über die Leitung (F1); warten, solange die Laufzeit reicht, sonst `source_timeout` (F2); Schätzung mit Takt, sichtbar nur in der vorhandenen Dauer (F3); Fehlversuche aus der curl-Meldung (F4); Anzeige-Aufträge: strengere Grenze in PR 1, Adresse und `Crawl-delay` in PR 2 (F5); Kachelroute gruppiert mit Reihenfolge der Plätze, kein Abstand (F6); `timeout_s` je Lesevorgang für Läufe (F7); Schnitt PR 1 Aufträge, PR 2 Adresse und Kacheln (F8).
 - **Auflage zu F3:** Die Schätzung muss den Takt so oder so einrechnen, damit kein Lauf an `runtime_exceeded` scheitert. Dazu die Präzisierung in §2.4 (Frist wächst um Wartezeit über dem geschätzten Anteil, höchstens 4 × `max_seconds`).
-- **Nachfrage zur Herkunft der Abstände:** beantwortet in §3a (eigene Vorsicht). Der Vorschlag neuer Werte ist F9, **offen**. Änderung an `hosts.yaml` nur mit Ottos OK.
-- **Bau erst nach dem Merge von M6-30 PR 2** (unverändert).
+- **Nachfrage zur Herkunft der Abstände:** beantwortet in §3a (eigene Vorsicht).
+- **Bau erst nach dem Merge von M6-30 PR 2** (Fassung 2; durch die Reihenfolge unten ergänzt).
+
+**Fassung 4 (17.12.2026, zu Fassung 3):**
+
+- **F9 = 1, vorläufig:** `data.geo.admin.ch` 0,25 s, `data.bev.gv.at` 0,5 s; Verbindungen bleiben 6, `timeout_s` von BEV bleibt 30. Otto fragt bei swisstopo und BEV nach. Bis zur Antwort gelten diese Werte. In `hosts.yaml` stehen sie mit dem Kommentar „vorläufig, Anfrage offen“ (in Englisch wie die übrigen Kommentare der Datei: `provisional, request to the provider open`). Antwortet ein Anbieter mit einer Zahl, gilt dessen Zahl, und der Kommentar entfällt. Umgesetzt in PR 1 (§4, §9).
+- **F10 = eigene Aufgabe M6-36**, vor M6-26 PR 1: Der Herzschlag verlängert keine abgelaufene Lease, ein Versuch belastet das Konto höchstens mit `max_seconds`, und `run ended` nennt die Klasse des Fehlers (§3c). In M6-26 PR 1 bleibt nur die monotone Uhr der verlängerten Frist (§2.4).
+- **Reihenfolge:** PR 1 startet erst, wenn #566 und M6-36 gemergt sind; Otto meldet sich. #566 ist am 17.12.2026 gemergt.
+- **Prüfblock `m6-26-langlaeufer`** (§6b) bleibt; sein Ergebnis gehört zu M6-36. Zeigt er, dass die Grenze nicht griff (`seconds` ≥ 600), ändert sich der Inhalt von M6-36, nicht dieser Plan.
 
 ## 8. Folgen (nicht in dieser Aufgabe)
 
@@ -543,15 +552,15 @@ Erwartet: `langlaeufer.txt` mit einem Absatz je Lauf, Exit-Code 0. Zeiten in UTC
 
 | Dokument | Änderung | PR |
 |---|---|---|
-| `backend/catalog/hosts.yaml` | nur nach F9: `interval_s` und `reason` von `data.geo.admin.ch` und `data.bev.gv.at` | PR 1 |
-| `docs/adr/0032` §8.2 | nur nach F9 = 1: Nachtrag, dass F4 (0,25 s) über `hosts.yaml` wieder für den Bau gilt | PR 1 |
+| `backend/catalog/hosts.yaml` | F9 = 1 vorläufig: `interval_s` 0,25 s (`data.geo.admin.ch`) und 0,5 s (`data.bev.gv.at`), angepasster `reason`, Kommentar „vorläufig, Anfrage offen“ | PR 1 |
+| `docs/adr/0032` §8.2 | F9 = 1: Nachtrag, dass F4 (0,25 s) über `hosts.yaml` wieder für den Bau gilt | PR 1 |
 | `deploy/proxy/about/crawler.html` | Satz zu den Aufträgen: Datendateien für Ausschnitt und Berechnung halten die Verbindungen und den Abstand der Tabelle, über alle Instanzen; `data-from="jobs.connections"` entfällt bzw. zeigt auf die Tabelle | PR 1 |
 | `docs/plans/m6/m6-11-ausgehende-ip.md` §9 | Zeilen „Takt je Adresse …“ und „Lesen der Datendateien in Aufträgen …“: gebaut mit M6-26 | PR 1, PR 2 |
 | `docs/plans/querschnitt/takt-je-adresse.md` §12 | QS-2 erledigt, Verklemmungstest aus dem Backlog gebaut | PR 2 |
 | `docs/plans/m6/m6-30-harvest-ohne-scan-muster.md` §2.8 | „M6-26 gebaut“ am Absatz F5 | PR 1 |
 | `adr/0039` §8.4 | Nachtrag: Anzeige-Aufträge mit Adresse und `Crawl-delay` | PR 2 |
 | `docs/ENTSCHEIDUNGSLOG.md` | dieser Plan; Antworten; je PR eine Zeile | alle |
-| `docs/betrieb.md` (Kontingent, §4.3) | nur nach F10 = 1 oder 2: ein Versuch zählt höchstens `max_seconds` | Aufgabe aus F10 bzw. PR 1 |
+| `docs/betrieb.md` (Kontingent, §4.3) | ein Versuch zählt höchstens `max_seconds` | M6-36, nicht hier |
 
 ## 10. Log-Zeile
 
@@ -560,6 +569,7 @@ Erwartet: `langlaeufer.txt` mit einem Absatz je Lauf, Exit-Code 0. Zeiten in UTC
 | 2026-12-17 | M6-26 Plan: Läufe und Exporte des `worker` lesen heute ohne Platz, Abstand und Unterbrecher; Vorschlag Takt je Lesevorgang über die Leitung zum Aufseher mit Grenzen aus `hosts.yaml` für alle Kinder, Fehlversuche unter `out:failed` ohne Bremse, Schätzung mit Takt; Kachelroute gruppiert (heute wirkungslos) mit Reihenfolge der Plätze; Bau nach M6-30 PR 2; Fragen F1–F8 | Vorschlag, Antworten offen | dieser Plan |
 | 2026-12-17 | M6-26 Antworten Otto zu #567: F1–F8 = 1; Auflage zu F3: kein Lauf scheitert am Takt (Frist wächst um Wartezeit über der Schätzung, höchstens 4 × `max_seconds`); Herkunft der Abstände in `hosts.yaml` geklärt (§3a: eigene Vorsicht, FSDI 1 s aus dem Blättern der STAC-API in M5-08, BEV „wie die FSDI“ in M5-09); neue Frage F9 (FSDI 0,25 s wie `adr/0032` F4, BEV 0,5 s); Bau erst nach M6-30 PR 2 | F1–F8 fest, F9 offen | dieser Plan |
 | 2026-12-17 | M6-26 Fassung 3: Prüflauf `m6-26-auftraege` (Otto): 2 Läufe in 180 Tagen, beide S3; FSDI und BEV bleiben Schätzung. Befund: ein Lauf mit 13 192 s Wanduhr bei 600 s Grenze, Ende `unknown`; nach dem Code weder verwaist noch spät verbucht (das schriebe `lease_lost`), wahrscheinlich liefen Wanduhr (Postgres) und monotone Uhr (Grenze) auseinander, etwa durch Ruhe des Rechners; der Herzschlag verlängert eine abgelaufene Lease; `slot_seconds` belastet das Konto mit der Wanduhr. Eigener Befund, nicht M6-26; nur die Uhr der Frist kommt in PR 1. Prüfblock `m6-26-langlaeufer`; Frage F10 | Befund, F10 offen | dieser Plan |
+| 2026-12-17 | M6-26 Antworten Otto zu Fassung 3: F9 = 1 vorläufig (FSDI 0,25 s, BEV 0,5 s, Kommentar „vorläufig, Anfrage offen“ in `hosts.yaml`, Otto fragt bei swisstopo und BEV nach); F10 = eigene Aufgabe M6-36 vor PR 1; PR 1 startet erst, wenn #566 und M6-36 gemergt sind | fest (F9 vorläufig) | dieser Plan |
 
 ## 11. Prüfungen in der Sitzung
 
