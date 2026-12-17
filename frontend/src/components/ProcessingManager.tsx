@@ -13,7 +13,7 @@ import { formatMoment } from '../numberFormat';
 import { loadCollapsedGroups, loadJobFilter, saveCollapsedGroups, saveJobFilter, type JobFilter } from '../preferences';
 import { isJobId } from '../processing';
 import { MIN_REMAINING_MS } from '../resultLayer';
-import { orderRetired, useProcessingStore, type BatchEntry, type JobEntry, type ManagerTarget } from '../processingStore';
+import { orderRetired, refreshAccountJobsSoon, useProcessingStore, type BatchEntry, type JobEntry, type ManagerTarget } from '../processingStore';
 import { useAppStore } from '../store';
 import DownloadAll from './DownloadAll';
 import { ArchiveRestoreIcon, ChevronDownIcon, ChevronRightIcon, EllipsisIcon, PencilIcon, PlusIcon, RetryIcon } from './icons';
@@ -22,11 +22,14 @@ import { DownloadZip } from './JobRow';
 import MenuTick from './MenuTick';
 import Popover from './Popover';
 import { focusFirstItem } from '../popover';
-import { batchSummary, bundleOffer, canDelete, canRestore, canRetry, countBatch, deletableParts, jobLabel, jobState, RETRY_PARTS_TIP, RETRY_TIP, retryableParts, SHORTCUTS, UNAVAILABLE_TIP, useNowUntil, type JobState } from './jobView';
+import { batchSummary, bundleOffer, canDelete, canRestore, canRetry, countBatch, deletableParts, jobLabel, jobState, ORDER_ELSEWHERE_TIP, orderElsewhere, RETRY_PARTS_TIP, RETRY_TIP, retryableParts, SHORTCUTS, UNAVAILABLE_TIP, useNowUntil, type JobState } from './jobView';
 import Tip from './Tip';
 import { useBundleDownload } from './useBundleDownload';
 
 export const KEPT_HERE_TIP = "Jobs are kept in this browser only: a private window or clearing the browser's data loses them.";
+// With accounts the server keeps the jobs; only their titles, groups and orders stay in this browser (M6-18 §2.5).
+export const KEPT_ACCOUNT_TIP = 'Your account keeps your jobs. Titles, groups and the order for "Run again" stay in this browser.';
+export const SIGNED_OUT_TEXT = 'Sign in to see your jobs';
 export const STORAGE_FULL_TIP = 'Browser storage is full: copies of the oldest orders were dropped.';
 export const NOT_KEPT_TEXT = 'This browser does not keep your jobs. Download results before you close the tab.';
 export const GROUP_NOT_EMPTY_TIP = 'Only an empty group can be removed.';
@@ -303,9 +306,23 @@ function RestoreButton({ name, until, busy, onRestore }: { name: string; until: 
 
 // The retry icon in front of the download: the order of the job goes to the server once more. Where it cannot be offered the
 // place stays empty, so that no other symbol moves.
-export function RetryButton({ offered, name, tip, busy, onRetry }: { offered: boolean; name: string; tip: string; busy: boolean; onRetry: () => void }) {
+export function RetryButton({
+  offered,
+  name,
+  tip,
+  busy,
+  blocked = null,
+  onRetry,
+}: {
+  offered: boolean;
+  name: string;
+  tip: string;
+  busy: boolean;
+  blocked?: string | null;
+  onRetry: () => void;
+}) {
   // M6-18 §2.4: starting a job again waits for the account as a new one does.
-  const runBlock = useAccountBlock('run');
+  const runBlock = useAccountBlock('run') ?? blocked;
   if (!offered) return <span className="pm-icon" aria-hidden="true" />;
   return (
     <button
@@ -389,6 +406,7 @@ function JobItem({ job, now, part, groups, onDrag, dragging }: { job: JobEntry; 
   const restoreTarget = useProcessingStore((s) => s.restoreTarget);
   const retryJob = useProcessingStore((s) => s.retryJob);
   const retired = useProcessingStore((s) => orderRetired(job, s.descriptions));
+  const fromAccount = useProcessingStore((s) => s.jobSource === 'account');
   const [renaming, setRenaming] = useState(false);
   const [menu, setMenu] = useState<MenuMode>('closed');
   const line = useRef<HTMLDivElement>(null);
@@ -466,6 +484,8 @@ function JobItem({ job, now, part, groups, onDrag, dragging }: { job: JobEntry; 
           <RestoreButton name={title} until={job.deletedUntil} busy={job.deleting} onRestore={() => void restoreTarget(target)} />
         ) : canRetry(job, now, retired) ? (
           <RetryButton offered name={title} tip={RETRY_TIP} busy={job.retrying} onRetry={() => void retryJob(job.jobID)} />
+        ) : fromAccount && orderElsewhere(job, now, retired) ? (
+          <RetryButton offered name={title} tip={RETRY_TIP} busy={false} blocked={ORDER_ELSEWHERE_TIP} onRetry={() => undefined} />
         ) : (
           <DownloadZip job={job} now={now} />
         )}
@@ -898,6 +918,8 @@ const emptyText = (filter: JobFilter, total: number): string =>
 export default function ProcessingManager() {
   // A focus still due when the manager closes is not wanted any more.
   useEffect(() => () => clearTimeout(refocusTimer), []);
+  // The panel opened: the account's list, if it is old (M6-18 §2.5).
+  useEffect(() => refreshAccountJobsSoon(), []);
   useEffect(() => {
     document.addEventListener('keydown', rowKey);
     return () => document.removeEventListener('keydown', rowKey);
@@ -906,6 +928,7 @@ export default function ProcessingManager() {
   const batches = useProcessingStore((s) => s.batches);
   const groups = useProcessingStore((s) => s.groups);
   const shelf = useProcessingStore((s) => s.shelf);
+  const jobSource = useProcessingStore((s) => s.jobSource);
   const createGroup = useProcessingStore((s) => s.createGroup);
   const [filter, setFilter] = useState<JobFilter>(loadJobFilter);
   const [naming, setNaming] = useState(false);
@@ -953,7 +976,7 @@ export default function ProcessingManager() {
       <div className="results-head pm-head">
         <h2>Jobs</h2>
         <div>
-          <Tip text={KEPT_HERE_TIP} />
+          <Tip text={jobSource === 'account' ? KEPT_ACCOUNT_TIP : KEPT_HERE_TIP} />
           {shelf === 'trimmed' && <Tip text={STORAGE_FULL_TIP} tone="warn" />}
         </div>
       </div>
@@ -989,7 +1012,9 @@ export default function ProcessingManager() {
         </div>
       )}
       <div className="pm-list">
-        {shown.length === 0 && groups.length === 0 && <p className="hint pm-empty">{emptyText(filter, all.length)}</p>}
+        {shown.length === 0 && groups.length === 0 && (
+          <p className="hint pm-empty">{jobSource === 'none' ? SIGNED_OUT_TEXT : emptyText(filter, all.length)}</p>
+        )}
         {sections.map(({ group, entries, empty }) => {
           const id = group?.id ?? UNGROUPED;
           const folded = collapsed.includes(id);

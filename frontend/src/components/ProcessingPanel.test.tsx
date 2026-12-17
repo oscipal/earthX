@@ -8,10 +8,10 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { profileOf } from '../account';
+import { profileOf, TERMS_FIRST } from '../account';
 import { useAccountStore } from '../accountStore';
 import type { DatasetOption } from '../datasets';
-import { accountDocument } from '../fixtures/account';
+import { accountDocument, usageDocument } from '../fixtures/account';
 import s2 from '../fixtures/processes/sentinel-2-c1-l2a.json';
 import zarr from '../fixtures/processes/synthetic-zarr.json';
 import { bboxToPolygon } from '../geoUtils';
@@ -395,12 +395,56 @@ describe('the account (M6-18 §2.4)', () => {
     expect(estimates()).toHaveLength(0);
   });
 
+  // `askedAt` now: the panel does not ask the account afresh while it opens.
+  const signedIn = (document: Record<string, unknown>) =>
+    useAccountStore.setState({ state: 'signedIn', profile: profileOf(accountDocument(document)), askedAt: Date.now() });
+
   it('holds them back until the address is confirmed, in the words of api', async () => {
-    useAccountStore.setState({ state: 'signedIn', profile: profileOf(accountDocument({ email_verified: false })) });
+    signedIn({ email_verified: false });
     select([scene('S2B_A')]);
     await openPanel();
     await ndvi();
     expect(tipOf(button('Review'))).toBe('Confirm your email address to run jobs');
+  });
+
+  it('holds them back until the terms are accepted (§2.7), and names the address first', async () => {
+    signedIn({ terms: { version: '2027-01', accepted: false } });
+    select([scene('S2B_A')]);
+    await openPanel();
+    await ndvi();
+    expect(tipOf(button('Review'))).toBe(TERMS_FIRST);
+    signedIn({ email_verified: false, terms: { version: '2027-01', accepted: false } });
+    await flush();
+    expect(tipOf(button('Review'))).toBe('Confirm your email address to run jobs');
+  });
+
+  it('holds them back when the compute of the day is used up, and asks nothing (§2.6)', async () => {
+    signedIn({ usage: usageDocument({ slot_seconds_today: 3600 }) });
+    select([scene('S2B_A')]);
+    await openPanel();
+    await ndvi();
+    expect(button('Review').getAttribute('aria-disabled')).toBe('true');
+    expect(tipOf(button('Review'))).toBe('Daily compute used up (60 min). A day ends at 00:00 UTC.');
+    click(button('Review'));
+    await flush();
+    expect(estimates()).toHaveLength(0);
+  });
+
+  it('shows the compute of the day beside the estimate, and nothing without counts', async () => {
+    signedIn({ usage: usageDocument({ slot_seconds_today: 690 }) });
+    select([scene('S2B_A')]);
+    await openPanel();
+    await ndvi();
+    expect(container.querySelector('.pp-usage')?.textContent?.trim()).toBe('12 of 60 min today');
+    signedIn({ usage: null });
+    await flush();
+    expect(container.querySelector('.pp-usage')).toBeNull();
+  });
+
+  it('asks the account afresh when the panel opens signed in', async () => {
+    useAccountStore.setState({ state: 'signedIn', profile: profileOf(accountDocument()), askedAt: 0 });
+    await openPanel();
+    expect(fetchMock.mock.calls.some(([u]) => u === '/account')).toBe(true);
   });
 
   it('locks nothing without accounts', async () => {

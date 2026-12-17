@@ -186,6 +186,10 @@ mit dem Zustand des Baus (`pending`, `built`, `failed`, Hash der gelesenen Datei
 je gebautem Satz die Schlüssel mit Name, Fläche in km², Rahmen und Punkt für die Beschriftung. Keine Geometrie in
 Postgres; Kacheln und `keys.json` liegen im Objektspeicher unter `reference/boundaries/`.
 
+`056_account_terms.sql` — die Zustimmung zu den Nutzungsbedingungen (M6-18 PR 2, `docs/plans/m6/m6-18-login-frontend.md`
+§2.7, `adr/0043` T4): je Konto die zuletzt angenommene Fassung und ihr Zeitpunkt, dazu das Ereignis `terms_accepted` im
+Audit-Log. Geschrieben nur, solange `EARTHX_TERMS_VERSION` eine Fassung nennt.
+
 Die Buchführungstabelle `earthx_migrations` gehört nicht hierher, sondern dem Läufer
 (`earthx/catalog/schema.py`) und wird von ihm angelegt. Sonst müsste jedes
 Migrationsverzeichnis sie erneut mitbringen.

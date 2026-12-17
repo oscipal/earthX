@@ -6,11 +6,14 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 
 import { useAccountStore } from '../accountStore';
+import { usageRows, type Usage } from '../accountUsage';
 import { formatMoment } from '../numberFormat';
 import { useAppStore } from '../store';
 import Badge from './Badge';
 import DeleteAccountDialog from './DeleteAccountDialog';
+import TermsDialog from './TermsDialog';
 import { PlusIcon, TrashIcon } from './icons';
+import Tip from './Tip';
 
 export const ACCOUNT_LABEL = 'Account';
 export const SIGN_IN_TIP = 'Sign in, or create an account on the sign-in page';
@@ -24,11 +27,32 @@ function Section({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
+// The quota beside its limits (plan §2.6): one row with a bar per count; an operator has none.
+function UsageSection({ usage, operator }: { usage: Usage | null; operator: boolean }) {
+  if (!usage) return operator ? <p className="hint">No limits (operator)</p> : null;
+  return (
+    <ul className="account-usage">
+      {usageRows(usage).map((row) => (
+        <li key={row.text} className="account-usage-row">
+          <span className="account-usage-label">{row.label}</span>
+          <span className="account-usage-text">
+            {row.text}
+            {row.tip && <Tip text={row.tip} />}
+          </span>
+          <progress className={`account-usage-bar${row.full ? ' full' : ''}`} max={1} value={row.share} aria-hidden="true" />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export default function AccountPanel() {
   const state = useAccountStore((s) => s.state);
   const profile = useAccountStore((s) => s.profile);
   const line = useAccountStore((s) => s.line);
   const deleteStep = useAccountStore((s) => s.deleteStep);
+  // The terms of use asked for and not accepted yet (plan §2.7): the dialog stands over the page, the panel open or not.
+  const termsAsked = useAccountStore((s) => s.state === 'signedIn' && s.profile?.terms?.accepted === false);
   const { signIn, signOut, follow, askDelete, clearLine, refresh } = useAccountStore.getState();
   const open = useAppStore((s) => s.dock === 'account');
   const deleteButton = useRef<HTMLButtonElement>(null);
@@ -105,6 +129,11 @@ export default function AccountPanel() {
                 </button>
               </div>
             </Section>
+            {(profile.usage || profile.role === 'operator') && (
+              <Section label="Usage">
+                <UsageSection usage={profile.usage} operator={profile.role === 'operator'} />
+              </Section>
+            )}
             <Section label="Your data">
               <div className="account-actions">
                 <a className="btn" href="/account/export" download="account.json">
@@ -124,6 +153,7 @@ export default function AccountPanel() {
         )}
       </div>
       {deleteStep !== 'closed' && <DeleteAccountDialog host={deleteButton.current?.closest('.app') ?? document.body} />}
+      {termsAsked && deleteStep === 'closed' && <TermsDialog host={document.querySelector('.app') ?? document.body} />}
     </div>
   );
 }

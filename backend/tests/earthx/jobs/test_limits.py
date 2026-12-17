@@ -226,7 +226,7 @@ class TestCheck:
         owned(db, ALICE)
         with pytest.raises(LimitReached, match="at most 3 jobs may wait") as refused:
             limits.check(db, ALICE, 1)
-        assert refused.value.until is None
+        assert (refused.value.until, refused.value.code) == (None, "waiting")
         limits.check(db, BOB, 1)
 
     def test_dismissed_and_deleted_jobs_do_not_wait(self, db: psycopg.Connection) -> None:
@@ -241,6 +241,7 @@ class TestCheck:
         with pytest.raises(LimitReached, match="compute time of today") as refused:
             limits.check(db, ALICE, 601, now=now)
         assert refused.value.until == now.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
+        assert refused.value.code == "compute_today"
 
     def test_yesterday_counts_for_the_window_not_for_the_day(self, db: psycopg.Connection) -> None:
         spent(db, ALICE, 3600, finished_ago="1 day 1 hour")
@@ -255,7 +256,7 @@ class TestCheck:
         with pytest.raises(LimitReached, match="compute time of 30 days") as refused:
             limits.check(db, ALICE, 601)
         finished = run_row(db, oldest, "finished_at")[0]
-        assert refused.value.until == finished + timedelta(days=30)
+        assert (refused.value.until, refused.value.code) == (finished + timedelta(days=30), "compute_window")
         spent(db, ALICE, 100_000, finished_ago="31 days")
         assert limits.usage(db, ALICE).slot_seconds_window == 36000 - 600
 
@@ -266,6 +267,7 @@ class TestCheck:
         with pytest.raises(LimitReached, match="results of the account") as refused:
             limits.check(db, ALICE, 1)
         assert refused.value.until is not None and refused.value.until - datetime.now(UTC) < timedelta(days=3)
+        assert refused.value.code == "results"
 
     def test_an_expired_or_deleted_result_frees_its_bytes(self, db: psycopg.Connection) -> None:
         spent(db, ALICE, 0, size=10 * GB, expires_in="-1 second")
@@ -279,7 +281,7 @@ class TestCheck:
         limits.check_egress(db, ALICE, 10)
         with pytest.raises(LimitReached, match="downloads of 30 days") as refused:
             limits.check_egress(db, ALICE, 11)
-        assert refused.value.until is not None
+        assert refused.value.until is not None and refused.value.code == "downloads"
         db.execute("UPDATE public.earthx_egress SET at = clock_timestamp() - interval '31 days'")
         limits.check_egress(db, ALICE, 50 * GB)
         limits.check_egress(db, BOB, 50 * GB)
@@ -289,10 +291,16 @@ class TestCheck:
             permalinks.create(db, {"a": 1}, owner=ALICE)
         limits.check_permalink(db, ALICE)
         permalinks.create(db, {"a": 1}, owner=ALICE)
-        with pytest.raises(LimitReached, match="at most 50 permalinks"):
+        with pytest.raises(LimitReached, match="at most 50 permalinks") as refused:
             limits.check_permalink(db, ALICE)
+        assert refused.value.code == "permalinks"
         permalinks.create(db, {"a": 1})
         limits.check_permalink(db, BOB)
+
+    def test_a_refusal_names_only_a_known_limit(self) -> None:
+        assert set(limits.CODES) == {"compute_today", "compute_window", "waiting", "results", "downloads", "permalinks"}
+        with pytest.raises(ValueError, match="unknown limit code"):
+            LimitReached("over", None, "jobs")
 
     def test_the_numbers_come_from_the_row(self, db: psycopg.Connection) -> None:
         db.execute("UPDATE public.earthx_account_limits SET daily_slot_seconds = 10")

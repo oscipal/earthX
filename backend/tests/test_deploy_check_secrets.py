@@ -393,13 +393,13 @@ def test_identity_starts_locked_with_its_role_and_without_mail(box: Secrets) -> 
 def test_accounts_pass_with_the_client_secrets_and_lists_of_subjects(box: Secrets) -> None:
     _clients(box)
     box.settings.update(EARTHX_ACCESS="accounts", EARTHX_ACCOUNTS=f"{_uuid('a')},{_uuid('b')}",
-                        EARTHX_OPERATORS=_uuid("a"), EARTHX_SIGNUP="open")
+                        EARTHX_OPERATORS=_uuid("a"), EARTHX_SIGNUP="open", EARTHX_TERMS_VERSION="2027-01")
     box.write_settings()
     result = box.run()
     assert result.returncode == 0, result.stdout
     lines = result.stdout.splitlines()
     for line in ("settings: EARTHX_ACCESS accounts", "settings: EARTHX_ACCOUNTS form", "settings: EARTHX_OPERATORS form",
-                 "settings: EARTHX_SIGNUP open"):
+                 "settings: EARTHX_SIGNUP open", "settings: EARTHX_TERMS_VERSION form"):
         assert f"ok    {line}" in lines
 
 
@@ -418,12 +418,14 @@ def test_identity_mails_with_an_account_of_its_own_at_the_relay(box: Secrets) ->
     ({"EARTHX_ACCESS": "Accounts"}, "settings: EARTHX_ACCESS: want locked or accounts"),
     ({"EARTHX_ACCESS": "accounts"}, "settings: EARTHX_ACCESS=accounts needs auth/client_secret"),
     ({"EARTHX_SIGNUP": "yes"}, "settings: EARTHX_SIGNUP: want open or empty"),
+    ({"EARTHX_TERMS_VERSION": "2027 01"}, "settings: EARTHX_TERMS_VERSION: want 1 to 32"),
+    ({"EARTHX_TERMS_VERSION": "v" * 33}, "settings: EARTHX_TERMS_VERSION: want 1 to 32"),
     ({"EARTHX_ACCOUNTS": "otto"}, "settings: EARTHX_ACCOUNTS: want sub values"),
     ({"EARTHX_ACCOUNTS": "someone@platform.invalid"}, "settings: EARTHX_ACCOUNTS: want sub values"),
     ({"EARTHX_OPERATORS": "00000000-0000-0000-0000-000000000000, 00000000-0000-0000-0000-000000000001"},
      "settings: EARTHX_OPERATORS: want sub values"),
     ({"EARTHX_OPERATORS": "00000000-0000-0000-0000-00000000000A"}, "settings: EARTHX_OPERATORS: want sub values"),
-], ids=["public", "case", "no-clients", "signup", "name", "address", "space", "upper-case"])
+], ids=["public", "case", "no-clients", "signup", "terms-space", "terms-long", "name", "address", "space", "upper-case"])
 def test_a_wrong_setting_of_the_accounts_is_refused(box: Secrets, change: dict[str, str], message: str) -> None:
     _settings(**change)(box)
     result = box.run()

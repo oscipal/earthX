@@ -22,7 +22,7 @@ from fastapi.routing import APIRoute
 
 from earthx.api.processing_route import JobApi, Problem, _db
 from earthx.api.viewer import SESSION_CHALLENGE
-from earthx.identity.accounts import Accounts, LoginEnd, LoginRefused, LoginStart
+from earthx.identity.accounts import Accounts, LoginEnd, LoginRefused, LoginStart, TermsRefused
 from earthx.identity.idp_client import IdpError
 from earthx.identity.oidc import OPERATOR_ROLE
 from earthx.identity.sessions import (
@@ -181,6 +181,29 @@ async def delete_account(request: Request) -> Response:
     response = Response(status_code=204)
     response.headers.append("Set-Cookie", clear_cookie(SESSION_COOKIE))
     return response
+
+
+@router.post("/terms", status_code=204)
+async def accept_terms(request: Request) -> Response:
+    """The consent to the terms of use: ``{"version": "<the version of GET /account>"}`` (M6-18 PR 2, T4)."""
+    _json_only(request)
+    session = await _session(request)
+    try:
+        body = json.loads(await request.body())
+    except (ValueError, UnicodeDecodeError):
+        body = None
+    version = body.get("version") if isinstance(body, dict) else None
+    if not isinstance(version, str) or not version:
+        raise Problem(400, "send the version of the terms you accept")
+    try:
+        await _accounts(request).accept_terms(session, version)
+    except TermsRefused as refused:
+        if not refused.asked:
+            raise Problem(404, "there are no terms to accept") from None
+        raise Problem(409, "these are not the terms asked for now; reload the page") from None
+    except LoginRefused:
+        raise Problem(401, "sign in first", headers=SESSION_CHALLENGE) from None
+    return Response(status_code=204)
 
 
 @router.get("/export")

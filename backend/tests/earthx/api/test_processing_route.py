@@ -121,7 +121,9 @@ def count(db: psycopg.Connection, table: str) -> int:
 def problem(response: httpx.Response, status: int | None = None) -> dict[str, Any]:
     assert response.headers["content-type"] == "application/problem+json", response.text
     body = response.json()
-    assert set(body) == {"type", "title", "status", "detail"}
+    # Only a refusal over a limit adds members: the code of the limit and, where known, when it frees (M6-18 PR 2).
+    extra = {"limit", "until"} if body.get("type") == "urn:earthx:limit-reached" else set()
+    assert {"type", "title", "status", "detail"} <= set(body) <= {"type", "title", "status", "detail"} | extra
     assert body["status"] == response.status_code
     if status is not None:
         assert response.status_code == status

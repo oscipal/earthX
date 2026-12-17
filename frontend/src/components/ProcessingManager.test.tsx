@@ -14,7 +14,8 @@ import { resetJobs, setTrackerOptions, useProcessingStore } from '../processingS
 import css from '../index.css?raw';
 import { useAppStore } from '../store';
 import tokens from '../tokens.css?raw';
-import ProcessingManager, { ADD_TO_LAYERS_TIP, ALREADY_A_LAYER_TIP, GROUP_NOT_EMPTY_TIP, NOT_KEPT_TEXT, STORAGE_FULL_TIP } from './ProcessingManager';
+import ProcessingManager, { ADD_TO_LAYERS_TIP, ALREADY_A_LAYER_TIP, GROUP_NOT_EMPTY_TIP, KEPT_ACCOUNT_TIP, KEPT_HERE_TIP, NOT_KEPT_TEXT, SIGNED_OUT_TEXT, STORAGE_FULL_TIP } from './ProcessingManager';
+import { ORDER_ELSEWHERE_TIP } from '../jobState';
 import { tipOf } from '../fixtures/tips';
 
 declare global {
@@ -116,6 +117,31 @@ describe('the rows', () => {
     expect(container.querySelector('.pm-empty')?.textContent).toBe('No jobs yet.');
     put({ jobs: [jobEntry(1, { archived: true })] });
     expect(container.querySelector('.pm-empty')?.textContent).toBe('No active jobs.');
+  });
+
+  it('asks to sign in, not "No jobs yet.", while the account is signed out (M6-18 §2.5)', () => {
+    put({ jobSource: 'none' });
+    mount();
+    expect(container.querySelector('.pm-empty')?.textContent).toBe(SIGNED_OUT_TEXT);
+  });
+
+  it('says where the jobs are kept: in this browser, or by the account', () => {
+    mount();
+    expect(container.querySelector('.pm-head [data-tip]')?.getAttribute('data-tip')).toBe(KEPT_HERE_TIP);
+    put({ jobSource: 'account' });
+    expect(container.querySelector('.pm-head [data-tip]')?.getAttribute('data-tip')).toBe(KEPT_ACCOUNT_TIP);
+  });
+
+  it('locks "Run again" of an account job whose order this browser never kept, and says why', () => {
+    put({ jobSource: 'account', jobs: [jobEntry(1, { phase: 'failed', order: null })] });
+    mount();
+    const retry = rows()[0].querySelector('button[aria-label^="Run again"]');
+    expect(retry?.getAttribute('aria-disabled')).toBe('true');
+    expect(retry?.getAttribute('data-tip')).toBe(ORDER_ELSEWHERE_TIP);
+    click(retry);
+    expect(fetchMock).not.toHaveBeenCalledWith('/processes/recipe/execution', expect.anything());
+    put({ jobSource: 'browser' });
+    expect(rows()[0].querySelector('button[aria-label^="Run again"]')).toBeNull();
   });
 
   it('lists a job with its title, progress and expiry, the newest first', () => {

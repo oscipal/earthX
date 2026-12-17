@@ -186,3 +186,41 @@ describe('a session that ends during the visit (§2.1)', () => {
     expect(useAccountStore.getState()).toMatchObject({ state: 'off', sessionEnded: false });
   });
 });
+
+describe('accepting the terms of use (§2.7)', () => {
+  const asked = (accepted: boolean, version = '2027-01') => profileOf(accountDocument({ terms: { version, accepted } }));
+  beforeEach(() => useAccountStore.setState({ state: 'signedIn', profile: asked(false) }));
+  const sent = () => fetcher.mock.calls.filter(([url]) => url === '/account/terms') as [string, RequestInit][];
+
+  it('sends the version asked for as JSON, and reads the account afresh after 204', async () => {
+    fetcher.mockImplementation(async (url: string) => (url === '/account/terms' ? answer(204) : answer(200, accountDocument({ terms: { version: '2027-01', accepted: true } }))));
+    await useAccountStore.getState().acceptTerms();
+    const [[, init]] = sent();
+    expect([init.method, (init.headers as Record<string, string>)['Content-Type'], init.body]).toEqual(['POST', 'application/json', '{"version":"2027-01"}']);
+    expect(useAccountStore.getState()).toMatchObject({ termsBusy: false, termsError: null, profile: { terms: { accepted: true } } });
+  });
+
+  it('asks again with the new version after 409, and says why', async () => {
+    fetcher.mockImplementation(async (url: string) => (url === '/account/terms' ? answer(409, { detail: 'x' }) : answer(200, accountDocument({ terms: { version: '2027-02', accepted: false } }))));
+    await useAccountStore.getState().acceptTerms();
+    expect(useAccountStore.getState()).toMatchObject({ profile: { terms: { version: '2027-02', accepted: false } }, termsError: expect.stringContaining('changed') });
+  });
+
+  it('keeps the question when the answer does not arrive', async () => {
+    fetcher.mockRejectedValue(new TypeError('offline'));
+    await useAccountStore.getState().acceptTerms();
+    expect(useAccountStore.getState()).toMatchObject({ termsBusy: false, termsError: 'Your answer did not arrive. Try again.', profile: { terms: { accepted: false } } });
+  });
+
+  it('ends the account in the page after a 401', async () => {
+    fetcher.mockResolvedValue(answer(401, { detail: 'sign in first' }));
+    await useAccountStore.getState().acceptTerms();
+    expect(useAccountStore.getState()).toMatchObject({ state: 'signedOut', sessionEnded: true });
+  });
+
+  it('sends nothing while no terms are asked for', async () => {
+    useAccountStore.setState({ profile: profileOf(accountDocument()) });
+    await useAccountStore.getState().acceptTerms();
+    expect(sent()).toEqual([]);
+  });
+});

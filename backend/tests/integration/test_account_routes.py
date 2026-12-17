@@ -306,6 +306,70 @@ async def test_the_account_page_answers_503_while_the_idp_is_away(idp, require_p
     assert answer.status_code == 503 and answer.headers["content-type"] == "application/problem+json"
 
 
+# --- Terms of use (M6-18 PR 2, plan §2.7, T4) --------------------------------------------------------------------------
+
+
+async def test_without_a_version_nobody_is_asked(idp, require_postgres_env) -> None:
+    async with open_accounts(idp) as accounts, browser(app_with(accounts)) as client:
+        await sign_in(client, idp)
+        assert "terms" not in (await client.get("/account")).json()
+        refused = await client.post("/account/terms", json={"version": "2027-01"})
+        assert refused.status_code == 404
+        assert await rows(accounts, "SELECT terms_version FROM identity.account") == [(None,)]
+
+
+async def test_the_consent_is_taken_once_for_the_version_asked_for(idp, require_postgres_env) -> None:
+    async with open_accounts(idp, terms_version="2027-01") as accounts, browser(app_with(accounts)) as client:
+        await sign_in(client, idp)
+        assert (await client.get("/account")).json()["terms"] == {"version": "2027-01", "accepted": False}
+        assert (await client.post("/account/terms", json={"version": "2027-01"})).status_code == 204
+        assert (await client.get("/account")).json()["terms"] == {"version": "2027-01", "accepted": True}
+        session = await accounts.session(client.cookies.get(sessions.SESSION_COOKIE))
+        assert session is not None and accounts.terms_accepted(session)
+        events = await rows(accounts, "SELECT event FROM identity.audit ORDER BY audit_id")
+        assert events[-1] == ("terms_accepted",)
+        export = (await client.get("/account/export")).json()
+        assert export["terms"]["version"] == "2027-01" and export["terms"]["accepted"].endswith("Z")
+
+
+async def test_a_new_version_asks_again(idp, require_postgres_env) -> None:
+    async with open_accounts(idp, terms_version="2027-01") as accounts, browser(app_with(accounts)) as client:
+        await sign_in(client, idp)
+        await client.post("/account/terms", json={"version": "2027-01"})
+        accounts.config = config(terms_version="2027-06")
+        accounts.cache = SessionCache()
+        assert (await client.get("/account")).json()["terms"] == {"version": "2027-06", "accepted": False}
+        session = await accounts.session(client.cookies.get(sessions.SESSION_COOKIE))
+        assert session is not None and not accounts.terms_accepted(session)
+
+
+@pytest.mark.parametrize(
+    ("headers", "content", "status"),
+    [
+        ({}, b'{"version": "2027-01"}', 415),
+        (JSON, b'{"version": "2026-01"}', 409),
+        (JSON, b'{"version": ""}', 400),
+        (JSON, b'{"version": 2027}', 400),
+        (JSON, b'["2027-01"]', 400),
+        (JSON, b"not json", 400),
+        (JSON, b"\xff\xfe", 400),
+    ],
+)
+async def test_a_consent_that_does_not_fit_is_not_taken(idp, headers, content, status, require_postgres_env) -> None:
+    async with open_accounts(idp, terms_version="2027-01") as accounts, browser(app_with(accounts)) as client:
+        await sign_in(client, idp)
+        answer = await client.post("/account/terms", content=content, headers=headers)
+        assert answer.status_code == status and answer.headers["content-type"] == "application/problem+json"
+        assert await rows(accounts, "SELECT terms_version FROM identity.account") == [(None,)]
+        assert ("terms_accepted",) not in await rows(accounts, "SELECT event FROM identity.audit")
+
+
+async def test_a_consent_wants_a_session(idp, require_postgres_env) -> None:
+    async with open_accounts(idp, terms_version="2027-01") as accounts, browser(app_with(accounts)) as client:
+        answer = await client.post("/account/terms", json={"version": "2027-01"})
+    assert answer.status_code == 401 and answer.headers["www-authenticate"] == "Session"
+
+
 # --- Export and deletion ----------------------------------------------------------------------------------------------
 
 

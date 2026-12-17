@@ -65,6 +65,8 @@ class Session:
     auth_time: datetime
     last_seen_at: datetime
     expires_at: datetime
+    #: The version of the terms of use the account accepted last (migration 055), ``None`` if none.
+    terms_version: str | None = None
 
 
 class SessionCache:

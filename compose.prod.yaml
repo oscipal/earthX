@@ -291,6 +291,8 @@ services:
       # `sub` values of the IdP; the mail of I15 goes out only with an account of its own at the relay.
       EARTHX_ACCESS: ${EARTHX_ACCESS:-locked}
       EARTHX_SIGNUP: ${EARTHX_SIGNUP:-}
+      # M6-18 (plan §2.7, T4): the version of the terms of use every account accepts first; empty, nobody is asked.
+      EARTHX_TERMS_VERSION: ${EARTHX_TERMS_VERSION:-}
       EARTHX_ACCOUNTS: ${EARTHX_ACCOUNTS:-}
       EARTHX_OPERATORS: ${EARTHX_OPERATORS:-}
       EARTHX_IDP_INTERNAL_URL: http://auth:8080/auth
