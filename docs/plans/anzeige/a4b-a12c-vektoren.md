@@ -17,7 +17,7 @@
   braucht es nicht. A14 ist inzwischen für die Raster-Dateien vergeben (`a14-raster-dateien.md`).
 - **Stand 03.12.2026:** Otto hat F1–F9 beantwortet, alle mit 1; F1 und F2 mit Zusatz (§13a). Die Zahlen aus
   `a4b-bestand` stehen in §9a (fünf von acht Dateien). Noch ist kein Vektor importiert: Der erste Harvest nach A4 steht aus.
-- **Stand 17.12.2026, A4b PR 1:** Probe und Import der Dienste gebaut (§10a), Draft-PR [#PRNUM](https://github.com/oscipal/earthX/pull/PRNUM).
+- **Stand 17.12.2026, A4b PR 1:** Probe und Import der Dienste gebaut (§10a), Draft-PR [#564](https://github.com/oscipal/earthX/pull/564).
   Seit dem Plan gilt vor ihm: WMS ist aus der Oberfläche genommen (A20, `show_wms: false`), F2 ist damit für Einträge
   ohne Block überholt: Wo es einen WFS gibt, ist der Vektor die Anzeige. Die Website zeigt nur Anzeigbares (A22); ein
   Dienst wird sichtbar, sobald seine Anzeige die Prüfung bestanden hat. Takt je Adresse gilt (QS-1). Offen: F12–F14
@@ -935,7 +935,7 @@ zuerst. Die Entwürfe mit Adressen bleiben im Container (`/tmp`, nur für den Be
 Dienst durch, im Takt seines Hosts, und baut PMTiles in einem temporären Ordner, der danach gelöscht wird. Datenbank
 nur lesend, kein Upload. Die Ausgabe nennt Hosts, Codes und Zahlen, keine Adresse, keinen Typ, keine Kennung.
 
-Aufruf: `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr PRNUM -Name a4b-probe`
+Aufruf: `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 564 -Name a4b-probe`
 
 <!-- local-check:a4b-probe -->
 ```powershell
