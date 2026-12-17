@@ -21,8 +21,8 @@
   Seit dem Plan gilt vor ihm: WMS ist aus der Oberfläche genommen (A20, `show_wms: false`), F2 ist damit für Einträge
   ohne Block überholt: Wo es einen WFS gibt, ist der Vektor die Anzeige. Die Website zeigt nur Anzeigbares (A22); ein
   Dienst wird sichtbar, sobald seine Anzeige die Prüfung bestanden hat. Takt je Adresse gilt (QS-1). F12–F14 hat
-  Otto am 17.12.2026 beantwortet (§13c). Den Probelauf `a4b-probe` vom 17.12.2026 wertet §10b aus, mit Fixes
-  und dem Probelauf `a4b-probe-2`.
+  Otto am 17.12.2026 beantwortet (§13c). Die Probeläufe `a4b-probe` und `a4b-probe-2` vom 17.12.2026 wertet
+  §10b aus.
 - **Autonomiestufe dieses Plans:** C, nur Dokumente. Draft-PR [#513](https://github.com/oscipal/earthX/pull/513).
   - Geändert sind nur dieser Plan und eine Zeile im Entscheidungslog.
   - Unverändert bleiben `backend/`, `frontend/`, `scripts/`, Migrationen, Registry, Fixtures, `adr/0039`, der
@@ -1005,7 +1005,8 @@ Zwei Blöcke je Eintrag (F12) sind eine eigene Aufgabe mit Migration, nicht Teil
 
 Notizen der Probe: `type_ambiguous` 12, `wfs_version` 2, `redirect_offhost` 1, `host_resting` 1.
 
-**1. Hamburg, `tool_failed` ohne `detail`.**
+**1. Hamburg, `tool_failed` ohne `detail`.** Überholt durch `a4b-probe-2` (unten, 2): Hamburg scheitert beim
+Wandeln, nicht an tippecanoe.
 
 - Aus `dienste.txt` nicht ableitbar: Das Kind loggte nichts, und die Klasse eines Fehlers kam nur aus der Meldung des
   Werkzeugs, die nie gespeichert wird.
@@ -1023,7 +1024,7 @@ Notizen der Probe: `type_ambiguous` 12, `wfs_version` 2, `redirect_offhost` 1, `
 - **Fix in PR 1:** `ogr2ogr -nlt CONVERT_TO_LINEAR` beim Schreiben des FlatGeobuf, für Dienste und für Dateien aus A4.
   Getestet mit echtem GDAL und tippecanoe an einer Seite in EPSG:2056 mit Bogen.
 
-**2. Genf, `check_empty`.**
+**2. Genf, `check_empty`.** Überholt durch `a4b-probe-2` (unten, 1): 25 Kacheln; die Prüfung wählte die falschen.
 
 - **Der Verdacht EPSG:2056/Achsenfolge bestätigt sich nicht.** Die Versuche liefen mit Wegwerf-Skripten in der
   Sitzung (GDAL 3.8, tippecanoe 2.49), nicht als Tests im Repo; als Tests liegen nur Bogen und Linien ohne Länge vor.
@@ -1166,6 +1167,61 @@ Get-Content (Join-Path $out 'dauer.txt')
 - **Dauer:** A wie am 17.12. (rund 3 min). B höchstens 10 × 100 Seiten zu 1 s plus Werkzeuge, also unter 30 min.
 - Bitte `dienste.txt` und die vier JSON-Dateien anhängen.
 
+### Auswertung `a4b-probe-2` (Otto, 17.12.2026, 222 s)
+
+**A:** dieselben 20 Proben. 3 Entwürfe; Wandlitz endete diesmal in der Probe als `gateway`.
+
+| Host | Ergebnis | Befund |
+|---|---|---|
+| `geodienste.hamburg.de` | `tool_failed`, `step:convert tool:ogr2ogr exit:1 gdal:1` | siehe 2 |
+| `vector.sitg.ge.ch` | `check_empty`, 16 Linien, `tiles 25`, `tiles_kb 26.5` | siehe 1 |
+| `ows.geo.tg.ch` | `passed`, 34 Punkte, `peak_mb 81.8`, `tiles 117` | Messung greift |
+
+**B:** 40 Proben, 1 Entwurf mit 2 Seiten: `map.stadtluzern.ch`, `passed`, 1 811 Punkte, 628,5 KB in 11,5 s. Notizen:
+`type_ambiguous` 22, `address_busy` 4, `host_resting` 3, `capabilities_invalid` 2, `redirect_offhost` 2,
+`wfs_version` 2, `paging_missing` 1, `type_missing` 1; 3 ohne Lizenz für Vektoren ausgelassen; 2 Entwürfe unter 2
+Seiten nur geprobt.
+
+**1. Genf: Die Prüfung verwarf gültige Daten. Behoben in PR 1.**
+
+- Die Annahme „Linien ohne Länge, 0 Kacheln“ (oben) trifft nicht zu: Es gab 25 Kacheln.
+- **Was `check_empty` prüft:** Der Import wählt die Zoomstufe, auf der die Ausdehnung mindestens 2 Kacheln breit ist
+  (`check_tiles`, nur nach der Breite). Gelesen werden drei Kacheln: an der Mitte, an der SW- und an der NO-Ecke der
+  Ausdehnung. Liegen in ihnen keine Objekte der Ebene, ist das Ergebnis `empty`.
+- **Warum es bei vorhandenen Kacheln anschlug:** Liegen die Objekte an anderen Stellen der Ausdehnung, etwa in zwei
+  Gruppen im NW und im SO, sind Mitte und beide Ecken leer. tippecanoe schreibt keine leere Kachel; die Datei hat
+  Kacheln, nur nicht dort.
+- Nachgestellt mit 16 synthetischen Linien in zwei Gruppen: `check_empty` bei 18 Kacheln.
+- **Fix:** Haben die drei Kacheln keine Objekte, liest die Prüfung bis zu drei Kacheln derselben Zoomstufe, die das
+  Archiv innerhalb der Ausdehnung hat, von der Mitte aus, höchstens 4 096 nachgeschlagene Stellen. Sie gehen wie
+  bisher als `readback` mit Hash an die Nachprüfung nach dem Upload.
+- Nur die Prüfung im Import (`processing/vector_import.py`) ändert sich. `check_tiles` für Kartendienste bleibt
+  unverändert, dort kennt die Prüfung die Kacheln nicht im Voraus.
+- Ein Archiv ohne Kachel (Linien ohne Länge) bleibt `empty`. Test: zwei Gruppen von Linien bestehen.
+
+**2. Hamburg: Die Bogen-Annahme ist nicht belegt. Klasse in `detail`, kein Umbau.**
+
+- `gdal:1` ist CPLE_AppDefined, die Klasse fast jedes Fehlers eines Treibers. Allein sagt sie nichts.
+- Neu: `cause:` aus Wörtern der ersten GDAL-Fehlerzeile, nur als fester Name:
+  - `null-geometry`, `geometry-type`, `encoding`, `field`;
+  - Warnungen zählen nicht, der Text der Meldung wird nie gespeichert;
+  - in `detail` und als Feld der Logzeile `display child failed`.
+- **Wahrscheinliche Ursache, nachgestellt:** Objekte ohne Geometrie. Der FlatGeobuf-Treiber nimmt sie mit räumlichem
+  Index nicht an („NULL geometry not supported …“). Das ergibt genau `step:convert tool:ogr2ogr exit:1 gdal:1`, jetzt
+  mit `cause:null-geometry`.
+- Gemischte Geometrietypen (Punkte und Linien) ergeben dagegen `geometry_mixed`, nicht `tool_failed`.
+- **Bekannte offene Stelle:** Ein Dienst mit Objekten ohne Geometrie scheitert beim Wandeln. Ob solche Objekte
+  verworfen werden (und gezählt) oder der Import endet, ist nicht entschieden (F16, §13b).
+
+**3. Wandlitz `gateway`:** beim Anbieter, kein Fix.
+
+**4. Seiten:** Real geprüft ist nur ein Dienst mit 2 Seiten (Luzern, vollständig). Mehr als 2 Seiten prüft erst der
+Harvest mit A4b PR 2 real. Lücken und Doppelte fängt dort die Prüfung der Vollständigkeit ab (`paging_unstable`,
+`truncated`), und der Bericht zählt sie je Host (F14). Kein dritter Probelauf.
+
+**5. `type_ambiguous` 22 von 40 in B:** bestätigt A24, nichts weiter.
+
+
 ## 11. Regeln und Dokumente, die sich ändern
 
 | Dokument | Änderung | wann |
@@ -1301,6 +1357,13 @@ nennt. XML-Schemas von WFS nennen praktisch nie ein eindeutiges Feld.
    Folgeaufgabe **(Empfehlung, falls es so ist)**
 2. Eine andere Aufgabe: bitte nennen, dann prüfe ich sie gegen die Zahlen
 3. A23 gibt es noch nicht; Folgeaufgabe „Typwahl bei mehreren Typen“ wie in §10b vorgeschlagen
+
+**F16 — Objekte ohne Geometrie in einem Dienst (§10b, Auswertung `a4b-probe-2`, 2)?** Heute scheitert der Import
+beim Wandeln (`tool_failed`, `cause:null-geometry`).
+1. Beim Wandeln verwerfen und zählen wie `columns_dropped` (`features_dropped`); der Import läuft weiter, wenn
+   Objekte mit Geometrie bleiben. In A4b PR 2 **(Empfehlung)**
+2. Import endet mit eigenem Code `geometry_null` statt `tool_failed`
+3. Bleibt wie heute
 
 ## 13c. Antworten Otto (17.12.2026)
 
