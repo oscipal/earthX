@@ -89,8 +89,9 @@ def _source(host: str) -> tuple[str, str, str]:
     return host, "WFS", f"https://{host}/wfs?SERVICE=WFS&TYPENAMES=bsp:schutzgebiete"
 
 
-def _probe(hosts: list[str], want: int = 10, pages: tuple[int, int] = (1, trial.MAX_PAGES),  # type: ignore[no-untyped-def]
-           **server: object):
+def _probe(  # type: ignore[no-untyped-def]
+    hosts: list[str], want: int = 10, pages: tuple[int, int] = (1, trial.MAX_PAGES), **server: object
+):
     asked: list[str] = []
     policies: list[Policy] = []
     opener = _opener(_server(asked, **server), policies)  # type: ignore[arg-type]

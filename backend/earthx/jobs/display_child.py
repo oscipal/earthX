@@ -35,7 +35,7 @@ def _run(workdir: Path, conn: Any) -> None:
         result = run_import(workdir, fetch=gateway_fetch(pacer), pages=gateway_pages(pacer), beat=beat)
     except ImportFailed as failed:
         said = dict(item.split(":", 1) for item in failed.detail if ":" in item)
-        LOGGER.warning("display import failed",
+        LOGGER.warning("display child failed",
                        extra={"code": failed.code, **{key: said[key] for key in _LOGGED if key in said}})
         conn.send(("failed", failed.code, list(failed.detail)))
     else:

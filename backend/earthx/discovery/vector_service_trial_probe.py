@@ -127,9 +127,8 @@ async def probe_sources(
     pages: tuple[int, int] = (1, MAX_PAGES),
 ) -> list[tuple[Probed, str]]:
     """The probe of the step on ``sources`` in their order, :data:`BATCH` at a time, until ``want`` drafts with
-    between ``pages`` pages (least and most); a host that
-    asks for a Crawl-delay above ``max_crawl_delay`` gives ``crawl_delay`` as in the step. Each result with the address
-    of its resource (for nothing but the drafts)."""
+    between ``pages`` pages (least and most). A host that asks for a Crawl-delay above ``max_crawl_delay`` gives
+    ``crawl_delay`` as in the step. Each result with the address of its resource (for nothing but the drafts)."""
     checked = []
     for _host, fmt, href in sources:
         try:

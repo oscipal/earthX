@@ -40,7 +40,7 @@ def test_a_failed_tool_is_logged_with_its_step_tool_exit_and_gdal_class(
         display_child._run(tmp_path, conn)
     assert conn.sent == [("failed", "tool_failed", list(detail))]
     (record,) = [record for record in caplog.records if record.name == display_child.__name__]
-    assert record.getMessage() == "display import failed" and record.levelno == logging.WARNING
+    assert record.getMessage() == "display child failed" and record.levelno == logging.WARNING
     assert (record.code, record.step, record.tool, record.exit, record.gdal) == ("tool_failed", "tiles", "tippecanoe",
                                                                                  "1", "6")
     assert not hasattr(record, "ext"), "only where a tool failed is logged, nothing of the source"

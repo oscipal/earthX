@@ -84,7 +84,9 @@ _LEASE_LOST = "lease_lost"
 MAX_DETAIL = 16
 #: The kinds of detail there are (`processing.vector_import`, `processing.raster_convert`, `gateway.robots`); a value never
 #: holds ``//``, so no address passes for one.
-_DETAIL = re.compile(r"^(ext|dir|ctype|head|group|rule|depth|bands|dtype|files|size|step|tool|exit|gdal):(?!/)(?!.*//)[a-z0-9.+/-]{1,32}$")
+_DETAIL = re.compile(
+    r"^(ext|dir|ctype|head|group|rule|depth|bands|dtype|files|size|step|tool|exit|gdal):(?!/)(?!.*//)[a-z0-9.+/-]{1,32}$"
+)
 
 
 def is_detail(value: object) -> bool:

@@ -310,7 +310,8 @@ def _gml(start: int, count: int, field: str) -> bytes:
         f'<wfs:member><b:roads gml:id="roads.{start + i}"><b:{field}>{start + i}</b:{field}><b:geom>'
         f'<gml:Point srsName="urn:ogc:def:crs:EPSG::4326"><gml:pos>48.0 {11.0 + (start + i) / 1000}</gml:pos>'
         f"</gml:Point></b:geom></b:roads></wfs:member>" for i in range(count))
-    return ('<wfs:FeatureCollection xmlns:wfs="http://www.opengis.net/wfs/2.0" xmlns:gml="http://www.opengis.net/gml/3.2" '
+    return ('<wfs:FeatureCollection xmlns:wfs="http://www.opengis.net/wfs/2.0" '
+            'xmlns:gml="http://www.opengis.net/gml/3.2" '
             f'xmlns:b="https://example.org/b">{members}</wfs:FeatureCollection>').encode()
 
 
@@ -328,14 +329,16 @@ def test_arcs_of_a_wfs_become_lines_that_tippecanoe_reads(tmp_path: Path) -> Non
     # The probe of 17.12.2026: a `gml:Arc` came into the FlatGeobuf as a curve, which `tippecanoe` refused.
     session = _Pages({"0": (FIXTURES / "page-curve.gml").read_bytes()}, _hits(2))
     result = run_import(_job(tmp_path), fetch=_no_file, pages=lambda url: session)
-    assert (result["outcome"], result["features"], result["geometry"]) == ("passed", 2, "line") and result["tiles"] > 0
+    assert (result["outcome"], result["features"], result["geometry"]) == ("passed", 2, "line")
+    assert result["tiles"] > 0
     assert 6.0 < result["west"] < result["east"] < 6.2 and 46.1 < result["south"] < result["north"] < 46.3
 
 
 @needs_tools
 def test_lines_of_no_length_leave_no_tile_and_fail_the_check_as_empty(tmp_path: Path) -> None:
     # The probe of 17.12.2026 (one service: lines read, no tile): `tippecanoe` drops a line whose points are one.
-    page = (FIXTURES / "page-curve.gml").read_text().replace("2500300 1117000 2500500 1117050", "2500300 1117000 2500300 1117000")
+    page = (FIXTURES / "page-curve.gml").read_text(encoding="utf-8")
+    page = page.replace("2500300 1117000 2500500 1117050", "2500300 1117000 2500300 1117000")
     page = page.replace(page[page.index("<wfs:member>"):page.index("</wfs:member>") + len("</wfs:member>")], "", 1)
     session = _Pages({"0": page.encode()}, _hits(1))
     result = run_import(_job(tmp_path), fetch=_no_file, pages=lambda url: session)

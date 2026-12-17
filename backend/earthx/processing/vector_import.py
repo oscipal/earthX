@@ -47,7 +47,7 @@ import zlib
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 from defusedxml import ElementTree as DefusedET
 from defusedxml.common import DefusedXmlException
@@ -451,6 +451,10 @@ def _rss_bytes(pid: int) -> int:
     return total
 
 
+#: The steps of an import that run a tool, as a failure names them (``step:tiles``).
+Step = Literal["formats", "info", "merge", "convert", "query", "tiles"]
+
+
 @dataclass
 class _Runner:
     """Runs the tools of one import under its deadline and the memory limit; keeps the peak for the result."""
@@ -460,7 +464,7 @@ class _Runner:
     beat: Callable[[float], None]
     peak_bytes: int = 0
 
-    def run(self, args: Sequence[str], *, cwd: Path, step: str, stdout: Path | None = None) -> str:
+    def run(self, args: Sequence[str], *, cwd: Path, step: Step, stdout: Path | None = None) -> str:
         """Run one tool; its standard error (at most 64 KB, for the class of a failure only), or :class:`ImportFailed`.
 
         A failure says in its detail at which ``step``, with which tool and exit status, and the class of the first GDAL
@@ -510,11 +514,11 @@ class _Runner:
 
 
 #: The class of a GDAL error (``CPLErrorNum``) at the start of its line; the message after it is never kept.
-_GDAL_ERROR = re.compile(r"^ERROR (\d{1,3}):", re.MULTILINE)
+_GDAL_ERROR = re.compile(r"^ERROR ([0-9]{1,3}):", re.MULTILINE)
 _TOOL_NAME = re.compile(r"[^a-z0-9.+-]")
 
 
-def _failure_detail(step: str, tool: str, status: int, text: str) -> tuple[str, ...]:
+def _failure_detail(step: Step, tool: str, status: int, text: str) -> tuple[str, ...]:
     """Where a tool failed, as details of the failure: the step, the name of the tool, its exit status and the class
     of its first GDAL error."""
     name = _TOOL_NAME.sub("", Path(tool).name.lower())[:32] or "tool"
