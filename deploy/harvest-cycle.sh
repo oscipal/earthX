@@ -546,6 +546,8 @@ main() {
     n=$((n + 1))
   done
   RUN_DIR=$OUT_ROOT/$STAMP
+  # The run of the guard against the pattern of a scan (M6-30 §2.9): compose hands it to every step.
+  export EARTHX_HARVEST_RUN=$STAMP
   mkdir -p "$RUN_DIR"
   LOG=$RUN_DIR/protokoll.txt
   LAST_OUTPUT=$(mktemp)

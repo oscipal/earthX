@@ -117,6 +117,7 @@ services:
     environment:
       EARTHX_USER_AGENT: ${EARTHX_USER_AGENT:-}
       EARTHX_GATEWAY_LOG_PATHS: "on"
+      EARTHX_HARVEST_RUN: ${EARTHX_HARVEST_RUN:-}
       EARTHX_PROFILE: ${EARTHX_PROFILE:-}
       PGHOST: postgres
       PGPORT: "5432"
@@ -217,6 +218,7 @@ services:
     environment:
       EARTHX_USER_AGENT: ${EARTHX_USER_AGENT:-}
       EARTHX_GATEWAY_LOG_PATHS: "on"
+      EARTHX_HARVEST_RUN: ${EARTHX_HARVEST_RUN:-}
       EARTHX_PROFILE: ${EARTHX_PROFILE:-}
       PGHOST: postgres
       PGPORT: "5432"
@@ -244,6 +246,7 @@ services:
     environment:
       EARTHX_USER_AGENT: ${EARTHX_USER_AGENT:-}
       EARTHX_GATEWAY_LOG_PATHS: "on"
+      EARTHX_HARVEST_RUN: ${EARTHX_HARVEST_RUN:-}
       PGHOST: postgres
       PGPORT: "5432"
       PGUSER: ${POSTGRES_USER}
@@ -275,6 +278,7 @@ services:
     environment:
       EARTHX_USER_AGENT: ${EARTHX_USER_AGENT:-}
       EARTHX_GATEWAY_LOG_PATHS: "on"
+      EARTHX_HARVEST_RUN: ${EARTHX_HARVEST_RUN:-}
       PGHOST: postgres
       PGPORT: "5432"
       PGUSER: ${POSTGRES_USER}
@@ -304,6 +308,7 @@ services:
       HOME: /tmp
       EARTHX_USER_AGENT: ${EARTHX_USER_AGENT:-}
       EARTHX_GATEWAY_LOG_PATHS: "on"
+      EARTHX_HARVEST_RUN: ${EARTHX_HARVEST_RUN:-}
       PGHOST: postgres
       PGPORT: "5432"
       PGUSER: ${POSTGRES_USER}
@@ -330,6 +335,7 @@ services:
       HOME: /tmp
       EARTHX_USER_AGENT: ${EARTHX_USER_AGENT:-}
       EARTHX_GATEWAY_LOG_PATHS: "on"
+      EARTHX_HARVEST_RUN: ${EARTHX_HARVEST_RUN:-}
       PGHOST: postgres
       PGPORT: "5432"
       PGUSER: ${POSTGRES_USER}

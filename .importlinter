@@ -282,6 +282,7 @@ forbidden_modules =
     earthx.catalog.search_filters
     earthx.catalog.search_index
     earthx.catalog.search_text
+    earthx.catalog.source_guard
     earthx.catalog.source_hosts
     earthx.catalog.source_units
     earthx.catalog.sources
