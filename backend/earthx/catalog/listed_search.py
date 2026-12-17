@@ -25,6 +25,7 @@ from earthx.catalog.display import wms_shown
 from earthx.catalog.display_store import listed_display
 from earthx.catalog.health_checks import LISTED_HEALTH
 from earthx.catalog.listed import sort_title
+from earthx.catalog.listed_shown import ListedShown
 
 __all__ = [
     "ALSO_AT",
@@ -42,12 +43,13 @@ __all__ = [
 @dataclass(frozen=True, slots=True)
 class ListedFilter:
     """The filters of one search: a category, an area as GeoJSON, a period with open ends as ``None``, region codes
-    (any of)."""
+    (any of). ``shown`` keeps it to the entries that can be shown (A22); ``None``: every published one."""
 
     category: str | None = None
     area: Mapping[str, Any] | None = None
     period: tuple[datetime | None, datetime | None] | None = None
     regions: tuple[str, ...] = field(default_factory=tuple)
+    shown: ListedShown | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,6 +89,9 @@ ALSO_AT = """
 def _conditions(where: ListedFilter) -> tuple[sql.Composable, dict[str, Any]]:
     parts = [sql.SQL("state = 'published'")]
     params: dict[str, Any] = {}
+    if where.shown is not None:
+        parts.append(sql.SQL(where.shown.condition))
+        params.update(where.shown.params)
     if where.category is not None:
         parts.append(sql.SQL("category = %(category)s"))
         params["category"] = where.category
@@ -124,7 +129,7 @@ async def listed_page(conn: Any, where: ListedFilter, *, after: tuple[str, str] 
         + " || "
         + listed_display(wms=wms_shown())
         + ", "
-        "e.time_span IS NULL FROM (SELECT dataset_id FROM public.earthx_listed_entry WHERE {} "
+        "e.time_span IS NULL FROM (SELECT dataset_id FROM public.earthx_listed_entry e WHERE {} "
         "ORDER BY sort_title, dataset_id LIMIT %(limit)s) AS page "
         "JOIN public.earthx_listed_entry e USING (dataset_id) ORDER BY e.sort_title, e.dataset_id"
     ).format(condition)
@@ -139,7 +144,7 @@ async def count_listed(conn: Any, where: ListedFilter, *, cap: int) -> int:
     """How many published entries ``where`` matches, counted up to ``cap`` at most (plan F4)."""
     condition, params = _conditions(where)
     statement = sql.SQL(
-        "SELECT count(*) FROM (SELECT 1 FROM public.earthx_listed_entry WHERE {} LIMIT %(cap)s) AS hits"
+        "SELECT count(*) FROM (SELECT 1 FROM public.earthx_listed_entry e WHERE {} LIMIT %(cap)s) AS hits"
     ).format(condition)
     async with conn.cursor() as cur:
         await cur.execute(statement, {**params, "cap": cap})
@@ -166,8 +171,11 @@ async def full_entries(conn: Any, ids: Sequence[str], regions: Sequence[str]) ->
     return sorted((sort_title(title), dataset_id) for dataset_id, title in rows)
 
 
-async def listed_documents(conn: Any, ids: Sequence[str]) -> dict[str, dict[str, Any]]:
-    """The documents of the published entries of ``ids``, as :func:`listed_entry` gives one."""
+async def listed_documents(
+    conn: Any, ids: Sequence[str], *, shown: ListedShown | None = None
+) -> dict[str, dict[str, Any]]:
+    """The documents of the published entries of ``ids``, as :func:`listed_entry` gives one; with ``shown`` only those
+    that can be shown (A22)."""
     if not ids:
         return {}
     async with conn.cursor() as cur:
@@ -178,14 +186,19 @@ async def listed_documents(conn: Any, ids: Sequence[str]) -> dict[str, dict[str,
             + LISTED_HEALTH
             + " || "
             + listed_display(wms=wms_shown())
-            + " FROM public.earthx_listed_entry e WHERE dataset_id = ANY(%s) AND state = 'published'",
-            (list(ids),),
+            + " FROM public.earthx_listed_entry e WHERE dataset_id = ANY(%(ids)s) AND state = 'published'"
+            + (f" AND {shown.condition}" if shown is not None else ""),
+            {"ids": list(ids), **(shown.params if shown is not None else {})},
         )
         return {row[0]: row[1] for row in await cur.fetchall()}
 
 
-async def listed_entry(conn: Any, dataset_id: str) -> dict[str, Any] | Gone | None:
-    """The document of a published listed entry, :class:`Gone` for a tombstone, ``None`` for anything else."""
+async def listed_entry(
+    conn: Any, dataset_id: str, *, shown: ListedShown | None = None
+) -> dict[str, Any] | Gone | None:
+    """The document of a published listed entry, :class:`Gone` for a tombstone, ``None`` for anything else. With
+    ``shown`` a published entry that cannot be shown is ``None`` as well (A22, F2 = 1: a ``404``, not a ``410``, because
+    it can be shown again); a tombstone is gone either way."""
     async with conn.cursor() as cur:
         await cur.execute(
             "SELECT state, content || jsonb_build_object('earthx:regions', to_jsonb(regions)) || "
@@ -194,9 +207,11 @@ async def listed_entry(conn: Any, dataset_id: str) -> dict[str, Any] | Gone | No
             + LISTED_HEALTH
             + " || "
             + listed_display(wms=wms_shown())
-            + ", removed_reason FROM public.earthx_listed_entry e WHERE dataset_id = %s"
-            " AND state IN ('published', 'tombstone')",
-            (dataset_id,),
+            + ", removed_reason FROM public.earthx_listed_entry e WHERE dataset_id = %(id)s"
+            " AND (state = 'tombstone' OR (state = 'published'"
+            + (f" AND {shown.condition}" if shown is not None else "")
+            + "))",
+            {"id": dataset_id, **(shown.params if shown is not None else {})},
         )
         row = await cur.fetchone()
     if row is None:
