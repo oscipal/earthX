@@ -19,6 +19,7 @@ import {
   type ReturnReason,
 } from './account';
 import { onSessionEnded } from './api';
+import { ACCOUNT_SHELF_KEY, clearShelf } from './jobShelf';
 import { useAppStore } from './store';
 
 // The page leaves for the IdP and comes back; tests replace the way out.
@@ -42,6 +43,8 @@ const NO_NEW_PASSKEY = 'No new passkey was saved. Try again; on a phone, finish 
 interface AccountStore {
   state: AccountState;
   profile: AccountProfile | null;
+  // Whether the first answer about the account is in; the list of jobs waits for it (plan §2.5).
+  settled: boolean;
   // A route answered that the session is gone while the page thought it signed in.
   sessionEnded: boolean;
   line: PanelLine | null;
@@ -86,6 +89,7 @@ function lineAfter(reason: ReturnReason, profile: AccountProfile): PanelLine | n
 export const useAccountStore = create<AccountStore>()((set, get) => ({
   state: 'unknown',
   profile: null,
+  settled: false,
   sessionEnded: false,
   line: null,
   deleteStep: 'closed',
@@ -96,7 +100,7 @@ export const useAccountStore = create<AccountStore>()((set, get) => ({
   refresh: async () => {
     set({ askedAt: Date.now() });
     const { state, profile } = await readAccount();
-    set({ state, profile, ...(state === 'signedIn' ? { sessionEnded: false } : {}) });
+    set({ state, profile, settled: true, ...(state === 'signedIn' ? { sessionEnded: false } : {}) });
   },
 
   refreshOnFocus: (now = Date.now()) => {
@@ -130,6 +134,8 @@ export const useAccountStore = create<AccountStore>()((set, get) => ({
       set({ line: { text: 'Signing out did not work. Try again.', error: true } });
       return;
     }
+    // What this browser kept for the account goes with it (M6-14 E7, plan §2.5); the next sign-in fetches the list again.
+    clearShelf(ACCOUNT_SHELF_KEY);
     set({ state: 'signedOut', profile: null, line: null, sessionEnded: false });
   },
 
@@ -161,6 +167,7 @@ export const useAccountStore = create<AccountStore>()((set, get) => ({
       return;
     }
     if (res.status === 204 || res.ok) {
+      clearShelf(ACCOUNT_SHELF_KEY);
       set({ state: 'signedOut', profile: null, deleteStep: 'closed', line: { text: 'Account deleted.', error: false } });
       return;
     }

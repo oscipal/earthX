@@ -27,7 +27,7 @@ import { mapEdgeClasses } from './mapEdges';
 import { openDatasetInAddress } from './datasetLink';
 import { openPermalinkInAddress } from './permalink';
 import { forgetJobsWindow } from './preferences';
-import { useProcessingStore } from './processingStore';
+import { refreshAccountJobsSoon, useProcessingStore } from './processingStore';
 import { ticksOfSearch, useAppStore } from './store';
 import { useAccountStore } from './accountStore';
 import { NOTHING_TO_ZOOM, zoomBoxes } from './zoomSelection';
@@ -51,7 +51,9 @@ export default function App() {
   const theme = useAppStore((s) => s.theme);
   const followSystemTheme = useAppStore((s) => s.followSystemTheme);
   const processingOpen = useProcessingStore((s) => s.open);
-  const resumeJobs = useProcessingStore((s) => s.resumeJobs);
+  const setJobSource = useProcessingStore((s) => s.setJobSource);
+  const accountState = useAccountStore((s) => s.state);
+  const accountKnown = useAccountStore((s) => s.settled);
 
   // `?permalink=` and `?dataset=` are opened once the datasets are there: loading them resets the selection.
   useEffect(() => {
@@ -73,14 +75,18 @@ export default function App() {
     forgetJobsWindow();
   }, []);
 
-  // The jobs of this tab, kept across a reload (M4-13 F5 (1)).
+  // The jobs: kept in this browser across a reload without accounts (M4-13 F5 (1)), from the server for the account
+  // (M6-18 §2.5). The list waits for the first answer about the account, so that it does not show the wrong one first.
   useEffect(() => {
-    resumeJobs();
-  }, [resumeJobs]);
+    if (accountKnown) setJobSource(accountState);
+  }, [accountKnown, accountState, setJobSource]);
   // The account and with it the stage of the platform (M6-18 §2.1): once at the start, again when the window comes back.
   useEffect(() => {
     void useAccountStore.getState().start();
-    const onFocus = () => useAccountStore.getState().refreshOnFocus();
+    const onFocus = () => {
+      useAccountStore.getState().refreshOnFocus();
+      refreshAccountJobsSoon();
+    };
     window.addEventListener('focus', onFocus);
     return () => window.removeEventListener('focus', onFocus);
   }, []);
