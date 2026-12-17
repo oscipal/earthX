@@ -427,7 +427,7 @@ def build_display_queue(
         # profile), so a source that never answers does not keep the other art of its entry out; the others come at
         # the next run.
         could = sorted((c for c in candidates if not c.stop),
-                       key=lambda c: (c.row.checked_at or datetime.min.replace(tzinfo=now.tzinfo), c.profile.cost,
+                       key=lambda c: (c.row.checked_at or datetime.min.replace(tzinfo=UTC), c.profile.cost,
                                       c.profile.name))
         ready.extend(could[:1])
         queue.later.extend(could[1:])

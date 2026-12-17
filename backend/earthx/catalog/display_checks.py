@@ -85,22 +85,13 @@ class CheckResult:
     margin: float | None = None
 
 
-def record_checks(conn: psycopg.Connection, results: Iterable[CheckResult], checked_at: datetime) -> int:
-    """Keep the latest result per entry and art. ``attempts`` counts notes and failures of the same version (abort rule 17); a
-    version that changes starts again, and so does a pass. The stack stays while the version does, and with it the
-    licence and publisher the entry had when it went into the stack (:func:`assign_batch`); before that, those of
-    now."""
-    rows = [(r.dataset_id, art_of_profile(r.profile), r.profile, r.host, r.version, r.outcome, r.reason, r.margin,
-             checked_at, r.dataset_id) for r in results]
-    with conn.cursor() as cur:
-        cur.executemany(
-            """
+_RECORD = """
             INSERT INTO public.earthx_display_check AS c
                 (dataset_id, art, profile, host, version, outcome, reason, margin, checked_at, license_ref, publisher)
             SELECT %s, %s, %s, %s, %s, %s, %s, %s, %s, e.license_ref, e.publisher
             FROM public.earthx_listed_entry e WHERE e.dataset_id = %s
-            ON CONFLICT (dataset_id, art) DO UPDATE SET
-                attempts = CASE
+            ON CONFLICT {conflict} DO UPDATE SET
+                {art}attempts = CASE
                     WHEN c.version IS DISTINCT FROM EXCLUDED.version THEN 1
                     WHEN EXCLUDED.outcome IN ('failed', 'noted') AND c.outcome IN ('failed', 'noted')
                         THEN least(c.attempts + 1, 32767)
@@ -116,9 +107,22 @@ def record_checks(conn: psycopg.Connection, results: Iterable[CheckResult], chec
                 publisher = CASE WHEN c.batch IS NOT NULL AND c.version IS NOT DISTINCT FROM EXCLUDED.version
                                  THEN c.publisher ELSE EXCLUDED.publisher END,
                 deep = false, deep_outcome = NULL, guarded = false
-            """,
-            rows,
-        )
+"""
+
+
+def record_checks(conn: psycopg.Connection, results: Iterable[CheckResult], checked_at: datetime) -> int:
+    """Keep the latest result per entry and art. ``attempts`` counts notes and failures of the same version (abort rule 17); a
+    version that changes starts again, and so does a pass. The stack stays while the version does, and with it the
+    licence and publisher the entry had when it went into the stack (:func:`assign_batch`); before that, those of
+    now. While the key is the entry alone (before migration 055, :func:`keys_are_wide`) the check of an entry is one
+    row, whatever its art: the new result takes the place of the old one and its art, as before A23."""
+    wide = keys_are_wide(conn)
+    rows = [(r.dataset_id, art_of_profile(r.profile), r.profile, r.host, r.version, r.outcome, r.reason, r.margin,
+             checked_at, r.dataset_id) for r in results]
+    statement = _RECORD.format(conflict="(dataset_id, art)" if wide else "(dataset_id)",
+                               art="" if wide else "art = EXCLUDED.art,\n                ")
+    with conn.cursor() as cur:
+        cur.executemany(statement, rows)
     return len(rows)
 
 
@@ -339,7 +343,10 @@ def _due_block(row: Sequence[Any], blocked_hosts: Collection[str]) -> DueBlock |
                            row[15], row[16], info_endpoint=row[25], info_layers=row[26], info_format=row[27])
     regions = [tuple(box) for box in row[22] or () if None not in box]
     bounds = check_bounds(_box(row[17:21]), row[21], address.bounds, regions)  # type: ignore[arg-type]
-    block = DueBlock(row[0], row[1], row[2] or _PROFILE_OF_KIND[kind], address, bounds, row[23], bool(row[24]),
+    # The profile of a check of another art than the block (a vector block whose check an image of before A23 wrote with
+    # the profile of the map image) is not the profile of this block: the kind says which one.
+    profile = row[2] if row[2] and art_of_profile(row[2]) == kind.art else _PROFILE_OF_KIND[kind]
+    block = DueBlock(row[0], row[1], profile, address, bounds, row[23], bool(row[24]),
                      row[28], row[29], row[30])
     legend = _host(address.legend) if address.legend and address.legend != "style" else None
     return None if block.host in blocked_hosts or legend in blocked_hosts else block
@@ -754,7 +761,7 @@ def _hosts(blocks: Iterable[BlockAddress], blocked_hosts: Collection[str]) -> fr
 _NARROW_KEY = """
     SELECT count(*) FROM pg_index i JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = i.indkey[0]
     WHERE i.indrelid = ANY(ARRAY['public.earthx_listed_display'::regclass, 'public.earthx_display_check'::regclass])
-      AND i.indisunique AND i.indnatts = 1 AND a.attname = 'dataset_id'
+      AND i.indisunique AND i.indnkeyatts = 1 AND a.attname = 'dataset_id'
 """
 
 

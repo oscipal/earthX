@@ -11,8 +11,8 @@
 --   `(dataset_id, art)` next to the primary key `dataset_id`.
 -- * `earthx_display_check`: the column `art`, worked out for every row (the art of its block where it has one, else
 --   the first part of its profile, which is named `<art>-<form>`), a unique key `(dataset_id, art)` next to the primary
---   key, and a trigger that fills `art` from the profile where an old image writes a row without it or changes the
---   profile of a row.
+--   key, and a trigger that fills `art` (as the backfill: the block's, else the profile's) where an old image writes
+--   a row without it or changes the profile of a row. `055` takes the trigger away with the old keys.
 --
 -- No row is removed or rewritten except `earthx_display_check.art`. The way back is `down/054_display_block_per_art.sql`.
 ALTER TABLE public.earthx_listed_display
@@ -37,8 +37,10 @@ CREATE OR REPLACE FUNCTION public.earthx_display_check_art() RETURNS trigger LAN
 BEGIN
     IF (TG_OP = 'INSERT' AND NEW.art IS NULL)
        OR (TG_OP = 'UPDATE' AND NEW.profile IS DISTINCT FROM OLD.profile AND NEW.art IS NOT DISTINCT FROM OLD.art) THEN
-        NEW.art := CASE split_part(NEW.profile, '-', 1) WHEN 'vector' THEN 'vector' WHEN 'raster' THEN 'raster'
-                                                         ELSE 'map' END;
+        -- As the backfill above: the art of the block of the entry (until 055 it has one), else the one of the profile.
+        NEW.art := coalesce(
+            (SELECT d.art FROM public.earthx_listed_display d WHERE d.dataset_id = NEW.dataset_id),
+            CASE split_part(NEW.profile, '-', 1) WHEN 'vector' THEN 'vector' WHEN 'raster' THEN 'raster' ELSE 'map' END);
     END IF;
     RETURN NEW;
 END $$;
