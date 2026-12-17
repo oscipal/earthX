@@ -1,6 +1,6 @@
 # M6-18 — Login im Frontend
 
-**Stand:** 17.12.2026, **Fassung 3: PR 1 gebaut (§2.11), Teil B der lokalen Prüfung angehalten, Frage F9 offen (§6, §8c).** Fassung 2 trug die Antworten Ottos zu F1–F8 (§8a), Fassung 1 war der Plan mit den Fragen (§8, Git-Verlauf des PR).
+**Stand:** 17.12.2026, **Fassung 4: PR 1 fertig; F9 = 1 (Otto, 17.12.2026): Teil B der lokalen Prüfung entfällt, D1–D10 stehen als P8.13a in `docs/go-live.md` (§6, §8c).** Fassung 3 trug den Bau von PR 1 (§2.11) mit der Frage F9, Fassung 2 trug die Antworten Ottos zu F1–F8 (§8a), Fassung 1 war der Plan mit den Fragen (§8, Git-Verlauf des PR).
 **Aufgabe:** M6-18 laut `docs/adr/0043-identitaet-und-konten.md` §10 (Zeile „M6-18“), mit M6-21 (Jobliste im Browser, E7 aus M6-14), das in M6-18 aufgeht (Otto, 05.12.2026). Auftrag Otto 17.12.2026, **Stufe B**, Frontend, höchstens zwei Draft-PRs auf `claude/`-Branches. PR 1 ([#562](https://github.com/oscipal/earthX/pull/562)) trägt diesen Plan.
 
 **Grundlage:** `adr/0043` (§5.1, §5.2, §6.2, §7.1, §7.3, §8 T15, T17, §10, §13a, §13b); `docs/plans/m6/m6-17a-idp-betrieb.md` (§7a F8, F10, F13); `docs/plans/m6/m6-17b-konten-backend.md` (§3.3 Routen, §3.8, §4.2–§4.6, §5.1 Probe, §8 Hinweis für M6-18, §9a, §9b); `docs/plans/m6/m6-14-datenschutz.md` (§2.2 P29–P31, §6 E7); `docs/plans/m6/m6-12-oeffentlicher-betrieb.md` (§4.3 T4, Z22, §6.4); `docs/plans/m5/m5-44-registry-schloss.md`; `docs/ui/leitfaden.md` (§1, §4, §5, §8a); `docs/lokale-pruefung.md`. Code [P]: `backend/earthx/api/account_route.py`, `backend/earthx/identity/accounts.py` (`profile`, `export`, `safe_return_to`), `backend/earthx/api/processing_route.py` (`GET /processing/jobs`, `_limit_reached`, `_may_run`), `backend/earthx/api/viewer.py`, `backend/earthx/jobs/limits.py`, `backend/earthx/jobs/owners.py`, `deploy/proxy/Caddyfile`, `deploy/auth/compose.probe.yaml`, `frontend/` (Befund §1).
@@ -237,6 +237,8 @@ Neue Begriffe („Account“, „Sign in“, „Sign out“, „passkey“, „U
 - **Retry** in der Jobliste und in den Details behält seinen Namen („Run again“) und nennt den Grund nur im Tooltip.
 - **Proxy:** `/account` ist ein Pfad von `@api` (eigener Block entfernt), Vite reicht ihn an `api` weiter; `check.sh` prüft ihn mit den Pfaden von `@api`.
 
+Die Abweichungen „Usage“ und Entwurf in PR 2 sowie keine Meldung „Password changed“ hat Otto am 17.12.2026 angenommen (§8c).
+
 ---
 
 ## 3. Schnitt (F1)
@@ -294,9 +296,11 @@ Ich lasse laufen (nie zwei Läufe gleichzeitig; die volle Suite prüft die CI): 
 
 Jobs laufen dort nicht (kein `worker`, keine Quelle); die Jobliste ist leer, Jobs und Grenzen prüfen die Browser-Checks mit Stand-ins.
 
-**Angehalten beim Bau (17.12.2026), Frage F9 (§8c):** Die `api` startet mit `EARTHX_ACCESS=accounts` nur mit `EARTHX_PUBLIC_URL` der Form `https://<name mit Punkt>` [P: `identity/config.py` `_PUBLIC_URL`]; `http://localhost:18080` der Probe fällt doppelt durch (Schema und Name ohne Punkt). Dazu braucht die `api` in der Probe das Image `search` (Modell der Datensatzsuche), die Migrationen von pgstac und den eigenen in der Datenbank der Probe und Werte für den Objektspeicher [P: `docker-compose.yml`, `compose.prod.yaml`, Dienst `api`]. Beides geht über „Probe erweitern“ hinaus; das eine wäre eine Lockerung einer Sicherheitsregel, das andere ein eigener Umbau der Probe. Die Blöcke `m6-18-probe-*` schreibe ich erst nach der Antwort auf F9.
+**Entfällt in M6-18 (F9 = 1, Otto 17.12.2026, §8c).** Grund, beim Bau gefunden: Die `api` startet mit `EARTHX_ACCESS=accounts` nur mit `EARTHX_PUBLIC_URL` der Form `https://<name mit Punkt>` [P: `identity/config.py` `_PUBLIC_URL`]; `http://localhost:18080` der Probe fällt doppelt durch (Schema und Name ohne Punkt). Dazu braucht die `api` in der Probe das Image `search` (Modell der Datensatzsuche), die Migrationen von pgstac und den eigenen in der Datenbank der Probe und Werte für den Objektspeicher [P: `docker-compose.yml`, `compose.prod.yaml`, Dienst `api`]. Beides geht über „Probe erweitern“ hinaus; das eine wäre eine Lockerung einer Sicherheitsregel, das andere ein eigener Umbau der Probe. Es gibt daher keine Blöcke `m6-18-probe-*` und keine Ausnahme von „kein up/down“; `identity/config.py` bleibt unverändert.
 
-Schritte im Browser (Entwurf; D2 ohne Zähler bis PR 2):
+**Statt Teil B:** Otto prüft D1–D10 am Server in Stufe 2 als Schritt **P8.13a** in `docs/go-live.md`, nach P8.13 und vor dem ersten fremden Eintrag in `EARTHX_ACCOUNTS`. Weil die Registrierung in Stufe 2 aus ist (`adr/0043` §5.2), legt er dafür ein zweites eigenes Testkonto in der Admin-Konsole an (D2 heißt dort „Sign in“ mit diesem Konto statt Registrierung mit Mailpit); D9 löscht es wieder. Eine lokale HTTPS-Gesamtprobe (Option 2 von F9) ist als mögliche eigene Aufgabe **M6-35** vorgemerkt (§9).
+
+Schritte im Browser (am Server in P8.13a; D2 ohne Zähler bis PR 2):
 
 | # | Otto tut | erwartet |
 |---|---|---|
@@ -399,11 +403,14 @@ Antwort je Frage mit der Nummer genügt („F1 = 1“). Empfehlung jeweils als e
 2. Probe über HTTPS: Proxy der Probe mit eigener Zertifizierungsstelle von Caddy unter `https://earthx.localhost:18443`, Otto vertraut ihr einmal in Windows (Änderung an seinem Rechner), Keycloak und `api` auf diesen Namen; dazu `api` mit Image `search`, Migrationen nur in der Probe, Objektspeicher als Stand-in. Eigener PR, geschätzt 250–350 Zeilen Block und Compose.
 3. Eine Ausnahme in `identity/config.py`: `http://localhost:<port>` nur mit einem eigenen Schalter der Probe (Lockerung einer Sicherheitsregel; nicht empfohlen).
 
+**Entschieden F9 = 1 (Otto, 17.12.2026):** Teil B entfällt in M6-18; D1–D10 kommen als Prüfschritt in `docs/go-live.md` (P8.13a, Stufe 2, bevor ein fremdes Konto freigeschaltet wird). Keine Lockerung in `identity/config.py`. Die lokale HTTPS-Gesamtprobe ist als mögliche eigene Aufgabe **M6-35** vorgemerkt. Die Abweichungen aus §2.11 sind angenommen: „Usage“ und das Sichern des Entwurfs bis zum Rücksprung kommen mit PR 2, eine Meldung „Password changed“ gibt es nicht.
+
 ## 9. Offen, nicht in M6-18
 
 - **Keys am Konto** (M5-45): Formular „Unlock“ bleibt gesperrt (§2.4); M5-45 PR 2 baut es mit dem Zustand aus `account.ts`.
 - **Text der Nutzungsbedingungen, `/terms`, `/privacy`** (M6-12 Teil B, Anwalt).
 - **Grenzen je IP für `/auth/` und `/account/`** (M6-12 Teil B).
 - **CSP für `/auth/`:** Aufgabe M6-34 (F7 = 1), vor M5-45 und vor Stufe 3.
+- **Lokale HTTPS-Gesamtprobe** mit Keycloak und `api` (Option 2 von F9): mögliche eigene Aufgabe **M6-35**, vorgemerkt (Otto, 17.12.2026); bis dahin prüft P8.13a in `docs/go-live.md` die Oberfläche der Konten am Server.
 - **Registrierung offen** (Stufe 3): Schritt Ottos nach `adr/0043` §5.2.
 - **Umstellung aller gesperrten Knöpfe auf `aria-disabled`** (Leitfaden §4, M6 Barrierefreiheit): neue Sperren dieser Aufgabe nutzen es schon.
