@@ -41,20 +41,26 @@ class Unanswered(Exception):
 
 class Fetch(Protocol):
     """Fetches one address through ``gateway`` (``head``: a ``HEAD``, the body stays empty; ``first``: a ``GET`` of
-    ``Range: bytes=0-<first - 1>`` that reads at most ``first`` bytes, also of a server that sends the whole file, A14);
+    ``Range: bytes=0-<first - 1>`` that reads at most ``first`` bytes, also of a server that sends the whole file, A14;
+    ``accept``: a request of a feature service with the media types asked for, where ``first`` only stops reading,
+    without ``Range``, A4b);
     raises :class:`Unanswered` where there is no answer."""
 
-    def __call__(self, url: str, *, head: bool = False, first: int | None = None) -> Awaitable[Answer]: ...
+    def __call__(
+        self, url: str, *, head: bool = False, first: int | None = None, accept: str | None = None
+    ) -> Awaitable[Answer]: ...
 
 
 def labelled(kind: str, fetch: Fetch) -> Fetch:
     """``fetch`` with its requests named ``kind`` in the log (:data:`REQUEST_KIND`)."""
 
-    async def named(url: str, *, head: bool = False, first: int | None = None) -> Answer:
+    async def named(url: str, *, head: bool = False, first: int | None = None, accept: str | None = None) -> Answer:
         token = REQUEST_KIND.set(kind)
         try:
             if head:
                 return await fetch(url, head=True)
+            if accept is not None:
+                return await (fetch(url, accept=accept) if first is None else fetch(url, first=first, accept=accept))
             return await (fetch(url) if first is None else fetch(url, first=first))
         finally:
             REQUEST_KIND.reset(token)

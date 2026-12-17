@@ -4,8 +4,10 @@
 :data:`PROBES` holds per display profile how its resource is probed through ``gateway`` (capabilities, header, size):
 ``map-wms`` and ``map-wmts`` read the capabilities of the service (A3, ``discovery.map_capabilities``); ``vector-file``
 asks the file for its size and version with a ``HEAD`` (A4, :func:`probe_vector_file`); ``raster-file`` asks the same and
-reads the first 16 KB (A14, :func:`probe_raster_file`; the recheck is :func:`head_raster_file`); A4b adds ``vector-service``, A9 ``map-ogcapi``. A profile without
-a probe only recognises and counts (abort rule 16, A2 plan F5).
+reads the first 16 KB (A14, :func:`probe_raster_file`; the recheck is :func:`head_raster_file`); ``vector-service`` reads
+the capabilities of a WFS or the collection of OGC API Features, the number of features and the first page (A4b,
+:func:`probe_vector_service`); A9 adds ``map-ogcapi``. A profile without a probe only recognises and counts (abort rule
+16, A2 plan F5).
 
 A probe returns a :class:`Draft` (the block, in ``display_review`` until the check and the approval) or a :class:`Note`
 with the code of an abort rule (``no_3857``, ``layer_ambiguous``, ``format``, ``too_large`` …). It never writes.
@@ -19,9 +21,23 @@ from dataclasses import dataclass
 from typing import Any
 
 from earthx.catalog.display import DisplayKind, DisplayRules
-from earthx.catalog.display_profiles import DisplayProfile
+from earthx.catalog.display_profiles import DisplayProfile, format_token
 from earthx.catalog.display_tiles import BlockAddress
 from earthx.discovery.display_fetch import Fetch
+from earthx.discovery.feature_capabilities import (
+    JSON_ACCEPT,
+    MAX_FEATURES,
+    FeatureService,
+    estimated_pages,
+    oapif_start,
+    read_hits,
+    read_oapif,
+    read_oapif_matched,
+    read_wfs,
+    service_kind,
+    service_version,
+    wfs_capabilities_url,
+)
 from earthx.discovery.map_capabilities import Found, InfoOffer, capabilities_url, read_wms, read_wmts
 from earthx.discovery.probe import HEAD_BYTES, sniff
 
@@ -35,6 +51,7 @@ __all__ = [
     "head_raster_file",
     "probe_raster_file",
     "probe_vector_file",
+    "probe_vector_service",
     "vector_version",
 ]
 
@@ -67,6 +84,8 @@ class Draft:
     info: InfoOffer = InfoOffer()
     #: The way and format of a raster block (A14); ``None`` for every other kind.
     raster: RasterDraft | None = None
+    #: The pages the import of a feature service reckons with, for the budget per host (A4b F4); ``None`` for a file.
+    pages: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -313,10 +332,63 @@ async def head_raster_file(
     return await _probe_raster(str(resource.get("href") or "").strip(), fetch, limit, last, last_version)
 
 
+#: Any media type of an answer of a WFS; GeoJSON or GML comes by ``OUTPUTFORMAT``.
+_ANY = "*/*"
+
+
+async def probe_vector_service(resource: Mapping[str, Any], profile: DisplayProfile, fetch: Fetch) -> Draft | Note:
+    """The probe of a feature service (A4b §4.2): the capabilities of a WFS or the collection (or list) of OGC API
+    Features, at most ``probe.max_bytes``; for a WFS its number (``RESULTTYPE=hits``); then the first page of
+    :data:`~earthx.discovery.feature_capabilities.VERSION_PAGE` features for the version (F6), of OGC API Features with
+    ``numberMatched``. A block of kind ``vector`` whose ``endpoint`` is the address the import pages through, waiting for
+    its import; or a note: ``capabilities_http``, ``too_large``, the codes of the reader, ``too_many`` above
+    :data:`~earthx.discovery.feature_capabilities.MAX_FEATURES` (F5), ``paging_missing`` for a service without pages
+    whose features may not fit one, ``http_<status>`` for a first page that is no ``200``. 2 or 3 requests."""
+    href = str(resource.get("href") or "").strip()
+    title = resource.get("title") if isinstance(resource.get("title"), str) else None
+    oapif = service_kind(href, format_token(resource.get("format"))) == "oapif"
+    form, start = oapif_start(href) if oapif else ("", wfs_capabilities_url(href))
+    answer = await fetch(start, accept=JSON_ACCEPT if oapif else _ANY)
+    if answer.status != 200:
+        return Note("capabilities_http")
+    if len(answer.body) > profile.max_bytes:
+        return Note("too_large")
+    found = read_oapif(answer.body, href, form, title) if oapif else read_wfs(answer.body, href, title)
+    if not isinstance(found, FeatureService):
+        return Note(str(found), found.detail)
+    matched: int | None = None
+    if found.hits is not None:
+        hits = await fetch(found.hits, accept=_ANY)
+        matched = read_hits(hits.body) if hits.status == 200 else None
+        if (note := _beyond(found, matched)) is not None:
+            return note
+    first = await fetch(found.first, first=profile.max_bytes, accept=JSON_ACCEPT if oapif else _ANY)
+    if first.status != 200:
+        return Note(f"http_{first.status}")
+    if oapif:
+        matched = read_oapif_matched(first.body)
+        if (note := _beyond(found, matched)) is not None:
+            return note
+    address = BlockAddress(DisplayKind.VECTOR, found.pages, service_version(found, matched, first.body), legend="style",
+                           bounds=found.bounds)
+    return Draft(address, pages=estimated_pages(found, matched))
+
+
+def _beyond(found: FeatureService, matched: int | None) -> Note | None:
+    """``too_many`` above the limit of a service (F5); ``paging_missing`` for a service without pages that is not known
+    to fit one (§4.2 step 4)."""
+    if matched is not None and matched > MAX_FEATURES:
+        return Note("too_many")
+    if not found.paged and (matched is None or matched > found.page_size):
+        return Note("paging_missing")
+    return None
+
+
 #: Per display profile, its probe.
 PROBES: dict[str, Probe] = {
     "map-wms": _map_probe("WMS", read_wms),
     "map-wmts": _map_probe("WMTS", read_wmts),
     "vector-file": probe_vector_file,
+    "vector-service": probe_vector_service,
     "raster-file": probe_raster_file,
 }
