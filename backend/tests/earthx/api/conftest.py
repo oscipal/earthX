@@ -1,6 +1,6 @@
 """Fixtures of the job API tests (M4-08b): a real queue database, a real pool and hub, a bare app.
 
-The database is the throwaway one of `tests/earthx/jobs/conftest.py`, imported rather than copied.
+The database is the throwaway one of `tests/earthx/conftest.py`, shared with the queue tests; ``db`` is theirs.
 The app is a bare ``FastAPI`` with the job router, built the way ``api.main`` hands it its state;
 what the lifespan opens (store, pool, hub, item source) is built here with the same classes.
 Signing a result link opens no connection (adr/0015 §3.2), so the store needs no server.
@@ -27,7 +27,7 @@ from tests.earthx.api.test_intake import FAR, S2, Heads, Source, gateway_for, s2
 from tests.earthx.processing.testops import OPERATORS
 from tests.integration.conftest import _postgres_env, require_postgres_env  # noqa: F401 - fixtures
 
-from ..jobs.conftest import db, jobs_database  # noqa: F401 - fixtures
+from ..jobs.conftest import db  # noqa: F401 - fixtures
 from ..objectstore.conftest import store_env  # noqa: F401 - fixtures
 
 
