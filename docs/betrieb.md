@@ -323,6 +323,23 @@ dc exec auth rm -f /tmp/kcadm.config
 
 Erwartet zuletzt: `eventsEnabled` `true`, nur `UPDATE_EMAIL`, `604800` (7 Tage: so lange hält Keycloak alte und neue Adresse für den Hinweis an die alte), keine Listener (kein Ereignis im Log von Keycloak), die Policy mit `xato-net-1000000-min12.txt`. Danach kann `deploy/auth/blacklist/10k-most-common.txt` mit einem späteren PR gehen.
 
+**Zugang des Dienstkontos zur Admin-API** (P8.11a, M6-35; K5 wie oben: die Realm-Datei hat es ab M6-35, ein schon importierter Realm braucht diesen Schritt). Keycloak 26.8 prüft bei jedem Aufruf der Admin-API Audience und Scope des Tokens; ohne den Client-Scope `kc-admin-api` endet jeder Aufruf von `api` mit `401`, und `GET /account` antwortet `503` (in der Gesamtprobe gefunden, mit 26.8.3 gemessen). Zugleich geht „Full scope allowed“ aus (in Keycloak abgekündigt), das Token trägt dann nur die drei Rollen des Dienstkontos. In der Shell aus §9.3; `<client>`, `<rm>` und `<scope>` sind die Ausgaben des zweiten, dritten und vierten Befehls (`<scope>`: die `id` der Zeile mit `name` `kc-admin-api`):
+
+```bash
+dc exec auth /opt/keycloak/bin/kcadm.sh config credentials --config /tmp/kcadm.config --server http://localhost:8080/auth --realm master --user <admin>
+dc exec auth /opt/keycloak/bin/kcadm.sh get clients --config /tmp/kcadm.config -r earthx -q clientId=earthx-admin-api --fields id
+dc exec auth /opt/keycloak/bin/kcadm.sh get clients --config /tmp/kcadm.config -r earthx -q clientId=realm-management --fields id
+dc exec auth /opt/keycloak/bin/kcadm.sh get client-scopes --config /tmp/kcadm.config -r earthx --fields id,name
+dc exec auth /opt/keycloak/bin/kcadm.sh update clients/<client>/default-client-scopes/<scope> --config /tmp/kcadm.config -r earthx
+printf '[{"name":"manage-users"},{"name":"view-users"},{"name":"view-events"}]' | dc exec -T auth /opt/keycloak/bin/kcadm.sh create clients/<client>/scope-mappings/clients/<rm> --config /tmp/kcadm.config -r earthx -f -
+dc exec auth /opt/keycloak/bin/kcadm.sh update clients/<client> --config /tmp/kcadm.config -r earthx -s fullScopeAllowed=false
+dc exec auth /opt/keycloak/bin/kcadm.sh get clients/<client> --config /tmp/kcadm.config -r earthx --fields fullScopeAllowed,defaultClientScopes
+dc exec auth /opt/keycloak/bin/kcadm.sh get clients/<client>/scope-mappings/clients/<rm> --config /tmp/kcadm.config -r earthx --fields name
+dc exec auth rm -f /tmp/kcadm.config
+```
+
+Erwartet zuletzt: `fullScopeAllowed` `false`, `kc-admin-api` unter `defaultClientScopes`, als Scope genau `manage-users`, `view-users`, `view-events`. Die Reihenfolge hält den Zugang durchgehend: erst Scope und Rollen, dann „Full scope“ aus. Die übrigen Standard-Scopes des Clients dürfen bleiben. Rückweg: `fullScopeAllowed=true`; der Scope `kc-admin-api` bleibt (ohne ihn geht die Admin-API nicht). Danach zeigt `GET /account` angemeldet `200` (P8.13); `dc exec -T api python -m earthx.api.account_sweep` ohne `idp_failed`.
+
 **Aufräumrunde.** Läuft in `api` unter `accounts`: alle 5 min abgelaufene Login-Vorgänge (spätestens 15 min nach dem Start eines nie abgeschlossenen Logins weg) und die Hinweise an alte Adressen, einmal am Tag abgelaufene Sitzungen, Audit älter als 90 Tage, unbestätigte Konten nach 7 Tagen, ruhende Konten nach 730 Tagen (Vorwarnung 30 Tage vorher, ohne Mail keine Löschung) und offene Löschungen. Eine Sperre in Postgres hält parallele Runden auseinander. Von Hand: `dc exec -T api python -m earthx.api.account_sweep`; Ausgabe sind Zähler wie `expired_sessions`, `deleted_again`, `idp_failed`, `mail_failed` als JSON, nie Kennungen oder Adressen. `idp_failed` oder `mail_failed` über mehrere Tage: Keycloak bzw. Relay prüfen (§4.2).
 
 **Grenzen je Konto** (M6-17b PR 2, `adr/0043` §6.2, §6.3). Werte stehen nur in der einen Zeile von `earthx_account_limits`, nicht im Code; `api` liest sie bei jeder Prüfung, ein Neustart ist nicht nötig. Ein Operator hat keine (die Grenze je Host der Queue gilt weiter).
