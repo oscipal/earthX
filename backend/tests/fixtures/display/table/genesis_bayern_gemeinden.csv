@@ -1,0 +1,17 @@
+Gemeinden (Testdaten);;;
+Bevölkerung nach Gemeinden;;;
+Gebietsstand: 01.01.2025;;;
+;;;
+Gemeinde;Einwohner insgesamt;Einwohner je km²;Fläche in ha
+99001001 Alphastadt, Stadt;8.733;123,7;2.111
+99001002 Betastadt, Stadt;9.466;127,4;2.222
+99001003 Gammastadt, Stadt;10.199;131,1;2.333
+99001004 Deltastadt, Stadt;10.932;134,8;2.444
+99001005 Epsilonstadt, Stadt;11.665;138,5;2.555
+99001006 Zetastadt, Stadt;12.398;142,2;2.666
+99001007 Etastadt, Stadt;13.131;145,9;2.777
+99001008 Thetastadt, Stadt;13.864;149,6;2.888
+99001009 Iotastadt, Stadt;14.597;153,3;2.999
+99001010 Kappastadt, Stadt;15.330;157,0;3.110
+99001011 Lambdastadt, Stadt;16.063;160,7;3.221
+99001012 Mystadt, Stadt;16.796;164,4;3.332
