@@ -1861,10 +1861,11 @@ Gebietsstand (F15, F23, F26), Zuordnung und Klassen bleiben die von PR 1.
 |---|---|---|
 | XLSX | Zahl | `value` (kein Dezimalzeichen zu raten) |
 | XLSX | Text | wie eine Zelle einer CSV (§5.4, F24), Rückfall Dezimalkomma in DE, sonst Punkt |
-| XLSX | Formel | `text`, der gespeicherte Wert wird nicht gelesen (Auftrag; Frage F27) |
+| XLSX | Formel | `text`, der gespeicherte Wert wird nicht gelesen (F27 = 1) |
 | XLSX | Fehler (`#N/A`), Wahrheitswert | `text` |
 | PX | Zahl mit Punkt | `value` |
-| PX | `"."` bis `"......"`, `"-"` | `missing` (Bedeutung legt der Herausgeber fest; Strich nach F24; Frage F28) |
+| PX | `"."` bis `"......"`, `"-"` | `missing` (Bedeutung legt der Herausgeber fest; Strich nach F24; F28 = 1) |
+| PX | `DATASYMBOL1` bis `DATASYMBOL6`, `DATASYMBOLNIL`, `DATASYMBOLSUM` im Kopf | nicht ausgewertet; als `Table.symbols` behalten (Hauptsprache, höchstens 20, je 200 Zeichen), die Probe zählt und zeigt sie (F28 = 1) |
 | PX | `"x"`, `"/"`, `"*"` | `not_applicable`, `unreliable`, `confidential` wie §5.4 |
 | JSON-stat | Zahl | `value`; `status` `u` → `limited`, `p` → `provisional`, `r` → `revised`, `e` `s` `f` → `estimated` [S, Flags von Eurostat] |
 | JSON-stat | `null` | `status` `c` → `confidential`, `z` → `not_applicable`, sonst `missing` |
@@ -1936,21 +1937,52 @@ weitere Sprachen einer PX-Datei (nur die Hauptsprache); JSON-stat außer `datase
 
 **Erwartung Lauf 1 für PR 2** [M: dieselbe Hülle in der Sitzung gegen die Fixtures gemessen]: Exit-Code 0, zehn Zeilen
 `Tabelle 1` bis `Tabelle 10` (Dateien nach Name sortiert), jede gelesen, keine mit `nicht gelesen`. Die sieben CSV
-behalten ihre Zahlen aus §16.4; durch die Sortierung rückt `long_kreise.csv` von 7 auf 8:
+behalten ihre Zahlen aus §16.4; durch die Sortierung rückt `long_kreise.csv` von 7 auf 8. Seit dem Nachtrag
+(§16.8, nach Ottos Prüflauf) nennt jede Zeile nach der Schlüsselform das Schema (`Schlüssel strict DE`, `strict CH`,
+`strict EU`), und unter Tabelle 9 steht eine zweite Zeile `Zeichen im Kopf (nicht ausgewertet): 2: DATASYMBOL2 "Angabe
+nicht verfügbar (synthetisch)"; DATASYMBOLNIL "Keine Angabe (synthetisch)"`. Der Block zählt nur Zeilen, die mit
+`Tabelle` beginnen.
 
 | Nr. | Datei | Layout | Gebiete | Messgrößen × Zeitpunkte | Zellen |
 |---|---|---|---|---|---|
-| 1–6 | wie §16.4 Nr. 1–6 | | | | |
-| 7 | JSON-stat in Art von Eurostat | `cube`, Schlüssel `strict EU` | 13 (1 Zeile ohne Schlüssel) | 1 × 2 | `value` 24, `confidential` 1, `missing` 1 |
-| 8 | lang (§16.4 Nr. 7) | `long`, `strict` | 12 | 2 × 2 | `value` 48 |
-| 9 | PX in Art des BFS | `cube`, `strict` (als CH gelesen) | 12 (2 Zeilen ohne Schlüssel) | 2 × 2 | `value` 44, `missing` 3, `not_applicable` 1 |
-| 10 | XLSX | `wide`, `strict` | 12 | 3 × 2 | `value` 34, `confidential` 1, `text` 1 |
+| 1 | `bfs_gemeinden.csv` (§16.4 Nr. 1, als DE gelesen) | `wide_time`, `repairable DE` | 12 | 2 × 2 | `value` 46, `missing` 2 |
+| 2 | `excel_lost_zero.csv` | `wide`, `repairable DE` | 12 | 1 × 1 | `value` 12 |
+| 3 | `genesis_bayern_gemeinden.csv` | `wide`, `strict DE`, `date` | 12 | 3 × 1 | `value` 36 |
+| 4 | `genesis_destatis_kreise.csv` | `wide` GENESIS, `strict DE`, `date` | 13 (1 Zeile ohne Schlüssel) | 3 × 1 | `value` 34, `confidential`, `not_applicable`, `unreliable`, `missing`, `zero` je 1 |
+| 5 | `genesis_nrw_gemeinden.csv` | `wide`, `strict DE`, `date` | 12 | 2 × 2 | `value` 48 |
+| 6 | `genesis_sachsen_kreise_flat.csv` | `wide_time` GENESIS, `strict DE` | 12 | 2 × 2 | `value` 48 |
+| 7 | `jsonstat_eurostat_nuts.json` | `cube`, `strict EU` | 13 (1 Zeile ohne Schlüssel) | 1 × 2 | `value` 24, `confidential` 1, `missing` 1 |
+| 8 | `long_kreise.csv` | `long`, `strict DE` | 12 | 2 × 2 | `value` 48 |
+| 9 | `px_bfs_gemeinden.px` (als CH gelesen) | `cube`, `strict CH`, zwei Zeichen im Kopf | 12 (2 Zeilen ohne Schlüssel) | 2 × 2 | `value` 44, `missing` 3, `not_applicable` 1 |
+| 10 | `xlsx_kreise.xlsx` | `wide`, `strict DE` | 12 | 3 × 2 | `value` 34, `confidential` 1, `text` 1 |
 
 Der Block bricht ab, wenn Lauf 1 nicht so viele Tabellen nennt, wie im Ordner liegen. **Erwartung Lauf 2** wie §16.4;
 dazu: eine `.xlsx` wie eine CSV derselben Tabelle; eine `.px` des BFS ohne gebaute Sätze der Schweiz `no_boundaries`;
 eine `.json` von Eurostat (NUTS) `no_boundaries`.
 
-### 16.8 Fragen an Otto (PR 2)
+### 16.8 Fragen an Otto (PR 2) und Entscheidungen
+
+**Entschieden (Otto, 18.12.2026):**
+- **F27 = 1:** Formeln in XLSX bleiben Text; ein gespeichertes Ergebnis wird nicht gelesen. So gebaut.
+- **F28 = 1:** In PX sind `"."`, `".."`, `"..."`, `"...."`, `"....."`, `"......"` und `"-"` `missing`, bis A21c an
+  echten Dateien des BFS zeigt, was gemeint ist. **Zusatz:** Bedeutungen der Zeichen im Kopf werden nicht ausgewertet,
+  aber behalten (`Table.symbols`) und in der Probe `table_trial` gezählt und als Text ohne Werte gezeigt, damit A21c die
+  Regel festlegen kann. Die Schlüsselwörter heißen in der Spezifikation des PX-Formats (Statistics Sweden)
+  `DATASYMBOL1` bis `DATASYMBOL6` (die Punkte), `DATASYMBOLNIL` (der Strich) und zusätzlich `DATASYMBOLSUM` (Zeichen
+  einer Summe aus Zellen mit verschiedenen Zeichen); gelesen wird jedes Schlüsselwort, das mit `DATASYMBOL` beginnt
+  [A: aus der Kenntnis der Spezifikation; deren Seite ist aus der Sitzung nicht erreichbar, A21c prüft an echten
+  Dateien]. Anmerkungen je Zelle (`DATANOTECELL`, `DATANOTESUM`) zählen nicht dazu. Der Text erscheint in einer Zeile,
+  Links als `[Link]`.
+- **H6 und H11** bleiben vorgemerkt (A21f, A21c), §16.9.
+
+**Prüflauf `a21-tabellen` (Otto, 18.12.2026, Stand `067d986c`):** Lauf 1 nennt zehn Tabellen, Exit-Code 0, 102 s; alle
+zehn Zeilen stimmen mit der Erwartung oben überein (Layout, Schlüsselform, Gebiete, Zeilen ohne Schlüssel, Zellen,
+Gebietsstand). Lauf 2 entfiel (kein Ordner). Kein Eintrag zeigte ein Schema CH: Die Probe nannte das Schema nur, wenn es
+vom gelesenen Land abwich, und die PX-Datei (Tabelle 9, BFS-Nummern) wird als CH gelesen. Seitdem nennt jede Zeile das
+Schema; Tabelle 9 zeigt `strict CH`, eine neue Fixture war nicht nötig. Geändert seither: Ausgabe der Probe (Schema,
+Zeile der Zeichen) und die Fixture `px_bfs_gemeinden.px` (zwei Zeichen im Kopf, eines in zweiter Sprache); Lauf 1 ist
+neu zu messen.
+
 
 **F27 — Formeln in XLSX:** Eine Formelzelle trägt meist auch ihr zuletzt gerechnetes Ergebnis.
 1. Formel bleibt Text, das gespeicherte Ergebnis wird nicht gelesen; die Zelle hat keinen Wert **(Empfehlung, so
