@@ -513,6 +513,27 @@ def test_the_display_name_may_hold_a_dot_and_a_hyphen_the_token_may_not(box: Sec
     ]
 
 
+def test_the_former_tokens_are_optional_and_checked_like_the_token(box: Secrets) -> None:
+    """M6-32: empty until the first switch on the server; then tokens like EARTHX_CRAWLER_AGENT, comma separated."""
+    result = box.run()
+    assert result.returncode == 0, result.stdout
+    assert "ok    settings: EARTHX_CRAWLER_AGENT_FORMER empty, off" in result.stdout.splitlines()
+    for former in ("Old", "Old_one,Older-one", " Old , Older ", ",".join("T" + "x" * i for i in range(8))):
+        box.settings["EARTHX_CRAWLER_AGENT_FORMER"] = former
+        box.write_settings()
+        result = box.run()
+        assert result.returncode == 0, (former, result.stdout)
+        assert "ok    settings: EARTHX_CRAWLER_AGENT_FORMER form" in result.stdout.splitlines()
+
+
+def test_a_bad_former_token_is_never_repeated(box: Secrets) -> None:
+    box.settings["EARTHX_CRAWLER_AGENT_FORMER"] = "Secretlike,Other.Value9"
+    box.write_settings()
+    result = box.run()
+    assert result.returncode == 1
+    assert "Secretlike" not in result.stdout + result.stderr and "Value9" not in result.stdout + result.stderr
+
+
 def test_a_bad_form_names_the_setting_never_its_value(box: Secrets) -> None:
     box.settings["EARTHX_CRAWLER_AGENT"] = "Secretlike/Value.9"
     box.write_settings()
@@ -715,6 +736,41 @@ BROKEN: dict[str, tuple[Callable[[Secrets], None], str]] = {
     ),
     "token missing": (_settings(EARTHX_CRAWLER_AGENT=None), "settings: EARTHX_CRAWLER_AGENT is missing or empty"),
     "token empty": (_settings(EARTHX_CRAWLER_AGENT=""), "settings: EARTHX_CRAWLER_AGENT is missing or empty"),
+    "former token with a dot": (
+        _settings(EARTHX_CRAWLER_AGENT_FORMER="Old.one"),
+        "settings: EARTHX_CRAWLER_AGENT_FORMER: want tokens of 1 to 32",
+    ),
+    "former token with a digit": (_settings(EARTHX_CRAWLER_AGENT_FORMER="Old2"), "settings: EARTHX_CRAWLER_AGENT_FORMER: want tokens"),
+    "former token with a slash": (_settings(EARTHX_CRAWLER_AGENT_FORMER="Old/1"), "settings: EARTHX_CRAWLER_AGENT_FORMER: want tokens"),
+    "former token with a space inside": (
+        _settings(EARTHX_CRAWLER_AGENT_FORMER="Old one"),
+        "settings: EARTHX_CRAWLER_AGENT_FORMER: want tokens",
+    ),
+    "former token star": (_settings(EARTHX_CRAWLER_AGENT_FORMER="*"), "settings: EARTHX_CRAWLER_AGENT_FORMER: want tokens"),
+    "former tokens with an empty element": (
+        _settings(EARTHX_CRAWLER_AGENT_FORMER="Old,,Older"),
+        "settings: EARTHX_CRAWLER_AGENT_FORMER: want tokens",
+    ),
+    "former tokens with a trailing comma": (
+        _settings(EARTHX_CRAWLER_AGENT_FORMER="Old,"),
+        "settings: EARTHX_CRAWLER_AGENT_FORMER: want tokens",
+    ),
+    "former token too long": (
+        _settings(EARTHX_CRAWLER_AGENT_FORMER="a" * 33),
+        "settings: EARTHX_CRAWLER_AGENT_FORMER: want tokens",
+    ),
+    "nine former tokens": (
+        _settings(EARTHX_CRAWLER_AGENT_FORMER=",".join("T" + "x" * i for i in range(9))),
+        "settings: EARTHX_CRAWLER_AGENT_FORMER: want at most 8 tokens",
+    ),
+    "a former token twice": (
+        _settings(EARTHX_CRAWLER_AGENT_FORMER="Old, OLD"),
+        "settings: EARTHX_CRAWLER_AGENT_FORMER: names a token twice",
+    ),
+    "the current token as a former one": (
+        _settings(EARTHX_CRAWLER_AGENT_FORMER="Old,platform_crawler"),
+        "settings: EARTHX_CRAWLER_AGENT_FORMER: names the current EARTHX_CRAWLER_AGENT",
+    ),
     "the crawler's agent is no secret, but a name with TOKEN still is one": (
         _settings(EARTHX_CRAWLER_TOKEN="Platform_Crawler"),
         "settings: EARTHX_CRAWLER_TOKEN has a value; secrets belong in files under the secrets dir",

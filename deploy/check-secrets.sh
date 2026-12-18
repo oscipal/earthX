@@ -107,6 +107,7 @@ OPTIONAL_SETTINGS=(
   EARTHX_ACCOUNTS
   EARTHX_OPERATORS
   EARTHX_IDENTITY_SMTP_USER
+  EARTHX_CRAWLER_AGENT_FORMER
 )
 # The relay of Keycloak's mails (M6-17a, KLAERUNGEN B8 I13): the host deploy/firewall/docker-user.sh lets Keycloak
 # reach on port 587, the user and the sender, with the key in auth-vault/; all four or none (no mail yet).
@@ -597,6 +598,29 @@ if [ -n "$crawler" ]; then
     fail "settings: EARTHX_CRAWLER_AGENT: a dot is not allowed in a robots.txt token (RFC 9309 §2.2.1: only A-Z a-z _ -); the display name is EARTHX_PUBLIC_NAME"
   else
     fail "settings: EARTHX_CRAWLER_AGENT: want 1 to 32 of A-Z a-z _ - (RFC 9309 §2.2.1)"
+  fi
+fi
+# The tokens fetched under before (M6-32): each like EARTHX_CRAWLER_AGENT, at most 8, none twice and never the current
+# one in any spelling, so a switch is either done or not begun. The gateway checks the same at its start.
+former=$(setting EARTHX_CRAWLER_AGENT_FORMER)
+if [ -n "$former" ]; then
+  former_bad='' seen=",${crawler,,},"
+  IFS=, read -r -a former_agents <<<"$former,"
+  if [ "${#former_agents[@]}" -gt 8 ]; then former_bad='want at most 8 tokens'; fi
+  for agent in "${former_agents[@]}"; do
+    agent=${agent#"${agent%%[! ]*}"} agent=${agent%"${agent##*[! ]}"}
+    [ -z "$former_bad" ] || break
+    if ! [[ $agent =~ ^[A-Za-z_-]{1,32}$ ]]; then
+      former_bad='want tokens of 1 to 32 of A-Z a-z _ - (RFC 9309 §2.2.1), separated by commas'
+    elif [[ ,${crawler,,}, == ",${agent,,}," ]]; then
+      former_bad='names the current EARTHX_CRAWLER_AGENT; a switch moves the old token here and sets a new one'
+    elif [[ $seen == *",${agent,,},"* ]]; then
+      former_bad='names a token twice'
+    fi
+    seen+="${agent,,},"
+  done
+  if [ -z "$former_bad" ]; then ok "settings: EARTHX_CRAWLER_AGENT_FORMER form"; else
+    fail "settings: EARTHX_CRAWLER_AGENT_FORMER: $former_bad"
   fi
 fi
 contact=$(setting EARTHX_CONTACT)

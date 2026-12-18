@@ -364,7 +364,8 @@ def test_it_names_no_value_of_a_secret() -> None:
 # The variables with a default: the release's commit in the User-Agent, `dev` where no release set it (M6-11 Q2), and
 # the settings of the accounts (M6-17b §3.5), whose defaults are the state before them: `locked`, no lists, no mail; and
 # the run of the harvest (M6-30 §2.9), which only harvest-cycle.sh sets: without it, a step's run is its process; and
-# the version of the terms of use (M6-18 §2.7), empty until M6-12 part B brings their text.
+# the version of the terms of use (M6-18 §2.7), empty until M6-12 part B brings their text; and the crawler tokens
+# fetched under before (M6-32), empty until the first switch on the server.
 DEFAULTED = {
     "EARTHX_RELEASE_COMMIT:-dev",
     "EARTHX_ACCESS:-locked",
@@ -376,6 +377,7 @@ DEFAULTED = {
     "EARTHX_MAIL_FROM:-",
     "EARTHX_IDENTITY_SMTP_USER:-",
     "EARTHX_HARVEST_RUN:-",
+    "EARTHX_CRAWLER_AGENT_FORMER:-",
 }
 
 
@@ -556,6 +558,23 @@ def test_every_service_that_reads_the_user_agent_gets_the_platforms(name: str) -
     if "EARTHX_USER_AGENT" not in (BASE[name].get("environment") or {}):
         return
     assert USER_AGENT.fullmatch(str(_environment(name).get("EARTHX_USER_AGENT"))), name
+
+
+@pytest.mark.parametrize("name", KEPT)
+def test_every_service_with_the_user_agent_gets_the_former_tokens_optional(name: str) -> None:
+    """M6-32: the gateway reads EARTHX_CRAWLER_AGENT_FORMER wherever it sends the User-Agent; the list is optional, so it
+    is no required value of the overlay and needs no placeholder in ci.yml."""
+    base = BASE[name].get("environment") or {}
+    assert ("EARTHX_USER_AGENT" in base) == ("EARTHX_CRAWLER_AGENT_FORMER" in base), name
+    if "EARTHX_USER_AGENT" not in base:
+        return
+    assert base["EARTHX_CRAWLER_AGENT_FORMER"] == "${EARTHX_CRAWLER_AGENT_FORMER:-}", name
+    assert _environment(name)["EARTHX_CRAWLER_AGENT_FORMER"] == "${EARTHX_CRAWLER_AGENT_FORMER:-}", name
+    assert "EARTHX_CRAWLER_AGENT_FORMER" not in _required()
+
+
+def test_the_proxy_gets_the_former_tokens_for_the_page() -> None:
+    assert PROD["proxy"]["environment"]["EARTHX_CRAWLER_AGENT_FORMER"] == "${EARTHX_CRAWLER_AGENT_FORMER:-}"
 
 
 def test_the_user_agent_passes_the_gateways_check_and_names_its_token() -> None:
