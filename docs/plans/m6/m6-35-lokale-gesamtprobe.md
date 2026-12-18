@@ -440,7 +440,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -P
 <!-- /local-check -->
 
 **Start** (prüft zuerst Port 443; baut Postgres, `api` und die Oberfläche aus dem Branch, startet die Probe und prüft
-Health, Stufe, Issuer und CSP). Dauer kalt 15–25 min, mit Cache 2–5 min [S]; Platz 3–4 GB, bis zum Ende. Am Schluss
+Health, Stufe, Issuer und CSP; dann meldet er das Prüfkonto `pruef@probe.invalid` über `/account/login` an, erwartet
+`GET /account` `200` mit dessen Adresse und löscht es mit `DELETE /account` (`204`), also den Weg von D2 und D9 einmal
+ohne Browser). Dauer kalt 15–25 min, mit Cache 2–5 min [S]; Platz 3–4 GB, bis zum Ende. Am Schluss
 stehen Adressen und Wegwerf-Adressen in `$out\urls.txt`.
 
 ```powershell
@@ -551,5 +553,22 @@ Jobs am Konto (drei Stand-ins, „Usage“ mit Minuten) folgen mit PR 2 (§3).
   nicht lauscht; keine Wartezeit im Skript. Gleich mitgezogen: `deploy/auth/compose.probe.yaml` und
   `docker-compose.yml` (den erbt `compose.prod.yaml`). Die Service-Container in `.github/workflows/` haben dasselbe
   Muster; dort ohne Rückfrage keine Änderung (bisher dort kein Fehler bekannt).
+- **Zweiter Lauf (18.12.2026, Stand `49fee22b`):** Start und D1 ok; nach D2 `GET /account` `503`, im Log von `api`
+  `service-token 200`, `admin-user 401` [M, Otto]. Ursache [M, Keycloak 26.8.3 in der Sitzung, gleicher Realm und
+  dieselben Einstellungen für den Hostnamen]: Keycloak 26.8 prüft bei jedem Aufruf der Admin-API Audience
+  (`https://<name>/auth/admin/realms/earthx`) und Scope `kc-admin-api` des Tokens (`AdminRoot`, Schalter
+  `admin.audienceCheckEnabled`, Vorgabe an). Den Client-Scope `kc-admin-api` legt Keycloak beim Import an, hängt ihn
+  aber nur an seine eigenen Clients (`admin-cli`, `security-admin-console`). Das Token von `earthx-admin-api` hatte
+  `aud` `realm-management` und `scope` `profile email`: jeder Aufruf `401`. Nicht die Ursache: Aussteller und
+  Hostname (`iss` ist immer der öffentliche Name, auch über `http://auth:8080`; die Prüfung nimmt ebenfalls den
+  öffentlichen Namen), `hostname-backchannel-dynamic`, „Full scope allowed“ (das hätte `403` gegeben, nicht `401`).
+  **Am Server dasselbe:** gleiches Image, gleiche Realm-Datei; ohne P8.11a wäre jeder Aufruf der Admin-API `401` und
+  `GET /account` `503` gewesen (P8.13). Behoben in `earthx-realm.json`: `defaultClientScopes` `basic`,
+  `service_account`, `kc-admin-api`; `fullScopeAllowed` `false`; die drei Rollen als `clientScopeMappings`. Gemessen
+  danach: `users/<id>`, `users`, `events`, `credentials` `200`, `DELETE users/<id>` `204`, `DELETE sessions/<x>` `404`,
+  `clients` `403`; die WARN zu „Full scope allowed“ kommt nicht mehr. Dieselben Schritte mit `kcadm` auf einen schon
+  importierten Realm (alte Fassung der Datei) ergeben dasselbe; sie stehen in `docs/betrieb.md` §4.3 und als P8.11a.
+  Der Startblock prüft den Weg jetzt selbst mit einem Prüfkonto (§10.1); Anmeldeformular und Rücksprung mit `code`
+  sind mit 26.8.3 gemessen, der Teil mit `curl.exe` ist [A].
 - **Nicht in der Sitzung geprüft** (kein Docker, kein Windows): Schannel mit der Wurzel, Dialog von `certutil`,
   `Get-NetTCPConnection`, Bau und Start der Images. Das prüft der erste Lauf von `m6-35-ca` und `m6-35-probe-start`.
