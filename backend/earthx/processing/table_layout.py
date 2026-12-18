@@ -30,6 +30,7 @@ Pure functions, no I/O (B9).
 from __future__ import annotations
 
 import re
+from bisect import bisect_left, bisect_right
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -264,7 +265,9 @@ def read_grid(
     first = keyed[0]
     cut = next((i for i in range(first + 1, len(grid)) if _FOOTER.match(_first_text(grid[i]))), len(grid))
     for blank in (i for i in range(first + 1, cut) if not any(cell.strip() for cell in grid[i])):
-        if sum(1 for i in keyed if blank < i < cut) < MIN_AREAS:  # a footnote that starts with a number
+        after = keyed[bisect_right(keyed, blank) : bisect_left(keyed, cut)]
+        # a footnote that starts with a number: few lines after a blank, each of one cell and so without any value
+        if len(after) < MIN_AREAS and all(sum(1 for cell in grid[i] if cell.strip()) <= 1 for i in after):
             cut = blank
             break
     keyed = [i for i in keyed if i < cut]
@@ -274,7 +277,7 @@ def read_grid(
     name_column = _name_column(rows, column, style)
     skip = {column} | ({name_column} if name_column is not None else set())
     columns = _analyse(rows, [c for c in range(width) if c not in skip], style)
-    head, skipped, top = _head_rows(grid, first, columns, style)
+    head, skipped, top = _head_rows(grid, first, columns)
     unkeyed += skipped
     preamble = grid[:top]
     footer = [row for row in grid[keyed[-1] + 1 :] if any(cell.strip() for cell in row)]
@@ -290,7 +293,7 @@ def read_grid(
         return digits, digits, rest or (_text(row, name_column) if name_column is not None else "") or None
 
     return _build(
-        rows, identify, head, preamble, columns, country, key_form, genesis, destatis, style, stated, unkeyed, limits
+        rows, identify, head, preamble, columns, country, key_form, genesis, destatis, stated, unkeyed, limits
     )
 
 
@@ -311,7 +314,7 @@ def _analyse(rows: Sequence[Row], other: list[int], style: str) -> _Analysis:
     return _Analysis(other, numeric, {c: styles[c] or file_style for c in other}, file_style)
 
 
-def _head_rows(grid: Sequence[Row], first: int, columns: _Analysis, style: str) -> tuple[list[Row], int, int]:
+def _head_rows(grid: Sequence[Row], first: int, columns: _Analysis) -> tuple[list[Row], int, int]:
     """The head rows above the first key, the number of rows with values and no key that were skipped on the way (a sum
     row ``Deutschland``) and the index of the first row of head or sum rows. A head row has text or periods over the value
     columns and no number; the walk upward ends at a row without a cell over a value column."""
@@ -322,7 +325,7 @@ def _head_rows(grid: Sequence[Row], first: int, columns: _Analysis, style: str) 
         cells = [(c, _text(grid[i], c)) for c in columns.numeric if _text(grid[i], c)]
         if not cells:
             break
-        if any(parse_cell(text, columns.styles[c] or style).state != "text" and not _is_period(text) for c, text in cells):
+        if any(parse_cell(text, columns.styles[c]).state != "text" and not _is_period(text) for c, text in cells):
             skipped += 1
             top = i
             if head:
@@ -390,7 +393,6 @@ def _read_named(
         "none",
         False,
         bool(destatis_signs),
-        style,
         stated_stands(f"{title or ''}\n{context}"),
         0,
         limits,
@@ -407,7 +409,6 @@ def _build(
     key_form: str,
     genesis: bool,
     destatis: bool,
-    style: str,
     stated: tuple[StatedStand, ...],
     unkeyed: int,
     limits: TableLimits,
@@ -524,7 +525,7 @@ def _build(
         genesis=genesis,
         country=country,
         key_form=key_form,
-        regions=tuple(Region(key, names[i]) for i, key in enumerate(keys)),
+        regions=tuple(Region(key, clean_label(names[i]) or None if names[i] else None) for i, key in enumerate(keys)),
         measures=tuple(measures),
         periods=tuple(periods),
         columns=columns,

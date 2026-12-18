@@ -119,7 +119,6 @@ def classify(values: Iterable[float], method: str = "quantile", classes: int = 5
         inner = [float(value) for value in distinct[1:]]
         bounds = (float(data[0]), *inner, float(data[-1]))
         return ClassSet(method, bounds, _counts(data, inner), diverging=split and len(distinct) > 1)
-    exact = True
     if split and data[0] < 0 < data[-1]:
         half, exact = _breaks(np.sort(np.abs(data)), method, (classes + 1) // 2)
         mirrored = [-value for value in half] + ([0.0] if classes % 2 == 0 else []) + half

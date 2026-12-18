@@ -45,6 +45,16 @@ def _stands(text_: str) -> list[tuple[str, datetime.date | None, int | None]]:
         ("Gebietsstand 2023", [("date", D(2022, 12, 31), None)]),
         ("Gebietsstand: 2025", [("date", D(2024, 12, 31), None)]),
         ("Gemeinden (GS 2023)", [("year", None, 2023)]),
+        # review of A21b: the full stop that ends a sentence, a date in words and in ISO form are read, not dropped
+        ("Gebietsstand: 01.01.2023.", [("date", D(2022, 12, 31), None)]),
+        ("Gebietsstand 31.12.2022.", [("date", D(2022, 12, 31), None)]),
+        ("Gebietsstand 2023.", [("date", D(2022, 12, 31), None)]),
+        ("Gebietsstand 1. Januar 2023", [("date", D(2022, 12, 31), None)]),
+        ("Gebietsstand 31. Dezember 2025", [("date", D(2025, 12, 31), None)]),
+        ("Gebietsstand 31. März 2024", [("date", D(2024, 12, 31), None)]),
+        ("Gebietsstand 2022-12-31", [("date", D(2022, 12, 31), None)]),
+        ("Gebietsstand 2026-06-30", [("date", D(2026, 12, 31), None)]),
+        ("Gebietsstand 2023,5", [("undated", None, None)]),
         ("Gebietsstand unbekannt", [("undated", None, None)]),
         ("Bevölkerung 2031", []),
         ("Gebietsstand 31.02.2023", [("undated", None, None)]),
@@ -263,7 +273,7 @@ def test_normal_name() -> None:
     assert normal_name("Stadt") == "stadt"  # a name that is only the addition stays
 
 
-def test_no_region_key_without_names_and_keys() -> None:
+def test_a_table_of_names_without_a_set_of_its_country_has_no_boundaries() -> None:
     table = read_csv("\n".join(_named([f"{n}land;{1000 + i};{i},5" for i, n in enumerate(NAMES)])).encode(), country="DE")
     assert match_regions(table, [swiss()]).note == "no_boundaries"
 
@@ -281,3 +291,39 @@ def test_values_by_key_leaves_out_gaps_and_keeps_the_signs() -> None:
     assert "990060000000" not in weiblich  # "…" is missing, a gap on the map
     assert weiblich["990040000000"].state == "zero"
     assert valued_areas(table, match) == {(0, 0): 10, (1, 0): 10, (2, 0): 12}
+
+
+def _table(rows: list[str], title: str | None = None):
+    return read_csv(("Kreis;Name;Wert\n" + "\n".join(rows)).encode(), country="DE", title=title)
+
+
+def test_one_boundary_key_in_two_spellings_is_a_duplicate_not_a_silent_overwrite() -> None:
+    # review of A21b: 99001 and 990010000000 are the same district; the later value used to win quietly
+    rows = [f"99{i:03d};Name {i};{i}" for i in range(1, 13)] + ["990010000000;Name 1;999"]
+    match = match_regions(_table(rows), [districts()])
+    assert match.note == "key_duplicate"
+
+
+def test_a_stand_at_a_sentence_end_is_read_and_not_matched_to_the_wrong_set() -> None:
+    rows = [f"99{i:03d};Name {i};{i}" for i in range(1, 13)]
+    for title in ("Kreise (Gebietsstand: 01.01.2023.)", "Gebietsstand 31. Dezember 2022", "Gebietsstand 2022-12-31"):
+        match = match_regions(_table(rows, title), [districts("2025-12-31")])
+        assert (match.note, match.wanted) == ("stand_missing", D(2022, 12, 31)), title
+
+
+def test_a_tie_between_two_stands_without_a_period_or_with_a_wrong_day_does_not_crash() -> None:
+    rows = [f"99{i:03d};Name {i};{i}" for i in range(1, 13)]
+    two = [districts("2022-12-31"), districts("2025-12-31")]
+    assert match_regions(_table(rows), two).ok  # no period at all: the youngest of the tie
+    dated = read_csv(
+        ("Kreis;Name;Bevölkerung am 31.02.2022\n" + "\n".join(rows)).encode(), country="DE"
+    )
+    assert match_regions(dated, two).ok
+
+
+def test_names_with_many_opening_brackets_cost_no_quadratic_time() -> None:
+    import time
+
+    started = time.monotonic()
+    normal_name("(" * 130_000)
+    assert time.monotonic() - started < 1

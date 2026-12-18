@@ -93,3 +93,9 @@ def test_a_table_with_a_tab_and_a_point_decimal_is_read() -> None:
     table = read_csv("\n".join(rows).encode(), country="DE")
     assert [m.name for m in table.measures] == ["Einwohner", "Fläche"]
     assert table.columns[(1, 0)][0].value == 1.5
+
+
+def test_the_number_of_cells_is_limited_not_only_the_columns_of_a_measure_grid() -> None:
+    # review of A21b: 500 columns by 40 000 rows passed because only measures times periods were counted
+    wide = ("Kreis;" + ";".join(f"c{i}" for i in range(50)) + "\n" + "99001;" + ";".join("1" for _ in range(50)) + "\n") * 5
+    assert _code(wide.encode(), limits=TableLimits(max_cells=200)) == "too_large"

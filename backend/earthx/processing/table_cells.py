@@ -205,7 +205,7 @@ _MONTHS = {
         (
             ("januar", "jan", "january"),
             ("februar", "feb", "february"),
-            ("märz", "maerz", "mär", "mar", "march"),
+            ("märz", "marz", "maerz", "mär", "mar", "march"),
             ("april", "apr"),
             ("mai", "may"),
             ("juni", "jun", "june"),
@@ -226,6 +226,11 @@ _MONTH_ISO = re.compile(r"(?<![\d-])(\d{4})-(\d{2})(?![\d-])")
 _MONTH_NAME = re.compile(r"(?<![a-zäöü])([a-zäöü]{3,9})\.?\s+(\d{4})(?!\d)", re.IGNORECASE)
 _YEAR = re.compile(r"(?<![\d.,/-])((?:19|20)\d{2})(?![\d/-]|[.,]\d)")
 _GLUE = re.compile(r"\b(?:am|zum|im|per|stichtag|jahr|year|monat|zeit|datum|stand|vom|ab|zur)\b", re.IGNORECASE)
+
+
+def month_of(word: str) -> int | None:
+    """The number of a month named by a German or English word or abbreviation, else ``None``."""
+    return _MONTHS.get(plain(word).strip("."))
 
 
 def _valid(year: int, month: int, day: int) -> bool:
@@ -255,7 +260,7 @@ def extract_period(text: str) -> tuple[str | None, str]:
             found = (f"{int(match[1]):04d}-{int(match[2]):02d}", match)
     if found is None:
         for match in _MONTH_NAME.finditer(text):
-            month = _MONTHS.get(plain(match[1]))
+            month = month_of(match[1])
             if month and _valid(int(match[2]), month, 1):
                 found = (f"{int(match[2]):04d}-{month:02d}", match)
                 break

@@ -84,9 +84,11 @@ def read_csv(
     text = decode(data, limits)
     delimiter = delimiter_of(text)
     grid: list[list[str]] = []
+    cells = 0
     try:
         for row in csv.reader(io.StringIO(text), delimiter=delimiter):
-            if len(grid) >= limits.max_rows or len(row) > limits.max_columns:
+            cells += len(row)
+            if len(grid) >= limits.max_rows or len(row) > limits.max_columns or cells > limits.max_cells:
                 raise ImportFailed("too_large")
             grid.append([cell.strip() for cell in row])
     except csv.Error:

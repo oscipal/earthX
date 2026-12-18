@@ -230,3 +230,7 @@ def test_a_day_that_the_month_does_not_have_is_no_date() -> None:
     assert period != "2022-02-31"
     assert extract_period("Bevölkerung am 29.02.2024")[0] == "2024-02-29"
     assert extract_period("Bevölkerung am 29.02.2023")[0] != "2023-02-29"
+
+
+def test_march_in_german_is_a_month() -> None:
+    assert extract_period("Bevölkerung März 2022") == ("2022-03", "Bevölkerung")

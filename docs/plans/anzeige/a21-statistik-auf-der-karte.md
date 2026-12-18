@@ -1776,3 +1776,32 @@ Weicht eine Zahl ab, ist das ein Fehler des Bildes oder des Branches, nicht der 
 
 Was ich danach brauche: `tabellen-fixtures.txt`, `tabellen-eigene.txt` (falls Lauf 2 lief) und `dauer.txt`. Die
 JSON-Dateien enthalten nur dieselben Zahlen.
+
+### 16.5 Review (`reviewer`, Opus, 18.12.2026) und was daraus wurde
+
+Befunde, belegt mit synthetischen Eingaben, und ihre Behebung (je mit Test):
+
+| Befund | Behebung |
+|---|---|
+| Ein lesbarer Gebietsstand wurde `undated` oder um ein Jahr verschoben und die Tabelle landete im Satz 2025: Punkt am Satzende (`Gebietsstand 01.01.2023.`), Datum in Worten (`1. Januar 2023`), ISO (`2022-12-31`, `2026-06-30`) | Datum mit Wort und ISO werden gelesen; der Punkt am Satzende gilt nicht als Fortsetzung der Zahl; „März“ ist ein Monat; ein Tag, den der Monat nicht hat, ist kein Datum |
+| Regex-Backtracking in Zellen mit Klammer (10 Zeilen, 1,2 MB: 137 s) | Klammer ohne Regex; Zellen über 64 Zeichen sind Text |
+| Fußzeilen-Suche über Leerzeilen quadratisch; eine Leerzeile nach jeder Zeile schnitt 9 von 30 Gebieten still ab | `bisect`; geschnitten wird nur, wo die Zeilen danach höchstens eine Zelle haben (Fußnote, kein Wert) |
+| `0.125` als 125 (Tausendergruppe mit führender Null) | eine Tausendergruppe beginnt nie mit 0 |
+| Derselbe Grenzschlüssel in zwei Schreibweisen (`01001`, `010010000000`) zählte nicht als doppelt | `key_duplicate` auch nach der Zuordnung, ebenso für Namen |
+| `_pick_stand` stürzte bei Tabelle ohne Zeitpunkt oder mit `31.02.` im Kopf ab | `_end_of` gibt `None`, der Gleichstand fällt auf den jüngsten Stand |
+| Ein Absturz bei einer Datei beendete die ganze Probe | je Datei abgefangen; die Ausgabe nennt nur den Typ der Ausnahme (`crashed_…`) |
+| Zellgrenze galt nicht für das Raster | Summe aller Zellen gegen `max_cells` schon beim Lesen |
+| `inf` und 1e300 als Wert | über 1e15 oder nicht endlich ist Text |
+| Gebietsnamen nicht bereinigt, `normal_name` quadratisch bei vielen `(` | `clean_label` (200 Zeichen, keine Steuerzeichen); Klammer ohne Verschachtelung |
+| Tote Reste, ein falsch benannter Test, Log-Zeile mit drei Spalten, README zu den Schlüsseln | bereinigt |
+
+Offen gelassen:
+- **F26 — „Gebietsstand“ ohne lesbaren Stand (`undated`, z. B. „Gebietsstand unbekannt“):** Heute wählt der Kern den Stand mit
+  den meisten Treffern (§3.4); mit einem gebauten Stand ist das 2025, auch wenn die Tabelle einen anderen meint. Auf
+  Gemeinde-Ebene reicht die Überschneidung der Schlüssel zweier Stände oft für 90 %, ein Fehltreffer ist also möglich.
+  (1) `undated` ist `stand_unclear`, keine Karte: sicher, kostet Tabellen, bis A21e die Stände bringt **(Empfehlung, Reviewer)**;
+  (2) bleibt wie gebaut: „nennt keinen Stand“ gilt wie „nichts genannt“ (Plan §2.6).
+- **„GS“ als Abkürzung** steht auch für Grundschule: „Schüler an Grundschulen (GS) 2023“ wird `stand_unclear` und nennt
+  keinen Zeitpunkt. Es entsteht keine falsche Karte, aber ein Verlust; Mitnahme in die Probe von A21c.
+- Formeln in Messgrößen-Namen (`=cmd|…`) bleiben stehen (bewusst, §5.4). Ein Export oder die Hülle in A21c muss sie
+  escapen: vorgemerkt.

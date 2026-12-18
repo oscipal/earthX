@@ -33,7 +33,7 @@ Koordinaten liegen nur deshalb im Bereich von EPSG:25832, damit die Umrechnung n
 # Tabellen für die Statistik-Karte (A21b)
 
 Synthetisch, von Hand geschrieben für `docs/plans/anzeige/a21-statistik-auf-der-karte.md` §5 und §16; keine Tabelle wurde
-abgerufen. Die Schlüssel beginnen mit `99`, einem Land, das es nicht gibt; Namen und Zahlen sind erfunden. Die Dateien
+abgerufen. Die Schlüssel beginnen mit `99`, einem Land, das es nicht gibt (`excel_lost_zero.csv`: `0790…`, Kreisnummern, die es in Rheinland-Pfalz nicht gibt); Namen und Zahlen sind erfunden. Die Dateien
 liegen mit LF im Repo; die Tests (`tests/earthx/processing/tables.py`) lesen sie mit CRLF wie die Statistikämter.
 
 - `genesis_destatis_kreise.csv`: Tabellenausgabe im Aufbau von Destatis/Regionalstatistik: UTF-8 mit BOM, `;`, Vorspann mit

@@ -4,6 +4,7 @@ file of Destatis, Bayern, Sachsen and IT.NRW, a table in the manner of the BFS, 
 from __future__ import annotations
 
 import datetime
+import time
 
 import pytest
 
@@ -227,3 +228,32 @@ def test_a_table_with_names_only_is_read_for_the_match_by_name() -> None:
     table = read_csv("\n".join(rows).encode(), country="DE")
     assert table.key_form == "none" and table.regions[0].name == "Aland" and table.regions[0].key == ""
     assert [m.name for m in table.measures] == ["Einwohner", "Anteil"] and table.measures[1].unit == "%"
+
+
+def _rows(count: int, *, blank_between: bool = False) -> bytes:
+    lines = ["Kreis;Name;Wert"]
+    for i in range(1, count + 1):
+        lines.append(f"{10000 + i:05d}0000000;Name {i};{i}")
+        if blank_between:
+            lines.append("")
+    return "\n".join(lines).encode()
+
+
+def test_blank_lines_between_the_rows_cut_nothing_and_cost_no_quadratic_time() -> None:
+    # review of A21b: a blank after every row cut the table at 21 of 30 areas, without a count
+    assert len(read_csv(_rows(30, blank_between=True), country="DE").regions) == 30
+    started = time.monotonic()
+    table = read_csv(_rows(8000, blank_between=True), country="DE")
+    assert len(table.regions) == 8000 and time.monotonic() - started < 5
+
+
+def test_a_footnote_that_starts_with_a_number_is_still_cut() -> None:
+    data = _rows(12) + b'\n\n"99999 Fussnote zur Tabelle"\n'
+    assert len(read_csv(data, country="DE").regions) == 12
+
+
+def test_a_name_is_cleaned_and_cut() -> None:
+    long = "A" * 5000 + "\x07\x1b[31m"
+    data = _rows(11) + f"\n990120000000;{long};12".encode()
+    names = [region.name or "" for region in read_csv(data, country="DE").regions]
+    assert max(map(len, names)) <= 200 and not any(char < " " for name in names for char in name)

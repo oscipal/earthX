@@ -28,7 +28,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from earthx.catalog.boundaries import normal_key
-from earthx.processing.table_cells import Cell, plain
+from earthx.processing.table_cells import Cell, month_of, plain
 
 if TYPE_CHECKING:
     from earthx.processing.table_layout import Table
@@ -61,8 +61,12 @@ _KEY_CELL = re.compile(r"^\s*(\d{1,12})(?!\d|[.,']\d)(.*)$", re.DOTALL)
 # --- stated stands (F15) ---------------------------------------------------------------------------------------------
 
 _STAND = re.compile(r"(gebietsstand|\bgs\b)\W{0,3}(?:(?:ab|vom|zum|am)\s+)?(.{0,24})")
-_STAND_DATE = re.compile(r"(\d{1,2})\.(\d{1,2})\.\s?(\d{4}|\d{2})(?![\d.])")
-_STAND_YEAR = re.compile(r"(19\d{2}|20\d{2})(?![\d.])")
+# What follows a date or a year must not continue the number (``2023.5``, ``2023,5``); a full stop that ends the sentence
+# does not (``Gebietsstand 01.01.2023.``).
+_STAND_DATE = re.compile(r"(\d{1,2})\.\s?(\d{1,2})\.\s?(\d{4}|\d{2})(?!\d|[.,]\d)")
+_STAND_ISO = re.compile(r"(\d{4})-(\d{2})-(\d{2})(?!\d)")
+_STAND_NAMED = re.compile(r"(\d{1,2})\.?\s?([a-z]{3,9})\.?\s?(\d{4})(?!\d|[.,]\d)")
+_STAND_YEAR = re.compile(r"(19\d{2}|20\d{2})(?!\d|[.,]\d)")
 _STAND_DAY = re.compile(r"\d{1,2}\.\d{1,2}\.(?!\s?\d)")
 
 
@@ -78,6 +82,24 @@ class StatedStand:
     year: int | None = None
 
 
+def _day_of(rest: str) -> tuple[int, int, int] | None:
+    """Day, month and year at the start of ``rest`` (``31.12.2022``, ``31.12.22``, ``2022-12-31``, ``31. Dezember 2022``),
+    ``None`` where there is none or the day does not exist."""
+    if found := _STAND_DATE.match(rest):
+        day, month, year = int(found[1]), int(found[2]), int(found[3])
+        if year < 100:
+            year += 1900 if year > 50 else 2000
+    elif found := _STAND_ISO.match(rest):
+        year, month, day = int(found[1]), int(found[2]), int(found[3])
+    elif (found := _STAND_NAMED.match(rest)) and month_of(found[2]):
+        day, month, year = int(found[1]), month_of(found[2]) or 0, int(found[3])
+    else:
+        return None
+    if not (1900 <= year <= 2100 and 1 <= month <= 12 and 1 <= day <= calendar.monthrange(year, month)[1]):
+        return None
+    return day, month, year
+
+
 def stated_stands(text: str) -> tuple[StatedStand, ...]:
     """Every statement of a Gebietsstand in a text, in the order they stand (plan §2.6: a date with a year first, then a
     year, a day without year is ``annual``; a number followed by a dot or a digit is never a year)."""
@@ -85,20 +107,13 @@ def stated_stands(text: str) -> tuple[StatedStand, ...]:
     found: list[StatedStand] = []
     for match in _STAND.finditer(low):
         word, rest = match.group(1), match.group(2)
-        date = _STAND_DATE.match(rest)
-        if date:
-            day, month, year = int(date.group(1)), int(date.group(2)), int(date.group(3))
-            if year < 100:
-                year += 1900 if year > 50 else 2000
-            try:
-                stated = datetime.date(year, month, day)
-            except ValueError:
-                stated = None
-            if stated is not None and 1900 <= year <= 2100:
-                # 01.01.JJJJ is the VG250 of the 31.12. before; 31.12. and a stand in the middle of the year are
-                # the 31.12. of that year (F15).
-                found.append(StatedStand("date", datetime.date(year - 1 if (day, month) == (1, 1) else year, 12, 31)))
-                continue
+        given = _day_of(rest)
+        if given is not None:
+            # 01.01.JJJJ is the VG250 of the 31.12. before; 31.12. and a stand in the middle of the year are the
+            # 31.12. of that year (F15).
+            day, month, year = given
+            found.append(StatedStand("date", datetime.date(year - 1 if (day, month) == (1, 1) else year, 12, 31)))
+            continue
         year_only = _STAND_YEAR.match(rest)
         if year_only and word == "gebietsstand":
             # "Gebietsstand JJJJ" is the VG250 of the 31.12. before (F15, Otto 18.12.2026): until A21e mostly stand_missing.
@@ -143,7 +158,7 @@ _NAME_TAIL = frozenset({"stadt", "markt", "gemeinde", "landeshauptstadt", "hanse
 def normal_name(name: str) -> str:
     """The comparable form of an area name (plan §3.3): lower case, no accents, ``ß`` as ``ss``, no bracket, ``St.`` as
     ``sankt``, punctuation as blanks, a trailing ``Stadt``/``Markt``/``Gemeinde`` dropped. Compared exactly, never fuzzy."""
-    text = re.sub(r"\([^)]*\)", " ", plain(name))
+    text = re.sub(r"\([^()]*\)", " ", plain(name))
     text = re.sub(r"\bst\.", "sankt ", text)
     words = re.sub(r"[^a-z0-9]+", " ", text).split()
     while len(words) > 1 and words[-1] in _NAME_TAIL:
@@ -230,13 +245,17 @@ def _index(boundary: BoundaryKeys) -> dict[str, str]:
     return index
 
 
-def _end_of(period: str) -> datetime.date:
-    parts = [int(part) for part in period.split("-")]
-    if len(parts) == 1:
-        return datetime.date(parts[0], 12, 31)
-    if len(parts) == 2:
-        return datetime.date(parts[0], parts[1], calendar.monthrange(parts[0], parts[1])[1])
-    return datetime.date(*parts)
+def _end_of(period: str) -> datetime.date | None:
+    """The last day of a period (``2022``, ``2022-05``, ``2022-05-31``); ``None`` for no period or one that is no date."""
+    try:
+        parts = [int(part) for part in period.split("-")]
+        if len(parts) == 1:
+            return datetime.date(parts[0], 12, 31)
+        if len(parts) == 2:
+            return datetime.date(parts[0], parts[1], calendar.monthrange(parts[0], parts[1])[1])
+        return datetime.date(*parts)
+    except (ValueError, TypeError):
+        return None
 
 
 def _pick_stand(stands: Sequence[tuple[str, float, float]], periods: Sequence[str]) -> str:
@@ -246,7 +265,10 @@ def _pick_stand(stands: Sequence[tuple[str, float, float]], periods: Sequence[st
     tied = sorted(stand for stand, share, _ in stands if share >= best - 1e-9)
     if len(tied) == 1 or not periods:
         return tied[-1]
-    last = max(_end_of(period).isoformat() for period in periods)
+    ends = [end.isoformat() for end in map(_end_of, periods) if end is not None]
+    if not ends:
+        return tied[-1]
+    last = max(ends)
     before = [stand for stand in tied if stand <= last]
     return before[-1] if before else tied[0]
 
@@ -269,6 +291,12 @@ def match_regions(table: Table, sets: Sequence[BoundaryKeys]) -> Match:
         if not own:
             return Match("stand_missing", wanted=wanted)
     return _match_names(table, own) if table.key_form == "none" else _match_keys(table, own)
+
+
+def _repeated(keys: Sequence[str | None]) -> bool:
+    """Whether two rows of the table found the same boundary key (``01001`` and ``010010000000``, or one name twice)."""
+    found = [key for key in keys if key is not None]
+    return len(found) != len(set(found))
 
 
 def _match_keys(table: Table, own: Sequence[BoundaryKeys]) -> Match:
@@ -313,6 +341,8 @@ def _match_keys(table: Table, own: Sequence[BoundaryKeys]) -> Match:
         in_level += 1
         keys.append(index.get(row[1]))
         matched += keys[-1] is not None
+    if _repeated(keys):
+        return Match("key_duplicate", shares=shares)
     return Match(
         None,
         set_id=boundary.set_id,
@@ -352,6 +382,8 @@ def _match_names(table: Table, own: Sequence[BoundaryKeys]) -> Match:
     _, set_id, stand, index = max(options, key=lambda option: (option[0], option[2]))
     boundary = next(b for b in own if b.set_id == set_id and b.stand == stand)
     keys = tuple(index[name][0] if name and len(index.get(name, ())) == 1 else None for name in names)
+    if _repeated(keys):
+        return Match("key_duplicate", by_name=True, shares=outcome)
     return Match(
         None,
         set_id=set_id,

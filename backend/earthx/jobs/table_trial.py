@@ -51,6 +51,8 @@ def describe(data: bytes, country: str, sets: Sequence[BoundaryKeys] | None) -> 
         table = read_csv(data, country=country)
     except ImportFailed as failed:
         return {"bytes": len(data), "outcome": "failed", "code": failed.code}
+    except Exception as error:  # a file the reader did not foresee ends this file, not the run; only the type is told
+        return {"bytes": len(data), "outcome": "failed", "code": f"crashed_{type(error).__name__}"}
     result: dict[str, Any] = {
         "bytes": len(data), "outcome": "read", "layout": table.layout, "genesis": table.genesis,
         "key_form": table.key_form, "regions": len(table.regions), "rows_unkeyed": table.rows_unkeyed,
@@ -59,7 +61,12 @@ def describe(data: bytes, country: str, sets: Sequence[BoundaryKeys] | None) -> 
     }
     if sets is None:
         return result
-    match = match_regions(table, sets)
+    try:
+        match = match_regions(table, sets)
+    except Exception as error:
+        result["match"] = {"note": f"crashed_{type(error).__name__}", "set": None, "stand": None, "wanted": None,
+                           "rows": 0, "rows_other_level": 0, "matched": 0, "by_name": False, "repaired": False}
+        return result
     result["match"] = {
         "note": match.note, "set": match.set_id, "stand": match.stand,
         "wanted": match.wanted.isoformat() if match.wanted else None, "rows": match.rows_level,

@@ -80,3 +80,26 @@ def test_the_result_name_cannot_leave_the_out_folder(tmp_path: Path, name: str) 
 def test_the_result_name_is_used(tmp_path: Path) -> None:
     assert _run(FIXTURES, tmp_path, "--result", "eigene.json") == 0
     assert [path.name for path in tmp_path.iterdir()] == ["eigene.json"]
+
+
+def test_a_file_the_reader_did_not_foresee_ends_that_file_not_the_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source, out = tmp_path / "in", tmp_path / "out"
+    source.mkdir(), out.mkdir()
+    (source / "a.csv").write_bytes(fixture("long_kreise.csv"))
+    (source / "b.csv").write_bytes(fixture("long_kreise.csv"))
+    real = table_trial.read_csv
+    calls: list[int] = []
+
+    def once_broken(data: bytes, **kwargs: object):  # type: ignore[no-untyped-def]
+        calls.append(1)
+        if len(calls) == 1:
+            raise RuntimeError("secret detail 99001")
+        return real(data, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(table_trial, "read_csv", once_broken)
+    assert _run(source, out) == 1
+    shown = capsys.readouterr().out
+    assert "crashed_RuntimeError" in shown and "secret detail" not in shown and "Tabelle 2: " in shown
+    assert (out / "tabellen.json").is_file()
