@@ -1,0 +1,187 @@
+{
+ "collection": {
+  "description": "Der Bebauungsplan enthält die rechtsverbindlichen Festsetzungen für die städtebauliche Ordnung.",
+  "earthx:access": {
+   "account": "none",
+   "account_provider": null,
+   "delivery": "download"
+  },
+  "earthx:category": "boundaries",
+  "earthx:coverage_states": null,
+  "earthx:data_kind": "raster",
+  "earthx:distributions": [
+   {
+    "format": "PDF",
+    "href": "https://lahr.terragis.de/inspire/bplan/doc/obj665_08317065_4874_502_00_BG.pdf",
+    "media_type": "application/pdf",
+    "title": "3. Begründung"
+   },
+   {
+    "format": "application/gml+xml",
+    "href": "https://lahr.terragis.de/inspire/bplan/xml/xplan/08317065_4874_502_00.gml",
+    "media_type": "application/gml+xml",
+    "title": "EICHHOLZ - XPlanung"
+   },
+   {
+    "format": "application/gml+xml",
+    "href": "https://lahr.terragis.de/inspire/bplan/xml/inspire/inspire_08317065_4874_502_00.gml",
+    "media_type": "application/gml+xml",
+    "title": "EICHHOLZ - INSPIRE"
+   },
+   {
+    "format": "http://publications.europa.eu/resource/authority/file-type/WMS_SRVC",
+    "href": "https://lahr.terragis.de/inspire/bplan/ows/665?SERVICE=WMS&REQUEST=GetCapabilities",
+    "media_type": null,
+    "title": "B-Plan 665 EICHHOLZ (WMS)"
+   },
+   {
+    "format": "TIFF",
+    "href": "https://lahr.terragis.de/inspire/bplan/georef/08317065_4874_502_00_RE.tif",
+    "media_type": "image/tiff",
+    "title": "Geltungsbereich - GeoTIFF"
+   },
+   {
+    "format": "PDF",
+    "href": "https://lahr.terragis.de/inspire/bplan/doc/obj665_08317065_4874_502_00_UP.pdf",
+    "media_type": "application/pdf",
+    "title": "Übersichtsplan"
+   },
+   {
+    "format": "PDF",
+    "href": "https://lahr.terragis.de/inspire/bplan/doc/obj665_08317065_4874_502_00_SA.pdf",
+    "media_type": "application/pdf",
+    "title": "4. Satzung"
+   },
+   {
+    "format": "PDF",
+    "href": "https://lahr.terragis.de/inspire/bplan/doc/obj665_08317065_4874_502_00_RE.pdf",
+    "media_type": "application/pdf",
+    "title": "Nutzungsplan"
+   }
+  ],
+  "earthx:entry": "listed",
+  "earthx:extent_basis": "source",
+  "earthx:legal_note": null,
+  "earthx:legal_status": "cleared",
+  "earthx:license_flags": {
+   "attribution_modified": "Stadt Lahr - Stadtplanungsamt, Datenlizenz Deutschland – Namensnennung – Version 2.0 (modified)",
+   "attribution_required": true,
+   "attribution_unmodified": "Stadt Lahr - Stadtplanungsamt, Datenlizenz Deutschland – Namensnennung – Version 2.0",
+   "commercial_use": true,
+   "derivatives": true,
+   "distribution": true,
+   "name": "Datenlizenz Deutschland – Namensnennung – Version 2.0",
+   "share_alike": false,
+   "spdx_id": "DL-DE-BY-2.0",
+   "terms_notice": null,
+   "terms_url": null,
+   "tier": "catalog",
+   "url": "https://www.govdata.de/dl-de/by-2-0"
+  },
+  "earthx:listing": {
+   "approved_on": "2026-12-06",
+   "license_rule": "govdata/Stadt Lahr - Stadtplanungsamt/dl-de-by-2.0",
+   "publisher": "Stadt Lahr - Stadtplanungsamt",
+   "source_id": "govdata",
+   "source_key": "7ce633be-0bbc-4285-9b6d-2b32e1e0eb77",
+   "source_rank": 3,
+   "source_url": "https://www.govdata.de/suche/daten/b-plan-665-eichholz"
+  },
+  "earthx:maturity": "stable",
+  "extent": {
+   "spatial": {
+    "bbox": [
+     [
+      7.8178,
+      48.3304,
+      7.8246,
+      48.3322
+     ]
+    ]
+   },
+   "temporal": {
+    "interval": [
+     [
+      null,
+      null
+     ]
+    ]
+   }
+  },
+  "id": "govdata.7ce633be-0bbc-4285-9b6d-2b32e1e0eb77",
+  "keywords": [
+   "bauleitplan",
+   "bauleitplanung",
+   "bauplatz",
+   "bauvorschrift",
+   "bebauungsplan",
+   "bodennutzung",
+   "bplan",
+   "inspireidentifiziert",
+   "planungsrecht",
+   "xplangml",
+   "xplanung"
+  ],
+  "license": "DL-DE-BY-2.0",
+  "links": [
+   {
+    "href": "https://www.govdata.de/suche/daten/b-plan-665-eichholz",
+    "rel": "via",
+    "title": "Source"
+   },
+   {
+    "href": "https://www.govdata.de/dl-de/by-2-0",
+    "rel": "license",
+    "title": "Datenlizenz Deutschland – Namensnennung – Version 2.0"
+   }
+  ],
+  "providers": [
+   {
+    "name": "Stadt Lahr - Stadtplanungsamt",
+    "roles": [
+     "licensor"
+    ]
+   }
+  ],
+  "stac_extensions": [],
+  "stac_version": "1.0.0",
+  "title": "B-Plan 665 EICHHOLZ",
+  "type": "Collection"
+ },
+ "items": [],
+ "verify": {
+  "account": "none",
+  "checked_on": "2026-12-17",
+  "data_region": null,
+  "files": [
+   {
+    "accept_ranges": "bytes",
+    "cors": "none",
+    "final_host": "lahr.terragis.de",
+    "format": {
+     "format": "geotiff",
+     "tiff": {
+      "bands": 4,
+      "data_type": "uint8",
+      "epsg": 25832,
+      "geo_keys_read": true,
+      "height": 4292,
+      "nodata": null,
+      "overviews": 1,
+      "tile_size": null,
+      "tiled": false,
+      "width": 7589
+     }
+    },
+    "href": "https://lahr.terragis.de/inspire/bplan/georef/08317065_4874_502_00_RE.tif",
+    "length": 9572554,
+    "media_type": "image/tiff",
+    "outcome": "passed",
+    "partial": true,
+    "reason": "ok",
+    "status": 206
+   }
+  ],
+  "items": 0
+ }
+}

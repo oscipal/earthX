@@ -1,0 +1,187 @@
+{
+ "collection": {
+  "description": "Der Bebauungsplan enthält die rechtsverbindlichen Festsetzungen für die städtebauliche Ordnung.",
+  "earthx:access": {
+   "account": "none",
+   "account_provider": null,
+   "delivery": "download"
+  },
+  "earthx:category": "boundaries",
+  "earthx:coverage_states": null,
+  "earthx:data_kind": "raster",
+  "earthx:distributions": [
+   {
+    "format": "PDF",
+    "href": "https://lahr.terragis.de/inspire/bplan/doc/obj855_08317065_4873_402_00_BG_x238.pdf",
+    "media_type": "application/pdf",
+    "title": "3. Begründung"
+   },
+   {
+    "format": "http://publications.europa.eu/resource/authority/file-type/WMS_SRVC",
+    "href": "https://lahr.terragis.de/inspire/bplan/ows/855?SERVICE=WMS&REQUEST=GetCapabilities",
+    "media_type": null,
+    "title": "B-Plan 855 NASSACKER (WMS)"
+   },
+   {
+    "format": "PDF",
+    "href": "https://lahr.terragis.de/inspire/bplan/doc/obj855_08317065_4873_402_00_SA_x489.pdf",
+    "media_type": "application/pdf",
+    "title": "4. Satzung"
+   },
+   {
+    "format": "PDF",
+    "href": "https://lahr.terragis.de/inspire/bplan/doc/obj855_08317065_4873_402_00_RE_x127.pdf",
+    "media_type": "application/pdf",
+    "title": "Nutzungsplan"
+   },
+   {
+    "format": "PDF",
+    "href": "https://lahr.terragis.de/inspire/bplan/doc/obj855_08317065_4873_402_00_SF_x826.pdf",
+    "media_type": "application/pdf",
+    "title": "1.Schriftliche Festsetzungen"
+   },
+   {
+    "format": "TIFF",
+    "href": "https://lahr.terragis.de/inspire/bplan/georef/08317065_4873_402_00_RE.tif",
+    "media_type": "image/tiff",
+    "title": "Geltungsbereich - GeoTIFF"
+   },
+   {
+    "format": "application/gml+xml",
+    "href": "https://lahr.terragis.de/inspire/bplan/xml/xplan/08317065_4873_402_00.gml",
+    "media_type": "application/gml+xml",
+    "title": "NASSACKER - XPlanung"
+   },
+   {
+    "format": "application/gml+xml",
+    "href": "https://lahr.terragis.de/inspire/bplan/xml/inspire/inspire_08317065_4873_402_00.gml",
+    "media_type": "application/gml+xml",
+    "title": "NASSACKER - INSPIRE"
+   }
+  ],
+  "earthx:entry": "listed",
+  "earthx:extent_basis": "source",
+  "earthx:legal_note": null,
+  "earthx:legal_status": "cleared",
+  "earthx:license_flags": {
+   "attribution_modified": "Stadt Lahr - Stadtplanungsamt, Datenlizenz Deutschland – Namensnennung – Version 2.0 (modified)",
+   "attribution_required": true,
+   "attribution_unmodified": "Stadt Lahr - Stadtplanungsamt, Datenlizenz Deutschland – Namensnennung – Version 2.0",
+   "commercial_use": true,
+   "derivatives": true,
+   "distribution": true,
+   "name": "Datenlizenz Deutschland – Namensnennung – Version 2.0",
+   "share_alike": false,
+   "spdx_id": "DL-DE-BY-2.0",
+   "terms_notice": null,
+   "terms_url": null,
+   "tier": "catalog",
+   "url": "https://www.govdata.de/dl-de/by-2-0"
+  },
+  "earthx:listing": {
+   "approved_on": "2026-12-06",
+   "license_rule": "govdata/Stadt Lahr - Stadtplanungsamt/dl-de-by-2.0",
+   "publisher": "Stadt Lahr - Stadtplanungsamt",
+   "source_id": "govdata",
+   "source_key": "8e15f72c-941d-4806-8437-d122ac2d67a9",
+   "source_rank": 3,
+   "source_url": "https://www.govdata.de/suche/daten/b-plan-855-nassacker"
+  },
+  "earthx:maturity": "stable",
+  "extent": {
+   "spatial": {
+    "bbox": [
+     [
+      7.9008,
+      48.339,
+      7.9025,
+      48.3403
+     ]
+    ]
+   },
+   "temporal": {
+    "interval": [
+     [
+      null,
+      null
+     ]
+    ]
+   }
+  },
+  "id": "govdata.8e15f72c-941d-4806-8437-d122ac2d67a9",
+  "keywords": [
+   "bauleitplan",
+   "bauleitplanung",
+   "bauplatz",
+   "bauvorschrift",
+   "bebauungsplan",
+   "bodennutzung",
+   "bplan",
+   "inspireidentifiziert",
+   "planungsrecht",
+   "xplangml",
+   "xplanung"
+  ],
+  "license": "DL-DE-BY-2.0",
+  "links": [
+   {
+    "href": "https://www.govdata.de/suche/daten/b-plan-855-nassacker",
+    "rel": "via",
+    "title": "Source"
+   },
+   {
+    "href": "https://www.govdata.de/dl-de/by-2-0",
+    "rel": "license",
+    "title": "Datenlizenz Deutschland – Namensnennung – Version 2.0"
+   }
+  ],
+  "providers": [
+   {
+    "name": "Stadt Lahr - Stadtplanungsamt",
+    "roles": [
+     "licensor"
+    ]
+   }
+  ],
+  "stac_extensions": [],
+  "stac_version": "1.0.0",
+  "title": "B-Plan 855 NASSACKER",
+  "type": "Collection"
+ },
+ "items": [],
+ "verify": {
+  "account": "none",
+  "checked_on": "2026-12-17",
+  "data_region": null,
+  "files": [
+   {
+    "accept_ranges": "bytes",
+    "cors": "none",
+    "final_host": "lahr.terragis.de",
+    "format": {
+     "format": "geotiff",
+     "tiff": {
+      "bands": 4,
+      "data_type": "uint8",
+      "epsg": 25832,
+      "geo_keys_read": true,
+      "height": 1920,
+      "nodata": null,
+      "overviews": 0,
+      "tile_size": null,
+      "tiled": false,
+      "width": 1735
+     }
+    },
+    "href": "https://lahr.terragis.de/inspire/bplan/georef/08317065_4873_402_00_RE.tif",
+    "length": 1258426,
+    "media_type": "image/tiff",
+    "outcome": "passed",
+    "partial": true,
+    "reason": "ok",
+    "status": 206
+   }
+  ],
+  "items": 0
+ }
+}
