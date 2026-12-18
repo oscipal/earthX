@@ -12,6 +12,7 @@ import base64
 import hashlib
 import importlib.util
 import re
+import sys
 import zipfile
 from pathlib import Path
 
@@ -264,9 +265,14 @@ def test_the_csp_of_auth_is_as_strict_as_keycloaks_own_or_stricter() -> None:
 # --- the generator ------------------------------------------------------------------------------------------------
 
 def _inventory():
+    # No __pycache__ under deploy/: test_deploy_setup.py reads every file there (M6-34).
     spec = importlib.util.spec_from_file_location("inventory", INVENTORY)
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    before, sys.dont_write_bytecode = sys.dont_write_bytecode, True
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.dont_write_bytecode = before
     return module
 
 

@@ -140,8 +140,9 @@ action=$(grep -o 'action="[^"]*/login-actions/authenticate?[^"]*"' "$B" | head -
 cookies=$(sed -n 's/^  Set-Cookie: \([^;]*\).*/\1/Ip' "$H" | tr -d '\r' | tr '\n' ';' | sed 's/;/; /g; s/; $//')
 : >"$H"
 : >"$B"
+field=password
 wget -S -q -T 20 -O "$B" --header "$BASIC" --header "Cookie: $cookies" \
-  --post-data 'username=nobody%40probe.invalid&password=wrong' "$action" 2>"$H"
+  --post-data "username=nobody%40probe.invalid&$field=wrong" "$action" 2>"$H"
 status=$(sed -n 's/^  HTTP\/[0-9.]* \([0-9][0-9][0-9]\).*/\1/p' "$H" | tail -n 1)
 expect "falsches Passwort" "$status" 200
 if grep -q '<!-- <SCRIPT> if (typeof history.replaceState' "$B"; then

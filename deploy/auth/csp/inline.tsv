@@ -153,7 +153,7 @@ part	keycloak.v2/login/template.ftl	script	59bc79eef957a5c04e2e5df5736e4d3fc7f95
 part	keycloak.v2/login/template.ftl	script	93c5d021bb137717e9ff102d52f31694521c2d0a5b24883330c784f39c35c221	1	O1	<#outputformat "JavaScript"> import { startSessionPolling } from ${(ur
 part	keycloak.v2/login/template.ftl	script	73b11cf5745516ee28c1a7733d9ebdcd68b7b8ae37f9c7167564548a1de85c2c	1	O1	document.addEventListener("click", (event) => { const link = event.tar
 part	keycloak.v2/login/template.ftl	script	a3490efe1322bf5c79315d5d0a970f65bfe59688a855af21037c99a65bde6869	1	O1	<#outputformat "JavaScript"> import { checkAuthSession } from ${(url.r
-part	keycloak.v2/login/template.ftl	script	676fb64647b4a5ab92e632eb487a953a65dee18ddc9f0b551e4a9e5425f51df8	1	O1	// Workaround for https://bugzilla.mozilla.org/show_bug.cgi?id=1404468
+part	keycloak.v2/login/template.ftl	script	676fb64647b4a5ab92e632eb487a953a65dee18ddc9f0b551e4a9e5425f51df8	1	O1	// Workaround for <url> const isFirefox = true;
 part	keycloak.v2/login/template.ftl	handler	f518289932cc6dfea1ac89754c11baf85bfb23b7f2ac12ab123ea7dbfc29388f	1	O1	location.href='${url.loginRestartFlowUrl}'
 part	keycloak.v2/login/template.ftl	handler	d92d3858f3ece108c871883484227ec7b5608d3f2d021b080c0de6af7b8fb926	1	O1	if (this.value) window.location.href=this.value
 part	keycloak.v2/login/template.ftl	javascript-url	b315698cbf74e9ac033de5d2c4f3806dce2815f48193e8028c7752280b323d36	1	O1	javascript:document.forms['kc-select-try-another-way-form'].requestSub

@@ -107,9 +107,29 @@ PUBLIC_HOSTS = {
     "ntfy.sh",
     # The namespace of the SVG logo in Keycloak's theme (M6-17a); never requested.
     "www.w3.org",
+    # In the comment of Keycloak's inline script for Firefox (keycloak.v2 template.ftl, Keycloak 26.8.3), a workaround
+    # for a bug of Firefox; the copy keeps the script byte for byte, its hash H3 stands in the CSP of /auth/ (M6-34).
+    "bugzilla.mozilla.org",
 }
 # Data of others, checked by its hash (backend/tests/test_deploy_auth.py): the list of common passwords (M6-17a K7).
 NOT_OURS = {DEPLOY / "auth" / "blacklist" / name for name in ("10k-most-common.txt", "xato-net-1000000-min12.txt")}
+
+
+def address_or_none(literal: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+    """The address a dotted quad names, or None for digits that are none (`614.025.219.03` in the path of an SVG icon, M6-34)."""
+    try:
+        return ipaddress.ip_address(literal)
+    except ValueError:
+        return None
+
+
+@pytest.mark.parametrize(
+    ("literal", "expected"),
+    [("614.025.219.03", None), ("1.2.3.256", None), ("10.0.0.1", "10.0.0.1"), ("127.0.0.1", "127.0.0.1")],
+)
+def test_digits_that_are_no_address_are_skipped_and_an_address_is_kept(literal: str, expected: str | None) -> None:
+    address = address_or_none(literal)
+    assert (None if address is None else str(address)) == expected
 
 
 @pytest.mark.parametrize("path", sorted(set(DEPLOY.rglob("*.*")) - NOT_OURS), ids=lambda p: p.name)
@@ -122,7 +142,9 @@ def test_no_address_host_name_or_secret_of_ours(path: Path) -> None:
     }
     assert hosts <= PUBLIC_HOSTS, hosts
     for literal in re.findall(r"\b\d{1,3}(?:\.\d{1,3}){3}\b", body):
-        address = ipaddress.ip_address(literal)
+        address = address_or_none(literal)
+        if address is None:
+            continue
         assert not address.is_global or address.is_multicast, f"{path.name}: {literal}"
     # A file of the secrets dir named in a message (`postgres/password: empty`, check-secrets.sh) is no value.
     assert not re.search(r"(?i)(?<!/)(password|token|secret)\s*[=:]\s*\S", body.replace("SECRETS_DIR", ""))

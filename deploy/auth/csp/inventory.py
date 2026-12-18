@@ -48,6 +48,8 @@ KINDS = (
     ("style-attribute", re.compile(r"\sstyle=\"([^\"]*)\"")),
     ("style-element", re.compile(r"(<style\b[^>]*>)")),
 )
+# An address in an excerpt (a comment of Keycloak) is no host of ours; the list keeps only `<url>` (M6-34).
+URL = re.compile(r"https?://\S+")
 COPY = re.compile(r"Copy of (\S+), Keycloak (\S+), sha256\s+([0-9a-f]{64}) \(M6-34, [^)]* (O\d+)\)")
 
 
@@ -99,7 +101,7 @@ def parts(text: str) -> list[tuple[str, str, int, str]]:
         for match in pattern.finditer(text):
             raw = next(group for group in match.groups() if group is not None)
             key = (kind, sha256(raw.encode()))
-            entry = counted.setdefault(key, [0, " ".join(raw.split())[:70]])
+            entry = counted.setdefault(key, [0, URL.sub("<url>", " ".join(raw.split()))[:70]])
             entry[0] += 1
     return [(kind, digest, n, excerpt) for (kind, digest), (n, excerpt) in counted.items()]
 
