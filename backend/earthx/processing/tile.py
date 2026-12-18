@@ -454,9 +454,12 @@ class MosaicOperatorTileReader:
 
     @property
     def _first_places(self) -> list[tuple[str | None, str | None]]:
-        """Host and address (where the policy groups the host) of each file of the first scene, for the counter."""
+        return self._places(0)
+
+    def _places(self, index: int) -> list[tuple[str | None, str | None]]:
+        """Host and address (where the policy groups the host) of each file of a scene, for the counter."""
         return [(source_host(target), source_address(target))
-                for _, target in self._input.scenes[0] if isinstance(target, AssetPath)]
+                for _, target in self._input.scenes[index] if isinstance(target, AssetPath)]
 
     @property
     def minzoom(self) -> int:
@@ -499,7 +502,10 @@ class MosaicOperatorTileReader:
             if index == 0:
                 with read_slots(self._first_places):
                     return merge_images([_read_own(source, x, y, z, options, halo) for source in self._first])
-            with ExitStack() as stack:
+            # Every place of the scene at once, hosts before addresses (Takt je Adresse §12, F16): a file opened on its
+            # own would take its host's place while the scene holds the address of another, and two tiles could wait
+            # for each other. Inside the block each file finds its host held and takes nothing more.
+            with read_slots(self._places(index)), ExitStack() as stack:
                 sources = [Source.open(entry, target, stack) for entry, target in self._input.scenes[index]]
                 for first, source in zip(self._first, sources, strict=True):
                     check_alike(first.entry.asset.asset, [first, source])

@@ -31,7 +31,7 @@ from earthx.objectstore.overviews import overviews_lifecycle_ok
 from earthx.objectstore.results import Store, lifecycle_ok
 from earthx.processing import check_instance_settings
 from earthx.processing.overview_build import pyramid_hosts, pyramid_source_limits
-from earthx.processing.source_turns import failed_connect_limits, source_turn_limits
+from earthx.processing.source_turns import address_separate_hosts, failed_connect_limits, source_turn_limits
 
 # M3-16: this process's own JSON logging, before anything can log a line
 # (K-01/K-02) — the compose command starts it with `--no-access-log`, so
@@ -107,6 +107,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             source_limits=limits,
             turn_limits=turn_limits,
             failed_connects=failed_connects,
+            address_separate=address_separate_hosts(),
             display=display,
             raster=True,
         )

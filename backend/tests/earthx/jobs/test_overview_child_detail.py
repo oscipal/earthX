@@ -121,9 +121,16 @@ class TestThePipePacer:
         pipe = Pipe()
         pacer = overview_child.PipePacer(pipe)
         pacer.account("bucket.example.org", 4)
-        pacer.account("bucket.example.org", 2, failed=True, retry_after=7.0)
+        pacer.account("bucket.example.org", 2, failed=True, retry_after=7.0, kind="refused", address_failed=True,
+                      crawl_delay=2.0)
         assert pipe.sent == [
-            ("account", "bucket.example.org", 4, False, None),
-            ("account", "bucket.example.org", 2, True, 7.0),
+            ("account", "bucket.example.org", 4, False, None, None, None, None),
+            ("account", "bucket.example.org", 2, True, 7.0, "refused", True, 2.0),
         ]
+
+    def test_a_turn_names_the_key_of_its_address_when_it_has_one(self) -> None:
+        """M6-26 §2.5: a copy of the display way asks for the turn of its address too."""
+        pipe = self.Answering(("go",))
+        overview_child.PipePacer(pipe).wait("data.example.org", address="addr:192.0.2.7")
+        assert pipe.sent == [("pace", "data.example.org", "addr:192.0.2.7")]
 

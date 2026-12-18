@@ -81,6 +81,7 @@ from earthx.catalog.registry import MissingProperty, ViewerInfo, acquisition_day
 from earthx.catalog.search_filters import Condition, RangeCondition, ValuesCondition
 from earthx.gateway import GatewayError, host_of
 from earthx.readers import AssetRejected
+from earthx.readers.cog import source_address
 
 LOGGER = logging.getLogger("earthx.api.pass_filter")
 
@@ -246,7 +247,8 @@ class PassMeasurer(AoiMeasurer):
 
     def _read_pass(self, refs: Sequence[ResolvedAsset], seconds: float) -> ReadOutcome:
         """One try at the counts of the merged scenes. Runs in a thread; the scenes are read in parallel, each inside the slot
-        of its host and the GDAL environment of the gateway, and the time is that of :func:`read_seconds`."""
+        of its host (and then of its address, where the policy groups the host: one place each, so no two threads wait
+        in a ring) and the GDAL environment of the gateway, and the time is that of :func:`read_seconds`."""
         if any(ref.reader != "cog" for ref in refs):
             return ReadOutcome(None, retry=False)
         try:
@@ -256,7 +258,7 @@ class PassMeasurer(AoiMeasurer):
 
             def enter(path: AssetPath) -> ExitStack:
                 stack = ExitStack()
-                stack.enter_context(self._slots.slot(hosts[str(path)]))
+                stack.enter_context(self._slots.slot(hosts[str(path)], source_address(path)))
                 stack.enter_context(Env(**self._options))
                 return stack
 

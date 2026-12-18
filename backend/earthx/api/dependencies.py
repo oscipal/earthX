@@ -28,6 +28,7 @@ from pathlib import Path
 
 from psycopg_pool import AsyncConnectionPool
 
+from earthx.catalog.hosts import address_separate_of
 from earthx.catalog.registry import DatasetRegistry
 from earthx.gateway import Gateway, GatewayError, Policy, ReadSlots, host_of, inspect_url, instance_share
 
@@ -220,6 +221,10 @@ def policy_from_registry(registry: DatasetRegistry, *, instances: int = 1) -> Po
         allowed_hosts=frozenset(hosts),
         host_connections=connections,
         max_connections_per_host=instance_share(Policy.max_connections_per_host, instances),
+        # Tiles of a host without a line would keep the places of its address (Takt je Adresse §12, M6-26 F6). Every
+        # host of a full entry has a line and stays apart (§3.3), so today this groups none: it readies the route.
+        group_by_address=True,
+        address_separate=address_separate_of(registry.host_limits),
     )
 
 

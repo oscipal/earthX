@@ -13,11 +13,18 @@ from collections.abc import Iterable, Mapping
 from functools import cache
 
 from earthx.catalog.datasets import CATALOG_DIR
-from earthx.catalog.hosts import HOSTS_FILE, HostLimit, load_host_limits
+from earthx.catalog.hosts import HOSTS_FILE, HostLimit, load_address_separate, load_host_limits
 from earthx.catalog.source_guard import load_source_guard
 from earthx.readers.limits import pace_reads
 
-__all__ = ["failed_connect_limits", "host_interval", "host_line", "pace_reads", "source_turn_limits"]
+__all__ = [
+    "address_separate_hosts",
+    "failed_connect_limits",
+    "host_interval",
+    "host_line",
+    "pace_reads",
+    "source_turn_limits",
+]
 
 
 @cache
@@ -29,6 +36,12 @@ def source_turn_limits(limits: Mapping[str, HostLimit] | None = None) -> dict[st
     """Every host of ``hosts.yaml`` with its cap and spacing for the runs and copies; no spacing there is none."""
     rows = _limits() if limits is None else limits
     return {host: (limit.connections, limit.interval_s or 0.0) for host, limit in rows.items()}
+
+
+def address_separate_hosts() -> frozenset[str]:
+    """The hosts of ``address_separate`` in ``hosts.yaml``: without a line, but with a turn of their own and not of their
+    address (Takt je Adresse §3.3), for the copies of the display way (M6-26 §2.5)."""
+    return load_address_separate(CATALOG_DIR / HOSTS_FILE)
 
 
 def failed_connect_limits() -> tuple[int, float, float]:

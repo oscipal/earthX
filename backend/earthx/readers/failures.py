@@ -17,6 +17,7 @@ than the retry rule.
 from __future__ import annotations
 
 import re
+import ssl
 from collections.abc import Iterator
 
 from rasterio.errors import RasterioIOError
@@ -28,6 +29,7 @@ __all__ = [
     "READ_FAILED",
     "RETRY_AFTER_CAP_S",
     "SOURCE_KINDS",
+    "address_failure",
     "connection_failure_kind",
     "read_failure_kind",
     "retry_after",
@@ -150,6 +152,44 @@ def connection_failure_kind(error: BaseException) -> str | None:
                 if pattern.search(text):
                     return kind
     return None
+
+
+#: The statuses a server answers for every site on it, which the breaker of an address counts (Takt je Adresse §3.4).
+_ADDRESS_FAILURE_STATUS = frozenset({429, 502, 503, 504})
+#: What libcurl says of a failed TLS handshake and of a name that does not resolve: one site's, or nothing sent.
+_GDAL_NOT_THE_ADDRESS = re.compile(r"SSL|TLS|certificate|Could not resolve host")
+
+
+def _address_status(status: int) -> bool | None:
+    return None if status == 500 else status in _ADDRESS_FAILURE_STATUS
+
+
+def address_failure(error: BaseException) -> bool | None:
+    """What the breaker of an address makes of a failed read (Takt je Adresse §3.4, M6-26): ``True`` for no connection,
+    no answer in time, a 429 or a 502 to 504; ``None`` (neither counted nor reset) for a 500, a failed TLS handshake, a
+    name that does not resolve, a request that was not sent and a block GDAL could not read without saying why;
+    ``False`` for any other answer, a 404 among them: the server answered, only the site did not have it."""
+    for current in _chain(error):
+        if isinstance(current, (UpstreamTimeout, UpstreamUnreachable)):
+            return None if any(isinstance(cause, ssl.SSLError) for cause in _chain(current)) else True
+        if isinstance(current, UpstreamError):
+            return _address_status(current.status_code)
+        if isinstance(current, GatewayError):
+            return None
+        if isinstance(current, RasterioIOError):
+            text = str(current)
+            if _GDAL_TIMEOUT in text:
+                return True
+            match = _GDAL_STATUS.search(text)
+            if match is not None:
+                return _address_status(int(match[1]))
+            if _GDAL_NOT_THE_ADDRESS.search(text):
+                return None
+            if _GDAL_TRANSPORT.search(text):
+                return True
+            if _GDAL_READ_FAILED in text:
+                return None
+    return False
 
 
 #: The most a ``Retry-After`` may ask for before a read goes on (seconds); a source that asks for more is waited for this long.

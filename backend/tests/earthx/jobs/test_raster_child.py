@@ -87,7 +87,8 @@ def test_a_copy_speaks_the_messages_of_a_vector_import(tmp_path: Path, monkeypat
     monkeypatch.setattr(raster_child, "gateway_fetch", _copying(_raster(tmp_path / "in.tif")))
     conn, workdir = Pipe(), _workdir(tmp_path)
     raster_child._run(workdir, conn)
-    assert conn.sent[0] == ("pace", "data.example.org") and conn.sent[1] == ("account", "data.example.org", 2, False, None)
+    assert conn.sent[0] == ("pace", "data.example.org")
+    assert conn.sent[1] == ("account", "data.example.org", 2, False, None, None, None, None)
     progress = [message for message in conn.sent if message[0] == "progress"]
     assert progress and all(message[1:3] == (0, 1) and message[3] >= 0 for message in progress)
     (_, info) = conn.sent[-1]
@@ -113,7 +114,8 @@ def test_a_direct_read_goes_through_the_read_in_place(tmp_path: Path, monkeypatc
     conn, workdir = Pipe(), _workdir(tmp_path, mode="direct", format="cog")
     raster_child._run(workdir, conn)
     assert opened == ["https://data.example.org/a.tif"] and conn.sent[-1][0] == "done"
-    assert conn.sent[0] == ("pace", "data.example.org") and conn.sent[-2] == ("account", "data.example.org", 4, False, None)
+    assert conn.sent[0] == ("pace", "data.example.org")
+    assert conn.sent[-2] == ("account", "data.example.org", 4, False, None, None, None, None)
     assert sorted(path.name for path in workdir.iterdir()) == ["job.json", "result.json"]
 
 
@@ -139,15 +141,18 @@ def test_a_direct_read_of_many_requests_is_one_message_the_raster_thread_takes(
     raster_child._run(_workdir(tmp_path, mode="direct", format="cog"), conn)
     accounts = [message for message in conn.sent if message[0] == "account"]
     assert [message[2] for message in accounts] == [250]
+    # The turn names the key of the address GDAL connects to (M6-26 §2.5), and only the key.
+    assert [message for message in conn.sent if message[0] == "pace"] == [("pace", "data.example.org", "addr:93.184.216.34")]
 
     class Turns:
         def __init__(self) -> None:
             self.accounted: list[int] = []
 
-        def ask(self, host: str, *, until: float | None = None) -> None: ...
+        def ask(self, host: str, *, address: str | None = None, until: float | None = None) -> None: ...
 
         def account(
-            self, host: str, requests: int, failed: bool, retry_after: float | None, kind: str | None = None
+            self, host: str, requests: int, failed: bool, retry_after: float | None, kind: str | None = None, *,
+            address_failed: bool | None = None, crawl_delay: float | None = None,
         ) -> None:
             self.accounted.append(requests)
 

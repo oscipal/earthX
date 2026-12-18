@@ -34,7 +34,7 @@ from earthx.gateway import (
 )
 from earthx.processing import failure_kind, run_failure_kind
 from earthx.readers import AssetRejected, read_failure_kind, source_failure_kind
-from earthx.readers.failures import READ_FAILED, SOURCE_KINDS
+from earthx.readers.failures import READ_FAILED, SOURCE_KINDS, address_failure
 
 
 class TestGatewayClasses:
@@ -227,6 +227,45 @@ class TestTheTransportErrorsOfGdal:
         from earthx.readers import source_failure_kind
 
         assert source_failure_kind(RasterioIOError(text)) is None
+
+
+class TestWhatTheAddressMakesOfIt:
+    """Takt je Adresse §3.4: what tells of the server counts for its address, what tells of one site or of nothing sent
+    neither counts nor resets, any other answer resets (M6-26, the raster copy through GDAL)."""
+
+    @pytest.mark.parametrize(
+        ("error", "expected"),
+        [
+            (RasterioIOError("CURL error: Failed to connect to x port 443: Connection refused"), True),
+            (RasterioIOError("CURL error: Operation timed out after 30000 ms"), True),
+            (RasterioIOError("CURL error: Connection reset by peer"), True),
+            (RasterioIOError("HTTP response code: 429"), True),
+            (RasterioIOError("HTTP response code: 503"), True),
+            (RasterioIOError("HTTP response code: 500"), None),
+            (RasterioIOError("HTTP response code: 404"), False),
+            (RasterioIOError("HTTP response code: 403"), False),
+            (RasterioIOError("CURL error: SSL connect error"), None),
+            (RasterioIOError("CURL error: Could not resolve host: bucket.example.invalid"), None),
+            (RasterioIOError("Read failed. See previous exception for details."), None),
+            (RasterioIOError("not recognized as a supported file format"), False),
+            (UpstreamTimeout("slow"), True),
+            (UpstreamUnreachable("refused"), True),
+            (UpstreamError(502), True),
+            (UpstreamError(500), None),
+            (UpstreamError(404), False),
+            (UrlRejected("x"), None),
+            (ValueError("not the source's fault"), False),
+        ],
+    )
+    def test_each_end(self, error: BaseException, expected: bool | None) -> None:
+        assert address_failure(error) is expected
+
+    def test_a_failed_tls_handshake_through_the_gateway_is_one_site_s(self) -> None:
+        import ssl
+
+        error = UpstreamUnreachable("tls")
+        error.__cause__ = ssl.SSLError("handshake")
+        assert address_failure(error) is None
 
 
 class TestRetryAfter:
