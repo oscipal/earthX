@@ -538,7 +538,7 @@ Die Automatik schreibt in diesen Fällen eine Notiz in den Bericht; der Eintrag 
 
 **Nachtrag 2026-12-18 (A4b PR 2, Otto 17.12.2026 F13, F14, F16; `plans/anzeige/a4b-a12c-vektoren.md` §10c):**
 
-- **Regel 13:** Objekte ohne Geometrie in einem Dienst scheitern nicht mehr beim Wandeln: Der Import wiederholt das Wandeln einmal ohne sie und zählt sie (`dropped:<n>`). Bleibt kein Objekt, endet er als `no_features` (hat die Ebene kein Geometriefeld: `no_geometry`).
+- **Regel 13:** Objekte ohne Geometrie (null oder leer) in einem Dienst scheitern nicht mehr beim Wandeln: Der Import wiederholt das Wandeln einmal mit `-skipfailures` und zählt die fehlenden; eine Datei scheitert weiter (`dropped:<n>`). Bleibt kein Objekt, endet er als `no_features` (hat die Ebene kein Geometriefeld: `no_geometry`).
 - **Regel 17, Dienste:** Die Prüfung der Vollständigkeit (`paging_unstable`, `truncated`) zählt Seiten, gelesene Objekte, die Zahl des Dienstes und Doppelte (`pages`, `read`, `matched`, `dup`) als Wörter in `detail` der Zeile des Imports; der Bericht des Laufs nennt sie je Host (nur Hosts und Zahlen, nie eine Adresse oder Kennung).
 - **Höchstdauer:** Ein bestandener Dienst-Import wird nach 180 Tagen (`service_max_age_days`) unter einer eigenen Version (`<Fassung>r<n>`) neu angefragt; der sichtbare Block behält seine Dateien, bis der neue Import bestanden ist.
 
@@ -687,7 +687,7 @@ Regel (F13 = 1): A1 und A2 zuerst, dann nach Zahl. Ein Weg mit größerer Zahl r
 | **A13** | Klick auf ein WMS-Kartenbild: Attribute an der Stelle über `GetFeatureInfo` (Wunsch Otto, 02.12.2026): A13a Backend (zwei PRs: Probe, Migration, Nachprobe, Zählung; dann Abfrage und Route), A13b Frontend, A13c WMTS (ruht) | alle sichtbaren WMS-Blöcke mit Stufe `display`, die ihn anbieten | B | A3, A4 (Tafel „Attributes“) | Plan `plans/anzeige/a13-wms-klick.md` |
 | **A9** | OGC API Tiles/Maps (`map-ogcapi`): **ruht**, keine Einträge im Bestand; wieder vorlegen, wenn eine Zählung welche zeigt | 0 | A | A3 | 1 PR |
 
-**Nachtrag 2026-12-18 (A4b PR 2 gebaut):** Höchstdauer (F6), ein Dienst-Auftrag je Adresse und Lauf (F13, Option 3), Verwerfen von Objekten ohne Geometrie (F16) und die Zahlen je Host im Bericht (F14) sind gebaut; der Rückfall der Warteschlange entfällt mit A23 (§19.4). Keine Migration. Offen: ob die Zahlen in eigene Spalten sollen (Plan §10c, F17).
+**Nachtrag 2026-12-18 (A4b PR 2 gebaut):** Höchstdauer (F6), ein Dienst-Auftrag je Adresse und Lauf (F13, Option 3), Verwerfen von Objekten ohne Geometrie (F16) und die Zahlen je Host im Bericht (F14) sind gebaut; der Rückfall der Warteschlange entfällt mit A23 (§19.4). Keine Migration. Offen: F17 bis F19 (Plan §10c).
 
 **Nachtrag 2026-12-05 (A14a):** A6 ist A14 mit den Teilen A14a (Probe und Kopie), A14b (Kachel und Karte), A14g (ZIP), A14c (NetCDF/HDF5), A14d (Suche), A14e (ADR Processing) und A14f (ruht); Reihenfolge und Umfang in `plans/anzeige/a14-raster-dateien.md` §10.
 
