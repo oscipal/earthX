@@ -1115,12 +1115,13 @@ def run_import(
         select = ["-select", ",".join(selected)] if len(selected) < len(fields) else []
         runner.run([*arguments, name, *translate, *select], cwd=workdir, step="convert")
     except ImportFailed as failed:
-        if "cause:null-geometry" not in failed.detail or job.get("profile") != SERVICE:
+        if "cause:null-geometry" not in failed.detail:
             raise
-        # F16 (Otto, 17.12.2026): in a feature service, a feature without a geometry (null or empty) is dropped and
-        # counted; FlatGeobuf takes none. The import goes on with those that have one: `-skipfailures` skips the features
-        # the driver refuses, and what is missing in the result is counted. Only after the failure, so that a source
-        # without such features is read once. (An SQL filter on the geometry does not catch empty geometries.)
+        # F16 and F19 (Otto, 17.12. and 18.12.2026): a feature without a geometry (null or empty) is dropped and
+        # counted, in a service and in a file; FlatGeobuf takes none. The import goes on with those that have one:
+        # `-skipfailures` skips the features the driver refuses, and what is missing in the result is counted. Only
+        # after the failure, so that a source without such features is read once. (An SQL filter on the geometry does
+        # not catch empty geometries.)
         (workdir / DATA_NAME).unlink(missing_ok=True)
         runner.run([*arguments, name, *translate, *select, "-skipfailures"], cwd=workdir, step="convert")
         without_geometry = True
@@ -1138,7 +1139,8 @@ def run_import(
         counts += _counts(dropped=max(0, total - features) if isinstance(total, int) and not isinstance(total, bool)
                           else None)
     if features <= 0:
-        raise ImportFailed("no_features", counts)
+        # Where every feature lacked a geometry, the layer has none, as one without a geometry field does (F19).
+        raise ImportFailed("no_geometry" if without_geometry else "no_features", counts)
     if features > limits.max_features:
         raise ImportFailed("too_many")
     geometry = _family(str(data["geometryFields"][0].get("type") or ""))

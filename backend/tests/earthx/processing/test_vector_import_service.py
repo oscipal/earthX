@@ -408,11 +408,11 @@ EMPTY = {"type": "Point", "coordinates": []}
 
 
 @needs_tools
-def test_a_service_whose_features_all_have_no_geometry_has_no_feature_left(tmp_path: Path) -> None:
+def test_a_service_whose_features_all_have_no_geometry_is_a_layer_without_geometry(tmp_path: Path) -> None:
     session = _Pages({"0": _geojson_page(None, None)}, _hits(2))
     with pytest.raises(ImportFailed) as failed:
         run_import(_job(tmp_path), fetch=_no_file, pages=lambda url: session)
-    assert (failed.value.code, failed.value.detail) == ("no_features", ("pages:1", "read:2", "matched:2", "dropped:2"))
+    assert (failed.value.code, failed.value.detail) == ("no_geometry", ("pages:1", "read:2", "matched:2", "dropped:2"))
 
 
 @needs_tools
@@ -430,18 +430,28 @@ def test_a_source_without_such_features_is_read_once_and_names_no_dropped_featur
     assert result["features"] == 2 and result["detail"] == ["pages:1", "read:2", "matched:2"]
 
 
-@needs_tools
-def test_a_file_with_features_without_a_geometry_fails_as_before(tmp_path: Path) -> None:
-    # F16 is decided for feature services only (Plan §10c, F18): a file keeps ending at the conversion.
-    body = _geojson_page(POINT, None)
-
+def _geojson_file(body: bytes) -> Callable[[str, Path, int], tuple[int, str | None]]:
     def fetch(url: str, target: Path, max_bytes: int) -> tuple[int, str | None]:
         target.write_bytes(body)
         return len(body), "application/geo+json"
 
+    return fetch
+
+
+@needs_tools
+def test_a_file_drops_features_without_a_geometry_and_counts_them(tmp_path: Path) -> None:
+    # F19 (Otto, 18.12.2026): as in a service; the numbers of the pages are the service's own.
+    result = run_import(_job(tmp_path, "https://example.org/a.geojson", "vector-file"),
+                        fetch=_geojson_file(_geojson_page(POINT, None, EMPTY)))
+    assert (result["outcome"], result["features"], result["detail"]) == ("passed", 1, ["dropped:2"])
+
+
+@needs_tools
+def test_a_file_whose_features_all_have_no_geometry_is_a_layer_without_geometry(tmp_path: Path) -> None:
     with pytest.raises(ImportFailed) as failed:
-        run_import(_job(tmp_path, "https://example.org/a.geojson", "vector-file"), fetch=fetch)
-    assert failed.value.code == "tool_failed" and "cause:null-geometry" in failed.value.detail
+        run_import(_job(tmp_path, "https://example.org/a.geojson", "vector-file"),
+                   fetch=_geojson_file(_geojson_page(None, None)))
+    assert (failed.value.code, failed.value.detail) == ("no_geometry", ("dropped:2",))
 
 
 @needs_tools

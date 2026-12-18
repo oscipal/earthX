@@ -25,7 +25,7 @@
   §10b aus.
 - **Stand 18.12.2026, A4b PR 2:** Höchstdauer, ein Auftrag je Adresse, Verwerfen von Objekten ohne Geometrie und die Zahlen
   im Bericht gebaut (§10c). A23 (zwei Blöcke je Eintrag, F12 = 2) und A23b sind gemergt; der Rückfall der Warteschlange
-  entfällt damit. Offen: F17 bis F19 (§10c).
+  entfällt damit. F17 bis F19 hat Otto am 18.12.2026 beantwortet (§10c).
 - **Autonomiestufe dieses Plans:** C, nur Dokumente. Draft-PR [#513](https://github.com/oscipal/earthX/pull/513).
   - Geändert sind nur dieser Plan und eine Zeile im Entscheidungslog.
   - Unverändert bleiben `backend/`, `frontend/`, `scripts/`, Migrationen, Registry, Fixtures, `adr/0039`, der
@@ -1259,16 +1259,14 @@ Harvest mit A4b PR 2 real. Lücken und Doppelte fängt dort die Prüfung der Vol
   ist nur durch das Seitenbudget begrenzt. Hosts mit längerem Abstand in `hosts.yaml` bleiben zurückgehalten
   (`host_interval`, bis QS-2). Der Worker hat einen Import-Faden, die Aufträge laufen also nacheinander. Offene
   Aufträge früherer Läufe sieht die Prüfung weiter nicht (Grenze aus PR 1).
-- **F16, Objekte ohne Geometrie (`processing/vector_import.py`):**
-  - Nur für Dienste (wie in F16 gefragt). Scheitert `ogr2ogr` bei einem Dienst mit `cause:null-geometry`, wiederholt der
-    Import das Wandeln einmal mit `-skipfailures`; die Objekte, die der Treiber nicht annimmt (null oder leere
-    Geometrie), fallen weg. Ein SQL-Filter auf `OGR_GEOMETRY` fängt leere Geometrien nicht, deshalb nicht er. Andere
-    Ursachen werden nicht wiederholt; eine Datei endet wie bisher beim Wandeln (`tool_failed`, `cause:null-geometry`).
-  - Verworfene Objekte zählt `dropped:<n>` (Quellebene minus geschriebene). Bleibt kein Objekt, endet der Import als
-    `no_features` (mit `dropped`); hat die Ebene gar kein Geometriefeld (GML ohne Geometrie), bleibt es `no_geometry`.
-    **Auslegung:** Das „`empty` wie bisher“ aus F16 heißt hier diese beiden Codes; `empty` ist die Prüfung der Kacheln
-    und gilt nur für Daten mit Geometrie, die keine Kachel füllen. Die Zahl heißt `dropped` (Wort in `detail`), im
-    Bericht „verworfen“; `features_dropped` ist der Name der Antwort.
+- **F16 und F19, Objekte ohne Geometrie (`processing/vector_import.py`):**
+  - Bei Diensten und bei Dateien. Scheitert `ogr2ogr` mit `cause:null-geometry`, wiederholt der Import das Wandeln einmal
+    mit `-skipfailures`; die Objekte, die der Treiber nicht annimmt (null oder leere Geometrie), fallen weg. Ein
+    SQL-Filter auf `OGR_GEOMETRY` fängt leere Geometrien nicht, deshalb nicht er. Andere Ursachen werden nicht wiederholt.
+  - Verworfene Objekte zählt `dropped:<n>` (Quellebene minus geschriebene).
+  - Bleibt kein Objekt mit Geometrie, endet der Import als `no_geometry` (mit `dropped`), wie eine Ebene ohne
+    Geometriefeld; `no_features` bleibt für eine Quelle ohne jedes Objekt. Die Namen `no_features`, `no_geometry` und
+    `dropped` bleiben (Otto, 18.12.2026); `empty` ist die Prüfung der Kacheln.
 - **F14, Zahlen aus dem Import:**
   - Der Seitenleser zählt `pages`, `read` (gelesene Objekte) und `matched` (die Zahl des Dienstes) und bei einer
     Doppelten `dup`. Er liest nach der ersten Seite mit Doppelten nicht weiter; `dup` ist dann mindestens die Zahl auf
@@ -1287,37 +1285,15 @@ Harvest mit A4b PR 2 real. Lücken und Doppelte fängt dort die Prüfung der Vol
   die Warteschlange plant den Vektor-Dienst für jeden Eintrag ohne Vektor-Block, auch mit WMS-Block. Ein Rückfall nach
   endgültiger WMS-Notiz ist nicht mehr nötig (`a23-block-je-art.md` §2).
 
-**Frage F17 — Zahlen der Importe: in `detail` oder in eigenen Spalten?**
+**Antworten Otto (18.12.2026):**
 
-Gebaut ist die Lösung ohne Migration: Die Zahlen stehen als Wörter in `detail` (Muster `^(pages|read|matched|dup|dropped):[0-9]{1,12}$`,
-nur diese Namen nimmt `finish_done` an). Der Bericht liest sie von dort.
-1. Bleibt bei `detail`, keine Migration **(Empfehlung)**: reicht für den Bericht; die Zahlen gehören zu einem Import, nicht zu
-   einer Reihe.
-2. Eigene Spalten (`pages`, `features_read`, `features_matched`, `duplicates`, `features_dropped`) mit Migration `059`
-   (die Nummer vor dem Merge neu prüfen): nur sinnvoll, wenn die Zahlen später abgefragt oder über mehrere Läufe
-   summiert werden sollen.
-3. Eine Reihe je Lauf (Zeitreihe je Host): eigene Aufgabe.
+| Frage | Antwort | Folge |
+|---|---|---|
+| F17 Zahlen in `detail` oder Spalten? | Zahlen in `detail`, keine Migration | wie gebaut; `059` bleibt frei |
+| F18 Erneuerung, die nicht gelingt oder zu lange dauert | so lassen | wie gebaut: Ein Dienst, der sich nicht mehr vollständig lesen lässt, verschwindet nach Ablauf der Dateien und der Nachprüfung; keine zweite Zeile je Eintrag |
+| F19 Objekte ohne Geometrie auch bei Dateien? | Ja, verwerfen und als `dropped` zählen, solange mindestens ein Objekt mit Geometrie bleibt; sonst wie bisher `no_geometry` | gebaut am 18.12.2026; die Namen `no_features`, `no_geometry`, `dropped` bleiben |
 
-**Frage F18 — Erneuerung eines Dienst-Imports (F6): Was gilt, wenn sie nicht gelingt?**
-
-Gebaut: Die Erneuerung läuft unter eigener Version `<Fassung>r<n>`; der Block behält die alten Dateien. Ein Fehler des
-Laufs (`time_limit`, `http_503` …) wird unter derselben Version nach `retry_days` wiederholt. Eine Erneuerung hält das
-Seitenbudget zurück, der Block wird dann weiter bestätigt. Offen:
-- Die einzige Zeile des Eintrags wird auf die neue Version gesetzt; ab dann verlängert niemand die alten Dateien. Dauert
-  die Erneuerung länger als ihre restliche Frist (rund 10 Tage nach der letzten Bestätigung: Warteschlange, `store_full`),
-  räumt der Speicher sie ab, und der Block steht ohne Dateien, bis die Nachprüfung ihn verbirgt.
-- Scheitert die Erneuerung endgültig (`paging_unstable`, Prüfung nicht bestanden), bekommt der Block bei jedem Lauf das
-  Ergebnis `failed` und wird nach der Nachprüfung verborgen; neu angefragt wird erst bei neuer Fassung.
-1. So lassen: Ein Dienst, der sich nicht mehr vollständig lesen lässt, verschwindet **(Empfehlung)**; die Last einer zweiten
-   Zeile je Eintrag entfällt.
-2. Erneuern erst, wenn der Import 20 bis 25 Tage vor dem Ablauf seiner Dateien steht und der Speicher Platz hat; sonst
-   weiter bestätigen.
-3. Zweite Zeile je Eintrag für die Erneuerung (Migration).
-
-**F19 — Objekte ohne Geometrie auch bei Dateien verwerfen?** F16 betraf Dienste; der Code verwirft nur dort. Eine Datei
-mit solchen Objekten scheitert weiter beim Wandeln.
-1. Nur Dienste, bis eine Zählung Dateien mit `cause:null-geometry` zeigt **(Empfehlung)**
-2. Auch Dateien (eine Zeile im Code)
+Die Auslegung von F16 (statt `empty` die Codes `no_features`/`no_geometry`, Zahl `dropped`) gilt damit.
 
 **Probeblock `a4b-seiten` (Otto, nach dem Merge, schreibt nichts):**
 
@@ -1368,7 +1344,7 @@ Get-Content (Join-Path $out 'dauer.txt')
   nur `pages` und `read`. Bei `dup:` hört der Import nach der ersten Seite mit Doppelten auf; `read` ist dann klein und
   keine Lücke. Sonst `too_many`, `http_429`/`http_503`, `crawl_delay`, `format_error`.
 - Ein `tool_failed` mit `cause:null-geometry` darf nicht mehr vorkommen: Der Import wiederholt dann ohne diese Objekte
-  und meldet `dropped:`. Kommt es doch, bitte die Zeile melden.
+  und meldet `dropped:` (bleibt keines mit Geometrie: `no_geometry`). Kommt es doch, bitte die Zeile melden.
 - Dauer: höchstens 10 × 100 Seiten zu 1 s plus Werkzeuge, also unter 30 min; meist weniger.
 - Bitte `dienste.txt`, `seiten-probe.json` und `seiten.json` anhängen.
 
