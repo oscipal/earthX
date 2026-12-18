@@ -701,6 +701,8 @@ PR 2 kommt in eine neue Sitzung oder auf Ottos Wunsch auf diesen Branch nach dem
    Compose 2.33.0 (statt 2.24.4) und prüft Docker 28.1, das das Image-Mount des Proxys schon brauchte.
 7. **`.env.prod.example`:** `EARTHX_WAL_ARCHIVE=` leer (der Test erlaubt dort keine Werte); leer heißt `off`, überall.
 8. **`EARTHX_WAL_OWNER`** nimmt `user:group` (Standard `postgres:postgres`), damit der Test als beliebiger Nutzer läuft.
+9. **`init: true` für `postgres`** (19.12.2026, nach Ottos Lauf): Der Init von Docker ist PID 1, nicht der Postmaster; sonst
+   startet jeder Fehler von `archive-async` Postgres neu (§16.3).
 
 ### 16.3 Befunde in der Sitzung [M]
 
@@ -710,17 +712,34 @@ geht, zeigt erst die CI (Job mit `earthx-postgres:ci`) und Ottos Block unten.
 
 - **`repo1`:** `stanza-create`, `check`, Voll- und Differentialsicherung mit `start.sh` und `pgbackrest.conf` des Branches; Wiederherstellung
   auf einen Zeitpunkt zwischen zwei Marken: die erste da, die zweite nicht, Cluster aus der Recovery. Derselbe Lauf ist jetzt
-  `test_the_image_archives_with_start_sh_and_restores_to_a_point_in_time` (76 s).
+  `test_the_image_archives_with_start_sh_and_restores_to_a_point_in_time` (76 s ohne Init, 18 s mit Init, unten).
 - **`repo2` gegen ein Wegwerf-S3** mit Versionierung und Object Lock COMPLIANCE (1 Tag), TLS, einem Schlüssel nur mit den sechs Rechten
   aus §4.2: `stanza-create` in beiden Zielen, Voll- und Differentialsicherung, Cipher `aes-256-cbc` nur in `repo2`; Unterschlüssel:
   2 gefunden, 0 schwach; Zeitpunkt-Wiederherstellung aus `repo2` (`--repo=2 --type=time`) mit derselben Prüfung der Marken. `expire`
-  unter der Sperre: 11 Löschmarken, 73 Versionen bleiben, **ohne** `DeleteObjectVersion`. Der erste `check` dauerte 60 s (WAL aus der
-  Zeit vor der Stanza in der Warteschlange).
+  unter der Sperre: 11 Löschmarken, 73 Versionen bleiben, **ohne** `DeleteObjectVersion`. Der erste `check` dauerte 60 s (erklärt unten:
+  Absturz ohne Init).
 - **`earthx-wal`** gegen diesen Container: `check`, `info` (`subkeys repo2: ok`), `backup` (beide Ziele, `check`, `heartbeat: off`),
   je Exit 0; pgBackRest gibt Schlüssel als `<redacted>` aus, das Skript den Bucket als `<bucket>`.
 - **`gw_priority`:** Container an `default`, einem internen Netz und `out` (`gw_priority: 1`): genau ein Standardweg, über `out`.
 - **Wächter:** Die Abfrage läuft gegen Postgres 16 (`on|-1|117440886`); Ziel gestoppt, WAL-Wechsel: die älteste `.ready` war nach 75 s
   79 s alt; nach dem Start des Ziels holte das Archiv auf (`-1`).
+- **Absturz von Postgres ohne Init (19.12.2026, nach Ottos Lauf):** Im Container war der Postmaster PID 1. `archive-async` startet einen
+  Hintergrundprozess von pgBackRest, der seinen Elternprozess überlebt; als Waise fällt er an PID 1. Endet er mit einem Fehler (hier 103,
+  Stanza fehlt oder Ziel nicht erreichbar), meldet Postgres `server process (PID …) exited with exit code 103` und `terminating any other
+  active server processes` und startet alle Prozesse neu: Der Postmaster hält jeden Kindprozess, der nicht mit 0 oder 1 endet, für
+  abgestürzt [P\*, `postmaster.c` REL_16_STABLE, `CleanupBackend` → `HandleChildCrash`]. Gemessen: Ziel gesperrt (`chmod 000` auf das
+  Archiv), WAL-Wechsel, 20 s gewartet: ohne Init **3 Abstürze**, mit Init (`docker-init` als PID 1) **0** [M]. Am Server hätte jede
+  Störung bei Scaleway Postgres wiederholt neu gestartet. **Behoben in PR 1:** `init: true` für `postgres` in `compose.prod.yaml`; Test
+  in `test_compose_prod.py`, und der Test mit dem Image läuft mit `--init` und prüft genau diesen Fall (ohne `--init` rot, gegengeprüft).
+  Der Block `m6-23-wal-repo1` startet seinen Container jetzt ebenfalls mit `--init`.
+- **Die 60 s von `stanza-create` und `check` (Frage Ottos):** Folge desselben Fehlers, nicht von `archive_timeout`. Beim ersten Start
+  archiviert Postgres schon WAL, bevor es die Stanza gibt; `archive-push` scheitert, die Waise endet mit 103, Postgres stürzt ab und
+  startet neu (im Fenster nicht sichtbar, weil der Block nur die Zeilen von `pitr.sh` zeigt; das Log des Containers liegt in `postgres.txt` des Laufs). Nach `stanza-create` wartet `check`
+  auf das WAL seines eigenen Wechsels; der neue Archiver nahm die Arbeit erst nach seinem Weckintervall wieder auf
+  (`PGARCH_AUTOWAKE_INTERVAL` 60 s [P\*, `pgarch.c`]; dass ihn der Wechsel nicht früher weckte, ist Ableitung [A]). Gemessen [M]: ohne Init
+  `check` 60 s, auch mit `archive_timeout=30` (also nicht `archive_timeout`); mit Init `check` **1 s**, die Wiederherstellung im Test mit
+  dem Image dauert damit 18 s statt 76 s. **Am Server** (mit `init: true`) ist beim ersten Einschalten (`docs/betrieb.md` §10.6 Schritt 9)
+  `check` darum in Sekunden zu erwarten; bis zu 60 s sind möglich, wenn der Archiver nach den Fehlern vor der Stanza gerade wartet.
 - **MinIO:** `minio/minio` gibt es auf Docker Hub nicht mehr („repository does not exist“). Die Sitzung nahm den Fork `pgsty/minio`;
   das Image für Ottos Prüfung in PR 2 ist Frage P1 unten.
 
@@ -783,7 +802,7 @@ try {
   if ($LASTEXITCODE -ne 0) { throw "build mit Exit $LASTEXITCODE; Einzelheiten in build.txt" }
   Write-Host ('build: ok, {0:N0} s' -f ((Get-Date) - $t).TotalSeconds)
   & docker rm -f -v $name 2>&1 | Out-Null
-  & docker run -d --name $name --network none -e POSTGRES_USER=t -e POSTGRES_PASSWORD=t -e POSTGRES_DB=t -e POSTGRES_INITDB_ARGS=--data-checksums -v "${repo}\deploy\pgbackrest\start.sh:/earthx/pgbackrest-start.sh:ro" -v "${repo}\deploy\pgbackrest\pgbackrest.conf:/etc/pgbackrest/pgbackrest.conf:ro" -v "${out}:/p:ro" --tmpfs /etc/pgbackrest/conf.d:mode=0700 --entrypoint bash $image /earthx/pgbackrest-start.sh postgres -c archive_mode=on -c 'archive_command=pgbackrest --stanza=earthx archive-push %p' -c archive_timeout=60 -c wal_compression=zstd | Out-Null
+  & docker run -d --name $name --init --network none -e POSTGRES_USER=t -e POSTGRES_PASSWORD=t -e POSTGRES_DB=t -e POSTGRES_INITDB_ARGS=--data-checksums -v "${repo}\deploy\pgbackrest\start.sh:/earthx/pgbackrest-start.sh:ro" -v "${repo}\deploy\pgbackrest\pgbackrest.conf:/etc/pgbackrest/pgbackrest.conf:ro" -v "${out}:/p:ro" --tmpfs /etc/pgbackrest/conf.d:mode=0700 --entrypoint bash $image /earthx/pgbackrest-start.sh postgres -c archive_mode=on -c 'archive_command=pgbackrest --stanza=earthx archive-push %p' -c archive_timeout=60 -c wal_compression=zstd | Out-Null
   if ($LASTEXITCODE -ne 0) { throw "docker run mit Exit $LASTEXITCODE" }
   $ready = $false
   for ($i = 0; $i -lt 120; $i++) {
@@ -817,6 +836,14 @@ Erwartet: `pgBackRest 2.59.3` oder neuer, `checksums on`, `archive on compressio
 `archive: B archived`, `backup diff: ok`, `backups 2`, `restore: ok`, `recovery f`, `markers A 100000 B 0`, `checksums restored on`,
 `amcheck: ok`, `ende: …`. Die Sekunden gehen als Messwert in §5.2. Zurück an die Sitzung: das Fenster oder `lauf.txt` (keine Werte).
 
+### 16.4a Ergebnis Ottos (19.12.2026, 00:09, Stand `a4b84afa`)
+
+**Grün.** `build` 13 s; `start: WAL archive off (repo2 aus)`; `pgBackRest 2.60.1`; `checksums on`; `archive on`, `compression zstd`;
+`stanza: ok, 60 s`; `backup full` 1 s; `archive B` 0 s; `backup diff` 2 s; `backups 2`; `restore` 4 s; `recovery f`;
+`markers A 100000 B 0`; `checksums restored on`; `amcheck ok`; Container und Image entfernt. Damit ist der Bau aus PGDG auf Ottos
+Rechner belegt [M, Otto]. Die 60 s führten zum Befund „Absturz ohne Init“ (§16.3). Der Block hat seitdem `--init`; ein neuer Lauf
+ist nicht nötig, er sollte dann `stanza: ok` in wenigen Sekunden zeigen.
+
 ### 16.5 Was lief
 
 Ein Lauf mit den betroffenen Tests, Pfade sortiert: `backend/tests/compose/`, `test_ci_backend_shards.py`, `test_ci_model_cache.py`,
@@ -826,7 +853,7 @@ Ein Lauf mit den betroffenen Tests, Pfade sortiert: `backend/tests/compose/`, `t
 `test_plans_layout.py`, `test_release_workflow.py`: **1707 bestanden, 6 übersprungen, 1 fehlgeschlagen**. Fehlgeschlagen ist
 `test_deploy_backup.py::test_the_dump_uses_the_snapshot_of_the_count` (Fake mit `pg-steps.sh`, das dieser PR nicht ändert); allein und
 die Datei dreimal hintereinander grün, also ein Wackler unter Last [M]. Übersprungen u. a. der Test mit dem Image (`earthx-postgres:ci`
-fehlt in der Sitzung); mit dem Image der Sitzung (`EARTHX_TEST_POSTGRES_IMAGE`) bestanden, 76 s. `ruff check backend` ohne Befund;
+fehlt in der Sitzung); mit dem Image der Sitzung (`EARTHX_TEST_POSTGRES_IMAGE`) bestanden, 18 s mit `--init`. `ruff check backend` ohne Befund;
 `lint-imports` 19 Verträge eingehalten. `shellcheck` 0.12 der Sitzung: in den geänderten Skripten nichts außer SC2337, je Datei so oft
 wie auf `main` (die CI hat eine ältere Fassung ohne diese Regel).
 

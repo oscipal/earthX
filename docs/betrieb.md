@@ -1241,6 +1241,9 @@ sudo -u earthx earthx-wal stanza-create
 ```
 
 Erwartet: `subkeys repo2: ok` und `stanza-create: done`. Bis dahin sammelt Postgres das WAL in `pg_wal`; danach schiebt es nach.
+Der `check` darin dauert meist Sekunden, bis zu 60 s sind erwartet: Nach den Fehlern vor der Stanza nimmt der Archiver von Postgres die
+Arbeit spätestens mit seinem Weckintervall von 60 s wieder auf (Plan §16.3). Im Journal stehen bis dahin Zeilen `archive command
+failed`, erwartet; `terminating any other active server processes` darf dabei **nicht** stehen (dann fehlt `init: true`, Plan §16.3).
 **Rückweg:** `EARTHX_WAL_ARCHIVE=off`, Release. Was in den Zielen liegt, läuft mit Aufbewahrung und Sperre ab.
 
 ## 11. Ausgehende Anfragen (M6-11)
@@ -1549,6 +1552,8 @@ Dump (§12), der als zweiter Weg bleibt (W6 = 1).
   beiden an) und der Herzschlag S28. pgBackRest läuft im Container von `postgres`, als `postgres`.
 - **Aufbewahrung:** `repo1` 2 Vollsicherungen (rund 14 Tage), `repo2` 4 (rund 28 Tage, mit Sperre und Lebenszyklus bis 32 Tage nach
   einer Löschung, Plan §4.3). `expire` läuft nach jeder Sicherung und setzt in `repo2` nur Löschmarken.
+- **Init:** `postgres` läuft unter dem Init von Docker (`init: true`). Ohne ihn räumt der Postmaster die Hintergrundprozesse von
+  `archive-async` ab und startet bei jedem Fehler des Archivs alle Prozesse neu (Plan §16.3).
 - **Sperre** `/run/lock/earthx.lock` geteilt wie der Dump; hält ein Deploy sie, wartet `earthx-wal` bis 2 h, dann Exit 4.
 - **Ausgang:** `postgres` erreicht draußen nur TCP 443 des Endpunkts `s3.<region>.scw.cloud` und, solange der erlaubt ist, DNS der
   Resolver (Netz `backup-out`, Bridge `br-earthx-bk`, Kette `EARTHX-BACKUP`; KLAERUNGEN B8 I16). Bei `EARTHX_WAL_ARCHIVE=off` nichts.
