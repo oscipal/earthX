@@ -347,6 +347,21 @@ Lokal laufen: `pytest` mit `backend/tests/compose/test_proxy.py`, `backend/tests
 - **Fester Tag `00000`** (§1.5): hängt an der Weiterleitung von `ThemeResource` für fremde Tags; ändert Keycloak das,
   fallen die Seiten mit WebAuthn in E7, E8 und E14 aus (Meldung „Failed to resolve module specifier rfc4648“ oder
   `404`), nicht still.
+- **Befund der Probe ohne Bezug zur CSP** (Otto, 18.12.2026; nicht in M6-34 behoben): Nach E11 (E-Mail geändert und
+  per Link aus der Mail bestätigt) zeigte U9 (`kc_action=delete_credential`) in derselben Sitzung „You are already
+  authenticated as different user '…' in this session. Please sign out first.“ mit der neuen Adresse; nach Abmelden
+  und Anmelden ging E12. Quelle in Keycloak 26.8.3: Schlüssel `differentUserAuthenticated`
+  (`theme/base/login/messages/messages_en.properties`, `Messages.DIFFERENT_USER_AUTHENTICATED`), geworfen an drei
+  Stellen: `AuthenticationProcessor.java` Z. 1167–1169 (erneute Anmeldung über SSO, aber die Benutzersitzung des
+  Cookies gibt es nicht mehr; Name = angemeldeter Benutzer), Z. 1200–1203 (Benutzer der Sitzung ≠ angemeldeter
+  Benutzer) und `LoginActionsServiceChecks.java` Z. 134–146 (Aktions-Token eines anderen Benutzers als dem des
+  Cookies). Verglichen wird der Benutzer (`UserModel.equals`, nach Kennung), nicht der Name; der Name in der Meldung
+  ist der aktuelle. Die Vermutung „E-Mail = Benutzername, die Sitzung behält den alten“ trifft den Auslöser darum
+  nicht. Wahrscheinlicher ist der erste Fall: Bestätigt der Link die neue Adresse mit „Sign out from other devices“
+  (`logout-sessions`, in `keycloak.v2` vorbelegt mit `false`), meldet
+  `UpdateEmailActionTokenHandler.java` Z. 87–88 über `AuthenticatorUtil.logoutOtherSessions` (Z. 247–266) jede
+  Sitzung des Benutzers ab, deren Kennung nicht die der Anmelde-Sitzung des Links ist, also womöglich auch die des
+  Browsers. Nicht nachgestellt; Folgepunkt für die Abläufe des Kontos (M6-18), nicht für die CSP.
 
 ---
 
@@ -731,6 +746,42 @@ Write-Host 'Probe beendet: alles ok.'
 `passkey-url.txt`, `themes.jar`; die bleiben auf Ottos Rechner). **Grün** heißt: kein `FEHLER`, E1–E15 wie erwartet
 (E15 darf `übersprungen` sein), E16 `0`, E17 wie erwartet oder `übersprungen`.
 
+### Ergebnis der Probe (Otto, 18.12.2026, 12:46–15:05, Stand `8755244`): grün
+
+- **Teil 1:** alles `ok` bis auf den Schritt mit dem JAR (das Glob traf auch `…-themes-vendor-26.8.3.jar`; in
+  `8755244` behoben). **`m6-34-probe-jar`:** 1 Treffer, Liste für 26.8.3, 84 Templates verglichen (Liste 84), alles
+  `ok`.
+- **Gegenprobe** vor E5: Ein über die Konsole eingeschleuster Handler `onerror` wird gesperrt; die Meldung nennt
+  `'self' 'unsafe-hashes'` und die Hashes, kein `'unsafe-inline'`. Otto zählte 7 Hashes, die CSP trägt 8 (H1–H8); da
+  jeder Teil auf seinen Seiten ohne Meldung lief (E16 `0`), fehlt keiner in der CSP.
+- **E1–E17:**
+
+| Schritt | Ergebnis | CSP-Meldungen |
+|---|---|---|
+| E1 | page ja; one-csp ja | 0 |
+| E2 | confirm-field ja; mismatch-blocked ja | 0 |
+| E3 | live-hint ja; logged-in ja | 0 |
+| E4 | logout ja | 0 |
+| E5 | reset ja | 0 |
+| E6 | no-session-code ja; reload-clean ja; login ja | 0 |
+| E7 | passkey-created ja (Handy) | 0 |
+| E8 | autofill **nein** (Passkey auf dem Handy; der Browser bietet im Autofill nur lokale an); button ja | 0 |
+| E9 | reauth ja; restart ja | 0 |
+| E10 | change-password ja | 0 |
+| E11 | update-email ja | 0 |
+| E12 | delete-credential ja, erst nach Ab- und Anmelden (Befund in §6, ohne Bezug zur CSP) | 0 |
+| E13 | error-page ja | 0 |
+| E14 | key-registered ja (virtueller Authenticator der DevTools, CTAP2/USB); second-factor ja; error-retry übersprungen (der virtuelle Key lässt sich nicht abbrechen) | 0 |
+| E15 | otp ja; try-another-way ja | 0 |
+| E16 | csp-total | 0 |
+| E17 | Firefox übersprungen | 0 |
+
+- **Teil 3:** FreeMarker 0, Theme nicht gefunden 0, beide Projekte ohne Reste, Kopie gelöscht.
+- **Auflage b:** kein Hash wich zwischen Sitzung (§11) und Probe ab; ein zweiter Durchgang war nicht nötig.
+- **Nach der Probe geändert** (Fix der CI, §11 „Nach der Probe“): kein gehashter Teil und keine Kopie O1–O6; nur
+  der Auszug einer Zeile in `inline.tsv`, die Formulardaten in `deploy/auth/probe/check.sh` (gleicher Inhalt) und
+  Tests.
+
 ---
 
 ## 8. Schnitt und Umfang (F6)
@@ -846,3 +897,16 @@ Verlauf); danach 0, die Adresszeile trägt die Adresse des Schritts, und Neulade
 alles `ok` (Anmeldeseite, Registrierung, falsches Passwort, „Passwort vergessen“, Abmelden mit Rückfrage; je Seite 3
 oder 4 Inline-Teile, alle mit Hash in der CSP).
 
+**Nach der Probe** (18.12.2026, Fix der CI): `test_deploy_setup.py::test_no_address_host_name_or_secret_of_ours`
+schlug für vier neue Dateien an.
+- `bugzilla.mozilla.org` steht im Kommentar von Keycloaks Skript `isFirefox` (T6, Hash H3), den die Kopie von
+  `template.ftl` Byte für Byte behält; der Host ist im Test als bekannter fremder Host eingetragen. In `inline.tsv`
+  stand er nur im Auszug; `inventory.py` ersetzt Adressen im Auszug durch `<url>`.
+- `deploy/auth/probe/check.sh` baute die Formulardaten mit `password=wrong`; der Feldname kommt jetzt aus einer
+  Variablen, die gesendeten Daten sind dieselben.
+- `614.025.219.03` ist ein Stück des SVG-Pfads im Symbol für USB-Schlüssel (`kcWebAuthnUSB`) in `webauthn-authenticate.ftl`
+  (aus `keycloak.v2`, unverändert in O5); der Test überspringt Ziffernfolgen, die `ipaddress` nicht als Adresse
+  annimmt.
+
+Damit ändert sich kein gehashter Teil, keine Kopie und kein Hash; Teil 1 der Probe prüft dieselben Formulardaten wie
+vorher.
