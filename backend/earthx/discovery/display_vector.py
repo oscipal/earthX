@@ -23,17 +23,22 @@ from __future__ import annotations
 
 import asyncio
 from collections import Counter
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Hashable, Mapping, Sequence
 from contextlib import nullcontext
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import psycopg
 
 from earthx.catalog.display_checks import DueBlock
-from earthx.catalog.display_imports import TRANSIENT_IMPORT, ImportRow, request_import, take_import
+from earthx.catalog.display_imports import (
+    SERVICE_VERSION_LENGTH,
+    TRANSIENT_IMPORT,
+    ImportRow,
+    request_import,
+    take_import,
+)
 from earthx.catalog.display_profiles import DisplayProfile
 from earthx.catalog.display_tiles import Bounds
-from earthx.catalog.hosts import HostLimit
 from earthx.discovery.display_addresses import Hold
 from earthx.discovery.display_check import BlockCheck, Verdict
 from earthx.discovery.display_fetch import Fetch, Unanswered
@@ -50,6 +55,8 @@ __all__ = [
     "check_vectors",
     "head_vectors",
     "needs_head",
+    "renewed_version",
+    "service_fassung",
     "share_inside",
     "take_passed",
     "vector_verdict",
@@ -70,45 +77,40 @@ SERVICE = "vector-service"
 
 class PageBudget:
     """The pages the imports of feature services may take per host in one run (A4b F4: at most ``service_pages_per_host``,
-    reckoned from the probe), and the hosts whose imports wait: those whose address other hosts share (F13 of the A4b
-    plan, open: the worker keeps the turn of the host, not of the address) and those whose line in ``hosts.yaml`` asks for
-    more than the worker's spacing of :data:`WORKER_SPACING_S` (the worker does not read it yet). What does not fit waits
-    for a later run without a note."""
+    reckoned from the probe), and who waits for a later run. What waits, waits without a note and is counted by what held
+    it (:meth:`refuses`):
 
-    def __init__(self, pages_per_host: int, shared: frozenset[str] = frozenset(),
-                 slower: frozenset[str] = frozenset()) -> None:
+    * ``address_shared``: hosts that share an address with another host of the run take one import of a service per
+      address and run (F13, Otto 17.12.2026, option 3); ``shared`` maps each such host to its address;
+    * a host with a longer ``interval_s`` in ``hosts.yaml`` is held no more (Otto, 18.12.2026, QS-2): the worker keeps
+      the longer of its own spacing and the line's for every page (``earthx.jobs.source_hosts.display_turns``);
+    * ``pages_held``: the pages of the host are used up.
+    """
+
+    def __init__(self, pages_per_host: int, shared: Mapping[str, Hashable] | None = None) -> None:
         self._limit = pages_per_host
-        self._shared = shared
-        self._slower = slower
+        self._shared = dict(shared or {})
         self._taken: Counter[str] = Counter()
+        self._addresses: set[Hashable] = set()
 
-    def share(self, hosts: frozenset[str]) -> None:
-        """Also hold the imports of ``hosts``, found to share an address once more hosts of the run were resolved."""
+    def share(self, hosts: Mapping[str, Hashable]) -> None:
+        """Also take the hosts of ``hosts`` with their address, found to share one once more hosts of the run were
+        resolved."""
         self._shared |= hosts
 
     def refuses(self, host: str, pages: int) -> str | None:
-        """``None`` where the import may be asked for (its pages are then taken), else what holds it:
-        ``address_shared``, ``host_interval`` or ``pages_held``. A first import of a host always fits, even one above the
-        budget."""
-        if host in self._shared:
+        """``None`` where the import may be asked for (its pages are then taken, and the address of a shared host is
+        used for this run), else what holds it: ``address_shared`` or ``pages_held``. A first import
+        of a host always fits, even one above the budget."""
+        address = self._shared.get(host)
+        if address is not None and address in self._addresses:
             return "address_shared"
-        if host in self._slower:
-            return "host_interval"
         if self._taken[host] and self._taken[host] + pages > self._limit:
             return "pages_held"
         self._taken[host] += pages
+        if address is not None:
+            self._addresses.add(address)
         return None
-
-
-#: The spacing the worker keeps per host for the pages of an import (`earthx.jobs.display_import.SPACING_S`; `discovery`
-#: may not import `jobs`, a test holds the two together).
-WORKER_SPACING_S = 1.0
-
-
-def slower_hosts(hosts: Mapping[str, HostLimit]) -> frozenset[str]:
-    """The hosts whose line in ``hosts.yaml`` asks for more than the worker's spacing, or for fewer than one connection."""
-    return frozenset(host for host, limit in hosts.items()
-                     if (limit.interval_s or 0.0) > WORKER_SPACING_S or limit.connections < 1)
 
 
 def share_inside(data: Bounds, extent: Bounds, growth: float = GROWTH) -> float:
@@ -130,21 +132,45 @@ def share_inside(data: Bounds, extent: Bounds, growth: float = GROWTH) -> float:
     return inside_x * inside_y
 
 
+def service_fassung(version: str) -> str:
+    """The version a probe of a feature service names (16 hex digits) from the version of an import, which may have the
+    mark of a renewal after it (:func:`renewed_version`)."""
+    return version[:SERVICE_VERSION_LENGTH]
+
+
+def renewed_version(version: str) -> str:
+    """The version of the next renewal of a feature service's import: its version and ``r`` and the number of the
+    renewal (A4b F6). A new import of the same description must not write into the files the visible block stands on: the
+    worker deletes the files of a version before it uploads them."""
+    done = version[SERVICE_VERSION_LENGTH + 1:] if version[SERVICE_VERSION_LENGTH:SERVICE_VERSION_LENGTH + 1] == "r" else ""
+    return f"{service_fassung(version)}r{int(done) + 1 if done.isdigit() else 1}"
+
+
 def needs_head(block: DueBlock, row: ImportRow | None) -> bool:
     """Whether the step asks the file again: not while an import of the block's version waits or runs."""
     return not (row is not None and row.status in ("queued", "running") and row.version == block.address.version)
 
 
-def vector_verdict(block: DueBlock, found: Draft | Note, row: ImportRow | None) -> tuple[Verdict, str]:
+def vector_verdict(
+    block: DueBlock, found: Draft | Note, row: ImportRow | None, *, max_age_days: int | None = None,
+    now: datetime | None = None,
+) -> tuple[Verdict, str]:
     """The verdict on a vector block and what the step does with the import: ``request`` (a new version, expired files,
-    a failure of the run to try again), ``confirm`` (the same version done: its files are extended), ``take`` (confirm,
-    and after the guard the passed import goes into the block), ``none``."""
+    a failure of the run to try again), ``renew`` (a feature service whose passed import is older than ``max_age_days``,
+    where its version did not change: A4b F6), ``confirm`` (the same version done: its files are extended), ``take``
+    (confirm, and after the guard the passed import goes into the block), ``none``.
+
+    The version of a service is its description, its number and its first page; a change in the middle of the data shows in
+    none of them. So its import is made anew after ``max_age_days`` (its ``requested_at``, which a confirmation does not
+    move), under a version of its own (:func:`renewed_version`); the block keeps its old files until the new import passed.
+    Only a block that already stands on the files of its import is renewed: a passed import comes first."""
     if isinstance(found, Note):
         if found.reason in UNANSWERED:
             return Verdict("unchecked", found.reason), "none"
         return Verdict("failed", found.reason), "none"
     version = found.address.version
-    if row is None or row.version != version or row.status == "expired":
+    service = block.profile == SERVICE
+    if row is None or (service_fassung(row.version) if service else row.version) != version or row.status == "expired":
         return PENDING, "request"
     if row.status in ("queued", "running"):
         return PENDING, "none"
@@ -153,6 +179,10 @@ def vector_verdict(block: DueBlock, found: Draft | Note, row: ImportRow | None) 
             # A failure of our run (time, memory, a host that rested): no finding about the file; asked again later.
             return Verdict("unchecked", row.reason or "import_failed"), "request"
         return Verdict("failed", row.reason or "import_failed"), "none"
+    if (service and row.outcome == "passed" and max_age_days is not None and now is not None
+            and row.requested_at is not None and now - row.requested_at > timedelta(days=max_age_days)
+            and block.address.version == row.version):
+        return PENDING, "renew"
     if row.outcome != "passed" or row.bounds is None:
         # Nothing was uploaded for a failed check: there are no files to extend.
         return Verdict("failed", row.check_reason or "import_failed"), "none"
@@ -211,10 +241,12 @@ async def head_vectors(
 def check_vectors(
     conn: psycopg.Connection, blocks: Sequence[DueBlock], found: Mapping[str, Draft | Note],
     rows: Mapping[str, ImportRow], *, retry_days: int, budget: PageBudget | None = None,
+    max_age_days: int | None = None, now: datetime | None = None,
 ) -> tuple[dict[str, BlockCheck], dict[str, ImportRow], Counter[str]]:
     """The checks of the vector blocks, the passed imports to take after the guard, and what was asked of the worker
-    (counted by answer). A block without a ``HEAD`` waits for its import, or for the next run (the budget ran out). A new
-    import of a feature service that ``budget`` holds is not asked for: the block waits (counted by what held it)."""
+    (counted by answer; ``renewed`` counts the imports of services asked for anew after ``max_age_days``). A block without
+    a ``HEAD`` waits for its import, or for the next run (the budget ran out). A new import of a feature service that
+    ``budget`` holds is not asked for: the block waits (counted by what held it)."""
     checks: dict[str, BlockCheck] = {}
     takes: dict[str, ImportRow] = {}
     actions: Counter[str] = Counter()
@@ -225,22 +257,41 @@ def check_vectors(
             if not needs_head(block, row):
                 checks[block.dataset_id] = BlockCheck(PENDING)
             continue
-        verdict, action = vector_verdict(block, answer, row)
+        verdict, action = vector_verdict(block, answer, row, max_age_days=max_age_days, now=now)
         if action == "none":
             checks[block.dataset_id] = BlockCheck(verdict)
             continue
-        version = answer.address.version if action == "request" and isinstance(answer, Draft) else (
-            row.version if row is not None else "")
-        if (action == "request" and budget is not None and block.profile == SERVICE and isinstance(answer, Draft)
-                and (held := budget.refuses(block.host, answer.pages or 1)) is not None):
+        asking = action in ("request", "renew") and isinstance(answer, Draft)
+        if (asking and budget is not None and block.profile == SERVICE
+                and (held := budget.refuses(block.host, answer.pages or 1)) is not None):  # type: ignore[union-attr]
             actions[held] += 1
-            checks[block.dataset_id] = BlockCheck(PENDING)
-            continue
+            if action == "request":
+                checks[block.dataset_id] = BlockCheck(PENDING)
+                continue
+            # A renewal the budget holds must not leave the block's files unconfirmed: it goes on as if it were not due.
+            verdict, action = vector_verdict(block, answer, row)
+            asking = False
+            if action == "none":
+                checks[block.dataset_id] = BlockCheck(verdict)
+                continue
+        if action == "renew" and row is not None:
+            version = renewed_version(row.version)
+        elif (action == "request" and isinstance(answer, Draft) and block.profile == SERVICE and row is not None
+              and service_fassung(row.version) == answer.address.version):
+            # The same description again (a renewal that failed for a reason of the run, files that expired): asked under
+            # the version of the row, never under the plain one, whose files the visible block may stand on.
+            version = row.version
+        elif action == "request" and isinstance(answer, Draft):
+            version = answer.address.version
+        else:
+            version = row.version if row is not None else ""
         # A service may page through another address by now (a new format); a file's address is the block's.
-        source = answer.address.endpoint if action == "request" and isinstance(answer, Draft) else block.address.endpoint
+        source = answer.address.endpoint if asking and isinstance(answer, Draft) else block.address.endpoint
         asked = request_import(conn, block.dataset_id, profile=block.profile, version=version, source=source,
                                host=block.host, retry_days=retry_days)
         actions[asked] += 1
+        if action == "renew" and asked == "requested":
+            actions["renewed"] += 1
         if action == "take" and asked == "confirmed" and row is not None:
             takes[block.dataset_id] = row
         elif action == "take":

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -18,6 +19,8 @@ from earthx.discovery.display_vector import (
     PageBudget,
     head_vectors,
     needs_head,
+    renewed_version,
+    service_fassung,
     share_inside,
     vector_verdict,
 )
@@ -179,12 +182,22 @@ def test_the_budget_takes_pages_per_host_and_the_first_import_of_a_host_always_f
     assert budget.refuses("b.example.org", 1) == "pages_held"
 
 
-def test_the_budget_holds_hosts_that_share_an_address_also_once_found_later() -> None:
-    budget = PageBudget(10, frozenset({"a.example.org"}))
-    assert budget.refuses("a.example.org", 1) == "address_shared"
-    assert budget.refuses("b.example.org", 1) is None
-    budget.share(frozenset({"b.example.org"}))
+def test_hosts_that_share_an_address_take_one_import_per_address_and_run() -> None:
+    # F13 (Otto, 17.12.2026), option 3: the first import of the address fits, every other one of its hosts waits.
+    budget = PageBudget(10, {"a.example.org": "one", "b.example.org": "one", "c.example.org": "two"})
+    assert budget.refuses("a.example.org", 1) is None
     assert budget.refuses("b.example.org", 1) == "address_shared"
+    assert budget.refuses("a.example.org", 1) == "address_shared", "also another import of the same host"
+    assert budget.refuses("c.example.org", 1) is None, "another address has its own import"
+    assert budget.refuses("d.example.org", 1) is None and budget.refuses("d.example.org", 1) is None, "alone: no limit"
+
+
+def test_an_address_found_later_holds_its_second_host_from_then_on() -> None:
+    budget = PageBudget(10)
+    assert budget.refuses("a.example.org", 1) is None
+    budget.share({"a.example.org": "one", "b.example.org": "one"})
+    assert budget.refuses("b.example.org", 1) is None, "the import a took before it was known to share is not counted"
+    assert budget.refuses("a.example.org", 1) == "address_shared"
 
 
 def test_a_service_block_is_probed_as_a_service_and_a_block_of_an_unknown_profile_waits() -> None:
@@ -207,16 +220,97 @@ def test_a_service_block_is_probed_as_a_service_and_a_block_of_an_unknown_profil
     assert "REQUEST=GetCapabilities" in asked[0][0]
 
 
-def test_hosts_that_ask_for_more_than_the_workers_spacing_hold_their_service_imports() -> None:
-    from earthx.catalog.hosts import HostLimit
-    from earthx.discovery.display_vector import WORKER_SPACING_S, slower_hosts
+def test_the_worker_keeps_the_longer_spacing_of_a_hosts_line_for_every_page() -> None:
+    """The step no longer holds hosts with a longer ``interval_s`` (Otto, 18.12.2026, QS-2): this is where the worker keeps
+    it (``earthx.jobs.source_hosts.display_turns``, used by ``DisplayImporter.turns`` for each import)."""
     from earthx.jobs.display_import import SPACING_S
+    from earthx.jobs.source_hosts import HostTurns, display_turns
 
-    assert WORKER_SPACING_S == SPACING_S
-    hosts = {"slow.example.org": HostLimit(1, 16.0, "rule"), "one.example.org": HostLimit(1, 1.0, "rule"),
-             "free.example.org": HostLimit(2, None, "rule")}
-    slower = slower_hosts(hosts)
-    assert slower == frozenset({"slow.example.org"})
-    budget = PageBudget(10, slower=slower)
-    assert budget.refuses("slow.example.org", 1) == "host_interval"
-    assert budget.refuses("one.example.org", 1) is None
+    limits = {"slow.example.org": HostTurns(1, 16.0), "one.example.org": HostTurns(2, 0.25)}
+    assert display_turns(limits, "slow.example.org", SPACING_S).interval_s == 16.0
+    assert display_turns(limits, "one.example.org", SPACING_S).interval_s == SPACING_S, "never below its own spacing"
+    assert display_turns(limits, "free.example.org", SPACING_S) == HostTurns(1, SPACING_S)
+
+
+# --- The longest age of a feature service's import (A4b F6) ----------------------------------------------------------
+
+NOW = datetime(2026, 12, 18, 6, 0, tzinfo=UTC)
+SERVICE_HREF = "https://wfs.example.org/wfs?SERVICE=WFS&REQUEST=GetFeature&TYPENAMES=seen"
+FASSUNG = "0123456789abcdef"
+
+
+def _service_block(version: str = FASSUNG) -> DueBlock:
+    address = BlockAddress(DisplayKind.VECTOR, SERVICE_HREF, version, legend="style", bounds=(11.2, 48.2, 11.8, 48.8))
+    return DueBlock("seen", "src-1", "vector-service", address, BOX, "display_visible")
+
+
+def _service_row(age_days: float, version: str = FASSUNG, **values) -> ImportRow:
+    return _row(version=version, **{"requested_at": NOW - timedelta(days=age_days), **values})
+
+
+SERVICE_FOUND = Draft(BlockAddress(DisplayKind.VECTOR, SERVICE_HREF, FASSUNG, legend="style"))
+
+
+@pytest.mark.parametrize(
+    ("age_days", "action"),
+    [(10, "take"), (180, "take"), (180.1, "renew"), (400, "renew")],
+)
+def test_a_service_import_older_than_the_longest_age_is_made_anew_also_with_the_same_version(age_days, action) -> None:
+    verdict, done = vector_verdict(_service_block(), SERVICE_FOUND, _service_row(age_days), max_age_days=180, now=NOW)
+    assert done == action
+    assert (verdict.outcome, verdict.reason) == (("unchecked", "import_pending") if action == "renew" else ("passed", "ok"))
+
+
+def test_a_service_block_renews_from_a_renewed_version_too_and_a_changed_description_is_a_new_version() -> None:
+    renewed = f"{FASSUNG}r2"
+    verdict, action = vector_verdict(_service_block(renewed), SERVICE_FOUND, _service_row(200, renewed),
+                                     max_age_days=180, now=NOW)
+    assert action == "renew"
+    changed = Draft(BlockAddress(DisplayKind.VECTOR, SERVICE_HREF, "fedcba9876543210", legend="style"))
+    assert vector_verdict(_service_block(renewed), changed, _service_row(10, renewed),
+                          max_age_days=180, now=NOW)[1] == "request"
+    assert vector_verdict(_service_block(renewed), SERVICE_FOUND, _service_row(10, renewed),
+                          max_age_days=180, now=NOW)[1] == "take", "the mark of a renewal is not a new version"
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "no limit given", "no clock", "an import that was never requested", "a failed check", "a block on older files",
+        "a file, not a service", "a failed import", "an import that runs", "expired files",
+    ],
+)
+def test_nothing_is_renewed_where_the_age_does_not_say_so(case: str) -> None:
+    block, row, found, kwargs = _service_block(), _service_row(400), SERVICE_FOUND, {"max_age_days": 180, "now": NOW}
+    if case == "no limit given":
+        kwargs["max_age_days"] = None
+    elif case == "no clock":
+        kwargs["now"] = None
+    elif case == "an import that was never requested":
+        row = _service_row(400, requested_at=None)
+    elif case == "a failed check":
+        row = _service_row(400, outcome="failed", check_reason="empty")
+    elif case == "a block on older files":
+        block = _service_block("aaaaaaaaaaaaaaaa")
+    elif case == "a file, not a service":
+        block = _block(bounds=BOX, version="aaaa1111")
+        row, found = _row(requested_at=NOW - timedelta(days=400)), FOUND
+    elif case == "a failed import":
+        row = _service_row(400, status="failed", reason="http_404")
+    elif case == "an import that runs":
+        row = _service_row(400, status="running", outcome=None, check_reason=None)
+    else:
+        row = _service_row(400, status="expired")
+    _, action = vector_verdict(block, found, row, **kwargs)
+    assert action != "renew"
+
+
+@pytest.mark.parametrize(
+    ("version", "renewed"),
+    [(FASSUNG, f"{FASSUNG}r1"), (f"{FASSUNG}r1", f"{FASSUNG}r2"), (f"{FASSUNG}r9", f"{FASSUNG}r10"),
+     (f"{FASSUNG}rx", f"{FASSUNG}r1"), (f"{FASSUNG}r", f"{FASSUNG}r1")],
+)
+def test_a_renewed_version_counts_the_renewals_and_keeps_the_description(version: str, renewed: str) -> None:
+    assert renewed_version(version) == renewed and service_fassung(renewed) == FASSUNG
+    import re
+    assert re.fullmatch(r"[a-z0-9]{4,64}", renewed), "the table of the imports takes it"

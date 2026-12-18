@@ -446,3 +446,21 @@ def test_the_time_axes_are_counted_in_the_file_of_the_run_against_the_services_p
     assert "K1–K5 zusammen: 2 von 10 Kartendiensten mit Block" in details
     assert f"mehr als {TIME_SHARE:.0%} oder mehr als {TIME_ENTRIES}" in details
     assert "Zeitachse (TIME) je Profil und Lizenzklasse, nur gezählt\n\n- keine" in display_file(DISPLAY)
+
+
+def test_the_file_of_the_run_counts_the_service_imports_per_host() -> None:
+    """A4b F14: pages, gaps and duplicates per host are in ``anzeige.md``, with the asks of the run; nothing without them."""
+    from earthx.discovery.cycle import display_file
+
+    run = {**DISPLAY, "imports": {"requested": 3, "renewed": 1, "address_shared": 2},
+           "service_hosts": {"wfs.example.org": {"done": 4, "failed:truncated": 1, "pages": 21, "read": 4010, "gap": 90,
+                                                 "dup": 0, "dropped": 12, "matched": 4100},
+                             "ogc.example.org": {"queued": 1}}}
+    details = display_file(run)
+    assert "- renewed: 1" in details and "- address_shared: 2" in details and "- requested: 3" in details
+    assert ("- wfs.example.org: done 4, failed:truncated 1; Seiten 21, gelesen 4010, Lücke 90, Doppelte 0,"
+            " verworfen 12") in details
+    assert "- ogc.example.org: queued 1; Seiten 0, gelesen 0, Lücke 0, Doppelte 0, verworfen 0" in details
+    assert "matched" not in details, "the count of the service itself is no column of the report"
+    empty = display_file(DISPLAY)
+    assert "## Vektor-Dienste je Host: Importe nach Zustand, Seiten, gelesen, Lücke, Doppelte, verworfen\n\n- keine" in empty

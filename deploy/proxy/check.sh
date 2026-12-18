@@ -6,6 +6,8 @@
 set -u
 
 CADDYFILE=/etc/caddy/Caddyfile
+# The CSP of Keycloak's pages, as the snippet csp_auth of the Caddyfile has it (M6-34).
+CSP_AUTH=$(sed -n '/^(csp_auth) {$/,/^}$/s/^[[:space:]]*Content-Security-Policy "\(.*\)"$/\1/p' "$CADDYFILE")
 ORIGIN=https://localhost
 WORK=$(mktemp -d)
 H=$WORK/headers
@@ -38,23 +40,27 @@ seen() {
   status=$(header X-Check-Status)
 }
 # secure LABEL [SERVER]: the security headers of the last response; a header of the same name from upstream is replaced,
-# not doubled. The CSP is enforced, but only reports under /auth/ until M6-34 (M6-18 F7 = 1). Server header: none, but `Caddy` (no version) on a response Caddy writes itself for an error of a route,
-# set before any handler, which only a deferred delete would remove (Caddyfile; F11 = 1). The relay says whether the
-# proxy sent one (X-Check-Server-Present yes/no); without that answer the check fails.
+# not doubled. One CSP, enforced: under /auth/ that of the snippet csp_auth, in place of Keycloak's own (M6-34), on
+# every other page that of the app (M6-18 F7 = 1). Server header: none, but `Caddy` (no version) on a response Caddy
+# writes itself for an error of a route, set before any handler, which only a deferred delete would remove (Caddyfile;
+# F11 = 1). The relay says whether the proxy sent one (X-Check-Server-Present yes/no); without that answer the check
+# fails.
 secure() {
   expect "$1 HSTS" "$(header Strict-Transport-Security)" 'max-age=31536000'
   expect "$1 X-Content-Type-Options" "$(header X-Content-Type-Options)" 'nosniff'
   expect "$1 Referrer-Policy" "$(header Referrer-Policy)" 'strict-origin-when-cross-origin'
+  csp=$(header Content-Security-Policy)
   case $path in
-    /auth/*) csp_name=Content-Security-Policy-Report-Only other=Content-Security-Policy word=berichtet ;;
-    *) csp_name=Content-Security-Policy other=Content-Security-Policy-Report-Only word=erzwungen ;;
+    /auth/*) expect "$1 CSP von /auth/ erzwungen" "$csp" "$CSP_AUTH" ;;
+    *)
+      case $csp in
+        "default-src 'self';"*"connect-src 'self'"*"$S3_PUBLIC_ENDPOINT;"*) ok "$1 CSP erzwungen" ;;
+        *) bad "$1 CSP: [$csp]" ;;
+      esac
+      ;;
   esac
-  csp=$(header $csp_name)
-  case $csp in
-    "default-src 'self';"*"connect-src 'self'"*"$S3_PUBLIC_ENDPOINT;"*) ok "$1 CSP $word" ;;
-    *) bad "$1 CSP: [$csp]" ;;
-  esac
-  expect "$1 nur eine CSP" "$(header $other)" ''
+  expect "$1 nur eine CSP" "$(header Content-Security-Policy | wc -l | tr -d ' ')" 1
+  expect "$1 keine CSP, die nur berichtet" "$(header Content-Security-Policy-Report-Only)" ''
   if [ -n "${2:-}" ]; then
     expect "$1 Server-Kopf" "$(header X-Check-Server-Present) $(header X-Check-Server)" "yes $2"
   else
@@ -84,6 +90,7 @@ cat >"$WORK/auth.caddy" <<CADDY
 :8080 {
 	bind $AUTH_STAND_IN
 	header X-Stand-In auth
+	header Content-Security-Policy "frame-src 'self'; frame-ancestors 'self'; object-src 'none'"
 	respond "xff=[{header.X-Forwarded-For}] proto=[{header.X-Forwarded-Proto}] host=[{header.X-Forwarded-Host}]"
 }
 CADDY
