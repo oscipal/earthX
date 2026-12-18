@@ -17,7 +17,7 @@ CONF_DIR=${EARTHX_WAL_CONF_DIR:-/etc/pgbackrest/conf.d}
 # The repository's volume and the spool of archive-async; volumes from before this image may belong to root.
 DATA_DIRS=${EARTHX_WAL_DATA_DIRS:-/var/lib/pgbackrest /var/spool/pgbackrest}
 ENTRYPOINT=${EARTHX_WAL_ENTRYPOINT:-docker-entrypoint.sh}
-OWNER=${EARTHX_WAL_OWNER:-postgres}
+OWNER=${EARTHX_WAL_OWNER:-postgres:postgres}
 
 die() { printf 'postgres start: %s\n' "$*" >&2; exit 1; }
 
@@ -42,7 +42,7 @@ umask 077
 mkdir -p "$CONF_DIR"
 for dir in $DATA_DIRS; do
   mkdir -p "$dir"
-  chown "$OWNER:$OWNER" "$dir"
+  chown "$OWNER" "$dir"
   chmod 0750 "$dir"
 done
 conf=$CONF_DIR/earthx.conf
@@ -70,7 +70,7 @@ if [ "$switch" = on ]; then
 else
   echo "postgres start: WAL archive off"
 fi
-chown "$OWNER:$OWNER" "$CONF_DIR" "$conf.tmp"
+chown "$OWNER" "$CONF_DIR" "$conf.tmp"
 chmod 0700 "$CONF_DIR"
 mv -f "$conf.tmp" "$conf"
 
