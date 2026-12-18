@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import datetime
 import hashlib
+import json
 import os
 import re
 import subprocess
@@ -47,6 +48,7 @@ CODE = "\n".join(
     line for line in re.sub(r"<#.*?#>", "", SCRIPT_TEXT, flags=re.DOTALL).splitlines() if not line.lstrip().startswith("#")
 )
 CLIENTS = ROOT / "deploy" / "auth" / "probe" / "clients.sh"
+CHECK_ACCOUNT = ROOT / "deploy" / "auth" / "probe" / "check-account.sh"
 SETUP = ROOT / "deploy" / "auth" / "probe" / "setup.sh"
 ORIGIN = "https://earthx.localhost"
 PROJECT = "earthx-stack-probe"
@@ -353,6 +355,77 @@ def test_clients_stops_without_the_file(kc: Path) -> None:
     assert not (kc / "stdin").exists()
 
 
+CHECK_VALUE = "e" * 64
+
+
+@pytest.fixture
+def account(tmp_path: Path) -> Path:
+    (tmp_path / "check_password").write_text(CHECK_VALUE)
+    (tmp_path / "admin").write_text("a" * 48)
+    stub = tmp_path / "kcadm.sh"
+    stub.write_text(
+        "#!/usr/bin/env bash\n"
+        'printf "%s\\n" "$*" >> "$OUT/args"\n'
+        'case "$1 $2" in\n'
+        '  "get users") printf "%s" "$OLD" ;;\n'
+        '  "create users") cat >> "$OUT/stdin"; echo 7d5c1f3e-1111-4222-8333-944455566677 ;;\n'
+        "esac\n"
+    )
+    stub.chmod(0o755)
+    return tmp_path
+
+
+def _check_account(account: Path, old: str = "") -> subprocess.CompletedProcess[str]:
+    env = {
+        "PATH": os.environ["PATH"], "OUT": str(account), "OLD": old, "PROBE_KCADM": str(account / "kcadm.sh"),
+        "PROBE_KCADM_CONFIG": str(account / "kcadm.config"),
+        "PROBE_CHECK_PASSWORD_FILE": str(account / "check_password"), "PROBE_ADMIN_PASSWORD_FILE": str(account / "admin"),
+    }
+    return subprocess.run(["bash", str(CHECK_ACCOUNT)], capture_output=True, text=True, env=env, check=False)
+
+
+def test_the_account_of_the_check_is_confirmed_and_gets_its_password_through_stdin_only(account: Path) -> None:
+    result = _check_account(account)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "ok      account pruef@probe.invalid: created for the check of GET /account\n"
+    assert CHECK_VALUE not in (account / "args").read_text() + result.stdout + result.stderr
+    (body,) = (account / "stdin").read_text().splitlines()
+    assert json.loads(body) == {
+        "username": "pruef@probe.invalid", "email": "pruef@probe.invalid", "emailVerified": True, "enabled": True,
+        "credentials": [{"type": "password", "value": CHECK_VALUE, "temporary": False}],
+    }
+
+
+def test_an_account_left_from_an_earlier_check_is_deleted_first(account: Path) -> None:
+    old = "0d5c1f3e-1111-4222-8333-944455566677"
+    assert _check_account(account, old).returncode == 0
+    calls = (account / "args").read_text().splitlines()
+    deleted = [i for i, call in enumerate(calls) if call.startswith(f"delete users/{old} -r earthx")]
+    created = [i for i, call in enumerate(calls) if call.startswith("create users -r earthx -f - -i")]
+    assert deleted and created and deleted[0] < created[0]
+
+
+@pytest.mark.parametrize("value", ["", "short", "not hex " * 8])
+def test_the_check_account_refuses_an_unusable_password_and_creates_nothing(account: Path, value: str) -> None:
+    (account / "check_password").write_text(value)
+    result = _check_account(account)
+    assert result.returncode == 1 and "check_password file: want 32 or more of 0-9a-f" in result.stderr
+    assert not (account / "args").exists()
+
+
+def test_an_old_account_with_an_odd_id_stops_the_script(account: Path) -> None:
+    result = _check_account(account, "../realms")
+    assert result.returncode == 1 and "unexpected answer" in result.stderr
+    assert not (account / "stdin").exists()
+
+
+def test_keycloak_of_the_probe_reads_the_password_of_the_check_from_its_own_file() -> None:
+    mounts = {m["source"]: m["target"] for m in SERVICES["auth"]["secrets"]}
+    assert mounts["check-account"] == "/run/secrets/probe/check_password"
+    assert COMPOSE["secrets"]["check-account"] == {"file": "./probe-secrets/check_password"}
+    assert "check-account" not in str(SERVICES["api"]["secrets"])
+
+
 def test_setup_keeps_the_origin_of_the_probe_of_keycloak_alone() -> None:
     text = SETUP.read_text(encoding="utf-8")
     assert "ORIGIN=${PROBE_ORIGIN:-http://localhost:18080}" in text
@@ -377,6 +450,23 @@ def test_start_checks_port_443_before_anything_else() -> None:
     assert "Nichts gebaut, nichts gestartet." in CODE
     assert "Get-NetTCPConnection -LocalPort 443 -State Listen" in CODE
     assert "Get-Process -Id $item.OwningProcess" in CODE
+
+
+def test_start_signs_in_with_the_check_account_and_wants_account_200_before_otto_starts() -> None:
+    start = CODE.index("function Start-Probe")
+    order = [CODE.index(step, start) for step in (
+        "'/probe/clients.sh'", "'/probe/check-account.sh'", "Check-Account $probe (Join-Path $secrets 'check_password')",
+        "$urls = @(",
+    )]
+    assert order == sorted(order)
+    check = CODE[CODE.index("function Check-Account"):CODE.index("function Start-Probe")]
+    assert '"$Origin/account/login?return_to=/account"' in check
+    # The password goes to curl from its file, never as a value on the command line.
+    assert "\"password@$PasswordFile\"" in check and "Get-Content" not in check and "ReadAllText($PasswordFile" not in check
+    assert "$action.StartsWith(\"$Origin/auth/\")" in check
+    assert "(erwartet 200 mit der Adresse des Pruefkontos)" in check
+    assert "'-X', 'DELETE', '-H', 'Content-Type: application/json'" in check and "(erwartet 204)" in check
+    assert "'check_password'" in CODE[start:]
 
 
 def test_compose_only_ever_for_the_project_of_the_probe() -> None:

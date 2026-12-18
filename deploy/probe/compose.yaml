@@ -129,6 +129,9 @@ services:
         target: /run/secrets/probe/client_secret
       - source: idp-service
         target: /run/secrets/probe/service_secret
+      # deploy/auth/probe/check-account.sh: the account of the start block's check of GET /account.
+      - source: check-account
+        target: /run/secrets/probe/check_password
     networks: [probe]
     healthcheck:
       test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && IFS= read -r line <&3 && [[ $$line == 'HTTP/'*' 200 '* ]]"]
@@ -261,6 +264,8 @@ secrets:
     file: ./probe-secrets/client_secret
   idp-service:
     file: ./probe-secrets/service_secret
+  check-account:
+    file: ./probe-secrets/check_password
   s3-access-key:
     file: ./probe-secrets/s3_access_key
   s3-secret-key:

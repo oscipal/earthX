@@ -191,6 +191,34 @@ function Remove-Ca {
     Line (-not (Test-Path -LiteralPath $CaDir)) "$CaDir geloescht"
 }
 
+function Check-Account([string]$Probe, [string]$PasswordFile) {
+    # Sign in as the browser does (api, Keycloak, back to api), then GET /account must be 200: the whole way of D2
+    # with the account of check-account.sh, before Otto's first step. DELETE /account removes it again, so the count
+    # of the end block stays the one of D1-D10, and checks the delete through the Admin API on the way.
+    $jar = Join-Path $Probe 'check-cookies.txt'
+    $page = Join-Path $Probe 'check-login.html'
+    $doc = Join-Path $Probe 'check-account.json'
+    $cookies = @('-c', $jar, '-b', $jar, '-u', 'probe:probe')
+    Fetch (@('-L', '-o', $page, '-w', '%{http_code}') + $cookies + @("$Origin/account/login?return_to=/account"))
+    $action = $null
+    if (Test-Path -LiteralPath $page) {
+        $found = [regex]::Match([System.IO.File]::ReadAllText($page), 'action="([^"]*/login-actions/authenticate[^"]*)"')
+        if ($found.Success) { $action = [System.Net.WebUtility]::HtmlDecode($found.Groups[1].Value) }
+    }
+    if (-not ($action -and $action.StartsWith("$Origin/auth/"))) {
+        Line $false "Anmeldung des Pruefkontos: kein Formular von Keycloak ($($script:Lines -join ' '))"
+        return
+    }
+    Fetch (@('-L', '-o', $doc, '-w', '%{http_code}', '--data-urlencode', 'username=pruef@probe.invalid', '--data-urlencode', "password@$PasswordFile") + $cookies + @($action))
+    Line ($script:Lines -contains '200') "Anmeldung des Pruefkontos bis zurueck auf /account: $($script:Lines -join ' ') (erwartet 200)"
+    Fetch (@('-o', $doc, '-w', '%{http_code}') + $cookies + @("$Origin/account"))
+    $email = $null
+    try { $email = ([System.IO.File]::ReadAllText($doc) | ConvertFrom-Json).email } catch { $email = $null }
+    Line (($script:Lines -contains '200') -and ($email -eq 'pruef@probe.invalid')) "GET /account angemeldet: $($script:Lines -join ' ') (erwartet 200 mit der Adresse des Pruefkontos)"
+    Fetch (@('-X', 'DELETE', '-H', 'Content-Type: application/json', '-o', 'NUL', '-w', '%{http_code}') + $cookies + @("$Origin/account"))
+    Line ($script:Lines -contains '204') "DELETE /account des Pruefkontos: $($script:Lines -join ' ') (erwartet 204)"
+}
+
 # --- start -----------------------------------------------------------------------------------------------------------
 
 function Start-Probe {
@@ -240,7 +268,7 @@ function Start-Probe {
     New-Item -ItemType Directory -Force -Path $secrets | Out-Null
     $postgres = Hex
     $identity = Hex
-    foreach ($name in @('auth_db_password', 'auth_admin_password', 'client_secret', 'service_secret', 's3_access_key', 's3_secret_key')) {
+    foreach ($name in @('auth_db_password', 'auth_admin_password', 'client_secret', 'service_secret', 'check_password', 's3_access_key', 's3_secret_key')) {
         Write-File (Join-Path $secrets $name) (Hex)
     }
     Write-File (Join-Path $secrets 'postgres_password') $postgres
@@ -272,6 +300,9 @@ function Start-Probe {
     Run ($dc + @('exec', '-T', 'auth', 'bash', '/probe/clients.sh'))
     $script:Lines | Where-Object { $_ -match '^(ok|FEHLER|clients:)' } | ForEach-Object { Write-Host $_ }
     if ($script:Code -ne 0) { $script:Fails++ }
+    Run ($dc + @('exec', '-T', 'auth', 'bash', '/probe/check-account.sh'))
+    $script:Lines | Where-Object { $_ -match '^(ok|FEHLER|check-account:)' } | ForEach-Object { Write-Host $_ }
+    if ($script:Code -ne 0) { $script:Fails++ }
 
     # Through Windows' own trust (curl.exe uses Schannel): no --cacert, so a check passes only with the root in the store.
     Fetch @('-o', 'NUL', '-w', '%{http_code}', "$Origin/health")
@@ -285,6 +316,8 @@ function Start-Probe {
     Fetch @('-D', '-', '-o', 'NUL', '-u', 'probe:probe', "$Origin/")
     Line (@($script:Lines | Where-Object { $_ -match "^content-security-policy: default-src 'self'; script-src 'self';" }).Count -eq 1) 'CSP der App auf /'
     Line (@($script:Lines | Where-Object { $_ -match '^HTTP/\S+ 200' }).Count -eq 1) 'Oberflaeche des Branches unter /'
+
+    Check-Account $probe (Join-Path $secrets 'check_password')
 
     $urls = @(
         "App:         $Origin/",
