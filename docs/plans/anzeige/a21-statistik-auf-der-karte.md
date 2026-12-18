@@ -1671,11 +1671,12 @@ XLSX (`openpyxl`, ZIP-Grenzen), PX und JSON-stat kommen in PR 2; XLS, ODS und SD
 **Antworten (Otto, 18.12.2026):** F23 wie unten, F24 = 1, F25 = 1 (PR 2 nach dem Merge von PR 1, in neuer Sitzung von `main`).
 Vor „fertig“ ein `reviewer`-Durchgang (Opus) über den ganzen PR (§16.5).
 
-**F23 — „Gebietsstand JJJJ“ (Otto: F15 gilt):** „Gebietsstand 2023“ heißt 31.12.2022 (31.12. des Vorjahrs), mit dem
-Stand 31.12.2025 allein also bis A21e meist `stand_missing`, nicht `stand_unclear`. Nur ein bloßes Jahr ohne das Wort
-„Gebietsstand“ ergibt `stand_unclear`, keine Karte. Gebaut: Das Wort „Gebietsstand“ mit Jahr ist ein Datum; ein
-bloßes Jahr gilt, wo der Text nur die Abkürzung „GS“ mit Jahr nennt („GS 2023“). Sonstige Jahre im Titel („Kreise 2023“)
-sind der Zeitpunkt der Werte und nennen keinen Gebietsstand. Tests für beide Fälle in `test_table_keys.py`.
+**F23 — „Gebietsstand JJJJ“ (Otto: F15 gilt; Nachtrag 18.12.2026):** „Gebietsstand 2023“ und „GS 2023“ (Abkürzung desselben)
+heißen 31.12.2022 (31.12. des Vorjahrs), mit dem Stand 31.12.2025 allein also bis A21e meist `stand_missing`, nicht
+`stand_unclear`. `stand_unclear`, keine Karte, gilt nur, wenn ein Jahr als Gebietsstand in Frage kommt, aber nicht als
+solcher bezeichnet ist: gebaut für ein Jahr hinter „Stand“ allein („Stand: 2023“, auch als eigene Kopfzeile oder
+Spalte, ohne Tag). Jahre im Titel („Kreise 2023“) und „Bevölkerungsstand 2023“ sind der Zeitpunkt der Werte und nennen
+keinen Gebietsstand; „Stand: 31.12.2023“ mit Tag auch nicht. Tests für alle Fälle in `test_table_keys.py`.
 
 **F24 — Strich als `0` oder als fehlend bei Bayern und IT.NRW:** Bei Destatis steht `-` für „nichts vorhanden“ (also 0).
 1. Der Strich ist 0 nur, wenn die Quelle als Destatis-Zeichenschlüssel bekannt ist; die Kennung kommt je Host aus dem
@@ -1801,7 +1802,28 @@ Offen gelassen:
   Gemeinde-Ebene reicht die Überschneidung der Schlüssel zweier Stände oft für 90 %, ein Fehltreffer ist also möglich.
   (1) `undated` ist `stand_unclear`, keine Karte: sicher, kostet Tabellen, bis A21e die Stände bringt **(Empfehlung, Reviewer)**;
   (2) bleibt wie gebaut: „nennt keinen Stand“ gilt wie „nichts genannt“ (Plan §2.6).
-- **„GS“ als Abkürzung** steht auch für Grundschule: „Schüler an Grundschulen (GS) 2023“ wird `stand_unclear` und nennt
-  keinen Zeitpunkt. Es entsteht keine falsche Karte, aber ein Verlust; Mitnahme in die Probe von A21c.
+- **„GS“ als Abkürzung** steht auch für Grundschule: „Schüler an Grundschulen (GS) 2023“ wird als Gebietsstand 31.12.2022
+  gelesen (also meist `stand_missing`) und nennt keinen Zeitpunkt. Es entsteht keine falsche Karte, aber ein Verlust;
+  Mitnahme in die Probe von A21c.
+- **„Stand: JJJJ“ als Zeitpunkt der Werte:** Eine Tabelle, die so den Zeitpunkt ihrer Werte nennt („Bevölkerung, Stand:
+  2023“), wird nach Ottos Regel `stand_unclear`. Ob das zu viele Tabellen kostet, zeigt die Probe von A21c.
 - Formeln in Messgrößen-Namen (`=cmd|…`) bleiben stehen (bewusst, §5.4). Ein Export oder die Hülle in A21c muss sie
   escapen: vorgemerkt.
+
+### 16.6 Ergebnis des Prüflaufs `a21-tabellen` (Otto, 18.12.2026, 15:08)
+
+**Lauf 1** (Fixtures, ohne Postgres): Exit-Code 0, sieben Tabellen, keine mit `nicht gelesen`. Alle sieben Zeilen und
+`fixtures.json` stimmen mit der Erwartung in §16.4 überein: Layout, Schlüsselform, Zahl der Gebiete (12, bei Destatis 13
+mit einer Zeile ohne Schlüssel), Messgrößen × Zeitpunkte und Zahl und Zustände der Zellen (Destatis: `value` 34,
+`confidential`, `not_applicable`, `unreliable`, `missing`, `zero` je 1); `Gebietsstand genannt: date` bei Bayern,
+Destatis und IT.NRW, sonst `nein`. Gemessen mit demselben Stand wie in der Sitzung (die Zeilen sind Zeichen für Zeichen
+gleich); der Lauf hat den Zeilenende-Fix und das Image des Branches erprobt.
+
+**Lauf 2** (eigene Tabellen gegen die gebauten Grenzen) entfiel: Es gab keinen Ordner `earthx-tabellen`. Damit ist die
+Zuordnung gegen die echten Sätze (16 Länder, 400 Kreise, 10 949 Gemeinden) und gegen echte GENESIS-Dateien noch nicht
+erprobt, nur gegen synthetische Sätze. Sie ist die offene Probe von A21b PR 1; sie lässt sich nachholen, wenn ein paar
+echte `.csv`-Tabellen in `..\earthx-tabellen` liegen (je eine Tabelle von Destatis, Bayern, Sachsen und IT.NRW genügt,
+auf Kreis- und auf Gemeinde-Ebene). Die Ausgabe nennt keine Dateinamen.
+
+**Nachtrag zum Block:** Das Protokoll `tabellen-fixtures.txt` enthält vor den sieben Zeilen rund 830 Zeilen Ausgabe des
+Image-Baus (`--build`); lesbar bleibt es, aber der Block filtert sie nicht. Das ist kein Fehler des Lesers.

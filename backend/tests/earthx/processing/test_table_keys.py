@@ -44,7 +44,15 @@ def _stands(text_: str) -> list[tuple[str, datetime.date | None, int | None]]:
         # "Gebietsstand JJJJ" is the 31.12. of the year before (F15, Otto 18.12.2026); a bare year is no stand
         ("Gebietsstand 2023", [("date", D(2022, 12, 31), None)]),
         ("Gebietsstand: 2025", [("date", D(2024, 12, 31), None)]),
-        ("Gemeinden (GS 2023)", [("year", None, 2023)]),
+        ("Gemeinden (GS 2023)", [("date", D(2022, 12, 31), None)]),
+        # a year after "Stand" alone may be the Gebietsstand, nothing says so: unclear (Otto, 18.12.2026)
+        ("Kreise, Stand: 2023", [("year", None, 2023)]),
+        ("Stand 2023", [("year", None, 2023)]),
+        # a year in the title or a stand with a day names no Gebietsstand
+        ("Kreise 2023", []),
+        ("Bevölkerungsstand 2023", []),
+        ("Stand: 31.12.2023", []),
+        ("Stand 2023,5", []),
         # review of A21b: the full stop that ends a sentence, a date in words and in ISO form are read, not dropped
         ("Gebietsstand: 01.01.2023.", [("date", D(2022, 12, 31), None)]),
         ("Gebietsstand 31.12.2022.", [("date", D(2022, 12, 31), None)]),
@@ -129,7 +137,11 @@ def test_a_stand_from_title_and_file_that_disagree_or_a_bare_year_is_unclear() -
     assert match_regions(read_csv(flat, country="DE", title="Gebietsstand 31.12.2022"), [districts()]).note == "stand_missing"
     destatis = read_csv(fixture("genesis_destatis_kreise.csv"), country="DE", title="Kreise (GS ab 01.01.2022)")
     assert match_regions(destatis, [districts("2023-12-31")]).note == "stand_unclear"  # 2021-12-31 against 2023-12-31
-    assert match_regions(read_csv(flat, country="DE", title="Gemeinden (GS 2023)"), [districts()]).note == "stand_unclear"
+    assert match_regions(read_csv(flat, country="DE", title="Kreise, Stand: 2023"), [districts()]).note == "stand_unclear"
+    both = match_regions(read_csv(flat, country="DE", title="Kreise 2023"), [districts()])
+    assert both.ok  # the year of the title is the time of the values, not a stand
+    gs = match_regions(read_csv(flat, country="DE", title="Gemeinden (GS 2023)"), [districts()])
+    assert (gs.note, gs.wanted) == ("stand_missing", D(2022, 12, 31))
 
 
 def test_gebietsstand_with_a_year_is_the_31_12_of_the_year_before_and_mostly_missing() -> None:
