@@ -29,3 +29,24 @@ Koordinaten liegen nur deshalb im Bereich von EPSG:25832, damit die Umrechnung n
   Gemeinden, von denen zwei eine gemeinsame Kante haben; „Alpha“ mit einem Loch, das „Gamma“ füllt; „Beta“ mit einer
   Exklave, also ein Schlüssel zweimal; zu „Gamma“ ein Wasserteil mit `GF` 2, den der Filter weglässt. Die Fläche an
   Land ist 201 km². Die Tests schreiben daraus ein GeoPackage, auch im ZIP, und ändern einzelne Werte für die Fehlerfälle.
+
+# Tabellen für die Statistik-Karte (A21b)
+
+Synthetisch, von Hand geschrieben für `docs/plans/anzeige/a21-statistik-auf-der-karte.md` §5 und §16; keine Tabelle wurde
+abgerufen. Die Schlüssel beginnen mit `99`, einem Land, das es nicht gibt (`excel_lost_zero.csv`: `0790…`, Kreisnummern, die es in Rheinland-Pfalz nicht gibt); Namen und Zahlen sind erfunden. Die Dateien
+liegen mit LF im Repo; die Tests (`tests/earthx/processing/tables.py`) lesen sie mit CRLF wie die Statistikämter.
+
+- `genesis_destatis_kreise.csv`: Tabellenausgabe im Aufbau von Destatis/Regionalstatistik: UTF-8 mit BOM, `;`, Vorspann mit
+  Tabellencode und „Stichtag“, dreizeiliger Kopf (Messgröße, Untergruppe, Einheit), eine Summenzeile ohne Schlüssel,
+  ein Land (`99`) und zwölf Kreise mit jedem Zeichen (`.`, `x`, `-`, `…`, `/`, `p`), Fuß mit Zeichenerklärung.
+- `genesis_bayern_gemeinden.csv`: cp1252, Schlüssel und Name in einer Zelle, einzeiliger Kopf, „Gebietsstand: 01.01.2025“,
+  kein Fuß.
+- `genesis_sachsen_kreise_flat.csv`: Flat-File mit `_Code`/`_Label`-Paaren und einer Zeitspalte.
+- `genesis_nrw_gemeinden.csv`: Schlüssel und Name getrennt, Jahre im Kopf, „Gebietsstand: 31.12.2024“.
+- `bfs_gemeinden.csv`: `,` als Trenner, Punkt als Dezimalzeichen, Apostroph als Tausendertrenner, Strich und `…` als
+  fehlend, BFS-Nummern.
+- `excel_lost_zero.csv`: Schlüssel, deren führende Null Excel verloren hat (`7901…` statt `07901…`).
+- `long_kreise.csv`: lange Form mit Spalten für Messgröße, Einheit und Zeit.
+
+Die Tests ändern einzelne Stellen per Textersatz, um Fehlerfälle zu bauen (abgeschnittener Kopf, doppelter Schlüssel,
+Fußnote mit führender Zahl).
