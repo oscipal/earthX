@@ -12,5 +12,13 @@ kind: api
 access: public
 index_updated: '2025-09-02T12:21:44.657Z'
 known_as: null
-check: null
+check:
+  result: resting
+  checked_on: 2026-12-18
+  stac_version: null
+  conformance: []
+  capabilities: null
+  search_methods: []
+  root_type: null
+  children: null
 decision: pending
