@@ -26,6 +26,9 @@ CODES("Jahr")="2022","2023";
 CODES("Staatsangehörigkeit")="1","2";
 NOTE="Synthetische Werte, keine Quelle. Zwei Punkte: Angabe nicht verfügbar; Strich: keine Angabe. "
 "Zweite Zeile der Anmerkung.";
+DATASYMBOL2="Angabe nicht verfügbar (synthetisch)";
+DATASYMBOL2[fr]="Donnée non disponible (synthétique)";
+DATASYMBOLNIL="Keine Angabe (synthetisch)";
 SOURCE="Synthetisch";
 DATA=
 200000 200000 200000 200000

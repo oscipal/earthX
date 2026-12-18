@@ -60,11 +60,31 @@ def test_the_fixture_reads_as_twelve_swiss_municipalities() -> None:
 
 
 def test_the_dots_and_the_dash_of_px_are_gaps_never_values() -> None:
-    data = " ".join(['"."', '".."', '"..."', '"...."', '"-"', "-", '"x"', '"/"', '"*"', "1.5"] + ["1"] * 14)
+    dots = ['"."', '".."', '"..."', '"...."', '"....."', '"......"', '"-"', "-"]
+    data = " ".join([*dots, '"x"', '"/"', '"*"', "1.5"] + ["1"] * 12)
     cells = read_px(_px(data=data).encode(), country="CH").columns
-    states = [cells[(0, p)][r].state for r in range(5) for p in range(2)]
-    assert states == ["missing"] * 6 + ["not_applicable", "unreliable", "confidential", "value"]
-    assert cells[(0, 1)][4].value == 1.5
+    states = [cells[(0, p)][r].state for r in range(6) for p in range(2)]
+    assert states == ["missing"] * 8 + ["not_applicable", "unreliable", "confidential", "value"]  # F28 = 1
+    assert cells[(0, 1)][5].value == 1.5
+
+
+def test_the_meanings_of_the_signs_are_kept_but_never_applied() -> None:
+    table = read_px(fixture("px_bfs_gemeinden.px"), country="CH")
+    assert table.symbols == (
+        ("DATASYMBOL2", "Angabe nicht verfügbar (synthetisch)"),
+        ("DATASYMBOLNIL", "Keine Angabe (synthetisch)"),
+    )  # the French one is another language
+    extra = 'DATASYMBOL1="0";\nDATASYMBOLNIL="Null";\nDATANOTE="#";'
+    applied = read_px(_px(extra=extra, data=" ".join(['"."', '"-"'] + ["1"] * 22)).encode(), country="CH")
+    assert [keyword for keyword, _ in applied.symbols] == ["DATASYMBOL1", "DATASYMBOLNIL"]
+    assert applied.counts == {"missing": 2, "value": 22}  # "." is no zero though the head says so
+    assert read_px(_px().encode(), country="CH").symbols == ()
+
+
+def test_the_meanings_of_the_signs_are_bounded() -> None:
+    extra = "\n".join(f'DATASYMBOL{i}("{i}")="{"a" * 300}";' for i in range(30))
+    symbols = read_px(_px(extra=extra).encode(), country="CH").symbols
+    assert len(symbols) == 20 and {len(text) for _, text in symbols} == {200}
 
 
 def test_the_main_language_is_read_and_long_texts_are_joined() -> None:

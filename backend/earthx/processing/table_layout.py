@@ -111,7 +111,8 @@ class Measure:
 class Table:
     """The table read from a file. ``columns`` maps ``(measure, period)`` (indexes) to one cell per region.
     ``key_form``: ``strict`` (valid keys), ``repairable`` (keys that miss a leading zero) or ``none`` (names only).
-    ``counts`` is the number of cells per state; ``periods`` ascend (``""`` for a table without any)."""
+    ``counts`` is the number of cells per state; ``periods`` ascend (``""`` for a table without any). ``symbols`` are the
+    meanings of signs a file states in its head (PX ``DATASYMBOL1`` …), as keyword and text, told but never applied."""
 
     layout: str
     genesis: bool
@@ -126,6 +127,7 @@ class Table:
     rows_unkeyed: int = 0
     duplicates: int = 0
     truncated: bool = False
+    symbols: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

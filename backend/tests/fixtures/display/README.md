@@ -56,7 +56,8 @@ Dazu seit A21b PR 2 (§16.7) je eine Datei der übrigen Formate:
   `tests/earthx/processing/tables.py`; ein Test hält Datei und Erzeuger gleich.
 - `px_bfs_gemeinden.px`: PX im Aufbau des BFS, ISO-8859-1 nach `CODEPAGE`, zwölf Gemeinden mit Nummer in der Beschriftung
   (`......9901 Alphawil`), Summen „Schweiz“ und „- Testkanton“ ohne Schlüssel, `TIMEVAL`, Zeichen `".."`, `"..."`,
-  `"-"`, `"x"`, ein Titel in zweiter Sprache.
+  `"-"`, `"x"`, ein Titel in zweiter Sprache, Bedeutungen der Zeichen im Kopf (`DATASYMBOL2`, `DATASYMBOLNIL`, eine davon
+  auch in zweiter Sprache).
 - `jsonstat_eurostat_nuts.json`: JSON-stat 2.0 im Aufbau von Eurostat mit NUTS-Codes eines Landes, das es nicht gibt
   (`ZZ`, `ZZ101` …), dem Aggregat `EU27_2020`, `role`, Einheit als Dimension und `status` (`c`, `:`, `p`, `e`).
 

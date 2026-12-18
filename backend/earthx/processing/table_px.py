@@ -12,8 +12,11 @@ combination of the variables of ``STUB`` and ``HEADING``, the last variable vary
   data) is ``layout_unknown``.
 * **Data:** a number with a decimal point; the dots of PX (``"."`` to ``"......"``) have the meaning their producer
   gives them in a note, so they are ``missing``, never a value; a dash is ``missing`` too (F24: zero only with the sign
-  key of Destatis). Other signs as in :func:`~earthx.processing.table_cells.parse_cell` (``x``, ``/``, ``*``). A number of
-  values other than the product of the variables is ``px_invalid``.
+  key of Destatis; F28). Other signs as in :func:`~earthx.processing.table_cells.parse_cell` (``x``, ``/``, ``*``). A
+  number of values other than the product of the variables is ``px_invalid``.
+* **Meanings of the signs:** ``DATASYMBOL1`` to ``DATASYMBOL6`` (the dots), ``DATASYMBOLNIL`` (the dash) and
+  ``DATASYMBOLSUM`` are kept as :attr:`~earthx.processing.table_layout.Table.symbols` (main language, at most 20, each
+  cut to 200 characters) and not applied, so the probe of A21c can show what the BFS means by them (F28).
 
 Areas, periods and measures as in :mod:`earthx.processing.table_cube`. Limits: the file (50 MB), the dimensions, and the
 product of the variables against the cell limit, checked before the data is read. Pure functions on bytes (B9).
@@ -21,6 +24,7 @@ product of the variables against the cell limit, checked before the data is read
 
 from __future__ import annotations
 
+import dataclasses
 import math
 import re
 from collections.abc import Sequence
@@ -53,6 +57,8 @@ _DATA_TOKEN = re.compile(r'"[^"]*"|;|[^\s;",]+')
 _DASHES = frozenset({"-", "–", "—", "−"})
 _TLIST = {"A1": 4, "H1": 5, "Q1": 5, "M1": 6, "W1": 6}
 _CONTEXT = ("TITLE", "CONTENTS", "DESCRIPTION", "NOTE", "NOTEX")
+_SYMBOLS = 20
+_SYMBOL_TEXT = 200
 
 Key = tuple[str, tuple[str, ...]]
 
@@ -191,6 +197,12 @@ def _text(header: dict[Key, list[str]], keyword: str) -> str:
     return " ".join(" ".join(values) for (name, _), values in header.items() if name == keyword)
 
 
+def _symbols(header: dict[Key, list[str]]) -> tuple[tuple[str, str], ...]:
+    """The meanings of the signs the head states (``DATASYMBOL…``), in the order of the file."""
+    found = [(name, " ".join(values)[:_SYMBOL_TEXT]) for (name, _), values in header.items() if name.startswith("DATASYMBOL")]
+    return tuple(found[:_SYMBOLS])
+
+
 def read_px(data: bytes, *, country: str, title: str | None = None, limits: TableLimits = DEFAULT_LIMITS) -> Table:
     """The table of a PX file (see the module text). ``country`` and ``title`` as for
     :func:`~earthx.processing.table_csv.read_csv`. Failures: ``not_a_table``, ``encoding``, ``too_large``,
@@ -235,4 +247,5 @@ def read_px(data: bytes, *, country: str, title: str | None = None, limits: Tabl
         unit=(header.get(("UNITS", ())) or [None])[0],
         label=_text(header, "CONTENTS") or _text(header, "TITLE") or None,
     )
-    return cube_table(cube, country=country, title=title, limits=limits)
+    table = cube_table(cube, country=country, title=title, limits=limits)
+    return dataclasses.replace(table, symbols=_symbols(header))
