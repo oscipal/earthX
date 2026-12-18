@@ -162,6 +162,7 @@ def _one(importer: DisplayImporter, root: Path, host: str, href: str, profile: s
             "tiles_kb": round((workdir / "tiles.pmtiles").stat().st_size / 1024, 1),
             "tiles": result.get("tiles"),
             "columns_dropped": result["columns_dropped"],
+            "detail": result.get("detail") or [],
         }
     finally:
         shutil.rmtree(workdir, ignore_errors=True)

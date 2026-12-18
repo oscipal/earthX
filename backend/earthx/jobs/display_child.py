@@ -22,8 +22,9 @@ from earthx.processing.vector_import import ImportFailed, gateway_fetch, gateway
 __all__ = ["run_child"]
 
 LOGGER = logging.getLogger(__name__)
-#: The details of a failure that the log names field by field: where a tool failed (A4b, probe of 17.12.2026).
-_LOGGED = ("step", "tool", "exit", "gdal", "cause")
+#: The details of a failure that the log names field by field: where a tool failed (A4b, probe of 17.12.2026) and the
+#: whole numbers of the pages (F14) and of what was dropped (F16); never a name or an address.
+_LOGGED = ("step", "tool", "exit", "gdal", "cause", "pages", "read", "matched", "dup", "dropped")
 
 
 def _run(workdir: Path, conn: Any) -> None:
