@@ -1,6 +1,6 @@
 # M6-35 — Lokale Gesamtprobe über HTTPS (Oberfläche, `api`, Keycloak)
 
-**Stand:** 18.12.2026, **Fassung 1: Plan mit Fragen (§8), wartet auf Otto.** Noch kein Bau.
+**Stand:** 18.12.2026, **Fassung 1: Plan mit Fragen (§8), wartet auf Otto.** Noch kein Bau. Draft-PR [#581](https://github.com/oscipal/earthX/pull/581).
 **Aufgabe:** M6-35, vorgemerkt in `docs/plans/m6/m6-18-login-frontend.md` §8c (F9, Option 2) und §9. Auftrag Otto
 18.12.2026, **Stufe B**, höchstens zwei Bau-PRs neben diesem Plan-PR. Erster Einsatz: D1–D10 aus M6-18 §6 auf Ottos
 Rechner (heute P8.13a in `docs/go-live.md`); danach für M5-45 (Keys speichern) und weitere Aufgaben.
