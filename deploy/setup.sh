@@ -255,8 +255,12 @@ put /etc/systemd/system/earthx-backup.service 0644 <"$HERE/systemd/earthx-backup
 put /etc/systemd/system/earthx-backup.timer 0644 <"$HERE/systemd/earthx-backup.timer" || true
 put /etc/systemd/system/earthx-restore-test.service 0644 <"$HERE/systemd/earthx-restore-test.service" || true
 put /etc/systemd/system/earthx-restore-test.timer 0644 <"$HERE/systemd/earthx-restore-test.timer" || true
+# M6-23: the backups with pgBackRest, the same lock shared; with EARTHX_WAL_ARCHIVE off each run ends at once.
+put /usr/local/sbin/earthx-wal 0755 <"$HERE/backup/earthx-wal.sh" || true
+put /etc/systemd/system/earthx-wal.service 0644 <"$HERE/systemd/earthx-wal.service" || true
+put /etc/systemd/system/earthx-wal.timer 0644 <"$HERE/systemd/earthx-wal.timer" || true
 systemctl daemon-reload
-systemctl enable -q --now earthx-backup.timer earthx-restore-test.timer
+systemctl enable -q --now earthx-backup.timer earthx-restore-test.timer earthx-wal.timer
 # The nightly harvest run (M6-10), which holds the same lock shared. Its script stays in the checkout of the
 # operation. On from here on (R6): until the GitHub App is set up (docs/betrieb.md §10.5), a run stops at its checks
 # before any step.
@@ -318,12 +322,13 @@ usermod -aG docker "$SERVICE_USER"
 note "Docker $(docker version --format '{{.Server.Version}}'), Compose $compose"
 
 # --- 10. Egress and ingress of containers: DOCKER-USER ----------------------------------------------------------
-step "10/12 containers: no private networks, blocked networks, inbound only 80 and 443, Keycloak out only to the relay (DOCKER-USER)"
+step "10/12 containers: no private networks, blocked networks, inbound only 80 and 443, Keycloak out only to the relay, postgres only to the backup (DOCKER-USER)"
 put /usr/local/sbin/earthx-docker-user 0755 <"$HERE/firewall/docker-user.sh" || true
 # M6-31: blocked networks of /etc/earthx/blocked-nets (earthx-block add|remove|list, docs/betrieb.md §16).
 put /usr/local/sbin/earthx-block 0755 <"$HERE/firewall/netblock.sh" || true
 put /etc/systemd/system/earthx-docker-user.service 0644 <"$HERE/systemd/earthx-docker-user.service" || true
-# M6-17a (I13): the relay's allows for Keycloak follow its addresses every 15 minutes.
+# M6-17a (I13): the relay's allows for Keycloak follow its addresses every 15 minutes; since M6-23 (I16) those of the
+# backup's S3 endpoint for postgres too.
 put /etc/systemd/system/earthx-auth-egress.service 0644 <"$HERE/systemd/earthx-auth-egress.service" || true
 put /etc/systemd/system/earthx-auth-egress.timer 0644 <"$HERE/systemd/earthx-auth-egress.timer" || true
 systemctl daemon-reload
