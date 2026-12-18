@@ -1911,6 +1911,9 @@
 - publisher: "Gemeinde Nessetal und den zu erfüllenden Gemeinden"
   licenses: [cc0-1.0, dl-de-zero-2.0, cc-pdm-1.0, pddl-1.0, opendata-swiss-open, cc-by-4.0, cc-by, cc-by-3.0-de, dl-de-by-2.0, dl-de-by, dl-de-by-1.0, geonutzv, odc-by-1.0, opendata-swiss-by, swisstopo-ogd, lba-free-use, bsd, copernicus-sentinel-data, cc-by-sa-4.0, cc-by-sa, cc-by-sa-3.0-de, cc-by-sa-3.0, odbl-1.0, gpl-3.0, cc-by-nc-4.0, cc-by-nc-3.0-de, cc-by-nc, opendata-swiss-by-ask, opendata-swiss-ask, dl-de-by-nc-1.0, cc-by-nc-sa-4.0, cc-by-nd-4.0]
   approved_on: 2026-11-30
+- publisher: "Gemeinde Nessetal und der beauftragenden Gemeinden"
+  licenses: [cc0-1.0, dl-de-zero-2.0, cc-pdm-1.0, pddl-1.0, opendata-swiss-open, cc-by-4.0, cc-by, cc-by-3.0-de, dl-de-by-2.0, dl-de-by, dl-de-by-1.0, geonutzv, odc-by-1.0, opendata-swiss-by, swisstopo-ogd, lba-free-use, bsd, copernicus-sentinel-data, cc-by-sa-4.0, cc-by-sa, cc-by-sa-3.0-de, cc-by-sa-3.0, odbl-1.0, gpl-3.0, cc-by-nc-4.0, cc-by-nc-3.0-de, cc-by-nc, opendata-swiss-by-ask, opendata-swiss-ask, dl-de-by-nc-1.0, cc-by-nc-sa-4.0, cc-by-nd-4.0]
+  approved_on: 2026-12-17
 - publisher: "Gemeinde Neu Wulmstorf"
   licenses: [cc0-1.0, dl-de-zero-2.0, cc-pdm-1.0, pddl-1.0, opendata-swiss-open, cc-by-4.0, cc-by, cc-by-3.0-de, dl-de-by-2.0, dl-de-by, dl-de-by-1.0, geonutzv, odc-by-1.0, opendata-swiss-by, swisstopo-ogd, lba-free-use, bsd, copernicus-sentinel-data, cc-by-sa-4.0, cc-by-sa, cc-by-sa-3.0-de, cc-by-sa-3.0, odbl-1.0, gpl-3.0, cc-by-nc-4.0, cc-by-nc-3.0-de, cc-by-nc, opendata-swiss-by-ask, opendata-swiss-ask, dl-de-by-nc-1.0, cc-by-nc-sa-4.0, cc-by-nd-4.0]
   approved_on: 2026-11-30
@@ -1989,6 +1992,9 @@
 - publisher: "Gemeinde Rosengarten"
   licenses: [cc0-1.0, dl-de-zero-2.0, cc-pdm-1.0, pddl-1.0, opendata-swiss-open, cc-by-4.0, cc-by, cc-by-3.0-de, dl-de-by-2.0, dl-de-by, dl-de-by-1.0, geonutzv, odc-by-1.0, opendata-swiss-by, swisstopo-ogd, lba-free-use, bsd, copernicus-sentinel-data, cc-by-sa-4.0, cc-by-sa, cc-by-sa-3.0-de, cc-by-sa-3.0, odbl-1.0, gpl-3.0, cc-by-nc-4.0, cc-by-nc-3.0-de, cc-by-nc, opendata-swiss-by-ask, opendata-swiss-ask, dl-de-by-nc-1.0, cc-by-nc-sa-4.0, cc-by-nd-4.0]
   approved_on: 2026-11-30
+- publisher: "Gemeinde Rosenthal am Rennsteig"
+  licenses: [cc0-1.0, dl-de-zero-2.0, cc-pdm-1.0, pddl-1.0, opendata-swiss-open, cc-by-4.0, cc-by, cc-by-3.0-de, dl-de-by-2.0, dl-de-by, dl-de-by-1.0, geonutzv, odc-by-1.0, opendata-swiss-by, swisstopo-ogd, lba-free-use, bsd, copernicus-sentinel-data, cc-by-sa-4.0, cc-by-sa, cc-by-sa-3.0-de, cc-by-sa-3.0, odbl-1.0, gpl-3.0, cc-by-nc-4.0, cc-by-nc-3.0-de, cc-by-nc, opendata-swiss-by-ask, opendata-swiss-ask, dl-de-by-nc-1.0, cc-by-nc-sa-4.0, cc-by-nd-4.0]
+  approved_on: 2026-12-17
 - publisher: "Gemeinde Roßdorf"
   licenses: [cc0-1.0, dl-de-zero-2.0, cc-pdm-1.0, pddl-1.0, opendata-swiss-open, cc-by-4.0, cc-by, cc-by-3.0-de, dl-de-by-2.0, dl-de-by, dl-de-by-1.0, geonutzv, odc-by-1.0, opendata-swiss-by, swisstopo-ogd, lba-free-use, bsd, copernicus-sentinel-data, cc-by-sa-4.0, cc-by-sa, cc-by-sa-3.0-de, cc-by-sa-3.0, odbl-1.0, gpl-3.0, cc-by-nc-4.0, cc-by-nc-3.0-de, cc-by-nc, opendata-swiss-by-ask, opendata-swiss-ask, dl-de-by-nc-1.0, cc-by-nc-sa-4.0, cc-by-nd-4.0]
   approved_on: 2026-11-30
@@ -2850,6 +2856,9 @@
 - publisher: "Landesamt für Geologie und Bergwesen (LAGB) Sachsen-Anhalt"
   licenses: [cc0-1.0, dl-de-zero-2.0, cc-pdm-1.0, pddl-1.0, opendata-swiss-open, cc-by-4.0, cc-by, cc-by-3.0-de, dl-de-by-2.0, dl-de-by, dl-de-by-1.0, geonutzv, odc-by-1.0, opendata-swiss-by, swisstopo-ogd, lba-free-use, bsd, copernicus-sentinel-data, cc-by-sa-4.0, cc-by-sa, cc-by-sa-3.0-de, cc-by-sa-3.0, odbl-1.0, gpl-3.0, cc-by-nc-4.0, cc-by-nc-3.0-de, cc-by-nc, opendata-swiss-by-ask, opendata-swiss-ask, dl-de-by-nc-1.0, cc-by-nc-sa-4.0, cc-by-nd-4.0]
   approved_on: 2026-11-30
+- publisher: "Landesamt für Gesundheit und Arbeitsschutz Nordrhein-Westfalen (LfGA NRW)"
+  licenses: [cc0-1.0, dl-de-zero-2.0, cc-pdm-1.0, pddl-1.0, opendata-swiss-open, cc-by-4.0, cc-by, cc-by-3.0-de, dl-de-by-2.0, dl-de-by, dl-de-by-1.0, geonutzv, odc-by-1.0, opendata-swiss-by, swisstopo-ogd, lba-free-use, bsd, copernicus-sentinel-data, cc-by-sa-4.0, cc-by-sa, cc-by-sa-3.0-de, cc-by-sa-3.0, odbl-1.0, gpl-3.0, cc-by-nc-4.0, cc-by-nc-3.0-de, cc-by-nc, opendata-swiss-by-ask, opendata-swiss-ask, dl-de-by-nc-1.0, cc-by-nc-sa-4.0, cc-by-nd-4.0]
+  approved_on: 2026-12-17
 - publisher: "Landesamt für Gesundheit und Soziales"
   licenses: [cc0-1.0, dl-de-zero-2.0, cc-pdm-1.0, pddl-1.0, opendata-swiss-open, cc-by-4.0, cc-by, cc-by-3.0-de, dl-de-by-2.0, dl-de-by, dl-de-by-1.0, geonutzv, odc-by-1.0, opendata-swiss-by, swisstopo-ogd, lba-free-use, bsd, copernicus-sentinel-data, cc-by-sa-4.0, cc-by-sa, cc-by-sa-3.0-de, cc-by-sa-3.0, odbl-1.0, gpl-3.0, cc-by-nc-4.0, cc-by-nc-3.0-de, cc-by-nc, opendata-swiss-by-ask, opendata-swiss-ask, dl-de-by-nc-1.0, cc-by-nc-sa-4.0, cc-by-nd-4.0]
   approved_on: 2026-11-30
@@ -3168,6 +3177,9 @@
 - publisher: "Landgemeinde Georgenthal und der beauftragenden Gemeinden"
   licenses: [cc0-1.0, dl-de-zero-2.0, cc-pdm-1.0, pddl-1.0, opendata-swiss-open, cc-by-4.0, cc-by, cc-by-3.0-de, dl-de-by-2.0, dl-de-by, dl-de-by-1.0, geonutzv, odc-by-1.0, opendata-swiss-by, swisstopo-ogd, lba-free-use, bsd, copernicus-sentinel-data, cc-by-sa-4.0, cc-by-sa, cc-by-sa-3.0-de, cc-by-sa-3.0, odbl-1.0, gpl-3.0, cc-by-nc-4.0, cc-by-nc-3.0-de, cc-by-nc, opendata-swiss-by-ask, opendata-swiss-ask, dl-de-by-nc-1.0, cc-by-nc-sa-4.0, cc-by-nd-4.0]
   approved_on: 2026-11-30
+- publisher: "Landgemeinde Geratal"
+  licenses: [cc0-1.0, dl-de-zero-2.0, cc-pdm-1.0, pddl-1.0, opendata-swiss-open, cc-by-4.0, cc-by, cc-by-3.0-de, dl-de-by-2.0, dl-de-by, dl-de-by-1.0, geonutzv, odc-by-1.0, opendata-swiss-by, swisstopo-ogd, lba-free-use, bsd, copernicus-sentinel-data, cc-by-sa-4.0, cc-by-sa, cc-by-sa-3.0-de, cc-by-sa-3.0, odbl-1.0, gpl-3.0, cc-by-nc-4.0, cc-by-nc-3.0-de, cc-by-nc, opendata-swiss-by-ask, opendata-swiss-ask, dl-de-by-nc-1.0, cc-by-nc-sa-4.0, cc-by-nd-4.0]
+  approved_on: 2026-12-17
 - publisher: "Landgemeinde Grammetal"
   licenses: [cc0-1.0, dl-de-zero-2.0, cc-pdm-1.0, pddl-1.0, opendata-swiss-open, cc-by-4.0, cc-by, cc-by-3.0-de, dl-de-by-2.0, dl-de-by, dl-de-by-1.0, geonutzv, odc-by-1.0, opendata-swiss-by, swisstopo-ogd, lba-free-use, bsd, copernicus-sentinel-data, cc-by-sa-4.0, cc-by-sa, cc-by-sa-3.0-de, cc-by-sa-3.0, odbl-1.0, gpl-3.0, cc-by-nc-4.0, cc-by-nc-3.0-de, cc-by-nc, opendata-swiss-by-ask, opendata-swiss-ask, dl-de-by-nc-1.0, cc-by-nc-sa-4.0, cc-by-nd-4.0]
   approved_on: 2026-11-30
@@ -3285,6 +3297,9 @@
 - publisher: "Landratsamt Donau-Ries"
   licenses: [cc0-1.0, dl-de-zero-2.0, cc-pdm-1.0, pddl-1.0, opendata-swiss-open, cc-by-4.0, cc-by, cc-by-3.0-de, dl-de-by-2.0, dl-de-by, dl-de-by-1.0, geonutzv, odc-by-1.0, opendata-swiss-by, swisstopo-ogd, lba-free-use, bsd, copernicus-sentinel-data, cc-by-sa-4.0, cc-by-sa, cc-by-sa-3.0-de, cc-by-sa-3.0, odbl-1.0, gpl-3.0, cc-by-nc-4.0, cc-by-nc-3.0-de, cc-by-nc, opendata-swiss-by-ask, opendata-swiss-ask, dl-de-by-nc-1.0, cc-by-nc-sa-4.0, cc-by-nd-4.0]
   approved_on: 2026-11-30
+- publisher: "Landratsamt Gotha"
+  licenses: [cc0-1.0, dl-de-zero-2.0, cc-pdm-1.0, pddl-1.0, opendata-swiss-open, cc-by-4.0, cc-by, cc-by-3.0-de, dl-de-by-2.0, dl-de-by, dl-de-by-1.0, geonutzv, odc-by-1.0, opendata-swiss-by, swisstopo-ogd, lba-free-use, bsd, copernicus-sentinel-data, cc-by-sa-4.0, cc-by-sa, cc-by-sa-3.0-de, cc-by-sa-3.0, odbl-1.0, gpl-3.0, cc-by-nc-4.0, cc-by-nc-3.0-de, cc-by-nc, opendata-swiss-by-ask, opendata-swiss-ask, dl-de-by-nc-1.0, cc-by-nc-sa-4.0, cc-by-nd-4.0]
+  approved_on: 2026-12-17
 - publisher: "Landratsamt Greiz"
   licenses: [cc0-1.0, dl-de-zero-2.0, cc-pdm-1.0, pddl-1.0, opendata-swiss-open, cc-by-4.0, cc-by, cc-by-3.0-de, dl-de-by-2.0, dl-de-by, dl-de-by-1.0, geonutzv, odc-by-1.0, opendata-swiss-by, swisstopo-ogd, lba-free-use, bsd, copernicus-sentinel-data, cc-by-sa-4.0, cc-by-sa, cc-by-sa-3.0-de, cc-by-sa-3.0, odbl-1.0, gpl-3.0, cc-by-nc-4.0, cc-by-nc-3.0-de, cc-by-nc, opendata-swiss-by-ask, opendata-swiss-ask, dl-de-by-nc-1.0, cc-by-nc-sa-4.0, cc-by-nd-4.0]
   approved_on: 2026-11-30
@@ -3300,6 +3315,12 @@
 - publisher: "Landratsamt Saale-Holzland-Kreis"
   licenses: [cc0-1.0, dl-de-zero-2.0, cc-pdm-1.0, pddl-1.0, opendata-swiss-open, cc-by-4.0, cc-by, cc-by-3.0-de, dl-de-by-2.0, dl-de-by, dl-de-by-1.0, geonutzv, odc-by-1.0, opendata-swiss-by, swisstopo-ogd, lba-free-use, bsd, copernicus-sentinel-data, cc-by-sa-4.0, cc-by-sa, cc-by-sa-3.0-de, cc-by-sa-3.0, odbl-1.0, gpl-3.0, cc-by-nc-4.0, cc-by-nc-3.0-de, cc-by-nc, opendata-swiss-by-ask, opendata-swiss-ask, dl-de-by-nc-1.0, cc-by-nc-sa-4.0, cc-by-nd-4.0]
   approved_on: 2026-11-30
+- publisher: "Landratsamt Schmalkalden-Meiningen"
+  licenses: [cc0-1.0, dl-de-zero-2.0, cc-pdm-1.0, pddl-1.0, opendata-swiss-open, cc-by-4.0, cc-by, cc-by-3.0-de, dl-de-by-2.0, dl-de-by, dl-de-by-1.0, geonutzv, odc-by-1.0, opendata-swiss-by, swisstopo-ogd, lba-free-use, bsd, copernicus-sentinel-data, cc-by-sa-4.0, cc-by-sa, cc-by-sa-3.0-de, cc-by-sa-3.0, odbl-1.0, gpl-3.0, cc-by-nc-4.0, cc-by-nc-3.0-de, cc-by-nc, opendata-swiss-by-ask, opendata-swiss-ask, dl-de-by-nc-1.0, cc-by-nc-sa-4.0, cc-by-nd-4.0]
+  approved_on: 2026-12-17
+- publisher: "Landratsamt Unstrut-Hainich-Kreis"
+  licenses: [cc0-1.0, dl-de-zero-2.0, cc-pdm-1.0, pddl-1.0, opendata-swiss-open, cc-by-4.0, cc-by, cc-by-3.0-de, dl-de-by-2.0, dl-de-by, dl-de-by-1.0, geonutzv, odc-by-1.0, opendata-swiss-by, swisstopo-ogd, lba-free-use, bsd, copernicus-sentinel-data, cc-by-sa-4.0, cc-by-sa, cc-by-sa-3.0-de, cc-by-sa-3.0, odbl-1.0, gpl-3.0, cc-by-nc-4.0, cc-by-nc-3.0-de, cc-by-nc, opendata-swiss-by-ask, opendata-swiss-ask, dl-de-by-nc-1.0, cc-by-nc-sa-4.0, cc-by-nd-4.0]
+  approved_on: 2026-12-17
 - publisher: "Landratsamt Wartburgkreis"
   licenses: [cc0-1.0, dl-de-zero-2.0, cc-pdm-1.0, pddl-1.0, opendata-swiss-open, cc-by-4.0, cc-by, cc-by-3.0-de, dl-de-by-2.0, dl-de-by, dl-de-by-1.0, geonutzv, odc-by-1.0, opendata-swiss-by, swisstopo-ogd, lba-free-use, bsd, copernicus-sentinel-data, cc-by-sa-4.0, cc-by-sa, cc-by-sa-3.0-de, cc-by-sa-3.0, odbl-1.0, gpl-3.0, cc-by-nc-4.0, cc-by-nc-3.0-de, cc-by-nc, opendata-swiss-by-ask, opendata-swiss-ask, dl-de-by-nc-1.0, cc-by-nc-sa-4.0, cc-by-nd-4.0]
   approved_on: 2026-11-30
@@ -3762,6 +3783,9 @@
 - publisher: "Ministerium für Wirtschaft, Energie, Verkehr und Wohnen"
   licenses: [cc0-1.0, dl-de-zero-2.0, cc-pdm-1.0, pddl-1.0, opendata-swiss-open, cc-by-4.0, cc-by, cc-by-3.0-de, dl-de-by-2.0, dl-de-by, dl-de-by-1.0, geonutzv, odc-by-1.0, opendata-swiss-by, swisstopo-ogd, lba-free-use, bsd, copernicus-sentinel-data, cc-by-sa-4.0, cc-by-sa, cc-by-sa-3.0-de, cc-by-sa-3.0, odbl-1.0, gpl-3.0, cc-by-nc-4.0, cc-by-nc-3.0-de, cc-by-nc, opendata-swiss-by-ask, opendata-swiss-ask, dl-de-by-nc-1.0, cc-by-nc-sa-4.0, cc-by-nd-4.0]
   approved_on: 2026-11-30
+- publisher: "Ministerium für Wirtschaft, Energie, Verkehr, Wohnen und ländlichen Raum"
+  licenses: [cc0-1.0, dl-de-zero-2.0, cc-pdm-1.0, pddl-1.0, opendata-swiss-open, cc-by-4.0, cc-by, cc-by-3.0-de, dl-de-by-2.0, dl-de-by, dl-de-by-1.0, geonutzv, odc-by-1.0, opendata-swiss-by, swisstopo-ogd, lba-free-use, bsd, copernicus-sentinel-data, cc-by-sa-4.0, cc-by-sa, cc-by-sa-3.0-de, cc-by-sa-3.0, odbl-1.0, gpl-3.0, cc-by-nc-4.0, cc-by-nc-3.0-de, cc-by-nc, opendata-swiss-by-ask, opendata-swiss-ask, dl-de-by-nc-1.0, cc-by-nc-sa-4.0, cc-by-nd-4.0]
+  approved_on: 2026-12-17
 - publisher: "Ministerium für Wirtschaft, Industrie, Klimaschutz und Energie des Landes NRW"
   licenses: [cc0-1.0, dl-de-zero-2.0, cc-pdm-1.0, pddl-1.0, opendata-swiss-open, cc-by-4.0, cc-by, cc-by-3.0-de, dl-de-by-2.0, dl-de-by, dl-de-by-1.0, geonutzv, odc-by-1.0, opendata-swiss-by, swisstopo-ogd, lba-free-use, bsd, copernicus-sentinel-data, cc-by-sa-4.0, cc-by-sa, cc-by-sa-3.0-de, cc-by-sa-3.0, odbl-1.0, gpl-3.0, cc-by-nc-4.0, cc-by-nc-3.0-de, cc-by-nc, opendata-swiss-by-ask, opendata-swiss-ask, dl-de-by-nc-1.0, cc-by-nc-sa-4.0, cc-by-nd-4.0]
   approved_on: 2026-11-30
@@ -4128,6 +4152,9 @@
 - publisher: "Plan4Better GmbH"
   licenses: [cc0-1.0, dl-de-zero-2.0, cc-pdm-1.0, pddl-1.0, opendata-swiss-open, cc-by-4.0, cc-by, cc-by-3.0-de, dl-de-by-2.0, dl-de-by, dl-de-by-1.0, geonutzv, odc-by-1.0, opendata-swiss-by, swisstopo-ogd, lba-free-use, bsd, copernicus-sentinel-data, cc-by-sa-4.0, cc-by-sa, cc-by-sa-3.0-de, cc-by-sa-3.0, odbl-1.0, gpl-3.0, cc-by-nc-4.0, cc-by-nc-3.0-de, cc-by-nc, opendata-swiss-by-ask, opendata-swiss-ask, dl-de-by-nc-1.0, cc-by-nc-sa-4.0, cc-by-nd-4.0]
   approved_on: 2026-11-30
+- publisher: "Planungsbüro Jansen GmbH"
+  licenses: [cc0-1.0, dl-de-zero-2.0, cc-pdm-1.0, pddl-1.0, opendata-swiss-open, cc-by-4.0, cc-by, cc-by-3.0-de, dl-de-by-2.0, dl-de-by, dl-de-by-1.0, geonutzv, odc-by-1.0, opendata-swiss-by, swisstopo-ogd, lba-free-use, bsd, copernicus-sentinel-data, cc-by-sa-4.0, cc-by-sa, cc-by-sa-3.0-de, cc-by-sa-3.0, odbl-1.0, gpl-3.0, cc-by-nc-4.0, cc-by-nc-3.0-de, cc-by-nc, opendata-swiss-by-ask, opendata-swiss-ask, dl-de-by-nc-1.0, cc-by-nc-sa-4.0, cc-by-nd-4.0]
+  approved_on: 2026-12-17
 - publisher: "Plexx Digital"
   licenses: [cc0-1.0, dl-de-zero-2.0, cc-pdm-1.0, pddl-1.0, opendata-swiss-open, cc-by-4.0, cc-by, cc-by-3.0-de, dl-de-by-2.0, dl-de-by, dl-de-by-1.0, geonutzv, odc-by-1.0, opendata-swiss-by, swisstopo-ogd, lba-free-use, bsd, copernicus-sentinel-data, cc-by-sa-4.0, cc-by-sa, cc-by-sa-3.0-de, cc-by-sa-3.0, odbl-1.0, gpl-3.0, cc-by-nc-4.0, cc-by-nc-3.0-de, cc-by-nc, opendata-swiss-by-ask, opendata-swiss-ask, dl-de-by-nc-1.0, cc-by-nc-sa-4.0, cc-by-nd-4.0]
   approved_on: 2026-11-30
@@ -4164,6 +4191,9 @@
 - publisher: "Presseamt/Statistikstelle der Stadt Bielefeld"
   licenses: [cc0-1.0, dl-de-zero-2.0, cc-pdm-1.0, pddl-1.0, opendata-swiss-open, cc-by-4.0, cc-by, cc-by-3.0-de, dl-de-by-2.0, dl-de-by, dl-de-by-1.0, geonutzv, odc-by-1.0, opendata-swiss-by, swisstopo-ogd, lba-free-use, bsd, copernicus-sentinel-data, cc-by-sa-4.0, cc-by-sa, cc-by-sa-3.0-de, cc-by-sa-3.0, odbl-1.0, gpl-3.0, cc-by-nc-4.0, cc-by-nc-3.0-de, cc-by-nc, opendata-swiss-by-ask, opendata-swiss-ask, dl-de-by-nc-1.0, cc-by-nc-sa-4.0, cc-by-nd-4.0]
   approved_on: 2026-11-30
+- publisher: "Privatperson - Alexander Broziat"
+  licenses: [cc0-1.0, dl-de-zero-2.0, cc-pdm-1.0, pddl-1.0, opendata-swiss-open, cc-by-4.0, cc-by, cc-by-3.0-de, dl-de-by-2.0, dl-de-by, dl-de-by-1.0, geonutzv, odc-by-1.0, opendata-swiss-by, swisstopo-ogd, lba-free-use, bsd, copernicus-sentinel-data, cc-by-sa-4.0, cc-by-sa, cc-by-sa-3.0-de, cc-by-sa-3.0, odbl-1.0, gpl-3.0, cc-by-nc-4.0, cc-by-nc-3.0-de, cc-by-nc, opendata-swiss-by-ask, opendata-swiss-ask, dl-de-by-nc-1.0, cc-by-nc-sa-4.0, cc-by-nd-4.0]
+  approved_on: 2026-12-17
 - publisher: "Produktmanagement GovData"
   licenses: [cc0-1.0, dl-de-zero-2.0, cc-pdm-1.0, pddl-1.0, opendata-swiss-open, cc-by-4.0, cc-by, cc-by-3.0-de, dl-de-by-2.0, dl-de-by, dl-de-by-1.0, geonutzv, odc-by-1.0, opendata-swiss-by, swisstopo-ogd, lba-free-use, bsd, copernicus-sentinel-data, cc-by-sa-4.0, cc-by-sa, cc-by-sa-3.0-de, cc-by-sa-3.0, odbl-1.0, gpl-3.0, cc-by-nc-4.0, cc-by-nc-3.0-de, cc-by-nc, opendata-swiss-by-ask, opendata-swiss-ask, dl-de-by-nc-1.0, cc-by-nc-sa-4.0, cc-by-nd-4.0]
   approved_on: 2026-11-30
@@ -5343,6 +5373,9 @@
 - publisher: "Stadt Büdelsdorf"
   licenses: [cc0-1.0, dl-de-zero-2.0, cc-pdm-1.0, pddl-1.0, opendata-swiss-open, cc-by-4.0, cc-by, cc-by-3.0-de, dl-de-by-2.0, dl-de-by, dl-de-by-1.0, geonutzv, odc-by-1.0, opendata-swiss-by, swisstopo-ogd, lba-free-use, bsd, copernicus-sentinel-data, cc-by-sa-4.0, cc-by-sa, cc-by-sa-3.0-de, cc-by-sa-3.0, odbl-1.0, gpl-3.0, cc-by-nc-4.0, cc-by-nc-3.0-de, cc-by-nc, opendata-swiss-by-ask, opendata-swiss-ask, dl-de-by-nc-1.0, cc-by-nc-sa-4.0, cc-by-nd-4.0]
   approved_on: 2026-11-30
+- publisher: "Stadt Bürgel und der beauftragenden Gemeinden"
+  licenses: [cc0-1.0, dl-de-zero-2.0, cc-pdm-1.0, pddl-1.0, opendata-swiss-open, cc-by-4.0, cc-by, cc-by-3.0-de, dl-de-by-2.0, dl-de-by, dl-de-by-1.0, geonutzv, odc-by-1.0, opendata-swiss-by, swisstopo-ogd, lba-free-use, bsd, copernicus-sentinel-data, cc-by-sa-4.0, cc-by-sa, cc-by-sa-3.0-de, cc-by-sa-3.0, odbl-1.0, gpl-3.0, cc-by-nc-4.0, cc-by-nc-3.0-de, cc-by-nc, opendata-swiss-by-ask, opendata-swiss-ask, dl-de-by-nc-1.0, cc-by-nc-sa-4.0, cc-by-nd-4.0]
+  approved_on: 2026-12-17
 - publisher: "Stadt Celle"
   licenses: [cc0-1.0, dl-de-zero-2.0, cc-pdm-1.0, pddl-1.0, opendata-swiss-open, cc-by-4.0, cc-by, cc-by-3.0-de, dl-de-by-2.0, dl-de-by, dl-de-by-1.0, geonutzv, odc-by-1.0, opendata-swiss-by, swisstopo-ogd, lba-free-use, bsd, copernicus-sentinel-data, cc-by-sa-4.0, cc-by-sa, cc-by-sa-3.0-de, cc-by-sa-3.0, odbl-1.0, gpl-3.0, cc-by-nc-4.0, cc-by-nc-3.0-de, cc-by-nc, opendata-swiss-by-ask, opendata-swiss-ask, dl-de-by-nc-1.0, cc-by-nc-sa-4.0, cc-by-nd-4.0]
   approved_on: 2026-11-30
@@ -5595,6 +5628,9 @@
 - publisher: "Stadt Goslar"
   licenses: [cc0-1.0, dl-de-zero-2.0, cc-pdm-1.0, pddl-1.0, opendata-swiss-open, cc-by-4.0, cc-by, cc-by-3.0-de, dl-de-by-2.0, dl-de-by, dl-de-by-1.0, geonutzv, odc-by-1.0, opendata-swiss-by, swisstopo-ogd, lba-free-use, bsd, copernicus-sentinel-data, cc-by-sa-4.0, cc-by-sa, cc-by-sa-3.0-de, cc-by-sa-3.0, odbl-1.0, gpl-3.0, cc-by-nc-4.0, cc-by-nc-3.0-de, cc-by-nc, opendata-swiss-by-ask, opendata-swiss-ask, dl-de-by-nc-1.0, cc-by-nc-sa-4.0, cc-by-nd-4.0]
   approved_on: 2026-11-30
+- publisher: "Stadt Gotha"
+  licenses: [cc0-1.0, dl-de-zero-2.0, cc-pdm-1.0, pddl-1.0, opendata-swiss-open, cc-by-4.0, cc-by, cc-by-3.0-de, dl-de-by-2.0, dl-de-by, dl-de-by-1.0, geonutzv, odc-by-1.0, opendata-swiss-by, swisstopo-ogd, lba-free-use, bsd, copernicus-sentinel-data, cc-by-sa-4.0, cc-by-sa, cc-by-sa-3.0-de, cc-by-sa-3.0, odbl-1.0, gpl-3.0, cc-by-nc-4.0, cc-by-nc-3.0-de, cc-by-nc, opendata-swiss-by-ask, opendata-swiss-ask, dl-de-by-nc-1.0, cc-by-nc-sa-4.0, cc-by-nd-4.0]
+  approved_on: 2026-12-17
 - publisher: "Stadt Grebenau"
   licenses: [cc0-1.0, dl-de-zero-2.0, cc-pdm-1.0, pddl-1.0, opendata-swiss-open, cc-by-4.0, cc-by, cc-by-3.0-de, dl-de-by-2.0, dl-de-by, dl-de-by-1.0, geonutzv, odc-by-1.0, opendata-swiss-by, swisstopo-ogd, lba-free-use, bsd, copernicus-sentinel-data, cc-by-sa-4.0, cc-by-sa, cc-by-sa-3.0-de, cc-by-sa-3.0, odbl-1.0, gpl-3.0, cc-by-nc-4.0, cc-by-nc-3.0-de, cc-by-nc, opendata-swiss-by-ask, opendata-swiss-ask, dl-de-by-nc-1.0, cc-by-nc-sa-4.0, cc-by-nd-4.0]
   approved_on: 2026-11-30
@@ -6315,6 +6351,9 @@
 - publisher: "Stadt Wuppertal, Tageseinrichtungen für Kinder - Jugendamt (202)"
   licenses: [cc0-1.0, dl-de-zero-2.0, cc-pdm-1.0, pddl-1.0, opendata-swiss-open, cc-by-4.0, cc-by, cc-by-3.0-de, dl-de-by-2.0, dl-de-by, dl-de-by-1.0, geonutzv, odc-by-1.0, opendata-swiss-by, swisstopo-ogd, lba-free-use, bsd, copernicus-sentinel-data, cc-by-sa-4.0, cc-by-sa, cc-by-sa-3.0-de, cc-by-sa-3.0, odbl-1.0, gpl-3.0, cc-by-nc-4.0, cc-by-nc-3.0-de, cc-by-nc, opendata-swiss-by-ask, opendata-swiss-ask, dl-de-by-nc-1.0, cc-by-nc-sa-4.0, cc-by-nd-4.0]
   approved_on: 2026-11-30
+- publisher: "Stadt Wurzbach"
+  licenses: [cc0-1.0, dl-de-zero-2.0, cc-pdm-1.0, pddl-1.0, opendata-swiss-open, cc-by-4.0, cc-by, cc-by-3.0-de, dl-de-by-2.0, dl-de-by, dl-de-by-1.0, geonutzv, odc-by-1.0, opendata-swiss-by, swisstopo-ogd, lba-free-use, bsd, copernicus-sentinel-data, cc-by-sa-4.0, cc-by-sa, cc-by-sa-3.0-de, cc-by-sa-3.0, odbl-1.0, gpl-3.0, cc-by-nc-4.0, cc-by-nc-3.0-de, cc-by-nc, opendata-swiss-by-ask, opendata-swiss-ask, dl-de-by-nc-1.0, cc-by-nc-sa-4.0, cc-by-nd-4.0]
+  approved_on: 2026-12-17
 - publisher: "Stadt Wörth"
   licenses: [cc0-1.0, dl-de-zero-2.0, cc-pdm-1.0, pddl-1.0, opendata-swiss-open, cc-by-4.0, cc-by, cc-by-3.0-de, dl-de-by-2.0, dl-de-by, dl-de-by-1.0, geonutzv, odc-by-1.0, opendata-swiss-by, swisstopo-ogd, lba-free-use, bsd, copernicus-sentinel-data, cc-by-sa-4.0, cc-by-sa, cc-by-sa-3.0-de, cc-by-sa-3.0, odbl-1.0, gpl-3.0, cc-by-nc-4.0, cc-by-nc-3.0-de, cc-by-nc, opendata-swiss-by-ask, opendata-swiss-ask, dl-de-by-nc-1.0, cc-by-nc-sa-4.0, cc-by-nd-4.0]
   approved_on: 2026-11-30
