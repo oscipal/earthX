@@ -728,6 +728,9 @@ Antwort je Frage mit der Nummer genügt („F1 = 1“). Empfehlung jeweils als e
 
 Gebaut in einem PR (F6 = 1), auf dem Branch des Plans (#573).
 
+**Funde aus §1.5 angenommen** (Otto, 18.12.2026): fester Tag `00000` in der Import-Map; Keycloaks Skript für den Verlauf
+im HTML-Kommentar der Kopie von `template.ftl`, `earthx-csp.js` übernimmt `history.replaceState`.
+
 ## 11. Messung in der Sitzung (§5)
 
 Keycloak 26.8.3 als Distribution (`start-dev`, H2, Realm aus `deploy/auth/realm/`, Theme `earthx` dieses PR), davor
