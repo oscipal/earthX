@@ -1,6 +1,6 @@
 # M6-23 — Laufende Sicherung mit WAL-Archiv (Zeitpunkt-Wiederherstellung)
 
-**Stand:** 18.12.2026, **Fassung 1: Plan mit Fragen W1–W14** (§13). Gebaut ist nichts.
+**Stand:** 18.12.2026, **Fassung 1: Plan mit Fragen W1–W14** (§13), Draft-PR [#582](https://github.com/oscipal/earthX/pull/582). Gebaut ist nichts.
 **Aufgabe:** M6-23 laut Entscheidungslog vom 03.12.2026 („M6-23 für WAL mit pgBackRest vor Stufe 3“, bestätigt 05.12.2026)
 und `adr/0043` §7.5 (I11): pgBackRest mit WAL-Archiv **vor der Öffnung für fremde Konten (Stufe 3)**. Auftrag Otto
 18.12.2026, **Stufe B**: dieser Plan im Draft-PR, danach höchstens zwei Bau-PRs.
