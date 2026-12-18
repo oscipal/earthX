@@ -57,6 +57,7 @@ PINNED = {
     "047_display_search_area": "2ee3183d8f8902d8a0a9ee9d18fe1f75300a0032e62bb22e1b546c421c28fbf0",
     "048_display_info": "4bff702a2bdafdd7b7f8dc9117f5e255a1a5f0339aced6a5e529c193b690c138",
     "057_display_block_per_art": "c92c7144ecb585da935d56f81cf912cbf436ebd14a48833eb17d502b60c98a13",
+    "058_display_keys_per_art": "1296e39c48c05ddd8ae12063633dfe265ea6afbc7a7aba1f048c3f9bb2b179c9",
 }
 
 
