@@ -12,8 +12,9 @@ JSON (a collection, a bundle of version 1, an array) is ``json_shape``; what is 
 * **Dimensions** with id ``geo`` or ``time`` take that role where ``role`` is missing; a dimension with id ``unit`` gives
   the unit. Areas, periods and measures as in :mod:`earthx.processing.table_cube`: a NUTS code is of the scheme ``EU``.
 
-Limits: the file (50 MB), the depth of the JSON (Python's parser stops a deep nesting with ``RecursionError``:
-``json_invalid``), the dimensions, and the product of ``size`` against the cell limit before any value is read.
+Limits: the file (50 MB) and its objects and arrays (:data:`_MAX_CONTAINERS`, counted on the bytes before parsing:
+``too_large``), the depth of the JSON (Python's parser stops a deep nesting with ``RecursionError``: ``json_invalid``),
+the dimensions, and the product of ``size`` against the cell limit before any value is read.
 Pure functions on bytes (B9).
 """
 
@@ -41,8 +42,13 @@ def _shape(condition: bool) -> None:
         raise ImportFailed("json_shape")
 
 
+#: Objects and arrays of a dataset: one each per dimension and a few more; a file of many is no dataset and would cost
+#: memory before its shape is known.
+_MAX_CONTAINERS = 100_000
+
+
 def _load(data: bytes, limits: TableLimits) -> Any:
-    if len(data) > limits.max_bytes:
+    if len(data) > limits.max_bytes or data.count(b"[") + data.count(b"{") > _MAX_CONTAINERS:
         raise ImportFailed("too_large")
     try:
         return json.loads(data.decode("utf-8-sig"), parse_constant=lambda _: None)
@@ -59,7 +65,7 @@ def _categories(entry: Mapping[str, Any], size: int) -> tuple[tuple[str, ...], t
     if isinstance(index, list):
         codes = [str(code) for code in index]
     elif isinstance(index, Mapping):
-        _shape(sorted(index.values()) == list(range(len(index))) and all(type(v) is int for v in index.values()))
+        _shape(all(type(v) is int for v in index.values()) and sorted(index.values()) == list(range(len(index))))
         codes = [str(code) for code, _ in sorted(index.items(), key=lambda item: item[1])]
     else:
         _shape(index is None and len(labels) == 1)
@@ -82,7 +88,7 @@ def _by_position(source: Any, size: int) -> Sequence[Any] | Mapping[int, Any]:
     if isinstance(source, Mapping):
         positions = {}
         for key, item in source.items():
-            _shape(isinstance(key, str) and key.isdigit() and int(key) < size)
+            _shape(isinstance(key, str) and key.isascii() and key.isdigit() and int(key) < size)
             positions[int(key)] = item
         return positions
     _shape(False)
@@ -90,18 +96,23 @@ def _by_position(source: Any, size: int) -> Sequence[Any] | Mapping[int, Any]:
 
 
 def _cell(value: Any, status: Any) -> Cell:
+    """A status ``c`` or ``z`` wins over any value, also one given as text: a confidential value is never shown."""
     flags = str(status).strip().lower() if isinstance(status, str) else ""
-    if isinstance(value, str):
-        return parse_cell(value, "point")
-    if type(value) not in (int, float):
-        state = next((_NO_VALUE[flag] for flag in flags if flag in _NO_VALUE), "missing")
-        return Cell(None, state) if value is None else Cell(None, "text")
-    number = float(value)
-    if not math.isfinite(number) or abs(number) > MAX_VALUE:
-        return Cell(None, "text")
     no_value = next((_NO_VALUE[flag] for flag in flags if flag in _NO_VALUE), None)
     if no_value is not None:
         return Cell(None, no_value)
+    if value is None:
+        return MISSING
+    if isinstance(value, str):
+        return parse_cell(value, "point")
+    if type(value) not in (int, float):
+        return Cell(None, "text")
+    try:
+        number = float(value)
+    except OverflowError:
+        return Cell(None, "text")
+    if not math.isfinite(number) or abs(number) > MAX_VALUE:
+        return Cell(None, "text")
     return Cell(number, "value", next((_FLAGS[flag] for flag in flags if flag in _FLAGS), None))
 
 

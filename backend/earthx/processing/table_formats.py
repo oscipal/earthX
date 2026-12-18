@@ -1,7 +1,7 @@
 """The reader of a statistics table by what its bytes are, not by what a portal calls them (A21b PR 2, plan §5.1).
 
-A ZIP is read as XLSX, a JSON object as JSON-stat, a file that starts with a PX keyword and has a block ``DATA=`` as PX,
-anything else as CSV (which refuses a page, a PDF or an array of JSON as ``not_a_table``). XLS, ODS and SDMX rest (F7):
+A ZIP is read as XLSX, JSON (an object or an array) as JSON-stat, a file that starts with a PX keyword and has a block ``DATA=`` as PX,
+anything else as CSV (which refuses a page or a PDF as ``not_a_table``). XLS, ODS and SDMX rest (F7):
 an XLS (a compound file) is ``not_a_table``, an ODS ``xlsx_invalid``. Pure functions on bytes (B9).
 """
 
@@ -19,10 +19,10 @@ __all__ = ["format_of", "read_table"]
 
 def format_of(data: bytes) -> str:
     """``xlsx``, ``jsonstat``, ``px`` or ``csv`` (see the module text)."""
-    head = data[:64].lstrip(b"\xef\xbb\xbf \t\r\n")
+    head = data[:4096].lstrip(b"\xef\xbb\xbf \t\r\n")
     if head.startswith(b"PK\x03\x04"):
         return "xlsx"
-    if head.startswith(b"{"):
+    if head.startswith((b"{", b"[")):
         return "jsonstat"
     return "px" if is_px(data) else "csv"
 

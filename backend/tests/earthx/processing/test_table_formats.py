@@ -35,7 +35,7 @@ def test_a_name_that_lies_does_not_matter() -> None:
     [
         (b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\x00" * 512, "not_a_table"),
         (b"<html><body>Login</body></html>", "not_a_table"),
-        (b"[1, 2]", "not_a_table"),
+        (b"[1, 2]", "json_shape"),
         (b'{"class": "bundle"}', "json_shape"),
     ],
 )

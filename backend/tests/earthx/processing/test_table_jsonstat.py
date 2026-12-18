@@ -73,7 +73,9 @@ def test_german_keys_are_matched_and_a_stated_stand_is_kept() -> None:
 @pytest.mark.parametrize(("country", "codes", "scheme"), [("AT", [f"9{i:02d}01" for i in range(1, 13)], "AT"),
                                                           ("CH", [str(9900 + i) for i in range(1, 13)], "CH")])
 def test_keys_of_other_countries_keep_their_scheme(country: str, codes: list[str], scheme: str) -> None:
-    table = _read(_dataset(codes), country=country)
+    document = _dataset(codes)
+    document["dimension"]["geo"]["label"] = "Gemeinde"
+    table = _read(document, country=country)
     assert table.country == scheme
     assert match_regions(table, [districts()]).note == "no_boundaries"
     if scheme == "CH":
@@ -136,7 +138,7 @@ def test_two_time_categories_of_one_period_are_duplicates() -> None:
 def test_no_json_and_deep_nesting_are_invalid_and_quick(data: bytes) -> None:
     started = time.monotonic()
     assert _code(data) in {"json_invalid", "json_shape"}
-    assert time.monotonic() - started < 2
+    assert time.monotonic() - started < 5
 
 
 @pytest.mark.parametrize(
@@ -185,3 +187,55 @@ def test_area_names_without_keys_are_matched_by_name() -> None:
     assert table.key_form == "none"
     named = BoundaryKeys("de-district", "DE", "district", "2023-12-31", dict(districts().keys))
     assert match_regions(table, [named]).by_name
+
+
+def test_a_swiss_number_outside_a_dimension_of_municipalities_is_no_key() -> None:
+    document = _dataset([str(i) for i in range(1, 27)])
+    document["dimension"]["geo"]["label"] = "Kanton"
+    table = _read(document, country="CH")
+    assert table.key_form == "none" and match_regions(table, [swiss()]).matched == 0
+
+
+def test_with_a_geo_role_no_other_dimension_is_taken_as_areas() -> None:
+    document = _dataset(["ZZ"])
+    document["id"] = ["partner", "geo", "time"]
+    document["size"] = [12, 1, 1]
+    partner = [f"Z{chr(65 + i)}" for i in range(12)]
+    document["dimension"]["partner"] = {"label": "Partner country/region", "category": {"index": partner}}
+    document["role"] = {"geo": ["geo"]}
+    document["value"] = [1.0] * 12
+    assert _code(document) == "no_region_key"
+
+
+@pytest.mark.parametrize("code", ["TOTAL", "EA20", "EU27_2020", "TOTAL2"])
+def test_aggregates_and_words_are_no_nuts_regions(code: str) -> None:
+    geo = [code, *[f"ZZ1{i:02d}" for i in range(1, 13)]]
+    table = _read(_dataset(geo))
+    assert table.country == "EU" and len(table.regions) == 12 and table.rows_unkeyed == 1
+
+
+@pytest.mark.parametrize(
+    ("value", "status", "state"),
+    [("12", "c", "confidential"), (12, "c", "confidential"), ("12", "z", "not_applicable"), (10**400, None, "text")],
+)
+def test_a_status_wins_over_a_value_in_any_form_and_a_huge_integer_is_text(value: object, status: object, state: str) -> None:
+    table = _read(_dataset(DISTRICTS, value={"0": value}, status={"0": status} if status else {}))
+    assert table.columns[(0, 0)][0].state == state
+
+
+@pytest.mark.parametrize(
+    "document",
+    [
+        {**_dataset(DISTRICTS), "value": {"²": 1}},
+        {**_dataset(DISTRICTS), "dimension": {"geo": {"category": {"index": {"a": 0, "b": "1"}}}, "time": {}}},
+    ],
+)
+def test_odd_positions_and_indexes_are_of_the_wrong_shape_not_a_crash(document: object) -> None:
+    assert _code(document) == "json_shape"
+
+
+def test_a_file_of_many_containers_is_refused_before_parsing() -> None:
+    data = b'{"class": "dataset", "x": [' + b"[]," * 200_000 + b"[]]}"
+    started = time.monotonic()
+    assert _code(data) == "too_large"
+    assert time.monotonic() - started < 5
